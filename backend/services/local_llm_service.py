@@ -16,7 +16,11 @@ from .logger import get_logger
 
 logger = get_logger("local_llm_service")
 
-DEFAULT_TIMEOUT = 60  # Sekunden — 14B auf CPU-Fallback kann langsam sein, danach eskalieren
+DEFAULT_TIMEOUT = 25  # Sekunden. Wirkt als impliziter Schwierigkeitsgrad-Trigger fuer den
+# ModelRouter: braucht das lokale Modell (auf GPU normal 5-15s) laenger, eskaliert der
+# Timeout automatisch an Claude — ohne dass wir das Modell explizit nach seiner eigenen
+# Schwierigkeitseinschaetzung fragen muessen (das kostet selbst wieder Denkzeit, siehe
+# model_router.py Docstring).
 THINKING_HEADROOM = 300  # zusaetzliche Tokens fuer DeepSeek-R1s <think>-Block
 MAX_NUM_PREDICT = 2048  # Obergrenze, damit ein Aufruf nie unbegrenzt weiterlaeuft
 
@@ -83,6 +87,10 @@ class LocalLLMService:
                     "messages": messages,
                     "stream": False,
                     "options": {"num_predict": effective_predict},
+                    # Haelt das Modell laenger im VRAM (Ollama entlaedt sonst nach 5 Min
+                    # Inaktivitaet -> naechster Aufruf braucht dann wieder ~20-30s zum
+                    # Neuladen). 30 Minuten deckt normale Gespraechspausen ab.
+                    "keep_alive": "30m",
                 },
                 timeout=DEFAULT_TIMEOUT,
             )

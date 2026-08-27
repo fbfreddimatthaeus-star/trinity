@@ -7,6 +7,16 @@ wurde (MemoryService, SelfOptimizeService, EmailAgent, BriefingAgent, Orchestrat
 
 Architektur-Regel 1 bleibt gewahrt: Claude wird intern weiterhin ausschliesslich
 ueber LLMService angesprochen, nie direkt.
+
+Entscheidung/Abweichung: Eskalation laeuft NICHT (mehr) ueber eine explizite
+"schaetz selbst ein ob du das schaffst"-Anweisung im System-Prompt. Getestet:
+genau diese Meta-Anweisung liess DeepSeek-R1 bei JEDER Anfrage laenger
+nachdenken (teils >60s, sogar bei trivialen Fragen) — das Gegenteil vom Ziel
+"schnell fuer Alltag". Stattdessen: Eskalation rein ueber Fehler/Timeout.
+LocalLLMService's Timeout wirkt damit als impliziter Schwierigkeitsgrad-Trigger:
+haengt sich das Modell an einer schweren Aufgabe fest, eskaliert der Timeout
+automatisch an Claude — ohne den Kostenaufschlag der Selbsteinschaetzung bei
+jeder einzelnen (meist einfachen) Anfrage.
 """
 from typing import Optional
 
@@ -15,14 +25,6 @@ from .local_llm_service import LocalLLMService, LocalLLMError
 from .logger import get_logger
 
 logger = get_logger("model_router")
-
-ESCALATE_MARKER = "ESCALATE"
-
-ESCALATION_INSTRUCTION = (
-    "\n\nWICHTIG: Falls diese Aufgabe fuer dich zu schwer ist — z.B. tiefe Recherche, "
-    "praeziser/komplexer Code, mehrstufige Entscheidungen, oder du dir inhaltlich "
-    f"unsicher bist — antworte AUSSCHLIESSLICH mit dem einen Wort: {ESCALATE_MARKER}"
-)
 
 
 class ModelRouter:
@@ -37,15 +39,10 @@ class ModelRouter:
         if not self.local.enabled:
             return self.claude.ask(prompt, system=system, max_tokens=max_tokens, model=model)
 
-        local_system = (system or "") + ESCALATION_INSTRUCTION
         try:
-            text = self.local.ask(prompt, system=local_system, max_tokens=max_tokens)
+            text = self.local.ask(prompt, system=system, max_tokens=max_tokens)
         except LocalLLMError as e:
-            logger.warning(f"Lokales Modell nicht erreichbar ({e}) — eskaliere an Claude.")
-            return self.claude.ask(prompt, system=system, max_tokens=max_tokens, model=model)
-
-        if text.strip().upper().startswith(ESCALATE_MARKER):
-            logger.info("Lokales Modell hat eskaliert — Claude uebernimmt.")
+            logger.warning(f"Lokales Modell nicht erreichbar/zu langsam ({e}) — eskaliere an Claude.")
             return self.claude.ask(prompt, system=system, max_tokens=max_tokens, model=model)
 
         logger.info("Lokal beantwortet (kein Claude-Aufruf noetig).")
@@ -59,7 +56,7 @@ if __name__ == "__main__":
     print("=== Einfacher Prompt (sollte lokal beantwortet werden, falls Ollama laeuft) ===")
     print(router.ask("Antworte mit genau einem Wort: Verstanden?", max_tokens=50))
 
-    print("\n=== Komplexer Prompt (Kandidat fuer Eskalation an Claude) ===")
+    print("\n=== Komplexer Prompt (Kandidat fuer Timeout-Eskalation an Claude) ===")
     print(router.ask(
         "Implementiere einen iterativen Quicksort in Rust mit ausfuehrlicher Erklaerung "
         "der Pivot-Wahl-Strategien und Worst-Case-Analyse.",
