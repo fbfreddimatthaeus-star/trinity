@@ -16,11 +16,16 @@ from .logger import get_logger
 
 logger = get_logger("local_llm_service")
 
-DEFAULT_TIMEOUT = 25  # Sekunden. Wirkt als impliziter Schwierigkeitsgrad-Trigger fuer den
-# ModelRouter: braucht das lokale Modell (auf GPU normal 5-15s) laenger, eskaliert der
-# Timeout automatisch an Claude — ohne dass wir das Modell explizit nach seiner eigenen
-# Schwierigkeitseinschaetzung fragen muessen (das kostet selbst wieder Denkzeit, siehe
-# model_router.py Docstring).
+DEFAULT_TIMEOUT = 40  # Sekunden. DeepSeek-R1 "denkt" bei praktisch jeder Frage
+# 150-200+ Tokens lang, bevor die Antwort kommt (Modell-Eigenschaft, kein Bug) —
+# selbst triviale Fragen brauchen auf GPU oft 15-20s. Das Timeout wirkt trotzdem
+# als impliziter Schwierigkeitsgrad-Trigger fuer den ModelRouter: haengt sich
+# das Modell an etwas wirklich Schwerem fest, eskaliert es automatisch an
+# Claude — ohne dass wir das Modell explizit nach seiner eigenen
+# Schwierigkeitseinschaetzung fragen muessen (das kostet selbst wieder Denkzeit,
+# siehe model_router.py Docstring). Qwen 2.5 14B (kein Reasoning-Modell, sobald
+# fertig geladen als model_default nutzbar) wird fuer Alltagsfragen deutlich
+# schneller sein.
 THINKING_HEADROOM = 300  # zusaetzliche Tokens fuer DeepSeek-R1s <think>-Block
 MAX_NUM_PREDICT = 2048  # Obergrenze, damit ein Aufruf nie unbegrenzt weiterlaeuft
 

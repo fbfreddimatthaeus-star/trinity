@@ -1,15 +1,17 @@
 """
 TTSService — einziger Zugangspunkt fuer Sprachausgabe.
 Architektur-Regel 2: Kein direkter ElevenLabs-Call ausserhalb dieses Service.
-Architektur-Regel 4: 3-stufiger Fallback, kein Absturz durch API-Ausfall.
+Architektur-Regel 4: 4-stufiger Fallback, kein Absturz durch API-Ausfall.
 
-Stufe 1: ElevenLabs (Cloud, beste Qualitaet)
-Stufe 2: pyttsx3 (lokal, SAPI5 auf Windows)
-Stufe 3: Stiller Fallback — Text wird geloggt, kein Crash
+Stufe 1: ElevenLabs (Cloud, beste Qualitaet, braucht bezahlten Plan fuer Library-Voices)
+Stufe 2: Piper TTS (lokal, kostenlos, neuronale Stimme — deutlich besser als pyttsx3)
+Stufe 3: pyttsx3 (lokal, SAPI5 auf Windows — immer verfuegbar)
+Stufe 4: Stiller Fallback — Text wird geloggt, kein Crash
 """
 import wave
 import winsound
 from pathlib import Path
+from typing import Optional
 
 import requests
 
@@ -20,6 +22,7 @@ logger = get_logger("tts_service")
 
 OUTPUT_DIR = get_root_dir() / "outputs"
 TEMP_WAV = OUTPUT_DIR / "tts_temp.wav"
+PIPER_MODELS_DIR = get_root_dir() / "models" / "piper"
 
 ELEVENLABS_URL = "https://api.elevenlabs.io/v1/text-to-speech/{voice_id}"
 
@@ -30,6 +33,11 @@ class TTSService:
         el_cfg = settings.get("elevenlabs", {})
         self._api_key = el_cfg.get("api_key")
         self._voice_id = el_cfg.get("voice_id")
+
+        piper_cfg = settings.get("piper", {})
+        self._piper_model_name = piper_cfg.get("model", "de_DE-thorsten-high")
+        self._piper_voice = None  # lazy geladen, siehe _ensure_piper_voice()
+
         OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
 
     def speak(self, text: str) -> bool:
@@ -39,7 +47,11 @@ class TTSService:
 
         if self._speak_elevenlabs(text):
             return True
-        logger.warning("ElevenLabs fehlgeschlagen, falle zurueck auf pyttsx3.")
+        logger.warning("ElevenLabs fehlgeschlagen, falle zurueck auf Piper.")
+
+        if self._speak_piper(text):
+            return True
+        logger.warning("Piper fehlgeschlagen, falle zurueck auf pyttsx3.")
 
         if self._speak_pyttsx3(text):
             return True
@@ -85,7 +97,49 @@ class TTSService:
             logger.error(f"ElevenLabs unerwarteter Fehler: {e}")
             return False
 
-    # --- Stufe 2: pyttsx3 ------------------------------------------------------
+    # --- Stufe 2: Piper (lokal, kostenlos, neuronale Stimme) --------------------
+    def _ensure_piper_voice(self):
+        """Laedt das Piper-Modell einmalig und haelt es im Speicher (schnellere
+        Folgeaufrufe). Modell liegt unter models/piper/<name>.onnx (+.onnx.json),
+        heruntergeladen per `python -m piper.download_voices`."""
+        if self._piper_voice is not None:
+            return self._piper_voice
+        model_path = PIPER_MODELS_DIR / f"{self._piper_model_name}.onnx"
+        if not model_path.exists():
+            raise FileNotFoundError(
+                f"Piper-Modell fehlt unter {model_path}. Laden mit: "
+                f"python -m piper.download_voices --download-dir models/piper "
+                f"{self._piper_model_name}"
+            )
+        from piper import PiperVoice
+
+        self._piper_voice = PiperVoice.load(str(model_path))
+        return self._piper_voice
+
+    def _speak_piper(self, text: str) -> bool:
+        try:
+            voice = self._ensure_piper_voice()
+            chunks = list(voice.synthesize(text))
+            if not chunks:
+                return False
+
+            with wave.open(str(TEMP_WAV), "wb") as wf:
+                wf.setnchannels(chunks[0].sample_channels)
+                wf.setsampwidth(chunks[0].sample_width)
+                wf.setframerate(chunks[0].sample_rate)
+                for chunk in chunks:
+                    wf.writeframes(chunk.audio_int16_bytes)
+
+            winsound.PlaySound(str(TEMP_WAV), winsound.SND_FILENAME)
+            return True
+        except FileNotFoundError as e:
+            logger.warning(str(e))
+            return False
+        except Exception as e:
+            logger.error(f"Piper Fehler: {e}")
+            return False
+
+    # --- Stufe 3: pyttsx3 ------------------------------------------------------
     def _speak_pyttsx3(self, text: str) -> bool:
         try:
             import pyttsx3
@@ -99,7 +153,7 @@ class TTSService:
             logger.error(f"pyttsx3 Fehler: {e}")
             return False
 
-    # --- Stufe 3: Stiller Fallback ----------------------------------------------
+    # --- Stufe 4: Stiller Fallback ----------------------------------------------
     def _speak_silent_fallback(self, text: str):
         logger.error(f"Alle TTS-Stufen fehlgeschlagen. Text (nicht gesprochen): {text}")
 

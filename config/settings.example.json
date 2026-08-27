@@ -29,6 +29,10 @@
     "api_key": "DEIN-KEY",
     "voice_id": "DEINE-VOICE-ID"
   },
+  "piper": {
+    "model": "de_DE-thorsten-high",
+    "_comment": "Kostenlose lokale TTS-Stufe. Modell laden: python -m piper.download_voices --download-dir models/piper de_DE-thorsten-high"
+  },
   "wake_word": {
     "engine": "openwakeword",
     "model": "hey_trinity",

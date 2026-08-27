@@ -26,6 +26,10 @@ memory/versions/*
 outputs/*
 !outputs/.gitkeep
 
+# Grosse lokale Modelle (Piper-Stimmen, per download_voices geladen)
+models/piper/*.onnx
+models/piper/*.onnx.json
+
 # OS
 Thumbs.db
 .DS_Store

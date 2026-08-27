@@ -3,8 +3,9 @@ anthropic>=0.40.0
 websockets>=13.0
 requests>=2.32.0
 
-# Voice Out (ElevenLabs primaer, pyttsx3 Fallback)
+# Voice Out (ElevenLabs primaer, Piper lokal, pyttsx3 letzter Fallback)
 pyttsx3>=2.90
+piper-tts>=1.7.0
 
 # Voice In (lokal)
 faster-whisper>=1.0.0

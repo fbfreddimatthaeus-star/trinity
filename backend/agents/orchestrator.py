@@ -7,7 +7,8 @@ Routing kein Claude-Aufruf verschwenden. Nur die eigentliche Antwort geht
 durch LLMService.
 """
 import re
-from typing import Optional
+import threading
+from typing import Callable, Optional
 
 from backend.services.logger import get_logger
 
@@ -26,13 +27,20 @@ REMEMBER_KEYWORDS = re.compile(
 
 
 class Orchestrator:
-    def __init__(self, llm, tts, memory, self_optimize, email_agent, briefing_agent):
+    def __init__(
+        self, llm, tts, memory, self_optimize, email_agent, briefing_agent,
+        on_new_facts: Optional[Callable[[list], None]] = None,
+    ):
         self.llm = llm
         self.tts = tts
         self.memory = memory
         self.self_optimize = self_optimize
         self.email_agent = email_agent
         self.briefing_agent = briefing_agent
+        # Wird aufgerufen (aus einem Hintergrund-Thread!) sobald die asynchrone
+        # Fakt-Extraktion neue Fakten gefunden hat — main.py haengt hier den
+        # WebSocket-Broadcast ein, damit das Panel nachtraeglich aktualisiert wird.
+        self.on_new_facts = on_new_facts
 
     def classify_intent(self, user_text: str) -> str:
         if REMEMBER_KEYWORDS.search(user_text):
@@ -85,13 +93,23 @@ class Orchestrator:
         )
         response = self.llm.ask(user_text, system=system_prompt, max_tokens=400)
 
-        # Automatische Fakt-Extraktion laeuft nebenbei, blockiert aber die Antwort nicht inhaltlich.
-        new_facts = self.memory.extract_and_store_facts(self.llm, user_text, response)
+        # Fakt-Extraktion laeuft in einem Hintergrund-Thread: ein zweiter LLM-Aufruf
+        # wuerde die Antwortzeit sonst verdoppeln (besonders spuerbar beim lokalen
+        # Reasoning-Modell). Ergebnis kommt spaeter per on_new_facts-Callback nach.
+        threading.Thread(
+            target=self._extract_facts_background,
+            args=(user_text, response),
+            daemon=True,
+            name="fact-extraction",
+        ).start()
 
-        panel = None
-        if new_facts:
-            panel = {
-                "title": "Neue Fakten gemerkt",
-                "fields": [(f"Fakt {i+1}", f) for i, f in enumerate(new_facts)],
-            }
-        return {"response": response, "panel": panel}
+        return {"response": response, "panel": None}
+
+    def _extract_facts_background(self, user_text: str, response: str):
+        try:
+            new_facts = self.memory.extract_and_store_facts(self.llm, user_text, response)
+        except Exception as e:
+            logger.error(f"Asynchrone Fakt-Extraktion fehlgeschlagen: {e}")
+            return
+        if new_facts and self.on_new_facts:
+            self.on_new_facts(new_facts)

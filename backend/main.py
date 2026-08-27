@@ -61,6 +61,7 @@ class TrinityCore:
         self.orchestrator = Orchestrator(
             self.router, self.tts, self.memory, self.self_optimize,
             self.email_agent, self.briefing_agent,
+            on_new_facts=self._broadcast_new_facts,
         )
 
         self._stop_background = False
@@ -134,6 +135,17 @@ class TrinityCore:
         self.self_optimize.log_interaction(text, response, meta={"channel": "telegram"})
         self.telegram.send_message(response, chat_id=chat_id)
 
+    def _broadcast_new_facts(self, new_facts: list):
+        """Callback fuer Orchestrator: kommt aus einem Hintergrund-Thread, sobald die
+        asynchrone Fakt-Extraktion fertig ist (siehe orchestrator.py)."""
+        self.broadcast({
+            "type": "panel",
+            "data": {
+                "title": "Neue Fakten gemerkt",
+                "fields": [(f"Fakt {i+1}", f) for i, f in enumerate(new_facts)],
+            },
+        })
+
     def handle_telegram_callback(self, data: str, chat_id: str, callback_query_id: str):
         """Reagiert auf Genehmigen/Ablehnen-Buttons unter Self-Optimize-Vorschlaegen."""
         result = self.self_optimize.handle_telegram_decision(data)
@@ -205,6 +217,27 @@ class TrinityCore:
         thread.start()
         return thread
 
+    def warmup_local_llm(self):
+        """Laedt das lokale Modell direkt beim Start ins VRAM (statt erst bei der
+        ersten echten Anfrage). Ohne Warmup wuerde der allererste Request nach
+        Backend-Start durch die Ladezeit leicht den ModelRouter-Timeout reissen
+        und unnoetig an Claude eskalieren. Laeuft in einem eigenen Thread, damit
+        der Server-Start nicht blockiert."""
+        if not self.local_llm.enabled:
+            return
+
+        def run():
+            try:
+                if not self.local_llm.is_reachable():
+                    logger.info("Ollama nicht erreichbar — Warmup uebersprungen.")
+                    return
+                self.local_llm.ask("Hallo", max_tokens=10)
+                logger.info("Lokales Modell vorgewaermt (im VRAM geladen).")
+            except Exception as e:
+                logger.warning(f"Warmup des lokalen Modells fehlgeschlagen: {e}")
+
+        threading.Thread(target=run, daemon=True, name="local-llm-warmup").start()
+
     def stop(self):
         self._stop_background = True
 
@@ -259,6 +292,7 @@ async def main_async():
 
     core.start_wake_word_thread()
     core.start_telegram_thread()
+    core.warmup_local_llm()
 
     async def handler(ws):
         await ws_handler(ws, core)

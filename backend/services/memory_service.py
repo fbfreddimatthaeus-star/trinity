@@ -22,6 +22,7 @@ Sobald der Verlauf mehr als COMPRESS_THRESHOLD Nachrichten enthaelt, werden die
 aeltesten automatisch in die Zusammenfassung eingearbeitet (Phase 2:
 Session-Komprimierung nach 10 Nachrichten).
 """
+import threading
 from datetime import date
 from pathlib import Path
 from typing import List
@@ -62,6 +63,10 @@ class MemoryService:
         self._identity_path = self._vault_path / "identity.md"
         self._fakten_path = self._fakten_dir / "trinity-fakten.md"
         self._session_path = self._sessions_dir / "HEUTE.md"
+        # Schuetzt die Session-Datei vor Race Conditions: compress_session() laeuft
+        # im Hintergrund (siehe log_message) und darf sich mit gleichzeitigen
+        # Append-Aufrufen nicht ueberschreiben.
+        self._file_lock = threading.Lock()
         self._ensure_vault()
 
     def _ensure_vault(self):
@@ -137,27 +142,39 @@ class MemoryService:
 
     def log_message(self, role: str, content: str, llm=None):
         """Haengt eine Nachricht an die heutige Session-Datei an.
-        Wenn `llm` (LLMService) uebergeben wird und der Verlauf zu lang ist,
-        wird automatisch komprimiert (Phase 2: Session-Komprimierung)."""
+        Wenn `llm` uebergeben wird und der Verlauf zu lang ist, wird die
+        Komprimierung in einem Hintergrund-Thread angestossen (Phase 2:
+        Session-Komprimierung) — blockiert NICHT den aufrufenden Turn, das wuerde
+        besonders beim lokalen Reasoning-Modell spuerbar Zeit kosten."""
         try:
-            existing = self._read(self._session_path)
-            if not existing.startswith(f"# Session {date.today().isoformat()}"):
-                self._archive_session(existing)
-                self._new_session_file()
+            with self._file_lock:
+                existing = self._read(self._session_path)
+                if not existing.startswith(f"# Session {date.today().isoformat()}"):
+                    self._archive_session(existing)
+                    self._new_session_file()
 
-            header_line, summary_text, blocks = self._split_session()
-            blocks.append(f"**{role}:** {content}")
-            self._write_session(header_line, summary_text, blocks)
+                header_line, summary_text, blocks = self._split_session()
+                blocks.append(f"**{role}:** {content}")
+                self._write_session(header_line, summary_text, blocks)
+                needs_compression = llm is not None and len(blocks) > COMPRESS_THRESHOLD
 
-            if llm is not None and len(blocks) > COMPRESS_THRESHOLD:
-                self.compress_session(llm)
+            if needs_compression:
+                threading.Thread(
+                    target=self.compress_session, args=(llm,),
+                    daemon=True, name="session-compression",
+                ).start()
         except Exception as e:
             logger.error(f"Konnte Nachricht nicht loggen: {e}")
 
     def compress_session(self, llm) -> bool:
         """Fasst alle bis auf die juengsten KEEP_RECENT_AFTER_COMPRESS Nachrichten
-        per LLM in die Zusammenfassung ein. Gibt True zurueck wenn komprimiert wurde."""
-        header_line, summary_text, blocks = self._split_session()
+        per LLM in die Zusammenfassung ein. Gibt True zurueck wenn komprimiert wurde.
+        Kann in einem Hintergrund-Thread laufen (siehe log_message) — der LLM-Aufruf
+        selbst passiert bewusst AUSSERHALB des Locks, damit gleichzeitige
+        log_message()-Aufrufe nicht auf die (beim lokalen Modell oft langsame)
+        Zusammenfassung warten muessen."""
+        with self._file_lock:
+            header_line, summary_text, blocks = self._split_session()
         if len(blocks) <= COMPRESS_THRESHOLD:
             return False
 
@@ -178,7 +195,14 @@ class MemoryService:
             logger.error(f"Session-Kompression fehlgeschlagen: {e}")
             return False
 
-        self._write_session(header_line, new_summary.strip(), keep_raw)
+        with self._file_lock:
+            # Frisch neu einlesen: waehrend des (langsamen) LLM-Aufrufs oben koennten
+            # weitere log_message()-Aufrufe neue rohe Nachrichten angehaengt haben.
+            # Diese duerfen NICHT verloren gehen — nur die bereits komprimierten
+            # `to_compress`-Bloecke werden durch die Zusammenfassung ersetzt.
+            _, _, current_blocks = self._split_session()
+            already_new = current_blocks[len(blocks):]
+            self._write_session(header_line, new_summary.strip(), keep_raw + already_new)
         logger.info(
             f"Session komprimiert: {len(to_compress)} Nachrichten -> Zusammenfassung "
             f"({len(new_summary)} Zeichen), {len(keep_raw)} roh behalten."
