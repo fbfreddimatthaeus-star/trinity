@@ -1,1 +1,14 @@
-// package.json
+{
+  "name": "trinity",
+  "version": "0.1.0",
+  "description": "TRINITY — Persoenlicher KI-Assistent (Voice-First HUD)",
+  "main": "main.js",
+  "scripts": {
+    "start": "electron ."
+  },
+  "author": "Frederik",
+  "license": "UNLICENSED",
+  "devDependencies": {
+    "electron": "^32.0.0"
+  }
+}

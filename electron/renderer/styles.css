@@ -1,1 +1,59 @@
-/* styles.css */
+@font-face {
+  font-family: 'Rajdhani';
+  src: local('Rajdhani');
+}
+
+* {
+  margin: 0;
+  padding: 0;
+  box-sizing: border-box;
+}
+
+html, body {
+  width: 100%;
+  height: 100%;
+  background: transparent;
+  overflow: hidden;
+  -webkit-app-region: drag;
+  font-family: 'Rajdhani', 'Orbitron', 'Segoe UI', sans-serif;
+}
+
+#hud {
+  width: 100%;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  background: rgba(5, 10, 14, 0.55);
+  border: 1px solid rgba(0, 212, 255, 0.25);
+  border-radius: 14px;
+  backdrop-filter: blur(6px);
+}
+
+#waveform {
+  width: 100%;
+  height: 80px;
+}
+
+#status-text {
+  color: #00d4ff;
+  font-size: 12px;
+  letter-spacing: 6px;
+  font-weight: 600;
+  text-transform: uppercase;
+  opacity: 0.65;
+  margin-top: 2px;
+  text-shadow: 0 0 8px rgba(0, 212, 255, 0.6);
+}
+
+#response-text {
+  color: #e8fbff;
+  font-size: 13px;
+  font-weight: 400;
+  max-width: 90%;
+  text-align: center;
+  margin-top: 6px;
+  min-height: 18px;
+  opacity: 0.9;
+}
