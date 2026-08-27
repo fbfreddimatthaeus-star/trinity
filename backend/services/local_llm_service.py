@@ -17,6 +17,8 @@ from .logger import get_logger
 logger = get_logger("local_llm_service")
 
 DEFAULT_TIMEOUT = 60  # Sekunden — 14B auf CPU-Fallback kann langsam sein, danach eskalieren
+THINKING_HEADROOM = 300  # zusaetzliche Tokens fuer DeepSeek-R1s <think>-Block
+MAX_NUM_PREDICT = 2048  # Obergrenze, damit ein Aufruf nie unbegrenzt weiterlaeuft
 
 
 class LocalLLMError(Exception):
@@ -64,6 +66,15 @@ class LocalLLMService:
             messages.append({"role": "system", "content": system})
         messages.append({"role": "user", "content": prompt})
 
+        # DeepSeek-R1 ist ein Reasoning-Modell: bevor der eigentliche Antworttext
+        # (message.content) kommt, erzeugt es erst einen internen <think>-Block
+        # (message.thinking). "think": false wird vom Chat-Template dieses Modells
+        # nicht zuverlaessig respektiert (getestet), daher stattdessen genug
+        # num_predict-Spielraum fuer die Denkphase ZUSAETZLICH zum gewuenschten
+        # Antwortbudget einplanen — sonst bricht die Generierung waehrend des
+        # Denkens ab und message.content bleibt leer.
+        effective_predict = min(max_tokens + THINKING_HEADROOM, MAX_NUM_PREDICT)
+
         try:
             resp = requests.post(
                 f"{self._base_url}/api/chat",
@@ -71,7 +82,7 @@ class LocalLLMService:
                     "model": model,
                     "messages": messages,
                     "stream": False,
-                    "options": {"num_predict": max_tokens},
+                    "options": {"num_predict": effective_predict},
                 },
                 timeout=DEFAULT_TIMEOUT,
             )

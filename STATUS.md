@@ -3,15 +3,31 @@
 > Claude Code: Lies diese Datei am Anfang jeder Session. Fasse in 3 Sätzen zusammen was fertig ist, was offen ist, und womit du weitermachst. Dann arbeite ohne weitere Bestätigung.
 
 ## Aktueller Stand
-**Phase:** Phase 3 — Gmail + Briefing (Code fertig, zwei externe Schritte brauchen dich)
-**Letzter abgeschlossener Schritt:** GmailService (OAuth-Flow, Lesen, Entwürfe anlegen — nie senden), EmailAgent (liest + kategorisiert per Claude + legt Entwürfe an), BriefingAgent (Obsidian-Kontext + E-Mail-Übersicht) mit täglichem 07:00-Job (Sprache+Telegram+Panel gleichzeitig), Self-Optimize generiert jetzt echte LLM-Verbesserungsvorschläge mit Genehmigen/Ablehnen-Zyklus — alles getestet, soweit ohne deine externen Schritte möglich.
-**Nächster Schritt:** Zwei Dinge brauchen dich: (1) `config/credentials.json` aus der Google Cloud Console für Gmail-OAuth, (2) einmal deinem Telegram-Bot schreiben für die Chat-ID. Danach kann ich beide Roundtrips live verifizieren. Bis dahin sind alle Phasen 1–3 aus Code-Sicht fertig.
+**Phase:** Phase 3 abgeschlossen + Lokales LLM (Ollama/DeepSeek-R1) live geschaltet
+**Letzter abgeschlossener Schritt:** Ollama installiert, DeepSeek-R1-Distill-Qwen-14B laeuft **100% auf der AMD RX 6800 XT** (verifiziert per `ollama ps`), ModelRouter macht es zum Standard-Modell fuer alle Agenten — Claude wird nur noch bei Fehlern oder Eskalation zugeschaltet. Voller Test-Zyklus bestanden (siehe "Lokales LLM"-Abschnitt unten).
+**Nächster Schritt:** Zwei Dinge brauchen dich: (1) `config/credentials.json` aus der Google Cloud Console für Gmail-OAuth, (2) einmal deinem Telegram-Bot schreiben für die Chat-ID. Danach kann ich beide Roundtrips live verifizieren. Optional: Qwen 2.5 14B (Fallback-Modell) laedt noch im Hintergrund (`ollama pull qwen2.5:14b`, ~9GB, wegen sehr variabler Sandbox-Bandbreite langsam).
 
 ### Aus früheren Phasen noch offen
 - ElevenLabs-Plan upgraden (aktuell 402 Payment Required, TTS läuft über pyttsx3-Fallback)
 - Whisper-Rauschfilter (VAD-Schwelle) gegen Halluzinationen bei Stille
 - Telegram-Chat-ID (siehe oben)
 - Gmail credentials.json (siehe oben)
+- Qwen 2.5 14B Fallback-Modell fertig laden lassen (laeuft, siehe oben)
+
+## Lokales LLM (Ollama + DeepSeek-R1-Distill-Qwen-14B)
+| Punkt | Status | Notizen |
+|---|---|---|
+| Ollama installiert | ✅ | Version 0.33.1, offizieller Windows-Installer (silent `/S`). Erster Versuch haengte sich unerklaerlich auf (0 CPU-Zeit ueber 40+ Min) — zweiter Versuch mit `/LOG=` lief in unter einer Minute durch. |
+| DeepSeek-R1-Distill-Qwen-14B geladen | ✅ | 9.0 GB, per `ollama pull deepseek-r1:14b`. |
+| Qwen 2.5 14B (Fallback) geladen | ⬜ Laeuft noch | Download im Hintergrund, ca. 9GB bei sehr variabler Sandbox-Bandbreite (teils <20 KB/s, teils >1.8 MB/s) — kann noch dauern. deepseek-r1 ist das Hauptmodell und funktioniert bereits vollstaendig, Qwen greift nur als zweite Sicherheitsstufe falls deepseek-r1 mal fehlschlaegt. |
+| GPU-Nutzung (ROCm) verifiziert | ✅ **100% GPU** | `ollama ps` zeigt `PROCESSOR: 100% GPU` — kein separates ROCm/HIP-SDK noetig, Ollama bringt die AMD-Unterstuetzung selbst mit. Warme Antwort in ~5.5s (14B-Modell). |
+| LocalLLMService (`backend/services/local_llm_service.py`) | ✅ | Ollama-HTTP-Client. Bug gefunden+gefixt: DeepSeek-R1s interner `<think>`-Block verbrauchte bei kleinem `num_predict` das ganze Budget → leere Antwort. Fix: zusaetzliches Token-Budget (`THINKING_HEADROOM=300`) fuer die Denkphase reservieren. `"think": false` wird vom Modell-Template nicht zuverlaessig respektiert, daher nicht als alleinige Loesung genutzt. |
+| ModelRouter (`backend/services/model_router.py`) | ✅ | Lokal-zuerst mit `ESCALATE`-Sentinel + automatischem Fallback auf Claude bei Fehlern. Getestet: einfacher Prompt → lokal beantwortet; komplexe Rust-Quicksort-Aufgabe → sauber an Claude eskaliert; Ollama absichtlich gestoppt → sauberer Fallback auf Claude ohne Absturz/Haenger (Regel 4). |
+| Verdrahtung (main.py) | ✅ | Alle Agenten/Services (Orchestrator, EmailAgent, BriefingAgent, MemoryService-Kompression/Fakt-Extraktion, SelfOptimizeService) nutzen jetzt den Router statt direkt Claude. Regressionsgetestet: Chat, Fakt-Extraktion, Panel-Routing funktionieren unveraendert, jetzt aber lokal beantwortet — `logs/tokens.json` zeigt nur noch echte Claude-Eskalationen (Kosteneinsparung sichtbar). |
+| config/settings.json | ✅ | `local_llm.enabled: true` gesetzt nach erfolgreicher Verifikation. |
+
+### Entscheidung: llm_routing-Block nicht mehr genutzt
+Der `llm_routing`-Block in `settings.json` (quick/default → gemini-flash, research/code/decision → claude-sonnet, classify → local) wurde nie implementiert — Gemini ist nicht Teil des CLAUDE.md-Stacks. Er ist jetzt durch die dynamische Eskalation im ModelRouter ersetzt (lokal-zuerst, Claude nur bei Bedarf), was besser zu "Claude nur fuer sehr Schweres" passt als eine starre Task-Typ-Tabelle. Der Block bleibt unveraendert im JSON stehen (keine Breaking-Change-Loeschung), wird aber nirgends mehr gelesen.
 
 ---
 
