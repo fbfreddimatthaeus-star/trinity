@@ -3,9 +3,13 @@
 > Claude Code: Lies diese Datei am Anfang jeder Session. Fasse in 3 Sätzen zusammen was fertig ist, was offen ist, und womit du weitermachst. Dann arbeite ohne weitere Bestätigung.
 
 ## Aktueller Stand
-**Phase:** Phase 1 — Fundament (fast abgeschlossen)
-**Letzter abgeschlossener Schritt:** End-to-End-Test erfolgreich: Win+J → Aufnahme → Whisper-Transkription → Claude-Antwort (mit Obsidian-Kontext) → TTS-Ausgabe (pyttsx3-Fallback) → Session in Obsidian Vault gespeichert → Interaktion in logs/interactions.json geloggt.
-**Nächster Schritt:** ElevenLabs-Plan upgraden (aktuell 402 Payment Required) und Whisper-Rauschfilter (VAD-Schwelle) ergänzen, um Halluzinationen bei Stille zu vermeiden. Danach Phase 2 (Orchestrator + Panel) starten.
+**Phase:** Phase 2 — Orchestrator + Panel (fast abgeschlossen, ein Punkt braucht eine Aktion von dir)
+**Letzter abgeschlossener Schritt:** Orchestrator routet Chat/E-Mail/Briefing/Merk-dir korrekt zu Sub-Agenten (per WebSocket-Tests bestätigt), Info-Panel fährt in Electron sichtbar rein/raus mit strukturierten Feldern, Session-Komprimierung läuft automatisch nach 10 Nachrichten (LLM-Zusammenfassung statt Kürzung), automatische Fakt-Extraktion speichert neue Fakten dedupliziert in trinity-fakten.md.
+**Nächster Schritt:** Telegram-Chat-ID fehlt noch — du musst deinem Bot einmal in Telegram schreiben (z.B. "/start"), danach kann ich den Sende/Empfangs-Roundtrip verifizieren. Danach Phase 3 (Gmail + Briefing) starten.
+
+### Aus Phase 1 noch offen
+- ElevenLabs-Plan upgraden (aktuell 402 Payment Required, TTS läuft über pyttsx3-Fallback)
+- Whisper-Rauschfilter (VAD-Schwelle) gegen Halluzinationen bei Stille
 
 ---
 
@@ -27,11 +31,11 @@
 ## Phase 2 — Orchestrator + Panel
 | Service | Status | Notizen |
 |---|---|---|
-| Orchestrator + Routing | ⬜ Offen | agents/orchestrator.py ist noch Platzhalter. |
-| Info-Panel Slide-In | ⬜ Offen | |
-| Telegram Bot | ⬜ Offen | Bot-Token vorhanden in settings.json, Chat-ID fehlt noch. |
-| Session-Komprimierung | ⬜ Teilweise | Einfache Kürzungs-Kompression in memory_service.py vorhanden; echte LLM-Zusammenfassung fehlt noch. |
-| Fakt-Extraktion | ⬜ Offen | add_fakt() Methode existiert, automatische Extraktion fehlt. |
+| Orchestrator + Routing | ✅ Fertig | Keyword-basierte Intent-Klassifikation (chat/email/briefing/remember) — bewusst ohne LLM-Call fürs Routing selbst (Kostenkontrolle). Per WebSocket-Test für alle 4 Intents bestätigt. |
+| Info-Panel Slide-In | ✅ Fertig | HUD-Fenster auf 400px Höhe erweitert, Panel fährt per CSS max-height/opacity rein/raus, zeigt Titel + Key/Value-Felder, schließt automatisch nach 12s oder bei neuem "listening"-State. Per Live-Vorschau verifiziert. |
+| Telegram Bot | ⚠️ Teilweise | send_message/get_updates/listen() implementiert und getestet (Bot-Token gültig: @Tsbrujdndkejrhbot). Chat-ID noch unbekannt — du musst dem Bot einmal schreiben, dann wird sie automatisch erkannt und gespeichert. |
+| Session-Komprimierung | ✅ Fertig | Nach 10 Nachrichten im Verlauf fasst LLMService die ältesten automatisch in eine "## Zusammenfassung" zusammen, die letzten 8 bleiben roh — getestet, funktioniert. |
+| Fakt-Extraktion | ✅ Fertig | Nach jedem Chat-Turn prüft ein LLM-Call, ob neue dauerhafte Fakten erwähnt wurden, und speichert sie dedupliziert. Explizite "Merk dir..."-Formulierungen laufen zusätzlich über einen schnellen Regex-Pfad ohne LLM-Call. |
 
 ## Phase 3 — Gmail + Briefing
 | Service | Status | Notizen |
@@ -50,6 +54,9 @@
 - **TTS-Audiowiedergabe:** ElevenLabs-Antwort wird als raw PCM (24kHz) angefragt und mit dem stdlib `wave`-Modul in eine temporäre WAV verpackt, dann per `winsound` abgespielt — keine zusätzliche Audio-Library nötig.
 - **Obsidian-Anbindung:** MemoryService schreibt direkt als Markdown in den Vault-Ordner (identity.md, Fakten/trinity-fakten.md, Sessions/HEUTE.md) statt über einen separaten obsidian-mcp-Serverprozess — einfacher für den Python-Backend-Kontext, Vault bleibt aber ein normaler Obsidian-Vault-Ordner.
 - **Session-Archivierung:** Wenn HEUTE.md von einem Vortag stammt, wird sie automatisch nach `Sessions/<Datum>.md` archiviert und eine neue HEUTE.md begonnen.
+- **Intent-Routing ohne LLM-Call:** Der Orchestrator klassifiziert Intents (chat/email/briefing/remember) per Keyword-Regex statt per Claude-Aufruf — spart Kosten und Latenz fürs reine Routing. Nur die eigentliche Antwort (und die Fakt-Extraktion) geht durch LLMService.
+- **EmailAgent/BriefingAgent als Stubs:** Beide sind bereits vom Orchestrator korrekt erreichbar (Phase-2-Anforderung), liefern aber noch keine echten Gmail-/Kalenderdaten — das ist explizit Phase 3. BriefingAgent nutzt aber schon den Obsidian-Kontext für eine sinnvolle Kurzantwort.
+- **Telegram als zweiter Eingabekanal:** Nachrichten, die der Bot empfängt, laufen durch denselben Orchestrator wie Sprache/Text — aber ohne lokale TTS-Ausgabe (der Nutzer ist ggf. nicht am Rechner).
 
 ## Bekannte Probleme
 > Claude Code: Trage hier offene Bugs oder Probleme ein die noch gelöst werden müssen.
@@ -64,6 +71,6 @@
 | Anthropic API | ✅ | ✅ Funktioniert |
 | ElevenLabs API + Voice ID | ✅ | ⚠️ HTTP 402 (Free-Plan-Limit, siehe oben) |
 | Porcupine Access Key | ⬜ | — (nicht genutzt, stattdessen openWakeWord) |
-| Telegram Bot Token + Chat ID | ⚠️ Nur Token | ⬜ Chat-ID fehlt noch |
+| Telegram Bot Token + Chat ID | ⚠️ Nur Token | ✅ Token getestet (getMe OK) — ⬜ Chat-ID: schreib deinem Bot einmal in Telegram, dann wird sie automatisch erkannt |
 | Gmail OAuth credentials.json | ⬜ | ⬜ |
 | Obsidian MCP konfiguriert | ✅ (direkter Dateizugriff) | ✅ Vault unter C:\jarvis-vault angelegt und beschrieben |

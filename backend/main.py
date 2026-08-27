@@ -1,10 +1,10 @@
 """
 TRINITY Backend Entry Point.
-Startet den WebSocket-Server (localhost:8765), die Wake-Word-Ueberwachung im
-Hintergrund und den APScheduler fuer den naechtlichen Self-Optimize-Job.
+Startet den WebSocket-Server (localhost:8765), die Wake-Word-Ueberwachung,
+den Telegram-Listener und den APScheduler fuer den naechtlichen Self-Optimize-Job.
 
 Electron verbindet sich als WebSocket-Client und bekommt State-Updates
-(idle/listening/speaking) fuer die Waveform-Animation sowie Text-Antworten.
+(idle/listening/speaking), Text-Antworten und strukturierte Panel-Daten.
 """
 import asyncio
 import json
@@ -22,12 +22,14 @@ from backend.services.stt_service import STTService
 from backend.services.wake_word import WakeWordService
 from backend.services.memory_service import MemoryService
 from backend.services.self_optimize import SelfOptimizeService
+from backend.services.telegram_service import TelegramService
+from backend.agents.orchestrator import Orchestrator
 
 logger = get_logger("main")
 
 
 class TrinityCore:
-    """Buendelt einen kompletten Voice-Turn: Zuhoeren -> Denken -> Sprechen -> Merken."""
+    """Buendelt einen kompletten Turn: Zuhoeren/Lesen -> Orchestrator -> Sprechen -> Merken."""
 
     def __init__(self, loop: asyncio.AbstractEventLoop):
         self.loop = loop
@@ -40,8 +42,10 @@ class TrinityCore:
         self.memory = MemoryService()
         self.self_optimize = SelfOptimizeService()
         self.wake_word = WakeWordService()
+        self.telegram = TelegramService()
+        self.orchestrator = Orchestrator(self.llm, self.tts, self.memory, self.self_optimize)
 
-        self._stop_wake_word = False
+        self._stop_background = False
 
     # --- Client-Verwaltung -----------------------------------------------------
     def register(self, ws):
@@ -67,25 +71,26 @@ class TrinityCore:
             pass
 
     # --- Kernlogik ---------------------------------------------------------------
-    def handle_user_text(self, user_text: str) -> str:
-        """Ein kompletter Turn ausgehend von bereits transkribiertem/getipptem Text."""
+    def handle_user_text(self, user_text: str, speak: bool = True) -> str:
+        """Ein kompletter Turn ausgehend von bereits transkribiertem/getipptem/
+        per Telegram empfangenem Text. Laeuft komplett ueber den Orchestrator."""
         if not user_text.strip():
             return ""
 
-        self.memory.log_message("User", user_text)
-        context = self.memory.get_context()
-        system_prompt = (
-            "Du bist Trinity, ein persoenlicher KI-Assistent. Antworte kurz, direkt "
-            "und auf Deutsch. Hier ist dein aktueller Kontext:\n\n" + context
-        )
-        response = self.llm.ask(user_text, system=system_prompt, max_tokens=400)
+        self.memory.log_message("User", user_text, llm=self.llm)
+        result = self.orchestrator.route_and_handle(user_text)
+        response = result.get("response", "")
+        panel = result.get("panel")
 
-        self.memory.log_message("Trinity", response)
+        self.memory.log_message("Trinity", response, llm=self.llm)
         self.self_optimize.log_interaction(user_text, response)
 
-        self.broadcast({"type": "state", "state": "speaking"})
-        self.tts.speak(response)
+        if speak:
+            self.broadcast({"type": "state", "state": "speaking"})
+            self.tts.speak(response)
         self.broadcast({"type": "response", "text": response})
+        if panel:
+            self.broadcast({"type": "panel", "data": panel})
         self.broadcast({"type": "state", "state": "idle"})
         return response
 
@@ -98,13 +103,24 @@ class TrinityCore:
             self.broadcast({"type": "state", "state": "idle"})
             return
         logger.info(f"Erkannt: {text}")
-        self.handle_user_text(text)
+        self.handle_user_text(text, speak=True)
+
+    def handle_telegram_message(self, text: str, chat_id: str):
+        """Telegram-Nachrichten laufen durch denselben Orchestrator, sprechen aber
+        nicht lokal (der Nutzer ist ggf. nicht am Rechner)."""
+        logger.info(f"Telegram-Nachricht von {chat_id}: {text}")
+        self.memory.log_message("User (Telegram)", text, llm=self.llm)
+        result = self.orchestrator.route_and_handle(text)
+        response = result.get("response", "")
+        self.memory.log_message("Trinity", response, llm=self.llm)
+        self.self_optimize.log_interaction(text, response, meta={"channel": "telegram"})
+        self.telegram.send_message(response, chat_id=chat_id)
 
     def start_wake_word_thread(self):
         def run():
             try:
                 self.wake_word.listen(
-                    on_wake=self.handle_wake, stop_flag=lambda: self._stop_wake_word
+                    on_wake=self.handle_wake, stop_flag=lambda: self._stop_background
                 )
             except Exception as e:
                 logger.error(f"Wake-Word-Thread beendet mit Fehler: {e}")
@@ -113,8 +129,26 @@ class TrinityCore:
         thread.start()
         return thread
 
+    def start_telegram_thread(self):
+        if not self.telegram.configured:
+            logger.info("Telegram-Listener nicht gestartet: kein Bot-Token konfiguriert.")
+            return None
+
+        def run():
+            try:
+                self.telegram.listen(
+                    on_message=self.handle_telegram_message,
+                    stop_flag=lambda: self._stop_background,
+                )
+            except Exception as e:
+                logger.error(f"Telegram-Thread beendet mit Fehler: {e}")
+
+        thread = threading.Thread(target=run, daemon=True, name="telegram-listener")
+        thread.start()
+        return thread
+
     def stop(self):
-        self._stop_wake_word = True
+        self._stop_background = True
 
 
 async def ws_handler(ws, core: TrinityCore):
@@ -155,6 +189,7 @@ async def main_async():
     scheduler.start()
 
     core.start_wake_word_thread()
+    core.start_telegram_thread()
 
     async def handler(ws):
         await ws_handler(ws, core)

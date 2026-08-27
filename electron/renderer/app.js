@@ -6,6 +6,40 @@ const canvas = document.getElementById('waveform');
 const ctx = canvas.getContext('2d');
 const statusText = document.getElementById('status-text');
 const responseText = document.getElementById('response-text');
+const panelEl = document.getElementById('panel');
+const panelTitleEl = document.getElementById('panel-title');
+const panelFieldsEl = document.getElementById('panel-fields');
+
+let panelCloseTimer = null;
+const PANEL_AUTO_CLOSE_MS = 12000;
+
+function showPanel(data) {
+  if (!data) return;
+  panelTitleEl.textContent = data.title || '';
+  panelFieldsEl.innerHTML = '';
+  (data.fields || []).forEach(([key, value]) => {
+    const row = document.createElement('div');
+    row.className = 'panel-row';
+    const k = document.createElement('span');
+    k.className = 'key';
+    k.textContent = key;
+    const v = document.createElement('span');
+    v.className = 'value';
+    v.textContent = value;
+    row.appendChild(k);
+    row.appendChild(v);
+    panelFieldsEl.appendChild(row);
+  });
+  panelEl.classList.add('open');
+
+  clearTimeout(panelCloseTimer);
+  panelCloseTimer = setTimeout(() => panelEl.classList.remove('open'), PANEL_AUTO_CLOSE_MS);
+}
+
+function hidePanel() {
+  clearTimeout(panelCloseTimer);
+  panelEl.classList.remove('open');
+}
 
 const COLORS = {
   idle: 'rgba(0, 212, 255, 0.35)',
@@ -80,9 +114,14 @@ function connectWebSocket(port) {
 
     if (msg.type === 'state') {
       setState(msg.state);
-      if (msg.state === 'listening') responseText.textContent = '';
+      if (msg.state === 'listening') {
+        responseText.textContent = '';
+        hidePanel();
+      }
     } else if (msg.type === 'response') {
       responseText.textContent = msg.text;
+    } else if (msg.type === 'panel') {
+      showPanel(msg.data);
     }
   };
 

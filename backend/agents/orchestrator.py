@@ -1,1 +1,99 @@
-# orchestrator.py
+"""
+Orchestrator — routet eingehenden Text an den richtigen Sub-Agenten.
+
+Klassifikation laeuft ueber guenstige Keyword-Heuristiken statt einem
+LLM-Call (Kostenkontrolle, siehe config.budget) — Trinity soll fuer simples
+Routing kein Claude-Aufruf verschwenden. Nur die eigentliche Antwort geht
+durch LLMService.
+"""
+import re
+from typing import Optional
+
+from backend.services.logger import get_logger
+from .email_agent import EmailAgent
+from .briefing_agent import BriefingAgent
+
+logger = get_logger("orchestrator")
+
+EMAIL_KEYWORDS = re.compile(
+    r"\b(e-?mail|mails?|posteingang|inbox)\b", re.IGNORECASE
+)
+BRIEFING_KEYWORDS = re.compile(
+    r"\b(briefing|tages(ueberblick|überblick)|was steht (heute|morgen) an|tageszusammenfassung)\b",
+    re.IGNORECASE,
+)
+REMEMBER_KEYWORDS = re.compile(
+    r"^\s*(merk(e)? dir|notiere( dir)?|vergiss nicht),?\s+(dass\s+)?", re.IGNORECASE
+)
+
+
+class Orchestrator:
+    def __init__(self, llm, tts, memory, self_optimize):
+        self.llm = llm
+        self.tts = tts
+        self.memory = memory
+        self.self_optimize = self_optimize
+        self.email_agent = EmailAgent()
+        self.briefing_agent = BriefingAgent(llm, memory)
+
+    def classify_intent(self, user_text: str) -> str:
+        if REMEMBER_KEYWORDS.search(user_text):
+            return "remember"
+        if EMAIL_KEYWORDS.search(user_text):
+            return "email"
+        if BRIEFING_KEYWORDS.search(user_text):
+            return "briefing"
+        return "chat"
+
+    def route_and_handle(self, user_text: str) -> dict:
+        """Gibt {'response': str, 'panel': Optional[dict]} zurueck."""
+        if not user_text or not user_text.strip():
+            return {"response": "", "panel": None}
+
+        intent = self.classify_intent(user_text)
+        logger.info(f"Intent klassifiziert: '{intent}' fuer Eingabe: {user_text!r}")
+
+        if intent == "remember":
+            result = self._handle_remember(user_text)
+        elif intent == "email":
+            result = self.email_agent.handle(user_text)
+        elif intent == "briefing":
+            result = self.briefing_agent.handle(user_text)
+        else:
+            result = self._handle_chat(user_text)
+
+        result.setdefault("panel", None)
+        return result
+
+    def _handle_remember(self, user_text: str) -> dict:
+        fakt = REMEMBER_KEYWORDS.sub("", user_text).strip().rstrip(".")
+        if fakt:
+            self.memory.add_fakt(fakt)
+            logger.info(f"Fakt manuell gespeichert: {fakt}")
+        response = f"Gemerkt: {fakt}" if fakt else "Was genau soll ich mir merken?"
+        return {
+            "response": response,
+            "panel": {
+                "title": "Neuer Fakt gespeichert",
+                "fields": [("Fakt", fakt or "—")],
+            },
+        }
+
+    def _handle_chat(self, user_text: str) -> dict:
+        context = self.memory.get_context()
+        system_prompt = (
+            "Du bist Trinity, ein persoenlicher KI-Assistent. Antworte kurz, direkt "
+            "und auf Deutsch. Hier ist dein aktueller Kontext:\n\n" + context
+        )
+        response = self.llm.ask(user_text, system=system_prompt, max_tokens=400)
+
+        # Automatische Fakt-Extraktion laeuft nebenbei, blockiert aber die Antwort nicht inhaltlich.
+        new_facts = self.memory.extract_and_store_facts(self.llm, user_text, response)
+
+        panel = None
+        if new_facts:
+            panel = {
+                "title": "Neue Fakten gemerkt",
+                "fields": [(f"Fakt {i+1}", f) for i, f in enumerate(new_facts)],
+            }
+        return {"response": response, "panel": panel}

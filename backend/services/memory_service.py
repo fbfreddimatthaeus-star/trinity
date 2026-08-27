@@ -7,10 +7,24 @@ Kontext-Aufbau (konstant, siehe CLAUDE.md):
   [SESSION]  /Sessions/HEUTE.md komprimiert — ~200 Tokens
   [AKTIV]    letzte 8 Nachrichten       — ~600 Tokens
   GESAMT:    ~1500 Tokens konstant
+
+Session-Datei-Struktur (HEUTE.md):
+  # Session <Datum>
+
+  ## Zusammenfassung
+  <LLM-komprimierte Zusammenfassung aelterer Nachrichten, oder leer>
+
+  ## Verlauf
+  **User:** ...
+  **Trinity:** ...
+
+Sobald der Verlauf mehr als COMPRESS_THRESHOLD Nachrichten enthaelt, werden die
+aeltesten automatisch in die Zusammenfassung eingearbeitet (Phase 2:
+Session-Komprimierung nach 10 Nachrichten).
 """
 from datetime import date
 from pathlib import Path
-from typing import Optional
+from typing import List
 
 from .config import load_settings
 from .logger import get_logger
@@ -29,8 +43,13 @@ DEFAULT_FAKTEN = """# Trinity Fakten
 > Automatisch und manuell gepflegte Fakten ueber den Nutzer.
 """
 
+SUMMARY_HEADER = "## Zusammenfassung"
+VERLAUF_HEADER = "## Verlauf"
+
 # Grobe Heuristik: ~4 Zeichen pro Token (fuer Logging/DoD-Check, keine exakte Tokenizer-Messung)
 CHARS_PER_TOKEN = 4
+COMPRESS_THRESHOLD = 10  # Nachrichten im Verlauf, ab denen komprimiert wird
+KEEP_RECENT_AFTER_COMPRESS = 8  # so viele bleiben nach Kompression roh erhalten
 
 
 class MemoryService:
@@ -61,12 +80,28 @@ class MemoryService:
 
             if not self._session_path.exists():
                 self._new_session_file()
+            else:
+                self._migrate_session_if_needed()
         except Exception as e:
             logger.error(f"Konnte Obsidian Vault nicht initialisieren: {e}")
 
     def _new_session_file(self):
-        header = f"# Session {date.today().isoformat()}\n\n"
-        self._session_path.write_text(header, encoding="utf-8")
+        content = (
+            f"# Session {date.today().isoformat()}\n\n"
+            f"{SUMMARY_HEADER}\n\n{VERLAUF_HEADER}\n\n"
+        )
+        self._session_path.write_text(content, encoding="utf-8")
+
+    def _migrate_session_if_needed(self):
+        """Alte HEUTE.md-Dateien (Phase 1, ohne Zusammenfassung/Verlauf-Header)
+        werden einmalig in die neue Struktur ueberfuehrt."""
+        content = self._read(self._session_path)
+        if SUMMARY_HEADER in content and VERLAUF_HEADER in content:
+            return
+        header_line = content.splitlines()[0] if content.splitlines() else f"# Session {date.today().isoformat()}"
+        body = "\n".join(content.splitlines()[1:]).strip()
+        new_content = f"{header_line}\n\n{SUMMARY_HEADER}\n\n{VERLAUF_HEADER}\n\n{body}\n"
+        self._session_path.write_text(new_content, encoding="utf-8")
 
     @staticmethod
     def _read(path: Path) -> str:
@@ -76,18 +111,79 @@ class MemoryService:
             logger.error(f"Konnte {path} nicht lesen: {e}")
             return ""
 
-    def log_message(self, role: str, content: str):
-        """Haengt eine Nachricht an die heutige Session-Datei an."""
+    def _split_session(self) -> tuple:
+        """Gibt (header_line, summary_text, verlauf_blocks: List[str]) zurueck."""
+        content = self._read(self._session_path)
+        header_line = content.splitlines()[0] if content.splitlines() else f"# Session {date.today().isoformat()}"
+
+        summary_text = ""
+        verlauf_text = ""
+        if SUMMARY_HEADER in content and VERLAUF_HEADER in content:
+            after_summary = content.split(SUMMARY_HEADER, 1)[1]
+            summary_text, verlauf_text = after_summary.split(VERLAUF_HEADER, 1)
+        else:
+            verlauf_text = content
+
+        blocks = [b.strip() for b in verlauf_text.split("\n\n") if b.strip()]
+        return header_line, summary_text.strip(), blocks
+
+    def _write_session(self, header_line: str, summary_text: str, blocks: List[str]):
+        verlauf = "\n\n".join(blocks)
+        content = (
+            f"{header_line}\n\n{SUMMARY_HEADER}\n\n{summary_text}\n\n"
+            f"{VERLAUF_HEADER}\n\n{verlauf}\n"
+        )
+        self._session_path.write_text(content, encoding="utf-8")
+
+    def log_message(self, role: str, content: str, llm=None):
+        """Haengt eine Nachricht an die heutige Session-Datei an.
+        Wenn `llm` (LLMService) uebergeben wird und der Verlauf zu lang ist,
+        wird automatisch komprimiert (Phase 2: Session-Komprimierung)."""
         try:
             existing = self._read(self._session_path)
             if not existing.startswith(f"# Session {date.today().isoformat()}"):
-                # Neuer Tag begonnen (Datei ist von gestern) -> vorherigen Tag archivieren
                 self._archive_session(existing)
                 self._new_session_file()
-            with open(self._session_path, "a", encoding="utf-8") as f:
-                f.write(f"**{role}:** {content}\n\n")
+
+            header_line, summary_text, blocks = self._split_session()
+            blocks.append(f"**{role}:** {content}")
+            self._write_session(header_line, summary_text, blocks)
+
+            if llm is not None and len(blocks) > COMPRESS_THRESHOLD:
+                self.compress_session(llm)
         except Exception as e:
             logger.error(f"Konnte Nachricht nicht loggen: {e}")
+
+    def compress_session(self, llm) -> bool:
+        """Fasst alle bis auf die juengsten KEEP_RECENT_AFTER_COMPRESS Nachrichten
+        per LLM in die Zusammenfassung ein. Gibt True zurueck wenn komprimiert wurde."""
+        header_line, summary_text, blocks = self._split_session()
+        if len(blocks) <= COMPRESS_THRESHOLD:
+            return False
+
+        to_compress = blocks[: len(blocks) - KEEP_RECENT_AFTER_COMPRESS]
+        keep_raw = blocks[len(blocks) - KEEP_RECENT_AFTER_COMPRESS:]
+
+        prompt = (
+            "Fasse die folgende bisherige Zusammenfassung und die neuen Nachrichten "
+            "zu EINER kurzen, dichten Zusammenfassung (max. 6 Saetze, Deutsch) zusammen. "
+            "Behalte nur dauerhaft relevante Informationen (Themen, Entscheidungen, "
+            "offene Punkte), keine Floskeln.\n\n"
+            f"BISHERIGE ZUSAMMENFASSUNG:\n{summary_text or '(keine)'}\n\n"
+            f"NEUE NACHRICHTEN:\n" + "\n\n".join(to_compress)
+        )
+        try:
+            new_summary = llm.ask(prompt, max_tokens=300)
+        except Exception as e:
+            logger.error(f"Session-Kompression fehlgeschlagen: {e}")
+            return False
+
+        self._write_session(header_line, new_summary.strip(), keep_raw)
+        logger.info(
+            f"Session komprimiert: {len(to_compress)} Nachrichten -> Zusammenfassung "
+            f"({len(new_summary)} Zeichen), {len(keep_raw)} roh behalten."
+        )
+        return True
 
     def _archive_session(self, content: str):
         if not content.strip():
@@ -102,25 +198,25 @@ class MemoryService:
             logger.error(f"Konnte alte Session nicht archivieren: {e}")
 
     def _get_active_messages(self, limit: int = 8) -> str:
-        content = self._read(self._session_path)
-        blocks = [b.strip() for b in content.split("\n\n") if b.strip()]
-        blocks = [b for b in blocks if not b.startswith("# Session")]
+        _, _, blocks = self._split_session()
         return "\n\n".join(blocks[-limit:])
 
-    def _compress_session(self, max_chars: int = 200 * CHARS_PER_TOKEN) -> str:
-        """Komprimiert die Session auf ~200 Tokens. Volle LLM-Zusammenfassung
-        passiert im naechtlichen Self-Optimize-Job; hier ein schneller,
-        kostenloser Fallback per Kuerzung auf die juengsten Inhalte."""
-        content = self._read(self._session_path)
-        if len(content) <= max_chars:
-            return content
-        return "[...gekuerzt...]\n" + content[-max_chars:]
+    def _compressed_session_text(self, max_chars: int = 200 * CHARS_PER_TOKEN) -> str:
+        """[SESSION]-Teil des Kontexts: nutzt die LLM-Zusammenfassung falls vorhanden,
+        sonst Kuerzungs-Fallback auf die juengsten Inhalte."""
+        _, summary_text, blocks = self._split_session()
+        if summary_text:
+            return summary_text[:max_chars]
+        full = "\n\n".join(blocks)
+        if len(full) <= max_chars:
+            return full
+        return "[...gekuerzt...]\n" + full[-max_chars:]
 
     def get_context(self) -> str:
         """Baut den vollstaendigen ~1500-Token-Kontext fuer einen Trinity-Call."""
         identity = self._read(self._identity_path)
         fakten = self._read(self._fakten_path)
-        session = self._compress_session()
+        session = self._compressed_session_text()
         active = self._get_active_messages()
 
         parts = []
@@ -138,22 +234,71 @@ class MemoryService:
         return max(1, len(text) // CHARS_PER_TOKEN)
 
     def add_fakt(self, fakt: str):
-        """Haengt einen neuen Fakt an /Fakten/trinity-fakten.md an."""
+        """Haengt einen neuen Fakt an /Fakten/trinity-fakten.md an (dedupliziert)."""
+        fakt = fakt.strip()
+        if not fakt:
+            return
         try:
+            existing = self._read(self._fakten_path)
+            if fakt.lower() in existing.lower():
+                return  # bereits vorhanden
             with open(self._fakten_path, "a", encoding="utf-8") as f:
                 f.write(f"- {fakt}\n")
         except Exception as e:
             logger.error(f"Konnte Fakt nicht speichern: {e}")
 
+    def extract_and_store_facts(self, llm, user_text: str, response: str) -> List[str]:
+        """Laesst Claude pruefen, ob im letzten Austausch neue, dauerhaft relevante
+        Fakten ueber den Nutzer stecken, und speichert diese automatisch.
+        Gibt die Liste der neu gespeicherten Fakten zurueck (leer, wenn keine)."""
+        prompt = (
+            "Analysiere den folgenden Austausch. Enthaelt er NEUE, dauerhaft "
+            "relevante Fakten ueber den Nutzer (z.B. Vorlieben, Namen, laufende "
+            "Projekte, Termine, Entscheidungen)? Wenn ja, liste JEDEN Fakt in "
+            "einer eigenen Zeile auf, kurz und praezise, OHNE Aufzaehlungszeichen. "
+            "Wenn es nichts Neues und dauerhaft Relevantes gibt, antworte NUR mit: KEINE\n\n"
+            f"User: {user_text}\nTrinity: {response}"
+        )
+        try:
+            result = llm.ask(prompt, max_tokens=200)
+        except Exception as e:
+            logger.error(f"Fakt-Extraktion fehlgeschlagen: {e}")
+            return []
+
+        result = result.strip()
+        if not result or result.upper().startswith("KEINE"):
+            return []
+
+        new_facts = []
+        for line in result.splitlines():
+            fakt = line.strip("-* \t")
+            if not fakt or fakt.upper() == "KEINE":
+                continue
+            existing = self._read(self._fakten_path)
+            if fakt.lower() not in existing.lower():
+                self.add_fakt(fakt)
+                new_facts.append(fakt)
+        if new_facts:
+            logger.info(f"Automatisch extrahierte Fakten: {new_facts}")
+        return new_facts
+
 
 if __name__ == "__main__":
     # Direkter Test: python -m backend.services.memory_service
+    from .llm_service import LLMService
+
     svc = MemoryService()
-    svc.log_message("User", "Hallo Trinity, wie geht's?")
-    svc.log_message("Trinity", "Mir geht es gut, danke der Nachfrage!")
+    llm = LLMService()
+
+    svc.log_message("User", "Hallo Trinity, ich heisse Frederik und mag Kaffee ohne Zucker.", llm=llm)
+    svc.log_message("Trinity", "Freut mich, Frederik! Ich merke mir das.", llm=llm)
+
+    facts = svc.extract_and_store_facts(
+        llm, "Ich heisse Frederik und mag Kaffee ohne Zucker.", "Freut mich, Frederik!"
+    )
+    print("Neue Fakten:", facts)
 
     context = svc.get_context()
     tokens = svc.estimate_tokens(context)
     print(context)
     print(f"\n--- Geschaetzte Tokens: {tokens} (Ziel: <1500) ---")
-    print(f"Vault-Pfad: {svc._vault_path}")

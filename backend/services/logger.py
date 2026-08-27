@@ -4,6 +4,7 @@ Regel: RotatingFileHandler 5MB x 7 Backups. Alle Module holen sich ihren
 Logger ueber get_logger(__name__) statt eigene Handler zu bauen.
 """
 import logging
+import sys
 from logging.handlers import RotatingFileHandler
 from pathlib import Path
 
@@ -14,6 +15,15 @@ LOG_DIR.mkdir(parents=True, exist_ok=True)
 LOG_FILE = LOG_DIR / "trinity.log"
 
 _configured = False
+
+# Windows-Konsolen nutzen oft cp1252 statt UTF-8. Claude-Antworten (oder Umlaute,
+# Emojis) wuerden print()/StreamHandler sonst mit UnicodeEncodeError abstuerzen
+# lassen (Architektur-Regel 4: kein Absturz durch externe Inhalte).
+for _stream in (sys.stdout, sys.stderr):
+    try:
+        _stream.reconfigure(encoding="utf-8", errors="replace")
+    except Exception:
+        pass
 
 
 def _configure_root():

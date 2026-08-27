@@ -14,13 +14,12 @@ html, body {
   height: 100%;
   background: transparent;
   overflow: hidden;
-  -webkit-app-region: drag;
   font-family: 'Rajdhani', 'Orbitron', 'Segoe UI', sans-serif;
 }
 
 #hud {
   width: 100%;
-  height: 100%;
+  height: 160px;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -29,6 +28,7 @@ html, body {
   border: 1px solid rgba(0, 212, 255, 0.25);
   border-radius: 14px;
   backdrop-filter: blur(6px);
+  -webkit-app-region: drag;
 }
 
 #waveform {
@@ -56,4 +56,64 @@ html, body {
   margin-top: 6px;
   min-height: 18px;
   opacity: 0.9;
+}
+
+/* --- Info-Panel: faehrt unterhalb der Waveform-Card rein/raus --- */
+#panel {
+  width: 100%;
+  max-height: 0;
+  opacity: 0;
+  overflow: hidden;
+  margin-top: 0;
+  background: rgba(5, 10, 14, 0.75);
+  border: 1px solid rgba(0, 212, 255, 0.2);
+  border-radius: 10px;
+  transform: translateY(-8px);
+  transition: max-height 0.35s ease, opacity 0.3s ease, transform 0.35s ease, margin-top 0.35s ease;
+  -webkit-app-region: no-drag;
+}
+
+#panel.open {
+  max-height: 220px;
+  opacity: 1;
+  margin-top: 10px;
+  transform: translateY(0);
+}
+
+#panel-title {
+  color: #00d4ff;
+  font-size: 11px;
+  letter-spacing: 3px;
+  text-transform: uppercase;
+  font-weight: 600;
+  padding: 10px 14px 4px;
+  text-shadow: 0 0 6px rgba(0, 212, 255, 0.5);
+}
+
+#panel-fields {
+  padding: 2px 14px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.panel-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 12px;
+  color: #cdeffb;
+  border-bottom: 1px solid rgba(0, 212, 255, 0.08);
+  padding: 3px 0;
+}
+
+.panel-row .key {
+  color: #7fd8ee;
+  opacity: 0.8;
+  white-space: nowrap;
+}
+
+.panel-row .value {
+  text-align: right;
+  word-break: break-word;
 }

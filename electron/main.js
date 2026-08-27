@@ -9,7 +9,7 @@ let mainWindow = null;
 let tray = null;
 
 const WINDOW_WIDTH = 420;
-const WINDOW_HEIGHT = 160;
+const WINDOW_HEIGHT = 400; // genug Platz fuer HUD-Card + ausgefahrenes Info-Panel
 
 function createWindow() {
   const primaryDisplay = screen.getPrimaryDisplay();
