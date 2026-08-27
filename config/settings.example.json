@@ -1,0 +1,74 @@
+{
+  "_comment": "Kopiere als settings.json und trage deine Keys ein",
+  "anthropic": {
+    "api_key": "sk-ant-DEIN-KEY",
+    "model_research": "claude-sonnet-4-6",
+    "model_code": "claude-sonnet-4-6"
+  },
+  "gemini": {
+    "api_key": "AIza-DEIN-KEY",
+    "model_default": "gemini-2.0-flash",
+    "model_complex": "gemini-2.0-pro"
+  },
+  "llm_routing": {
+    "quick": "gemini-flash",
+    "default": "gemini-flash",
+    "research": "claude-sonnet",
+    "code": "claude-sonnet",
+    "decision": "claude-sonnet",
+    "classify": "local",
+    "briefing": "gemini-flash",
+    "email": "gemini-flash",
+    "summarize": "gemini-flash"
+  },
+  "budget": {
+    "max_daily_cost_eur": 1.5,
+    "warn_at_percent": 80
+  },
+  "elevenlabs": {
+    "api_key": "DEIN-KEY",
+    "voice_id": "DEINE-VOICE-ID"
+  },
+  "wake_word": {
+    "engine": "openwakeword",
+    "model": "hey_trinity",
+    "sensitivity": 0.5,
+    "custom_model_path": ""
+  },
+  "telegram": {
+    "bot_token": "DEIN-BOT-TOKEN",
+    "chat_id": "DEINE-CHAT-ID"
+  },
+  "gmail": {
+    "credentials_path": "config/credentials.json",
+    "token_path": "config/token.json"
+  },
+  "obsidian": {
+    "vault_path": "C:/Users/Administrator/trinity-vault",
+    "mcp_enabled": true
+  },
+  "whisper": {
+    "model": "small",
+    "language": "de"
+  },
+  "local_llm": {
+    "enabled": false,
+    "base_url": "http://localhost:11434",
+    "model": "llama3.2:3b"
+  },
+  "self_optimize": {
+    "nightly_job_time": "03:30",
+    "min_interactions_before_suggest": 20
+  },
+  "briefing": {
+    "time": "07:00",
+    "enabled": true,
+    "max_duration_seconds": 90
+  },
+  "app": {
+    "hotkey": "win+j",
+    "auto_start_windows": true,
+    "minimize_to_tray": true,
+    "websocket_port": 8765
+  }
+}

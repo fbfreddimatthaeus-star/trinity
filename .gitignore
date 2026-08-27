@@ -1,0 +1,35 @@
+# Secrets — never commit
+config/settings.json
+config/credentials.json
+config/token.json
+
+# Python
+venv/
+__pycache__/
+*.pyc
+*.pyo
+.pytest_cache/
+
+# Node / Electron
+node_modules/
+electron/node_modules/
+electron/dist/
+electron/out/
+
+# Logs & runtime data
+logs/*.log
+logs/*.json
+!logs/.gitkeep
+memory/optimize_queue.json
+memory/versions/*
+!memory/versions/.gitkeep
+outputs/*
+!outputs/.gitkeep
+
+# OS
+Thumbs.db
+.DS_Store
+
+# Editors
+.vscode/
+.idea/
