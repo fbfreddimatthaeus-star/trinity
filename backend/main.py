@@ -23,7 +23,10 @@ from backend.services.wake_word import WakeWordService
 from backend.services.memory_service import MemoryService
 from backend.services.self_optimize import SelfOptimizeService
 from backend.services.telegram_service import TelegramService
+from backend.services.gmail_service import GmailService
 from backend.agents.orchestrator import Orchestrator
+from backend.agents.email_agent import EmailAgent
+from backend.agents.briefing_agent import BriefingAgent
 
 logger = get_logger("main")
 
@@ -43,7 +46,13 @@ class TrinityCore:
         self.self_optimize = SelfOptimizeService()
         self.wake_word = WakeWordService()
         self.telegram = TelegramService()
-        self.orchestrator = Orchestrator(self.llm, self.tts, self.memory, self.self_optimize)
+        self.gmail = GmailService()
+        self.email_agent = EmailAgent(self.llm, self.gmail)
+        self.briefing_agent = BriefingAgent(self.llm, self.memory, self.gmail)
+        self.orchestrator = Orchestrator(
+            self.llm, self.tts, self.memory, self.self_optimize,
+            self.email_agent, self.briefing_agent,
+        )
 
         self._stop_background = False
 
@@ -116,6 +125,45 @@ class TrinityCore:
         self.self_optimize.log_interaction(text, response, meta={"channel": "telegram"})
         self.telegram.send_message(response, chat_id=chat_id)
 
+    def handle_telegram_callback(self, data: str, chat_id: str, callback_query_id: str):
+        """Reagiert auf Genehmigen/Ablehnen-Buttons unter Self-Optimize-Vorschlaegen."""
+        result = self.self_optimize.handle_telegram_decision(data)
+        if result is None:
+            self.telegram.answer_callback_query(callback_query_id, "Unbekannte Aktion.")
+            return
+        self.telegram.answer_callback_query(callback_query_id, "Erledigt.")
+        self.telegram.send_message(result, chat_id=chat_id)
+
+    def run_daily_briefing(self):
+        """Vom APScheduler taeglich (Standard 07:00) aufgerufen. Spricht das Briefing
+        lokal (ElevenLabs/pyttsx3), schickt es per Telegram und zeigt es im Panel —
+        alle drei Kanaele gleichzeitig, wie in CLAUDE.md Phase 3 gefordert."""
+        logger.info("Starte Daily Briefing ...")
+        try:
+            result = self.briefing_agent.generate()
+        except Exception as e:
+            logger.error(f"Daily Briefing fehlgeschlagen: {e}")
+            return
+
+        text = result.get("response", "")
+        panel = result.get("panel")
+        if not text:
+            return
+
+        self.broadcast({"type": "state", "state": "speaking"})
+        self.tts.speak(text)
+        self.broadcast({"type": "response", "text": text})
+        if panel:
+            self.broadcast({"type": "panel", "data": panel})
+        self.broadcast({"type": "state", "state": "idle"})
+
+        if self.telegram.configured and self.telegram.chat_id:
+            self.telegram.send_message(f"Daily Briefing:\n\n{text}")
+        else:
+            logger.warning("Telegram nicht konfiguriert/keine Chat-ID — Briefing nur lokal + Panel.")
+
+        self.memory.log_message("Trinity (Briefing)", text, llm=self.llm)
+
     def start_wake_word_thread(self):
         def run():
             try:
@@ -138,6 +186,7 @@ class TrinityCore:
             try:
                 self.telegram.listen(
                     on_message=self.handle_telegram_message,
+                    on_callback=self.handle_telegram_callback,
                     stop_flag=lambda: self._stop_background,
                 )
             except Exception as e:
@@ -185,7 +234,18 @@ async def main_async():
     core = TrinityCore(loop)
 
     scheduler = BackgroundScheduler()
-    core.self_optimize.register_nightly_job(scheduler)
+    core.self_optimize.register_nightly_job(scheduler, llm=core.llm, telegram=core.telegram)
+
+    briefing_cfg = settings.get("briefing", {})
+    if briefing_cfg.get("enabled", True):
+        time_str = briefing_cfg.get("time", "07:00")
+        hour, minute = (int(p) for p in time_str.split(":"))
+        scheduler.add_job(
+            core.run_daily_briefing, "cron", hour=hour, minute=minute,
+            id="daily_briefing", replace_existing=True,
+        )
+        logger.info(f"Daily Briefing Job registriert fuer {time_str} Uhr.")
+
     scheduler.start()
 
     core.start_wake_word_thread()

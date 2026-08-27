@@ -10,8 +10,6 @@ import re
 from typing import Optional
 
 from backend.services.logger import get_logger
-from .email_agent import EmailAgent
-from .briefing_agent import BriefingAgent
 
 logger = get_logger("orchestrator")
 
@@ -28,13 +26,13 @@ REMEMBER_KEYWORDS = re.compile(
 
 
 class Orchestrator:
-    def __init__(self, llm, tts, memory, self_optimize):
+    def __init__(self, llm, tts, memory, self_optimize, email_agent, briefing_agent):
         self.llm = llm
         self.tts = tts
         self.memory = memory
         self.self_optimize = self_optimize
-        self.email_agent = EmailAgent()
-        self.briefing_agent = BriefingAgent(llm, memory)
+        self.email_agent = email_agent
+        self.briefing_agent = briefing_agent
 
     def classify_intent(self, user_text: str) -> str:
         if REMEMBER_KEYWORDS.search(user_text):

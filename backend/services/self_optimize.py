@@ -6,6 +6,7 @@ Architektur-Regel: Niemals auto_apply ohne Genehmigung (config.self_optimize.aut
 """
 import json
 import time
+import uuid
 from pathlib import Path
 from typing import Optional
 
@@ -55,11 +56,23 @@ class SelfOptimizeService:
     def _save_json(path: Path, data):
         path.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
 
-    def nightly_analysis(self):
+    def _load_queue(self) -> list:
+        """memory/optimize_queue.json hat das Schema {'queue': [...], 'version': '1.0'}."""
+        data = self._load_json(OPTIMIZE_QUEUE_PATH, default={"queue": [], "version": "1.0"})
+        if isinstance(data, list):  # Kompatibilitaet mit alten Bare-List-Dateien
+            return data
+        return data.get("queue", [])
+
+    def _save_queue(self, items: list):
+        self._save_json(OPTIMIZE_QUEUE_PATH, {"queue": items, "version": "1.0"})
+
+    def nightly_analysis(self, llm=None, telegram=None):
         """Wird vom APScheduler-Job um 03:30 Uhr aufgerufen.
-        Analysiert logs/interactions.json und legt bei Bedarf Vorschlaege in
-        memory/optimize_queue.json ab. Wendet NIE automatisch etwas an
-        (auto_apply_level1 bleibt in Phase 1 immer False)."""
+        Analysiert logs/interactions.json per LLM auf wiederkehrende Muster und legt
+        bei Bedarf einen Vorschlag in memory/optimize_queue.json ab. Wenn Telegram
+        konfiguriert ist, wird der Vorschlag zusaetzlich mit
+        [Genehmigen]/[Ablehnen]-Buttons verschickt. Wendet NIE automatisch etwas an
+        (auto_apply_level1 bleibt immer False, siehe config/settings.json)."""
         entries = self._load_json(INTERACTIONS_PATH, default=[])
         logger.info(f"Nightly Self-Optimize: {len(entries)} Interaktionen im Log.")
 
@@ -68,28 +81,93 @@ class SelfOptimizeService:
                 f"Zu wenige Interaktionen ({len(entries)} < {self._min_interactions}), "
                 "kein Vorschlag generiert."
             )
-            return
+            return None
 
-        # Phase 1: Platzhalter-Analyse. Volle LLM-gestuetzte Musteranalyse folgt in
-        # spaeterer Phase (Telegram-Vorschlag mit Genehmigen/Ablehnen).
-        queue = self._load_json(OPTIMIZE_QUEUE_PATH, default=[])
+        suggestion_text = self._generate_suggestion(llm, entries) if llm else (
+            f"{len(entries)} Interaktionen gesammelt (kein LLM uebergeben, keine Analyse)."
+        )
+        suggestion_id = uuid.uuid4().hex[:8]
+        queue = self._load_queue()
         queue.append(
             {
+                "id": suggestion_id,
                 "timestamp": time.time(),
-                "type": "info",
-                "message": f"{len(entries)} Interaktionen seit letzter Analyse gesammelt.",
+                "type": "suggestion",
+                "message": suggestion_text,
                 "status": "pending",
             }
         )
-        self._save_json(OPTIMIZE_QUEUE_PATH, queue)
-        logger.info("Vorschlag in memory/optimize_queue.json abgelegt (status=pending).")
+        self._save_queue(queue)
+        logger.info(f"Vorschlag {suggestion_id} in memory/optimize_queue.json abgelegt (status=pending).")
 
-    def register_nightly_job(self, scheduler):
+        if telegram and telegram.configured and telegram.chat_id:
+            telegram.send_message_with_buttons(
+                f"Self-Optimize Vorschlag:\n\n{suggestion_text}",
+                buttons=[
+                    ("Genehmigen", f"optimize_approve:{suggestion_id}"),
+                    ("Ablehnen", f"optimize_reject:{suggestion_id}"),
+                ],
+            )
+        else:
+            logger.info("Telegram nicht verfuegbar — Vorschlag nur in optimize_queue.json abgelegt.")
+        return suggestion_id
+
+    def _generate_suggestion(self, llm, entries) -> str:
+        sample = entries[-30:]  # letzte 30 fuer Kontext, Kosten begrenzen
+        text_block = "\n".join(
+            f"User: {e.get('user_input', '')}\nTrinity: {e.get('trinity_response', '')}"
+            for e in sample
+        )
+        prompt = (
+            "Analysiere diese Interaktionen zwischen Nutzer und Trinity (KI-Assistent). "
+            "Gibt es ein wiederkehrendes Muster oder eine konkrete Verbesserung an "
+            "Trinitys Verhalten, die sich umzusetzen lohnen wuerde? Antworte mit GENAU "
+            "EINEM konkreten, kurzen Verbesserungsvorschlag (max. 3 Saetze, Deutsch). "
+            "Wenn nichts Auffaelliges zu erkennen ist, antworte nur mit: "
+            "'Keine auffaelligen Muster gefunden.'\n\n" + text_block
+        )
+        try:
+            return llm.ask(prompt, max_tokens=200)
+        except Exception as e:
+            logger.error(f"Vorschlags-Generierung fehlgeschlagen: {e}")
+            return f"{len(entries)} Interaktionen gesammelt (Analyse fehlgeschlagen: {e})."
+
+    def handle_telegram_decision(self, callback_data: str) -> Optional[str]:
+        """Parst 'optimize_approve:<id>' / 'optimize_reject:<id>' aus einem Telegram-
+        Button-Klick, aktualisiert die Queue. Gibt eine Bestaetigungsnachricht zurueck
+        oder None, wenn dieser Callback nicht zu Self-Optimize gehoert."""
+        if ":" not in callback_data:
+            return None
+        action, suggestion_id = callback_data.split(":", 1)
+        if action not in ("optimize_approve", "optimize_reject"):
+            return None
+
+        queue = self._load_queue()
+        status = "approved" if action == "optimize_approve" else "rejected"
+        found = False
+        for item in queue:
+            if item.get("id") == suggestion_id:
+                item["status"] = status
+                item["decided_at"] = time.time()
+                found = True
+                break
+        if not found:
+            return None
+
+        self._save_queue(queue)
+        logger.info(f"Self-Optimize-Vorschlag {suggestion_id} -> {status}")
+        if status == "approved":
+            # auto_apply_level1 bleibt immer False: Genehmigung markiert den Vorschlag
+            # nur fuer eine manuelle Umsetzung in der naechsten Claude-Code-Session.
+            return "Genehmigt. Ich setze das in der naechsten Session um (nie automatisch ohne Review)."
+        return "Ok, verworfen."
+
+    def register_nightly_job(self, scheduler, llm=None, telegram=None):
         """Registriert den Nightly-Job bei einem uebergebenen APScheduler."""
         time_str = self._cfg.get("nightly_job_time", "03:30")
         hour, minute = (int(p) for p in time_str.split(":"))
         scheduler.add_job(
-            self.nightly_analysis,
+            lambda: self.nightly_analysis(llm=llm, telegram=telegram),
             "cron",
             hour=hour,
             minute=minute,
@@ -101,8 +179,22 @@ class SelfOptimizeService:
 
 if __name__ == "__main__":
     # Direkter Test: python -m backend.services.self_optimize
+    # Senkt die Schwelle temporaer, um die volle Vorschlags-Generierung +
+    # Genehmigen/Ablehnen-Zyklus ohne 20 echte Interaktionen zu testen.
+    from .llm_service import LLMService
+
     svc = SelfOptimizeService()
-    svc.log_interaction("Test-Eingabe", "Test-Antwort", meta={"source": "selftest"})
-    entries = svc._load_json(INTERACTIONS_PATH, default=[])
-    print(f"Interaktionen geloggt: {len(entries)} (Datei: {INTERACTIONS_PATH})")
-    svc.nightly_analysis()
+    svc._min_interactions = 1
+    svc.log_interaction("Wie spaet ist es?", "Ich habe keinen Zugriff auf die Uhrzeit.", meta={"source": "selftest"})
+
+    llm = LLMService()
+    suggestion_id = svc.nightly_analysis(llm=llm, telegram=None)
+    print(f"Vorschlag erzeugt: {suggestion_id}")
+
+    queue = svc._load_queue()
+    print("Aktueller Vorschlag:", next(i for i in queue if i["id"] == suggestion_id)["message"])
+
+    result = svc.handle_telegram_decision(f"optimize_approve:{suggestion_id}")
+    print("Nach Genehmigung:", result)
+    queue = svc._load_queue()
+    print("Status:", next(i for i in queue if i["id"] == suggestion_id)["status"])

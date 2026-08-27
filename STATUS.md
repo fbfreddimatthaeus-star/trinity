@@ -3,13 +3,15 @@
 > Claude Code: Lies diese Datei am Anfang jeder Session. Fasse in 3 Sätzen zusammen was fertig ist, was offen ist, und womit du weitermachst. Dann arbeite ohne weitere Bestätigung.
 
 ## Aktueller Stand
-**Phase:** Phase 2 — Orchestrator + Panel (fast abgeschlossen, ein Punkt braucht eine Aktion von dir)
-**Letzter abgeschlossener Schritt:** Orchestrator routet Chat/E-Mail/Briefing/Merk-dir korrekt zu Sub-Agenten (per WebSocket-Tests bestätigt), Info-Panel fährt in Electron sichtbar rein/raus mit strukturierten Feldern, Session-Komprimierung läuft automatisch nach 10 Nachrichten (LLM-Zusammenfassung statt Kürzung), automatische Fakt-Extraktion speichert neue Fakten dedupliziert in trinity-fakten.md.
-**Nächster Schritt:** Telegram-Chat-ID fehlt noch — du musst deinem Bot einmal in Telegram schreiben (z.B. "/start"), danach kann ich den Sende/Empfangs-Roundtrip verifizieren. Danach Phase 3 (Gmail + Briefing) starten.
+**Phase:** Phase 3 — Gmail + Briefing (Code fertig, zwei externe Schritte brauchen dich)
+**Letzter abgeschlossener Schritt:** GmailService (OAuth-Flow, Lesen, Entwürfe anlegen — nie senden), EmailAgent (liest + kategorisiert per Claude + legt Entwürfe an), BriefingAgent (Obsidian-Kontext + E-Mail-Übersicht) mit täglichem 07:00-Job (Sprache+Telegram+Panel gleichzeitig), Self-Optimize generiert jetzt echte LLM-Verbesserungsvorschläge mit Genehmigen/Ablehnen-Zyklus — alles getestet, soweit ohne deine externen Schritte möglich.
+**Nächster Schritt:** Zwei Dinge brauchen dich: (1) `config/credentials.json` aus der Google Cloud Console für Gmail-OAuth, (2) einmal deinem Telegram-Bot schreiben für die Chat-ID. Danach kann ich beide Roundtrips live verifizieren. Bis dahin sind alle Phasen 1–3 aus Code-Sicht fertig.
 
-### Aus Phase 1 noch offen
+### Aus früheren Phasen noch offen
 - ElevenLabs-Plan upgraden (aktuell 402 Payment Required, TTS läuft über pyttsx3-Fallback)
 - Whisper-Rauschfilter (VAD-Schwelle) gegen Halluzinationen bei Stille
+- Telegram-Chat-ID (siehe oben)
+- Gmail credentials.json (siehe oben)
 
 ---
 
@@ -40,10 +42,10 @@
 ## Phase 3 — Gmail + Briefing
 | Service | Status | Notizen |
 |---|---|---|
-| Gmail OAuth + MCP | ⬜ Offen | |
-| E-Mail-Agent | ⬜ Offen | agents/email_agent.py ist noch Platzhalter. |
-| Daily Briefing Agent | ⬜ Offen | agents/briefing_agent.py ist noch Platzhalter. |
-| Self-Optimize Telegram-Test | ⬜ Offen | |
+| Gmail OAuth + MCP | ⚠️ Code fertig, wartet auf dich | `backend/services/gmail_service.py`: InstalledAppFlow-OAuth (readonly + compose-Scope, KEIN send-Scope — technisch unmöglich zu senden). Braucht `config/credentials.json` aus Google Cloud Console (OAuth-Client, Typ "Desktop-App"). Danach `python -m backend.services.gmail_service` einmal manuell ausführen und im sich öffnenden Browser den Google-Login bestätigen (das kann/darf ich nicht automatisieren). |
+| E-Mail-Agent | ✅ Fertig | Liest bis zu 8 Inbox-Mails, lässt Claude kategorisieren (Wichtig/Antwort nötig/Newsletter/Sonstiges), legt für "Antwort nötig" automatisch Entwürfe an (`gmail.create_draft`, sendet nie). Übersicht erscheint im Panel. Ohne credentials.json meldet der Agent das sauber statt abzustürzen (getestet). |
+| Daily Briefing Agent | ✅ Fertig | Kombiniert Obsidian-Kontext + E-Mail-Übersicht (falls Gmail verbunden) zu einem kurzen gesprochenen Briefing. Täglicher APScheduler-Job (Standard 07:00, aus settings.briefing.time) ruft `TrinityCore.run_daily_briefing()` auf, die gleichzeitig über TTS spricht, an Telegram sendet und das Panel befüllt. Job-Registrierung + manueller Trigger getestet. |
+| Self-Optimize Telegram-Test | ⚠️ Teilweise | Nightly-Job lässt Claude die letzten Interaktionen analysieren und einen konkreten Verbesserungsvorschlag formulieren (getestet, funktioniert gut — siehe Beispiel unten), Genehmigen/Ablehnen aktualisiert `memory/optimize_queue.json` korrekt (End-to-End im Code getestet). `auto_apply_level1` bleibt immer False — Genehmigung markiert nur für manuelle Umsetzung in einer künftigen Session. Live-Test des echten Telegram-Button-Klicks fehlt noch (braucht Chat-ID). |
 
 ---
 
@@ -57,6 +59,9 @@
 - **Intent-Routing ohne LLM-Call:** Der Orchestrator klassifiziert Intents (chat/email/briefing/remember) per Keyword-Regex statt per Claude-Aufruf — spart Kosten und Latenz fürs reine Routing. Nur die eigentliche Antwort (und die Fakt-Extraktion) geht durch LLMService.
 - **EmailAgent/BriefingAgent als Stubs:** Beide sind bereits vom Orchestrator korrekt erreichbar (Phase-2-Anforderung), liefern aber noch keine echten Gmail-/Kalenderdaten — das ist explizit Phase 3. BriefingAgent nutzt aber schon den Obsidian-Kontext für eine sinnvolle Kurzantwort.
 - **Telegram als zweiter Eingabekanal:** Nachrichten, die der Bot empfängt, laufen durch denselben Orchestrator wie Sprache/Text — aber ohne lokale TTS-Ausgabe (der Nutzer ist ggf. nicht am Rechner).
+- **Gmail-Sicherheit doppelt abgesichert:** GmailService fordert nur `gmail.readonly` + `gmail.compose` an (kein `gmail.send`-Scope) — Senden ist damit technisch unmöglich, nicht nur eine Verhaltensregel. EmailAgent legt ausschließlich Entwürfe an; Versand bleibt manuell in Gmail.
+- **optimize_queue.json Schema respektiert:** Die Datei lag schon mit `{"queue": [...], "version": "1.0"}` vor (aus dem ursprünglichen Scaffold) statt einer bloßen Liste — SelfOptimizeService liest/schreibt jetzt über `_load_queue()`/`_save_queue()` in diesem Schema statt es zu überschreiben.
+- **Self-Optimize ohne Auto-Apply:** Auch eine "genehmigte" Vorschlag-Aktion ändert nie automatisch Code — sie markiert den Vorschlag nur als `approved` für eine manuelle Umsetzung in einer künftigen Claude-Code-Session (config.self_optimize.auto_apply_level1 bleibt immer False).
 
 ## Bekannte Probleme
 > Claude Code: Trage hier offene Bugs oder Probleme ein die noch gelöst werden müssen.
@@ -72,5 +77,5 @@
 | ElevenLabs API + Voice ID | ✅ | ⚠️ HTTP 402 (Free-Plan-Limit, siehe oben) |
 | Porcupine Access Key | ⬜ | — (nicht genutzt, stattdessen openWakeWord) |
 | Telegram Bot Token + Chat ID | ⚠️ Nur Token | ✅ Token getestet (getMe OK) — ⬜ Chat-ID: schreib deinem Bot einmal in Telegram, dann wird sie automatisch erkannt |
-| Gmail OAuth credentials.json | ⬜ | ⬜ |
+| Gmail OAuth credentials.json | ⬜ Fehlt noch | ⬜ Code fertig, wartet auf credentials.json + deine OAuth-Bestätigung im Browser |
 | Obsidian MCP konfiguriert | ✅ (direkter Dateizugriff) | ✅ Vault unter C:\jarvis-vault angelegt und beschrieben |

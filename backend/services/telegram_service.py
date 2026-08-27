@@ -4,7 +4,7 @@ Architektur-Regel 4: Try/Except mit Fallback, kein Absturz durch API-Ausfall.
 Architektur-Regel 5: Token nur aus config/settings.json.
 """
 import time
-from typing import Callable, Optional
+from typing import Callable, List, Optional, Tuple
 
 import requests
 
@@ -98,9 +98,52 @@ class TelegramService:
             logger.error(f"Telegram sendMessage Netzwerkfehler: {e}")
             return False
 
-    def listen(self, on_message: Callable[[str, str], None], stop_flag: Optional[Callable[[], bool]] = None):
-        """Blockierendes Long-Polling. Ruft on_message(text, chat_id) fuer jede
-        eingehende Textnachricht auf."""
+    def send_message_with_buttons(
+        self, text: str, buttons: List[Tuple[str, str]], chat_id: Optional[str] = None
+    ) -> bool:
+        """Sendet eine Nachricht mit Inline-Buttons.
+        `buttons`: Liste von (Anzeigetext, callback_data), je einer pro Zeile."""
+        target = chat_id or self._chat_id
+        if not self.configured or not target:
+            logger.warning("Telegram nicht vollstaendig konfiguriert (Token/Chat-ID fehlt).")
+            return False
+        try:
+            keyboard = {"inline_keyboard": [[{"text": label, "callback_data": data}] for label, data in buttons]}
+            resp = requests.post(
+                self._url("sendMessage"),
+                json={"chat_id": target, "text": text, "reply_markup": keyboard},
+                timeout=10,
+            )
+            resp_data = resp.json()
+            if not resp_data.get("ok"):
+                logger.error(f"sendMessage (mit Buttons) fehlgeschlagen: {resp_data}")
+                return False
+            return True
+        except requests.RequestException as e:
+            logger.error(f"Telegram sendMessage (mit Buttons) Netzwerkfehler: {e}")
+            return False
+
+    def answer_callback_query(self, callback_query_id: str, text: str = "") -> None:
+        """Bestaetigt einen Button-Klick (entfernt den Lade-Spinner in Telegram)."""
+        if not self.configured:
+            return
+        try:
+            requests.post(
+                self._url("answerCallbackQuery"),
+                json={"callback_query_id": callback_query_id, "text": text},
+                timeout=10,
+            )
+        except requests.RequestException as e:
+            logger.error(f"answerCallbackQuery Netzwerkfehler: {e}")
+
+    def listen(
+        self,
+        on_message: Callable[[str, str], None],
+        on_callback: Optional[Callable[[str, str, str], None]] = None,
+        stop_flag: Optional[Callable[[], bool]] = None,
+    ):
+        """Blockierendes Long-Polling. Ruft on_message(text, chat_id) fuer Textnachrichten
+        und on_callback(callback_data, chat_id, callback_query_id) fuer Button-Klicks auf."""
         if not self.configured:
             logger.warning("Telegram-Listener nicht gestartet: kein Token konfiguriert.")
             return
@@ -122,6 +165,15 @@ class TelegramService:
                         on_message(text, chat_id)
                     except Exception as e:
                         logger.error(f"Fehler im Telegram-Message-Handler: {e}")
+
+                callback = update.get("callback_query")
+                if callback and on_callback:
+                    data = callback.get("data", "")
+                    cb_chat_id = str(callback.get("message", {}).get("chat", {}).get("id", ""))
+                    try:
+                        on_callback(data, cb_chat_id, callback["id"])
+                    except Exception as e:
+                        logger.error(f"Fehler im Telegram-Callback-Handler: {e}")
             if not updates:
                 time.sleep(1)
 
