@@ -17,6 +17,8 @@ from apscheduler.schedulers.background import BackgroundScheduler
 from backend.services.config import load_settings
 from backend.services.logger import get_logger
 from backend.services.llm_service import LLMService
+from backend.services.local_llm_service import LocalLLMService
+from backend.services.model_router import ModelRouter
 from backend.services.tts_service import TTSService
 from backend.services.stt_service import STTService
 from backend.services.wake_word import WakeWordService
@@ -39,7 +41,12 @@ class TrinityCore:
         self.clients: Set[websockets.WebSocketServerProtocol] = set()
         self._clients_lock = threading.Lock()
 
+        # self.llm bleibt bestehen: ModelRouter braucht ihn intern fuer Eskalationen,
+        # und Architektur-Regel 1 ("Claude nur ueber LLMService") bleibt so strikt gewahrt.
         self.llm = LLMService()
+        self.local_llm = LocalLLMService()
+        self.router = ModelRouter(self.local_llm, self.llm)
+
         self.tts = TTSService()
         self.stt = STTService()
         self.memory = MemoryService()
@@ -47,10 +54,12 @@ class TrinityCore:
         self.wake_word = WakeWordService()
         self.telegram = TelegramService()
         self.gmail = GmailService()
-        self.email_agent = EmailAgent(self.llm, self.gmail)
-        self.briefing_agent = BriefingAgent(self.llm, self.memory, self.gmail)
+        # Alle Agenten/Services bekommen den Router statt direkt LLMService — lokales
+        # Modell ist damit ueberall der Standard, Claude nur die Eskalation.
+        self.email_agent = EmailAgent(self.router, self.gmail)
+        self.briefing_agent = BriefingAgent(self.router, self.memory, self.gmail)
         self.orchestrator = Orchestrator(
-            self.llm, self.tts, self.memory, self.self_optimize,
+            self.router, self.tts, self.memory, self.self_optimize,
             self.email_agent, self.briefing_agent,
         )
 
@@ -86,12 +95,12 @@ class TrinityCore:
         if not user_text.strip():
             return ""
 
-        self.memory.log_message("User", user_text, llm=self.llm)
+        self.memory.log_message("User", user_text, llm=self.router)
         result = self.orchestrator.route_and_handle(user_text)
         response = result.get("response", "")
         panel = result.get("panel")
 
-        self.memory.log_message("Trinity", response, llm=self.llm)
+        self.memory.log_message("Trinity", response, llm=self.router)
         self.self_optimize.log_interaction(user_text, response)
 
         if speak:
@@ -118,10 +127,10 @@ class TrinityCore:
         """Telegram-Nachrichten laufen durch denselben Orchestrator, sprechen aber
         nicht lokal (der Nutzer ist ggf. nicht am Rechner)."""
         logger.info(f"Telegram-Nachricht von {chat_id}: {text}")
-        self.memory.log_message("User (Telegram)", text, llm=self.llm)
+        self.memory.log_message("User (Telegram)", text, llm=self.router)
         result = self.orchestrator.route_and_handle(text)
         response = result.get("response", "")
-        self.memory.log_message("Trinity", response, llm=self.llm)
+        self.memory.log_message("Trinity", response, llm=self.router)
         self.self_optimize.log_interaction(text, response, meta={"channel": "telegram"})
         self.telegram.send_message(response, chat_id=chat_id)
 
@@ -162,7 +171,7 @@ class TrinityCore:
         else:
             logger.warning("Telegram nicht konfiguriert/keine Chat-ID — Briefing nur lokal + Panel.")
 
-        self.memory.log_message("Trinity (Briefing)", text, llm=self.llm)
+        self.memory.log_message("Trinity (Briefing)", text, llm=self.router)
 
     def start_wake_word_thread(self):
         def run():
@@ -234,7 +243,7 @@ async def main_async():
     core = TrinityCore(loop)
 
     scheduler = BackgroundScheduler()
-    core.self_optimize.register_nightly_job(scheduler, llm=core.llm, telegram=core.telegram)
+    core.self_optimize.register_nightly_job(scheduler, llm=core.router, telegram=core.telegram)
 
     briefing_cfg = settings.get("briefing", {})
     if briefing_cfg.get("enabled", True):

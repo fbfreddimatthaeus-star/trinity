@@ -1,0 +1,104 @@
+"""
+LocalLLMService — Zugangspunkt zum lokalen Ollama-Modell (DeepSeek-R1-Distill-Qwen-14B,
+Fallback Qwen 2.5 14B), laeuft komplett auf der AMD RX 6800 XT via Ollamas eingebauter
+ROCm-Unterstuetzung (kein separates ROCm/HIP-SDK-Setup noetig).
+
+Wird NIE direkt von Agenten aufgerufen — nur ueber ModelRouter (siehe model_router.py),
+der bei Fehlern/Eskalation auf LLMService (Claude) ausweicht.
+Architektur-Regel 5: Basis-URL/Modellnamen nur aus config/settings.json.
+"""
+from typing import Optional
+
+import requests
+
+from .config import load_settings
+from .logger import get_logger
+
+logger = get_logger("local_llm_service")
+
+DEFAULT_TIMEOUT = 60  # Sekunden — 14B auf CPU-Fallback kann langsam sein, danach eskalieren
+
+
+class LocalLLMError(Exception):
+    """Lokales Modell nicht erreichbar oder Anfrage fehlgeschlagen — Router entscheidet ueber Fallback."""
+
+
+class LocalLLMService:
+    def __init__(self):
+        settings = load_settings()
+        cfg = settings.get("local_llm", {})
+        self._enabled = bool(cfg.get("enabled", False))
+        self._base_url = cfg.get("base_url", "http://localhost:11434").rstrip("/")
+        self._model_default = cfg.get("model_default", "deepseek-r1:14b")
+        self._model_fallback = cfg.get("model_fallback", "qwen2.5:14b")
+
+    @property
+    def enabled(self) -> bool:
+        return self._enabled
+
+    def is_reachable(self) -> bool:
+        try:
+            resp = requests.get(f"{self._base_url}/api/tags", timeout=5)
+            return resp.status_code == 200
+        except requests.RequestException:
+            return False
+
+    def ask(
+        self, prompt: str, system: Optional[str] = None, max_tokens: int = 1024,
+        model: Optional[str] = None,
+    ) -> str:
+        """Fragt das lokale Modell. Wirft LocalLLMError bei jedem Fehlschlag —
+        bewusst KEIN String-Fallback hier, das entscheidet ausschliesslich ModelRouter."""
+        use_model = model or self._model_default
+        try:
+            return self._chat(use_model, prompt, system, max_tokens)
+        except LocalLLMError as e:
+            if use_model == self._model_fallback:
+                raise
+            logger.warning(f"'{use_model}' fehlgeschlagen ({e}), versuche Fallback '{self._model_fallback}'.")
+            return self._chat(self._model_fallback, prompt, system, max_tokens)
+
+    def _chat(self, model: str, prompt: str, system: Optional[str], max_tokens: int) -> str:
+        messages = []
+        if system:
+            messages.append({"role": "system", "content": system})
+        messages.append({"role": "user", "content": prompt})
+
+        try:
+            resp = requests.post(
+                f"{self._base_url}/api/chat",
+                json={
+                    "model": model,
+                    "messages": messages,
+                    "stream": False,
+                    "options": {"num_predict": max_tokens},
+                },
+                timeout=DEFAULT_TIMEOUT,
+            )
+        except requests.RequestException as e:
+            raise LocalLLMError(f"Ollama nicht erreichbar unter {self._base_url}: {e}") from e
+
+        if resp.status_code != 200:
+            raise LocalLLMError(f"Ollama HTTP {resp.status_code}: {resp.text[:200]}")
+
+        try:
+            data = resp.json()
+            text = data["message"]["content"]
+        except (ValueError, KeyError) as e:
+            raise LocalLLMError(f"Unerwartete Ollama-Antwort: {e}") from e
+
+        if not text or not text.strip():
+            raise LocalLLMError("Lokales Modell gab eine leere Antwort zurueck.")
+        return text.strip()
+
+
+if __name__ == "__main__":
+    # Direkter Test: python -m backend.services.local_llm_service
+    svc = LocalLLMService()
+    print(f"local_llm.enabled = {svc.enabled}")
+    print(f"Ollama erreichbar: {svc.is_reachable()}")
+    if svc.is_reachable():
+        antwort = svc.ask("Antworte mit genau einem Wort: Verstanden?", max_tokens=50)
+        print("Lokales Modell antwortet:", antwort)
+    else:
+        print("Ollama laeuft nicht / ist nicht installiert — Test uebersprungen.")
