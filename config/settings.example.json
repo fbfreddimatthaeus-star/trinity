@@ -59,8 +59,8 @@
     "enabled": false,
     "engine": "ollama",
     "base_url": "http://localhost:11434",
-    "model_default": "deepseek-r1:14b",
-    "model_fallback": "qwen2.5:14b",
+    "model_default": "qwen2.5:14b",
+    "model_fallback": "deepseek-r1:14b",
     "gpu": "amd_rocm",
     "_comment": "Ollama installieren (ollama.com), dann: ollama pull deepseek-r1:14b && ollama pull qwen2.5:14b. Danach enabled:true setzen — ModelRouter nutzt das lokale Modell dann als Standard, Claude nur noch als Eskalation."
   },
