@@ -33,6 +33,10 @@
     "model": "de_DE-thorsten-high",
     "_comment": "Kostenlose lokale TTS-Stufe. Modell laden: python -m piper.download_voices --download-dir models/piper de_DE-thorsten-high"
   },
+  "tts": {
+    "voice_file": "",
+    "_comment": "Optional: Pfad zu einer eigenen Piper-Stimme (.onnx) unter assets/voices/, z.B. 'assets/voices/meine-stimme.onnx'. Leer lassen = Standardstimme aus 'piper' oben bleibt aktiv. Nach Aendern: Backend neu starten, kein Code-Change noetig. Siehe assets/voices/README.md."
+  },
   "wake_word": {
     "engine": "openwakeword",
     "model": "hey_trinity",
@@ -61,8 +65,10 @@
     "base_url": "http://localhost:11434",
     "model_default": "qwen2.5:14b",
     "model_fallback": "deepseek-r1:14b",
+    "coder_model": "qwen2.5-coder:14b",
     "gpu": "amd_rocm",
-    "_comment": "Ollama installieren (ollama.com), dann: ollama pull deepseek-r1:14b && ollama pull qwen2.5:14b. Danach enabled:true setzen — ModelRouter nutzt das lokale Modell dann als Standard, Claude nur noch als Eskalation."
+    "_comment": "Ollama installieren (ollama.com), dann: ollama pull deepseek-r1:14b && ollama pull qwen2.5:14b. Danach enabled:true setzen — ModelRouter nutzt das lokale Modell dann als Standard, Claude nur noch als Eskalation.",
+    "_coder_comment": "Optional: ollama pull qwen2.5-coder:14b fuer task_type='code' im ModelRouter."
   },
   "self_optimize": {
     "nightly_job_time": "03:30",

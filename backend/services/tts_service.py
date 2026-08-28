@@ -4,7 +4,9 @@ Architektur-Regel 2: Kein direkter ElevenLabs-Call ausserhalb dieses Service.
 Architektur-Regel 4: 4-stufiger Fallback, kein Absturz durch API-Ausfall.
 
 Stufe 1: ElevenLabs (Cloud, beste Qualitaet, braucht bezahlten Plan fuer Library-Voices)
-Stufe 2: Piper TTS (lokal, kostenlos, neuronale Stimme — deutlich besser als pyttsx3)
+Stufe 2: Lokale Stimmdatei (Piper-Format .onnx, kostenlos, neuronale Stimme)
+          — Standardstimme in models/piper/, oder eine eigene .onnx unter
+          assets/voices/ via config.tts.voice_file (siehe settings.example.json).
 Stufe 3: pyttsx3 (lokal, SAPI5 auf Windows — immer verfuegbar)
 Stufe 4: Stiller Fallback — Text wird geloggt, kein Crash
 """
@@ -36,9 +38,30 @@ class TTSService:
 
         piper_cfg = settings.get("piper", {})
         self._piper_model_name = piper_cfg.get("model", "de_DE-thorsten-high")
+        # tts.voice_file: optionaler Pfad zu einer eigenen Piper-Stimme (.onnx) unter
+        # assets/voices/. Leer/nicht gesetzt -> Standard-Piper-Stimme (piper.model,
+        # models/piper/) bleibt aktiv, nichts aendert sich. Stimme wechseln = Datei
+        # dort ablegen + Pfad hier eintragen + Backend neu starten, kein Code-Change.
+        tts_cfg = settings.get("tts", {})
+        self._voice_file = tts_cfg.get("voice_file", "")
         self._piper_voice = None  # lazy geladen, siehe _ensure_piper_voice()
 
         OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
+
+    def _resolve_voice_model_path(self) -> Path:
+        """Welche .onnx-Stimmdatei wird geladen? tts.voice_file hat Vorrang,
+        sonst die Standard-Piper-Stimme (piper.model)."""
+        if self._voice_file:
+            custom_path = Path(self._voice_file)
+            if not custom_path.is_absolute():
+                custom_path = get_root_dir() / custom_path
+            if custom_path.exists():
+                return custom_path
+            logger.warning(
+                f"tts.voice_file zeigt auf {custom_path}, Datei fehlt — "
+                f"falle zurueck auf Standard-Stimme '{self._piper_model_name}'."
+            )
+        return PIPER_MODELS_DIR / f"{self._piper_model_name}.onnx"
 
     def speak(self, text: str) -> bool:
         """Spricht `text`. Gibt True zurueck sobald irgendeine Stufe erfolgreich war."""
@@ -97,23 +120,24 @@ class TTSService:
             logger.error(f"ElevenLabs unerwarteter Fehler: {e}")
             return False
 
-    # --- Stufe 2: Piper (lokal, kostenlos, neuronale Stimme) --------------------
+    # --- Stufe 2: lokale Stimmdatei (Piper, kostenlos, neuronale Stimme) --------
     def _ensure_piper_voice(self):
-        """Laedt das Piper-Modell einmalig und haelt es im Speicher (schnellere
-        Folgeaufrufe). Modell liegt unter models/piper/<name>.onnx (+.onnx.json),
-        heruntergeladen per `python -m piper.download_voices`."""
+        """Laedt die aktive Piper-Stimme einmalig und haelt sie im Speicher
+        (schnellere Folgeaufrufe). Welche Datei das ist, entscheidet
+        _resolve_voice_model_path() (tts.voice_file oder Standard-Stimme)."""
         if self._piper_voice is not None:
             return self._piper_voice
-        model_path = PIPER_MODELS_DIR / f"{self._piper_model_name}.onnx"
+        model_path = self._resolve_voice_model_path()
         if not model_path.exists():
             raise FileNotFoundError(
-                f"Piper-Modell fehlt unter {model_path}. Laden mit: "
+                f"Stimmdatei fehlt unter {model_path}. Standard-Stimme laden mit: "
                 f"python -m piper.download_voices --download-dir models/piper "
                 f"{self._piper_model_name}"
             )
         from piper import PiperVoice
 
         self._piper_voice = PiperVoice.load(str(model_path))
+        logger.info(f"Stimme geladen: {model_path}")
         return self._piper_voice
 
     def _speak_piper(self, text: str) -> bool:

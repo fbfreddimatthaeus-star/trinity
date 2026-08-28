@@ -50,7 +50,10 @@ class TrinityCore:
         self.local_llm = LocalLLMService()
         self.telegram = TelegramService()
         self.budget_guard = BudgetGuard(telegram=self.telegram)
-        self.router = ModelRouter(self.local_llm, self.llm, budget_guard=self.budget_guard)
+        coder_model = load_settings().get("local_llm", {}).get("coder_model")
+        self.router = ModelRouter(
+            self.local_llm, self.llm, budget_guard=self.budget_guard, coder_model=coder_model,
+        )
 
         self.tts = TTSService()
         self.stt = STTService()

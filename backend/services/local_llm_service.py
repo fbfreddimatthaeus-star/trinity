@@ -57,20 +57,23 @@ class LocalLLMService:
 
     def ask(
         self, prompt: str, system: Optional[str] = None, max_tokens: int = 1024,
-        model: Optional[str] = None,
+        model: Optional[str] = None, provider: str = "local",
     ) -> str:
         """Fragt das lokale Modell. Wirft LocalLLMError bei jedem Fehlschlag —
-        bewusst KEIN String-Fallback hier, das entscheidet ausschliesslich ModelRouter."""
+        bewusst KEIN String-Fallback hier, das entscheidet ausschliesslich ModelRouter.
+        `provider` steuert nur die Beschriftung im Token-Log (z.B. 'ollama-coder'
+        fuer das Coding-Modell) — der Fallback bei Fehlern laeuft immer ueber
+        model_fallback (provider dann wieder 'local')."""
         use_model = model or self._model_default
         try:
-            return self._chat(use_model, prompt, system, max_tokens)
+            return self._chat(use_model, prompt, system, max_tokens, provider)
         except LocalLLMError as e:
             if use_model == self._model_fallback:
                 raise
             logger.warning(f"'{use_model}' fehlgeschlagen ({e}), versuche Fallback '{self._model_fallback}'.")
-            return self._chat(self._model_fallback, prompt, system, max_tokens)
+            return self._chat(self._model_fallback, prompt, system, max_tokens, "local")
 
-    def _chat(self, model: str, prompt: str, system: Optional[str], max_tokens: int) -> str:
+    def _chat(self, model: str, prompt: str, system: Optional[str], max_tokens: int, provider: str = "local") -> str:
         messages = []
         if system:
             messages.append({"role": "system", "content": system})
@@ -119,7 +122,7 @@ class LocalLLMService:
         # Volumen fliessen in den woechentlichen Kosten-Report ein, um zu zeigen
         # wie viel durch lokales Routing eingespart wurde).
         token_log.log_usage(
-            "local", model,
+            provider, model,
             data.get("prompt_eval_count", 0), data.get("eval_count", 0),
             cost_eur=0.0,
         )

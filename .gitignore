@@ -30,6 +30,10 @@ outputs/*
 models/piper/*.onnx
 models/piper/*.onnx.json
 
+# Eigene Stimmdateien (assets/voices/README.md bleibt versioniert)
+assets/voices/*.onnx
+assets/voices/*.onnx.json
+
 # OS
 Thumbs.db
 .DS_Store

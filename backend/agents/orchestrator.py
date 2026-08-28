@@ -24,6 +24,11 @@ BRIEFING_KEYWORDS = re.compile(
 REMEMBER_KEYWORDS = re.compile(
     r"^\s*(merk(e)? dir|notiere( dir)?|vergiss nicht),?\s+(dass\s+)?", re.IGNORECASE
 )
+CODE_KEYWORDS = re.compile(
+    r"\b(code|programmier\w*|funktion|skript|script|debugg?\w*|refactor\w*|"
+    r"bug\s?fix\w*|python|javascript|typescript|rust\b|sql\b)\b",
+    re.IGNORECASE,
+)
 
 
 class Orchestrator:
@@ -49,6 +54,8 @@ class Orchestrator:
             return "email"
         if BRIEFING_KEYWORDS.search(user_text):
             return "briefing"
+        if CODE_KEYWORDS.search(user_text):
+            return "code"
         return "chat"
 
     def route_and_handle(self, user_text: str) -> dict:
@@ -65,6 +72,8 @@ class Orchestrator:
             result = self.email_agent.handle(user_text)
         elif intent == "briefing":
             result = self.briefing_agent.handle(user_text)
+        elif intent == "code":
+            result = self._handle_code(user_text)
         else:
             result = self._handle_chat(user_text)
 
@@ -83,6 +92,21 @@ class Orchestrator:
                 "title": "Neuer Fakt gespeichert",
                 "fields": [("Fakt", fakt or "—")],
             },
+        }
+
+    def _handle_code(self, user_text: str) -> dict:
+        """Code-Aufgaben laufen ueber das spezialisierte Coding-Modell im
+        ModelRouter (task_type='code'), falls konfiguriert — sonst transparent
+        ueber das normale Standard-Modell/Claude wie bei _handle_chat."""
+        system_prompt = (
+            "Du bist Trinity, ein persoenlicher KI-Assistent mit Fokus auf Code. "
+            "Antworte auf Deutsch, aber Code-Bloecke bleiben in der jeweiligen "
+            "Programmiersprache. Sei praezise und knapp."
+        )
+        response = self.llm.ask(user_text, system=system_prompt, max_tokens=1200, task_type="code")
+        return {
+            "response": response,
+            "panel": {"title": "Code-Anfrage", "fields": [("Modus", "Coding-Modell")]},
         }
 
     def _handle_chat(self, user_text: str) -> dict:
