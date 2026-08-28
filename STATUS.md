@@ -3,9 +3,26 @@
 > Claude Code: Lies diese Datei am Anfang jeder Session. Fasse in 3 Sätzen zusammen was fertig ist, was offen ist, und womit du weitermachst. Dann arbeite ohne weitere Bestätigung.
 
 ## Aktueller Stand
-**Phase:** **Phase 4 komplett abgeschlossen** ("Vollständige lokale Unabhängigkeit", laut TRINITY_MVP_f1nal.md) — alle 4 Punkte fertig
-**Letzter abgeschlossener Schritt:** Qwen 2.5 14B fertig geladen, verifiziert (0,65s warme Antwort vs. 5-15s bei DeepSeek-R1 — kein Reasoning-Overhead) und zum **primären** lokalen Modell gemacht; DeepSeek-R1 ist jetzt der lokale Fallback (bessere Reasoning-Tiefe, aber langsamer), Claude bleibt die letzte Eskalationsstufe. Fallback-Kette getestet (Qwen-Fehler → DeepSeek-R1 lokal → erst dann Claude). Voller Backend-Regressionstest danach bestanden, spürbar schneller (Beispiel-Testlauf: 45,6s für 4 komplette Turns statt vorher oft 45-90s pro einzelnem Turn).
-**Nächster Schritt:** Keine offenen Phase-4-Punkte mehr. Telegram/Gmail bleiben weiterhin auf Nutzerwunsch zurückgestellt — sobald die Chat-ID da ist, geht auch der wöchentliche Kosten-Report automatisch raus. System ist voll funktionsfähig, getestet und startbereit (`README.md` + `Trinity Setup 0.1.0.exe`).
+**Phase:** Phase 4 abgeschlossen + zusätzlicher Verbesserungs-Batch (Dauerzuhören-Fix, Signaltöne, Toasts, Auto-Start, Budget-Check, Vault-Struktur) — App läuft gerade live
+**Letzter abgeschlossener Schritt:** Auf Nutzeranfrage mehrere Punkte gleichzeitig umgesetzt: (1) echten Wake-Word-Bug behoben — waehrend ein Turn verarbeitet wurde, war die Erkennungs-Schleife komplett blockiert, Trinity "hoerte" in der Zeit gar nicht wirklich zu; (2) zwei akustische Signaltoene (Aktivierung/Denken); (3) MVP-Plan durchgegangen (außer Abschnitt 11 "Trinity Portable") und mehrere seit Phase 1-2 offen gebliebene Plan-Punkte nachgezogen: Windows-Toast-Benachrichtigungen, Auto-Start Windows, Tray-Mute + Einstellungen-Link, vollständige Obsidian-Vault-Struktur (Projekte/Entscheidungen/FAQs), Budget-Check mit Telegram-Warnung. Backend + Electron laufen gerade beide live zum direkten Testen.
+**Nächster Schritt:** Keine offenen Punkte aus dieser Anfrage. Telegram/Gmail bleiben weiterhin auf Nutzerwunsch zurückgestellt. `save_project_note()` existiert, ist aber noch nicht an einen Orchestrator-Intent angebunden (kein "merk dir als Projekt"-Trigger) — möglicher nächster Schritt falls gewünscht.
+
+## Verbesserungs-Batch (2026-08-28, zweite Session-Hälfte)
+| Punkt | Status | Notizen |
+|---|---|---|
+| Wake-Word-Bug: Dauerzuhören | ✅ Fertig | `wake_word.py`: `on_wake()` läuft jetzt in eigenem Thread statt die Erkennungs-Schleife zu blockieren. Vorher: waehrend eines Turns (10-60s) hoerte Trinity effektiv nicht zu, Mikro-Puffer lief ungeleert weiter. Jetzt: Stream wird durchgehend ausgelesen, `busy`-Flag verhindert nur ueberlappende Erkennung waehrend eines laufenden Turns. |
+| Akustische Signaltöne | ✅ Fertig | `audio_cues.py` (neu): `activation` (Aufnahme startet) + `thinking` (Verarbeitung startet) — programmatisch erzeugte WAV-Toene, kein externes Asset. In `handle_wake()` verdrahtet, respektieren die neue Mute-Funktion. Hörproben an Nutzer geschickt. |
+| Windows-Toast-Benachrichtigungen | ✅ Fertig | War Phase-2-Planziel, nie umgesetzt. Electrons eingebaute `Notification`-API, `AppUserModelID` gesetzt (sonst zeigt Windows "Electron" statt "Trinity"). Neuer WS-Typ `notify`, angebunden an Self-Optimize-Vorschläge + wöchentlichen Kosten-Report. |
+| Tray-Menü erweitert | ✅ Fertig | "Stumm schalten" (Checkbox → WS-Typ `mute`, unterdrückt TTS+Töne, Panel/Text laufen weiter — getestet) und "Einstellungen öffnen" (settings.json im Editor). |
+| Auto-Start Windows | ✅ Fertig | `app.setLoginItemSettings` basierend auf `settings.json app.auto_start_windows`, nur in der gepackten .exe aktiv (nicht im Dev-Modus). |
+| Vault-Struktur vervollständigt | ✅ Fertig | Bisher fehlten `/Projekte/`, `/Entscheidungen/`, `/FAQs/` aus dem MVP-Plan (Abschnitt 4.3) — jetzt automatisch angelegt. Neue Methode `save_project_note()` vorhanden, aber noch nicht an einen Intent angebunden. |
+| Budget-Check | ✅ Fertig | `budget_guard.py` (neu): nutzt echte Kosten-Daten aus `token_log.py`. Bei 80% Tagesbudget → einmalige Telegram-Warnung. Bei 100% → `ModelRouter` verweigert weitere Claude-Eskalationen für den Rest des Tages (lokal bleibt uneingeschränkt). Zustand in `logs/budget_state.json` gegen Doppel-Warnungen. |
+
+### Aus dem MVP-Plan geprüft, aber bewusst NICHT umgesetzt (außer Abschnitt 11)
+- **Abschnitt 11 "Trinity Portable"** — explizit ausgeschlossen laut Nutzeranfrage.
+- **10.1-10.3 Langzeitziele** (Trading-Bot-Integration, lokale Vektordatenbank, vollständige Autonomie) — bewusst vage/aspirational im Plan formuliert ("kein Datum"), keine konkreten, jetzt umsetzbaren Aufgaben.
+- **Rollback via Telegram-Befehl** (Self-Optimize) — ergibt aktuell keinen Sinn, da `auto_apply_level1` immer `false` bleibt und Self-Optimize nie automatisch Code ändert; ohne automatische Änderungen gibt es nichts zurückzurollen.
+- **FAQ-gestützte E-Mail-Entwürfe** — `/FAQs/`-Ordner existiert jetzt, EmailAgent liest ihn aber noch nicht beim Entwurf-Erstellen. Wäre eine sinnvolle Erweiterung, aber eigener Umfang.
 
 ## electron-builder / Windows-Installer (Phase 4, Punkt 4)
 - **Config:** `electron/package.json` → `build`-Block, NSIS-Target (x64), `appId com.frederik.trinity`, Desktop-/Startmenü-Verknüpfung. Neuer Befehl: `npm run dist` (electron-builder --win).
