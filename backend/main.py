@@ -26,6 +26,7 @@ from backend.services.memory_service import MemoryService
 from backend.services.self_optimize import SelfOptimizeService
 from backend.services.telegram_service import TelegramService
 from backend.services.gmail_service import GmailService
+from backend.services.cost_report import CostReportService
 from backend.agents.orchestrator import Orchestrator
 from backend.agents.email_agent import EmailAgent
 from backend.agents.briefing_agent import BriefingAgent
@@ -54,6 +55,7 @@ class TrinityCore:
         self.wake_word = WakeWordService()
         self.telegram = TelegramService()
         self.gmail = GmailService()
+        self.cost_report = CostReportService(telegram=self.telegram)
         # Alle Agenten/Services bekommen den Router statt direkt LLMService — lokales
         # Modell ist damit ueberall der Standard, Claude nur die Eskalation.
         self.email_agent = EmailAgent(self.router, self.gmail)
@@ -287,6 +289,8 @@ async def main_async():
             id="daily_briefing", replace_existing=True,
         )
         logger.info(f"Daily Briefing Job registriert fuer {time_str} Uhr.")
+
+    core.cost_report.register_weekly_job(scheduler)
 
     scheduler.start()
 

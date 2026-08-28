@@ -78,5 +78,15 @@
     "auto_start_windows": true,
     "minimize_to_tray": true,
     "websocket_port": 8765
+  },
+  "cost_report": {
+    "enabled": true,
+    "day_of_week": "fri",
+    "time": "18:00",
+    "pricing_eur_per_million": {
+      "claude_input": 2.70,
+      "claude_output": 13.50
+    },
+    "_comment": "Woechentlicher Kosten-/Ersparnis-Report per Telegram (Freitags). Vergleicht lokal vs. Claude gelaufene Tokens."
   }
 }

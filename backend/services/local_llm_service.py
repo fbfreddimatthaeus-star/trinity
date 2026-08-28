@@ -13,6 +13,7 @@ import requests
 
 from .config import load_settings
 from .logger import get_logger
+from . import token_log
 
 logger = get_logger("local_llm_service")
 
@@ -113,6 +114,15 @@ class LocalLLMService:
 
         if not text or not text.strip():
             raise LocalLLMError("Lokales Modell gab eine leere Antwort zurueck.")
+
+        # Ollama liefert echte Token-Counts mit — mitloggen (cost_eur=0, aber die
+        # Volumen fliessen in den woechentlichen Kosten-Report ein, um zu zeigen
+        # wie viel durch lokales Routing eingespart wurde).
+        token_log.log_usage(
+            "local", model,
+            data.get("prompt_eval_count", 0), data.get("eval_count", 0),
+            cost_eur=0.0,
+        )
         return text.strip()
 
 

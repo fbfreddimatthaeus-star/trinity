@@ -4,19 +4,22 @@ Architektur-Regel 1: Kein Agent ruft Anthropic direkt auf, nur ueber diesen Serv
 Architektur-Regel 4: Try/Except mit Fallback, kein Absturz durch API-Ausfall.
 Architektur-Regel 5: API-Key nur aus config/settings.json.
 """
-import json
-import time
-from pathlib import Path
 from typing import Optional
 
 import anthropic
 
-from .config import load_settings, get_root_dir
+from .config import load_settings
 from .logger import get_logger
+from . import token_log
 
 logger = get_logger("llm_service")
 
-TOKENS_LOG_PATH = get_root_dir() / "logs" / "tokens.json"
+# Grobe EUR-Naeherung fuer die Kosten-/Ersparnis-Schaetzung (Claude Sonnet Preisklasse,
+# Stand der Implementierung) — keine exakte Abrechnung, nur fuer den woechentlichen
+# Kosten-Report gedacht. In config/settings.json unter cost_report.pricing_eur_per_million
+# konfigurierbar, falls sich die Preise aendern.
+DEFAULT_PRICE_INPUT_PER_MILLION = 2.70
+DEFAULT_PRICE_OUTPUT_PER_MILLION = 13.50
 
 
 class LLMService:
@@ -26,6 +29,10 @@ class LLMService:
         self._api_key = anthropic_cfg["api_key"]
         self._model = anthropic_cfg.get("model_code", "claude-sonnet-4-6")
         self._client = anthropic.Anthropic(api_key=self._api_key)
+
+        pricing = settings.get("cost_report", {}).get("pricing_eur_per_million", {})
+        self._price_input = pricing.get("claude_input", DEFAULT_PRICE_INPUT_PER_MILLION)
+        self._price_output = pricing.get("claude_output", DEFAULT_PRICE_OUTPUT_PER_MILLION)
 
     def ask(
         self,
@@ -59,26 +66,11 @@ class LLMService:
             return "Da ist etwas schiefgelaufen bei der Verarbeitung deiner Anfrage."
 
     def _log_tokens(self, model: str, input_tokens: int, output_tokens: int):
-        try:
-            TOKENS_LOG_PATH.parent.mkdir(parents=True, exist_ok=True)
-            entry = {
-                "timestamp": time.time(),
-                "model": model,
-                "input_tokens": input_tokens,
-                "output_tokens": output_tokens,
-            }
-            entries = []
-            if TOKENS_LOG_PATH.exists():
-                try:
-                    entries = json.loads(TOKENS_LOG_PATH.read_text(encoding="utf-8"))
-                except (json.JSONDecodeError, ValueError):
-                    entries = []
-            entries.append(entry)
-            TOKENS_LOG_PATH.write_text(
-                json.dumps(entries, ensure_ascii=False, indent=2), encoding="utf-8"
-            )
-        except Exception as e:
-            logger.warning(f"Konnte Token-Log nicht schreiben: {e}")
+        cost_eur = (
+            input_tokens / 1_000_000 * self._price_input
+            + output_tokens / 1_000_000 * self._price_output
+        )
+        token_log.log_usage("claude", model, input_tokens, output_tokens, cost_eur)
 
 
 if __name__ == "__main__":
