@@ -17,6 +17,11 @@ logger = get_logger("stt_service")
 
 SAMPLE_RATE = 16000
 
+# Silero-VAD-Parameter (in faster-whisper eingebaut, kein zusaetzliches Modell noetig).
+# min_silence_duration_ms niedriger als Standard (2000ms), damit kurze Sprechpausen
+# nicht faelschlich als Segmentende gewertet werden, aber Stille zuverlaessig erkannt wird.
+VAD_PARAMETERS = dict(threshold=0.5, min_silence_duration_ms=500, speech_pad_ms=300)
+
 
 class STTService:
     def __init__(self):
@@ -37,7 +42,10 @@ class STTService:
         """Transkribiert eine bestehende Audiodatei (wav/mp3/...)."""
         try:
             self._ensure_model()
-            segments, _info = self._model.transcribe(path, language=self._language)
+            segments, _info = self._model.transcribe(
+                path, language=self._language,
+                vad_filter=True, vad_parameters=VAD_PARAMETERS,
+            )
             text = " ".join(seg.text.strip() for seg in segments)
             return text.strip()
         except Exception as e:
@@ -45,7 +53,11 @@ class STTService:
             return ""
 
     def record_and_transcribe(self, duration_seconds: float = 5.0) -> str:
-        """Nimmt `duration_seconds` vom Standard-Mikrofon auf und transkribiert."""
+        """Nimmt `duration_seconds` vom Standard-Mikrofon auf und transkribiert.
+        Nutzt Whisper's eingebauten Silero-VAD-Filter (vad_filter=True), damit
+        Stille/Rauschen erst gar nicht ans Sprachmodell geht — das verhindert die
+        bekannten Whisper-Halluzinationen bei Stille (z.B. wiederholtes
+        "Vielen Dank")."""
         try:
             logger.info(f"Nehme {duration_seconds}s Audio auf ...")
             audio = sd.rec(
@@ -57,7 +69,8 @@ class STTService:
             sd.wait()
             self._ensure_model()
             segments, _info = self._model.transcribe(
-                audio.flatten(), language=self._language
+                audio.flatten(), language=self._language,
+                vad_filter=True, vad_parameters=VAD_PARAMETERS,
             )
             text = " ".join(seg.text.strip() for seg in segments)
             return text.strip()
