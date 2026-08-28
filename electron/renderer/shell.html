@@ -1,0 +1,32 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+  <meta charset="UTF-8" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; connect-src ws://localhost:8765;" />
+  <title>TRINITY SHELL</title>
+  <link rel="stylesheet" href="shell-styles.css" />
+</head>
+<body>
+  <!-- Uhr/Datum, immer sichtbar, oben rechts -->
+  <div id="clock-box" class="hud-card">
+    <div id="clock"></div>
+    <div id="date"></div>
+    <div id="context-line">—</div>
+  </div>
+
+  <!-- Zentrale Waveform: minimaler Idle-Puls, aktiv bei listening/speaking -->
+  <div id="center-stage" class="hud-card">
+    <canvas id="shell-waveform" width="360" height="90"></canvas>
+    <div id="shell-status">TRINITY</div>
+    <div id="shell-response"></div>
+  </div>
+
+  <!-- Konfigurierbare Quick-Access-Leiste (config.shell.quick_access_apps) -->
+  <div id="quick-access" class="hud-card"></div>
+
+  <!-- HUD-Benachrichtigungen (statt Windows-Toast, siehe Phase-C-Vorgabe) -->
+  <div id="notify-stack"></div>
+
+  <script src="shell.js"></script>
+</body>
+</html>

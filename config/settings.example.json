@@ -52,6 +52,12 @@
     "app_aliases": {},
     "_comment": "TrinityOS Phase B: Apps oeffnen, Fenster wechseln, Dateien kopieren/verschieben, Browser, Zwischenablage. enabled:false schaltet den 'windows'-Intent ab."
   },
+  "shell": {
+    "enabled": true,
+    "quick_access_apps": ["Chrome", "Obsidian", "Notepad"],
+    "_comment": "TrinityOS Phase C: Permanentes Overlay ueber dem normalen Windows-Desktop. enabled:false = Feature abgeschaltet.",
+    "_start_comment": "Startet NIEMALS automatisch. Manueller Start: start-trinity-shell.bat oder 'npm run shell' in electron/. Beenden: Strg+C in der Startkonsole (komplettes Schliessprotokoll, siehe electron/trinity-shell.js)."
+  },
   "gmail": {
     "credentials_path": "config/credentials.json",
     "token_path": "config/token.json"
