@@ -3,23 +3,44 @@
 > Claude Code: Lies diese Datei am Anfang jeder Session. Fasse in 3 Sätzen zusammen was fertig ist, was offen ist, und womit du weitermachst. Dann arbeite ohne weitere Bestätigung.
 
 ## Aktueller Stand
-**Phase:** Phase 3 abgeschlossen + Lokales LLM (Ollama/DeepSeek-R1) live geschaltet
-**Letzter abgeschlossener Schritt:** Ollama installiert, DeepSeek-R1-Distill-Qwen-14B laeuft **100% auf der AMD RX 6800 XT** (verifiziert per `ollama ps`), ModelRouter macht es zum Standard-Modell fuer alle Agenten — Claude wird nur noch bei Fehlern oder Eskalation zugeschaltet. Voller Test-Zyklus bestanden (siehe "Lokales LLM"-Abschnitt unten).
-**Nächster Schritt:** Zwei Dinge brauchen dich: (1) `config/credentials.json` aus der Google Cloud Console für Gmail-OAuth, (2) einmal deinem Telegram-Bot schreiben für die Chat-ID. Danach kann ich beide Roundtrips live verifizieren. Optional: Qwen 2.5 14B (Fallback-Modell) laedt noch im Hintergrund (`ollama pull qwen2.5:14b`, ~9GB, wegen sehr variabler Sandbox-Bandbreite langsam).
+**Phase:** Phase 1–3 komplett + Lokales LLM live + Piper TTS + End-to-End-Test (2026-08-28) durchgefuehrt
+**Letzter abgeschlossener Schritt:** Vollstaendiger End-to-End-Test aller Kernfunktionen bestanden (Chat/Merk-dir/E-Mail-Stub/Briefing ueber WebSocket, alle Panels korrekt, Kontext bleibt unter Token-Budget, Kosten-Tracking zeigt nur echte Claude-Eskalationen). Danach eigenstaendig 2 von 3 angeforderten Verbesserungen umgesetzt UND verifiziert: Whisper-VAD-Filter gegen Stille-Halluzinationen, Electron-WebSocket-Verbindungsabbruch behoben (Root Cause: Chromium-Timer-Drosselung bei verstecktem Fenster). Qwen 2.5 14B (Punkt 3) ist noch nicht fertig geladen, siehe unten.
+**Nächster Schritt:** Telegram/Gmail bleiben auf Nutzerwunsch zurückgestellt. Qwen-2.5-Download beobachten und Fallback-Modell verifizieren, sobald er durch ist (aktuell ~10%, ~2h ETA, siehe "Lokales LLM"-Abschnitt). Ansonsten ist das System voll funktionsfähig und testbereit.
 
 ### Aus früheren Phasen noch offen
-- ElevenLabs-Plan upgraden (aktuell 402 Payment Required, TTS läuft über pyttsx3-Fallback)
-- Whisper-Rauschfilter (VAD-Schwelle) gegen Halluzinationen bei Stille
-- Telegram-Chat-ID (siehe oben)
-- Gmail credentials.json (siehe oben)
-- Qwen 2.5 14B Fallback-Modell fertig laden lassen (laeuft, siehe oben)
+- ElevenLabs-Plan upgraden (optional — TTS läuft bereits gut über Piper als kostenlose lokale Stufe, siehe unten)
+- Telegram-Chat-ID (auf Nutzerwunsch zurückgestellt)
+- Gmail credentials.json (auf Nutzerwunsch zurückgestellt)
+- Qwen 2.5 14B Fallback-Modell fertig laden lassen (läuft, siehe "Lokales LLM")
+
+## End-to-End-Test (2026-08-28)
+> Vollstaendiger Systemtest angefordert vom Nutzer, ohne Telegram/Gmail (die bleiben zurueckgestellt).
+
+| Bereich | Ergebnis | Notizen |
+|---|---|---|
+| Backend-Start | ✅ | Alle Services laden sauber, beide Scheduler-Jobs (Nightly Self-Optimize, Daily Briefing) registriert, Warmup laedt lokales Modell ins VRAM. |
+| Chat-Intent | ✅ | Lokal beantwortet ("Paris ist die Hauptstadt von Frankreich."), 35.8s bei kaltem Modell (16h Pause seit letzter Nutzung). |
+| Merk-dir-Intent | ✅ | Schneller Regex-Pfad ohne LLM-Call, 3.6s, Panel korrekt. |
+| E-Mail-Intent (ohne Gmail) | ✅ | Sauberer Hinweis statt Absturz, Panel korrekt. |
+| Briefing-Intent | ✅ | Lokal beantwortet, inkl. korrektem Rueckbezug auf vorher gemerkte Fakten (Kontext funktioniert). |
+| Hintergrund-Threads | ✅ | Fakt-Extraktion und Session-Kompression liefen sichtbar im Hintergrund weiter (auch nach Verbindungsende), inkl. einer sauberen Selbstheilung: ein leerer lokaler Response eskalierte automatisch an Claude statt zu haengen. |
+| Kontext-Budget | ✅ | `get_context()` lieferte ~430 Tokens (Ziel <1500). |
+| Kosten-Tracking | ✅ | Von der gesamten Testreihe nur 1 echter neuer Claude-Call in `logs/tokens.json` (die eine Selbstheilungs-Eskalation) — Rest lief kostenlos lokal. |
+| Fazit | Kein Crash, kein haengender Request, alle Architektur-Regeln (v.a. Regel 4: Fallback statt Absturz) eingehalten. Einzige Einschraenkung: Antwortzeiten 4-65s je nach Frage/Modell-Zustand, siehe "Lokales LLM". |
+
+### Danach eigenstaendig abgearbeitet (vom Nutzer beauftragt)
+1. **Whisper-VAD gegen Halluzinationen** ✅ — `faster-whisper`s eingebauter Silero-VAD-Filter aktiviert (`vad_filter=True`). Getestet: echte Sprache weiterhin korrekt erkannt; synthetische Stille UND leises Rauschen liefern jetzt zuverlaessig `""` statt potenzieller Halluzination. Strukturelle Loesung (Stille erreicht den Decoder gar nicht mehr), kein blosses Nachbessern.
+2. **Electron-WebSocket-Reconnect** ✅ — Root Cause gefunden: Chromium drosselt Timer/Netzwerk in verstecken Fenstern, Trinitys HUD ist standardmaessig versteckt. Das legte sowohl den WebSocket als auch den eigenen 2s-Reconnect-Timer lahm (beobachtet: Trennung nach ~114s, danach 3+ Min kein Reconnect trotz Code-Timer). Fix: `backgroundThrottling:false` + zusaetzlicher Ping/Pong-Heartbeat (15s-Intervall, 5s-Timeout) als zweite Absicherung. Verifiziert: 4m32s+ durchgehend verbunden ohne einen einzigen Disconnect (vorher spaetestens nach ~114s).
+3. **Qwen 2.5 14B verifizieren** ⬜ **Noch nicht möglich** — Download ist beim Session-Wechsel abgebrochen (Netzwerkfehler) und beim Neustart NICHT von den vorherigen 60% resumed, sondern bei 0% neu gestartet. Aktuell ~10% (894MB/9GB), ETA ~2h bei aktueller Rate. Läuft im Hintergrund weiter (`ollama pull qwen2.5:14b`) — DeepSeek-R1 bleibt bis dahin voll funktionsfähiges Hauptmodell, Qwen ist nur die zweite Sicherheitsstufe. Verifikation folgt in einer künftigen Session, sobald der Download durch ist.
 
 ## Lokales LLM (Ollama + DeepSeek-R1-Distill-Qwen-14B)
 | Punkt | Status | Notizen |
 |---|---|---|
 | Ollama installiert | ✅ | Version 0.33.1, offizieller Windows-Installer (silent `/S`). Erster Versuch haengte sich unerklaerlich auf (0 CPU-Zeit ueber 40+ Min) — zweiter Versuch mit `/LOG=` lief in unter einer Minute durch. |
 | DeepSeek-R1-Distill-Qwen-14B geladen | ✅ | 9.0 GB, per `ollama pull deepseek-r1:14b`. |
-| Qwen 2.5 14B (Fallback) geladen | ⬜ Laeuft noch | Download im Hintergrund, ca. 9GB bei sehr variabler Sandbox-Bandbreite (teils <20 KB/s, teils >1.8 MB/s) — kann noch dauern. deepseek-r1 ist das Hauptmodell und funktioniert bereits vollstaendig, Qwen greift nur als zweite Sicherheitsstufe falls deepseek-r1 mal fehlschlaegt. |
+| Qwen 2.5 14B (Fallback) geladen | ⬜ Laeuft noch (Neustart) | Download brach zwischen Sessions ab und wurde NICHT resumed (Ollama scheint Teil-Downloads nach laengerer Pause zu verwerfen) — startete bei 0% statt bei den vorherigen 60%. Aktuell ~10%, ETA ~2h bei variabler Sandbox-Bandbreite. DeepSeek-R1 funktioniert unabhaengig davon vollstaendig, Qwen ist nur die zweite lokale Sicherheitsstufe. |
+| Latenz-Optimierungen | ✅ | (1) Fakt-Extraktion + Session-Kompression laufen jetzt in Hintergrund-Threads statt die Antwort zu blockieren (vorher bis zu 3 sequenzielle LLM-Calls pro Turn). (2) Warmup-Call beim Backend-Start laedt das Modell direkt ins VRAM. (3) `keep_alive=30m` verhindert Entladen nach 5 Min Pause. (4) Eskalation laeuft nur noch ueber Fehler/Timeout statt einer Selbsteinschaetzungs-Anweisung im Prompt (die liess DeepSeek-R1 selbst bei trivialen Fragen laenger nachdenken). Ergebnis: 1 statt bis zu 3 Aufrufe pro Turn, Timeout bei 40s (DeepSeek-R1 "denkt" prinzipbedingt 150-200+ Tokens pro Antwort). |
+| Piper TTS (kostenlose lokale Stimme) | ✅ | Neue Stufe 2 im TTS-Fallback (ElevenLabs → **Piper** → pyttsx3 → still). Stimme `de_DE-thorsten-high` (114MB, `models/piper/`, nicht in Git). Getestet: erzeugt echte, hoerbare Audiodatei, Nutzer hat Hoerprobe erhalten. |
 | GPU-Nutzung (ROCm) verifiziert | ✅ **100% GPU** | `ollama ps` zeigt `PROCESSOR: 100% GPU` — kein separates ROCm/HIP-SDK noetig, Ollama bringt die AMD-Unterstuetzung selbst mit. Warme Antwort in ~5.5s (14B-Modell). |
 | LocalLLMService (`backend/services/local_llm_service.py`) | ✅ | Ollama-HTTP-Client. Bug gefunden+gefixt: DeepSeek-R1s interner `<think>`-Block verbrauchte bei kleinem `num_predict` das ganze Budget → leere Antwort. Fix: zusaetzliches Token-Budget (`THINKING_HEADROOM=300`) fuer die Denkphase reservieren. `"think": false` wird vom Modell-Template nicht zuverlaessig respektiert, daher nicht als alleinige Loesung genutzt. |
 | ModelRouter (`backend/services/model_router.py`) | ✅ | Lokal-zuerst mit `ESCALATE`-Sentinel + automatischem Fallback auf Claude bei Fehlern. Getestet: einfacher Prompt → lokal beantwortet; komplexe Rust-Quicksort-Aufgabe → sauber an Claude eskaliert; Ollama absichtlich gestoppt → sauberer Fallback auf Claude ohne Absturz/Haenger (Regel 4). |
@@ -35,11 +56,11 @@ Der `llm_routing`-Block in `settings.json` (quick/default → gemini-flash, rese
 | Service | Status | Notizen |
 |---|---|---|
 | venv + .gitignore + git init | ✅ Fertig | Python 3.11.9 venv, git-Repo lokal initialisiert, erster Commit erstellt. |
-| Electron Shell + Tray + Win+J | ✅ Fertig | Frameless HUD-Fenster, Tray-Icon (electron/assets), Win+J global-shortcut per Screenshot-Test verifiziert. |
+| Electron Shell + Tray + Win+J | ✅ Fertig | Frameless HUD-Fenster, Tray-Icon (electron/assets), Win+J global-shortcut per Screenshot-Test verifiziert. WebSocket-Verbindungsabbruch (Chromium-Timer-Drosselung bei verstecktem Fenster) am 2026-08-28 behoben — siehe "End-to-End-Test". |
 | Python WebSocket Server | ✅ Fertig | `backend/main.py`, läuft auf ws://localhost:8765, Electron verbindet sich automatisch. |
 | LLMService | ✅ Fertig | Claude antwortet (claude-sonnet-4-6), Token-Log in logs/tokens.json, Try/Except-Fallback getestet. |
-| TTSService + Fallback | ✅ Fertig (mit Hinweis) | pyttsx3-Fallback getestet und funktioniert. ElevenLabs liefert HTTP 402 (Free-Plan erlaubt keine Library-Voice via API) — Upgrade nötig, siehe "Bekannte Probleme". |
-| STTService (Whisper) | ✅ Fertig | faster-whisper "small" lokal, Testsatz 1:1 korrekt transkribiert. |
+| TTSService + Fallback | ✅ Fertig | 4-stufig: ElevenLabs (402, Free-Plan-Limit) → **Piper** (kostenlos, lokal, funktioniert) → pyttsx3 → still. Piper am 2026-08-28 ergänzt, siehe "Lokales LLM"-Abschnitt. |
+| STTService (Whisper) | ✅ Fertig | faster-whisper "small" lokal, Testsatz 1:1 korrekt transkribiert. Silero-VAD-Filter gegen Stille-Halluzinationen am 2026-08-28 ergänzt und verifiziert. |
 | Wake-Word (openWakeWord) | ✅ Fertig (mit Abweichung) | Kein "Hey Trinity"-Modell vortrainiert verfügbar → Interims-Wakeword "hey_jarvis" (in settings.json hinterlegt). Siehe "Entscheidungen & Abweichungen". |
 | Waveform-Animation | ✅ Fertig | Canvas-Waveform, idle (gedämpftes Cyan) / listening (Cyan) / speaking (weiß) — per Screenshot verifiziert. |
 | MemoryService + Obsidian Vault | ✅ Fertig | Vault unter C:\jarvis-vault angelegt (identity.md, Fakten/, Sessions/HEUTE.md), get_context() liefert ~150 Tokens (Ziel <1500). |
@@ -78,13 +99,16 @@ Der `llm_routing`-Block in `settings.json` (quick/default → gemini-flash, rese
 - **Gmail-Sicherheit doppelt abgesichert:** GmailService fordert nur `gmail.readonly` + `gmail.compose` an (kein `gmail.send`-Scope) — Senden ist damit technisch unmöglich, nicht nur eine Verhaltensregel. EmailAgent legt ausschließlich Entwürfe an; Versand bleibt manuell in Gmail.
 - **optimize_queue.json Schema respektiert:** Die Datei lag schon mit `{"queue": [...], "version": "1.0"}` vor (aus dem ursprünglichen Scaffold) statt einer bloßen Liste — SelfOptimizeService liest/schreibt jetzt über `_load_queue()`/`_save_queue()` in diesem Schema statt es zu überschreiben.
 - **Self-Optimize ohne Auto-Apply:** Auch eine "genehmigte" Vorschlag-Aktion ändert nie automatisch Code — sie markiert den Vorschlag nur als `approved` für eine manuelle Umsetzung in einer künftigen Claude-Code-Session (config.self_optimize.auto_apply_level1 bleibt immer False).
+- **Fakt-Extraktion & Session-Kompression asynchron:** Beide liefen urspruenglich synchron im Antwort-Pfad — bei DeepSeek-R1 (Reasoning-Modell) bedeutete das bis zu 3 sequenzielle LLM-Calls pro Turn. Jetzt laufen beide in Hintergrund-Threads (mit `threading.Lock` in MemoryService gegen Race Conditions bei der Session-Datei); Panel-Updates fuer neu gefundene Fakten kommen per Callback nach, statt die Antwort zu blockieren.
+- **Eskalation ohne Selbsteinschaetzung:** Der ModelRouter liess das lokale Modell urspruenglich selbst einschaetzen, ob eine Aufgabe zu schwer ist (`ESCALATE`-Sentinel im Prompt). Getestet: genau diese Meta-Anweisung liess DeepSeek-R1 bei JEDER Anfrage laenger nachdenken. Jetzt eskaliert der Router nur noch bei Fehlern/Timeout — das Timeout (40s) wirkt als impliziter Schwierigkeitsgrad-Trigger.
 
 ## Bekannte Probleme
 > Claude Code: Trage hier offene Bugs oder Probleme ein die noch gelöst werden müssen.
 
-- **ElevenLabs HTTP 402:** Der hinterlegte API-Key ist ein Free-Plan-Key; Library-Voices sind über die API nur mit bezahltem Plan nutzbar. TTS läuft aktuell komplett über den pyttsx3-Fallback. Fix: ElevenLabs-Plan upgraden oder eigene (nicht-Library-)Voice klonen.
-- **Whisper-Halluzination bei Stille:** Ohne echte Spracheingabe erkennt faster-whisper gelegentlich wiederholte Phrasen wie "Vielen Dank" (bekanntes Whisper-Verhalten bei Rauschen/Stille). Fix in Phase 2 vorschlagen: einfache Energie-/VAD-Schwelle vor der Transkription, damit Stille erst gar nicht an Whisper geht.
-- **Electron WebSocket kurz getrennt nach Start:** Beim ersten Connect trennt sich der WebSocket einmal kurz und verbindet sich automatisch neu (vermutlich Chromium Background-Throttling bei verstecktem Fenster). Kein Datenverlust, da Reconnect-Logik in app.js greift — beobachten, ob es in Phase 2 stört.
+- **ElevenLabs HTTP 402:** Der hinterlegte API-Key ist ein Free-Plan-Key; Library-Voices sind über die API nur mit bezahltem Plan nutzbar. TTS läuft komplett über Piper (kostenlose lokale Stufe, klingt deutlich besser als pyttsx3) — kein akuter Handlungsbedarf mehr, ElevenLabs-Upgrade bleibt rein optional. ✅ Umgangen (2026-08-28)
+- ~~Whisper-Halluzination bei Stille~~ ✅ **Behoben (2026-08-28):** Silero-VAD-Filter aktiviert, siehe "End-to-End-Test"-Abschnitt.
+- ~~Electron WebSocket kurz getrennt nach Start~~ ✅ **Behoben (2026-08-28):** Root Cause (Chromium-Timer-Drosselung) gefunden und gefixt, siehe "End-to-End-Test"-Abschnitt.
+- **Qwen 2.5 14B Download startete nach Session-Wechsel bei 0% statt bei den vorherigen 60% neu** — noch offen, siehe "End-to-End-Test"-Abschnitt Punkt 3. Kein funktionales Problem (DeepSeek-R1 laeuft unabhaengig davon), nur der zweite lokale Fallback fehlt noch.
 
 ## API-Keys Status
 | Key | Vorhanden | Getestet |
