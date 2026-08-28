@@ -26,6 +26,7 @@
       "trinity-shell.js",
       "preload.js",
       "shell-preload.js",
+      "builder-preload.js",
       "renderer/**/*",
       "assets/**/*",
       "package.json"

@@ -10,6 +10,13 @@ let mainWindow = null;
 let tray = null;
 let muted = false;
 
+// --- TrinityOS Phase D: Trinity Builder ---------------------------------------
+let builderWindow = null;
+let builderAutoCloseTimer = null;
+const BUILDER_WIDTH = 800;
+const BUILDER_HEIGHT = 540;
+const BUILDER_AUTO_CLOSE_MS = 60000; // schliesst sich selbst nach 60s Inaktivitaet
+
 function readAppSettings() {
   // Nur der nicht-geheime 'app'-Block wird gelesen (kein API-Key-Zugriff aus
   // Electron, Architektur-Regel 5 bleibt gewahrt). Fehlt settings.json (z.B.
@@ -71,6 +78,57 @@ function createWindow() {
       mainWindow.hide();
     }
   });
+}
+
+function resetBuilderAutoClose() {
+  clearTimeout(builderAutoCloseTimer);
+  builderAutoCloseTimer = setTimeout(() => {
+    if (builderWindow) builderWindow.close();
+  }, BUILDER_AUTO_CLOSE_MS);
+}
+
+function createBuilderWindow() {
+  if (builderWindow) {
+    builderWindow.show();
+    builderWindow.focus();
+    resetBuilderAutoClose();
+    return;
+  }
+
+  const primaryDisplay = screen.getPrimaryDisplay();
+  const { width, height } = primaryDisplay.workAreaSize;
+
+  builderWindow = new BrowserWindow({
+    width: BUILDER_WIDTH,
+    height: BUILDER_HEIGHT,
+    x: Math.round((width - BUILDER_WIDTH) / 2),
+    y: Math.round((height - BUILDER_HEIGHT) / 2),
+    frame: false,
+    transparent: true,
+    resizable: false,
+    movable: true,
+    alwaysOnTop: true,
+    skipTaskbar: true,
+    icon: path.join(__dirname, 'assets', 'icon.png'),
+    webPreferences: {
+      preload: path.join(__dirname, 'builder-preload.js'),
+      contextIsolation: true,
+      nodeIntegration: false,
+    },
+  });
+
+  builderWindow.loadFile(path.join(__dirname, 'renderer', 'builder.html'));
+
+  builderWindow.on('closed', () => {
+    builderWindow = null;
+    clearTimeout(builderAutoCloseTimer);
+  });
+
+  resetBuilderAutoClose();
+}
+
+function settingsPath() {
+  return path.join(__dirname, '..', 'config', 'settings.json');
 }
 
 function toggleWindow() {
@@ -145,6 +203,11 @@ app.whenReady().then(() => {
     console.error('Konnte Hotkey Win+J nicht registrieren.');
   }
 
+  const registeredBuilder = globalShortcut.register('Super+B', createBuilderWindow);
+  if (!registeredBuilder) {
+    console.error('Konnte Hotkey Win+B (Trinity Builder) nicht registrieren.');
+  }
+
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow();
   });
@@ -160,4 +223,55 @@ app.on('window-all-closed', () => {
 
 ipcMain.handle('trinity:get-ws-port', () => {
   return 8765;
+});
+
+// --- TrinityOS Phase D: Trinity Builder — IPC ---------------------------------
+ipcMain.on('trinity:open-builder', () => createBuilderWindow());
+ipcMain.on('builder:activity', () => resetBuilderAutoClose());
+
+ipcMain.handle('builder:get-overview', () => {
+  // Liest ausschliesslich die fuer die Anzeige relevanten, nicht-geheimen
+  // Felder aus settings.json (Architektur-Regel 5: keine API-Keys aus
+  // Electron heraus zugreifen/anzeigen).
+  try {
+    const raw = fs.readFileSync(settingsPath(), 'utf-8');
+    const cfg = JSON.parse(raw);
+    return {
+      ok: true,
+      quickAccessApps: (cfg.shell && cfg.shell.quick_access_apps) || [],
+      routing: {
+        localModelDefault: (cfg.local_llm && cfg.local_llm.model_default) || '',
+        localModelFallback: (cfg.local_llm && cfg.local_llm.model_fallback) || '',
+        coderModel: (cfg.local_llm && cfg.local_llm.coder_model) || '',
+        localEnabled: !!(cfg.local_llm && cfg.local_llm.enabled),
+        windowsAgentEnabled: !!(cfg.windows_agent && cfg.windows_agent.enabled),
+        shellEnabled: !!(cfg.shell && cfg.shell.enabled),
+      },
+      obsidianVaultPath: (cfg.obsidian && cfg.obsidian.vault_path) || '',
+      voiceFile: (cfg.tts && cfg.tts.voice_file) || '',
+    };
+  } catch (e) {
+    return { ok: false, error: String(e) };
+  }
+});
+
+ipcMain.handle('builder:update-quick-access', (_event, apps) => {
+  // Absichtlich eng begrenzter Schreibzugriff: liest+schreibt ausschliesslich
+  // shell.quick_access_apps zurueck, alle anderen Schluessel (inkl. API-Keys)
+  // bleiben unangetastet. Kein Schreibversuch, falls settings.json nicht
+  // sauber lesbar/parsebar ist — nie eine kaputte Datei erzeugen.
+  if (!Array.isArray(apps) || !apps.every((a) => typeof a === 'string')) {
+    return { ok: false, error: 'Ungültiges Format.' };
+  }
+  try {
+    const p = settingsPath();
+    const raw = fs.readFileSync(p, 'utf-8');
+    const cfg = JSON.parse(raw);
+    cfg.shell = cfg.shell || {};
+    cfg.shell.quick_access_apps = apps.map((a) => a.trim()).filter(Boolean);
+    fs.writeFileSync(p, JSON.stringify(cfg, null, 2), 'utf-8');
+    return { ok: true };
+  } catch (e) {
+    return { ok: false, error: String(e) };
+  }
 });

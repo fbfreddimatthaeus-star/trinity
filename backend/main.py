@@ -123,6 +123,11 @@ class TrinityCore:
         self.broadcast({"type": "response", "text": response})
         if panel:
             self.broadcast({"type": "panel", "data": panel})
+        if result.get("action") == "open_builder":
+            # TrinityOS Phase D: Sprachbefehl "Trinity Builder" -> Electron
+            # (main.js) oeffnet das Builder-Fenster. Reiner Signal-Broadcast,
+            # kein eigener Zustand hier im Backend noetig.
+            self.broadcast({"type": "open_builder"})
         self.broadcast({"type": "state", "state": "idle"})
         return response
 

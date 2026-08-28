@@ -1,0 +1,47 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+  <meta charset="UTF-8" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline';" />
+  <title>TRINITY BUILDER</title>
+  <link rel="stylesheet" href="builder-styles.css" />
+</head>
+<body>
+  <div id="builder-card">
+    <div id="builder-header">
+      <div id="builder-title">TRINITY BUILDER</div>
+      <div id="builder-hint">Schließt automatisch nach 60s Inaktivität</div>
+    </div>
+
+    <div class="builder-section">
+      <div class="section-title">Quick-Access-Leiste (Shell)</div>
+      <div id="quick-access-list"></div>
+      <div id="quick-access-add">
+        <input id="quick-access-input" type="text" placeholder="App-Name hinzufügen..." maxlength="40" />
+        <button id="quick-access-add-btn">+</button>
+      </div>
+      <div id="quick-access-status"></div>
+    </div>
+
+    <div class="builder-section">
+      <div class="section-title">Routing-Regeln</div>
+      <div id="routing-info" class="info-grid"></div>
+    </div>
+
+    <div class="builder-section">
+      <div class="section-title">Obsidian Vault</div>
+      <div id="vault-info" class="info-grid"></div>
+    </div>
+
+    <div class="builder-section">
+      <div class="section-title">Stimme</div>
+      <div id="voice-info" class="info-grid"></div>
+      <div class="section-hint">
+        Ändern: eigene .onnx-Datei nach assets/voices/ legen, Pfad unter
+        "tts.voice_file" in settings.json eintragen, Backend neu starten.
+      </div>
+    </div>
+  </div>
+  <script src="builder.js"></script>
+</body>
+</html>

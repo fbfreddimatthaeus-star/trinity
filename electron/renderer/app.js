@@ -151,6 +151,10 @@ function connectWebSocket(port) {
       responseText.textContent = msg.text;
     } else if (msg.type === 'panel') {
       showPanel(msg.data);
+    } else if (msg.type === 'open_builder') {
+      // TrinityOS Phase D: Sprachbefehl "Trinity Builder" erkannt -> Fenster
+      // im Main-Prozess oeffnen (gleiche Wirkung wie Hotkey Win+B).
+      window.trinityAPI.requestOpenBuilder();
     } else if (msg.type === 'notify') {
       // Windows-Toast fuer Meldungen ohne Sprachausgabe (z.B. Self-Optimize-
       // Vorschlag, Wochenreport) — laeuft unabhaengig davon ob das HUD sichtbar ist.

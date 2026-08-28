@@ -25,6 +25,12 @@ BRIEFING_KEYWORDS = re.compile(
 REMEMBER_KEYWORDS = re.compile(
     r"^\s*(merk(e)? dir|notiere( dir)?|vergiss nicht),?\s+(dass\s+)?", re.IGNORECASE
 )
+# Muss VOR WINDOWS_KEYWORDS geprueft werden ("oeffne den builder" wuerde sonst
+# als 'windows'-Intent geroutet, da "oeffne" auch dort matcht).
+BUILDER_KEYWORDS = re.compile(
+    r"\b(trinity builder|builder öffnen|öffne (den )?builder|oeffne (den )?builder)\b",
+    re.IGNORECASE,
+)
 CODE_KEYWORDS = re.compile(
     r"\b(code|programmier\w*|funktion|skript|script|debugg?\w*|refactor\w*|"
     r"bug\s?fix\w*|python|javascript|typescript|rust\b|sql\b)\b",
@@ -65,6 +71,8 @@ class Orchestrator:
     def classify_intent(self, user_text: str) -> str:
         if REMEMBER_KEYWORDS.search(user_text):
             return "remember"
+        if BUILDER_KEYWORDS.search(user_text):
+            return "builder"
         if EMAIL_KEYWORDS.search(user_text):
             return "email"
         if BRIEFING_KEYWORDS.search(user_text):
@@ -96,6 +104,8 @@ class Orchestrator:
             result = self.briefing_agent.handle(user_text)
         elif intent == "code":
             result = self._handle_code(user_text)
+        elif intent == "builder":
+            result = self._handle_builder(user_text)
         elif intent == "windows":
             result = self._handle_windows(user_text)
         else:
@@ -131,6 +141,17 @@ class Orchestrator:
         return {
             "response": response,
             "panel": {"title": "Code-Anfrage", "fields": [("Modus", "Coding-Modell")]},
+        }
+
+    def _handle_builder(self, user_text: str) -> dict:
+        """TrinityOS Phase D: oeffnet das Trinity-Builder-Fenster. Die eigentliche
+        Fensterlogik lebt in Electron (main.js) — hier wird nur eine 'action'
+        im Ergebnis gesetzt, main.py broadcastet daraufhin 'open_builder' an
+        alle verbundenen Clients. Kein LLM-Aufruf noetig, rein deterministisch."""
+        return {
+            "response": "Trinity Builder wird geöffnet.",
+            "panel": None,
+            "action": "open_builder",
         }
 
     WINDOWS_PARSE_PROMPT = (

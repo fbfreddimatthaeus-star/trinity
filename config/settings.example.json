@@ -58,6 +58,10 @@
     "_comment": "TrinityOS Phase C: Permanentes Overlay ueber dem normalen Windows-Desktop. enabled:false = Feature abgeschaltet.",
     "_start_comment": "Startet NIEMALS automatisch. Manueller Start: start-trinity-shell.bat oder 'npm run shell' in electron/. Beenden: Strg+C in der Startkonsole (komplettes Schliessprotokoll, siehe electron/trinity-shell.js)."
   },
+  "hand_tracking": {
+    "enabled": false,
+    "_comment": "TrinityOS Phase E (noch nicht aktiv): Hand-Gesten via MediaPipe/Webcam. pip install mediapipe, dann enabled:true."
+  },
   "gmail": {
     "credentials_path": "config/credentials.json",
     "token_path": "config/token.json"
