@@ -3,9 +3,23 @@
 > Claude Code: Lies diese Datei am Anfang jeder Session. Fasse in 3 Sätzen zusammen was fertig ist, was offen ist, und womit du weitermachst. Dann arbeite ohne weitere Bestätigung.
 
 ## Aktueller Stand
-**Phase:** Phase 1–3 komplett + Lokales LLM live + Piper TTS + End-to-End-Test (2026-08-28) durchgefuehrt
-**Letzter abgeschlossener Schritt:** Vollstaendiger End-to-End-Test aller Kernfunktionen bestanden (Chat/Merk-dir/E-Mail-Stub/Briefing ueber WebSocket, alle Panels korrekt, Kontext bleibt unter Token-Budget, Kosten-Tracking zeigt nur echte Claude-Eskalationen). Danach eigenstaendig 2 von 3 angeforderten Verbesserungen umgesetzt UND verifiziert: Whisper-VAD-Filter gegen Stille-Halluzinationen, Electron-WebSocket-Verbindungsabbruch behoben (Root Cause: Chromium-Timer-Drosselung bei verstecktem Fenster). Qwen 2.5 14B (Punkt 3) ist noch nicht fertig geladen, siehe unten.
-**Nächster Schritt:** Telegram/Gmail bleiben auf Nutzerwunsch zurückgestellt. Qwen-2.5-Download beobachten und Fallback-Modell verifizieren, sobald er durch ist (aktuell ~10%, ~2h ETA, siehe "Lokales LLM"-Abschnitt). Ansonsten ist das System voll funktionsfähig und testbereit.
+**Phase:** Phase 4 gestartet ("Vollständige lokale Unabhängigkeit", laut TRINITY_MVP_f1nal.md) — Punkt 2 von 4 fertig
+**Letzter abgeschlossener Schritt:** Wöchentlicher Kosten-Report fertig: `logs/tokens.json` loggt jetzt sowohl Claude- als auch lokale Ollama-Calls (Provider-Feld, echte Token-Counts von Ollama), `CostReportService` vergleicht beide und schätzt die Ersparnis, sendet freitags 18:00 Uhr per Telegram (sobald Chat-ID da ist — bis dahin nur Log-Eintrag). End-to-end getestet.
+**Nächster Schritt:** Phase-4-Punkt 1 (Qwen 2.5 14B verifizieren + in ModelRouter integrieren) sobald der Download fertig ist — noch am Laufen, siehe "Lokales LLM"-Abschnitt. Danach Punkt 3 (README.md) und Punkt 4 (electron-builder Windows-Installer).
+
+### Phase 4 — Ziele (vom Nutzer vorgegeben, 2026-08-28)
+| # | Ziel | Status |
+|---|---|---|
+| 1 | Qwen 2.5 14B als zweites lokales Fallback-Modell verifizieren + in ModelRouter einbinden | ⬜ Wartet auf Download (läuft im Hintergrund) |
+| 2 | Wöchentliches Kosten-Tracking: Freitags via Telegram lokal vs. API + Ersparnis | ✅ Fertig, siehe "Kosten-Tracking"-Abschnitt |
+| 3 | README.md — Setup-Anleitung für einen zweiten PC | ⬜ Offen |
+| 4 | electron-builder für Windows-Installer (.exe) konfigurieren | ⬜ Offen |
+
+## Kosten-Tracking (Phase 4, Punkt 2)
+- **`backend/services/token_log.py`** (neu): gemeinsames Nutzungs-Log fuer `LLMService` (Claude) und `LocalLLMService` (Ollama). Schema: `{timestamp, provider, model, input_tokens, output_tokens, cost_eur}`. Ollama liefert echte Token-Counts (`prompt_eval_count`/`eval_count`) mit — die werden jetzt mitgeloggt (cost_eur=0, aber die Volumen fliessen in den Ersparnis-Vergleich ein). Alte Log-Eintraege ohne `provider`-Feld (vor dieser Aenderung) werden rueckwirkend als `"claude"` behandelt — abwaertskompatibel, kein Datenverlust.
+- **`backend/services/cost_report.py`** (neu, `CostReportService`): `build_report(since_days=7)` liest `logs/tokens.json`, summiert lokal vs. Claude (Anfragen, Tokens), berechnet die tatsaechlichen Claude-Kosten UND schaetzt, was die lokal beantworteten Anfragen bei Claude gekostet haetten (= Ersparnis). `format_message()` baut einen lesbaren deutschen Telegram-Text. Preise konfigurierbar in `config/settings.json` unter `cost_report.pricing_eur_per_million` (Default: Claude Sonnet Preisklasse, grobe EUR-Naeherung, keine exakte Abrechnung).
+- **Scheduler:** `register_weekly_job()` registriert freitags 18:00 Uhr (konfigurierbar) via APScheduler in `main.py`. Ohne Telegram-Chat-ID wird der Report nur geloggt, nicht versendet (Regel 4: kein Absturz, sauberer Fallback) — sobald die Chat-ID da ist, geht der erste echte Report automatisch raus.
+- Getestet: isolierter Modultest, echter `main.py`-Start (Job-Log bestaetigt "fri 18:00 Uhr registriert"), End-to-End ueber eine echte `TrinityCore`-Instanz inkl. Claude- und Ollama-Aufruf, die beide korrekt mit `provider`-Feld geloggt wurden.
 
 ### Aus früheren Phasen noch offen
 - ElevenLabs-Plan upgraden (optional — TTS läuft bereits gut über Piper als kostenlose lokale Stufe, siehe unten)
@@ -101,6 +115,7 @@ Der `llm_routing`-Block in `settings.json` (quick/default → gemini-flash, rese
 - **Self-Optimize ohne Auto-Apply:** Auch eine "genehmigte" Vorschlag-Aktion ändert nie automatisch Code — sie markiert den Vorschlag nur als `approved` für eine manuelle Umsetzung in einer künftigen Claude-Code-Session (config.self_optimize.auto_apply_level1 bleibt immer False).
 - **Fakt-Extraktion & Session-Kompression asynchron:** Beide liefen urspruenglich synchron im Antwort-Pfad — bei DeepSeek-R1 (Reasoning-Modell) bedeutete das bis zu 3 sequenzielle LLM-Calls pro Turn. Jetzt laufen beide in Hintergrund-Threads (mit `threading.Lock` in MemoryService gegen Race Conditions bei der Session-Datei); Panel-Updates fuer neu gefundene Fakten kommen per Callback nach, statt die Antwort zu blockieren.
 - **Eskalation ohne Selbsteinschaetzung:** Der ModelRouter liess das lokale Modell urspruenglich selbst einschaetzen, ob eine Aufgabe zu schwer ist (`ESCALATE`-Sentinel im Prompt). Getestet: genau diese Meta-Anweisung liess DeepSeek-R1 bei JEDER Anfrage laenger nachdenken. Jetzt eskaliert der Router nur noch bei Fehlern/Timeout — das Timeout (40s) wirkt als impliziter Schwierigkeitsgrad-Trigger.
+- **Lokale Nutzung wird trotz Kostenlosigkeit geloggt:** `token_log.py` schreibt auch Ollama-Calls in `logs/tokens.json` (cost_eur=0). Grund: ohne diese Volumen-Daten koennte der woechentliche Kosten-Report keine Ersparnis berechnen — "lokal vs. Claude" braucht beide Seiten im selben Log.
 
 ## Bekannte Probleme
 > Claude Code: Trage hier offene Bugs oder Probleme ein die noch gelöst werden müssen.
