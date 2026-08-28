@@ -5,14 +5,14 @@
 ## Aktueller Stand
 **Phase:** Phase 4 gestartet ("Vollständige lokale Unabhängigkeit", laut TRINITY_MVP_f1nal.md) — Punkt 2 von 4 fertig
 **Letzter abgeschlossener Schritt:** Wöchentlicher Kosten-Report fertig: `logs/tokens.json` loggt jetzt sowohl Claude- als auch lokale Ollama-Calls (Provider-Feld, echte Token-Counts von Ollama), `CostReportService` vergleicht beide und schätzt die Ersparnis, sendet freitags 18:00 Uhr per Telegram (sobald Chat-ID da ist — bis dahin nur Log-Eintrag). End-to-end getestet.
-**Nächster Schritt:** Phase-4-Punkt 1 (Qwen 2.5 14B verifizieren + in ModelRouter integrieren) sobald der Download fertig ist — noch am Laufen, siehe "Lokales LLM"-Abschnitt. Danach Punkt 3 (README.md) und Punkt 4 (electron-builder Windows-Installer).
+**Nächster Schritt:** [README.md](README.md) fertig (Punkt 3). Weiter mit Punkt 4 (electron-builder). Punkt 1 (Qwen 2.5 14B verifizieren + in ModelRouter integrieren) wartet weiterhin auf den Hintergrund-Download, siehe "Lokales LLM"-Abschnitt.
 
 ### Phase 4 — Ziele (vom Nutzer vorgegeben, 2026-08-28)
 | # | Ziel | Status |
 |---|---|---|
 | 1 | Qwen 2.5 14B als zweites lokales Fallback-Modell verifizieren + in ModelRouter einbinden | ⬜ Wartet auf Download (läuft im Hintergrund) |
 | 2 | Wöchentliches Kosten-Tracking: Freitags via Telegram lokal vs. API + Ersparnis | ✅ Fertig, siehe "Kosten-Tracking"-Abschnitt |
-| 3 | README.md — Setup-Anleitung für einen zweiten PC | ⬜ Offen |
+| 3 | README.md — Setup-Anleitung für einen zweiten PC | ✅ Fertig |
 | 4 | electron-builder für Windows-Installer (.exe) konfigurieren | ⬜ Offen |
 
 ## Kosten-Tracking (Phase 4, Punkt 2)
