@@ -60,6 +60,9 @@ class MemoryService:
         self._vault_path = Path(vault_cfg.get("vault_path", "")).resolve()
         self._fakten_dir = self._vault_path / "Fakten"
         self._sessions_dir = self._vault_path / "Sessions"
+        self._projekte_dir = self._vault_path / "Projekte"
+        self._entscheidungen_dir = self._vault_path / "Entscheidungen"
+        self._faqs_dir = self._vault_path / "FAQs"
         self._identity_path = self._vault_path / "identity.md"
         self._fakten_path = self._fakten_dir / "trinity-fakten.md"
         self._session_path = self._sessions_dir / "HEUTE.md"
@@ -74,6 +77,12 @@ class MemoryService:
             self._vault_path.mkdir(parents=True, exist_ok=True)
             self._fakten_dir.mkdir(parents=True, exist_ok=True)
             self._sessions_dir.mkdir(parents=True, exist_ok=True)
+            # Vollstaendige Vault-Struktur laut MVP-Plan (Abschnitt 4.3): Projekte
+            # und Entscheidungen fuer eigene Notes, FAQs als Wissensbasis fuer
+            # Antwort-Entwuerfe (z.B. im EmailAgent).
+            self._projekte_dir.mkdir(parents=True, exist_ok=True)
+            self._entscheidungen_dir.mkdir(parents=True, exist_ok=True)
+            self._faqs_dir.mkdir(parents=True, exist_ok=True)
 
             if not self._identity_path.exists():
                 self._identity_path.write_text(DEFAULT_IDENTITY, encoding="utf-8")
@@ -270,6 +279,22 @@ class MemoryService:
                 f.write(f"- {fakt}\n")
         except Exception as e:
             logger.error(f"Konnte Fakt nicht speichern: {e}")
+
+    def save_project_note(self, name: str, content: str):
+        """Schreibt/ergaenzt /Projekte/<name>.md. Eine Note pro Projekt (Status,
+        Ziele, naechste Schritte) — Nutzer und Trinity pflegen sie gemeinsam,
+        laut MVP-Plan Abschnitt 4.3. Aktuell nur direkt aufrufbar (keine
+        automatische Intent-Erkennung im Orchestrator, siehe STATUS.md)."""
+        safe_name = "".join(c for c in name if c.isalnum() or c in " -_").strip() or "Unbenannt"
+        path = self._projekte_dir / f"{safe_name}.md"
+        try:
+            if not path.exists():
+                path.write_text(f"# {safe_name}\n\n{content}\n", encoding="utf-8")
+            else:
+                with open(path, "a", encoding="utf-8") as f:
+                    f.write(f"\n{content}\n")
+        except Exception as e:
+            logger.error(f"Konnte Projekt-Note nicht speichern: {e}")
 
     def extract_and_store_facts(self, llm, user_text: str, response: str) -> List[str]:
         """Laesst Claude pruefen, ob im letzten Austausch neue, dauerhaft relevante

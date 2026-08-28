@@ -20,12 +20,13 @@ SECONDS_PER_WEEK = 7 * 24 * 3600
 
 
 class CostReportService:
-    def __init__(self, telegram=None):
+    def __init__(self, telegram=None, notify=None):
         settings = load_settings()
         cfg = settings.get("cost_report", {})
         self._enabled = cfg.get("enabled", True)
         self._day_of_week = cfg.get("day_of_week", "fri")
         self._time = cfg.get("time", "18:00")
+        self.notify = notify  # optionaler Callback(title, body) fuer Windows-Toast
         pricing = cfg.get("pricing_eur_per_million", {})
         self._price_input = pricing.get("claude_input", DEFAULT_PRICE_INPUT_PER_MILLION)
         self._price_output = pricing.get("claude_output", DEFAULT_PRICE_OUTPUT_PER_MILLION)
@@ -109,6 +110,13 @@ class CostReportService:
             self.telegram.send_message(message)
         else:
             logger.info("Telegram nicht konfiguriert/keine Chat-ID — Report nur geloggt, nicht versendet.")
+
+        if self.notify:
+            self.notify(
+                "Wochenreport",
+                f"{report['local_share_pct']:.0f}% lokal beantwortet, "
+                f"{report['saved_eur']:.2f} € gespart.",
+            )
 
     def register_weekly_job(self, scheduler):
         if not self._enabled:

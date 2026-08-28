@@ -66,7 +66,7 @@ class SelfOptimizeService:
     def _save_queue(self, items: list):
         self._save_json(OPTIMIZE_QUEUE_PATH, {"queue": items, "version": "1.0"})
 
-    def nightly_analysis(self, llm=None, telegram=None):
+    def nightly_analysis(self, llm=None, telegram=None, notify=None):
         """Wird vom APScheduler-Job um 03:30 Uhr aufgerufen.
         Analysiert logs/interactions.json per LLM auf wiederkehrende Muster und legt
         bei Bedarf einen Vorschlag in memory/optimize_queue.json ab. Wenn Telegram
@@ -110,6 +110,9 @@ class SelfOptimizeService:
             )
         else:
             logger.info("Telegram nicht verfuegbar — Vorschlag nur in optimize_queue.json abgelegt.")
+
+        if notify:
+            notify("Self-Optimize Vorschlag", suggestion_text[:200])
         return suggestion_id
 
     def _generate_suggestion(self, llm, entries) -> str:
@@ -162,12 +165,12 @@ class SelfOptimizeService:
             return "Genehmigt. Ich setze das in der naechsten Session um (nie automatisch ohne Review)."
         return "Ok, verworfen."
 
-    def register_nightly_job(self, scheduler, llm=None, telegram=None):
+    def register_nightly_job(self, scheduler, llm=None, telegram=None, notify=None):
         """Registriert den Nightly-Job bei einem uebergebenen APScheduler."""
         time_str = self._cfg.get("nightly_job_time", "03:30")
         hour, minute = (int(p) for p in time_str.split(":"))
         scheduler.add_job(
-            lambda: self.nightly_analysis(llm=llm, telegram=telegram),
+            lambda: self.nightly_analysis(llm=llm, telegram=telegram, notify=notify),
             "cron",
             hour=hour,
             minute=minute,

@@ -2,11 +2,25 @@
 // Voice-First HUD: kleines, randloses, transparentes Fenster mit Waveform.
 // Tray-Icon + Win+J Global-Hotkey zum Ein-/Ausblenden + Aktivieren.
 
-const { app, BrowserWindow, Tray, Menu, globalShortcut, ipcMain, screen } = require('electron');
+const { app, BrowserWindow, Tray, Menu, globalShortcut, ipcMain, screen, Notification, shell } = require('electron');
 const path = require('path');
+const fs = require('fs');
 
 let mainWindow = null;
 let tray = null;
+let muted = false;
+
+function readAppSettings() {
+  // Nur der nicht-geheime 'app'-Block wird gelesen (kein API-Key-Zugriff aus
+  // Electron, Architektur-Regel 5 bleibt gewahrt). Fehlt settings.json (z.B.
+  // frisch geklontes Repo ohne Setup), einfach mit Defaults weitermachen.
+  try {
+    const raw = fs.readFileSync(path.join(__dirname, '..', 'config', 'settings.json'), 'utf-8');
+    return JSON.parse(raw).app || {};
+  } catch (e) {
+    return {};
+  }
+}
 
 const WINDOW_WIDTH = 420;
 const WINDOW_HEIGHT = 400; // genug Platz fuer HUD-Card + ausgefahrenes Info-Panel
@@ -70,12 +84,25 @@ function toggleWindow() {
   }
 }
 
-function createTray() {
-  tray = new Tray(path.join(__dirname, 'assets', 'tray.png'));
-  tray.setToolTip('TRINITY');
-
+function rebuildTrayMenu() {
   const contextMenu = Menu.buildFromTemplate([
     { label: 'Trinity anzeigen', click: () => toggleWindow() },
+    { type: 'separator' },
+    {
+      label: 'Stumm schalten',
+      type: 'checkbox',
+      checked: muted,
+      click: (menuItem) => {
+        muted = menuItem.checked;
+        if (mainWindow) mainWindow.webContents.send('mute-toggle', muted);
+      },
+    },
+    {
+      label: 'Einstellungen öffnen',
+      click: () => {
+        shell.openPath(path.join(__dirname, '..', 'config', 'settings.json'));
+      },
+    },
     { type: 'separator' },
     {
       label: 'Beenden',
@@ -86,12 +113,32 @@ function createTray() {
     },
   ]);
   tray.setContextMenu(contextMenu);
+}
+
+function createTray() {
+  tray = new Tray(path.join(__dirname, 'assets', 'tray.png'));
+  tray.setToolTip('TRINITY');
+  rebuildTrayMenu();
   tray.on('click', () => toggleWindow());
 }
 
 app.whenReady().then(() => {
+  // Ohne AppUserModelID zeigen Windows-Toasts oft "Electron" statt "Trinity" als
+  // Absender an (haeufige Electron-Falle) — appId aus dem electron-builder-Config.
+  app.setAppUserModelId('com.frederik.trinity');
+
   createWindow();
   createTray();
+
+  const appSettings = readAppSettings();
+  if (app.isPackaged) {
+    // Nur in der gepackten .exe sinnvoll (im Dev-Modus via 'npm start' wuerde das
+    // sonst den electron.exe-Dev-Runner als Autostart eintragen).
+    app.setLoginItemSettings({
+      openAtLogin: appSettings.auto_start_windows === true,
+      path: process.execPath,
+    });
+  }
 
   const registered = globalShortcut.register('Super+J', toggleWindow);
   if (!registered) {

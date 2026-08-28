@@ -151,6 +151,14 @@ function connectWebSocket(port) {
       responseText.textContent = msg.text;
     } else if (msg.type === 'panel') {
       showPanel(msg.data);
+    } else if (msg.type === 'notify') {
+      // Windows-Toast fuer Meldungen ohne Sprachausgabe (z.B. Self-Optimize-
+      // Vorschlag, Wochenreport) — laeuft unabhaengig davon ob das HUD sichtbar ist.
+      try {
+        new Notification(msg.title || 'Trinity', { body: msg.body || '' });
+      } catch (e) {
+        console.warn('Notification fehlgeschlagen:', e);
+      }
     }
   };
 
@@ -178,6 +186,11 @@ window.addEventListener('DOMContentLoaded', async () => {
   connectWebSocket(port);
 
   window.trinityAPI.onActivate(() => activate());
+  window.trinityAPI.onMuteToggle((muted) => {
+    if (ws && ws.readyState === WebSocket.OPEN) {
+      ws.send(JSON.stringify({ type: 'mute', muted }));
+    }
+  });
 });
 
 window.addEventListener('resize', resizeCanvas);

@@ -27,23 +27,36 @@ from .logger import get_logger
 logger = get_logger("model_router")
 
 
+BUDGET_EXHAUSTED_MESSAGE = (
+    "Mein Tages-Kostenlimit fuer Claude ist erreicht. Ich kann das gerade nicht "
+    "beantworten — versuch es morgen wieder, oder frag es etwas einfacher, "
+    "dann schaffe ich es vielleicht lokal."
+)
+
+
 class ModelRouter:
-    def __init__(self, local_llm: LocalLLMService, claude_llm: LLMService):
+    def __init__(self, local_llm: LocalLLMService, claude_llm: LLMService, budget_guard=None):
         self.local = local_llm
         self.claude = claude_llm
+        self.budget_guard = budget_guard  # optional: siehe budget_guard.py
+
+    def _ask_claude(self, prompt: str, system: Optional[str], max_tokens: int, model: Optional[str]) -> str:
+        if self.budget_guard and not self.budget_guard.check_claude_allowed():
+            return BUDGET_EXHAUSTED_MESSAGE
+        return self.claude.ask(prompt, system=system, max_tokens=max_tokens, model=model)
 
     def ask(
         self, prompt: str, system: Optional[str] = None, max_tokens: int = 1024,
         model: Optional[str] = None,
     ) -> str:
         if not self.local.enabled:
-            return self.claude.ask(prompt, system=system, max_tokens=max_tokens, model=model)
+            return self._ask_claude(prompt, system, max_tokens, model)
 
         try:
             text = self.local.ask(prompt, system=system, max_tokens=max_tokens)
         except LocalLLMError as e:
             logger.warning(f"Lokales Modell nicht erreichbar/zu langsam ({e}) — eskaliere an Claude.")
-            return self.claude.ask(prompt, system=system, max_tokens=max_tokens, model=model)
+            return self._ask_claude(prompt, system, max_tokens, model)
 
         logger.info("Lokal beantwortet (kein Claude-Aufruf noetig).")
         return text

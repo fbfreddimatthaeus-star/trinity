@@ -27,6 +27,8 @@ from backend.services.self_optimize import SelfOptimizeService
 from backend.services.telegram_service import TelegramService
 from backend.services.gmail_service import GmailService
 from backend.services.cost_report import CostReportService
+from backend.services.audio_cues import AudioCueService
+from backend.services.budget_guard import BudgetGuard
 from backend.agents.orchestrator import Orchestrator
 from backend.agents.email_agent import EmailAgent
 from backend.agents.briefing_agent import BriefingAgent
@@ -46,16 +48,18 @@ class TrinityCore:
         # und Architektur-Regel 1 ("Claude nur ueber LLMService") bleibt so strikt gewahrt.
         self.llm = LLMService()
         self.local_llm = LocalLLMService()
-        self.router = ModelRouter(self.local_llm, self.llm)
+        self.telegram = TelegramService()
+        self.budget_guard = BudgetGuard(telegram=self.telegram)
+        self.router = ModelRouter(self.local_llm, self.llm, budget_guard=self.budget_guard)
 
         self.tts = TTSService()
         self.stt = STTService()
         self.memory = MemoryService()
         self.self_optimize = SelfOptimizeService()
         self.wake_word = WakeWordService()
-        self.telegram = TelegramService()
         self.gmail = GmailService()
-        self.cost_report = CostReportService(telegram=self.telegram)
+        self.cost_report = CostReportService(telegram=self.telegram, notify=self.notify)
+        self.audio_cues = AudioCueService()
         # Alle Agenten/Services bekommen den Router statt direkt LLMService — lokales
         # Modell ist damit ueberall der Standard, Claude nur die Eskalation.
         self.email_agent = EmailAgent(self.router, self.gmail)
@@ -67,6 +71,7 @@ class TrinityCore:
         )
 
         self._stop_background = False
+        self._muted = False
 
     # --- Client-Verwaltung -----------------------------------------------------
     def register(self, ws):
@@ -106,7 +111,7 @@ class TrinityCore:
         self.memory.log_message("Trinity", response, llm=self.router)
         self.self_optimize.log_interaction(user_text, response)
 
-        if speak:
+        if speak and not self._muted:
             self.broadcast({"type": "state", "state": "speaking"})
             self.tts.speak(response)
         self.broadcast({"type": "response", "text": response})
@@ -116,7 +121,12 @@ class TrinityCore:
         return response
 
     def handle_wake(self):
-        """Callback fuer WakeWordService: Aufnahme -> Transkription -> Turn."""
+        """Callback fuer WakeWordService: Aufnahme -> Transkription -> Turn.
+        Zwei akustische Signale, damit der Nutzer auch ohne Bildschirmblick weiss
+        was passiert: activation ("ich hoere zu") beim Start der Aufnahme,
+        thinking ("ich verarbeite das") sobald Sprache erkannt wurde."""
+        if not self._muted:
+            self.audio_cues.play_activation()
         self.broadcast({"type": "state", "state": "listening"})
         text = self.stt.record_and_transcribe(duration_seconds=5.0)
         if not text:
@@ -124,6 +134,8 @@ class TrinityCore:
             self.broadcast({"type": "state", "state": "idle"})
             return
         logger.info(f"Erkannt: {text}")
+        if not self._muted:
+            self.audio_cues.play_thinking()
         self.handle_user_text(text, speak=True)
 
     def handle_telegram_message(self, text: str, chat_id: str):
@@ -147,6 +159,18 @@ class TrinityCore:
                 "fields": [(f"Fakt {i+1}", f) for i, f in enumerate(new_facts)],
             },
         })
+
+    def set_muted(self, muted: bool):
+        """Stumm-Schaltung ueber das Tray-Menue: unterdrueckt TTS + Signaltoene,
+        Trinity bleibt aber voll funktionsfaehig (Panel/Text/Logging laufen weiter)."""
+        self._muted = muted
+        logger.info(f"Stumm geschaltet: {muted}")
+
+    def notify(self, title: str, body: str):
+        """Windows-Toast im Electron-Fenster, unabhaengig davon ob das HUD gerade
+        sichtbar ist. Ergaenzt Telegram als zweiten, lokal sichtbaren Kanal
+        (siehe MVP-Plan Abschnitt 2.1 'Benachrichtigung')."""
+        self.broadcast({"type": "notify", "title": title, "body": body})
 
     def handle_telegram_callback(self, data: str, chat_id: str, callback_query_id: str):
         """Reagiert auf Genehmigen/Ablehnen-Buttons unter Self-Optimize-Vorschlaegen."""
@@ -173,8 +197,9 @@ class TrinityCore:
         if not text:
             return
 
-        self.broadcast({"type": "state", "state": "speaking"})
-        self.tts.speak(text)
+        if not self._muted:
+            self.broadcast({"type": "state", "state": "speaking"})
+            self.tts.speak(text)
         self.broadcast({"type": "response", "text": text})
         if panel:
             self.broadcast({"type": "panel", "data": panel})
@@ -265,6 +290,8 @@ async def ws_handler(ws, core: TrinityCore):
                 await asyncio.get_event_loop().run_in_executor(None, core.handle_wake)
             elif msg_type == "ping":
                 await ws.send(json.dumps({"type": "pong"}))
+            elif msg_type == "mute":
+                core.set_muted(bool(msg.get("muted", False)))
     finally:
         core.unregister(ws)
         logger.info("Electron-Client getrennt.")
@@ -278,7 +305,7 @@ async def main_async():
     core = TrinityCore(loop)
 
     scheduler = BackgroundScheduler()
-    core.self_optimize.register_nightly_job(scheduler, llm=core.router, telegram=core.telegram)
+    core.self_optimize.register_nightly_job(scheduler, llm=core.router, telegram=core.telegram, notify=core.notify)
 
     briefing_cfg = settings.get("briefing", {})
     if briefing_cfg.get("enabled", True):

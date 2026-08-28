@@ -10,6 +10,7 @@ Wake-Word (in config/settings.json bereits so hinterlegt: wake_word.model =
 Ein eigenes "Hey Trinity"-Modell kann spaeter nachtrainiert und hier per
 `custom_model_path` eingehaengt werden, ohne den Rest des Codes zu aendern.
 """
+import threading
 from typing import Callable, Optional
 
 import numpy as np
@@ -53,11 +54,29 @@ class WakeWordService:
         return max(prediction.values()) if prediction else 0.0
 
     def listen(self, on_wake: Callable[[], None], stop_flag: Optional[Callable[[], bool]] = None):
-        """Blockierende Dauerueberwachung des Mikrofons. Ruft on_wake() bei Aktivierung auf."""
+        """Blockierende Dauerueberwachung des Mikrofons. Ruft on_wake() bei Aktivierung auf.
+
+        on_wake() laeuft in einem eigenen Thread, NICHT in dieser Schleife: ein
+        kompletter Turn (Aufnahme -> LLM -> Sprechen) kann 10-60s dauern, und
+        wenn die Erkennungs-Schleife solange blockiert waere, wuerde sie in der
+        Zwischenzeit gar nicht mehr "zuhoeren" — der Mikro-Puffer liefe
+        ungeleert weiter (Overflow/veraltete Daten). Stattdessen wird der
+        Stream durchgehend weiter ausgelesen; waehrend ein Turn laeuft (busy)
+        wird nur nicht neu erkannt, damit sich Anfragen nicht ueberlappen."""
         import sounddevice as sd
 
         self._ensure_model()
         logger.info(f"Wake-Word-Ueberwachung aktiv (Schwelle={self._sensitivity}) ...")
+
+        busy = threading.Event()
+
+        def run_handler():
+            try:
+                on_wake()
+            except Exception as e:
+                logger.error(f"Fehler im Wake-Handler: {e}")
+            finally:
+                busy.clear()
 
         with sd.InputStream(
             samplerate=16000, channels=1, dtype="int16", blocksize=FRAME_SAMPLES
@@ -66,11 +85,14 @@ class WakeWordService:
                 if stop_flag and stop_flag():
                     break
                 frame, _overflow = stream.read(FRAME_SAMPLES)
+                if busy.is_set():
+                    continue  # Puffer weiter leeren, aber waehrend eines laufenden Turns nicht neu erkennen
                 score = self.score_frame(frame.flatten())
                 if score >= self._sensitivity:
                     logger.info(f"Wake-Word erkannt (Score={score:.2f})")
-                    on_wake()
+                    busy.set()
                     self._oww_model.reset()
+                    threading.Thread(target=run_handler, daemon=True, name="wake-handler").start()
 
 
 if __name__ == "__main__":
