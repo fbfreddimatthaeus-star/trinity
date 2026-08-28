@@ -51,6 +51,10 @@ let state = 'idle';
 let phase = 0;
 let ws = null;
 let reconnectTimer = null;
+let heartbeatInterval = null;
+let heartbeatTimeout = null;
+const HEARTBEAT_INTERVAL_MS = 15000;
+const HEARTBEAT_TIMEOUT_MS = 5000;
 
 function resizeCanvas() {
   const rect = canvas.getBoundingClientRect();
@@ -96,12 +100,35 @@ function setState(newState) {
   }[newState] || 'TRINITY';
 }
 
+function stopHeartbeat() {
+  clearInterval(heartbeatInterval);
+  clearTimeout(heartbeatTimeout);
+  heartbeatInterval = null;
+  heartbeatTimeout = null;
+}
+
+function startHeartbeat() {
+  stopHeartbeat();
+  heartbeatInterval = setInterval(() => {
+    if (!ws || ws.readyState !== WebSocket.OPEN) return;
+    ws.send(JSON.stringify({ type: 'ping' }));
+    // Kommt binnen HEARTBEAT_TIMEOUT_MS kein 'pong', gilt die Verbindung als tot
+    // (kann bei Netzwerkproblemen passieren, ohne dass onclose zuverlaessig feuert) —
+    // erzwungenes Schliessen stoesst darueber den normalen Reconnect an.
+    heartbeatTimeout = setTimeout(() => {
+      console.warn('Kein Pong vom Backend erhalten, erzwinge Reconnect.');
+      ws.close();
+    }, HEARTBEAT_TIMEOUT_MS);
+  }, HEARTBEAT_INTERVAL_MS);
+}
+
 function connectWebSocket(port) {
   ws = new WebSocket(`ws://localhost:${port}`);
 
   ws.onopen = () => {
     console.log('Mit Trinity-Backend verbunden.');
     clearTimeout(reconnectTimer);
+    startHeartbeat();
   };
 
   ws.onmessage = (event) => {
@@ -112,7 +139,9 @@ function connectWebSocket(port) {
       return;
     }
 
-    if (msg.type === 'state') {
+    if (msg.type === 'pong') {
+      clearTimeout(heartbeatTimeout);
+    } else if (msg.type === 'state') {
       setState(msg.state);
       if (msg.state === 'listening') {
         responseText.textContent = '';
@@ -126,6 +155,7 @@ function connectWebSocket(port) {
   };
 
   ws.onclose = () => {
+    stopHeartbeat();
     reconnectTimer = setTimeout(() => connectWebSocket(port), 2000);
   };
 

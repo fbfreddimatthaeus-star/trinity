@@ -32,6 +32,12 @@ function createWindow() {
       preload: path.join(__dirname, 'preload.js'),
       contextIsolation: true,
       nodeIntegration: false,
+      // Trinity ist standardmaessig versteckt (show:false, zeigt sich nur per Win+J).
+      // Chromium drosselt Timer/rAF/Netzwerk in verstecken/verdeckten Fenstern stark,
+      // was den WebSocket zum Backend sowie den eigenen Reconnect-Timer in app.js
+      // lahmlegen kann (beobachtet: Trennung nach ~2 Min, danach minutenlang kein
+      // Reconnect). backgroundThrottling:false haelt den Renderer immer aktiv.
+      backgroundThrottling: false,
     },
   });
 
