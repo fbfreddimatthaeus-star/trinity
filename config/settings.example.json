@@ -47,6 +47,11 @@
     "bot_token": "DEIN-BOT-TOKEN",
     "chat_id": "DEINE-CHAT-ID"
   },
+  "windows_agent": {
+    "enabled": true,
+    "app_aliases": {},
+    "_comment": "TrinityOS Phase B: Apps oeffnen, Fenster wechseln, Dateien kopieren/verschieben, Browser, Zwischenablage. enabled:false schaltet den 'windows'-Intent ab."
+  },
   "gmail": {
     "credentials_path": "config/credentials.json",
     "token_path": "config/token.json"

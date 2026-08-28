@@ -26,6 +26,7 @@ from backend.services.memory_service import MemoryService
 from backend.services.self_optimize import SelfOptimizeService
 from backend.services.telegram_service import TelegramService
 from backend.services.gmail_service import GmailService
+from backend.services.windows_agent import WindowsAgentService
 from backend.services.cost_report import CostReportService
 from backend.services.audio_cues import AudioCueService
 from backend.services.budget_guard import BudgetGuard
@@ -61,6 +62,7 @@ class TrinityCore:
         self.self_optimize = SelfOptimizeService()
         self.wake_word = WakeWordService()
         self.gmail = GmailService()
+        self.windows_agent = WindowsAgentService()
         self.cost_report = CostReportService(telegram=self.telegram, notify=self.notify)
         self.audio_cues = AudioCueService()
         # Alle Agenten/Services bekommen den Router statt direkt LLMService — lokales
@@ -71,6 +73,7 @@ class TrinityCore:
             self.router, self.tts, self.memory, self.self_optimize,
             self.email_agent, self.briefing_agent,
             on_new_facts=self._broadcast_new_facts,
+            windows_agent=self.windows_agent,
         )
 
         self._stop_background = False

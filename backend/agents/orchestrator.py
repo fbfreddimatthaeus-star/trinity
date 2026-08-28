@@ -6,6 +6,7 @@ LLM-Call (Kostenkontrolle, siehe config.budget) — Trinity soll fuer simples
 Routing kein Claude-Aufruf verschwenden. Nur die eigentliche Antwort geht
 durch LLMService.
 """
+import json
 import re
 import threading
 from typing import Callable, Optional
@@ -29,12 +30,25 @@ CODE_KEYWORDS = re.compile(
     r"bug\s?fix\w*|python|javascript|typescript|rust\b|sql\b)\b",
     re.IGNORECASE,
 )
+WINDOWS_KEYWORDS = re.compile(
+    r"\b(öffne|oeffne|starte|wechsle (zu|zur|zum)|zeig(e)? mir|kopiere|verschiebe|"
+    r"schließe|schliesse)\b",
+    re.IGNORECASE,
+)
+# Sicherheitsnetz VOR jedem LLM-Parsing: destruktive Woerter loesen NIE eine
+# Aktion aus, unabhaengig davon was das Modell aus dem Satz macht. Der Service
+# selbst kann technisch auch gar nicht loeschen (siehe windows_agent.py).
+DESTRUCTIVE_KEYWORDS = re.compile(
+    r"\b(lösch\w*|loesch\w*|delete\w*|entfern\w*|formatier\w*|format\b)\b",
+    re.IGNORECASE,
+)
 
 
 class Orchestrator:
     def __init__(
         self, llm, tts, memory, self_optimize, email_agent, briefing_agent,
         on_new_facts: Optional[Callable[[list], None]] = None,
+        windows_agent=None,
     ):
         self.llm = llm
         self.tts = tts
@@ -46,6 +60,7 @@ class Orchestrator:
         # Fakt-Extraktion neue Fakten gefunden hat — main.py haengt hier den
         # WebSocket-Broadcast ein, damit das Panel nachtraeglich aktualisiert wird.
         self.on_new_facts = on_new_facts
+        self.windows_agent = windows_agent  # optional: TrinityOS Phase B, None = Intent deaktiviert
 
     def classify_intent(self, user_text: str) -> str:
         if REMEMBER_KEYWORDS.search(user_text):
@@ -56,6 +71,13 @@ class Orchestrator:
             return "briefing"
         if CODE_KEYWORDS.search(user_text):
             return "code"
+        if self.windows_agent and self.windows_agent.enabled and (
+            WINDOWS_KEYWORDS.search(user_text) or DESTRUCTIVE_KEYWORDS.search(user_text)
+        ):
+            # Destruktive Formulierungen werden bewusst AUCH ohne "oeffne/wechsle/..."
+            # erkannt, damit sie die explizite Ablehnung in _handle_windows sehen
+            # statt in einer vagen Chat-Antwort unterzugehen.
+            return "windows"
         return "chat"
 
     def route_and_handle(self, user_text: str) -> dict:
@@ -74,6 +96,8 @@ class Orchestrator:
             result = self.briefing_agent.handle(user_text)
         elif intent == "code":
             result = self._handle_code(user_text)
+        elif intent == "windows":
+            result = self._handle_windows(user_text)
         else:
             result = self._handle_chat(user_text)
 
@@ -107,6 +131,61 @@ class Orchestrator:
         return {
             "response": response,
             "panel": {"title": "Code-Anfrage", "fields": [("Modus", "Coding-Modell")]},
+        }
+
+    WINDOWS_PARSE_PROMPT = (
+        "Extrahiere aus diesem Sprachbefehl zur Windows-Steuerung EIN JSON-Objekt:\n"
+        '{{"action": "open_app" | "switch_window" | "copy_file" | "move_file" | "unclear", '
+        '"target": "<App- oder Fenstername>", "src": "<Quellpfad, nur bei copy/move>", '
+        '"dst": "<Zielpfad, nur bei copy/move>"}}\n'
+        "Antworte NUR mit dem JSON, keine Erklaerung.\n\n"
+        "Befehl: {text}"
+    )
+
+    def _handle_windows(self, user_text: str) -> dict:
+        """TrinityOS Phase B: Apps oeffnen, Fenster wechseln, Dateien kopieren/
+        verschieben. Sicherheitsregel: destruktive Woerter (loeschen/formatieren)
+        werden VOR jedem LLM-Aufruf abgefangen — dieser Pfad fuehrt dann gar
+        nichts aus, unabhaengig davon was ein Modell daraus machen wuerde."""
+        if DESTRUCTIVE_KEYWORDS.search(user_text):
+            logger.warning(f"Destruktive Windows-Anfrage abgelehnt (kein Ausfuehren): {user_text!r}")
+            return {
+                "response": (
+                    "Das mache ich nicht automatisch — Löschen/Formatieren erlaube ich mir "
+                    "nicht selbst. Mach das bitte manuell, wenn du es wirklich willst."
+                ),
+                "panel": {
+                    "title": "Bestätigung nötig",
+                    "fields": [("Aktion", "Abgelehnt — potenziell destruktiv")],
+                },
+            }
+
+        try:
+            raw = self.llm.ask(self.WINDOWS_PARSE_PROMPT.format(text=user_text), max_tokens=200)
+            start, end = raw.find("{"), raw.rfind("}")
+            parsed = json.loads(raw[start:end + 1]) if start != -1 and end != -1 else {}
+        except Exception as e:
+            logger.error(f"Windows-Befehl konnte nicht geparst werden: {e}")
+            parsed = {}
+
+        action = parsed.get("action", "unclear")
+        target = (parsed.get("target") or "").strip()
+        agent = self.windows_agent
+
+        if action == "open_app" and target:
+            response = agent.open_app(target)
+        elif action == "switch_window" and target:
+            response = agent.switch_to_window(target)
+        elif action == "copy_file" and parsed.get("src") and parsed.get("dst"):
+            response = agent.copy_file(parsed["src"], parsed["dst"])
+        elif action == "move_file" and parsed.get("src") and parsed.get("dst"):
+            response = agent.move_file(parsed["src"], parsed["dst"])
+        else:
+            response = "Das habe ich nicht klar verstanden — sag mir genauer, was ich öffnen/wechseln/kopieren soll."
+
+        return {
+            "response": response,
+            "panel": {"title": "Windows-Steuerung", "fields": [("Aktion", action), ("Ziel", target or "—")]},
         }
 
     def _handle_chat(self, user_text: str) -> dict:
