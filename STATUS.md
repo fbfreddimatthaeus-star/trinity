@@ -5,7 +5,14 @@
 ## Aktueller Stand
 **Phase:** Phase 4 gestartet ("Vollständige lokale Unabhängigkeit", laut TRINITY_MVP_f1nal.md) — Punkt 2 von 4 fertig
 **Letzter abgeschlossener Schritt:** Wöchentlicher Kosten-Report fertig: `logs/tokens.json` loggt jetzt sowohl Claude- als auch lokale Ollama-Calls (Provider-Feld, echte Token-Counts von Ollama), `CostReportService` vergleicht beide und schätzt die Ersparnis, sendet freitags 18:00 Uhr per Telegram (sobald Chat-ID da ist — bis dahin nur Log-Eintrag). End-to-end getestet.
-**Nächster Schritt:** [README.md](README.md) fertig (Punkt 3). Weiter mit Punkt 4 (electron-builder). Punkt 1 (Qwen 2.5 14B verifizieren + in ModelRouter integrieren) wartet weiterhin auf den Hintergrund-Download, siehe "Lokales LLM"-Abschnitt.
+**Nächster Schritt:** Punkte 2, 3, 4 fertig. Nur noch Punkt 1 offen (Qwen 2.5 14B verifizieren + in ModelRouter integrieren) — wartet auf den Hintergrund-Download, siehe "Lokales LLM"-Abschnitt.
+
+## electron-builder / Windows-Installer (Phase 4, Punkt 4)
+- **Config:** `electron/package.json` → `build`-Block, NSIS-Target (x64), `appId com.frederik.trinity`, Desktop-/Startmenü-Verknüpfung. Neuer Befehl: `npm run dist` (electron-builder --win).
+- **Icon-Problem gelöst:** Das ursprüngliche Platzhalter-Icon war nur 32x32 (aus Phase 1) — electron-builder verlangt für Windows-Installer mindestens 256x256 in der `.ico`. Neu erstellt: Multi-Resolution-ICO (16/32/48/256px), verifiziert mit `System.Drawing.Icon`.
+- **Getestet:** `npm run dist` erfolgreich durchgelaufen (erster Versuch schlug am Icon-Problem fehl, zweiter erfolgreich). Ergebnis: `electron/dist/Trinity Setup 0.1.0.exe`, 76MB, gültige PE-Datei mit korrekten Metadaten (ProductName "Trinity"). Gepackte `Trinity.exe` (`win-unpacked/`) startet ohne Absturz (Smoke-Test).
+- **Wichtige Einschränkung:** Der Installer packt nur die Electron-GUI. Das Python-Backend läuft weiterhin separat (siehe README.md, Schritt 7) — eine vollständige Ein-Datei-Lösung (z.B. via PyInstaller fürs Backend) wäre ein groesseres Folgeprojekt, war nicht Teil dieser Aufgabe.
+- `electron/dist/` ist bereits in `.gitignore` (Build-Output, nicht versioniert).
 
 ### Phase 4 — Ziele (vom Nutzer vorgegeben, 2026-08-28)
 | # | Ziel | Status |
@@ -13,7 +20,7 @@
 | 1 | Qwen 2.5 14B als zweites lokales Fallback-Modell verifizieren + in ModelRouter einbinden | ⬜ Wartet auf Download (läuft im Hintergrund) |
 | 2 | Wöchentliches Kosten-Tracking: Freitags via Telegram lokal vs. API + Ersparnis | ✅ Fertig, siehe "Kosten-Tracking"-Abschnitt |
 | 3 | README.md — Setup-Anleitung für einen zweiten PC | ✅ Fertig |
-| 4 | electron-builder für Windows-Installer (.exe) konfigurieren | ⬜ Offen |
+| 4 | electron-builder für Windows-Installer (.exe) konfigurieren | ✅ Fertig |
 
 ## Kosten-Tracking (Phase 4, Punkt 2)
 - **`backend/services/token_log.py`** (neu): gemeinsames Nutzungs-Log fuer `LLMService` (Claude) und `LocalLLMService` (Ollama). Schema: `{timestamp, provider, model, input_tokens, output_tokens, cost_eur}`. Ollama liefert echte Token-Counts (`prompt_eval_count`/`eval_count`) mit — die werden jetzt mitgeloggt (cost_eur=0, aber die Volumen fliessen in den Ersparnis-Vergleich ein). Alte Log-Eintraege ohne `provider`-Feld (vor dieser Aenderung) werden rueckwirkend als `"claude"` behandelt — abwaertskompatibel, kein Datenverlust.
