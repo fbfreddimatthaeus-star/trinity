@@ -80,13 +80,15 @@ function updateClock() {
   });
 }
 
-// Klick-Durchleitung: Standard ist "durchlässig" (Klicks gehen an den
-// Desktop darunter, siehe trinity-shell.js). Nur solange die Maus über
-// einem echten Trinity-Element steht, wird das kurz deaktiviert.
-function registerInteractiveZone(el) {
-  el.addEventListener('mouseenter', () => window.trinityShellAPI.setInteractive(true));
-  el.addEventListener('mouseleave', () => window.trinityShellAPI.setInteractive(false));
-}
+// Hinweis: Der Zielbildschirm wird jetzt komplett Trinity zugeteilt (siehe
+// trinity-shell.js resolveTargetDisplay/createShellWindow) statt als
+// Klick-durchlaessiges Overlay ueber dem normalen Desktop zu laufen. Deshalb
+// hier bewusst KEIN Hover-basiertes Umschalten von Klick-Durchleitung mehr —
+// das wuerde beim Verlassen einer HUD-Karte versehentlich den ganzen
+// Bildschirm durchklickbar machen. window.trinityShellAPI.setInteractive
+// bleibt als IPC-Bruecke verfuegbar, falls ein kuenftiges Design (siehe
+// Nutzer-Redesign) gezielte Klick-Durchleitungs-Zonen braucht.
+function registerInteractiveZone(_el) {}
 
 function showHudNotification(title, body) {
   const card = document.createElement('div');

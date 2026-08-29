@@ -1,28 +1,33 @@
-// TRINITY — TrinityOS Shell (Phase C)
-// Permanentes, transparentes Overlay-Fenster UEBER dem normalen Windows-
-// Desktop. Läuft als eigener, unabhängiger Electron-Prozess parallel zur
-// bestehenden Trinity-Hauptapp (main.js) — beide können gleichzeitig laufen,
-// keiner hängt vom anderen ab, und die Hauptapp bleibt der Fallback.
+// TRINITY — TrinityOS Shell (Phase C, seit Nutzer-Redesign: dedizierter
+// Bildschirm statt Overlay)
+// Läuft als eigener, unabhängiger Electron-Prozess parallel zur bestehenden
+// Trinity-Hauptapp (main.js) — beide können gleichzeitig laufen, keiner
+// hängt vom anderen ab, und die Hauptapp bleibt der Fallback.
 //
-// Bewusste Nutzervorgabe: Die Shell startet NIEMALS automatisch (kein
-// Windows-Autostart, kein automatischer Start durch die Tray-App) — der
-// Nutzer startet sie selbst (start-trinity-shell.bat im Projekt-Root oder
-// "npm run shell" hier in electron/) und beendet sie mit einem kompletten
-// Schließprotokoll über Strg+C in genau der Konsole, aus der sie gestartet
-// wurde (siehe shutdownShell() unten). Ein globaler System-Hotkey auf
-// Strg+C wäre hier bewusst NICHT die richtige Wahl: das würde den normalen
-// Windows-"Kopieren"-Shortcut überall im System überschreiben und damit
-// genau die normale Windows-Nutzung stören, die diese Phase ausdrücklich
-// NICHT beeinträchtigen soll. Strg+C in der Startkonsole ist der Standard-
-// Weg, einen laufenden Konsolenprozess sauber zu beenden (wie bei npm/node
-// Dev-Servern) und trifft die Nutzerabsicht ohne diese Nebenwirkung.
+// Nutzer-Redesign: Statt eines Klick-durchlässigen Overlays über dem
+// gesamten virtuellen Desktop nimmt die Shell jetzt EINEN kompletten,
+// dedizierten Monitor ein (per Vorgabe: den "oberen" Bildschirm bei
+// vertikal gestapelten Monitoren, siehe resolveTargetDisplay() unten) —
+// dieser Monitor gehört dann komplett Trinity, keine gleichzeitige normale
+// Windows-Nutzung dort mehr vorgesehen. Andere Monitore bleiben davon
+// vollstaendig unberuehrt und laufen normal weiter ("laeuft nur ueber dem
+// normalen Windows" bezieht sich jetzt auf: der Rest des Systems/der
+// anderen Bildschirme bleibt unangetastet). Visuelles Design folgt einer
+// eigenen Vorlage des Nutzers (wird in den Projektordner gelegt) — die
+// aktuelle shell.html/.js/-styles.css ist ein funktionaler Platzhalter bis
+// dahin.
 //
-// "Nur über dem normalen Windows": das Fenster ist komplett transparent,
-// deckt dauerhaft nichts vom echten Desktop ab (nur die eigenen HUD-
-// Elemente — Uhr, Waveform-Card, Quick-Access-Leiste — haben einen
-// Hintergrund), und leitet jeden Klick, der nicht auf einem Trinity-Element
-// liegt, an Windows durch (Klick-Durchleitung). Desktop und Taskleiste
-// bleiben darunter jederzeit voll erreichbar und nutzbar.
+// Unveraendert aus dem ursprünglichen Phase-C-Auftrag: Die Shell startet
+// NIEMALS automatisch (kein Windows-Autostart, kein automatischer Start
+// durch die Tray-App) — der Nutzer startet sie selbst
+// (start-trinity-shell.bat im Projekt-Root oder "npm run shell" hier in
+// electron/) und beendet sie mit einem kompletten Schließprotokoll über
+// Strg+C in genau der Konsole, aus der sie gestartet wurde (siehe
+// shutdownShell() unten). Ein globaler System-Hotkey auf Strg+C wäre
+// bewusst NICHT die richtige Wahl: das würde den normalen Windows-
+// "Kopieren"-Shortcut überall im System überschreiben. Strg+C in der
+// Startkonsole ist der Standard-Weg, einen laufenden Konsolenprozess
+// sauber zu beenden (wie bei npm/node Dev-Servern).
 
 const { app, BrowserWindow, screen, ipcMain } = require('electron');
 const path = require('path');
@@ -42,12 +47,35 @@ function readShellSettings() {
   }
 }
 
+// Nutzervorgabe: Trinity soll den "oberen Bildschirm" (bei vertikal
+// gestapelten Monitoren derjenige mit dem kleinsten bounds.y) komplett
+// einnehmen — eine dedizierte Trinity-Anzeige statt eines Overlays ueber dem
+// normalen Desktop. Bei nur einem Monitor faellt das automatisch auf den
+// primaeren Bildschirm zurueck (kein Absturz bei fehlendem zweiten Monitor).
+function resolveTargetDisplay() {
+  const cfg = readShellSettings();
+  const setting = cfg.target_display; // "upper" (Default), "primary", oder ein Display-Index
+  const displays = screen.getAllDisplays();
+
+  if (typeof setting === 'number') {
+    return displays[setting] || screen.getPrimaryDisplay();
+  }
+  if (setting === 'primary') {
+    return screen.getPrimaryDisplay();
+  }
+  // Default 'upper': der Monitor mit dem kleinsten y (am weitesten oben in
+  // der Windows-Bildschirmanordnung). Bei nur einem Monitor ist das ohnehin
+  // der einzige/primaere.
+  return displays.reduce((top, d) => (d.bounds.y < top.bounds.y ? d : top), displays[0]);
+}
+
 function createShellWindow() {
-  const { width, height } = screen.getPrimaryDisplay().bounds;
+  const target = resolveTargetDisplay();
+  const { x, y, width, height } = target.bounds;
 
   shellWindow = new BrowserWindow({
-    x: 0,
-    y: 0,
+    x,
+    y,
     width,
     height,
     frame: false,
@@ -70,13 +98,12 @@ function createShellWindow() {
   // 'screen-saver'-Level haelt die Shell auch ueber anderen Always-on-Top-
   // Fenstern und (soweit vom OS erlaubt) ueber Vollbild-Apps sichtbar.
   shellWindow.setAlwaysOnTop(true, 'screen-saver');
-  shellWindow.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
+  // Anders als in der urspruenglichen Overlay-Variante: dieser Bildschirm ist
+  // jetzt komplett Trinity zugeteilt (keine gleichzeitige normale Windows-
+  // Nutzung mehr auf diesem Monitor vorgesehen), daher standardmaessig KEINE
+  // Klick-Durchleitung mehr noetig — der andere/untere Monitor bleibt davon
+  // komplett unberuehrt und laeuft normal weiter.
   shellWindow.loadFile(path.join(__dirname, 'renderer', 'shell.html'));
-
-  // Standard: komplette Klick-Durchleitung an den Desktop darunter. Der
-  // Renderer meldet per IPC (shell:set-interactive), wenn die Maus ueber
-  // einem echten Trinity-Element steht — nur dann wird kurz umgeschaltet.
-  shellWindow.setIgnoreMouseEvents(true, { forward: true });
 
   shellWindow.on('closed', () => {
     shellWindow = null;

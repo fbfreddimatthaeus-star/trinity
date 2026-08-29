@@ -31,6 +31,11 @@ class WakeWordService:
         self._sensitivity = float(self._cfg.get("sensitivity", 0.5))
         self._custom_path = self._cfg.get("custom_model_path", "")
         self._oww_model = None
+        # "Gespraechs-Modus" (siehe main.py._run_followup_listening): nach einer
+        # Interaktion bleibt Trinity fuer diese Anzahl Sekunden im aktiven
+        # Zuhoer-Modus, ohne dass das Wake-Word erneut noetig ist. <=0 = aus,
+        # dann bleibt das alte Verhalten (immer Wake-Word noetig).
+        self.follow_up_window_seconds = float(self._cfg.get("follow_up_window_seconds", 20))
 
     def _ensure_model(self):
         if self._oww_model is not None:

@@ -41,7 +41,9 @@
     "engine": "openwakeword",
     "model": "hey_trinity",
     "sensitivity": 0.5,
-    "custom_model_path": ""
+    "custom_model_path": "",
+    "follow_up_window_seconds": 20,
+    "_follow_up_comment": "Gespraechs-Modus: nach einer Interaktion X Sekunden ohne erneutes Wake-Word weiter zuhoeren. 0 = aus."
   },
   "telegram": {
     "bot_token": "DEIN-BOT-TOKEN",
@@ -54,8 +56,9 @@
   },
   "shell": {
     "enabled": true,
+    "target_display": "upper",
     "quick_access_apps": ["Chrome", "Obsidian", "Notepad"],
-    "_comment": "TrinityOS Phase C: Permanentes Overlay ueber dem normalen Windows-Desktop. enabled:false = Feature abgeschaltet.",
+    "_comment": "TrinityOS Phase C: Trinity nimmt einen dedizierten Monitor ein ('upper' = oberster bei vertikal gestapelten Monitoren, 'primary', oder Display-Index). enabled:false = Feature abgeschaltet.",
     "_start_comment": "Startet NIEMALS automatisch. Manueller Start: start-trinity-shell.bat oder 'npm run shell' in electron/. Beenden: Strg+C in der Startkonsole (komplettes Schliessprotokoll, siehe electron/trinity-shell.js)."
   },
   "hand_tracking": {

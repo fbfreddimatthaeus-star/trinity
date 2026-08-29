@@ -8,7 +8,9 @@ Electron verbindet sich als WebSocket-Client und bekommt State-Updates
 """
 import asyncio
 import json
+import random
 import threading
+import time
 from typing import Optional, Set
 
 import websockets
@@ -35,6 +37,19 @@ from backend.agents.email_agent import EmailAgent
 from backend.agents.briefing_agent import BriefingAgent
 
 logger = get_logger("main")
+
+# Nutzerwunsch: "muss fuer normale Fragen schneller werden oder sowas sagen
+# wie 'ich pruefe das kurz'". Statt schweigend auf eine langsamere Antwort
+# (Claude-Eskalation, kaltes lokales Modell) zu warten, sagt Trinity nach
+# FILLER_DELAY_SECONDS eine kurze Zwischenmeldung — schnelle lokale Antworten
+# bleiben davon unberuehrt (Timer wird schlicht nie faellig).
+FILLER_DELAY_SECONDS = 1.4
+FILLER_PHRASES = [
+    "Ich prüfe das kurz.",
+    "Einen Moment.",
+    "Sekunde, ich schau nach.",
+    "Ich bin dran.",
+]
 
 
 class TrinityCore:
@@ -110,7 +125,38 @@ class TrinityCore:
             return ""
 
         self.memory.log_message("User", user_text, llm=self.router)
-        result = self.orchestrator.route_and_handle(user_text)
+
+        result_holder = {}
+        done = threading.Event()
+
+        def run_orchestrator():
+            try:
+                result_holder["result"] = self.orchestrator.route_and_handle(user_text)
+            except Exception as e:
+                logger.error(f"Orchestrator-Fehler: {e}")
+                result_holder["result"] = {
+                    "response": "Entschuldige, da ist etwas schiefgelaufen.",
+                    "panel": None,
+                }
+            finally:
+                done.set()
+
+        threading.Thread(target=run_orchestrator, daemon=True, name="orchestrator-turn").start()
+
+        # Zwischenmeldung bei Verzoegerung (siehe FILLER_DELAY_SECONDS oben) —
+        # nur wenn ohnehin gesprochen wird, ein reiner Text-/Telegram-Turn
+        # bleibt unveraendert stumm und wartet direkt auf das Ergebnis.
+        if speak and not self._muted:
+            answered_in_time = done.wait(timeout=FILLER_DELAY_SECONDS)
+            if not answered_in_time:
+                filler = random.choice(FILLER_PHRASES)
+                self.broadcast({"type": "state", "state": "speaking"})
+                self.tts.speak(filler)
+                done.wait()
+        else:
+            done.wait()
+
+        result = result_holder.get("result", {})
         response = result.get("response", "")
         panel = result.get("panel")
 
@@ -148,6 +194,67 @@ class TrinityCore:
         if not self._muted:
             self.audio_cues.play_thinking()
         self.handle_user_text(text, speak=True)
+        self._run_followup_listening()
+
+    def _run_followup_listening(self):
+        """'Gespraechs-Modus': nach einer Interaktion bleibt Trinity fuer
+        wake_word.follow_up_window_seconds im aktiven Zuhoer-Modus, OHNE dass
+        das Wake-Word erneut gesagt werden muss ("muss immer zuhoeren").
+        Jede per VAD erkannte Sprache in diesem Fenster wird transkribiert;
+        _is_addressed_to_trinity() entscheidet aus dem Kontext, ob sie
+        wirklich an Trinity gerichtet ist ("dem Kontext nach erschliessen ob
+        ich mit ihr rede") oder eher Hintergrundgespraech/mit einer anderen
+        Person — nur im ersten Fall wird tatsaechlich geantwortet. Jede echte
+        Interaktion verlaengert das Fenster, echte Stille laesst es ablaufen
+        und Trinity faellt zurueck auf reines Wake-Word-Hoeren."""
+        window_seconds = self.wake_word.follow_up_window_seconds
+        if window_seconds <= 0:
+            return
+
+        deadline = time.monotonic() + window_seconds
+        while time.monotonic() < deadline and not self._stop_background:
+            remaining = deadline - time.monotonic()
+            listen_for = min(4.0, max(1.5, remaining))
+            self.broadcast({"type": "state", "state": "listening"})
+            text = self.stt.record_and_transcribe(duration_seconds=listen_for)
+            if not text:
+                continue  # Stille/Rauschen (VAD-gefiltert) -> Fenster laeuft einfach weiter
+
+            if self._is_addressed_to_trinity(text):
+                logger.info(f"Gespraechs-Modus: {text!r} (an Trinity gerichtet)")
+                if not self._muted:
+                    self.audio_cues.play_thinking()
+                self.handle_user_text(text, speak=True)
+                deadline = time.monotonic() + window_seconds
+            else:
+                logger.info(f"Gespraechs-Modus: {text!r} ignoriert (nicht an Trinity gerichtet)")
+
+        self.broadcast({"type": "state", "state": "idle"})
+
+    def _is_addressed_to_trinity(self, text: str) -> bool:
+        """Kontext-Check fuer den Gespraechs-Modus. Schneller Pfad ohne
+        LLM-Aufruf: wird sie beim Namen genannt, gilt der Satz als sicher an
+        sie gerichtet. Sonst entscheidet ein kurzer, guenstiger
+        Klassifikations-Call ueber den ModelRouter (laeuft lokal, kein
+        Claude-Aufruf fuer diese einfache Ja/Nein-Einschaetzung noetig)."""
+        if "trinity" in text.lower():
+            return True
+        try:
+            classification = self.router.ask(
+                f'Satz (direkt nach einem Gespraech mit einem Sprachassistenten '
+                f'aufgenommen): "{text}"\n\n'
+                "Ist dieser Satz inhaltlich eine Frage oder Anweisung AN den "
+                "Assistenten, oder eher Hintergrundgespraech/Selbstgespraech/mit "
+                "einer anderen Person? Antworte NUR mit 'JA' oder 'NEIN'.",
+                max_tokens=5,
+            )
+            return classification.strip().upper().startswith("JA")
+        except Exception as e:
+            logger.warning(
+                f"Kontext-Check fehlgeschlagen ({e}) — werte sicherheitshalber "
+                "als 'an Trinity gerichtet', um niemanden ins Leere reden zu lassen."
+            )
+            return True
 
     def handle_telegram_message(self, text: str, chat_id: str):
         """Telegram-Nachrichten laufen durch denselben Orchestrator, sprechen aber
