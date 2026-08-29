@@ -114,6 +114,47 @@ Danach **Win+J** drücken — das HUD-Fenster erscheint. Sprechen (Wake-Word ode
 | Keine Sprachausgabe | ElevenLabs-Key fehlt/ungültig → Piper-Stufe prüfen (Schritt 6) → letzter Fallback ist die Windows-Systemstimme |
 | Wake-Word reagiert nicht | Es heißt aktuell **"Hey Jarvis"**, nicht "Hey Trinity" (kein vortrainiertes Modell dafür verfügbar) — bis dahin **Win+J** als zuverlässiger Alternativweg nutzen |
 
+## 8. TrinityOS-Erweiterungen (optional, alle einzeln abschaltbar)
+
+Alles hier läuft **zusätzlich** zur Basis aus Schritt 7 — Terminal 1 (Backend) und Terminal 2 (Electron-Hauptapp) bleiben dafür offen.
+
+### Windows-Steuerung — läuft automatisch mit
+Kein zusätzlicher Start nötig (`windows_agent.enabled: true` per Default). Testen: sag oder tippe "Öffne Notepad", "Wechsle zu Chrome", "Kopiere X nach Y". Destruktive Befehle ("Lösche...", "Formatiere...") werden immer abgelehnt.
+
+### Coding-Modell — braucht ein zusätzliches Ollama-Modell
+```bash
+ollama pull qwen2.5-coder:14b
+```
+Danach steckt es automatisch in `config.local_llm.coder_model`. Testen: eine Code-Frage stellen ("Schreib eine Python-Funktion für Quicksort") — Panel zeigt "Modus: Coding-Modell".
+
+### Trinity Builder — Konfigurationsfenster
+Öffnet sich per **Win+B** oder Sprachbefehl "Trinity Builder" aus der laufenden Hauptapp heraus, kein separater Start. Zeigt Quick-Access-Leiste (editierbar), Routing-Regeln, Vault-Pfad, aktuelle Stimme. Schließt sich nach 60s Inaktivität selbst.
+
+### TrinityOS Shell — dedizierter Bildschirm (älterer, einfacherer Ansatz)
+Eigener Prozess, startet **nie automatisch**:
+```bash
+start-trinity-shell.bat
+```
+(oder `cd electron && npm run shell`). Nimmt einen kompletten Monitor ein (`config.shell.target_display`, Standard `"upper"` = oberster Bildschirm). Beenden: **Strg+C** im Konsolenfenster.
+
+### Ambient Display — die eigentliche "oberer Bildschirm"-Lösung (empfohlen)
+Neuerer, umfangreicherer Ersatz für die Shell: Kugel-Animation statt Waveform, Uhr/Service-Status/Alpaca/Kosten in den vier Ecken, Builder- und Bühnen-Modus. Ebenfalls **nie Autostart**:
+```bash
+start-trinity-display.bat
+```
+(oder `cd electron && npm run display`). Monitor über `config.display.index` (Standard `"upper"`), zweiter Monitor für die "Bühne" über `config.display.stage_display_index`. Beenden: **Strg+C** im Konsolenfenster. Testen: Sprachbefehl "Zeig mir das Bild X auf Bildschirm 2" oder "Trinity Builder" (wechselt den Modus im selben Fenster).
+
+**Alpaca-Anzeige** (Paper-Trading-Kontostand, unten links im Ambient Display) braucht eigene Keys: `alpaca.enabled: true` + `key_id`/`secret_key` von einem kostenlosen Paper-Account auf [alpaca.markets](https://alpaca.markets) eintragen. Ohne Keys zeigt der Block einfach "nicht verbunden".
+
+### Englische Stimme (Kokoro) — optional, kein automatischer Auslöser
+```bash
+pip install kokoro
+```
+`TTSService.speak(text, language="en")` nutzt dann Kokoro (Stimme: `tts.kokoro_voice`, Standard `af_heart`). Aktuell ruft nichts in Trinity das automatisch auf — Testen direkt: `python -m backend.services.tts_service` (spricht einen deutschen und einen englischen Testsatz nacheinander).
+
+### Gesprächsmodus (kein Wake-Word nötig für Anschlussfragen)
+Läuft automatisch mit, `config.wake_word.follow_up_window_seconds` (Standard 20s) steuert wie lange Trinity nach einer Antwort ohne "Hey Jarvis"/Win+J weiter zuhört.
+
 ## Projektstruktur & Architektur
 
 Details zu Stack, Architektur-Regeln und Entwicklungsstand stehen in [CLAUDE.md](CLAUDE.md) (Projektanker, ändert sich nicht) und [STATUS.md](STATUS.md) (laufender Build-Status, wird nach jedem Entwicklungsschritt aktualisiert).
