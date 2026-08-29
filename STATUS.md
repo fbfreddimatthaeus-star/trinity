@@ -19,6 +19,12 @@
 | Zwischenmeldungen ("muss schneller werden oder sowas sagen") | ✅ Fertig, E2E getestet | `handle_user_text` startet den Orchestrator-Call in einem Thread; antwortet er nicht binnen 1.4s, spricht Trinity eine kurze Zwischenmeldung ("Ich prüfe das kurz." u.ä.), bevor die eigentliche Antwort folgt. Schnelle lokale Antworten bleiben unberührt. E2E bestätigt: Mechanismus löst zuverlässig aus, wenn die Antwort länger als 1.4s braucht. |
 | Nebenbefund: ElevenLabs-Konto | ⚠️ Nutzer-Handlungsbedarf | Der konfigurierte Voice-ID erfordert ein bezahltes Abo (HTTP 402 "paid_plan_required" für Library-Voices im Free-Tier). Jeder TTS-Aufruf fällt aktuell auf Piper zurück — funktioniert, kostet aber unnötig Latenz (ein fehlgeschlagener Netzwerk-Roundtrip pro Ausgabe). Nicht behoben (Konto-/Plan-Entscheidung), aber klar im Log sichtbar. |
 
+## Lokale TTS-Stimmen recherchiert: Kokoro vs. XTTS v2
+| Punkt | Status | Notizen |
+|---|---|---|
+| Kokoro | ❌ Kein Deutsch (verifiziert im Quellcode), ✅ aber für Englisch integriert | Offizielle Sprachliste: en/es/fr/hi/it/pt/ja/zh — kein `de`. `TTSService.speak(text, language="en")` nutzt Kokoro jetzt für englische Ausgaben (RTF ~0.4x auf CPU, schneller als Echtzeit), mit pyttsx3-Fallback. Stimme: `tts.kokoro_voice`, **auf Nutzerwunsch `af_heart`** (aus 6 Beispielen ausgewählt: af_heart/af_bella, am_adam/am_fenrir, bf_emma, bm_george). Deutscher Standardpfad (`speak(text)` ohne Parameter) bleibt unverändert Piper/ElevenLabs, keine Regression. |
+| XTTS v2 (Coqui) | ✅ Deutsch funktioniert, nicht weiter verfolgt | Getestet: Deutsch dabei, 16 eingebaute Stimmen, zwei Hörproben (Ana Florence, Damien Black) an Nutzer geschickt. RTF ~2.5x auf CPU (deutlich langsamer als Echtzeit) — auf dem echten PC vermutlich ähnlich, da PyTorch unter Windows kein natives ROCm hat (RX 6800 XT würde also nicht automatisch beschleunigen). Lizenz: Coqui Public Model License (nicht-kommerziell, für privaten Assistenten unproblematisch). Nutzer hat sich für Kokoro entschieden, XTTS v2 bleibt unintegriert (nur zu Testzwecken installiert: `coqui-tts`, `transformers==4.57.6` gepinnt wegen API-Bruch in transformers 5.x). |
+
 ## Ambient Display (Nutzer-Redesign, TRINITY_DISPLAY_SPEC.md)
 | Punkt | Status | Notizen |
 |---|---|---|
