@@ -253,5 +253,8 @@ class TTSService:
 if __name__ == "__main__":
     # Direkter Test: python -m backend.services.tts_service
     svc = TTSService()
-    ok = svc.speak("Hallo, ich bin Trinity. Dies ist ein Test der Sprachausgabe.")
-    print("TTS erfolgreich:" , ok)
+    ok_de = svc.speak("Hallo, ich bin Trinity. Dies ist ein Test der Sprachausgabe.")
+    print("Deutsch (Standardpfad) erfolgreich:", ok_de)
+
+    ok_en = svc.speak("Hello, this is a test of the Kokoro voice.", language="en")
+    print(f"Englisch (Kokoro, Stimme='{svc._kokoro_voice}') erfolgreich:", ok_en)
