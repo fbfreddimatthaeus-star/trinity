@@ -6,10 +6,15 @@ requests>=2.32.0
 # Voice Out (ElevenLabs primaer, Piper lokal, pyttsx3 letzter Fallback)
 pyttsx3>=2.90
 piper-tts>=1.7.0
-# Kokoro: nur fuer englische Ausgaben (speak(text, language="en")), siehe
-# tts_service.py — unterstuetzt kein Deutsch. Zieht torch + spacy als
-# Abhaengigkeiten nach, mehrere hundert MB.
-kokoro>=0.9.4
+# Kokoro (optional, NICHT hier in requirements.txt): nur fuer englische
+# Ausgaben (speak(text, language="en")), siehe tts_service.py — unterstuetzt
+# kein Deutsch. Bewusst NICHT als Pflicht-Abhaengigkeit gelistet: kokoro
+# verlangt Python <3.13 und wuerde auf neueren Python-Versionen den
+# kompletten "pip install -r requirements.txt"-Lauf abbrechen, noch bevor
+# spaetere Pakete (z.B. APScheduler) installiert werden. Wer Kokoro nutzen
+# will UND Python <3.13 hat: manuell `pip install kokoro` (siehe README).
+# TTSService faellt ohne installiertes kokoro automatisch auf pyttsx3
+# zurueck, kein Absturz.
 
 # Voice In (lokal)
 faster-whisper>=1.0.0

@@ -147,10 +147,11 @@ start-trinity-display.bat
 **Alpaca-Anzeige** (Paper-Trading-Kontostand, unten links im Ambient Display) braucht eigene Keys: `alpaca.enabled: true` + `key_id`/`secret_key` von einem kostenlosen Paper-Account auf [alpaca.markets](https://alpaca.markets) eintragen. Ohne Keys zeigt der Block einfach "nicht verbunden".
 
 ### Englische Stimme (Kokoro) — optional, kein automatischer Auslöser
+**Braucht Python <3.13** (kokoro-Wheels gibt es aktuell nur für 3.10-3.12) — deshalb bewusst NICHT in `backend/requirements.txt`, das würde sonst auf neueren Python-Versionen den kompletten Backend-Install abbrechen. Mit `python --version` prüfen, dann:
 ```bash
 pip install kokoro
 ```
-`TTSService.speak(text, language="en")` nutzt dann Kokoro (Stimme: `tts.kokoro_voice`, Standard `af_heart`). Aktuell ruft nichts in Trinity das automatisch auf — Testen direkt: `python -m backend.services.tts_service` (spricht einen deutschen und einen englischen Testsatz nacheinander).
+`TTSService.speak(text, language="en")` nutzt dann Kokoro (Stimme: `tts.kokoro_voice`, Standard `af_heart`). Aktuell ruft nichts in Trinity das automatisch auf — Testen direkt: `python -m backend.services.tts_service` (spricht einen deutschen und einen englischen Testsatz nacheinander). Ohne installiertes `kokoro` fällt der englische Pfad automatisch auf die Windows-Systemstimme zurück, kein Absturz.
 
 ### Gesprächsmodus (kein Wake-Word nötig für Anschlussfragen)
 Läuft automatisch mit, `config.wake_word.follow_up_window_seconds` (Standard 20s) steuert wie lange Trinity nach einer Antwort ohne "Hey Jarvis"/Win+J weiter zuhört.
