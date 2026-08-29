@@ -35,7 +35,9 @@
   },
   "tts": {
     "voice_file": "",
-    "_comment": "Optional: Pfad zu einer eigenen Piper-Stimme (.onnx) unter assets/voices/, z.B. 'assets/voices/meine-stimme.onnx'. Leer lassen = Standardstimme aus 'piper' oben bleibt aktiv. Nach Aendern: Backend neu starten, kein Code-Change noetig. Siehe assets/voices/README.md."
+    "_comment": "Optional: Pfad zu einer eigenen Piper-Stimme (.onnx) unter assets/voices/, z.B. 'assets/voices/meine-stimme.onnx'. Leer lassen = Standardstimme aus 'piper' oben bleibt aktiv. Nach Aendern: Backend neu starten, kein Code-Change noetig. Siehe assets/voices/README.md.",
+    "kokoro_voice": "af_heart",
+    "_kokoro_comment": "Stimme fuer TTSService.speak(text, language='en') — Kokoro kann kein Deutsch, nur fuer englische Ausgaben. pip install kokoro noetig."
   },
   "wake_word": {
     "engine": "openwakeword",

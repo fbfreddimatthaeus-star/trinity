@@ -3,18 +3,27 @@ TTSService — einziger Zugangspunkt fuer Sprachausgabe.
 Architektur-Regel 2: Kein direkter ElevenLabs-Call ausserhalb dieses Service.
 Architektur-Regel 4: 4-stufiger Fallback, kein Absturz durch API-Ausfall.
 
-Stufe 1: ElevenLabs (Cloud, beste Qualitaet, braucht bezahlten Plan fuer Library-Voices)
-Stufe 2: Lokale Stimmdatei (Piper-Format .onnx, kostenlos, neuronale Stimme)
-          — Standardstimme in models/piper/, oder eine eigene .onnx unter
-          assets/voices/ via config.tts.voice_file (siehe settings.example.json).
-Stufe 3: pyttsx3 (lokal, SAPI5 auf Windows — immer verfuegbar)
-Stufe 4: Stiller Fallback — Text wird geloggt, kein Crash
+Deutscher Pfad (speak(text), Standard — Trinitys Haupt-Sprache):
+  Stufe 1: ElevenLabs (Cloud, beste Qualitaet, braucht bezahlten Plan fuer Library-Voices)
+  Stufe 2: Lokale Stimmdatei (Piper-Format .onnx, kostenlos, neuronale Stimme)
+            — Standardstimme in models/piper/, oder eine eigene .onnx unter
+            assets/voices/ via config.tts.voice_file (siehe settings.example.json).
+  Stufe 3: pyttsx3 (lokal, SAPI5 auf Windows — immer verfuegbar)
+  Stufe 4: Stiller Fallback — Text wird geloggt, kein Crash
+
+Englischer Pfad (speak(text, language="en")): Kokoro (lokal, sehr schnell,
+RTF ~0.4x auf CPU getestet — schneller als Echtzeit), mit pyttsx3 als
+Fallback falls Kokoro fehlt/fehlschlaegt. Kokoro selbst unterstuetzt KEIN
+Deutsch (offizielle Sprachliste: en/es/fr/hi/it/pt/ja/zh) — deshalb kein
+Ersatz fuer den deutschen Pfad, sondern eine zusaetzliche Option fuer
+englische Texte.
 """
 import wave
 import winsound
 from pathlib import Path
 from typing import Optional
 
+import numpy as np
 import requests
 
 from .config import load_settings, get_root_dir
@@ -46,6 +55,11 @@ class TTSService:
         self._voice_file = tts_cfg.get("voice_file", "")
         self._piper_voice = None  # lazy geladen, siehe _ensure_piper_voice()
 
+        # Kokoro (Englisch, siehe Modul-Docstring): Stimme waehlbar ueber
+        # tts.kokoro_voice, z.B. 'af_heart', 'am_adam', 'bf_emma', ... .
+        self._kokoro_voice = tts_cfg.get("kokoro_voice", "af_heart")
+        self._kokoro_pipeline = None  # lazy geladen, siehe _ensure_kokoro_pipeline()
+
         OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
 
     def _resolve_voice_model_path(self) -> Path:
@@ -63,10 +77,16 @@ class TTSService:
             )
         return PIPER_MODELS_DIR / f"{self._piper_model_name}.onnx"
 
-    def speak(self, text: str) -> bool:
-        """Spricht `text`. Gibt True zurueck sobald irgendeine Stufe erfolgreich war."""
+    def speak(self, text: str, language: str = "de") -> bool:
+        """Spricht `text`. Gibt True zurueck sobald irgendeine Stufe erfolgreich war.
+        language="en" nutzt den Kokoro-Pfad (siehe Modul-Docstring) statt der
+        deutschen ElevenLabs/Piper-Kette — Trinity antwortet aktuell durchgehend
+        auf Deutsch, dieser Pfad ist fuer kuenftige englische Ausgaben vorbereitet."""
         if not text or not text.strip():
             return False
+
+        if language == "en":
+            return self._speak_english(text)
 
         if self._speak_elevenlabs(text):
             return True
@@ -75,6 +95,18 @@ class TTSService:
         if self._speak_piper(text):
             return True
         logger.warning("Piper fehlgeschlagen, falle zurueck auf pyttsx3.")
+
+        if self._speak_pyttsx3(text):
+            return True
+        logger.warning("pyttsx3 fehlgeschlagen, falle zurueck auf stillen Modus.")
+
+        self._speak_silent_fallback(text)
+        return False
+
+    def _speak_english(self, text: str) -> bool:
+        if self._speak_kokoro(text):
+            return True
+        logger.warning("Kokoro fehlgeschlagen, falle zurueck auf pyttsx3 (Englisch).")
 
         if self._speak_pyttsx3(text):
             return True
@@ -161,6 +193,42 @@ class TTSService:
             return False
         except Exception as e:
             logger.error(f"Piper Fehler: {e}")
+            return False
+
+    # --- Kokoro (Englisch, siehe Modul-Docstring) -------------------------------
+    def _ensure_kokoro_pipeline(self):
+        """Laedt die Kokoro-Pipeline einmalig (schnellere Folgeaufrufe). Nur
+        amerikanisches/britisches Englisch werden unterstuetzt ('a'/'b') —
+        die Stimme selbst (tts.kokoro_voice) entscheidet welcher Akzent
+        genutzt wird (af_/am_ = amerikanisch, bf_/bm_ = britisch)."""
+        if self._kokoro_pipeline is not None:
+            return self._kokoro_pipeline
+        from kokoro import KPipeline
+
+        lang_code = "b" if self._kokoro_voice.startswith(("bf_", "bm_")) else "a"
+        self._kokoro_pipeline = KPipeline(lang_code=lang_code)
+        logger.info(f"Kokoro-Pipeline geladen (lang_code='{lang_code}', Stimme='{self._kokoro_voice}').")
+        return self._kokoro_pipeline
+
+    def _speak_kokoro(self, text: str) -> bool:
+        try:
+            pipeline = self._ensure_kokoro_pipeline()
+            chunks = [audio for _, _, audio in pipeline(text, voice=self._kokoro_voice)]
+            if not chunks:
+                return False
+
+            audio = np.concatenate(chunks)
+            pcm = (audio * 32767).astype(np.int16)
+            with wave.open(str(TEMP_WAV), "wb") as wf:
+                wf.setnchannels(1)
+                wf.setsampwidth(2)
+                wf.setframerate(24000)
+                wf.writeframes(pcm.tobytes())
+
+            winsound.PlaySound(str(TEMP_WAV), winsound.SND_FILENAME)
+            return True
+        except Exception as e:
+            logger.error(f"Kokoro Fehler: {e}")
             return False
 
     # --- Stufe 3: pyttsx3 ------------------------------------------------------

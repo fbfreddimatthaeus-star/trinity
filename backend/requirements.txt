@@ -6,6 +6,10 @@ requests>=2.32.0
 # Voice Out (ElevenLabs primaer, Piper lokal, pyttsx3 letzter Fallback)
 pyttsx3>=2.90
 piper-tts>=1.7.0
+# Kokoro: nur fuer englische Ausgaben (speak(text, language="en")), siehe
+# tts_service.py — unterstuetzt kein Deutsch. Zieht torch + spacy als
+# Abhaengigkeiten nach, mehrere hundert MB.
+kokoro>=0.9.4
 
 # Voice In (lokal)
 faster-whisper>=1.0.0
