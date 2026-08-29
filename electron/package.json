@@ -6,6 +6,7 @@
   "scripts": {
     "start": "electron .",
     "shell": "electron trinity-shell.js",
+    "display": "electron trinity-display.js",
     "dist": "electron-builder --win"
   },
   "author": "Frederik",
@@ -24,9 +25,13 @@
     "files": [
       "main.js",
       "trinity-shell.js",
+      "trinity-display.js",
+      "monitor-utils.js",
       "preload.js",
       "shell-preload.js",
       "builder-preload.js",
+      "display-preload.js",
+      "stage-output-preload.js",
       "renderer/**/*",
       "assets/**/*",
       "package.json"

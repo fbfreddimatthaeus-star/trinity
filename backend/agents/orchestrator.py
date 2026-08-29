@@ -31,6 +31,19 @@ BUILDER_KEYWORDS = re.compile(
     r"\b(trinity builder|builder öffnen|öffne (den )?builder|oeffne (den )?builder)\b",
     re.IGNORECASE,
 )
+# Muss ebenfalls VOR WINDOWS_KEYWORDS geprueft werden ("zeig mir X auf
+# Bildschirm 2" enthaelt kein "oeffne", aber "zeig(e)? mir" matcht auch dort).
+# Bewusst enger als die Rohliste in TRINITY_DISPLAY_SPEC.md §8 ("zeig,
+# zeige, bildschirm 2, zweiter bildschirm, design, screenshot" als lose
+# Einzelwoerter): "design"/"screenshot" allein wuerden normale Chat-Saetze
+# ("kannst du mir beim Design helfen?") faelschlich hierher routen. Stattdessen:
+# entweder eine explizite Nennung von Bildschirm 2, oder ein Zeig-Verb
+# zusammen mit einem Bild/Screenshot/Design-Bezug im selben Satz.
+STAGE_KEYWORDS = re.compile(
+    r"\bbildschirm ?2\b|\bzweiter bildschirm\b|"
+    r"\b(zeig|zeige)\b.*\b(bildschirm|screenshot|design|bild)\b",
+    re.IGNORECASE,
+)
 CODE_KEYWORDS = re.compile(
     r"\b(code|programmier\w*|funktion|skript|script|debugg?\w*|refactor\w*|"
     r"bug\s?fix\w*|python|javascript|typescript|rust\b|sql\b)\b",
@@ -73,6 +86,8 @@ class Orchestrator:
             return "remember"
         if BUILDER_KEYWORDS.search(user_text):
             return "builder"
+        if STAGE_KEYWORDS.search(user_text):
+            return "stage"
         if EMAIL_KEYWORDS.search(user_text):
             return "email"
         if BRIEFING_KEYWORDS.search(user_text):
@@ -106,6 +121,8 @@ class Orchestrator:
             result = self._handle_code(user_text)
         elif intent == "builder":
             result = self._handle_builder(user_text)
+        elif intent == "stage":
+            result = self._handle_stage(user_text)
         elif intent == "windows":
             result = self._handle_windows(user_text)
         else:
@@ -152,6 +169,57 @@ class Orchestrator:
             "response": "Trinity Builder wird geöffnet.",
             "panel": None,
             "action": "open_builder",
+        }
+
+    STAGE_PARSE_PROMPT = (
+        "Extrahiere aus diesem Befehl fuer die Bildschirm-2-Buehne EIN JSON-Objekt:\n"
+        '{{"action": "show" | "clear" | "unclear", "kind": "image" | "url" | "file" | "note", '
+        '"src": "<Pfad, URL oder Notiz-Name>", "title": "<kurzer Titel>"}}\n'
+        "Antworte NUR mit dem JSON, keine Erklaerung.\n\n"
+        "Befehl: {text}"
+    )
+
+    def _handle_stage(self, user_text: str) -> dict:
+        """TrinityOS Ambient Display §8: zeigt Bild/Datei/URL/Notiz auf
+        Bildschirm 2. Broadcast laeuft ueber action='stage' im Ergebnis —
+        main.py sendet daraufhin den WS-Typ 'stage' an alle Clients, das
+        Display-Fenster reicht es an das eigentliche Buehnen-Fenster weiter."""
+        try:
+            raw = self.llm.ask(self.STAGE_PARSE_PROMPT.format(text=user_text), max_tokens=200)
+            start, end = raw.find("{"), raw.rfind("}")
+            parsed = json.loads(raw[start:end + 1]) if start != -1 and end != -1 else {}
+        except Exception as e:
+            logger.error(f"Stage-Befehl konnte nicht geparst werden: {e}")
+            parsed = {}
+
+        action = parsed.get("action", "unclear")
+
+        if action == "clear":
+            return {
+                "response": "Bildschirm 2 wird geleert.",
+                "panel": {"title": "Bühne", "fields": [("Aktion", "clear")]},
+                "action": "stage",
+                "stage": {"action": "clear"},
+            }
+
+        if action == "show" and parsed.get("src"):
+            title = parsed.get("title") or parsed["src"]
+            stage_data = {
+                "action": "show",
+                "kind": parsed.get("kind", "image"),
+                "src": parsed["src"],
+                "title": title,
+            }
+            return {
+                "response": f"Zeige {title} auf Bildschirm 2.",
+                "panel": {"title": "Bühne", "fields": [("Titel", title), ("Art", stage_data["kind"])]},
+                "action": "stage",
+                "stage": stage_data,
+            }
+
+        return {
+            "response": "Ich habe nicht verstanden, was ich auf Bildschirm 2 zeigen soll.",
+            "panel": None,
         }
 
     WINDOWS_PARSE_PROMPT = (

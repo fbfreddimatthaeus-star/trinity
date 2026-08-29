@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+  <meta charset="UTF-8" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' file: data: https:; frame-src https: http:;" />
+  <title>TRINITY STAGE</title>
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    html, body { width: 100%; height: 100%; background: #0c0d15; overflow: hidden; }
+    #empty {
+      width: 100%; height: 100%; display: flex; align-items: center; justify-content: center;
+      color: #4a4d5c; font-family: 'Inter', 'Segoe UI', sans-serif; font-size: 14px;
+    }
+    #media-wrap { width: 100%; height: 100%; display: none; align-items: center; justify-content: center; }
+    #media-wrap img { max-width: 100%; max-height: 100%; object-fit: contain; }
+    #note-wrap {
+      width: 100%; height: 100%; overflow: auto; padding: 48px;
+      color: #e9e9ed; font-family: 'Inter', 'Segoe UI', sans-serif; font-size: 18px; line-height: 1.6;
+      white-space: pre-wrap;
+    }
+    webview { width: 100%; height: 100%; border: none; }
+  </style>
+</head>
+<body>
+  <div id="empty">Nichts auf Bildschirm 2 angezeigt.</div>
+  <div id="media-wrap"></div>
+  <script src="stage-output.js"></script>
+</body>
+</html>

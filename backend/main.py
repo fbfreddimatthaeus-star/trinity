@@ -31,6 +31,7 @@ from backend.services.gmail_service import GmailService
 from backend.services.windows_agent import WindowsAgentService
 from backend.services.cost_report import CostReportService
 from backend.services.audio_cues import AudioCueService
+from backend.services.alpaca_service import AlpacaService
 from backend.services.budget_guard import BudgetGuard
 from backend.agents.orchestrator import Orchestrator
 from backend.agents.email_agent import EmailAgent
@@ -80,6 +81,7 @@ class TrinityCore:
         self.windows_agent = WindowsAgentService()
         self.cost_report = CostReportService(telegram=self.telegram, notify=self.notify)
         self.audio_cues = AudioCueService()
+        self.alpaca = AlpacaService()
         # Alle Agenten/Services bekommen den Router statt direkt LLMService — lokales
         # Modell ist damit ueberall der Standard, Claude nur die Eskalation.
         self.email_agent = EmailAgent(self.router, self.gmail)
@@ -174,6 +176,9 @@ class TrinityCore:
             # (main.js) oeffnet das Builder-Fenster. Reiner Signal-Broadcast,
             # kein eigener Zustand hier im Backend noetig.
             self.broadcast({"type": "open_builder"})
+        elif result.get("action") == "stage":
+            # Ambient Display §8: Bild/Datei/URL/Notiz auf Bildschirm 2 zeigen.
+            self.broadcast({"type": "stage", **result.get("stage", {})})
         self.broadcast({"type": "state", "state": "idle"})
         return response
 
@@ -343,6 +348,24 @@ class TrinityCore:
         thread.start()
         return thread
 
+    def start_alpaca_polling_thread(self):
+        """Sendet in regelmaessigen Abstaenden (alpaca.poll_seconds) einen
+        'finance'-WS-Broadcast fuer die Ambient-Display-Anzeige. No-Op wenn
+        Alpaca nicht konfiguriert ist (kein Thread wird gestartet)."""
+        if not self.alpaca.enabled:
+            return None
+
+        def run():
+            while not self._stop_background:
+                snapshot = self.alpaca.get_snapshot()
+                if snapshot:
+                    self.broadcast({"type": "finance", **snapshot})
+                time.sleep(max(5, self.alpaca.poll_seconds))
+
+        thread = threading.Thread(target=run, daemon=True, name="alpaca-poll")
+        thread.start()
+        return thread
+
     def start_telegram_thread(self):
         if not self.telegram.configured:
             logger.info("Telegram-Listener nicht gestartet: kein Bot-Token konfiguriert.")
@@ -441,6 +464,7 @@ async def main_async():
 
     core.start_wake_word_thread()
     core.start_telegram_thread()
+    core.start_alpaca_polling_thread()
     core.warmup_local_llm()
 
     async def handler(ws):

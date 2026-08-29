@@ -65,6 +65,20 @@
     "enabled": false,
     "_comment": "TrinityOS Phase E (noch nicht aktiv): Hand-Gesten via MediaPipe/Webcam. pip install mediapipe, dann enabled:true."
   },
+  "display": {
+    "enabled": true,
+    "index": "upper",
+    "stage_display_index": 1,
+    "_comment": "Ambient Display (oberer Monitor): 'upper'/'primary'/Display-Index. stage_display_index = zweiter Monitor fuer die Buehne."
+  },
+  "alpaca": {
+    "enabled": false,
+    "key_id": "",
+    "secret_key": "",
+    "base_url": "https://paper-api.alpaca.markets",
+    "poll_seconds": 60,
+    "_comment": "Nur Paper-Trading-Anzeige, keine Order-Endpunkte. Kostenloser Paper-Account auf alpaca.markets."
+  },
   "gmail": {
     "credentials_path": "config/credentials.json",
     "token_path": "config/token.json"

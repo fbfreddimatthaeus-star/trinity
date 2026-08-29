@@ -32,6 +32,7 @@
 const { app, BrowserWindow, screen, ipcMain } = require('electron');
 const path = require('path');
 const fs = require('fs');
+const { resolveDisplay } = require('./monitor-utils');
 
 let shellWindow = null;
 let shuttingDown = false;
@@ -54,19 +55,7 @@ function readShellSettings() {
 // primaeren Bildschirm zurueck (kein Absturz bei fehlendem zweiten Monitor).
 function resolveTargetDisplay() {
   const cfg = readShellSettings();
-  const setting = cfg.target_display; // "upper" (Default), "primary", oder ein Display-Index
-  const displays = screen.getAllDisplays();
-
-  if (typeof setting === 'number') {
-    return displays[setting] || screen.getPrimaryDisplay();
-  }
-  if (setting === 'primary') {
-    return screen.getPrimaryDisplay();
-  }
-  // Default 'upper': der Monitor mit dem kleinsten y (am weitesten oben in
-  // der Windows-Bildschirmanordnung). Bei nur einem Monitor ist das ohnehin
-  // der einzige/primaere.
-  return displays.reduce((top, d) => (d.bounds.y < top.bounds.y ? d : top), displays[0]);
+  return resolveDisplay(screen, cfg.target_display); // "upper" (Default), "primary", oder ein Display-Index
 }
 
 function createShellWindow() {

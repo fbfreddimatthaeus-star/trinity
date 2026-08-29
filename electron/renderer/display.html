@@ -1,0 +1,95 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+  <meta charset="UTF-8" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; connect-src ws://localhost:8765; img-src 'self' file: data:;" />
+  <title>TRINITY DISPLAY</title>
+  <link rel="stylesheet" href="display-styles.css" />
+</head>
+<body class="mode-ambient">
+  <canvas id="bg-canvas"></canvas>
+
+  <div id="stage">
+    <!-- Ambient: vier Ecken -->
+    <div id="corner-tl" class="corner">
+      <div id="clock">00:00</div>
+      <div id="clock-date">—</div>
+      <div id="wordmark">TRINITY</div>
+      <div id="session-duration"></div>
+    </div>
+
+    <div id="corner-tr" class="corner">
+      <div id="service-status"></div>
+      <div id="screen2-line">Bildschirm 2: —</div>
+    </div>
+
+    <div id="corner-bl" class="corner">
+      <div class="block-title">Alpaca</div>
+      <div id="alpaca-body">
+        <div id="alpaca-equity">—</div>
+        <div id="alpaca-change"></div>
+        <div id="alpaca-cash-line"></div>
+        <div id="alpaca-positions"></div>
+        <div id="alpaca-footer"></div>
+      </div>
+    </div>
+
+    <div id="corner-br" class="corner">
+      <div class="block-title">Heute</div>
+      <div id="cost-today">—</div>
+      <div id="job-lines"></div>
+    </div>
+
+    <!-- Kugel (ambient gross, builder/stage klein) -->
+    <div id="orb-wrap">
+      <canvas id="orb-canvas"></canvas>
+      <div id="orb-line">Hey Jarvis — oder Win+J.</div>
+    </div>
+
+    <!-- Builder-Modus -->
+    <div id="builder-layout">
+      <div id="builder-graph-wrap" class="panel-card">
+        <svg id="builder-graph"></svg>
+      </div>
+      <div id="builder-cards">
+        <div class="panel-card">
+          <div class="block-title">Quick-Access</div>
+          <div id="qa-list"></div>
+          <div id="qa-add">
+            <input id="qa-input" type="text" placeholder="App-Name hinzufügen..." />
+            <button id="qa-add-btn">+</button>
+          </div>
+          <div id="qa-status"></div>
+        </div>
+        <div class="panel-card">
+          <div class="block-title">Routing</div>
+          <div id="routing-info"></div>
+        </div>
+        <div class="panel-card">
+          <div class="block-title">Vault &amp; Stimme</div>
+          <div id="vault-voice-info"></div>
+        </div>
+        <div class="panel-card">
+          <div class="block-title">Gesten (Phase E)</div>
+          <div id="gesture-info"></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Stage-Modus -->
+    <div id="stage-layout">
+      <div id="stage-preview">
+        <div class="panel-card" id="stage-source-line">Quelle: —</div>
+        <div id="stage-preview-box" class="panel-card">Nichts auf Bildschirm 2 angezeigt.</div>
+      </div>
+      <div id="stage-queue" class="panel-card">
+        <div class="block-title">Warteschlange</div>
+        <div id="stage-queue-list"></div>
+      </div>
+    </div>
+  </div>
+
+  <script src="orb.js"></script>
+  <script src="display.js"></script>
+</body>
+</html>
