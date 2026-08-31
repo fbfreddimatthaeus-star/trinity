@@ -12,7 +12,7 @@ Persönlicher KI-Assistent als Windows Desktop-App. Electron Frontend + Python B
 - **Wake-Word:** openwakeword "Hey Trinity" (kostenlos, lokal, kein Account)
 - **Hardware:** AMD RX 6800 XT (16GB VRAM) — DeepSeek-R1 14B läuft komplett im VRAM
 - **Gedächtnis:** Obsidian Vault via obsidian-mcp
-- **Lokales LLM:** DeepSeek-R1-Distill-Qwen-14B via Ollama (AMD ROCm) — Fallback: Qwen 2.5 14B. enabled:false bis Ollama eingerichtet.
+- **Lokales LLM:** Qwen 2.5 14B via Ollama (AMD ROCm) — Fallback: DeepSeek-R1-Distill-Qwen-14B. enabled:true.
 - **Benachrichtigungen:** Telegram Bot API
 - **Scheduler:** APScheduler
 
