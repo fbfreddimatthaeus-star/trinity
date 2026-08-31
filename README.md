@@ -1,6 +1,6 @@
 # TRINITY
 
-Persönlicher KI-Assistent als Windows-Desktop-App. Voice-First: standardmäßig nur eine Waveform-Animation, alles andere erscheint nur wenn nötig. Electron-Frontend + Python-Backend über WebSocket, mit einem lokalen LLM (Ollama) als Standard und Claude als Eskalation für schwierige Aufgaben.
+Persönlicher KI-Assistent als Windows-Desktop-App. Voice-First: im Voice-Modus nur eine Waveform-Animation, alles andere erscheint nur wenn nötig. Electron-Frontend + Python-Backend über WebSocket, mit einem lokalen LLM (Ollama) als Standard und Claude als Eskalation für schwierige Aufgaben. Das Hauptfenster hat zwei Vollbild-Modi — Voice (Standard) und Builder (live Node-Graph des Backends) — siehe [„Trinity Interface"-Redesign](#trinity-interface-redesign--zwei-vollbild-modi) unten.
 
 Diese Anleitung richtet sich an einen **zweiten PC** — das Grundprinzip ist überall gleich, nur die Pfade/Hardware können abweichen (siehe Hinweise zu AMD/ROCm unten).
 
@@ -101,7 +101,7 @@ cd electron
 npm start
 ```
 
-Danach **Win+J** drücken — das HUD-Fenster erscheint. Sprechen (Wake-Word oder einfach reden nach dem Öffnen) oder Text eintippen, sobald die Waveform reagiert.
+Danach **Win+J** drücken — das Hauptfenster erscheint (Vollbild auf dem primären Monitor, im Voice-Modus). Sprechen (Wake-Word oder einfach reden nach dem Öffnen) oder Text eintippen, sobald die Waveform reagiert. **Win+J** blendet das Fenster wieder aus/ein, ohne den Modus zurückzusetzen; **Win+Shift+B** wechselt zwischen Voice- und Builder-Modus (siehe unten).
 
 ## Fehlersuche
 
@@ -118,6 +118,13 @@ Danach **Win+J** drücken — das HUD-Fenster erscheint. Sprechen (Wake-Word ode
 
 Alles hier läuft **zusätzlich** zur Basis aus Schritt 7 — Terminal 1 (Backend) und Terminal 2 (Electron-Hauptapp) bleiben dafür offen.
 
+### Trinity Interface Redesign — zwei Vollbild-Modi
+Läuft automatisch mit, kein zusätzlicher Start. Das Hauptfenster (`electron/renderer/`) ist ein einzelnes, konstant großes Fenster (füllt den Arbeitsbereich des primären Monitors, bewusst kein natives Vollbild) mit zwei sich gegenseitig ausschließenden Modi statt der früheren kleinen HUD-Karte + Seiten-Panel:
+- **Voice-Modus** (Standard): zentrierte Wellenform, Uhr, Statuspunkte (ONLINE/OBSIDIAN/LLM — alle drei aus echten Backend-Signalen). Das Info-Panel (z.B. Wochenreport, gemerkte Fakten) und die Hauptfenster-Projektion (siehe unten) teilen sich ein rechtes Overlay.
+- **Builder-Modus**: ein **live** aus dem Backend gespeister Node-Graph (WS-Typ `graph_state`, alle ~12s aktualisiert solange der Modus offen ist) — jeder Agent/Service/jedes Modell als eigener Node mit echtem Zustand (aktiv/inaktiv/Fehler), Klick zeigt Konfiguration, Verbindungen und ein kleines Live-Log im rechten Inspektor. Kein Fake-Diagramm — was hier rot blinkt, ist wirklich kaputt.
+
+Wechsel per **Win+Shift+B**, den beiden Modus-Buttons im Fenster, oder Sprachbefehl "Trinity Builder"/"Builder öffnen"/"Builder schließen". Details/Architektur-Entscheidungen: `infos/STATUS.md`, Abschnitt "Trinity Interface Redesign".
+
 ### Windows-Steuerung — läuft automatisch mit
 Kein zusätzlicher Start nötig (`windows_agent.enabled: true` per Default). Testen: sag oder tippe "Öffne Notepad", "Wechsle zu Chrome", "Kopiere X nach Y". Destruktive Befehle ("Lösche...", "Formatiere...") werden immer abgelehnt.
 
@@ -127,8 +134,8 @@ ollama pull qwen2.5-coder:14b
 ```
 Danach steckt es automatisch in `config.local_llm.coder_model`. Testen: eine Code-Frage stellen ("Schreib eine Python-Funktion für Quicksort") — Panel zeigt "Modus: Coding-Modell".
 
-### Trinity Builder — Konfigurationsfenster
-Öffnet sich per **Win+B** oder Sprachbefehl "Trinity Builder" aus der laufenden Hauptapp heraus, kein separater Start. Zeigt Quick-Access-Leiste (editierbar), Routing-Regeln, Vault-Pfad, aktuelle Stimme. Schließt sich nach 60s Inaktivität selbst.
+### Trinity Builder — jetzt der Builder-Modus im Hauptfenster
+Siehe "Trinity Interface Redesign" oben — kein eigenes Fenster/Panel mehr, sondern der zweite Vollbild-Modus des Hauptfensters mit einem echten Live-Graphen. Die Quick-Access-Leiste (Shell) bleibt editierbar, jetzt im Node-Inspektor unter dem "WindowsAgentService"-Node statt in einem eigenen Abschnitt. Kein Auto-Close mehr — ein Nutzer, der den Graphen liest, soll nicht nach 60s rausfliegen.
 
 ### TrinityOS Shell — dedizierter Bildschirm (älterer, einfacherer Ansatz)
 Eigener Prozess, startet **nie automatisch**:
@@ -187,6 +194,9 @@ Läuft automatisch mit sobald das Ambient Display verbunden ist (siehe oben). Wh
 
 ### Hand-Tracking (Phase E) — Gestensteuerung per Webcam
 **Standardmäßig aus** (`hand_tracking.enabled: false`) — noch nicht mit echter Hardware verifiziert. Aktivierung: `pip install mediapipe` (in `requirements.txt`), Modell-Datei nach `models/mediapipe/gesture_recognizer.task` laden (Download-URL siehe Docstring in `backend/services/hand_tracking.py`), dann `enabled: true` setzen und Backend neu starten. Drei Gesten: offene Hand → Builder öffnen, Faust → Gesprächsmodus beenden, Zeigefinger hoch → zuhören.
+
+### In-App-Toasts — zusätzlich zum nativen Windows-Toast
+Läuft automatisch mit, kein eigener Start. Jede `notify`-Nachricht (Self-Optimize-Vorschlag, Wochenreport, Budget-Warnung) erscheint jetzt zusätzlich als farbige Karte oben rechts im Hauptfenster (info=cyan, warning=orange, critical=rot, ok=grün), 4s Anzeigedauer, bis zu 4 gleichzeitig sichtbar. Der native Windows-Toast bleibt unverändert bestehen (funktioniert auch wenn das Hauptfenster gerade ausgeblendet ist). `BudgetGuard` löst bei 80% Tagesbudget einen `warning`-, bei 100% einen `critical`-Toast aus — vorher liefen diese beiden Warnungen nur an Telegram/die gesprochene Warteschlange.
 
 ## Projektstruktur & Architektur
 

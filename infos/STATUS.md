@@ -3,7 +3,7 @@
 > Claude Code: Lies diese Datei am Anfang jeder Session. Fasse in 3 Sätzen zusammen was fertig ist, was offen ist, und womit du weitermachst. Dann arbeite ohne weitere Bestätigung.
 
 ## Aktueller Stand
-**Phase:** **TrinityOS-Ausbau A-D abgeschlossen + Nutzer-Redesign "Ambient Display" umgesetzt + 5-Punkte-Batch (2026-08-30) vollständig abgeschlossen + Batch "Vision-Lücken schließen" (2026-08-31, siehe unten) vollständig abgeschlossen + Aufräum-Batch (2026-08-31, ganz unten neu) abgeschlossen: zwei liegen gebliebene Feature-Batches committet, README/Capabilities-Tracker aktualisiert, PC-only-Stellen defensiv nachgeprüft, Entscheidungs-Archäologie + Predictive Context erweitert (Wochen-Streak/Monatsmuster) neu gebaut** — Deep Work Modus, Predictive Context (Basis+erweitert), echter Service-Healthcheck, Projekt-Notizen-Intent, FAQ-gestützte E-Mail-Entwürfe, Entscheidungs-Archäologie UND Phase E Hand-Tracking (MediaPipe), alle fertig+getestet (Hand-Tracking: nur isoliert, keine echte Webcam in dieser Sandbox verfügbar — `enabled` bleibt deshalb `false` bis auf dem echten PC verifiziert). Eye-Tracking auf explizite Nutzer-Entscheidung zurückgestellt (Frage gestellt, Antwort: "Zurückstellen" — braucht dedizierte Hardware, kein Code geschrieben). Alles andere aus dem Vision-Tracker (3D-Builder, Mobile/Tailscale, Trinity Portable/Drive/Device, Kollektivität, TrinityOS Phase 5, Hardware-Vision) bewusst NICHT begonnen — auf Nutzerwunsch, da diese Punkte entweder physische Geräte, mehrere echte Nutzer oder reine Produktentscheidungen ohne Code-Bezug brauchen. Nächster Schritt: liegt beim Nutzer.
+**Phase:** **Trinity Interface Redesign (2026-08-31, ganz oben neu, 6 Phasen) abgeschlossen** — Hauptfenster komplett von der kleinen schwebenden HUD-Karte auf ein grosses Vollbild-Fenster mit zwei Modi (Voice/Builder) umgebaut, nach einem von Frederik gelieferten Claude-Design-Mockup ("Trinity Ui-Komponenten"), inkl. einem echten, live aus dem Backend gespeisten Node-Graphen im Builder-Modus. + TrinityOS-Ausbau A-D abgeschlossen + Nutzer-Redesign "Ambient Display" umgesetzt + 5-Punkte-Batch (2026-08-30) vollständig abgeschlossen + Batch "Vision-Lücken schließen" (2026-08-31, siehe unten) vollständig abgeschlossen + Aufräum-Batch (2026-08-31, ganz unten neu) abgeschlossen: zwei liegen gebliebene Feature-Batches committet, README/Capabilities-Tracker aktualisiert, PC-only-Stellen defensiv nachgeprüft, Entscheidungs-Archäologie + Predictive Context erweitert (Wochen-Streak/Monatsmuster) neu gebaut** — Deep Work Modus, Predictive Context (Basis+erweitert), echter Service-Healthcheck, Projekt-Notizen-Intent, FAQ-gestützte E-Mail-Entwürfe, Entscheidungs-Archäologie UND Phase E Hand-Tracking (MediaPipe), alle fertig+getestet (Hand-Tracking: nur isoliert, keine echte Webcam in dieser Sandbox verfügbar — `enabled` bleibt deshalb `false` bis auf dem echten PC verifiziert). Eye-Tracking auf explizite Nutzer-Entscheidung zurückgestellt (Frage gestellt, Antwort: "Zurückstellen" — braucht dedizierte Hardware, kein Code geschrieben). Alles andere aus dem Vision-Tracker (3D-Builder, Mobile/Tailscale, Trinity Portable/Drive/Device, Kollektivität, TrinityOS Phase 5, Hardware-Vision) bewusst NICHT begonnen — auf Nutzerwunsch, da diese Punkte entweder physische Geräte, mehrere echte Nutzer oder reine Produktentscheidungen ohne Code-Bezug brauchen. Nächster Schritt: liegt beim Nutzer.
 **WICHTIG — Backend neu starten:** Beim Schreiben dieses Batches lief bereits ein echtes Backend (WebSocket-Client verbunden, PID sichtbar über `netstat`) mit dem ALTEN Code. Die neuen Features (Fokus-Modus, Routine-Hinweise, Service-Status, Projekt-Notizen, FAQ-Entwürfe) sind erst nach einem Neustart des Backends aktiv — die laufende Instanz wurde bewusst NICHT angefasst/gekillt.
 **Phase A Ergebnis:** Stimm-Architektur erweitert (`assets/voices/` + `tts.voice_file`, Standardstimme läuft unverändert weiter, getestet) und Coding-Modell-Routing gebaut (`task_type="code"` im ModelRouter → `qwen2.5-coder:14b`, mit Fallback-Kette Coder→DeepSeek-R1→Claude, alles getestet).
 **Phase B Ergebnis:** `WindowsAgentService` (App öffnen, Fenster wechseln, Dateien kopieren/verschieben, Zwischenablage, Browser via Playwright) + neuer `windows`-Intent im Orchestrator mit LLM-Befehlsparsing und hartem Sicherheitsnetz gegen destruktive Aktionen (kein `delete_file()` möglich). Alles getestet — zwei Punkte laufen nur mit Einschränkung, vermutlich Sandbox-spezifisch, siehe Abschnitt "Phase B" unten.
@@ -12,6 +12,97 @@
 **Gesprächsmodus + Zwischenmeldungen (Nutzerwunsch):** Trinity bleibt nach einer Interaktion für `wake_word.follow_up_window_seconds` (Default 20s) ohne erneutes Wake-Word im Zuhör-Modus, ein Kontext-Check entscheidet ob wirklich sie gemeint ist. Bei Antwortverzögerung >1.4s spricht sie eine kurze Zwischenmeldung ("Ich prüfe das kurz."). Details siehe Abschnitt "Gesprächsmodus" unten.
 **Ambient Display (Nutzer-Redesign, TRINITY_DISPLAY_SPEC.md):** Neuer dritter Renderer für den oberen Monitor — Marmorkugel-Animation (Canvas 2D) statt Waveform, vier Ambient-Ecken (Uhr, Service-Status, Alpaca-Paper-Trading, Kosten/Jobs), Builder-Modus (Struktur-Graph + Karten) und Stage-Modus (Bild/URL/Datei/Notiz auf einem zweiten Monitor anzeigen). Details siehe Abschnitt "Ambient Display" unten.
 **Wichtiger Hinweis zum weiteren Vorgehen:** Mehrere Punkte sind in dieser Sandbox nicht vollständig verifizierbar (nur ein Monitor hier, keine echte Windows-Konsole für Strg+C-Signale, keine echten Alpaca-Keys, keine echte Webcam) — jeweils klar markiert, bitte auf dem echten PC gegenprüfen. Phase E Hand-Tracking ist jetzt fertig implementiert (siehe Abschnitt "Phase E" unten), Eye-Tracking wurde bewusst zurückgestellt — das braucht laut Vision-Dokument dedizierte Hardware (Tobii/GazePointer), eine Kaufentscheidung, die nur der Nutzer treffen kann.
+
+## Trinity Interface Redesign (Nutzerwunsch 2026-08-31, importiert aus Claude Design)
+> Frederik lieferte einen Claude-Design-Mockup ("Trinity Ui-Komponenten"-Projekt, Datei
+> `Trinity Interface.dc.html`) über den `claude_design`-MCP (`/design-login`). Vor der
+> Umsetzung wurde ein Plan mit expliziten Architektur-Entscheidungen erstellt und vom
+> Nutzer freigegeben (3 Kernfragen: volles Redesign vs. nur Optik ins alte HUD → volles
+> Redesign; Builder statisch/reskinnt/live-verdrahtet → live-verdrahtet; Toasts dazu oder
+> weglassen → dazu). Sechs Phasen, jede einzeln committet und verifiziert.
+
+### Accuracy-Korrekturen gegenüber dem Mockup (bewusste Abweichungen)
+- **Kein Gemini** — der Mockup zeigt einen "Gemini Flash"-Modell-Node, den es in diesem
+  Stack nicht gibt (`llm_routing`-Block ist seit Langem abgeschaltetes totes Config,
+  siehe weiter unten). Echte Modelle: Claude Sonnet 4.6 (cloud) + qwen2.5:14b/
+  deepseek-r1:14b/qwen2.5-coder:14b (lokal via Ollama).
+- **Win+Shift+B statt Ctrl+B** — der Mockup bindet generisch Strg/Cmd+B, Trinitys
+  tatsächlicher Hotkey ist `Super+Shift+B` (Win+B allein ist OS-reserviert, siehe
+  Verbesserungs-Batch 2026-08-28).
+- **MemoryService ist reines Dateisystem, kein MCP-Protokoll** — der Obsidian-Vault-Node
+  sitzt im Graphen unter SPEICHER, nicht unter MCPs.
+- **MCPs-Bucket bleibt leer** — es gibt in diesem Stack keine MCP-Server, weder Obsidian
+  noch sonst etwas. Ehrlich leer statt erfundener Einträge.
+- **Keine Kalender-/Agenda-Ansicht erfunden** — die "Termine/Priorität"-Kacheln und die
+  Agenda-Liste im Mockup-Infopanel sind Beispieldaten ohne reale Datenquelle (kein
+  Kalender-Feature existiert). Nicht gebaut. Die einzige Stelle mit echten Chart-Daten
+  ist die Token-Sparkline im Wochenreport (Phase 6, `logs/tokens.json`).
+- **Projektion** (WS `project`, Web/Bild/Video) kommt im Mockup gar nicht vor, ist aber
+  reale, geschützte Funktionalität — bleibt als Overlay in Voice Mode erhalten.
+
+### Phase 1 — Vollbild-Fenster + Voice/Builder-Moduswechsel ✅
+Fenstergröße jetzt `screen.getPrimaryDisplay().workArea` (bewusst kein echtes OS-
+Vollbild, siehe Begründung im Commit) statt der alten 420×400/894×560-Konstanten.
+`blur`-Auto-Hide entfernt, native `setBounds`-Panel-IPC + 60s-Builder-Auto-Close
+komplett entfernt — Moduswechsel läuft rein per CSS/JS im Renderer (Collapse→Flash→
+Expand-Animation, ~650ms). Projektion 1:1 funktional übernommen, jetzt als Overlay in
+Voice Mode. Komplett neues Design-Token-Set, Schriften bewusst lokal (kein Google-Fonts-
+Netzwerk-Laden — Trinity ist durchgehend local-first gebaut).
+
+### Phase 2 — Waveform-Retusche + LLM-Statuspunkt ✅
+22 statt 40 Balken, seeded Pseudo-Zufall pro Balken statt rein globalem Sinus-Takt
+(Canvas/rAF bewusst beibehalten, keine DOM-Balken — Performance). LLM-Statuspunkt an
+`service_status.ollama` angebunden (echtes Zwischen-Signal vor Phase 3).
+
+### Phase 3 — Live-Node-Graph-Backend (`graph_state_service.py`) ✅
+Neuer `GraphStateService`: 25 echte Nodes (Orchestrator/EmailAgent/BriefingAgent,
+15 Services inkl. LLM/Ollama/ModelRouter/BudgetGuard/Alpaca/FocusMode/Routine/
+Proactive/HandTracking, 4 echte Modelle, Obsidian-Vault), 23 handkuratierte Kanten,
+alle Zustände aus echten Checks hergeleitet (`is_reachable()`, `health_check()`,
+`.configured`, Ollama-`/api/tags`-Abgleich, Budget-Ausschöpfung, Vault-Dateiscan).
+Neuer WS-Typ `graph_state`, neue Renderer→Backend-Nachricht `builder_mode` steuert die
+Broadcast-Kadenz (12s aktiv/60s ambient). Bug beim ersten Live-Test gefunden+gefixt:
+Broadcast-Thread schlief bis zu 60s bevor er auf ein frisches `builder_mode`-Signal
+reagierte — auf `threading.Event` statt `time.sleep()` umgestellt.
+
+### Phase 4 — Builder-Modus komplett an `graph_state` angebunden ✅
+Bibliothek (5 Buckets, echter Client-seitiger Suchfilter), Graph-Canvas (SVG-Kanten +
+Mockup-Formsystem Hexagon/Kreis/Raute/Dreieck/Quadrat), Inspektor (Konfiguration,
+verbundene Nodes, Log — AKTIV-Schalter bewusst nur Anzeige, keine Live-An/Aus-API
+existiert). Layout-Entscheidung bewusst abweichend vom ursprünglichen Plan (einzelne
+hartcodierte Koordinaten-Tabelle): generisches Spalten-Layout je Bucket, da der echte
+Roster mit 25 Nodes deutlich größer ist als die 12 illustrativen Mockup-Nodes.
+Quick-Access-Editor (einzig editierbares Feld aus dem alten Builder-Panel) lebt jetzt
+im WindowsAgentService-Node-Inspektor, unveränderte IPC-Aufrufe.
+
+### Phase 5 — Toast-Backend (`notify`-Level + BudgetGuard) ✅
+`TrinityCore.notify()` bekommt optionalen `level`-Parameter (info/warning/critical/ok).
+Neuer echter Trigger: `BudgetGuard._send_warning()` löst jetzt zusätzlich zu Telegram/
+proactive auch einen In-App-Toast aus (`warning` bei 80%, `critical` bei ausgeschöpftem
+Tagesbudget) — vorher nie als sichtbarer Toast, nur Telegram/Sprach-Warteschlange.
+
+### Phase 6 — Echte Token-Sparkline im Wochenreport ✅
+`CostReportService.daily_token_totals()` gruppiert `logs/tokens.json` nach Kalendertag
+(7 Tage, älteste zuerst, leere Tage als 0). `send_weekly_report()` broadcastet jetzt
+zusätzlich zu Telegram/Toast ein `panel` mit dem optionalen `chart`-Feld (seit Phase 1
+im Frontend fertig, bis hierhin ungenutzt) — die einzige Stelle im ganzen Redesign mit
+echten Chart-Daten statt einer erfundenen Kalender-Ansicht.
+
+### Getestet — alle sechs Phasen einzeln
+`node --check`/`py_compile` nach jeder Phase fehlerfrei. Visuell via Playwright
+`_electron` (temporäres, nie committetes Skript) gegen die echte Electron-App verifiziert
+— Voice-Modus (alle drei Wellenform-Zustände), Moduswechsel-Animation, Info-Panel, Toast
+(alle 4 Stufen), kompletter Builder-Modus mit 25 echten Nodes gegen ein echtes laufendes
+Backend (inkl. Node-Klick, Quick-Access-Editor, Suchfilter), Wochenreport-Sparkline mit
+echten historischen Daten. `BudgetGuard`-Toast-Trigger isoliert + gegen eine komplett
+aufgebaute echte `TrinityCore`-Instanz getestet.
+
+### Bekannte Einschränkung
+Bei ~25 Nodes, die fast alle zum Orchestrator-Hub verbinden, überlappen sich die Kanten
+im Builder-Graphen sichtbar dichter als im kleinen 12-Node-Mockup — eine natürliche
+Folge des größeren echten Systems, kein Fehlverhalten. Ein eigenes Kanten-Routing
+(z.B. Bündelung) wäre eine sinnvolle Folge-Verbesserung, war aber nicht Teil dieses
+Umfangs.
 
 ## Aufräum-Batch (Nutzerwunsch 2026-08-31, nach einem Claude-Code-Statuscheck)
 > Nutzer bat um eine Prüfung ob infos/ (dieser Ordner) noch zum tatsächlichen Code passt, dann um Abarbeitung aller gefundenen Lücken "außer die zurückgestellten". Vier Teile, in dieser Reihenfolge:
