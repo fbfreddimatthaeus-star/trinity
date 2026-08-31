@@ -10,12 +10,13 @@ let mainWindow = null;
 let tray = null;
 let muted = false;
 
-// --- TrinityOS Phase D: Trinity Builder ---------------------------------------
-let builderWindow = null;
+// --- Punkt 2 (2026-08-30): Builder ist ein Panel im Hauptfenster -------------
+// Ersetzt das vorherige eigenstaendige Builder-Fenster (TrinityOS Phase D).
+// Der Hauptprozess kennt den Panel-Zustand nicht selbst — er reicht
+// Win+Shift+B nur als Toggle-Signal an den Renderer durch, der App-Region
+// (Builder vs. Projektion) und Fenstergroesse steuert dieser hier ueber IPC.
 let builderAutoCloseTimer = null;
-const BUILDER_WIDTH = 800;
-const BUILDER_HEIGHT = 540;
-const BUILDER_AUTO_CLOSE_MS = 60000; // schliesst sich selbst nach 60s Inaktivitaet
+const BUILDER_AUTO_CLOSE_MS = 60000; // Panel schliesst sich selbst nach 60s Inaktivitaet
 
 function readAppSettings() {
   // Nur der nicht-geheime 'app'-Block wird gelesen (kein API-Key-Zugriff aus
@@ -31,6 +32,14 @@ function readAppSettings() {
 
 const WINDOW_WIDTH = 420;
 const WINDOW_HEIGHT = 400; // genug Platz fuer HUD-Card + ausgefahrenes Info-Panel
+// Punkt 2/3 (2026-08-30): Builder- und Projektions-Panel fahren als Seiten-
+// Panel neben der HUD-Spalte aus. Das Fenster wird dafuer breiter/hoeher
+// (x/y bleiben fix, das Fenster waechst sichtbar nach rechts/unten — ergibt
+// den gewuenschten "slide-in von der Seite"-Effekt zusammen mit der
+// width-Transition in styles.css).
+const SIDE_PANEL_WIDTH = 460;
+const EXPANDED_WIDTH = WINDOW_WIDTH + SIDE_PANEL_WIDTH + 14;
+const EXPANDED_HEIGHT = 560;
 
 function createWindow() {
   const primaryDisplay = screen.getPrimaryDisplay();
@@ -53,6 +62,11 @@ function createWindow() {
       preload: path.join(__dirname, 'preload.js'),
       contextIsolation: true,
       nodeIntegration: false,
+      // Punkt 3: <webview> fuer die Hauptfenster-Projektion (Webseiten zeigen).
+      // Guest-Seiten bekommen ueber die webview-Attribute in index.html
+      // zusaetzlich nodeintegration=false/contextIsolation=yes — kein Zugriff
+      // auf Trinity-Interna, komplett isoliert vom Host-Renderer.
+      webviewTag: true,
       // Trinity ist standardmaessig versteckt (show:false, zeigt sich nur per Win+J).
       // Chromium drosselt Timer/rAF/Netzwerk in verstecken/verdeckten Fenstern stark,
       // was den WebSocket zum Backend sowie den eigenen Reconnect-Timer in app.js
@@ -83,48 +97,19 @@ function createWindow() {
 function resetBuilderAutoClose() {
   clearTimeout(builderAutoCloseTimer);
   builderAutoCloseTimer = setTimeout(() => {
-    if (builderWindow) builderWindow.close();
+    if (mainWindow) mainWindow.webContents.send('side-panel:auto-close');
   }, BUILDER_AUTO_CLOSE_MS);
 }
 
-function createBuilderWindow() {
-  if (builderWindow) {
-    builderWindow.show();
-    builderWindow.focus();
-    resetBuilderAutoClose();
-    return;
-  }
+function stopBuilderAutoClose() {
+  clearTimeout(builderAutoCloseTimer);
+}
 
-  const primaryDisplay = screen.getPrimaryDisplay();
-  const { width, height } = primaryDisplay.workAreaSize;
-
-  builderWindow = new BrowserWindow({
-    width: BUILDER_WIDTH,
-    height: BUILDER_HEIGHT,
-    x: Math.round((width - BUILDER_WIDTH) / 2),
-    y: Math.round((height - BUILDER_HEIGHT) / 2),
-    frame: false,
-    transparent: true,
-    resizable: false,
-    movable: true,
-    alwaysOnTop: true,
-    skipTaskbar: true,
-    icon: path.join(__dirname, 'assets', 'icon.png'),
-    webPreferences: {
-      preload: path.join(__dirname, 'builder-preload.js'),
-      contextIsolation: true,
-      nodeIntegration: false,
-    },
-  });
-
-  builderWindow.loadFile(path.join(__dirname, 'renderer', 'builder.html'));
-
-  builderWindow.on('closed', () => {
-    builderWindow = null;
-    clearTimeout(builderAutoCloseTimer);
-  });
-
-  resetBuilderAutoClose();
+// Toggle-Signal an den Renderer, der den eigentlichen Panel-Zustand haelt
+// (main.js kennt "offen/geschlossen" bewusst nicht selbst, um nicht mit dem
+// WS-getriebenen Zustand aus main.py auseinanderzulaufen).
+function requestToggleBuilder() {
+  if (mainWindow) mainWindow.webContents.send('side-panel:toggle-builder');
 }
 
 function settingsPath() {
@@ -203,9 +188,14 @@ app.whenReady().then(() => {
     console.error('Konnte Hotkey Win+J nicht registrieren.');
   }
 
-  const registeredBuilder = globalShortcut.register('Super+B', createBuilderWindow);
+  // Win+B ALLEIN ist ein fest eingebauter Windows-Shortcut (Fokus auf die
+  // Taskleisten-Symbole) und kann von keiner App ueberschrieben werden —
+  // globalShortcut.register('Super+B', ...) schlaegt deshalb IMMER fehl
+  // (verifiziert: registrierte nie erfolgreich, auch nicht auf einem frischen
+  // System). Win+Shift+B kollidiert nicht.
+  const registeredBuilder = globalShortcut.register('Super+Shift+B', requestToggleBuilder);
   if (!registeredBuilder) {
-    console.error('Konnte Hotkey Win+B (Trinity Builder) nicht registrieren.');
+    console.error('Konnte Hotkey Win+Shift+B (Trinity Builder) nicht registrieren.');
   }
 
   app.on('activate', () => {
@@ -225,8 +215,39 @@ ipcMain.handle('trinity:get-ws-port', () => {
   return 8765;
 });
 
-// --- TrinityOS Phase D: Trinity Builder — IPC ---------------------------------
-ipcMain.on('trinity:open-builder', () => createBuilderWindow());
+// --- Punkt 2/3 (2026-08-30): Seiten-Panel (Builder/Projektion) — IPC ----------
+// Der Renderer entscheidet WELCHES Panel/WS-Signal offen ist, der Main-Prozess
+// kuemmert sich nur um die eigentliche Fenstergroesse (native BrowserWindow-
+// Operation, geht nicht aus dem Renderer). expand/collapse sind bewusst
+// idempotent (mehrfaches expand bei bereits offenem Panel aendert nichts).
+ipcMain.handle('window:expand-side-panel', (_event, panelType) => {
+  if (!mainWindow) return;
+  // Builder/Projektion koennen per Sprachbefehl kommen, ohne dass vorher
+  // Win+J gedrueckt wurde (Trinity ist standardmaessig versteckt) — sonst
+  // wuerde das Panel intern korrekt oeffnen, aber niemand wuerde es sehen.
+  if (!mainWindow.isVisible()) {
+    mainWindow.show();
+  }
+  mainWindow.focus();
+  const [x, y] = mainWindow.getPosition();
+  mainWindow.setBounds({ x, y, width: EXPANDED_WIDTH, height: EXPANDED_HEIGHT });
+  // Auto-Close nach Inaktivitaet gilt nur fuer den Builder (Phase-D-Vorgabe),
+  // nicht fuer die Projektion — dort waere es stoerend (z.B. ein Video laeuft,
+  // ohne dass die Maus sich bewegt).
+  if (panelType === 'builder') {
+    resetBuilderAutoClose();
+  } else {
+    stopBuilderAutoClose();
+  }
+});
+
+ipcMain.handle('window:collapse-side-panel', () => {
+  if (!mainWindow) return;
+  const [x, y] = mainWindow.getPosition();
+  mainWindow.setBounds({ x, y, width: WINDOW_WIDTH, height: WINDOW_HEIGHT });
+  stopBuilderAutoClose();
+});
+
 ipcMain.on('builder:activity', () => resetBuilderAutoClose());
 
 ipcMain.handle('builder:get-overview', () => {

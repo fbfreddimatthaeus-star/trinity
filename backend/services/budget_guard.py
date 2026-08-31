@@ -19,12 +19,16 @@ STATE_PATH = get_root_dir() / "logs" / "budget_state.json"
 
 
 class BudgetGuard:
-    def __init__(self, telegram=None):
+    def __init__(self, telegram=None, proactive=None):
         settings = load_settings()
         cfg = settings.get("budget", {})
         self._max_daily_eur = cfg.get("max_daily_cost_eur", 1.5)
         self._warn_pct = cfg.get("warn_at_percent", 80)
         self.telegram = telegram
+        # Punkt 4D: Budget-Warnung soll Trinity auch beim naechsten Sprach-Turn
+        # kurz erwaehnen, nicht nur per Telegram. Optional (None = nur Telegram
+        # wie bisher, kein Verhaltensunterschied ohne ProactiveAgentService).
+        self.proactive = proactive
 
     @staticmethod
     def _midnight_today_timestamp() -> float:
@@ -93,6 +97,8 @@ class BudgetGuard:
     def _send_warning(self, text: str):
         if self.telegram and self.telegram.configured and self.telegram.chat_id:
             self.telegram.send_message(f"Budget-Warnung: {text}")
+        if self.proactive:
+            self.proactive.note_budget_warning(text)
 
 
 if __name__ == "__main__":

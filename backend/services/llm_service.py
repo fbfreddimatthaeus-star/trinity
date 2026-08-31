@@ -4,6 +4,7 @@ Architektur-Regel 1: Kein Agent ruft Anthropic direkt auf, nur ueber diesen Serv
 Architektur-Regel 4: Try/Except mit Fallback, kein Absturz durch API-Ausfall.
 Architektur-Regel 5: API-Key nur aus config/settings.json.
 """
+import base64
 from typing import Optional
 
 import anthropic
@@ -64,6 +65,54 @@ class LLMService:
         except Exception as e:
             logger.error(f"Unerwarteter Fehler in LLMService.ask: {e}")
             return "Da ist etwas schiefgelaufen bei der Verarbeitung deiner Anfrage."
+
+    def ask_vision(
+        self,
+        image_bytes: bytes,
+        mime_type: str,
+        prompt: str,
+        system: Optional[str] = None,
+        max_tokens: int = 800,
+        model: Optional[str] = None,
+    ) -> str:
+        """Wie ask(), aber mit einem Bild als zusaetzlichem Content-Block
+        (Anthropic Vision). Nur ueber Claude Sonnet — lokale Ollama-Modelle
+        im ModelRouter koennen kein Vision, deshalb bewusst ein direkter
+        LLMService-Zugriff statt ueber den Router (Architektur-Regel 1 bleibt
+        gewahrt: immer noch ausschliesslich ueber diesen Service, nie ein
+        direkter Anthropic-Call im Agenten-Code)."""
+        use_model = model or self._model
+        try:
+            b64_data = base64.b64encode(image_bytes).decode("utf-8")
+            kwargs = {
+                "model": use_model,
+                "max_tokens": max_tokens,
+                "messages": [{
+                    "role": "user",
+                    "content": [
+                        {
+                            "type": "image",
+                            "source": {"type": "base64", "media_type": mime_type, "data": b64_data},
+                        },
+                        {"type": "text", "text": prompt},
+                    ],
+                }],
+            }
+            if system:
+                kwargs["system"] = system
+
+            response = self._client.messages.create(**kwargs)
+            text = "".join(
+                block.text for block in response.content if block.type == "text"
+            )
+            self._log_tokens(use_model, response.usage.input_tokens, response.usage.output_tokens)
+            return text
+        except anthropic.APIError as e:
+            logger.error(f"Anthropic Vision API-Fehler: {e}")
+            return "Entschuldige, ich konnte das Bild gerade nicht analysieren — keine Verbindung zu Claude."
+        except Exception as e:
+            logger.error(f"Unerwarteter Fehler in LLMService.ask_vision: {e}")
+            return "Da ist etwas beim Analysieren des Bildes schiefgelaufen."
 
     def _log_tokens(self, model: str, input_tokens: int, output_tokens: int):
         cost_eur = (

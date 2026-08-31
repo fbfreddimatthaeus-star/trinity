@@ -31,6 +31,11 @@ class WakeWordService:
         self._sensitivity = float(self._cfg.get("sensitivity", 0.5))
         self._custom_path = self._cfg.get("custom_model_path", "")
         self._oww_model = None
+        # Schuetzt gegen gleichzeitiges Laden aus zwei Threads (Wake-Word-Listener
+        # + der neue periodische Healthcheck, siehe main.py start_health_check_thread) —
+        # ohne Lock koennten beide parallel openwakeword.utils.download_models()
+        # aufrufen (doppelte Arbeit, im schlechtesten Fall kollidierende Downloads).
+        self._model_lock = threading.Lock()
         # "Gespraechs-Modus" (siehe main.py._run_followup_listening): nach einer
         # Interaktion bleibt Trinity fuer diese Anzahl Sekunden im aktiven
         # Zuhoer-Modus, ohne dass das Wake-Word erneut noetig ist. <=0 = aus,
@@ -40,17 +45,35 @@ class WakeWordService:
     def _ensure_model(self):
         if self._oww_model is not None:
             return
-        from openwakeword.model import Model
-        from openwakeword import utils
+        with self._model_lock:
+            if self._oww_model is not None:  # doppelt geprueft: waehrend des Wartens auf den Lock geladen?
+                return
+            from openwakeword.model import Model
+            from openwakeword import utils
 
+            try:
+                utils.download_models()
+            except Exception as e:
+                logger.warning(f"Konnte Modelle nicht (neu) herunterladen: {e}")
+
+            wakeword_models = [self._custom_path] if self._custom_path else [self._model_name]
+            self._oww_model = Model(wakeword_models=wakeword_models, inference_framework="onnx")
+            logger.info(f"openWakeWord geladen mit Modell(en): {wakeword_models}")
+
+    def health_check(self) -> bool:
+        """Ambient Display Service-Status (bisher Platzhalter, siehe STATUS.md):
+        laedt das openWakeWord-Modell (falls noch nicht geschehen) und gibt
+        True zurueck wenn das funktioniert hat. Testet das Modell-Laden, NICHT
+        den Mikrofon-Zugriff selbst (der laeuft ohnehin dauerhaft im
+        start_wake_word_thread-Listener, siehe main.py) — ausreichend, um
+        z.B. eine fehlende openwakeword-Installation oder einen kaputten
+        custom_model_path zuverlaessig anzuzeigen."""
         try:
-            utils.download_models()
+            self._ensure_model()
+            return True
         except Exception as e:
-            logger.warning(f"Konnte Modelle nicht (neu) herunterladen: {e}")
-
-        wakeword_models = [self._custom_path] if self._custom_path else [self._model_name]
-        self._oww_model = Model(wakeword_models=wakeword_models, inference_framework="onnx")
-        logger.info(f"openWakeWord geladen mit Modell(en): {wakeword_models}")
+            logger.warning(f"Wake-Word-Healthcheck fehlgeschlagen: {e}")
+            return False
 
     def score_frame(self, pcm_frame: np.ndarray) -> float:
         """Gibt den Aktivierungs-Score fuer einen 80ms/16kHz int16 Mono-Frame zurueck."""

@@ -6,6 +6,11 @@ requests>=2.32.0
 # Voice Out (ElevenLabs primaer, Piper lokal, pyttsx3 letzter Fallback)
 pyttsx3>=2.90
 piper-tts>=1.7.0
+langdetect>=1.0.9
+# ^ TTSService.speak(text, language="auto"): erkennt automatisch ob eine
+# Antwort englisch ist und routet zu Kokoro/Qwen3-TTS statt dem deutschen
+# Piper-Pfad (Bugfix 2026-08-30 — vorher lief JEDE Antwort ueber Deutsch/
+# Thorsten, auch wenn das lokale Modell mal englisch geantwortet hat).
 # Kokoro (optional, NICHT hier in requirements.txt): nur fuer englische
 # Ausgaben (speak(text, language="en")), siehe tts_service.py — unterstuetzt
 # kein Deutsch. Bewusst NICHT als Pflicht-Abhaengigkeit gelistet: kokoro
@@ -37,3 +42,15 @@ google-api-python-client>=2.140.0
 pygetwindow>=0.0.9
 pyperclip>=1.11.0
 playwright>=1.62.0
+
+# Hauptfenster-Projektion (Punkt 3, 2026-08-30): YouTube-Transkripte fuer
+# Video-Verarbeitung. Faellt bei fehlendem Paket/keinen Untertiteln sauber
+# auf einen Hinweistext zurueck, kein Absturz (siehe orchestrator.py).
+youtube-transcript-api>=0.6.2
+
+# Hand-Gesten (TrinityOS Phase E, 2026-08-31). Bringt opencv-python(-contrib)
+# als Abhaengigkeit mit. hand_tracking.enabled bleibt Default false — ohne
+# Aktivierung UND ohne Modell-Datei (models/mediapipe/gesture_recognizer.task,
+# Download-URL siehe hand_tracking.py) passiert nichts, kein Absturz. Auf
+# Python 3.13 verifiziert installierbar (anders als Kokoro oben).
+mediapipe>=0.10.14

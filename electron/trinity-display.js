@@ -153,8 +153,9 @@ ipcMain.handle('display:get-overview', () => {
 });
 
 ipcMain.handle('display:update-quick-access', (_event, apps) => {
-  // Gleiches enges Schreibmuster wie builder-preload.js: nur
-  // shell.quick_access_apps, kein Schreibversuch bei kaputter Datei.
+  // Gleiches enges Schreibmuster wie im Hauptfenster (main.js
+  // 'builder:update-quick-access'): nur shell.quick_access_apps, kein
+  // Schreibversuch bei kaputter Datei.
   if (!Array.isArray(apps) || !apps.every((a) => typeof a === 'string')) {
     return { ok: false, error: 'Ungültiges Format.' };
   }

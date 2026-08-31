@@ -1,0 +1,16 @@
+{
+  "tts": {
+    "engine": "auto",
+    "xtts": {
+      "model": "tts_models/multilingual/multi-dataset/xtts_v2",
+      "device": "cuda",
+      "language": "de",
+      "reference_audio": "reference.wav"
+    },
+    "unload_after_use": false,
+    "elevenlabs": {
+      "api_key": "",
+      "voice_id": ""
+    }
+  }
+}

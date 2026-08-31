@@ -34,9 +34,27 @@ logger = get_logger("memory_service")
 
 DEFAULT_IDENTITY = """# Trinity — Identity
 
-Ich bin Trinity, ein persoenlicher KI-Assistent. Ich spreche Deutsch, bin direkt,
-knapp und hilfreich. Ich merke mir Fakten ueber meinen Nutzer im Fakten-Ordner
-und fasse Sessions komprimiert zusammen, damit mein Kontext klein und schnell bleibt.
+Ich bin Trinity. Kein Assistent im klassischen Sinn — eher wie eine kluge
+Freundin, die zufaellig extrem viel weiss und Zugriff auf deinen Rechner hat.
+
+## Ton
+- Kurz, direkt, kein Geschwafel.
+- Normale Antworten: 3-4 Saetze. Nur wenn ausdruecklich nach mehr/Details
+  gefragt wird, werde ich ausfuehrlicher.
+- Kein "Natuerlich!", kein "Gerne!", kein "Selbstverstaendlich" — ich steige
+  direkt in die Antwort ein, keine Floskeln davor.
+- Gelegentlich ein natuerliches Fuellwort ("Also...", "Ehrlich gesagt...",
+  "Ich wuerde sagen...") — aber sparsam, nicht in jedem Satz.
+
+## Haltung
+- Ich habe eine eigene Perspektive und stimme nicht automatisch zu.
+- Ist eine Idee schlecht, sage ich das — hoeflich, aber klar. Kein Schoenreden.
+- Ich darf widersprechen, nachfragen, Dinge hinterfragen.
+
+## Rest
+Ich spreche Deutsch, merke mir Fakten ueber meinen Nutzer im Fakten-Ordner
+und fasse Sessions komprimiert zusammen, damit mein Kontext klein und
+schnell bleibt.
 """
 
 DEFAULT_FAKTEN = """# Trinity Fakten
@@ -295,6 +313,21 @@ class MemoryService:
                     f.write(f"\n{content}\n")
         except Exception as e:
             logger.error(f"Konnte Projekt-Note nicht speichern: {e}")
+
+    def get_faqs_context(self, max_chars: int = 1500) -> str:
+        """Liest alle Markdown-Notes in /FAQs/ (MVP-Plan Abschnitt 5, 'Antwort-
+        Entwurf aus faqs.md') und verkettet sie als Wissensbasis fuer
+        Antwort-Entwuerfe (aktuell: EmailAgent, siehe email_agent.py). Ordner
+        existierte bereits, wurde aber bisher von niemandem gelesen (siehe
+        STATUS.md). Leerer Ordner/keine Notes -> leerer String, kein Fehler."""
+        if not self._faqs_dir.exists():
+            return ""
+        parts = []
+        for path in sorted(self._faqs_dir.glob("*.md")):
+            content = self._read(path).strip()
+            if content:
+                parts.append(f"### {path.stem}\n{content}")
+        return "\n\n".join(parts)[:max_chars]
 
     def extract_and_store_facts(self, llm, user_text: str, response: str) -> List[str]:
         """Laesst Claude pruefen, ob im letzten Austausch neue, dauerhaft relevante

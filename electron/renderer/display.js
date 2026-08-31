@@ -73,26 +73,33 @@ let lastResponseText = '';
 const serviceStatusEl = document.getElementById('service-status');
 const screen2LineEl = document.getElementById('screen2-line');
 
-// Hinweis: Backend-Status kommt live vom WS-Verbindungsstatus. Ollama/
-// lokales Modell kommt aus der Config (local_llm.enabled) — kein Live-Ping
-// an Ollama von hier aus (die Hauptapp macht das schon beim Warmup). Whisper
-// und Wake-Word haben aktuell keinen eigenen Live-Status-Kanal vom Backend
-// und werden bis dahin optimistisch als "ok" gezeigt, sobald das Backend
-// erreichbar ist — echte Live-Healthchecks fuer diese beiden waeren ein
-// sinnvoller Folgeschritt, aber ausserhalb des aktuellen Umfangs.
+// Backend-Status kommt live vom WS-Verbindungsstatus. Ollama/Whisper/Wake-Word
+// kommen jetzt aus einem echten periodischen Healthcheck vom Backend (WS-Typ
+// 'service_status', siehe main.py start_health_check_thread) statt aus einem
+// optimistischen Platzhalter — bis der erste Snapshot ankommt, zeigen sie
+// 'warn' (unbekannt) statt faelschlich 'ok'.
 let backendConnected = false;
 let lastOverview = null;
+let lastServiceStatus = null; // {whisper, wake_word, ollama} oder null vor dem ersten Snapshot
+
+function statusFor(value) {
+  // true -> 'ok', false -> 'off', null/undefined (noch kein Snapshot, oder
+  // z.B. Ollama deaktiviert -> 'ollama' ist dann explizit null) -> 'warn'.
+  if (value === true) return 'ok';
+  if (value === false) return 'off';
+  return 'warn';
+}
 
 function renderServiceStatus() {
   const rows = [
     ['Backend', backendConnected ? 'ok' : 'off'],
-    ['Ollama', lastOverview && lastOverview.routing.localEnabled ? 'ok' : 'warn'],
+    ['Ollama', backendConnected ? statusFor(lastServiceStatus && lastServiceStatus.ollama) : 'off'],
     [
       lastOverview ? `Modell: ${lastOverview.routing.localModelDefault || '—'}` : 'Modell: —',
       backendConnected ? 'ok' : 'off',
     ],
-    ['Whisper', backendConnected ? 'ok' : 'off'],
-    ['Wake-Word', backendConnected ? 'ok' : 'off'],
+    ['Whisper', backendConnected ? statusFor(lastServiceStatus && lastServiceStatus.whisper) : 'off'],
+    ['Wake-Word', backendConnected ? statusFor(lastServiceStatus && lastServiceStatus.wake_word) : 'off'],
   ];
   serviceStatusEl.innerHTML = '';
   rows.forEach(([label, status]) => {
@@ -359,11 +366,18 @@ function connectWebSocket(port) {
       handleState(msg);
     } else if (msg.type === 'response') {
       lastResponseText = msg.text;
-    } else if (msg.type === 'open_builder') {
+    } else if (msg.type === 'builder' && msg.state === 'open') {
+      // Punkt 2 (2026-08-30): Backend broadcastet jetzt {type:'builder',
+      // state:'open'/'close'} statt des alten 'open_builder' (siehe
+      // orchestrator.py/main.py) — das Hauptfenster hat dafuer ein eigenes
+      // Seiten-Panel, der Ambient-Display-Builder-Modus bleibt unveraendert.
       bumpModeTimer();
       setMode('builder');
       loadBuilderOverview();
       renderGraph();
+    } else if (msg.type === 'service_status') {
+      lastServiceStatus = msg;
+      renderServiceStatus();
     } else if (msg.type === 'finance') {
       handleFinance(msg);
     } else if (msg.type === 'stage') {

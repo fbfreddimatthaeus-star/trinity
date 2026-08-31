@@ -30,9 +30,21 @@ outputs/*
 models/piper/*.onnx
 models/piper/*.onnx.json
 
+# MediaPipe Gesture-Recognizer-Modell (Phase E, per URL-Download, siehe hand_tracking.py)
+models/mediapipe/*.task
+
 # Eigene Stimmdateien (assets/voices/README.md bleibt versioniert)
 assets/voices/*.onnx
 assets/voices/*.onnx.json
+
+# Qwen3-TTS-Umgebung (Punkt 5): venv/ ist bereits oben global ignoriert,
+# das entpackte SoX-Tool zusaetzlich hier. server.py/README.md bleiben versioniert.
+qwen3_tts_env/sox/
+
+# XTTS-Test (Evaluierung): venv/ ist bereits oben global ignoriert. Referenz-
+# und Output-Audio sind persoenlich/Testartefakte, nicht versioniert.
+XTTS-Test/reference.wav
+XTTS-Test/output.wav
 
 # OS
 Thumbs.db

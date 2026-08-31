@@ -37,7 +37,22 @@
     "voice_file": "",
     "_comment": "Optional: Pfad zu einer eigenen Piper-Stimme (.onnx) unter assets/voices/, z.B. 'assets/voices/meine-stimme.onnx'. Leer lassen = Standardstimme aus 'piper' oben bleibt aktiv. Nach Aendern: Backend neu starten, kein Code-Change noetig. Siehe assets/voices/README.md.",
     "kokoro_voice": "af_heart",
-    "_kokoro_comment": "Stimme fuer TTSService.speak(text, language='en') — Kokoro kann kein Deutsch, nur fuer englische Ausgaben. pip install kokoro noetig."
+    "_kokoro_comment": "Stimme fuer TTSService.speak(text, language='en') — Kokoro kann kein Deutsch, nur fuer englische Ausgaben. pip install kokoro noetig.",
+    "english_engine": "kokoro",
+    "_english_engine_comment": "'kokoro' (Standard, schnell, CPU, immer verfuegbar) oder 'qwen3' (Punkt 5: Qwen3-TTS-VoiceDesign, GPU via ROCm, deutlich langsamer aber ausdrucksstaerker) fuer TTSService.speak(text, language='en'). 'qwen3' braucht den separaten Server aus qwen3_tts_env/ (start-qwen3-tts-server.bat, siehe qwen3_tts_env/README.md) — laeuft der nicht, faellt TTSService automatisch auf pyttsx3 zurueck.",
+    "qwen3_server_url": "http://localhost:8766",
+    "qwen3_voice_prompt": "A warm, thoughtful young woman with a clear voice and a calm, reflective delivery.",
+    "_qwen3_comment": "Voice-Design-Beschreibung in natuerlicher Sprache statt einer festen Stimmdatei — wird bei jedem Synthese-Aufruf an den Qwen3-TTS-Server geschickt.",
+    "pronunciation_fixes": {
+      "enabled": true,
+      "map_file": "config/pronunciation_map.json"
+    },
+    "_pronunciation_comment": "Nur fuer den deutschen Piper/pyttsx3-Pfad (Stufe 2+3): ersetzt bekannte englische Woerter/Phrasen vor der Sprachausgabe durch eine phonetisch korrekte deutsche Schreibweise (siehe config/pronunciation_map.json). ElevenLabs (Stufe 1, multilingual) und der englische Kokoro/Breeze-Pfad bleiben unangetastet. enabled:false schaltet das Preprocessing komplett ab.",
+    "natural_pauses": {
+      "enabled": true,
+      "pause_ms": 220
+    },
+    "_natural_pauses_comment": "Punkt 4C: nur Piper (Stufe 2). Zerlegt den Text vor der Synthese an Kommas/Gegensatzwoertern (aber/jedoch/allerdings/sondern/doch) in Fragmente und fuegt zwischen den einzeln synthetisierten Fragmenten echte Stille (pause_ms) ein. Ersatz fuer SSML <break>-Tags, die die installierte piper-tts-Python-Bibliothek (1.7.0) nicht unterstuetzt (kein Tag-Parsing). enabled:false = ein Stueck pro Aufruf wie vorher."
   },
   "wake_word": {
     "engine": "openwakeword",
@@ -46,6 +61,16 @@
     "custom_model_path": "",
     "follow_up_window_seconds": 20,
     "_follow_up_comment": "Gespraechs-Modus: nach einer Interaktion X Sekunden ohne erneutes Wake-Word weiter zuhoeren. 0 = aus."
+  },
+  "focus_mode": {
+    "enabled": true,
+    "_comment": "Deep Work Modus: Sprachbefehl 'Fokus-Modus starten'/'...beenden'. Puffert Toast-Benachrichtigungen waehrend aktiv, pausiert Idle-Nudge/Routine-Hinweise. enabled:false schaltet den Intent ab."
+  },
+  "routine_hints": {
+    "enabled": true,
+    "min_occurrences": 3,
+    "window_hours": 1,
+    "_comment": "Predictive Context (Basis): erkennt wiederkehrende Intents zur selben Uhrzeit/Wochentag, weist einmal taeglich darauf hin. enabled:false schaltet Logging + Hinweise ab."
   },
   "telegram": {
     "bot_token": "DEIN-BOT-TOKEN",
@@ -65,7 +90,12 @@
   },
   "hand_tracking": {
     "enabled": false,
-    "_comment": "TrinityOS Phase E (noch nicht aktiv): Hand-Gesten via MediaPipe/Webcam. pip install mediapipe, dann enabled:true."
+    "camera_index": 0,
+    "min_confidence": 0.6,
+    "consecutive_frames": 5,
+    "cooldown_seconds": 2.0,
+    "model_path": "models/mediapipe/gesture_recognizer.task",
+    "_comment": "TrinityOS Phase E: Hand-Gesten via MediaPipe/Webcam. Aktivierung: pip install mediapipe (in requirements.txt), Modell-Datei nach models/mediapipe/gesture_recognizer.task laden (URL siehe hand_tracking.py Docstring), dann enabled:true. Gesten: offene Hand -> Builder oeffnen, Faust -> Gespraechs-Modus beenden, Zeigefinger hoch -> zuhoeren."
   },
   "display": {
     "enabled": true,
@@ -91,7 +121,9 @@
   },
   "whisper": {
     "model": "small",
-    "language": "de"
+    "language": "de",
+    "vocab_hint": "Pull Request, Repository, committen, Code, Bugfix, refactoren, Backend, Frontend, GitHub, Docker, Ollama, Python, Obsidian, Trinity, Builder, Panel",
+    "_vocab_hint_comment": "faster-whisper initial_prompt: Liste erwarteter Fachbegriffe/Eigennamen, damit englische Begriffe in deutscher Sprache nicht falsch verhoert werden (getestet 2026-08-30: 'Pull Request' -> 'Polarikfest' ohne Hint, korrekt MIT Hint). Woerter/Namen ergaenzen die du oft benutzt, Komma-getrennt. Leer lassen = kein Hint."
   },
   "local_llm": {
     "enabled": false,
@@ -107,6 +139,11 @@
   "self_optimize": {
     "nightly_job_time": "03:30",
     "min_interactions_before_suggest": 20
+  },
+  "proactive": {
+    "enabled": true,
+    "idle_nudge_hours": 4,
+    "_comment": "Punkt 4D: Trinity meldet Self-Optimize-Vorschlaege/Budget-Warnungen/neue Fakten beim naechsten Turn, und meldet sich einmalig selbst wenn seit idle_nudge_hours nichts mehr passiert ist (0 = Idle-Nudge aus). enabled:false schaltet alle vier proaktiven Ausloeser zentral ab."
   },
   "briefing": {
     "time": "07:00",

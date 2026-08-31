@@ -24,17 +24,27 @@ E-Mails:
 
 DRAFT_PROMPT = """Schreibe einen kurzen, freundlichen Antwortentwurf (Deutsch) auf folgende E-Mail.
 Nur den E-Mail-Text, keine Anrede-Erklaerung, keine Betreffzeile.
-
+{faq_section}
 Von: {sender}
 Betreff: {subject}
 Inhalt (Ausschnitt): {snippet}
 """
 
+FAQ_SECTION_TEMPLATE = """
+Bekannte Standard-Antworten/Fakten aus der FAQ-Wissensbasis (nutze sie wenn
+relevant fuer diese Mail, erfinde sonst nichts Zusaetzliches dazu):
+{faqs}
+"""
+
 
 class EmailAgent:
-    def __init__(self, llm, gmail):
+    def __init__(self, llm, gmail, memory=None):
         self.llm = llm
         self.gmail = gmail
+        # MVP-Plan Abschnitt 5: "Antwort-Entwurf aus faqs.md". Optional, damit
+        # bestehende Aufrufstellen ohne memory-Argument weiterlaufen (None =
+        # kein FAQ-Kontext, gleiches Verhalten wie vorher).
+        self.memory = memory
 
     def handle(self, user_text: str) -> dict:
         logger.info(f"EmailAgent aufgerufen: {user_text!r}")
@@ -111,6 +121,11 @@ class EmailAgent:
         ]
 
     def _create_drafts_for_action_needed(self, messages: List[dict], categorized: List[dict]) -> List[str]:
+        # Einmal pro handle()-Aufruf lesen statt pro Mail — FAQs aendern sich
+        # nicht innerhalb eines Durchlaufs, unnoetige wiederholte Dateizugriffe sparen.
+        faq_context = self.memory.get_faqs_context() if self.memory else ""
+        faq_section = FAQ_SECTION_TEMPLATE.format(faqs=faq_context) if faq_context else ""
+
         draft_ids = []
         for msg, cat in zip(messages, categorized):
             if cat.get("kategorie") != "Antwort noetig":
@@ -119,7 +134,8 @@ class EmailAgent:
                 sender_email = msg["sender"].split("<")[-1].rstrip(">")
                 body = self.llm.ask(
                     DRAFT_PROMPT.format(
-                        sender=msg["sender"], subject=msg["subject"], snippet=msg["snippet"]
+                        sender=msg["sender"], subject=msg["subject"], snippet=msg["snippet"],
+                        faq_section=faq_section,
                     ),
                     max_tokens=300,
                 )

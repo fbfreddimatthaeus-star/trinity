@@ -29,7 +29,6 @@
       "monitor-utils.js",
       "preload.js",
       "shell-preload.js",
-      "builder-preload.js",
       "display-preload.js",
       "stage-output-preload.js",
       "renderer/**/*",
