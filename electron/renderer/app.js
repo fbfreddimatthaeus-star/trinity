@@ -254,8 +254,23 @@ function closeProjection() {
 }
 
 // --- Waveform + WebSocket ----------------------------------------------------
-// (Bar-Anzahl/Timing werden in Phase 2 auf den Mockup-Look retuscht — hier
-// bewusst nur der bestehende Canvas/rAF-Mechanismus unveraendert weiterverwendet.)
+// Phase 2: Retusche auf den Mockup-Look — 22 statt 40 Balken, groessere
+// Amplitude, und ein seeded Pseudo-Zufallswert pro Balken statt eines rein
+// globalen Sinus, damit die Balken nicht sichtbar synchron wirken (im Mockup
+// per CSS-Keyframe-Delay pro Balken geloest — hier im selben Canvas/rAF-
+// Mechanismus nachgebildet, bewusst NICHT auf CSS-scaleY-DOM-Balken
+// umgestellt, siehe Plan §3: Performance-Grund).
+
+function seededRandom(seed) {
+  // Deterministische, aber unregelmaessig wirkende Pseudo-Zufallszahl (0..1)
+  // aus einem Index — keine echte Zufallsquelle noetig, nur "sieht organisch
+  // aus" fuer die Balken-Phasenverschiebung.
+  const x = Math.sin(seed * 12.9898) * 43758.5453;
+  return x - Math.floor(x);
+}
+
+const WAVEFORM_BARS = 22;
+const BAR_SEEDS = Array.from({ length: WAVEFORM_BARS }, (_, i) => seededRandom(i));
 
 const COLORS = {
   idle: 'rgba(0, 212, 255, 0.35)',
@@ -292,22 +307,26 @@ function drawWaveform() {
   ctx.clearRect(0, 0, w, h);
 
   const color = COLORS[state] || COLORS.idle;
-  const bars = 40;
+  const bars = WAVEFORM_BARS;
   const barWidth = w / bars;
-  const amplitudeBase = state === 'idle' ? 4 : 22;
-  const speed = state === 'idle' ? 0.03 : 0.18;
+  const amplitudeBase = state === 'idle' ? h * 0.06 : h * 0.42;
+  const speed = state === 'idle' ? 0.025 : 0.16;
 
   ctx.fillStyle = color;
   ctx.shadowColor = color;
   ctx.shadowBlur = state === 'idle' ? 4 : 14;
 
   for (let i = 0; i < bars; i++) {
-    const t = phase + i * 0.35;
-    const amp = amplitudeBase * (0.4 + 0.6 * Math.abs(Math.sin(t)));
-    const barHeight = Math.max(2, amp + (state !== 'idle' ? Math.random() * 6 : 0));
-    const x = i * barWidth + barWidth * 0.25;
+    // Jeder Balken laeuft mit leicht eigenem Tempo/Versatz (aus BAR_SEEDS),
+    // statt alle am selben globalen Phase-Takt zu haengen — verhindert den
+    // "synchron pumpenden" Look bei einer rein gemeinsamen Sinuskurve.
+    const seed = BAR_SEEDS[i];
+    const t = phase * (0.7 + seed * 0.7) + i * 0.5 + seed * 6.28;
+    const amp = amplitudeBase * (0.35 + 0.65 * Math.abs(Math.sin(t)));
+    const barHeight = Math.max(2, amp + (state !== 'idle' ? seededRandom(i + phase) * amplitudeBase * 0.25 : 0));
+    const x = i * barWidth + barWidth * 0.22;
     const y = h / 2 - barHeight / 2;
-    ctx.fillRect(x, y, barWidth * 0.5, barHeight);
+    ctx.fillRect(x, y, barWidth * 0.56, barHeight);
   }
 
   phase += speed;
@@ -405,6 +424,15 @@ function connectWebSocket(port) {
       // relevante Antworten erscheinen strukturiert im Info-Panel.
     } else if (msg.type === 'panel') {
       showPanel(msg.data);
+    } else if (msg.type === 'service_status') {
+      // Interim-Signal fuer den LLM-Statuspunkt (Phase 2) bis graph_state
+      // (Phase 3) eine vollstaendige Herleitung liefert (lokal ODER Claude
+      // konfiguriert). service_status.ollama ist bereits ein echtes,
+      // periodisch gepruéftes Signal (siehe start_health_check_thread in
+      // main.py) — kein erfundener Platzhalter. OBSIDIAN bleibt bewusst aus:
+      // dafuer existiert noch kein WS-Signal, lieber ehrlich dunkel als
+      // geraten (kommt mit graph_state in Phase 3).
+      setDot(dotLlmEl, msg.ollama === true);
     } else if (msg.type === 'builder') {
       if (msg.state === 'open' && currentMode !== 'builder') {
         window.trinityAPI.ensureVisible();
