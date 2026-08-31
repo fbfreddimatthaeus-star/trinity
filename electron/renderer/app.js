@@ -43,6 +43,14 @@ function switchMode(target) {
     toEl.classList.add('active', 'expanding');
     currentMode = next;
 
+    // Phase 3/4: Backend broadcastet den Live-Graphen schneller waehrend
+    // jemand den Builder-Modus offen hat (siehe main.py start_graph_broadcast_
+    // thread) — genau eine Nachricht beim Rein-/Rauswechseln, kein Polling.
+    if (ws && ws.readyState === WebSocket.OPEN) {
+      ws.send(JSON.stringify({ type: 'builder_mode', active: next === 'builder' }));
+    }
+    if (next === 'builder') requestGraphRefresh();
+
     setTimeout(() => modeFlashEl.classList.remove('flashing'), 150);
     setTimeout(() => {
       toEl.classList.remove('expanding');
@@ -451,12 +459,19 @@ function connectWebSocket(port) {
       } catch (e) {
         console.warn('Notification fehlgeschlagen:', e);
       }
+    } else if (msg.type === 'graph_state') {
+      renderBuilderGraph(msg);
     }
   };
 
   ws.onclose = () => {
     wsConnected = false;
     setDot(dotOnlineEl, false);
+    setDot(dotLlmEl, false);
+    // Builder-Modus zeigt bei Verbindungsverlust wieder klar "nicht
+    // verbunden" statt eines veralteten letzten Graphen weiter anzuzeigen
+    // (siehe Plan §4: nie einen stehengebliebenen Zustand als aktuell ausgeben).
+    builderDisconnectedEl.classList.remove('hidden');
     stopHeartbeat();
     reconnectTimer = setTimeout(() => connectWebSocket(port), 2000);
   };
@@ -470,6 +485,346 @@ function activate() {
   if (ws && ws.readyState === WebSocket.OPEN) {
     ws.send(JSON.stringify({ type: 'activate' }));
   }
+}
+
+// --- Builder-Modus: Node-Bibliothek + Graph + Inspektor (Phase 4) ------------
+// Rendert komplett aus dem 'graph_state'-Broadcast (siehe graph_state_service.py)
+// — keine erfundenen Platzhalterdaten, siehe Kommentar oben in Phase 1.
+
+const BUCKET_ORDER = ['AGENTEN', 'SERVICES', 'MODELLE', 'MCPs', 'SPEICHER'];
+const BUCKET_LABELS = { AGENTEN: 'AGENTEN', SERVICES: 'SERVICES', MODELLE: 'MODELLE', MCPs: 'MCPs', SPEICHER: 'SPEICHER' };
+const TYPE_SHAPE_CLASS = { agent: 'shape-agent', service: 'shape-service', mcp: 'shape-mcp', model: 'shape-model', store: 'shape-store' };
+const TYPE_COLOR = {
+  agent: 'var(--accent-cyan)', service: 'var(--color-service)', mcp: 'var(--color-warning)',
+  model: 'var(--color-model)', store: 'var(--color-ok)',
+};
+const TYPE_LABEL = { agent: 'AGENT', service: 'SERVICE', mcp: 'MCP', model: 'MODELL', store: 'SPEICHER' };
+
+let lastGraphSnapshot = null;
+let selectedNodeId = null;
+let librarySearchTerm = '';
+
+const builderLibraryEl = document.getElementById('builder-library');
+const builderDisconnectedEl = document.getElementById('builder-disconnected');
+const builderNodesEl = document.getElementById('builder-nodes');
+const builderEdgesEl = document.getElementById('builder-edges');
+const builderCanvasEl = document.getElementById('builder-canvas');
+const builderLegendEl = document.getElementById('builder-legend');
+const builderStatsEl = document.getElementById('builder-stats');
+const inspectorEmptyEl = document.getElementById('inspector-empty');
+const inspectorContentEl = document.getElementById('inspector-content');
+const builderSearchEl = document.getElementById('builder-search');
+
+function requestGraphRefresh() {
+  // Beim (Wieder-)Betreten des Builder-Modus sofort mit dem letzten bekannten
+  // Snapshot rendern (kein "nicht verbunden" nur weil der naechste Broadcast
+  // noch ein paar Sekunden braucht) — ein frischerer folgt ohnehin gleich,
+  // siehe main.py set_builder_mode_active()/Wake-Event.
+  if (lastGraphSnapshot) renderBuilderGraph(lastGraphSnapshot);
+}
+
+// Spalten-Layout statt fest-verdrahteter Einzel-Koordinaten (anders als das
+// kleinere, statische Diagramm im Ambient Display/display.js): der echte
+// Service-Roster hat ~25 Nodes (der Mockup zeigte nur 12 illustrative) —
+// Buckets werden in Spalten angeordnet, SERVICES faechert sich dabei in
+// mehrere Unter-Spalten auf. Prozent-Koordinaten relativ zu #builder-canvas,
+// damit das Layout bei jeder Fenstergroesse (workArea-Fenster, siehe main.js)
+// proportional bleibt. Ein Node, den es (noch) nicht gibt, faellt einfach
+// weg statt zu crashen — kein hartcodiertes "muss existieren".
+function layoutNodes(nodes) {
+  const byBucket = {};
+  nodes.forEach((n) => {
+    const key = n.bucket === 'SPEICHER' ? 'MODELLE' : n.bucket; // teilen sich die rechte Spalte
+    (byBucket[key] = byBucket[key] || []).push(n);
+  });
+
+  const positions = {};
+  function placeColumn(list, xPct, yFrom = 10, yTo = 92) {
+    if (!list.length) return;
+    const step = list.length > 1 ? (yTo - yFrom) / (list.length - 1) : 0;
+    list.forEach((n, i) => {
+      positions[n.id] = { x: xPct, y: list.length > 1 ? yFrom + step * i : (yFrom + yTo) / 2 };
+    });
+  }
+
+  placeColumn(byBucket.AGENTEN || [], 8);
+
+  const services = byBucket.SERVICES || [];
+  const subCols = 3;
+  const perCol = Math.ceil(services.length / subCols) || 1;
+  for (let c = 0; c < subCols; c++) {
+    placeColumn(services.slice(c * perCol, (c + 1) * perCol), 30 + c * 20);
+  }
+
+  placeColumn(byBucket.MODELLE || [], 92);
+
+  return positions;
+}
+
+function renderLegend() {
+  builderLegendEl.innerHTML = Object.entries(TYPE_LABEL).map(([type, label]) => `
+    <span class="legend-item">
+      <span class="legend-swatch ${TYPE_SHAPE_CLASS[type]}" style="background:${TYPE_COLOR[type]}"></span>${label}
+    </span>
+  `).join('');
+}
+
+function nodeMatchesSearch(node) {
+  if (!librarySearchTerm) return true;
+  return node.label.toLowerCase().includes(librarySearchTerm) || node.id.toLowerCase().includes(librarySearchTerm);
+}
+
+function renderLibrary(nodes) {
+  const byBucket = {};
+  nodes.forEach((n) => (byBucket[n.bucket] = byBucket[n.bucket] || []).push(n));
+
+  builderLibraryEl.innerHTML = BUCKET_ORDER.map((bucket) => {
+    const list = byBucket[bucket] || [];
+    const rows = list.length
+      ? list.map((n) => `
+          <div class="lib-node-row ${n.id === selectedNodeId ? 'selected' : ''} ${nodeMatchesSearch(n) ? '' : 'dimmed'}" data-node-id="${n.id}">
+            <span class="lib-node-glyph ${TYPE_SHAPE_CLASS[n.type]}" style="background:${TYPE_COLOR[n.type]}"></span>${n.label}
+          </div>
+        `).join('')
+      : `<div class="lib-section-empty">Keine MCP-Server konfiguriert</div>`;
+    return `
+      <div>
+        <div class="lib-section-header"><span class="chevron">▾</span>${BUCKET_LABELS[bucket]}</div>
+        ${rows}
+      </div>
+    `;
+  }).join('');
+
+  builderLibraryEl.querySelectorAll('.lib-node-row').forEach((row) => {
+    row.addEventListener('click', () => selectNode(row.dataset.nodeId));
+  });
+}
+
+function renderGraphCanvas(nodes, edges) {
+  const positions = layoutNodes(nodes);
+  const byId = {};
+  nodes.forEach((n) => (byId[n.id] = n));
+
+  builderNodesEl.innerHTML = '';
+  nodes.forEach((n) => {
+    const pos = positions[n.id];
+    if (!pos) return; // kein Layout-Platz (sollte nicht vorkommen, siehe layoutNodes) -> lieber fehlen als falsch sitzen
+    const el = document.createElement('div');
+    el.className = `graph-node state-${n.state} ${n.id === selectedNodeId ? 'selected' : ''}`;
+    el.style.left = pos.x + '%';
+    el.style.top = pos.y + '%';
+    el.dataset.nodeId = n.id;
+    el.innerHTML = `
+      <div class="graph-node-shape ${TYPE_SHAPE_CLASS[n.type]}"><span class="graph-node-glyph" style="color:${TYPE_COLOR[n.type]}">${n.glyph || ''}</span></div>
+      <div class="graph-node-label">${n.label}</div>
+      <div class="graph-node-meta">${n.meta || ''}</div>
+    `;
+    el.addEventListener('click', () => selectNode(n.id));
+    builderNodesEl.appendChild(el);
+  });
+
+  // Kanten erst NACH dem Einhaengen der Nodes zeichnen — braucht deren
+  // tatsaechliche, gerenderte Pixel-Positionen (offsetLeft/-Top), nicht die
+  // Prozent-Werte selbst, damit die Bezier-Kurven exakt an den Node-
+  // Mittelpunkten andocken.
+  const centers = {};
+  builderNodesEl.querySelectorAll('.graph-node').forEach((el) => {
+    centers[el.dataset.nodeId] = {
+      x: el.offsetLeft + el.offsetWidth / 2,
+      y: el.offsetTop + el.offsetHeight / 2,
+    };
+  });
+
+  builderEdgesEl.innerHTML = '';
+  edges.forEach((e) => {
+    const a = centers[e.from];
+    const b = centers[e.to];
+    if (!a || !b) return;
+    const midX = (a.x + b.x) / 2;
+    const d = `M ${a.x} ${a.y} C ${midX} ${a.y}, ${midX} ${b.y}, ${b.x} ${b.y}`;
+    const strokeColor = e.state === 'error' ? 'var(--color-critical)' : e.state === 'idle' ? 'var(--border-subtle)' : '#0a6f8c';
+    const g = document.createElementNS('http://www.w3.org/2000/svg', 'g');
+    g.innerHTML = `
+      <path class="edge-base" d="${d}" stroke="${strokeColor}" stroke-dasharray="${e.state === 'idle' ? '4 6' : 'none'}"></path>
+      <path class="edge-flow ${e.state === 'idle' ? '' : e.state === 'error' ? 'animate-error' : 'animate'}" d="${d}"
+            stroke="${e.state === 'error' ? 'var(--color-critical)' : 'var(--accent-cyan)'}"
+            style="${e.state === 'idle' ? 'display:none' : ''}"></path>
+    `;
+    builderEdgesEl.appendChild(g);
+  });
+}
+
+function renderInspector(node) {
+  if (!node) {
+    inspectorEmptyEl.classList.remove('hidden');
+    inspectorContentEl.classList.add('hidden');
+    return;
+  }
+  inspectorEmptyEl.classList.add('hidden');
+  inspectorContentEl.classList.remove('hidden');
+
+  const statusLabel = { active: 'AKTIV', idle: 'INAKTIV', error: 'FEHLER' }[node.state] || node.state.toUpperCase();
+  const statusColor = node.state === 'error' ? 'var(--color-critical)' : node.state === 'active' ? 'var(--color-ok)' : 'var(--text-dim-2)';
+
+  const configRows = (node.config || []).map(([k, v]) => `
+    <div class="info-row"><span class="info-key">${k}</span><span class="info-value">${v}</span></div>
+  `).join('') || '<div class="section-hint">Keine weitere Konfiguration.</div>';
+
+  const linkRows = (node.connections || []).map((id) => {
+    const target = lastGraphSnapshot && lastGraphSnapshot.nodes.find((n) => n.id === id);
+    return `<div class="inspector-link-row"><span class="inspector-link-dash"></span>${target ? target.label : id}</div>`;
+  }).join('') || '<div class="section-hint">Keine.</div>';
+
+  const logLines = (node.log || []).length
+    ? node.log.map((e) => `${new Date(e.ts * 1000).toLocaleTimeString('de-DE')} ${e.text}`).join('<br>')
+    : '(noch keine Ereignisse)';
+
+  inspectorContentEl.innerHTML = `
+    <div class="inspector-name">${node.label}</div>
+    <div class="inspector-badge-row">
+      <span class="inspector-badge" style="color:${TYPE_COLOR[node.type]}">${TYPE_LABEL[node.type]}</span>
+      <span class="inspector-status" style="color:${statusColor}"><span class="dot" style="background:${statusColor}"></span>${statusLabel}</span>
+    </div>
+    <div>
+      <div class="section-title">KONFIGURATION</div>
+      <div class="info-grid">${configRows}</div>
+      <div id="inspector-extra"></div>
+    </div>
+    <div class="inspector-toggle-row">
+      <span style="font-size:13px;letter-spacing:1.5px;color:var(--text-bright)">AKTIV</span>
+      <div class="toggle-track ${node.state !== 'idle' ? 'on' : ''}"><div class="toggle-knob"></div></div>
+    </div>
+    <div>
+      <div class="section-title">VERBUNDENE NODES</div>
+      <div class="inspector-links">${linkRows}</div>
+    </div>
+    <div>
+      <div class="section-title">LOG</div>
+      <div class="inspector-log">${logLines}</div>
+    </div>
+  `;
+
+  // Quick-Access-Editor (das einzige tatsaechlich editierbare Feld aus dem
+  // frueheren Builder-Panel) lebt jetzt hier statt in einem eigenen
+  // Panel-Abschnitt — gleiche, unveraenderte IPC-Aufrufe wie vorher.
+  if (node.id === 'windows_agent') {
+    renderQuickAccessEditor(document.getElementById('inspector-extra'));
+  }
+
+  // AKTIV-Schalter ist bewusst nur Anzeige, kein Steuerelement (siehe Plan
+  // §4.3) — es gibt keine Live-An/Aus-API fuer Backend-Services, alle
+  // enabled-Flags werden nur beim Start aus settings.json gelesen.
+  inspectorContentEl.querySelector('.toggle-track').addEventListener('click', (e) => {
+    e.stopPropagation();
+  });
+}
+
+function selectNode(id) {
+  selectedNodeId = id;
+  if (lastGraphSnapshot) {
+    renderLibrary(lastGraphSnapshot.nodes);
+    renderGraphCanvas(lastGraphSnapshot.nodes, lastGraphSnapshot.edges);
+    renderInspector(lastGraphSnapshot.nodes.find((n) => n.id === id) || null);
+  }
+}
+
+function renderBuilderGraph(snapshot) {
+  lastGraphSnapshot = snapshot;
+  builderDisconnectedEl.classList.add('hidden');
+
+  renderLibrary(snapshot.nodes);
+  renderGraphCanvas(snapshot.nodes, snapshot.edges);
+  renderInspector(snapshot.nodes.find((n) => n.id === selectedNodeId) || null);
+
+  builderStatsEl.innerHTML = `
+    <span>NODES <span class="accent">${snapshot.nodes.length}</span></span>
+    <span>VERBINDUNGEN <span class="accent">${snapshot.edges.length}</span></span>
+    <span>LETZTES EVENT <span style="color:var(--text-bright)">${snapshot.latest_event || '—'}</span></span>
+  `;
+}
+
+builderSearchEl.addEventListener('input', () => {
+  librarySearchTerm = builderSearchEl.value.trim().toLowerCase();
+  if (lastGraphSnapshot) {
+    renderLibrary(lastGraphSnapshot.nodes);
+    renderGraphCanvas(lastGraphSnapshot.nodes, lastGraphSnapshot.edges);
+  }
+});
+
+renderLegend();
+
+// --- Quick-Access-Editor (Shell) — 1:1 aus der vorherigen Builder-Panel-
+// Implementierung uebernommen, jetzt als Funktion die sich in den Node-
+// Inspektor haengt statt in ein statisches Panel. Gleiche IPC-Aufrufe
+// (Architektur-Regel 5: settings.json-Lese-/Schreibzugriff bleibt exakt so
+// eng begrenzt wie vorher, siehe main.js builder:get-overview/update-quick-access). --
+
+let currentQuickAccessApps = [];
+
+function renderQuickAccessEditor(container) {
+  container.innerHTML = `
+    <div class="section-title" style="margin-top:14px">QUICK-ACCESS-LEISTE (SHELL)</div>
+    <div id="quick-access-list"></div>
+    <div id="quick-access-add">
+      <input id="quick-access-input" type="text" placeholder="App-Name hinzufügen..." maxlength="40" />
+      <button id="quick-access-add-btn">+</button>
+    </div>
+    <div id="quick-access-status"></div>
+  `;
+  const qaListEl = container.querySelector('#quick-access-list');
+  const qaInputEl = container.querySelector('#quick-access-input');
+  const qaAddBtn = container.querySelector('#quick-access-add-btn');
+  const qaStatusEl = container.querySelector('#quick-access-status');
+
+  function renderQuickAccessList() {
+    qaListEl.innerHTML = '';
+    currentQuickAccessApps.forEach((name, idx) => {
+      const chip = document.createElement('div');
+      chip.className = 'qa-chip';
+      const label = document.createElement('span');
+      label.textContent = name;
+      const removeBtn = document.createElement('span');
+      removeBtn.className = 'qa-remove';
+      removeBtn.textContent = '×';
+      removeBtn.addEventListener('click', () => {
+        currentQuickAccessApps.splice(idx, 1);
+        saveQuickAccess();
+      });
+      chip.appendChild(label);
+      chip.appendChild(removeBtn);
+      qaListEl.appendChild(chip);
+    });
+  }
+
+  async function saveQuickAccess() {
+    renderQuickAccessList();
+    const result = await window.trinityAPI.updateQuickAccess(currentQuickAccessApps);
+    qaStatusEl.textContent = result.ok
+      ? 'Gespeichert — die Shell übernimmt es beim nächsten Start.'
+      : `Fehler beim Speichern: ${result.error}`;
+    qaStatusEl.classList.toggle('error', !result.ok);
+  }
+
+  qaAddBtn.addEventListener('click', () => {
+    const name = qaInputEl.value.trim();
+    if (!name) return;
+    currentQuickAccessApps.push(name);
+    qaInputEl.value = '';
+    saveQuickAccess();
+  });
+  qaInputEl.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') qaAddBtn.click();
+  });
+
+  window.trinityAPI.getBuilderOverview().then((overview) => {
+    if (!overview.ok) {
+      qaStatusEl.textContent = `Konnte settings.json nicht lesen: ${overview.error}`;
+      qaStatusEl.classList.add('error');
+      return;
+    }
+    currentQuickAccessApps = overview.quickAccessApps.slice();
+    renderQuickAccessList();
+  });
 }
 
 window.addEventListener('DOMContentLoaded', async () => {
