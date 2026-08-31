@@ -74,7 +74,7 @@ class TrinityCore:
         # Punkt 4D: proaktives Verhalten. Muss vor BudgetGuard stehen, der
         # optional hineinreicht (Budget-Warnung -> naechster Turn erwaehnt sie).
         self.proactive = ProactiveAgentService()
-        self.budget_guard = BudgetGuard(telegram=self.telegram, proactive=self.proactive)
+        self.budget_guard = BudgetGuard(telegram=self.telegram, proactive=self.proactive, notify=self.notify)
         # Deep Work Modus + Predictive Context (Basis): reine In-Memory/Datei-
         # Buchhaltung, siehe focus_mode.py/routine_service.py.
         self.focus = FocusModeService()
@@ -398,18 +398,28 @@ class TrinityCore:
         self._muted = muted
         logger.info(f"Stumm geschaltet: {muted}")
 
-    def notify(self, title: str, body: str):
-        """Windows-Toast im Electron-Fenster, unabhaengig davon ob das HUD gerade
-        sichtbar ist. Ergaenzt Telegram als zweiten, lokal sichtbaren Kanal
-        (siehe MVP-Plan Abschnitt 2.1 'Benachrichtigung').
+    def notify(self, title: str, body: str, level: str = "info"):
+        """Windows-Toast + In-App-Toast im Electron-Fenster (Trinity Interface
+        Redesign Phase 5), unabhaengig davon ob das HUD gerade sichtbar ist.
+        Ergaenzt Telegram als zweiten, lokal sichtbaren Kanal (siehe MVP-Plan
+        Abschnitt 2.1 'Benachrichtigung').
+
+        `level`: 'info'|'warning'|'critical'|'ok' — steuert nur die Optik der
+        In-App-Toast-Karte (Randfarbe/Icon, siehe app.js showToast()), keine
+        Verhaltensaenderung. Default 'info' fuer alle bisherigen Aufrufstellen
+        (Self-Optimize-Vorschlag, Kosten-Report) — beide bleiben unveraendert
+        rein informativ. BudgetGuard ruft zusaetzlich mit 'warning'/'critical'
+        auf (siehe budget_guard.py _send_warning()).
 
         Deep Work Modus: waehrend Fokus.is_active gepuffert statt sofort
-        angezeigt (siehe focus_mode.py) — einziger Aufrufpunkt fuer Toasts
-        (Self-Optimize-Vorschlaege, Kosten-Report), daher reicht diese eine
-        Weiche fuer die komplette "Benachrichtigungen puffern"-Anforderung."""
+        angezeigt (siehe focus_mode.py) — einziger Aufrufpunkt fuer Toasts,
+        daher reicht diese eine Weiche fuer die komplette "Benachrichtigungen
+        puffern"-Anforderung. Level geht beim Puffern bewusst verloren (die
+        gepufferte Zusammenfassung landet ohnehin als normales Panel, nicht
+        als Toast, siehe handle_user_text/_build_focus_summary)."""
         if self.focus.buffer_notice(title, body):
             return
-        self.broadcast({"type": "notify", "title": title, "body": body})
+        self.broadcast({"type": "notify", "title": title, "body": body, "level": level})
 
     @staticmethod
     def _build_focus_summary(base_response: str, duration_minutes: float, buffered: list) -> str:

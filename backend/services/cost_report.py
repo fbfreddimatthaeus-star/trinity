@@ -116,6 +116,7 @@ class CostReportService:
                 "Wochenreport",
                 f"{report['local_share_pct']:.0f}% lokal beantwortet, "
                 f"{report['saved_eur']:.2f} € gespart.",
+                level="info",
             )
 
     def register_weekly_job(self, scheduler):

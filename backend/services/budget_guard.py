@@ -20,7 +20,7 @@ STATE_PATH = get_root_dir() / "logs" / "budget_state.json"
 
 
 class BudgetGuard:
-    def __init__(self, telegram=None, proactive=None):
+    def __init__(self, telegram=None, proactive=None, notify=None):
         settings = load_settings()
         cfg = settings.get("budget", {})
         self._max_daily_eur = cfg.get("max_daily_cost_eur", 1.5)
@@ -30,6 +30,11 @@ class BudgetGuard:
         # kurz erwaehnen, nicht nur per Telegram. Optional (None = nur Telegram
         # wie bisher, kein Verhaltensunterschied ohne ProactiveAgentService).
         self.proactive = proactive
+        # Trinity Interface Redesign Phase 5: optionaler In-App-Toast-Kanal
+        # (TrinityCore.notify) zusaetzlich zu Telegram/proactive — die einzige
+        # Stelle im Backend, die 'warning'/'critical' statt nur 'info' ausloest
+        # (siehe _send_warning()). None = kein Verhaltensunterschied.
+        self.notify = notify
 
     @property
     def max_daily_eur(self) -> float:
@@ -85,7 +90,8 @@ class BudgetGuard:
                 )
                 self._send_warning(
                     f"Tagesbudget erreicht ({spend:.2f} € von {self._max_daily_eur:.2f} €). "
-                    "Claude ist fuer heute gesperrt, ich antworte nur noch lokal."
+                    "Claude ist fuer heute gesperrt, ich antworte nur noch lokal.",
+                    level="critical",
                 )
                 log_event("budget_guard", f"Tagesbudget erreicht ({spend:.2f}€/{self._max_daily_eur:.2f}€)")
                 state["last_full_stop_date"] = today_str
@@ -95,7 +101,8 @@ class BudgetGuard:
         if pct >= self._warn_pct and state.get("last_warned_date") != today_str:
             logger.warning(f"Tagesbudget zu {pct:.0f}% ausgeschoepft ({spend:.2f}€ / {self._max_daily_eur:.2f}€).")
             self._send_warning(
-                f"Tagesbudget zu {pct:.0f}% ausgeschoepft ({spend:.2f} € von {self._max_daily_eur:.2f} €)."
+                f"Tagesbudget zu {pct:.0f}% ausgeschoepft ({spend:.2f} € von {self._max_daily_eur:.2f} €).",
+                level="warning",
             )
             log_event("budget_guard", f"{pct:.0f}% des Tagesbudgets ausgeschoepft")
             state["last_warned_date"] = today_str
@@ -103,11 +110,17 @@ class BudgetGuard:
 
         return True
 
-    def _send_warning(self, text: str):
+    def _send_warning(self, text: str, level: str = "warning"):
         if self.telegram and self.telegram.configured and self.telegram.chat_id:
             self.telegram.send_message(f"Budget-Warnung: {text}")
         if self.proactive:
             self.proactive.note_budget_warning(text)
+        # Trinity Interface Redesign Phase 5: einzige Stelle im Backend, die
+        # einen In-App-Toast mit 'warning'/'critical' statt 'info' ausloest —
+        # ein echter, testbarer Trigger fuer die beiden dringenden Stufen statt
+        # sie nur ueber synthetische Testnachrichten zu erreichen.
+        if self.notify:
+            self.notify("Budget-Warnung", text, level=level)
 
 
 if __name__ == "__main__":

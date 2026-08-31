@@ -114,7 +114,7 @@ class SelfOptimizeService:
             logger.info("Telegram nicht verfuegbar — Vorschlag nur in optimize_queue.json abgelegt.")
 
         if notify:
-            notify("Self-Optimize Vorschlag", suggestion_text[:200])
+            notify("Self-Optimize Vorschlag", suggestion_text[:200], level="info")
         if proactive:
             # Punkt 4D: Trinity erwaehnt den Vorschlag zusaetzlich beim ersten
             # echten Kontakt (z.B. morgens), nicht nur per Telegram/Toast.
