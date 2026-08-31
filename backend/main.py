@@ -37,6 +37,7 @@ from backend.services.proactive_agent import ProactiveAgentService
 from backend.services.focus_mode import FocusModeService
 from backend.services.routine_service import RoutineService
 from backend.services.hand_tracking import HandTrackingService
+from backend.services.graph_state_service import GraphStateService
 from backend.agents.orchestrator import Orchestrator
 from backend.agents.email_agent import EmailAgent
 from backend.agents.briefing_agent import BriefingAgent
@@ -115,6 +116,20 @@ class TrinityCore:
             stt=self.stt,
             routine=self.routine,
         )
+
+        # Trinity Interface Redesign Phase 3: Live-Node-Graph fuer den Builder-
+        # Modus. Liest nur (siehe graph_state_service.py Docstring), braucht
+        # daher die fertig aufgebaute TrinityCore-Instanz erst am Ende von
+        # __init__, nicht einzelne Services vorher.
+        self.graph_state = GraphStateService(self)
+        # Steuert die Broadcast-Kadenz (siehe start_graph_broadcast_thread):
+        # schneller waehrend jemand tatsaechlich im Builder-Modus zuschaut.
+        self._builder_mode_active = False
+        # Weckt den schlafenden Broadcast-Thread sofort auf, wenn der Renderer
+        # gerade erst in den Builder-Modus gewechselt ist — sonst koennte der
+        # Thread noch bis zu 60s (die "ambiente" Kadenz) in seinem alten Sleep
+        # haengen, bevor die erste wirklich frische Aktualisierung kommt.
+        self._graph_broadcast_wake = threading.Event()
 
         self._stop_background = False
         self._muted = False
@@ -584,6 +599,41 @@ class TrinityCore:
         thread.start()
         return thread
 
+    def set_builder_mode_active(self, active: bool):
+        """Renderer meldet einmalig beim Betreten/Verlassen des Builder-Modus
+        (WS 'builder_mode'), damit start_graph_broadcast_thread schneller
+        senden kann waehrend jemand den Graphen tatsaechlich anschaut. Weckt
+        den Broadcast-Thread beim Aktivieren sofort auf (siehe
+        _graph_broadcast_wake) statt bis zu 60s im alten Sleep-Intervall
+        haengenzubleiben — sonst saehe der Nutzer den Graphen erst mit
+        spuerbarer Verzoegerung nach dem Umschalten."""
+        self._builder_mode_active = active
+        if active:
+            self._graph_broadcast_wake.set()
+
+    def start_graph_broadcast_thread(self):
+        """Trinity Interface Redesign Phase 3: broadcastet periodisch den
+        Live-Node-Graph fuer den Builder-Modus (siehe graph_state_service.py).
+        Kadenz haengt von _builder_mode_active ab: alle 12s waehrend der
+        Builder-Modus offen ist (fuehlt sich 'live' an), sonst alle 60s (haelt
+        die Voice-Mode-Statuspunkte ONLINE/OBSIDIAN/LLM einigermassen frisch,
+        ohne bei niemandem hinschauen unnoetig oft Ollama/den Vault abzufragen).
+        Erster Broadcast sofort beim Start, gleiches Muster wie
+        start_health_check_thread. wait() statt sleep(): set_builder_mode_active
+        kann den Thread vorzeitig aufwecken, sobald der Renderer in den
+        Builder-Modus wechselt, statt den alten 60s-Sleep zu Ende laufen zu
+        lassen."""
+        def run():
+            while not self._stop_background:
+                snapshot = self.graph_state.snapshot()
+                self.broadcast(snapshot)
+                self._graph_broadcast_wake.wait(timeout=12 if self._builder_mode_active else 60)
+                self._graph_broadcast_wake.clear()
+
+        thread = threading.Thread(target=run, daemon=True, name="graph-broadcast")
+        thread.start()
+        return thread
+
     def start_telegram_thread(self):
         if not self.telegram.configured:
             logger.info("Telegram-Listener nicht gestartet: kein Bot-Token konfiguriert.")
@@ -651,6 +701,10 @@ async def ws_handler(ws, core: TrinityCore):
                 await ws.send(json.dumps({"type": "pong"}))
             elif msg_type == "mute":
                 core.set_muted(bool(msg.get("muted", False)))
+            elif msg_type == "builder_mode":
+                # Trinity Interface Redesign Phase 3: Renderer betritt/verlaesst
+                # den Builder-Modus -> Graph-Broadcast-Kadenz anpassen.
+                core.set_builder_mode_active(bool(msg.get("active", False)))
     finally:
         core.unregister(ws)
         logger.info("Electron-Client getrennt.")
@@ -689,6 +743,7 @@ async def main_async():
     core.start_proactive_nudge_thread()
     core.start_routine_hint_thread()
     core.start_health_check_thread()
+    core.start_graph_broadcast_thread()
     core.warmup_local_llm()
 
     async def handler(ws):

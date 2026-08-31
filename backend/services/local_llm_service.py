@@ -48,6 +48,13 @@ class LocalLLMService:
     def enabled(self) -> bool:
         return self._enabled
 
+    @property
+    def base_url(self) -> str:
+        """Fuer graph_state_service.py (Builder-Modus) — der /api/tags-Check
+        fuer die lokalen Modell-Nodes braucht die Ollama-Basis-URL, ohne auf
+        _base_url direkt zugreifen zu muessen."""
+        return self._base_url
+
     def is_reachable(self) -> bool:
         try:
             resp = requests.get(f"{self._base_url}/api/tags", timeout=5)

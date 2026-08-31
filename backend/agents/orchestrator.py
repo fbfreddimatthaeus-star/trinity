@@ -16,8 +16,17 @@ from urllib.parse import urlparse, parse_qs
 import requests
 
 from backend.services.logger import get_logger
+from backend.services.graph_state_service import log_event
 
 logger = get_logger("orchestrator")
+
+# Intent -> Node-Id im Builder-Graphen (graph_state_service.py), fuer die
+# Live-Log-Anzeige im Node-Inspektor. Nicht jeder Intent hat einen eigenen
+# Node (z.B. 'chat'/'remember' laufen ueber den Orchestrator selbst).
+_INTENT_LOG_NODE = {
+    "email": "email_agent", "briefing": "briefing_agent",
+    "windows": "windows_agent", "code": "model_router",
+}
 
 EMAIL_KEYWORDS = re.compile(
     r"\b(e-?mail|mails?|posteingang|inbox)\b", re.IGNORECASE
@@ -218,6 +227,7 @@ class Orchestrator:
 
         intent = self.classify_intent(user_text)
         logger.info(f"Intent klassifiziert: '{intent}' fuer Eingabe: {user_text!r}")
+        log_event(_INTENT_LOG_NODE.get(intent, "orchestrator"), f"Intent '{intent}' geroutet")
 
         if self.routine:
             # Predictive Context (Basis): rein additives Logging, beeinflusst

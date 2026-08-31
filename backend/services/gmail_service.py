@@ -20,6 +20,7 @@ from typing import List, Optional
 
 from .config import load_settings, get_root_dir
 from .logger import get_logger
+from .graph_state_service import log_event
 
 logger = get_logger("gmail_service")
 
@@ -116,6 +117,7 @@ class GmailService:
             return messages
         except Exception as e:
             logger.error(f"Konnte Nachrichten nicht lesen: {e}")
+            log_event("gmail_service", f"Fehler beim Lesen: {e}")
             return []
 
     def create_draft(self, to: str, subject: str, body: str, thread_id: Optional[str] = None) -> Optional[str]:

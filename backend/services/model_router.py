@@ -28,6 +28,7 @@ from typing import Optional
 from .llm_service import LLMService
 from .local_llm_service import LocalLLMService, LocalLLMError
 from .logger import get_logger
+from .graph_state_service import log_event
 
 logger = get_logger("model_router")
 
@@ -76,6 +77,7 @@ class ModelRouter:
             )
         except LocalLLMError as e:
             logger.warning(f"Lokales Modell nicht erreichbar/zu langsam ({e}) — eskaliere an Claude.")
+            log_event("model_router", "Eskalation an Claude (lokal fehlgeschlagen)")
             return self._ask_claude(prompt, system, max_tokens, model)
 
         logger.info(f"Lokal beantwortet ({target_model or 'Standard-Modell'}, kein Claude-Aufruf noetig).")

@@ -12,6 +12,7 @@ from pathlib import Path
 from . import token_log
 from .config import load_settings, get_root_dir
 from .logger import get_logger
+from .graph_state_service import log_event
 
 logger = get_logger("budget_guard")
 
@@ -29,6 +30,12 @@ class BudgetGuard:
         # kurz erwaehnen, nicht nur per Telegram. Optional (None = nur Telegram
         # wie bisher, kein Verhaltensunterschied ohne ProactiveAgentService).
         self.proactive = proactive
+
+    @property
+    def max_daily_eur(self) -> float:
+        """Fuer graph_state_service.py (Builder-Modus) — Budget-Node zeigt
+        Ausgabe/Limit an, ohne auf _max_daily_eur direkt zugreifen zu muessen."""
+        return self._max_daily_eur
 
     @staticmethod
     def _midnight_today_timestamp() -> float:
@@ -80,6 +87,7 @@ class BudgetGuard:
                     f"Tagesbudget erreicht ({spend:.2f} € von {self._max_daily_eur:.2f} €). "
                     "Claude ist fuer heute gesperrt, ich antworte nur noch lokal."
                 )
+                log_event("budget_guard", f"Tagesbudget erreicht ({spend:.2f}€/{self._max_daily_eur:.2f}€)")
                 state["last_full_stop_date"] = today_str
                 self._save_state(state)
             return False
@@ -89,6 +97,7 @@ class BudgetGuard:
             self._send_warning(
                 f"Tagesbudget zu {pct:.0f}% ausgeschoepft ({spend:.2f} € von {self._max_daily_eur:.2f} €)."
             )
+            log_event("budget_guard", f"{pct:.0f}% des Tagesbudgets ausgeschoepft")
             state["last_warned_date"] = today_str
             self._save_state(state)
 

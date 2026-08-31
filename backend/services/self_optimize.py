@@ -12,6 +12,7 @@ from typing import Optional
 
 from .config import load_settings, get_root_dir
 from .logger import get_logger
+from .graph_state_service import log_event
 
 logger = get_logger("self_optimize")
 
@@ -99,6 +100,7 @@ class SelfOptimizeService:
         )
         self._save_queue(queue)
         logger.info(f"Vorschlag {suggestion_id} in memory/optimize_queue.json abgelegt (status=pending).")
+        log_event("self_optimize", "Neuer Verbesserungsvorschlag in der Warteschlange")
 
         if telegram and telegram.configured and telegram.chat_id:
             telegram.send_message_with_buttons(

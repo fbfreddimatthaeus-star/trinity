@@ -116,6 +116,12 @@ class MemoryService:
         self._file_lock = threading.Lock()
         self._ensure_vault()
 
+    @property
+    def vault_path(self) -> Path:
+        """Fuer graph_state_service.py (Builder-Modus) — Vault-Node zeigt Pfad/
+        Erreichbarkeit an, ohne auf _vault_path direkt zugreifen zu muessen."""
+        return self._vault_path
+
     def _ensure_vault(self):
         try:
             self._vault_path.mkdir(parents=True, exist_ok=True)

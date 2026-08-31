@@ -34,6 +34,12 @@ class AlpacaService:
             logger.warning("alpaca.enabled=true, aber key_id/secret_key fehlen — Feature bleibt inaktiv.")
             self.enabled = False
 
+        # Fuer graph_state_service.py (Builder-Modus, Trinity Interface Redesign
+        # Phase 3): Ergebnis des letzten Polls cachen, statt fuer den Node-Status
+        # zusaetzlich zum ohnehin laufenden start_alpaca_polling_thread erneut
+        # abzufragen. None = noch kein Poll gelaufen (z.B. direkt nach Start).
+        self.last_poll_ok: Optional[bool] = None
+
     def _headers(self) -> dict:
         return {
             "APCA-API-KEY-ID": self._key_id,
@@ -66,6 +72,7 @@ class AlpacaService:
             day_change = equity - last_equity
             day_change_pct = (day_change / last_equity * 100) if last_equity else 0.0
 
+            self.last_poll_ok = True
             return {
                 "provider": "alpaca",
                 "market": "open" if market_open else "closed",
@@ -86,6 +93,7 @@ class AlpacaService:
             }
         except Exception as e:
             logger.warning(f"Alpaca-Abfrage fehlgeschlagen: {e}")
+            self.last_poll_ok = False
             return None
 
 
