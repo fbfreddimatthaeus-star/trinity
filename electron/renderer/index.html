@@ -7,80 +7,111 @@
   <link rel="stylesheet" href="styles.css" />
 </head>
 <body>
-  <div id="app-shell">
-    <div id="main-column">
-      <div id="hud">
-        <canvas id="waveform" width="420" height="120"></canvas>
-        <div id="status-text">TRINITY</div>
-        <div id="response-text"></div>
+  <div id="app-root">
+
+    <!-- ============================= VOICE MODE ============================= -->
+    <div id="mode-voice" class="mode active">
+      <div id="voice-wordmark">T.R.I.N.I.T.Y</div>
+      <div id="voice-clock">--:--</div>
+
+      <div id="voice-stage">
+        <canvas id="waveform"></canvas>
+        <div id="status-text">STANDBY</div>
       </div>
-      <div id="panel">
-        <div id="panel-title"></div>
-        <div id="panel-fields"></div>
+
+      <div id="status-dots">
+        <div class="status-dot-row" id="dot-online"><span class="dot"></span>ONLINE</div>
+        <div class="status-dot-row" id="dot-obsidian"><span class="dot"></span>OBSIDIAN</div>
+        <div class="status-dot-row" id="dot-llm"><span class="dot"></span>LLM</div>
+      </div>
+
+      <button id="btn-to-builder" class="ghost-btn corner-btn corner-btn-left">BUILDER MODE →</button>
+      <button id="btn-open-overlay" class="ghost-btn corner-btn corner-btn-left-2 hidden">INFO PANEL</button>
+
+      <!-- Info-Panel und Projektion teilen sich dieses rechte Overlay,
+           gegenseitig exklusiv (siehe app.js openInfoPanel()/openProjection()). -->
+      <div id="voice-overlay">
+        <span class="corner-bracket corner-tl-h"></span><span class="corner-bracket corner-tl-v"></span>
+        <span class="corner-bracket corner-bl-h"></span><span class="corner-bracket corner-bl-v"></span>
+
+        <div id="info-panel-content" class="overlay-content">
+          <div class="overlay-header">
+            <div id="panel-title" class="overlay-title"></div>
+          </div>
+          <div id="panel-fields"></div>
+          <div id="panel-chart" class="hidden">
+            <div class="chart-label">TOKEN-VERBRAUCH / 7 TAGE</div>
+            <div id="panel-chart-bars" class="chart-bars"></div>
+          </div>
+          <div class="overlay-footer">
+            <button id="btn-close-panel" class="ghost-btn">SCHLIESSEN</button>
+          </div>
+        </div>
+
+        <div id="projection-content" class="overlay-content">
+          <div class="overlay-header">
+            <div class="overlay-title">PROJEKTION</div>
+            <div id="projection-status-text" class="overlay-subtitle"></div>
+          </div>
+          <div id="projection-body">
+            <!-- Sicherheit: nodeintegration/contextIsolation der Guest-Seite
+                 getrennt von Trinitys eigenem Renderer konfiguriert — kein
+                 Zugriff auf Trinity-Interna aus der projizierten Seite heraus. -->
+            <webview
+              id="projection-webview"
+              class="projection-media hidden"
+              webpreferences="contextIsolation=yes, nodeIntegration=no"
+              allowpopups="false"
+            ></webview>
+            <img id="projection-image" class="projection-media hidden" alt="Projiziertes Bild" />
+            <video id="projection-video" class="projection-media hidden" controls></video>
+            <div id="projection-empty">Kein Inhalt projiziert.<br />Sag z.B. "Zeig mir &lt;URL&gt;".</div>
+          </div>
+        </div>
       </div>
     </div>
 
-    <!-- Punkt 2/3 (2026-08-30): Builder + Projektion als Seiten-Panel im
-         Hauptfenster (kein eigenes Fenster mehr). Nur eines von beiden ist
-         gleichzeitig sichtbar, siehe app.js openSidePanel(). -->
-    <div id="side-panel">
-      <div id="builder-content" class="side-content">
-        <div class="side-header">
-          <div class="side-title">TRINITY BUILDER</div>
-          <div class="side-hint">Schließt automatisch nach 60s Inaktivität</div>
+    <!-- ============================ BUILDER MODE ============================ -->
+    <div id="mode-builder" class="mode">
+      <div id="builder-topbar">
+        <div class="overlay-title">T.R.I.N.I.T.Y — BUILDER</div>
+        <div id="builder-search-wrap">
+          <span class="search-dot"></span>
+          <input id="builder-search" type="text" placeholder="Nodes suchen…" autocomplete="off" />
         </div>
+        <button id="btn-to-voice" class="ghost-btn">← VOICE MODE</button>
+      </div>
 
-        <div class="builder-section">
-          <div class="section-title">Quick-Access-Leiste (Shell)</div>
-          <div id="quick-access-list"></div>
-          <div id="quick-access-add">
-            <input id="quick-access-input" type="text" placeholder="App-Name hinzufügen..." maxlength="40" />
-            <button id="quick-access-add-btn">+</button>
+      <div id="builder-body">
+        <div id="builder-library"></div>
+
+        <div id="builder-canvas-wrap">
+          <div id="builder-disconnected">Nicht verbunden — Backend nicht erreichbar.</div>
+          <div id="builder-canvas">
+            <svg id="builder-edges"></svg>
+            <div id="builder-nodes"></div>
           </div>
-          <div id="quick-access-status"></div>
+          <div id="builder-legend"></div>
         </div>
 
-        <div class="builder-section">
-          <div class="section-title">Routing-Regeln</div>
-          <div id="routing-info" class="info-grid"></div>
-        </div>
-
-        <div class="builder-section">
-          <div class="section-title">Obsidian Vault</div>
-          <div id="vault-info" class="info-grid"></div>
-        </div>
-
-        <div class="builder-section">
-          <div class="section-title">Stimme</div>
-          <div id="voice-info" class="info-grid"></div>
-          <div class="section-hint">
-            Ändern: eigene .onnx-Datei nach assets/voices/ legen, Pfad unter
-            "tts.voice_file" in settings.json eintragen, Backend neu starten.
-          </div>
+        <div id="builder-inspector">
+          <span class="corner-bracket corner-tl-h"></span><span class="corner-bracket corner-tl-v"></span>
+          <div id="inspector-empty">NODE AUSWÄHLEN</div>
+          <div id="inspector-content" class="hidden"></div>
         </div>
       </div>
 
-      <div id="projection-content" class="side-content">
-        <div class="side-header">
-          <div class="side-title">PROJEKTION</div>
-          <div id="projection-status-text" class="side-hint"></div>
-        </div>
-        <div id="projection-body">
-          <!-- Sicherheit: nodeintegration/contextIsolation der Guest-Seite
-               getrennt von Trinitys eigenem Renderer konfiguriert — kein
-               Zugriff auf Trinity-Interna aus der projizierten Seite heraus. -->
-          <webview
-            id="projection-webview"
-            class="projection-media hidden"
-            webpreferences="contextIsolation=yes, nodeIntegration=no"
-            allowpopups="false"
-          ></webview>
-          <img id="projection-image" class="projection-media hidden" alt="Projiziertes Bild" />
-          <video id="projection-video" class="projection-media hidden" controls></video>
-          <div id="projection-empty">Kein Inhalt projiziert.<br />Sag z.B. "Zeig mir &lt;URL&gt;".</div>
-        </div>
+      <div id="builder-statusbar">
+        <div id="builder-stats"></div>
       </div>
     </div>
+
+    <!-- ================================ TOASTS ================================ -->
+    <div id="toast-stack"></div>
+
+    <!-- ============================ MODE-TRANSITION ============================ -->
+    <div id="mode-flash"></div>
+    <div id="scanlines"></div>
   </div>
   <script src="app.js"></script>
 </body>

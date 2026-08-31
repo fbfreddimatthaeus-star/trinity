@@ -1,21 +1,117 @@
-// TRINITY — Renderer: Waveform-Animation + WebSocket-Client zum Python-Backend.
-// Default: nur Waveform sichtbar. State: idle (ruhiger Puls, cyan gedaempft),
-// listening (cyan, aktiv), speaking (weiss, aktiv).
+// TRINITY — Renderer: Waveform, WebSocket-Client, Voice/Builder-Moduswechsel.
 //
-// Punkt 2/3 (2026-08-30): Builder und Projektion sind Seiten-Panels im
-// selben Fenster (kein eigenes Builder-Fenster mehr) — sidePanelState haelt
-// fest, welches der beiden (falls ueberhaupt eines) gerade offen ist.
+// Redesign (2026-08-31, "Trinity Ui-Komponenten"): zwei Vollbild-Modi
+// (Voice/Builder) im selben, konstant grossen Fenster statt der vorherigen
+// kleinen HUD-Karte + nativ groessenveraenderndem Seiten-Panel. main.js
+// aendert die Fenstergroesse nicht mehr — der komplette Moduswechsel läuft
+// hier per CSS-Klassen + der Collapse->Flash->Expand-Animation.
+//
+// Phase 1 (dieser Commit): Fenster/Modus-Grundgeruest + Uebergangs-Animation
+// + Projektion 1:1 portiert + Toast-Grundgeruest. Die Builder-Node-Graph-
+// Inhalte (Phase 3/4) und die volle Waveform-/Info-Panel-Retusche (Phase 2)
+// folgen in separaten Commits — Builder-Modus zeigt bis dahin bewusst nur
+// das leere Geruest ("nicht verbunden"), keine erfundenen Platzhalterdaten.
 
 const canvas = document.getElementById('waveform');
 const ctx = canvas.getContext('2d');
 const statusText = document.getElementById('status-text');
-const responseText = document.getElementById('response-text');
-const panelEl = document.getElementById('panel');
+
+// --- Modus-Wechsel (Voice/Builder) ------------------------------------------
+
+const modeVoiceEl = document.getElementById('mode-voice');
+const modeBuilderEl = document.getElementById('mode-builder');
+const modeFlashEl = document.getElementById('mode-flash');
+
+let currentMode = 'voice'; // 'voice' | 'builder'
+let transitioning = false;
+
+function switchMode(target) {
+  if (transitioning) return;
+  const next = target || (currentMode === 'voice' ? 'builder' : 'voice');
+  if (next === currentMode) return;
+  transitioning = true;
+
+  const fromEl = currentMode === 'voice' ? modeVoiceEl : modeBuilderEl;
+  const toEl = next === 'voice' ? modeVoiceEl : modeBuilderEl;
+
+  fromEl.classList.add('collapsing');
+
+  setTimeout(() => {
+    fromEl.classList.remove('active', 'collapsing');
+    modeFlashEl.classList.add('flashing');
+
+    toEl.classList.add('active', 'expanding');
+    currentMode = next;
+
+    setTimeout(() => modeFlashEl.classList.remove('flashing'), 150);
+    setTimeout(() => {
+      toEl.classList.remove('expanding');
+      transitioning = false;
+    }, 350);
+  }, 300);
+}
+
+document.getElementById('btn-to-builder').addEventListener('click', () => switchMode('builder'));
+document.getElementById('btn-to-voice').addEventListener('click', () => switchMode('voice'));
+
+function toggleMode() {
+  switchMode(currentMode === 'voice' ? 'builder' : 'voice');
+}
+
+// --- Uhr ----------------------------------------------------------------------
+
+const clockEl = document.getElementById('voice-clock');
+function updateClock() {
+  const now = new Date();
+  clockEl.textContent = now.toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' });
+}
+updateClock();
+setInterval(updateClock, 15000);
+
+// --- Status-Punkte (ONLINE echt ab Phase 1, OBSIDIAN/LLM folgen mit
+// graph_state in Phase 3 — bis dahin bewusst aus statt erfunden aktiv) -------
+
+const dotOnlineEl = document.getElementById('dot-online');
+const dotObsidianEl = document.getElementById('dot-obsidian');
+const dotLlmEl = document.getElementById('dot-llm');
+
+function setDot(el, on) {
+  el.classList.toggle('on', !!on);
+}
+
+// --- Info-Panel / Projektion — rechtes Overlay in Voice Mode ------------------
+
+const voiceOverlayContainerEl = document.getElementById('mode-voice');
+const infoPanelContentEl = document.getElementById('info-panel-content');
+const projectionContentEl = document.getElementById('projection-content');
+const btnOpenOverlayEl = document.getElementById('btn-open-overlay');
+const btnClosePanelEl = document.getElementById('btn-close-panel');
+
 const panelTitleEl = document.getElementById('panel-title');
 const panelFieldsEl = document.getElementById('panel-fields');
+const panelChartEl = document.getElementById('panel-chart');
+const panelChartBarsEl = document.getElementById('panel-chart-bars');
 
+let overlayState = 'none'; // 'none' | 'info' | 'projection'
 let panelCloseTimer = null;
 const PANEL_AUTO_CLOSE_MS = 12000;
+
+function openOverlay(which) {
+  overlayState = which;
+  voiceOverlayContainerEl.classList.add('overlay-open');
+  infoPanelContentEl.classList.toggle('active', which === 'info');
+  projectionContentEl.classList.toggle('active', which === 'projection');
+  btnOpenOverlayEl.classList.add('hidden');
+}
+
+function closeOverlay() {
+  overlayState = 'none';
+  voiceOverlayContainerEl.classList.remove('overlay-open');
+  infoPanelContentEl.classList.remove('active');
+  projectionContentEl.classList.remove('active');
+  btnOpenOverlayEl.classList.remove('hidden');
+  clearTimeout(panelCloseTimer);
+}
 
 function showPanel(data) {
   if (!data) return;
@@ -34,186 +130,41 @@ function showPanel(data) {
     row.appendChild(v);
     panelFieldsEl.appendChild(row);
   });
-  panelEl.classList.add('open');
 
-  clearTimeout(panelCloseTimer);
-  panelCloseTimer = setTimeout(() => panelEl.classList.remove('open'), PANEL_AUTO_CLOSE_MS);
-}
-
-function hidePanel() {
-  clearTimeout(panelCloseTimer);
-  panelEl.classList.remove('open');
-}
-
-// --- Seiten-Panel: Builder + Projektion (Punkt 2/3) -------------------------
-
-const sidePanelEl = document.getElementById('side-panel');
-const builderContentEl = document.getElementById('builder-content');
-const projectionContentEl = document.getElementById('projection-content');
-
-let sidePanelState = 'none'; // 'none' | 'builder' | 'project'
-
-function openBuilderPanel() {
-  sidePanelState = 'builder';
-  sidePanelEl.classList.add('open');
-  builderContentEl.classList.add('active');
-  projectionContentEl.classList.remove('active');
-  window.trinityAPI.expandSidePanel('builder');
-  loadBuilderOverview();
-}
-
-function closeBuilderPanel() {
-  if (sidePanelState !== 'builder') return;
-  sidePanelState = 'none';
-  sidePanelEl.classList.remove('open');
-  builderContentEl.classList.remove('active');
-  window.trinityAPI.collapseSidePanel();
-}
-
-function toggleBuilderPanel() {
-  if (sidePanelState === 'builder') {
-    closeBuilderPanel();
-  } else {
-    openBuilderPanel();
-  }
-}
-
-function openProjectPanel(data) {
-  sidePanelState = 'project';
-  sidePanelEl.classList.add('open');
-  projectionContentEl.classList.add('active');
-  builderContentEl.classList.remove('active');
-  window.trinityAPI.expandSidePanel('project');
-  renderProjection(data);
-}
-
-function closeProjectPanel() {
-  sidePanelState = 'none';
-  sidePanelEl.classList.remove('open');
-  projectionContentEl.classList.remove('active');
-  window.trinityAPI.collapseSidePanel();
-  clearProjection();
-}
-
-// --- Builder-Inhalt (Quick-Access/Routing/Vault/Stimme) ---------------------
-// Portiert aus dem vorherigen eigenstaendigen Builder-Fenster (builder.js).
-
-const qaListEl = document.getElementById('quick-access-list');
-const qaInputEl = document.getElementById('quick-access-input');
-const qaAddBtn = document.getElementById('quick-access-add-btn');
-const qaStatusEl = document.getElementById('quick-access-status');
-const routingInfoEl = document.getElementById('routing-info');
-const vaultInfoEl = document.getElementById('vault-info');
-const voiceInfoEl = document.getElementById('voice-info');
-
-let currentQuickAccessApps = [];
-
-// Haelt das 60s-Auto-Close-Fenster im Main-Prozess am Leben, solange der
-// Nutzer tatsaechlich mit dem Builder-Panel interagiert (throttled, kein IPC-Spam).
-let lastActivityPing = 0;
-function reportActivity() {
-  if (sidePanelState !== 'builder') return;
-  const now = Date.now();
-  if (now - lastActivityPing > 4000) {
-    lastActivityPing = now;
-    window.trinityAPI.reportActivity();
-  }
-}
-['mousemove', 'mousedown', 'keydown'].forEach((evt) => {
-  window.addEventListener(evt, reportActivity);
-});
-
-function renderInfoGrid(el, rows) {
-  el.innerHTML = '';
-  rows.forEach(([key, value]) => {
-    const row = document.createElement('div');
-    row.className = 'info-row';
-    const k = document.createElement('span');
-    k.className = 'info-key';
-    k.textContent = key;
-    const v = document.createElement('span');
-    v.className = 'info-value';
-    v.textContent = value;
-    row.appendChild(k);
-    row.appendChild(v);
-    el.appendChild(row);
-  });
-}
-
-function renderQuickAccessList() {
-  qaListEl.innerHTML = '';
-  currentQuickAccessApps.forEach((name, idx) => {
-    const chip = document.createElement('div');
-    chip.className = 'qa-chip';
-
-    const label = document.createElement('span');
-    label.textContent = name;
-
-    const removeBtn = document.createElement('span');
-    removeBtn.className = 'qa-remove';
-    removeBtn.textContent = '×';
-    removeBtn.addEventListener('click', () => {
-      currentQuickAccessApps.splice(idx, 1);
-      saveQuickAccess();
+  // Optionaler 'chart'-Zusatz (Phase 6, Token-Sparkline) — nur gezeichnet wenn
+  // tatsaechlich mitgeschickt, kein erfundener Platzhalter ohne Backend-Daten.
+  if (data.chart && Array.isArray(data.chart.points) && data.chart.points.length) {
+    panelChartBarsEl.innerHTML = '';
+    const max = Math.max(...data.chart.points.map((p) => p.value), 1);
+    const peakIdx = data.chart.points.reduce(
+      (best, p, i, arr) => (p.value > arr[best].value ? i : best), 0,
+    );
+    data.chart.points.forEach((p, i) => {
+      const bar = document.createElement('div');
+      bar.className = 'chart-bar' + (i === peakIdx ? ' peak' : '');
+      bar.style.height = Math.max(2, Math.round((p.value / max) * 100)) + '%';
+      bar.title = `${p.label}: ${p.value}`;
+      panelChartBarsEl.appendChild(bar);
     });
-
-    chip.appendChild(label);
-    chip.appendChild(removeBtn);
-    qaListEl.appendChild(chip);
-  });
-}
-
-async function saveQuickAccess() {
-  renderQuickAccessList();
-  const result = await window.trinityAPI.updateQuickAccess(currentQuickAccessApps);
-  qaStatusEl.textContent = result.ok
-    ? 'Gespeichert — die Shell übernimmt es beim nächsten Start.'
-    : `Fehler beim Speichern: ${result.error}`;
-  qaStatusEl.classList.toggle('error', !result.ok);
-}
-
-qaAddBtn.addEventListener('click', () => {
-  const name = qaInputEl.value.trim();
-  if (!name) return;
-  currentQuickAccessApps.push(name);
-  qaInputEl.value = '';
-  saveQuickAccess();
-});
-
-qaInputEl.addEventListener('keydown', (e) => {
-  if (e.key === 'Enter') qaAddBtn.click();
-});
-
-async function loadBuilderOverview() {
-  const overview = await window.trinityAPI.getBuilderOverview();
-  if (!overview.ok) {
-    qaStatusEl.textContent = `Konnte settings.json nicht lesen: ${overview.error}`;
-    qaStatusEl.classList.add('error');
-    return;
+    panelChartEl.classList.remove('hidden');
+  } else {
+    panelChartEl.classList.add('hidden');
   }
 
-  currentQuickAccessApps = overview.quickAccessApps.slice();
-  renderQuickAccessList();
+  if (currentMode === 'voice') openOverlay('info');
 
-  renderInfoGrid(routingInfoEl, [
-    ['Lokales Modell (Standard)', overview.routing.localModelDefault || '—'],
-    ['Lokales Modell (Fallback)', overview.routing.localModelFallback || '—'],
-    ['Coding-Modell', overview.routing.coderModel || '—'],
-    ['Lokales LLM aktiv', overview.routing.localEnabled ? 'Ja' : 'Nein'],
-    ['Windows-Steuerung aktiv', overview.routing.windowsAgentEnabled ? 'Ja' : 'Nein'],
-    ['Shell aktiv', overview.routing.shellEnabled ? 'Ja' : 'Nein'],
-  ]);
-
-  renderInfoGrid(vaultInfoEl, [
-    ['Vault-Pfad', overview.obsidianVaultPath || '(nicht gesetzt)'],
-  ]);
-
-  renderInfoGrid(voiceInfoEl, [
-    ['Aktuelle Stimmdatei', overview.voiceFile || '(Standardstimme aktiv)'],
-  ]);
+  clearTimeout(panelCloseTimer);
+  panelCloseTimer = setTimeout(() => closeOverlay(), PANEL_AUTO_CLOSE_MS);
 }
 
-// --- Projektions-Inhalt (Webseite/Bild/Video) -------------------------------
+btnOpenOverlayEl.addEventListener('click', () => {
+  if (overlayState === 'none') openOverlay('info');
+});
+btnClosePanelEl.addEventListener('click', () => closeOverlay());
+
+// --- Projektions-Inhalt (Webseite/Bild/Video) — 1:1 aus der vorherigen
+// Seiten-Panel-Implementierung uebernommen, nur der Container hat sich
+// geaendert (jetzt Teil des rechten Overlays statt eines eigenen Panels). ----
 
 const projectionStatusEl = document.getElementById('projection-status-text');
 const projectionEmptyEl = document.getElementById('projection-empty');
@@ -237,9 +188,6 @@ function toYouTubeEmbedUrl(src) {
 }
 
 function toDisplaySrc(src, isWebPage) {
-  // Lokaler Windows-/Unix-Pfad -> file://-URL. Bereits vollstaendige
-  // http(s)-URLs bleiben unveraendert. Eine Domain ohne Protokoll
-  // (z.B. "example.com", nur bei Webseiten relevant) bekommt https:// voran.
   if (/^[a-zA-Z]:[\\/]/.test(src)) {
     return 'file:///' + src.replace(/\\/g, '/');
   }
@@ -276,14 +224,12 @@ function renderProjection(data) {
     projectionVideoEl.classList.remove('hidden');
     projectionVideoEl.play().catch(() => {});
   } else {
-    // 'url' — normale Webseite im Webview (nodeintegration/contextIsolation
-    // der Guest-Seite siehe index.html-Attribute).
     projectionWebviewEl.src = toDisplaySrc(data.src, true);
     projectionWebviewEl.classList.remove('hidden');
   }
 }
 
-function clearProjection() {
+function clearProjectionMedia() {
   hideAllProjectionMedia();
   projectionVideoEl.pause();
   projectionVideoEl.removeAttribute('src');
@@ -293,17 +239,39 @@ function clearProjection() {
   projectionEmptyEl.classList.remove('hidden');
 }
 
+function openProjection(data) {
+  // Projektion ist Teil von Voice Mode (siehe Plan §1.5) — kommt der WS-Befehl
+  // waehrend Builder Mode aktiv ist, erst zurueck zu Voice wechseln, genau wie
+  // es der 'builder'-Befehl schon fuer den umgekehrten Fall tut.
+  if (currentMode !== 'voice') switchMode('voice');
+  openOverlay('projection');
+  renderProjection(data);
+}
+
+function closeProjection() {
+  if (overlayState === 'projection') closeOverlay();
+  clearProjectionMedia();
+}
+
 // --- Waveform + WebSocket ----------------------------------------------------
+// (Bar-Anzahl/Timing werden in Phase 2 auf den Mockup-Look retuscht — hier
+// bewusst nur der bestehende Canvas/rAF-Mechanismus unveraendert weiterverwendet.)
 
 const COLORS = {
   idle: 'rgba(0, 212, 255, 0.35)',
   listening: '#00d4ff',
   speaking: '#ffffff',
 };
+const STATUS_LABELS = {
+  idle: 'STANDBY',
+  listening: 'LISTENING...',
+  speaking: 'SPEAKING...',
+};
 
 let state = 'idle';
 let phase = 0;
 let ws = null;
+let wsConnected = false;
 let reconnectTimer = null;
 let heartbeatInterval = null;
 let heartbeatTimeout = null;
@@ -314,6 +282,7 @@ function resizeCanvas() {
   const rect = canvas.getBoundingClientRect();
   canvas.width = rect.width * window.devicePixelRatio;
   canvas.height = rect.height * window.devicePixelRatio;
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
   ctx.scale(window.devicePixelRatio, window.devicePixelRatio);
 }
 
@@ -347,11 +316,7 @@ function drawWaveform() {
 
 function setState(newState) {
   state = newState;
-  statusText.textContent = {
-    idle: 'TRINITY',
-    listening: 'HÖRT ZU',
-    speaking: 'ANTWORTET',
-  }[newState] || 'TRINITY';
+  statusText.textContent = STATUS_LABELS[newState] || STATUS_LABELS.idle;
 }
 
 function stopHeartbeat() {
@@ -366,9 +331,6 @@ function startHeartbeat() {
   heartbeatInterval = setInterval(() => {
     if (!ws || ws.readyState !== WebSocket.OPEN) return;
     ws.send(JSON.stringify({ type: 'ping' }));
-    // Kommt binnen HEARTBEAT_TIMEOUT_MS kein 'pong', gilt die Verbindung als tot
-    // (kann bei Netzwerkproblemen passieren, ohne dass onclose zuverlaessig feuert) —
-    // erzwungenes Schliessen stoesst darueber den normalen Reconnect an.
     heartbeatTimeout = setTimeout(() => {
       console.warn('Kein Pong vom Backend erhalten, erzwinge Reconnect.');
       ws.close();
@@ -376,11 +338,48 @@ function startHeartbeat() {
   }, HEARTBEAT_INTERVAL_MS);
 }
 
+// --- Toasts --------------------------------------------------------------------
+// Grundgeruest (Phase 1): rendert jede 'notify'-Nachricht als In-App-Karte,
+// zusaetzlich zum bestehenden nativen Windows-Toast (beide bleiben, siehe
+// Plan §5 — nativ ueberlebt ein verstecktes/alt-getabtes Fenster, In-App ist
+// huebscher waehrend Trinity aktiv angeschaut wird). Backend sendet 'level'
+// erst ab Phase 5 (BudgetGuard-Anbindung) — bis dahin faellt jede Nachricht
+// ohne Feld sauber auf 'info' zurueck, kein Fehler.
+const toastStackEl = document.getElementById('toast-stack');
+const TOAST_AUTO_DISMISS_MS = 4000;
+const TOAST_MAX_VISIBLE = 4;
+
+function showToast(title, body, level) {
+  const lvl = ['info', 'warning', 'critical', 'ok'].includes(level) ? level : 'info';
+  const el = document.createElement('div');
+  el.className = `toast level-${lvl}`;
+  el.innerHTML = `
+    <span class="toast-icon"></span>
+    <div class="toast-body">
+      <div class="toast-level">${lvl.toUpperCase()}</div>
+      <div class="toast-message"></div>
+    </div>
+  `;
+  el.querySelector('.toast-message').textContent = body || title || '';
+  toastStackEl.appendChild(el);
+
+  while (toastStackEl.children.length > TOAST_MAX_VISIBLE) {
+    toastStackEl.removeChild(toastStackEl.firstChild);
+  }
+
+  setTimeout(() => {
+    el.classList.add('leaving');
+    setTimeout(() => el.remove(), 300);
+  }, TOAST_AUTO_DISMISS_MS);
+}
+
 function connectWebSocket(port) {
   ws = new WebSocket(`ws://localhost:${port}`);
 
   ws.onopen = () => {
     console.log('Mit Trinity-Backend verbunden.');
+    wsConnected = true;
+    setDot(dotOnlineEl, true);
     clearTimeout(reconnectTimer);
     startHeartbeat();
   };
@@ -398,24 +397,27 @@ function connectWebSocket(port) {
     } else if (msg.type === 'state') {
       setState(msg.state);
       if (msg.state === 'listening') {
-        responseText.textContent = '';
-        hidePanel();
+        closeOverlay();
       }
     } else if (msg.type === 'response') {
-      responseText.textContent = msg.text;
+      // Antworttext wird aktuell nicht mehr dauerhaft im Voice-Screen
+      // eingeblendet (Mockup zeigt nur den Zustand, keinen Fliesstext) —
+      // relevante Antworten erscheinen strukturiert im Info-Panel.
     } else if (msg.type === 'panel') {
       showPanel(msg.data);
     } else if (msg.type === 'builder') {
-      // Punkt 2: Sprachbefehl "Builder öffnen/schließen" -> Seiten-Panel togglen.
-      if (msg.state === 'open') openBuilderPanel();
-      else if (msg.state === 'close') closeBuilderPanel();
+      if (msg.state === 'open' && currentMode !== 'builder') {
+        window.trinityAPI.ensureVisible();
+        switchMode('builder');
+      } else if (msg.state === 'close' && currentMode === 'builder') {
+        switchMode('voice');
+      }
     } else if (msg.type === 'project') {
-      // Punkt 3: Webseite/Bild/Video im Hauptfenster zeigen oder ausblenden.
-      if (msg.action === 'show') openProjectPanel(msg);
-      else if (msg.action === 'clear') closeProjectPanel();
+      window.trinityAPI.ensureVisible();
+      if (msg.action === 'show') openProjection(msg);
+      else if (msg.action === 'clear') closeProjection();
     } else if (msg.type === 'notify') {
-      // Windows-Toast fuer Meldungen ohne Sprachausgabe (z.B. Self-Optimize-
-      // Vorschlag, Wochenreport) — laeuft unabhaengig davon ob das HUD sichtbar ist.
+      showToast(msg.title, msg.body, msg.level);
       try {
         new Notification(msg.title || 'Trinity', { body: msg.body || '' });
       } catch (e) {
@@ -425,6 +427,8 @@ function connectWebSocket(port) {
   };
 
   ws.onclose = () => {
+    wsConnected = false;
+    setDot(dotOnlineEl, false);
     stopHeartbeat();
     reconnectTimer = setTimeout(() => connectWebSocket(port), 2000);
   };
@@ -453,10 +457,8 @@ window.addEventListener('DOMContentLoaded', async () => {
       ws.send(JSON.stringify({ type: 'mute', muted }));
     }
   });
-  // Win+B (Hotkey aus main.js) -> Builder-Panel togglen.
-  window.trinityAPI.onToggleBuilder(() => toggleBuilderPanel());
-  // 60s Inaktivitaet im Builder-Panel -> automatisch schliessen.
-  window.trinityAPI.onSidePanelAutoClose(() => closeBuilderPanel());
+  // Win+Shift+B (Hotkey aus main.js) -> Modus togglen.
+  window.trinityAPI.onToggleBuilder(() => toggleMode());
 });
 
 window.addEventListener('resize', resizeCanvas);

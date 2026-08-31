@@ -8,18 +8,17 @@ contextBridge.exposeInMainWorld('trinityAPI', {
   onActivate: (callback) => ipcRenderer.on('activate', () => callback()),
   onMuteToggle: (callback) => ipcRenderer.on('mute-toggle', (_event, muted) => callback(muted)),
 
-  // Punkt 2/3 (2026-08-30): Builder + Projektion sind Seiten-Panels im
-  // Hauptfenster (kein eigenes Fenster mehr). expandSidePanel/collapseSidePanel
-  // aendern die native Fenstergroesse (kann nur der Main-Prozess), der
-  // Renderer selbst steuert per CSS welches Panel sichtbar ist.
-  expandSidePanel: (panelType) => ipcRenderer.invoke('window:expand-side-panel', panelType),
-  collapseSidePanel: () => ipcRenderer.invoke('window:collapse-side-panel'),
-  onToggleBuilder: (callback) => ipcRenderer.on('side-panel:toggle-builder', () => callback()),
-  onSidePanelAutoClose: (callback) => ipcRenderer.on('side-panel:auto-close', () => callback()),
-  reportActivity: () => ipcRenderer.send('builder:activity'),
+  // Redesign (2026-08-31): Voice/Builder sind zwei Vollbild-Modi im selben,
+  // konstant grossen Fenster (kein natives Groessenaendern mehr — siehe
+  // main.js). onToggleBuilder bleibt als Name (Win+Shift+B toggelt), lauscht
+  // aber auf den neuen 'mode:toggle-builder'-Kanal statt 'side-panel:...'.
+  // ensureVisible holt das Fenster nach vorn, falls ein WS-Sprachbefehl
+  // (Builder/Projektion) kommt waehrend Trinity gerade versteckt ist.
+  onToggleBuilder: (callback) => ipcRenderer.on('mode:toggle-builder', () => callback()),
+  ensureVisible: () => ipcRenderer.send('window:ensure-visible'),
 
-  // Builder-Inhalte (Quick-Access/Routing/Vault/Stimme) — wie zuvor im
-  // eigenstaendigen Builder-Fenster, jetzt vom Hauptfenster aus aufgerufen.
+  // Builder-Inhalte (Quick-Access) — wie zuvor, jetzt im Node-Inspektor der
+  // Shell/WindowsAgent-Node statt in einem eigenen Panel-Abschnitt.
   getBuilderOverview: () => ipcRenderer.invoke('builder:get-overview'),
   updateQuickAccess: (apps) => ipcRenderer.invoke('builder:update-quick-access', apps),
 });

@@ -10,14 +10,6 @@ let mainWindow = null;
 let tray = null;
 let muted = false;
 
-// --- Punkt 2 (2026-08-30): Builder ist ein Panel im Hauptfenster -------------
-// Ersetzt das vorherige eigenstaendige Builder-Fenster (TrinityOS Phase D).
-// Der Hauptprozess kennt den Panel-Zustand nicht selbst — er reicht
-// Win+Shift+B nur als Toggle-Signal an den Renderer durch, der App-Region
-// (Builder vs. Projektion) und Fenstergroesse steuert dieser hier ueber IPC.
-let builderAutoCloseTimer = null;
-const BUILDER_AUTO_CLOSE_MS = 60000; // Panel schliesst sich selbst nach 60s Inaktivitaet
-
 function readAppSettings() {
   // Nur der nicht-geheime 'app'-Block wird gelesen (kein API-Key-Zugriff aus
   // Electron, Architektur-Regel 5 bleibt gewahrt). Fehlt settings.json (z.B.
@@ -30,30 +22,31 @@ function readAppSettings() {
   }
 }
 
-const WINDOW_WIDTH = 420;
-const WINDOW_HEIGHT = 400; // genug Platz fuer HUD-Card + ausgefahrenes Info-Panel
-// Punkt 2/3 (2026-08-30): Builder- und Projektions-Panel fahren als Seiten-
-// Panel neben der HUD-Spalte aus. Das Fenster wird dafuer breiter/hoeher
-// (x/y bleiben fix, das Fenster waechst sichtbar nach rechts/unten — ergibt
-// den gewuenschten "slide-in von der Seite"-Effekt zusammen mit der
-// width-Transition in styles.css).
-const SIDE_PANEL_WIDTH = 460;
-const EXPANDED_WIDTH = WINDOW_WIDTH + SIDE_PANEL_WIDTH + 14;
-const EXPANDED_HEIGHT = 560;
-
+// Redesign (2026-08-31, "Trinity Ui-Komponenten"): Trinity ist jetzt ein
+// grosses Vollbild-Fenster mit zwei Modi (Voice/Builder) statt einer kleinen
+// schwebenden HUD-Karte. Groesse = Arbeitsbereich des primaeren Monitors
+// (screen.workArea, NICHT .bounds — schliesst die Taskleiste aus, damit
+// Trinity nie mit ihr um Platz kaempft). Bewusst KEIN echtes OS-Vollbild
+// (setFullScreen): das aendert Taskleisten-Verhalten und kann mit anderen
+// Vollbild-Apps kollidieren — workArea wirkt visuell genauso "voll", bleibt
+// aber ein normales Fenster (Alt-Tab funktioniert, kein Fullscreen-Uebergang).
+// Bleibt bewusst auf dem primaeren Monitor (unveraendert) — konkurriert damit
+// nie mit dem separat gestarteten Ambient-Display-Fenster auf einem zweiten
+// Monitor. Die CSS-Seite (renderer/styles.css) ist entsprechend fluessig
+// (flex/vw/vh) gebaut, nicht auf eine feste Pixelgroesse.
 function createWindow() {
   const primaryDisplay = screen.getPrimaryDisplay();
-  const { width } = primaryDisplay.workAreaSize;
+  const { x, y, width, height } = primaryDisplay.workArea;
 
   mainWindow = new BrowserWindow({
-    width: WINDOW_WIDTH,
-    height: WINDOW_HEIGHT,
-    x: Math.round((width - WINDOW_WIDTH) / 2),
-    y: 60,
+    x,
+    y,
+    width,
+    height,
     frame: false,
-    transparent: true,
+    transparent: false,
     resizable: false,
-    movable: true,
+    movable: false,
     alwaysOnTop: true,
     skipTaskbar: true,
     show: false,
@@ -87,29 +80,17 @@ function createWindow() {
     }
   });
 
-  mainWindow.on('blur', () => {
-    if (mainWindow && mainWindow.isVisible() && !mainWindow.webContents.isDevToolsOpened()) {
-      mainWindow.hide();
-    }
-  });
+  // Kein Auto-Hide bei Fokusverlust mehr (war sinnvoll fuer die kleine
+  // schwebende HUD-Karte, widerspricht aber einer dauerhaft praesenten
+  // Vollbild-Oberflaeche). Win+J bleibt der einzige Weg zum Ein-/Ausblenden,
+  // der aktive Modus (Voice/Builder) bleibt dabei erhalten.
 }
 
-function resetBuilderAutoClose() {
-  clearTimeout(builderAutoCloseTimer);
-  builderAutoCloseTimer = setTimeout(() => {
-    if (mainWindow) mainWindow.webContents.send('side-panel:auto-close');
-  }, BUILDER_AUTO_CLOSE_MS);
-}
-
-function stopBuilderAutoClose() {
-  clearTimeout(builderAutoCloseTimer);
-}
-
-// Toggle-Signal an den Renderer, der den eigentlichen Panel-Zustand haelt
-// (main.js kennt "offen/geschlossen" bewusst nicht selbst, um nicht mit dem
+// Toggle-Signal an den Renderer, der den eigentlichen Modus-Zustand haelt
+// (main.js kennt "Voice/Builder" bewusst nicht selbst, um nicht mit dem
 // WS-getriebenen Zustand aus main.py auseinanderzulaufen).
 function requestToggleBuilder() {
-  if (mainWindow) mainWindow.webContents.send('side-panel:toggle-builder');
+  if (mainWindow) mainWindow.webContents.send('mode:toggle-builder');
 }
 
 function settingsPath() {
@@ -215,40 +196,20 @@ ipcMain.handle('trinity:get-ws-port', () => {
   return 8765;
 });
 
-// --- Punkt 2/3 (2026-08-30): Seiten-Panel (Builder/Projektion) — IPC ----------
-// Der Renderer entscheidet WELCHES Panel/WS-Signal offen ist, der Main-Prozess
-// kuemmert sich nur um die eigentliche Fenstergroesse (native BrowserWindow-
-// Operation, geht nicht aus dem Renderer). expand/collapse sind bewusst
-// idempotent (mehrfaches expand bei bereits offenem Panel aendert nichts).
-ipcMain.handle('window:expand-side-panel', (_event, panelType) => {
+// --- Modus-Wechsel (Voice/Builder) -------------------------------------------
+// Redesign (2026-08-31): das Fenster hat jetzt eine konstante Groesse
+// (workArea) — kein natives Groessenaendern mehr fuer Builder/Projektion,
+// der Renderer wechselt den Modus rein per CSS/JS. Vorher: window:expand-
+// side-panel/window:collapse-side-panel (native setBounds) + ein 60s-Auto-
+// Close-Timer fuer den Builder. Beides entfernt — ein Nutzer, der einen
+// live Node-Graphen liest, soll nicht nach 60s ohne Mausbewegung rausfliegen.
+// Sicherstellen, dass ein per Sprachbefehl ausgeloester Moduswechsel sichtbar
+// ist, auch wenn Trinity gerade versteckt war (show:false ist Standard).
+ipcMain.on('window:ensure-visible', () => {
   if (!mainWindow) return;
-  // Builder/Projektion koennen per Sprachbefehl kommen, ohne dass vorher
-  // Win+J gedrueckt wurde (Trinity ist standardmaessig versteckt) — sonst
-  // wuerde das Panel intern korrekt oeffnen, aber niemand wuerde es sehen.
-  if (!mainWindow.isVisible()) {
-    mainWindow.show();
-  }
+  if (!mainWindow.isVisible()) mainWindow.show();
   mainWindow.focus();
-  const [x, y] = mainWindow.getPosition();
-  mainWindow.setBounds({ x, y, width: EXPANDED_WIDTH, height: EXPANDED_HEIGHT });
-  // Auto-Close nach Inaktivitaet gilt nur fuer den Builder (Phase-D-Vorgabe),
-  // nicht fuer die Projektion — dort waere es stoerend (z.B. ein Video laeuft,
-  // ohne dass die Maus sich bewegt).
-  if (panelType === 'builder') {
-    resetBuilderAutoClose();
-  } else {
-    stopBuilderAutoClose();
-  }
 });
-
-ipcMain.handle('window:collapse-side-panel', () => {
-  if (!mainWindow) return;
-  const [x, y] = mainWindow.getPosition();
-  mainWindow.setBounds({ x, y, width: WINDOW_WIDTH, height: WINDOW_HEIGHT });
-  stopBuilderAutoClose();
-});
-
-ipcMain.on('builder:activity', () => resetBuilderAutoClose());
 
 ipcMain.handle('builder:get-overview', () => {
   // Liest ausschliesslich die fuer die Anzeige relevanten, nicht-geheimen
