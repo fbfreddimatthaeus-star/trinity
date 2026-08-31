@@ -22,10 +22,11 @@ Sobald der Verlauf mehr als COMPRESS_THRESHOLD Nachrichten enthaelt, werden die
 aeltesten automatisch in die Zusammenfassung eingearbeitet (Phase 2:
 Session-Komprimierung nach 10 Nachrichten).
 """
+import re
 import threading
-from datetime import date
+from datetime import date, datetime
 from pathlib import Path
-from typing import List
+from typing import List, Optional
 
 from .config import load_settings
 from .logger import get_logger
@@ -70,12 +71,37 @@ CHARS_PER_TOKEN = 4
 COMPRESS_THRESHOLD = 10  # Nachrichten im Verlauf, ab denen komprimiert wird
 KEEP_RECENT_AFTER_COMPRESS = 8  # so viele bleiben nach Kompression roh erhalten
 
+# Entscheidungs-Archaeologie (Capabilities-Tracker, Vision Punkt 4): einfache
+# Stimmungs-Erkennung per Schluesselwort-Liste statt LLM-Call (gleiche
+# Kostenkontrolle-Haltung wie beim Intent-Routing im Orchestrator) — eine
+# kleine, erweiterbare Liste statt echter Sentiment-Analyse, reicht fuer den
+# in der Vision beschriebenen Anwendungsfall ("in diesem Mood").
+MOOD_KEYWORDS = {
+    "gestresst": "gestresst", "stress": "gestresst", "unter druck": "gestresst",
+    "aufgeregt": "aufgeregt", "euphorisch": "euphorisch", "euphorie": "euphorisch",
+    "unsicher": "unsicher", "zweifel": "unsicher",
+    "müde": "müde", "muede": "müde", "erschöpft": "müde", "erschoepft": "müde",
+    "wütend": "wütend", "wuetend": "wütend", "sauer": "wütend",
+    "ängstlich": "ängstlich", "aengstlich": "ängstlich", "angst": "ängstlich",
+    "entspannt": "entspannt", "ruhig": "entspannt",
+    "zuversichtlich": "zuversichtlich", "optimistisch": "zuversichtlich",
+    "impulsiv": "impulsiv", "spontan": "impulsiv",
+}
+# update_decision_outcome(): grobe Normalisierung auf zwei Werte, damit
+# check_decision_pattern() nicht gegen beliebig viele Synonyme matchen muss.
+DECISION_OUTCOME_LABELS = {"gut": "gut", "richtig": "gut", "schlecht": "schlecht", "falsch": "schlecht"}
+_DECISION_TITLE_RE = re.compile(r"^#\s*Entscheidung:\s*(.+)$")
+_DECISION_FIELD_RE = re.compile(r"^\*\*(\w+):\*\*\s*(.*)$")
+
 
 class MemoryService:
-    def __init__(self):
+    def __init__(self, vault_path: Optional[Path] = None):
         settings = load_settings()
         vault_cfg = settings.get("obsidian", {})
-        self._vault_path = Path(vault_cfg.get("vault_path", "")).resolve()
+        # vault_path-Override nur fuer isolierte Tests (siehe __main__ unten,
+        # Entscheidungs-Archaeologie-Selbsttest) — main.py ruft weiterhin ohne
+        # Argument auf und bekommt den konfigurierten Vault-Pfad wie bisher.
+        self._vault_path = (vault_path or Path(vault_cfg.get("vault_path", ""))).resolve()
         self._fakten_dir = self._vault_path / "Fakten"
         self._sessions_dir = self._vault_path / "Sessions"
         self._projekte_dir = self._vault_path / "Projekte"
@@ -329,6 +355,150 @@ class MemoryService:
                 parts.append(f"### {path.stem}\n{content}")
         return "\n\n".join(parts)[:max_chars]
 
+    # --- Entscheidungs-Archaeologie (Capabilities-Tracker, Vision Punkt 4) -----
+    # "Trinity erkennt Muster im Entscheidungsverhalten und warnt aktiv wenn ein
+    # bekanntes Muster sich wiederholt — besonders wenn es sich letztes Mal als
+    # falsch herausgestellt hat." Anders als save_project_note() (eine Datei pro
+    # Projekt, wird fortgeschrieben) legt jede Entscheidung eine EIGENE Note in
+    # /Entscheidungen/ an — die Muster-Erkennung braucht einzeln datierbare,
+    # unabhaengige Ereignisse zum Vergleichen, keine wachsende Sammel-Note.
+
+    def detect_mood(self, text: str) -> Optional[str]:
+        """Sucht bekannte Stimmungs-Woerter im Text (siehe MOOD_KEYWORDS).
+        Erste Fundstelle gewinnt, None wenn nichts erkannt wird — kein
+        Rateversuch, konsistent mit der Zurueckhaltung in focus_mode.py."""
+        lower = text.lower()
+        for keyword, label in MOOD_KEYWORDS.items():
+            if keyword in lower:
+                return label
+        return None
+
+    def save_decision(self, topic: str, text: str, mood: Optional[str] = None) -> Path:
+        """Legt eine neue Entscheidungs-Note an. Ergebnis startet als 'offen'
+        (siehe update_decision_outcome()). Dateiname mit Mikrosekunden-Zeitstempel
+        statt nur Datum, damit mehrere Entscheidungen kurz hintereinander sich
+        nicht gegenseitig ueberschreiben."""
+        safe_topic = "".join(c for c in topic if c.isalnum() or c in " -_").strip() or "Unbenannt"
+        stamp = datetime.now().strftime("%Y-%m-%d_%H%M%S_%f")
+        path = self._entscheidungen_dir / f"{stamp}_{safe_topic}.md"
+        content = (
+            f"# Entscheidung: {topic}\n\n"
+            f"**Datum:** {date.today().isoformat()}\n"
+            f"**Text:** {text}\n"
+            f"**Stimmung:** {mood or 'unbekannt'}\n"
+            f"**Ergebnis:** offen\n"
+        )
+        try:
+            self._entscheidungen_dir.mkdir(parents=True, exist_ok=True)
+            path.write_text(content, encoding="utf-8")
+        except Exception as e:
+            logger.error(f"Konnte Entscheidung nicht speichern: {e}")
+        return path
+
+    def _parse_decision_file(self, path: Path) -> Optional[dict]:
+        content = self._read(path)
+        if not content:
+            return None
+        fields = {"topic": "", "date": "", "text": "", "mood": "", "outcome": "", "path": path}
+        lines = content.splitlines()
+        title_match = _DECISION_TITLE_RE.match(lines[0].strip()) if lines else None
+        if title_match:
+            fields["topic"] = title_match.group(1).strip()
+        key_map = {"datum": "date", "text": "text", "stimmung": "mood", "ergebnis": "outcome"}
+        for line in lines:
+            field_match = _DECISION_FIELD_RE.match(line.strip())
+            if not field_match:
+                continue
+            key = key_map.get(field_match.group(1).lower())
+            if key:
+                fields[key] = field_match.group(2).strip()
+        return fields if fields["topic"] else None
+
+    def _iter_decisions(self) -> List[dict]:
+        """Alle gespeicherten Entscheidungen, neueste zuerst (Dateinamen
+        beginnen mit einem sortierbaren Zeitstempel). Kaputte/unvollstaendige
+        Notes werden stillschweigend uebersprungen statt abzustuerzen."""
+        if not self._entscheidungen_dir.exists():
+            return []
+        out = []
+        for path in sorted(self._entscheidungen_dir.glob("*.md"), reverse=True):
+            parsed = self._parse_decision_file(path)
+            if parsed:
+                out.append(parsed)
+        return out
+
+    @staticmethod
+    def _topic_words(topic: str) -> set:
+        # Woerter <4 Zeichen ausgeschlossen (und/der/im/zu/...) — sonst matchen
+        # zu viele unabhaengige Themen ueber reine Fuellwoerter.
+        return {w for w in re.findall(r"[a-zA-ZäöüßÄÖÜ]+", topic.lower()) if len(w) >= 4}
+
+    @classmethod
+    def _topics_match(cls, a: str, b: str) -> bool:
+        """Bewusst grobe Uebereinstimmung statt Embeddings/LLM-Call (gleiche
+        Kostenkontrolle-Haltung wie ueberall im Orchestrator): erst Substring
+        in beide Richtungen ('Trading' matcht 'Trading-Position DAX'), sonst
+        ueberlappende Woerter ab 4 Zeichen ('Trading-Position DAX' matcht
+        'Trading-Position ETF' ueber 'trading'+'position', auch wenn keins der
+        beiden Themen im anderen enthalten ist). Grenzfall bewusst in Kauf
+        genommen: zwei Themen mit nur einem zufaellig gemeinsamen Fuellwort
+        koennten sich faelschlich treffen — bei einer reinen Text-Heuristik ohne
+        LLM-Call nicht ganz vermeidbar, und ein falscher Hinweis ist harmlos
+        (nur Text in der Antwort, keine Aktion)."""
+        a_norm, b_norm = a.strip().lower(), b.strip().lower()
+        if not a_norm or not b_norm:
+            return False
+        if a_norm == b_norm or a_norm in b_norm or b_norm in a_norm:
+            return True
+        return bool(cls._topic_words(a) & cls._topic_words(b))
+
+    def check_decision_pattern(self, topic: str, mood: Optional[str] = None) -> Optional[str]:
+        """Sucht unter bisherigen Entscheidungen zum selben Thema nach einer mit
+        vermerkt SCHLECHTEM Ergebnis — bevorzugt eine mit derselben Stimmung,
+        sonst die juengste unabhaengig davon. Warnt bewusst NUR bei tatsaechlich
+        vermerkten schlechten Ergebnissen, nie bei 'offen'/unbekannt — kein
+        Raten vortaeuschen (gleiche Zurueckhaltung wie beim Deep-Work-Modus,
+        siehe focus_mode.py Docstring)."""
+        negative = [
+            d for d in self._iter_decisions()
+            if d["outcome"] == "schlecht" and self._topics_match(d["topic"], topic)
+        ]
+        if not negative:
+            return None
+        if mood:
+            same_mood = [d for d in negative if d["mood"] == mood]
+            if same_mood:
+                d = same_mood[0]
+                return (
+                    f"Hinweis: Das letzte Mal ({d['date']}) hast du bei '{d['topic']}' in "
+                    f"einer ähnlichen Stimmung ({mood}) entschieden — Ergebnis damals: "
+                    f"schlecht ('{d['text']}')."
+                )
+        d = negative[0]
+        return (
+            f"Hinweis: Das letzte Mal ({d['date']}) bei '{d['topic']}' war das Ergebnis "
+            f"schlecht ('{d['text']}')."
+        )
+
+    def update_decision_outcome(self, topic: str, outcome_word: str) -> bool:
+        """Findet die juengste Entscheidung zum Thema (Substring-Match) und
+        vermerkt das Ergebnis (normalisiert auf 'gut'/'schlecht', siehe
+        DECISION_OUTCOME_LABELS — unbekannte Woerter werden roh uebernommen
+        statt verworfen). False wenn keine passende Entscheidung existiert."""
+        outcome = DECISION_OUTCOME_LABELS.get(outcome_word.lower().strip(), outcome_word.lower().strip())
+        matches = [d for d in self._iter_decisions() if self._topics_match(d["topic"], topic)]
+        if not matches:
+            return False
+        target = matches[0]  # _iter_decisions() liefert neueste zuerst
+        try:
+            content = self._read(target["path"])
+            new_content = re.sub(r"\*\*Ergebnis:\*\*.*", f"**Ergebnis:** {outcome}", content, count=1)
+            target["path"].write_text(new_content, encoding="utf-8")
+            return True
+        except Exception as e:
+            logger.error(f"Konnte Ergebnis fuer '{topic}' nicht aktualisieren: {e}")
+            return False
+
     def extract_and_store_facts(self, llm, user_text: str, response: str) -> List[str]:
         """Laesst Claude pruefen, ob im letzten Austausch neue, dauerhaft relevante
         Fakten ueber den Nutzer stecken, und speichert diese automatisch.
@@ -367,6 +537,50 @@ class MemoryService:
 
 if __name__ == "__main__":
     # Direkter Test: python -m backend.services.memory_service
+
+    # --- Entscheidungs-Archaeologie, isoliert (eigener Temp-Vault statt des
+    # echten, damit keine synthetischen Test-Entscheidungen im echten Vault
+    # landen — gleiches Prinzip wie beim RoutineService-Selbsttest). ---------
+    import tempfile
+
+    with tempfile.TemporaryDirectory() as tmp:
+        dsvc = MemoryService(vault_path=Path(tmp) / "test-vault")
+
+        assert dsvc.detect_mood("Ich war total gestresst und habe schnell verkauft.") == "gestresst"
+        assert dsvc.detect_mood("Ganz normaler Tag.") is None
+        print("OK: Stimmungs-Erkennung (Treffer + kein Treffer).")
+
+        # Erste Entscheidung: schlechtes Ergebnis, Stimmung "gestresst".
+        dsvc.save_decision(
+            "Trading-Position DAX", "Position verdoppelt trotz Verlust.", mood="gestresst",
+        )
+        assert dsvc.update_decision_outcome("Trading-Position DAX", "falsch") is True
+
+        # Zweite, aehnliche Entscheidung in gleicher Stimmung -> Musterwarnung erwartet.
+        warning = dsvc.check_decision_pattern("Trading-Position", mood="gestresst")
+        print("Musterwarnung:", warning)
+        assert warning and "schlecht" in warning and "Trading-Position DAX" in warning
+        print("OK: Musterwarnung bei wiederholter Entscheidung in aehnlicher Stimmung, negativem Ergebnis.")
+
+        # Andere Stimmung, aber trotzdem eine schlechte Vorgeschichte zum Thema -> immer noch ein Hinweis (nur ohne Stimmungs-Bezug).
+        warning2 = dsvc.check_decision_pattern("Trading-Position", mood="zuversichtlich")
+        assert warning2 and "schlecht" in warning2
+        print("OK: Hinweis auch ohne Stimmungs-Uebereinstimmung, solange das Thema passt.")
+
+        # Unbekanntes Thema -> kein Hinweis, kein Fehler.
+        assert dsvc.check_decision_pattern("Wohnungssuche") is None
+        print("OK: kein falsch-positiver Hinweis bei unbekanntem Thema.")
+
+        # Ergebnis auf 'gut' korrigieren -> Musterwarnung verschwindet.
+        assert dsvc.update_decision_outcome("Trading-Position DAX", "richtig") is True
+        assert dsvc.check_decision_pattern("Trading-Position", mood="gestresst") is None
+        print("OK: Ergebnis-Korrektur wirkt sich sofort auf die Musterpruefung aus.")
+
+        # Update fuer ein nie gespeichertes Thema -> False, kein Crash.
+        assert dsvc.update_decision_outcome("Nie gespeichertes Thema", "schlecht") is False
+        print("OK: update_decision_outcome() liefert False fuer unbekanntes Thema.")
+
+    # --- Restliche Tests gegen den echten Vault (Fakten/Session/Kontext) ------
     from .llm_service import LLMService
 
     svc = MemoryService()

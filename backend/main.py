@@ -531,9 +531,10 @@ class TrinityCore:
         return thread
 
     def start_routine_hint_thread(self):
-        """Predictive Context (Basis): prueft periodisch ob fuer die aktuelle
-        Uhrzeit/Wochentag ein wiederkehrendes Intent-Muster erkennbar ist
-        (RoutineService.get_routine_hint) und reiht einen Hinweis in die
+        """Predictive Context (Basis + erweitert): prueft periodisch ob fuer die
+        aktuelle Uhrzeit/Wochentag ein wiederkehrendes Intent-Muster erkennbar
+        ist (RoutineService.get_predictive_hint: woechentliches Muster inkl.
+        Wochen-Streak, sonst monatliches Muster) und reiht einen Hinweis in die
         proaktive Warteschlange ein (kommt beim naechsten echten Kontakt,
         gleiches Prinzip wie Self-Optimize-Vorschlaege/neue Fakten). Laeuft
         nicht waehrend eines aktiven Deep Work Modus (gleiche Begruendung wie
@@ -547,7 +548,7 @@ class TrinityCore:
                 if self.focus.is_active:
                     continue
                 try:
-                    hint = self.routine.get_routine_hint()
+                    hint = self.routine.get_predictive_hint()
                 except Exception as e:
                     logger.error(f"Routine-Hinweis-Check fehlgeschlagen: {e}")
                     continue

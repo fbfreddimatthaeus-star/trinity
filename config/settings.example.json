@@ -69,8 +69,9 @@
   "routine_hints": {
     "enabled": true,
     "min_occurrences": 3,
+    "min_occurrences_monthly": 2,
     "window_hours": 1,
-    "_comment": "Predictive Context (Basis): erkennt wiederkehrende Intents zur selben Uhrzeit/Wochentag, weist einmal taeglich darauf hin. enabled:false schaltet Logging + Hinweise ab."
+    "_comment": "Predictive Context: erkennt wiederkehrende Intents zur selben Uhrzeit/Wochentag (min_occurrences Treffer, weist einmal taeglich darauf hin, haengt einen Wochen-Streak-Hinweis an ab 3 Wochen in Folge) UND monatliche Muster (min_occurrences_monthly Treffer am selben 'n-ten Wochentag im Monat', z.B. immer der erste Montag, einmal pro Kalendermonat). enabled:false schaltet Logging + beide Hinweisarten ab."
   },
   "telegram": {
     "bot_token": "DEIN-BOT-TOKEN",

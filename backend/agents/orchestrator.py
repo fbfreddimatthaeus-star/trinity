@@ -43,6 +43,27 @@ PROJECT_NOTE_KEYWORDS = re.compile(
 PROJECT_NOTE_PARSE = re.compile(
     r"^\s*projekt(?:notiz)?\s+([^:]{1,60}):\s*(.+)$", re.IGNORECASE | re.DOTALL
 )
+# Entscheidungs-Archaeologie (Capabilities-Tracker Vision Punkt 4) — gleiches
+# deterministisches Format wie PROJECT_NOTE oben, kein LLM-Parsing: "Entscheidung
+# <Thema>: <Text>" speichert, "Entscheidung <Thema> war/hat sich als richtig/
+# falsch (herausgestellt)" vermerkt nachtraeglich das Ergebnis. Muss VOR
+# REMEMBER_KEYWORDS geprueft werden, gleicher Grund wie bei PROJECT_NOTE (auch
+# wenn "Entscheidung..." aktuell nicht mit einem REMEMBER-Praefix kollidiert —
+# fuer Konsistenz/Zukunftssicherheit an derselben Stelle wie PROJECT_NOTE).
+DECISION_OUTCOME_PARSE = re.compile(
+    r"^\s*(?:die\s+)?entscheidung\s+([^:]{1,60}?)\s+"
+    r"(?:hat sich als|war)\s+(richtig|falsch|gut|schlecht)\w*\s*(?:herausgestellt)?\.?\s*$",
+    re.IGNORECASE,
+)
+DECISION_SAVE_KEYWORDS = re.compile(
+    r"^\s*entscheidung\s+[^:]{1,60}:\s*.+", re.IGNORECASE | re.DOTALL
+)
+DECISION_SAVE_PARSE = re.compile(
+    r"^\s*entscheidung\s+([^:]{1,60}):\s*(.+)$", re.IGNORECASE | re.DOTALL
+)
+DECISION_KEYWORDS = re.compile(
+    DECISION_SAVE_KEYWORDS.pattern + "|" + DECISION_OUTCOME_PARSE.pattern, re.IGNORECASE,
+)
 # Muss VOR WINDOWS_KEYWORDS geprueft werden ("oeffne den builder" wuerde sonst
 # als 'windows'-Intent geroutet, da "oeffne" auch dort matcht). Ein Intent
 # ("builder") deckt oeffnen UND schliessen ab, _handle_builder() unterscheidet
@@ -160,6 +181,8 @@ class Orchestrator:
     def classify_intent(self, user_text: str) -> str:
         if PROJECT_NOTE_KEYWORDS.search(user_text):
             return "project_note"
+        if DECISION_KEYWORDS.search(user_text):
+            return "decision"
         if REMEMBER_KEYWORDS.search(user_text):
             return "remember"
         if BUILDER_KEYWORDS.search(user_text):
@@ -204,6 +227,8 @@ class Orchestrator:
 
         if intent == "project_note":
             result = self._handle_project_note(user_text)
+        elif intent == "decision":
+            result = self._handle_decision(user_text)
         elif intent == "remember":
             result = self._handle_remember(user_text)
         elif intent == "email":
@@ -260,6 +285,58 @@ class Orchestrator:
             "panel": {
                 "title": "Projekt-Notiz gespeichert",
                 "fields": [("Projekt", name), ("Notiz", content)],
+            },
+        }
+
+    def _handle_decision(self, user_text: str) -> dict:
+        """Entscheidungs-Archaeologie (Capabilities-Tracker Vision Punkt 4):
+        speichert Entscheidungen in /Entscheidungen/ (Format 'Entscheidung
+        <Thema>: <Text>') und warnt beim naechsten aehnlichen Fall, falls das
+        letzte Mal zum selben Thema ein SCHLECHTES Ergebnis vermerkt wurde.
+        Zweiter Satzbau ('Entscheidung <Thema> hat sich als falsch
+        herausgestellt') vermerkt nachtraeglich das Ergebnis einer bereits
+        gespeicherten Entscheidung. Beides deterministisch, kein LLM-Call
+        (wie bei _handle_project_note)."""
+        outcome_match = DECISION_OUTCOME_PARSE.match(user_text.strip())
+        if outcome_match:
+            topic, outcome_word = outcome_match.group(1).strip(), outcome_match.group(2).strip().lower()
+            updated = self.memory.update_decision_outcome(topic, outcome_word)
+            if not updated:
+                return {
+                    "response": f"Ich habe keine gespeicherte Entscheidung zu '{topic}' gefunden.",
+                    "panel": None,
+                }
+            logger.info(f"Entscheidungs-Ergebnis vermerkt: '{topic}' -> {outcome_word}")
+            return {
+                "response": f"Vermerkt: '{topic}' hat sich als {outcome_word} herausgestellt.",
+                "panel": {
+                    "title": "Ergebnis vermerkt",
+                    "fields": [("Thema", topic), ("Ergebnis", outcome_word)],
+                },
+            }
+
+        m = DECISION_SAVE_PARSE.match(user_text.strip())
+        if not m:
+            return {
+                "response": "Sag es im Format 'Entscheidung <Thema>: <Text>', dann speichere ich es.",
+                "panel": None,
+            }
+        topic, text = m.group(1).strip(), m.group(2).strip()
+        mood = self.memory.detect_mood(text)
+        warning = self.memory.check_decision_pattern(topic, mood)
+        self.memory.save_decision(topic, text, mood=mood)
+        logger.info(f"Entscheidung gespeichert: '{topic}' (Stimmung: {mood or 'unbekannt'})")
+        response = f"Entscheidung zu '{topic}' gespeichert."
+        if warning:
+            response += " " + warning
+        return {
+            "response": response,
+            "panel": {
+                "title": "Entscheidung gespeichert",
+                "fields": [
+                    ("Thema", topic), ("Text", text), ("Stimmung", mood or "—"),
+                    ("Musterhinweis", warning or "—"),
+                ],
             },
         }
 

@@ -173,11 +173,14 @@ Läuft automatisch mit, kein eigener Start. Sprachbefehl "Zeig mir X" / "Spiel Y
 ### Fokus-Modus (Deep Work) — Benachrichtigungen puffern
 Sprachbefehl "Fokus-Modus starten"/"...beenden". Während aktiv puffert Trinity alle Toast-Benachrichtigungen (Self-Optimize-Vorschläge, Kosten-Report) statt sie sofort zu zeigen, und pausiert Idle-Nudges/Routine-Hinweise. Beim Beenden fasst Trinity kurz zusammen, was in der Zwischenzeit gewartet hat. Abschaltbar über `focus_mode.enabled: false`.
 
-### Predictive Context (Basis) — Routine-Hinweise
-Läuft automatisch mit, kein eigener Start. Trinity loggt bei jeder erkannten Anfrage Intent + Uhrzeit + Wochentag (`logs/routine_log.json`) und weist einmal täglich proaktiv darauf hin, wenn sich ein Muster mindestens dreimal zur selben Uhrzeit/Wochentag wiederholt hat (z.B. "Du fragst freitags um diese Zeit oft nach dem Briefing"). Pausiert während des Fokus-Modus. Abschaltbar über `routine_hints.enabled: false`. Das ist bewusst nur die Basis-Version — Wochen-/Monatsmuster über längere Zeiträume sind noch nicht gebaut.
+### Predictive Context — Routine-Hinweise (Woche + Monat)
+Läuft automatisch mit, kein eigener Start. Trinity loggt bei jeder erkannten Anfrage Intent + Uhrzeit + Wochentag (`logs/routine_log.json`) und weist einmal täglich proaktiv darauf hin, wenn sich ein Muster mindestens dreimal zur selben Uhrzeit/Wochentag wiederholt hat (z.B. "Du fragst freitags um diese Zeit oft nach dem Briefing") — läuft das schon 3+ Wochen ohne Unterbrechung, hängt sich ein Streak-Hinweis an ("... seit 4 Wochen in Folge"). Zusätzlich erkennt Trinity Muster, die nur einmal im Monat vorkommen (z.B. immer am ersten Montag), über den "n-ten Wochentag im Monat" statt eines festen Kalendertags — robust unabhängig von der Monatslänge. Pausiert während des Fokus-Modus. Abschaltbar über `routine_hints.enabled: false`.
 
 ### Projekt-Notizen & FAQ-gestützte E-Mail-Entwürfe
 Sprachbefehl "Projekt X: ..." oder "Projektnotiz X: ..." legt/erweitert `/Projekte/X.md` im Vault wortgetreu (kein LLM-Parsing). Für den E-Mail-Agent: Notes unter `/FAQs/` im Vault (z.B. Standard-Antworten) werden automatisch als Zusatzkontext an Entwurf-Generierung übergeben, damit Trinity bekannte Antworten wiederverwendet statt sie zu erfinden.
+
+### Entscheidungs-Archäologie — Muster im Entscheidungsverhalten erkennen
+Läuft automatisch mit, kein eigener Start. Sprachbefehl "Entscheidung X: ..." legt eine neue Note unter `/Entscheidungen/` an (eine Datei pro Entscheidung, mit Datum und automatisch erkannter Stimmung — kurze Wortliste wie "gestresst"/"euphorisch"/"unsicher", kein LLM-Call). Trifft Trinity dabei auf ein früheres, ähnliches Thema mit vermerkt **schlechtem** Ergebnis, weist sie direkt darauf hin ("Das letzte Mal ... war das Ergebnis schlecht"). Ergebnis nachträglich vermerken: "Entscheidung X hat sich als richtig/falsch herausgestellt." Warnt bewusst nur bei tatsächlich vermerkten schlechten Ausgängen, nie bei offenen/unbekannten — kein Rateversuch.
 
 ### Service-Healthcheck im Ambient Display
 Läuft automatisch mit sobald das Ambient Display verbunden ist (siehe oben). Whisper, Wake-Word und Ollama zeigen alle 5 Minuten ihren echten Ladezustand (`ok`/`off`/`warn`) statt eines optimistischen Backend-Verbindungs-Platzhalters.
