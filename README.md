@@ -146,16 +146,45 @@ start-trinity-display.bat
 
 **Alpaca-Anzeige** (Paper-Trading-Kontostand, unten links im Ambient Display) braucht eigene Keys: `alpaca.enabled: true` + `key_id`/`secret_key` von einem kostenlosen Paper-Account auf [alpaca.markets](https://alpaca.markets) eintragen. Ohne Keys zeigt der Block einfach "nicht verbunden".
 
-### Englische Stimme (Kokoro) — optional, kein automatischer Auslöser
-**Braucht Python <3.13** (kokoro-Wheels gibt es aktuell nur für 3.10-3.12) — deshalb bewusst NICHT in `backend/requirements.txt`, das würde sonst auf neueren Python-Versionen den kompletten Backend-Install abbrechen. Mit `python --version` prüfen, dann:
+### Englische Stimme — Kokoro (Standard) oder Qwen3-TTS (GPU, AMD/ROCm)
+Trinity erkennt automatisch (`langdetect`), ob eine Antwort englisch ist, und spricht sie über einen eigenen englischen Pfad statt der deutschen Piper-Stimme — welcher, steuert `tts.english_engine`.
+
+**Kokoro (Standard, `"kokoro"`)** — schnell, CPU, kein automatischer Auslöser nötig. **Braucht Python <3.13** (kokoro-Wheels gibt es aktuell nur für 3.10-3.12) — deshalb bewusst NICHT in `backend/requirements.txt`, das würde sonst auf neueren Python-Versionen den kompletten Backend-Install abbrechen. Mit `python --version` prüfen, dann:
 ```bash
 pip install kokoro
 ```
-`TTSService.speak(text, language="en")` nutzt dann Kokoro (Stimme: `tts.kokoro_voice`, Standard `af_heart`). Aktuell ruft nichts in Trinity das automatisch auf — Testen direkt: `python -m backend.services.tts_service` (spricht einen deutschen und einen englischen Testsatz nacheinander). Ohne installiertes `kokoro` fällt der englische Pfad automatisch auf die Windows-Systemstimme zurück, kein Absturz.
+Stimme: `tts.kokoro_voice`, Standard `af_heart`. Testen direkt: `python -m backend.services.tts_service` (spricht einen deutschen und einen englischen Testsatz nacheinander). Ohne installiertes `kokoro` fällt der englische Pfad automatisch auf die Windows-Systemstimme zurück, kein Absturz.
+
+**Qwen3-TTS (`"qwen3"`, optional)** — GPU-beschleunigte Voice-Design-Stimme, deutlich ausdrucksstärker aber auch deutlich langsamer (RTF ~0.4x, 26-39s pro kurzem Satz). Läuft nicht im normalen Trinity-venv (Python 3.11), sondern als eigener, **manuell** gestarteter Python-3.12-Server im VRAM (gleiches Muster wie Ollama):
+```bash
+start-qwen3-tts-server.bat
+```
+Setup-Details (ROCm-Nightly für AMD-GPUs, PyTorch, qwen-tts, SoX) stehen in `qwen3_tts_env/README.md` — das sind inoffizielle AMD-Nightly-Pakete, die sich jederzeit ändern können. Läuft der Server nicht, fällt `TTSService` automatisch auf pyttsx3 zurück, kein Absturz. Stimme wird per Freitext-Beschreibung gesteuert (`tts.qwen3_voice_prompt`), keine feste Stimmdatei.
+
+### Aussprache-Korrekturen für englische Begriffe (Piper)
+Whisper verhört englische Fachbegriffe in deutschen Sätzen oft falsch ("Pull Request" → "Polarikfest") — dagegen hilft `whisper.vocab_hint` (Vokabular-Hinweis beim Transkribieren). Umgekehrt sprach Piper englische Wörter in deutschen Antworten bisher falsch aus — dagegen ersetzt `config/pronunciation_map.json` bekannte Begriffe vor der Synthese durch eine phonetisch korrekte deutsche Schreibweise (nur Piper/pyttsx3, ElevenLabs und der englische Pfad bleiben unangetastet). Liste manuell erweiterbar, kein Code-Change nötig. Abschaltbar über `tts.pronunciation_fixes.enabled: false`.
 
 ### Gesprächsmodus (kein Wake-Word nötig für Anschlussfragen)
 Läuft automatisch mit, `config.wake_word.follow_up_window_seconds` (Standard 20s) steuert wie lange Trinity nach einer Antwort ohne "Hey Jarvis"/Win+J weiter zuhört.
 
+### Hauptfenster-Projektion — Webseiten/Bilder/Videos anzeigen und verarbeiten
+Läuft automatisch mit, kein eigener Start. Sprachbefehl "Zeig mir X" / "Spiel Y ab" öffnet ein Seiten-Panel im Hauptfenster (Webseite, Bild oder lokales Video) — zu unterscheiden von der Bildschirm-2-„Bühne" des Ambient Display, die eine explizite Nennung von „Bildschirm 2"/„zweiter Bildschirm" braucht. „Was siehst du?"/„Fass das zusammen" lässt Trinity den aktuell gezeigten Inhalt verarbeiten: Webseiten über Playwright, Bilder über Claude Vision, YouTube-Videos über deren Untertitel, lokale Videos/Audio über Whisper. „Panel schließen" beendet die Anzeige wieder.
+
+### Fokus-Modus (Deep Work) — Benachrichtigungen puffern
+Sprachbefehl "Fokus-Modus starten"/"...beenden". Während aktiv puffert Trinity alle Toast-Benachrichtigungen (Self-Optimize-Vorschläge, Kosten-Report) statt sie sofort zu zeigen, und pausiert Idle-Nudges/Routine-Hinweise. Beim Beenden fasst Trinity kurz zusammen, was in der Zwischenzeit gewartet hat. Abschaltbar über `focus_mode.enabled: false`.
+
+### Predictive Context (Basis) — Routine-Hinweise
+Läuft automatisch mit, kein eigener Start. Trinity loggt bei jeder erkannten Anfrage Intent + Uhrzeit + Wochentag (`logs/routine_log.json`) und weist einmal täglich proaktiv darauf hin, wenn sich ein Muster mindestens dreimal zur selben Uhrzeit/Wochentag wiederholt hat (z.B. "Du fragst freitags um diese Zeit oft nach dem Briefing"). Pausiert während des Fokus-Modus. Abschaltbar über `routine_hints.enabled: false`. Das ist bewusst nur die Basis-Version — Wochen-/Monatsmuster über längere Zeiträume sind noch nicht gebaut.
+
+### Projekt-Notizen & FAQ-gestützte E-Mail-Entwürfe
+Sprachbefehl "Projekt X: ..." oder "Projektnotiz X: ..." legt/erweitert `/Projekte/X.md` im Vault wortgetreu (kein LLM-Parsing). Für den E-Mail-Agent: Notes unter `/FAQs/` im Vault (z.B. Standard-Antworten) werden automatisch als Zusatzkontext an Entwurf-Generierung übergeben, damit Trinity bekannte Antworten wiederverwendet statt sie zu erfinden.
+
+### Service-Healthcheck im Ambient Display
+Läuft automatisch mit sobald das Ambient Display verbunden ist (siehe oben). Whisper, Wake-Word und Ollama zeigen alle 5 Minuten ihren echten Ladezustand (`ok`/`off`/`warn`) statt eines optimistischen Backend-Verbindungs-Platzhalters.
+
+### Hand-Tracking (Phase E) — Gestensteuerung per Webcam
+**Standardmäßig aus** (`hand_tracking.enabled: false`) — noch nicht mit echter Hardware verifiziert. Aktivierung: `pip install mediapipe` (in `requirements.txt`), Modell-Datei nach `models/mediapipe/gesture_recognizer.task` laden (Download-URL siehe Docstring in `backend/services/hand_tracking.py`), dann `enabled: true` setzen und Backend neu starten. Drei Gesten: offene Hand → Builder öffnen, Faust → Gesprächsmodus beenden, Zeigefinger hoch → zuhören.
+
 ## Projektstruktur & Architektur
 
-Details zu Stack, Architektur-Regeln und Entwicklungsstand stehen in [CLAUDE.md](CLAUDE.md) (Projektanker, ändert sich nicht) und [STATUS.md](STATUS.md) (laufender Build-Status, wird nach jedem Entwicklungsschritt aktualisiert).
+Details zu Stack, Architektur-Regeln und Entwicklungsstand stehen in [infos/CLAUDE.md](infos/CLAUDE.md) (Projektanker, ändert sich nicht) und [infos/STATUS.md](infos/STATUS.md) (laufender Build-Status, wird nach jedem Entwicklungsschritt aktualisiert). Die Vision dahinter — geplante und offene Fähigkeiten, Langzeitziele — steht in [infos/TRINITY_Capabilities.docx](infos/TRINITY_Capabilities.docx) und [infos/Trinity_Hardware_Vision.md](infos/Trinity_Hardware_Vision.md).
