@@ -97,7 +97,7 @@ class TrinityCore:
         self.wake_word = WakeWordService()
         self.gmail = GmailService()
         self.windows_agent = WindowsAgentService()
-        self.cost_report = CostReportService(telegram=self.telegram, notify=self.notify)
+        self.cost_report = CostReportService(telegram=self.telegram, notify=self.notify, panel_broadcast=self.broadcast)
         self.audio_cues = AudioCueService()
         self.alpaca = AlpacaService()
         # Alle Agenten/Services bekommen den Router statt direkt LLMService — lokales

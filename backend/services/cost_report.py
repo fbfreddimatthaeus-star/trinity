@@ -20,13 +20,18 @@ SECONDS_PER_WEEK = 7 * 24 * 3600
 
 
 class CostReportService:
-    def __init__(self, telegram=None, notify=None):
+    def __init__(self, telegram=None, notify=None, panel_broadcast=None):
         settings = load_settings()
         cfg = settings.get("cost_report", {})
         self._enabled = cfg.get("enabled", True)
         self._day_of_week = cfg.get("day_of_week", "fri")
         self._time = cfg.get("time", "18:00")
         self.notify = notify  # optionaler Callback(title, body) fuer Windows-Toast
+        # Trinity Interface Redesign Phase 6: optionaler Callback(dict) fuer
+        # einen WS 'panel'-Broadcast (siehe TrinityCore.broadcast) — zeigt den
+        # Wochenreport im Info-Panel MIT der echten Token-Sparkline, statt nur
+        # Telegram/Toast. None = kein Verhaltensunterschied (z.B. in Tests).
+        self.panel_broadcast = panel_broadcast
         pricing = cfg.get("pricing_eur_per_million", {})
         self._price_input = pricing.get("claude_input", DEFAULT_PRICE_INPUT_PER_MILLION)
         self._price_output = pricing.get("claude_output", DEFAULT_PRICE_OUTPUT_PER_MILLION)
@@ -80,6 +85,33 @@ class CostReportService:
             "saved_eur": saved_eur,
         }
 
+    def daily_token_totals(self, days: int = 7) -> list:
+        """Trinity Interface Redesign Phase 6: Tages-Summe (Input+Output,
+        beide Provider zusammen — die Sparkline zeigt Gesamt-Aktivitaet, nicht
+        lokal-vs-Claude, das steht bereits separat im Fliesstext) fuer die
+        letzten `days` Kalendertage, AELTESTER zuerst. Tage ganz ohne Nutzung
+        erscheinen als 0 statt zu fehlen, damit die Sparkline immer genau
+        `days` Balken hat (siehe app.js renderChart)."""
+        now = datetime.now()
+        cutoff = (now - timedelta(days=days - 1)).replace(hour=0, minute=0, second=0, microsecond=0)
+        entries = token_log.read_since(cutoff.timestamp())
+
+        totals = {}
+        for e in entries:
+            day = datetime.fromtimestamp(e.get("timestamp", 0)).date().isoformat()
+            totals[day] = totals.get(day, 0) + e.get("input_tokens", 0) + e.get("output_tokens", 0)
+
+        points = []
+        for i in range(days):
+            day = (cutoff + timedelta(days=i)).date()
+            # Feste deutsche Kuerzel statt strftime('%a') — dessen Sprache
+            # haengt vom System-Locale ab (auf vielen Windows-Installationen
+            # trotz deutscher Trinity-Oberflaeche englisch), hier bewusst
+            # unabhaengig davon.
+            label = ["Mo", "Di", "Mi", "Do", "Fr", "Sa", "So"][day.weekday()]
+            points.append({"label": label, "value": totals.get(day.isoformat(), 0)})
+        return points
+
     @staticmethod
     def _fmt_int(n: int) -> str:
         """Tausendertrennung im deutschen Format (Punkt statt Komma)."""
@@ -118,6 +150,27 @@ class CostReportService:
                 f"{report['saved_eur']:.2f} € gespart.",
                 level="info",
             )
+
+        if self.panel_broadcast:
+            self.panel_broadcast({
+                "type": "panel",
+                "data": {
+                    "title": "Wochenreport",
+                    "fields": [
+                        ("Lokal beantwortet", f"{report['local_calls']} Anfragen"),
+                        ("Über Claude", f"{report['claude_calls']} Anfragen"),
+                        ("Anteil lokal", f"{report['local_share_pct']:.0f}%"),
+                        ("Claude-Kosten", f"{report['claude_cost_real_eur']:.2f} €"),
+                        ("Geschätzt gespart", f"{report['saved_eur']:.2f} €"),
+                    ],
+                    # Echte Tages-Sparkline (logs/tokens.json) — siehe Plan §3:
+                    # bewusst die einzige Stelle im ganzen Redesign, die den
+                    # Mockup-Chart mit echten Daten befuellt, statt eine
+                    # Kalender-/Agenda-Ansicht zu erfinden fuer die es keine
+                    # reale Datenquelle gibt.
+                    "chart": {"points": self.daily_token_totals(7)},
+                },
+            })
 
     def register_weekly_job(self, scheduler):
         if not self._enabled:
