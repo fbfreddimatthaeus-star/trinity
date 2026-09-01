@@ -49,6 +49,12 @@ function switchMode(target) {
     if (ws && ws.readyState === WebSocket.OPEN) {
       ws.send(JSON.stringify({ type: 'builder_mode', active: next === 'builder' }));
     }
+    // 3D-Render-Loop nur laufen lassen waehrend der Builder-Modus sichtbar
+    // ist (GPU-Last sparen im Voice-Modus). resize() erst JETZT aufrufen,
+    // nicht schon bei init() — #builder-canvas hat display:none/Groesse 0
+    // solange .active fehlt (siehe styles.css .mode), Three.js braucht die
+    // echten Massse fuer Kamera-Aspect-Ratio + Renderer-Groesse.
+    window.TrinityBuilder3D.setActive(next === 'builder');
     if (next === 'builder') requestGraphRefresh();
 
     setTimeout(() => modeFlashEl.classList.remove('flashing'), 150);
@@ -506,9 +512,6 @@ let librarySearchTerm = '';
 
 const builderLibraryEl = document.getElementById('builder-library');
 const builderDisconnectedEl = document.getElementById('builder-disconnected');
-const builderNodesEl = document.getElementById('builder-nodes');
-const builderEdgesEl = document.getElementById('builder-edges');
-const builderCanvasEl = document.getElementById('builder-canvas');
 const builderLegendEl = document.getElementById('builder-legend');
 const builderStatsEl = document.getElementById('builder-stats');
 const inspectorEmptyEl = document.getElementById('inspector-empty');
@@ -521,44 +524,6 @@ function requestGraphRefresh() {
   // noch ein paar Sekunden braucht) — ein frischerer folgt ohnehin gleich,
   // siehe main.py set_builder_mode_active()/Wake-Event.
   if (lastGraphSnapshot) renderBuilderGraph(lastGraphSnapshot);
-}
-
-// Spalten-Layout statt fest-verdrahteter Einzel-Koordinaten (anders als das
-// kleinere, statische Diagramm im Ambient Display/display.js): der echte
-// Service-Roster hat ~25 Nodes (der Mockup zeigte nur 12 illustrative) —
-// Buckets werden in Spalten angeordnet, SERVICES faechert sich dabei in
-// mehrere Unter-Spalten auf. Prozent-Koordinaten relativ zu #builder-canvas,
-// damit das Layout bei jeder Fenstergroesse (workArea-Fenster, siehe main.js)
-// proportional bleibt. Ein Node, den es (noch) nicht gibt, faellt einfach
-// weg statt zu crashen — kein hartcodiertes "muss existieren".
-function layoutNodes(nodes) {
-  const byBucket = {};
-  nodes.forEach((n) => {
-    const key = n.bucket === 'SPEICHER' ? 'MODELLE' : n.bucket; // teilen sich die rechte Spalte
-    (byBucket[key] = byBucket[key] || []).push(n);
-  });
-
-  const positions = {};
-  function placeColumn(list, xPct, yFrom = 10, yTo = 92) {
-    if (!list.length) return;
-    const step = list.length > 1 ? (yTo - yFrom) / (list.length - 1) : 0;
-    list.forEach((n, i) => {
-      positions[n.id] = { x: xPct, y: list.length > 1 ? yFrom + step * i : (yFrom + yTo) / 2 };
-    });
-  }
-
-  placeColumn(byBucket.AGENTEN || [], 8);
-
-  const services = byBucket.SERVICES || [];
-  const subCols = 3;
-  const perCol = Math.ceil(services.length / subCols) || 1;
-  for (let c = 0; c < subCols; c++) {
-    placeColumn(services.slice(c * perCol, (c + 1) * perCol), 30 + c * 20);
-  }
-
-  placeColumn(byBucket.MODELLE || [], 92);
-
-  return positions;
 }
 
 function renderLegend() {
@@ -597,60 +562,6 @@ function renderLibrary(nodes) {
 
   builderLibraryEl.querySelectorAll('.lib-node-row').forEach((row) => {
     row.addEventListener('click', () => selectNode(row.dataset.nodeId));
-  });
-}
-
-function renderGraphCanvas(nodes, edges) {
-  const positions = layoutNodes(nodes);
-  const byId = {};
-  nodes.forEach((n) => (byId[n.id] = n));
-
-  builderNodesEl.innerHTML = '';
-  nodes.forEach((n) => {
-    const pos = positions[n.id];
-    if (!pos) return; // kein Layout-Platz (sollte nicht vorkommen, siehe layoutNodes) -> lieber fehlen als falsch sitzen
-    const el = document.createElement('div');
-    el.className = `graph-node state-${n.state} ${n.id === selectedNodeId ? 'selected' : ''}`;
-    el.style.left = pos.x + '%';
-    el.style.top = pos.y + '%';
-    el.dataset.nodeId = n.id;
-    el.innerHTML = `
-      <div class="graph-node-shape ${TYPE_SHAPE_CLASS[n.type]}"><span class="graph-node-glyph" style="color:${TYPE_COLOR[n.type]}">${n.glyph || ''}</span></div>
-      <div class="graph-node-label">${n.label}</div>
-      <div class="graph-node-meta">${n.meta || ''}</div>
-    `;
-    el.addEventListener('click', () => selectNode(n.id));
-    builderNodesEl.appendChild(el);
-  });
-
-  // Kanten erst NACH dem Einhaengen der Nodes zeichnen — braucht deren
-  // tatsaechliche, gerenderte Pixel-Positionen (offsetLeft/-Top), nicht die
-  // Prozent-Werte selbst, damit die Bezier-Kurven exakt an den Node-
-  // Mittelpunkten andocken.
-  const centers = {};
-  builderNodesEl.querySelectorAll('.graph-node').forEach((el) => {
-    centers[el.dataset.nodeId] = {
-      x: el.offsetLeft + el.offsetWidth / 2,
-      y: el.offsetTop + el.offsetHeight / 2,
-    };
-  });
-
-  builderEdgesEl.innerHTML = '';
-  edges.forEach((e) => {
-    const a = centers[e.from];
-    const b = centers[e.to];
-    if (!a || !b) return;
-    const midX = (a.x + b.x) / 2;
-    const d = `M ${a.x} ${a.y} C ${midX} ${a.y}, ${midX} ${b.y}, ${b.x} ${b.y}`;
-    const strokeColor = e.state === 'error' ? 'var(--color-critical)' : e.state === 'idle' ? 'var(--border-subtle)' : '#0a6f8c';
-    const g = document.createElementNS('http://www.w3.org/2000/svg', 'g');
-    g.innerHTML = `
-      <path class="edge-base" d="${d}" stroke="${strokeColor}" stroke-dasharray="${e.state === 'idle' ? '4 6' : 'none'}"></path>
-      <path class="edge-flow ${e.state === 'idle' ? '' : e.state === 'error' ? 'animate-error' : 'animate'}" d="${d}"
-            stroke="${e.state === 'error' ? 'var(--color-critical)' : 'var(--accent-cyan)'}"
-            style="${e.state === 'idle' ? 'display:none' : ''}"></path>
-    `;
-    builderEdgesEl.appendChild(g);
   });
 }
 
@@ -720,10 +631,14 @@ function renderInspector(node) {
 }
 
 function selectNode(id) {
+  // Klick kann aus der 2D-Bibliothek ODER (per Raycast, siehe builder3d.js
+  // onSelectCallback) direkt aus dem 3D-Graphen kommen — beide Wege landen
+  // hier. Kein voller Graph-Rebuild fuer eine reine Auswahl noetig, dafuer
+  // gibt es TrinityBuilder3D.setSelected() (leichtgewichtig, kein Rebuild).
   selectedNodeId = id;
   if (lastGraphSnapshot) {
     renderLibrary(lastGraphSnapshot.nodes);
-    renderGraphCanvas(lastGraphSnapshot.nodes, lastGraphSnapshot.edges);
+    window.TrinityBuilder3D.setSelected(id);
     renderInspector(lastGraphSnapshot.nodes.find((n) => n.id === id) || null);
   }
 }
@@ -733,7 +648,7 @@ function renderBuilderGraph(snapshot) {
   builderDisconnectedEl.classList.add('hidden');
 
   renderLibrary(snapshot.nodes);
-  renderGraphCanvas(snapshot.nodes, snapshot.edges);
+  window.TrinityBuilder3D.render(snapshot.nodes, snapshot.edges, selectedNodeId);
   renderInspector(snapshot.nodes.find((n) => n.id === selectedNodeId) || null);
 
   builderStatsEl.innerHTML = `
@@ -744,11 +659,11 @@ function renderBuilderGraph(snapshot) {
 }
 
 builderSearchEl.addEventListener('input', () => {
+  // Suchfilter wirkt nur auf die Bibliotheks-Liste (Dimmen per CSS-Klasse,
+  // siehe renderLibrary/nodeMatchesSearch) — im 3D-Graphen selbst gab es
+  // auch vorher (2D-Version) keine Such-Hervorhebung, kein Rebuild noetig.
   librarySearchTerm = builderSearchEl.value.trim().toLowerCase();
-  if (lastGraphSnapshot) {
-    renderLibrary(lastGraphSnapshot.nodes);
-    renderGraphCanvas(lastGraphSnapshot.nodes, lastGraphSnapshot.edges);
-  }
+  if (lastGraphSnapshot) renderLibrary(lastGraphSnapshot.nodes);
 });
 
 renderLegend();
@@ -830,6 +745,11 @@ function renderQuickAccessEditor(container) {
 window.addEventListener('DOMContentLoaded', async () => {
   resizeCanvas();
   drawWaveform();
+
+  // builder3d.js ist ein Modul-Script, laeuft aber garantiert vor diesem
+  // DOMContentLoaded-Handler (Modul-Scripts verzoegern das Event genau wie
+  // defer-Scripts) — window.TrinityBuilder3D ist hier bereits gesetzt.
+  window.TrinityBuilder3D.init({ onSelect: selectNode });
 
   const port = await window.trinityAPI.getWsPort();
   connectWebSocket(port);

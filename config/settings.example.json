@@ -36,6 +36,13 @@
   "tts": {
     "voice_file": "",
     "_comment": "Optional: Pfad zu einer eigenen Piper-Stimme (.onnx) unter assets/voices/, z.B. 'assets/voices/meine-stimme.onnx'. Leer lassen = Standardstimme aus 'piper' oben bleibt aktiv. Nach Aendern: Backend neu starten, kein Code-Change noetig. Siehe assets/voices/README.md.",
+    "xtts": {
+      "enabled": true,
+      "server_url": "http://localhost:8767",
+      "speaker": "Ana Florence",
+      "language": "de"
+    },
+    "_xtts_comment": "Trinitys eigentliche deutsche Standardstimme (GPU via ROCm, eingebauter XTTS-Sprecher, kein Voice-Cloning). Braucht den separaten Server aus XTTS-Test/ (start-xtts-server.bat, siehe XTTS-Test/README.md) — laeuft er nicht, faellt TTSService automatisch auf Piper zurueck. ~31s Synthesezeit pro kurzem Satz gemessen — enabled:false schaltet sofort auf Piper zurueck.",
     "kokoro_voice": "af_heart",
     "_kokoro_comment": "Stimme fuer TTSService.speak(text, language='en') — Kokoro kann kein Deutsch, nur fuer englische Ausgaben. pip install kokoro noetig.",
     "english_engine": "kokoro",

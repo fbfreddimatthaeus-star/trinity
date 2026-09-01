@@ -41,10 +41,9 @@ assets/voices/*.onnx.json
 # das entpackte SoX-Tool zusaetzlich hier. server.py/README.md bleiben versioniert.
 qwen3_tts_env/sox/
 
-# XTTS-Test (Evaluierung): venv/ ist bereits oben global ignoriert. Referenz-
-# und Output-Audio sind persoenlich/Testartefakte, nicht versioniert.
-XTTS-Test/reference.wav
-XTTS-Test/output.wav
+# XTTS-Server (deutsche Standardstimme, siehe backend/services/tts_service.py):
+# venv/ ist bereits oben global ignoriert. server.py/README.md/requirements.txt
+# bleiben versioniert (gleiches Prinzip wie qwen3_tts_env/).
 
 # OS
 Thumbs.db

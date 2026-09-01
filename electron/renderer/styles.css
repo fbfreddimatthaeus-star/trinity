@@ -542,128 +542,58 @@ video.projection-media {
   position: absolute;
   inset: 34px;
 }
-#builder-edges {
-  position: absolute;
-  top: 0;
-  left: 0;
-  width: 100%;
-  height: 100%;
-  overflow: visible;
-}
-#builder-nodes {
+/* Echter 3D-Node-Graph (Three.js, siehe builder3d.js) statt der frueheren
+   2D-DOM/SVG-Darstellung. #builder-3d-canvas ist der WebGL-Zeichenbereich,
+   #builder-3d-labels der CSS2DRenderer-Overlay fuer die Node-Beschriftungen
+   (HTML-Text bleibt scharf/durchsuchbar statt in eine Textur gebacken zu
+   werden). Beide fuellen #builder-canvas exakt aus. */
+#builder-3d-canvas {
   position: absolute;
   inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+  cursor: grab;
+}
+#builder-3d-canvas:active {
+  cursor: grabbing;
+}
+#builder-3d-labels {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
 }
 
-.graph-node {
-  position: absolute;
+.node3d-label {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 8px;
-  cursor: pointer;
-  padding: 8px 0;
-  width: 92px;
-  transform: translate(-50%, -50%);
+  gap: 2px;
+  text-align: center;
+  transform: translate(-50%, 0);
+  white-space: nowrap;
 }
-.graph-node.selected .graph-node-shape {
-  outline: 1px solid var(--accent-cyan);
-  outline-offset: 6px;
-}
-.graph-node-shape {
-  width: 62px;
-  height: 62px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  background: var(--bg-base);
-  box-sizing: border-box;
-}
-.graph-node-glyph {
-  font-size: 16px;
-}
-.graph-node-label {
+.node3d-label-title {
   font-size: 13px;
   letter-spacing: 1px;
   color: var(--text-body);
-  text-align: center;
   line-height: 1.15;
 }
-.graph-node.selected .graph-node-label {
+.node3d-label.selected .node3d-label-title {
   color: var(--text-primary);
 }
-.graph-node-meta {
+.node3d-label-meta {
   font-size: 10px;
   letter-spacing: 2px;
   color: var(--text-dim-2);
   text-transform: uppercase;
 }
-.graph-node.state-error .graph-node-meta {
+.node3d-label.state-error .node3d-label-meta {
   color: var(--color-critical);
 }
-.graph-node.state-idle {
-  opacity: 0.4;
-}
-
-/* Shapes */
-.shape-agent {
-  clip-path: polygon(50% 0, 100% 25%, 100% 75%, 50% 100%, 0 75%, 0 25%);
-  background: rgba(0, 212, 255, 0.14);
-}
-.shape-service {
-  border-radius: 50%;
-  background: rgba(0, 136, 170, 0.16);
-}
-.shape-mcp {
-  transform: rotate(45deg);
-  width: 48px;
-  height: 48px;
-  background: rgba(255, 107, 53, 0.14);
-}
-.shape-model {
-  clip-path: polygon(50% 0, 100% 100%, 0 100%);
-  background: rgba(170, 136, 255, 0.22);
-  height: 54px;
-}
-.shape-store {
-  background: rgba(0, 255, 136, 0.14);
-}
-
-.graph-node.state-active .graph-node-shape {
-  animation: nodePulse 2.8s ease-in-out infinite;
-}
-.graph-node.state-error .graph-node-shape {
-  animation: nodeErr 0.7s ease-in-out infinite;
-  border: 1px solid var(--color-critical);
-  background: rgba(255, 34, 68, 0.18);
-}
-@keyframes nodePulse {
-  0%, 100% { box-shadow: 0 0 0 rgba(0, 212, 255, 0); filter: brightness(1); }
-  50% { box-shadow: 0 0 18px rgba(0, 212, 255, 0.45); filter: brightness(1.35); }
-}
-@keyframes nodeErr {
-  0%, 100% { filter: brightness(1); }
-  50% { filter: brightness(1.6); }
-}
-
-.edge-base {
-  fill: none;
-  stroke-width: 1;
-}
-.edge-flow {
-  fill: none;
-  stroke-width: 2.5;
-  stroke-linecap: round;
-  stroke-dasharray: 2 14;
-}
-.edge-flow.animate {
-  animation: flow 2.4s linear infinite;
-}
-.edge-flow.animate-error {
-  animation: flow 0.8s linear infinite;
-}
-@keyframes flow {
-  to { stroke-dashoffset: -120; }
+.node3d-label.state-idle {
+  opacity: 0.55;
 }
 
 #builder-legend {

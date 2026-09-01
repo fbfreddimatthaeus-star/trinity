@@ -121,9 +121,11 @@ Alles hier läuft **zusätzlich** zur Basis aus Schritt 7 — Terminal 1 (Backen
 ### Trinity Interface Redesign — zwei Vollbild-Modi
 Läuft automatisch mit, kein zusätzlicher Start. Das Hauptfenster (`electron/renderer/`) ist ein einzelnes, konstant großes Fenster (füllt den Arbeitsbereich des primären Monitors, bewusst kein natives Vollbild) mit zwei sich gegenseitig ausschließenden Modi statt der früheren kleinen HUD-Karte + Seiten-Panel:
 - **Voice-Modus** (Standard): zentrierte Wellenform, Uhr, Statuspunkte (ONLINE/OBSIDIAN/LLM — alle drei aus echten Backend-Signalen). Das Info-Panel (z.B. Wochenreport, gemerkte Fakten) und die Hauptfenster-Projektion (siehe unten) teilen sich ein rechtes Overlay.
-- **Builder-Modus**: ein **live** aus dem Backend gespeister Node-Graph (WS-Typ `graph_state`, alle ~12s aktualisiert solange der Modus offen ist) — jeder Agent/Service/jedes Modell als eigener Node mit echtem Zustand (aktiv/inaktiv/Fehler), Klick zeigt Konfiguration, Verbindungen und ein kleines Live-Log im rechten Inspektor. Kein Fake-Diagramm — was hier rot blinkt, ist wirklich kaputt.
+- **Builder-Modus**: ein **live** aus dem Backend gespeister Node-Graph (WS-Typ `graph_state`, alle ~12s aktualisiert solange der Modus offen ist) — seit 2026-09-01 ein echter **3D-Raum** (Three.js, siehe `electron/renderer/builder3d.js`) statt einer flachen 2D-Fläche: jeder Agent/Service/jedes Modell als eigener 3D-Körper (Sechseck-Prisma/Kugel/Raute/Pyramide/Würfel je nach Typ) mit echtem Zustand (aktiv/inaktiv/Fehler), Maus zum Drehen/Zoomen der Kamera (OrbitControls), Klick auf einen Körper zeigt Konfiguration, Verbindungen und ein kleines Live-Log im rechten Inspektor. Kein Fake-Diagramm — was hier rot blinkt, ist wirklich kaputt.
 
 Wechsel per **Win+Shift+B**, den beiden Modus-Buttons im Fenster, oder Sprachbefehl "Trinity Builder"/"Builder öffnen"/"Builder schließen". Details/Architektur-Entscheidungen: `infos/STATUS.md`, Abschnitt "Trinity Interface Redesign".
+
+`electron/renderer/builder3d.js` ist ES-Modul-Quellcode (Three.js-Imports) und wird per `esbuild` zu `builder3d.bundle.js` gebündelt (Electron kann `<script type="module">` nicht von `file://` laden, siehe Kommentar im Quellcode) — der Bundle ist bereits mitversioniert, nach einer Änderung an `builder3d.js` einmal `cd electron && npm run build:builder3d` ausführen.
 
 ### Windows-Steuerung — läuft automatisch mit
 Kein zusätzlicher Start nötig (`windows_agent.enabled: true` per Default). Testen: sag oder tippe "Öffne Notepad", "Wechsle zu Chrome", "Kopiere X nach Y". Destruktive Befehle ("Lösche...", "Formatiere...") werden immer abgelehnt.
@@ -152,6 +154,13 @@ start-trinity-display.bat
 (oder `cd electron && npm run display`). Monitor über `config.display.index` (Standard `"upper"`), zweiter Monitor für die "Bühne" über `config.display.stage_display_index`. Beenden: **Strg+C** im Konsolenfenster. Testen: Sprachbefehl "Zeig mir das Bild X auf Bildschirm 2" oder "Trinity Builder" (wechselt den Modus im selben Fenster).
 
 **Alpaca-Anzeige** (Paper-Trading-Kontostand, unten links im Ambient Display) braucht eigene Keys: `alpaca.enabled: true` + `key_id`/`secret_key` von einem kostenlosen Paper-Account auf [alpaca.markets](https://alpaca.markets) eintragen. Ohne Keys zeigt der Block einfach "nicht verbunden".
+
+### Deutsche Standardstimme — XTTS v2 (GPU, AMD/ROCm)
+Trinitys eigentliche deutsche "Standardstimme" (2026-09-01) — ElevenLabs schlägt im Alltag praktisch immer fehl (Free-Plan, siehe Fehlersuche unten), XTTS v2 ist die Stufe, die man tatsächlich hört, solange der Server läuft. Nutzt den eingebauten XTTS-Studio-Sprecher **"Ana Florence"** (`tts.xtts.speaker`) statt Voice-Cloning — kein `reference.wav` nötig. Läuft wie Qwen3-TTS als eigener, **manuell** gestarteter Python-3.12-GPU-Server (Port 8767):
+```bash
+start-xtts-server.bat
+```
+Setup-Details stehen in `XTTS-Test/README.md` (gleiches ROCm-Nightly-Verfahren wie `qwen3_tts_env/`). Läuft der Server nicht, fällt `TTSService` automatisch auf die schnelle Piper-Stimme zurück, kein Absturz. **Wichtig:** ~31s Synthesezeit pro kurzem Satz gemessen — spürbar langsamer als Piper (<1s). `tts.xtts.enabled: false` schaltet die Stufe sofort ab (zurück auf Piper, ohne Server-Neustart), falls die Verzögerung im Alltag stört.
 
 ### Englische Stimme — Kokoro (Standard) oder Qwen3-TTS (GPU, AMD/ROCm)
 Trinity erkennt automatisch (`langdetect`), ob eine Antwort englisch ist, und spricht sie über einen eigenen englischen Pfad statt der deutschen Piper-Stimme — welcher, steuert `tts.english_engine`.

@@ -5,11 +5,31 @@ Architektur-Regel 4: 4-stufiger Fallback, kein Absturz durch API-Ausfall.
 
 Deutscher Pfad (speak(text), Standard — Trinitys Haupt-Sprache):
   Stufe 1: ElevenLabs (Cloud, beste Qualitaet, braucht bezahlten Plan fuer Library-Voices)
-  Stufe 2: Lokale Stimmdatei (Piper-Format .onnx, kostenlos, neuronale Stimme)
+  Stufe 2: XTTS v2 (lokal, GPU via ROCm, siehe unten) — Trinitys eigentliche
+            "Standardstimme": ElevenLabs schlaegt im Alltag praktisch immer
+            fehl (Free-Plan, siehe Stufe 1), XTTS ist damit real die Stimme,
+            die man hoert, solange der Server laeuft.
+  Stufe 3: Lokale Stimmdatei (Piper-Format .onnx, kostenlos, neuronale Stimme)
             — Standardstimme in models/piper/, oder eine eigene .onnx unter
             assets/voices/ via config.tts.voice_file (siehe settings.example.json).
-  Stufe 3: pyttsx3 (lokal, SAPI5 auf Windows — immer verfuegbar)
-  Stufe 4: Stiller Fallback — Text wird geloggt, kein Crash
+            Springt ein wenn XTTS nicht laeuft/fehlschlaegt/deaktiviert ist.
+  Stufe 4: pyttsx3 (lokal, SAPI5 auf Windows — immer verfuegbar)
+  Stufe 5: Stiller Fallback — Text wird geloggt, kein Crash
+
+XTTS v2 (2026-09-01, "richtig integrieren mit der Standardstimme"): laeuft
+wie Qwen3-TTS in einer separaten Python-3.12-ROCm-Umgebung (XTTS-Test/,
+siehe dortiges README.md) als eigener HTTP-Server (Port 8767, manueller
+Start ueber start-xtts-server.bat, NIE automatisch). Nutzt den eingebauten
+XTTS-Studio-Sprecher "Ana Florence" (config.tts.xtts.speaker) statt Voice-
+Cloning — kein reference.wav noetig, sofort einsatzbereit. XTTS unterstuetzt
+Deutsch nativ (anders als Kokoro/Qwen3-TTS, die nur fuer den englischen Pfad
+gedacht sind). Gemessen auf der RX 6800 XT: ~31s Synthesezeit fuer einen
+kurzen Satz (siehe XTTS-Test/README.md) — deutlich hoerbare Verzoegerung,
+aber auf Nutzerwunsch trotzdem als Standard vorgeschaltet vor Piper.
+config.tts.xtts.enabled:false schaltet die Stufe sofort ab (zurueck auf
+Piper, keine Wartezeit) ohne den Server anfassen zu muessen. _speak_xtts()
+faellt bei jedem Fehler (Server nicht gestartet, Timeout, ...) sauber auf
+Piper zurueck (Architektur-Regel 4).
 
 Englischer Pfad (speak(text, language="en")): tts.english_engine waehlt
 Kokoro (Standard, lokal, sehr schnell, RTF ~0.4x auf CPU getestet) oder
@@ -46,7 +66,7 @@ language="de"/"en" (z.B. Tests) funktionieren unveraendert wie vorher.
 Aussprache-Korrektur (Punkt 1, nur deutscher Piper/pyttsx3-Pfad): Piper laedt
 ein deutsches Sprachmodell, das englische Fachbegriffe in deutschen Saetzen
 falsch ausspricht (z.B. "Update" -> falsch nach deutschen Regeln vorgelesen).
-Vor Stufe 2/3 ersetzt _apply_pronunciation_fixes() bekannte Begriffe aus
+Vor Stufe 3/4 ersetzt _apply_pronunciation_fixes() bekannte Begriffe aus
 config/pronunciation_map.json durch ihre phonetisch deutsche Schreibweise
 (z.B. "Update" -> "Apdeijt"). Abschaltbar via tts.pronunciation_fixes.enabled.
 """
@@ -88,6 +108,14 @@ class TTSService:
         tts_cfg = settings.get("tts", {})
         self._voice_file = tts_cfg.get("voice_file", "")
         self._piper_voice = None  # lazy geladen, siehe _ensure_piper_voice()
+
+        # XTTS v2 (Deutsch, GPU via ROCm, siehe Modul-Docstring). Standard-
+        # stimme ist ein eingebauter XTTS-Sprecher, kein Voice-Cloning.
+        xtts_cfg = tts_cfg.get("xtts", {})
+        self._xtts_enabled = xtts_cfg.get("enabled", True)
+        self._xtts_server_url = xtts_cfg.get("server_url", "http://localhost:8767")
+        self._xtts_speaker = xtts_cfg.get("speaker", "Ana Florence")
+        self._xtts_language = xtts_cfg.get("language", "de")
 
         # Kokoro (Englisch, siehe Modul-Docstring): Stimme waehlbar ueber
         # tts.kokoro_voice, z.B. 'af_heart', 'am_adam', 'bf_emma', ... .
@@ -215,7 +243,14 @@ class TTSService:
 
         if self._speak_elevenlabs(text):
             return True
-        logger.warning("ElevenLabs fehlgeschlagen, falle zurueck auf Piper.")
+
+        if self._xtts_enabled:
+            logger.warning("ElevenLabs fehlgeschlagen, falle zurueck auf XTTS.")
+            if self._speak_xtts(text):
+                return True
+            logger.warning("XTTS fehlgeschlagen/nicht erreichbar, falle zurueck auf Piper.")
+        else:
+            logger.warning("ElevenLabs fehlgeschlagen, falle zurueck auf Piper (XTTS deaktiviert).")
 
         if self._speak_piper(text):
             return True
@@ -273,6 +308,34 @@ class TTSService:
             logger.error(f"Qwen3-TTS unerwarteter Fehler: {e}")
             return False
 
+    # --- Stufe 2: XTTS v2 (Deutsch, GPU via ROCm) -------------------------------
+    def _speak_xtts(self, text: str) -> bool:
+        """Spricht den lokalen XTTS-Server an (siehe Modul-Docstring +
+        XTTS-Test/README.md). Server nicht gestartet/erreichbar/Fehler ->
+        False, TTSService faellt dann auf Piper zurueck (Architektur-Regel
+        4). Timeout grosszuegig (60s): Synthese auf dieser GPU dauert ca.
+        30s pro kurzem Satz, kein Echtzeit-Modell (siehe README.md)."""
+        try:
+            resp = requests.post(
+                f"{self._xtts_server_url}/synthesize",
+                json={"text": text, "speaker": self._xtts_speaker, "language": self._xtts_language},
+                timeout=60,
+            )
+            if resp.status_code != 200:
+                logger.error(f"XTTS-Server HTTP {resp.status_code}: {resp.text[:200]}")
+                return False
+
+            with open(TEMP_WAV, "wb") as f:
+                f.write(resp.content)
+            winsound.PlaySound(str(TEMP_WAV), winsound.SND_FILENAME)
+            return True
+        except requests.RequestException as e:
+            logger.warning(f"XTTS-Server nicht erreichbar ({e}) — laeuft start-xtts-server.bat?")
+            return False
+        except Exception as e:
+            logger.error(f"XTTS unerwarteter Fehler: {e}")
+            return False
+
     # --- Stufe 1: ElevenLabs -------------------------------------------------
     def _speak_elevenlabs(self, text: str) -> bool:
         if not self._api_key or not self._voice_id or "DEIN" in str(self._voice_id):
@@ -310,7 +373,7 @@ class TTSService:
             logger.error(f"ElevenLabs unerwarteter Fehler: {e}")
             return False
 
-    # --- Stufe 2: lokale Stimmdatei (Piper, kostenlos, neuronale Stimme) --------
+    # --- Stufe 3: lokale Stimmdatei (Piper, kostenlos, neuronale Stimme) --------
     def _ensure_piper_voice(self):
         """Laedt die aktive Piper-Stimme einmalig und haelt sie im Speicher
         (schnellere Folgeaufrufe). Welche Datei das ist, entscheidet
@@ -439,7 +502,7 @@ class TTSService:
             logger.error(f"Kokoro Fehler: {e}")
             return False
 
-    # --- Stufe 3: pyttsx3 ------------------------------------------------------
+    # --- Stufe 4: pyttsx3 ------------------------------------------------------
     def _speak_pyttsx3(self, text: str, language: str = "de") -> bool:
         try:
             import pyttsx3
@@ -460,7 +523,7 @@ class TTSService:
             logger.error(f"pyttsx3 Fehler: {e}")
             return False
 
-    # --- Stufe 4: Stiller Fallback ----------------------------------------------
+    # --- Stufe 5: Stiller Fallback ----------------------------------------------
     def _speak_silent_fallback(self, text: str):
         logger.error(f"Alle TTS-Stufen fehlgeschlagen. Text (nicht gesprochen): {text}")
 
