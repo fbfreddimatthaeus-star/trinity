@@ -57,6 +57,20 @@ FILLER_PHRASES = [
     "Ich bin dran.",
 ]
 
+# Punkt 2 (Nutzerwunsch 2026-09-04): "Kurze Sofortantwort, dann erweiterte
+# Antwort nach Nachdenken". Stufe-1-System-Prompt — bewusst strikt auf EINEN
+# Satz begrenzt (max_tokens zusaetzlich als hartes Sicherheitsnetz, siehe
+# TrinityCore._generate_quick_reply), keine inhaltliche Vorwegnahme, die der
+# gleich folgenden Stufe 2 widersprechen koennte.
+QUICK_REPLY_SYSTEM_PROMPT = (
+    "Du bist Trinity. Antworte in GENAU EINEM kurzen Satz, direkt und ohne "
+    "Füllwörter oder Begrüßung. Kennst du die Antwort bereits sicher und ist "
+    "sie kurz, gib sie direkt. Brauchst du für eine vollständige Antwort noch "
+    "einen Moment, sag knapp und natürlich, dass du kurz nachdenkst (z.B. "
+    "'Gute Frage, lass mich kurz nachdenken.') — erfinde dabei nichts "
+    "Inhaltliches, das der gleich folgenden ausführlichen Antwort widerspricht."
+)
+
 
 class TrinityCore:
     """Buendelt einen kompletten Turn: Zuhoeren/Lesen -> Orchestrator -> Sprechen -> Merken."""
@@ -136,6 +150,43 @@ class TrinityCore:
         # Punkt 4D: verhindert, dass der Idle-Nudge-Thread (siehe
         # start_proactive_nudge_thread) waehrend eines echten Turns dazwischenredet.
         self._turn_active = False
+        # Nutzerwunsch (2026-09-02): "muss immer zuhoeren ausser er wird
+        # abgestellt". Eigener Schalter, getrennt von _muted (das unterdrueckt
+        # nur die Sprachausgabe, Trinity bleibt aber horchbereit). Bei False
+        # ignoriert handle_wake() jeden Trigger (Wake-Word/Win+J) UND ein
+        # laufender Gespraechs-Modus (siehe _run_followup_listening) wird
+        # sofort beendet. Default True: Zuhoeren ist an, bis der Nutzer es per
+        # Button/Tray abschaltet.
+        self._listening_enabled = True
+        # Verhindert doppelt laufende Gespraechs-Modus-Schleifen, z.B. wenn
+        # set_listening_enabled(True) gedrueckt wird waehrend handle_wake()
+        # bereits eine Schleife gestartet hat.
+        self._followup_loop_active = False
+
+        # Punkt 1 (Nutzerwunsch 2026-09-04): "Dauerhafter Gespraechsmodus wie
+        # ChatGPT Voice Mode" — Trinity ist ab dem Backend-Start sofort im
+        # Zuhoer-Modus, kein Wake-Word mehr noetig (siehe
+        # start_conversation_loop_thread/_run_followup_listening weiter unten).
+        conv_cfg = load_settings().get("conversation", {})
+        self._conversation_enabled = conv_cfg.get("enabled", True)
+        self._conversation_silence_seconds = conv_cfg.get("silence_seconds", 1.5)
+        self._conversation_max_utterance_seconds = conv_cfg.get("max_utterance_seconds", 20.0)
+        self._conversation_no_speech_timeout = conv_cfg.get("no_speech_timeout_seconds", 30.0)
+        self._conversation_energy_threshold = conv_cfg.get("energy_threshold", 0.02)
+        self._conversation_interrupt_enabled = conv_cfg.get("interrupt_enabled", True)
+        self._conversation_interrupt_threshold = conv_cfg.get("interrupt_energy_threshold", 0.035)
+        # Letzter tatsaechlich geloggter/broadcastete Zustand — verhindert,
+        # dass _log_and_broadcast_state() bei jedem 'weiter zuhoeren, ohne dass
+        # jemand spricht'-Zyklus einen neuen, identischen Log-Eintrag erzeugt
+        # (siehe self_optimize.log_state_transition Docstring).
+        self._last_logged_state = None
+
+        # Punkt 2 (Nutzerwunsch 2026-09-04): "Kurze Sofortantwort, dann
+        # erweiterte Antwort nach Nachdenken" — siehe _should_two_stage()/
+        # _run_two_stage() weiter unten.
+        response_cfg = load_settings().get("response", {})
+        self._two_stage_enabled = response_cfg.get("two_stage_enabled", True)
+        self._two_stage_word_threshold = response_cfg.get("two_stage_word_threshold", 8)
 
     # --- Client-Verwaltung -----------------------------------------------------
     def register(self, ws):
@@ -160,10 +211,73 @@ class TrinityCore:
         except websockets.ConnectionClosed:
             pass
 
+    # --- Punkt 1: zentrale State-/Sprech-Helfer -----------------------------------
+    def _log_and_broadcast_state(self, state: str, meta: Optional[dict] = None):
+        """Broadcastet einen 'state'-Wechsel (idle/listening/speaking) UND
+        loggt ihn nach logs/interactions.json (Nutzerwunsch Punkt 1.7: 'alle
+        State-Uebergaenge loggen, damit Bugs sichtbar werden') — aber nur wenn
+        sich der Zustand tatsaechlich AENDERT, sonst wuerde der Dauer-
+        Gespraechsmodus bei jedem 'weiter zuhoeren, niemand spricht'-Zyklus
+        einen neuen, identischen Log-Eintrag erzeugen (reine Log-Flut ohne
+        Debug-Wert). Ersetzt die bisherigen direkten
+        self.broadcast({'type':'state', ...})-Aufrufe im gesamten Modul."""
+        if state != self._last_logged_state:
+            self.self_optimize.log_state_transition(state, meta)
+            self._last_logged_state = state
+        self.broadcast({"type": "state", "state": state})
+
+    def _speak_with_interrupt(self, text: str, language: str = "auto") -> bool:
+        """Zentrale Sprech-Stelle fuer den Dauer-Gespraechsmodus (Punkt 1.5,
+        Unterbrechungsschutz): spricht `text`, waehrenddessen ein zweiter
+        Thread ueber das Mikro mithoert (STTService.monitor_for_interrupt).
+        Faengt der Nutzer an zu reden, stoppt die Ausgabe SOFORT (siehe
+        TTSService._play_wav_interruptible/_speak_pyttsx3) statt zu Ende zu
+        sprechen. Broadcastet danach immer ein 'tts_done'-Event (Punkt 1.2/1.3)
+        — main.py/der Gespraechs-Modus-Loop braucht technisch kein WS-Event
+        um weiterzumachen (laeuft synchron), aber es existiert trotzdem als
+        expliziter, im Log sichtbarer Zustandsuebergang UND als Signal fuer
+        Electron (z.B. um eine 'Trinity ist fertig'-Animation zu triggern).
+        Gibt True zurueck wenn die Unterbrechung ausgeloest wurde."""
+        if not self._conversation_interrupt_enabled:
+            self.broadcast({"type": "state", "state": "speaking"})
+            self.tts.speak(text, language=language)
+            self.self_optimize.log_state_transition("tts_done", {"interrupted": False})
+            self.broadcast({"type": "tts_done", "interrupted": False})
+            return False
+
+        interrupt_event = threading.Event()
+        stop_monitor = threading.Event()
+        monitor_thread = threading.Thread(
+            target=self.stt.monitor_for_interrupt,
+            args=(interrupt_event,),
+            kwargs={
+                "energy_threshold": self._conversation_interrupt_threshold,
+                "stop_flag": stop_monitor.is_set,
+            },
+            daemon=True, name="tts-interrupt-monitor",
+        )
+        self.broadcast({"type": "state", "state": "speaking"})
+        monitor_thread.start()
+        try:
+            self.tts.speak(text, language=language, interrupt_event=interrupt_event)
+        finally:
+            stop_monitor.set()
+
+        interrupted = interrupt_event.is_set()
+        if interrupted:
+            logger.info("Trinity wurde beim Sprechen unterbrochen — wechsle sofort zurueck ins Zuhoeren.")
+        self.self_optimize.log_state_transition("tts_done", {"interrupted": interrupted})
+        self.broadcast({"type": "tts_done", "interrupted": interrupted})
+        return interrupted
+
     # --- Kernlogik ---------------------------------------------------------------
     def handle_user_text(self, user_text: str, speak: bool = True) -> str:
         """Ein kompletter Turn ausgehend von bereits transkribiertem/getipptem/
-        per Telegram empfangenem Text. Laeuft komplett ueber den Orchestrator."""
+        per Telegram empfangenem Text. Laeuft komplett ueber den Orchestrator.
+        Punkt 2 (Nutzerwunsch 2026-09-04): laengere/komplexere Anfragen bekommen
+        zusaetzlich eine sofortige Kurzantwort (Stufe 1), bevor die vollstaendige
+        Antwort (Stufe 2) nachgeliefert wird — siehe _should_two_stage()/
+        _run_two_stage_turn()."""
         if not user_text.strip():
             return ""
 
@@ -171,6 +285,98 @@ class TrinityCore:
         self.proactive.note_interaction()
         self.memory.log_message("User", user_text, llm=self.router)
 
+        # classify_intent() ist reine, guenstige Keyword-Heuristik (kein
+        # LLM-Call, siehe orchestrator.py) — hier vorab aufgerufen, um zu
+        # entscheiden ob Stufe 2 sich lohnt. route_and_handle() klassifiziert
+        # gleich noch einmal (unveraendert), doppelte Arbeit ist hier
+        # vernachlaessigbar (kein API-Call) und haelt den Orchestrator
+        # unangetastet/einfach.
+        intent = self.orchestrator.classify_intent(user_text)
+        use_two_stage = speak and not self._muted and self._should_two_stage(user_text, intent)
+
+        if use_two_stage:
+            response = self._run_two_stage_turn(user_text)
+        else:
+            response = self._run_single_stage_turn(user_text, speak)
+
+        self._log_and_broadcast_state("idle")
+        self._turn_active = False
+        return response
+
+    def _should_two_stage(self, user_text: str, intent: str) -> bool:
+        """Punkt 2: zweistufige Antwort nur fuer echte, frei formulierte
+        LLM-Antworten (chat/code, die einzigen Intents die self.llm.ask() fuer
+        eine offene Antwort aufrufen) — bei den deterministischen Intents
+        (windows/remember/builder/project_note/decision/...) waere eine
+        vorgeschaltete Stufe 1 sinnlos, die eigentliche Aktion/Antwort ist
+        ohnehin sofort da. Deckt damit den Nutzerwunsch 'Deaktiviert wenn
+        task_type ist windows/remember' verallgemeinert ab (aus demselben
+        Grund gilt es fuer alle anderen deterministischen Intents genauso)."""
+        if not self._two_stage_enabled:
+            return False
+        if intent not in ("chat", "code"):
+            return False
+        return len(user_text.split()) > self._two_stage_word_threshold
+
+    def _generate_quick_reply(self, user_text: str) -> str:
+        """Stufe 1 (Punkt 2): ein schneller, knapper Call ueber den
+        ModelRouter (lokal wenn moeglich) — bewusst NICHT ueber den
+        Orchestrator (der wuerde erneut klassifizieren/vollen Kontext laden,
+        unnoetig langsam fuer einen einzigen Reflex-Satz — 'unter 2 Sekunden'
+        laut Nutzervorgabe). Fehlschlag -> leerer String, der Aufrufer
+        (_run_two_stage_turn) faellt dann sauber auf die normale
+        Einzelantwort zurueck (Architektur-Regel 4)."""
+        try:
+            return self.router.ask(user_text, system=QUICK_REPLY_SYSTEM_PROMPT, max_tokens=60).strip()
+        except Exception as e:
+            logger.warning(f"Stufe-1-Kurzantwort fehlgeschlagen ({e}) — falle auf normale Einzelantwort zurueck.")
+            return ""
+
+    def _apply_focus_action(self, result: dict):
+        """Deep Work Modus: muss VOR der Antwort behandelt werden (nicht im
+        Action-Dispatch-Block, der erst NACH dem Sprechen laeuft) — beim
+        Beenden soll die gepufferte Zusammenfassung Teil der gesprochenen
+        Antwort sein, kein zweiter, nachgeschobener Turn. Mutiert `result`
+        in-place (response/panel), damit beide Turn-Pfade (Einzel-/
+        Zwei-Stufen-Antwort) dieselbe Logik nutzen koennen."""
+        focus_action = result.get("action")
+        if focus_action == "focus_start":
+            self.focus.start()
+        elif focus_action == "focus_stop":
+            duration_minutes, buffered = self.focus.stop()
+            result["response"] = self._build_focus_summary(
+                result.get("response", ""), duration_minutes, buffered
+            )
+            if buffered:
+                result["panel"] = {
+                    "title": "Während Deep Work gepuffert",
+                    "fields": [(title, body) for title, body in buffered],
+                }
+
+    def _broadcast_turn_result(self, response: str, panel: Optional[dict], result: dict):
+        """Gemeinsamer Broadcast-Tail fuer beide Turn-Pfade: Antworttext,
+        optionales Panel, optionale Action (Builder/Projektion/Buehne)."""
+        self.broadcast({"type": "response", "text": response})
+        if panel:
+            self.broadcast({"type": "panel", "data": panel})
+        action = result.get("action")
+        if action == "open_builder":
+            # Punkt 2 (2026-08-30): Builder ist ein Panel im Hauptfenster
+            # (kein eigenes Fenster mehr) — Electron togglet es per WS-Signal.
+            self.broadcast({"type": "builder", "state": "open"})
+        elif action == "close_builder":
+            self.broadcast({"type": "builder", "state": "close"})
+        elif action == "project":
+            # Punkt 3: Webseite/Bild/Video im Hauptfenster anzeigen/schliessen.
+            self.broadcast({"type": "project", **result.get("project", {})})
+        elif action == "stage":
+            # Ambient Display §8: Bild/Datei/URL/Notiz auf Bildschirm 2 zeigen.
+            self.broadcast({"type": "stage", **result.get("stage", {})})
+
+    def _run_single_stage_turn(self, user_text: str, speak: bool) -> str:
+        """Bisheriges (unveraendertes) Einzelantwort-Verhalten: ein
+        Orchestrator-Call, Zwischenmeldung bei Verzoegerung, eine
+        gesprochene Antwort."""
         result_holder = {}
         done = threading.Event()
 
@@ -195,31 +401,14 @@ class TrinityCore:
             answered_in_time = done.wait(timeout=FILLER_DELAY_SECONDS)
             if not answered_in_time:
                 filler = random.choice(FILLER_PHRASES)
-                self.broadcast({"type": "state", "state": "speaking"})
+                self._log_and_broadcast_state("speaking")
                 self.tts.speak(filler)
                 done.wait()
         else:
             done.wait()
 
         result = result_holder.get("result", {})
-
-        # Deep Work Modus: muss VOR der Antwort behandelt werden (nicht im
-        # Action-Dispatch-Block weiter unten, der erst NACH dem Sprechen
-        # laeuft) — beim Beenden soll die gepufferte Zusammenfassung Teil der
-        # gesprochenen Antwort sein, kein zweiter, nachgeschobener Turn.
-        focus_action = result.get("action")
-        if focus_action == "focus_start":
-            self.focus.start()
-        elif focus_action == "focus_stop":
-            duration_minutes, buffered = self.focus.stop()
-            result["response"] = self._build_focus_summary(
-                result.get("response", ""), duration_minutes, buffered
-            )
-            if buffered:
-                result["panel"] = {
-                    "title": "Während Deep Work gepuffert",
-                    "fields": [(title, body) for title, body in buffered],
-                }
+        self._apply_focus_action(result)
 
         response = result.get("response", "")
         panel = result.get("panel")
@@ -238,40 +427,115 @@ class TrinityCore:
         self.self_optimize.log_interaction(user_text, response)
 
         if speak and not self._muted:
-            self.broadcast({"type": "state", "state": "speaking"})
-            self.tts.speak(response)
-        self.broadcast({"type": "response", "text": response})
-        if panel:
-            self.broadcast({"type": "panel", "data": panel})
-        action = result.get("action")
-        if action == "open_builder":
-            # Punkt 2 (2026-08-30): Builder ist ein Panel im Hauptfenster
-            # (kein eigenes Fenster mehr) — Electron togglet es per WS-Signal.
-            self.broadcast({"type": "builder", "state": "open"})
-        elif action == "close_builder":
-            self.broadcast({"type": "builder", "state": "close"})
-        elif action == "project":
-            # Punkt 3: Webseite/Bild/Video im Hauptfenster anzeigen/schliessen.
-            self.broadcast({"type": "project", **result.get("project", {})})
-        elif action == "stage":
-            # Ambient Display §8: Bild/Datei/URL/Notiz auf Bildschirm 2 zeigen.
-            self.broadcast({"type": "stage", **result.get("stage", {})})
-        self.broadcast({"type": "state", "state": "idle"})
-        self._turn_active = False
+            self._speak_with_interrupt(response)
+        self._broadcast_turn_result(response, panel, result)
         return response
 
+    def _run_two_stage_turn(self, user_text: str) -> str:
+        """Punkt 2 (Nutzerwunsch): Stufe 1 (ein Satz, sofort gesprochen)
+        waehrend im Hintergrund die vollstaendige Antwort (Stufe 2) ueber den
+        normalen Orchestrator-Pfad erzeugt wird — startet VOR der
+        Stufe-1-Erzeugung, damit sich beides tatsaechlich ueberlappt statt
+        nacheinander zu laufen. Beide Stufen werden als EIN
+        zusammenhaengender Turn geloggt (Nutzerwunsch 2.4)."""
+        result_holder = {}
+        done = threading.Event()
+
+        def run_stage2():
+            try:
+                result_holder["result"] = self.orchestrator.route_and_handle(user_text)
+            except Exception as e:
+                logger.error(f"Orchestrator-Fehler (Stufe 2): {e}")
+                result_holder["result"] = {
+                    "response": "Entschuldige, da ist etwas schiefgelaufen.",
+                    "panel": None,
+                }
+            finally:
+                done.set()
+
+        threading.Thread(target=run_stage2, daemon=True, name="two-stage-orchestrator").start()
+
+        notice = self.proactive.pop_pending_notice()
+        stage1_text = self._generate_quick_reply(user_text)
+        if notice:
+            stage1_text = f"{notice} {stage1_text}".strip() if stage1_text else notice
+
+        if not stage1_text:
+            # Stufe 1 fehlgeschlagen (z.B. LLM-Fehler) -> kein kaputter erster
+            # Satz, stattdessen sauberer Fallback auf die normale
+            # Einzelantwort (Architektur-Regel 4/Nutzerwunsch "kein Absturz
+            # wenn ein Stage fehlschlaegt").
+            done.wait()
+            result = result_holder.get("result", {})
+            self._apply_focus_action(result)
+            response = result.get("response", "")
+            panel = result.get("panel")
+            self.memory.log_message("Trinity", response, llm=self.router)
+            self.self_optimize.log_interaction(user_text, response, meta={"two_stage": "stage1_failed"})
+            self._speak_with_interrupt(response)
+            self._broadcast_turn_result(response, panel, result)
+            return response
+
+        interrupted = self._speak_with_interrupt(stage1_text)
+
+        done.wait()
+        result = result_holder.get("result", {})
+        self._apply_focus_action(result)
+        stage2_text = result.get("response", "")
+        panel = result.get("panel")
+
+        if interrupted:
+            # Nutzer hat schon waehrend Stufe 1 unterbrochen — Stufe 2 nicht
+            # mehr nachschieben (er redet gerade etwas Neues). Der geloggte/
+            # gebroadcastete Text bleibt bewusst auf das begrenzt, was
+            # tatsaechlich GESPROCHEN wurde (nur Stufe 1) — alles andere waere
+            # ein Transkript, das etwas zeigt, das Trinity nie gesagt hat.
+            # Stufe 2 landet trotzdem im Log-Meta (Debug-Wert), nur eben nicht
+            # im sichtbaren/gesprochenen Antworttext.
+            logger.info("Stufe 2 wird nicht gesprochen (Nutzer hat Stufe 1 unterbrochen).")
+            combined_response = stage1_text
+        elif stage2_text.strip() and stage2_text.strip() != stage1_text.strip():
+            self._speak_with_interrupt(stage2_text)
+            combined_response = f"{stage1_text} {stage2_text}".strip()
+        else:
+            combined_response = stage1_text
+
+        self.memory.log_message("Trinity", combined_response, llm=self.router)
+        self.self_optimize.log_interaction(
+            user_text, combined_response,
+            meta={"two_stage": True, "stage1": stage1_text, "stage2": stage2_text, "interrupted": interrupted},
+        )
+        self._broadcast_turn_result(combined_response, panel, result)
+        return combined_response
+
     def handle_wake(self):
-        """Callback fuer WakeWordService: Aufnahme -> Transkription -> Turn.
+        """Callback fuer WakeWordService/Win+J: Aufnahme -> Transkription -> Turn.
         Zwei akustische Signale, damit der Nutzer auch ohne Bildschirmblick weiss
         was passiert: activation ("ich hoere zu") beim Start der Aufnahme,
-        thinking ("ich verarbeite das") sobald Sprache erkannt wurde."""
+        thinking ("ich verarbeite das") sobald Sprache erkannt wurde.
+
+        Punkt 1 (Nutzerwunsch 2026-09-04): laeuft der Dauer-Gespraechsmodus
+        bereits (siehe start_conversation_loop_thread/_run_followup_listening),
+        hoert Trinity ohnehin schon permanent zu — ein zweiter, konkurrierender
+        Aufnahme-Start wuerde nur ein zweites Mikro-Handle gleichzeitig oeffnen,
+        ohne echten Nutzen. Wake-Word/Win+J bleiben trotzdem ein sofort
+        wirksamer 'alternativer Einstieg' (Nutzervorgabe): ein akustisches
+        Signal bestaetigt, dass Trinity zuhoert, kein zweiter Aufnahme-Start."""
+        if not self._listening_enabled:
+            logger.info("Zuhoeren ist abgestellt — Wake-Trigger ignoriert.")
+            return
+        if self._followup_loop_active:
+            logger.info("Dauer-Gespraechsmodus laeuft bereits — Wake-Trigger nur bestaetigt, kein zweiter Aufnahme-Start.")
+            if not self._muted:
+                self.audio_cues.play_activation()
+            return
         if not self._muted:
             self.audio_cues.play_activation()
-        self.broadcast({"type": "state", "state": "listening"})
+        self._log_and_broadcast_state("listening")
         text = self.stt.record_and_transcribe(duration_seconds=5.0)
         if not text:
             logger.info("Keine Sprache erkannt.")
-            self.broadcast({"type": "state", "state": "idle"})
+            self._log_and_broadcast_state("idle")
             return
         logger.info(f"Erkannt: {text}")
         if not self._muted:
@@ -280,44 +544,85 @@ class TrinityCore:
         self._run_followup_listening()
 
     def _run_followup_listening(self):
-        """'Gespraechs-Modus': nach einer Interaktion bleibt Trinity fuer
-        wake_word.follow_up_window_seconds im aktiven Zuhoer-Modus, OHNE dass
-        das Wake-Word erneut gesagt werden muss ("muss immer zuhoeren").
-        Jede per VAD erkannte Sprache in diesem Fenster wird transkribiert;
-        _is_addressed_to_trinity() entscheidet aus dem Kontext, ob sie
-        wirklich an Trinity gerichtet ist ("dem Kontext nach erschliessen ob
-        ich mit ihr rede") oder eher Hintergrundgespraech/mit einer anderen
-        Person — nur im ersten Fall wird tatsaechlich geantwortet. Jede echte
-        Interaktion verlaengert das Fenster, echte Stille laesst es ablaufen
-        und Trinity faellt zurueck auf reines Wake-Word-Hoeren."""
-        window_seconds = self.wake_word.follow_up_window_seconds
-        if window_seconds <= 0:
+        """'Dauerhafter Gespraechsmodus' (Punkt 1, Nutzerwunsch 2026-09-04:
+        "wie ChatGPT Voice Mode"): Trinity hoert endlos zu, OHNE dass ein
+        Wake-Word noetig ist — nach jeder Transkription/Antwort startet die
+        Schleife sofort die naechste Aufnahme, kein manueller Reset noetig.
+        _is_addressed_to_trinity() entscheidet aus dem Kontext, ob eine
+        erkannte Aeusserung wirklich an Trinity gerichtet ist ("dem Kontext
+        nach erschliessen ob ich mit ihr rede") oder eher Hintergrundgespraech/
+        mit einer anderen Person — nur im ersten Fall wird geantwortet.
+
+        Aufnahme-Ende (Nutzerwunsch 1.6, Silence Detection): laeuft ueber
+        STTService.record_until_silence() — echtes Ende der Sprechpause
+        (conversation.silence_seconds, Standard 1.5s) statt einer festen
+        Aufnahmedauer. Kurze Pausen darunter werden ignoriert, Trinity wartet
+        einfach weiter ob der Nutzer noch was sagt.
+
+        Nutzerwunsch (2026-09-02), weiterhin gueltig: KEINE Zeitgrenze fuer
+        die Schleife selbst — sie laeuft bis set_listening_enabled(False)
+        (Button/Tray) oder die Fist-Geste ('stop') sie beendet, oder
+        conversation.enabled/wake_word.follow_up_window_seconds sie global
+        abschalten (beide 0/false = altes Nur-Wake-Word-Verhalten)."""
+        if not self._conversation_enabled or self.wake_word.follow_up_window_seconds == 0:
             return
+        if self._followup_loop_active:
+            return  # Schon eine Schleife aktiv, z.B. durch set_listening_enabled(True).
 
+        self._followup_loop_active = True
         self._followup_stop_requested = False
-        deadline = time.monotonic() + window_seconds
-        while (
-            time.monotonic() < deadline
-            and not self._stop_background
-            and not self._followup_stop_requested
-        ):
-            remaining = deadline - time.monotonic()
-            listen_for = min(4.0, max(1.5, remaining))
-            self.broadcast({"type": "state", "state": "listening"})
-            text = self.stt.record_and_transcribe(duration_seconds=listen_for)
-            if not text:
-                continue  # Stille/Rauschen (VAD-gefiltert) -> Fenster laeuft einfach weiter
+        try:
+            while (
+                not self._stop_background
+                and self._listening_enabled
+                and not self._followup_stop_requested
+            ):
+                self._log_and_broadcast_state("listening")
+                text = self.stt.record_until_silence(
+                    silence_seconds=self._conversation_silence_seconds,
+                    max_seconds=self._conversation_max_utterance_seconds,
+                    no_speech_timeout=self._conversation_no_speech_timeout,
+                    energy_threshold=self._conversation_energy_threshold,
+                    stop_flag=lambda: (
+                        self._stop_background or not self._listening_enabled or self._followup_stop_requested
+                    ),
+                )
+                if not text:
+                    continue  # Stille/Rauschen -> einfach weiter zuhoeren (Punkt 1.1: echte Endlosschleife)
 
-            if self._is_addressed_to_trinity(text):
-                logger.info(f"Gespraechs-Modus: {text!r} (an Trinity gerichtet)")
-                if not self._muted:
-                    self.audio_cues.play_thinking()
-                self.handle_user_text(text, speak=True)
-                deadline = time.monotonic() + window_seconds
-            else:
-                logger.info(f"Gespraechs-Modus: {text!r} ignoriert (nicht an Trinity gerichtet)")
+                if self._is_addressed_to_trinity(text):
+                    logger.info(f"Gespraechs-Modus: {text!r} (an Trinity gerichtet)")
+                    if not self._muted:
+                        self.audio_cues.play_thinking()
+                    self.handle_user_text(text, speak=True)
+                    # handle_user_text() endet bereits mit state='idle' —
+                    # die naechste Schleifen-Iteration broadcastet sofort
+                    # wieder 'listening', kein manueller Reset noetig.
+                else:
+                    logger.info(f"Gespraechs-Modus: {text!r} ignoriert (nicht an Trinity gerichtet)")
+        finally:
+            self._followup_loop_active = False
+            self._log_and_broadcast_state("idle")
 
-        self.broadcast({"type": "state", "state": "idle"})
+    def set_listening_enabled(self, enabled: bool):
+        """Manueller Ein/Aus-Schalter fuers Zuhoeren — neuer Button im Voice-
+        Modus (Nutzerwunsch 2026-09-02, siehe app.js/index.html) + Tray-Eintrag.
+        Anders als set_muted() (unterdrueckt nur die Sprachausgabe, Trinity
+        bleibt horchbereit) steuert das hier, ob Trinity ueberhaupt auf Sprache
+        reagiert: bei False ignoriert handle_wake() jeden Trigger und ein
+        laufender Gespraechs-Modus wird sofort beendet. Bei True (wieder an)
+        startet sofort eine neue Zuhoer-Schleife, ohne dass Wake-Word/Win+J
+        erneut noetig sind — passend zu 'muss immer zuhoeren, ausser er wird
+        abgestellt'."""
+        self._listening_enabled = enabled
+        logger.info(f"Zuhoeren {'aktiviert' if enabled else 'deaktiviert'}.")
+        if not enabled:
+            self._followup_stop_requested = True
+        else:
+            threading.Thread(
+                target=self._run_followup_listening, daemon=True, name="listening-enabled",
+            ).start()
+        self.broadcast({"type": "listening_state", "enabled": enabled})
 
     def _is_addressed_to_trinity(self, text: str) -> bool:
         """Kontext-Check fuer den Gespraechs-Modus. Schneller Pfad ohne
@@ -464,12 +769,11 @@ class TrinityCore:
             return
 
         if not self._muted:
-            self.broadcast({"type": "state", "state": "speaking"})
-            self.tts.speak(text)
+            self._speak_with_interrupt(text)
         self.broadcast({"type": "response", "text": text})
         if panel:
             self.broadcast({"type": "panel", "data": panel})
-        self.broadcast({"type": "state", "state": "idle"})
+        self._log_and_broadcast_state("idle")
 
         if self.telegram.configured and self.telegram.chat_id:
             self.telegram.send_message(f"Daily Briefing:\n\n{text}")
@@ -479,6 +783,28 @@ class TrinityCore:
         self.memory.log_message("Trinity (Briefing)", text, llm=self.router)
 
     def start_wake_word_thread(self):
+        """Nutzerwunsch (Punkt 1, 2026-09-04): laeuft standardmaessig NICHT
+        mehr, wenn der Dauer-Gespraechsmodus aktiv ist (conversation.enabled,
+        siehe start_conversation_loop_thread) — sonst wuerden zwei
+        Hintergrund-Threads dauerhaft gleichzeitig um dasselbe Mikrofon
+        konkurrieren (zwei parallele sd.InputStream auf denselben Audio-
+        Frames: unnoetige CPU-Last und ein Risiko fuer Audio-Treiber, die kein
+        Mehrfach-Streaming zuverlaessig unterstuetzen — bewusst nicht
+        eingegangen, da der Dauer-Loop den Mikro-Zugriff ohnehin dauerhaft
+        alleine braucht). Win+J bleibt in JEDEM
+        Zustand sofort funktionsfaehig: der WS-Handler ruft handle_wake()
+        direkt auf, unabhaengig davon ob dieser Hintergrund-Listener laeuft.
+        Bewusste Abweichung/Einschraenkung: das gesprochene Wake-Word selbst
+        ist waehrend der Dauer-Gespraechsmodus aktiv ist, praktisch inaktiv —
+        siehe STATUS.md fuer die Begruendung und eine moegliche Folge-
+        Ausbaustufe (ein gemeinsamer Mikro-Stream fuer beide Erkennungen)."""
+        if self._conversation_enabled:
+            logger.info(
+                "Dauer-Gespraechsmodus aktiv (conversation.enabled) — Wake-Word-"
+                "Hintergrund-Listener nicht gestartet, Win+J bleibt verfuegbar."
+            )
+            return None
+
         def run():
             try:
                 self.wake_word.listen(
@@ -488,6 +814,23 @@ class TrinityCore:
                 logger.error(f"Wake-Word-Thread beendet mit Fehler: {e}")
 
         thread = threading.Thread(target=run, daemon=True, name="wake-word-listener")
+        thread.start()
+        return thread
+
+    def start_conversation_loop_thread(self):
+        """Punkt 1 (Dauerhafter Gespraechsmodus, Nutzerwunsch 'wie ChatGPT
+        Voice Mode'): Trinity ist ab dem Backend-Start sofort im Zuhoer-
+        Modus, OHNE dass zuerst ein Wake-Word/Win+J noetig waere — die
+        bleiben nur als 'alternativer Einstieg' erhalten, z.B. falls das
+        Zuhoeren zwischenzeitlich per set_listening_enabled(False) abgestellt
+        wurde. No-Op wenn conversation.enabled=false (settings.json) oder
+        Zuhoeren beim Start deaktiviert ist — dann bleibt exakt das alte
+        Verhalten (nur Wake-Word/Win+J starten einen einzelnen Turn)."""
+        if not self._conversation_enabled or not self._listening_enabled:
+            return None
+        thread = threading.Thread(
+            target=self._run_followup_listening, daemon=True, name="conversation-loop",
+        )
         thread.start()
         return thread
 
@@ -528,10 +871,9 @@ class TrinityCore:
                     continue
                 logger.info(f"Proaktiver Nudge: {nudge!r}")
                 self.memory.log_message("Trinity (proaktiv)", nudge, llm=self.router)
-                self.broadcast({"type": "state", "state": "speaking"})
-                self.tts.speak(nudge)
+                self._speak_with_interrupt(nudge)
                 self.broadcast({"type": "response", "text": nudge})
-                self.broadcast({"type": "state", "state": "idle"})
+                self._log_and_broadcast_state("idle")
 
         thread = threading.Thread(target=run, daemon=True, name="proactive-nudge")
         thread.start()
@@ -711,6 +1053,10 @@ async def ws_handler(ws, core: TrinityCore):
                 await ws.send(json.dumps({"type": "pong"}))
             elif msg_type == "mute":
                 core.set_muted(bool(msg.get("muted", False)))
+            elif msg_type == "listening":
+                # Neuer Button (Voice-Modus) + Tray-Eintrag: Zuhoeren komplett
+                # an/abstellen, siehe TrinityCore.set_listening_enabled().
+                core.set_listening_enabled(bool(msg.get("enabled", True)))
             elif msg_type == "builder_mode":
                 # Trinity Interface Redesign Phase 3: Renderer betritt/verlaesst
                 # den Builder-Modus -> Graph-Broadcast-Kadenz anpassen.
@@ -747,6 +1093,9 @@ async def main_async():
     scheduler.start()
 
     core.start_wake_word_thread()
+    # Punkt 1: Dauer-Gespraechsmodus startet sofort beim Backend-Start,
+    # kein Wake-Word/Win+J noetig (siehe TrinityCore.start_conversation_loop_thread).
+    core.start_conversation_loop_thread()
     core.start_hand_tracking_thread()
     core.start_telegram_thread()
     core.start_alpaca_polling_thread()

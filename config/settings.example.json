@@ -67,7 +67,17 @@
     "sensitivity": 0.5,
     "custom_model_path": "",
     "follow_up_window_seconds": 20,
-    "_follow_up_comment": "Gespraechs-Modus: nach einer Interaktion X Sekunden ohne erneutes Wake-Word weiter zuhoeren. 0 = aus."
+    "_follow_up_comment": "Gespraechs-Modus: nach einer Interaktion weiter zuhoeren ohne erneutes Wake-Word — laeuft seit 2026-09-02 zeitlich UNBEGRENZT weiter (Nutzerwunsch: 'muss immer zuhoeren, ausser er wird abgestellt'), die konkrete Sekundenzahl wird nicht mehr als Zeitlimit verwendet. 0 = Gespraechs-Modus komplett aus (altes Nur-Wake-Word-Verhalten), jeder Wert >0 = an. Manuell an/abstellen: Button im Voice-Modus oder Tray-Eintrag 'Zuhoeren'. Seit Punkt 1 (2026-09-04, siehe conversation unten) laeuft der Dauer-Gespraechsmodus bereits ab Backend-Start automatisch — das gesprochene Wake-Word selbst ist waehrenddessen praktisch inaktiv (kein zweiter Mikro-Stream parallel zum Dauer-Loop), Win+J bleibt aber in jedem Zustand sofort verfuegbar."
+  },
+  "conversation": {
+    "enabled": true,
+    "silence_seconds": 1.5,
+    "max_utterance_seconds": 20,
+    "no_speech_timeout_seconds": 30,
+    "energy_threshold": 0.02,
+    "interrupt_enabled": true,
+    "interrupt_energy_threshold": 0.035,
+    "_comment": "Punkt 1 (Nutzerwunsch 2026-09-04, 'Dauerhafter Gespraechsmodus wie ChatGPT Voice Mode'): Trinity ist ab dem Backend-Start sofort im Zuhoer-Modus, kein Wake-Word noetig (siehe backend/main.py start_conversation_loop_thread). silence_seconds = wie lange Stille eine Aeusserung als abgeschlossen gilt (kuerzere Pausen werden ignoriert). energy_threshold/interrupt_energy_threshold sind einfache RMS-Schwellwerte (0..1 auf float32-Samples) — auf dem echten Mikro/Raum ggf. anpassen (in dieser Sandbox nicht mit echtem Audio kalibrierbar). interrupt_enabled steuert den Unterbrechungsschutz: faengt der Nutzer waehrend Trinity spricht an zu reden, stoppt die Ausgabe sofort. enabled:false schaltet den kompletten Dauer-Loop ab (altes Nur-Wake-Word-Verhalten bleibt erhalten)."
   },
   "focus_mode": {
     "enabled": true,
@@ -143,6 +153,11 @@
     "gpu": "amd_rocm",
     "_comment": "Ollama installieren (ollama.com), dann: ollama pull deepseek-r1:14b && ollama pull qwen2.5:14b. Danach enabled:true setzen — ModelRouter nutzt das lokale Modell dann als Standard, Claude nur noch als Eskalation.",
     "_coder_comment": "Optional: ollama pull qwen2.5-coder:14b fuer task_type='code' im ModelRouter."
+  },
+  "response": {
+    "two_stage_enabled": true,
+    "two_stage_word_threshold": 8,
+    "_comment": "Punkt 2 (Nutzerwunsch 2026-09-04, 'Kurze Sofortantwort, dann erweiterte Antwort nach Nachdenken'): bei chat/code-Anfragen mit mehr als two_stage_word_threshold Woertern spricht Trinity zuerst einen kurzen Reflex-Satz (Stufe 1, sofort), waehrend im Hintergrund die vollstaendige Antwort erzeugt wird (Stufe 2, nachgeschoben sobald fertig). Kurze/einfache Fragen (z.B. Uhrzeit) bleiben eine einzelne, sofortige Antwort. two_stage_enabled:false schaltet die Funktion komplett ab."
   },
   "self_optimize": {
     "nightly_job_time": "03:30",

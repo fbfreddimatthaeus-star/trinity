@@ -33,6 +33,7 @@ class SelfOptimizeService:
         """Protokolliert eine Interaktion fuer die spaetere Selbst-Optimierung."""
         entry = {
             "timestamp": time.time(),
+            "type": "interaction",
             "user_input": user_input,
             "trinity_response": trinity_response,
             "meta": meta or {},
@@ -43,6 +44,30 @@ class SelfOptimizeService:
             self._save_json(INTERACTIONS_PATH, entries)
         except Exception as e:
             logger.error(f"Konnte Interaktion nicht loggen: {e}")
+
+    def log_state_transition(self, state: str, meta: Optional[dict] = None):
+        """Punkt 1 (Dauerhafter Gespraechsmodus, Nutzerwunsch 'alle State-
+        Uebergaenge loggen, damit Bugs sichtbar werden'): jeder Wechsel
+        listening/speaking/idle/tts_done landet zusaetzlich zu echten
+        Interaktionen in derselben Datei — eigener type='state_transition',
+        damit nightly_analysis()/_generate_suggestion() (die nur echte User/
+        Trinity-Gespraeche lesen sollen) diese Eintraege sauber herausfiltern
+        koennen, siehe dort. main.py ruft das nur bei tatsaechlichen
+        Zustandswechseln auf (nicht bei jeder Wiederholung desselben Zustands),
+        sonst wuerde der Dauer-Loop die Datei mit identischen 'listening'-
+        Eintraegen fluten."""
+        entry = {
+            "timestamp": time.time(),
+            "type": "state_transition",
+            "state": state,
+            "meta": meta or {},
+        }
+        try:
+            entries = self._load_json(INTERACTIONS_PATH, default=[])
+            entries.append(entry)
+            self._save_json(INTERACTIONS_PATH, entries)
+        except Exception as e:
+            logger.error(f"Konnte State-Uebergang nicht loggen: {e}")
 
     @staticmethod
     def _load_json(path: Path, default):
@@ -75,17 +100,27 @@ class SelfOptimizeService:
         [Genehmigen]/[Ablehnen]-Buttons verschickt. Wendet NIE automatisch etwas an
         (auto_apply_level1 bleibt immer False, siehe config/settings.json)."""
         entries = self._load_json(INTERACTIONS_PATH, default=[])
-        logger.info(f"Nightly Self-Optimize: {len(entries)} Interaktionen im Log.")
+        # Punkt 1: logs/interactions.json enthaelt seit dem Dauer-Gespraechsmodus
+        # zusaetzlich 'state_transition'-Eintraege (siehe log_state_transition) —
+        # die zaehlen NICHT als Interaktion, sonst wuerde der Dauer-Loop die
+        # Vorschlags-Schwelle allein durch Zuhoeren/Sprechen-Wechsel erreichen,
+        # und _generate_suggestion() bekaeme leere User/Trinity-Zeilen als
+        # Kontext. Alte Eintraege ohne 'type'-Feld gelten weiter als Interaktion.
+        interaction_entries = [e for e in entries if e.get("type", "interaction") == "interaction"]
+        logger.info(
+            f"Nightly Self-Optimize: {len(interaction_entries)} Interaktionen im Log "
+            f"({len(entries)} Eintraege insgesamt inkl. State-Uebergaenge)."
+        )
 
-        if len(entries) < self._min_interactions:
+        if len(interaction_entries) < self._min_interactions:
             logger.info(
-                f"Zu wenige Interaktionen ({len(entries)} < {self._min_interactions}), "
+                f"Zu wenige Interaktionen ({len(interaction_entries)} < {self._min_interactions}), "
                 "kein Vorschlag generiert."
             )
             return None
 
-        suggestion_text = self._generate_suggestion(llm, entries) if llm else (
-            f"{len(entries)} Interaktionen gesammelt (kein LLM uebergeben, keine Analyse)."
+        suggestion_text = self._generate_suggestion(llm, interaction_entries) if llm else (
+            f"{len(interaction_entries)} Interaktionen gesammelt (kein LLM uebergeben, keine Analyse)."
         )
         suggestion_id = uuid.uuid4().hex[:8]
         queue = self._load_queue()

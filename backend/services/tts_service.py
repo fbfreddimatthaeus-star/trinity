@@ -63,6 +63,20 @@ ob der Text vorwiegend englisch ist und routet automatisch zum englischen
 Pfad (Kokoro/Qwen3-TTS je nach tts.english_engine). Explizite Aufrufe mit
 language="de"/"en" (z.B. Tests) funktionieren unveraendert wie vorher.
 
+Unterbrechungsschutz (Punkt 1, Nutzerwunsch "Dauer-Gespraechsmodus wie ChatGPT
+Voice Mode"): speak(text, interrupt_event=<threading.Event>) spielt die
+Ausgabe unterbrechbar ab — main.py startet dafuer parallel einen Mikro-
+Ueberwachungs-Thread (STTService.monitor_for_interrupt()), der das Event
+setzt sobald der Nutzer zu sprechen beginnt. Alle Wav-basierten Stufen
+(ElevenLabs/XTTS/Piper/Kokoro/Qwen3) laufen dafuer ueber die gemeinsame
+_play_wav_interruptible() (winsound SND_ASYNC + Polling statt blockierendem
+SND_FILENAME), pyttsx3 nutzt engine.stop() aus einem zweiten Thread. Ohne
+interrupt_event (alle bisherigen Aufrufstellen wie Zwischenmeldungen/
+Briefing) bleibt das Verhalten exakt wie vorher — rein additiv, keine
+Regression. Wird eine Stufe unterbrochen, versucht speak() bewusst KEINE
+weitere Fallback-Stufe mehr (sonst wuerde Trinity ueber den unterbrechenden
+Nutzer hinwegreden) und gibt False zurueck.
+
 Aussprache-Korrektur (Punkt 1, nur deutscher Piper/pyttsx3-Pfad): Piper laedt
 ein deutsches Sprachmodell, das englische Fachbegriffe in deutschen Saetzen
 falsch ausspricht (z.B. "Update" -> falsch nach deutschen Regeln vorgelesen).
@@ -72,6 +86,8 @@ config/pronunciation_map.json durch ihre phonetisch deutsche Schreibweise
 """
 import json
 import re
+import threading
+import time
 import wave
 import winsound
 from pathlib import Path
@@ -226,12 +242,20 @@ class TTSService:
             logger.warning(f"Sprach-Erkennung fehlgeschlagen ({e}), falle auf Deutsch zurueck.")
             return "de"
 
-    def speak(self, text: str, language: str = "auto") -> bool:
+    @staticmethod
+    def _interrupted(interrupt_event: Optional[threading.Event]) -> bool:
+        return interrupt_event is not None and interrupt_event.is_set()
+
+    def speak(self, text: str, language: str = "auto", interrupt_event: Optional[threading.Event] = None) -> bool:
         """Spricht `text`. Gibt True zurueck sobald irgendeine Stufe erfolgreich war.
         language='auto' (Standard): erkennt automatisch ob der Text englisch
         ist und nutzt dann den Kokoro/Qwen3-Pfad statt der deutschen
         ElevenLabs/Piper-Kette (siehe Modul-Docstring, Bugfix 2026-08-30).
-        language='de'/'en' erzwingt den jeweiligen Pfad explizit."""
+        language='de'/'en' erzwingt den jeweiligen Pfad explizit.
+        interrupt_event (Punkt 1, siehe Modul-Docstring): wird die Ausgabe
+        waehrenddessen unterbrochen, bricht die komplette Fallback-Kette
+        sofort ab (kein Wechsel auf die naechste Stufe) statt einfach
+        weiterzureden."""
         if not text or not text.strip():
             return False
 
@@ -239,49 +263,92 @@ class TTSService:
             language = self._detect_language(text)
 
         if language == "en":
-            return self._speak_english(text)
+            return self._speak_english(text, interrupt_event=interrupt_event)
 
-        if self._speak_elevenlabs(text):
+        if self._speak_elevenlabs(text, interrupt_event=interrupt_event):
             return True
+        if self._interrupted(interrupt_event):
+            return False
 
         if self._xtts_enabled:
             logger.warning("ElevenLabs fehlgeschlagen, falle zurueck auf XTTS.")
-            if self._speak_xtts(text):
+            if self._speak_xtts(text, interrupt_event=interrupt_event):
                 return True
+            if self._interrupted(interrupt_event):
+                return False
             logger.warning("XTTS fehlgeschlagen/nicht erreichbar, falle zurueck auf Piper.")
         else:
             logger.warning("ElevenLabs fehlgeschlagen, falle zurueck auf Piper (XTTS deaktiviert).")
 
-        if self._speak_piper(text):
+        if self._speak_piper(text, interrupt_event=interrupt_event):
             return True
+        if self._interrupted(interrupt_event):
+            return False
         logger.warning("Piper fehlgeschlagen, falle zurueck auf pyttsx3.")
 
-        if self._speak_pyttsx3(text):
+        if self._speak_pyttsx3(text, interrupt_event=interrupt_event):
             return True
+        if self._interrupted(interrupt_event):
+            return False
         logger.warning("pyttsx3 fehlgeschlagen, falle zurueck auf stillen Modus.")
 
         self._speak_silent_fallback(text)
         return False
 
-    def _speak_english(self, text: str) -> bool:
+    def _speak_english(self, text: str, interrupt_event: Optional[threading.Event] = None) -> bool:
         if self._english_engine == "qwen3":
-            if self._speak_qwen3(text):
+            if self._speak_qwen3(text, interrupt_event=interrupt_event):
                 return True
             logger.warning("Qwen3-TTS fehlgeschlagen/nicht erreichbar, falle zurueck auf pyttsx3 (Englisch).")
         else:
-            if self._speak_kokoro(text):
+            if self._speak_kokoro(text, interrupt_event=interrupt_event):
                 return True
             logger.warning("Kokoro fehlgeschlagen, falle zurueck auf pyttsx3 (Englisch).")
 
-        if self._speak_pyttsx3(text, language="en"):
+        if self._interrupted(interrupt_event):
+            return False
+
+        if self._speak_pyttsx3(text, language="en", interrupt_event=interrupt_event):
             return True
         logger.warning("pyttsx3 fehlgeschlagen, falle zurueck auf stillen Modus.")
 
         self._speak_silent_fallback(text)
         return False
 
+    # --- Gemeinsame Wav-Wiedergabe (Punkt 1: unterbrechbar) ---------------------
+    def _play_wav_interruptible(self, path: Path, interrupt_event: Optional[threading.Event] = None) -> bool:
+        """Spielt eine WAV-Datei ab. Ohne interrupt_event (Normalfall bei allen
+        bisherigen Aufrufstellen) exakt der alte, simple blockierende
+        winsound-Aufruf — keine Verhaltensaenderung. MIT interrupt_event:
+        startet asynchron (SND_ASYNC) und pollt alle 50ms, bis entweder die
+        (aus der Wav-Datei berechnete) Dauer erreicht ist ODER interrupt_event
+        gesetzt wird — dann wird die Wiedergabe sofort per SND_PURGE
+        abgebrochen. Gibt False zurueck wenn unterbrochen, sonst True."""
+        if interrupt_event is None:
+            winsound.PlaySound(str(path), winsound.SND_FILENAME)
+            return True
+
+        try:
+            with wave.open(str(path), "rb") as wf:
+                duration = wf.getnframes() / float(wf.getframerate())
+        except Exception:
+            duration = None  # Dauer nicht ermittelbar — Sicherheitsnetz unten greift
+
+        winsound.PlaySound(str(path), winsound.SND_FILENAME | winsound.SND_ASYNC)
+        start = time.monotonic()
+        while True:
+            if interrupt_event.is_set():
+                winsound.PlaySound(None, winsound.SND_PURGE)
+                return False
+            elapsed = time.monotonic() - start
+            if duration is not None and elapsed >= duration + 0.1:
+                return True
+            if duration is None and elapsed >= 30:  # Sicherheitsnetz falls Dauer unlesbar war
+                return True
+            time.sleep(0.05)
+
     # --- Punkt 5: Qwen3-TTS (Englisch, GPU via ROCm) ---------------------------
-    def _speak_qwen3(self, text: str) -> bool:
+    def _speak_qwen3(self, text: str, interrupt_event: Optional[threading.Event] = None) -> bool:
         """Spricht den lokalen Qwen3-TTS-HTTP-Server an (siehe Modul-Docstring
         + qwen3_tts_env/README.md). Server nicht gestartet/erreichbar/Fehler
         -> False, TTSService faellt dann auf pyttsx3 zurueck (Architektur-
@@ -299,8 +366,7 @@ class TTSService:
 
             with open(TEMP_WAV, "wb") as f:
                 f.write(resp.content)
-            winsound.PlaySound(str(TEMP_WAV), winsound.SND_FILENAME)
-            return True
+            return self._play_wav_interruptible(TEMP_WAV, interrupt_event)
         except requests.RequestException as e:
             logger.warning(f"Qwen3-TTS-Server nicht erreichbar ({e}) — laeuft start-qwen3-tts-server.bat?")
             return False
@@ -309,7 +375,7 @@ class TTSService:
             return False
 
     # --- Stufe 2: XTTS v2 (Deutsch, GPU via ROCm) -------------------------------
-    def _speak_xtts(self, text: str) -> bool:
+    def _speak_xtts(self, text: str, interrupt_event: Optional[threading.Event] = None) -> bool:
         """Spricht den lokalen XTTS-Server an (siehe Modul-Docstring +
         XTTS-Test/README.md). Server nicht gestartet/erreichbar/Fehler ->
         False, TTSService faellt dann auf Piper zurueck (Architektur-Regel
@@ -327,8 +393,7 @@ class TTSService:
 
             with open(TEMP_WAV, "wb") as f:
                 f.write(resp.content)
-            winsound.PlaySound(str(TEMP_WAV), winsound.SND_FILENAME)
-            return True
+            return self._play_wav_interruptible(TEMP_WAV, interrupt_event)
         except requests.RequestException as e:
             logger.warning(f"XTTS-Server nicht erreichbar ({e}) — laeuft start-xtts-server.bat?")
             return False
@@ -337,7 +402,7 @@ class TTSService:
             return False
 
     # --- Stufe 1: ElevenLabs -------------------------------------------------
-    def _speak_elevenlabs(self, text: str) -> bool:
+    def _speak_elevenlabs(self, text: str, interrupt_event: Optional[threading.Event] = None) -> bool:
         if not self._api_key or not self._voice_id or "DEIN" in str(self._voice_id):
             return False
         try:
@@ -364,8 +429,7 @@ class TTSService:
                 wf.setframerate(24000)
                 wf.writeframes(pcm_bytes)
 
-            winsound.PlaySound(str(TEMP_WAV), winsound.SND_FILENAME)
-            return True
+            return self._play_wav_interruptible(TEMP_WAV, interrupt_event)
         except requests.RequestException as e:
             logger.error(f"ElevenLabs Netzwerkfehler: {e}")
             return False
@@ -426,7 +490,7 @@ class TTSService:
         n_frames = int(sample_rate * duration_ms / 1000)
         return b"\x00" * (n_frames * channels * sample_width)
 
-    def _speak_piper(self, text: str) -> bool:
+    def _speak_piper(self, text: str, interrupt_event: Optional[threading.Event] = None) -> bool:
         try:
             voice = self._ensure_piper_voice()
             text = self._apply_pronunciation_fixes(text)
@@ -457,8 +521,7 @@ class TTSService:
                 for part in audio_parts:
                     wf.writeframes(part)
 
-            winsound.PlaySound(str(TEMP_WAV), winsound.SND_FILENAME)
-            return True
+            return self._play_wav_interruptible(TEMP_WAV, interrupt_event)
         except FileNotFoundError as e:
             logger.warning(str(e))
             return False
@@ -481,7 +544,7 @@ class TTSService:
         logger.info(f"Kokoro-Pipeline geladen (lang_code='{lang_code}', Stimme='{self._kokoro_voice}').")
         return self._kokoro_pipeline
 
-    def _speak_kokoro(self, text: str) -> bool:
+    def _speak_kokoro(self, text: str, interrupt_event: Optional[threading.Event] = None) -> bool:
         try:
             pipeline = self._ensure_kokoro_pipeline()
             chunks = [audio for _, _, audio in pipeline(text, voice=self._kokoro_voice)]
@@ -496,14 +559,15 @@ class TTSService:
                 wf.setframerate(24000)
                 wf.writeframes(pcm.tobytes())
 
-            winsound.PlaySound(str(TEMP_WAV), winsound.SND_FILENAME)
-            return True
+            return self._play_wav_interruptible(TEMP_WAV, interrupt_event)
         except Exception as e:
             logger.error(f"Kokoro Fehler: {e}")
             return False
 
     # --- Stufe 4: pyttsx3 ------------------------------------------------------
-    def _speak_pyttsx3(self, text: str, language: str = "de") -> bool:
+    def _speak_pyttsx3(
+        self, text: str, language: str = "de", interrupt_event: Optional[threading.Event] = None,
+    ) -> bool:
         try:
             import pyttsx3
 
@@ -515,9 +579,34 @@ class TTSService:
                 text = self._apply_pronunciation_fixes(text)
 
             engine = pyttsx3.init()
+
+            if interrupt_event is None:
+                engine.say(text)
+                engine.runAndWait()
+                engine.stop()
+                return True
+
+            # Unterbrechbar (Punkt 1): runAndWait() blockiert normalerweise —
+            # laeuft deshalb in einem eigenen Thread, waehrend hier auf
+            # interrupt_event gewartet wird. engine.stop() ist laut pyttsx3-
+            # Doku aus einem anderen Thread heraus sicher aufrufbar.
             engine.say(text)
-            engine.runAndWait()
-            engine.stop()
+            done = threading.Event()
+
+            def run():
+                try:
+                    engine.runAndWait()
+                finally:
+                    done.set()
+
+            playback_thread = threading.Thread(target=run, daemon=True, name="pyttsx3-playback")
+            playback_thread.start()
+            while not done.is_set():
+                if interrupt_event.is_set():
+                    engine.stop()
+                    playback_thread.join(timeout=2)
+                    return False
+                done.wait(timeout=0.05)
             return True
         except Exception as e:
             logger.error(f"pyttsx3 Fehler: {e}")
