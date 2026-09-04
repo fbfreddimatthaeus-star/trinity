@@ -629,7 +629,22 @@ class TrinityCore:
         LLM-Aufruf: wird sie beim Namen genannt, gilt der Satz als sicher an
         sie gerichtet. Sonst entscheidet ein kurzer, guenstiger
         Klassifikations-Call ueber den ModelRouter (laeuft lokal, kein
-        Claude-Aufruf fuer diese einfache Ja/Nein-Einschaetzung noetig)."""
+        Claude-Aufruf fuer diese einfache Ja/Nein-Einschaetzung noetig).
+
+        Bugfix (2026-09-04, live gefunden): LLMService/ModelRouter werfen bei
+        einem API-Fehler bewusst KEINE Exception (Architektur-Regel 4, siehe
+        llm_service.py) — sie geben stattdessen einen freundlichen
+        Fallback-Text zurueck (z.B. "Entschuldige, ich habe gerade keine
+        Verbindung zu Claude..."). Der alte Code prüfte nur auf ein
+        startendes "JA" und wertete JEDEN anderen Text (auch einen
+        Fallback-Fehlertext) stillschweigend als "NEIN" — die eigentlich
+        gewollte Sicherheitsnetz-Logik im except-Block griff dadurch nie,
+        echte gesprochene Saetze wurden bei einem kaputten/nicht erreichbaren
+        Modell komplett ignoriert (live beobachtet: Backend antwortete gar
+        nicht mehr). Jetzt wird explizit auf 'JA'/'NEIN' geprueft — alles
+        andere (auch ein Fallback-Fehlertext) gilt als unklare Antwort und
+        faellt auf dieselbe sichere Standardeinstellung wie ein echter
+        Fehler."""
         if "trinity" in text.lower():
             return True
         try:
@@ -640,8 +655,17 @@ class TrinityCore:
                 "Assistenten, oder eher Hintergrundgespraech/Selbstgespraech/mit "
                 "einer anderen Person? Antworte NUR mit 'JA' oder 'NEIN'.",
                 max_tokens=5,
+            ).strip().upper()
+            if classification.startswith("JA"):
+                return True
+            if classification.startswith("NEIN"):
+                return False
+            logger.warning(
+                f"Kontext-Check lieferte eine unerwartete Antwort ({classification!r}, "
+                "vermutlich ein LLM-Fallback-Fehlertext statt einer echten Einschaetzung) "
+                "— werte sicherheitshalber als 'an Trinity gerichtet'."
             )
-            return classification.strip().upper().startswith("JA")
+            return True
         except Exception as e:
             logger.warning(
                 f"Kontext-Check fehlgeschlagen ({e}) — werte sicherheitshalber "

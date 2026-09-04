@@ -63,7 +63,7 @@
   },
   "wake_word": {
     "engine": "openwakeword",
-    "model": "hey_trinity",
+    "model": "hey_jarvis",
     "sensitivity": 0.5,
     "custom_model_path": "",
     "follow_up_window_seconds": 20,
