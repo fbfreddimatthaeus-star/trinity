@@ -67,6 +67,100 @@ def test_run_nightly_analysis_with_router_returning_kein_vorschlag():
     assert self_optimize.run_nightly_analysis(router) is None
 
 
+
+# ----------------------------------------------------------------------
+# Strukturierte Vorschläge (Block 5) — Sicherheits-Validierung ist der
+# kritischste Teil: kein Vorschlag darf CodeGenService/Telegram erreichen,
+# ohne diese Prüfung bestanden zu haben.
+# ----------------------------------------------------------------------
+def test_validate_target_files_accepts_real_backend_file():
+    ok, reason = self_optimize.validate_target_files(["backend/services/model_router.py"])
+    assert ok, reason
+
+
+@pytest.mark.parametrize(
+    "target_files,reason_substr",
+    [
+        ([], "genau 1"),
+        (["backend/services/model_router.py", "backend/services/config.py"], "genau 1"),
+        (["../etc/passwd"], ".."),
+        (["/etc/passwd"], "absolut"),
+        (["electron/main.js"], "backend/"),
+        (["backend/tests/test_model_router.py"], "eigenen Tests"),
+        (["backend/services/self_optimize.py"], "geschützte"),
+        (["backend/agents/self_dev_orchestrator.py"], "geschützte"),
+        (["config/settings.json"], "backend/"),
+        (["backend/services/does_not_exist_xyz.py"], "existiert nicht"),
+    ],
+)
+def test_validate_target_files_rejects_unsafe_paths(target_files, reason_substr):
+    ok, reason = self_optimize.validate_target_files(target_files)
+    assert ok is False
+    assert reason_substr in reason
+
+
+def test_generate_structured_suggestion_none_without_router():
+    self_optimize.log_interaction("a", "b")
+    assert self_optimize.generate_structured_suggestion(None) is None
+
+
+def test_generate_structured_suggestion_none_without_interactions():
+    router = MagicMock()
+    assert self_optimize.generate_structured_suggestion(router) is None
+    router.ask.assert_not_called()
+
+
+def test_generate_structured_suggestion_valid_json_produces_entry():
+    self_optimize.log_interaction("Frage", "Antwort", source="fallback")
+    router = MagicMock()
+    router.ask.return_value = {"text": (
+        '{"description": "Timeout erhöhen", "rationale": "Häufige Timeouts", '
+        '"target_files": ["backend/services/model_router.py"], "category": "reliability"}'
+    )}
+    entry = self_optimize.generate_structured_suggestion(router)
+    assert entry is not None
+    assert entry["status"] == "proposed"
+    assert entry["target_files"] == ["backend/services/model_router.py"]
+    assert entry["category"] == "reliability"
+    assert entry["id"].startswith("sd-")
+    # landet auch in der normalen Queue (Kompatibilität mit ProactiveAgent)
+    assert self_optimize.get_pending_suggestion()["id"] == entry["id"]
+
+
+def test_generate_structured_suggestion_rejects_unsafe_target_without_queuing():
+    self_optimize.log_interaction("Frage", "Antwort")
+    router = MagicMock()
+    router.ask.return_value = {"text": '{"description": "x", "rationale": "y", "target_files": ["electron/main.js"], "category": "bugfix"}'}
+    entry = self_optimize.generate_structured_suggestion(router)
+    assert entry is None
+    assert self_optimize._read_optimize_queue() == []  # nichts Unsicheres gespeichert
+
+
+def test_generate_structured_suggestion_none_field_returns_none():
+    self_optimize.log_interaction("Frage", "Antwort")
+    router = MagicMock()
+    router.ask.return_value = {"text": '{"none": true}'}
+    assert self_optimize.generate_structured_suggestion(router) is None
+
+
+def test_generate_structured_suggestion_invalid_json_returns_none():
+    self_optimize.log_interaction("Frage", "Antwort")
+    router = MagicMock()
+    router.ask.return_value = {"text": "Klar, mach ich!"}
+    assert self_optimize.generate_structured_suggestion(router) is None
+
+
+def test_generate_structured_suggestion_strips_markdown_fence():
+    self_optimize.log_interaction("Frage", "Antwort")
+    router = MagicMock()
+    router.ask.return_value = {"text": (
+        '```json\n{"description": "x", "rationale": "y", '
+        '"target_files": ["backend/services/model_router.py"], "category": "bugfix"}\n```'
+    )}
+    entry = self_optimize.generate_structured_suggestion(router)
+    assert entry is not None
+
+
 def test_get_pending_suggestion_and_mark_mentioned():
     self_optimize.log_interaction("a", "b", source="fallback")
     self_optimize.run_nightly_analysis(None)

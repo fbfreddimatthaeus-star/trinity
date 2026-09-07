@@ -18,6 +18,8 @@ from __future__ import annotations
 
 import json
 import logging
+import re
+import secrets
 import threading
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -30,6 +32,178 @@ INTERACTIONS_PATH = PROJECT_ROOT / "logs" / "interactions.json"
 OPTIMIZE_QUEUE_PATH = PROJECT_ROOT / "memory" / "optimize_queue.json"
 
 _lock = threading.Lock()
+
+# ----------------------------------------------------------------------
+# Strukturierte Vorschläge für Block 5 (Selbstentwicklung) — getrennt von
+# der einfachen, bereits bestehenden run_nightly_analysis()-Textmeldung
+# (die weiterhin unverändert für die ProactiveAgent-Sprachausgabe läuft).
+# ----------------------------------------------------------------------
+
+# v1-Scope: Selbstentwicklung darf NUR backend/-Dateien anfassen (kein
+# electron/), NIE die eigene Pipeline/Sicherheits-Infrastruktur, NIE die
+# Tests, die sie selbst bewerten (ein 14B-Modell, das eine fehlschlagende
+# Test-Erwartung "repariert" statt den Code, wäre ein echtes Risiko), NIE
+# Settings/.gitignore. Das ist eine harte Regel, keine Empfehlung — siehe
+# STATUS.md "Vor dem Bauen abzustimmen" für die dazugehörige Nutzer-
+# Entscheidung.
+SELF_DEV_PROTECTED_PATHS = {
+    "backend/agents/self_dev_orchestrator.py",
+    "backend/services/code_gen_service.py",
+    "backend/services/self_test_service.py",
+    "backend/services/git_workspace_service.py",
+    "backend/services/telegram_service.py",
+    "backend/services/self_optimize.py",
+    "backend/run_supervised.py",
+    "config/settings.json",
+    "config/settings.example.json",
+    ".gitignore",
+}
+
+_JSON_FENCE_RE = re.compile(r"```(?:json)?\s*(.*?)```", re.DOTALL)
+_SUGGESTION_CATEGORIES = {"reliability", "performance", "code_quality", "bugfix"}
+
+
+def validate_target_files(target_files: list[str]) -> tuple[bool, str]:
+    """Harte Sicherheitsprüfung für JEDEN Selbstentwicklungs-Vorschlag,
+    unabhängig davon wer/was ihn erzeugt hat. Kein Vorschlag, der hier
+    durchfällt, erreicht jemals CodeGenService oder eine Telegram-
+    Genehmigungs-Anfrage."""
+    if not isinstance(target_files, list) or len(target_files) != 1:
+        return False, "genau 1 Zieldatei erwartet (v1-Scope)"
+    rel_path = target_files[0]
+    if not isinstance(rel_path, str) or not rel_path:
+        return False, "target_files[0] ist kein gültiger Pfad"
+    if ".." in Path(rel_path).parts:
+        return False, "Pfad enthält '..' — nicht erlaubt"
+    # Path.is_absolute() erkennt auf Windows NUR "C:\..."/UNC-Pfade als
+    # absolut, nicht ein POSIX-artiges "/etc/passwd" (das dort als
+    # "relativ zum aktuellen Laufwerk" gilt) — deshalb zusätzlich explizit
+    # auf einen führenden Schrägstrich/Backslash prüfen, statt uns allein
+    # auf den (hier zufällig auch greifenden) backend/-Präfix-Check zu
+    # verlassen. Sicherheitsrelevant: lieber zu strikt als zu lasch.
+    if Path(rel_path).is_absolute() or rel_path.startswith(("/", "\\")):
+        return False, "absolute Pfade nicht erlaubt"
+    normalized = rel_path.replace("\\", "/")
+    if not normalized.startswith("backend/"):
+        return False, "nur backend/-Dateien in v1-Scope erlaubt"
+    if normalized.startswith("backend/tests/"):
+        return False, "Selbstentwicklung darf nie die eigenen Tests ändern"
+    if normalized in SELF_DEV_PROTECTED_PATHS:
+        return False, f"'{normalized}' ist eine geschützte Datei (Pipeline/Sicherheits-Infrastruktur)"
+    if not (PROJECT_ROOT / normalized).exists():
+        return False, f"Datei existiert nicht: {normalized}"
+    return True, "ok"
+
+
+def _new_suggestion_id() -> str:
+    stamp = datetime.now(timezone.utc).strftime("%Y%m%d-%H%M%S")
+    return f"sd-{stamp}-{secrets.token_hex(2)}"
+
+
+def generate_structured_suggestion(model_router) -> dict[str, Any] | None:
+    """
+    Zieldatei Block 5 (GATE) "SelfOptimizeService vollständig — generiert
+    Verbesserungsvorschläge" — im Gegensatz zu run_nightly_analysis() (ein
+    Satz für die Sprachausgabe) liefert das hier einen vollständigen,
+    strukturierten Vorschlag, der die komplette Block-5-Pipeline
+    durchlaufen kann (Codegen -> Test -> Genehmigung -> Deploy).
+
+    Nie ein Absturz (Regel 5): ohne model_router, ohne Interaktionen, bei
+    ungültigem LLM-JSON oder bei einem Vorschlag, der die Sicherheits-
+    Validierung nicht besteht, wird None zurückgegeben statt etwas
+    Unsicheres in die Queue zu schreiben.
+    """
+    if model_router is None:
+        return None
+
+    cutoff = datetime.now(timezone.utc) - timedelta(hours=24)
+    interactions = []
+    for e in _read_interactions():
+        if e.get("type") != "interaction":
+            continue
+        try:
+            ts = datetime.fromisoformat(e["timestamp"])
+        except (KeyError, ValueError):
+            continue
+        if ts >= cutoff:
+            interactions.append(e)
+    if not interactions:
+        return None
+
+    transcript = "\n".join(f"{e['user_text']} -> {e['trinity_text']}" for e in interactions[-30:])
+    prompt = (
+        "Hier sind Trinitys Interaktionen der letzten 24h:\n\n" + transcript + "\n\n"
+        "Schlage EINE konkrete, umsetzbare Verbesserung an GENAU EINER "
+        "backend/-Python-Datei vor (kein electron/, keine Tests). Antworte "
+        "AUSSCHLIESSLICH mit einem einzeiligen JSON-Objekt (keine Code-"
+        "Fences, keine Erklärung) mit den Feldern: "
+        '"description" (1 Satz, was geändert werden soll), '
+        '"rationale" (1 Satz, warum), '
+        '"target_files" (Liste mit GENAU einem relativen Pfad, z.B. '
+        '["backend/services/model_router.py"]), '
+        '"category" (eines von: reliability, performance, code_quality, bugfix). '
+        'Wenn nichts Konkretes vorzuschlagen ist, antworte exakt mit {"none": true}.'
+    )
+    try:
+        result = model_router.ask(
+            "Du analysierst Interaktions-Logs eines Sprachassistenten und schlägst "
+            "konkrete Code-Verbesserungen vor. Du antwortest ausschließlich mit JSON.",
+            [{"role": "user", "content": prompt}],
+            task_type="chat",
+        )
+    except Exception as exc:  # noqa: BLE001 — Regel 5: nie crashen
+        logger.warning("generate_structured_suggestion: Router-Aufruf fehlgeschlagen: %s", exc)
+        return None
+
+    raw = (result.get("text") or "").strip()
+    fence_match = _JSON_FENCE_RE.search(raw)
+    if fence_match:
+        raw = fence_match.group(1).strip()
+
+    try:
+        parsed = json.loads(raw)
+    except json.JSONDecodeError:
+        logger.info("generate_structured_suggestion: kein gültiges JSON, kein Vorschlag: %r", raw[:200])
+        return None
+
+    if not isinstance(parsed, dict) or parsed.get("none"):
+        return None
+
+    target_files = parsed.get("target_files")
+    valid, reason = validate_target_files(target_files or [])
+    if not valid:
+        logger.info("generate_structured_suggestion: Vorschlag abgelehnt (%s): %r", reason, parsed)
+        return None
+
+    category = parsed.get("category") if parsed.get("category") in _SUGGESTION_CATEGORIES else "code_quality"
+    description = str(parsed.get("description", "")).strip()
+    rationale = str(parsed.get("rationale", "")).strip()
+    if not description:
+        return None
+
+    entry = {
+        "id": _new_suggestion_id(),
+        "created_at": datetime.now(timezone.utc).isoformat(),
+        "timestamp": datetime.now(timezone.utc).isoformat(),  # Kompatibilität mit dem alten Schema
+        "based_on_interactions": len(interactions),
+        "suggestion": description,  # Kompatibilität: ProactiveAgent liest dieses Feld
+        "description": description,
+        "rationale": rationale,
+        "target_files": target_files,
+        "category": category,
+        "status": "proposed",
+        "mentioned": False,
+    }
+    queue = _read_optimize_queue()
+    queue.append(entry)
+    try:
+        OPTIMIZE_QUEUE_PATH.parent.mkdir(parents=True, exist_ok=True)
+        OPTIMIZE_QUEUE_PATH.write_text(json.dumps(queue, ensure_ascii=False, indent=2), encoding="utf-8")
+    except OSError as exc:
+        logger.warning("Konnte strukturierten Vorschlag nicht schreiben: %s", exc)
+        return None
+    logger.info("Neuer strukturierter Selbstentwicklungs-Vorschlag: %s -> %s", entry["id"], target_files)
+    return entry
 
 
 def _append(entry: dict[str, Any]) -> None:
