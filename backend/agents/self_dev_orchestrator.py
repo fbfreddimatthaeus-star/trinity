@@ -287,7 +287,8 @@ class SelfDevOrchestrator:
     def _deploy(self, suggestion_id: str, worktree_path: str, suggestion: dict, auto_approved: bool) -> None:
         self_optimize.update_suggestion(suggestion_id, status="deploying")
         ok, commit_sha_or_error = self.git_workspace.deploy_target_files(
-            worktree_path, suggestion["target_files"], suggestion_id, suggestion.get("description", "")
+            worktree_path, suggestion["target_files"], suggestion_id, suggestion.get("description", ""),
+            auto_approved=auto_approved,
         )
         self.git_workspace.discard_worktree(suggestion_id)
 

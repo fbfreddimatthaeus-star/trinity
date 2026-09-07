@@ -124,7 +124,8 @@ class GitWorkspaceService:
         return True, "Patch angewendet"
 
     def deploy_target_files(
-        self, worktree_path: str, target_files: list[str], suggestion_id: str, description: str
+        self, worktree_path: str, target_files: list[str], suggestion_id: str, description: str,
+        auto_approved: bool = False,
     ) -> tuple[bool, str]:
         """Kopiert NUR die benannten Zieldateien vom Worktree in den Live-
         Baum und committet NUR diese Pfade — alle anderen, unabhängig
@@ -147,9 +148,15 @@ class GitWorkspaceService:
         if not ok_add:
             return False, f"git add fehlgeschlagen: {detail_add}"
 
+        approval_line = (
+            "Automatisch generiert und getestet, per Kanarienvogel-Testmodus automatisch genehmigt "
+            "(self_dev.canary_mode) — KEIN echter Nutzer-Genehmigungsschritt."
+            if auto_approved else
+            "Automatisch generiert und getestet, vom Nutzer per Telegram genehmigt."
+        )
         commit_msg = (
             f"Selbstentwicklung: {description}\n\n"
-            f"Automatisch generiert und getestet, vom Nutzer per Telegram genehmigt.\n"
+            f"{approval_line}\n"
             f"Vorschlag-ID: {suggestion_id}\n\n"
             f"Co-Authored-By: Trinity Self-Dev <noreply@trinity.local>"
         )

@@ -149,6 +149,42 @@ def test_deploy_target_files_commits_only_named_files_and_preserves_other_dirty_
     assert "unrelated.py" not in log
 
 
+def test_deploy_commit_message_reflects_actual_approval_source(repo):
+    """Realer Bug, beim ersten echten Kanarienvogel-Zyklus gefunden: der
+    Commit behauptete 'vom Nutzer per Telegram genehmigt' auch für einen
+    automatisch genehmigten Kanarienvogel-Deploy — commit_msg muss die
+    tatsächliche Genehmigungsart widerspiegeln."""
+    from pathlib import Path
+
+    svc = GitWorkspaceService()
+    sha = svc.snapshot_live_state()
+    ok, worktree_path = svc.create_worktree("sd-msg-1", sha)
+    assert ok
+    (Path(worktree_path) / "backend" / "services" / "foo.py").write_text(
+        "def foo():\n    return 10\n", encoding="utf-8"
+    )
+
+    ok_deploy, _ = svc.deploy_target_files(
+        worktree_path, ["backend/services/foo.py"], "sd-msg-1", "Test", auto_approved=True
+    )
+    assert ok_deploy
+    log_ok, log_msg = gws._run(["log", "-1", "--format=%B"], repo)
+    assert "Telegram genehmigt" not in log_msg
+    assert "Kanarienvogel" in log_msg
+
+    ok2, worktree_path2 = svc.create_worktree("sd-msg-2", svc.snapshot_live_state())
+    assert ok2
+    (Path(worktree_path2) / "backend" / "services" / "foo.py").write_text(
+        "def foo():\n    return 20\n", encoding="utf-8"
+    )
+    ok_deploy2, _ = svc.deploy_target_files(
+        worktree_path2, ["backend/services/foo.py"], "sd-msg-2", "Test", auto_approved=False
+    )
+    assert ok_deploy2
+    log_ok2, log_msg2 = gws._run(["log", "-1", "--format=%B"], repo)
+    assert "vom Nutzer per Telegram genehmigt" in log_msg2
+
+
 def test_discard_worktree_removes_directory_and_branch(repo):
     svc = GitWorkspaceService()
     sha = svc.snapshot_live_state()
