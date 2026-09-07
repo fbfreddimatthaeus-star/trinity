@@ -45,11 +45,16 @@ pyperclip>=1.8.2
 playwright>=1.40.0
 
 # Telegram — bewusst kein "python-telegram-bot"-Paket: TelegramService
-# sendet nur (kein Empfangen/Polling), dafür reicht requests direkt gegen
-# die Bot-API, die schwere async Application-Maschinerie der Bibliothek
-# wäre unnötig.
+# sendet UND empfängt (Long-Poll, siehe start_polling()), aber ein
+# einfacher requests-basierter Thread reicht dafür aus — die schwere
+# async Application-Maschinerie der Bibliothek wäre unnötig.
 
 # Optional: gesprochenes Wake-Word ("hey_jarvis"). NICHT in dieser Liste
 # erzwungen — wake_word.py fällt sauber auf Win+J zurück falls das Paket
 # fehlt (Regel 10). Bei Bedarf manuell: pip install openwakeword
 # openwakeword>=0.4.0
+
+# Tests (Zieldatei Block 5: "Automatisierte Tests" — SelfTestService führt
+# genau diese Suite aus, siehe backend/tests/ und pyproject.toml)
+pytest>=8.0.0
+pytest-timeout>=2.3.0
