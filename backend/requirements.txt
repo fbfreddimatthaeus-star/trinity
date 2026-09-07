@@ -1,56 +1,55 @@
-# TRINITY Backend — Python 3.11+
-anthropic>=0.40.0
-websockets>=13.0
-requests>=2.32.0
+# Trinity Backend — Python 3.11 (venv)
 
-# Voice Out (ElevenLabs primaer, Piper lokal, pyttsx3 letzter Fallback)
+# Core
+websockets>=12.0
+anthropic>=0.39.0
+requests>=2.31.0
+
+# Lokale LLMs — bewusst kein "ollama"-Paket: LocalLLMService spricht Ollamas
+# HTTP-API (/api/chat) direkt über requests an, kein zusätzlicher Client nötig.
+
+# TTS
+# HINWEIS: "TTS" (Original-Paket, pypi) hat kein Windows-Wheel und braucht
+# MSVC Build Tools zum Kompilieren (monotonic_align-C-Extension) - hier
+# bewusst durch den aktiv gepflegten Fork "coqui-tts" ersetzt (gleicher
+# Import-Pfad `from TTS.api import TTS`, reines Wheel, kein Compiler nötig).
+coqui-tts>=0.27.0
+# coqui-tts fordert nur "transformers>=4.57" ohne Obergrenze - pip zieht
+# sich sonst transformers 5.x, das eine XTTS-interne Funktion
+# (isin_mps_friendly) entfernt hat und den Modell-Load zum Absturz bringt
+# (real reproduziert). Bis coqui-tts das selbst nachzieht: auf der 4.x-Reihe
+# bleiben.
+transformers>=4.57,<5.0
 pyttsx3>=2.90
-piper-tts>=1.7.0
-langdetect>=1.0.9
-# ^ TTSService.speak(text, language="auto"): erkennt automatisch ob eine
-# Antwort englisch ist und routet zu Kokoro/Qwen3-TTS statt dem deutschen
-# Piper-Pfad (Bugfix 2026-08-30 — vorher lief JEDE Antwort ueber Deutsch/
-# Thorsten, auch wenn das lokale Modell mal englisch geantwortet hat).
-# Kokoro (optional, NICHT hier in requirements.txt): nur fuer englische
-# Ausgaben (speak(text, language="en")), siehe tts_service.py — unterstuetzt
-# kein Deutsch. Bewusst NICHT als Pflicht-Abhaengigkeit gelistet: kokoro
-# verlangt Python <3.13 und wuerde auf neueren Python-Versionen den
-# kompletten "pip install -r requirements.txt"-Lauf abbrechen, noch bevor
-# spaetere Pakete (z.B. APScheduler) installiert werden. Wer Kokoro nutzen
-# will UND Python <3.13 hat: manuell `pip install kokoro` (siehe README).
-# TTSService faellt ohne installiertes kokoro automatisch auf pyttsx3
-# zurueck, kein Absturz.
+torch
+torchaudio
+torchcodec
 
-# Voice In (lokal)
+# STT
 faster-whisper>=1.0.0
 sounddevice>=0.4.6
-numpy>=1.26
-soundfile>=0.12.1
+numpy>=1.26.0
 
-# Wake-Word ("Hey Trinity")
-openwakeword>=0.6.0
+# Silero VAD lädt via torch.hub, kein separates Paket nötig — torch wird
+# von TTS/faster-whisper ohnehin mitgezogen.
 
-# Scheduler (Nightly Self-Optimize, Daily Briefing)
-APScheduler>=3.10.4
+# Gedächtnis / Vault
+# (Obsidian Vault = reiner Dateizugriff, kein Paket nötig)
 
-# Gmail (OAuth + API, Phase 3)
-google-auth>=2.34.0
-google-auth-oauthlib>=1.2.1
-google-api-python-client>=2.140.0
+# Scheduler
+APScheduler>=3.10.0
 
-# Windows-Steuerung (TrinityOS Phase B)
+# Windows-Steuerung
 pygetwindow>=0.0.9
-pyperclip>=1.11.0
-playwright>=1.62.0
+pyperclip>=1.8.2
+playwright>=1.40.0
 
-# Hauptfenster-Projektion (Punkt 3, 2026-08-30): YouTube-Transkripte fuer
-# Video-Verarbeitung. Faellt bei fehlendem Paket/keinen Untertiteln sauber
-# auf einen Hinweistext zurueck, kein Absturz (siehe orchestrator.py).
-youtube-transcript-api>=0.6.2
+# Telegram — bewusst kein "python-telegram-bot"-Paket: TelegramService
+# sendet nur (kein Empfangen/Polling), dafür reicht requests direkt gegen
+# die Bot-API, die schwere async Application-Maschinerie der Bibliothek
+# wäre unnötig.
 
-# Hand-Gesten (TrinityOS Phase E, 2026-08-31). Bringt opencv-python(-contrib)
-# als Abhaengigkeit mit. hand_tracking.enabled bleibt Default false — ohne
-# Aktivierung UND ohne Modell-Datei (models/mediapipe/gesture_recognizer.task,
-# Download-URL siehe hand_tracking.py) passiert nichts, kein Absturz. Auf
-# Python 3.13 verifiziert installierbar (anders als Kokoro oben).
-mediapipe>=0.10.14
+# Optional: gesprochenes Wake-Word ("hey_jarvis"). NICHT in dieser Liste
+# erzwungen — wake_word.py fällt sauber auf Win+J zurück falls das Paket
+# fehlt (Regel 10). Bei Bedarf manuell: pip install openwakeword
+# openwakeword>=0.4.0
