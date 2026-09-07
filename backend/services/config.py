@@ -1,25 +1,50 @@
 """
-Zentrales Laden der config/settings.json.
-Alle Services beziehen ihre Konfiguration NUR ueber load_settings().
+Zentraler Settings-Loader.
+
+Liest config/settings.json (nicht in Git). Fehlt die Datei, wird
+config/settings.example.json als Fallback geladen, damit das Backend nie
+wegen einer fehlenden lokalen Config abstürzt (Architektur-Regel 4/9/10).
 """
+from __future__ import annotations
+
 import json
+import logging
 from pathlib import Path
-from functools import lru_cache
+from typing import Any
 
-ROOT_DIR = Path(__file__).resolve().parent.parent.parent
-SETTINGS_PATH = ROOT_DIR / "config" / "settings.json"
+logger = logging.getLogger("trinity.config")
+
+PROJECT_ROOT = Path(__file__).resolve().parents[2]
+SETTINGS_PATH = PROJECT_ROOT / "config" / "settings.json"
+SETTINGS_EXAMPLE_PATH = PROJECT_ROOT / "config" / "settings.example.json"
 
 
-@lru_cache(maxsize=1)
-def load_settings() -> dict:
-    if not SETTINGS_PATH.exists():
-        raise FileNotFoundError(
-            f"config/settings.json nicht gefunden unter {SETTINGS_PATH}. "
-            "Kopiere config/settings.example.json und trage deine Keys ein."
-        )
-    with open(SETTINGS_PATH, "r", encoding="utf-8") as f:
+def _load_json(path: Path) -> dict[str, Any]:
+    with path.open("r", encoding="utf-8") as f:
         return json.load(f)
 
 
-def get_root_dir() -> Path:
-    return ROOT_DIR
+def load_settings() -> dict[str, Any]:
+    if SETTINGS_PATH.exists():
+        try:
+            return _load_json(SETTINGS_PATH)
+        except (json.JSONDecodeError, OSError) as exc:
+            logger.error("config/settings.json ungültig (%s) — falle auf example zurück", exc)
+    if SETTINGS_EXAMPLE_PATH.exists():
+        logger.warning(
+            "config/settings.json fehlt — nutze settings.example.json (Platzhalter-Keys, "
+            "externe Dienste laufen im Fallback-Modus)"
+        )
+        return _load_json(SETTINGS_EXAMPLE_PATH)
+    logger.error("Weder settings.json noch settings.example.json gefunden — nutze Leer-Config")
+    return {}
+
+
+def get(settings: dict[str, Any], dotted_key: str, default: Any = None) -> Any:
+    """Liest einen verschachtelten Wert, z.B. get(settings, 'tts.language')."""
+    node: Any = settings
+    for part in dotted_key.split("."):
+        if not isinstance(node, dict) or part not in node:
+            return default
+        node = node[part]
+    return node

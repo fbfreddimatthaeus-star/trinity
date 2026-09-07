@@ -1,53 +1,50 @@
 """
-Zentrales Logging-Setup fuer Trinity.
-Regel: RotatingFileHandler 5MB x 7 Backups. Alle Module holen sich ihren
-Logger ueber get_logger(__name__) statt eigene Handler zu bauen.
+Zentrales Logging-Setup.
+
+- Konsole: INFO+
+- Datei: logs/trinity.log, RotatingFileHandler 5MB x 7 Backups (Architektur-Regel 7)
+- Interaktions-/State-Log läuft separat über self_optimize.log_interaction() nach
+  logs/interactions.json (strukturiertes JSON, kein Text-Log) — hier nur Text-Logs.
 """
+from __future__ import annotations
+
 import logging
 import sys
 from logging.handlers import RotatingFileHandler
 from pathlib import Path
 
-from .config import get_root_dir
-
-LOG_DIR = get_root_dir() / "logs"
-LOG_DIR.mkdir(parents=True, exist_ok=True)
-LOG_FILE = LOG_DIR / "trinity.log"
+PROJECT_ROOT = Path(__file__).resolve().parents[2]
+LOG_DIR = PROJECT_ROOT / "logs"
 
 _configured = False
 
-# Windows-Konsolen nutzen oft cp1252 statt UTF-8. Claude-Antworten (oder Umlaute,
-# Emojis) wuerden print()/StreamHandler sonst mit UnicodeEncodeError abstuerzen
-# lassen (Architektur-Regel 4: kein Absturz durch externe Inhalte).
-for _stream in (sys.stdout, sys.stderr):
-    try:
-        _stream.reconfigure(encoding="utf-8", errors="replace")
-    except Exception:
-        pass
 
-
-def _configure_root():
+def setup_logging(level: int = logging.INFO) -> logging.Logger:
     global _configured
-    if _configured:
-        return
     root = logging.getLogger("trinity")
-    root.setLevel(logging.INFO)
+    if _configured:
+        return root
 
-    file_handler = RotatingFileHandler(
-        LOG_FILE, maxBytes=5 * 1024 * 1024, backupCount=7, encoding="utf-8"
-    )
-    file_handler.setFormatter(
-        logging.Formatter("%(asctime)s [%(levelname)s] %(name)s: %(message)s")
-    )
+    root.setLevel(level)
+    fmt = logging.Formatter("%(asctime)s [%(levelname)s] %(name)s: %(message)s")
 
-    console_handler = logging.StreamHandler()
-    console_handler.setFormatter(logging.Formatter("[%(levelname)s] %(name)s: %(message)s"))
+    console = logging.StreamHandler(sys.stdout)
+    console.setFormatter(fmt)
+    root.addHandler(console)
 
-    root.addHandler(file_handler)
-    root.addHandler(console_handler)
+    try:
+        LOG_DIR.mkdir(parents=True, exist_ok=True)
+        file_handler = RotatingFileHandler(
+            LOG_DIR / "trinity.log",
+            maxBytes=5 * 1024 * 1024,
+            backupCount=7,
+            encoding="utf-8",
+        )
+        file_handler.setFormatter(fmt)
+        root.addHandler(file_handler)
+    except OSError as exc:
+        # Kein Absturz, falls das Log-Verzeichnis nicht beschreibbar ist (Regel 10)
+        root.warning("Datei-Logging nicht verfügbar: %s", exc)
+
     _configured = True
-
-
-def get_logger(name: str) -> logging.Logger:
-    _configure_root()
-    return logging.getLogger(f"trinity.{name}")
+    return root

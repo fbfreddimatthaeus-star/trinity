@@ -1,129 +1,87 @@
 """
-LLMService — einziger Zugangspunkt zu Claude.
-Architektur-Regel 1: Kein Agent ruft Anthropic direkt auf, nur ueber diesen Service.
-Architektur-Regel 4: Try/Except mit Fallback, kein Absturz durch API-Ausfall.
-Architektur-Regel 5: API-Key nur aus config/settings.json.
+LLMService — der EINZIGE Ort im Projekt, der Claude direkt aufruft
+(Architektur-Regel 1). Agenten/Orchestrator dürfen nie selbst `anthropic`
+importieren.
+
+Kein Absturz bei API-Fehlern (Regel 4) — `ask()` gibt bei jedem Fehler einen
+freundlichen Fallback-Satz zurück statt eine Exception zu werfen, damit der
+Aufrufer (z.B. ModelRouter, Voice Loop) nie crasht.
 """
-import base64
-from typing import Optional
+from __future__ import annotations
 
-import anthropic
+import logging
 
-from .config import load_settings
-from .logger import get_logger
-from . import token_log
+from backend.services import token_log
+from backend.services.config import get as cfg_get
 
-logger = get_logger("llm_service")
+logger = logging.getLogger("trinity.llm_service")
 
-# Grobe EUR-Naeherung fuer die Kosten-/Ersparnis-Schaetzung (Claude Sonnet Preisklasse,
-# Stand der Implementierung) — keine exakte Abrechnung, nur fuer den woechentlichen
-# Kosten-Report gedacht. In config/settings.json unter cost_report.pricing_eur_per_million
-# konfigurierbar, falls sich die Preise aendern.
-DEFAULT_PRICE_INPUT_PER_MILLION = 2.70
-DEFAULT_PRICE_OUTPUT_PER_MILLION = 13.50
+FALLBACK_TEXT = "Entschuldige, ich habe gerade keine Verbindung zu Claude."
 
 
 class LLMService:
-    def __init__(self):
-        settings = load_settings()
-        anthropic_cfg = settings["anthropic"]
-        self._api_key = anthropic_cfg["api_key"]
-        self._model = anthropic_cfg.get("model_code", "claude-sonnet-4-6")
-        self._client = anthropic.Anthropic(api_key=self._api_key)
+    def __init__(self, settings: dict, budget_guard=None):
+        self.api_key = cfg_get(settings, "anthropic.api_key", "")
+        self.model = cfg_get(settings, "anthropic.model", "claude-sonnet-4-6")
+        self.budget_guard = budget_guard
+        self._client = None
+        self._configured = bool(self.api_key) and not self.api_key.startswith("sk-ant-DEIN")
 
-        pricing = settings.get("cost_report", {}).get("pricing_eur_per_million", {})
-        self._price_input = pricing.get("claude_input", DEFAULT_PRICE_INPUT_PER_MILLION)
-        self._price_output = pricing.get("claude_output", DEFAULT_PRICE_OUTPUT_PER_MILLION)
+        if self._configured:
+            try:
+                import anthropic
+
+                self._client = anthropic.Anthropic(api_key=self.api_key)
+            except ImportError:
+                logger.error("anthropic-Paket nicht installiert — Claude-Pfad deaktiviert")
+                self._configured = False
+            except Exception as exc:  # noqa: BLE001
+                logger.error("Anthropic-Client konnte nicht initialisiert werden: %s", exc)
+                self._configured = False
+        else:
+            logger.warning(
+                "Kein echter Anthropic-Key in config/settings.json — "
+                "Claude-Pfad läuft im Fallback-Modus"
+            )
+
+    @property
+    def configured(self) -> bool:
+        return self._configured and self._client is not None
 
     def ask(
         self,
-        prompt: str,
-        system: Optional[str] = None,
+        system_prompt: str,
+        messages: list[dict],
+        task_type: str = "chat",
         max_tokens: int = 1024,
-        model: Optional[str] = None,
     ) -> str:
-        """Sendet einen Prompt an Claude. Gibt bei Fehler eine sichere Fallback-Antwort zurueck."""
-        use_model = model or self._model
+        if not self.configured:
+            return FALLBACK_TEXT
+
+        if self.budget_guard is not None and not self.budget_guard.claude_allowed():
+            logger.info("Tagesbudget erschöpft — keine Claude-Eskalation mehr heute")
+            return FALLBACK_TEXT
+
         try:
-            kwargs = {
-                "model": use_model,
-                "max_tokens": max_tokens,
-                "messages": [{"role": "user", "content": prompt}],
-            }
-            if system:
-                kwargs["system"] = system
-
-            response = self._client.messages.create(**kwargs)
-            text = "".join(
-                block.text for block in response.content if block.type == "text"
+            response = self._client.messages.create(
+                model=self.model,
+                max_tokens=max_tokens,
+                system=system_prompt,
+                messages=messages,
             )
-            self._log_tokens(use_model, response.usage.input_tokens, response.usage.output_tokens)
-            return text
-        except anthropic.APIError as e:
-            logger.error(f"Anthropic API-Fehler: {e}")
-            return "Entschuldige, ich habe gerade keine Verbindung zu Claude. Versuch es gleich nochmal."
-        except Exception as e:
-            logger.error(f"Unerwarteter Fehler in LLMService.ask: {e}")
-            return "Da ist etwas schiefgelaufen bei der Verarbeitung deiner Anfrage."
-
-    def ask_vision(
-        self,
-        image_bytes: bytes,
-        mime_type: str,
-        prompt: str,
-        system: Optional[str] = None,
-        max_tokens: int = 800,
-        model: Optional[str] = None,
-    ) -> str:
-        """Wie ask(), aber mit einem Bild als zusaetzlichem Content-Block
-        (Anthropic Vision). Nur ueber Claude Sonnet — lokale Ollama-Modelle
-        im ModelRouter koennen kein Vision, deshalb bewusst ein direkter
-        LLMService-Zugriff statt ueber den Router (Architektur-Regel 1 bleibt
-        gewahrt: immer noch ausschliesslich ueber diesen Service, nie ein
-        direkter Anthropic-Call im Agenten-Code)."""
-        use_model = model or self._model
-        try:
-            b64_data = base64.b64encode(image_bytes).decode("utf-8")
-            kwargs = {
-                "model": use_model,
-                "max_tokens": max_tokens,
-                "messages": [{
-                    "role": "user",
-                    "content": [
-                        {
-                            "type": "image",
-                            "source": {"type": "base64", "media_type": mime_type, "data": b64_data},
-                        },
-                        {"type": "text", "text": prompt},
-                    ],
-                }],
-            }
-            if system:
-                kwargs["system"] = system
-
-            response = self._client.messages.create(**kwargs)
             text = "".join(
-                block.text for block in response.content if block.type == "text"
+                block.text for block in response.content if getattr(block, "type", "") == "text"
             )
-            self._log_tokens(use_model, response.usage.input_tokens, response.usage.output_tokens)
-            return text
-        except anthropic.APIError as e:
-            logger.error(f"Anthropic Vision API-Fehler: {e}")
-            return "Entschuldige, ich konnte das Bild gerade nicht analysieren — keine Verbindung zu Claude."
-        except Exception as e:
-            logger.error(f"Unerwarteter Fehler in LLMService.ask_vision: {e}")
-            return "Da ist etwas beim Analysieren des Bildes schiefgelaufen."
-
-    def _log_tokens(self, model: str, input_tokens: int, output_tokens: int):
-        cost_eur = (
-            input_tokens / 1_000_000 * self._price_input
-            + output_tokens / 1_000_000 * self._price_output
-        )
-        token_log.log_usage("claude", model, input_tokens, output_tokens, cost_eur)
-
-
-if __name__ == "__main__":
-    # Direkter Test: python -m backend.services.llm_service
-    svc = LLMService()
-    antwort = svc.ask("Antworte mit genau einem Wort: Verstanden?", max_tokens=20)
-    print("Claude antwortet:", antwort)
+            token_log.log_usage(
+                model=self.model,
+                input_tokens=response.usage.input_tokens,
+                output_tokens=response.usage.output_tokens,
+                task_type=task_type,
+                source="claude",
+            )
+            if self.budget_guard is not None:
+                self.budget_guard.check_and_warn()
+            return text.strip() or FALLBACK_TEXT
+        except Exception as exc:  # noqa: BLE001 — Regel 4: nie crashen
+            logger.error("Anthropic API-Fehler: %s", exc)
+            return FALLBACK_TEXT

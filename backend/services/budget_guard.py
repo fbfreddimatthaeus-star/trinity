@@ -1,130 +1,65 @@
 """
-BudgetGuard — Tages-Kostenlimit fuer Claude-Aufrufe (MVP-Plan Abschnitt 4.1/7).
-Bei warn_at_percent (Standard 80%) des Tagesbudgets: einmalige Telegram-Warnung.
-Bei 100%: ModelRouter darf fuer den Rest des Tages nicht mehr an Claude
-eskalieren (lokal bleibt weiter uneingeschraenkt nutzbar). Zustand (wer wurde
-wann gewarnt) wird persistiert, damit ein Backend-Neustart nicht erneut warnt.
+Budget-Guard: verhindert, dass Claude-Eskalationen ein Tagesbudget sprengen.
+
+Bei 80% Tagesbudget -> Warnung (Telegram, falls konfiguriert + verfügbar).
+Bei 100% -> keine weitere Claude-Eskalation heute, ModelRouter bleibt lokal.
+Kein Absturz falls Telegram nicht konfiguriert ist (Regel 4).
 """
-import json
-from datetime import date, datetime
+from __future__ import annotations
+
+import logging
+import threading
 from pathlib import Path
 
-from . import token_log
-from .config import load_settings, get_root_dir
-from .logger import get_logger
-from .graph_state_service import log_event
+from backend.services import token_log
+from backend.services.config import get as cfg_get
 
-logger = get_logger("budget_guard")
+logger = logging.getLogger("trinity.budget_guard")
 
-STATE_PATH = get_root_dir() / "logs" / "budget_state.json"
+PROJECT_ROOT = Path(__file__).resolve().parents[2]
+STATE_PATH = PROJECT_ROOT / "logs" / "budget_state.json"
 
 
 class BudgetGuard:
-    def __init__(self, telegram=None, proactive=None, notify=None):
-        settings = load_settings()
-        cfg = settings.get("budget", {})
-        self._max_daily_eur = cfg.get("max_daily_cost_eur", 1.5)
-        self._warn_pct = cfg.get("warn_at_percent", 80)
-        self.telegram = telegram
-        # Punkt 4D: Budget-Warnung soll Trinity auch beim naechsten Sprach-Turn
-        # kurz erwaehnen, nicht nur per Telegram. Optional (None = nur Telegram
-        # wie bisher, kein Verhaltensunterschied ohne ProactiveAgentService).
-        self.proactive = proactive
-        # Trinity Interface Redesign Phase 5: optionaler In-App-Toast-Kanal
-        # (TrinityCore.notify) zusaetzlich zu Telegram/proactive — die einzige
-        # Stelle im Backend, die 'warning'/'critical' statt nur 'info' ausloest
-        # (siehe _send_warning()). None = kein Verhaltensunterschied.
-        self.notify = notify
+    def __init__(self, settings: dict, telegram_service=None):
+        self.daily_limit = cfg_get(settings, "budget.daily_limit_usd", 2.0)
+        self.warn_threshold_pct = cfg_get(settings, "budget.warn_threshold_pct", 80)
+        self.telegram = telegram_service
+        self._warned_today = False
+        self._lock = threading.Lock()
+        # Für ProactiveAgent: True zwischen "gerade gewarnt" und "im nächsten
+        # Turn erwähnt" (siehe CLAUDE.md "Budget-Warnung ausgelöst → erwähnt
+        # es beim nächsten Turn"). ProactiveAgent liest+konsumiert das.
+        self.pending_voice_notice = False
 
-    @property
-    def max_daily_eur(self) -> float:
-        """Fuer graph_state_service.py (Builder-Modus) — Budget-Node zeigt
-        Ausgabe/Limit an, ohne auf _max_daily_eur direkt zugreifen zu muessen."""
-        return self._max_daily_eur
+    def spent_today(self) -> float:
+        return token_log.today_cost_usd()
 
-    @staticmethod
-    def _midnight_today_timestamp() -> float:
-        today = date.today()
-        return datetime(today.year, today.month, today.day).timestamp()
+    def spent_pct(self) -> float:
+        if self.daily_limit <= 0:
+            return 0.0
+        return (self.spent_today() / self.daily_limit) * 100
 
-    def today_spend_eur(self) -> float:
-        entries = token_log.read_since(self._midnight_today_timestamp())
-        return sum(
-            e.get("cost_eur", 0.0) for e in entries
-            if e.get("provider", "claude") == "claude"
-        )
+    def claude_allowed(self) -> bool:
+        """True solange das Tagesbudget noch nicht voll ausgeschöpft ist."""
+        return self.spent_pct() < 100
 
-    @staticmethod
-    def _load_state() -> dict:
-        if not STATE_PATH.exists():
-            return {}
-        try:
-            return json.loads(STATE_PATH.read_text(encoding="utf-8"))
-        except (json.JSONDecodeError, ValueError):
-            return {}
-
-    @staticmethod
-    def _save_state(state: dict):
-        try:
-            STATE_PATH.parent.mkdir(parents=True, exist_ok=True)
-            STATE_PATH.write_text(json.dumps(state, ensure_ascii=False, indent=2), encoding="utf-8")
-        except Exception as e:
-            logger.warning(f"Konnte Budget-Status nicht speichern: {e}")
-
-    def check_claude_allowed(self) -> bool:
-        """Wird vom ModelRouter vor jeder Claude-Eskalation aufgerufen.
-        Gibt False zurueck wenn das Tagesbudget bereits ausgeschoepft ist."""
-        if self._max_daily_eur <= 0:
-            return True  # kein Limit konfiguriert
-
-        spend = self.today_spend_eur()
-        pct = spend / self._max_daily_eur * 100
-        today_str = date.today().isoformat()
-        state = self._load_state()
-
-        if pct >= 100:
-            if state.get("last_full_stop_date") != today_str:
-                logger.warning(
-                    f"Tagesbudget erreicht ({spend:.2f}€ / {self._max_daily_eur:.2f}€) "
-                    "— Claude-Eskalation ist fuer den Rest des Tages gesperrt."
+    def check_and_warn(self) -> None:
+        with self._lock:
+            pct = self.spent_pct()
+            if pct >= self.warn_threshold_pct and not self._warned_today:
+                self._warned_today = True
+                self.pending_voice_notice = True
+                msg = (
+                    f"Budget-Warnung: {pct:.0f}% des Tagesbudgets "
+                    f"(${self.daily_limit:.2f}) verbraucht."
                 )
-                self._send_warning(
-                    f"Tagesbudget erreicht ({spend:.2f} € von {self._max_daily_eur:.2f} €). "
-                    "Claude ist fuer heute gesperrt, ich antworte nur noch lokal.",
-                    level="critical",
-                )
-                log_event("budget_guard", f"Tagesbudget erreicht ({spend:.2f}€/{self._max_daily_eur:.2f}€)")
-                state["last_full_stop_date"] = today_str
-                self._save_state(state)
-            return False
-
-        if pct >= self._warn_pct and state.get("last_warned_date") != today_str:
-            logger.warning(f"Tagesbudget zu {pct:.0f}% ausgeschoepft ({spend:.2f}€ / {self._max_daily_eur:.2f}€).")
-            self._send_warning(
-                f"Tagesbudget zu {pct:.0f}% ausgeschoepft ({spend:.2f} € von {self._max_daily_eur:.2f} €).",
-                level="warning",
-            )
-            log_event("budget_guard", f"{pct:.0f}% des Tagesbudgets ausgeschoepft")
-            state["last_warned_date"] = today_str
-            self._save_state(state)
-
-        return True
-
-    def _send_warning(self, text: str, level: str = "warning"):
-        if self.telegram and self.telegram.configured and self.telegram.chat_id:
-            self.telegram.send_message(f"Budget-Warnung: {text}")
-        if self.proactive:
-            self.proactive.note_budget_warning(text)
-        # Trinity Interface Redesign Phase 5: einzige Stelle im Backend, die
-        # einen In-App-Toast mit 'warning'/'critical' statt 'info' ausloest —
-        # ein echter, testbarer Trigger fuer die beiden dringenden Stufen statt
-        # sie nur ueber synthetische Testnachrichten zu erreichen.
-        if self.notify:
-            self.notify("Budget-Warnung", text, level=level)
-
-
-if __name__ == "__main__":
-    # Direkter Test: python -m backend.services.budget_guard
-    guard = BudgetGuard(telegram=None)
-    print(f"Heutige Claude-Kosten: {guard.today_spend_eur():.4f} €")
-    print(f"Claude erlaubt: {guard.check_claude_allowed()}")
+                logger.warning(msg)
+                if self.telegram is not None:
+                    try:
+                        self.telegram.send_message_sync(msg)
+                    except Exception as exc:  # noqa: BLE001 — Telegram darf nie crashen
+                        logger.warning("Telegram-Warnung fehlgeschlagen: %s", exc)
+            if pct < self.warn_threshold_pct:
+                # Neuer Tag / Budget wieder frei -> Warnflag zurücksetzen
+                self._warned_today = False

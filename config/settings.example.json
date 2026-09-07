@@ -1,192 +1,78 @@
 {
-  "_comment": "Kopiere als settings.json und trage deine Keys ein",
   "anthropic": {
     "api_key": "sk-ant-DEIN-KEY",
-    "model_research": "claude-sonnet-4-6",
-    "model_code": "claude-sonnet-4-6"
+    "model": "claude-sonnet-4-6"
   },
-  "gemini": {
-    "api_key": "AIza-DEIN-KEY",
-    "model_default": "gemini-2.0-flash",
-    "model_complex": "gemini-2.0-pro"
-  },
-  "llm_routing": {
-    "quick": "gemini-flash",
-    "default": "gemini-flash",
-    "research": "claude-sonnet",
-    "code": "claude-sonnet",
-    "decision": "claude-sonnet",
-    "classify": "local",
-    "briefing": "gemini-flash",
-    "email": "gemini-flash",
-    "summarize": "gemini-flash"
+  "local_llm": {
+    "enabled": true,
+    "base_url": "http://localhost:11434",
+    "primary_model": "qwen2.5:14b",
+    "fallback_model": "deepseek-r1:14b",
+    "code_model": "qwen2.5-coder:14b",
+    "timeout_seconds": 40
   },
   "budget": {
-    "max_daily_cost_eur": 1.5,
-    "warn_at_percent": 80
-  },
-  "elevenlabs": {
-    "api_key": "DEIN-KEY",
-    "voice_id": "DEINE-VOICE-ID"
-  },
-  "piper": {
-    "model": "de_DE-thorsten-high",
-    "_comment": "Kostenlose lokale TTS-Stufe. Modell laden: python -m piper.download_voices --download-dir models/piper de_DE-thorsten-high"
+    "daily_limit_usd": 2.0,
+    "warn_threshold_pct": 80
   },
   "tts": {
-    "voice_file": "",
-    "_comment": "Optional: Pfad zu einer eigenen Piper-Stimme (.onnx) unter assets/voices/, z.B. 'assets/voices/meine-stimme.onnx'. Leer lassen = Standardstimme aus 'piper' oben bleibt aktiv. Nach Aendern: Backend neu starten, kein Code-Change noetig. Siehe assets/voices/README.md.",
-    "xtts": {
-      "enabled": true,
-      "server_url": "http://localhost:8767",
-      "speaker": "Ana Florence",
-      "language": "de"
-    },
-    "_xtts_comment": "Trinitys eigentliche deutsche Standardstimme (GPU via ROCm, eingebauter XTTS-Sprecher, kein Voice-Cloning). Braucht den separaten Server aus XTTS-Test/ (start-xtts-server.bat, siehe XTTS-Test/README.md) — laeuft er nicht, faellt TTSService automatisch auf Piper zurueck. ~31s Synthesezeit pro kurzem Satz gemessen — enabled:false schaltet sofort auf Piper zurueck.",
-    "kokoro_voice": "af_heart",
-    "_kokoro_comment": "Stimme fuer TTSService.speak(text, language='en') — Kokoro kann kein Deutsch, nur fuer englische Ausgaben. pip install kokoro noetig.",
-    "english_engine": "kokoro",
-    "_english_engine_comment": "'kokoro' (Standard, schnell, CPU, immer verfuegbar) oder 'qwen3' (Punkt 5: Qwen3-TTS-VoiceDesign, GPU via ROCm, deutlich langsamer aber ausdrucksstaerker) fuer TTSService.speak(text, language='en'). 'qwen3' braucht den separaten Server aus qwen3_tts_env/ (start-qwen3-tts-server.bat, siehe qwen3_tts_env/README.md) — laeuft der nicht, faellt TTSService automatisch auf pyttsx3 zurueck.",
-    "qwen3_server_url": "http://localhost:8766",
-    "qwen3_voice_prompt": "A warm, thoughtful young woman with a clear voice and a calm, reflective delivery.",
-    "_qwen3_comment": "Voice-Design-Beschreibung in natuerlicher Sprache statt einer festen Stimmdatei — wird bei jedem Synthese-Aufruf an den Qwen3-TTS-Server geschickt.",
-    "pronunciation_fixes": {
-      "enabled": true,
-      "map_file": "config/pronunciation_map.json"
-    },
-    "_pronunciation_comment": "Nur fuer den deutschen Piper/pyttsx3-Pfad (Stufe 2+3): ersetzt bekannte englische Woerter/Phrasen vor der Sprachausgabe durch eine phonetisch korrekte deutsche Schreibweise (siehe config/pronunciation_map.json). ElevenLabs (Stufe 1, multilingual) und der englische Kokoro/Breeze-Pfad bleiben unangetastet. enabled:false schaltet das Preprocessing komplett ab.",
-    "natural_pauses": {
-      "enabled": true,
-      "pause_ms": 220
-    },
-    "_natural_pauses_comment": "Punkt 4C: nur Piper (Stufe 2). Zerlegt den Text vor der Synthese an Kommas/Gegensatzwoertern (aber/jedoch/allerdings/sondern/doch) in Fragmente und fuegt zwischen den einzeln synthetisierten Fragmenten echte Stille (pause_ms) ein. Ersatz fuer SSML <break>-Tags, die die installierte piper-tts-Python-Bibliothek (1.7.0) nicht unterstuetzt (kein Tag-Parsing). enabled:false = ein Stueck pro Aufruf wie vorher."
+    "engine": "xtts",
+    "language": "de",
+    "speaker": "Ana Florence",
+    "speaker_wav": null,
+    "device": "cuda"
   },
-  "wake_word": {
-    "engine": "openwakeword",
-    "model": "hey_jarvis",
-    "sensitivity": 0.5,
-    "custom_model_path": "",
-    "follow_up_window_seconds": 20,
-    "_follow_up_comment": "Gespraechs-Modus: nach einer Interaktion weiter zuhoeren ohne erneutes Wake-Word — laeuft seit 2026-09-02 zeitlich UNBEGRENZT weiter (Nutzerwunsch: 'muss immer zuhoeren, ausser er wird abgestellt'), die konkrete Sekundenzahl wird nicht mehr als Zeitlimit verwendet. 0 = Gespraechs-Modus komplett aus (altes Nur-Wake-Word-Verhalten), jeder Wert >0 = an. Manuell an/abstellen: Button im Voice-Modus oder Tray-Eintrag 'Zuhoeren'. Seit Punkt 1 (2026-09-04, siehe conversation unten) laeuft der Dauer-Gespraechsmodus bereits ab Backend-Start automatisch — das gesprochene Wake-Word selbst ist waehrenddessen praktisch inaktiv (kein zweiter Mikro-Stream parallel zum Dauer-Loop), Win+J bleibt aber in jedem Zustand sofort verfuegbar."
-  },
-  "conversation": {
-    "enabled": true,
+  "stt": {
+    "model": "medium",
+    "device": "cpu",
     "silence_seconds": 1.5,
     "max_utterance_seconds": 20,
     "no_speech_timeout_seconds": 30,
     "energy_threshold": 0.02,
-    "interrupt_enabled": true,
-    "interrupt_energy_threshold": 0.035,
-    "_comment": "Punkt 1 (Nutzerwunsch 2026-09-04, 'Dauerhafter Gespraechsmodus wie ChatGPT Voice Mode'): Trinity ist ab dem Backend-Start sofort im Zuhoer-Modus, kein Wake-Word noetig (siehe backend/main.py start_conversation_loop_thread). silence_seconds = wie lange Stille eine Aeusserung als abgeschlossen gilt (kuerzere Pausen werden ignoriert). energy_threshold/interrupt_energy_threshold sind einfache RMS-Schwellwerte (0..1 auf float32-Samples) — auf dem echten Mikro/Raum ggf. anpassen (in dieser Sandbox nicht mit echtem Audio kalibrierbar). interrupt_enabled steuert den Unterbrechungsschutz: faengt der Nutzer waehrend Trinity spricht an zu reden, stoppt die Ausgabe sofort. enabled:false schaltet den kompletten Dauer-Loop ab (altes Nur-Wake-Word-Verhalten bleibt erhalten)."
+    "interrupt_energy_threshold": 0.035
   },
-  "focus_mode": {
+  "wake_word": {
     "enabled": true,
-    "_comment": "Deep Work Modus: Sprachbefehl 'Fokus-Modus starten'/'...beenden'. Puffert Toast-Benachrichtigungen waehrend aktiv, pausiert Idle-Nudge/Routine-Hinweise. enabled:false schaltet den Intent ab."
+    "model": "hey_jarvis"
   },
-  "routine_hints": {
-    "enabled": true,
-    "min_occurrences": 3,
-    "min_occurrences_monthly": 2,
-    "window_hours": 1,
-    "_comment": "Predictive Context: erkennt wiederkehrende Intents zur selben Uhrzeit/Wochentag (min_occurrences Treffer, weist einmal taeglich darauf hin, haengt einen Wochen-Streak-Hinweis an ab 3 Wochen in Folge) UND monatliche Muster (min_occurrences_monthly Treffer am selben 'n-ten Wochentag im Monat', z.B. immer der erste Montag, einmal pro Kalendermonat). enabled:false schaltet Logging + beide Hinweisarten ab."
-  },
-  "telegram": {
-    "bot_token": "DEIN-BOT-TOKEN",
-    "chat_id": "DEINE-CHAT-ID"
-  },
-  "windows_agent": {
-    "enabled": true,
-    "app_aliases": {},
-    "_comment": "TrinityOS Phase B: Apps oeffnen, Fenster wechseln, Dateien kopieren/verschieben, Browser, Zwischenablage. enabled:false schaltet den 'windows'-Intent ab."
-  },
-  "shell": {
-    "enabled": true,
-    "target_display": "upper",
-    "quick_access_apps": ["Chrome", "Obsidian", "Notepad"],
-    "_comment": "TrinityOS Phase C: Trinity nimmt einen dedizierten Monitor ein ('upper' = oberster bei vertikal gestapelten Monitoren, 'primary', oder Display-Index). enabled:false = Feature abgeschaltet.",
-    "_start_comment": "Startet NIEMALS automatisch. Manueller Start: start-trinity-shell.bat oder 'npm run shell' in electron/. Beenden: Strg+C in der Startkonsole (komplettes Schliessprotokoll, siehe electron/trinity-shell.js)."
-  },
-  "hand_tracking": {
-    "enabled": false,
-    "camera_index": 0,
-    "min_confidence": 0.6,
-    "consecutive_frames": 5,
-    "cooldown_seconds": 2.0,
-    "model_path": "models/mediapipe/gesture_recognizer.task",
-    "_comment": "TrinityOS Phase E: Hand-Gesten via MediaPipe/Webcam. Aktivierung: pip install mediapipe (in requirements.txt), Modell-Datei nach models/mediapipe/gesture_recognizer.task laden (URL siehe hand_tracking.py Docstring), dann enabled:true. Gesten: offene Hand -> Builder oeffnen, Faust -> Gespraechs-Modus beenden, Zeigefinger hoch -> zuhoeren."
-  },
-  "display": {
-    "enabled": true,
-    "index": "upper",
-    "stage_display_index": 1,
-    "_comment": "Ambient Display (oberer Monitor): 'upper'/'primary'/Display-Index. stage_display_index = zweiter Monitor fuer die Buehne."
-  },
-  "alpaca": {
-    "enabled": false,
-    "key_id": "",
-    "secret_key": "",
-    "base_url": "https://paper-api.alpaca.markets",
-    "poll_seconds": 60,
-    "_comment": "Nur Paper-Trading-Anzeige, keine Order-Endpunkte. Kostenloser Paper-Account auf alpaca.markets."
-  },
-  "gmail": {
-    "credentials_path": "config/credentials.json",
-    "token_path": "config/token.json"
-  },
-  "obsidian": {
-    "vault_path": "C:/Users/Administrator/trinity-vault",
-    "mcp_enabled": true
-  },
-  "whisper": {
-    "model": "small",
-    "language": "de",
-    "vocab_hint": "Pull Request, Repository, committen, Code, Bugfix, refactoren, Backend, Frontend, GitHub, Docker, Ollama, Python, Obsidian, Trinity, Builder, Panel",
-    "_vocab_hint_comment": "faster-whisper initial_prompt: Liste erwarteter Fachbegriffe/Eigennamen, damit englische Begriffe in deutscher Sprache nicht falsch verhoert werden (getestet 2026-08-30: 'Pull Request' -> 'Polarikfest' ohne Hint, korrekt MIT Hint). Woerter/Namen ergaenzen die du oft benutzt, Komma-getrennt. Leer lassen = kein Hint."
-  },
-  "local_llm": {
-    "enabled": false,
-    "engine": "ollama",
-    "base_url": "http://localhost:11434",
-    "model_default": "qwen2.5:14b",
-    "model_fallback": "deepseek-r1:14b",
-    "coder_model": "qwen2.5-coder:14b",
-    "gpu": "amd_rocm",
-    "_comment": "Ollama installieren (ollama.com), dann: ollama pull deepseek-r1:14b && ollama pull qwen2.5:14b. Danach enabled:true setzen — ModelRouter nutzt das lokale Modell dann als Standard, Claude nur noch als Eskalation.",
-    "_coder_comment": "Optional: ollama pull qwen2.5-coder:14b fuer task_type='code' im ModelRouter."
+  "voice_loop": {
+    "enabled": true
   },
   "response": {
     "two_stage_enabled": true,
-    "two_stage_word_threshold": 8,
-    "_comment": "Punkt 2 (Nutzerwunsch 2026-09-04, 'Kurze Sofortantwort, dann erweiterte Antwort nach Nachdenken'): bei chat/code-Anfragen mit mehr als two_stage_word_threshold Woertern spricht Trinity zuerst einen kurzen Reflex-Satz (Stufe 1, sofort), waehrend im Hintergrund die vollstaendige Antwort erzeugt wird (Stufe 2, nachgeschoben sobald fertig). Kurze/einfache Fragen (z.B. Uhrzeit) bleiben eine einzelne, sofortige Antwort. two_stage_enabled:false schaltet die Funktion komplett ab."
-  },
-  "self_optimize": {
-    "nightly_job_time": "03:30",
-    "min_interactions_before_suggest": 20
+    "two_stage_word_threshold": 8
   },
   "proactive": {
-    "enabled": true,
-    "idle_nudge_hours": 4,
-    "_comment": "Punkt 4D: Trinity meldet Self-Optimize-Vorschlaege/Budget-Warnungen/neue Fakten beim naechsten Turn, und meldet sich einmalig selbst wenn seit idle_nudge_hours nichts mehr passiert ist (0 = Idle-Nudge aus). enabled:false schaltet alle vier proaktiven Ausloeser zentral ab."
+    "enabled": true
   },
-  "briefing": {
-    "time": "07:00",
-    "enabled": true,
-    "max_duration_seconds": 90
+  "shell_enabled": false,
+  "shell": {
+    "autostart": false,
+    "quick_access": [
+      { "label": "Notepad", "command": "öffne notepad" },
+      { "label": "Explorer", "command": "öffne explorer" },
+      { "label": "Rechner", "command": "öffne rechner" }
+    ]
   },
-  "app": {
-    "hotkey": "win+j",
-    "auto_start_windows": true,
-    "minimize_to_tray": true,
-    "websocket_port": 8765
+  "display": {
+    "enabled": false,
+    "index": 1
   },
-  "cost_report": {
-    "enabled": true,
-    "day_of_week": "fri",
-    "time": "18:00",
-    "pricing_eur_per_million": {
-      "claude_input": 2.70,
-      "claude_output": 13.50
-    },
-    "_comment": "Woechentlicher Kosten-/Ersparnis-Report per Telegram (Freitags). Vergleicht lokal vs. Claude gelaufene Tokens."
+  "builder": {
+    "enabled": false
+  },
+  "memory": {
+    "vault_path": "C:\\Users\\Frederik\\trinity-vault",
+    "facts_file": "Fakten/jarvis-fakten.md",
+    "session_compress_after_messages": 10,
+    "context_token_budget": 1500
+  },
+  "telegram": {
+    "bot_token": "",
+    "chat_id": ""
+  },
+  "websocket": {
+    "host": "localhost",
+    "port": 8765
   }
 }

@@ -1,233 +1,166 @@
 """
-WindowsAgentService — steuert Windows auf Zuruf: Apps oeffnen, aktives Fenster
-wechseln, Dateien kopieren/verschieben, Browser steuern (Playwright),
-Zwischenablage lesen/schreiben.
+WindowsAgentService — Windows-Steuerung für den `windows`-Intent.
 
-Architektur-Regel 4: Try/Except mit Fallback, kein Absturz durch fehlende
-Hardware/Software (z.B. wenn eine App nicht installiert ist oder Playwright
-keinen Browser findet) — jede Methode gibt eine Statusmeldung zurueck statt
-eine Exception nach aussen zu werfen.
-
-Sicherheitsregel (Phase B): Keine destruktiven Aktionen ohne explizite
-Bestaetigung. Dieser Service bietet bewusst KEINE Methode zum Loeschen oder
-Formatieren an — das ist technisch nicht moeglich, nicht nur eine
-Verhaltensregel (gleiches Prinzip wie beim fehlenden gmail.send-Scope in
-GmailService).
+Sicherheitsregel (CLAUDE.md, nie brechen): keine destruktiven Aktionen
+(löschen, formatieren) ohne Panel-Bestätigung. Konsequenz hier: es gibt in
+dieser Klasse schlicht KEINE `delete_*`/`format_*`-Methode — nicht "prüft
+vor dem Löschen", sondern die Fähigkeit existiert im Code gar nicht. Alle
+Methoden fangen ihre eigenen Fehler ab und geben `False`/leere Werte statt
+Exceptions zurück (Regel 4/10) — ein fehlendes zweites Fenster oder ein
+falscher App-Name darf Trinity nie zum Absturz bringen.
 """
+from __future__ import annotations
+
+import logging
+import os
 import shutil
 import subprocess
 from pathlib import Path
-from typing import Optional
 
-from .config import load_settings
-from .logger import get_logger
+logger = logging.getLogger("trinity.windows_agent")
 
-logger = get_logger("windows_agent")
+PROJECT_ROOT = Path(__file__).resolve().parents[2]
 
-# Bekannte App-Namen -> Startbefehl. Erweiterbar per config.windows_agent.app_aliases,
-# ohne Code-Aenderung. Startbefehl muss im PATH liegen oder ein Windows-Standardbefehl sein.
-DEFAULT_APP_ALIASES = {
-    "chrome": "chrome",
-    "google chrome": "chrome",
-    "firefox": "firefox",
-    "edge": "msedge",
-    "opera": "opera",
-    "explorer": "explorer",
-    "dateien": "explorer",
-    "obsidian": "obsidian",
-    "notepad": "notepad",
-    "editor": "notepad",
-    "notizen": "notepad",
-    "taschenrechner": "calc",
-    "rechner": "calc",
-    "calc": "calc",
-    "vscode": "code",
-    "vs code": "code",
-    "visual studio code": "code",
+# Ein paar geläufige Kurznamen -> tatsächlicher Windows-Befehl. os.startfile()
+# kennt registrierte App-Namen nicht direkt (nur Dateipfade/URL-Handler) —
+# diese Zuordnung deckt die häufigsten Sprachbefehle ab, alles andere läuft
+# über den allgemeinen `start`-Fallback.
+KNOWN_APPS = {
+    "notepad": "notepad.exe",
+    "editor": "notepad.exe",
+    "rechner": "calc.exe",
+    "taschenrechner": "calc.exe",
+    "calculator": "calc.exe",
+    "calc": "calc.exe",
+    "explorer": "explorer.exe",
+    "dateimanager": "explorer.exe",
+    "task-manager": "taskmgr.exe",
+    "taskmanager": "taskmgr.exe",
+    "paint": "mspaint.exe",
 }
 
 
 class WindowsAgentService:
-    def __init__(self):
-        settings = load_settings()
-        cfg = settings.get("windows_agent", {})
-        self.enabled = cfg.get("enabled", True)
-        aliases = dict(DEFAULT_APP_ALIASES)
-        aliases.update(cfg.get("app_aliases", {}))
-        self._app_aliases = aliases
-        # Playwright-Browser wird lazy gestartet (erst beim ersten Browser-Befehl),
-        # damit ein normaler Sprachbefehl ("oeffne Rechner") keinen Browser-Prozess
-        # mitstartet.
-        self._playwright = None
-        self._browser = None
-        self._page = None
-
-    # --- Apps oeffnen ------------------------------------------------------------
-    def open_app(self, name: str) -> str:
-        """Oeffnet eine Anwendung per Name (Alias oder direkter Befehl)."""
-        key = name.strip().lower()
-        command = self._app_aliases.get(key, name.strip())
+    # ------------------------------------------------------------------
+    # Apps öffnen
+    # ------------------------------------------------------------------
+    def open_app(self, name: str) -> bool:
+        target = KNOWN_APPS.get(name.strip().lower(), name.strip())
         try:
-            subprocess.Popen(command, shell=True)
-            logger.info(f"App gestartet: '{command}' (angefragt: '{name}')")
-            return f"{name} wird geöffnet."
-        except Exception as e:
-            logger.error(f"Konnte '{command}' nicht starten: {e}")
-            return f"Ich konnte {name} nicht öffnen — ist die App installiert und im PATH?"
+            os.startfile(target)  # noqa: S606 — bewusst, das ist der Zweck dieser Methode
+            logger.info("App geöffnet: %s", target)
+            return True
+        except OSError as exc:
+            logger.warning("os.startfile('%s') fehlgeschlagen (%s) — versuche 'start'-Fallback", target, exc)
+            try:
+                # WICHTIG (real beobachtet): `start` meldet bei GUI-Apps quasi
+                # immer Erfolg, selbst wenn der Zielname gar nicht existiert
+                # (fire-and-forget, Windows prüft das nicht synchron) — ein
+                # `True` hier ist deshalb "Befehl wurde abgeschickt", KEINE
+                # Garantie dass die App wirklich läuft. Für bekannte Namen
+                # (KNOWN_APPS) ist das kein Problem, echte .exe-Namen sind
+                # zuverlässig; bei frei erratenen Namen (z.B. vom LLM
+                # übersetzt) kann das optimistisch sein.
+                subprocess.Popen(["cmd", "/c", "start", "", target], shell=False)
+                return True
+            except OSError as exc2:
+                logger.error("App konnte nicht geöffnet werden: %s (%s)", target, exc2)
+                return False
 
-    # --- Aktives Fenster wechseln --------------------------------------------------
-    @staticmethod
-    def _unlock_foreground_switch():
-        """Windows verhindert standardmaessig, dass Hintergrundprozesse den
-        Fokus stehlen (Anti-Focus-Stealing). Ein kurzer, unschaedlicher
-        Alt-Tastendruck zaehlt als 'letzte Nutzereingabe' und schaltet
-        SetForegroundWindow() fuer den naechsten Aufruf frei — Standard-Workaround."""
-        try:
-            import win32api
-            import win32con
-
-            win32api.keybd_event(win32con.VK_MENU, 0, 0, 0)
-            win32api.keybd_event(win32con.VK_MENU, 0, win32con.KEYEVENTF_KEYUP, 0)
-        except Exception:
-            pass  # kein pywin32/keine Wirkung -> activate() versucht es trotzdem
-
-    def switch_to_window(self, title_contains: str) -> str:
-        """Bringt das erste Fenster, dessen Titel `title_contains` enthaelt, in
-        den Vordergrund. Erfordert pygetwindow (Windows-only, keine Wirkung wenn
-        das Paket/Feature nicht verfuegbar ist — dann sauberer Fehlertext)."""
+    # ------------------------------------------------------------------
+    # Fenster steuern
+    # ------------------------------------------------------------------
+    def list_windows(self) -> list[str]:
         try:
             import pygetwindow as gw
 
-            matches = [
-                t for t in gw.getAllTitles()
-                if t.strip() and title_contains.lower() in t.lower()
-            ]
-            if not matches:
-                return f"Ich habe kein offenes Fenster mit '{title_contains}' im Titel gefunden."
-            win = gw.getWindowsWithTitle(matches[0])[0]
-            if win.isMinimized:
-                win.restore()
-            self._unlock_foreground_switch()
-            win.activate()
-            logger.info(f"Fenster aktiviert: {matches[0]}")
-            return f"{matches[0]} ist jetzt im Vordergrund."
-        except Exception as e:
-            logger.error(f"Fensterwechsel zu '{title_contains}' fehlgeschlagen: {e}")
-            return f"Ich konnte nicht zu '{title_contains}' wechseln: {e}"
-
-    def list_open_windows(self) -> list:
-        try:
-            import pygetwindow as gw
             return [t for t in gw.getAllTitles() if t.strip()]
-        except Exception as e:
-            logger.error(f"Fensterliste nicht verfuegbar: {e}")
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("Fensterliste nicht verfügbar: %s", exc)
             return []
 
-    # --- Dateien kopieren/verschieben (NIEMALS loeschen) --------------------------
-    def copy_file(self, src: str, dst: str) -> str:
+    def switch_to_window(self, title_substring: str) -> bool:
         try:
-            shutil.copy2(src, dst)
-            logger.info(f"Kopiert: {src} -> {dst}")
-            return f"Kopiert nach {dst}."
-        except Exception as e:
-            logger.error(f"Kopieren '{src}' -> '{dst}' fehlgeschlagen: {e}")
-            return f"Kopieren fehlgeschlagen: {e}"
+            import pygetwindow as gw
 
-    def move_file(self, src: str, dst: str) -> str:
-        try:
-            shutil.move(src, dst)
-            logger.info(f"Verschoben: {src} -> {dst}")
-            return f"Verschoben nach {dst}."
-        except Exception as e:
-            logger.error(f"Verschieben '{src}' -> '{dst}' fehlgeschlagen: {e}")
-            return f"Verschieben fehlgeschlagen: {e}"
-
-    # --- Zwischenablage --------------------------------------------------------------
-    def read_clipboard(self) -> str:
-        try:
-            import pyperclip
-            return pyperclip.paste()
-        except Exception as e:
-            logger.error(f"Zwischenablage lesen fehlgeschlagen: {e}")
-            return ""
-
-    def write_clipboard(self, text: str) -> bool:
-        try:
-            import pyperclip
-            pyperclip.copy(text)
-            return True
-        except Exception as e:
-            logger.error(f"Zwischenablage schreiben fehlgeschlagen: {e}")
+            needle = title_substring.strip().lower()
+            for title in gw.getAllTitles():
+                if needle and needle in title.lower():
+                    win = gw.getWindowsWithTitle(title)[0]
+                    if win.isMinimized:
+                        win.restore()
+                    win.activate()
+                    logger.info("Zu Fenster gewechselt: %s", title)
+                    return True
+            logger.info("Kein Fenster mit '%s' im Titel gefunden", title_substring)
+            return False
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("Fensterwechsel fehlgeschlagen: %s", exc)
             return False
 
-    # --- Browser (Playwright) -----------------------------------------------------
-    def _ensure_browser(self):
-        if self._page is not None:
-            return
-        from playwright.sync_api import sync_playwright
-
-        self._playwright = sync_playwright().start()
-        # Bevorzugt sichtbar (headless=False) starten, damit Trinity als Operator
-        # erkennbar bleibt (Nutzer soll sehen was passiert). Manche Umgebungen
-        # (z.B. eingeschraenkte/Remote-Sessions ohne vollen Desktop-Prozesszugriff)
-        # koennen den vollen chrome.exe-Prozess nicht spawnen ("spawn UNKNOWN") —
-        # dann faellt dieser Service automatisch auf headless zurueck statt
-        # abzustuerzen (Architektur-Regel 4).
+    # ------------------------------------------------------------------
+    # Dateien — bewusst nur kopieren/verschieben, kein delete_*
+    # ------------------------------------------------------------------
+    def copy_file(self, src: str, dst: str) -> bool:
         try:
-            self._browser = self._playwright.chromium.launch(headless=False)
-            logger.info("Playwright-Browser gestartet (sichtbar).")
-        except Exception as e:
-            logger.warning(f"Sichtbarer Browser-Start fehlgeschlagen ({e}), Fallback auf headless.")
-            self._browser = self._playwright.chromium.launch(headless=True)
-            logger.info("Playwright-Browser gestartet (headless-Fallback).")
-        self._page = self._browser.new_page()
+            shutil.copy2(src, dst)
+            logger.info("Datei kopiert: %s -> %s", src, dst)
+            return True
+        except OSError as exc:
+            logger.warning("Kopieren fehlgeschlagen (%s -> %s): %s", src, dst, exc)
+            return False
 
-    def browser_open_url(self, url: str) -> str:
+    def move_file(self, src: str, dst: str) -> bool:
         try:
-            if not url.startswith(("http://", "https://")):
-                url = "https://" + url
-            self._ensure_browser()
-            self._page.goto(url, timeout=15000)
-            logger.info(f"Browser-Tab geoeffnet: {url}")
-            return f"Seite geöffnet: {url}"
-        except Exception as e:
-            logger.error(f"Browser-Navigation zu '{url}' fehlgeschlagen: {e}")
-            return f"Konnte {url} nicht öffnen: {e}"
+            shutil.move(src, dst)
+            logger.info("Datei verschoben: %s -> %s", src, dst)
+            return True
+        except OSError as exc:
+            logger.warning("Verschieben fehlgeschlagen (%s -> %s): %s", src, dst, exc)
+            return False
 
-    def browser_read_text(self, max_chars: int = 2000) -> str:
+    # ------------------------------------------------------------------
+    # Zwischenablage
+    # ------------------------------------------------------------------
+    def get_clipboard(self) -> str:
         try:
-            if self._page is None:
-                return "Kein Browser-Tab offen."
-            return self._page.inner_text("body")[:max_chars]
-        except Exception as e:
-            logger.error(f"Seiteninhalt lesen fehlgeschlagen: {e}")
+            import pyperclip
+
+            return pyperclip.paste()
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("Zwischenablage nicht lesbar: %s", exc)
             return ""
 
-    def close_browser(self):
+    def set_clipboard(self, text: str) -> bool:
         try:
-            if self._browser:
-                self._browser.close()
-            if self._playwright:
-                self._playwright.stop()
-        except Exception as e:
-            logger.warning(f"Browser-Schliessen fehlgeschlagen: {e}")
-        finally:
-            self._page = None
-            self._browser = None
-            self._playwright = None
+            import pyperclip
 
+            pyperclip.copy(text)
+            return True
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("Zwischenablage nicht beschreibbar: %s", exc)
+            return False
 
-if __name__ == "__main__":
-    # Direkter Test ohne Mikrofon/Orchestrator: python -m backend.services.windows_agent
-    svc = WindowsAgentService()
+    # ------------------------------------------------------------------
+    # Browser (Playwright) — eigenes, sichtbares, von Trinity gesteuertes
+    # Chromium-Fenster (nicht der Standardbrowser des Nutzers). Bleibt offen
+    # zurück (kein page.close()/browser.close() am Ende) — der Nutzer soll
+    # das Ergebnis sehen können, nicht ein sofort wieder verschwindendes
+    # Fenster.
+    # ------------------------------------------------------------------
+    def open_browser(self, url: str) -> bool:
+        try:
+            from playwright.sync_api import sync_playwright
 
-    print("=== App oeffnen (Rechner) ===")
-    print(svc.open_app("Rechner"))
+            if not url.startswith(("http://", "https://")):
+                url = "https://" + url
 
-    print("\n=== Offene Fenster ===")
-    for t in svc.list_open_windows()[:10]:
-        print(" -", t)
-
-    print("\n=== Zwischenablage ===")
-    svc.write_clipboard("Trinity Windows-Agent Test")
-    print("Geschrieben + gelesen:", svc.read_clipboard())
+            playwright = sync_playwright().start()
+            browser = playwright.chromium.launch(headless=False)
+            page = browser.new_page()
+            page.goto(url, timeout=15000)
+            logger.info("Browser geöffnet: %s", url)
+            return True
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("Browser konnte nicht geöffnet werden (%s): %s", url, exc)
+            return False
