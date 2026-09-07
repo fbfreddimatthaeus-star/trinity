@@ -110,6 +110,7 @@ class CodeGenService:
 
         raw = (result.get("text") or "").strip()
         cleaned = self._extract_diff(raw)
+        cleaned = self._strip_leaked_line_numbers(cleaned)
         if not self._looks_like_diff(cleaned):
             return {"ok": False, "patch_text": None, "error": "Antwort sieht nicht wie ein Unified-Diff aus"}
         # `git apply` lehnt einen Patch ohne abschließenden Zeilenumbruch als
@@ -127,6 +128,35 @@ class CodeGenService:
         orchestrator.py's JSON-Fence-Stripping."""
         match = _FENCE_RE.search(raw)
         return match.group(1).strip() if match else raw
+
+    @staticmethod
+    def _strip_leaked_line_numbers(text: str) -> str:
+        """
+        Der Prompt zeigt die Datei mit Zeilennummern ('N: <Inhalt>'), damit
+        das Modell die Hunk-Header korrekt auszählt (siehe SYSTEM_PROMPT).
+        Real beobachtet: gelegentlich übernimmt das Modell dieses 'N: '-
+        Präfix versehentlich als Teil des eigentlichen Zeileninhalts in
+        einer Kontext-/Hinzufügen-Zeile (z.B. ' 22:     return "x"' statt
+        '     return "x"') — das würde wortwörtlich in die Datei geschrieben.
+        Hier defensiv wieder entfernt, NUR bei Kontext-/Add-/Remove-Zeilen
+        (ein Zeichen ' '/'+'/'-' gefolgt vom Präfix), NIE bei den '---'/
+        '+++'-Datei-Headern oder '@@'-Hunk-Headern selbst.
+        """
+        leak_re = re.compile(r"^([ +\-])(\d+):\s")
+        lines = text.split("\n")
+        cleaned_lines = []
+        for line in lines:
+            if line.startswith(("--- ", "+++ ", "@@")):
+                cleaned_lines.append(line)
+                continue
+            match = leak_re.match(line)
+            if match:
+                marker = match.group(1)
+                rest = line[match.end():]
+                cleaned_lines.append(f"{marker}{rest}")
+            else:
+                cleaned_lines.append(line)
+        return "\n".join(cleaned_lines)
 
     @staticmethod
     def _looks_like_diff(text: str) -> bool:

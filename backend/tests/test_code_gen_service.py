@@ -57,6 +57,43 @@ def test_generate_patch_strips_markdown_fence(target_file):
     assert "```" not in result["patch_text"]
 
 
+def test_generate_patch_strips_leaked_line_number_prefix(target_file):
+    """Realer Bug, bei echten Kanarienvogel-Zyklen gefunden: der Prompt
+    zeigt die Datei mit Zeilennummern ('N: <Inhalt>') zur korrekten Hunk-
+    Zählung — das Modell kopiert dieses Präfix gelegentlich versehentlich
+    in eine echte Diff-Zeile hinein (z.B. ' 2:     return 1' statt
+    '     return 1'), was git apply als korrupt ablehnt."""
+    router = MagicMock()
+    leaked_diff = (
+        "--- a/backend/services/foo.py\n"
+        "+++ b/backend/services/foo.py\n"
+        "@@ -1,2 +1,2 @@\n"
+        " def foo():\n"
+        "-2:     return 1\n"
+        "+2:     return 2\n"
+    )
+    router.ask.return_value = {"text": leaked_diff}
+    svc = CodeGenService(router)
+    result = svc.generate_patch(make_suggestion())
+    assert result["ok"] is True
+    assert "2:" not in result["patch_text"]
+    assert "-    return 1" in result["patch_text"]
+    assert "+    return 2" in result["patch_text"]
+
+
+def test_generate_patch_leaves_file_headers_and_hunk_header_untouched(target_file):
+    """Die '---'/'+++'-Datei-Header und '@@'-Hunk-Header dürfen nie von der
+    Leak-Bereinigung angefasst werden, auch wenn sie zufällig wie das
+    Leak-Muster aussehen könnten."""
+    router = MagicMock()
+    router.ask.return_value = {"text": SAMPLE_DIFF}
+    svc = CodeGenService(router)
+    result = svc.generate_patch(make_suggestion())
+    assert "--- a/backend/services/foo.py" in result["patch_text"]
+    assert "+++ b/backend/services/foo.py" in result["patch_text"]
+    assert "@@ -1,2 +1,2 @@" in result["patch_text"]
+
+
 def test_generate_patch_rejects_non_diff_response(target_file):
     router = MagicMock()
     router.ask.return_value = {"text": "Klar, ich ändere das für dich!"}
