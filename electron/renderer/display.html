@@ -1,92 +1,115 @@
 <!DOCTYPE html>
 <html lang="de">
 <head>
-  <meta charset="UTF-8" />
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; connect-src ws://localhost:8765; img-src 'self' file: data:;" />
-  <title>TRINITY DISPLAY</title>
-  <link rel="stylesheet" href="display-styles.css" />
+<meta charset="UTF-8" />
+<!-- Electron-Sicherheitscheckliste (siehe auch shell.html): CSP von Anfang
+     an statt nachträglich, nur lokale Skripte, WS nur zu localhost. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src ws://localhost:8765;" />
+<title>TrinityOS Display</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body {
+    width: 100%; height: 100%;
+    background: transparent;
+    overflow: hidden;
+    font-family: "Rajdhani", "Segoe UI", sans-serif;
+    color: #e9e9ed;
+  }
+  /* Grund #161826, ~95% opaque (Vorgabe) — liegt hinter allem, das ganze
+     Fenster ist standardmäßig klick-durchlässig (siehe trinity-display.js). */
+  #backdrop {
+    position: fixed; inset: 0;
+    background: rgba(22, 24, 38, 0.95);
+  }
+
+  .corner {
+    position: fixed;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+  #corner-tl { top: clamp(20px, 3vh, 40px); left: clamp(20px, 3vw, 48px); }
+  #corner-tr { top: clamp(20px, 3vh, 40px); right: clamp(20px, 3vw, 48px); align-items: flex-end; }
+  #corner-bl { bottom: clamp(20px, 3vh, 40px); left: clamp(20px, 3vw, 48px); }
+  #corner-br { bottom: clamp(20px, 3vh, 40px); right: clamp(20px, 3vw, 48px); align-items: flex-end; }
+
+  #clock-time {
+    font-family: "Orbitron", "Segoe UI", sans-serif;
+    font-size: clamp(32px, 4.5vh, 56px);
+    letter-spacing: 2px;
+  }
+  #clock-date {
+    font-size: clamp(12px, 1.6vh, 16px);
+    opacity: 0.6;
+    letter-spacing: 1px;
+  }
+
+  .status-line {
+    font-size: clamp(11px, 1.4vh, 14px);
+    letter-spacing: 1px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .status-dot {
+    width: 8px; height: 8px;
+    border-radius: 50%;
+    background: #5a5c68; /* grau = aus/unbekannt */
+    flex-shrink: 0;
+  }
+  .status-dot.up { background: #7fd6a8; }
+  .status-dot.warn { background: #e0c477; }
+
+  #corner-br .cost {
+    font-family: "Orbitron", "Segoe UI", sans-serif;
+    font-size: clamp(18px, 2.4vh, 26px);
+  }
+  #corner-br .job-line {
+    font-size: clamp(11px, 1.4vh, 14px);
+    opacity: 0.65;
+    letter-spacing: 0.5px;
+  }
+
+  #orb-wrap {
+    position: fixed; top: 50%; left: 50%;
+    transform: translate(-50%, -50%);
+    text-align: center;
+  }
+  #orb { width: min(46vh, 620px); height: min(46vh, 620px); display: block; }
+  #orb-text {
+    margin-top: 18px;
+    font-size: clamp(13px, 1.6vh, 16px);
+    letter-spacing: 1px;
+    color: #9184d9;
+    min-height: 1.4em;
+  }
+</style>
 </head>
-<body class="mode-ambient">
-  <canvas id="bg-canvas"></canvas>
+<body>
+  <div id="backdrop"></div>
 
-  <div id="stage">
-    <!-- Ambient: vier Ecken -->
-    <div id="corner-tl" class="corner">
-      <div id="clock">00:00</div>
-      <div id="clock-date">—</div>
-      <div id="wordmark">TRINITY</div>
-      <div id="session-duration"></div>
-    </div>
+  <div id="corner-tl" class="corner">
+    <div id="clock-time">--:--</div>
+    <div id="clock-date">-</div>
+  </div>
 
-    <div id="corner-tr" class="corner">
-      <div id="service-status"></div>
-      <div id="screen2-line">Bildschirm 2: —</div>
-    </div>
+  <div id="corner-tr" class="corner">
+    <div class="status-line"><span class="status-dot" id="status-backend"></span>Backend</div>
+    <div class="status-line"><span class="status-dot" id="status-ollama"></span>Ollama</div>
+    <div class="status-line"><span class="status-dot" id="status-whisper"></span>Whisper</div>
+  </div>
 
-    <div id="corner-bl" class="corner">
-      <div class="block-title">Alpaca</div>
-      <div id="alpaca-body">
-        <div id="alpaca-equity">—</div>
-        <div id="alpaca-change"></div>
-        <div id="alpaca-cash-line"></div>
-        <div id="alpaca-positions"></div>
-        <div id="alpaca-footer"></div>
-      </div>
-    </div>
+  <div id="corner-bl" class="corner"><!-- reserviert für spätere Erweiterung --></div>
 
-    <div id="corner-br" class="corner">
-      <div class="block-title">Heute</div>
-      <div id="cost-today">—</div>
-      <div id="job-lines"></div>
-    </div>
+  <div id="corner-br" class="corner">
+    <div class="cost" id="cost-today">-- $ heute</div>
+    <div class="job-line">Nächstes Briefing: 07:00</div>
+    <div class="job-line">Nightly Optimize: 03:30</div>
+  </div>
 
-    <!-- Kugel (ambient gross, builder/stage klein) -->
-    <div id="orb-wrap">
-      <canvas id="orb-canvas"></canvas>
-      <div id="orb-line">Hey Jarvis — oder Win+J.</div>
-    </div>
-
-    <!-- Builder-Modus -->
-    <div id="builder-layout">
-      <div id="builder-graph-wrap" class="panel-card">
-        <svg id="builder-graph"></svg>
-      </div>
-      <div id="builder-cards">
-        <div class="panel-card">
-          <div class="block-title">Quick-Access</div>
-          <div id="qa-list"></div>
-          <div id="qa-add">
-            <input id="qa-input" type="text" placeholder="App-Name hinzufügen..." />
-            <button id="qa-add-btn">+</button>
-          </div>
-          <div id="qa-status"></div>
-        </div>
-        <div class="panel-card">
-          <div class="block-title">Routing</div>
-          <div id="routing-info"></div>
-        </div>
-        <div class="panel-card">
-          <div class="block-title">Vault &amp; Stimme</div>
-          <div id="vault-voice-info"></div>
-        </div>
-        <div class="panel-card">
-          <div class="block-title">Gesten (Phase E)</div>
-          <div id="gesture-info"></div>
-        </div>
-      </div>
-    </div>
-
-    <!-- Stage-Modus -->
-    <div id="stage-layout">
-      <div id="stage-preview">
-        <div class="panel-card" id="stage-source-line">Quelle: —</div>
-        <div id="stage-preview-box" class="panel-card">Nichts auf Bildschirm 2 angezeigt.</div>
-      </div>
-      <div id="stage-queue" class="panel-card">
-        <div class="block-title">Warteschlange</div>
-        <div id="stage-queue-list"></div>
-      </div>
-    </div>
+  <div id="orb-wrap">
+    <canvas id="orb" width="620" height="620"></canvas>
+    <div id="orb-text"></div>
   </div>
 
   <script src="orb.js"></script>

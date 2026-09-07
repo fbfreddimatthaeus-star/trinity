@@ -1,230 +1,126 @@
-// TRINITY — Ambient Display (oberer Bildschirm), siehe TRINITY_DISPLAY_SPEC.md
-// Eigener, unabhängiger Electron-Prozess parallel zur Hauptapp und zur Shell
-// (trinity-shell.js) — alle drei können gleichzeitig laufen.
+// TrinityOS Display — Ambient Display für den oberen/zweiten Monitor (siehe
+// CLAUDE.md "Ambient Display"). Eigener, separater Electron-Einstiegspunkt
+// (npm run display), unabhängig von main.js (Tray) und trinity-shell.js
+// (Hauptmonitor-Overlay) — Regel 9: jedes Feature einzeln
+// deaktivierbar/startbar.
 //
-// Gleiche Nutzervorgaben wie die Shell (Phase C): startet NIEMALS
-// automatisch (kein Windows-Autostart) — manueller Start über
-// start-trinity-display.bat oder "npm run display" in electron/, Beenden
-// per Strg+C in genau der Konsole, aus der sie gestartet wurde
-// (shutdownDisplay() unten, identisches Muster wie trinity-shell.js).
-//
-// Der Ziel-Monitor (config.display.index, Standard 'upper') gehört komplett
-// Trinity. Ein zweiter, unabhängiger BrowserWindow (stageWindow) zeigt auf
-// einem WEITEREN Monitor (config.display.stage_display_index) Inhalte an,
-// die per Sprachbefehl ("zeig mir ... auf Bildschirm 2") ausgewählt werden —
-// reine Ausgabefläche, siehe renderer/stage-output.html.
+// `display.enabled` in config/settings.json steuert, ob die Display
+// überhaupt startet — wird die Datei direkt aufgerufen aber ist deaktiviert,
+// beendet sich der Prozess sofort mit einer klaren Log-Zeile (kein stilles
+// Nichtstun, kein leeres Fenster).
+const { app, BrowserWindow, screen, ipcMain } = require("electron");
+const path = require("path");
+const fs = require("fs");
+const { resolveDisplay } = require("./monitor-utils");
 
-const { app, BrowserWindow, screen, ipcMain } = require('electron');
-const path = require('path');
-const fs = require('fs');
-const { resolveDisplay } = require('./monitor-utils');
-
-let displayWindow = null;
-let stageWindow = null;
-let shuttingDown = false;
-
-function settingsPath() {
-  return path.join(__dirname, '..', 'config', 'settings.json');
-}
-
-function readSettings() {
+function loadSettings() {
+  const settingsPath = path.join(__dirname, "..", "config", "settings.json");
+  const examplePath = path.join(__dirname, "..", "config", "settings.example.json");
+  const target = fs.existsSync(settingsPath) ? settingsPath : examplePath;
   try {
-    return JSON.parse(fs.readFileSync(settingsPath(), 'utf-8'));
-  } catch (e) {
+    return JSON.parse(fs.readFileSync(target, "utf-8"));
+  } catch (err) {
+    console.error("TrinityOS Display: settings.json/example konnte nicht gelesen werden:", err);
     return {};
   }
 }
 
-function createDisplayWindow() {
-  const cfg = readSettings();
-  const displayCfg = cfg.display || {};
-  const target = resolveDisplay(screen, displayCfg.index);
+// Gleiche Summierlogik wie backend/services/token_log.py::today_cost_usd() —
+// bewusst dupliziert statt über IPC/HTTP an Python angebunden, damit die
+// Display auch ohne laufendes Backend ihren Kosten-Block anzeigen kann.
+// Regel 10: fehlende/kaputte Datei -> 0, nie ein Absturz.
+function readCostToday() {
+  const tokensPath = path.join(__dirname, "..", "logs", "tokens.json");
+  try {
+    if (!fs.existsSync(tokensPath)) return 0;
+    const data = JSON.parse(fs.readFileSync(tokensPath, "utf-8"));
+    if (!Array.isArray(data)) return 0;
+    const today = new Date().toISOString().slice(0, 10); // UTC YYYY-MM-DD, wie Python date.isoformat()
+    const total = data.reduce((sum, entry) => {
+      if (!entry || typeof entry !== "object") return sum;
+      const ts = String(entry.timestamp || "");
+      if (!ts.startsWith(today)) return sum;
+      return sum + (Number(entry.cost_usd) || 0);
+    }, 0);
+    return Math.round(total * 1e6) / 1e6;
+  } catch (err) {
+    console.warn("TrinityOS Display: Kosten-Log konnte nicht gelesen werden:", err);
+    return 0;
+  }
+}
+
+let displayWindow = null;
+
+function createDisplayWindow(settings) {
+  const target = resolveDisplay(screen, (settings.display && settings.display.index) ?? 1);
   const { x, y, width, height } = target.bounds;
 
   displayWindow = new BrowserWindow({
-    x, y, width, height,
+    x,
+    y,
+    width,
+    height,
     frame: false,
-    resizable: false,
-    movable: false,
+    transparent: true,
     alwaysOnTop: true,
     skipTaskbar: true,
-    fullscreenable: false,
+    resizable: false,
+    movable: false,
     hasShadow: false,
-    backgroundColor: '#161826',
-    icon: path.join(__dirname, 'assets', 'icon.png'),
+    focusable: true,
+    backgroundColor: "#00161826",
     webPreferences: {
-      preload: path.join(__dirname, 'display-preload.js'),
+      preload: path.join(__dirname, "display-preload.js"),
       contextIsolation: true,
       nodeIntegration: false,
-      backgroundThrottling: false,
     },
   });
 
-  displayWindow.setAlwaysOnTop(true, 'screen-saver');
-  displayWindow.loadFile(path.join(__dirname, 'renderer', 'display.html'));
+  displayWindow.setAlwaysOnTop(true, "screen-saver");
+  displayWindow.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
+  // Anders als die Shell: keine interaktiven Elemente vorgesehen (Vorgabe:
+  // "Kein Menü, keine Buttons, keine sichtbaren Controls im Betrieb") —
+  // deshalb dauerhaft klick-durchlässig, kein Umschalt-IPC nötig.
+  displayWindow.setIgnoreMouseEvents(true, { forward: true });
 
-  displayWindow.on('closed', () => {
+  displayWindow.loadFile(path.join(__dirname, "renderer", "display.html"));
+
+  displayWindow.on("closed", () => {
     displayWindow = null;
   });
 }
 
-function ensureStageWindow() {
-  if (stageWindow && !stageWindow.isDestroyed()) return stageWindow;
+ipcMain.handle("display-cost-today", () => readCostToday());
 
-  const cfg = readSettings();
-  const displayCfg = cfg.display || {};
-  const displays = screen.getAllDisplays();
-  const ambientDisplay = resolveDisplay(screen, displayCfg.index);
-
-  let target;
-  if (typeof displayCfg.stage_display_index === 'number' && displays[displayCfg.stage_display_index]) {
-    target = displays[displayCfg.stage_display_index];
-  } else {
-    // Kein zweiter Monitor konfiguriert/vorhanden -> auf den primaeren
-    // zurueckfallen (kein Absturz, nur ueberlappt es dann mit dem Ambient-
-    // Fenster falls es nur einen Monitor gibt).
-    target = displays.find((d) => d.id !== ambientDisplay.id) || screen.getPrimaryDisplay();
-  }
-  const { x, y, width, height } = target.bounds;
-
-  stageWindow = new BrowserWindow({
-    x, y, width, height,
-    frame: false,
-    resizable: false,
-    movable: false,
-    alwaysOnTop: true,
-    skipTaskbar: true,
-    fullscreenable: false,
-    backgroundColor: '#0c0d15',
-    webPreferences: {
-      preload: path.join(__dirname, 'stage-output-preload.js'),
-      contextIsolation: true,
-      nodeIntegration: false,
-      webviewTag: true, // fuer kind:'url' — Nutzer-gesteuerte Anzeige, siehe stage-output.js
-    },
-  });
-  stageWindow.loadFile(path.join(__dirname, 'renderer', 'stage-output.html'));
-  stageWindow.on('closed', () => {
-    stageWindow = null;
-  });
-  return stageWindow;
+// Sicherheitsanforderung "manuelles Schließen" (nur für diese Display, siehe
+// Vorgabe "sauber beenden via Strg+C"): Electron beendet ein always-on-top,
+// frameloses, skipTaskbar-Fenster ohne explizites Handling nicht zuverlässig
+// über Strg+C im Terminal — hier bewusst verdrahtet, statt sich auf
+// Task-Manager/Kill zu verlassen.
+function shutdown() {
+  app.quit();
 }
-
-function sendStageCommand(data) {
-  if (data.action === 'clear') {
-    if (stageWindow && !stageWindow.isDestroyed()) {
-      stageWindow.webContents.send('stage:command', data);
-    }
-    return;
-  }
-  const win = ensureStageWindow();
-  const send = () => win.webContents.send('stage:command', data);
-  if (win.webContents.isLoading()) {
-    win.webContents.once('did-finish-load', send);
-  } else {
-    send();
-  }
-}
-
-ipcMain.on('display:stage-command', (_event, data) => sendStageCommand(data));
-
-ipcMain.handle('trinity:get-ws-port', () => 8765);
-
-ipcMain.handle('display:get-overview', () => {
-  try {
-    const cfg = readSettings();
-    return {
-      ok: true,
-      quickAccessApps: (cfg.shell && cfg.shell.quick_access_apps) || [],
-      routing: {
-        localModelDefault: (cfg.local_llm && cfg.local_llm.model_default) || '',
-        localModelFallback: (cfg.local_llm && cfg.local_llm.model_fallback) || '',
-        coderModel: (cfg.local_llm && cfg.local_llm.coder_model) || '',
-        localEnabled: !!(cfg.local_llm && cfg.local_llm.enabled),
-      },
-      obsidianVaultPath: (cfg.obsidian && cfg.obsidian.vault_path) || '',
-      voiceFile: (cfg.tts && cfg.tts.voice_file) || '',
-      alpacaEnabled: !!(cfg.alpaca && cfg.alpaca.enabled),
-      handTrackingEnabled: !!(cfg.hand_tracking && cfg.hand_tracking.enabled),
-    };
-  } catch (e) {
-    return { ok: false, error: String(e) };
-  }
-});
-
-ipcMain.handle('display:update-quick-access', (_event, apps) => {
-  // Gleiches enges Schreibmuster wie im Hauptfenster (main.js
-  // 'builder:update-quick-access'): nur shell.quick_access_apps, kein
-  // Schreibversuch bei kaputter Datei.
-  if (!Array.isArray(apps) || !apps.every((a) => typeof a === 'string')) {
-    return { ok: false, error: 'Ungültiges Format.' };
-  }
-  try {
-    const p = settingsPath();
-    const cfg = JSON.parse(fs.readFileSync(p, 'utf-8'));
-    cfg.shell = cfg.shell || {};
-    cfg.shell.quick_access_apps = apps.map((a) => a.trim()).filter(Boolean);
-    fs.writeFileSync(p, JSON.stringify(cfg, null, 2), 'utf-8');
-    return { ok: true };
-  } catch (e) {
-    return { ok: false, error: String(e) };
-  }
-});
-
-ipcMain.handle('display:get-cost-overview', () => {
-  // Liest logs/tokens.json direkt (read-only, keine Geheimnisse enthalten)
-  // statt eine eigene Backend-Route zu brauchen.
-  try {
-    const tokensPath = path.join(__dirname, '..', 'logs', 'tokens.json');
-    const entries = JSON.parse(fs.readFileSync(tokensPath, 'utf-8'));
-    const today = new Date().toISOString().slice(0, 10);
-    let costToday = 0;
-    let escalationsToday = 0;
-    (Array.isArray(entries) ? entries : []).forEach((e) => {
-      if (typeof e.timestamp === 'string' && e.timestamp.startsWith(today)) {
-        costToday += e.cost_eur || 0;
-        if (e.provider === 'claude') escalationsToday += 1;
-      }
-    });
-    return { costToday, escalationsToday };
-  } catch (e) {
-    return { costToday: 0, escalationsToday: 0 };
-  }
-});
-
-// --- Schließprotokoll (identisches Muster wie trinity-shell.js) ------------
-function shutdownDisplay(reason) {
-  if (shuttingDown) return;
-  shuttingDown = true;
-  console.log(`\n[Trinity Display] Schließprotokoll gestartet (Grund: ${reason})...`);
-
-  const forceExitTimer = setTimeout(() => {
-    console.warn('[Trinity Display] Aufräumen dauert zu lange, erzwinge Beenden.');
-    process.exit(1);
-  }, 3000);
-  forceExitTimer.unref();
-
-  try {
-    if (stageWindow && !stageWindow.isDestroyed()) stageWindow.destroy();
-    if (displayWindow && !displayWindow.isDestroyed()) displayWindow.destroy();
-  } catch (e) {
-    console.warn('[Trinity Display] Fehler beim Schließen der Fenster:', e);
-  }
-  stageWindow = null;
-  displayWindow = null;
-
-  clearTimeout(forceExitTimer);
-  console.log('[Trinity Display] Sauber beendet. Backend/Tray-App/Shell laufen unabhängig weiter.');
-  app.exit(0);
-}
+process.on("SIGINT", shutdown);
+process.on("SIGTERM", shutdown);
 
 app.whenReady().then(() => {
-  createDisplayWindow();
+  const settings = loadSettings();
+
+  if (!(settings.display && settings.display.enabled)) {
+    console.log("TrinityOS Display: display.enabled=false in settings.json — Display startet nicht");
+    app.quit();
+    return;
+  }
+
+  createDisplayWindow(settings);
+
+  app.on("activate", () => {
+    if (BrowserWindow.getAllWindows().length === 0) createDisplayWindow(settings);
+  });
 });
 
-app.on('window-all-closed', () => {
-  if (!shuttingDown) shutdownDisplay('window-all-closed');
+app.on("window-all-closed", () => {
+  // Anders als main.js (Tray-App, minimiert nur): dies ist ein einzweckiges
+  // Anzeige-Fenster, Schließen soll den Prozess wirklich beenden.
+  app.quit();
 });
-
-process.on('SIGINT', () => shutdownDisplay('SIGINT / Strg+C'));
-process.on('SIGTERM', () => shutdownDisplay('SIGTERM'));

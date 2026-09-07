@@ -1,220 +1,104 @@
-// TRINITY Ambient Display — Kugel + Hintergrundlicht (Canvas 2D)
-// Siehe TRINITY_DISPLAY_SPEC.md §3+§4 fuer die verbindlichen Werte
-// (Farben, Blend-Modes, Frequenzen). Ein einziger requestAnimationFrame-
-// Loop treibt beide Canvases (Kugel + Hintergrundlicht) synchron an.
+// TrinityOS Display — die Kugel (wichtigstes Element, siehe Vorgabe).
+// Canvas 2D, ein requestAnimationFrame-Loop. Zustandswechsel werden über
+// 700ms ease-in-out interpoliert (kein hartes Umschalten/"Springen"),
+// darüber liegt eine kontinuierliche, phasenverschobene Sinus-Bewegung für
+// organisches Pulsieren plus exponentielle Glättung der Amplitude.
 //
-// Die Kugel-Groesse/-Position wird bewusst NICHT hier animiert — das
-// Canvas-Element wird nie neu erzeugt, nur seine CSS-Groesse per Klasse
-// umgeschaltet (siehe display-styles.css), damit die interne Animation
-// beim Uebergang gross<->klein nicht springt.
+// Aufruf wie waveform.js: window.TrinityOrb(canvas) -> { setState(state) }
+window.TrinityOrb = function (canvas) {
+  const ctx = canvas.getContext("2d");
+  const w = canvas.width;
+  const h = canvas.height;
+  const cx = w / 2;
+  const cy = h / 2;
+  const baseRadius = Math.min(w, h) * 0.26;
+  const TRANSITION_MS = 700;
 
-const STATE_PARAMS = {
-  idle: { speed: 0.16, amplitude: 0.10, glow: 0.55, drift: 0.5 },
-  listening: { speed: 0.62, amplitude: 0.34, glow: 1.00, drift: 1.5 },
-  thinking: { speed: 1.15, amplitude: 0.20, glow: 0.80, drift: 3.0 },
-  speaking: { speed: 0.48, amplitude: 0.46, glow: 0.95, drift: 1.0 },
-};
+  // idle: gedämpft, Cyan-Schimmer | listening: aktiv, Cyan hell |
+  // thinking: schnelles inneres Glühen, Lila | speaking: rhythmisch, weiß-Cyan
+  const STATE_PARAMS = {
+    idle: { speed: 0.0006, amp: 0.05, glow: 16, inner: [0, 140, 168], outer: [0, 50, 70], alpha: 0.5 },
+    listening: { speed: 0.0015, amp: 0.16, glow: 34, inner: [0, 212, 255], outer: [0, 100, 140], alpha: 0.85 },
+    thinking: { speed: 0.0028, amp: 0.12, glow: 42, inner: [145, 132, 217], outer: [70, 55, 130], alpha: 0.9 },
+    speaking: { speed: 0.0022, amp: 0.2, glow: 46, inner: [255, 255, 255], outer: [0, 212, 255], alpha: 0.95 },
+  };
 
-// Zehn nicht ganzzahlig verwandte Frequenzen, zwei pro Hintergrund-Lichtfeld
-// (je eine fuer x- und y-Bewegung) — siehe Spec §4: "kein gemeinsamer Takt".
-const BG_FREQUENCIES = [0.011, 0.017, 0.019, 0.023, 0.029, 0.031, 0.037, 0.041, 0.047, 0.053];
-
-const BG_FIELDS = [
-  { color: '124,112,214', r: 260 }, // lila
-  { color: '80,220,160', r: 220 },  // gruen
-  { color: '145,132,217', r: 300 },
-  { color: '90,200,150', r: 200 },
-  { color: '155,145,225', r: 240 },
-];
-
-function createOrbRenderer(orbCanvas, bgCanvas) {
-  const orbCtx = orbCanvas.getContext('2d');
-  const bgCtx = bgCanvas.getContext('2d');
-
-  const ORB_SIZE = 760;
-  const BG_W = 1920;
-  const BG_H = 1080;
-  orbCanvas.width = ORB_SIZE;
-  orbCanvas.height = ORB_SIZE;
-  bgCanvas.width = BG_W;
-  bgCanvas.height = BG_H;
-
-  let stateName = 'idle';
-  let level = 0.1;
+  let stateName = "idle";
+  let from = { ...STATE_PARAMS.idle };
+  let to = { ...STATE_PARAMS.idle };
+  let current = { ...STATE_PARAMS.idle };
+  let transitionStart = performance.now();
   let phase = 0;
-  let raf = null;
+  let level = 0.5; // exponentiell geglättete Amplitude, verhindert Sprünge
+  let lastTs = performance.now();
 
-  // Positionen/Farben der Marmor-Schlieren einmal vorab festlegen (Frequenz
-  // pro Schliere unterschiedlich, siehe Spec: "aus Sinus/Kosinus mit
-  // unterschiedlichen Frequenzen pro Schliere").
-  const STREAKS = [
-    { color: '122,104,216', freq: 0.7, r: 210, screen: true, alpha: 0.92 },
-    { color: '181,171,252', freq: 1.1, r: 160, screen: true, alpha: 0.92 },
-    { color: '210,206,253', freq: 1.6, r: 120, screen: true, alpha: 0.92 },
-    { color: '16,201,122', freq: 0.5, r: 190, screen: false, alpha: 0.70 },
-    { color: '47,226,143', freq: 0.9, r: 140, screen: false, alpha: 0.70 },
-    { color: '107,245,174', freq: 1.4, r: 110, screen: false, alpha: 0.70 },
-    { color: '143,127,240', freq: 0.65, r: 170, screen: false, alpha: 0.70 },
-    { color: '201,194,255', freq: 1.25, r: 100, screen: false, alpha: 0.70 },
-  ];
-
-  function setState(name) {
-    if (STATE_PARAMS[name]) stateName = name;
+  function lerp(a, b, t) {
+    return a + (b - a) * t;
+  }
+  function lerpColor(a, b, t) {
+    return [lerp(a[0], b[0], t), lerp(a[1], b[1], t), lerp(a[2], b[2], t)];
+  }
+  function easeInOut(t) {
+    return t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2;
   }
 
-  function drawOrb() {
-    const p = STATE_PARAMS[stateName] || STATE_PARAMS.idle;
-    const target = p.amplitude * (0.5 + 0.5 * Math.sin(phase * 1.3))
-      + p.amplitude * 0.3 * Math.sin(phase * 2.7 + 1);
+  function updateCurrent(now) {
+    const elapsed = now - transitionStart;
+    const t = elapsed >= TRANSITION_MS ? 1 : easeInOut(elapsed / TRANSITION_MS);
+    current = {
+      speed: lerp(from.speed, to.speed, t),
+      amp: lerp(from.amp, to.amp, t),
+      glow: lerp(from.glow, to.glow, t),
+      inner: lerpColor(from.inner, to.inner, t),
+      outer: lerpColor(from.outer, to.outer, t),
+      alpha: lerp(from.alpha, to.alpha, t),
+    };
+  }
+
+  function frame(now) {
+    const dt = Math.min(now - lastTs, 100); // Cap gegen Tab-Wechsel-Sprünge
+    lastTs = now;
+    updateCurrent(now);
+
+    phase += dt * current.speed;
+    // Mehrere nicht-ganzzahlige Frequenzverhältnisse überlagert -> wirkt nie
+    // mechanisch/synchron.
+    const wobble =
+      Math.sin(phase) * 0.6 + Math.sin(phase * 1.37 + 1.1) * 0.3 + Math.sin(phase * 2.19 + 2.3) * 0.1;
+    const target = 0.5 + wobble * 0.5;
     level += (target - level) * 0.09;
 
-    const cx = ORB_SIZE / 2;
-    const cy = ORB_SIZE / 2;
-    const radius = ORB_SIZE * 0.36;
-    const glow = p.glow;
+    const radius = baseRadius * (1 + current.amp * (level - 0.5) * 2);
+    const [ir, ig, ib] = current.inner;
+    const [or_, og, ob] = current.outer;
 
-    orbCtx.clearRect(0, 0, ORB_SIZE, ORB_SIZE);
+    ctx.clearRect(0, 0, w, h);
+    ctx.save();
+    ctx.shadowColor = `rgba(${ir}, ${ig}, ${ib}, 0.85)`;
+    ctx.shadowBlur = current.glow;
 
-    // 1. Hof — Radialgradient ausserhalb der Kugel
-    const auraAlpha = 0.10 + glow * level * 0.5;
-    const aura = orbCtx.createRadialGradient(cx, cy, radius * 0.85, cx, cy, radius * 1.9);
-    aura.addColorStop(0, `rgba(145,132,217,${(auraAlpha).toFixed(3)})`);
-    aura.addColorStop(1, `rgba(80,220,160,0)`);
-    orbCtx.save();
-    orbCtx.globalCompositeOperation = 'lighter';
-    orbCtx.fillStyle = aura;
-    orbCtx.fillRect(0, 0, ORB_SIZE, ORB_SIZE);
-    orbCtx.restore();
+    const gradient = ctx.createRadialGradient(cx, cy, radius * 0.08, cx, cy, radius);
+    gradient.addColorStop(0, `rgba(${ir}, ${ig}, ${ib}, ${current.alpha})`);
+    gradient.addColorStop(1, `rgba(${or_}, ${og}, ${ob}, 0)`);
 
-    // Ab hier in die Kugel geclippt
-    orbCtx.save();
-    orbCtx.beginPath();
-    orbCtx.arc(cx, cy, radius, 0, Math.PI * 2);
-    orbCtx.clip();
+    ctx.beginPath();
+    ctx.arc(cx, cy, radius, 0, Math.PI * 2);
+    ctx.fillStyle = gradient;
+    ctx.fill();
+    ctx.restore();
 
-    // 2a. Basis
-    orbCtx.fillStyle = '#141822';
-    orbCtx.fillRect(cx - radius, cy - radius, radius * 2, radius * 2);
-
-    // 2b. Marmor-Schlieren
-    const drift = p.drift;
-    STREAKS.forEach((s, i) => {
-      const t = phase * (0.15 + s.freq * 0.12) + i * 1.7;
-      const dx = Math.cos(t * drift * 0.3 + i) * radius * 0.5;
-      const dy = Math.sin(t * drift * 0.25 + i * 1.3) * radius * 0.5;
-      const x = cx + dx;
-      const y = cy + dy;
-      const grad = orbCtx.createRadialGradient(x, y, 0, x, y, s.r * (0.7 + level * 0.6));
-      grad.addColorStop(0, `rgba(${s.color},${s.alpha})`);
-      grad.addColorStop(1, `rgba(${s.color},0)`);
-      orbCtx.save();
-      orbCtx.globalCompositeOperation = s.screen ? 'screen' : 'source-over';
-      orbCtx.filter = `blur(${(s.r * 0.16).toFixed(1)}px) saturate(1.75) brightness(1.28)`;
-      orbCtx.fillStyle = grad;
-      orbCtx.beginPath();
-      orbCtx.arc(x, y, s.r, 0, Math.PI * 2);
-      orbCtx.fill();
-      orbCtx.restore();
-    });
-
-    // 3. Adern — multiply-Flecken fuer Kontrast
-    orbCtx.save();
-    orbCtx.globalCompositeOperation = 'multiply';
-    orbCtx.filter = 'none';
-    [0, 1, 2].forEach((i) => {
-      const t = phase * 0.2 + i * 2.1;
-      const x = cx + Math.sin(t) * radius * 0.4;
-      const y = cy + Math.cos(t * 0.8) * radius * 0.4;
-      const grad = orbCtx.createRadialGradient(x, y, 0, x, y, radius * 0.5);
-      grad.addColorStop(0, 'rgba(27,29,36,0.20)');
-      grad.addColorStop(1, 'rgba(27,29,36,0)');
-      orbCtx.fillStyle = grad;
-      orbCtx.beginPath();
-      orbCtx.arc(x, y, radius * 0.5, 0, Math.PI * 2);
-      orbCtx.fill();
-    });
-    orbCtx.restore();
-
-    // 4. Kugel-Shading — Licht oben links, Rand nach aussen abgedunkelt
-    orbCtx.filter = 'none';
-    orbCtx.globalCompositeOperation = 'source-over';
-    const shade = orbCtx.createRadialGradient(
-      cx - radius * 0.35, cy - radius * 0.4, radius * 0.1,
-      cx, cy, radius * 1.05,
-    );
-    shade.addColorStop(0, 'rgba(255,255,255,0.22)');
-    shade.addColorStop(0.55, 'rgba(255,255,255,0)');
-    shade.addColorStop(1, 'rgba(12,13,21,0.78)');
-    orbCtx.fillStyle = shade;
-    orbCtx.fillRect(cx - radius, cy - radius, radius * 2, radius * 2);
-
-    orbCtx.restore(); // Clip aufheben
-
-    // 5. Randlicht
-    orbCtx.save();
-    orbCtx.strokeStyle = `rgba(210,206,253,${(0.20 + level * 0.5).toFixed(3)})`;
-    orbCtx.lineWidth = 2;
-    orbCtx.beginPath();
-    orbCtx.arc(cx, cy, radius, 0, Math.PI * 2);
-    orbCtx.stroke();
-
-    orbCtx.strokeStyle = `rgba(110,240,176,${(0.14 + level * 0.35).toFixed(3)})`;
-    orbCtx.lineWidth = 3;
-    orbCtx.beginPath();
-    orbCtx.arc(cx, cy, radius, Math.PI * 1.15, Math.PI * 1.85);
-    orbCtx.stroke();
-    orbCtx.restore();
-
-    return { level, glow };
+    requestAnimationFrame(frame);
   }
 
-  function drawBackground(glow, level) {
-    bgCtx.clearRect(0, 0, BG_W, BG_H);
-    bgCtx.save();
-    bgCtx.globalCompositeOperation = 'lighter';
-    bgCtx.filter = 'blur(90px)';
+  requestAnimationFrame(frame);
 
-    const brightness = 0.75 + 0.35 * glow;
-
-    BG_FIELDS.forEach((f, i) => {
-      const fx1 = BG_FREQUENCIES[(i * 2) % BG_FREQUENCIES.length];
-      const fx2 = BG_FREQUENCIES[(i * 2 + 1) % BG_FREQUENCIES.length];
-      const x = BG_W * (0.2 + 0.6 * (0.5 + 0.5 * Math.sin(phase * fx1 * 10 + i * 3.1)));
-      const y = BG_H * (0.2 + 0.6 * (0.5 + 0.5 * Math.cos(phase * fx2 * 10 + i * 1.7)));
-      const alphaMod = 0.10 + 0.10 * (0.5 + 0.5 * Math.sin(phase * fx1 * 4 + i));
-      const radiusMod = f.r * (0.9 + 0.2 * Math.sin(phase * fx2 * 3 + i * 2));
-
-      const grad = bgCtx.createRadialGradient(x, y, 0, x, y, radiusMod);
-      grad.addColorStop(0, `rgba(${f.color},${(alphaMod * brightness).toFixed(3)})`);
-      grad.addColorStop(1, `rgba(${f.color},0)`);
-      bgCtx.fillStyle = grad;
-      bgCtx.beginPath();
-      bgCtx.arc(x, y, radiusMod, 0, Math.PI * 2);
-      bgCtx.fill();
-    });
-
-    bgCtx.restore();
-  }
-
-  function frame() {
-    const { level: lv, glow } = drawOrb();
-    drawBackground(glow, lv);
-    phase += 0.016 * (STATE_PARAMS[stateName] || STATE_PARAMS.idle).speed * 4;
-    raf = requestAnimationFrame(frame);
-  }
-
-  function start() {
-    if (raf === null) frame();
-  }
-
-  function stop() {
-    if (raf !== null) cancelAnimationFrame(raf);
-    raf = null;
-  }
-
-  return { setState, start, stop };
-}
-
-if (typeof module !== 'undefined') {
-  module.exports = { createOrbRenderer };
-}
+  return {
+    setState(next) {
+      if (!STATE_PARAMS[next] || next === stateName) return;
+      stateName = next;
+      from = { ...current };
+      to = { ...STATE_PARAMS[next] };
+      transitionStart = performance.now();
+    },
+  };
+};

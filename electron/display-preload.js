@@ -1,10 +1,10 @@
-// TRINITY Ambient Display — Preload Script
-const { contextBridge, ipcRenderer } = require('electron');
+const { contextBridge, ipcRenderer } = require("electron");
 
-contextBridge.exposeInMainWorld('trinityDisplayAPI', {
-  getWsPort: () => ipcRenderer.invoke('trinity:get-ws-port'),
-  getOverview: () => ipcRenderer.invoke('display:get-overview'),
-  getCostOverview: () => ipcRenderer.invoke('display:get-cost-overview'),
-  updateQuickAccess: (apps) => ipcRenderer.invoke('display:update-quick-access', apps),
-  sendStageCommand: (data) => ipcRenderer.send('display:stage-command', data),
+// Bewusst minimal: die Display läuft rein passiv (kein Quick-Access, keine
+// Buttons, siehe Vorgabe "Kein Menü, keine Buttons, keine sichtbaren
+// Controls im Betrieb") — der einzige Bedarf an Main-Prozess-Daten ist der
+// Kosten-Wert aus logs/tokens.json, den der Renderer selbst nicht lesen darf
+// (contextIsolation/kein nodeIntegration).
+contextBridge.exposeInMainWorld("trinityDisplayAPI", {
+  getCostToday: () => ipcRenderer.invoke("display-cost-today"),
 });
