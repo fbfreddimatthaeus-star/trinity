@@ -62,13 +62,13 @@ Verifiziert durch tatsächliches Lesen des aktuellen Codes (nicht aus einer ält
 
 | Feature | Level | Status | Notiz |
 |---|---|---|---|
-| SelfOptimizeService vollständig | GATE | ❌ | Liefert aktuell nur einen einzelnen Textsatz-Vorschlag, keine strukturierten, umsetzbaren Vorschläge |
-| Code-Generierung (qwen2.5-coder) | GATE | ❌ | Nicht gebaut |
-| Automatisierte Tests | GATE | ❌ | Nicht gebaut — es existiert aktuell **kein einziger** Backend-Test |
-| Test-Beweis-Präsentation | GATE | ❌ | Nicht gebaut |
-| Telegram Genehmigungsflow | GATE | ❌ | Nicht gebaut |
-| Stabiler Genehmigungszyklus (≥3×) | GATE | ❌ | Nicht gebaut |
-| Rollback bei Ablehnung | GATE | ❌ | Nicht gebaut |
+| SelfOptimizeService vollständig | GATE | ✅ | `generate_structured_suggestion()` liefert vollständige, sicherheitsgeprüfte Vorschläge (description/rationale/target_files/category) statt nur eines Satzes |
+| Code-Generierung (qwen2.5-coder) | GATE | ✅ | `CodeGenService` — echte Unified-Diffs über das lokale Modell, nie über Claude. Real verifiziert: 3 echte, erfolgreiche Deploys (siehe unten) |
+| Automatisierte Tests | GATE | ✅ | `SelfTestService` führt `pytest backend/tests` im isolierten Worktree aus, strukturiertes Ergebnis in `logs/self_tests.json` |
+| Test-Beweis-Präsentation | GATE | ✅ | Telegram + Chat zeigen Ergebnis (Testanzahl, betroffene Datei), nie den Code |
+| Telegram Genehmigungsflow | GATE | ⚠️ | Inline-Keyboard-Mechanik vollständig gebaut + unit-getestet, aber **noch nie mit echtem Bot-Token/Chat live durchgeklickt** (Platzhalter in settings.json) — siehe "Blockiert" unten |
+| Stabiler Genehmigungszyklus (≥3×) | GATE | ⚠️ | **3 echte, erfolgreiche Kanarienvogel-Zyklen** durchlaufen (automatisch genehmigt, kein Telegram nötig für diesen Modus) — ein echter Telegram-genehmigter UND ein echter Telegram-abgelehnter Zyklus stehen noch aus (Credentials fehlen) |
+| Rollback bei Ablehnung | GATE | ⚠️ | Mechanismus vollständig gebaut + unit-getestet (`handle_decision("reject")`, Crash-Loop-Auto-Revert in `run_supervised.py`) — noch nicht mit einem echten Telegram-Klick demonstriert |
 
 ---
 
@@ -91,15 +91,56 @@ Neuer `code`-Intent + Telegram-Long-Poll-Infrastruktur (Details siehe Tabelle ob
 
 Alle drei offenen GATE-Punkte geschlossen (Details siehe Tabelle oben). Real end-to-end mit einem echten laufenden Backend + einem via Playwright gesteuerten echten Electron-Builder-Fenster verifiziert (native Windows-Anwendung, kein Headless-Trick nötig): Services-Graph rendert mit 17 echten Nodes/13 Edges, Umschalten auf "Memory anzeigen" rendert den Vault-Graphen mit 12 Nodes/11 Edges (radialer Baum: Vault-Wurzel → Ordner → Dateien), Knoten-Klick + Inspector funktionieren in beider Ansicht, keine Konsolen-/Seiten-Fehler in beiden Ansichten. `builder.enabled` steht jetzt standardmäßig auf `true` (sowohl `settings.example.json` als auch die echte `config/settings.json`).
 
+## Phase 5 — Block 5 (Selbstentwicklung): Pipeline gebaut, real getestet, Telegram-Teil noch blockiert
+
+Der eigentliche Zielpunkt der Zieldatei. Komplette Pipeline gebaut, mit 147 Backend-Tests abgesichert, **und real gegen das echte Trinity-Repo durchgespielt** — nicht nur simuliert. Neue Dateien: `backend/services/{git_workspace_service,code_gen_service,self_test_service}.py`, `backend/agents/self_dev_orchestrator.py`, `backend/run_supervised.py`, `backend/services/_selfdev_canary.py`, `backend/tests/*` (7 neue Testdateien).
+
+**Isolationsprinzip** (strukturell erzwungen, siehe `git_workspace_service.py`): `git stash create` friert den tatsächlich laufenden Stand ein, `git worktree add` checkt ihn isoliert aus — kein von Trinity generierter Code berührt den Live-Baum vor expliziter Genehmigung. Ablehnen = Worktree löschen, nichts war je live.
+
+**Nutzer-Entscheidungen umgesetzt**: Crash-Loop führt zu automatischem `git revert` (in `run_supervised.py`, unit-getestet); Kanarienvogel-Testmodus (`self_dev.canary_mode`) genehmigt automatisch nur die dedizierte Wegwerf-Datei, nie echte Vorschläge (Nutzer-Frage vom 2026-09-07 in dieser Session).
+
+### Echter Nachweis — 3 vollständige, erfolgreiche Selbstentwicklungs-Zyklen
+
+Gegen das echte, laufende `qwen2.5-coder:14b` (Ollama, RX 6800 XT) und den echten Git-Verlauf dieses Repos (nicht simuliert):
+
+| Zyklus | Commit | Ergebnis | Tests |
+|---|---|---|---|
+| 1 | `0392215` | `canary_greeting()`: "canary v1" → "v2" | 143/143 |
+| 2 | `a20b308` | "canary v2" → "v3" | 144/144 |
+| 3 | `c0a1de5` | "canary v3" → "v4" | 147/147 |
+
+Jeweils: echte Code-Generierung → echte Patch-Anwendung im isolierten Worktree → echte Testausführung → automatische Kanarienvogel-Genehmigung → echter, selektiver Commit → `restart_fn` ausgelöst. Dazwischen mehrere `codegen_failed`-Durchläufe (das Modell fand keinen anwendbaren Patch) — **jedes Mal sauber abgefangen**: kein Deploy, kein Neustart, Datei unangetastet, klarer Fehlerstatus. Das ist selbst ein wichtiger Beweis: die Pipeline verhält sich bei einem Fehlschlag genauso sicher wie bei einem Erfolg.
+
+### Vier echte Bugs gefunden und gefixt (durch das tatsächliche Durchspielen, nicht durch Code-Review)
+
+1. **Fehlender Zeilenumbruch am Patch-Ende** — `git apply` lehnt einen Diff ohne abschließendes Newline als "corrupt patch" ab; lokale Modelle hören nach der letzten Zeile einfach auf. Mechanischer Fix in `CodeGenService`.
+2. **Geleaktes Zeilennummern-Präfix** — der Prompt zeigt die Datei mit Zeilennummern (für korrekte Hunk-Zählung), das Modell übernahm das Präfix gelegentlich versehentlich in echte Diff-Zeilen hinein. Neue `_strip_leaked_line_numbers()`.
+3. **Falsche Hunk-Header-Zeilenzahlen** — trotz Anweisung zählt das Modell die `@@ -a,b +c,d @@`-Werte gelegentlich falsch. Neue `_fix_hunk_header_counts()` berechnet die Werte aus den tatsächlichen Hunk-Zeilen nach (Python zählt zuverlässiger als ein 14B-Modell).
+4. **`_run()` vermischte stdout/stderr** (der wichtigste Fund): auf diesem `core.autocrlf=true`-Repo (Windows-Standard) schreibt git bei praktisch jedem dateiberührenden Befehl Warnzeilen nach stderr. `snapshot_live_state()` parste `git stash create`s Rückgabewert als reinen SHA — mit vermischtem stdout+stderr enthielt der geparste "SHA" plötzlich Warnzeilen davor, `git worktree add` scheiterte mit `fatal: invalid reference`. Fix: bei Erfolg nur stdout, bei Fehlschlag weiterhin kombiniert (für lesbare Fehlermeldungen).
+
+Alle vier mit eigenem Regressionstest abgesichert. Zusätzlich ein fünfter, kleinerer Fund: die Deploy-Commit-Nachricht behauptete immer "vom Nutzer per Telegram genehmigt", auch bei einem automatisch genehmigten Kanarienvogel-Deploy — gefixt (`auto_approved`-Parameter).
+
+### Blockiert — braucht Nutzer-Aktion
+
+- **Echter Telegram Bot-Token + Chat-ID** (`config/settings.json`, aktuell leer) — ohne die ist der komplette Genehmigungsflow (echtes Genehmigen/Ablehnen per Klick) nicht live testbar. Sobald vorhanden: zusätzlich `telegram.allowed_user_id` setzen (Sicherheits-Whitelist, verhindert dass fremde Telegram-Nachrichten je einen Deploy auslösen könnten).
+- **Backend-Start auf `python -m backend.run_supervised` umstellen**, damit der Crash-Loop-Schutz überhaupt greifen kann (kein bestehendes Start-Skript im Repo gefunden, das automatisch anzupassen wäre).
+- **`self_dev.enabled` auf `true` setzen** (aktuell `false`, Standard) — erst sinnvoll, sobald die obigen zwei Punkte erledigt sind.
+- Danach ausstehend: mindestens 1 echter Telegram-genehmigter Zyklus + 1 echter Telegram-abgelehnter Zyklus, um die Zieldatei-Anforderung "≥3 stabile Zyklen" vollständig (inkl. des menschlichen Klicks) abzuschließen — die 3 Kanarienvogel-Zyklen oben beweisen die Pipeline-Mechanik bereits vollständig, aber ohne Telegram-Beteiligung.
+
 ## Bekannte Probleme
 
 - Kein echter Anthropic-Key hinterlegt — Claude-Eskalation nicht live getestet (Nutzer-Aktion nötig).
-- Kein echter Telegram Bot-Token/Chat-ID hinterlegt — Senden nur gegen fehlende Konfiguration getestet.
+- Kein echter Telegram Bot-Token/Chat-ID hinterlegt — der komplette Block-5-Genehmigungsflow ist dadurch blockiert (siehe Phase-5-Abschnitt oben).
+- Backend-Start läuft noch nicht über `run_supervised.py` — Crash-Loop-Schutz greift erst nach dieser Umstellung.
 - `README.md` enthält noch veraltete Verweise (z.B. Piper statt XTTS als Standardstimme) — Aktualisierungspass steht aus, kosmetisch, keine Funktionsauswirkung.
 - `npm audit` meldet 3 Schwachstellen (1 moderate, 2 high) in Electron-Abhängigkeiten — nicht adressiert, keine bekannte konkrete Ausnutzung, sollte vor Produktiveinsatz geprüft werden.
-- Kein Backend-Test existiert bisher (`pytest` nicht eingerichtet) — wird in Block-5-Arbeit nachgeholt, da die Selbstentwicklungs-Pipeline echte Tests zum Prüfen eigener Code-Änderungen braucht.
 - Voice-Loop-Feinschliff (ROCm/GPU-Entscheidung für XTTS, Mikro-Energie-Schwellwerte, Wake-Word-Live-Test) bewusst zurückgestellt — siehe Zieldatei-Priorität oben.
+- Reale Erfolgsquote der Code-Generierung bei einem einzelnen, mehrfach hintereinander bearbeiteten File liegt nach allen Fixes bei ca. 3 von 5 Versuchen (2 `codegen_failed` beobachtet) — kein Sicherheitsproblem (jeder Fehlschlag wird sauber abgefangen, siehe Phase-5-Abschnitt), aber ein ehrliches Maß für die aktuelle Zuverlässigkeit von qwen2.5-coder:14b bei diesem Anwendungsfall.
 
 ## Nächste Schritte
 
-Reihenfolge gemäß Roadmap: Block-1/2/3-KERN-Lücken schließen (klein) → Block-4-GATE-Lücken schließen (mittel) → Block 5 Selbstentwicklung bauen (groß, der eigentliche Zielpunkt) → Qualitäts-Gate-Verifikation. Details in der aktuellen Claude-Code-Plan-Session.
+Kern-Roadmap (Block 1-5) ist vollständig durchgearbeitet und real getestet. Was noch offen ist:
+
+1. **Block 5 fertig scharf schalten**: echte Telegram-Credentials besorgen, `run_supervised.py` als Start-Methode einrichten, dann mindestens 1 echten Telegram-genehmigten + 1 echten Telegram-abgelehnten Zyklus durchführen (siehe Phase-5-Abschnitt "Blockiert").
+2. **Phase 6 — Qualitäts-Gate-Verifikation**: 48h-Beobachtungszeitraum ohne unbehandelten Fehler, dann den Nutzer aktiv fragen ("Soll ich die autonome Selbstentwicklung aktivieren?").
+3. Bekannte kosmetische Probleme oben nach Bedarf.
