@@ -16,7 +16,7 @@ from __future__ import annotations
 
 def canary_greeting() -> str:
     """Gibt einen harmlosen Test-Text zurück. Der Rückgabewert wird von
-    echten Kanarienvogel-Zyklen absichtlich leicht verändert (siehe
+    echten Kanarienvogel-Zyklen absichtlich leicht verändert, um jeden Zyklus eindeutig
     backend/tests/test_selfdev_canary.py), um jeden Zyklus eindeutig
     nachweisbar zu machen."""
-    return "canary v1"
+    return "canary v2"
