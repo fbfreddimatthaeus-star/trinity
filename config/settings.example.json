@@ -61,6 +61,12 @@
   "builder": {
     "enabled": true
   },
+  "self_dev": {
+    "enabled": false,
+    "canary_mode": false,
+    "canary_target_file": "backend/services/_selfdev_canary.py",
+    "approval_timeout_hours": 24
+  },
   "memory": {
     "vault_path": "C:\\Users\\Frederik\\trinity-vault",
     "facts_file": "Fakten/jarvis-fakten.md",

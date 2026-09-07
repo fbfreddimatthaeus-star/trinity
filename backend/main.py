@@ -10,14 +10,18 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import os
 import threading
 import time
 
 from backend.agents.orchestrator import Orchestrator, classify_intent
+from backend.agents.self_dev_orchestrator import SelfDevOrchestrator
 from backend.services import self_optimize
 from backend.services.budget_guard import BudgetGuard
+from backend.services.code_gen_service import CodeGenService
 from backend.services.config import get as cfg_get
 from backend.services.config import load_settings
+from backend.services.git_workspace_service import GitWorkspaceService
 from backend.services.graph_state_service import GraphStateService
 from backend.services.llm_service import LLMService
 from backend.services.local_llm_service import LocalLLMService
@@ -25,6 +29,7 @@ from backend.services.logger import setup_logging
 from backend.services.memory_service import MemoryService
 from backend.services.model_router import ModelRouter
 from backend.services.proactive_agent import ProactiveAgent
+from backend.services.self_test_service import SelfTestService
 from backend.services.stt_service import STTService
 from backend.services.telegram_service import TelegramService
 from backend.services.tts_service import TTSService
@@ -32,6 +37,11 @@ from backend.services.wake_word import WakeWordService
 from backend.services.windows_agent import WindowsAgentService
 
 logger = logging.getLogger("trinity.main")
+
+# Von run_supervised.py erkannt: dieser Exit-Code bedeutet "kontrollierter
+# Neustart nach einem genehmigten Selbstentwicklungs-Deploy", kein Crash
+# (siehe TrinityCore.request_restart() und run_supervised.py Kopfkommentar).
+RESTART_EXIT_CODE = 75
 
 # Nur Fallback, falls der Obsidian-Vault (noch) nicht erreichbar ist (Regel 10)
 # — im Normalfall liefert MemoryService.get_context() identity.md + Fakten +
@@ -75,6 +85,19 @@ class TrinityCore:
         self.windows_agent = WindowsAgentService()
         self.orchestrator = Orchestrator(self.router, self.memory, self.windows_agent)
         self.proactive_agent = ProactiveAgent(settings, self.budget_guard, memory_service=self.memory)
+
+        # Selbstentwicklung (Zieldatei Block 5) — self_dev.enabled=false
+        # per Default, siehe settings.example.json. Services werden trotzdem
+        # immer konstruiert (billig, kein Netzwerk-Call im Konstruktor) —
+        # nur die tatsächliche Nutzung (Telegram-Polling, Nightly-Trigger,
+        # Expiry-Sweep) ist gated, siehe main_async()/run_nightly_optimize_job.
+        self.code_gen = CodeGenService(self.router)
+        self.self_test = SelfTestService()
+        self.git_workspace = GitWorkspaceService()
+        self.self_dev = SelfDevOrchestrator(
+            settings, self.router, self.telegram, self.code_gen, self.self_test,
+            self.git_workspace, self.broadcast, self.request_restart,
+        )
         self.wake_word = WakeWordService(settings, on_wake=self._on_manual_wake)
 
         # TrinityOS Builder (electron/trinity-builder.js) — 3D-Service-Graph,
@@ -145,6 +168,29 @@ class TrinityCore:
         zum Sprechen auf.
         """
         self.broadcast({"type": "notify", "text": text, "level": level})
+
+    def request_restart(self, reason: str) -> None:
+        """
+        Zieldatei Block 5 — an SelfDevOrchestrator als `restart_fn`
+        übergeben, thread-sicher aufrufbar (der Aufrufer sitzt im
+        Telegram-Poll-Thread, nicht im Event-Loop-Thread, siehe
+        telegram_service.py start_polling()).
+
+        Broadcastet eine kurze Vorwarnung, wartet kurz damit verbundene
+        Clients sie noch empfangen (Electron zeigt sie als notify-Overlay/
+        Chat-Nachricht), beendet den Prozess dann mit RESTART_EXIT_CODE.
+        `run_supervised.py` erkennt genau diesen Code als "kontrollierter
+        Neustart, kein Crash" und startet sofort neu. `app.js` verbindet
+        sich ohnehin automatisch alle 2s neu (kein Code-Change nötig).
+        """
+        logger.info("Kontrollierter Neustart angefordert: %s", reason)
+        self.notify("Trinity deployt eine genehmigte Änderung und startet kurz neu…", level="info")
+
+        def _delayed_exit():
+            time.sleep(1.5)
+            os._exit(RESTART_EXIT_CODE)  # sofortiger Prozess-Exit, kein Cleanup nötig
+
+        threading.Thread(target=_delayed_exit, daemon=True).start()
 
     # ------------------------------------------------------------------
     # Turn-Verarbeitung
@@ -469,6 +515,19 @@ class TrinityCore:
         except Exception as exc:  # noqa: BLE001
             logger.error("Nightly-Optimize-Job fehlgeschlagen: %s", exc)
 
+        # Zieldatei Block 5 — nur wenn explizit aktiviert (self_dev.enabled,
+        # Standard false). Ein neuer strukturierter Vorschlag durchläuft
+        # sofort die komplette Pipeline bis zur Telegram-Genehmigungsanfrage
+        # (nicht-blockierend, advance_to_proof() läuft im Hintergrund).
+        if not self.self_dev.enabled:
+            return
+        try:
+            suggestion = self_optimize.generate_structured_suggestion(model_router=self.router)
+            if suggestion is not None:
+                self.self_dev.advance_to_proof(suggestion["id"])
+        except Exception as exc:  # noqa: BLE001 — Regel 4: nie crashen
+            logger.error("Selbstentwicklungs-Vorschlag konnte nicht erzeugt werden: %s", exc)
+
 
 async def _service_status_loop(core: TrinityCore) -> None:
     """Periodischer Status-Broadcast für die TrinityOS Display (Backend/
@@ -522,6 +581,22 @@ async def _graph_state_loop(core: TrinityCore) -> None:
         core._graph_wake.clear()
 
 
+async def _self_dev_expiry_loop(core: TrinityCore) -> None:
+    """Zieldatei Block 5, Regel ⑤ auf den Genehmigungsflow angewendet:
+    eine nie beantwortete Telegram-Anfrage darf nie ewig hängen bleiben.
+    Läuft nur, wenn self_dev.enabled — sonst gibt es ohnehin nie
+    'awaiting_approval'-Einträge zu prüfen."""
+    if not core.self_dev.enabled:
+        return
+    loop = asyncio.get_running_loop()
+    while True:
+        try:
+            await loop.run_in_executor(None, core.self_dev.expire_stale_approvals)
+        except Exception as exc:  # noqa: BLE001
+            logger.debug("Genehmigungs-Timeout-Sweep übersprungen: %s", exc)
+        await asyncio.sleep(600)  # alle 10 Minuten reicht — Timeout ist ohnehin in Stunden bemessen
+
+
 async def _ws_handler(core: TrinityCore, websocket) -> None:
     await core.register(websocket)
     try:
@@ -556,6 +631,13 @@ async def main_async() -> None:
 
     asyncio.create_task(_service_status_loop(core))
     asyncio.create_task(_graph_state_loop(core))
+    asyncio.create_task(_self_dev_expiry_loop(core))
+
+    if core.self_dev.enabled:
+        # Telegram-Polling hat aktuell nur einen Konsumenten (Block-5-
+        # Genehmigungsflow) — kein Grund für einen Hintergrund-Thread,
+        # solange self_dev.enabled=false ist (Standard).
+        core.telegram.start_polling(core.self_dev.handle_telegram_update)
 
     scheduler = _start_scheduler(core)
 
@@ -563,6 +645,7 @@ async def main_async() -> None:
         await server.wait_closed()
     finally:
         scheduler.shutdown(wait=False)
+        core.telegram.stop_polling()
 
 
 def _start_scheduler(core: TrinityCore):

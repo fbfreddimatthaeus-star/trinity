@@ -37,8 +37,10 @@ der Downtime eingegangenen Klick beim nächsten Start automatisch nach.
 """
 from __future__ import annotations
 
+import json
 import logging
 import threading
+import time
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -47,6 +49,11 @@ from backend.services.config import get as cfg_get
 from backend.services.git_workspace_service import WORKTREES_DIR
 
 logger = logging.getLogger("trinity.self_dev_orchestrator")
+
+# Von run_supervised.py gelesen — der Crash-Loop-Schutz dort braucht einen
+# Zeitpunkt+Commit, um einen Absturz kurz nach dem Start als vermutlich
+# deploy-bezogen einzuordnen (siehe dortiger Kopfkommentar).
+LAST_DEPLOY_MARKER = WORKTREES_DIR.parent / "last_deploy.json"
 
 # Zustände, in denen garantiert (noch) ein Worktree existieren könnte —
 # bei einem Neustart mitten in einem dieser Zustände wird er verworfen.
@@ -257,6 +264,26 @@ class SelfDevOrchestrator:
             self.telegram.send_message_sync(reply)
             self.broadcast({"type": "message", "role": "trinity", "text": reply})
 
+    @staticmethod
+    def _write_last_deploy_marker(commit_sha: str) -> None:
+        """Für run_supervised.py's Crash-Loop-Schutz (Nutzer-Entscheidung:
+        automatischer Rollback). Best-effort — ein fehlgeschlagenes
+        Schreiben darf den Deploy selbst nicht rückgängig machen, es
+        bedeutet nur, dass ein späterer Crash nicht als deploy-bezogen
+        erkannt würde."""
+        try:
+            LAST_DEPLOY_MARKER.parent.mkdir(parents=True, exist_ok=True)
+            LAST_DEPLOY_MARKER.write_text(
+                json.dumps({
+                    "commit_sha": commit_sha,
+                    "deployed_at_epoch": time.time(),
+                    "deployed_at": datetime.now(timezone.utc).isoformat(),
+                }),
+                encoding="utf-8",
+            )
+        except OSError as exc:
+            logger.warning("Konnte last_deploy-Marker nicht schreiben: %s", exc)
+
     def _deploy(self, suggestion_id: str, worktree_path: str, suggestion: dict, auto_approved: bool) -> None:
         self_optimize.update_suggestion(suggestion_id, status="deploying")
         ok, commit_sha_or_error = self.git_workspace.deploy_target_files(
@@ -281,6 +308,7 @@ class SelfDevOrchestrator:
                 "restart_triggered": True,
             },
         )
+        self._write_last_deploy_marker(commit_sha_or_error)
         short_sha = commit_sha_or_error[:8] if len(commit_sha_or_error) >= 8 else commit_sha_or_error
         confirmation = (
             f"✅ Genehmigt — deploye jetzt.\nCommit: {short_sha} — {suggestion['target_files'][0]}\n"

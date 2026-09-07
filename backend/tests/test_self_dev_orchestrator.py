@@ -9,6 +9,7 @@ aber isoliert in tmp_path (nie die echte optimize_queue.json).
 """
 from __future__ import annotations
 
+import json
 import time
 from datetime import datetime, timedelta, timezone
 from unittest.mock import MagicMock
@@ -225,6 +226,22 @@ def test_handle_decision_approve_deploys_and_restarts():
     telegram.clear_approval_buttons.assert_called_once_with("msg-1")
     telegram.send_message_sync.assert_called_once()
     restart.assert_called_once()
+
+
+def test_deploy_writes_crash_loop_marker_for_run_supervised(tmp_path, monkeypatch):
+    import backend.agents.self_dev_orchestrator as sdo
+
+    marker = tmp_path / "last_deploy.json"
+    monkeypatch.setattr(sdo, "LAST_DEPLOY_MARKER", marker)
+    make_suggestion(status="awaiting_approval", approval={"telegram_message_id": "msg-1", "expires_at": None})
+    orch, *_ = make_orchestrator()
+
+    orch.handle_decision("sd-test-1", "approve")
+
+    assert marker.exists()
+    data = json.loads(marker.read_text(encoding="utf-8"))
+    assert data["commit_sha"] == "deadbeef01234567"
+    assert "deployed_at_epoch" in data
 
 
 def test_handle_decision_reject_discards_and_rolls_back():
