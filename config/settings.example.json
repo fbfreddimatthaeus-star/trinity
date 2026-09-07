@@ -59,7 +59,7 @@
     "index": 1
   },
   "builder": {
-    "enabled": false
+    "enabled": true
   },
   "memory": {
     "vault_path": "C:\\Users\\Frederik\\trinity-vault",

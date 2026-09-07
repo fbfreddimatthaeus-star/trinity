@@ -53,6 +53,11 @@ const TYPE_COLOR = {
   mcp: 0xff6b35, // --color-warning
   model: 0xaa88ff, // --color-model
   store: 0x00ff88, // --color-ok (SPEICHER faellt layoutmaessig in die MODELLE-Spalte)
+  // Memory-Graph (Zieldatei Block 4, GATE) — eigene VAULT-Spalte, siehe
+  // layoutNodes(). Akzentfarbe an Ambient Display angelehnt (#9184d9,
+  // CLAUDE.md "Ambient Display" — thematisch dieselbe "Erinnerung"-Ecke).
+  folder: 0x6b6f9e,
+  note: 0x9184d9,
 };
 const COLOR_CRITICAL = 0xff2244;
 const COLOR_IDLE_EDGE = 0x0a3040; // --border-subtle
@@ -205,6 +210,59 @@ function layoutNodes(nodes) {
 
   placeColumn(byBucket.MODELLE || [], 15, 0);
 
+  // Memory-Graph (Zieldatei Block 4, GATE): eigene radiale Baum-Ansicht
+  // statt starrer Spalten — vault_root im Zentrum, Ordner im Kreis darum,
+  // Dateien je Ordner nochmal einen Ring weiter außen. Eine Wurzel/Ordner/
+  // Dateien-Hierarchie passt schlecht in die AGENTEN/SERVICES/MODELLE-
+  // Spaltenlogik, die für unabhängige Services gedacht ist. Läuft nur,
+  // wenn wirklich VAULT-Knoten da sind (Builder im Memory-Modus, siehe
+  // builder.js) — im Services-Modus ist byBucket.VAULT leer, kein Effekt.
+  placeVaultTree(byBucket.VAULT || []);
+
+  function placeVaultTree(list) {
+    if (!list.length) return;
+    const byId = {};
+    list.forEach((n) => { byId[n.id] = n; });
+    const root = list.find((n) => n.type !== 'note' && n.type !== 'folder') || list[0];
+    const folders = list.filter((n) => n.type === 'folder');
+    const notesByFolder = {};
+    list.filter((n) => n.type === 'note').forEach((n) => {
+      const folderId = (n.connections || []).find((id) => byId[id] && byId[id].type === 'folder');
+      const key = folderId || '__root__';
+      (notesByFolder[key] = notesByFolder[key] || []).push(n);
+    });
+
+    positions[root.id] = { x: 0, y: 0, z: 0 };
+
+    const folderCount = folders.length || 1;
+    const folderRadius = 9;
+    folders.forEach((folder, i) => {
+      const angle = (i / folderCount) * Math.PI * 2;
+      const fx = Math.cos(angle) * folderRadius;
+      const fz = Math.sin(angle) * folderRadius;
+      positions[folder.id] = { x: fx, y: 2, z: fz };
+
+      const notes = notesByFolder[folder.id] || [];
+      const noteRadius = folderRadius + 6;
+      const spread = 0.6; // Radiant-Fächer um die Ordner-Richtung
+      notes.forEach((note, j) => {
+        const noteAngle = angle + (notes.length > 1 ? (j / (notes.length - 1) - 0.5) * spread : 0);
+        positions[note.id] = {
+          x: Math.cos(noteAngle) * noteRadius,
+          y: -3 - (j % 4) * 2.2,
+          z: Math.sin(noteAngle) * noteRadius,
+        };
+      });
+    });
+
+    // Notizen ohne Ordner (z.B. identity.md, direkt an der Vault-Wurzel)
+    // locker über der Wurzel verteilt.
+    const rootNotes = notesByFolder.__root__ || [];
+    rootNotes.forEach((n, i) => {
+      positions[n.id] = { x: (i - (rootNotes.length - 1) / 2) * 3, y: 6, z: 0 };
+    });
+  }
+
   return positions;
 }
 
@@ -221,6 +279,10 @@ function geometryForType(type) {
       return new THREE.OctahedronGeometry(1.05, 0); // Raute
     case 'model':
       return new THREE.ConeGeometry(1.05, 1.7, 3); // Dreieck/Pyramide
+    case 'folder':
+      return new THREE.BoxGeometry(1.6, 0.35, 1.6); // flache Platte
+    case 'note':
+      return new THREE.TetrahedronGeometry(0.85, 0); // Notiz-Ecke-Optik
     case 'store':
     default:
       return new THREE.BoxGeometry(1.5, 1.5, 1.5);

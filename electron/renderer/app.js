@@ -69,6 +69,11 @@
         appendMessage(data.role, data.text);
       } else if (data.type === "tts_done") {
         // Der naechste 'state'-Broadcast (listening/idle) uebernimmt die Anzeige
+      } else if (data.type === "open_builder") {
+        // Zieldatei Block 4 (GATE) "Builder aus Chat aufrufbar" — Backend
+        // hat den 'builder'-Intent erkannt (Chat-Text oder Sprache), das
+        // oeffnet denselben Prozess wie der Klick auf den Button unten.
+        window.trinityAPI?.openBuilder();
       }
     };
   }

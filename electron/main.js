@@ -102,6 +102,15 @@ function registerHotkey() {
   if (!ok) {
     console.error("Win+J konnte nicht registriert werden (evtl. von anderer App belegt)");
   }
+
+  // Win+B — Zieldatei Block 4 (GATE) "Builder aus Chat aufrufbar": zweiter,
+  // von Chat/Sprache unabhängiger Weg denselben Builder-Prozess zu öffnen
+  // (identischer Pfad wie der Button/das open_builder-WS-Event, siehe
+  // openBuilder() oben und renderer/app.js).
+  const builderOk = globalShortcut.register("Super+B", openBuilder);
+  if (!builderOk) {
+    console.error("Win+B konnte nicht registriert werden (evtl. von anderer App belegt)");
+  }
 }
 
 app.whenReady().then(() => {

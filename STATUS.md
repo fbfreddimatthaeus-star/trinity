@@ -52,11 +52,11 @@ Verifiziert durch tatsächliches Lesen des aktuellen Codes (nicht aus einer ält
 
 | Feature | Level | Status | Notiz |
 |---|---|---|---|
-| Three.js Builder Panel | GATE | ✅ | `trinity-builder.js` + `builder3d.js`, aber `builder.enabled:false` per Default |
-| Agenten-/Service-Netzwerk visualisiert | GATE | ✅ | `graph_state_service.py` — Nodes für Orchestrator/Services/Modelle/Vault |
+| Three.js Builder Panel | GATE | ✅ | `trinity-builder.js` + `builder3d.js`. **`builder.enabled` jetzt standardmäßig `true`** (in `settings.example.json` UND der echten `config/settings.json`) — real per Playwright/Electron-Screenshot verifiziert (siehe unten), keine Konsolen-/Seiten-Fehler |
+| Agenten-/Service-Netzwerk visualisiert | GATE | ✅ | `graph_state_service.py` — Nodes für Orchestrator/Services/Modelle/Vault. Real verifiziert: 17 Nodes/13 Edges, echte Live-Daten (z.B. "BudgetGuard $0.00 / $2.00 heute") |
 | Datenflows sichtbar | GATE | ✅ | Animierte Flow-Kugeln entlang aktiver Kanten |
-| Memory-Graph (Vault-Struktur) | GATE | ❌ | SPEICHER ist aktuell nur EIN Sammel-Knoten, keine echte Vault-Struktur (Fakten/Sessions/Verbindungen) |
-| Builder aus Chat/Sprache aufrufbar | GATE | ❌ | Nur Maus-Klick in der HUD, kein Chat-Kommando/Tastenkürzel |
+| Memory-Graph (Vault-Struktur) | GATE | ✅ | Neuer `vault_graph`-Broadcast (`GraphStateService.vault_snapshot()`) — echte Vault-Struktur (identity.md, Fakten/Sessions/Projekte/Entscheidungen/FAQs + Dateien darin) als radialer Baum, inkl. echter Obsidian-`[[Wikilink]]`-Kanten zwischen Notizen. Umschaltbar per neuem "Memory anzeigen"-Button im Builder-Fenster (`builder.js`/`builder3d.js`, eigene VAULT-Layout-Spalte). Real gegen den echten Vault verifiziert: 12 Nodes/11 Edges, korrektes radiales Rendering (Screenshot bestätigt) |
+| Builder aus Chat/Sprache aufrufbar | GATE | ✅ | Neuer `builder`-Intent ("öffne den Builder", "zeig mir den Graphen") broadcastet `type:'open_builder'`, das Electron-seitig denselben Pfad wie der Button auslöst. Zusätzlich neues Tastenkürzel **Win+B** (`electron/main.js`, analog zu Win+J). Real end-to-end getestet: Chat-Text → `open_builder`-Broadcast bestätigt |
 
 ### Block 5 — Selbstentwicklung (der Endpunkt)
 
@@ -86,6 +86,10 @@ Alle drei offenen Punkte real gegen laufendes Ollama getestet (siehe Tabelle obe
 ## Phase 3 — Block 3 (Orchestrator & Agenten): abgeschlossen
 
 Neuer `code`-Intent + Telegram-Long-Poll-Infrastruktur (Details siehe Tabelle oben). 5-Zyklen-Regressionstest über alle Intents (chat/code/remember/windows/chat) real durchgelaufen: State-Sequenz `listening → thinking → idle` 5× korrekt, kein Einfrieren. Dabei ein echter, transienter Ollama-Timeout bei Zyklus 1 beobachtet (`Read timed out` bei primärem UND Fallback-Modell) — der ModelRouter/Two-Stage-Fallback hat das genau wie vorgesehen abgefangen (Antwort blieb auf Stufe 1 begrenzt, kein Crash, kein Hänger). Zyklus 4 ("Öffne den Taschenrechner") hat real den Windows-Taschenrechner geöffnet (echter, gewollter Seiteneffekt des Windows-Agenten, kein Bug).
+
+## Phase 4 — Block 4 (3D Builder): abgeschlossen
+
+Alle drei offenen GATE-Punkte geschlossen (Details siehe Tabelle oben). Real end-to-end mit einem echten laufenden Backend + einem via Playwright gesteuerten echten Electron-Builder-Fenster verifiziert (native Windows-Anwendung, kein Headless-Trick nötig): Services-Graph rendert mit 17 echten Nodes/13 Edges, Umschalten auf "Memory anzeigen" rendert den Vault-Graphen mit 12 Nodes/11 Edges (radialer Baum: Vault-Wurzel → Ordner → Dateien), Knoten-Klick + Inspector funktionieren in beider Ansicht, keine Konsolen-/Seiten-Fehler in beiden Ansichten. `builder.enabled` steht jetzt standardmäßig auf `true` (sowohl `settings.example.json` als auch die echte `config/settings.json`).
 
 ## Bekannte Probleme
 

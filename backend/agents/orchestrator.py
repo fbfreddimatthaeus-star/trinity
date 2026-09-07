@@ -2,7 +2,7 @@
 Orchestrator — Intent-Routing für den Voice Loop (siehe CLAUDE.md
 "Orchestrator + Intent-Routing").
 
-Intents: chat / remember / code / windows / email / briefing / stage
+Intents: chat / remember / code / builder / windows / email / briefing / stage
 
 - `chat`: normaler LLM-Turn (läuft in TrinityCore.handle_user_text weiter,
   dieser Orchestrator wird dafür gar nicht mehr gebraucht)
@@ -14,6 +14,12 @@ Intents: chat / remember / code / windows / email / briefing / stage
   (siehe `handle_code()`): der volle Text mit Markdown-Code-Blöcken geht
   nur in den Chat-Verlauf, gesprochen wird nur ein kurzer Hinweissatz —
   Code laut vorzulesen wäre unbrauchbar.
+- `builder`: öffnet das TrinityOS-Builder-Fenster (Zieldatei Block 4, GATE
+  "Builder aus Chat aufrufbar") — der Orchestrator selbst kennt Electron
+  nicht, `handle_builder()` liefert nur die gesprochene Bestätigung;
+  TrinityCore.process_turn() broadcastet zusätzlich `type:'open_builder'`,
+  das die Electron-Seite (app.js) tatsächlich öffnet (identischer Pfad wie
+  der bestehende "3D Builder"-Button, siehe electron/main.js openBuilder()).
 - `windows`: Befehl wird per LLM in eine strukturierte Aktion geparst und
   über WindowsAgentService ausgeführt
 - `email` / `briefing` / `stage`: in dieser Phase bewusst nur Stubs — echte
@@ -44,6 +50,11 @@ INTENT_KEYWORDS: dict[str, list[str]] = {
         "fixe diesen bug", "fixe den bug", "python-funktion", "javascript-funktion",
         "funktion in python", "funktion in javascript", "skript für", "skript fuer",
         "script für", "script fuer",
+    ],
+    "builder": [
+        "öffne den builder", "oeffne den builder", "zeig mir den builder",
+        "zeig den builder", "zeig mir den graphen", "zeig den graphen",
+        "3d builder", "trinityos builder", "öffne den 3d-graphen", "oeffne den 3d-graphen",
     ],
     "windows": [
         "öffne", "oeffne", "starte", "wechsle zu", "zeig mir", "kopiere",
@@ -120,6 +131,13 @@ class Orchestrator:
             "chat": chat_text,
             "speech": "Ich hab dir Code geschrieben — schau ins Chat-Fenster.",
         }
+
+    # ------------------------------------------------------------------
+    def handle_builder(self, text: str) -> str:  # noqa: ARG002
+        """Reine Bestätigung — das eigentliche Öffnen passiert per
+        `type:'open_builder'`-Broadcast in TrinityCore.process_turn(), siehe
+        Modul-Docstring oben."""
+        return "Öffne den Builder."
 
     # ------------------------------------------------------------------
     def handle_windows(self, text: str) -> str:

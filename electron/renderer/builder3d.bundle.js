@@ -19134,6 +19134,47 @@ void main() {
       return new _SphereGeometry(data.radius, data.widthSegments, data.heightSegments, data.phiStart, data.phiLength, data.thetaStart, data.thetaLength);
     }
   };
+  var TetrahedronGeometry = class _TetrahedronGeometry extends PolyhedronGeometry {
+    constructor(radius = 1, detail = 0) {
+      const vertices = [
+        1,
+        1,
+        1,
+        -1,
+        -1,
+        1,
+        -1,
+        1,
+        -1,
+        1,
+        -1,
+        -1
+      ];
+      const indices = [
+        2,
+        1,
+        0,
+        0,
+        3,
+        2,
+        1,
+        3,
+        0,
+        2,
+        3,
+        1
+      ];
+      super(vertices, indices, radius, detail);
+      this.type = "TetrahedronGeometry";
+      this.parameters = {
+        radius,
+        detail
+      };
+    }
+    static fromJSON(data) {
+      return new _TetrahedronGeometry(data.radius, data.detail);
+    }
+  };
   var TorusGeometry = class _TorusGeometry extends BufferGeometry {
     constructor(radius = 1, tube = 0.4, radialSegments = 12, tubularSegments = 48, arc = Math.PI * 2) {
       super();
@@ -21624,8 +21665,13 @@ void main() {
     // --color-warning
     model: 11176191,
     // --color-model
-    store: 65416
+    store: 65416,
     // --color-ok (SPEICHER faellt layoutmaessig in die MODELLE-Spalte)
+    // Memory-Graph (Zieldatei Block 4, GATE) — eigene VAULT-Spalte, siehe
+    // layoutNodes(). Akzentfarbe an Ambient Display angelehnt (#9184d9,
+    // CLAUDE.md "Ambient Display" — thematisch dieselbe "Erinnerung"-Ecke).
+    folder: 7040926,
+    note: 9536729
   };
   var COLOR_CRITICAL = 16720452;
   var COLOR_IDLE_EDGE = 667712;
@@ -21748,6 +21794,46 @@ void main() {
       placeColumn(services.slice(c * perCol, (c + 1) * perCol), subX[c], subZ[c]);
     }
     placeColumn(byBucket.MODELLE || [], 15, 0);
+    placeVaultTree(byBucket.VAULT || []);
+    function placeVaultTree(list) {
+      if (!list.length) return;
+      const byId = {};
+      list.forEach((n) => {
+        byId[n.id] = n;
+      });
+      const root = list.find((n) => n.type !== "note" && n.type !== "folder") || list[0];
+      const folders = list.filter((n) => n.type === "folder");
+      const notesByFolder = {};
+      list.filter((n) => n.type === "note").forEach((n) => {
+        const folderId = (n.connections || []).find((id) => byId[id] && byId[id].type === "folder");
+        const key = folderId || "__root__";
+        (notesByFolder[key] = notesByFolder[key] || []).push(n);
+      });
+      positions[root.id] = { x: 0, y: 0, z: 0 };
+      const folderCount = folders.length || 1;
+      const folderRadius = 9;
+      folders.forEach((folder, i) => {
+        const angle = i / folderCount * Math.PI * 2;
+        const fx = Math.cos(angle) * folderRadius;
+        const fz = Math.sin(angle) * folderRadius;
+        positions[folder.id] = { x: fx, y: 2, z: fz };
+        const notes = notesByFolder[folder.id] || [];
+        const noteRadius = folderRadius + 6;
+        const spread = 0.6;
+        notes.forEach((note, j) => {
+          const noteAngle = angle + (notes.length > 1 ? (j / (notes.length - 1) - 0.5) * spread : 0);
+          positions[note.id] = {
+            x: Math.cos(noteAngle) * noteRadius,
+            y: -3 - j % 4 * 2.2,
+            z: Math.sin(noteAngle) * noteRadius
+          };
+        });
+      });
+      const rootNotes = notesByFolder.__root__ || [];
+      rootNotes.forEach((n, i) => {
+        positions[n.id] = { x: (i - (rootNotes.length - 1) / 2) * 3, y: 6, z: 0 };
+      });
+    }
     return positions;
   }
   function geometryForType(type) {
@@ -21763,6 +21849,12 @@ void main() {
       case "model":
         return new ConeGeometry(1.05, 1.7, 3);
       // Dreieck/Pyramide
+      case "folder":
+        return new BoxGeometry(1.6, 0.35, 1.6);
+      // flache Platte
+      case "note":
+        return new TetrahedronGeometry(0.85, 0);
+      // Notiz-Ecke-Optik
       case "store":
       default:
         return new BoxGeometry(1.5, 1.5, 1.5);

@@ -24,6 +24,7 @@ Einzel-Check darf nie den kompletten Snapshot verhindern.
 from __future__ import annotations
 
 import logging
+import re
 import threading
 import time
 from collections import deque
@@ -32,6 +33,11 @@ from typing import Optional
 from backend.services.config import load_settings
 
 logger = logging.getLogger("trinity.graph_state_service")
+
+# Zieldatei Block 4 (GATE) "Memory-Graph sichtbar — Obsidian-Struktur als
+# Graph": Ordner exakt nach CLAUDE.md "Obsidian Vault Struktur".
+VAULT_TOP_FOLDERS = ["Fakten", "Sessions", "Projekte", "Entscheidungen", "FAQs"]
+_WIKILINK_RE = re.compile(r"\[\[([^\]|#]+)")
 
 # Leichter In-Memory-Ringpuffer fürs "letzte Ereignisse"-Feld im Inspector —
 # bewusst kein Anschluss an die echte Logging-Pipeline, nur Zierde für den
@@ -247,3 +253,106 @@ class GraphStateService:
             "latest_event": _latest_log_line(),
             "generated_at": time.time(),
         }
+
+    # ------------------------------------------------------------------
+    # Memory-Graph (Zieldatei Block 4, GATE) — echte Vault-Struktur statt
+    # nur des einen SPEICHER-Sammel-Knotens oben. Eigener Snapshot-Typ
+    # ('vault_graph'), damit das Builder-Fenster zwischen "Services" und
+    # "Memory" umschalten kann, ohne dass beide Graphen sich vermischen
+    # (siehe electron/renderer/builder.js — Toggle-Button, electron/
+    # renderer/builder3d.js — eigene VAULT-Spalte im Layout).
+    # ------------------------------------------------------------------
+    def vault_snapshot(self) -> dict:
+        nodes, path_by_id = _safe(self._vault_nodes, ([], {}))
+        edges = _safe(lambda: self._vault_edges(nodes, path_by_id), [])
+        return {
+            "type": "vault_graph",
+            "nodes": nodes,
+            "edges": edges,
+            "generated_at": time.time(),
+        }
+
+    def _vault_nodes(self, max_files: int = 150) -> tuple:
+        """
+        Gibt (nodes, path_by_id) zurück — path_by_id wird nur intern für die
+        Wikilink-Kanten gebraucht (_vault_edges), nicht Teil des Broadcasts.
+        Gedeckelt (max_files) und nach Änderungsdatum sortiert (neueste
+        zuerst je Ordner), damit ein großer Vault den 3D-Graphen nicht
+        unbrauchbar überladen macht.
+        """
+        vault_path = self.core.memory.vault_path
+        nodes: list = []
+        path_by_id: dict = {}
+        if vault_path is None or not vault_path.exists():
+            return nodes, path_by_id
+
+        def add(id_, type_, label, meta, connections=None, path=None):
+            nodes.append({
+                "id": id_, "bucket": "VAULT", "type": type_, "label": label,
+                "state": "active", "meta": meta,
+                "config": [], "connections": connections or [], "log": [],
+            })
+            if path is not None:
+                path_by_id[id_] = path
+
+        add("vault_root", "store", "Obsidian Vault", str(vault_path))
+
+        identity_path = vault_path / "identity.md"
+        if identity_path.exists():
+            add("vault:identity.md", "note", "identity.md", "nie komprimiert",
+                connections=["vault_root"], path=identity_path)
+
+        remaining = max_files
+        for folder_name in VAULT_TOP_FOLDERS:
+            folder_path = vault_path / folder_name
+            if not folder_path.exists() or not folder_path.is_dir():
+                continue
+            folder_id = f"vault:{folder_name}"
+            try:
+                files = sorted(folder_path.glob("*.md"), key=lambda p: p.stat().st_mtime, reverse=True)
+            except OSError:
+                files = []
+            add(folder_id, "folder", folder_name, f"{len(files)} Datei(en)", connections=["vault_root"])
+            for f in files:
+                if remaining <= 0:
+                    break
+                add(f"vault:{folder_name}/{f.name}", "note", f.name, folder_name,
+                    connections=[folder_id], path=f)
+                remaining -= 1
+
+        return nodes, path_by_id
+
+    def _vault_edges(self, nodes: list, path_by_id: dict) -> list:
+        """Enthaltungs-Kanten (vault_root -> Ordner -> Datei) aus den bereits
+        gesetzten `connections` + zusätzlich echte Obsidian-[[Wikilinks]]
+        zwischen gescannten Dateien ("Verbindungen", siehe Zieldatei)."""
+        by_id = {n["id"]: n for n in nodes}
+        edges = []
+        seen = set()
+
+        for n in nodes:
+            for target in n.get("connections", []):
+                key = (n["id"], target)
+                if target in by_id and key not in seen:
+                    edges.append({"from": n["id"], "to": target, "state": "active"})
+                    seen.add(key)
+
+        # Wikilinks: [[Notiz-Name]] -> Datei mit passendem Stem, egal in
+        # welchem Ordner. Gedeckelte, best-effort Textsuche — eine defekte/
+        # unlesbare Datei darf die restlichen Kanten nicht verhindern.
+        stem_to_id = {by_id[i]["label"].rsplit(".", 1)[0]: i for i in path_by_id}
+        for node_id, path in path_by_id.items():
+            try:
+                text = path.read_text(encoding="utf-8", errors="ignore")[:20000]
+            except OSError:
+                continue
+            for match in _WIKILINK_RE.finditer(text):
+                target_stem = match.group(1).strip()
+                target_id = stem_to_id.get(target_stem)
+                if target_id and target_id != node_id:
+                    key = (node_id, target_id)
+                    if key not in seen:
+                        edges.append({"from": node_id, "to": target_id, "state": "active"})
+                        seen.add(key)
+
+        return edges

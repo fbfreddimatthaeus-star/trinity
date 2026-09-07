@@ -278,6 +278,7 @@ class TrinityCore:
         handler = {
             "remember": self.orchestrator.handle_remember,
             "code": self.orchestrator.handle_code,
+            "builder": self.orchestrator.handle_builder,
             "windows": self.orchestrator.handle_windows,
             "email": self.orchestrator.handle_email,
             "briefing": self.orchestrator.handle_briefing,
@@ -299,7 +300,7 @@ class TrinityCore:
     def process_turn(self, text: str) -> dict:
         """
         Gemeinsamer Pfad für Voice Loop + Text-Turn: klassifiziert den Intent
-        (chat/remember/code/windows/email/briefing/stage), routet deterministische
+        (chat/remember/code/builder/windows/email/briefing/stage), routet deterministische
         Intents über den Orchestrator, `chat` läuft über ModelRouter (mit
         Two-Stage bei Bedarf). Spricht immer das Ergebnis, gibt
         {'reply','source','interrupted'} zurück.
@@ -336,6 +337,12 @@ class TrinityCore:
             self.memory.log_message("user", text)
             self.memory.log_message("trinity", chat_reply)
             self.broadcast({"type": "message", "role": "trinity", "text": chat_reply})
+            if intent == "builder":
+                # Zieldatei Block 4 (GATE) "Builder aus Chat aufrufbar" — der
+                # Orchestrator kennt Electron nicht, dieser Broadcast öffnet
+                # das Fenster tatsächlich (app.js reagiert genau wie beim
+                # bestehenden "3D Builder"-Button, siehe electron/main.js).
+                self.broadcast({"type": "open_builder"})
             completed = self._speak_with_interrupt(speech_reply)
             result = {"reply": chat_reply, "source": "orchestrator", "interrupted": not completed}
         elif self._should_two_stage(text, intent):
@@ -500,6 +507,14 @@ async def _graph_state_loop(core: TrinityCore) -> None:
             core.broadcast(snapshot)
         except Exception as exc:  # noqa: BLE001
             logger.debug("graph_state-Broadcast übersprungen: %s", exc)
+        try:
+            # Memory-Graph (Zieldatei Block 4, GATE) im selben Zyklus
+            # mitgeschickt — das Frontend entscheidet per Toggle, welchen
+            # der beiden Graphen es gerade rendert (siehe builder.js).
+            vault_snapshot = await loop.run_in_executor(None, core.graph_state.vault_snapshot)
+            core.broadcast(vault_snapshot)
+        except Exception as exc:  # noqa: BLE001
+            logger.debug("vault_graph-Broadcast übersprungen: %s", exc)
         try:
             await asyncio.wait_for(core._graph_wake.wait(), timeout=12 if core.graph_state_active else 60)
         except asyncio.TimeoutError:

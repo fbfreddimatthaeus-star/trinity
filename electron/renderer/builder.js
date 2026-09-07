@@ -4,11 +4,39 @@
   const libraryEl = document.getElementById("builder-library");
   const inspectorEl = document.getElementById("builder-inspector");
   const closeBtn = document.getElementById("close-btn");
+  const viewToggleBtn = document.getElementById("view-toggle-btn");
 
   closeBtn.addEventListener("click", () => window.close());
 
-  let lastSnapshot = { nodes: [], edges: [] };
+  // Zieldatei Block 4 (GATE) "Memory-Graph sichtbar": zwei getrennte
+  // Graphen (Services aus graph_state, Vault-Struktur aus vault_graph,
+  // siehe backend/services/graph_state_service.py), umschaltbar per
+  // Button statt vermischt in einer Ansicht — die Bucket-Spalten-Layouts
+  // in builder3d.js sind für die beiden Fälle bewusst getrennt.
+  let currentView = "services"; // "services" | "vault"
+  const snapshots = {
+    services: { nodes: [], edges: [] },
+    vault: { nodes: [], edges: [] },
+  };
   let selectedId = null;
+
+  function currentSnapshot() {
+    return snapshots[currentView];
+  }
+
+  function rerenderCurrentView() {
+    const snap = currentSnapshot();
+    renderLibrary(snap.nodes);
+    window.TrinityBuilder3D?.render(snap.nodes, snap.edges, selectedId);
+    renderInspector(snap.nodes.find((n) => n.id === selectedId));
+  }
+
+  viewToggleBtn.addEventListener("click", () => {
+    currentView = currentView === "services" ? "vault" : "services";
+    viewToggleBtn.textContent = currentView === "services" ? "Memory anzeigen" : "Services anzeigen";
+    selectedId = null; // Node-IDs zwischen beiden Graphen sind nicht identisch
+    rerenderCurrentView();
+  });
 
   // ------------------------------------------------------------------
   // 3D-Graph (renderer/builder3d.js, unverändert aus dem alten Commit
@@ -16,8 +44,9 @@
   // ------------------------------------------------------------------
   function selectNode(id) {
     selectedId = id;
-    renderLibrary(lastSnapshot.nodes);
-    renderInspector(lastSnapshot.nodes.find((n) => n.id === id));
+    const snap = currentSnapshot();
+    renderLibrary(snap.nodes);
+    renderInspector(snap.nodes.find((n) => n.id === id));
     window.TrinityBuilder3D?.setSelected(id);
   }
 
@@ -30,7 +59,9 @@
   // ------------------------------------------------------------------
   function renderLibrary(nodes) {
     libraryEl.innerHTML = "";
-    const buckets = ["AGENTEN", "SERVICES", "MODELLE", "MCPs", "SPEICHER"];
+    const buckets = currentView === "vault"
+      ? ["VAULT"]
+      : ["AGENTEN", "SERVICES", "MODELLE", "MCPs", "SPEICHER"];
     for (const bucket of buckets) {
       const inBucket = nodes.filter((n) => n.bucket === bucket);
       if (inBucket.length === 0) continue;
@@ -136,12 +167,11 @@
         return;
       }
       if (data.type === "graph_state") {
-        lastSnapshot = { nodes: data.nodes || [], edges: data.edges || [] };
-        renderLibrary(lastSnapshot.nodes);
-        window.TrinityBuilder3D?.render(lastSnapshot.nodes, lastSnapshot.edges, selectedId);
-        if (selectedId) {
-          renderInspector(lastSnapshot.nodes.find((n) => n.id === selectedId));
-        }
+        snapshots.services = { nodes: data.nodes || [], edges: data.edges || [] };
+        if (currentView === "services") rerenderCurrentView();
+      } else if (data.type === "vault_graph") {
+        snapshots.vault = { nodes: data.nodes || [], edges: data.edges || [] };
+        if (currentView === "vault") rerenderCurrentView();
       }
     };
   }

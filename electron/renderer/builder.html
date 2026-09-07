@@ -43,6 +43,22 @@
   }
   #close-btn:hover { background: rgba(255, 77, 77, 0.18); border-color: #ff4d4d; color: #ffb3b3; }
 
+  #titlebar-actions { -webkit-app-region: no-drag; display: flex; align-items: center; gap: 10px; }
+  #view-toggle-btn {
+    height: 26px;
+    padding: 0 12px;
+    border: 1px solid rgba(0, 212, 255, 0.3);
+    border-radius: 6px;
+    background: rgba(0, 212, 255, 0.06);
+    color: #cdf4ff;
+    font-family: "Rajdhani", "Segoe UI", sans-serif;
+    font-size: 11px;
+    letter-spacing: 1.5px;
+    text-transform: uppercase;
+    cursor: pointer;
+  }
+  #view-toggle-btn:hover { background: rgba(0, 212, 255, 0.16); }
+
   #layout {
     flex: 1 1 auto;
     display: grid;
@@ -121,7 +137,10 @@
 <body>
   <div id="titlebar">
     <div id="titlebar-title">TrinityOS Builder</div>
-    <button id="close-btn" title="Schließen">✕</button>
+    <div id="titlebar-actions">
+      <button id="view-toggle-btn" title="Zwischen Services- und Memory-Graph umschalten">Memory anzeigen</button>
+      <button id="close-btn" title="Schließen">✕</button>
+    </div>
   </div>
 
   <div id="layout">
