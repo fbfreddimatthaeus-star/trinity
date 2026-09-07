@@ -19,4 +19,4 @@ def canary_greeting() -> str:
     echten Kanarienvogel-Zyklen absichtlich leicht verändert (siehe
     backend/tests/test_selfdev_canary.py), um jeden Zyklus eindeutig
     nachweisbar zu machen."""
-    return "canary v3"
+    return "canary v4"
