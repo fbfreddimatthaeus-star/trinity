@@ -71,6 +71,81 @@ def test_start_polling_is_noop_without_token():
     assert svc._poll_thread is None
 
 
+# ----------------------------------------------------------------------
+# Genehmigungsflow (Block 5)
+# ----------------------------------------------------------------------
+def test_send_approval_request_builds_correct_inline_keyboard():
+    svc = ts.TelegramService({"telegram": {"bot_token": "FAKE", "chat_id": "1"}})
+    resp = MagicMock()
+    resp.raise_for_status = lambda: None
+    resp.json.return_value = {"result": {"message_id": 555}}
+    with patch("backend.services.telegram_service.requests.post", return_value=resp) as mock_post:
+        message_id = svc.send_approval_request("sd-abc", "Testvorschlag: ...")
+    assert message_id == "555"
+    payload = mock_post.call_args.kwargs["json"]
+    buttons = payload["reply_markup"]["inline_keyboard"][0]
+    assert buttons[0]["callback_data"] == "sd:approve:sd-abc"
+    assert buttons[1]["callback_data"] == "sd:reject:sd-abc"
+
+
+def test_send_approval_request_none_without_token():
+    svc = ts.TelegramService({"telegram": {"bot_token": ""}})
+    assert svc.send_approval_request("sd-abc", "text") is None
+
+
+def test_send_approval_request_none_on_network_failure():
+    svc = ts.TelegramService({"telegram": {"bot_token": "FAKE", "chat_id": "1"}})
+    with patch("backend.services.telegram_service.requests.post", side_effect=requests.ConnectionError):
+        assert svc.send_approval_request("sd-abc", "text") is None
+
+
+def test_clear_approval_buttons_success():
+    svc = ts.TelegramService({"telegram": {"bot_token": "FAKE", "chat_id": "1"}})
+    resp = MagicMock()
+    resp.raise_for_status = lambda: None
+    with patch("backend.services.telegram_service.requests.post", return_value=resp):
+        assert svc.clear_approval_buttons("555") is True
+
+
+def test_clear_approval_buttons_false_without_message_id():
+    svc = ts.TelegramService({"telegram": {"bot_token": "FAKE", "chat_id": "1"}})
+    assert svc.clear_approval_buttons("") is False
+
+
+def test_parse_approval_callback_extracts_fields():
+    update = {
+        "callback_query": {
+            "id": "cbq123",
+            "data": "sd:approve:sd-20260907-abcd",
+            "from": {"id": 111},
+            "message": {"message_id": 999},
+        }
+    }
+    parsed = ts.TelegramService.parse_approval_callback(update)
+    assert parsed == ("approve", "sd-20260907-abcd", "cbq123", "999")
+
+
+def test_parse_approval_callback_rejects_action():
+    update = {"callback_query": {"id": "x", "data": "sd:reject:sd-1", "message": {"message_id": 1}}}
+    action, sid, _, _ = ts.TelegramService.parse_approval_callback(update)
+    assert action == "reject"
+    assert sid == "sd-1"
+
+
+def test_parse_approval_callback_none_for_non_callback_update():
+    assert ts.TelegramService.parse_approval_callback({"message": {"text": "hallo"}}) is None
+
+
+def test_parse_approval_callback_none_for_unrelated_callback_data():
+    update = {"callback_query": {"id": "x", "data": "something:else", "message": {"message_id": 1}}}
+    assert ts.TelegramService.parse_approval_callback(update) is None
+
+
+def test_answer_callback_query_false_without_token():
+    svc = ts.TelegramService({"telegram": {"bot_token": ""}})
+    assert svc.answer_callback_query("cbq123") is False
+
+
 def test_polling_dispatches_only_allowed_updates_and_advances_offset():
     svc = ts.TelegramService({"telegram": {"bot_token": "FAKE", "chat_id": "1", "allowed_user_id": "111"}})
     received = []

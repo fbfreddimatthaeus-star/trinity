@@ -29,6 +29,7 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 import threading
 from pathlib import Path
 from typing import Callable
@@ -184,6 +185,92 @@ class TelegramService:
                     logger.error("Telegram-Update-Callback fehlgeschlagen: %s", exc)
 
         logger.info("Telegram-Long-Poll beendet")
+
+    # ------------------------------------------------------------------
+    # Genehmigungsflow (Block 5) — Inline-Keyboard senden/auswerten
+    # ------------------------------------------------------------------
+    def send_approval_request(self, suggestion_id: str, proof_text: str) -> str | None:
+        """Sendet den Test-Beweis (Ergebnis, nicht Code — siehe Zieldatei)
+        mit [Genehmigen]/[Ablehnen]-Buttons. Gibt die Telegram-message_id
+        zurück (zum späteren Entfernen der Buttons) oder None bei Fehler
+        (Regel 4 — kein Absturz, der Aufrufer behandelt None als
+        'Anfrage nicht zustellbar')."""
+        if not self.configured:
+            logger.info("Genehmigungs-Anfrage NICHT gesendet (kein Token konfiguriert): %s", suggestion_id)
+            return None
+        if not self.chat_id and not self._try_auto_detect_chat_id():
+            logger.info("Genehmigungs-Anfrage NICHT gesendet — chat_id unbekannt: %s", suggestion_id)
+            return None
+
+        payload = {
+            "chat_id": self.chat_id,
+            "text": proof_text,
+            "reply_markup": {
+                "inline_keyboard": [[
+                    {"text": "✅ Genehmigen", "callback_data": f"sd:approve:{suggestion_id}"},
+                    {"text": "❌ Ablehnen", "callback_data": f"sd:reject:{suggestion_id}"},
+                ]]
+            },
+        }
+        try:
+            r = requests.post(self._url("sendMessage"), json=payload, timeout=10)
+            r.raise_for_status()
+            return str(r.json()["result"]["message_id"])
+        except (requests.RequestException, KeyError, ValueError) as exc:
+            logger.warning("Genehmigungs-Anfrage fehlgeschlagen: %s", exc)
+            return None
+
+    def clear_approval_buttons(self, message_id: str) -> bool:
+        """Entfernt die Buttons nach einer Entscheidung (verhindert einen
+        zweiten Klick auf eine bereits verarbeitete Anfrage)."""
+        if not self.configured or not self.chat_id or not message_id:
+            return False
+        try:
+            r = requests.post(
+                self._url("editMessageReplyMarkup"),
+                json={"chat_id": self.chat_id, "message_id": message_id, "reply_markup": {"inline_keyboard": []}},
+                timeout=10,
+            )
+            r.raise_for_status()
+            return True
+        except requests.RequestException as exc:
+            logger.warning("Konnte Genehmigungs-Buttons nicht entfernen: %s", exc)
+            return False
+
+    def answer_callback_query(self, callback_query_id: str, text: str = "") -> bool:
+        """Beendet das Lade-Symbol auf dem gedrückten Button in Telegram —
+        rein kosmetisch, kein Absturz falls das mal fehlschlägt."""
+        if not self.configured:
+            return False
+        try:
+            r = requests.post(
+                self._url("answerCallbackQuery"),
+                json={"callback_query_id": callback_query_id, "text": text},
+                timeout=10,
+            )
+            r.raise_for_status()
+            return True
+        except requests.RequestException as exc:
+            logger.debug("answerCallbackQuery fehlgeschlagen (kosmetisch, egal): %s", exc)
+            return False
+
+    @staticmethod
+    def parse_approval_callback(update: dict) -> tuple[str, str, str, str] | None:
+        """Extrahiert (action, suggestion_id, callback_query_id, message_id)
+        aus einem 'sd:<approve|reject>:<id>'-Callback, oder None wenn das
+        Update kein solcher Callback ist (z.B. eine normale Text-Nachricht
+        — start_polling()-Callbacks müssen das selbst abfangen können)."""
+        callback = update.get("callback_query")
+        if not callback:
+            return None
+        data = callback.get("data", "")
+        match = re.match(r"^sd:(approve|reject):(.+)$", data)
+        if not match:
+            return None
+        action, suggestion_id = match.group(1), match.group(2)
+        callback_query_id = str(callback.get("id", ""))
+        message_id = str(callback.get("message", {}).get("message_id", ""))
+        return action, suggestion_id, callback_query_id, message_id
 
     def start_polling(self, on_update: Callable[[dict], None]) -> None:
         """Startet das Empfangen als Daemon-Thread. No-op ohne Token/bereits
