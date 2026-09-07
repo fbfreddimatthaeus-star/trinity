@@ -266,26 +266,40 @@ class TrinityCore:
             "interrupted": not final_completed,
         }
 
-    def _handle_orchestrated_intent(self, text: str, intent: str) -> str:
+    def _handle_orchestrated_intent(self, text: str, intent: str) -> dict:
+        """
+        Gibt IMMER {'chat': str, 'speech': str} zurück. Die meisten Handler
+        geben nur einen einzelnen String zurück (chat == speech, die Antwort
+        ist ohnehin schon kurz/sprechbar) — nur `handle_code()` liefert
+        bewusst zwei unterschiedliche Texte (siehe dortige Docstring: Code
+        soll im Chat stehen, aber nicht Zeichen für Zeichen vorgelesen
+        werden).
+        """
         handler = {
             "remember": self.orchestrator.handle_remember,
+            "code": self.orchestrator.handle_code,
             "windows": self.orchestrator.handle_windows,
             "email": self.orchestrator.handle_email,
             "briefing": self.orchestrator.handle_briefing,
             "stage": self.orchestrator.handle_stage,
         }.get(intent)
         if handler is None:
-            return "Das habe ich nicht verstanden."
-        try:
-            return handler(text)
-        except Exception as exc:  # noqa: BLE001 — Regel 4: nie crashen
-            logger.error("Orchestrator-Handler für Intent '%s' fehlgeschlagen: %s", intent, exc)
-            return "Dabei ist etwas schiefgegangen."
+            text_reply = "Das habe ich nicht verstanden."
+        else:
+            try:
+                text_reply = handler(text)
+            except Exception as exc:  # noqa: BLE001 — Regel 4: nie crashen
+                logger.error("Orchestrator-Handler für Intent '%s' fehlgeschlagen: %s", intent, exc)
+                text_reply = "Dabei ist etwas schiefgegangen."
+
+        if isinstance(text_reply, dict):
+            return {"chat": text_reply.get("chat", ""), "speech": text_reply.get("speech", "")}
+        return {"chat": text_reply, "speech": text_reply}
 
     def process_turn(self, text: str) -> dict:
         """
         Gemeinsamer Pfad für Voice Loop + Text-Turn: klassifiziert den Intent
-        (chat/remember/windows/email/briefing/stage), routet deterministische
+        (chat/remember/code/windows/email/briefing/stage), routet deterministische
         Intents über den Orchestrator, `chat` läuft über ModelRouter (mit
         Two-Stage bei Bedarf). Spricht immer das Ergebnis, gibt
         {'reply','source','interrupted'} zurück.
@@ -316,13 +330,14 @@ class TrinityCore:
             ).start()
 
         if intent != "chat":
-            reply = self._handle_orchestrated_intent(text, intent)
-            self_optimize.log_interaction(text, reply, intent=intent, source="orchestrator")
+            outcome = self._handle_orchestrated_intent(text, intent)
+            chat_reply, speech_reply = outcome["chat"], outcome["speech"]
+            self_optimize.log_interaction(text, chat_reply, intent=intent, source="orchestrator")
             self.memory.log_message("user", text)
-            self.memory.log_message("trinity", reply)
-            self.broadcast({"type": "message", "role": "trinity", "text": reply})
-            completed = self._speak_with_interrupt(reply)
-            result = {"reply": reply, "source": "orchestrator", "interrupted": not completed}
+            self.memory.log_message("trinity", chat_reply)
+            self.broadcast({"type": "message", "role": "trinity", "text": chat_reply})
+            completed = self._speak_with_interrupt(speech_reply)
+            result = {"reply": chat_reply, "source": "orchestrator", "interrupted": not completed}
         elif self._should_two_stage(text, intent):
             result = self._run_two_stage_turn(text, "chat")
         else:

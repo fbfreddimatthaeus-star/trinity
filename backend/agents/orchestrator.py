@@ -2,12 +2,18 @@
 Orchestrator — Intent-Routing für den Voice Loop (siehe CLAUDE.md
 "Orchestrator + Intent-Routing").
 
-Intents: chat / remember / windows / email / briefing / stage
+Intents: chat / remember / code / windows / email / briefing / stage
 
 - `chat`: normaler LLM-Turn (läuft in TrinityCore.handle_user_text weiter,
   dieser Orchestrator wird dafür gar nicht mehr gebraucht)
 - `remember`: Fakt wird deterministisch (kein LLM nötig) in den Vault
   geschrieben
+- `code`: allgemeiner Coding-Agent (Zieldatei Block 3, KERN) — schreibt/
+  erklärt/debuggt Code über ModelRouter mit task_type="code" (qwen2.5-
+  coder, siehe CLAUDE.md ModelRouter). Antwort hat bewusst ZWEI Texte
+  (siehe `handle_code()`): der volle Text mit Markdown-Code-Blöcken geht
+  nur in den Chat-Verlauf, gesprochen wird nur ein kurzer Hinweissatz —
+  Code laut vorzulesen wäre unbrauchbar.
 - `windows`: Befehl wird per LLM in eine strukturierte Aktion geparst und
   über WindowsAgentService ausgeführt
 - `email` / `briefing` / `stage`: in dieser Phase bewusst nur Stubs — echte
@@ -17,8 +23,9 @@ Intents: chat / remember / windows / email / briefing / stage
 
 Intent-Erkennung ist bewusst reine Keyword-Heuristik, kein LLM-Call — schnell
 und deterministisch für den Normalfall. Nur die eigentliche Windows-Befehls-
-Interpretation (WAS genau soll geöffnet/verschoben werden) braucht das LLM,
-weil natürliche Sprache zu variabel für feste Keywords ist.
+Interpretation (WAS genau soll geöffnet/verschoben werden) und die Code-
+Generierung selbst brauchen das LLM, weil natürliche Sprache zu variabel für
+feste Keywords ist.
 """
 from __future__ import annotations
 
@@ -30,6 +37,14 @@ logger = logging.getLogger("trinity.orchestrator")
 
 INTENT_KEYWORDS: dict[str, list[str]] = {
     "remember": ["merk dir", "merke dir", "erinnere dich", "vergiss nicht", "notier dir", "notiere dir"],
+    "code": [
+        "schreib mir code", "schreib code", "schreibe code", "schreib mir eine funktion",
+        "schreib eine funktion", "programmier mir", "programmiere mir", "debugge",
+        "debug diesen", "debug den", "code review", "erkläre diesen code", "erklaere diesen code",
+        "fixe diesen bug", "fixe den bug", "python-funktion", "javascript-funktion",
+        "funktion in python", "funktion in javascript", "skript für", "skript fuer",
+        "script für", "script fuer",
+    ],
     "windows": [
         "öffne", "oeffne", "starte", "wechsle zu", "zeig mir", "kopiere",
         "verschiebe", "browser auf", "google auf",
@@ -76,6 +91,35 @@ class Orchestrator:
         except Exception as exc:  # noqa: BLE001
             logger.error("Fakt konnte nicht gespeichert werden: %s", exc)
             return "Das konnte ich mir gerade nicht merken, versuch's gleich nochmal."
+
+    # ------------------------------------------------------------------
+    def handle_code(self, text: str) -> dict:
+        """
+        Allgemeiner Coding-Agent (Zieldatei Block 3, KERN: "Trinity kann Code
+        schreiben, erklären, debuggen — auf Anfrage"). Läuft über
+        ModelRouter mit task_type="code" (-> qwen2.5-coder, nie Claude für
+        den eigentlichen Code — Claude wäre nur der allerletzte Fallback,
+        falls beide lokalen Modelle ausfallen, siehe ModelRouter).
+
+        Gibt bewusst ein dict mit zwei getrennten Texten zurück statt eines
+        einzelnen Strings (siehe TrinityCore._handle_orchestrated_intent):
+        'chat' behält volle Formatierung (Markdown-Codeblöcke) für den
+        Text-Verlauf, 'speech' ist ein kurzer, gesprochener Hinweissatz —
+        Code Zeichen für Zeichen vorzulesen wäre unbrauchbar.
+        """
+        system_prompt = (
+            "Du bist Trinitys Coding-Agent. Schreibe, erkläre oder debugge "
+            "Code klar und knapp. Nutze Markdown-Codeblöcke wo sinnvoll — "
+            "das hier wird nur im Text-Chat angezeigt, nicht vorgelesen. "
+            "Steig direkt mit der Sache ein, kein 'Gerne!', kein "
+            "'Natürlich!', kein 'Selbstverständlich' am Anfang."
+        )
+        result = self.router.ask(system_prompt, [{"role": "user", "content": text}], task_type="code")
+        chat_text = result["text"].strip() or "Dazu ist mir gerade kein Code eingefallen."
+        return {
+            "chat": chat_text,
+            "speech": "Ich hab dir Code geschrieben — schau ins Chat-Fenster.",
+        }
 
     # ------------------------------------------------------------------
     def handle_windows(self, text: str) -> str:

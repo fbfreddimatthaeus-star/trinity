@@ -1,10 +1,10 @@
 """
-TelegramService — Benachrichtigungen via Telegram Bot API.
+TelegramService — Benachrichtigungen + Empfangen via Telegram Bot API.
 
 Bewusst direkte HTTP-Aufrufe gegen die Bot-API (`requests`) statt der
-`python-telegram-bot`-Bibliothek — für reines Senden von Nachrichten (kein
-Empfangen/Polling nötig) ist deren asynchrone `Application`-Maschinerie
-unnötige Komplexität für diesen einen Zweck.
+`python-telegram-bot`-Bibliothek — auch für das Long-Poll-Empfangen reicht
+ein einfacher Thread mit `getUpdates`, deren asynchrone `Application`-
+Maschinerie wäre unnötige Komplexität für diesen einen Zweck.
 
 Chat-ID-Erkennung (CLAUDE.md: "Chat-ID: einmal Bot anschreiben dann
 automatisch"): `chat_id` in settings.json ist anfangs leer. Sobald der
@@ -12,14 +12,26 @@ Nutzer den Bot einmal angeschrieben hat, findet `_try_auto_detect_chat_id()`
 das über `getUpdates` und schreibt es dauerhaft in `config/settings.json`
 zurück — kein manuelles Eintragen nötig.
 
+Empfangen/Polling (Zieldatei Block 3, SUPPORT: "Telegram Bot — sendet UND
+empfängt"): `start_polling()` startet einen Daemon-Thread, der per
+Long-Poll (`getUpdates`, `timeout=25`) neue Updates abholt und pro Update
+den übergebenen Callback aufruft. Der Offset wird in `logs/telegram_offset.
+json` persistiert — UND ZWAR BEVOR der Callback aufgerufen wird, damit ein
+Absturz mitten im Callback dasselbe Update nicht endlos wiederholt (siehe
+`_poll_loop`). Das ist bewusst generische Infrastruktur, unabhängig von
+Block 5 (Selbstentwicklungs-Genehmigung) — die nutzt das hier später nur.
+
 Kein Absturz ohne Token/Chat-ID (Regel 4/10) — `send_message()` gibt dann
-einfach `False` zurück und loggt, statt zu werfen.
+einfach `False` zurück und loggt, statt zu werfen. Polling ohne Token
+startet erst gar nicht (kein Endlos-Fehler-Loop).
 """
 from __future__ import annotations
 
 import json
 import logging
+import threading
 from pathlib import Path
+from typing import Callable
 
 import requests
 
@@ -29,8 +41,10 @@ logger = logging.getLogger("trinity.telegram_service")
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 SETTINGS_PATH = PROJECT_ROOT / "config" / "settings.json"
+OFFSET_PATH = PROJECT_ROOT / "logs" / "telegram_offset.json"
 
 API_BASE = "https://api.telegram.org/bot{token}/{method}"
+POLL_TIMEOUT_SECONDS = 25
 
 
 class TelegramService:
@@ -38,7 +52,11 @@ class TelegramService:
         self._settings = settings
         self.bot_token = cfg_get(settings, "telegram.bot_token", "")
         self.chat_id = cfg_get(settings, "telegram.chat_id", "")
+        self.allowed_user_id = str(cfg_get(settings, "telegram.allowed_user_id", "") or "")
         self.configured = bool(self.bot_token)
+
+        self._poll_thread: threading.Thread | None = None
+        self._poll_stop = threading.Event()
 
         if not self.configured:
             logger.info("Telegram nicht konfiguriert (kein bot_token in settings.json) — Benachrichtigungen aus")
@@ -92,3 +110,93 @@ class TelegramService:
         except requests.RequestException as exc:
             logger.warning("Telegram-Nachricht fehlgeschlagen: %s", exc)
             return False
+
+    # ------------------------------------------------------------------
+    # Empfangen / Long-Poll (Block 3 SUPPORT, Grundlage für Block 5)
+    # ------------------------------------------------------------------
+    def _load_offset(self) -> int:
+        try:
+            data = json.loads(OFFSET_PATH.read_text(encoding="utf-8"))
+            return int(data.get("offset", 0))
+        except (OSError, ValueError, TypeError):
+            return 0
+
+    def _save_offset(self, offset: int) -> None:
+        try:
+            OFFSET_PATH.parent.mkdir(parents=True, exist_ok=True)
+            OFFSET_PATH.write_text(json.dumps({"offset": offset}), encoding="utf-8")
+        except OSError as exc:
+            logger.warning("Konnte Telegram-Offset nicht speichern: %s", exc)
+
+    def _is_from_allowed_user(self, update: dict) -> bool:
+        """
+        Sicherheits-Whitelist (Voraussetzung für Block 5, siehe STATUS.md):
+        ohne gesetzte `telegram.allowed_user_id` wird NICHTS gefiltert
+        (Rückwärtskompatibilität für reines Senden) — sobald eine ID gesetzt
+        ist, werden Updates von jeder anderen User-ID stillschweigend
+        ignoriert, damit niemand außer dem Nutzer selbst über Telegram
+        irgendetwas auslösen kann.
+        """
+        if not self.allowed_user_id:
+            return True
+        sender = (update.get("callback_query") or update.get("message") or {}).get("from", {})
+        sender_id = str(sender.get("id", ""))
+        return sender_id == self.allowed_user_id
+
+    def _poll_loop(self, on_update: Callable[[dict], None]) -> None:
+        offset = self._load_offset()
+        logger.info("Telegram-Long-Poll gestartet (offset=%d)", offset)
+        while not self._poll_stop.is_set():
+            try:
+                r = requests.get(
+                    self._url("getUpdates"),
+                    params={"offset": offset + 1, "timeout": POLL_TIMEOUT_SECONDS},
+                    timeout=POLL_TIMEOUT_SECONDS + 10,
+                )
+                r.raise_for_status()
+                results = r.json().get("result", [])
+            except requests.RequestException as exc:
+                logger.warning("Telegram-Poll fehlgeschlagen, versuche es weiter: %s", exc)
+                self._poll_stop.wait(5)  # kurze Pause statt Endlos-Fehler-Spam
+                continue
+
+            if not results:
+                # Normalerweise blockiert getUpdates(timeout=25) server-seitig
+                # bis zu 25s bei leeren Ergebnissen (echtes Long-Poll) — diese
+                # kurze Pause ist nur ein Sicherheitsnetz, falls ein Proxy
+                # o.ä. schneller antwortet, damit hier nie eine Endlos-
+                # Schleife ohne jede Wartezeit entsteht.
+                self._poll_stop.wait(1)
+                continue
+
+            for update in results:
+                offset = update["update_id"]
+                # Offset SOFORT persistieren, BEVOR der Callback läuft — ein
+                # Absturz mitten im Callback (z.B. während eines Deploys,
+                # siehe Block 5) darf dasselbe Update nicht erneut zustellen.
+                self._save_offset(offset)
+                if not self._is_from_allowed_user(update):
+                    logger.warning("Telegram-Update von nicht erlaubter User-ID ignoriert")
+                    continue
+                try:
+                    on_update(update)
+                except Exception as exc:  # noqa: BLE001 — Regel 5: nie crashen, weiter pollen
+                    logger.error("Telegram-Update-Callback fehlgeschlagen: %s", exc)
+
+        logger.info("Telegram-Long-Poll beendet")
+
+    def start_polling(self, on_update: Callable[[dict], None]) -> None:
+        """Startet das Empfangen als Daemon-Thread. No-op ohne Token/bereits
+        laufendem Poll-Thread (Regel 9/10 — kein Absturz, keine doppelten
+        Threads)."""
+        if not self.configured:
+            logger.info("Telegram-Polling nicht gestartet (kein bot_token konfiguriert)")
+            return
+        if self._poll_thread is not None and self._poll_thread.is_alive():
+            return
+        self._poll_stop.clear()
+        self._poll_thread = threading.Thread(target=self._poll_loop, args=(on_update,), daemon=True)
+        self._poll_thread.start()
+
+    def stop_polling(self) -> None:
+        self._poll_stop.set()

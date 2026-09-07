@@ -42,11 +42,11 @@ Verifiziert durch tatsächliches Lesen des aktuellen Codes (nicht aus einer ält
 
 | Feature | Level | Status | Notiz |
 |---|---|---|---|
-| Orchestrator + Agent-Routing | KERN | ✅ | `classify_intent()` — chat/remember/windows/email(-stub)/briefing(-stub)/stage(-stub) |
-| Allgemeiner Coding-Agent | KERN | ❌ | Kein eigener `code`-Intent im Chat — `task_type=code` existiert nur intern zum Windows-Befehle-Parsen |
+| Orchestrator + Agent-Routing | KERN | ✅ | `classify_intent()` — chat/remember/**code**/windows/email(-stub)/briefing(-stub)/stage(-stub) |
+| Allgemeiner Coding-Agent | KERN | ✅ | Neuer `code`-Intent (`orchestrator.handle_code()`) routet über `task_type="code"` (qwen2.5-coder). Antwort hat zwei getrennte Texte: voller Code/Markdown geht in den Chat, gesprochen wird nur "Ich hab dir Code geschrieben — schau ins Chat-Fenster." Real getestet: `classify_intent()` 8/8 Beispielsätze korrekt, End-to-End-Aufruf liefert echten, lauffähigen Code im Chat, TTS bekommt nur den Kurzsatz |
 | Self-Optimize-Logging | KERN | ✅ | `logs/interactions.json`, echte Nutzungsdaten vorhanden |
 | Nightly Job 03:30 | KERN | ✅ | APScheduler, geplant und geloggt |
-| Telegram Bot | SUPPORT | ⚠️ | Nur Senden + einmalige Chat-ID-Erkennung, kein Empfangen/Polling |
+| Telegram Bot | SUPPORT | ⚠️ | Senden weiterhin real getestet. **Neu**: `start_polling()`/`stop_polling()` — Long-Poll-Infrastruktur zum Empfangen (Daemon-Thread, Offset persistiert in `logs/telegram_offset.json` VOR Callback-Aufruf, `telegram.allowed_user_id`-Whitelist). Getestet mit gemocktem `requests.get` (echter Bot-Token/Chat fehlt weiterhin) — Whitelist filtert korrekt, Offset persistiert korrekt, kein Endlos-Spam bei leeren Ergebnissen, No-Op ohne Token. Noch nicht in `TrinityCore` verdrahtet (kein Konsument bis Block 5) |
 
 ### Block 4 — 3D Builder Visualisierung
 
@@ -82,6 +82,10 @@ Verifiziert durch tatsächliches Lesen des aktuellen Codes (nicht aus einer ält
 ## Phase 2 — Block 2 (Memory): abgeschlossen
 
 Alle drei offenen Punkte real gegen laufendes Ollama getestet (siehe Tabelle oben für Details): hartes Token-Budget, automatische Fakt-Extraktion (getrennt vom expliziten "merke dir"), Kontext-Relevanz-Filter für Fakten. `get_context()` hat jetzt die Signatur `get_context(current_message="", model_router=None)` — beide Parameter optional, alte Aufrufer ohne Argumente funktionieren unverändert (Fallback: keine Relevanz-Filterung, nur harte Truncation).
+
+## Phase 3 — Block 3 (Orchestrator & Agenten): abgeschlossen
+
+Neuer `code`-Intent + Telegram-Long-Poll-Infrastruktur (Details siehe Tabelle oben). 5-Zyklen-Regressionstest über alle Intents (chat/code/remember/windows/chat) real durchgelaufen: State-Sequenz `listening → thinking → idle` 5× korrekt, kein Einfrieren. Dabei ein echter, transienter Ollama-Timeout bei Zyklus 1 beobachtet (`Read timed out` bei primärem UND Fallback-Modell) — der ModelRouter/Two-Stage-Fallback hat das genau wie vorgesehen abgefangen (Antwort blieb auf Stufe 1 begrenzt, kein Crash, kein Hänger). Zyklus 4 ("Öffne den Taschenrechner") hat real den Windows-Taschenrechner geöffnet (echter, gewollter Seiteneffekt des Windows-Agenten, kein Bug).
 
 ## Bekannte Probleme
 

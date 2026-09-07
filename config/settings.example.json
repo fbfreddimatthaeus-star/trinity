@@ -69,7 +69,8 @@
   },
   "telegram": {
     "bot_token": "",
-    "chat_id": ""
+    "chat_id": "",
+    "allowed_user_id": ""
   },
   "websocket": {
     "host": "localhost",
