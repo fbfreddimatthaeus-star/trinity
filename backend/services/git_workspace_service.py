@@ -53,6 +53,21 @@ GIT_TIMEOUT_SECONDS = 30
 
 
 def _run(args: list[str], cwd: Path, timeout: int = GIT_TIMEOUT_SECONDS) -> tuple[bool, str]:
+    """
+    Gibt (ok, text) zurück. Real gefundener Bug: bei Erfolg NUR stdout
+    zurückgeben, nie stdout+stderr vermischt — git schreibt auf einem
+    core.autocrlf=true-Repo (Windows-Standardempfehlung) bei praktisch
+    jedem Befehl, der eine Datei berührt, Hinweiszeilen wie "warning: ...
+    LF will be replaced by CRLF ..." nach STDERR. Ein Aufrufer, der den
+    Rückgabewert als reinen Wert parst (z.B. snapshot_live_state() erwartet
+    von `stash create` NUR den Commit-SHA), bekam durch die Vermischung
+    Warnzeilen VOR dem eigentlichen SHA und übergab diesen kompletten
+    Textblock an `git worktree add` — das schlug mit "invalid reference"
+    fehl, obwohl der eigentliche stash-Befehl erfolgreich war. Bei einem
+    Fehlschlag (returncode != 0) bleibt stdout+stderr kombiniert, damit
+    Fehlermeldungen (die git meist nach stderr schreibt) für Menschen
+    lesbar in den Rückgabewert einfließen.
+    """
     try:
         result = subprocess.run(
             ["git", *args],
@@ -61,8 +76,10 @@ def _run(args: list[str], cwd: Path, timeout: int = GIT_TIMEOUT_SECONDS) -> tupl
             text=True,
             timeout=timeout,
         )
-        output = (result.stdout or "") + (result.stderr or "")
-        return result.returncode == 0, output.strip()
+        if result.returncode == 0:
+            return True, (result.stdout or "").strip()
+        combined = (result.stdout or "") + (result.stderr or "")
+        return False, combined.strip()
     except (OSError, subprocess.SubprocessError) as exc:
         logger.error("git %s fehlgeschlagen: %s", " ".join(args), exc)
         return False, str(exc)
@@ -108,7 +125,17 @@ class GitWorkspaceService:
         wt = Path(worktree_path)
         patch_file = wt / ".selfdev_candidate.patch"
         try:
-            patch_file.write_text(patch_text, encoding="utf-8")
+            # newline="\n" erzwingen (statt Path.write_text()'s Default, das
+            # unter Windows \n -> \r\n übersetzt): real reproduziert, dass
+            # `git apply` sonst gegen Kontextzeilen scheitert, die durch
+            # core.autocrlf=true im Worktree als CRLF ausgecheckt wurden —
+            # git selbst arbeitet intern immer LF-normalisiert, eine per
+            # Windows-Textmodus CRLF-verseuchte .patch-Datei passt dann
+            # nicht mehr exakt. Der Diff-INHALT (patch_text) kommt ohnehin
+            # schon LF-basiert vom Modell, hier wird nur die Übersetzung
+            # beim Schreiben unterbunden.
+            with open(patch_file, "w", encoding="utf-8", newline="\n") as f:
+                f.write(patch_text)
         except OSError as exc:
             return False, f"Patch konnte nicht geschrieben werden: {exc}"
 

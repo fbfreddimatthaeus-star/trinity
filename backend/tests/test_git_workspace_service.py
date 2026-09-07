@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import difflib
 import subprocess
+from unittest.mock import MagicMock, patch
 
 import pytest
 
@@ -39,6 +40,27 @@ def repo(tmp_path, monkeypatch):
     _git(["commit", "-m", "initial"], tmp_path)
 
     return tmp_path
+
+
+def test_run_returns_clean_stdout_on_success_even_with_stderr_warnings(repo, monkeypatch):
+    """
+    Realer Bug (siehe Kanarienvogel-Zyklus 4, STATUS.md): git schreibt auf
+    core.autocrlf=true-Repos (Windows-Standard) bei praktisch jedem
+    dateiberührenden Befehl "warning: ... LF will be replaced by CRLF..."
+    nach stderr. _run() darf diese NIE mit stdout vermischen, sonst
+    enthält z.B. der von snapshot_live_state() geparste stash-SHA
+    plötzlich Warnzeilen davor — "invalid reference" bei create_worktree()
+    war die direkte Folge.
+    """
+    fake_result = MagicMock()
+    fake_result.returncode = 0
+    fake_result.stdout = "cleanvalue123\n"
+    fake_result.stderr = "warning: LF will be replaced by CRLF the next time Git touches it\n"
+    with patch("backend.services.git_workspace_service.subprocess.run", return_value=fake_result):
+        ok, text = gws._run(["rev-parse", "HEAD"], repo)
+    assert ok is True
+    assert text == "cleanvalue123"
+    assert "warning" not in text
 
 
 def test_snapshot_live_state_on_clean_tree_returns_head(repo):
