@@ -1,0 +1,324 @@
+"""
+Tests für SelfDevOrchestrator — die State-Machine, die Zieldatei Block 5
+umsetzt. Alle Unterservices (ModelRouter, TelegramService, CodeGenService,
+SelfTestService, GitWorkspaceService) sind gemockt — dieses Modul testet
+NUR die Sequenzierung/State-Machine-Logik, nicht die einzelnen Services
+selbst (die haben ihre eigenen echten Tests, siehe test_code_gen_service.py
+etc.). Queue-Operationen laufen über die echte self_optimize.py-Queue,
+aber isoliert in tmp_path (nie die echte optimize_queue.json).
+"""
+from __future__ import annotations
+
+import time
+from datetime import datetime, timedelta, timezone
+from unittest.mock import MagicMock
+
+import pytest
+
+from backend.agents.self_dev_orchestrator import SelfDevOrchestrator
+from backend.services import self_optimize
+
+
+@pytest.fixture(autouse=True)
+def isolated_queue(tmp_path, monkeypatch):
+    monkeypatch.setattr(self_optimize, "INTERACTIONS_PATH", tmp_path / "interactions.json")
+    monkeypatch.setattr(self_optimize, "OPTIMIZE_QUEUE_PATH", tmp_path / "optimize_queue.json")
+    yield
+
+
+def make_suggestion(**overrides) -> dict:
+    entry = {
+        "id": "sd-test-1",
+        "created_at": "2026-09-07T00:00:00+00:00",
+        "timestamp": "2026-09-07T00:00:00+00:00",
+        "based_on_interactions": 1,
+        "suggestion": "Timeout erhöhen",
+        "description": "Timeout erhöhen",
+        "rationale": "Häufige Timeouts",
+        "target_files": ["backend/services/model_router.py"],
+        "category": "reliability",
+        "status": "proposed",
+        "mentioned": False,
+    }
+    entry.update(overrides)
+    queue = self_optimize._read_optimize_queue()
+    queue.append(entry)
+    self_optimize.OPTIMIZE_QUEUE_PATH.parent.mkdir(parents=True, exist_ok=True)
+    import json
+
+    self_optimize.OPTIMIZE_QUEUE_PATH.write_text(json.dumps(queue), encoding="utf-8")
+    return entry
+
+
+def make_orchestrator(**service_overrides):
+    telegram = MagicMock()
+    telegram.send_approval_request.return_value = "msg-1"
+    code_gen = MagicMock()
+    code_gen.generate_patch.return_value = {"ok": True, "patch_text": "diff", "error": None}
+    self_test = MagicMock()
+    self_test.run_all.return_value = {"overall_pass": True, "backend_pytest": {"passed": 5, "total": 5}}
+    git_ws = MagicMock()
+    git_ws.snapshot_live_state.return_value = "abc123"
+    git_ws.create_worktree.return_value = (True, "/fake/worktree/sd-test-1")
+    git_ws.apply_patch.return_value = (True, "applied")
+    git_ws.deploy_target_files.return_value = (True, "deadbeef01234567")
+    broadcast = MagicMock()
+    restart = MagicMock()
+
+    overrides = {
+        "telegram_service": telegram, "code_gen_service": code_gen, "self_test_service": self_test,
+        "git_workspace_service": git_ws,
+    }
+    overrides.update(service_overrides)
+
+    orch = SelfDevOrchestrator(
+        settings={"self_dev": {"enabled": True}},
+        model_router=MagicMock(),
+        broadcast_fn=broadcast,
+        restart_fn=restart,
+        **overrides,
+    )
+    return orch, telegram, code_gen, self_test, git_ws, broadcast, restart
+
+
+# ----------------------------------------------------------------------
+def test_happy_path_reaches_awaiting_approval():
+    make_suggestion()
+    orch, telegram, code_gen, self_test, git_ws, broadcast, restart = make_orchestrator()
+
+    orch._run_pipeline("sd-test-1")
+
+    entry = self_optimize.get_suggestion_by_id("sd-test-1")
+    assert entry["status"] == "awaiting_approval"
+    assert entry["approval"]["telegram_message_id"] == "msg-1"
+    telegram.send_approval_request.assert_called_once()
+    git_ws.discard_worktree.assert_not_called()  # Worktree bleibt bis zur Entscheidung
+    restart.assert_not_called()
+
+
+def test_codegen_failure_marks_codegen_failed_and_discards_worktree():
+    make_suggestion()
+    code_gen = MagicMock()
+    code_gen.generate_patch.return_value = {"ok": False, "patch_text": None, "error": "kein Diff"}
+    orch, telegram, _, self_test, git_ws, broadcast, restart = make_orchestrator(code_gen_service=code_gen)
+
+    orch._run_pipeline("sd-test-1")
+
+    entry = self_optimize.get_suggestion_by_id("sd-test-1")
+    assert entry["status"] == "codegen_failed"
+    git_ws.discard_worktree.assert_called_once_with("sd-test-1")
+    telegram.send_approval_request.assert_not_called()
+    self_test.run_all.assert_not_called()
+
+
+def test_apply_failure_retries_once_then_succeeds():
+    make_suggestion()
+    code_gen = MagicMock()
+    code_gen.generate_patch.side_effect = [
+        {"ok": True, "patch_text": "bad-diff", "error": None},
+        {"ok": True, "patch_text": "good-diff", "error": None},
+    ]
+    git_ws = MagicMock()
+    git_ws.snapshot_live_state.return_value = "abc123"
+    git_ws.create_worktree.return_value = (True, "/fake/wt")
+    git_ws.apply_patch.side_effect = [(False, "hunk failed"), (True, "applied")]
+    git_ws.deploy_target_files.return_value = (True, "sha")
+
+    orch, telegram, _, self_test, _, _, _ = make_orchestrator(code_gen_service=code_gen, git_workspace_service=git_ws)
+    orch._run_pipeline("sd-test-1")
+
+    assert code_gen.generate_patch.call_count == 2
+    # zweiter Aufruf bekam den echten Fehler als Reparatur-Hinweis
+    assert git_ws.apply_patch.call_count == 2
+    second_call_kwargs = code_gen.generate_patch.call_args_list[1].kwargs
+    assert second_call_kwargs.get("prior_error") == "hunk failed"
+    entry = self_optimize.get_suggestion_by_id("sd-test-1")
+    assert entry["status"] == "awaiting_approval"
+
+
+def test_apply_failure_twice_marks_codegen_failed():
+    make_suggestion()
+    code_gen = MagicMock()
+    code_gen.generate_patch.return_value = {"ok": True, "patch_text": "diff", "error": None}
+    git_ws = MagicMock()
+    git_ws.snapshot_live_state.return_value = "abc123"
+    git_ws.create_worktree.return_value = (True, "/fake/wt")
+    git_ws.apply_patch.return_value = (False, "always broken")
+
+    orch, telegram, _, self_test, _, _, _ = make_orchestrator(code_gen_service=code_gen, git_workspace_service=git_ws)
+    orch._run_pipeline("sd-test-1")
+
+    entry = self_optimize.get_suggestion_by_id("sd-test-1")
+    assert entry["status"] == "codegen_failed"
+    git_ws.discard_worktree.assert_called_once()
+
+
+def test_test_failure_marks_test_failed():
+    make_suggestion()
+    self_test = MagicMock()
+    self_test.run_all.return_value = {"overall_pass": False, "backend_pytest": {"passed": 3, "total": 5}}
+    orch, telegram, _, _, git_ws, _, _ = make_orchestrator(self_test_service=self_test)
+
+    orch._run_pipeline("sd-test-1")
+
+    entry = self_optimize.get_suggestion_by_id("sd-test-1")
+    assert entry["status"] == "test_failed"
+    assert entry["test"]["overall_pass"] is False
+    git_ws.discard_worktree.assert_called_once()
+    telegram.send_approval_request.assert_not_called()
+
+
+def test_telegram_unreachable_reverts_to_proposed():
+    make_suggestion()
+    telegram = MagicMock()
+    telegram.send_approval_request.return_value = None
+    orch, _, _, _, git_ws, broadcast, _ = make_orchestrator(telegram_service=telegram)
+
+    orch._run_pipeline("sd-test-1")
+
+    entry = self_optimize.get_suggestion_by_id("sd-test-1")
+    assert entry["status"] == "proposed"
+    git_ws.discard_worktree.assert_called_once()
+
+
+def test_canary_mode_auto_approves_and_deploys_without_telegram():
+    make_suggestion(target_files=["backend/services/_selfdev_canary.py"])
+    orch, telegram, _, _, git_ws, broadcast, restart = make_orchestrator()
+    orch.canary_mode = True
+    orch.canary_target_file = "backend/services/_selfdev_canary.py"
+
+    orch._run_pipeline("sd-test-1")
+
+    entry = self_optimize.get_suggestion_by_id("sd-test-1")
+    assert entry["status"] == "deployed"
+    assert entry["deploy"]["auto_approved"] is True
+    telegram.send_approval_request.assert_not_called()
+    telegram.send_message_sync.assert_not_called()  # auto-approved: keine Telegram-Bestätigung nötig
+    restart.assert_called_once()
+
+
+def test_canary_mode_does_not_auto_approve_real_suggestions():
+    make_suggestion(target_files=["backend/services/model_router.py"])  # NICHT die Kanarienvogel-Datei
+    orch, telegram, _, _, _, _, restart = make_orchestrator()
+    orch.canary_mode = True
+    orch.canary_target_file = "backend/services/_selfdev_canary.py"
+
+    orch._run_pipeline("sd-test-1")
+
+    entry = self_optimize.get_suggestion_by_id("sd-test-1")
+    assert entry["status"] == "awaiting_approval"  # normaler Telegram-Weg, kein Auto-Approve
+    restart.assert_not_called()
+
+
+# ----------------------------------------------------------------------
+# Genehmigung / Ablehnung
+# ----------------------------------------------------------------------
+def test_handle_decision_approve_deploys_and_restarts():
+    make_suggestion(status="awaiting_approval", approval={"telegram_message_id": "msg-1", "expires_at": None})
+    orch, telegram, _, _, git_ws, broadcast, restart = make_orchestrator()
+
+    orch.handle_decision("sd-test-1", "approve")
+
+    entry = self_optimize.get_suggestion_by_id("sd-test-1")
+    assert entry["status"] == "deployed"
+    assert entry["deploy"]["commit_sha"] == "deadbeef01234567"
+    telegram.clear_approval_buttons.assert_called_once_with("msg-1")
+    telegram.send_message_sync.assert_called_once()
+    restart.assert_called_once()
+
+
+def test_handle_decision_reject_discards_and_rolls_back():
+    make_suggestion(status="awaiting_approval", approval={"telegram_message_id": "msg-1", "expires_at": None})
+    orch, telegram, _, _, git_ws, broadcast, restart = make_orchestrator()
+
+    orch.handle_decision("sd-test-1", "reject")
+
+    entry = self_optimize.get_suggestion_by_id("sd-test-1")
+    assert entry["status"] == "rolled_back"
+    git_ws.discard_worktree.assert_called_once_with("sd-test-1")
+    restart.assert_not_called()
+    assert "Abgelehnt" in telegram.send_message_sync.call_args[0][0]
+
+
+def test_handle_decision_is_idempotent_second_call_noop():
+    make_suggestion(status="awaiting_approval", approval={"telegram_message_id": "msg-1", "expires_at": None})
+    orch, telegram, _, _, git_ws, _, restart = make_orchestrator()
+
+    orch.handle_decision("sd-test-1", "approve")
+    assert restart.call_count == 1
+
+    orch.handle_decision("sd-test-1", "approve")  # z.B. doppelt zugestelltes Telegram-Update
+    assert restart.call_count == 1  # kein zweites Deploy
+
+
+def test_handle_decision_ignores_unknown_suggestion():
+    orch, telegram, *_ = make_orchestrator()
+    orch.handle_decision("does-not-exist", "approve")  # darf nicht crashen
+    telegram.clear_approval_buttons.assert_not_called()
+
+
+def test_handle_telegram_update_wires_callback_to_decision():
+    make_suggestion(status="awaiting_approval", approval={"telegram_message_id": "msg-1", "expires_at": None})
+    orch, telegram, _, _, git_ws, _, restart = make_orchestrator()
+    telegram.parse_approval_callback.return_value = ("approve", "sd-test-1", "cbq-1", "msg-1")
+
+    orch.handle_telegram_update({"callback_query": {"data": "sd:approve:sd-test-1"}})
+
+    telegram.answer_callback_query.assert_called_once_with("cbq-1")
+    restart.assert_called_once()
+
+
+def test_handle_telegram_update_ignores_non_callback():
+    orch, telegram, *_ = make_orchestrator()
+    telegram.parse_approval_callback.return_value = None
+    orch.handle_telegram_update({"message": {"text": "hallo"}})
+    telegram.answer_callback_query.assert_not_called()
+
+
+# ----------------------------------------------------------------------
+# Timeout-Sweep
+# ----------------------------------------------------------------------
+def test_expire_stale_approvals_expires_only_past_deadline():
+    past = (datetime.now(timezone.utc) - timedelta(hours=1)).isoformat()
+    future = (datetime.now(timezone.utc) + timedelta(hours=1)).isoformat()
+    make_suggestion(id="sd-old", status="awaiting_approval", approval={"expires_at": past})
+    make_suggestion(id="sd-fresh", status="awaiting_approval", approval={"expires_at": future})
+
+    orch, _, _, _, git_ws, _, _ = make_orchestrator()
+    expired_count = orch.expire_stale_approvals()
+
+    assert expired_count == 1
+    assert self_optimize.get_suggestion_by_id("sd-old")["status"] == "expired"
+    assert self_optimize.get_suggestion_by_id("sd-fresh")["status"] == "awaiting_approval"
+    git_ws.discard_worktree.assert_called_once_with("sd-old")
+
+
+# ----------------------------------------------------------------------
+# Crash-Recovery
+# ----------------------------------------------------------------------
+def test_recovery_discards_worktree_for_unsafe_statuses_on_construction():
+    make_suggestion(id="sd-stuck", status="testing")
+    make_suggestion(id="sd-fine", status="awaiting_approval", approval={"expires_at": None})
+
+    orch, _, _, _, git_ws, _, _ = make_orchestrator()  # Konstruktor ruft _recover_on_startup()
+
+    assert self_optimize.get_suggestion_by_id("sd-stuck")["status"] == "discarded_after_crash"
+    assert self_optimize.get_suggestion_by_id("sd-fine")["status"] == "awaiting_approval"  # unangetastet
+    git_ws.discard_worktree.assert_called_once_with("sd-stuck")
+
+
+# ----------------------------------------------------------------------
+# Threading-Wrapper (dünner Smoke-Test — die eigentliche Logik ist oben
+# über _run_pipeline synchron/deterministisch getestet)
+# ----------------------------------------------------------------------
+def test_advance_to_proof_runs_in_background_and_completes():
+    make_suggestion()
+    orch, telegram, *_ = make_orchestrator()
+
+    orch.advance_to_proof("sd-test-1")
+    for _ in range(50):
+        if self_optimize.get_suggestion_by_id("sd-test-1")["status"] != "proposed":
+            break
+        time.sleep(0.05)
+
+    assert self_optimize.get_suggestion_by_id("sd-test-1")["status"] == "awaiting_approval"

@@ -161,6 +161,37 @@ def test_generate_structured_suggestion_strips_markdown_fence():
     assert entry is not None
 
 
+def test_get_and_update_suggestion_by_id():
+    self_optimize.log_interaction("a", "b")
+    router = MagicMock()
+    router.ask.return_value = {"text": (
+        '{"description": "x", "rationale": "y", '
+        '"target_files": ["backend/services/model_router.py"], "category": "bugfix"}'
+    )}
+    entry = self_optimize.generate_structured_suggestion(router)
+
+    fetched = self_optimize.get_suggestion_by_id(entry["id"])
+    assert fetched["status"] == "proposed"
+
+    ok = self_optimize.update_suggestion(entry["id"], status="testing")
+    assert ok is True
+    assert self_optimize.get_suggestion_by_id(entry["id"])["status"] == "testing"
+
+    assert self_optimize.update_suggestion("does-not-exist", status="x") is False
+
+
+def test_list_suggestions_by_status():
+    self_optimize.log_interaction("a", "b")
+    router = MagicMock()
+    router.ask.return_value = {"text": (
+        '{"description": "x", "rationale": "y", '
+        '"target_files": ["backend/services/model_router.py"], "category": "bugfix"}'
+    )}
+    entry = self_optimize.generate_structured_suggestion(router)
+    assert [e["id"] for e in self_optimize.list_suggestions_by_status("proposed")] == [entry["id"]]
+    assert self_optimize.list_suggestions_by_status("deployed") == []
+
+
 def test_get_pending_suggestion_and_mark_mentioned():
     self_optimize.log_interaction("a", "b", source="fallback")
     self_optimize.run_nightly_analysis(None)

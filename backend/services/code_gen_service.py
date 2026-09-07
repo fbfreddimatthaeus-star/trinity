@@ -56,12 +56,17 @@ class CodeGenService:
     def __init__(self, model_router):
         self.router = model_router
 
-    def generate_patch(self, suggestion: dict, prior_error: str | None = None) -> dict:
+    def generate_patch(self, suggestion: dict, prior_error: str | None = None, base_dir: Path | None = None) -> dict:
         """
         `suggestion` braucht: description, rationale, target_files (Liste
         mit GENAU einem Pfad, v1-Scope — siehe self_optimize.py Denylist).
         `prior_error`: die echte git-apply-Fehlermeldung eines vorherigen
         Versuchs (Reparatur-Runde) — None beim ersten Versuch.
+        `base_dir`: wo die Zieldatei GELESEN wird — im produktiven Ablauf
+        immer der Worktree-Pfad (siehe self_dev_orchestrator.py), damit
+        garantiert genau der Snapshot-Stand gelesen wird, der auch getestet
+        wird (nicht der Live-Baum, der sich zwischenzeitlich ändern
+        könnte). Default PROJECT_ROOT nur für Standalone-Aufrufe/Tests.
 
         Gibt {'ok': bool, 'patch_text': str|None, 'error': str|None}
         zurück. 'ok' bedeutet nur "sieht oberflächlich wie ein Diff aus"
@@ -74,9 +79,10 @@ class CodeGenService:
         if len(target_files) != 1:
             return {"ok": False, "patch_text": None, "error": "genau 1 Zieldatei erwartet (v1-Scope)"}
         target_file = target_files[0]
+        base = base_dir if base_dir is not None else PROJECT_ROOT
 
         try:
-            current_content = (PROJECT_ROOT / target_file).read_text(encoding="utf-8")
+            current_content = (base / target_file).read_text(encoding="utf-8")
         except OSError as exc:
             return {"ok": False, "patch_text": None, "error": f"Zieldatei nicht lesbar: {exc}"}
 

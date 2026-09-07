@@ -309,6 +309,44 @@ def mark_suggestion_mentioned(suggestion: dict[str, Any]) -> None:
         logger.warning("Konnte optimize_queue.json nicht aktualisieren: %s", exc)
 
 
+# ----------------------------------------------------------------------
+# Queue-Verwaltung nach `id` — für self_dev_orchestrator.py (Block 5).
+# self_optimize.py bleibt der einzige Besitzer der Queue-Datei; der
+# Orchestrator liest/schreibt nie direkt in optimize_queue.json.
+# ----------------------------------------------------------------------
+def get_suggestion_by_id(suggestion_id: str) -> dict[str, Any] | None:
+    for entry in _read_optimize_queue():
+        if entry.get("id") == suggestion_id:
+            return entry
+    return None
+
+
+def update_suggestion(suggestion_id: str, **fields: Any) -> bool:
+    """Flaches Update (dict.update) auf genau einen Queue-Eintrag, per id.
+    Gibt False zurück (ohne Absturz, Regel 5), wenn die id nicht existiert
+    oder das Schreiben fehlschlägt."""
+    queue = _read_optimize_queue()
+    found = False
+    for entry in queue:
+        if entry.get("id") == suggestion_id:
+            entry.update(fields)
+            found = True
+            break
+    if not found:
+        return False
+    try:
+        OPTIMIZE_QUEUE_PATH.parent.mkdir(parents=True, exist_ok=True)
+        OPTIMIZE_QUEUE_PATH.write_text(json.dumps(queue, ensure_ascii=False, indent=2), encoding="utf-8")
+        return True
+    except OSError as exc:
+        logger.warning("Konnte Vorschlag %s nicht aktualisieren: %s", suggestion_id, exc)
+        return False
+
+
+def list_suggestions_by_status(*statuses: str) -> list[dict[str, Any]]:
+    return [e for e in _read_optimize_queue() if e.get("status") in statuses]
+
+
 def run_nightly_analysis(model_router=None) -> str | None:
     """
     Analysiert die Interaktionen der letzten 24h. Mit `model_router`: echte
