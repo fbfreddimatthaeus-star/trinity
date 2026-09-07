@@ -1,119 +1,158 @@
 <!DOCTYPE html>
 <html lang="de">
 <head>
-  <meta charset="UTF-8" />
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https: http:; media-src 'self' file: https: http:; connect-src ws://localhost:8765;" />
-  <title>TRINITY</title>
-  <link rel="stylesheet" href="styles.css" />
+<meta charset="UTF-8" />
+<title>Trinity</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body {
+    width: 100%; height: 100%;
+    background: transparent;
+    overflow: hidden;
+    -webkit-app-region: drag;
+    font-family: "Rajdhani", "Segoe UI", sans-serif;
+  }
+  #panel {
+    width: 100%; height: 100%;
+    background: rgba(5, 10, 14, 0.92);
+    border: 1px solid rgba(0, 212, 255, 0.35);
+    border-radius: 12px;
+    display: flex;
+    flex-direction: column;
+    color: #00d4ff;
+    overflow: hidden;
+  }
+  #hud-top {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 14px;
+    padding: 20px 0 12px;
+    flex-shrink: 0;
+  }
+  #state-label {
+    font-family: "Orbitron", "Segoe UI", sans-serif;
+    letter-spacing: 3px;
+    font-size: 13px;
+    text-transform: uppercase;
+    opacity: 0.85;
+  }
+  #waveform {
+    width: 320px;
+    height: 70px;
+    -webkit-app-region: no-drag;
+  }
+  #conn {
+    position: absolute;
+    top: 10px; right: 14px;
+    font-size: 10px;
+    letter-spacing: 1px;
+    opacity: 0.6;
+  }
+  #conn.connected { color: #00d4ff; }
+  #builder-link {
+    position: absolute;
+    top: 10px; left: 14px;
+    -webkit-app-region: no-drag;
+    font-size: 10px;
+    letter-spacing: 1px;
+    color: #00d4ff;
+    opacity: 0.6;
+    background: none;
+    border: none;
+    cursor: pointer;
+    padding: 0;
+    font-family: inherit;
+  }
+  #builder-link:hover { opacity: 1; }
+  #conn.disconnected { color: #ff4d4d; }
+
+  /* Verlauf — zeigt gesprochene UND getippte Nachrichten gleich an */
+  #transcript {
+    flex: 1 1 auto;
+    overflow-y: auto;
+    -webkit-app-region: no-drag;
+    padding: 4px 18px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+  #transcript::-webkit-scrollbar { width: 6px; }
+  #transcript::-webkit-scrollbar-thumb { background: rgba(0, 212, 255, 0.25); border-radius: 3px; }
+
+  .msg {
+    max-width: 88%;
+    padding: 8px 12px;
+    border-radius: 10px;
+    font-size: 13px;
+    line-height: 1.4;
+    word-wrap: break-word;
+  }
+  .msg.user {
+    align-self: flex-end;
+    background: rgba(0, 212, 255, 0.14);
+    border: 1px solid rgba(0, 212, 255, 0.3);
+    color: #cdf4ff;
+  }
+  .msg.trinity {
+    align-self: flex-start;
+    background: rgba(255, 255, 255, 0.06);
+    border: 1px solid rgba(255, 255, 255, 0.12);
+    color: #f5fdff;
+  }
+
+  /* Texteingabe — Alternative zur Sprache, wird genau wie Gesprochenes
+     verarbeitet (WS type:'text', siehe backend/main.py handle_ws_message) */
+  #input-row {
+    flex-shrink: 0;
+    display: flex;
+    gap: 8px;
+    padding: 12px 16px 16px;
+    -webkit-app-region: no-drag;
+  }
+  #text-input {
+    flex: 1;
+    background: rgba(255, 255, 255, 0.05);
+    border: 1px solid rgba(0, 212, 255, 0.3);
+    border-radius: 8px;
+    color: #e8fbff;
+    font-family: inherit;
+    font-size: 13px;
+    padding: 9px 12px;
+    outline: none;
+  }
+  #text-input:focus { border-color: #00d4ff; }
+  #text-input::placeholder { color: rgba(232, 251, 255, 0.35); }
+  #send-btn {
+    background: rgba(0, 212, 255, 0.14);
+    border: 1px solid rgba(0, 212, 255, 0.4);
+    border-radius: 8px;
+    color: #00d4ff;
+    font-family: inherit;
+    font-size: 13px;
+    letter-spacing: 1px;
+    padding: 9px 16px;
+    cursor: pointer;
+  }
+  #send-btn:hover { background: rgba(0, 212, 255, 0.25); }
+</style>
 </head>
 <body>
-  <div id="app-root">
-
-    <!-- ============================= VOICE MODE ============================= -->
-    <div id="mode-voice" class="mode active">
-      <div id="voice-wordmark">T.R.I.N.I.T.Y</div>
-      <div id="voice-clock">--:--</div>
-
-      <div id="voice-stage">
-        <canvas id="waveform"></canvas>
-        <div id="status-text">STANDBY</div>
-      </div>
-
-      <div id="status-dots">
-        <div class="status-dot-row" id="dot-online"><span class="dot"></span>ONLINE</div>
-        <div class="status-dot-row" id="dot-obsidian"><span class="dot"></span>OBSIDIAN</div>
-        <div class="status-dot-row" id="dot-llm"><span class="dot"></span>LLM</div>
-      </div>
-
-      <button id="btn-to-builder" class="ghost-btn corner-btn corner-btn-left">BUILDER MODE →</button>
-      <button id="btn-open-overlay" class="ghost-btn corner-btn corner-btn-left-2 hidden">INFO PANEL</button>
-
-      <!-- Info-Panel und Projektion teilen sich dieses rechte Overlay,
-           gegenseitig exklusiv (siehe app.js openInfoPanel()/openProjection()). -->
-      <div id="voice-overlay">
-        <span class="corner-bracket corner-tl-h"></span><span class="corner-bracket corner-tl-v"></span>
-        <span class="corner-bracket corner-bl-h"></span><span class="corner-bracket corner-bl-v"></span>
-
-        <div id="info-panel-content" class="overlay-content">
-          <div class="overlay-header">
-            <div id="panel-title" class="overlay-title"></div>
-          </div>
-          <div id="panel-fields"></div>
-          <div id="panel-chart" class="hidden">
-            <div class="chart-label">TOKEN-VERBRAUCH / 7 TAGE</div>
-            <div id="panel-chart-bars" class="chart-bars"></div>
-          </div>
-          <div class="overlay-footer">
-            <button id="btn-close-panel" class="ghost-btn">SCHLIESSEN</button>
-          </div>
-        </div>
-
-        <div id="projection-content" class="overlay-content">
-          <div class="overlay-header">
-            <div class="overlay-title">PROJEKTION</div>
-            <div id="projection-status-text" class="overlay-subtitle"></div>
-          </div>
-          <div id="projection-body">
-            <!-- Sicherheit: nodeintegration/contextIsolation der Guest-Seite
-                 getrennt von Trinitys eigenem Renderer konfiguriert — kein
-                 Zugriff auf Trinity-Interna aus der projizierten Seite heraus. -->
-            <webview
-              id="projection-webview"
-              class="projection-media hidden"
-              webpreferences="contextIsolation=yes, nodeIntegration=no"
-              allowpopups="false"
-            ></webview>
-            <img id="projection-image" class="projection-media hidden" alt="Projiziertes Bild" />
-            <video id="projection-video" class="projection-media hidden" controls></video>
-            <div id="projection-empty">Kein Inhalt projiziert.<br />Sag z.B. "Zeig mir &lt;URL&gt;".</div>
-          </div>
-        </div>
-      </div>
+  <div id="panel">
+    <div id="conn" class="disconnected">VERBINDE...</div>
+    <button id="builder-link" title="TrinityOS Builder öffnen (3D-Service-Graph)">3D BUILDER</button>
+    <div id="hud-top">
+      <div id="state-label">IDLE</div>
+      <canvas id="waveform" width="320" height="70"></canvas>
     </div>
-
-    <!-- ============================ BUILDER MODE ============================ -->
-    <div id="mode-builder" class="mode">
-      <div id="builder-topbar">
-        <div class="overlay-title">T.R.I.N.I.T.Y — BUILDER</div>
-        <div id="builder-search-wrap">
-          <span class="search-dot"></span>
-          <input id="builder-search" type="text" placeholder="Nodes suchen…" autocomplete="off" />
-        </div>
-        <button id="btn-to-voice" class="ghost-btn">← VOICE MODE</button>
-      </div>
-
-      <div id="builder-body">
-        <div id="builder-library"></div>
-
-        <div id="builder-canvas-wrap">
-          <div id="builder-disconnected">Nicht verbunden — Backend nicht erreichbar.</div>
-          <div id="builder-canvas">
-            <canvas id="builder-3d-canvas"></canvas>
-            <div id="builder-3d-labels"></div>
-          </div>
-          <div id="builder-legend"></div>
-        </div>
-
-        <div id="builder-inspector">
-          <span class="corner-bracket corner-tl-h"></span><span class="corner-bracket corner-tl-v"></span>
-          <div id="inspector-empty">NODE AUSWÄHLEN</div>
-          <div id="inspector-content" class="hidden"></div>
-        </div>
-      </div>
-
-      <div id="builder-statusbar">
-        <div id="builder-stats"></div>
-      </div>
+    <div id="transcript"></div>
+    <div id="input-row">
+      <input id="text-input" type="text" placeholder="Nachricht an Trinity…" autocomplete="off" />
+      <button id="send-btn">Senden</button>
     </div>
-
-    <!-- ================================ TOASTS ================================ -->
-    <div id="toast-stack"></div>
-
-    <!-- ============================ MODE-TRANSITION ============================ -->
-    <div id="mode-flash"></div>
-    <div id="scanlines"></div>
   </div>
-  <script src="./builder3d.bundle.js"></script>
+  <script src="waveform.js"></script>
   <script src="app.js"></script>
 </body>
 </html>
