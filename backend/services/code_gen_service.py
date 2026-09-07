@@ -111,6 +111,7 @@ class CodeGenService:
         raw = (result.get("text") or "").strip()
         cleaned = self._extract_diff(raw)
         cleaned = self._strip_leaked_line_numbers(cleaned)
+        cleaned = self._fix_hunk_header_counts(cleaned)
         if not self._looks_like_diff(cleaned):
             return {"ok": False, "patch_text": None, "error": "Antwort sieht nicht wie ein Unified-Diff aus"}
         # `git apply` lehnt einen Patch ohne abschließenden Zeilenumbruch als
@@ -157,6 +158,51 @@ class CodeGenService:
             else:
                 cleaned_lines.append(line)
         return "\n".join(cleaned_lines)
+
+    @staticmethod
+    def _fix_hunk_header_counts(text: str) -> str:
+        """
+        Real häufigster Fehlschlag-Grund (siehe STATUS.md Block-5-
+        Kanarienvogel-Zyklen): das Modell zählt die alt/neu-Zeilenanzahl im
+        Hunk-Header ('@@ -altStart,altAnzahl +neuStart,neuAnzahl @@') trotz
+        expliziter Anweisung ("zähle nach dem Schreiben nach") gelegentlich
+        falsch — ein reiner Arithmetik-Fehler, den Python zuverlässiger
+        macht als ein 14B-Modell. Die Start-Positionen (altStart/neuStart)
+        werden unangetastet gelassen (git apply verträgt kleine Abweichungen
+        dort per Kontext-Matching), nur altAnzahl/neuAnzahl werden aus den
+        TATSÄCHLICHEN Zeilen des Hunks neu berechnet und die Header-Zeile
+        bei Abweichung ersetzt.
+        """
+        hunk_header_re = re.compile(r"^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@(.*)$")
+        lines = text.split("\n")
+        result_lines: list[str] = []
+        i = 0
+        while i < len(lines):
+            match = hunk_header_re.match(lines[i])
+            if not match:
+                result_lines.append(lines[i])
+                i += 1
+                continue
+
+            old_start, _old_count, new_start, _new_count, trailer = match.groups()
+            body_start = i + 1
+            j = body_start
+            old_count = new_count = 0
+            while j < len(lines) and (lines[j][:1] in (" ", "+", "-") or lines[j].startswith("\\")):
+                if lines[j].startswith("\\"):
+                    j += 1
+                    continue
+                marker = lines[j][0]
+                if marker in (" ", "-"):
+                    old_count += 1
+                if marker in (" ", "+"):
+                    new_count += 1
+                j += 1
+
+            result_lines.append(f"@@ -{old_start},{old_count} +{new_start},{new_count} @@{trailer}")
+            result_lines.extend(lines[body_start:j])
+            i = j
+        return "\n".join(result_lines)
 
     @staticmethod
     def _looks_like_diff(text: str) -> bool:

@@ -81,6 +81,28 @@ def test_generate_patch_strips_leaked_line_number_prefix(target_file):
     assert "+    return 2" in result["patch_text"]
 
 
+def test_generate_patch_fixes_wrong_hunk_header_counts(target_file):
+    """Realer Bug, bei echten Kanarienvogel-Zyklen gefunden: das Modell
+    zählt die alt/neu-Zeilenanzahl im Hunk-Header trotz Anweisung
+    gelegentlich falsch (z.B. '@@ -1,7 +1,7 @@' obwohl der Hunk nur 5
+    Zeilen enthält) — git lehnt das als korrupten Patch ab. Die Anzahl
+    wird jetzt aus den tatsächlichen Hunk-Zeilen neu berechnet."""
+    router = MagicMock()
+    wrong_header_diff = (
+        "--- a/backend/services/foo.py\n"
+        "+++ b/backend/services/foo.py\n"
+        "@@ -1,7 +1,7 @@\n"
+        " def foo():\n"
+        "-    return 1\n"
+        "+    return 2\n"
+    )
+    router.ask.return_value = {"text": wrong_header_diff}
+    svc = CodeGenService(router)
+    result = svc.generate_patch(make_suggestion())
+    assert result["ok"] is True
+    assert "@@ -1,2 +1,2 @@" in result["patch_text"]  # 1 Kontext + 1 Aenderung = 2, nicht 7
+
+
 def test_generate_patch_leaves_file_headers_and_hunk_header_untouched(target_file):
     """Die '---'/'+++'-Datei-Header und '@@'-Hunk-Header dürfen nie von der
     Leak-Bereinigung angefasst werden, auch wenn sie zufällig wie das
