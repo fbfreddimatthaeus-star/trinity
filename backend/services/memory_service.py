@@ -52,6 +52,11 @@ class MemoryService:
                 self.vault_path,
             )
 
+        # Zieldatei Block 2 (KERN): "Neue Fakten landen automatisch" — von
+        # ProactiveAgent konsumiert (ein Satz, einmalig), siehe
+        # maybe_extract_fact() weiter unten.
+        self.pending_fact_notice: str | None = None
+
     # ------------------------------------------------------------------
     def _read(self, rel_path: str) -> str:
         if self.vault_path is None:
@@ -86,6 +91,109 @@ class MemoryService:
         existing = self._read(self.facts_file)
         new_content = (existing.rstrip() + f"\n- {fact}\n") if existing.strip() else f"# Fakten\n\n- {fact}\n"
         self._write(self.facts_file, new_content)
+
+    def maybe_extract_fact(self, user_text: str, model_router=None) -> str | None:
+        """
+        Automatische Fakt-Extraktion (Zieldatei Block 2, KERN) — getrennt vom
+        expliziten "merke dir"-Pfad (orchestrator.handle_remember(), Keyword-
+        basiert, deterministisch). Hier klassifiziert ein LLM-Call, ob die
+        NUTZER-Nachricht (Trinitys eigene Antworten sind keine Fakten über
+        den Nutzer) eine dauerhaft merkenswerte, neue Tatsache enthält.
+        Bewusst konservativ: die Fakten-Datei ist laut CLAUDE.md "nie
+        komprimiert" (wächst nur, wird nie zusammengefasst) — sie soll
+        deshalb nicht mit Nebensächlichkeiten zugemüllt werden. Bekannte
+        Fakten werden im Prompt mitgegeben, damit nichts doppelt gespeichert
+        wird. Gibt den gespeicherten Fakt zurück (für die ProactiveAgent-
+        Bestätigung "Neue Fakten extrahiert -> kurze Bestätigung") oder
+        None. Nie ein Absturz (Regel 5) — bei Fehler wird nichts gespeichert.
+
+        Bewusst NICHT Teil des kritischen Antwort-Pfads — der Aufrufer
+        (TrinityCore) startet dies als Hintergrund-Thread, damit ein
+        zusätzlicher LLM-Call hier keine spürbare Verzögerung der eigent-
+        lichen Antwort verursacht.
+        """
+        if model_router is None or not user_text.strip():
+            return None
+        existing = self.facts()
+        prompt = (
+            "Bekannte Fakten über den Nutzer (nichts davon erneut speichern):\n"
+            f"{existing or '(noch keine)'}\n\n"
+            f'Neue Nachricht des Nutzers: "{user_text}"\n\n'
+            "Enthält diese Nachricht eine DAUERHAFT merkenswerte, neue "
+            "Tatsache über den Nutzer (z.B. Name, Beruf, Vorliebe, wichtige "
+            "Entscheidung, Projekt-Detail)? Keine Kleinigkeit, keine Frage, "
+            "keine bereits bekannte Tatsache. Wenn ja: antworte NUR mit dem "
+            "Fakt in einem kurzen, eigenständigen Satz. Wenn nein: antworte "
+            "NUR mit 'NEIN'."
+        )
+        try:
+            result = model_router.ask(
+                "Du entscheidest extrem konservativ, ob etwas dauerhaft merkenswert ist.",
+                [{"role": "user", "content": prompt}],
+                task_type="chat",
+            )
+            answer = result["text"].strip()
+            if not answer or answer.upper().startswith("NEIN") or len(answer) > 200:
+                return None
+            self.append_fact(answer)
+            self.pending_fact_notice = answer
+            logger.info("Automatisch neuen Fakt gespeichert: %s", answer)
+            return answer
+        except Exception as exc:  # noqa: BLE001 — Regel 5: nie crashen
+            logger.warning("Automatische Fakt-Extraktion fehlgeschlagen: %s", exc)
+            return None
+
+    def _select_relevant_facts(self, facts_text: str, current_message: str, model_router) -> str:
+        """
+        Zieldatei Block 2 (GATE) "Kontext-Relevanz — Trinity entscheidet
+        selbst was wichtig ist": bei vielen gesammelten Fakten wählt ein
+        LLM-Call nur die für die AKTUELLE Nachricht relevanten aus, statt
+        immer alle einzuspeisen. Das ist bewusst eine AUSWAHL, kein
+        Umformulieren/Zusammenfassen einzelner Fakten — CLAUDE.md "nie
+        komprimiert" bezieht sich auf den Wortlaut der Fakten selbst, nicht
+        darauf, dass jeder Fakt bei jeder einzelnen Nachricht zwingend
+        mitgeschickt werden muss. Bei wenigen Fakten (<=5 Zeilen), fehlendem
+        Router oder jedem Fehler: alle Fakten unverändert zurückgeben (Regel
+        5 — nie crashen, nie stillschweigend Fakten verlieren; im Zweifel
+        lieber zu viel Kontext als einen relevanten Fakt zu verpassen).
+        """
+        if not facts_text or not current_message or model_router is None:
+            return facts_text
+        lines = facts_text.splitlines()
+        fact_lines = [l for l in lines if l.strip().startswith("-")]
+        if len(fact_lines) <= 5:
+            return facts_text
+
+        numbered = "\n".join(f"{i + 1}. {l.lstrip('- ').strip()}" for i, l in enumerate(fact_lines))
+        prompt = (
+            f"Bekannte Fakten (nummeriert):\n{numbered}\n\n"
+            f'Aktuelle Nachricht: "{current_message}"\n\n'
+            "Welche dieser Fakten sind für eine gute Antwort auf die aktuelle "
+            'Nachricht relevant? Antworte NUR mit den Nummern, kommagetrennt '
+            '(z.B. "2,5"). Wenn keiner relevant ist, antworte "keine". Im '
+            "Zweifel lieber eine Nummer zu viel als zu wenig angeben."
+        )
+        try:
+            result = model_router.ask(
+                "Du wählst relevante Fakten aus einer Liste aus. Antworte extrem knapp.",
+                [{"role": "user", "content": prompt}],
+                task_type="chat",
+            )
+            raw = result["text"].strip().lower()
+            digits = [int(n) for n in re.findall(r"\d+", raw)]
+            if not digits:
+                # Weder Zahlen noch verwertbar geparst ("keine" ODER
+                # unerwartete Antwort) -> sicherheitshalber alle behalten,
+                # außer es ist eindeutig "keine".
+                return "" if "keine" in raw else facts_text
+            selected = [fact_lines[i - 1] for i in sorted(set(digits)) if 1 <= i <= len(fact_lines)]
+            if not selected:
+                return facts_text
+            header_lines = [l for l in lines if not l.strip().startswith("-")]
+            return "\n".join(l for l in (header_lines + selected) if l.strip())
+        except Exception as exc:  # noqa: BLE001 — Regel 5: nie crashen, alle Fakten behalten
+            logger.warning("Kontext-Relevanz-Filter fehlgeschlagen, nutze alle Fakten: %s", exc)
+            return facts_text
 
     # ------------------------------------------------------------------
     def _heute_path(self) -> str:
@@ -187,29 +295,53 @@ class MemoryService:
         return True
 
     # ------------------------------------------------------------------
-    def get_context(self) -> dict:
+    def get_context(self, current_message: str = "", model_router=None) -> dict:
         identity = self.identity()
-        facts = self.facts()
+        raw_facts = self.facts()
+        # GATE "Kontext-Relevanz" — best-effort Auswahl, siehe
+        # _select_relevant_facts(). identity.md ist davon nie betroffen.
+        facts = self._select_relevant_facts(raw_facts, current_message, model_router)
         content = self._ensure_today()
         summary, messages = self._parse_heute(content)
         active = messages[-8:]
 
-        parts = [
-            f"[IDENTITÄT]\n{identity}" if identity else "",
-            f"[FAKTEN]\n{facts}" if facts else "",
-            f"[SESSION]\n{summary}" if summary else "",
-        ]
-        for m in active:
-            label = "Nutzer" if m["role"] == "user" else "Trinity"
-            parts.append(f"{label}: {m['text']}")
+        def _build(active_subset: list[dict]) -> str:
+            parts = [
+                f"[IDENTITÄT]\n{identity}" if identity else "",
+                f"[FAKTEN]\n{facts}" if facts else "",
+                f"[SESSION]\n{summary}" if summary else "",
+            ]
+            for m in active_subset:
+                label = "Nutzer" if m["role"] == "user" else "Trinity"
+                parts.append(f"{label}: {m['text']}")
+            return "\n\n".join(p for p in parts if p)
 
-        combined = "\n\n".join(p for p in parts if p)
+        combined = _build(active)
         estimated_tokens = _estimate_tokens(combined)
+
+        # Hartes Budget (Zieldatei Block 2, KERN: "Kontext-Aufbau <1500
+        # Tokens"). identity.md + Fakten werden NIE angetastet (CLAUDE.md
+        # "nie komprimiert") — bei Überschreitung werden zuerst die
+        # ältesten aktiven Nachrichten gekürzt, notfalls bis leer, statt nur
+        # zu warnen und trotzdem alles zu schicken.
+        original_active_count = len(active)
+        while estimated_tokens > self.token_budget and active:
+            active = active[1:]
+            combined = _build(active)
+            estimated_tokens = _estimate_tokens(combined)
+
         if estimated_tokens > self.token_budget:
             logger.warning(
-                "MemoryService.get_context() über Budget: ~%d Tokens (Ziel: %d)",
+                "MemoryService.get_context() über Budget selbst ohne aktive Nachrichten: "
+                "~%d Tokens (Ziel: %d) — identity.md/Fakten sind zu groß geworden",
                 estimated_tokens,
                 self.token_budget,
+            )
+        elif len(active) < original_active_count:
+            logger.info(
+                "Kontext-Budget überschritten — älteste aktive Nachrichten gekürzt (%d von %d behalten)",
+                len(active),
+                original_active_count,
             )
 
         return {

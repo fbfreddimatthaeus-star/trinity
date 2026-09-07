@@ -74,7 +74,7 @@ class TrinityCore:
         self.memory = MemoryService(settings)
         self.windows_agent = WindowsAgentService()
         self.orchestrator = Orchestrator(self.router, self.memory, self.windows_agent)
-        self.proactive_agent = ProactiveAgent(settings, self.budget_guard)
+        self.proactive_agent = ProactiveAgent(settings, self.budget_guard, memory_service=self.memory)
         self.wake_word = WakeWordService(settings, on_wake=self._on_manual_wake)
 
         # TrinityOS Builder (electron/trinity-builder.js) — 3D-Service-Graph,
@@ -150,7 +150,7 @@ class TrinityCore:
     # Turn-Verarbeitung
     # ------------------------------------------------------------------
     def handle_user_text(self, text: str, task_type: str = "chat") -> dict:
-        context = self.memory.get_context()
+        context = self.memory.get_context(current_message=text, model_router=self.router)
         system_prompt = (context["combined"] or SYSTEM_PROMPT_DEFAULT) + VOICE_STYLE_INSTRUCTION
 
         result = self.router.ask(system_prompt, [{"role": "user", "content": text}], task_type=task_type)
@@ -301,6 +301,19 @@ class TrinityCore:
         """
         self.broadcast({"type": "message", "role": "user", "text": text})
         intent = classify_intent(text)
+
+        if intent == "chat":
+            # Zieldatei Block 2 (KERN): automatische Fakt-Extraktion, getrennt
+            # vom expliziten "remember"-Intent. Läuft in einem Hintergrund-
+            # Thread — ein zusätzlicher LLM-Call hier darf die eigentliche
+            # Antwort nicht verzögern (siehe memory_service.maybe_extract_fact
+            # Docstring). Fire-and-forget, kein Ergebnis wird hier gebraucht.
+            threading.Thread(
+                target=self.memory.maybe_extract_fact,
+                args=(text,),
+                kwargs={"model_router": self.router},
+                daemon=True,
+            ).start()
 
         if intent != "chat":
             reply = self._handle_orchestrated_intent(text, intent)

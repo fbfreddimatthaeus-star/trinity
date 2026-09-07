@@ -33,10 +33,10 @@ Verifiziert durch tatsächliches Lesen des aktuellen Codes (nicht aus einer ält
 | Feature | Level | Status | Notiz |
 |---|---|---|---|
 | Obsidian Vault verbunden | KERN | ✅ | Direkter Dateizugriff, `memory_service.py` |
-| Kontext-Aufbau <1500 Tokens | KERN | ⚠️ | Nur Warnung bei Überschreitung, kein hartes Trunkieren |
+| Kontext-Aufbau <1500 Tokens | KERN | ✅ | Hartes Trunkieren ergänzt: bei Überschreitung werden älteste aktive Nachrichten gekürzt (identity.md/Fakten bleiben unangetastet). Real getestet: 8 lange Nachrichten + Budget 100 Tokens → auf 2 gekürzt, 91 Tokens, kein Crash |
 | Session-Komprimierung | KERN | ✅ | Nach 10 Nachrichten, getestet |
-| Fakt-Extraktion "automatisch" | KERN | ⚠️ | Nur über explizites "merke dir"-Keyword — keine automatische Erkennung neuer Fakten aus dem Gespräch |
-| Kontext-Relevanz (Trinity entscheidet) | GATE | ❌ | Nicht gebaut — Kontext ist statisch, nicht dynamisch bewertet |
+| Fakt-Extraktion "automatisch" | KERN | ✅ | Neuer, vom "merke dir"-Pfad getrennter Mechanismus (`MemoryService.maybe_extract_fact()`, läuft als Hintergrund-Thread pro Chat-Turn, verzögert die Antwort nicht). Real gegen Ollama kalibriert: klare Fakten ("Mein Name ist Frederik.", "Ich arbeite als Elektriker.") werden korrekt gespeichert, Small-Talk ("Ich habe gerade Hunger.") korrekt verworfen. `ProactiveAgent` bestätigt neu gemerkte Fakten einmalig ("Kurz notiert: …") |
+| Kontext-Relevanz (Trinity entscheidet) | GATE | ✅ | `MemoryService._select_relevant_facts()` — bei >5 Fakten wählt ein LLM-Call nur die für die aktuelle Nachricht relevanten aus (Auswahl, kein Umformulieren). Real getestet: 7 Fakten, Frage nach dem Beruf → korrekt nur der Berufs-Fakt behalten. Bei Fehler/Timeout: alle Fakten unverändert (nie stillschweigend Kontext verlieren) |
 
 ### Block 3 — Orchestrator & Agenten
 
@@ -78,6 +78,10 @@ Verifiziert durch tatsächliches Lesen des aktuellen Codes (nicht aus einer ält
 - Echte Hardware-Messung (wichtig für künftige Erwartungen): kalter `qwen2.5:14b`-Aufruf ~34s, warmer Aufruf ~3-3,5s Gesamtzeit / ~2,4s bis zum ersten Token (auch mit Streaming) — physikalische Untergrenze auf dieser Hardware mit dem aktuellen 14B-Modell-Stack, nicht durch Two-Stage allein unterschreitbar.
 - **Claude-Key-Verifikation**: weiterhin blockiert — `anthropic.api_key` in `config/settings.json` ist noch der Platzhalter `sk-ant-DEIN-KEY`. Sobald ein echter Key hinterlegt ist, einmal `LLMService.ask()` + `logs/tokens.json`-Eintrag live verifizieren.
 - Restliche Block-1-Punkte (Electron/Tray, WebSocket, Chat-Interface, Keys-aus-Settings, Log-Rotation) waren bereits grün, keine Änderung nötig.
+
+## Phase 2 — Block 2 (Memory): abgeschlossen
+
+Alle drei offenen Punkte real gegen laufendes Ollama getestet (siehe Tabelle oben für Details): hartes Token-Budget, automatische Fakt-Extraktion (getrennt vom expliziten "merke dir"), Kontext-Relevanz-Filter für Fakten. `get_context()` hat jetzt die Signatur `get_context(current_message="", model_router=None)` — beide Parameter optional, alte Aufrufer ohne Argumente funktionieren unverändert (Fallback: keine Relevanz-Filterung, nur harte Truncation).
 
 ## Bekannte Probleme
 
