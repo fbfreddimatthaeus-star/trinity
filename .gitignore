@@ -16,6 +16,11 @@ memory/versions/*
 outputs/*
 !outputs/.gitkeep
 
+# Selbstentwicklungs-Pipeline (Zieldatei Block 5) — Git-Worktrees für
+# Kandidaten-Änderungen, nie Teil des Repos selbst (siehe
+# backend/services/git_workspace_service.py)
+.selfdev/
+
 # Node / Electron
 electron/node_modules/
 electron/dist/
