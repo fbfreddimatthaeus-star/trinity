@@ -500,11 +500,38 @@ class TrinityCore:
             # Snapshot statt bis zu 60s zu warten.
             self.graph_state_active = bool(data.get("active"))
             self._graph_wake.set()
+        elif msg_type == "trigger_self_dev":
+            # Manueller Auslöser für Block 5 (Nutzer-Anweisung 2026-09-07,
+            # "Selbstentwicklung scharf schalten") — identische Pipeline wie
+            # der nächtliche 03:30-Job, nur ohne darauf zu warten. Nicht-
+            # blockierend, siehe trigger_self_dev_cycle().
+            threading.Thread(target=self.trigger_self_dev_cycle, daemon=True).start()
 
     def _handle_text_turn(self, text: str) -> None:
         self._set_state("thinking")
         self.process_turn(text)
         self._set_state("idle" if not self._loop_running else "listening")
+
+    def trigger_self_dev_cycle(self) -> None:
+        """Zieldatei Block 5 — erzeugt (falls die letzten 24h Interaktionen
+        liefern) einen strukturierten Verbesserungsvorschlag und startet die
+        komplette Pipeline bis zur Telegram-Genehmigungsanfrage. Gemeinsame
+        Implementierung für den nächtlichen 03:30-Job UND den manuellen WS-
+        Auslöser (`type: 'trigger_self_dev'`) — beide sollen sich exakt
+        gleich verhalten. Nur wirksam wenn self_dev.enabled (bewusster
+        Opt-in, kein Nebeneffekt eines simplen WS-Aufrufs). Nie ein Absturz
+        (Regel 4/5)."""
+        if not self.self_dev.enabled:
+            logger.info("trigger_self_dev_cycle ignoriert — self_dev.enabled ist false")
+            return
+        try:
+            suggestion = self_optimize.generate_structured_suggestion(model_router=self.router)
+            if suggestion is not None:
+                self.self_dev.advance_to_proof(suggestion["id"])
+            else:
+                logger.info("trigger_self_dev_cycle: kein Vorschlag erzeugt (keine Interaktionen oder LLM ohne konkrete Idee)")
+        except Exception as exc:  # noqa: BLE001 — Regel 4: nie crashen
+            logger.error("Selbstentwicklungs-Vorschlag konnte nicht erzeugt werden: %s", exc)
 
     def run_nightly_optimize_job(self) -> None:
         """APScheduler-Ziel (03:30 täglich). Läuft in einem eigenen Thread,
@@ -515,18 +542,9 @@ class TrinityCore:
         except Exception as exc:  # noqa: BLE001
             logger.error("Nightly-Optimize-Job fehlgeschlagen: %s", exc)
 
-        # Zieldatei Block 5 — nur wenn explizit aktiviert (self_dev.enabled,
-        # Standard false). Ein neuer strukturierter Vorschlag durchläuft
-        # sofort die komplette Pipeline bis zur Telegram-Genehmigungsanfrage
-        # (nicht-blockierend, advance_to_proof() läuft im Hintergrund).
-        if not self.self_dev.enabled:
-            return
-        try:
-            suggestion = self_optimize.generate_structured_suggestion(model_router=self.router)
-            if suggestion is not None:
-                self.self_dev.advance_to_proof(suggestion["id"])
-        except Exception as exc:  # noqa: BLE001 — Regel 4: nie crashen
-            logger.error("Selbstentwicklungs-Vorschlag konnte nicht erzeugt werden: %s", exc)
+        # Zieldatei Block 5 — nicht-blockierend, advance_to_proof() läuft im
+        # Hintergrund (self_dev.enabled-Prüfung sitzt in trigger_self_dev_cycle()).
+        self.trigger_self_dev_cycle()
 
 
 async def _service_status_loop(core: TrinityCore) -> None:
@@ -633,11 +651,15 @@ async def main_async() -> None:
     asyncio.create_task(_graph_state_loop(core))
     asyncio.create_task(_self_dev_expiry_loop(core))
 
-    if core.self_dev.enabled:
-        # Telegram-Polling hat aktuell nur einen Konsumenten (Block-5-
-        # Genehmigungsflow) — kein Grund für einen Hintergrund-Thread,
-        # solange self_dev.enabled=false ist (Standard).
-        core.telegram.start_polling(core.self_dev.handle_telegram_update)
+    # Telegram-Polling startet immer beim Backend-Start, unabhängig von
+    # self_dev.enabled (Nutzer-Anweisung 2026-09-07): start_polling() ist
+    # selbst ein No-Op ohne konfigurierten bot_token (siehe telegram_
+    # service.py), also kein Risiko wenn Telegram noch nicht eingerichtet
+    # ist. Aktuell einziger Konsument ist der Block-5-Genehmigungsflow
+    # (handle_telegram_update ignoriert alles außer 'sd:approve/reject:*'-
+    # Callbacks still) — mit self_dev.enabled=false laufen echte
+    # Nachrichten also einfach leer durch, ohne Seiteneffekt.
+    core.telegram.start_polling(core.self_dev.handle_telegram_update)
 
     scheduler = _start_scheduler(core)
 

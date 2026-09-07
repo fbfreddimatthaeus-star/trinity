@@ -91,9 +91,9 @@ Zwei Terminals gleichzeitig offen halten:
 
 ```bash
 # Terminal 1 — Backend
-venv\Scripts\activate
-python -m backend.main
+start-trinity-backend.bat
 ```
+(oder von Hand: `venv\Scripts\activate` + `python -m backend.run_supervised`.) **Nicht** mehr direkt `python -m backend.main` aufrufen — `run_supervised.py` ist seit 2026-09-07 der Standard-Einstieg, weil nur der Supervisor-Prozess den Crash-Loop-Schutz und den kontrollierten Neustart nach einem genehmigten Selbstentwicklungs-Deploy (Zieldatei Block 5) überhaupt greifen lässt (siehe `backend/run_supervised.py`).
 
 ```bash
 # Terminal 2 — Electron-App

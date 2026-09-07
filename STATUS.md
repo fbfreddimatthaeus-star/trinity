@@ -46,7 +46,7 @@ Verifiziert durch tatsächliches Lesen des aktuellen Codes (nicht aus einer ält
 | Allgemeiner Coding-Agent | KERN | ✅ | Neuer `code`-Intent (`orchestrator.handle_code()`) routet über `task_type="code"` (qwen2.5-coder). Antwort hat zwei getrennte Texte: voller Code/Markdown geht in den Chat, gesprochen wird nur "Ich hab dir Code geschrieben — schau ins Chat-Fenster." Real getestet: `classify_intent()` 8/8 Beispielsätze korrekt, End-to-End-Aufruf liefert echten, lauffähigen Code im Chat, TTS bekommt nur den Kurzsatz |
 | Self-Optimize-Logging | KERN | ✅ | `logs/interactions.json`, echte Nutzungsdaten vorhanden |
 | Nightly Job 03:30 | KERN | ✅ | APScheduler, geplant und geloggt |
-| Telegram Bot | SUPPORT | ⚠️ | Senden weiterhin real getestet. **Neu**: `start_polling()`/`stop_polling()` — Long-Poll-Infrastruktur zum Empfangen (Daemon-Thread, Offset persistiert in `logs/telegram_offset.json` VOR Callback-Aufruf, `telegram.allowed_user_id`-Whitelist). Getestet mit gemocktem `requests.get` (echter Bot-Token/Chat fehlt weiterhin) — Whitelist filtert korrekt, Offset persistiert korrekt, kein Endlos-Spam bei leeren Ergebnissen, No-Op ohne Token. Noch nicht in `TrinityCore` verdrahtet (kein Konsument bis Block 5) |
+| Telegram Bot | SUPPORT | ✅ | Echter Bot-Token/Chat-ID/Whitelist seit 2026-09-07 in `config/settings.json` (Nutzer-Aktion). Senden UND Empfangen jetzt real gegen die echte Telegram-API bestätigt (Details siehe eigener Abschnitt unten), nicht mehr nur gemockt. `start_polling()` läuft jetzt unconditional beim Backend-Start (`main.py::main_async()`), nicht mehr an `self_dev.enabled` gekoppelt |
 
 ### Block 4 — 3D Builder Visualisierung
 
@@ -66,8 +66,8 @@ Verifiziert durch tatsächliches Lesen des aktuellen Codes (nicht aus einer ält
 | Code-Generierung (qwen2.5-coder) | GATE | ✅ | `CodeGenService` — echte Unified-Diffs über das lokale Modell, nie über Claude. Real verifiziert: 3 echte, erfolgreiche Deploys (siehe unten) |
 | Automatisierte Tests | GATE | ✅ | `SelfTestService` führt `pytest backend/tests` im isolierten Worktree aus, strukturiertes Ergebnis in `logs/self_tests.json` |
 | Test-Beweis-Präsentation | GATE | ✅ | Telegram + Chat zeigen Ergebnis (Testanzahl, betroffene Datei), nie den Code |
-| Telegram Genehmigungsflow | GATE | ⚠️ | Inline-Keyboard-Mechanik vollständig gebaut + unit-getestet, aber **noch nie mit echtem Bot-Token/Chat live durchgeklickt** (Platzhalter in settings.json) — siehe "Blockiert" unten |
-| Stabiler Genehmigungszyklus (≥3×) | GATE | ⚠️ | **3 echte, erfolgreiche Kanarienvogel-Zyklen** durchlaufen (automatisch genehmigt, kein Telegram nötig für diesen Modus) — ein echter Telegram-genehmigter UND ein echter Telegram-abgelehnter Zyklus stehen noch aus (Credentials fehlen) |
+| Telegram Genehmigungsflow | GATE | ⚠️ | Inline-Keyboard-Mechanik vollständig gebaut + unit-getestet. Basis-Sende-/Empfangsinfrastruktur jetzt real bestätigt (siehe unten), aber der Genehmigungsflow selbst (Inline-Buttons klicken) wurde **noch nie live durchgeklickt** — braucht `self_dev.enabled: true`, was der Nutzer heute bewusst noch nicht angefordert hat ("nicht weiterbauen bis Senden und Empfangen bestätigt sind") — siehe "Blockiert" unten |
+| Stabiler Genehmigungszyklus (≥3×) | GATE | ⚠️ | **3 echte, erfolgreiche Kanarienvogel-Zyklen** durchlaufen (automatisch genehmigt, kein Telegram nötig für diesen Modus) — ein echter Telegram-genehmigter UND ein echter Telegram-abgelehnter Zyklus stehen noch aus (Credentials sind jetzt vorhanden, aber `self_dev.enabled` weiterhin `false` — siehe "Blockiert") |
 | Rollback bei Ablehnung | GATE | ⚠️ | Mechanismus vollständig gebaut + unit-getestet (`handle_decision("reject")`, Crash-Loop-Auto-Revert in `run_supervised.py`) — noch nicht mit einem echten Telegram-Klick demonstriert |
 
 ---
@@ -91,7 +91,7 @@ Neuer `code`-Intent + Telegram-Long-Poll-Infrastruktur (Details siehe Tabelle ob
 
 Alle drei offenen GATE-Punkte geschlossen (Details siehe Tabelle oben). Real end-to-end mit einem echten laufenden Backend + einem via Playwright gesteuerten echten Electron-Builder-Fenster verifiziert (native Windows-Anwendung, kein Headless-Trick nötig): Services-Graph rendert mit 17 echten Nodes/13 Edges, Umschalten auf "Memory anzeigen" rendert den Vault-Graphen mit 12 Nodes/11 Edges (radialer Baum: Vault-Wurzel → Ordner → Dateien), Knoten-Klick + Inspector funktionieren in beider Ansicht, keine Konsolen-/Seiten-Fehler in beiden Ansichten. `builder.enabled` steht jetzt standardmäßig auf `true` (sowohl `settings.example.json` als auch die echte `config/settings.json`).
 
-## Phase 5 — Block 5 (Selbstentwicklung): Pipeline gebaut, real getestet, Telegram-Teil noch blockiert
+## Phase 5 — Block 5 (Selbstentwicklung): Pipeline gebaut, real getestet, Telegram-Basis jetzt real verifiziert, Genehmigungsflow-Klick noch aus
 
 Der eigentliche Zielpunkt der Zieldatei. Komplette Pipeline gebaut, mit 147 Backend-Tests abgesichert, **und real gegen das echte Trinity-Repo durchgespielt** — nicht nur simuliert. Neue Dateien: `backend/services/{git_workspace_service,code_gen_service,self_test_service}.py`, `backend/agents/self_dev_orchestrator.py`, `backend/run_supervised.py`, `backend/services/_selfdev_canary.py`, `backend/tests/*` (7 neue Testdateien).
 
@@ -120,17 +120,28 @@ Jeweils: echte Code-Generierung → echte Patch-Anwendung im isolierten Worktree
 
 Alle vier mit eigenem Regressionstest abgesichert. Zusätzlich ein fünfter, kleinerer Fund: die Deploy-Commit-Nachricht behauptete immer "vom Nutzer per Telegram genehmigt", auch bei einem automatisch genehmigten Kanarienvogel-Deploy — gefixt (`auto_approved`-Parameter).
 
+### Telegram-Infrastruktur real verifiziert (2026-09-07)
+
+Nutzer hat einen echten Bot-Token + Chat-ID + `allowed_user_id` bereitgestellt (alle identisch: `8359147294`, eigener Telegram-Account). In `config/settings.json` eingetragen (bleibt via `.gitignore` ungetrackt, Regel 5). Danach **beide Richtungen real gegen die echte Telegram-API bestätigt** — nicht mehr nur gemockt:
+
+- **Senden**: `TelegramService.send_message_sync("Trinity ist online.")` real aufgerufen (echter Prozess, echte `config/settings.json`, kein Mock) → `True`, Nachricht kam im echten Chat an.
+- **Empfangen**: `start_polling()`/`stop_polling()` — der exakte Produktions-Code-Pfad, nicht nachgebaut — einmal manuell für ein 20s-Fenster laufen lassen. Dabei ein echtes, bereits wartendes Update abgeholt (`update_id 97368681`, Text `"hi"`, `sender_id 8359147294` — die Nachricht, mit der der Nutzer ursprünglich seine `chat_id` ermittelt hatte). Whitelist hat sie korrekt als erlaubt eingestuft (`sender_id == allowed_user_id`), an den Callback ausgeliefert, und den Offset in die echte `logs/telegram_offset.json` geschrieben (`{"offset": 97368681}`). Ein zweiter Testlauf direkt danach lieferte korrekt keine Wiederholung.
+- **Whitelist-Blocking einer nicht erlaubten Absender-ID**: mit echten Telegram-Daten nicht sinnvoll testbar (kein zweiter, fremder Account verfügbar) — abgesichert über den bestehenden Unit-Test `test_polling_dispatches_only_allowed_updates_and_advances_offset` (gemockter `requests.get` mit zwei Absendern, nur der erlaubte kommt durch), erneut grün mitlaufen lassen (19/19 `test_telegram_service.py`, 148/148 Gesamt-Suite).
+- **TrinityCore-Verdrahtung**: `main.py::main_async()` ruft `core.telegram.start_polling(core.self_dev.handle_telegram_update)` jetzt unconditional beim Backend-Start auf, nicht mehr hinter `if core.self_dev.enabled` versteckt — `start_polling()` ist selbst ein No-Op ohne Token (Regel 4/9/10), und `handle_telegram_update` ignoriert jede Nachricht außer einem `sd:approve/reject:*`-Callback still, also kein Seiteneffekt solange `self_dev.enabled` weiterhin `false` ist.
+
+Bewusst **nicht** angefasst (Nutzer-Anweisung: "nicht weiterbauen bis Senden und Empfangen bestätigt sind"): `self_dev.enabled` bleibt `false`, `run_supervised.py` ist weiterhin nicht die Start-Methode, der eigentliche Genehmigungsflow (Inline-Buttons klicken) wurde nicht angerührt.
+
 ### Blockiert — braucht Nutzer-Aktion
 
-- **Echter Telegram Bot-Token + Chat-ID** (`config/settings.json`, aktuell leer) — ohne die ist der komplette Genehmigungsflow (echtes Genehmigen/Ablehnen per Klick) nicht live testbar. Sobald vorhanden: zusätzlich `telegram.allowed_user_id` setzen (Sicherheits-Whitelist, verhindert dass fremde Telegram-Nachrichten je einen Deploy auslösen könnten).
+- ~~Echter Telegram Bot-Token + Chat-ID~~ — erledigt, siehe oben.
 - **Backend-Start auf `python -m backend.run_supervised` umstellen**, damit der Crash-Loop-Schutz überhaupt greifen kann (kein bestehendes Start-Skript im Repo gefunden, das automatisch anzupassen wäre).
-- **`self_dev.enabled` auf `true` setzen** (aktuell `false`, Standard) — erst sinnvoll, sobald die obigen zwei Punkte erledigt sind.
+- **`self_dev.enabled` auf `true` setzen** (aktuell `false`, Standard) — erst sinnvoll, sobald der obige Punkt erledigt ist.
 - Danach ausstehend: mindestens 1 echter Telegram-genehmigter Zyklus + 1 echter Telegram-abgelehnter Zyklus, um die Zieldatei-Anforderung "≥3 stabile Zyklen" vollständig (inkl. des menschlichen Klicks) abzuschließen — die 3 Kanarienvogel-Zyklen oben beweisen die Pipeline-Mechanik bereits vollständig, aber ohne Telegram-Beteiligung.
 
 ## Bekannte Probleme
 
 - Kein echter Anthropic-Key hinterlegt — Claude-Eskalation nicht live getestet (Nutzer-Aktion nötig).
-- Kein echter Telegram Bot-Token/Chat-ID hinterlegt — der komplette Block-5-Genehmigungsflow ist dadurch blockiert (siehe Phase-5-Abschnitt oben).
+- Telegram Bot-Token/Chat-ID sind jetzt real hinterlegt und verifiziert (siehe Phase-5-Abschnitt oben) — der Block-5-Genehmigungsflow selbst (Inline-Buttons live durchklicken) ist aber weiterhin blockiert, jetzt nur noch durch `run_supervised.py`-Umstellung + `self_dev.enabled`.
 - Backend-Start läuft noch nicht über `run_supervised.py` — Crash-Loop-Schutz greift erst nach dieser Umstellung.
 - `README.md` enthält noch veraltete Verweise (z.B. Piper statt XTTS als Standardstimme) — Aktualisierungspass steht aus, kosmetisch, keine Funktionsauswirkung.
 - `npm audit` meldet 3 Schwachstellen (1 moderate, 2 high) in Electron-Abhängigkeiten — nicht adressiert, keine bekannte konkrete Ausnutzung, sollte vor Produktiveinsatz geprüft werden.
@@ -141,6 +152,6 @@ Alle vier mit eigenem Regressionstest abgesichert. Zusätzlich ein fünfter, kle
 
 Kern-Roadmap (Block 1-5) ist vollständig durchgearbeitet und real getestet. Was noch offen ist:
 
-1. **Block 5 fertig scharf schalten**: echte Telegram-Credentials besorgen, `run_supervised.py` als Start-Methode einrichten, dann mindestens 1 echten Telegram-genehmigten + 1 echten Telegram-abgelehnten Zyklus durchführen (siehe Phase-5-Abschnitt "Blockiert").
+1. **Block 5 fertig scharf schalten**: Telegram-Credentials sind jetzt vorhanden und verifiziert (erledigt) — offen: `run_supervised.py` als Start-Methode einrichten, dann `self_dev.enabled: true` setzen, dann mindestens 1 echten Telegram-genehmigten + 1 echten Telegram-abgelehnten Zyklus durchführen (siehe Phase-5-Abschnitt "Blockiert").
 2. **Phase 6 — Qualitäts-Gate-Verifikation**: 48h-Beobachtungszeitraum ohne unbehandelten Fehler, dann den Nutzer aktiv fragen ("Soll ich die autonome Selbstentwicklung aktivieren?").
 3. Bekannte kosmetische Probleme oben nach Bedarf.
