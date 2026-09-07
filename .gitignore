@@ -1,54 +1,35 @@
-# Secrets — never commit
-config/settings.json
-config/credentials.json
-config/token.json
-
 # Python
 venv/
 __pycache__/
 *.pyc
 *.pyo
-.pytest_cache/
 
-# Node / Electron
-node_modules/
-electron/node_modules/
-electron/dist/
-electron/out/
+# Secrets / local config
+config/settings.json
 
-# Logs & runtime data
-logs/*.log
+# Logs & runtime state
 logs/*.json
-!logs/.gitkeep
+logs/*.log
 memory/optimize_queue.json
 memory/versions/*
 !memory/versions/.gitkeep
 outputs/*
 !outputs/.gitkeep
 
-# Grosse lokale Modelle (Piper-Stimmen, per download_voices geladen)
-models/piper/*.onnx
-models/piper/*.onnx.json
+# Node / Electron
+electron/node_modules/
+electron/dist/
+electron/package-lock.json
 
-# MediaPipe Gesture-Recognizer-Modell (Phase E, per URL-Download, siehe hand_tracking.py)
-models/mediapipe/*.task
-
-# Eigene Stimmdateien (assets/voices/README.md bleibt versioniert)
-assets/voices/*.onnx
-assets/voices/*.onnx.json
-
-# Qwen3-TTS-Umgebung (Punkt 5): venv/ ist bereits oben global ignoriert,
-# das entpackte SoX-Tool zusaetzlich hier. server.py/README.md bleiben versioniert.
-qwen3_tts_env/sox/
-
-# XTTS-Server (deutsche Standardstimme, siehe backend/services/tts_service.py):
-# venv/ ist bereits oben global ignoriert. server.py/README.md/requirements.txt
-# bleiben versioniert (gleiches Prinzip wie qwen3_tts_env/).
+# TTS model cache (large, re-downloaded on first run)
+.tts_models/
+**/tts_models--*
 
 # OS
 Thumbs.db
+Desktop.ini
 .DS_Store
 
-# Editors
+# Editor
 .vscode/
-.idea/
+*.swp
