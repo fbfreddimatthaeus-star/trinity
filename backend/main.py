@@ -180,9 +180,17 @@ class TrinityCore:
         # offene, "denkende" Antwort — zweistufig wäre dort sinnlos.
         if task_type in ("windows", "remember"):
             return False
-        if task_type in ("research", "decision", "code"):
-            return True
-        return len(text.split()) > self.two_stage_word_threshold
+        # Zieldatei Block 1 (KERN): "Erste kurze Antwort in <2s" gilt für JEDE
+        # Chat-Nachricht, nicht nur ab einer Wortzahl — real gegen das laufende
+        # Ollama gemessen: selbst eine kurze Antwort dauert bei warmem
+        # qwen2.5:14b auf der RX 6800 XT ~3s (Time-to-first-Token ~2.4s), eine
+        # ungefragt lange Antwort entsprechend mehr. Ohne Two-Stage würde eine
+        # kurze Nachricht ("Wie spät ist es?") also genauso lang auf die erste
+        # sichtbare Reaktion warten wie eine lange — die alte Wortzahl-Schwelle
+        # (>8 Wörter) widersprach damit der eigentlichen Absicht der Regel.
+        # `two_stage_word_threshold` bleibt aus Kompatibilität in den Settings,
+        # wird hier aber nicht mehr zum Gaten verwendet.
+        return True
 
     def _generate_quick_reply(self, text: str) -> str:
         """
