@@ -95,6 +95,27 @@ def validate_target_files(target_files: list[str]) -> tuple[bool, str]:
     return True, "ok"
 
 
+def _list_eligible_target_files() -> list[str]:
+    """Echte, aktuell vorhandene backend/-Dateien, die als Selbstentwicklungs-
+    Ziel infrage kommen (gleiche Kriterien wie validate_target_files, siehe
+    dort). Wird dem Modell als Auswahlliste in den Prompt gegeben — ohne sie
+    rät das Modell plausibel klingende, aber nicht existierende Dateinamen
+    (real beobachtet: 'weather_service.py', 'security_validator.py',
+    'config_manager.py' — keine davon existiert), die validate_target_files
+    danach ohnehin ablehnt. __init__.py ausgeschlossen (kein sinnvolles Ziel)."""
+    files = []
+    for path in sorted(PROJECT_ROOT.glob("backend/**/*.py")):
+        rel = path.relative_to(PROJECT_ROOT).as_posix()
+        if rel.startswith("backend/tests/"):
+            continue
+        if rel in SELF_DEV_PROTECTED_PATHS:
+            continue
+        if path.name == "__init__.py":
+            continue
+        files.append(rel)
+    return files
+
+
 def _new_suggestion_id() -> str:
     stamp = datetime.now(timezone.utc).strftime("%Y%m%d-%H%M%S")
     return f"sd-{stamp}-{secrets.token_hex(2)}"
@@ -130,16 +151,23 @@ def generate_structured_suggestion(model_router) -> dict[str, Any] | None:
     if not interactions:
         return None
 
+    eligible_files = _list_eligible_target_files()
+    if not eligible_files:
+        logger.warning("generate_structured_suggestion: keine zulässige Ziel-Datei im Repo gefunden")
+        return None
+    file_list = "\n".join(f"- {f}" for f in eligible_files)
+
     transcript = "\n".join(f"{e['user_text']} -> {e['trinity_text']}" for e in interactions[-30:])
     prompt = (
         "Hier sind Trinitys Interaktionen der letzten 24h:\n\n" + transcript + "\n\n"
-        "Schlage EINE konkrete, umsetzbare Verbesserung an GENAU EINER "
-        "backend/-Python-Datei vor (kein electron/, keine Tests). Antworte "
-        "AUSSCHLIESSLICH mit einem einzeiligen JSON-Objekt (keine Code-"
+        "Schlage EINE konkrete, umsetzbare Verbesserung an GENAU EINER der "
+        "folgenden echten, tatsächlich vorhandenen Dateien vor (kein electron/, "
+        "keine Tests, erfinde KEINEN eigenen Dateinamen):\n" + file_list + "\n\n"
+        "Antworte AUSSCHLIESSLICH mit einem einzeiligen JSON-Objekt (keine Code-"
         "Fences, keine Erklärung) mit den Feldern: "
         '"description" (1 Satz, was geändert werden soll), '
         '"rationale" (1 Satz, warum), '
-        '"target_files" (Liste mit GENAU einem relativen Pfad, z.B. '
+        '"target_files" (Liste mit GENAU einem Pfad EXAKT wie oben aufgeführt, z.B. '
         '["backend/services/model_router.py"]), '
         '"category" (eines von: reliability, performance, code_quality, bugfix). '
         'Wenn nichts Konkretes vorzuschlagen ist, antworte exakt mit {"none": true}.'
