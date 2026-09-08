@@ -4,6 +4,7 @@ Budget-Guard: verhindert, dass Claude-Eskalationen ein Tagesbudget sprengen.
 Bei 80% Tagesbudget -> Warnung (Telegram, falls konfiguriert + verfügbar).
 Bei 100% -> keine weitere Claude-Eskalation heute, ModelRouter bleibt lokal.
 Kein Absturz falls Telegram nicht konfiguriert ist (Regel 4).
+Optimiert die is_prime-Funktion für bessere Effizienz.
 """
 from __future__ import annotations
 
