@@ -15,6 +15,7 @@ from backend.services import self_optimize
 def isolated_paths(tmp_path, monkeypatch):
     monkeypatch.setattr(self_optimize, "INTERACTIONS_PATH", tmp_path / "interactions.json")
     monkeypatch.setattr(self_optimize, "OPTIMIZE_QUEUE_PATH", tmp_path / "optimize_queue.json")
+    monkeypatch.setattr(self_optimize, "OBSERVATION_MARKER_PATH", tmp_path / "observation.json")
     yield
 
 
@@ -199,3 +200,31 @@ def test_get_pending_suggestion_and_mark_mentioned():
     assert pending is not None
     self_optimize.mark_suggestion_mentioned(pending)
     assert self_optimize.get_pending_suggestion() is None  # nichts Unerwähntes mehr übrig
+
+
+# ------------------------------------------------------------------
+# 48h-Beobachtungszeitraum (Zieldatei Phase 6)
+# ------------------------------------------------------------------
+
+def test_get_observation_state_none_without_marker():
+    assert self_optimize.get_observation_state() is None
+
+
+def test_start_observation_period_writes_fresh_state():
+    self_optimize.start_observation_period()
+    state = self_optimize.get_observation_state()
+    assert state is not None
+    assert state["asked"] is False
+    assert state["crash_loop_reverted"] is False
+    assert state["started_at"]  # ISO-Timestamp vorhanden
+
+
+def test_mark_observation_question_asked_round_trip():
+    self_optimize.start_observation_period()
+    self_optimize.mark_observation_question_asked()
+    assert self_optimize.get_observation_state()["asked"] is True
+
+
+def test_mark_observation_question_asked_without_marker_is_noop():
+    self_optimize.mark_observation_question_asked()  # kein Absturz (Regel 4)
+    assert self_optimize.get_observation_state() is None

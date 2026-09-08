@@ -31,6 +31,13 @@ PROJECT_ROOT = Path(__file__).resolve().parents[2]
 INTERACTIONS_PATH = PROJECT_ROOT / "logs" / "interactions.json"
 OPTIMIZE_QUEUE_PATH = PROJECT_ROOT / "memory" / "optimize_queue.json"
 
+# Zieldatei Phase 6 (Qualitäts-Gate): 48h-Beobachtungszeitraum nach dem
+# ersten scharfen Selbstentwicklungs-Test, danach fragt Trinity proaktiv
+# (siehe proactive_agent.py), ob die autonome Selbstentwicklung dauerhaft
+# aktiviert bleiben soll. Gleicher `.selfdev/`-Ordner wie die Worktrees/
+# der Deploy-Marker (siehe git_workspace_service.py / run_supervised.py).
+OBSERVATION_MARKER_PATH = PROJECT_ROOT / ".selfdev" / "observation.json"
+
 _lock = threading.Lock()
 
 # ----------------------------------------------------------------------
@@ -440,3 +447,45 @@ def run_nightly_analysis(model_router=None) -> str | None:
         logger.warning("Konnte optimize_queue.json nicht schreiben: %s", exc)
     logger.info("Nightly Analysis: neuer Vorschlag gespeichert: %s", suggestion_text)
     return suggestion_text
+
+
+# ----------------------------------------------------------------------
+# 48h-Beobachtungszeitraum (Zieldatei Phase 6) — siehe OBSERVATION_MARKER_PATH
+# oben. Wird explizit ausgelöst (z.B. von Claude Code / dem Betreiber nach
+# dem ersten scharfen Test), NIE automatisch bei jedem Backend-Start — sonst
+# würde jeder Selbstentwicklungs-Neustart den 48h-Zeitraum endlos zurücksetzen.
+# ----------------------------------------------------------------------
+def start_observation_period() -> None:
+    try:
+        OBSERVATION_MARKER_PATH.parent.mkdir(parents=True, exist_ok=True)
+        OBSERVATION_MARKER_PATH.write_text(
+            json.dumps({
+                "started_at": datetime.now(timezone.utc).isoformat(),
+                "asked": False,
+                "crash_loop_reverted": False,
+            }),
+            encoding="utf-8",
+        )
+        logger.info("48h-Beobachtungszeitraum gestartet")
+    except OSError as exc:
+        logger.warning("Konnte Beobachtungszeitraum nicht starten: %s", exc)
+
+
+def get_observation_state() -> dict[str, Any] | None:
+    try:
+        return json.loads(OBSERVATION_MARKER_PATH.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+
+
+def mark_observation_question_asked() -> None:
+    """Verhindert, dass ProactiveAgent dieselbe Frage nach dem 48h-Ablauf
+    bei jedem weiteren Aufruf wiederholt (Regel: max 1x fragen)."""
+    state = get_observation_state()
+    if state is None:
+        return
+    state["asked"] = True
+    try:
+        OBSERVATION_MARKER_PATH.write_text(json.dumps(state), encoding="utf-8")
+    except OSError as exc:
+        logger.warning("Konnte Beobachtungszeitraum nicht aktualisieren: %s", exc)

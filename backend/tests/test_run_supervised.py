@@ -6,6 +6,7 @@ gemocktem subprocess.call (nie ein echtes backend.main gestartet).
 """
 from __future__ import annotations
 
+import json
 import time
 from unittest.mock import patch
 
@@ -17,6 +18,7 @@ from backend import run_supervised as rs
 @pytest.fixture(autouse=True)
 def isolated_marker(tmp_path, monkeypatch):
     monkeypatch.setattr(rs, "LAST_DEPLOY_MARKER", tmp_path / "last_deploy.json")
+    monkeypatch.setattr(rs, "OBSERVATION_MARKER", tmp_path / "observation.json")
     yield
 
 
@@ -75,6 +77,38 @@ def test_crash_loop_after_deploy_triggers_revert_then_stops_on_clean_exit():
     assert revert_args[:3] == ["git", "revert", "--no-edit"]
     assert revert_args[3] == "deadbeef"
     assert rs._read_last_deploy() is None  # Marker nach Rollback gelöscht
+
+
+def test_crash_loop_revert_marks_observation_period_if_active():
+    """48h-Beobachtungszeitraum läuft (self_optimize.start_observation_period())
+    -> nach einem Crash-Loop-Revert muss observation.json crash_loop_reverted=True
+    zeigen, damit proactive_agent.py später nicht fälschlich "alles glatt" sagt."""
+    rs.LAST_DEPLOY_MARKER.write_text(
+        f'{{"commit_sha": "deadbeef", "deployed_at_epoch": {time.time()}}}', encoding="utf-8"
+    )
+    rs.OBSERVATION_MARKER.write_text(
+        '{"started_at": "2026-01-01T00:00:00+00:00", "asked": false, "crash_loop_reverted": false}',
+        encoding="utf-8",
+    )
+    with patch("backend.run_supervised.subprocess.call", side_effect=[1, 1, 1, 0]), \
+         patch("backend.run_supervised.subprocess.run"):
+        rs.main()
+
+    state = json.loads(rs.OBSERVATION_MARKER.read_text(encoding="utf-8"))
+    assert state["crash_loop_reverted"] is True
+
+
+def test_crash_loop_revert_without_observation_period_is_noop():
+    """Kein Beobachtungszeitraum aktiv -> _mark_observation_crash_loop_reverted()
+    darf keine Datei erzeugen (Regel 4: stiller No-Op, kein Absturz)."""
+    rs.LAST_DEPLOY_MARKER.write_text(
+        f'{{"commit_sha": "deadbeef", "deployed_at_epoch": {time.time()}}}', encoding="utf-8"
+    )
+    with patch("backend.run_supervised.subprocess.call", side_effect=[1, 1, 1, 0]), \
+         patch("backend.run_supervised.subprocess.run"):
+        rs.main()
+
+    assert not rs.OBSERVATION_MARKER.exists()
 
 
 def test_fewer_crashes_than_threshold_does_not_trigger_revert():

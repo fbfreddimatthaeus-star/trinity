@@ -36,6 +36,10 @@ from pathlib import Path
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 LAST_DEPLOY_MARKER = PROJECT_ROOT / ".selfdev" / "last_deploy.json"
+# Gleiche Datei wie self_optimize.OBSERVATION_MARKER_PATH — bewusst nicht von
+# dort importiert (dieser Supervisor bleibt absichtlich dependency-arm, damit
+# er auch robust bleibt wenn backend.main/self_optimize kaputt sind).
+OBSERVATION_MARKER = PROJECT_ROOT / ".selfdev" / "observation.json"
 
 RESTART_EXIT_CODE = 75
 CRASH_LOOP_THRESHOLD = 3
@@ -61,6 +65,23 @@ def _clear_last_deploy() -> None:
     LAST_DEPLOY_MARKER.unlink(missing_ok=True)
 
 
+def _mark_observation_crash_loop_reverted() -> None:
+    """Best-effort (Regel 4): falls ein 48h-Beobachtungszeitraum läuft
+    (self_optimize.start_observation_period()), hält diese Zeile fest, dass
+    es dabei NICHT fehlerfrei blieb — proactive_agent.py erwähnt das dann
+    bei der 48h-Frage statt einen falschen "alles glatt" Eindruck zu geben.
+    Kein Beobachtungszeitraum aktiv -> stiller No-Op."""
+    try:
+        state = json.loads(OBSERVATION_MARKER.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return
+    state["crash_loop_reverted"] = True
+    try:
+        OBSERVATION_MARKER.write_text(json.dumps(state), encoding="utf-8")
+    except OSError:
+        pass
+
+
 def _revert_deploy(commit_sha: str) -> None:
     _log(f"Crash-Loop nach Deploy {commit_sha} erkannt — rolle automatisch zurück...")
     try:
@@ -71,6 +92,7 @@ def _revert_deploy(commit_sha: str) -> None:
     except (OSError, subprocess.SubprocessError) as exc:
         _log(f"Automatischer Rollback fehlgeschlagen: {exc}")
     _clear_last_deploy()
+    _mark_observation_crash_loop_reverted()
 
 
 def _is_deploy_related(last_deploy: dict | None) -> bool:
