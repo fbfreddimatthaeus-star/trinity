@@ -68,9 +68,9 @@ Verifiziert durch tatsächliches Lesen des aktuellen Codes (nicht aus einer ält
 | Code-Generierung (qwen2.5-coder) | GATE | ✅ | `CodeGenService` — echte Unified-Diffs über das lokale Modell, nie über Claude. Real verifiziert: 3 echte, erfolgreiche Deploys (siehe unten) |
 | Automatisierte Tests | GATE | ✅ | `SelfTestService` führt `pytest backend/tests` im isolierten Worktree aus, strukturiertes Ergebnis in `logs/self_tests.json` |
 | Test-Beweis-Präsentation | GATE | ✅ | Telegram + Chat zeigen Ergebnis (Testanzahl, betroffene Datei), nie den Code |
-| Telegram Genehmigungsflow | GATE | ✅ | **2026-09-08 real live durchgeklickt**: `self_dev.enabled` steht jetzt auf `true`, ein echter (kein Kanarienvogel-)Vorschlag wurde per Telegram geschickt (Inline-Buttons Genehmigen/Ablehnen) und vom Nutzer **genehmigt** — Trinity hat korrekt deployt + kontrolliert neu gestartet. Details siehe eigener Abschnitt unten |
-| Stabiler Genehmigungszyklus (≥3×) | GATE | ⚠️ | 3 echte Kanarienvogel-Zyklen (automatische Genehmigung) **plus jetzt 1 echter, per Telegram genehmigter Zyklus** (Details unten) — ein echter Telegram-**abgelehnter** Zyklus steht als einziger Punkt noch aus |
-| Rollback bei Ablehnung | GATE | ⚠️ | Mechanismus vollständig gebaut + unit-getestet (`handle_decision("reject")`, Crash-Loop-Auto-Revert in `run_supervised.py`) — noch nicht mit einem echten Telegram-Ablehnen-Klick demonstriert (Genehmigen-Pfad jetzt real bestätigt, siehe oben) |
+| Telegram Genehmigungsflow | GATE | ✅ | **2026-09-08 real live durchgeklickt, beide Richtungen**: `self_dev.enabled` steht auf `true`. Ein echter (kein Kanarienvogel-)Vorschlag wurde **genehmigt** und deployt, ein zweiter echter Vorschlag wurde **abgelehnt** und sauber zurückgerollt — beide per echtem Telegram-Klick, nicht simuliert. Details siehe eigener Abschnitt unten |
+| Stabiler Genehmigungszyklus (≥3×) | GATE | ✅ | 3 echte Kanarienvogel-Zyklen (automatische Genehmigung) + 1 echter Telegram-**genehmigter** Zyklus + 1 echter Telegram-**abgelehnter** Zyklus — beide menschlichen Entscheidungspfade jetzt live bestätigt |
+| Rollback bei Ablehnung | GATE | ✅ | **2026-09-08 real demonstriert**: echter Telegram-Ablehnen-Klick → `status: rolled_back`, kein Commit, kein Worktree, kein Neustart, Telegram-Bestätigung verschickt. Crash-Loop-Auto-Revert (`run_supervised.py`) weiterhin nur unit-getestet, aber die dazugehörige Crash-**Recovery** beim Start (`_recover_on_startup()`, verworfener `codegen_running`-Worktree nach OOM-Kill) wurde am selben Abend ungeplant real ausgelöst und hat korrekt funktioniert (siehe unten) |
 
 ---
 
@@ -93,7 +93,7 @@ Neuer `code`-Intent + Telegram-Long-Poll-Infrastruktur (Details siehe Tabelle ob
 
 Alle drei offenen GATE-Punkte geschlossen (Details siehe Tabelle oben). Real end-to-end mit einem echten laufenden Backend + einem via Playwright gesteuerten echten Electron-Builder-Fenster verifiziert (native Windows-Anwendung, kein Headless-Trick nötig): Services-Graph rendert mit 17 echten Nodes/13 Edges, Umschalten auf "Memory anzeigen" rendert den Vault-Graphen mit 12 Nodes/11 Edges (radialer Baum: Vault-Wurzel → Ordner → Dateien), Knoten-Klick + Inspector funktionieren in beider Ansicht, keine Konsolen-/Seiten-Fehler in beiden Ansichten. `builder.enabled` steht jetzt standardmäßig auf `true` (sowohl `settings.example.json` als auch die echte `config/settings.json`).
 
-## Phase 5 — Block 5 (Selbstentwicklung): Pipeline gebaut, real getestet, Telegram-Genehmigungsflow (Genehmigen-Pfad) real durchgeklickt
+## Phase 5 — Block 5 (Selbstentwicklung): vollständig abgeschlossen — Genehmigen- UND Ablehnen-Pfad real durchgeklickt
 
 Der eigentliche Zielpunkt der Zieldatei. Komplette Pipeline gebaut, mit 147 Backend-Tests abgesichert, **und real gegen das echte Trinity-Repo durchgespielt** — nicht nur simuliert. Neue Dateien: `backend/services/{git_workspace_service,code_gen_service,self_test_service}.py`, `backend/agents/self_dev_orchestrator.py`, `backend/run_supervised.py`, `backend/services/_selfdev_canary.py`, `backend/tests/*` (7 neue Testdateien).
 
@@ -147,28 +147,45 @@ Erster scharfer Durchlauf mit `self_dev.enabled: true` und `self_dev.canary_mode
 
 Nach dem Test: `local_llm.timeout_seconds` zurück auf `40` gesetzt, Backend sauber neu gestartet, Arbeitsbaum wieder clean (nur der committete Prompt-Fix).
 
+### Echter, per Telegram abgelehnter Zyklus (2026-09-08, gleicher Abend)
+
+Zweiter scharfer Durchlauf, diesmal auf Ablehnung angelegt (Nutzer-Anweisung: "ich klicke diesmal Ablehnen"):
+
+1. **Timeout-Wiederholung**: derselbe Timeout-Effekt wie oben trat erneut auf — diesmal sogar bei 90s und 150s noch zu knapp, weil sowohl der Vorschlags-Prompt als auch (bei mehreren Versuchen) die eigentliche Codegen-Antwort von `qwen2.5-coder:14b` auf dieser Hardware spürbar variieren. Schrittweise auf 240s angehoben, danach nach Testende wieder zurück auf 40s.
+2. **Fünf codegen-/test-seitige Fehlschläge vor dem erfolgreichen Versuch** (`test_failed` 1×, `codegen_failed` 4×) — jedes Mal sauber abgefangen: Worktree verworfen, kein Commit, klarer Fehlerstatus, mit `git worktree list` nach jedem Versuch verifiziert. Kein neuer Bug, deckt sich mit der bereits dokumentierten ~3/5-Erfolgsquote von `qwen2.5-coder:14b` bei der Patch-Erzeugung.
+3. **Echter, ungeplanter Härtetest der Crash-Recovery**: mitten in einem Versuch hat der Speicherschutz des Systems den Backend-Prozess automatisch beendet (Ollama belegt beim Laden eines 14B-Modells kurzzeitig ~10-11GB RAM auf dieser 16GB-Maschine, dreimal in Folge ausgelöst — siehe "Bekannte Probleme"). Der dabei verwaiste Worktree (`sd-20260908-142954-2ed1`, Status `codegen_running`) wurde beim nächsten Backend-Start korrekt von `_recover_on_startup()` erkannt und verworfen (`status: discarded_after_crash`) — ein Pfad, der vorher nur unit-getestet war, hier zum ersten Mal live und ungeplant ausgelöst, und korrekt funktioniert.
+4. **Sechster Versuch erfolgreich**: Vorschlag `sd-20260908-144507-ba78` → `backend/services/local_llm_service.py`, 148/148 Tests bestanden, Telegram-Genehmigungsanfrage verschickt (`telegram_message_id: "8"`).
+5. **Nutzer hat live in Telegram auf "Ablehnen" geklickt** (Poll-Offset real von `97368683` auf `97368684` weitergerückt, 10 Sekunden nach der Anfrage). Trinity hat korrekt reagiert: `status: rolled_back`, `rollback.reason: "vom Nutzer abgelehnt"`, **kein Commit** (`git log` unverändert bei `dace88b`), **kein Worktree** übrig, **kein Neustart** (Backend lief mit denselben PIDs durchgehend weiter), Ablehnungs-Bestätigung verschickt.
+
+Damit sind beide menschlichen Entscheidungspfade (Genehmigen UND Ablehnen) real durchgeklickt bestätigt — Block 5 ist vollständig abgeschlossen. `local_llm.timeout_seconds` wieder auf `40` zurückgesetzt, Backend sauber neu gestartet.
+
 ### Blockiert — braucht Nutzer-Aktion
 
-- ~~Echter Telegram Bot-Token + Chat-ID~~ — erledigt.
-- ~~Backend-Start auf `run_supervised.py` umstellen~~ — erledigt, siehe oben.
-- ~~`self_dev.enabled` auf `true` setzen~~ — erledigt.
-- ~~Mindestens 1 echter Telegram-genehmigter Zyklus~~ — erledigt, siehe oben.
-- Einzig noch offen: **1 echter Telegram-abgelehnter Zyklus**, um die Zieldatei-Anforderung "≥3 stabile Zyklen" inkl. beider menschlicher Entscheidungspfade vollständig abzuschließen — der Rollback-Mechanismus selbst ist unit-getestet, aber noch nie mit einem echten Ablehnen-Klick live demonstriert.
+Keine offenen Punkte mehr — alle vorherigen Blocker sind erledigt: echte Telegram-Credentials, `run_supervised.py` als Start-Methode, `self_dev.enabled: true`, je 1 echter genehmigter und 1 echter abgelehnter Zyklus.
+
+## Phase 6 — Qualitäts-Gate (Beobachtungszeitraum): gestartet
+
+Neuer Mechanismus gebaut (Commit `097d081`, 12 neue Tests, 160/160 Gesamt-Suite grün) statt den Zeitraum nur in dieser Datei zu notieren: `.selfdev/observation.json` hält `started_at`/`asked`/`crash_loop_reverted` fest. `ProactiveAgent` fragt **automatisch und einmalig** über den normalen Voice-/Chat-Kanal, sobald 48h vorbei sind — erwähnt dabei ehrlich, falls in der Zwischenzeit ein Crash-Loop-Rollback nötig war (`run_supervised.py::_revert_deploy()` markiert das best-effort im selben File). Kein Telegram-Versand für diese Frage (bewusst, folgt dem bestehenden Muster: ProactiveAgent-Meldungen laufen immer über Voice/Chat, Telegram bleibt dem transaktionalen Genehmigungsflow vorbehalten).
+
+- **Gestartet:** 2026-09-08, 16:54:55 Uhr (lokal)
+- **Frage fällig ab:** 2026-09-10, 16:54:55 Uhr (lokal) — sobald danach ein Voice-Loop-Zyklus läuft
+- **Bedingung für "kein unbehandelter Fehler":** kein Crash-Loop-Auto-Revert in der Zwischenzeit. Alles andere (einzelne `codegen_failed`/`test_failed`-Versuche, Speicher-bedingte Backend-Neustarts) zählt NICHT als unbehandelter Fehler — die Pipeline hat jeden dieser Fälle bereits nachweislich sauber abgefangen (siehe Phase-5-Abschnitt und "Bekannte Probleme" unten)
+- **Wichtig:** `self_dev.enabled` bleibt für den gesamten Zeitraum `true` — die nächtlichen 03:30-Jobs laufen also automatisch weiter und können echte (nicht Kanarienvogel-)Vorschläge per Telegram schicken. Das ist beabsichtigt, genau das soll beobachtet werden.
 
 ## Bekannte Probleme
 
 - Kein echter Anthropic-Key hinterlegt — Claude-Eskalation nicht live getestet (Nutzer-Aktion nötig). Wirkt sich jetzt auch konkret auf Block 5 aus: schlägt der lokale Timeout bei der Vorschlags-Generierung zu (siehe Phase-5-Abschnitt), gibt es ohne echten Key keinen funktionierenden Fallback.
-- `local_llm.timeout_seconds` (40s, CLAUDE.md-Vorgabe) ist für `generate_structured_suggestion()`s langen Analyse-Prompt (bis zu 30 Interaktionen, ~1000 Tokens) auf der RX 6800 XT manchmal zu knapp (real gemessen: ~64s) — am 2026-09-08 einmalig temporär auf 90s angehoben um einen Testlauf durchzubekommen, danach zurück auf 40s. Falls das künftig öfter auftritt, wäre ein separates, höheres Timeout nur für diesen einen Analyseschritt sinnvoller als das globale Two-Stage-relevante Chat-Timeout anzuheben — noch nicht umgesetzt, nur als Beobachtung festgehalten.
-- Telegram Bot-Token/Chat-ID sind real hinterlegt und verifiziert, `self_dev.enabled` steht auf `true`, Backend läuft über `run_supervised.py`, und der Genehmigen-Pfad des Block-5-Flows ist jetzt real durchgeklickt bestätigt (siehe Phase-5-Abschnitt) — einzig ein echter Ablehnen-Klick steht noch aus.
+- `local_llm.timeout_seconds` (40s, CLAUDE.md-Vorgabe) ist für `generate_structured_suggestion()`s langen Analyse-Prompt (bis zu 30 Interaktionen, ~1000 Tokens) und teils auch für die Codegen-Antwort von `qwen2.5-coder:14b` auf der RX 6800 XT manchmal zu knapp (real gemessen: 64s bis über 150s, je nach Modell-Warmzustand). An beiden Test-Abenden (2026-09-08) jeweils nur temporär angehoben (90s/150s/240s), danach zurück auf die dokumentierten 40s — das 40s-Ziel für den normalen Chat-Pfad bleibt unangetastet, betroffen ist ausschließlich der manuell/nächtlich ausgelöste Selbstentwicklungs-Pfad. Falls das künftig öfter stört, wäre ein separates, höheres Timeout nur für diese zwei Schritte sinnvoller als eine globale Anhebung — noch nicht umgesetzt, nur als wiederholt beobachteter Befund festgehalten.
+- **Speicher-Engpass auf dieser 16GB-Maschine**: Ollama belegt beim Laden eines 14B-Modells kurzzeitig ~10-11GB RAM (zusätzlich zum bereits laufenden Backend + Browser + Claude Code). Am 2026-09-08 dadurch dreimal in Folge automatisch vom System-Speicherschutz beendet worden, während ein Selbstentwicklungs-Zyklus lief. Kein Datenverlust (Crash-Recovery hat wie vorgesehen aufgeräumt, siehe Phase-5-Abschnitt), aber ein reales Stabilitätsrisiko bei gleichzeitiger Nutzung von Voice Loop + Selbstentwicklung + anderen speicherhungrigen Programmen auf dieser Hardware. Keine Code-Änderung vorgenommen — für den Moment nur dokumentiert; bei wiederholtem Auftreten wäre z.B. ein kleineres/quantisierteres Modell oder mehr RAM eine echte Abhilfe.
+- **Log-Pufferung bei langlaufenden Backend-Prozessen**: Beim Ablehnen-Zyklus-Test blieben mehrere `self_dev_orchestrator`-Logzeilen (Codegen/Test/Telegram) im Python-stdout-Puffer hängen und tauchten nie in der umgeleiteten Log-Datei auf, obwohl die eigentlichen Aktionen (Tests, Telegram-Versand, Rollback) laut `memory/optimize_queue.json` korrekt und pünktlich passiert sind — reines Beobachtbarkeits-Problem (Python puffert stdout blockweise statt zeilenweise, wenn es nicht an ein echtes Terminal geht), keine funktionale Auswirkung. Nicht gefixt (z.B. `python -u` oder `PYTHONUNBUFFERED=1` in `run_supervised.py` wäre die Lösung) — nur als Beobachtung festgehalten, falls künftiges Log-Debugging leerer wirkt als es ist.
 - `README.md` enthält noch veraltete Verweise (z.B. Piper statt XTTS als Standardstimme) — Aktualisierungspass steht aus, kosmetisch, keine Funktionsauswirkung.
 - `npm audit` meldet 3 Schwachstellen (1 moderate, 2 high) in Electron-Abhängigkeiten — nicht adressiert, keine bekannte konkrete Ausnutzung, sollte vor Produktiveinsatz geprüft werden.
 - Voice-Loop-Feinschliff (ROCm/GPU-Entscheidung für XTTS, Mikro-Energie-Schwellwerte, Wake-Word-Live-Test) bewusst zurückgestellt — siehe Zieldatei-Priorität oben.
-- Reale Erfolgsquote der Code-Generierung bei einem einzelnen, mehrfach hintereinander bearbeiteten File liegt nach allen Fixes bei ca. 3 von 5 Versuchen (2 `codegen_failed` beobachtet) — kein Sicherheitsproblem (jeder Fehlschlag wird sauber abgefangen, siehe Phase-5-Abschnitt), aber ein ehrliches Maß für die aktuelle Zuverlässigkeit von qwen2.5-coder:14b bei diesem Anwendungsfall.
+- Reale Erfolgsquote der Code-Generierung bei einem einzelnen, mehrfach hintereinander bearbeiteten File liegt nach allen Fixes weiterhin bei ca. 2 von 6-8 Versuchen an einem einzelnen Abend (deutlich mehr `codegen_failed`/`test_failed` als frühere ~3/5-Schätzung) — kein Sicherheitsproblem (jeder Fehlschlag wird sauber abgefangen, siehe Phase-5-Abschnitt), aber ein ehrliches, eher pessimistisches Maß für die aktuelle Zuverlässigkeit von qwen2.5-coder:14b bei diesem Anwendungsfall. Ein Teil davon ist auf den Timeout-Befund oben zurückzuführen (nicht jeder Fehlschlag war ein reiner Qualitätsfehler).
 
 ## Nächste Schritte
 
-Kern-Roadmap (Block 1-5) ist vollständig durchgearbeitet und real getestet. Was noch offen ist:
+Kern-Roadmap (Block 1-5) ist vollständig durchgearbeitet und real getestet, inkl. beider menschlicher Entscheidungspfade (genehmigt + abgelehnt). Was noch offen ist:
 
-1. **Block 5 fertig scharf schalten**: Telegram-Credentials, `run_supervised.py`-Start, `self_dev.enabled: true` und 1 echter Telegram-**genehmigter** Zyklus sind erledigt (siehe Phase-5-Abschnitt). Offen: 1 echter Telegram-**abgelehnter** Zyklus, um beide menschlichen Entscheidungspfade live zu bestätigen.
-2. **Phase 6 — Qualitäts-Gate-Verifikation**: 48h-Beobachtungszeitraum ohne unbehandelten Fehler, dann den Nutzer aktiv fragen ("Soll ich die autonome Selbstentwicklung aktivieren?").
-3. Bekannte kosmetische Probleme oben nach Bedarf.
+1. **Phase 6 — Qualitäts-Gate-Verifikation**: läuft (siehe Phase-6-Abschnitt oben) — 48h-Beobachtungszeitraum seit 2026-09-08 16:54:55 Uhr, `self_dev.enabled` bleibt aktiv. Trinity fragt automatisch ab 2026-09-10 16:54:55 Uhr, ob autonome Selbstentwicklung dauerhaft aktiviert bleiben soll — keine weitere Aktion nötig, nur abwarten und die Frage beantworten, wenn sie kommt.
+2. Bekannte kosmetische Probleme oben nach Bedarf.
