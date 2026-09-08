@@ -44,10 +44,10 @@ Verifiziert durch tatsächliches Lesen des aktuellen Codes (nicht aus einer ält
 
 | Feature | Level | Status | Notiz |
 |---|---|---|---|
-| Orchestrator + Agent-Routing | KERN | ✅ | `classify_intent()` — chat/remember/**code**/windows/email(-stub)/briefing(-stub)/stage(-stub) |
+| Orchestrator + Agent-Routing | KERN | ✅ | `classify_intent()` — chat/remember/**code**/builder/**self_dev**/windows/email(-stub)/briefing(-stub)/stage(-stub) |
 | Allgemeiner Coding-Agent | KERN | ✅ | Neuer `code`-Intent (`orchestrator.handle_code()`) routet über `task_type="code"` (qwen2.5-coder). Antwort hat zwei getrennte Texte: voller Code/Markdown geht in den Chat, gesprochen wird nur "Ich hab dir Code geschrieben — schau ins Chat-Fenster." Real getestet: `classify_intent()` 8/8 Beispielsätze korrekt, End-to-End-Aufruf liefert echten, lauffähigen Code im Chat, TTS bekommt nur den Kurzsatz |
 | Self-Optimize-Logging | KERN | ✅ | `logs/interactions.json`, echte Nutzungsdaten vorhanden |
-| Nightly Job 03:30 | KERN | ✅ | APScheduler, geplant und geloggt |
+| ~~Nightly Job 03:30~~ Selbstentwicklung auf Befehl | KERN | ✅ | **2026-09-08 geändert (Nutzer-Anweisung):** der APScheduler-03:30-Job wurde entfernt, siehe eigener Abschnitt weiter unten. Ersetzt durch den `self_dev`-Chat-/Sprach-Intent + den bestehenden WS-Auslöser `type:'trigger_self_dev'` |
 | Telegram Bot | SUPPORT | ✅ | Echter Bot-Token/Chat-ID/Whitelist seit 2026-09-07 in `config/settings.json` (Nutzer-Aktion). Senden UND Empfangen jetzt real gegen die echte Telegram-API bestätigt (Details siehe eigener Abschnitt unten), nicht mehr nur gemockt. `start_polling()` läuft jetzt unconditional beim Backend-Start (`main.py::main_async()`), nicht mehr an `self_dev.enabled` gekoppelt |
 
 ### Block 4 — 3D Builder Visualisierung
@@ -163,14 +163,36 @@ Damit sind beide menschlichen Entscheidungspfade (Genehmigen UND Ablehnen) real 
 
 Keine offenen Punkte mehr — alle vorherigen Blocker sind erledigt: echte Telegram-Credentials, `run_supervised.py` als Start-Methode, `self_dev.enabled: true`, je 1 echter genehmigter und 1 echter abgelehnter Zyklus.
 
-## Phase 6 — Qualitäts-Gate (Beobachtungszeitraum): gestartet
+## Phase 6 — Qualitäts-Gate (Beobachtungszeitraum): abgebrochen (2026-09-08, gegenstandslos geworden)
+
+**Abgebrochen, nicht nur pausiert.** Die 48h-Beobachtung sollte ursprünglich beweisen, dass der automatische 03:30-Job über zwei Nächte unbeaufsichtigt läuft, ohne einen unbehandelten Fehler zu produzieren. Nachdem der 03:30-Job in derselben Session auf Nutzer-Anweisung komplett entfernt wurde (siehe nächster Abschnitt), gibt es nichts Unbeaufsichtigtes mehr zu beobachten — jeder künftige Zyklus braucht ab jetzt ohnehin einen expliziten Befehl. Die Frage, die `ProactiveAgent` nach Ablauf gestellt hätte ("soll autonome Selbstentwicklung dauerhaft aktiviert bleiben?"), passt nicht mehr zum neuen Modell — es gibt keinen "dauerhaft autonomen" Modus mehr, gegen den man das abwägen müsste. Per Nutzer-Anweisung deshalb sauber abgebrochen statt bis zum 2026-09-10 auslaufen zu lassen:
+
+- Neue Funktion `self_optimize.cancel_observation_period()` (`.selfdev/observation.json` wird gelöscht, 2 neue Tests, 162/162 Gesamt-Suite grün) — real ausgeführt, `get_observation_state()` liefert jetzt wieder `None`, keine Frage wird beim 48h-Ablauf mehr gestellt.
+- `self_dev.enabled` bleibt unverändert `true` — das war nie Teil der Beobachtung selbst, sondern schaltet weiterhin nur frei, ob ein manuell ausgelöster Zyklus (`self_dev`-Intent / WS `trigger_self_dev`) die volle Block-5-Pipeline durchläuft oder nur die einfache Analyse.
+- Mechanismus selbst (`start_observation_period()`, `mark_observation_question_asked()`, die Frage in `proactive_agent.py`) bewusst NICHT aus dem Code entfernt — bleibt nutzbar, falls ein künftiger automatisierter Modus wieder einen solchen Beobachtungszeitraum braucht.
+
+### Historie (Zeitraum lief vom Start bis zum Abbruch)
 
 Neuer Mechanismus gebaut (Commit `097d081`, 12 neue Tests, 160/160 Gesamt-Suite grün) statt den Zeitraum nur in dieser Datei zu notieren: `.selfdev/observation.json` hält `started_at`/`asked`/`crash_loop_reverted` fest. `ProactiveAgent` fragt **automatisch und einmalig** über den normalen Voice-/Chat-Kanal, sobald 48h vorbei sind — erwähnt dabei ehrlich, falls in der Zwischenzeit ein Crash-Loop-Rollback nötig war (`run_supervised.py::_revert_deploy()` markiert das best-effort im selben File). Kein Telegram-Versand für diese Frage (bewusst, folgt dem bestehenden Muster: ProactiveAgent-Meldungen laufen immer über Voice/Chat, Telegram bleibt dem transaktionalen Genehmigungsflow vorbehalten).
 
 - **Gestartet:** 2026-09-08, 16:54:55 Uhr (lokal)
 - **Frage fällig ab:** 2026-09-10, 16:54:55 Uhr (lokal) — sobald danach ein Voice-Loop-Zyklus läuft
 - **Bedingung für "kein unbehandelter Fehler":** kein Crash-Loop-Auto-Revert in der Zwischenzeit. Alles andere (einzelne `codegen_failed`/`test_failed`-Versuche, Speicher-bedingte Backend-Neustarts) zählt NICHT als unbehandelter Fehler — die Pipeline hat jeden dieser Fälle bereits nachweislich sauber abgefangen (siehe Phase-5-Abschnitt und "Bekannte Probleme" unten)
-- **Wichtig:** `self_dev.enabled` bleibt für den gesamten Zeitraum `true` — die nächtlichen 03:30-Jobs laufen also automatisch weiter und können echte (nicht Kanarienvogel-)Vorschläge per Telegram schicken. Das ist beabsichtigt, genau das soll beobachtet werden.
+- **Geprüft am 2026-09-08, 22:31 Uhr (lokal):** Zeitraum läuft noch — erst ~5,5 von 48 Stunden vorbei, Frage kommt frühestens 2026-09-10. Kein Grund für eine beschleunigte Version, `.selfdev/observation.json` zeigt `asked: false`, `crash_loop_reverted: false`.
+- **Update 2026-09-08 (Nutzer-Anweisung, gleiche Session):** Der ursprüngliche Plan war, in diesem Fenster den automatischen 03:30-Job unbeaufsichtigt laufen zu lassen, um genau das zu beobachten. Das ist jetzt hinfällig — siehe nächster Abschnitt, der 03:30-Job wurde komplett entfernt. `self_dev.enabled` bleibt zwar `true`, aber es passiert nichts mehr von selbst: die 48h-Uhr tickt weiter (sie hängt nur an `started_at`, nicht am Scheduler) und die Frage kommt trotzdem pünktlich, beobachtet ab jetzt aber realistischerweise nur noch "kein ungeplanter Fehler", nicht mehr "unbeaufsichtigter Nachtlauf funktioniert" — dafür müsste der Nutzer den Zyklus im Beobachtungsfenster mindestens einmal selbst auslösen (Chat/Sprache: "starte Selbstentwicklung", oder WS `type:'trigger_self_dev'`).
+
+## Automatischer 03:30-Job entfernt — Selbstentwicklung nur noch auf Befehl (2026-09-08)
+
+Nutzer-Anweisung (gleiche Session): "alle 3:30 Uhr Selbstverbesserungssachen entfernen, sie sollen auf Befehl gemacht werden." Umgesetzt:
+
+- `backend/main.py`: `_start_scheduler()` (APScheduler, `CronTrigger` 03:30) und `TrinityCore.run_nightly_optimize_job()` sind komplett entfernt — kein APScheduler-Job mehr registriert, `main_async()` startet keinen Scheduler mehr.
+- `TrinityCore.trigger_self_dev_cycle()` macht jetzt beides, was vorher der Nightly Job erledigt hat (erst die einfache `run_nightly_analysis()`-Zusammenfassung fürs `ProactiveAgent`-Voice-Feedback, danach — nur wenn `self_dev.enabled` — die vollständige strukturierte Block-5-Pipeline). Bleibt der einzige Einstiegspunkt, jetzt nur noch manuell erreichbar über:
+  - Neuen Chat-/Sprach-Intent **`self_dev`** (`backend/agents/orchestrator.py`) — Trigger-Phrasen u.a. "starte Selbstentwicklung", "prüf dich selbst", "such nach Verbesserungen". Läuft wie `builder` nicht-blockierend über einen Hintergrund-Thread (`process_turn()` in `main.py`).
+  - Den bereits bestehenden rohen WS-Auslöser `type:'trigger_self_dev'` (unverändert).
+- `backend/services/self_optimize.py`, `backend/services/graph_state_service.py`: Docstrings/Graph-Label ("nightly 03:30" → "auf Befehl") aktualisiert, damit nichts mehr fälschlich einen automatischen Nachtlauf behauptet.
+- `TRINITY_Zieldatei.md` (die kanonische Prioritäts-/Zieldatei) an zwei Stellen korrigiert (Stack-Tabelle "Scheduler", Block-3-Pflicht-Feature) — sonst hätte die Datei künftigen Claude-Code-Sessions weiterhin einen 03:30-Job als Pflicht-Feature vorgeschrieben und die gerade getroffene Nutzer-Entscheidung wieder rückgängig gemacht. `CLAUDE.md` bewusst NICHT angefasst (die Datei markiert sich selbst als "nicht ändern") — die dort stehende veraltete DoD-Zeile "SelfOptimizeService + Nightly Job 03:30" bitte bei Bedarf manuell korrigieren.
+- 160/160 Backend-Tests weiterhin grün, `classify_intent()` manuell gegen 9 Beispielsätze verifiziert (inkl. Kollisions-Check: "starte selbstentwicklung" muss vor dem sehr generischen `windows`-Schlüsselwort "starte" greifen — `self_dev` ist deshalb bewusst vor `windows` im `INTENT_KEYWORDS`-Dict einsortiert).
+- **Nebenwirkung, siehe Phase-6-Abschnitt oben:** die laufende 48h-Beobachtung wird dadurch keinen unbeaufsichtigten Nachtlauf mehr beobachten können, da keiner mehr automatisch stattfindet — die Zeitmessung selbst (`started_at` in `.selfdev/observation.json`) ist davon unberührt und läuft normal weiter.
 
 ## Bekannte Probleme
 
@@ -187,5 +209,6 @@ Neuer Mechanismus gebaut (Commit `097d081`, 12 neue Tests, 160/160 Gesamt-Suite 
 
 Kern-Roadmap (Block 1-5) ist vollständig durchgearbeitet und real getestet, inkl. beider menschlicher Entscheidungspfade (genehmigt + abgelehnt). Was noch offen ist:
 
-1. **Phase 6 — Qualitäts-Gate-Verifikation**: läuft (siehe Phase-6-Abschnitt oben) — 48h-Beobachtungszeitraum seit 2026-09-08 16:54:55 Uhr, `self_dev.enabled` bleibt aktiv. Trinity fragt automatisch ab 2026-09-10 16:54:55 Uhr, ob autonome Selbstentwicklung dauerhaft aktiviert bleiben soll — keine weitere Aktion nötig, nur abwarten und die Frage beantworten, wenn sie kommt.
+1. ~~Phase 6 — Qualitäts-Gate-Verifikation~~ **abgebrochen** (siehe Phase-6-Abschnitt oben, 2026-09-08, Nutzer-Anweisung) — gegenstandslos geworden, seit Selbstentwicklung nur noch auf Befehl läuft. Keine weitere Aktion nötig, keine Frage kommt mehr.
 2. Bekannte kosmetische Probleme oben nach Bedarf.
+3. `CLAUDE.md`s DoD-Zeile "SelfOptimizeService + Nightly Job 03:30" ist seit dieser Änderung veraltet — bewusst nicht automatisch angefasst (Datei markiert sich selbst als "nicht ändern"), aber dem Nutzer zur manuellen Korrektur vorgeschlagen.

@@ -228,3 +228,14 @@ def test_mark_observation_question_asked_round_trip():
 def test_mark_observation_question_asked_without_marker_is_noop():
     self_optimize.mark_observation_question_asked()  # kein Absturz (Regel 4)
     assert self_optimize.get_observation_state() is None
+
+
+def test_cancel_observation_period_clears_state():
+    self_optimize.start_observation_period()
+    self_optimize.cancel_observation_period()
+    assert self_optimize.get_observation_state() is None
+
+
+def test_cancel_observation_period_without_marker_is_noop():
+    self_optimize.cancel_observation_period()  # kein Absturz (Regel 4)
+    assert self_optimize.get_observation_state() is None

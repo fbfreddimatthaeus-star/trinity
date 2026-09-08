@@ -1,18 +1,22 @@
 """
-SelfOptimizeService — Interaktions-/State-Logging + nächtlicher Optimize-Job
-(03:30 via APScheduler, siehe backend/main.py).
+SelfOptimizeService — Interaktions-/State-Logging + Optimize-Analyse.
+
+Läuft NICHT mehr automatisch um 03:30 (Nutzer-Anweisung 2026-09-08: kein
+APScheduler-Job mehr) — ausschließlich auf Befehl, ausgelöst über
+TrinityCore.trigger_self_dev_cycle() (Chat-/Sprach-Intent `self_dev` oder
+WS `type:'trigger_self_dev'`, siehe backend/main.py).
 
 Architektur-Regel 3: alle Interaktionen werden geloggt. Zustandswechsel des
 Voice Loops bekommen einen eigenen type='state_transition', damit die
-nächtliche Analyse (die nur echte Gespräche lesen soll) sie sauber
-herausfiltern kann.
+Analyse (die nur echte Gespräche lesen soll) sie sauber herausfiltern kann.
 
-Der Nightly Job liest die Interaktionen des Tages, lässt sie (falls ein
-ModelRouter übergeben wird) von einem LLM auf 1-2 knappe, konkrete
-Verbesserungsvorschläge zusammenfassen, und hängt sie an
-memory/optimize_queue.json an. Trinity SCHLÄGT das nur vor — sie setzt nie
-selbst etwas um (Regel: "Selbst-Optimierungen immer zuerst vorschlagen, nie
-direkt ausführen", identity.md).
+`run_nightly_analysis()` (Name historisch gewachsen, läuft jetzt auf Befehl)
+liest die Interaktionen des Tages, lässt sie (falls ein ModelRouter
+übergeben wird) von einem LLM auf 1-2 knappe, konkrete Verbesserungs-
+vorschläge zusammenfassen, und hängt sie an memory/optimize_queue.json an.
+Trinity SCHLÄGT das nur vor — sie setzt nie selbst etwas um (Regel:
+"Selbst-Optimierungen immer zuerst vorschlagen, nie direkt ausführen",
+identity.md).
 """
 from __future__ import annotations
 
@@ -313,7 +317,8 @@ def get_last_interaction_time() -> datetime | None:
 
 
 # ----------------------------------------------------------------------
-# Nightly Job (03:30) — analysiert den Tag, schlägt vor, setzt nie um
+# Optimize-Analyse (auf Befehl, kein 03:30-Job mehr) — analysiert den Tag,
+# schlägt vor, setzt nie um
 # ----------------------------------------------------------------------
 def _read_optimize_queue() -> list[dict[str, Any]]:
     if not OPTIMIZE_QUEUE_PATH.exists():
@@ -489,3 +494,18 @@ def mark_observation_question_asked() -> None:
         OBSERVATION_MARKER_PATH.write_text(json.dumps(state), encoding="utf-8")
     except OSError as exc:
         logger.warning("Konnte Beobachtungszeitraum nicht aktualisieren: %s", exc)
+
+
+def cancel_observation_period() -> None:
+    """Bricht einen laufenden 48h-Beobachtungszeitraum ab, ohne die
+    einmalige Frage zu stellen (z.B. wenn die Beobachtung selbst
+    gegenstandslos geworden ist — 2026-09-08: der automatische 03:30-Job,
+    den Phase 6 eigentlich unbeaufsichtigt beobachten sollte, wurde entfernt,
+    Selbstentwicklung läuft seitdem nur noch auf Befehl). Kein Absturz ohne
+    laufenden Zeitraum (Regel 4) — `get_observation_state()`/ProactiveAgent
+    sehen danach denselben Zustand wie vor `start_observation_period()`."""
+    try:
+        OBSERVATION_MARKER_PATH.unlink(missing_ok=True)
+        logger.info("48h-Beobachtungszeitraum abgebrochen")
+    except OSError as exc:
+        logger.warning("Konnte Beobachtungszeitraum nicht abbrechen: %s", exc)

@@ -62,7 +62,7 @@ Nicht am Ende — nach jedem Schritt. Damit jede neue Claude Code Session sofort
 | Voice Output | XTTS v2 (Coqui) | Zurückgestellt bis Chat stabil |
 | Memory | Obsidian Vault via obsidian-mcp | C:\Users\Frederik\trinity-vault\ |
 | Benachrichtigungen | Telegram Bot API | Genehmigungsflow für Selbstentwicklung |
-| Scheduler | APScheduler | Nightly Self-Optimize 03:30 Uhr |
+| Scheduler | — (entfernt) | Self-Optimize/Selbstentwicklung läuft ausschließlich auf Befehl (Nutzer-Anweisung 2026-09-08, kein automatischer 03:30-Job mehr) |
 | Windows-Automation | pygetwindow + Playwright | Für Agent-Aktionen |
 
 ---
@@ -109,7 +109,7 @@ Nicht am Ende — nach jedem Schritt. Damit jede neue Claude Code Session sofort
 | Orchestrator + Agent-Routing | KERN | Anfrage wird korrekt an den richtigen Agenten weitergeleitet |
 | Allgemeiner Coding-Agent | KERN | Trinity kann Code schreiben, erklären, debuggen — auf Anfrage |
 | Self-Optimize Logging | KERN | Jede Interaktion landet in logs/interactions.json |
-| Nightly Job 03:30 Uhr | KERN | APScheduler registriert, läuft stabil, Log-Eintrag als Beweis |
+| Selbstentwicklung auf Befehl | KERN | Chat-/Sprach-Intent `self_dev` bzw. WS `type:'trigger_self_dev'` löst den Zyklus aus — kein automatischer 03:30-Job mehr (Nutzer-Anweisung 2026-09-08) |
 | Telegram Bot | SUPPORT | Sendet und empfängt — Genehmigungsflow vorbereitet |
 
 ---

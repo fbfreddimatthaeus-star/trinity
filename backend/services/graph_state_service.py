@@ -143,7 +143,7 @@ class GraphStateService:
             "verbunden" if tg_configured else "kein Token")
 
         add("self_optimize", "SERVICES", "service", "SelfOptimizeService", "active",
-            "nightly 03:30", connections=["orchestrator"])
+            "auf Befehl", connections=["orchestrator"])
 
         spend = _safe(core.budget_guard.spent_today, 0.0)
         daily_limit = core.budget_guard.daily_limit

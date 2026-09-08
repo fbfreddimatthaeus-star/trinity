@@ -2,7 +2,7 @@
 Orchestrator — Intent-Routing für den Voice Loop (siehe CLAUDE.md
 "Orchestrator + Intent-Routing").
 
-Intents: chat / remember / code / builder / windows / email / briefing / stage
+Intents: chat / remember / code / builder / windows / email / briefing / stage / self_dev
 
 - `chat`: normaler LLM-Turn (läuft in TrinityCore.handle_user_text weiter,
   dieser Orchestrator wird dafür gar nicht mehr gebraucht)
@@ -26,6 +26,14 @@ Intents: chat / remember / code / builder / windows / email / briefing / stage
   Gmail-Anbindung (kein `credentials.json` vorhanden) bzw. Ambient
   Display/Projektion (Phase 4) existieren noch nicht. Kein Absturz, klare
   Ansage statt stillem Nichtstun (Regel 4/10).
+- `self_dev`: löst einen Selbstentwicklungs-Zyklus aus (Zieldatei Block 5).
+  Es gibt bewusst KEINEN automatischen 03:30-Job mehr (Nutzer-Anweisung
+  2026-09-08) — Selbstentwicklung läuft ausschließlich auf Befehl, per
+  Sprache/Chat (dieser Intent) oder per WS `type:'trigger_self_dev'`.
+  Genau wie bei `builder` kennt der Orchestrator selbst TrinityCore nicht —
+  `handle_self_dev()` liefert nur die gesprochene Bestätigung,
+  TrinityCore.process_turn() startet den eigentlichen Zyklus
+  (`trigger_self_dev_cycle()`) nicht-blockierend in einem Hintergrund-Thread.
 
 Intent-Erkennung ist bewusst reine Keyword-Heuristik, kein LLM-Call — schnell
 und deterministisch für den Normalfall. Nur die eigentliche Windows-Befehls-
@@ -55,6 +63,15 @@ INTENT_KEYWORDS: dict[str, list[str]] = {
         "öffne den builder", "oeffne den builder", "zeig mir den builder",
         "zeig den builder", "zeig mir den graphen", "zeig den graphen",
         "3d builder", "trinityos builder", "öffne den 3d-graphen", "oeffne den 3d-graphen",
+    ],
+    # Muss vor "windows" geprüft werden — "starte selbstentwicklung" enthält
+    # sonst das windows-Schlüsselwort "starte" und würde falsch klassifiziert.
+    "self_dev": [
+        "starte selbstentwicklung", "selbstentwicklung starten", "starte die selbstentwicklung",
+        "prüf dich selbst", "pruef dich selbst", "überprüf dich selbst", "ueberpruef dich selbst",
+        "verbessere dich selbst", "verbessere dich", "optimier dich selbst", "optimiere dich selbst",
+        "such nach verbesserungen", "suche nach verbesserungen", "selbst-optimierung starten",
+        "such nach einem verbesserungsvorschlag", "mach einen verbesserungsvorschlag",
     ],
     "windows": [
         "öffne", "oeffne", "starte", "wechsle zu", "zeig mir", "kopiere",
@@ -138,6 +155,16 @@ class Orchestrator:
         `type:'open_builder'`-Broadcast in TrinityCore.process_turn(), siehe
         Modul-Docstring oben."""
         return "Öffne den Builder."
+
+    # ------------------------------------------------------------------
+    def handle_self_dev(self, text: str) -> str:  # noqa: ARG002
+        """Reine Bestätigung — der eigentliche Zyklus läuft nicht-blockierend
+        über TrinityCore.trigger_self_dev_cycle(), siehe Modul-Docstring
+        oben. Ob überhaupt etwas passiert (self_dev.enabled), entscheidet
+        sich dort — hier gibt es bewusst keinen Zugriff auf den Enabled-
+        Status, um die Trennung Orchestrator (kennt kein TrinityCore) /
+        TrinityCore (kennt Electron/Broadcast/self_dev) nicht aufzuweichen."""
+        return "Ich schau mir an, ob mir was zur Verbesserung einfällt — melde mich, falls ja."
 
     # ------------------------------------------------------------------
     def handle_windows(self, text: str) -> str:

@@ -89,8 +89,10 @@ class TrinityCore:
         # Selbstentwicklung (Zieldatei Block 5) — self_dev.enabled=false
         # per Default, siehe settings.example.json. Services werden trotzdem
         # immer konstruiert (billig, kein Netzwerk-Call im Konstruktor) —
-        # nur die tatsächliche Nutzung (Telegram-Polling, Nightly-Trigger,
-        # Expiry-Sweep) ist gated, siehe main_async()/run_nightly_optimize_job.
+        # nur die tatsächliche Nutzung (Telegram-Polling, manueller Trigger,
+        # Expiry-Sweep) ist gated, siehe main_async()/trigger_self_dev_cycle().
+        # Kein automatischer 03:30-Job mehr (Nutzer-Anweisung 2026-09-08) —
+        # Selbstentwicklung läuft ausschließlich auf Befehl.
         self.code_gen = CodeGenService(self.router)
         self.self_test = SelfTestService()
         self.git_workspace = GitWorkspaceService()
@@ -325,6 +327,7 @@ class TrinityCore:
             "remember": self.orchestrator.handle_remember,
             "code": self.orchestrator.handle_code,
             "builder": self.orchestrator.handle_builder,
+            "self_dev": self.orchestrator.handle_self_dev,
             "windows": self.orchestrator.handle_windows,
             "email": self.orchestrator.handle_email,
             "briefing": self.orchestrator.handle_briefing,
@@ -389,6 +392,13 @@ class TrinityCore:
                 # das Fenster tatsächlich (app.js reagiert genau wie beim
                 # bestehenden "3D Builder"-Button, siehe electron/main.js).
                 self.broadcast({"type": "open_builder"})
+            if intent == "self_dev":
+                # Kein automatischer 03:30-Job mehr (Nutzer-Anweisung
+                # 2026-09-08) — dies ist jetzt der einzige Weg (neben dem
+                # rohen WS `type:'trigger_self_dev'`), einen Selbstent-
+                # wicklungs-Zyklus auszulösen. Nicht-blockierend, identisch
+                # zum WS-Pfad, siehe trigger_self_dev_cycle().
+                threading.Thread(target=self.trigger_self_dev_cycle, daemon=True).start()
             completed = self._speak_with_interrupt(speech_reply)
             result = {"reply": chat_reply, "source": "orchestrator", "interrupted": not completed}
         elif self._should_two_stage(text, intent):
@@ -502,9 +512,11 @@ class TrinityCore:
             self._graph_wake.set()
         elif msg_type == "trigger_self_dev":
             # Manueller Auslöser für Block 5 (Nutzer-Anweisung 2026-09-07,
-            # "Selbstentwicklung scharf schalten") — identische Pipeline wie
-            # der nächtliche 03:30-Job, nur ohne darauf zu warten. Nicht-
-            # blockierend, siehe trigger_self_dev_cycle().
+            # "Selbstentwicklung scharf schalten"). Seit 2026-09-08 (Nutzer-
+            # Anweisung) der EINZIGE automatisierte Weg neben dem gleich-
+            # wertigen `self_dev`-Chat-/Sprach-Intent — es gibt keinen
+            # nächtlichen 03:30-Job mehr. Nicht-blockierend, siehe
+            # trigger_self_dev_cycle().
             threading.Thread(target=self.trigger_self_dev_cycle, daemon=True).start()
 
     def _handle_text_turn(self, text: str) -> None:
@@ -513,16 +525,27 @@ class TrinityCore:
         self._set_state("idle" if not self._loop_running else "listening")
 
     def trigger_self_dev_cycle(self) -> None:
-        """Zieldatei Block 5 — erzeugt (falls die letzten 24h Interaktionen
-        liefern) einen strukturierten Verbesserungsvorschlag und startet die
-        komplette Pipeline bis zur Telegram-Genehmigungsanfrage. Gemeinsame
-        Implementierung für den nächtlichen 03:30-Job UND den manuellen WS-
-        Auslöser (`type: 'trigger_self_dev'`) — beide sollen sich exakt
-        gleich verhalten. Nur wirksam wenn self_dev.enabled (bewusster
-        Opt-in, kein Nebeneffekt eines simplen WS-Aufrufs). Nie ein Absturz
-        (Regel 4/5)."""
+        """Zieldatei Block 5 — der EINZIGE Weg, einen Selbstentwicklungs-
+        Zyklus auszulösen (Nutzer-Anweisung 2026-09-08: kein automatischer
+        03:30-Job mehr, ausschließlich auf Befehl). Gemeinsame Implementierung
+        für den `self_dev`-Chat-/Sprach-Intent UND den rohen WS-Auslöser
+        (`type: 'trigger_self_dev'`) — beide verhalten sich exakt gleich.
+
+        Macht zwei Dinge, die früher der nächtliche Job erledigt hat:
+        1. `run_nightly_analysis()` — die einfache Ein-Satz-Zusammenfassung
+           für die ProactiveAgent-Sprachausgabe (läuft unabhängig von
+           self_dev.enabled, kein sicherheitsrelevanter Vorschlag).
+        2. Bei self_dev.enabled=true zusätzlich `generate_structured_
+           suggestion()` + `advance_to_proof()` — die vollständige Block-5-
+           Pipeline bis zur Telegram-Genehmigungsanfrage.
+        Nie ein Absturz (Regel 4/5)."""
+        try:
+            self_optimize.run_nightly_analysis(model_router=self.router)
+        except Exception as exc:  # noqa: BLE001
+            logger.error("Self-Optimize-Analyse konnte nicht erzeugt werden: %s", exc)
+
         if not self.self_dev.enabled:
-            logger.info("trigger_self_dev_cycle ignoriert — self_dev.enabled ist false")
+            logger.info("trigger_self_dev_cycle: self_dev.enabled ist false — keine strukturierte Pipeline")
             return
         try:
             suggestion = self_optimize.generate_structured_suggestion(model_router=self.router)
@@ -532,19 +555,6 @@ class TrinityCore:
                 logger.info("trigger_self_dev_cycle: kein Vorschlag erzeugt (keine Interaktionen oder LLM ohne konkrete Idee)")
         except Exception as exc:  # noqa: BLE001 — Regel 4: nie crashen
             logger.error("Selbstentwicklungs-Vorschlag konnte nicht erzeugt werden: %s", exc)
-
-    def run_nightly_optimize_job(self) -> None:
-        """APScheduler-Ziel (03:30 täglich). Läuft in einem eigenen Thread,
-        darf den Voice Loop nie blockieren — kein Absturz falls das Modell
-        gerade nicht erreichbar ist (Regel 4)."""
-        try:
-            self_optimize.run_nightly_analysis(model_router=self.router)
-        except Exception as exc:  # noqa: BLE001
-            logger.error("Nightly-Optimize-Job fehlgeschlagen: %s", exc)
-
-        # Zieldatei Block 5 — nicht-blockierend, advance_to_proof() läuft im
-        # Hintergrund (self_dev.enabled-Prüfung sitzt in trigger_self_dev_cycle()).
-        self.trigger_self_dev_cycle()
 
 
 async def _service_status_loop(core: TrinityCore) -> None:
@@ -661,41 +671,14 @@ async def main_async() -> None:
     # Nachrichten also einfach leer durch, ohne Seiteneffekt.
     core.telegram.start_polling(core.self_dev.handle_telegram_update)
 
-    scheduler = _start_scheduler(core)
-
+    # Kein APScheduler/Nightly-Job mehr (Nutzer-Anweisung 2026-09-08):
+    # Selbstentwicklung/Self-Optimize läuft ausschließlich auf Befehl, siehe
+    # TrinityCore.trigger_self_dev_cycle() (Chat-/Sprach-Intent `self_dev`
+    # oder WS `type:'trigger_self_dev'`).
     try:
         await server.wait_closed()
     finally:
-        scheduler.shutdown(wait=False)
         core.telegram.stop_polling()
-
-
-def _start_scheduler(core: TrinityCore):
-    """Nightly Self-Optimize-Job um 03:30 (siehe CLAUDE.md). Kein Absturz
-    falls APScheduler fehlt/fehlschlägt (Regel 10) — Backend läuft dann
-    einfach ohne Nightly Job weiter."""
-    try:
-        from apscheduler.schedulers.background import BackgroundScheduler
-
-        scheduler = BackgroundScheduler()
-        scheduler.add_job(
-            core.run_nightly_optimize_job,
-            "cron",
-            hour=3,
-            minute=30,
-            id="nightly_self_optimize",
-        )
-        scheduler.start()
-        logger.info("Nightly Self-Optimize-Job geplant: täglich 03:30")
-        return scheduler
-    except Exception as exc:  # noqa: BLE001
-        logger.warning("Scheduler konnte nicht gestartet werden — kein Nightly Job: %s", exc)
-
-        class _NullScheduler:
-            def shutdown(self, wait: bool = False) -> None:
-                pass
-
-        return _NullScheduler()
 
 
 def main() -> None:
