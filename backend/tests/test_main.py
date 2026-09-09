@@ -12,6 +12,15 @@ from unittest.mock import MagicMock
 import pytest
 
 from backend.main import TrinityCore
+from backend.services import token_log
+
+
+@pytest.fixture(autouse=True)
+def isolated_token_log(tmp_path, monkeypatch):
+    """send_weekly_cost_report() (Zieldatei 9.4) liest/würde sonst die echte
+    logs/tokens.json berühren."""
+    monkeypatch.setattr(token_log, "TOKENS_PATH", tmp_path / "tokens.json")
+    yield
 
 
 def make_core(**overrides) -> TrinityCore:
@@ -228,3 +237,106 @@ def test_handle_toggle_node_does_not_wake_or_speak_on_failure():
     core.broadcast.assert_any_call(
         {"type": "message", "role": "trinity", "text": "Diesen Service kann ich nicht umschalten."}
     )
+
+
+# ----------------------------------------------------------------------
+# send_weekly_cost_report() — Zieldatei 9.4.14/15/16
+# ----------------------------------------------------------------------
+def test_send_weekly_cost_report_sends_via_telegram():
+    core = make_core()
+    core.telegram.send_message_sync = MagicMock(return_value=True)
+
+    core.send_weekly_cost_report()
+
+    core.telegram.send_message_sync.assert_called_once()
+    sent_text = core.telegram.send_message_sync.call_args[0][0]
+    assert "Diese Woche" in sent_text
+    assert "gespart" in sent_text
+
+
+def test_send_weekly_cost_report_survives_telegram_failure():
+    core = make_core()
+    core.telegram.send_message_sync = MagicMock(side_effect=RuntimeError("Telegram down"))
+    core.send_weekly_cost_report()  # darf nicht crashen (Regel 4)
+
+
+def test_send_weekly_cost_report_survives_broken_report_computation(monkeypatch):
+    core = make_core()
+    core.telegram.send_message_sync = MagicMock()
+    monkeypatch.setattr(token_log, "weekly_report", lambda: (_ for _ in ()).throw(RuntimeError("boom")))
+
+    core.send_weekly_cost_report()  # darf nicht crashen (Regel 4)
+
+    core.telegram.send_message_sync.assert_not_called()
+
+
+# ----------------------------------------------------------------------
+# process_turn() nutzt classify_task_type() statt hartkodiertem "chat" für
+# den Chat-Pfad (Zieldatei 9.1) — Stufe-1 bleibt "quick" unabhängig davon
+# (siehe main.py._generate_quick_reply).
+# ----------------------------------------------------------------------
+def test_default_chat_turn_uses_two_stage_with_classified_task_type():
+    core = make_core()
+    core.two_stage_enabled = True
+    core._generate_quick_reply = MagicMock(return_value="")  # löst Single-Antwort-Pfad in _run_two_stage_turn aus
+    core.handle_user_text = MagicMock(return_value={"text": "Antwort", "source": "ollama-qwen2.5:14b"})
+    core.broadcast = MagicMock()
+
+    core.process_turn("Wie spät ist es gerade?")
+
+    core.handle_user_text.assert_called_once_with("Wie spät ist es gerade?", task_type="default")
+
+
+def test_non_two_stage_turn_uses_classify_task_type():
+    core = make_core()
+    core.two_stage_enabled = False
+    core.handle_user_text = MagicMock(return_value={"text": "Antwort", "source": "ollama-qwen2.5:14b"})
+    core.broadcast = MagicMock()
+
+    core.process_turn("Soll ich das Angebot annehmen?")
+
+    core.handle_user_text.assert_called_once_with("Soll ich das Angebot annehmen?", task_type="decision")
+
+
+# ----------------------------------------------------------------------
+# _should_two_stage() — Zieldatei Block 9 (real gefunden, siehe STATUS.md
+# Phase 9): auf dieser Hardware passt nur EIN 14B-Modell gleichzeitig ins
+# VRAM. Stufe 1 (immer Qwen) würde sonst genau das Modell verdrängen, das
+# Stufe 2 für reasoning/decision/research/complex braucht, und einen
+# Kaltstart erzwingen der langsamer ist als eine einzelne Antwort.
+# ----------------------------------------------------------------------
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Warum ist der Himmel blau?",
+        "Soll ich das Angebot annehmen?",
+        "Recherchier mir Informationen über Photosynthese.",
+        " ".join(["Wort"] * 41),  # "complex" per Längen-Heuristik
+    ],
+)
+def test_should_two_stage_false_for_non_default_task_types(text):
+    core = make_core()
+    core.two_stage_enabled = True
+    assert core._should_two_stage(text, "chat") is False
+
+
+def test_should_two_stage_true_for_default_task_type():
+    core = make_core()
+    core.two_stage_enabled = True
+    assert core._should_two_stage("Wie spät ist es?", "chat") is True
+
+
+def test_reasoning_question_never_reaches_two_stage_quick_reply():
+    """End-to-End innerhalb von process_turn(): eine reasoning-Frage darf
+    _generate_quick_reply() (den Qwen-Sofort-Aufruf, der DeepSeek sonst aus
+    dem VRAM verdrängen würde) gar nicht erst aufrufen."""
+    core = make_core()
+    core.two_stage_enabled = True
+    core._generate_quick_reply = MagicMock()
+    core.handle_user_text = MagicMock(return_value={"text": "Antwort", "source": "ollama-deepseek-r1:14b"})
+    core.broadcast = MagicMock()
+
+    core.process_turn("Warum ist der Himmel blau?")
+
+    core._generate_quick_reply.assert_not_called()
+    core.handle_user_text.assert_called_once_with("Warum ist der Himmel blau?", task_type="reasoning")

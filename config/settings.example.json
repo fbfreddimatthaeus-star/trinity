@@ -11,9 +11,25 @@
     "code_model": "qwen2.5-coder:14b",
     "timeout_seconds": 40
   },
+  "llm_routing": {
+    "quick": "qwen2.5:14b",
+    "default": "qwen2.5:14b",
+    "briefing": "qwen2.5:14b",
+    "email": "qwen2.5:14b",
+    "reasoning": "deepseek-r1:14b",
+    "decision": "deepseek-r1:14b",
+    "code": "qwen2.5-coder:14b",
+    "research": "claude",
+    "complex": "claude",
+    "code_model_enabled": true,
+    "total_vram_gb": 16,
+    "estimated_model_vram_gb": 15,
+    "vram_safety_margin": 0.95
+  },
   "budget": {
     "daily_limit_usd": 2.0,
-    "warn_threshold_pct": 80
+    "warn_threshold_pct": 80,
+    "usd_to_eur_rate": 0.92
   },
   "tts": {
     "engine": "pyttsx3",

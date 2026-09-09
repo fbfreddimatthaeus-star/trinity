@@ -10,9 +10,12 @@ from __future__ import annotations
 import json
 import logging
 import threading
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
+
+from backend.services.config import get as cfg_get
+from backend.services.config import load_settings
 
 logger = logging.getLogger("trinity.token_log")
 
@@ -85,3 +88,72 @@ def today_cost_usd() -> float:
         ),
         6,
     )
+
+
+def _load_entries() -> list[dict[str, Any]]:
+    if not TOKENS_PATH.exists():
+        return []
+    try:
+        data = json.loads(TOKENS_PATH.read_text(encoding="utf-8"))
+        return data if isinstance(data, list) else []
+    except (json.JSONDecodeError, OSError):
+        return []
+
+
+def weekly_report(days: int = 7) -> dict[str, Any]:
+    """
+    Zieldatei 9.4 — Wochenbericht über lokale vs. API-Nutzung der letzten
+    `days` Tage (Standard 7, für den Freitags-Job siehe main.py).
+
+    'saved_usd'/'saved_eur': was die LOKAL beantworteten Anfragen bei
+    Claude-Preisen gekostet hätten — eine Schätzung auf Basis der echten
+    Ollama-Token-Zahlen (siehe local_llm_service.ask()) × Claude-Preistabelle
+    oben, keine exakte Rechnung. EUR-Umrechnung über einen festen, in
+    settings.json konfigurierbaren Kurs (budget.usd_to_eur_rate) — keine
+    Live-Wechselkurs-Abfrage für eine grobe Schätzung.
+
+    Kein Absturz bei kaputtem/fehlendem Log (Regel 4) — dann einfach ein
+    Bericht mit lauter Nullen.
+    """
+    entries = _load_entries()
+    cutoff = datetime.now(timezone.utc) - timedelta(days=days)
+
+    def _in_window(e: dict) -> bool:
+        try:
+            ts = datetime.fromisoformat(str(e.get("timestamp", "")))
+        except ValueError:
+            return False
+        if ts.tzinfo is None:
+            ts = ts.replace(tzinfo=timezone.utc)
+        return ts >= cutoff
+
+    recent = [e for e in entries if isinstance(e, dict) and _in_window(e)]
+    local_entries = [e for e in recent if str(e.get("source", "")).startswith("ollama-")]
+    claude_entries = [e for e in recent if e.get("source") == "claude"]
+
+    total = len(recent)
+    local_count = len(local_entries)
+    api_count = len(claude_entries)
+    local_pct = (local_count / total * 100) if total else 0.0
+
+    saved_usd = round(
+        sum(estimate_cost_usd(e.get("input_tokens", 0), e.get("output_tokens", 0)) for e in local_entries),
+        4,
+    )
+    eur_rate = cfg_get(load_settings(), "budget.usd_to_eur_rate", 0.92)
+    saved_eur = round(saved_usd * eur_rate, 2)
+
+    message = (
+        f"Diese Woche: {local_count} Anfragen lokal ({local_pct:.0f}%), "
+        f"{api_count} API-Calls, ~€{saved_eur:.2f} gespart."
+    )
+
+    return {
+        "total_requests": total,
+        "local_requests": local_count,
+        "local_pct": round(local_pct, 1),
+        "api_requests": api_count,
+        "saved_usd": saved_usd,
+        "saved_eur": saved_eur,
+        "message": message,
+    }

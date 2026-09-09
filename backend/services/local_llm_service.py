@@ -12,6 +12,7 @@ import logging
 
 import requests
 
+from backend.services import token_log
 from backend.services.config import get as cfg_get
 
 logger = logging.getLogger("trinity.local_llm_service")
@@ -102,7 +103,7 @@ class LocalLLMService:
             logger.warning("Warmlade-Versuch für %s fehlgeschlagen: %s", model, exc)
             return False
 
-    def ask(self, model: str, system_prompt: str, messages: list[dict]) -> str:
+    def ask(self, model: str, system_prompt: str, messages: list[dict], task_type: str = "chat") -> str:
         if not self.enabled:
             raise LocalLLMError("local_llm.enabled=false")
 
@@ -118,6 +119,38 @@ class LocalLLMService:
             text = data.get("message", {}).get("content", "").strip()
             if not text:
                 raise LocalLLMError(f"Leere Antwort von Ollama-Modell {model}")
+            # Zieldatei 9.2.9 "Routing-Entscheidung in logs/tokens.json
+            # loggen: welches Modell hat geantwortet" — Ollamas eigene
+            # Antwort enthält echte Token-Zahlen (prompt_eval_count/
+            # eval_count, real gegen die laufende Instanz verifiziert),
+            # kein Schätzen nötig. cost_usd bleibt 0.0 für lokale Quellen
+            # (siehe token_log.log_usage), dient aber als Grundlage für den
+            # Wochenbericht (9.4: "was hätte das bei Claude gekostet").
+            # Logging-Fehler dürfen die eigentliche Antwort nie verhindern.
+            try:
+                token_log.log_usage(
+                    model=model,
+                    input_tokens=data.get("prompt_eval_count", 0),
+                    output_tokens=data.get("eval_count", 0),
+                    task_type=task_type,
+                    source=f"ollama-{model}",
+                )
+            except Exception as exc:  # noqa: BLE001
+                logger.debug("Token-Log für lokales Modell fehlgeschlagen: %s", exc)
             return text
         except requests.RequestException as exc:
             raise LocalLLMError(f"Ollama-Fehler ({model}): {exc}") from exc
+
+    def loaded_vram_bytes(self) -> int:
+        """Zieldatei 9.3.11 VRAM-Check fürs Code-Modell — Summe von
+        `size_vram` (Bytes) über alle aktuell laut `/api/ps` geladenen
+        Modelle. 0 bei jedem Fehler oder wenn nichts geladen ist (Regel 4)."""
+        if not self.enabled:
+            return 0
+        try:
+            r = requests.get(f"{self.base_url}/api/ps", timeout=3)
+            if not r.ok:
+                return 0
+            return sum(m.get("size_vram", 0) for m in r.json().get("models", []))
+        except requests.RequestException:
+            return 0

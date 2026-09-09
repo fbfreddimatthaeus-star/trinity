@@ -6,7 +6,17 @@ from unittest.mock import MagicMock
 
 import pytest
 
-from backend.agents.orchestrator import Orchestrator, classify_intent
+from backend.agents.orchestrator import Orchestrator, classify_intent, classify_task_type
+from backend.services import token_log
+
+
+@pytest.fixture(autouse=True)
+def isolated_token_log(tmp_path, monkeypatch):
+    """handle_briefing() liest seit Zieldatei 9.4.16 token_log.weekly_report()
+    — isoliert von der echten logs/tokens.json, damit Tests nicht von
+    zufälligem realen Projektzustand abhängen (nur lesend, aber trotzdem)."""
+    monkeypatch.setattr(token_log, "TOKENS_PATH", tmp_path / "tokens.json")
+    yield
 
 
 @pytest.mark.parametrize(
@@ -189,3 +199,57 @@ def test_stub_handlers_never_crash_and_mention_missing_setup():
     assert "Gmail" in orch.handle_email("Hast du Mails?")
     assert "Briefing" in orch.handle_briefing("Was steht an?")
     assert "Bildschirm" in orch.handle_stage("Projiziere das.")
+
+
+# ----------------------------------------------------------------------
+# classify_task_type() — Zieldatei Block 9.1 (ModelRouter-Feinrouting
+# innerhalb des `chat`-Intents, getrennt von classify_intent() oben)
+# ----------------------------------------------------------------------
+@pytest.mark.parametrize(
+    "text,expected",
+    [
+        ("Warum ist der Himmel blau?", "reasoning"),
+        ("Wieso funktioniert das nicht?", "reasoning"),
+        ("Erklär mir wie ein Motor funktioniert.", "reasoning"),
+        ("Soll ich heute noch einkaufen gehen?", "decision"),
+        ("Was würdest du an meiner Stelle tun?", "decision"),
+        ("Lohnt sich ein Abo bei diesem Anbieter?", "decision"),
+        ("Recherchier mir Informationen über Photosynthese.", "research"),
+        ("Finde heraus was die Hauptstadt von Peru ist.", "research"),
+        ("Wie spät ist es?", "default"),
+        ("Hallo, wie geht's dir heute?", "default"),
+    ],
+)
+def test_classify_task_type(text, expected):
+    assert classify_task_type(text) == expected
+
+
+def test_classify_task_type_very_long_message_without_keyword_is_complex():
+    long_text = " ".join(["Wort"] * 41)  # > COMPLEX_WORD_THRESHOLD (40)
+    assert classify_task_type(long_text) == "complex"
+
+
+def test_classify_task_type_never_returns_quick():
+    """'quick' ist ausschließlich für die Stufe-1-Sofortantwort reserviert
+    (main.py._generate_quick_reply setzt das direkt, nicht über diese
+    Funktion) — classify_task_type() darf es nie liefern."""
+    samples = ["Hi", "Warum das?", "Soll ich das tun?", "Recherchier das für mich", " ".join(["x"] * 50)]
+    for text in samples:
+        assert classify_task_type(text) != "quick"
+
+
+# ----------------------------------------------------------------------
+# handle_briefing() — Zieldatei 9.4.16 "im Daily Briefing erwähnen"
+# ----------------------------------------------------------------------
+def test_handle_briefing_mentions_weekly_cost_report():
+    orch = Orchestrator(MagicMock(), MagicMock(), MagicMock())
+    reply = orch.handle_briefing("Was steht heute an?")
+    assert "Diese Woche" in reply
+    assert "gespart" in reply
+
+
+def test_handle_briefing_survives_broken_token_log(monkeypatch):
+    monkeypatch.setattr(token_log, "weekly_report", lambda: (_ for _ in ()).throw(RuntimeError("boom")))
+    orch = Orchestrator(MagicMock(), MagicMock(), MagicMock())
+    reply = orch.handle_briefing("Was steht heute an?")
+    assert "Briefing" in reply  # sauberer Stub-Fallback, kein Crash (Regel 4)

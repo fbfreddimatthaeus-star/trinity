@@ -1,11 +1,25 @@
 """
-ModelRouter — zentrale Routing-Logik (siehe CLAUDE.md "ModelRouter"):
+ModelRouter — zentrale Routing-Logik (Zieldatei Block 9, KERN — löst die
+alte, hartkodierte CLAUDE.md-Tabelle ab):
 
-    task_type = code       -> qwen2.5-coder:14b (Ollama)
-    task_type = andere     -> Qwen 2.5 14B (Ollama, primär)
-    Ollama Fehler/Timeout  -> DeepSeek-R1-Distill-Qwen-14B (Ollama, Fallback 1)
-    Alle lokalen Fehler    -> Claude Sonnet via API (letzter Fallback)
-    Budget erschöpft       -> keine Claude-Eskalation mehr heute (lokal weiter)
+    llm_routing.<task_type> in settings.json entscheidet, WELCHES Modell
+    zuerst versucht wird — settings.json ist die einzige Konfigurationsstelle
+    (Regel 9.1.2), kein Hardcoding der Zuordnung im Code. `task_type`
+    "chat" (der im Rest des Codes noch verbreitete generische Wert) und
+    jeder unbekannte Wert fallen auf den `default`-Eintrag zurück.
+
+Fallback-Kette (9.1.3), aber je nach aufgelöstem Ziel unterschiedlich:
+    Ziel = "claude" (research/complex): Claude zuerst -> bei Fehler/nicht
+        konfiguriert/Budget erschöpft lokal weiter (primär -> sekundär) statt
+        einfach nichts zu tun (Regel 4: nie ganz aufgeben).
+    Ziel = code_model: NUR versucht wenn `code_model_enabled` UND laut
+        Ollamas eigener /api/ps genug VRAM frei erscheint (9.3.11/12) — sonst
+        UND bei Fehlschlag direkt Qwen (primär), NICHT Claude (9.3.12
+        ausdrücklich: "nicht auf Claude API"). Schlägt auch Qwen fehl, bleibt
+        die generische Kette (sekundär -> Claude) als allerletztes Netz.
+    Ziel = primär/sekundär/ein sonstiger lokaler Name: Ziel zuerst, dann das
+        jeweils andere lokale Modell, dann Claude (bisheriges Verhalten,
+        nur jetzt aus der Tabelle statt hartkodiert "primär, dann sekundär").
 
 Jeder Agent/Orchestrator ruft ausschließlich `ModelRouter.ask()` auf — nie
 direkt LLMService oder LocalLLMService (Regel 1).
@@ -20,6 +34,8 @@ from backend.services.local_llm_service import LocalLLMError, LocalLLMService
 
 logger = logging.getLogger("trinity.model_router")
 
+CLAUDE_TARGET = "claude"
+
 
 class ModelRouter:
     def __init__(self, settings: dict, llm_service: LLMService, local_llm_service: LocalLLMService):
@@ -29,31 +45,126 @@ class ModelRouter:
         self.fallback_model = cfg_get(settings, "local_llm.fallback_model", "deepseek-r1:14b")
         self.code_model = cfg_get(settings, "local_llm.code_model", "qwen2.5-coder:14b")
 
+        # Eingebaute Defaults (nicht hartkodiertes ROUTING-VERHALTEN, sondern
+        # nur ein sinnvoller Ausgangspunkt, falls settings.json llm_routing
+        # nicht oder nur teilweise setzt — z.B. ältere Configs/Tests ohne den
+        # neuen Block, oder ein Nutzer der nur EINEN Eintrag überschreiben
+        # will). Explizite settings.json-Einträge gewinnen immer (9.1.2:
+        # llm_routing bleibt die einzige *Konfigurationsstelle*, das hier ist
+        # nur das Verhalten wenn dort schlicht nichts steht).
+        default_routing = {
+            "quick": self.primary_model, "default": self.primary_model,
+            "briefing": self.primary_model, "email": self.primary_model,
+            "reasoning": self.fallback_model, "decision": self.fallback_model,
+            "code": self.code_model,
+            "research": CLAUDE_TARGET, "complex": CLAUDE_TARGET,
+        }
+        configured_routing = cfg_get(settings, "llm_routing", {}) or {}
+        self.routing = {**default_routing, **configured_routing}
+        self.code_model_enabled = cfg_get(settings, "llm_routing.code_model_enabled", True)
+        # VRAM-Budget für die Code-Modell-Gate (9.3.11) — real aus Ollamas
+        # eigener /api/ps-Antwort (size_vram je geladenem Modell) berechnet,
+        # kein externes GPU-Tool nötig (rocm-smi ist unter Windows in diesem
+        # Projekt nicht verfügbar, siehe STATUS.md Phase 7). total/estimated
+        # in GB konfigurierbar statt hartkodiert, falls sich die Hardware
+        # ändert oder die Schätzung daneben liegt.
+        self._total_vram_bytes = cfg_get(settings, "llm_routing.total_vram_gb", 16) * 1_000_000_000
+        self._estimated_model_vram_bytes = cfg_get(settings, "llm_routing.estimated_model_vram_gb", 15) * 1_000_000_000
+        self._vram_safety_margin = cfg_get(settings, "llm_routing.vram_safety_margin", 0.95)
+
+    # ------------------------------------------------------------------
+    def _resolve_target(self, task_type: str) -> str:
+        return self.routing.get(task_type) or self.routing.get("default") or self.primary_model
+
+    def _code_model_vram_ok(self) -> bool:
+        """9.3.11: "Trinity prüft vor dem Laden: ollama ps + freier VRAM".
+        Ein zusätzliches 14B-Modell braucht auf der Referenz-Hardware (RX
+        6800 XT, 16GB) real gemessen ~15GB VRAM (STATUS.md Phase 8) — ist
+        schon etwas geladen, passt kein zweites 14B-Modell mehr gleichzeitig
+        drauf. True bei jedem Fehler beim Prüfen selbst (Regel 4) — im
+        Zweifel wird der Ladeversuch nicht grundlos verhindert."""
+        try:
+            used = self.local.loaded_vram_bytes()
+            budget = self._total_vram_bytes * self._vram_safety_margin
+            return (used + self._estimated_model_vram_bytes) <= budget
+        except Exception as exc:  # noqa: BLE001 — Regel 4: im Zweifel nicht grundlos verhindern
+            logger.debug("VRAM-Check fehlgeschlagen, versuche Code-Modell trotzdem: %s", exc)
+            return True
+
+    # ------------------------------------------------------------------
+    def _try_local(self, model: str, system_prompt: str, messages: list[dict], task_type: str) -> dict | None:
+        try:
+            text = self.local.ask(model, system_prompt, messages, task_type=task_type)
+            return {"text": text, "source": f"ollama-{model}"}
+        except LocalLLMError as exc:
+            logger.warning("Lokales Modell '%s' fehlgeschlagen (%s)", model, exc)
+            return None
+
+    def _try_claude(self, system_prompt: str, messages: list[dict], task_type: str) -> dict | None:
+        text = self.llm.ask(system_prompt, messages, task_type=task_type)
+        if text == FALLBACK_TEXT:
+            return None
+        return {"text": text, "source": "claude"}
+
+    def _local_chain(self, order: list[str], system_prompt: str, messages: list[dict], task_type: str) -> dict | None:
+        """Versucht jedes Modell in `order` der Reihe nach, überspringt
+        Duplikate (z.B. wenn primär==sekundär konfiguriert ist)."""
+        tried: set[str] = set()
+        for model in order:
+            if not model or model in tried:
+                continue
+            tried.add(model)
+            result = self._try_local(model, system_prompt, messages, task_type)
+            if result is not None:
+                return result
+        return None
+
+    # ------------------------------------------------------------------
     def ask(self, system_prompt: str, messages: list[dict], task_type: str = "chat") -> dict:
         """
         Gibt {'text': str, 'source': 'ollama-<model>' | 'claude' | 'fallback'} zurück.
         Wirft NIE eine Exception (Regel 4) — jede Stufe fängt ihre eigenen Fehler.
         """
-        model = self.code_model if task_type == "code" else self.primary_model
+        target = self._resolve_target(task_type)
 
-        # Stufe 1: primäres lokales Modell
-        try:
-            text = self.local.ask(model, system_prompt, messages)
-            return {"text": text, "source": f"ollama-{model}"}
-        except LocalLLMError as exc:
-            logger.warning("Primäres lokales Modell fehlgeschlagen (%s) — Fallback 1", exc)
+        if target == CLAUDE_TARGET:
+            # research/complex: Claude ist die ERSTE Wahl, nicht mehr nur
+            # letzter Fallback — schlägt Claude fehl (kein Key, kein Budget,
+            # API-Fehler), lokal weitermachen statt aufzugeben (Regel 4).
+            result = self._try_claude(system_prompt, messages, task_type)
+            if result is not None:
+                return result
+            logger.info("Claude nicht verfügbar für task_type='%s' — weiche auf lokale Modelle aus", task_type)
+            result = self._local_chain([self.primary_model, self.fallback_model], system_prompt, messages, task_type)
+            if result is not None:
+                return result
+            return {"text": FALLBACK_TEXT, "source": "fallback"}
 
-        # Stufe 2: DeepSeek-R1 Fallback (nur wenn nicht ohnehin schon das Primärmodell war)
-        if self.fallback_model != model:
-            try:
-                text = self.local.ask(self.fallback_model, system_prompt, messages)
-                return {"text": text, "source": f"ollama-{self.fallback_model}"}
-            except LocalLLMError as exc:
-                logger.warning("Lokaler Fallback fehlgeschlagen (%s) — letzter Fallback: Claude", exc)
-        else:
-            logger.warning("Primär- und Fallback-Modell identisch — direkt zu Claude")
+        if target == self.code_model:
+            if self.code_model_enabled and self._code_model_vram_ok():
+                result = self._try_local(self.code_model, system_prompt, messages, task_type)
+                if result is not None:
+                    return result
+            else:
+                logger.info(
+                    "Code-Modell übersprungen (enabled=%s, VRAM ok=%s) — weiche auf %s aus",
+                    self.code_model_enabled, self._code_model_vram_ok(), self.primary_model,
+                )
+            # 9.3.12: Ausweichen bei VRAM-Knappheit ODER Fehlschlag ist
+            # ausdrücklich Qwen (primär), NICHT Claude.
+            result = self._try_local(self.primary_model, system_prompt, messages, task_type)
+            if result is not None:
+                return result
+            # Generische Kette bleibt das allerletzte Netz (Regel 4).
+            result = self._try_local(self.fallback_model, system_prompt, messages, task_type)
+            if result is not None:
+                return result
+            return self._try_claude(system_prompt, messages, task_type) or {"text": FALLBACK_TEXT, "source": "fallback"}
 
-        # Stufe 3: Claude Sonnet via API (LLMService prüft Budget selbst)
-        text = self.llm.ask(system_prompt, messages, task_type=task_type)
-        source = "claude" if text != FALLBACK_TEXT else "fallback"
-        return {"text": text, "source": source}
+        # Ziel ist primär/sekundär/ein sonstiger konfigurierter lokaler Name.
+        order = [target, self.primary_model, self.fallback_model]
+        result = self._local_chain(order, system_prompt, messages, task_type)
+        if result is not None:
+            return result
+        result = self._try_claude(system_prompt, messages, task_type)
+        return result or {"text": FALLBACK_TEXT, "source": "fallback"}

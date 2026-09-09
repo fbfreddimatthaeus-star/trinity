@@ -97,6 +97,51 @@ WINDOWS_ACTIONS = {
     "open_browser", "open_file", "open_url",
 }
 
+# Zieldatei Block 9.1 (KERN) — feinere Unterteilung INNERHALB des `chat`-
+# Intents fürs ModelRouter-Routing (llm_routing in settings.json), getrennt
+# von INTENT_KEYWORDS oben (das entscheidet WAS Trinity tut, das hier WELCHES
+# Modell für eine normale Konversationsantwort geeignet ist). Bewusst wieder
+# reine Keyword-Heuristik statt LLM-Call (gleiche Begründung wie
+# classify_intent() oben — schnell, deterministisch, kein zusätzlicher
+# Ollama-Umweg nur um zu entscheiden welches Modell gefragt wird).
+TASK_TYPE_KEYWORDS: dict[str, list[str]] = {
+    "research": [
+        "recherchier", "finde heraus", "such mir", "suche mir",
+        "informationen über", "informationen ueber", "was weißt du über",
+        "was weisst du ueber", "fakten über", "fakten ueber", "hintergrund zu",
+    ],
+    "decision": [
+        "soll ich", "was würdest du", "was wuerdest du", "empfiehlst du",
+        "was ist besser", "was wäre sinnvoller", "was waere sinnvoller",
+        "rätst du mir", "raetst du mir", "hilf mir zu entscheiden",
+        "welche option", "lohnt sich",
+    ],
+    "reasoning": [
+        "warum", "wieso", "weshalb", "erklär mir", "erklaer mir",
+        "wie funktioniert", "was ist der unterschied",
+    ],
+}
+# Sehr lange Nachrichten ohne Treffer oben -> "complex" statt "default", auch
+# ohne passendes Schlüsselwort (z.B. eine lange, mehrteilige Frage).
+COMPLEX_WORD_THRESHOLD = 40
+
+
+def classify_task_type(text: str) -> str:
+    """Für den `chat`-Intent: welche llm_routing-Kategorie passt zu dieser
+    Nachricht? 'quick' wird bewusst NIE hier zurückgegeben (das ist nur für
+    die Stufe-1-Sofortantwort reserviert, siehe TrinityCore._generate_quick_reply
+    — die soll immer schnell bleiben, unabhängig vom Inhalt der eigentlichen
+    Frage). Rückgabewert ist ein Schlüssel aus llm_routing in settings.json;
+    kommt der Schlüssel dort nicht vor, fällt ModelRouter selbst auf
+    'default' zurück (siehe model_router.py _resolve_target)."""
+    lowered = text.lower()
+    for category, keywords in TASK_TYPE_KEYWORDS.items():
+        if any(kw in lowered for kw in keywords):
+            return category
+    if len(text.split()) > COMPLEX_WORD_THRESHOLD:
+        return "complex"
+    return "default"
+
 _JSON_FENCE_RE = re.compile(r"```(?:json)?\s*(.*?)```", re.DOTALL)
 
 
@@ -291,7 +336,23 @@ class Orchestrator:
         return "E-Mail-Funktionen sind noch nicht eingerichtet — es fehlt der Gmail-Zugang."
 
     def handle_briefing(self, text: str) -> str:  # noqa: ARG002
-        return "Das Morning Briefing ist in dieser Version noch nicht eingerichtet."
+        """Echtes Morning Briefing (Gmail, Termine, ...) gibt es weiterhin
+        nicht (Zieldatei: zurückgestellt auf Nutzer-Anweisung) — aber
+        Zieldatei 9.4.16 "im Daily Briefing erwähnen" wird hier so weit wie
+        möglich gehalten: der Wochen-Kosten-Bericht (siehe token_log.
+        weekly_report(), auch die Grundlage für den Freitags-Telegram-Job in
+        main.py) wird an den Stub angehängt, jederzeit auf Anfrage abrufbar,
+        nicht nur freitags. Kein Absturz falls logs/tokens.json fehlt/leer
+        ist (Regel 4) — weekly_report() liefert dann nur Nullen."""
+        from backend.services import token_log
+
+        stub = "Ein vollständiges Morning Briefing ist in dieser Version noch nicht eingerichtet."
+        try:
+            report = token_log.weekly_report()
+            return f"{stub} {report['message']}"
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("Wochenbericht für Briefing-Stub fehlgeschlagen: %s", exc)
+            return stub
 
     def handle_stage(self, text: str) -> str:  # noqa: ARG002
         return "Projektion auf einen zweiten Bildschirm gibt es in dieser Version noch nicht."

@@ -10,7 +10,21 @@ from unittest.mock import MagicMock
 import pytest
 
 from backend.services import code_gen_service as cgs
+from backend.services import token_log
 from backend.services.code_gen_service import CodeGenService
+
+
+@pytest.fixture(autouse=True)
+def isolated_token_log(tmp_path_factory, monkeypatch):
+    """Der echte E2E-Test unten ruft absichtlich das reale lokale Ollama auf
+    (siehe Moduldoc) — LocalLLMService.ask() loggt das seit Zieldatei 9.2.9
+    nach logs/tokens.json. Isoliert, damit Testläufe die echte Kosten-
+    Report-Grundlage nicht verfälschen (real so passiert, siehe STATUS.md
+    Phase 9, bevor dieser Fixture ergänzt wurde) — der Ollama-Call selbst
+    bleibt unverändert echt."""
+    monkeypatch.setattr(token_log, "TOKENS_PATH", tmp_path_factory.mktemp("tokens") / "tokens.json")
+    yield
+
 
 SAMPLE_DIFF = """--- a/backend/services/foo.py
 +++ b/backend/services/foo.py

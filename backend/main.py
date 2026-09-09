@@ -14,9 +14,9 @@ import os
 import threading
 import time
 
-from backend.agents.orchestrator import Orchestrator, classify_intent
+from backend.agents.orchestrator import Orchestrator, classify_intent, classify_task_type
 from backend.agents.self_dev_orchestrator import SelfDevOrchestrator
-from backend.services import self_optimize
+from backend.services import self_optimize, token_log
 from backend.services.budget_guard import BudgetGuard
 from backend.services.builder_service import BuilderService
 from backend.services.code_gen_service import CodeGenService
@@ -261,12 +261,12 @@ class TrinityCore:
     # ------------------------------------------------------------------
     # Two-Stage-Antworten (siehe CLAUDE.md "Antwort-Verhalten")
     # ------------------------------------------------------------------
-    def _should_two_stage(self, text: str, task_type: str) -> bool:
+    def _should_two_stage(self, text: str, intent: str) -> bool:
         if not self.two_stage_enabled:
             return False
         # Deterministische Intents (Phase 3: windows/remember/...) haben keine
         # offene, "denkende" Antwort — zweistufig wäre dort sinnlos.
-        if task_type in ("windows", "remember"):
+        if intent in ("windows", "remember"):
             return False
         # Zieldatei Block 1 (KERN): "Erste kurze Antwort in <2s" gilt für JEDE
         # Chat-Nachricht, nicht nur ab einer Wortzahl — real gegen das laufende
@@ -278,6 +278,21 @@ class TrinityCore:
         # (>8 Wörter) widersprach damit der eigentlichen Absicht der Regel.
         # `two_stage_word_threshold` bleibt aus Kompatibilität in den Settings,
         # wird hier aber nicht mehr zum Gaten verwendet.
+        #
+        # Zieldatei Block 9 (real gegen die echte Hardware gefunden, siehe
+        # STATUS.md Phase 9): diese Maschine hat nur Platz für EIN 14B-Modell
+        # gleichzeitig im VRAM (16GB Karte, ~15GB pro Modell, real gemessen).
+        # Stufe 1 läuft immer über das primäre Modell (Qwen, task_type=
+        # "quick", siehe _generate_quick_reply). Für reasoning/decision/
+        # research/complex braucht Stufe 2 ein ANDERES Modell (DeepSeek/
+        # Claude) — Stufe 1 verdrängt es dann aus dem VRAM, bevor Stufe 2
+        # es überhaupt anfordert, und erzwingt dort real reproduziert einen
+        # Kaltstart, der lokal >40s dauert. Zwei Stufen wären damit LANGSAMER
+        # als eine einzelne, korrekt geroutete Antwort — hier deshalb
+        # übersprungen. "default"/"quick"-Fragen (der Normalfall) bleiben
+        # zweistufig, die brauchen kein anderes Modell für Stufe 2.
+        if classify_task_type(text) != "default":
+            return False
         return True
 
     def _generate_quick_reply(self, text: str) -> str:
@@ -287,6 +302,12 @@ class TrinityCore:
         reinen Sofort-Satz unnötig langsam. Kein Absturz bei Fehler (Regel 4)
         — leerer String löst in _run_two_stage_turn() einen sauberen Fallback
         auf die normale Einzelantwort aus.
+
+        task_type="quick" (Zieldatei 9.1) IMMER, unabhängig vom Inhalt der
+        Frage — die Stufe-1-Antwort soll immer schnell/lokal bleiben (Qwen),
+        auch wenn die eigentliche Frage später als "reasoning"/"research"/
+        "complex" eingestuft wird (siehe classify_task_type() in
+        orchestrator.py, das läuft nur für die Stufe-2-Vollantwort).
         """
         try:
             result = self.router.ask(
@@ -295,7 +316,7 @@ class TrinityCore:
                 "ausführlichere Antwort folgt direkt danach, wiederhole dich später nicht."
                 + VOICE_STYLE_INSTRUCTION,
                 [{"role": "user", "content": text}],
-                task_type="chat",
+                task_type="quick",
             )
             return result["text"].strip()
         except Exception as exc:  # noqa: BLE001
@@ -446,9 +467,9 @@ class TrinityCore:
             completed = self._speak_with_interrupt(speech_reply)
             result = {"reply": chat_reply, "source": "orchestrator", "interrupted": not completed}
         elif self._should_two_stage(text, intent):
-            result = self._run_two_stage_turn(text, "chat")
+            result = self._run_two_stage_turn(text, classify_task_type(text))
         else:
-            stage_result = self.handle_user_text(text, task_type="chat")
+            stage_result = self.handle_user_text(text, task_type=classify_task_type(text))
             self.broadcast({"type": "message", "role": "trinity", "text": stage_result["text"]})
             completed = self._speak_with_interrupt(stage_result["text"])
             result = {"reply": stage_result["text"], "source": stage_result["source"], "interrupted": not completed}
@@ -687,6 +708,47 @@ class TrinityCore:
         except Exception as exc:  # noqa: BLE001 — Regel 4: nie crashen
             logger.error("Selbstentwicklungs-Vorschlag konnte nicht erzeugt werden: %s", exc)
 
+    def send_weekly_cost_report(self) -> None:
+        """Zieldatei 9.4.14 — freitags 18:00 über APScheduler ausgelöst
+        (siehe _start_cost_report_scheduler() unten), unabhängig von
+        self_dev/Selbstentwicklung: reiner, lesender Bericht über
+        logs/tokens.json, kein Code-Change/Deploy wie beim (entfernten)
+        03:30-Job. Kein Absturz falls Telegram nicht konfiguriert ist —
+        TelegramService.send_message_sync() ist selbst schon ein sicherer
+        No-Op ohne Token (Regel 4/9/10)."""
+        try:
+            report = token_log.weekly_report()
+        except Exception as exc:  # noqa: BLE001
+            logger.error("Wochenbericht konnte nicht berechnet werden: %s", exc)
+            return
+        logger.info("Wöchentlicher Kosten-Report: %s", report["message"])
+        try:
+            self.telegram.send_message_sync(report["message"])
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("Wochenbericht konnte nicht per Telegram gesendet werden: %s", exc)
+
+
+def _start_cost_report_scheduler(core: TrinityCore) -> None:
+    """Zieldatei 9.4.14 — jeden Freitag 18:00 Uhr TrinityCore.
+    send_weekly_cost_report() auslösen. Bewusst NICHT dieselbe Kategorie wie
+    der (auf Nutzer-Anweisung 2026-09-08 entfernte) nächtliche
+    Selbstentwicklungs-Job: dieser Job verändert nie Code, deployt nichts,
+    liest nur logs/tokens.json und verschickt eine Telegram-Nachricht — ein
+    fundamental anderes Risikoprofil als der alte 03:30-Job. AsyncIOScheduler
+    statt BackgroundScheduler, weil der Rest des Prozesses (WebSocket, Voice
+    Loop) bereits auf demselben asyncio-Event-Loop läuft."""
+    from apscheduler.schedulers.asyncio import AsyncIOScheduler
+    from apscheduler.triggers.cron import CronTrigger
+
+    scheduler = AsyncIOScheduler()
+    scheduler.add_job(
+        core.send_weekly_cost_report,
+        CronTrigger(day_of_week="fri", hour=18, minute=0),
+        id="weekly_cost_report",
+    )
+    scheduler.start()
+    logger.info("Wöchentlicher Kosten-Report geplant: freitags 18:00 Uhr")
+
 
 async def _service_status_loop(core: TrinityCore) -> None:
     """Periodischer Status-Broadcast für die TrinityOS Display (Backend/
@@ -823,10 +885,14 @@ async def main_async() -> None:
     # Nachrichten also einfach leer durch, ohne Seiteneffekt.
     core.telegram.start_polling(core.self_dev.handle_telegram_update)
 
-    # Kein APScheduler/Nightly-Job mehr (Nutzer-Anweisung 2026-09-08):
-    # Selbstentwicklung/Self-Optimize läuft ausschließlich auf Befehl, siehe
-    # TrinityCore.trigger_self_dev_cycle() (Chat-/Sprach-Intent `self_dev`
-    # oder WS `type:'trigger_self_dev'`).
+    # Kein Nightly-Selbstentwicklungs-Job mehr (Nutzer-Anweisung 2026-09-08):
+    # Selbstentwicklung/Self-Optimize läuft weiterhin ausschließlich auf
+    # Befehl, siehe TrinityCore.trigger_self_dev_cycle(). Der EINZIGE
+    # wiederkehrende Scheduler-Job ist jetzt der rein lesende
+    # Wochen-Kosten-Report (Zieldatei 9.4) — siehe _start_cost_report_
+    # scheduler()-Docstring für die Abgrenzung.
+    _start_cost_report_scheduler(core)
+
     try:
         await server.wait_closed()
     finally:
