@@ -751,6 +751,39 @@ class TrinityCore:
             logger.warning("Wochenbericht konnte nicht per Telegram gesendet werden: %s", exc)
 
 
+async def _run_dashboard_uvicorn(server, port: int) -> None:
+    """Läuft als eigener asyncio.Task neben WebSocket-Server/Voice Loop.
+
+    KRITISCH — echter Absturz-Bug, live in Phase 10 gefunden: uvicorn.
+    Server.serve() ruft bei einem Bind-Fehler (Port belegt) intern
+    sys.exit() auf. SystemExit ist eine BaseException, keine Exception —
+    asyncio lässt sie bei einem Task NICHT wie eine normale "Task
+    exception" verschwinden, sondern reißt beim nächsten Loop-Tick den
+    KOMPLETTEN Event-Loop ab (run_forever() -> _run_once() -> Handle.
+    _run() propagiert BaseException ungefangen nach oben). Ohne dieses
+    try/except hier stirbt bei einem simplen Portkonflikt nicht nur das
+    Dashboard, sondern der GESAMTE Trinity-Prozess — Voice Loop, WebSocket-
+    Server (8765), Telegram-Polling, alles. Verstoß gegen Regel 4/10.
+    Ein `except Exception` in _start_dashboard_server() reicht dafür NICHT:
+    serve() läuft hier als separater Task, der Fehler passiert erst
+    NACHDEM _start_dashboard_server() schon zurückgekehrt ist — muss also
+    direkt an dieser Stelle abgefangen werden.
+    Live reproduziert auf diesem Rechner: Port 8080 ist dauerhaft von
+    einem fremden httpd.exe-Windows-Dienst belegt (siehe STATUS.md Phase
+    10) — nicht Trinity-bezogen, aber genau der reale Fall, den Regel 4
+    ("kein Absturz durch API-/Umgebungs-Ausfall") abdecken soll."""
+    try:
+        await server.serve()
+    except SystemExit as exc:
+        logger.warning(
+            "Dashboard-Server (uvicorn) konnte Port %s nicht binden (sys.exit=%s) — "
+            "Port vermutlich belegt. Restlicher Trinity-Prozess läuft unverändert weiter.",
+            port, exc.code,
+        )
+    except Exception as exc:  # noqa: BLE001 — Regel 4/10
+        logger.warning("Dashboard-Server (uvicorn) unerwartet beendet: %s", exc)
+
+
 async def _start_dashboard_server(core: TrinityCore, settings: dict):
     """Zieldatei 10.1.5 "startet automatisch mit dem Backend" — als weiterer
     asyncio.Task auf demselben Event-Loop statt als zweiter OS-Thread (siehe
@@ -758,7 +791,11 @@ async def _start_dashboard_server(core: TrinityCore, settings: dict):
     Zeroconf-Instanz zurück (oder None), damit main_async() sie beim
     Beenden sauber wieder freigeben kann. Regel 9: `dashboard.enabled`
     schaltet das komplette Feature ab, kein Absturz falls FastAPI/uvicorn/
-    zeroconf aus irgendeinem Grund nicht importierbar wären (Regel 10)."""
+    zeroconf aus irgendeinem Grund nicht importierbar wären (Regel 10).
+
+    Wartet nach dem Start kurz auf `uvicorn_server.started`, BEVOR "läuft"
+    geloggt und mDNS registriert wird — sonst bewirbt mDNS einen Port, der
+    in Wahrheit nie gebunden werden konnte (siehe _run_dashboard_uvicorn())."""
     if not cfg_get(settings, "dashboard.enabled", True):
         logger.info("dashboard.enabled=false — kein Dashboard-Server")
         return None
@@ -769,10 +806,23 @@ async def _start_dashboard_server(core: TrinityCore, settings: dict):
         from backend.dashboard.server import create_app
 
         port = cfg_get(settings, "dashboard.port", 8080)
-        app = create_app(core)
+        app = create_app(core, port)
         config = uvicorn.Config(app, host="0.0.0.0", port=port, log_level="warning")
         uvicorn_server = uvicorn.Server(config)
-        asyncio.create_task(uvicorn_server.serve())
+        asyncio.create_task(_run_dashboard_uvicorn(uvicorn_server, port))
+
+        for _ in range(30):  # bis zu ~3s auf erfolgreichen Bind warten
+            if uvicorn_server.started:
+                break
+            await asyncio.sleep(0.1)
+
+        if not uvicorn_server.started:
+            logger.warning(
+                "Dashboard-Server: Start nach 3s nicht bestätigt (Port %s evtl. belegt) — "
+                "kein mDNS registriert, siehe vorherige Warnung.", port,
+            )
+            return None
+
         logger.info("Dashboard-Server läuft auf http://localhost:%s (und im LAN)", port)
 
         zc = None

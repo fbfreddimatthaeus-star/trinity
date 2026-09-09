@@ -31,11 +31,12 @@ import time
 from pathlib import Path
 from typing import Any
 
-from fastapi import FastAPI, WebSocket, WebSocketDisconnect
-from fastapi.responses import FileResponse
+from fastapi import Depends, FastAPI, HTTPException, Request, WebSocket, WebSocketDisconnect
+from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
+from backend.dashboard import auth
 from backend.services import self_optimize, token_log
 
 logger = logging.getLogger("trinity.dashboard")
@@ -43,9 +44,49 @@ logger = logging.getLogger("trinity.dashboard")
 STATIC_DIR = Path(__file__).resolve().parent / "static"
 WS_PUSH_INTERVAL_SECONDS = 5  # Zieldatei 10.1.3
 
+# core.local.is_reachable() macht einen echten HTTP-Call zu Ollama
+# (/api/tags). Live gemessen auf der Referenzmaschine (siehe STATUS.md
+# Phase 10): ~2s Laufzeit für reine Metadaten, obwohl keine Inferenz
+# stattfindet. Der TTL muss deutlich GRÖSSER als WS_PUSH_INTERVAL_SECONDS
+# sein, nicht kleiner: bei einem TTL knapp unter dem Push-Intervall ist der
+# Eintrag bei jedem einzelnen Tick schon wieder abgelaufen (Sleep allein
+# dauert ja schon so lange wie der TTL) — genau das wurde live gemessen und
+# war beim ersten Versuch (TTL=4s < 5s Sleep) noch ein Cache-Miss bei JEDEM
+# Tick, keine Verbesserung. "Ist Ollama erreichbar" ändert sich ohnehin nur
+# langsam — ein paar Sekunden Staleness sind für einen Status-Punkt im
+# Dashboard unkritisch. Mit TTL=20s trifft der Cache die meisten Ticks und
+# nur etwa alle 20s fällt einmal der echte ~2s-Call an.
+_REACHABILITY_CACHE_TTL_SECONDS = 20.0
+_reachability_cache: dict[int, tuple[float, bool]] = {}
+
 
 class ChatMessage(BaseModel):
     text: str
+
+
+class PinPayload(BaseModel):
+    pin: str
+
+
+def _bearer_token(request: Request) -> str | None:
+    header = request.headers.get("Authorization", "")
+    if header.startswith("Bearer "):
+        return header[len("Bearer "):]
+    return None
+
+
+def _cached_local_llm_reachable(core) -> bool:
+    """Cache-Key ist id(core), nicht core selbst oder ein fester String —
+    jede TrinityCore-Instanz (z.B. mehrere in Tests) bekommt so ihren
+    eigenen gecachten Wert statt sich versehentlich einen zu teilen."""
+    key = id(core)
+    now = time.time()
+    cached = _reachability_cache.get(key)
+    if cached is not None and (now - cached[0]) < _REACHABILITY_CACHE_TTL_SECONDS:
+        return cached[1]
+    value = core.local.is_reachable()
+    _reachability_cache[key] = (now, value)
+    return value
 
 
 def _build_status(core) -> dict[str, Any]:
@@ -74,7 +115,7 @@ def _build_status(core) -> dict[str, Any]:
         # eigene Erreichbarkeit (Wake-Word/Voice Loop/Selbstentwicklung)
         # bleiben zweistufig (an/aus), es gibt dort kein "degradiert".
         "services": {
-            "local_llm": {"enabled": core.local.enabled, "reachable": _safe(core.local.is_reachable, False)},
+            "local_llm": {"enabled": core.local.enabled, "reachable": _safe(lambda: _cached_local_llm_reachable(core), False)},
             "claude": {"enabled": True, "reachable": _safe(lambda: core.llm.configured, False)},
             "telegram": {"enabled": True, "reachable": _safe(lambda: core.telegram.configured, False)},
             "wake_word_enabled": core.wake_word.enabled,
@@ -101,9 +142,18 @@ def _build_snapshot(core) -> dict[str, Any]:
     return status
 
 
-def create_app(core) -> FastAPI:
+def create_app(core, port: int = 8080) -> FastAPI:
     app = FastAPI(title="Trinity Dashboard", docs_url=None, redoc_url=None)
     app.state.core = core
+
+    async def _require_auth(request: Request) -> None:
+        """Zieldatei 10.4 (GATE): schützt sicherheitsrelevante Endpunkte
+        NUR wenn dashboard.auth.enabled=true — per Default aus (Regel 9),
+        ändert also nichts am Verhalten von 10.1-10.3."""
+        if not auth.is_enabled(core.settings):
+            return
+        if not auth.is_valid_session(_bearer_token(request)):
+            raise HTTPException(status_code=401, detail="Nicht angemeldet")
 
     @app.get("/api/status")
     async def get_status():
@@ -123,7 +173,7 @@ def create_app(core) -> FastAPI:
         return {"interactions": interactions}
 
     @app.post("/api/chat")
-    async def post_chat(message: ChatMessage):
+    async def post_chat(message: ChatMessage, _auth=Depends(_require_auth)):
         text = message.text.strip()
         if not text:
             return {"reply": "", "source": "fallback"}
@@ -132,6 +182,60 @@ def create_app(core) -> FastAPI:
         # antwortet im Dashboard, bleibt aber auf dem Haupt-PC stumm.
         result = await loop.run_in_executor(None, core.process_turn, text, False)
         return {"reply": result["reply"], "source": result["source"]}
+
+    # ------------------------------------------------------------------
+    # Auth — Zieldatei 10.4 (GATE). Siehe backend/dashboard/auth.py
+    # Moduldoc für die secure-context-Einschränkung von WebAuthn.
+    # ------------------------------------------------------------------
+    @app.get("/api/auth/status")
+    async def auth_status():
+        return {
+            "enabled": auth.is_enabled(core.settings),
+            "configured": auth.is_configured(core.settings),
+            "methods": auth.available_methods(core.settings),
+        }
+
+    @app.post("/api/auth/pin/set")
+    async def auth_pin_set(payload: PinPayload, request: Request):
+        if not auth.can_modify_auth_setup(core.settings, _bearer_token(request)):
+            raise HTTPException(status_code=403, detail="Bereits eingerichtet — erst anmelden")
+        ok, message = auth.set_pin(core.settings, payload.pin)
+        if not ok:
+            return JSONResponse({"ok": False, "message": message}, status_code=400)
+        return {"ok": True, "message": message, "token": auth.create_session()}
+
+    @app.post("/api/auth/pin/verify")
+    async def auth_pin_verify(payload: PinPayload):
+        ok, message = auth.verify_pin(core.settings, payload.pin)
+        if not ok:
+            return {"ok": False, "message": message}
+        return {"ok": True, "message": message, "token": auth.create_session()}
+
+    @app.get("/api/auth/webauthn/register/options")
+    async def auth_webauthn_register_options(request: Request):
+        if not auth.can_modify_auth_setup(core.settings, _bearer_token(request)):
+            raise HTTPException(status_code=403, detail="Bereits eingerichtet — erst anmelden")
+        return Response(content=auth.build_registration_options(core.settings), media_type="application/json")
+
+    @app.post("/api/auth/webauthn/register/verify")
+    async def auth_webauthn_register_verify(payload: dict[str, Any], request: Request):
+        if not auth.can_modify_auth_setup(core.settings, _bearer_token(request)):
+            raise HTTPException(status_code=403, detail="Bereits eingerichtet — erst anmelden")
+        ok, message = auth.verify_registration(core.settings, payload, port)
+        if not ok:
+            return JSONResponse({"ok": False, "message": message}, status_code=400)
+        return {"ok": True, "message": message, "token": auth.create_session()}
+
+    @app.get("/api/auth/webauthn/login/options")
+    async def auth_webauthn_login_options():
+        return Response(content=auth.build_authentication_options(core.settings), media_type="application/json")
+
+    @app.post("/api/auth/webauthn/login/verify")
+    async def auth_webauthn_login_verify(payload: dict[str, Any]):
+        ok, message = auth.verify_authentication(core.settings, payload, port)
+        if not ok:
+            return JSONResponse({"ok": False, "message": message}, status_code=400)
+        return {"ok": True, "message": message, "token": auth.create_session()}
 
     @app.websocket("/ws")
     async def ws_status(websocket: WebSocket):

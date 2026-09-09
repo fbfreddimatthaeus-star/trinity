@@ -81,7 +81,14 @@
   "dashboard": {
     "enabled": true,
     "port": 8080,
-    "mdns_enabled": true
+    "mdns_enabled": true,
+    "auth": {
+      "enabled": false,
+      "pin_hash": null,
+      "pin_salt": null,
+      "webauthn_rp_id": "localhost",
+      "webauthn_credentials": []
+    }
   },
   "shell_enabled": false,
   "shell": {

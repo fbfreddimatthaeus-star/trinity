@@ -154,6 +154,76 @@
   .alert-item .alert-meta { opacity: 0.5; font-size: 10px; letter-spacing: 0.5px; margin-bottom: 3px; text-transform: uppercase; }
   .empty-hint { opacity: 0.4; font-size: 12px; }
 
+  /* Zieldatei 10.4 (GATE) — Sperr-Overlay. Bleibt permanent [hidden],
+     solange dashboard.auth.enabled serverseitig false ist (Default) —
+     ändert dann optisch nichts an 10.1-10.3. */
+  #lock-overlay {
+    position: fixed;
+    inset: 0;
+    background: rgba(5, 10, 14, 0.92);
+    backdrop-filter: blur(3px);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    z-index: 50;
+    padding: 20px;
+  }
+  /* Ohne diese Regel gewinnt #lock-overlay { display:flex } (ID-Selektor,
+     höhere Spezifität) gegen die eingebaute UA-Regel [hidden]{display:none}
+     — das Overlay bliebe dann klickbar/sichtbar, obwohl el.hidden=true
+     gesetzt ist (live per Playwright gefunden, siehe STATUS.md Phase 10:
+     "intercepts pointer events" trotz hidden-Attribut). */
+  #lock-overlay[hidden] { display: none !important; }
+  .lock-card {
+    width: 100%;
+    max-width: 340px;
+    background: #0a1117;
+    border: 1px solid rgba(0, 212, 255, 0.3);
+    border-radius: 14px;
+    padding: 26px 22px;
+    text-align: center;
+  }
+  .lock-card h2 {
+    font-family: "Orbitron", "Segoe UI", sans-serif;
+    font-size: 15px;
+    letter-spacing: 3px;
+    color: #00d4ff;
+    margin-bottom: 14px;
+  }
+  .lock-card p { font-size: 13px; opacity: 0.7; margin-bottom: 14px; line-height: 1.5; }
+  .lock-btn {
+    width: 100%;
+    background: rgba(0, 212, 255, 0.14);
+    border: 1px solid rgba(0, 212, 255, 0.4);
+    border-radius: 8px;
+    color: #00d4ff;
+    font-family: inherit;
+    font-size: 13px;
+    letter-spacing: 0.5px;
+    padding: 11px;
+    cursor: pointer;
+    margin-bottom: 12px;
+  }
+  .lock-btn:hover { background: rgba(0, 212, 255, 0.25); }
+  .lock-divider { font-size: 11px; opacity: 0.4; letter-spacing: 1px; margin: 10px 0; }
+  .lock-card input[type="password"] {
+    width: 100%;
+    background: rgba(255, 255, 255, 0.05);
+    border: 1px solid rgba(0, 212, 255, 0.3);
+    border-radius: 8px;
+    color: #e8fbff;
+    font-family: inherit;
+    font-size: 20px;
+    letter-spacing: 6px;
+    text-align: center;
+    padding: 10px;
+    outline: none;
+    margin-bottom: 10px;
+  }
+  .lock-card input[type="password"]:focus { border-color: #00d4ff; }
+  .lock-hint { font-size: 11px; opacity: 0.5; margin-top: 4px; }
+  #lock-message { color: #ff8a8a; min-height: 14px; }
+
   /* Mobile: 1-spaltig, Chat unten fixiert (Zieldatei 10.3.13) */
   @media (max-width: 720px) {
     body { padding: 14px 12px 190px; }
@@ -218,6 +288,34 @@
       <input id="chat-input" type="text" placeholder="Nachricht an Trinity…" autocomplete="off" />
       <button id="send-btn" type="submit">Senden</button>
     </form>
+  </div>
+
+  <!-- Zieldatei 10.4 (GATE) — bleibt hidden solange Auth serverseitig aus ist -->
+  <div id="lock-overlay" hidden>
+    <div class="lock-card">
+      <h2>TRINITY GESICHERT</h2>
+
+      <div id="lock-setup" hidden>
+        <p>Ersteinrichtung: Gerät registrieren und/oder PIN festlegen.</p>
+        <button id="webauthn-setup-btn" class="lock-btn" type="button" hidden>Gerät registrieren (Fingerabdruck/Face&nbsp;ID)</button>
+        <p id="webauthn-unavailable-hint" class="lock-hint" hidden>Fingerabdruck/Face ID nur über http://localhost verfügbar (Browser-Sicherheitsregel) — hier nur PIN.</p>
+        <div class="lock-divider">PIN</div>
+        <form id="pin-setup-form">
+          <input id="pin-setup-input" type="password" inputmode="numeric" pattern="[0-9]*" maxlength="6" placeholder="6-stelliger PIN" autocomplete="off" />
+          <button class="lock-btn" type="submit">PIN einrichten</button>
+        </form>
+      </div>
+
+      <div id="lock-login" hidden>
+        <button id="webauthn-login-btn" class="lock-btn" type="button" hidden>Mit Fingerabdruck/Face&nbsp;ID entsperren</button>
+        <form id="pin-login-form">
+          <input id="pin-login-input" type="password" inputmode="numeric" pattern="[0-9]*" maxlength="6" placeholder="PIN" autocomplete="off" />
+          <button class="lock-btn" type="submit">Entsperren</button>
+        </form>
+      </div>
+
+      <p id="lock-message"></p>
+    </div>
   </div>
 
   <script src="/app.js"></script>

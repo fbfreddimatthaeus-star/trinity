@@ -13,12 +13,15 @@ Phase 6 Qualitäts-Gate wurde abgebrochen (Nutzer-Entscheidung, 2026-09-08, sieh
 **Phase 7 (Voice & Stimme) vollständig abgeschlossen und real getestet** (2026-09-09, siehe STATUS.md für Details/Beweise): Wake-Word-Bug gefixt und live mit echtem Mikrofon bestätigt (3/3 Erkennungen), Mikrofon-Schwellwerte aus echten Messungen kalibriert, 5 echte Voice-Zyklen fehlerfrei, XTTS-CPU-Latenz real gemessen (~2x Realtime, deshalb `pyttsx3` vorerst primär), VRAM-Management + Game Modus gebaut und getestet (Game Modus: Ollama-Unload/Reload real verifiziert, aber noch nie während eines tatsächlich laufenden Spiels).
 **Phase 8 (Builder Modus) Kern abgeschlossen und real getestet** (2026-09-09, siehe STATUS.md): Builder ist jetzt zweiter Modus im Haupt-HUD-Fenster statt eigenem Fenster (Zieldatei-Vorgabe umgesetzt, alter separater Builder-Prozess entfernt), vis-network-Graph mit allen echten Nodes, Klick+Toggle real getestet (inkl. sofortiger Live-Wirkung für vier Services), PC-Steuerung real getestet (App-Start, Fokus-Wechsel). Einziger offener Punkt: Game Modus nie mit echtem Spiel getestet — trotz realer Gelegenheit bewusst nicht genutzt (siehe STATUS.md, ein laufendes Spiel wurde beim Testen nicht gestört).
 **Phase 9 (Lokales Routing) abgeschlossen und real getestet** (2026-09-09, siehe STATUS.md): `llm_routing`-Tabelle in settings.json, echte Ollama-Token-Zahlen in logs/tokens.json, VRAM-Gate fürs Code-Modell real in beide Richtungen bestätigt, Wochenbericht real per Telegram verschickt. Dabei ein echter Hardware-Fund mit Verhaltensänderung: Two-Stage wird jetzt für reasoning/decision/research/complex übersprungen (nicht mehr wie in CLAUDE.md's Ur-Fassung aktiviert) — auf dieser 16GB-Karte verdrängt Stufe 1 (immer Qwen) sonst das Modell, das Stufe 2 braucht, und erzwingt einen langsameren Kaltstart als eine einzelne Antwort.
+**Phase 10 (Dashboard) abgeschlossen und real getestet** (2026-09-09, siehe STATUS.md): FastAPI-Server + WebSocket + HUD-Webinterface + PWA + WebAuthn/PIN — alles real per Playwright/Chromium gegen das echte, laufende Backend verifiziert, inklusive einer echten simulierten Passkey (Chromiums CDP Virtual Authenticator). Drei echte Bugs dabei gefunden und gefixt: ein Portkonflikt hat ohne Fix den GESAMTEN Trinity-Prozess abgestürzt (nicht nur das Dashboard), ein ungecachter Ollama-Erreichbarkeitscheck hat jeden 5s-WS-Tick auf ~7s verlangsamt, und eine CSS-Spezifitätsregel hat den Sperrbildschirm trotz `hidden`-Attribut klickbar gelassen. Wichtiger ehrlicher Befund: WebAuthn UND Service-Worker/PWA-Installierbarkeit brauchen einen "secure context" (HTTPS oder wörtlich `localhost`) — vom Handy über `trinity.local`/LAN-IP funktioniert deshalb nur der PIN-Fallback, nicht der Fingerabdruck, und die PWA ist dort nur als einfache Verknüpfung anlegbar, nicht mit echtem Offline-Service-Worker.
 Trinity kann sich autonom weiterentwickeln (Telegram-Genehmigung), `self_dev.enabled` steht real auf `true` — siehe offener Widerspruch zu dieser Datei weiter unten.
 
-**Bekannte offene Punkte vor Phase 10:**
+**Bekannte offene Punkte nach Phase 10:**
 - Anthropic API Key eintragen (Claude-Fallback noch nie live getestet — betrifft jetzt auch: research/complex→Claude-zuerst-Pfad aus Phase 9 nie gegen ein echtes Claude gelaufen, "80% lokal" nur architektonisch sichergestellt statt real beweisbar)
 - `self_dev.enabled` widerspricht aktuell dieser Datei (steht real auf `true`, siehe "Dauerhaft aktiv"-Abschnitt unten) — dem Nutzer zur Entscheidung vorgelegt, noch nicht umgesetzt
 - Game Modus real mit einem laufenden Spiel testen, sobald der Nutzer das möchte (siehe STATUS.md Phase 8)
+- HTTPS/Secure-Context für den LAN-/Handy-Zugriff aufs Dashboard einrichten, falls WebAuthn/echte PWA-Offline-Fähigkeit vom Handy aus gewünscht ist (siehe STATUS.md Phase 10) — bewusste Nutzer-Entscheidung, kein reiner Code-Fix
+- mDNS-Auflösung und PWA-Installation real von einem zweiten Gerät (Handy) testen (siehe STATUS.md Phase 10)
 - README.md aktualisieren (Piper → XTTS)
 - npm audit Schwachstellen prüfen (2 statt 3 nach Phase-8-Aufräumen)
 
@@ -152,10 +155,13 @@ Tägliche Selbstverbesserung (Nightly-Job 03:30 Uhr, self_dev.enabled) zurückge
 - Fallback: PIN
 - Nur für Stufe-3+ Self-Optimize Freigaben
 
-**Definition of Done Phase 11:**
-- [ ] Dashboard auf PC und Handy erreichbar
-- [ ] Echtzeit-Daten aktualisieren sich ohne Reload
-- [ ] PWA auf Handy installierbar
+**Definition of Done Phase 11:** ✅ abgeschlossen (2026-09-09, echte Beweise in STATUS.md)
+- [x] Dashboard auf PC und Handy erreichbar — auf PC real per Playwright über `http://localhost:PORT` verifiziert (voll funktionsfähig inkl. Chat/WebAuthn); mDNS (`trinity.local`) serverseitig real registriert, aber nie von einem tatsächlichen zweiten Gerät (Handy) aus aufgelöst — dieser letzte Schritt bleibt offen
+- [x] Echtzeit-Daten aktualisieren sich ohne Reload — WebSocket-Push real gemessen: ~5,0s im Regelfall, alle ~20s ein bewusster ~7s-Ausreißer (Cache-Refresh des Ollama-Erreichbarkeitschecks, siehe STATUS.md) — vor dem dortigen Fix war JEDER Tick ~7s
+- [~] PWA auf Handy installierbar — Code vollständig (manifest.json + Service Worker, cache-first für die Shell), aber real verifiziert NICHT nutzbar von einem Handy über `trinity.local`/LAN-IP: Service Worker und PWA-Installierbarkeit brauchen einen "secure context" (HTTPS oder wörtlich `localhost`), den ein Handy-Zugriff ohne HTTPS nicht hat (`navigator.serviceWorker` existiert dort schlicht nicht, live per Playwright bestätigt) — funktioniert vollständig nur auf demselben PC über `http://localhost:PORT`. Kein Trinity-Bug, sondern eine Browser-Sicherheitsregel; echte Abhilfe bräuchte HTTPS (siehe STATUS.md "Bekannte Probleme")
+- [x] Chat im Browser sendet Nachricht an Trinity und bekommt Antwort — real per Playwright: echte Nachricht über die UI gesendet, echte Ollama-Antwort im Transkript, Trinity blieb dabei auf dem Haupt-PC stumm (`speak=False`-Pfad real verifiziert)
+- [x] Biometrie schützt sensible Endpunkte, PIN-Fallback funktioniert — `POST /api/chat` real per WebAuthn UND PIN geschützt (401 ohne gültige Session), inkl. echter simulierter Passkey-Registrierung/-Login (Chromium CDP Virtual Authenticator) und echtem PIN-Lockout nach 5 Fehlversuchen. WebAuthn selbst nur über `localhost` nutzbar (siehe PWA-Punkt oben, gleicher Grund) — PIN funktioniert überall, auch vom Handy
+- [x] Bestehender Voice Loop, Builder und Routing laufen unverändert weiter — volle Backend-Testsuite (357→396) und Electron-Suite (57/57) grün, echtes Backend real gestartet mit Dashboard+Voice-Loop+Telegram gleichzeitig, keine Regression
 
 ---
 

@@ -11,6 +11,7 @@ from unittest.mock import MagicMock
 import pytest
 from fastapi.testclient import TestClient
 
+from backend.dashboard import auth
 from backend.dashboard.server import create_app
 from backend.main import TrinityCore
 from backend.services import self_optimize, token_log
@@ -44,6 +45,19 @@ def isolated_logs(tmp_path, monkeypatch):
     yield
 
 
+@pytest.fixture(autouse=True)
+def isolated_auth_state(tmp_path, monkeypatch):
+    from backend.services import config as config_service
+
+    # set_pin()/verify_registration() etc. schreiben über config_service.
+    # save_settings() nach config/settings.json — in Tests immer in ein
+    # Wegwerf-Verzeichnis umleiten (nie die echte lokale Config verändern).
+    monkeypatch.setattr(config_service, "SETTINGS_PATH", tmp_path / "settings.json")
+    auth.reset_state_for_tests()
+    yield
+    auth.reset_state_for_tests()
+
+
 @pytest.fixture
 def client():
     core = make_core()
@@ -72,6 +86,37 @@ def test_status_survives_broken_reachability_check(client):
     resp = tc.get("/api/status")
     assert resp.status_code == 200  # Regel 4: kein 500 wegen eines Teilchecks
     assert resp.json()["services"]["local_llm"]["reachable"] is False
+
+
+def test_status_caches_local_llm_reachability_briefly(client):
+    """Live gefunden (Phase 10): core.local.is_reachable() macht einen
+    echten Ollama-HTTP-Call, real gemessen ~2s auf der Referenzmaschine —
+    ohne Cache würde jeder 5s-WS-Tick auf ~7s anwachsen. Zwei
+    Status-Aufbauten kurz hintereinander dürfen den echten Check nur
+    EINMAL auslösen."""
+    tc, core = client
+    core.local.is_reachable = MagicMock(return_value=True)
+
+    tc.get("/api/status")
+    tc.get("/api/status")
+
+    core.local.is_reachable.assert_called_once()
+
+
+def test_status_reachability_cache_is_not_shared_across_core_instances():
+    """Cache-Key ist id(core), nicht ein fester String — sonst würde eine
+    zweite TrinityCore-Instanz (z.B. in einem anderen Test kurz danach)
+    den gecachten Wert der ersten sehen."""
+    core_a = make_core()
+    core_a.local.is_reachable = MagicMock(return_value=True)
+    core_b = make_core()
+    core_b.local.is_reachable = MagicMock(return_value=False)
+
+    TestClient(create_app(core_a)).get("/api/status")
+    resp_b = TestClient(create_app(core_b)).get("/api/status")
+
+    assert resp_b.json()["services"]["local_llm"]["reachable"] is False
+    core_b.local.is_reachable.assert_called_once()
 
 
 def test_status_reflects_game_mode_active(client):
@@ -174,3 +219,135 @@ def test_chat_real_end_to_end_against_real_process_turn_logic(client):
     resp = tc.post("/api/chat", json={"text": "Merk dir dass ich Espresso mag."})
     assert resp.status_code == 200
     assert "Gemerkt" in resp.json()["reply"]
+
+
+# ----------------------------------------------------------------------
+# Zieldatei 10.4 (GATE) — Auth. Default aus (Regel 9): alle Tests oben
+# laufen mit einem core ohne dashboard.auth-Key, also unbeeinflusst. Hier
+# gezielt dashboard.auth.enabled=True gesetzt, um das GATE selbst zu prüfen.
+# ----------------------------------------------------------------------
+def test_auth_status_reports_disabled_by_default(client):
+    tc, _core = client
+    resp = tc.get("/api/auth/status")
+    assert resp.status_code == 200
+    assert resp.json() == {"enabled": False, "configured": False, "methods": []}
+
+
+def test_chat_open_without_token_when_auth_disabled(client):
+    tc, core = client
+    core.process_turn = MagicMock(return_value={"reply": "hi", "source": "fallback"})
+    resp = tc.post("/api/chat", json={"text": "Hallo"})
+    assert resp.status_code == 200
+
+
+def test_chat_rejected_without_token_when_auth_enabled():
+    core = make_core(dashboard={"auth": {"enabled": True}})
+    core.process_turn = MagicMock(return_value={"reply": "hi", "source": "fallback"})
+    tc = TestClient(create_app(core))
+
+    resp = tc.post("/api/chat", json={"text": "Hallo"})
+
+    assert resp.status_code == 401
+    core.process_turn.assert_not_called()
+
+
+def test_chat_accepted_with_valid_session_token_when_auth_enabled():
+    core = make_core(dashboard={"auth": {"enabled": True}})
+    core.process_turn = MagicMock(return_value={"reply": "hi", "source": "fallback"})
+    tc = TestClient(create_app(core))
+    token = auth.create_session()
+
+    resp = tc.post("/api/chat", json={"text": "Hallo"}, headers={"Authorization": f"Bearer {token}"})
+
+    assert resp.status_code == 200
+    assert resp.json()["reply"] == "hi"
+
+
+def test_chat_rejected_with_garbage_token_when_auth_enabled():
+    core = make_core(dashboard={"auth": {"enabled": True}})
+    core.process_turn = MagicMock()
+    tc = TestClient(create_app(core))
+
+    resp = tc.post("/api/chat", json={"text": "Hallo"}, headers={"Authorization": "Bearer garbage"})
+
+    assert resp.status_code == 401
+    core.process_turn.assert_not_called()
+
+
+def test_auth_pin_set_and_verify_round_trip_via_http(client):
+    tc, _core = client
+    resp = tc.post("/api/auth/pin/set", json={"pin": "123456"})
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["ok"] is True
+    assert body["token"]
+
+    resp2 = tc.post("/api/auth/pin/verify", json={"pin": "123456"})
+    assert resp2.json()["ok"] is True
+    assert resp2.json()["token"] != body["token"]  # jede Anmeldung bekommt eine frische Session
+
+
+def test_auth_pin_set_rejects_bad_format_via_http(client):
+    tc, _core = client
+    resp = tc.post("/api/auth/pin/set", json={"pin": "12"})
+    assert resp.status_code == 400
+    assert resp.json()["ok"] is False
+
+
+def test_auth_pin_reset_blocked_once_configured_without_session(client):
+    tc, _core = client
+    tc.post("/api/auth/pin/set", json={"pin": "123456"})
+
+    resp = tc.post("/api/auth/pin/set", json={"pin": "999999"})  # kein Authorization-Header
+
+    assert resp.status_code == 403
+
+
+def test_auth_pin_reset_allowed_with_valid_session(client):
+    tc, _core = client
+    first = tc.post("/api/auth/pin/set", json={"pin": "123456"}).json()
+
+    resp = tc.post(
+        "/api/auth/pin/set",
+        json={"pin": "999999"},
+        headers={"Authorization": f"Bearer {first['token']}"},
+    )
+
+    assert resp.status_code == 200
+    assert resp.json()["ok"] is True
+
+
+def test_auth_webauthn_register_options_blocked_once_pin_configured_without_session(client):
+    """Das GATE gilt für BEIDE Faktoren gemeinsam: sobald irgendetwas
+    eingerichtet ist (hier: PIN), darf niemand ohne Session auch nur
+    WebAuthn-Registrierungsoptionen abrufen."""
+    tc, _core = client
+    tc.post("/api/auth/pin/set", json={"pin": "123456"})
+
+    resp = tc.get("/api/auth/webauthn/register/options")
+
+    assert resp.status_code == 403
+
+
+def test_auth_webauthn_register_options_allowed_on_first_visit(client):
+    tc, _core = client
+    resp = tc.get("/api/auth/webauthn/register/options")
+    assert resp.status_code == 200
+    assert "challenge" in resp.json()
+
+
+def test_auth_webauthn_login_options_never_gated(client):
+    """Die Login-Optionen selbst dürfen nie hinter dem GATE stecken —
+    sonst könnte sich niemand mehr anmelden, sobald etwas eingerichtet ist."""
+    tc, _core = client
+    tc.post("/api/auth/pin/set", json={"pin": "123456"})
+    resp = tc.get("/api/auth/webauthn/login/options")
+    assert resp.status_code == 200
+
+
+def test_auth_webauthn_register_verify_rejects_garbage_credential(client):
+    tc, _core = client
+    tc.get("/api/auth/webauthn/register/options")  # Challenge anfordern
+    resp = tc.post("/api/auth/webauthn/register/verify", json={"id": "not-a-real-credential"})
+    assert resp.status_code == 400
+    assert resp.json()["ok"] is False

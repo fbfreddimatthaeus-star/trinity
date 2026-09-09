@@ -40,6 +40,24 @@ def load_settings() -> dict[str, Any]:
     return {}
 
 
+def save_settings(settings: dict[str, Any]) -> bool:
+    """Schreibt settings.json zurück (Zieldatei 10.4: PIN-Hash/WebAuthn-
+    Credentials müssen dort persistiert werden, siehe backend/dashboard/
+    auth.py). Einzige Stelle im Projekt, die settings.json beschreibt —
+    alles andere liest nur über load_settings()/get() (Regel 5/9). Kein
+    Absturz bei Schreibfehler (Regel 4/10): Aufrufer bekommen False und
+    müssen selbst entscheiden, ob das kritisch ist."""
+    try:
+        SETTINGS_PATH.parent.mkdir(parents=True, exist_ok=True)
+        SETTINGS_PATH.write_text(
+            json.dumps(settings, ensure_ascii=False, indent=2), encoding="utf-8"
+        )
+        return True
+    except OSError as exc:
+        logger.error("config/settings.json konnte nicht geschrieben werden: %s", exc)
+        return False
+
+
 def get(settings: dict[str, Any], dotted_key: str, default: Any = None) -> Any:
     """Liest einen verschachtelten Wert, z.B. get(settings, 'tts.language')."""
     node: Any = settings

@@ -10,6 +10,138 @@
   // nur die letzten 10 im Speicher, kein unbegrenztes Wachstum im Tab.
   let messages = [];
 
+  // ------------------------------------------------------------------
+  // Auth — Zieldatei 10.4 (GATE). Solange dashboard.auth.enabled
+  // serverseitig false ist (Default), bleibt #lock-overlay permanent
+  // [hidden] und nichts hier ändert sichtbares Verhalten (Regel 9).
+  //
+  // WICHTIG: WebAuthn (Fingerabdruck/Face ID) verlangt einen "secure
+  // context" — HTTPS oder den WÖRTLICHEN Origin "localhost"/"127.0.0.1".
+  // http://trinity.local:PORT und die LAN-IP (also der Handy-Zugriff aus
+  // 10.3) sind das NICHT — dort ist window.PublicKeyCredential schlicht
+  // undefined (live geprüft, siehe STATUS.md Phase 10). Der Fingerabdruck-
+  // Button erscheint deshalb nur, wenn der Browser die API wirklich
+  // anbietet; sonst bleibt PIN die einzige angebotene Option.
+  // ------------------------------------------------------------------
+  const TOKEN_KEY = "trinity_dashboard_token";
+  let authToken = null;
+  try { authToken = localStorage.getItem(TOKEN_KEY); } catch (err) { authToken = null; }
+
+  function authHeaders() {
+    return authToken ? { Authorization: `Bearer ${authToken}` } : {};
+  }
+  function saveToken(token) {
+    authToken = token;
+    try { localStorage.setItem(TOKEN_KEY, token); } catch (err) { /* privater Modus o.ä. — Regel 4 */ }
+  }
+  function clearToken() {
+    authToken = null;
+    try { localStorage.removeItem(TOKEN_KEY); } catch (err) { /* Regel 4 */ }
+  }
+
+  const webauthnAvailable = typeof window.PublicKeyCredential !== "undefined";
+  const lockOverlay = document.getElementById("lock-overlay");
+  const lockSetup = document.getElementById("lock-setup");
+  const lockLogin = document.getElementById("lock-login");
+  const lockMessage = document.getElementById("lock-message");
+  const webauthnSetupBtn = document.getElementById("webauthn-setup-btn");
+  const webauthnLoginBtn = document.getElementById("webauthn-login-btn");
+  const webauthnUnavailableHint = document.getElementById("webauthn-unavailable-hint");
+  const pinSetupForm = document.getElementById("pin-setup-form");
+  const pinLoginForm = document.getElementById("pin-login-form");
+
+  function showLock(configured) {
+    lockOverlay.hidden = false;
+    lockSetup.hidden = configured;
+    lockLogin.hidden = !configured;
+    webauthnSetupBtn.hidden = !webauthnAvailable;
+    webauthnUnavailableHint.hidden = webauthnAvailable;
+    webauthnLoginBtn.hidden = !webauthnAvailable;
+  }
+  function hideLock() {
+    lockOverlay.hidden = true;
+    lockMessage.textContent = "";
+  }
+
+  async function checkAuth() {
+    let status;
+    try {
+      status = await fetch("/api/auth/status").then((r) => r.json());
+    } catch (err) {
+      return; // Regel 4: kein Absturz — /api/chat räumt bei 401 selbst auf
+    }
+    if (!status.enabled) { hideLock(); return; }
+    if (authToken) { hideLock(); return; } // optimistisch; ein 401 später zeigt das Overlay erneut
+    showLock(status.configured);
+  }
+
+  // Moderne Browser bieten PublicKeyCredential.parseCreationOptionsFromJSON/
+  // parseRequestOptionsFromJSON + credential.toJSON() nativ an (live geprüft,
+  // Chromium 151 — siehe STATUS.md Phase 10) — kein Eigenbau-Base64url/
+  // ArrayBuffer-Konvertierungscode nötig.
+  async function webauthnRegister() {
+    lockMessage.textContent = "";
+    try {
+      const optionsJson = await fetch("/api/auth/webauthn/register/options", { headers: authHeaders() }).then((r) => r.json());
+      const options = PublicKeyCredential.parseCreationOptionsFromJSON(optionsJson);
+      const credential = await navigator.credentials.create({ publicKey: options });
+      const verifyResp = await fetch("/api/auth/webauthn/register/verify", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", ...authHeaders() },
+        body: JSON.stringify(credential.toJSON()),
+      }).then((r) => r.json());
+      if (verifyResp.ok) { saveToken(verifyResp.token); hideLock(); }
+      else lockMessage.textContent = verifyResp.message || "Registrierung fehlgeschlagen.";
+    } catch (err) {
+      lockMessage.textContent = "Registrierung fehlgeschlagen oder abgebrochen.";
+    }
+  }
+
+  async function webauthnLogin() {
+    lockMessage.textContent = "";
+    try {
+      const optionsJson = await fetch("/api/auth/webauthn/login/options").then((r) => r.json());
+      const options = PublicKeyCredential.parseRequestOptionsFromJSON(optionsJson);
+      const credential = await navigator.credentials.get({ publicKey: options });
+      const verifyResp = await fetch("/api/auth/webauthn/login/verify", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(credential.toJSON()),
+      }).then((r) => r.json());
+      if (verifyResp.ok) { saveToken(verifyResp.token); hideLock(); }
+      else lockMessage.textContent = verifyResp.message || "Login fehlgeschlagen.";
+    } catch (err) {
+      lockMessage.textContent = "Login fehlgeschlagen oder abgebrochen.";
+    }
+  }
+
+  webauthnSetupBtn.addEventListener("click", webauthnRegister);
+  webauthnLoginBtn.addEventListener("click", webauthnLogin);
+
+  pinSetupForm.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const pin = document.getElementById("pin-setup-input").value.trim();
+    const resp = await fetch("/api/auth/pin/set", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", ...authHeaders() },
+      body: JSON.stringify({ pin }),
+    }).then((r) => r.json()).catch(() => ({ ok: false, message: "Verbindung fehlgeschlagen." }));
+    if (resp.ok) { saveToken(resp.token); hideLock(); }
+    else lockMessage.textContent = resp.message || "Fehlgeschlagen.";
+  });
+
+  pinLoginForm.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const pin = document.getElementById("pin-login-input").value.trim();
+    const resp = await fetch("/api/auth/pin/verify", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ pin }),
+    }).then((r) => r.json()).catch(() => ({ ok: false, message: "Verbindung fehlgeschlagen." }));
+    if (resp.ok) { saveToken(resp.token); hideLock(); }
+    else lockMessage.textContent = resp.message || "Falscher PIN.";
+  });
+
   function renderTranscript() {
     transcript.innerHTML = "";
     for (const m of messages.slice(-10)) {
@@ -28,9 +160,17 @@
     try {
       const res = await fetch("/api/chat", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", ...authHeaders() },
         body: JSON.stringify({ text }),
       });
+      if (res.status === 401) {
+        // Zieldatei 10.4: Session abgelaufen/ungültig — Sperrbildschirm
+        // erneut zeigen statt einer verwirrenden Fehlermeldung im Chat.
+        clearToken();
+        checkAuth();
+        messages.pop(); // die gerade gesendete Nachricht kam nie an
+        return;
+      }
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const data = await res.json();
       messages.push({ role: "trinity", text: data.reply || "(keine Antwort)" });
@@ -173,6 +313,7 @@
     };
   }
   connect();
+  checkAuth();
 
   // Bestehenden Verlauf initial laden (Zieldatei 10.1.4 GET
   // /api/interactions), damit der Chat nicht komplett leer startet.
