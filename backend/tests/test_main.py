@@ -340,3 +340,72 @@ def test_reasoning_question_never_reaches_two_stage_quick_reply():
 
     core._generate_quick_reply.assert_not_called()
     core.handle_user_text.assert_called_once_with("Warum ist der Himmel blau?", task_type="reasoning")
+
+
+# ----------------------------------------------------------------------
+# speak=False — Zieldatei 10.1.4 POST /api/chat ("gleicher Orchestrator-
+# Pfad", aber Trinity bleibt stumm auf dem Haupt-PC)
+# ----------------------------------------------------------------------
+def test_speak_with_interrupt_false_never_touches_tts_or_state():
+    core = make_core()
+    del core._speak_with_interrupt  # make_core() mockt das standardmäßig weg — hier soll die ECHTE Methode laufen
+    core.tts.speak = MagicMock()
+    core._set_state = MagicMock()
+    core.broadcast = MagicMock()
+
+    completed = core._speak_with_interrupt("Hallo", speak=False)
+
+    assert completed is True
+    core.tts.speak.assert_not_called()
+    core._set_state.assert_not_called()
+    core.broadcast.assert_not_called()  # kein tts_done, kein State-Broadcast
+
+
+def test_speak_with_interrupt_true_still_speaks_as_before():
+    core = make_core()
+    del core._speak_with_interrupt  # echte Methode, siehe Kommentar oben
+    core.tts.speak = MagicMock(return_value=True)
+    core.stt.monitor_for_interrupt = MagicMock(return_value=None)
+    core.broadcast = MagicMock()
+
+    completed = core._speak_with_interrupt("Hallo")  # Default bleibt True
+
+    assert completed is True
+    core.tts.speak.assert_called_once()
+
+
+def test_dashboard_style_turn_stays_silent_but_still_broadcasts_text():
+    """Simuliert genau den Zieldatei-10.1.4-Pfad: process_turn(text,
+    speak=False) für eine einfache Chat-Nachricht (default-Kategorie, also
+    weiterhin zweistufig) — der Text muss trotzdem im HUD erscheinen,
+    Trinity darf aber nicht laut werden."""
+    core = make_core()
+    del core._speak_with_interrupt  # echte Methode nötig, um speak=False wirklich zu prüfen
+    core.two_stage_enabled = True
+    core._generate_quick_reply = MagicMock(return_value="Kurz gesagt: ja.")
+    core.handle_user_text = MagicMock(return_value={"text": "Ausführliche Antwort.", "source": "ollama-qwen2.5:14b"})
+    core.tts.speak = MagicMock()
+    core.stt.monitor_for_interrupt = MagicMock(return_value=None)
+    broadcasts = []
+    core.broadcast = MagicMock(side_effect=lambda msg: broadcasts.append(msg))
+
+    result = core.process_turn("Wie spät ist es?", speak=False)
+
+    core.tts.speak.assert_not_called()
+    assert result["interrupted"] is False
+    texts = [m["text"] for m in broadcasts if m.get("type") == "message" and m.get("role") == "trinity"]
+    assert "Kurz gesagt: ja." in texts
+    assert "Ausführliche Antwort." in texts
+    assert not any(m.get("type") == "tts_done" for m in broadcasts)
+
+
+def test_orchestrated_intent_turn_respects_speak_false():
+    core = make_core()
+    del core._speak_with_interrupt  # echte Methode nötig, um speak=False wirklich zu prüfen
+    core.tts.speak = MagicMock()
+    core.orchestrator.handle_remember = MagicMock(return_value="Gemerkt: Testfakt")
+    core.broadcast = MagicMock()
+
+    core.process_turn("Merk dir dass ich Testfakt mag.", speak=False)
+
+    core.tts.speak.assert_not_called()

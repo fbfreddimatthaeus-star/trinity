@@ -78,6 +78,11 @@
   "proactive": {
     "enabled": true
   },
+  "dashboard": {
+    "enabled": true,
+    "port": 8080,
+    "mdns_enabled": true
+  },
   "shell_enabled": false,
   "shell": {
     "autostart": false,

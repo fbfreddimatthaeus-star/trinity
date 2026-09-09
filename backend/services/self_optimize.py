@@ -316,6 +316,15 @@ def get_last_interaction_time() -> datetime | None:
         return None
 
 
+def get_recent_interactions(limit: int = 20) -> list[dict[str, Any]]:
+    """Zieldatei 10.1.4 GET /api/interactions — die letzten `limit` ECHTEN
+    Interaktionen (type=='interaction', keine State-Transitions), neueste
+    zuerst. Kein Absturz bei kaputtem/fehlendem Log (Regel 4) — dann einfach
+    eine leere Liste."""
+    interactions = [e for e in _read_interactions() if e.get("type") == "interaction"]
+    return list(reversed(interactions[-limit:]))
+
+
 # ----------------------------------------------------------------------
 # Optimize-Analyse (auf Befehl, kein 03:30-Job mehr) — analysiert den Tag,
 # schlägt vor, setzt nie um
@@ -327,6 +336,18 @@ def _read_optimize_queue() -> list[dict[str, Any]]:
         return json.loads(OPTIMIZE_QUEUE_PATH.read_text(encoding="utf-8"))
     except (json.JSONDecodeError, OSError):
         return []
+
+
+def get_recent_alerts(limit: int = 10) -> list[dict[str, Any]]:
+    """Zieldatei 10.2.7 Dashboard-Alerts-Feed — die letzten Self-Optimize-
+    Vorschläge/Deploys/Rollbacks aus der Warteschlange, neueste zuerst.
+    Ehrlich (siehe STATUS.md): es gibt aktuell kein separates Log
+    verschickter TELEGRAM-Alerts (BudgetGuard/SelfDev senden direkt über
+    TelegramService, ohne eigenen Verlauf zu schreiben) — dieser Feed zeigt
+    nur die Self-Optimize-Seite, die tatsächlich strukturiert geloggt wird.
+    Kein Absturz bei kaputtem/fehlendem Log (Regel 4)."""
+    queue = _read_optimize_queue()
+    return list(reversed(queue[-limit:]))
 
 
 def get_pending_suggestion() -> dict[str, Any] | None:

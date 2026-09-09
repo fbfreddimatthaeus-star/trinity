@@ -34,6 +34,52 @@ def test_log_state_transition_is_excluded_from_last_interaction_time():
     assert self_optimize.get_last_interaction_time() is not None
 
 
+# ----------------------------------------------------------------------
+# get_recent_interactions() — Zieldatei 10.1.4 GET /api/interactions
+# ----------------------------------------------------------------------
+def test_get_recent_interactions_empty_when_no_log():
+    assert self_optimize.get_recent_interactions() == []
+
+
+def test_get_recent_interactions_excludes_state_transitions():
+    self_optimize.log_state_transition("listening")
+    self_optimize.log_interaction("Hi", "Hallo")
+    self_optimize.log_state_transition("idle")
+    result = self_optimize.get_recent_interactions()
+    assert len(result) == 1
+    assert result[0]["user_text"] == "Hi"
+
+
+def test_get_recent_interactions_newest_first_and_respects_limit():
+    for i in range(5):
+        self_optimize.log_interaction(f"Frage {i}", f"Antwort {i}")
+    result = self_optimize.get_recent_interactions(limit=2)
+    assert len(result) == 2
+    assert result[0]["user_text"] == "Frage 4"  # neueste zuerst
+    assert result[1]["user_text"] == "Frage 3"
+
+
+# ----------------------------------------------------------------------
+# get_recent_alerts() — Zieldatei 10.2.7 Dashboard-Alerts-Feed
+# ----------------------------------------------------------------------
+def test_get_recent_alerts_empty_when_no_queue():
+    assert self_optimize.get_recent_alerts() == []
+
+
+def test_get_recent_alerts_newest_first(monkeypatch):
+    monkeypatch.setattr(self_optimize, "_read_optimize_queue", lambda: [
+        {"id": "sd-1", "status": "proposed"},
+        {"id": "sd-2", "status": "deployed"},
+    ])
+    result = self_optimize.get_recent_alerts()
+    assert [a["id"] for a in result] == ["sd-2", "sd-1"]
+
+
+def test_get_recent_alerts_respects_limit(monkeypatch):
+    monkeypatch.setattr(self_optimize, "_read_optimize_queue", lambda: [{"id": str(i)} for i in range(20)])
+    assert len(self_optimize.get_recent_alerts(limit=3)) == 3
+
+
 def test_run_nightly_analysis_no_interactions_returns_none():
     assert self_optimize.run_nightly_analysis(None) is None
 

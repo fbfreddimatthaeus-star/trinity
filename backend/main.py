@@ -76,6 +76,11 @@ class TrinityCore:
     def __init__(self, settings: dict):
         self.settings = settings
         self.voice_loop_enabled = cfg_get(settings, "voice_loop.enabled", True)
+        # Zieldatei 10.1.4 GET /api/status ("Uptime", "aktives Modell") —
+        # started_at real ab Prozessstart, last_source wird am Ende jedes
+        # process_turn()-Aufrufs aktualisiert (siehe dort).
+        self.started_at = time.time()
+        self.last_source: str | None = None
 
         self.telegram = TelegramService(settings)
         self.budget_guard = BudgetGuard(settings, telegram_service=self.telegram)
@@ -249,7 +254,17 @@ class TrinityCore:
         self.memory.maybe_compress_session(model_router=self.router)
         return result
 
-    def _speak_with_interrupt(self, text: str) -> bool:
+    def _speak_with_interrupt(self, text: str, speak: bool = True) -> bool:
+        """`speak=False` (Zieldatei 10.1.4 POST /api/chat, siehe
+        process_turn()): Text erscheint weiterhin per broadcast() im
+        Chat-Verlauf (HUD/Dashboard sehen dieselbe Konversation), aber
+        TRINITY BLEIBT STUMM auf dem Haupt-PC — wer über das Dashboard vom
+        Handy aus tippt, will nicht dass der PC-Lautsprecher plötzlich
+        anfängt zu reden. Rührt auch den State (idle/listening/speaking)
+        nicht an, damit ein Dashboard-Chat den parallel laufenden Voice
+        Loop nicht durcheinanderbringt."""
+        if not speak:
+            return True
         self._set_state("speaking")
         stop_monitor = threading.Event()
         interrupt_event = self.stt.monitor_for_interrupt(stop_monitor)
@@ -323,7 +338,7 @@ class TrinityCore:
             logger.warning("Stufe-1-Sofortantwort fehlgeschlagen, falle auf Einzelantwort zurück: %s", exc)
             return ""
 
-    def _run_two_stage_turn(self, text: str, task_type: str) -> dict:
+    def _run_two_stage_turn(self, text: str, task_type: str, speak: bool = True) -> dict:
         stage2: dict = {}
         stage2_done = threading.Event()
 
@@ -350,13 +365,13 @@ class TrinityCore:
             stage2_done.wait(timeout=45)
             reply = stage2.get("text", "")
             self.broadcast({"type": "message", "role": "trinity", "text": reply})
-            completed = self._speak_with_interrupt(reply)
+            completed = self._speak_with_interrupt(reply, speak=speak)
             return {"reply": reply, "source": stage2.get("source", ""), "interrupted": not completed}
 
         # Text sofort anzeigen, NICHT erst nach der (bei XTTS ggf. sehr
         # langsamen, siehe Phase-1-Notizen) Sprachausgabe warten.
         self.broadcast({"type": "message", "role": "trinity", "text": stage1_text})
-        completed = self._speak_with_interrupt(stage1_text)
+        completed = self._speak_with_interrupt(stage1_text, speak=speak)
         if not completed:
             # Nutzer redet schon dazwischen -> Stufe 2 NICHT mehr nachschieben,
             # die gesprochene/geloggte Antwort bleibt bewusst auf Stufe 1 begrenzt
@@ -368,7 +383,7 @@ class TrinityCore:
             return {"reply": stage1_text, "source": stage2.get("source", "quick"), "interrupted": False}
 
         self.broadcast({"type": "message", "role": "trinity", "text": stage2_text})
-        final_completed = self._speak_with_interrupt(stage2_text)
+        final_completed = self._speak_with_interrupt(stage2_text, speak=speak)
         return {
             "reply": f"{stage1_text} {stage2_text}",
             "source": stage2.get("source", ""),
@@ -411,21 +426,28 @@ class TrinityCore:
             }
         return {"chat": text_reply, "speech": text_reply, "action": None}
 
-    def process_turn(self, text: str) -> dict:
+    def process_turn(self, text: str, speak: bool = True) -> dict:
         """
-        Gemeinsamer Pfad für Voice Loop + Text-Turn: klassifiziert den Intent
-        (chat/remember/code/builder/windows/email/briefing/stage), routet deterministische
-        Intents über den Orchestrator, `chat` läuft über ModelRouter (mit
-        Two-Stage bei Bedarf). Spricht immer das Ergebnis, gibt
-        {'reply','source','interrupted'} zurück.
+        Gemeinsamer Pfad für Voice Loop + Text-Turn + Dashboard-Chat:
+        klassifiziert den Intent (chat/remember/code/builder/windows/email/
+        briefing/stage), routet deterministische Intents über den
+        Orchestrator, `chat` läuft über ModelRouter (mit Two-Stage bei
+        Bedarf). Gibt {'reply','source','interrupted'} zurück.
+
+        `speak=False` (Zieldatei 10.1.4 POST /api/chat — "gleicher
+        Orchestrator-Pfad"): identische Intent-Erkennung/Routing/Logging,
+        aber Trinity bleibt stumm auf dem Haupt-PC (siehe
+        _speak_with_interrupt-Docstring) — wer übers Dashboard/Handy tippt,
+        will nicht dass der PC plötzlich laut antwortet. Text erscheint
+        trotzdem im selben Broadcast-Strom (HUD zeigt Dashboard-Turns mit).
 
         Broadcastet Nutzer-Text sofort + Trinitys Antwort(en) als `type:
         'message'`, JEWEILS BEVOR gesprochen wird (nicht erst danach — bei
         XTTS inkl. Kaltstart-Modell-Laden real bis zu ~30s, das HUD soll den
         Text nicht so lange verzögert zeigen). Läuft egal ob der Turn per
-        Mikrofon oder per Textzeile (WS `type:'text'`) ausgelöst wurde,
-        damit das HUD beides gleich anzeigen kann. Two-Stage-Antworten
-        broadcasten ihre eigenen Nachrichten selbst (siehe
+        Mikrofon, Textzeile (WS `type:'text'`) oder Dashboard ausgelöst
+        wurde, damit das HUD alle drei gleich anzeigen kann. Two-Stage-
+        Antworten broadcasten ihre eigenen Nachrichten selbst (siehe
         `_run_two_stage_turn`), pro Sprech-Häppchen eine.
         """
         self.broadcast({"type": "message", "role": "user", "text": text})
@@ -464,16 +486,17 @@ class TrinityCore:
                 # wicklungs-Zyklus auszulösen. Nicht-blockierend, identisch
                 # zum WS-Pfad, siehe trigger_self_dev_cycle().
                 threading.Thread(target=self.trigger_self_dev_cycle, daemon=True).start()
-            completed = self._speak_with_interrupt(speech_reply)
+            completed = self._speak_with_interrupt(speech_reply, speak=speak)
             result = {"reply": chat_reply, "source": "orchestrator", "interrupted": not completed}
         elif self._should_two_stage(text, intent):
-            result = self._run_two_stage_turn(text, classify_task_type(text))
+            result = self._run_two_stage_turn(text, classify_task_type(text), speak=speak)
         else:
             stage_result = self.handle_user_text(text, task_type=classify_task_type(text))
             self.broadcast({"type": "message", "role": "trinity", "text": stage_result["text"]})
-            completed = self._speak_with_interrupt(stage_result["text"])
+            completed = self._speak_with_interrupt(stage_result["text"], speak=speak)
             result = {"reply": stage_result["text"], "source": stage_result["source"], "interrupted": not completed}
 
+        self.last_source = result.get("source")
         return result
 
     def run_conversation_cycle(self, text_source=None) -> dict:
@@ -728,6 +751,40 @@ class TrinityCore:
             logger.warning("Wochenbericht konnte nicht per Telegram gesendet werden: %s", exc)
 
 
+async def _start_dashboard_server(core: TrinityCore, settings: dict):
+    """Zieldatei 10.1.5 "startet automatisch mit dem Backend" — als weiterer
+    asyncio.Task auf demselben Event-Loop statt als zweiter OS-Thread (siehe
+    backend/dashboard/server.py Moduldoc für die Begründung). Gibt die
+    Zeroconf-Instanz zurück (oder None), damit main_async() sie beim
+    Beenden sauber wieder freigeben kann. Regel 9: `dashboard.enabled`
+    schaltet das komplette Feature ab, kein Absturz falls FastAPI/uvicorn/
+    zeroconf aus irgendeinem Grund nicht importierbar wären (Regel 10)."""
+    if not cfg_get(settings, "dashboard.enabled", True):
+        logger.info("dashboard.enabled=false — kein Dashboard-Server")
+        return None
+    try:
+        import uvicorn
+
+        from backend.dashboard import mdns
+        from backend.dashboard.server import create_app
+
+        port = cfg_get(settings, "dashboard.port", 8080)
+        app = create_app(core)
+        config = uvicorn.Config(app, host="0.0.0.0", port=port, log_level="warning")
+        uvicorn_server = uvicorn.Server(config)
+        asyncio.create_task(uvicorn_server.serve())
+        logger.info("Dashboard-Server läuft auf http://localhost:%s (und im LAN)", port)
+
+        zc = None
+        if cfg_get(settings, "dashboard.mdns_enabled", True):
+            loop = asyncio.get_running_loop()
+            zc = await loop.run_in_executor(None, mdns.register, port)
+        return zc
+    except Exception as exc:  # noqa: BLE001 — Regel 4/10: Voice Loop/WS-Server laufen auch ohne Dashboard weiter
+        logger.error("Dashboard-Server konnte nicht gestartet werden: %s", exc)
+        return None
+
+
 def _start_cost_report_scheduler(core: TrinityCore) -> None:
     """Zieldatei 9.4.14 — jeden Freitag 18:00 Uhr TrinityCore.
     send_weekly_cost_report() auslösen. Bewusst NICHT dieselbe Kategorie wie
@@ -893,10 +950,15 @@ async def main_async() -> None:
     # scheduler()-Docstring für die Abgrenzung.
     _start_cost_report_scheduler(core)
 
+    dashboard_zeroconf = await _start_dashboard_server(core, settings)
+
     try:
         await server.wait_closed()
     finally:
         core.telegram.stop_polling()
+        if dashboard_zeroconf is not None:
+            from backend.dashboard import mdns
+            mdns.unregister(dashboard_zeroconf)
 
 
 def main() -> None:
