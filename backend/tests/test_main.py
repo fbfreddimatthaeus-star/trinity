@@ -1,0 +1,172 @@
+"""Tests für TrinityCore-Orchestrierung, die in main.py selbst lebt statt in
+einem Service (Phase 7.3 Game Modus: Voice Loop pausieren/fortsetzen, Wake-
+Word als Übergangs-Einstieg). TTS/STT werden gemockt — die echten Engines
+haben ihre eigenen Tests (test_tts_service.py/test_stt_service.py); hier
+zählt nur, DASS/WANN sie aufgerufen werden, nicht WIE sie klingen."""
+from __future__ import annotations
+
+import threading
+import time
+from unittest.mock import MagicMock
+
+import pytest
+
+from backend.main import TrinityCore
+
+
+def make_core(**overrides) -> TrinityCore:
+    settings = {
+        "local_llm": {"enabled": False},
+        "anthropic": {"api_key": "sk-ant-DEIN-KEY"},
+        "telegram": {"bot_token": "", "chat_id": "", "allowed_user_id": ""},
+        "memory": {"vault_path": "C:\\nonexistent-vault-for-tests"},
+        "voice_loop": {"enabled": True},
+        "wake_word": {"enabled": False},
+        "game_mode": {"enabled": True},
+        "self_dev": {"enabled": False},
+        "tts": {"engine": "pyttsx3"},
+    }
+    for key, value in overrides.items():
+        settings.setdefault(key, {}).update(value)
+    core = TrinityCore(settings)
+    # TTS/STT-Hardware-Zugriff in diesen Orchestrierungs-Tests immer mocken —
+    # eigene Abdeckung existiert in test_tts_service.py/test_stt_service.py.
+    core._speak_with_interrupt = MagicMock(return_value=True)
+    core.wake_word = MagicMock()
+    return core
+
+
+# ----------------------------------------------------------------------
+# _enter_game_mode() / _exit_game_mode() — Phase 7.3.10/7.3.11
+# ----------------------------------------------------------------------
+def test_enter_game_mode_sets_flag_unloads_models_and_announces():
+    core = make_core()
+    core.local.unload_all = MagicMock(return_value=["qwen2.5:14b"])
+
+    core._enter_game_mode("eldenring.exe")
+
+    assert core._game_mode_active.is_set() is True
+    core.local.unload_all.assert_called_once()
+    core.wake_word.start.assert_called_once_with(conversation_loop_active=False)
+    core._speak_with_interrupt.assert_called_once_with("Game Modus aktiv.")
+
+
+def test_enter_game_mode_skips_wake_word_start_when_voice_loop_disabled():
+    """Läuft der Dauer-Loop gar nicht, hört der Wake-Word-Listener bereits
+    seit dem Backend-Start zu (main_async) — nicht nochmal start() aufrufen."""
+    core = make_core()
+    core.voice_loop_enabled = False
+
+    core._enter_game_mode("eldenring.exe")
+
+    core.wake_word.start.assert_not_called()
+
+
+def test_exit_game_mode_clears_flag_warms_up_model_and_announces():
+    core = make_core()
+    core.local.warm_up = MagicMock(return_value=True)
+    core._game_mode_active.set()
+
+    core._exit_game_mode()
+
+    assert core._game_mode_active.is_set() is False
+    core.wake_word.stop.assert_called_once()
+    core._speak_with_interrupt.assert_called_once_with("Ich bin wieder da.")
+    # warm_up() läuft in einem Hintergrund-Thread (main.py) -> kurz worauf warten
+    for _ in range(50):
+        if core.local.warm_up.called:
+            break
+        time.sleep(0.02)
+    core.local.warm_up.assert_called_once_with("qwen2.5:14b")
+
+
+def test_exit_game_mode_skips_wake_word_stop_when_voice_loop_disabled():
+    """Symmetrisch zu oben: läuft kein Dauer-Loop, ist der Wake-Word-
+    Listener der EINZIGE Einstieg — darf beim Game-Modus-Verlassen nicht
+    abgeschaltet werden."""
+    core = make_core()
+    core.voice_loop_enabled = False
+    core._game_mode_active.set()
+
+    core._exit_game_mode()
+
+    core.wake_word.stop.assert_not_called()
+
+
+# ----------------------------------------------------------------------
+# _on_manual_wake() — Game Modus darf einen echten Zyklus auslösen, auch
+# während _loop_running noch True ist (nur pausiert, nicht beendet)
+# ----------------------------------------------------------------------
+def test_manual_wake_only_acks_during_normal_active_loop():
+    core = make_core()
+    core._loop_running = True
+    core.run_conversation_cycle = MagicMock()
+    core.broadcast = MagicMock()
+
+    core._on_manual_wake()
+
+    core.run_conversation_cycle.assert_not_called()
+    core.broadcast.assert_called_once_with({"type": "wake_ack"})
+
+
+def test_manual_wake_starts_real_cycle_when_game_mode_paused_loop():
+    core = make_core()
+    core._loop_running = True
+    core._game_mode_active.set()
+    started = threading.Event()
+    core.run_conversation_cycle = MagicMock(side_effect=started.set)
+
+    core._on_manual_wake()
+
+    assert started.wait(timeout=2)
+
+
+def test_manual_wake_starts_real_cycle_when_loop_not_running_at_all():
+    core = make_core()
+    core._loop_running = False
+    started = threading.Event()
+    core.run_conversation_cycle = MagicMock(side_effect=started.set)
+
+    core._on_manual_wake()
+
+    assert started.wait(timeout=2)
+
+
+# ----------------------------------------------------------------------
+# Voice-Loop-Thread pausiert während Game Modus (Phase 7.1.4/7.3) und läuft
+# danach von selbst weiter — kein manueller Eingriff nötig.
+# ----------------------------------------------------------------------
+def test_conversation_loop_thread_pauses_and_resumes_around_game_mode():
+    core = make_core()
+    call_count = {"n": 0}
+    ran_before_pause = threading.Event()
+
+    def fake_cycle():
+        call_count["n"] += 1
+        if call_count["n"] >= 2:
+            ran_before_pause.set()
+        time.sleep(0.01)
+        return {"skipped": True, "reason": "test"}
+
+    core.run_conversation_cycle = fake_cycle
+    core._maybe_speak_proactive_message = MagicMock()
+
+    try:
+        core.start_conversation_loop_thread()
+        assert ran_before_pause.wait(timeout=2), "Loop lief im Normalbetrieb nicht durch"
+
+        core._game_mode_active.set()
+        time.sleep(0.1)
+        count_at_pause = call_count["n"]
+        time.sleep(0.3)
+        assert call_count["n"] == count_at_pause, "Loop hätte während Game Modus pausieren müssen"
+
+        resumed = threading.Event()
+        core.run_conversation_cycle = lambda: (resumed.set(), {"skipped": True, "reason": "test"})[1]
+        core._game_mode_active.clear()
+        assert resumed.wait(timeout=2), "Loop ist nach Game Modus nicht von selbst weitergelaufen"
+    finally:
+        # Sauber hinterlassen: Thread ist daemon + pausiert für den Rest des
+        # Testprozesses, ruft danach keine (durch Testende ungültigen)
+        # Mocks/Instanzattribute mehr auf.
+        core._game_mode_active.set()

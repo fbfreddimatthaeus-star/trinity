@@ -5,6 +5,17 @@ TTSService — der EINZIGE Ort im Projekt, der Sprachausgabe erzeugt
 Kette: XTTS v2 (GPU, primär) -> pyttsx3 (CPU, Fallback) -> still (Regel 4/10:
 kein Absturz, auch wenn XTTS nicht installiert ist oder keine GPU da ist).
 
+Phase 7.1.1 (real getestet, siehe STATUS.md): auf dieser Maschine liefert
+`pip show torch` einen "+cpu"-Build (torch.cuda.is_available() == False,
+0 Geräte) — PyTorch hat unter Windows keine offiziellen ROCm/HIP-Wheels für
+AMD-GPUs, obwohl Ollama dieselbe RX 6800 XT über seinen eigenen, komplett
+separaten HIP-Runtime-Bundle sehr wohl nutzt (bestätigt: `size_vram` in
+`ollama ps` zeigt volle GPU-Residenz). Beide Fakten schließen sich nicht
+aus — es sind zwei unabhängige Software-Stacks. `_select_device()` prüft das
+zur Laufzeit selbst (kein hartkodiertes "geht nicht") und fällt automatisch
+auf CPU zurück, sobald entweder keine CUDA/ROCm-GPU sichtbar ist ODER Ollama
+gerade ein Modell geladen hat (VRAM-Management, Phase 7.2.8).
+
 `speak()` ist unterbrechbar: übergib ein `threading.Event`, das gesetzt wird
 sobald Sprache erkannt wird (siehe STTService.monitor_for_interrupt) — die
 Wiedergabe bricht dann sofort ab und `speak()` liefert `False` zurück statt
@@ -72,15 +83,34 @@ def _load_pronunciation_map() -> dict[str, str]:
         return {}
 
 
+# Phase 7.2.7: liegt hier eine Referenz-Aufnahme, wird sie automatisch fürs
+# Stimm-Klonen genutzt, auch OHNE dass tts.speaker_wav in settings.json
+# gesetzt ist ("falls vorhanden -> aktivieren, falls nicht -> Standardstimme,
+# kein Fehler"). Ein explizit gesetztes tts.speaker_wav hat weiterhin Vorrang
+# (siehe __init__). Ordner laut CLAUDE.md "Ordnerstruktur".
+DEFAULT_REFERENCE_WAV = "electron/assets/voices/reference.wav"
+
+
 class TTSService:
-    def __init__(self, settings: dict):
+    def __init__(self, settings: dict, local_llm_service=None):
         # "xtts" (Standard, Produktion) oder "pyttsx3" (schnelles Testen ohne
         # ~2GB-Modell-Ladezeit) — vorher totes Feld, hier erstmals ausgelesen.
         self.engine = cfg_get(settings, "tts.engine", "xtts")
         self.language = cfg_get(settings, "tts.language", "de")
         self.speaker = cfg_get(settings, "tts.speaker", "Ana Florence")
         self.speaker_wav = cfg_get(settings, "tts.speaker_wav", None)
+        if not self.speaker_wav and (PROJECT_ROOT / DEFAULT_REFERENCE_WAV).exists():
+            logger.info(
+                "tts.speaker_wav nicht gesetzt, aber %s gefunden — Stimm-Klonen "
+                "automatisch aktiviert (Phase 7.2.7)", DEFAULT_REFERENCE_WAV,
+            )
+            self.speaker_wav = DEFAULT_REFERENCE_WAV
         self.requested_device = cfg_get(settings, "tts.device", "cuda")
+        # Phase 7.2.8 VRAM-Management: optionale Referenz auf LocalLLMService,
+        # damit XTTS weiß ob Ollama gerade ein Modell geladen hat (siehe
+        # _select_device()). None (z.B. in Tests) -> Gerätewahl richtet sich
+        # nur nach tts.device/Torch-Verfügbarkeit, kein Fehler (Regel 4).
+        self._local_llm = local_llm_service
 
         self._xtts_model = None
         self._xtts_lock = threading.Lock()
@@ -117,18 +147,13 @@ class TTSService:
                 return False
             self._xtts_load_attempted = True
             try:
-                import torch
                 from TTS.api import TTS
 
-                self._xtts_device = "cuda" if (
-                    self.requested_device == "cuda" and torch.cuda.is_available()
-                ) else "cpu"
+                self._xtts_device = self._select_device()
                 if self.requested_device == "cuda" and self._xtts_device == "cpu":
                     logger.warning(
-                        "tts.device=cuda konfiguriert, aber keine kompatible GPU über "
-                        "torch erkannt (ROCm/AMD unter Windows ist über offizielle "
-                        "PyTorch-Wheels nicht unterstützt) — XTTS läuft auf CPU, "
-                        "das ist für Echtzeit spürbar langsamer."
+                        "tts.device=cuda konfiguriert, XTTS läuft aber auf CPU (%s) — "
+                        "das ist für Echtzeit spürbar langsamer.", self._cpu_reason(),
                     )
                 logger.info("Lade XTTS v2 (Gerät: %s) — kann beim ersten Start ~2GB laden...", self._xtts_device)
                 self._xtts_model = TTS("tts_models/multilingual/multi-dataset/xtts_v2").to(
@@ -141,9 +166,72 @@ class TTSService:
                 self._xtts_model = None
                 return False
 
+    def _select_device(self) -> str:
+        """
+        Phase 7.1.1 + 7.2.8: welches Gerät soll XTTS JETZT nutzen?
+
+        cpu, wenn: tts.device != "cuda" konfiguriert; ODER torch sieht keine
+        CUDA/ROCm-GPU (auf dieser Windows+AMD-Maschine aktuell immer der
+        Fall, siehe Moduldoc); ODER Ollama hat gerade ein Modell geladen
+        (VRAM-Management — beide Prozesse sollen sich nicht dieselbe GPU
+        streitig machen). Sonst cuda. Wird sowohl beim ersten Laden als auch
+        vor JEDEM speak()-Aufruf neu ausgewertet (siehe _maybe_swap_device),
+        damit "Ollama fertig -> XTTS zurück auf GPU" ohne manuellen Eingriff
+        funktioniert.
+        """
+        if self.requested_device != "cuda":
+            return "cpu"
+        try:
+            import torch
+            if not torch.cuda.is_available():
+                return "cpu"
+        except Exception:  # noqa: BLE001 — Regel 4: nie crashen, im Zweifel CPU
+            return "cpu"
+        if self._local_llm is not None:
+            try:
+                if self._local_llm.has_loaded_models():
+                    return "cpu"
+            except Exception:  # noqa: BLE001
+                pass
+        return "cuda"
+
+    def _cpu_reason(self) -> str:
+        """Nur für die Log-Meldung in _ensure_xtts_loaded() — erklärt WARUM
+        gerade CPU statt der konfigurierten GPU läuft."""
+        try:
+            import torch
+            if not torch.cuda.is_available():
+                return (
+                    "keine kompatible GPU über torch erkannt — ROCm/AMD unter "
+                    "Windows ist über offizielle PyTorch-Wheels nicht unterstützt"
+                )
+        except Exception:  # noqa: BLE001
+            return "torch/GPU-Status konnte nicht geprüft werden"
+        return "Ollama hat gerade ein Modell geladen (VRAM-Management)"
+
+    def _maybe_swap_device(self) -> None:
+        """Vor jedem speak()-Aufruf: läuft XTTS gerade auf einem anderen
+        Gerät als _select_device() jetzt empfiehlt, wechselt das geladene
+        Modell live rüber (torch .to() verschiebt die Gewichte, kein
+        Neuladen von der Platte nötig). Auf dieser Maschine aktuell immer
+        ein No-Op (self._xtts_device bleibt dauerhaft "cpu", siehe Moduldoc)
+        — real gegen Mocks getestet (test_tts_service.py) und bereit für
+        eine künftige GPU-fähige torch-Umgebung. Fehlschlag beim Wechsel
+        (Regel 4): XTTS bleibt einfach auf dem bisherigen Gerät, kein Crash."""
+        desired = self._select_device()
+        if desired == self._xtts_device or self._xtts_model is None:
+            return
+        try:
+            logger.info("VRAM-Management: XTTS wechselt von %s auf %s", self._xtts_device, desired)
+            self._xtts_model.to(desired)
+            self._xtts_device = desired
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("XTTS-Gerätewechsel auf %s fehlgeschlagen, bleibe auf %s: %s", desired, self._xtts_device, exc)
+
     def _speak_xtts(self, text: str, interrupt_event: threading.Event | None) -> bool:
         if not self._ensure_xtts_loaded():
             raise RuntimeError("XTTS nicht verfügbar")
+        self._maybe_swap_device()
 
         import numpy as np
         import sounddevice as sd

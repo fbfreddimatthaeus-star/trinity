@@ -21,6 +21,7 @@ from backend.services.budget_guard import BudgetGuard
 from backend.services.code_gen_service import CodeGenService
 from backend.services.config import get as cfg_get
 from backend.services.config import load_settings
+from backend.services.game_mode_service import GameModeService
 from backend.services.git_workspace_service import GitWorkspaceService
 from backend.services.graph_state_service import GraphStateService
 from backend.services.llm_service import LLMService
@@ -79,7 +80,9 @@ class TrinityCore:
         self.llm = LLMService(settings, budget_guard=self.budget_guard)
         self.local = LocalLLMService(settings)
         self.router = ModelRouter(settings, self.llm, self.local)
-        self.tts = TTSService(settings)
+        # local_llm_service für VRAM-Management (Phase 7.2.8) — TTSService
+        # weicht auf CPU aus solange Ollama ein Modell geladen hat.
+        self.tts = TTSService(settings, local_llm_service=self.local)
         self.stt = STTService(settings)
         self.memory = MemoryService(settings)
         self.windows_agent = WindowsAgentService()
@@ -101,6 +104,14 @@ class TrinityCore:
             self.git_workspace, self.broadcast, self.request_restart,
         )
         self.wake_word = WakeWordService(settings, on_wake=self._on_manual_wake)
+
+        # Phase 7.3 — Game Modus: siehe _enter_game_mode()/_exit_game_mode()
+        # weiter unten und _game_mode_loop() ganz unten in dieser Datei.
+        # threading.Event statt bool, weil sowohl der Voice-Loop-Thread als
+        # auch der asyncio-Game-Modus-Task (über run_in_executor) drauf
+        # zugreifen.
+        self.game_mode = GameModeService(settings)
+        self._game_mode_active = threading.Event()
 
         # TrinityOS Builder (electron/trinity-builder.js) — 3D-Service-Graph,
         # siehe _graph_state_loop weiter unten. graph_state_active/
@@ -468,6 +479,13 @@ class TrinityCore:
             logger.info("Voice Loop gestartet — Endlosschleife listening -> thinking -> speaking -> ...")
             while True:
                 try:
+                    if self._game_mode_active.is_set():
+                        # Phase 7.3: Game Modus pausiert den Dauer-Loop (kein
+                        # STT/LLM/TTS-Overhead während gespielt wird) — nur
+                        # Wake-Word (siehe _enter_game_mode) und Win+J bleiben
+                        # als Einstieg aktiv, siehe _on_manual_wake().
+                        time.sleep(1)
+                        continue
                     self.run_conversation_cycle()
                     self._maybe_speak_proactive_message()
                 except Exception as exc:  # noqa: BLE001 — Regel 4/kritische Regel: nie einfrieren
@@ -480,12 +498,59 @@ class TrinityCore:
         self.wake_word.start(conversation_loop_active=True)
 
     def _on_manual_wake(self) -> None:
-        if self._loop_running:
+        # Game Modus pausiert den Dauer-Loop (_game_mode_active) ohne
+        # _loop_running zurückzusetzen — ein Wake muss dann trotzdem einen
+        # echten Zyklus auslösen, nicht nur ein stilles wake_ack senden.
+        if self._loop_running and not self._game_mode_active.is_set():
             logger.info("Win+J: Dauer-Loop läuft bereits, keine zweite Aufnahme gestartet")
             self.broadcast({"type": "wake_ack"})
             return
-        logger.info("Win+J: starte einmaligen Zyklus (Voice Loop war deaktiviert)")
+        logger.info("Win+J/Wake-Word: starte einmaligen Zyklus (Voice Loop deaktiviert oder Game Modus pausiert)")
         threading.Thread(target=self.run_conversation_cycle, daemon=True).start()
+
+    # ------------------------------------------------------------------
+    # Game Modus (Zieldatei 7.3)
+    # ------------------------------------------------------------------
+    def _enter_game_mode(self, process_name: str) -> None:
+        """Wird aus _game_mode_loop() in einem Executor-Thread aufgerufen,
+        sobald GameModeService.check() erstmals ein bekanntes Spiel im
+        Vordergrund meldet. Bekannter, dokumentierter Grenzfall: läuft der
+        Voice Loop GERADE in record_until_silence() (wartet auf Mikro-Input),
+        startet der Wake-Word-Mikro-Stream trotzdem sofort — für maximal
+        stt.no_speech_timeout_seconds (Standard 30s) können dann kurz zwei
+        InputStreams parallel laufen, bevor der pausierte Loop beim nächsten
+        Schleifendurchlauf von selbst aufhört. Kein Crash-Risiko (sounddevice
+        erlaubt mehrere Streams vom selben Prozess), nur unnötige Last für
+        dieses kurze Fenster — als bewusster Kompromiss hier dokumentiert
+        statt eines komplexeren Handshakes für einen so seltenen Fall."""
+        logger.info(
+            "Game Modus erkannt (%s) — entlade Ollama, pausiere Voice Loop, "
+            "nur Wake-Word + kritische Telegram-Alerts bleiben aktiv", process_name,
+        )
+        self._game_mode_active.set()
+        unloaded = self.local.unload_all()
+        if unloaded:
+            logger.info("Ollama-Modelle für Game Modus entladen: %s", unloaded)
+        if self.voice_loop_enabled:
+            # Ohne Dauer-Loop läuft der Wake-Word-Listener bereits seit dem
+            # Backend-Start (siehe main_async) — nicht doppelt starten.
+            self.wake_word.start(conversation_loop_active=False)
+        self.notify("Game Modus aktiv.", level="info")
+        self._speak_with_interrupt("Game Modus aktiv.")
+
+    def _exit_game_mode(self) -> None:
+        """Wird aufgerufen sobald GameModeService.check() wieder None meldet
+        (Spiel geschlossen/nicht mehr im Vordergrund)."""
+        logger.info("Spiel beendet — verlasse Game Modus, lade Modelle neu")
+        self._game_mode_active.clear()
+        if self.voice_loop_enabled:
+            # Wake-Word war nur die Game-Modus-Übergangslösung — der Dauer-
+            # Loop übernimmt jetzt wieder komplett, kein doppelter Mikro-Stream.
+            self.wake_word.stop()
+        primary_model = cfg_get(self.settings, "local_llm.primary_model", "qwen2.5:14b")
+        threading.Thread(target=self.local.warm_up, args=(primary_model,), daemon=True).start()
+        self.notify("Ich bin wieder da.", level="info")
+        self._speak_with_interrupt("Ich bin wieder da.")
 
     # ------------------------------------------------------------------
     async def handle_ws_message(self, ws, raw: str) -> None:
@@ -609,6 +674,29 @@ async def _graph_state_loop(core: TrinityCore) -> None:
         core._graph_wake.clear()
 
 
+async def _game_mode_loop(core: TrinityCore) -> None:
+    """Phase 7.3.9 — alle game_mode.check_interval_seconds (Standard 30s)
+    prüfen, ob ein bekanntes Spiel im Vordergrund läuft (siehe
+    GameModeService.check()), und bei einem Wechsel _enter_game_mode()/
+    _exit_game_mode() auslösen. game_mode.enabled=false -> Loop kehrt sofort
+    zurück, kein Hintergrund-Task nötig (Regel 9). Rein additiv, Regel 4:
+    ein fehlgeschlagener Check überspringt nur diesen Durchlauf."""
+    if not core.game_mode.enabled:
+        logger.info("game_mode.enabled=false — kein Prozess-Monitoring")
+        return
+    loop = asyncio.get_running_loop()
+    while True:
+        try:
+            process_name = await loop.run_in_executor(None, core.game_mode.check)
+            if process_name and not core._game_mode_active.is_set():
+                await loop.run_in_executor(None, core._enter_game_mode, process_name)
+            elif not process_name and core._game_mode_active.is_set():
+                await loop.run_in_executor(None, core._exit_game_mode)
+        except Exception as exc:  # noqa: BLE001
+            logger.debug("Game-Modus-Check übersprungen: %s", exc)
+        await asyncio.sleep(core.game_mode.check_interval_seconds)
+
+
 async def _self_dev_expiry_loop(core: TrinityCore) -> None:
     """Zieldatei Block 5, Regel ⑤ auf den Genehmigungsflow angewendet:
     eine nie beantwortete Telegram-Anfrage darf nie ewig hängen bleiben.
@@ -659,6 +747,7 @@ async def main_async() -> None:
 
     asyncio.create_task(_service_status_loop(core))
     asyncio.create_task(_graph_state_loop(core))
+    asyncio.create_task(_game_mode_loop(core))
     asyncio.create_task(_self_dev_expiry_loop(core))
 
     # Telegram-Polling startet immer beim Backend-Start, unabhängig von

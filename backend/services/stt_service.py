@@ -41,6 +41,14 @@ class STTService:
         self.no_speech_timeout_seconds = cfg_get(settings, "stt.no_speech_timeout_seconds", 30)
         self.energy_threshold = cfg_get(settings, "stt.energy_threshold", 0.02)
         self.interrupt_energy_threshold = cfg_get(settings, "stt.interrupt_energy_threshold", 0.035)
+        # Silero-VAD-Schwelle (0-1) für faster-whisper's internen vad_filter
+        # (Phase 7.1.3) — getrennt von energy_threshold oben: energy_threshold
+        # entscheidet auf rohem RMS-Pegel, WANN record_until_silence() die
+        # Aufnahme beendet; vad_threshold entscheidet, welche der
+        # aufgenommenen Frames Whisper beim Transkribieren als "Sprache"
+        # zählt (gegen Halluzinationen bei Restrauschen). 0.5 ist
+        # faster-whisper/Silero's eigener Standardwert (VadOptions()).
+        self.vad_threshold = cfg_get(settings, "stt.vad_threshold", 0.5)
 
         self._whisper_model = None
         self._whisper_lock = threading.Lock()
@@ -126,7 +134,10 @@ class STTService:
             return ""
         try:
             model = self._ensure_model_loaded()
-            segments, _info = model.transcribe(audio, language="de", vad_filter=True)
+            segments, _info = model.transcribe(
+                audio, language="de", vad_filter=True,
+                vad_parameters={"threshold": self.vad_threshold},
+            )
             text = " ".join(seg.text.strip() for seg in segments).strip()
             return text
         except Exception as exc:  # noqa: BLE001

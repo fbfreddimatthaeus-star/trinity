@@ -36,6 +36,72 @@ class LocalLLMService:
         except requests.RequestException:
             return False
 
+    def has_loaded_models(self) -> bool:
+        """Phase 7.2.8 VRAM-Management: True wenn Ollama JETZT mindestens ein
+        Modell im (V)RAM hält (`GET /api/ps`, entspricht `ollama ps`).
+        TTSService weicht in dem Fall auf CPU aus, um sich nicht mit Ollama
+        um VRAM zu streiten (siehe tts_service._select_device). False bei
+        jedem Fehler (Regel 4) — im Zweifel darf XTTS die konfigurierte GPU
+        versuchen, statt grundlos auf CPU auszuweichen."""
+        if not self.enabled:
+            return False
+        try:
+            r = requests.get(f"{self.base_url}/api/ps", timeout=3)
+            if not r.ok:
+                return False
+            return bool(r.json().get("models"))
+        except requests.RequestException:
+            return False
+
+    def unload_all(self) -> list[str]:
+        """Phase 7.3.10 Game Modus: entlädt JEDES aktuell geladene Modell
+        sofort (`ollama stop <name>` je Modell — es gibt keinen "stop --all"-
+        Befehl, siehe `ollama --help`). Gibt die Namen der (versuchten)
+        Modelle zurück, fürs Logging/Telegram. Kein Absturz bei Fehlern
+        (Regel 4) — ein einzelner fehlgeschlagener stop-Aufruf überspringt
+        nur dieses Modell, GameModeService betrachtet den Rest trotzdem als
+        erledigt."""
+        if not self.enabled:
+            return []
+        try:
+            r = requests.get(f"{self.base_url}/api/ps", timeout=3)
+            r.raise_for_status()
+            names = [m.get("name", "") for m in r.json().get("models", []) if m.get("name")]
+        except requests.RequestException as exc:
+            logger.warning("Ollama-Modellliste für unload_all() nicht abrufbar: %s", exc)
+            return []
+
+        import subprocess
+
+        for name in names:
+            try:
+                subprocess.run(["ollama", "stop", name], capture_output=True, timeout=15, check=False)
+            except Exception as exc:  # noqa: BLE001
+                logger.warning("`ollama stop %s` fehlgeschlagen: %s", name, exc)
+        return names
+
+    def warm_up(self, model: str) -> bool:
+        """Phase 7.3.11 Game Modus (Rückkehr): lädt `model` proaktiv wieder
+        ins (V)RAM, OHNE echten Prompt/Antwort zu erzeugen — Ollama lädt bei
+        einem /api/generate-Aufruf ohne "prompt"-Feld nur, generiert aber
+        nichts (`done_reason: "load"`, real gegen die echte Ollama-API
+        verifiziert). Sinn: die erste echte Anfrage nach Spielende soll nicht
+        durch einen kalten Modell-Ladevorgang (~30s+) verzögert werden.
+        Kein Absturz bei Fehler (Regel 4) — Ollama lädt sonst eben beim
+        nächsten echten Request ganz normal nach."""
+        if not self.enabled:
+            return False
+        try:
+            r = requests.post(
+                f"{self.base_url}/api/generate",
+                json={"model": model, "keep_alive": "5m"},
+                timeout=self.timeout,
+            )
+            return r.ok
+        except requests.RequestException as exc:
+            logger.warning("Warmlade-Versuch für %s fehlgeschlagen: %s", model, exc)
+            return False
+
     def ask(self, model: str, system_prompt: str, messages: list[dict]) -> str:
         if not self.enabled:
             raise LocalLLMError("local_llm.enabled=false")

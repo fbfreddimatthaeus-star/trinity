@@ -16,7 +16,7 @@
     "warn_threshold_pct": 80
   },
   "tts": {
-    "engine": "xtts",
+    "engine": "pyttsx3",
     "language": "de",
     "speaker": "Ana Florence",
     "speaker_wav": null,
@@ -29,14 +29,31 @@
     "max_utterance_seconds": 20,
     "no_speech_timeout_seconds": 30,
     "energy_threshold": 0.02,
-    "interrupt_energy_threshold": 0.035
+    "interrupt_energy_threshold": 0.035,
+    "vad_threshold": 0.5
   },
   "wake_word": {
     "enabled": true,
-    "model": "hey_jarvis"
+    "model": "hey_jarvis",
+    "threshold": 0.5
   },
   "voice_loop": {
     "enabled": true
+  },
+  "game_mode": {
+    "enabled": true,
+    "check_interval_seconds": 30,
+    "process_list": [
+      "steam.exe",
+      "eldenring.exe",
+      "cs2.exe",
+      "valorant.exe",
+      "valorant-win64-shipping.exe",
+      "league of legends.exe",
+      "leagueclient.exe",
+      "fortniteclient-win64-shipping.exe",
+      "cyberpunk2077.exe"
+    ]
   },
   "response": {
     "two_stage_enabled": true,
