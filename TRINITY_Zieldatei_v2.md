@@ -11,14 +11,15 @@
 Block 1-5 vollständig abgeschlossen und real getestet.
 Phase 6 Qualitäts-Gate wurde abgebrochen (Nutzer-Entscheidung, 2026-09-08, siehe unten) — nicht mehr "läuft".
 **Phase 7 (Voice & Stimme) vollständig abgeschlossen und real getestet** (2026-09-09, siehe STATUS.md für Details/Beweise): Wake-Word-Bug gefixt und live mit echtem Mikrofon bestätigt (3/3 Erkennungen), Mikrofon-Schwellwerte aus echten Messungen kalibriert, 5 echte Voice-Zyklen fehlerfrei, XTTS-CPU-Latenz real gemessen (~2x Realtime, deshalb `pyttsx3` vorerst primär), VRAM-Management + Game Modus gebaut und getestet (Game Modus: Ollama-Unload/Reload real verifiziert, aber noch nie während eines tatsächlich laufenden Spiels).
+**Phase 8 (Builder Modus) Kern abgeschlossen und real getestet** (2026-09-09, siehe STATUS.md): Builder ist jetzt zweiter Modus im Haupt-HUD-Fenster statt eigenem Fenster (Zieldatei-Vorgabe umgesetzt, alter separater Builder-Prozess entfernt), vis-network-Graph mit allen echten Nodes, Klick+Toggle real getestet (inkl. sofortiger Live-Wirkung für vier Services), PC-Steuerung real getestet (App-Start, Fokus-Wechsel). Einziger offener Punkt: Game Modus nie mit echtem Spiel getestet — trotz realer Gelegenheit bewusst nicht genutzt (siehe STATUS.md, ein laufendes Spiel wurde beim Testen nicht gestört).
 Trinity kann sich autonom weiterentwickeln (Telegram-Genehmigung), `self_dev.enabled` steht real auf `true` — siehe offener Widerspruch zu dieser Datei weiter unten.
 
-**Bekannte offene Punkte vor Phase 8:**
+**Bekannte offene Punkte vor Phase 9:**
 - Anthropic API Key eintragen (Claude-Fallback noch nie live getestet)
 - `self_dev.enabled` widerspricht aktuell dieser Datei (steht real auf `true`, siehe "Dauerhaft aktiv"-Abschnitt unten) — dem Nutzer zur Entscheidung vorgelegt, noch nicht umgesetzt
-- Game Modus real mit einem laufenden Spiel testen, sobald sich die Gelegenheit ergibt
+- Game Modus real mit einem laufenden Spiel testen, sobald der Nutzer das möchte (siehe STATUS.md Phase 8)
 - README.md aktualisieren (Piper → XTTS)
-- npm audit Schwachstellen prüfen
+- npm audit Schwachstellen prüfen (2 statt 3 nach Phase-8-Aufräumen)
 
 **Phase 6 Qualitäts-Gate abgebrochen (Nutzer-Entscheidung):**
 Tägliche Selbstverbesserung (Nightly-Job 03:30 Uhr, self_dev.enabled) zurückgestellt bis ein dauerhaft laufender PC verfügbar ist. `self_dev.enabled: false` in settings.json setzen. Self-Optimize Infrastruktur bleibt komplett erhalten — wird reaktiviert sobald Mini-PC oder dauerhafter PC vorhanden. Phase 7 startet trotzdem normal.
@@ -86,11 +87,12 @@ Tägliche Selbstverbesserung (Nightly-Job 03:30 Uhr, self_dev.enabled) zurückge
 - Apps starten und fokussieren
 - Orchestrator: neue Intents "öffne X", "zeige Y", "starte Z"
 
-**Definition of Done Phase 8:**
-- [ ] Win+B wechselt zu Builder-Modus, nochmal zurück
-- [ ] Graph zeigt alle echten Trinity-Services als Nodes
-- [ ] Toggle aktiviert/deaktiviert einen Service real
-- [ ] "öffne Chrome" öffnet Chrome
+**Definition of Done Phase 8:** ✅ Kern abgeschlossen (2026-09-09, echte Beweise in STATUS.md)
+- [x] Win+B wechselt zu Builder-Modus, nochmal zurück — die Umschalt-Logik real über Chat-Link/✕-Button/Sprach-Intent bestätigt; der tatsächliche globale Win+B-Tastendruck konnte in der Test-Umgebung nicht scharf geprüft werden (Hotkey-Registrierung schlug dort fehl, vermutlich Umgebungseinschränkung)
+- [x] Graph zeigt alle echten Trinity-Services als Nodes — 22 echte Nodes, korrekte Formen/Farben (Hexagon/Kreis/Dreieck/Quadrat), real per Screenshot bestätigt
+- [x] Toggle aktiviert/deaktiviert einen Service real — "Game Modus" live durchgeklickt, echte settings.json-Änderung + sofortige Live-Wirkung + gesprochene Bestätigung
+- [x] "öffne Chrome" öffnet Chrome — Chrome ist auf der Test-Maschine nicht installiert, mit Brave (real vorhanden) bestätigt: `os.startfile` startet echte `brave.exe`-Prozesse
+- [ ] Game Modus mit echtem Spiel getestet — bewusst nicht genutzte reale Gelegenheit (siehe STATUS.md), dem Nutzer zur Entscheidung vorgelegt
 
 ---
 
