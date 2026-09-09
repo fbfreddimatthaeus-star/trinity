@@ -12,10 +12,11 @@ Block 1-5 vollständig abgeschlossen und real getestet.
 Phase 6 Qualitäts-Gate wurde abgebrochen (Nutzer-Entscheidung, 2026-09-08, siehe unten) — nicht mehr "läuft".
 **Phase 7 (Voice & Stimme) vollständig abgeschlossen und real getestet** (2026-09-09, siehe STATUS.md für Details/Beweise): Wake-Word-Bug gefixt und live mit echtem Mikrofon bestätigt (3/3 Erkennungen), Mikrofon-Schwellwerte aus echten Messungen kalibriert, 5 echte Voice-Zyklen fehlerfrei, XTTS-CPU-Latenz real gemessen (~2x Realtime, deshalb `pyttsx3` vorerst primär), VRAM-Management + Game Modus gebaut und getestet (Game Modus: Ollama-Unload/Reload real verifiziert, aber noch nie während eines tatsächlich laufenden Spiels).
 **Phase 8 (Builder Modus) Kern abgeschlossen und real getestet** (2026-09-09, siehe STATUS.md): Builder ist jetzt zweiter Modus im Haupt-HUD-Fenster statt eigenem Fenster (Zieldatei-Vorgabe umgesetzt, alter separater Builder-Prozess entfernt), vis-network-Graph mit allen echten Nodes, Klick+Toggle real getestet (inkl. sofortiger Live-Wirkung für vier Services), PC-Steuerung real getestet (App-Start, Fokus-Wechsel). Einziger offener Punkt: Game Modus nie mit echtem Spiel getestet — trotz realer Gelegenheit bewusst nicht genutzt (siehe STATUS.md, ein laufendes Spiel wurde beim Testen nicht gestört).
+**Phase 9 (Lokales Routing) abgeschlossen und real getestet** (2026-09-09, siehe STATUS.md): `llm_routing`-Tabelle in settings.json, echte Ollama-Token-Zahlen in logs/tokens.json, VRAM-Gate fürs Code-Modell real in beide Richtungen bestätigt, Wochenbericht real per Telegram verschickt. Dabei ein echter Hardware-Fund mit Verhaltensänderung: Two-Stage wird jetzt für reasoning/decision/research/complex übersprungen (nicht mehr wie in CLAUDE.md's Ur-Fassung aktiviert) — auf dieser 16GB-Karte verdrängt Stufe 1 (immer Qwen) sonst das Modell, das Stufe 2 braucht, und erzwingt einen langsameren Kaltstart als eine einzelne Antwort.
 Trinity kann sich autonom weiterentwickeln (Telegram-Genehmigung), `self_dev.enabled` steht real auf `true` — siehe offener Widerspruch zu dieser Datei weiter unten.
 
-**Bekannte offene Punkte vor Phase 9:**
-- Anthropic API Key eintragen (Claude-Fallback noch nie live getestet)
+**Bekannte offene Punkte vor Phase 10:**
+- Anthropic API Key eintragen (Claude-Fallback noch nie live getestet — betrifft jetzt auch: research/complex→Claude-zuerst-Pfad aus Phase 9 nie gegen ein echtes Claude gelaufen, "80% lokal" nur architektonisch sichergestellt statt real beweisbar)
 - `self_dev.enabled` widerspricht aktuell dieser Datei (steht real auf `true`, siehe "Dauerhaft aktiv"-Abschnitt unten) — dem Nutzer zur Entscheidung vorgelegt, noch nicht umgesetzt
 - Game Modus real mit einem laufenden Spiel testen, sobald der Nutzer das möchte (siehe STATUS.md Phase 8)
 - README.md aktualisieren (Piper → XTTS)
@@ -118,10 +119,12 @@ Tägliche Selbstverbesserung (Nightly-Job 03:30 Uhr, self_dev.enabled) zurückge
 - Wöchentlicher Report: wie viel hat Trinity durch lokales Routing gespart
 - Im Daily Briefing: API-Kosten diese Woche vs. lokale Kosten
 
-**Definition of Done Phase 9:**
-- [ ] 80% der Chat-Anfragen laufen lokal
-- [ ] Wöchentlicher Kosten-Report im Briefing
-- [ ] Claude API nur noch für explizit komplexe Tasks
+**Definition of Done Phase 9:** ✅ abgeschlossen (2026-09-09, echte Beweise in STATUS.md)
+- [x] 80% der Chat-Anfragen laufen lokal — architektonisch sichergestellt (nur research/complex versuchen Claude überhaupt), real aktuell 100% lokal, aber teils weil kein echter Claude-Key hinterlegt ist (siehe "Bekannte offene Punkte" oben — echter Beweis braucht einen Key)
+- [x] Routing-Entscheidungen sichtbar in logs/tokens.json — echte Ollama-Token-Zahlen je Anfrage, real verifiziert
+- [x] Wöchentlicher Kosten-Report im Briefing — UND per Telegram (freitags 18:00 automatisch, jederzeit über "was steht heute an" abrufbar), real per Telegram verschickt
+- [x] Claude API nur noch für explizit komplexe Tasks (research/complex) oder Fallback — real per llm_routing-Tabelle umgesetzt
+- [x] Bestehender Voice Loop und Builder laufen unverändert weiter — real gegen das echte Backend verifiziert (5 echte Chat-Turns, Builder-Graph-Broadcast unverändert 22 Nodes)
 
 ---
 

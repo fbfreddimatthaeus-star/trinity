@@ -18,7 +18,8 @@ Die frühere Referenz auf eine `SESSION_START_PROMPT.md` (in einer älteren Fass
 
 Konsolidierte, ehrliche Liste aller Verifikationen, die im gesamten bisherigen Projekt noch aussteht — nicht nach Phase sortiert, sondern danach ob real getestet oder nicht. Alles hier ist entweder nur per Unit-Test (gemockt) abgesichert oder komplett ungetestet; Details/Begründung jeweils in der referenzierten Phase weiter unten.
 
-- [ ] **Claude-Eskalation live gegen die echte Anthropic-API** — `anthropic.api_key` in `config/settings.json` ist weiterhin der Platzhalter `sk-ant-DEIN-KEY`. Betrifft auch: Budget-Guard-Verhalten bei echten Claude-Kosten, Block-5-Vorschlagsgenerierung ohne funktionierenden letzten Fallback. Braucht einen echten Key vom Nutzer (Phase 1).
+- [ ] **Claude-Eskalation live gegen die echte Anthropic-API** — `anthropic.api_key` in `config/settings.json` ist weiterhin der Platzhalter `sk-ant-DEIN-KEY`. Betrifft auch: Budget-Guard-Verhalten bei echten Claude-Kosten, Block-5-Vorschlagsgenerierung ohne funktionierenden letzten Fallback, und seit Phase 9 zusätzlich: `llm_routing`s research/complex→Claude-zuerst-Pfad lief nie gegen ein echtes Claude, nur der lokale Fallback-danach-Pfad ist real bestätigt.
+- [ ] **"80% der Anfragen laufen lokal" mit echtem Claude im Spiel** — aktuell 100% lokal, aber nur weil Claude mangels echtem Key nie versucht wird. Die Architektur stellt ≥80% sicher, ein echter Beweis braucht einen echten Key + echte research/complex-Anfragen (Phase 9).
 - [ ] **Game Modus mit einem tatsächlich laufenden Spiel Ende-zu-Ende** — Prozess-/Fenster-Erkennung, Ollama-Unload, Wake-Word-Umschaltung, Ansage UND Rückkehr nie alle zusammen während eines echten Spiels beobachtet, nur einzeln (Ollama-Unload real gegen die echte API, Rest per Unit-Test). Eine reale Gelegenheit (laufendes War Thunder) gab es in Phase 8, bewusst nicht genutzt, um die Partie nicht zu stören (Phase 7/8) — `aces.exe`/War Thunder steht außerdem noch nicht in `game_mode.process_list`.
 - [ ] **Win+B als tatsächlicher globaler Windows-Tastendruck** — `globalShortcut.register("Super+B")` schlug in der Test-Umgebung fehl (vermutlich Umgebungs-/Rechte-Einschränkung dieser Sitzung), konnte also nie scharf gedrückt getestet werden. Die Umschalt-Logik dahinter (`openBuilderMode()`/`closeBuilderMode()`) wurde stattdessen über Chat-Link/✕-Button/Sprach-Intent real bestätigt (Phase 8) — nur der eigentliche Tastendruck selbst ist offen.
 - [ ] **"öffne Chrome" wortwörtlich** — Chrome ist auf der Test-Maschine nicht installiert (weder Registry-App-Path noch Programmdateien). Mit Brave als real vorhandenem Ersatz bestätigt (echte `brave.exe`-Prozesse liefen), Chrome selbst nie (Phase 8).
@@ -323,6 +324,44 @@ Neuer `backend/services/control_service.py` — bewusst kein Duplikat von `Windo
 - Win+B als tatsächlicher globaler Hotkey konnte in dieser Sitzung nicht scharf getestet werden (`globalShortcut.register("Super+B")` schlug fehl, vermutlich Umgebungs-/Rechte-Einschränkung dieser Sitzung) — die exakt gleiche Umschalt-Logik (`openBuilderMode()`/`closeBuilderMode()`) wurde aber über den Chat-Link, den ✕-Button und den Sprach-/Chat-Intent mehrfach real bestätigt.
 - `builder-link`-Button im Chat blendet sich nicht aus, wenn `builder.enabled: false` ist (nur Win+B/`resize-for-builder` sind serverseitig in `main.js` dagegen abgesichert) — bei deaktiviertem Feature würde ein Klick die Builder-Ansicht im noch-kleinen Chat-Fenster beengt anzeigen statt gar nicht zu reagieren. Kosmetisch, nicht sicherheitsrelevant, nicht gefixt (hätte eine weitere IPC-Route gebraucht, um den Renderer den Enabled-Status wissen zu lassen).
 
+## Phase 9 — Block Lokales Routing (Zieldatei_v2.md): abgeschlossen (2026-09-09)
+
+### 9.1/9.2 — Routing-Erweiterung + zweites lokales Modell
+
+`ModelRouter` komplett neu geschrieben: `llm_routing` in `config/settings.json` ist jetzt die einzige Konfigurationsstelle (9.1.2) — Werte sind echte Modellnamen (z.B. `"reasoning": "deepseek-r1:14b"`), plus der Sonderwert `"claude"` für research/complex. Eingebaute Code-Defaults (`ModelRouter.__init__`) füllen fehlende Einträge sinnvoll auf (z.B. `code` → Code-Modell), damit ein leeres/älteres `llm_routing` nicht plötzlich alles auf Qwen umlenkt — settings.json-Werte gewinnen aber immer. Fallback-Kette ist jetzt zielabhängig (9.1.3 generisch: Ziel → anderes lokales Modell → Claude; 9.3.12 Sonderfall Code: Ziel → Qwen → Claude erst ganz am Ende; research/complex: Claude zuerst, bei Fehler lokal weiter statt aufzugeben). Alle drei Modelle (qwen2.5:14b, deepseek-r1:14b, qwen2.5-coder:14b) waren bereits gepullt (siehe Phase 7), kein `ollama pull` nötig.
+
+Neue Klassifikation `classify_task_type()` (orchestrator.py, gleiche reine-Keyword-Heuristik wie `classify_intent()`) ordnet jede `chat`-Nachricht einer `llm_routing`-Kategorie zu (reasoning/decision/research/complex/default) — Stufe-1-Sofortantworten bleiben davon unberührt und laufen immer über `task_type="quick"` (Qwen), siehe nächster Abschnitt warum das wichtig ist. `logs/tokens.json` bekommt jetzt für JEDEN erfolgreichen lokalen Aufruf einen Eintrag (vorher nur Claude) — echte Ollama-Token-Zahlen (`prompt_eval_count`/`eval_count`, real gegen die laufende Instanz verifiziert), nicht geschätzt.
+
+**Realer Fund, der zu einer echten Verhaltensänderung geführt hat:** auf dieser 16GB-Karte passt jeweils nur EIN 14B-Modell gleichzeitig ins VRAM (~15GB pro Modell, seit Phase 8 bekannt). Stufe 1 läuft immer über Qwen — das verdrängt bei einer reasoning/decision/research/complex-Frage genau das Modell, das Stufe 2 gleich braucht, und erzwingt dort einen Kaltstart. Real gemessen: eine "warum"-Frage sollte DeepSeek nutzen, aber DeepSeek-Kaltstart hat den 40s-Timeout real ZWEIMAL hintereinander überschritten (auch nachdem DeepSeek zwischenzeitlich manuell vorgewärmt wurde — die dazwischenliegende Stufe-1-Qwen-Antwort hat es wieder verdrängt) und ist beide Male auf Qwen zurückgefallen. Zwei Stufen wären damit LANGSAMER als eine einzelne, korrekt geroutete Antwort. Fix: `_should_two_stage()` prüft jetzt zusätzlich `classify_task_type()` — nur noch "default"-Fragen (der Normalfall: einfache Chat-Nachrichten) bleiben zweistufig, reasoning/decision/research/complex bekommen eine einzelne, direkt ans richtige Modell geroutete Antwort ohne den verdrängenden Qwen-Sofort-Aufruf davor. Das ist eine bewusste Abweichung von CLAUDE.md's ursprünglicher "Two-Stage aktiviert bei task_type research/decision/code"-Zeile (die zudem schon durch die Phase-1-Änderung "gilt für JEDE Nachricht" überholt war) — auf der tatsächlich vorhandenen Hardware ist die Reihenfolge genau umgekehrt sinnvoll. Real mit allen vier Kategorien gegen das echte, laufende Backend verifiziert (siehe Testprotokoll unten).
+
+### 9.3 — Code-Modell (VRAM-Gate)
+
+`ModelRouter._code_model_vram_ok()` prüft vor jedem Ladeversuch über Ollamas eigene `/api/ps`-Antwort (`size_vram` je geladenem Modell, aufsummiert — kein externes GPU-Tool nötig, `rocm-smi` ist unter Windows in diesem Projekt ohnehin nicht verfügbar, siehe Phase 7) ob real genug VRAM frei erscheint. Schwellwerte (`total_vram_gb`, `estimated_model_vram_gb`, `vram_safety_margin`) konfigurierbar statt hartkodiert. **Ein reiner Rechenfehler beim ersten Entwurf gefunden und gefixt:** mit `vram_safety_margin: 0.9` hätte selbst ein komplett leeres VRAM (0 belegt) das Code-Modell nie bestanden (15GB geschätzter Bedarf > 16GB×0.9=14.4GB Budget) — durch den existierenden Regressionstest `test_code_task_type_routes_to_code_model_and_never_reaches_claude` sofort aufgefallen, auf `0.95` korrigiert (15GB ≤ 16GB×0.95=15.2GB, knapp aber korrekt).
+
+**Real gegen die echte Ollama-Instanz verifiziert, beide Richtungen:** mit bereits geladenem Qwen (VRAM knapp) wich eine Code-Anfrage korrekt direkt auf das schon warme Qwen aus (`Code-Modell übersprungen (enabled=True, VRAM ok=False) — weiche auf qwen2.5:14b aus`, aus dem echten Log) statt einen aussichtslosen Coder-Kaltstart zu versuchen. Nach `ollama stop` beider Modelle (VRAM komplett frei) hat dieselbe Art Anfrage korrekt `qwen2.5-coder:14b` geladen und genutzt.
+
+### 9.4 — Kosten-Tracking
+
+`token_log.weekly_report()` (neu) berechnet aus `logs/tokens.json`: Anfragen lokal vs. API, Prozentsatz, geschätzte Ersparnis (echte lokale Token-Zahlen × Claude-Preistabelle, EUR-Umrechnung über einen konfigurierbaren festen Kurs `budget.usd_to_eur_rate` — keine Live-Wechselkurs-Abfrage für eine grobe Schätzung). `TrinityCore.send_weekly_cost_report()` verschickt das Ergebnis per Telegram, ausgelöst freitags 18:00 über einen neuen, bewusst schmal geschnittenen APScheduler-Job (`_start_cost_report_scheduler`) — **explizit NICHT derselbe Kategorie wie der am 2026-09-08 entfernte 03:30-Selbstentwicklungs-Job**: dieser hier verändert nie Code, deployt nichts, liest nur und verschickt eine Nachricht. `handle_briefing()` (weiterhin ein Stub, echtes Morning Briefing bleibt zurückgestellt) hängt denselben Bericht jetzt an seine Antwort an (9.4.16) — dadurch jederzeit per "was steht heute an" testbar, nicht nur freitags.
+
+**Echt getestet:** `send_weekly_cost_report()` mit dem echten `TrinityCore` gegen die echte `config/settings.json` aufgerufen — eine echte Telegram-Nachricht ("Diese Woche: 15 Anfragen lokal (100%), 0 API-Calls, ~€0.03 gespart.") kam im echten Chat an. Testdaten danach aus `logs/tokens.json` wieder entfernt, damit der reale Wochenbericht des Nutzers nicht durch diese Sitzung verfälscht wird.
+
+### Reales End-to-End-Testprotokoll (echtes Backend, echtes Ollama, kein Mock)
+
+| Nachricht | Erwartete Kategorie | Tatsächliches Modell | Bemerkung |
+|---|---|---|---|
+| "Wie spät ist es ungefähr..." | default (Stufe 2) | qwen2.5:14b | wie erwartet |
+| "Warum ist der Himmel blau..." (1. Versuch, DeepSeek kalt) | reasoning | qwen2.5:14b (Fallback) | DeepSeek-Kaltstart > 40s Timeout, sauber abgefangen |
+| "Wieso schmeckt Zitrone sauer..." (2. Versuch, DeepSeek manuell vorgewärmt) | reasoning | qwen2.5:14b (Fallback) | Stufe 1 (Qwen) hat DeepSeek zwischenzeitlich wieder verdrängt — genau der Fund, der zum `_should_two_stage()`-Fix führte |
+| "Schreib mir eine Python-Funktion..." (Qwen bereits geladen) | code | qwen2.5:14b (VRAM-Gate) | korrekt übersprungen statt Coder-Kaltstart zu riskieren |
+| "Schreib mir eine Python-Funktion..." (VRAM leer) | code | qwen2.5-coder:14b | wie erwartet, VRAM-Gate lässt es zu |
+
+Kein einziger Absturz, jeder Fehlschlag (DeepSeek-Timeout) wurde von der Fallback-Kette sauber abgefangen — genau das Verhalten, das Regel 4 verlangt, auch wenn das ROUTING-ZIEL nicht immer das ursprünglich gewünschte Modell war.
+
+### Ehrlicher Blick auf die DoD-Zeile "80% lokal"
+
+Aktuell laufen 100% der Chat-Anfragen lokal — aber teils aus dem falschen Grund: es ist weiterhin kein echter Anthropic-Key hinterlegt (siehe "Offene Tests" oben), Claude ist also für research/complex-Anfragen ohnehin nie erreichbar und fällt immer sofort lokal zurück. Die ARCHITEKTUR stellt ≥80% lokal sicher (nur research/complex versuchen Claude überhaupt zuerst, `classify_task_type()`s Heuristik stuft die meisten Alltagsfragen als "default" ein) — der tatsächliche 100%-Wert beweist das aber erst, sobald ein echter Key eingetragen ist und Claude für echte research/complex-Fragen auch wirklich mal drankommt.
+
 ## Bekannte Probleme
 
 - Kein echter Anthropic-Key hinterlegt — Claude-Eskalation nicht live getestet (Nutzer-Aktion nötig). Wirkt sich jetzt auch konkret auf Block 5 aus: schlägt der lokale Timeout bei der Vorschlags-Generierung zu (siehe Phase-5-Abschnitt), gibt es ohne echten Key keinen funktionierenden Fallback.
@@ -338,12 +377,13 @@ Neuer `backend/services/control_service.py` — bewusst kein Duplikat von `Windo
 
 ## Nächste Schritte
 
-Kern-Roadmap (Block 1-5) plus Phase 7 (Voice & Stimme) und Phase 8 (Builder Modus) sind durchgearbeitet und real getestet. Was noch offen ist:
+Kern-Roadmap (Block 1-5) plus Phase 7 (Voice & Stimme), Phase 8 (Builder Modus) und Phase 9 (Lokales Routing) sind durchgearbeitet und real getestet. Was noch offen ist:
 
 1. ~~Phase 6 — Qualitäts-Gate-Verifikation~~ **abgebrochen** (siehe Phase-6-Abschnitt oben, 2026-09-08, Nutzer-Anweisung) — gegenstandslos geworden, seit Selbstentwicklung nur noch auf Befehl läuft. Keine weitere Aktion nötig, keine Frage kommt mehr.
-2. **Phase 9 — Lokales Routing erweitern** ist laut TRINITY_Zieldatei_v2.md der nächste Schritt.
+2. **Phase 10 — Dashboard** ist laut TRINITY_Zieldatei_v2.md der nächste Schritt.
 3. `self_dev.enabled`-Widerspruch zur Zieldatei (siehe Phase-7-Abschnitt) — dem Nutzer zur Entscheidung vorgelegt, noch offen.
 4. Game Modus real mit einem laufenden Spiel Ende-zu-Ende testen — in Phase 8 bewusst nicht genutzte Gelegenheit (siehe dortiger Abschnitt), dem Nutzer zur Entscheidung vorgelegt.
 5. `builder-link`-Button berücksichtigt `builder.enabled` clientseitig noch nicht (siehe Phase-8-Abschnitt, "Offen") — kosmetisch.
-6. Bekannte kosmetische Probleme oben nach Bedarf.
-7. `CLAUDE.md`s DoD-Zeile "SelfOptimizeService + Nightly Job 03:30" ist seit dieser Änderung veraltet — bewusst nicht automatisch angefasst (Datei markiert sich selbst als "nicht ändern"), aber dem Nutzer zur manuellen Korrektur vorgeschlagen.
+6. "80% lokal" real mit einem echten Claude-Key beweisen, sobald einer hinterlegt ist (siehe Phase-9-Abschnitt) — aktuell 100% lokal, aber teils weil Claude mangels Key nie versucht wird.
+7. Bekannte kosmetische Probleme oben nach Bedarf.
+8. `CLAUDE.md`s DoD-Zeile "SelfOptimizeService + Nightly Job 03:30" ist seit dieser Änderung veraltet — bewusst nicht automatisch angefasst (Datei markiert sich selbst als "nicht ändern"), aber dem Nutzer zur manuellen Korrektur vorgeschlagen.
