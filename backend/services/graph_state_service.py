@@ -106,13 +106,33 @@ class GraphStateService:
             config=[["Routing", "lokal zuerst, Claude als Eskalation"]],
             connections=["model_router", "memory_service", "tts_service", "windows_agent"])
 
+        # Phase 8 (Zieldatei Block 8, KERN "Graph zeigt alle echten
+        # Services") — vorher unsichtbar im Graphen, obwohl real existierende
+        # Agenten/Services mit eigenem settings.json-Schalter. state spiegelt
+        # direkt den .enabled-Wert der laufenden Instanz (kein extra
+        # Erreichbarkeits-Check nötig, das IST hier der ganze Status).
+        add("proactive_agent", "AGENTEN", "agent", "ProactiveAgent",
+            "active" if core.proactive_agent.enabled else "idle",
+            "proaktive Meldungen", connections=["orchestrator"])
+
+        add("self_dev", "AGENTEN", "agent", "Selbstentwicklung",
+            "active" if core.self_dev.enabled else "idle",
+            "auf Befehl (kein Nightly-Job)", connections=["orchestrator", "budget_guard"])
+
         # --- SERVICES --------------------------------------------------------
         claude_ok = _safe(lambda: core.llm.configured, False)
         add("llm_service", "SERVICES", "service", "LLMService (Claude)",
             "active" if claude_ok else "idle", "cloud", connections=["model_router"])
 
         local_enabled = core.local.enabled
-        local_ok = _safe(core.local.is_reachable, False) if local_enabled else None
+        # EIN /api/tags-Call für Erreichbarkeit UND gepullte Modelle (siehe
+        # _fetch_ollama_tags()-Docstring weiter unten) statt zwei getrennter
+        # Requests — auf dieser Maschine real ~2,2s JEDER Aufruf gemessen,
+        # zusammen fast 4,5s zusätzliche Latenz bei jedem Snapshot (Phase 8:
+        # ein Toggle-Klick im Builder soll zeitnah sichtbar werden, nicht
+        # erst nach ~4s spürbar verzögert).
+        tags_response = _safe(lambda: self._fetch_ollama_tags(local_enabled), None)
+        local_ok = (tags_response is not None) if local_enabled else None
         add("local_llm_service", "SERVICES", "service", "LocalLLMService (Ollama)",
             _state(local_enabled, local_ok), "lokal" if local_enabled else "deaktiviert",
             connections=["model_router"])
@@ -134,8 +154,20 @@ class GraphStateService:
         add("wake_word_service", "SERVICES", "service", "WakeWordService",
             "active" if ww_enabled else "idle", "openWakeWord")
 
+        add("voice_loop", "SERVICES", "service", "Voice Loop",
+            "active" if core.voice_loop_enabled else "idle",
+            "listening→thinking→speaking", connections=["stt_service", "tts_service"])
+
+        add("game_mode", "SERVICES", "service", "Game Modus",
+            "active" if core.game_mode.enabled else "idle",
+            f"{len(core.game_mode.process_list)} bekannte Prozesse",
+            connections=["local_llm_service", "wake_word_service"])
+
         add("windows_agent", "SERVICES", "service", "WindowsAgentService", "active",
             "App-/Fenstersteuerung", connections=["orchestrator"])
+
+        add("control_service", "SERVICES", "service", "ControlService", "active",
+            "App-Start/Fokus/Datei/URL", connections=["orchestrator", "windows_agent"])
 
         tg_configured = _safe(lambda: core.telegram.configured, False)
         add("telegram_service", "SERVICES", "service", "TelegramService",
@@ -156,7 +188,10 @@ class GraphStateService:
             "Markdown/Dateisystem, kein MCP-Protokoll", connections=["memory_vault", "orchestrator"])
 
         # --- MODELLE -------------------------------------------------------
-        pulled_models = _safe(lambda: self._ollama_pulled_models(local_enabled), None)
+        pulled_models = (
+            {m.get("name", "") for m in tags_response.get("models", [])}
+            if tags_response is not None else None
+        )
 
         def model_state(name: str) -> str:
             if not local_enabled:
@@ -187,7 +222,14 @@ class GraphStateService:
 
         return nodes
 
-    def _ollama_pulled_models(self, local_enabled: bool) -> Optional[set]:
+    def _fetch_ollama_tags(self, local_enabled: bool) -> Optional[dict]:
+        """Ein gemeinsamer /api/tags-Call, wiederverwendet für sowohl den
+        Erreichbarkeits-Check (local_ok) als auch die Liste gepullter
+        Modelle (pulled_models) — vorher zwei separate Requests an denselben
+        Endpunkt (is_reachable() + die frühere _ollama_pulled_models()
+        einzeln). None bei jedem Fehler (Regel 4) — beide Aufrufer
+        behandeln das bereits als "nicht erreichbar/unbekannt", kein
+        Verhaltensunterschied zu vorher, nur einmal statt zweimal gefragt."""
         if not local_enabled:
             return None
         import requests
@@ -196,7 +238,7 @@ class GraphStateService:
             resp = requests.get(f"{self.core.local.base_url}/api/tags", timeout=3)
             if resp.status_code != 200:
                 return None
-            return {m.get("name", "") for m in resp.json().get("models", [])}
+            return resp.json()
         except requests.RequestException:
             return None
 
@@ -225,6 +267,13 @@ class GraphStateService:
         ("memory_service", "memory_vault"),
         ("telegram_service", "orchestrator"),
         ("self_optimize", "budget_guard"),
+        # Phase 8 — vorher unsichtbare, aber real existierende Nodes (siehe
+        # _nodes() oben) mit dem Rest des Graphen verbunden.
+        ("orchestrator", "proactive_agent"), ("orchestrator", "self_dev"),
+        ("self_dev", "budget_guard"),
+        ("voice_loop", "stt_service"), ("voice_loop", "tts_service"),
+        ("game_mode", "local_llm_service"), ("game_mode", "wake_word_service"),
+        ("orchestrator", "control_service"), ("control_service", "windows_agent"),
     ]
 
     def _edges(self, nodes: list) -> list:

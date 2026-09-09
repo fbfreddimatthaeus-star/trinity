@@ -170,3 +170,61 @@ def test_conversation_loop_thread_pauses_and_resumes_around_game_mode():
         # Testprozesses, ruft danach keine (durch Testende ungültigen)
         # Mocks/Instanzattribute mehr auf.
         core._game_mode_active.set()
+
+
+# ----------------------------------------------------------------------
+# _wake_graph_loop() / toggle_node-Handling — Phase 8.3. Realer Bug (siehe
+# STATUS.md): asyncio.Event.set() ist NICHT thread-safe, wenn (wie in
+# _handle_toggle_node) aus einem Hintergrund-Thread statt dem Event-Loop-
+# Thread selbst aufgerufen — ohne call_soon_threadsafe() kam der frische
+# Graph-Snapshot real beobachtet trotzdem an, aber erst nach dem regulären
+# 5s-Timeout statt sofort.
+# ----------------------------------------------------------------------
+def test_wake_graph_loop_uses_call_soon_threadsafe():
+    core = make_core()
+    fake_loop = MagicMock()
+    core._event_loop = fake_loop
+
+    core._wake_graph_loop()
+
+    fake_loop.call_soon_threadsafe.assert_called_once_with(core._graph_wake.set)
+
+
+def test_wake_graph_loop_noop_without_event_loop():
+    core = make_core()
+    core._event_loop = None
+    core._wake_graph_loop()  # darf nicht crashen (Regel 4)
+
+
+def test_handle_toggle_node_wakes_graph_loop_before_speaking():
+    """Reihenfolge ist wichtig (siehe main.py-Kommentar): der Graph-Refresh
+    muss VOR dem (blockierenden) Sprechen ausgelöst werden, sonst zeigt das
+    Detail-Panel den neuen Status erst nach der TTS-Dauer an."""
+    core = make_core()
+    core.builder_service.toggle_node = MagicMock(return_value={"ok": True, "message": "Game Modus deaktiviert."})
+    core.broadcast = MagicMock()
+    call_order = []
+    core._wake_graph_loop = MagicMock(side_effect=lambda: call_order.append("wake"))
+    core._speak_with_interrupt = MagicMock(side_effect=lambda _msg: call_order.append("speak"))
+
+    core._handle_toggle_node("game_mode")
+
+    assert call_order == ["wake", "speak"]
+
+
+def test_handle_toggle_node_does_not_wake_or_speak_on_failure():
+    core = make_core()
+    core.builder_service.toggle_node = MagicMock(return_value={"ok": False, "message": "Diesen Service kann ich nicht umschalten."})
+    core.broadcast = MagicMock()
+    core._wake_graph_loop = MagicMock()
+    core._speak_with_interrupt = MagicMock()
+
+    core._handle_toggle_node("does_not_exist")
+
+    core._wake_graph_loop.assert_not_called()
+    core._speak_with_interrupt.assert_not_called()
+    # broadcast() wird auch für den abschließenden state-Wechsel aufgerufen
+    # (_set_state) — hier zählt nur, dass die Fehlermeldung mit dabei war.
+    core.broadcast.assert_any_call(
+        {"type": "message", "role": "trinity", "text": "Diesen Service kann ich nicht umschalten."}
+    )

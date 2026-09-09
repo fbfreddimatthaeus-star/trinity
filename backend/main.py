@@ -18,9 +18,11 @@ from backend.agents.orchestrator import Orchestrator, classify_intent
 from backend.agents.self_dev_orchestrator import SelfDevOrchestrator
 from backend.services import self_optimize
 from backend.services.budget_guard import BudgetGuard
+from backend.services.builder_service import BuilderService
 from backend.services.code_gen_service import CodeGenService
 from backend.services.config import get as cfg_get
 from backend.services.config import load_settings
+from backend.services.control_service import ControlService
 from backend.services.game_mode_service import GameModeService
 from backend.services.git_workspace_service import GitWorkspaceService
 from backend.services.graph_state_service import GraphStateService
@@ -86,7 +88,12 @@ class TrinityCore:
         self.stt = STTService(settings)
         self.memory = MemoryService(settings)
         self.windows_agent = WindowsAgentService()
-        self.orchestrator = Orchestrator(self.router, self.memory, self.windows_agent)
+        # Zieldatei 8.4 (GATE) — App-Start/Fenster-Fokus/Datei-/URL-öffnen
+        # für den `windows`-Intent, siehe control_service.py Moduldoc dafür
+        # warum das eine dünne Ergänzung um WindowsAgentService ist statt
+        # einer zweiten, parallelen Implementierung.
+        self.control_service = ControlService(self.windows_agent)
+        self.orchestrator = Orchestrator(self.router, self.memory, self.windows_agent, self.control_service)
         self.proactive_agent = ProactiveAgent(settings, self.budget_guard, memory_service=self.memory)
 
         # Selbstentwicklung (Zieldatei Block 5) — self_dev.enabled=false
@@ -113,10 +120,13 @@ class TrinityCore:
         self.game_mode = GameModeService(settings)
         self._game_mode_active = threading.Event()
 
-        # TrinityOS Builder (electron/trinity-builder.js) — 3D-Service-Graph,
-        # siehe _graph_state_loop weiter unten. graph_state_active/
-        # _graph_wake steuern den Broadcast-Zyklus (12s aktiv/60s idle).
+        # TrinityOS Builder — zweiter Modus im Haupt-HUD-Fenster (Zieldatei
+        # Block 8, KERN; kein eigenes Electron-Fenster mehr, siehe
+        # electron/renderer/app.js), Node-Graph via vis-network. Siehe
+        # _graph_state_loop weiter unten. graph_state_active/_graph_wake
+        # steuern den Broadcast-Zyklus (5s aktiv/60s idle, Zieldatei 8.3.12).
         self.graph_state = GraphStateService(self)
+        self.builder_service = BuilderService(self)
         self.graph_state_active = False
         self._graph_wake = asyncio.Event()
 
@@ -163,6 +173,25 @@ class TrinityCore:
             asyncio.run_coroutine_threadsafe(self._broadcast_async(message), self._event_loop)
         except RuntimeError as exc:
             logger.debug("Broadcast übersprungen (Event-Loop nicht bereit): %s", exc)
+
+    def _wake_graph_loop(self) -> None:
+        """Thread-sicherer Weckruf für _graph_state_loop. asyncio.Event.set()
+        ist NICHT thread-safe, wenn — wie bei _handle_toggle_node() — aus
+        einem Hintergrund-Thread statt dem Event-Loop-Thread selbst
+        aufgerufen (real beobachtet: ohne call_soon_threadsafe() kam der
+        frische Snapshot trotzdem an, aber erst nach dem regulären
+        5s-Timeout statt sofort — der direkte .set()-Aufruf über Thread-
+        Grenzen hinweg wird vom Event Loop einfach nicht zuverlässig
+        bemerkt). Über call_soon_threadsafe() auch vom Event-Loop-Thread
+        selbst aus gefahrlos aufrufbar (siehe handle_ws_message
+        'builder_mode'), deshalb hier einheitlich statt an zwei Stellen
+        unterschiedlich zu handhaben."""
+        if self._event_loop is None:
+            return
+        try:
+            self._event_loop.call_soon_threadsafe(self._graph_wake.set)
+        except RuntimeError as exc:
+            logger.debug("Graph-Wake übersprungen (Event-Loop nicht bereit): %s", exc)
 
     # ------------------------------------------------------------------
     # State-Maschine
@@ -327,12 +356,12 @@ class TrinityCore:
 
     def _handle_orchestrated_intent(self, text: str, intent: str) -> dict:
         """
-        Gibt IMMER {'chat': str, 'speech': str} zurück. Die meisten Handler
-        geben nur einen einzelnen String zurück (chat == speech, die Antwort
-        ist ohnehin schon kurz/sprechbar) — nur `handle_code()` liefert
-        bewusst zwei unterschiedliche Texte (siehe dortige Docstring: Code
-        soll im Chat stehen, aber nicht Zeichen für Zeichen vorgelesen
-        werden).
+        Gibt IMMER mindestens {'chat': str, 'speech': str} zurück, plus
+        optionale Zusatzfelder einzelner Handler (aktuell nur `handle_builder`
+        -> 'action': 'open'|'close', siehe process_turn()). Die meisten
+        Handler geben nur einen einzelnen String zurück (chat == speech, die
+        Antwort ist ohnehin schon kurz/sprechbar) — `handle_code()`/
+        `handle_builder()` liefern bewusst ein dict (siehe deren Docstrings).
         """
         handler = {
             "remember": self.orchestrator.handle_remember,
@@ -354,8 +383,12 @@ class TrinityCore:
                 text_reply = "Dabei ist etwas schiefgegangen."
 
         if isinstance(text_reply, dict):
-            return {"chat": text_reply.get("chat", ""), "speech": text_reply.get("speech", "")}
-        return {"chat": text_reply, "speech": text_reply}
+            return {
+                "chat": text_reply.get("chat", ""),
+                "speech": text_reply.get("speech", ""),
+                "action": text_reply.get("action"),
+            }
+        return {"chat": text_reply, "speech": text_reply, "action": None}
 
     def process_turn(self, text: str) -> dict:
         """
@@ -398,11 +431,11 @@ class TrinityCore:
             self.memory.log_message("trinity", chat_reply)
             self.broadcast({"type": "message", "role": "trinity", "text": chat_reply})
             if intent == "builder":
-                # Zieldatei Block 4 (GATE) "Builder aus Chat aufrufbar" — der
-                # Orchestrator kennt Electron nicht, dieser Broadcast öffnet
-                # das Fenster tatsächlich (app.js reagiert genau wie beim
-                # bestehenden "3D Builder"-Button, siehe electron/main.js).
-                self.broadcast({"type": "open_builder"})
+                # Zieldatei Block 8 (KERN) "öffne/schließe Builder" — der
+                # Orchestrator kennt Electron nicht, dieser Broadcast schaltet
+                # den zweiten Modus im Haupt-HUD tatsächlich um (app.js).
+                event = "close_builder" if outcome.get("action") == "close" else "open_builder"
+                self.broadcast({"type": event})
             if intent == "self_dev":
                 # Kein automatischer 03:30-Job mehr (Nutzer-Anweisung
                 # 2026-09-08) — dies ist jetzt der einzige Weg (neben dem
@@ -569,12 +602,30 @@ class TrinityCore:
                     target=lambda: self._handle_text_turn(text), daemon=True
                 ).start()
         elif msg_type == "builder_mode":
-            # TrinityOS Builder (electron/trinity-builder.js) meldet sich beim
-            # Öffnen an -> schneller 12s-Broadcast-Zyklus statt 60s, siehe
-            # _graph_state_loop. Weckt die Loop sofort für einen frischen
-            # Snapshot statt bis zu 60s zu warten.
+            # TrinityOS Builder — Haupt-HUD meldet sich beim Öffnen/Schließen
+            # des zweiten Modus an -> schneller 5s-Broadcast-Zyklus statt
+            # 60s, siehe _graph_state_loop (Zieldatei 8.3.12). Weckt die Loop
+            # sofort für einen frischen Snapshot statt bis zu 60s zu warten.
             self.graph_state_active = bool(data.get("active"))
-            self._graph_wake.set()
+            self._wake_graph_loop()
+        elif msg_type == "toggle_node":
+            # Zieldatei 8.2.9/8.3.11 — Klick auf den Toggle im Detail-Panel.
+            # Nicht-blockierend (spricht die Bestätigung), siehe
+            # _handle_toggle_node().
+            node_id = data.get("node_id", "")
+            if node_id:
+                threading.Thread(target=self._handle_toggle_node, args=(node_id,), daemon=True).start()
+        elif msg_type == "save_node_position":
+            # Zieldatei 8.2.8/8.2.10 — Drag&Drop-Positionen persistent
+            # speichern. Rein lokales Dateischreiben, blockiert den WS-
+            # Handler nur kurz — kein eigener Thread nötig, aber Fehler
+            # dürfen den Server nie mitreißen (Regel 4).
+            positions = data.get("positions")
+            if isinstance(positions, dict) and positions:
+                try:
+                    self.builder_service.save_graph(positions)
+                except Exception as exc:  # noqa: BLE001
+                    logger.warning("Node-Positionen konnten nicht gespeichert werden: %s", exc)
         elif msg_type == "trigger_self_dev":
             # Manueller Auslöser für Block 5 (Nutzer-Anweisung 2026-09-07,
             # "Selbstentwicklung scharf schalten"). Seit 2026-09-08 (Nutzer-
@@ -587,6 +638,21 @@ class TrinityCore:
     def _handle_text_turn(self, text: str) -> None:
         self._set_state("thinking")
         self.process_turn(text)
+        self._set_state("idle" if not self._loop_running else "listening")
+
+    def _handle_toggle_node(self, node_id: str) -> None:
+        """Zieldatei 8.3.11 "sendet Bestätigung per WebSocket" — hier zusätzlich
+        auch gesprochen (Trinity soll den Toggle hörbar bestätigen, nicht nur
+        still im Chat anzeigen), analog zu einem normalen Text-Turn."""
+        result = self.builder_service.toggle_node(node_id)
+        message = result.get("message", "Das hat nicht funktioniert.")
+        self.broadcast({"type": "message", "role": "trinity", "text": message})
+        if result.get("ok"):
+            # Graph-Refresh VOR dem Sprechen auslösen — _speak_with_interrupt()
+            # blockiert für die Dauer der Sprachausgabe, das Detail-Panel soll
+            # den neuen Status aber sofort zeigen, nicht erst danach.
+            self._wake_graph_loop()
+            self._speak_with_interrupt(message)
         self._set_state("idle" if not self._loop_running else "listening")
 
     def trigger_self_dev_cycle(self) -> None:
@@ -646,29 +712,24 @@ async def _service_status_loop(core: TrinityCore) -> None:
 
 
 async def _graph_state_loop(core: TrinityCore) -> None:
-    """Periodischer graph_state-Broadcast fürs TrinityOS Builder-Fenster
-    (electron/trinity-builder.js, siehe CLAUDE.md-Erweiterung "Builder-Modus").
-    12s-Zyklus solange das Builder-Fenster offen ist (meldet sich per WS
-    `type:'builder_mode'`), sonst 60s — Snapshot kostet einen Ollama-Request,
-    soll bei geschlossenem Fenster nicht unnötig oft laufen. Rein additiv,
+    """Periodischer graph_state-Broadcast für den TrinityOS-Builder-Modus im
+    Haupt-HUD-Fenster (Zieldatei Block 8.3.12: "alle 5s wenn Builder offen").
+    5s-Zyklus solange der Builder-Modus offen ist (meldet sich per WS
+    `type:'builder_mode'`), sonst 60s — ein Snapshot kostet u.a. einen
+    Ollama-Request, soll bei geschlossenem Builder nicht unnötig oft laufen.
+    Nutzt BuilderService.get_graph() statt GraphStateService.snapshot()
+    direkt, damit gespeicherte Node-Positionen + enabled/toggleable-Flags
+    (siehe builder_service.py) im selben Broadcast mitkommen. Rein additiv,
     Regel 4: ein fehlgeschlagener Snapshot überspringt nur diesen Durchlauf."""
     loop = asyncio.get_running_loop()
     while True:
         try:
-            snapshot = await loop.run_in_executor(None, core.graph_state.snapshot)
+            snapshot = await loop.run_in_executor(None, core.builder_service.get_graph)
             core.broadcast(snapshot)
         except Exception as exc:  # noqa: BLE001
             logger.debug("graph_state-Broadcast übersprungen: %s", exc)
         try:
-            # Memory-Graph (Zieldatei Block 4, GATE) im selben Zyklus
-            # mitgeschickt — das Frontend entscheidet per Toggle, welchen
-            # der beiden Graphen es gerade rendert (siehe builder.js).
-            vault_snapshot = await loop.run_in_executor(None, core.graph_state.vault_snapshot)
-            core.broadcast(vault_snapshot)
-        except Exception as exc:  # noqa: BLE001
-            logger.debug("vault_graph-Broadcast übersprungen: %s", exc)
-        try:
-            await asyncio.wait_for(core._graph_wake.wait(), timeout=12 if core.graph_state_active else 60)
+            await asyncio.wait_for(core._graph_wake.wait(), timeout=5 if core.graph_state_active else 60)
         except asyncio.TimeoutError:
             pass
         core._graph_wake.clear()
@@ -678,14 +739,16 @@ async def _game_mode_loop(core: TrinityCore) -> None:
     """Phase 7.3.9 — alle game_mode.check_interval_seconds (Standard 30s)
     prüfen, ob ein bekanntes Spiel im Vordergrund läuft (siehe
     GameModeService.check()), und bei einem Wechsel _enter_game_mode()/
-    _exit_game_mode() auslösen. game_mode.enabled=false -> Loop kehrt sofort
-    zurück, kein Hintergrund-Task nötig (Regel 9). Rein additiv, Regel 4:
-    ein fehlgeschlagener Check überspringt nur diesen Durchlauf."""
-    if not core.game_mode.enabled:
-        logger.info("game_mode.enabled=false — kein Prozess-Monitoring")
-        return
+    _exit_game_mode() auslösen. `enabled` wird JEDE Iteration frisch geprüft
+    (nicht nur einmal vor der Schleife) — Phase 8 kann den Schalter über den
+    Builder live umschalten (siehe builder_service.py _apply_live()), das
+    muss ohne Neustart wirken. Rein additiv, Regel 4: ein fehlgeschlagener
+    Check überspringt nur diesen Durchlauf."""
     loop = asyncio.get_running_loop()
     while True:
+        if not core.game_mode.enabled:
+            await asyncio.sleep(5)  # kurz warten, dann erneut prüfen (live togglebar)
+            continue
         try:
             process_name = await loop.run_in_executor(None, core.game_mode.check)
             if process_name and not core._game_mode_active.is_set():

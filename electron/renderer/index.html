@@ -2,6 +2,12 @@
 <html lang="de">
 <head>
 <meta charset="UTF-8" />
+<!-- Zieldatei Block 8.2.5: vis-network via CDN (kein npm-Install nötig).
+     CSP erlaubt genau diesen einen externen Skript-Host, sonst 'self' —
+     dieselbe Sicherheitsdisziplin wie shell.html/display.html (siehe deren
+     CSP-Kommentare), nur mit einer bewusst benannten, engen Ausnahme statt
+     default-src 'none'. Version gepinnt (9.1.9), kein "@9"/"latest". -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://cdn.jsdelivr.net; style-src 'self' 'unsafe-inline'; connect-src ws://localhost:8765;" />
 <title>Trinity</title>
 <style>
   * { box-sizing: border-box; margin: 0; padding: 0; }
@@ -22,6 +28,25 @@
     color: #00d4ff;
     overflow: hidden;
   }
+
+  /* ============================================================
+     CHAT-ANSICHT (Standard) — unverändert aus der Vor-Phase-8-Version,
+     nur in #chat-view gekapselt statt direkt in #panel zu liegen.
+     ============================================================ */
+  #chat-view {
+    flex: 1 1 auto;
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    /* Zieldatei 8.1.3: "Waveform kollabiert" beim Wechsel in den Builder */
+    transition: opacity 600ms cubic-bezier(.4,0,.2,1), transform 600ms cubic-bezier(.4,0,.2,1);
+  }
+  #chat-view[hidden] { display: none; }
+  #panel.builder-active #chat-view {
+    opacity: 0;
+    transform: scale(0.96);
+  }
+
   #hud-top {
     display: flex;
     flex-direction: column;
@@ -49,8 +74,16 @@
     font-size: 10px;
     letter-spacing: 1px;
     opacity: 0.6;
+    z-index: 2;
   }
   #conn.connected { color: #00d4ff; }
+  #conn.disconnected { color: #ff4d4d; }
+  /* Builder hat seine eigene Titelleiste (#builder-topbar) — Chat-Status-
+     Anzeigen darüber blenden wir aus, statt sie zu überlappen. */
+  #panel.builder-active #conn,
+  #panel.builder-active #builder-link {
+    display: none;
+  }
   #builder-link {
     position: absolute;
     top: 10px; left: 14px;
@@ -64,9 +97,9 @@
     cursor: pointer;
     padding: 0;
     font-family: inherit;
+    z-index: 2;
   }
   #builder-link:hover { opacity: 1; }
-  #conn.disconnected { color: #ff4d4d; }
 
   /* Verlauf — zeigt gesprochene UND getippte Nachrichten gleich an */
   #transcript {
@@ -136,23 +169,187 @@
     cursor: pointer;
   }
   #send-btn:hover { background: rgba(0, 212, 255, 0.25); }
+
+  /* ============================================================
+     BUILDER-ANSICHT (Zieldatei Block 8) — zweiter Modus im selben
+     Fenster, kein zweites BrowserWindow (8.1.1). Ausgeblendet per
+     [hidden] UND zusätzlich per Opacity/Transform-Transition
+     "entfaltet sich" (8.1.3), damit der Wechsel nicht hart schneidet.
+     ============================================================ */
+  #builder-view {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    opacity: 0;
+    transform: scale(1.04);
+    pointer-events: none;
+    transition: opacity 600ms cubic-bezier(.4,0,.2,1), transform 600ms cubic-bezier(.4,0,.2,1);
+  }
+  #panel.builder-active #builder-view {
+    opacity: 1;
+    transform: scale(1);
+    pointer-events: auto;
+  }
+
+  #builder-topbar {
+    -webkit-app-region: drag;
+    flex-shrink: 0;
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 10px 16px;
+    background: rgba(0, 212, 255, 0.06);
+    border-bottom: 1px solid rgba(0, 212, 255, 0.2);
+  }
+  #builder-title {
+    font-family: "Orbitron", "Segoe UI", sans-serif;
+    font-size: 13px; letter-spacing: 3px; color: #00d4ff;
+    text-transform: uppercase;
+  }
+  #builder-close-btn {
+    -webkit-app-region: no-drag;
+    width: 26px; height: 26px;
+    border: 1px solid rgba(255, 255, 255, 0.15);
+    border-radius: 6px;
+    background: transparent;
+    color: #cdf4ff;
+    font-size: 14px;
+    line-height: 1;
+    cursor: pointer;
+  }
+  #builder-close-btn:hover { background: rgba(255, 77, 77, 0.18); border-color: #ff4d4d; color: #ffb3b3; }
+
+  #builder-layout {
+    flex: 1 1 auto;
+    display: grid;
+    grid-template-columns: 220px 1fr 300px;
+    /* KRITISCH: ohne explizite grid-template-rows sizt die (einzige,
+       implizite) Grid-Zeile nach "auto" — also nach der Content-Höhe des
+       höchsten Kindes (hier: die Service-Liste in #builder-sidebar), nicht
+       nach der verfügbaren Höhe des Grids selbst. Das hat real dazu
+       geführt, dass #builder-network (der vis-network-Container) auf
+       ~2170px Höhe mitgezogen wurde statt auf die sichtbaren ~713px — der
+       Graph rendert dann weit unterhalb des sichtbaren Fensters. minmax(0,
+       1fr) erzwingt die tatsächlich verfügbare Höhe UND erlaubt den
+       Kindern trotzdem zu schrumpfen (0 als Minimum), sonst würde die
+       Grid-Zeile stattdessen auf die MINIMALE Content-Höhe nicht kleiner
+       werden können (derselbe "min-height:0 auf Flex-Kindern"-Effekt, nur
+       für Grid-Zeilen statt Flex-Items).
+       Real mit Playwright/CDP gegen die echte Electron-App verifiziert
+       (siehe STATUS.md Phase 8) — ohne diese Zeile war der Graph-Bereich
+       in jedem Screenshot komplett leer. */
+    grid-template-rows: minmax(0, 1fr);
+    min-height: 0;
+  }
+
+  #builder-sidebar {
+    overflow-y: auto;
+    border-right: 1px solid rgba(255, 255, 255, 0.08);
+    padding: 10px;
+    -webkit-app-region: no-drag;
+  }
+  .lib-item {
+    padding: 8px 10px;
+    margin-bottom: 4px;
+    border-radius: 6px;
+    font-size: 12px;
+    letter-spacing: 0.5px;
+    cursor: pointer;
+    border: 1px solid transparent;
+    display: flex; align-items: center; gap: 8px;
+    color: #cdf4ff;
+  }
+  .lib-item:hover { background: rgba(0, 212, 255, 0.08); }
+  .lib-item.selected { border-color: rgba(0, 212, 255, 0.5); background: rgba(0, 212, 255, 0.12); }
+  .lib-dot { width: 7px; height: 7px; border-radius: 50%; flex-shrink: 0; }
+  .lib-dot.active { background: #7fd6a8; }
+  .lib-dot.idle { background: #5a5c68; }
+  .lib-dot.error { background: #ff4d4d; }
+  .lib-bucket {
+    margin: 12px 0 4px; padding: 0 2px;
+    font-family: "Orbitron", "Segoe UI", sans-serif;
+    font-size: 10px; letter-spacing: 2px; opacity: 0.5;
+    color: #cdf4ff;
+  }
+  .lib-bucket:first-child { margin-top: 0; }
+
+  #builder-network {
+    position: relative;
+    min-width: 0;
+    background: #050a0e;
+    -webkit-app-region: no-drag;
+  }
+
+  #builder-inspector {
+    overflow-y: auto;
+    border-left: 1px solid rgba(255, 255, 255, 0.08);
+    padding: 16px;
+    font-size: 12px;
+    color: #cdf4ff;
+    -webkit-app-region: no-drag;
+  }
+  #builder-inspector.empty { opacity: 0.4; }
+  #inspector-label {
+    font-family: "Orbitron", "Segoe UI", sans-serif;
+    font-size: 14px; letter-spacing: 1px; margin-bottom: 4px;
+    color: #f5fdff;
+  }
+  #inspector-state { font-size: 11px; letter-spacing: 1px; opacity: 0.7; margin-bottom: 14px; }
+  #inspector-config { width: 100%; border-collapse: collapse; margin-bottom: 14px; }
+  #inspector-config td { padding: 3px 0; border-bottom: 1px solid rgba(255, 255, 255, 0.06); vertical-align: top; }
+  #inspector-config td:first-child { opacity: 0.55; padding-right: 10px; white-space: nowrap; }
+  #inspector-log-title { font-size: 10px; letter-spacing: 2px; opacity: 0.5; margin-bottom: 6px; }
+  .log-line { font-size: 11px; opacity: 0.75; margin-bottom: 3px; line-height: 1.4; }
+  #inspector-toggle-btn {
+    display: block;
+    width: 100%;
+    margin-top: 4px;
+    padding: 8px 0;
+    border-radius: 6px;
+    border: 1px solid rgba(0, 212, 255, 0.4);
+    background: rgba(0, 212, 255, 0.1);
+    color: #00d4ff;
+    font-family: inherit;
+    font-size: 12px;
+    letter-spacing: 1px;
+    cursor: pointer;
+  }
+  #inspector-toggle-btn:hover { background: rgba(0, 212, 255, 0.2); }
 </style>
 </head>
 <body>
   <div id="panel">
     <div id="conn" class="disconnected">VERBINDE...</div>
-    <button id="builder-link" title="TrinityOS Builder öffnen (3D-Service-Graph)">3D BUILDER</button>
-    <div id="hud-top">
-      <div id="state-label">IDLE</div>
-      <canvas id="waveform" width="320" height="70"></canvas>
+    <button id="builder-link" title="Builder öffnen (Win+B)">BUILDER</button>
+
+    <div id="chat-view">
+      <div id="hud-top">
+        <div id="state-label">IDLE</div>
+        <canvas id="waveform" width="320" height="70"></canvas>
+      </div>
+      <div id="transcript"></div>
+      <div id="input-row">
+        <input id="text-input" type="text" placeholder="Nachricht an Trinity…" autocomplete="off" />
+        <button id="send-btn">Senden</button>
+      </div>
     </div>
-    <div id="transcript"></div>
-    <div id="input-row">
-      <input id="text-input" type="text" placeholder="Nachricht an Trinity…" autocomplete="off" />
-      <button id="send-btn">Senden</button>
+
+    <div id="builder-view" hidden>
+      <div id="builder-topbar">
+        <div id="builder-title">TrinityOS Builder</div>
+        <button id="builder-close-btn" title="Schließen (Win+B)">✕</button>
+      </div>
+      <div id="builder-layout">
+        <div id="builder-sidebar"></div>
+        <div id="builder-network"></div>
+        <div id="builder-inspector" class="empty">Knoten auswählen …</div>
+      </div>
     </div>
   </div>
+
+  <script src="https://cdn.jsdelivr.net/npm/vis-network@9.1.9/standalone/umd/vis-network.min.js"></script>
   <script src="waveform.js"></script>
+  <script src="builder-view.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

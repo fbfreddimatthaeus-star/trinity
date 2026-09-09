@@ -1,14 +1,41 @@
 const { app, BrowserWindow, Tray, Menu, globalShortcut, nativeImage, ipcMain } = require("electron");
 const path = require("path");
-const { spawn } = require("child_process");
+const fs = require("fs");
 
 let mainWindow = null;
 let tray = null;
 
+// Zieldatei Block 8.1.1: kein zweites BrowserWindow mehr für den Builder —
+// derselbe Fenster-Rahmen wechselt nur die Größe (Chat ist kompakt, der
+// Node-Graph braucht mehr Platz), siehe resize-for-builder/-chat weiter
+// unten. Windows animiert setSize() nicht nativ (das dritte Argument ist
+// laut Electron-Doku nur auf macOS wirksam) — der "kollabiert/entfaltet
+// sich"-Effekt (8.1.3) kommt stattdessen aus der CSS-Transition in
+// index.html/builder-view.js, die Fenstergröße selbst springt hier.
+const CHAT_SIZE = { width: 420, height: 620 };
+const BUILDER_SIZE = { width: 1200, height: 760 };
+
+function loadSettings() {
+  const settingsPath = path.join(__dirname, "..", "config", "settings.json");
+  const examplePath = path.join(__dirname, "..", "config", "settings.example.json");
+  const target = fs.existsSync(settingsPath) ? settingsPath : examplePath;
+  try {
+    return JSON.parse(fs.readFileSync(target, "utf-8"));
+  } catch (err) {
+    console.error("settings.json/example konnte nicht gelesen werden:", err);
+    return {};
+  }
+}
+
+function builderEnabled() {
+  const settings = loadSettings();
+  return !!(settings.builder && settings.builder.enabled);
+}
+
 function createWindow() {
   mainWindow = new BrowserWindow({
-    width: 420,
-    height: 620,
+    width: CHAT_SIZE.width,
+    height: CHAT_SIZE.height,
     frame: false,
     // Richtiges App-Fenster statt Overlay (Nutzerwunsch): kein
     // transparent/alwaysOnTop mehr, dafür resizable — verhält sich wie ein
@@ -71,26 +98,6 @@ function createTray() {
   });
 }
 
-// 3D-Builder-Verknüpfung: startet trinity-builder.js als eigenen,
-// unabhängigen Prozess (gleiches Muster wie `npm run builder` — bewusst
-// nicht als Fenster/Modus in diesem Prozess, siehe electron/trinity-builder.js
-// Kopfkommentar zur Architektur-Entscheidung). detached+unref, damit der
-// Builder-Prozess weiterläuft/eigenständig bleibt, auch wenn das Haupt-HUD
-// später beendet wird. Respektiert `builder.enabled` in settings.json wie
-// gehabt — bei false beendet sich der gestartete Prozess selbst sofort.
-function openBuilder() {
-  try {
-    const child = spawn(process.execPath, [path.join(__dirname, "trinity-builder.js")], {
-      cwd: __dirname,
-      detached: true,
-      stdio: "ignore",
-    });
-    child.unref();
-  } catch (err) {
-    console.error("3D-Builder konnte nicht gestartet werden:", err);
-  }
-}
-
 function registerHotkey() {
   // Win+J — zuverlaessiger Alternativ-Einstieg zum gesprochenen Wake-Word
   const ok = globalShortcut.register("Super+J", () => {
@@ -103,21 +110,47 @@ function registerHotkey() {
     console.error("Win+J konnte nicht registriert werden (evtl. von anderer App belegt)");
   }
 
-  // Win+B — Zieldatei Block 4 (GATE) "Builder aus Chat aufrufbar": zweiter,
-  // von Chat/Sprache unabhängiger Weg denselben Builder-Prozess zu öffnen
-  // (identischer Pfad wie der Button/das open_builder-WS-Event, siehe
-  // openBuilder() oben und renderer/app.js).
-  const builderOk = globalShortcut.register("Super+B", openBuilder);
+  // Win+B — Zieldatei Block 8.1.2: schaltet den Builder-Modus im selben
+  // Fenster um (an/aus). Die Renderer-Seite (app.js) entscheidet anhand von
+  // TrinityBuilder.isOpen() welche Richtung gemeint ist — main.js schickt
+  // nur das rohe Signal, respektiert aber weiterhin builder.enabled
+  // (Regel 9, wie zuvor bei der eigenständigen trinity-builder.js).
+  const builderOk = globalShortcut.register("Super+B", () => {
+    if (!mainWindow) return;
+    if (!builderEnabled()) {
+      console.log("Win+B: builder.enabled=false in settings.json — kein Builder-Modus");
+      return;
+    }
+    mainWindow.show();
+    mainWindow.focus();
+    mainWindow.webContents.send("toggle-builder");
+  });
   if (!builderOk) {
     console.error("Win+B konnte nicht registriert werden (evtl. von anderer App belegt)");
   }
+}
+
+function registerBuilderResizeHandlers() {
+  // Zieldatei 8.1.1/8.1.3 — Größenwechsel statt zweitem Fenster. Respektiert
+  // builder.enabled genau wie Win+B oben (falls z.B. der Sprach-/Chat-Intent
+  // "öffne den Builder" trotz deaktiviertem Feature ausgelöst wird, siehe
+  // backend/agents/orchestrator.py — der Intent kennt settings.json nicht,
+  // diese Prüfung hier ist die tatsächliche Durchsetzung).
+  ipcMain.on("resize-for-builder", () => {
+    if (!mainWindow || !builderEnabled()) return;
+    mainWindow.setSize(BUILDER_SIZE.width, BUILDER_SIZE.height);
+  });
+  ipcMain.on("resize-for-chat", () => {
+    if (!mainWindow) return;
+    mainWindow.setSize(CHAT_SIZE.width, CHAT_SIZE.height);
+  });
 }
 
 app.whenReady().then(() => {
   createWindow();
   createTray();
   registerHotkey();
-  ipcMain.on("open-builder", openBuilder);
+  registerBuilderResizeHandlers();
 
   app.on("activate", () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow();

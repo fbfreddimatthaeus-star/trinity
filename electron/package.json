@@ -7,18 +7,11 @@
     "start": "electron .",
     "shell": "electron trinity-shell.js",
     "display": "electron trinity-display.js",
-    "build:builder3d": "esbuild renderer/builder3d.js --bundle --format=iife --outfile=renderer/builder3d.bundle.js",
-    "prebuilder": "npm run build:builder3d",
-    "builder": "electron trinity-builder.js",
     "test": "node --test"
   },
   "author": "Frederik",
   "license": "UNLICENSED",
-  "dependencies": {
-    "three": "^0.169.0"
-  },
   "devDependencies": {
-    "electron": "^32.0.0",
-    "esbuild": "^0.24.0"
+    "electron": "^32.0.0"
   }
 }

@@ -18,6 +18,9 @@ from backend.agents.orchestrator import Orchestrator, classify_intent
         ("Programmier mir ein kleines Skript.", "code"),
         ("Öffne den Builder.", "builder"),
         ("Zeig mir den Graphen.", "builder"),
+        ("Zeig mir die Struktur.", "builder"),
+        ("Gib mir eine Übersicht.", "builder"),
+        ("Schließe den Builder.", "builder"),
         ("Öffne den Taschenrechner.", "windows"),
         ("Kopiere die Datei nach D:\\Backup.", "windows"),
         ("Was steht heute an?", "briefing"),
@@ -97,9 +100,88 @@ def test_handle_code_returns_chat_and_speech_dict_task_type_code():
     assert router.ask.call_args.kwargs.get("task_type") == "code"
 
 
-def test_handle_builder_returns_confirmation_string():
+def test_handle_builder_returns_open_action_by_default():
     orch = Orchestrator(MagicMock(), MagicMock(), MagicMock())
-    assert "Builder" in orch.handle_builder("Öffne den Builder.")
+    result = orch.handle_builder("Öffne den Builder.")
+    assert isinstance(result, dict)
+    assert result["action"] == "open"
+    assert "Builder" in result["chat"]
+    assert "Builder" in result["speech"]
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Schließe den Builder.",
+        "Schliess den Builder",
+        "Verlasse den Builder.",
+        "Builder schließen.",
+    ],
+)
+def test_handle_builder_detects_close_phrases(text):
+    orch = Orchestrator(MagicMock(), MagicMock(), MagicMock())
+    result = orch.handle_builder(text)
+    assert result["action"] == "close"
+    assert "Schließe" in result["chat"]
+
+
+# ----------------------------------------------------------------------
+# Zieldatei 8.4 — windows-Aktionen laufen jetzt (wenn übergeben) über
+# ControlService statt WindowsAgentService direkt für open_app/switch_window,
+# plus zwei neue Aktionen (open_file/open_url). control_service=None (siehe
+# Standardwert im Konstruktor) muss weiterhin exakt wie vorher funktionieren
+# — Regressionsschutz für Aufrufer, die den Parameter nicht kennen.
+# ----------------------------------------------------------------------
+def test_handle_windows_open_app_uses_control_service_when_available():
+    router = MagicMock()
+    router.ask.return_value = {"text": '{"action": "open_app", "args": {"name": "brave"}}'}
+    control = MagicMock()
+    control.start_app.return_value = True
+    orch = Orchestrator(router, MagicMock(), MagicMock(), control)
+    reply = orch.handle_windows("Öffne Brave.")
+    control.start_app.assert_called_once_with("brave")
+    assert "geöffnet" in reply
+
+
+def test_handle_windows_switch_window_uses_control_service_when_available():
+    router = MagicMock()
+    router.ask.return_value = {"text": '{"action": "switch_window", "args": {"title": "Obsidian"}}'}
+    control = MagicMock()
+    control.focus_window.return_value = True
+    orch = Orchestrator(router, MagicMock(), MagicMock(), control)
+    reply = orch.handle_windows("Wechsle zu Obsidian.")
+    control.focus_window.assert_called_once_with("Obsidian")
+    assert reply == "Gewechselt."
+
+
+def test_handle_windows_open_file_routes_to_control_service():
+    router = MagicMock()
+    router.ask.return_value = {"text": '{"action": "open_file", "args": {"path": "C:\\\\foo.txt"}}'}
+    control = MagicMock()
+    control.open_file.return_value = True
+    orch = Orchestrator(router, MagicMock(), MagicMock(), control)
+    reply = orch.handle_windows("Öffne die Datei foo.txt.")
+    control.open_file.assert_called_once_with("C:\\foo.txt")
+    assert "Geöffnet" in reply
+
+
+def test_handle_windows_open_url_routes_to_control_service_default_browser():
+    router = MagicMock()
+    router.ask.return_value = {"text": '{"action": "open_url", "args": {"url": "example.com"}}'}
+    control = MagicMock()
+    control.open_browser.return_value = True
+    orch = Orchestrator(router, MagicMock(), MagicMock(), control)
+    reply = orch.handle_windows("Mach mir example.com im Browser auf.")
+    control.open_browser.assert_called_once_with("example.com")
+    assert "Standard-Browser" in reply
+
+
+def test_handle_windows_open_file_without_control_service_reports_unavailable():
+    router = MagicMock()
+    router.ask.return_value = {"text": '{"action": "open_file", "args": {"path": "C:\\\\foo.txt"}}'}
+    orch = Orchestrator(router, MagicMock(), MagicMock())  # kein control_service
+    reply = orch.handle_windows("Öffne foo.txt.")
+    assert "nicht" in reply.lower()
 
 
 def test_stub_handlers_never_crash_and_mention_missing_setup():

@@ -13,6 +13,13 @@
 
   let ws = null;
 
+  function send(obj) {
+    if (ws && ws.readyState === WebSocket.OPEN) {
+      ws.send(JSON.stringify(obj));
+    }
+  }
+  window.TrinityBuilder?.setSender(send);
+
   // --------------------------------------------------------------
   // Verlauf — zeigt jede Nachricht (type:'message' vom Backend), egal ob
   // sie per Mikrofon gesprochen oder hier eingetippt wurde (siehe
@@ -29,14 +36,39 @@
 
   function sendText() {
     const text = textInput.value.trim();
-    if (!text || !ws || ws.readyState !== WebSocket.OPEN) return;
-    ws.send(JSON.stringify({ type: "text", text }));
+    if (!text) return;
+    send({ type: "text", text });
     textInput.value = "";
   }
   sendBtn.addEventListener("click", sendText);
   textInput.addEventListener("keydown", (e) => {
     if (e.key === "Enter") sendText();
   });
+
+  // --------------------------------------------------------------
+  // Builder-Modus (Zieldatei Block 8, KERN) — zweiter Modus in DIESEM
+  // Fenster (siehe builder-view.js + index.html #builder-view), kein
+  // eigenes BrowserWindow mehr. openBuilderMode()/closeBuilderMode() sind
+  // die einzigen beiden Stellen, die den Wechsel tatsächlich auslösen —
+  // Win+B, der Chat-Link, das ✕ im Builder und der Sprach-/Chat-Intent
+  // laufen alle hier zusammen.
+  // --------------------------------------------------------------
+  function openBuilderMode() {
+    if (window.TrinityBuilder?.isOpen()) return;
+    window.trinityAPI?.resizeForBuilder();
+    window.TrinityBuilder?.show();
+    send({ type: "builder_mode", active: true });
+  }
+
+  function closeBuilderMode() {
+    if (!window.TrinityBuilder?.isOpen()) return;
+    window.TrinityBuilder?.hide();
+    window.trinityAPI?.resizeForChat();
+    send({ type: "builder_mode", active: false });
+  }
+
+  builderLink.addEventListener("click", openBuilderMode);
+  window.TrinityBuilder?.onCloseButtonClick(closeBuilderMode);
 
   function connect() {
     ws = new WebSocket(WS_URL);
@@ -70,10 +102,13 @@
       } else if (data.type === "tts_done") {
         // Der naechste 'state'-Broadcast (listening/idle) uebernimmt die Anzeige
       } else if (data.type === "open_builder") {
-        // Zieldatei Block 4 (GATE) "Builder aus Chat aufrufbar" — Backend
-        // hat den 'builder'-Intent erkannt (Chat-Text oder Sprache), das
-        // oeffnet denselben Prozess wie der Klick auf den Button unten.
-        window.trinityAPI?.openBuilder();
+        // Zieldatei Block 8 "öffne Builder" (Sprache/Chat) erkannt.
+        openBuilderMode();
+      } else if (data.type === "close_builder") {
+        // Zieldatei Block 8 "schließe Builder" (Sprache/Chat) erkannt.
+        closeBuilderMode();
+      } else if (data.type === "graph_state") {
+        window.TrinityBuilder?.handleGraphState(data);
       }
     };
   }
@@ -81,16 +116,18 @@
 
   if (window.trinityAPI && window.trinityAPI.onWinJ) {
     window.trinityAPI.onWinJ(() => {
-      if (ws && ws.readyState === WebSocket.OPEN) {
-        ws.send(JSON.stringify({ type: "wake" }));
-      }
+      send({ type: "wake" });
     });
   }
 
-  // 3D-Builder öffnen — startet den separaten TrinityOS-Builder-Prozess
-  // (siehe main.js openBuilder()). Braucht builder.enabled:true in
-  // settings.json, sonst beendet sich der gestartete Prozess sofort wieder.
-  builderLink.addEventListener("click", () => {
-    window.trinityAPI?.openBuilder();
-  });
+  // Win+B — schaltet den Builder-Modus um (an/aus), siehe electron/main.js.
+  if (window.trinityAPI && window.trinityAPI.onToggleBuilder) {
+    window.trinityAPI.onToggleBuilder(() => {
+      if (window.TrinityBuilder?.isOpen()) {
+        closeBuilderMode();
+      } else {
+        openBuilderMode();
+      }
+    });
+  }
 })();

@@ -14,12 +14,13 @@ Intents: chat / remember / code / builder / windows / email / briefing / stage /
   (siehe `handle_code()`): der volle Text mit Markdown-Code-Blöcken geht
   nur in den Chat-Verlauf, gesprochen wird nur ein kurzer Hinweissatz —
   Code laut vorzulesen wäre unbrauchbar.
-- `builder`: öffnet das TrinityOS-Builder-Fenster (Zieldatei Block 4, GATE
-  "Builder aus Chat aufrufbar") — der Orchestrator selbst kennt Electron
-  nicht, `handle_builder()` liefert nur die gesprochene Bestätigung;
-  TrinityCore.process_turn() broadcastet zusätzlich `type:'open_builder'`,
-  das die Electron-Seite (app.js) tatsächlich öffnet (identischer Pfad wie
-  der bestehende "3D Builder"-Button, siehe electron/main.js openBuilder()).
+- `builder`: wechselt den zweiten Modus im Haupt-HUD-Fenster rein/raus
+  (Zieldatei Block 8, KERN — seit Phase 8 KEIN eigenes Electron-Fenster mehr,
+  siehe electron/renderer/app.js) — der Orchestrator kennt Electron nicht,
+  `handle_builder()` liefert nur die gesprochene Bestätigung UND ein
+  'action': 'open'|'close' (anhand des tatsächlichen Nutzertexts, siehe
+  _BUILDER_CLOSE_WORDS); TrinityCore._handle_orchestrated_intent()
+  broadcastet passend dazu `type:'open_builder'`/`'close_builder'`.
 - `windows`: Befehl wird per LLM in eine strukturierte Aktion geparst und
   über WindowsAgentService ausgeführt
 - `email` / `briefing` / `stage`: in dieser Phase bewusst nur Stubs — echte
@@ -59,10 +60,19 @@ INTENT_KEYWORDS: dict[str, list[str]] = {
         "funktion in python", "funktion in javascript", "skript für", "skript fuer",
         "script für", "script fuer",
     ],
+    # Zieldatei 8.3.13: Keywords "builder", "graph", "struktur", "übersicht".
+    # Die drei generischen Wörter sind bewusst so vom Nutzer vorgegeben,
+    # OBWOHL "Struktur"/"Übersicht" in ganz normalen Sätzen vorkommen können
+    # (z.B. "gib mir eine Übersicht über X") — reale Kollisionsgefahr mit dem
+    # `chat`-Intent, hier nicht abgeschwächt, weil explizit so verlangt.
+    # Schließen-Phrasen zusätzlich (nicht im Auftrag einzeln benannt, aber
+    # nötig für den ebenfalls verlangten "Trinity, schließe Builder"-Befehl —
+    # ohne die würde jeder Builder-Treffer den Builder nur öffnen, nie
+    # schließen können). handle_builder() unten unterscheidet an dieser
+    # Stelle NICHT zwischen "öffnen"/"schließen"-Varianten dieser Liste,
+    # sondern prüft den tatsächlichen Nutzertext selbst auf ein Schließen-Wort.
     "builder": [
-        "öffne den builder", "oeffne den builder", "zeig mir den builder",
-        "zeig den builder", "zeig mir den graphen", "zeig den graphen",
-        "3d builder", "trinityos builder", "öffne den 3d-graphen", "oeffne den 3d-graphen",
+        "builder", "graph", "struktur", "übersicht", "uebersicht",
     ],
     # Muss vor "windows" geprüft werden — "starte selbstentwicklung" enthält
     # sonst das windows-Schlüsselwort "starte" und würde falsch klassifiziert.
@@ -82,7 +92,10 @@ INTENT_KEYWORDS: dict[str, list[str]] = {
     "stage": ["projiziere", "zeig auf dem bildschirm", "auf den monitor"],
 }
 
-WINDOWS_ACTIONS = {"open_app", "switch_window", "copy_file", "move_file", "clipboard_set", "open_browser"}
+WINDOWS_ACTIONS = {
+    "open_app", "switch_window", "copy_file", "move_file", "clipboard_set",
+    "open_browser", "open_file", "open_url",
+}
 
 _JSON_FENCE_RE = re.compile(r"```(?:json)?\s*(.*?)```", re.DOTALL)
 
@@ -95,11 +108,21 @@ def classify_intent(text: str) -> str:
     return "chat"
 
 
+_BUILDER_CLOSE_WORDS = (
+    "schließe", "schliesse", "schließ ", "schliess ", "verlasse", "verlass ",
+    "zu machen", "beende", "raus aus",
+)
+
+
 class Orchestrator:
-    def __init__(self, model_router, memory_service, windows_agent):
+    def __init__(self, model_router, memory_service, windows_agent, control_service=None):
         self.router = model_router
         self.memory = memory_service
         self.windows_agent = windows_agent
+        # Optional (Default None) — nur Tests, die control_service NICHT
+        # brauchen, dürfen den Parameter weglassen. TrinityCore übergibt ihn
+        # immer (siehe main.py).
+        self.control_service = control_service
 
     # ------------------------------------------------------------------
     def handle_remember(self, text: str) -> str:
@@ -150,11 +173,21 @@ class Orchestrator:
         }
 
     # ------------------------------------------------------------------
-    def handle_builder(self, text: str) -> str:  # noqa: ARG002
-        """Reine Bestätigung — das eigentliche Öffnen passiert per
-        `type:'open_builder'`-Broadcast in TrinityCore.process_turn(), siehe
-        Modul-Docstring oben."""
-        return "Öffne den Builder."
+    def handle_builder(self, text: str) -> dict:
+        """
+        Zieldatei 8.1.2: "Trinity, öffne Builder" UND "Trinity, schließe
+        Builder" müssen beide funktionieren, über denselben `builder`-Intent
+        (siehe INTENT_KEYWORDS-Kommentar oben) — hier wird anhand des
+        tatsächlichen Nutzertexts entschieden, welche Richtung gemeint ist.
+        Reine Bestätigung + Richtungs-Flag im dict — das eigentliche Öffnen/
+        Schließen passiert per `type:'open_builder'`/`'close_builder'`-
+        Broadcast in TrinityCore._handle_orchestrated_intent(), siehe
+        Modul-Docstring oben (Orchestrator kennt kein Electron/WebSocket).
+        """
+        lowered = text.lower()
+        if any(word in lowered for word in _BUILDER_CLOSE_WORDS):
+            return {"chat": "Schließe den Builder.", "speech": "Schließe den Builder.", "action": "close"}
+        return {"chat": "Öffne den Builder.", "speech": "Öffne den Builder.", "action": "open"}
 
     # ------------------------------------------------------------------
     def handle_self_dev(self, text: str) -> str:  # noqa: ARG002
@@ -173,10 +206,16 @@ class Orchestrator:
             "folgenden Nutzer-Befehl und gib AUSSCHLIESSLICH ein einzeiliges "
             "JSON-Objekt zurück (keine Erklärung, kein Markdown, keine "
             "Code-Fences) mit den Feldern 'action' und 'args'. Erlaubte "
-            "actions: open_app (args: name), switch_window (args: title), "
+            "actions: open_app (args: name — eine Anwendung/ein Programm "
+            "starten, z.B. Chrome, Notepad, Obsidian), switch_window (args: "
+            "title — ein bereits offenes Fenster in den Vordergrund holen), "
             "copy_file (args: src, dst), move_file (args: src, dst), "
-            "clipboard_set (args: text), open_browser (args: url). Passt der "
-            "Befehl zu keiner Aktion, gib {\"action\": \"unknown\"} zurück."
+            "clipboard_set (args: text), open_browser (args: url — Trinitys "
+            "eigener, sichtbarer Automatisierungs-Browser), open_url (args: "
+            "url — die URL im GEWÖHNLICHEN Standard-Browser des Nutzers "
+            "öffnen), open_file (args: path — eine Datei oder einen Ordner "
+            "öffnen). Passt der Befehl zu keiner Aktion, gib "
+            "{\"action\": \"unknown\"} zurück."
         )
         result = self.router.ask(parse_prompt, [{"role": "user", "content": text}], task_type="code")
         raw = result["text"].strip()
@@ -200,12 +239,25 @@ class Orchestrator:
 
     def _execute_windows_action(self, action: str, args: dict) -> str:
         agent = self.windows_agent
+        # Zieldatei 8.4: open_app/switch_window/open_file/open_url laufen
+        # jetzt über ControlService (App-Start via config/apps.json,
+        # Standard-Browser statt Trinitys Playwright-Automatisierungs-
+        # Browser) — copy/move/clipboard/open_browser bleiben direkt bei
+        # WindowsAgentService (keine zweite pygetwindow-/Datei-Logik
+        # pflegen, siehe control_service.py Moduldoc). control_service ist
+        # optional (Default None, siehe __init__) — ohne ihn (z.B. ältere
+        # Tests) fallen open_app/switch_window auf windows_agent direkt
+        # zurück, open_file/open_url melden sauber "nicht verfügbar" statt
+        # zu crashen.
+        control = self.control_service
         try:
             if action == "open_app":
-                ok = agent.open_app(args.get("name", ""))
-                return f"{args.get('name', 'Die App')} geöffnet." if ok else f"Konnte {args.get('name', 'die App')} nicht öffnen."
+                name = args.get("name", "")
+                ok = control.start_app(name) if control else agent.open_app(name)
+                return f"{name or 'Die App'} geöffnet." if ok else f"Konnte {name or 'die App'} nicht öffnen."
             if action == "switch_window":
-                ok = agent.switch_to_window(args.get("title", ""))
+                title = args.get("title", "")
+                ok = control.focus_window(title) if control else agent.switch_to_window(title)
                 return "Gewechselt." if ok else "Dieses Fenster finde ich gerade nicht."
             if action == "copy_file":
                 ok = agent.copy_file(args.get("src", ""), args.get("dst", ""))
@@ -219,6 +271,16 @@ class Orchestrator:
             if action == "open_browser":
                 ok = agent.open_browser(args.get("url", ""))
                 return "Browser geöffnet." if ok else "Browser konnte ich nicht öffnen."
+            if action == "open_url":
+                if not control:
+                    return "Das kann ich gerade nicht öffnen."
+                ok = control.open_browser(args.get("url", ""))
+                return "Im Standard-Browser geöffnet." if ok else "Konnte die Seite nicht öffnen."
+            if action == "open_file":
+                if not control:
+                    return "Das kann ich gerade nicht öffnen."
+                ok = control.open_file(args.get("path", ""))
+                return "Geöffnet." if ok else "Konnte das nicht öffnen — existiert der Pfad?"
         except Exception as exc:  # noqa: BLE001 — Regel 4: nie crashen
             logger.error("Windows-Aktion '%s' fehlgeschlagen: %s", action, exc)
             return "Dabei ist etwas schiefgegangen."
