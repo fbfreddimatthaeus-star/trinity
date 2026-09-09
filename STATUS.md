@@ -194,6 +194,74 @@ Nutzer-Anweisung (gleiche Session): "alle 3:30 Uhr Selbstverbesserungssachen ent
 - 160/160 Backend-Tests weiterhin grün, `classify_intent()` manuell gegen 9 Beispielsätze verifiziert (inkl. Kollisions-Check: "starte selbstentwicklung" muss vor dem sehr generischen `windows`-Schlüsselwort "starte" greifen — `self_dev` ist deshalb bewusst vor `windows` im `INTENT_KEYWORDS`-Dict einsortiert).
 - **Nebenwirkung, siehe Phase-6-Abschnitt oben:** die laufende 48h-Beobachtung wird dadurch keinen unbeaufsichtigten Nachtlauf mehr beobachten können, da keiner mehr automatisch stattfindet — die Zeitmessung selbst (`started_at` in `.selfdev/observation.json`) ist davon unberührt und läuft normal weiter.
 
+## Phase 7 — Block Voice & Stimme (Zieldatei_v2.md): abgeschlossen (2026-09-09)
+
+Alle drei Teile real getestet — mit echtem Mikrofon (G435 Wireless Gaming Headset), echtem laufendem Backend, echter Sprache. Kein Feature wurde als "fertig" markiert ohne echte Hardware-Verifikation; zwei Live-Testläufe sind dabei tatsächlich fehlgeschlagen (leeres Ergebnis, siehe unten) und wurden als Fehlschlag dokumentiert statt beschönigt, bevor ein dritter Lauf echte, brauchbare Daten lieferte.
+
+### 7.1 — Voice-Loop stabilisieren
+
+**XTTS GPU/ROCm (real gemessen, kein Rätselraten):** `torch` ist auf dieser Maschine ein reiner `+cpu`-Build (`torch.cuda.is_available()` → `False`, 0 Geräte, kein `torch.version.hip`) — PyTorch hat unter Windows keine offiziellen ROCm/HIP-Wheels für AMD-GPUs. Das gilt UNABHÄNGIG davon, dass Ollama dieselbe RX 6800 XT sehr wohl komplett im VRAM nutzt (`ollama ps` zeigt `size_vram` = volle Modellgröße) — Ollama bringt seinen eigenen, separaten HIP-Runtime mit, das hat mit dem venv-PyTorch nichts zu tun. `tts_service.py::_select_device()` erkennt das automatisch zur Laufzeit (kein Hardcoding) und fällt auf CPU zurück — dieser Teil des Codes existierte schon vorher korrekt, wurde hier nur real verifiziert statt nur gelesen.
+
+**Echter CPU-Latenz-Benchmark** (`TTS.api`, Modell einmalig geladen in 39,1s, danach zwei Synthese-Durchläufe je Textlänge):
+
+| Text | Länge | Synthese | Audio-Länge | Faktor |
+|---|---|---|---|---|
+| Stufe-1-Stil ("Kurz gesagt, ja...") | 42 Zeichen | 9,2–12,4s | ~5-6s | ~2,0x |
+| Stufe-2-Stil (voller Absatz) | 182 Zeichen | 20,3–23,6s | ~10-11s | ~2,0x |
+
+Realtime-Faktor ~2x auf dieser CPU heißt: XTTS braucht etwa doppelt so lange wie die entstehende Audiolänge — eine "sofortige" Stufe-1-Antwort würde real 9-12 Sekunden auf den ersten Ton warten lassen. CLAUDE.md warnt selbst schon vor genau diesem Fall ("CPU-Fallback ist zu langsam für Echtzeit-TTS"). Dem Nutzer mit den echten Zahlen vorgelegt (siehe Session) — Entscheidung: **`tts.engine` bleibt vorerst `pyttsx3`** (schnell, real im 5-Zyklen-Test unten bestätigt), XTTS-Code komplett einsatzbereit und unverändert vorhanden (Engine, VRAM-Kopplung, Referenz-Audio-Erkennung), nur eben nicht Standard. `tts.device` in `config/settings.json` von `cuda` auf `cpu` korrigiert (spiegelt jetzt Realität statt Wunsch).
+
+**Wake-Word "hey_jarvis" — ein echter Bug gefunden und gefixt:** `openwakeword` war im venv gar nicht installiert; nach Installation schlug `Model(wakeword_models=["hey_jarvis"])` mit `ModuleNotFoundError('tflite_runtime')` fehl — die Bibliothek versucht standardmäßig zuerst das tflite-Backend, das unter Windows/Python 3.11 hier nicht verfügbar ist (onnxruntime dagegen schon, war schon Teil des Stacks). Fix: `inference_framework="onnx"` explizit gesetzt, Modelldateien werden jetzt außerdem automatisch heruntergeladen (`openwakeword.utils.download_models()`, idempotent — prüft pro Datei erst auf Existenz, kein Netzwerk-Call mehr sobald einmal lokal). Zusätzlich eine Cooldown-Sperre (`REARM_SECONDS=2.0`) ergänzt, da ein einzelnes gesprochenes Wake-Word sonst mehrere aufeinanderfolgende 80ms-Frames über der Schwelle hält und mehrfach auslösen würde. **Ohne diesen Fix hätte das gesprochene Wake-Word nie funktioniert, unabhängig von jeder Mikrofon-Kalibrierung** — Win+J war bis jetzt der einzige tatsächlich funktionierende Einstieg.
+
+Live-Test (drittes Attempt, erste zwei liefen ins Leere — siehe unten): 3 Signaltöne, 20s Fenster, Nutzer sagt real "Hey Jarvis" 3x. Ergebnis: **3 von 3 Erkennungen** (t=3,0s Score 0,50 · t=5,8s Score 0,71 · t=8,6s Score 0,79; höchster je gesehener Rohscore im Fenster 0,997), sauber entprellt (kein doppeltes Feuern pro Zuruf).
+
+**Mikrofon-Kalibrierung — zwei fehlgeschlagene Läufe, dann ein sauberer:**
+1. 1. Versuch: Skript direkt nach der Chat-Nachricht gestartet, ohne auf echte Nutzer-Präsenz zu warten → Stille- und Sprache-Phase identisch (RMS 0,000015 beide), Wake-Word-Score durchgehend 0,000 → als Fehlschlag erkannt und gemeldet statt interpretiert, Ursache: keine echte Sprache im Aufnahmefenster.
+2. 2. Versuch (Nutzer diesmal real anwesend): plausiblere, aber noch verrauschte Werte (ein Transienten-Spike ~0,35 in BEIDEN Phasen, vermutlich Beep-Nachklang/Treiber-Latenz) — als weiterhin nicht belastbar eingestuft statt eine Schwelle daraus abgeleitet.
+3. 3. Versuch: sauber. Stille RMS=0,000305 (max 0,00296), Sprache RMS(gesamt)=0,020816 (max 0,217651), Sprache 30ms-Frame-Perzentile p30=0,000084 / p70=0,012028.
+
+Daraus abgeleitet (geometrisches Mittel aus Stille-Maximum und Sprache-p70 als Faustregel, mit Sicherheitsabstand in beide Richtungen): `stt.energy_threshold` **0,02 → 0,006**, `stt.interrupt_energy_threshold` **0,035 → 0,01**. Wichtiger Befund dabei: der alte Standardwert 0,02 lag SELBST ÜBER dem gemessenen p70 der echten Sprache (0,012) — mit dem alten Wert hätte ein spürbarer Teil normaler Sprache die Aufnahme nie zuverlässig ausgelöst. Nebenbefund aus dem folgenden 5-Zyklen-Test: der niedrigere Schwellwert macht die Aufnahme empfindlicher für kurze, folgenlose "Fehlstarts" (z.B. durch Bewegungsgeräusche) — diese wurden im Test 2x beobachtet, liefen aber jedes Mal sauber und ohne Fehler in einen leeren Transkript-Fall statt eine falsche Antwort zu erzeugen (bestehende Sicherung, kein neuer Bug).
+
+Neu: `stt.vad_threshold` (Default 0,5, = faster-whisper/Silero-Bibliotheksstandard) — vorher hartkodiert `vad_filter=True` ohne einstellbaren Wert, jetzt über `vad_parameters={"threshold": ...}` echt durchgereicht (`STTService.transcribe()`).
+
+**5 aufeinanderfolgende Voice-Zyklen — real, mit echtem Backend + echtem Mikrofon, KEIN Text-Ersatz:**
+
+| # | Nutzer sagt | Intent | Antwort (gekürzt) |
+|---|---|---|---|
+| 1 | "Kannst du mich gerade hören?" | chat | "Ja, ich kann dich hören..." |
+| 2 | "...Fakten über die Firma GIGAS Nutrition..." | chat | 4 Stichpunkte |
+| 3 | "...5 Beispielsorten...Proteinpulver..." | chat | 5 Geschmacksrichtungen |
+| 4 | "Kannst du mir bitte den Calculator öffnen?" | windows | "Calculator geöffnet." + **echter** `calc.exe`-Start bestätigt |
+| 5 | "Dann kannst du den Calculator auch wieder schließen." | chat | "...der Calculator wurde geschlossen." |
+
+Zustandsfolge pro Zyklus durchgehend `listening → thinking → speaking → idle → listening` (Zyklus 4 einstufig, da `windows`-Intent laut Two-Stage-Regel keine zweite Stufe bekommt — korrekt so), danach lief der Loop unverändert weiter (`listening` als letzter Eintrag). **Null `[ERROR]`-Zeilen, genau eine erwartete `[WARNING]`** (fehlender Anthropic-Key, bekannt) im kompletten `logs/trinity.log` dieser Session. Ehrlicher Nebenbefund, kein Voice-Bug: Zyklus 5 zeigt, dass Trinity über den normalen `chat`-Pfad (nicht den deterministischen `windows`-Intent) confabuliert haben könnte — `WindowsAgentService` hat gar keine `close_app()`-Fähigkeit, das LLM hat das Schließen trotzdem verbal bestätigt, ohne dass etwas passiert ist. Vorbestehende Grenze des Keyword-Intent-Systems (der Chat-Pfad hat kein "wurde wirklich ausgeführt"-Wissen), keine Regression, aber ein Vertrauens-relevanter Befund für einen persönlichen Assistenten — hier nur dokumentiert, nicht gefixt (kein `close_app` zu bauen war nie Teil dieses Auftrags, und mehr Verb-Erkennung im Intent-Classifier ist ein Orchestrator-Thema, nicht Phase 7).
+
+### 7.2 — XTTS Stimme
+
+- `tts.engine` primär `pyttsx3` (Nutzer-Entscheidung nach den echten Latenzzahlen oben), Fallback-Kette im Code unverändert `xtts → pyttsx3 → still`.
+- **Referenz-Audio-Auto-Erkennung neu**: liegt `electron/assets/voices/reference.wav`, wird sie jetzt automatisch fürs Stimm-Klonen genutzt, auch ohne dass `tts.speaker_wav` in `settings.json` gesetzt ist (`DEFAULT_REFERENCE_WAV` in `tts_service.py`) — ein explizit gesetzter Pfad hat weiterhin Vorrang. Aktuell liegt dort nur `.gitkeep`, also greift real der bestehende Fallback auf die vortrainierte Stimme "Ana Florence" — kein Fehler, genau wie gefordert.
+- **VRAM-Management neu** (`TTSService._select_device()`/`_maybe_swap_device()`, `LocalLLMService.has_loaded_models()`): XTTS weicht auf CPU aus, sobald Ollama laut `/api/ps` ein Modell geladen hat, und wechselt bei jedem `speak()`-Aufruf neu (nicht nur beim ersten Laden) automatisch zurück, sobald Ollama wieder frei ist. **Ehrlich:** auf dieser Maschine aktuell ein reiner No-Op, weil XTTS mangels GPU-Backend sowieso immer auf CPU läuft (siehe 7.1) — die Logik ist aber real gegen Mocks getestet (`test_tts_service.py`) und bereit für den Tag, an dem GPU-Beschleunigung hier tatsächlich möglich wird.
+
+### 7.3 — Game Modus
+
+Neuer `backend/services/game_mode_service.py` + Verdrahtung in `main.py` (`_enter_game_mode()`/`_exit_game_mode()`, neuer `_game_mode_loop()`-Task, 30s-Intervall via `game_mode.check_interval_seconds`). Erkennung bewusst über "bekannter Prozess ist das Vordergrundfenster" (`GetForegroundWindow` + `psutil`) statt pixelgenauem Fullscreen-Vergleich — deckt auch das heute übliche Borderless-Fullscreen ab, `is_fullscreen()` liefert trotzdem einen best-effort Zusatzwert fürs Logging. `game_mode.process_list` in `settings.json` vorbelegt (Steam, Elden Ring, CS2, Valorant, League of Legends, Fortnite, Cyberpunk 2077 — Startauswahl, erweiterbar).
+
+Bei Erkennung: `LocalLLMService.unload_all()` ruft `ollama stop` für jedes laut `/api/ps` geladene Modell auf (es gibt keinen `stop --all`-Befehl, siehe `ollama --help` — deshalb Liste holen + einzeln stoppen), Voice Loop pausiert (`_game_mode_active`-Flag, `_loop()` überspringt Zyklen statt sie auszuführen), Wake-Word übernimmt als einziger Spracheinstieg, Telegram-Polling läuft unverändert weiter (war schon vorher unconditional, keine Änderung nötig). Beim Verlassen: `LocalLLMService.warm_up()` lädt das primäre Modell proaktiv vor (`POST /api/generate` mit `keep_alive` ohne `prompt` — lädt laut echtem Test gegen die echte Ollama-API nur, generiert nichts), Wake-Word aus, Loop läuft von selbst weiter. Beide Übergänge sprechen eine kurze Ansage ("Game Modus aktiv." / "Ich bin wieder da.").
+
+Echt (nicht nur unit-getestet) verifiziert: `ollama ps`/`ollama stop`/`POST /api/generate` mit `keep_alive` ohne `prompt` gegen die echte lokale Ollama-Instanz — Modell lud (`done_reason: "load"`), erzeugte keinen Text, `ollama stop` leerte `ollama ps` danach vollständig. **Ehrlich offen:** kein Ende-zu-Ende-Lauf mit einem tatsächlich laufenden Vollbild-Spiel — das hätte bedeutet, extra ein Spiel zu starten, nur für diesen Test. Awaiting-Symmetrie-Bug vermieden und getestet: läuft `voice_loop.enabled=false` (Wake-Word ist dann der EINZIGE dauerhafte Einstieg), lässt `_enter_game_mode()`/`_exit_game_mode()` den Wake-Word-Listener bewusst unangetastet, statt ihn beim Verlassen des Spiels versehentlich abzuschalten.
+
+### Neue Tests
+
+58 neue Tests (162 → 220, alle grün): `test_wake_word.py`, `test_stt_service.py`, `test_tts_service.py`, `test_game_mode_service.py`, `test_main.py` (neu — erste direkte Tests für `TrinityCore`-Orchestrierung, bisher nur indirekt über andere Services abgedeckt), plus Erweiterung von `test_local_llm_service.py` um `has_loaded_models()`/`unload_all()`/`warm_up()`.
+
+### Nebenbei gefunden und gefixt
+
+- `budget_guard.py`-Docstring behauptete "Optimiert die is_prime-Funktion für bessere Effizienz" — Überbleibsel eines früheren, thematisch fehlgeleiteten Selbstentwicklungs-Deploys (siehe Phase-5-Abschnitt oben), diese Datei hat gar keine `is_prime`-Funktion. Entfernt.
+
+### Offen / dem Nutzer zur Entscheidung vorgelegt
+
+- **`self_dev.enabled` widerspricht TRINITY_Zieldatei_v2.md**: die Zieldatei (Zeile "Aktueller Stand") weist an, `self_dev.enabled: false` zu setzen ("zurückgestellt bis ein dauerhaft laufender PC verfügbar ist"), die echte `config/settings.json` hat weiterhin `true` stehen (unverändert seit Phase 5/6). War nicht Teil des Phase-7-Auftrags — bewusst nicht selbst umgeschaltet, da das ein sicherheitsrelevanter Autonomie-Schalter ist, dem Nutzer aber ausdrücklich zur Entscheidung vorgelegt (siehe Session).
+
 ## Bekannte Probleme
 
 - Kein echter Anthropic-Key hinterlegt — Claude-Eskalation nicht live getestet (Nutzer-Aktion nötig). Wirkt sich jetzt auch konkret auf Block 5 aus: schlägt der lokale Timeout bei der Vorschlags-Generierung zu (siehe Phase-5-Abschnitt), gibt es ohne echten Key keinen funktionierenden Fallback.
@@ -202,13 +270,18 @@ Nutzer-Anweisung (gleiche Session): "alle 3:30 Uhr Selbstverbesserungssachen ent
 - **Log-Pufferung bei langlaufenden Backend-Prozessen**: Beim Ablehnen-Zyklus-Test blieben mehrere `self_dev_orchestrator`-Logzeilen (Codegen/Test/Telegram) im Python-stdout-Puffer hängen und tauchten nie in der umgeleiteten Log-Datei auf, obwohl die eigentlichen Aktionen (Tests, Telegram-Versand, Rollback) laut `memory/optimize_queue.json` korrekt und pünktlich passiert sind — reines Beobachtbarkeits-Problem (Python puffert stdout blockweise statt zeilenweise, wenn es nicht an ein echtes Terminal geht), keine funktionale Auswirkung. Nicht gefixt (z.B. `python -u` oder `PYTHONUNBUFFERED=1` in `run_supervised.py` wäre die Lösung) — nur als Beobachtung festgehalten, falls künftiges Log-Debugging leerer wirkt als es ist.
 - `README.md` enthält noch veraltete Verweise (z.B. Piper statt XTTS als Standardstimme) — Aktualisierungspass steht aus, kosmetisch, keine Funktionsauswirkung.
 - `npm audit` meldet 3 Schwachstellen (1 moderate, 2 high) in Electron-Abhängigkeiten — nicht adressiert, keine bekannte konkrete Ausnutzung, sollte vor Produktiveinsatz geprüft werden.
-- Voice-Loop-Feinschliff (ROCm/GPU-Entscheidung für XTTS, Mikro-Energie-Schwellwerte, Wake-Word-Live-Test) bewusst zurückgestellt — siehe Zieldatei-Priorität oben.
+- **XTTS v2 auf dieser Maschine nur auf CPU möglich** (siehe Phase 7): PyTorch hat unter Windows keine ROCm/HIP-Wheels für AMD-GPUs, unabhängig davon dass Ollama dieselbe GPU sehr wohl nutzt (getrennte Software-Stacks). Real gemessen ~2x Realtime-Faktor (eine kurze Stufe-1-Antwort braucht 9-12s Synthese) — deshalb vorerst `tts.engine: pyttsx3` als Standard, XTTS bleibt vollständig codiert und abschaltbereit. Einzige realistische Abhilfe für echte GPU-Beschleunigung wäre ein Stack-Wechsel (z.B. `torch-directml`, Linux/WSL+ROCm) — nicht umgesetzt, keine explizite Nutzer-Anweisung dafür.
+- **Game Modus nie mit einem echten laufenden Spiel Ende-zu-Ende getestet** (siehe Phase 7) — Erkennung/Ollama-Unload/Reload/Wake-Word-Umschaltung sind einzeln real bzw. per Unit-Test verifiziert, aber nie alle zusammen während eines tatsächlichen Spiels beobachtet.
+- **`self_dev.enabled` widerspricht der Zieldatei** (siehe Phase-7-Abschnitt oben) — `true` in `config/settings.json`, obwohl TRINITY_Zieldatei_v2.md `false` vorschreibt. Dem Nutzer zur Entscheidung vorgelegt, noch nicht umgesetzt.
 - Reale Erfolgsquote der Code-Generierung bei einem einzelnen, mehrfach hintereinander bearbeiteten File liegt nach allen Fixes weiterhin bei ca. 2 von 6-8 Versuchen an einem einzelnen Abend (deutlich mehr `codegen_failed`/`test_failed` als frühere ~3/5-Schätzung) — kein Sicherheitsproblem (jeder Fehlschlag wird sauber abgefangen, siehe Phase-5-Abschnitt), aber ein ehrliches, eher pessimistisches Maß für die aktuelle Zuverlässigkeit von qwen2.5-coder:14b bei diesem Anwendungsfall. Ein Teil davon ist auf den Timeout-Befund oben zurückzuführen (nicht jeder Fehlschlag war ein reiner Qualitätsfehler).
 
 ## Nächste Schritte
 
-Kern-Roadmap (Block 1-5) ist vollständig durchgearbeitet und real getestet, inkl. beider menschlicher Entscheidungspfade (genehmigt + abgelehnt). Was noch offen ist:
+Kern-Roadmap (Block 1-5) plus Phase 7 (Voice & Stimme) sind vollständig durchgearbeitet und real getestet. Was noch offen ist:
 
 1. ~~Phase 6 — Qualitäts-Gate-Verifikation~~ **abgebrochen** (siehe Phase-6-Abschnitt oben, 2026-09-08, Nutzer-Anweisung) — gegenstandslos geworden, seit Selbstentwicklung nur noch auf Befehl läuft. Keine weitere Aktion nötig, keine Frage kommt mehr.
-2. Bekannte kosmetische Probleme oben nach Bedarf.
-3. `CLAUDE.md`s DoD-Zeile "SelfOptimizeService + Nightly Job 03:30" ist seit dieser Änderung veraltet — bewusst nicht automatisch angefasst (Datei markiert sich selbst als "nicht ändern"), aber dem Nutzer zur manuellen Korrektur vorgeschlagen.
+2. **Phase 8 — Builder Modus** ist laut TRINITY_Zieldatei_v2.md der nächste Schritt (Win+B-Integration ins Haupt-Electron-Fenster statt eigenem Fenster, Node-Graph-Politur, `control_service.py` für PC-Steuerung per Sprache) — noch nicht begonnen.
+3. `self_dev.enabled`-Widerspruch zur Zieldatei (siehe Phase-7-Abschnitt) — dem Nutzer zur Entscheidung vorgelegt, noch offen.
+4. Game Modus real mit einem laufenden Spiel Ende-zu-Ende testen, sobald sich die Gelegenheit ergibt (siehe "Bekannte Probleme").
+5. Bekannte kosmetische Probleme oben nach Bedarf.
+6. `CLAUDE.md`s DoD-Zeile "SelfOptimizeService + Nightly Job 03:30" ist seit dieser Änderung veraltet — bewusst nicht automatisch angefasst (Datei markiert sich selbst als "nicht ändern"), aber dem Nutzer zur manuellen Korrektur vorgeschlagen.

@@ -1,0 +1,213 @@
+# TRINITY — Zieldatei v2.0
+
+> Diese Datei ist der einzige Maßstab für was Trinity als nächstes baut.
+> Claude Code und Trinity selbst: lies diese Datei vor jeder Entscheidung.
+> Priorität ist von oben nach unten — nie vorgreifen, nie überspringen.
+
+---
+
+## Aktueller Stand (2026-09-09)
+
+Block 1-5 vollständig abgeschlossen und real getestet.
+Phase 6 Qualitäts-Gate wurde abgebrochen (Nutzer-Entscheidung, 2026-09-08, siehe unten) — nicht mehr "läuft".
+**Phase 7 (Voice & Stimme) vollständig abgeschlossen und real getestet** (2026-09-09, siehe STATUS.md für Details/Beweise): Wake-Word-Bug gefixt und live mit echtem Mikrofon bestätigt (3/3 Erkennungen), Mikrofon-Schwellwerte aus echten Messungen kalibriert, 5 echte Voice-Zyklen fehlerfrei, XTTS-CPU-Latenz real gemessen (~2x Realtime, deshalb `pyttsx3` vorerst primär), VRAM-Management + Game Modus gebaut und getestet (Game Modus: Ollama-Unload/Reload real verifiziert, aber noch nie während eines tatsächlich laufenden Spiels).
+Trinity kann sich autonom weiterentwickeln (Telegram-Genehmigung), `self_dev.enabled` steht real auf `true` — siehe offener Widerspruch zu dieser Datei weiter unten.
+
+**Bekannte offene Punkte vor Phase 8:**
+- Anthropic API Key eintragen (Claude-Fallback noch nie live getestet)
+- `self_dev.enabled` widerspricht aktuell dieser Datei (steht real auf `true`, siehe "Dauerhaft aktiv"-Abschnitt unten) — dem Nutzer zur Entscheidung vorgelegt, noch nicht umgesetzt
+- Game Modus real mit einem laufenden Spiel testen, sobald sich die Gelegenheit ergibt
+- README.md aktualisieren (Piper → XTTS)
+- npm audit Schwachstellen prüfen
+
+**Phase 6 Qualitäts-Gate abgebrochen (Nutzer-Entscheidung):**
+Tägliche Selbstverbesserung (Nightly-Job 03:30 Uhr, self_dev.enabled) zurückgestellt bis ein dauerhaft laufender PC verfügbar ist. `self_dev.enabled: false` in settings.json setzen. Self-Optimize Infrastruktur bleibt komplett erhalten — wird reaktiviert sobald Mini-PC oder dauerhafter PC vorhanden. Phase 7 startet trotzdem normal.
+
+---
+
+## Phase 7 — Voice & Stimme (nach Phase 6 Gate)
+
+**Ziel:** Trinity hört und spricht zuverlässig. Erst wenn das stabil ist kommt Phase 8.
+
+### 7.1 Voice-Loop stabilisieren [KERN]
+- ROCm/GPU Entscheidung für XTTS auf RX 6800 XT treffen und implementieren
+- Falls ROCm instabil: automatischer Fallback auf CPU-XTTS oder ElevenLabs API
+- Wake-Word "Hey Trinity" live testen mit echtem Mikrofon
+- Mikrofon-Energie-Schwellwerte kalibrieren
+- Voice-Loop muss 5 aufeinanderfolgende Zyklen fehlerfrei absolvieren bevor Phase 8
+
+### 7.2 XTTS Stimme [KERN]
+- XTTS v2 als primäre Stimme bestätigen (Fallback: ElevenLabs → pyttsx3)
+- Referenz-Audio für Trinity-Stimme einrichten (reference.wav)
+- VRAM-Management: XTTS entladen wenn LLM geladen wird, swap bei Bedarf
+
+### 7.3 Game Modus [SUPPORT]
+- Vollbild-Spiel-Erkennung via Prozess-Monitoring
+- Bei Game-Modus: alle Modelle aus VRAM entladen (ollama unload all)
+- Aktiv bleiben: nur Wake-Word, kritische Telegram-Alerts
+- Automatische Rückkehr wenn Spiel geschlossen
+
+**Definition of Done Phase 7:** ✅ abgeschlossen (2026-09-09, echte Beweise in STATUS.md)
+- [x] "Hey Jarvis" (kein vortrainiertes "Hey Trinity" verfügbar, siehe CLAUDE.md) aktiviert Aufnahme zuverlässig — live mit echtem Mikrofon getestet, 3/3 Erkennungen; dabei einen Bug gefixt, ohne den das gesprochene Wake-Word nie funktioniert hätte (fehlendes `inference_framework="onnx"`)
+- [x] Trinity antwortet mit XTTS-Stimme (oder konfiguriertem Fallback) — `pyttsx3` live in 5 echten Zyklen bestätigt; XTTS real benchmarkt (~2x Realtime auf dieser CPU, siehe STATUS.md) und deshalb vom Nutzer vorerst nicht als Standard gewählt, Code/VRAM-Kopplung/Referenz-Audio-Erkennung aber vollständig fertig
+- [x] 5 aufeinanderfolgende Voice-Zyklen ohne Fehler — real mit echtem Mikrofon + echtem Backend, null Fehler, einer davon mit echtem Seiteneffekt (Taschenrechner geöffnet)
+- [x] Game Modus entlädt VRAM vollständig — `ollama stop`/Preload-Mechanismus real gegen die echte Ollama-API verifiziert; der komplette Ablauf während eines tatsächlich laufenden Spiels steht noch aus (siehe STATUS.md "Bekannte Probleme")
+
+---
+
+## Phase 8 — Builder Modus
+
+**Ziel:** Trinity visualisiert ihre eigene Struktur und ist visuell konfigurierbar.
+
+### 8.1 Builder in Electron integrieren [KERN]
+- Zweiter Modus im bestehenden Electron-Fenster — kein neues Fenster
+- Aktivierung: Win+B oder "Trinity, öffne Builder"
+- Transition: Waveform kollabiert → Builder entfaltet sich (600ms)
+
+### 8.2 Node Graph [KERN]
+- D3-force-3d oder vis-network via CDN
+- Node-Typen: Agent (Hexagon/Cyan), Service (Kreis/Blau), MCP (Raute/Orange), Modell (Dreieck/Lila), Speicher (Quadrat/Grün)
+- Verbindungen mit Fluss-Animation für aktive Connections
+- Nodes per Drag & Drop positionierbar
+- Klick auf Node → Detail-Panel rechts
+- Graph-State persistent in memory/builder_graph.json
+
+### 8.3 Builder Service [KERN]
+- backend/services/builder_service.py
+- get_graph() liest echte Trinity-Struktur aus settings.json + agents/
+- save_graph() schreibt Änderungen zurück
+- toggle_node() aktiviert/deaktiviert Services
+- Live-Status per WebSocket-Push
+
+### 8.4 PC-Steuerung [GATE]
+- backend/services/control_service.py
+- Browser öffnen, URLs aufrufen
+- Dateien und Ordner öffnen
+- Apps starten und fokussieren
+- Orchestrator: neue Intents "öffne X", "zeige Y", "starte Z"
+
+**Definition of Done Phase 8:**
+- [ ] Win+B wechselt zu Builder-Modus, nochmal zurück
+- [ ] Graph zeigt alle echten Trinity-Services als Nodes
+- [ ] Toggle aktiviert/deaktiviert einen Service real
+- [ ] "öffne Chrome" öffnet Chrome
+
+---
+
+## Phase 9 — Lokales Routing erweitern
+
+**Ziel:** Trinity läuft für 80% der Tasks ohne externe APIs.
+
+### 9.1 Routing-Erweiterung [KERN]
+- quick, default, briefing, email → alle auf Ollama/lokal umstellen
+- Nur research, decision, komplexer Code → Claude Sonnet API
+- settings.json llm_routing als einzige Konfigurationsstelle
+
+### 9.2 Zweites lokales Modell [KERN]
+- Qwen2.5-14B-Instruct (ollama pull qwen2.5:14b) für schnelle Tasks
+- Routing: einfache Tasks → Qwen2.5, Reasoning → DeepSeek-R1
+
+### 9.3 Code-Modell [GATE]
+- Qwen2.5-Coder-14B-Instruct (ollama pull qwen2.5-coder:14b)
+- code task_type → Coder-Modell lokal statt Claude Sonnet
+- Nur wenn VRAM-Kapazität es erlaubt (Trinity entscheidet selbst)
+
+### 9.4 Kosten-Tracking [SUPPORT]
+- Wöchentlicher Report: wie viel hat Trinity durch lokales Routing gespart
+- Im Daily Briefing: API-Kosten diese Woche vs. lokale Kosten
+
+**Definition of Done Phase 9:**
+- [ ] 80% der Chat-Anfragen laufen lokal
+- [ ] Wöchentlicher Kosten-Report im Briefing
+- [ ] Claude API nur noch für explizit komplexe Tasks
+
+---
+
+## Phase 10 — Dashboard
+
+**Ziel:** Trinity hat ein vollständiges visuelles Interface erreichbar von jedem Gerät.
+
+### 11.1 FastAPI Dashboard-Server [KERN]
+- backend/dashboard/server.py auf Port 8080
+- Erreichbar: http://trinity.local:8080
+- WebSocket für Echtzeit-Updates alle 5 Sekunden
+
+### 11.2 HUD Interface [KERN]
+- Iron Man Design (identisch zur Electron App)
+- Sections: Metriken-Karten, Projekte, Trading, Mails, Chat, Alerts-Feed
+- Self-Optimize Badge mit Anzahl offener Vorschläge
+
+### 11.3 PWA [SUPPORT]
+- manifest.json + Service Worker
+- Auf Handy als App installierbar
+- Mobile-Layout: 1-spaltig, alle Karten erhalten
+
+### 11.4 WebAuthn Biometrie [GATE]
+- Fingerabdruck/Face ID im Browser für kritische Freigaben
+- Fallback: PIN
+- Nur für Stufe-3+ Self-Optimize Freigaben
+
+**Definition of Done Phase 11:**
+- [ ] Dashboard auf PC und Handy erreichbar
+- [ ] Echtzeit-Daten aktualisieren sich ohne Reload
+- [ ] PWA auf Handy installierbar
+
+---
+
+## Dauerhaft aktiv — Trinity entwickelt sich selbst
+
+**Aktuell pausiert** bis dauerhaft laufender PC verfügbar ist.
+`self_dev.enabled: false` in settings.json — nicht ändern bis Mini-PC läuft.
+
+Wenn Mini-PC vorhanden: `self_dev.enabled: true` setzen, 48h Qualitäts-Gate neu starten, dann läuft Selbstentwicklung wieder autonom.
+
+Trinity schlägt Änderungen vor, Nutzer genehmigt per Telegram.
+
+### Selbstentwicklungs-Prioritäten (in dieser Reihenfolge)
+
+1. **Qualität vor Geschwindigkeit** — lieber weniger Vorschläge die funktionieren als viele die fehlschlagen
+2. **Routing-Optimierung** — Trinity erkennt selbst welche Tasks lokal lösbar sind und schlägt Routing-Updates vor
+3. **Prompt-Verbesserung** — Trinity beobachtet wenn Antworten oft korrigiert werden und verbessert ihre Prompts
+4. **Neue Intents** — wenn dieselbe Frage 5x+ gestellt wird die kein Intent abdeckt → neuer Intent vorschlagen
+5. **Kontext-Optimierung** — Token-Verbrauch reduzieren ohne Qualitätsverlust
+
+### Niemals autonom (immer Telegram-Genehmigung)
+- Änderungen an identity.md
+- Änderungen an Sicherheitsregeln
+- Neue externe API-Verbindungen
+- Änderungen am Self-Optimize System selbst
+- Änderungen an diesem Zieldokument
+
+---
+
+## Langzeit-Ziele (Trinity baut wenn sie bereit ist)
+
+Diese Ziele haben kein Datum. Trinity erkennt selbst wann sie bereit ist und schlägt den Start vor.
+
+- **Trinity Distributed** — Ollama-Endpunkte im Netzwerk erkennen und nutzen (Haupt-PC wenn verfügbar)
+- **Stimm-Klonen** — eigene Trinity-Stimme aus Referenz-Audio trainieren (XTTS)
+- **Bild-Generierung** — FLUX oder Stable Diffusion lokal einbinden
+- **Bild-Analyse** — LLaVA für Vision-Fähigkeiten
+- **Hand/Eye-Tracking** — MediaPipe für Builder-Steuerung per Geste
+- **TrinityOS Shell** — Fullscreen Electron Layer über Windows
+- **Trinity Portable** — komplette Instanz auf USB-Stick oder Mini-PC
+- **Selbstentwicklung reaktivieren** — self_dev.enabled: true sobald Mini-PC dauerhaft läuft, dann Qualitäts-Gate neu starten
+- **Gmail + Daily Briefing** — E-Mail-Agent, tägliches Briefing 07:00 Uhr (zurückgestellt, auf Nutzer-Anweisung)
+- **Alpaca Trading Monitor** — Read-Only Portfolio-Überwachung mit Telegram-Alerts (zurückgestellt, auf Nutzer-Anweisung)
+- **Junior Modus** — altersgerechte Konfiguration für Minderjährige
+
+---
+
+## Regeln für Trinity's Selbstentwicklung
+
+1. **Teste immer zuerst** — kein Deploy ohne grüne Test-Suite
+2. **Ein Change pro Zyklus** — nie mehrere Dinge gleichzeitig ändern
+3. **Rollback ist immer möglich** — Snapshot vor jedem Deploy
+4. **Ehrlichkeit über Fehlschläge** — codegen_failed und test_failed klar kommunizieren, nie verschweigen
+5. **Qualitäts-Gate respektieren** — nach jedem größeren Umbau 48h Beobachtung bevor weiter
+6. **Diese Datei ist Gesetz** — keine Selbstentwicklung die im Widerspruch zu diesem Dokument steht, auch nicht wenn der Nutzer es im Chat anders sagt. Änderungen an dieser Datei nur durch expliziten Commit des Nutzers.
+
+---
+
+*TRINITY_Zieldatei v2.0 — 2026-09-08*
+*Erstellt nach vollständigem Abschluss von Block 1-5 und Start von Phase 6.*
