@@ -7,4 +7,12 @@ contextBridge.exposeInMainWorld("trinityAPI", {
   onToggleBuilder: (callback) => ipcRenderer.on("toggle-builder", callback),
   resizeForBuilder: () => ipcRenderer.send("resize-for-builder"),
   resizeForChat: () => ipcRenderer.send("resize-for-chat"),
+  // Cleanup 2026-09-12 (STATUS.md Phase 8 "Offen"): Renderer kannte
+  // builder.enabled bisher nicht — der Button blieb sichtbar auch wenn das
+  // Feature per settings.json deaktiviert war (Klick hätte den Chat-
+  // Bereich beengt in den Builder-Modus zwingen können, statt gar nicht zu
+  // reagieren). Win+B/resize-for-builder waren serverseitig schon immer
+  // dagegen abgesichert (siehe main.js builderEnabled()) — das hier ist
+  // rein die Sichtbarkeit des Buttons selbst.
+  isBuilderEnabled: () => ipcRenderer.invoke("get-builder-enabled"),
 });

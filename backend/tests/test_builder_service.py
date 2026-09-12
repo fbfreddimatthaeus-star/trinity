@@ -79,6 +79,21 @@ def test_get_graph_overlays_saved_positions(isolated_paths):
     assert "x" not in by_id["local_llm_service"]  # kein gespeicherter Wert -> unangetastet
 
 
+def test_get_graph_overlays_saved_z_coordinate_when_present(isolated_paths):
+    """2026-09-12 (3D-Umstellung, siehe builder-view.js): z ist optional —
+    ältere/2D-only-Positionen ohne z bleiben gültig (siehe Test oben)."""
+    _settings_path, graph_state_path = isolated_paths
+    graph_state_path.parent.mkdir(parents=True, exist_ok=True)
+    graph_state_path.write_text(
+        json.dumps({"positions": {"orchestrator": {"x": 12.5, "y": -3, "z": 7.0}}}), encoding="utf-8"
+    )
+
+    core = _fake_core()
+    graph = BuilderService(core).get_graph()
+    by_id = {n["id"]: n for n in graph["nodes"]}
+    assert by_id["orchestrator"]["z"] == 7.0
+
+
 def test_get_node_status_returns_matching_node_or_none(isolated_paths):
     core = _fake_core()
     svc = BuilderService(core)

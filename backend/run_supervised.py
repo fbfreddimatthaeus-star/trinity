@@ -28,6 +28,7 @@ Nutzung: `python -m backend.run_supervised` statt `python -m backend.main`.
 from __future__ import annotations
 
 import json
+import os
 import subprocess
 import sys
 import time
@@ -104,10 +105,20 @@ def _is_deploy_related(last_deploy: dict | None) -> bool:
 
 def main() -> None:
     crash_times: deque[float] = deque(maxlen=CRASH_LOOP_THRESHOLD)
+    # STATUS.md "Bekannte Probleme" (Log-Pufferung): ohne PYTHONUNBUFFERED
+    # puffert Python stdout blockweise statt zeilenweise, sobald es nicht an
+    # ein echtes Terminal geht (z.B. in eine Datei umgeleitet) — mehrere
+    # self_dev_orchestrator-Logzeilen blieben dadurch real im Puffer hängen
+    # und tauchten nie in der Log-Datei auf, obwohl die Aktionen selbst
+    # korrekt passiert waren (reines Beobachtbarkeits-Problem, keine
+    # Funktionsauswirkung). copy() statt Mutation von os.environ selbst,
+    # damit dieser Prozess (run_supervised.py) unangetastet bleibt.
+    env = os.environ.copy()
+    env["PYTHONUNBUFFERED"] = "1"
 
     while True:
         start = time.time()
-        code = subprocess.call([sys.executable, "-m", "backend.main"], cwd=str(PROJECT_ROOT))
+        code = subprocess.call([sys.executable, "-m", "backend.main"], cwd=str(PROJECT_ROOT), env=env)
         runtime = time.time() - start
         _log(f"backend.main beendet mit Exit-Code {code} nach {runtime:.1f}s")
 

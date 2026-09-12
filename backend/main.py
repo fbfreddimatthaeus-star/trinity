@@ -13,6 +13,7 @@ import logging
 import os
 import threading
 import time
+import uuid
 
 from backend.agents.orchestrator import Orchestrator, classify_intent, classify_task_type
 from backend.agents.self_dev_orchestrator import SelfDevOrchestrator
@@ -27,7 +28,7 @@ from backend.services.game_mode_service import GameModeService
 from backend.services.git_workspace_service import GitWorkspaceService
 from backend.services.graph_state_service import GraphStateService
 from backend.services.llm_service import LLMService
-from backend.services.local_llm_service import LocalLLMService
+from backend.services.local_llm_service import LocalLLMError, LocalLLMService
 from backend.services.logger import setup_logging
 from backend.services.memory_service import MemoryService
 from backend.services.model_router import ModelRouter
@@ -36,6 +37,7 @@ from backend.services.self_test_service import SelfTestService
 from backend.services.stt_service import STTService
 from backend.services.telegram_service import TelegramService
 from backend.services.tts_service import TTSService
+from backend.services.vision_service import VisionService
 from backend.services.wake_word import WakeWordService
 from backend.services.windows_agent import WindowsAgentService
 
@@ -98,7 +100,16 @@ class TrinityCore:
         # warum das eine dünne Ergänzung um WindowsAgentService ist statt
         # einer zweiten, parallelen Implementierung.
         self.control_service = ControlService(self.windows_agent)
-        self.orchestrator = Orchestrator(self.router, self.memory, self.windows_agent, self.control_service)
+        # Block C1 — Bild-Analyse (LLaVA via Ollama, siehe vision_service.py).
+        # Eigener Service statt über ModelRouter/LocalLLMService (Regel-1-
+        # Ausnahme gilt nur für Claude — für lokale Ollama-Aufrufe ist der
+        # etablierte Präzedenzfall TTSService/GameModeService: Services mit
+        # eigenem, andersartigem Ollama-Aufruf UND eigenem VRAM-Lebenszyklus
+        # dürfen lokal direkt sprechen, siehe vision_service.py Moduldoc).
+        self.vision = VisionService(settings, self.local)
+        self.orchestrator = Orchestrator(
+            self.router, self.memory, self.windows_agent, self.control_service, self.vision
+        )
         self.proactive_agent = ProactiveAgent(settings, self.budget_guard, memory_service=self.memory)
 
         # Selbstentwicklung (Zieldatei Block 5) — self_dev.enabled=false
@@ -137,6 +148,24 @@ class TrinityCore:
 
         self.two_stage_enabled = cfg_get(settings, "response.two_stage_enabled", True)
         self.two_stage_word_threshold = cfg_get(settings, "response.two_stage_word_threshold", 8)
+
+        # Block A1 — Token-Streaming in die UI. Code-Default bewusst False
+        # (nicht wie in settings.example.json/settings.json dokumentiert
+        # True) — jeder Test/Aufrufer, der TrinityCore mit einem minimalen
+        # Settings-Dict ohne diesen Schlüssel konstruiert, verhält sich damit
+        # exakt wie vor Block A (kein on_chunk, keine stream_id in Broadcasts,
+        # keine bestehende exact-match-Assertion bricht). Auf der echten
+        # Maschine steht es über settings.json explizit auf True.
+        self.streaming_enabled = cfg_get(settings, "llm.streaming_enabled", False)
+
+        # Block A2 — Reflex-Modell für Stufe 1. Gleicher Grund für den
+        # False-Code-Default wie oben; zusätzlich real riskant, es ungefragt
+        # per Default an einzuschalten, so lange qwen2.5:0.5b nicht
+        # garantiert gepullt ist (LocalLLMError fängt das zwar sauber ab,
+        # siehe _generate_quick_reply(), aber "einfach an" ohne Modell wäre
+        # bei jeder einzigen Stufe-1-Anfrage ein sinnloser Netzwerk-Roundtrip).
+        self.reflex_enabled = cfg_get(settings, "response.reflex_enabled", False)
+        self.reflex_model = cfg_get(settings, "response.reflex_model", "qwen2.5:0.5b")
 
         self.clients: set = set()
         self.state = "idle"
@@ -206,6 +235,40 @@ class TrinityCore:
         self_optimize.log_state_transition(state)
         self.broadcast({"type": "state", "state": state})
 
+    # ------------------------------------------------------------------
+    # Block A1 — Token-Streaming: WS-Contract `stream_chunk: {stream_id,
+    # text, done}` (`text` ist bei done=false immer ein Delta, bei done=true
+    # ein leerer String — nur ein Ende-Signal). Ergänzt, ersetzt NICHT den
+    # bestehenden `message`-Broadcast: der bleibt die einzige Quelle für
+    # Logging/Speicher/nicht-streamende Clients und trägt bei einer
+    # gestreamten Antwort zusätzlich dieselbe `stream_id`, damit app.js die
+    # Live-Bubble beim endgültigen Text finalisiert statt eine zweite
+    # anzulegen (siehe electron/renderer/app.js).
+    # ------------------------------------------------------------------
+    def _stream_id(self) -> str:
+        return uuid.uuid4().hex[:12]
+
+    def _make_stream_broadcaster(self, stream_id: str, abandon_event: threading.Event | None = None):
+        """`abandon_event` (nur Stufe 2 im reflex-parallelen Pfad, siehe
+        _run_two_stage_turn): wird gesetzt, wenn der Nutzer Stufe 1
+        unterbrochen hat und die im Hintergrund weiterlaufende Stufe-2-
+        Berechnung verworfen wird — ohne diese Bremse würde der bereits
+        laufende Hintergrund-Thread munter weiter in den NÄCHSTEN Turn hinein
+        broadcasten (anders als vorher: früher hing das Ergebnis nur
+        ungenutzt im `stage2`-Dict, jetzt broadcastet schon `handle_user_text`
+        selbst währenddessen, siehe Docstring dort)."""
+        def _on_chunk(delta: str) -> None:
+            if abandon_event is not None and abandon_event.is_set():
+                return
+            self.broadcast({"type": "stream_chunk", "stream_id": stream_id, "text": delta, "done": False})
+        return _on_chunk
+
+    def _broadcast_trinity_message(self, text: str, stream_id: str | None = None) -> None:
+        msg = {"type": "message", "role": "trinity", "text": text}
+        if stream_id:
+            msg["stream_id"] = stream_id
+        self.broadcast(msg)
+
     def notify(self, text: str, level: str = "info") -> None:
         """
         HUD-Benachrichtigung (TrinityOS Shell zeigt das als Overlay statt
@@ -242,11 +305,21 @@ class TrinityCore:
     # ------------------------------------------------------------------
     # Turn-Verarbeitung
     # ------------------------------------------------------------------
-    def handle_user_text(self, text: str, task_type: str = "chat") -> dict:
+    def handle_user_text(self, text: str, task_type: str = "chat", on_chunk=None) -> dict:
+        """`on_chunk` (Block A1): None (Standard, unverändert) oder ein
+        Callable[[str], None] — siehe ModelRouter.ask()/_run_two_stage_turn()
+        für die Streaming-Verdrahtung. WICHTIG (anders als vorher): ist
+        `on_chunk` gesetzt, broadcastet dieser Aufruf schon WÄHREND der
+        Generierung (über den Callback), nicht erst wenn diese Methode
+        zurückkehrt — ein Aufrufer, der das Ergebnis danach verwirft (siehe
+        `_make_stream_broadcaster` abandon_event), muss das selbst abfangen."""
         context = self.memory.get_context(current_message=text, model_router=self.router)
         system_prompt = (context["combined"] or SYSTEM_PROMPT_DEFAULT) + VOICE_STYLE_INSTRUCTION
 
-        result = self.router.ask(system_prompt, [{"role": "user", "content": text}], task_type=task_type)
+        kwargs = {"task_type": task_type}
+        if on_chunk is not None:
+            kwargs["on_chunk"] = on_chunk
+        result = self.router.ask(system_prompt, [{"role": "user", "content": text}], **kwargs)
 
         self_optimize.log_interaction(text, result["text"], intent=task_type, source=result["source"])
         self.memory.log_message("user", text)
@@ -310,29 +383,58 @@ class TrinityCore:
             return False
         return True
 
-    def _generate_quick_reply(self, text: str) -> str:
-        """
-        Schneller Ein-Satz-Reflex direkt über den ModelRouter — bewusst NICHT
-        über handle_user_text()/vollen Vault-Kontext, das wäre für einen
-        reinen Sofort-Satz unnötig langsam. Kein Absturz bei Fehler (Regel 4)
-        — leerer String löst in _run_two_stage_turn() einen sauberen Fallback
-        auf die normale Einzelantwort aus.
+    _QUICK_REPLY_SYSTEM_PROMPT = (
+        "Antworte in GENAU EINEM sehr kurzen Satz, kein 'Gerne'/'Natürlich'/"
+        "'Selbstverständlich'. Das ist nur eine kurze Sofort-Reaktion — eine "
+        "ausführlichere Antwort folgt direkt danach, wiederhole dich später nicht."
+        + VOICE_STYLE_INSTRUCTION
+    )
 
-        task_type="quick" (Zieldatei 9.1) IMMER, unabhängig vom Inhalt der
-        Frage — die Stufe-1-Antwort soll immer schnell/lokal bleiben (Qwen),
-        auch wenn die eigentliche Frage später als "reasoning"/"research"/
-        "complex" eingestuft wird (siehe classify_task_type() in
-        orchestrator.py, das läuft nur für die Stufe-2-Vollantwort).
+    def _generate_quick_reply(self, text: str, stream_id: str | None = None) -> str:
         """
+        Schneller Ein-Satz-Reflex — bewusst NICHT über handle_user_text()/
+        vollen Vault-Kontext, das wäre für einen reinen Sofort-Satz unnötig
+        langsam. Kein Absturz bei Fehler (Regel 4) — leerer String löst in
+        _run_two_stage_turn() einen sauberen Fallback auf die normale
+        Einzelantwort aus (identisch zu "wenn es ausfällt, Stufe 1
+        überspringen", Zieldatei Block A2).
+
+        Block A2 — Reflex-Modell (`response.reflex_enabled`): läuft dann
+        DIREKT über LocalLLMService mit `response.reflex_model` (Standard
+        qwen2.5:0.5b) — bewusst OHNE ModelRouter/Fallback-Kette (Auftrag:
+        "kein Routing, kein Fallback nötig — wenn es ausfällt einfach Stufe 1
+        überspringen"). Deaktiviert (Standard, siehe __init__): alter Pfad
+        über ModelRouter mit task_type="quick" (Zieldatei 9.1) IMMER,
+        unabhängig vom Inhalt der Frage — die Stufe-1-Antwort soll immer
+        schnell/lokal bleiben (Qwen), auch wenn die eigentliche Frage später
+        als "reasoning"/"research"/"complex" eingestuft wird (siehe
+        classify_task_type() in orchestrator.py, das läuft nur für die
+        Stufe-2-Vollantwort)."""
+        on_chunk = self._make_stream_broadcaster(stream_id) if (self.streaming_enabled and stream_id) else None
+
+        if self.reflex_enabled:
+            try:
+                kwargs = {"task_type": "quick"}
+                if on_chunk is not None:
+                    kwargs["on_chunk"] = on_chunk
+                reply = self.local.ask(
+                    self.reflex_model, self._QUICK_REPLY_SYSTEM_PROMPT, [{"role": "user", "content": text}], **kwargs
+                )
+                return reply.strip()
+            except LocalLLMError as exc:
+                logger.warning(
+                    "Reflex-Modell '%s' fehlgeschlagen, überspringe Stufe 1: %s", self.reflex_model, exc
+                )
+                return ""
+            except Exception as exc:  # noqa: BLE001 — Regel 4: nie crashen
+                logger.warning("Stufe-1-Reflex unerwartet fehlgeschlagen, überspringe Stufe 1: %s", exc)
+                return ""
+
         try:
-            result = self.router.ask(
-                "Antworte in GENAU EINEM sehr kurzen Satz, kein 'Gerne'/'Natürlich'/"
-                "'Selbstverständlich'. Das ist nur eine kurze Sofort-Reaktion — eine "
-                "ausführlichere Antwort folgt direkt danach, wiederhole dich später nicht."
-                + VOICE_STYLE_INSTRUCTION,
-                [{"role": "user", "content": text}],
-                task_type="quick",
-            )
+            kwargs = {"task_type": "quick"}
+            if on_chunk is not None:
+                kwargs["on_chunk"] = on_chunk
+            result = self.router.ask(self._QUICK_REPLY_SYSTEM_PROMPT, [{"role": "user", "content": text}], **kwargs)
             return result["text"].strip()
         except Exception as exc:  # noqa: BLE001
             logger.warning("Stufe-1-Sofortantwort fehlgeschlagen, falle auf Einzelantwort zurück: %s", exc)
@@ -341,48 +443,88 @@ class TrinityCore:
     def _run_two_stage_turn(self, text: str, task_type: str, speak: bool = True) -> dict:
         stage2: dict = {}
         stage2_done = threading.Event()
+        # Block A1: wird gesetzt, wenn Stufe 1 unterbrochen wurde und die im
+        # Hintergrund weiterlaufende Stufe-2-Berechnung verworfen wird — ohne
+        # das würde ihr Streaming-Callback noch in den NÄCHSTEN Turn hinein
+        # broadcasten (siehe _make_stream_broadcaster-Docstring).
+        abandon_stage2_stream = threading.Event()
+        stage1_stream_id = self._stream_id() if self.streaming_enabled else None
+        stage2_stream_id = self._stream_id() if self.streaming_enabled else None
 
         def _compute_stage2():
-            stage2.update(self.handle_user_text(text, task_type=task_type))
+            kwargs = {"task_type": task_type}
+            if stage2_stream_id:
+                kwargs["on_chunk"] = self._make_stream_broadcaster(
+                    stage2_stream_id, abandon_event=abandon_stage2_stream
+                )
+            stage2.update(self.handle_user_text(text, **kwargs))
             stage2_done.set()
 
-        # Reihenfolge ist wichtig, real reproduziert: beide Stufen laufen über
-        # denselben ModelRouter -> dasselbe lokale Ollama-Modell, das Requests
-        # an sich selbst nicht parallelisiert. Startet der (große) Stufe-2-
-        # Call zuerst, gewinnt er das Rennen um Ollama und die eigentlich
-        # kurze/schnelle Stufe-1-Antwort hängt dahinter fest — die volle
-        # Antwort war dann teils schon fertig, BEVOR Stufe 1 überhaupt zu
-        # sprechen anfing (~1 Minute zusätzliche Verzögerung statt der
-        # vorgesehenen 2-4s). Deshalb: erst Stufe 1 synchron abschicken,
-        # ERST DANACH den Stufe-2-Thread starten, der dann während Stufe 1
-        # spricht im Hintergrund weiterläuft (TTS = CPU, Ollama = GPU, keine
-        # Ressourcenkonkurrenz dort).
-        stage1_text = self._generate_quick_reply(text)
-        threading.Thread(target=_compute_stage2, daemon=True).start()
+        if self.reflex_enabled:
+            # Block A2: das Reflex-Modell (response.reflex_model) ist ein
+            # eigenes, kleines Modell, komplett getrennt vom Ollama-Modell,
+            # das Stufe 2 nutzt — anders als im else-Zweig unten gibt es hier
+            # KEINE gemeinsame Ressource, um die beide Stufen konkurrieren
+            # könnten. Stufe 2 darf deshalb sofort parallel starten, statt
+            # (wie vorher zwingend) auf Stufe 1 zu warten.
+            threading.Thread(target=_compute_stage2, daemon=True).start()
+            stage1_text = self._generate_quick_reply(text, stream_id=stage1_stream_id)
+        else:
+            # Reihenfolge ist wichtig, real reproduziert (STATUS.md Phase 1):
+            # ohne eigenes Reflex-Modell laufen beide Stufen über denselben
+            # ModelRouter -> dasselbe lokale Ollama-Modell, das Requests an
+            # sich selbst nicht parallelisiert. Startet der (große) Stufe-2-
+            # Call zuerst, gewinnt er das Rennen um Ollama und die eigentlich
+            # kurze/schnelle Stufe-1-Antwort hängt dahinter fest — die volle
+            # Antwort war dann teils schon fertig, BEVOR Stufe 1 überhaupt zu
+            # sprechen anfing (~1 Minute zusätzliche Verzögerung statt der
+            # vorgesehenen 2-4s). Deshalb: erst Stufe 1 synchron abschicken,
+            # ERST DANACH den Stufe-2-Thread starten.
+            stage1_text = self._generate_quick_reply(text, stream_id=stage1_stream_id)
+            threading.Thread(target=_compute_stage2, daemon=True).start()
 
         if not stage1_text:
-            # Stufe 1 fehlgeschlagen -> sauberer Fallback auf normale Einzelantwort
+            # Stufe 1 fehlgeschlagen/übersprungen -> sauberer Fallback auf
+            # normale Einzelantwort (Block A2: "wenn es ausfällt einfach
+            # Stufe 1 überspringen" — identisches Verhalten, ob der Reflex
+            # fehlschlug oder Stufe 1 grundsätzlich deaktiviert ist).
             stage2_done.wait(timeout=45)
             reply = stage2.get("text", "")
-            self.broadcast({"type": "message", "role": "trinity", "text": reply})
+            if stage2_stream_id:
+                self.broadcast({"type": "stream_chunk", "stream_id": stage2_stream_id, "text": "", "done": True})
+            self._broadcast_trinity_message(reply, stream_id=stage2_stream_id)
             completed = self._speak_with_interrupt(reply, speak=speak)
             return {"reply": reply, "source": stage2.get("source", ""), "interrupted": not completed}
 
         # Text sofort anzeigen, NICHT erst nach der (bei XTTS ggf. sehr
-        # langsamen, siehe Phase-1-Notizen) Sprachausgabe warten.
-        self.broadcast({"type": "message", "role": "trinity", "text": stage1_text})
+        # langsamen, siehe Phase-1-Notizen) Sprachausgabe warten. Bei
+        # aktivem Streaming lief der Text schon während der Generierung
+        # Wort-für-Wort per stream_chunk raus — dieser 'message'-Broadcast
+        # ist dann die abschließende, autoritative Fassung (Absicherung
+        # gegen einzelne verlorene Chunks), keine Dopplung: app.js
+        # finalisiert die bestehende Stream-Bubble anhand der stream_id
+        # statt eine zweite anzulegen.
+        if stage1_stream_id:
+            self.broadcast({"type": "stream_chunk", "stream_id": stage1_stream_id, "text": "", "done": True})
+        self._broadcast_trinity_message(stage1_text, stream_id=stage1_stream_id)
         completed = self._speak_with_interrupt(stage1_text, speak=speak)
         if not completed:
             # Nutzer redet schon dazwischen -> Stufe 2 NICHT mehr nachschieben,
-            # die gesprochene/geloggte Antwort bleibt bewusst auf Stufe 1 begrenzt
+            # die gesprochene/geloggte Antwort bleibt bewusst auf Stufe 1
+            # begrenzt. Der Stufe-2-Hintergrund-Thread läuft (Reflex-Fall)
+            # unter Umständen weiter — sein Streaming-Callback wird ab jetzt
+            # stillgelegt (siehe abandon_stage2_stream oben).
+            abandon_stage2_stream.set()
             return {"reply": stage1_text, "source": "quick", "interrupted": True}
 
         stage2_done.wait(timeout=45)
         stage2_text = stage2.get("text", "").strip()
+        if stage2_stream_id:
+            self.broadcast({"type": "stream_chunk", "stream_id": stage2_stream_id, "text": "", "done": True})
         if not stage2_text or stage2_text == stage1_text:
             return {"reply": stage1_text, "source": stage2.get("source", "quick"), "interrupted": False}
 
-        self.broadcast({"type": "message", "role": "trinity", "text": stage2_text})
+        self._broadcast_trinity_message(stage2_text, stream_id=stage2_stream_id)
         final_completed = self._speak_with_interrupt(stage2_text, speak=speak)
         return {
             "reply": f"{stage1_text} {stage2_text}",
@@ -404,6 +546,7 @@ class TrinityCore:
             "code": self.orchestrator.handle_code,
             "builder": self.orchestrator.handle_builder,
             "self_dev": self.orchestrator.handle_self_dev,
+            "vision": self.orchestrator.handle_vision,
             "windows": self.orchestrator.handle_windows,
             "email": self.orchestrator.handle_email,
             "briefing": self.orchestrator.handle_briefing,
@@ -491,8 +634,19 @@ class TrinityCore:
         elif self._should_two_stage(text, intent):
             result = self._run_two_stage_turn(text, classify_task_type(text), speak=speak)
         else:
-            stage_result = self.handle_user_text(text, task_type=classify_task_type(text))
-            self.broadcast({"type": "message", "role": "trinity", "text": stage_result["text"]})
+            # Block A1: auch der einstufige Pfad (reasoning/decision/research/
+            # complex, siehe _should_two_stage()) streamt, wenn aktiviert —
+            # dieselbe stream_id-Logik wie in _run_two_stage_turn(), hier
+            # ohne Abbruch-Sonderfall nötig (rein synchron, kein Hintergrund-
+            # Thread der weiterlaufen könnte).
+            stream_id = self._stream_id() if self.streaming_enabled else None
+            kwargs = {"task_type": classify_task_type(text)}
+            if stream_id:
+                kwargs["on_chunk"] = self._make_stream_broadcaster(stream_id)
+            stage_result = self.handle_user_text(text, **kwargs)
+            if stream_id:
+                self.broadcast({"type": "stream_chunk", "stream_id": stream_id, "text": "", "done": True})
+            self._broadcast_trinity_message(stage_result["text"], stream_id=stream_id)
             completed = self._speak_with_interrupt(stage_result["text"], speak=speak)
             result = {"reply": stage_result["text"], "source": stage_result["source"], "interrupted": not completed}
 

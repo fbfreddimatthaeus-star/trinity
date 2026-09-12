@@ -185,13 +185,38 @@ def verify_pin(settings: dict[str, Any], pin: str) -> tuple[bool, str]:
 # ----------------------------------------------------------------------
 # WebAuthn — siehe Moduldoc für die secure-context-Einschränkung
 # ----------------------------------------------------------------------
+def _tailscale_hostname(settings: dict[str, Any]) -> str | None:
+    """Block B2: läuft das Dashboard über Tailscale Serve/Funnel (siehe
+    infos/TAILSCALE_SETUP.md), ist `dashboard.tailscale_url` die echte
+    HTTPS-Adresse (z.B. "https://mein-pc.tailnet-name.ts.net") — DAS ist
+    dann ein echter "secure context" (Tailscale terminiert TLS selbst, siehe
+    Moduldoc-Einschränkung oben), WebAuthn funktioniert darüber also auch
+    vom Handy aus, nicht nur über localhost. `None` wenn nicht konfiguriert
+    (Regel 9/10: Standardverhalten unverändert ohne Tailscale)."""
+    if not config_service.get(settings, "dashboard.https_enabled", False):
+        return None
+    tailscale_url = config_service.get(settings, "dashboard.tailscale_url", "")
+    if not tailscale_url:
+        return None
+    from urllib.parse import urlparse
+
+    return urlparse(tailscale_url).hostname or None
+
+
 def _rp_id(settings: dict[str, Any]) -> str:
-    return _auth_settings(settings).get("webauthn_rp_id", "localhost")
+    return _tailscale_hostname(settings) or _auth_settings(settings).get("webauthn_rp_id", "localhost")
 
 
 def _expected_origins(settings: dict[str, Any], port: int) -> list[str]:
     rp_id = _rp_id(settings)
-    return list({f"http://{rp_id}:{port}", f"http://localhost:{port}", f"http://127.0.0.1:{port}"})
+    origins = {f"http://{rp_id}:{port}", f"http://localhost:{port}", f"http://127.0.0.1:{port}"}
+    tailscale_host = _tailscale_hostname(settings)
+    if tailscale_host:
+        # Tailscale Serve/Funnel läuft auf dem Standard-HTTPS-Port (443),
+        # nicht auf `port` (dem lokalen uvicorn-Port dahinter) — eigener,
+        # portloser Origin-Eintrag.
+        origins.add(f"https://{tailscale_host}")
+    return list(origins)
 
 
 def build_registration_options(settings: dict[str, Any]) -> str:

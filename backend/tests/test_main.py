@@ -13,6 +13,7 @@ import pytest
 
 from backend.main import TrinityCore
 from backend.services import token_log
+from backend.services.local_llm_service import LocalLLMError
 
 
 @pytest.fixture(autouse=True)
@@ -340,6 +341,204 @@ def test_reasoning_question_never_reaches_two_stage_quick_reply():
 
     core._generate_quick_reply.assert_not_called()
     core.handle_user_text.assert_called_once_with("Warum ist der Himmel blau?", task_type="reasoning")
+
+
+# ----------------------------------------------------------------------
+# Block A1 — Token-Streaming. Code-Default ist False (siehe __init__) —
+# make_core() setzt es nicht explizit, jeder Test hier muss es also bewusst
+# einschalten; das ist zugleich der Beweis, dass der Normalfall unangetastet
+# bleibt (siehe erster Test unten).
+# ----------------------------------------------------------------------
+def test_streaming_disabled_by_default_sends_no_stream_chunk_or_stream_id():
+    core = make_core()
+    core.two_stage_enabled = True
+    assert core.streaming_enabled is False  # Code-Default
+    core._generate_quick_reply = MagicMock(return_value="Kurz gesagt.")
+    core.handle_user_text = MagicMock(return_value={"text": "Ausführliche Antwort.", "source": "ollama-qwen2.5:14b"})
+    broadcasts = []
+    core.broadcast = MagicMock(side_effect=lambda msg: broadcasts.append(msg))
+
+    core.process_turn("Wie spät ist es?")
+
+    assert not any(m.get("type") == "stream_chunk" for m in broadcasts)
+    messages = [m for m in broadcasts if m.get("type") == "message" and m.get("role") == "trinity"]
+    assert messages and all("stream_id" not in m for m in messages)
+    # exakt der alte Aufruf, kein on_chunk-kwarg (bricht sonst assert_called_once_with in älteren Tests)
+    core.handle_user_text.assert_called_once_with("Wie spät ist es?", task_type="default")
+
+
+def test_streaming_enabled_broadcasts_chunks_and_finalizes_with_matching_stream_id():
+    core = make_core()
+    core.two_stage_enabled = True
+    core.streaming_enabled = True
+    core._generate_quick_reply = MagicMock(return_value="Kurz gesagt.")
+    core.handle_user_text = MagicMock(return_value={"text": "Ausführliche Antwort.", "source": "ollama-qwen2.5:14b"})
+    broadcasts = []
+    core.broadcast = MagicMock(side_effect=lambda msg: broadcasts.append(msg))
+
+    core.process_turn("Wie spät ist es?")
+
+    # _generate_quick_reply bekommt jetzt eine echte stream_id
+    assert core._generate_quick_reply.call_args.kwargs.get("stream_id")
+    # handle_user_text bekommt einen echten, aufrufbaren on_chunk-Callback
+    assert callable(core.handle_user_text.call_args.kwargs.get("on_chunk"))
+
+    done_chunks = [m for m in broadcasts if m.get("type") == "stream_chunk" and m["done"]]
+    messages = [m for m in broadcasts if m.get("type") == "message" and m.get("role") == "trinity"]
+    assert len(done_chunks) == 2  # je Stufe genau ein Ende-Signal
+    assert len(messages) == 2
+    assert {c["stream_id"] for c in done_chunks} == {m["stream_id"] for m in messages}
+
+
+def test_single_stage_path_streams_when_enabled():
+    """Auch der einstufige Pfad (reasoning/decision/research/complex)
+    streamt, wenn aktiviert — nicht nur Two-Stage."""
+    core = make_core()
+    core.two_stage_enabled = True
+    core.streaming_enabled = True
+    core.handle_user_text = MagicMock(return_value={"text": "Antwort", "source": "ollama-deepseek-r1:14b"})
+    broadcasts = []
+    core.broadcast = MagicMock(side_effect=lambda msg: broadcasts.append(msg))
+
+    core.process_turn("Warum ist der Himmel blau?")
+
+    assert callable(core.handle_user_text.call_args.kwargs.get("on_chunk"))
+    done_chunks = [m for m in broadcasts if m.get("type") == "stream_chunk" and m["done"]]
+    messages = [m for m in broadcasts if m.get("type") == "message" and m.get("role") == "trinity"]
+    assert len(done_chunks) == 1
+    assert messages[0]["stream_id"] == done_chunks[0]["stream_id"]
+
+
+def test_interrupted_stage1_abandons_stray_stage2_stream_chunks():
+    """Bricht der Nutzer Stufe 1 ab, läuft der Stufe-2-Hintergrund-Thread
+    ggf. weiter — sein Streaming-Callback muss danach stillgelegt sein, sonst
+    würde ein verspäteter Chunk noch in den NÄCHSTEN Turn hineinbroadcasten."""
+    core = make_core()
+    core.two_stage_enabled = True
+    core.streaming_enabled = True
+    core._generate_quick_reply = MagicMock(return_value="Kurz gesagt.")
+    core._speak_with_interrupt = MagicMock(return_value=False)  # Nutzer redet dazwischen
+
+    captured = {}
+    stage2_called = threading.Event()
+
+    def fake_handle_user_text(text, **kwargs):
+        captured["on_chunk"] = kwargs.get("on_chunk")
+        stage2_called.set()
+        return {"text": "Ausführliche Antwort.", "source": "ollama-qwen2.5:14b"}
+
+    core.handle_user_text = fake_handle_user_text
+    broadcasts = []
+    core.broadcast = MagicMock(side_effect=lambda msg: broadcasts.append(msg))
+
+    result = core.process_turn("Wie spät ist es?")
+    assert result["interrupted"] is True
+    assert stage2_called.wait(timeout=2), "Stufe-2-Hintergrundthread lief nie"
+
+    broadcasts.clear()
+    captured["on_chunk"]("verspäteter Chunk")
+    assert broadcasts == []  # abgewürgt, kein Leck in den nächsten Turn
+
+
+# ----------------------------------------------------------------------
+# Block A2 — Reflex-Modell für Stufe 1. Code-Default ist False (siehe
+# __init__), aus denselben Gründen wie beim Streaming-Flag oben.
+# ----------------------------------------------------------------------
+def test_reflex_disabled_by_default_uses_router_quick_task_type():
+    core = make_core()
+    assert core.reflex_enabled is False  # Code-Default
+    core.router.ask = MagicMock(return_value={"text": "Antwort"})
+    core.local.ask = MagicMock()
+
+    reply = core._generate_quick_reply("Wie spät ist es?")
+
+    assert reply == "Antwort"
+    assert core.router.ask.call_args.kwargs.get("task_type") == "quick"
+    core.local.ask.assert_not_called()
+
+
+def test_reflex_enabled_calls_local_ask_directly_bypassing_router():
+    core = make_core()
+    core.reflex_enabled = True
+    core.reflex_model = "qwen2.5:0.5b"
+    core.local.ask = MagicMock(return_value="Kurzer Reflex.")
+    core.router.ask = MagicMock()
+
+    reply = core._generate_quick_reply("Wie spät ist es?")
+
+    assert reply == "Kurzer Reflex."
+    core.local.ask.assert_called_once()
+    assert core.local.ask.call_args[0][0] == "qwen2.5:0.5b"
+    core.router.ask.assert_not_called()  # A2: "kein Routing, kein Fallback nötig"
+
+
+def test_reflex_failure_returns_empty_string_and_skips_stage_one():
+    """A2: 'wenn es ausfällt einfach Stufe 1 überspringen' — identisch zum
+    bestehenden Stufe-1-fehlgeschlagen-Fallback in _run_two_stage_turn()."""
+    core = make_core()
+    core.reflex_enabled = True
+    core.local.ask = MagicMock(side_effect=LocalLLMError("qwen2.5:0.5b nicht gepullt"))
+
+    assert core._generate_quick_reply("Wie spät ist es?") == ""
+
+
+def test_reflex_enabled_starts_stage2_before_stage1_returns():
+    """A2.3: 'Stufe-2-Call läuft parallel und sofort — nicht erst nach
+    Stufe 1' — mit einem eigenen Reflex-Modell gibt es keinen Ollama-
+    Ressourcenkonflikt mehr zwischen den Stufen (anders als im Nicht-Reflex-
+    Pfad, siehe Test direkt danach), Stufe 2 darf also parallel starten."""
+    core = make_core()
+    core.two_stage_enabled = True
+    core.reflex_enabled = True
+    order = []
+    stage2_started = threading.Event()
+
+    def fake_generate_quick_reply(text, stream_id=None):
+        # Gibt dem parallel gestarteten Stufe-2-Thread Zeit anzulaufen, BEVOR
+        # Stufe 1 selbst "fertig" ist — bei sequentiellem (falschem)
+        # Verhalten würde das hier bis zum Timeout hängen.
+        stage2_started.wait(timeout=2)
+        order.append("stage1_done")
+        return "Kurz gesagt."
+
+    def fake_handle_user_text(text, **kwargs):
+        order.append("stage2_started")
+        stage2_started.set()
+        return {"text": "Ausführliche Antwort.", "source": "ollama-qwen2.5:14b"}
+
+    core._generate_quick_reply = fake_generate_quick_reply
+    core.handle_user_text = fake_handle_user_text
+    core.broadcast = MagicMock()
+
+    core.process_turn("Wie spät ist es?")
+
+    assert order == ["stage2_started", "stage1_done"]
+
+
+def test_reflex_disabled_stage2_starts_only_after_stage1_returns():
+    """Symmetrisch zum Test oben: OHNE eigenes Reflex-Modell bleibt die
+    real gefundene, sequentielle Reihenfolge (STATUS.md Phase 1) unverändert
+    — beide Stufen teilen sich sonst dasselbe Ollama-Modell."""
+    core = make_core()
+    core.two_stage_enabled = True
+    assert core.reflex_enabled is False
+    order = []
+
+    def fake_generate_quick_reply(text, stream_id=None):
+        order.append("stage1_done")
+        return "Kurz gesagt."
+
+    def fake_handle_user_text(text, **kwargs):
+        order.append("stage2_started")
+        return {"text": "Ausführliche Antwort.", "source": "ollama-qwen2.5:14b"}
+
+    core._generate_quick_reply = fake_generate_quick_reply
+    core.handle_user_text = fake_handle_user_text
+    core.broadcast = MagicMock()
+
+    core.process_turn("Wie spät ist es?")
+
+    assert order[0] == "stage1_done"
 
 
 # ----------------------------------------------------------------------

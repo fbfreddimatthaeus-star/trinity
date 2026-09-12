@@ -44,6 +44,11 @@ DEFAULT_PROCESS_LIST = [
     "leagueclient.exe",
     "fortniteclient-win64-shipping.exe",
     "cyberpunk2077.exe",
+    # War Thunder — hat den Voice Loop in Phase 8 real während einer echten
+    # Partie gestört (Fokus-Klau durch App-Start-/Fokus-Tests, siehe
+    # STATUS.md "8.4 — PC-Steuerung"). Stand damals noch nicht auf der
+    # Liste, genau das Szenario soll Game Modus verhindern.
+    "aces.exe",
 ]
 
 

@@ -45,8 +45,14 @@ describe("Builder-Modus — kein eigenes BrowserWindow mehr (Zieldatei 8.1.1)", 
   });
 
   it("registriert Win+B (Super+B) und schickt ein toggle-builder-Signal statt ein Fenster zu öffnen", () => {
-    assert.ok(has(mainSrc, /globalShortcut\.register\(\s*["']Super\+B["']/));
+    assert.ok(has(mainSrc, /["']Super\+B["']/), "Super+B (Win+B) sollte weiterhin der Standard-Shortcut sein");
     assert.ok(has(mainSrc, /webContents\.send\(\s*["']toggle-builder["']/));
+  });
+
+  it("Block B3: Builder-Shortcut ist über shortcuts.builder konfigurierbar, mit Alt+B als Ausweiche", () => {
+    assert.ok(has(mainSrc, /function\s+configuredBuilderShortcut/));
+    assert.ok(has(mainSrc, /settings\.shortcuts\s*&&\s*settings\.shortcuts\.builder/));
+    assert.ok(has(mainSrc, /["']Alt\+B["']/), "Alt+B-Ausweiche fehlt");
   });
 
   it("behält den builder.enabled-Killswitch aus settings.json (CLAUDE.md Regel 9)", () => {
@@ -58,6 +64,10 @@ describe("Builder-Modus — kein eigenes BrowserWindow mehr (Zieldatei 8.1.1)", 
     assert.ok(has(mainSrc, /ipcMain\.on\(\s*["']resize-for-builder["']/));
     assert.ok(has(mainSrc, /ipcMain\.on\(\s*["']resize-for-chat["']/));
     assert.ok(has(mainSrc, /setSize\(/));
+  });
+
+  it("beantwortet get-builder-enabled mit dem echten builder.enabled-Wert (Cleanup 2026-09-12)", () => {
+    assert.ok(has(mainSrc, /ipcMain\.handle\(\s*["']get-builder-enabled["']\s*,\s*\(\)\s*=>\s*builderEnabled\(\)\s*\)/));
   });
 
   it("Haupt-BrowserWindow bleibt gehärtet (contextIsolation/nodeIntegration unverändert)", () => {
@@ -72,6 +82,7 @@ describe("preload.js — minimale, bewusste IPC-Fläche", () => {
     assert.ok(has(preloadSrc, /onToggleBuilder\s*:/));
     assert.ok(has(preloadSrc, /resizeForBuilder\s*:/));
     assert.ok(has(preloadSrc, /resizeForChat\s*:/));
+    assert.ok(has(preloadSrc, /isBuilderEnabled\s*:/));
     assert.ok(!has(preloadSrc, /openBuilder\s*:/), "alte openBuilder-Bridge sollte entfernt sein");
   });
 
@@ -80,7 +91,7 @@ describe("preload.js — minimale, bewusste IPC-Fläche", () => {
   });
 });
 
-describe("index.html — CSP erlaubt nur genau den vis-network-CDN-Host", () => {
+describe("index.html — CSP erlaubt nur genau den einen jsdelivr-CDN-Host", () => {
   it("hat eine Content-Security-Policy mit restriktivem default-src", () => {
     const cspMatch = htmlSrc.match(
       /<meta[^>]+http-equiv=["']Content-Security-Policy["'][^>]*content=(["'])((?:(?!\1)[\s\S])+)\1/i
@@ -97,12 +108,17 @@ describe("index.html — CSP erlaubt nur genau den vis-network-CDN-Host", () => 
     assert.deepEqual(new Set(sources), new Set(["'self'", "https://cdn.jsdelivr.net"]));
   });
 
-  it("jedes <script src> ist entweder lokal oder genau die gepinnte vis-network-CDN-URL", () => {
+  it("jedes <script src> ist entweder lokal oder eine der drei gepinnten 3D-Builder-CDN-URLs (2026-09-12)", () => {
     const srcs = [...htmlSrc.matchAll(/<script[^>]+src=["']([^"']+)["']/g)].map((m) => m[1]);
     assert.ok(srcs.length > 0, "keine <script>-Tags gefunden");
+    const allowedRemote = [
+      /^https:\/\/cdn\.jsdelivr\.net\/npm\/three@\d+\.\d+\.\d+\/build\/three\.min\.js$/,
+      /^https:\/\/cdn\.jsdelivr\.net\/npm\/3d-force-graph@\d+\.\d+\.\d+\/dist\/3d-force-graph\.min\.js$/,
+      /^https:\/\/cdn\.jsdelivr\.net\/npm\/three-spritetext@\d+\.\d+\.\d+\/dist\/three-spritetext\.min\.js$/,
+    ];
     for (const s of srcs) {
       if (/^https?:\/\//.test(s)) {
-        assert.match(s, /^https:\/\/cdn\.jsdelivr\.net\/npm\/vis-network@\d+\.\d+\.\d+\//, `unerwartetes Remote-Skript: ${s}`);
+        assert.ok(allowedRemote.some((re) => re.test(s)), `unerwartetes Remote-Skript: ${s}`);
       }
     }
   });
@@ -136,6 +152,11 @@ describe("app.js — Builder-Modus-Orchestrierung", () => {
     assert.ok(!has(appSrc, /new\s+Function\s*\(/));
     assert.ok(!has(appSrc, /document\.write\s*\(/));
   });
+
+  it("blendet builder-link aus, wenn builder.enabled=false ist (Cleanup 2026-09-12)", () => {
+    assert.ok(has(appSrc, /isBuilderEnabled\s*\(\)/));
+    assert.ok(has(appSrc, /builderLink\.hidden\s*=\s*true/));
+  });
 });
 
 describe("builder-view.js — Renderer vermeidet riskante DOM-/JS-Patterns", () => {
@@ -165,11 +186,21 @@ describe("builder-view.js — Renderer vermeidet riskante DOM-/JS-Patterns", () 
     assert.ok(has(builderViewSrc, /sendFn\?\.\(/));
   });
 
-  it("kennt die vier Node-Typ-Farben/-Formen aus der Zieldatei (8.2.6)", () => {
-    assert.ok(has(builderViewSrc, /hexagon/));
+  it("kennt die vier Node-Typ-Farben/-3D-Formen aus der Zieldatei (8.2.6)", () => {
+    // Sechseck-Prisma/Kugel/Pyramide/Würfel — seit 2026-09-12 echte
+    // Three.js-Geometrien statt vis-network-Formnamen (siehe Moduldoc).
+    assert.ok(has(builderViewSrc, /CylinderGeometry/), "Sechseck-Prisma (agent) fehlt");
+    assert.ok(has(builderViewSrc, /SphereGeometry/), "Kugel (service) fehlt");
+    assert.ok(has(builderViewSrc, /ConeGeometry/), "Pyramide (model) fehlt");
+    assert.ok(has(builderViewSrc, /BoxGeometry/), "Würfel (store) fehlt");
     assert.ok(has(builderViewSrc, /#00d4ff/));
     assert.ok(has(builderViewSrc, /#0088cc/));
     assert.ok(has(builderViewSrc, /#9184d9/));
     assert.ok(has(builderViewSrc, /#7fd6a8/));
+  });
+
+  it("Block-Nutzer-Wunsch 2026-09-12: nutzt ForceGraph3D für einen echten, drehbaren 3D-Raum", () => {
+    assert.ok(has(builderViewSrc, /ForceGraph3D\s*\(\s*\)\s*\(/), "ForceGraph3D-Instanziierung fehlt");
+    assert.ok(!has(builderViewSrc, /new\s+vis\.Network/), "altes vis-network sollte entfernt sein");
   });
 });

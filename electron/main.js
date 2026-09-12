@@ -98,6 +98,29 @@ function createTray() {
   });
 }
 
+// Block B3: `shortcuts.builder` in settings.json überschreibt den Standard
+// "Super+B" (Win+B) — z.B. auf "Alt+B", falls Win+B auf einer bestimmten
+// Maschine dauerhaft von etwas anderem belegt ist. Schlägt die konfigurierte
+// (oder Standard-) Kombination bei der Registrierung fehl, versucht Trinity
+// automatisch "Alt+B" als Ausweiche (weniger Konfliktpotenzial mit vom OS
+// selbst reservierten Win-Kombinationen) — nur wenn das nicht bereits die
+// konfigurierte Kombination war.
+function configuredBuilderShortcut() {
+  const settings = loadSettings();
+  return (settings.shortcuts && settings.shortcuts.builder) || "Super+B";
+}
+
+function toggleBuilderViaHotkey() {
+  if (!mainWindow) return;
+  if (!builderEnabled()) {
+    console.log("Builder-Tastenkürzel: builder.enabled=false in settings.json — kein Builder-Modus");
+    return;
+  }
+  mainWindow.show();
+  mainWindow.focus();
+  mainWindow.webContents.send("toggle-builder");
+}
+
 function registerHotkey() {
   // Win+J — zuverlaessiger Alternativ-Einstieg zum gesprochenen Wake-Word
   const ok = globalShortcut.register("Super+J", () => {
@@ -110,23 +133,29 @@ function registerHotkey() {
     console.error("Win+J konnte nicht registriert werden (evtl. von anderer App belegt)");
   }
 
-  // Win+B — Zieldatei Block 8.1.2: schaltet den Builder-Modus im selben
-  // Fenster um (an/aus). Die Renderer-Seite (app.js) entscheidet anhand von
-  // TrinityBuilder.isOpen() welche Richtung gemeint ist — main.js schickt
-  // nur das rohe Signal, respektiert aber weiterhin builder.enabled
-  // (Regel 9, wie zuvor bei der eigenständigen trinity-builder.js).
-  const builderOk = globalShortcut.register("Super+B", () => {
-    if (!mainWindow) return;
-    if (!builderEnabled()) {
-      console.log("Win+B: builder.enabled=false in settings.json — kein Builder-Modus");
-      return;
-    }
-    mainWindow.show();
-    mainWindow.focus();
-    mainWindow.webContents.send("toggle-builder");
-  });
+  // Win+B (Standard) bzw. `shortcuts.builder` — Zieldatei Block 8.1.2:
+  // schaltet den Builder-Modus im selben Fenster um (an/aus). Die
+  // Renderer-Seite (app.js) entscheidet anhand von TrinityBuilder.isOpen()
+  // welche Richtung gemeint ist — main.js schickt nur das rohe Signal,
+  // respektiert aber weiterhin builder.enabled (Regel 9, wie zuvor bei der
+  // eigenständigen trinity-builder.js).
+  const primaryKey = configuredBuilderShortcut();
+  let builderOk = globalShortcut.register(primaryKey, toggleBuilderViaHotkey);
+  let activeBuilderKey = primaryKey;
+
+  if (!builderOk && primaryKey !== "Alt+B") {
+    console.warn(`${primaryKey} konnte nicht registriert werden — versuche Alt+B als Ausweiche`);
+    builderOk = globalShortcut.register("Alt+B", toggleBuilderViaHotkey);
+    activeBuilderKey = "Alt+B";
+  }
+
   if (!builderOk) {
-    console.error("Win+B konnte nicht registriert werden (evtl. von anderer App belegt)");
+    console.error(
+      `Builder-Tastenkürzel konnte nicht registriert werden (weder ${primaryKey} noch Alt+B) — ` +
+      "evtl. von anderer App/vom OS belegt. Builder bleibt über Chat/Sprache und den Chat-Link erreichbar."
+    );
+  } else {
+    console.log(`Builder-Tastenkürzel aktiv: ${activeBuilderKey}`);
   }
 }
 
@@ -144,6 +173,12 @@ function registerBuilderResizeHandlers() {
     if (!mainWindow) return;
     mainWindow.setSize(CHAT_SIZE.width, CHAT_SIZE.height);
   });
+
+  // Cleanup 2026-09-12 (STATUS.md Phase 8 "Offen"): lässt app.js den
+  // builder-link-Button ausblenden statt ihn bei deaktiviertem Feature
+  // sichtbar, aber wirkungslos zu lassen (die eigentliche Durchsetzung war
+  // hier schon immer serverseitig, siehe builderEnabled() oben).
+  ipcMain.handle("get-builder-enabled", () => builderEnabled());
 }
 
 app.whenReady().then(() => {

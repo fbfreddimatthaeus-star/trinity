@@ -240,6 +240,89 @@ def test_code_model_skipped_when_vram_too_tight():
     local.ask.assert_called_once()  # Coder wurde gar nicht erst versucht
 
 
+def test_extended_timeout_not_passed_to_local_ask_by_default():
+    """Normalfall (Chat) bleibt exakt der bisherige Aufruf — kein
+    timeout-kwarg, wenn extended_timeout nicht gesetzt ist."""
+    router, local, llm = make_router(local_ask_side_effect=["Antwort"])
+    router.ask("system", [{"role": "user", "content": "hi"}])
+    local.ask.assert_called_once_with("qwen2.5:14b", "system", [{"role": "user", "content": "hi"}], task_type="chat")
+
+
+def test_extended_timeout_passes_self_dev_timeout_to_local_ask():
+    """Selbstentwicklungs-Pfad (self_optimize.py/code_gen_service.py) setzt
+    extended_timeout=True — ModelRouter muss dann local_llm.self_dev_timeout_
+    seconds als timeout-kwarg an LocalLLMService.ask() durchreichen."""
+    router, local, llm = make_router(
+        local_ask_side_effect=["Vorschlag"], self_dev_timeout_seconds=200,
+    )
+    router.ask("system", [{"role": "user", "content": "analysiere"}], task_type="chat", extended_timeout=True)
+    local.ask.assert_called_once_with(
+        "qwen2.5:14b", "system", [{"role": "user", "content": "analysiere"}], task_type="chat", timeout=200
+    )
+
+
+def test_extended_timeout_defaults_to_180_seconds_when_not_configured():
+    router, local, llm = make_router(local_ask_side_effect=["Vorschlag"])
+    router.ask("system", [{"role": "user", "content": "analysiere"}], task_type="chat", extended_timeout=True)
+    assert local.ask.call_args.kwargs["timeout"] == 180
+
+
+def test_extended_timeout_ignored_for_claude_calls():
+    """Claude hat kein lokales Kaltstart-Problem — extended_timeout darf
+    dessen Aufruf nicht beeinflussen (LLMService kennt den Parameter gar nicht)."""
+    router, local, llm = make_router(
+        local_ask_side_effect=["sollte nicht gebraucht werden"],
+        llm_ask_return="Claude-Antwort",
+        llm_routing={"research": "claude"},
+    )
+    result = router.ask("system", [{"role": "user", "content": "recherchier"}], task_type="research", extended_timeout=True)
+    assert result == {"text": "Claude-Antwort", "source": "claude"}
+    llm.ask.assert_called_once_with("system", [{"role": "user", "content": "recherchier"}], task_type="research")
+
+
+# ----------------------------------------------------------------------
+# on_chunk (Block A1, Token-Streaming) — reine Durchreichung, keine
+# Änderung an der Routing-/Fallback-Logik selbst.
+# ----------------------------------------------------------------------
+def test_on_chunk_not_passed_to_local_ask_by_default():
+    """Normalfall (kein Streaming) bleibt exakt der bisherige Aufruf."""
+    router, local, llm = make_router(local_ask_side_effect=["Antwort"])
+    router.ask("system", [{"role": "user", "content": "hi"}])
+    local.ask.assert_called_once_with("qwen2.5:14b", "system", [{"role": "user", "content": "hi"}], task_type="chat")
+
+
+def test_on_chunk_passed_through_to_local_ask():
+    router, local, llm = make_router(local_ask_side_effect=["Antwort"])
+    on_chunk = MagicMock()
+    router.ask("system", [{"role": "user", "content": "hi"}], on_chunk=on_chunk)
+    local.ask.assert_called_once_with(
+        "qwen2.5:14b", "system", [{"role": "user", "content": "hi"}], task_type="chat", on_chunk=on_chunk
+    )
+
+
+def test_on_chunk_passed_through_to_claude_ask():
+    router, local, llm = make_router(
+        local_ask_side_effect=["sollte nicht gebraucht werden"],
+        llm_ask_return="Claude-Antwort",
+        llm_routing={"research": "claude"},
+    )
+    on_chunk = MagicMock()
+    router.ask("system", [{"role": "user", "content": "recherchier"}], task_type="research", on_chunk=on_chunk)
+    llm.ask.assert_called_once_with(
+        "system", [{"role": "user", "content": "recherchier"}], task_type="research", on_chunk=on_chunk
+    )
+
+
+def test_on_chunk_passed_through_fallback_chain_to_second_local_model():
+    router, local, llm = make_router(
+        local_ask_side_effect=[LocalLLMError("timeout"), "Antwort vom Fallback-Modell"]
+    )
+    on_chunk = MagicMock()
+    router.ask("system", [{"role": "user", "content": "hi"}], on_chunk=on_chunk)
+    assert local.ask.call_args_list[0].kwargs["on_chunk"] is on_chunk
+    assert local.ask.call_args_list[1].kwargs["on_chunk"] is on_chunk
+
+
 def test_code_model_attempted_when_vram_check_itself_fails():
     """Regel 4: ein kaputter VRAM-Check darf den Ladeversuch nicht grundlos
     verhindern — im Zweifel wird's trotzdem versucht."""

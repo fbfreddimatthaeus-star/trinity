@@ -103,7 +103,13 @@ class CodeGenService:
             )
 
         try:
-            result = self.router.ask(SYSTEM_PROMPT, [{"role": "user", "content": user_prompt}], task_type="code")
+            # STATUS.md "Bekannte Probleme": die Codegen-Antwort von
+            # qwen2.5-coder:14b braucht auf der Referenz-Hardware manchmal
+            # deutlich länger als der 40s-Chat-Standard — nur dieser Pfad
+            # bekommt mehr Zeit (local_llm.self_dev_timeout_seconds).
+            result = self.router.ask(
+                SYSTEM_PROMPT, [{"role": "user", "content": user_prompt}], task_type="code", extended_timeout=True
+            )
         except Exception as exc:  # noqa: BLE001 — Regel 4/5: nie crashen
             logger.error("CodeGenService: ModelRouter-Aufruf fehlgeschlagen: %s", exc)
             return {"ok": False, "patch_text": None, "error": str(exc)}

@@ -7,6 +7,7 @@ gemocktem subprocess.call (nie ein echtes backend.main gestartet).
 from __future__ import annotations
 
 import json
+import os
 import time
 from unittest.mock import patch
 
@@ -48,6 +49,18 @@ def test_clean_exit_stops_loop_without_restart():
     with patch("backend.run_supervised.subprocess.call", return_value=0) as mock_call:
         rs.main()
     assert mock_call.call_count == 1
+
+
+def test_subprocess_gets_pythonunbuffered_env_var():
+    """STATUS.md 'Bekannte Probleme': gepufferter stdout hat echte Logzeilen
+    verschluckt, wenn backend.main nicht an ein Terminal geht — der
+    Supervisor muss PYTHONUNBUFFERED=1 setzen, ohne das eigene os.environ
+    zu mutieren (echte laufende Umgebungsvariablen bleiben unangetastet)."""
+    original_environ = dict(os.environ)
+    with patch("backend.run_supervised.subprocess.call", return_value=0) as mock_call:
+        rs.main()
+    assert mock_call.call_args.kwargs["env"]["PYTHONUNBUFFERED"] == "1"
+    assert os.environ == original_environ  # eigener Prozess unangetastet
 
 
 def test_restart_exit_code_loops_until_clean_exit():

@@ -44,6 +44,13 @@ pygetwindow>=0.0.9
 pyperclip>=1.8.2
 playwright>=1.40.0
 
+# Bild-/Screenshot-Analyse (Block C1, vision_service.py) — bisher nur
+# transitiv über TTS/torch mitgezogen, jetzt ein direkter Import
+# (PIL.ImageGrab) und deshalb explizit gelistet (Regel 5: keine versteckten
+# Abhängigkeiten). Bewusst kein zusätzliches "pyautogui" nur fürs
+# Screenshotten — Pillow + das bereits vorhandene pygetwindow reichen.
+pillow>=10.0.0
+
 # Telegram — bewusst kein "python-telegram-bot"-Paket: TelegramService
 # sendet UND empfängt (Long-Poll, siehe start_polling()), aber ein
 # einfacher requests-basierter Thread reicht dafür aus — die schwere

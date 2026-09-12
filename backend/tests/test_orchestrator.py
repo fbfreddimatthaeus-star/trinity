@@ -36,6 +36,10 @@ def isolated_token_log(tmp_path, monkeypatch):
         ("Was steht heute an?", "briefing"),
         ("Hast du neue E-Mails?", "email"),
         ("Projiziere das Bild auf den zweiten Bildschirm.", "stage"),
+        ("Trinity, schau dir meinen Bildschirm an.", "vision"),
+        ("Was siehst du gerade?", "vision"),
+        ("Beschreib das Bild.", "vision"),
+        ("Was ist auf dem Screenshot zu sehen?", "vision"),
         ("Wie ist das Wetter heute?", "chat"),
         ("Was ist die Hauptstadt von Frankreich?", "chat"),
     ],
@@ -108,6 +112,38 @@ def test_handle_code_returns_chat_and_speech_dict_task_type_code():
     assert "```python" in result["chat"]
     assert "Code" in result["speech"]
     assert router.ask.call_args.kwargs.get("task_type") == "code"
+
+
+def test_handle_vision_without_service_configured_returns_clear_message():
+    """Regel 4/9/10: kein vision_service übergeben (Standard bei
+    Orchestrator(...) ohne den Parameter) darf nicht crashen."""
+    orch = Orchestrator(MagicMock(), MagicMock(), MagicMock())
+    reply = orch.handle_vision("Was siehst du?")
+    assert "nicht eingerichtet" in reply
+
+
+def test_handle_vision_disabled_returns_clear_message():
+    vision = MagicMock(enabled=False)
+    orch = Orchestrator(MagicMock(), MagicMock(), MagicMock(), vision_service=vision)
+    reply = orch.handle_vision("Was siehst du?")
+    assert "nicht eingerichtet" in reply
+    vision.analyze_screenshot.assert_not_called()
+
+
+def test_handle_vision_returns_description_from_screenshot():
+    vision = MagicMock(enabled=True)
+    vision.analyze_screenshot.return_value = "Ein Code-Editor mit Python-Datei."
+    orch = Orchestrator(MagicMock(), MagicMock(), MagicMock(), vision_service=vision)
+    reply = orch.handle_vision("Was siehst du?")
+    assert reply == "Ein Code-Editor mit Python-Datei."
+
+
+def test_handle_vision_no_description_returns_clear_fallback():
+    vision = MagicMock(enabled=True)
+    vision.analyze_screenshot.return_value = None
+    orch = Orchestrator(MagicMock(), MagicMock(), MagicMock(), vision_service=vision)
+    reply = orch.handle_vision("Was siehst du?")
+    assert "nichts" in reply
 
 
 def test_handle_builder_returns_open_action_by_default():

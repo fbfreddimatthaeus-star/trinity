@@ -189,6 +189,12 @@ def generate_structured_suggestion(model_router) -> dict[str, Any] | None:
             "konkrete Code-Verbesserungen vor. Du antwortest ausschließlich mit JSON.",
             [{"role": "user", "content": prompt}],
             task_type="chat",
+            # STATUS.md "Bekannte Probleme": bis zu 30 Interaktionen (~1000
+            # Tokens) Transkript im Prompt — real gemessen 64s bis über 150s
+            # auf der Referenz-Hardware, klar über dem normalen 40s-Chat-
+            # Timeout. Nur dieser Selbstentwicklungs-Pfad bekommt mehr Zeit
+            # (local_llm.self_dev_timeout_seconds, siehe ModelRouter).
+            extended_timeout=True,
         )
     except Exception as exc:  # noqa: BLE001 — Regel 5: nie crashen
         logger.warning("generate_structured_suggestion: Router-Aufruf fehlgeschlagen: %s", exc)
@@ -446,6 +452,7 @@ def run_nightly_analysis(model_router=None) -> str | None:
             "Du analysierst Interaktions-Logs eines Sprachassistenten auf Verbesserungspotential.",
             [{"role": "user", "content": prompt}],
             task_type="chat",
+            extended_timeout=True,  # gleicher Grund wie oben — langes Transkript
         )
         suggestion_text = result["text"].strip()
         if "KEIN VORSCHLAG" in suggestion_text.upper():

@@ -2,6 +2,7 @@
 Exception, immer LocalLLMError, damit ModelRouter sauber eskalieren kann."""
 from __future__ import annotations
 
+import json
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -278,3 +279,139 @@ def test_loaded_vram_bytes_zero_when_nothing_loaded():
     resp.json.return_value = {"models": []}
     with patch("backend.services.local_llm_service.requests.get", return_value=resp):
         assert svc.loaded_vram_bytes() == 0
+
+
+# ----------------------------------------------------------------------
+# unload_model() — Block C1 Vision: LLaVA gezielt entladen, ohne wie
+# unload_all() ALLE geladenen Modelle mitzureißen.
+# ----------------------------------------------------------------------
+def test_unload_model_false_when_disabled():
+    svc = make_service(enabled=False)
+    assert svc.unload_model("llava:13b") is False
+
+
+def test_unload_model_stops_only_the_named_model():
+    svc = make_service()
+    with patch("subprocess.run") as mock_run:
+        assert svc.unload_model("llava:13b") is True
+    mock_run.assert_called_once_with(["ollama", "stop", "llava:13b"], capture_output=True, timeout=15, check=False)
+
+
+def test_unload_model_returns_false_on_failure_without_crashing():
+    svc = make_service()
+    with patch("subprocess.run", side_effect=OSError("boom")):
+        assert svc.unload_model("llava:13b") is False
+
+
+# ----------------------------------------------------------------------
+# ask() Streaming (on_chunk) — Block A1
+# ----------------------------------------------------------------------
+def _stream_lines(*objs) -> list[bytes]:
+    return [json.dumps(o).encode("utf-8") for o in objs]
+
+
+def test_ask_streaming_calls_on_chunk_per_fragment_and_returns_full_text():
+    svc = make_service()
+    resp = MagicMock()
+    resp.raise_for_status = lambda: None
+    resp.iter_lines.return_value = _stream_lines(
+        {"message": {"content": "Hall"}, "done": False},
+        {"message": {"content": "o"}, "done": False},
+        {"message": {"content": "!"}, "done": True, "prompt_eval_count": 5, "eval_count": 2},
+    )
+    received = []
+    with patch("backend.services.local_llm_service.requests.post", return_value=resp) as mock_post:
+        text = svc.ask("qwen2.5:14b", "system", [{"role": "user", "content": "hi"}], on_chunk=received.append)
+
+    assert text == "Hallo!"
+    assert received == ["Hall", "o", "!"]
+    assert mock_post.call_args.kwargs["json"]["stream"] is True
+    assert mock_post.call_args.kwargs["stream"] is True
+
+
+def test_ask_streaming_logs_tokens_from_final_line():
+    svc = make_service()
+    resp = MagicMock()
+    resp.raise_for_status = lambda: None
+    resp.iter_lines.return_value = _stream_lines(
+        {"message": {"content": "Hi"}, "done": False},
+        {"message": {"content": ""}, "done": True, "prompt_eval_count": 42, "eval_count": 7},
+    )
+    with patch("backend.services.local_llm_service.requests.post", return_value=resp):
+        svc.ask("qwen2.5:14b", "system", [{"role": "user", "content": "hi"}], on_chunk=lambda d: None)
+
+    logged = token_log._load_entries()
+    assert logged[0]["input_tokens"] == 42
+    assert logged[0]["output_tokens"] == 7
+
+
+def test_ask_streaming_raises_local_llm_error_when_no_content_received():
+    svc = make_service()
+    resp = MagicMock()
+    resp.raise_for_status = lambda: None
+    resp.iter_lines.return_value = _stream_lines({"message": {"content": ""}, "done": True})
+    with patch("backend.services.local_llm_service.requests.post", return_value=resp):
+        with pytest.raises(LocalLLMError):
+            svc.ask("qwen2.5:14b", "system", [{"role": "user", "content": "hi"}], on_chunk=lambda d: None)
+
+
+def test_ask_streaming_raises_local_llm_error_on_connection_failure():
+    svc = make_service()
+    with patch("backend.services.local_llm_service.requests.post", side_effect=requests.ConnectionError("down")):
+        with pytest.raises(LocalLLMError):
+            svc.ask("qwen2.5:14b", "system", [{"role": "user", "content": "hi"}], on_chunk=lambda d: None)
+
+
+def test_ask_streaming_survives_broken_on_chunk_callback():
+    """Regel 4: ein kaputter Callback darf den Stream nicht abwürgen."""
+    svc = make_service()
+    resp = MagicMock()
+    resp.raise_for_status = lambda: None
+    resp.iter_lines.return_value = _stream_lines(
+        {"message": {"content": "Hallo"}, "done": True, "prompt_eval_count": 1, "eval_count": 1}
+    )
+
+    def broken(_delta):
+        raise RuntimeError("Renderer explodiert")
+
+    with patch("backend.services.local_llm_service.requests.post", return_value=resp):
+        text = svc.ask("qwen2.5:14b", "system", [{"role": "user", "content": "hi"}], on_chunk=broken)
+    assert text == "Hallo"
+
+
+def test_ask_without_on_chunk_sends_stream_false_unchanged():
+    """Normalfall bleibt exakt der bisherige, nicht-streamende Request."""
+    svc = make_service()
+    resp = MagicMock()
+    resp.raise_for_status = lambda: None
+    resp.json.return_value = {"message": {"content": "Hallo!"}}
+    with patch("backend.services.local_llm_service.requests.post", return_value=resp) as mock_post:
+        svc.ask("qwen2.5:14b", "system", [{"role": "user", "content": "hi"}])
+    assert mock_post.call_args.kwargs["json"]["stream"] is False
+    assert "stream" not in mock_post.call_args.kwargs
+
+
+# ----------------------------------------------------------------------
+# ask() `timeout`-Override (STATUS.md "Bekannte Probleme": lokaler 40s-
+# Standard ist für Selbstentwicklungs-Prompts real zu knapp) — nur für
+# diesen einen Aufruf, überschreibt nicht den konfigurierten Standard.
+# ----------------------------------------------------------------------
+def test_ask_uses_configured_timeout_by_default():
+    svc = make_service(timeout_seconds=5)
+    resp = MagicMock()
+    resp.raise_for_status = lambda: None
+    resp.json.return_value = {"message": {"content": "Hallo!"}}
+    with patch("backend.services.local_llm_service.requests.post", return_value=resp) as mock_post:
+        svc.ask("qwen2.5:14b", "system", [{"role": "user", "content": "hi"}])
+    assert mock_post.call_args.kwargs["timeout"] == 5
+
+
+def test_ask_timeout_override_replaces_configured_value_for_this_call_only():
+    svc = make_service(timeout_seconds=5)
+    resp = MagicMock()
+    resp.raise_for_status = lambda: None
+    resp.json.return_value = {"message": {"content": "Hallo!"}}
+    with patch("backend.services.local_llm_service.requests.post", return_value=resp) as mock_post:
+        svc.ask("qwen2.5:14b", "system", [{"role": "user", "content": "hi"}], timeout=180)
+    assert mock_post.call_args.kwargs["timeout"] == 180
+    assert svc.timeout == 5  # der konfigurierte Standard selbst bleibt unverändert

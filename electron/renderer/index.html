@@ -2,11 +2,14 @@
 <html lang="de">
 <head>
 <meta charset="UTF-8" />
-<!-- Zieldatei Block 8.2.5: vis-network via CDN (kein npm-Install nötig).
-     CSP erlaubt genau diesen einen externen Skript-Host, sonst 'self' —
-     dieselbe Sicherheitsdisziplin wie shell.html/display.html (siehe deren
-     CSP-Kommentare), nur mit einer bewusst benannten, engen Ausnahme statt
-     default-src 'none'. Version gepinnt (9.1.9), kein "@9"/"latest". -->
+<!-- Zieldatei Block 8.2.5 (2026-09-12 auf echten 3D-Raum umgestellt, siehe
+     Skript-Tags unten + builder-view.js): drei CDN-Bibliotheken (three,
+     3d-force-graph, three-spritetext), alle vom selben, einen erlaubten
+     Host geladen. CSP erlaubt genau diesen externen Skript-Host, sonst
+     'self' — dieselbe Sicherheitsdisziplin wie shell.html/display.html
+     (siehe deren CSP-Kommentare), nur mit einer bewusst benannten, engen
+     Ausnahme statt default-src 'none'. Jede Version einzeln gepinnt, kein
+     "@latest". -->
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://cdn.jsdelivr.net; style-src 'self' 'unsafe-inline'; connect-src ws://localhost:8765;" />
 <title>Trinity</title>
 <style>
@@ -347,7 +350,34 @@
     </div>
   </div>
 
-  <script src="https://cdn.jsdelivr.net/npm/vis-network@9.1.9/standalone/umd/vis-network.min.js"></script>
+  <!-- 2026-09-12: vis-network (2D) ersetzt durch einen echten, drehbaren
+       3D-Raum (Nutzer-Wunsch, siehe STATUS.md Phase 11) — ForceGraph3D
+       (bündelt d3-force-3d, WebGL-Rendering + Orbit-Steuerung zum Drehen/
+       Zoomen out of the box) + eine eigene, separat geladene three.js-
+       Instanz nur zum Bauen der Node-Formen (ForceGraph3D exponiert sein
+       intern gebündeltes THREE nicht als globale Variable, siehe
+       builder-view.js Moduldoc). Node-NAMEN laufen bewusst NICHT über
+       schwebende 3D-Text-Sprites (siehe builder-view.js Moduldoc, warum),
+       sondern weiterhin über Sidebar-Liste + Hover-Tooltip + Inspector —
+       alle drei bereits vorhanden, kein Informationsverlust.
+
+       REIHENFOLGE IST KRITISCH (real per Playwright/CDP gegen die echte
+       Electron-App gefunden, siehe STATUS.md Phase 11): 3d-force-graph
+       verlangt laut eigenem package.json three>=0.179, three>=0.179
+       liefert aber kein klassisches globales three.min.js mehr (nur noch
+       ES-Module-Builds) — three@0.150.0 ist deshalb bewusst ÄLTER als
+       verlangt, rein für den eigenen, unten benötigten THREE-Zugriff beim
+       Bauen der Node-Formen. Lädt three.min.js VOR 3d-force-graph, erkennt
+       Letzteres das bereits vorhandene (zu alte) window.THREE und
+       versucht es wiederzuverwenden statt seiner eigenen intern
+       gebündelten Instanz — bricht dann mit "Ak.Timer is not a
+       constructor" ab (Versions-Inkompatibilität), ForceGraph3D bleibt
+       komplett undefiniert. Deshalb: 3d-force-graph IMMER zuerst laden
+       (nutzt dann garantiert seine eigene, funktionierende interne
+       Instanz), three.min.js DANACH (wird von 3d-force-graph zu diesem
+       Zeitpunkt nicht mehr angeschaut). -->
+  <script src="https://cdn.jsdelivr.net/npm/3d-force-graph@1.80.0/dist/3d-force-graph.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/three@0.150.0/build/three.min.js"></script>
   <script src="waveform.js"></script>
   <script src="builder-view.js"></script>
   <script src="app.js"></script>

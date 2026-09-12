@@ -11,19 +11,19 @@
 Block 1-5 vollständig abgeschlossen und real getestet.
 Phase 6 Qualitäts-Gate wurde abgebrochen (Nutzer-Entscheidung, 2026-09-08, siehe unten) — nicht mehr "läuft".
 **Phase 7 (Voice & Stimme) vollständig abgeschlossen und real getestet** (2026-09-09, siehe STATUS.md für Details/Beweise): Wake-Word-Bug gefixt und live mit echtem Mikrofon bestätigt (3/3 Erkennungen), Mikrofon-Schwellwerte aus echten Messungen kalibriert, 5 echte Voice-Zyklen fehlerfrei, XTTS-CPU-Latenz real gemessen (~2x Realtime, deshalb `pyttsx3` vorerst primär), VRAM-Management + Game Modus gebaut und getestet (Game Modus: Ollama-Unload/Reload real verifiziert, aber noch nie während eines tatsächlich laufenden Spiels).
-**Phase 8 (Builder Modus) Kern abgeschlossen und real getestet** (2026-09-09, siehe STATUS.md): Builder ist jetzt zweiter Modus im Haupt-HUD-Fenster statt eigenem Fenster (Zieldatei-Vorgabe umgesetzt, alter separater Builder-Prozess entfernt), vis-network-Graph mit allen echten Nodes, Klick+Toggle real getestet (inkl. sofortiger Live-Wirkung für vier Services), PC-Steuerung real getestet (App-Start, Fokus-Wechsel). Einziger offener Punkt: Game Modus nie mit echtem Spiel getestet — trotz realer Gelegenheit bewusst nicht genutzt (siehe STATUS.md, ein laufendes Spiel wurde beim Testen nicht gestört).
+**Phase 8 (Builder Modus) Kern abgeschlossen und real getestet** (2026-09-09, siehe STATUS.md): Builder ist jetzt zweiter Modus im Haupt-HUD-Fenster statt eigenem Fenster (Zieldatei-Vorgabe umgesetzt, alter separater Builder-Prozess entfernt), vis-network-Graph mit allen echten Nodes, Klick+Toggle real getestet (inkl. sofortiger Live-Wirkung für vier Services), PC-Steuerung real getestet (App-Start, Fokus-Wechsel). ~~Einziger offener Punkt: Game Modus nie mit echtem Spiel getestet~~ **2026-09-12 vom Nutzer real getestet: "einwandfrei funktioniert"** — siehe STATUS.md Phase 11.
 **Phase 9 (Lokales Routing) abgeschlossen und real getestet** (2026-09-09, siehe STATUS.md): `llm_routing`-Tabelle in settings.json, echte Ollama-Token-Zahlen in logs/tokens.json, VRAM-Gate fürs Code-Modell real in beide Richtungen bestätigt, Wochenbericht real per Telegram verschickt. Dabei ein echter Hardware-Fund mit Verhaltensänderung: Two-Stage wird jetzt für reasoning/decision/research/complex übersprungen (nicht mehr wie in CLAUDE.md's Ur-Fassung aktiviert) — auf dieser 16GB-Karte verdrängt Stufe 1 (immer Qwen) sonst das Modell, das Stufe 2 braucht, und erzwingt einen langsameren Kaltstart als eine einzelne Antwort.
 **Phase 10 (Dashboard) abgeschlossen und real getestet** (2026-09-09, siehe STATUS.md): FastAPI-Server + WebSocket + HUD-Webinterface + PWA + WebAuthn/PIN — alles real per Playwright/Chromium gegen das echte, laufende Backend verifiziert, inklusive einer echten simulierten Passkey (Chromiums CDP Virtual Authenticator). Drei echte Bugs dabei gefunden und gefixt: ein Portkonflikt hat ohne Fix den GESAMTEN Trinity-Prozess abgestürzt (nicht nur das Dashboard), ein ungecachter Ollama-Erreichbarkeitscheck hat jeden 5s-WS-Tick auf ~7s verlangsamt, und eine CSS-Spezifitätsregel hat den Sperrbildschirm trotz `hidden`-Attribut klickbar gelassen. Wichtiger ehrlicher Befund: WebAuthn UND Service-Worker/PWA-Installierbarkeit brauchen einen "secure context" (HTTPS oder wörtlich `localhost`) — vom Handy über `trinity.local`/LAN-IP funktioniert deshalb nur der PIN-Fallback, nicht der Fingerabdruck, und die PWA ist dort nur als einfache Verknüpfung anlegbar, nicht mit echtem Offline-Service-Worker.
 Trinity kann sich autonom weiterentwickeln (Telegram-Genehmigung), `self_dev.enabled` steht real auf `true` — siehe offener Widerspruch zu dieser Datei weiter unten.
 
-**Bekannte offene Punkte nach Phase 10:**
-- Anthropic API Key eintragen (Claude-Fallback noch nie live getestet — betrifft jetzt auch: research/complex→Claude-zuerst-Pfad aus Phase 9 nie gegen ein echtes Claude gelaufen, "80% lokal" nur architektonisch sichergestellt statt real beweisbar)
-- `self_dev.enabled` widerspricht aktuell dieser Datei (steht real auf `true`, siehe "Dauerhaft aktiv"-Abschnitt unten) — dem Nutzer zur Entscheidung vorgelegt, noch nicht umgesetzt
-- Game Modus real mit einem laufenden Spiel testen, sobald der Nutzer das möchte (siehe STATUS.md Phase 8)
-- HTTPS/Secure-Context für den LAN-/Handy-Zugriff aufs Dashboard einrichten, falls WebAuthn/echte PWA-Offline-Fähigkeit vom Handy aus gewünscht ist (siehe STATUS.md Phase 10) — bewusste Nutzer-Entscheidung, kein reiner Code-Fix
-- mDNS-Auflösung und PWA-Installation real von einem zweiten Gerät (Handy) testen (siehe STATUS.md Phase 10)
-- README.md aktualisieren (Piper → XTTS)
-- npm audit Schwachstellen prüfen (2 statt 3 nach Phase-8-Aufräumen)
+**Bekannte offene Punkte (Stand 2026-09-12):**
+- Anthropic API Key eintragen (Claude-Fallback noch nie live getestet — betrifft jetzt auch: research/complex→Claude-zuerst-Pfad aus Phase 9 nie gegen ein echtes Claude gelaufen, "80% lokal" nur architektonisch sichergestellt statt real beweisbar). Bewusst zurückgestellt, wartet auf den Nutzer (siehe Phase 11, Block B1).
+- HTTPS/Secure-Context für den LAN-/Handy-Zugriff aufs Dashboard einrichten, falls WebAuthn/echte PWA-Offline-Fähigkeit vom Handy aus gewünscht ist — Code + Anleitung (`infos/TAILSCALE_SETUP.md`) seit 2026-09-12 bereit, Tailscale selbst noch nicht installiert (siehe STATUS.md Phase 11, Block B2).
+- mDNS-Auflösung und PWA-Installation real von einem zweiten Gerät (Handy) testen — Dashboard-Test vom Nutzer auf später verschoben (siehe STATUS.md Phase 11, Live-Nutzertest).
+- Builder-Graph im 3D-Raum drehen — neuer Wunsch/Befund vom 2026-09-12 (der aktuelle vis-network-Graph ist 2D, siehe Phase 8), dem Nutzer zur Entscheidung vorgelegt.
+- npm audit: Electron-Major-Upgrade (32→44) als eigene, dedizierte Aufgabe eingeplant (siehe STATUS.md Phase 11, Block B) — nicht dringend.
+
+**Erledigt seit Phase 10 (nicht mehr offen):** `self_dev.enabled` (Nutzer-Entscheidung: bleibt `true`), Game Modus mit echtem Spiel (Nutzer-Test: "einwandfrei funktioniert"), Win+B/Alt+B mit echtem Tastendruck (Nutzer-Test: Alt+B funktioniert), README.md (überarbeitet) — alle Details in STATUS.md Phase 11.
 
 **Phase 6 Qualitäts-Gate abgebrochen (Nutzer-Entscheidung):**
 Tägliche Selbstverbesserung (Nightly-Job 03:30 Uhr, self_dev.enabled) zurückgestellt bis ein dauerhaft laufender PC verfügbar ist. `self_dev.enabled: false` in settings.json setzen. Self-Optimize Infrastruktur bleibt komplett erhalten — wird reaktiviert sobald Mini-PC oder dauerhafter PC vorhanden. Phase 7 startet trotzdem normal.
@@ -165,12 +165,20 @@ Tägliche Selbstverbesserung (Nightly-Job 03:30 Uhr, self_dev.enabled) zurückge
 
 ---
 
+## Phase 11 — Block A/B/C (2026-09-12, direkter Nutzer-Auftrag)
+
+Kein Trinity-Selbstvorschlag, sondern ein vom Nutzer direkt im Chat definierter Auftrag außerhalb der bisherigen Block-1-10-Nummerierung — hier nur zusammengefasst, vollständiger Testnachweis in STATUS.md Phase 11.
+
+- **Block A (Schneller und flüssiger):** ✅ abgeschlossen. Token-Streaming in die UI (`llm.streaming_enabled`), eigenes Reflex-Modell für Stufe 1 (`response.reflex_enabled`, `qwen2.5:0.5b`) mit echter Parallelität zu Stufe 2, Game-Modus-Prozessliste erweitert. Ehrlicher Befund: das wörtliche "<1s"-Ziel für Stufe 1 wird auf dieser Hardware nicht erreicht (~2,1-2,4s real gemessen) — der tatsächliche, real nachgewiesene Gewinn ist die ca. 3,3x schnellere Gesamt-Turnzeit durch wegfallende VRAM-Konkurrenz zwischen den Stufen. **2026-09-12 vom Nutzer live getestet: Streaming und Reflex-Modell bestätigt funktionierend.**
+- **Block B (Alltag verbessern):** B2-B4 ✅ abgeschlossen (Tailscale-HTTPS vorbereitet + Anleitung, Win+B-Fallback auf Alt+B real bestätigt, README aktuell). B1 (Claude-Key live testen) bewusst pausiert — wartet auf manuelle Key-Eintragung durch den Nutzer. **2026-09-12 vom Nutzer live getestet: Alt+B funktioniert, Win+B weiterhin nicht.**
+- **Block C (Neue Fähigkeiten):** Bild-Analyse (LLaVA) und Stimm-Klonen (XTTS) — siehe "Langzeit-Ziele" oben, aus dieser Liste entfernt, da bereits gebaut statt erst künftig. **2026-09-12 vom Nutzer live getestet: Vision bestätigt funktionierend** (nach zwei behobenen Speicher-Abstürzen beim Start, siehe STATUS.md). Game Modus (Block A/Phase 7-8) ebenfalls vom Nutzer live mit echtem Spiel bestätigt: "einwandfrei funktioniert".
+- **Block D (Builder 3D-Rotation, neuer Nutzer-Wunsch nach dem Live-Test):** ✅ abgeschlossen. `vis-network` (2D, Phase 8) durch `ForceGraph3D` (echter, drehbarer 3D-Raum) ersetzt — real getestet inkl. Kamera-Rotation per Maus-Drag. Zwei echte Bugs dabei gefunden und gefixt (Three.js-Versionskonflikt zwischen der Bibliothek und der eigenen Node-Formen-Instanz). Details: STATUS.md Phase 11.
+
+---
+
 ## Dauerhaft aktiv — Trinity entwickelt sich selbst
 
-**Aktuell pausiert** bis dauerhaft laufender PC verfügbar ist.
-`self_dev.enabled: false` in settings.json — nicht ändern bis Mini-PC läuft.
-
-Wenn Mini-PC vorhanden: `self_dev.enabled: true` setzen, 48h Qualitäts-Gate neu starten, dann läuft Selbstentwicklung wieder autonom.
+**Update 2026-09-12 (expliziter Nutzer-Commit an dieser Datei, siehe Regel 6 unten):** der Nutzer hat sich bewusst dafür entschieden, `self_dev.enabled: true` in der echten `config/settings.json` zu belassen, statt wie ursprünglich hier geplant auf einen dauerhaft laufenden Mini-PC zu warten. `settings.example.json` (der Standard-Ausgangspunkt für eine neue Installation) bleibt weiterhin bei `false` — die Entscheidung gilt nur für diese eine, persönliche Instanz. Selbstentwicklung läuft weiterhin ausschließlich manuell auf Befehl (kein automatischer Job, siehe STATUS.md 2026-09-08), Telegram-Genehmigung bleibt für jeden einzelnen Vorschlag Pflicht.
 
 Trinity schlägt Änderungen vor, Nutzer genehmigt per Telegram.
 
@@ -195,14 +203,13 @@ Trinity schlägt Änderungen vor, Nutzer genehmigt per Telegram.
 
 Diese Ziele haben kein Datum. Trinity erkennt selbst wann sie bereit ist und schlägt den Start vor.
 
+**Update 2026-09-12:** "Stimm-Klonen" und "Bild-Analyse (LLaVA)" standen ursprünglich hier, wurden aber auf expliziten, direkten Nutzer-Auftrag (Block C, siehe STATUS.md Phase 11 und Regel 6 unten — kein autonomer Trinity-Vorschlag) vorgezogen und bereits gebaut — Details/Testnachweis in STATUS.md. Aus dieser Liste entfernt, da nicht mehr zutreffend.
+
 - **Trinity Distributed** — Ollama-Endpunkte im Netzwerk erkennen und nutzen (Haupt-PC wenn verfügbar)
-- **Stimm-Klonen** — eigene Trinity-Stimme aus Referenz-Audio trainieren (XTTS)
 - **Bild-Generierung** — FLUX oder Stable Diffusion lokal einbinden
-- **Bild-Analyse** — LLaVA für Vision-Fähigkeiten
 - **Hand/Eye-Tracking** — MediaPipe für Builder-Steuerung per Geste
 - **TrinityOS Shell** — Fullscreen Electron Layer über Windows
 - **Trinity Portable** — komplette Instanz auf USB-Stick oder Mini-PC
-- **Selbstentwicklung reaktivieren** — self_dev.enabled: true sobald Mini-PC dauerhaft läuft, dann Qualitäts-Gate neu starten
 - **Gmail + Daily Briefing** — E-Mail-Agent, tägliches Briefing 07:00 Uhr (zurückgestellt, auf Nutzer-Anweisung)
 - **Alpaca Trading Monitor** — Read-Only Portfolio-Überwachung mit Telegram-Alerts (zurückgestellt, auf Nutzer-Anweisung)
 - **Junior Modus** — altersgerechte Konfiguration für Minderjährige

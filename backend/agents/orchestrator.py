@@ -83,6 +83,15 @@ INTENT_KEYWORDS: dict[str, list[str]] = {
         "such nach verbesserungen", "suche nach verbesserungen", "selbst-optimierung starten",
         "such nach einem verbesserungsvorschlag", "mach einen verbesserungsvorschlag",
     ],
+    # Block C1 — Bild-/Screenshot-Analyse (LLaVA via VisionService). Vor
+    # "windows" einsortiert (wie "self_dev" oben) — reine Vorsichtsmaßnahme,
+    # falls "windows"-Keywords künftig erweitert werden; aktuell keine
+    # echte Kollision mit den windows-Schlüsselwörtern unten.
+    "vision": [
+        "was siehst du", "beschreib das bild", "beschreibe das bild",
+        "schau dir an", "schau dir meinen bildschirm an", "schau dir deinen bildschirm an",
+        "was ist auf dem screenshot", "analysier den screenshot", "analysiere den screenshot",
+    ],
     "windows": [
         "öffne", "oeffne", "starte", "wechsle zu", "zeig mir", "kopiere",
         "verschiebe", "browser auf", "google auf",
@@ -160,14 +169,15 @@ _BUILDER_CLOSE_WORDS = (
 
 
 class Orchestrator:
-    def __init__(self, model_router, memory_service, windows_agent, control_service=None):
+    def __init__(self, model_router, memory_service, windows_agent, control_service=None, vision_service=None):
         self.router = model_router
         self.memory = memory_service
         self.windows_agent = windows_agent
-        # Optional (Default None) — nur Tests, die control_service NICHT
-        # brauchen, dürfen den Parameter weglassen. TrinityCore übergibt ihn
-        # immer (siehe main.py).
+        # Optional (Default None) — nur Tests, die control_service/
+        # vision_service NICHT brauchen, dürfen die Parameter weglassen.
+        # TrinityCore übergibt beide immer (siehe main.py).
         self.control_service = control_service
+        self.vision_service = vision_service
 
     # ------------------------------------------------------------------
     def handle_remember(self, text: str) -> str:
@@ -243,6 +253,26 @@ class Orchestrator:
         Status, um die Trennung Orchestrator (kennt kein TrinityCore) /
         TrinityCore (kennt Electron/Broadcast/self_dev) nicht aufzuweichen."""
         return "Ich schau mir an, ob mir was zur Verbesserung einfällt — melde mich, falls ja."
+
+    # ------------------------------------------------------------------
+    def handle_vision(self, text: str) -> str:  # noqa: ARG002
+        """
+        Block C1 — Bild-/Screenshot-Analyse über VisionService (LLaVA via
+        Ollama). Läuft SYNCHRON, anders als z.B. self_dev/builder keine
+        eigene Hintergrund-Thread-Verdrahtung nötig: process_turn() selbst
+        läuft bereits immer in einem eigenen Thread (Voice Loop oder pro
+        WS-Textnachricht, siehe main.py), ein weiterer Thread hier wäre
+        unnötig verschachtelt — ein paar Sekunden Wartezeit fürs Vision-
+        Modell blockieren also nie den WebSocket-Server/Voice-Loop selbst.
+
+        Kein Absturz, wenn vision_service fehlt oder `vision.enabled=false`
+        ist (Regel 4/9/10) — klare Ansage statt stillem Nichtstun."""
+        if self.vision_service is None or not self.vision_service.enabled:
+            return "Bild-Analyse ist auf dieser Instanz nicht eingerichtet (vision.enabled)."
+        description = self.vision_service.analyze_screenshot()
+        if not description:
+            return "Ich konnte gerade nichts vom Bildschirm erkennen."
+        return description
 
     # ------------------------------------------------------------------
     def handle_windows(self, text: str) -> str:

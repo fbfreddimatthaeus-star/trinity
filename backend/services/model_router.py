@@ -71,6 +71,14 @@ class ModelRouter:
         self._total_vram_bytes = cfg_get(settings, "llm_routing.total_vram_gb", 16) * 1_000_000_000
         self._estimated_model_vram_bytes = cfg_get(settings, "llm_routing.estimated_model_vram_gb", 15) * 1_000_000_000
         self._vram_safety_margin = cfg_get(settings, "llm_routing.vram_safety_margin", 0.95)
+        # STATUS.md "Bekannte Probleme": lokale Fehlermeldung 40s
+        # (local_llm.timeout_seconds) ist speziell für den Selbstentwicklungs-
+        # Pfad (langer Analyse-Prompt in generate_structured_suggestion(),
+        # gelegentlich auch die Codegen-Antwort) real zu knapp. Betrifft
+        # bewusst NUR die beiden Aufrufer, die extended_timeout=True setzen
+        # (self_optimize.py, code_gen_service.py) — der normale Chat-Pfad
+        # bleibt bei den dokumentierten 40s.
+        self.self_dev_timeout = cfg_get(settings, "local_llm.self_dev_timeout_seconds", 180)
 
     # ------------------------------------------------------------------
     def _resolve_target(self, task_type: str) -> str:
@@ -92,21 +100,50 @@ class ModelRouter:
             return True
 
     # ------------------------------------------------------------------
-    def _try_local(self, model: str, system_prompt: str, messages: list[dict], task_type: str) -> dict | None:
+    def _try_local(
+        self,
+        model: str,
+        system_prompt: str,
+        messages: list[dict],
+        task_type: str,
+        timeout: float | None = None,
+        on_chunk=None,
+    ) -> dict | None:
         try:
-            text = self.local.ask(model, system_prompt, messages, task_type=task_type)
+            # `timeout`/`on_chunk` nur mitschicken wenn wirklich gesetzt
+            # (extended_timeout/Block A1 Streaming) — hält den Normalfall-
+            # Aufruf identisch zur bisherigen Signatur (kein unnötiges
+            # timeout=None/on_chunk=None auf jedem einzelnen Chat-Aufruf,
+            # das würde bestehende exakte call-Assertions brechen).
+            kwargs = {"task_type": task_type}
+            if timeout is not None:
+                kwargs["timeout"] = timeout
+            if on_chunk is not None:
+                kwargs["on_chunk"] = on_chunk
+            text = self.local.ask(model, system_prompt, messages, **kwargs)
             return {"text": text, "source": f"ollama-{model}"}
         except LocalLLMError as exc:
             logger.warning("Lokales Modell '%s' fehlgeschlagen (%s)", model, exc)
             return None
 
-    def _try_claude(self, system_prompt: str, messages: list[dict], task_type: str) -> dict | None:
-        text = self.llm.ask(system_prompt, messages, task_type=task_type)
+    def _try_claude(self, system_prompt: str, messages: list[dict], task_type: str, on_chunk=None) -> dict | None:
+        kwargs = {"task_type": task_type}
+        if on_chunk is not None:
+            kwargs["on_chunk"] = on_chunk
+        text = self.llm.ask(system_prompt, messages, **kwargs)
         if text == FALLBACK_TEXT:
             return None
         return {"text": text, "source": "claude"}
 
-    def _local_chain(self, order: list[str], system_prompt: str, messages: list[dict], task_type: str) -> dict | None:
+    def _local_chain(
+        self,
+        order: list[str],
+        system_prompt: str,
+        messages: list[dict],
+        task_type: str,
+        timeout: float | None = None,
+        on_chunk=None,
+    ) -> dict | None:
         """Versucht jedes Modell in `order` der Reihe nach, überspringt
         Duplikate (z.B. wenn primär==sekundär konfiguriert ist)."""
         tried: set[str] = set()
@@ -114,35 +151,60 @@ class ModelRouter:
             if not model or model in tried:
                 continue
             tried.add(model)
-            result = self._try_local(model, system_prompt, messages, task_type)
+            result = self._try_local(model, system_prompt, messages, task_type, timeout=timeout, on_chunk=on_chunk)
             if result is not None:
                 return result
         return None
 
     # ------------------------------------------------------------------
-    def ask(self, system_prompt: str, messages: list[dict], task_type: str = "chat") -> dict:
+    def ask(
+        self,
+        system_prompt: str,
+        messages: list[dict],
+        task_type: str = "chat",
+        extended_timeout: bool = False,
+        on_chunk=None,
+    ) -> dict:
         """
         Gibt {'text': str, 'source': 'ollama-<model>' | 'claude' | 'fallback'} zurück.
         Wirft NIE eine Exception (Regel 4) — jede Stufe fängt ihre eigenen Fehler.
+
+        `extended_timeout=True` (nur self_optimize.py/code_gen_service.py,
+        siehe self_dev_timeout oben): gibt lokalen Modellen mehr Zeit als der
+        normale Chat-Pfad — betrifft NIE Claude (dessen Timeout ist ein
+        API-seitiges, kein lokales Kaltstart-Problem).
+
+        `on_chunk` (Block A1, Token-Streaming, Callable[[str], None]):
+        None (Standard) -> unverändertes Blockierverhalten. Gesetzt -> wird
+        an JEDE versuchte Stufe (lokal UND Claude) durchgereicht, siehe
+        LocalLLMService.ask()/LLMService.ask() für die Callback-Semantik und
+        deren dokumentierte, akzeptierte Einschränkung bei einem Fehlschlag
+        MITTEN im Stream (selten, kein Crash, siehe dort).
         """
         target = self._resolve_target(task_type)
+        local_timeout = self.self_dev_timeout if extended_timeout else None
 
         if target == CLAUDE_TARGET:
             # research/complex: Claude ist die ERSTE Wahl, nicht mehr nur
             # letzter Fallback — schlägt Claude fehl (kein Key, kein Budget,
             # API-Fehler), lokal weitermachen statt aufzugeben (Regel 4).
-            result = self._try_claude(system_prompt, messages, task_type)
+            result = self._try_claude(system_prompt, messages, task_type, on_chunk=on_chunk)
             if result is not None:
                 return result
             logger.info("Claude nicht verfügbar für task_type='%s' — weiche auf lokale Modelle aus", task_type)
-            result = self._local_chain([self.primary_model, self.fallback_model], system_prompt, messages, task_type)
+            result = self._local_chain(
+                [self.primary_model, self.fallback_model], system_prompt, messages, task_type,
+                timeout=local_timeout, on_chunk=on_chunk,
+            )
             if result is not None:
                 return result
             return {"text": FALLBACK_TEXT, "source": "fallback"}
 
         if target == self.code_model:
             if self.code_model_enabled and self._code_model_vram_ok():
-                result = self._try_local(self.code_model, system_prompt, messages, task_type)
+                result = self._try_local(
+                    self.code_model, system_prompt, messages, task_type, timeout=local_timeout, on_chunk=on_chunk
+                )
                 if result is not None:
                     return result
             else:
@@ -152,19 +214,25 @@ class ModelRouter:
                 )
             # 9.3.12: Ausweichen bei VRAM-Knappheit ODER Fehlschlag ist
             # ausdrücklich Qwen (primär), NICHT Claude.
-            result = self._try_local(self.primary_model, system_prompt, messages, task_type)
+            result = self._try_local(
+                self.primary_model, system_prompt, messages, task_type, timeout=local_timeout, on_chunk=on_chunk
+            )
             if result is not None:
                 return result
             # Generische Kette bleibt das allerletzte Netz (Regel 4).
-            result = self._try_local(self.fallback_model, system_prompt, messages, task_type)
+            result = self._try_local(
+                self.fallback_model, system_prompt, messages, task_type, timeout=local_timeout, on_chunk=on_chunk
+            )
             if result is not None:
                 return result
-            return self._try_claude(system_prompt, messages, task_type) or {"text": FALLBACK_TEXT, "source": "fallback"}
+            return self._try_claude(system_prompt, messages, task_type, on_chunk=on_chunk) or {
+                "text": FALLBACK_TEXT, "source": "fallback"
+            }
 
         # Ziel ist primär/sekundär/ein sonstiger konfigurierter lokaler Name.
         order = [target, self.primary_model, self.fallback_model]
-        result = self._local_chain(order, system_prompt, messages, task_type)
+        result = self._local_chain(order, system_prompt, messages, task_type, timeout=local_timeout, on_chunk=on_chunk)
         if result is not None:
             return result
-        result = self._try_claude(system_prompt, messages, task_type)
+        result = self._try_claude(system_prompt, messages, task_type, on_chunk=on_chunk)
         return result or {"text": FALLBACK_TEXT, "source": "fallback"}

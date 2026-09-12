@@ -32,6 +32,47 @@
     el.textContent = text;
     transcript.appendChild(el);
     transcript.scrollTop = transcript.scrollHeight;
+    return el;
+  }
+
+  // Block A1 — Token-Streaming (`llm.streaming_enabled`, siehe backend/
+  // main.py `_make_stream_broadcaster`). WS-Contract `stream_chunk:
+  // {stream_id, text, done}` — `text` ist bei done=false ein Delta, bei
+  // done=true nur ein Ende-Signal (leer). Eine Trinity-Bubble wird beim
+  // ersten Chunk einer stream_id angelegt und live befüllt; die
+  // anschließende, abschließende `message`-Nachricht (trägt dieselbe
+  // stream_id) überschreibt den Text noch einmal autoritativ (Absicherung
+  // gegen verlorene Chunks) statt eine zweite Bubble anzulegen — siehe
+  // handleMessage() unten. Läuft Streaming aus (kein `stream_id` je
+  // gesehen), verhält sich alles exakt wie vorher.
+  const activeStreams = new Map(); // stream_id -> Bubble-Element
+
+  function handleStreamChunk(data) {
+    let el = activeStreams.get(data.stream_id);
+    if (!el) {
+      el = appendMessage("trinity", "");
+      activeStreams.set(data.stream_id, el);
+    }
+    if (data.text) {
+      el.textContent += data.text;
+      transcript.scrollTop = transcript.scrollHeight;
+    }
+    // done:true räumt hier bewusst NICHT aus activeStreams auf — die
+    // anschließende, abschließende 'message'-Nachricht (siehe handleMessage)
+    // erledigt das, damit ein zwischen 'done' und 'message' eintreffender
+    // (theoretisch möglicher, verspäteter) Chunk noch dieselbe Bubble trifft
+    // statt eine neue Bubble ohne Vorgeschichte anzulegen.
+  }
+
+  function handleMessage(data) {
+    if (data.role === "trinity" && data.stream_id && activeStreams.has(data.stream_id)) {
+      const el = activeStreams.get(data.stream_id);
+      el.textContent = data.text; // autoritative Endfassung, ersetzt evtl. verlorene/doppelte Deltas
+      activeStreams.delete(data.stream_id);
+      transcript.scrollTop = transcript.scrollHeight;
+      return;
+    }
+    appendMessage(data.role, data.text);
   }
 
   function sendText() {
@@ -70,6 +111,19 @@
   builderLink.addEventListener("click", openBuilderMode);
   window.TrinityBuilder?.onCloseButtonClick(closeBuilderMode);
 
+  // Cleanup 2026-09-12 (STATUS.md Phase 8 "Offen"): Button blieb bisher
+  // sichtbar auch wenn builder.enabled=false in settings.json steht — die
+  // eigentliche Durchsetzung (Win+B/resize-for-builder) war schon immer
+  // serverseitig in main.js abgesichert, hier geht es nur um die Sichtbar-
+  // keit selbst. Regel 4/10: kein Absturz falls die IPC-Bridge fehlt/älter
+  // ist — Button bleibt dann einfach sichtbar wie bisher.
+  window.trinityAPI
+    ?.isBuilderEnabled()
+    .then((enabled) => {
+      if (!enabled) builderLink.hidden = true;
+    })
+    .catch(() => {});
+
   function connect() {
     ws = new WebSocket(WS_URL);
 
@@ -98,7 +152,9 @@
       if (data.type === "state") {
         setState(data.state);
       } else if (data.type === "message") {
-        appendMessage(data.role, data.text);
+        handleMessage(data);
+      } else if (data.type === "stream_chunk") {
+        handleStreamChunk(data);
       } else if (data.type === "tts_done") {
         // Der naechste 'state'-Broadcast (listening/idle) uebernimmt die Anzeige
       } else if (data.type === "open_builder") {

@@ -1,7 +1,33 @@
 // TrinityOS Builder — Zieldatei Block 8 (KERN). Zweiter Modus im
 // Haupt-HUD-Fenster (index.html), kein eigenes BrowserWindow mehr (siehe
-// electron/main.js — die alte trinity-builder.js ist entfernt). Nutzt
-// vis-network (CDN, siehe index.html CSP) statt des alten Three.js-Graphen.
+// electron/main.js — die alte trinity-builder.js ist entfernt).
+//
+// 2026-09-12: von vis-network (2D) auf ForceGraph3D umgestellt (Nutzer-
+// Wunsch, siehe STATUS.md Phase 11 — der Graph soll sich wieder im Raum
+// drehen lassen, wie schon der ursprüngliche, in Phase 8 entfernte
+// Three.js-Builder). ForceGraph3D bringt WebGL-Rendering, eine 3D-Kraft-
+// simulation (d3-force-3d) UND Orbit-Steuerung (Ziehen = drehen, Scrollen =
+// zoomen) bereits eingebaut mit — kein eigener Kamera-Code nötig. Bündelt
+// sein internes three.js aber NICHT als globale Variable (offizielle
+// Beispiele des Projekts importieren THREE für eigene Node-Formen immer
+// separat) — deshalb lädt index.html zusätzlich eine eigene, klassische
+// three.js-Instanz (nur zum BAUEN der Formen/Objekte, gerendert wird
+// weiterhin mit ForceGraph3Ds eigener, intern gebündelter Instanz — das ist
+// der von der Bibliothek selbst vorgesehene Weg, kein Sonderfall).
+//
+// BEWUSST KEINE schwebenden 3D-Text-Labels (three-spritetext o.ä.): real
+// per Playwright/CDP gefunden (siehe STATUS.md Phase 11) — 3d-force-graph
+// verlangt intern three>=0.179, das aber keinen klassischen globalen Build
+// mehr hat (nur noch ES-Module). Die zwangsläufig ÄLTERE, separat geladene
+// three.min.js (s.o.) reicht für einfache Mesh+Material-Objekte, aber ein
+// darauf aufbauendes SpriteMaterial (three-spritetext) kollidiert beim
+// Rendern mit ForceGraph3Ds neuerer interner Shader-Chunk-Generierung
+// ("uvundefined" GLSL-Fehler, Material aus alter Three.js-Version trifft
+// auf Shader-Vorlagen einer neueren) — kein Trinity-Bug, eine echte
+// Versions-Inkompatibilität zwischen den beiden Three.js-Instanzen. Node-
+// Namen bleiben deshalb wie vorher über Sidebar-Liste + Hover-Tooltip
+// (nodeLabel) + Inspector sichtbar — kein Informationsverlust, nur keine
+// schwebende Beschriftung direkt im Raum.
 //
 // Besitzt KEINE eigene WebSocket-Verbindung — app.js besitzt die eine
 // Verbindung des Fensters und reicht `graph_state`-Nachrichten über
@@ -9,154 +35,112 @@
 // send()-Funktion geben, damit Toggle-Klicks/Positions-Speicherungen über
 // dieselbe Verbindung rausgehen (kein zweiter Socket für dasselbe Fenster).
 window.TrinityBuilder = (() => {
+  // Zieldatei 8.2.6 Node-Typen/-Formen — 3D-Äquivalente der ursprünglichen
+  // 2D-Formen (Sechseck/Kreis/Dreieck/Quadrat), exakt wie im alten,
+  // vor Phase 8 entfernten Three.js-Builder beschrieben (Sechseck-Prisma/
+  // Kugel/Pyramide/Würfel, siehe CLAUDE.md/STATUS.md Block 4).
   const NODE_STYLE = {
-    agent: { shape: "hexagon", color: "#00d4ff" },
-    service: { shape: "dot", color: "#0088cc" },
-    model: { shape: "triangle", color: "#9184d9" },
-    store: { shape: "square", color: "#7fd6a8" },
+    agent: { geometry: () => new THREE.CylinderGeometry(7, 7, 6, 6), color: "#00d4ff" }, // Sechseck-Prisma (6-seitiger Zylinder)
+    service: { geometry: () => new THREE.SphereGeometry(6.5, 16, 16), color: "#0088cc" }, // Kugel
+    model: { geometry: () => new THREE.ConeGeometry(7.5, 11, 4), color: "#9184d9" }, // Pyramide (4-seitiger Kegel)
+    store: { geometry: () => new THREE.BoxGeometry(10, 10, 10), color: "#7fd6a8" }, // Würfel
   };
   const BUCKETS = ["AGENTEN", "SERVICES", "MODELLE", "SPEICHER"];
 
-  let network = null;
-  let nodesDataSet = null;
-  let edgesDataSet = null;
+  let graph = null;
   let latestNodesById = {};
+  let latestRawNodes = [];
+  let latestRawEdges = [];
   let selectedId = null;
   let sendFn = null;
-  let flowTimer = null;
-  let flowPhase = 0;
 
   function setSender(fn) {
     sendFn = fn;
   }
 
   // ------------------------------------------------------------------
-  // vis-network Setup (Zieldatei 8.2.5/8.2.6)
+  // ForceGraph3D Setup
   // ------------------------------------------------------------------
-  function ensureNetwork() {
-    if (network) return;
-    nodesDataSet = new vis.DataSet([]);
-    edgesDataSet = new vis.DataSet([]);
+  function buildNodeObject(node) {
+    const style = NODE_STYLE[node.type] || NODE_STYLE.service;
+    const isError = node.state === "error";
+    const isSelected = node.id === selectedId;
+    const opacity = node.state === "idle" ? 0.45 : 1;
+
+    const material = new THREE.MeshLambertMaterial({
+      color: isError ? "#ff4d4d" : style.color,
+      transparent: opacity < 1,
+      opacity,
+      emissive: isSelected ? "#ffffff" : "#000000",
+      emissiveIntensity: isSelected ? 0.4 : 0,
+    });
+    return new THREE.Mesh(style.geometry(), material);
+  }
+
+  function ensureGraph() {
+    if (graph) return;
     const container = document.getElementById("builder-network");
 
-    network = new vis.Network(
-      container,
-      { nodes: nodesDataSet, edges: edgesDataSet },
-      {
-        autoResize: true,
-        physics: { stabilization: { iterations: 150 } },
-        interaction: { hover: true, dragNodes: true },
-        nodes: {
-          font: { color: "#cdf4ff", face: "Rajdhani, Segoe UI, sans-serif", size: 13 },
-          borderWidth: 2,
-        },
-        edges: {
-          smooth: { type: "continuous" },
-          color: { color: "rgba(255,255,255,0.12)", highlight: "#00d4ff" },
-        },
-      }
-    );
+    graph = ForceGraph3D()(container)
+      .backgroundColor("#050a0e")
+      .nodeThreeObject(buildNodeObject)
+      .nodeThreeObjectExtend(false)
+      .nodeLabel((n) => n.label || n.id)
+      .linkColor((l) => (l.state === "error" ? "rgba(255,77,77,0.5)" : l.trinityActive ? "rgba(0,212,255,0.5)" : "rgba(255,255,255,0.12)"))
+      .linkWidth((l) => (l.trinityActive ? 1.6 : 0.8))
+      .linkOpacity(0.7)
+      // Zieldatei 8.2.7 "Fluss-Animation für aktive Connections" — anders
+      // als beim alten vis-network-Ansatz (manueller afterDrawing-Hook, ein
+      // per Canvas-2D-Kontext selbst gezeichneter Punkt) bringt ForceGraph3D
+      // genau das schon eingebaut mit (wandernde Partikel entlang eines
+      // Links), kein eigener Animations-Timer mehr nötig.
+      .linkDirectionalParticles((l) => (l.trinityActive ? 2 : 0))
+      .linkDirectionalParticleColor(() => "#00d4ff")
+      .linkDirectionalParticleWidth(3)
+      .onNodeClick((node) => selectNode(node.id))
+      // Zieldatei 8.2.8 "per Drag & Drop positionierbar" — node.fx/fy/fz
+      // (statt vis-networks fixed:{x,y}) hält die Position nach dem
+      // Loslassen fest, sonst würde die 3D-Kraftsimulation sie sofort
+      // wieder verschieben. Persistenz nach main.py (BuilderService)
+      // unverändert dasselbe WS-Event wie vorher, jetzt inkl. z.
+      .onNodeDragEnd((node) => {
+        node.fx = node.x;
+        node.fy = node.y;
+        node.fz = node.z;
+        sendFn?.({
+          type: "save_node_position",
+          positions: { [node.id]: { x: node.x, y: node.y, z: node.z } },
+        });
+      });
 
-    // Physik stoppen sobald der Graph sich gesetzt hat (Zieldatei 8.2.8:
-    // "per Drag & Drop positionierbar" heißt STABIL positionierbar, nicht
-    // dauerhaft weiterschwingend). Ziehen einzelner Nodes funktioniert
-    // trotzdem weiter (interaction.dragNodes bleibt an).
-    network.once("stabilizationIterationsDone", () => {
-      network.setOptions({ physics: false });
-    });
-
-    network.on("click", (params) => {
-      if (params.nodes.length > 0) selectNode(params.nodes[0]);
-    });
-
-    // Zieldatei 8.2.8: Drag&Drop-Position nach main.py (BuilderService)
-    // persistieren, damit ein Neustart das Layout nicht vergisst.
-    network.on("dragEnd", (params) => {
-      if (params.nodes.length === 0) return;
-      const positions = network.getPositions(params.nodes);
-      const payload = {};
-      for (const id of params.nodes) {
-        payload[id] = { x: positions[id].x, y: positions[id].y };
-      }
-      sendFn?.({ type: "save_node_position", positions: payload });
-    });
-
-    // Zieldatei 8.2.7 "Fluss-Animation für aktive Connections" — vis-network
-    // hat keine eingebaute Partikel-Animation; Standard-Ansatz dafür ist ein
-    // afterDrawing-Hook, der einen kleinen, entlang der Kante wandernden
-    // Punkt direkt auf den bereits transformierten Canvas-Kontext zeichnet.
-    network.on("afterDrawing", (ctx) => drawFlowParticles(ctx));
-    flowTimer = setInterval(() => {
-      flowPhase = (flowPhase + 0.02) % 1;
-      network?.redraw();
-    }, 50);
+    resizeGraph();
+    window.addEventListener("resize", resizeGraph);
   }
 
-  function drawFlowParticles(ctx) {
-    if (!network) return;
-    const activeEdges = edgesDataSet.get({ filter: (e) => e.trinityActive });
-    for (const edge of activeEdges) {
-      const positions = network.getPositions([edge.from, edge.to]);
-      const from = positions[edge.from];
-      const to = positions[edge.to];
-      if (!from || !to) continue;
-      const x = from.x + (to.x - from.x) * flowPhase;
-      const y = from.y + (to.y - from.y) * flowPhase;
-      ctx.beginPath();
-      ctx.arc(x, y, 4, 0, 2 * Math.PI);
-      ctx.fillStyle = "#00d4ff";
-      ctx.shadowColor = "#00d4ff";
-      ctx.shadowBlur = 10;
-      ctx.fill();
-      ctx.shadowBlur = 0;
-    }
+  function resizeGraph() {
+    if (!graph) return;
+    const container = document.getElementById("builder-network");
+    graph.width(container.clientWidth).height(container.clientHeight);
   }
 
-  function updateNetwork(nodes, edges) {
-    const visNodes = nodes.map((n) => {
-      const style = NODE_STYLE[n.type] || NODE_STYLE.service;
+  function updateGraph(rawNodes, rawEdges) {
+    const nodes = rawNodes.map((n) => {
       const hasPos = typeof n.x === "number" && typeof n.y === "number";
-      const node = {
-        id: n.id,
-        label: n.label,
-        shape: style.shape,
-        color: {
-          background: style.color,
-          border: n.state === "error" ? "#ff4d4d" : style.color,
-          highlight: { background: style.color, border: "#ffffff" },
-        },
-        borderWidth: n.state === "error" ? 3 : 2,
-        opacity: n.state === "idle" ? 0.45 : 1,
-      };
+      const node = { id: n.id, label: n.label, type: n.type, state: n.state };
       if (hasPos) {
-        node.x = n.x;
-        node.y = n.y;
-        node.fixed = { x: true, y: true };
+        node.fx = n.x;
+        node.fy = n.y;
+        if (typeof n.z === "number") node.fz = n.z;
       }
       return node;
     });
-
-    const visEdges = edges.map((e) => ({
-      id: `${e.from}->${e.to}`,
-      from: e.from,
-      to: e.to,
+    const links = rawEdges.map((e) => ({
+      source: e.from,
+      target: e.to,
+      state: e.state,
       trinityActive: e.state === "active",
-      color: { color: e.state === "active" ? "rgba(0,212,255,0.5)" : "rgba(255,255,255,0.1)" },
-      width: e.state === "active" ? 2.5 : 1,
-      dashes: e.state === "error",
     }));
-
-    nodesDataSet.update(visNodes);
-    edgesDataSet.update(visEdges);
-
-    const liveNodeIds = new Set(nodes.map((n) => n.id));
-    for (const existing of nodesDataSet.get()) {
-      if (!liveNodeIds.has(existing.id)) nodesDataSet.remove(existing.id);
-    }
-    const liveEdgeIds = new Set(visEdges.map((e) => e.id));
-    for (const existing of edgesDataSet.get()) {
-      if (!liveEdgeIds.has(existing.id)) edgesDataSet.remove(existing.id);
-    }
+    graph.graphData({ nodes, links });
   }
 
   // ------------------------------------------------------------------
@@ -257,7 +241,22 @@ window.TrinityBuilder = (() => {
     selectedId = id;
     renderSidebar();
     renderInspector(latestNodesById[id]);
-    network?.selectNodes([id]);
+    // nodeThreeObject liest selectedId aus dem Closure-Scope — ein erneuter
+    // Aufruf wird durch refresh() erzwungen, sonst würde die Hervorhebung
+    // erst beim nächsten echten Datenupdate (alle ~5s) sichtbar.
+    graph?.refresh();
+    // Kamera sanft zum angeklickten Knoten fliegen lassen — kein Muss,
+    // aber im 3D-Raum (anders als der alten 2D-Fläche) hilft das beim
+    // Wiederfinden eines Knotens nach dem Drehen/Zoomen.
+    const node = graph?.graphData().nodes.find((n) => n.id === id);
+    if (node && typeof node.x === "number") {
+      const distRatio = 1 + 60 / Math.hypot(node.x, node.y, node.z || 0.01);
+      graph.cameraPosition(
+        { x: node.x * distRatio, y: node.y * distRatio, z: (node.z || 0) * distRatio },
+        node,
+        700
+      );
+    }
   }
 
   // ------------------------------------------------------------------
@@ -266,28 +265,38 @@ window.TrinityBuilder = (() => {
   let hasFittedOnce = false;
 
   function handleGraphState(data) {
+    latestRawNodes = data.nodes || [];
+    latestRawEdges = data.edges || [];
     latestNodesById = {};
-    for (const n of data.nodes || []) latestNodesById[n.id] = n;
+    for (const n of latestRawNodes) latestNodesById[n.id] = n;
     renderSidebar();
     if (selectedId) renderInspector(latestNodesById[selectedId] || null);
-    if (network) {
-      updateNetwork(data.nodes || [], data.edges || []);
-      // Erster echter Snapshot nach dem Öffnen (siehe show() — dessen
-      // eigener fit()-Aufruf feuert zeitbasiert und kann die Daten knapp
-      // verpassen, real beobachtet direkt nach einem Reload/Neustart) —
-      // hier zusätzlich einmalig zoomen, sobald wirklich Nodes da sind.
-      if (!hasFittedOnce && (data.nodes || []).length > 0) {
+    if (graph) {
+      updateGraph(latestRawNodes, latestRawEdges);
+      // Erster echter Snapshot nach dem Öffnen — analog zum alten
+      // vis-network-Verhalten (siehe show()): einmalig einpassen, sobald
+      // wirklich Nodes da sind, statt auf den zeitbasierten Aufruf in
+      // show() allein zu vertrauen (kann die Daten knapp verpassen, real
+      // beobachtet direkt nach einem Reload/Neustart).
+      if (!hasFittedOnce && latestRawNodes.length > 0) {
         hasFittedOnce = true;
-        network.fit();
+        graph.zoomToFit(600, 60);
       }
     }
   }
 
   function show() {
-    ensureNetwork();
+    // WICHTIG: erst sichtbar machen, DANN den Graphen erzeugen — ein WebGL-
+    // Canvas braucht beim ersten Aufbau eine echte, von-Null-verschiedene
+    // Containergröße (anders als vis-network, das ein initial verstecktes
+    // 0x0-Element noch tolerierte). Reihenfolge bewusst getauscht gegenüber
+    // der alten 2D-Fassung.
     document.getElementById("panel").classList.add("builder-active");
     document.getElementById("builder-view").hidden = false;
-    setTimeout(() => network?.fit(), 650);
+    ensureGraph();
+    resizeGraph();
+    if (latestRawNodes.length > 0) updateGraph(latestRawNodes, latestRawEdges);
+    setTimeout(() => graph?.zoomToFit(600, 60), 650);
   }
 
   function hide() {

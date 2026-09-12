@@ -8,7 +8,9 @@ Fallback-Kette zu eskalieren.
 """
 from __future__ import annotations
 
+import json
 import logging
+from typing import Callable
 
 import requests
 
@@ -81,6 +83,24 @@ class LocalLLMService:
                 logger.warning("`ollama stop %s` fehlgeschlagen: %s", name, exc)
         return names
 
+    def unload_model(self, model: str) -> bool:
+        """Wie unload_all(), aber gezielt EIN Modell (Block C1 Vision:
+        LLaVA soll nach einer Analyse sofort wieder raus aus dem VRAM, ohne
+        dabei ein parallel geladenes Chat-Modell zu vertreiben — unload_all()
+        wäre hier zu grob, das räumt IMMER alles ab). Kein Absturz bei Fehler
+        (Regel 4) — ein fehlgeschlagenes `ollama stop` bleibt folgenlos,
+        Ollama gibt den Speicher spätestens nach `keep_alive` von selbst frei."""
+        if not self.enabled:
+            return False
+        import subprocess
+
+        try:
+            subprocess.run(["ollama", "stop", model], capture_output=True, timeout=15, check=False)
+            return True
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("`ollama stop %s` fehlgeschlagen: %s", model, exc)
+            return False
+
     def warm_up(self, model: str) -> bool:
         """Phase 7.3.11 Game Modus (Rückkehr): lädt `model` proaktiv wieder
         ins (V)RAM, OHNE echten Prompt/Antwort zu erzeugen — Ollama lädt bei
@@ -103,40 +123,110 @@ class LocalLLMService:
             logger.warning("Warmlade-Versuch für %s fehlgeschlagen: %s", model, exc)
             return False
 
-    def ask(self, model: str, system_prompt: str, messages: list[dict], task_type: str = "chat") -> str:
+    def _log_tokens(self, model: str, data: dict, task_type: str) -> None:
+        # Zieldatei 9.2.9 "Routing-Entscheidung in logs/tokens.json loggen:
+        # welches Modell hat geantwortet" — Ollamas eigene Antwort enthält
+        # echte Token-Zahlen (prompt_eval_count/eval_count, real gegen die
+        # laufende Instanz verifiziert), kein Schätzen nötig. cost_usd bleibt
+        # 0.0 für lokale Quellen (siehe token_log.log_usage), dient aber als
+        # Grundlage für den Wochenbericht (9.4: "was hätte das bei Claude
+        # gekostet"). Logging-Fehler dürfen die eigentliche Antwort nie
+        # verhindern (Regel 4) — gemeinsam für den Streaming- und
+        # Nicht-Streaming-Zweig von ask(), siehe dort.
+        try:
+            token_log.log_usage(
+                model=model,
+                input_tokens=data.get("prompt_eval_count", 0),
+                output_tokens=data.get("eval_count", 0),
+                task_type=task_type,
+                source=f"ollama-{model}",
+            )
+        except Exception as exc:  # noqa: BLE001
+            logger.debug("Token-Log für lokales Modell fehlgeschlagen: %s", exc)
+
+    def ask(
+        self,
+        model: str,
+        system_prompt: str,
+        messages: list[dict],
+        task_type: str = "chat",
+        timeout: float | None = None,
+        on_chunk: Callable[[str], None] | None = None,
+    ) -> str:
+        """`timeout` überschreibt `local_llm.timeout_seconds` NUR für diesen
+        einen Aufruf (STATUS.md, "Bekannte Probleme": der globale 40s-Wert
+        ist für Selbstentwicklungs-Prompts — langer Analyse-Transkript in
+        generate_structured_suggestion(), gelegentlich auch die Codegen-
+        Antwort selbst — real zu knapp, real gemessen 64s bis über 150s. Der
+        normale Chat-Pfad bleibt unangetastet bei 40s, siehe ModelRouter.ask()
+        `extended_timeout`).
+
+        `on_chunk` (Block A1, Token-Streaming): None (Standard) -> exakt das
+        bisherige Verhalten, ein blockierender Request mit stream=False.
+        Gesetzt -> Ollama-Request läuft mit stream=True (zeilenweises JSON,
+        siehe Ollama-API-Doku), jedes Text-Fragment geht SOFORT an
+        on_chunk() (TrinityCore._make_stream_broadcaster sendet es als WS
+        `stream_chunk`) — der komplette, akkumulierte Text kommt wie gewohnt
+        als Rückgabewert, für Aufrufer die (noch) nicht streamen ändert sich
+        nichts. Bekannte, akzeptierte Einschränkung: scheitert der Stream
+        NACHDEM schon Fragmente an on_chunk() gingen (selten — meist scheitert
+        ein Request schon vor dem ersten Byte), bleiben diese Fragmente in der
+        UI sichtbar, auch wenn ModelRouter danach auf ein anderes Modell
+        eskaliert. Kein Crash dadurch, nur ein kosmetischer Sonderfall."""
         if not self.enabled:
             raise LocalLLMError("local_llm.enabled=false")
 
         prompt_messages = [{"role": "system", "content": system_prompt}] + messages
+        effective_timeout = timeout if timeout is not None else self.timeout
+
+        if on_chunk is None:
+            try:
+                r = requests.post(
+                    f"{self.base_url}/api/chat",
+                    json={"model": model, "messages": prompt_messages, "stream": False},
+                    timeout=effective_timeout,
+                )
+                r.raise_for_status()
+                data = r.json()
+                text = data.get("message", {}).get("content", "").strip()
+                if not text:
+                    raise LocalLLMError(f"Leere Antwort von Ollama-Modell {model}")
+                self._log_tokens(model, data, task_type)
+                return text
+            except requests.RequestException as exc:
+                raise LocalLLMError(f"Ollama-Fehler ({model}): {exc}") from exc
+
         try:
             r = requests.post(
                 f"{self.base_url}/api/chat",
-                json={"model": model, "messages": prompt_messages, "stream": False},
-                timeout=self.timeout,
+                json={"model": model, "messages": prompt_messages, "stream": True},
+                timeout=effective_timeout,
+                stream=True,
             )
             r.raise_for_status()
-            data = r.json()
-            text = data.get("message", {}).get("content", "").strip()
+            fragments: list[str] = []
+            final_line: dict | None = None
+            for raw_line in r.iter_lines():
+                if not raw_line:
+                    continue
+                try:
+                    line = json.loads(raw_line)
+                except json.JSONDecodeError:
+                    continue
+                delta = line.get("message", {}).get("content", "")
+                if delta:
+                    fragments.append(delta)
+                    try:
+                        on_chunk(delta)
+                    except Exception as exc:  # noqa: BLE001 — ein kaputter Callback darf den Stream nicht abwürgen
+                        logger.debug("on_chunk-Callback fehlgeschlagen, Stream läuft weiter: %s", exc)
+                if line.get("done"):
+                    final_line = line
+            text = "".join(fragments).strip()
             if not text:
                 raise LocalLLMError(f"Leere Antwort von Ollama-Modell {model}")
-            # Zieldatei 9.2.9 "Routing-Entscheidung in logs/tokens.json
-            # loggen: welches Modell hat geantwortet" — Ollamas eigene
-            # Antwort enthält echte Token-Zahlen (prompt_eval_count/
-            # eval_count, real gegen die laufende Instanz verifiziert),
-            # kein Schätzen nötig. cost_usd bleibt 0.0 für lokale Quellen
-            # (siehe token_log.log_usage), dient aber als Grundlage für den
-            # Wochenbericht (9.4: "was hätte das bei Claude gekostet").
-            # Logging-Fehler dürfen die eigentliche Antwort nie verhindern.
-            try:
-                token_log.log_usage(
-                    model=model,
-                    input_tokens=data.get("prompt_eval_count", 0),
-                    output_tokens=data.get("eval_count", 0),
-                    task_type=task_type,
-                    source=f"ollama-{model}",
-                )
-            except Exception as exc:  # noqa: BLE001
-                logger.debug("Token-Log für lokales Modell fehlgeschlagen: %s", exc)
+            if final_line is not None:
+                self._log_tokens(model, final_line, task_type)
             return text
         except requests.RequestException as exc:
             raise LocalLLMError(f"Ollama-Fehler ({model}): {exc}") from exc

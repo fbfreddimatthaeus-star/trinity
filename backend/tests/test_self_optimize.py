@@ -105,6 +105,9 @@ def test_run_nightly_analysis_with_router_uses_llm_suggestion():
     router.ask.return_value = {"text": "Erhöhe den Timeout auf 60s."}
     suggestion = self_optimize.run_nightly_analysis(router)
     assert suggestion == "Erhöhe den Timeout auf 60s."
+    # STATUS.md "Bekannte Probleme": langes Transkript braucht mehr als die
+    # normalen 40s Chat-Timeout — Selbstentwicklungs-Pfad bekommt mehr Zeit.
+    assert router.ask.call_args.kwargs.get("extended_timeout") is True
 
 
 def test_run_nightly_analysis_with_router_returning_kein_vorschlag():
@@ -172,6 +175,9 @@ def test_generate_structured_suggestion_valid_json_produces_entry():
     assert entry["id"].startswith("sd-")
     # landet auch in der normalen Queue (Kompatibilität mit ProactiveAgent)
     assert self_optimize.get_pending_suggestion()["id"] == entry["id"]
+    # STATUS.md "Bekannte Probleme": bis zu 30 Interaktionen im Prompt —
+    # braucht mehr als die normalen 40s Chat-Timeout.
+    assert router.ask.call_args.kwargs.get("extended_timeout") is True
 
 
 def test_generate_structured_suggestion_rejects_unsafe_target_without_queuing():

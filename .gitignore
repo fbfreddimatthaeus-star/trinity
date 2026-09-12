@@ -11,6 +11,7 @@ config/settings.json
 logs/*.json
 logs/*.log
 memory/optimize_queue.json
+memory/builder_graph.json
 memory/versions/*
 !memory/versions/.gitkeep
 outputs/*

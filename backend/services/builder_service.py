@@ -24,8 +24,12 @@ hat:
   die Bestätigung sagt das auch so.
 
 Persistenz-Format memory/builder_graph.json: {"positions": {node_id: {"x":
-float, "y": float}}} — bewusst NUR Positionen, keine Kopie der Node-Daten
-selbst (die kommen live von GraphStateService, sonst laufen beide auseinander).
+float, "y": float, "z": float}}} — bewusst NUR Positionen, keine Kopie der
+Node-Daten selbst (die kommen live von GraphStateService, sonst laufen beide
+auseinander). `z` seit 2026-09-12 (Umstellung des Renderers auf einen echten
+3D-Raum, siehe builder-view.js) — optional, ältere/2D-only-Einträge ohne `z`
+bleiben gültig (get_graph() gibt dann einfach kein z-Feld zurück, der
+Renderer lässt den Knoten in dem Fall frei von der Kraftsimulation platzieren).
 """
 from __future__ import annotations
 
@@ -93,6 +97,8 @@ class BuilderService:
             if pos:
                 node["x"] = pos.get("x")
                 node["y"] = pos.get("y")
+                if "z" in pos:
+                    node["z"] = pos.get("z")
             settings_path = TOGGLEABLE_NODES.get(node["id"])
             node["toggleable"] = settings_path is not None
             if settings_path:

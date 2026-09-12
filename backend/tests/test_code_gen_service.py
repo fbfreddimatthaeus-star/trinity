@@ -60,6 +60,9 @@ def test_generate_patch_success(target_file):
     assert result["ok"] is True
     assert "+    return 2" in result["patch_text"]
     assert router.ask.call_args.kwargs.get("task_type") == "code"
+    # STATUS.md "Bekannte Probleme": Codegen-Antwort braucht auf der
+    # Referenz-Hardware manchmal deutlich länger als der 40s-Chat-Standard.
+    assert router.ask.call_args.kwargs.get("extended_timeout") is True
 
 
 def test_generate_patch_strips_markdown_fence(target_file):

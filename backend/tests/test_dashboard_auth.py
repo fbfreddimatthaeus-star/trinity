@@ -211,3 +211,35 @@ def test_verify_authentication_without_prior_options_call_fails():
     ok, msg = auth.verify_authentication(_settings(), {"id": "x"}, 8080)
     assert ok is False
     assert "Challenge" in msg
+
+
+# ----------------------------------------------------------------------
+# Block B2 — Tailscale-HTTPS: `dashboard.https_enabled` + `tailscale_url`
+# schalten die WebAuthn-rp_id/erwarteten Origins auf den echten Tailscale-
+# Hostnamen um (Moduldoc: das IST ein echter secure context, anders als die
+# LAN-IP), OHNE Tailscale bleibt alles beim alten "localhost"-Verhalten.
+# ----------------------------------------------------------------------
+def test_rp_id_defaults_to_localhost_without_tailscale():
+    assert auth._rp_id({"dashboard": {}}) == "localhost"
+
+
+def test_rp_id_ignores_tailscale_url_when_https_disabled():
+    settings = {"dashboard": {"https_enabled": False, "tailscale_url": "https://mein-pc.ts.net"}}
+    assert auth._rp_id(settings) == "localhost"
+
+
+def test_rp_id_uses_tailscale_hostname_when_https_enabled():
+    settings = {"dashboard": {"https_enabled": True, "tailscale_url": "https://mein-pc.tailnet-name.ts.net"}}
+    assert auth._rp_id(settings) == "mein-pc.tailnet-name.ts.net"
+
+
+def test_expected_origins_adds_https_tailscale_origin_without_port():
+    settings = {"dashboard": {"https_enabled": True, "tailscale_url": "https://mein-pc.tailnet-name.ts.net"}}
+    origins = auth._expected_origins(settings, 8090)
+    assert "https://mein-pc.tailnet-name.ts.net" in origins
+    assert "http://localhost:8090" in origins  # bestehendes Verhalten bleibt zusätzlich bestehen
+
+
+def test_expected_origins_unchanged_without_tailscale():
+    origins = auth._expected_origins({"dashboard": {}}, 8090)
+    assert set(origins) == {"http://localhost:8090", "http://127.0.0.1:8090"}
