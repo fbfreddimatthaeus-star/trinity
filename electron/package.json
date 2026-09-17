@@ -12,6 +12,6 @@
   "author": "Frederik",
   "license": "UNLICENSED",
   "devDependencies": {
-    "electron": "^32.0.0"
+    "electron": "^44.0.0"
   }
 }
