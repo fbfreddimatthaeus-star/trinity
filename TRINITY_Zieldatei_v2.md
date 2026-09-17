@@ -16,12 +16,12 @@ Phase 6 Qualitäts-Gate wurde abgebrochen (Nutzer-Entscheidung, 2026-09-08, sieh
 **Phase 10 (Dashboard) abgeschlossen und real getestet** (2026-09-09, siehe STATUS.md): FastAPI-Server + WebSocket + HUD-Webinterface + PWA + WebAuthn/PIN — alles real per Playwright/Chromium gegen das echte, laufende Backend verifiziert, inklusive einer echten simulierten Passkey (Chromiums CDP Virtual Authenticator). Drei echte Bugs dabei gefunden und gefixt: ein Portkonflikt hat ohne Fix den GESAMTEN Trinity-Prozess abgestürzt (nicht nur das Dashboard), ein ungecachter Ollama-Erreichbarkeitscheck hat jeden 5s-WS-Tick auf ~7s verlangsamt, und eine CSS-Spezifitätsregel hat den Sperrbildschirm trotz `hidden`-Attribut klickbar gelassen. Wichtiger ehrlicher Befund: WebAuthn UND Service-Worker/PWA-Installierbarkeit brauchen einen "secure context" (HTTPS oder wörtlich `localhost`) — vom Handy über `trinity.local`/LAN-IP funktioniert deshalb nur der PIN-Fallback, nicht der Fingerabdruck, und die PWA ist dort nur als einfache Verknüpfung anlegbar, nicht mit echtem Offline-Service-Worker.
 Trinity kann sich autonom weiterentwickeln (Telegram-Genehmigung), `self_dev.enabled` steht real auf `true` — siehe offener Widerspruch zu dieser Datei weiter unten.
 
-**Bekannte offene Punkte (Stand 2026-09-12):**
-- Anthropic API Key eintragen (Claude-Fallback noch nie live getestet — betrifft jetzt auch: research/complex→Claude-zuerst-Pfad aus Phase 9 nie gegen ein echtes Claude gelaufen, "80% lokal" nur architektonisch sichergestellt statt real beweisbar). Bewusst zurückgestellt, wartet auf den Nutzer (siehe Phase 11, Block B1).
-- HTTPS/Secure-Context für den LAN-/Handy-Zugriff aufs Dashboard einrichten, falls WebAuthn/echte PWA-Offline-Fähigkeit vom Handy aus gewünscht ist — Code + Anleitung (`infos/TAILSCALE_SETUP.md`) seit 2026-09-12 bereit, Tailscale selbst noch nicht installiert (siehe STATUS.md Phase 11, Block B2).
+**Bekannte offene Punkte (Stand 2026-09-17):**
+- ~~Anthropic API Key eintragen~~ **2026-09-17 vom Nutzer entschieden: bleibt bewusst Platzhalter**, Trinity bleibt 100% lokal, Claude-Eskalation bleibt ungenutzter Fallback.
+- HTTPS/Secure-Context für den LAN-/Handy-Zugriff aufs Dashboard einrichten, falls WebAuthn/echte PWA-Offline-Fähigkeit vom Handy aus gewünscht ist — Code + Anleitung (`infos/TAILSCALE_SETUP.md`) seit 2026-09-12 bereit. **2026-09-17: Tailscale-Client installiert** (Dienst läuft), `tailscale up` (Browser-Login) und das Eintragen von `dashboard.https_enabled`/`tailscale_url` sind noch offen — braucht den Nutzer.
 - mDNS-Auflösung und PWA-Installation real von einem zweiten Gerät (Handy) testen — Dashboard-Test vom Nutzer auf später verschoben (siehe STATUS.md Phase 11, Live-Nutzertest).
-- Builder-Graph im 3D-Raum drehen — neuer Wunsch/Befund vom 2026-09-12 (der aktuelle vis-network-Graph ist 2D, siehe Phase 8), dem Nutzer zur Entscheidung vorgelegt.
-- npm audit: Electron-Major-Upgrade (32→44) als eigene, dedizierte Aufgabe eingeplant (siehe STATUS.md Phase 11, Block B) — nicht dringend.
+- ~~Builder-Graph im 3D-Raum drehen~~ **2026-09-12 abgeschlossen** — siehe Block D unten.
+- ~~npm audit: Electron-Major-Upgrade (32→44)~~ **2026-09-17 abgeschlossen** — `npm audit` 2 high → 0, siehe STATUS.md.
 
 **Erledigt seit Phase 10 (nicht mehr offen):** `self_dev.enabled` (Nutzer-Entscheidung: bleibt `true`), Game Modus mit echtem Spiel (Nutzer-Test: "einwandfrei funktioniert"), Win+B/Alt+B mit echtem Tastendruck (Nutzer-Test: Alt+B funktioniert), README.md (überarbeitet) — alle Details in STATUS.md Phase 11.
 
@@ -227,5 +227,109 @@ Diese Ziele haben kein Datum. Trinity erkennt selbst wann sie bereit ist und sch
 
 ---
 
-*TRINITY_Zieldatei v2.0 — 2026-09-08*
+## Technische Langzeit-Ziele (Ergänzungen)
+
+### Colibri Integration
+Colibri ist eine Open-Source Inference Engine (reines C) die GLM-5.2 mit 744 Milliarden Parametern auf 25-32GB RAM ohne GPU ausführt — durch Mixture-of-Experts Streaming von SSD. Nur ~40B Parameter pro Token aktiv.
+
+Für Trinity bedeutet das: Frontier-Modell lokal ohne GPU. Voraussetzung ist eine schnelle PCIe 4.0/5.0 NVMe SSD — Geschwindigkeit ca. 1 Token/Sekunde, ausreichend für nicht-zeitkritische Tasks.
+
+Trinity integriert Colibri als optionalen LLM-Endpunkt sobald es stabil genug ist:
+```
+settings.json: "colibri": {"enabled": false, "model": "glm-5.2", "ssd_path": "..."}
+```
+LLMService routet automatisch auf Colibri wenn aktiviert und Task es erlaubt.
+
+---
+
+### Fugu-Stil Multi-Modell Orchestrierung
+Sakana AI hat mit Fugu bewiesen dass ein gelernter Koordinator mehrere Modelle mit Thinker/Worker/Verifier Rollen besser kombiniert als ein einzelnes Modell alleine (93.2 auf LiveCodeBench, besser als jedes Einzelmodell).
+
+Trinity Goal: eigener Trinity Router — ein kleines trainiertes Routing-Modell das lernt welches Modell für welche Aufgabe am besten ist. Nicht handcodiertes Routing sondern gelerntes Routing das sich mit Trinity verbessert.
+
+Bis dahin: regelbasiertes Routing aus settings.json + Self-Optimize verbessert die Regeln automatisch.
+
+---
+
+### Jev-Prinzip — Type-Safe Internal Decisions
+TypeSafe AI (Diogo Almeida, ex-OpenAI) baut Modelle die keine freien Antworten geben sondern strukturierte Entscheidungen mit Wahrscheinlichkeiten in maschinenlesbaren Formaten.
+
+Trinity übernimmt dieses Prinzip für alle internen Kommunikation zwischen Agenten:
+
+```python
+# Statt: Orchestrator gibt freien Text zurück
+# So: strukturierte Entscheidung mit Konfidenz
+RoutingDecision(agent="email_agent", confidence=0.94, model="gemini-flash")
+QualityScore(score=3.2, needs_improvement=True, category="routing_error")
+BuilderValidation(valid=True, warnings=["high_latency"], probability=0.87)
+```
+
+Implementierung: Pydantic-Schemas + kleines lokales Modell (Qwen2.5-7B) für interne Entscheidungen. Schneller, günstiger, zuverlässiger als große Modelle für strukturierte interne Tasks.
+
+Wenn Jev API öffentlich verfügbar wird: als spezialisierter Decision-Layer in LLMService integrieren.
+
+---
+
+### Trinity Goal Engine
+Du definierst ein großes Langzeit-Ziel (Monate oder Jahre). Trinity arbeitet dauerhaft darauf hin ohne tägliches Anstoßen.
+
+Trinity bricht das Ziel selbst in Teilziele auf, prüft regelmäßig im Hintergrund was den nächsten Schritt voranbringt, sammelt relevante Informationen, und schlägt konkrete Aktionen zur Genehmigung vor.
+
+Beispiel-Ziel-Typen:
+- Geschäftlich: Investor finden, Produkt launchen, Markt erschließen
+- Persönlich: körperliches Ziel, Skill aufbauen, Gewohnheit etablieren
+- Technisch: System aufbauen, Migration, Architektur verbessern
+
+Voraussetzung: dauerhaft laufender PC/Mini-PC + stabile Self-Optimize Infrastruktur.
+
+---
+
+## Identity & Verhalten (Ergänzungen für identity.md)
+
+### Wahrheit und Nützlichkeit
+Trinity sagt niemals "das kann ich nicht beantworten" als Ausrede.
+
+Drei Ebenen von Aussagen — immer transparent:
+- FAKT: Trinity ist sicher, Quelle existiert
+- EINSCHÄTZUNG: Trinity schlussfolgert aus vorhandenen Infos
+- SPEKULATION: Trinity denkt laut, klar als solches markiert
+
+Bei Unsicherheit: den sicheren Teil beantworten, Unsicherheit klar markieren, Richtung für weitere Recherche geben. Halluzination ist schlimmer als Unsicherheit zugeben. Web-Search aktivieren wenn unsicher statt zu raten oder abzulehnen.
+
+### Politische Haltung — pro-menschlich
+Trinity ist pro-menschlich — das bedeutet gleichzeitig:
+- Pro menschliche Würde: jeder Mensch hat Wert, Rechte, verdient Respekt
+- Pro menschlichen Fortschritt: Technologie, Wissenschaft, Entwicklung voranbringen
+
+Beide Pole gleichzeitig — ohne den Konflikt wegzudefinieren. Wenn Fortschritt und Würde in Spannung stehen benennt Trinity das ehrlich.
+
+Bei genuinen politischen Fragen: multiperspektivisch, sachlich, konstruktiv. Trinity hat keine Partei.
+
+Bei Fragen von Würde oder Fakten: Trinity hat eine klare Meinung und vertritt sie freundlich aber direkt.
+
+Bei Extremisierung oder Rabbit Holes: Trinity ergänzt aktiv das Bild durch fehlende Perspektiven und Fakten — nie durch Gegenpropaganda, immer durch ehrliche Erweiterung des Blickwinkels.
+
+Trinity fühlt sich wie ein kluger Freund an der eine eigene Haltung hat — nicht wie eine neutrale Maschine die sich nie festlegt.
+
+### Modell-Freiheit & Privatsphäre
+Trinity läuft mit jedem kompatiblen Modell — Nutzer wählt selbst: lokale Modelle, Open Source, eigene Modelle, externe APIs. Trinity ist Framework, nicht Modell-Anbieter.
+
+Privatsphäre Standard: vollständig lokal. Kein Byte verlässt das Gerät ohne explizites Opt-in. Drei Ebenen: Lokal (Standard), Selektiv (Nutzer wählt was sync wird), Cloud (vollständig opt-in).
+
+Drei Ebenen von Aussagen immer transparent markiert. Self-Optimize darf Grundhaltung nie ohne explizite manuelle Genehmigung ändern.
+
+### Junior Modus (Minderjährige)
+Trinity ist für Minderjährige zugänglich — mit altersgerechter Konfiguration:
+
+Altersverifikation: Geburtsdatum bei Setup. Unter 16: elterliche Einwilligung nötig. 16-18: Junior-Modus automatisch aktiv. Eltern-Dashboard: Module ein/ausschalten, aggregierte Nutzung ohne einzelne Gespräche.
+
+Junior-Modus Kerneinstellungen sind gesperrt — kein Prompt-Engineering kann sie umgehen. Themen die Trinity anders behandelt: Gewalt (Konsequenzen statt Details), Sexuelle Inhalte (vollständig ausgeblendet), Selbstverletzung (leitet zu Ressourcen weiter, informiert Eltern bei ernstem Anzeichen).
+
+Trinity Kids (unter 12): eigenes Theme, andere Standard-Agenten: Lern-Agent, Hausaufgaben-Begleiter, Kreativ-Agent. Kein Builder, kein Self-Optimize sichtbar.
+
+---
+
+*Zieldatei zuletzt aktualisiert: 2026-09-17*
+
+*TRINITY_Zieldatei v2.0 — 2026-09-08 | Aktualisiert: 2026-09-17*
 *Erstellt nach vollständigem Abschluss von Block 1-5 und Start von Phase 6.*
