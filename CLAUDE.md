@@ -291,7 +291,7 @@ C:\Users\Frederik\trinity-vault\
 - [ ] Persönlichkeit: direkt, kein "Gerne!", eigene Meinung
 
 ### Erweiterungen (nach stabilem Kern)
-- [ ] SelfOptimizeService + Nightly Job 03:30
+- [x] SelfOptimizeService + Selbstentwicklung auf Befehl (chat-/sprachgesteuerter self_dev-Intent, kein automatischer Nightly-Job mehr, siehe STATUS.md 2026-09-08)
 - [ ] Orchestrator + Intent-Routing (chat/email/briefing/remember/windows/stage)
 - [ ] WindowsAgent: App öffnen, Fenster steuern, Browser via Playwright
 - [ ] ProactiveAgent: proaktive Meldungen nach Regeln
