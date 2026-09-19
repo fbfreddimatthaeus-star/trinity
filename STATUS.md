@@ -599,3 +599,152 @@ In einem isolierten Git-Worktree (`chore/electron-major-upgrade`, danach gemerge
 ### Bewusst nicht angefasst (siehe Zieldatei-Regel "im Zweifel zurückstellen")
 
 `CLAUDE.md`s veraltete DoD-Zeile ("SelfOptimizeService + Nightly Job 03:30") — die Datei markiert sich selbst als "nicht ändern", und STATUS.md dokumentiert seit zwei früheren Sessions bewusst dieselbe Zurückhaltung. Korrekturvorschlag dem Nutzer im Chat vorgelegt statt eigenmächtig editiert. Ebenso bewusst nicht angefasst: alle Punkte aus TRINITY_Zieldatei_v2.md "Langzeit-Ziele" (TrinityOS Shell, Ambient Display, Hand-Tracking, Gmail, Alpaca, Junior-Modus, Colibri, Fugu-Router, Goal Engine) — laut Zieldatei explizit kein Claude-Code-Auftrag ohne konkrete Einzelanweisung.
+
+**Nachtrag, direkt bei Session-Ende bemerkt:** die beiden oben als offen dokumentierten Punkte "`CLAUDE.md`s Nightly-Job-Zeile" und "Zieldatei_v2.md-Status-Block" sind laut Git-Historie (`2fcaa4e`, `ee7d1b3`) noch am selben Tag mit Nutzer-Okay committet worden — dieser Abschnitt hier war zum Zeitpunkt der beiden Commits bereits geschrieben und nicht mehr nachgezogen. Beide Punkte sind damit erledigt, nicht mehr offen.
+
+## 2026-09-18 — Testplan Teil A: Electron-44-Regression + Tailscale-Verifikation (real durchgeführt)
+
+Session-Start: CLAUDE.md, STATUS.md, beide Zieldateien gelesen, Testplan für den seit 2026-09-17 offenen Punkt "Electron-44-Upgrade nie live gegen ein laufendes Backend durchgeklickt" sowie eine Tailscale-Verifikation vorgelegt, in zwei Teile gesplittet (A: selbst durchführbar, B: braucht den Nutzer). Nutzer-Anweisung: "fang schonmal mit Teil A an."
+
+**Wichtiger Fund vor Testbeginn, nicht in STATUS.md dokumentiert:** `tailscale status` zeigt eine echte, verbundene Maschine (`pc1`), `tailscale serve status` zeigt einen bereits aktiven Proxy `https://pc1.tailc7677a.ts.net → http://localhost:8090`. Die reale `config/settings.json` hat entsprechend `dashboard.https_enabled: true` und die echte `tailscale_url` gesetzt. Der Nutzer hat `tailscale up` (Browser-Login) und `tailscale serve` seit dem 2026-09-17-Eintrag ("noch offen, braucht deinen Account") also bereits selbst nachgeholt, ohne dass das hier festgehalten wurde.
+
+### Baseline — volle Testsuiten vor dem Regressionstest
+
+`pytest backend/tests`: **464/464 grün**. `npm test` (electron/): **66/66 grün**. Keine Regression seit dem Electron-44-Upgrade vom 2026-09-17 auf Test-Ebene.
+
+### Electron-44-Regression, real gegen die laufende App (der bislang offene Punkt aus dem 2026-09-17-Eintrag)
+
+Backend real gestartet (`python -m backend.run_supervised`) — Log zeigt fehlerfreien Start: WebSocket auf 8765, Dashboard auf 8090, mDNS registriert, Telegram-Polling läuft, Voice Loop aktiv. Electron real mit `--remote-debugging-port=9333` gestartet (echtes `electron.cmd`, nicht simuliert), per Playwright über `chromium.connect_over_cdp()` gegen die tatsächlich laufende App verbunden — gleiches Muster wie in früheren Phasen (8/10/11).
+
+**Ein reales CSP-Detail dabei gefunden (kein Bug, aber wichtig fürs eigene Testen):** Playwrights `wait_for_function()`/`eval_on_selector()` injizieren intern einen String zur Auswertung — das verletzt die eigene CSP der App (`script-src 'self' https://cdn.jsdelivr.net`, kein `unsafe-eval`), Aufruf schlägt mit `EvalError` ab. Bestätigt genau die in Phase 8 dokumentierte Härtung (kein `unsafe-eval` erlaubt) — als echter Nebeneffekt beim automatisierten Testen selbst beobachtet, nicht beim normalen Nutzen der App. Umgangen durch Polling über reine Selector-Locators (`page.locator(...).count()`), die ohne Seiten-seitiges `eval` funktionieren.
+
+**Chat-Test (echtes Backend, echtes Ollama, echte UI-Eingabe):** "Wie viele Bundeslaender hat Deutschland?" über `#text-input`/`#send-btn` gesendet. Two-Stage lief sichtbar korrekt: Reflex-Modell (Stufe 1) antwortete falsch ("Sechs Bundesländer"), Stufe 2 (Qwen 14B) korrigierte im selben Turn richtig ("Deutschland besteht aus 16 Bundesländern") — deckt sich exakt mit dem in Phase 11 dokumentierten, bekannten Qualitäts-Trade-off des 0.5B-Reflex-Modells, hier nach dem Electron-Upgrade erneut real bestätigt. **Nebenbefund, kein Bug:** im selben Transkript erschien zwischendurch ein zweiter, unabhängiger Austausch ("Sehr die Wand ist." → "Oh, das tut mir leid. Ich freue mich, dich zu hören.") — der laufende Voice Loop hat währenddessen echtes Ambient-Audio im Raum aufgenommen und verarbeitet, parallel zum Text-Chat-Test. Zeigt, dass Voice Loop und Dashboard/Chat-Pfad unabhängig und gleichzeitig funktionieren, wie architektonisch vorgesehen — kein Test-Artefakt, echte Nebenwirkung des dauerhaft lauschenden Systems.
+
+**Builder-Modus (Alt+B-Fallback-Pfad, per Klick auf `#builder-link` ausgelöst):** öffnet sich, `ForceGraph3D` rendert **22 echte Node-Items** (`.lib-item`, 4 Bucket-Kategorien: Agenten/Services/Modelle/Speicher) plus genau **1 WebGL-Canvas** — Screenshot bestätigt korrekte Formen/Farben (Hexagon-Prismen Cyan für Agenten, Kugeln Blau für Services, Pyramiden Lila für Modelle). Klick auf einen echten Node (`Orchestrator`) lässt die Kamera dorthin fliegen, hebt ihn weiß hervor, Inspector zeigt echte Live-Daten ("ACTIVE · core", "Routing: lokal zuerst, Claude als Eskalation") — per Screenshot gesichert. Schließen (`#builder-close-btn`) bringt korrekt zurück zum Chat-View.
+
+**Ergebnis: 0 Konsolen-/Seitenfehler über den gesamten Ablauf** (Chat → Streaming → Builder öffnen → Node-Klick → Builder schließen). Der Electron-32→44-Sprung ist damit nicht mehr nur per Rohstart verifiziert (wie am 2026-09-17), sondern erstmals live mit echtem Backend und echter Nutzerinteraktion durchgeklickt.
+
+### Tailscale/HTTPS real verifiziert
+
+`curl https://pc1.tailc7677a.ts.net/api/status` liefert identische Daten wie `curl http://localhost:8090/api/status` — der reale Tailscale-Proxy funktioniert. Direkter Aufruf von `backend.dashboard.auth._rp_id()`/`_expected_origins()` gegen die echte `config/settings.json` (read-only, kein Live-Umschalten von `dashboard.auth.enabled` nötig): `rp_id` liefert korrekt `pc1.tailc7677a.ts.net`, `_expected_origins()` liefert `['http://127.0.0.1:8090', 'http://pc1.tailc7677a.ts.net:8090', 'http://localhost:8090', 'https://pc1.tailc7677a.ts.net']` — der in Phase 11/B2 nur unit-getestete Code verhält sich gegen die echte, jetzt live geschaltete Tailscale-Konfiguration exakt wie vorgesehen. Damit ist der Secure-Context für WebAuthn/PWA vom Handy aus real erreichbar (siehe Testplan Teil B, Punkt 6) — vorher nur Code-seitig vorbereitet.
+
+### Aufräumen nach dem Test
+
+Test-Electron-Instanz (Remote-Debugging-Port) und Test-Backend-Instanz nach Abschluss beendet (`TaskStop`) — Ports 8765/8090/9333 danach frei, keine Prozesse übrig. Bewusst nicht als Dauerbetrieb weiterlaufen gelassen, da beide nur für diesen Testlauf gestartet wurden.
+
+### Offen — Testplan Teil B (braucht den Nutzer, siehe Chat vom 2026-09-18)
+
+Dashboard vom Handy über die jetzt echte Tailscale-URL (inkl. PWA-Installversuch, echter Fingerabdruck), Claude-API-Key (B1), Stimm-Klonen (`reference.wav`), Voice-Loop-5-Zyklen mit echter Sprache — alle unverändert offen, wie im Testplan vom selben Tag festgehalten.
+
+## 2026-09-19 — Drei Langzeit-Ziele auf Nutzer-Auftrag: Bild-Generierung, TrinityOS Shell, Ambient Display
+
+Direkter Nutzer-Auftrag ("Bild-Generierung; TrinityOS Shell; Ambient Display"), nicht aus TRINITY_Zieldatei_v2.md "Langzeit-Ziele" selbst ausgewählt (die dortige Regel "Trinity erkennt selbst wann sie bereit ist" ist damit für diese drei Punkte durch eine explizite Einzelanweisung überschrieben, siehe Zieldatei Regel 6/"Dauerhaft aktiv"-Abschnitt — analog zu Block C in Phase 11). Alle drei real gebaut, real getestet (echtes Backend, echtes Electron, echte Ollama-Instanz, kein Mock), mehrere echte Bugs dabei gefunden und gefixt.
+
+### Bild-Generierung
+
+Neuer `backend/services/image_gen_service.py`: lokale Text-zu-Bild-Erzeugung über `stabilityai/sd-turbo` (few-step-optimiertes Stable-Diffusion-Modell, via `diffusers`). Gleicher Lebenszyklus-Präzedenzfall wie `VisionService`/`GameModeService` — eigener direkter Aufruf statt über ModelRouter, Pipeline wird lazy geladen und nach JEDER Generierung wieder komplett freigegeben (`del` + `gc.collect()`), nicht dauerhaft im RAM gehalten. Vor dem Laden ruft es best-effort `LocalLLMService.unload_all()` auf.
+
+**Hardware-Realität (dieselbe Einschränkung wie XTTS, Phase 7):** PyTorch hat unter Windows keine ROCm/DirectML-Wheels für die AMD RX 6800 XT. Ein Wechsel auf `torch-directml` wurde bewusst NICHT gemacht — das Paket verlangt eine ältere, fest gepinnte Torch-Version und hätte reales Risiko, das im selben venv bereits funktionierende faster-whisper/coqui-tts-Torch (2.14+cpu) zu zerbrechen. Bild-Generierung läuft deshalb auf CPU; `sd-turbo` braucht dafür nur 1-4 Inferenz-Schritte (hier: 2) statt der üblichen 20-50, genau um auf dieser Hardware nutzbar zu bleiben.
+
+**Ein echter Dependency-Konflikt gefunden und gefixt, bevor überhaupt ein Test lief:** `pip install diffusers` (neueste Version, 0.40.0) zieht `huggingface-hub>=1.23.0` — das kollidiert real mit dem für XTTS erzwungenen `transformers<5.0` (das wiederum `huggingface-hub<1.0` verlangt), `pip check` meldete den Konflikt sofort. Fix: `diffusers==0.31.0` fest gepinnt (letzte Version, die noch mit `huggingface-hub<1.0` auskommt) statt der neuesten — real geprüft, `pip check` meldet danach "No broken requirements found", `transformers`/`TTS.api`-Import funktioniert unverändert. Ohne dieses Pinning hätte die für Bild-Generierung nötige Bibliothek die bestehende Stimme kaputt gemacht.
+
+**Real getestet, drei vollständige Durchläufe gegen die echte Hardware:**
+1. Erster Aufruf (Modell noch nicht lokal): `stabilityai/sd-turbo` (fp32, ~4,2GB über mehrere Dateien) real heruntergeladen — auf dieser Internetverbindung ~39 Minuten (langsame Verbindung, kein Trinity-Problem). Danach echte Inferenz, echtes Bild (ein rotes Fahrrad vor einer Backsteinwand, inhaltlich korrekt und überraschend detailliert für nur 2 Schritte).
+2. Zweiter Aufruf (Modell jetzt lokal gecacht): **40,6s** Gesamtzeit (Laden von Disk + Inferenz, 512×512, 2 Schritte, CPU) — das ist die realistische, wiederholbare Zahl für künftige Erwartungen, nicht die 39-Minuten-Erstlauf-Zahl.
+3. Volle Orchestrator-Pipeline über echten Chat-Text ("Mal mir einen Leuchtturm am Meer bei Sonnenuntergang.") gegen das echte, laufende Backend + echtes Electron-Hauptfenster: `image_gen`-Intent korrekt erkannt, `ImageGenService.generate()` lief echt (inkl. echtem `unload_all()` vorher), Bild kam als `type:'image'`-Broadcast an, erschien echt als `<img>` in der Chat-Bubble (Screenshot gesichert) — **26s** End-to-End inkl. Ollama-Entladen + Modell-Laden + Inferenz. Null Konsolenfehler.
+
+**Ein echter, akuter Speicher-Vorfall während des Testens (kein Code-Bug, aber ein wichtiger Beweis für eine bestehende Design-Entscheidung):** Während der Modell-Download im Hintergrund lief, sank der freie Arbeitsspeicher dieser 16GB-Maschine auf **0,42GB frei** — mit einem noch geladenen `qwen2.5:14b` (aus einem vorherigen Test) UND dem gleichzeitig laufenden echten Backend. Ein `ollama stop qwen2.5:14b` hat sofort **7,4GB** freigegeben — der reale Beweis, warum `ImageGenService.generate()` bewusst zuerst `LocalLLMService.unload_all()` aufruft, bevor die Pipeline geladen wird: ohne diesen Schritt wäre die Bild-Generierung auf dieser Maschine bei gleichzeitig geladenem Ollama-Modell real abgestürzt (OOM), nicht nur langsamer gewesen.
+
+**Sicherheitsfilter bewusst deaktiviert, ehrlich dokumentiert:** `diffusers` meldet beim Laden "You have disabled the safety checker" — `sd-turbo`s Modell-Repo liefert selbst keinen Safety-Checker mit (nicht explizit von Trinity abgeschaltet), das ist Standard bei diesem Modell. Für eine rein lokale, persönliche Ein-Nutzer-Instanz (Rule "Privatsphäre Standard: vollständig lokal", Zieldatei) ein akzeptabler Kompromiss, aber hier festgehalten statt stillschweigend übergangen — keine NSFW-Filterung findet statt.
+
+**Neue Config** (`image_gen` in `settings.json`/`settings.example.json`): `enabled` (echte Instanz: `true`, Beispiel-Default bewusst `false` wie bei `vision`/`self_dev` — Rule 9, ein Multi-GB-Download soll nicht ungefragt bei einer neuen Installation starten), `model`, `steps` (2), `size` (512), `device` (`cpu`), `output_dir` (`outputs/images`, bereits per `.gitignore` ausgeschlossen).
+
+**Neuer `image_gen`-Intent** (Orchestrator, Keywords "generier(e) (mir) ein Bild", "erstelle (mir) ein Bild", "mal mir", "zeichne (mir)"), `handle_image_gen()` extrahiert den Bildwunsch nach dem Trigger-Wort (wie `handle_remember()`), läuft synchron (wie `handle_vision()`). Neuer WS-Broadcast-Typ `image` (`data_url`, `prompt`) — `index.html`s CSP um `img-src 'self' data:` ergänzt (vorher implizit `'none'` über `default-src`), `app.js::appendImageMessage()` baut das `<img>`-Element ausschließlich per `createElement`+Attribut-Zuweisung (nie `innerHTML`, gleiche Disziplin wie überall im Projekt), validiert die Data-URL vor der Zuweisung. Broadcastet zusätzlich als `stage`-Inhalt (Bildschirm 2, siehe unten) — folgenlos, wenn keine Ambient Display läuft.
+
+**Tests:** neue `backend/tests/test_image_gen_service.py` (10 Tests, `_build_pipeline()` gemockt — kein echter Download/keine echte Inferenz in der Suite), Erweiterungen in `test_orchestrator.py`/`test_main.py` (Intent-Klassifikation, Handler-Verhalten, Broadcast-Verdrahtung). **491/491 Backend-Tests grün.**
+
+### TrinityOS Shell
+
+Code existierte bereits (vor dem Clean Restart bzw. aus einer frühen Session, CLAUDE.md/DoD als offen markiert) — real noch nie end-to-end verifiziert. Jetzt getan: `shell_enabled: true` gesetzt, echtes Backend + `npm run shell` (eigener Electron-Prozess) gestartet, per Playwright/CDP verbunden.
+
+**Real bestätigt, ohne Code-Änderung nötig** (die bestehende Implementierung erfüllt CLAUDE.md's Beschreibung bereits korrekt): Vollbild-Overlay rendert (Backdrop `#050a0e` 95% opak), Uhrzeit/Datum oben rechts (Orbitron, wie vorgegeben), Waveform reagiert auf echte `state`-Broadcasts des laufenden Voice Loops (Screenshot bei `LISTENING` gesichert), Quick-Access-Leiste sichtbar. **Echter Klick-Test:** Klick auf den "Rechner"-Button in der Quick-Access-Leiste (Playwright) → echter WS-Text-Befehl → Orchestrator → echter `calc.exe`-Prozess gestartet (per `Get-Process` bestätigt) — der komplette Pfad Klick→WebSocket→Orchestrator→Windows-Aktion funktioniert real.
+
+Zwei fehlende, in Code-Kommentaren referenzierte Start-Skripte ergänzt: `start-trinity-shell.bat`, `start-trinity-display.bat` (analog zu `start-trinity-backend.bat`).
+
+`shell_enabled` in der echten `config/settings.json` auf `true` belassen (Feature jetzt verifiziert, gleiche Entscheidung wie seinerzeit bei `vision.enabled`) — `settings.example.json` bleibt beim Default `false` (Rule 9).
+
+### Ambient Display
+
+Code existierte ebenfalls bereits, aber deutlich unvollständiger gegenüber CLAUDE.md ("Drei Modi: ambient/builder/stage") — nur `ambient` war real fertig, `builder`/`stage` fehlten komplett, zwei Ecken zeigten stellenweise veraltete/falsche Informationen. Jetzt vollständig:
+
+**Cost/Job-Ecke korrigiert (unten rechts):** zeigte bisher hartcodiert "Nächstes Briefing: 07:00" und "Nightly Optimize: 03:30" — BEIDE falsch (kein automatisches Briefing existiert, der 03:30-Job wurde am 2026-09-08 entfernt, siehe dortiger Abschnitt). Ersetzt durch echte Daten: `logs/tokens.json` liefert jetzt zusätzlich zu den Kosten auch die Zahl echter Claude-Eskalationen heute (neue `readStatsToday()` in `trinity-display.js`, IPC-Kanal umbenannt `display-cost-today` → `display-stats`), die Job-Zeile zeigt den tatsächlich einzigen real existierenden Scheduler-Job ("Kosten-Report Fr 18:00").
+
+**Finanz-Ecke (unten links) erstmals belegt:** Alpaca Trading Monitor ist selbst ein eigenes, noch NICHT umgesetztes Langzeit-Ziel (siehe Zieldatei) — bewusst kein Fake-Datenblock, sondern ein ehrlicher Platzhalter ("Trading — nicht integriert (Langzeit-Ziel)"), unabhängig vom `alpaca`-Konfigurationsstatus.
+
+**Modus-Umschaltung (builder/stage) neu gebaut**, alles in EINEM Fenster (CLAUDE.md, nicht dem elaborierteren Multi-Fenster-Entwurf aus `infos/TRINITY_DISPLAY_SPEC.md` — dieser Entwurf datiert vor mehreren seither getroffenen Architektur-Entscheidungen, siehe unten): Kugel wandert von zentriert-groß zu klein-oben-rechts (700ms-Transition, nie neu erzeugt, wie vorgegeben).
+- **Builder-Modus**: hört auf dieselben `open_builder`/`close_builder`-Broadcasts wie das Haupt-HUD (kein Electron-IPC zwischen den Prozessen nötig — beide hängen ohnehin am selben WebSocket). Zeigt eine vereinfachte Text-Übersicht aus dem bestehenden `graph_state`-Broadcast (Knoten aktiv/gesamt je Kategorie) statt eines zweiten 3D-Graphen — der volle interaktive Graph lebt bewusst nur im Haupt-HUD (`builder-view.js`), ein zweiter wäre reine Redundanz.
+- **Stage-Modus** (CLAUDE.md: "Inhalte auf Bildschirm 2 via WS-Typ stage: Bilder, URLs, Videos, Vault-Notes"): neuer, vollständiger `handle_stage()` in `orchestrator.py` ersetzt den bisherigen Stub — gleicher LLM-JSON-Parse wie `handle_windows()` (natürliche Sprache zu variabel für feste Keywords), unterstützt `url` (beliebige URL, per `<iframe>`), `note` (liest echte Obsidian-Vault-Notiz, per Name/Pfad-Suche) und `clear`. Videos aus der CLAUDE.md-Aufzählung bewusst NICHT umgesetzt (kein konkreter Anwendungsfall benannt, keine Video-Bibliothek im Projekt) — `kind` fällt für alles andere sauber auf eine "nicht unterstützt"-Anzeige zurück statt zu crashen. Generierte Bilder (siehe oben) laufen automatisch mit auf die Stage, ohne eigenen Sprachbefehl.
+- **Echter Intent-Kollisions-Fund:** `stage` mit dem generischen Windows-Schlüsselwort "zeig mir" kollidierte real — "Zeig mir wikipedia.org auf Bildschirm 2" wurde fälschlich als `windows`-Intent klassifiziert, bis `stage` im `INTENT_KEYWORDS`-Dict VOR `windows` einsortiert wurde (genau die Warnung, die bereits in `infos/TRINITY_DISPLAY_SPEC.md` §8 stand — hier real reproduziert, nicht nur theoretisch befürchtet). Stage-Schlüsselwörter zusätzlich um natürlichere Formulierungen ergänzt ("bildschirm 2", "zweiten bildschirm").
+
+**Zwei echte, per Playwright/Screenshot gefundene und gefixte Layout-Bugs** (kein Unit-Test hätte das gezeigt):
+1. `#builder-wrap` und `#stage-wrap` waren beide auf dieselbe Bildschirm-Ecke positioniert wie die Uhr (`#corner-tl`) — Text überlappte sichtbar ("STRUKTUR"/"note · Titel" lag unter "16:54"/dem Datum). Fix: beide Panels starten jetzt deutlich unterhalb der Uhr (`top: clamp(150px, 20vh, 190px)`).
+2. **Dasselbe Bug-Muster wie `#lock-overlay` im Dashboard (Phase 10):** `#stage-wrap { display: flex }` (ID-Selektor) überstimmte die eingebaute `[hidden] { display: none }`-Regel des Browsers — das Element blieb trotz `hidden`-Attribut sichtbar ("Kein Inhalt." schimmerte durch den Ambient-/Builder-Modus). Fix: `#stage-wrap[hidden] { display: none !important; }`, mit Regressionstest abgesichert (prüft genau diese Regel).
+
+**Real end-to-end getestet** (echtes Backend, echtes Ollama, drei separate Electron-Prozesse gleichzeitig — Haupt-HUD/Shell/Display — über Playwright/CDP, echte WS-Texteingaben statt Mocks):
+- `open_builder`/`close_builder` über echten Chat-Text ("Öffne den Builder."/"Schließe den Builder.") → Kugel wird kompakt, STRUKTUR-Panel zeigt echte Live-Zahlen ("AGENTEN: 3/3 aktiv", "SERVICES: 13/14 aktiv", "MODELLE: 3/4 aktiv", "SPEICHER: 1/1 aktiv") aus einem echten `graph_state`-Snapshot.
+- `stage` mit `kind:url` über echten Chat-Text ("Zeig mir https://example.org auf Bildschirm 2.") → echter LLM-Parse (`qwen2.5:14b`, ~6-8s) → `<iframe>` zeigt echt `example.org`.
+- `stage` mit `kind:note` über echten Chat-Text ("Zeig mir die Notiz jarvis-fakten auf Bildschirm 2.") → echte Vault-Datei gefunden und angezeigt (echter Inhalt aus `Fakten/jarvis-fakten.md`, Screenshot gesichert).
+- `stage`-Clear ("Räum Bildschirm 2 auf.") → Panel verschwindet sauber, zurück zu `ambient`.
+- Null Konsolenfehler über den gesamten Ablauf (alle drei Fenster).
+
+**Bewusst NICHT umgesetzt** (Abweichung vom sehr viel detaillierteren `infos/TRINITY_DISPLAY_SPEC.md`, das vor mehreren seither getroffenen Entscheidungen entstand): die dort beschriebene Marmor-Kugel-Optik (Canvas-Schlieren/Adern-Rendering) — die bestehende, einfachere Glow-Kugel (`orb.js`, seit Phase 7 real getestet) wurde beibehalten, reagiert aber korrekt auf alle vier States. Die dort beschriebene, vollständig separate zweite BrowserWindow-Bühne auf einem ECHTEN dritten/zweiten Monitor wurde NICHT gebaut — CLAUDE.md selbst (die "nicht ändern"-Datei, gültiger Maßstab bei Widerspruch laut STATUS.md-Kopfzeile) beschreibt `stage` explizit nur als einen von drei Modi DESSELBEN Fensters, das wurde hier wörtlich umgesetzt. Alpaca-Anbindung (§6 der Spec) bewusst nicht gebaut — eigenes, noch nicht autorisiertes Langzeit-Ziel.
+
+`display.enabled` war in der echten `config/settings.json` bereits `true` (unverändert). Reale Monitor-Auflösung real bestätigt: kein Fallback-Warning im Log, `display.index: 1` löste echt auf einen tatsächlich vorhandenen zweiten Monitor auf.
+
+**Tests:** `trinity-display.test.js` um 8 neue/geänderte Tests erweitert (umbenannter IPC-Kanal, CSP-Erweiterung, stage-Rendering-Disziplin, das `[hidden]`-Regressionsmuster) — **72/72 Electron-Tests grün** (vorher 66). Kein neuer Python-Testbedarf für `trinity-display.js` selbst (reines Electron/JS), aber `handle_stage()` in `test_orchestrator.py` (5 neue Tests) und die `stage`-Broadcast-Verdrahtung in `test_main.py` (2 neue Tests) — in den 491 Backend-Tests oben mit gezählt.
+
+### Aufräumen nach dem Test
+
+Alle für diese Session gestarteten Test-Prozesse (3× Electron mit `--remote-debugging-port`, 2× Backend-Neustarts) danach beendet, Ports 8765/8090/9333/9334/9335 frei — gleiches Vorgehen wie am 2026-09-18. Drei echte Testbilder liegen in `outputs/images/` (Fahrrad, Fuchs, Leuchtturm) — per `.gitignore` bereits von Git ausgeschlossen, nicht manuell gelöscht (echte, gültige Ergebnisse dieser Session, kein Testmüll).
+
+### Offen / dem Nutzer zur Kenntnis
+
+- `CLAUDE.md`s Ordnerstruktur-Liste nennt weder `image_gen_service.py` noch die beiden neuen `.bat`-Dateien — Datei bewusst nicht selbst angefasst (siehe wiederholte frühere Zurückhaltung, "nicht ändern").
+- `TRINITY_Zieldatei_v2.md`s "Langzeit-Ziele"-Liste führt "Bild-Generierung" nicht mehr auf (dort schon in Phase 11 als "vorgezogen, bereits gebaut" vermerkt) — "TrinityOS Shell" und "Ambient Display" stehen dort aber weiterhin ohne Erledigt-Vermerk. Nicht selbst geändert (Regel 6: "Änderungen an dieser Datei nur durch expliziten Commit des Nutzers").
+- Video-Wiedergabe im `stage`-Modus (in CLAUDE.md erwähnt) bewusst nicht gebaut — kein konkreter Anwendungsfall, keine Video-Bibliothek im Projekt vorhanden.
+- Bild-Generierung ohne Sicherheitsfilter (siehe oben) — akzeptabel für eine rein lokale Ein-Nutzer-Instanz, aber hier bewusst benannt statt verschwiegen.
+
+## 2026-09-19 (Fortsetzung) — Stimm-Klonen aktiviert, real getestet
+
+Nutzer hat während der obigen Session selbständig eine `reference.wav` in `electron/assets/voices/` abgelegt (153,7s lang — deutlich mehr als die empfohlenen 6-30s, siehe unten) und danach gebeten, `tts.engine` auf `xtts` zu stellen und zu testen.
+
+**Ein echter Bug gefunden und gefixt, bevor Stimm-Klonen überhaupt funktionierte:** erster Testlauf schlug mit `XTTS-Wiedergabe fehlgeschlagen ... Could not load libtorchcodec` fehl (sauber auf `pyttsx3` zurückgefallen, Regel 4 — kein Absturz, aber auch kein Klonen). Ursache: `torchcodec` (lädt `reference.wav`) braucht FFmpeg zur Laufzeit als **Shared-Library-Build** — auf dieser Maschine war gar kein FFmpeg installiert. Erster Fix-Versuch (`winget install Gyan.FFmpeg`, der naheliegende Standard-Kandidat) hat das Problem NICHT behoben — dieses Paket ist ein statischer Build (nur `ffmpeg.exe`, keine `avcodec-*.dll` etc.), genau die Variante, vor der die Fehlermeldung selbst warnt. Zweiter Versuch mit dem dedizierten `Gyan.FFmpeg.Shared`-Paket (real per `winget search ffmpeg` gefunden) hat funktioniert — `avcodec-63.dll` etc. jetzt vorhanden, Stimm-Klonen läuft seitdem fehlerfrei.
+
+**Real getestet, drei Ebenen:**
+1. Direkter `TTSService.speak()`-Aufruf: erster (kalter) Aufruf 31-47s (Modell laden + Konditionierung aus der 153s-Referenz + Synthese), warme Folgeaufrufe (Modell bleibt geladen) **13-17s pro kurzem Satz**.
+2. Volle Orchestrator-Pipeline über echten WebSocket-Text-Turn ("Wie viele Bundesländer hat Deutschland?") gegen das echte, laufende Backend: Two-Stage lief korrekt durch (Stufe 1 falsch — bekanntes Reflex-Modell-Trade-off, siehe Phase 11 —, Stufe 2 korrigierte auf 16), beide Stufen wurden real in der geklonten Stimme gesprochen, `tts_done` kam korrekt am Ende — Gesamtturn ~46s (deutlich länger als mit `pyttsx3`, siehe unten).
+3. `pip check`/`transformers`/`TTS.api`-Import nach der `diffusers`-Installation vom selben Tag erneut geprüft — weiterhin unbeeinträchtigt.
+
+**Ehrlicher Befund zur Referenz-Länge:** 153,7s statt der im eigenen `electron/assets/voices/README.md` empfohlenen 6-30s. `TTSService` cached die Sprecher-Konditionierung NICHT zwischen Aufrufen — jeder `speak()` berechnet sie neu aus der GESAMTEN Datei. Das macht warme Aufrufe spürbar langsamer als mit der eingebauten Stimme (Phase 7: ~9-12s für einen kurzen Satz) oder einer kürzeren Referenz. Nicht automatisch gekürzt (das wäre ein Eingriff in die persönliche Aufnahme des Nutzers ohne Rückfrage) — im README als Fehlersuche-Hinweis festgehalten, dem Nutzer im Chat zur Entscheidung vorgelegt (kürzere Aufnahme = spürbar schneller).
+
+**Neu in `backend/requirements.txt`:** Kommentar zur FFmpeg-Shared-Abhängigkeit (System-Paket, nicht pip-installierbar) — betrifft nur, wer `tts.speaker_wav`/`reference.wav` nutzt, die eingebaute Stimme braucht kein FFmpeg.
+
+`config/settings.json`: `tts.engine` von `"pyttsx3"` auf `"xtts"` gesetzt (Nutzer-Entscheidung). Kein Code geändert — nur Konfiguration + die echte System-Abhängigkeit (FFmpeg Shared) nachinstalliert.
+
+### Aufräumen
+
+Test-Backend-Instanz nach Abschluss beendet. `ollama stop` zweimal während dieser Session real nötig (`qwen2.5:14b` bzw. `qwen2.5-coder:14b` liefen aus vorherigen Tests noch, freier RAM fiel dabei auf 0,21-0,42GB von 16GB) — bestätigt erneut den seit Phase 5/8 dokumentierten Speicher-Engpass dieser Maschine, kein neuer Befund, aber ein weiterer echter Beleg dafür.
+
+`reference.wav` auf Nutzer-Wunsch danach auf 20s gekürzt (`ffmpeg -t 20 -c copy`, Original unangetastet als `reference_original_153s.wav` daneben aufbewahrt) — Wiederholungsmessung ergab keine sauberen Vorher/Nachher-Zahlen, da währenddessen ein aus einem früheren Test noch geladenes `qwen2.5:14b` den Speicher belastete (ehrlich als Störfaktor dokumentiert statt eine falsche Verbesserung zu behaupten). `tts.engine` für den anschließenden Voice-Loop-Test auf Nutzer-Wunsch zurück auf `pyttsx3` (zu langsam für einen flüssigen Sprachtest) — `reference.wav`/XTTS bleiben unverändert einsatzbereit für später.
+
+### Live-Nutzertest — Voice Loop UND Tailscale vom echten Handy (2026-09-19, gleicher Tag)
+
+**Voice Loop:** Nutzer hat den Loop real mit `pyttsx3` getestet — eigene Rückmeldung: **"funktioniert, kaum Fehler und Missverständnisse nach der 2. Nachricht"**. Kein Einfrieren, keine weiteren Details abgefragt (Modell, genaue Sätze) — als bestanden gewertet.
+
+**Tailscale vom echten zweiten Gerät — endlich möglich, UND ein echter Bug gefunden:** `tailscale status` zeigt das Handy des Nutzers (**"S21 von quatruo"**, Android) real online im selben Tailnet — der seit Phase 10/Testplan Teil B offene Punkt "echtes Zweitgerät" ist damit real erreichbar gewesen, kein Simulationsersatz mehr nötig. Nutzer hat `https://pc1.tailc7677a.ts.net` vom Handy geöffnet, Chat hat funktioniert — aber: **Verbindungsanzeige oben rechts blieb dauerhaft bei "VERBINDE…" hängen**, obwohl alles real funktionierte.
+
+**Ursache real gefunden:** `backend/dashboard/static/app.js` hatte die WebSocket-URL hartcodiert auf `ws://${location.host}/ws` — eine über `https://` geladene Seite (genau der Tailscale-Zugriffsweg) darf laut Browser-Mixed-Content-Regel kein unverschlüsseltes `ws://` öffnen. Die Verbindung blieb dadurch dauerhaft in der Ausgangs-Beschriftung "VERBINDE…" hängen (weder `onopen` noch `onclose` haben je gefeuert), während `/api/chat` (normales HTTPS) unbeeinträchtigt weiterlief — deckt sich exakt mit der Nutzer-Beobachtung ("funktioniert trotzdem"). Über `http://localhost:PORT` (Phase 10, alle bisherigen Tests) ist das nie aufgefallen, weil dort `ws://` korrekt zum `http://`-Origin passt — ein reiner HTTPS/Tailscale-Pfad-Bug, der lokal unsichtbar blieb.
+
+**Fix:** `WS_URL` jetzt protokoll-abhängig (`wss://` wenn die Seite selbst über `https:` läuft, sonst weiterhin `ws://`) — `tailscale serve` proxied WebSocket-Upgrades transparent zum lokalen Server, sobald der Client korrekt `wss://` anfragt, keine weitere Server-Änderung nötig. **Wichtiger Hinweis für den Nutzer:** `service-worker.js` cached `/app.js` "stale-while-revalidate" (Phase 10) — nach diesem Fix zeigt der ERSTE Reload auf dem Handy noch die alte, gecachte (kaputte) Version, ein ZWEITER Reload direkt danach lädt die im Hintergrund aktualisierte, gefixte Version. Noch nicht vom Nutzer erneut gegengetestet (Fix erst gerade angewendet) — dem Nutzer mitgeteilt, wartet auf Bestätigung.
+
+Kein neuer Python-Testbedarf (reine Frontend-JS-Änderung, kein bestehender Test prüfte diese Datei) — real durch den beschriebenen Live-Bug plus die Fix-Begründung abgesichert.
