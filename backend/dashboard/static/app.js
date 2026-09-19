@@ -1,5 +1,13 @@
 (() => {
-  const WS_URL = `ws://${location.host}/ws`;
+  // Protokoll-abhängig statt hartcodiert "ws://" — echter Bug, real vom
+  // Handy über die Tailscale-HTTPS-URL gefunden (2026-09-19): eine über
+  // https:// geladene Seite darf laut Browser-Mixed-Content-Regel kein
+  // unverschlüsseltes ws:// öffnen, die Verbindung blieb dadurch dauerhaft
+  // bei "VERBINDE…" hängen (weder onopen noch onclose feuerten), obwohl
+  // /api/chat (normales HTTPS) weiterhin problemlos funktionierte. `tailscale
+  // serve` proxied WebSocket-Upgrades transparent zum lokalen Server, sobald
+  // der Client korrekt wss:// anfragt.
+  const WS_URL = `${location.protocol === "https:" ? "wss:" : "ws:"}//${location.host}/ws`;
   const connLabel = document.getElementById("conn");
   const transcript = document.getElementById("transcript");
   const chatForm = document.getElementById("chat-form");

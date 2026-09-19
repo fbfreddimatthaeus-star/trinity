@@ -26,3 +26,9 @@ Lege hier eine Datei namens **`reference.wav`** ab, um Trinity mit deiner eigene
 ## Ohne eigene Aufnahme
 
 Kein Fehler, kein Absturz — liegt hier keine `reference.wav`, nutzt XTTS einfach die eingebaute Standardstimme (`tts.speaker`, Standard `"Ana Florence"`). Diese Datei ist rein optional.
+
+## Fehlersuche
+
+**"Stimme klingt weiterhin wie Ana Florence" / Log zeigt "XTTS-Wiedergabe fehlgeschlagen ... Could not load libtorchcodec":** real reproduziert und gefixt (2026-09-19) — `torchcodec` (lädt die `reference.wav`) braucht FFmpeg zur Laufzeit als **Shared-Library-Build**, kein gewöhnlicher FFmpeg-Installer reicht (der übliche `winget install Gyan.FFmpeg` ist ein statischer Build ohne DLLs und behebt das NICHT). Abhilfe: `winget install Gyan.FFmpeg.Shared`, danach ein neues Terminal öffnen (PATH-Änderung wirkt erst dort) und das Backend neu starten. TTSService fällt bis dahin sauber auf `pyttsx3` zurück (Regel 4) — kein Absturz, aber auch kein Stimm-Klonen.
+
+**Längere Referenzaufnahme = spürbar langsamer:** real gemessen (153s statt der empfohlenen 6-30s): jeder einzelne `speak()`-Aufruf berechnet die Sprecher-Konditionierung JEDES MAL neu aus der gesamten Datei (keine Zwischenspeicherung) — mit 153s brauchte ein warmer, kurzer Satz ~13-17s statt der mit der eingebauten Stimme gemessenen ~9-12s (Phase 7). Eine kürzere, saubere 10-20s-Aufnahme ist nicht nur laut Empfehlung ausreichend, sondern auf dieser CPU-Hardware auch spürbar schneller.
