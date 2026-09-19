@@ -120,6 +120,75 @@ def test_generate_patch_fixes_wrong_hunk_header_counts(target_file):
     assert "@@ -1,2 +1,2 @@" in result["patch_text"]  # 1 Kontext + 1 Aenderung = 2, nicht 7
 
 
+def test_generate_patch_rejects_hallucinated_hunk_context(target_file):
+    """Realer Bug (2026-09-19, drei aufeinanderfolgende codegen_failed-
+    Zyklen auf denselben Vorschlag/dieselbe Datei — durch direktes
+    Reproduzieren des Codegen-Aufrufs diagnostiziert, siehe STATUS.md):
+    verschiebt eine Änderung eine bestehende Zeile in einen neuen Block
+    (z.B. einen Aufruf in eine neue Retry-Schleife), "vergisst" das Modell
+    manchmal, diese Zeile im Hunk als entfernt ('-') zu markieren — sie
+    fehlt dann auf der alten Seite, der Rest des Hunks verschiebt sich um
+    eine Zeile und passt nicht mehr zur echten Datei. `git apply --check`
+    hätte das ohnehin abgelehnt, aber nur mit einer opaken Zeilennummer,
+    kein brauchbarer Reparatur-Hinweis für den zweiten Versuch."""
+    router = MagicMock()
+    # target_file-Fixture: "def foo():\n    return 1\n" — die zweite Zeile
+    # "    return 1" fehlt hier auf der alten Seite (kein "-"/" " dafür),
+    # das nächste behauptete Kontext "return 2" existiert in der echten
+    # Datei überhaupt nicht.
+    hallucinated_diff = (
+        "--- a/backend/services/foo.py\n"
+        "+++ b/backend/services/foo.py\n"
+        "@@ -1,2 +1,3 @@\n"
+        " def foo():\n"
+        "+    x = 1\n"
+        " return 2\n"
+    )
+    router.ask.return_value = {"text": hallucinated_diff}
+    svc = CodeGenService(router)
+    result = svc.generate_patch(make_suggestion())
+    assert result["ok"] is False
+    assert result["patch_text"] is None
+    assert "Zeile 2" in result["error"]
+    assert "return 1" in result["error"]  # nennt was TATSAECHLICH dort steht
+
+
+def test_generate_patch_accepts_valid_multi_hunk_context():
+    """Gegenprobe: ein korrekter Patch mit zwei Hunks (jeder für sich
+    kontext-konsistent zur echten Datei) darf nicht fälschlich abgelehnt
+    werden."""
+    router = MagicMock()
+    two_hunk_diff = (
+        "--- a/backend/services/bar.py\n"
+        "+++ b/backend/services/bar.py\n"
+        "@@ -1,2 +1,3 @@\n"
+        " def a():\n"
+        "+    pass\n"
+        " def b():\n"
+        "@@ -3,2 +4,3 @@\n"
+        " def c():\n"
+        "+    pass\n"
+        " def d():\n"
+    )
+    router.ask.return_value = {"text": two_hunk_diff}
+    svc = CodeGenService(router)
+
+    import backend.services.code_gen_service as cgs_module
+    import tempfile
+    from pathlib import Path
+
+    with tempfile.TemporaryDirectory() as tmp:
+        base = Path(tmp)
+        path = base / "backend" / "services" / "bar.py"
+        path.parent.mkdir(parents=True)
+        path.write_text("def a():\ndef b():\ndef c():\ndef d():\n", encoding="utf-8")
+        result = svc.generate_patch(
+            {"description": "x", "rationale": "x", "target_files": ["backend/services/bar.py"]},
+            base_dir=base,
+        )
+    assert result["ok"] is True
+
+
 def test_generate_patch_leaves_file_headers_and_hunk_header_untouched(target_file):
     """Die '---'/'+++'-Datei-Header und '@@'-Hunk-Header dürfen nie von der
     Leak-Bereinigung angefasst werden, auch wenn sie zufällig wie das

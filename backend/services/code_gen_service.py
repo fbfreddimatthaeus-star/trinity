@@ -120,6 +120,22 @@ class CodeGenService:
         cleaned = self._fix_hunk_header_counts(cleaned)
         if not self._looks_like_diff(cleaned):
             return {"ok": False, "patch_text": None, "error": "Antwort sieht nicht wie ein Unified-Diff aus"}
+        # Real gefundener Fehlschlag-Grund (2026-09-19, drei aufeinander-
+        # folgende codegen_failed-Zyklen auf denselben Vorschlag/dieselbe
+        # Datei — durch direktes Reproduzieren des Codegen-Aufrufs
+        # diagnostiziert): verschiebt eine Änderung eine BESTEHENDE Zeile in
+        # einen neuen Block (z.B. einen Aufruf in eine neue Retry-Schleife),
+        # "vergisst" das Modell manchmal, diese Zeile im Hunk als entfernt
+        # ('-') zu markieren — sie fehlt dann einfach auf der alten Seite,
+        # der restliche Hunk-Kontext verschiebt sich um eine Zeile und passt
+        # ab da nicht mehr zur echten Datei. `git apply --check` meldet das
+        # nur als opakes "patch failed: <datei>:<zeile>"; hier wird
+        # stattdessen die konkret abweichende Zeile benannt — ein deutlich
+        # besserer Reparatur-Hinweis für den zweiten Versuch (siehe
+        # self_dev_orchestrator.py) als die rohe git-Fehlermeldung.
+        mismatch = self._hunk_context_mismatch(cleaned, current_content)
+        if mismatch:
+            return {"ok": False, "patch_text": None, "error": mismatch}
         # `git apply` lehnt einen Patch ohne abschließenden Zeilenumbruch als
         # "corrupt patch" ab (real reproduziert) — lokale Modelle liefern
         # die letzte Zeile oft ohne Newline, weil sie schlicht dort aufhören
@@ -209,6 +225,50 @@ class CodeGenService:
             result_lines.extend(lines[body_start:j])
             i = j
         return "\n".join(result_lines)
+
+    @staticmethod
+    def _hunk_context_mismatch(patch_text: str, base_content: str) -> str | None:
+        """
+        Prüft für JEDEN Hunk, ob dessen alte Seite (Kontext-'  '- und
+        entfernte '-'-Zeilen) tatsächlich mit `base_content` an der laut
+        Hunk-Header behaupteten Position übereinstimmt — BEVOR `git apply
+        --check` das ohnehin täte. Gibt `None` zurück wenn alles passt,
+        sonst eine konkrete, an der abweichenden Zeile festgemachte
+        Fehlermeldung (siehe generate_patch()-Aufrufstelle für den realen
+        Fund, der das nötig gemacht hat). Läuft nach `_fix_hunk_header_
+        counts()` (das nur die Zeilen-ANZAHL korrigiert, nicht den
+        tatsächlichen INHALT prüft) — beide Mechanismen ergänzen sich.
+        """
+        base_lines = base_content.split("\n")
+        hunk_header_re = re.compile(r"^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@")
+        lines = patch_text.split("\n")
+        i = 0
+        while i < len(lines):
+            match = hunk_header_re.match(lines[i])
+            if not match:
+                i += 1
+                continue
+            cursor = int(match.group(1)) - 1  # 0-indexiert
+            i += 1
+            while i < len(lines) and (lines[i][:1] in (" ", "+", "-") or lines[i].startswith("\\")):
+                line = lines[i]
+                if line.startswith("\\"):
+                    i += 1
+                    continue
+                marker, content = line[0], line[1:]
+                if marker in (" ", "-"):
+                    actual = base_lines[cursor] if 0 <= cursor < len(base_lines) else None
+                    if actual != content:
+                        return (
+                            f"Hunk-Kontext stimmt nicht mit der echten Datei überein (Zeile {cursor + 1}): "
+                            f"dein Patch erwartet dort {content!r}, tatsächlich steht dort {actual!r}. "
+                            "Wahrscheinliche Ursache: eine bestehende Zeile wurde beim Verschieben in "
+                            "einen neuen Block (z.B. eine neue Schleife/Bedingung) nicht korrekt mit "
+                            "einem führenden '-' als entfernt markiert."
+                        )
+                    cursor += 1
+                i += 1
+        return None
 
     @staticmethod
     def _looks_like_diff(text: str) -> bool:
