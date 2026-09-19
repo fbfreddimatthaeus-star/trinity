@@ -1,7 +1,13 @@
 """Tests für CodeGenService. Die meisten mit gemocktem ModelRouter (schnell,
 deterministisch); ein echter End-to-End-Test ganz unten beweist, dass die
 Pipeline wirklich funktionierenden Code über das reale lokale
-qwen2.5-coder:14b erzeugt — die Kernbehauptung von Zieldatei Block 5."""
+qwen2.5-coder:14b erzeugt — die Kernbehauptung von Zieldatei Block 5.
+
+2026-09-19 komplett auf den neuen Funktions-Ersetzungs-Ansatz umgestellt
+(siehe code_gen_service.py Moduldoc) — die alten Diff-Halluzinations-Tests
+(geleakte Zeilennummern, falsche Hunk-Header-Zahlen, abweichender Hunk-
+Kontext) sind gegenstandslos geworden: das Modell schreibt keinen Diff mehr
+selbst, `difflib` berechnet ihn mechanisch aus echtem alten/neuen Inhalt."""
 from __future__ import annotations
 
 import subprocess
@@ -26,15 +32,6 @@ def isolated_token_log(tmp_path_factory, monkeypatch):
     yield
 
 
-SAMPLE_DIFF = """--- a/backend/services/foo.py
-+++ b/backend/services/foo.py
-@@ -1,2 +1,2 @@
- def foo():
--    return 1
-+    return 2
-"""
-
-
 @pytest.fixture
 def target_file(tmp_path, monkeypatch):
     monkeypatch.setattr(cgs, "PROJECT_ROOT", tmp_path)
@@ -52,13 +49,16 @@ def make_suggestion(target="backend/services/foo.py"):
     }
 
 
-def test_generate_patch_success(target_file):
+def test_generate_patch_replaces_existing_function(target_file):
     router = MagicMock()
-    router.ask.return_value = {"text": SAMPLE_DIFF}
+    router.ask.return_value = {"text": 'FUNKTION: foo\ndef foo():\n    return 2\n'}
     svc = CodeGenService(router)
     result = svc.generate_patch(make_suggestion())
     assert result["ok"] is True
+    assert "-    return 1" in result["patch_text"]
     assert "+    return 2" in result["patch_text"]
+    assert "--- a/backend/services/foo.py" in result["patch_text"]
+    assert "+++ b/backend/services/foo.py" in result["patch_text"]
     assert router.ask.call_args.kwargs.get("task_type") == "code"
     # STATUS.md "Bekannte Probleme": Codegen-Antwort braucht auf der
     # Referenz-Hardware manchmal deutlich länger als der 40s-Chat-Standard.
@@ -67,148 +67,56 @@ def test_generate_patch_success(target_file):
 
 def test_generate_patch_strips_markdown_fence(target_file):
     router = MagicMock()
-    router.ask.return_value = {"text": f"```diff\n{SAMPLE_DIFF}```"}
+    router.ask.return_value = {"text": 'FUNKTION: foo\n```python\ndef foo():\n    return 2\n```'}
     svc = CodeGenService(router)
     result = svc.generate_patch(make_suggestion())
     assert result["ok"] is True
     assert "```" not in result["patch_text"]
-
-
-def test_generate_patch_strips_leaked_line_number_prefix(target_file):
-    """Realer Bug, bei echten Kanarienvogel-Zyklen gefunden: der Prompt
-    zeigt die Datei mit Zeilennummern ('N: <Inhalt>') zur korrekten Hunk-
-    Zählung — das Modell kopiert dieses Präfix gelegentlich versehentlich
-    in eine echte Diff-Zeile hinein (z.B. ' 2:     return 1' statt
-    '     return 1'), was git apply als korrupt ablehnt."""
-    router = MagicMock()
-    leaked_diff = (
-        "--- a/backend/services/foo.py\n"
-        "+++ b/backend/services/foo.py\n"
-        "@@ -1,2 +1,2 @@\n"
-        " def foo():\n"
-        "-2:     return 1\n"
-        "+2:     return 2\n"
-    )
-    router.ask.return_value = {"text": leaked_diff}
-    svc = CodeGenService(router)
-    result = svc.generate_patch(make_suggestion())
-    assert result["ok"] is True
-    assert "2:" not in result["patch_text"]
-    assert "-    return 1" in result["patch_text"]
     assert "+    return 2" in result["patch_text"]
 
 
-def test_generate_patch_fixes_wrong_hunk_header_counts(target_file):
-    """Realer Bug, bei echten Kanarienvogel-Zyklen gefunden: das Modell
-    zählt die alt/neu-Zeilenanzahl im Hunk-Header trotz Anweisung
-    gelegentlich falsch (z.B. '@@ -1,7 +1,7 @@' obwohl der Hunk nur 5
-    Zeilen enthält) — git lehnt das als korrupten Patch ab. Die Anzahl
-    wird jetzt aus den tatsächlichen Hunk-Zeilen neu berechnet."""
+def test_generate_patch_appends_new_function_when_not_found(target_file):
+    """Additiver Fall (seit heute auch der von self_optimize.py bevorzugte
+    Vorschlagstyp, siehe dortigen Prompt-Kommentar) — die Funktion existiert
+    noch nicht, wird ans Dateiende angehängt statt etwas zu ersetzen."""
     router = MagicMock()
-    wrong_header_diff = (
-        "--- a/backend/services/foo.py\n"
-        "+++ b/backend/services/foo.py\n"
-        "@@ -1,7 +1,7 @@\n"
-        " def foo():\n"
-        "-    return 1\n"
-        "+    return 2\n"
-    )
-    router.ask.return_value = {"text": wrong_header_diff}
+    router.ask.return_value = {"text": "FUNKTION: bar\ndef bar():\n    return 3\n"}
     svc = CodeGenService(router)
     result = svc.generate_patch(make_suggestion())
     assert result["ok"] is True
-    assert "@@ -1,2 +1,2 @@" in result["patch_text"]  # 1 Kontext + 1 Aenderung = 2, nicht 7
+    assert "+def bar():" in result["patch_text"]
+    assert "+    return 3" in result["patch_text"]
+    # bestehender Code bleibt unangetastet (kein "-def foo" im Diff)
+    assert "-def foo():" not in result["patch_text"]
 
 
-def test_generate_patch_rejects_hallucinated_hunk_context(target_file):
-    """Realer Bug (2026-09-19, drei aufeinanderfolgende codegen_failed-
-    Zyklen auf denselben Vorschlag/dieselbe Datei — durch direktes
-    Reproduzieren des Codegen-Aufrufs diagnostiziert, siehe STATUS.md):
-    verschiebt eine Änderung eine bestehende Zeile in einen neuen Block
-    (z.B. einen Aufruf in eine neue Retry-Schleife), "vergisst" das Modell
-    manchmal, diese Zeile im Hunk als entfernt ('-') zu markieren — sie
-    fehlt dann auf der alten Seite, der Rest des Hunks verschiebt sich um
-    eine Zeile und passt nicht mehr zur echten Datei. `git apply --check`
-    hätte das ohnehin abgelehnt, aber nur mit einer opaken Zeilennummer,
-    kein brauchbarer Reparatur-Hinweis für den zweiten Versuch."""
-    router = MagicMock()
-    # target_file-Fixture: "def foo():\n    return 1\n" — die zweite Zeile
-    # "    return 1" fehlt hier auf der alten Seite (kein "-"/" " dafür),
-    # das nächste behauptete Kontext "return 2" existiert in der echten
-    # Datei überhaupt nicht.
-    hallucinated_diff = (
-        "--- a/backend/services/foo.py\n"
-        "+++ b/backend/services/foo.py\n"
-        "@@ -1,2 +1,3 @@\n"
-        " def foo():\n"
-        "+    x = 1\n"
-        " return 2\n"
-    )
-    router.ask.return_value = {"text": hallucinated_diff}
-    svc = CodeGenService(router)
-    result = svc.generate_patch(make_suggestion())
-    assert result["ok"] is False
-    assert result["patch_text"] is None
-    assert "Zeile 2" in result["error"]
-    assert "return 1" in result["error"]  # nennt was TATSAECHLICH dort steht
-
-
-def test_generate_patch_accepts_valid_multi_hunk_context():
-    """Gegenprobe: ein korrekter Patch mit zwei Hunks (jeder für sich
-    kontext-konsistent zur echten Datei) darf nicht fälschlich abgelehnt
-    werden."""
-    router = MagicMock()
-    two_hunk_diff = (
-        "--- a/backend/services/bar.py\n"
-        "+++ b/backend/services/bar.py\n"
-        "@@ -1,2 +1,3 @@\n"
-        " def a():\n"
-        "+    pass\n"
-        " def b():\n"
-        "@@ -3,2 +4,3 @@\n"
-        " def c():\n"
-        "+    pass\n"
-        " def d():\n"
-    )
-    router.ask.return_value = {"text": two_hunk_diff}
-    svc = CodeGenService(router)
-
-    import backend.services.code_gen_service as cgs_module
-    import tempfile
-    from pathlib import Path
-
-    with tempfile.TemporaryDirectory() as tmp:
-        base = Path(tmp)
-        path = base / "backend" / "services" / "bar.py"
-        path.parent.mkdir(parents=True)
-        path.write_text("def a():\ndef b():\ndef c():\ndef d():\n", encoding="utf-8")
-        result = svc.generate_patch(
-            {"description": "x", "rationale": "x", "target_files": ["backend/services/bar.py"]},
-            base_dir=base,
-        )
-    assert result["ok"] is True
-
-
-def test_generate_patch_leaves_file_headers_and_hunk_header_untouched(target_file):
-    """Die '---'/'+++'-Datei-Header und '@@'-Hunk-Header dürfen nie von der
-    Leak-Bereinigung angefasst werden, auch wenn sie zufällig wie das
-    Leak-Muster aussehen könnten."""
-    router = MagicMock()
-    router.ask.return_value = {"text": SAMPLE_DIFF}
-    svc = CodeGenService(router)
-    result = svc.generate_patch(make_suggestion())
-    assert "--- a/backend/services/foo.py" in result["patch_text"]
-    assert "+++ b/backend/services/foo.py" in result["patch_text"]
-    assert "@@ -1,2 +1,2 @@" in result["patch_text"]
-
-
-def test_generate_patch_rejects_non_diff_response(target_file):
+def test_generate_patch_rejects_missing_function_header(target_file):
     router = MagicMock()
     router.ask.return_value = {"text": "Klar, ich ändere das für dich!"}
     svc = CodeGenService(router)
     result = svc.generate_patch(make_suggestion())
     assert result["ok"] is False
     assert result["error"]
+
+
+def test_generate_patch_rejects_invalid_python_result(target_file):
+    """Regel 4/5: eine kaputte Datei darf nie als vermeintlich gültiger
+    Patch zurückgegeben werden — compile() fängt das ab, bevor irgendein
+    git apply überhaupt versucht wird."""
+    router = MagicMock()
+    router.ask.return_value = {"text": "FUNKTION: foo\ndef foo(:\n    return 2\n"}
+    svc = CodeGenService(router)
+    result = svc.generate_patch(make_suggestion())
+    assert result["ok"] is False
+    assert "Python" in result["error"]
+
+
+def test_generate_patch_rejects_no_op_result(target_file):
+    router = MagicMock()
+    router.ask.return_value = {"text": "FUNKTION: foo\ndef foo():\n    return 1\n"}
+    svc = CodeGenService(router)
+    result = svc.generate_patch(make_suggestion())
+    assert result["ok"] is False
 
 
 def test_generate_patch_rejects_multiple_target_files(target_file):
@@ -242,11 +150,61 @@ def test_generate_patch_never_raises_on_router_exception(target_file):
 
 def test_generate_patch_includes_prior_error_for_repair_attempt(target_file):
     router = MagicMock()
-    router.ask.return_value = {"text": SAMPLE_DIFF}
+    router.ask.return_value = {"text": "FUNKTION: foo\ndef foo():\n    return 2\n"}
     svc = CodeGenService(router)
-    svc.generate_patch(make_suggestion(), prior_error="patch does not apply: hunk #1 failed")
+    svc.generate_patch(make_suggestion(), prior_error="Ergebnis ist kein gültiges Python: invalid syntax")
     sent_prompt = router.ask.call_args[0][1][0]["content"]
-    assert "hunk #1 failed" in sent_prompt
+    assert "invalid syntax" in sent_prompt
+
+
+# ----------------------------------------------------------------------
+# _replace_function() / _make_diff() direkt — die neuen Kernmechanismen
+# (siehe Moduldoc: ast-Zeilenbereich statt Diff-Zeilennummern-Rechnerei)
+# ----------------------------------------------------------------------
+def test_replace_function_preserves_surrounding_code():
+    source = "def a():\n    return 1\n\n\ndef b():\n    return 2\n\n\ndef c():\n    return 3\n"
+    new_source = cgs.CodeGenService._replace_function(source, "b", "def b():\n    return 99\n")
+    assert "def a():\n    return 1" in new_source
+    assert "def b():\n    return 99" in new_source
+    assert "def c():\n    return 3" in new_source
+    assert "return 2" not in new_source
+
+
+def test_replace_function_handles_methods_inside_class():
+    source = "class Foo:\n    def bar(self):\n        return 1\n\n    def baz(self):\n        return 2\n"
+    new_source = cgs.CodeGenService._replace_function(
+        source, "bar", "    def bar(self):\n        return 42\n"
+    )
+    compile(new_source, "<test>", "exec")  # muss weiterhin gültiges Python sein
+    assert "return 42" in new_source
+    assert "def baz(self):\n        return 2" in new_source
+
+
+def test_replace_function_raises_syntax_error_on_broken_result():
+    with pytest.raises(SyntaxError):
+        cgs.CodeGenService._replace_function("def a():\n    return 1\n", "a", "def a(:\n    return 2\n")
+
+
+def test_make_diff_is_git_apply_compatible(tmp_path):
+    """Der von difflib erzeugte Diff muss ein echtes `git apply --check`
+    bestehen — nicht nur oberflächlich wie ein Diff aussehen."""
+    from backend.services.git_workspace_service import _run
+
+    old = "def a():\n    return 1\n"
+    new = "def a():\n    return 2\n"
+    diff = cgs.CodeGenService._make_diff("foo.py", old, new)
+
+    subprocess.run(["git", "init"], cwd=tmp_path, check=True, capture_output=True)
+    subprocess.run(["git", "config", "user.email", "t@example.com"], cwd=tmp_path, check=True, capture_output=True)
+    subprocess.run(["git", "config", "user.name", "t"], cwd=tmp_path, check=True, capture_output=True)
+    (tmp_path / "foo.py").write_text(old, encoding="utf-8")
+    subprocess.run(["git", "add", "."], cwd=tmp_path, check=True, capture_output=True)
+    subprocess.run(["git", "commit", "-m", "init"], cwd=tmp_path, check=True, capture_output=True)
+
+    patch_file = tmp_path / "candidate.patch"
+    patch_file.write_text(diff, encoding="utf-8")
+    ok, detail = _run(["apply", "--check", str(patch_file)], tmp_path)
+    assert ok, detail
 
 
 # ----------------------------------------------------------------------
@@ -298,30 +256,19 @@ def test_real_codegen_produces_applicable_patch(tmp_path, monkeypatch):
     patch_file = tmp_path / "candidate.patch"
 
     # Genau der Zwei-Versuche-Ablauf, den self_dev_orchestrator.py später
-    # produktiv fährt: 14B-Lokalmodelle liefern nicht immer beim ersten
-    # Versuch einen anwendbaren Diff (real beobachtet) — deshalb der echte
-    # git-apply-Fehler als Reparatur-Hinweis in einen zweiten Versuch.
+    # produktiv fährt: ein Versuch kann formatgültig, aber inhaltlich ein
+    # No-Op sein (real beobachtet) — der echte Fehler geht als Reparatur-
+    # Hinweis in einen zweiten Versuch.
     result = svc.generate_patch(suggestion)
-    assert result["ok"], result.get("error")
+    if not result["ok"]:
+        retry = svc.generate_patch(suggestion, prior_error=result["error"])
+        assert retry["ok"], retry.get("error")
+        result = retry
+
     patch_file.write_text(result["patch_text"], encoding="utf-8")
     ok, detail = _run(["apply", "--check", str(patch_file)], tmp_path)
-
-    if not ok:
-        retry = svc.generate_patch(suggestion, prior_error=detail)
-        assert retry["ok"], retry.get("error")  # CodeGenService selbst muss weiterhin ein Format liefern
-        patch_file.write_text(retry["patch_text"], encoding="utf-8")
-        ok, detail = _run(["apply", "--check", str(patch_file)], tmp_path)
-
-    if not ok:
-        # Real beobachtet: ein 14B-Lokalmodell liefert nicht garantiert
-        # innerhalb von 2 Versuchen einen sauber anwendbaren Diff — das ist
-        # GENAU das von self_dev_orchestrator.py abgefangene
-        # "codegen_failed"-Szenario (siehe dortige Docstring), kein Defekt
-        # in CodeGenService selbst (das hat korrekt zweimal ein
-        # formatgültiges Ergebnis geliefert). Ein Modell-Qualitäts-Flake
-        # soll die Suite nicht rot machen — informativ überspringen statt
-        # hart zu scheitern.
-        pytest.skip(
-            f"qwen2.5-coder lieferte 2x formatgültige, aber nicht anwendbare Diffs "
-            f"(reales, von self_dev_orchestrator abgefangenes Verhalten): {detail}"
-        )
+    # Der neue Ansatz erzeugt den Diff mechanisch aus echtem Dateiinhalt
+    # (siehe Moduldoc) — ein von CodeGenService als 'ok' gemeldetes
+    # Ergebnis MUSS jetzt zuverlässig anwendbar sein, kein Skip-Pfad mehr
+    # für einen formatgültigen, aber nicht anwendbaren Diff nötig.
+    assert ok, detail
