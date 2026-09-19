@@ -24,7 +24,7 @@ const rendererSrc = fs.readFileSync(path.join(ROOT, "renderer", "display.js"), "
 const orbSrc = fs.readFileSync(path.join(ROOT, "renderer", "orb.js"), "utf-8");
 const htmlSrc = fs.readFileSync(path.join(ROOT, "renderer", "display.html"), "utf-8");
 
-const KNOWN_CHANNELS = ["display-cost-today"];
+const KNOWN_CHANNELS = ["display-stats"];
 
 function has(source, pattern) {
   return pattern.test(source);
@@ -60,7 +60,8 @@ describe("TrinityOS Display — BrowserWindow webPreferences bleiben gehärtet",
   it("bleibt dauerhaft klick-durchlässig (keine interaktiven Controls laut Vorgabe)", () => {
     assert.ok(has(mainSrc, /setIgnoreMouseEvents\(\s*true/), "muss dauerhaft klick-durchlässig sein");
     // Anders als die Shell: keine "interactive"-Umschaltung nötig, da keine
-    // Buttons/Controls vorgesehen sind.
+    // Buttons/Controls vorgesehen sind — auch im stage-Modus bleibt die
+    // Display rein passiv (Projektion, keine Bedienfläche).
     assert.ok(!has(mainSrc, /shell-set-interactive/));
   });
 
@@ -96,10 +97,10 @@ describe("TrinityOS Display — Preload exponiert nur eine minimale, feste API",
     assert.ok(!has(preloadSrc, /window\.\w+\s*=/));
   });
 
-  it("exponiert exakt getCostToday — nichts Zusätzliches unbemerkt", () => {
+  it("exponiert exakt getStats — nichts Zusätzliches unbemerkt", () => {
     const body = exposeMatch[1];
     const keys = [...body.matchAll(/(^|\n)\s*(\w+)\s*:/g)].map((m) => m[2]);
-    assert.deepStrictEqual(keys, ["getCostToday"]);
+    assert.deepStrictEqual(keys, ["getStats"]);
   });
 
   it("reicht ipcRenderer nie roh durch, nur über feste, bekannte Channel-Namen", () => {
@@ -168,5 +169,50 @@ describe("TrinityOS Display — display.html lädt keine Remote-Ressourcen und t
     );
     assert.ok(cspMatch, "display.html hat keine Content-Security-Policy <meta>-Tag");
     assert.match(cspMatch[2], /default-src\s+'(none|self)'/);
+  });
+
+  it("erlaubt img-src/frame-src nur als eng benannte Ausnahme für den stage-Modus", () => {
+    const cspMatch = htmlSrc.match(
+      /<meta[^>]+http-equiv=["']Content-Security-Policy["'][^>]*content=(["'])((?:(?!\1)[\s\S])+)\1/i
+    );
+    assert.match(cspMatch[2], /img-src\s+'self'\s+data:\s+file:/, "img-src muss data:/file: für Bild-Projektion erlauben");
+    assert.match(cspMatch[2], /frame-src\s+\*/, "frame-src muss beliebige URLs für den stage-Modus erlauben");
+    // script-src/style-src dürfen dabei NICHT mit-gelockert worden sein.
+    assert.match(cspMatch[2], /script-src\s+'self'(?!\s+http)/);
+  });
+});
+
+describe("TrinityOS Display — stage-Modus (Bildschirm 2 als Bühne) rendert sicher", () => {
+  it("baut Bild-/URL-/Note-Inhalte nur über createElement, nie über innerHTML", () => {
+    assert.ok(!has(rendererSrc, /\.innerHTML\s*=/), "display.js darf innerHTML nirgends zuweisen");
+    assert.ok(has(rendererSrc, /createElement\(\s*["']img["']\s*\)/), "erwartet ein per createElement gebautes <img>");
+    assert.ok(has(rendererSrc, /createElement\(\s*["']iframe["']\s*\)/), "erwartet ein per createElement gebautes <iframe>");
+  });
+
+  it("validiert die Bildquelle vor der Zuweisung (nur data:image/… oder file://)", () => {
+    assert.ok(
+      rendererSrc.includes("data:image\\/(png|jpeg|webp);base64,") ||
+      rendererSrc.includes("data:image/(png|jpeg|webp);base64,"),
+      "erwartet eine Validierung der Bild-Data-URL vor der Zuweisung"
+    );
+  });
+
+  it("validiert URL-Inhalte vor der iframe-Zuweisung (nur http/https)", () => {
+    assert.ok(rendererSrc.includes("https?:\\/\\/"), "erwartet eine http(s)-Prüfung vor iframe.src");
+  });
+
+  it("stage-wrap überschreibt die [hidden]-Regel nicht (Phase-10 #lock-overlay-Bugmuster)", () => {
+    // display.html setzt `display:flex` per ID-Selektor auf #stage-wrap —
+    // ohne eine eigene #stage-wrap[hidden]-Regel würde das die eingebaute
+    // [hidden]{display:none} des Browsers überstimmen (höhere Spezifität),
+    // das Element bliebe trotz hidden-Attribut sichtbar. Real per
+    // Screenshot gefunden, siehe Kommentar in display.html.
+    assert.match(htmlSrc, /#stage-wrap\[hidden\]\s*\{\s*display:\s*none/);
+  });
+
+  it("kennt den open_builder/close_builder/graph_state/stage-Vertrag des Backends", () => {
+    for (const type of ["open_builder", "close_builder", "graph_state", "stage"]) {
+      assert.ok(has(rendererSrc, new RegExp(`type\\s*===\\s*["']${type}["']`)), `Handler für type:'${type}' fehlt`);
+    }
   });
 });

@@ -27,6 +27,7 @@ from backend.services.control_service import ControlService
 from backend.services.game_mode_service import GameModeService
 from backend.services.git_workspace_service import GitWorkspaceService
 from backend.services.graph_state_service import GraphStateService
+from backend.services.image_gen_service import ImageGenService
 from backend.services.llm_service import LLMService
 from backend.services.local_llm_service import LocalLLMError, LocalLLMService
 from backend.services.logger import setup_logging
@@ -107,8 +108,13 @@ class TrinityCore:
         # eigenem, andersartigem Ollama-Aufruf UND eigenem VRAM-Lebenszyklus
         # dürfen lokal direkt sprechen, siehe vision_service.py Moduldoc).
         self.vision = VisionService(settings, self.local)
+        # Langzeit-Ziel "Bild-Generierung" — gleicher Lebenszyklus-
+        # Präzedenzfall wie VisionService (eigener, lokaler Modell-Aufruf,
+        # kein ModelRouter — siehe image_gen_service.py Moduldoc).
+        self.image_gen = ImageGenService(settings, self.local)
         self.orchestrator = Orchestrator(
-            self.router, self.memory, self.windows_agent, self.control_service, self.vision
+            self.router, self.memory, self.windows_agent, self.control_service,
+            self.vision, self.image_gen,
         )
         self.proactive_agent = ProactiveAgent(settings, self.budget_guard, memory_service=self.memory)
 
@@ -547,6 +553,7 @@ class TrinityCore:
             "builder": self.orchestrator.handle_builder,
             "self_dev": self.orchestrator.handle_self_dev,
             "vision": self.orchestrator.handle_vision,
+            "image_gen": self.orchestrator.handle_image_gen,
             "windows": self.orchestrator.handle_windows,
             "email": self.orchestrator.handle_email,
             "briefing": self.orchestrator.handle_briefing,
@@ -566,8 +573,10 @@ class TrinityCore:
                 "chat": text_reply.get("chat", ""),
                 "speech": text_reply.get("speech", ""),
                 "action": text_reply.get("action"),
+                "image": text_reply.get("image"),
+                "stage": text_reply.get("stage"),
             }
-        return {"chat": text_reply, "speech": text_reply, "action": None}
+        return {"chat": text_reply, "speech": text_reply, "action": None, "image": None, "stage": None}
 
     def process_turn(self, text: str, speak: bool = True) -> dict:
         """
@@ -629,6 +638,30 @@ class TrinityCore:
                 # wicklungs-Zyklus auszulösen. Nicht-blockierend, identisch
                 # zum WS-Pfad, siehe trigger_self_dev_cycle().
                 threading.Thread(target=self.trigger_self_dev_cycle, daemon=True).start()
+            if intent == "image_gen" and outcome.get("image") is not None:
+                # Langzeit-Ziel "Bild-Generierung" — eigener Broadcast-Typ
+                # statt das Bild in den Text zu quetschen (app.js rendert
+                # ausschließlich textContent, siehe Sicherheits-Tests für
+                # index.html/shell.html/display.html). Zusätzlich als
+                # `stage`-Inhalt (Bildschirm 2, siehe Ambient Display) —
+                # zeigt sich dort nur, wenn die Display tatsächlich läuft
+                # und im stage-Modus ist, sonst folgenlos.
+                image = outcome["image"]
+                self.broadcast({
+                    "type": "image", "role": "trinity",
+                    "data_url": image.data_url, "prompt": image.prompt,
+                })
+                self.broadcast({
+                    "type": "stage", "action": "show", "kind": "image",
+                    "src": image.path, "title": image.prompt,
+                })
+            if intent == "stage" and outcome.get("stage") is not None:
+                # Langzeit-Ziel Ambient Display, Modus "stage" (siehe
+                # orchestrator.py handle_stage()) — URL/Vault-Notiz statt
+                # eines generierten Bildes (das läuft über den image_gen-Fall
+                # oben). Folgenlos, falls keine Display läuft (kein
+                # verbundener Client hört auf `type:'stage'`).
+                self.broadcast({"type": "stage", **outcome["stage"]})
             completed = self._speak_with_interrupt(speech_reply, speak=speak)
             result = {"reply": chat_reply, "source": "orchestrator", "interrupted": not completed}
         elif self._should_two_stage(text, intent):

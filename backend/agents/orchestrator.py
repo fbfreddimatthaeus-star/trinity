@@ -92,13 +92,29 @@ INTENT_KEYWORDS: dict[str, list[str]] = {
         "schau dir an", "schau dir meinen bildschirm an", "schau dir deinen bildschirm an",
         "was ist auf dem screenshot", "analysier den screenshot", "analysiere den screenshot",
     ],
+    # Langzeit-Ziel "Bild-Generierung" — vor "windows" einsortiert (wie
+    # "vision"/"self_dev" oben), da "erstelle"/"generier" sonst teils mit
+    # generischen windows-Keywords kollidieren könnten.
+    "image_gen": [
+        "generier ein bild", "generiere ein bild", "generier mir ein bild", "generiere mir ein bild",
+        "erstelle ein bild", "erstell ein bild", "erstelle mir ein bild",
+        "mal mir", "male mir", "zeichne mir", "zeichne ein bild",
+    ],
+    # Langzeit-Ziel Ambient Display, Modus "stage" — MUSS vor "windows"
+    # geprüft werden (siehe infos/TRINITY_DISPLAY_SPEC.md §8: "geprüft VOR
+    # windows, sonst greift 'zeig/öffne' als App-Befehl") — "zeig mir X auf
+    # Bildschirm 2" enthält sonst das generische windows-Schlüsselwort
+    # "zeig mir" und würde fälschlich als App-/Fenster-Befehl interpretiert.
+    "stage": [
+        "projiziere", "zeig auf dem bildschirm", "auf den monitor",
+        "bildschirm 2", "auf bildschirm 2", "zweiten bildschirm", "zweiter bildschirm",
+    ],
     "windows": [
         "öffne", "oeffne", "starte", "wechsle zu", "zeig mir", "kopiere",
         "verschiebe", "browser auf", "google auf",
     ],
     "email": ["e-mail", "email", "mails"],
     "briefing": ["briefing", "was steht heute an", "tageszusammenfassung"],
-    "stage": ["projiziere", "zeig auf dem bildschirm", "auf den monitor"],
 }
 
 WINDOWS_ACTIONS = {
@@ -169,15 +185,19 @@ _BUILDER_CLOSE_WORDS = (
 
 
 class Orchestrator:
-    def __init__(self, model_router, memory_service, windows_agent, control_service=None, vision_service=None):
+    def __init__(
+        self, model_router, memory_service, windows_agent, control_service=None,
+        vision_service=None, image_gen_service=None,
+    ):
         self.router = model_router
         self.memory = memory_service
         self.windows_agent = windows_agent
         # Optional (Default None) — nur Tests, die control_service/
-        # vision_service NICHT brauchen, dürfen die Parameter weglassen.
-        # TrinityCore übergibt beide immer (siehe main.py).
+        # vision_service/image_gen_service NICHT brauchen, dürfen die
+        # Parameter weglassen. TrinityCore übergibt alle immer (siehe main.py).
         self.control_service = control_service
         self.vision_service = vision_service
+        self.image_gen_service = image_gen_service
 
     # ------------------------------------------------------------------
     def handle_remember(self, text: str) -> str:
@@ -273,6 +293,49 @@ class Orchestrator:
         if not description:
             return "Ich konnte gerade nichts vom Bildschirm erkennen."
         return description
+
+    # ------------------------------------------------------------------
+    def handle_image_gen(self, text: str) -> dict:
+        """
+        Langzeit-Ziel "Bild-Generierung" (ImageGenService, lokales
+        few-step-Modell). Extrahiert den eigentlichen Bildwunsch aus dem
+        Trigger-Satz (alles nach dem erkannten Schlüsselwort, wie
+        handle_remember()). Läuft SYNCHRON wie handle_vision() —
+        process_turn() läuft ohnehin schon in einem eigenen Thread, ein Bild
+        braucht auf dieser Hardware real mehrere zig Sekunden (siehe
+        STATUS.md), das blockiert nur den aktuellen Turn, nicht den Rest von
+        Trinity.
+
+        Gibt (wie handle_code/handle_builder) ein dict zurück: 'chat'/
+        'speech' wie üblich, plus 'image' (ImageGenResult oder None) —
+        TrinityCore._handle_orchestrated_intent() reicht das durch,
+        process_turn() broadcastet daraus bei Erfolg `type:'image'`.
+
+        Kein Absturz, wenn image_gen_service fehlt oder
+        `image_gen.enabled=false` ist (Regel 4/9/10) — klare Ansage statt
+        stillem Nichtstun."""
+        if self.image_gen_service is None or not self.image_gen_service.enabled:
+            msg = "Bild-Generierung ist auf dieser Instanz nicht eingerichtet (image_gen.enabled)."
+            return {"chat": msg, "speech": msg, "image": None}
+
+        prompt = text
+        for kw in INTENT_KEYWORDS["image_gen"]:
+            idx = text.lower().find(kw)
+            if idx != -1:
+                prompt = text[idx + len(kw):].strip(" ,:.")
+                break
+        if not prompt:
+            prompt = text
+
+        result = self.image_gen_service.generate(prompt)
+        if result is None:
+            msg = "Das Bild konnte ich gerade nicht erzeugen."
+            return {"chat": msg, "speech": msg, "image": None}
+        return {
+            "chat": f'Bild erzeugt: "{result.prompt}"',
+            "speech": "Ich hab dir ein Bild erstellt — schau ins Chat-Fenster.",
+            "image": result,
+        }
 
     # ------------------------------------------------------------------
     def handle_windows(self, text: str) -> str:
@@ -384,5 +447,99 @@ class Orchestrator:
             logger.warning("Wochenbericht für Briefing-Stub fehlgeschlagen: %s", exc)
             return stub
 
-    def handle_stage(self, text: str) -> str:  # noqa: ARG002
-        return "Projektion auf einen zweiten Bildschirm gibt es in dieser Version noch nicht."
+    _STAGE_PARSE_PROMPT = (
+        "Du bist ein Befehls-Parser für eine Projektion auf einen zweiten "
+        "Bildschirm (\"Bildschirm 2\"/\"Ambient Display\"). Analysiere den "
+        "folgenden Nutzer-Befehl und gib AUSSCHLIESSLICH ein einzeiliges "
+        "JSON-Objekt zurück (keine Erklärung, kein Markdown, keine "
+        "Code-Fences) mit den Feldern 'action', 'kind', 'src', 'title'. "
+        "'action' ist 'show' oder 'clear' (z.B. bei \"räum Bildschirm 2 auf\", "
+        "\"mach den Bildschirm leer\"). 'kind' (nur bei action='show') ist "
+        "'url', 'note' oder 'unknown'. 'src' ist bei 'url' die vollständige "
+        "URL (ergänze https:// falls nötig), bei 'note' der Name/Pfad einer "
+        "Vault-Notiz. 'title' ist eine kurze Beschreibung. Beispiel: "
+        "'zeig mir wikipedia.org auf bildschirm 2' -> "
+        "{\"action\":\"show\",\"kind\":\"url\",\"src\":\"https://wikipedia.org\","
+        "\"title\":\"Wikipedia\"}. Passt nichts, gib "
+        "{\"action\":\"show\",\"kind\":\"unknown\"} zurück."
+    )
+
+    def handle_stage(self, text: str) -> dict:
+        """
+        Langzeit-Ziel Ambient Display, Modus "stage" (CLAUDE.md: "Inhalte
+        auf Bildschirm 2 via WS-Typ stage: Bilder, URLs, Videos,
+        Vault-Notes"). Bild-Projektion läuft NICHT über diesen Intent,
+        sondern automatisch als Nebeneffekt von handle_image_gen() (ein
+        generiertes Bild geht direkt als stage-Broadcast raus, siehe
+        TrinityCore.process_turn()) — hier geht es um explizit vom Nutzer
+        benannte URLs/Vault-Notizen. Gleicher LLM-JSON-Parse wie
+        handle_windows() (natürliche Sprache ist zu variabel für feste
+        Keywords), Ergebnis geht als 'stage'-Feld durch
+        _handle_orchestrated_intent() an TrinityCore, die daraus den
+        `type:'stage'`-Broadcast baut (Orchestrator kennt kein Electron/
+        WebSocket, siehe Moduldocstring).
+
+        Kein Absturz bei irgendeinem Fehlschlag (Regel 4/10) — klare Ansage
+        statt stillem Nichtstun oder Exception."""
+        result = self.router.ask(self._STAGE_PARSE_PROMPT, [{"role": "user", "content": text}], task_type="code")
+        raw = result["text"].strip()
+        fence_match = _JSON_FENCE_RE.search(raw)
+        if fence_match:
+            raw = fence_match.group(1).strip()
+
+        try:
+            parsed = json.loads(raw)
+            action = parsed.get("action", "unknown")
+        except (json.JSONDecodeError, AttributeError) as exc:
+            logger.warning("Stage-Befehl konnte nicht geparst werden (%s): %r", exc, raw)
+            return {"chat": "Das habe ich nicht verstanden.", "speech": "Das habe ich nicht verstanden.", "stage": None}
+
+        if action == "clear":
+            return {
+                "chat": "Bildschirm 2 wird geleert.", "speech": "Bildschirm 2 ist jetzt leer.",
+                "stage": {"action": "clear"},
+            }
+
+        kind = parsed.get("kind", "unknown")
+        src = (parsed.get("src") or "").strip()
+        title = (parsed.get("title") or src or "").strip()
+
+        if kind == "url" and src:
+            return {
+                "chat": f"Zeige {src} auf Bildschirm 2.", "speech": "Zeig ich dir auf dem zweiten Bildschirm.",
+                "stage": {"action": "show", "kind": "url", "src": src, "title": title},
+            }
+        if kind == "note" and src:
+            note_text = self._read_vault_note(src)
+            if note_text is None:
+                msg = f'Die Notiz "{src}" finde ich im Vault nicht.'
+                return {"chat": msg, "speech": msg, "stage": None}
+            return {
+                "chat": f"Zeige die Notiz \"{title}\" auf Bildschirm 2.",
+                "speech": "Zeig ich dir auf dem zweiten Bildschirm.",
+                "stage": {"action": "show", "kind": "note", "text": note_text, "title": title},
+            }
+
+        msg = "Das kann ich noch nicht auf Bildschirm 2 zeigen — sag mir eine URL oder eine Vault-Notiz."
+        return {"chat": msg, "speech": msg, "stage": None}
+
+    def _read_vault_note(self, name: str, max_chars: int = 4000) -> str | None:
+        """Sucht `name` (Pfad relativ zum Vault ODER bloßer Dateiname) im
+        Obsidian-Vault. `None` wenn kein Vault konfiguriert ist oder nichts
+        gefunden wurde (Regel 4/10) — nie eine Exception."""
+        vault_path = getattr(self.memory, "vault_path", None)
+        if vault_path is None:
+            return None
+        try:
+            candidate = vault_path / name
+            if not candidate.is_file():
+                candidate = vault_path / f"{name}.md"
+            if not candidate.is_file():
+                matches = list(vault_path.rglob(f"{name}.md")) or list(vault_path.rglob(f"*{name}*.md"))
+                candidate = matches[0] if matches else None
+            if candidate is None or not candidate.is_file():
+                return None
+            return candidate.read_text(encoding="utf-8", errors="replace")[:max_chars]
+        except Exception as exc:  # noqa: BLE001 — Regel 4: nie crashen
+            logger.warning("Vault-Notiz '%s' konnte nicht gelesen werden: %s", name, exc)
+            return None

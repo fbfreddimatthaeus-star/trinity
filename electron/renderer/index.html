@@ -10,7 +10,7 @@
      (siehe deren CSP-Kommentare), nur mit einer bewusst benannten, engen
      Ausnahme statt default-src 'none'. Jede Version einzeln gepinnt, kein
      "@latest". -->
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://cdn.jsdelivr.net; style-src 'self' 'unsafe-inline'; connect-src ws://localhost:8765;" />
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://cdn.jsdelivr.net; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src ws://localhost:8765;" />
 <title>Trinity</title>
 <style>
   * { box-sizing: border-box; margin: 0; padding: 0; }
@@ -137,6 +137,9 @@
     border: 1px solid rgba(255, 255, 255, 0.12);
     color: #f5fdff;
   }
+  /* Langzeit-Ziel "Bild-Generierung" — generiertes Bild in der Chat-Bubble */
+  .img-caption { font-size: 11px; opacity: 0.7; margin-bottom: 6px; }
+  .generated-image { display: block; max-width: 100%; border-radius: 6px; }
 
   /* Texteingabe — Alternative zur Sprache, wird genau wie Gesprochenes
      verarbeitet (WS type:'text', siehe backend/main.py handle_ws_message) */

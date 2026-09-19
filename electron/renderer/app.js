@@ -64,6 +64,34 @@
     // statt eine neue Bubble ohne Vorgeschichte anzulegen.
   }
 
+  // Langzeit-Ziel "Bild-Generierung" — eigener Broadcast-Typ `image` statt
+  // den Data-URL-String in den Text zu quetschen (siehe backend/main.py
+  // process_turn()). Bild-Element per createElement + Attribut-Zuweisung
+  // (nie innerHTML mit dynamischem Inhalt, gleiche Disziplin wie
+  // appendMessage/renderQuickAccess in shell.js). `src` wird vor dem
+  // Zuweisen validiert (nur `data:image/...;base64,` erlaubt) — Regel:
+  // Backend-Daten sind kein Angreifer-Modell hier, aber defensiv trotzdem
+  // kein roher, ungeprüfter String in ein Attribut.
+  function appendImageMessage(dataUrl, prompt) {
+    const wrap = document.createElement("div");
+    wrap.className = "msg trinity";
+    if (prompt) {
+      const caption = document.createElement("div");
+      caption.className = "img-caption";
+      caption.textContent = prompt;
+      wrap.appendChild(caption);
+    }
+    if (typeof dataUrl === "string" && /^data:image\/(png|jpeg|webp);base64,/.test(dataUrl)) {
+      const img = document.createElement("img");
+      img.className = "generated-image";
+      img.src = dataUrl;
+      img.alt = prompt || "Generiertes Bild";
+      wrap.appendChild(img);
+    }
+    transcript.appendChild(wrap);
+    transcript.scrollTop = transcript.scrollHeight;
+  }
+
   function handleMessage(data) {
     if (data.role === "trinity" && data.stream_id && activeStreams.has(data.stream_id)) {
       const el = activeStreams.get(data.stream_id);
@@ -165,6 +193,8 @@
         closeBuilderMode();
       } else if (data.type === "graph_state") {
         window.TrinityBuilder?.handleGraphState(data);
+      } else if (data.type === "image") {
+        appendImageMessage(data.data_url, data.prompt);
       }
     };
   }

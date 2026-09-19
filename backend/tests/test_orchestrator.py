@@ -36,10 +36,17 @@ def isolated_token_log(tmp_path, monkeypatch):
         ("Was steht heute an?", "briefing"),
         ("Hast du neue E-Mails?", "email"),
         ("Projiziere das Bild auf den zweiten Bildschirm.", "stage"),
+        # Kollisions-Check (siehe INTENT_KEYWORDS-Kommentar): "zeig mir" ist
+        # auch ein windows-Schlüsselwort — stage muss trotzdem gewinnen.
+        ("Zeig mir wikipedia.org auf Bildschirm 2.", "stage"),
+        ("Räum Bildschirm 2 auf.", "stage"),
         ("Trinity, schau dir meinen Bildschirm an.", "vision"),
         ("Was siehst du gerade?", "vision"),
         ("Beschreib das Bild.", "vision"),
         ("Was ist auf dem Screenshot zu sehen?", "vision"),
+        ("Generier mir ein Bild von einem Fuchs im Wald.", "image_gen"),
+        ("Erstelle ein Bild von einer Berglandschaft.", "image_gen"),
+        ("Mal mir eine Katze.", "image_gen"),
         ("Wie ist das Wetter heute?", "chat"),
         ("Was ist die Hauptstadt von Frankreich?", "chat"),
     ],
@@ -146,6 +153,43 @@ def test_handle_vision_no_description_returns_clear_fallback():
     assert "nichts" in reply
 
 
+def test_handle_image_gen_without_service_configured_returns_clear_message():
+    """Regel 4/9/10: kein image_gen_service übergeben (Standard bei
+    Orchestrator(...) ohne den Parameter) darf nicht crashen."""
+    orch = Orchestrator(MagicMock(), MagicMock(), MagicMock())
+    reply = orch.handle_image_gen("Mal mir eine Katze.")
+    assert "nicht eingerichtet" in reply["chat"]
+    assert reply["image"] is None
+
+
+def test_handle_image_gen_disabled_returns_clear_message():
+    image_gen = MagicMock(enabled=False)
+    orch = Orchestrator(MagicMock(), MagicMock(), MagicMock(), image_gen_service=image_gen)
+    reply = orch.handle_image_gen("Mal mir eine Katze.")
+    assert "nicht eingerichtet" in reply["chat"]
+    image_gen.generate.assert_not_called()
+
+
+def test_handle_image_gen_extracts_prompt_after_keyword_and_returns_image():
+    fake_result = MagicMock(path="outputs/images/x.png", data_url="data:image/png;base64,abc", prompt="eine Katze")
+    image_gen = MagicMock(enabled=True)
+    image_gen.generate.return_value = fake_result
+    orch = Orchestrator(MagicMock(), MagicMock(), MagicMock(), image_gen_service=image_gen)
+    reply = orch.handle_image_gen("Mal mir eine Katze.")
+    image_gen.generate.assert_called_once_with("eine Katze")
+    assert reply["image"] is fake_result
+    assert "Chat-Fenster" in reply["speech"]
+
+
+def test_handle_image_gen_failure_returns_clear_message_without_crash():
+    image_gen = MagicMock(enabled=True)
+    image_gen.generate.return_value = None
+    orch = Orchestrator(MagicMock(), MagicMock(), MagicMock(), image_gen_service=image_gen)
+    reply = orch.handle_image_gen("Mal mir eine Katze.")
+    assert reply["image"] is None
+    assert "nicht" in reply["chat"].lower()
+
+
 def test_handle_builder_returns_open_action_by_default():
     orch = Orchestrator(MagicMock(), MagicMock(), MagicMock())
     result = orch.handle_builder("Öffne den Builder.")
@@ -234,7 +278,67 @@ def test_stub_handlers_never_crash_and_mention_missing_setup():
     orch = Orchestrator(MagicMock(), MagicMock(), MagicMock())
     assert "Gmail" in orch.handle_email("Hast du Mails?")
     assert "Briefing" in orch.handle_briefing("Was steht an?")
-    assert "Bildschirm" in orch.handle_stage("Projiziere das.")
+
+
+# ----------------------------------------------------------------------
+# handle_stage() — Langzeit-Ziel Ambient Display, Modus "stage" (LLM-JSON-
+# Parse wie handle_windows(), siehe orchestrator.py Docstring)
+# ----------------------------------------------------------------------
+def test_handle_stage_url_returns_show_action():
+    router = MagicMock()
+    router.ask.return_value = {
+        "text": '{"action": "show", "kind": "url", "src": "https://wikipedia.org", "title": "Wikipedia"}'
+    }
+    orch = Orchestrator(router, MagicMock(), MagicMock())
+    reply = orch.handle_stage("Zeig mir wikipedia.org auf Bildschirm 2.")
+    assert reply["stage"] == {
+        "action": "show", "kind": "url", "src": "https://wikipedia.org", "title": "Wikipedia",
+    }
+    assert "Bildschirm" in reply["chat"]
+
+
+def test_handle_stage_clear_action():
+    router = MagicMock()
+    router.ask.return_value = {"text": '{"action": "clear"}'}
+    orch = Orchestrator(router, MagicMock(), MagicMock())
+    reply = orch.handle_stage("Räum Bildschirm 2 auf.")
+    assert reply["stage"] == {"action": "clear"}
+
+
+def test_handle_stage_note_reads_from_vault(tmp_path):
+    (tmp_path / "idee.md").write_text("Eine tolle Idee.", encoding="utf-8")
+    router = MagicMock()
+    router.ask.return_value = {
+        "text": '{"action": "show", "kind": "note", "src": "idee", "title": "Idee"}'
+    }
+    memory = MagicMock()
+    memory.vault_path = tmp_path
+    orch = Orchestrator(router, memory, MagicMock())
+    reply = orch.handle_stage("Zeig mir die Notiz idee auf Bildschirm 2.")
+    assert reply["stage"]["kind"] == "note"
+    assert "tolle Idee" in reply["stage"]["text"]
+
+
+def test_handle_stage_note_not_found_reports_cleanly(tmp_path):
+    router = MagicMock()
+    router.ask.return_value = {
+        "text": '{"action": "show", "kind": "note", "src": "nichtvorhanden", "title": "?"}'
+    }
+    memory = MagicMock()
+    memory.vault_path = tmp_path
+    orch = Orchestrator(router, memory, MagicMock())
+    reply = orch.handle_stage("Zeig mir die Notiz nichtvorhanden auf Bildschirm 2.")
+    assert reply["stage"] is None
+    assert "nicht" in reply["chat"].lower()
+
+
+def test_handle_stage_unparsable_response_does_not_crash():
+    router = MagicMock()
+    router.ask.return_value = {"text": "das ist kein JSON"}
+    orch = Orchestrator(router, MagicMock(), MagicMock())
+    reply = orch.handle_stage("Irgendwas Wirres.")
+    assert reply["stage"] is None
+    assert reply["chat"]
 
 
 # ----------------------------------------------------------------------

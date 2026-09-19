@@ -25,27 +25,34 @@ function loadSettings() {
   }
 }
 
-// Gleiche Summierlogik wie backend/services/token_log.py::today_cost_usd() —
-// bewusst dupliziert statt über IPC/HTTP an Python angebunden, damit die
-// Display auch ohne laufendes Backend ihren Kosten-Block anzeigen kann.
-// Regel 10: fehlende/kaputte Datei -> 0, nie ein Absturz.
-function readCostToday() {
+// Gleiche Summierlogik wie backend/services/token_log.py::today_cost_usd()/
+// weekly_report() ("source"=="claude" -> Eskalation) — bewusst dupliziert
+// statt über IPC/HTTP an Python angebunden, damit die Display auch ohne
+// laufendes Backend ihren Kosten-/Job-Block anzeigen kann. Regel 10:
+// fehlende/kaputte Datei -> Nullwerte, nie ein Absturz.
+function readStatsToday() {
   const tokensPath = path.join(__dirname, "..", "logs", "tokens.json");
+  const result = { costToday: 0, escalationsToday: 0 };
   try {
-    if (!fs.existsSync(tokensPath)) return 0;
+    if (!fs.existsSync(tokensPath)) return result;
     const data = JSON.parse(fs.readFileSync(tokensPath, "utf-8"));
-    if (!Array.isArray(data)) return 0;
+    if (!Array.isArray(data)) return result;
     const today = new Date().toISOString().slice(0, 10); // UTC YYYY-MM-DD, wie Python date.isoformat()
-    const total = data.reduce((sum, entry) => {
-      if (!entry || typeof entry !== "object") return sum;
+    let cost = 0;
+    let escalations = 0;
+    for (const entry of data) {
+      if (!entry || typeof entry !== "object") continue;
       const ts = String(entry.timestamp || "");
-      if (!ts.startsWith(today)) return sum;
-      return sum + (Number(entry.cost_usd) || 0);
-    }, 0);
-    return Math.round(total * 1e6) / 1e6;
+      if (!ts.startsWith(today)) continue;
+      cost += Number(entry.cost_usd) || 0;
+      if (entry.source === "claude") escalations += 1;
+    }
+    result.costToday = Math.round(cost * 1e6) / 1e6;
+    result.escalationsToday = escalations;
+    return result;
   } catch (err) {
-    console.warn("TrinityOS Display: Kosten-Log konnte nicht gelesen werden:", err);
-    return 0;
+    console.warn("TrinityOS Display: Kosten-/Statistik-Log konnte nicht gelesen werden:", err);
+    return result;
   }
 }
 
@@ -90,7 +97,7 @@ function createDisplayWindow(settings) {
   });
 }
 
-ipcMain.handle("display-cost-today", () => readCostToday());
+ipcMain.handle("display-stats", () => readStatsToday());
 
 // Sicherheitsanforderung "manuelles Schließen" (nur für diese Display, siehe
 // Vorgabe "sauber beenden via Strg+C"): Electron beendet ein always-on-top,

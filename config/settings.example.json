@@ -88,6 +88,14 @@
     "enabled": true,
     "model": "llava:13b"
   },
+  "image_gen": {
+    "enabled": false,
+    "model": "stabilityai/sd-turbo",
+    "steps": 2,
+    "size": 512,
+    "device": "cpu",
+    "output_dir": "outputs/images"
+  },
   "proactive": {
     "enabled": true
   },
