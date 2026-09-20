@@ -48,6 +48,8 @@ import json
 import logging
 import re
 
+from pydantic import BaseModel, ValidationError, field_validator, model_validator
+
 logger = logging.getLogger("trinity.orchestrator")
 
 INTENT_KEYWORDS: dict[str, list[str]] = {
@@ -168,6 +170,46 @@ def classify_task_type(text: str) -> str:
     return "default"
 
 _JSON_FENCE_RE = re.compile(r"```(?:json)?\s*(.*?)```", re.DOTALL)
+
+
+class StageCommand(BaseModel):
+    """Jev-Prinzip, erster Schritt (Zieldatei "Technische Langzeit-Ziele" —
+    "strukturierte Entscheidung mit Wahrscheinlichkeiten in maschinenlesbaren
+    Formaten" statt freier Text/Dicts für interne Agent-Kommunikation).
+    Ersetzt hier bewusst NUR das rohe `dict` aus dem `handle_stage()`-LLM-
+    JSON-Parse — ein kleiner, in sich abgeschlossener erster Schritt, nicht
+    "alle interne Kommunikation" (die volle Zieldatei-Vision bräuchte einen
+    eigenen, größeren Auftrag).
+
+    Unbekannte/fehlerhafte Werte fallen sauber auf "unknown" zurück (Regel 4)
+    statt eine ValidationError zu werfen oder ein falsch geformtes dict
+    durchzureichen — `handle_stage()` behandelt "unknown" ohnehin bereits als
+    regulären Fallback-Fall."""
+
+    action: str = "unknown"
+    kind: str = "unknown"
+    src: str = ""
+    title: str = ""
+
+    @model_validator(mode="before")
+    @classmethod
+    def _null_to_empty(cls, data):
+        # Das LLM liefert gelegentlich JSON-null statt eines fehlenden Felds
+        # (z.B. "src": null bei action="clear") — ohne diese Normalisierung
+        # würde die str-Typprüfung unten das als ValidationError werten.
+        if not isinstance(data, dict):
+            return data
+        return {k: ("" if v is None else v) for k, v in data.items()}
+
+    @field_validator("action")
+    @classmethod
+    def _known_action(cls, v: str) -> str:
+        return v if v in ("show", "clear") else "unknown"
+
+    @field_validator("kind")
+    @classmethod
+    def _known_kind(cls, v: str) -> str:
+        return v if v in ("url", "note") else "unknown"
 
 
 def classify_intent(text: str) -> str:
@@ -488,28 +530,26 @@ class Orchestrator:
             raw = fence_match.group(1).strip()
 
         try:
-            parsed = json.loads(raw)
-            action = parsed.get("action", "unknown")
-        except (json.JSONDecodeError, AttributeError) as exc:
+            command = StageCommand.model_validate(json.loads(raw))
+        except (json.JSONDecodeError, AttributeError, ValidationError) as exc:
             logger.warning("Stage-Befehl konnte nicht geparst werden (%s): %r", exc, raw)
             return {"chat": "Das habe ich nicht verstanden.", "speech": "Das habe ich nicht verstanden.", "stage": None}
 
-        if action == "clear":
+        if command.action == "clear":
             return {
                 "chat": "Bildschirm 2 wird geleert.", "speech": "Bildschirm 2 ist jetzt leer.",
                 "stage": {"action": "clear"},
             }
 
-        kind = parsed.get("kind", "unknown")
-        src = (parsed.get("src") or "").strip()
-        title = (parsed.get("title") or src or "").strip()
+        src = command.src.strip()
+        title = (command.title or src).strip()
 
-        if kind == "url" and src:
+        if command.kind == "url" and src:
             return {
                 "chat": f"Zeige {src} auf Bildschirm 2.", "speech": "Zeig ich dir auf dem zweiten Bildschirm.",
                 "stage": {"action": "show", "kind": "url", "src": src, "title": title},
             }
-        if kind == "note" and src:
+        if command.kind == "note" and src:
             note_text = self._read_vault_note(src)
             if note_text is None:
                 msg = f'Die Notiz "{src}" finde ich im Vault nicht.'

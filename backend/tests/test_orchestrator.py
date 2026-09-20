@@ -6,7 +6,7 @@ from unittest.mock import MagicMock
 
 import pytest
 
-from backend.agents.orchestrator import Orchestrator, classify_intent, classify_task_type
+from backend.agents.orchestrator import Orchestrator, StageCommand, classify_intent, classify_task_type
 from backend.services import token_log
 
 
@@ -339,6 +339,48 @@ def test_handle_stage_unparsable_response_does_not_crash():
     reply = orch.handle_stage("Irgendwas Wirres.")
     assert reply["stage"] is None
     assert reply["chat"]
+
+
+def test_handle_stage_json_but_not_an_object_does_not_crash():
+    """Gültiges JSON, aber keine Objekt-Form (z.B. eine blanke Liste) —
+    StageCommand.model_validate() muss das als ValidationError behandeln,
+    nicht crashen (real ein Risiko vor dem Pydantic-Umbau: .get() auf einer
+    Liste wäre eine AttributeError gewesen, aber ein anderer, weniger klarer
+    Fehlerpfad als der einheitliche ValidationError-Fang jetzt)."""
+    router = MagicMock()
+    router.ask.return_value = {"text": '["show", "url"]'}
+    orch = Orchestrator(router, MagicMock(), MagicMock())
+    reply = orch.handle_stage("Irgendwas Wirres.")
+    assert reply["stage"] is None
+    assert reply["chat"]
+
+
+# ----------------------------------------------------------------------
+# StageCommand — Jev-Prinzip, erster Schritt: strukturierte, validierte
+# Entscheidung statt rohem dict aus dem LLM-JSON-Parse.
+# ----------------------------------------------------------------------
+def test_stage_command_unknown_action_falls_back_to_unknown():
+    cmd = StageCommand.model_validate({"action": "delete_everything", "kind": "url"})
+    assert cmd.action == "unknown"
+
+
+def test_stage_command_unknown_kind_falls_back_to_unknown():
+    cmd = StageCommand.model_validate({"action": "show", "kind": "video"})
+    assert cmd.kind == "unknown"
+
+
+def test_stage_command_null_fields_normalized_to_empty_string():
+    cmd = StageCommand.model_validate({"action": "clear", "src": None, "title": None})
+    assert cmd.src == ""
+    assert cmd.title == ""
+
+
+def test_stage_command_missing_fields_use_defaults():
+    cmd = StageCommand.model_validate({})
+    assert cmd.action == "unknown"
+    assert cmd.kind == "unknown"
+    assert cmd.src == ""
+    assert cmd.title == ""
 
 
 # ----------------------------------------------------------------------
