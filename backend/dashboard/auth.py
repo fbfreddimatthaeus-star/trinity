@@ -221,7 +221,11 @@ def _expected_origins(settings: dict[str, Any], port: int) -> list[str]:
 
 def build_registration_options(settings: dict[str, Any]) -> str:
     from webauthn import generate_registration_options, options_to_json
-    from webauthn.helpers.structs import AuthenticatorSelectionCriteria, UserVerificationRequirement
+    from webauthn.helpers.structs import (
+        AuthenticatorAttachment,
+        AuthenticatorSelectionCriteria,
+        UserVerificationRequirement,
+    )
 
     global _pending_registration_challenge
     options = generate_registration_options(
@@ -231,6 +235,14 @@ def build_registration_options(settings: dict[str, Any]) -> str:
         user_display_name="Trinity-Besitzer",
         authenticator_selection=AuthenticatorSelectionCriteria(
             user_verification=UserVerificationRequirement.REQUIRED,
+            # Real beobachtet (2026-09-20, echtes Android-Handy): ohne
+            # authenticator_attachment darf der Browser laut WebAuthn-Spec
+            # zwischen platform (Fingerabdruck) und cross-platform (Sicherheits-
+            # schlüssel/QR-Code-Hybrid-Flow) waehlen — Chrome auf Android zeigte
+            # dabei einen Passkey-Dialog ohne je den Fingerabdrucksensor
+            # anzusprechen, waehrend ein anderer Chromium-Browser (Comet)
+            # weiterkam. PLATFORM erzwingt den eingebauten Sensor direkt.
+            authenticator_attachment=AuthenticatorAttachment.PLATFORM,
         ),
     )
     _pending_registration_challenge = options.challenge

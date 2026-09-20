@@ -177,6 +177,19 @@ def test_build_registration_options_produces_valid_json_with_challenge():
     assert auth._pending_registration_challenge is not None
 
 
+def test_build_registration_options_forces_platform_authenticator():
+    """Real beobachtet (2026-09-20, echtes Android-Handy): ohne explizites
+    authenticatorAttachment=platform bot Chrome für Android einen Passkey-
+    Dialog an, der nie den Fingerabdrucksensor ansprach (Nutzer kam nicht
+    zum Fingerabdruck) — ein anderer Chromium-Browser kam weiter. platform
+    erzwingt den eingebauten Sensor statt eines Cross-Device/QR-Flows."""
+    import json
+
+    raw = auth.build_registration_options(_settings())
+    data = json.loads(raw)
+    assert data["authenticatorSelection"]["authenticatorAttachment"] == "platform"
+
+
 def test_verify_registration_without_prior_options_call_fails():
     ok, msg = auth.verify_registration(_settings(), {"id": "x"}, 8080)
     assert ok is False
