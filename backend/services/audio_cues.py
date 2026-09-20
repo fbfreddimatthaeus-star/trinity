@@ -24,3 +24,10 @@ def play_cue(name: str) -> None:
         winsound.PlaySound(str(path), winsound.SND_ASYNC | winsound.SND_FILENAME)
     except Exception as exc:  # noqa: BLE001
         logger.debug("Signalton '%s' konnte nicht abgespielt werden: %s", name, exc)
+
+
+def available_cues() -> list[str]:
+    """Gibt die Namen aller vorhandenen Töne in TONES_DIR als sortierte Liste zurück."""
+    if not TONES_DIR.exists():
+        return []
+    return sorted([file.stem for file in TONES_DIR.glob("*.wav")])
