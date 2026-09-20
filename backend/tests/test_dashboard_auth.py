@@ -134,6 +134,22 @@ def test_invalid_or_missing_session_rejected():
     assert auth.is_valid_session("does-not-exist") is False
 
 
+def test_invalidate_session_logs_out():
+    """Real beobachtet (2026-09-20): ohne Logout blieb eine Session bis zu
+    12h gültig, ein Nutzer kam nie wieder zum Sperrbildschirm zurück."""
+    token = auth.create_session()
+    assert auth.is_valid_session(token) is True
+
+    auth.invalidate_session(token)
+
+    assert auth.is_valid_session(token) is False
+
+
+def test_invalidate_session_unknown_or_none_token_is_noop():
+    auth.invalidate_session(None)  # darf nicht crashen (Regel 4)
+    auth.invalidate_session("does-not-exist")
+
+
 def test_expired_session_is_rejected(monkeypatch):
     token = auth.create_session()
     monkeypatch.setattr(auth.time, "time", lambda: 999_999_999_999.0)  # weit in der Zukunft

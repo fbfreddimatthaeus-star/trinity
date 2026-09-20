@@ -54,6 +54,18 @@
   }
   #conn.connected { color: #7fd6a8; border-color: rgba(127, 214, 168, 0.4); }
   #conn.disconnected { color: #ff4d4d; border-color: rgba(255, 77, 77, 0.4); }
+  .header-btn {
+    font-family: inherit;
+    font-size: 11px;
+    letter-spacing: 0.5px;
+    padding: 4px 10px;
+    border-radius: 20px;
+    border: 1px solid rgba(0, 212, 255, 0.35);
+    background: transparent;
+    color: #00d4ff;
+    cursor: pointer;
+  }
+  .header-btn:hover { background: rgba(0, 212, 255, 0.15); }
 
   .card {
     background: rgba(255, 255, 255, 0.03);
@@ -246,7 +258,11 @@
 <body>
   <header>
     <h1>Trinity</h1>
-    <div id="conn" class="disconnected">VERBINDE…</div>
+    <div style="display: flex; align-items: center; gap: 8px;">
+      <button id="add-fingerprint-btn" class="header-btn" type="button" hidden>Fingerabdruck hinzufügen</button>
+      <button id="logout-btn" class="header-btn" type="button" hidden>Abmelden</button>
+      <div id="conn" class="disconnected">VERBINDE…</div>
+    </div>
   </header>
 
   <div id="grid">

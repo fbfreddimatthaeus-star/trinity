@@ -57,6 +57,8 @@
   const webauthnUnavailableHint = document.getElementById("webauthn-unavailable-hint");
   const pinSetupForm = document.getElementById("pin-setup-form");
   const pinLoginForm = document.getElementById("pin-login-form");
+  const logoutBtn = document.getElementById("logout-btn");
+  const addFingerprintBtn = document.getElementById("add-fingerprint-btn");
 
   function showLock(configured) {
     lockOverlay.hidden = false;
@@ -71,6 +73,23 @@
     lockMessage.textContent = "";
   }
 
+  // Real beobachtet (2026-09-20): sobald irgendein Faktor (z.B. PIN)
+  // eingerichtet ist, zeigte #lock-setup (mit dem einzigen "Gerät
+  // registrieren"-Button) sich nie wieder — ein bereits angemeldeter
+  // Nutzer hatte dadurch keine Möglichkeit, nachträglich noch einen
+  // Fingerabdruck zu registrieren oder sich abzumelden, um PIN/Fingerabdruck
+  // erneut zu testen. Server-seitig war das schon immer erlaubt
+  // (can_modify_auth_setup() lässt jeden mit gültiger Session durch, siehe
+  // auth.py) — es fehlten nur die Bedienelemente dafür. Diese zwei Buttons
+  // im Header schließen die Lücke, ohne die Erstinstallation zu verändern.
+  function updateAuthControls(status) {
+    const loggedIn = Boolean(authToken);
+    const enabled = Boolean(status && status.enabled);
+    logoutBtn.hidden = !(enabled && loggedIn);
+    const hasWebauthn = Boolean(status && Array.isArray(status.methods) && status.methods.includes("webauthn"));
+    addFingerprintBtn.hidden = !(enabled && loggedIn && webauthnAvailable && !hasWebauthn);
+  }
+
   async function checkAuth() {
     let status;
     try {
@@ -78,10 +97,21 @@
     } catch (err) {
       return; // Regel 4: kein Absturz — /api/chat räumt bei 401 selbst auf
     }
+    updateAuthControls(status);
     if (!status.enabled) { hideLock(); return; }
     if (authToken) { hideLock(); return; } // optimistisch; ein 401 später zeigt das Overlay erneut
     showLock(status.configured);
   }
+
+  async function logout() {
+    try {
+      await fetch("/api/auth/logout", { method: "POST", headers: authHeaders() });
+    } catch (err) { /* Regel 4 — Session ist clientseitig ohnehin gleich weg */ }
+    clearToken();
+    checkAuth();
+  }
+  logoutBtn.addEventListener("click", logout);
+  addFingerprintBtn.addEventListener("click", webauthnRegister);
 
   // Moderne Browser bieten PublicKeyCredential.parseCreationOptionsFromJSON/
   // parseRequestOptionsFromJSON + credential.toJSON() nativ an (live geprüft,
@@ -98,7 +128,7 @@
         headers: { "Content-Type": "application/json", ...authHeaders() },
         body: JSON.stringify(credential.toJSON()),
       }).then((r) => r.json());
-      if (verifyResp.ok) { saveToken(verifyResp.token); hideLock(); }
+      if (verifyResp.ok) { saveToken(verifyResp.token); await checkAuth(); }
       else lockMessage.textContent = verifyResp.message || "Registrierung fehlgeschlagen.";
     } catch (err) {
       lockMessage.textContent = "Registrierung fehlgeschlagen oder abgebrochen.";
@@ -116,7 +146,7 @@
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(credential.toJSON()),
       }).then((r) => r.json());
-      if (verifyResp.ok) { saveToken(verifyResp.token); hideLock(); }
+      if (verifyResp.ok) { saveToken(verifyResp.token); await checkAuth(); }
       else lockMessage.textContent = verifyResp.message || "Login fehlgeschlagen.";
     } catch (err) {
       lockMessage.textContent = "Login fehlgeschlagen oder abgebrochen.";
@@ -134,7 +164,7 @@
       headers: { "Content-Type": "application/json", ...authHeaders() },
       body: JSON.stringify({ pin }),
     }).then((r) => r.json()).catch(() => ({ ok: false, message: "Verbindung fehlgeschlagen." }));
-    if (resp.ok) { saveToken(resp.token); hideLock(); }
+    if (resp.ok) { saveToken(resp.token); await checkAuth(); }
     else lockMessage.textContent = resp.message || "Fehlgeschlagen.";
   });
 
@@ -146,7 +176,7 @@
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ pin }),
     }).then((r) => r.json()).catch(() => ({ ok: false, message: "Verbindung fehlgeschlagen." }));
-    if (resp.ok) { saveToken(resp.token); hideLock(); }
+    if (resp.ok) { saveToken(resp.token); await checkAuth(); }
     else lockMessage.textContent = resp.message || "Falscher PIN.";
   });
 

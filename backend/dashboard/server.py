@@ -195,6 +195,15 @@ def create_app(core, port: int = 8080) -> FastAPI:
             "methods": auth.available_methods(core.settings),
         }
 
+    @app.post("/api/auth/logout")
+    async def auth_logout(request: Request):
+        """Gegenstück zu create_session() — ohne das blieb eine Session bis
+        zu 12h gültig, ein Nutzer konnte PIN/Fingerabdruck nie erneut testen
+        (real beobachtet, 2026-09-20). Kein Auth-Gate nötig: Abmelden ist nie
+        gefährlich, ein fehlender/ungültiger Token ist ein No-Op (Regel 4)."""
+        auth.invalidate_session(_bearer_token(request))
+        return {"ok": True}
+
     @app.post("/api/auth/pin/set")
     async def auth_pin_set(payload: PinPayload, request: Request):
         if not auth.can_modify_auth_setup(core.settings, _bearer_token(request)):

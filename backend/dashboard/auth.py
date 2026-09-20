@@ -123,6 +123,15 @@ def create_session() -> str:
     return token
 
 
+def invalidate_session(token: str | None) -> None:
+    """Explizites Abmelden (`POST /api/auth/logout`). Real beobachtet
+    (2026-09-20): ohne diese Funktion blieb eine einmal erteilte Session bis
+    zu 12h gültig (SESSION_TTL_SECONDS) — ein Nutzer, der PIN/Fingerabdruck
+    erneut testen wollte, kam nie wieder zum Sperrbildschirm zurück. Regel 4:
+    ein unbekannter/fehlender Token ist kein Fehler, einfach No-Op."""
+    _sessions.pop(token, None)
+
+
 def is_valid_session(token: str | None) -> bool:
     if not token:
         return False

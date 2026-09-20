@@ -274,6 +274,30 @@ def test_chat_rejected_with_garbage_token_when_auth_enabled():
     core.process_turn.assert_not_called()
 
 
+def test_auth_logout_invalidates_session_token(client):
+    """Real beobachtet (2026-09-20): ohne Logout-Endpunkt blieb eine Session
+    bis zu 12h gültig — ein Nutzer konnte PIN/Fingerabdruck nie erneut
+    testen, weil er nie wieder zum Sperrbildschirm zurückkam."""
+    tc, _core = client
+    token = auth.create_session()
+    headers = {"Authorization": f"Bearer {token}"}
+    assert tc.post("/api/auth/pin/set", json={"pin": "123456"}, headers=headers).status_code == 200
+
+    resp = tc.post("/api/auth/logout", headers=headers)
+
+    assert resp.status_code == 200
+    assert resp.json()["ok"] is True
+    # derselbe Token darf jetzt nichts mehr dürfen, das eine Session verlangt
+    assert tc.post("/api/auth/pin/set", json={"pin": "999999"}, headers=headers).status_code == 403
+
+
+def test_auth_logout_without_token_is_noop(client):
+    tc, _core = client
+    resp = tc.post("/api/auth/logout")  # kein Authorization-Header
+    assert resp.status_code == 200
+    assert resp.json()["ok"] is True
+
+
 def test_auth_pin_set_and_verify_round_trip_via_http(client):
     tc, _core = client
     resp = tc.post("/api/auth/pin/set", json={"pin": "123456"})
