@@ -16,6 +16,7 @@ from unittest.mock import MagicMock
 
 import pytest
 
+from backend.agents import self_dev_orchestrator as sdo
 from backend.agents.self_dev_orchestrator import SelfDevOrchestrator
 from backend.services import self_optimize
 
@@ -24,6 +25,14 @@ from backend.services import self_optimize
 def isolated_queue(tmp_path, monkeypatch):
     monkeypatch.setattr(self_optimize, "INTERACTIONS_PATH", tmp_path / "interactions.json")
     monkeypatch.setattr(self_optimize, "OPTIMIZE_QUEUE_PATH", tmp_path / "optimize_queue.json")
+    # Real reproduziert (2026-09-20): ohne diesen Patch schreibt jeder Test, der
+    # bis _deploy() kommt (z.B. test_handle_decision_approve_deploys_and_restarts),
+    # eine echte last_deploy.json mit einer Fake-SHA ("deadbeef01234567") in den
+    # ECHTEN Projekt-Pfad (LAST_DEPLOY_MARKER = WORKTREES_DIR.parent/"last_deploy.json")
+    # — run_supervised.py hält danach für 5 Minuten JEDEN Absturz für deploy-bezogen,
+    # nur weil vorher `pytest` lief. autouse statt Einzel-Patch pro Test, damit kein
+    # künftiger Test denselben Fehler wiederholen kann.
+    monkeypatch.setattr(sdo, "LAST_DEPLOY_MARKER", tmp_path / "last_deploy.json")
     yield
 
 
