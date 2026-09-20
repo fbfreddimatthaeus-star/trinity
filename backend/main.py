@@ -721,11 +721,21 @@ class TrinityCore:
 
     def _maybe_speak_proactive_message(self) -> None:
         """Wird NUR zwischen zwei Voice-Loop-Zyklen aufgerufen (nie während
-        ein Turn läuft, siehe ProactiveAgent-Docstring)."""
+        ein Turn läuft, siehe ProactiveAgent-Docstring).
+
+        Real beobachtet (2026-09-20): `notify()` broadcastet `type: notify`,
+        das nur `trinity-shell.js` rendert — das normale Haupt-HUD (`app.js`,
+        das Fenster das die meisten Nutzer tatsächlich offen haben) ignoriert
+        diesen Typ komplett. Trinity sprach proaktive Nachrichten dadurch,
+        ohne dass je ein sichtbarer Text im Chat-Transkript auftauchte. Fix:
+        zusätzlicher `message`-Broadcast (gleiches Muster wie
+        self_dev_orchestrator._request_approval()), damit die Nachricht auch
+        dort erscheint, wo `app.js` tatsächlich hinschaut."""
         message = self.proactive_agent.maybe_get_message()
         if message:
             logger.info("Proaktive Nachricht: %s", message)
             level = "warning" if "Budget" in message or "budget" in message else "info"
+            self.broadcast({"type": "message", "role": "trinity", "text": message})
             self.notify(message, level=level)
             self._speak_with_interrupt(message)
             self._set_state("idle")

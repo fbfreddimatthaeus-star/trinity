@@ -272,6 +272,38 @@ def test_send_weekly_cost_report_survives_broken_report_computation(monkeypatch)
 
 
 # ----------------------------------------------------------------------
+# _maybe_speak_proactive_message() — real beobachteter Bug (2026-09-20):
+# Trinity sprach proaktive Nachrichten, ohne dass im Haupt-HUD (app.js)
+# je ein sichtbarer Text auftauchte, weil nur notify() (von app.js nicht
+# gerendert) gesendet wurde, nie ein "message"-Broadcast.
+# ----------------------------------------------------------------------
+def test_maybe_speak_proactive_message_broadcasts_chat_message_and_notify_and_speaks():
+    core = make_core()
+    core.proactive_agent.maybe_get_message = MagicMock(return_value="Kurz notiert: Testfakt.")
+    broadcasts = []
+    core.broadcast = MagicMock(side_effect=lambda msg: broadcasts.append(msg))
+
+    core._maybe_speak_proactive_message()
+
+    message_msgs = [m for m in broadcasts if m.get("type") == "message"]
+    notify_msgs = [m for m in broadcasts if m.get("type") == "notify"]
+    assert message_msgs and message_msgs[0] == {"type": "message", "role": "trinity", "text": "Kurz notiert: Testfakt."}
+    assert notify_msgs and notify_msgs[0]["text"] == "Kurz notiert: Testfakt."
+    core._speak_with_interrupt.assert_called_once_with("Kurz notiert: Testfakt.")
+
+
+def test_maybe_speak_proactive_message_noop_when_nothing_to_say():
+    core = make_core()
+    core.proactive_agent.maybe_get_message = MagicMock(return_value=None)
+    core.broadcast = MagicMock()
+
+    core._maybe_speak_proactive_message()
+
+    core.broadcast.assert_not_called()
+    core._speak_with_interrupt.assert_not_called()
+
+
+# ----------------------------------------------------------------------
 # process_turn() nutzt classify_task_type() statt hartkodiertem "chat" für
 # den Chat-Pfad (Zieldatei 9.1) — Stufe-1 bleibt "quick" unabhängig davon
 # (siehe main.py._generate_quick_reply).
