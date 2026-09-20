@@ -106,6 +106,24 @@ def test_happy_path_reaches_awaiting_approval():
     restart.assert_not_called()
 
 
+def test_broadcast_failure_after_telegram_sent_does_not_revert_awaiting_approval():
+    """Real beobachtet (2026-09-20, Testskript-Artefakt): ein fehlschlagender
+    Broadcast NACH einer bereits erfolgreich verschickten Telegram-Anfrage
+    riss den bereits validen awaiting_approval-Zustand auf infra_failed
+    zurück und verwarf den Worktree — ein echter Genehmigen-Klick wäre
+    danach ins Leere gelaufen. _safe_broadcast() darf das nicht mehr."""
+    make_suggestion()
+    orch, telegram, code_gen, self_test, git_ws, _broadcast, restart = make_orchestrator()
+    orch.broadcast = MagicMock(side_effect=RuntimeError("Broadcast kaputt"))
+
+    orch._run_pipeline("sd-test-1")
+
+    entry = self_optimize.get_suggestion_by_id("sd-test-1")
+    assert entry["status"] == "awaiting_approval"
+    assert entry["approval"]["telegram_message_id"] == "msg-1"
+    git_ws.discard_worktree.assert_not_called()
+
+
 def test_codegen_failure_marks_codegen_failed_and_discards_worktree():
     make_suggestion()
     code_gen = MagicMock()

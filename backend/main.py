@@ -300,7 +300,12 @@ class TrinityCore:
         sich ohnehin automatisch alle 2s neu (kein Code-Change nötig).
         """
         logger.info("Kontrollierter Neustart angefordert: %s", reason)
-        self.notify("Trinity deployt eine genehmigte Änderung und startet kurz neu…", level="info")
+        try:
+            self.notify("Trinity deployt eine genehmigte Änderung und startet kurz neu…", level="info")
+        except Exception as exc:  # noqa: BLE001 — Regel 4: eine fehlgeschlagene Vorwarnung darf
+            # den eigentlichen Neustart nie verhindern (gleiche Überlegung wie
+            # self_dev_orchestrator._safe_broadcast(), 2026-09-20).
+            logger.warning("Neustart-Vorwarnung fehlgeschlagen (Neustart läuft trotzdem): %s", exc)
 
         def _delayed_exit():
             time.sleep(1.5)

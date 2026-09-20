@@ -91,6 +91,22 @@ class SelfDevOrchestrator:
         self._recover_on_startup()
 
     # ------------------------------------------------------------------
+    def _safe_broadcast(self, msg: dict) -> None:
+        """Ein Broadcast ist eine reine UI-Benachrichtigung, kein Teil der
+        Zustandsmaschine selbst. Real beobachtet (2026-09-20, Testskript-
+        Artefakt): ein fehlschlagender Broadcast NACH einer bereits
+        erfolgreich verschickten Telegram-Anfrage riss (über die generische
+        Except-Klausel in _advance_to_proof_locked()) den bereits validen
+        `awaiting_approval`-Zustand wieder auf `infra_failed` zurück, samt
+        verworfenem Worktree — ein echter Klick des Nutzers wäre danach ins
+        Leere gelaufen (handle_decision() ignoriert alles außer
+        `awaiting_approval`). Regel 4: ein kaputter Broadcast darf einen
+        bereits korrekt persistierten Zustand nie rückgängig machen."""
+        try:
+            self.broadcast(msg)
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("Broadcast fehlgeschlagen (Zustand bleibt unberührt): %s", exc)
+
     def _recover_on_startup(self) -> None:
         for entry in self_optimize.list_suggestions_by_status(*_RESUMABLE_UNSAFE_STATUSES):
             logger.warning(
@@ -208,8 +224,8 @@ class SelfDevOrchestrator:
                 "decision": None,
             },
         )
-        self.broadcast({"type": "message", "role": "trinity", "text": proof_text})
-        self.broadcast({"type": "notify", "level": "info", "text": "Neuer Selbst-Verbesserungsvorschlag wartet auf Telegram-Genehmigung"})
+        self._safe_broadcast({"type": "message", "role": "trinity", "text": proof_text})
+        self._safe_broadcast({"type": "notify", "level": "info", "text": "Neuer Selbst-Verbesserungsvorschlag wartet auf Telegram-Genehmigung"})
 
     @staticmethod
     def _build_proof_text(suggestion: dict, test_entry: dict) -> str:
@@ -262,7 +278,7 @@ class SelfDevOrchestrator:
             )
             reply = "❌ Abgelehnt — verworfen, keine Änderung vorgenommen."
             self.telegram.send_message_sync(reply)
-            self.broadcast({"type": "message", "role": "trinity", "text": reply})
+            self._safe_broadcast({"type": "message", "role": "trinity", "text": reply})
 
     @staticmethod
     def _write_last_deploy_marker(commit_sha: str) -> None:
@@ -296,7 +312,7 @@ class SelfDevOrchestrator:
             self_optimize.update_suggestion(suggestion_id, status="deploy_failed", error=commit_sha_or_error)
             failure_msg = f"⚠️ Deploy fehlgeschlagen: {commit_sha_or_error}"
             self.telegram.send_message_sync(failure_msg)
-            self.broadcast({"type": "notify", "level": "critical", "text": failure_msg})
+            self._safe_broadcast({"type": "notify", "level": "critical", "text": failure_msg})
             return
 
         self_optimize.update_suggestion(
@@ -317,7 +333,7 @@ class SelfDevOrchestrator:
         )
         if not auto_approved:
             self.telegram.send_message_sync(confirmation)
-        self.broadcast({"type": "message", "role": "trinity", "text": confirmation})
+        self._safe_broadcast({"type": "message", "role": "trinity", "text": confirmation})
         self.restart(f"Selbstentwicklung deployed: {suggestion_id} ({commit_sha_or_error})")
 
     # ------------------------------------------------------------------

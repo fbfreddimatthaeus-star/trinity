@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import threading
 import time
-from unittest.mock import MagicMock
+from unittest.mock import MagicMock, patch
 
 import pytest
 
@@ -238,6 +238,29 @@ def test_handle_toggle_node_does_not_wake_or_speak_on_failure():
     core.broadcast.assert_any_call(
         {"type": "message", "role": "trinity", "text": "Diesen Service kann ich nicht umschalten."}
     )
+
+
+# ----------------------------------------------------------------------
+# request_restart() — real beobachteter Bug (2026-09-20): eine fehl-
+# schlagende Vorwarnung (notify()) durfte den eigentlichen, bereits
+# genehmigten Neustart nach einem Selbstentwicklungs-Deploy nie verhindern.
+# ----------------------------------------------------------------------
+def test_request_restart_starts_exit_thread_even_if_notify_fails():
+    core = make_core()
+    core.notify = MagicMock(side_effect=RuntimeError("broadcast kaputt"))
+    with patch("backend.main.threading.Thread") as mock_thread_cls:
+        core.request_restart("Selbstentwicklung deployed: sd-test")
+    mock_thread_cls.assert_called_once()
+    mock_thread_cls.return_value.start.assert_called_once()
+
+
+def test_request_restart_starts_exit_thread_when_notify_succeeds():
+    core = make_core()
+    core.notify = MagicMock()
+    with patch("backend.main.threading.Thread") as mock_thread_cls:
+        core.request_restart("Selbstentwicklung deployed: sd-test")
+    core.notify.assert_called_once()
+    mock_thread_cls.return_value.start.assert_called_once()
 
 
 # ----------------------------------------------------------------------
