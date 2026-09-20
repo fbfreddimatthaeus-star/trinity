@@ -27,6 +27,7 @@ from __future__ import annotations
 
 import json
 import logging
+import os
 import re
 import threading
 import time
@@ -91,6 +92,31 @@ def _load_pronunciation_map() -> dict[str, str]:
 DEFAULT_REFERENCE_WAV = "electron/assets/voices/reference.wav"
 
 
+def _add_ffmpeg_dll_search_dirs() -> None:
+    """Python 3.8+ durchsucht unter Windows PATH NICHT mehr automatisch nach
+    Abhängigkeiten geladener DLLs (nur noch os.add_dll_directory()-Einträge,
+    das Verzeichnis der DLL selbst, System32 oder das Programmverzeichnis) —
+    torchcodec (entschlüsselt speaker_wav fürs Stimm-Klonen, siehe
+    _speak_xtts()) hängt von den FFmpeg-Shared-DLLs (avcodec/avutil/...) ab,
+    die zwar per PATH auffindbar sind, aber ohne diesen Aufruf trotzdem nicht
+    geladen werden können. Real reproduziert: `ctypes`/`torch.ops.load_library`
+    scheiterte mit "Could not find module libtorchcodec_core9.dll (or one of
+    its dependencies)", obwohl `where.exe avcodec-63.dll` das FFmpeg-Verzeichnis
+    korrekt fand — ein reines Windows/Python-DLL-Suchpfad-Detail, kein kaputtes
+    FFmpeg. Regel 4: jeder Eintrag einzeln versucht, ein ungültiger/nicht
+    hinzufügbarer Pfad darf die übrigen nicht verhindern; auf Nicht-Windows
+    existiert os.add_dll_directory nicht -> stiller No-Op."""
+    add_dir = getattr(os, "add_dll_directory", None)
+    if add_dir is None:
+        return
+    for entry in os.environ.get("PATH", "").split(os.pathsep):
+        if entry and os.path.isdir(entry):
+            try:
+                add_dir(entry)
+            except OSError:
+                pass
+
+
 class TTSService:
     def __init__(self, settings: dict, local_llm_service=None):
         # "xtts" (Standard, Produktion) oder "pyttsx3" (schnelles Testen ohne
@@ -146,6 +172,7 @@ class TTSService:
             if self._xtts_load_attempted:
                 return False
             self._xtts_load_attempted = True
+            _add_ffmpeg_dll_search_dirs()
             try:
                 from TTS.api import TTS
 

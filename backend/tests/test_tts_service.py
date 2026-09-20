@@ -5,6 +5,7 @@ Download + reale Ladezeit, siehe tts_service.py-Moduldoc — hier wird nur
 _select_device()/_maybe_swap_device()/die speaker_wav-Auflösung getestet)."""
 from __future__ import annotations
 
+import os
 from unittest.mock import MagicMock, patch
 
 from backend.services import tts_service as tts_module
@@ -162,3 +163,60 @@ def test_speak_falls_back_to_pyttsx3_when_xtts_raises():
          patch.object(TTSService, "_speak_pyttsx3", return_value=True) as mock_pyttsx3:
         assert svc.speak("Hallo") is True
     mock_pyttsx3.assert_called_once()
+
+
+# ----------------------------------------------------------------------
+# _add_ffmpeg_dll_search_dirs() — real reproduzierter Bug (2026-09-20):
+# torchcodec (entschlüsselt speaker_wav) fand die FFmpeg-Shared-DLLs trotz
+# korrektem PATH nicht, weil Python 3.8+ PATH unter Windows nicht mehr für
+# DLL-Abhängigkeiten durchsucht (nur os.add_dll_directory()-Einträge).
+# ----------------------------------------------------------------------
+def test_add_ffmpeg_dll_search_dirs_registers_each_valid_path_entry(tmp_path, monkeypatch):
+    valid_dir = tmp_path / "ffmpeg" / "bin"
+    valid_dir.mkdir(parents=True)
+    monkeypatch.setenv("PATH", f"{valid_dir}{os.pathsep}{tmp_path / 'does-not-exist'}")
+
+    added = []
+    monkeypatch.setattr(tts_module.os, "add_dll_directory", lambda p: added.append(p), raising=False)
+
+    tts_module._add_ffmpeg_dll_search_dirs()
+
+    assert str(valid_dir) in added
+    assert len(added) == 1  # der nicht existierende PATH-Eintrag wird übersprungen
+
+
+def test_add_ffmpeg_dll_search_dirs_noop_on_non_windows(monkeypatch):
+    monkeypatch.delattr(tts_module.os, "add_dll_directory", raising=False)
+    tts_module._add_ffmpeg_dll_search_dirs()  # darf nicht crashen
+
+
+def test_add_ffmpeg_dll_search_dirs_ignores_oserror_from_one_entry(tmp_path, monkeypatch):
+    valid_dir = tmp_path / "ffmpeg" / "bin"
+    valid_dir.mkdir(parents=True)
+    other_dir = tmp_path / "other"
+    other_dir.mkdir()
+    monkeypatch.setenv("PATH", f"{valid_dir}{os.pathsep}{other_dir}")
+
+    def fake_add_dll_directory(p):
+        if p == str(valid_dir):
+            raise OSError("nicht hinzufügbar")
+
+    added = []
+    monkeypatch.setattr(
+        tts_module.os, "add_dll_directory",
+        lambda p: (fake_add_dll_directory(p), added.append(p))[1], raising=False,
+    )
+
+    tts_module._add_ffmpeg_dll_search_dirs()  # darf trotz Fehler bei einem Eintrag nicht crashen
+    assert str(other_dir) in added
+
+
+def test_ensure_xtts_loaded_calls_add_ffmpeg_dll_search_dirs_once(monkeypatch):
+    svc = make_service()
+    calls = []
+    monkeypatch.setattr(tts_module, "_add_ffmpeg_dll_search_dirs", lambda: calls.append(1))
+    fake_tts_module = MagicMock()
+    fake_tts_module.TTS.return_value.to.return_value = MagicMock()
+    with patch.dict("sys.modules", {"TTS": MagicMock(), "TTS.api": fake_tts_module}):
+        assert svc._ensure_xtts_loaded() is True
+    assert calls == [1]
