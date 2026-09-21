@@ -153,6 +153,26 @@ def test_handle_vision_no_description_returns_clear_fallback():
     assert "nichts" in reply
 
 
+def test_handle_vision_low_memory_gives_an_honest_answer():
+    """Beta 1.6: bricht der RAM-Guard das Laden von LLaVA ab, soll Trinity das
+    sagen statt "nichts erkannt" (das klänge, als sei der Bildschirm leer)."""
+    vision = MagicMock(enabled=True)
+    vision.analyze_screenshot.return_value = None
+    vision.last_error = "memory"
+    orch = Orchestrator(MagicMock(), MagicMock(), MagicMock(), vision_service=vision)
+    reply = orch.handle_vision("Was siehst du?")
+    assert "Arbeitsspeicher" in reply
+    assert "nichts" not in reply
+
+
+def test_handle_vision_other_failures_keep_the_generic_message():
+    vision = MagicMock(enabled=True)
+    vision.analyze_screenshot.return_value = None
+    vision.last_error = None
+    orch = Orchestrator(MagicMock(), MagicMock(), MagicMock(), vision_service=vision)
+    assert "nichts" in orch.handle_vision("Was siehst du?")
+
+
 def test_handle_image_gen_without_service_configured_returns_clear_message():
     """Regel 4/9/10: kein image_gen_service übergeben (Standard bei
     Orchestrator(...) ohne den Parameter) darf nicht crashen."""
@@ -435,3 +455,97 @@ def test_handle_briefing_survives_broken_token_log(monkeypatch):
     orch = Orchestrator(MagicMock(), MagicMock(), MagicMock())
     reply = orch.handle_briefing("Was steht heute an?")
     assert "Briefing" in reply  # sauberer Stub-Fallback, kein Crash (Regel 4)
+
+
+# ======================================================================
+# Beta-Vorbereitung 3.4/3.5 — Apps schließen (ehrlich), "öffne den Browser"
+# ======================================================================
+from backend.agents.orchestrator import classify_intent as _classify  # noqa: E402
+from backend.services import user_messages as _um  # noqa: E402
+
+
+def make_windows_orchestrator(parse_json, control="default"):
+    router = MagicMock()
+    router.ask.return_value = {"text": parse_json, "source": "ollama-x"}
+    if control == "default":
+        control = MagicMock()
+    return Orchestrator(router, MagicMock(), MagicMock(), control), control
+
+
+def test_close_commands_are_windows_intents_but_builder_commands_stay_builder():
+    for text in ("Schließe Chrome", "schliesse den Browser", "schließ mal Notepad", "beende Spotify bitte"):
+        assert _classify(text) == "windows", text
+    for text in ("Trinity, schließe Builder", "Builder schließen.", "schließe den Builder"):
+        assert _classify(text) == "builder", text
+    for text in ("Ich habe das Projekt beendet", "Wie funktioniert das Beenden von Prozessen?"):
+        assert _classify(text) == "chat", text
+
+
+def test_close_app_is_reported_with_the_real_outcome():
+    for outcome, expected in (
+        ("closed", "Chrome geschlossen."),
+        ("not_running", "Chrome läuft gerade nicht."),
+        ("still_open", "Ich habe Chrome zum Schließen aufgefordert, aber es ist noch offen — vielleicht fragt es, ob du speichern möchtest."),
+        ("protected", "Chrome schließe ich nicht von mir aus — das überlasse ich dir."),
+        ("unavailable", "Ich kann Apps aktuell nicht schließen — das musst du manuell tun."),
+    ):
+        orch, control = make_windows_orchestrator('{"action": "close_app", "args": {"name": "Chrome"}}')
+        control.close_app.return_value = outcome
+        assert orch.handle_windows("Schließe Chrome") == expected
+        control.close_app.assert_called_once_with("Chrome")
+
+
+def test_close_app_without_a_control_service_admits_it_cannot():
+    orch, _ = make_windows_orchestrator('{"action": "close_app", "args": {"name": "Chrome"}}', control=None)
+    assert orch.handle_windows("Schließe Chrome") == "Ich kann Apps aktuell nicht schließen — das musst du manuell tun."
+
+
+def test_close_app_with_an_old_control_service_admits_it_cannot():
+    class OldControl:  # kennt close_app noch nicht
+        pass
+
+    orch, _ = make_windows_orchestrator('{"action": "close_app", "args": {"name": "Chrome"}}', control=OldControl())
+    assert orch.handle_windows("Schließe Chrome") == _um.CLOSE_APP_UNAVAILABLE
+
+
+def test_close_app_never_confirms_when_the_service_raises():
+    orch, control = make_windows_orchestrator('{"action": "close_app", "args": {"name": "Chrome"}}')
+    control.close_app.side_effect = RuntimeError("Win32 kaputt")
+    reply = orch.handle_windows("Schließe Chrome")
+    assert "geschlossen" not in reply and reply == "Dabei ist etwas schiefgegangen."
+
+
+def test_the_parse_prompt_offers_close_app():
+    orch, _ = make_windows_orchestrator('{"action": "unknown"}')
+    orch.handle_windows("Schließe Chrome")
+    prompt = orch.router.ask.call_args.args[0]
+    assert "close_app" in prompt and "schließen" in prompt
+
+
+def test_opening_the_browser_without_any_installed_browser_says_what_to_do():
+    orch, control = make_windows_orchestrator('{"action": "open_app", "args": {"name": "Browser"}}')
+    control.start_app.return_value = False
+    reply = orch.handle_windows("Öffne den Browser")
+    assert reply == _um.BROWSER_NOT_FOUND and "apps.browser" in reply
+
+
+def test_opening_a_named_app_that_fails_keeps_the_old_message():
+    orch, control = make_windows_orchestrator('{"action": "open_app", "args": {"name": "Spotify"}}')
+    control.start_app.return_value = False
+    assert orch.handle_windows("Öffne Spotify") == "Konnte Spotify nicht öffnen."
+
+
+def test_a_null_or_numeric_app_name_from_the_model_gets_a_clear_answer_not_a_crash_message():
+    for raw_name in ("null", "42", '""'):
+        orch, control = make_windows_orchestrator('{"action": "close_app", "args": {"name": %s}}' % raw_name)
+        control.close_app.return_value = "unavailable"
+        reply = orch.handle_windows("Schließe irgendwas")
+        assert reply == _um.CLOSE_APP_UNAVAILABLE, (raw_name, reply)
+        assert reply != "Dabei ist etwas schiefgegangen."
+
+
+def test_opening_the_browser_with_a_null_name_does_not_crash():
+    orch, control = make_windows_orchestrator('{"action": "open_app", "args": {"name": null}}')
+    control.start_app.return_value = False
+    assert orch.handle_windows("Öffne das") == "Konnte die App nicht öffnen."
+

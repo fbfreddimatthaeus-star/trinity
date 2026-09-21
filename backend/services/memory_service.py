@@ -21,12 +21,19 @@ from __future__ import annotations
 
 import logging
 import re
+import shutil
 from datetime import datetime
 from pathlib import Path
 
 from backend.services.config import get as cfg_get
 
 logger = logging.getLogger("trinity.memory_service")
+
+PROJECT_ROOT = Path(__file__).resolve().parents[2]
+# Beta 1.2: Vorlage für einen frischen Vault (neutrales identity.md ohne
+# persönliche Daten). Nur Dateien, die im Vault noch FEHLEN, werden kopiert.
+VAULT_TEMPLATE_DIR = PROJECT_ROOT / "config" / "vault_template"
+VAULT_SUBDIRS = ("Fakten", "Sessions", "Projekte", "Entscheidungen", "FAQs")
 
 VERLAUF_HEADER = "## Verlauf"
 ZUSAMMENFASSUNG_HEADER = "## Zusammenfassung"
@@ -38,6 +45,13 @@ def _estimate_tokens(text: str) -> int:
     return max(1, len(text) // 4) if text else 0
 
 
+def _no_model_answered(result) -> bool:
+    """True, wenn der ModelRouter keine echte Antwort lieferte (`source` ist
+    "fallback": weder lokales Modell noch Claude hat geantwortet, `text` ist nur
+    die Entschuldigung). Solche Texte gehören nie in den Vault."""
+    return isinstance(result, dict) and result.get("source") == "fallback"
+
+
 class MemoryService:
     def __init__(self, settings: dict):
         vault_path = cfg_get(settings, "memory.vault_path", "")
@@ -45,6 +59,12 @@ class MemoryService:
         self.facts_file = cfg_get(settings, "memory.facts_file", "Fakten/trinity-fakten.md")
         self.compress_after = cfg_get(settings, "memory.session_compress_after_messages", 10)
         self.token_budget = cfg_get(settings, "memory.context_token_budget", 1500)
+        # Beta 1.2: legt einen fehlenden Vault samt Ordnern und identity.md-
+        # Vorlage an. Code-Default AUS (wie llm.streaming_enabled): bestehende
+        # Aufrufer/Tests mit einem Minimal-Settings-Dict verhalten sich exakt
+        # wie vorher; settings.example.json setzt es auf true.
+        if self.vault_path is not None and cfg_get(settings, "memory.auto_create_vault", False):
+            self.ensure_vault()
 
         if self.vault_path is None or not self.vault_path.exists():
             logger.warning(
@@ -56,6 +76,37 @@ class MemoryService:
         # ProactiveAgent konsumiert (ein Satz, einmalig), siehe
         # maybe_extract_fact() weiter unten.
         self.pending_fact_notice: str | None = None
+
+    # ------------------------------------------------------------------
+    def ensure_vault(self) -> bool:
+        """Legt den Vault-Ordner, die Standard-Unterordner und aus
+        config/vault_template/ jede noch fehlende Datei an (v.a. identity.md).
+        Überschreibt NIE etwas Vorhandenes — ein bestehender Vault (z.B. mit
+        angepasster identity.md) bleibt unangetastet. Nur absolute Pfade
+        (ein relativer Pfad hinge vom Arbeitsverzeichnis ab). Kein Absturz bei
+        Rechte-/Pfadfehlern (Regel 4/10) — Trinity läuft dann mit leerem Kontext."""
+        if self.vault_path is None:
+            return False
+        if not self.vault_path.is_absolute():
+            logger.warning("memory.vault_path '%s' ist kein absoluter Pfad — Vault wird nicht angelegt", self.vault_path)
+            return False
+        try:
+            for sub in VAULT_SUBDIRS:
+                (self.vault_path / sub).mkdir(parents=True, exist_ok=True)
+            if VAULT_TEMPLATE_DIR.is_dir():
+                for template in VAULT_TEMPLATE_DIR.rglob("*"):
+                    if not template.is_file():
+                        continue
+                    target = self.vault_path / template.relative_to(VAULT_TEMPLATE_DIR)
+                    if target.exists():
+                        continue
+                    target.parent.mkdir(parents=True, exist_ok=True)
+                    shutil.copyfile(template, target)
+                    logger.info("Vault-Vorlage angelegt: %s", target)
+            return True
+        except OSError as exc:
+            logger.warning("Vault konnte nicht angelegt werden (%s): %s", self.vault_path, exc)
+            return False
 
     # ------------------------------------------------------------------
     def _read(self, rel_path: str) -> str:
@@ -132,6 +183,12 @@ class MemoryService:
                 [{"role": "user", "content": prompt}],
                 task_type="chat",
             )
+            if _no_model_answered(result):
+                # Beta: hat KEIN Modell geantwortet, ist `text` die Entschuldigung
+                # ("keine Verbindung zu Claude") — die darf nie als "Fakt über den
+                # Nutzer" im Gedächtnis landen (war real der Fall, sobald Ollama
+                # aus war und kein Key hinterlegt).
+                return None
             answer = result["text"].strip()
             if not answer or answer.upper().startswith("NEIN") or len(answer) > 200:
                 return None
@@ -179,6 +236,8 @@ class MemoryService:
                 [{"role": "user", "content": prompt}],
                 task_type="chat",
             )
+            if _no_model_answered(result):
+                return facts_text  # sonst würde das "keine" der Entschuldigung ALLE Fakten verwerfen
             raw = result["text"].strip().lower()
             digits = [int(n) for n in re.findall(r"\d+", raw)]
             if not digits:
@@ -279,6 +338,10 @@ class MemoryService:
                 [{"role": "user", "content": prompt}],
                 task_type="chat",
             )
+            if _no_model_answered(result):
+                # Keine Zusammenfassung möglich — die bestehende bleibt, der nächste
+                # Turn versucht es erneut (statt sie durch die Entschuldigung zu ersetzen).
+                return False
             new_summary = result["text"].strip()
         else:
             new_summary = (summary + " " if summary else "") + f"[{len(messages) - len(keep_tail)} ältere Nachrichten gekürzt]"

@@ -50,7 +50,8 @@
     "no_speech_timeout_seconds": 30,
     "energy_threshold": 0.02,
     "interrupt_energy_threshold": 0.035,
-    "vad_threshold": 0.5
+    "vad_threshold": 0.5,
+    "input_device": null
   },
   "wake_word": {
     "enabled": true,
@@ -101,8 +102,8 @@
   },
   "dashboard": {
     "enabled": true,
-    "port": 8080,
-    "mdns_enabled": true,
+    "port": 8090,
+    "mdns_enabled": false,
     "https_enabled": false,
     "tailscale_url": "",
     "auth": {
@@ -111,15 +112,25 @@
       "pin_salt": null,
       "webauthn_rp_id": "localhost",
       "webauthn_credentials": []
-    }
+    },
+    "host": "127.0.0.1"
   },
   "shell_enabled": false,
   "shell": {
     "autostart": false,
     "quick_access": [
-      { "label": "Notepad", "command": "öffne notepad" },
-      { "label": "Explorer", "command": "öffne explorer" },
-      { "label": "Rechner", "command": "öffne rechner" }
+      {
+        "label": "Notepad",
+        "command": "öffne notepad"
+      },
+      {
+        "label": "Explorer",
+        "command": "öffne explorer"
+      },
+      {
+        "label": "Rechner",
+        "command": "öffne rechner"
+      }
     ]
   },
   "display": {
@@ -139,8 +150,9 @@
     "approval_timeout_hours": 24
   },
   "memory": {
-    "vault_path": "C:\\Users\\Frederik\\trinity-vault",
-    "facts_file": "Fakten/jarvis-fakten.md",
+    "vault_path": "C:\\trinity-vault",
+    "facts_file": "Fakten/trinity-fakten.md",
+    "auto_create_vault": true,
     "session_compress_after_messages": 10,
     "context_token_budget": 1500
   },
@@ -152,5 +164,32 @@
   "websocket": {
     "host": "localhost",
     "port": 8765
+  },
+  "setup": {
+    "completed": false
+  },
+  "onboarding": {
+    "completed": false
+  },
+  "ui": {
+    "show_model_label": true,
+    "show_token_count": true
+  },
+  "apps": {
+    "browser": ""
+  },
+  "memory_guard": {
+    "enabled": true,
+    "warn_free_gb": 4,
+    "abort_free_gb": 2
+  },
+  "ollama_monitor": {
+    "enabled": true,
+    "interval_seconds": 60
+  },
+  "supervisor": {
+    "auto_restart": true,
+    "max_restarts": 5,
+    "restart_delay_seconds": 3
   }
 }

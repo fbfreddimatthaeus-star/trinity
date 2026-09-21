@@ -46,6 +46,8 @@ class WakeWordService:
         # openWakeWord-Doku empfohlene Standardwert für "hey_jarvis" & Co.,
         # real gegen echtes Mikrofon bestätigt (siehe STATUS.md Phase 7).
         self.threshold = cfg_get(settings, "wake_word.threshold", 0.5)
+        # Beta 1.2: dasselbe Mikrofon wie STTService (im Setup-Wizard gewählt).
+        self.input_device_name = cfg_get(settings, "stt.input_device", None)
         self.on_wake = on_wake
 
         self._thread: threading.Thread | None = None
@@ -120,9 +122,13 @@ class WakeWordService:
             oww = Model(wakeword_models=[self.model_name], inference_framework="onnx")
             logger.info("Wake-Word-Listener aktiv (Modell: %s, Schwelle: %.2f)", self.model_name, self.threshold)
 
+            from backend.services.stt_service import resolve_input_device
+
             chunk = 1280  # openWakeWord erwartet 80ms bei 16kHz
             last_trigger = 0.0
-            with sd.InputStream(samplerate=16000, channels=1, dtype="int16") as stream:
+            with sd.InputStream(
+                samplerate=16000, channels=1, dtype="int16", device=resolve_input_device(self.input_device_name)
+            ) as stream:
                 while not self._stop_event.is_set():
                     audio, _ = stream.read(chunk)
                     scores = oww.predict(audio[:, 0].astype(np.int16))

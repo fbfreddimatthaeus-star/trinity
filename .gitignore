@@ -6,6 +6,13 @@ __pycache__/
 
 # Secrets / local config
 config/settings.json
+# Der Setup-Wizard legt vor dem Ueberschreiben eine Sicherheitskopie an
+# (settings.json.bak) und schreibt atomar ueber .tmp — beide enthalten dieselben
+# Keys wie settings.json und duerfen nie committet werden.
+config/settings.json.bak
+config/settings.json.tmp
+config/settings.json.*.tmp
+config/settings.json.invalid-*
 
 # Logs & runtime state
 logs/*.json

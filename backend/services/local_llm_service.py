@@ -10,18 +10,56 @@ from __future__ import annotations
 
 import json
 import logging
+import threading
 from typing import Callable
 
 import requests
 
-from backend.services import token_log
+from backend.services import memory_guard, token_log
 from backend.services.config import get as cfg_get
 
 logger = logging.getLogger("trinity.local_llm_service")
 
 
 class LocalLLMError(Exception):
-    pass
+    """`kind` (Beta 1.3/2.3): WARUM es scheiterte, damit der ModelRouter dem
+    Nutzer eine verständliche Meldung statt eines rohen Fehlertexts geben kann.
+    unreachable | timeout | model_missing | memory | disabled | other"""
+
+    def __init__(self, message: str = "", kind: str = "other"):
+        super().__init__(message)
+        self.kind = kind
+
+
+class LocalLLMMemoryError(LocalLLMError):
+    """Zu wenig freier Arbeitsspeicher zum Laden des Modells (MemoryGuard)."""
+
+    def __init__(self, message: str = ""):
+        super().__init__(message, kind="memory")
+
+
+def _classify_request_error(exc: requests.RequestException) -> str:
+    # ConnectTimeout erbt von ConnectionError UND Timeout — "Ollama nicht
+    # erreichbar" trifft es besser als "Modell braucht länger".
+    if isinstance(exc, requests.ConnectTimeout):
+        return "unreachable"
+    if isinstance(exc, requests.Timeout):
+        return "timeout"
+    if isinstance(exc, requests.ConnectionError):
+        return "unreachable"
+    response = getattr(exc, "response", None)
+    if response is not None and getattr(response, "status_code", None) == 404:
+        return "model_missing"
+    return "other"
+
+
+def model_installed(name: str, installed: list[str]) -> bool:
+    """Ollama listet Modelle mit Tag ("qwen2.5:14b"); ein konfigurierter Name
+    ohne Tag ("llava") meint ":latest"."""
+    if not name:
+        return False
+    wanted = name if ":" in name else f"{name}:latest"
+    return any(item == wanted or item == name for item in installed)
 
 
 class LocalLLMService:
@@ -29,6 +67,23 @@ class LocalLLMService:
         self.base_url = cfg_get(settings, "local_llm.base_url", "http://localhost:11434")
         self.enabled = cfg_get(settings, "local_llm.enabled", True)
         self.timeout = cfg_get(settings, "local_llm.timeout_seconds", 40)
+        # Beta 3.3: Token-Zahlen der letzten Antwort DIESES Threads (siehe last_usage()).
+        self._tls = threading.local()
+        # Beta 1.6: RAM-Schutz vor dem Laden eines Modells (siehe memory_guard.py).
+        self.memory_guard = memory_guard.MemoryGuard(settings)
+        # Beta 1.3/2.3: TrinityCore hängt hier einen Callback ein
+        # (code, **details), damit Warnungen wie "RAM knapp" als verständliche
+        # Chat-Meldung beim Nutzer ankommen. Fehlt er, passiert nichts.
+        self.on_event = None
+
+    def _emit(self, code: str, **details) -> None:
+        callback = self.on_event
+        if callback is None:
+            return
+        try:
+            callback(code, **details)
+        except Exception as exc:  # noqa: BLE001 — eine Meldung darf nie eine Antwort verhindern
+            logger.debug("on_event-Callback fehlgeschlagen: %s", exc)
 
     def is_reachable(self) -> bool:
         if not self.enabled:
@@ -38,6 +93,56 @@ class LocalLLMService:
             return r.ok
         except requests.RequestException:
             return False
+
+    def health(self) -> dict:
+        """Beta 1.4: ein einziger Blick auf Ollama — erreichbar? welche Modelle
+        sind gepullt? Kein Absturz bei Fehlern (Regel 4)."""
+        if not self.enabled:
+            return {"enabled": False, "reachable": False, "models": []}
+        try:
+            r = requests.get(f"{self.base_url}/api/tags", timeout=5)
+            if not r.ok:
+                return {"enabled": True, "reachable": False, "models": []}
+            models = [m.get("name", "") for m in r.json().get("models", []) if m.get("name")]
+            return {"enabled": True, "reachable": True, "models": models}
+        except (requests.RequestException, ValueError):
+            return {"enabled": True, "reachable": False, "models": []}
+
+    def _is_model_loaded(self, model: str) -> bool | None:
+        """True/False laut /api/ps; None wenn Ollama nicht antwortet (dann soll
+        der eigentliche Request den echten Fehler liefern, nicht der RAM-Guard)."""
+        try:
+            r = requests.get(f"{self.base_url}/api/ps", timeout=3)
+            if not r.ok:
+                return None
+            loaded = [m.get("name", "") for m in r.json().get("models", [])]
+            return model_installed(model, loaded)
+        except (requests.RequestException, ValueError):
+            return None
+
+    def ensure_memory_for(self, model: str) -> None:
+        """Öffentlicher Einstieg für Aufrufer, die Ollama AUSSERHALB von ask()
+        ansprechen (VisionService lädt LLaVA über /api/generate, warm_up()
+        lädt vorab). Wirft LocalLLMMemoryError, wenn das Laden abgebrochen
+        werden soll — Beta 1.6: "vor JEDEM Ollama-Modellladevorgang"."""
+        self._guard_before_load(model)
+
+    def _guard_before_load(self, model: str) -> None:
+        """Beta 1.6: VOR jedem Request, der ein Modell erst laden müsste, den
+        verfügbaren RAM prüfen. Ist das Modell schon geladen, kostet der Request
+        keinen zusätzlichen Speicher — dann kein Eingriff."""
+        if not self.memory_guard.enabled:
+            return
+        if self._is_model_loaded(model) is not False:
+            return
+        status, available = self.memory_guard.status()
+        if status == memory_guard.CRITICAL:
+            self._emit("ram_critical", available_gb=available, model=model)
+            raise LocalLLMMemoryError(
+                f"Zu wenig freier Arbeitsspeicher ({available:.1f} GB) zum Laden von {model}"
+            )
+        if status == memory_guard.LOW:
+            self._emit("ram_low", available_gb=available, model=model)
 
     def has_loaded_models(self) -> bool:
         """Phase 7.2.8 VRAM-Management: True wenn Ollama JETZT mindestens ein
@@ -113,6 +218,12 @@ class LocalLLMService:
         if not self.enabled:
             return False
         try:
+            self.ensure_memory_for(model)
+        except LocalLLMMemoryError as exc:
+            # Proaktives Vorwärmen darf nie selbst zum Speicherproblem werden.
+            logger.warning("Warmlade-Versuch für %s übersprungen: %s", model, exc)
+            return False
+        try:
             r = requests.post(
                 f"{self.base_url}/api/generate",
                 json={"model": model, "keep_alive": "5m"},
@@ -133,6 +244,10 @@ class LocalLLMService:
         # gekostet"). Logging-Fehler dürfen die eigentliche Antwort nie
         # verhindern (Regel 4) — gemeinsam für den Streaming- und
         # Nicht-Streaming-Zweig von ask(), siehe dort.
+        self._tls.usage = {
+            "input": token_log.as_count(data.get("prompt_eval_count")),
+            "output": token_log.as_count(data.get("eval_count")),
+        }
         try:
             token_log.log_usage(
                 model=model,
@@ -173,8 +288,11 @@ class LocalLLMService:
         ein Request schon vor dem ersten Byte), bleiben diese Fragmente in der
         UI sichtbar, auch wenn ModelRouter danach auf ein anderes Modell
         eskaliert. Kein Crash dadurch, nur ein kosmetischer Sonderfall."""
+        self._tls.usage = None  # keine Zahlen eines früheren Aufrufs an einer gescheiterten Antwort
         if not self.enabled:
-            raise LocalLLMError("local_llm.enabled=false")
+            raise LocalLLMError("local_llm.enabled=false", kind="disabled")
+
+        self._guard_before_load(model)
 
         prompt_messages = [{"role": "system", "content": system_prompt}] + messages
         effective_timeout = timeout if timeout is not None else self.timeout
@@ -194,7 +312,7 @@ class LocalLLMService:
                 self._log_tokens(model, data, task_type)
                 return text
             except requests.RequestException as exc:
-                raise LocalLLMError(f"Ollama-Fehler ({model}): {exc}") from exc
+                raise LocalLLMError(f"Ollama-Fehler ({model}): {exc}", kind=_classify_request_error(exc)) from exc
 
         try:
             r = requests.post(
@@ -229,7 +347,15 @@ class LocalLLMService:
                 self._log_tokens(model, final_line, task_type)
             return text
         except requests.RequestException as exc:
-            raise LocalLLMError(f"Ollama-Fehler ({model}): {exc}") from exc
+            raise LocalLLMError(f"Ollama-Fehler ({model}): {exc}", kind=_classify_request_error(exc)) from exc
+
+    def last_usage(self) -> dict | None:
+        """Beta 3.3: {"input": n, "output": n} der letzten ERFOLGREICHEN ask()-Antwort
+        im AUFRUFENDEN Thread (None nach einem Fehlschlag). Thread-lokal wie
+        ModelRouter.last_failure(): ask() läuft aus mehreren Threads gleichzeitig
+        (Stufe 1/Stufe 2), und der Rückgabewert von ask() bleibt ein reiner String."""
+        usage = getattr(self._tls, "usage", None)
+        return dict(usage) if usage else None
 
     def loaded_vram_bytes(self) -> int:
         """Zieldatei 9.3.11 VRAM-Check fürs Code-Modell — Summe von

@@ -29,6 +29,7 @@ import logging
 import requests
 
 from backend.services.config import get as cfg_get
+from backend.services.local_llm_service import LocalLLMMemoryError
 
 logger = logging.getLogger("trinity.vision_service")
 
@@ -45,6 +46,10 @@ class VisionService:
         # Text-Turn (siehe STATUS.md nach dem ersten echten Test).
         self.timeout = cfg_get(settings, "vision.timeout_seconds", 90)
         self._local = local_llm_service
+        # Beta 1.6: warum der letzte Aufruf kein Ergebnis lieferte ("memory" =
+        # zu wenig Arbeitsspeicher zum Laden von LLaVA), damit der Orchestrator
+        # eine ehrliche Antwort statt "nichts erkannt" geben kann.
+        self.last_error: str | None = None
         self.base_url = (
             local_llm_service.base_url
             if local_llm_service is not None
@@ -67,7 +72,10 @@ class VisionService:
         genau dieser Tausch bewusst NICHT gemacht wird)."""
         if not self.enabled:
             return None
+        self.last_error = None
         try:
+            if self._local is not None:
+                self._local.ensure_memory_for(self.model)  # RAM-Guard (Beta 1.6): LLaVA braucht ~8 GB
             b64 = base64.b64encode(image_bytes).decode("ascii")
             r = requests.post(
                 f"{self.base_url}/api/generate",
@@ -77,6 +85,10 @@ class VisionService:
             r.raise_for_status()
             text = r.json().get("response", "").strip()
             return text or None
+        except LocalLLMMemoryError as exc:
+            logger.warning("Bild-Analyse abgebrochen: %s", exc)
+            self.last_error = "memory"
+            return None
         except requests.RequestException as exc:
             logger.warning("Bild-Analyse fehlgeschlagen (%s): %s", self.model, exc)
             return None

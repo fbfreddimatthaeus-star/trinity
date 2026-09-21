@@ -415,3 +415,304 @@ def test_ask_timeout_override_replaces_configured_value_for_this_call_only():
         svc.ask("qwen2.5:14b", "system", [{"role": "user", "content": "hi"}], timeout=180)
     assert mock_post.call_args.kwargs["timeout"] == 180
     assert svc.timeout == 5  # der konfigurierte Standard selbst bleibt unverändert
+
+
+# ----------------------------------------------------------------------
+# Beta-Vorbereitung 1.3/1.4/1.6 — Fehlerarten, Ollama-Health, RAM-Schutz
+# ----------------------------------------------------------------------
+from backend.services import memory_guard as _mg  # noqa: E402
+from backend.services.local_llm_service import LocalLLMMemoryError, model_installed  # noqa: E402
+
+
+def _chat_ok(text="Hallo"):
+    resp = MagicMock()
+    resp.raise_for_status = lambda: None
+    resp.json.return_value = {"message": {"content": text}}
+    return resp
+
+
+def _ps_response(loaded):
+    resp = MagicMock(ok=True)
+    resp.json.return_value = {"models": [{"name": name} for name in loaded]}
+    return resp
+
+
+@pytest.mark.parametrize(
+    "exc, kind",
+    [
+        (requests.ConnectionError("down"), "unreachable"),
+        (requests.ConnectTimeout("Verbindung zu langsam"), "unreachable"),
+        (requests.ReadTimeout("Antwort dauert zu lange"), "timeout"),
+    ],
+)
+def test_error_kind_is_classified(exc, kind):
+    svc = make_service()
+    with patch("backend.services.local_llm_service.requests.post", side_effect=exc):
+        with pytest.raises(LocalLLMError) as info:
+            svc.ask("qwen2.5:14b", "system", [{"role": "user", "content": "hi"}])
+    assert info.value.kind == kind
+
+
+def test_http_404_is_classified_as_missing_model():
+    svc = make_service()
+    bad = MagicMock()
+    bad.raise_for_status.side_effect = requests.HTTPError("404", response=MagicMock(status_code=404))
+    with patch("backend.services.local_llm_service.requests.post", return_value=bad):
+        with pytest.raises(LocalLLMError) as info:
+            svc.ask("gibt-es-nicht:1b", "system", [{"role": "user", "content": "hi"}])
+    assert info.value.kind == "model_missing"
+
+
+def test_disabled_and_unknown_errors_have_their_own_kind():
+    assert make_service(enabled=False)._emit is not None
+    with pytest.raises(LocalLLMError) as info:
+        make_service(enabled=False).ask("m", "s", [])
+    assert info.value.kind == "disabled"
+    assert LocalLLMError("egal").kind == "other"
+
+
+def test_streaming_errors_are_classified_too():
+    svc = make_service()
+    with patch("backend.services.local_llm_service.requests.post", side_effect=requests.ReadTimeout("zu lange")):
+        with pytest.raises(LocalLLMError) as info:
+            svc.ask("qwen2.5:14b", "s", [{"role": "user", "content": "hi"}], on_chunk=lambda _t: None)
+    assert info.value.kind == "timeout"
+
+
+@pytest.mark.parametrize(
+    "name, installed, expected",
+    [
+        ("qwen2.5:14b", ["qwen2.5:14b", "llava:13b"], True),
+        ("qwen2.5:14b", ["qwen2.5:7b"], False),
+        ("llava", ["llava:latest"], True),        # Name ohne Tag meint :latest
+        ("llava", ["llava:13b"], False),
+        ("qwen2.5:14b", [], False),
+        ("", ["qwen2.5:14b"], False),
+    ],
+)
+def test_model_installed_matching(name, installed, expected):
+    assert model_installed(name, installed) is expected
+
+
+# ---- health() ----
+def test_health_reports_reachable_with_models():
+    svc = make_service()
+    resp = MagicMock(ok=True)
+    resp.json.return_value = {"models": [{"name": "qwen2.5:14b"}, {"name": "llava:13b"}]}
+    with patch("backend.services.local_llm_service.requests.get", return_value=resp):
+        assert svc.health() == {"enabled": True, "reachable": True, "models": ["qwen2.5:14b", "llava:13b"]}
+
+
+def test_health_reports_unreachable_without_raising():
+    svc = make_service()
+    with patch("backend.services.local_llm_service.requests.get", side_effect=requests.ConnectionError("aus")):
+        assert svc.health() == {"enabled": True, "reachable": False, "models": []}
+
+
+def test_health_treats_error_status_and_garbage_json_as_unreachable():
+    svc = make_service()
+    with patch("backend.services.local_llm_service.requests.get", return_value=MagicMock(ok=False)):
+        assert svc.health()["reachable"] is False
+    broken = MagicMock(ok=True)
+    broken.json.side_effect = ValueError("kein JSON")
+    with patch("backend.services.local_llm_service.requests.get", return_value=broken):
+        assert svc.health()["reachable"] is False
+
+
+def test_health_when_local_llm_disabled_never_calls_ollama():
+    svc = make_service(enabled=False)
+    with patch("backend.services.local_llm_service.requests.get") as mock_get:
+        assert svc.health() == {"enabled": False, "reachable": False, "models": []}
+    mock_get.assert_not_called()
+
+
+# ---- RAM-Schutz (1.6) ----
+def make_guarded(free_gb, loaded=(), **guard_settings):
+    svc = make_service()
+    svc.memory_guard = _mg.MemoryGuard({"memory_guard": {"enabled": True, **guard_settings}})
+    svc.memory_guard.available_gb = lambda: free_gb
+    events = []
+    svc.on_event = lambda code, **details: events.append((code, details))
+    return svc, events
+
+
+def test_guard_aborts_loading_below_2_gb_and_never_calls_chat():
+    svc, events = make_guarded(1.2)
+    with patch("backend.services.local_llm_service.requests.get", return_value=_ps_response([])), \
+         patch("backend.services.local_llm_service.requests.post") as mock_post:
+        with pytest.raises(LocalLLMMemoryError) as info:
+            svc.ask("qwen2.5:14b", "s", [{"role": "user", "content": "hi"}])
+    mock_post.assert_not_called()  # kein Ladeversuch -> kein OOM-Kill
+    assert info.value.kind == "memory"
+    assert isinstance(info.value, LocalLLMError)  # der ModelRouter fängt LocalLLMError
+    assert events == [("ram_critical", {"available_gb": 1.2, "model": "qwen2.5:14b"})]
+
+
+def test_guard_warns_between_2_and_4_gb_but_still_loads():
+    svc, events = make_guarded(3.1)
+    with patch("backend.services.local_llm_service.requests.get", return_value=_ps_response([])), \
+         patch("backend.services.local_llm_service.requests.post", return_value=_chat_ok("geladen")) as mock_post:
+        assert svc.ask("qwen2.5:14b", "s", [{"role": "user", "content": "hi"}]) == "geladen"
+    mock_post.assert_called_once()
+    assert events == [("ram_low", {"available_gb": 3.1, "model": "qwen2.5:14b"})]
+
+
+def test_guard_stays_silent_with_plenty_of_ram():
+    svc, events = make_guarded(9.0)
+    with patch("backend.services.local_llm_service.requests.get", return_value=_ps_response([])), \
+         patch("backend.services.local_llm_service.requests.post", return_value=_chat_ok()):
+        svc.ask("qwen2.5:14b", "s", [{"role": "user", "content": "hi"}])
+    assert events == []
+
+
+def test_guard_ignores_models_that_are_already_loaded():
+    """Ein geladenes Modell kostet keinen zusätzlichen Speicher — auch bei
+    0,3 GB frei darf die Anfrage nicht blockiert werden."""
+    svc, events = make_guarded(0.3)
+    with patch("backend.services.local_llm_service.requests.get", return_value=_ps_response(["qwen2.5:14b"])), \
+         patch("backend.services.local_llm_service.requests.post", return_value=_chat_ok("läuft")):
+        assert svc.ask("qwen2.5:14b", "s", [{"role": "user", "content": "hi"}]) == "läuft"
+    assert events == []
+
+
+def test_guard_does_not_block_when_ollama_is_unreachable():
+    """Antwortet /api/ps nicht, soll der eigentliche Request den echten Fehler
+    ("Ollama nicht erreichbar") liefern, nicht der RAM-Guard einen falschen."""
+    svc, events = make_guarded(0.3)
+    with patch("backend.services.local_llm_service.requests.get", side_effect=requests.ConnectionError("aus")), \
+         patch("backend.services.local_llm_service.requests.post", side_effect=requests.ConnectionError("aus")):
+        with pytest.raises(LocalLLMError) as info:
+            svc.ask("qwen2.5:14b", "s", [{"role": "user", "content": "hi"}])
+    assert info.value.kind == "unreachable"
+    assert events == []
+
+
+def test_guard_is_off_by_default_and_never_queries_ps():
+    svc = make_service()
+    assert svc.memory_guard.enabled is False
+    with patch("backend.services.local_llm_service.requests.get") as mock_get, \
+         patch("backend.services.local_llm_service.requests.post", return_value=_chat_ok()):
+        svc.ask("qwen2.5:14b", "s", [{"role": "user", "content": "hi"}])
+    mock_get.assert_not_called()
+
+
+def test_broken_event_callback_never_breaks_the_request():
+    svc, _ = make_guarded(3.0)
+    svc.on_event = MagicMock(side_effect=RuntimeError("Callback kaputt"))
+    with patch("backend.services.local_llm_service.requests.get", return_value=_ps_response([])), \
+         patch("backend.services.local_llm_service.requests.post", return_value=_chat_ok("ok")):
+        assert svc.ask("qwen2.5:14b", "s", [{"role": "user", "content": "hi"}]) == "ok"
+
+# ----------------------------------------------------------------------
+# Beta 1.6 — RAM-Guard auch fuer ensure_memory_for() und warm_up()
+# ----------------------------------------------------------------------
+def test_ensure_memory_for_raises_when_critical_and_is_silent_when_fine():
+    svc, events = make_guarded(1.0)
+    with patch("backend.services.local_llm_service.requests.get", return_value=_ps_response([])):
+        with pytest.raises(LocalLLMMemoryError):
+            svc.ensure_memory_for("llava:13b")
+    assert events[0][0] == "ram_critical"
+
+    ok_svc, ok_events = make_guarded(9.0)
+    with patch("backend.services.local_llm_service.requests.get", return_value=_ps_response([])):
+        ok_svc.ensure_memory_for("llava:13b")  # kein Fehler
+    assert ok_events == []
+
+
+def test_warm_up_is_skipped_when_memory_is_critical():
+    """Nach dem Game Modus lädt warm_up() das Modell vorab — bei knappem RAM
+    darf dieses proaktive Laden nie selbst das Problem auslösen."""
+    svc, events = make_guarded(0.8)
+    with patch("backend.services.local_llm_service.requests.get", return_value=_ps_response([])), \
+         patch("backend.services.local_llm_service.requests.post") as mock_post:
+        assert svc.warm_up("qwen2.5:14b") is False
+    mock_post.assert_not_called()
+
+
+def test_warm_up_still_works_normally_with_enough_memory():
+    svc, _ = make_guarded(9.0)
+    with patch("backend.services.local_llm_service.requests.get", return_value=_ps_response([])), \
+         patch("backend.services.local_llm_service.requests.post", return_value=MagicMock(ok=True)) as mock_post:
+        assert svc.warm_up("qwen2.5:14b") is True
+    mock_post.assert_called_once()
+
+
+# ----------------------------------------------------------------------
+# Beta 3.3 — Token-Zahlen der letzten Antwort (last_usage), thread-lokal
+# ----------------------------------------------------------------------
+def _ollama_reply(text="Hallo!", prompt=42, evaluated=7):
+    resp = MagicMock()
+    resp.raise_for_status = lambda: None
+    resp.json.return_value = {"message": {"content": text}, "prompt_eval_count": prompt, "eval_count": evaluated}
+    return resp
+
+
+def test_last_usage_reports_the_real_ollama_token_counts():
+    svc = make_service()
+    assert svc.last_usage() is None   # noch nichts gefragt
+    with patch("backend.services.local_llm_service.requests.post", return_value=_ollama_reply()):
+        svc.ask("qwen2.5:14b", "system", [{"role": "user", "content": "hi"}])
+    assert svc.last_usage() == {"input": 42, "output": 7}
+
+
+def test_last_usage_works_for_streaming_answers_too():
+    svc = make_service()
+    resp = MagicMock()
+    resp.raise_for_status = lambda: None
+    resp.iter_lines.return_value = _stream_lines(
+        {"message": {"content": "Hi"}, "done": False},
+        {"message": {"content": ""}, "done": True, "prompt_eval_count": 30, "eval_count": 9},
+    )
+    with patch("backend.services.local_llm_service.requests.post", return_value=resp):
+        svc.ask("qwen2.5:14b", "system", [{"role": "user", "content": "hi"}], on_chunk=lambda d: None)
+    assert svc.last_usage() == {"input": 30, "output": 9}
+
+
+def test_last_usage_is_cleared_when_the_next_call_fails():
+    """Sonst würde eine gescheiterte Antwort die Zahlen der vorigen tragen."""
+    svc = make_service()
+    with patch("backend.services.local_llm_service.requests.post", return_value=_ollama_reply()):
+        svc.ask("qwen2.5:14b", "system", [{"role": "user", "content": "hi"}])
+    with patch("backend.services.local_llm_service.requests.post", side_effect=requests.ConnectionError("down")):
+        with pytest.raises(LocalLLMError):
+            svc.ask("qwen2.5:14b", "system", [{"role": "user", "content": "hi"}])
+    assert svc.last_usage() is None
+
+
+def test_last_usage_missing_or_garbage_counts_become_zero_not_a_crash():
+    svc = make_service()
+    resp = MagicMock()
+    resp.raise_for_status = lambda: None
+    resp.json.return_value = {"message": {"content": "Hi"}, "prompt_eval_count": None, "eval_count": "kaputt"}
+    with patch("backend.services.local_llm_service.requests.post", return_value=resp):
+        assert svc.ask("m", "system", [{"role": "user", "content": "hi"}]) == "Hi"
+    assert svc.last_usage() == {"input": 0, "output": 0}
+
+
+def test_last_usage_belongs_to_the_calling_thread_only():
+    """Stufe 1 und Stufe 2 fragen aus verschiedenen Threads gleichzeitig."""
+    import threading
+
+    svc = make_service()
+    seen = {}
+
+    def other():
+        with patch("backend.services.local_llm_service.requests.post", return_value=_ollama_reply(prompt=1, evaluated=1)):
+            svc.ask("m", "system", [{"role": "user", "content": "hi"}])
+        seen["other"] = svc.last_usage()
+
+    with patch("backend.services.local_llm_service.requests.post", return_value=_ollama_reply(prompt=100, evaluated=50)):
+        svc.ask("m", "system", [{"role": "user", "content": "hi"}])
+    thread = threading.Thread(target=other)
+    thread.start()
+    thread.join()
+    assert seen["other"] == {"input": 1, "output": 1}
+    assert svc.last_usage() == {"input": 100, "output": 50}   # der andere Thread hat sie nicht überschrieben
+
+
+def test_last_usage_returns_a_copy():
+    svc = make_service()
+    with patch("backend.services.local_llm_service.requests.post", return_value=_ollama_reply()):
+        svc.ask("m", "system", [{"role": "user", "content": "hi"}])
+    svc.last_usage()["input"] = 999
+    assert svc.last_usage()["input"] == 42

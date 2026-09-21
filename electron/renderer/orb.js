@@ -31,6 +31,7 @@ window.TrinityOrb = function (canvas) {
   let phase = 0;
   let level = 0.5; // exponentiell geglättete Amplitude, verhindert Sprünge
   let lastTs = performance.now();
+  let running = true; // stop(): Beta 3.1 — der Ladebildschirm-Orb soll nach dem Start keine Rechenzeit mehr brauchen
 
   function lerp(a, b, t) {
     return a + (b - a) * t;
@@ -87,7 +88,7 @@ window.TrinityOrb = function (canvas) {
     ctx.fill();
     ctx.restore();
 
-    requestAnimationFrame(frame);
+    if (running) requestAnimationFrame(frame);
   }
 
   requestAnimationFrame(frame);
@@ -99,6 +100,9 @@ window.TrinityOrb = function (canvas) {
       from = { ...current };
       to = { ...STATE_PARAMS[next] };
       transitionStart = performance.now();
+    },
+    stop() {
+      running = false;
     },
   };
 };

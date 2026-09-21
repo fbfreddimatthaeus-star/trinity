@@ -1,0 +1,266 @@
+"""
+user_messages — alle Meldungen, die ein Beta-Tester im Chat/HUD zu sehen oder
+zu hören bekommt, an EINER Stelle (Beta-Vorbereitung 1.3/1.4/1.6/2.2/2.3).
+
+Regeln für diese Texte: Deutsch, ein bis zwei kurze Sätze, sagen WAS los ist
+und WAS der Nutzer tun kann — keine Stack-Traces, keine Exception-Namen, keine
+HTTP-/WebSocket-Codes. Die Formulierungen stammen aus dem Beta-Auftrag; wo der
+Auftrag nur den "Claude ist aktiv"-Fall nennt, gibt es hier zusätzlich die
+Variante für "kein API Key hinterlegt", damit Trinity nie einen Fallback
+behauptet, den es gar nicht gibt.
+
+Rein funktional (keine Seiteneffekte) -> leicht zu testen und zu ändern.
+"""
+from __future__ import annotations
+
+import re
+
+# --- Aktionen, die die UI als Button/Link neben einer Meldung anbietet ---
+ACTION_OPEN_SETUP = "open_setup"
+ACTION_CALIBRATE_MIC = "calibrate_mic"
+
+# --- Mikrofon (1.3 + 2.2) ---
+NO_MICROPHONE_CHAT = "Kein Mikrofon erkannt. Bitte Mikrofon anschließen und Trinity neu starten."
+NO_MICROPHONE_SPOKEN = "Kein Mikrofon gefunden. Bitte prüfe deine Audio-Einstellungen."
+MICROPHONE_BACK = "Mikrofon erkannt — ich höre wieder zu."
+WAKE_WORD_HINT = "Wake-Word nicht erkannt? Versuche Win+J oder erhöhe die Mikrofon-Lautstärke."
+
+# --- Beschädigte settings.json (Abschluss-Review) ---
+SETTINGS_INVALID = (
+    "Deine config/settings.json ist kein gültiges JSON — Trinity läuft solange mit den Standardwerten und "
+    "speichert nichts in die Datei. Bitte prüfe sie (fehlt ein Komma oder ein Anführungszeichen?) und starte Trinity neu."
+)
+
+# --- API Key (1.3) ---
+API_KEY_MISSING = "Kein API Key hinterlegt. Bitte im Setup eingeben."
+API_KEY_INVALID = "Der API Key wird von Anthropic nicht akzeptiert. Bitte prüfe ihn im Setup."
+
+
+def ollama_down(has_claude: bool) -> str:
+    """1.4 — Meldung beim Start bzw. wenn Ollama im Hintergrund-Check ausfällt."""
+    if has_claude:
+        return "Ollama nicht erreichbar — lokale Modelle deaktiviert, nutze Claude API als Fallback"
+    return (
+        "Ollama nicht erreichbar — lokale Modelle deaktiviert, und es ist kein API Key hinterlegt. "
+        "Bitte Ollama starten oder im Setup einen Key eingeben."
+    )
+
+
+def ollama_back() -> str:
+    return "Ollama ist wieder erreichbar — lokale Modelle sind aktiv."
+
+
+def model_missing(model: str) -> str:
+    """1.4 — exakt die Formulierung aus dem Auftrag."""
+    return f"Modell {model} nicht gefunden. Bitte `ollama pull {model}` ausführen."
+
+
+def local_unavailable(has_claude: bool) -> str:
+    """1.3 — pro Anfrage, wenn das lokale Modell nicht antwortet."""
+    if has_claude:
+        return "Lokales KI-Modell nicht verfügbar. Fallback auf Claude API aktiv."
+    return "Lokales KI-Modell nicht verfügbar und kein API Key hinterlegt — ich kann gerade nicht antworten."
+
+
+# --- Arbeitsspeicher (1.6) ---
+def ram_low(available_gb: float) -> str:
+    return (
+        f"Wenig freier Arbeitsspeicher ({available_gb:.1f} GB) — die Sprachausgabe läuft "
+        "vorübergehend auf dem Prozessor, damit das Modell laden kann."
+    )
+
+
+def ram_critical(available_gb: float, has_claude: bool) -> str:
+    base = (
+        f"Zu wenig freier Arbeitsspeicher ({available_gb:.1f} GB), um das lokale Modell zu laden. "
+        "Bitte schließe andere Programme."
+    )
+    if has_claude:
+        return f"{base} Ich nutze solange Claude."
+    return f"{base} Ohne API Key kann ich gerade nicht antworten."
+
+
+# --- Timeouts / Budget (2.3) ---
+def local_timeout(next_step: str) -> str:
+    """`next_step`: 'claude' | 'local' | 'none' — was Trinity als Nächstes versucht."""
+    if next_step == "claude":
+        return "Das lokale Modell braucht länger als erwartet — ich wechsle auf Claude."
+    if next_step == "local":
+        return "Das lokale Modell braucht länger als erwartet — ich versuche ein anderes."
+    return "Das lokale Modell braucht länger als erwartet und Claude ist nicht eingerichtet — bitte versuch es gleich nochmal."
+
+
+TTS_SLOW = "Sprachausgabe dauert länger wegen CPU-Modus — Text erscheint trotzdem sofort im Chat."
+BUDGET_EXHAUSTED = "Tageslimit für Claude API erreicht. Ich nutze nur noch lokale Modelle."
+
+
+def no_answer_possible(failure: dict, has_claude: bool) -> str | None:
+    """Ersetzt "Entschuldige, ich habe gerade keine Verbindung zu Claude.",
+    wenn KEIN Modell geantwortet hat. `failure` kommt aus
+    ModelRouter.last_failure(). None = keine bessere Erklärung bekannt (der
+    Aufrufer behält dann den bisherigen Text)."""
+    local = list(failure.get("local") or [])
+    claude = failure.get("claude")
+
+    if claude == "auth":
+        return "Der API Key wird nicht akzeptiert und das lokale Modell antwortet nicht. Bitte prüfe den Key im Setup."
+    if claude == "budget" and local:
+        return "Das Tageslimit für Claude ist erreicht und das lokale Modell antwortet nicht. Bitte versuch es später nochmal."
+
+    if "memory" in local:
+        tail = "Claude ist gerade nicht erreichbar." if has_claude else "Ohne API Key kann ich sonst nicht antworten."
+        return f"Zu wenig freier Arbeitsspeicher für das lokale Modell. Bitte schließe andere Programme. {tail}"
+    if "unreachable" in local:
+        if has_claude:
+            return "Ollama läuft nicht und Claude ist gerade nicht erreichbar. Bitte prüfe deine Internetverbindung oder starte Ollama."
+        return "Ollama läuft nicht und es ist kein API Key hinterlegt — ich kann gerade nicht antworten. Bitte Ollama starten oder im Setup einen Key eingeben."
+    if "model_missing" in local:
+        return "Das lokale Modell ist nicht installiert. Bitte in der Eingabeaufforderung `ollama pull qwen2.5:14b` ausführen."
+    if "timeout" in local:
+        return "Das lokale Modell antwortet zu langsam. Bitte versuch es gleich nochmal."
+    if not has_claude and local:
+        return "Das lokale Modell hat nicht geantwortet und es ist kein API Key hinterlegt. Bitte versuch es gleich nochmal."
+    return None
+
+
+# ---------------------------------------------------------------------------
+# Block 2.1 — Begrüßungs-Dialog beim ersten echten Start
+# ---------------------------------------------------------------------------
+ONBOARDING_GREETING = (
+    "Hey, ich bin Trinity. Du kannst mich mit Win+J aktivieren oder einfach sprechen "
+    "wenn das Mikrofon aktiv ist."
+)
+ONBOARDING_CLOSING = "Sag mir einfach was du brauchst."
+
+# Block 2.2 — Mikrofon kalibrieren
+CALIBRATING = "Bitte kurz still sein — ich messe 5 Sekunden lang die Umgebungsgeräusche."
+CALIBRATION_NO_MIC = "Kalibrieren geht nur mit Mikrofon. " + NO_MICROPHONE_CHAT
+
+
+def calibrated(ambient_pct: float) -> str:
+    """`ambient_pct`: gemessener Umgebungspegel in Prozent des Vollpegels."""
+    return (
+        f"Mikrofon kalibriert — Umgebungsgeräusch {ambient_pct:.1f} %. "
+        "Ich reagiere jetzt erst auf Stimmen, die deutlich lauter sind."
+    )
+
+
+def _shortcut_label(shortcut: str) -> str:
+    return "Win+B" if shortcut.strip().lower() in ("super+b", "win+b", "meta+b") else shortcut
+
+
+def capabilities(
+    *,
+    mic_ok: bool,
+    voice_loop: bool,
+    builder_enabled: bool,
+    builder_shortcut: str,
+    dashboard_enabled: bool,
+    dashboard_running: bool,
+    dashboard_port: int,
+    vision_enabled: bool,
+    vision_model: str,
+    ollama_up: bool | None,
+    installed_models: list[str],
+) -> list[dict]:
+    """Block 2.1 — die Übersicht "was ist aktiv, was nicht (und warum)" für den
+    ersten Start. Jeder Eintrag: {id, label, active, detail}. Grauer Punkt =
+    active False, mit Erklärung in `detail` (nie ein stiller Ausfall).
+    Reine Funktion ohne Seiteneffekte -> testbar; TrinityCore liefert nur den Zustand."""
+    from backend.services.local_llm_service import model_installed
+
+    if not mic_ok:
+        voice = {"active": False, "detail": "kein Mikrofon erkannt"}
+    elif voice_loop:
+        voice = {"active": True, "detail": "aktiv"}
+    else:
+        voice = {"active": True, "detail": "aktiv (Win+J startet eine Aufnahme)"}
+
+    if builder_enabled:
+        builder = {"active": True, "detail": f"aktiv ({_shortcut_label(builder_shortcut)})"}
+    else:
+        builder = {"active": False, "detail": "deaktiviert"}
+
+    if not dashboard_enabled:
+        dashboard = {"active": False, "detail": "deaktiviert"}
+    elif dashboard_running:
+        dashboard = {"active": True, "detail": f"aktiv (localhost:{dashboard_port})"}
+    else:
+        dashboard = {"active": False, "detail": f"nicht gestartet — Port {dashboard_port} evtl. belegt"}
+
+    if not vision_enabled:
+        vision = {"active": False, "detail": "deaktiviert"}
+    elif ollama_up is False:
+        vision = {"active": False, "detail": "Ollama nicht erreichbar"}
+    elif ollama_up and not model_installed(vision_model, installed_models):
+        vision = {"active": False, "detail": "LLaVA nicht installiert"}
+    else:
+        vision = {"active": True, "detail": "aktiv"}
+
+    return [
+        {"id": "voice", "label": "Voice", **voice},
+        {"id": "builder", "label": "Builder", **builder},
+        {"id": "dashboard", "label": "Dashboard", **dashboard},
+        {"id": "vision", "label": "Vision", **vision},
+    ]
+
+
+# --- Modell-Label und Token-Zahl unter jeder Antwort (Block 3.2/3.3) ---
+_CLAUDE_FAMILY_RE = re.compile(r"^claude-(?:\d+(?:-\d+)*-)?([a-z]+)")
+
+
+def _claude_family(model: str) -> str:
+    """"claude-sonnet-4-6" -> "claude-sonnet" (die Versionsnummer wechselt, für
+    den Nutzer zählt die Modellfamilie); ältere Namen wie
+    "claude-3-5-sonnet-20241022" ergeben ebenfalls "claude-sonnet"."""
+    name = (model or "").strip().lower()
+    match = _CLAUDE_FAMILY_RE.match(name)
+    if match:
+        return f"claude-{match.group(1)}"
+    return name or "claude"
+
+
+def model_label(source: str | None, claude_model: str = "") -> str | None:
+    """Beschriftung unter einer Antwort. `source` wie der ModelRouter sie liefert:
+    "ollama-qwen2.5:14b" -> "qwen2.5:14b · lokal", "claude" -> "claude-sonnet · API".
+    None, wenn es nichts Ehrliches anzuzeigen gibt (Fehlertext "fallback",
+    Orchestrator-Antworten ohne Modell)."""
+    if not isinstance(source, str) or not source:
+        return None
+    if source.startswith("ollama-") and len(source) > len("ollama-"):
+        return f"{source[len('ollama-'):]} · lokal"
+    if source == "claude":
+        return f"{_claude_family(claude_model)} · API"
+    return None
+
+
+# --- Apps schließen (Block 3.4): ehrlich, keine Bestätigung ohne Wirkung ---
+CLOSE_APP_UNAVAILABLE = "Ich kann Apps aktuell nicht schließen — das musst du manuell tun."
+
+
+def close_app_result(outcome: str, name: str) -> str:
+    """`outcome`: das Ergebnis von ControlService.close_app()
+    (closed | not_running | still_open | protected | unavailable)."""
+    name = (name or "").strip()
+    subject = name or "Die App"   # Satzanfang
+    obj = name or "die App"       # mitten im Satz
+    if outcome == "closed":
+        return f"{name} geschlossen." if name else "Die App ist geschlossen."
+    if outcome == "not_running":
+        return f"{subject} läuft gerade nicht."
+    if outcome == "still_open":
+        return (
+            f"Ich habe {obj} zum Schließen aufgefordert, aber es ist noch offen — "
+            "vielleicht fragt es, ob du speichern möchtest."
+        )
+    if outcome == "protected":
+        return f"{subject} schließe ich nicht von mir aus — das überlasse ich dir."
+    return CLOSE_APP_UNAVAILABLE
+
+
+# --- Browser (Block 3.5) ---
+BROWSER_NOT_FOUND = (
+    "Ich finde keinen Browser (Chrome, Brave oder Edge). "
+    "Trage den Pfad in config/settings.json unter apps.browser ein."
+)
+

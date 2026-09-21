@@ -51,6 +51,18 @@ numpy>=1.26.0
 # Scheduler
 APScheduler>=3.10.0
 
+# Dashboard (backend/dashboard/, Zieldatei Phase 10) — bis 2026-09-21 fehlten
+# diese Pakete hier, obwohl das Backend sie importiert: sie waren nur im
+# Entwickler-venv "zufällig" vorhanden. Eine frische Installation (install.bat)
+# hätte dadurch kein Dashboard gehabt. psutil: RAM-Schutz vor dem Laden eines
+# Ollama-Modells (memory_guard.py).
+fastapi>=0.115
+uvicorn>=0.30
+zeroconf>=0.130
+webauthn>=3.0
+pydantic>=2.5
+psutil>=5.9
+
 # Windows-Steuerung
 pygetwindow>=0.0.9
 pyperclip>=1.8.2

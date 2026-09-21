@@ -239,6 +239,12 @@ def test_real_codegen_produces_applicable_patch(tmp_path, monkeypatch):
     )
 
     settings = load_settings()
+    # Dieser Test prüft die Codegen gegen ein ECHTES Ollama — nicht den RAM-
+    # Schutz. Ohne diese Zeile hängt das Ergebnis vom freien Arbeitsspeicher der
+    # Testmaschine ab (settings.example.json aktiviert den Guard; ein noch
+    # geladenes 14B-Modell aus einem früheren Lauf belegt ~9 GB und lässt ihn
+    # das Laden des Coder-Modells zu Recht blockieren). Der Guard hat eigene Tests.
+    settings.setdefault("memory_guard", {})["enabled"] = False
     router = ModelRouter(settings, LLMService(settings), LocalLLMService(settings))
     svc = CodeGenService(router)
 

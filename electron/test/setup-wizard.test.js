@@ -1,0 +1,489 @@
+"use strict";
+
+// Tests für den Setup-Wizard (Beta-Vorbereitung 1.2): reine Logik
+// (setup-logic.js), Lesen/Schreiben von settings.json (settings-io.js),
+// Key-Prüfung (anthropic-check.js) sowie statische Sicherheits-Checks für
+// Fenster, IPC und Renderer — gleiches Muster wie die übrigen Electron-Tests.
+
+const { describe, it, beforeEach, afterEach } = require("node:test");
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const os = require("node:os");
+const path = require("node:path");
+
+const ROOT = path.join(__dirname, "..");
+const logic = require(path.join(ROOT, "setup-logic.js"));
+const { checkAnthropicKey } = require(path.join(ROOT, "anthropic-check.js"));
+
+const read = (...parts) => fs.readFileSync(path.join(ROOT, ...parts), "utf-8");
+
+const FRESH = {
+  anthropic: { api_key: "sk-ant-DEIN-KEY" },
+  stt: { input_device: null },
+  memory: { vault_path: "C:\\trinity-vault" },
+  tts: { engine: "pyttsx3" },
+  setup: { completed: false },
+};
+const nothingExists = { exists: () => false };
+const everythingExists = { exists: () => true };
+
+// ---------------------------------------------------------------------------
+describe("Wizard-Trigger: nur einmal, nur was noch fehlt", () => {
+  it("frische Installation (Example-Werte) zeigt den Wizard mit allen vier Schritten", () => {
+    assert.equal(logic.wizardNeeded(FRESH, nothingExists), true);
+    assert.deepEqual(logic.stepsNeeded(FRESH, nothingExists), ["api_key", "microphone", "vault", "tts"]);
+  });
+
+  it("setup.completed=true unterdrückt den Wizard immer — auch mit Platzhalter-Key (Nutzer-Instanz)", () => {
+    const settings = { ...FRESH, setup: { completed: true } };
+    assert.equal(logic.wizardNeeded(settings, nothingExists), false);
+  });
+
+  it("bereits gesetzte Felder werden übersprungen", () => {
+    const settings = {
+      anthropic: { api_key: "sk-ant-api03-echterkey123" },
+      stt: { input_device: "Mikrofon (Headset)" },
+      memory: { vault_path: "C:\\mein-vault" },
+      tts: { engine: "xtts" },
+    };
+    assert.deepEqual(logic.stepsNeeded(settings, everythingExists), []);
+    assert.equal(logic.wizardNeeded(settings, everythingExists), false);
+  });
+
+  it("überspringt einzeln: vorhandener Vault-Ordner, gesetzter Key, gewähltes Mikrofon", () => {
+    const settings = {
+      anthropic: { api_key: "sk-ant-api03-echterkey123" },
+      stt: { input_device: null },
+      memory: { vault_path: "C:\\vorhanden" },
+      tts: { engine: "pyttsx3" },
+    };
+    assert.deepEqual(logic.stepsNeeded(settings, everythingExists), ["microphone", "tts"]);
+  });
+
+  it("der ausgelieferte Standard-Vault zählt NIE als gewählt — auch wenn das Backend ihn schon angelegt hat", () => {
+    // Real gefunden (Frisch-Installation): start-trinity.bat startet das Backend
+    // vor der Oberfläche, MemoryService legt C:\trinity-vault sofort an, der
+    // Wizard sah "existiert" und übersprang den Vault-Schritt für alle Tester.
+    for (const variant of ["C:\\trinity-vault", "c:\\TRINITY-VAULT\\", "C:/trinity-vault"]) {
+      const settings = {
+        anthropic: { api_key: "sk-ant-api03-echterkey123" }, stt: { input_device: "Mic" },
+        memory: { vault_path: variant }, tts: { engine: "xtts" },
+      };
+      assert.deepEqual(logic.stepsNeeded(settings, everythingExists), ["vault"], variant);
+    }
+  });
+
+  it("ein selbst gewählter, vorhandener Vault-Ordner wird übersprungen", () => {
+    const settings = {
+      anthropic: { api_key: "sk-ant-api03-echterkey123" }, stt: { input_device: "Mic" },
+      memory: { vault_path: "D:\\Meine Notizen\\trinity" }, tts: { engine: "xtts" },
+    };
+    assert.deepEqual(logic.stepsNeeded(settings, everythingExists), []);
+  });
+
+  it("ein Vault-Pfad, der auf dieser Maschine nicht existiert, gilt NICHT als gesetzt", () => {
+    // Real gefunden: settings.example.json enthielt den Entwickler-Pfad
+    // C:\Users\Frederik\trinity-vault — der Wizard hätte ihn übersprungen.
+    const settings = { ...FRESH, memory: { vault_path: "C:\\Users\\Frederik\\trinity-vault" } };
+    assert.ok(logic.stepsNeeded(settings, nothingExists).includes("vault"));
+  });
+
+  it("leere/fehlende Settings brechen nichts (Regel 4/10)", () => {
+    assert.doesNotThrow(() => logic.stepsNeeded({}, nothingExists));
+    assert.doesNotThrow(() => logic.stepsNeeded(undefined, nothingExists));
+    assert.equal(logic.wizardNeeded({}, nothingExists), true);
+  });
+});
+
+describe("Modi: Ersteinrichtung, alles nochmal, einzelner Schritt", () => {
+  it("'all' zeigt alle vier Schritte unabhängig vom Inhalt", () => {
+    assert.deepEqual(logic.stepsForMode({ setup: { completed: true } }, "all"), logic.ALL_STEPS);
+  });
+  it("ein einzelner Schritt (Link 'Setup öffnen' bei fehlendem Key) zeigt nur diesen", () => {
+    assert.deepEqual(logic.stepsForMode(FRESH, "api_key"), ["api_key"]);
+  });
+  it("unbekannter Modus fällt auf 'nur fehlende Schritte' zurück", () => {
+    assert.deepEqual(logic.stepsForMode(FRESH, "irgendwas", nothingExists), logic.stepsNeeded(FRESH, nothingExists));
+  });
+});
+
+// ---------------------------------------------------------------------------
+describe("API-Key: Platzhalter, Format, Vorbelegung", () => {
+  it("erkennt Platzhalter wie das Backend (llm_service.is_placeholder_key)", () => {
+    for (const key of [undefined, null, "", "   ", "sk-ant-DEIN-KEY"]) assert.equal(logic.isPlaceholderKey(key), true, String(key));
+    assert.equal(logic.isPlaceholderKey("sk-ant-api03-abcdefghij"), false);
+  });
+
+  it("Formatprüfung: sk-ant- Präfix, mindestens 10 Zeichen danach, keine Leerzeichen", () => {
+    assert.equal(logic.looksLikeAnthropicKey("sk-ant-api03-AbC_dEf-123456"), true);
+    assert.equal(logic.looksLikeAnthropicKey("  sk-ant-api03-AbC_dEf-123456  "), true);
+    for (const bad of ["", "sk-ant-", "sk-ant-kurz", "hallo", "sk-openai-abcdefghijklmn", "sk-ant-abc def ghijkl"]) {
+      assert.equal(logic.looksLikeAnthropicKey(bad), false, bad);
+    }
+  });
+
+  it("currentValues gibt NIE den gespeicherten Key an den Renderer", () => {
+    const values = logic.currentValues({ anthropic: { api_key: "sk-ant-api03-GEHEIMGEHEIM" } });
+    assert.equal(values.hasKey, true);
+    assert.ok(!JSON.stringify(values).includes("GEHEIM"));
+  });
+
+  it("currentValues liefert sinnvolle Vorgaben (Standard-Vault, pyttsx3, Standard-Mikrofon)", () => {
+    const values = logic.currentValues({});
+    assert.deepEqual(values, { hasKey: false, microphone: null, vaultPath: "C:\\trinity-vault", ttsEngine: "pyttsx3" });
+  });
+});
+
+// ---------------------------------------------------------------------------
+describe("Vault-Pfad-Validierung", () => {
+  it("akzeptiert absolute Pfade und normalisiert (Slashes, Endbackslash)", () => {
+    assert.deepEqual(logic.validateVaultPath("C:\\trinity-vault"), { ok: true, normalized: "C:\\trinity-vault" });
+    assert.deepEqual(logic.validateVaultPath("D:/Daten/Trinity/"), { ok: true, normalized: "D:\\Daten\\Trinity" });
+    assert.equal(logic.validateVaultPath("\\\\server\\freigabe\\trinity").ok, true);
+    assert.equal(logic.validateVaultPath("  C:\\mit Leerzeichen\\vault  ").normalized, "C:\\mit Leerzeichen\\vault");
+  });
+
+  it("lehnt ab: leer, relativ, Laufwerks-Root, Systemordner, ungültige Zeichen, '..'", () => {
+    for (const bad of ["", "   ", "vault", "relativ\\pfad", "C:", "C:\\", "C:\\Windows", "C:\\Windows\\System32\\x",
+      "C:\\Program Files\\Trinity", 'C:\\vau"lt', "C:\\vault|x", "C:\\vault?", "C:\\a\\..\\b"]) {
+      assert.equal(logic.validateVaultPath(bad).ok, false, `sollte abgelehnt werden: ${bad}`);
+    }
+  });
+
+  it("jede Ablehnung hat eine verständliche deutsche Meldung", () => {
+    const { error } = logic.validateVaultPath("relativ");
+    assert.match(error, /vollständigen Pfad/);
+  });
+
+  it("checkVaultWritable legt den Ordner an und räumt die Testdatei wieder weg", () => {
+    const dir = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "trinity-vault-")), "neu", "vault");
+    assert.deepEqual(logic.checkVaultWritable(dir), { ok: true });
+    assert.ok(fs.existsSync(dir));
+    assert.deepEqual(fs.readdirSync(dir), []);
+  });
+
+  it("checkVaultWritable meldet verständlich, wenn nicht geschrieben werden kann", () => {
+    const failing = { mkdirSync() { const e = new Error("no"); e.code = "EACCES"; throw e; } };
+    const result = logic.checkVaultWritable("C:\\gesperrt", failing);
+    assert.equal(result.ok, false);
+    assert.match(result.error, /nicht speichern/);
+  });
+});
+
+// ---------------------------------------------------------------------------
+describe("buildPatch: Whitelist, Validierung, setup.completed", () => {
+  it("baut den Patch aus allen vier Antworten und markiert die Einrichtung als abgeschlossen", () => {
+    const { patch, ok, errors } = logic.buildPatch({
+      apiKey: "sk-ant-api03-abcdefghij", microphone: "Mikrofon (Headset)", vaultPath: "C:\\trinity-vault", ttsEngine: "xtts",
+    });
+    assert.equal(ok, true);
+    assert.deepEqual(errors, {});
+    assert.deepEqual(patch, {
+      anthropic: { api_key: "sk-ant-api03-abcdefghij" },
+      stt: { input_device: "Mikrofon (Headset)" },
+      memory: { vault_path: "C:\\trinity-vault" },
+      tts: { engine: "xtts" },
+      setup: { completed: true },
+    });
+  });
+
+  it("leerer Key = übersprungen: der vorhandene Key wird NICHT angefasst", () => {
+    const { patch } = logic.buildPatch({ apiKey: "", microphone: null, vaultPath: "C:\\v", ttsEngine: "pyttsx3" });
+    assert.ok(!("anthropic" in patch));
+    assert.equal(patch.stt.input_device, null); // Standard-Mikrofon ist eine gültige Antwort
+  });
+
+  it("Standard-Mikrofon (null/leer) wird als null gespeichert", () => {
+    assert.equal(logic.buildPatch({ microphone: "" }).patch.stt.input_device, null);
+    assert.equal(logic.buildPatch({ microphone: null }).patch.stt.input_device, null);
+  });
+
+  it("nur beantwortete Felder landen im Patch (einzelner Schritt lässt den Rest unberührt)", () => {
+    const { patch } = logic.buildPatch({ apiKey: "sk-ant-api03-abcdefghij" }, { markCompleted: false });
+    assert.deepEqual(patch, { anthropic: { api_key: "sk-ant-api03-abcdefghij" } });
+  });
+
+  it("ungültige Eingaben ergeben Fehler und KEINEN setup.completed-Marker", () => {
+    const result = logic.buildPatch({ apiKey: "quatsch", vaultPath: "relativ", ttsEngine: "raketen-stimme" });
+    assert.equal(result.ok, false);
+    assert.deepEqual(Object.keys(result.errors).sort(), ["apiKey", "ttsEngine", "vaultPath"]);
+    assert.ok(!("setup" in result.patch));
+  });
+
+  it("Whitelist: fremde Felder (z.B. self_dev, dashboard.auth) können den Wizard nie verlassen", () => {
+    const { patch } = logic.buildPatch({
+      apiKey: "", self_dev: { enabled: true }, dashboard: { auth: { enabled: false } },
+      telegram: { bot_token: "x" }, __proto__: { polluted: true }, constructor: "x",
+    });
+    assert.deepEqual(Object.keys(patch), ["setup"]);
+    assert.equal({}.polluted, undefined);
+  });
+
+  it("robust gegen null/undefined/Müll (Regel 4)", () => {
+    assert.doesNotThrow(() => logic.buildPatch(null));
+    assert.doesNotThrow(() => logic.buildPatch(undefined));
+    assert.deepEqual(logic.buildPatch(undefined).patch, { setup: { completed: true } });
+  });
+});
+
+// ---------------------------------------------------------------------------
+describe("settings-io: sicher lesen und schreiben", () => {
+  let dir;
+  let previous;
+  let io;
+
+  beforeEach(() => {
+    dir = fs.mkdtempSync(path.join(os.tmpdir(), "trinity-settings-"));
+    previous = process.env.TRINITY_SETTINGS_PATH;
+    process.env.TRINITY_SETTINGS_PATH = path.join(dir, "settings.json");
+    delete require.cache[require.resolve(path.join(ROOT, "settings-io.js"))];
+    io = require(path.join(ROOT, "settings-io.js"));
+  });
+
+  afterEach(() => {
+    if (previous === undefined) delete process.env.TRINITY_SETTINGS_PATH;
+    else process.env.TRINITY_SETTINGS_PATH = previous;
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+
+  it("TRINITY_SETTINGS_PATH überschreibt den Pfad (Tests berühren nie die echte Config)", () => {
+    assert.equal(io.settingsPath(), path.join(dir, "settings.json"));
+  });
+
+  it("settingsFileIsInvalid erkennt eine beschädigte Datei, aber nicht eine fehlende oder gültige", () => {
+    assert.equal(io.settingsFileIsInvalid(), false); // keine Datei
+    fs.writeFileSync(io.settingsPath(), '{ "a": 1, }');
+    assert.equal(io.settingsFileIsInvalid(), true); // Komma zu viel
+    fs.writeFileSync(io.settingsPath(), '["kein", "objekt"]');
+    assert.equal(io.settingsFileIsInvalid(), true);
+    fs.writeFileSync(io.settingsPath(), "");
+    assert.equal(io.settingsFileIsInvalid(), true);
+    fs.writeFileSync(io.settingsPath(), '{ "a": 1 }');
+    assert.equal(io.settingsFileIsInvalid(), false);
+    fs.writeFileSync(io.settingsPath(), "\ufeff" + '{ "a": 1 }');
+    assert.equal(io.settingsFileIsInvalid(), false); // BOM (Notepad) ist erlaubt
+  });
+
+  it("main.js öffnet bei beschädigter settings.json den Wizard NICHT automatisch (--setup erzwingt ihn weiter)", () => {
+    const main = fs.readFileSync(path.join(ROOT, "main.js"), "utf-8");
+    assert.match(main, /const brokenSettings = settingsIO\.settingsFileIsInvalid\(\)/);
+    assert.match(main, /forceSetup \|\| \(!brokenSettings && wizardNeeded\(loadSettings\(\)\)\)/);
+  });
+
+  it("ohne settings.json wird das Example gelesen", () => {
+    const loaded = io.loadSettings();
+    assert.equal(loaded.setup.completed, false);
+    assert.equal(loaded.dashboard.host, "127.0.0.1");
+  });
+
+  it("updateSettings merged tief, erhält alle anderen Werte und legt ein .bak an", () => {
+    fs.writeFileSync(io.settingsPath(), JSON.stringify({ tts: { engine: "pyttsx3", language: "de" }, eigenes: 42 }));
+    io.updateSettings({ tts: { engine: "xtts" }, setup: { completed: true } });
+    const saved = JSON.parse(fs.readFileSync(io.settingsPath(), "utf-8"));
+    assert.deepEqual(saved, { tts: { engine: "xtts", language: "de" }, eigenes: 42, setup: { completed: true } });
+    assert.equal(JSON.parse(fs.readFileSync(io.settingsPath() + ".bak", "utf-8")).tts.engine, "pyttsx3");
+    assert.ok(!fs.existsSync(io.settingsPath() + ".tmp"), "Temp-Datei muss weg sein (atomares Schreiben)");
+  });
+
+  it("ohne settings.json entsteht die Datei aus dem EXAMPLE plus Patch, nie nur aus dem Patch", () => {
+    io.updateSettings({ setup: { completed: true } });
+    const saved = JSON.parse(fs.readFileSync(io.settingsPath(), "utf-8"));
+    assert.equal(saved.setup.completed, true);
+    assert.equal(saved.websocket.port, 8765);
+    assert.ok(saved.local_llm && saved.memory);
+  });
+
+  it("überschreibt eine beschädigte settings.json NIE (sonst wären die Einstellungen des Nutzers weg)", () => {
+    fs.writeFileSync(io.settingsPath(), "{ das ist kein json");
+    assert.throws(() => io.updateSettings({ x: 1 }), io.SettingsError);
+    assert.equal(fs.readFileSync(io.settingsPath(), "utf-8"), "{ das ist kein json");
+  });
+
+  it("die Fehlermeldung bei beschädigter Datei ist verständlich", () => {
+    fs.writeFileSync(io.settingsPath(), "kaputt");
+    assert.throws(() => io.updateSettings({}), /beschädigt/);
+  });
+
+  it("liest Dateien mit UTF-8-BOM (Notepad/PowerShell 5.1) korrekt", () => {
+    fs.writeFileSync(io.settingsPath(), "\uFEFF" + JSON.stringify({ umlaut: "äöü" }));
+    assert.equal(io.loadSettings().umlaut, "äöü");
+  });
+
+  it("deepMerge ersetzt Arrays und Skalare, verändert die Eingaben nicht", () => {
+    const base = { a: { x: 1 }, list: [1, 2] };
+    const merged = io.deepMerge(base, { a: { y: 2 }, list: [9] });
+    assert.deepEqual(merged, { a: { x: 1, y: 2 }, list: [9] });
+    assert.deepEqual(base, { a: { x: 1 }, list: [1, 2] });
+  });
+});
+
+// ---------------------------------------------------------------------------
+describe("Key-Check gegen Anthropic (Testfall 'Falscher API Key')", () => {
+  const respond = (statusCode) => async () => ({ statusCode });
+
+  it("200 -> gültig", async () => {
+    assert.equal((await checkAnthropicKey("sk-ant-api03-abcdefghij", { request: respond(200) })).status, "valid");
+  });
+
+  it("401 und 403 -> ungültig, mit verständlicher Meldung", async () => {
+    for (const code of [401, 403]) {
+      const result = await checkAnthropicKey("sk-ant-api03-abcdefghij", { request: respond(code) });
+      assert.equal(result.status, "invalid");
+      assert.match(result.message, /nicht akzeptiert/);
+    }
+  });
+
+  it("Server-/Rate-Limit-Fehler -> unbekannt (Nutzer entscheidet selbst)", async () => {
+    for (const code of [429, 500, 503]) {
+      assert.equal((await checkAnthropicKey("sk-ant-api03-abcdefghij", { request: respond(code) })).status, "unknown");
+    }
+  });
+
+  it("Netzwerkfehler/Timeout -> unbekannt, nie eine Exception, keine rohe Fehlermeldung", async () => {
+    const result = await checkAnthropicKey("sk-ant-api03-abcdefghij", {
+      request: async () => { throw new Error("getaddrinfo ENOTFOUND api.anthropic.com"); },
+    });
+    assert.equal(result.status, "unknown");
+    assert.ok(!/ENOTFOUND|getaddrinfo/.test(result.message));
+  });
+
+  it("leerer Key wird gar nicht erst gesendet", async () => {
+    let called = false;
+    const result = await checkAnthropicKey("   ", { request: async () => { called = true; return { statusCode: 200 }; } });
+    assert.equal(result.status, "invalid");
+    assert.equal(called, false);
+  });
+
+  it("sendet den Key als x-api-key an api.anthropic.com und sonst nirgends hin", () => {
+    const src = read("anthropic-check.js");
+    assert.match(src, /hostname:\s*API_HOST/);
+    assert.match(src, /API_HOST\s*=\s*["']api\.anthropic\.com["']/);
+    assert.match(src, /"x-api-key":\s*key/);
+    assert.ok(!/console\.log\([^)]*key/i.test(src), "der Key darf nie geloggt werden");
+  });
+});
+
+// ---------------------------------------------------------------------------
+describe("Setup-Fenster: gehärtet (statische Prüfung)", () => {
+  const src = read("setup-window.js");
+
+  it("contextIsolation an, nodeIntegration aus, sandbox nicht abgeschaltet", () => {
+    assert.match(src, /contextIsolation\s*:\s*true/);
+    assert.match(src, /nodeIntegration\s*:\s*false/);
+    assert.ok(!/sandbox\s*:\s*false/.test(src));
+    assert.ok(!/webSecurity\s*:\s*false/.test(src));
+  });
+
+  it("jeder IPC-Handler prüft, dass der Aufruf aus dem Wizard-Fenster kommt", () => {
+    const handlers = [...src.matchAll(/ipcMain\.(?:handle|on)\(\s*["'](setup-[a-z-]+)["']/g)].map((m) => m[1]);
+    assert.deepEqual(handlers.sort(), [
+      "setup-check-vault", "setup-finish", "setup-get-state", "setup-open-external",
+      "setup-pick-vault-dir", "setup-save", "setup-validate-key",
+    ]);
+    assert.equal((src.match(/isFromWizard\(event\)/g) || []).length >= handlers.length, true);
+  });
+
+  it("externe Links nur über eine feste Allowlist (kein beliebiges shell.openExternal)", () => {
+    assert.match(src, /EXTERNAL_ALLOWLIST/);
+    assert.match(src, /EXTERNAL_ALLOWLIST\.some\(/);
+    const { EXTERNAL_ALLOWLIST } = require(path.join(ROOT, "setup-window.js"));
+    const allowed = (url) => EXTERNAL_ALLOWLIST.some((re) => re.test(url));
+    assert.equal(allowed("https://console.anthropic.com/settings/keys"), true);
+    for (const bad of ["http://console.anthropic.com/", "https://evil.example/", "file:///C:/Windows/notepad.exe",
+      "https://console.anthropic.com.evil.example/", "javascript:alert(1)"]) {
+      assert.equal(allowed(bad), false, bad);
+    }
+  });
+
+  it("blockiert Navigation und neue Fenster", () => {
+    assert.match(src, /setWindowOpenHandler\(\(\)\s*=>\s*\(\{\s*action:\s*["']deny["']/);
+    assert.match(src, /will-navigate/);
+  });
+
+  it("schreibt settings.json nur über buildPatch-Whitelist + settings-io", () => {
+    assert.match(src, /logic\.buildPatch\(answers/);
+    assert.match(src, /settingsIO\.updateSettings\(patch\)/);
+    assert.ok(!/writeFileSync/.test(src), "setup-window.js darf nicht selbst Dateien schreiben");
+  });
+
+  it("die Brücke im Preload exponiert nur die benötigten Funktionen, kein rohes ipcRenderer", () => {
+    const preload = read("setup-preload.js");
+    const exposed = [...preload.matchAll(/^\s{2}([a-zA-Z]+):\s*\(/gm)].map((m) => m[1]).sort();
+    assert.deepEqual(exposed, ["checkVault", "finish", "getState", "openExternal", "pickVaultDir", "save", "validateKey"]);
+    assert.ok(!/exposeInMainWorld\([^)]*ipcRenderer\s*\)/.test(preload));
+  });
+});
+
+describe("Setup-Renderer: CSP und sichere DOM-Nutzung", () => {
+  const html = read("renderer", "setup.html");
+  const js = read("renderer", "setup.js");
+
+  it("hat eine restriktive CSP ohne externe Quellen; Netzwerk nur zum lokalen Backend", () => {
+    const csp = html.match(/http-equiv=["']Content-Security-Policy["'][^>]*content=(["'])((?:(?!\1)[\s\S])+)\1/i)[2];
+    assert.match(csp, /default-src\s+'none'/);
+    assert.match(csp, /script-src\s+'self'(;|$)/);
+    assert.match(csp, /connect-src\s+ws:\/\/localhost:8765/);
+    assert.ok(!/https?:\/\//.test(csp), "keine externen Hosts in der CSP");
+    assert.ok(!/<script[^>]+src=["']https?:/i.test(html), "keine externen Skripte");
+  });
+
+  it("nutzt nirgends innerHTML/eval/document.write", () => {
+    assert.ok(!/\.innerHTML\s*=/.test(js));
+    assert.ok(!/\beval\s*\(/.test(js));
+    assert.ok(!/new\s+Function\s*\(/.test(js));
+    assert.ok(!/document\.write\s*\(/.test(js));
+  });
+
+  it("verbindet nur zu localhost", () => {
+    assert.match(js, /WS_URL\s*=\s*["']ws:\/\/localhost:8765["']/);
+  });
+
+  it("der API-Key wird nie geloggt", () => {
+    assert.ok(!/console\.(log|info|warn|error)\([^)]*(key|apiKey)/i.test(js));
+  });
+
+  it("Key-Schritt ist überspringbar ('Ohne Key fortfahren') und sagt klar, dass er optional ist", () => {
+    assert.match(html, /Ohne Key fortfahren/);
+    assert.match(html, /optional/);
+  });
+
+  it("nennt die vier Schritte aus dem Auftrag: Key, Mikrofon, Vault (Standard C:\\trinity-vault), Sprachausgabe", () => {
+    for (const step of ["api_key", "microphone", "vault", "tts"]) assert.match(html, new RegExp(`data-step="${step}"`));
+    assert.equal(logic.DEFAULT_VAULT_PATH, "C:\\trinity-vault");
+    assert.match(html, /Windows-Stimme/);
+    assert.match(html, /XTTS/);
+  });
+
+  it("fordert nach dem Speichern einen Backend-Neustart an, damit Einstellungen wirken", () => {
+    assert.match(js, /type:\s*["']restart_backend["']/);
+    assert.match(js, /type:\s*["']get_setup_info["']/);
+  });
+});
+
+describe("main.js: Wizard-Ablauf beim Start", () => {
+  const main = read("main.js");
+
+  it("zeigt den Wizard VOR dem HUD (wizardNeeded / --setup), dann erst createWindow()", () => {
+    assert.match(main, /wizardNeeded\(loadSettings\(\)\)/);
+    assert.match(main, /process\.argv\.includes\(["']--setup["']\)/);
+    const wizardAt = main.indexOf("await setupWindow.open(");
+    const windowAt = main.indexOf("createWindow();", wizardAt);
+    assert.ok(wizardAt > 0 && windowAt > wizardAt, "createWindow() muss nach dem Wizard kommen");
+  });
+
+  it("Tray bietet 'Einrichtung öffnen…' und ist null-sicher, solange das HUD noch nicht existiert", () => {
+    assert.match(main, /Einrichtung öffnen/);
+    assert.match(main, /if \(!mainWindow\) return;/);
+  });
+
+  it("restart-backend und open-setup akzeptieren nur das Hauptfenster", () => {
+    assert.match(main, /ipcMain\.handle\(\s*["']restart-backend["']/);
+    assert.match(main, /ipcMain\.on\(\s*["']open-setup["']/);
+    assert.equal((main.match(/if \(!isFromMainWindow\(event\)\)/g) || []).length, 2);
+  });
+
+  it("bleibt frei von Prozess-Import und Datei-Schreibzugriff (Logik liegt in eigenen Modulen)", () => {
+    assert.ok(!/child_process/.test(main));
+    assert.ok(!/writeFileSync/.test(main));
+  });
+});

@@ -149,3 +149,202 @@ def test_ask_without_on_chunk_never_calls_stream_api():
 
     svc._client.messages.create.assert_called_once()
     svc._client.messages.stream.assert_not_called()
+
+
+# ----------------------------------------------------------------------
+# Beta-Vorbereitung 1.3 — warum kam keine Claude-Antwort? (last_error/on_event)
+# ----------------------------------------------------------------------
+from backend.services.llm_service import _classify_api_error, is_placeholder_key  # noqa: E402
+
+
+@pytest.mark.parametrize(
+    "key, expected",
+    [
+        (None, True), ("", True), ("   ", True), ("sk-ant-DEIN-KEY", True),
+        ("sk-ant-api03-abcdef", False), ("  sk-ant-api03-abcdef  ", False),
+    ],
+)
+def test_is_placeholder_key(key, expected):
+    assert is_placeholder_key(key) is expected
+
+
+def _named_error(class_name, status_code=None):
+    error = type(class_name, (Exception,), {})("Fehler")
+    if status_code is not None:
+        error.status_code = status_code
+    return error
+
+
+@pytest.mark.parametrize(
+    "exc, kind",
+    [
+        (_named_error("AuthenticationError", 401), "auth"),
+        (_named_error("PermissionDeniedError", 403), "auth"),
+        (_named_error("SomethingElse", 401), "auth"),
+        (_named_error("RateLimitError", 429), "rate_limit"),
+        (_named_error("APIConnectionError"), "connection"),
+        (_named_error("APITimeoutError"), "connection"),
+        (RuntimeError("unbekannt"), "error"),
+    ],
+)
+def test_classify_api_error(exc, kind):
+    assert _classify_api_error(exc) == kind
+
+
+def _ask(svc):
+    return svc.ask("system", [{"role": "user", "content": "hi"}])
+
+
+def test_last_error_not_configured_for_placeholder_key():
+    svc = make_service(api_key="sk-ant-DEIN-KEY")
+    assert _ask(svc) == FALLBACK_TEXT
+    assert svc.last_error == "not_configured"
+
+
+def test_last_error_budget_and_event():
+    guard = MagicMock()
+    guard.claude_allowed.return_value = False
+    svc = make_service(budget_guard=guard)
+    events = []
+    svc.on_event = lambda code, **details: events.append(code)
+    _ask(svc)
+    assert svc.last_error == "budget"
+    assert events == ["budget_exhausted"]
+
+
+def test_invalid_key_is_reported_as_auth_error_with_event():
+    svc = make_service()
+    svc._client.messages.create = MagicMock(side_effect=_named_error("AuthenticationError", 401))
+    events = []
+    svc.on_event = lambda code, **details: events.append(code)
+    assert _ask(svc) == FALLBACK_TEXT
+    assert svc.last_error == "auth"
+    assert events == ["api_key_invalid"]
+
+
+def test_other_api_errors_do_not_claim_the_key_is_invalid():
+    svc = make_service()
+    events = []
+    svc.on_event = lambda code, **details: events.append(code)
+    for exc, kind in ((_named_error("RateLimitError", 429), "rate_limit"),
+                      (_named_error("APIConnectionError"), "connection"),
+                      (RuntimeError("boom"), "error")):
+        svc._client.messages.create = MagicMock(side_effect=exc)
+        _ask(svc)
+        assert svc.last_error == kind
+    assert events == []
+
+
+def test_successful_call_resets_last_error():
+    svc = make_service()
+    svc._client.messages.create = MagicMock(side_effect=RuntimeError("kurz weg"))
+    _ask(svc)
+    assert svc.last_error == "error"
+    response = MagicMock()
+    response.content = [_text_block("wieder da")]
+    response.usage.input_tokens = 1
+    response.usage.output_tokens = 1
+    svc._client.messages.create = MagicMock(return_value=response)
+    assert _ask(svc) == "wieder da"
+    assert svc.last_error is None
+
+
+def test_broken_event_callback_never_breaks_the_fallback():
+    svc = make_service()
+    svc._client.messages.create = MagicMock(side_effect=_named_error("AuthenticationError", 401))
+    svc.on_event = MagicMock(side_effect=RuntimeError("Callback kaputt"))
+    assert _ask(svc) == FALLBACK_TEXT
+
+
+# ----------------------------------------------------------------------
+# Beta-Vorbereitung 2.3 — available(): kann Claude JETZT antworten?
+# ----------------------------------------------------------------------
+def test_available_is_false_without_a_real_key():
+    assert make_service(api_key="sk-ant-DEIN-KEY").available() is False
+
+
+def test_available_is_true_with_a_key_and_no_budget_guard():
+    assert make_service().available() is True
+
+
+def test_available_follows_the_daily_budget():
+    guard = MagicMock()
+    svc = make_service(budget_guard=guard)
+    guard.claude_allowed.return_value = True
+    assert svc.available() is True
+    guard.claude_allowed.return_value = False
+    assert svc.available() is False
+
+
+def test_available_never_calls_the_api():
+    svc = make_service()
+    svc._client.messages.create = MagicMock()
+    svc.available()
+    svc._client.messages.create.assert_not_called()
+
+
+# ----------------------------------------------------------------------
+# Beta 3.3 — Token-Zahlen der letzten Claude-Antwort (last_usage), thread-lokal
+# ----------------------------------------------------------------------
+def _claude_reply(text="Hallo!", input_tokens=120, output_tokens=30):
+    response = MagicMock()
+    response.content = [_text_block(text)]
+    response.usage.input_tokens = input_tokens
+    response.usage.output_tokens = output_tokens
+    return response
+
+
+def test_last_usage_reports_claude_token_counts():
+    svc = make_service()
+    assert svc.last_usage() is None
+    svc._client.messages.create = MagicMock(return_value=_claude_reply())
+    svc.ask("system", [{"role": "user", "content": "hi"}])
+    assert svc.last_usage() == {"input": 120, "output": 30}
+
+
+def test_last_usage_is_cleared_by_a_failing_call():
+    svc = make_service()
+    svc._client.messages.create = MagicMock(return_value=_claude_reply())
+    svc.ask("system", [{"role": "user", "content": "hi"}])
+    svc._client.messages.create = MagicMock(side_effect=RuntimeError("API down"))
+    assert svc.ask("system", [{"role": "user", "content": "hi"}]) == FALLBACK_TEXT
+    assert svc.last_usage() is None
+
+
+def test_last_usage_is_none_without_a_key_or_with_an_exhausted_budget():
+    assert make_service(api_key="sk-ant-DEIN-KEY").last_usage() is None
+    guard = MagicMock()
+    guard.claude_allowed.return_value = False
+    svc = make_service(budget_guard=guard)
+    svc.ask("system", [{"role": "user", "content": "hi"}])
+    assert svc.last_usage() is None
+
+
+def test_last_usage_works_for_streaming():
+    svc = make_service()
+    stream_cm = MagicMock()
+    stream = stream_cm.__enter__.return_value
+    stream.text_stream = iter(["Hal", "lo"])
+    stream.get_final_message.return_value = _claude_reply(input_tokens=77, output_tokens=5)
+    stream_cm.__exit__.return_value = False
+    svc._client.messages.stream = MagicMock(return_value=stream_cm)
+    svc.ask("system", [{"role": "user", "content": "hi"}], on_chunk=lambda d: None)
+    assert svc.last_usage() == {"input": 77, "output": 5}
+
+
+def test_last_usage_belongs_to_the_calling_thread_only():
+    import threading
+
+    svc = make_service()
+    seen = {}
+    svc._client.messages.create = MagicMock(return_value=_claude_reply(input_tokens=200, output_tokens=40))
+    svc.ask("system", [{"role": "user", "content": "hi"}])
+
+    def other():
+        seen["usage"] = svc.last_usage()
+
+    thread = threading.Thread(target=other)
+    thread.start()
+    thread.join()
+    assert seen["usage"] is None                              # ein fremder Thread sieht die Zahlen nicht
+    assert svc.last_usage() == {"input": 200, "output": 40}

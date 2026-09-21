@@ -1,0 +1,6 @@
+# Windows-Batch-Dateien MUESSEN CRLF-Zeilenenden haben: cmd.exe verliert bei
+# reinem LF gelegentlich Sprungmarken (goto/call :label) und Klammerbloecke.
+# Ohne diese Zeile haengt das Ergebnis vom core.autocrlf des jeweiligen
+# Rechners ab (Beta-Tester klonen mit unbekannter Git-Konfiguration).
+*.bat text eol=crlf
+*.cmd text eol=crlf

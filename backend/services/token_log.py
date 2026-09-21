@@ -30,6 +30,14 @@ PRICE_PER_M_INPUT = 3.0
 PRICE_PER_M_OUTPUT = 15.0
 
 
+def as_count(value) -> int:
+    """Token-Zahl aus einer API-Antwort als nicht-negative ganze Zahl (0 bei allem Unbrauchbaren)."""
+    try:
+        return max(0, int(value))
+    except (TypeError, ValueError):
+        return 0
+
+
 def estimate_cost_usd(input_tokens: int, output_tokens: int) -> float:
     return (input_tokens / 1_000_000) * PRICE_PER_M_INPUT + (
         output_tokens / 1_000_000

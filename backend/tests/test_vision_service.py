@@ -164,3 +164,44 @@ def test_analyze_screenshot_returns_none_when_grab_fails():
     with patch("pygetwindow.getActiveWindow", return_value=None, create=True), \
          patch("PIL.ImageGrab.grab", side_effect=RuntimeError("keine Anzeige"), create=True):
         assert svc.analyze_screenshot() is None
+
+
+# ----------------------------------------------------------------------
+# Beta 1.6 — RAM-Guard vor dem Laden von LLaVA (~8 GB)
+# ----------------------------------------------------------------------
+def test_low_memory_aborts_vision_before_any_request_and_reports_the_reason():
+    from backend.services.local_llm_service import LocalLLMMemoryError
+
+    local = MagicMock()
+    local.ensure_memory_for.side_effect = LocalLLMMemoryError("Zu wenig freier Arbeitsspeicher (1.0 GB)")
+    svc = make_service(local=local)
+    with patch("backend.services.vision_service.requests.post") as mock_post:
+        assert svc.analyze_image_bytes(b"fake-bytes") is None
+    mock_post.assert_not_called()          # kein Ladeversuch -> kein OOM-Kill
+    assert svc.last_error == "memory"
+    local.ensure_memory_for.assert_called_once_with("llava:13b")
+
+
+def test_vision_last_error_is_reset_by_the_next_successful_call():
+    from backend.services.local_llm_service import LocalLLMMemoryError
+
+    local = MagicMock()
+    local.ensure_memory_for.side_effect = [LocalLLMMemoryError("knapp"), None]
+    svc = make_service(local=local)
+    resp = MagicMock()
+    resp.raise_for_status = lambda: None
+    resp.json.return_value = {"response": "Ein Schreibtisch."}
+    with patch("backend.services.vision_service.requests.post", return_value=resp):
+        assert svc.analyze_image_bytes(b"x") is None
+        assert svc.last_error == "memory"
+        assert svc.analyze_image_bytes(b"x") == "Ein Schreibtisch."
+        assert svc.last_error is None
+
+
+def test_vision_without_local_service_skips_the_guard():
+    svc = make_service(local=None)
+    resp = MagicMock()
+    resp.raise_for_status = lambda: None
+    resp.json.return_value = {"response": "ok"}
+    with patch("backend.services.vision_service.requests.post", return_value=resp):
+        assert svc.analyze_image_bytes(b"x") == "ok"

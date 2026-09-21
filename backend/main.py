@@ -8,9 +8,11 @@ Jeder State-Übergang wird geloggt und per WebSocket an Electron gebroadcastet.
 from __future__ import annotations
 
 import asyncio
+import importlib.util
 import json
 import logging
 import os
+import queue
 import threading
 import time
 import uuid
@@ -21,21 +23,22 @@ from backend.services import self_optimize, token_log
 from backend.services.budget_guard import BudgetGuard
 from backend.services.builder_service import BuilderService
 from backend.services.code_gen_service import CodeGenService
+from backend.services import user_messages
 from backend.services.config import get as cfg_get
-from backend.services.config import load_settings
+from backend.services.config import load_settings, settings_file_is_invalid, update_settings
 from backend.services.control_service import ControlService
 from backend.services.game_mode_service import GameModeService
 from backend.services.git_workspace_service import GitWorkspaceService
 from backend.services.graph_state_service import GraphStateService
 from backend.services.image_gen_service import ImageGenService
 from backend.services.llm_service import LLMService
-from backend.services.local_llm_service import LocalLLMError, LocalLLMService
+from backend.services.local_llm_service import LocalLLMError, LocalLLMService, model_installed
 from backend.services.logger import setup_logging
 from backend.services.memory_service import MemoryService
-from backend.services.model_router import ModelRouter
+from backend.services.model_router import ModelRouter, interactive_turn
 from backend.services.proactive_agent import ProactiveAgent
 from backend.services.self_test_service import SelfTestService
-from backend.services.stt_service import STTService
+from backend.services.stt_service import STTService, list_input_devices, probe_input_device
 from backend.services.telegram_service import TelegramService
 from backend.services.tts_service import TTSService
 from backend.services.vision_service import VisionService
@@ -48,6 +51,30 @@ logger = logging.getLogger("trinity.main")
 # Neustart nach einem genehmigten Selbstentwicklungs-Deploy", kein Crash
 # (siehe TrinityCore.request_restart() und run_supervised.py Kopfkommentar).
 RESTART_EXIT_CODE = 75
+
+# Beta 1.3: nach so vielen Sekunden ohne Mikrofon wird erneut versucht, einen
+# Aufnahmestream zu öffnen (statt in einer Endlosschleife ohne Pause zu
+# drehen, wie es vor der Beta-Vorbereitung passierte).
+NO_MICROPHONE_RETRY_SECONDS = 10
+
+# Beta 2.2: die Kalibrierung wartet bis zu so viele Sekunden, dass Trinity zu Ende gesprochen hat —
+# ihre eigene Stimme im Mikrofon würde die gemessene Umgebungslautstärke (und damit die Empfindlichkeit) verfälschen.
+CALIBRATION_QUIET_WAIT_SECONDS = 20.0
+
+# Beta 3.2/3.3: diese Felder darf eine Trinity-`message` zusätzlich zum Text tragen (Beschriftung
+# unter der Antwort, siehe TrinityCore._answer_meta) — alles andere wird nie mitgesendet.
+ANSWER_META_KEYS = ("model_label", "tokens", "tokens_in")
+
+# Beta (Sicherheit): WebSocket-Verbindungen aus einem Browser tragen einen
+# Origin-Header der besuchten Webseite. Erlaubt sind nur Clients OHNE Origin
+# (Skripte, Tests, Python) und die lokalen Electron-Fenster, die über file://
+# geladen werden — real gegen Electron 44 gemessen sendet ein file://-Fenster
+# für WebSockets genau "file://" (nicht "null"). Jede http(s)-Herkunft wird
+# abgelehnt, ebenso "null": sonst könnte JEDE Webseite im Browser des Nutzers
+# ws://localhost:8765 öffnen (auch aus einem sandboxed iframe, das "null"
+# sendet), den Chat mitlesen und Befehle senden. Restlücke: eine lokal per
+# Doppelklick geöffnete HTML-Datei hat ebenfalls den Origin "file://".
+WS_ALLOWED_ORIGINS = [None, "file://"]
 
 # Nur Fallback, falls der Obsidian-Vault (noch) nicht erreichbar ist (Regel 10)
 # — im Normalfall liefert MemoryService.get_context() identity.md + Fakten +
@@ -100,7 +127,7 @@ class TrinityCore:
         # für den `windows`-Intent, siehe control_service.py Moduldoc dafür
         # warum das eine dünne Ergänzung um WindowsAgentService ist statt
         # einer zweiten, parallelen Implementierung.
-        self.control_service = ControlService(self.windows_agent)
+        self.control_service = ControlService(self.windows_agent, settings)
         # Block C1 — Bild-Analyse (LLaVA via Ollama, siehe vision_service.py).
         # Eigener Service statt über ModelRouter/LocalLLMService (Regel-1-
         # Ausnahme gilt nur für Claude — für lokale Ollama-Aufrufe ist der
@@ -172,6 +199,41 @@ class TrinityCore:
         # bei jeder einzigen Stufe-1-Anfrage ein sinnloser Netzwerk-Roundtrip).
         self.reflex_enabled = cfg_get(settings, "response.reflex_enabled", False)
         self.reflex_model = cfg_get(settings, "response.reflex_model", "qwen2.5:0.5b")
+
+        # Beta 1.3: verständliche Systemmeldungen für die Oberfläche (siehe
+        # notice()). _active_notices hält "klebende" Zustände (Ollama down,
+        # Modell fehlt, kein Mikrofon), damit ein später verbundenes HUD sie
+        # beim `hud_ready` nachgeliefert bekommt.
+        self._notice_lock = threading.Lock()
+        self._notice_last: dict[str, float] = {}
+        self._active_notices: dict[str, dict] = {}
+        # Beta 1.4: letzter Ollama-Gesundheitsstand (None = noch nicht geprüft)
+        self.health: dict = {"ollama": None, "models": []}
+        self.local.on_event = self._on_backend_event
+        self.llm.on_event = self._on_backend_event
+        self.router.on_event = self._on_backend_event   # 2.3: lokaler Timeout -> "ich wechsle auf Claude"
+        self.tts.on_event = self._on_backend_event      # 2.3: XTTS im CPU-Modus
+
+        # Beta 2.1: Begrüßung beim ersten echten Start (einmalig, siehe
+        # _send_onboarding). Der Zustand kommt aus settings.json
+        # (`onboarding.completed`), nicht aus dem Speicher — überlebt Neustarts.
+        self._onboarding_done = bool(cfg_get(settings, "onboarding.completed", False))
+        self._onboarding_lock = threading.Lock()
+        # Ob das Dashboard tatsächlich gebunden werden konnte (für die
+        # Fähigkeiten-Übersicht) — main_async()/_start_dashboard_server setzen es.
+        self.dashboard_running = False
+        self.dashboard_port = cfg_get(settings, "dashboard.port", 8080)
+        # Beta 2.1/2.2: Ansagen, die der Voice Loop zwischen zwei Zyklen spricht
+        # (nie in das eigene offene Mikrofon hinein), und Wake-Word-Hinweis-Status.
+        self._pending_speech: queue.Queue = queue.Queue()
+        self._heard_speech = False
+        self._wake_hint_shown = False
+        self._calibration_lock = threading.Lock()  # nie zwei Messungen gleichzeitig
+        # Beta 3.2/3.3: Modell-Label und Token-Zahl unter Trinitys Antworten. Code-Default AUS
+        # (bestehende Instanzen ändern sich nicht), settings.example.json setzt beides auf true.
+        self.show_model_label = bool(cfg_get(settings, "ui.show_model_label", False))
+        self.show_token_count = bool(cfg_get(settings, "ui.show_token_count", False))
+        self._answer_tls = threading.local()  # Beschriftung der Antwort, die DIESER Thread zuletzt erzeugte
 
         self.clients: set = set()
         self.state = "idle"
@@ -269,11 +331,49 @@ class TrinityCore:
             self.broadcast({"type": "stream_chunk", "stream_id": stream_id, "text": delta, "done": False})
         return _on_chunk
 
-    def _broadcast_trinity_message(self, text: str, stream_id: str | None = None) -> None:
+    def _broadcast_trinity_message(self, text: str, stream_id: str | None = None, meta: dict | None = None) -> None:
         msg = {"type": "message", "role": "trinity", "text": text}
         if stream_id:
             msg["stream_id"] = stream_id
+        if meta:
+            # Beta 3.2/3.3: nur die bekannten Beschriftungsfelder, nie beliebige Schlüssel
+            msg.update({k: v for k, v in meta.items() if k in ANSWER_META_KEYS})
         self.broadcast(msg)
+
+    def _answer_meta(self, source: str | None) -> dict:
+        """Beta 3.2/3.3: Beschriftung für die Antwort, die DIESER Thread gerade vom Modell bekam:
+        `model_label` ("qwen2.5:14b · lokal" / "claude-sonnet · API") und `tokens` (Länge der ANTWORT — real
+        gemessen wirkte die Summe inkl. ~700 Tokens Gedächtnis-Kontext unter einer Ein-Satz-Antwort wie ein
+        Fehler; die Eingabe steht als `tokens_in` im Tooltip). Leer, wenn beides ausgeschaltet ist oder kein Modell
+        geantwortet hat (Fehlertext, Orchestrator). Die Zahlen kommen aus dem Thread-Speicher der
+        Dienste — der Rückgabewert von ModelRouter.ask() bleibt unverändert."""
+        if not (self.show_model_label or self.show_token_count):
+            return {}
+        try:
+            if isinstance(source, str) and source.startswith("ollama-"):
+                usage = self.local.last_usage()
+            elif source == "claude":
+                usage = self.llm.last_usage()
+            else:
+                return {}
+            meta: dict = {}
+            label = user_messages.model_label(source, getattr(self.llm, "model", ""))
+            if self.show_model_label and label:
+                meta["model_label"] = label
+            if self.show_token_count and usage:
+                answer_tokens = int(usage.get("output", 0))
+                if answer_tokens > 0:
+                    meta.update(tokens=answer_tokens, tokens_in=int(usage.get("input", 0)))
+            return meta
+        except Exception as exc:  # noqa: BLE001 — Regel 4: eine Beschriftung darf nie eine Antwort verhindern
+            logger.debug("Antwort-Beschriftung fehlgeschlagen: %s", exc)
+            return {}
+
+    def _take_answer_meta(self) -> dict:
+        """Holt (und leert) die Beschriftung der zuletzt in DIESEM Thread erzeugten Antwort."""
+        meta = getattr(self._answer_tls, "meta", None) or {}
+        self._answer_tls.meta = {}
+        return meta
 
     def notify(self, text: str, level: str = "info") -> None:
         """
@@ -285,7 +385,125 @@ class TrinityCore:
         """
         self.broadcast({"type": "notify", "text": text, "level": level})
 
-    def request_restart(self, reason: str) -> None:
+    # ------------------------------------------------------------------
+    # Beta 1.3 — verständliche Systemmeldungen (kein Stack-Trace, kein Code)
+    # ------------------------------------------------------------------
+    def announce_startup_problems(self) -> None:
+        """Meldet dem Nutzer im Chat, was beim Start schiefging und sonst still bliebe. Aktuell: eine von Hand
+        beschädigte settings.json (Tippfehler) — Trinity liefe sonst kommentarlos mit den Beispielwerten.
+        Klebend, damit auch ein später verbundenes Fenster die Meldung bekommt."""
+        if settings_file_is_invalid():
+            self.notice("settings_invalid", user_messages.SETTINGS_INVALID, level="error", sticky=True, min_interval=0)
+
+    def has_claude(self) -> bool:
+        """True nur wenn Claude WIRKLICH nutzbar ist (echter Key, SDK da).
+        Meldungen dürfen nie einen Claude-Fallback behaupten, den es nicht gibt."""
+        return bool(getattr(self.llm, "configured", False))
+
+    def notice(
+        self, code: str, text: str, level: str = "info", action: str | None = None,
+        sticky: bool = False, min_interval: float = 60.0,
+    ) -> bool:
+        """Sichtbare Systemmeldung im Chat (`type: system_notice`, siehe
+        electron/renderer/app.js). Getrennt vom Trinity-Chat-Text: kein
+        Transkript-Eintrag, kein Sprechen. `code` identifiziert die Meldung —
+        gleiche Meldungen werden höchstens alle `min_interval` Sekunden
+        wiederholt (kein Spam, wenn z.B. jede Anfrage dieselbe Ursache hat).
+        `sticky=True`: Zustand bleibt aktiv, bis clear_notice(code) ihn
+        aufhebt, und wird später verbundenen Clients nachgeliefert.
+        Gibt True zurück, wenn die Meldung tatsächlich gesendet wurde."""
+        now = time.monotonic()
+        with self._notice_lock:
+            last = self._notice_last.get(code)
+            if last is not None and now - last < min_interval:
+                return False
+            self._notice_last[code] = now
+            message = {"type": "system_notice", "code": code, "level": level, "text": text}
+            if action:
+                message["action"] = action
+            if sticky:
+                self._active_notices[code] = message
+        logger.info("Hinweis an die Oberfläche [%s/%s]: %s", code, level, text)
+        self.broadcast(message)
+        return True
+
+    def clear_notice(self, code: str) -> bool:
+        """Hebt eine klebende Meldung auf (Ursache behoben). True wenn sie aktiv war."""
+        with self._notice_lock:
+            existed = self._active_notices.pop(code, None) is not None
+            self._notice_last.pop(code, None)
+        if existed:
+            self.broadcast({"type": "system_notice_clear", "code": code})
+        return existed
+
+    def _on_backend_event(self, code: str, **details) -> None:
+        """Callback für LocalLLMService/LLMService (`on_event`). Hier landen
+        technische Ereignisse und werden zu einer verständlichen Meldung."""
+        available_gb = float(details.get("available_gb") or 0.0)
+        if code == "ram_low":
+            # 1.6: unter 4 GB frei -> XTTS vorübergehend auf CPU + Meldung
+            self.tts.force_cpu()
+            self.notice("ram_low", user_messages.ram_low(available_gb), level="warning", min_interval=300)
+        elif code == "ram_critical":
+            self.notice(
+                "ram_critical", user_messages.ram_critical(available_gb, self.has_claude()),
+                level="warning", min_interval=120,
+            )
+        elif code == "api_key_invalid":
+            self.notice(
+                "api_key_invalid", user_messages.API_KEY_INVALID, level="error",
+                action=user_messages.ACTION_OPEN_SETUP, min_interval=600,
+            )
+        elif code == "local_timeout":
+            # 2.3: "Das lokale Modell braucht länger als erwartet — ich wechsle auf Claude."
+            self.notice(
+                "local_timeout", user_messages.local_timeout(details.get("next", "none")),
+                level="info", min_interval=120,
+            )
+        elif code == "tts_slow":
+            # 2.3: XTTS auf dem Prozessor — Text steht schon im Chat, nur die Stimme braucht.
+            self.notice("tts_slow", user_messages.TTS_SLOW, level="info", min_interval=3600)
+        elif code == "budget_exhausted":
+            # 2.3: Tageslimit für Claude erreicht — ab jetzt nur noch lokal.
+            self.notice("budget_exhausted", user_messages.BUDGET_EXHAUSTED, level="info", min_interval=6 * 3600)
+
+    def apply_ollama_health(self, health: dict) -> None:
+        """Beta 1.4: wertet einen LocalLLMService.health()-Schnappschuss aus.
+        Zustandsbasiert statt zeitbasiert: eine Meldung erscheint beim
+        WECHSEL in den Problemzustand und verschwindet, wenn er behoben ist —
+        ohne Neustart. Fragen laufen weiter immer erst gegen Ollama (ein
+        einzelner verpasster Check schaltet nichts ab), das hier ist Status
+        und Meldung."""
+        if not health.get("enabled"):
+            return
+        reachable = bool(health.get("reachable"))
+        models = list(health.get("models") or [])
+        self.health = {"ollama": reachable, "models": models}
+
+        if not reachable:
+            if "ollama_down" not in self._active_notices:
+                logger.warning("Ollama nicht erreichbar (%s) — lokale Modelle deaktiviert", self.local.base_url)
+                self.notice(
+                    "ollama_down", user_messages.ollama_down(self.has_claude()),
+                    level="warning", sticky=True, min_interval=0,
+                )
+            return
+
+        if self.clear_notice("ollama_down"):
+            logger.info("Ollama ist wieder erreichbar — lokale Modelle aktiv")
+            self.notice("ollama_back", user_messages.ollama_back(), level="ok", min_interval=0)
+
+        primary = self.router.primary_model
+        if model_installed(primary, models):
+            self.clear_notice("model_missing")
+        elif "model_missing" not in self._active_notices:
+            logger.warning("Ollama-Modell '%s' nicht gefunden — bitte `ollama pull %s` ausführen", primary, primary)
+            self.notice(
+                "model_missing", user_messages.model_missing(primary),
+                level="warning", sticky=True, min_interval=0,
+            )
+
+    def request_restart(self, reason: str, notify_text: str | None = None) -> None:
         """
         Zieldatei Block 5 — an SelfDevOrchestrator als `restart_fn`
         übergeben, thread-sicher aufrufbar (der Aufrufer sitzt im
@@ -301,7 +519,9 @@ class TrinityCore:
         """
         logger.info("Kontrollierter Neustart angefordert: %s", reason)
         try:
-            self.notify("Trinity deployt eine genehmigte Änderung und startet kurz neu…", level="info")
+            self.notify(
+                notify_text or "Trinity deployt eine genehmigte Änderung und startet kurz neu…", level="info"
+            )
         except Exception as exc:  # noqa: BLE001 — Regel 4: eine fehlgeschlagene Vorwarnung darf
             # den eigentlichen Neustart nie verhindern (gleiche Überlegung wie
             # self_dev_orchestrator._safe_broadcast(), 2026-09-20).
@@ -330,12 +550,60 @@ class TrinityCore:
         kwargs = {"task_type": task_type}
         if on_chunk is not None:
             kwargs["on_chunk"] = on_chunk
-        result = self.router.ask(system_prompt, [{"role": "user", "content": text}], **kwargs)
+        with interactive_turn():  # 2.3: Timeouts dieser (vom Nutzer gestellten) Anfrage sichtbar machen
+            result = self.router.ask(system_prompt, [{"role": "user", "content": text}], **kwargs)
+        self._answer_tls.meta = self._answer_meta(result.get("source"))  # 3.2/3.3, solange die Zahlen dieses Threads frisch sind
+        if result.get("source") == "fallback":
+            result = self._explain_fallback(result)
+        else:
+            self._note_local_fallback(result)
 
         self_optimize.log_interaction(text, result["text"], intent=task_type, source=result["source"])
         self.memory.log_message("user", text)
-        self.memory.log_message("trinity", result["text"])
+        if result.get("source") != "fallback":
+            # Hat kein Modell geantwortet, ist `text` eine Fehlererklärung (Ollama aus, kein Key, ...) und keine
+            # Aussage Trinitys. Im Sitzungsverlauf stünde sie später als Gesprächsinhalt im Kontext, und das
+            # Modell plapperte sie nach ("Ollama läuft nicht ..."), obwohl Ollama längst wieder läuft.
+            self.memory.log_message("trinity", result["text"])
         self.memory.maybe_compress_session(model_router=self.router)
+        return result
+
+    def _note_local_fallback(self, result: dict) -> None:
+        """Beta 1.3: wurde diese Anfrage ÜBER CLAUDE beantwortet, weil Ollama
+        nicht erreichbar war, sagt Trinity das einmal deutlich ("Lokales
+        KI-Modell nicht verfügbar. Fallback auf Claude API aktiv."). Nicht
+        doppelt, wenn der Hintergrund-Check den Ausfall schon gemeldet hat."""
+        if result.get("source") != "claude" or "ollama_down" in self._active_notices:
+            return
+        try:
+            failure = self.router.last_failure()
+            if isinstance(failure, dict) and "unreachable" in (failure.get("local") or []):
+                self.notice(
+                    "local_unavailable", user_messages.local_unavailable(True), level="warning", min_interval=300
+                )
+        except Exception as exc:  # noqa: BLE001 — Regel 4: eine Meldung darf nie eine Antwort verhindern
+            logger.debug("Lokal-Ausfall-Meldung fehlgeschlagen: %s", exc)
+
+    def _explain_fallback(self, result: dict) -> dict:
+        """Beta 1.3: hat KEIN Modell geantwortet, steht im Chat nicht mehr
+        "Entschuldige, ich habe gerade keine Verbindung zu Claude." (irreführend,
+        wenn es eigentlich an Ollama/Arbeitsspeicher/fehlendem Key liegt),
+        sondern die tatsächliche Ursache samt nächstem Schritt. Fehlt der Key,
+        kommt zusätzlich der klickbare Hinweis zum Setup."""
+        try:
+            failure = self.router.last_failure()
+            if not isinstance(failure, dict):
+                return result
+            explanation = user_messages.no_answer_possible(failure, self.has_claude())
+            if failure.get("claude") == "not_configured" and failure.get("local"):
+                self.notice(
+                    "api_key_missing", user_messages.API_KEY_MISSING, level="warning",
+                    action=user_messages.ACTION_OPEN_SETUP, min_interval=1800,
+                )
+            if explanation:
+                return {**result, "text": explanation}
+        except Exception as exc:  # noqa: BLE001 — Regel 4: die Erklärung darf nie eine Antwort verhindern
+            logger.debug("Fallback-Erklärung fehlgeschlagen: %s", exc)
         return result
 
     def _speak_with_interrupt(self, text: str, speak: bool = True) -> bool:
@@ -422,6 +690,7 @@ class TrinityCore:
         classify_task_type() in orchestrator.py, das läuft nur für die
         Stufe-2-Vollantwort)."""
         on_chunk = self._make_stream_broadcaster(stream_id) if (self.streaming_enabled and stream_id) else None
+        self._answer_tls.meta = {}  # nie die verwaiste Beschriftung eines früheren Aufrufs dieses Threads übernehmen
 
         if self.reflex_enabled:
             try:
@@ -431,6 +700,7 @@ class TrinityCore:
                 reply = self.local.ask(
                     self.reflex_model, self._QUICK_REPLY_SYSTEM_PROMPT, [{"role": "user", "content": text}], **kwargs
                 )
+                self._answer_tls.meta = self._answer_meta(f"ollama-{self.reflex_model}")
                 return reply.strip()
             except LocalLLMError as exc:
                 logger.warning(
@@ -446,6 +716,11 @@ class TrinityCore:
             if on_chunk is not None:
                 kwargs["on_chunk"] = on_chunk
             result = self.router.ask(self._QUICK_REPLY_SYSTEM_PROMPT, [{"role": "user", "content": text}], **kwargs)
+            if result.get("source") == "fallback":
+                # Kein Modell hat geantwortet: die Entschuldigung ist keine Stufe-1-Antwort (sie wurde sonst
+                # angezeigt UND gesprochen) — Stufe 1 überspringen, Stufe 2 liefert die verständliche Erklärung.
+                return ""
+            self._answer_tls.meta = self._answer_meta(result.get("source"))
             return result["text"].strip()
         except Exception as exc:  # noqa: BLE001
             logger.warning("Stufe-1-Sofortantwort fehlgeschlagen, falle auf Einzelantwort zurück: %s", exc)
@@ -469,6 +744,7 @@ class TrinityCore:
                     stage2_stream_id, abandon_event=abandon_stage2_stream
                 )
             stage2.update(self.handle_user_text(text, **kwargs))
+            stage2["meta"] = self._take_answer_meta()  # im selben Thread wie handle_user_text
             stage2_done.set()
 
         if self.reflex_enabled:
@@ -480,6 +756,7 @@ class TrinityCore:
             # (wie vorher zwingend) auf Stufe 1 zu warten.
             threading.Thread(target=_compute_stage2, daemon=True).start()
             stage1_text = self._generate_quick_reply(text, stream_id=stage1_stream_id)
+            stage1_meta = self._take_answer_meta()
         else:
             # Reihenfolge ist wichtig, real reproduziert (STATUS.md Phase 1):
             # ohne eigenes Reflex-Modell laufen beide Stufen über denselben
@@ -492,6 +769,7 @@ class TrinityCore:
             # vorgesehenen 2-4s). Deshalb: erst Stufe 1 synchron abschicken,
             # ERST DANACH den Stufe-2-Thread starten.
             stage1_text = self._generate_quick_reply(text, stream_id=stage1_stream_id)
+            stage1_meta = self._take_answer_meta()
             threading.Thread(target=_compute_stage2, daemon=True).start()
 
         if not stage1_text:
@@ -503,7 +781,7 @@ class TrinityCore:
             reply = stage2.get("text", "")
             if stage2_stream_id:
                 self.broadcast({"type": "stream_chunk", "stream_id": stage2_stream_id, "text": "", "done": True})
-            self._broadcast_trinity_message(reply, stream_id=stage2_stream_id)
+            self._broadcast_trinity_message(reply, stream_id=stage2_stream_id, meta=stage2.get("meta"))
             completed = self._speak_with_interrupt(reply, speak=speak)
             return {"reply": reply, "source": stage2.get("source", ""), "interrupted": not completed}
 
@@ -517,7 +795,7 @@ class TrinityCore:
         # statt eine zweite anzulegen.
         if stage1_stream_id:
             self.broadcast({"type": "stream_chunk", "stream_id": stage1_stream_id, "text": "", "done": True})
-        self._broadcast_trinity_message(stage1_text, stream_id=stage1_stream_id)
+        self._broadcast_trinity_message(stage1_text, stream_id=stage1_stream_id, meta=stage1_meta)
         completed = self._speak_with_interrupt(stage1_text, speak=speak)
         if not completed:
             # Nutzer redet schon dazwischen -> Stufe 2 NICHT mehr nachschieben,
@@ -535,7 +813,7 @@ class TrinityCore:
         if not stage2_text or stage2_text == stage1_text:
             return {"reply": stage1_text, "source": stage2.get("source", "quick"), "interrupted": False}
 
-        self._broadcast_trinity_message(stage2_text, stream_id=stage2_stream_id)
+        self._broadcast_trinity_message(stage2_text, stream_id=stage2_stream_id, meta=stage2.get("meta"))
         final_completed = self._speak_with_interrupt(stage2_text, speak=speak)
         return {
             "reply": f"{stage1_text} {stage2_text}",
@@ -568,7 +846,8 @@ class TrinityCore:
             text_reply = "Das habe ich nicht verstanden."
         else:
             try:
-                text_reply = handler(text)
+                with interactive_turn():
+                    text_reply = handler(text)
             except Exception as exc:  # noqa: BLE001 — Regel 4: nie crashen
                 logger.error("Orchestrator-Handler für Intent '%s' fehlgeschlagen: %s", intent, exc)
                 text_reply = "Dabei ist etwas schiefgegangen."
@@ -682,21 +961,25 @@ class TrinityCore:
             if stream_id:
                 kwargs["on_chunk"] = self._make_stream_broadcaster(stream_id)
             stage_result = self.handle_user_text(text, **kwargs)
+            answer_meta = self._take_answer_meta()
             if stream_id:
                 self.broadcast({"type": "stream_chunk", "stream_id": stream_id, "text": "", "done": True})
-            self._broadcast_trinity_message(stage_result["text"], stream_id=stream_id)
+            self._broadcast_trinity_message(stage_result["text"], stream_id=stream_id, meta=answer_meta)
             completed = self._speak_with_interrupt(stage_result["text"], speak=speak)
             result = {"reply": stage_result["text"], "source": stage_result["source"], "interrupted": not completed}
 
         self.last_source = result.get("source")
         return result
 
-    def run_conversation_cycle(self, text_source=None) -> dict:
+    def run_conversation_cycle(self, text_source=None, hint_on_silence: bool = True) -> dict:
         """
         Ein einzelner Voice-Loop-Zyklus. `text_source` (optional): Callable
         ohne Argumente, das einen Text zurückgibt — ersetzt die echte
         Mikrofonaufnahme (für Tests ohne Mikrofon/Audio-Hardware, siehe
         Test-Suite). Ohne `text_source` läuft der echte Pfad über STTService.
+
+        `hint_on_silence=False` (Win+J-Einzelzyklus): nach 30s Stille KEIN "Wake-Word nicht erkannt?
+        Versuche Win+J"-Hinweis — der Nutzer hat Win+J ja gerade gedrückt.
         """
         self._set_state("listening")
 
@@ -704,8 +987,16 @@ class TrinityCore:
             user_text = text_source()
             self._set_state("thinking")
         else:
-            audio = self.stt.record_until_silence()
+            audio = self.stt.record_until_silence(abort_check=self._recording_should_abort)
             if audio.size == 0:
+                # Beta 1.3: beides liefert leeres Audio — nur STTService weiß,
+                # ob überhaupt ein Eingabestream geöffnet werden konnte.
+                if self.stt.input_available is False:
+                    return {"skipped": True, "reason": "no_microphone"}
+                # Beta 2.2: eine anstehende Ansage hat die Aufnahme abgebrochen —
+                # das ist keine Stille, kein Wake-Word-Hinweis.
+                if hint_on_silence and not self._has_pending_speech():
+                    self._maybe_hint_wake_word()
                 return {"skipped": True, "reason": "no_speech"}
             self._set_state("thinking")
             user_text = self.stt.transcribe(audio)
@@ -714,6 +1005,7 @@ class TrinityCore:
             self._set_state("idle")
             return {"skipped": True, "reason": "empty_transcript"}
 
+        self._heard_speech = True  # 2.2: ab jetzt braucht niemand mehr den Wake-Word-Hinweis
         result = self.process_turn(user_text)
         self._set_state("idle")
         return {
@@ -765,7 +1057,16 @@ class TrinityCore:
                         # als Einstieg aktiv, siehe _on_manual_wake().
                         time.sleep(1)
                         continue
-                    self.run_conversation_cycle()
+                    cycle = self.run_conversation_cycle()
+                    if isinstance(cycle, dict) and cycle.get("reason") == "no_microphone":
+                        # 2.1: ohne Mikrofon gibt es kein offenes Mikrofon, in das Trinity
+                        # hineinsprechen könnte — eine anstehende Ansage (Begrüßung) darf
+                        # nicht ewig in der Warteschlange hängen.
+                        self._speak_pending()
+                        self._handle_no_microphone()
+                        continue
+                    self._microphone_recovered_if_needed()
+                    self._speak_pending()
                     self._maybe_speak_proactive_message()
                 except Exception as exc:  # noqa: BLE001 — Regel 4/kritische Regel: nie einfrieren
                     logger.error("Voice-Loop-Zyklus fehlgeschlagen, mache trotzdem weiter: %s", exc)
@@ -776,6 +1077,146 @@ class TrinityCore:
         self._loop_thread.start()
         self.wake_word.start(conversation_loop_active=True)
 
+    def _handle_no_microphone(self) -> None:
+        """Beta 1.3: ohne Mikrofon scheiterte record_until_silence() sofort und
+        der Voice Loop drehte OHNE Pause im Kreis (State-Broadcast +
+        interactions.json-Schreibzugriff im Millisekundentakt). Jetzt: einmal
+        verständlich melden, Status auf idle, dann alle
+        NO_MICROPHONE_RETRY_SECONDS erneut versuchen — wird ein Mikrofon
+        angeschlossen, läuft Trinity ohne Neustart weiter."""
+        self._set_state("idle")
+        first_time = self.notice(
+            "no_microphone", user_messages.NO_MICROPHONE_CHAT, level="warning",
+            sticky=True, min_interval=24 * 3600,
+        )
+        if first_time:
+            self._speak_notice(user_messages.NO_MICROPHONE_SPOKEN)  # 2.2: aktiv sagen, nicht nur schreiben
+        time.sleep(NO_MICROPHONE_RETRY_SECONDS)
+
+    # ------------------------------------------------------------------
+    # Beta 2.1/2.2 — Ansagen, Wake-Word-Hinweis, Kalibrierung
+    # ------------------------------------------------------------------
+    def _speak_notice(self, text: str) -> None:
+        """Systemansage per pyttsx3 (schnell, kein XTTS-Kaltstart) in einem
+        eigenen Thread — ohne Unterbrechungs-Monitor: läuft nur, wenn es gerade
+        kein Mikrofon gibt, da gäbe es nichts zu unterbrechen. Regel 2: läuft
+        weiter über TTSService (engine-Override), kein direkter pyttsx3-Aufruf."""
+        def _run():
+            try:
+                logger.info("Systemansage: %s", text)
+                self.tts.speak(text, engine="pyttsx3")
+            except Exception as exc:  # noqa: BLE001 — Regel 4: eine Ansage darf nie crashen
+                logger.warning("Systemansage konnte nicht gesprochen werden: %s", exc)
+
+        threading.Thread(target=_run, daemon=True).start()
+
+    def _has_pending_speech(self) -> bool:
+        return not self._pending_speech.empty()
+
+    def _recording_should_abort(self) -> bool:
+        """Wird von STTService.record_until_silence() bei jedem Frame gefragt, solange noch
+        nichts gesagt wurde. Zwei Aufgaben: (1) eine anstehende Ansage beendet die Aufnahme;
+        (2) sobald der Aufnahmestrom wieder öffnet, wird ein zuvor gemeldetes fehlendes
+        Mikrofon SOFORT als zurück gemeldet — real gefunden: am Ende der Aufnahme kam die
+        Meldung erst nach bis zu 30s Stille (stt.no_speech_timeout_seconds)."""
+        if "no_microphone" in self._active_notices:
+            self._microphone_recovered_if_needed()
+        return self._has_pending_speech()
+
+    def say_when_idle(self, text: str) -> None:
+        """Spricht `text`, ohne in ein offenes Mikrofon hinein zu reden: läuft
+        der Voice Loop, wird die Ansage vorgemerkt und zwischen zwei Zyklen
+        gesprochen (die laufende Aufnahme bricht dafür sofort ab, siehe
+        STTService.record_until_silence abort_check); ohne Loop sofort."""
+        if self._loop_running:
+            self._pending_speech.put(text)
+        else:
+            threading.Thread(target=self._speak_with_interrupt, args=(text,), daemon=True).start()
+
+    def _speak_pending(self) -> None:
+        while True:
+            try:
+                text = self._pending_speech.get_nowait()
+            except queue.Empty:
+                return
+            self._speak_with_interrupt(text)
+            self._set_state("idle")
+
+    def _maybe_hint_wake_word(self) -> None:
+        """2.2: Nach 30s (stt.no_speech_timeout_seconds) ohne erkannte Sprache
+        zeigt der Chat EINMAL pro Sitzung, was helfen kann — solange noch nie
+        etwas verstanden wurde. Danach nie wieder (sonst würde jede ruhige
+        Minute eine Meldung erzeugen)."""
+        if self._heard_speech or self._wake_hint_shown:
+            return
+        self._wake_hint_shown = True
+        self.notice(
+            "wake_hint", user_messages.WAKE_WORD_HINT, level="info",
+            action=user_messages.ACTION_CALIBRATE_MIC, min_interval=0,
+        )
+
+    def _calibrate_microphone(self) -> None:
+        """2.2 "Mikrofon kalibrieren": 5s Umgebungsgeräusche messen, die
+        Schwellen live übernehmen UND in settings.json festhalten (überlebt den
+        Neustart). Läuft in einem eigenen Thread (blockiert 5s). Läuft schon eine
+        Messung (Doppelklick, Hinweis-Knopf + HUD-Knopf), tut ein zweiter Aufruf nichts."""
+        if not self._calibration_lock.acquire(blocking=False):
+            return
+        try:
+            self.notice("calibrating", user_messages.CALIBRATING, level="info", min_interval=0)
+            self._wait_until_quiet(CALIBRATION_QUIET_WAIT_SECONDS)
+            try:
+                result = self.stt.calibrate(5.0)
+            except Exception as exc:  # noqa: BLE001 — Regel 4/10: ein Audiotreiber-Problem ist kein Absturz
+                logger.warning("Mikrofon-Kalibrierung fehlgeschlagen: %s", exc)
+                result = None
+            if result is None:
+                self.notice("calibration_failed", user_messages.CALIBRATION_NO_MIC, level="warning", min_interval=0)
+                return
+            update_settings({"stt": {
+                "energy_threshold": round(result["energy_threshold"], 5),
+                "interrupt_energy_threshold": round(result["interrupt_energy_threshold"], 5),
+            }})
+            self.broadcast({"type": "system_notice_clear", "code": "wake_hint"})  # Hinweis ist erledigt
+            self.notice("calibrated", user_messages.calibrated(result["ambient"] * 100), level="ok", min_interval=0)
+        finally:
+            self._calibration_lock.release()
+
+    def _wait_until_quiet(self, max_seconds: float) -> None:
+        """Wartet, bis Trinity nicht mehr spricht und keine Ansage ansteht (höchstens `max_seconds`).
+        Danach wird trotzdem gemessen — die Empfindlichkeit ist ohnehin nach oben begrenzt."""
+        deadline = time.monotonic() + max(0.0, max_seconds)
+        while time.monotonic() < deadline and (self.state == "speaking" or self._has_pending_speech()):
+            time.sleep(0.25)
+
+    def _collect_capabilities(self) -> list[dict]:
+        """Zustand für die Übersicht des ersten Starts einsammeln (blockierend:
+        Mikrofon-Probe, ggf. ein Ollama-Aufruf) — läuft im Executor."""
+        health = self.health
+        if health.get("ollama") is None and self.local.enabled:
+            health = self.local.health()
+            self.apply_ollama_health(health)
+        mic_ok = self.stt.input_available if self.stt.input_available is not None else probe_input_device(
+            self.stt.input_device_name
+        )
+        return user_messages.capabilities(
+            mic_ok=bool(mic_ok),
+            voice_loop=self.voice_loop_enabled,
+            builder_enabled=bool(cfg_get(self.settings, "builder.enabled", True)),
+            builder_shortcut=str(cfg_get(self.settings, "shortcuts.builder", "Super+B")),
+            dashboard_enabled=bool(cfg_get(self.settings, "dashboard.enabled", True)),
+            dashboard_running=self.dashboard_running,
+            dashboard_port=int(self.dashboard_port),
+            vision_enabled=bool(cfg_get(self.settings, "vision.enabled", False)),
+            vision_model=str(cfg_get(self.settings, "vision.model", "llava:13b")),
+            ollama_up=(health.get("ollama") if self.local.enabled else None),
+            installed_models=list(health.get("models") or []),
+        )
+
+    def _microphone_recovered_if_needed(self) -> None:
+        if self.stt.input_available is True and self.clear_notice("no_microphone"):
+            self.notice("microphone_back", user_messages.MICROPHONE_BACK, level="ok", min_interval=0)
+
     def _on_manual_wake(self) -> None:
         # Game Modus pausiert den Dauer-Loop (_game_mode_active) ohne
         # _loop_running zurückzusetzen — ein Wake muss dann trotzdem einen
@@ -785,7 +1226,20 @@ class TrinityCore:
             self.broadcast({"type": "wake_ack"})
             return
         logger.info("Win+J/Wake-Word: starte einmaligen Zyklus (Voice Loop deaktiviert oder Game Modus pausiert)")
-        threading.Thread(target=self.run_conversation_cycle, daemon=True).start()
+        threading.Thread(target=self._manual_wake_cycle, daemon=True).start()
+
+    def _manual_wake_cycle(self) -> None:
+        """Einmaliger Zyklus nach Win+J/Wake-Word. Ohne Mikrofon (und ohne
+        laufenden Voice Loop, der es sonst meldet) darf Win+J nicht stumm
+        verpuffen — der Nutzer bekommt dieselbe verständliche Meldung."""
+        result = self.run_conversation_cycle(hint_on_silence=False)
+        if isinstance(result, dict) and result.get("reason") == "no_microphone":
+            self._set_state("idle")
+            if self.notice(
+                "no_microphone", user_messages.NO_MICROPHONE_CHAT, level="warning",
+                sticky=True, min_interval=60,
+            ):
+                self._speak_notice(user_messages.NO_MICROPHONE_SPOKEN)
 
     # ------------------------------------------------------------------
     # Game Modus (Zieldatei 7.3)
@@ -838,7 +1292,24 @@ class TrinityCore:
         except json.JSONDecodeError:
             return
         msg_type = data.get("type")
-        if msg_type == "wake":
+        if msg_type == "hud_ready":
+            # Beta 1.3: ein (neu) verbundenes HUD bekommt die noch aktiven
+            # Systemmeldungen nachgeliefert (Ollama down, Modell fehlt, ...).
+            await self._send_snapshot(ws)
+            # Beta 2.1: beim allerersten HUD-Start die Begrüßung samt Übersicht.
+            await self._send_onboarding(ws)
+        elif msg_type == "calibrate_mic":
+            threading.Thread(target=self._calibrate_microphone, daemon=True).start()
+        elif msg_type == "get_setup_info":
+            await self._send_setup_info(ws)
+        elif msg_type == "restart_backend":
+            # Der Setup-Wizard schreibt settings.json (electron/setup-*.js) und
+            # bittet dann um einen Neustart, damit Mikrofon/Vault/Key wirken.
+            # run_supervised.py fängt RESTART_EXIT_CODE ab und startet sofort neu.
+            self.request_restart(
+                "Setup abgeschlossen", notify_text="Einrichtung gespeichert — Trinity startet kurz neu…"
+            )
+        elif msg_type == "wake":
             self._on_manual_wake()
         elif msg_type == "text":
             # Text-Eingabe direkt vom Electron-UI (z.B. Debug/Tastatur-Fallback)
@@ -880,6 +1351,59 @@ class TrinityCore:
             # nächtlichen 03:30-Job mehr. Nicht-blockierend, siehe
             # trigger_self_dev_cycle().
             threading.Thread(target=self.trigger_self_dev_cycle, daemon=True).start()
+
+    async def _send_snapshot(self, ws) -> None:
+        for message in list(self._active_notices.values()):
+            try:
+                await ws.send(json.dumps(message))
+            except Exception as exc:  # noqa: BLE001 — Client weg, nichts zu tun
+                logger.debug("Snapshot an Client fehlgeschlagen: %s", exc)
+                return
+
+    async def _send_onboarding(self, ws) -> None:
+        """Beta 2.1: EINMALIGE Begrüßung nach dem Setup — Übersicht der
+        Fähigkeiten (grüner/grauer Punkt mit Erklärung) im Chat plus gesprochener
+        Satz. Nur das HUD löst das aus (`hud_ready`), nicht der Wizard. Erst nach
+        erfolgreichem Senden wird `onboarding.completed` gespeichert — ein
+        gescheiterter Versuch (HUD sofort wieder zu) wiederholt sich beim
+        nächsten Start."""
+        with self._onboarding_lock:
+            if self._onboarding_done:
+                return
+            self._onboarding_done = True  # beansprucht: zwei gleichzeitige HUDs begrüßen nicht doppelt
+        try:
+            loop = asyncio.get_running_loop()
+            capabilities = await loop.run_in_executor(None, self._collect_capabilities)
+            await ws.send(json.dumps({
+                "type": "onboarding",
+                "greeting": user_messages.ONBOARDING_GREETING,
+                "capabilities": capabilities,
+                "closing": user_messages.ONBOARDING_CLOSING,
+            }))
+        except Exception as exc:  # noqa: BLE001 — Regel 4: beim nächsten Start erneut versuchen
+            logger.warning("Begrüßung konnte nicht gesendet werden: %s", exc)
+            with self._onboarding_lock:
+                self._onboarding_done = False
+            return
+        self.say_when_idle(user_messages.ONBOARDING_GREETING)
+        if not update_settings({"onboarding": {"completed": True}}):
+            logger.warning("onboarding.completed konnte nicht gespeichert werden — Begrüßung erscheint beim nächsten Start erneut")
+
+    async def _send_setup_info(self, ws) -> None:
+        """Antwort für den Setup-Wizard: Mikrofone (echte Geräte aus
+        sounddevice — nur das Backend kann sie listen) und ob XTTS überhaupt
+        installiert ist."""
+        loop = asyncio.get_running_loop()
+        devices = await loop.run_in_executor(None, list_input_devices)
+        info = {
+            "type": "setup_info",
+            "audio_devices": devices,
+            "xtts_available": importlib.util.find_spec("TTS") is not None,
+        }
+        try:
+            await ws.send(json.dumps(info))
+        except Exception as exc:  # noqa: BLE001
+            logger.debug("setup_info konnte nicht gesendet werden: %s", exc)
 
     def _handle_text_turn(self, text: str) -> None:
         self._set_state("thinking")
@@ -1008,8 +1532,14 @@ async def _start_dashboard_server(core: TrinityCore, settings: dict):
         from backend.dashboard.server import create_app
 
         port = cfg_get(settings, "dashboard.port", 8080)
+        # Beta (Sicherheit): settings.example.json setzt "127.0.0.1" — ein
+        # frischer Tester-PC ist damit im WLAN nicht ungefragt erreichbar. Der
+        # Code-Default bleibt "0.0.0.0" (bestehende Installationen mit Handy-
+        # Zugriff/Tailscale ändern ihr Verhalten nicht ohne eigenes Zutun).
+        host = cfg_get(settings, "dashboard.host", "0.0.0.0")
+        local_only = host in ("127.0.0.1", "localhost", "::1")
         app = create_app(core, port)
-        config = uvicorn.Config(app, host="0.0.0.0", port=port, log_level="warning")
+        config = uvicorn.Config(app, host=host, port=port, log_level="warning")
         uvicorn_server = uvicorn.Server(config)
         asyncio.create_task(_run_dashboard_uvicorn(uvicorn_server, port))
 
@@ -1025,10 +1555,17 @@ async def _start_dashboard_server(core: TrinityCore, settings: dict):
             )
             return None
 
-        logger.info("Dashboard-Server läuft auf http://localhost:%s (und im LAN)", port)
+        core.dashboard_running = True
+        core.dashboard_port = port
+        if local_only:
+            logger.info("Dashboard-Server läuft auf http://localhost:%s (nur dieser PC, dashboard.host=%s)", port, host)
+        else:
+            logger.info("Dashboard-Server läuft auf http://localhost:%s (und im LAN)", port)
 
         zc = None
-        if cfg_get(settings, "dashboard.mdns_enabled", True):
+        # mDNS wirbt mit der LAN-IP — bei reinem localhost-Betrieb sinnlos und
+        # würde einen Dienst ankündigen, der von dort gar nicht erreichbar ist.
+        if cfg_get(settings, "dashboard.mdns_enabled", True) and not local_only:
             loop = asyncio.get_running_loop()
             zc = await loop.run_in_executor(None, mdns.register, port)
         return zc
@@ -1106,6 +1643,23 @@ async def _graph_state_loop(core: TrinityCore) -> None:
         core._graph_wake.clear()
 
 
+async def _ollama_monitor_loop(core: TrinityCore, interval_seconds: float = 60.0) -> None:
+    """Beta 1.4: prüft beim Start SOFORT und danach alle `interval_seconds`
+    (Standard 60s), ob Ollama läuft und das Hauptmodell gepullt ist. Startet
+    Ollama später, verschwindet die Warnung von selbst (kein Neustart nötig).
+    Der blockierende HTTP-Request läuft im Executor, damit der Event-Loop
+    (Voice Loop/WebSocket) nie stockt. Regel 4: ein fehlgeschlagener Zyklus
+    überspringt nur diesen Durchlauf."""
+    loop = asyncio.get_running_loop()
+    while True:
+        try:
+            health = await loop.run_in_executor(None, core.local.health)
+            core.apply_ollama_health(health)
+        except Exception as exc:  # noqa: BLE001
+            logger.debug("Ollama-Check übersprungen: %s", exc)
+        await asyncio.sleep(interval_seconds)
+
+
 async def _game_mode_loop(core: TrinityCore) -> None:
     """Phase 7.3.9 — alle game_mode.check_interval_seconds (Standard 30s)
     prüfen, ob ein bekanntes Spiel im Vordergrund läuft (siehe
@@ -1160,6 +1714,7 @@ async def main_async() -> None:
     setup_logging()
     settings = load_settings()
     core = TrinityCore(settings)
+    core.announce_startup_problems()
 
     import websockets
 
@@ -1172,7 +1727,7 @@ async def main_async() -> None:
     async def handler(websocket):
         await _ws_handler(core, websocket)
 
-    server = await websockets.serve(handler, host, port)
+    server = await websockets.serve(handler, host, port, origins=WS_ALLOWED_ORIGINS)
     logger.info("WebSocket-Server läuft auf ws://%s:%s", host, port)
 
     core.start_conversation_loop_thread()
@@ -1180,6 +1735,9 @@ async def main_async() -> None:
         core.wake_word.start(conversation_loop_active=False)
 
     asyncio.create_task(_service_status_loop(core))
+    if cfg_get(settings, "ollama_monitor.enabled", True):
+        interval = cfg_get(settings, "ollama_monitor.interval_seconds", 60)
+        asyncio.create_task(_ollama_monitor_loop(core, interval_seconds=float(interval)))
     asyncio.create_task(_graph_state_loop(core))
     asyncio.create_task(_game_mode_loop(core))
     asyncio.create_task(_self_dev_expiry_loop(core))

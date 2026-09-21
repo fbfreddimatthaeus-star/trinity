@@ -1,6 +1,9 @@
 const { app, BrowserWindow, Tray, Menu, globalShortcut, nativeImage, ipcMain } = require("electron");
 const path = require("path");
-const fs = require("fs");
+
+const settingsIO = require("./settings-io");
+const setupWindow = require("./setup-window");
+const { wizardNeeded } = require("./setup-logic");
 
 let mainWindow = null;
 let tray = null;
@@ -15,16 +18,12 @@ let tray = null;
 const CHAT_SIZE = { width: 420, height: 620 };
 const BUILDER_SIZE = { width: 1200, height: 760 };
 
+// Beta-Vorbereitung 1.2: Lesen (und für den Setup-Wizard Schreiben) von
+// settings.json steckt in settings-io.js — gleiches Verhalten wie zuvor
+// (settings.json, sonst das Example, nie eine Exception), plus BOM-Toleranz
+// und TRINITY_SETTINGS_PATH-Override für Tests.
 function loadSettings() {
-  const settingsPath = path.join(__dirname, "..", "config", "settings.json");
-  const examplePath = path.join(__dirname, "..", "config", "settings.example.json");
-  const target = fs.existsSync(settingsPath) ? settingsPath : examplePath;
-  try {
-    return JSON.parse(fs.readFileSync(target, "utf-8"));
-  } catch (err) {
-    console.error("settings.json/example konnte nicht gelesen werden:", err);
-    return {};
-  }
+  return settingsIO.loadSettings();
 }
 
 function builderEnabled() {
@@ -74,8 +73,15 @@ function createTray() {
     {
       label: "Trinity anzeigen",
       click: () => {
+        if (!mainWindow) return;
         mainWindow.show();
         mainWindow.focus();
+      },
+    },
+    {
+      label: "Einrichtung öffnen…",
+      click: () => {
+        setupWindow.open({ mode: "all" });
       },
     },
     { type: "separator" },
@@ -89,6 +95,7 @@ function createTray() {
   ]);
   tray.setContextMenu(menu);
   tray.on("click", () => {
+    if (!mainWindow) return;
     if (mainWindow.isVisible()) {
       mainWindow.hide();
     } else {
@@ -181,11 +188,53 @@ function registerBuilderResizeHandlers() {
   ipcMain.handle("get-builder-enabled", () => builderEnabled());
 }
 
-app.whenReady().then(() => {
-  createWindow();
+function isFromMainWindow(event) {
+  return Boolean(mainWindow && !mainWindow.isDestroyed() && event.sender === mainWindow.webContents);
+}
+
+// Beta 1.3: die Oberfläche kann das Backend neu starten ("Neustart"-Button bei
+// "Trinity antwortet nicht") und den Wizard gezielt öffnen (Link bei "Kein API
+// Key hinterlegt"). Nur das Hauptfenster darf das auslösen. Die eigentliche
+// Prozess-Logik lebt in backend-control.js (dieses File importiert bewusst
+// keine Prozess-Modul, siehe electron/test/builder-mode.test.js).
+function registerHudIpc() {
+  ipcMain.handle("restart-backend", async (event) => {
+    if (!isFromMainWindow(event)) return { ok: false, error: "Nicht erlaubt." };
+    return require("./backend-control").restartBackend();
+  });
+  ipcMain.on("open-setup", (event, mode) => {
+    if (!isFromMainWindow(event)) return;
+    setupWindow.open({ mode });
+  });
+}
+
+app.whenReady().then(async () => {
   createTray();
   registerHotkey();
   registerBuilderResizeHandlers();
+  registerHudIpc();
+  setupWindow.registerIpc();
+
+  // Beta 1.2: beim ersten Start (setup.completed fehlt UND noch nicht alles
+  // selbst festgelegt) erscheint der Wizard VOR dem HUD; `--setup` erzwingt
+  // ihn (Tests/Support). Wird er ohne "Fertig" geschlossen, startet Trinity
+  // trotzdem — beim nächsten Start kommt er wieder.
+  const forceSetup = process.argv.includes("--setup");
+  // Eine kaputte settings.json (Tippfehler) ist kein "frischer Nutzer": kein automatischer Wizard — das Backend
+  // meldet das Problem im Chat, und der Wizard würde beim Speichern ohnehin an der beschädigten Datei scheitern.
+  const brokenSettings = settingsIO.settingsFileIsInvalid();
+  if (brokenSettings) {
+    console.warn("config/settings.json ist kein gültiges JSON — der Einrichtungsassistent wird nicht automatisch geöffnet.");
+  }
+  if (forceSetup || (!brokenSettings && wizardNeeded(loadSettings()))) {
+    try {
+      await setupWindow.open({ mode: forceSetup ? "all" : "first-run" });
+    } catch (err) {
+      // Regel 4/10: ein Fehler im Wizard darf Trinity nie am Starten hindern.
+      console.error("Setup-Wizard konnte nicht geöffnet werden:", err);
+    }
+  }
+  createWindow();
 
   app.on("activate", () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow();

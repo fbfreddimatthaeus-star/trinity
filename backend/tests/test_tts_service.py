@@ -8,6 +8,11 @@ from __future__ import annotations
 import os
 from unittest.mock import MagicMock, patch
 
+# NumPy VOR allen patch.dict("sys.modules", ...)-Blöcken laden: importiert erst ein Test darin zum ersten Mal,
+# trägt patch.dict das Modul beim Verlassen wieder aus, und jeder spätere Import scheitert mit
+# "cannot load module more than once per process" (fiel nur auf, wenn diese Datei allein lief).
+import numpy  # noqa: F401
+
 from backend.services import tts_service as tts_module
 from backend.services.tts_service import TTSService
 
@@ -220,3 +225,106 @@ def test_ensure_xtts_loaded_calls_add_ffmpeg_dll_search_dirs_once(monkeypatch):
     with patch.dict("sys.modules", {"TTS": MagicMock(), "TTS.api": fake_tts_module}):
         assert svc._ensure_xtts_loaded() is True
     assert calls == [1]
+
+
+# ----------------------------------------------------------------------
+# Beta-Vorbereitung 1.6/2.2 — force_cpu() und Engine-Override pro Aufruf
+# ----------------------------------------------------------------------
+def test_force_cpu_overrides_an_available_cuda_gpu_temporarily():
+    svc = make_service(device="cuda")
+    fake_torch = MagicMock()
+    fake_torch.cuda.is_available.return_value = True
+    with patch.dict("sys.modules", {"torch": fake_torch}):
+        assert svc._select_device() == "cuda"
+        svc.force_cpu(120)
+        assert svc._select_device() == "cpu"
+
+
+def test_force_cpu_expires_by_itself():
+    svc = make_service(device="cuda")
+    fake_torch = MagicMock()
+    fake_torch.cuda.is_available.return_value = True
+    with patch.dict("sys.modules", {"torch": fake_torch}):
+        svc.force_cpu(0)  # sofort abgelaufen
+        assert svc._select_device() == "cuda"
+
+
+def test_force_cpu_swaps_an_already_loaded_model_on_next_speak():
+    svc = make_service(device="cuda")
+    svc._xtts_model = MagicMock()
+    svc._xtts_device = "cuda"
+    svc.force_cpu(120)
+    svc._maybe_swap_device()
+    svc._xtts_model.to.assert_called_once_with("cpu")
+    assert svc._xtts_device == "cpu"
+
+
+def test_speak_engine_override_uses_pyttsx3_even_when_xtts_is_configured():
+    """Systemansagen ("Kein Mikrofon gefunden") sollen sofort kommen, nicht
+    erst nach dem XTTS-Kaltstart."""
+    svc = make_service(engine="xtts")
+    svc._speak_xtts = MagicMock(return_value=True)
+    svc._speak_pyttsx3 = MagicMock(return_value=True)
+    assert svc.speak("Kein Mikrofon gefunden.", engine="pyttsx3") is True
+    svc._speak_pyttsx3.assert_called_once()
+    svc._speak_xtts.assert_not_called()
+
+
+def test_speak_without_override_still_follows_the_configured_engine():
+    svc = make_service(engine="xtts")
+    svc._speak_xtts = MagicMock(return_value=True)
+    svc._speak_pyttsx3 = MagicMock(return_value=True)
+    svc.speak("Hallo")
+    svc._speak_xtts.assert_called_once()
+    svc._speak_pyttsx3.assert_not_called()
+
+
+# ----------------------------------------------------------------------
+# Beta-Vorbereitung 2.3 — "Sprachausgabe dauert länger wegen CPU-Modus"
+# ----------------------------------------------------------------------
+def _xtts_ready_service(device):
+    svc = make_service(device="cpu")
+    svc._xtts_model = MagicMock()
+    svc._xtts_model.tts.return_value = [0.0] * 10
+    svc._xtts_model.synthesizer.output_sample_rate = 24000
+    svc._xtts_device = device
+    svc._select_device = MagicMock(return_value=device)   # kein Gerätewechsel im Test
+    svc._ensure_xtts_loaded = MagicMock(return_value=True)
+    svc._play_interruptible = MagicMock(return_value=True)
+    return svc
+
+
+def _speak_xtts(svc):
+    # _speak_xtts importiert kein sounddevice mehr (die Wiedergabe steckt in _play_interruptible, hier gemockt) —
+    # ein patch.dict("sys.modules") wäre auch gefährlich: es trüge beim ersten NumPy-Import im Block dessen Modul
+    # wieder aus ("cannot load module more than once per process").
+    return svc._speak_xtts("Hallo Welt", None)
+
+
+def test_xtts_on_the_cpu_tells_the_core_that_speech_will_be_slow():
+    svc = _xtts_ready_service("cpu")
+    events = []
+    svc.on_event = lambda code, **details: events.append(code)
+    assert _speak_xtts(svc) is True
+    assert events == ["tts_slow"]
+
+
+def test_xtts_on_the_gpu_stays_quiet():
+    svc = _xtts_ready_service("cuda")
+    events = []
+    svc.on_event = lambda code, **details: events.append(code)
+    assert _speak_xtts(svc) is True
+    assert events == []
+
+
+def test_the_slow_speech_message_never_costs_the_answer_its_voice():
+    svc = _xtts_ready_service("cpu")
+    svc.on_event = MagicMock(side_effect=RuntimeError("Callback kaputt"))
+    assert _speak_xtts(svc) is True
+    svc._play_interruptible.assert_called_once()
+
+
+def test_without_a_callback_speaking_is_unchanged():
+    svc = _xtts_ready_service("cpu")
+    assert svc.on_event is None
+    assert _speak_xtts(svc) is True

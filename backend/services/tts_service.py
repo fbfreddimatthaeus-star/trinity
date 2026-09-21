@@ -142,6 +142,13 @@ class TTSService:
         self._xtts_lock = threading.Lock()
         self._xtts_load_attempted = False
         self._xtts_device = "cpu"
+        # Beta 1.6: bis zu diesem time.monotonic()-Zeitpunkt erzwingt
+        # force_cpu() das CPU-Gerät (bei knappem RAM, siehe memory_guard.py).
+        self._force_cpu_until = 0.0
+        # Beta 2.3: TrinityCore hängt hier einen Callback (code, **details) ein.
+        # "tts_slow" = XTTS synthetisiert gerade auf dem Prozessor (mehrere
+        # Sekunden pro Satz) — der Nutzer soll wissen, warum es dauert.
+        self.on_event = None
 
         self._pronunciation_map = _load_pronunciation_map()
         # längste Begriffe zuerst ersetzen (z.B. "Update-Loop" vor "Update"),
@@ -206,6 +213,8 @@ class TTSService:
         damit "Ollama fertig -> XTTS zurück auf GPU" ohne manuellen Eingriff
         funktioniert.
         """
+        if time.monotonic() < self._force_cpu_until:
+            return "cpu"
         if self.requested_device != "cuda":
             return "cpu"
         try:
@@ -221,6 +230,13 @@ class TTSService:
             except Exception:  # noqa: BLE001
                 pass
         return "cuda"
+
+    def force_cpu(self, seconds: float = 120.0) -> None:
+        """Beta 1.6: XTTS für `seconds` Sekunden auf dem Prozessor halten (der
+        MemoryGuard meldet knappen Arbeitsspeicher, während ein Ollama-Modell
+        lädt). Danach entscheidet _select_device() wieder normal; ein bereits
+        geladenes Modell wechselt beim nächsten speak() per _maybe_swap_device()."""
+        self._force_cpu_until = time.monotonic() + max(0.0, seconds)
 
     def _cpu_reason(self) -> str:
         """Nur für die Log-Meldung in _ensure_xtts_loaded() — erklärt WARUM
@@ -259,9 +275,13 @@ class TTSService:
         if not self._ensure_xtts_loaded():
             raise RuntimeError("XTTS nicht verfügbar")
         self._maybe_swap_device()
+        if self._xtts_device == "cpu" and self.on_event is not None:
+            try:
+                self.on_event("tts_slow")
+            except Exception as exc:  # noqa: BLE001 — eine Meldung darf nie die Sprachausgabe verhindern
+                logger.debug("on_event-Callback fehlgeschlagen: %s", exc)
 
         import numpy as np
-        import sounddevice as sd
 
         kwargs = {"text": text, "language": self.language}
         if self.speaker_wav:
@@ -351,11 +371,17 @@ class TTSService:
     # ------------------------------------------------------------------
     # Öffentliche API
     # ------------------------------------------------------------------
-    def speak(self, text: str, interrupt_event: threading.Event | None = None) -> bool:
+    def speak(
+        self, text: str, interrupt_event: threading.Event | None = None, engine: str | None = None
+    ) -> bool:
         """
         Spricht `text`. Gibt True zurück wenn vollständig abgespielt, False
         wenn unterbrochen. Kein Absturz — bei jedem Fehler wird die nächste
         Fallback-Stufe versucht, im Extremfall bleibt Trinity nur stumm.
+
+        `engine` (Beta 2.2): überschreibt `tts.engine` für DIESEN Aufruf —
+        Systemansagen wie "Kein Mikrofon gefunden" sollen sofort über die
+        schnelle Windows-Stimme kommen, nicht erst nach dem XTTS-Kaltstart.
         """
         if not text or not text.strip():
             return True
@@ -363,7 +389,7 @@ class TTSService:
         text = _strip_markdown_for_speech(text)
         text = self._apply_pronunciation_map(text)
 
-        if self.engine == "pyttsx3":
+        if (engine or self.engine) == "pyttsx3":
             # Bewusst gewählter Testmodus (tts.engine in settings.json) —
             # XTTS wird gar nicht erst versucht, kein Kaltstart-Laden.
             try:

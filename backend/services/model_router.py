@@ -26,7 +26,10 @@ direkt LLMService oder LocalLLMService (Regel 1).
 """
 from __future__ import annotations
 
+import contextlib
+import contextvars
 import logging
+import threading
 
 from backend.services.config import get as cfg_get
 from backend.services.llm_service import LLMService, FALLBACK_TEXT
@@ -35,6 +38,39 @@ from backend.services.local_llm_service import LocalLLMError, LocalLLMService
 logger = logging.getLogger("trinity.model_router")
 
 CLAUDE_TARGET = "claude"
+
+# Beta 2.3: Meldungen wie "Das lokale Modell braucht länger als erwartet — ich
+# wechsle auf Claude." sollen NUR bei Anfragen erscheinen, die der Nutzer selbst
+# gestellt hat — nicht bei den vielen Hintergrund-Aufrufen (Fakt-Extraktion,
+# Kontext-Auswahl, Selbstentwicklung), deren Timeouts ihn nichts angehen.
+# Ein ContextVar statt eines Parameters: ask() behält seine Signatur, und der
+# Kontext gilt genau für den Thread, der ihn setzt.
+_INTERACTIVE_TURN: contextvars.ContextVar[bool] = contextvars.ContextVar("trinity_interactive_turn", default=False)
+
+
+@contextlib.contextmanager
+def interactive_turn():
+    """`with interactive_turn(): router.ask(...)` markiert den Aufruf als vom
+    Nutzer ausgelöst — nur dann meldet der Router Timeouts/Wechsel im Chat."""
+    token = _INTERACTIVE_TURN.set(True)
+    try:
+        yield
+    finally:
+        _INTERACTIVE_TURN.reset(token)
+
+
+def _without_apology(on_chunk):
+    """Beta: LLMService schickt im Fehlerfall (kein Key, Budget leer, API-Fehler) den Platzhalter
+    FALLBACK_TEXT als Text-Fragment an den Streaming-Callback. Der Router macht danach aber mit einem
+    lokalen Modell weiter — der Nutzer würde "Entschuldige, ich habe gerade keine Verbindung zu Claude."
+    in der Chat-Blase sehen (bei Recherche-Fragen ohne Key sogar mit der lokalen Antwort dahinter),
+    bis die Endfassung es ersetzt. Echte Fragmente laufen unverändert durch."""
+    def _forward(delta):
+        if delta == FALLBACK_TEXT:
+            return
+        on_chunk(delta)
+
+    return _forward
 
 
 class ModelRouter:
@@ -79,6 +115,61 @@ class ModelRouter:
         # (self_optimize.py, code_gen_service.py) — der normale Chat-Pfad
         # bleibt bei den dokumentierten 40s.
         self.self_dev_timeout = cfg_get(settings, "local_llm.self_dev_timeout_seconds", 180)
+        # Beta 1.3: WARUM der letzte ask()-Aufruf DIESES Threads keine echte
+        # Antwort lieferte (siehe last_failure()). Thread-lokal statt im
+        # Rückgabewert, weil ask() aus mehreren Threads gleichzeitig läuft
+        # (Stufe 1/Stufe 2, Fakt-Extraktion) und weil bestehende Aufrufer/
+        # Tests bei Erfolg ein exaktes {'text','source'}-Dict erwarten.
+        self._tls = threading.local()
+        # Beta 2.3: TrinityCore setzt hier (code, **details) — siehe _emit().
+        self.on_event = None
+
+    # ------------------------------------------------------------------
+    def last_failure(self) -> dict:
+        """Ursachen des letzten ask()-Aufrufs im AUFRUFENDEN Thread:
+        {'local': [kind, ...], 'claude': reason | None}. `kind` ist die
+        LocalLLMError.kind (unreachable | timeout | model_missing | memory |
+        disabled | other), `claude` der LLMService.last_error (not_configured |
+        budget | auth | rate_limit | connection | error). Leer/None wenn nichts
+        schiefging. TrinityCore nutzt das, um bei source=='fallback' eine
+        verständliche Meldung statt "keine Verbindung zu Claude" zu geben."""
+        failure = getattr(self._tls, "failure", None) or {}
+        return {"local": list(failure.get("local", [])), "claude": failure.get("claude")}
+
+    def _claude_available(self) -> bool:
+        """True nur, wenn Claude als nächste Stufe WIRKLICH antworten könnte."""
+        available = getattr(self.llm, "available", None)
+        try:
+            return bool(available()) if callable(available) else bool(getattr(self.llm, "configured", False))
+        except Exception:  # noqa: BLE001 — Regel 4: im Zweifel nichts versprechen
+            return False
+
+    def _emit_timeout(self, model: str, more_local: bool) -> None:
+        """Beta 2.3: das lokale Modell hat das Zeitlimit gerissen -> dem Nutzer
+        sagen, was jetzt passiert (anderes lokales Modell / Claude / nichts)."""
+        callback = self.on_event
+        if callback is None or not _INTERACTIVE_TURN.get():
+            return
+        next_step = "local" if more_local else ("claude" if self._claude_available() else "none")
+        try:
+            callback("local_timeout", model=model, next=next_step)
+        except Exception as exc:  # noqa: BLE001 — eine Meldung darf nie eine Antwort verhindern
+            logger.debug("on_event-Callback fehlgeschlagen: %s", exc)
+
+    def _reset_failure(self) -> None:
+        self._tls.failure = {"local": [], "claude": None}
+
+    def _note_local_failure(self, exc: Exception) -> None:
+        kind = getattr(exc, "kind", "other")
+        failure = getattr(self._tls, "failure", None)
+        if failure is not None and isinstance(kind, str):
+            failure["local"].append(kind)
+
+    def _note_claude_failure(self) -> None:
+        reason = getattr(self.llm, "last_error", None)
+        failure = getattr(self._tls, "failure", None)
+        if failure is not None:
+            failure["claude"] = reason if isinstance(reason, str) else "error"
 
     # ------------------------------------------------------------------
     def _resolve_target(self, task_type: str) -> str:
@@ -108,6 +199,7 @@ class ModelRouter:
         task_type: str,
         timeout: float | None = None,
         on_chunk=None,
+        more_local: bool = False,
     ) -> dict | None:
         try:
             # `timeout`/`on_chunk` nur mitschicken wenn wirklich gesetzt
@@ -124,14 +216,18 @@ class ModelRouter:
             return {"text": text, "source": f"ollama-{model}"}
         except LocalLLMError as exc:
             logger.warning("Lokales Modell '%s' fehlgeschlagen (%s)", model, exc)
+            self._note_local_failure(exc)
+            if getattr(exc, "kind", "") == "timeout":
+                self._emit_timeout(model, more_local)
             return None
 
     def _try_claude(self, system_prompt: str, messages: list[dict], task_type: str, on_chunk=None) -> dict | None:
         kwargs = {"task_type": task_type}
         if on_chunk is not None:
-            kwargs["on_chunk"] = on_chunk
+            kwargs["on_chunk"] = _without_apology(on_chunk)
         text = self.llm.ask(system_prompt, messages, **kwargs)
         if text == FALLBACK_TEXT:
+            self._note_claude_failure()
             return None
         return {"text": text, "source": "claude"}
 
@@ -147,11 +243,14 @@ class ModelRouter:
         """Versucht jedes Modell in `order` der Reihe nach, überspringt
         Duplikate (z.B. wenn primär==sekundär konfiguriert ist)."""
         tried: set[str] = set()
-        for model in order:
+        for index, model in enumerate(order):
             if not model or model in tried:
                 continue
             tried.add(model)
-            result = self._try_local(model, system_prompt, messages, task_type, timeout=timeout, on_chunk=on_chunk)
+            more_local = any(m and m not in tried and m != model for m in order[index + 1:])
+            result = self._try_local(
+                model, system_prompt, messages, task_type, timeout=timeout, on_chunk=on_chunk, more_local=more_local
+            )
             if result is not None:
                 return result
         return None
@@ -181,6 +280,7 @@ class ModelRouter:
         deren dokumentierte, akzeptierte Einschränkung bei einem Fehlschlag
         MITTEN im Stream (selten, kein Crash, siehe dort).
         """
+        self._reset_failure()
         target = self._resolve_target(task_type)
         local_timeout = self.self_dev_timeout if extended_timeout else None
 
@@ -201,30 +301,28 @@ class ModelRouter:
             return {"text": FALLBACK_TEXT, "source": "fallback"}
 
         if target == self.code_model:
-            if self.code_model_enabled and self._code_model_vram_ok():
-                result = self._try_local(
-                    self.code_model, system_prompt, messages, task_type, timeout=local_timeout, on_chunk=on_chunk
-                )
-                if result is not None:
-                    return result
-            else:
+            tried: set[str] = set()
+            use_code_model = self.code_model_enabled and self._code_model_vram_ok()
+            if not use_code_model:
                 logger.info(
                     "Code-Modell übersprungen (enabled=%s, VRAM ok=%s) — weiche auf %s aus",
                     self.code_model_enabled, self._code_model_vram_ok(), self.primary_model,
                 )
             # 9.3.12: Ausweichen bei VRAM-Knappheit ODER Fehlschlag ist
-            # ausdrücklich Qwen (primär), NICHT Claude.
-            result = self._try_local(
-                self.primary_model, system_prompt, messages, task_type, timeout=local_timeout, on_chunk=on_chunk
-            )
-            if result is not None:
-                return result
-            # Generische Kette bleibt das allerletzte Netz (Regel 4).
-            result = self._try_local(
-                self.fallback_model, system_prompt, messages, task_type, timeout=local_timeout, on_chunk=on_chunk
-            )
-            if result is not None:
-                return result
+            # ausdrücklich Qwen (primär), NICHT Claude. Die generische Kette
+            # (fallback_model) bleibt das allerletzte Netz (Regel 4).
+            chain = [self.code_model if use_code_model else None, self.primary_model, self.fallback_model]
+            for index, model in enumerate(chain):
+                if not model or model in tried:
+                    continue  # ein bereits gescheitertes Modell nicht ein zweites Mal versuchen (Beta 2.3)
+                tried.add(model)
+                more_local = any(m and m not in tried for m in chain[index + 1:])
+                result = self._try_local(
+                    model, system_prompt, messages, task_type, timeout=local_timeout, on_chunk=on_chunk,
+                    more_local=more_local,
+                )
+                if result is not None:
+                    return result
             return self._try_claude(system_prompt, messages, task_type, on_chunk=on_chunk) or {
                 "text": FALLBACK_TEXT, "source": "fallback"
             }

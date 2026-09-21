@@ -9,18 +9,32 @@ from __future__ import annotations
 
 import json
 import logging
+import os
+import threading
+import time
 from pathlib import Path
 from typing import Any
 
 logger = logging.getLogger("trinity.config")
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
-SETTINGS_PATH = PROJECT_ROOT / "config" / "settings.json"
+# TRINITY_SETTINGS_PATH (Beta-Vorbereitung): erlaubt Tests/Diagnose mit einer
+# eigenen Config-Datei, ohne die echte config/settings.json anzufassen. Ohne
+# die Variable ändert sich nichts.
+SETTINGS_PATH = (
+    Path(os.environ["TRINITY_SETTINGS_PATH"])
+    if os.environ.get("TRINITY_SETTINGS_PATH")
+    else PROJECT_ROOT / "config" / "settings.json"
+)
 SETTINGS_EXAMPLE_PATH = PROJECT_ROOT / "config" / "settings.example.json"
 
 
 def _load_json(path: Path) -> dict[str, Any]:
-    with path.open("r", encoding="utf-8") as f:
+    # utf-8-sig: ältere Windows-Editoren (Notepad, PowerShell 5.1 Set-Content)
+    # speichern "UTF-8 mit BOM" — mit plain "utf-8" wäre die Datei für Python
+    # "ungültiges JSON" und Trinity würde stillschweigend auf das Example
+    # zurückfallen (Keys/Vault-Pfad des Testers wären scheinbar weg).
+    with path.open("r", encoding="utf-8-sig") as f:
         return json.load(f)
 
 
@@ -40,22 +54,92 @@ def load_settings() -> dict[str, Any]:
     return {}
 
 
+# Mehrere Threads schreiben settings.json (Begrüßungs-Flag, Mikrofon-Kalibrierung, Dashboard-Login):
+# ein Lese-Ändern-Schreiben ohne Sperre verlöre die Änderung des jeweils anderen.
+_SETTINGS_LOCK = threading.RLock()
+
+
+def _existing_file_is_invalid() -> bool:
+    """True, wenn settings.json existiert, aber kein gültiges JSON-Objekt enthält (z.B. ein Tippfehler
+    nach Handbearbeitung). load_settings() fällt dann still auf das Example zurück — wer diese
+    Rückfall-Werte zurückschriebe, würde die (noch reparierbare) Datei des Nutzers vernichten."""
+    if not SETTINGS_PATH.exists():
+        return False
+    try:
+        return not isinstance(_load_json(SETTINGS_PATH), dict)
+    except (json.JSONDecodeError, OSError):
+        return True
+
+
+def settings_file_is_invalid() -> bool:
+    """Öffentlich: existiert settings.json, ist aber kein gültiges JSON-Objekt? (Dann läuft Trinity still mit den
+    Beispielwerten — TrinityCore weist den Nutzer im Chat darauf hin.)"""
+    return _existing_file_is_invalid()
+
+
 def save_settings(settings: dict[str, Any]) -> bool:
     """Schreibt settings.json zurück (Zieldatei 10.4: PIN-Hash/WebAuthn-
     Credentials müssen dort persistiert werden, siehe backend/dashboard/
-    auth.py). Einzige Stelle im Projekt, die settings.json beschreibt —
-    alles andere liest nur über load_settings()/get() (Regel 5/9). Kein
-    Absturz bei Schreibfehler (Regel 4/10): Aufrufer bekommen False und
-    müssen selbst entscheiden, ob das kritisch ist."""
-    try:
-        SETTINGS_PATH.parent.mkdir(parents=True, exist_ok=True)
-        SETTINGS_PATH.write_text(
-            json.dumps(settings, ensure_ascii=False, indent=2), encoding="utf-8"
-        )
-        return True
-    except OSError as exc:
-        logger.error("config/settings.json konnte nicht geschrieben werden: %s", exc)
-        return False
+    auth.py). Einzige Stelle im Backend, die settings.json beschreibt —
+    alles andere liest nur über load_settings()/get() (Regel 5/9; der Setup-Wizard schreibt
+    über settings-io.js). Kein Absturz bei Schreibfehler (Regel 4/10): Aufrufer bekommen False
+    und müssen selbst entscheiden, ob das kritisch ist.
+
+    Atomar (Temp-Datei + os.replace): ein Absturz oder Stromausfall mitten im Schreiben darf
+    die Datei nie halb zurücklassen — sonst fiele Trinity beim nächsten Start still auf die
+    Beispielwerte zurück und der API Key wäre "weg". Ist die vorhandene Datei bereits
+    ungültig, bleibt vorher eine Kopie (settings.json.invalid-<Zeit>) erhalten."""
+    with _SETTINGS_LOCK:
+        temp = SETTINGS_PATH.with_name(f"{SETTINGS_PATH.name}.{os.getpid()}.tmp")
+        try:
+            SETTINGS_PATH.parent.mkdir(parents=True, exist_ok=True)
+            if _existing_file_is_invalid():
+                keep = SETTINGS_PATH.with_name(f"{SETTINGS_PATH.name}.invalid-{time.strftime('%Y%m%d-%H%M%S')}")
+                keep.write_bytes(SETTINGS_PATH.read_bytes())
+                logger.warning("Ungültige settings.json wird ersetzt — Kopie liegt unter %s", keep.name)
+            temp.write_text(json.dumps(settings, ensure_ascii=False, indent=2), encoding="utf-8")
+            os.replace(temp, SETTINGS_PATH)
+            return True
+        except OSError as exc:
+            logger.error("config/settings.json konnte nicht geschrieben werden: %s", exc)
+            try:
+                temp.unlink()
+            except OSError:
+                pass
+            return False
+
+
+def _deep_merge(base: dict[str, Any], patch: dict[str, Any]) -> dict[str, Any]:
+    merged = dict(base)
+    for key, value in patch.items():
+        if isinstance(value, dict) and isinstance(merged.get(key), dict):
+            merged[key] = _deep_merge(merged[key], value)
+        else:
+            merged[key] = value
+    return merged
+
+
+def update_settings(patch: dict[str, Any]) -> bool:
+    """Liest settings.json FRISCH von der Platte (nicht das beim Start
+    geladene Dict — Dashboard-Auth oder der Setup-Wizard können seitdem
+    geschrieben haben), mergt `patch` rekursiv hinein und speichert.
+    Fehlt settings.json noch, dient settings.example.json als Basis, damit nie
+    eine Datei mit NUR dem Patch entsteht (die würde beim nächsten Start alle
+    anderen Werte verlieren). Für kleine Zustands-Flags wie
+    `onboarding.completed` — Aufrufer bekommen False bei Schreibfehler.
+
+    Ist settings.json vorhanden, aber KEIN gültiges JSON, wird NICHTS geschrieben (False): sonst
+    ersetzte das Beispiel + Patch die Datei des Nutzers und sein Key/Vault-Pfad wären verloren.
+    Der Lese-Ändern-Schreiben-Ablauf läuft unter einer Sperre (kein verlorenes Update)."""
+    with _SETTINGS_LOCK:
+        if _existing_file_is_invalid():
+            logger.error(
+                "config/settings.json ist kein gültiges JSON — die Änderung %s wurde NICHT gespeichert, damit "
+                "deine Einstellungen nicht durch die Beispielwerte ersetzt werden. Bitte die Datei reparieren.",
+                sorted(patch),
+            )
+            return False
+        return save_settings(_deep_merge(load_settings(), patch))
 
 
 def get(settings: dict[str, Any], dotted_key: str, default: Any = None) -> Any:

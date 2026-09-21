@@ -50,6 +50,8 @@ import re
 
 from pydantic import BaseModel, ValidationError, field_validator, model_validator
 
+from backend.services import user_messages
+
 logger = logging.getLogger("trinity.orchestrator")
 
 INTENT_KEYWORDS: dict[str, list[str]] = {
@@ -114,6 +116,9 @@ INTENT_KEYWORDS: dict[str, list[str]] = {
     "windows": [
         "öffne", "oeffne", "starte", "wechsle zu", "zeig mir", "kopiere",
         "verschiebe", "browser auf", "google auf",
+        # Beta 3.4: Apps schließen — vorher ging das an den Chat, und das Modell behauptete
+        # "Erledigt", ohne etwas getan zu haben. Builder-Befehle sind davor einsortiert.
+        "schließe", "schliesse", "schließ ", "schliess ", "beende ",
     ],
     "email": ["e-mail", "email", "mails"],
     "briefing": ["briefing", "was steht heute an", "tageszusammenfassung"],
@@ -121,7 +126,7 @@ INTENT_KEYWORDS: dict[str, list[str]] = {
 
 WINDOWS_ACTIONS = {
     "open_app", "switch_window", "copy_file", "move_file", "clipboard_set",
-    "open_browser", "open_file", "open_url",
+    "open_browser", "open_file", "open_url", "close_app",
 }
 
 # Zieldatei Block 9.1 (KERN) — feinere Unterteilung INNERHALB des `chat`-
@@ -218,6 +223,10 @@ def classify_intent(text: str) -> str:
         if any(kw in lowered for kw in keywords):
             return intent
     return "chat"
+
+
+# Wörter, mit denen Nutzer "irgendeinen Browser" meinen (siehe ControlService.BROWSER_ALIASES).
+BROWSER_NAMES = {"browser", "webbrowser", "web-browser", "internet", "internetbrowser", "standardbrowser"}
 
 
 _BUILDER_CLOSE_WORDS = (
@@ -333,6 +342,11 @@ class Orchestrator:
             return "Bild-Analyse ist auf dieser Instanz nicht eingerichtet (vision.enabled)."
         description = self.vision_service.analyze_screenshot()
         if not description:
+            if getattr(self.vision_service, "last_error", None) == "memory":
+                return (
+                    "Für die Bild-Analyse ist gerade zu wenig Arbeitsspeicher frei. "
+                    "Bitte schließe andere Programme und versuche es nochmal."
+                )
             return "Ich konnte gerade nichts vom Bildschirm erkennen."
         return description
 
@@ -394,7 +408,9 @@ class Orchestrator:
             "eigener, sichtbarer Automatisierungs-Browser), open_url (args: "
             "url — die URL im GEWÖHNLICHEN Standard-Browser des Nutzers "
             "öffnen), open_file (args: path — eine Datei oder einen Ordner "
-            "öffnen). Passt der Befehl zu keiner Aktion, gib "
+            "öffnen), close_app (args: name — eine laufende Anwendung "
+            "ordentlich schließen, z.B. Chrome, Notepad, Spotify; \"Browser\" "
+            "meint den gerade genutzten Browser). Passt der Befehl zu keiner Aktion, gib "
             "{\"action\": \"unknown\"} zurück."
         )
         result = self.router.ask(parse_prompt, [{"role": "user", "content": text}], task_type="code")
@@ -434,7 +450,16 @@ class Orchestrator:
             if action == "open_app":
                 name = args.get("name", "")
                 ok = control.start_app(name) if control else agent.open_app(name)
+                if not ok and str(name or "").strip().lower() in BROWSER_NAMES:
+                    return user_messages.BROWSER_NOT_FOUND  # Beta 3.5: sagen, WAS zu tun ist
                 return f"{name or 'Die App'} geöffnet." if ok else f"Konnte {name or 'die App'} nicht öffnen."
+            if action == "close_app":
+                # Beta 3.4: nie eine Bestätigung ohne Wirkung — das Ergebnis kommt von ControlService,
+                # und ohne ControlService gibt es ehrlich keine Antwort außer "kann ich nicht".
+                name = str(args.get("name") or "")  # das Modell liefert gelegentlich null/Zahlen
+                if not control or not hasattr(control, "close_app"):
+                    return user_messages.CLOSE_APP_UNAVAILABLE
+                return user_messages.close_app_result(control.close_app(name), name)
             if action == "switch_window":
                 title = args.get("title", "")
                 ok = control.focus_window(title) if control else agent.switch_to_window(title)
