@@ -1,6 +1,8 @@
 # TRINITY — Build Status
 
 > Claude Code: Lies diese Datei + CLAUDE.md + TRINITY_Zieldatei.md am Anfang jeder Session. Fasse in 3 Sätzen zusammen was fertig ist, was offen ist, und womit du weitermachst. Dann arbeite ohne weitere Bestätigung.
+>
+> **Stand 2026-09-21 (Abend):** Beta-Vorbereitung abgeschlossen und committet. Der Plan für den nächsten Tag (Tests und Erweiterungen) steht ganz unten: „Plan für morgen (2026-09-22)".
 
 ## Priorität: TRINITY_Zieldatei.md
 
@@ -567,7 +569,7 @@ Kern-Roadmap (Block 1-5), Phase 7-10 und Phase 11 (Block A/B/C/D) sind durchgear
 4. mDNS-Auflösung und PWA-Installation real von einem zweiten Gerät (Handy) aus testen — bleibt durch die HTTPS-Entscheidung (PIN reicht) ein "nice to have", kein Blocker. Optional lösbar über `infos/TAILSCALE_SETUP.md`, falls gewünscht.
 5. ~~`npm audit`: Electron-Major-Upgrade (32→44)~~ **2026-09-17 erledigt** — siehe Abschnitt unten.
 6. ~~`CLAUDE.md`s DoD-Zeile "SelfOptimizeService + Nightly Job 03:30" ist weiterhin veraltet~~ **2026-09-17 erledigt** — mit explizitem Nutzer-Okay korrigiert (Commit `2fcaa4e`), steht seitdem korrekt als "Selbstentwicklung auf Befehl". **2026-09-20 bemerkt:** dieser Listeneintrag hier war seit demselben Tag stale (Fix passierte spät in derselben 2026-09-17-Session, dieser Eintrag wurde danach nicht mehr aktualisiert) — jetzt korrigiert.
-7. **Neu 2026-09-17**: `TRINITY_Zieldatei_v2.md` liegt uncommitted mit vermutlich versehentlich zurückgesetztem Status-Inhalt auf der Platte (alter Stand vom 2026-09-08 statt des zuletzt committeten Stands mit Phase 7-11) — dabei aber neue, offenbar gewollte Abschnitte ("Technische Langzeit-Ziele", "Identity & Verhalten") angehängt. Nicht angefasst, wartet auf deine Entscheidung (siehe Chat). Betrifft nur die Arbeitskopie, nichts davon ist committet.
+7. ~~**Neu 2026-09-17**: `TRINITY_Zieldatei_v2.md` liegt uncommitted mit vermutlich versehentlich zurückgesetztem Status-Inhalt auf der Platte (alter Stand vom 2026-09-08 statt des zuletzt committeten Stands mit Phase 7-11) — dabei aber neue, offenbar gewollte Abschnitte ("Technische Langzeit-Ziele", "Identity & Verhalten") angehängt. Nicht angefasst, wartet auf deine Entscheidung (siehe Chat). Betrifft nur die Arbeitskopie, nichts davon ist committet.~~ **2026-09-21 erledigt** — `TRINITY_Zieldatei_v2.md` ist in der Arbeitskopie gelöscht, `TRINITY_Zieldatei.md` trägt jetzt die Kopfzeile „v4.0"; beides wurde auf Nutzer-Auftrag „committe alles" in einem eigenen Commit übernommen (siehe „Plan für morgen (2026-09-22)").
 8. Tailscale-Client ist jetzt installiert (`winget install Tailscale.Tailscale`, Dienst läuft) — `tailscale up` (Browser-Login) und das Eintragen von `dashboard.https_enabled`/`dashboard.tailscale_url` in `config/settings.json` sind noch offen, brauchen deinen Account/Browser (siehe `infos/TAILSCALE_SETUP.md`).
 9. Ansonsten: keine offene Roadmap-Phase mehr. Laut TRINITY_Zieldatei_v2.md ist der nächste Abschnitt "Langzeit-Ziele" (Trinity Distributed, Bild-Generierung, Hand/Eye-Tracking, TrinityOS Shell, Trinity Portable, Gmail+Briefing, Alpaca, Junior-Modus — Stimm-Klonen und Bild-Analyse sind seit Phase 11 erledigt) — kein Datum, kein Claude-Code-Auftrag ohne explizite Anweisung, Trinity soll selbst vorschlagen wann sie bereit ist.
 
@@ -788,6 +790,8 @@ Neuer Absatz im Prompt von `generate_structured_suggestion()`: bevorzuge additiv
 - **Codegen-Schritt gezielt auf Claude API eskalieren** — steht im Widerspruch zur bestehenden Nutzer-Entscheidung (2026-09-12: Claude-Key bleibt dauerhaft Platzhalter, Trinity bleibt 100% lokal) und funktioniert ohnehin nicht ohne einen echten Key. Nur als Option genannt, nicht umgesetzt.
 
 ## Tests für morgen (Stand 2026-09-19, Ende der Session)
+
+> Stand 2026-09-21: Nachfolger ist der Abschnitt „Plan für morgen (2026-09-22)" ganz unten (Beta-Phase). Die Punkte hier wurden dort nicht neu bewertet.
 
 Konsolidierte Liste aller noch ausstehenden, vom Nutzer selbst durchzuführenden Tests aus dieser Session — nichts davon ist ein bekannter Fehler, alles wartet nur auf eine reale Bestätigung:
 
@@ -1067,3 +1071,78 @@ Dokumentiert: README ("Deine config/settings.json ist kein gültiges JSON"), BET
 ### Commit
 
 Zwei Commits auf `feature/3d-builder-xtts-standardstimme`: der Code samt Tests, danach die Dokumentation. **Nicht enthalten** (deine eigenen, unveränderten Arbeitskopie-Änderungen): `TRINITY_Zieldatei.md` (geändert) und `TRINITY_Zieldatei_v2.md` (gelöscht).
+
+## 2026-09-21 (Abend) — Plan für morgen (2026-09-22): Tests und Erweiterungen
+
+Nutzer-Auftrag: „aktualisiere STATUS.md, plane die Tests und Erweiterungen für morgen (falls noch nicht gemacht) und committe alles". **Nicht vorhanden war** ein zusammenhängender Tagesplan für die Beta-Phase: „Nächste Schritte" stammt vom 2026-09-17, „Tests für morgen" vom 2026-09-19, „Bekannt, aber nicht geändert" (Review) nennt nur Lücken ohne Reihenfolge. Dieser Abschnitt ordnet sie mit Reihenfolge und Abnahmekriterium; die älteren Listen bleiben gültig und werden nicht wiederholt.
+
+**Ausgangslage:** Beta-Vorbereitung (Block 1–3, `BETA_TESTPLAN.md`, Abschluss-Review) ist committet (`0a7201b`, `ef03841`, Branch `feature/3d-builder-xtts-standardstimme`, nicht gepusht). Backend 900/900, Electron 208/208, Echt-Szenarien gegen eine Frisch-Installation bestanden. Was danach noch fehlt, ist fast nur noch **echte Hardware und ein fremder Rechner** — das ist der rote Faden dieses Plans.
+
+Größen sind grobe Schätzungen: **XS** < 30 Min., **S** 1–2 Std., **M** ein halber Tag, **L** ein Tag oder mehr.
+
+### A — Tests
+
+**A1. Ausgangslage sichern** (Claude Code, ca. 30 Min., ohne dich) — bevor etwas Neues dazukommt.
+- [ ] `git status` sauber; Hash der echten `config/settings.json` notieren.
+- [ ] `venv\Scripts\python.exe -m pytest backend/tests` (erwartet **900**) und `cd electron && npm test` (erwartet **208**); danach **`ollama stop qwen2.5:14b`** (der echte Ollama-Test lässt 9,5 GB geladen, sonst greift der RAM-Schutz bei den nächsten Szenarien).
+- [ ] Schnappschuss (Größe + Hash) von `logs/ memory/ .selfdev/ config/` vor und nach dem Lauf: unverändert (Isolation); Hash der `settings.json` gleich.
+- [ ] Jede Backend-Testdatei einzeln (Reihenfolge-Abhängigkeiten), `pyflakes` über den Produktivcode, Steuerzeichen-Scan über geänderte Dateien.
+
+**A2. Frisch-Installation aus dem Commit** (Claude Code, ca. 15 Min. Installation + Szenarien)
+- [ ] Den Branch mit **`git clone`** nach `C:\trinity-fresh-test\Trinity Test` holen (nicht die Arbeitskopie kopieren) und das **echte** `.\install.bat` laufen lassen. Das fängt Dateien ab, die gebraucht, aber nie committet oder von `.gitignore` verschluckt wurden — einer kopierten Arbeitskopie sieht man das nicht an.
+- [ ] Echt-Szenarien erneut: Block 1 (57 Prüfungen), Block 2 (65), Block 3 (58), Tippfehler-`settings.json` und Schreib-Rundlauf (20). Vorher RAM prüfen, 0,5B-Modell, virtuelles Mikrofon.
+- [ ] Danach Kopie und einen ggf. angelegten `C:\trinity-vault` entfernen (Inhalt vorher auf „nur Vorlage" prüfen).
+- **Voraussetzung:** die Szenario-Skripte (`real_common.py`, `real_scenarios.py`, `real_block2/3/4.py`, `make_fresh_copy.py`, `sync_fresh_copy.py`, ca. 1.700 Zeilen) liegen nur im temporären Sitzungs-Ordner dieser Sitzung. Sind sie morgen weg, müssen sie neu gebaut werden (M) — deshalb **B1 zuerst**.
+
+**A3. Mit dir, auf deinem echten Rechner** (ca. 2 Std.) — in dieser Reihenfolge, nach Nutzen sortiert:
+- [ ] **`BETA_TESTPLAN.md` selbst durchklicken**: Fälle 1 → 2 → 7 → 8 → 9, dann 3 → 4 → 5 → 6, in einem frisch entpackten `C:\Trinity Test` (mit Leerzeichen, Absicht). Bestanden, wenn jeder Fall ✔ ist oder mit Screenshot + `logs\trinity.log` als ✘ notiert wurde. Hinweis: dein echtes Trinity zeigt die Begrüßung beim nächsten Start einmal (`onboarding.completed` fehlt in deiner `settings.json`).
+- [ ] **Echte Sprache und Raum-Pegel:** 5 Voice-Loop-Zyklen ohne Einfrieren (CLAUDE.md: „kritischster Test" — seit den Änderungen an Begrüßung und Kalibrierung neu zu bestätigen), „Mikrofon kalibrieren" im echten Raum (erst Ruhe, dann Sprechen; Schwellen stehen danach in `settings.json`), Wake-Hinweis nach 30 s Stille, Kalibrieren **während** Trinity spricht wartet auf sie.
+- [ ] **`close_app` mit Speichern-Rückfrage:** ein Programm mit ungespeichertem Text (z. B. Word) schließen lassen; erwartet: Trinity meldet ehrlich „noch offen", nichts wird erzwungen. (Bisher nur mit Notepad real, der Rückfrage-Fall nur per Unit-Test.)
+- [ ] **Browser wirklich starten:** „öffne Brave" und mit `apps.browser` ein zweiter Browser; „öffne Chrome" geht auf dieser Maschine nicht (nicht installiert, siehe „Offene Tests").
+- [ ] **XTTS-Langsam-Meldung Ende-zu-Ende:** `tts.engine: "xtts"` einschalten, eine Antwort abwarten, prüfen ob die Langsam-Meldung im Chat erscheint; dabei die offene Latenz-Messung mit der 20-s-Referenz (seit 2026-09-19) nachholen.
+- [ ] **Supervisor-Telegram-Alarm real:** Fall 5 bis zum Limit wiederholen (Telegram-Token in `settings.json` nötig); bisher nur Unit-Test mit gemocktem `urlopen`.
+
+**A4. Fremder Rechner** — die eine Lücke, die ich nicht simulieren kann.
+- [ ] Ein echter Tester (oder ein zweiter PC) macht Fall 1 und 2 ohne Hilfe. Bestanden, wenn Installation und Assistent ohne Rückfrage gelingen und das Backend-Fenster keine Fehlermeldung zeigt.
+
+**Bewusst offen (kein Testfehler):** „Claude-Antworten mit echtem Key" (Modell-Zeile `claude-sonnet · API`, Token-Zahl, Budget-Guard) — dein Key bleibt laut früherer Entscheidung Platzhalter. Ändert sich das, gehört das als A3-Punkt dazu.
+
+### B — Erweiterungen
+
+Vorschlag, in dieser Reihenfolge. **Nichts aus den Langzeit-Zielen der Zieldatei** (Distributed, Goal Engine, Colibri, Fugu, Portable, Hand/Eye, Gmail/Alpaca, Junior-Modus) ist geplant — die starte ich nur auf deine ausdrückliche Anweisung.
+
+| # | Erweiterung | Warum | Größe | Dein Okay nötig? |
+|---|---|---|---|---|
+| B1 | Szenario-Skripte und Hilfen (Frisch-Kopie, virtuelles Mikrofon, Schnappschuss-Vergleich, Steuerzeichen-Scan) aufräumen und als `tools/beta_scenarios/` ins Repo | ohne sie ist A2 jedes Mal ein Neubau | S | **ja** — neuer Ordner außerhalb der CLAUDE.md-Struktur |
+| B2 | RAM-Schutz nach Modellgröße statt fester 2-GB-Schwelle (`memory_guard.py`; Größe z. B. aus Ollama `/api/tags`) | ein winziges Modell bekäme sonst dieselbe Sperre wie ein 14B | S | nein (Verhalten für das Standardmodell bleibt gleich) |
+| B3 | Kommentare in `electron/renderer/display.html` und `backend/services/image_gen_service.py` verweisen auf die gelöschte `TRINITY_Zieldatei_v2.md` → `TRINITY_Zieldatei.md` | tote Verweise (reine Kommentare, kein Code liest die Datei — geprüft) | XS | nein |
+| B4 | **Diagnose-Paket für Tester:** ein Befehl/Knopf erzeugt eine ZIP mit den letzten Log-Zeilen, Versionen und Modellliste, **Schlüssel und Tokens geschwärzt**; Schalter `diagnostics.enabled` | Tester müssen heute Logs von Hand suchen und dürfen `settings.json` nicht schicken; das ist die häufigste Fehlerquelle bei Beta-Rückmeldungen. Test: Schwärzung mit echten Schlüsselformaten | M | **ja** — neues Feature |
+| B5 | Installationsumfang prüfen: Kern und Optionales trennen (`coqui-tts`, `torch*`, `diffusers` stehen alle in `backend/requirements.txt`; Installation ca. 2 GB / 10 Min.); Python 3.13/3.14 in einer Wegwerf-venv ausprobieren | README nennt 3.13/3.14 „ungetestet"; ein schlankerer Standard senkt die Einstiegshürde | M | **ja** — ändert den Installationsweg (Stack-Regel) |
+| B6 | Supervisor: kurzes Wartefenster, falls Port 8765 nach dem Beenden noch belegt ist | nur **wenn** sich der zweimal beobachtete Fehlstart reproduzieren lässt („Bekannt, aber nicht geändert"); sonst beobachten | S | nein |
+| B7 | Origin-Token (Backend erzeugt, Electron liest) schließt die Restlücke des Origin-Checks | lokal geöffnete HTML-Datei hat ebenfalls `Origin: file://`; ändert alle Fenster (HUD, Shell, Display) | M–L | **ja**, erst nach Beta-Rückmeldungen |
+| B8 | Streaming-Abbruch: bereits gezeigte Fragmente bei Abbruch sofort ersetzen | rein kosmetisch | S | nein — niedrigste Priorität |
+
+**Zieldatei:** sie kennt die Beta-Vorbereitung nicht; Änderungen daran macht nur du. Entwurf zum Einfügen (z. B. unter „Feature-Status"):
+
+```
+### Beta-Vorbereitung (2026-09-21) ✅
+- install.bat / start-trinity.bat, Setup-Wizard (API-Key optional), verständliche Meldungen (user_messages.py), Ollama-Überwachung, RAM-Schutz, Supervisor mit Auto-Neustart
+- Begrüßung mit Fähigkeiten-Übersicht, Mikrofon-Kalibrierung, Ladebildschirm, Modell-Zeile/Token-Zahl, ehrliches close_app, Browser-Auswahl
+- BETA_TESTPLAN.md (9 Fälle), README für Tester
+- Offen: fremder Rechner, echter Claude-Key, echte Sprache im Raum
+```
+
+### Ablauf morgen
+
+1. **Vormittag (ohne dich):** B1 → A1 → A2. Danach B3, B2, ggf. B6 (nur mit Reproduktion).
+2. **Mit dir (ca. 2 Std.):** A3 in der genannten Reihenfolge; Ergebnisse direkt hier eintragen.
+3. **Nachmittag:** A4 anstoßen (wer ist der erste Tester?); B4 und B5 nur nach deinem Okay.
+4. **Abends:** STATUS.md, Commit.
+
+**Entscheidungen von dir bis morgen früh:** (1) Wer ist der erste fremde Tester / welcher zweite PC? (2) B1, B4, B5: ja oder nein? (3) Bleibt der Claude-Key Platzhalter?
+
+**Vorsichtsregeln, aus den Fehlern von heute:** nach jedem Voll-Lauf `ollama stop qwen2.5:14b`; Hash der echten `config/settings.json` vor und nach jedem Lauf; die Isolation der Tests nie gegen das echte Projekt „mutieren"; Skripte mit Backslashes, Regex oder gemischten Anführungszeichen mit dem Write-Tool anlegen statt per Heredoc (Tab-Zeichen in `start-trinity.bat`); nie ein literales `\n` ans Dateiende hängen.
+
+### Commit
+
+Dieser Abschnitt kommt in einem Docs-Commit. Auf „committe alles" kommt zusätzlich ein **eigener, zweiter Commit** mit deinen Arbeitskopie-Änderungen: `TRINITY_Zieldatei.md` (Kopfzeile jetzt „v4.0") geändert und `TRINITY_Zieldatei_v2.md` gelöscht — unverändert übernommen, von mir nicht bearbeitet, getrennt, damit du ihn mit `git reset --soft HEAD~1` einzeln zurücknehmen kannst. Die Hinweise „Nicht committet" in den Abschnitten vom 2026-09-21 galten für den damaligen Stand. Nichts wird gepusht.
