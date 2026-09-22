@@ -156,6 +156,20 @@
     "session_compress_after_messages": 10,
     "context_token_budget": 1500
   },
+  "rag": {
+    "enabled": true,
+    "codebase_path": "",
+    "index_path": "",
+    "embedding_model": "paraphrase-multilingual-MiniLM-L12-v2",
+    "chunk_lines": 40,
+    "chunk_overlap_lines": 10,
+    "top_k": 5,
+    "relevance_threshold": 0.5,
+    "watch_enabled": true,
+    "learn_enabled": true,
+    "learn_interval_hours": 24,
+    "learn_lookback_days": 7
+  },
   "telegram": {
     "bot_token": "",
     "chat_id": "",

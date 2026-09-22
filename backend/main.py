@@ -23,6 +23,8 @@ from backend.services import self_optimize, token_log
 from backend.services.budget_guard import BudgetGuard
 from backend.services.builder_service import BuilderService
 from backend.services.code_gen_service import CodeGenService
+from backend.services.codebase_learner import CodebaseLearner
+from backend.services.codebase_rag import CodebaseRAG
 from backend.services import user_messages
 from backend.services.config import get as cfg_get
 from backend.services.config import load_settings, settings_file_is_invalid, update_settings
@@ -116,7 +118,14 @@ class TrinityCore:
         self.budget_guard = BudgetGuard(settings, telegram_service=self.telegram)
         self.llm = LLMService(settings, budget_guard=self.budget_guard)
         self.local = LocalLLMService(settings)
-        self.router = ModelRouter(settings, self.llm, self.local)
+        # Phase 11 — Codebase-RAG ("Trinity kennt sich selbst") + kontinuierliches
+        # Lernen aus echten Coding-Interaktionen. Billig zu konstruieren (kein
+        # Netzwerk-/Modell-Ladevorgang hier, siehe codebase_rag.py._ensure_deps) —
+        # die eigentliche Indexierung läuft nicht-blockierend im Hintergrund,
+        # siehe _rag_startup()/_rag_learning_loop() weiter unten in dieser Datei.
+        self.codebase_rag = CodebaseRAG(settings)
+        self.codebase_learner = CodebaseLearner(settings, codebase_rag=self.codebase_rag)
+        self.router = ModelRouter(settings, self.llm, self.local, codebase_rag=self.codebase_rag)
         # local_llm_service für VRAM-Management (Phase 7.2.8) — TTSService
         # weicht auf CPU aus solange Ollama ein Modell geladen hat.
         self.tts = TTSService(settings, local_llm_service=self.local)
@@ -209,6 +218,11 @@ class TrinityCore:
         self._active_notices: dict[str, dict] = {}
         # Beta 1.4: letzter Ollama-Gesundheitsstand (None = noch nicht geprüft)
         self.health: dict = {"ollama": None, "models": []}
+        # Phase 11: letzter rag_status/learning_status-Broadcast (siehe
+        # _rag_startup()/_rag_learning_loop()) — für Diagnose/Tests, ohne auf
+        # den WebSocket-Broadcast selbst angewiesen zu sein.
+        self.rag_status: dict = {"indexed": False, "chunks": 0, "files": 0}
+        self.learning_status: dict = {"new_examples": 0, "total_interactions": 0, "last_run": None}
         self.local.on_event = self._on_backend_event
         self.llm.on_event = self._on_backend_event
         self.router.on_event = self._on_backend_event   # 2.3: lokaler Timeout -> "ich wechsle auf Claude"
@@ -1701,6 +1715,53 @@ async def _self_dev_expiry_loop(core: TrinityCore) -> None:
         await asyncio.sleep(600)  # alle 10 Minuten reicht — Timeout ist ohnehin in Stunden bemessen
 
 
+async def _rag_startup(core: TrinityCore) -> None:
+    """Phase 11 Feature 1: initiale Codebase-Indexierung im Hintergrund
+    (Auftrag: "Beim Start: codebase_rag.index_codebase() im Hintergrund
+    (asyncio Task)") — läuft im Executor, damit der potenziell lange CPU-
+    Embedding-Lauf den WebSocket-Server/Voice-Loop nicht blockiert. Danach
+    dauerhafter Datei-Watcher (watch_and_reindex(), nur bei Erfolg — ein
+    Watcher auf einem nie erfolgreich indexierten Stand wäre nutzlos).
+    Broadcastet `rag_status` (Auftrag), rein additiv, Regel 4: ein
+    Fehlschlag deaktiviert nur RAG, nie den Rest von Trinity."""
+    loop = asyncio.get_running_loop()
+    try:
+        stats = await loop.run_in_executor(None, core.codebase_rag.index_codebase)
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("RAG-Indexierung übersprungen: %s", exc)
+        stats = {"indexed": False, "chunks": 0, "files": 0}
+    core.rag_status = stats
+    core.broadcast({"type": "rag_status", **stats})
+    if not stats.get("indexed"):
+        return
+    try:
+        await loop.run_in_executor(None, core.codebase_rag.watch_and_reindex)
+    except Exception as exc:  # noqa: BLE001
+        logger.debug("RAG-Datei-Überwachung übersprungen: %s", exc)
+
+
+async def _rag_learning_loop(core: TrinityCore) -> None:
+    """Phase 11 Feature 2: alle `rag.learn_interval_hours` (Standard 24) ein
+    Lernzyklus, sofort beim Start falls der letzte länger her ist (Auftrag:
+    "Sofort beim Start falls letzter Lernzyklus > 24h her", siehe
+    CodebaseLearner.due()/last_learn.json). Prüft stündlich statt nur einmal
+    pro Tag zu schlafen — überlebt so auch einen zwischenzeitlichen Neustart,
+    ohne einen fälligen Zyklus zu verpassen. Broadcastet `learning_status`
+    (Auftrag), rein additiv, Regel 4."""
+    if not core.codebase_learner.enabled:
+        return
+    loop = asyncio.get_running_loop()
+    while True:
+        try:
+            if core.codebase_learner.due():
+                result = await loop.run_in_executor(None, core.codebase_learner.run_learning_cycle)
+                core.learning_status = result
+                core.broadcast({"type": "learning_status", **result})
+        except Exception as exc:  # noqa: BLE001
+            logger.debug("Lernzyklus übersprungen: %s", exc)
+        await asyncio.sleep(3600)
+
+
 async def _ws_handler(core: TrinityCore, websocket) -> None:
     await core.register(websocket)
     try:
@@ -1741,6 +1802,8 @@ async def main_async() -> None:
     asyncio.create_task(_graph_state_loop(core))
     asyncio.create_task(_game_mode_loop(core))
     asyncio.create_task(_self_dev_expiry_loop(core))
+    asyncio.create_task(_rag_startup(core))
+    asyncio.create_task(_rag_learning_loop(core))
 
     # Telegram-Polling startet immer beim Backend-Start, unabhängig von
     # self_dev.enabled (Nutzer-Anweisung 2026-09-07): start_polling() ist

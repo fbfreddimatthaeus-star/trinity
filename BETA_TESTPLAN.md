@@ -1,6 +1,6 @@
 # Trinity — Beta-Testplan
 
-Danke, dass du Trinity testest! Dieser Plan führt dich durch **9 Fälle**. Jeder Fall sagt dir, **was du tust**, **was du sehen und hören solltest** und **wann er als bestanden gilt**. Rechne mit ca. 60–90 Minuten. Du musst nichts programmieren — wo eine Datei bearbeitet werden soll, reicht der Windows-Editor (Notepad).
+Danke, dass du Trinity testest! Dieser Plan führt dich durch **10 Fälle**. Jeder Fall sagt dir, **was du tust**, **was du sehen und hören solltest** und **wann er als bestanden gilt**. Rechne mit ca. 70–100 Minuten. Du musst nichts programmieren — wo eine Datei bearbeitet werden soll, reicht der Windows-Editor (Notepad).
 
 Es geht nicht darum, dass alles klappt, sondern dass wir erfahren, **wo es hakt**. Wenn etwas anders aussieht als beschrieben: Screenshot machen und uns schicken (siehe unten).
 
@@ -15,10 +15,11 @@ Es geht nicht darum, dass alles klappt, sondern dass wir erfahren, **wo es hakt*
 | [Ollama](https://ollama.com/download) installiert und `ollama pull qwen2.5:14b` ausgeführt (ca. 9 GB) | das lokale KI-Modell |
 | Ein Mikrofon (optional, siehe Fall 6) | zum Sprechen mit Trinity |
 | Ein **frisch entpackter Ordner** für Fall 1, z. B. `C:\Trinity Test` (mit Leerzeichen — das ist Absicht) | wir testen die Installation von null |
+| Internetverbindung beim **allerersten** Start (Fall 10) | Trinity lädt sich dann einmalig ein ca. 470 MB großes Sprachmodell herunter, mit dem sie ihren eigenen Code durchsuchbar macht — danach läuft das offline weiter, genau wie beim XTTS-Sprachmodell |
 
 **Notiere dir vorab:** Windows-Version, Arbeitsspeicher, Grafikkarte, ob du einen Claude-API-Key hast.
 
-**Wenn du `config\settings.json` bearbeitest** (Fälle 3, 7 und 8): nur die Werte ändern, Anführungszeichen und Kommas stehen lassen. Erscheint danach im Chat ein roter Hinweis **„Deine config/settings.json ist kein gültiges JSON …“**, ist beim Bearbeiten etwas verrutscht — das ist kein Fehler von Trinity. Sie überschreibt die Datei nicht; korrigiere die Stelle und starte neu.
+**Wenn du `config\settings.json` bearbeitest** (Fälle 3, 7, 8 und 10): nur die Werte ändern, Anführungszeichen und Kommas stehen lassen. Erscheint danach im Chat ein roter Hinweis **„Deine config/settings.json ist kein gültiges JSON …“**, ist beim Bearbeiten etwas verrutscht — das ist kein Fehler von Trinity. Sie überschreibt die Datei nicht; korrigiere die Stelle und starte neu.
 
 ## Was du uns schickst
 
@@ -39,8 +40,9 @@ Es geht nicht darum, dass alles klappt, sondern dass wir erfahren, **wo es hakt*
 | 7 | Erste Unterhaltung | ☐ | |
 | 8 | Builder (Win+B) | ☐ | |
 | 9 | Dashboard (localhost:8090) | ☐ | |
+| 10 | Trinity kennt sich selbst (Codebase-Wissen) | ☐ | |
 
-> **Gute Reihenfolge:** 1 → 2 → 7 (damit Trinity einmal richtig läuft), dann 8 und 9, danach die „Störungs-Fälle" 3, 4, 5, 6.
+> **Gute Reihenfolge:** 1 → 2 → 7 (damit Trinity einmal richtig läuft), dann 10, 8 und 9, danach die „Störungs-Fälle" 3, 4, 5, 6.
 
 > **Zwei Fenster, nicht verwechseln:** Beim Start öffnen sich das schwarze Fenster **„Trinity Backend"** (läuft im Hintergrund, bitte offen lassen — dort stehen Meldungen) und das eigentliche **Trinity-Fenster** (blau leuchtend, mit Kugel/Wellenform und Chat).
 
@@ -255,6 +257,29 @@ Es geht nicht darum, dass alles klappt, sondern dass wir erfahren, **wo es hakt*
 **Bestanden, wenn** 1 und 2 funktionieren und 3 **nicht** erreichbar ist. Ist die Seite vom Handy aus erreichbar: **bitte sofort melden** (Sicherheitsproblem).
 
 **Wenn Schritt 1 nicht klappt:** Ein anderes Programm belegt vielleicht den Port 8090. In der Begrüßung (Fall 2) stünde dann „Dashboard — nicht gestartet — Port 8090 evtl. belegt", und in `logs\trinity.log` „Dashboard-Server: Start nach 3s nicht bestätigt".
+
+---
+
+## Fall 10 — Trinity kennt sich selbst (Codebase-Wissen)
+
+**Ziel:** Trinity hat ihren eigenen Quellcode „gelesen" und kann Fragen dazu mit echten Zitaten beantworten, statt zu raten. Sie lernt außerdem im Hintergrund aus euren bisherigen Coding-Gesprächen dazu.
+
+**Schritte**
+1. Trinity frisch starten (mit `start-trinity.bat`). Öffne `logs\trinity.log` mit dem Editor.
+2. Suche die Zeile `RAG: Codebase indexiert - … Chunks aus … Dateien` — sie erscheint automatisch, ohne dass du etwas tun musst. Direkt danach `RAG: Datei-Überwachung gestartet`. Etwas weiter oben im Log (nur beim allerersten Mal seit einem Neustart nötig) steht außerdem `Learner: … neue Interaktionen zum RAG-Index hinzugefügt` — auch das läuft von selbst.
+3. Sage oder tippe **genau so**: **„Erkläre diesen Code: welche Modelle kennt dein Routing?"**
+4. *(Optional)* Eine zweite Frage nach demselben Muster, z. B. **„Erkläre diesen Code: wie funktioniert deine Selbstentwicklung?"**
+
+**Das solltest du sehen und hören**
+- Die beiden Log-Zeilen aus Schritt 2 (Zahlen dürfen anders sein — wichtig ist, dass sie überhaupt auftauchen und keine Fehlermeldung danebensteht).
+- Auf die Frage aus Schritt 3: eine Antwort mit **konkreten, echten Modellnamen und der tatsächlichen Reihenfolge** (ein primäres und ein sekundäres lokales Modell, ein eigenes Modell nur für Code, Claude als allerletzte Option) — keine allgemeine Lehrbuch-Erklärung, wie ein „Modell-Router" theoretisch funktionieren könnte.
+- **Wichtig, das ist kein Zufall:** die Frage muss mit dem Signalwort **„Erkläre diesen Code:"** (oder ähnlich: „schreib mir code", „debug diesen", „code review") beginnen. Eine beiläufige Frage ohne dieses Wort, z. B. nur „Wie funktioniert dein Routing?", nutzt das Codebase-Wissen **noch nicht** — das ist ein bekannter, noch offener Punkt und kein Fehler bei dir.
+
+**Bestanden, wenn** beide Log-Zeilen erscheinen **und** die Antwort auf Schritt 3 erkennbar aus dem echten Code stammt statt generisch zu klingen.
+
+**Zusatz (optional):** Trage in `config\settings.json` unter `"rag"` `"enabled": false` ein und starte neu: die beiden Log-Zeilen aus Schritt 2 bleiben aus, und dieselbe Frage aus Schritt 3 liefert wieder eine allgemeine statt einer code-zitierenden Antwort — kein Fehler, das Feature ist dann bewusst aus.
+
+**Falls die Antwort trotz „Erkläre diesen Code:" generisch bleibt** (kam bei der Sprachausgabe-Frage vor der Nachbesserung vom 2026-09-22 vor, sollte jetzt behoben sein): notier einfach die genaue Frage, das hilft beim Nachjustieren — kein Absturz, nur eine noch nicht perfekte Trefferquote bei dieser einen Formulierung.
 
 ---
 

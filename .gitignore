@@ -29,6 +29,11 @@ outputs/*
 # backend/services/git_workspace_service.py)
 .selfdev/
 
+# Codebase-RAG (Phase 11, codebase_rag.py) — ChromaDB-Index. Landet normalerweise
+# außerhalb des Repos im Vault (memory.vault_path/rag_index), dieser Eintrag
+# greift nur als Fallback ohne konfigurierten Vault (z.B. Minimal-Settings).
+memory/rag_index/
+
 # Node / Electron
 electron/node_modules/
 electron/dist/

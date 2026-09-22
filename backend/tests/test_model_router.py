@@ -613,3 +613,54 @@ def test_without_a_streaming_callback_claude_is_called_exactly_as_before():
     router.ask("system", [{"role": "user", "content": "recherchier"}], task_type="research")
     llm.ask.assert_called_once_with("system", [{"role": "user", "content": "recherchier"}], task_type="research")
 
+
+# ----------------------------------------------------------------------
+# Phase 11 Feature 1 — Codebase-RAG-Kontext bei task_type=="code"
+# (codebase_rag.py, siehe _augment_with_rag_context()).
+# ----------------------------------------------------------------------
+def make_router_with_rag(local_ask_side_effect, rag_context, **kwargs):
+    router, local, llm = make_router(local_ask_side_effect, **kwargs)
+    fake_rag = MagicMock()
+    fake_rag.get_context_for_prompt.return_value = rag_context
+    router.codebase_rag = fake_rag
+    return router, local, llm, fake_rag
+
+
+def test_code_task_appends_rag_context_to_system_prompt():
+    router, local, llm, fake_rag = make_router_with_rag(
+        ["def f(): pass"], rag_context="TRINITY CODEBASE CONTEXT:\n# a.py:1-5\nfoo\n\nNutze diesen Kontext wenn du über Trinity's Code sprichst.",
+    )
+    router.ask("system", [{"role": "user", "content": "wie funktioniert tts_service.py?"}], task_type="code")
+    fake_rag.get_context_for_prompt.assert_called_once_with("wie funktioniert tts_service.py?")
+    sent_system_prompt = local.ask.call_args.args[1]
+    assert sent_system_prompt.startswith("system\n\n")
+    assert "TRINITY CODEBASE CONTEXT:" in sent_system_prompt
+
+
+def test_code_task_without_rag_hit_leaves_system_prompt_unchanged():
+    router, local, llm, fake_rag = make_router_with_rag(["def f(): pass"], rag_context=None)
+    router.ask("system", [{"role": "user", "content": "schreib mir eine funktion"}], task_type="code")
+    sent_system_prompt = local.ask.call_args.args[1]
+    assert sent_system_prompt == "system"
+
+
+def test_non_code_task_never_calls_codebase_rag():
+    router, local, llm, fake_rag = make_router_with_rag(["Antwort"], rag_context="sollte nie genutzt werden")
+    router.ask("system", [{"role": "user", "content": "wie spät ist es?"}])
+    fake_rag.get_context_for_prompt.assert_not_called()
+    assert local.ask.call_args.args[1] == "system"
+
+
+def test_without_codebase_rag_configured_code_task_behaves_as_before():
+    router, local, llm = make_router(["def f(): pass"])  # kein codebase_rag übergeben (Default None)
+    router.ask("system", [{"role": "user", "content": "code"}], task_type="code")
+    assert local.ask.call_args.args[1] == "system"
+
+
+def test_a_failing_codebase_rag_never_breaks_the_code_answer():
+    router, local, llm, fake_rag = make_router_with_rag(["def f(): pass"], rag_context=None)
+    fake_rag.get_context_for_prompt.side_effect = RuntimeError("chromadb ist kaputt")
+    result = router.ask("system", [{"role": "user", "content": "code"}], task_type="code")
+    assert result["source"] == "ollama-qwen2.5-coder:14b"
+    assert local.ask.call_args.args[1] == "system"
+

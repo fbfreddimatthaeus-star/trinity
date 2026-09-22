@@ -86,6 +86,18 @@ diffusers==0.31.0
 accelerate>=1.0.0
 safetensors>=0.4.0
 
+# Codebase-RAG (Phase 11, codebase_rag.py/codebase_learner.py) — Trinity
+# indexiert ihren eigenen Quellcode lokal, CPU-only (Auftrag: "Kein VRAM
+# nutzen — AMD GPU hat keine PyTorch-Unterstützung unter Windows").
+# sentence-transformers>=4.0 zieht transformers>=5.0/huggingface-hub>=1.0
+# nach (real geprüft), was denselben Konflikt wie bei diffusers oben
+# auslöst (transformers 5.x entfernt eine XTTS-interne Funktion, siehe
+# XTTS-Kommentar oben) — deshalb bewusst "<4.0" gepinnt, bis coqui-tts und
+# diffusers selbst auf transformers>=5/huggingface-hub>=1 nachziehen.
+chromadb>=1.0
+sentence-transformers>=3.0,<4.0
+watchdog>=6.0
+
 # Telegram — bewusst kein "python-telegram-bot"-Paket: TelegramService
 # sendet UND empfängt (Long-Poll, siehe start_polling()), aber ein
 # einfacher requests-basierter Thread reicht dafür aus — die schwere

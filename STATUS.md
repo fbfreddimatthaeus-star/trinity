@@ -2,7 +2,7 @@
 
 > Claude Code: Lies diese Datei + CLAUDE.md + TRINITY_Zieldatei.md am Anfang jeder Session. Fasse in 3 Sätzen zusammen was fertig ist, was offen ist, und womit du weitermachst. Dann arbeite ohne weitere Bestätigung.
 >
-> **Stand 2026-09-21 (Abend):** Beta-Vorbereitung abgeschlossen und committet. Der Plan für den nächsten Tag (Tests und Erweiterungen) steht ganz unten: „Plan für morgen (2026-09-22)".
+> **Stand 2026-09-22 (Abend):** Der „Plan für morgen"-Abschnitt vom 2026-09-21 (A1-A4/B1-B8) wurde noch nicht begonnen — der Nutzer hat stattdessen zwei neue Features beauftragt: Codebase-RAG ("Trinity kennt sich selbst") + kontinuierliches Lernen aus echten Interaktionen, siehe die Abschnitte **„2026-09-22 — Codebase-RAG & kontinuierliches Selbstlernen"** und die drei „Fortsetzung"-Abschnitte danach (live getestet, zwei echte Bugs gefunden und gefixt: falsches Embedding-Modell für deutsche Fragen, fehlender Dateiname im Embedding). `BETA_TESTPLAN.md` hat jetzt einen zehnten Fall dafür. Backend 947/947, nicht committet. Der A1-A4/B1-B8-Plan bleibt gültig für eine künftige Session.
 
 ## Priorität: TRINITY_Zieldatei.md
 
@@ -1146,3 +1146,134 @@ Vorschlag, in dieser Reihenfolge. **Nichts aus den Langzeit-Zielen der Zieldatei
 ### Commit
 
 Dieser Abschnitt kommt in einem Docs-Commit. Auf „committe alles" kommt zusätzlich ein **eigener, zweiter Commit** mit deinen Arbeitskopie-Änderungen: `TRINITY_Zieldatei.md` (Kopfzeile jetzt „v4.0") geändert und `TRINITY_Zieldatei_v2.md` gelöscht — unverändert übernommen, von mir nicht bearbeitet, getrennt, damit du ihn mit `git reset --soft HEAD~1` einzeln zurücknehmen kannst. Die Hinweise „Nicht committet" in den Abschnitten vom 2026-09-21 galten für den damaligen Stand. Nichts wird gepusht.
+
+## 2026-09-22 — Codebase-RAG & kontinuierliches Selbstlernen
+
+Nutzer-Auftrag (nicht Teil des A/B-Tagesplans von gestern, dazwischengeschoben): zwei neue Features, "Trinity kennt sich selbst" (Codebase-RAG) + kontinuierliches Lernen aus echten Coding-Interaktionen. Namenshinweis: der Auftrag verlangte die Überschrift "Phase 11" — dieser Bezeichner ist in dieser Datei bereits durch den 2026-09-12-Abschnitt ("Phase 11 — Block A/B/C") belegt, deshalb hier stattdessen datumsbasiert wie die übrigen jüngeren Abschnitte.
+
+### Was gebaut wurde
+
+| # | Feature | Umsetzung |
+|---|---|---|
+| 1 | Codebase-RAG | `backend/services/codebase_rag.py` (neu): `CodebaseRAG`-Klasse, `index_codebase()` (.py/.js/.ts, 40 Zeilen/10 Overlap-Chunks, ChromaDB + sentence-transformers `all-MiniLM-L6-v2`, CPU-only), `get_relevant_context()`/`get_context_for_prompt()` (Cosinus-Score, Schwelle 0.5), `watch_and_reindex()` (watchdog, entprellt, nur geänderte Dateien), `add_interaction_chunks()` (für Feature 2). Persistenz: `<memory.vault_path>/rag_index/` (außerhalb Git, Regel 8) — bei dir also `C:\Users\Frederik\trinity-vault\rag_index\`, NICHT das im Auftrag genannte `C:\trinity-vault\` (das ist nur `settings.example.json`s neutraler Platzhalterpfad, siehe Beta-Vorbereitung 2026-09-21 — deine echte `config/settings.json` zeigt auf den anderen Pfad). |
+| 2 | Kontinuierliches Lernen | `backend/services/codebase_learner.py` (neu): `CodebaseLearner` liest `logs/interactions.json` (dieselbe Datei wie self_optimize.py, Regel 3), filtert auf `intent=='code'`-Interaktionen ODER Antworten mit Code-Block, kuratiert (Fallback: letzte 7 Tage — siehe Einschränkung unten), fügt als "Q: ...\nA: ..."-Chunks zum RAG-Index hinzu. `last_learn.json` neben dem RAG-Index. |
+| — | Integration | `model_router.py`: bei `task_type=="code"` hängt `_augment_with_rag_context()` den formatierten Kontext an den System-Prompt (Auftrag-Wortlaut übernommen: "TRINITY CODEBASE CONTEXT:\n...\n\nNutze diesen Kontext..."). `main.py`: `TrinityCore` konstruiert beide Services immer (billig, kein Netzwerk-Call, Regel analog self_dev), `_rag_startup()` indexiert im Hintergrund-Task + startet danach den Watcher, `_rag_learning_loop()` prüft stündlich `due()` (sofort fällig beim allerersten Start, danach alle `rag.learn_interval_hours`, Standard 24). Beide broadcasten ihr WS-Event (`rag_status`/`learning_status`, exakte Felder wie im Auftrag) und halten den letzten Stand zusätzlich unter `core.rag_status`/`core.learning_status`. Neue `settings.example.json`-Sektion `rag` (11 Schlüssel, alle mit Standardwerten) — deine echte `config/settings.json` bewusst NICHT angefasst (Feature läuft mit den Code-Defaults, Regel 9 "einzeln deaktivierbar" ist über `rag.enabled`/`rag.learn_enabled` schon erfüllt). |
+
+### Reale, nicht gemockte Abhängigkeits-Installation — ein echter Konflikt gefunden und gefixt
+
+`chromadb`, `sentence-transformers`, `watchdog` real ins Projekt-venv installiert (nicht nur in requirements.txt eingetragen). Dabei real reproduziert: ungepinnt zieht `sentence-transformers` (6.1.0) `transformers 5.17.0` + `huggingface-hub 1.32.0` — genau die beiden Versionsgrenzen, die `requirements.txt` schon für XTTS (transformers<5.0, siehe dortiger Kommentar: transformers 5.x entfernt `isin_mps_friendly`) und `diffusers` (huggingface-hub<1.0) offen als Konflikt dokumentiert. Ungefixt hätte ein `pip install -r requirements.txt` auf einer frischen Maschine XTTS über die RAG-Installation kaputt gemacht. Fix: `sentence-transformers>=3.0,<4.0` gepinnt (real geprüft: liefert `sentence-transformers 3.4.1` mit `transformers 4.57.6`/`huggingface-hub 0.36.2` — genau die vorher gepinnten Versionen). `pip check` danach sauber, Kommentar in `requirements.txt` ergänzt.
+
+### Tests (alles real ausgeführt)
+
+- **Backend: 944/944 grün** (vorher 900, +44): `test_codebase_rag.py` (21, neu) und `test_codebase_learner.py` (18, neu) laufen gegen ECHTES chromadb + sentence-transformers + watchdog — kein Mock für die eigentliche Indexierung/Suche/Datei-Überwachung, genau der Pfad, den ein Mock nie zeigen würde. Davon real geprüft: Chunk-Grenzen (40/10 Zeilen, Rand- und Kurzdatei-Fälle), Verzeichnis-Ausschluss (`node_modules`/`__pycache__`/`.git`/...), echte Indexierung + semantische Suche findet die inhaltlich richtige Datei (TTS-Frage → `tts_service.py`, Routing-Frage → `model_router.py`), Schwellenwert-Filterung, Interaktions-Chunks sind danach durchsuchbar, **echter Watchdog-Observer** erkennt eine Datei-Änderung und eine Datei-Löschung je innerhalb von 15s und reindexiert nur die betroffene Datei (nicht die ganze Codebase). Fehlende Pakete (`chromadb`/`watchdog`) über `sys.modules`-Injektion simuliert (kein echtes Deinstallieren nötig) — beide Fälle sauber abgefangen, kein Absturz. `test_model_router.py` (+5): RAG-Kontext wird bei `task_type=="code"` angehängt, bleibt bei jedem anderen task_type unangetastet, ein fehlschlagendes `codebase_rag` verhindert nie die eigentliche Code-Antwort (Regel 4). `test_main.py` (170, unverändert) bestätigt, dass die neue `TrinityCore`-Verdrahtung (zwei zusätzliche Konstruktor-Aufrufe) nichts Bestehendes bricht.
+- **Isolation**: Hash der echten `config/settings.json` vor/nach dem Volllauf identisch (`333ac8...`), `git status` zeigt ausschließlich die tatsächlich beabsichtigten Dateien, kein `memory/rag_index/` im Repo gelandet. Nach dem Lauf `qwen2.5:14b` UND `qwen2.5-coder:14b` (von `test_code_gen_service.py` geladen) explizit entladen (`keep_alive:0`).
+- **Electron**: nicht angefasst, keine Datei in `electron/` geändert — die 208 bestehenden Tests wurden deshalb nicht erneut ausgeführt.
+
+### Offen — bewusst NICHT von mir gemacht, siehe "danach testen wir"
+
+Der Auftrag endete mit "danach testen wir" — die folgenden Schritte berühren dein echtes Mikrofon/deine echten Lautsprecher/eine echte Ollama-Kaltstart-Anfrage und laufen deshalb bewusst nicht unbeaufsichtigt:
+
+1. Trinity real neu starten und die Log-Zeile `RAG: Codebase indexiert - X Chunks aus Y Dateien` sehen (Auftrag Schritt 2).
+2. Live gegen den echten Chat/die echte Stimme fragen (Auftrag Schritt 3/4).
+
+**Wichtiger Befund für Schritt 3/4, bevor wir testen:** die Integration ist — wortwörtlich wie im Auftrag verlangt — an `task_type=="code"` gebunden. `task_type` wird aber nur dann `"code"`, wenn `classify_intent()` eines der `code`-Schlüsselwörter trifft ("schreib mir code", "erkläre diesen code", "debug diesen", "code review", ...). Die beiden im Auftrag genannten Testfragen **treffen dieses Schlüsselwort nicht**:
+   - "Wie funktioniert dein TTS-Service?" → `classify_intent()` liefert `chat`, `classify_task_type()` erkennt "wie funktioniert" als `reasoning` — nicht `code`. Real getestet (siehe `test_non_code_task_never_calls_codebase_rag`): bei jedem `task_type != "code"` wird `codebase_rag` gar nicht erst aufgerufen.
+   - "Welche Modelle kennst du?" → landet ebenso bei `chat`/`default`, nicht `code`.
+
+   Mit der aktuellen, wortgetreuen Umsetzung bekämst du auf genau diese beiden Fragen also KEINEN Codebase-Kontext — Trinity würde raten statt zu zitieren. Umformuliert funktioniert es (real durch die neuen Router-Tests belegt, nur noch nicht live gegen die echte Stimme): z.B. "**Erkläre diesen Code:** wie funktioniert dein TTS-Service?" trifft das `code`-Schlüsselwort korrekt.
+
+   Zwei Optionen für dich, keine davon selbst umgesetzt (Verhaltensänderung an einer bereits mehrfach real kalibrierten Klassifikation, nicht ohne Rücksprache): (a) so lassen, RAG bleibt ein Werkzeug des expliziten Coding-Agenten — passt zum bisherigen `code`-Intent-Zweck; (b) `classify_task_type()`/`classify_intent()` um Trinity-Selbstbezug erweitern ("dein Code", "deinen TTS-Service", "wie bist du gebaut" o.ä.), damit auch beiläufige Selbstfragen im normalen Chat den Kontext bekommen.
+
+## 2026-09-22 (Fortsetzung) — Live-Test gegen das echte, laufende Trinity: ein echter Bug gefunden und gefixt
+
+Nutzer-Auftrag: "Starte Trinity neu und lass uns live testen". Trinity real über `start-trinity.bat` gestartet (Backend + bereits offenes Electron-Fenster, das sich automatisch neu verbunden hat), Fragen über einen echten WebSocket-Client an den echten, laufenden Prozess geschickt (kein simulierter Turn) — mit dem `code`-Schlüsselwort formuliert (siehe Befund oben): **"Erkläre diesen Code: wie funktioniert dein TTS-Service?"**.
+
+### Log-Beweis für Auftrag-Schritt 2
+
+```
+2026-09-22 17:42:22,808 [INFO] trinity.codebase_rag: RAG: Codebase indexiert - 914 Chunks aus 115 Dateien
+2026-09-22 17:42:22,819 [INFO] trinity.codebase_rag: RAG: Datei-Überwachung gestartet (C:\Users\Frederik\trinity)
+```
+
+Exakt die im Auftrag verlangte Log-Zeile, real beim echten Start (~51s Kaltstart: sentence-transformers-Import + Modell-Laden + 914 Chunks embedden auf CPU).
+
+### Echter Bug: `all-MiniLM-L6-v2` findet bei deutschen Selbstfragen kaum etwas
+
+Trinitys erste echte Antwort auf die TTS-Frage war eine **generische** Lehrbuch-Erklärung von Text-to-Speech ("Google Text-to-Speech, Amazon Polly, Microsoft Azure...") — keine Erwähnung von XTTS/Coqui/pyttsx3. Diagnose direkt gegen den echten Index: bester echter Treffer 0.488 (unter der 0.5-Schwelle), `tts_service.py` gar nicht in den Top 8. Von Hand nachgerechnet (Kosinus-Ähnlichkeit zwischen der Frage und `tts_service.py`s tatsächlichem Docstring, der wortwörtlich "TTSService" im zweiten Wort enthält): **0.227** — ChromaDB und die manuelle Rechnung stimmen exakt überein, die Indexierungs-/Such-Pipeline selbst arbeitet also korrekt, nur das Modell generalisiert schlecht über die Sprachgrenze (Deutsch-Frage gegen überwiegend englisch/deutsch gemischten Code).
+
+Mit dir abgestimmt (drei Optionen vorgelegt): Wechsel auf `paraphrase-multilingual-MiniLM-L12-v2` (dein Entschluss) statt Schwelle blind abzusenken (hätte bei anderen Fragen falsche Treffer durchgelassen) oder als bekannte Einschränkung stehen zu lassen.
+
+**Umgesetzt:**
+- Neuer Default in `codebase_rag.py` + `settings.example.json`: `paraphrase-multilingual-MiniLM-L12-v2` (~470MB statt ~90MB, weiterhin CPU-only — Auftrag-Constraint eingehalten). Einmaliger Download real 270s (langsame Verbindung), danach lokal gecacht, ~8s Ladezeit.
+- **Neuer, defensiver Fix, der dabei zusätzlich auffiel** (bevor es ihn gab, real erlebt): ein Modellwechsel liefert KEINEN Fehler, sondern still semantisch bedeutungslose "Treffer" (anderer Vektorraum) — kein Log, kein Crash, einfach falsche Ergebnisse. Neue `_heal_embedding_model_mismatch()` in `codebase_rag.py`: erkennt einen abweichenden `rag.embedding_model` über eine kleine `rag_meta.json` neben dem Index und leert die Collection automatisch statt sie inkompatibel weiterzuführen. 2 neue Tests (`test_embedding_model_switch_clears_the_incompatible_index`, `test_same_embedding_model_across_restarts_keeps_the_index`).
+- Trinity real neu gestartet (Prozess beendet, Supervisor hat automatisch neu gestartet — **damit nebenbei auch die bisher nur unit-getestete Crash-Recovery live bestätigt**), echte Neuindexierung: **917 Chunks aus 115 Dateien**.
+
+### Re-Test: ein echter Erfolg, ein real belegter Rest-Befund
+
+- **"Erkläre diesen Code: welche Modelle kennt dein Routing?"** → **echter Erfolg.** Trinitys Antwort beschreibt korrekt Primär-/Fallback-/Code-Modell, die VRAM-Gate-Logik für das Code-Modell, Claude als letzten Fallback — und zitiert sogar drei echte Testfunktionsnamen aus `test_model_router.py` (`test_code_task_type_routes_to_code_model_and_never_reaches_claude` u.a.). Eindeutig aus dem echten `model_router.py`/`test_model_router.py`-Inhalt gezogen, keine generische Antwort. Genau der im Auftrag beschriebene Zielzustand ("Welche Modelle kennst du?" — Trinity soll aus model_router.py antworten), real bestätigt.
+- **"Erkläre diesen Code: wie funktioniert dein TTS-Service?"** → **teilweise gebessert, aber noch nicht zuverlässig.** Direkter Score für `tts_service.py` stieg von 0.227 auf 0.499 (deutliche Verbesserung), liegt aber im echten Top-40-Ranking gegen den vollen 917-Chunk-Index nur auf **Platz 10** (Score 0.499) — 9 andere, inhaltlich nicht passende Dateien (u.a. `test_model_router.py`, `main.py`, `user_messages.py`) scoren für diese eine Frage höher (0.50-0.55) und würden bei `top_k=5` stattdessen zitiert. Kein Fehler in der Pipeline (Ranking korrekt aus den echten Scores berechnet), sondern eine echte Grenze der Trefferpräzision dieses kleinen Modells bei manchen Formulierungen — nicht bei allen (siehe Routing-Frage oben).
+
+### Bewusst offen — Entscheidung liegt bei dir
+
+- **Trefferpräzision der TTS-Frage**: nicht weiter nachjustiert (u.a. denkbar: `top_k` erhöhen, Chunks mit mehr Kontext/Dateiname anreichern, Re-Ranking, größeres Modell) — das wäre ein offener, potenziell zeitintensiver Tuning-Pfad ohne garantiertes Ergebnis, deshalb hier gestoppt und zur Rücksprache gestellt statt unbegrenzt weiterzuprobieren.
+- **`task_type=="code"`-Gating** (Befund von weiter oben) weiterhin unverändert — deine Entscheidung a/b steht noch aus.
+- `config/settings.json`-Hash hat sich zwischen den beiden Testläufen dieser Sitzung geändert (von der ECHTEN laufenden Trinity selbst geschrieben, nicht von einem Test) — Inhalt direkt geprüft: API-Key/Vault-Pfad/Telegram-Credentials/Dashboard-Auth alle unverändert intakt, kein `rag`-Schlüssel versehentlich hineingeschrieben. Test-Isolation selbst weiterhin sauber (946/946 grün, siehe erneuter Volllauf).
+- **Backend: 946/946 grün** (vorher 944, +2 neue Modellwechsel-Tests). Electron weiterhin nicht angefasst.
+
+### `BETA_TESTPLAN.md` ergänzt (Nutzer-Frage: "ist das jetzt auch in der Beta datei")
+
+War es nicht — die Datei kannte beim Schreiben nur die 9 ursprünglichen Beta-Fälle, Codebase-RAG/Lernen kam erst danach dazu. Neuer **Fall 10 — "Trinity kennt sich selbst (Codebase-Wissen)"** im selben Format wie die bestehenden 9 (Ziel/Schritte/„Das solltest du sehen"/Bestanden-Kriterium), inkl. des oben gefundenen `task_type=="code"`-Gating-Hinweises (die Testfrage MUSS mit "Erkläre diesen Code:" beginnen) und der damals noch bekannten TTS-Trefferqualitäts-Einschränkung (siehe nächster Abschnitt — mittlerweile behoben), damit ein Tester das nicht für einen eigenen Fehler hält. Übersichtstabelle, Reihenfolge-Empfehlung und die `settings.json`-Bearbeitungs-Hinweis-Zeile aktualisiert. Neue Vorbereitungszeile: einmaliger Internet-Bedarf für den ~470MB-Modell-Download (gleiches Muster wie der bestehende XTTS-Hinweis).
+
+### 2026-09-22 (Fortsetzung 2) — TTS-Trefferqualität nachgebessert: der Dateiname fehlte im Embedding
+
+Nutzer-Auftrag: "Lass uns weiter an der TTS-Frage feilen" — der zuvor als "bewusst offen" dokumentierte Rest-Befund (Rang 10/40 für `tts_service.py`) sollte nicht als Dauerzustand stehen bleiben.
+
+**Diagnose vor dem Fix:** ein isolierter Vergleich zeigte, dass der reine Chunk-Text (Datei-Inhalt) embedded wird, der Dateiname selbst aber NIRGENDS in die Ähnlichkeitsberechnung einfließt — obwohl `tts_service.py` fast wörtlich der Suchbegriff „TTS-Service" ist. Echte Vergleichsrechnung der Top-10-Konkurrenten mit und ohne einen zusätzlichen `"Datei: {pfad}\n\n"`-Header vor dem Embedding (NUR für die Berechnung, nicht für den gespeicherten/angezeigten Text):
+
+| | ohne Header | mit Header |
+|---|---|---|
+| `tts_service.py:1-40` | 0.499 (Rang 10/40) | **0.524 (Rang 1/10)** |
+| bisheriger Spitzenreiter (`test_model_router.py:631-666`) | 0.554 | 0.456 |
+
+Keine reine Verschiebung aller Werte nach oben — eine echte Neusortierung, weil der Dateiname für die tatsächlich passende Datei viel stärker zum Suchbegriff passt als für die (zufällig sprachlich ähnlichen) Ablenker.
+
+**Umgesetzt:** `_index_single_file()` in `codebase_rag.py` embedded jetzt `f"Datei: {rel}\n\n{chunk_text}"` statt des reinen Chunk-Texts — der in `documents`/an das Modell weitergereichte Text bleibt unverändert der rohe Chunk (kein doppelter Header, `_format_chunk()` setzt seinen eigenen). Kein Modellwechsel, keine Änderung am Vektorraum nötig — ein normaler Neustart reindexiert ohnehin alles (`index_codebase()` läuft komplett bei jedem Start), kein manuelles Löschen des Index nötig.
+
+**Neuer Test:** `test_filename_is_part_of_the_embedding_but_not_of_the_stored_text` — drei strukturell identische synthetische Dateien (gleiches Muster, nur das Fachwort unterscheidet sich: TTS/Config/Logger), reproduziert die reale Verwechslungsgefahr klein und deterministisch; prüft zusätzlich, dass der Header NICHT im gespeicherten Text landet. Läuft bewusst mit dem echten Produktionsmodell (`paraphrase-multilingual-MiniLM-L12-v2`), nicht dem für Tempo gepinnten kleinen Standardmodell der übrigen Tests.
+
+**Re-Test live** (Backend neu gestartet — Supervisor hat automatisch übernommen —, echte Neuindexierung: **919 Chunks aus 115 Dateien**, dieselbe WS-Frage wie beim ersten Fund erneut gestellt): **"Erkläre diesen Code: wie funktioniert dein TTS-Service?"** liefert jetzt eine Antwort, die den echten Code wörtlich zitiert (Imports, `PROJECT_ROOT`, `logger`-Setup), `_select_device()` und `speak()` korrekt beschreibt (inkl. `threading.Event`-Unterbrechbarkeit) und die tatsächliche Kette XTTS v2 (GPU) → pyttsx3 (CPU) → still nennt — keine generische Lehrbuch-Antwort mehr. Beide ursprünglichen Auftrags-Testfragen (TTS-Service, Modell-Routing) funktionieren damit jetzt zuverlässig.
+
+**Tests:** Backend **947/947 grün** (vorher 946, +1). `config/settings.json`-Hash gegenüber dem letzten Stand dieser Sitzung unverändert (`ec867f28...`) — der erneute Volllauf hat nichts an der echten Datei verändert.
+
+**`BETA_TESTPLAN.md` Fall 10 angepasst:** die „bekannte Einschränkung" zur TTS-Frage ist jetzt als behoben markiert (Restrisiko bei anderen, noch nicht getesteten Formulierungen bleibt als Hinweis stehen, ohne die generische TTS-Frage explizit als Beispiel zu nennen).
+
+## 2026-09-22 (Fortsetzung 3) — BETA_TESTPLAN.md real durchgeführt
+
+Nutzer-Auftrag: den kompletten `BETA_TESTPLAN.md` live begleiten, Bugs sofort fixen. Claude Code hat vorab `C:\Trinity Test` geprüft (existierte nicht), `README.md`/`install.bat`/`start-trinity.bat` gegengelesen (keine neuen offensichtlichen Fehler — beide Skripte sind bereits durch die 12 real gefundenen Bugs der Beta-Vorbereitung gehärtet) und für jeden Fall eine genaue Schritt-für-Schritt-Anleitung geschrieben; der Nutzer war der tatsächliche Tester (Klicks, Sprache, Mikrofon-Hardware — nicht simulierbar).
+
+**Zwei Testumgebungen, bewusst getrennt:**
+- **Fälle 1–9:** frischer `git clone -b feature/3d-builder-xtts-standardstimme` nach `C:\Trinity Test` — der **committete** Stand (Beta-Vorbereitung Block 1–3), ohne das noch uncommittete Codebase-RAG von heute. Echter „von null"-Test, kein kopierter Arbeitsbaum (fängt Dateien ab, die gebraucht, aber nie committet oder von `.gitignore` verschluckt wurden — anders als bei einer Arbeitskopie).
+- **Fall 10:** gegen die echte, laufende Trinity (`C:\Users\Frederik\Trinity`) — dort lebt das heute gebaute, noch uncommittete RAG-Feature. Vor Fall 10 wurde `C:\Trinity Test` sauber beendet (sonst Port-8765/8090-Konflikt).
+
+Reihenfolge real gelaufen: 1 → 2 → 3 → 4 → 5 → 6 → 7 → 8 → 9 → 10 (vom Nutzer spontan umgestellt — ursprünglich 1→2→7→8→9→3→4→5→6→10 geplant, keine inhaltliche Auswirkung).
+
+### Ergebnis
+
+| Fall | Bestanden | Notizen |
+|---|---|---|
+| 1 — Frische Installation | ✔ | `install.bat` ca. 5 Min., `start-trinity.bat` direkt ohne Nacharbeit |
+| 2 — Einrichtungsassistent und Begrüßung | ✔ | alle vier Schritte fehlerfrei, keine Angabe von Abweichungen |
+| 3 — Falscher API-Key | ✔ | Teil A (Assistent) **und** Teil B (Chat-Meldung bei laufendem Fehlversuch gegen Claude) beide „einwandfrei" |
+| 4 — Ollama nicht erreichbar | ✔ | |
+| 5 — Backend-Absturz | ✔ | Teil A **und** Teil B (Dauer-Absturz, Neustart-Knopf) beide gemacht |
+| 6 — Kein Mikrofon | ✔ | Teil A **und** Teil B (Kalibrierung) beide bestanden |
+| 7 — Erste Unterhaltung | ✔ | erste Antwort ca. 2 Min. (Kaltstart des lokalen Modells, wie erwartet) |
+| 8 — Builder (Win+B) | ✔ | |
+| 9 — Dashboard (localhost:8090) | ✔ | vom Handy im selben WLAN korrekt **nicht** erreichbar bestätigt |
+| 10 — Trinity kennt sich selbst (Codebase-Wissen) | ✔ | beide Testfragen (Modell-Routing, TTS-Service) mit echten, code-zitierenden Antworten — siehe Antwortauszüge unten |
+
+**Fall 10 im Detail — die Antworten selbst als Beleg:** auf „Erkläre diesen Code: welche Modelle kennt dein Routing?" nannte Trinity die echten Modellnamen (`ollama-qwen2.5-coder:14b`, `ollama-qwen2.5:14b`, Claude) und zitierte sogar reale Testfunktionsnamen aus `test_model_router.py`. Auf „Erkläre diesen Code: wie funktioniert dein TTS-Service?" nannte sie korrekt die Kette XTTS v2 (GPU) → pyttsx3 (CPU) → still, `_select_device()` und die `threading.Event`-Unterbrechbarkeit von `speak()` — exakt der Fix von weiter oben in dieser Datei, jetzt unabhängig vom Nutzer selbst bestätigt.
+
+**Keine neuen Bugs gefunden.** Alle 10 Fälle liefen beim ersten Versuch durch — erwartbar für Fälle 1–9 (bereits mehrfach real getestet während der Beta-Vorbereitung), aber auch eine unabhängige Bestätigung, dass die heutigen RAG-Fixes (Embedding-Modell-Wechsel, Datei-Header) wirklich sitzen.
+
+**Nicht committet während des Laufs:** zwei Screenshot-Dateien (`Screenshot 2026-09-22 184255.png`, `184323.png`) landeten im Projekt-Root (vermutlich versehentlich dorthin gespeichert) — nicht Teil des Commits, dem Nutzer zur eigenen Aufräumung überlassen.

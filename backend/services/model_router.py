@@ -23,6 +23,12 @@ Fallback-Kette (9.1.3), aber je nach aufgelöstem Ziel unterschiedlich:
 
 Jeder Agent/Orchestrator ruft ausschließlich `ModelRouter.ask()` auf — nie
 direkt LLMService oder LocalLLMService (Regel 1).
+
+Phase 11 Feature 1 (Codebase-RAG, "Trinity kennt sich selbst"): bei
+task_type=="code" hängt `_augment_with_rag_context()` relevante Ausschnitte
+aus Trinitys eigenem Quellcode an den System-Prompt (siehe
+codebase_rag.py) — optional, ohne codebase_rag-Instanz oder ohne Index
+unverändertes Verhalten.
 """
 from __future__ import annotations
 
@@ -74,9 +80,17 @@ def _without_apology(on_chunk):
 
 
 class ModelRouter:
-    def __init__(self, settings: dict, llm_service: LLMService, local_llm_service: LocalLLMService):
+    def __init__(
+        self, settings: dict, llm_service: LLMService, local_llm_service: LocalLLMService, codebase_rag=None,
+    ):
         self.llm = llm_service
         self.local = local_llm_service
+        # Phase 11 Feature 1 (Codebase-RAG, "Trinity kennt sich selbst") —
+        # optional (Default None): TrinityCore übergibt eine echte
+        # CodebaseRAG-Instanz, Tests/andere Aufrufer dürfen den Parameter
+        # weglassen (gleicher Präzedenzfall wie vision_service/image_gen_
+        # service im Orchestrator). Siehe _augment_with_rag_context().
+        self.codebase_rag = codebase_rag
         self.primary_model = cfg_get(settings, "local_llm.primary_model", "qwen2.5:14b")
         self.fallback_model = cfg_get(settings, "local_llm.fallback_model", "deepseek-r1:14b")
         self.code_model = cfg_get(settings, "local_llm.code_model", "qwen2.5-coder:14b")
@@ -174,6 +188,34 @@ class ModelRouter:
     # ------------------------------------------------------------------
     def _resolve_target(self, task_type: str) -> str:
         return self.routing.get(task_type) or self.routing.get("default") or self.primary_model
+
+    @staticmethod
+    def _last_user_message(messages: list[dict]) -> str:
+        for msg in reversed(messages):
+            if isinstance(msg, dict) and msg.get("role") == "user" and isinstance(msg.get("content"), str):
+                return msg["content"]
+        return ""
+
+    def _augment_with_rag_context(self, system_prompt: str, messages: list[dict]) -> str:
+        """Phase 11 Feature 1: bei task_type=='code' hängt CodebaseRAG die
+        relevantesten eigenen Code-Ausschnitte an den System-Prompt an
+        (Auftrag: "TRINITY CODEBASE CONTEXT:\\n{chunks}\\n\\nNutze diesen
+        Kontext..."), damit Trinity über ihren eigenen Code tatsächlich
+        Bescheid weiß statt zu raten. codebase_rag.get_context_for_prompt()
+        gibt selbst None zurück, wenn kein Index existiert oder kein Treffer
+        über der Relevanzschwelle liegt (siehe dort) — hier zusätzlich
+        try/except (Regel 4): RAG darf eine Code-Antwort NIE verhindern."""
+        try:
+            query = self._last_user_message(messages)
+            if not query:
+                return system_prompt
+            context = self.codebase_rag.get_context_for_prompt(query)
+            if not context:
+                return system_prompt
+            return f"{system_prompt}\n\n{context}"
+        except Exception as exc:  # noqa: BLE001 — Regel 4
+            logger.debug("RAG-Kontext konnte nicht ergänzt werden: %s", exc)
+            return system_prompt
 
     def _code_model_vram_ok(self) -> bool:
         """9.3.11: "Trinity prüft vor dem Laden: ollama ps + freier VRAM".
@@ -283,6 +325,9 @@ class ModelRouter:
         self._reset_failure()
         target = self._resolve_target(task_type)
         local_timeout = self.self_dev_timeout if extended_timeout else None
+
+        if task_type == "code" and self.codebase_rag is not None:
+            system_prompt = self._augment_with_rag_context(system_prompt, messages)
 
         if target == CLAUDE_TARGET:
             # research/complex: Claude ist die ERSTE Wahl, nicht mehr nur
