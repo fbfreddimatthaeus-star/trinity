@@ -1305,3 +1305,14 @@ Reine Einschätzung, keine Festlegung — aus der Langzeit-Ziele-Liste der Zield
 3. **Goal Engine** — das Lern-Feature von heute (`codebase_learner.py`) ist im Kern schon eine kleine Version von "Trinity merkt sich, was über Zeit passiert" — die logische Grundlage, bevor ein Langzeit-Ziel über Wochen/Monate verfolgt werden könnte.
 
 Bild-Generierung, Trinity Distributed, TrinityOS Shell, Hand/Eye-Tracking und Trinity Portable stehen weiterhin unverändert auf der Liste — technisch nicht näher an einer Umsetzung als am 2026-09-20, nur heute nicht die naheliegendste Fortsetzung des Tagesthemas.
+
+## 2026-09-22 (Fortsetzung 4) — Repo erstmals mit GitHub verbunden
+
+Bisher lag Trinity nur lokal (kein Remote konfiguriert). Nutzer-Auftrag: verbinden, künftige Commits automatisch pushen, sicherstellen dass die für das Setup nötigen Dateien (inkl. README) im Repo landen, wo sie auch gefunden werden.
+
+- **Remote:** `origin` → `https://github.com/fbfreddimatthaeus-star/trinity.git` (privates Repo). `feature/3d-builder-xtts-standardstimme` gepusht und trackt jetzt `origin/feature/3d-builder-xtts-standardstimme`.
+- **Auto-Push-Hook:** `.git/hooks/post-commit` (neu, lokal — Hooks werden nie mitcommittet/mitgeklont, gilt nur für diese Arbeitskopie) pusht ab jetzt automatisch den aktuellen Branch nach jedem Commit. Real verifiziert: hat beim Merge-Commit unten direkt automatisch gepusht.
+- **`main` enthielt nur GitHub-Platzhalter** (`d4f252f`, ein Init-Commit: Ein-Zeilen-`README.md` "# trinity", generisches Python-`.gitignore`, Apache-2.0-`LICENSE`) — Trinitys echter Code lag ausschließlich auf dem Feature-Branch. Jeder Besucher des Repos hätte auf `main` (Standard-Branch) nur die leere Hülle gesehen. Mit Rücksprache (Repo ist privat, aber `main` ist trotzdem die öffentliche Standardansicht) gemergt: `feature/3d-builder-xtts-standardstimme` → `main` (`--allow-unrelated-histories`, da beide Branches keinen gemeinsamen Vorfahren hatten). Zwei Konflikte, beide zugunsten des echten Codes aufgelöst: `README.md` (Trinitys echtes Setup-README statt Platzhalter), `.gitignore` (Trinitys projektspezifisches statt generischem Python-Template). `LICENSE` (Apache 2.0) unverändert übernommen, kein Konflikt.
+- Arbeitskopie danach zurück auf `feature/3d-builder-xtts-standardstimme` (dort läuft die eigentliche Arbeit weiter, siehe STATUS.md-Konvention).
+
+**Damit real bestätigt:** `git clone https://github.com/fbfreddimatthaeus-star/trinity.git` (ohne `-b`, also `main`) würde jetzt denselben lauffähigen Stand liefern wie der lokale Fresh-Install-Test aus dem BETA_TESTPLAN.md-Durchlauf weiter oben — nicht separat erneut real durchgeklickt, aber dieselben Dateien, dieselbe Historie.
