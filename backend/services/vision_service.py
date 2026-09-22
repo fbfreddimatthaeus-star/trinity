@@ -25,19 +25,29 @@ from __future__ import annotations
 import base64
 import io
 import logging
+import subprocess
 
+import numpy as np
 import requests
 
 from backend.services.config import get as cfg_get
 from backend.services.local_llm_service import LocalLLMMemoryError
+from backend.services.stt_service import SAMPLE_RATE as _STT_SAMPLE_RATE
 
 logger = logging.getLogger("trinity.vision_service")
+
+# Real gemessen (Block C, STATUS.md): eine einzelne LLaVA-Anfrage über Ollama
+# dauert auf dieser Hardware ~17,5s — deutlich mehr als die im WebResearchAgent-
+# Auftrag angenommenen "2-3 Sekunden auf CPU" (Ollama nutzt hier real die GPU,
+# genauso wie bei den Textmodellen). Als Schätzwert für den Vorab-Hinweis in
+# analyze_video_frames() verwendet, kein hartes Timeout.
+_ESTIMATED_SECONDS_PER_FRAME = 18.0
 
 DEFAULT_PROMPT = "Beschreibe kurz und auf Deutsch, was auf diesem Bild zu sehen ist."
 
 
 class VisionService:
-    def __init__(self, settings: dict, local_llm_service=None):
+    def __init__(self, settings: dict, local_llm_service=None, stt_service=None):
         self.enabled = cfg_get(settings, "vision.enabled", False)
         self.model = cfg_get(settings, "vision.model", "llava:13b")
         # Eigener, spürbar höherer Default-Timeout als der normale Chat-Pfad
@@ -46,6 +56,16 @@ class VisionService:
         # Text-Turn (siehe STATUS.md nach dem ersten echten Test).
         self.timeout = cfg_get(settings, "vision.timeout_seconds", 90)
         self._local = local_llm_service
+        # WebResearchAgent Feature 3: transcribe_audio() reicht extrahiertes
+        # Audio an STTService.transcribe() weiter statt einen zweiten
+        # Whisper-Pfad zu bauen (Regel 2: EIN Ort für Transkription) — optional
+        # (Default None), damit ältere Konstruktionsaufrufe/Tests ohne
+        # STTService unverändert funktionieren; transcribe_audio() meldet dann
+        # nur ehrlich "nicht verfügbar" statt zu crashen.
+        self._stt = stt_service
+        # Wie oft ein Frame aus einem Video gezogen wird (Auftrag: "1 Frame
+        # pro 3 Sekunden").
+        self.video_frame_interval_seconds = cfg_get(settings, "vision.video_frame_interval_seconds", 3)
         # Beta 1.6: warum der letzte Aufruf kein Ergebnis lieferte ("memory" =
         # zu wenig Arbeitsspeicher zum Laden von LLaVA), damit der Orchestrator
         # eine ehrliche Antwort statt "nichts erkannt" geben kann.
@@ -119,6 +139,100 @@ class VisionService:
         buf = io.BytesIO()
         image.save(buf, format="PNG")
         return self.analyze_image_bytes(buf.getvalue(), prompt=prompt)
+
+    # ------------------------------------------------------------------
+    # WebResearchAgent Feature 3 — Video-/Audio-Analyse
+    # ------------------------------------------------------------------
+    def analyze_video_frames(self, video_path: str, question: str = "Was passiert in diesem Video?") -> str | None:
+        """Extrahiert 1 Frame pro `video_frame_interval_seconds` (Auftrag:
+        3s) via opencv-python und schickt jeden Frame einzeln durch
+        `analyze_image_bytes()` (keine zweite Ollama-Anbindung — dieselbe
+        RAM-Guard-/Timeout-/Unload-Logik gilt automatisch mit). Loggt VORHER
+        einen realistischen Zeit-Hinweis (Auftrag) — auf Basis der ECHT
+        gemessenen ~18s/Bild dieser Hardware (siehe `_ESTIMATED_SECONDS_
+        PER_FRAME`), nicht der im Auftrag angenommenen 2-3s. Bei einem
+        30s-Video (10 Frames) sind das grob 3 Minuten, nicht 1.
+
+        None bei `vision.enabled=false`, fehlendem opencv-python, einem
+        nicht öffenbaren Video oder wenn kein einziger Frame eine Antwort
+        lieferte (Regel 4/10) — nie eine Exception."""
+        if not self.enabled:
+            return None
+        try:
+            import cv2
+        except ImportError as exc:
+            logger.warning("opencv-python nicht installiert — Video-Analyse nicht möglich: %s", exc)
+            return None
+
+        capture = cv2.VideoCapture(str(video_path))
+        if not capture.isOpened():
+            logger.warning("Video konnte nicht geöffnet werden: %s", video_path)
+            return None
+
+        try:
+            fps = capture.get(cv2.CAP_PROP_FPS) or 30.0
+            total_frames = int(capture.get(cv2.CAP_PROP_FRAME_COUNT) or 0)
+            frame_interval = max(int(fps * self.video_frame_interval_seconds), 1)
+            expected_frames = (total_frames // frame_interval) + 1 if total_frames else 0
+            estimated_minutes = (expected_frames * _ESTIMATED_SECONDS_PER_FRAME) / 60
+            logger.info(
+                "Video-Analyse: %s Frames (alle %ss), ca. %.1f Minuten Wartezeit",
+                expected_frames, self.video_frame_interval_seconds, estimated_minutes,
+            )
+
+            descriptions: list[str] = []
+            index = 0
+            while True:
+                ok, frame = capture.read()
+                if not ok:
+                    break
+                if index % frame_interval == 0:
+                    encoded, buf = cv2.imencode(".png", frame)
+                    if encoded:
+                        description = self.analyze_image_bytes(buf.tobytes(), prompt=question)
+                        if description:
+                            descriptions.append(f"[{index / fps:.0f}s] {description}")
+                index += 1
+        finally:
+            capture.release()
+
+        if not descriptions:
+            return None
+        return "\n".join(descriptions)
+
+    def transcribe_audio(self, video_path: str) -> str:
+        """Extrahiert den Audiotrack via `ffmpeg` (externe Abhängigkeit, nicht
+        pip-installierbar — muss auf PATH liegen, siehe requirements.txt/
+        README) als rohes 16kHz-Mono-float32-PCM und reicht es an
+        `STTService.transcribe()` weiter (Regel 2: EIN Transkriptions-Pfad,
+        keine zweite Whisper-Instanz nur hierfür). Schneller und präziser
+        als Frame-für-Frame-Analyse bei gesprochenem Inhalt — sollte
+        bevorzugt werden, wenn das Video Ton hat.
+
+        Leerer String bei fehlendem STTService, fehlendem `ffmpeg` oder
+        einem Extraktionsfehler (Regel 4/10) — nie eine Exception."""
+        if self._stt is None:
+            logger.warning("Audio-Transkription nicht möglich — kein STTService verknüpft")
+            return ""
+        try:
+            result = subprocess.run(
+                [
+                    "ffmpeg", "-y", "-i", str(video_path),
+                    "-vn", "-ac", "1", "-ar", str(_STT_SAMPLE_RATE), "-f", "f32le", "-",
+                ],
+                capture_output=True, timeout=self.timeout, check=True,
+            )
+        except FileNotFoundError:
+            logger.warning("ffmpeg nicht auf PATH gefunden — Audio-Extraktion nicht möglich (siehe README)")
+            return ""
+        except (subprocess.CalledProcessError, subprocess.TimeoutExpired) as exc:
+            logger.warning("Audio-Extraktion aus %s fehlgeschlagen: %s", video_path, exc)
+            return ""
+
+        audio = np.frombuffer(result.stdout, dtype=np.float32)
+        if audio.size == 0:
+            return ""
+        return self._stt.transcribe(audio)
 
     @staticmethod
     def _active_window_bbox() -> tuple[int, int, int, int] | None:

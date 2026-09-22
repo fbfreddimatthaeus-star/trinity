@@ -9,460 +9,523 @@
      'self' — dieselbe Sicherheitsdisziplin wie shell.html/display.html
      (siehe deren CSP-Kommentare), nur mit einer bewusst benannten, engen
      Ausnahme statt default-src 'none'. Jede Version einzeln gepinnt, kein
-     "@latest". -->
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://cdn.jsdelivr.net; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src ws://localhost:8765;" />
+     "@latest".
+
+     Dashboard-Redesign (2026-09-22): style-src/font-src erweitern statt
+     Google Fonts (fonts.googleapis.com/fonts.gstatic.com) als NEUE, eigene
+     Herkunft zuzulassen — Space Grotesk/IBM Plex Sans/IBM Plex Mono kommen
+     stattdessen als selbst gehostete Dateien über denselben, bereits
+     vertrauten jsdelivr-Host (@fontsource-Pakete), keine zusätzliche
+     Drittanbieter-Domain im Vertrauensmodell. Fehlt die Internetverbindung,
+     fallen alle drei Font-Stacks unten auf System-Schriften zurück (Regel
+     4/10) — kein Absturz, nur eine andere Schriftart. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://cdn.jsdelivr.net; style-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net; font-src 'self' https://cdn.jsdelivr.net; img-src 'self' data:; connect-src ws://localhost:8765;" />
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/space-grotesk@5.0.18/index.css" />
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/ibm-plex-sans@5.0.19/index.css" />
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/ibm-plex-mono@5.0.19/index.css" />
 <title>Trinity</title>
 <style>
   * { box-sizing: border-box; margin: 0; padding: 0; }
   html, body {
     width: 100%; height: 100%;
-    background: transparent;
+    background: #0a0a0b;
     overflow: hidden;
     -webkit-app-region: drag;
-    font-family: "Rajdhani", "Segoe UI", sans-serif;
-  }
-  #panel {
-    width: 100%; height: 100%;
-    background: rgba(5, 10, 14, 0.92);
-    border: 1px solid rgba(0, 212, 255, 0.35);
-    border-radius: 12px;
-    display: flex;
-    flex-direction: column;
-    color: #00d4ff;
-    overflow: hidden;
   }
 
   /* ============================================================
-     CHAT-ANSICHT (Standard) — unverändert aus der Vor-Phase-8-Version,
-     nur in #chat-view gekapselt statt direkt in #panel zu liegen.
+     Dashboard-Redesign (2026-09-22) — Design-Tokens aus
+     infos/dashboard-design/Core.dc.html + Build.dc.html übernommen
+     (Layout/CSS/Optik), Canvas-Syntax (<x-dc>, {{...}}, <sc-for>, class
+     Component extends DCLogic) durch echtes DOM/CSS/JS ersetzt (siehe
+     star-system.js für die Sternensystem-Generierung).
      ============================================================ */
-  #chat-view {
-    flex: 1 1 auto;
+  #panel{
+    --bg:#0a0a0b; --surface:#131316; --surface-2:#1b1b1f; --border:#26262b;
+    --text:#eae8e3; --text-muted:#9c9a96; --file:#f2f0ec; --star:#f6f1e7;
+    --accent:#e2793c;
+    --accent-soft: color-mix(in srgb, var(--accent) 16%, transparent);
+    --accent-line: color-mix(in srgb, var(--accent) 55%, transparent);
+    --orbit: 95s;
+    width: 100%; height: 100%;
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: 12px;
     display: flex;
     flex-direction: column;
+    color: var(--text);
+    font-family: 'IBM Plex Sans', 'Segoe UI', sans-serif;
+    -webkit-font-smoothing: antialiased;
+    overflow: hidden;
+    position: relative;
+  }
+  .sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;}
+
+  /* ============================================================
+     TOP-BAR — Core/Build-Umschalter + Voice-Pill + Verbindungsstatus +
+     Mikrofon kalibrieren. Bewusst EIGENE, persistente Zeile OBERHALB von
+     .content-area (statt Teil von .stage/#chat-view) — sonst würde sie beim
+     Öffnen des Builders mit verschwinden (#chat-view faded aus) und der
+     Rückweg zu Core wäre nur noch über das ✕ im Builder erreichbar. So
+     bleibt der Umschalter in BEIDEN Modi klickbar (position:relative +
+     z-index sorgt dafür, dass sie über dem absolut positionierten
+     #builder-view liegt, siehe .content-area weiter unten). */
+  .top-bar{
+    flex-shrink: 0; position: relative; z-index: 3;
+    display: flex; align-items: center; justify-content: space-between;
+    gap: 16px; padding: 10px 18px;
+    background: var(--surface); border-bottom: 1px solid var(--border);
+    -webkit-app-region: drag;
+  }
+  .top-bar-left, .top-bar-right { display: flex; align-items: center; gap: 16px; -webkit-app-region: no-drag; }
+  #conn {
+    font: 500 9px/1 'IBM Plex Mono', monospace; letter-spacing: 0.08em; text-transform: uppercase;
+    opacity: 0.6;
+  }
+  #conn.connected { color: var(--accent); }
+  #conn.disconnected { color: var(--text-muted); }
+  #calibrate-btn {
+    /* all:unset — wie .rail-btn/.mode-tab/#send-btn: ohne das behält
+       Chromiums natives <button>-UA-Styling (auf Windows ein sichtbarer
+       weißer Kasten) trotz background:none/border:none teilweise die Oberhand
+       (real im Screenshot gesehen, nicht nur vermutet). */
+    all: unset;
+    box-sizing: border-box; cursor: pointer;
+    font: 500 9px/1 'IBM Plex Mono', monospace; letter-spacing: 0.06em; text-transform: uppercase;
+    color: var(--text-muted); opacity: 0.7;
+  }
+  #calibrate-btn:hover:not(:disabled) { opacity: 1; color: var(--text); }
+  #calibrate-btn:disabled { cursor: default; opacity: 0.35; }
+
+  /* ============================================================
+     Inhaltsbereich — #chat-view (Core: Rails + Sternensystem-Stage) und
+     #builder-view (Build) liegen beide absolut übereinander in diesem
+     Container und blenden sich per Opacity/Transform-Transition über-
+     einander ein/aus (8.1.3 "kollabiert/entfaltet sich"). #chat-view-ID
+     unverändert, damit die bestehende builder-active-Umschaltung in
+     app.js/builder-view.js ohne Codeänderung weiterläuft.
+     ============================================================ */
+  .content-area { flex: 1 1 auto; position: relative; min-height: 0; }
+
+  #chat-view {
+    position: absolute; inset: 0;
+    display: flex;
+    flex-direction: row;
     min-height: 0;
-    /* Zieldatei 8.1.3: "Waveform kollabiert" beim Wechsel in den Builder */
     transition: opacity 600ms cubic-bezier(.4,0,.2,1), transform 600ms cubic-bezier(.4,0,.2,1);
   }
   #chat-view[hidden] { display: none; }
   #panel.builder-active #chat-view {
     opacity: 0;
     transform: scale(0.96);
-  }
-
-  #hud-top {
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    justify-content: center;
-    gap: 14px;
-    padding: 20px 0 12px;
-    flex-shrink: 0;
-  }
-  #state-label {
-    font-family: "Orbitron", "Segoe UI", sans-serif;
-    letter-spacing: 3px;
-    font-size: 13px;
-    text-transform: uppercase;
-    opacity: 0.85;
-  }
-  #waveform {
-    width: 320px;
-    height: 70px;
-    -webkit-app-region: no-drag;
-  }
-  #conn {
-    position: absolute;
-    top: 10px; right: 14px;
-    font-size: 10px;
-    letter-spacing: 1px;
-    opacity: 0.6;
-    z-index: 2;
-  }
-  #conn.connected { color: #00d4ff; }
-  #conn.disconnected { color: #ff4d4d; }
-  /* Builder hat seine eigene Titelleiste (#builder-topbar) — Chat-Status-
-     Anzeigen darüber blenden wir aus, statt sie zu überlappen. */
-  #panel.builder-active #conn,
-  #panel.builder-active #hud-links {
-    display: none;
-  }
-  /* Beta 2.2: BUILDER und MIKROFON KALIBRIEREN teilen sich die linke obere
-     Ecke — ein Container statt zweier absolut positionierter Knöpfe, damit
-     sie sich nie überlappen (auch nicht, wenn BUILDER per builder.enabled=false
-     ausgeblendet ist). */
-  #hud-links {
-    position: absolute;
-    top: 10px; left: 14px;
-    display: flex; gap: 14px;
-    z-index: 2;
-  }
-  #builder-link, #calibrate-btn {
-    -webkit-app-region: no-drag;
-    font-size: 10px;
-    letter-spacing: 1px;
-    color: #00d4ff;
-    opacity: 0.6;
-    background: none;
-    border: none;
-    cursor: pointer;
-    padding: 0;
-    font-family: inherit;
-  }
-  #builder-link:hover, #calibrate-btn:hover:not(:disabled) { opacity: 1; }
-  #builder-link[hidden], #calibrate-btn[hidden] { display: none; }
-  #calibrate-btn:disabled { cursor: default; opacity: 0.4; }
-
-  /* Verlauf — zeigt gesprochene UND getippte Nachrichten gleich an */
-  #transcript {
-    flex: 1 1 auto;
-    overflow-y: auto;
-    -webkit-app-region: no-drag;
-    padding: 4px 18px;
-    display: flex;
-    flex-direction: column;
-    gap: 10px;
-  }
-  #transcript::-webkit-scrollbar { width: 6px; }
-  #transcript::-webkit-scrollbar-thumb { background: rgba(0, 212, 255, 0.25); border-radius: 3px; }
-
-  .msg {
-    max-width: 88%;
-    padding: 8px 12px;
-    border-radius: 10px;
-    font-size: 13px;
-    line-height: 1.4;
-    word-wrap: break-word;
-  }
-  .msg.user {
-    align-self: flex-end;
-    background: rgba(0, 212, 255, 0.14);
-    border: 1px solid rgba(0, 212, 255, 0.3);
-    color: #cdf4ff;
-  }
-  .msg.trinity {
-    align-self: flex-start;
-    background: rgba(255, 255, 255, 0.06);
-    border: 1px solid rgba(255, 255, 255, 0.12);
-    color: #f5fdff;
-  }
-  /* Langzeit-Ziel "Bild-Generierung" — generiertes Bild in der Chat-Bubble */
-  .img-caption { font-size: 11px; opacity: 0.7; margin-bottom: 6px; }
-  .generated-image { display: block; max-width: 100%; border-radius: 6px; }
-
-  /* Texteingabe — Alternative zur Sprache, wird genau wie Gesprochenes
-     verarbeitet (WS type:'text', siehe backend/main.py handle_ws_message) */
-  #input-row {
-    flex-shrink: 0;
-    display: flex;
-    gap: 8px;
-    padding: 12px 16px 16px;
-    -webkit-app-region: no-drag;
-  }
-  #text-input {
-    flex: 1;
-    background: rgba(255, 255, 255, 0.05);
-    border: 1px solid rgba(0, 212, 255, 0.3);
-    border-radius: 8px;
-    color: #e8fbff;
-    font-family: inherit;
-    font-size: 13px;
-    padding: 9px 12px;
-    outline: none;
-  }
-  #text-input:focus { border-color: #00d4ff; }
-  #text-input::placeholder { color: rgba(232, 251, 255, 0.35); }
-  #send-btn {
-    background: rgba(0, 212, 255, 0.14);
-    border: 1px solid rgba(0, 212, 255, 0.4);
-    border-radius: 8px;
-    color: #00d4ff;
-    font-family: inherit;
-    font-size: 13px;
-    letter-spacing: 1px;
-    padding: 9px 16px;
-    cursor: pointer;
-  }
-  #send-btn:hover { background: rgba(0, 212, 255, 0.25); }
-
-  /* ============================================================
-     Beta-Vorbereitung 1.3 — verständliche Verbindungs-/Systemmeldungen
-     ============================================================ */
-  .spinner {
-    display: inline-block; flex-shrink: 0; width: 12px; height: 12px;
-    border: 2px solid rgba(0, 212, 255, 0.25); border-top-color: #00d4ff; border-radius: 50%;
-    animation: spin 0.9s linear infinite;
-  }
-  .spinner[hidden] { display: none; }
-  @keyframes spin { to { transform: rotate(360deg); } }
-  #status-banner {
-    flex-shrink: 0;
-    display: flex; align-items: center; gap: 10px;
-    margin: 0 18px 8px; padding: 8px 12px;
-    border-radius: 8px; font-size: 12px; line-height: 1.4;
-    background: rgba(0, 212, 255, 0.08);
-    border: 1px solid rgba(0, 212, 255, 0.3);
-    color: #cdf4ff;
-    -webkit-app-region: no-drag;
-  }
-  #status-banner[hidden] { display: none; }
-  #status-banner.timeout { background: rgba(255, 77, 77, 0.10); border-color: rgba(255, 77, 77, 0.45); color: #ffc9c9; }
-  #banner-text { flex: 1; }
-  .action-btn {
-    flex-shrink: 0;
-    background: rgba(0, 212, 255, 0.14);
-    border: 1px solid rgba(0, 212, 255, 0.4);
-    border-radius: 6px;
-    color: #00d4ff;
-    font-family: inherit; font-size: 12px; letter-spacing: 1px;
-    padding: 5px 12px; cursor: pointer;
-    -webkit-app-region: no-drag;
-  }
-  .action-btn:hover:not(:disabled) { background: rgba(0, 212, 255, 0.25); }
-  .action-btn:disabled { opacity: 0.4; cursor: default; }
-  .action-btn[hidden] { display: none; }
-  /* Systemmeldung im Chat (WS system_notice) — bewusst anders als Trinitys
-     eigene Sprechblasen: zentriert, gestrichelt, kleiner. */
-  .msg.system {
-    align-self: center; max-width: 94%;
-    background: rgba(255, 255, 255, 0.03);
-    border: 1px dashed rgba(0, 212, 255, 0.35);
-    color: #cdf4ff; font-size: 12px;
-    display: flex; align-items: center; gap: 10px;
-  }
-  .msg.system.warning { border-color: rgba(255, 203, 107, 0.6); color: #ffe2a8; }
-  .msg.system.error { border-color: rgba(255, 77, 77, 0.6); color: #ffc9c9; }
-  .msg.system.ok { border-color: rgba(127, 214, 168, 0.6); color: #c4f0d9; }
-  .msg.system .notice-text { flex: 1; }
-
-  /* Beta 2.1 — einmalige Begrüßung mit Fähigkeiten-Übersicht (WS `onboarding`).
-     Punkt-Farben wie im Builder: grün = läuft, grau = läuft nicht. */
-  .msg.onboarding { max-width: 94%; }
-  .onb-greeting, .onb-closing { line-height: 1.45; }
-  .onb-caps {
-    list-style: none;
-    margin: 10px 0;
-    display: flex; flex-direction: column; gap: 6px;
-  }
-  .onb-cap { display: flex; align-items: baseline; gap: 8px; font-size: 12px; }
-  .onb-dot {
-    width: 8px; height: 8px; border-radius: 50%; flex-shrink: 0; align-self: center;
-    background: #5a5c68;
-  }
-  .onb-cap.on .onb-dot { background: #7fd6a8; box-shadow: 0 0 6px rgba(127, 214, 168, 0.7); }
-  .onb-label {
-    flex-shrink: 0; min-width: 78px;
-    font-family: "Orbitron", "Segoe UI", sans-serif; font-size: 10px; letter-spacing: 1px;
-    text-transform: uppercase; color: #f5fdff;
-  }
-  .onb-cap.off .onb-label { opacity: 0.6; }
-  .onb-detail { opacity: 0.75; }
-  .onb-closing { opacity: 0.9; }
-
-  /* Beta 3.2/3.3 — Modell und Token-Zahl unter Trinitys Antwort */
-  .msg-meta {
-    margin-top: 6px;
-    font-size: 10px; letter-spacing: 0.5px;
-    color: #9fdcec; opacity: 0.55;
-  }
-
-  /* Beta 3.1 — Ladebildschirm bis die Verbindung zum Backend steht: der Orb im Ruhezustand
-     (wie im Ambient Display) und "Trinity startet...". Bleibt die Verbindung aus, zeigt er
-     stattdessen die Timeout-Meldung samt Neustart-Knopf (siehe app.js renderConnection). */
-  #loading-screen {
-    position: absolute; inset: 0; z-index: 10;
-    display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px;
-    background: rgba(5, 10, 14, 0.98);
-    border-radius: 12px;
-    transition: opacity 400ms ease;
-    padding: 24px;
-  }
-  #loading-screen[hidden] { display: none; }
-  #loading-screen.done { opacity: 0; pointer-events: none; }
-  #loading-orb { width: 220px; height: 220px; }
-  #loading-title {
-    font-family: "Orbitron", "Segoe UI", sans-serif;
-    font-size: 14px; letter-spacing: 4px; text-transform: uppercase;
-    color: #00d4ff;
-  }
-  #loading-title[hidden] { display: none; }
-  #loading-detail {
-    display: flex; align-items: center; gap: 10px;
-    max-width: 320px; text-align: center;
-    font-size: 12px; line-height: 1.4; color: #cdf4ff;
-  }
-  #loading-screen.timeout #loading-detail { color: #ffc9c9; }
-
-  /* ============================================================
-     BUILDER-ANSICHT (Zieldatei Block 8) — zweiter Modus im selben
-     Fenster, kein zweites BrowserWindow (8.1.1). Ausgeblendet per
-     [hidden] UND zusätzlich per Opacity/Transform-Transition
-     "entfaltet sich" (8.1.3), damit der Wechsel nicht hart schneidet.
-     ============================================================ */
-  #builder-view {
-    position: absolute;
-    inset: 0;
-    display: flex;
-    flex-direction: column;
-    min-height: 0;
-    opacity: 0;
-    transform: scale(1.04);
     pointer-events: none;
-    transition: opacity 600ms cubic-bezier(.4,0,.2,1), transform 600ms cubic-bezier(.4,0,.2,1);
-  }
-  #panel.builder-active #builder-view {
-    opacity: 1;
-    transform: scale(1);
-    pointer-events: auto;
   }
 
-  #builder-topbar {
-    -webkit-app-region: drag;
-    flex-shrink: 0;
-    display: flex; align-items: center; justify-content: space-between;
-    padding: 10px 16px;
-    background: rgba(0, 212, 255, 0.06);
-    border-bottom: 1px solid rgba(0, 212, 255, 0.2);
-  }
-  #builder-title {
-    font-family: "Orbitron", "Segoe UI", sans-serif;
-    font-size: 13px; letter-spacing: 3px; color: #00d4ff;
-    text-transform: uppercase;
-  }
-  #builder-close-btn {
-    -webkit-app-region: no-drag;
-    width: 26px; height: 26px;
-    border: 1px solid rgba(255, 255, 255, 0.15);
-    border-radius: 6px;
-    background: transparent;
-    color: #cdf4ff;
-    font-size: 14px;
-    line-height: 1;
-    cursor: pointer;
-  }
-  #builder-close-btn:hover { background: rgba(255, 77, 77, 0.18); border-color: #ff4d4d; color: #ffb3b3; }
+  /* ---------- rails ---------- */
+  .rail{width:88px;flex-shrink:0;background:var(--surface);border-right:1px solid var(--border);
+    display:flex;flex-direction:column;align-items:center;padding:18px 0;box-sizing:border-box;position:relative;
+    -webkit-app-region:no-drag;}
+  .rail-right{width:264px;border-right:none;border-left:1px solid var(--border);align-items:stretch;padding:24px 18px;box-sizing:border-box;overflow-y:auto;}
+  .rail-logo{margin-bottom:18px;color:var(--text);display:flex;align-items:center;justify-content:center;}
+  .rail-nav{display:flex;flex-direction:column;width:100%;gap:2px;}
+  .rail-btn{all:unset;box-sizing:border-box;width:100%;display:flex;flex-direction:column;align-items:center;
+    gap:5px;padding:9px 4px;color:var(--text-muted);cursor:pointer;border-radius:10px;text-align:center;}
+  .rail-btn svg{display:block;}
+  .rail-btn span{font:500 8px/1.25 'IBM Plex Mono',monospace;letter-spacing:.03em;text-transform:uppercase;}
+  .rail-btn:hover{background:var(--surface-2);color:var(--text);}
+  .rail-btn:focus-visible{outline:2px solid var(--accent);outline-offset:2px;}
+  .rail-spacer{flex:1;}
+  .rail-alerts{width:100%;padding-top:10px;border-top:1px solid var(--border);}
+  .rail-alert{position:relative;}
+  .alert-badge{position:absolute;top:2px;right:14px;min-width:14px;height:14px;padding:0 3px;border-radius:999px;
+    background:var(--accent);color:#170d05;font:700 8px/14px 'IBM Plex Mono',monospace;text-align:center;}
+  .alert-badge[hidden]{display:none;}
 
-  #builder-layout {
-    flex: 1 1 auto;
-    display: grid;
-    grid-template-columns: 220px 1fr 300px;
-    /* KRITISCH: ohne explizite grid-template-rows sizt die (einzige,
-       implizite) Grid-Zeile nach "auto" — also nach der Content-Höhe des
-       höchsten Kindes (hier: die Service-Liste in #builder-sidebar), nicht
-       nach der verfügbaren Höhe des Grids selbst. Das hat real dazu
-       geführt, dass #builder-network (der vis-network-Container) auf
-       ~2170px Höhe mitgezogen wurde statt auf die sichtbaren ~713px — der
-       Graph rendert dann weit unterhalb des sichtbaren Fensters. minmax(0,
-       1fr) erzwingt die tatsächlich verfügbare Höhe UND erlaubt den
-       Kindern trotzdem zu schrumpfen (0 als Minimum), sonst würde die
-       Grid-Zeile stattdessen auf die MINIMALE Content-Höhe nicht kleiner
-       werden können (derselbe "min-height:0 auf Flex-Kindern"-Effekt, nur
-       für Grid-Zeilen statt Flex-Items).
-       Real mit Playwright/CDP gegen die echte Electron-App verifiziert
-       (siehe STATUS.md Phase 8) — ohne diese Zeile war der Graph-Bereich
-       in jedem Screenshot komplett leer. */
-    grid-template-rows: minmax(0, 1fr);
-    min-height: 0;
+  .panel-title{font:600 11px/1 'IBM Plex Mono',monospace;letter-spacing:.12em;text-transform:uppercase;color:var(--text-muted);}
+  .rn-list{margin-top:18px;display:flex;flex-direction:column;gap:12px;}
+  .rn-empty{font:400 12px/1.5 'IBM Plex Sans',sans-serif;color:var(--text-muted);margin-top:18px;}
+  .rn-card{border:1px solid var(--border);border-radius:12px;padding:13px;background:var(--surface-2);}
+  .rn-meta{display:flex;justify-content:space-between;align-items:center;margin-bottom:7px;gap:8px;}
+  .rn-tag{font:500 9px/1 'IBM Plex Mono',monospace;letter-spacing:.08em;text-transform:uppercase;color:var(--accent);}
+  .rn-time{font:400 10px/1 'IBM Plex Mono',monospace;color:var(--text-muted);flex-shrink:0;}
+  .rn-title{margin:0 0 4px;font:600 13px/1.3 'IBM Plex Sans',sans-serif;color:var(--text);
+    overflow-wrap:anywhere;}
+  .rn-desc{margin:0;font:400 12px/1.5 'IBM Plex Sans',sans-serif;color:var(--text-muted);overflow-wrap:anywhere;}
+
+  /* ---------- stage: deep space ---------- */
+  .stage{flex:1;box-sizing:border-box;padding:22px 32px 26px;display:flex;flex-direction:column;
+    position:relative;overflow:hidden;min-width:0;
+    background:
+      radial-gradient(ellipse 58% 46% at 46% 38%, rgba(92,56,104,.34), transparent 72%),
+      radial-gradient(ellipse 40% 34% at 70% 62%, color-mix(in srgb, var(--accent) 13%, transparent), transparent 72%),
+      radial-gradient(ellipse 42% 36% at 28% 74%, rgba(128,62,78,.20), transparent 72%),
+      radial-gradient(ellipse 90% 80% at 50% 50%, #120d16, #060509 80%);}
+  .orbit-wrap,.chat-bar-row{position:relative;z-index:1;}
+
+  .stars{position:absolute;left:50%;top:44%;width:1px;height:1px;border-radius:50%;pointer-events:none;}
+  .stars-far{animation:spin2d 420s linear infinite;}
+  .stars-near{animation:spin2d 240s linear infinite;}
+
+  .mode-switch{display:inline-flex;background:var(--surface);border:1px solid var(--border);border-radius:999px;padding:3px;gap:2px;}
+  .mode-tab{all:unset;box-sizing:border-box;font:500 11px/1 'IBM Plex Mono',monospace;letter-spacing:.06em;text-transform:uppercase;
+    color:var(--text-muted);padding:7px 16px;border-radius:999px;cursor:pointer;
+    display:inline-flex;align-items:center;transition:color .2s,background .2s;}
+  .mode-tab[hidden]{display:none;}
+  #panel:not(.builder-active) #mode-core-btn,
+  #panel.builder-active #builder-link{background:var(--surface-2);color:var(--text);}
+  .mode-tab:hover{color:var(--text);}
+  .mode-tab:focus-visible{outline:2px solid var(--accent);outline-offset:2px;}
+
+  .voice-pill{display:inline-flex;align-items:center;gap:8px;font:500 10.5px/1 'IBM Plex Mono',monospace;
+    letter-spacing:.08em;text-transform:uppercase;color:var(--text-muted);background:var(--surface);
+    border:1px solid var(--border);border-radius:999px;padding:7px 13px;}
+  .voice-dot{width:7px;height:7px;border-radius:50%;background:var(--accent);flex-shrink:0;animation:pulse 2.6s ease-in-out infinite;}
+  @keyframes pulse{0%,100%{opacity:.45;transform:scale(.82);}50%{opacity:1;transform:scale(1);}}
+  /* Der Punkt reagiert leicht auf den echten Zustand (waveform.js schreibt
+     IDLE/LISTENING/THINKING/SPEAKING in #state-label, siehe app.js) —
+     schneller/ruhiger Puls statt eines zusätzlichen State-Handlers. */
+  .voice-pill.state-listening .voice-dot{animation-duration:1s;}
+  .voice-pill.state-thinking .voice-dot{animation-duration:.6s;}
+  .voice-pill.state-speaking .voice-dot{background:var(--star);animation-duration:.9s;}
+
+  /* Versteckte, aber weiterhin funktionsfähige Waveform-Canvas (waveform.js
+     bleibt unverändert, zeichnet nur nicht mehr sichtbar — die
+     State-Beschriftung wandert stattdessen live in die voice-pill, siehe
+     #state-label unten). */
+  #hud-top{position:absolute;width:0;height:0;overflow:hidden;pointer-events:none;}
+
+  /* ---------- star system ---------- */
+  .orbit-wrap{flex:1;position:relative;display:flex;align-items:center;justify-content:center;flex-direction:column;min-height:0;}
+  .orbit-stage{position:relative;width:min(700px, 92%);height:min(690px, 100%);}
+  .system{position:absolute;left:50%;top:50%;width:680px;height:680px;margin:-340px 0 0 -340px;
+    animation:spin2d var(--orbit) linear infinite;}
+  @keyframes spin2d{from{transform:rotate(0deg);}to{transform:rotate(360deg);}}
+
+  .ring{position:absolute;border-radius:50%;border:1px solid rgba(234,232,227,.07);transition:border-color .6s ease;}
+  .ring.planet{border:1px dashed rgba(234,232,227,.13);}
+  .orbit-stage:hover .ring{border-color:rgba(234,232,227,.2);}
+
+  .ln{position:absolute;height:1px;margin-top:-.5px;transform-origin:0 50%;transition:opacity .6s ease;}
+  .ln.c{background:linear-gradient(90deg,rgba(246,241,231,.62),rgba(246,241,231,.2));}
+  .ln.a{background:linear-gradient(90deg,color-mix(in srgb, var(--accent) 78%, transparent),color-mix(in srgb, var(--accent) 24%, transparent));}
+  .ln.hub{height:1.5px;background:linear-gradient(90deg,rgba(248,244,236,.8),color-mix(in srgb, var(--accent) 75%, transparent));}
+  .ln.x{background:rgba(246,241,231,.2);}
+
+  .dust{position:absolute;border-radius:50%;transform:translate(-50%,-50%);}
+  .dust.dc{background:rgba(246,241,231,.9);box-shadow:0 0 5px 1px rgba(246,241,231,.35);}
+  .dust.da{background:color-mix(in srgb, var(--accent) 55%, #fff);box-shadow:0 0 6px 1px color-mix(in srgb, var(--accent) 50%, transparent);}
+  .dust.mote{background:rgba(234,232,227,.55);}
+
+  .moon-orbit{position:absolute;border-radius:50%;border:1px dashed color-mix(in srgb, var(--accent) 32%, transparent);
+    animation:spin2d 26s linear infinite;}
+  .moon-orbit.core{border-color:rgba(246,241,231,.16);animation-duration:34s;animation-direction:reverse;}
+  .moon{position:absolute;top:-3px;left:50%;margin-left:-3px;width:6px;height:6px;border-radius:50%;
+    background:#f7dcc6;box-shadow:0 0 8px 2px color-mix(in srgb, var(--accent) 60%, transparent);}
+
+  .st{position:absolute;border-radius:50%;transform:translate(-50%,-50%);}
+  .st.hub-c{width:20px;height:20px;background:#fdfaf3;
+    box-shadow:0 0 18px 6px rgba(250,244,232,.72),0 0 80px 34px rgba(250,244,232,.17),0 0 190px 80px rgba(250,244,232,.06);}
+  .st.hub-a{width:16px;height:16px;background:color-mix(in srgb, var(--accent) 55%, #fff);
+    box-shadow:0 0 16px 6px color-mix(in srgb, var(--accent) 78%, transparent),0 0 70px 30px color-mix(in srgb, var(--accent) 24%, transparent),0 0 150px 60px color-mix(in srgb, var(--accent) 9%, transparent);}
+  .st.sat-c{width:9px;height:9px;background:var(--star);
+    box-shadow:0 0 10px 3px rgba(246,239,228,.55),0 0 36px 14px rgba(246,239,228,.12);}
+  .st.sat-a{width:9px;height:9px;background:color-mix(in srgb, var(--accent) 45%, #fff);
+    box-shadow:0 0 10px 3px color-mix(in srgb, var(--accent) 65%, transparent),0 0 36px 14px color-mix(in srgb, var(--accent) 16%, transparent);}
+
+  .pin{position:absolute;width:0;height:0;}
+  .upright{position:absolute;left:0;top:0;width:0;height:0;animation:spin2d var(--orbit) linear infinite reverse;}
+  .lbl{position:absolute;left:0;bottom:11px;transform:translateX(-50%);white-space:nowrap;
+    font:500 10px/1 'IBM Plex Mono',monospace;letter-spacing:0;color:#efe9df;
+    text-shadow:0 0 6px rgba(6,5,9,.95),0 0 2px rgba(6,5,9,.95);}
+  .lbl.sat-a{color:#f3dccb;}
+  .lbl.hub-c{bottom:22px;font:600 16px/1 'Space Grotesk',sans-serif;letter-spacing:.4em;padding-left:.4em;
+    text-transform:uppercase;color:#f6f1e7;}
+  .lbl.hub-a{bottom:18px;font:600 13px/1 'Space Grotesk',sans-serif;letter-spacing:.36em;padding-left:.36em;
+    text-transform:uppercase;color:var(--accent);}
+
+  .stage-caption{margin-top:2px;flex-shrink:0;font:500 10.5px/1 'IBM Plex Mono',monospace;letter-spacing:.08em;
+    text-transform:uppercase;color:var(--text-muted);text-align:center;}
+
+  @media (prefers-reduced-motion: reduce){
+    .voice-dot{animation:none;opacity:.9;}
+    .system,.upright,.stars,.moon-orbit{animation-play-state:paused;}
   }
 
-  #builder-sidebar {
-    overflow-y: auto;
-    border-right: 1px solid rgba(255, 255, 255, 0.08);
-    padding: 10px;
-    -webkit-app-region: no-drag;
+  /* ---------- Verlauf — überlagert die untere Stage als ausklappbare
+     Sprechblasen-Leiste, sobald es etwas zu zeigen gibt (Nachrichten,
+     Systemmeldungen, Begrüßung). Leer -> unsichtbar, das Sternensystem
+     bleibt dann die ganze Fläche für sich (Design-Vorgabe "ruhig"). Kein
+     JS nötig, reines :empty. ---------- */
+  #transcript{
+    flex-shrink:0; position:relative; z-index:2;
+    max-height:0; overflow-y:auto;
+    display:flex; flex-direction:column; gap:8px;
+    padding:0 4px; margin:0 auto;
+    width:min(640px, 100%);
+    transition:max-height .3s ease, margin .3s ease;
   }
-  .lib-item {
-    padding: 8px 10px;
-    margin-bottom: 4px;
-    border-radius: 6px;
-    font-size: 12px;
-    letter-spacing: 0.5px;
-    cursor: pointer;
-    border: 1px solid transparent;
-    display: flex; align-items: center; gap: 8px;
-    color: #cdf4ff;
+  #transcript:not(:empty){
+    max-height:220px;
+    margin:0 auto 12px;
+    padding:10px 14px;
+    background:rgba(19,19,22,.88);
+    border:1px solid var(--border);
+    border-radius:14px;
+    backdrop-filter:blur(6px);
   }
-  .lib-item:hover { background: rgba(0, 212, 255, 0.08); }
-  .lib-item.selected { border-color: rgba(0, 212, 255, 0.5); background: rgba(0, 212, 255, 0.12); }
-  .lib-dot { width: 7px; height: 7px; border-radius: 50%; flex-shrink: 0; }
-  .lib-dot.active { background: #7fd6a8; }
-  .lib-dot.idle { background: #5a5c68; }
-  .lib-dot.error { background: #ff4d4d; }
-  .lib-bucket {
-    margin: 12px 0 4px; padding: 0 2px;
-    font-family: "Orbitron", "Segoe UI", sans-serif;
-    font-size: 10px; letter-spacing: 2px; opacity: 0.5;
-    color: #cdf4ff;
-  }
-  .lib-bucket:first-child { margin-top: 0; }
+  #transcript::-webkit-scrollbar{width:6px;}
+  #transcript::-webkit-scrollbar-thumb{background:var(--accent-line);border-radius:3px;}
 
-  #builder-network {
-    position: relative;
-    min-width: 0;
-    background: #050a0e;
-    -webkit-app-region: no-drag;
-  }
+  .msg{max-width:100%;padding:8px 12px;border-radius:10px;font-size:12.5px;line-height:1.45;word-wrap:break-word;}
+  .msg.user{align-self:flex-end;background:var(--accent-soft);border:1px solid var(--accent-line);color:var(--text);}
+  .msg.trinity{align-self:flex-start;background:rgba(255,255,255,.05);border:1px solid var(--border);color:var(--text);}
+  .img-caption{font-size:11px;opacity:.7;margin-bottom:6px;}
+  .generated-image{display:block;max-width:100%;border-radius:6px;}
 
-  #builder-inspector {
-    overflow-y: auto;
-    border-left: 1px solid rgba(255, 255, 255, 0.08);
-    padding: 16px;
-    font-size: 12px;
-    color: #cdf4ff;
-    -webkit-app-region: no-drag;
+  .msg.system{align-self:center;max-width:100%;background:rgba(255,255,255,.03);
+    border:1px dashed var(--border);color:var(--text);font-size:12px;
+    display:flex;align-items:center;gap:10px;}
+  .msg.system.warning{border-color:rgba(226,121,60,.55);color:#f3c8a4;}
+  .msg.system.error{border-color:rgba(255,110,90,.55);color:#ffc0b4;}
+  .msg.system.ok{border-color:rgba(127,214,168,.55);color:#c4f0d9;}
+  .msg.system .notice-text{flex:1;}
+
+  .msg.onboarding{max-width:100%;}
+  .onb-greeting,.onb-closing{line-height:1.45;}
+  .onb-caps{list-style:none;margin:10px 0;display:flex;flex-direction:column;gap:6px;}
+  .onb-cap{display:flex;align-items:baseline;gap:8px;font-size:12px;}
+  .onb-dot{width:8px;height:8px;border-radius:50%;flex-shrink:0;align-self:center;background:#5a5c68;}
+  .onb-cap.on .onb-dot{background:#7fd6a8;box-shadow:0 0 6px rgba(127,214,168,.7);}
+  .onb-label{flex-shrink:0;min-width:78px;font:600 10px/1 'Space Grotesk',sans-serif;letter-spacing:.08em;
+    text-transform:uppercase;color:var(--text);}
+  .onb-cap.off .onb-label{opacity:.6;}
+  .onb-detail{opacity:.75;}
+  .onb-closing{opacity:.9;}
+
+  .msg-meta{margin-top:6px;font-size:10px;letter-spacing:.5px;color:var(--text-muted);opacity:.8;}
+
+  .spinner{display:inline-block;flex-shrink:0;width:12px;height:12px;
+    border:2px solid var(--border);border-top-color:var(--accent);border-radius:50%;
+    animation:spin .9s linear infinite;}
+  .spinner[hidden]{display:none;}
+  @keyframes spin{to{transform:rotate(360deg);}}
+  #status-banner{
+    flex-shrink:0;position:relative;z-index:2;
+    display:flex;align-items:center;gap:10px;
+    margin:0 auto 10px;width:min(640px,100%);padding:9px 14px;
+    border-radius:10px;font-size:12px;line-height:1.4;
+    background:var(--surface-2);border:1px solid var(--border);color:var(--text);
+    -webkit-app-region:no-drag;
   }
-  #builder-inspector.empty { opacity: 0.4; }
-  #inspector-label {
-    font-family: "Orbitron", "Segoe UI", sans-serif;
-    font-size: 14px; letter-spacing: 1px; margin-bottom: 4px;
-    color: #f5fdff;
+  #status-banner[hidden]{display:none;}
+  #status-banner.timeout{background:rgba(255,110,90,.10);border-color:rgba(255,110,90,.45);color:#ffc0b4;}
+  #banner-text{flex:1;}
+  .action-btn{flex-shrink:0;background:var(--accent-soft);border:1px solid var(--accent-line);border-radius:8px;
+    color:var(--accent);font-family:inherit;font-size:11.5px;letter-spacing:.5px;
+    padding:5px 12px;cursor:pointer;-webkit-app-region:no-drag;}
+  .action-btn:hover:not(:disabled){background:color-mix(in srgb, var(--accent) 28%, transparent);}
+  .action-btn:disabled{opacity:.4;cursor:default;}
+  .action-btn[hidden]{display:none;}
+
+  /* ---------- chat bar ---------- */
+  .chat-bar-row{flex-shrink:0;display:flex;justify-content:center;padding-top:4px;}
+  .chat-bar{width:600px;max-width:100%;display:flex;align-items:center;gap:10px;background:var(--surface);
+    border:1px solid var(--border);border-radius:999px;padding:9px 9px 9px 18px;-webkit-app-region:no-drag;}
+  .chat-mic{color:var(--text-muted);display:flex;flex-shrink:0;}
+  #text-input{flex:1;background:none;border:none;outline:none;color:var(--text);
+    font:400 13.5px/1 'IBM Plex Sans',sans-serif;min-width:0;}
+  #text-input::placeholder{color:var(--text-muted);}
+  #send-btn{all:unset;box-sizing:border-box;width:32px;height:32px;border-radius:50%;background:var(--accent-soft);
+    color:var(--accent);display:flex;align-items:center;justify-content:center;cursor:pointer;
+    transition:background .2s;flex-shrink:0;}
+  #send-btn:hover{background:color-mix(in srgb, var(--accent) 28%, transparent);}
+  #send-btn:focus-visible{outline:2px solid var(--accent);outline-offset:2px;}
+
+  /* ---------- Ladebildschirm ---------- */
+  #loading-screen{
+    position:absolute;inset:0;z-index:10;
+    display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;
+    background:rgba(10,10,11,.97);border-radius:12px;transition:opacity 400ms ease;padding:24px;
   }
-  #inspector-state { font-size: 11px; letter-spacing: 1px; opacity: 0.7; margin-bottom: 14px; }
-  #inspector-config { width: 100%; border-collapse: collapse; margin-bottom: 14px; }
-  #inspector-config td { padding: 3px 0; border-bottom: 1px solid rgba(255, 255, 255, 0.06); vertical-align: top; }
-  #inspector-config td:first-child { opacity: 0.55; padding-right: 10px; white-space: nowrap; }
-  #inspector-log-title { font-size: 10px; letter-spacing: 2px; opacity: 0.5; margin-bottom: 6px; }
-  .log-line { font-size: 11px; opacity: 0.75; margin-bottom: 3px; line-height: 1.4; }
-  #inspector-toggle-btn {
-    display: block;
-    width: 100%;
-    margin-top: 4px;
-    padding: 8px 0;
-    border-radius: 6px;
-    border: 1px solid rgba(0, 212, 255, 0.4);
-    background: rgba(0, 212, 255, 0.1);
-    color: #00d4ff;
-    font-family: inherit;
-    font-size: 12px;
-    letter-spacing: 1px;
-    cursor: pointer;
+  #loading-screen[hidden]{display:none;}
+  #loading-screen.done{opacity:0;pointer-events:none;}
+  #loading-orb{width:200px;height:200px;}
+  #loading-title{font:600 13px/1 'Space Grotesk',sans-serif;letter-spacing:.3em;text-transform:uppercase;color:var(--accent);}
+  #loading-title[hidden]{display:none;}
+  #loading-detail{display:flex;align-items:center;gap:10px;max-width:320px;text-align:center;
+    font-size:12px;line-height:1.4;color:var(--text);}
+  #loading-screen.timeout #loading-detail{color:#ffc0b4;}
+
+  /* ============================================================
+     BUILD-ANSICHT — behält die eigene Titelleiste + 3-Spalten-Raster
+     (builder-view.js bleibt fachlich unverändert, nur die Farben/Fonts
+     hier folgen jetzt dem neuen Design-System statt Cyan/Orbitron).
+     ============================================================ */
+  #builder-view{
+    position:absolute;inset:0;display:flex;flex-direction:column;min-height:0;
+    opacity:0;transform:scale(1.04);pointer-events:none;
+    transition:opacity 600ms cubic-bezier(.4,0,.2,1), transform 600ms cubic-bezier(.4,0,.2,1);
+    background:var(--bg);
   }
-  #inspector-toggle-btn:hover { background: rgba(0, 212, 255, 0.2); }
+  #panel.builder-active #builder-view{opacity:1;transform:scale(1);pointer-events:auto;}
+
+  #builder-topbar{-webkit-app-region:drag;flex-shrink:0;display:flex;align-items:center;justify-content:space-between;
+    padding:10px 18px;background:var(--surface);border-bottom:1px solid var(--border);}
+  #builder-title{font:600 12px/1 'Space Grotesk',sans-serif;letter-spacing:.2em;color:var(--accent);text-transform:uppercase;}
+  #builder-close-btn{-webkit-app-region:no-drag;width:26px;height:26px;border:1px solid var(--border);border-radius:8px;
+    background:transparent;color:var(--text-muted);font-size:13px;line-height:1;cursor:pointer;}
+  #builder-close-btn:hover{background:rgba(255,110,90,.15);border-color:#ff6e5a;color:#ffc0b4;}
+
+  #builder-layout{
+    flex:1 1 auto;display:grid;grid-template-columns:210px 1fr 280px;
+    /* KRITISCH: siehe historischer Kommentar (STATUS.md Phase 8) — ohne
+       explizite grid-template-rows sitzt die Grid-Zeile auf "auto" statt
+       der verfügbaren Höhe, #builder-network rendert dann weit außerhalb
+       des Sichtbereichs. minmax(0,1fr) erzwingt die echte Höhe. */
+    grid-template-rows:minmax(0,1fr);
+    min-height:0;
+  }
+  #builder-sidebar{overflow-y:auto;border-right:1px solid var(--border);padding:10px;-webkit-app-region:no-drag;background:var(--surface);}
+  .lib-item{padding:8px 10px;margin-bottom:4px;border-radius:8px;font-size:12px;letter-spacing:.2px;
+    cursor:pointer;border:1px solid transparent;display:flex;align-items:center;gap:8px;color:var(--text);}
+  .lib-item:hover{background:var(--surface-2);}
+  .lib-item.selected{border-color:var(--accent-line);background:var(--accent-soft);}
+  .lib-dot{width:7px;height:7px;border-radius:50%;flex-shrink:0;}
+  .lib-dot.active{background:#7fd6a8;}
+  .lib-dot.idle{background:#5a5c68;}
+  .lib-dot.error{background:#ff6e5a;}
+  .lib-bucket{margin:12px 0 4px;padding:0 2px;font:600 9.5px/1 'IBM Plex Mono',monospace;letter-spacing:.15em;
+    opacity:.55;color:var(--text-muted);text-transform:uppercase;}
+  .lib-bucket:first-child{margin-top:0;}
+
+  #builder-network{position:relative;min-width:0;background:var(--bg);-webkit-app-region:no-drag;}
+
+  #builder-inspector{overflow-y:auto;border-left:1px solid var(--border);padding:16px;font-size:12px;
+    color:var(--text);-webkit-app-region:no-drag;background:var(--surface);}
+  #builder-inspector.empty{opacity:.4;}
+  #inspector-label{font:600 13px/1 'Space Grotesk',sans-serif;letter-spacing:.02em;margin-bottom:4px;color:var(--text);}
+  #inspector-state{font:500 10.5px/1 'IBM Plex Mono',monospace;letter-spacing:.06em;opacity:.7;margin-bottom:14px;}
+  #inspector-config{width:100%;border-collapse:collapse;margin-bottom:14px;}
+  #inspector-config td{padding:3px 0;border-bottom:1px solid var(--border);vertical-align:top;}
+  #inspector-config td:first-child{opacity:.55;padding-right:10px;white-space:nowrap;}
+  #inspector-log-title{font:600 9.5px/1 'IBM Plex Mono',monospace;letter-spacing:.15em;opacity:.5;margin-bottom:6px;text-transform:uppercase;}
+  .log-line{font-size:11px;opacity:.75;margin-bottom:3px;line-height:1.4;}
+  #inspector-toggle-btn{display:block;width:100%;margin-top:4px;padding:8px 0;border-radius:8px;
+    border:1px solid var(--accent-line);background:var(--accent-soft);color:var(--accent);
+    font-family:inherit;font-size:12px;letter-spacing:.5px;cursor:pointer;}
+  #inspector-toggle-btn:hover{background:color-mix(in srgb, var(--accent) 28%, transparent);}
 </style>
 </head>
 <body>
   <div id="panel">
-    <div id="conn" class="disconnected">VERBINDE...</div>
-    <div id="hud-links">
-      <button id="builder-link" title="Builder öffnen (Win+B)">BUILDER</button>
-      <button id="calibrate-btn" type="button" title="Misst 5 Sekunden lang die Umgebungsgeräusche und stellt die Mikrofon-Empfindlichkeit automatisch ein">MIKROFON KALIBRIEREN</button>
+    <!-- Persistente Kopfzeile — bleibt in Core UND Build sichtbar (siehe
+         .top-bar-Kommentar oben in <style>), damit der Core/Build-
+         Umschalter immer erreichbar ist. -->
+    <div class="top-bar">
+      <div class="top-bar-left">
+        <div class="mode-switch">
+          <button class="mode-tab" id="mode-core-btn" type="button">Core</button>
+          <button class="mode-tab" id="builder-link" type="button" title="Builder öffnen (Win+B)">Build</button>
+        </div>
+        <button id="calibrate-btn" type="button" title="Misst 5 Sekunden lang die Umgebungsgeräusche und stellt die Mikrofon-Empfindlichkeit automatisch ein">MIKROFON KALIBRIEREN</button>
+      </div>
+      <div class="top-bar-right">
+        <div class="voice-pill" id="voice-pill"><span class="voice-dot"></span><span id="state-label">IDLE</span></div>
+        <div id="conn" class="disconnected">VERBINDE...</div>
+      </div>
     </div>
 
+    <div class="content-area">
     <div id="chat-view">
-      <div id="hud-top">
-        <div id="state-label">IDLE</div>
-        <canvas id="waveform" width="320" height="70"></canvas>
-      </div>
-      <div id="status-banner" role="status" aria-live="polite" hidden>
-        <span class="spinner" id="banner-spinner"></span>
-        <span id="banner-text"></span>
-        <button class="action-btn" id="banner-action" type="button" hidden>Neustart</button>
-      </div>
-      <div id="transcript"></div>
-      <div id="input-row">
-        <input id="text-input" type="text" placeholder="Nachricht an Trinity…" autocomplete="off" />
-        <button id="send-btn">Senden</button>
-      </div>
+      <!-- LEFT RAIL: system navigation. Die sechs Buttons sind bewusst
+           inert (kein eigenes Panel dahinter) — Identity/Settings/Memory/
+           Connections/Models/Privacy sind laut Auftrag reine Navigations-
+           Icons, eigene Unterseiten sind nicht Teil dieses Umbaus. -->
+      <aside class="rail">
+        <div class="rail-logo" aria-hidden="true">
+          <svg viewBox="0 0 32 32" width="24" height="24" fill="none">
+            <ellipse cx="16" cy="16" rx="14" ry="6" stroke="var(--accent)" stroke-width="1.3" transform="rotate(-18 16 16)"></ellipse>
+            <ellipse cx="16" cy="16" rx="14" ry="6" stroke="var(--text-muted)" stroke-width="1.3" transform="rotate(35 16 16)" opacity=".55"></ellipse>
+            <circle cx="16" cy="16" r="3.1" fill="var(--text)"></circle>
+          </svg>
+        </div>
+        <nav class="rail-nav" aria-label="System">
+          <button class="rail-btn" type="button">
+            <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="12" cy="8.2" r="3.4"></circle><path d="M5 20c0-4 3.2-6.4 7-6.4S19 16 19 20"></path></svg>
+            <span>Identity</span>
+          </button>
+          <button class="rail-btn" type="button">
+            <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><line x1="4" y1="7" x2="20" y2="7"></line><circle cx="9" cy="7" r="2"></circle><line x1="4" y1="12" x2="20" y2="12"></line><circle cx="16" cy="12" r="2"></circle><line x1="4" y1="17" x2="20" y2="17"></line><circle cx="11" cy="17" r="2"></circle></svg>
+            <span>Settings</span>
+          </button>
+          <button class="rail-btn" type="button">
+            <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.6"><ellipse cx="12" cy="6" rx="7" ry="2.6"></ellipse><path d="M5 6v5c0 1.4 3.1 2.6 7 2.6s7-1.2 7-2.6V6"></path><path d="M5 11v5c0 1.4 3.1 2.6 7 2.6s7-1.2 7-2.6v-5"></path></svg>
+            <span>Memory</span>
+          </button>
+          <button class="rail-btn" type="button">
+            <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="5" cy="6" r="2.1"></circle><circle cx="19" cy="6" r="2.1"></circle><circle cx="12" cy="18" r="2.1"></circle><path d="M6.8 7.2 10.4 16.2M17.2 7.2 13.6 16.2M7 6h10"></path></svg>
+            <span>Connections</span>
+          </button>
+          <button class="rail-btn" type="button">
+            <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="4" y="9" width="11" height="11" rx="1.6"></rect><path d="M8 9V6.6A1.6 1.6 0 0 1 9.6 5H18a1.6 1.6 0 0 1 1.6 1.6V16a1.6 1.6 0 0 1-1.6 1.6h-2.4"></path></svg>
+            <span>Models</span>
+          </button>
+          <button class="rail-btn" type="button">
+            <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="5" y="11" width="14" height="9" rx="1.8"></rect><path d="M8 11V8a4 4 0 0 1 8 0v3"></path></svg>
+            <span>Privacy</span>
+          </button>
+        </nav>
+        <div class="rail-spacer"></div>
+        <div class="rail-alerts">
+          <button class="rail-btn rail-alert" type="button" id="meldungen-btn">
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M6 10a6 6 0 0 1 12 0c0 4 1.4 5.6 1.4 5.6H4.6S6 14 6 10Z"></path><path d="M10 18.6a2 2 0 0 0 4 0"></path></svg>
+            <span class="alert-badge" id="meldungen-badge" hidden>0</span>
+            <span>Meldungen</span>
+          </button>
+        </div>
+      </aside>
+
+      <!-- CENTER: Sternensystem (Gehirn/Hand/Stimme + echte Dateien) -->
+      <main class="stage">
+        <div class="stars stars-far" aria-hidden="true"></div>
+        <div class="stars stars-near" aria-hidden="true"></div>
+
+        <div id="hud-top"><canvas id="waveform" width="320" height="70"></canvas></div>
+
+        <div id="status-banner" role="status" aria-live="polite" hidden>
+          <span class="spinner" id="banner-spinner"></span>
+          <span id="banner-text"></span>
+          <button class="action-btn" id="banner-action" type="button" hidden>Neustart</button>
+        </div>
+
+        <div class="orbit-wrap">
+          <div class="orbit-stage" id="orbit-stage">
+            <div class="system" id="star-system"></div>
+          </div>
+          <div class="stage-caption" id="stage-caption">Gehirn · Hand · Stimme — Module aus trinity/ im Orbit · Hover für Pfade</div>
+        </div>
+
+        <div id="transcript"></div>
+
+        <div class="chat-bar-row">
+          <div class="chat-bar">
+            <span class="chat-mic" aria-hidden="true">
+              <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="9" y="3.5" width="6" height="11" rx="3"></rect><path d="M6 11a6 6 0 0 0 12 0M12 17v3.4M9 20.4h6"></path></svg>
+            </span>
+            <label for="text-input" class="sr-only">Nachricht an Trinity</label>
+            <input id="text-input" type="text" placeholder="Frag Trinity etwas …" autocomplete="off" />
+            <button id="send-btn" type="button" aria-label="Senden">
+              <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 12h15M13 6l6 6-6 6"></path></svg>
+            </button>
+          </div>
+        </div>
+      </main>
+
+      <!-- RIGHT RAIL: relevant now (echte Daten aus dashboard_data, siehe app.js renderRelevantNow) -->
+      <aside class="rail rail-right">
+        <span class="panel-title">Relevant Now</span>
+        <div class="rn-list" id="rn-list"></div>
+      </aside>
     </div>
 
     <div id="builder-view" hidden>
@@ -475,6 +538,7 @@
         <div id="builder-network"></div>
         <div id="builder-inspector" class="empty">Knoten auswählen …</div>
       </div>
+    </div>
     </div>
 
     <div id="loading-screen" role="status" aria-live="polite">
@@ -522,6 +586,7 @@
   <script src="connection-state.js"></script>
   <script src="onboarding-view.js"></script>
   <script src="builder-view.js"></script>
+  <script src="star-system.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

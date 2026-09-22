@@ -1,19 +1,25 @@
 """Tests für VisionService (Block C1: Bild-/Screenshot-Analyse via LLaVA) —
-Ollama/pygetwindow/PIL werden gemockt, kein echter Modell-/Bildschirmzugriff."""
+Ollama/pygetwindow/PIL werden gemockt, kein echter Modell-/Bildschirmzugriff.
+WebResearchAgent Feature 3 (analyze_video_frames/transcribe_audio): cv2/
+ffmpeg/STTService ebenfalls gemockt (kein echtes Video/ffmpeg im Test)."""
 from __future__ import annotations
 
+import subprocess
+import sys
 from unittest.mock import MagicMock, patch
 
+import cv2
+import numpy as np
 import pytest
 import requests
 
 from backend.services.vision_service import VisionService
 
 
-def make_service(local=None, **overrides):
+def make_service(local=None, stt=None, **overrides):
     settings = {"vision": {"enabled": True, "model": "llava:13b"}}
     settings["vision"].update(overrides)
-    return VisionService(settings, local_llm_service=local)
+    return VisionService(settings, local_llm_service=local, stt_service=stt)
 
 
 def test_disabled_returns_none_without_any_request():
@@ -205,3 +211,134 @@ def test_vision_without_local_service_skips_the_guard():
     resp.json.return_value = {"response": "ok"}
     with patch("backend.services.vision_service.requests.post", return_value=resp):
         assert svc.analyze_image_bytes(b"x") == "ok"
+
+
+# ----------------------------------------------------------------------
+# WebResearchAgent Feature 3 — analyze_video_frames() (opencv-python gemockt)
+# ----------------------------------------------------------------------
+def _fake_video_capture(frame_count=90, fps=30.0, opened=True):
+    """VideoCapture-Mock mit `frame_count` Frames bei `fps` Bildern/Sekunde —
+    jedes .read() liefert (True, <Platzhalter-Frame>), danach (False, None)."""
+    cap = MagicMock()
+    cap.isOpened.return_value = opened
+
+    def fake_get(prop):
+        if prop == cv2.CAP_PROP_FPS:
+            return fps
+        if prop == cv2.CAP_PROP_FRAME_COUNT:
+            return frame_count
+        return 0
+
+    cap.get.side_effect = fake_get
+    cap.read.side_effect = [(True, f"frame-{i}") for i in range(frame_count)] + [(False, None)]
+    return cap
+
+
+def test_analyze_video_frames_disabled_returns_none_without_opening_video():
+    svc = make_service(enabled=False)
+    with patch("cv2.VideoCapture", create=True) as mock_vc:
+        assert svc.analyze_video_frames("clip.mp4") is None
+    mock_vc.assert_not_called()
+
+
+def test_analyze_video_frames_missing_opencv_returns_none():
+    svc = make_service()
+    with patch.dict(sys.modules, {"cv2": None}):
+        assert svc.analyze_video_frames("clip.mp4") is None
+
+
+def test_analyze_video_frames_unopenable_video_returns_none():
+    svc = make_service()
+    cap = MagicMock()
+    cap.isOpened.return_value = False
+    with patch("cv2.VideoCapture", return_value=cap, create=True):
+        assert svc.analyze_video_frames("clip.mp4") is None
+
+
+def test_analyze_video_frames_extracts_and_analyzes_each_interval_frame():
+    # 90 Frames bei 30fps, video_frame_interval_seconds=1 -> frame_interval=30
+    # -> Frames bei Index 0, 30, 60 (Sekunden 0, 1, 2).
+    svc = make_service(video_frame_interval_seconds=1)
+    cap = _fake_video_capture(frame_count=90, fps=30.0)
+    encoded = MagicMock()
+    encoded.tobytes.return_value = b"\x89PNG-frame"
+    resp = MagicMock()
+    resp.raise_for_status = lambda: None
+    resp.json.return_value = {"response": "Eine Person spricht in die Kamera."}
+    with patch("cv2.VideoCapture", return_value=cap, create=True), \
+         patch("cv2.imencode", return_value=(True, encoded), create=True), \
+         patch("backend.services.vision_service.requests.post", return_value=resp):
+        result = svc.analyze_video_frames("clip.mp4")
+    assert result.count("Eine Person spricht in die Kamera.") == 3
+    assert "[0s]" in result and "[1s]" in result and "[2s]" in result
+
+
+def test_analyze_video_frames_releases_capture_even_on_error():
+    svc = make_service()
+    cap = _fake_video_capture(frame_count=5, fps=30.0)
+    cap.read.side_effect = RuntimeError("boom")
+    with patch("cv2.VideoCapture", return_value=cap, create=True):
+        with pytest.raises(RuntimeError):
+            svc.analyze_video_frames("clip.mp4")
+    cap.release.assert_called_once()
+
+
+def test_analyze_video_frames_returns_none_when_no_frame_could_be_encoded():
+    svc = make_service()
+    cap = _fake_video_capture(frame_count=5, fps=30.0)
+    with patch("cv2.VideoCapture", return_value=cap, create=True), \
+         patch("cv2.imencode", return_value=(False, None), create=True):
+        assert svc.analyze_video_frames("clip.mp4") is None
+
+
+# ----------------------------------------------------------------------
+# WebResearchAgent Feature 3 — transcribe_audio() (ffmpeg/STTService gemockt)
+# ----------------------------------------------------------------------
+def test_transcribe_audio_without_stt_service_returns_empty_string():
+    svc = make_service(stt=None)
+    with patch("backend.services.vision_service.subprocess.run") as mock_run:
+        assert svc.transcribe_audio("clip.mp4") == ""
+    mock_run.assert_not_called()
+
+
+def test_transcribe_audio_extracts_pcm_and_calls_stt_transcribe():
+    stt = MagicMock()
+    stt.transcribe.return_value = "Das gesprochene Wort."
+    svc = make_service(stt=stt)
+    fake_pcm = np.zeros(1600, dtype=np.float32).tobytes()  # 0.1s stille bei 16kHz
+    fake_result = MagicMock(stdout=fake_pcm)
+    with patch("backend.services.vision_service.subprocess.run", return_value=fake_result) as mock_run:
+        result = svc.transcribe_audio("clip.mp4")
+    assert result == "Das gesprochene Wort."
+    stt.transcribe.assert_called_once()
+    passed_audio = stt.transcribe.call_args.args[0]
+    assert isinstance(passed_audio, np.ndarray) and passed_audio.dtype == np.float32
+    cmd = mock_run.call_args.args[0]
+    assert "16000" in cmd  # nutzt STTService.SAMPLE_RATE, kein zweiter fest verdrahteter Wert
+
+
+def test_transcribe_audio_ffmpeg_not_on_path_returns_empty_string():
+    stt = MagicMock()
+    svc = make_service(stt=stt)
+    with patch("backend.services.vision_service.subprocess.run", side_effect=FileNotFoundError()):
+        assert svc.transcribe_audio("clip.mp4") == ""
+    stt.transcribe.assert_not_called()
+
+
+def test_transcribe_audio_ffmpeg_failure_returns_empty_string():
+    stt = MagicMock()
+    svc = make_service(stt=stt)
+    with patch(
+        "backend.services.vision_service.subprocess.run",
+        side_effect=subprocess.CalledProcessError(1, "ffmpeg"),
+    ):
+        assert svc.transcribe_audio("clip.mp4") == ""
+
+
+def test_transcribe_audio_empty_ffmpeg_output_returns_empty_string_without_calling_stt():
+    stt = MagicMock()
+    svc = make_service(stt=stt)
+    fake_result = MagicMock(stdout=b"")
+    with patch("backend.services.vision_service.subprocess.run", return_value=fake_result):
+        assert svc.transcribe_audio("clip.mp4") == ""
+    stt.transcribe.assert_not_called()

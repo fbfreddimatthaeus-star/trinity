@@ -1316,3 +1316,116 @@ Bisher lag Trinity nur lokal (kein Remote konfiguriert). Nutzer-Auftrag: verbind
 - Arbeitskopie danach zurück auf `feature/3d-builder-xtts-standardstimme` (dort läuft die eigentliche Arbeit weiter, siehe STATUS.md-Konvention).
 
 **Damit real bestätigt:** `git clone https://github.com/fbfreddimatthaeus-star/trinity.git` (ohne `-b`, also `main`) würde jetzt denselben lauffähigen Stand liefern wie der lokale Fresh-Install-Test aus dem BETA_TESTPLAN.md-Durchlauf weiter oben — nicht separat erneut real durchgeklickt, aber dieselben Dateien, dieselbe Historie.
+
+## 2026-09-22 (Fortsetzung 5) — WebResearchAgent
+
+Nutzer-Auftrag: ein neuer Agent, der eigenständig im Web/auf dem PC navigiert, Bilder/Videos analysiert und Erkenntnisse in den Vault schreibt (Features 1-5). Wie beim Codebase-RAG-Auftrag vom Vormittag ging der Prüfung des echten Codes zuerst — zwei der fünf "Erstelle X"-Anweisungen trafen auf bereits vorhandene, real getestete Dateien.
+
+### Wichtige Abweichungen vom Auftrag (alle bewusst, alle unten begründet)
+
+| # | Auftrag sagt | Real gemacht | Warum |
+|---|---|---|---|
+| 1 | "Erstelle `backend/services/vision_service.py`" | **Erweitert**, nicht neu angelegt | Die Datei existiert bereits seit Block C (Zieldatei), inkl. `analyze_image_bytes()`/`analyze_screenshot()`, real gegen echtes LLaVA getestet (siehe 2026-09-12-Abschnitt). Ein "Erstellen" hätte das überschrieben. `analyze_image_bytes()` wird von den neuen Methoden direkt wiederverwendet statt einer zweiten `analyze_image()` mit eigenem Ollama-Call. |
+| 2 | "Erweitere `backend/services/windows_agent_service.py`" | Erweitert `backend/services/windows_agent.py` | Die Datei heißt real so (`WindowsAgentService`, siehe `backend/main.py`-Import) — `windows_agent_service.py` existiert nirgends. |
+| 3 | "`take_screenshot()` via win32api/mss" | PIL.ImageGrab (`all_screens=True`) | `mss` wäre eine weitere, redundante Screenshot-Bibliothek — Pillow ist bereits Projekt-Abhängigkeit (vision_service.py nutzt es genauso). Ein zusätzliches Paket nur für denselben Zweck widerspricht Regel 5 ("keine versteckten/unnötigen Abhängigkeiten"). |
+| 4 | `type(text)` in WebBrowserService | `type_text(text)` | `type` ist ein eingebauter Python-Name (das Typ-Objekt) — eine gleichnamige Methode würde ihn nur verdecken, kein echter Vorteil. |
+| 5 | `keyboard_type()` (echter PC-Modus) | Zwischenablage + Strg+V statt `pyautogui.typewrite()` | `typewrite()` simuliert einzelne Tastendrücke über eine feste Tastatur-Zuordnung und behandelt Umlaute/Unicode nachweislich unzuverlässig — real relevant, Trinity ist deutschsprachig. Über die Zwischenablage (schon vorhandene `pyperclip`-Abhängigkeit) funktioniert jeder Text zuverlässig. Nebenwirkung, siehe "Bekannte Grenzen" unten: überschreibt kurz die echte Zwischenablage des Nutzers. |
+| 6 | Intent-Trigger "recherchiere", "was weißt du über" | Nur Phrasen mit WEB/INTERNET/VIDEO-Qualifier ("recherchiere im Web", "such im Internet nach", ...) | **Der wichtigste Fund.** Diese beiden Phrasen sind wörtlich bereits `TASK_TYPE_KEYWORDS["research"]` in `orchestrator.py` — bestehender, produktiver `chat`-Pfad (task_type="research", Claude/lokale Modelle, KEIN Web-Zugriff). Ein neuer Intent mit denselben Wörtern hätte diesen Pfad für jede solche Frage stillschweigend gekapert und einen 15-60s-Browser-Vorgang statt einer normalen Antwort ausgelöst — echte Verhaltens-Regression. Mit Test abgesichert (`test_research_task_type_keywords_still_route_to_chat_not_research_intent`). |
+| 7 | "Bekannte Grenzen in CLAUDE.md dokumentieren" | Hier in STATUS.md dokumentiert | CLAUDE.md ist laut eigenem Ordnerstruktur-Kommentar "nicht ändern" — Änderungen nur durch expliziten Commit des Nutzers, exakt wie bei TRINITY_Zieldatei.md. Dieser Grundsatz galt die ganze Session über, hier keine Ausnahme gemacht. |
+
+Zwei kleine, im Auftrag nicht einzeln genannte, aber notwendige Ergänzungen: `WebBrowserService.get_links()` (`get_text()` liefert nur sichtbaren Fließtext OHNE `href` — ohne eine eigene Methode könnte Schritt 2 des Recherche-Ablaufs, "extrahiere die Top-3-Links", gar keine echten URLs bekommen) und `WindowsAgentService.press_keys()` (für Strg+L/Enter im echten PC-Modus — reine Steuertasten, nicht dasselbe Problem wie `keyboard_type()`).
+
+### Was gebaut wurde
+
+| # | Feature | Umsetzung |
+|---|---|---|
+| 1 | Virtueller Browser | `backend/services/web_browser_service.py` (neu): `WebBrowserService` — Playwright-Chromium headless, lazy gestartet. `navigate/screenshot/click/type_text/scroll/get_text/get_links/current_url/close`. Eine Instanz = eine Session, nicht thread-sicher (WebResearchAgent erzeugt pro Aufruf eine eigene). |
+| 2 | Echter PC-Modus | `windows_agent.py` erweitert: `take_screenshot()` (PIL, alle Monitore), `mouse_click()`, `keyboard_type()` (Zwischenablage+Strg+V, s.o.), `press_keys()`, `focus_browser()` (probiert Chrome/Brave/Edge/Firefox-Fenstertitel der Reihe nach). |
+| 3 | Bild-/Videoanalyse | `vision_service.py` erweitert: `analyze_video_frames()` (opencv-python, 1 Frame/3s, jeder Frame über das bestehende `analyze_image_bytes()` — RAM-Guard/Timeout/Unload gelten automatisch mit; realistischer Vorab-Zeit-Hinweis basiert auf der ECHT gemessenen ~17,5s/Bild dieser Hardware, nicht den im Auftrag angenommenen "2-3s auf CPU", die hier nicht zutreffen — Ollama nutzt real die GPU). `transcribe_audio()` (ffmpeg-Subprozess → 16kHz-Mono-float32-PCM → `STTService.transcribe()`, Regel 2: ein Transkriptions-Pfad). |
+| 4 | WebResearchAgent | `backend/agents/web_research_agent.py` (neu): `research(topic, mode)` (virtuell: Google-Suche → Top-3-Links (google.com selbst gefiltert) → je Seite Screenshot+LLaVA → Zusammenfassung per ModelRouter → Vault; real: Adresszeile+Suche tippen → ein Screenshot → LLaVA, bewusst ohne Link-Klicken, siehe Moduldoc), `youtube_research()` (Seite+Vorschaubild, bei vorliegendem `video_path` Transkript bevorzugt vor Frame-Analyse), `save_to_vault()`. |
+| 5 | Orchestrator | Neuer `research`-Intent (Trigger-Liste s.o.), `handle_research()`: erkennt `mode="real"` NUR aus einer Freigabe-Phrase im selben Text ("nutze meinen echten Browser", nie gespeichert), Video-URL im Text → `youtube_research()`, sonst → `research()`. `web_research_agent` optional in `Orchestrator.__init__`/`main.py`-Verdrahtung, `web_research.enabled` Standard **false** (neu/experimentell, echte Netzwerk-Anfragen — anders als vision/image_gen, die rein lokal bleiben). |
+
+### Neue Abhängigkeiten — real installiert, `pip check` sauber
+
+`opencv-python`, `pyautogui` (playwright war schon vorhanden, Chromium-Binary bereits installiert und funktionsfähig — real geprüft). `ffmpeg` (externe, nicht-pip-Abhängigkeit) war auf dieser Maschine bereits vorhanden (`Gyan.FFmpeg.Shared`, derselbe Pfad wie für XTTS-Stimm-Klonen dokumentiert).
+
+### Tests (alles real ausgeführt)
+
+- **Backend: 1035/1035 grün** (vorher 947, +88): `test_web_browser_service.py` (18, Playwright komplett gemockt — Auftrag: "kein echtes Internet im Test"), `test_web_research_agent.py` (23, WebBrowserService/Vision/Memory/WindowsAgent/ModelRouter gemockt), `test_windows_agent.py` (13, neu — gab noch keine eigene Testdatei; pyautogui/pyperclip/PIL gemockt nach demselben Muster wie `test_vision_service.py`s bestehende `analyze_screenshot()`-Tests), `test_vision_service.py` (+11: 6 für `analyze_video_frames()`, 5 für `transcribe_audio()`, cv2/ffmpeg/STTService gemockt), `test_memory_service.py` (+7 für `save_research()`, gegen einen echten Wegwerf-Vault wie der Rest der Datei), `test_orchestrator.py` (+16: Klassifikations-Fälle inkl. der Kollisions-Checks aus Abweichung #6, `handle_research()`-Pfade).
+- **Isolation:** `config/settings.json`-Hash vor/nach dem Volllauf identisch.
+
+### Live-Verifikation (real, nicht simuliert)
+
+- **LLaVA:** `ollama run llava:13b` real über `VisionService.analyze_image_bytes()` — 16,5s, erkennt Kreis/Text/Farben eines selbst erzeugten Testbilds korrekt (kleinere Ungenauigkeiten wie beim Block-C-Test damals, kein neuer Befund).
+- **WebBrowserService gegen eine normale Seite** (de.wikipedia.org): echte Navigation, 8753 Zeichen Text, 151KB-Screenshot — die Mechanik selbst funktioniert einwandfrei.
+- **Google-Suche wird vom echten headless-Playwright-Zugriff blockiert** — real reproduziert: Google leitet auf `google.com/sorry/index` um ("Our systems have detected unusual traffic..."), Trinitys `_looks_blocked()`-Erkennung greift korrekt, kein Absturz, ehrliche Meldung mit Hinweis auf den echten-Browser-Modus. Bestätigt und erweitert die im Auftrag selbst schon für YouTube genannte Einschränkung — gilt real genauso, eher noch zuverlässiger reproduzierbar, für Google-Suche.
+- **Volle Pipeline Screenshot→LLaVA→Vault** (direkt gegen eine Wikipedia-Seite getestet, um den Google-Block zu umgehen): echte Navigation, echter Screenshot, echte LLaVA-Antwort (9,4s), echte Vault-Datei geschrieben und inhaltlich geprüft (`research/2026-09-22-ollama-software.md`, korrekter YAML-Header, korrekte Zusammenfassung) — die komplette Kette außer dem blockierten Google-Suchschritt ist damit real bestätigt.
+- **Echter PC-Modus (Feature 2) bewusst NICHT live getestet** — würde echte Maus/Tastatur übernehmen, während der Nutzer nicht direkt zusieht/zustimmt. Genau die Situation, die der Auftrag selbst als "nur nach expliziter Zustimmung" einstuft — hier auf später verschoben, wenn der Nutzer live dabei ist.
+- **Orchestrator-Routing nur unit-getestet (gemockt), nicht über einen echten laufenden Chat-Turn** — die reale Klassifikations-/Verdrahtungslogik ist damit abgedeckt, ein Live-Test über "Trinity, recherchiere..." im echten Chat steht noch aus (`web_research.enabled` ist in der echten `config/settings.json` weiterhin nicht gesetzt, Code-Default `false`).
+
+### Bekannte Grenzen (siehe Abweichung #7 — hier statt in CLAUDE.md)
+
+1. Google-Suche UND YouTube/Social Media blockieren automatisierten Playwright-Zugriff häufig (Anti-Bot) — real bestätigt für Google, siehe oben. Der echte PC-Modus ist stabiler, aber deutlich intrusiver (echte Maus/Tastatur).
+2. `llava:13b` muss separat geladen sein (`ollama pull llava:13b`, ~8GB) — auf dieser Maschine bereits vorhanden.
+3. Video-Frame-Analyse ist langsam: real ~17,5s/Bild auf dieser Hardware (nicht 2-3s wie ursprünglich angenommen) — ein 30s-Video mit 10 Frames braucht ca. 3 Minuten, nicht 1. Nur für kurze Videos sinnvoll.
+4. Audio-Transkription ist schneller/präziser als Frame-Analyse bei gesprochenem Inhalt — `youtube_research()` bevorzugt sie automatisch, wenn ein `video_path` vorliegt.
+5. Echter PC-Modus kontrolliert echte Maus/Tastatur/Zwischenablage — nur nach expliziter Freigabe im selben Satz, nie gespeichert, nie selbstinitiiert.
+6. **Neu, real gefunden:** `keyboard_type()` überschreibt kurz die echte Zwischenablage des Nutzers (Zwischenablage+Strg+V-Methode, siehe Abweichung #5) — kein automatisches Wiederherstellen des vorherigen Inhalts.
+7. `youtube_research()` lädt keine YouTube-Videos selbst herunter (kein Mechanismus dafür im Auftrag vorgesehen) — `video_path` funktioniert nur mit bereits lokal vorliegenden Video-Dateien.
+8. `web_research.enabled` steht per Code-Default auf `false` — muss in `config/settings.json` explizit aktiviert werden (Regel 9), macht sonst nichts von selbst.
+
+## 2026-09-22 (Fortsetzung 6) — Dashboard-Redesign: Core-Sternensystem + Build im echten Electron-Renderer
+
+Nutzer-Auftrag über `/design`: ein ruhiges, futuristisches 3D-Interface-Konzept für Trinity (Core-Sternenkoordinatensystem, Build-Modus als Architekturplan-Fläche) — geliefert als Design-Artifact "Trinity 3D Interface Concept" (Core/Build-Artboards). Der Nutzer hat das Konzept danach selbst zu einem dichteren "Sternensystem"-Layout weiterentwickelt (`infos/dashboard-design/Core.dc.html`/`Build.dc.html`, Design-Canvas-Dateien) und den Auftrag erteilt, **genau dieses** Layout — nicht mehr das ursprüngliche Artifact — im echten `electron/renderer/` umzusetzen: Core mit Icon-Leiste links, Gehirn/Hand/Stimme-Sternensystem aus echten Dateien in der Mitte, Core/Build-Umschalter + STT-gekoppelte "Listening"-Anzeige oben, Chat-Leiste unten, "Relevant Now"-Karten aus echten Daten rechts; Backend-Endpunkt für die Projektstruktur (Gehirn/Hand/Stimme-Mapping konfigurierbar in `config/`); Build-Modus verbunden mit dem echten `builder-view.js`; Farben `#0a0a0b`/`#e2793c`, Schriften Space Grotesk/IBM Plex Sans/IBM Plex Mono — bei strikter Vorgabe, nichts am bestehenden, funktionierenden HUD kaputt zu machen.
+
+**Vorab per `AskUserQuestion` geklärt:** das neue Core-Layout (~1440×900) passt nicht in das bisherige kompakte 420×620-Chat-Fenster (`CHAT_SIZE` in `electron/main.js`, CLAUDE.md "immer präsent, nie im Weg"). Nutzerentscheidung: **Core wird die neue Standardgröße** — `CHAT_SIZE` und `BUILDER_SIZE` sind jetzt beide `{width:1440, height:900}`, der alte kompakte Modus entfällt ersatzlos.
+
+### Was gebaut wurde
+
+**Backend:**
+- `config/dashboard_groups.json` (neu) — Mapping-Regeln (Datei-Pfad → Gehirn/Hand/Stimme), 17 Einträge, editierbar ohne Code-Änderung (Regel 5/9).
+- `backend/services/project_map_service.py` (neu) — `get_project_map()`: liest die Config, prüft jeden Pfad ECHT gegen das Dateisystem (`Path.exists()`), verschwundene/umbenannte Dateien fallen automatisch raus statt als tote Referenz zu erscheinen.
+- `backend/main.py`: neuer WS-Typ `get_dashboard_data` + automatischer Versand beim `hud_ready`-Snapshot (`_send_dashboard_data()`), liefert `project_map` (s.o.) und `relevant_now` (`_build_relevant_now()` — vier Karten aus bereits vorhandenen echten Quellen: `self_optimize.get_recent_interactions()` fürs aktive Modell, Vault-`research/`-Ordner-mtime für die neueste Recherche-Notiz, `self_optimize.get_recent_alerts()` für Self-Dev-Vorschläge, letzte Zeile aus `trinity-fakten.md` fürs Memory — keine neue Persistenz, jede Karte fehlt einfach, wenn ihre Quelle nichts hergibt, statt etwas zu erfinden).
+
+**Frontend (`electron/renderer/`):**
+- `index.html` — komplett neu aufgebaut: linke Icon-Leiste (Identity/Settings/Memory/Connections/Models/Privacy, bewusst inerte Buttons — keine eigenen Unterseiten sind Teil dieses Auftrags — plus "Meldungen" mit echtem Badge-Zähler), zentrale Sternensystem-Stage, persistente Top-Bar (Core/Build-Umschalter + Voice-Pill + Mikrofon-kalibrieren + Verbindungsstatus — bleibt in BEIDEN Modi sichtbar, siehe Bug unten), rechtes "Relevant Now"-Panel, Chat-Leiste unten (nutzt weiterhin `#text-input`/`#send-btn`, keine neue WS-Nachricht). Jede von `app.js`/`connection-state.js`/`onboarding-view.js`/`answer-meta.js`/`builder-view.js` benötigte Element-ID/Klasse ist erhalten (gegengelesen vor dem Umbau). CSP um `style-src`/`font-src` erweitert — Fonts kommen selbst gehostet über denselben, bereits vertrauten jsdelivr-Host (`@fontsource`-Pakete) statt eine neue Google-Fonts-Domain zuzulassen.
+- `star-system.js` (neu) — portiert `Core.dc.html`s seeded-PRNG-Layout-Algorithmus (Mulberry32-artig, `buildSystem()`) 1:1 nach reinem DOM/JS: Ringe, Filament-Linien, Staub, Sternenfeld (Fern/Nah), Hub/Satelliten-Knoten mit aufrecht bleibenden Labels (Gegenrotation) und Tooltip (`title`) mit vollem Pfad. Die 15 handkuratierten Positionen aus dem Mockup bleiben als Tabelle erhalten (`KNOWN_POSITIONS`); Dateien, die dort nicht vorkommen (z. B. neue Services), bekommen eine deterministische, seed-basierte Ausweichposition nahe ihrem Hub (`fallbackPosition()`) statt zu fehlen — das System bleibt für jede reale, sich ändernde Dateiliste darstellbar, nicht nur für die 15 Namen von damals.
+- `app.js` (gezielt erweitert, Kernlogik unangetastet) — `#mode-core-btn` ruft `closeBuilderMode()`, `#builder-link` (jetzt der "Build"-Tab, gleiche ID) weiterhin `openBuilderMode()`; neuer `dashboard_data`-Handler ruft `TrinityStarSystem.render()` + `renderRelevantNow()`; Meldungen-Badge zählt echte aktive `system_notice`-Codes (kein hart kodierter Wert wie im Mockup); `#state-label` sitzt jetzt in der Voice-Pill (waveform.js selbst unverändert, schreibt weiter automatisch IDLE/LISTENING/THINKING/SPEAKING hinein — die geforderte STT-Kopplung der "Listening"-Anzeige kam dadurch praktisch gratis).
+- `electron/main.js` — `CHAT_SIZE`/`BUILDER_SIZE` beide `{1440, 900}` (s. o.), IPC-Handler strukturell unverändert.
+- `builder-view.js` — **keine JS-Änderung**, nur die CSS-Ziele in `index.html` (`#builder-sidebar`, `.lib-item`, `#builder-network`, `#builder-inspector`, `#inspector-*`) ans neue Farbschema angepasst.
+
+### Bewusste Abweichungen vom Mockup
+
+| # | Mockup | Real gemacht | Warum |
+|---|---|---|---|
+| 1 | `Build.dc.html` — statisches Architekturplan-Layout (Blueprint-Raster, vier feste Layout-Blöcke, Toolbar, Inspector) | Die ECHTE `builder-view.js` (ForceGraph3D, 3D-Raum, Drag&Drop, Toggle, Inspector mit Live-Daten) bekommt nur die neue Optik | `Build.dc.html` ist ein reiner Mockup ohne Funktion dahinter. Der Auftrag sagt selbst "Build-Modus: mit builder-view.js verbinden" — eine 1:1-Nachbildung des Mockups hätte eine funktionierende 3D-Visualisierung durch eine hübsche Attrappe ersetzt. |
+| 2 | Google Fonts (`fonts.googleapis.com`) | `@fontsource`-Pakete über den bereits erlaubten jsdelivr-Host | Kein zusätzlicher vertrauter Drittanbieter in der CSP nötig — gleiche Schriften, ein Host, den die CSP schon kennt. |
+| 3 | 15 fest kodierte Satelliten-Dateien | Konfigurierbares Mapping (`config/dashboard_groups.json`, 17 Einträge) + Datei-Existenzprüfung + deterministischer Fallback für unbekannte Namen | Auftrag verlangt ausdrücklich einen "Endpunkt, der die Projektstruktur liefert" — echt, nicht hart kodiert. |
+| 4 | "Meldungen"-Badge zeigt "2" | Zählt echte aktive Systemmeldungen, blendet sich bei 0 aus | Gleicher Grund wie #3 — echte Daten statt Mockup-Platzhalter, wo eine echte Quelle bereits existierte (`system_notice`/`system_notice_clear`). |
+
+### Tests (alles real ausgeführt)
+
+- **Backend: 1044/1044 grün** (vorher 1035, +9): `test_project_map_service.py` (7, neu), `test_main.py` (+2 neu für `dashboard_data`, 2 bestehende `hud_ready`-Tests an das neue Verhalten angepasst — sie prüften vorher implizit "hud_ready sendet nichts ohne aktive Meldungen", was jetzt nicht mehr stimmt, da immer `dashboard_data` mitgeschickt wird).
+- **Electron: 231/231 grün** (vorher 208, +23): neue `dashboard-redesign.test.js` (CSP-Font-Herkunft, persistente Top-Bar-Struktur, `star-system.js`-Sicherheitsmuster, `app.js`-Verdrahtung, Fenstergröße), drei `onboarding.test.js`-Tests an die neue Top-Bar-Struktur angepasst (der alte `#hud-links`-Container mit Builder-Link+Kalibrier-Knopf existiert nicht mehr, beide sitzen jetzt dauerhaft sichtbar in `.top-bar`).
+
+### Live-Verifikation (real, nicht simuliert) — **ein echter, nur so gefundener Bug**
+
+Echtes Electron (`--remote-debugging-port`) gegen einen minimalen WS-Stub auf 8765 (sendet nur `state`+`dashboard_data`, `project_map` kommt vom ECHTEN `project_map_service` — kein echtes Backend/Ollama/Audio angefasst, bewusst analog zur "Wegwerf-Kopie"-Vorsicht aus früheren Phasen), per Playwright/CDP verbunden, Screenshots + Konsole geprüft.
+
+**Ein echter, nur durchs Anschauen der laufenden App gefundener Bug:** ein erklärender CSS-Kommentar in `index.html` wurde versehentlich mit `-->` (HTML-Kommentarende) statt `*/` (CSS-Kommentarende) geschlossen. Der CSS-Parser hat dadurch alles bis zum NÄCHSTEN echten `*/` als Kommentar verschluckt — `.top-bar`, `#conn` (samt beider Zustands-Klassen) und die Basis-Regel von `#calibrate-btn` verschwanden komplett aus dem CSSOM, ohne jeden Fehler in der Konsole. Sichtbare Auswirkung: ein hässlicher weißer, nicht gestylter nativer Button-Kasten um "MIKROFON KALIBRIEREN" — alles andere sah zufällig fast richtig aus, weil die *nachfolgenden* Regeln (`#calibrate-btn:hover`, `:disabled`, `.content-area`, `#chat-view`, Sternensystem, Rails, Chat-Leiste) wieder normal geparst wurden, sobald der Parser den geborgten `*/` aus einem *späteren* Kommentar erreichte. Gefunden über `document.styleSheets[…].cssRules` direkt gegen die laufende Seite (nicht durchs Code-Lesen), gefixt (`*/` statt `-->`), Screenshot danach zeigt korrekt transparenten Knopf ohne Rahmen. **Genau die Art Bug, die nur ein echter Blick auf die laufende Seite zeigt.**
+
+Bestätigt (nach dem Fix, Screenshots geprüft):
+- Sternensystem rendert alle 20 Knoten (3 Hubs + 17 echte Dateien aus `project_map_service`), Labels aufrecht, Tooltips mit vollem Pfad, langsame Rotation sichtbar (Positionsvergleich zweier Screenshots im Abstand mehrerer Sekunden).
+- "Relevant Now" zeigt alle 4 Beispiel-Karten korrekt (Tag/Zeit/Titel/Beschreibung).
+- Core→Build→Core per Klick auf die Tabs funktioniert (`#panel.builder-active` korrekt gesetzt/entfernt), die persistente Top-Bar bleibt in BEIDEN Modi sichtbar und klickbar (behebt den zuerst selbst gefundenen Architektur-Fehler, dass `#builder-view` sie sonst verdeckt hätte — vor jedem Live-Test schon im Code korrigiert, hier nur bestätigt).
+- ForceGraph3D initialisiert im Build-Modus fehlerfrei (eigene "Left-click: rotate…"-Hinweiszeile sichtbar), Sidebar/Inspector im neuen Farbschema.
+- Null Konsolenfehler in beiden Modi.
+- Schriften (Space Grotesk/IBM Plex Sans/IBM Plex Mono) laden sichtbar korrekt über jsdelivr.
+- Alle Test-Prozesse danach sauber beendet (Electron, WS-Stub), Ports 8765/9333 frei.
+
+### Bekannte Grenzen
+
+1. Die sechs linken Rail-Icons (Identity/Settings/Memory/Connections/Models/Privacy) sind bewusst inerte Navigations-Buttons ohne eigenes Panel dahinter — der Auftrag beschreibt nur die Icon-Leiste selbst, keine Unterseiten.
+2. Font-Laden hängt an einer Internetverbindung (jsdelivr) — offline fällt jeder der drei Font-Stacks auf System-Schriften zurück (kein Absturz, Regel 4/10), aber dann ohne die genaue Optik.
+3. `config/dashboard_groups.json` ist eine kuratierte Positivliste (17 Dateien), kein vollständiger Verzeichnis-Scan — eine neue Datei erscheint erst im Sternensystem, wenn sie dort per Zeile ergänzt wird (bewusst, siehe Abweichung #3 — hält die Ansicht "ruhig" statt mit jeder `.pyc`/`__init__.py` vollzustellen).
+4. `#builder-topbar` (Build-eigene Titelzeile mit "TrinityOS Builder" + ✕) bleibt neben der neuen persistenten Top-Bar bestehen — leicht redundant (zwei Kopfzeilen im Build-Modus), aber `builder-view.js` selbst blieb dadurch komplett unangetastet.

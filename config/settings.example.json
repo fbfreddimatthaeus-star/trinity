@@ -87,7 +87,8 @@
   },
   "vision": {
     "enabled": true,
-    "model": "llava:13b"
+    "model": "llava:13b",
+    "video_frame_interval_seconds": 3
   },
   "image_gen": {
     "enabled": false,
@@ -96,6 +97,11 @@
     "size": 512,
     "device": "cpu",
     "output_dir": "outputs/images"
+  },
+  "web_research": {
+    "enabled": false,
+    "max_links": 3,
+    "real_mode_wait_seconds": 2.0
   },
   "proactive": {
     "enabled": true

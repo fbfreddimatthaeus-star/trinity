@@ -288,3 +288,62 @@ def test_session_is_compressed_normally_once_a_model_answers_again(tmp_path):
     assert svc.maybe_compress_session(model_router=router) is False   # Ollama noch aus
     assert svc.maybe_compress_session(model_router=router) is True    # wieder da -> holt es nach
     assert "Es ging um Tests." in svc.get_context()["session_summary"]
+
+
+# ----------------------------------------------------------------------
+# WebResearchAgent Feature 4 — save_research()
+# ----------------------------------------------------------------------
+def test_save_research_writes_yaml_header_and_body(tmp_path):
+    svc = make_service(tmp_path)
+    rel_path = svc.save_research(
+        "Ollama neue Modelle", "## Zusammenfassung\nOllama hat neue Modelle.",
+        source_urls=["https://example.com/a", "https://example.org/b"],
+    )
+    assert rel_path is not None
+    assert rel_path.startswith("research/")
+    assert rel_path.endswith("-ollama-neue-modelle.md")
+
+    written = (tmp_path / rel_path).read_text(encoding="utf-8")
+    assert written.startswith("---\n")
+    assert 'topic: "Ollama neue Modelle"' in written
+    assert '- "https://example.com/a"' in written
+    assert '- "https://example.org/b"' in written
+    assert "## Zusammenfassung\nOllama hat neue Modelle." in written
+
+
+def test_save_research_empty_url_list_writes_empty_yaml_list(tmp_path):
+    svc = make_service(tmp_path)
+    rel_path = svc.save_research("Thema ohne Quellen", "Inhalt.")
+    written = (tmp_path / rel_path).read_text(encoding="utf-8")
+    assert "source_urls:\n  []" in written
+
+
+def test_save_research_slugifies_umlauts_and_special_characters(tmp_path):
+    svc = make_service(tmp_path)
+    rel_path = svc.save_research("Käse & Wärme: München!", "Inhalt.")
+    assert "kaese-waerme-muenchen" in rel_path
+
+
+def test_save_research_empty_content_returns_none_and_writes_nothing(tmp_path):
+    svc = make_service(tmp_path)
+    assert svc.save_research("Thema", "") is None
+    assert svc.save_research("Thema", "   ") is None
+    assert not (tmp_path / "research").exists() or not any((tmp_path / "research").iterdir())
+
+
+def test_save_research_without_vault_path_returns_none():
+    svc = MemoryService({"memory": {}})
+    assert svc.save_research("Thema", "Inhalt.") is None
+
+
+def test_save_research_creates_research_subdir_automatically(tmp_path):
+    svc = make_service(tmp_path)
+    assert not (tmp_path / "research").exists()
+    svc.save_research("Thema", "Inhalt.")
+    assert (tmp_path / "research").is_dir()
+
+
+def test_ensure_vault_creates_research_subdir(tmp_path):
+    svc = make_service(tmp_path)
+    assert svc.ensure_vault() is True
+    assert (tmp_path / "research").is_dir()

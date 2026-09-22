@@ -1,0 +1,27 @@
+{
+  "_comment": "Ordnet reale Dateien aus trinity/ den drei Core-Hubs zu (Gehirn/Hand/Stimme fürs Dashboard-Sternensystem, electron/renderer/index.html + star-system.js). Wird von backend/services/project_map_service.py gelesen. `path` ist projekt-relativ mit '/' als Trenner, ein Verzeichnis endet auf '/'. Jeder Eintrag wird beim Senden gegen die echte Datei geprüft (existiert sie nicht mehr, taucht sie nicht im Sternensystem auf) — hier eine Zeile ergänzen/entfernen genügt, kein Code-Change nötig (Architektur-Regel 5/9).",
+  "hubs": {
+    "Gehirn": "Denken, Routing, Gedächtnis",
+    "Hand": "Ausführen, Steuern, Bauen",
+    "Stimme": "Sprache & Kanäle"
+  },
+  "rules": [
+    { "path": "backend/agents/orchestrator.py", "group": "Gehirn" },
+    { "path": "backend/services/model_router.py", "group": "Gehirn" },
+    { "path": "backend/agents/web_research_agent.py", "group": "Gehirn" },
+    { "path": "backend/services/llm_service.py", "group": "Gehirn" },
+    { "path": "backend/services/graph_state_service.py", "group": "Gehirn" },
+    { "path": "backend/services/memory_service.py", "group": "Gehirn" },
+    { "path": "memory/", "group": "Gehirn" },
+    { "path": "backend/services/codebase_rag.py", "group": "Gehirn" },
+    { "path": "backend/services/control_service.py", "group": "Hand" },
+    { "path": "backend/services/windows_agent.py", "group": "Hand" },
+    { "path": "backend/services/code_gen_service.py", "group": "Hand" },
+    { "path": "backend/services/builder_service.py", "group": "Hand" },
+    { "path": "backend/services/web_browser_service.py", "group": "Hand" },
+    { "path": "backend/services/stt_service.py", "group": "Stimme" },
+    { "path": "backend/services/wake_word.py", "group": "Stimme" },
+    { "path": "backend/services/tts_service.py", "group": "Stimme" },
+    { "path": "backend/services/telegram_service.py", "group": "Stimme" }
+  ]
+}

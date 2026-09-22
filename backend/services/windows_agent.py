@@ -164,3 +164,93 @@ class WindowsAgentService:
         except Exception as exc:  # noqa: BLE001
             logger.warning("Browser konnte nicht geöffnet werden (%s): %s", url, exc)
             return False
+
+    # ------------------------------------------------------------------
+    # Echter PC-Modus (WebResearchAgent Feature 2) — steuert den ECHTEN
+    # Desktop mit seinen echten Login-Sessions, für Anti-Bot-Schutz oder
+    # Seiten, die im headless-Recherche-Browser (web_browser_service.py)
+    # nicht funktionieren. Kontrolliert echte Maus/Tastatur — darf laut
+    # Auftrag NUR nach expliziter Zustimmung im selben Turn aufgerufen
+    # werden ("nutze meinen echten Browser"), nie selbstinitiiert und nie
+    # als gespeicherter Zustand — siehe web_research_agent.py.research()
+    # für die einzige Stelle, die diese Freigabe auswertet.
+    # ------------------------------------------------------------------
+    def take_screenshot(self) -> bytes | None:
+        """Screenshot des gesamten (virtuellen, alle Monitore) Desktops als
+        PNG-Bytes. Auftrag nennt 'win32api/mss' — hier bewusst PIL.ImageGrab
+        (bereits Projekt-Abhängigkeit, siehe vision_service.py) statt eines
+        weiteren, redundanten Screenshot-Pakets nur für denselben Zweck."""
+        try:
+            import io
+
+            from PIL import ImageGrab
+
+            image = ImageGrab.grab(all_screens=True)
+            buf = io.BytesIO()
+            image.save(buf, format="PNG")
+            return buf.getvalue()
+        except Exception as exc:  # noqa: BLE001 — Regel 4: z.B. keine Anzeige verfügbar
+            logger.warning("Screenshot des echten Desktops fehlgeschlagen: %s", exc)
+            return None
+
+    def mouse_click(self, x: int, y: int) -> bool:
+        try:
+            import pyautogui
+
+            pyautogui.click(x, y)
+            return True
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("Echter Mausklick auf (%s, %s) fehlgeschlagen: %s", x, y, exc)
+            return False
+
+    def keyboard_type(self, text: str) -> bool:
+        """Tippt echten Text in das aktuell fokussierte Fenster. Bewusst
+        NICHT über `pyautogui.typewrite()` (das simuliert einzelne
+        Tastendrücke über eine feste Tastatur-Zuordnung und behandelt
+        Umlaute/Unicode unzuverlässig — real relevant, Trinity ist
+        deutschsprachig) — stattdessen über die Zwischenablage + Strg+V
+        (`pyperclip` ist bereits Projekt-Abhängigkeit, siehe
+        get_clipboard/set_clipboard oben), das funktioniert für jeden
+        Unicode-Text zuverlässig. Nebenwirkung, dokumentiert in STATUS.md
+        'Bekannte Grenzen': überschreibt kurz die echte Zwischenablage des
+        Nutzers, kein automatisches Wiederherstellen."""
+        if not text:
+            return False
+        try:
+            import pyautogui
+            import pyperclip
+
+            pyperclip.copy(text)
+            pyautogui.hotkey("ctrl", "v")
+            return True
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("Echte Texteingabe fehlgeschlagen: %s", exc)
+            return False
+
+    def press_keys(self, *keys: str) -> bool:
+        """Simuliert eine Tastenkombination (z.B. `press_keys('ctrl','l')`
+        oder ein einzelnes `press_keys('enter')`) im echten PC-Modus. Reine
+        Steuertasten — die Unicode-Einschränkung aus keyboard_type()s
+        Docstring gilt hier nicht, deshalb bewusst eine eigene, einfachere
+        Methode statt beides in eine zu quetschen."""
+        if not keys:
+            return False
+        try:
+            import pyautogui
+
+            pyautogui.hotkey(*keys)
+            return True
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("Tastenkombination %s fehlgeschlagen: %s", keys, exc)
+            return False
+
+    def focus_browser(self) -> bool:
+        """Bringt einen bereits laufenden echten Browser in den Vordergrund
+        — probiert gängige Browser-Fenstertitel-Fragmente der Reihe nach
+        (dieselbe switch_to_window()-Logik wie überall sonst, keine zweite
+        Fenster-Erkennung). True beim ersten Treffer, False wenn keiner der
+        gängigen Browser gerade ein sichtbares Fenster hat."""
+        for needle in ("Chrome", "Brave", "Edge", "Firefox"):
+            if self.switch_to_window(needle):
+                return True
+        return False

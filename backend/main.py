@@ -16,9 +16,11 @@ import queue
 import threading
 import time
 import uuid
+from datetime import datetime, timezone
 
 from backend.agents.orchestrator import Orchestrator, classify_intent, classify_task_type
 from backend.agents.self_dev_orchestrator import SelfDevOrchestrator
+from backend.agents.web_research_agent import WebResearchAgent
 from backend.services import self_optimize, token_log
 from backend.services.budget_guard import BudgetGuard
 from backend.services.builder_service import BuilderService
@@ -39,6 +41,7 @@ from backend.services.logger import setup_logging
 from backend.services.memory_service import MemoryService
 from backend.services.model_router import ModelRouter, interactive_turn
 from backend.services.proactive_agent import ProactiveAgent
+from backend.services.project_map_service import get_project_map
 from backend.services.self_test_service import SelfTestService
 from backend.services.stt_service import STTService, list_input_devices, probe_input_device
 from backend.services.telegram_service import TelegramService
@@ -104,6 +107,34 @@ VOICE_STYLE_INSTRUCTION = (
 )
 
 
+def _relative_time_de(value: str | float | None) -> str:
+    """Kurze deutsche Relativ-Zeit ("vor 2 Min"/"vor 1 Std"/"gestern") für die
+    "Relevant Now"-Karten im Dashboard (Core-Ansicht). Nimmt ISO-Zeitstempel
+    (aus interactions.json/optimize_queue.json) oder Unix-Timestamps (Datei-
+    mtime, z.B. Vault-Dateien) entgegen. Kein Crash bei kaputtem/fehlendem
+    Wert (Regel 4) — dann einfach ein leerer String, das Frontend blendet die
+    Zeit dann aus statt "vor None Min" anzuzeigen."""
+    if not value:
+        return ""
+    try:
+        dt = datetime.fromisoformat(value) if isinstance(value, str) else datetime.fromtimestamp(value, tz=timezone.utc)
+    except (ValueError, OSError, OverflowError):
+        return ""
+    if dt.tzinfo is None:
+        dt = dt.replace(tzinfo=timezone.utc)
+    seconds = (datetime.now(timezone.utc) - dt).total_seconds()
+    if seconds < 60:
+        return "gerade eben"
+    minutes = int(seconds // 60)
+    if minutes < 60:
+        return f"vor {minutes} Min"
+    hours = int(minutes // 60)
+    if hours < 24:
+        return f"vor {hours} Std"
+    days = int(hours // 24)
+    return "gestern" if days == 1 else f"vor {days} Tagen"
+
+
 class TrinityCore:
     def __init__(self, settings: dict):
         self.settings = settings
@@ -143,14 +174,26 @@ class TrinityCore:
         # etablierte Präzedenzfall TTSService/GameModeService: Services mit
         # eigenem, andersartigem Ollama-Aufruf UND eigenem VRAM-Lebenszyklus
         # dürfen lokal direkt sprechen, siehe vision_service.py Moduldoc).
-        self.vision = VisionService(settings, self.local)
+        # stt_service=self.stt: WebResearchAgent Feature 3 (transcribe_audio())
+        # reicht extrahiertes Video-Audio an STTService.transcribe() weiter,
+        # statt eine zweite Whisper-Instanz zu bauen (Regel 2).
+        self.vision = VisionService(settings, self.local, stt_service=self.stt)
         # Langzeit-Ziel "Bild-Generierung" — gleicher Lebenszyklus-
         # Präzedenzfall wie VisionService (eigener, lokaler Modell-Aufruf,
         # kein ModelRouter — siehe image_gen_service.py Moduldoc).
         self.image_gen = ImageGenService(settings, self.local)
+        # WebResearchAgent — eigenständige Web-/PC-Recherche (neu). Nutzt
+        # VisionService (Screenshots auswerten), MemoryService (Vault-
+        # Schreiben), WindowsAgentService (echter PC-Modus) und ModelRouter
+        # (Zusammenfassung) — alles bereits vorhandene, geteilte Services,
+        # kein eigener Ollama-/Vault-/PC-Zugriff in dieser Klasse selbst.
+        self.web_research_agent = WebResearchAgent(
+            settings, vision_service=self.vision, memory_service=self.memory,
+            windows_agent=self.windows_agent, model_router=self.router,
+        )
         self.orchestrator = Orchestrator(
             self.router, self.memory, self.windows_agent, self.control_service,
-            self.vision, self.image_gen,
+            self.vision, self.image_gen, self.web_research_agent,
         )
         self.proactive_agent = ProactiveAgent(settings, self.budget_guard, memory_service=self.memory)
 
@@ -855,6 +898,7 @@ class TrinityCore:
             "email": self.orchestrator.handle_email,
             "briefing": self.orchestrator.handle_briefing,
             "stage": self.orchestrator.handle_stage,
+            "research": self.orchestrator.handle_research,
         }.get(intent)
         if handler is None:
             text_reply = "Das habe ich nicht verstanden."
@@ -1312,6 +1356,14 @@ class TrinityCore:
             await self._send_snapshot(ws)
             # Beta 2.1: beim allerersten HUD-Start die Begrüßung samt Übersicht.
             await self._send_onboarding(ws)
+            # Dashboard-Redesign (2026-09-22): Core-Ansicht braucht Sternensystem
+            # + "Relevant Now" sofort beim Verbinden, nicht erst nach der ersten
+            # Nachricht — sonst steht das HUD kurz leer da.
+            await self._send_dashboard_data(ws)
+        elif msg_type == "get_dashboard_data":
+            # Manuelles Neuladen (z.B. Rückkehr aus dem Build-Modus in Core) —
+            # gleiche Daten wie beim initialen hud_ready-Snapshot.
+            await self._send_dashboard_data(ws)
         elif msg_type == "calibrate_mic":
             threading.Thread(target=self._calibrate_microphone, daemon=True).start()
         elif msg_type == "get_setup_info":
@@ -1402,6 +1454,122 @@ class TrinityCore:
         self.say_when_idle(user_messages.ONBOARDING_GREETING)
         if not update_settings({"onboarding": {"completed": True}}):
             logger.warning("onboarding.completed konnte nicht gespeichert werden — Begrüßung erscheint beim nächsten Start erneut")
+
+    async def _send_dashboard_data(self, ws) -> None:
+        """Dashboard-Redesign (2026-09-22): Core-Ansicht des HUD (Sternensystem
+        + "Relevant Now"-Panel). Baut project_map (echte Dateien, Gehirn/Hand/
+        Stimme-Zuordnung aus config/dashboard_groups.json) und relevant_now
+        (vier Karten aus echten, bereits vorhandenen Datenquellen) synchron —
+        alles reines, schnelles Datei-I/O, kein eigener Thread nötig. Jeder
+        Teil einzeln abgesichert (Regel 4): ein kaputter Teil liefert nur eine
+        leere Liste/Karte statt den ganzen Aufbau zu verhindern."""
+        try:
+            project_map = get_project_map()
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("Projekt-Struktur (Sternensystem) konnte nicht gebaut werden: %s", exc)
+            project_map = {"hubs": {}, "files": []}
+        try:
+            relevant_now = self._build_relevant_now()
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("'Relevant Now'-Karten konnten nicht gebaut werden: %s", exc)
+            relevant_now = []
+        try:
+            await ws.send(json.dumps({
+                "type": "dashboard_data",
+                "project_map": project_map,
+                "relevant_now": relevant_now,
+            }))
+        except Exception as exc:  # noqa: BLE001 — Client weg, nichts zu tun
+            logger.debug("Dashboard-Daten an Client fehlgeschlagen: %s", exc)
+
+    def _build_relevant_now(self) -> list[dict]:
+        """Vier Karten (Models/Vault/Self-Dev/Memory), jede aus einer bereits
+        bestehenden, echten Datenquelle — keine neue Persistenz nötig. Eine
+        Quelle ohne Daten (frischer Vault, keine offenen Vorschläge, ...)
+        liefert einfach keine Karte für diese Kategorie statt einer
+        erfundenen."""
+        cards: list[dict] = []
+
+        # Models — letzte ECHTE Interaktion (self.last_source wäre nur der
+        # allerletzte Aufruf, get_recent_interactions() liefert zusätzlich
+        # den intent für die Beschreibung und einen echten Zeitstempel).
+        interactions = self_optimize.get_recent_interactions(1)
+        if interactions:
+            last = interactions[0]
+            source = last.get("source") or self.last_source or "lokal"
+            intent = last.get("intent", "chat")
+            cards.append({
+                "tag": "Models",
+                "time": _relative_time_de(last.get("timestamp")),
+                "title": source,
+                "desc": f"Aktives Modell für den letzten {intent}-Task.",
+            })
+
+        # Vault — neueste Recherche-Notiz (WebResearchAgent Feature 4), sonst
+        # einfach der Verbindungsstatus.
+        vault_path = self.memory.vault_path
+        if vault_path is not None and vault_path.exists():
+            research_dir = vault_path / "research"
+            newest = None
+            if research_dir.is_dir():
+                try:
+                    newest = max(research_dir.glob("*.md"), key=lambda p: p.stat().st_mtime, default=None)
+                except OSError:
+                    newest = None
+            if newest is not None:
+                cards.append({
+                    "tag": "Vault",
+                    "time": _relative_time_de(newest.stat().st_mtime),
+                    "title": "Neue Recherche-Notiz",
+                    "desc": f"{newest.stem} im Vault gespeichert.",
+                })
+            else:
+                cards.append({
+                    "tag": "Vault",
+                    "time": "",
+                    "title": "Vault verbunden",
+                    "desc": str(vault_path),
+                })
+
+        # Self-Dev — neuester Vorschlag/Deploy aus der Warteschlange
+        # (Zieldatei 10.2.7 Dashboard-Alerts-Feed).
+        alerts = self_optimize.get_recent_alerts(1)
+        if alerts:
+            alert = alerts[0]
+            status = alert.get("status", "proposed")
+            status_label = {
+                "proposed": "Vorschlag wartet",
+                "deployed": "Vorschlag umgesetzt",
+                "rejected": "Vorschlag abgelehnt",
+                "rolled_back": "Vorschlag zurückgerollt",
+            }.get(status, "Vorschlag")
+            cards.append({
+                "tag": "Self-Dev",
+                "time": _relative_time_de(alert.get("timestamp")),
+                "title": status_label,
+                "desc": alert.get("suggestion", ""),
+            })
+
+        # Memory — letzter Fakt aus trinity-fakten.md (append_fact()/
+        # maybe_extract_fact() hängen jeweils eine "- ..."-Zeile an).
+        facts_text = self.memory.facts()
+        last_fact = ""
+        for line in reversed(facts_text.splitlines()):
+            stripped = line.strip()
+            if stripped.startswith("- "):
+                last_fact = stripped[2:].strip()
+                break
+        if last_fact:
+            facts_path = (vault_path / self.memory.facts_file) if vault_path else None
+            mtime = facts_path.stat().st_mtime if facts_path and facts_path.exists() else None
+            cards.append({
+                "tag": "Memory",
+                "time": _relative_time_de(mtime),
+                "title": "Fakt gemerkt",
+                "desc": last_fact,
+            })
+
+        return cards
 
     async def _send_setup_info(self, ws) -> None:
         """Antwort für den Setup-Wizard: Mikrofone (echte Geräte aus

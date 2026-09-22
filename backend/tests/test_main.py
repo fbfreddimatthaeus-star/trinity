@@ -1224,14 +1224,36 @@ def test_hud_ready_replays_active_notices_to_that_client_only():
     ws = ws_message(core, {"type": "hud_ready"})
 
     delivered = [json.loads(call.args[0]) for call in ws.send.call_args_list]
-    assert [m["code"] for m in delivered] == ["ollama_down"]
+    notices = [m for m in delivered if m["type"] == "system_notice"]
+    assert [m["code"] for m in notices] == ["ollama_down"]
     core.broadcast.assert_not_called()  # nur an diesen einen Client, nicht an alle
 
 
-def test_hud_ready_without_active_notices_sends_nothing():
+def test_hud_ready_without_active_notices_sends_no_notice():
+    # Dashboard-Redesign (2026-09-22): hud_ready schickt jetzt IMMER auch
+    # dashboard_data (Sternensystem + "Relevant Now") — nur die Notice-
+    # Wiederholung bleibt an aktive Meldungen gebunden.
     core = make_spy_core()
     ws = ws_message(core, {"type": "hud_ready"})
-    ws.send.assert_not_called()
+    delivered = [json.loads(call.args[0]) for call in ws.send.call_args_list]
+    assert [m for m in delivered if m["type"] == "system_notice"] == []
+
+
+def test_hud_ready_sends_dashboard_data_with_project_map_and_relevant_now():
+    core = make_spy_core()
+    ws = ws_message(core, {"type": "hud_ready"})
+    delivered = [json.loads(call.args[0]) for call in ws.send.call_args_list]
+    dashboard_msgs = [m for m in delivered if m["type"] == "dashboard_data"]
+    assert len(dashboard_msgs) == 1
+    assert set(dashboard_msgs[0]["project_map"]["hubs"]) == {"Gehirn", "Hand", "Stimme"}
+    assert isinstance(dashboard_msgs[0]["relevant_now"], list)
+
+
+def test_get_dashboard_data_message_sends_dashboard_data():
+    core = make_spy_core()
+    ws = ws_message(core, {"type": "get_dashboard_data"})
+    delivered = [json.loads(call.args[0]) for call in ws.send.call_args_list]
+    assert [m["type"] for m in delivered] == ["dashboard_data"]
 
 
 def test_get_setup_info_returns_microphones_and_xtts_availability(monkeypatch):

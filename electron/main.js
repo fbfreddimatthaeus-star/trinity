@@ -9,14 +9,22 @@ let mainWindow = null;
 let tray = null;
 
 // Zieldatei Block 8.1.1: kein zweites BrowserWindow mehr für den Builder —
-// derselbe Fenster-Rahmen wechselt nur die Größe (Chat ist kompakt, der
-// Node-Graph braucht mehr Platz), siehe resize-for-builder/-chat weiter
-// unten. Windows animiert setSize() nicht nativ (das dritte Argument ist
-// laut Electron-Doku nur auf macOS wirksam) — der "kollabiert/entfaltet
-// sich"-Effekt (8.1.3) kommt stattdessen aus der CSS-Transition in
-// index.html/builder-view.js, die Fenstergröße selbst springt hier.
-const CHAT_SIZE = { width: 420, height: 620 };
-const BUILDER_SIZE = { width: 1200, height: 760 };
+// derselbe Fenster-Rahmen wechselt nur die Größe. Windows animiert setSize()
+// nicht nativ (das dritte Argument ist laut Electron-Doku nur auf macOS
+// wirksam) — der "kollabiert/entfaltet sich"-Effekt (8.1.3) kommt
+// stattdessen aus der CSS-Transition in index.html/builder-view.js, die
+// Fenstergröße selbst springt hier.
+//
+// Dashboard-Redesign (2026-09-22, Nutzerentscheidung): Core ist jetzt die
+// neue Standardgröße — der alte kompakte 420×620-Chat-Modus (aus CLAUDE.md
+// "immer präsent, nie im Weg") ist mit dem Sternensystem-Layout nicht mehr
+// vereinbar. CHAT_SIZE und BUILDER_SIZE sind deshalb bewusst identisch:
+// beide Modi teilen sich jetzt dasselbe große Fenster, resize-for-builder/
+// -chat bleiben als IPC-Round-Trip bestehen (Builder-Öffnen/Schließen löst
+// weiterhin denselben Pfad aus), springen aber effektiv nicht mehr in der
+// Größe.
+const CHAT_SIZE = { width: 1440, height: 900 };
+const BUILDER_SIZE = { width: 1440, height: 900 };
 
 // Beta-Vorbereitung 1.2: Lesen (und für den Setup-Wizard Schreiben) von
 // settings.json steckt in settings-io.js — gleiches Verhalten wie zuvor

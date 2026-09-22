@@ -98,6 +98,21 @@ chromadb>=1.0
 sentence-transformers>=3.0,<4.0
 watchdog>=6.0
 
+# WebResearchAgent (web_browser_service.py/web_research_agent.py) — playwright
+# war bereits vorhanden (WindowsAgentService.open_browser(), s.o.), hier neu
+# im headless-Modus für Trinitys eigenständige Web-Recherche.
+# opencv-python: Video-Frame-Extraktion (vision_service.py analyze_video_frames()).
+# pyautogui: echter Maus-/Tastatur-Modus (windows_agent.py, NUR nach expliziter
+# Nutzer-Freigabe im selben Turn, siehe dortige Docstrings) — bewusst NICHT für
+# Screenshots (die laufen über das bereits vorhandene PIL.ImageGrab, kein
+# zusätzliches "mss"-Paket nur für denselben Zweck).
+# ffmpeg (Audiotrack-Extraktion, transcribe_audio()) ist NICHT über pip
+# installierbar — externe Abhängigkeit, muss auf PATH liegen (auf dieser
+# Maschine bereits vorhanden, siehe Stimm-Klonen-Kommentar oben:
+# `winget install Gyan.FFmpeg.Shared`).
+opencv-python>=4.9.0
+pyautogui>=0.9.54
+
 # Telegram — bewusst kein "python-telegram-bot"-Paket: TelegramService
 # sendet UND empfängt (Long-Poll, siehe start_polling()), aber ein
 # einfacher requests-basierter Thread reicht dafür aus — die schwere

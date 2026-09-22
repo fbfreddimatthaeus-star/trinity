@@ -160,22 +160,33 @@ describe("Begrüßung — statische Prüfung der Verdrahtung", () => {
 });
 
 describe("Mikrofon kalibrieren — Knopf im HUD", () => {
-  it("der Knopf existiert dauerhaft im HUD, neben dem Builder-Link", () => {
-    const links = htmlSrc.match(/<div id="hud-links">([\s\S]*?)<\/div>/);
-    assert.ok(links, "#hud-links fehlt");
-    assert.match(links[1], /id="builder-link"/);
-    assert.match(links[1], /id="calibrate-btn"[^>]*>MIKROFON KALIBRIEREN</);
+  // Dashboard-Redesign (2026-09-22): der Knopf lebt jetzt in der
+  // persistenten .top-bar statt im alten, absolut positionierten
+  // #hud-links-Container — genau wie der Builder-Link (jetzt der
+  // "Build"-Mode-Tab, gleiche ID #builder-link) bleibt er in BEIDEN
+  // Modi sichtbar/klickbar (siehe .top-bar-Kommentar in index.html),
+  // statt im Builder-Modus zu verschwinden.
+  it("der Knopf existiert dauerhaft in der Top-Bar, neben dem Builder-Link", () => {
+    const topBarStart = htmlSrc.indexOf('<div class="top-bar">');
+    const contentAreaStart = htmlSrc.indexOf('<div class="content-area">');
+    assert.ok(topBarStart > 0, ".top-bar fehlt");
+    assert.ok(contentAreaStart > topBarStart, ".content-area sollte nach der Top-Bar folgen");
+    const barHtml = htmlSrc.slice(topBarStart, contentAreaStart);
+    assert.match(barHtml, /id="builder-link"/);
+    assert.match(barHtml, /id="calibrate-btn"[^>]*>MIKROFON KALIBRIEREN</);
   });
 
-  it("beide Knöpfe verschwinden im Builder-Modus gemeinsam (eigene Titelleiste dort)", () => {
-    assert.match(htmlSrc, /#panel\.builder-active #hud-links\s*\{\s*display:\s*none/);
+  it("beide Knöpfe bleiben im Builder-Modus sichtbar (persistente Top-Bar, kein Verschwinden mehr)", () => {
+    assert.match(htmlSrc, /\.top-bar\s*\{[^}]*position:\s*relative;\s*z-index:\s*3/);
+    assert.ok(
+      !/#panel\.builder-active #hud-links/.test(htmlSrc),
+      "die alte hud-links-Ausblendregel sollte entfernt sein, die Top-Bar bleibt jetzt immer sichtbar"
+    );
   });
 
-  it("Builder-Link und Kalibrier-Knopf überlappen nicht: nur der Container ist absolut positioniert", () => {
-    const builderRule = htmlSrc.match(/#builder-link,\s*#calibrate-btn\s*\{([^}]*)\}/);
-    assert.ok(builderRule, "gemeinsame Regel fehlt");
-    assert.ok(!/position\s*:\s*absolute/.test(builderRule[1]));
-    assert.match(htmlSrc, /#hud-links\s*\{[^}]*position:\s*absolute/);
+  it("Builder-Link und Kalibrier-Knopf überlappen nicht: beide sind normale Flex-Kinder der Top-Bar, nicht absolut positioniert", () => {
+    assert.ok(!/#hud-links/.test(htmlSrc), "#hud-links sollte nicht mehr existieren (siehe .top-bar)");
+    assert.match(htmlSrc, /\.top-bar-left,\s*\.top-bar-right\s*\{[^}]*display:\s*flex/);
   });
 
   it("ein Klick sendet calibrate_mic ans Backend und sperrt den Knopf gegen Doppelklicks", () => {
