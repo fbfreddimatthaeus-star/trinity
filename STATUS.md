@@ -1277,3 +1277,31 @@ Reihenfolge real gelaufen: 1 → 2 → 3 → 4 → 5 → 6 → 7 → 8 → 9 →
 **Keine neuen Bugs gefunden.** Alle 10 Fälle liefen beim ersten Versuch durch — erwartbar für Fälle 1–9 (bereits mehrfach real getestet während der Beta-Vorbereitung), aber auch eine unabhängige Bestätigung, dass die heutigen RAG-Fixes (Embedding-Modell-Wechsel, Datei-Header) wirklich sitzen.
 
 **Nicht committet während des Laufs:** zwei Screenshot-Dateien (`Screenshot 2026-09-22 184255.png`, `184323.png`) landeten im Projekt-Root (vermutlich versehentlich dorthin gespeichert) — nicht Teil des Commits, dem Nutzer zur eigenen Aufräumung überlassen.
+
+## Stand nach Beta-Abschluss (2026-09-22)
+
+### Was fertig ist
+
+Laut `TRINITY_Zieldatei.md` waren Blöcke 1–5 und Phasen 7–11 bereits vor dem heutigen Tag abgeschlossen (Stand 2026-09-20 dort). Heute dazugekommen, real gebaut, getestet und committet (`a4b61f4`):
+
+- **Codebase-RAG** ("Trinity kennt sich selbst") + **kontinuierliches Lernen** aus echten Coding-Interaktionen — beide Features, inkl. zweier live gefundener und gefixter Bugs (Embedding-Modell zu englisch-zentriert, Dateiname fehlte im Embedding).
+- Die komplette **Beta-Vorbereitung** (Installer, Setup-Wizard, verständliche Fehler, Supervisor, RAM-Schutz — aus früheren Sessions) ist jetzt zusätzlich **real durchgeklickt bestätigt**: alle 10 Fälle aus `BETA_TESTPLAN.md` (inkl. dem neuen Fall 10 für RAG) liefen beim Nutzer selbst durch, ✔ über die ganze Linie, keine neuen Bugs.
+- Backend-Testsuite: **947/947**.
+
+Offen laut Zieldatei (unverändert seit 2026-09-20, heute nicht angefasst): Claude-API-Key bleibt bewusst Platzhalter (Nutzer-Entscheidung), WebAuthn-Fingerabdruck vom echten Handy weiterhin ungeklärt, `tailscale up`-Login noch nicht gemacht, `npm audit` (2 High-Schwachstellen) inhaltlich noch nicht geprüft.
+
+### Nächster Schritt laut Zieldatei
+
+Die Zieldatei selbst schreibt hier bewusst **keinen festen nächsten Schritt** vor — das ist ihr eigenes Prinzip: *„Diese Ziele haben kein Datum. Trinity erkennt selbst wann sie bereit ist und schlägt den Start vor."* Es gibt keine Prioritätsreihenfolge innerhalb der Langzeit-Ziele-Liste, kein Claude-Code-Auftrag ohne explizite Anweisung des Nutzers.
+
+Die einzigen konkret **offenen, nutzergebundenen** Punkte (kein Langzeit-Ziel, sondern Kleinarbeit, die nur der Nutzer selbst erledigen kann): `tailscale up` einmalig im Browser bestätigen, und die Entscheidung ob der Claude-Key weiterhin Platzhalter bleibt.
+
+### Drei Dinge, die Trinity selbst vorschlagen könnte, wenn sie bereit ist
+
+Reine Einschätzung, keine Festlegung — aus der Langzeit-Ziele-Liste der Zieldatei, ausgewählt nach dem, was nach dem heutigen Tag am nächstliegendsten wäre:
+
+1. **Jev-Prinzip weiterführen** (Type-Safe interne Entscheidungen) — Schritt 1 (`StageCommand`) läuft schon; die neuen RAG-Scores (`{file, score, source}`) und Lernzyklus-Ergebnisse (`{new_examples, total_interactions}`) sind bereits strukturierte Pydantic-taugliche Daten — ein natürlicher nächster, kleiner Schritt statt eines Sprungs.
+2. **Trinity Router / Fugu-Stil Routing** — jetzt, wo Trinity sowohl ihren eigenen Code als auch echte vergangene Interaktionen durchsuchbar hat, hat sie zum ersten Mal die Rohdaten, aus denen ein gelerntes (statt handcodiertes) Routing überhaupt lernen könnte.
+3. **Goal Engine** — das Lern-Feature von heute (`codebase_learner.py`) ist im Kern schon eine kleine Version von "Trinity merkt sich, was über Zeit passiert" — die logische Grundlage, bevor ein Langzeit-Ziel über Wochen/Monate verfolgt werden könnte.
+
+Bild-Generierung, Trinity Distributed, TrinityOS Shell, Hand/Eye-Tracking und Trinity Portable stehen weiterhin unverändert auf der Liste — technisch nicht näher an einer Umsetzung als am 2026-09-20, nur heute nicht die naheliegendste Fortsetzung des Tagesthemas.
