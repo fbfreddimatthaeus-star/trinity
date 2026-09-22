@@ -1,0 +1,362 @@
+"""
+Tests für CodebaseRAG (Phase 11 Feature 1, "Trinity kennt sich selbst").
+
+Die Such-/Indexierungs-Tests laufen gegen ECHTES chromadb + sentence-
+transformers (beide real installiert, siehe requirements.txt) statt gegen
+Mocks — ein Mock würde genau den Pfad nie zeigen, der bei einer kaputten
+Chroma-Query oder einem falsch konfigurierten Embedding-Modell bricht. Der
+"Paket fehlt"-Fallback (Regel 4/10) wird über sys.modules simuliert (siehe
+test_missing_*), ohne echt etwas zu deinstallieren.
+"""
+from __future__ import annotations
+
+import json
+import sys
+import time
+
+import pytest
+
+from backend.services.codebase_rag import PROJECT_ROOT, CodebaseRAG
+
+
+def make_settings(tmp_path, **rag_overrides):
+    rag = {
+        "enabled": True,
+        "codebase_path": str(tmp_path / "code"),
+        "index_path": str(tmp_path / "rag_index"),
+        # Tests pinnen bewusst das kleine, bereits lokal gecachte Modell (schnell) —
+        # der echte Default ist seit 2026-09-22 "paraphrase-multilingual-MiniLM-L12-v2"
+        # (siehe CodebaseRAG.__init__-Kommentar), hier nicht relevant für die getestete Logik.
+        "embedding_model": "all-MiniLM-L6-v2",
+        "chunk_lines": 40,
+        "chunk_overlap_lines": 10,
+        "top_k": 5,
+        "relevance_threshold": 0.5,
+        "watch_enabled": True,
+    }
+    rag.update(rag_overrides)
+    return {"rag": rag, "memory": {"vault_path": ""}}
+
+
+# ----------------------------------------------------------------------
+# enabled=False / fehlende Abhängigkeiten — nie ein Absturz (Regel 4/10)
+# ----------------------------------------------------------------------
+def test_disabled_never_touches_dependencies(tmp_path, monkeypatch):
+    settings = make_settings(tmp_path, enabled=False)
+    rag = CodebaseRAG(settings)
+
+    def _boom():
+        raise AssertionError("_ensure_deps() darf bei enabled=False nie aufgerufen werden")
+
+    monkeypatch.setattr(rag, "_ensure_deps", _boom)
+    assert rag.index_codebase() == {"indexed": False, "chunks": 0, "files": 0}
+    assert rag.get_relevant_context("irgendwas") == []
+    assert rag.get_context_for_prompt("irgendwas") is None
+    assert rag.add_interaction_chunks([{"id": "x", "text": "y", "date": ""}]) == 0
+    assert rag.watch_and_reindex() is False
+
+
+def test_missing_chromadb_falls_back_gracefully(tmp_path, monkeypatch):
+    (tmp_path / "code").mkdir()
+    (tmp_path / "code" / "a.py").write_text("print(1)\n", encoding="utf-8")
+    monkeypatch.setitem(sys.modules, "chromadb", None)  # "import chromadb" -> ImportError
+    rag = CodebaseRAG(make_settings(tmp_path))
+    result = rag.index_codebase()
+    assert result == {"indexed": False, "chunks": 0, "files": 0}
+    assert rag.last_error == "deps_missing"
+
+
+def test_missing_codebase_path_returns_not_indexed(tmp_path):
+    rag = CodebaseRAG(make_settings(tmp_path))  # tmp_path/code existiert absichtlich nicht
+    assert rag.index_codebase() == {"indexed": False, "chunks": 0, "files": 0}
+
+
+# ----------------------------------------------------------------------
+# Pfad-Auflösung (Regel 5/8: settings.json-gesteuert, Index außerhalb Git)
+# ----------------------------------------------------------------------
+def test_resolve_index_path_prefers_explicit_setting(tmp_path):
+    settings = {"rag": {"index_path": str(tmp_path / "explicit")}, "memory": {"vault_path": str(tmp_path / "vault")}}
+    assert CodebaseRAG(settings).index_path == tmp_path / "explicit"
+
+
+def test_resolve_index_path_falls_back_to_vault(tmp_path):
+    settings = {"rag": {}, "memory": {"vault_path": str(tmp_path / "vault")}}
+    assert CodebaseRAG(settings).index_path == tmp_path / "vault" / "rag_index"
+
+
+def test_resolve_index_path_falls_back_to_project_without_vault():
+    settings = {"rag": {}, "memory": {}}
+    assert CodebaseRAG(settings).index_path == PROJECT_ROOT / "memory" / "rag_index"
+
+
+# ----------------------------------------------------------------------
+# Chunking (Auftrag: "40 Zeilen pro Chunk, 10 Zeilen Overlap") — reine Logik,
+# keine Abhängigkeiten nötig.
+# ----------------------------------------------------------------------
+def test_chunk_file_respects_lines_and_overlap(tmp_path):
+    rag = CodebaseRAG(make_settings(tmp_path))
+    path = tmp_path / "sample.py"
+    path.write_text("\n".join(f"line {i}" for i in range(1, 101)), encoding="utf-8")  # 100 Zeilen
+    chunks = rag._chunk_file(path)
+    # step = 40 - 10 = 30 -> Startzeilen 1, 31, 61 (der dritte Chunk reicht
+    # schon bis zum Dateiende (Zeile 100), ein vierter wäre leer/nötig).
+    assert [c["start"] for c in chunks] == [1, 31, 61]
+    assert [c["end"] for c in chunks] == [40, 70, 100]
+    assert chunks[0]["text"].splitlines()[0] == "line 1"
+    assert chunks[-1]["text"].splitlines()[-1] == "line 100"
+
+
+def test_chunk_file_short_file_is_a_single_chunk(tmp_path):
+    rag = CodebaseRAG(make_settings(tmp_path))
+    path = tmp_path / "short.py"
+    path.write_text("a\nb\nc\n", encoding="utf-8")
+    chunks = rag._chunk_file(path)
+    assert len(chunks) == 1
+    assert chunks[0]["start"] == 1 and chunks[0]["end"] == 3
+
+
+def test_chunk_file_missing_file_returns_empty_list(tmp_path):
+    rag = CodebaseRAG(make_settings(tmp_path))
+    assert rag._chunk_file(tmp_path / "nope.py") == []
+
+
+def test_discover_files_skips_ignored_dirs_and_wrong_extensions(tmp_path):
+    root = tmp_path / "code"
+    (root / "backend").mkdir(parents=True)
+    (root / "backend" / "a.py").write_text("x", encoding="utf-8")
+    (root / "backend" / "readme.md").write_text("x", encoding="utf-8")
+    (root / "node_modules").mkdir()
+    (root / "node_modules" / "ignored.js").write_text("x", encoding="utf-8")
+    (root / "__pycache__").mkdir()
+    (root / "__pycache__" / "ignored.py").write_text("x", encoding="utf-8")
+    (root / "electron").mkdir()
+    (root / "electron" / "main.js").write_text("x", encoding="utf-8")
+
+    rag = CodebaseRAG(make_settings(tmp_path))
+    rels = sorted(p.relative_to(root).as_posix() for p in rag._discover_files(root))
+    assert rels == ["backend/a.py", "electron/main.js"]
+
+
+def test_index_ready_false_before_any_indexing(tmp_path):
+    (tmp_path / "code").mkdir()
+    assert CodebaseRAG(make_settings(tmp_path)).index_ready() is False
+
+
+# ----------------------------------------------------------------------
+# Echtes Indexieren + Suche (chromadb + sentence-transformers real, siehe
+# Moduldoc). Ein Modul-Fixture teilt sich EIN Embedding-Modell über alle
+# Tests dieser Gruppe (Laden kostet ~2-5s) — Reihenfolge ist bewusst: erst
+# die reinen Lese-Tests, dann die, die den Index verändern.
+# ----------------------------------------------------------------------
+@pytest.fixture(scope="module")
+def indexed_rag(tmp_path_factory):
+    base = tmp_path_factory.mktemp("rag_e2e")
+    code_dir = base / "code"
+    services = code_dir / "backend" / "services"
+    services.mkdir(parents=True)
+    (services / "tts_service.py").write_text(
+        "class TTSService:\n"
+        '    """Spricht Text laut vor, nutzt XTTS v2 (Coqui) fuer die Sprachsynthese, Fallback pyttsx3."""\n'
+        "    def speak(self, text):\n"
+        "        pass\n",
+        encoding="utf-8",
+    )
+    (services / "model_router.py").write_text(
+        "class ModelRouter:\n"
+        '    """Routing zwischen Qwen, DeepSeek und Claude je nach task_type, siehe llm_routing."""\n'
+        "    def ask(self, system_prompt, messages, task_type):\n"
+        "        pass\n",
+        encoding="utf-8",
+    )
+    rag = CodebaseRAG(make_settings(base, relevance_threshold=0.3))
+    result = rag.index_codebase()
+    assert result["indexed"] is True, f"Indexierung fehlgeschlagen: {rag.last_error}"
+    return rag
+
+
+def test_index_codebase_reports_real_chunk_and_file_counts(indexed_rag):
+    assert indexed_rag.stats == {"chunks": 2, "files": 2}
+
+
+def test_reindexing_unchanged_codebase_does_not_duplicate_chunks(indexed_rag):
+    indexed_rag.index_codebase()
+    assert indexed_rag.stats["chunks"] == 2
+
+
+def test_get_relevant_context_finds_the_matching_file(indexed_rag):
+    chunks = indexed_rag.get_relevant_context("Wie funktioniert die Sprachausgabe (Text zu Sprache)?", k=2)
+    assert chunks
+    assert chunks[0]["file"] == "backend/services/tts_service.py"
+    assert chunks[0]["source"] == "code"
+    assert 0.0 < chunks[0]["score"] <= 1.0
+
+
+def test_get_context_for_prompt_includes_marker_and_closing_instruction(indexed_rag):
+    context = indexed_rag.get_context_for_prompt("Welche Modelle kennt das Routing (Qwen, DeepSeek, Claude)?")
+    assert context is not None
+    assert context.startswith("TRINITY CODEBASE CONTEXT:\n")
+    assert "model_router.py" in context
+    assert context.endswith("Nutze diesen Kontext wenn du über Trinity's Code sprichst.")
+
+
+def test_get_context_for_prompt_none_when_nothing_clears_the_threshold(indexed_rag, monkeypatch):
+    # Eine künstlich unerreichbar hohe Schwelle macht das Verhalten
+    # deterministisch, unabhängig davon wie das Embedding-Modell im Detail
+    # scort (Auftrag: "Nur einfügen wenn ... Query-Relevanz > 0.5 Score").
+    monkeypatch.setattr(indexed_rag, "relevance_threshold", 0.999)
+    assert indexed_rag.get_context_for_prompt("Wie viel wiegt ein Elefant?") is None
+
+
+def test_filename_is_part_of_the_embedding_but_not_of_the_stored_text(tmp_path):
+    """Regression für den 2026-09-22 Live-Fund: der Dateiname ist oft das
+    stärkste Signal (z.B. 'tts_service.py' für eine TTS-Frage) — ohne ihn in
+    die Embedding-Berechnung einzubeziehen, verlor die inhaltlich richtige
+    Datei real gegen mehrere thematisch falsche, aber sprachlich ähnliche
+    Dateien (Rang 10 von 40 trotz korrektem Inhalt). Drei strukturell
+    identische Dateien (gleiches Muster, nur das Fachwort unterscheidet sich)
+    reproduzieren genau diese Verwechslungsgefahr in klein."""
+    code_dir = tmp_path / "code" / "backend"
+    code_dir.mkdir(parents=True)
+    (code_dir / "tts_service.py").write_text(
+        'class Service:\n    """Kümmert sich um die Ausgabe von gesprochenem Text im System."""\n'
+        "    def run(self):\n        pass\n",
+        encoding="utf-8",
+    )
+    (code_dir / "config.py").write_text(
+        'class Service:\n    """Kümmert sich um das Laden und Speichern von Einstellungen im System."""\n'
+        "    def run(self):\n        pass\n",
+        encoding="utf-8",
+    )
+    (code_dir / "logger.py").write_text(
+        'class Service:\n    """Kümmert sich um das Schreiben von Meldungen im System."""\n'
+        "    def run(self):\n        pass\n",
+        encoding="utf-8",
+    )
+    # Bewusst das echte Produktions-Modell (nicht das in make_settings() aus
+    # Geschwindigkeitsgründen gepinnte kleine Standard-Testmodell) — der
+    # Live-Fund selbst trat nur mit diesem Modell auf, siehe Moduldoc oben.
+    rag = CodebaseRAG(make_settings(
+        tmp_path, relevance_threshold=0.0, embedding_model="paraphrase-multilingual-MiniLM-L12-v2",
+    ))
+    assert rag.index_codebase()["files"] == 3
+
+    hits = rag.get_relevant_context("Wie funktioniert der TTS-Service?", k=3)
+    assert hits[0]["file"] == "backend/tts_service.py"
+    # Der Dateiname-Header darf NUR die Embedding-Berechnung beeinflussen —
+    # der gespeicherte/an das Modell weitergereichte Text bleibt der rohe
+    # Chunk-Inhalt, ohne "Datei: ..."-Zeile (die setzt erst _format_chunk()
+    # später selbst, siehe get_context_for_prompt()).
+    assert not hits[0]["text"].startswith("Datei:")
+    assert hits[0]["text"].startswith('class Service:')
+
+
+def test_add_interaction_chunks_are_searchable_afterwards(indexed_rag):
+    added = indexed_rag.add_interaction_chunks([{
+        "id": "interaction::test1",
+        "text": "Q: Wie debugge ich Trinity?\nA: Schau ins Log unter logs/trinity.log.",
+        "date": "2026-09-22T10:00:00+00:00",
+    }])
+    assert added == 1
+    chunks = indexed_rag.get_relevant_context("Wie debugge ich Trinity?", k=5)
+    hit = next((c for c in chunks if c["source"] == "interaction"), None)
+    assert hit is not None
+    assert hit["file"] == "interaction"
+
+
+# ----------------------------------------------------------------------
+# Datei-Überwachung (watchdog, real — siehe watch_and_reindex()-Docstring:
+# "nur geänderte Dateien"). Eigene, kleine Codebase je Test (nicht das
+# Modul-Fixture oben), damit der Observer nicht mit anderen Tests kollidiert.
+# ----------------------------------------------------------------------
+def test_watch_and_reindex_picks_up_a_file_change(tmp_path):
+    code_dir = tmp_path / "code"
+    code_dir.mkdir()
+    target = code_dir / "watched.py"
+    target.write_text("print('v1')\n", encoding="utf-8")
+    rag = CodebaseRAG(make_settings(tmp_path))
+    assert rag.index_codebase()["indexed"] is True
+    assert rag.watch_and_reindex() is True
+    try:
+        target.write_text("print('v1')\ndef marker_added_by_the_test():\n    return 'v2'\n", encoding="utf-8")
+        deadline = time.monotonic() + 15
+        found = False
+        while time.monotonic() < deadline and not found:
+            chunks = rag.get_relevant_context("marker_added_by_the_test", k=1)
+            found = bool(chunks and "marker_added_by_the_test" in chunks[0]["text"])
+            if not found:
+                time.sleep(0.5)
+        assert found, "Datei-Änderung wurde nicht innerhalb von 15s neu indexiert"
+    finally:
+        rag.stop_watching()
+
+
+def test_watch_and_reindex_removes_a_deleted_file(tmp_path):
+    code_dir = tmp_path / "code"
+    code_dir.mkdir()
+    target = code_dir / "temp_file.py"
+    target.write_text("def temporary_marker_function():\n    return 42\n", encoding="utf-8")
+    rag = CodebaseRAG(make_settings(tmp_path))
+    assert rag.index_codebase()["chunks"] == 1
+    assert rag.watch_and_reindex() is True
+    try:
+        target.unlink()
+        deadline = time.monotonic() + 15
+        while time.monotonic() < deadline and rag.stats["chunks"] != 0:
+            time.sleep(0.5)
+        assert rag.stats["chunks"] == 0, "gelöschte Datei wurde nicht aus dem Index entfernt"
+    finally:
+        rag.stop_watching()
+
+
+def test_watch_and_reindex_returns_false_when_watchdog_is_missing(tmp_path, monkeypatch):
+    (tmp_path / "code").mkdir()
+    rag = CodebaseRAG(make_settings(tmp_path))
+    monkeypatch.setitem(sys.modules, "watchdog", None)
+    monkeypatch.setitem(sys.modules, "watchdog.events", None)
+    monkeypatch.setitem(sys.modules, "watchdog.observers", None)
+    assert rag.watch_and_reindex() is False
+
+
+def test_watch_and_reindex_disabled_via_settings_does_nothing(tmp_path):
+    (tmp_path / "code").mkdir()
+    rag = CodebaseRAG(make_settings(tmp_path, watch_enabled=False))
+    assert rag.watch_and_reindex() is False
+
+
+# ----------------------------------------------------------------------
+# Embedding-Modell-Wechsel (2026-09-22, real gefunden: ein alter Index aus
+# einem ANDEREN Embedding-Modell liefert keinen Fehler, sondern semantisch
+# bedeutungslose "Treffer" — muss automatisch erkannt und geleert werden.
+# Zwei kleine, unterschiedliche echte Modelle genügen hier (Geschwindigkeit),
+# es geht nur um die Erkennungs-/Heilungs-Logik, nicht um Retrieval-Qualität.
+# ----------------------------------------------------------------------
+def test_embedding_model_switch_clears_the_incompatible_index(tmp_path):
+    code_dir = tmp_path / "code"
+    code_dir.mkdir()
+    (code_dir / "a.py").write_text("def f():\n    return 1\n", encoding="utf-8")
+
+    first = CodebaseRAG(make_settings(tmp_path, embedding_model="all-MiniLM-L6-v2"))
+    assert first.index_codebase()["chunks"] == 1
+
+    second = CodebaseRAG(make_settings(tmp_path, embedding_model="paraphrase-multilingual-MiniLM-L12-v2"))
+    result = second.index_codebase()
+    # Der alte Eintrag wurde geleert, nicht einfach übernommen oder verdoppelt -
+    # nach der Neuindexierung steht wieder genau 1 Chunk (aus dem neuen Modell).
+    assert result == {"indexed": True, "chunks": 1, "files": 1}
+
+    meta = json.loads((tmp_path / "rag_index" / "rag_meta.json").read_text(encoding="utf-8"))
+    assert meta["embedding_model"] == "paraphrase-multilingual-MiniLM-L12-v2"
+
+
+def test_same_embedding_model_across_restarts_keeps_the_index(tmp_path):
+    code_dir = tmp_path / "code"
+    code_dir.mkdir()
+    (code_dir / "a.py").write_text("def f():\n    return 1\n", encoding="utf-8")
+
+    first = CodebaseRAG(make_settings(tmp_path))
+    first.index_codebase()
+    # Zweite Instanz, GLEICHES Modell (z.B. nach einem normalen Neustart) -
+    # darf die vorhandenen Chunks nicht grundlos wegwerfen.
+    second = CodebaseRAG(make_settings(tmp_path))
+    assert second._ensure_deps() is True
+    assert second.stats["chunks"] == 1

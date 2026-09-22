@@ -1,0 +1,293 @@
+"""Tests für self_optimize.py — Interaktions-Logging + Nightly-Analyse.
+Nutzt monkeypatch auf die Modul-Pfade, damit NIE die echten logs/
+interactions.json oder memory/optimize_queue.json des Nutzers berührt
+werden."""
+from __future__ import annotations
+
+from unittest.mock import MagicMock
+
+import pytest
+
+from backend.services import self_optimize
+
+
+@pytest.fixture(autouse=True)
+def isolated_paths(tmp_path, monkeypatch):
+    monkeypatch.setattr(self_optimize, "INTERACTIONS_PATH", tmp_path / "interactions.json")
+    monkeypatch.setattr(self_optimize, "OPTIMIZE_QUEUE_PATH", tmp_path / "optimize_queue.json")
+    monkeypatch.setattr(self_optimize, "OBSERVATION_MARKER_PATH", tmp_path / "observation.json")
+    yield
+
+
+def test_log_interaction_round_trip():
+    self_optimize.log_interaction("Hallo", "Hi!", intent="chat", source="ollama-qwen2.5:14b")
+    entries = self_optimize._read_interactions()
+    assert len(entries) == 1
+    assert entries[0]["user_text"] == "Hallo"
+    assert entries[0]["type"] == "interaction"
+
+
+def test_log_state_transition_is_excluded_from_last_interaction_time():
+    self_optimize.log_state_transition("listening")
+    assert self_optimize.get_last_interaction_time() is None  # nur echte Interaktionen zählen
+    self_optimize.log_interaction("Hi", "Hallo")
+    assert self_optimize.get_last_interaction_time() is not None
+
+
+# ----------------------------------------------------------------------
+# get_recent_interactions() — Zieldatei 10.1.4 GET /api/interactions
+# ----------------------------------------------------------------------
+def test_get_recent_interactions_empty_when_no_log():
+    assert self_optimize.get_recent_interactions() == []
+
+
+def test_get_recent_interactions_excludes_state_transitions():
+    self_optimize.log_state_transition("listening")
+    self_optimize.log_interaction("Hi", "Hallo")
+    self_optimize.log_state_transition("idle")
+    result = self_optimize.get_recent_interactions()
+    assert len(result) == 1
+    assert result[0]["user_text"] == "Hi"
+
+
+def test_get_recent_interactions_newest_first_and_respects_limit():
+    for i in range(5):
+        self_optimize.log_interaction(f"Frage {i}", f"Antwort {i}")
+    result = self_optimize.get_recent_interactions(limit=2)
+    assert len(result) == 2
+    assert result[0]["user_text"] == "Frage 4"  # neueste zuerst
+    assert result[1]["user_text"] == "Frage 3"
+
+
+# ----------------------------------------------------------------------
+# get_recent_alerts() — Zieldatei 10.2.7 Dashboard-Alerts-Feed
+# ----------------------------------------------------------------------
+def test_get_recent_alerts_empty_when_no_queue():
+    assert self_optimize.get_recent_alerts() == []
+
+
+def test_get_recent_alerts_newest_first(monkeypatch):
+    monkeypatch.setattr(self_optimize, "_read_optimize_queue", lambda: [
+        {"id": "sd-1", "status": "proposed"},
+        {"id": "sd-2", "status": "deployed"},
+    ])
+    result = self_optimize.get_recent_alerts()
+    assert [a["id"] for a in result] == ["sd-2", "sd-1"]
+
+
+def test_get_recent_alerts_respects_limit(monkeypatch):
+    monkeypatch.setattr(self_optimize, "_read_optimize_queue", lambda: [{"id": str(i)} for i in range(20)])
+    assert len(self_optimize.get_recent_alerts(limit=3)) == 3
+
+
+def test_run_nightly_analysis_no_interactions_returns_none():
+    assert self_optimize.run_nightly_analysis(None) is None
+
+
+def test_run_nightly_analysis_without_router_uses_fallback_count_heuristic():
+    self_optimize.log_interaction("a", "b", source="fallback")
+    self_optimize.log_interaction("c", "d", source="ollama-qwen2.5:14b")
+    suggestion = self_optimize.run_nightly_analysis(None)
+    assert suggestion is not None
+    assert "1 von 2" in suggestion
+    queue = self_optimize._read_optimize_queue()
+    assert len(queue) == 1
+
+
+def test_run_nightly_analysis_without_router_and_no_fallbacks_returns_none():
+    self_optimize.log_interaction("a", "b", source="ollama-qwen2.5:14b")
+    assert self_optimize.run_nightly_analysis(None) is None
+
+
+def test_run_nightly_analysis_with_router_uses_llm_suggestion():
+    self_optimize.log_interaction("Frage", "Antwort", source="ollama-qwen2.5:14b")
+    router = MagicMock()
+    router.ask.return_value = {"text": "Erhöhe den Timeout auf 60s."}
+    suggestion = self_optimize.run_nightly_analysis(router)
+    assert suggestion == "Erhöhe den Timeout auf 60s."
+    # STATUS.md "Bekannte Probleme": langes Transkript braucht mehr als die
+    # normalen 40s Chat-Timeout — Selbstentwicklungs-Pfad bekommt mehr Zeit.
+    assert router.ask.call_args.kwargs.get("extended_timeout") is True
+
+
+def test_run_nightly_analysis_with_router_returning_kein_vorschlag():
+    self_optimize.log_interaction("Frage", "Antwort")
+    router = MagicMock()
+    router.ask.return_value = {"text": "KEIN VORSCHLAG"}
+    assert self_optimize.run_nightly_analysis(router) is None
+
+
+
+# ----------------------------------------------------------------------
+# Strukturierte Vorschläge (Block 5) — Sicherheits-Validierung ist der
+# kritischste Teil: kein Vorschlag darf CodeGenService/Telegram erreichen,
+# ohne diese Prüfung bestanden zu haben.
+# ----------------------------------------------------------------------
+def test_validate_target_files_accepts_real_backend_file():
+    ok, reason = self_optimize.validate_target_files(["backend/services/model_router.py"])
+    assert ok, reason
+
+
+@pytest.mark.parametrize(
+    "target_files,reason_substr",
+    [
+        ([], "genau 1"),
+        (["backend/services/model_router.py", "backend/services/config.py"], "genau 1"),
+        (["../etc/passwd"], ".."),
+        (["/etc/passwd"], "absolut"),
+        (["electron/main.js"], "backend/"),
+        (["backend/tests/test_model_router.py"], "eigenen Tests"),
+        (["backend/services/self_optimize.py"], "geschützte"),
+        (["backend/agents/self_dev_orchestrator.py"], "geschützte"),
+        (["config/settings.json"], "backend/"),
+        (["backend/services/does_not_exist_xyz.py"], "existiert nicht"),
+    ],
+)
+def test_validate_target_files_rejects_unsafe_paths(target_files, reason_substr):
+    ok, reason = self_optimize.validate_target_files(target_files)
+    assert ok is False
+    assert reason_substr in reason
+
+
+def test_generate_structured_suggestion_none_without_router():
+    self_optimize.log_interaction("a", "b")
+    assert self_optimize.generate_structured_suggestion(None) is None
+
+
+def test_generate_structured_suggestion_none_without_interactions():
+    router = MagicMock()
+    assert self_optimize.generate_structured_suggestion(router) is None
+    router.ask.assert_not_called()
+
+
+def test_generate_structured_suggestion_valid_json_produces_entry():
+    self_optimize.log_interaction("Frage", "Antwort", source="fallback")
+    router = MagicMock()
+    router.ask.return_value = {"text": (
+        '{"description": "Timeout erhöhen", "rationale": "Häufige Timeouts", '
+        '"target_files": ["backend/services/model_router.py"], "category": "reliability"}'
+    )}
+    entry = self_optimize.generate_structured_suggestion(router)
+    assert entry is not None
+    assert entry["status"] == "proposed"
+    assert entry["target_files"] == ["backend/services/model_router.py"]
+    assert entry["category"] == "reliability"
+    assert entry["id"].startswith("sd-")
+    # landet auch in der normalen Queue (Kompatibilität mit ProactiveAgent)
+    assert self_optimize.get_pending_suggestion()["id"] == entry["id"]
+    # STATUS.md "Bekannte Probleme": bis zu 30 Interaktionen im Prompt —
+    # braucht mehr als die normalen 40s Chat-Timeout.
+    assert router.ask.call_args.kwargs.get("extended_timeout") is True
+
+
+def test_generate_structured_suggestion_rejects_unsafe_target_without_queuing():
+    self_optimize.log_interaction("Frage", "Antwort")
+    router = MagicMock()
+    router.ask.return_value = {"text": '{"description": "x", "rationale": "y", "target_files": ["electron/main.js"], "category": "bugfix"}'}
+    entry = self_optimize.generate_structured_suggestion(router)
+    assert entry is None
+    assert self_optimize._read_optimize_queue() == []  # nichts Unsicheres gespeichert
+
+
+def test_generate_structured_suggestion_none_field_returns_none():
+    self_optimize.log_interaction("Frage", "Antwort")
+    router = MagicMock()
+    router.ask.return_value = {"text": '{"none": true}'}
+    assert self_optimize.generate_structured_suggestion(router) is None
+
+
+def test_generate_structured_suggestion_invalid_json_returns_none():
+    self_optimize.log_interaction("Frage", "Antwort")
+    router = MagicMock()
+    router.ask.return_value = {"text": "Klar, mach ich!"}
+    assert self_optimize.generate_structured_suggestion(router) is None
+
+
+def test_generate_structured_suggestion_strips_markdown_fence():
+    self_optimize.log_interaction("Frage", "Antwort")
+    router = MagicMock()
+    router.ask.return_value = {"text": (
+        '```json\n{"description": "x", "rationale": "y", '
+        '"target_files": ["backend/services/model_router.py"], "category": "bugfix"}\n```'
+    )}
+    entry = self_optimize.generate_structured_suggestion(router)
+    assert entry is not None
+
+
+def test_get_and_update_suggestion_by_id():
+    self_optimize.log_interaction("a", "b")
+    router = MagicMock()
+    router.ask.return_value = {"text": (
+        '{"description": "x", "rationale": "y", '
+        '"target_files": ["backend/services/model_router.py"], "category": "bugfix"}'
+    )}
+    entry = self_optimize.generate_structured_suggestion(router)
+
+    fetched = self_optimize.get_suggestion_by_id(entry["id"])
+    assert fetched["status"] == "proposed"
+
+    ok = self_optimize.update_suggestion(entry["id"], status="testing")
+    assert ok is True
+    assert self_optimize.get_suggestion_by_id(entry["id"])["status"] == "testing"
+
+    assert self_optimize.update_suggestion("does-not-exist", status="x") is False
+
+
+def test_list_suggestions_by_status():
+    self_optimize.log_interaction("a", "b")
+    router = MagicMock()
+    router.ask.return_value = {"text": (
+        '{"description": "x", "rationale": "y", '
+        '"target_files": ["backend/services/model_router.py"], "category": "bugfix"}'
+    )}
+    entry = self_optimize.generate_structured_suggestion(router)
+    assert [e["id"] for e in self_optimize.list_suggestions_by_status("proposed")] == [entry["id"]]
+    assert self_optimize.list_suggestions_by_status("deployed") == []
+
+
+def test_get_pending_suggestion_and_mark_mentioned():
+    self_optimize.log_interaction("a", "b", source="fallback")
+    self_optimize.run_nightly_analysis(None)
+    pending = self_optimize.get_pending_suggestion()
+    assert pending is not None
+    self_optimize.mark_suggestion_mentioned(pending)
+    assert self_optimize.get_pending_suggestion() is None  # nichts Unerwähntes mehr übrig
+
+
+# ------------------------------------------------------------------
+# 48h-Beobachtungszeitraum (Zieldatei Phase 6)
+# ------------------------------------------------------------------
+
+def test_get_observation_state_none_without_marker():
+    assert self_optimize.get_observation_state() is None
+
+
+def test_start_observation_period_writes_fresh_state():
+    self_optimize.start_observation_period()
+    state = self_optimize.get_observation_state()
+    assert state is not None
+    assert state["asked"] is False
+    assert state["crash_loop_reverted"] is False
+    assert state["started_at"]  # ISO-Timestamp vorhanden
+
+
+def test_mark_observation_question_asked_round_trip():
+    self_optimize.start_observation_period()
+    self_optimize.mark_observation_question_asked()
+    assert self_optimize.get_observation_state()["asked"] is True
+
+
+def test_mark_observation_question_asked_without_marker_is_noop():
+    self_optimize.mark_observation_question_asked()  # kein Absturz (Regel 4)
+    assert self_optimize.get_observation_state() is None
+
+
+def test_cancel_observation_period_clears_state():
+    self_optimize.start_observation_period()
+    self_optimize.cancel_observation_period()
+    assert self_optimize.get_observation_state() is None
+
+
+def test_cancel_observation_period_without_marker_is_noop():
+    self_optimize.cancel_observation_period()  # kein Absturz (Regel 4)
+    assert self_optimize.get_observation_state() is None

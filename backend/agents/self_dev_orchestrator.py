@@ -1,0 +1,363 @@
+"""
+SelfDevOrchestrator — Zieldatei Block 5, der eigentliche Zielpunkt der
+Zieldatei: "Trinity identifiziert Verbesserungsbedarf, schreibt Code,
+testet, präsentiert Beweis, Nutzer genehmigt/lehnt ab, Trinity deployt nur
+nach Okay."
+
+State-Machine pro Vorschlag (persistiert als `status`-Feld in
+memory/optimize_queue.json über self_optimize.get_suggestion_by_id() /
+update_suggestion() — dieses Modul besitzt keine eigene Storage, sondern
+delegiert konsequent):
+
+    proposed -> codegen_running -> testing -> awaiting_approval
+                    |                  |            |
+                    v                  v            v
+              codegen_failed     test_failed   approved -> deploying -> deployed
+                                                    |
+                                                    v
+                                          rejected -> rolled_back
+                                          (oder: expired nach Timeout)
+
+Genehmigung ist heilig (Regel ④): kein Schritt vor `awaiting_approval`
+berührt jemals den Live-Baum (siehe GitWorkspaceService-Docstring) — die
+Isolation ist strukturell, nicht nur eine Konvention in diesem Modul.
+
+Ein Vorschlag gleichzeitig in Bearbeitung (`_worker_lock`) — Ollama
+parallelisiert Anfragen an sich selbst nicht gut (dieselbe Beobachtung wie
+beim Two-Stage-Antwortsystem in backend/main.py).
+
+Crash-Recovery beim Start: alles außer `awaiting_approval` in einem
+nicht-terminalen Zustand (der Prozess ist mitten in codegen_running/
+testing gestorben) wird verworfen statt blind fortgesetzt — ein
+möglicherweise korrupter Zwischenzustand wird nie stillschweigend
+weiterverarbeitet. `awaiting_approval` bleibt unangetastet: die Telegram-
+Nachricht und ihr Ablauf-Zeitpunkt sind unabhängig vom Prozess, der
+persistierte Poll-Offset (siehe telegram_service.py) holt einen während
+der Downtime eingegangenen Klick beim nächsten Start automatisch nach.
+"""
+from __future__ import annotations
+
+import json
+import logging
+import threading
+import time
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+
+from backend.services import self_optimize
+from backend.services.config import get as cfg_get
+from backend.services.git_workspace_service import WORKTREES_DIR
+
+logger = logging.getLogger("trinity.self_dev_orchestrator")
+
+# Von run_supervised.py gelesen — der Crash-Loop-Schutz dort braucht einen
+# Zeitpunkt+Commit, um einen Absturz kurz nach dem Start als vermutlich
+# deploy-bezogen einzuordnen (siehe dortiger Kopfkommentar).
+LAST_DEPLOY_MARKER = WORKTREES_DIR.parent / "last_deploy.json"
+
+# Zustände, in denen garantiert (noch) ein Worktree existieren könnte —
+# bei einem Neustart mitten in einem dieser Zustände wird er verworfen.
+_RESUMABLE_UNSAFE_STATUSES = ("codegen_running", "testing")
+
+
+class SelfDevOrchestrator:
+    def __init__(
+        self,
+        settings: dict,
+        model_router,
+        telegram_service,
+        code_gen_service,
+        self_test_service,
+        git_workspace_service,
+        broadcast_fn,
+        restart_fn,
+    ):
+        self.enabled = cfg_get(settings, "self_dev.enabled", False)
+        self.canary_mode = cfg_get(settings, "self_dev.canary_mode", False)
+        self.canary_target_file = cfg_get(
+            settings, "self_dev.canary_target_file", "backend/services/_selfdev_canary.py"
+        )
+        self.approval_timeout_hours = cfg_get(settings, "self_dev.approval_timeout_hours", 24)
+
+        self.router = model_router
+        self.telegram = telegram_service
+        self.code_gen = code_gen_service
+        self.self_test = self_test_service
+        self.git_workspace = git_workspace_service
+        self.broadcast = broadcast_fn
+        self.restart = restart_fn
+
+        self._worker_lock = threading.Lock()
+        self._recover_on_startup()
+
+    # ------------------------------------------------------------------
+    def _safe_broadcast(self, msg: dict) -> None:
+        """Ein Broadcast ist eine reine UI-Benachrichtigung, kein Teil der
+        Zustandsmaschine selbst. Real beobachtet (2026-09-20, Testskript-
+        Artefakt): ein fehlschlagender Broadcast NACH einer bereits
+        erfolgreich verschickten Telegram-Anfrage riss (über die generische
+        Except-Klausel in _advance_to_proof_locked()) den bereits validen
+        `awaiting_approval`-Zustand wieder auf `infra_failed` zurück, samt
+        verworfenem Worktree — ein echter Klick des Nutzers wäre danach ins
+        Leere gelaufen (handle_decision() ignoriert alles außer
+        `awaiting_approval`). Regel 4: ein kaputter Broadcast darf einen
+        bereits korrekt persistierten Zustand nie rückgängig machen."""
+        try:
+            self.broadcast(msg)
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("Broadcast fehlgeschlagen (Zustand bleibt unberührt): %s", exc)
+
+    def _recover_on_startup(self) -> None:
+        for entry in self_optimize.list_suggestions_by_status(*_RESUMABLE_UNSAFE_STATUSES):
+            logger.warning(
+                "Selbstentwicklungs-Vorschlag %s war beim letzten Absturz mitten in '%s' — verwerfe",
+                entry["id"], entry.get("status"),
+            )
+            self.git_workspace.discard_worktree(entry["id"])
+            self_optimize.update_suggestion(entry["id"], status="discarded_after_crash")
+
+    # ------------------------------------------------------------------
+    # Vorschlag -> Beweis (Codegen -> Test -> Telegram-Anfrage)
+    # ------------------------------------------------------------------
+    def advance_to_proof(self, suggestion_id: str) -> None:
+        """Startet die Pipeline für einen `proposed`-Vorschlag als
+        Hintergrund-Thread — blockiert den Aufrufer nie."""
+        threading.Thread(target=self._advance_to_proof_locked, args=(suggestion_id,), daemon=True).start()
+
+    def _advance_to_proof_locked(self, suggestion_id: str) -> None:
+        with self._worker_lock:
+            try:
+                self._run_pipeline(suggestion_id)
+            except Exception as exc:  # noqa: BLE001 — Regel 4/5: nie crashen
+                logger.error("Selbstentwicklungs-Pipeline für %s abgestürzt: %s", suggestion_id, exc)
+                self.git_workspace.discard_worktree(suggestion_id)
+                self_optimize.update_suggestion(suggestion_id, status="infra_failed", error=str(exc))
+
+    def _run_pipeline(self, suggestion_id: str) -> None:
+        suggestion = self_optimize.get_suggestion_by_id(suggestion_id)
+        if suggestion is None:
+            return
+
+        base_sha = self.git_workspace.snapshot_live_state()
+        ok, worktree_path = self.git_workspace.create_worktree(suggestion_id, base_sha)
+        if not ok:
+            self_optimize.update_suggestion(suggestion_id, status="infra_failed", error=worktree_path)
+            return
+
+        self_optimize.update_suggestion(suggestion_id, status="codegen_running")
+        patch_text = self._generate_applicable_patch(suggestion, worktree_path)
+        if patch_text is None:
+            self._fail(suggestion_id, "codegen_failed", "kein anwendbarer Patch nach 2 Versuchen")
+            return
+
+        self_optimize.update_suggestion(suggestion_id, status="testing")
+        test_entry = self.self_test.run_all(suggestion_id, worktree_path)
+        self_optimize.update_suggestion(suggestion_id, test=test_entry)
+        if not test_entry.get("overall_pass"):
+            self._fail(suggestion_id, "test_failed", "Tests nicht bestanden")
+            return
+
+        target_file = suggestion["target_files"][0]
+        if self.canary_mode and target_file == self.canary_target_file:
+            # Nutzer-Entscheidung (siehe STATUS.md): abschaltbarer Kanarien-
+            # vogel-Testmodus — automatische Genehmigung NUR für die
+            # dedizierte Wegwerf-Zieldatei, nie für echte Vorschläge.
+            logger.info("Kanarienvogel-Modus: automatische Genehmigung für %s", suggestion_id)
+            self._deploy(suggestion_id, worktree_path, suggestion, auto_approved=True)
+            return
+
+        self._request_approval(suggestion_id, worktree_path, suggestion, test_entry)
+
+    def _generate_applicable_patch(self, suggestion: dict, worktree_path: str) -> str | None:
+        """Ein Versuch + EIN Reparatur-Retry mit dem echten git-apply-
+        Fehler (nur ein tatsächlicher Fehlschlag ist eine verlässliche
+        Grundlage für einen zweiten Versuch, siehe CodeGenService)."""
+        wt = Path(worktree_path)
+        result = self.code_gen.generate_patch(suggestion, base_dir=wt)
+        if not result["ok"]:
+            logger.info("Codegen-Versuch 1 fehlgeschlagen: %s", result["error"])
+            return None
+
+        ok, detail = self.git_workspace.apply_patch(worktree_path, result["patch_text"])
+        if ok:
+            return result["patch_text"]
+
+        logger.info("Patch-Anwendung Versuch 1 fehlgeschlagen, ein Reparatur-Retry: %s", detail)
+        retry = self.code_gen.generate_patch(suggestion, prior_error=detail, base_dir=wt)
+        if not retry["ok"]:
+            return None
+        ok2, detail2 = self.git_workspace.apply_patch(worktree_path, retry["patch_text"])
+        if not ok2:
+            logger.info("Patch-Anwendung auch nach Reparatur-Retry fehlgeschlagen: %s", detail2)
+            return None
+        return retry["patch_text"]
+
+    def _fail(self, suggestion_id: str, status: str, error: str) -> None:
+        self.git_workspace.discard_worktree(suggestion_id)
+        self_optimize.update_suggestion(suggestion_id, status=status, error=error)
+        logger.info("Selbstentwicklungs-Vorschlag %s beendet: %s (%s)", suggestion_id, status, error)
+
+    def _request_approval(self, suggestion_id: str, worktree_path: str, suggestion: dict, test_entry: dict) -> None:
+        proof_text = self._build_proof_text(suggestion, test_entry)
+        message_id = self.telegram.send_approval_request(suggestion_id, proof_text)
+        if message_id is None:
+            # Telegram nicht erreichbar — KEIN Genehmigungskanal verfügbar,
+            # also auch keine Genehmigung möglich (Regel ④). Zurück auf
+            # 'proposed' statt eines Terminal-Zustands: ein späterer,
+            # erneuter Versuch (z.B. nächster Nightly-Lauf) ist sinnvoll,
+            # da ein kurzzeitig nicht erreichbares Telegram ein transientes
+            # Problem ist, kein grundsätzlich kaputter Vorschlag.
+            self.git_workspace.discard_worktree(suggestion_id)
+            self_optimize.update_suggestion(suggestion_id, status="proposed", approval={"error": "Telegram nicht erreichbar"})
+            logger.warning("Genehmigungs-Anfrage für %s nicht zustellbar — zurück auf 'proposed'", suggestion_id)
+            return
+
+        expires_at = (datetime.now(timezone.utc) + timedelta(hours=self.approval_timeout_hours)).isoformat()
+        self_optimize.update_suggestion(
+            suggestion_id,
+            status="awaiting_approval",
+            approval={
+                "requested_at": datetime.now(timezone.utc).isoformat(),
+                "telegram_message_id": message_id,
+                "expires_at": expires_at,
+                "decided_at": None,
+                "decision": None,
+            },
+        )
+        self._safe_broadcast({"type": "message", "role": "trinity", "text": proof_text})
+        self._safe_broadcast({"type": "notify", "level": "info", "text": "Neuer Selbst-Verbesserungsvorschlag wartet auf Telegram-Genehmigung"})
+
+    @staticmethod
+    def _build_proof_text(suggestion: dict, test_entry: dict) -> str:
+        """Zeigt das ERGEBNIS, nicht den Code (Zieldatei-Regel)."""
+        bp = test_entry.get("backend_pytest", {})
+        target = suggestion["target_files"][0]
+        return (
+            "🔧 Trinity schlägt eine Selbst-Verbesserung vor\n\n"
+            f"Vorschlag: {suggestion.get('description', '')}\n"
+            f"Grund: {suggestion.get('rationale', '')}\n"
+            f"Betroffene Datei: {target}\n\n"
+            f"✅ Tests: {bp.get('passed', 0)}/{bp.get('total', 0)} bestanden\n\n"
+            "Soll ich das übernehmen?"
+        )
+
+    # ------------------------------------------------------------------
+    # Genehmigung / Ablehnung (aus dem Telegram-Poll-Thread aufgerufen)
+    # ------------------------------------------------------------------
+    def handle_telegram_update(self, update: dict) -> None:
+        """An telegram_service.start_polling() übergebener Callback."""
+        parsed = self.telegram.parse_approval_callback(update)
+        if parsed is None:
+            return
+        action, suggestion_id, callback_query_id, _message_id = parsed
+        self.telegram.answer_callback_query(callback_query_id)
+        self.handle_decision(suggestion_id, "approve" if action == "approve" else "reject")
+
+    def handle_decision(self, suggestion_id: str, decision: str) -> None:
+        """Idempotent (Regel: at-least-once Telegram-Zustellung darf nie
+        doppelt deployen): wirkt nur, wenn der Vorschlag noch tatsächlich
+        auf eine Entscheidung wartet."""
+        suggestion = self_optimize.get_suggestion_by_id(suggestion_id)
+        if suggestion is None or suggestion.get("status") != "awaiting_approval":
+            logger.info("Entscheidung '%s' für %s ignoriert (nicht mehr awaiting_approval)", decision, suggestion_id)
+            return
+
+        message_id = suggestion.get("approval", {}).get("telegram_message_id")
+        if message_id:
+            self.telegram.clear_approval_buttons(message_id)
+
+        worktree_path = str(WORKTREES_DIR / suggestion_id)
+        if decision == "approve":
+            self._deploy(suggestion_id, worktree_path, suggestion, auto_approved=False)
+        else:
+            self.git_workspace.discard_worktree(suggestion_id)
+            self_optimize.update_suggestion(
+                suggestion_id,
+                status="rolled_back",
+                rollback={"rolled_back_at": datetime.now(timezone.utc).isoformat(), "reason": "vom Nutzer abgelehnt"},
+            )
+            reply = "❌ Abgelehnt — verworfen, keine Änderung vorgenommen."
+            self.telegram.send_message_sync(reply)
+            self._safe_broadcast({"type": "message", "role": "trinity", "text": reply})
+
+    @staticmethod
+    def _write_last_deploy_marker(commit_sha: str) -> None:
+        """Für run_supervised.py's Crash-Loop-Schutz (Nutzer-Entscheidung:
+        automatischer Rollback). Best-effort — ein fehlgeschlagenes
+        Schreiben darf den Deploy selbst nicht rückgängig machen, es
+        bedeutet nur, dass ein späterer Crash nicht als deploy-bezogen
+        erkannt würde."""
+        try:
+            LAST_DEPLOY_MARKER.parent.mkdir(parents=True, exist_ok=True)
+            LAST_DEPLOY_MARKER.write_text(
+                json.dumps({
+                    "commit_sha": commit_sha,
+                    "deployed_at_epoch": time.time(),
+                    "deployed_at": datetime.now(timezone.utc).isoformat(),
+                }),
+                encoding="utf-8",
+            )
+        except OSError as exc:
+            logger.warning("Konnte last_deploy-Marker nicht schreiben: %s", exc)
+
+    def _deploy(self, suggestion_id: str, worktree_path: str, suggestion: dict, auto_approved: bool) -> None:
+        self_optimize.update_suggestion(suggestion_id, status="deploying")
+        ok, commit_sha_or_error = self.git_workspace.deploy_target_files(
+            worktree_path, suggestion["target_files"], suggestion_id, suggestion.get("description", ""),
+            auto_approved=auto_approved,
+        )
+        self.git_workspace.discard_worktree(suggestion_id)
+
+        if not ok:
+            self_optimize.update_suggestion(suggestion_id, status="deploy_failed", error=commit_sha_or_error)
+            failure_msg = f"⚠️ Deploy fehlgeschlagen: {commit_sha_or_error}"
+            self.telegram.send_message_sync(failure_msg)
+            self._safe_broadcast({"type": "notify", "level": "critical", "text": failure_msg})
+            return
+
+        self_optimize.update_suggestion(
+            suggestion_id,
+            status="deployed",
+            deploy={
+                "deployed_at": datetime.now(timezone.utc).isoformat(),
+                "commit_sha": commit_sha_or_error,
+                "auto_approved": auto_approved,
+                "restart_triggered": True,
+            },
+        )
+        self._write_last_deploy_marker(commit_sha_or_error)
+        short_sha = commit_sha_or_error[:8] if len(commit_sha_or_error) >= 8 else commit_sha_or_error
+        confirmation = (
+            f"✅ Genehmigt — deploye jetzt.\nCommit: {short_sha} — {suggestion['target_files'][0]}\n"
+            "Trinity startet kurz neu (ca. 5-10s), Verbindung kommt automatisch wieder."
+        )
+        if not auto_approved:
+            self.telegram.send_message_sync(confirmation)
+        self._safe_broadcast({"type": "message", "role": "trinity", "text": confirmation})
+        self.restart(f"Selbstentwicklung deployed: {suggestion_id} ({commit_sha_or_error})")
+
+    # ------------------------------------------------------------------
+    # Timeout-Sweep — Regel ⑤ angewendet auf den Genehmigungsflow: eine
+    # nie beantwortete Telegram-Anfrage darf nicht ewig hängen bleiben.
+    # ------------------------------------------------------------------
+    def expire_stale_approvals(self) -> int:
+        now = datetime.now(timezone.utc)
+        expired = 0
+        for entry in self_optimize.list_suggestions_by_status("awaiting_approval"):
+            expires_at_raw = entry.get("approval", {}).get("expires_at")
+            if not expires_at_raw:
+                continue
+            try:
+                expires_at = datetime.fromisoformat(expires_at_raw)
+            except ValueError:
+                continue
+            if now < expires_at:
+                continue
+            self.git_workspace.discard_worktree(entry["id"])
+            self_optimize.update_suggestion(
+                entry["id"], status="expired",
+                rollback={"rolled_back_at": now.isoformat(), "reason": "Genehmigungs-Timeout"},
+            )
+            expired += 1
+            logger.info("Selbstentwicklungs-Vorschlag %s abgelaufen (keine Antwort)", entry["id"])
+        return expired

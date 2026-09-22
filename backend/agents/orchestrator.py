@@ -1,0 +1,610 @@
+"""
+Orchestrator — Intent-Routing für den Voice Loop (siehe CLAUDE.md
+"Orchestrator + Intent-Routing").
+
+Intents: chat / remember / code / builder / windows / email / briefing / stage / self_dev
+
+- `chat`: normaler LLM-Turn (läuft in TrinityCore.handle_user_text weiter,
+  dieser Orchestrator wird dafür gar nicht mehr gebraucht)
+- `remember`: Fakt wird deterministisch (kein LLM nötig) in den Vault
+  geschrieben
+- `code`: allgemeiner Coding-Agent (Zieldatei Block 3, KERN) — schreibt/
+  erklärt/debuggt Code über ModelRouter mit task_type="code" (qwen2.5-
+  coder, siehe CLAUDE.md ModelRouter). Antwort hat bewusst ZWEI Texte
+  (siehe `handle_code()`): der volle Text mit Markdown-Code-Blöcken geht
+  nur in den Chat-Verlauf, gesprochen wird nur ein kurzer Hinweissatz —
+  Code laut vorzulesen wäre unbrauchbar.
+- `builder`: wechselt den zweiten Modus im Haupt-HUD-Fenster rein/raus
+  (Zieldatei Block 8, KERN — seit Phase 8 KEIN eigenes Electron-Fenster mehr,
+  siehe electron/renderer/app.js) — der Orchestrator kennt Electron nicht,
+  `handle_builder()` liefert nur die gesprochene Bestätigung UND ein
+  'action': 'open'|'close' (anhand des tatsächlichen Nutzertexts, siehe
+  _BUILDER_CLOSE_WORDS); TrinityCore._handle_orchestrated_intent()
+  broadcastet passend dazu `type:'open_builder'`/`'close_builder'`.
+- `windows`: Befehl wird per LLM in eine strukturierte Aktion geparst und
+  über WindowsAgentService ausgeführt
+- `email` / `briefing` / `stage`: in dieser Phase bewusst nur Stubs — echte
+  Gmail-Anbindung (kein `credentials.json` vorhanden) bzw. Ambient
+  Display/Projektion (Phase 4) existieren noch nicht. Kein Absturz, klare
+  Ansage statt stillem Nichtstun (Regel 4/10).
+- `self_dev`: löst einen Selbstentwicklungs-Zyklus aus (Zieldatei Block 5).
+  Es gibt bewusst KEINEN automatischen 03:30-Job mehr (Nutzer-Anweisung
+  2026-09-08) — Selbstentwicklung läuft ausschließlich auf Befehl, per
+  Sprache/Chat (dieser Intent) oder per WS `type:'trigger_self_dev'`.
+  Genau wie bei `builder` kennt der Orchestrator selbst TrinityCore nicht —
+  `handle_self_dev()` liefert nur die gesprochene Bestätigung,
+  TrinityCore.process_turn() startet den eigentlichen Zyklus
+  (`trigger_self_dev_cycle()`) nicht-blockierend in einem Hintergrund-Thread.
+
+Intent-Erkennung ist bewusst reine Keyword-Heuristik, kein LLM-Call — schnell
+und deterministisch für den Normalfall. Nur die eigentliche Windows-Befehls-
+Interpretation (WAS genau soll geöffnet/verschoben werden) und die Code-
+Generierung selbst brauchen das LLM, weil natürliche Sprache zu variabel für
+feste Keywords ist.
+"""
+from __future__ import annotations
+
+import json
+import logging
+import re
+
+from pydantic import BaseModel, ValidationError, field_validator, model_validator
+
+from backend.services import user_messages
+
+logger = logging.getLogger("trinity.orchestrator")
+
+INTENT_KEYWORDS: dict[str, list[str]] = {
+    "remember": ["merk dir", "merke dir", "erinnere dich", "vergiss nicht", "notier dir", "notiere dir"],
+    "code": [
+        "schreib mir code", "schreib code", "schreibe code", "schreib mir eine funktion",
+        "schreib eine funktion", "programmier mir", "programmiere mir", "debugge",
+        "debug diesen", "debug den", "code review", "erkläre diesen code", "erklaere diesen code",
+        "fixe diesen bug", "fixe den bug", "python-funktion", "javascript-funktion",
+        "funktion in python", "funktion in javascript", "skript für", "skript fuer",
+        "script für", "script fuer",
+    ],
+    # Zieldatei 8.3.13: Keywords "builder", "graph", "struktur", "übersicht".
+    # Die drei generischen Wörter sind bewusst so vom Nutzer vorgegeben,
+    # OBWOHL "Struktur"/"Übersicht" in ganz normalen Sätzen vorkommen können
+    # (z.B. "gib mir eine Übersicht über X") — reale Kollisionsgefahr mit dem
+    # `chat`-Intent, hier nicht abgeschwächt, weil explizit so verlangt.
+    # Schließen-Phrasen zusätzlich (nicht im Auftrag einzeln benannt, aber
+    # nötig für den ebenfalls verlangten "Trinity, schließe Builder"-Befehl —
+    # ohne die würde jeder Builder-Treffer den Builder nur öffnen, nie
+    # schließen können). handle_builder() unten unterscheidet an dieser
+    # Stelle NICHT zwischen "öffnen"/"schließen"-Varianten dieser Liste,
+    # sondern prüft den tatsächlichen Nutzertext selbst auf ein Schließen-Wort.
+    "builder": [
+        "builder", "graph", "struktur", "übersicht", "uebersicht",
+    ],
+    # Muss vor "windows" geprüft werden — "starte selbstentwicklung" enthält
+    # sonst das windows-Schlüsselwort "starte" und würde falsch klassifiziert.
+    "self_dev": [
+        "starte selbstentwicklung", "selbstentwicklung starten", "starte die selbstentwicklung",
+        "prüf dich selbst", "pruef dich selbst", "überprüf dich selbst", "ueberpruef dich selbst",
+        "verbessere dich selbst", "verbessere dich", "optimier dich selbst", "optimiere dich selbst",
+        "such nach verbesserungen", "suche nach verbesserungen", "selbst-optimierung starten",
+        "such nach einem verbesserungsvorschlag", "mach einen verbesserungsvorschlag",
+    ],
+    # Block C1 — Bild-/Screenshot-Analyse (LLaVA via VisionService). Vor
+    # "windows" einsortiert (wie "self_dev" oben) — reine Vorsichtsmaßnahme,
+    # falls "windows"-Keywords künftig erweitert werden; aktuell keine
+    # echte Kollision mit den windows-Schlüsselwörtern unten.
+    "vision": [
+        "was siehst du", "beschreib das bild", "beschreibe das bild",
+        "schau dir an", "schau dir meinen bildschirm an", "schau dir deinen bildschirm an",
+        "was ist auf dem screenshot", "analysier den screenshot", "analysiere den screenshot",
+    ],
+    # Langzeit-Ziel "Bild-Generierung" — vor "windows" einsortiert (wie
+    # "vision"/"self_dev" oben), da "erstelle"/"generier" sonst teils mit
+    # generischen windows-Keywords kollidieren könnten.
+    "image_gen": [
+        "generier ein bild", "generiere ein bild", "generier mir ein bild", "generiere mir ein bild",
+        "erstelle ein bild", "erstell ein bild", "erstelle mir ein bild",
+        "mal mir", "male mir", "zeichne mir", "zeichne ein bild",
+    ],
+    # Langzeit-Ziel Ambient Display, Modus "stage" — MUSS vor "windows"
+    # geprüft werden (siehe infos/TRINITY_DISPLAY_SPEC.md §8: "geprüft VOR
+    # windows, sonst greift 'zeig/öffne' als App-Befehl") — "zeig mir X auf
+    # Bildschirm 2" enthält sonst das generische windows-Schlüsselwort
+    # "zeig mir" und würde fälschlich als App-/Fenster-Befehl interpretiert.
+    "stage": [
+        "projiziere", "zeig auf dem bildschirm", "auf den monitor",
+        "bildschirm 2", "auf bildschirm 2", "zweiten bildschirm", "zweiter bildschirm",
+    ],
+    "windows": [
+        "öffne", "oeffne", "starte", "wechsle zu", "zeig mir", "kopiere",
+        "verschiebe", "browser auf", "google auf",
+        # Beta 3.4: Apps schließen — vorher ging das an den Chat, und das Modell behauptete
+        # "Erledigt", ohne etwas getan zu haben. Builder-Befehle sind davor einsortiert.
+        "schließe", "schliesse", "schließ ", "schliess ", "beende ",
+    ],
+    "email": ["e-mail", "email", "mails"],
+    "briefing": ["briefing", "was steht heute an", "tageszusammenfassung"],
+}
+
+WINDOWS_ACTIONS = {
+    "open_app", "switch_window", "copy_file", "move_file", "clipboard_set",
+    "open_browser", "open_file", "open_url", "close_app",
+}
+
+# Zieldatei Block 9.1 (KERN) — feinere Unterteilung INNERHALB des `chat`-
+# Intents fürs ModelRouter-Routing (llm_routing in settings.json), getrennt
+# von INTENT_KEYWORDS oben (das entscheidet WAS Trinity tut, das hier WELCHES
+# Modell für eine normale Konversationsantwort geeignet ist). Bewusst wieder
+# reine Keyword-Heuristik statt LLM-Call (gleiche Begründung wie
+# classify_intent() oben — schnell, deterministisch, kein zusätzlicher
+# Ollama-Umweg nur um zu entscheiden welches Modell gefragt wird).
+TASK_TYPE_KEYWORDS: dict[str, list[str]] = {
+    "research": [
+        "recherchier", "finde heraus", "such mir", "suche mir",
+        "informationen über", "informationen ueber", "was weißt du über",
+        "was weisst du ueber", "fakten über", "fakten ueber", "hintergrund zu",
+    ],
+    "decision": [
+        "soll ich", "was würdest du", "was wuerdest du", "empfiehlst du",
+        "was ist besser", "was wäre sinnvoller", "was waere sinnvoller",
+        "rätst du mir", "raetst du mir", "hilf mir zu entscheiden",
+        "welche option", "lohnt sich",
+    ],
+    "reasoning": [
+        "warum", "wieso", "weshalb", "erklär mir", "erklaer mir",
+        "wie funktioniert", "was ist der unterschied",
+    ],
+}
+# Sehr lange Nachrichten ohne Treffer oben -> "complex" statt "default", auch
+# ohne passendes Schlüsselwort (z.B. eine lange, mehrteilige Frage).
+COMPLEX_WORD_THRESHOLD = 40
+
+
+def classify_task_type(text: str) -> str:
+    """Für den `chat`-Intent: welche llm_routing-Kategorie passt zu dieser
+    Nachricht? 'quick' wird bewusst NIE hier zurückgegeben (das ist nur für
+    die Stufe-1-Sofortantwort reserviert, siehe TrinityCore._generate_quick_reply
+    — die soll immer schnell bleiben, unabhängig vom Inhalt der eigentlichen
+    Frage). Rückgabewert ist ein Schlüssel aus llm_routing in settings.json;
+    kommt der Schlüssel dort nicht vor, fällt ModelRouter selbst auf
+    'default' zurück (siehe model_router.py _resolve_target)."""
+    lowered = text.lower()
+    for category, keywords in TASK_TYPE_KEYWORDS.items():
+        if any(kw in lowered for kw in keywords):
+            return category
+    if len(text.split()) > COMPLEX_WORD_THRESHOLD:
+        return "complex"
+    return "default"
+
+_JSON_FENCE_RE = re.compile(r"```(?:json)?\s*(.*?)```", re.DOTALL)
+
+
+class StageCommand(BaseModel):
+    """Jev-Prinzip, erster Schritt (Zieldatei "Technische Langzeit-Ziele" —
+    "strukturierte Entscheidung mit Wahrscheinlichkeiten in maschinenlesbaren
+    Formaten" statt freier Text/Dicts für interne Agent-Kommunikation).
+    Ersetzt hier bewusst NUR das rohe `dict` aus dem `handle_stage()`-LLM-
+    JSON-Parse — ein kleiner, in sich abgeschlossener erster Schritt, nicht
+    "alle interne Kommunikation" (die volle Zieldatei-Vision bräuchte einen
+    eigenen, größeren Auftrag).
+
+    Unbekannte/fehlerhafte Werte fallen sauber auf "unknown" zurück (Regel 4)
+    statt eine ValidationError zu werfen oder ein falsch geformtes dict
+    durchzureichen — `handle_stage()` behandelt "unknown" ohnehin bereits als
+    regulären Fallback-Fall."""
+
+    action: str = "unknown"
+    kind: str = "unknown"
+    src: str = ""
+    title: str = ""
+
+    @model_validator(mode="before")
+    @classmethod
+    def _null_to_empty(cls, data):
+        # Das LLM liefert gelegentlich JSON-null statt eines fehlenden Felds
+        # (z.B. "src": null bei action="clear") — ohne diese Normalisierung
+        # würde die str-Typprüfung unten das als ValidationError werten.
+        if not isinstance(data, dict):
+            return data
+        return {k: ("" if v is None else v) for k, v in data.items()}
+
+    @field_validator("action")
+    @classmethod
+    def _known_action(cls, v: str) -> str:
+        return v if v in ("show", "clear") else "unknown"
+
+    @field_validator("kind")
+    @classmethod
+    def _known_kind(cls, v: str) -> str:
+        return v if v in ("url", "note") else "unknown"
+
+
+def classify_intent(text: str) -> str:
+    lowered = text.lower()
+    for intent, keywords in INTENT_KEYWORDS.items():
+        if any(kw in lowered for kw in keywords):
+            return intent
+    return "chat"
+
+
+# Wörter, mit denen Nutzer "irgendeinen Browser" meinen (siehe ControlService.BROWSER_ALIASES).
+BROWSER_NAMES = {"browser", "webbrowser", "web-browser", "internet", "internetbrowser", "standardbrowser"}
+
+
+_BUILDER_CLOSE_WORDS = (
+    "schließe", "schliesse", "schließ ", "schliess ", "verlasse", "verlass ",
+    "zu machen", "beende", "raus aus",
+)
+
+
+class Orchestrator:
+    def __init__(
+        self, model_router, memory_service, windows_agent, control_service=None,
+        vision_service=None, image_gen_service=None,
+    ):
+        self.router = model_router
+        self.memory = memory_service
+        self.windows_agent = windows_agent
+        # Optional (Default None) — nur Tests, die control_service/
+        # vision_service/image_gen_service NICHT brauchen, dürfen die
+        # Parameter weglassen. TrinityCore übergibt alle immer (siehe main.py).
+        self.control_service = control_service
+        self.vision_service = vision_service
+        self.image_gen_service = image_gen_service
+
+    # ------------------------------------------------------------------
+    def handle_remember(self, text: str) -> str:
+        fact = text
+        for kw in INTENT_KEYWORDS["remember"]:
+            idx = text.lower().find(kw)
+            if idx != -1:
+                fact = text[idx + len(kw):].strip(" ,:.")
+                break
+        if not fact:
+            return "Ich habe nicht verstanden, was ich mir merken soll."
+
+        try:
+            self.memory.append_fact(fact)
+            logger.info("Fakt gemerkt: %s", fact)
+            return f"Gemerkt: {fact}"
+        except Exception as exc:  # noqa: BLE001
+            logger.error("Fakt konnte nicht gespeichert werden: %s", exc)
+            return "Das konnte ich mir gerade nicht merken, versuch's gleich nochmal."
+
+    # ------------------------------------------------------------------
+    def handle_code(self, text: str) -> dict:
+        """
+        Allgemeiner Coding-Agent (Zieldatei Block 3, KERN: "Trinity kann Code
+        schreiben, erklären, debuggen — auf Anfrage"). Läuft über
+        ModelRouter mit task_type="code" (-> qwen2.5-coder, nie Claude für
+        den eigentlichen Code — Claude wäre nur der allerletzte Fallback,
+        falls beide lokalen Modelle ausfallen, siehe ModelRouter).
+
+        Gibt bewusst ein dict mit zwei getrennten Texten zurück statt eines
+        einzelnen Strings (siehe TrinityCore._handle_orchestrated_intent):
+        'chat' behält volle Formatierung (Markdown-Codeblöcke) für den
+        Text-Verlauf, 'speech' ist ein kurzer, gesprochener Hinweissatz —
+        Code Zeichen für Zeichen vorzulesen wäre unbrauchbar.
+        """
+        system_prompt = (
+            "Du bist Trinitys Coding-Agent. Schreibe, erkläre oder debugge "
+            "Code klar und knapp. Nutze Markdown-Codeblöcke wo sinnvoll — "
+            "das hier wird nur im Text-Chat angezeigt, nicht vorgelesen. "
+            "Steig direkt mit der Sache ein, kein 'Gerne!', kein "
+            "'Natürlich!', kein 'Selbstverständlich' am Anfang."
+        )
+        result = self.router.ask(system_prompt, [{"role": "user", "content": text}], task_type="code")
+        chat_text = result["text"].strip() or "Dazu ist mir gerade kein Code eingefallen."
+        return {
+            "chat": chat_text,
+            "speech": "Ich hab dir Code geschrieben — schau ins Chat-Fenster.",
+        }
+
+    # ------------------------------------------------------------------
+    def handle_builder(self, text: str) -> dict:
+        """
+        Zieldatei 8.1.2: "Trinity, öffne Builder" UND "Trinity, schließe
+        Builder" müssen beide funktionieren, über denselben `builder`-Intent
+        (siehe INTENT_KEYWORDS-Kommentar oben) — hier wird anhand des
+        tatsächlichen Nutzertexts entschieden, welche Richtung gemeint ist.
+        Reine Bestätigung + Richtungs-Flag im dict — das eigentliche Öffnen/
+        Schließen passiert per `type:'open_builder'`/`'close_builder'`-
+        Broadcast in TrinityCore._handle_orchestrated_intent(), siehe
+        Modul-Docstring oben (Orchestrator kennt kein Electron/WebSocket).
+        """
+        lowered = text.lower()
+        if any(word in lowered for word in _BUILDER_CLOSE_WORDS):
+            return {"chat": "Schließe den Builder.", "speech": "Schließe den Builder.", "action": "close"}
+        return {"chat": "Öffne den Builder.", "speech": "Öffne den Builder.", "action": "open"}
+
+    # ------------------------------------------------------------------
+    def handle_self_dev(self, text: str) -> str:  # noqa: ARG002
+        """Reine Bestätigung — der eigentliche Zyklus läuft nicht-blockierend
+        über TrinityCore.trigger_self_dev_cycle(), siehe Modul-Docstring
+        oben. Ob überhaupt etwas passiert (self_dev.enabled), entscheidet
+        sich dort — hier gibt es bewusst keinen Zugriff auf den Enabled-
+        Status, um die Trennung Orchestrator (kennt kein TrinityCore) /
+        TrinityCore (kennt Electron/Broadcast/self_dev) nicht aufzuweichen."""
+        return "Ich schau mir an, ob mir was zur Verbesserung einfällt — melde mich, falls ja."
+
+    # ------------------------------------------------------------------
+    def handle_vision(self, text: str) -> str:  # noqa: ARG002
+        """
+        Block C1 — Bild-/Screenshot-Analyse über VisionService (LLaVA via
+        Ollama). Läuft SYNCHRON, anders als z.B. self_dev/builder keine
+        eigene Hintergrund-Thread-Verdrahtung nötig: process_turn() selbst
+        läuft bereits immer in einem eigenen Thread (Voice Loop oder pro
+        WS-Textnachricht, siehe main.py), ein weiterer Thread hier wäre
+        unnötig verschachtelt — ein paar Sekunden Wartezeit fürs Vision-
+        Modell blockieren also nie den WebSocket-Server/Voice-Loop selbst.
+
+        Kein Absturz, wenn vision_service fehlt oder `vision.enabled=false`
+        ist (Regel 4/9/10) — klare Ansage statt stillem Nichtstun."""
+        if self.vision_service is None or not self.vision_service.enabled:
+            return "Bild-Analyse ist auf dieser Instanz nicht eingerichtet (vision.enabled)."
+        description = self.vision_service.analyze_screenshot()
+        if not description:
+            if getattr(self.vision_service, "last_error", None) == "memory":
+                return (
+                    "Für die Bild-Analyse ist gerade zu wenig Arbeitsspeicher frei. "
+                    "Bitte schließe andere Programme und versuche es nochmal."
+                )
+            return "Ich konnte gerade nichts vom Bildschirm erkennen."
+        return description
+
+    # ------------------------------------------------------------------
+    def handle_image_gen(self, text: str) -> dict:
+        """
+        Langzeit-Ziel "Bild-Generierung" (ImageGenService, lokales
+        few-step-Modell). Extrahiert den eigentlichen Bildwunsch aus dem
+        Trigger-Satz (alles nach dem erkannten Schlüsselwort, wie
+        handle_remember()). Läuft SYNCHRON wie handle_vision() —
+        process_turn() läuft ohnehin schon in einem eigenen Thread, ein Bild
+        braucht auf dieser Hardware real mehrere zig Sekunden (siehe
+        STATUS.md), das blockiert nur den aktuellen Turn, nicht den Rest von
+        Trinity.
+
+        Gibt (wie handle_code/handle_builder) ein dict zurück: 'chat'/
+        'speech' wie üblich, plus 'image' (ImageGenResult oder None) —
+        TrinityCore._handle_orchestrated_intent() reicht das durch,
+        process_turn() broadcastet daraus bei Erfolg `type:'image'`.
+
+        Kein Absturz, wenn image_gen_service fehlt oder
+        `image_gen.enabled=false` ist (Regel 4/9/10) — klare Ansage statt
+        stillem Nichtstun."""
+        if self.image_gen_service is None or not self.image_gen_service.enabled:
+            msg = "Bild-Generierung ist auf dieser Instanz nicht eingerichtet (image_gen.enabled)."
+            return {"chat": msg, "speech": msg, "image": None}
+
+        prompt = text
+        for kw in INTENT_KEYWORDS["image_gen"]:
+            idx = text.lower().find(kw)
+            if idx != -1:
+                prompt = text[idx + len(kw):].strip(" ,:.")
+                break
+        if not prompt:
+            prompt = text
+
+        result = self.image_gen_service.generate(prompt)
+        if result is None:
+            msg = "Das Bild konnte ich gerade nicht erzeugen."
+            return {"chat": msg, "speech": msg, "image": None}
+        return {
+            "chat": f'Bild erzeugt: "{result.prompt}"',
+            "speech": "Ich hab dir ein Bild erstellt — schau ins Chat-Fenster.",
+            "image": result,
+        }
+
+    # ------------------------------------------------------------------
+    def handle_windows(self, text: str) -> str:
+        parse_prompt = (
+            "Du bist ein Befehls-Parser für Windows-Steuerung. Analysiere den "
+            "folgenden Nutzer-Befehl und gib AUSSCHLIESSLICH ein einzeiliges "
+            "JSON-Objekt zurück (keine Erklärung, kein Markdown, keine "
+            "Code-Fences) mit den Feldern 'action' und 'args'. Erlaubte "
+            "actions: open_app (args: name — eine Anwendung/ein Programm "
+            "starten, z.B. Chrome, Notepad, Obsidian), switch_window (args: "
+            "title — ein bereits offenes Fenster in den Vordergrund holen), "
+            "copy_file (args: src, dst), move_file (args: src, dst), "
+            "clipboard_set (args: text), open_browser (args: url — Trinitys "
+            "eigener, sichtbarer Automatisierungs-Browser), open_url (args: "
+            "url — die URL im GEWÖHNLICHEN Standard-Browser des Nutzers "
+            "öffnen), open_file (args: path — eine Datei oder einen Ordner "
+            "öffnen), close_app (args: name — eine laufende Anwendung "
+            "ordentlich schließen, z.B. Chrome, Notepad, Spotify; \"Browser\" "
+            "meint den gerade genutzten Browser). Passt der Befehl zu keiner Aktion, gib "
+            "{\"action\": \"unknown\"} zurück."
+        )
+        result = self.router.ask(parse_prompt, [{"role": "user", "content": text}], task_type="code")
+        raw = result["text"].strip()
+
+        fence_match = _JSON_FENCE_RE.search(raw)
+        if fence_match:
+            raw = fence_match.group(1).strip()
+
+        try:
+            parsed = json.loads(raw)
+            action = parsed.get("action", "unknown")
+            args = parsed.get("args", {}) or {}
+        except (json.JSONDecodeError, AttributeError) as exc:
+            logger.warning("Windows-Befehl konnte nicht geparst werden (%s): %r", exc, raw)
+            return "Den Befehl habe ich nicht verstanden."
+
+        if action not in WINDOWS_ACTIONS:
+            return "Diesen Windows-Befehl kann ich noch nicht ausführen."
+
+        return self._execute_windows_action(action, args)
+
+    def _execute_windows_action(self, action: str, args: dict) -> str:
+        agent = self.windows_agent
+        # Zieldatei 8.4: open_app/switch_window/open_file/open_url laufen
+        # jetzt über ControlService (App-Start via config/apps.json,
+        # Standard-Browser statt Trinitys Playwright-Automatisierungs-
+        # Browser) — copy/move/clipboard/open_browser bleiben direkt bei
+        # WindowsAgentService (keine zweite pygetwindow-/Datei-Logik
+        # pflegen, siehe control_service.py Moduldoc). control_service ist
+        # optional (Default None, siehe __init__) — ohne ihn (z.B. ältere
+        # Tests) fallen open_app/switch_window auf windows_agent direkt
+        # zurück, open_file/open_url melden sauber "nicht verfügbar" statt
+        # zu crashen.
+        control = self.control_service
+        try:
+            if action == "open_app":
+                name = args.get("name", "")
+                ok = control.start_app(name) if control else agent.open_app(name)
+                if not ok and str(name or "").strip().lower() in BROWSER_NAMES:
+                    return user_messages.BROWSER_NOT_FOUND  # Beta 3.5: sagen, WAS zu tun ist
+                return f"{name or 'Die App'} geöffnet." if ok else f"Konnte {name or 'die App'} nicht öffnen."
+            if action == "close_app":
+                # Beta 3.4: nie eine Bestätigung ohne Wirkung — das Ergebnis kommt von ControlService,
+                # und ohne ControlService gibt es ehrlich keine Antwort außer "kann ich nicht".
+                name = str(args.get("name") or "")  # das Modell liefert gelegentlich null/Zahlen
+                if not control or not hasattr(control, "close_app"):
+                    return user_messages.CLOSE_APP_UNAVAILABLE
+                return user_messages.close_app_result(control.close_app(name), name)
+            if action == "switch_window":
+                title = args.get("title", "")
+                ok = control.focus_window(title) if control else agent.switch_to_window(title)
+                return "Gewechselt." if ok else "Dieses Fenster finde ich gerade nicht."
+            if action == "copy_file":
+                ok = agent.copy_file(args.get("src", ""), args.get("dst", ""))
+                return "Kopiert." if ok else "Kopieren hat nicht geklappt."
+            if action == "move_file":
+                ok = agent.move_file(args.get("src", ""), args.get("dst", ""))
+                return "Verschoben." if ok else "Verschieben hat nicht geklappt."
+            if action == "clipboard_set":
+                ok = agent.set_clipboard(args.get("text", ""))
+                return "In die Zwischenablage kopiert." if ok else "Zwischenablage hat nicht funktioniert."
+            if action == "open_browser":
+                ok = agent.open_browser(args.get("url", ""))
+                return "Browser geöffnet." if ok else "Browser konnte ich nicht öffnen."
+            if action == "open_url":
+                if not control:
+                    return "Das kann ich gerade nicht öffnen."
+                ok = control.open_browser(args.get("url", ""))
+                return "Im Standard-Browser geöffnet." if ok else "Konnte die Seite nicht öffnen."
+            if action == "open_file":
+                if not control:
+                    return "Das kann ich gerade nicht öffnen."
+                ok = control.open_file(args.get("path", ""))
+                return "Geöffnet." if ok else "Konnte das nicht öffnen — existiert der Pfad?"
+        except Exception as exc:  # noqa: BLE001 — Regel 4: nie crashen
+            logger.error("Windows-Aktion '%s' fehlgeschlagen: %s", action, exc)
+            return "Dabei ist etwas schiefgegangen."
+        return "Diesen Windows-Befehl kann ich noch nicht ausführen."
+
+    # ------------------------------------------------------------------
+    def handle_email(self, text: str) -> str:  # noqa: ARG002
+        return "E-Mail-Funktionen sind noch nicht eingerichtet — es fehlt der Gmail-Zugang."
+
+    def handle_briefing(self, text: str) -> str:  # noqa: ARG002
+        """Echtes Morning Briefing (Gmail, Termine, ...) gibt es weiterhin
+        nicht (Zieldatei: zurückgestellt auf Nutzer-Anweisung) — aber
+        Zieldatei 9.4.16 "im Daily Briefing erwähnen" wird hier so weit wie
+        möglich gehalten: der Wochen-Kosten-Bericht (siehe token_log.
+        weekly_report(), auch die Grundlage für den Freitags-Telegram-Job in
+        main.py) wird an den Stub angehängt, jederzeit auf Anfrage abrufbar,
+        nicht nur freitags. Kein Absturz falls logs/tokens.json fehlt/leer
+        ist (Regel 4) — weekly_report() liefert dann nur Nullen."""
+        from backend.services import token_log
+
+        stub = "Ein vollständiges Morning Briefing ist in dieser Version noch nicht eingerichtet."
+        try:
+            report = token_log.weekly_report()
+            return f"{stub} {report['message']}"
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("Wochenbericht für Briefing-Stub fehlgeschlagen: %s", exc)
+            return stub
+
+    _STAGE_PARSE_PROMPT = (
+        "Du bist ein Befehls-Parser für eine Projektion auf einen zweiten "
+        "Bildschirm (\"Bildschirm 2\"/\"Ambient Display\"). Analysiere den "
+        "folgenden Nutzer-Befehl und gib AUSSCHLIESSLICH ein einzeiliges "
+        "JSON-Objekt zurück (keine Erklärung, kein Markdown, keine "
+        "Code-Fences) mit den Feldern 'action', 'kind', 'src', 'title'. "
+        "'action' ist 'show' oder 'clear' (z.B. bei \"räum Bildschirm 2 auf\", "
+        "\"mach den Bildschirm leer\"). 'kind' (nur bei action='show') ist "
+        "'url', 'note' oder 'unknown'. 'src' ist bei 'url' die vollständige "
+        "URL (ergänze https:// falls nötig), bei 'note' der Name/Pfad einer "
+        "Vault-Notiz. 'title' ist eine kurze Beschreibung. Beispiel: "
+        "'zeig mir wikipedia.org auf bildschirm 2' -> "
+        "{\"action\":\"show\",\"kind\":\"url\",\"src\":\"https://wikipedia.org\","
+        "\"title\":\"Wikipedia\"}. Passt nichts, gib "
+        "{\"action\":\"show\",\"kind\":\"unknown\"} zurück."
+    )
+
+    def handle_stage(self, text: str) -> dict:
+        """
+        Langzeit-Ziel Ambient Display, Modus "stage" (CLAUDE.md: "Inhalte
+        auf Bildschirm 2 via WS-Typ stage: Bilder, URLs, Videos,
+        Vault-Notes"). Bild-Projektion läuft NICHT über diesen Intent,
+        sondern automatisch als Nebeneffekt von handle_image_gen() (ein
+        generiertes Bild geht direkt als stage-Broadcast raus, siehe
+        TrinityCore.process_turn()) — hier geht es um explizit vom Nutzer
+        benannte URLs/Vault-Notizen. Gleicher LLM-JSON-Parse wie
+        handle_windows() (natürliche Sprache ist zu variabel für feste
+        Keywords), Ergebnis geht als 'stage'-Feld durch
+        _handle_orchestrated_intent() an TrinityCore, die daraus den
+        `type:'stage'`-Broadcast baut (Orchestrator kennt kein Electron/
+        WebSocket, siehe Moduldocstring).
+
+        Kein Absturz bei irgendeinem Fehlschlag (Regel 4/10) — klare Ansage
+        statt stillem Nichtstun oder Exception."""
+        result = self.router.ask(self._STAGE_PARSE_PROMPT, [{"role": "user", "content": text}], task_type="code")
+        raw = result["text"].strip()
+        fence_match = _JSON_FENCE_RE.search(raw)
+        if fence_match:
+            raw = fence_match.group(1).strip()
+
+        try:
+            command = StageCommand.model_validate(json.loads(raw))
+        except (json.JSONDecodeError, AttributeError, ValidationError) as exc:
+            logger.warning("Stage-Befehl konnte nicht geparst werden (%s): %r", exc, raw)
+            return {"chat": "Das habe ich nicht verstanden.", "speech": "Das habe ich nicht verstanden.", "stage": None}
+
+        if command.action == "clear":
+            return {
+                "chat": "Bildschirm 2 wird geleert.", "speech": "Bildschirm 2 ist jetzt leer.",
+                "stage": {"action": "clear"},
+            }
+
+        src = command.src.strip()
+        title = (command.title or src).strip()
+
+        if command.kind == "url" and src:
+            return {
+                "chat": f"Zeige {src} auf Bildschirm 2.", "speech": "Zeig ich dir auf dem zweiten Bildschirm.",
+                "stage": {"action": "show", "kind": "url", "src": src, "title": title},
+            }
+        if command.kind == "note" and src:
+            note_text = self._read_vault_note(src)
+            if note_text is None:
+                msg = f'Die Notiz "{src}" finde ich im Vault nicht.'
+                return {"chat": msg, "speech": msg, "stage": None}
+            return {
+                "chat": f"Zeige die Notiz \"{title}\" auf Bildschirm 2.",
+                "speech": "Zeig ich dir auf dem zweiten Bildschirm.",
+                "stage": {"action": "show", "kind": "note", "text": note_text, "title": title},
+            }
+
+        msg = "Das kann ich noch nicht auf Bildschirm 2 zeigen — sag mir eine URL oder eine Vault-Notiz."
+        return {"chat": msg, "speech": msg, "stage": None}
+
+    def _read_vault_note(self, name: str, max_chars: int = 4000) -> str | None:
+        """Sucht `name` (Pfad relativ zum Vault ODER bloßer Dateiname) im
+        Obsidian-Vault. `None` wenn kein Vault konfiguriert ist oder nichts
+        gefunden wurde (Regel 4/10) — nie eine Exception."""
+        vault_path = getattr(self.memory, "vault_path", None)
+        if vault_path is None:
+            return None
+        try:
+            candidate = vault_path / name
+            if not candidate.is_file():
+                candidate = vault_path / f"{name}.md"
+            if not candidate.is_file():
+                matches = list(vault_path.rglob(f"{name}.md")) or list(vault_path.rglob(f"*{name}*.md"))
+                candidate = matches[0] if matches else None
+            if candidate is None or not candidate.is_file():
+                return None
+            return candidate.read_text(encoding="utf-8", errors="replace")[:max_chars]
+        except Exception as exc:  # noqa: BLE001 — Regel 4: nie crashen
+            logger.warning("Vault-Notiz '%s' konnte nicht gelesen werden: %s", name, exc)
+            return None

@@ -1,0 +1,271 @@
+"""
+Dashboard-Server — Zieldatei Block 10.1/10.2 (KERN).
+
+Architektur-Entscheidung: FastAPI/uvicorn laufen NICHT in einem zweiten
+OS-Thread, sondern als weiterer asyncio.Task auf DEMSELBEN Event-Loop wie
+main.py's bestehender WebSocket-Server (uvicorn.Server.serve() ist selbst
+eine Coroutine, siehe main.py start_dashboard_server()). Das vermeidet eine
+komplette zweite Klasse von Thread-Sicherheits-Problemen beim Zugriff auf
+dieselbe TrinityCore-Instanz (kein zweiter `core`, keine
+call_soon_threadsafe-Brücken nötig wie sonst beim Cross-Thread-Zugriff,
+siehe TrinityCore._wake_graph_loop()).
+
+Jeder Endpunkt, der etwas Blockierendes tut (core.process_turn() macht
+echte Ollama-/TTS-Aufrufe, core.local.is_reachable() echte HTTP-Requests),
+gibt das trotzdem an einen Executor-Thread ab (loop.run_in_executor) — sonst
+würde ein einzelner langsamer Dashboard-Request den ganzen Event-Loop
+(Voice Loop, Builder-Broadcasts, Telegram-Polling) für die Dauer blockieren.
+
+Alle Endpunkte lesen/rufen NUR core.* bzw. bereits bestehende Services auf
+— kein eigener Zustand, kein zweiter Orchestrator (Regel 1). `POST
+/api/chat` läuft über denselben `TrinityCore.process_turn()` wie Voice Loop
+und Electron-Textzeile, nur mit `speak=False` (siehe dortiger Docstring —
+Trinity bleibt stumm auf dem PC, der Text erscheint trotzdem überall im
+selben Chat-Verlauf).
+"""
+from __future__ import annotations
+
+import asyncio
+import logging
+import time
+from pathlib import Path
+from typing import Any
+
+from fastapi import Depends, FastAPI, HTTPException, Request, WebSocket, WebSocketDisconnect
+from fastapi.responses import FileResponse, JSONResponse, Response
+from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel
+
+from backend.dashboard import auth
+from backend.services import self_optimize, token_log
+
+logger = logging.getLogger("trinity.dashboard")
+
+STATIC_DIR = Path(__file__).resolve().parent / "static"
+WS_PUSH_INTERVAL_SECONDS = 5  # Zieldatei 10.1.3
+
+# core.local.is_reachable() macht einen echten HTTP-Call zu Ollama
+# (/api/tags). Live gemessen auf der Referenzmaschine (siehe STATUS.md
+# Phase 10): ~2s Laufzeit für reine Metadaten, obwohl keine Inferenz
+# stattfindet. Der TTL muss deutlich GRÖSSER als WS_PUSH_INTERVAL_SECONDS
+# sein, nicht kleiner: bei einem TTL knapp unter dem Push-Intervall ist der
+# Eintrag bei jedem einzelnen Tick schon wieder abgelaufen (Sleep allein
+# dauert ja schon so lange wie der TTL) — genau das wurde live gemessen und
+# war beim ersten Versuch (TTL=4s < 5s Sleep) noch ein Cache-Miss bei JEDEM
+# Tick, keine Verbesserung. "Ist Ollama erreichbar" ändert sich ohnehin nur
+# langsam — ein paar Sekunden Staleness sind für einen Status-Punkt im
+# Dashboard unkritisch. Mit TTL=20s trifft der Cache die meisten Ticks und
+# nur etwa alle 20s fällt einmal der echte ~2s-Call an.
+_REACHABILITY_CACHE_TTL_SECONDS = 20.0
+_reachability_cache: dict[int, tuple[float, bool]] = {}
+
+
+class ChatMessage(BaseModel):
+    text: str
+
+
+class PinPayload(BaseModel):
+    pin: str
+
+
+def _bearer_token(request: Request) -> str | None:
+    header = request.headers.get("Authorization", "")
+    if header.startswith("Bearer "):
+        return header[len("Bearer "):]
+    return None
+
+
+def _cached_local_llm_reachable(core) -> bool:
+    """Cache-Key ist id(core), nicht core selbst oder ein fester String —
+    jede TrinityCore-Instanz (z.B. mehrere in Tests) bekommt so ihren
+    eigenen gecachten Wert statt sich versehentlich einen zu teilen."""
+    key = id(core)
+    now = time.time()
+    cached = _reachability_cache.get(key)
+    if cached is not None and (now - cached[0]) < _REACHABILITY_CACHE_TTL_SECONDS:
+        return cached[1]
+    value = core.local.is_reachable()
+    _reachability_cache[key] = (now, value)
+    return value
+
+
+def _build_status(core) -> dict[str, Any]:
+    """Synchron und damit executor-sicher — macht echte, blockierende
+    HTTP-Requests (core.local.is_reachable()). Kein Absturz bei Fehlern
+    (Regel 4): ein kaputter Einzel-Check liefert nur einen Fehlerhinweis
+    statt den ganzen Status-Aufbau zu verhindern."""
+    def _safe(fn, default):
+        try:
+            return fn()
+        except Exception as exc:  # noqa: BLE001
+            logger.debug("Status-Teilcheck fehlgeschlagen: %s", exc)
+            return default
+
+    return {
+        "type": "status",
+        "uptime_seconds": round(time.time() - core.started_at, 1),
+        "voice_state": core.state,
+        "last_source": core.last_source,
+        "game_mode_active": core._game_mode_active.is_set(),
+        # "enabled" (Konfiguration) getrennt von "reachable"/"configured"
+        # (live geprüft) — damit das Dashboard echte drei Zustände zeigen
+        # kann (Zieldatei 10.2.7 "grün/gelb/grau"): gray = per settings.json
+        # abgeschaltet, yellow = eingeschaltet aber gerade nicht erreichbar,
+        # green = eingeschaltet und erreichbar. Reine Feature-Schalter ohne
+        # eigene Erreichbarkeit (Wake-Word/Voice Loop/Selbstentwicklung)
+        # bleiben zweistufig (an/aus), es gibt dort kein "degradiert".
+        "services": {
+            "local_llm": {"enabled": core.local.enabled, "reachable": _safe(lambda: _cached_local_llm_reachable(core), False)},
+            "claude": {"enabled": True, "reachable": _safe(lambda: core.llm.configured, False)},
+            "telegram": {"enabled": True, "reachable": _safe(lambda: core.telegram.configured, False)},
+            "wake_word_enabled": core.wake_word.enabled,
+            "voice_loop_enabled": core.voice_loop_enabled,
+            "self_dev_enabled": core.self_dev.enabled,
+        },
+        "routing": {k: v for k, v in core.router.routing.items() if isinstance(v, str)},
+        "alerts": _safe(lambda: self_optimize.get_recent_alerts(10), []),
+    }
+
+
+def _build_metrics() -> dict[str, Any]:
+    """Ebenfalls synchron/executor-sicher (Datei-I/O in token_log)."""
+    try:
+        return {"today_cost_usd": token_log.today_cost_usd(), "week": token_log.weekly_report()}
+    except Exception as exc:  # noqa: BLE001 — Regel 4
+        logger.warning("Metriken-Aufbau fehlgeschlagen: %s", exc)
+        return {"today_cost_usd": 0.0, "week": {}}
+
+
+def _build_snapshot(core) -> dict[str, Any]:
+    status = _build_status(core)
+    status["metrics"] = _build_metrics()
+    return status
+
+
+def create_app(core, port: int = 8080) -> FastAPI:
+    app = FastAPI(title="Trinity Dashboard", docs_url=None, redoc_url=None)
+    app.state.core = core
+
+    async def _require_auth(request: Request) -> None:
+        """Zieldatei 10.4 (GATE): schützt sicherheitsrelevante Endpunkte
+        NUR wenn dashboard.auth.enabled=true — per Default aus (Regel 9),
+        ändert also nichts am Verhalten von 10.1-10.3."""
+        if not auth.is_enabled(core.settings):
+            return
+        if not auth.is_valid_session(_bearer_token(request)):
+            raise HTTPException(status_code=401, detail="Nicht angemeldet")
+
+    @app.get("/api/status")
+    async def get_status():
+        loop = asyncio.get_running_loop()
+        return await loop.run_in_executor(None, _build_status, core)
+
+    @app.get("/api/metrics")
+    async def get_metrics():
+        loop = asyncio.get_running_loop()
+        return await loop.run_in_executor(None, _build_metrics)
+
+    @app.get("/api/interactions")
+    async def get_interactions(limit: int = 20):
+        loop = asyncio.get_running_loop()
+        limit = max(1, min(limit, 100))  # Regel 4: kein unbegrenztes/negatives Limit von außen
+        interactions = await loop.run_in_executor(None, self_optimize.get_recent_interactions, limit)
+        return {"interactions": interactions}
+
+    @app.post("/api/chat")
+    async def post_chat(message: ChatMessage, _auth=Depends(_require_auth)):
+        text = message.text.strip()
+        if not text:
+            return {"reply": "", "source": "fallback"}
+        loop = asyncio.get_running_loop()
+        # speak=False (positional, siehe process_turn()-Signatur) — Trinity
+        # antwortet im Dashboard, bleibt aber auf dem Haupt-PC stumm.
+        result = await loop.run_in_executor(None, core.process_turn, text, False)
+        return {"reply": result["reply"], "source": result["source"]}
+
+    # ------------------------------------------------------------------
+    # Auth — Zieldatei 10.4 (GATE). Siehe backend/dashboard/auth.py
+    # Moduldoc für die secure-context-Einschränkung von WebAuthn.
+    # ------------------------------------------------------------------
+    @app.get("/api/auth/status")
+    async def auth_status():
+        return {
+            "enabled": auth.is_enabled(core.settings),
+            "configured": auth.is_configured(core.settings),
+            "methods": auth.available_methods(core.settings),
+        }
+
+    @app.post("/api/auth/logout")
+    async def auth_logout(request: Request):
+        """Gegenstück zu create_session() — ohne das blieb eine Session bis
+        zu 12h gültig, ein Nutzer konnte PIN/Fingerabdruck nie erneut testen
+        (real beobachtet, 2026-09-20). Kein Auth-Gate nötig: Abmelden ist nie
+        gefährlich, ein fehlender/ungültiger Token ist ein No-Op (Regel 4)."""
+        auth.invalidate_session(_bearer_token(request))
+        return {"ok": True}
+
+    @app.post("/api/auth/pin/set")
+    async def auth_pin_set(payload: PinPayload, request: Request):
+        if not auth.can_modify_auth_setup(core.settings, _bearer_token(request)):
+            raise HTTPException(status_code=403, detail="Bereits eingerichtet — erst anmelden")
+        ok, message = auth.set_pin(core.settings, payload.pin)
+        if not ok:
+            return JSONResponse({"ok": False, "message": message}, status_code=400)
+        return {"ok": True, "message": message, "token": auth.create_session()}
+
+    @app.post("/api/auth/pin/verify")
+    async def auth_pin_verify(payload: PinPayload):
+        ok, message = auth.verify_pin(core.settings, payload.pin)
+        if not ok:
+            return {"ok": False, "message": message}
+        return {"ok": True, "message": message, "token": auth.create_session()}
+
+    @app.get("/api/auth/webauthn/register/options")
+    async def auth_webauthn_register_options(request: Request):
+        if not auth.can_modify_auth_setup(core.settings, _bearer_token(request)):
+            raise HTTPException(status_code=403, detail="Bereits eingerichtet — erst anmelden")
+        return Response(content=auth.build_registration_options(core.settings), media_type="application/json")
+
+    @app.post("/api/auth/webauthn/register/verify")
+    async def auth_webauthn_register_verify(payload: dict[str, Any], request: Request):
+        if not auth.can_modify_auth_setup(core.settings, _bearer_token(request)):
+            raise HTTPException(status_code=403, detail="Bereits eingerichtet — erst anmelden")
+        ok, message = auth.verify_registration(core.settings, payload, port)
+        if not ok:
+            return JSONResponse({"ok": False, "message": message}, status_code=400)
+        return {"ok": True, "message": message, "token": auth.create_session()}
+
+    @app.get("/api/auth/webauthn/login/options")
+    async def auth_webauthn_login_options():
+        return Response(content=auth.build_authentication_options(core.settings), media_type="application/json")
+
+    @app.post("/api/auth/webauthn/login/verify")
+    async def auth_webauthn_login_verify(payload: dict[str, Any]):
+        ok, message = auth.verify_authentication(core.settings, payload, port)
+        if not ok:
+            return JSONResponse({"ok": False, "message": message}, status_code=400)
+        return {"ok": True, "message": message, "token": auth.create_session()}
+
+    @app.websocket("/ws")
+    async def ws_status(websocket: WebSocket):
+        await websocket.accept()
+        loop = asyncio.get_running_loop()
+        try:
+            while True:
+                snapshot = await loop.run_in_executor(None, _build_snapshot, core)
+                await websocket.send_json(snapshot)
+                await asyncio.sleep(WS_PUSH_INTERVAL_SECONDS)
+        except WebSocketDisconnect:
+            pass
+        except Exception as exc:  # noqa: BLE001 — Regel 4: ein WS-Fehler darf den Server nie mitreißen
+            logger.debug("Dashboard-WS beendet: %s", exc)
+
+    @app.get("/")
+    async def index():
+        return FileResponse(STATIC_DIR / "index.html")
+
+    # Statische Dateien (app.js, manifest.json, Service Worker, Icons) —
+    # NACH den API-Routen gemounted, sonst würde /api/* als Dateipfad
+    # interpretiert (StaticFiles hätte sonst Vorrang).
+    app.mount("/", StaticFiles(directory=str(STATIC_DIR), html=True), name="static")
+    return app

@@ -1,0 +1,410 @@
+"""
+TTSService — der EINZIGE Ort im Projekt, der Sprachausgabe erzeugt
+(Architektur-Regel 2). Niemand sonst importiert TTS/pyttsx3 direkt.
+
+Kette: XTTS v2 (GPU, primär) -> pyttsx3 (CPU, Fallback) -> still (Regel 4/10:
+kein Absturz, auch wenn XTTS nicht installiert ist oder keine GPU da ist).
+
+Phase 7.1.1 (real getestet, siehe STATUS.md): auf dieser Maschine liefert
+`pip show torch` einen "+cpu"-Build (torch.cuda.is_available() == False,
+0 Geräte) — PyTorch hat unter Windows keine offiziellen ROCm/HIP-Wheels für
+AMD-GPUs, obwohl Ollama dieselbe RX 6800 XT über seinen eigenen, komplett
+separaten HIP-Runtime-Bundle sehr wohl nutzt (bestätigt: `size_vram` in
+`ollama ps` zeigt volle GPU-Residenz). Beide Fakten schließen sich nicht
+aus — es sind zwei unabhängige Software-Stacks. `_select_device()` prüft das
+zur Laufzeit selbst (kein hartkodiertes "geht nicht") und fällt automatisch
+auf CPU zurück, sobald entweder keine CUDA/ROCm-GPU sichtbar ist ODER Ollama
+gerade ein Modell geladen hat (VRAM-Management, Phase 7.2.8).
+
+`speak()` ist unterbrechbar: übergib ein `threading.Event`, das gesetzt wird
+sobald Sprache erkannt wird (siehe STTService.monitor_for_interrupt) — die
+Wiedergabe bricht dann sofort ab und `speak()` liefert `False` zurück statt
+`True`. Das `tts_done`-WebSocket-Event wird bewusst NICHT hier, sondern vom
+aufrufenden Orchestrator/Core gesendet (TTSService kennt keine WebSockets,
+Regel 2 bleibt sauber getrennt von der Transport-Schicht).
+"""
+from __future__ import annotations
+
+import json
+import logging
+import os
+import re
+import threading
+import time
+from pathlib import Path
+
+from backend.services.config import get as cfg_get
+
+logger = logging.getLogger("trinity.tts_service")
+
+PROJECT_ROOT = Path(__file__).resolve().parents[2]
+PRONUNCIATION_MAP_PATH = PROJECT_ROOT / "config" / "pronunciation_map.json"
+
+
+_MD_HEADER_RE = re.compile(r"^#{1,6}\s*", re.MULTILINE)
+_MD_BULLET_RE = re.compile(r"^\s*[-*+]\s+", re.MULTILINE)
+_MD_NUMBERED_RE = re.compile(r"^\s*\d+[.)]\s+", re.MULTILINE)
+# Bold zuerst (** / __), danach Italic — beide nur bei direkt anliegendem
+# Text ohne Leerzeichen (kein "\s" direkt hinter dem öffnenden bzw. vor dem
+# schließenden Marker). Ohne diese Einschränkung frisst die Regex echte
+# Multiplikationszeichen in Zahlenausdrücken wie "1 * 4 + 0 * 2" (real
+# reproduziert: wurde zu "1  4 + 0" statt unverändert zu bleiben) — Sternchen
+# als Emphase stehen nie direkt neben einem Leerzeichen, Multiplikation fast
+# immer. Einzelnes "_" wird bewusst NICHT angefasst (kommt zu häufig in
+# Bezeichnern wie "two_stage_enabled" vor, um sicher zu sein).
+_MD_BOLD_RE = re.compile(r"(\*\*|__)(?!\s)(.+?)(?<!\s)\1")
+_MD_ITALIC_RE = re.compile(r"\*(?!\s)([^*\n]+?)(?<!\s)\*")
+_MD_CODE_BLOCK_RE = re.compile(r"```.*?```", re.DOTALL)
+_MD_INLINE_CODE_RE = re.compile(r"`([^`]*)`")
+
+
+def _strip_markdown_for_speech(text: str) -> str:
+    """
+    Defensiver zweiter Filter: entfernt übrig gebliebenes Markdown, falls das
+    LLM die VOICE_STYLE_INSTRUCTION (siehe main.py) nicht vollständig
+    befolgt hat — real beobachtet bei einer ausführlichen Two-Stage-
+    Antwort (Überschriften, nummerierte Listen). Wird laut vorgelesen, muss
+    also reiner Fließtext sein.
+    """
+    text = _MD_CODE_BLOCK_RE.sub(" ", text)
+    text = _MD_INLINE_CODE_RE.sub(r"\1", text)
+    text = _MD_HEADER_RE.sub("", text)
+    text = _MD_BULLET_RE.sub("", text)
+    text = _MD_NUMBERED_RE.sub("", text)
+    text = _MD_BOLD_RE.sub(r"\2", text)
+    text = _MD_ITALIC_RE.sub(r"\1", text)
+    return text
+
+
+def _load_pronunciation_map() -> dict[str, str]:
+    try:
+        return json.loads(PRONUNCIATION_MAP_PATH.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as exc:
+        logger.warning("pronunciation_map.json konnte nicht geladen werden: %s", exc)
+        return {}
+
+
+# Phase 7.2.7: liegt hier eine Referenz-Aufnahme, wird sie automatisch fürs
+# Stimm-Klonen genutzt, auch OHNE dass tts.speaker_wav in settings.json
+# gesetzt ist ("falls vorhanden -> aktivieren, falls nicht -> Standardstimme,
+# kein Fehler"). Ein explizit gesetztes tts.speaker_wav hat weiterhin Vorrang
+# (siehe __init__). Ordner laut CLAUDE.md "Ordnerstruktur".
+DEFAULT_REFERENCE_WAV = "electron/assets/voices/reference.wav"
+
+
+def _add_ffmpeg_dll_search_dirs() -> None:
+    """Python 3.8+ durchsucht unter Windows PATH NICHT mehr automatisch nach
+    Abhängigkeiten geladener DLLs (nur noch os.add_dll_directory()-Einträge,
+    das Verzeichnis der DLL selbst, System32 oder das Programmverzeichnis) —
+    torchcodec (entschlüsselt speaker_wav fürs Stimm-Klonen, siehe
+    _speak_xtts()) hängt von den FFmpeg-Shared-DLLs (avcodec/avutil/...) ab,
+    die zwar per PATH auffindbar sind, aber ohne diesen Aufruf trotzdem nicht
+    geladen werden können. Real reproduziert: `ctypes`/`torch.ops.load_library`
+    scheiterte mit "Could not find module libtorchcodec_core9.dll (or one of
+    its dependencies)", obwohl `where.exe avcodec-63.dll` das FFmpeg-Verzeichnis
+    korrekt fand — ein reines Windows/Python-DLL-Suchpfad-Detail, kein kaputtes
+    FFmpeg. Regel 4: jeder Eintrag einzeln versucht, ein ungültiger/nicht
+    hinzufügbarer Pfad darf die übrigen nicht verhindern; auf Nicht-Windows
+    existiert os.add_dll_directory nicht -> stiller No-Op."""
+    add_dir = getattr(os, "add_dll_directory", None)
+    if add_dir is None:
+        return
+    for entry in os.environ.get("PATH", "").split(os.pathsep):
+        if entry and os.path.isdir(entry):
+            try:
+                add_dir(entry)
+            except OSError:
+                pass
+
+
+class TTSService:
+    def __init__(self, settings: dict, local_llm_service=None):
+        # "xtts" (Standard, Produktion) oder "pyttsx3" (schnelles Testen ohne
+        # ~2GB-Modell-Ladezeit) — vorher totes Feld, hier erstmals ausgelesen.
+        self.engine = cfg_get(settings, "tts.engine", "xtts")
+        self.language = cfg_get(settings, "tts.language", "de")
+        self.speaker = cfg_get(settings, "tts.speaker", "Ana Florence")
+        self.speaker_wav = cfg_get(settings, "tts.speaker_wav", None)
+        if not self.speaker_wav and (PROJECT_ROOT / DEFAULT_REFERENCE_WAV).exists():
+            logger.info(
+                "tts.speaker_wav nicht gesetzt, aber %s gefunden — Stimm-Klonen "
+                "automatisch aktiviert (Phase 7.2.7)", DEFAULT_REFERENCE_WAV,
+            )
+            self.speaker_wav = DEFAULT_REFERENCE_WAV
+        self.requested_device = cfg_get(settings, "tts.device", "cuda")
+        # Phase 7.2.8 VRAM-Management: optionale Referenz auf LocalLLMService,
+        # damit XTTS weiß ob Ollama gerade ein Modell geladen hat (siehe
+        # _select_device()). None (z.B. in Tests) -> Gerätewahl richtet sich
+        # nur nach tts.device/Torch-Verfügbarkeit, kein Fehler (Regel 4).
+        self._local_llm = local_llm_service
+
+        self._xtts_model = None
+        self._xtts_lock = threading.Lock()
+        self._xtts_load_attempted = False
+        self._xtts_device = "cpu"
+        # Beta 1.6: bis zu diesem time.monotonic()-Zeitpunkt erzwingt
+        # force_cpu() das CPU-Gerät (bei knappem RAM, siehe memory_guard.py).
+        self._force_cpu_until = 0.0
+        # Beta 2.3: TrinityCore hängt hier einen Callback (code, **details) ein.
+        # "tts_slow" = XTTS synthetisiert gerade auf dem Prozessor (mehrere
+        # Sekunden pro Satz) — der Nutzer soll wissen, warum es dauert.
+        self.on_event = None
+
+        self._pronunciation_map = _load_pronunciation_map()
+        # längste Begriffe zuerst ersetzen (z.B. "Update-Loop" vor "Update"),
+        # Wortgrenzen-Regex damit "Browser" nicht auch in "Browserleiste" greift
+        self._pronunciation_patterns = [
+            (re.compile(r"\b" + re.escape(term) + r"\b", re.IGNORECASE), replacement)
+            for term, replacement in sorted(
+                self._pronunciation_map.items(), key=lambda kv: -len(kv[0])
+            )
+        ]
+
+    def _apply_pronunciation_map(self, text: str) -> str:
+        for pattern, replacement in self._pronunciation_patterns:
+            text = pattern.sub(replacement, text)
+        return text
+
+    # ------------------------------------------------------------------
+    # XTTS v2
+    # ------------------------------------------------------------------
+    def _ensure_xtts_loaded(self) -> bool:
+        if self._xtts_model is not None:
+            return True
+        if self._xtts_load_attempted:
+            return False
+        with self._xtts_lock:
+            if self._xtts_model is not None:
+                return True
+            if self._xtts_load_attempted:
+                return False
+            self._xtts_load_attempted = True
+            _add_ffmpeg_dll_search_dirs()
+            try:
+                from TTS.api import TTS
+
+                self._xtts_device = self._select_device()
+                if self.requested_device == "cuda" and self._xtts_device == "cpu":
+                    logger.warning(
+                        "tts.device=cuda konfiguriert, XTTS läuft aber auf CPU (%s) — "
+                        "das ist für Echtzeit spürbar langsamer.", self._cpu_reason(),
+                    )
+                logger.info("Lade XTTS v2 (Gerät: %s) — kann beim ersten Start ~2GB laden...", self._xtts_device)
+                self._xtts_model = TTS("tts_models/multilingual/multi-dataset/xtts_v2").to(
+                    self._xtts_device
+                )
+                logger.info("XTTS v2 geladen.")
+                return True
+            except Exception as exc:  # noqa: BLE001
+                logger.error("XTTS v2 konnte nicht geladen werden, falle auf pyttsx3 zurück: %s", exc)
+                self._xtts_model = None
+                return False
+
+    def _select_device(self) -> str:
+        """
+        Phase 7.1.1 + 7.2.8: welches Gerät soll XTTS JETZT nutzen?
+
+        cpu, wenn: tts.device != "cuda" konfiguriert; ODER torch sieht keine
+        CUDA/ROCm-GPU (auf dieser Windows+AMD-Maschine aktuell immer der
+        Fall, siehe Moduldoc); ODER Ollama hat gerade ein Modell geladen
+        (VRAM-Management — beide Prozesse sollen sich nicht dieselbe GPU
+        streitig machen). Sonst cuda. Wird sowohl beim ersten Laden als auch
+        vor JEDEM speak()-Aufruf neu ausgewertet (siehe _maybe_swap_device),
+        damit "Ollama fertig -> XTTS zurück auf GPU" ohne manuellen Eingriff
+        funktioniert.
+        """
+        if time.monotonic() < self._force_cpu_until:
+            return "cpu"
+        if self.requested_device != "cuda":
+            return "cpu"
+        try:
+            import torch
+            if not torch.cuda.is_available():
+                return "cpu"
+        except Exception:  # noqa: BLE001 — Regel 4: nie crashen, im Zweifel CPU
+            return "cpu"
+        if self._local_llm is not None:
+            try:
+                if self._local_llm.has_loaded_models():
+                    return "cpu"
+            except Exception:  # noqa: BLE001
+                pass
+        return "cuda"
+
+    def force_cpu(self, seconds: float = 120.0) -> None:
+        """Beta 1.6: XTTS für `seconds` Sekunden auf dem Prozessor halten (der
+        MemoryGuard meldet knappen Arbeitsspeicher, während ein Ollama-Modell
+        lädt). Danach entscheidet _select_device() wieder normal; ein bereits
+        geladenes Modell wechselt beim nächsten speak() per _maybe_swap_device()."""
+        self._force_cpu_until = time.monotonic() + max(0.0, seconds)
+
+    def _cpu_reason(self) -> str:
+        """Nur für die Log-Meldung in _ensure_xtts_loaded() — erklärt WARUM
+        gerade CPU statt der konfigurierten GPU läuft."""
+        try:
+            import torch
+            if not torch.cuda.is_available():
+                return (
+                    "keine kompatible GPU über torch erkannt — ROCm/AMD unter "
+                    "Windows ist über offizielle PyTorch-Wheels nicht unterstützt"
+                )
+        except Exception:  # noqa: BLE001
+            return "torch/GPU-Status konnte nicht geprüft werden"
+        return "Ollama hat gerade ein Modell geladen (VRAM-Management)"
+
+    def _maybe_swap_device(self) -> None:
+        """Vor jedem speak()-Aufruf: läuft XTTS gerade auf einem anderen
+        Gerät als _select_device() jetzt empfiehlt, wechselt das geladene
+        Modell live rüber (torch .to() verschiebt die Gewichte, kein
+        Neuladen von der Platte nötig). Auf dieser Maschine aktuell immer
+        ein No-Op (self._xtts_device bleibt dauerhaft "cpu", siehe Moduldoc)
+        — real gegen Mocks getestet (test_tts_service.py) und bereit für
+        eine künftige GPU-fähige torch-Umgebung. Fehlschlag beim Wechsel
+        (Regel 4): XTTS bleibt einfach auf dem bisherigen Gerät, kein Crash."""
+        desired = self._select_device()
+        if desired == self._xtts_device or self._xtts_model is None:
+            return
+        try:
+            logger.info("VRAM-Management: XTTS wechselt von %s auf %s", self._xtts_device, desired)
+            self._xtts_model.to(desired)
+            self._xtts_device = desired
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("XTTS-Gerätewechsel auf %s fehlgeschlagen, bleibe auf %s: %s", desired, self._xtts_device, exc)
+
+    def _speak_xtts(self, text: str, interrupt_event: threading.Event | None) -> bool:
+        if not self._ensure_xtts_loaded():
+            raise RuntimeError("XTTS nicht verfügbar")
+        self._maybe_swap_device()
+        if self._xtts_device == "cpu" and self.on_event is not None:
+            try:
+                self.on_event("tts_slow")
+            except Exception as exc:  # noqa: BLE001 — eine Meldung darf nie die Sprachausgabe verhindern
+                logger.debug("on_event-Callback fehlgeschlagen: %s", exc)
+
+        import numpy as np
+
+        kwargs = {"text": text, "language": self.language}
+        if self.speaker_wav:
+            wav_path = PROJECT_ROOT / self.speaker_wav
+            if wav_path.exists():
+                kwargs["speaker_wav"] = str(wav_path)
+            else:
+                logger.warning("tts.speaker_wav=%s nicht gefunden — nutze Standardstimme", self.speaker_wav)
+                kwargs["speaker"] = self.speaker
+        else:
+            kwargs["speaker"] = self.speaker
+
+        samples = self._xtts_model.tts(**kwargs)
+        audio = np.array(samples, dtype="float32")
+        sample_rate = getattr(self._xtts_model.synthesizer, "output_sample_rate", 24000)
+
+        return self._play_interruptible(audio, sample_rate, interrupt_event)
+
+    # ------------------------------------------------------------------
+    # Wiedergabe (unterbrechbar, für XTTS-Rohsamples)
+    # ------------------------------------------------------------------
+    def _play_interruptible(self, audio, sample_rate: int, interrupt_event: threading.Event | None) -> bool:
+        import sounddevice as sd
+
+        stopped = threading.Event()
+        sd.play(audio, sample_rate)
+        try:
+            while sd.get_stream().active:
+                if interrupt_event is not None and interrupt_event.is_set():
+                    sd.stop()
+                    stopped.set()
+                    break
+                time.sleep(0.05)
+        finally:
+            if not stopped.is_set():
+                sd.wait()
+        return not stopped.is_set()
+
+    # ------------------------------------------------------------------
+    # pyttsx3 Fallback
+    # ------------------------------------------------------------------
+    def _speak_pyttsx3(self, text: str, interrupt_event: threading.Event | None) -> bool:
+        # Läuft in einem eigenen, frischen OS-PROZESS pro Aufruf (siehe
+        # _pyttsx3_worker.py). Grund, real reproduziert: pyttsx3s SAPI5-
+        # Treiber kehrt bei einem zweiten engine.say()/runAndWait()-Zyklus
+        # im selben Prozess sofort zurück ohne wirklich zu sprechen — das
+        # passiert unabhängig davon, ob die Engine-Instanz gecacht, neu
+        # erzeugt, oder in einem eigenen Thread mit frischem
+        # pythoncom.CoInitialize() läuft (alle drei Varianten wurden isoliert
+        # getestet, alle reproduzierten den Bug). Ein komplett neuer Prozess
+        # umgeht das zuverlässig UND macht Unterbrechung trivial: statt
+        # engine.stop() von außen wird der Prozess einfach terminiert.
+        import subprocess
+        import sys
+
+        worker_path = Path(__file__).with_name("_pyttsx3_worker.py")
+        proc = subprocess.Popen(
+            [sys.executable, str(worker_path)],
+            stdin=subprocess.PIPE,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.PIPE,
+            text=True,
+            encoding="utf-8",
+        )
+        proc.stdin.write(text)
+        proc.stdin.close()
+
+        while True:
+            if interrupt_event is not None and interrupt_event.is_set():
+                proc.terminate()
+                try:
+                    proc.wait(timeout=2)
+                except subprocess.TimeoutExpired:
+                    proc.kill()
+                return False
+            try:
+                proc.wait(timeout=0.05)
+                break
+            except subprocess.TimeoutExpired:
+                continue
+
+        if proc.returncode not in (0, None):
+            stderr = proc.stderr.read() if proc.stderr else ""
+            raise RuntimeError(f"pyttsx3-Worker fehlgeschlagen (Code {proc.returncode}): {stderr}")
+        return True
+
+    # ------------------------------------------------------------------
+    # Öffentliche API
+    # ------------------------------------------------------------------
+    def speak(
+        self, text: str, interrupt_event: threading.Event | None = None, engine: str | None = None
+    ) -> bool:
+        """
+        Spricht `text`. Gibt True zurück wenn vollständig abgespielt, False
+        wenn unterbrochen. Kein Absturz — bei jedem Fehler wird die nächste
+        Fallback-Stufe versucht, im Extremfall bleibt Trinity nur stumm.
+
+        `engine` (Beta 2.2): überschreibt `tts.engine` für DIESEN Aufruf —
+        Systemansagen wie "Kein Mikrofon gefunden" sollen sofort über die
+        schnelle Windows-Stimme kommen, nicht erst nach dem XTTS-Kaltstart.
+        """
+        if not text or not text.strip():
+            return True
+
+        text = _strip_markdown_for_speech(text)
+        text = self._apply_pronunciation_map(text)
+
+        if (engine or self.engine) == "pyttsx3":
+            # Bewusst gewählter Testmodus (tts.engine in settings.json) —
+            # XTTS wird gar nicht erst versucht, kein Kaltstart-Laden.
+            try:
+                return self._speak_pyttsx3(text, interrupt_event)
+            except Exception as exc:  # noqa: BLE001
+                logger.error("pyttsx3 (tts.engine=pyttsx3) fehlgeschlagen — Trinity bleibt stumm: %s", exc)
+                return False
+
+        try:
+            return self._speak_xtts(text, interrupt_event)
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("XTTS-Wiedergabe fehlgeschlagen (%s) — Fallback pyttsx3", exc)
+
+        try:
+            return self._speak_pyttsx3(text, interrupt_event)
+        except Exception as exc:  # noqa: BLE001
+            logger.error("Auch pyttsx3-Fallback fehlgeschlagen — Trinity bleibt stumm: %s", exc)
+            return False

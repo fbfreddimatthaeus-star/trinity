@@ -1,0 +1,551 @@
+"""Tests für Orchestrator/classify_intent (siehe CLAUDE.md "Orchestrator +
+Intent-Routing" + Zieldatei Block 3)."""
+from __future__ import annotations
+
+from unittest.mock import MagicMock
+
+import pytest
+
+from backend.agents.orchestrator import Orchestrator, StageCommand, classify_intent, classify_task_type
+from backend.services import token_log
+
+
+@pytest.fixture(autouse=True)
+def isolated_token_log(tmp_path, monkeypatch):
+    """handle_briefing() liest seit Zieldatei 9.4.16 token_log.weekly_report()
+    — isoliert von der echten logs/tokens.json, damit Tests nicht von
+    zufälligem realen Projektzustand abhängen (nur lesend, aber trotzdem)."""
+    monkeypatch.setattr(token_log, "TOKENS_PATH", tmp_path / "tokens.json")
+    yield
+
+
+@pytest.mark.parametrize(
+    "text,expected",
+    [
+        ("Merk dir dass ich Kaffee mag.", "remember"),
+        ("Schreib mir eine Python-Funktion die eine Liste sortiert.", "code"),
+        ("Kannst du diesen Code debuggen?", "code"),
+        ("Programmier mir ein kleines Skript.", "code"),
+        ("Öffne den Builder.", "builder"),
+        ("Zeig mir den Graphen.", "builder"),
+        ("Zeig mir die Struktur.", "builder"),
+        ("Gib mir eine Übersicht.", "builder"),
+        ("Schließe den Builder.", "builder"),
+        ("Öffne den Taschenrechner.", "windows"),
+        ("Kopiere die Datei nach D:\\Backup.", "windows"),
+        ("Was steht heute an?", "briefing"),
+        ("Hast du neue E-Mails?", "email"),
+        ("Projiziere das Bild auf den zweiten Bildschirm.", "stage"),
+        # Kollisions-Check (siehe INTENT_KEYWORDS-Kommentar): "zeig mir" ist
+        # auch ein windows-Schlüsselwort — stage muss trotzdem gewinnen.
+        ("Zeig mir wikipedia.org auf Bildschirm 2.", "stage"),
+        ("Räum Bildschirm 2 auf.", "stage"),
+        ("Trinity, schau dir meinen Bildschirm an.", "vision"),
+        ("Was siehst du gerade?", "vision"),
+        ("Beschreib das Bild.", "vision"),
+        ("Was ist auf dem Screenshot zu sehen?", "vision"),
+        ("Generier mir ein Bild von einem Fuchs im Wald.", "image_gen"),
+        ("Erstelle ein Bild von einer Berglandschaft.", "image_gen"),
+        ("Mal mir eine Katze.", "image_gen"),
+        ("Wie ist das Wetter heute?", "chat"),
+        ("Was ist die Hauptstadt von Frankreich?", "chat"),
+    ],
+)
+def test_classify_intent(text, expected):
+    assert classify_intent(text) == expected
+
+
+def test_handle_remember_extracts_fact_after_keyword():
+    memory = MagicMock()
+    orch = Orchestrator(MagicMock(), memory, MagicMock())
+    reply = orch.handle_remember("Merk dir dass mein Lieblingsessen Pizza ist.")
+    memory.append_fact.assert_called_once()
+    saved_fact = memory.append_fact.call_args[0][0]
+    assert "Pizza" in saved_fact
+    assert "Gemerkt" in reply
+
+
+def test_handle_remember_without_extractable_fact_does_not_crash():
+    memory = MagicMock()
+    orch = Orchestrator(MagicMock(), memory, MagicMock())
+    reply = orch.handle_remember("merk dir")
+    assert "nicht verstanden" in reply
+    memory.append_fact.assert_not_called()
+
+
+def test_handle_windows_degrades_cleanly_on_unparseable_router_json():
+    router = MagicMock()
+    router.ask.return_value = {"text": "Das ist kein JSON, sorry."}
+    orch = Orchestrator(router, MagicMock(), MagicMock())
+    reply = orch.handle_windows("Öffne irgendwas Kompliziertes.")
+    assert "nicht verstanden" in reply
+
+
+def test_handle_windows_rejects_unknown_action():
+    router = MagicMock()
+    router.ask.return_value = {"text": '{"action": "delete_everything", "args": {}}'}
+    orch = Orchestrator(router, MagicMock(), MagicMock())
+    reply = orch.handle_windows("Lösch alles.")
+    assert "kann ich noch nicht ausführen" in reply
+
+
+def test_handle_windows_executes_known_action():
+    router = MagicMock()
+    router.ask.return_value = {"text": '{"action": "open_app", "args": {"name": "notepad"}}'}
+    windows_agent = MagicMock()
+    windows_agent.open_app.return_value = True
+    orch = Orchestrator(router, MagicMock(), windows_agent)
+    reply = orch.handle_windows("Öffne Notepad.")
+    windows_agent.open_app.assert_called_once_with("notepad")
+    assert "geöffnet" in reply
+
+
+def test_handle_windows_action_exception_does_not_propagate():
+    router = MagicMock()
+    router.ask.return_value = {"text": '{"action": "open_app", "args": {"name": "x"}}'}
+    windows_agent = MagicMock()
+    windows_agent.open_app.side_effect = RuntimeError("boom")
+    orch = Orchestrator(router, MagicMock(), windows_agent)
+    reply = orch.handle_windows("Öffne x.")
+    assert "schiefgegangen" in reply
+
+
+def test_handle_code_returns_chat_and_speech_dict_task_type_code():
+    router = MagicMock()
+    router.ask.return_value = {"text": "```python\ndef f(): pass\n```"}
+    orch = Orchestrator(router, MagicMock(), MagicMock())
+    result = orch.handle_code("Schreib mir eine leere Funktion.")
+    assert isinstance(result, dict)
+    assert "```python" in result["chat"]
+    assert "Code" in result["speech"]
+    assert router.ask.call_args.kwargs.get("task_type") == "code"
+
+
+def test_handle_vision_without_service_configured_returns_clear_message():
+    """Regel 4/9/10: kein vision_service übergeben (Standard bei
+    Orchestrator(...) ohne den Parameter) darf nicht crashen."""
+    orch = Orchestrator(MagicMock(), MagicMock(), MagicMock())
+    reply = orch.handle_vision("Was siehst du?")
+    assert "nicht eingerichtet" in reply
+
+
+def test_handle_vision_disabled_returns_clear_message():
+    vision = MagicMock(enabled=False)
+    orch = Orchestrator(MagicMock(), MagicMock(), MagicMock(), vision_service=vision)
+    reply = orch.handle_vision("Was siehst du?")
+    assert "nicht eingerichtet" in reply
+    vision.analyze_screenshot.assert_not_called()
+
+
+def test_handle_vision_returns_description_from_screenshot():
+    vision = MagicMock(enabled=True)
+    vision.analyze_screenshot.return_value = "Ein Code-Editor mit Python-Datei."
+    orch = Orchestrator(MagicMock(), MagicMock(), MagicMock(), vision_service=vision)
+    reply = orch.handle_vision("Was siehst du?")
+    assert reply == "Ein Code-Editor mit Python-Datei."
+
+
+def test_handle_vision_no_description_returns_clear_fallback():
+    vision = MagicMock(enabled=True)
+    vision.analyze_screenshot.return_value = None
+    orch = Orchestrator(MagicMock(), MagicMock(), MagicMock(), vision_service=vision)
+    reply = orch.handle_vision("Was siehst du?")
+    assert "nichts" in reply
+
+
+def test_handle_vision_low_memory_gives_an_honest_answer():
+    """Beta 1.6: bricht der RAM-Guard das Laden von LLaVA ab, soll Trinity das
+    sagen statt "nichts erkannt" (das klänge, als sei der Bildschirm leer)."""
+    vision = MagicMock(enabled=True)
+    vision.analyze_screenshot.return_value = None
+    vision.last_error = "memory"
+    orch = Orchestrator(MagicMock(), MagicMock(), MagicMock(), vision_service=vision)
+    reply = orch.handle_vision("Was siehst du?")
+    assert "Arbeitsspeicher" in reply
+    assert "nichts" not in reply
+
+
+def test_handle_vision_other_failures_keep_the_generic_message():
+    vision = MagicMock(enabled=True)
+    vision.analyze_screenshot.return_value = None
+    vision.last_error = None
+    orch = Orchestrator(MagicMock(), MagicMock(), MagicMock(), vision_service=vision)
+    assert "nichts" in orch.handle_vision("Was siehst du?")
+
+
+def test_handle_image_gen_without_service_configured_returns_clear_message():
+    """Regel 4/9/10: kein image_gen_service übergeben (Standard bei
+    Orchestrator(...) ohne den Parameter) darf nicht crashen."""
+    orch = Orchestrator(MagicMock(), MagicMock(), MagicMock())
+    reply = orch.handle_image_gen("Mal mir eine Katze.")
+    assert "nicht eingerichtet" in reply["chat"]
+    assert reply["image"] is None
+
+
+def test_handle_image_gen_disabled_returns_clear_message():
+    image_gen = MagicMock(enabled=False)
+    orch = Orchestrator(MagicMock(), MagicMock(), MagicMock(), image_gen_service=image_gen)
+    reply = orch.handle_image_gen("Mal mir eine Katze.")
+    assert "nicht eingerichtet" in reply["chat"]
+    image_gen.generate.assert_not_called()
+
+
+def test_handle_image_gen_extracts_prompt_after_keyword_and_returns_image():
+    fake_result = MagicMock(path="outputs/images/x.png", data_url="data:image/png;base64,abc", prompt="eine Katze")
+    image_gen = MagicMock(enabled=True)
+    image_gen.generate.return_value = fake_result
+    orch = Orchestrator(MagicMock(), MagicMock(), MagicMock(), image_gen_service=image_gen)
+    reply = orch.handle_image_gen("Mal mir eine Katze.")
+    image_gen.generate.assert_called_once_with("eine Katze")
+    assert reply["image"] is fake_result
+    assert "Chat-Fenster" in reply["speech"]
+
+
+def test_handle_image_gen_failure_returns_clear_message_without_crash():
+    image_gen = MagicMock(enabled=True)
+    image_gen.generate.return_value = None
+    orch = Orchestrator(MagicMock(), MagicMock(), MagicMock(), image_gen_service=image_gen)
+    reply = orch.handle_image_gen("Mal mir eine Katze.")
+    assert reply["image"] is None
+    assert "nicht" in reply["chat"].lower()
+
+
+def test_handle_builder_returns_open_action_by_default():
+    orch = Orchestrator(MagicMock(), MagicMock(), MagicMock())
+    result = orch.handle_builder("Öffne den Builder.")
+    assert isinstance(result, dict)
+    assert result["action"] == "open"
+    assert "Builder" in result["chat"]
+    assert "Builder" in result["speech"]
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Schließe den Builder.",
+        "Schliess den Builder",
+        "Verlasse den Builder.",
+        "Builder schließen.",
+    ],
+)
+def test_handle_builder_detects_close_phrases(text):
+    orch = Orchestrator(MagicMock(), MagicMock(), MagicMock())
+    result = orch.handle_builder(text)
+    assert result["action"] == "close"
+    assert "Schließe" in result["chat"]
+
+
+# ----------------------------------------------------------------------
+# Zieldatei 8.4 — windows-Aktionen laufen jetzt (wenn übergeben) über
+# ControlService statt WindowsAgentService direkt für open_app/switch_window,
+# plus zwei neue Aktionen (open_file/open_url). control_service=None (siehe
+# Standardwert im Konstruktor) muss weiterhin exakt wie vorher funktionieren
+# — Regressionsschutz für Aufrufer, die den Parameter nicht kennen.
+# ----------------------------------------------------------------------
+def test_handle_windows_open_app_uses_control_service_when_available():
+    router = MagicMock()
+    router.ask.return_value = {"text": '{"action": "open_app", "args": {"name": "brave"}}'}
+    control = MagicMock()
+    control.start_app.return_value = True
+    orch = Orchestrator(router, MagicMock(), MagicMock(), control)
+    reply = orch.handle_windows("Öffne Brave.")
+    control.start_app.assert_called_once_with("brave")
+    assert "geöffnet" in reply
+
+
+def test_handle_windows_switch_window_uses_control_service_when_available():
+    router = MagicMock()
+    router.ask.return_value = {"text": '{"action": "switch_window", "args": {"title": "Obsidian"}}'}
+    control = MagicMock()
+    control.focus_window.return_value = True
+    orch = Orchestrator(router, MagicMock(), MagicMock(), control)
+    reply = orch.handle_windows("Wechsle zu Obsidian.")
+    control.focus_window.assert_called_once_with("Obsidian")
+    assert reply == "Gewechselt."
+
+
+def test_handle_windows_open_file_routes_to_control_service():
+    router = MagicMock()
+    router.ask.return_value = {"text": '{"action": "open_file", "args": {"path": "C:\\\\foo.txt"}}'}
+    control = MagicMock()
+    control.open_file.return_value = True
+    orch = Orchestrator(router, MagicMock(), MagicMock(), control)
+    reply = orch.handle_windows("Öffne die Datei foo.txt.")
+    control.open_file.assert_called_once_with("C:\\foo.txt")
+    assert "Geöffnet" in reply
+
+
+def test_handle_windows_open_url_routes_to_control_service_default_browser():
+    router = MagicMock()
+    router.ask.return_value = {"text": '{"action": "open_url", "args": {"url": "example.com"}}'}
+    control = MagicMock()
+    control.open_browser.return_value = True
+    orch = Orchestrator(router, MagicMock(), MagicMock(), control)
+    reply = orch.handle_windows("Mach mir example.com im Browser auf.")
+    control.open_browser.assert_called_once_with("example.com")
+    assert "Standard-Browser" in reply
+
+
+def test_handle_windows_open_file_without_control_service_reports_unavailable():
+    router = MagicMock()
+    router.ask.return_value = {"text": '{"action": "open_file", "args": {"path": "C:\\\\foo.txt"}}'}
+    orch = Orchestrator(router, MagicMock(), MagicMock())  # kein control_service
+    reply = orch.handle_windows("Öffne foo.txt.")
+    assert "nicht" in reply.lower()
+
+
+def test_stub_handlers_never_crash_and_mention_missing_setup():
+    orch = Orchestrator(MagicMock(), MagicMock(), MagicMock())
+    assert "Gmail" in orch.handle_email("Hast du Mails?")
+    assert "Briefing" in orch.handle_briefing("Was steht an?")
+
+
+# ----------------------------------------------------------------------
+# handle_stage() — Langzeit-Ziel Ambient Display, Modus "stage" (LLM-JSON-
+# Parse wie handle_windows(), siehe orchestrator.py Docstring)
+# ----------------------------------------------------------------------
+def test_handle_stage_url_returns_show_action():
+    router = MagicMock()
+    router.ask.return_value = {
+        "text": '{"action": "show", "kind": "url", "src": "https://wikipedia.org", "title": "Wikipedia"}'
+    }
+    orch = Orchestrator(router, MagicMock(), MagicMock())
+    reply = orch.handle_stage("Zeig mir wikipedia.org auf Bildschirm 2.")
+    assert reply["stage"] == {
+        "action": "show", "kind": "url", "src": "https://wikipedia.org", "title": "Wikipedia",
+    }
+    assert "Bildschirm" in reply["chat"]
+
+
+def test_handle_stage_clear_action():
+    router = MagicMock()
+    router.ask.return_value = {"text": '{"action": "clear"}'}
+    orch = Orchestrator(router, MagicMock(), MagicMock())
+    reply = orch.handle_stage("Räum Bildschirm 2 auf.")
+    assert reply["stage"] == {"action": "clear"}
+
+
+def test_handle_stage_note_reads_from_vault(tmp_path):
+    (tmp_path / "idee.md").write_text("Eine tolle Idee.", encoding="utf-8")
+    router = MagicMock()
+    router.ask.return_value = {
+        "text": '{"action": "show", "kind": "note", "src": "idee", "title": "Idee"}'
+    }
+    memory = MagicMock()
+    memory.vault_path = tmp_path
+    orch = Orchestrator(router, memory, MagicMock())
+    reply = orch.handle_stage("Zeig mir die Notiz idee auf Bildschirm 2.")
+    assert reply["stage"]["kind"] == "note"
+    assert "tolle Idee" in reply["stage"]["text"]
+
+
+def test_handle_stage_note_not_found_reports_cleanly(tmp_path):
+    router = MagicMock()
+    router.ask.return_value = {
+        "text": '{"action": "show", "kind": "note", "src": "nichtvorhanden", "title": "?"}'
+    }
+    memory = MagicMock()
+    memory.vault_path = tmp_path
+    orch = Orchestrator(router, memory, MagicMock())
+    reply = orch.handle_stage("Zeig mir die Notiz nichtvorhanden auf Bildschirm 2.")
+    assert reply["stage"] is None
+    assert "nicht" in reply["chat"].lower()
+
+
+def test_handle_stage_unparsable_response_does_not_crash():
+    router = MagicMock()
+    router.ask.return_value = {"text": "das ist kein JSON"}
+    orch = Orchestrator(router, MagicMock(), MagicMock())
+    reply = orch.handle_stage("Irgendwas Wirres.")
+    assert reply["stage"] is None
+    assert reply["chat"]
+
+
+def test_handle_stage_json_but_not_an_object_does_not_crash():
+    """Gültiges JSON, aber keine Objekt-Form (z.B. eine blanke Liste) —
+    StageCommand.model_validate() muss das als ValidationError behandeln,
+    nicht crashen (real ein Risiko vor dem Pydantic-Umbau: .get() auf einer
+    Liste wäre eine AttributeError gewesen, aber ein anderer, weniger klarer
+    Fehlerpfad als der einheitliche ValidationError-Fang jetzt)."""
+    router = MagicMock()
+    router.ask.return_value = {"text": '["show", "url"]'}
+    orch = Orchestrator(router, MagicMock(), MagicMock())
+    reply = orch.handle_stage("Irgendwas Wirres.")
+    assert reply["stage"] is None
+    assert reply["chat"]
+
+
+# ----------------------------------------------------------------------
+# StageCommand — Jev-Prinzip, erster Schritt: strukturierte, validierte
+# Entscheidung statt rohem dict aus dem LLM-JSON-Parse.
+# ----------------------------------------------------------------------
+def test_stage_command_unknown_action_falls_back_to_unknown():
+    cmd = StageCommand.model_validate({"action": "delete_everything", "kind": "url"})
+    assert cmd.action == "unknown"
+
+
+def test_stage_command_unknown_kind_falls_back_to_unknown():
+    cmd = StageCommand.model_validate({"action": "show", "kind": "video"})
+    assert cmd.kind == "unknown"
+
+
+def test_stage_command_null_fields_normalized_to_empty_string():
+    cmd = StageCommand.model_validate({"action": "clear", "src": None, "title": None})
+    assert cmd.src == ""
+    assert cmd.title == ""
+
+
+def test_stage_command_missing_fields_use_defaults():
+    cmd = StageCommand.model_validate({})
+    assert cmd.action == "unknown"
+    assert cmd.kind == "unknown"
+    assert cmd.src == ""
+    assert cmd.title == ""
+
+
+# ----------------------------------------------------------------------
+# classify_task_type() — Zieldatei Block 9.1 (ModelRouter-Feinrouting
+# innerhalb des `chat`-Intents, getrennt von classify_intent() oben)
+# ----------------------------------------------------------------------
+@pytest.mark.parametrize(
+    "text,expected",
+    [
+        ("Warum ist der Himmel blau?", "reasoning"),
+        ("Wieso funktioniert das nicht?", "reasoning"),
+        ("Erklär mir wie ein Motor funktioniert.", "reasoning"),
+        ("Soll ich heute noch einkaufen gehen?", "decision"),
+        ("Was würdest du an meiner Stelle tun?", "decision"),
+        ("Lohnt sich ein Abo bei diesem Anbieter?", "decision"),
+        ("Recherchier mir Informationen über Photosynthese.", "research"),
+        ("Finde heraus was die Hauptstadt von Peru ist.", "research"),
+        ("Wie spät ist es?", "default"),
+        ("Hallo, wie geht's dir heute?", "default"),
+    ],
+)
+def test_classify_task_type(text, expected):
+    assert classify_task_type(text) == expected
+
+
+def test_classify_task_type_very_long_message_without_keyword_is_complex():
+    long_text = " ".join(["Wort"] * 41)  # > COMPLEX_WORD_THRESHOLD (40)
+    assert classify_task_type(long_text) == "complex"
+
+
+def test_classify_task_type_never_returns_quick():
+    """'quick' ist ausschließlich für die Stufe-1-Sofortantwort reserviert
+    (main.py._generate_quick_reply setzt das direkt, nicht über diese
+    Funktion) — classify_task_type() darf es nie liefern."""
+    samples = ["Hi", "Warum das?", "Soll ich das tun?", "Recherchier das für mich", " ".join(["x"] * 50)]
+    for text in samples:
+        assert classify_task_type(text) != "quick"
+
+
+# ----------------------------------------------------------------------
+# handle_briefing() — Zieldatei 9.4.16 "im Daily Briefing erwähnen"
+# ----------------------------------------------------------------------
+def test_handle_briefing_mentions_weekly_cost_report():
+    orch = Orchestrator(MagicMock(), MagicMock(), MagicMock())
+    reply = orch.handle_briefing("Was steht heute an?")
+    assert "Diese Woche" in reply
+    assert "gespart" in reply
+
+
+def test_handle_briefing_survives_broken_token_log(monkeypatch):
+    monkeypatch.setattr(token_log, "weekly_report", lambda: (_ for _ in ()).throw(RuntimeError("boom")))
+    orch = Orchestrator(MagicMock(), MagicMock(), MagicMock())
+    reply = orch.handle_briefing("Was steht heute an?")
+    assert "Briefing" in reply  # sauberer Stub-Fallback, kein Crash (Regel 4)
+
+
+# ======================================================================
+# Beta-Vorbereitung 3.4/3.5 — Apps schließen (ehrlich), "öffne den Browser"
+# ======================================================================
+from backend.agents.orchestrator import classify_intent as _classify  # noqa: E402
+from backend.services import user_messages as _um  # noqa: E402
+
+
+def make_windows_orchestrator(parse_json, control="default"):
+    router = MagicMock()
+    router.ask.return_value = {"text": parse_json, "source": "ollama-x"}
+    if control == "default":
+        control = MagicMock()
+    return Orchestrator(router, MagicMock(), MagicMock(), control), control
+
+
+def test_close_commands_are_windows_intents_but_builder_commands_stay_builder():
+    for text in ("Schließe Chrome", "schliesse den Browser", "schließ mal Notepad", "beende Spotify bitte"):
+        assert _classify(text) == "windows", text
+    for text in ("Trinity, schließe Builder", "Builder schließen.", "schließe den Builder"):
+        assert _classify(text) == "builder", text
+    for text in ("Ich habe das Projekt beendet", "Wie funktioniert das Beenden von Prozessen?"):
+        assert _classify(text) == "chat", text
+
+
+def test_close_app_is_reported_with_the_real_outcome():
+    for outcome, expected in (
+        ("closed", "Chrome geschlossen."),
+        ("not_running", "Chrome läuft gerade nicht."),
+        ("still_open", "Ich habe Chrome zum Schließen aufgefordert, aber es ist noch offen — vielleicht fragt es, ob du speichern möchtest."),
+        ("protected", "Chrome schließe ich nicht von mir aus — das überlasse ich dir."),
+        ("unavailable", "Ich kann Apps aktuell nicht schließen — das musst du manuell tun."),
+    ):
+        orch, control = make_windows_orchestrator('{"action": "close_app", "args": {"name": "Chrome"}}')
+        control.close_app.return_value = outcome
+        assert orch.handle_windows("Schließe Chrome") == expected
+        control.close_app.assert_called_once_with("Chrome")
+
+
+def test_close_app_without_a_control_service_admits_it_cannot():
+    orch, _ = make_windows_orchestrator('{"action": "close_app", "args": {"name": "Chrome"}}', control=None)
+    assert orch.handle_windows("Schließe Chrome") == "Ich kann Apps aktuell nicht schließen — das musst du manuell tun."
+
+
+def test_close_app_with_an_old_control_service_admits_it_cannot():
+    class OldControl:  # kennt close_app noch nicht
+        pass
+
+    orch, _ = make_windows_orchestrator('{"action": "close_app", "args": {"name": "Chrome"}}', control=OldControl())
+    assert orch.handle_windows("Schließe Chrome") == _um.CLOSE_APP_UNAVAILABLE
+
+
+def test_close_app_never_confirms_when_the_service_raises():
+    orch, control = make_windows_orchestrator('{"action": "close_app", "args": {"name": "Chrome"}}')
+    control.close_app.side_effect = RuntimeError("Win32 kaputt")
+    reply = orch.handle_windows("Schließe Chrome")
+    assert "geschlossen" not in reply and reply == "Dabei ist etwas schiefgegangen."
+
+
+def test_the_parse_prompt_offers_close_app():
+    orch, _ = make_windows_orchestrator('{"action": "unknown"}')
+    orch.handle_windows("Schließe Chrome")
+    prompt = orch.router.ask.call_args.args[0]
+    assert "close_app" in prompt and "schließen" in prompt
+
+
+def test_opening_the_browser_without_any_installed_browser_says_what_to_do():
+    orch, control = make_windows_orchestrator('{"action": "open_app", "args": {"name": "Browser"}}')
+    control.start_app.return_value = False
+    reply = orch.handle_windows("Öffne den Browser")
+    assert reply == _um.BROWSER_NOT_FOUND and "apps.browser" in reply
+
+
+def test_opening_a_named_app_that_fails_keeps_the_old_message():
+    orch, control = make_windows_orchestrator('{"action": "open_app", "args": {"name": "Spotify"}}')
+    control.start_app.return_value = False
+    assert orch.handle_windows("Öffne Spotify") == "Konnte Spotify nicht öffnen."
+
+
+def test_a_null_or_numeric_app_name_from_the_model_gets_a_clear_answer_not_a_crash_message():
+    for raw_name in ("null", "42", '""'):
+        orch, control = make_windows_orchestrator('{"action": "close_app", "args": {"name": %s}}' % raw_name)
+        control.close_app.return_value = "unavailable"
+        reply = orch.handle_windows("Schließe irgendwas")
+        assert reply == _um.CLOSE_APP_UNAVAILABLE, (raw_name, reply)
+        assert reply != "Dabei ist etwas schiefgegangen."
+
+
+def test_opening_the_browser_with_a_null_name_does_not_crash():
+    orch, control = make_windows_orchestrator('{"action": "open_app", "args": {"name": null}}')
+    control.start_app.return_value = False
+    assert orch.handle_windows("Öffne das") == "Konnte die App nicht öffnen."
+

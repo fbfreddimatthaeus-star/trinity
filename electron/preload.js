@@ -1,0 +1,23 @@
+const { contextBridge, ipcRenderer } = require("electron");
+
+contextBridge.exposeInMainWorld("trinityAPI", {
+  onWinJ: (callback) => ipcRenderer.on("win-j-pressed", callback),
+  // Zieldatei Block 8 (KERN) — Builder-Modus im Haupt-HUD-Fenster (kein
+  // eigenes BrowserWindow mehr, siehe main.js/app.js/builder-view.js).
+  onToggleBuilder: (callback) => ipcRenderer.on("toggle-builder", callback),
+  resizeForBuilder: () => ipcRenderer.send("resize-for-builder"),
+  resizeForChat: () => ipcRenderer.send("resize-for-chat"),
+  // Cleanup 2026-09-12 (STATUS.md Phase 8 "Offen"): Renderer kannte
+  // builder.enabled bisher nicht — der Button blieb sichtbar auch wenn das
+  // Feature per settings.json deaktiviert war (Klick hätte den Chat-
+  // Bereich beengt in den Builder-Modus zwingen können, statt gar nicht zu
+  // reagieren). Win+B/resize-for-builder waren serverseitig schon immer
+  // dagegen abgesichert (siehe main.js builderEnabled()) — das hier ist
+  // rein die Sichtbarkeit des Buttons selbst.
+  isBuilderEnabled: () => ipcRenderer.invoke("get-builder-enabled"),
+  // Beta-Vorbereitung 1.3: "Neustart"-Button bei "Trinity antwortet nicht" und
+  // der Link "Setup öffnen" bei "Kein API Key hinterlegt". `mode`: "all" oder
+  // ein einzelner Schritt ("api_key"); alles andere öffnet die Ersteinrichtung.
+  restartBackend: () => ipcRenderer.invoke("restart-backend"),
+  openSetup: (mode) => ipcRenderer.send("open-setup", mode),
+});

@@ -1,0 +1,377 @@
+(() => {
+  // Protokoll-abhängig statt hartcodiert "ws://" — echter Bug, real vom
+  // Handy über die Tailscale-HTTPS-URL gefunden (2026-09-19): eine über
+  // https:// geladene Seite darf laut Browser-Mixed-Content-Regel kein
+  // unverschlüsseltes ws:// öffnen, die Verbindung blieb dadurch dauerhaft
+  // bei "VERBINDE…" hängen (weder onopen noch onclose feuerten), obwohl
+  // /api/chat (normales HTTPS) weiterhin problemlos funktionierte. `tailscale
+  // serve` proxied WebSocket-Upgrades transparent zum lokalen Server, sobald
+  // der Client korrekt wss:// anfragt.
+  const WS_URL = `${location.protocol === "https:" ? "wss:" : "ws:"}//${location.host}/ws`;
+  const connLabel = document.getElementById("conn");
+  const transcript = document.getElementById("transcript");
+  const chatForm = document.getElementById("chat-form");
+  const chatInput = document.getElementById("chat-input");
+  const sendBtn = document.getElementById("send-btn");
+
+  // Zieldatei 10.2.7: "Verlauf der letzten 10 Nachrichten" — hält bewusst
+  // nur die letzten 10 im Speicher, kein unbegrenztes Wachstum im Tab.
+  let messages = [];
+
+  // ------------------------------------------------------------------
+  // Auth — Zieldatei 10.4 (GATE). Solange dashboard.auth.enabled
+  // serverseitig false ist (Default), bleibt #lock-overlay permanent
+  // [hidden] und nichts hier ändert sichtbares Verhalten (Regel 9).
+  //
+  // WICHTIG: WebAuthn (Fingerabdruck/Face ID) verlangt einen "secure
+  // context" — HTTPS oder den WÖRTLICHEN Origin "localhost"/"127.0.0.1".
+  // http://trinity.local:PORT und die LAN-IP (also der Handy-Zugriff aus
+  // 10.3) sind das NICHT — dort ist window.PublicKeyCredential schlicht
+  // undefined (live geprüft, siehe STATUS.md Phase 10). Der Fingerabdruck-
+  // Button erscheint deshalb nur, wenn der Browser die API wirklich
+  // anbietet; sonst bleibt PIN die einzige angebotene Option.
+  // ------------------------------------------------------------------
+  const TOKEN_KEY = "trinity_dashboard_token";
+  let authToken = null;
+  try { authToken = localStorage.getItem(TOKEN_KEY); } catch (err) { authToken = null; }
+
+  function authHeaders() {
+    return authToken ? { Authorization: `Bearer ${authToken}` } : {};
+  }
+  function saveToken(token) {
+    authToken = token;
+    try { localStorage.setItem(TOKEN_KEY, token); } catch (err) { /* privater Modus o.ä. — Regel 4 */ }
+  }
+  function clearToken() {
+    authToken = null;
+    try { localStorage.removeItem(TOKEN_KEY); } catch (err) { /* Regel 4 */ }
+  }
+
+  const webauthnAvailable = typeof window.PublicKeyCredential !== "undefined";
+  const lockOverlay = document.getElementById("lock-overlay");
+  const lockSetup = document.getElementById("lock-setup");
+  const lockLogin = document.getElementById("lock-login");
+  const lockMessage = document.getElementById("lock-message");
+  const webauthnSetupBtn = document.getElementById("webauthn-setup-btn");
+  const webauthnLoginBtn = document.getElementById("webauthn-login-btn");
+  const webauthnUnavailableHint = document.getElementById("webauthn-unavailable-hint");
+  const pinSetupForm = document.getElementById("pin-setup-form");
+  const pinLoginForm = document.getElementById("pin-login-form");
+  const logoutBtn = document.getElementById("logout-btn");
+  const addFingerprintBtn = document.getElementById("add-fingerprint-btn");
+
+  function showLock(configured) {
+    lockOverlay.hidden = false;
+    lockSetup.hidden = configured;
+    lockLogin.hidden = !configured;
+    webauthnSetupBtn.hidden = !webauthnAvailable;
+    webauthnUnavailableHint.hidden = webauthnAvailable;
+    webauthnLoginBtn.hidden = !webauthnAvailable;
+  }
+  function hideLock() {
+    lockOverlay.hidden = true;
+    lockMessage.textContent = "";
+  }
+
+  // Real beobachtet (2026-09-20): sobald irgendein Faktor (z.B. PIN)
+  // eingerichtet ist, zeigte #lock-setup (mit dem einzigen "Gerät
+  // registrieren"-Button) sich nie wieder — ein bereits angemeldeter
+  // Nutzer hatte dadurch keine Möglichkeit, nachträglich noch einen
+  // Fingerabdruck zu registrieren oder sich abzumelden, um PIN/Fingerabdruck
+  // erneut zu testen. Server-seitig war das schon immer erlaubt
+  // (can_modify_auth_setup() lässt jeden mit gültiger Session durch, siehe
+  // auth.py) — es fehlten nur die Bedienelemente dafür. Diese zwei Buttons
+  // im Header schließen die Lücke, ohne die Erstinstallation zu verändern.
+  function updateAuthControls(status) {
+    const loggedIn = Boolean(authToken);
+    const enabled = Boolean(status && status.enabled);
+    logoutBtn.hidden = !(enabled && loggedIn);
+    const hasWebauthn = Boolean(status && Array.isArray(status.methods) && status.methods.includes("webauthn"));
+    addFingerprintBtn.hidden = !(enabled && loggedIn && webauthnAvailable && !hasWebauthn);
+  }
+
+  async function checkAuth() {
+    let status;
+    try {
+      status = await fetch("/api/auth/status").then((r) => r.json());
+    } catch (err) {
+      return; // Regel 4: kein Absturz — /api/chat räumt bei 401 selbst auf
+    }
+    updateAuthControls(status);
+    if (!status.enabled) { hideLock(); return; }
+    if (authToken) { hideLock(); return; } // optimistisch; ein 401 später zeigt das Overlay erneut
+    showLock(status.configured);
+  }
+
+  async function logout() {
+    try {
+      await fetch("/api/auth/logout", { method: "POST", headers: authHeaders() });
+    } catch (err) { /* Regel 4 — Session ist clientseitig ohnehin gleich weg */ }
+    clearToken();
+    checkAuth();
+  }
+  logoutBtn.addEventListener("click", logout);
+  addFingerprintBtn.addEventListener("click", webauthnRegister);
+
+  // Moderne Browser bieten PublicKeyCredential.parseCreationOptionsFromJSON/
+  // parseRequestOptionsFromJSON + credential.toJSON() nativ an (live geprüft,
+  // Chromium 151 — siehe STATUS.md Phase 10) — kein Eigenbau-Base64url/
+  // ArrayBuffer-Konvertierungscode nötig.
+  async function webauthnRegister() {
+    lockMessage.textContent = "";
+    try {
+      const optionsJson = await fetch("/api/auth/webauthn/register/options", { headers: authHeaders() }).then((r) => r.json());
+      const options = PublicKeyCredential.parseCreationOptionsFromJSON(optionsJson);
+      const credential = await navigator.credentials.create({ publicKey: options });
+      const verifyResp = await fetch("/api/auth/webauthn/register/verify", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", ...authHeaders() },
+        body: JSON.stringify(credential.toJSON()),
+      }).then((r) => r.json());
+      if (verifyResp.ok) { saveToken(verifyResp.token); await checkAuth(); }
+      else lockMessage.textContent = verifyResp.message || "Registrierung fehlgeschlagen.";
+    } catch (err) {
+      lockMessage.textContent = "Registrierung fehlgeschlagen oder abgebrochen.";
+    }
+  }
+
+  async function webauthnLogin() {
+    lockMessage.textContent = "";
+    try {
+      const optionsJson = await fetch("/api/auth/webauthn/login/options").then((r) => r.json());
+      const options = PublicKeyCredential.parseRequestOptionsFromJSON(optionsJson);
+      const credential = await navigator.credentials.get({ publicKey: options });
+      const verifyResp = await fetch("/api/auth/webauthn/login/verify", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(credential.toJSON()),
+      }).then((r) => r.json());
+      if (verifyResp.ok) { saveToken(verifyResp.token); await checkAuth(); }
+      else lockMessage.textContent = verifyResp.message || "Login fehlgeschlagen.";
+    } catch (err) {
+      lockMessage.textContent = "Login fehlgeschlagen oder abgebrochen.";
+    }
+  }
+
+  webauthnSetupBtn.addEventListener("click", webauthnRegister);
+  webauthnLoginBtn.addEventListener("click", webauthnLogin);
+
+  pinSetupForm.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const pin = document.getElementById("pin-setup-input").value.trim();
+    const resp = await fetch("/api/auth/pin/set", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", ...authHeaders() },
+      body: JSON.stringify({ pin }),
+    }).then((r) => r.json()).catch(() => ({ ok: false, message: "Verbindung fehlgeschlagen." }));
+    if (resp.ok) { saveToken(resp.token); await checkAuth(); }
+    else lockMessage.textContent = resp.message || "Fehlgeschlagen.";
+  });
+
+  pinLoginForm.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const pin = document.getElementById("pin-login-input").value.trim();
+    const resp = await fetch("/api/auth/pin/verify", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ pin }),
+    }).then((r) => r.json()).catch(() => ({ ok: false, message: "Verbindung fehlgeschlagen." }));
+    if (resp.ok) { saveToken(resp.token); await checkAuth(); }
+    else lockMessage.textContent = resp.message || "Falscher PIN.";
+  });
+
+  function renderTranscript() {
+    transcript.innerHTML = "";
+    for (const m of messages.slice(-10)) {
+      const el = document.createElement("div");
+      el.className = `msg ${m.role}` + (m.pending ? " pending" : "");
+      el.textContent = m.text;
+      transcript.appendChild(el);
+    }
+    transcript.scrollTop = transcript.scrollHeight;
+  }
+
+  async function sendMessage(text) {
+    messages.push({ role: "user", text });
+    renderTranscript();
+    sendBtn.disabled = true;
+    try {
+      const res = await fetch("/api/chat", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", ...authHeaders() },
+        body: JSON.stringify({ text }),
+      });
+      if (res.status === 401) {
+        // Zieldatei 10.4: Session abgelaufen/ungültig — Sperrbildschirm
+        // erneut zeigen statt einer verwirrenden Fehlermeldung im Chat.
+        clearToken();
+        checkAuth();
+        messages.pop(); // die gerade gesendete Nachricht kam nie an
+        return;
+      }
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const data = await res.json();
+      messages.push({ role: "trinity", text: data.reply || "(keine Antwort)" });
+    } catch (err) {
+      messages.push({ role: "trinity", text: "Verbindung zu Trinity fehlgeschlagen." });
+    } finally {
+      sendBtn.disabled = false;
+      renderTranscript();
+    }
+  }
+
+  chatForm.addEventListener("submit", (e) => {
+    e.preventDefault();
+    const text = chatInput.value.trim();
+    if (!text) return;
+    chatInput.value = "";
+    sendMessage(text);
+  });
+
+  // ------------------------------------------------------------------
+  // Service-Status — drei echte Zustände (Zieldatei 10.2.7), siehe
+  // backend/dashboard/server.py _build_status() für die Datenform.
+  // ------------------------------------------------------------------
+  const SERVICE_LABELS = {
+    local_llm: "Ollama (lokal)",
+    claude: "Claude API",
+    telegram: "Telegram",
+    wake_word_enabled: "Wake-Word",
+    voice_loop_enabled: "Voice Loop",
+    self_dev_enabled: "Selbstentwicklung",
+  };
+
+  function dotClassFor(key, value) {
+    if (typeof value === "boolean") {
+      return value ? "green" : "gray";
+    }
+    if (value && typeof value === "object") {
+      if (!value.enabled) return "gray";
+      return value.reachable ? "green" : "yellow";
+    }
+    return "gray";
+  }
+
+  function renderServices(services) {
+    const el = document.getElementById("services");
+    el.innerHTML = "";
+    for (const [key, label] of Object.entries(SERVICE_LABELS)) {
+      const value = services ? services[key] : undefined;
+      const row = document.createElement("div");
+      row.className = "service-row";
+      const dot = document.createElement("span");
+      dot.className = "dot " + dotClassFor(key, value);
+      row.appendChild(dot);
+      const text = document.createElement("span");
+      text.textContent = label;
+      row.appendChild(text);
+      el.appendChild(row);
+    }
+  }
+
+  function renderAlerts(alerts) {
+    const el = document.getElementById("alerts-feed");
+    if (!alerts || alerts.length === 0) {
+      el.innerHTML = "";
+      const hint = document.createElement("div");
+      hint.className = "empty-hint";
+      hint.textContent = "Noch keine Einträge.";
+      el.appendChild(hint);
+      return;
+    }
+    el.innerHTML = "";
+    for (const a of alerts) {
+      const item = document.createElement("div");
+      item.className = "alert-item";
+
+      const meta = document.createElement("div");
+      meta.className = "alert-meta";
+      const stamp = (a.timestamp || "").slice(0, 16).replace("T", " ");
+      meta.textContent = `${a.status || a.type || "Eintrag"} · ${stamp}`;
+      item.appendChild(meta);
+
+      const body = document.createElement("div");
+      body.textContent = a.description || a.rationale || a.suggestion || "(keine Beschreibung)";
+      item.appendChild(body);
+
+      el.appendChild(item);
+    }
+  }
+
+  function fmtUptime(seconds) {
+    seconds = Math.max(0, Math.floor(seconds || 0));
+    const h = Math.floor(seconds / 3600);
+    const m = Math.floor((seconds % 3600) / 60);
+    if (h === 0) return `${m}m ${seconds % 60}s`;
+    return `${h}h ${m}m`;
+  }
+
+  function applySnapshot(data) {
+    document.getElementById("m-uptime").textContent = fmtUptime(data.uptime_seconds);
+    document.getElementById("m-model").textContent = data.last_source || "noch keine Antwort";
+    renderServices(data.services);
+    renderAlerts(data.alerts);
+
+    const week = data.metrics && data.metrics.week;
+    if (week) {
+      document.getElementById("m-local-pct").textContent = `${week.local_pct ?? 0}%`;
+      document.getElementById("m-local-sub").textContent =
+        `${week.local_requests ?? 0} lokal / ${week.api_requests ?? 0} API (7 Tage)`;
+      document.getElementById("m-saved-sub").textContent =
+        `~€${(week.saved_eur ?? 0).toFixed(2)} diese Woche gespart`;
+    }
+    const cost = data.metrics && data.metrics.today_cost_usd;
+    document.getElementById("m-cost").textContent = cost !== undefined ? `$${cost.toFixed(4)}` : "–";
+  }
+
+  // ------------------------------------------------------------------
+  // WebSocket — periodischer Snapshot alle 5s (Zieldatei 10.1.3), kein
+  // Event-Strom wie bei der Electron-App. Reconnect bei Verbindungsverlust.
+  // ------------------------------------------------------------------
+  function connect() {
+    const ws = new WebSocket(WS_URL);
+    ws.onopen = () => {
+      connLabel.textContent = "VERBUNDEN";
+      connLabel.className = "connected";
+    };
+    ws.onclose = () => {
+      connLabel.textContent = "GETRENNT — VERSUCHE ERNEUT…";
+      connLabel.className = "disconnected";
+      setTimeout(connect, 3000);
+    };
+    ws.onerror = () => {
+      // onclose folgt automatisch
+    };
+    ws.onmessage = (event) => {
+      try {
+        applySnapshot(JSON.parse(event.data));
+      } catch (err) {
+        // ignorieren — nächster Snapshot in 5s
+      }
+    };
+  }
+  connect();
+  checkAuth();
+
+  // Bestehenden Verlauf initial laden (Zieldatei 10.1.4 GET
+  // /api/interactions), damit der Chat nicht komplett leer startet.
+  fetch("/api/interactions?limit=10")
+    .then((r) => r.json())
+    .then((data) => {
+      const history = (data.interactions || []).slice().reverse();
+      for (const entry of history) {
+        messages.push({ role: "user", text: entry.user_text });
+        messages.push({ role: "trinity", text: entry.trinity_text });
+      }
+      renderTranscript();
+    })
+    .catch(() => {});
+
+  // ------------------------------------------------------------------
+  // PWA: Service Worker registrieren (Zieldatei 10.3.11) — bewusst nach
+  // allem anderen, kein Absturz falls der Browser das nicht unterstützt.
+  // ------------------------------------------------------------------
+  if ("serviceWorker" in navigator) {
+    navigator.serviceWorker.register("/service-worker.js").catch(() => {});
+  }
+})();

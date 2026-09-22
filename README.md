@@ -1,1 +1,120 @@
-# trinity
+# Trinity
+
+Trinity ist dein persönlicher KI-Assistent für Windows: Du sprichst oder schreibst mit ihr, und sie hilft dir bei Fragen, Entscheidungen und kleinen Aufgaben am PC. Sie läuft standardmäßig komplett auf deinem eigenen Rechner — deine Gespräche und alles, was Trinity über dich lernt, bleiben bei dir. Trinity antwortet in kurzen, direkten Sätzen, widerspricht auch mal und merkt sich, was wichtig ist.
+
+> **Beta-Version.** Trinity ist noch in Entwicklung. Wenn etwas nicht klappt, schau in den Abschnitt [Häufige Probleme](#häufige-probleme) — und sag uns bitte, was passiert ist. **Beta-Tester:** Bitte geh den [Testplan](BETA_TESTPLAN.md) durch — er sagt dir Schritt für Schritt, was du ausprobieren sollst und was passieren muss.
+
+## Voraussetzungen
+
+| Was | Wofür | Download |
+|---|---|---|
+| Windows 10 oder 11 | — | — |
+| **Python** 3.11 oder 3.12 (empfohlen; 3.13/3.14 werden von `install.bat` als Rückfall versucht, sind aber nicht getestet — einzelne Pakete können dort fehlen) | Trinitys „Gehirn“ im Hintergrund | [python.org/downloads](https://www.python.org/downloads/) — beim Installieren unten **„Add python.exe to PATH“** anhaken |
+| **Node.js** 18 oder neuer | die Oberfläche | [nodejs.org](https://nodejs.org/) (LTS-Version) |
+| **Ollama** | das lokale KI-Modell | [ollama.com/download](https://ollama.com/download) |
+
+Außerdem hilfreich: ca. **10 GB freier Arbeitsspeicher** für das Standard-Modell, ca. **15 GB Festplattenplatz**, ein **Mikrofon** (optional — Trinity funktioniert auch nur mit Text).
+
+## Installation
+
+1. Trinity-Ordner an einen festen Ort legen (z. B. `C:\Trinity`).
+2. **Doppelklick auf `install.bat`** — das war's. Das Skript prüft alles, richtet Trinity ein und sagt dir, falls etwas fehlt. Das dauert beim ersten Mal einige Minuten (es lädt Software aus dem Internet).
+3. Einmalig das KI-Modell laden. Öffne dazu die Windows-Eingabeaufforderung (Windows-Taste, „cmd“ tippen) und gib ein:
+
+   ```
+   ollama pull qwen2.5:14b
+   ```
+
+   Das lädt ca. 9 GB herunter und muss nur einmal passieren.
+
+> Tipp: `install.bat` lässt sich jederzeit erneut ausführen — Bereits Installiertes bleibt unverändert. Mit `install.bat /check` (Aufruf aus der Eingabeaufforderung als `.\install.bat /check`) prüfst du nur die Voraussetzungen.
+
+## Erster Start
+
+1. **Doppelklick auf `start-trinity.bat`.** Es öffnen sich zwei Fenster:
+   - **Trinity Backend** — läuft im Hintergrund. Bitte offen lassen (hier siehst du Fehlermeldungen).
+   - **Trinity Oberfläche** — startet Trinitys Fenster. Solange Trinity noch hochfährt (auf einem schnellen PC wenige Sekunden, beim allerersten Start und auf langsameren Rechnern gern eine halbe Minute), zeigt es eine leuchtende Kugel und „Trinity startet...“. Sobald die Verbindung steht, verschwindet der Ladebildschirm von selbst.
+2. Beim allerersten Start erscheint der **Einrichtungsassistent** mit vier kurzen Schritten:
+   1. **Claude API Key** — *optional*. Ohne Key läuft Trinity nur lokal. Mit Key kann Trinity zusätzlich auf Claude ausweichen (z. B. wenn Ollama nicht läuft). Den Key bekommst du unter [console.anthropic.com](https://console.anthropic.com/settings/keys).
+   2. **Mikrofon** — wähle dein Mikrofon (im Zweifel „Standard“).
+   3. **Gedächtnis-Ordner** — hier speichert Trinity, was sie über dich lernt (Vorschlag: `C:\trinity-vault`).
+   4. **Sprachausgabe** — Windows-Stimme (schnell) oder XTTS (natürlicher, aber langsam ohne Grafikkarte).
+3. Nach „Fertig“ startet Trinity kurz neu und öffnet ihr Fenster. Ab dann: einfach reden oder unten im Fenster tippen.
+4. **Trinity begrüßt dich — einmalig.** Sie sagt kurz „Hey, ich bin Trinity …“ und zeigt im Chat eine Übersicht: **Voice, Builder, Dashboard, Vision** — jeweils mit grünem Punkt (läuft) oder grauem Punkt (läuft nicht) und einer kurzen Erklärung, warum. Ein grauer Punkt ist kein Fehler, sondern nur ehrlich: zum Beispiel „Vision — LLaVA nicht installiert“. Die Begrüßung kommt nur beim ersten Start und wird danach nicht wiederholt.
+
+**Bedienung:** Trinity hört dauerhaft zu, ein Wake-Word ist nicht nötig. Mit **Win+J** holst du Trinitys Fenster nach vorn. Schließt du das Fenster, läuft Trinity im Infobereich (Symbol unten rechts) weiter; ein Klick auf das Symbol blendet das Fenster ein und aus. Im Rechtsklick-Menü findest du **„Einrichtung öffnen…“**, falls du später etwas ändern willst, und **„Beenden“**.
+
+**Mikrofon zu leise oder zu empfindlich?** Klicke oben links im Trinity-Fenster auf **„MIKROFON KALIBRIEREN“**. Sei dabei 5 Sekunden lang still — Trinity misst die Umgebungsgeräusche und stellt die Empfindlichkeit selbst ein (du musst nichts in Dateien ändern). Das Ergebnis bleibt auch nach einem Neustart erhalten. Reagiert Trinity 30 Sekunden lang nicht auf dich, erscheint der Hinweis „Wake-Word nicht erkannt? Versuche Win+J oder erhöhe die Mikrofon-Lautstärke.“ mit demselben Knopf direkt darunter.
+
+Zum Beenden: „Beenden“ im Infobereich-Menü wählen und das Fenster **Trinity Backend** schließen.
+
+## Häufige Probleme
+
+**Trinity antwortet nicht / „Trinity antwortet nicht. Versuche neu zu starten.“**
+Klicke im Trinity-Fenster auf **Neustart**. Hilft das nicht: beide Fenster schließen und `start-trinity.bat` erneut ausführen. Schau außerdem ins Fenster **Trinity Backend** — dort steht meist der Grund. Ist Ollama gestartet? (Ein kleines Lama-Symbol im Infobereich.)
+
+**„Trinity Backend startet noch… bitte warte kurz.“**
+Normal in den ersten ca. 30 Sekunden nach dem Start. Bleibt die Meldung länger als eine Minute, erscheint der Neustart-Knopf (siehe oben).
+
+**Kein Mikrofon erkannt**
+Trinity schreibt „Kein Mikrofon erkannt“ in den Chat und sagt es zusätzlich laut („Kein Mikrofon gefunden. Bitte prüfe deine Audio-Einstellungen.“), damit du es auch bemerkst, wenn du nicht aufs Fenster schaust. Sie arbeitet weiter mit Text. Prüfe, ob das Mikrofon in den Windows-Einstellungen unter *System → Ton → Eingabe* auftaucht und nicht stummgeschaltet ist. Danach genügt es meist, es einzustecken — Trinity probiert es alle paar Sekunden erneut. Mikrofon wechseln: Infobereich-Symbol → **„Einrichtung öffnen…“**.
+
+**Das Modell wird nicht gefunden / „Modell qwen2.5:14b nicht gefunden“**
+Das KI-Modell fehlt noch. In der Eingabeaufforderung `ollama pull qwen2.5:14b` ausführen. Trinity bemerkt es von selbst, ein Neustart ist nicht nötig.
+
+**„Ollama nicht erreichbar“**
+Ollama ist nicht gestartet. Starte **Ollama** über das Startmenü. Sobald es läuft, meldet Trinity sich von selbst — ein Neustart ist nicht nötig. Solange nutzt Trinity Claude, *falls* du einen API Key eingegeben hast.
+
+**„Das lokale Modell braucht länger als erwartet — ich wechsle auf Claude.“**
+Das lokale Modell hat nicht innerhalb von 40 Sekunden geantwortet. Trinity sagt dir, wie es weitergeht: Mit Claude API Key springt Claude ein, ohne Key steht dort „Claude ist nicht eingerichtet — bitte versuch es gleich nochmal“. Meist liegt es daran, dass das Modell gerade erst geladen wird (siehe nächster Punkt).
+
+**„Sprachausgabe dauert länger wegen CPU-Modus“**
+Du hast XTTS als Stimme gewählt, aber es läuft ohne Grafikkarte-Unterstützung auf dem Prozessor. Der Text erscheint trotzdem sofort im Chat, nur die Stimme braucht ein paar Sekunden. Schneller geht es mit der Windows-Stimme: Infobereich-Symbol → **„Einrichtung öffnen…“** → Sprachausgabe.
+
+**„Tageslimit für Claude API erreicht. Ich nutze nur noch lokale Modelle.“**
+Das eingestellte Tagesbudget für Claude ist aufgebraucht. Trinity arbeitet mit den lokalen Modellen weiter; morgen ist Claude wieder verfügbar. Das Limit steht in `config\settings.json` unter `budget` → `daily_limit_usd`.
+
+**Die erste Antwort dauert sehr lange**
+Beim ersten Mal (und nach längerer Pause) muss das Modell erst geladen werden — das kann bis zu einer Minute dauern. Auch die Spracherkennung lädt beim allerersten Sprechen einmalig ca. 1,5 GB herunter. Danach geht es deutlich schneller.
+
+**„Wenig freier Arbeitsspeicher“**
+Das Standard-Modell braucht ca. 10 GB freien Arbeitsspeicher. Schließe andere große Programme (Browser mit vielen Tabs, Spiele). Reicht dein PC nicht aus, nutze ein kleineres Modell: `ollama pull qwen2.5:7b`, dann in `config\settings.json` mit einem Texteditor (Suchen & Ersetzen) alle `qwen2.5:14b` durch `qwen2.5:7b` ersetzen und Trinity neu starten.
+
+**„Deine config/settings.json ist kein gültiges JSON“ (roter Hinweis im Chat)**
+Beim Bearbeiten von `config\settings.json` ist ein Komma oder ein Anführungszeichen verrutscht. Trinity läuft solange mit den Standardwerten und **überschreibt die Datei nie** (dein Key und deine Einstellungen bleiben, wie du sie hinterlassen hast). Öffne die Datei im Editor und korrigiere die Stelle: Jeder Eintrag außer dem letzten in einem Block braucht ein Komma dahinter, Texte stehen in "Anführungszeichen". Danach Trinity neu starten. Notfalls die Datei umbenennen — `start-trinity.bat` legt sie dann aus der Vorlage neu an (Einstellungen und Key sind dann weg).
+
+**`install.bat` oder `start-trinity.bat` wird in der Eingabeaufforderung „nicht gefunden“**
+Führe die Datei per **Doppelklick** aus, oder tippe `.\install.bat` (mit Punkt und Backslash davor).
+
+## Was Trinity kann
+
+- **Sprache:** Trinity hört dauerhaft zu, antwortet laut und lässt sich beim Sprechen unterbrechen — du kannst auch einfach „Hey Trinity, wer bist du?“ sagen.
+- **Chat:** Du kannst Trinity im Fenster alles fragen, sie merkt sich Wichtiges über dich, schreibt Code und erledigt Kleinigkeiten am PC („Öffne Notepad“, „Wechsle zu …“, „Schließe Notepad“). Unter jeder Antwort steht klein, **welches Modell** geantwortet hat (`qwen2.5:14b · lokal` oder `claude-sonnet · API`) und **wie lang** die Antwort etwa war (`~240 Tokens`; fährst du mit der Maus darüber, siehst du zusätzlich, wie viele Tokens Frage und Gedächtnis dazu beigesteuert haben). Beides lässt sich in `config\settings.json` unter `ui` mit `show_model_label` und `show_token_count` ausschalten.
+- **Apps öffnen und schließen:** „Öffne den Browser“ startet den Browser, den du in `config\settings.json` unter `apps` → `browser` eingetragen hast (Name wie `edge` oder voller Pfad zur `.exe`). Ohne Eintrag nimmt Trinity **Chrome, sonst Brave, sonst Edge**. Webadressen („Öffne github.com“) gehen an deinen Standard-Browser — außer du hast `apps.browser` gesetzt. „Schließe Chrome“ bittet die Fenster **höflich** zum Schließen (wie das ✕) und sagt dir ehrlich, was passiert ist: geschlossen, läuft gar nicht, oder noch offen, weil die App zum Beispiel nachfragt, ob du speichern willst. Trinity beendet nie ein Programm mit Gewalt und lässt Windows-Oberfläche, Eingabeaufforderungen und sich selbst in Ruhe.
+- **Builder:** Mit **Win+B** (falls das nicht klappt: **Alt+B**) zeigt Trinity live in 3D, aus welchen Teilen sie besteht und was gerade arbeitet.
+- **Dashboard:** Im Browser unter [http://localhost:8090](http://localhost:8090) siehst du Status und kannst mit Trinity schreiben — standardmäßig nur an diesem PC.
+
+## Was noch nicht geht
+
+- **XTTS-Stimme:** läuft nur über den Prozessor und braucht dadurch mehrere Sekunden pro Satz (die Windows-Stimme ist Standard). Der Text erscheint trotzdem sofort im Chat.
+- **Dashboard-Login per Fingerabdruck:** funktioniert nur an diesem PC (localhost), nicht vom Handy. Vom Handy nur mit PIN — und nur, wenn du den Zugriff im Netzwerk bewusst freischaltest.
+- **E-Mail (Gmail) und Tagesbriefing:** noch nicht eingerichtet.
+- Trinity läuft nur unter **Windows**.
+
+## Für Fortgeschrittene
+
+Manueller Start (zwei getrennte Eingabeaufforderungen im Trinity-Ordner):
+
+```
+venv\Scripts\activate
+python -m backend.run_supervised
+```
+
+```
+cd electron
+npm start
+```
+
+Das Backend wird **immer** über `python -m backend.run_supervised` gestartet — dieser Startweg startet es nach einem Absturz automatisch neu (nach 3 Sekunden, höchstens 5 Versuche, danach Benachrichtigung per Telegram, falls eingerichtet). Alle Einstellungen stehen in `config\settings.json` (wird beim ersten Start aus `config\settings.example.json` angelegt und nie weitergegeben). Einrichtungsassistent erzwingen: `npm start -- --setup` im Ordner `electron`.
+
+Technische Details, Architektur und Entwicklungsstand: [CLAUDE.md](CLAUDE.md) und [STATUS.md](STATUS.md).

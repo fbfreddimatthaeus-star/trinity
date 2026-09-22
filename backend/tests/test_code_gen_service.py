@@ -1,0 +1,280 @@
+"""Tests für CodeGenService. Die meisten mit gemocktem ModelRouter (schnell,
+deterministisch); ein echter End-to-End-Test ganz unten beweist, dass die
+Pipeline wirklich funktionierenden Code über das reale lokale
+qwen2.5-coder:14b erzeugt — die Kernbehauptung von Zieldatei Block 5.
+
+2026-09-19 komplett auf den neuen Funktions-Ersetzungs-Ansatz umgestellt
+(siehe code_gen_service.py Moduldoc) — die alten Diff-Halluzinations-Tests
+(geleakte Zeilennummern, falsche Hunk-Header-Zahlen, abweichender Hunk-
+Kontext) sind gegenstandslos geworden: das Modell schreibt keinen Diff mehr
+selbst, `difflib` berechnet ihn mechanisch aus echtem alten/neuen Inhalt."""
+from __future__ import annotations
+
+import subprocess
+from unittest.mock import MagicMock
+
+import pytest
+
+from backend.services import code_gen_service as cgs
+from backend.services import token_log
+from backend.services.code_gen_service import CodeGenService
+
+
+@pytest.fixture(autouse=True)
+def isolated_token_log(tmp_path_factory, monkeypatch):
+    """Der echte E2E-Test unten ruft absichtlich das reale lokale Ollama auf
+    (siehe Moduldoc) — LocalLLMService.ask() loggt das seit Zieldatei 9.2.9
+    nach logs/tokens.json. Isoliert, damit Testläufe die echte Kosten-
+    Report-Grundlage nicht verfälschen (real so passiert, siehe STATUS.md
+    Phase 9, bevor dieser Fixture ergänzt wurde) — der Ollama-Call selbst
+    bleibt unverändert echt."""
+    monkeypatch.setattr(token_log, "TOKENS_PATH", tmp_path_factory.mktemp("tokens") / "tokens.json")
+    yield
+
+
+@pytest.fixture
+def target_file(tmp_path, monkeypatch):
+    monkeypatch.setattr(cgs, "PROJECT_ROOT", tmp_path)
+    path = tmp_path / "backend" / "services" / "foo.py"
+    path.parent.mkdir(parents=True)
+    path.write_text("def foo():\n    return 1\n", encoding="utf-8")
+    return path
+
+
+def make_suggestion(target="backend/services/foo.py"):
+    return {
+        "description": "foo() soll 2 statt 1 zurückgeben",
+        "rationale": "Test",
+        "target_files": [target],
+    }
+
+
+def test_generate_patch_replaces_existing_function(target_file):
+    router = MagicMock()
+    router.ask.return_value = {"text": 'FUNKTION: foo\ndef foo():\n    return 2\n'}
+    svc = CodeGenService(router)
+    result = svc.generate_patch(make_suggestion())
+    assert result["ok"] is True
+    assert "-    return 1" in result["patch_text"]
+    assert "+    return 2" in result["patch_text"]
+    assert "--- a/backend/services/foo.py" in result["patch_text"]
+    assert "+++ b/backend/services/foo.py" in result["patch_text"]
+    assert router.ask.call_args.kwargs.get("task_type") == "code"
+    # STATUS.md "Bekannte Probleme": Codegen-Antwort braucht auf der
+    # Referenz-Hardware manchmal deutlich länger als der 40s-Chat-Standard.
+    assert router.ask.call_args.kwargs.get("extended_timeout") is True
+
+
+def test_generate_patch_strips_markdown_fence(target_file):
+    router = MagicMock()
+    router.ask.return_value = {"text": 'FUNKTION: foo\n```python\ndef foo():\n    return 2\n```'}
+    svc = CodeGenService(router)
+    result = svc.generate_patch(make_suggestion())
+    assert result["ok"] is True
+    assert "```" not in result["patch_text"]
+    assert "+    return 2" in result["patch_text"]
+
+
+def test_generate_patch_appends_new_function_when_not_found(target_file):
+    """Additiver Fall (seit heute auch der von self_optimize.py bevorzugte
+    Vorschlagstyp, siehe dortigen Prompt-Kommentar) — die Funktion existiert
+    noch nicht, wird ans Dateiende angehängt statt etwas zu ersetzen."""
+    router = MagicMock()
+    router.ask.return_value = {"text": "FUNKTION: bar\ndef bar():\n    return 3\n"}
+    svc = CodeGenService(router)
+    result = svc.generate_patch(make_suggestion())
+    assert result["ok"] is True
+    assert "+def bar():" in result["patch_text"]
+    assert "+    return 3" in result["patch_text"]
+    # bestehender Code bleibt unangetastet (kein "-def foo" im Diff)
+    assert "-def foo():" not in result["patch_text"]
+
+
+def test_generate_patch_rejects_missing_function_header(target_file):
+    router = MagicMock()
+    router.ask.return_value = {"text": "Klar, ich ändere das für dich!"}
+    svc = CodeGenService(router)
+    result = svc.generate_patch(make_suggestion())
+    assert result["ok"] is False
+    assert result["error"]
+
+
+def test_generate_patch_rejects_invalid_python_result(target_file):
+    """Regel 4/5: eine kaputte Datei darf nie als vermeintlich gültiger
+    Patch zurückgegeben werden — compile() fängt das ab, bevor irgendein
+    git apply überhaupt versucht wird."""
+    router = MagicMock()
+    router.ask.return_value = {"text": "FUNKTION: foo\ndef foo(:\n    return 2\n"}
+    svc = CodeGenService(router)
+    result = svc.generate_patch(make_suggestion())
+    assert result["ok"] is False
+    assert "Python" in result["error"]
+
+
+def test_generate_patch_rejects_no_op_result(target_file):
+    router = MagicMock()
+    router.ask.return_value = {"text": "FUNKTION: foo\ndef foo():\n    return 1\n"}
+    svc = CodeGenService(router)
+    result = svc.generate_patch(make_suggestion())
+    assert result["ok"] is False
+
+
+def test_generate_patch_rejects_multiple_target_files(target_file):
+    router = MagicMock()
+    svc = CodeGenService(router)
+    result = svc.generate_patch({
+        "description": "x", "rationale": "y",
+        "target_files": ["backend/services/foo.py", "backend/services/bar.py"],
+    })
+    assert result["ok"] is False
+    router.ask.assert_not_called()
+
+
+def test_generate_patch_fails_cleanly_on_missing_target_file(tmp_path, monkeypatch):
+    monkeypatch.setattr(cgs, "PROJECT_ROOT", tmp_path)
+    router = MagicMock()
+    svc = CodeGenService(router)
+    result = svc.generate_patch(make_suggestion("backend/services/does_not_exist.py"))
+    assert result["ok"] is False
+    router.ask.assert_not_called()
+
+
+def test_generate_patch_never_raises_on_router_exception(target_file):
+    router = MagicMock()
+    router.ask.side_effect = RuntimeError("Ollama down")
+    svc = CodeGenService(router)
+    result = svc.generate_patch(make_suggestion())
+    assert result["ok"] is False
+    assert "Ollama down" in result["error"]
+
+
+def test_generate_patch_includes_prior_error_for_repair_attempt(target_file):
+    router = MagicMock()
+    router.ask.return_value = {"text": "FUNKTION: foo\ndef foo():\n    return 2\n"}
+    svc = CodeGenService(router)
+    svc.generate_patch(make_suggestion(), prior_error="Ergebnis ist kein gültiges Python: invalid syntax")
+    sent_prompt = router.ask.call_args[0][1][0]["content"]
+    assert "invalid syntax" in sent_prompt
+
+
+# ----------------------------------------------------------------------
+# _replace_function() / _make_diff() direkt — die neuen Kernmechanismen
+# (siehe Moduldoc: ast-Zeilenbereich statt Diff-Zeilennummern-Rechnerei)
+# ----------------------------------------------------------------------
+def test_replace_function_preserves_surrounding_code():
+    source = "def a():\n    return 1\n\n\ndef b():\n    return 2\n\n\ndef c():\n    return 3\n"
+    new_source = cgs.CodeGenService._replace_function(source, "b", "def b():\n    return 99\n")
+    assert "def a():\n    return 1" in new_source
+    assert "def b():\n    return 99" in new_source
+    assert "def c():\n    return 3" in new_source
+    assert "return 2" not in new_source
+
+
+def test_replace_function_handles_methods_inside_class():
+    source = "class Foo:\n    def bar(self):\n        return 1\n\n    def baz(self):\n        return 2\n"
+    new_source = cgs.CodeGenService._replace_function(
+        source, "bar", "    def bar(self):\n        return 42\n"
+    )
+    compile(new_source, "<test>", "exec")  # muss weiterhin gültiges Python sein
+    assert "return 42" in new_source
+    assert "def baz(self):\n        return 2" in new_source
+
+
+def test_replace_function_raises_syntax_error_on_broken_result():
+    with pytest.raises(SyntaxError):
+        cgs.CodeGenService._replace_function("def a():\n    return 1\n", "a", "def a(:\n    return 2\n")
+
+
+def test_make_diff_is_git_apply_compatible(tmp_path):
+    """Der von difflib erzeugte Diff muss ein echtes `git apply --check`
+    bestehen — nicht nur oberflächlich wie ein Diff aussehen."""
+    from backend.services.git_workspace_service import _run
+
+    old = "def a():\n    return 1\n"
+    new = "def a():\n    return 2\n"
+    diff = cgs.CodeGenService._make_diff("foo.py", old, new)
+
+    subprocess.run(["git", "init"], cwd=tmp_path, check=True, capture_output=True)
+    subprocess.run(["git", "config", "user.email", "t@example.com"], cwd=tmp_path, check=True, capture_output=True)
+    subprocess.run(["git", "config", "user.name", "t"], cwd=tmp_path, check=True, capture_output=True)
+    (tmp_path / "foo.py").write_text(old, encoding="utf-8")
+    subprocess.run(["git", "add", "."], cwd=tmp_path, check=True, capture_output=True)
+    subprocess.run(["git", "commit", "-m", "init"], cwd=tmp_path, check=True, capture_output=True)
+
+    patch_file = tmp_path / "candidate.patch"
+    patch_file.write_text(diff, encoding="utf-8")
+    ok, detail = _run(["apply", "--check", str(patch_file)], tmp_path)
+    assert ok, detail
+
+
+# ----------------------------------------------------------------------
+# Echter End-to-End-Test gegen das reale, lokal laufende qwen2.5-coder:14b
+# (siehe backend/services/local_llm_service.py + model_router.py) — beweist
+# die Kernbehauptung von Block 5: Trinity kann über das lokale Modell
+# tatsächlich anwendbaren Code-Änderungen erzeugen. Wird übersprungen, wenn
+# Ollama gerade nicht erreichbar ist (z.B. CI ohne GPU), statt die ganze
+# Suite rot zu machen.
+# ----------------------------------------------------------------------
+def _ollama_available() -> bool:
+    from backend.services.local_llm_service import LocalLLMService
+
+    return LocalLLMService({"local_llm": {}}).is_reachable()
+
+
+@pytest.mark.timeout(90)
+@pytest.mark.skipif(not _ollama_available(), reason="Ollama nicht erreichbar")
+def test_real_codegen_produces_applicable_patch(tmp_path, monkeypatch):
+    from backend.services.config import load_settings
+    from backend.services.git_workspace_service import _run
+    from backend.services.llm_service import LLMService
+    from backend.services.local_llm_service import LocalLLMService
+    from backend.services.model_router import ModelRouter
+
+    monkeypatch.setattr(cgs, "PROJECT_ROOT", tmp_path)
+    target = tmp_path / "backend" / "services" / "greet.py"
+    target.parent.mkdir(parents=True)
+    target.write_text(
+        'def greet(name):\n    """Gibt einen Gruß zurück."""\n    return "Hallo " + name\n',
+        encoding="utf-8",
+    )
+
+    settings = load_settings()
+    # Dieser Test prüft die Codegen gegen ein ECHTES Ollama — nicht den RAM-
+    # Schutz. Ohne diese Zeile hängt das Ergebnis vom freien Arbeitsspeicher der
+    # Testmaschine ab (settings.example.json aktiviert den Guard; ein noch
+    # geladenes 14B-Modell aus einem früheren Lauf belegt ~9 GB und lässt ihn
+    # das Laden des Coder-Modells zu Recht blockieren). Der Guard hat eigene Tests.
+    settings.setdefault("memory_guard", {})["enabled"] = False
+    router = ModelRouter(settings, LLMService(settings), LocalLLMService(settings))
+    svc = CodeGenService(router)
+
+    subprocess.run(["git", "init"], cwd=tmp_path, check=True, capture_output=True)
+    subprocess.run(["git", "config", "user.email", "t@example.com"], cwd=tmp_path, check=True, capture_output=True)
+    subprocess.run(["git", "config", "user.name", "t"], cwd=tmp_path, check=True, capture_output=True)
+    subprocess.run(["git", "add", "."], cwd=tmp_path, check=True, capture_output=True)
+    subprocess.run(["git", "commit", "-m", "init"], cwd=tmp_path, check=True, capture_output=True)
+
+    suggestion = {
+        "description": "Füge ein Ausrufezeichen ans Ende des Grußes an",
+        "rationale": "Test des echten Codegen-Pfads",
+        "target_files": ["backend/services/greet.py"],
+    }
+    patch_file = tmp_path / "candidate.patch"
+
+    # Genau der Zwei-Versuche-Ablauf, den self_dev_orchestrator.py später
+    # produktiv fährt: ein Versuch kann formatgültig, aber inhaltlich ein
+    # No-Op sein (real beobachtet) — der echte Fehler geht als Reparatur-
+    # Hinweis in einen zweiten Versuch.
+    result = svc.generate_patch(suggestion)
+    if not result["ok"]:
+        retry = svc.generate_patch(suggestion, prior_error=result["error"])
+        assert retry["ok"], retry.get("error")
+        result = retry
+
+    patch_file.write_text(result["patch_text"], encoding="utf-8")
+    ok, detail = _run(["apply", "--check", str(patch_file)], tmp_path)
+    # Der neue Ansatz erzeugt den Diff mechanisch aus echtem Dateiinhalt
+    # (siehe Moduldoc) — ein von CodeGenService als 'ok' gemeldetes
+    # Ergebnis MUSS jetzt zuverlässig anwendbar sein, kein Skip-Pfad mehr
+    # für einen formatgültigen, aber nicht anwendbaren Diff nötig.
+    assert ok, detail

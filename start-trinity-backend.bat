@@ -1,0 +1,27 @@
+@echo off
+rem ============================================================================
+rem  Trinity Backend - Standard-Startweg (nur das Backend, ohne Oberflaeche).
+rem
+rem  Wird von start-trinity.bat und vom Neustart-Button der Oberflaeche benutzt.
+rem  Startet IMMER ueber den Supervisor (python -m backend.run_supervised), nie
+rem  direkt main.py: nur der Supervisor startet das Backend nach einem Absturz
+rem  automatisch neu (nach 3 Sekunden, hoechstens 5 Versuche, danach Telegram-
+rem  Alarm), setzt den Crash-Loop-Schutz um und faengt den kontrollierten
+rem  Neustart nach einer genehmigten Selbstaenderung bzw. dem Einrichtungs-
+rem  assistenten ab (Exit-Code 75).
+rem
+rem  Diese Datei muss CRLF-Zeilenenden behalten (siehe .gitattributes).
+rem ============================================================================
+cd /d "%~dp0"
+title Trinity Backend
+
+if not exist "venv\Scripts\activate.bat" (
+    echo.
+    echo  Trinity ist noch nicht installiert. Bitte zuerst install.bat ausfuehren.
+    echo.
+    pause
+    exit /b 1
+)
+
+call venv\Scripts\activate.bat
+python -m backend.run_supervised

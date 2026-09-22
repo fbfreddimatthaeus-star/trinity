@@ -1,0 +1,213 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="UTF-8" />
+<!-- Electron-Sicherheitscheckliste (siehe auch shell.html): CSP von Anfang
+     an statt nachträglich, nur lokale Skripte, WS nur zu localhost.
+     Drei bewusst enge Ausnahmen für den `stage`-Modus (Bildschirm 2 als
+     Bühne, siehe CLAUDE.md "Ambient Display"): img-src erlaubt data:/file:
+     (generierte Bilder bzw. lokale Dateipfade — dieselbe Vertrauensstufe
+     wie WindowsAgentService, das ebenfalls Nutzer-Dateipfade öffnet),
+     frame-src '*' erlaubt das eigentliche Feature ("zeig mir <URL> auf
+     Bildschirm 2" — ohne Wildcard könnte keine beliebige Nutzer-URL gezeigt
+     werden). default-src bleibt 'none', jede Ausnahme einzeln benannt. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: file:; frame-src *; connect-src ws://localhost:8765;" />
+<title>TrinityOS Display</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body {
+    width: 100%; height: 100%;
+    background: transparent;
+    overflow: hidden;
+    font-family: "Rajdhani", "Segoe UI", sans-serif;
+    color: #e9e9ed;
+  }
+  /* Grund #161826, ~95% opaque (Vorgabe) — liegt hinter allem, das ganze
+     Fenster ist standardmäßig klick-durchlässig (siehe trinity-display.js). */
+  #backdrop {
+    position: fixed; inset: 0;
+    background: rgba(22, 24, 38, 0.95);
+  }
+
+  .corner {
+    position: fixed;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+  #corner-tl { top: clamp(20px, 3vh, 40px); left: clamp(20px, 3vw, 48px); }
+  #corner-tr { top: clamp(20px, 3vh, 40px); right: clamp(20px, 3vw, 48px); align-items: flex-end; }
+  #corner-bl { bottom: clamp(20px, 3vh, 40px); left: clamp(20px, 3vw, 48px); }
+  #corner-br { bottom: clamp(20px, 3vh, 40px); right: clamp(20px, 3vw, 48px); align-items: flex-end; }
+
+  #clock-time {
+    font-family: "Orbitron", "Segoe UI", sans-serif;
+    font-size: clamp(32px, 4.5vh, 56px);
+    letter-spacing: 2px;
+  }
+  #clock-date {
+    font-size: clamp(12px, 1.6vh, 16px);
+    opacity: 0.6;
+    letter-spacing: 1px;
+  }
+
+  .status-line {
+    font-size: clamp(11px, 1.4vh, 14px);
+    letter-spacing: 1px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .status-dot {
+    width: 8px; height: 8px;
+    border-radius: 50%;
+    background: #5a5c68; /* grau = aus/unbekannt */
+    flex-shrink: 0;
+  }
+  .status-dot.up { background: #7fd6a8; }
+  .status-dot.warn { background: #e0c477; }
+
+  #corner-bl .job-line, #corner-br .job-line {
+    font-size: clamp(11px, 1.4vh, 14px);
+    opacity: 0.65;
+    letter-spacing: 0.5px;
+  }
+  #corner-br .cost {
+    font-family: "Orbitron", "Segoe UI", sans-serif;
+    font-size: clamp(18px, 2.4vh, 26px);
+  }
+
+  /* ------------------------------------------------------------------
+     Kugel — zentriert+groß im ambient-Modus, klein oben rechts in
+     builder/stage (Vorgabe: Übergang 700ms, Größe+Position gleichzeitig,
+     Canvas-Element selbst nie neu erzeugen).
+     ------------------------------------------------------------------ */
+  #orb-wrap {
+    position: fixed; top: 50%; left: 50%;
+    transform: translate(-50%, -50%);
+    text-align: center;
+    transition: top 0.7s cubic-bezier(.4,0,.2,1), left 0.7s cubic-bezier(.4,0,.2,1),
+                right 0.7s cubic-bezier(.4,0,.2,1), transform 0.7s cubic-bezier(.4,0,.2,1);
+  }
+  #orb { width: min(46vh, 620px); height: min(46vh, 620px); display: block;
+    transition: width 0.7s cubic-bezier(.4,0,.2,1), height 0.7s cubic-bezier(.4,0,.2,1); }
+  #orb-text {
+    margin-top: 18px;
+    font-size: clamp(13px, 1.6vh, 16px);
+    letter-spacing: 1px;
+    color: #9184d9;
+    min-height: 1.4em;
+  }
+  #orb-wrap.compact {
+    top: clamp(20px, 3vh, 40px); left: auto; right: clamp(20px, 3vw, 48px);
+    transform: none; text-align: right;
+  }
+  #orb-wrap.compact #orb { width: min(15vh, 170px); height: min(15vh, 170px); }
+  #orb-wrap.compact #orb-text { font-size: clamp(10px, 1.2vh, 13px); max-width: min(15vh, 170px); }
+
+  /* ------------------------------------------------------------------
+     Builder-Modus — vereinfachte Text-Übersicht (der eigentliche,
+     interaktive 3D-Graph lebt im Haupt-HUD, siehe electron/renderer/
+     builder-view.js; die Display zeigt hier nur einen Ambient-Status).
+     ------------------------------------------------------------------ */
+  #builder-wrap {
+    /* Startet UNTER der Uhr (corner-tl) statt in derselben Ecke — sonst
+       überlappen sich beide Texte (real per Screenshot gefunden). */
+    position: fixed; top: clamp(150px, 20vh, 190px); left: clamp(20px, 3vw, 48px);
+    max-width: min(420px, 34vw);
+  }
+  #builder-title {
+    font-family: "Orbitron", "Segoe UI", sans-serif;
+    letter-spacing: 3px;
+    font-size: clamp(13px, 1.6vh, 16px);
+    color: #9184d9;
+    margin-bottom: 10px;
+  }
+  #builder-list { display: flex; flex-direction: column; gap: 6px; }
+
+  /* ------------------------------------------------------------------
+     Stage-Modus — Bildschirm 2 als Bühne (CLAUDE.md "Ambient Display":
+     "Inhalte auf Bildschirm 2 via WS-Typ stage: Bilder, URLs, Videos,
+     Vault-Notes"). Bleibt stehen bis zum nächsten Befehl, kein Timeout.
+     ------------------------------------------------------------------ */
+  #stage-wrap {
+    position: fixed; inset: 0;
+    display: flex; flex-direction: column;
+    /* Oberer Abstand groß genug, um NICHT mit der Uhr (corner-tl) zu
+       überlappen (reales Bug-Muster wie bei #builder-wrap, siehe dort —
+       hier per Screenshot gefunden: "note · Titel" lag unter der Uhrzeit). */
+    padding: clamp(150px, 20vh, 190px) clamp(60px, 8vw, 140px) clamp(30px, 4vh, 60px);
+  }
+  /* Ohne diese Regel gewinnt #stage-wrap { display:flex } (ID-Selektor,
+     höhere Spezifität) gegen die eingebaute [hidden] { display:none }-Regel
+     des Browsers — dasselbe reale Bug-Muster wie #lock-overlay im Dashboard
+     (siehe STATUS.md Phase 10), hier per Screenshot-Test gefunden: "Kein
+     Inhalt." blieb im ambient-/builder-Modus sichtbar statt verborgen. */
+  #stage-wrap[hidden] { display: none !important; }
+  #stage-source {
+    font-size: clamp(11px, 1.4vh, 14px);
+    opacity: 0.6;
+    letter-spacing: 1px;
+    margin-bottom: 14px;
+  }
+  #stage-content {
+    flex: 1;
+    display: flex; align-items: center; justify-content: center;
+    min-height: 0;
+  }
+  #stage-content img { max-width: 100%; max-height: 100%; border-radius: 8px;
+    box-shadow: 0 0 40px rgba(0,0,0,0.5); object-fit: contain; }
+  #stage-content iframe { width: 100%; height: 100%; border: none; border-radius: 8px; background: #fff; }
+  #stage-content pre { width: 100%; height: 100%; overflow: auto; white-space: pre-wrap;
+    font-family: "Rajdhani", "Segoe UI", sans-serif; font-size: clamp(14px, 1.8vh, 20px); }
+  #stage-empty { opacity: 0.5; font-size: clamp(13px, 1.6vh, 16px); letter-spacing: 1px; }
+</style>
+</head>
+<body>
+  <div id="backdrop"></div>
+
+  <div id="corner-tl" class="corner">
+    <div id="clock-time">--:--</div>
+    <div id="clock-date">-</div>
+  </div>
+
+  <div id="corner-tr" class="corner">
+    <div class="status-line"><span class="status-dot" id="status-backend"></span>Backend</div>
+    <div class="status-line"><span class="status-dot" id="status-ollama"></span>Ollama</div>
+    <div class="status-line"><span class="status-dot" id="status-whisper"></span>Whisper</div>
+  </div>
+
+  <!-- Alpaca Trading Monitor ist ein eigenes, noch nicht umgesetztes
+       Langzeit-Ziel (siehe TRINITY_Zieldatei_v2.md) — bewusst ehrlicher
+       Platzhalter statt erfundener Zahlen, unabhängig vom alpaca.enabled-
+       Wert (der schaltet nur, OB später echte Daten reinkommen würden). -->
+  <div id="corner-bl" class="corner">
+    <div class="status-line">Trading</div>
+    <div class="job-line">nicht integriert (Langzeit-Ziel)</div>
+  </div>
+
+  <div id="corner-br" class="corner">
+    <div class="cost" id="cost-today">-- $ heute</div>
+    <div class="job-line" id="escalations-today">Eskalationen heute: --</div>
+    <div class="job-line">Nächster Job: Kosten-Report Fr 18:00</div>
+  </div>
+
+  <div id="builder-wrap" hidden>
+    <div id="builder-title">STRUKTUR</div>
+    <div id="builder-list"></div>
+  </div>
+
+  <div id="stage-wrap" hidden>
+    <div id="stage-source"></div>
+    <div id="stage-content"><div id="stage-empty">Kein Inhalt.</div></div>
+  </div>
+
+  <div id="orb-wrap">
+    <canvas id="orb" width="620" height="620"></canvas>
+    <div id="orb-text"></div>
+  </div>
+
+  <script src="orb.js"></script>
+  <script src="display.js"></script>
+</body>
+</html>

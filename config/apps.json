@@ -1,0 +1,23 @@
+{
+  "notepad": "notepad.exe",
+  "editor": "notepad.exe",
+  "rechner": "calc.exe",
+  "taschenrechner": "calc.exe",
+  "calculator": "calc.exe",
+  "explorer": "explorer.exe",
+  "dateimanager": "explorer.exe",
+  "task-manager": "taskmgr.exe",
+  "taskmanager": "taskmgr.exe",
+  "paint": "mspaint.exe",
+  "chrome": "chrome.exe",
+  "google chrome": "chrome.exe",
+  "brave": "brave.exe",
+  "edge": "msedge.exe",
+  "microsoft edge": "msedge.exe",
+  "obsidian": "obsidian.exe",
+  "vs code": "code.exe",
+  "vscode": "code.exe",
+  "visual studio code": "code.exe",
+  "steam": "steam.exe",
+  "spotify": "spotify.exe"
+}

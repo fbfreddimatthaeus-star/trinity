@@ -1,0 +1,209 @@
+{
+  "anthropic": {
+    "api_key": "sk-ant-DEIN-KEY",
+    "model": "claude-sonnet-4-6"
+  },
+  "llm": {
+    "streaming_enabled": true
+  },
+  "local_llm": {
+    "enabled": true,
+    "base_url": "http://localhost:11434",
+    "primary_model": "qwen2.5:14b",
+    "fallback_model": "deepseek-r1:14b",
+    "code_model": "qwen2.5-coder:14b",
+    "timeout_seconds": 40,
+    "self_dev_timeout_seconds": 180
+  },
+  "llm_routing": {
+    "quick": "qwen2.5:14b",
+    "default": "qwen2.5:14b",
+    "briefing": "qwen2.5:14b",
+    "email": "qwen2.5:14b",
+    "reasoning": "deepseek-r1:14b",
+    "decision": "deepseek-r1:14b",
+    "code": "qwen2.5-coder:14b",
+    "research": "claude",
+    "complex": "claude",
+    "code_model_enabled": true,
+    "total_vram_gb": 16,
+    "estimated_model_vram_gb": 15,
+    "vram_safety_margin": 0.95
+  },
+  "budget": {
+    "daily_limit_usd": 2.0,
+    "warn_threshold_pct": 80,
+    "usd_to_eur_rate": 0.92
+  },
+  "tts": {
+    "engine": "pyttsx3",
+    "language": "de",
+    "speaker": "Ana Florence",
+    "speaker_wav": null,
+    "device": "cuda"
+  },
+  "stt": {
+    "model": "medium",
+    "device": "cpu",
+    "silence_seconds": 1.5,
+    "max_utterance_seconds": 20,
+    "no_speech_timeout_seconds": 30,
+    "energy_threshold": 0.02,
+    "interrupt_energy_threshold": 0.035,
+    "vad_threshold": 0.5,
+    "input_device": null
+  },
+  "wake_word": {
+    "enabled": true,
+    "model": "hey_jarvis",
+    "threshold": 0.5
+  },
+  "voice_loop": {
+    "enabled": true
+  },
+  "game_mode": {
+    "enabled": true,
+    "check_interval_seconds": 30,
+    "process_list": [
+      "steam.exe",
+      "eldenring.exe",
+      "cs2.exe",
+      "valorant.exe",
+      "valorant-win64-shipping.exe",
+      "league of legends.exe",
+      "leagueclient.exe",
+      "fortniteclient-win64-shipping.exe",
+      "cyberpunk2077.exe",
+      "aces.exe",
+      "witcher3.exe",
+      "rocketleague.exe"
+    ]
+  },
+  "response": {
+    "two_stage_enabled": true,
+    "two_stage_word_threshold": 8,
+    "reflex_enabled": true,
+    "reflex_model": "qwen2.5:0.5b"
+  },
+  "vision": {
+    "enabled": true,
+    "model": "llava:13b"
+  },
+  "image_gen": {
+    "enabled": false,
+    "model": "stabilityai/sd-turbo",
+    "steps": 2,
+    "size": 512,
+    "device": "cpu",
+    "output_dir": "outputs/images"
+  },
+  "proactive": {
+    "enabled": true
+  },
+  "dashboard": {
+    "enabled": true,
+    "port": 8090,
+    "mdns_enabled": false,
+    "https_enabled": false,
+    "tailscale_url": "",
+    "auth": {
+      "enabled": false,
+      "pin_hash": null,
+      "pin_salt": null,
+      "webauthn_rp_id": "localhost",
+      "webauthn_credentials": []
+    },
+    "host": "127.0.0.1"
+  },
+  "shell_enabled": false,
+  "shell": {
+    "autostart": false,
+    "quick_access": [
+      {
+        "label": "Notepad",
+        "command": "öffne notepad"
+      },
+      {
+        "label": "Explorer",
+        "command": "öffne explorer"
+      },
+      {
+        "label": "Rechner",
+        "command": "öffne rechner"
+      }
+    ]
+  },
+  "display": {
+    "enabled": false,
+    "index": 1
+  },
+  "builder": {
+    "enabled": true
+  },
+  "shortcuts": {
+    "builder": "Super+B"
+  },
+  "self_dev": {
+    "enabled": false,
+    "canary_mode": false,
+    "canary_target_file": "backend/services/_selfdev_canary.py",
+    "approval_timeout_hours": 24
+  },
+  "memory": {
+    "vault_path": "C:\\trinity-vault",
+    "facts_file": "Fakten/trinity-fakten.md",
+    "auto_create_vault": true,
+    "session_compress_after_messages": 10,
+    "context_token_budget": 1500
+  },
+  "rag": {
+    "enabled": true,
+    "codebase_path": "",
+    "index_path": "",
+    "embedding_model": "paraphrase-multilingual-MiniLM-L12-v2",
+    "chunk_lines": 40,
+    "chunk_overlap_lines": 10,
+    "top_k": 5,
+    "relevance_threshold": 0.5,
+    "watch_enabled": true,
+    "learn_enabled": true,
+    "learn_interval_hours": 24,
+    "learn_lookback_days": 7
+  },
+  "telegram": {
+    "bot_token": "",
+    "chat_id": "",
+    "allowed_user_id": ""
+  },
+  "websocket": {
+    "host": "localhost",
+    "port": 8765
+  },
+  "setup": {
+    "completed": false
+  },
+  "onboarding": {
+    "completed": false
+  },
+  "ui": {
+    "show_model_label": true,
+    "show_token_count": true
+  },
+  "apps": {
+    "browser": ""
+  },
+  "memory_guard": {
+    "enabled": true,
+    "warn_free_gb": 4,
+    "abort_free_gb": 2
+  },
+  "ollama_monitor": {
+    "enabled": true,
+    "interval_seconds": 60
+  },
+  "supervisor": {
+    "auto_restart": true,
+    "max_restarts": 5,
+    "restart_delay_seconds": 3
+  }
+}

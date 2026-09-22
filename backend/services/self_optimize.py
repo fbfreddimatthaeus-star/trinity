@@ -1,0 +1,548 @@
+"""
+SelfOptimizeService — Interaktions-/State-Logging + Optimize-Analyse.
+
+Läuft NICHT mehr automatisch um 03:30 (Nutzer-Anweisung 2026-09-08: kein
+APScheduler-Job mehr) — ausschließlich auf Befehl, ausgelöst über
+TrinityCore.trigger_self_dev_cycle() (Chat-/Sprach-Intent `self_dev` oder
+WS `type:'trigger_self_dev'`, siehe backend/main.py).
+
+Architektur-Regel 3: alle Interaktionen werden geloggt. Zustandswechsel des
+Voice Loops bekommen einen eigenen type='state_transition', damit die
+Analyse (die nur echte Gespräche lesen soll) sie sauber herausfiltern kann.
+
+`run_nightly_analysis()` (Name historisch gewachsen, läuft jetzt auf Befehl)
+liest die Interaktionen des Tages, lässt sie (falls ein ModelRouter
+übergeben wird) von einem LLM auf 1-2 knappe, konkrete Verbesserungs-
+vorschläge zusammenfassen, und hängt sie an memory/optimize_queue.json an.
+Trinity SCHLÄGT das nur vor — sie setzt nie selbst etwas um (Regel:
+"Selbst-Optimierungen immer zuerst vorschlagen, nie direkt ausführen",
+identity.md).
+"""
+from __future__ import annotations
+
+import json
+import logging
+import re
+import secrets
+import threading
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+from typing import Any
+
+logger = logging.getLogger("trinity.self_optimize")
+
+PROJECT_ROOT = Path(__file__).resolve().parents[2]
+INTERACTIONS_PATH = PROJECT_ROOT / "logs" / "interactions.json"
+OPTIMIZE_QUEUE_PATH = PROJECT_ROOT / "memory" / "optimize_queue.json"
+
+# Zieldatei Phase 6 (Qualitäts-Gate): 48h-Beobachtungszeitraum nach dem
+# ersten scharfen Selbstentwicklungs-Test, danach fragt Trinity proaktiv
+# (siehe proactive_agent.py), ob die autonome Selbstentwicklung dauerhaft
+# aktiviert bleiben soll. Gleicher `.selfdev/`-Ordner wie die Worktrees/
+# der Deploy-Marker (siehe git_workspace_service.py / run_supervised.py).
+OBSERVATION_MARKER_PATH = PROJECT_ROOT / ".selfdev" / "observation.json"
+
+_lock = threading.Lock()
+
+# ----------------------------------------------------------------------
+# Strukturierte Vorschläge für Block 5 (Selbstentwicklung) — getrennt von
+# der einfachen, bereits bestehenden run_nightly_analysis()-Textmeldung
+# (die weiterhin unverändert für die ProactiveAgent-Sprachausgabe läuft).
+# ----------------------------------------------------------------------
+
+# v1-Scope: Selbstentwicklung darf NUR backend/-Dateien anfassen (kein
+# electron/), NIE die eigene Pipeline/Sicherheits-Infrastruktur, NIE die
+# Tests, die sie selbst bewerten (ein 14B-Modell, das eine fehlschlagende
+# Test-Erwartung "repariert" statt den Code, wäre ein echtes Risiko), NIE
+# Settings/.gitignore. Das ist eine harte Regel, keine Empfehlung — siehe
+# STATUS.md "Vor dem Bauen abzustimmen" für die dazugehörige Nutzer-
+# Entscheidung.
+SELF_DEV_PROTECTED_PATHS = {
+    "backend/agents/self_dev_orchestrator.py",
+    "backend/services/code_gen_service.py",
+    "backend/services/self_test_service.py",
+    "backend/services/git_workspace_service.py",
+    "backend/services/telegram_service.py",
+    "backend/services/self_optimize.py",
+    "backend/run_supervised.py",
+    "config/settings.json",
+    "config/settings.example.json",
+    ".gitignore",
+}
+
+_JSON_FENCE_RE = re.compile(r"```(?:json)?\s*(.*?)```", re.DOTALL)
+_SUGGESTION_CATEGORIES = {"reliability", "performance", "code_quality", "bugfix"}
+
+
+def validate_target_files(target_files: list[str]) -> tuple[bool, str]:
+    """Harte Sicherheitsprüfung für JEDEN Selbstentwicklungs-Vorschlag,
+    unabhängig davon wer/was ihn erzeugt hat. Kein Vorschlag, der hier
+    durchfällt, erreicht jemals CodeGenService oder eine Telegram-
+    Genehmigungs-Anfrage."""
+    if not isinstance(target_files, list) or len(target_files) != 1:
+        return False, "genau 1 Zieldatei erwartet (v1-Scope)"
+    rel_path = target_files[0]
+    if not isinstance(rel_path, str) or not rel_path:
+        return False, "target_files[0] ist kein gültiger Pfad"
+    if ".." in Path(rel_path).parts:
+        return False, "Pfad enthält '..' — nicht erlaubt"
+    # Path.is_absolute() erkennt auf Windows NUR "C:\..."/UNC-Pfade als
+    # absolut, nicht ein POSIX-artiges "/etc/passwd" (das dort als
+    # "relativ zum aktuellen Laufwerk" gilt) — deshalb zusätzlich explizit
+    # auf einen führenden Schrägstrich/Backslash prüfen, statt uns allein
+    # auf den (hier zufällig auch greifenden) backend/-Präfix-Check zu
+    # verlassen. Sicherheitsrelevant: lieber zu strikt als zu lasch.
+    if Path(rel_path).is_absolute() or rel_path.startswith(("/", "\\")):
+        return False, "absolute Pfade nicht erlaubt"
+    normalized = rel_path.replace("\\", "/")
+    if not normalized.startswith("backend/"):
+        return False, "nur backend/-Dateien in v1-Scope erlaubt"
+    if normalized.startswith("backend/tests/"):
+        return False, "Selbstentwicklung darf nie die eigenen Tests ändern"
+    if normalized in SELF_DEV_PROTECTED_PATHS:
+        return False, f"'{normalized}' ist eine geschützte Datei (Pipeline/Sicherheits-Infrastruktur)"
+    if not (PROJECT_ROOT / normalized).exists():
+        return False, f"Datei existiert nicht: {normalized}"
+    return True, "ok"
+
+
+def _list_eligible_target_files() -> list[str]:
+    """Echte, aktuell vorhandene backend/-Dateien, die als Selbstentwicklungs-
+    Ziel infrage kommen (gleiche Kriterien wie validate_target_files, siehe
+    dort). Wird dem Modell als Auswahlliste in den Prompt gegeben — ohne sie
+    rät das Modell plausibel klingende, aber nicht existierende Dateinamen
+    (real beobachtet: 'weather_service.py', 'security_validator.py',
+    'config_manager.py' — keine davon existiert), die validate_target_files
+    danach ohnehin ablehnt. __init__.py ausgeschlossen (kein sinnvolles Ziel)."""
+    files = []
+    for path in sorted(PROJECT_ROOT.glob("backend/**/*.py")):
+        rel = path.relative_to(PROJECT_ROOT).as_posix()
+        if rel.startswith("backend/tests/"):
+            continue
+        if rel in SELF_DEV_PROTECTED_PATHS:
+            continue
+        if path.name == "__init__.py":
+            continue
+        files.append(rel)
+    return files
+
+
+def _new_suggestion_id() -> str:
+    stamp = datetime.now(timezone.utc).strftime("%Y%m%d-%H%M%S")
+    return f"sd-{stamp}-{secrets.token_hex(2)}"
+
+
+def generate_structured_suggestion(model_router) -> dict[str, Any] | None:
+    """
+    Zieldatei Block 5 (GATE) "SelfOptimizeService vollständig — generiert
+    Verbesserungsvorschläge" — im Gegensatz zu run_nightly_analysis() (ein
+    Satz für die Sprachausgabe) liefert das hier einen vollständigen,
+    strukturierten Vorschlag, der die komplette Block-5-Pipeline
+    durchlaufen kann (Codegen -> Test -> Genehmigung -> Deploy).
+
+    Nie ein Absturz (Regel 5): ohne model_router, ohne Interaktionen, bei
+    ungültigem LLM-JSON oder bei einem Vorschlag, der die Sicherheits-
+    Validierung nicht besteht, wird None zurückgegeben statt etwas
+    Unsicheres in die Queue zu schreiben.
+    """
+    if model_router is None:
+        return None
+
+    cutoff = datetime.now(timezone.utc) - timedelta(hours=24)
+    interactions = []
+    for e in _read_interactions():
+        if e.get("type") != "interaction":
+            continue
+        try:
+            ts = datetime.fromisoformat(e["timestamp"])
+        except (KeyError, ValueError):
+            continue
+        if ts >= cutoff:
+            interactions.append(e)
+    if not interactions:
+        return None
+
+    eligible_files = _list_eligible_target_files()
+    if not eligible_files:
+        logger.warning("generate_structured_suggestion: keine zulässige Ziel-Datei im Repo gefunden")
+        return None
+    file_list = "\n".join(f"- {f}" for f in eligible_files)
+
+    transcript = "\n".join(f"{e['user_text']} -> {e['trinity_text']}" for e in interactions[-30:])
+    prompt = (
+        "Hier sind Trinitys Interaktionen der letzten 24h:\n\n" + transcript + "\n\n"
+        "Schlage EINE konkrete, umsetzbare Verbesserung an GENAU EINER der "
+        "folgenden echten, tatsächlich vorhandenen Dateien vor (kein electron/, "
+        "keine Tests, erfinde KEINEN eigenen Dateinamen):\n" + file_list + "\n\n"
+        "WICHTIG für die Art der Änderung (real beobachtet, siehe STATUS.md "
+        "2026-09-19): bevorzuge additive, in sich abgeschlossene Änderungen "
+        "(eine neue kleine Hilfsfunktion, ein neuer Konfigurationswert, eine "
+        "zusätzliche Prüfung) GEGENÜBER Änderungen, die bestehenden Kontrollfluss "
+        "umstrukturieren (z.B. bestehenden Code in eine neue Schleife/Bedingung "
+        "verschieben, bestehende Funktionen aufteilen) — letztere scheitern bei "
+        "der lokalen Codegenerierung deutlich häufiger. Schlage nur dann eine "
+        "Umstrukturierung vor, wenn eine additive Lösung das Problem eindeutig "
+        "nicht lösen kann.\n\n"
+        "Antworte AUSSCHLIESSLICH mit einem einzeiligen JSON-Objekt (keine Code-"
+        "Fences, keine Erklärung) mit den Feldern: "
+        '"description" (1 Satz, was geändert werden soll), '
+        '"rationale" (1 Satz, warum), '
+        '"target_files" (Liste mit GENAU einem Pfad EXAKT wie oben aufgeführt, z.B. '
+        '["backend/services/model_router.py"]), '
+        '"category" (eines von: reliability, performance, code_quality, bugfix). '
+        'Wenn nichts Konkretes vorzuschlagen ist, antworte exakt mit {"none": true}.'
+    )
+    try:
+        result = model_router.ask(
+            "Du analysierst Interaktions-Logs eines Sprachassistenten und schlägst "
+            "konkrete Code-Verbesserungen vor. Du antwortest ausschließlich mit JSON.",
+            [{"role": "user", "content": prompt}],
+            task_type="chat",
+            # STATUS.md "Bekannte Probleme": bis zu 30 Interaktionen (~1000
+            # Tokens) Transkript im Prompt — real gemessen 64s bis über 150s
+            # auf der Referenz-Hardware, klar über dem normalen 40s-Chat-
+            # Timeout. Nur dieser Selbstentwicklungs-Pfad bekommt mehr Zeit
+            # (local_llm.self_dev_timeout_seconds, siehe ModelRouter).
+            extended_timeout=True,
+        )
+    except Exception as exc:  # noqa: BLE001 — Regel 5: nie crashen
+        logger.warning("generate_structured_suggestion: Router-Aufruf fehlgeschlagen: %s", exc)
+        return None
+
+    raw = (result.get("text") or "").strip()
+    fence_match = _JSON_FENCE_RE.search(raw)
+    if fence_match:
+        raw = fence_match.group(1).strip()
+
+    try:
+        parsed = json.loads(raw)
+    except json.JSONDecodeError:
+        logger.info("generate_structured_suggestion: kein gültiges JSON, kein Vorschlag: %r", raw[:200])
+        return None
+
+    if not isinstance(parsed, dict) or parsed.get("none"):
+        return None
+
+    target_files = parsed.get("target_files")
+    valid, reason = validate_target_files(target_files or [])
+    if not valid:
+        logger.info("generate_structured_suggestion: Vorschlag abgelehnt (%s): %r", reason, parsed)
+        return None
+
+    category = parsed.get("category") if parsed.get("category") in _SUGGESTION_CATEGORIES else "code_quality"
+    description = str(parsed.get("description", "")).strip()
+    rationale = str(parsed.get("rationale", "")).strip()
+    if not description:
+        return None
+
+    entry = {
+        "id": _new_suggestion_id(),
+        "created_at": datetime.now(timezone.utc).isoformat(),
+        "timestamp": datetime.now(timezone.utc).isoformat(),  # Kompatibilität mit dem alten Schema
+        "based_on_interactions": len(interactions),
+        "suggestion": description,  # Kompatibilität: ProactiveAgent liest dieses Feld
+        "description": description,
+        "rationale": rationale,
+        "target_files": target_files,
+        "category": category,
+        "status": "proposed",
+        "mentioned": False,
+    }
+    queue = _read_optimize_queue()
+    queue.append(entry)
+    try:
+        OPTIMIZE_QUEUE_PATH.parent.mkdir(parents=True, exist_ok=True)
+        OPTIMIZE_QUEUE_PATH.write_text(json.dumps(queue, ensure_ascii=False, indent=2), encoding="utf-8")
+    except OSError as exc:
+        logger.warning("Konnte strukturierten Vorschlag nicht schreiben: %s", exc)
+        return None
+    logger.info("Neuer strukturierter Selbstentwicklungs-Vorschlag: %s -> %s", entry["id"], target_files)
+    return entry
+
+
+def _append(entry: dict[str, Any]) -> None:
+    try:
+        with _lock:
+            INTERACTIONS_PATH.parent.mkdir(parents=True, exist_ok=True)
+            data: list[dict[str, Any]] = []
+            if INTERACTIONS_PATH.exists():
+                try:
+                    data = json.loads(INTERACTIONS_PATH.read_text(encoding="utf-8"))
+                except (json.JSONDecodeError, OSError):
+                    data = []
+            data.append(entry)
+            INTERACTIONS_PATH.write_text(
+                json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8"
+            )
+    except OSError as exc:
+        # Regel 4/10: ein Logging-Fehler darf Trinity nie zum Absturz bringen
+        logger.warning("Konnte Interaktion nicht loggen: %s", exc)
+
+
+def log_interaction(
+    user_text: str,
+    trinity_text: str,
+    intent: str = "chat",
+    source: str = "local",
+    meta: dict[str, Any] | None = None,
+) -> None:
+    _append(
+        {
+            "type": "interaction",
+            "timestamp": datetime.now(timezone.utc).isoformat(),
+            "user_text": user_text,
+            "trinity_text": trinity_text,
+            "intent": intent,
+            "source": source,
+            "meta": meta or {},
+        }
+    )
+
+
+def log_state_transition(state: str) -> None:
+    """state: idle | listening | thinking | speaking"""
+    _append(
+        {
+            "type": "state_transition",
+            "timestamp": datetime.now(timezone.utc).isoformat(),
+            "state": state,
+        }
+    )
+
+
+def _read_interactions() -> list[dict[str, Any]]:
+    if not INTERACTIONS_PATH.exists():
+        return []
+    try:
+        return json.loads(INTERACTIONS_PATH.read_text(encoding="utf-8"))
+    except (json.JSONDecodeError, OSError):
+        return []
+
+
+def get_last_interaction_time() -> datetime | None:
+    """Für ProactiveAgent: Zeitpunkt der letzten ECHTEN Interaktion (nicht
+    State-Transitions) — Basis für die "seit >4h nichts mehr gehört"-Regel."""
+    interactions = [e for e in _read_interactions() if e.get("type") == "interaction"]
+    if not interactions:
+        return None
+    try:
+        return datetime.fromisoformat(interactions[-1]["timestamp"])
+    except (KeyError, ValueError):
+        return None
+
+
+def get_recent_interactions(limit: int = 20) -> list[dict[str, Any]]:
+    """Zieldatei 10.1.4 GET /api/interactions — die letzten `limit` ECHTEN
+    Interaktionen (type=='interaction', keine State-Transitions), neueste
+    zuerst. Kein Absturz bei kaputtem/fehlendem Log (Regel 4) — dann einfach
+    eine leere Liste."""
+    interactions = [e for e in _read_interactions() if e.get("type") == "interaction"]
+    return list(reversed(interactions[-limit:]))
+
+
+# ----------------------------------------------------------------------
+# Optimize-Analyse (auf Befehl, kein 03:30-Job mehr) — analysiert den Tag,
+# schlägt vor, setzt nie um
+# ----------------------------------------------------------------------
+def _read_optimize_queue() -> list[dict[str, Any]]:
+    if not OPTIMIZE_QUEUE_PATH.exists():
+        return []
+    try:
+        return json.loads(OPTIMIZE_QUEUE_PATH.read_text(encoding="utf-8"))
+    except (json.JSONDecodeError, OSError):
+        return []
+
+
+def get_recent_alerts(limit: int = 10) -> list[dict[str, Any]]:
+    """Zieldatei 10.2.7 Dashboard-Alerts-Feed — die letzten Self-Optimize-
+    Vorschläge/Deploys/Rollbacks aus der Warteschlange, neueste zuerst.
+    Ehrlich (siehe STATUS.md): es gibt aktuell kein separates Log
+    verschickter TELEGRAM-Alerts (BudgetGuard/SelfDev senden direkt über
+    TelegramService, ohne eigenen Verlauf zu schreiben) — dieser Feed zeigt
+    nur die Self-Optimize-Seite, die tatsächlich strukturiert geloggt wird.
+    Kein Absturz bei kaputtem/fehlendem Log (Regel 4)."""
+    queue = _read_optimize_queue()
+    return list(reversed(queue[-limit:]))
+
+
+def get_pending_suggestion() -> dict[str, Any] | None:
+    """Für ProactiveAgent: die neueste, noch nicht erwähnte Verbesserungs-
+    Idee aus der Warteschlange (falls vorhanden)."""
+    queue = _read_optimize_queue()
+    pending = [s for s in queue if not s.get("mentioned")]
+    return pending[-1] if pending else None
+
+
+def mark_suggestion_mentioned(suggestion: dict[str, Any]) -> None:
+    queue = _read_optimize_queue()
+    for entry in queue:
+        if entry.get("timestamp") == suggestion.get("timestamp"):
+            entry["mentioned"] = True
+    try:
+        OPTIMIZE_QUEUE_PATH.parent.mkdir(parents=True, exist_ok=True)
+        OPTIMIZE_QUEUE_PATH.write_text(json.dumps(queue, ensure_ascii=False, indent=2), encoding="utf-8")
+    except OSError as exc:
+        logger.warning("Konnte optimize_queue.json nicht aktualisieren: %s", exc)
+
+
+# ----------------------------------------------------------------------
+# Queue-Verwaltung nach `id` — für self_dev_orchestrator.py (Block 5).
+# self_optimize.py bleibt der einzige Besitzer der Queue-Datei; der
+# Orchestrator liest/schreibt nie direkt in optimize_queue.json.
+# ----------------------------------------------------------------------
+def get_suggestion_by_id(suggestion_id: str) -> dict[str, Any] | None:
+    for entry in _read_optimize_queue():
+        if entry.get("id") == suggestion_id:
+            return entry
+    return None
+
+
+def update_suggestion(suggestion_id: str, **fields: Any) -> bool:
+    """Flaches Update (dict.update) auf genau einen Queue-Eintrag, per id.
+    Gibt False zurück (ohne Absturz, Regel 5), wenn die id nicht existiert
+    oder das Schreiben fehlschlägt."""
+    queue = _read_optimize_queue()
+    found = False
+    for entry in queue:
+        if entry.get("id") == suggestion_id:
+            entry.update(fields)
+            found = True
+            break
+    if not found:
+        return False
+    try:
+        OPTIMIZE_QUEUE_PATH.parent.mkdir(parents=True, exist_ok=True)
+        OPTIMIZE_QUEUE_PATH.write_text(json.dumps(queue, ensure_ascii=False, indent=2), encoding="utf-8")
+        return True
+    except OSError as exc:
+        logger.warning("Konnte Vorschlag %s nicht aktualisieren: %s", suggestion_id, exc)
+        return False
+
+
+def list_suggestions_by_status(*statuses: str) -> list[dict[str, Any]]:
+    return [e for e in _read_optimize_queue() if e.get("status") in statuses]
+
+
+def run_nightly_analysis(model_router=None) -> str | None:
+    """
+    Analysiert die Interaktionen der letzten 24h. Mit `model_router`: echte
+    LLM-Zusammenfassung zu 1-2 konkreten Vorschlägen. Ohne: einfache
+    Heuristik (Anzahl Fallback-Antworten als Hinweis) — kein Absturz ohne
+    Router (Regel 4). Gibt den Vorschlagstext zurück (oder None, wenn nichts
+    Auffälliges vorliegt).
+    """
+    cutoff = datetime.now(timezone.utc) - timedelta(hours=24)
+    interactions = []
+    for e in _read_interactions():
+        if e.get("type") != "interaction":
+            continue
+        try:
+            ts = datetime.fromisoformat(e["timestamp"])
+        except (KeyError, ValueError):
+            continue
+        if ts >= cutoff:
+            interactions.append(e)
+
+    if not interactions:
+        logger.info("Nightly Analysis: keine Interaktionen in den letzten 24h, kein Vorschlag")
+        return None
+
+    fallback_count = sum(1 for e in interactions if e.get("source") == "fallback")
+
+    if model_router is not None:
+        transcript = "\n".join(f"{e['user_text']} -> {e['trinity_text']}" for e in interactions[-30:])
+        prompt = (
+            "Hier sind Trinitys Interaktionen der letzten 24h. Schlage EINE "
+            "konkrete, kurze Verbesserung vor (max. 2 Sätze) — oder antworte "
+            "exakt mit 'KEIN VORSCHLAG', wenn nichts Auffälliges dabei ist:\n\n"
+            + transcript
+        )
+        result = model_router.ask(
+            "Du analysierst Interaktions-Logs eines Sprachassistenten auf Verbesserungspotential.",
+            [{"role": "user", "content": prompt}],
+            task_type="chat",
+            extended_timeout=True,  # gleicher Grund wie oben — langes Transkript
+        )
+        suggestion_text = result["text"].strip()
+        if "KEIN VORSCHLAG" in suggestion_text.upper():
+            return None
+    elif fallback_count > 0:
+        suggestion_text = (
+            f"{fallback_count} von {len(interactions)} Antworten liefen heute über den "
+            "Fallback-Pfad — lohnt sich ein Blick auf Ollama/Claude-Verbindung."
+        )
+    else:
+        return None
+
+    entry = {
+        "timestamp": datetime.now(timezone.utc).isoformat(),
+        "suggestion": suggestion_text,
+        "based_on_interactions": len(interactions),
+        "mentioned": False,
+    }
+    queue = _read_optimize_queue()
+    queue.append(entry)
+    try:
+        OPTIMIZE_QUEUE_PATH.parent.mkdir(parents=True, exist_ok=True)
+        OPTIMIZE_QUEUE_PATH.write_text(json.dumps(queue, ensure_ascii=False, indent=2), encoding="utf-8")
+    except OSError as exc:
+        logger.warning("Konnte optimize_queue.json nicht schreiben: %s", exc)
+    logger.info("Nightly Analysis: neuer Vorschlag gespeichert: %s", suggestion_text)
+    return suggestion_text
+
+
+# ----------------------------------------------------------------------
+# 48h-Beobachtungszeitraum (Zieldatei Phase 6) — siehe OBSERVATION_MARKER_PATH
+# oben. Wird explizit ausgelöst (z.B. von Claude Code / dem Betreiber nach
+# dem ersten scharfen Test), NIE automatisch bei jedem Backend-Start — sonst
+# würde jeder Selbstentwicklungs-Neustart den 48h-Zeitraum endlos zurücksetzen.
+# ----------------------------------------------------------------------
+def start_observation_period() -> None:
+    try:
+        OBSERVATION_MARKER_PATH.parent.mkdir(parents=True, exist_ok=True)
+        OBSERVATION_MARKER_PATH.write_text(
+            json.dumps({
+                "started_at": datetime.now(timezone.utc).isoformat(),
+                "asked": False,
+                "crash_loop_reverted": False,
+            }),
+            encoding="utf-8",
+        )
+        logger.info("48h-Beobachtungszeitraum gestartet")
+    except OSError as exc:
+        logger.warning("Konnte Beobachtungszeitraum nicht starten: %s", exc)
+
+
+def get_observation_state() -> dict[str, Any] | None:
+    try:
+        return json.loads(OBSERVATION_MARKER_PATH.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+
+
+def mark_observation_question_asked() -> None:
+    """Verhindert, dass ProactiveAgent dieselbe Frage nach dem 48h-Ablauf
+    bei jedem weiteren Aufruf wiederholt (Regel: max 1x fragen)."""
+    state = get_observation_state()
+    if state is None:
+        return
+    state["asked"] = True
+    try:
+        OBSERVATION_MARKER_PATH.write_text(json.dumps(state), encoding="utf-8")
+    except OSError as exc:
+        logger.warning("Konnte Beobachtungszeitraum nicht aktualisieren: %s", exc)
+
+
+def cancel_observation_period() -> None:
+    """Bricht einen laufenden 48h-Beobachtungszeitraum ab, ohne die
+    einmalige Frage zu stellen (z.B. wenn die Beobachtung selbst
+    gegenstandslos geworden ist — 2026-09-08: der automatische 03:30-Job,
+    den Phase 6 eigentlich unbeaufsichtigt beobachten sollte, wurde entfernt,
+    Selbstentwicklung läuft seitdem nur noch auf Befehl). Kein Absturz ohne
+    laufenden Zeitraum (Regel 4) — `get_observation_state()`/ProactiveAgent
+    sehen danach denselben Zustand wie vor `start_observation_period()`."""
+    try:
+        OBSERVATION_MARKER_PATH.unlink(missing_ok=True)
+        logger.info("48h-Beobachtungszeitraum abgebrochen")
+    except OSError as exc:
+        logger.warning("Konnte Beobachtungszeitraum nicht abbrechen: %s", exc)

@@ -1,0 +1,9 @@
+[tool.pytest.ini_options]
+# Zieldatei Block 5 ("Automatisierte Tests"): SelfTestService führt genau
+# diese Suite im isolierten Git-Worktree einer Kandidaten-Änderung aus
+# (siehe backend/services/self_test_service.py). pythonpath sorgt dafür,
+# dass `import backend...` sowohl beim normalen Aufruf aus dem Projekt-
+# Root als auch im Worktree (eigene Kopie desselben Layouts) funktioniert.
+pythonpath = ["."]
+testpaths = ["backend/tests"]
+timeout = 60

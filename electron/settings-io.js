@@ -1,0 +1,115 @@
+"use strict";
+
+// Einziger Ort im Electron-Teil, der config/settings.json liest und (nur für
+// den Setup-Wizard, siehe setup-window.js) schreibt. Reines Node, kein
+// `require("electron")` — deshalb ohne laufende App testbar
+// (electron/test/setup-wizard.test.js).
+//
+// Schreib-Regeln (Beta-Vorbereitung 1.2):
+// - Frisch von der Platte lesen, tief mergen, atomar schreiben (Temp-Datei +
+//   rename) — ein Absturz mitten im Schreiben darf settings.json nie halb
+//   zurücklassen.
+// - Ist settings.json vorhanden, aber KEIN gültiges JSON, wird sie NICHT
+//   überschrieben (der Nutzer würde seine Einstellungen verlieren) — stattdessen
+//   ein Fehler mit verständlicher Meldung.
+// - Vor dem ersten Überschreiben eine Kopie settings.json.bak.
+// TRINITY_SETTINGS_PATH überschreibt den Pfad (Tests/Diagnose), wie im Backend
+// (backend/services/config.py).
+
+const fs = require("fs");
+const path = require("path");
+
+const PROJECT_ROOT = path.join(__dirname, "..");
+
+function settingsPath() {
+  return process.env.TRINITY_SETTINGS_PATH || path.join(PROJECT_ROOT, "config", "settings.json");
+}
+
+function examplePath() {
+  return path.join(PROJECT_ROOT, "config", "settings.example.json");
+}
+
+// utf-8-sig-Verhalten: ein führendes BOM (Notepad, PowerShell 5.1) entfernen.
+function readJsonFile(file) {
+  return JSON.parse(fs.readFileSync(file, "utf-8").replace(/^﻿/, ""));
+}
+
+// Wie bisher in main.js: settings.json, sonst das Example; nie eine Exception.
+function loadSettings() {
+  const target = fs.existsSync(settingsPath()) ? settingsPath() : examplePath();
+  try {
+    return readJsonFile(target);
+  } catch (err) {
+    console.error("settings.json/example konnte nicht gelesen werden:", err);
+    return {};
+  }
+}
+
+function isPlainObject(value) {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
+function deepMerge(base, patch) {
+  const merged = { ...base };
+  for (const [key, value] of Object.entries(patch)) {
+    merged[key] = isPlainObject(value) && isPlainObject(merged[key]) ? deepMerge(merged[key], value) : value;
+  }
+  return merged;
+}
+
+class SettingsError extends Error {}
+
+// true, wenn settings.json existiert, aber kein gültiges JSON-Objekt enthält (Tippfehler nach Handbearbeitung).
+// loadSettings() fällt dann still auf das Example zurück — der Wizard würde für einen "frischen" Nutzer
+// aufpoppen, obwohl das Problem eine kaputte Datei ist, die er reparieren muss.
+function settingsFileIsInvalid() {
+  const file = settingsPath();
+  if (!fs.existsSync(file)) return false;
+  try {
+    return !isPlainObject(readJsonFile(file));
+  } catch (err) {
+    return true;
+  }
+}
+
+// Basis für den Merge: die echte settings.json, sonst das Example (damit nie
+// eine Datei mit NUR dem Patch entsteht). Beschädigte settings.json -> Fehler.
+function loadForUpdate() {
+  const file = settingsPath();
+  if (fs.existsSync(file)) {
+    try {
+      return readJsonFile(file);
+    } catch (err) {
+      throw new SettingsError(
+        "config/settings.json ist beschädigt (kein gültiges JSON) und wurde deshalb nicht verändert. " +
+          "Bitte die Datei reparieren oder löschen — dann legt Trinity sie neu an."
+      );
+    }
+  }
+  try {
+    return readJsonFile(examplePath());
+  } catch (err) {
+    throw new SettingsError("config/settings.example.json fehlt oder ist beschädigt.");
+  }
+}
+
+function updateSettings(patch) {
+  const merged = deepMerge(loadForUpdate(), patch);
+  const file = settingsPath();
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  if (fs.existsSync(file)) {
+    try {
+      fs.copyFileSync(file, `${file}.bak`);
+    } catch (err) {
+      console.warn("settings.json.bak konnte nicht angelegt werden:", err.message);
+    }
+  }
+  const tmp = `${file}.tmp`;
+  fs.writeFileSync(tmp, JSON.stringify(merged, null, 2) + "\n", "utf-8");
+  fs.renameSync(tmp, file);
+  return merged;
+}
+
+module.exports = {
+  PROJECT_ROOT, settingsPath, examplePath, loadSettings, updateSettings, deepMerge, SettingsError, settingsFileIsInvalid,
+};

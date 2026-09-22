@@ -1,0 +1,17 @@
+{
+  "name": "trinity-electron",
+  "version": "1.0.0",
+  "description": "Trinity — Iron Man HUD Desktop-Shell",
+  "main": "main.js",
+  "scripts": {
+    "start": "electron .",
+    "shell": "electron trinity-shell.js",
+    "display": "electron trinity-display.js",
+    "test": "node --test"
+  },
+  "author": "Frederik",
+  "license": "UNLICENSED",
+  "devDependencies": {
+    "electron": "^44.0.0"
+  }
+}

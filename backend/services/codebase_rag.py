@@ -1,0 +1,498 @@
+"""
+CodebaseRAG — Trinity kennt sich selbst (Codebase-RAG, Phase 11 Feature 1).
+
+Indexiert Trinitys eigenen Quellcode (.py/.js/.ts) lokal in ChromaDB
+(Embeddings via sentence-transformers, CPU-only — die RX 6800 XT hat unter
+Windows keine PyTorch-Unterstützung, siehe CLAUDE.md) und liefert die k
+relevantesten Code-Ausschnitte zu einer Frage zurück. ModelRouter hängt
+diesen Kontext bei task_type=="code" an den System-Prompt an (siehe dort),
+damit Trinity über ihren eigenen Code (z.B. "wie funktioniert dein
+TTS-Service?") tatsächlich Bescheid weiß, statt zu raten.
+
+Architektur-Regel 4/9/10: chromadb/sentence-transformers sind schwere,
+OPTIONALE Abhängigkeiten (~keine Grundvoraussetzung wie Ollama). Fehlen sie,
+oder schlägt die Initialisierung fehl, läuft Trinity unverändert ohne RAG
+weiter (`enabled` bleibt effektiv False für den Aufrufer, siehe
+index_codebase()/get_relevant_context() — nie eine Exception nach draußen).
+Import bewusst erst INNERHALB der Methoden (siehe vision_service.py für den
+gleichen Präzedenzfall), nicht am Modulkopf — ein fehlendes Paket soll
+Trinity nicht schon beim Start des Backends zum Absturz bringen.
+
+Persistenz: standardmäßig `<memory.vault_path>/rag_index/` — außerhalb des
+Git-Repos, wie der restliche Vault (Regel 8). Überschreibbar via
+`rag.index_path`. Ist gar kein Vault konfiguriert (z.B. Minimal-Settings in
+Tests), Fallback auf `memory/rag_index/` im Projekt selbst (git-ignoriert,
+siehe .gitignore) — Trinity soll nie an einem fehlenden Vault-Pfad scheitern.
+"""
+from __future__ import annotations
+
+import json
+import logging
+import threading
+import time
+from pathlib import Path
+from typing import Any
+
+from backend.services.config import get as cfg_get
+
+logger = logging.getLogger("trinity.codebase_rag")
+
+PROJECT_ROOT = Path(__file__).resolve().parents[2]
+
+_COLLECTION_NAME = "trinity_codebase"
+
+# Dateiendungen, die indexiert werden (Auftrag: ".py und .js/.ts Dateien").
+_INDEX_EXTENSIONS = {".py", ".js", ".ts"}
+
+# Verzeichnisse, die nie durchsucht werden — generierte/fremde/riesige Ordner,
+# deren Inhalt für "kennt sich selbst" irrelevant ist oder den Index unnötig
+# aufbläht (node_modules allein wäre zehntausende Chunks).
+_SKIP_DIR_NAMES = {
+    "node_modules", "__pycache__", ".git", "venv", ".venv", "dist", "build",
+    ".selfdev", "outputs", ".pytest_cache", ".tts_models",
+}
+
+# Debounce-Fenster für watch_and_reindex(): mehrere schnelle Änderungen an
+# derselben Datei (z.B. ein Editor, der beim Speichern mehrfach schreibt)
+# lösen nur EINE Neuindexierung aus.
+_WATCH_DEBOUNCE_SECONDS = 2.0
+_WATCH_POLL_SECONDS = 1.0
+
+
+class CodebaseRAG:
+    def __init__(self, settings: dict[str, Any]):
+        self.enabled = cfg_get(settings, "rag.enabled", True)
+        configured_codebase = cfg_get(settings, "rag.codebase_path", "")
+        self.codebase_path = Path(configured_codebase) if configured_codebase else PROJECT_ROOT
+        self.index_path = self._resolve_index_path(settings)
+        # 2026-09-22, real live getestet: "all-MiniLM-L6-v2" (ursprünglicher
+        # Auftrag) ist englisch-zentriert und findet bei DEUTSCHEN Fragen
+        # gegen den (teils deutsch kommentierten) eigenen Code kaum etwas —
+        # real gemessen: rohe Kosinus-Ähnlichkeit zwischen "Erkläre diesen
+        # Code: wie funktioniert dein TTS-Service?" und dem tatsächlichen
+        # `tts_service.py`-Docstring nur 0.227, deutlich unter jeder
+        # sinnvollen Schwelle, obwohl der Treffer inhaltlich exakt passt.
+        # "paraphrase-multilingual-MiniLM-L12-v2" ist für genau
+        # Deutsch/Englisch-Kreuzsuche gebaut, bleibt CPU-only/klein genug
+        # (Auftrag-Constraint), braucht dafür ein größeres Modell (~470MB
+        # statt ~90MB) und einen Neu-Index (siehe _ensure_deps() unten:
+        # ein Modellwechsel wird erkannt und der alte, inkompatible Index
+        # automatisch geleert statt still falsche Ergebnisse zu liefern).
+        self.embedding_model_name = cfg_get(settings, "rag.embedding_model", "paraphrase-multilingual-MiniLM-L12-v2")
+        # Auftrag: "Chunks: 40 Zeilen pro Chunk, 10 Zeilen Overlap".
+        self.chunk_lines = int(cfg_get(settings, "rag.chunk_lines", 40))
+        self.chunk_overlap = int(cfg_get(settings, "rag.chunk_overlap_lines", 10))
+        self.top_k = int(cfg_get(settings, "rag.top_k", 5))
+        # Auftrag: "Nur einfügen wenn ... Query-Relevanz > 0.5 Score".
+        self.relevance_threshold = float(cfg_get(settings, "rag.relevance_threshold", 0.5))
+        self.watch_enabled = bool(cfg_get(settings, "rag.watch_enabled", True))
+
+        self._lock = threading.RLock()
+        self._client = None
+        self._collection = None
+        self._embedder = None
+        self._deps_missing = False  # verhindert wiederholte, erfolglose Import-Versuche
+        self.last_error: str | None = None
+        self.stats: dict[str, int] = {"chunks": 0, "files": 0}
+
+        self._observer = None
+        self._pending_changes: dict[Path, float] = {}
+        self._watch_thread: threading.Thread | None = None
+
+    # ------------------------------------------------------------------
+    @staticmethod
+    def _resolve_index_path(settings: dict[str, Any]) -> Path:
+        configured = cfg_get(settings, "rag.index_path", "")
+        if configured:
+            return Path(configured)
+        vault_path = cfg_get(settings, "memory.vault_path", "")
+        if vault_path:
+            return Path(vault_path) / "rag_index"
+        return PROJECT_ROOT / "memory" / "rag_index"
+
+    def index_ready(self) -> bool:
+        """True, wenn ein nutzbarer Index existiert (mind. ein Chunk) — die
+        Bedingung aus dem Auftrag ("nur einfügen wenn ChromaDB-Index
+        existiert") für ModelRouter."""
+        return self._collection is not None and self.stats.get("chunks", 0) > 0
+
+    # ------------------------------------------------------------------
+    def _ensure_deps(self) -> bool:
+        """Lazy Init: chromadb-Client + Collection + Embedding-Modell. Gibt
+        False zurück (statt zu werfen), wenn die Pakete fehlen oder die
+        Initialisierung fehlschlägt — jeder Aufrufer behandelt das als
+        "RAG gerade nicht verfügbar", nie als Absturzgrund (Regel 4/10)."""
+        if self._collection is not None and self._embedder is not None:
+            return True
+        if self._deps_missing:
+            return False
+        with self._lock:
+            if self._collection is not None and self._embedder is not None:
+                return True
+            try:
+                import chromadb
+                from sentence_transformers import SentenceTransformer
+            except ImportError as exc:
+                self._deps_missing = True
+                self.last_error = "deps_missing"
+                logger.warning(
+                    "CodebaseRAG deaktiviert — chromadb/sentence-transformers nicht installiert (%s). "
+                    "`pip install chromadb sentence-transformers` nachholen, Trinity läuft bis dahin ohne RAG.",
+                    exc,
+                )
+                return False
+            try:
+                self.index_path.mkdir(parents=True, exist_ok=True)
+                self._client = chromadb.PersistentClient(path=str(self.index_path))
+                self._collection = self._client.get_or_create_collection(
+                    _COLLECTION_NAME, metadata={"hnsw:space": "cosine"}
+                )
+                self._heal_embedding_model_mismatch()
+                # device="cpu" ausdrücklich (Auftrag: "Kein VRAM nutzen — alles
+                # CPU, AMD GPU hat keine PyTorch-Unterstützung unter Windows").
+                self._embedder = SentenceTransformer(self.embedding_model_name, device="cpu")
+                self.stats["chunks"] = self._safe_count()
+                return True
+            except Exception as exc:  # noqa: BLE001 — Regel 4: eine kaputte Init darf Trinity nie crashen
+                self.last_error = "init_failed"
+                logger.warning("CodebaseRAG-Initialisierung fehlgeschlagen: %s", exc)
+                self._client = None
+                self._collection = None
+                self._embedder = None
+                return False
+
+    def _meta_path(self) -> Path:
+        return self.index_path / "rag_meta.json"
+
+    def _heal_embedding_model_mismatch(self) -> None:
+        """Muss unter self._lock, NACH dem Erzeugen von self._collection,
+        VOR dem Laden des Embedders aufgerufen werden. Chunks aus einem
+        anderen Embedding-Modell liegen in einem anderen Vektorraum — eine
+        Suche darüber liefert nicht etwa schlechtere, sondern SEMANTISCH
+        BEDEUTUNGSLOSE Nachbarn, ohne dass irgendwo ein Fehler auftritt
+        (real 2026-09-22 beim Modellwechsel entdeckt, bevor diese Prüfung
+        existierte). Erkennt einen Wechsel über eine kleine `rag_meta.json`
+        neben dem Index und leert die Collection dann automatisch (Regel 4:
+        lieber einmal neu indexieren als dauerhaft falsche Treffer)."""
+        meta_path = self._meta_path()
+        try:
+            if meta_path.exists():
+                recorded = json.loads(meta_path.read_text(encoding="utf-8")).get("embedding_model")
+                if recorded and recorded != self.embedding_model_name and self._safe_count() > 0:
+                    logger.warning(
+                        "RAG-Embedding-Modell geändert (%s -> %s) — bestehender Index ist damit inkompatibel "
+                        "(anderer Vektorraum) und wird automatisch geleert, Neuindexierung folgt.",
+                        recorded, self.embedding_model_name,
+                    )
+                    self._client.delete_collection(_COLLECTION_NAME)
+                    self._collection = self._client.get_or_create_collection(
+                        _COLLECTION_NAME, metadata={"hnsw:space": "cosine"}
+                    )
+            meta_path.write_text(json.dumps({"embedding_model": self.embedding_model_name}), encoding="utf-8")
+        except Exception as exc:  # noqa: BLE001 — Regel 4: diese Prüfung selbst darf nie die Initialisierung verhindern
+            logger.debug("Embedding-Modell-Wechsel-Erkennung fehlgeschlagen: %s", exc)
+
+    def _safe_count(self) -> int:
+        try:
+            return int(self._collection.count())
+        except Exception as exc:  # noqa: BLE001
+            logger.debug("Chunk-Anzahl nicht ermittelbar: %s", exc)
+            return 0
+
+    # ------------------------------------------------------------------
+    # Indexierung
+    # ------------------------------------------------------------------
+    def _discover_files(self, root: Path) -> list[Path]:
+        files: list[Path] = []
+        try:
+            for path in root.rglob("*"):
+                if path.suffix not in _INDEX_EXTENSIONS or not path.is_file():
+                    continue
+                rel_parts = path.relative_to(root).parts[:-1]
+                if any(part in _SKIP_DIR_NAMES for part in rel_parts):
+                    continue
+                files.append(path)
+        except OSError as exc:
+            logger.warning("Codebase-Verzeichnis %s konnte nicht durchsucht werden: %s", root, exc)
+        return sorted(files)
+
+    def _chunk_file(self, path: Path) -> list[dict[str, Any]]:
+        try:
+            text = path.read_text(encoding="utf-8")
+        except (OSError, UnicodeDecodeError) as exc:
+            logger.debug("Konnte %s nicht lesen, überspringe: %s", path, exc)
+            return []
+        lines = text.splitlines()
+        if not lines:
+            return []
+        step = max(self.chunk_lines - self.chunk_overlap, 1)
+        chunks = []
+        start = 0
+        while start < len(lines):
+            end = min(start + self.chunk_lines, len(lines))
+            chunk_text = "\n".join(lines[start:end])
+            if chunk_text.strip():
+                chunks.append({"start": start + 1, "end": end, "text": chunk_text})
+            if end >= len(lines):
+                break
+            start += step
+        return chunks
+
+    def _index_single_file(self, file_path: Path, root: Path) -> int:
+        """Muss unter self._lock aufgerufen werden. Löscht zuerst alle
+        vorhandenen Chunks dieser Datei (Metadaten-Filter auf 'file') und
+        fügt die aktuellen neu ein — macht diese Methode sowohl für die
+        volle Indexierung als auch für die inkrementelle Reindexierung
+        einzelner geänderter Dateien (watch_and_reindex) nebenwirkungsfrei
+        wiederholbar, ohne verwaiste alte Chunks stehen zu lassen."""
+        try:
+            rel = file_path.relative_to(root).as_posix()
+        except ValueError:
+            return 0
+        try:
+            self._collection.delete(where={"file": rel})
+        except Exception as exc:  # noqa: BLE001 — ein Lösch-Fehlschlag darf die Neuindexierung nicht verhindern
+            logger.debug("Konnte alte Chunks für %s nicht löschen: %s", rel, exc)
+
+        chunks = self._chunk_file(file_path)
+        if not chunks:
+            return 0
+        try:
+            mtime = file_path.stat().st_mtime
+            texts = [c["text"] for c in chunks]
+            # 2026-09-22, real live gefunden: der reine Chunk-Text allein lässt
+            # den Dateinamen unter den Tisch fallen — oft der stärkste
+            # Signal-Träger (z.B. "tts_service.py" für eine "TTS-Service"-
+            # Frage). Real gemessen: OHNE Header landete tts_service.py für
+            # "Erkläre diesen Code: wie funktioniert dein TTS-Service?" nur auf
+            # Rang 10/40 trotz inhaltlich korrektem Treffer; MIT Header (nur
+            # für die Embedding-Berechnung, siehe unten) sprang es auf Rang 1
+            # (Kosinus 0.499 -> 0.524), während die neun vorher besser
+            # platzierten, thematisch falschen Dateien gleichzeitig abfielen
+            # (Spitzenreiter 0.554 -> 0.456) — also eine echte Rang-
+            # Verbesserung, kein reiner Score-Offset. Der Header fließt
+            # bewusst NUR in die Embedding-Berechnung ein, NICHT in
+            # `documents` (was das Modell später zu lesen bekommt) — dafür
+            # setzt schon _format_chunk() sein eigenes "# datei:zeilen"-
+            # Format, ein zweiter Header dort wäre nur Redundanz.
+            embed_texts = [f"Datei: {rel}\n\n{t}" for t in texts]
+            embeddings = self._embedder.encode(
+                embed_texts, show_progress_bar=False, convert_to_numpy=True
+            ).tolist()
+            ids = [f"{rel}::{c['start']}-{c['end']}" for c in chunks]
+            metadatas = [
+                {"file": rel, "start_line": c["start"], "end_line": c["end"], "mtime": mtime, "source": "code"}
+                for c in chunks
+            ]
+            self._collection.upsert(ids=ids, documents=texts, embeddings=embeddings, metadatas=metadatas)
+            return len(chunks)
+        except Exception as exc:  # noqa: BLE001 — Regel 4: eine einzelne Datei darf die Indexierung nie ganz abbrechen
+            logger.warning("Konnte %s nicht indexieren: %s", rel, exc)
+            return 0
+
+    def index_codebase(self, path: str | Path | None = None) -> dict[str, Any]:
+        """Vollständige (Neu-)Indexierung. Gibt IMMER ein Dict mit 'indexed'
+        (bool)/'chunks'/'files' zurück — nie eine Exception (Regel 4), auch
+        wenn chromadb/sentence-transformers fehlen oder der Pfad nicht
+        existiert."""
+        if not self.enabled:
+            return {"indexed": False, "chunks": 0, "files": 0}
+        root = Path(path) if path else self.codebase_path
+        if not root.exists():
+            logger.warning("RAG: Codebase-Pfad %s existiert nicht — keine Indexierung", root)
+            return {"indexed": False, "chunks": 0, "files": 0}
+        with self._lock:
+            if not self._ensure_deps():
+                return {"indexed": False, "chunks": 0, "files": 0}
+            files = self._discover_files(root)
+            for file_path in files:
+                self._index_single_file(file_path, root)
+            self.stats = {"chunks": self._safe_count(), "files": len(files)}
+        logger.info("RAG: Codebase indexiert - %s Chunks aus %s Dateien", self.stats["chunks"], self.stats["files"])
+        return {"indexed": True, **self.stats}
+
+    # ------------------------------------------------------------------
+    # Abfrage
+    # ------------------------------------------------------------------
+    def get_relevant_context(self, query: str, k: int | None = None) -> list[dict[str, Any]]:
+        """Gibt die k relevantesten Chunks zurück (Code UND — nach einem
+        Lernzyklus, siehe codebase_learner.py — kuratierte Interaktions-
+        Beispiele), unabhängig vom relevance_threshold. `score`: 1.0 =
+        identisch, 0.0 = keine erkennbare Ähnlichkeit (aus Chromas
+        Cosinus-Distanz abgeleitet). Leere Liste bei fehlendem Index/Fehler/
+        leerer Query — nie eine Exception."""
+        if not self.enabled or not query or not query.strip():
+            return []
+        if not self._ensure_deps():
+            return []
+        n = k or self.top_k
+        try:
+            with self._lock:
+                if self._safe_count() == 0:
+                    return []
+                embedding = self._embedder.encode([query], convert_to_numpy=True).tolist()
+                result = self._collection.query(query_embeddings=embedding, n_results=min(n, self._safe_count()))
+        except Exception as exc:  # noqa: BLE001 — Regel 4: eine fehlgeschlagene Suche liefert einfach nichts
+            logger.warning("RAG-Suche fehlgeschlagen: %s", exc)
+            return []
+
+        docs = (result.get("documents") or [[]])[0]
+        metas = (result.get("metadatas") or [[]])[0]
+        dists = (result.get("distances") or [[]])[0]
+        chunks = []
+        for doc, meta, dist in zip(docs, metas, dists):
+            meta = meta or {}
+            score = max(0.0, 1.0 - float(dist))
+            chunks.append({
+                "text": doc,
+                "file": meta.get("file", ""),
+                "start_line": meta.get("start_line"),
+                "end_line": meta.get("end_line"),
+                "source": meta.get("source", "code"),
+                "score": score,
+            })
+        return chunks
+
+    def get_context_for_prompt(self, query: str, min_score: float | None = None) -> str | None:
+        """Für ModelRouter (task_type=='code'): fertig formatierter
+        System-Prompt-Block, oder None wenn kein Index existiert oder kein
+        Treffer über der Relevanzschwelle liegt (Auftrag: "Nur einfügen
+        wenn ChromaDB-Index existiert und Query-Relevanz > 0.5 Score")."""
+        if not self.enabled or not self.index_ready():
+            return None
+        threshold = self.relevance_threshold if min_score is None else min_score
+        chunks = [c for c in self.get_relevant_context(query, k=self.top_k) if c["score"] > threshold]
+        if not chunks:
+            return None
+        formatted = "\n\n".join(self._format_chunk(c) for c in chunks)
+        return (
+            "TRINITY CODEBASE CONTEXT:\n" + formatted +
+            "\n\nNutze diesen Kontext wenn du über Trinity's Code sprichst."
+        )
+
+    @staticmethod
+    def _format_chunk(chunk: dict[str, Any]) -> str:
+        if chunk.get("source") == "interaction":
+            return f"# Früheres Beispiel ({chunk.get('date', '')})\n{chunk['text']}"
+        return f"# {chunk['file']}:{chunk['start_line']}-{chunk['end_line']}\n{chunk['text']}"
+
+    # ------------------------------------------------------------------
+    # Kontinuierliches Lernen (codebase_learner.py)
+    # ------------------------------------------------------------------
+    def add_interaction_chunks(self, entries: list[dict[str, Any]]) -> int:
+        """`entries`: [{'id', 'text', 'date'}, ...] — 'id' MUSS deterministisch
+        sein (z.B. Hash des Textes), damit ein wiederholter Lernzyklus
+        dieselbe Interaktion überschreibt statt zu duplizieren (siehe
+        CodebaseLearner). Gibt die Anzahl tatsächlich hinzugefügter
+        Beispiele zurück, 0 bei Fehler/fehlenden Abhängigkeiten (Regel 4)."""
+        if not self.enabled or not entries:
+            return 0
+        with self._lock:
+            if not self._ensure_deps():
+                return 0
+            try:
+                texts = [e["text"] for e in entries]
+                ids = [e["id"] for e in entries]
+                metadatas = [
+                    {"source": "interaction", "date": e.get("date", ""), "file": "interaction"} for e in entries
+                ]
+                embeddings = self._embedder.encode(texts, show_progress_bar=False, convert_to_numpy=True).tolist()
+                self._collection.upsert(ids=ids, documents=texts, embeddings=embeddings, metadatas=metadatas)
+                self.stats["chunks"] = self._safe_count()
+                return len(entries)
+            except Exception as exc:  # noqa: BLE001 — Regel 4
+                logger.warning("Konnte Interaktions-Beispiele nicht zum RAG-Index hinzufügen: %s", exc)
+                return 0
+
+    # ------------------------------------------------------------------
+    # Datei-Überwachung (watchdog)
+    # ------------------------------------------------------------------
+    def watch_and_reindex(self) -> bool:
+        """Startet einen dauerhaften Hintergrund-Watcher (watchdog Observer,
+        eigener Thread) auf `codebase_path` — bei jeder Änderung/Erstellung/
+        Löschung einer .py/.js/.ts-Datei wird NUR diese Datei neu indexiert
+        (nicht die gesamte Codebase, Auftrag: "nur geänderte Dateien"),
+        entprellt um `_WATCH_DEBOUNCE_SECONDS`. Kehrt sofort zurück (der
+        Observer läuft in seinem eigenen Thread) — main.py ruft das einmal
+        als Hintergrund-Task auf. Gibt False zurück (statt zu werfen), wenn
+        watchdog fehlt oder RAG deaktiviert ist (Regel 4/9/10)."""
+        if not self.enabled or not self.watch_enabled:
+            return False
+        if not self._ensure_deps():
+            return False
+        with self._lock:
+            if self._observer is not None:
+                return True  # schon aktiv, kein zweiter Observer nötig
+            try:
+                from watchdog.events import FileSystemEventHandler
+                from watchdog.observers import Observer
+            except ImportError as exc:
+                logger.warning(
+                    "watchdog nicht installiert — automatisches Reindexieren bei Dateiänderung deaktiviert: %s", exc
+                )
+                return False
+
+            rag = self
+
+            class _Handler(FileSystemEventHandler):
+                def on_any_event(self, event):  # noqa: ANN001 — watchdog-API
+                    if event.is_directory:
+                        return
+                    changed = Path(event.src_path)
+                    if changed.suffix not in _INDEX_EXTENSIONS:
+                        return
+                    if any(part in _SKIP_DIR_NAMES for part in changed.parts):
+                        return
+                    rag._queue_change(changed)
+
+            try:
+                observer = Observer()
+                observer.schedule(_Handler(), str(self.codebase_path), recursive=True)
+                observer.start()
+            except Exception as exc:  # noqa: BLE001 — Regel 4/10: z.B. kein Dateisystem-Watch-Support in dieser Umgebung
+                logger.warning("RAG-Datei-Überwachung konnte nicht gestartet werden: %s", exc)
+                return False
+            self._observer = observer
+            self._watch_thread = threading.Thread(target=self._debounce_loop, daemon=True)
+            self._watch_thread.start()
+        logger.info("RAG: Datei-Überwachung gestartet (%s)", self.codebase_path)
+        return True
+
+    def stop_watching(self) -> None:
+        with self._lock:
+            observer = self._observer
+            self._observer = None
+        if observer is not None:
+            observer.stop()
+            observer.join(timeout=5)
+
+    def _queue_change(self, path: Path) -> None:
+        with self._lock:
+            self._pending_changes[path] = time.monotonic()
+
+    def _debounce_loop(self) -> None:
+        while True:
+            time.sleep(_WATCH_POLL_SECONDS)
+            with self._lock:
+                if self._observer is None:
+                    return  # stop_watching() wurde aufgerufen
+                now = time.monotonic()
+                ready = [p for p, t in self._pending_changes.items() if now - t >= _WATCH_DEBOUNCE_SECONDS]
+                for p in ready:
+                    del self._pending_changes[p]
+            for changed_path in ready:
+                self._reindex_changed_file(changed_path)
+
+    def _reindex_changed_file(self, changed_path: Path) -> None:
+        try:
+            with self._lock:
+                if changed_path.exists():
+                    n = self._index_single_file(changed_path, self.codebase_path)
+                    logger.info("RAG: %s neu indexiert (%s Chunks)", changed_path.relative_to(self.codebase_path), n)
+                else:
+                    rel = changed_path.relative_to(self.codebase_path).as_posix()
+                    self._collection.delete(where={"file": rel})
+                    logger.info("RAG: %s aus dem Index entfernt (gelöscht)", rel)
+                self.stats["chunks"] = self._safe_count()
+        except Exception as exc:  # noqa: BLE001 — Regel 4: ein Reindexierungs-Fehler darf den Watcher nie beenden
+            logger.warning("RAG: Reindexierung von %s fehlgeschlagen: %s", changed_path, exc)

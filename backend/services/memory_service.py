@@ -1,0 +1,417 @@
+"""
+MemoryService — einziger Zugriffspunkt auf den Obsidian Vault (Regel 8: nie
+rohe JSON-Dateien für Inhalte, immer der Vault als echte Markdown-Dateien).
+
+Baut den Kontext für jeden Trinity-Call exakt nach dem in CLAUDE.md
+festgelegten Schema:
+
+    [SYSTEM]     identity.md — ~300 Tokens — nie komprimiert
+    [FAKTEN]     Fakten/*.md — ~400 Tokens — nie komprimiert
+    [SESSION]    Sessions/HEUTE.md komprimiert — ~200 Tokens
+    [AKTIV]      Letzte 8 Nachrichten — ~600 Tokens
+    GESAMT:      ~1.500 Tokens konstant
+
+Kein Absturz wenn der Vault (noch) nicht existiert oder Dateien fehlen
+(Regel 4/10) — `get_context()` liefert dann einfach leere Abschnitte.
+
+Token-Schätzung bewusst einfach (Zeichen/4) statt eines echten Tokenizers —
+reicht als Budget-Richtwert, keine exakte Abrechnung (analog token_log.py).
+"""
+from __future__ import annotations
+
+import logging
+import re
+import shutil
+from datetime import datetime
+from pathlib import Path
+
+from backend.services.config import get as cfg_get
+
+logger = logging.getLogger("trinity.memory_service")
+
+PROJECT_ROOT = Path(__file__).resolve().parents[2]
+# Beta 1.2: Vorlage für einen frischen Vault (neutrales identity.md ohne
+# persönliche Daten). Nur Dateien, die im Vault noch FEHLEN, werden kopiert.
+VAULT_TEMPLATE_DIR = PROJECT_ROOT / "config" / "vault_template"
+VAULT_SUBDIRS = ("Fakten", "Sessions", "Projekte", "Entscheidungen", "FAQs")
+
+VERLAUF_HEADER = "## Verlauf"
+ZUSAMMENFASSUNG_HEADER = "## Zusammenfassung"
+
+_ENTRY_RE = re.compile(r"\*\*(User|Trinity):\*\*\s*(.+?)(?=\n\*\*(?:User|Trinity):\*\*|\Z)", re.DOTALL)
+
+
+def _estimate_tokens(text: str) -> int:
+    return max(1, len(text) // 4) if text else 0
+
+
+def _no_model_answered(result) -> bool:
+    """True, wenn der ModelRouter keine echte Antwort lieferte (`source` ist
+    "fallback": weder lokales Modell noch Claude hat geantwortet, `text` ist nur
+    die Entschuldigung). Solche Texte gehören nie in den Vault."""
+    return isinstance(result, dict) and result.get("source") == "fallback"
+
+
+class MemoryService:
+    def __init__(self, settings: dict):
+        vault_path = cfg_get(settings, "memory.vault_path", "")
+        self.vault_path = Path(vault_path) if vault_path else None
+        self.facts_file = cfg_get(settings, "memory.facts_file", "Fakten/trinity-fakten.md")
+        self.compress_after = cfg_get(settings, "memory.session_compress_after_messages", 10)
+        self.token_budget = cfg_get(settings, "memory.context_token_budget", 1500)
+        # Beta 1.2: legt einen fehlenden Vault samt Ordnern und identity.md-
+        # Vorlage an. Code-Default AUS (wie llm.streaming_enabled): bestehende
+        # Aufrufer/Tests mit einem Minimal-Settings-Dict verhalten sich exakt
+        # wie vorher; settings.example.json setzt es auf true.
+        if self.vault_path is not None and cfg_get(settings, "memory.auto_create_vault", False):
+            self.ensure_vault()
+
+        if self.vault_path is None or not self.vault_path.exists():
+            logger.warning(
+                "Obsidian-Vault nicht gefunden (%s) — MemoryService läuft mit leerem Kontext",
+                self.vault_path,
+            )
+
+        # Zieldatei Block 2 (KERN): "Neue Fakten landen automatisch" — von
+        # ProactiveAgent konsumiert (ein Satz, einmalig), siehe
+        # maybe_extract_fact() weiter unten.
+        self.pending_fact_notice: str | None = None
+
+    # ------------------------------------------------------------------
+    def ensure_vault(self) -> bool:
+        """Legt den Vault-Ordner, die Standard-Unterordner und aus
+        config/vault_template/ jede noch fehlende Datei an (v.a. identity.md).
+        Überschreibt NIE etwas Vorhandenes — ein bestehender Vault (z.B. mit
+        angepasster identity.md) bleibt unangetastet. Nur absolute Pfade
+        (ein relativer Pfad hinge vom Arbeitsverzeichnis ab). Kein Absturz bei
+        Rechte-/Pfadfehlern (Regel 4/10) — Trinity läuft dann mit leerem Kontext."""
+        if self.vault_path is None:
+            return False
+        if not self.vault_path.is_absolute():
+            logger.warning("memory.vault_path '%s' ist kein absoluter Pfad — Vault wird nicht angelegt", self.vault_path)
+            return False
+        try:
+            for sub in VAULT_SUBDIRS:
+                (self.vault_path / sub).mkdir(parents=True, exist_ok=True)
+            if VAULT_TEMPLATE_DIR.is_dir():
+                for template in VAULT_TEMPLATE_DIR.rglob("*"):
+                    if not template.is_file():
+                        continue
+                    target = self.vault_path / template.relative_to(VAULT_TEMPLATE_DIR)
+                    if target.exists():
+                        continue
+                    target.parent.mkdir(parents=True, exist_ok=True)
+                    shutil.copyfile(template, target)
+                    logger.info("Vault-Vorlage angelegt: %s", target)
+            return True
+        except OSError as exc:
+            logger.warning("Vault konnte nicht angelegt werden (%s): %s", self.vault_path, exc)
+            return False
+
+    # ------------------------------------------------------------------
+    def _read(self, rel_path: str) -> str:
+        if self.vault_path is None:
+            return ""
+        path = self.vault_path / rel_path
+        try:
+            return path.read_text(encoding="utf-8")
+        except OSError:
+            return ""
+
+    def _write(self, rel_path: str, content: str) -> None:
+        if self.vault_path is None:
+            return
+        path = self.vault_path / rel_path
+        try:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(content, encoding="utf-8")
+        except OSError as exc:
+            logger.warning("Konnte Vault-Datei nicht schreiben (%s): %s", rel_path, exc)
+
+    # ------------------------------------------------------------------
+    def identity(self) -> str:
+        return self._read("identity.md").strip()
+
+    def facts(self) -> str:
+        return self._read(self.facts_file).strip()
+
+    def append_fact(self, fact: str) -> None:
+        """Hängt einen neuen Fakt an die Fakten-Datei an (für den
+        `remember`-Intent des Orchestrators — deterministisch, kein LLM
+        nötig)."""
+        existing = self._read(self.facts_file)
+        new_content = (existing.rstrip() + f"\n- {fact}\n") if existing.strip() else f"# Fakten\n\n- {fact}\n"
+        self._write(self.facts_file, new_content)
+
+    def maybe_extract_fact(self, user_text: str, model_router=None) -> str | None:
+        """
+        Automatische Fakt-Extraktion (Zieldatei Block 2, KERN) — getrennt vom
+        expliziten "merke dir"-Pfad (orchestrator.handle_remember(), Keyword-
+        basiert, deterministisch). Hier klassifiziert ein LLM-Call, ob die
+        NUTZER-Nachricht (Trinitys eigene Antworten sind keine Fakten über
+        den Nutzer) eine dauerhaft merkenswerte, neue Tatsache enthält.
+        Bewusst konservativ: die Fakten-Datei ist laut CLAUDE.md "nie
+        komprimiert" (wächst nur, wird nie zusammengefasst) — sie soll
+        deshalb nicht mit Nebensächlichkeiten zugemüllt werden. Bekannte
+        Fakten werden im Prompt mitgegeben, damit nichts doppelt gespeichert
+        wird. Gibt den gespeicherten Fakt zurück (für die ProactiveAgent-
+        Bestätigung "Neue Fakten extrahiert -> kurze Bestätigung") oder
+        None. Nie ein Absturz (Regel 5) — bei Fehler wird nichts gespeichert.
+
+        Bewusst NICHT Teil des kritischen Antwort-Pfads — der Aufrufer
+        (TrinityCore) startet dies als Hintergrund-Thread, damit ein
+        zusätzlicher LLM-Call hier keine spürbare Verzögerung der eigent-
+        lichen Antwort verursacht.
+        """
+        if model_router is None or not user_text.strip():
+            return None
+        existing = self.facts()
+        prompt = (
+            "Bekannte Fakten über den Nutzer (nichts davon erneut speichern):\n"
+            f"{existing or '(noch keine)'}\n\n"
+            f'Neue Nachricht des Nutzers: "{user_text}"\n\n'
+            "Enthält diese Nachricht eine DAUERHAFT merkenswerte, neue "
+            "Tatsache über den Nutzer (z.B. Name, Beruf, Vorliebe, wichtige "
+            "Entscheidung, Projekt-Detail)? Keine Kleinigkeit, keine Frage, "
+            "keine bereits bekannte Tatsache. Wenn ja: antworte NUR mit dem "
+            "Fakt in einem kurzen, eigenständigen Satz. Wenn nein: antworte "
+            "NUR mit 'NEIN'."
+        )
+        try:
+            result = model_router.ask(
+                "Du entscheidest extrem konservativ, ob etwas dauerhaft merkenswert ist.",
+                [{"role": "user", "content": prompt}],
+                task_type="chat",
+            )
+            if _no_model_answered(result):
+                # Beta: hat KEIN Modell geantwortet, ist `text` die Entschuldigung
+                # ("keine Verbindung zu Claude") — die darf nie als "Fakt über den
+                # Nutzer" im Gedächtnis landen (war real der Fall, sobald Ollama
+                # aus war und kein Key hinterlegt).
+                return None
+            answer = result["text"].strip()
+            if not answer or answer.upper().startswith("NEIN") or len(answer) > 200:
+                return None
+            self.append_fact(answer)
+            self.pending_fact_notice = answer
+            logger.info("Automatisch neuen Fakt gespeichert: %s", answer)
+            return answer
+        except Exception as exc:  # noqa: BLE001 — Regel 5: nie crashen
+            logger.warning("Automatische Fakt-Extraktion fehlgeschlagen: %s", exc)
+            return None
+
+    def _select_relevant_facts(self, facts_text: str, current_message: str, model_router) -> str:
+        """
+        Zieldatei Block 2 (GATE) "Kontext-Relevanz — Trinity entscheidet
+        selbst was wichtig ist": bei vielen gesammelten Fakten wählt ein
+        LLM-Call nur die für die AKTUELLE Nachricht relevanten aus, statt
+        immer alle einzuspeisen. Das ist bewusst eine AUSWAHL, kein
+        Umformulieren/Zusammenfassen einzelner Fakten — CLAUDE.md "nie
+        komprimiert" bezieht sich auf den Wortlaut der Fakten selbst, nicht
+        darauf, dass jeder Fakt bei jeder einzelnen Nachricht zwingend
+        mitgeschickt werden muss. Bei wenigen Fakten (<=5 Zeilen), fehlendem
+        Router oder jedem Fehler: alle Fakten unverändert zurückgeben (Regel
+        5 — nie crashen, nie stillschweigend Fakten verlieren; im Zweifel
+        lieber zu viel Kontext als einen relevanten Fakt zu verpassen).
+        """
+        if not facts_text or not current_message or model_router is None:
+            return facts_text
+        lines = facts_text.splitlines()
+        fact_lines = [l for l in lines if l.strip().startswith("-")]
+        if len(fact_lines) <= 5:
+            return facts_text
+
+        numbered = "\n".join(f"{i + 1}. {l.lstrip('- ').strip()}" for i, l in enumerate(fact_lines))
+        prompt = (
+            f"Bekannte Fakten (nummeriert):\n{numbered}\n\n"
+            f'Aktuelle Nachricht: "{current_message}"\n\n'
+            "Welche dieser Fakten sind für eine gute Antwort auf die aktuelle "
+            'Nachricht relevant? Antworte NUR mit den Nummern, kommagetrennt '
+            '(z.B. "2,5"). Wenn keiner relevant ist, antworte "keine". Im '
+            "Zweifel lieber eine Nummer zu viel als zu wenig angeben."
+        )
+        try:
+            result = model_router.ask(
+                "Du wählst relevante Fakten aus einer Liste aus. Antworte extrem knapp.",
+                [{"role": "user", "content": prompt}],
+                task_type="chat",
+            )
+            if _no_model_answered(result):
+                return facts_text  # sonst würde das "keine" der Entschuldigung ALLE Fakten verwerfen
+            raw = result["text"].strip().lower()
+            digits = [int(n) for n in re.findall(r"\d+", raw)]
+            if not digits:
+                # Weder Zahlen noch verwertbar geparst ("keine" ODER
+                # unerwartete Antwort) -> sicherheitshalber alle behalten,
+                # außer es ist eindeutig "keine".
+                return "" if "keine" in raw else facts_text
+            selected = [fact_lines[i - 1] for i in sorted(set(digits)) if 1 <= i <= len(fact_lines)]
+            if not selected:
+                return facts_text
+            header_lines = [l for l in lines if not l.strip().startswith("-")]
+            return "\n".join(l for l in (header_lines + selected) if l.strip())
+        except Exception as exc:  # noqa: BLE001 — Regel 5: nie crashen, alle Fakten behalten
+            logger.warning("Kontext-Relevanz-Filter fehlgeschlagen, nutze alle Fakten: %s", exc)
+            return facts_text
+
+    # ------------------------------------------------------------------
+    def _heute_path(self) -> str:
+        return "Sessions/HEUTE.md"
+
+    def _today_header(self) -> str:
+        return f"# Session {datetime.now().date().isoformat()}"
+
+    def _ensure_today(self) -> str:
+        """
+        Gibt den aktuellen Inhalt von Sessions/HEUTE.md zurück. Gehört die
+        Datei einem anderen Tag, wird sie zuerst nach Sessions/YYYY-MM-DD.md
+        archiviert (Regel: "Sessions/YYYY-MM-DD.md # Archiv vergangener
+        Sessions") und eine frische HEUTE.md für heute angelegt.
+        """
+        content = self._read(self._heute_path())
+        today_header = self._today_header()
+
+        if not content.strip():
+            fresh = f"{today_header}\n\n{ZUSAMMENFASSUNG_HEADER}\n\n\n{VERLAUF_HEADER}\n"
+            self._write(self._heute_path(), fresh)
+            return fresh
+
+        first_line = content.splitlines()[0].strip()
+        if first_line != today_header:
+            # alter Tag -> archivieren
+            old_date_match = re.match(r"# Session (\d{4}-\d{2}-\d{2})", first_line)
+            archive_name = f"Sessions/{old_date_match.group(1)}.md" if old_date_match else "Sessions/archiv-unbekannt.md"
+            self._write(archive_name, content)
+            fresh = f"{today_header}\n\n{ZUSAMMENFASSUNG_HEADER}\n\n\n{VERLAUF_HEADER}\n"
+            self._write(self._heute_path(), fresh)
+            logger.info("Neuer Tag erkannt — alte Session nach %s archiviert", archive_name)
+            return fresh
+
+        return content
+
+    def _parse_heute(self, content: str) -> tuple[str, list[dict]]:
+        """Gibt (zusammenfassung, [{'role': 'user'|'trinity', 'text': str}, ...]) zurück."""
+        summary = ""
+        if ZUSAMMENFASSUNG_HEADER in content:
+            after = content.split(ZUSAMMENFASSUNG_HEADER, 1)[1]
+            summary = after.split(VERLAUF_HEADER, 1)[0].strip() if VERLAUF_HEADER in after else after.strip()
+
+        messages: list[dict] = []
+        if VERLAUF_HEADER in content:
+            verlauf = content.split(VERLAUF_HEADER, 1)[1]
+            for match in _ENTRY_RE.finditer(verlauf):
+                role = "user" if match.group(1) == "User" else "trinity"
+                text = match.group(2).strip()
+                if text:
+                    messages.append({"role": role, "text": text})
+        return summary, messages
+
+    # ------------------------------------------------------------------
+    def log_message(self, role: str, text: str) -> None:
+        """role: 'user' oder 'trinity'. Hängt an Sessions/HEUTE.md an."""
+        content = self._ensure_today()
+        label = "User" if role == "user" else "Trinity"
+        content = content.rstrip("\n") + f"\n\n**{label}:** {text}\n"
+        self._write(self._heute_path(), content)
+
+    def maybe_compress_session(self, model_router=None) -> bool:
+        """
+        Fasst Sessions/HEUTE.md zusammen, sobald >= compress_after Nachrichten
+        im Verlauf stehen. Mit `model_router`: echte LLM-Zusammenfassung.
+        Ohne: einfache Kürzung auf die letzten paar Nachrichten (kein Absturz
+        ohne Router, Regel 4). Gibt True zurück wenn komprimiert wurde.
+        """
+        content = self._ensure_today()
+        summary, messages = self._parse_heute(content)
+        if len(messages) < self.compress_after:
+            return False
+
+        keep_tail = messages[-4:]
+        if model_router is not None:
+            transcript = "\n".join(f"{m['role']}: {m['text']}" for m in messages)
+            prompt = (
+                "Fasse dieses Gespräch in maximal 3 kurzen Sätzen zusammen "
+                "(worum ging es, was wurde entschieden/erledigt):\n\n" + transcript
+            )
+            result = model_router.ask(
+                "Du fasst Gespräche knapp und sachlich zusammen.",
+                [{"role": "user", "content": prompt}],
+                task_type="chat",
+            )
+            if _no_model_answered(result):
+                # Keine Zusammenfassung möglich — die bestehende bleibt, der nächste
+                # Turn versucht es erneut (statt sie durch die Entschuldigung zu ersetzen).
+                return False
+            new_summary = result["text"].strip()
+        else:
+            new_summary = (summary + " " if summary else "") + f"[{len(messages) - len(keep_tail)} ältere Nachrichten gekürzt]"
+
+        verlauf_text = "".join(
+            f"\n\n**{'User' if m['role']=='user' else 'Trinity'}:** {m['text']}" for m in keep_tail
+        )
+        new_content = (
+            f"{self._today_header()}\n\n{ZUSAMMENFASSUNG_HEADER}\n\n{new_summary}\n\n"
+            f"{VERLAUF_HEADER}{verlauf_text}\n"
+        )
+        self._write(self._heute_path(), new_content)
+        logger.info("Session komprimiert: %d -> %d Nachrichten im Verlauf", len(messages), len(keep_tail))
+        return True
+
+    # ------------------------------------------------------------------
+    def get_context(self, current_message: str = "", model_router=None) -> dict:
+        identity = self.identity()
+        raw_facts = self.facts()
+        # GATE "Kontext-Relevanz" — best-effort Auswahl, siehe
+        # _select_relevant_facts(). identity.md ist davon nie betroffen.
+        facts = self._select_relevant_facts(raw_facts, current_message, model_router)
+        content = self._ensure_today()
+        summary, messages = self._parse_heute(content)
+        active = messages[-8:]
+
+        def _build(active_subset: list[dict]) -> str:
+            parts = [
+                f"[IDENTITÄT]\n{identity}" if identity else "",
+                f"[FAKTEN]\n{facts}" if facts else "",
+                f"[SESSION]\n{summary}" if summary else "",
+            ]
+            for m in active_subset:
+                label = "Nutzer" if m["role"] == "user" else "Trinity"
+                parts.append(f"{label}: {m['text']}")
+            return "\n\n".join(p for p in parts if p)
+
+        combined = _build(active)
+        estimated_tokens = _estimate_tokens(combined)
+
+        # Hartes Budget (Zieldatei Block 2, KERN: "Kontext-Aufbau <1500
+        # Tokens"). identity.md + Fakten werden NIE angetastet (CLAUDE.md
+        # "nie komprimiert") — bei Überschreitung werden zuerst die
+        # ältesten aktiven Nachrichten gekürzt, notfalls bis leer, statt nur
+        # zu warnen und trotzdem alles zu schicken.
+        original_active_count = len(active)
+        while estimated_tokens > self.token_budget and active:
+            active = active[1:]
+            combined = _build(active)
+            estimated_tokens = _estimate_tokens(combined)
+
+        if estimated_tokens > self.token_budget:
+            logger.warning(
+                "MemoryService.get_context() über Budget selbst ohne aktive Nachrichten: "
+                "~%d Tokens (Ziel: %d) — identity.md/Fakten sind zu groß geworden",
+                estimated_tokens,
+                self.token_budget,
+            )
+        elif len(active) < original_active_count:
+            logger.info(
+                "Kontext-Budget überschritten — älteste aktive Nachrichten gekürzt (%d von %d behalten)",
+                len(active),
+                original_active_count,
+            )
+
+        return {
+            "identity": identity,
+            "facts": facts,
+            "session_summary": summary,
+            "active_messages": active,
+            "combined": combined,
+            "estimated_tokens": estimated_tokens,
+        }

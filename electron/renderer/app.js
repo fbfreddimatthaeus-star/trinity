@@ -1,0 +1,415 @@
+(() => {
+  const WS_URL = "ws://localhost:8765";
+  const stateLabel = document.getElementById("state-label");
+  const connLabel = document.getElementById("conn");
+  const canvas = document.getElementById("waveform");
+  const transcript = document.getElementById("transcript");
+  const textInput = document.getElementById("text-input");
+  const sendBtn = document.getElementById("send-btn");
+  const builderLink = document.getElementById("builder-link");
+  const calibrateBtn = document.getElementById("calibrate-btn");
+  const banner = document.getElementById("status-banner");
+  const bannerSpinner = document.getElementById("banner-spinner");
+  const bannerText = document.getElementById("banner-text");
+  const bannerAction = document.getElementById("banner-action");
+  const loadingScreen = document.getElementById("loading-screen");
+  const loadingTitle = document.getElementById("loading-title");
+  const loadingText = document.getElementById("loading-text");
+  const loadingSpinner = document.getElementById("loading-spinner");
+  const loadingAction = document.getElementById("loading-action");
+
+  const waveform = window.TrinityWaveform(canvas, stateLabel);
+  const setState = waveform.setState;
+
+  let ws = null;
+
+  function send(obj) {
+    if (ws && ws.readyState === WebSocket.OPEN) {
+      ws.send(JSON.stringify(obj));
+    }
+  }
+  window.TrinityBuilder?.setSender(send);
+
+  // --------------------------------------------------------------
+  // Verlauf — zeigt jede Nachricht (type:'message' vom Backend), egal ob
+  // sie per Mikrofon gesprochen oder hier eingetippt wurde (siehe
+  // TrinityCore.process_turn() in backend/main.py — genau ein Broadcast-Pfad
+  // für beides).
+  // --------------------------------------------------------------
+  function appendMessage(role, text) {
+    const el = document.createElement("div");
+    el.className = `msg ${role === "user" ? "user" : "trinity"}`;
+    el.textContent = text;
+    transcript.appendChild(el);
+    transcript.scrollTop = transcript.scrollHeight;
+    return el;
+  }
+
+  // --------------------------------------------------------------
+  // Beta-Vorbereitung 1.3 — verständliche Systemmeldungen. Das Backend sendet
+  // `system_notice {code, level, text, action?}` (z.B. Ollama nicht erreichbar,
+  // Modell fehlt, kein Mikrofon, kein API Key) und hebt sie mit
+  // `system_notice_clear {code}` wieder auf. Nur Klartext, nie roher Fehlercode
+  // — der Text kommt fertig formuliert aus backend/services/user_messages.py.
+  // Eine Meldung pro `code`: kommt dieselbe erneut (z.B. nach Reconnect), ersetzt
+  // sie die alte statt sich zu stapeln.
+  // --------------------------------------------------------------
+  const NOTICE_ACTIONS = {
+    open_setup: { label: "Setup öffnen", run: () => window.trinityAPI?.openSetup("api_key") },
+    calibrate_mic: { label: "Mikrofon kalibrieren", run: () => send({ type: "calibrate_mic" }) },
+  };
+
+  function removeNotice(code) {
+    [...transcript.children].forEach((el) => {
+      if (el.dataset && el.dataset.notice === code) el.remove();
+    });
+  }
+
+  function appendSystemNotice(data) {
+    if (typeof data.text !== "string" || !data.text) return;
+    const code = typeof data.code === "string" ? data.code : "";
+    if (code) removeNotice(code);
+    const level = ["info", "warning", "error", "ok"].includes(data.level) ? data.level : "info";
+    const el = document.createElement("div");
+    el.className = `msg system ${level}`;
+    if (code) el.dataset.notice = code;
+    const text = document.createElement("span");
+    text.className = "notice-text";
+    text.textContent = data.text;
+    el.appendChild(text);
+    const action = NOTICE_ACTIONS[data.action];
+    if (action) {
+      const button = document.createElement("button");
+      button.className = "action-btn";
+      button.type = "button";
+      button.textContent = action.label;
+      button.addEventListener("click", action.run);
+      el.appendChild(button);
+    }
+    transcript.appendChild(el);
+    transcript.scrollTop = transcript.scrollHeight;
+  }
+
+  // --------------------------------------------------------------
+  // Beta-Vorbereitung 2.1 — einmalige Begrüßung nach dem Setup. Das Backend
+  // schickt `onboarding {greeting, capabilities[{id,label,active,detail}],
+  // closing}` genau ein Mal (Flag onboarding.completed) und spricht den
+  // Begrüßungssatz selbst. Gebaut wird in onboarding-view.js (ohne innerHTML).
+  // Kommt sie doch ein zweites Mal (Backend-Neustart mitten in der Begrüßung),
+  // ersetzt die neue die alte statt sich zu stapeln.
+  // --------------------------------------------------------------
+  function appendOnboarding(data) {
+    const bubble = window.TrinityOnboarding?.build(document, data);
+    if (!bubble) return;
+    transcript.querySelectorAll(".msg.onboarding").forEach((old) => old.remove());
+    transcript.appendChild(bubble);
+    transcript.scrollTop = transcript.scrollHeight;
+  }
+
+  // Beta 2.2 — "Mikrofon kalibrieren": das Backend misst 5 Sekunden lang die
+  // Umgebungsgeräusche und stellt die Empfindlichkeit selbst ein (Ergebnis kommt
+  // als system_notice in den Chat). Der Knopf ist währenddessen gesperrt, damit
+  // nicht zwei Messungen gleichzeitig laufen.
+  const CALIBRATION_LOCK_MS = 7000;
+  calibrateBtn.addEventListener("click", () => {
+    if (!ws || ws.readyState !== WebSocket.OPEN) return; // Verbindungsbanner erklärt, warum nichts passiert
+    send({ type: "calibrate_mic" });
+    const label = calibrateBtn.textContent;
+    calibrateBtn.disabled = true;
+    calibrateBtn.textContent = "MESSE…";
+    setTimeout(() => {
+      calibrateBtn.disabled = false;
+      calibrateBtn.textContent = label;
+    }, CALIBRATION_LOCK_MS);
+  });
+
+  // Block A1 — Token-Streaming (`llm.streaming_enabled`, siehe backend/
+  // main.py `_make_stream_broadcaster`). WS-Contract `stream_chunk:
+  // {stream_id, text, done}` — `text` ist bei done=false ein Delta, bei
+  // done=true nur ein Ende-Signal (leer). Eine Trinity-Bubble wird beim
+  // ersten Chunk einer stream_id angelegt und live befüllt; die
+  // anschließende, abschließende `message`-Nachricht (trägt dieselbe
+  // stream_id) überschreibt den Text noch einmal autoritativ (Absicherung
+  // gegen verlorene Chunks) statt eine zweite Bubble anzulegen — siehe
+  // handleMessage() unten. Läuft Streaming aus (kein `stream_id` je
+  // gesehen), verhält sich alles exakt wie vorher.
+  const activeStreams = new Map(); // stream_id -> Bubble-Element
+
+  function handleStreamChunk(data) {
+    let el = activeStreams.get(data.stream_id);
+    if (!el) {
+      el = appendMessage("trinity", "");
+      activeStreams.set(data.stream_id, el);
+    }
+    if (data.text) {
+      el.textContent += data.text;
+      transcript.scrollTop = transcript.scrollHeight;
+    }
+    // done:true räumt hier bewusst NICHT aus activeStreams auf — die
+    // anschließende, abschließende 'message'-Nachricht (siehe handleMessage)
+    // erledigt das, damit ein zwischen 'done' und 'message' eintreffender
+    // (theoretisch möglicher, verspäteter) Chunk noch dieselbe Bubble trifft
+    // statt eine neue Bubble ohne Vorgeschichte anzulegen.
+  }
+
+  // Langzeit-Ziel "Bild-Generierung" — eigener Broadcast-Typ `image` statt
+  // den Data-URL-String in den Text zu quetschen (siehe backend/main.py
+  // process_turn()). Bild-Element per createElement + Attribut-Zuweisung
+  // (nie innerHTML mit dynamischem Inhalt, gleiche Disziplin wie
+  // appendMessage/renderQuickAccess in shell.js). `src` wird vor dem
+  // Zuweisen validiert (nur `data:image/...;base64,` erlaubt) — Regel:
+  // Backend-Daten sind kein Angreifer-Modell hier, aber defensiv trotzdem
+  // kein roher, ungeprüfter String in ein Attribut.
+  function appendImageMessage(dataUrl, prompt) {
+    const wrap = document.createElement("div");
+    wrap.className = "msg trinity";
+    if (prompt) {
+      const caption = document.createElement("div");
+      caption.className = "img-caption";
+      caption.textContent = prompt;
+      wrap.appendChild(caption);
+    }
+    if (typeof dataUrl === "string" && /^data:image\/(png|jpeg|webp);base64,/.test(dataUrl)) {
+      const img = document.createElement("img");
+      img.className = "generated-image";
+      img.src = dataUrl;
+      img.alt = prompt || "Generiertes Bild";
+      wrap.appendChild(img);
+    }
+    transcript.appendChild(wrap);
+    transcript.scrollTop = transcript.scrollHeight;
+  }
+
+  // Beta 3.2/3.3 — kleine Zeile unter Trinitys Antwort: "qwen2.5:14b · lokal · ~240 Tokens".
+  // Das Backend schickt die Felder nur, wenn ui.show_model_label/ui.show_token_count an sind.
+  function renderAnswerMeta(bubble, data) {
+    bubble.querySelectorAll(".msg-meta").forEach((old) => old.remove());
+    const meta = window.TrinityAnswerMeta?.format(data);
+    if (!meta) return;
+    const line = document.createElement("div");
+    line.className = "msg-meta";
+    line.textContent = meta.text;
+    if (meta.title) line.title = meta.title;
+    bubble.appendChild(line);
+  }
+
+  function handleMessage(data) {
+    if (data.role === "trinity" && data.stream_id && activeStreams.has(data.stream_id)) {
+      const el = activeStreams.get(data.stream_id);
+      el.textContent = data.text; // autoritative Endfassung, ersetzt evtl. verlorene/doppelte Deltas
+      renderAnswerMeta(el, data);
+      activeStreams.delete(data.stream_id);
+      transcript.scrollTop = transcript.scrollHeight;
+      return;
+    }
+    const bubble = appendMessage(data.role, data.text);
+    if (data.role === "trinity") renderAnswerMeta(bubble, data);
+  }
+
+  function sendText() {
+    const text = textInput.value.trim();
+    if (!text) return;
+    send({ type: "text", text });
+    textInput.value = "";
+  }
+  sendBtn.addEventListener("click", sendText);
+  textInput.addEventListener("keydown", (e) => {
+    if (e.key === "Enter") sendText();
+  });
+
+  // --------------------------------------------------------------
+  // Builder-Modus (Zieldatei Block 8, KERN) — zweiter Modus in DIESEM
+  // Fenster (siehe builder-view.js + index.html #builder-view), kein
+  // eigenes BrowserWindow mehr. openBuilderMode()/closeBuilderMode() sind
+  // die einzigen beiden Stellen, die den Wechsel tatsächlich auslösen —
+  // Win+B, der Chat-Link, das ✕ im Builder und der Sprach-/Chat-Intent
+  // laufen alle hier zusammen.
+  // --------------------------------------------------------------
+  function openBuilderMode() {
+    if (window.TrinityBuilder?.isOpen()) return;
+    window.trinityAPI?.resizeForBuilder();
+    window.TrinityBuilder?.show();
+    send({ type: "builder_mode", active: true });
+  }
+
+  function closeBuilderMode() {
+    if (!window.TrinityBuilder?.isOpen()) return;
+    window.TrinityBuilder?.hide();
+    window.trinityAPI?.resizeForChat();
+    send({ type: "builder_mode", active: false });
+  }
+
+  builderLink.addEventListener("click", openBuilderMode);
+  window.TrinityBuilder?.onCloseButtonClick(closeBuilderMode);
+
+  // Cleanup 2026-09-12 (STATUS.md Phase 8 "Offen"): Button blieb bisher
+  // sichtbar auch wenn builder.enabled=false in settings.json steht — die
+  // eigentliche Durchsetzung (Win+B/resize-for-builder) war schon immer
+  // serverseitig in main.js abgesichert, hier geht es nur um die Sichtbar-
+  // keit selbst. Regel 4/10: kein Absturz falls die IPC-Bridge fehlt/älter
+  // ist — Button bleibt dann einfach sichtbar wie bisher.
+  window.trinityAPI
+    ?.isBuilderEnabled()
+    .then((enabled) => {
+      if (!enabled) builderLink.hidden = true;
+    })
+    .catch(() => {});
+
+  // Beta-Vorbereitung 1.3 — statt eines rohen Verbindungsstatus zeigt ein
+  // Banner, was los ist und was der Nutzer tun kann
+  // (Zeitlogik: connection-state.js). Nach dem Neustart-Klick übernimmt main.js
+  // das Beenden/Starten der Backend-Prozesse (IPC "restart-backend").
+  const connection = window.TrinityConnection.create();
+  const MESSAGES = window.TrinityConnection.MESSAGES;
+  const canRestart = typeof window.trinityAPI?.restartBackend === "function";
+
+  // Beta 3.1 — Ladebildschirm: Orb im Ruhezustand + "Trinity startet...", bis die Verbindung zum Backend
+  // zum ersten Mal steht. Danach nie wieder (spätere Aussetzer zeigen weiter das Banner über dem Chat, den
+  // man dabei weiter sieht). Bleibt die Verbindung aus, ersetzt der Timeout-Text samt Neustart-Knopf den
+  // Titel — der Ladebildschirm darf den Weg zum Neustart nie verdecken.
+  const loadingOrb = typeof window.TrinityOrb === "function" ? window.TrinityOrb(document.getElementById("loading-orb")) : null;
+  let everConnected = false;
+  let loadingGone = false;
+
+  function showLoadingScreen(status, text) {
+    loadingScreen.hidden = false;
+    loadingScreen.classList.remove("done");
+    loadingScreen.classList.toggle("timeout", status === "timeout");
+    loadingTitle.hidden = status === "timeout";
+    loadingSpinner.hidden = status === "timeout";
+    loadingText.textContent = text;
+    loadingAction.hidden = !(status === "timeout" && canRestart);
+  }
+
+  function hideLoadingScreen() {
+    if (loadingGone) return;
+    loadingGone = true;
+    loadingScreen.classList.add("done");
+    setTimeout(() => {
+      loadingScreen.hidden = true;
+      loadingOrb?.stop?.(); // der Orb braucht ab jetzt keine Rechenzeit mehr
+    }, 450);
+  }
+
+  function renderConnection(extraText) {
+    const status = connection.evaluate();
+    connLabel.textContent = status === "ok" ? "VERBUNDEN" : "VERBINDE…";
+    connLabel.className = status === "ok" ? "connected" : "disconnected";
+    if (status === "ok") {
+      everConnected = true;
+      banner.hidden = true;
+      hideLoadingScreen();
+      return;
+    }
+    if (!everConnected && !loadingGone) {
+      banner.hidden = true; // der Ladebildschirm sagt dasselbe, nur größer
+      showLoadingScreen(status, extraText || MESSAGES[status]);
+      return;
+    }
+    banner.hidden = false;
+    banner.className = status === "timeout" ? "timeout" : "";
+    bannerSpinner.hidden = status === "timeout";
+    bannerText.textContent = extraText || MESSAGES[status];
+    bannerAction.hidden = !(status === "timeout" && canRestart);
+  }
+
+  // Der Neustart-Knopf existiert zweimal (Banner nach dem ersten Start, Ladebildschirm davor) — beide tun dasselbe.
+  async function requestBackendRestart() {
+    bannerAction.disabled = true;
+    loadingAction.disabled = true;
+    connection.startRestart();
+    renderConnection();
+    let result = null;
+    try {
+      result = await window.trinityAPI.restartBackend();
+    } catch (err) {
+      result = null;
+    }
+    bannerAction.disabled = false;
+    loadingAction.disabled = false;
+    if (!result || !result.ok) {
+      connection.cancelRestart(); // Neustart gescheitert -> Timeout-Zustand samt Button, erneut versuchbar
+      renderConnection(MESSAGES.restartFailed);
+    }
+  }
+  bannerAction.addEventListener("click", requestBackendRestart);
+  loadingAction.addEventListener("click", requestBackendRestart);
+
+  setInterval(renderConnection, 1000);
+
+  function connect() {
+    ws = new WebSocket(WS_URL);
+
+    ws.onopen = () => {
+      connection.onOpen();
+      renderConnection();
+      // Beta 1.3: das Backend liefert noch aktive Systemmeldungen nach
+      // (Ollama down, Modell fehlt, ...), falls das HUD später als sie kam.
+      send({ type: "hud_ready" });
+    };
+
+    ws.onclose = () => {
+      connection.onClose();
+      renderConnection();
+      setTimeout(connect, 2000);
+    };
+
+    ws.onerror = () => {
+      // onclose folgt automatisch, kein zusaetzliches Handling noetig
+    };
+
+    ws.onmessage = (event) => {
+      let data;
+      try {
+        data = JSON.parse(event.data);
+      } catch (e) {
+        return;
+      }
+      connection.onMessage();
+      if (data.type === "state") {
+        setState(data.state);
+      } else if (data.type === "message") {
+        handleMessage(data);
+      } else if (data.type === "stream_chunk") {
+        handleStreamChunk(data);
+      } else if (data.type === "tts_done") {
+        // Der naechste 'state'-Broadcast (listening/idle) uebernimmt die Anzeige
+      } else if (data.type === "open_builder") {
+        // Zieldatei Block 8 "öffne Builder" (Sprache/Chat) erkannt.
+        openBuilderMode();
+      } else if (data.type === "close_builder") {
+        // Zieldatei Block 8 "schließe Builder" (Sprache/Chat) erkannt.
+        closeBuilderMode();
+      } else if (data.type === "graph_state") {
+        window.TrinityBuilder?.handleGraphState(data);
+      } else if (data.type === "image") {
+        appendImageMessage(data.data_url, data.prompt);
+      } else if (data.type === "system_notice") {
+        appendSystemNotice(data);
+      } else if (data.type === "system_notice_clear") {
+        removeNotice(data.code);
+      } else if (data.type === "onboarding") {
+        appendOnboarding(data);
+      }
+    };
+  }
+  renderConnection();
+  connect();
+
+  if (window.trinityAPI && window.trinityAPI.onWinJ) {
+    window.trinityAPI.onWinJ(() => {
+      send({ type: "wake" });
+    });
+  }
+
+  // Win+B — schaltet den Builder-Modus um (an/aus), siehe electron/main.js.
+  if (window.trinityAPI && window.trinityAPI.onToggleBuilder) {
+    window.trinityAPI.onToggleBuilder(() => {
+      if (window.TrinityBuilder?.isOpen()) {
+        closeBuilderMode();
+      } else {
+        openBuilderMode();
+      }
+    });
+  }
+})();
