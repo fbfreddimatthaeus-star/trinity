@@ -33,7 +33,7 @@ PROJECT_ROOT = Path(__file__).resolve().parents[2]
 # Beta 1.2: Vorlage für einen frischen Vault (neutrales identity.md ohne
 # persönliche Daten). Nur Dateien, die im Vault noch FEHLEN, werden kopiert.
 VAULT_TEMPLATE_DIR = PROJECT_ROOT / "config" / "vault_template"
-VAULT_SUBDIRS = ("Fakten", "Sessions", "Projekte", "Entscheidungen", "FAQs")
+VAULT_SUBDIRS = ("Fakten", "Sessions", "Projekte", "Entscheidungen", "FAQs", "research")
 
 VERLAUF_HEADER = "## Verlauf"
 ZUSAMMENFASSUNG_HEADER = "## Zusammenfassung"
@@ -43,6 +43,19 @@ _ENTRY_RE = re.compile(r"\*\*(User|Trinity):\*\*\s*(.+?)(?=\n\*\*(?:User|Trinity
 
 def _estimate_tokens(text: str) -> int:
     return max(1, len(text) // 4) if text else 0
+
+
+def _slugify(text: str) -> str:
+    """Für Dateinamen (save_research()): Umlaute transliteriert (ae/oe/ue/ss,
+    gleiche Konvention wie in Commit-Nachrichten dieses Projekts), alles
+    andere außer a-z0-9 wird zu '-'. Nie leer (Aufrufer setzt sonst einen
+    Fallback-Namen)."""
+    normalized = (
+        text.strip().lower()
+        .replace("ä", "ae").replace("ö", "oe").replace("ü", "ue").replace("ß", "ss")
+    )
+    slug = re.sub(r"[^a-z0-9]+", "-", normalized)
+    return slug.strip("-")[:60]
 
 
 def _no_model_answered(result) -> bool:
@@ -142,6 +155,35 @@ class MemoryService:
         existing = self._read(self.facts_file)
         new_content = (existing.rstrip() + f"\n- {fact}\n") if existing.strip() else f"# Fakten\n\n- {fact}\n"
         self._write(self.facts_file, new_content)
+
+    def save_research(self, topic: str, content: str, source_urls: list[str] | None = None) -> str | None:
+        """WebResearchAgent Feature 4 ("save_to_vault"): schreibt eine
+        Recherche-Notiz nach `research/{YYYY-MM-DD}-{topic-slug}.md` —
+        YAML-Header (date/topic/source_urls) + Markdown-Body, genau wie im
+        Auftrag beschrieben. Nutzt `_write()` (legt `research/` bei Bedarf
+        selbst an, Regel 4/10: kein Absturz bei fehlendem Vault). Gibt den
+        geschriebenen VAULT-relativen Pfad zurück, oder None wenn `content`
+        leer ist oder kein Vault konfiguriert ist — dann wurde nichts
+        geschrieben, der Aufrufer soll das nicht als Erfolg missverstehen."""
+        if not content or not content.strip():
+            return None
+        if self.vault_path is None:
+            return None
+        date = datetime.now().strftime("%Y-%m-%d")
+        slug = _slugify(topic) or "recherche"
+        rel_path = f"research/{date}-{slug}.md"
+        urls = source_urls or []
+        urls_yaml = "\n".join(f'  - "{u}"' for u in urls) if urls else "  []"
+        header = (
+            "---\n"
+            f"date: {date}\n"
+            f'topic: "{topic}"\n'
+            f"source_urls:\n{urls_yaml}\n"
+            "---\n\n"
+        )
+        self._write(rel_path, header + content.strip() + "\n")
+        logger.info("Recherche gespeichert: %s", rel_path)
+        return rel_path
 
     def maybe_extract_fact(self, user_text: str, model_router=None) -> str | None:
         """

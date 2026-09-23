@@ -94,7 +94,9 @@ describe("Beschriftung — Verdrahtung", () => {
 
 describe("Ladebildschirm (3.1)", () => {
   it("index.html hat Orb, Titel 'Trinity startet...', Text, Spinner und Neustart-Knopf", () => {
-    const screen = htmlSrc.match(/<div id="loading-screen"[^>]*>([\s\S]*?)<\/div>\s*<\/div>\s*\r?\n\s*<!--/);
+    // Ende des Ladebildschirms = Schluss von #panel, danach folgen die Skripte
+    // (bis 2026-09-23 stand dort ein Kommentar zu den 3D-CDN-Skripten).
+    const screen = htmlSrc.match(/<div id="loading-screen"[^>]*>([\s\S]*?)<\/div>\s*<\/div>\s*\r?\n\s*<script/);
     assert.ok(screen, "#loading-screen fehlt");
     assert.match(screen[1], /<canvas id="loading-orb"/);
     assert.match(screen[1], /<div id="loading-title">Trinity startet\.\.\.<\/div>/);

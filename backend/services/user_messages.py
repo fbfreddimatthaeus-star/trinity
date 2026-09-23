@@ -220,9 +220,10 @@ def _claude_family(model: str) -> str:
     return name or "claude"
 
 
-def model_label(source: str | None, claude_model: str = "") -> str | None:
+def model_label(source: str | None, claude_model: str = "", cloud_model: str = "") -> str | None:
     """Beschriftung unter einer Antwort. `source` wie der ModelRouter sie liefert:
-    "ollama-qwen2.5:14b" -> "qwen2.5:14b · lokal", "claude" -> "claude-sonnet · API".
+    "ollama-qwen2.5:14b" -> "qwen2.5:14b · lokal", "claude" -> "claude-sonnet · API",
+    "cloud-groq" (+ cloud_model) -> "llama-3.3-70b-versatile · Groq".
     None, wenn es nichts Ehrliches anzuzeigen gibt (Fehlertext "fallback",
     Orchestrator-Antworten ohne Modell)."""
     if not isinstance(source, str) or not source:
@@ -231,6 +232,12 @@ def model_label(source: str | None, claude_model: str = "") -> str | None:
         return f"{source[len('ollama-'):]} · lokal"
     if source == "claude":
         return f"{_claude_family(claude_model)} · API"
+    if source.startswith("cloud-") and len(source) > len("cloud-"):
+        from backend.services.cloud_llm_service import PROVIDERS
+
+        provider = source[len("cloud-"):]
+        label = PROVIDERS.get(provider, {}).get("label", provider)
+        return f"{cloud_model} · {label}" if cloud_model else f"{label} · Cloud"
     return None
 
 

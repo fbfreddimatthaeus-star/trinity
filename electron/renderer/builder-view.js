@@ -1,325 +1,812 @@
 // TrinityOS Builder — Zieldatei Block 8 (KERN). Zweiter Modus im
-// Haupt-HUD-Fenster (index.html), kein eigenes BrowserWindow mehr (siehe
-// electron/main.js — die alte trinity-builder.js ist entfernt).
+// Haupt-HUD-Fenster (index.html), kein eigenes BrowserWindow (siehe
+// electron/main.js).
 //
-// 2026-09-12: von vis-network (2D) auf ForceGraph3D umgestellt (Nutzer-
-// Wunsch, siehe STATUS.md Phase 11 — der Graph soll sich wieder im Raum
-// drehen lassen, wie schon der ursprüngliche, in Phase 8 entfernte
-// Three.js-Builder). ForceGraph3D bringt WebGL-Rendering, eine 3D-Kraft-
-// simulation (d3-force-3d) UND Orbit-Steuerung (Ziehen = drehen, Scrollen =
-// zoomen) bereits eingebaut mit — kein eigener Kamera-Code nötig. Bündelt
-// sein internes three.js aber NICHT als globale Variable (offizielle
-// Beispiele des Projekts importieren THREE für eigene Node-Formen immer
-// separat) — deshalb lädt index.html zusätzlich eine eigene, klassische
-// three.js-Instanz (nur zum BAUEN der Formen/Objekte, gerendert wird
-// weiterhin mit ForceGraph3Ds eigener, intern gebündelter Instanz — das ist
-// der von der Bibliothek selbst vorgesehene Weg, kein Sonderfall).
+// 2026-09-23 — BLUEPRINT STATT 3D (Nutzer: "das 3D-Modell gehört nicht mehr in
+// den Builder"): Trinitys Bausteine (graph_state vom Backend) erscheinen als
+// flache Layout-Blöcke auf der gerasterten Canvas der Vorlage
+// infos/dashboard-design/Build.dc.html, Verbindungen als SVG-Linien (aktive
+// gestrichelt im Akzent und animiert — ersetzt die früheren 3D-Fluss-
+// Partikel). Reines DOM/SVG — ForceGraph3D/three.js und damit jedes externe
+// Skript sind entfernt (CSP script-src 'self'). Unverändert geblieben:
+// graph_state-Live-Daten, Auswahl + Eigenschaften, Toggles (`toggle_node`),
+// Positions-Speicherung (`save_node_position`, jetzt mit plane:"blueprint"),
+// Undo/Redo, Zoom, Verschieben, Speichern + "Gespeichert vor X Min".
 //
-// BEWUSST KEINE schwebenden 3D-Text-Labels (three-spritetext o.ä.): real
-// per Playwright/CDP gefunden (siehe STATUS.md Phase 11) — 3d-force-graph
-// verlangt intern three>=0.179, das aber keinen klassischen globalen Build
-// mehr hat (nur noch ES-Module). Die zwangsläufig ÄLTERE, separat geladene
-// three.min.js (s.o.) reicht für einfache Mesh+Material-Objekte, aber ein
-// darauf aufbauendes SpriteMaterial (three-spritetext) kollidiert beim
-// Rendern mit ForceGraph3Ds neuerer interner Shader-Chunk-Generierung
-// ("uvundefined" GLSL-Fehler, Material aus alter Three.js-Version trifft
-// auf Shader-Vorlagen einer neueren) — kein Trinity-Bug, eine echte
-// Versions-Inkompatibilität zwischen den beiden Three.js-Instanzen. Node-
-// Namen bleiben deshalb wie vorher über Sidebar-Liste + Hover-Tooltip
-// (nodeLabel) + Inspector sichtbar — kein Informationsverlust, nur keine
-// schwebende Beschriftung direkt im Raum.
+// Anordnung: Spalten nach Bucket (Agenten | Services | Modelle + Speicher),
+// solange ein Block keine gespeicherte Blueprint-Position hat. Alte
+// 3D-Koordinaten aus der ForceGraph3D-Zeit tragen kein plane-Feld und werden
+// ignoriert (BuilderService.get_graph() reicht "plane" durch).
 //
-// Besitzt KEINE eigene WebSocket-Verbindung — app.js besitzt die eine
-// Verbindung des Fensters und reicht `graph_state`-Nachrichten über
-// handleGraphState() hier rein bzw. lässt sich über setSender() eine
-// send()-Funktion geben, damit Toggle-Klicks/Positions-Speicherungen über
-// dieselbe Verbindung rausgehen (kein zweiter Socket für dasselbe Fenster).
+// Besitzt KEINE eigene WebSocket-Verbindung — app.js reicht `graph_state`/
+// `builder_saved` über handleGraphState()/handleSaved() herein und gibt über
+// setSender() die send()-Funktion der einen Verbindung des Fensters.
 window.TrinityBuilder = (() => {
-  // Zieldatei 8.2.6 Node-Typen/-Formen — 3D-Äquivalente der ursprünglichen
-  // 2D-Formen (Sechseck/Kreis/Dreieck/Quadrat), exakt wie im alten,
-  // vor Phase 8 entfernten Three.js-Builder beschrieben (Sechseck-Prisma/
-  // Kugel/Pyramide/Würfel, siehe CLAUDE.md/STATUS.md Block 4).
-  const NODE_STYLE = {
-    agent: { geometry: () => new THREE.CylinderGeometry(7, 7, 6, 6), color: "#00d4ff" }, // Sechseck-Prisma (6-seitiger Zylinder)
-    service: { geometry: () => new THREE.SphereGeometry(6.5, 16, 16), color: "#0088cc" }, // Kugel
-    model: { geometry: () => new THREE.ConeGeometry(7.5, 11, 4), color: "#9184d9" }, // Pyramide (4-seitiger Kegel)
-    store: { geometry: () => new THREE.BoxGeometry(10, 10, 10), color: "#7fd6a8" }, // Würfel
-  };
+  const TYPE_LABEL = { agent: "Agent", service: "Service", model: "Modell", store: "Speicher" };
+  const STATE_LABEL = { active: "aktiv", idle: "idle", error: "Fehler" };
   const BUCKETS = ["AGENTEN", "SERVICES", "MODELLE", "SPEICHER"];
+  const PLANE = "blueprint";
 
-  let graph = null;
+  // Raster der Canvas: 24px fein / 120px grob (index.html .build-canvas) —
+  // Blockmaße und Snap passen dazu.
+  const BLOCK_W = 180;
+  const BLOCK_H = 60;
+  const GAP_X = 24;
+  const GAP_Y = 24;
+  const LANE_GAP = 72;
+  const ORIGIN_X = 48;
+  const ORIGIN_Y = 72;
+  const LANE_LABEL_OFFSET = 26;
+  const SNAP = 12;
+  const ZOOM_STEP = 1.25;
+  const MIN_ZOOM = 0.3;
+  const MAX_ZOOM = 2.5;
+  const RULER_STEP = 120;
+  const SVG_NS = "http://www.w3.org/2000/svg";
+
   let latestNodesById = {};
   let latestRawNodes = [];
   let latestRawEdges = [];
   let selectedId = null;
   let sendFn = null;
 
+  const positions = new Map(); // id -> {x, y} Weltkoordinaten der linken oberen Ecke
+  const manual = new Set(); // Blöcke mit gespeicherter/gezogener Position
+  const blocks = new Map(); // id -> Element
+  const laneLabels = new Map(); // Text -> Element
+  const view = { zoom: 1, x: 0, y: 0 };
+  let drag = null;
+  let panMode = false;
+  let hasFitted = false;
+  let linksFrame = 0;
+  let lastSavedAt = null;
+  let savePending = false;
+  let saveError = false;
+  let savedTimer = null;
+  const history = { undo: [], redo: [] };
+
+  const $ = (id) => document.getElementById(id);
+
   function setSender(fn) {
     sendFn = fn;
   }
 
-  // ------------------------------------------------------------------
-  // ForceGraph3D Setup
-  // ------------------------------------------------------------------
-  function buildNodeObject(node) {
-    const style = NODE_STYLE[node.type] || NODE_STYLE.service;
-    const isError = node.state === "error";
-    const isSelected = node.id === selectedId;
-    const opacity = node.state === "idle" ? 0.45 : 1;
-
-    const material = new THREE.MeshLambertMaterial({
-      color: isError ? "#ff4d4d" : style.color,
-      transparent: opacity < 1,
-      opacity,
-      emissive: isSelected ? "#ffffff" : "#000000",
-      emissiveIntensity: isSelected ? 0.4 : 0,
-    });
-    return new THREE.Mesh(style.geometry(), material);
+  function clear(node) {
+    while (node && node.firstChild) node.removeChild(node.firstChild);
   }
 
-  function ensureGraph() {
-    if (graph) return;
-    const container = document.getElementById("builder-network");
+  function el(tag, className, text) {
+    const node = document.createElement(tag);
+    if (className) node.className = className;
+    if (text !== undefined && text !== null) node.textContent = String(text);
+    return node;
+  }
 
-    graph = ForceGraph3D()(container)
-      .backgroundColor("#050a0e")
-      .nodeThreeObject(buildNodeObject)
-      .nodeThreeObjectExtend(false)
-      .nodeLabel((n) => n.label || n.id)
-      .linkColor((l) => (l.state === "error" ? "rgba(255,77,77,0.5)" : l.trinityActive ? "rgba(0,212,255,0.5)" : "rgba(255,255,255,0.12)"))
-      .linkWidth((l) => (l.trinityActive ? 1.6 : 0.8))
-      .linkOpacity(0.7)
-      // Zieldatei 8.2.7 "Fluss-Animation für aktive Connections" — anders
-      // als beim alten vis-network-Ansatz (manueller afterDrawing-Hook, ein
-      // per Canvas-2D-Kontext selbst gezeichneter Punkt) bringt ForceGraph3D
-      // genau das schon eingebaut mit (wandernde Partikel entlang eines
-      // Links), kein eigener Animations-Timer mehr nötig.
-      .linkDirectionalParticles((l) => (l.trinityActive ? 2 : 0))
-      .linkDirectionalParticleColor(() => "#00d4ff")
-      .linkDirectionalParticleWidth(3)
-      .onNodeClick((node) => selectNode(node.id))
-      // Zieldatei 8.2.8 "per Drag & Drop positionierbar" — node.fx/fy/fz
-      // (statt vis-networks fixed:{x,y}) hält die Position nach dem
-      // Loslassen fest, sonst würde die 3D-Kraftsimulation sie sofort
-      // wieder verschieben. Persistenz nach main.py (BuilderService)
-      // unverändert dasselbe WS-Event wie vorher, jetzt inkl. z.
-      .onNodeDragEnd((node) => {
-        node.fx = node.x;
-        node.fy = node.y;
-        node.fz = node.z;
-        sendFn?.({
-          type: "save_node_position",
-          positions: { [node.id]: { x: node.x, y: node.y, z: node.z } },
-        });
+  const snap = (v) => Math.round(v / SNAP) * SNAP;
+
+  // ------------------------------------------------------------------
+  // Anordnung
+  // ------------------------------------------------------------------
+  // Spalten-Layout nach Bucket. Jeder Block hat einen festen Platz in seiner
+  // Spalte (auch wenn andere Blöcke manuell verschoben sind), damit nichts
+  // nachrückt, sobald ein einzelner Block bewegt wird.
+  function autoLayout(nodes) {
+    const byBucket = Object.fromEntries(BUCKETS.map((b) => [b, []]));
+    for (const node of nodes) (byBucket[node.bucket] || byBucket.SERVICES).push(node);
+    const slots = new Map();
+    const labels = [];
+    let x = ORIGIN_X;
+
+    const column = (bucketNodes, cols, startY, label) => {
+      if (!bucketNodes.length) return 0;
+      labels.push({ text: label, x, y: startY - LANE_LABEL_OFFSET });
+      bucketNodes.forEach((node, i) => {
+        const col = cols > 1 ? i % cols : 0;
+        const row = cols > 1 ? Math.floor(i / cols) : i;
+        slots.set(node.id, { x: x + col * (BLOCK_W + GAP_X), y: startY + row * (BLOCK_H + GAP_Y) });
       });
+      return Math.ceil(bucketNodes.length / cols) * (BLOCK_H + GAP_Y);
+    };
 
-    resizeGraph();
-    window.addEventListener("resize", resizeGraph);
+    if (column(byBucket.AGENTEN, 1, ORIGIN_Y, "Agenten")) x += BLOCK_W + LANE_GAP;
+    const serviceCols = byBucket.SERVICES.length > 8 ? 2 : 1;
+    if (column(byBucket.SERVICES, serviceCols, ORIGIN_Y, "Services")) {
+      x += serviceCols * BLOCK_W + (serviceCols - 1) * GAP_X + LANE_GAP;
+    }
+    const modelsHeight = column(byBucket.MODELLE, 1, ORIGIN_Y, "Modelle");
+    column(byBucket.SPEICHER, 1, ORIGIN_Y + modelsHeight + (modelsHeight ? LANE_GAP : 0), "Speicher");
+    return { slots, labels };
   }
 
-  function resizeGraph() {
-    if (!graph) return;
-    const container = document.getElementById("builder-network");
-    graph.width(container.clientWidth).height(container.clientHeight);
-  }
-
-  function updateGraph(rawNodes, rawEdges) {
-    const nodes = rawNodes.map((n) => {
-      const hasPos = typeof n.x === "number" && typeof n.y === "number";
-      const node = { id: n.id, label: n.label, type: n.type, state: n.state };
-      if (hasPos) {
-        node.fx = n.x;
-        node.fy = n.y;
-        if (typeof n.z === "number") node.fz = n.z;
+  function applyNodes(rawNodes) {
+    const { slots, labels } = autoLayout(rawNodes);
+    const seen = new Set();
+    for (const node of rawNodes) {
+      seen.add(node.id);
+      if (drag && drag.kind === "block" && drag.id === node.id) continue; // gerade gezogen: nicht zurückspringen
+      const saved = node.plane === PLANE && Number.isFinite(node.x) && Number.isFinite(node.y);
+      if (saved) {
+        positions.set(node.id, { x: node.x, y: node.y });
+        manual.add(node.id);
+      } else if (!manual.has(node.id) || !positions.has(node.id)) {
+        positions.set(node.id, slots.get(node.id) || { x: ORIGIN_X, y: ORIGIN_Y });
       }
-      return node;
-    });
-    const links = rawEdges.map((e) => ({
-      source: e.from,
-      target: e.to,
-      state: e.state,
-      trinityActive: e.state === "active",
-    }));
-    graph.graphData({ nodes, links });
+    }
+    for (const id of [...positions.keys()]) if (!seen.has(id)) positions.delete(id);
+    return labels;
   }
 
   // ------------------------------------------------------------------
-  // Sidebar (links) + Inspector (rechts) — Zieldatei 8.2.9
+  // Rendern
+  // ------------------------------------------------------------------
+  function renderLanes(labels) {
+    const world = $("builder-world");
+    const wanted = new Set(labels.map((l) => l.text));
+    for (const [text, node] of laneLabels) {
+      if (!wanted.has(text)) {
+        node.remove();
+        laneLabels.delete(text);
+      }
+    }
+    for (const label of labels) {
+      let node = laneLabels.get(label.text);
+      if (!node) {
+        node = el("div", "lo-lane", label.text);
+        world.appendChild(node);
+        laneLabels.set(label.text, node);
+      }
+      node.style.left = `${label.x}px`;
+      node.style.top = `${label.y}px`;
+    }
+  }
+
+  function blockClass(node) {
+    const state = node.state || "idle";
+    return `lo-block ${node.type || "service"} ${state}${node.id === selectedId ? " selected" : ""}`;
+  }
+
+  function renderBlock(node) {
+    const world = $("builder-world");
+    let block = blocks.get(node.id);
+    if (!block) {
+      block = el("div");
+      block.dataset.id = node.id;
+      block.tabIndex = 0;
+      block.setAttribute("role", "button");
+      block.appendChild(el("span", "lo-label"));
+      block.appendChild(el("span", "lo-title"));
+      block.addEventListener("keydown", (e) => onBlockKey(e, node.id));
+      world.appendChild(block);
+      blocks.set(node.id, block);
+    }
+    const state = node.state || "idle";
+    const selected = node.id === selectedId;
+    block.className = blockClass(node);
+    if (drag && drag.kind === "block" && drag.id === node.id && drag.moved) block.classList.add("dragging");
+    block.setAttribute("aria-pressed", selected ? "true" : "false");
+    block.title = `${node.label} — ${TYPE_LABEL[node.type] || node.type || ""}, ${STATE_LABEL[state] || state}`;
+    block.style.width = `${BLOCK_W}px`;
+    block.style.height = `${BLOCK_H}px`;
+    const pos = positions.get(node.id);
+    block.style.left = `${pos.x}px`;
+    block.style.top = `${pos.y}px`;
+
+    const label = block.querySelector(".lo-label");
+    clear(label);
+    label.appendChild(el("span", `state-dot ${state}`));
+    label.appendChild(document.createTextNode(`${TYPE_LABEL[node.type] || node.type || "Service"} · ${STATE_LABEL[state] || state}`));
+    block.querySelector(".lo-title").textContent = node.label;
+
+    block.querySelectorAll(".handle, .ai-badge").forEach((n) => n.remove());
+    if (node.toggleable && !node.enabled) block.appendChild(el("span", "ai-badge off", "aus"));
+    if (selected) {
+      for (const corner of ["h-tl", "h-tr", "h-bl", "h-br"]) block.appendChild(el("span", `handle ${corner}`));
+    }
+  }
+
+  function renderBlocks() {
+    for (const node of latestRawNodes) renderBlock(node);
+    for (const [id, block] of blocks) {
+      if (!latestNodesById[id]) {
+        block.remove();
+        blocks.delete(id);
+      }
+    }
+  }
+
+  // Verbindungen docken an der zugewandten Blockseite an (nebeneinander:
+  // links/rechts, übereinander: oben/unten). Mehrere Verbindungen auf
+  // derselben Seite werden entlang der Seite verteilt — sortiert nach der
+  // Lage des Gegenübers, damit sie sich nicht zu einem Bündel überlagern.
+  const SIDE_DIR = { r: [1, 0], l: [-1, 0], b: [0, 1], t: [0, -1] };
+  const centerOf = (p) => ({ x: p.x + BLOCK_W / 2, y: p.y + BLOCK_H / 2 });
+
+  function facingSides(a, b) {
+    const ca = centerOf(a);
+    const cb = centerOf(b);
+    if (Math.abs(cb.x - ca.x) >= BLOCK_W * 0.75) return cb.x > ca.x ? ["r", "l"] : ["l", "r"];
+    return cb.y > ca.y ? ["b", "t"] : ["t", "b"];
+  }
+
+  function anchorOn(pos, side, t) {
+    if (side === "r") return { x: pos.x + BLOCK_W, y: pos.y + BLOCK_H * t };
+    if (side === "l") return { x: pos.x, y: pos.y + BLOCK_H * t };
+    if (side === "b") return { x: pos.x + BLOCK_W * t, y: pos.y + BLOCK_H };
+    return { x: pos.x + BLOCK_W * t, y: pos.y };
+  }
+
+  function curve(p1, s1, p2, s2) {
+    const k = Math.max(28, Math.min(120, Math.hypot(p2.x - p1.x, p2.y - p1.y) / 2));
+    const c1 = { x: p1.x + SIDE_DIR[s1][0] * k, y: p1.y + SIDE_DIR[s1][1] * k };
+    const c2 = { x: p2.x + SIDE_DIR[s2][0] * k, y: p2.y + SIDE_DIR[s2][1] * k };
+    return `M${p1.x} ${p1.y} C ${c1.x} ${c1.y}, ${c2.x} ${c2.y}, ${p2.x} ${p2.y}`;
+  }
+
+  // Liefert je Verbindung {d, p1, p2} mit verteilten Andockpunkten.
+  function layoutLinks(edges) {
+    const ends = new Map(); // "blockId:seite" -> [{key, other}]
+    const plan = [];
+    edges.forEach((edge, i) => {
+      const a = positions.get(edge.from);
+      const b = positions.get(edge.to);
+      if (!a || !b) return;
+      const [sa, sb] = facingSides(a, b);
+      plan.push({ i, edge, a, b, sa, sb });
+      for (const [id, side, other, key] of [[edge.from, sa, centerOf(b), `${i}:a`], [edge.to, sb, centerOf(a), `${i}:b`]]) {
+        const group = `${id}:${side}`;
+        if (!ends.has(group)) ends.set(group, []);
+        ends.get(group).push({ key, side, other });
+      }
+    });
+    const share = new Map();
+    for (const list of ends.values()) {
+      list.sort((u, v) => (u.side === "l" || u.side === "r" ? u.other.y - v.other.y : u.other.x - v.other.x));
+      list.forEach((end, idx) => share.set(end.key, list.length === 1 ? 0.5 : 0.2 + (0.6 * idx) / (list.length - 1)));
+    }
+    return plan.map(({ i, edge, a, b, sa, sb }) => {
+      const p1 = anchorOn(a, sa, share.get(`${i}:a`));
+      const p2 = anchorOn(b, sb, share.get(`${i}:b`));
+      return { edge, d: curve(p1, sa, p2, sb), p1: [p1.x, p1.y], p2: [p2.x, p2.y] };
+    });
+  }
+
+  function renderLinks() {
+    linksFrame = 0;
+    const svg = $("builder-links");
+    if (!svg) return;
+    clear(svg);
+    for (const { edge, d, p1, p2 } of layoutLinks(latestRawEdges)) {
+      const path = document.createElementNS(SVG_NS, "path");
+      const hot = selectedId && (edge.from === selectedId || edge.to === selectedId);
+      path.setAttribute("d", d);
+      path.setAttribute("class", `bp-link${edge.state === "active" ? " active" : ""}${edge.state === "error" ? " error" : ""}${hot ? " hot" : ""}`);
+      svg.appendChild(path);
+      if (edge.state === "active" || hot) {
+        for (const [cx, cy] of [p1, p2]) {
+          const dot = document.createElementNS(SVG_NS, "circle");
+          dot.setAttribute("cx", cx);
+          dot.setAttribute("cy", cy);
+          dot.setAttribute("r", "3");
+          dot.setAttribute("class", "bp-end");
+          svg.appendChild(dot);
+        }
+      }
+    }
+  }
+
+  function scheduleLinks() {
+    if (!linksFrame) linksFrame = requestAnimationFrame(renderLinks);
+  }
+
+  function render() {
+    renderBlocks();
+    renderLinks();
+  }
+
+  // ------------------------------------------------------------------
+  // Ansicht: Verschieben/Zoomen, Lineal
+  // ------------------------------------------------------------------
+  function applyView() {
+    const world = $("builder-world");
+    const canvas = $("builder-canvas");
+    if (!world || !canvas) return;
+    world.style.transform = `translate(${view.x}px, ${view.y}px) scale(${view.zoom})`;
+    canvas.style.setProperty("--bp-zoom", String(view.zoom));
+    canvas.style.setProperty("--bp-x", `${view.x}px`);
+    canvas.style.setProperty("--bp-y", `${view.y}px`);
+    const label = $("tb-zoom-reset");
+    if (label) label.textContent = `${Math.round(view.zoom * 100)}%`;
+    renderRuler();
+  }
+
+  function renderRuler() {
+    const ruler = $("builder-ruler");
+    const canvas = $("builder-canvas");
+    if (!ruler || !canvas) return;
+    clear(ruler);
+    const step = RULER_STEP * view.zoom;
+    if (step < 28) return; // zu dicht, um lesbar zu sein
+    const first = Math.ceil(-view.x / step);
+    for (let k = first; view.x + k * step < canvas.clientWidth - 24; k += 1) {
+      const mark = el("span", null, k * RULER_STEP);
+      mark.style.left = `${view.x + k * step + 4}px`;
+      ruler.appendChild(mark);
+    }
+  }
+
+  function zoomAt(sx, sy, factor) {
+    const zoom = Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, view.zoom * factor));
+    const k = zoom / view.zoom;
+    view.x = sx - (sx - view.x) * k;
+    view.y = sy - (sy - view.y) * k;
+    view.zoom = zoom;
+    applyView();
+  }
+
+  function zoomBy(factor) {
+    const net = $("builder-network");
+    zoomAt(net.clientWidth / 2, net.clientHeight / 2, factor);
+  }
+
+  function contentBounds() {
+    let minX = Infinity;
+    let minY = Infinity;
+    let maxX = -Infinity;
+    let maxY = -Infinity;
+    for (const pos of positions.values()) {
+      minX = Math.min(minX, pos.x);
+      minY = Math.min(minY, pos.y);
+      maxX = Math.max(maxX, pos.x + BLOCK_W);
+      maxY = Math.max(maxY, pos.y + BLOCK_H);
+    }
+    for (const node of laneLabels.values()) {
+      minY = Math.min(minY, parseFloat(node.style.top) || 0);
+    }
+    return Number.isFinite(minX) ? { minX, minY, maxX, maxY } : null;
+  }
+
+  // "Einpassen": alle Blöcke sichtbar, höchstens 125 % (sonst wirken wenige
+  // Blöcke riesig).
+  function fitView() {
+    const net = $("builder-network");
+    const b = contentBounds();
+    if (!net || !b || !net.clientWidth) return;
+    const pad = 48;
+    const zoom = Math.min(1.25, Math.max(MIN_ZOOM, Math.min(
+      (net.clientWidth - pad * 2) / (b.maxX - b.minX),
+      (net.clientHeight - pad * 2) / (b.maxY - b.minY),
+    )));
+    view.zoom = zoom;
+    view.x = (net.clientWidth - (b.maxX - b.minX) * zoom) / 2 - b.minX * zoom;
+    view.y = (net.clientHeight - (b.maxY - b.minY) * zoom) / 2 - b.minY * zoom;
+    applyView();
+  }
+
+  function ensureVisible(id) {
+    const pos = positions.get(id);
+    const net = $("builder-network");
+    if (!pos || !net) return;
+    const left = view.x + pos.x * view.zoom;
+    const top = view.y + pos.y * view.zoom;
+    const right = left + BLOCK_W * view.zoom;
+    const bottom = top + BLOCK_H * view.zoom;
+    if (left >= 24 && top >= 24 && right <= net.clientWidth - 24 && bottom <= net.clientHeight - 24) return;
+    view.x = net.clientWidth / 2 - (pos.x + BLOCK_W / 2) * view.zoom;
+    view.y = net.clientHeight / 2 - (pos.y + BLOCK_H / 2) * view.zoom;
+    applyView();
+  }
+
+  // ------------------------------------------------------------------
+  // Maus/Tastatur auf der Canvas
+  // ------------------------------------------------------------------
+  function bindCanvas() {
+    const net = $("builder-network");
+    if (!net) return;
+
+    net.addEventListener("pointerdown", (e) => {
+      if (e.button !== 0 && e.button !== 1) return;
+      const block = e.target.closest(".lo-block");
+      const id = block ? block.dataset.id : null;
+      net.setPointerCapture(e.pointerId);
+      if (id && !panMode && e.button === 0) {
+        drag = { kind: "block", id, sx: e.clientX, sy: e.clientY, from: { ...positions.get(id) }, moved: false };
+      } else {
+        drag = { kind: "pan", sx: e.clientX, sy: e.clientY, vx: view.x, vy: view.y, moved: false, id };
+      }
+    });
+
+    net.addEventListener("pointermove", (e) => {
+      if (!drag) return;
+      const dx = e.clientX - drag.sx;
+      const dy = e.clientY - drag.sy;
+      if (!drag.moved && Math.hypot(dx, dy) < 4) return;
+      drag.moved = true;
+      if (drag.kind === "block") {
+        const pos = { x: snap(drag.from.x + dx / view.zoom), y: snap(drag.from.y + dy / view.zoom) };
+        positions.set(drag.id, pos);
+        const block = blocks.get(drag.id);
+        if (block) {
+          block.style.left = `${pos.x}px`;
+          block.style.top = `${pos.y}px`;
+          block.classList.add("dragging");
+        }
+        scheduleLinks();
+      } else {
+        view.x = drag.vx + dx;
+        view.y = drag.vy + dy;
+        net.classList.add("panning");
+        applyView();
+      }
+    });
+
+    const finish = (e) => {
+      if (!drag) return;
+      const done = drag;
+      drag = null;
+      net.classList.remove("panning");
+      if (net.hasPointerCapture?.(e.pointerId)) net.releasePointerCapture(e.pointerId);
+      if (done.kind === "block") {
+        blocks.get(done.id)?.classList.remove("dragging");
+        if (!done.moved) {
+          selectNode(done.id);
+          return;
+        }
+        const to = { ...positions.get(done.id) };
+        if (to.x !== done.from.x || to.y !== done.from.y) {
+          history.undo.push({ id: done.id, from: done.from, to });
+          history.redo.length = 0;
+          manual.add(done.id);
+          savePositions({ [done.id]: blueprintPos(to) });
+          updateToolbar();
+          if (done.id === selectedId) renderInspector(latestNodesById[done.id]);
+        }
+        return;
+      }
+      if (!done.moved) selectNode(done.id || null);
+    };
+    net.addEventListener("pointerup", finish);
+    net.addEventListener("pointercancel", finish);
+
+    net.addEventListener("wheel", (e) => {
+      e.preventDefault();
+      const rect = net.getBoundingClientRect();
+      zoomAt(e.clientX - rect.left, e.clientY - rect.top, e.deltaY < 0 ? 1.1 : 1 / 1.1);
+    }, { passive: false });
+  }
+
+  // Tastatur: Enter/Leertaste wählt aus, Pfeiltasten schieben den
+  // ausgewählten Block um ein Rasterfeld (Umschalt: vier Felder).
+  function onBlockKey(e, id) {
+    if (e.key === "Enter" || e.key === " ") {
+      e.preventDefault();
+      selectNode(id);
+      return;
+    }
+    const arrows = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
+    if (!arrows[e.key] || id !== selectedId) return;
+    e.preventDefault();
+    const step = SNAP * (e.shiftKey ? 4 : 1);
+    const from = { ...positions.get(id) };
+    const to = { x: from.x + arrows[e.key][0] * step, y: from.y + arrows[e.key][1] * step };
+    history.undo.push({ id, from, to });
+    history.redo.length = 0;
+    moveBlock(id, to);
+    updateToolbar();
+  }
+
+  // ------------------------------------------------------------------
+  // Toolbar: Undo/Redo, Zoom, Verschieben, Speichern
+  // ------------------------------------------------------------------
+  const blueprintPos = (pos) => ({ x: pos.x, y: pos.y, plane: PLANE });
+
+  function moveBlock(id, pos) {
+    if (!positions.has(id)) return;
+    positions.set(id, { x: pos.x, y: pos.y });
+    manual.add(id);
+    const node = latestNodesById[id];
+    if (node) renderBlock(node);
+    scheduleLinks();
+    savePositions({ [id]: blueprintPos(pos) });
+    if (id === selectedId) renderInspector(node);
+  }
+
+  function undo() {
+    const step = history.undo.pop();
+    if (!step) return;
+    moveBlock(step.id, step.from);
+    history.redo.push(step);
+    updateToolbar();
+  }
+
+  function redo() {
+    const step = history.redo.pop();
+    if (!step) return;
+    moveBlock(step.id, step.to);
+    history.undo.push(step);
+    updateToolbar();
+  }
+
+  // Verschieben-Werkzeug: Ziehen bewegt immer die Ansicht, auch über einem
+  // Block (ohne Werkzeug verschiebt Ziehen auf einem Block den Block).
+  function setPanMode(on) {
+    panMode = on;
+    $("builder-network")?.classList.toggle("hand", on);
+    const button = $("tb-pan");
+    if (button) {
+      button.classList.toggle("tb-active", on);
+      button.setAttribute("aria-pressed", on ? "true" : "false");
+    }
+  }
+
+  function savePositions(payload) {
+    if (!payload || !Object.keys(payload).length) return;
+    savePending = true;
+    saveError = false;
+    renderSavedLabel();
+    sendFn?.({ type: "save_node_position", positions: payload });
+  }
+
+  // Speichern-Knopf: das aktuelle Layout aller Blöcke festhalten.
+  function saveLayout() {
+    const payload = {};
+    for (const [id, pos] of positions) {
+      payload[id] = blueprintPos(pos);
+      manual.add(id);
+    }
+    savePositions(payload);
+    if (selectedId) renderInspector(latestNodesById[selectedId]);
+  }
+
+  function relativeTime(ms) {
+    const seconds = (Date.now() - ms) / 1000;
+    if (seconds < 60) return "gerade eben";
+    const minutes = Math.floor(seconds / 60);
+    if (minutes < 60) return `vor ${minutes} Min`;
+    const hours = Math.floor(minutes / 60);
+    if (hours < 24) return `vor ${hours} Std`;
+    return new Date(ms).toLocaleDateString("de-DE");
+  }
+
+  function renderSavedLabel() {
+    const label = $("tb-saved");
+    if (!label) return;
+    label.classList.toggle("err", saveError);
+    if (savePending) label.textContent = "Speichere …";
+    else if (saveError) label.textContent = "Speichern fehlgeschlagen";
+    else if (lastSavedAt) label.textContent = `Gespeichert ${relativeTime(lastSavedAt)}`;
+    else label.textContent = "Noch nicht gespeichert";
+  }
+
+  function updateToolbar() {
+    const undoBtn = $("tb-undo");
+    const redoBtn = $("tb-redo");
+    if (undoBtn) undoBtn.disabled = history.undo.length === 0;
+    if (redoBtn) redoBtn.disabled = history.redo.length === 0;
+  }
+
+  function bindToolbar() {
+    $("tb-undo")?.addEventListener("click", undo);
+    $("tb-redo")?.addEventListener("click", redo);
+    $("tb-zoom-in")?.addEventListener("click", () => zoomBy(ZOOM_STEP));
+    $("tb-zoom-out")?.addEventListener("click", () => zoomBy(1 / ZOOM_STEP));
+    $("tb-zoom-reset")?.addEventListener("click", fitView);
+    $("tb-pan")?.addEventListener("click", () => setPanMode(!panMode));
+    $("tb-save")?.addEventListener("click", saveLayout);
+    document.addEventListener("keydown", (e) => {
+      if (!isOpen() || !(e.ctrlKey || e.metaKey)) return;
+      const tag = (e.target && e.target.tagName) || "";
+      if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
+      const key = e.key.toLowerCase();
+      if (key === "z" && !e.shiftKey) {
+        e.preventDefault();
+        undo();
+      } else if (key === "y" || (key === "z" && e.shiftKey)) {
+        e.preventDefault();
+        redo();
+      } else if (key === "s") {
+        e.preventDefault();
+        saveLayout();
+      }
+    });
+    const canvas = $("builder-canvas");
+    if (canvas && typeof ResizeObserver === "function") new ResizeObserver(renderRuler).observe(canvas);
+    updateToolbar();
+    renderSavedLabel();
+  }
+
+  // ------------------------------------------------------------------
+  // Bibliothek (links) + Eigenschaften (rechts) — Zieldatei 8.2.9
   // ------------------------------------------------------------------
   function renderSidebar() {
-    const el = document.getElementById("builder-sidebar");
-    el.innerHTML = "";
+    const sidebar = $("builder-sidebar");
+    clear(sidebar);
     const nodes = Object.values(latestNodesById);
+    const head = el("div", "lib-head");
+    head.appendChild(el("span", "panel-title", "Bibliothek"));
+    head.appendChild(el("span", "lib-count", `${nodes.length} Elemente`));
+    sidebar.appendChild(head);
     for (const bucket of BUCKETS) {
       const inBucket = nodes.filter((n) => n.bucket === bucket);
       if (inBucket.length === 0) continue;
-
-      const heading = document.createElement("div");
-      heading.className = "lib-bucket";
-      heading.textContent = bucket;
-      el.appendChild(heading);
-
+      sidebar.appendChild(el("div", "lib-bucket", bucket));
       for (const node of inBucket) {
-        const item = document.createElement("div");
-        item.className = "lib-item" + (node.id === selectedId ? " selected" : "");
-
-        const dot = document.createElement("span");
-        dot.className = "lib-dot " + (node.state || "idle");
-        item.appendChild(dot);
-
-        const label = document.createElement("span");
-        label.textContent = node.label;
-        item.appendChild(label);
-
-        item.addEventListener("click", () => selectNode(node.id));
-        el.appendChild(item);
+        const state = node.state || "idle";
+        const item = el("div", `lib-item ${state}${node.id === selectedId ? " selected" : ""}`);
+        item.tabIndex = 0;
+        item.setAttribute("role", "button");
+        item.setAttribute("aria-pressed", node.id === selectedId ? "true" : "false");
+        item.appendChild(el("span", `lib-dot ${node.type || "service"}`));
+        item.appendChild(el("span", "lib-label", node.label));
+        item.appendChild(el("span", "lib-meta", STATE_LABEL[state] || state));
+        item.title = node.label;
+        item.addEventListener("click", () => selectNode(node.id, { reveal: true }));
+        item.addEventListener("keydown", (e) => {
+          if (e.key === "Enter" || e.key === " ") {
+            e.preventDefault();
+            selectNode(node.id, { reveal: true });
+          }
+        });
+        sidebar.appendChild(item);
       }
     }
+  }
+
+  function row(key, value, dotState) {
+    const r = el("div", "insp-row");
+    r.appendChild(el("span", "insp-k", key));
+    const v = el("span", "insp-v");
+    if (dotState) v.appendChild(el("span", `state-dot ${dotState}`));
+    v.appendChild(document.createTextNode(String(value)));
+    r.appendChild(v);
+    return r;
+  }
+
+  function field(key, value) {
+    const f = el("div", "insp-field");
+    f.appendChild(el("span", "insp-field-k", key));
+    const num = el("span", "insp-num", value);
+    num.title = String(value);
+    f.appendChild(num);
+    return f;
   }
 
   function renderInspector(node) {
-    const el = document.getElementById("builder-inspector");
+    const panel = $("builder-inspector");
+    const body = $("builder-inspector-body");
+    if (!panel || !body) return;
+    clear(body);
     if (!node) {
-      el.classList.add("empty");
-      el.textContent = "Knoten auswählen …";
+      panel.classList.add("empty");
+      body.appendChild(el("div", "insp-empty", "Block auf der Canvas oder in der Bibliothek auswählen."));
       return;
     }
-    el.classList.remove("empty");
-    el.innerHTML = "";
+    panel.classList.remove("empty");
+    const state = node.state || "idle";
+    body.appendChild(row("Element", node.label));
+    body.appendChild(row("Typ", TYPE_LABEL[node.type] || node.type || "—"));
+    body.appendChild(row("Status", STATE_LABEL[state] || state, state));
 
-    const label = document.createElement("div");
-    label.id = "inspector-label";
-    label.textContent = node.label;
-    el.appendChild(label);
+    // Werte-Grid wie in der Vorlage: X/Y/B/H des Blocks auf dem Blueprint.
+    const pos = positions.get(node.id) || { x: 0, y: 0 };
+    const grid = el("div", "insp-grid");
+    grid.appendChild(field("X", Math.round(pos.x)));
+    grid.appendChild(field("Y", Math.round(pos.y)));
+    grid.appendChild(field("B", BLOCK_W));
+    grid.appendChild(field("H", BLOCK_H));
+    body.appendChild(grid);
 
-    const state = document.createElement("div");
-    state.id = "inspector-state";
-    state.textContent = `${(node.state || "idle").toUpperCase()} · ${node.meta || ""}`;
-    el.appendChild(state);
+    const links = latestRawEdges.filter((e) => e.from === node.id || e.to === node.id).length;
+    const details = el("div", "insp-config");
+    details.appendChild(row("Verbindungen", links));
+    for (const [key, value] of node.config || []) details.appendChild(row(key, value));
+    if (node.meta) details.appendChild(row("Info", node.meta));
+    details.appendChild(row("Quelle", manual.has(node.id) ? "builder_graph.json" : "automatisch"));
+    body.appendChild(details);
 
-    if (node.config && node.config.length > 0) {
-      const table = document.createElement("table");
-      table.id = "inspector-config";
-      for (const [key, value] of node.config) {
-        const row = document.createElement("tr");
-        const keyCell = document.createElement("td");
-        keyCell.textContent = key;
-        const valCell = document.createElement("td");
-        valCell.textContent = String(value);
-        row.appendChild(keyCell);
-        row.appendChild(valCell);
-        table.appendChild(row);
-      }
-      el.appendChild(table);
-    }
+    const hint = node.toggleable
+      ? "Lässt sich hier an- und abschalten — Trinity bestätigt die Änderung per Sprache."
+      : manual.has(node.id)
+        ? "Position gespeichert — Block ziehen verschiebt ihn, Strg+Z macht es rückgängig."
+        : "Automatisch in seiner Spalte angeordnet — Block ziehen legt die Position fest.";
+    body.appendChild(el("div", "insp-note", hint));
 
     if (node.toggleable) {
-      const btn = document.createElement("button");
+      const btn = el("button", node.enabled ? "" : "off");
       btn.id = "inspector-toggle-btn";
-      btn.textContent = node.enabled ? "DEAKTIVIEREN" : "AKTIVIEREN";
+      btn.type = "button";
+      btn.appendChild(el("span", `state-dot ${node.enabled ? "active" : ""}`));
+      btn.appendChild(document.createTextNode(node.enabled ? "Deaktivieren" : "Aktivieren"));
       btn.addEventListener("click", () => {
         sendFn?.({ type: "toggle_node", node_id: node.id });
       });
-      el.appendChild(btn);
+      body.appendChild(btn);
     }
 
     if (node.log && node.log.length > 0) {
-      const logTitle = document.createElement("div");
-      logTitle.id = "inspector-log-title";
-      logTitle.textContent = "LETZTE EREIGNISSE";
-      el.appendChild(logTitle);
-      for (const entry of node.log) {
-        const line = document.createElement("div");
-        line.className = "log-line";
-        line.textContent = entry.text;
-        el.appendChild(line);
-      }
+      const log = el("div", "insp-log");
+      log.appendChild(el("span", "panel-title", "Letzte Ereignisse"));
+      for (const entry of node.log) log.appendChild(el("div", "log-line", entry.text));
+      body.appendChild(log);
     }
   }
 
-  function selectNode(id) {
-    selectedId = id;
+  function selectNode(id, options = {}) {
+    selectedId = id || null;
     renderSidebar();
-    renderInspector(latestNodesById[id]);
-    // nodeThreeObject liest selectedId aus dem Closure-Scope — ein erneuter
-    // Aufruf wird durch refresh() erzwungen, sonst würde die Hervorhebung
-    // erst beim nächsten echten Datenupdate (alle ~5s) sichtbar.
-    graph?.refresh();
-    // Kamera sanft zum angeklickten Knoten fliegen lassen — kein Muss,
-    // aber im 3D-Raum (anders als der alten 2D-Fläche) hilft das beim
-    // Wiederfinden eines Knotens nach dem Drehen/Zoomen.
-    const node = graph?.graphData().nodes.find((n) => n.id === id);
-    if (node && typeof node.x === "number") {
-      const distRatio = 1 + 60 / Math.hypot(node.x, node.y, node.z || 0.01);
-      graph.cameraPosition(
-        { x: node.x * distRatio, y: node.y * distRatio, z: (node.z || 0) * distRatio },
-        node,
-        700
-      );
-    }
+    renderInspector(selectedId ? latestNodesById[selectedId] : null);
+    render();
+    if (selectedId && options.reveal) ensureVisible(selectedId);
   }
 
   // ------------------------------------------------------------------
   // Öffentliche API
   // ------------------------------------------------------------------
-  let hasFittedOnce = false;
-
   function handleGraphState(data) {
     latestRawNodes = data.nodes || [];
     latestRawEdges = data.edges || [];
     latestNodesById = {};
     for (const n of latestRawNodes) latestNodesById[n.id] = n;
+    if (data.saved_at && !savePending) {
+      const saved = Date.parse(data.saved_at);
+      if (Number.isFinite(saved) && (!lastSavedAt || saved > lastSavedAt)) lastSavedAt = saved;
+      renderSavedLabel();
+    }
+    const labels = applyNodes(latestRawNodes);
+    renderLanes(labels);
+    render();
     renderSidebar();
     if (selectedId) renderInspector(latestNodesById[selectedId] || null);
-    if (graph) {
-      updateGraph(latestRawNodes, latestRawEdges);
-      // Erster echter Snapshot nach dem Öffnen — analog zum alten
-      // vis-network-Verhalten (siehe show()): einmalig einpassen, sobald
-      // wirklich Nodes da sind, statt auf den zeitbasierten Aufruf in
-      // show() allein zu vertrauen (kann die Daten knapp verpassen, real
-      // beobachtet direkt nach einem Reload/Neustart).
-      if (!hasFittedOnce && latestRawNodes.length > 0) {
-        hasFittedOnce = true;
-        graph.zoomToFit(600, 60);
-      }
+    // Erster echter Snapshot nach dem Öffnen: einmalig einpassen.
+    if (isOpen() && !hasFitted && latestRawNodes.length > 0) {
+      hasFitted = true;
+      fitView();
     }
   }
 
+  // Bestätigung vom Backend auf `save_node_position` (main.py).
+  function handleSaved(data) {
+    savePending = false;
+    saveError = !data.ok;
+    if (data.ok) {
+      const saved = Date.parse(data.saved_at || "");
+      lastSavedAt = Number.isFinite(saved) ? saved : Date.now();
+    }
+    renderSavedLabel();
+  }
+
   function show() {
-    // WICHTIG: erst sichtbar machen, DANN den Graphen erzeugen — ein WebGL-
-    // Canvas braucht beim ersten Aufbau eine echte, von-Null-verschiedene
-    // Containergröße (anders als vis-network, das ein initial verstecktes
-    // 0x0-Element noch tolerierte). Reihenfolge bewusst getauscht gegenüber
-    // der alten 2D-Fassung.
-    document.getElementById("panel").classList.add("builder-active");
-    document.getElementById("builder-view").hidden = false;
-    ensureGraph();
-    resizeGraph();
-    if (latestRawNodes.length > 0) updateGraph(latestRawNodes, latestRawEdges);
-    setTimeout(() => graph?.zoomToFit(600, 60), 650);
+    $("panel").classList.add("builder-active");
+    $("builder-view").hidden = false;
+    // Erst nach dem Sichtbarwerden hat die Canvas eine echte Größe zum Einpassen.
+    requestAnimationFrame(() => {
+      if (latestRawNodes.length > 0) {
+        hasFitted = true;
+        fitView();
+      } else {
+        applyView();
+      }
+    });
+    clearInterval(savedTimer);
+    savedTimer = setInterval(renderSavedLabel, 30000);
   }
 
   function hide() {
-    document.getElementById("panel").classList.remove("builder-active");
-    hasFittedOnce = false; // nächstes Öffnen soll wieder frisch einpassen
+    $("panel").classList.remove("builder-active");
+    hasFitted = false; // nächstes Öffnen passt wieder frisch ein
+    clearInterval(savedTimer);
+    savedTimer = null;
     setTimeout(() => {
-      const el = document.getElementById("builder-view");
-      if (el) el.hidden = true;
-    }, 650); // nach der 600ms CSS-Transition (index.html), kein hartes Abschneiden
+      const viewEl = $("builder-view");
+      if (viewEl) viewEl.hidden = true;
+    }, 650); // nach der 600ms CSS-Transition (index.html)
   }
 
   function isOpen() {
-    return document.getElementById("panel")?.classList.contains("builder-active") ?? false;
+    return $("panel")?.classList.contains("builder-active") ?? false;
   }
 
-  // Das ✕ im Builder ruft absichtlich NICHT direkt hide() auf — app.js
-  // besitzt die komplette Öffnen/Schließen-Orchestrierung (Fenstergröße +
-  // WS-'builder_mode'-Meldung + diese Anzeige), damit alle vier Auslöser
-  // (Link, ✕, Win+B, Sprache/Chat) exakt denselben Pfad nehmen. Siehe
-  // app.js closeBuilderMode(), dort registriert.
-  function onCloseButtonClick(handler) {
-    document.getElementById("builder-close-btn")?.addEventListener("click", handler);
-  }
+  bindCanvas();
+  bindToolbar();
 
-  return { setSender, handleGraphState, show, hide, isOpen, onCloseButtonClick };
+  return { setSender, handleGraphState, handleSaved, show, hide, isOpen };
 })();

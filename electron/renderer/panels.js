@@ -1,0 +1,473 @@
+"use strict";
+
+// Seiten-Panels der linken Leiste (Nutzer-Auftrag 2026-09-23, Aufgabe 1).
+//
+// Jeder Rail-Button mit `data-panel="<id>"` öffnet das gleichnamige Panel in
+// #side-panel; ein zweiter Klick (oder ✕/Escape) schließt es. Der Button des
+// offenen Panels bekommt `.active` (Cyan-Glow #00d4ff) und aria-pressed.
+//
+// Panels registrieren sich über TrinityPanels.register(id, def):
+//   def.title / def.subtitle   Kopfzeile
+//   def.messages               WS-Typen, die das Panel verarbeitet — auch wenn
+//                              es geschlossen ist (z.B. Lernfortschritt)
+//   def.open(ctx)              baut den Inhalt (ctx.body) und fragt Daten an
+//   def.onMessage(data, ctx)   aktualisiert Zustand/Anzeige
+//   def.close(ctx)             optional (Timer aufräumen)
+// Alle WebSocket-Nachrichten im Format { type: "feature_name", ... } (Auftrag).
+//
+// Disziplin wie im Rest des Renderers: Inhalte nur per createElement/
+// textContent, nie innerHTML (siehe electron/test/panels.test.js).
+(() => {
+  const registry = new Map();
+
+  // Kleiner DOM-Baukasten: h("div", {class, text, title, attrs, on}, [kinder])
+  function h(tag, props, children) {
+    const el = document.createElement(tag);
+    const p = props || {};
+    if (p.class) el.className = p.class;
+    if (p.text !== undefined && p.text !== null) el.textContent = String(p.text);
+    if (p.title) el.title = p.title;
+    if (p.type) el.type = p.type;
+    if (p.value !== undefined) el.value = p.value;
+    if (p.attrs) for (const [k, v] of Object.entries(p.attrs)) if (v !== undefined && v !== null) el.setAttribute(k, String(v));
+    if (p.on) for (const [evt, fn] of Object.entries(p.on)) el.addEventListener(evt, fn);
+    for (const child of [].concat(children || [])) {
+      if (child === null || child === undefined || child === false) continue;
+      el.appendChild(typeof child === "string" ? document.createTextNode(child) : child);
+    }
+    return el;
+  }
+
+  function clear(el) {
+    while (el && el.firstChild) el.removeChild(el.firstChild);
+  }
+
+  function badge(text, kind) {
+    return h("span", { class: `sp-badge ${kind || ""}`, text });
+  }
+
+  function section(title, children, extra) {
+    return h("div", { class: "sp-section" }, [h("div", { class: "sp-h" }, [h("span", { text: title }), extra || null]), ...[].concat(children || [])]);
+  }
+
+  function status(el, text, kind) {
+    if (!el) return;
+    el.textContent = text || "";
+    el.className = `sp-status ${kind || ""}`;
+  }
+
+  function switchInput(checked, onChange, label) {
+    const input = h("input", { type: "checkbox", attrs: { "aria-label": label || "" } });
+    input.checked = !!checked;
+    input.addEventListener("change", () => onChange(input.checked, input));
+    return { el: h("label", { class: "sp-switch" }, [input, h("span")]), input };
+  }
+
+  function formatDate(iso) {
+    if (!iso) return "";
+    const d = new Date(iso);
+    if (Number.isNaN(d.getTime())) return String(iso);
+    return d.toLocaleDateString("de-DE") + " " + d.toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit" });
+  }
+
+  function comingSoon(def) {
+    return {
+      title: def.title,
+      subtitle: "Kommt bald",
+      messages: [],
+      open(ctx) {
+        ctx.body.appendChild(
+          section("In Arbeit", [
+            h("div", { class: "sp-soon" }, [
+              h("div", { class: "sp-soon-icon", text: def.icon || "🛠️", attrs: { "aria-hidden": "true" } }),
+              h("div", { text: def.description }),
+              h("ul", { class: "sp-list" }, (def.bullets || []).map((b) => h("li", { text: `• ${b}` }))),
+              def.hint ? h("div", { class: "sp-muted", text: def.hint }) : null,
+            ]),
+          ])
+        );
+      },
+    };
+  }
+
+  // ------------------------------------------------------------------
+  function create(options) {
+    const send = options.send;
+    const api = options.api || null;
+    const panelEl = document.getElementById("side-panel");
+    const titleEl = document.getElementById("side-panel-title");
+    const subtitleEl = document.getElementById("side-panel-subtitle");
+    const bodyEl = document.getElementById("side-panel-body");
+    const closeBtn = document.getElementById("side-panel-close");
+    const buttons = [...document.querySelectorAll(".rail [data-panel]")];
+    let openId = null;
+    let hideTimer = null;
+
+    const ctx = {
+      body: bodyEl,
+      send,
+      api,
+      h,
+      clear,
+      badge,
+      section,
+      status,
+      switchInput,
+      formatDate,
+      isOpen: (id) => openId === id,
+      close: () => closePanel(),
+      openPanel: (id) => openPanel(id),
+      appendToTranscript: options.appendToTranscript || (() => {}),
+      isConnected: options.isConnected || (() => true),
+      setTitle(title, subtitle) {
+        titleEl.textContent = title || "";
+        subtitleEl.textContent = subtitle || "";
+      },
+    };
+
+    function setActive(id) {
+      for (const btn of buttons) {
+        const active = btn.dataset.panel === id;
+        btn.classList.toggle("active", active);
+        btn.setAttribute("aria-pressed", active ? "true" : "false");
+      }
+    }
+
+    function closePanel() {
+      if (!openId) return;
+      const def = registry.get(openId);
+      try {
+        def?.close?.(ctx);
+      } catch (err) {
+        console.error("Panel-Schließen fehlgeschlagen:", err);
+      }
+      openId = null;
+      setActive(null);
+      panelEl.classList.remove("open");
+      clearTimeout(hideTimer);
+      hideTimer = setTimeout(() => {
+        if (!openId) {
+          panelEl.hidden = true;
+          clear(bodyEl);
+        }
+      }, 230);
+    }
+
+    function openPanel(id) {
+      const def = registry.get(id);
+      if (!def) return;
+      if (openId && openId !== id) {
+        try {
+          registry.get(openId)?.close?.(ctx);
+        } catch (err) {
+          console.error(err);
+        }
+      }
+      clearTimeout(hideTimer);
+      openId = id;
+      setActive(id);
+      ctx.setTitle(def.title, def.subtitle);
+      clear(bodyEl);
+      panelEl.hidden = false;
+      // Reflow erzwingen, damit die Einblend-Transition auch beim ersten Öffnen läuft
+      void panelEl.offsetWidth;
+      panelEl.classList.add("open");
+      try {
+        def.open(ctx);
+      } catch (err) {
+        console.error(`Panel "${id}" konnte nicht geöffnet werden:`, err);
+        bodyEl.appendChild(h("div", { class: "sp-status err", text: "Dieses Panel konnte nicht geladen werden." }));
+      }
+    }
+
+    for (const btn of buttons) {
+      btn.addEventListener("click", () => {
+        const id = btn.dataset.panel;
+        if (openId === id) closePanel();
+        else openPanel(id);
+      });
+    }
+    closeBtn?.addEventListener("click", closePanel);
+    document.addEventListener("keydown", (e) => {
+      if (e.key === "Escape" && openId) closePanel();
+    });
+
+    return {
+      openPanel,
+      closePanel,
+      isOpen: (id) => openId === id,
+      // Jede WS-Nachricht läuft hier durch; ein Panel reagiert nur auf seine Typen.
+      handleMessage(data) {
+        let handled = false;
+        for (const [, def] of registry) {
+          if (!def.messages || !def.messages.includes(data.type)) continue;
+          handled = true;
+          try {
+            def.onMessage?.(data, ctx);
+          } catch (err) {
+            console.error(`Panel-Nachricht ${data.type} fehlgeschlagen:`, err);
+          }
+        }
+        return handled;
+      },
+      // Nach (Wieder-)Verbinden: das offene Panel holt frische Daten.
+      onConnected() {
+        for (const [, def] of registry) {
+          try {
+            def.onConnected?.(ctx);
+          } catch (err) {
+            console.error(err);
+          }
+        }
+        if (openId) openPanel(openId);
+      },
+    };
+  }
+
+  // ==================================================================
+  // Identity — identity.md + Fakten aus dem Obsidian-Vault
+  // ==================================================================
+  function registerCorePanels() {
+    let identityRefs = null;
+    register("identity", {
+      title: "Identity",
+      subtitle: "Wer Trinity ist: identity.md und gemerkte Fakten aus dem Vault",
+      messages: ["identity_info"],
+      open(ctx) {
+        const vaultLine = h("div", { class: "sp-mono", text: "…" });
+        const vaultBadge = badge("prüfe", "");
+        const identity = h("div", { class: "sp-pre", text: "Lade identity.md …" });
+        const facts = h("ul", { class: "sp-list" });
+        const factsTitle = h("span", { text: "Fakten" });
+        identityRefs = { vaultLine, vaultBadge, identity, facts, factsTitle };
+        ctx.body.append(
+          section("Vault", [
+            h("div", { class: "sp-row between" }, [vaultLine, vaultBadge]),
+            h("div", { class: "sp-row" }, [
+              h("button", { class: "sp-btn", type: "button", text: "Vault-Ordner öffnen", on: { click: () => ctx.send({ type: "open_vault_folder" }) } }),
+              h("button", { class: "sp-btn", type: "button", text: "Aktualisieren", on: { click: () => ctx.send({ type: "identity_get" }) } }),
+            ]),
+          ]),
+          section("identity.md", [identity]),
+          h("div", { class: "sp-section" }, [h("div", { class: "sp-h" }, [factsTitle]), facts])
+        );
+        ctx.send({ type: "identity_get" });
+      },
+      onMessage(data, ctx) {
+        if (!ctx.isOpen("identity") || !identityRefs) return;
+        const r = identityRefs;
+        r.vaultLine.textContent = data.vault_path || "kein Vault konfiguriert (memory.vault_path)";
+        r.vaultBadge.textContent = data.vault_ok ? "verbunden" : "nicht gefunden";
+        r.vaultBadge.className = `sp-badge ${data.vault_ok ? "on" : "err"}`;
+        r.identity.textContent = data.identity || "identity.md ist leer oder fehlt.";
+        r.factsTitle.textContent = `Fakten (${data.facts_count || 0}) — ${data.facts_file || ""}`;
+        clear(r.facts);
+        const facts = Array.isArray(data.facts) ? data.facts : [];
+        if (!facts.length) r.facts.appendChild(h("li", { class: "sp-empty", text: "Noch keine Fakten gemerkt." }));
+        for (const fact of facts.slice().reverse()) r.facts.appendChild(h("li", { text: `• ${fact}` }));
+      },
+    });
+
+    // ================================================================
+    // Settings — whitelisted Schalter aus settings.json (WS settings_*)
+    // ================================================================
+    const SETTING_LABELS = {
+      "voice_loop.enabled": ["Dauer-Gesprächsmodus", "Trinity hört dauerhaft zu (Voice Loop)."],
+      "wake_word.enabled": ["Wake-Word „Hey Jarvis“", "Gesprochener Einstieg zusätzlich zu Win+J."],
+      "proactive.enabled": ["Proaktive Meldungen", "Trinity meldet sich von selbst (Budget, Vorschläge, …)."],
+      "response.two_stage_enabled": ["Zweistufige Antworten", "Erst ein Satz sofort, dann die volle Antwort."],
+      "llm.streaming_enabled": ["Token-Streaming", "Antworten erscheinen Wort für Wort."],
+      "tts.engine": ["Stimme (TTS)", "pyttsx3 = schnell · XTTS = natürlicher, auf CPU langsam."],
+      "vision.enabled": ["Bild-Analyse", "Bildschirm und Bilder per LLaVA auswerten."],
+      "image_gen.enabled": ["Bild-Generierung", "Lokale Bilderzeugung."],
+      "web_research.enabled": ["Web-Recherche (Browser)", "Headless-Browser-Recherche im Web."],
+      "learn.enabled": ["Lernmodus", "Skills mit Zeitvorgabe lernen (Skills-Panel)."],
+      "trinity_connect.enabled": ["Trinity Connect", "Geräte-Schnittstelle auf Port 8766."],
+      "ui.show_model_label": ["Modell unter Antworten", "z.B. „qwen2.5:14b · lokal“."],
+      "ui.show_token_count": ["Token-Zahl unter Antworten", "Länge der Antwort in Tokens."],
+    };
+    let settingsRefs = null;
+    register("settings", {
+      title: "Settings",
+      subtitle: "Features einzeln an- und abschalten (config/settings.json)",
+      messages: ["settings_info", "settings_saved"],
+      open(ctx) {
+        const list = h("div", { class: "sp-list" }, [h("div", { class: "sp-empty", text: "Lade Einstellungen …" })]);
+        const statusLine = h("div", { class: "sp-status" });
+        settingsRefs = { list, statusLine };
+        const setupBtn = h("button", {
+          class: "sp-btn", type: "button", text: "Einrichtungsassistent öffnen",
+          on: { click: () => ctx.api?.openSetup?.("all") },
+        });
+        const restartBtn = h("button", {
+          class: "sp-btn danger", type: "button", text: "Backend neu starten",
+          on: {
+            click: async () => {
+              if (!ctx.api?.restartBackend) return status(statusLine, "Neustart ist hier nicht verfügbar.", "err");
+              if (!window.confirm("Backend jetzt neu starten? Laufende Antworten brechen ab.")) return;
+              status(statusLine, "Starte Backend neu …");
+              const result = await ctx.api.restartBackend().catch(() => null);
+              status(statusLine, result && result.ok ? "Backend wird neu gestartet." : "Neustart fehlgeschlagen.", result && result.ok ? "ok" : "err");
+            },
+          },
+        });
+        ctx.body.append(
+          section("Features", [list, statusLine]),
+          section("System", [h("div", { class: "sp-row" }, [setupBtn, restartBtn]),
+            h("div", { class: "sp-muted", text: "API-Keys der Cloud-Provider stehen im Models-Panel." })])
+        );
+        ctx.send({ type: "settings_get" });
+      },
+      onMessage(data, ctx) {
+        if (!ctx.isOpen("settings") || !settingsRefs) return;
+        if (data.type === "settings_saved") {
+          status(settingsRefs.statusLine, data.message || (data.ok ? "Gespeichert." : "Fehler."), data.ok ? "ok" : "err");
+          if (!data.ok) ctx.send({ type: "settings_get" });
+          return;
+        }
+        clear(settingsRefs.list);
+        for (const item of data.settings || []) {
+          const [label, desc] = SETTING_LABELS[item.key] || [item.key, ""];
+          let control;
+          if (Array.isArray(item.options)) {
+            control = h("select", { class: "sp-select", attrs: { "aria-label": label } },
+              item.options.map((opt) => h("option", { value: opt, text: opt })));
+            control.value = item.value;
+            control.addEventListener("change", () => ctx.send({ type: "settings_update", key: item.key, value: control.value }));
+          } else {
+            control = switchInput(item.value, (checked) => ctx.send({ type: "settings_update", key: item.key, value: checked }), label).el;
+          }
+          settingsRefs.list.appendChild(
+            h("div", { class: "sp-row between" }, [
+              h("div", { class: "sp-grow" }, [
+                h("div", { text: label }),
+                h("div", { class: "sp-muted sp-small" }, [desc, item.live ? "" : " · wirkt nach Neustart"]),
+              ]),
+              control,
+            ])
+          );
+        }
+      },
+    });
+
+    // ================================================================
+    // Memory — Vault-Übersicht + Codebase-RAG
+    // ================================================================
+    let memoryRefs = null;
+    register("memory", {
+      title: "Memory",
+      subtitle: "Obsidian-Vault, Sitzung und Codebase-Wissen",
+      messages: ["memory_info"],
+      open(ctx) {
+        const vault = h("div", { class: "sp-mono", text: "…" });
+        const vaultBadge = badge("prüfe", "");
+        const folders = h("ul", { class: "sp-list" });
+        const recent = h("ul", { class: "sp-list" });
+        const stats = h("div", { class: "sp-list" });
+        memoryRefs = { vault, vaultBadge, folders, recent, stats };
+        ctx.body.append(
+          section("Vault", [
+            h("div", { class: "sp-row between" }, [vault, vaultBadge]),
+            h("div", { class: "sp-row" }, [
+              h("button", { class: "sp-btn", type: "button", text: "Im Explorer öffnen", on: { click: () => ctx.send({ type: "open_vault_folder" }) } }),
+              h("button", { class: "sp-btn", type: "button", text: "Aktualisieren", on: { click: () => ctx.send({ type: "memory_get" }) } }),
+            ]),
+          ]),
+          section("Wissen", [stats]),
+          section("Ordner", [folders]),
+          section("Zuletzt geändert", [recent])
+        );
+        ctx.send({ type: "memory_get" });
+      },
+      onMessage(data, ctx) {
+        if (!ctx.isOpen("memory") || !memoryRefs) return;
+        const r = memoryRefs;
+        r.vault.textContent = data.vault_path || "kein Vault konfiguriert";
+        r.vaultBadge.textContent = data.vault_ok ? "verbunden" : "nicht gefunden";
+        r.vaultBadge.className = `sp-badge ${data.vault_ok ? "on" : "err"}`;
+        clear(r.stats);
+        const rag = data.rag || {};
+        const learning = data.learning || {};
+        const rows = [
+          ["Heutige Sitzung", `${data.session_messages || 0} Nachrichten`],
+          ["Gelernte Skills", `${data.skills_count || 0}`],
+          ["Codebase-RAG", rag.indexed ? `${rag.files || 0} Dateien · ${rag.chunks || 0} Abschnitte` : "noch nicht indexiert"],
+          ["Lernzyklus", learning.last_run ? `${learning.new_examples || 0} neue Beispiele · ${formatDate(learning.last_run)}` : "noch nicht gelaufen"],
+        ];
+        for (const [k, v] of rows) r.stats.appendChild(h("div", { class: "sp-row between" }, [h("span", { class: "sp-muted", text: k }), h("span", { text: v })]));
+        clear(r.folders);
+        for (const f of data.folders || []) r.folders.appendChild(h("li", { class: "sp-row between" }, [h("span", { text: f.name }), h("span", { class: "sp-muted", text: `${f.notes} Notizen` })]));
+        if (!(data.folders || []).length) r.folders.appendChild(h("li", { class: "sp-empty", text: "Keine Notizen gefunden." }));
+        clear(r.recent);
+        for (const n of data.recent_notes || []) r.recent.appendChild(h("li", { class: "sp-row between" }, [h("span", { class: "sp-mono sp-grow", text: n.path }), h("span", { class: "sp-muted", text: n.time })]));
+        if (!(data.recent_notes || []).length) r.recent.appendChild(h("li", { class: "sp-empty", text: "—" }));
+      },
+    });
+
+    // ================================================================
+    // Meldungen — aktive Systemmeldungen + Verlauf
+    // ================================================================
+    let noticesRefs = null;
+    register("notices", {
+      title: "Meldungen",
+      subtitle: "Aktive Systemmeldungen und die letzten Hinweise",
+      messages: ["notices_list", "system_notice", "system_notice_clear"],
+      open(ctx) {
+        const active = h("ul", { class: "sp-list" });
+        const recent = h("ul", { class: "sp-list" });
+        noticesRefs = { active, recent };
+        ctx.body.append(
+          section("Aktiv", [active], h("button", { class: "sp-btn", type: "button", text: "Aktualisieren", on: { click: () => ctx.send({ type: "notices_get" }) } })),
+          section("Verlauf", [recent])
+        );
+        ctx.send({ type: "notices_get" });
+      },
+      onMessage(data, ctx) {
+        if (!ctx.isOpen("notices") || !noticesRefs) return;
+        if (data.type !== "notices_list") {
+          ctx.send({ type: "notices_get" }); // neue/aufgehobene Meldung -> Liste neu holen
+          return;
+        }
+        const levelKind = { warning: "warn", error: "err", ok: "on", info: "cyan" };
+        const fill = (list, items, empty) => {
+          clear(list);
+          if (!items.length) list.appendChild(h("li", { class: "sp-empty", text: empty }));
+          for (const n of items) {
+            list.appendChild(h("li", { class: "sp-card" }, [
+              h("div", { class: "sp-row between" }, [badge(n.level || "info", levelKind[n.level] || ""), h("span", { class: "sp-muted sp-small", text: formatDate(n.timestamp) })]),
+              h("div", { text: n.text || "" }),
+            ]));
+          }
+        };
+        fill(noticesRefs.active, data.active || [], "Alles in Ordnung — keine aktiven Meldungen.");
+        fill(noticesRefs.recent, data.recent || [], "Noch keine Meldungen in dieser Sitzung.");
+      },
+    });
+
+    // ================================================================
+    // Privacy — Feature existiert noch nicht: "Kommt bald"
+    // ================================================================
+    register("privacy", comingSoon({
+      title: "Privacy",
+      icon: "🔒",
+      description: "Die Datenschutz-Zentrale kommt bald. Hier wirst du auf einen Blick sehen und steuern können, was Trinity speichert und was den Rechner verlässt:",
+      bullets: [
+        "Übersicht: was lokal bleibt (Vault, Logs, Modelle) und was an externe Dienste geht (Telegram, Cloud-Provider, Web-Recherche)",
+        "Offline-Schalter: alle Cloud-Provider und Web-Zugriffe mit einem Klick sperren",
+        "Verläufe, Logs und Vault-Bereiche gezielt löschen",
+        "Trinity-Connect-Geräte und Dashboard-Zugriffe prüfen",
+      ],
+      hint: "Bis dahin: einzelne Features im Settings-Panel abschalten, Keys im Models-Panel entfernen.",
+    }));
+  }
+
+  function register(id, def) {
+    registry.set(id, def);
+  }
+
+  // Alles, was panel-*.js über `P.<name>` nutzt, muss hier stehen (geprüft in
+  // electron/test/panels.test.js — real gefunden: fehlte `section`, brachen
+  // Skills/Models/Connections beim Öffnen mit "P.section is not a function").
+  window.TrinityPanels = { register, create, h, clear, comingSoon, section, badge, status, switchInput, formatDate };
+  registerCorePanels();
+})();

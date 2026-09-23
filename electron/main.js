@@ -1,7 +1,8 @@
-const { app, BrowserWindow, Tray, Menu, globalShortcut, nativeImage, ipcMain } = require("electron");
+const { app, BrowserWindow, Tray, Menu, globalShortcut, nativeImage, ipcMain, clipboard } = require("electron");
 const path = require("path");
 
 const settingsIO = require("./settings-io");
+const { buildProviderPatch } = require("./provider-settings");
 const setupWindow = require("./setup-window");
 const { wizardNeeded } = require("./setup-logic");
 
@@ -9,14 +10,22 @@ let mainWindow = null;
 let tray = null;
 
 // Zieldatei Block 8.1.1: kein zweites BrowserWindow mehr für den Builder —
-// derselbe Fenster-Rahmen wechselt nur die Größe (Chat ist kompakt, der
-// Node-Graph braucht mehr Platz), siehe resize-for-builder/-chat weiter
-// unten. Windows animiert setSize() nicht nativ (das dritte Argument ist
-// laut Electron-Doku nur auf macOS wirksam) — der "kollabiert/entfaltet
-// sich"-Effekt (8.1.3) kommt stattdessen aus der CSS-Transition in
-// index.html/builder-view.js, die Fenstergröße selbst springt hier.
-const CHAT_SIZE = { width: 420, height: 620 };
-const BUILDER_SIZE = { width: 1200, height: 760 };
+// derselbe Fenster-Rahmen wechselt nur die Größe. Windows animiert setSize()
+// nicht nativ (das dritte Argument ist laut Electron-Doku nur auf macOS
+// wirksam) — der "kollabiert/entfaltet sich"-Effekt (8.1.3) kommt
+// stattdessen aus der CSS-Transition in index.html/builder-view.js, die
+// Fenstergröße selbst springt hier.
+//
+// Dashboard-Redesign (2026-09-22, Nutzerentscheidung): Core ist jetzt die
+// neue Standardgröße — der alte kompakte 420×620-Chat-Modus (aus CLAUDE.md
+// "immer präsent, nie im Weg") ist mit dem Sternensystem-Layout nicht mehr
+// vereinbar. CHAT_SIZE und BUILDER_SIZE sind deshalb bewusst identisch:
+// beide Modi teilen sich jetzt dasselbe große Fenster, resize-for-builder/
+// -chat bleiben als IPC-Round-Trip bestehen (Builder-Öffnen/Schließen löst
+// weiterhin denselben Pfad aus), springen aber effektiv nicht mehr in der
+// Größe.
+const CHAT_SIZE = { width: 1440, height: 900 };
+const BUILDER_SIZE = { width: 1440, height: 900 };
 
 // Beta-Vorbereitung 1.2: Lesen (und für den Setup-Wizard Schreiben) von
 // settings.json steckt in settings-io.js — gleiches Verhalten wie zuvor
@@ -205,6 +214,30 @@ function registerHudIpc() {
   ipcMain.on("open-setup", (event, mode) => {
     if (!isFromMainWindow(event)) return;
     setupWindow.open({ mode });
+  });
+
+  // 2026-09-23 (Aufgabe 2): Models-Panel speichert Cloud-Provider-Keys/
+  // routing_mode. provider-settings.js lässt NUR api_providers.<name>.
+  // {api_key,enabled,default_model} und routing_mode durch; settings-io.js
+  // schreibt atomar (mit .bak) und nie über eine beschädigte settings.json.
+  ipcMain.handle("save-provider-settings", (event, input) => {
+    if (!isFromMainWindow(event)) return { ok: false, error: "Nicht erlaubt." };
+    const built = buildProviderPatch(input);
+    if (!built.ok) return built;
+    try {
+      settingsIO.updateSettings(built.patch);
+      return { ok: true };
+    } catch (err) {
+      return { ok: false, error: err instanceof settingsIO.SettingsError ? err.message : "settings.json konnte nicht geschrieben werden." };
+    }
+  });
+
+  // Connections-Panel: URL/Master-Token kopieren (navigator.clipboard ist in
+  // file://-Fenstern nicht zuverlässig). Nur Text, nur aus dem Hauptfenster.
+  ipcMain.handle("copy-to-clipboard", (event, text) => {
+    if (!isFromMainWindow(event) || typeof text !== "string" || text.length > 10000) return false;
+    clipboard.writeText(text);
+    return true;
   });
 }
 

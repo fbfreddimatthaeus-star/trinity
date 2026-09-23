@@ -1,0 +1,461 @@
+"""
+CloudLLMService — Cloud-LLM-Provider neben Ollama (Nutzer-Auftrag 2026-09-23,
+Aufgabe 2 "API-Keys für alle populären Cloud-Provider konfigurierbar").
+
+Provider (Konfiguration: `api_providers.<name>` in settings.json, Regel 5 —
+Keys NUR von dort, nie hartkodiert):
+
+    openai / groq / together_ai / cohere  -> openai-SDK (Groq/Together/Cohere/
+    / gemini                                 Gemini über ihre OpenAI-kompatiblen
+                                             Endpunkte, base_url-Override)
+    perplexity                            -> openai-SDK, base_url https://api.perplexity.ai
+    mistral                               -> mistralai-SDK
+    anthropic                             -> LLMService (Regel 1: Claude wird
+                                             AUSSCHLIESSLICH über LLMService
+                                             aufgerufen — hier nur eine eigene
+                                             LLMService-Instanz mit dem Provider-Key)
+
+Aufrufer: ModelRouter (routing_mode local_first/cloud_first/hybrid, siehe
+model_router.py), der Test-Knopf im Models-Panel (TrinityCore, WS
+`provider_test`). Agenten rufen diesen Service nie direkt auf — sie gehen wie
+bisher über ModelRouter.ask() (Regel 1 sinngemäß).
+
+Fehler (fehlender Key, deaktiviert, SDK fehlt, 401, Rate-Limit, Timeout, ...)
+kommen als CloudProviderError mit `kind` und einer Meldung, die sagt, was zu
+tun ist. Der ModelRouter fängt sie ab und macht mit der nächsten Stufe weiter
+(Regel 4). Jeder Aufruf (Erfolg oder Fehler) landet als `cloud_call`-Eintrag
+in logs/interactions.json (Regel 3), Token-Zahlen zusätzlich in
+logs/tokens.json. Bekannte Grenze: BudgetGuard kennt nur Claude-Preise — die
+anderen Provider werden mit Kosten 0 protokolliert (Preise je Modell sind
+nicht hinterlegt), ihre Tokens sind aber vollständig sichtbar.
+"""
+from __future__ import annotations
+
+import asyncio
+import logging
+import threading
+import time
+from typing import Any
+
+from backend.services import self_optimize, token_log
+from backend.services.config import get as cfg_get
+from backend.services.llm_service import FALLBACK_TEXT, LLMService, is_placeholder_key
+
+logger = logging.getLogger("trinity.cloud_llm_service")
+
+# Standardmodelle hier sind nur der Rückfall, falls api_providers.<name>.default_model
+# leer ist — settings.json gewinnt immer.
+PROVIDERS: dict[str, dict[str, Any]] = {
+    "openai": {"label": "OpenAI", "sdk": "openai", "base_url": None, "default_model": "gpt-4o"},
+    "groq": {
+        "label": "Groq", "sdk": "openai", "base_url": "https://api.groq.com/openai/v1",
+        "default_model": "llama-3.3-70b-versatile",
+    },
+    "mistral": {"label": "Mistral", "sdk": "mistral", "base_url": None, "default_model": "mistral-large-latest"},
+    "perplexity": {
+        "label": "Perplexity", "sdk": "openai", "base_url": "https://api.perplexity.ai", "default_model": "sonar-pro",
+    },
+    "anthropic": {"label": "Anthropic", "sdk": "anthropic", "base_url": None, "default_model": "claude-sonnet-4-6"},
+    "cohere": {
+        # Cohere bietet einen OpenAI-kompatiblen Endpunkt — kein eigenes SDK nötig.
+        "label": "Cohere", "sdk": "openai", "base_url": "https://api.cohere.ai/compatibility/v1",
+        "default_model": "command-r-plus",
+    },
+    "together_ai": {
+        "label": "Together AI", "sdk": "openai", "base_url": "https://api.together.xyz/v1",
+        "default_model": "meta-llama/Meta-Llama-3.1-70B-Instruct-Turbo",
+    },
+    "gemini": {
+        # Google Gemini über seinen OpenAI-kompatiblen Endpunkt (Nutzer-Auftrag
+        # 2026-09-23) — kein zusätzliches google-SDK nötig. Achtung: ein
+        # ungültiger Key kommt dort als HTTP 400, nicht 401 (siehe _classify_sdk_error).
+        "label": "Google Gemini", "sdk": "openai", "base_url": "https://generativelanguage.googleapis.com/v1beta/openai/",
+        "default_model": "gemini-2.5-flash",
+    },
+}
+
+# Reihenfolge, in der der Router aktivierte Provider versucht, wenn für einen
+# task_type kein eigener Provider festgelegt ist (überschreibbar über
+# cloud_routing.priority). Schnelle/günstige Anbieter zuerst.
+DEFAULT_PRIORITY = ["groq", "openai", "gemini", "mistral", "together_ai", "perplexity", "cohere", "anthropic"]
+
+# Manche Anbieter (real geprüft: Gemini) melden einen falschen Key als HTTP 400
+# statt 401 — erkannt am Meldungstext, sonst hieße es fälschlich "Modellname?".
+_AUTH_HINTS = ("api key not valid", "valid api key", "api_key_invalid", "invalid api key", "incorrect api key")
+
+DEFAULT_TIMEOUT_SECONDS = 30.0
+TEST_PROMPT = "Antworte nur mit dem Wort: OK"
+
+_PIP_HINT = {"openai": "pip install openai", "mistral": "pip install mistralai"}
+
+
+class CloudProviderError(Exception):
+    """`kind`: unknown_provider | no_key | disabled | sdk_missing | auth |
+    rate_limit | connection | timeout | bad_request | empty | error"""
+
+    def __init__(self, message: str, kind: str = "error", provider: str = ""):
+        super().__init__(message)
+        self.kind = kind
+        self.provider = provider
+
+
+def _key_hint(key: str) -> str:
+    """"…a1b2" — genug, um zwei Keys auseinanderzuhalten, nie der Key selbst."""
+    key = (key or "").strip()
+    return f"…{key[-4:]}" if len(key) >= 12 else ""
+
+
+def _classify_sdk_error(exc: Exception) -> str:
+    """OpenAI- und Mistral-SDK-Fehler -> kind, ohne die SDK-Typen zu importieren
+    (beide Pakete sind optional, Regel 10)."""
+    name = type(exc).__name__
+    status = getattr(exc, "status_code", None)
+    if status is None:
+        status = getattr(getattr(exc, "response", None), "status_code", None)
+    if name in ("AuthenticationError", "PermissionDeniedError") or status in (401, 403):
+        return "auth"
+    if any(hint in str(exc).lower() for hint in _AUTH_HINTS):
+        return "auth"
+    if name == "RateLimitError" or status == 429:
+        return "rate_limit"
+    if name in ("APITimeoutError", "TimeoutException", "ReadTimeout") or "timeout" in name.lower():
+        return "timeout"
+    if name in ("APIConnectionError", "ConnectError", "ConnectionError"):
+        return "connection"
+    if name in ("BadRequestError", "NotFoundError", "UnprocessableEntityError") or status in (400, 404, 422):
+        return "bad_request"
+    return "error"
+
+
+def _error_message(provider: str, kind: str, detail: str = "") -> str:
+    label = PROVIDERS.get(provider, {}).get("label", provider)
+    messages = {
+        "auth": f"{label} hat den API-Key abgelehnt — bitte im Models-Panel prüfen.",
+        "rate_limit": f"{label}: Anfragelimit erreicht — kurz warten oder anderen Provider nutzen.",
+        "timeout": f"{label} hat nicht rechtzeitig geantwortet.",
+        "connection": f"{label} ist nicht erreichbar (Internetverbindung?).",
+        "bad_request": f"{label} hat die Anfrage abgelehnt — stimmt der Modellname?",
+        "empty": f"{label} hat eine leere Antwort geliefert.",
+    }
+    text = messages.get(kind, f"{label}-Aufruf fehlgeschlagen.")
+    return f"{text} ({detail})" if detail and kind in ("bad_request", "error") else text
+
+
+def _message_text(content: Any) -> str:
+    """OpenAI liefert einen String; Mistral (v2) teils eine Liste von Chunks."""
+    if isinstance(content, str):
+        return content
+    if isinstance(content, list):
+        parts = []
+        for chunk in content:
+            text = getattr(chunk, "text", None)
+            if text is None and isinstance(chunk, dict):
+                text = chunk.get("text")
+            if isinstance(text, str):
+                parts.append(text)
+        return "".join(parts)
+    return ""
+
+
+class CloudLLMService:
+    def __init__(self, settings: dict, budget_guard=None):
+        self.budget_guard = budget_guard
+        self._lock = threading.Lock()
+        self._tls = threading.local()
+        self._clients: dict[tuple, Any] = {}
+        self._claude_clients: dict[tuple, LLMService] = {}
+        self.reload(settings)
+
+    # ------------------------------------------------------------------
+    # Konfiguration
+    # ------------------------------------------------------------------
+    def reload(self, settings: dict) -> None:
+        """Nach dem Speichern im Models-Panel (settings.json schreibt Electron
+        per IPC) ruft TrinityCore das mit den frisch gelesenen Settings auf —
+        neue Keys gelten ohne Backend-Neustart."""
+        with self._lock:
+            self._settings = settings
+            configured = cfg_get(settings, "api_providers", {}) or {}
+            self._config = configured if isinstance(configured, dict) else {}
+            self.timeout = float(cfg_get(settings, "cloud_routing.timeout_seconds", DEFAULT_TIMEOUT_SECONDS) or DEFAULT_TIMEOUT_SECONDS)
+            priority = cfg_get(settings, "cloud_routing.priority", None)
+            if not isinstance(priority, list) or not priority:
+                priority = DEFAULT_PRIORITY
+            known = [p for p in priority if p in PROVIDERS]
+            self.priority = known + [p for p in DEFAULT_PRIORITY if p not in known]
+            self._clients.clear()
+            self._claude_clients.clear()
+
+    def provider_config(self, provider: str) -> dict[str, Any]:
+        if provider not in PROVIDERS:
+            raise CloudProviderError(
+                f"Unbekannter Provider '{provider}'. Bekannt sind: {', '.join(PROVIDERS)}.",
+                kind="unknown_provider", provider=provider,
+            )
+        raw = self._config.get(provider)
+        raw = raw if isinstance(raw, dict) else {}
+        default_model = str(raw.get("default_model") or "").strip() or PROVIDERS[provider]["default_model"]
+        return {
+            "api_key": str(raw.get("api_key") or "").strip(),
+            "enabled": bool(raw.get("enabled", False)),
+            "default_model": default_model,
+        }
+
+    def _resolve_key(self, provider: str, config: dict) -> str:
+        key = config["api_key"]
+        if provider == "anthropic" and is_placeholder_key(key):
+            # Gleicher Key wie der klassische Claude-Pfad, falls nur dort eingetragen.
+            legacy = str(cfg_get(self._settings, "anthropic.api_key", "") or "")
+            return "" if is_placeholder_key(legacy) else legacy.strip()
+        return key
+
+    @staticmethod
+    def sdk_available(provider: str) -> bool:
+        sdk = PROVIDERS.get(provider, {}).get("sdk")
+        try:
+            if sdk == "openai":
+                import openai  # noqa: F401
+            elif sdk == "mistral":
+                _mistral_class()
+            elif sdk == "anthropic":
+                import anthropic  # noqa: F401
+            else:
+                return False
+            return True
+        except ImportError:
+            return False
+
+    def is_usable(self, provider: str) -> bool:
+        """Aktiviert UND Key hinterlegt UND SDK installiert — nur dann nimmt der
+        Router den Provider in seine Kette auf."""
+        try:
+            config = self.provider_config(provider)
+        except CloudProviderError:
+            return False
+        return config["enabled"] and bool(self._resolve_key(provider, config)) and self.sdk_available(provider)
+
+    def usable_providers(self) -> list[str]:
+        return [p for p in self.priority if self.is_usable(p)]
+
+    def status(self) -> list[dict[str, Any]]:
+        """Für das Models-Panel — enthält NIE einen Key, nur ob einer gesetzt ist."""
+        rows = []
+        for name in PROVIDERS:
+            config = self.provider_config(name)
+            own_key = config["api_key"]
+            key = self._resolve_key(name, config)
+            rows.append({
+                "name": name,
+                "label": PROVIDERS[name]["label"],
+                "enabled": config["enabled"],
+                "key_set": bool(key),
+                "key_hint": _key_hint(own_key),
+                "key_from_legacy": bool(key) and not own_key,
+                "default_model": config["default_model"],
+                "sdk_available": self.sdk_available(name),
+                "usable": config["enabled"] and bool(key) and self.sdk_available(name),
+            })
+        return rows
+
+    # ------------------------------------------------------------------
+    # Aufrufe
+    # ------------------------------------------------------------------
+    def last_usage(self) -> dict | None:
+        """{"input", "output", "provider", "model"} des letzten erfolgreichen
+        Aufrufs IM AUFRUFENDEN THREAD (wie LLMService.last_usage())."""
+        usage = getattr(self._tls, "usage", None)
+        return dict(usage) if usage else None
+
+    async def call(
+        self,
+        provider: str,
+        model: str | None,
+        messages: list[dict],
+        system_prompt: str | None = None,
+        max_tokens: int = 1024,
+        timeout: float | None = None,
+        task_type: str = "chat",
+    ) -> dict[str, Any]:
+        """Async-Schnittstelle (Auftrag). Die SDK-Aufrufe selbst sind blockierend
+        und laufen deshalb in einem Worker-Thread — der Event-Loop (Voice Loop,
+        WebSocket) stockt nie."""
+        return await asyncio.to_thread(
+            self.call_sync, provider, model, messages, system_prompt, max_tokens, timeout, task_type,
+        )
+
+    def call_sync(
+        self,
+        provider: str,
+        model: str | None,
+        messages: list[dict],
+        system_prompt: str | None = None,
+        max_tokens: int = 1024,
+        timeout: float | None = None,
+        task_type: str = "chat",
+    ) -> dict[str, Any]:
+        """Gibt {"text", "provider", "model", "usage", "latency_ms"} zurück oder
+        wirft CloudProviderError. Prüft `enabled` bewusst NICHT — der Test-Knopf
+        soll einen Key auch vor dem Aktivieren prüfen können; der Router nimmt
+        ohnehin nur is_usable()-Provider."""
+        self._tls.usage = None
+        started = time.monotonic()
+        config = self.provider_config(provider)
+        model_name = (model or "").strip() or config["default_model"]
+        effective_timeout = float(timeout) if timeout else self.timeout
+        try:
+            key = self._resolve_key(provider, config)
+            if not key:
+                raise CloudProviderError(
+                    f"Kein API-Key für {PROVIDERS[provider]['label']} hinterlegt — im Models-Panel (linke Leiste) "
+                    f"eintragen oder in config/settings.json unter api_providers.{provider}.api_key.",
+                    kind="no_key", provider=provider,
+                )
+            if not self.sdk_available(provider):
+                sdk = PROVIDERS[provider]["sdk"]
+                raise CloudProviderError(
+                    f"Python-Paket für {PROVIDERS[provider]['label']} fehlt — im venv installieren: "
+                    f"{_PIP_HINT.get(sdk, 'pip install ' + sdk)}",
+                    kind="sdk_missing", provider=provider,
+                )
+            sdk = PROVIDERS[provider]["sdk"]
+            if sdk == "anthropic":
+                text, usage = self._call_claude(key, model_name, messages, system_prompt, max_tokens, task_type)
+            elif sdk == "mistral":
+                text, usage = self._call_mistral(key, model_name, messages, system_prompt, max_tokens, effective_timeout)
+            else:
+                text, usage = self._call_openai_compatible(
+                    provider, key, model_name, messages, system_prompt, max_tokens, effective_timeout,
+                )
+            text = (text or "").strip()
+            if not text:
+                raise CloudProviderError(_error_message(provider, "empty"), kind="empty", provider=provider)
+        except CloudProviderError as exc:
+            self._log_call(provider, model_name, task_type, started, ok=False, error_kind=exc.kind)
+            raise
+        except Exception as exc:  # noqa: BLE001 — jeder SDK-Fehler wird zu einer verständlichen Meldung
+            kind = _classify_sdk_error(exc)
+            logger.warning("Cloud-Provider %s (%s) fehlgeschlagen: %s", provider, model_name, exc)
+            self._log_call(provider, model_name, task_type, started, ok=False, error_kind=kind)
+            raise CloudProviderError(_error_message(provider, kind, str(exc)[:160]), kind=kind, provider=provider) from exc
+
+        latency_ms = int((time.monotonic() - started) * 1000)
+        self._tls.usage = {"input": usage[0], "output": usage[1], "provider": provider, "model": model_name}
+        if provider != "anthropic":  # LLMService protokolliert Claude-Tokens (inkl. Kosten) selbst
+            token_log.log_usage(
+                model=model_name, input_tokens=usage[0], output_tokens=usage[1],
+                task_type=task_type, source=f"cloud-{provider}",
+            )
+        self._log_call(provider, model_name, task_type, started, ok=True, tokens_in=usage[0], tokens_out=usage[1])
+        return {
+            "text": text, "provider": provider, "model": model_name,
+            "usage": {"input": usage[0], "output": usage[1]}, "latency_ms": latency_ms,
+        }
+
+    def test(self, provider: str) -> dict[str, Any]:
+        """Kurzer Test-Call für den Test-Knopf im Models-Panel. Nie eine Exception."""
+        try:
+            result = self.call_sync(
+                provider, None, [{"role": "user", "content": TEST_PROMPT}],
+                max_tokens=16, timeout=min(self.timeout, 20.0), task_type="provider_test",
+            )
+        except CloudProviderError as exc:
+            return {"provider": provider, "ok": False, "kind": exc.kind, "message": str(exc)}
+        reply = result["text"][:80]
+        return {
+            "provider": provider, "ok": True, "model": result["model"], "latency_ms": result["latency_ms"],
+            "reply": reply, "message": f"Antwort in {result['latency_ms']} ms von {result['model']}: {reply}",
+        }
+
+    # ------------------------------------------------------------------
+    def _chat_messages(self, messages: list[dict], system_prompt: str | None) -> list[dict]:
+        out = [{"role": "system", "content": system_prompt}] if system_prompt else []
+        for msg in messages:
+            if isinstance(msg, dict) and isinstance(msg.get("content"), str):
+                out.append({"role": msg.get("role", "user"), "content": msg["content"]})
+        return out
+
+    def _call_openai_compatible(self, provider, key, model, messages, system_prompt, max_tokens, timeout):
+        from openai import OpenAI
+
+        base_url = PROVIDERS[provider]["base_url"]
+        cache_key = (provider, key, base_url)
+        client = self._clients.get(cache_key)
+        if client is None:
+            kwargs = {"api_key": key, "max_retries": 0}
+            if base_url:
+                kwargs["base_url"] = base_url
+            client = OpenAI(**kwargs)
+            self._clients[cache_key] = client
+        response = client.with_options(timeout=timeout).chat.completions.create(
+            model=model, messages=self._chat_messages(messages, system_prompt), max_tokens=max_tokens,
+        )
+        text = _message_text(response.choices[0].message.content) if response.choices else ""
+        usage = getattr(response, "usage", None)
+        return text, (
+            token_log.as_count(getattr(usage, "prompt_tokens", 0)),
+            token_log.as_count(getattr(usage, "completion_tokens", 0)),
+        )
+
+    def _call_mistral(self, key, model, messages, system_prompt, max_tokens, timeout):
+        mistral_cls = _mistral_class()
+        cache_key = ("mistral", key)
+        client = self._clients.get(cache_key)
+        if client is None:
+            client = mistral_cls(api_key=key)
+            self._clients[cache_key] = client
+        response = client.chat.complete(
+            model=model, messages=self._chat_messages(messages, system_prompt), max_tokens=max_tokens,
+            timeout_ms=int(timeout * 1000),
+        )
+        choices = getattr(response, "choices", None) or []
+        text = _message_text(choices[0].message.content) if choices else ""
+        usage = getattr(response, "usage", None)
+        return text, (
+            token_log.as_count(getattr(usage, "prompt_tokens", 0)),
+            token_log.as_count(getattr(usage, "completion_tokens", 0)),
+        )
+
+    def _call_claude(self, key, model, messages, system_prompt, max_tokens, task_type):
+        """Regel 1: Claude nur über LLMService — hier eine eigene Instanz mit dem
+        Provider-Key (gleiches Budget, gleiches Token-Log wie der Hauptpfad)."""
+        llm = self._claude_clients.get((key,))
+        if llm is None:
+            llm = LLMService({"anthropic": {"api_key": key, "model": model}}, budget_guard=self.budget_guard)
+            self._claude_clients[(key,)] = llm
+        text = llm.ask(system_prompt or "", messages, task_type=task_type, max_tokens=max_tokens, model=model)
+        if text == FALLBACK_TEXT:
+            if llm.last_error == "budget":
+                raise CloudProviderError(
+                    "Claude-Tagesbudget ist erschöpft — heute keine Claude-Aufrufe mehr.", kind="rate_limit",
+                    provider="anthropic",
+                )
+            kind = llm.last_error if llm.last_error in ("auth", "rate_limit", "connection") else "error"
+            raise CloudProviderError(_error_message("anthropic", kind), kind=kind, provider="anthropic")
+        usage = llm.last_usage() or {}
+        return text, (token_log.as_count(usage.get("input", 0)), token_log.as_count(usage.get("output", 0)))
+
+    def _log_call(self, provider, model, task_type, started, ok, error_kind=None, tokens_in=0, tokens_out=0):
+        self_optimize.log_event(
+            "cloud_call",
+            provider=provider,
+            model=model,
+            task_type=task_type,
+            ok=ok,
+            error_kind=error_kind,
+            latency_ms=int((time.monotonic() - started) * 1000),
+            tokens_in=tokens_in,
+            tokens_out=tokens_out,
+        )
+
+
+def _mistral_class():
+    """mistralai v2 exportiert den Client unter mistralai.client, v1 direkt
+    unter mistralai — beide Varianten funktionieren."""
+    try:
+        from mistralai.client import Mistral  # v2
+
+        return Mistral
+    except ImportError:
+        from mistralai import Mistral  # v1
+
+        return Mistral

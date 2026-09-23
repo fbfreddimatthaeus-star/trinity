@@ -45,6 +45,15 @@ def _classify_api_error(exc: Exception) -> str:
 class LLMService:
     def __init__(self, settings: dict, budget_guard=None):
         self.api_key = cfg_get(settings, "anthropic.api_key", "")
+        # 2026-09-23 (Multi-Provider): ein im Models-Panel eingetragener
+        # Claude-Key landet unter api_providers.anthropic.api_key. Er gilt hier
+        # nur, wenn der klassische anthropic.api_key fehlt UND der Nutzer den
+        # Provider dort ausdrücklich aktiviert hat — ein bloß eingetragener,
+        # aber deaktivierter Key löst nie ungefragt Claude-Kosten aus.
+        if is_placeholder_key(self.api_key) and cfg_get(settings, "api_providers.anthropic.enabled", False):
+            provider_key = cfg_get(settings, "api_providers.anthropic.api_key", "")
+            if not is_placeholder_key(provider_key):
+                self.api_key = provider_key
         self.model = cfg_get(settings, "anthropic.model", "claude-sonnet-4-6")
         self.budget_guard = budget_guard
         self._client = None
@@ -95,8 +104,13 @@ class LLMService:
         task_type: str = "chat",
         max_tokens: int = 1024,
         on_chunk: Callable[[str], None] | None = None,
+        model: str | None = None,
     ) -> str:
-        """`on_chunk` (Block A1, Token-Streaming): None (Standard) -> exakt
+        """`model` (2026-09-23, Multi-Provider): überschreibt anthropic.model nur
+        für DIESEN Aufruf (llm_routing-Eintrag mit eigenem Claude-Modell,
+        Test-Knopf im Models-Panel). None = unverändert self.model.
+
+        `on_chunk` (Block A1, Token-Streaming): None (Standard) -> exakt
         das bisherige Verhalten (ein blockierender `messages.create()`-
         Aufruf). Gesetzt -> läuft über `messages.stream()` (offizielle
         Anthropic-SDK-Streaming-API), jedes Text-Fragment geht sofort an
@@ -105,6 +119,7 @@ class LLMService:
         mit FALLBACK_TEXT aufgerufen, damit ein streamender Aufrufer nie auf
         ein Ende wartet, das nie kommt."""
         self._tls.usage = None  # keine Zahlen eines früheren Aufrufs an einer gescheiterten Antwort
+        model_name = model or self.model
         if not self.configured:
             self.last_error = "not_configured"
             if on_chunk is not None:
@@ -122,7 +137,7 @@ class LLMService:
         try:
             if on_chunk is None:
                 response = self._client.messages.create(
-                    model=self.model,
+                    model=model_name,
                     max_tokens=max_tokens,
                     system=system_prompt,
                     messages=messages,
@@ -135,7 +150,7 @@ class LLMService:
             else:
                 fragments: list[str] = []
                 with self._client.messages.stream(
-                    model=self.model,
+                    model=model_name,
                     max_tokens=max_tokens,
                     system=system_prompt,
                     messages=messages,
@@ -152,7 +167,7 @@ class LLMService:
                 "input": token_log.as_count(input_tokens), "output": token_log.as_count(output_tokens),
             }
             token_log.log_usage(
-                model=self.model,
+                model=model_name,
                 input_tokens=input_tokens,
                 output_tokens=output_tokens,
                 task_type=task_type,

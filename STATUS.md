@@ -2,7 +2,7 @@
 
 > Claude Code: Lies diese Datei + CLAUDE.md + TRINITY_Zieldatei.md am Anfang jeder Session. Fasse in 3 Sätzen zusammen was fertig ist, was offen ist, und womit du weitermachst. Dann arbeite ohne weitere Bestätigung.
 >
-> **Stand 2026-09-22 (Abend):** Der „Plan für morgen"-Abschnitt vom 2026-09-21 (A1-A4/B1-B8) wurde noch nicht begonnen — der Nutzer hat stattdessen zwei neue Features beauftragt: Codebase-RAG ("Trinity kennt sich selbst") + kontinuierliches Lernen aus echten Interaktionen, siehe die Abschnitte **„2026-09-22 — Codebase-RAG & kontinuierliches Selbstlernen"** und die drei „Fortsetzung"-Abschnitte danach (live getestet, zwei echte Bugs gefunden und gefixt: falsches Embedding-Modell für deutsche Fragen, fehlender Dateiname im Embedding). `BETA_TESTPLAN.md` hat jetzt einen zehnten Fall dafür. Backend 947/947, nicht committet. Der A1-A4/B1-B8-Plan bleibt gültig für eine künftige Session.
+> **Stand 2026-09-23:** Vier neue Features gebaut, getestet und live geprüft — linke HUD-Leiste komplett verdrahtet (Panels), Cloud-Provider mit `routing_mode`, Trinity Connect (Port 8766), Learn Mode (Skills mit Zeitvorgabe). Details im Abschnitt **„2026-09-23 — Linke Leiste verdrahtet, Multi-Provider-Cloud, Trinity Connect, Learn Mode“** am Ende. Backend 1233/1233, Electron 257/257. Der A1-A4/B1-B8-Plan vom 2026-09-21 bleibt weiterhin offen.
 
 ## Priorität: TRINITY_Zieldatei.md
 
@@ -1305,3 +1305,286 @@ Reine Einschätzung, keine Festlegung — aus der Langzeit-Ziele-Liste der Zield
 3. **Goal Engine** — das Lern-Feature von heute (`codebase_learner.py`) ist im Kern schon eine kleine Version von "Trinity merkt sich, was über Zeit passiert" — die logische Grundlage, bevor ein Langzeit-Ziel über Wochen/Monate verfolgt werden könnte.
 
 Bild-Generierung, Trinity Distributed, TrinityOS Shell, Hand/Eye-Tracking und Trinity Portable stehen weiterhin unverändert auf der Liste — technisch nicht näher an einer Umsetzung als am 2026-09-20, nur heute nicht die naheliegendste Fortsetzung des Tagesthemas.
+
+## 2026-09-22 (Fortsetzung 4) — Repo erstmals mit GitHub verbunden
+
+Bisher lag Trinity nur lokal (kein Remote konfiguriert). Nutzer-Auftrag: verbinden, künftige Commits automatisch pushen, sicherstellen dass die für das Setup nötigen Dateien (inkl. README) im Repo landen, wo sie auch gefunden werden.
+
+- **Remote:** `origin` → `https://github.com/fbfreddimatthaeus-star/trinity.git` (privates Repo). `feature/3d-builder-xtts-standardstimme` gepusht und trackt jetzt `origin/feature/3d-builder-xtts-standardstimme`.
+- **Auto-Push-Hook:** `.git/hooks/post-commit` (neu, lokal — Hooks werden nie mitcommittet/mitgeklont, gilt nur für diese Arbeitskopie) pusht ab jetzt automatisch den aktuellen Branch nach jedem Commit. Real verifiziert: hat beim Merge-Commit unten direkt automatisch gepusht.
+- **`main` enthielt nur GitHub-Platzhalter** (`d4f252f`, ein Init-Commit: Ein-Zeilen-`README.md` "# trinity", generisches Python-`.gitignore`, Apache-2.0-`LICENSE`) — Trinitys echter Code lag ausschließlich auf dem Feature-Branch. Jeder Besucher des Repos hätte auf `main` (Standard-Branch) nur die leere Hülle gesehen. Mit Rücksprache (Repo ist privat, aber `main` ist trotzdem die öffentliche Standardansicht) gemergt: `feature/3d-builder-xtts-standardstimme` → `main` (`--allow-unrelated-histories`, da beide Branches keinen gemeinsamen Vorfahren hatten). Zwei Konflikte, beide zugunsten des echten Codes aufgelöst: `README.md` (Trinitys echtes Setup-README statt Platzhalter), `.gitignore` (Trinitys projektspezifisches statt generischem Python-Template). `LICENSE` (Apache 2.0) unverändert übernommen, kein Konflikt.
+- Arbeitskopie danach zurück auf `feature/3d-builder-xtts-standardstimme` (dort läuft die eigentliche Arbeit weiter, siehe STATUS.md-Konvention).
+
+**Damit real bestätigt:** `git clone https://github.com/fbfreddimatthaeus-star/trinity.git` (ohne `-b`, also `main`) würde jetzt denselben lauffähigen Stand liefern wie der lokale Fresh-Install-Test aus dem BETA_TESTPLAN.md-Durchlauf weiter oben — nicht separat erneut real durchgeklickt, aber dieselben Dateien, dieselbe Historie.
+
+## 2026-09-22 (Fortsetzung 5) — WebResearchAgent
+
+Nutzer-Auftrag: ein neuer Agent, der eigenständig im Web/auf dem PC navigiert, Bilder/Videos analysiert und Erkenntnisse in den Vault schreibt (Features 1-5). Wie beim Codebase-RAG-Auftrag vom Vormittag ging der Prüfung des echten Codes zuerst — zwei der fünf "Erstelle X"-Anweisungen trafen auf bereits vorhandene, real getestete Dateien.
+
+### Wichtige Abweichungen vom Auftrag (alle bewusst, alle unten begründet)
+
+| # | Auftrag sagt | Real gemacht | Warum |
+|---|---|---|---|
+| 1 | "Erstelle `backend/services/vision_service.py`" | **Erweitert**, nicht neu angelegt | Die Datei existiert bereits seit Block C (Zieldatei), inkl. `analyze_image_bytes()`/`analyze_screenshot()`, real gegen echtes LLaVA getestet (siehe 2026-09-12-Abschnitt). Ein "Erstellen" hätte das überschrieben. `analyze_image_bytes()` wird von den neuen Methoden direkt wiederverwendet statt einer zweiten `analyze_image()` mit eigenem Ollama-Call. |
+| 2 | "Erweitere `backend/services/windows_agent_service.py`" | Erweitert `backend/services/windows_agent.py` | Die Datei heißt real so (`WindowsAgentService`, siehe `backend/main.py`-Import) — `windows_agent_service.py` existiert nirgends. |
+| 3 | "`take_screenshot()` via win32api/mss" | PIL.ImageGrab (`all_screens=True`) | `mss` wäre eine weitere, redundante Screenshot-Bibliothek — Pillow ist bereits Projekt-Abhängigkeit (vision_service.py nutzt es genauso). Ein zusätzliches Paket nur für denselben Zweck widerspricht Regel 5 ("keine versteckten/unnötigen Abhängigkeiten"). |
+| 4 | `type(text)` in WebBrowserService | `type_text(text)` | `type` ist ein eingebauter Python-Name (das Typ-Objekt) — eine gleichnamige Methode würde ihn nur verdecken, kein echter Vorteil. |
+| 5 | `keyboard_type()` (echter PC-Modus) | Zwischenablage + Strg+V statt `pyautogui.typewrite()` | `typewrite()` simuliert einzelne Tastendrücke über eine feste Tastatur-Zuordnung und behandelt Umlaute/Unicode nachweislich unzuverlässig — real relevant, Trinity ist deutschsprachig. Über die Zwischenablage (schon vorhandene `pyperclip`-Abhängigkeit) funktioniert jeder Text zuverlässig. Nebenwirkung, siehe "Bekannte Grenzen" unten: überschreibt kurz die echte Zwischenablage des Nutzers. |
+| 6 | Intent-Trigger "recherchiere", "was weißt du über" | Nur Phrasen mit WEB/INTERNET/VIDEO-Qualifier ("recherchiere im Web", "such im Internet nach", ...) | **Der wichtigste Fund.** Diese beiden Phrasen sind wörtlich bereits `TASK_TYPE_KEYWORDS["research"]` in `orchestrator.py` — bestehender, produktiver `chat`-Pfad (task_type="research", Claude/lokale Modelle, KEIN Web-Zugriff). Ein neuer Intent mit denselben Wörtern hätte diesen Pfad für jede solche Frage stillschweigend gekapert und einen 15-60s-Browser-Vorgang statt einer normalen Antwort ausgelöst — echte Verhaltens-Regression. Mit Test abgesichert (`test_research_task_type_keywords_still_route_to_chat_not_research_intent`). |
+| 7 | "Bekannte Grenzen in CLAUDE.md dokumentieren" | Hier in STATUS.md dokumentiert | CLAUDE.md ist laut eigenem Ordnerstruktur-Kommentar "nicht ändern" — Änderungen nur durch expliziten Commit des Nutzers, exakt wie bei TRINITY_Zieldatei.md. Dieser Grundsatz galt die ganze Session über, hier keine Ausnahme gemacht. |
+
+Zwei kleine, im Auftrag nicht einzeln genannte, aber notwendige Ergänzungen: `WebBrowserService.get_links()` (`get_text()` liefert nur sichtbaren Fließtext OHNE `href` — ohne eine eigene Methode könnte Schritt 2 des Recherche-Ablaufs, "extrahiere die Top-3-Links", gar keine echten URLs bekommen) und `WindowsAgentService.press_keys()` (für Strg+L/Enter im echten PC-Modus — reine Steuertasten, nicht dasselbe Problem wie `keyboard_type()`).
+
+### Was gebaut wurde
+
+| # | Feature | Umsetzung |
+|---|---|---|
+| 1 | Virtueller Browser | `backend/services/web_browser_service.py` (neu): `WebBrowserService` — Playwright-Chromium headless, lazy gestartet. `navigate/screenshot/click/type_text/scroll/get_text/get_links/current_url/close`. Eine Instanz = eine Session, nicht thread-sicher (WebResearchAgent erzeugt pro Aufruf eine eigene). |
+| 2 | Echter PC-Modus | `windows_agent.py` erweitert: `take_screenshot()` (PIL, alle Monitore), `mouse_click()`, `keyboard_type()` (Zwischenablage+Strg+V, s.o.), `press_keys()`, `focus_browser()` (probiert Chrome/Brave/Edge/Firefox-Fenstertitel der Reihe nach). |
+| 3 | Bild-/Videoanalyse | `vision_service.py` erweitert: `analyze_video_frames()` (opencv-python, 1 Frame/3s, jeder Frame über das bestehende `analyze_image_bytes()` — RAM-Guard/Timeout/Unload gelten automatisch mit; realistischer Vorab-Zeit-Hinweis basiert auf der ECHT gemessenen ~17,5s/Bild dieser Hardware, nicht den im Auftrag angenommenen "2-3s auf CPU", die hier nicht zutreffen — Ollama nutzt real die GPU). `transcribe_audio()` (ffmpeg-Subprozess → 16kHz-Mono-float32-PCM → `STTService.transcribe()`, Regel 2: ein Transkriptions-Pfad). |
+| 4 | WebResearchAgent | `backend/agents/web_research_agent.py` (neu): `research(topic, mode)` (virtuell: Google-Suche → Top-3-Links (google.com selbst gefiltert) → je Seite Screenshot+LLaVA → Zusammenfassung per ModelRouter → Vault; real: Adresszeile+Suche tippen → ein Screenshot → LLaVA, bewusst ohne Link-Klicken, siehe Moduldoc), `youtube_research()` (Seite+Vorschaubild, bei vorliegendem `video_path` Transkript bevorzugt vor Frame-Analyse), `save_to_vault()`. |
+| 5 | Orchestrator | Neuer `research`-Intent (Trigger-Liste s.o.), `handle_research()`: erkennt `mode="real"` NUR aus einer Freigabe-Phrase im selben Text ("nutze meinen echten Browser", nie gespeichert), Video-URL im Text → `youtube_research()`, sonst → `research()`. `web_research_agent` optional in `Orchestrator.__init__`/`main.py`-Verdrahtung, `web_research.enabled` Standard **false** (neu/experimentell, echte Netzwerk-Anfragen — anders als vision/image_gen, die rein lokal bleiben). |
+
+### Neue Abhängigkeiten — real installiert, `pip check` sauber
+
+`opencv-python`, `pyautogui` (playwright war schon vorhanden, Chromium-Binary bereits installiert und funktionsfähig — real geprüft). `ffmpeg` (externe, nicht-pip-Abhängigkeit) war auf dieser Maschine bereits vorhanden (`Gyan.FFmpeg.Shared`, derselbe Pfad wie für XTTS-Stimm-Klonen dokumentiert).
+
+### Tests (alles real ausgeführt)
+
+- **Backend: 1035/1035 grün** (vorher 947, +88): `test_web_browser_service.py` (18, Playwright komplett gemockt — Auftrag: "kein echtes Internet im Test"), `test_web_research_agent.py` (23, WebBrowserService/Vision/Memory/WindowsAgent/ModelRouter gemockt), `test_windows_agent.py` (13, neu — gab noch keine eigene Testdatei; pyautogui/pyperclip/PIL gemockt nach demselben Muster wie `test_vision_service.py`s bestehende `analyze_screenshot()`-Tests), `test_vision_service.py` (+11: 6 für `analyze_video_frames()`, 5 für `transcribe_audio()`, cv2/ffmpeg/STTService gemockt), `test_memory_service.py` (+7 für `save_research()`, gegen einen echten Wegwerf-Vault wie der Rest der Datei), `test_orchestrator.py` (+16: Klassifikations-Fälle inkl. der Kollisions-Checks aus Abweichung #6, `handle_research()`-Pfade).
+- **Isolation:** `config/settings.json`-Hash vor/nach dem Volllauf identisch.
+
+### Live-Verifikation (real, nicht simuliert)
+
+- **LLaVA:** `ollama run llava:13b` real über `VisionService.analyze_image_bytes()` — 16,5s, erkennt Kreis/Text/Farben eines selbst erzeugten Testbilds korrekt (kleinere Ungenauigkeiten wie beim Block-C-Test damals, kein neuer Befund).
+- **WebBrowserService gegen eine normale Seite** (de.wikipedia.org): echte Navigation, 8753 Zeichen Text, 151KB-Screenshot — die Mechanik selbst funktioniert einwandfrei.
+- **Google-Suche wird vom echten headless-Playwright-Zugriff blockiert** — real reproduziert: Google leitet auf `google.com/sorry/index` um ("Our systems have detected unusual traffic..."), Trinitys `_looks_blocked()`-Erkennung greift korrekt, kein Absturz, ehrliche Meldung mit Hinweis auf den echten-Browser-Modus. Bestätigt und erweitert die im Auftrag selbst schon für YouTube genannte Einschränkung — gilt real genauso, eher noch zuverlässiger reproduzierbar, für Google-Suche.
+- **Volle Pipeline Screenshot→LLaVA→Vault** (direkt gegen eine Wikipedia-Seite getestet, um den Google-Block zu umgehen): echte Navigation, echter Screenshot, echte LLaVA-Antwort (9,4s), echte Vault-Datei geschrieben und inhaltlich geprüft (`research/2026-09-22-ollama-software.md`, korrekter YAML-Header, korrekte Zusammenfassung) — die komplette Kette außer dem blockierten Google-Suchschritt ist damit real bestätigt.
+- **Echter PC-Modus (Feature 2) bewusst NICHT live getestet** — würde echte Maus/Tastatur übernehmen, während der Nutzer nicht direkt zusieht/zustimmt. Genau die Situation, die der Auftrag selbst als "nur nach expliziter Zustimmung" einstuft — hier auf später verschoben, wenn der Nutzer live dabei ist.
+- **Orchestrator-Routing nur unit-getestet (gemockt), nicht über einen echten laufenden Chat-Turn** — die reale Klassifikations-/Verdrahtungslogik ist damit abgedeckt, ein Live-Test über "Trinity, recherchiere..." im echten Chat steht noch aus (`web_research.enabled` ist in der echten `config/settings.json` weiterhin nicht gesetzt, Code-Default `false`).
+
+### Bekannte Grenzen (siehe Abweichung #7 — hier statt in CLAUDE.md)
+
+1. Google-Suche UND YouTube/Social Media blockieren automatisierten Playwright-Zugriff häufig (Anti-Bot) — real bestätigt für Google, siehe oben. Der echte PC-Modus ist stabiler, aber deutlich intrusiver (echte Maus/Tastatur).
+2. `llava:13b` muss separat geladen sein (`ollama pull llava:13b`, ~8GB) — auf dieser Maschine bereits vorhanden.
+3. Video-Frame-Analyse ist langsam: real ~17,5s/Bild auf dieser Hardware (nicht 2-3s wie ursprünglich angenommen) — ein 30s-Video mit 10 Frames braucht ca. 3 Minuten, nicht 1. Nur für kurze Videos sinnvoll.
+4. Audio-Transkription ist schneller/präziser als Frame-Analyse bei gesprochenem Inhalt — `youtube_research()` bevorzugt sie automatisch, wenn ein `video_path` vorliegt.
+5. Echter PC-Modus kontrolliert echte Maus/Tastatur/Zwischenablage — nur nach expliziter Freigabe im selben Satz, nie gespeichert, nie selbstinitiiert.
+6. **Neu, real gefunden:** `keyboard_type()` überschreibt kurz die echte Zwischenablage des Nutzers (Zwischenablage+Strg+V-Methode, siehe Abweichung #5) — kein automatisches Wiederherstellen des vorherigen Inhalts.
+7. `youtube_research()` lädt keine YouTube-Videos selbst herunter (kein Mechanismus dafür im Auftrag vorgesehen) — `video_path` funktioniert nur mit bereits lokal vorliegenden Video-Dateien.
+8. `web_research.enabled` steht per Code-Default auf `false` — muss in `config/settings.json` explizit aktiviert werden (Regel 9), macht sonst nichts von selbst.
+
+## 2026-09-22 (Fortsetzung 6) — Dashboard-Redesign: Core-Sternensystem + Build im echten Electron-Renderer
+
+Nutzer-Auftrag über `/design`: ein ruhiges, futuristisches 3D-Interface-Konzept für Trinity (Core-Sternenkoordinatensystem, Build-Modus als Architekturplan-Fläche) — geliefert als Design-Artifact "Trinity 3D Interface Concept" (Core/Build-Artboards). Der Nutzer hat das Konzept danach selbst zu einem dichteren "Sternensystem"-Layout weiterentwickelt (`infos/dashboard-design/Core.dc.html`/`Build.dc.html`, Design-Canvas-Dateien) und den Auftrag erteilt, **genau dieses** Layout — nicht mehr das ursprüngliche Artifact — im echten `electron/renderer/` umzusetzen: Core mit Icon-Leiste links, Gehirn/Hand/Stimme-Sternensystem aus echten Dateien in der Mitte, Core/Build-Umschalter + STT-gekoppelte "Listening"-Anzeige oben, Chat-Leiste unten, "Relevant Now"-Karten aus echten Daten rechts; Backend-Endpunkt für die Projektstruktur (Gehirn/Hand/Stimme-Mapping konfigurierbar in `config/`); Build-Modus verbunden mit dem echten `builder-view.js`; Farben `#0a0a0b`/`#e2793c`, Schriften Space Grotesk/IBM Plex Sans/IBM Plex Mono — bei strikter Vorgabe, nichts am bestehenden, funktionierenden HUD kaputt zu machen.
+
+**Vorab per `AskUserQuestion` geklärt:** das neue Core-Layout (~1440×900) passt nicht in das bisherige kompakte 420×620-Chat-Fenster (`CHAT_SIZE` in `electron/main.js`, CLAUDE.md "immer präsent, nie im Weg"). Nutzerentscheidung: **Core wird die neue Standardgröße** — `CHAT_SIZE` und `BUILDER_SIZE` sind jetzt beide `{width:1440, height:900}`, der alte kompakte Modus entfällt ersatzlos.
+
+### Was gebaut wurde
+
+**Backend:**
+- `config/dashboard_groups.json` (neu) — Mapping-Regeln (Datei-Pfad → Gehirn/Hand/Stimme), 17 Einträge, editierbar ohne Code-Änderung (Regel 5/9).
+- `backend/services/project_map_service.py` (neu) — `get_project_map()`: liest die Config, prüft jeden Pfad ECHT gegen das Dateisystem (`Path.exists()`), verschwundene/umbenannte Dateien fallen automatisch raus statt als tote Referenz zu erscheinen.
+- `backend/main.py`: neuer WS-Typ `get_dashboard_data` + automatischer Versand beim `hud_ready`-Snapshot (`_send_dashboard_data()`), liefert `project_map` (s.o.) und `relevant_now` (`_build_relevant_now()` — vier Karten aus bereits vorhandenen echten Quellen: `self_optimize.get_recent_interactions()` fürs aktive Modell, Vault-`research/`-Ordner-mtime für die neueste Recherche-Notiz, `self_optimize.get_recent_alerts()` für Self-Dev-Vorschläge, letzte Zeile aus `trinity-fakten.md` fürs Memory — keine neue Persistenz, jede Karte fehlt einfach, wenn ihre Quelle nichts hergibt, statt etwas zu erfinden).
+
+**Frontend (`electron/renderer/`):**
+- `index.html` — komplett neu aufgebaut: linke Icon-Leiste (Identity/Settings/Memory/Connections/Models/Privacy, bewusst inerte Buttons — keine eigenen Unterseiten sind Teil dieses Auftrags — plus "Meldungen" mit echtem Badge-Zähler), zentrale Sternensystem-Stage, persistente Top-Bar (Core/Build-Umschalter + Voice-Pill + Mikrofon-kalibrieren + Verbindungsstatus — bleibt in BEIDEN Modi sichtbar, siehe Bug unten), rechtes "Relevant Now"-Panel, Chat-Leiste unten (nutzt weiterhin `#text-input`/`#send-btn`, keine neue WS-Nachricht). Jede von `app.js`/`connection-state.js`/`onboarding-view.js`/`answer-meta.js`/`builder-view.js` benötigte Element-ID/Klasse ist erhalten (gegengelesen vor dem Umbau). CSP um `style-src`/`font-src` erweitert — Fonts kommen selbst gehostet über denselben, bereits vertrauten jsdelivr-Host (`@fontsource`-Pakete) statt eine neue Google-Fonts-Domain zuzulassen.
+- `star-system.js` (neu) — portiert `Core.dc.html`s seeded-PRNG-Layout-Algorithmus (Mulberry32-artig, `buildSystem()`) 1:1 nach reinem DOM/JS: Ringe, Filament-Linien, Staub, Sternenfeld (Fern/Nah), Hub/Satelliten-Knoten mit aufrecht bleibenden Labels (Gegenrotation) und Tooltip (`title`) mit vollem Pfad. Die 15 handkuratierten Positionen aus dem Mockup bleiben als Tabelle erhalten (`KNOWN_POSITIONS`); Dateien, die dort nicht vorkommen (z. B. neue Services), bekommen eine deterministische, seed-basierte Ausweichposition nahe ihrem Hub (`fallbackPosition()`) statt zu fehlen — das System bleibt für jede reale, sich ändernde Dateiliste darstellbar, nicht nur für die 15 Namen von damals.
+- `app.js` (gezielt erweitert, Kernlogik unangetastet) — `#mode-core-btn` ruft `closeBuilderMode()`, `#builder-link` (jetzt der "Build"-Tab, gleiche ID) weiterhin `openBuilderMode()`; neuer `dashboard_data`-Handler ruft `TrinityStarSystem.render()` + `renderRelevantNow()`; Meldungen-Badge zählt echte aktive `system_notice`-Codes (kein hart kodierter Wert wie im Mockup); `#state-label` sitzt jetzt in der Voice-Pill (waveform.js selbst unverändert, schreibt weiter automatisch IDLE/LISTENING/THINKING/SPEAKING hinein — die geforderte STT-Kopplung der "Listening"-Anzeige kam dadurch praktisch gratis).
+- `electron/main.js` — `CHAT_SIZE`/`BUILDER_SIZE` beide `{1440, 900}` (s. o.), IPC-Handler strukturell unverändert.
+- `builder-view.js` — **keine JS-Änderung**, nur die CSS-Ziele in `index.html` (`#builder-sidebar`, `.lib-item`, `#builder-network`, `#builder-inspector`, `#inspector-*`) ans neue Farbschema angepasst.
+
+### Bewusste Abweichungen vom Mockup
+
+| # | Mockup | Real gemacht | Warum |
+|---|---|---|---|
+| 1 | `Build.dc.html` — statisches Architekturplan-Layout (Blueprint-Raster, vier feste Layout-Blöcke, Toolbar, Inspector) | Die ECHTE `builder-view.js` (ForceGraph3D, 3D-Raum, Drag&Drop, Toggle, Inspector mit Live-Daten) bekommt nur die neue Optik | `Build.dc.html` ist ein reiner Mockup ohne Funktion dahinter. Der Auftrag sagt selbst "Build-Modus: mit builder-view.js verbinden" — eine 1:1-Nachbildung des Mockups hätte eine funktionierende 3D-Visualisierung durch eine hübsche Attrappe ersetzt. |
+| 2 | Google Fonts (`fonts.googleapis.com`) | `@fontsource`-Pakete über den bereits erlaubten jsdelivr-Host | Kein zusätzlicher vertrauter Drittanbieter in der CSP nötig — gleiche Schriften, ein Host, den die CSP schon kennt. |
+| 3 | 15 fest kodierte Satelliten-Dateien | Konfigurierbares Mapping (`config/dashboard_groups.json`, 17 Einträge) + Datei-Existenzprüfung + deterministischer Fallback für unbekannte Namen | Auftrag verlangt ausdrücklich einen "Endpunkt, der die Projektstruktur liefert" — echt, nicht hart kodiert. |
+| 4 | "Meldungen"-Badge zeigt "2" | Zählt echte aktive Systemmeldungen, blendet sich bei 0 aus | Gleicher Grund wie #3 — echte Daten statt Mockup-Platzhalter, wo eine echte Quelle bereits existierte (`system_notice`/`system_notice_clear`). |
+
+### Tests (alles real ausgeführt)
+
+- **Backend: 1044/1044 grün** (vorher 1035, +9): `test_project_map_service.py` (7, neu), `test_main.py` (+2 neu für `dashboard_data`, 2 bestehende `hud_ready`-Tests an das neue Verhalten angepasst — sie prüften vorher implizit "hud_ready sendet nichts ohne aktive Meldungen", was jetzt nicht mehr stimmt, da immer `dashboard_data` mitgeschickt wird).
+- **Electron: 231/231 grün** (vorher 208, +23): neue `dashboard-redesign.test.js` (CSP-Font-Herkunft, persistente Top-Bar-Struktur, `star-system.js`-Sicherheitsmuster, `app.js`-Verdrahtung, Fenstergröße), drei `onboarding.test.js`-Tests an die neue Top-Bar-Struktur angepasst (der alte `#hud-links`-Container mit Builder-Link+Kalibrier-Knopf existiert nicht mehr, beide sitzen jetzt dauerhaft sichtbar in `.top-bar`).
+
+### Live-Verifikation (real, nicht simuliert) — **ein echter, nur so gefundener Bug**
+
+Echtes Electron (`--remote-debugging-port`) gegen einen minimalen WS-Stub auf 8765 (sendet nur `state`+`dashboard_data`, `project_map` kommt vom ECHTEN `project_map_service` — kein echtes Backend/Ollama/Audio angefasst, bewusst analog zur "Wegwerf-Kopie"-Vorsicht aus früheren Phasen), per Playwright/CDP verbunden, Screenshots + Konsole geprüft.
+
+**Ein echter, nur durchs Anschauen der laufenden App gefundener Bug:** ein erklärender CSS-Kommentar in `index.html` wurde versehentlich mit `-->` (HTML-Kommentarende) statt `*/` (CSS-Kommentarende) geschlossen. Der CSS-Parser hat dadurch alles bis zum NÄCHSTEN echten `*/` als Kommentar verschluckt — `.top-bar`, `#conn` (samt beider Zustands-Klassen) und die Basis-Regel von `#calibrate-btn` verschwanden komplett aus dem CSSOM, ohne jeden Fehler in der Konsole. Sichtbare Auswirkung: ein hässlicher weißer, nicht gestylter nativer Button-Kasten um "MIKROFON KALIBRIEREN" — alles andere sah zufällig fast richtig aus, weil die *nachfolgenden* Regeln (`#calibrate-btn:hover`, `:disabled`, `.content-area`, `#chat-view`, Sternensystem, Rails, Chat-Leiste) wieder normal geparst wurden, sobald der Parser den geborgten `*/` aus einem *späteren* Kommentar erreichte. Gefunden über `document.styleSheets[…].cssRules` direkt gegen die laufende Seite (nicht durchs Code-Lesen), gefixt (`*/` statt `-->`), Screenshot danach zeigt korrekt transparenten Knopf ohne Rahmen. **Genau die Art Bug, die nur ein echter Blick auf die laufende Seite zeigt.**
+
+Bestätigt (nach dem Fix, Screenshots geprüft):
+- Sternensystem rendert alle 20 Knoten (3 Hubs + 17 echte Dateien aus `project_map_service`), Labels aufrecht, Tooltips mit vollem Pfad, langsame Rotation sichtbar (Positionsvergleich zweier Screenshots im Abstand mehrerer Sekunden).
+- "Relevant Now" zeigt alle 4 Beispiel-Karten korrekt (Tag/Zeit/Titel/Beschreibung).
+- Core→Build→Core per Klick auf die Tabs funktioniert (`#panel.builder-active` korrekt gesetzt/entfernt), die persistente Top-Bar bleibt in BEIDEN Modi sichtbar und klickbar (behebt den zuerst selbst gefundenen Architektur-Fehler, dass `#builder-view` sie sonst verdeckt hätte — vor jedem Live-Test schon im Code korrigiert, hier nur bestätigt).
+- ForceGraph3D initialisiert im Build-Modus fehlerfrei (eigene "Left-click: rotate…"-Hinweiszeile sichtbar), Sidebar/Inspector im neuen Farbschema.
+- Null Konsolenfehler in beiden Modi.
+- Schriften (Space Grotesk/IBM Plex Sans/IBM Plex Mono) laden sichtbar korrekt über jsdelivr.
+- Alle Test-Prozesse danach sauber beendet (Electron, WS-Stub), Ports 8765/9333 frei.
+
+### Bekannte Grenzen
+
+1. ~~Die sechs linken Rail-Icons (Identity/Settings/Memory/Connections/Models/Privacy) sind bewusst inerte Navigations-Buttons ohne eigenes Panel dahinter~~ **Erledigt 2026-09-23** (alle Buttons öffnen jetzt ein Panel, siehe unten) — der Auftrag beschreibt nur die Icon-Leiste selbst, keine Unterseiten.
+2. Font-Laden hängt an einer Internetverbindung (jsdelivr) — offline fällt jeder der drei Font-Stacks auf System-Schriften zurück (kein Absturz, Regel 4/10), aber dann ohne die genaue Optik.
+3. `config/dashboard_groups.json` ist eine kuratierte Positivliste (17 Dateien), kein vollständiger Verzeichnis-Scan — eine neue Datei erscheint erst im Sternensystem, wenn sie dort per Zeile ergänzt wird (bewusst, siehe Abweichung #3 — hält die Ansicht "ruhig" statt mit jeder `.pyc`/`__init__.py` vollzustellen).
+4. ~~`#builder-topbar` (Build-eigene Titelzeile mit "TrinityOS Builder" + ✕) bleibt neben der neuen persistenten Top-Bar bestehen~~ **Erledigt 2026-09-23** (Build-Redesign, siehe unten) — leicht redundant (zwei Kopfzeilen im Build-Modus), aber `builder-view.js` selbst blieb dadurch komplett unangetastet.
+
+## 2026-09-23 — Linke Leiste verdrahtet, Multi-Provider-Cloud, Trinity Connect, Learn Mode
+
+Nutzer-Auftrag mit vier Aufgaben (plus Abschluss: Backend neu starten, alles live prüfen, Learn-Mode-Quicktest „Python asyncio“ + 3 Minuten, Commit). Alle vier gebaut, unit-getestet UND live gegen das echte Backend + das echte Electron-Fenster (Playwright über CDP) geprüft.
+
+### Aufgabe 1 — Knöpfe der linken Leiste
+
+Vorher waren alle sieben Rail-Buttons tot (Identity/Settings/Memory/Connections/Models/Privacy ohne Handler, „Meldungen“ nur mit Badge). Jetzt öffnet jeder über `data-panel` ein Seiten-Panel (`electron/renderer/panels.js` = Framework + Identity/Settings/Memory/Meldungen/Privacy, `panel-models.js`, `panel-connect.js`, `panel-skills.js`). Aktiver Button: Cyan-Glow `#00d4ff` + `aria-pressed` (bewusst anders als das Orange des übrigen Designs — laut Auftrag). Schließen per erneutem Klick, ✕ oder Escape. Alles per `createElement`/`textContent`, nie `innerHTML`.
+
+| Button | Panel / was passiert | WS-Nachrichten (Backend-Handler in `main.py`, `PANEL_WS_HANDLERS`) |
+|---|---|---|
+| Identity | identity.md + gemerkte Fakten aus dem Vault, „Vault-Ordner öffnen“ | `identity_get`, `open_vault_folder` |
+| Settings | 13 Whitelist-Schalter (Voice Loop, Wake-Word, Proaktiv, Two-Stage, Streaming, TTS-Engine, Vision, Bild-Gen, Web-Recherche, Lernmodus, Trinity Connect, Modell-/Token-Anzeige); sofort wirksame werden live angewendet, der Rest mit Hinweis „wirkt nach Neustart“; Einrichtungsassistent / Backend-Neustart | `settings_get`, `settings_update` (NUR `PANEL_SETTINGS`, Typ-geprüft) |
+| Memory | Vault-Ordner mit Notizzahlen, zuletzt geänderte Notizen, heutige Sitzung, Codebase-RAG-Stand, Lernzyklus, Skill-Anzahl | `memory_get`, `open_vault_folder` |
+| **Skills (neu)** | Learn Mode, siehe Aufgabe 4 — neuer Rail-Button (Doktorhut), pulsierender Punkt während gelernt wird | `skills_get`, `skill_details`, `skill_activate`, `skill_delete`, `learn_start`, `learn_cancel` |
+| Connections | Trinity Connect, siehe Aufgabe 3, plus Status Telegram/Dashboard | `connect_status`, `connect_remove_device`, `connect_test_push` |
+| Models | Cloud-Provider + Routing-Modus + lokale Modelle, siehe Aufgabe 2 | `providers_get`, `providers_reload`, `provider_test` (+ IPC `save-provider-settings`) |
+| Privacy | **„Kommt bald“-Panel** (Feature existiert noch nicht): beschreibt Datenschutz-Zentrale, Offline-Schalter, gezieltes Löschen | — |
+| Meldungen | aktive Systemmeldungen + Verlauf der letzten 20 (neu: `_recent_notices`) | `notices_get` |
+
+`open_vault_folder` öffnet nur ORDNER innerhalb des Vaults (nie Dateien — `os.startfile` würde eine .exe ausführen). Ein Fehler in einem Handler antwortet mit `panel_error`, nie ein Server-Absturz.
+
+### Aufgabe 2 — API-Keys für Cloud-Provider
+
+- `config/settings.example.json`: Block `api_providers` (openai, groq, mistral, perplexity, anthropic, cohere, together_ai — exakt wie im Auftrag), `routing_mode` (Standard `local_first`), `cloud_routing` (`priority`, `timeout_seconds`). Echte `config/settings.json`: nur die fehlenden Schlüssel ergänzt, jeder vorhandene Wert per Skript verifiziert unverändert.
+- `backend/services/cloud_llm_service.py` (neu): `CloudLLMService` mit `async call(provider, model, messages, ...)` (+ `call_sync` für die Router-Threads). OpenAI/Groq/Together/Cohere über das openai-SDK mit `base_url`-Override (Cohere über seinen OpenAI-kompatiblen Endpunkt — der Auftrag nannte dort kein SDK), Perplexity mit `base_url=https://api.perplexity.ai`, Mistral über das mistralai-SDK (v2 exportiert den Client unter `mistralai.client`, der Code kennt v1 und v2). **Anthropic läuft über eine eigene `LLMService`-Instanz** — Regel 1 bleibt gewahrt. Fehlender Key/SDK/401/Rate-Limit/Timeout → `CloudProviderError` mit `kind` und einer Meldung, was zu tun ist. Jeder Aufruf als `cloud_call` in `logs/interactions.json` (nur Metadaten, keine Inhalte), Tokens in `logs/tokens.json`.
+- `model_router.py`: llm_routing-Einträge dürfen jetzt `{"model": ..., "provider": ...}` sein (Strings funktionieren unverändert). `routing_mode`: **local_first** = Ollama zuerst, aktivierte Cloud-Provider als Fallback VOR dem letzten Claude-Fallback (research/complex bleiben wie bisher Claude-zuerst); **cloud_first** = Cloud zuerst, Ollama als Fallback; **hybrid** = task_types mit Cloud-Provider im Eintrag gehen in die Cloud, alle anderen lokal. Neu: `timeout_seconds` als hartes GESAMT-Limit über alle Fallback-Stufen (für den Learn Mode).
+- `llm_service.py`: optionales `model`-Override pro Aufruf; ein im Panel eingetragener Claude-Key (`api_providers.anthropic.api_key`) gilt für den klassischen Claude-Pfad nur, wenn `anthropic.api_key` leer ist UND der Provider aktiviert wurde.
+- Models-Panel: Liste mit Status (aktiv/inaktiv, Key gesetzt ja/nein + letzte 4 Zeichen, SDK fehlt), Passwortfeld + „Anzeigen“, Standardmodell, Speichern (IPC → `electron/provider-settings.js` prüft jedes Feld → `settings-io.js` schreibt atomar; danach `providers_reload`, **gilt ohne Neustart**), Test (echter Kurz-Aufruf), Key entfernen, Routing-Modus. Das Backend schickt dem HUD **nie** einen Key.
+- Neue Abhängigkeiten, real installiert, `pip check` sauber: `openai` 3.19.0, `mistralai` 2.10.1 (in `backend/requirements.txt`).
+
+### Aufgabe 3 — Trinity Connect
+
+- `backend/services/trinity_connect.py` (neu), FastAPI auf Port 8766 als weiterer asyncio-Task (gleiches, gegen Port-Konflikte abgesichertes Muster wie das Dashboard). Endpunkte wie beauftragt: `POST /connect/register`, `GET /connect/devices`, `DELETE /connect/devices/{id}`, `POST /connect/message`, `POST /connect/broadcast`, WebSocket `/connect/ws?token=…` (plus `GET /connect/health` ohne Token). Nachrichten eines Geräts laufen über denselben `process_turn(text, speak=False)` wie der Dashboard-Chat. Connect-/Disconnect-Ereignisse und jede Nachricht gehen als `connect_event`/`connect_message` ans HUD und in `logs/interactions.json`. Push an offline Geräte wird gepuffert (max. 100) und beim Verbinden zugestellt.
+- Master-Token: `trinity_connect_master_token` in settings.json, beim ersten Start erzeugt (real: 43 Zeichen, gleicher Wert in `config/connected_devices.json`). Rate-Limit 100/Minute pro Token (REST + WS), fehlgeschlagene Anmeldungen zusätzlich pro IP. `config/connected_devices.json` in `.gitignore`; die Vorlage liegt als `config/connected_devices.example.json` im Repo.
+- `connect_example.py` im Root: Health → Registrieren → WebSocket (welcome, Frage, Antwort) → dieselbe Frage per REST → optional `--remove`.
+- Connections-Panel: Geräte mit Online/Offline, Kopieren von URL und Master-Token (per IPC, `navigator.clipboard` ist in file://-Fenstern unzuverlässig), Live-Feed, Entfernen, Test-Push. Die HUD-CSP bleibt unverändert — das HUD spricht 8766 nie selbst an.
+
+### Aufgabe 4 — Learn Mode
+
+- `backend/agents/learn_agent.py` (neu): `start_learning_session`, `_research_subtopic`, `_synthesize_knowledge`, `_save_skill_to_vault`, `_notify_completion`, `get_available_skills`, `activate_skill_context` wie beauftragt. Zeitmanagement: Budget pro Unterthema = Gesamtzeit / Anzahl × 0,8, jede Recherche in `asyncio.wait_for()`, jeder LLM-Aufruf mit `timeout_seconds` = Restzeit (hartes Gesamtlimit im Router), Unvollständiges → `incomplete` in meta.json; reicht die Zeit nicht für die LLM-Synthese, wird mechanisch aus den Kernpunkten zusammengefasst. Vault: `/Skills/<slug>/` mit overview.md (Format exakt wie vorgegeben, plus „Kernpunkte“ und Obsidian-Links), details.md, sources.md, meta.json, flashcards.md, session.md.
+- `model_router.py`: `async def _check_skill_context(message)` — Schlüsselwort-Vorfilter über die gelernten Skills; eindeutiger Treffer ohne LLM, unklarer Treffer → kurze LLM-Entscheidung (max. 8 s); im Panel „aktivierte“ Skills immer. Block-Format `[SKILL-KONTEXT: <Thema> — gelernt am TT.MM.JJJJ]` + overview.md + details.md. Eingebunden in `TrinityCore.handle_user_text()` und `Orchestrator.handle_code()`. **Ohne gelernte Skills oder ohne Wortüberschneidung: kein zusätzlicher LLM-Aufruf** — der normale Chat wird nicht langsamer.
+- Orchestrator: neuer Intent `learn` (Regex-Erkennung `parse_learn_command`, Deutsch + Englisch, Dauer „in X Minuten/Stunden“, „du hast 2 Stunden“, „anderthalb Stunden“, „1,5 Stunden“ …, Tiefe oberflächlich/standard/tief/sehr detailliert, Default 30 min/standard). „welche Skills hast du“, „vergiss deinen Skill über X“, zusätzlich „brich das Lernen ab“ und „wie weit bist du mit dem Lernen“.
+- `backend/services/web_search_service.py` (neu): Quellen für den Learn Mode, siehe Abweichung #2.
+- Skills-Panel: Thema + Zeit-Slider 5 min – 8 h + Tiefe + Starten; laufende Session mit aktuellem Unterthema, Fortschrittsbalken, sekündlicher Restzeit, Unterthemen-Chips, Abbrechen; Skill-Liste mit Datum/Tiefe/Tags und „Details anzeigen“/„Kontext aktivieren“/„Löschen“; „🎓 Skill erworben“-Karte im Verlauf.
+
+### Bewusste Abweichungen vom Auftrag
+
+| # | Auftrag | Real gemacht | Warum |
+|---|---|---|---|
+| 1 | Lernplan (LLM-Zerlegung) in `start_learning_session`, dann sofort zurück | Zerlegung läuft als erster Schritt im Hintergrund-Task | Sonst wartet der Nutzer vor „Ich starte jetzt …“ auf einen LLM-Aufruf (kalt bis ~35 s). Die Zeit zählt trotzdem gegen die Deadline. |
+| 2 | „WebResearchAgent falls vorhanden, sonst direkte Web-Suche“ | WebResearchAgent-Browser nur wenn `web_research.enabled` (neue Methode `collect_sources()`), sonst `web_search_service.py`: Wikipedia de/en, Stack Overflow (Technik), arXiv (Wissenschaft), Perplexity falls als Provider aktiviert | **Real geprüft:** DuckDuckGo zeigt von diesem Rechner aus sowohl reinen HTTP-Anfragen als auch dem Headless-Browser eine Captcha-Seite, Google blockt ohnehin (seit 2026-09-22 bekannt). Kein Umgehungsversuch (kein vorgetäuschter Browser-User-Agent) — stattdessen offizielle, schlüsselfreie APIs. DDG wird erkannt und pro Session übersprungen. |
+| 3 | Trigger „recherchiere …“ | nur MIT Zeitangabe ein Lernauftrag | „recherchiere X“ ist seit Phase 9 die normale research-Chatfrage — ohne Zeitangabe bleibt das so (Test `test_existing_intents_are_not_hijacked`). |
+| 4 | `POST /connect/register` ohne Auth-Angabe | braucht den Master-Token | Sonst könnte jedes Programm auf dem PC/im LAN sich selbst ein Geräte-Token ausstellen und Trinity Befehle („öffne …“) schicken. |
+| 5 | „Alle Tokens in connected_devices.json“ | Master-Token im Klartext (für den Kopieren-Knopf), Geräte-Tokens nur als SHA-256-Hash | Ein Geräte-Token gibt es genau einmal (Antwort auf die Registrierung); ein gestohlenes File verrät so keine Gerätezugänge. |
+| 6 | Skill löschen = Ordner löschen | Verschieben nach `/Skills/.trash/` | Rückholbar, Obsidian blendet Punkt-Ordner aus. Auch ein neu gelerntes Thema sichert die alte Version dort. |
+| 7 | Skills-Panel | neuer Rail-Button „Skills“ | Keiner der sechs bestehenden Buttons passte. |
+| 8 | Kontext immer ~1.500 Tokens (CLAUDE.md) | Skill-Block zusätzlich, auf `learn.skill_context_max_chars` (6000 Zeichen) gekürzt | Nur wenn ein Skill wirklich passt oder aktiviert ist. |
+
+### Beim Testen real gefundene und behobene Fehler
+
+1. **Trinity Connect antwortete auf jede Anfrage mit 422** (Unit-Test): wegen `from __future__ import annotations` löst FastAPI Typangaben über die Modul-Globals auf — die in `create_app()` lokal definierten Pydantic-Modelle waren unsichtbar und wurden als Query-Parameter missverstanden. Modelle auf Modulebene verschoben.
+2. **Abbrechen einer Lern-Session konnte verloren gehen** (Unit-Test, parametrisiert an der Grenze): `asyncio.wait_for` (Python 3.11) verschluckt `cancel()`, wenn das Unterthema im selben Moment fertig wird. Zusätzliches `cancel_requested`-Flag, das zwischen den Schritten geprüft wird.
+3. **LearnAgent legte einen fehlenden Vault selbst an** (Unit-Test): bei konfiguriertem, aber nicht existierendem Pfad. Jetzt wird abgelehnt.
+4. **Skills-/Models-/Connect-Panel öffneten nicht** („P.section is not a function“) — nur im echten Fenster sichtbar, alle statischen Tests waren grün: `panels.js` exportierte die Helfer nicht. Behoben + neuer Test, der jeden `P.<helfer>` gegen die Exporte prüft (nachgewiesen: hätte den Fehler gefunden).
+5. **`connect_example.py` stürzte in der Windows-Konsole ab** (cp1252 kann ✓/←/→ nicht) — ASCII-Marker + `errors="replace"`.
+6. **Vorbestehend (Dashboard-Redesign 2026-09-22):** `@fontsource/ibm-plex-mono@5.0.19` existiert nicht (jsdelivr 404 → Konsolenfehler, Mono-Schrift fiel immer auf die Systemschrift zurück). Auf 5.0.15 (höchste 5.0.x, liefert `text/css`) korrigiert — danach null Konsolenfehler.
+
+### Tests (alles real ausgeführt)
+
+- **Backend: 1233/1233** (vorher 1044, +189): `test_cloud_llm_service.py` (25), `test_model_router_cloud.py` (27), `test_trinity_connect.py` (17, echte FastAPI-App über TestClient inkl. WebSocket), `test_learn_agent.py` (63, u.a. komplette Session in Wegwerf-Vault, Deadline bei hängendem Modell, Abbruch an der Race-Grenze), `test_web_search_service.py` (17), `test_orchestrator_learn.py` (21, inkl. Kollisionsprüfung mit allen bestehenden Intents), `test_main_panels.py` (23, jeder Panel-Handler, Whitelist, „nie ein Key ans HUD“). Test-Isolation um `trinity_connect.DEVICES_PATH` erweitert. Echter Ollama-Test lief mit, danach `ollama stop`.
+- **Electron: 257/257** (vorher 231, +26): `panels.test.js`, `provider-settings.test.js`; `setup-wizard.test.js` präzisiert (prüft jetzt je privilegiertem IPC-Handler die Hauptfenster-Prüfung statt einer festen Anzahl).
+- Snapshot `logs/ memory/ .selfdev/ config/` vor/nach dem Volllauf: identisch.
+
+### Live-Verifikation (echtes Backend neu gestartet, echtes Electron, Playwright/CDP)
+
+- Backend-Start: WebSocket 8765, Dashboard 8090, **Trinity Connect 8766**, Master-Token erzeugt. Null Tracebacks; einzige Warnungen: kein Claude-Key (bekannt) und der absichtlich falsche Groq-Test-Key (401).
+- `connect_example.py`: Registrierung, WS-Begrüßung, Antwort vom lokalen qwen2.5:14b über WS und REST.
+- Panel-Durchlauf 19/19 funktional: jeder Button öffnet sein Panel mit Cyan-Glow (`rgb(0, 212, 255)`), Identity (12 Fakten), Settings-Schalter hin und zurück („Gespeichert.“), Memory (143 Dateien/1246 RAG-Abschnitte), Skills (Slider 5 min – 8 h, drei Tiefen), Connections (Gerät sichtbar, URL kopiert, Test-Push in Warteschlange, Gerät entfernt, Live-Feed), Models (Test ohne Key → klare Meldung; Fake-Key gespeichert per IPC, „Anzeigen“, **echter Groq-Aufruf → „hat den API-Key abgelehnt“**, Key entfernt), Privacy „Kommt bald“, Meldungen, Schließen per Button/✕/Escape. settings.json danach inhaltlich wieder identisch zum Stand davor.
+- **Learn-Mode-Quicktest „Lerne Python asyncio in 3 Minuten“** über den HUD-Chat: Antwort nach 1,1 s, Lernplan (3 Unterthemen, 48 s Budget je Thema) nach 16 s, fertig nach **112 s** (Deadline 180 s), 6 Quellen (Wikipedia + Stack Overflow; DDG-Captcha erkannt und übersprungen), 5 LLM-Aufrufe / 5823+2099 Tokens, Skill-Karte im Verlauf, alle sechs Dateien im Vault, Telegram ohne Fehlermeldung, Status `complete`.
+
+### Bekannte Grenzen / offen
+
+1. **Inhaltsqualität hängt am lokalen Modell:** die asyncio-Zusammenfassung ist brauchbar, enthält aber Fachfehler von qwen2.5:14b (z.B. „asyncio.run_forever()“ statt `loop.run_forever()`, „parallel“ statt nebenläufig). Mit einem aktivierten Cloud-Provider (`llm_routing.learn` → z.B. `{"provider": "groq"}`) oder Perplexity als Quelle wird das besser — nicht getestet, kein echter Key vorhanden.
+2. Eine Session endet, sobald alles erledigt ist — sie füllt die vorgegebene Zeit nicht künstlich auf (3-min-Test: 112 s). Mehr Zeit = mehr Unterthemen/Quellen, nicht längeres Warten.
+3. Freie Websuche ohne API-Key ist hier blockiert (DDG/Google-Captcha) — allgemeine Themen („Investmentstrategien 2026“) bekommen ohne Perplexity-Key nur Wikipedia-Quellen.
+4. Während einer Lern-Session teilen sich Chat und Lernen das lokale Modell (Ollama arbeitet Anfragen nacheinander ab) — Chat-Antworten können dann länger dauern.
+5. „Kontext aktivieren“ gilt bis zum Backend-Neustart (nicht persistiert).
+6. BudgetGuard kennt nur Claude-Preise — Tokens der anderen Provider stehen in `logs/tokens.json`, aber mit Kosten 0.
+7. Cloud-Antworten kommen am Stück (ein Stream-Fragment), kein Provider-Streaming. Claude-Aufrufe haben weiterhin kein steuerbares Timeout (LLMService); der Router überspringt Claude, wenn das Gesamtlimit fast erreicht ist.
+8. Trinity Connect lauscht standardmäßig nur auf 127.0.0.1 — für Handy/andere Geräte `trinity_connect.host` auf `"0.0.0.0"` setzen (dann schützen nur die Tokens; kein TLS).
+9. **Vorbestehendes Isolationsleck (nicht von heute, nur gefunden):** ältere Tests (`test_main.py` u.a.) schreiben über `MemoryService._write` echte Dateien nach `C:\nonexistent-vault-for-tests\` (Sessions/Fakten, seit 2026-09-09). Der heute dort von einem neuen Test angelegte `Skills/`-Ordner wurde entfernt und die Ursache im LearnAgent behoben (#3); das alte Leck selbst ist noch offen.
+10. Telegram protokolliert erfolgreiche Sendungen nicht — dass Start- und Abschlussnachricht angekommen sind, bitte im Chat kurz bestätigen.
+
+## 2026-09-23 (Fortsetzung) — Build-Modus nach der Vorlage `Build.dc.html`
+
+Nutzer-Auftrag: der Build-Modus sah noch aus wie der alte Builder — optisch auf `infos/dashboard-design/Build.dc.html` bringen, OHNE Funktionsverlust von `builder-view.js` (ForceGraph3D, graph_state, Toggles, Positions-Speicherung).
+
+### Was sich geändert hat
+
+- **Eigene Builder-Titelleiste "TrinityOS Builder" + ✕ entfernt** — zurück nur noch über den Core-Tab der gemeinsamen Top-Bar, Win+B oder Sprache (alle über `app.js closeBuilderMode()`). `onCloseButtonClick` aus `builder-view.js`/`app.js` entfernt.
+- **Linke Icon-Leiste bleibt in Build sichtbar:** Rail + Seiten-Panel liegen jetzt in `.content-area` VOR den wechselnden Ansichten (`.mode-stack` mit `#chat-view`/`#builder-view`), vorher steckten sie in `#chat-view` und blendeten mit aus. Die Rail-Panels (Models, Skills, …) öffnen damit auch im Build-Modus.
+- **Canvas:** `#builder-network` liegt in `.build-canvas` — runde Ecken, 1px Border, `#0c0c0e` mit 24px/120px-Raster, Lineal oben (dynamisch alle 120px). Der 3D-Graph rendert transparent darüber (`rendererConfig.alpha` + `backgroundColor("rgba(0,0,0,0)")`), die englische Standard-Hilfezeile ist durch eine eigene ersetzt.
+- **Knotenfarben aus der Palette der Vorlage:** Agenten `#e2793c`, Services `#f6f1e7`, Modelle helles Akzent-Orange, Speicher warmes Grau, Fehler `#ff6e5a`; Links creme, aktive Links + Fluss-Partikel im Akzent. **Ausgewählter Knoten:** gestrichelter Akzent-Rahmen mit vier Eck-Anfassern (wie der ausgewählte Layout-Block der Vorlage), als Billboard zur Kamera gedreht, langsam rotierend — aus kurzen Mesh-Segmenten gebaut (bewusst keine LineDashed-/Sprite-Materialien der älteren three-Instanz, siehe Moduldoc).
+- **Bibliothek (links):** Mono-Überschriften je Bucket, Karten im rn-card-Stil mit Typ-Punkt + Status; Auswahl gestrichelt im Akzent; per Tastatur bedienbar.
+- **Schwebende Toolbar:** Undo/Redo (Knoten-Verschiebungen, auch Strg+Z/Strg+Y), Zoom −/100%/+ (Kamera-Abstand; 100 % = eingepasst, Klick auf die Prozentzahl passt neu ein), Verschieben (linke Maustaste verschiebt statt zu drehen), Speichern (alle Positionen über das bestehende `save_node_position`, auch Strg+S) + „Gespeichert vor X Min“.
+- **Eigenschaften (rechts):** Element, Typ, Status, Werte-Grid (X/Y/Z im Raum + Anzahl Links), Konfigurationszeilen + „Info“, Hinweisbox mit Akzent-Kante, Toggle-Knopf im Pillen-Stil, letzte Ereignisse.
+- **Backend (klein):** `save_node_position` wird mit `builder_saved {ok, count, saved_at}` an das anfragende Fenster bestätigt (vorher kam keine Rückmeldung — „Gespeichert“ hätte nur „gesendet“ bedeutet); `BuilderService.get_graph()` liefert `saved_at` (Datei-mtime von `memory/builder_graph.json`).
+
+### Nebenbei real gefundene und behobene Verhaltensfehler (nur durch den Live-Test sichtbar)
+
+1. **Knoten sprangen bei jedem graph_state-Update (alle 5 s) neu an:** `updateGraph()` baute jedes Mal neue Knoten-Objekte ohne x/y/z — nur die 2 Knoten mit gespeicherter Position blieben stehen. Jetzt werden die Objekte wiederverwendet; live geprüft: Position eines Knotens über zwei Updates identisch.
+2. **„Einpassen“ zeigte einen winzigen Haufen in einer leeren Canvas:** unverbundene Knoten (ungenutzte Modelle) trieben durch die Abstoßung immer weiter nach außen. Eigene sanfte Zentrier-Kraft (`centerGravity`) für nicht fixierte Knoten.
+3. **Auswählen flog die Kamera bis >2000 % an den Knoten heran** (alter Code: fester Abstand ~60 Einheiten). Jetzt Blickrichtung behalten, höchstens ~180 %.
+
+### Tests
+
+- **Electron: 269/269** (+12): neue `build-redesign.test.js`; drei Tests in `builder-mode.test.js` an den Auftrag angepasst und dabei verschärft (neue Palette statt Cyan/Blau, jetzt GAR KEIN `innerHTML` mehr in `builder-view.js`, ForceGraph3D mit Renderer-Konfiguration).
+- **Backend: 1222/1222** ohne den echten Ollama-Test (Trinity lief parallel beim Nutzer), +4 in `test_builder_saved.py`.
+
+### Live-Verifikation (echtes Electron über CDP)
+
+Core → Build → Core → Build per Tabs, linke Leiste in Build sichtbar, keine eigene Titelleiste, 22 Bibliotheks-Karten in 4 Buckets, Lineal 0/120/240/…, Zoom 125 % → 80 % → 100 %, Verschieben an/aus, Knoten ziehen → gespeichert + Undo → Redo, Speichern → „Gespeichert gerade eben“, **Toggle `proactive_agent` Deaktivieren → Aktivieren → wieder Deaktivieren** (Rückweg geprüft, settings.json danach identisch), Rail-Panel im Build-Modus, keine Konsolenfehler. Screenshots geprüft.
+
+**Hinweis zum Ablauf:** Während des Tests lief bereits Trinity des Nutzers (um 15:16 selbst gestartet) — mein Backend-Start trat deshalb nicht in Kraft, der erste Durchlauf ging gegen dessen Backend mit dem Stand VOR dieser Änderung (daher fehlte zunächst die Speicher-Bestätigung). Das laufende Backend wurde anschließend über den normalen Neustart-Weg (Exit 75, Supervisor) mit dem neuen Code neu gestartet und die Speicher-Bestätigung erneut geprüft. Die im Test gespeicherten Positionen wurden aus der Sicherung zurückgespielt (`memory/builder_graph.json` wieder mit den ursprünglichen 2 Positionen). Das Electron-Fenster des Nutzers zeigt den neuen Build-Modus erst nach einem Neuladen/Neustart der Oberfläche.
+
+### Bekannte Grenzen
+
+1. Zoom-Prozent bezieht sich auf den Abstand nach dem letzten Einpassen — kein absoluter Maßstab (3D-Raum).
+2. Undo/Redo gilt nur für Knoten-Verschiebungen dieser Sitzung (nicht für Toggles, nicht über einen Neustart hinweg). Rückgängig machen setzt einen vorher freien Knoten an seine alte Stelle FEST (die Speicherung kennt kein „Position löschen“).
+3. „Speichern“ fixiert alle Knoten an ihrer aktuellen Stelle — danach ordnet die Simulation nichts mehr selbst an.
+
+## 2026-09-23 (Fortsetzung 2) — 3D-Modell aus dem Builder entfernt: Build ist jetzt ein flacher Blueprint
+
+Nutzer-Auftrag: „das 3D-Modell aus dem Builder nehmen, das gehört da nicht mehr rein". Ersetzt den ForceGraph3D-Raum vom 2026-09-12 (damaliger Nutzerwunsch) — der Abschnitt direkt davor beschreibt noch die 3D-Fassung.
+
+- **`builder-view.js` neu als Blueprint (reines DOM/SVG):** Trinitys Bausteine aus `graph_state` erscheinen als Layout-Blöcke im Stil der Vorlage `Build.dc.html` (Typ + Status, Akzentkante je Typ: Agent Orange, Service Creme, Modell helles Orange, Speicher Grau; idle gedimmt, „aus"-Badge für abgeschaltete Toggles, ausgewählt gestrichelt mit vier Anfassern), automatisch in Spalten angeordnet (Agenten | Services | Modelle + Speicher). Verbindungen als SVG-Kurven, aktive gestrichelt im Akzent und animiert (ersetzt die 3D-Fluss-Partikel), Andockpunkte entlang der Blockseite verteilt, Verbindungen des ausgewählten Blocks hervorgehoben.
+- **Unverändert funktionsfähig:** Toggles (`toggle_node`), Auswahl + Eigenschaften (jetzt exakt wie die Vorlage: X/Y/B/H), Block ziehen (Raster-Snap 12px) mit Speicherung, Undo/Redo, Pfeiltasten verschieben den ausgewählten Block, Zoom (Mausrad um den Zeiger, −/+, Klick auf die Prozentzahl = Einpassen; die Prozentzahl ist jetzt ein echter Maßstab), Fläche ziehen = Ansicht bewegen, „Verschieben"-Werkzeug (bewegt die Ansicht auch über Blöcken), Speichern + „Gespeichert vor X Min". Raster und Lineal wandern mit Zoom/Verschieben mit.
+- **Keine externen Skripte mehr:** `three`/`3d-force-graph` aus `index.html` entfernt, CSP `script-src` wieder nur `'self'` (jsdelivr bleibt nur für die Schriften).
+- **Positionen:** gespeichert mit `plane: "blueprint"`; `BuilderService.get_graph()` reicht `plane` durch. Alte 3D-Koordinaten (ohne `plane`) werden ignoriert statt Blöcke irgendwohin zu werfen — die Datei muss nicht bereinigt werden.
+- **Tests:** Electron 269/269 (3D-/CDN-Tests auf den neuen Soll-Zustand umgestellt und verschärft: nur lokale Skripte, keine 3D-Reste im Code; ein Ladebildschirm-Test war zufällig an dem entfernten CDN-Kommentar verankert). Backend 1237/1237 inklusive echtem Ollama-Test.
+- **Live (eigene Backend-/Electron-Instanz, Trinity lief nicht):** 11/11 — kein WebGL/THREE/externes Skript, 22 Blöcke in 4 Spalten, 22 Verbindungen, Zoom, Ansicht ziehen, Auswahl, Block ziehen → gespeichert, Undo/Redo, **Position übersteht Neuladen**, Toggle `proactive_agent` hin und zurück (inkl. „aus"-Badge), Core ↔ Build, keine Konsolenfehler. Test-Position danach aus der Sicherung zurückgespielt, settings.json identisch.
+- **Offen:** `TRINITY_Zieldatei.md` nennt ForceGraph3D noch als Builder-Technik (Block 4, Stack-Tabelle) — bewusst nicht angefasst (Arbeitskopie des Nutzers).
+
+## 2026-09-23 (Fortsetzung 3) — Google Gemini als Cloud-Provider
+
+Nutzer-Auftrag: API-Keys um Gemini ergänzen. `gemini` in `cloud_llm_service.py` (`PROVIDERS`, `DEFAULT_PRIORITY` nach openai), `electron/provider-settings.js` (IPC-Whitelist), `config/settings.example.json` (`api_providers.gemini`, `cloud_routing.priority`). Läuft wie Groq/Together über das vorhandene openai-SDK gegen Googles OpenAI-kompatiblen Endpunkt `https://generativelanguage.googleapis.com/v1beta/openai/` — keine neue Abhängigkeit. Standardmodell `gemini-2.5-flash` (im Models-Panel änderbar; ohne echten Key nicht gegen die aktuelle Modellliste geprüft). In der echten `config/settings.json` nur `api_providers.gemini` ergänzt (leer, deaktiviert), alles andere nachweislich unverändert; die dortige `cloud_routing.priority`-Liste bleibt, wie sie ist — nicht aufgeführte Provider hängt der Service automatisch hinten an.
+
+**Real gefunden:** Gemini meldet einen falschen Key als HTTP **400** ("Please pass a valid API key"), nicht 401 — Trinity hätte "stimmt der Modellname?" gemeldet. `_classify_sdk_error` erkennt Key-Fehler jetzt zusätzlich am Meldungstext; live gegen den echten Endpunkt geprüft ("Google Gemini hat den API-Key abgelehnt"), ein echter Modellfehler bleibt ein Modellfehler (Test).
+
+Tests: Backend 1224/1224 ohne den (unbetroffenen) Ollama-Test, +2 in `test_cloud_llm_service.py`; Electron 269/269.
+
+Zusammen mit den beiden Build-Abschnitten davor committet (`feat: Build-Modus als Blueprint ohne 3D, Gemini als Cloud-Provider`). `TRINITY_Zieldatei.md` nennt ForceGraph3D weiterhin als Builder-Technik (nicht angefasst).
+
+## 2026-09-23 (Fortsetzung 4) — Dokumente auf den Blueprint-Builder umgestellt
+
+Nutzer-Freigabe ("du kannst ForceGraph3D machen") für den offenen Punkt aus Fortsetzung 2/3: `TRINITY_Zieldatei.md` nennt ForceGraph3D nicht mehr als Builder-Technik — Stand-Übersicht (Block 4, Phase 8, Phase 11 mit Hinweis auf die Ablösung), Stack-Tabelle ("Blueprint aus DOM/SVG, kein 3D, keine externen Skripte — Nutzer-Entscheidung 2026-09-23") und Block-4-Tabelle (Überschrift ohne "3D", Builder-Panel/Netzwerk/Datenflows beschreiben jetzt Blöcke, Spalten und animierte Linien). Zusätzlich mitgezogen, weil sonst Tester nach einem drehbaren 3D-Graphen suchen würden: `README.md` (Builder-Satz) und `BETA_TESTPLAN.md` Fall 8 (komplett auf den heutigen Stand: BUILD-Tab statt „BUILDER"-Link, keine eigene Titelleiste/✕ mehr, Blöcke ziehen/zoomen/Rückgängig/Speichern, kein Internet mehr nötig). `TESTPLAN.md` Z. 94 ist ein historischer Vermerk und bleibt.
+
+**Gefunden, nicht geändert (vorbestehend, gehört nicht zum 3D-Thema):** `TRINITY_Zieldatei.md` führt in Block 4 einen umschaltbaren „Memory-Graph (Vault-Struktur)" als ✅ — den gibt es im Frontend seit Phase 8 (`be2a709`) nicht mehr; das Backend hat nur noch `GraphStateService.vault_snapshot()`, das nirgends gesendet wird. Dem Nutzer zur Entscheidung vorgelegt — **Antwort: „brauchen wir nicht mehr"**. Zieldatei korrigiert (Block-4-Zeile als entfallen markiert, „Vault-Graph" aus Stand-Übersicht und Stack-Tabelle entfernt). `GraphStateService.vault_snapshot()` bleibt als ungenutzter Backend-Code stehen (wird nirgends aufgerufen und hat keine Tests); kann bei Gelegenheit entfernt werden. Alles zusammen committet und nach GitHub gepusht.

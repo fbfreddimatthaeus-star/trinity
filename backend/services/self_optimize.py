@@ -299,6 +299,15 @@ def log_interaction(
     )
 
 
+def log_event(event_type: str, **fields: Any) -> None:
+    """Weitere Protokoll-Einträge neben Interaktionen und State-Wechseln
+    (2026-09-23: Cloud-Provider-Aufrufe, Trinity-Connect-Nachrichten, Learn-
+    Mode-Sessions — Regel 3 "alle Interaktionen werden geloggt"). Jede
+    Auswertung dieser Datei (Selbstoptimierung, RAG-Lernzyklus, Dashboard)
+    filtert auf type=='interaction' — diese Einträge verfälschen sie nicht."""
+    _append({"type": event_type, "timestamp": datetime.now(timezone.utc).isoformat(), **fields})
+
+
 def log_state_transition(state: str) -> None:
     """state: idle | listening | thinking | speaking"""
     _append(

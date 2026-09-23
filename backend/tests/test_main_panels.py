@@ -1,0 +1,213 @@
+"""WebSocket-Handler der Panels in der linken HUD-Leiste (2026-09-23,
+Aufgaben 1-4). Jede neue WS-Nachricht muss beantwortet werden, darf nur
+Whitelist-Einstellungen ändern und nie einen Key ans HUD schicken."""
+from __future__ import annotations
+
+import asyncio
+import json
+from pathlib import Path
+from unittest.mock import AsyncMock, MagicMock
+
+import pytest
+
+from backend.main import PANEL_SETTINGS, PANEL_WS_HANDLERS, TrinityCore
+from backend.services import config
+
+
+def make_core(tmp_path=None, **overrides):
+    # Ohne tmp_path ein garantiert nicht existierender Pfad (NICHT das in
+    # test_main.py genutzte C:\nonexistent-vault-for-tests — das legen ältere
+    # Tests über MemoryService._write tatsächlich an).
+    vault = str(tmp_path / "vault") if tmp_path else str(Path(config.SETTINGS_PATH).parent / "kein-vault")
+    settings = {
+        "local_llm": {"enabled": False},
+        "anthropic": {"api_key": "sk-ant-DEIN-KEY"},
+        "telegram": {"bot_token": "", "chat_id": "", "allowed_user_id": ""},
+        "memory": {"vault_path": vault},
+        "voice_loop": {"enabled": False},
+        "wake_word": {"enabled": False},
+        "self_dev": {"enabled": False},
+        "tts": {"engine": "pyttsx3"},
+        "onboarding": {"completed": True},
+        "api_providers": {"groq": {"api_key": "gsk-geheim-123456789", "enabled": True}},
+    }
+    settings.update(overrides)
+    core = TrinityCore(settings)
+    core._speak_with_interrupt = MagicMock(return_value=True)
+    core.wake_word = MagicMock()
+    core.broadcast = MagicMock()
+    return core
+
+
+def ask(core, payload):
+    ws = MagicMock()
+    ws.send = AsyncMock()
+    asyncio.run(core.handle_ws_message(ws, json.dumps(payload)))
+    return [json.loads(call.args[0]) for call in ws.send.call_args_list]
+
+
+def test_every_panel_message_type_has_a_handler_method():
+    core = make_core()
+    for msg_type, method in PANEL_WS_HANDLERS.items():
+        assert callable(getattr(core, method, None)), f"{msg_type} -> {method} fehlt"
+
+
+def test_identity_get(tmp_path):
+    vault = tmp_path / "vault"
+    (vault / "Fakten").mkdir(parents=True)
+    (vault / "identity.md").write_text("# Trinity\nDirekt und freundlich.", encoding="utf-8")
+    (vault / "Fakten" / "trinity-fakten.md").write_text("# Fakten\n\n- Nutzer heißt Frederik\n- Mag Kaffee\n", encoding="utf-8")
+    reply = ask(make_core(tmp_path), {"type": "identity_get"})[0]
+    assert reply["type"] == "identity_info" and reply["vault_ok"] is True
+    assert reply["identity"].startswith("# Trinity") and reply["facts"] == ["Nutzer heißt Frederik", "Mag Kaffee"]
+
+
+def test_settings_get_lists_only_whitelisted_keys():
+    reply = ask(make_core(), {"type": "settings_get"})[0]
+    assert reply["type"] == "settings_info"
+    assert [s["key"] for s in reply["settings"]] == list(PANEL_SETTINGS)
+    engine = next(s for s in reply["settings"] if s["key"] == "tts.engine")
+    assert engine["options"] == ["pyttsx3", "xtts"]
+
+
+def test_settings_update_writes_settings_json_and_applies_live():
+    core = make_core()
+    reply = ask(core, {"type": "settings_update", "key": "ui.show_token_count", "value": True})[0]
+    assert reply == {"type": "settings_saved", "key": "ui.show_token_count", "value": True, "ok": True,
+                     "restart_needed": False, "message": "Gespeichert."}
+    assert json.loads(Path(config.SETTINGS_PATH).read_text(encoding="utf-8"))["ui"]["show_token_count"] is True
+    assert core.show_token_count is True
+
+
+def test_settings_update_for_restart_only_setting_says_so():
+    reply = ask(make_core(), {"type": "settings_update", "key": "voice_loop.enabled", "value": False})[0]
+    assert reply["ok"] is True and reply["restart_needed"] is True and "Neustart" in reply["message"]
+
+
+@pytest.mark.parametrize("payload", [
+    {"key": "anthropic.api_key", "value": "sk-ant-evil"},       # nicht auf der Whitelist
+    {"key": "memory.vault_path", "value": "C:\\"},
+    {"key": "tts.engine", "value": "evil"},                     # kein erlaubter Wert
+    {"key": "proactive.enabled", "value": "true"},              # String statt bool
+])
+def test_settings_update_rejects_anything_else(payload):
+    reply = ask(make_core(), {"type": "settings_update", **payload})[0]
+    assert reply["ok"] is False
+    assert not Path(config.SETTINGS_PATH).exists()
+
+
+def test_memory_get_counts_notes_and_skips_hidden_folders(tmp_path):
+    vault = tmp_path / "vault"
+    (vault / "Sessions").mkdir(parents=True)
+    (vault / "Sessions" / "HEUTE.md").write_text("**User:** hi\n**Trinity:** hallo\n", encoding="utf-8")
+    (vault / ".trash").mkdir()
+    (vault / ".trash" / "alt.md").write_text("x", encoding="utf-8")
+    reply = ask(make_core(tmp_path), {"type": "memory_get"})[0]
+    assert reply["type"] == "memory_info" and reply["session_messages"] == 2
+    assert reply["folders"] == [{"name": "Sessions", "notes": 1}]
+    assert all(".trash" not in n["path"] for n in reply["recent_notes"])
+
+
+def test_open_vault_folder_only_opens_folders_inside_the_vault(tmp_path):
+    (tmp_path / "vault" / "Skills" / "rust").mkdir(parents=True)
+    core = make_core(tmp_path)
+    core.control_service.open_file = MagicMock(return_value=True)
+    assert ask(core, {"type": "open_vault_folder", "path": "Skills/rust"})[0]["ok"] is True
+    assert ask(core, {"type": "open_vault_folder", "path": "..\\.."})[0]["ok"] is False
+    assert ask(core, {"type": "open_vault_folder", "path": "C:\\Windows"})[0]["ok"] is False
+    assert core.control_service.open_file.call_count == 1
+
+
+def test_notices_get_returns_active_and_recent():
+    core = make_core()
+    core.notice("ollama_down", "Ollama aus", level="warning", sticky=True)
+    core.notice("kurz", "Nur ein Hinweis")
+    reply = ask(core, {"type": "notices_get"})[0]
+    assert [n["code"] for n in reply["active"]] == ["ollama_down"]
+    assert [n["code"] for n in reply["recent"]] == ["kurz", "ollama_down"]
+
+
+def test_providers_get_never_contains_a_key():
+    replies = ask(make_core(), {"type": "providers_get"})
+    assert replies[0]["type"] == "providers_info"
+    assert "gsk-geheim" not in json.dumps(replies)
+    groq = next(p for p in replies[0]["providers"] if p["name"] == "groq")
+    assert groq["key_set"] is True and groq["key_hint"] == "…6789"
+    assert replies[0]["routing_mode"] == "local_first"
+
+
+def test_providers_reload_reads_settings_json_fresh():
+    core = make_core()
+    Path(config.SETTINGS_PATH).write_text(json.dumps({
+        "routing_mode": "cloud_first",
+        "api_providers": {"openai": {"api_key": "sk-proj-neu-12345", "enabled": True}},
+    }), encoding="utf-8")
+    reply = ask(core, {"type": "providers_reload"})[0]
+    assert reply["routing_mode"] == "cloud_first" and core.router.routing_mode == "cloud_first"
+    assert core.cloud.usable_providers() == ["openai"] or core.cloud.usable_providers() == []  # je nach SDK
+    assert core.router.llm is core.llm
+
+
+def test_provider_test_rejects_unknown_provider_and_reports_missing_key():
+    core = make_core()
+    assert ask(core, {"type": "provider_test", "provider": "evil"})[0]["ok"] is False
+    reply = ask(core, {"type": "provider_test", "provider": "mistral"})[0]
+    assert reply["type"] == "provider_test_result" and reply["ok"] is False and reply["kind"] in ("no_key", "sdk_missing")
+
+
+def test_connect_status_includes_telegram_and_dashboard():
+    reply = ask(make_core(), {"type": "connect_status"})[0]
+    assert reply["type"] == "connect_status" and reply["port"] == 8766
+    assert reply["telegram"] == {"configured": False, "chat_id_known": False}
+    assert "dashboard" in reply
+
+
+def test_connect_remove_unknown_device():
+    replies = ask(make_core(), {"type": "connect_remove_device", "device_id": "gibtsnicht"})
+    assert replies[0] == {"type": "connect_device_removed", "device_id": "gibtsnicht", "ok": False}
+    assert replies[1]["type"] == "connect_status"
+
+
+def test_connect_messages_run_through_process_turn_silently():
+    core = make_core()
+    core.process_turn = MagicMock(return_value={"reply": "Klar.", "source": "orchestrator"})
+    assert core.handle_connect_message({"name": "Handy"}, "Hallo") == "Klar."
+    core.process_turn.assert_called_once_with("Hallo", speak=False)
+
+
+def test_skills_get_and_learn_start_without_vault_is_honest():
+    core = make_core()
+    info = ask(core, {"type": "skills_get"})[0]
+    assert info["type"] == "skills_info" and info["skills"] == [] and info["active_session"] is None
+    started = ask(core, {"type": "learn_start", "topic": "Rust", "duration_minutes": 10, "depth": "standard"})[0]
+    assert started["type"] == "learn_started" and started["ok"] is False and "Vault" in started["message"]
+
+
+def test_learn_cancel_without_session():
+    assert ask(make_core(), {"type": "learn_cancel"})[0] == {"type": "learn_cancelled", "ok": False}
+
+
+def test_skill_handlers_with_bad_input_do_not_crash():
+    core = make_core()
+    assert ask(core, {"type": "skill_details", "slug": 42})[0]["ok"] is False
+    assert ask(core, {"type": "skill_delete", "slug": None})[0]["ok"] is False
+    assert ask(core, {"type": "skill_activate", "slug": "gibtsnicht", "active": True})[0]["type"] == "skills_info"
+
+
+def test_a_failing_panel_handler_answers_with_panel_error():
+    core = make_core()
+    core._identity_info = MagicMock(side_effect=RuntimeError("kaputt"))
+    reply = ask(core, {"type": "identity_get"})[0]
+    assert reply == {"type": "panel_error", "request": "identity_get", "message": "Das hat nicht geklappt."}
+
+
+def test_handle_user_text_adds_skill_context_to_the_system_prompt():
+    core = make_core()
+    core.memory.get_context = MagicMock(return_value={"combined": "IDENTITÄT"})
+    core.router = MagicMock()
+    core.router.skill_context_for.return_value = "[SKILL-KONTEXT: Rust — gelernt am 23.09.2026]\nOwnership"
+    core.router.ask.return_value = {"text": "Antwort", "source": "ollama-qwen2.5:14b"}
+    core.handle_user_text("Was ist Ownership in Rust?")
+    system_prompt = core.router.ask.call_args_list[0].args[0]  # danach folgt ggf. die Sitzungs-Komprimierung
+    assert system_prompt.startswith("IDENTITÄT\n\n[SKILL-KONTEXT: Rust")
+    assert "WICHTIG: Deine Antwort wird laut vorgelesen" in system_prompt

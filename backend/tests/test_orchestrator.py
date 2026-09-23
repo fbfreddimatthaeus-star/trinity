@@ -47,12 +47,35 @@ def isolated_token_log(tmp_path, monkeypatch):
         ("Generier mir ein Bild von einem Fuchs im Wald.", "image_gen"),
         ("Erstelle ein Bild von einer Berglandschaft.", "image_gen"),
         ("Mal mir eine Katze.", "image_gen"),
+        ("Recherchiere im Web nach den neuesten Ollama-Modellen.", "research"),
+        ("Such im Internet nach der aktuellen Trinity-Version.", "research"),
+        ("Google mal die Öffnungszeiten vom Bäcker.", "research"),
+        ("Analysiere dieses Video: https://youtube.com/watch?v=abc", "research"),
+        ("Schau dir dieses Video an und sag mir was passiert.", "research"),
         ("Wie ist das Wetter heute?", "chat"),
         ("Was ist die Hauptstadt von Frankreich?", "chat"),
+        # Kollisions-Check (siehe INTENT_KEYWORDS["research"]-Kommentar): diese
+        # Phrasen sind WÖRTLICH bereits TASK_TYPE_KEYWORDS["research"] (chat-
+        # Intent, task_type="research", Claude/lokale Modelle OHNE Web-
+        # Zugriff) — der neue `research`-INTENT darf sie NICHT kapern, sonst
+        # bricht der bestehende, produktive Pfad für jede solche Frage.
+        ("Was weißt du über Schwarze Löcher?", "chat"),
+        ("Recherchier mal, wer Albert Einstein war.", "chat"),
+        ("Finde heraus, wie Photosynthese funktioniert.", "chat"),
+        ("Informationen über die Geschichte Roms bitte.", "chat"),
     ],
 )
 def test_classify_intent(text, expected):
     assert classify_intent(text) == expected
+
+
+def test_research_task_type_keywords_still_route_to_chat_not_research_intent():
+    """Zusätzliche, explizite Absicherung des Kollisions-Checks oben: die
+    alte task_type-Klassifikation (siehe classify_task_type()) bleibt für
+    genau diese Wörter unverändert 'research' — nur der neue, viel
+    teurere/invasivere Web-Intent greift nicht mehr ungewollt dafür."""
+    assert classify_intent("Was weißt du über Photosynthese?") == "chat"
+    assert classify_task_type("Was weißt du über Photosynthese?") == "research"
 
 
 def test_handle_remember_extracts_fact_after_keyword():
@@ -208,6 +231,72 @@ def test_handle_image_gen_failure_returns_clear_message_without_crash():
     reply = orch.handle_image_gen("Mal mir eine Katze.")
     assert reply["image"] is None
     assert "nicht" in reply["chat"].lower()
+
+
+def test_handle_research_without_agent_configured_returns_clear_message():
+    """Regel 4/9/10: kein web_research_agent übergeben (Standard bei
+    Orchestrator(...) ohne den Parameter) darf nicht crashen."""
+    orch = Orchestrator(MagicMock(), MagicMock(), MagicMock())
+    reply = orch.handle_research("Recherchiere im Web nach Ollama.")
+    assert "nicht eingerichtet" in reply["chat"]
+    assert "nicht eingerichtet" in reply["speech"]
+
+
+def test_handle_research_extracts_topic_after_keyword_uses_virtual_mode():
+    """Wie bei handle_remember() (siehe dortigen Test) bleibt ein
+    Verbindungswort wie "nach" nach dem erkannten Schlüsselwort stehen —
+    kein Sonderfall nur für research, gleiches etabliertes Verhalten."""
+    agent = MagicMock()
+    agent.research.return_value = 'Recherche zu "Ollama-Modelle": ...'
+    orch = Orchestrator(MagicMock(), MagicMock(), MagicMock(), web_research_agent=agent)
+    reply = orch.handle_research("Recherchiere im Web nach Ollama-Modelle")
+    agent.research.assert_called_once()
+    call_args = agent.research.call_args
+    topic = call_args.args[0]
+    assert "Ollama-Modelle" in topic
+    assert call_args.kwargs.get("mode") == "virtual"
+    assert "Vault" in reply["speech"]
+    assert reply["chat"] == agent.research.return_value
+
+
+def test_handle_research_real_browser_phrase_switches_mode_and_is_stripped_from_topic():
+    agent = MagicMock()
+    agent.research.return_value = "ok"
+    orch = Orchestrator(MagicMock(), MagicMock(), MagicMock(), web_research_agent=agent)
+    orch.handle_research("Recherchiere im Web nach Ollama-Modelle, nutze meinen echten Browser")
+    args, kwargs = agent.research.call_args
+    assert kwargs.get("mode") == "real" or (len(args) > 1 and args[1] == "real")
+    topic = args[0]
+    assert "echten Browser" not in topic
+
+
+def test_handle_research_video_url_routes_to_youtube_research():
+    agent = MagicMock()
+    agent.youtube_research.return_value = "Video-Recherche abgeschlossen."
+    orch = Orchestrator(MagicMock(), MagicMock(), MagicMock(), web_research_agent=agent)
+    reply = orch.handle_research("Analysiere dieses Video: https://youtube.com/watch?v=abc123")
+    agent.youtube_research.assert_called_once()
+    call_args = agent.youtube_research.call_args
+    assert call_args.args[0] == "https://youtube.com/watch?v=abc123" or call_args.kwargs.get("url") == "https://youtube.com/watch?v=abc123"
+    agent.research.assert_not_called()
+    assert reply["chat"] == "Video-Recherche abgeschlossen."
+
+
+def test_handle_research_video_word_without_url_falls_back_to_normal_research():
+    agent = MagicMock()
+    agent.research.return_value = "ok"
+    orch = Orchestrator(MagicMock(), MagicMock(), MagicMock(), web_research_agent=agent)
+    orch.handle_research("Schau dir dieses Video an, das ich dir gleich schicke.")
+    agent.youtube_research.assert_not_called()
+    agent.research.assert_called_once()
+
+
+def test_handle_research_never_crashes_when_agent_raises():
+    agent = MagicMock()
+    agent.research.side_effect = RuntimeError("boom")
+    orch = Orchestrator(MagicMock(), MagicMock(), MagicMock(), web_research_agent=agent)
+    reply = orch.handle_research("Recherchiere im Web nach irgendwas")
+    assert "schiefgegangen" in reply["chat"]
 
 
 def test_handle_builder_returns_open_action_by_default():

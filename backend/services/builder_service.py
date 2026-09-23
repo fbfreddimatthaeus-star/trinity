@@ -36,6 +36,7 @@ from __future__ import annotations
 import json
 import logging
 import threading
+from datetime import datetime, timezone
 from pathlib import Path
 
 from backend.services.config import get as cfg_get
@@ -99,12 +100,28 @@ class BuilderService:
                 node["y"] = pos.get("y")
                 if "z" in pos:
                     node["z"] = pos.get("z")
+                # 2026-09-23: der Build-Modus ist ein flacher Blueprint (kein 3D-
+                # Raum mehr). "plane" sagt dem Frontend, ob x/y Blueprint-
+                # Koordinaten sind — alte 3D-Positionen haben kein "plane" und
+                # werden dort ignoriert statt Blöcke irgendwohin zu werfen.
+                if pos.get("plane"):
+                    node["plane"] = pos.get("plane")
             settings_path = TOGGLEABLE_NODES.get(node["id"])
             node["toggleable"] = settings_path is not None
             if settings_path:
                 node["enabled"] = bool(cfg_get(settings, settings_path, False))
 
+        # Build-Toolbar (2026-09-23): "Gespeichert vor X Min" — Zeitpunkt der
+        # letzten Positions-Speicherung (Datei-mtime), None wenn noch nie gespeichert.
+        snapshot["saved_at"] = self.saved_at()
         return snapshot
+
+    def saved_at(self) -> str | None:
+        try:
+            mtime = GRAPH_STATE_PATH.stat().st_mtime
+        except OSError:
+            return None
+        return datetime.fromtimestamp(mtime, tz=timezone.utc).isoformat(timespec="seconds")
 
     def get_node_status(self, node_id: str) -> dict | None:
         for node in self.get_graph()["nodes"]:

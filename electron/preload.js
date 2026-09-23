@@ -20,4 +20,8 @@ contextBridge.exposeInMainWorld("trinityAPI", {
   // ein einzelner Schritt ("api_key"); alles andere öffnet die Ersteinrichtung.
   restartBackend: () => ipcRenderer.invoke("restart-backend"),
   openSetup: (mode) => ipcRenderer.send("open-setup", mode),
+  // 2026-09-23: Models-Panel (Cloud-Provider-Keys, routing_mode — geprüft in
+  // electron/provider-settings.js) und Connections-Panel (Kopieren).
+  saveProviderSettings: (patch) => ipcRenderer.invoke("save-provider-settings", patch),
+  copyToClipboard: (text) => ipcRenderer.invoke("copy-to-clipboard", text),
 });

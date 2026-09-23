@@ -29,14 +29,39 @@ task_type=="code" hängt `_augment_with_rag_context()` relevante Ausschnitte
 aus Trinitys eigenem Quellcode an den System-Prompt (siehe
 codebase_rag.py) — optional, ohne codebase_rag-Instanz oder ohne Index
 unverändertes Verhalten.
+
+Cloud-Provider (2026-09-23, siehe cloud_llm_service.py): ein llm_routing-
+Eintrag darf statt eines Modellnamens ein Objekt sein,
+`{"model": "sonar-pro", "provider": "perplexity"}` (provider: ollama |
+claude/anthropic | openai | groq | mistral | perplexity | cohere |
+together_ai | gemini). `routing_mode` in settings.json entscheidet, wann die Cloud dran ist:
+    local_first (Standard): Ollama zuerst (research/complex bleiben wie
+        bisher Claude-zuerst), aktivierte Cloud-Provider erst, wenn alle
+        lokalen Modelle scheitern — VOR dem letzten Claude-Fallback. Ein im
+        Eintrag benannter Cloud-Provider ist dabei der erste Fallback.
+    cloud_first: Cloud zuerst (der im Eintrag benannte Provider, sonst die
+        aktivierten in cloud_routing.priority-Reihenfolge), Ollama als Fallback.
+    hybrid: task_types, deren Eintrag einen Cloud-Provider (oder Claude)
+        nennt, gehen zuerst dorthin; alle anderen laufen wie local_first.
+Ohne CloudLLMService oder ohne aktivierten Provider: exakt das alte Verhalten.
+
+Learn Mode (2026-09-23, siehe backend/agents/learn_agent.py):
+`_check_skill_context()` prüft, ob eine Nutzer-Nachricht zu einem gelernten
+Skill passt, und liefert dann dessen Wissen als zusätzlichen System-Prompt-
+Block. TrinityCore.handle_user_text()/Orchestrator.handle_code() hängen ihn
+über `skill_context_for()` an — ask() selbst bleibt davon unberührt.
 """
 from __future__ import annotations
 
+import asyncio
 import contextlib
 import contextvars
 import logging
 import threading
+import time
 
+from backend.services.cloud_llm_service import PROVIDERS as CLOUD_PROVIDERS
+from backend.services.cloud_llm_service import CloudProviderError
 from backend.services.config import get as cfg_get
 from backend.services.llm_service import LLMService, FALLBACK_TEXT
 from backend.services.local_llm_service import LocalLLMError, LocalLLMService
@@ -44,6 +69,16 @@ from backend.services.local_llm_service import LocalLLMError, LocalLLMService
 logger = logging.getLogger("trinity.model_router")
 
 CLAUDE_TARGET = "claude"
+OLLAMA_PROVIDER = "ollama"
+ROUTING_MODES = ("local_first", "cloud_first", "hybrid")
+_CLAUDE_PROVIDER_NAMES = {"claude", "anthropic"}
+_OLLAMA_PROVIDER_NAMES = {"", "ollama", "local"}
+
+# Skill-Erkennung (Learn Mode): höchstens so viele Skills gleichzeitig im
+# Prompt, und nur so lange darf die LLM-Entscheidung "passt ein Skill?" dauern
+# — sie läuft VOR der eigentlichen Antwort und darf sie nie spürbar bremsen.
+MAX_SKILLS_PER_TURN = 2
+SKILL_PICK_TIMEOUT_SECONDS = 8.0
 
 # Beta 2.3: Meldungen wie "Das lokale Modell braucht länger als erwartet — ich
 # wechsle auf Claude." sollen NUR bei Anfragen erscheinen, die der Nutzer selbst
@@ -82,9 +117,16 @@ def _without_apology(on_chunk):
 class ModelRouter:
     def __init__(
         self, settings: dict, llm_service: LLMService, local_llm_service: LocalLLMService, codebase_rag=None,
+        cloud_llm_service=None, learn_agent=None,
     ):
         self.llm = llm_service
         self.local = local_llm_service
+        # 2026-09-23 — beide optional (Default None, gleicher Präzedenzfall wie
+        # codebase_rag): ohne CloudLLMService gibt es keine Cloud-Stufe, ohne
+        # LearnAgent keine Skill-Erkennung. TrinityCore übergibt beide.
+        self.cloud = cloud_llm_service
+        self.learn_agent = learn_agent
+        self.routing_mode = self._normalize_mode(cfg_get(settings, "routing_mode", "local_first"))
         # Phase 11 Feature 1 (Codebase-RAG, "Trinity kennt sich selbst") —
         # optional (Default None): TrinityCore übergibt eine echte
         # CodebaseRAG-Instanz, Tests/andere Aufrufer dürfen den Parameter
@@ -139,6 +181,23 @@ class ModelRouter:
         self.on_event = None
 
     # ------------------------------------------------------------------
+    @staticmethod
+    def _normalize_mode(value) -> str:
+        mode = str(value or "local_first").strip().lower()
+        if mode not in ROUTING_MODES:
+            logger.warning("routing_mode '%s' unbekannt — nutze local_first", value)
+            return "local_first"
+        return mode
+
+    def apply_settings(self, settings: dict) -> None:
+        """Nach dem Speichern im Models-Panel (routing_mode, llm_routing) — ohne
+        Backend-Neustart. Modellnamen/VRAM-Werte bleiben bis zum Neustart."""
+        self.routing_mode = self._normalize_mode(cfg_get(settings, "routing_mode", "local_first"))
+        configured_routing = cfg_get(settings, "llm_routing", {}) or {}
+        if isinstance(configured_routing, dict):
+            self.routing = {**self.routing, **configured_routing}
+
+    # ------------------------------------------------------------------
     def last_failure(self) -> dict:
         """Ursachen des letzten ask()-Aufrufs im AUFRUFENDEN Thread:
         {'local': [kind, ...], 'claude': reason | None}. `kind` ist die
@@ -148,7 +207,10 @@ class ModelRouter:
         schiefging. TrinityCore nutzt das, um bei source=='fallback' eine
         verständliche Meldung statt "keine Verbindung zu Claude" zu geben."""
         failure = getattr(self._tls, "failure", None) or {}
-        return {"local": list(failure.get("local", [])), "claude": failure.get("claude")}
+        result = {"local": list(failure.get("local", [])), "claude": failure.get("claude")}
+        if failure.get("cloud"):
+            result["cloud"] = list(failure["cloud"])  # ["groq:auth", ...] — nur wenn eine Cloud-Stufe lief
+        return result
 
     def _claude_available(self) -> bool:
         """True nur, wenn Claude als nächste Stufe WIRKLICH antworten könnte."""
@@ -171,7 +233,13 @@ class ModelRouter:
             logger.debug("on_event-Callback fehlgeschlagen: %s", exc)
 
     def _reset_failure(self) -> None:
-        self._tls.failure = {"local": [], "claude": None}
+        self._tls.failure = {"local": [], "claude": None, "cloud": []}
+
+    def _remaining(self) -> float | None:
+        """Restzeit des aktuellen ask()-Aufrufs in DIESEM Thread (timeout_seconds
+        als Gesamtlimit über alle Stufen), None = kein Limit."""
+        deadline = getattr(self._tls, "deadline", None)
+        return None if deadline is None else deadline - time.monotonic()
 
     def _note_local_failure(self, exc: Exception) -> None:
         kind = getattr(exc, "kind", "other")
@@ -186,8 +254,33 @@ class ModelRouter:
             failure["claude"] = reason if isinstance(reason, str) else "error"
 
     # ------------------------------------------------------------------
+    def _routing_entry(self, task_type: str) -> tuple[str, str]:
+        """(model, provider) für einen task_type. provider ist "ollama",
+        CLAUDE_TARGET oder ein Cloud-Provider-Name. Ein llm_routing-Wert darf
+        ein String (bisheriges Format) oder ein Objekt {"model", "provider"}
+        sein; bei Claude ist `model` leer, solange kein eigenes Modell steht."""
+        raw = self.routing.get(task_type) or self.routing.get("default") or self.primary_model
+        if isinstance(raw, dict):
+            model = str(raw.get("model") or "").strip()
+            provider = str(raw.get("provider") or "").strip().lower()
+        else:
+            model, provider = str(raw).strip(), ""
+        if provider in _CLAUDE_PROVIDER_NAMES or (not provider and model == CLAUDE_TARGET):
+            return ("" if model == CLAUDE_TARGET else model), CLAUDE_TARGET
+        if provider in _OLLAMA_PROVIDER_NAMES:
+            return (model or self.primary_model), OLLAMA_PROVIDER
+        if provider in CLOUD_PROVIDERS:
+            return model, provider
+        logger.warning("llm_routing.%s: unbekannter provider '%s' — nutze das lokale Primärmodell", task_type, provider)
+        return self.primary_model, OLLAMA_PROVIDER
+
     def _resolve_target(self, task_type: str) -> str:
-        return self.routing.get(task_type) or self.routing.get("default") or self.primary_model
+        """Erstes LOKALES Ziel bzw. CLAUDE_TARGET — Cloud-Einträge haben kein
+        lokales Modell und starten lokal beim Primärmodell."""
+        model, provider = self._routing_entry(task_type)
+        if provider == CLAUDE_TARGET:
+            return CLAUDE_TARGET
+        return model if provider == OLLAMA_PROVIDER else self.primary_model
 
     @staticmethod
     def _last_user_message(messages: list[dict]) -> str:
@@ -243,6 +336,12 @@ class ModelRouter:
         on_chunk=None,
         more_local: bool = False,
     ) -> dict | None:
+        remaining = self._remaining()
+        if remaining is not None:
+            if remaining < 2.0:
+                self._note_local_failure(LocalLLMError("Zeitlimit des Aufrufs erreicht", kind="timeout"))
+                return None
+            timeout = remaining if timeout is None else min(timeout, remaining)
         try:
             # `timeout`/`on_chunk` nur mitschicken wenn wirklich gesetzt
             # (extended_timeout/Block A1 Streaming) — hält den Normalfall-
@@ -263,15 +362,117 @@ class ModelRouter:
                 self._emit_timeout(model, more_local)
             return None
 
-    def _try_claude(self, system_prompt: str, messages: list[dict], task_type: str, on_chunk=None) -> dict | None:
+    def _try_claude(
+        self, system_prompt: str, messages: list[dict], task_type: str, on_chunk=None, model: str | None = None,
+    ) -> dict | None:
+        remaining = self._remaining()
+        if remaining is not None and remaining < 5.0:
+            return None  # Gesamtlimit fast erreicht — kein Claude-Aufruf mehr (dessen Timeout ist nicht steuerbar)
         kwargs = {"task_type": task_type}
         if on_chunk is not None:
             kwargs["on_chunk"] = _without_apology(on_chunk)
+        if model:
+            kwargs["model"] = model  # nur bei eigenem Claude-Modell im llm_routing-Eintrag
         text = self.llm.ask(system_prompt, messages, **kwargs)
         if text == FALLBACK_TEXT:
             self._note_claude_failure()
             return None
         return {"text": text, "source": "claude"}
+
+    # ------------------------------------------------------------------
+    # Cloud-Provider (2026-09-23) — siehe Moduldoc "routing_mode"
+    # ------------------------------------------------------------------
+    def _cloud_plan(self, provider: str, model: str) -> list[tuple[str, str | None]]:
+        """Reihenfolge der Cloud-Stufe für diesen Aufruf: der im llm_routing-
+        Eintrag benannte Provider zuerst (mit seinem Modell), danach alle
+        übrigen aktivierten Provider (cloud_routing.priority) mit ihrem
+        Standardmodell. "anthropic" steht für den Claude-Pfad über LLMService."""
+        if self.cloud is None:
+            return []
+        try:
+            usable = list(self.cloud.usable_providers())
+        except Exception as exc:  # noqa: BLE001 — Regel 4: dann eben ohne Cloud
+            logger.debug("Cloud-Provider-Status nicht lesbar: %s", exc)
+            return []
+        plan: list[tuple[str, str | None]] = []
+        if provider == CLAUDE_TARGET:
+            plan.append(("anthropic", model or None))
+        elif provider in usable:
+            plan.append((provider, model or None))
+        for name in usable:
+            if not any(name == planned for planned, _ in plan):
+                plan.append((name, None))
+        return plan
+
+    def _cloud_goes_first(self, provider: str) -> bool:
+        if self.routing_mode == "cloud_first":
+            return True
+        return self.routing_mode == "hybrid" and provider != OLLAMA_PROVIDER
+
+    def _try_cloud(
+        self, provider: str, model: str | None, system_prompt: str, messages: list[dict], task_type: str,
+        on_chunk=None, timeout_seconds: float | None = None,
+    ) -> dict | None:
+        remaining = self._remaining()
+        if remaining is not None:
+            if remaining < 2.0:
+                return None
+            timeout_seconds = remaining
+        try:
+            result = self.cloud.call_sync(
+                provider, model, messages, system_prompt=system_prompt, timeout=timeout_seconds, task_type=task_type,
+            )
+        except CloudProviderError as exc:
+            logger.warning("Cloud-Provider '%s' fehlgeschlagen (%s): %s", provider, exc.kind, exc)
+            failure = getattr(self._tls, "failure", None)
+            if failure is not None:
+                failure.setdefault("cloud", []).append(f"{provider}:{exc.kind}")
+            return None
+        except Exception as exc:  # noqa: BLE001 — Regel 4: ein Provider-Fehler bricht nie die Kette
+            logger.warning("Cloud-Provider '%s' unerwartet fehlgeschlagen: %s", provider, exc)
+            return None
+        if on_chunk is not None:
+            # Cloud-Antworten kommen am Stück (kein Provider-Streaming) — ein
+            # einziges Fragment hält den stream_chunk-Vertrag der UI ein.
+            try:
+                on_chunk(result["text"])
+            except Exception as exc:  # noqa: BLE001
+                logger.debug("on_chunk-Callback fehlgeschlagen: %s", exc)
+        return {"text": result["text"], "source": f"cloud-{provider}"}
+
+    def _cloud_chain(
+        self, plan, system_prompt, messages, task_type, on_chunk, timeout_seconds, state: dict,
+    ) -> dict | None:
+        for provider, model in plan:
+            if provider == "anthropic":
+                if state["claude_tried"]:
+                    continue
+                state["claude_tried"] = True
+                result = self._try_claude(system_prompt, messages, task_type, on_chunk=on_chunk, model=model)
+            else:
+                result = self._try_cloud(
+                    provider, model, system_prompt, messages, task_type, on_chunk=on_chunk,
+                    timeout_seconds=timeout_seconds,
+                )
+            if result is not None:
+                return result
+        return None
+
+    def _cloud_then_claude(
+        self, plan, system_prompt, messages, task_type, on_chunk, timeout_seconds, state: dict,
+        claude_model: str | None = None,
+    ) -> dict:
+        """Gemeinsames Ende jeder Kette: (noch nicht versuchte) Cloud-Stufe,
+        dann Claude (falls noch nicht versucht), dann der Fallback-Satz."""
+        result = self._cloud_chain(plan, system_prompt, messages, task_type, on_chunk, timeout_seconds, state)
+        if result is not None:
+            return result
+        if not state["claude_tried"]:
+            state["claude_tried"] = True
+            result = self._try_claude(system_prompt, messages, task_type, on_chunk=on_chunk, model=claude_model)
+            if result is not None:
+                return result
+        return {"text": FALLBACK_TEXT, "source": "fallback"}
 
     def _local_chain(
         self,
@@ -305,9 +506,10 @@ class ModelRouter:
         task_type: str = "chat",
         extended_timeout: bool = False,
         on_chunk=None,
+        timeout_seconds: float | None = None,
     ) -> dict:
         """
-        Gibt {'text': str, 'source': 'ollama-<model>' | 'claude' | 'fallback'} zurück.
+        Gibt {'text': str, 'source': 'ollama-<model>' | 'claude' | 'cloud-<provider>' | 'fallback'} zurück.
         Wirft NIE eine Exception (Regel 4) — jede Stufe fängt ihre eigenen Fehler.
 
         `extended_timeout=True` (nur self_optimize.py/code_gen_service.py,
@@ -315,27 +517,49 @@ class ModelRouter:
         normale Chat-Pfad — betrifft NIE Claude (dessen Timeout ist ein
         API-seitiges, kein lokales Kaltstart-Problem).
 
+        `timeout_seconds` (2026-09-23, Learn Mode): hartes Zeitlimit für DIESEN
+        Aufruf (lokal UND Cloud) — der LearnAgent darf seine Deadline nie
+        überschreiten. Gewinnt über extended_timeout. None = unverändert.
+
         `on_chunk` (Block A1, Token-Streaming, Callable[[str], None]):
         None (Standard) -> unverändertes Blockierverhalten. Gesetzt -> wird
         an JEDE versuchte Stufe (lokal UND Claude) durchgereicht, siehe
         LocalLLMService.ask()/LLMService.ask() für die Callback-Semantik und
         deren dokumentierte, akzeptierte Einschränkung bei einem Fehlschlag
-        MITTEN im Stream (selten, kein Crash, siehe dort).
+        MITTEN im Stream (selten, kein Crash, siehe dort). Cloud-Provider
+        liefern ihre Antwort als ein einziges Fragment.
         """
         self._reset_failure()
+        self._tls.deadline = (time.monotonic() + float(timeout_seconds)) if timeout_seconds is not None else None
+        model, provider = self._routing_entry(task_type)
         target = self._resolve_target(task_type)
-        local_timeout = self.self_dev_timeout if extended_timeout else None
+        claude_model = (model or None) if provider == CLAUDE_TARGET else None
+        if timeout_seconds is not None:
+            local_timeout = float(timeout_seconds)
+        else:
+            local_timeout = self.self_dev_timeout if extended_timeout else None
 
         if task_type == "code" and self.codebase_rag is not None:
             system_prompt = self._augment_with_rag_context(system_prompt, messages)
+
+        state = {"claude_tried": False}
+        plan = self._cloud_plan(provider, model)
+        if plan and self._cloud_goes_first(provider):
+            result = self._cloud_chain(plan, system_prompt, messages, task_type, on_chunk, timeout_seconds, state)
+            if result is not None:
+                return result
+            logger.info("Cloud-Stufe für task_type='%s' ohne Antwort — weiche auf lokale Modelle aus", task_type)
+            plan = []  # schon versucht — nicht noch einmal als Fallback
 
         if target == CLAUDE_TARGET:
             # research/complex: Claude ist die ERSTE Wahl, nicht mehr nur
             # letzter Fallback — schlägt Claude fehl (kein Key, kein Budget,
             # API-Fehler), lokal weitermachen statt aufzugeben (Regel 4).
-            result = self._try_claude(system_prompt, messages, task_type, on_chunk=on_chunk)
-            if result is not None:
-                return result
+            if not state["claude_tried"]:
+                state["claude_tried"] = True
+                result = self._try_claude(system_prompt, messages, task_type, on_chunk=on_chunk, model=claude_model)
+                if result is not None:
+                    return result
             logger.info("Claude nicht verfügbar für task_type='%s' — weiche auf lokale Modelle aus", task_type)
             result = self._local_chain(
                 [self.primary_model, self.fallback_model], system_prompt, messages, task_type,
@@ -343,7 +567,9 @@ class ModelRouter:
             )
             if result is not None:
                 return result
-            return {"text": FALLBACK_TEXT, "source": "fallback"}
+            return self._cloud_then_claude(
+                plan, system_prompt, messages, task_type, on_chunk, timeout_seconds, state, claude_model,
+            )
 
         if target == self.code_model:
             tried: set[str] = set()
@@ -355,27 +581,117 @@ class ModelRouter:
                 )
             # 9.3.12: Ausweichen bei VRAM-Knappheit ODER Fehlschlag ist
             # ausdrücklich Qwen (primär), NICHT Claude. Die generische Kette
-            # (fallback_model) bleibt das allerletzte Netz (Regel 4).
+            # (fallback_model) bleibt das allerletzte lokale Netz (Regel 4),
+            # danach aktivierte Cloud-Provider, dann Claude.
             chain = [self.code_model if use_code_model else None, self.primary_model, self.fallback_model]
-            for index, model in enumerate(chain):
-                if not model or model in tried:
+            for index, model_name in enumerate(chain):
+                if not model_name or model_name in tried:
                     continue  # ein bereits gescheitertes Modell nicht ein zweites Mal versuchen (Beta 2.3)
-                tried.add(model)
+                tried.add(model_name)
                 more_local = any(m and m not in tried for m in chain[index + 1:])
                 result = self._try_local(
-                    model, system_prompt, messages, task_type, timeout=local_timeout, on_chunk=on_chunk,
+                    model_name, system_prompt, messages, task_type, timeout=local_timeout, on_chunk=on_chunk,
                     more_local=more_local,
                 )
                 if result is not None:
                     return result
-            return self._try_claude(system_prompt, messages, task_type, on_chunk=on_chunk) or {
-                "text": FALLBACK_TEXT, "source": "fallback"
-            }
+            return self._cloud_then_claude(plan, system_prompt, messages, task_type, on_chunk, timeout_seconds, state)
 
         # Ziel ist primär/sekundär/ein sonstiger konfigurierter lokaler Name.
         order = [target, self.primary_model, self.fallback_model]
         result = self._local_chain(order, system_prompt, messages, task_type, timeout=local_timeout, on_chunk=on_chunk)
         if result is not None:
             return result
-        result = self._try_claude(system_prompt, messages, task_type, on_chunk=on_chunk)
-        return result or {"text": FALLBACK_TEXT, "source": "fallback"}
+        return self._cloud_then_claude(plan, system_prompt, messages, task_type, on_chunk, timeout_seconds, state)
+
+    # ------------------------------------------------------------------
+    # Learn Mode — Skill-Erkennung (2026-09-23)
+    # ------------------------------------------------------------------
+    async def _check_skill_context(self, message: str) -> str | None:
+        """Prüft ob eine Nutzer-Nachricht zu einem gelernten Skill passt.
+
+        Lädt die gelernten Skills (Vault /Skills/*/meta.json über den
+        LearnAgent), wählt per Schlüsselwort-Vorfilter Kandidaten aus und lässt
+        bei einem nicht eindeutigen Treffer das LLM entscheiden, ob einer
+        relevant ist. Wenn ja: Skill-Kontext ("[SKILL-KONTEXT: ...]", Inhalt
+        von overview.md + details.md) als zusätzlicher System-Prompt-Block.
+
+        Kosten-Disziplin: ohne gelernte Skills oder ohne Wort-Überschneidung
+        passiert gar kein LLM-Aufruf — der normale Chat bleibt so schnell wie
+        vorher. Im Panel "aktivierte" Skills werden immer mitgegeben.
+        Nie eine Exception (Regel 4) — im Zweifel kein Skill-Kontext."""
+        agent = self.learn_agent
+        if agent is None or not isinstance(message, str) or not message.strip():
+            return None
+        try:
+            skills = await asyncio.to_thread(agent.get_available_skills)
+            if not skills:
+                return None
+            pinned = set(agent.pinned_skill_slugs())
+            chosen = [skill for skill in skills if skill.get("slug") in pinned][:MAX_SKILLS_PER_TURN]
+            if len(chosen) < MAX_SKILLS_PER_TURN and agent.auto_skill_context:
+                candidates = [s for s in agent.rank_skills(message, skills) if s["skill"] not in chosen]
+                strong = [c["skill"] for c in candidates if c["strong"]]
+                if strong:
+                    chosen.append(strong[0])
+                elif candidates:
+                    picked = await self._llm_pick_skill(message, [c["skill"] for c in candidates[:3]])
+                    if picked is not None:
+                        chosen.append(picked)
+            if not chosen:
+                return None
+            blocks = []
+            for skill in chosen[:MAX_SKILLS_PER_TURN]:
+                block = await asyncio.to_thread(agent.activate_skill_context, skill["slug"])
+                if block:
+                    blocks.append(block)
+            return "\n\n".join(blocks) or None
+        except Exception as exc:  # noqa: BLE001 — Regel 4
+            logger.debug("Skill-Erkennung übersprungen: %s", exc)
+            return None
+
+    async def _llm_pick_skill(self, message: str, candidates: list[dict]) -> dict | None:
+        """Kurze LLM-Entscheidung zwischen bis zu drei Kandidaten ("0" = keiner)."""
+        lines = []
+        for index, skill in enumerate(candidates, start=1):
+            concepts = ", ".join(skill.get("key_concepts", [])[:6])
+            lines.append(f"{index}. {skill.get('topic', '')}" + (f" (Konzepte: {concepts})" if concepts else ""))
+        prompt = (
+            f"Nutzer-Nachricht: \"{message.strip()[:500]}\"\n\nGelernte Wissensgebiete:\n" + "\n".join(lines)
+            + "\n\nHilft eines dieser Wissensgebiete direkt dabei, die Nachricht zu beantworten? "
+            "Antworte NUR mit der Nummer, oder 0 wenn keines passt."
+        )
+        result = await asyncio.to_thread(
+            self.ask,
+            "Du entscheidest knapp und ohne Erklärung, ob gespeichertes Wissen zu einer Frage passt.",
+            [{"role": "user", "content": prompt}],
+            "quick",
+            False,
+            None,
+            SKILL_PICK_TIMEOUT_SECONDS,
+        )
+        if not isinstance(result, dict) or result.get("source") == "fallback":
+            return None
+        digits = [ch for ch in str(result.get("text", "")) if ch.isdigit()]
+        if not digits:
+            return None
+        choice = int(digits[0])
+        return candidates[choice - 1] if 1 <= choice <= len(candidates) else None
+
+    def skill_context_for(self, message: str) -> str | None:
+        """Synchrone Brücke für Aufrufer in Worker-Threads (TrinityCore.
+        handle_user_text, Orchestrator.handle_code). Aus einem Thread MIT
+        laufendem Event-Loop (z.B. dem WebSocket-Thread selbst) wird bewusst
+        nichts blockierend ausgeführt — dann einfach kein Skill-Kontext."""
+        if self.learn_agent is None:
+            return None
+        try:
+            asyncio.get_running_loop()
+            return None
+        except RuntimeError:
+            pass
+        try:
+            return asyncio.run(self._check_skill_context(message))
+        except Exception as exc:  # noqa: BLE001 — Regel 4
+            logger.debug("Skill-Kontext nicht ermittelbar: %s", exc)
+            return None

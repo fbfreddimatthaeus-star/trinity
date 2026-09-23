@@ -1,0 +1,399 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<title>Trinity — Core</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600;700&amp;family=IBM+Plex+Sans:wght@400;500;600&amp;family=IBM+Plex+Mono:wght@400;500;600&amp;display=swap" rel="stylesheet">
+<style>
+  body{margin:0;background:#0a0a0b;}
+
+  .app{
+    --bg:#0a0a0b; --surface:#131316; --surface-2:#1b1b1f; --border:#26262b;
+    --text:#eae8e3; --text-muted:#9c9a96; --file:#f2f0ec;
+    --star:#f6f1e7;
+    --accent-soft: color-mix(in srgb, var(--accent) 16%, transparent);
+    --accent-line: color-mix(in srgb, var(--accent) 55%, transparent);
+    width:1440px; height:900px; box-sizing:border-box; overflow:hidden;
+    display:flex; background:var(--bg); color:var(--text);
+    font-family:'IBM Plex Sans',ui-sans-serif,sans-serif;
+    -webkit-font-smoothing:antialiased;
+  }
+  .sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;}
+
+  /* ---------- rails ---------- */
+  .rail{width:96px;flex-shrink:0;background:var(--surface);border-right:1px solid var(--border);
+    display:flex;flex-direction:column;align-items:center;padding:22px 0;box-sizing:border-box;position:relative;z-index:2;}
+  .rail-right{width:284px;border-right:none;border-left:1px solid var(--border);align-items:stretch;padding:28px 22px;box-sizing:border-box;}
+  .rail-logo{margin-bottom:22px;color:var(--text);display:flex;align-items:center;justify-content:center;}
+  .rail-nav{display:flex;flex-direction:column;width:100%;gap:2px;}
+  .rail-btn{all:unset;box-sizing:border-box;width:100%;display:flex;flex-direction:column;align-items:center;
+    gap:5px;padding:10px 4px;color:var(--text-muted);cursor:pointer;border-radius:10px;text-align:center;}
+  .rail-btn svg{display:block;}
+  .rail-btn span{font:500 8.5px/1.25 'IBM Plex Mono',monospace;letter-spacing:.03em;text-transform:uppercase;}
+  .rail-btn:hover{background:var(--surface-2);color:var(--text);}
+  .rail-btn:focus-visible{outline:2px solid var(--accent);outline-offset:2px;}
+  .rail-spacer{flex:1;}
+  .rail-alerts{width:100%;padding-top:10px;border-top:1px solid var(--border);}
+  .rail-alert{position:relative;}
+  .alert-badge{position:absolute;top:4px;right:16px;min-width:14px;height:14px;padding:0 3px;border-radius:999px;
+    background:var(--accent);color:#170d05;font:700 8px/14px 'IBM Plex Mono',monospace;text-align:center;}
+
+  .panel-title{font:600 11px/1 'IBM Plex Mono',monospace;letter-spacing:.12em;text-transform:uppercase;color:var(--text-muted);}
+  .rn-list{margin-top:20px;display:flex;flex-direction:column;gap:14px;}
+  .rn-card{border:1px solid var(--border);border-radius:12px;padding:14px;background:var(--surface-2);}
+  .rn-meta{display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;}
+  .rn-tag{font:500 9px/1 'IBM Plex Mono',monospace;letter-spacing:.08em;text-transform:uppercase;color:var(--accent);}
+  .rn-time{font:400 10px/1 'IBM Plex Mono',monospace;color:var(--text-muted);}
+  .rn-title{margin:0 0 4px;font:600 13px/1.3 'IBM Plex Sans',sans-serif;color:var(--text);}
+  .rn-desc{margin:0;font:400 12px/1.5 'IBM Plex Sans',sans-serif;color:var(--text-muted);}
+
+  /* ---------- stage: deep space ---------- */
+  .stage{flex:1;height:900px;box-sizing:border-box;padding:28px 40px 32px;display:flex;flex-direction:column;
+    position:relative;overflow:hidden;
+    background:
+      radial-gradient(ellipse 58% 46% at 46% 38%, rgba(92,56,104,.34), transparent 72%),
+      radial-gradient(ellipse 40% 34% at 70% 62%, color-mix(in srgb, var(--accent) 13%, transparent), transparent 72%),
+      radial-gradient(ellipse 42% 36% at 28% 74%, rgba(128,62,78,.20), transparent 72%),
+      radial-gradient(ellipse 90% 80% at 50% 50%, #120d16, #060509 80%);}
+  .stage-top,.orbit-wrap,.chat-bar-row{position:relative;z-index:1;}
+  .stage-top{display:flex;align-items:center;justify-content:space-between;height:40px;flex-shrink:0;}
+
+  .stars{position:absolute;left:50%;top:46%;width:1px;height:1px;border-radius:50%;pointer-events:none;}
+  .stars-far{animation:spin2d 420s linear infinite;}
+  .stars-near{animation:spin2d 240s linear infinite;}
+
+  .mode-switch{display:inline-flex;background:var(--surface);border:1px solid var(--border);border-radius:999px;padding:3px;gap:2px;}
+  .mode-tab{font:500 12px/1 'IBM Plex Mono',monospace;letter-spacing:.06em;text-transform:uppercase;
+    color:var(--text-muted);padding:7px 18px;border-radius:999px;text-decoration:none;
+    display:inline-flex;align-items:center;transition:color .2s,background .2s;}
+  .mode-tab.active{background:var(--surface-2);color:var(--text);}
+  .mode-tab:not(.active):hover{color:var(--text);}
+  .mode-tab:focus-visible{outline:2px solid var(--accent);outline-offset:2px;}
+
+  .voice-pill{display:inline-flex;align-items:center;gap:8px;font:500 11px/1 'IBM Plex Mono',monospace;
+    letter-spacing:.08em;text-transform:uppercase;color:var(--text-muted);background:var(--surface);
+    border:1px solid var(--border);border-radius:999px;padding:8px 14px;}
+  .voice-dot{width:7px;height:7px;border-radius:50%;background:var(--accent);animation:pulse 2.6s ease-in-out infinite;}
+  @keyframes pulse{0%,100%{opacity:.45;transform:scale(.82);}50%{opacity:1;transform:scale(1);}}
+
+  /* ---------- star system ---------- */
+  .orbit-wrap{flex:1;position:relative;display:flex;align-items:center;justify-content:center;flex-direction:column;}
+  .orbit-stage{position:relative;width:700px;height:690px;}
+  .system{position:absolute;left:50%;top:50%;width:680px;height:680px;margin:-340px 0 0 -340px;
+    animation:spin2d var(--orbit) linear infinite;}
+  @keyframes spin2d{from{transform:rotate(0deg);}to{transform:rotate(360deg);}}
+
+  .ring{position:absolute;border-radius:50%;border:1px solid rgba(234,232,227,.07);transition:border-color .6s ease;}
+  .ring.planet{border:1px dashed rgba(234,232,227,.13);}
+  .orbit-stage:hover .ring{border-color:rgba(234,232,227,.2);}
+
+  .ln{position:absolute;height:1px;margin-top:-.5px;transform-origin:0 50%;transition:opacity .6s ease;}
+  .ln.c{background:linear-gradient(90deg,rgba(246,241,231,.62),rgba(246,241,231,.2));}
+  .ln.a{background:linear-gradient(90deg,color-mix(in srgb, var(--accent) 78%, transparent),color-mix(in srgb, var(--accent) 24%, transparent));}
+  .ln.hub{height:1.5px;background:linear-gradient(90deg,rgba(248,244,236,.8),color-mix(in srgb, var(--accent) 75%, transparent));}
+  .ln.x{background:rgba(246,241,231,.2);}
+  .ln.dc{background:linear-gradient(90deg,rgba(246,241,231,.24),rgba(246,241,231,.05));opacity:.8;}
+  .ln.da{background:linear-gradient(90deg,color-mix(in srgb, var(--accent) 38%, transparent),color-mix(in srgb, var(--accent) 6%, transparent));opacity:.8;}
+  .orbit-stage:hover .ln.dc,.orbit-stage:hover .ln.da{opacity:1;}
+
+  .dust{position:absolute;border-radius:50%;transform:translate(-50%,-50%);}
+  .dust.dc{background:rgba(246,241,231,.9);box-shadow:0 0 5px 1px rgba(246,241,231,.35);}
+  .dust.da{background:color-mix(in srgb, var(--accent) 55%, #fff);box-shadow:0 0 6px 1px color-mix(in srgb, var(--accent) 50%, transparent);}
+  .dust.mote{background:rgba(234,232,227,.55);}
+
+  .moon-orbit{position:absolute;border-radius:50%;border:1px dashed color-mix(in srgb, var(--accent) 32%, transparent);
+    animation:spin2d 26s linear infinite;}
+  .moon-orbit.core{border-color:rgba(246,241,231,.16);animation-duration:34s;animation-direction:reverse;}
+  .moon{position:absolute;top:-3px;left:50%;margin-left:-3px;width:6px;height:6px;border-radius:50%;
+    background:#f7dcc6;box-shadow:0 0 8px 2px color-mix(in srgb, var(--accent) 60%, transparent);}
+
+  .st{position:absolute;border-radius:50%;transform:translate(-50%,-50%);}
+  .st.hub-c{width:20px;height:20px;background:#fdfaf3;
+    box-shadow:0 0 18px 6px rgba(250,244,232,.72),0 0 80px 34px rgba(250,244,232,.17),0 0 190px 80px rgba(250,244,232,.06);}
+  .st.hub-a{width:16px;height:16px;background:color-mix(in srgb, var(--accent) 55%, #fff);
+    box-shadow:0 0 16px 6px color-mix(in srgb, var(--accent) 78%, transparent),0 0 70px 30px color-mix(in srgb, var(--accent) 24%, transparent),0 0 150px 60px color-mix(in srgb, var(--accent) 9%, transparent);}
+  .st.sat-c{width:9px;height:9px;background:var(--star);
+    box-shadow:0 0 10px 3px rgba(246,239,228,.55),0 0 36px 14px rgba(246,239,228,.12);}
+  .st.sat-a{width:9px;height:9px;background:color-mix(in srgb, var(--accent) 45%, #fff);
+    box-shadow:0 0 10px 3px color-mix(in srgb, var(--accent) 65%, transparent),0 0 36px 14px color-mix(in srgb, var(--accent) 16%, transparent);}
+
+  .pin{position:absolute;width:0;height:0;}
+  .upright{position:absolute;left:0;top:0;width:0;height:0;animation:spin2d var(--orbit) linear infinite reverse;}
+  .lbl{position:absolute;left:0;bottom:11px;transform:translateX(-50%);white-space:nowrap;
+    font:500 10.5px/1 'IBM Plex Mono',monospace;letter-spacing:0;color:#efe9df;
+    text-shadow:0 0 6px rgba(6,5,9,.95),0 0 2px rgba(6,5,9,.95);}
+  .lbl.sat-a{color:#f3dccb;}
+  .lbl.hub-c{bottom:22px;font:600 17px/1 'Space Grotesk',sans-serif;letter-spacing:.42em;padding-left:.42em;
+    text-transform:uppercase;color:#f6f1e7;}
+  .lbl.hub-a{bottom:18px;font:600 14px/1 'Space Grotesk',sans-serif;letter-spacing:.38em;padding-left:.38em;
+    text-transform:uppercase;color:var(--accent);}
+
+  .stage-caption{margin-top:4px;font:500 11px/1 'IBM Plex Mono',monospace;letter-spacing:.08em;
+    text-transform:uppercase;color:var(--text-muted);}
+
+  @media (prefers-reduced-motion: reduce){
+    .voice-dot{animation:none;opacity:.9;}
+    .system,.upright,.stars,.moon-orbit{animation-play-state:paused;}
+  }
+
+  /* ---------- chat bar ---------- */
+  .chat-bar-row{flex-shrink:0;display:flex;justify-content:center;padding-top:6px;}
+  .chat-bar{width:600px;max-width:100%;display:flex;align-items:center;gap:10px;background:var(--surface);
+    border:1px solid var(--border);border-radius:999px;padding:10px 10px 10px 20px;}
+  .chat-mic{color:var(--text-muted);display:flex;flex-shrink:0;}
+  .chat-input{flex:1;background:none;border:none;outline:none;color:var(--text);
+    font:400 14px/1 'IBM Plex Sans',sans-serif;min-width:0;}
+  .chat-input::placeholder{color:var(--text-muted);}
+  .chat-send{all:unset;box-sizing:border-box;width:34px;height:34px;border-radius:50%;background:var(--accent-soft);
+    color:var(--accent);display:flex;align-items:center;justify-content:center;cursor:pointer;
+    transition:background .2s;flex-shrink:0;}
+  .chat-send:hover{background:color-mix(in srgb, var(--accent) 28%, transparent);}
+  .chat-send:focus-visible{outline:2px solid var(--accent);outline-offset:2px;}
+</style>
+</helmet>
+
+<div class="app" style="--accent: {{accent}}; --orbit: {{orbit}}s;">
+
+  <!-- LEFT RAIL: system navigation -->
+  <aside class="rail">
+    <div class="rail-logo" aria-hidden="true">
+      <svg viewBox="0 0 32 32" width="26" height="26" fill="none">
+        <ellipse cx="16" cy="16" rx="14" ry="6" stroke="var(--accent)" stroke-width="1.3" transform="rotate(-18 16 16)"></ellipse>
+        <ellipse cx="16" cy="16" rx="14" ry="6" stroke="var(--text-muted)" stroke-width="1.3" transform="rotate(35 16 16)" opacity=".55"></ellipse>
+        <circle cx="16" cy="16" r="3.1" fill="var(--text)"></circle>
+      </svg>
+    </div>
+    <nav class="rail-nav" aria-label="System">
+      <button class="rail-btn" type="button">
+        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="12" cy="8.2" r="3.4"></circle><path d="M5 20c0-4 3.2-6.4 7-6.4S19 16 19 20"></path></svg>
+        <span>Identity</span>
+      </button>
+      <button class="rail-btn" type="button">
+        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><line x1="4" y1="7" x2="20" y2="7"></line><circle cx="9" cy="7" r="2"></circle><line x1="4" y1="12" x2="20" y2="12"></line><circle cx="16" cy="12" r="2"></circle><line x1="4" y1="17" x2="20" y2="17"></line><circle cx="11" cy="17" r="2"></circle></svg>
+        <span>Settings</span>
+      </button>
+      <button class="rail-btn" type="button">
+        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.6"><ellipse cx="12" cy="6" rx="7" ry="2.6"></ellipse><path d="M5 6v5c0 1.4 3.1 2.6 7 2.6s7-1.2 7-2.6V6"></path><path d="M5 11v5c0 1.4 3.1 2.6 7 2.6s7-1.2 7-2.6v-5"></path></svg>
+        <span>Memory</span>
+      </button>
+      <button class="rail-btn" type="button">
+        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="5" cy="6" r="2.1"></circle><circle cx="19" cy="6" r="2.1"></circle><circle cx="12" cy="18" r="2.1"></circle><path d="M6.8 7.2 10.4 16.2M17.2 7.2 13.6 16.2M7 6h10"></path></svg>
+        <span>Connections</span>
+      </button>
+      <button class="rail-btn" type="button">
+        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="4" y="9" width="11" height="11" rx="1.6"></rect><path d="M8 9V6.6A1.6 1.6 0 0 1 9.6 5H18a1.6 1.6 0 0 1 1.6 1.6V16a1.6 1.6 0 0 1-1.6 1.6h-2.4"></path></svg>
+        <span>Models</span>
+      </button>
+      <button class="rail-btn" type="button">
+        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="5" y="11" width="14" height="9" rx="1.8"></rect><path d="M8 11V8a4 4 0 0 1 8 0v3"></path></svg>
+        <span>Privacy</span>
+      </button>
+    </nav>
+    <div class="rail-spacer"></div>
+    <div class="rail-alerts">
+      <button class="rail-btn rail-alert" type="button">
+        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M6 10a6 6 0 0 1 12 0c0 4 1.4 5.6 1.4 5.6H4.6S6 14 6 10Z"></path><path d="M10 18.6a2 2 0 0 0 4 0"></path></svg>
+        <span class="alert-badge">2</span>
+        <span>Meldungen</span>
+      </button>
+    </div>
+  </aside>
+
+  <!-- CENTER: the core as a star system -->
+  <main class="stage">
+    <div class="stars stars-far" aria-hidden="true" style="box-shadow: {{starsFar}};"></div>
+    <div class="stars stars-near" aria-hidden="true" style="box-shadow: {{starsNear}};"></div>
+
+    <div class="stage-top">
+      <div class="mode-switch">
+        <span class="mode-tab active">Core</span>
+        <a href="Build.dc.html" class="mode-tab">Build</a>
+      </div>
+      <div class="voice-pill"><span class="voice-dot"></span><span>Listening</span></div>
+    </div>
+
+    <div class="orbit-wrap">
+      <div class="orbit-stage">
+        <div class="system">
+
+          <div class="ring" style="left: 190px; top: 190px; width: 300px; height: 300px;"></div>
+          <div class="ring planet" style="left: 106px; top: 106px; width: 468px; height: 468px;"></div>
+          <div class="ring" style="left: 18px; top: 18px; width: 644px; height: 644px;"></div>
+
+          <sc-for list="{{lines}}" as="l" hint-placeholder-count="40">
+            <span class="ln {{l.cls}}" style="left: {{l.x}}px; top: {{l.y}}px; width: {{l.w}}px; transform: rotate({{l.r}}deg);"></span>
+          </sc-for>
+
+          <sc-for list="{{dust}}" as="d" hint-placeholder-count="60">
+            <span class="dust {{d.cls}}" style="left: {{d.x}}px; top: {{d.y}}px; width: {{d.s}}px; height: {{d.s}}px; opacity: {{d.o}};"></span>
+          </sc-for>
+
+          <div class="moon-orbit core" style="left: 284px; top: 284px; width: 112px; height: 112px;"><span class="moon"></span></div>
+          <div class="moon-orbit" style="left: 482px; top: 454px; width: 68px; height: 68px;"><span class="moon"></span></div>
+          <div class="moon-orbit" style="left: 138px; top: 470px; width: 72px; height: 72px; animation-direction: reverse;"><span class="moon"></span></div>
+
+          <sc-for list="{{nodes}}" as="n" hint-placeholder-count="18">
+            <span class="st {{n.cls}}" style="left: {{n.x}}px; top: {{n.y}}px;" title="{{n.path}}"></span>
+          </sc-for>
+
+          <sc-for list="{{nodes}}" as="n" hint-placeholder-count="18">
+            <span class="pin" style="left: {{n.x}}px; top: {{n.y}}px;"><span class="upright"><span class="lbl {{n.cls}}">{{n.t}}</span></span></span>
+          </sc-for>
+
+        </div>
+      </div>
+      <div class="stage-caption">Gehirn · Hand · Stimme — 15 Module aus trinity/ im Orbit · Hover für Pfade</div>
+    <svg width="44" height="52" viewBox="0 0 44 52" preserveAspectRatio="none" style="position: absolute; left: 145.4px; top: -170px; width: 44px; height: 52px; overflow: visible; fill: none; stroke: #8a8378; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round"><path d="M38.1 0 C39.1 0.3 33.4 21.6 34.2 21.6 C35.2 21.6 35.6 25.2 35.6 31.3 C35.6 41.4 36.4 45.1 37.5 45.1 C40 45.1 44 27.3 44 21.5 C44 14.8 42.1 12.1 39.2 12.1 C27.8 12.1 0 52 0 47.8 C0 46.9 0.7 48 2.4 51.5" vector-effect="non-scaling-stroke"></path></svg></div>
+
+    <div class="chat-bar-row">
+      <form class="chat-bar" onsubmit="return false;">
+        <span class="chat-mic" aria-hidden="true">
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="9" y="3.5" width="6" height="11" rx="3"></rect><path d="M6 11a6 6 0 0 0 12 0M12 17v3.4M9 20.4h6"></path></svg>
+        </span>
+        <label for="chatInput" class="sr-only">Nachricht an Trinity</label>
+        <input id="chatInput" class="chat-input" type="text" placeholder="Frag Trinity etwas …">
+        <button class="chat-send" type="submit" aria-label="Senden">
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 12h15M13 6l6 6-6 6"></path></svg>
+        </button>
+      </form>
+    </div>
+  </main>
+
+  <!-- RIGHT RAIL: relevant now -->
+  <aside class="rail rail-right">
+    <span class="panel-title">Relevant Now</span>
+    <div class="rn-list">
+      <article class="rn-card">
+        <div class="rn-meta"><span class="rn-tag">Models</span><span class="rn-time">vor 2 Min</span></div>
+        <h3 class="rn-title">qwen2.5-coder:14b</h3>
+        <p class="rn-desc">Aktives Modell für den letzten Code-Task.</p>
+      </article>
+      <article class="rn-card">
+        <div class="rn-meta"><span class="rn-tag">Vault</span><span class="rn-time">vor 1 Std</span></div>
+        <h3 class="rn-title">Neue Recherche-Notiz</h3>
+        <p class="rn-desc">Ollama-Routing-Update im Vault gespeichert.</p>
+      </article>
+      <article class="rn-card">
+        <div class="rn-meta"><span class="rn-tag">Self-Dev</span><span class="rn-time">vor 3 Std</span></div>
+        <h3 class="rn-title">Vorschlag wartet</h3>
+        <p class="rn-desc">Kleine Optimierung an budget_guard.py zur Freigabe.</p>
+      </article>
+      <article class="rn-card">
+        <div class="rn-meta"><span class="rn-tag">Memory</span><span class="rn-time">gestern</span></div>
+        <h3 class="rn-title">Fakt gemerkt</h3>
+        <p class="rn-desc">Bevorzugte Antwortlänge: kurz und direkt.</p>
+      </article>
+    </div>
+  </aside>
+
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"accent":{"editor":"color","default":"#e2793c","options":["#e2793c","#d97757","#c9642f","#e8934f"]},"orbit":{"editor":"range","default":95,"min":40,"max":200,"step":5,"unit":"s"},"$preview":{"width":1440,"height":900}}'>
+class Component extends DCLogic {
+  buildSystem() {
+    if (this._sys) return this._sys;
+    var seed = 20260922;
+    var rnd = function () {
+      seed = (seed + 0x6D2B79F5) | 0;
+      var t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+    var C = 340;
+    var G = [0, 0], H = [176, 148], S = [-166, 166];
+    var hubs = [
+      { t: 'Gehirn', p: G, cls: 'hub-c', path: 'trinity/backend/agents — Denken, Routing, Gedächtnis' },
+      { t: 'Hand', p: H, cls: 'hub-a', path: 'trinity/backend/services — Ausführen, Steuern, Bauen' },
+      { t: 'Stimme', p: S, cls: 'hub-a', path: 'trinity/backend/services — Sprache & Kanäle' }
+    ];
+    var B = 'trinity/backend/';
+    var sats = [
+      { t: 'orchestrator.py', p: [-103, -123], hub: G, path: B + 'agents/orchestrator.py' },
+      { t: 'model_router.py', p: [43, -159], hub: G, path: B + 'services/model_router.py' },
+      { t: 'web_research_agent.py', p: [166, -166], hub: G, path: B + 'agents/web_research_agent.py' },
+      { t: 'llm_service.py', p: [141, -51], hub: G, path: B + 'services/llm_service.py' },
+      { t: 'graph_state_service.py', p: [149, 13], hub: G, path: B + 'services/graph_state_service.py' },
+      { t: 'memory_service.py', p: [-141, -51], hub: G, path: B + 'services/memory_service.py' },
+      { t: 'memory/', p: [-158, 14], hub: G, path: 'trinity/memory/' },
+      { t: 'codebase_rag.py', p: [-10, 120], hub: G, path: B + 'services/codebase_rag.py' },
+      { t: 'control_service.py', p: [236, 78], hub: H, path: B + 'services/control_service.py' },
+      { t: 'windows_agent.py', p: [271, 168], hub: H, path: B + 'services/windows_agent.py' },
+      { t: 'code_gen_service.py', p: [196, 238], hub: H, path: B + 'services/code_gen_service.py' },
+      { t: 'stt_service.py', p: [-126, 91], hub: S, path: B + 'services/stt_service.py' },
+      { t: 'wake_word.py', p: [-256, 156], hub: S, path: B + 'services/wake_word.py' },
+      { t: 'tts_service.py', p: [-206, 251], hub: S, path: B + 'services/tts_service.py' },
+      { t: 'telegram_service.py', p: [20, 250], hub: S, path: B + 'services/telegram_service.py' }
+    ];
+    var line = function (a, b, cls) {
+      var dx = b[0] - a[0], dy = b[1] - a[1];
+      return { cls: cls, x: a[0] + C, y: a[1] + C, w: Math.round(Math.hypot(dx, dy)),
+        r: (Math.atan2(dy, dx) * 180 / Math.PI).toFixed(2) };
+    };
+    var lines = [], dust = [];
+
+    // faint filaments first so they sit underneath
+    [[G, 30, 210, 'dc'], [H, 16, 110, 'da'], [S, 16, 110, 'da']].forEach(function (h) {
+      for (var i = 0; i < h[1]; i++) {
+        var r = 30 + rnd() * (h[2] - 30), a = rnd() * Math.PI * 2;
+        var p = [Math.round(h[0][0] + r * Math.cos(a)), Math.round(h[0][1] + r * Math.sin(a))];
+        if (Math.hypot(p[0], p[1]) > 330) continue;
+        lines.push(line(h[0], p, h[3]));
+        dust.push({ cls: h[3], x: p[0] + C, y: p[1] + C, s: (1.6 + rnd() * 2).toFixed(1), o: (0.55 + rnd() * 0.45).toFixed(2) });
+      }
+    });
+    for (var m = 0; m < 70; m++) {
+      var rr = 330 * Math.sqrt(rnd()), aa = rnd() * Math.PI * 2;
+      dust.push({ cls: 'mote', x: Math.round(rr * Math.cos(aa)) + C, y: Math.round(rr * Math.sin(aa)) + C,
+        s: (1 + rnd() * 1.2).toFixed(1), o: (0.3 + rnd() * 0.6).toFixed(2) });
+    }
+
+    var byName = {};
+    sats.forEach(function (s) { byName[s.t] = s.p; });
+    [['orchestrator.py', 'memory_service.py'], ['web_research_agent.py', 'llm_service.py'], ['web_research_agent.py', 'model_router.py'],
+     ['memory/', 'codebase_rag.py'], ['memory_service.py', 'memory/'], ['llm_service.py', 'graph_state_service.py']].forEach(function (pr) {
+      lines.push(line(byName[pr[0]], byName[pr[1]], 'x'));
+    });
+    sats.forEach(function (s) {
+      lines.push(line(s.hub, s.p, s.hub === G ? 'c' : 'a'));
+    });
+    lines.push(line(H, byName['telegram_service.py'], 'a'));
+    lines.push(line(byName['graph_state_service.py'], byName['control_service.py'], 'a'));
+    lines.push(line(G, H, 'hub'));
+    lines.push(line(G, S, 'hub'));
+
+    var nodes = hubs.map(function (h) { return { t: h.t, path: h.path, cls: h.cls, x: h.p[0] + C, y: h.p[1] + C }; })
+      .concat(sats.map(function (s) { return { t: s.t, path: s.path, cls: s.hub === G ? 'sat-c' : 'sat-a', x: s.p[0] + C, y: s.p[1] + C }; }));
+
+    var field = function (n, size, glow, warm) {
+      var out = [];
+      for (var i = 0; i < n; i++) {
+        var r = 740 * Math.sqrt(rnd()), a = rnd() * Math.PI * 2;
+        var o = (0.25 + rnd() * 0.65).toFixed(2);
+        var col = warm && rnd() < 0.3 ? 'rgba(244,168,118,' + o + ')' : 'rgba(238,234,246,' + o + ')';
+        out.push(Math.round(r * Math.cos(a)) + 'px ' + Math.round(r * Math.sin(a)) + 'px ' + glow + 'px ' + size + 'px ' + col);
+      }
+      return out.join(', ');
+    };
+
+    this._sys = { lines: lines, dust: dust, nodes: nodes,
+      starsFar: field(280, 0, 0, false), starsNear: field(80, 0.6, 2, true) };
+    return this._sys;
+  }
+  renderVals() {
+    var s = this.buildSystem();
+    return {
+      accent: this.props.accent ?? '#e2793c',
+      orbit: this.props.orbit ?? 95,
+      lines: s.lines, dust: s.dust, nodes: s.nodes,
+      starsFar: s.starsFar, starsNear: s.starsNear
+    };
+  }
+}
+</script>
+</body>
+</html>

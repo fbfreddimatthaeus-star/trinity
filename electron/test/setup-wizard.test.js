@@ -476,10 +476,16 @@ describe("main.js: Wizard-Ablauf beim Start", () => {
     assert.match(main, /if \(!mainWindow\) return;/);
   });
 
-  it("restart-backend und open-setup akzeptieren nur das Hauptfenster", () => {
+  it("restart-backend, open-setup und die Panel-IPCs (2026-09-23) akzeptieren nur das Hauptfenster", () => {
     assert.match(main, /ipcMain\.handle\(\s*["']restart-backend["']/);
     assert.match(main, /ipcMain\.on\(\s*["']open-setup["']/);
-    assert.equal((main.match(/if \(!isFromMainWindow\(event\)\)/g) || []).length, 2);
+    // Jeder privilegierte Handler prüft selbst, dass die Anfrage vom Hauptfenster kommt.
+    for (const channel of ["restart-backend", "open-setup", "save-provider-settings", "copy-to-clipboard"]) {
+      const start = main.search(new RegExp(`ipcMain\\.(?:handle|on)\\(\\s*["']${channel}["']`));
+      assert.ok(start > 0, `Handler ${channel} fehlt`);
+      const body = main.slice(start, main.indexOf("});", start));
+      assert.match(body, /if \(!isFromMainWindow\(event\)/, `${channel} prüft das Hauptfenster nicht`);
+    }
   });
 
   it("bleibt frei von Prozess-Import und Datei-Schreibzugriff (Logik liegt in eigenen Modulen)", () => {

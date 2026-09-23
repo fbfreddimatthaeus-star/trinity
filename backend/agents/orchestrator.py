@@ -2,7 +2,7 @@
 Orchestrator — Intent-Routing für den Voice Loop (siehe CLAUDE.md
 "Orchestrator + Intent-Routing").
 
-Intents: chat / remember / code / builder / windows / email / briefing / stage / self_dev
+Intents: chat / remember / code / builder / windows / email / briefing / stage / self_dev / research / learn
 
 - `chat`: normaler LLM-Turn (läuft in TrinityCore.handle_user_text weiter,
   dieser Orchestrator wird dafür gar nicht mehr gebraucht)
@@ -35,6 +35,12 @@ Intents: chat / remember / code / builder / windows / email / briefing / stage /
   `handle_self_dev()` liefert nur die gesprochene Bestätigung,
   TrinityCore.process_turn() startet den eigentlichen Zyklus
   (`trigger_self_dev_cycle()`) nicht-blockierend in einem Hintergrund-Thread.
+- `learn` (2026-09-23, Learn Mode): "lerne alles über X — du hast 2 Stunden",
+  "welche Skills hast du", "vergiss deinen Skill über X", "brich das Lernen
+  ab". Erkannt über backend/agents/learn_agent.py parse_learn_command() —
+  Regex statt Keyword-Liste, weil Thema, Dauer und Tiefe aus dem Satz gezogen
+  werden müssen. "recherchiere X" OHNE Zeitangabe bleibt der bisherige
+  research-Chat (task_type), erst mit Zeitangabe wird gelernt.
 
 Intent-Erkennung ist bewusst reine Keyword-Heuristik, kein LLM-Call — schnell
 und deterministisch für den Normalfall. Nur die eigentliche Windows-Befehls-
@@ -47,9 +53,12 @@ from __future__ import annotations
 import json
 import logging
 import re
+from datetime import datetime
 
 from pydantic import BaseModel, ValidationError, field_validator, model_validator
 
+from backend.agents.learn_agent import duration_label, parse_learn_command
+from backend.agents.web_research_agent import extract_url
 from backend.services import user_messages
 
 logger = logging.getLogger("trinity.orchestrator")
@@ -103,6 +112,26 @@ INTENT_KEYWORDS: dict[str, list[str]] = {
         "generier ein bild", "generiere ein bild", "generier mir ein bild", "generiere mir ein bild",
         "erstelle ein bild", "erstell ein bild", "erstelle mir ein bild",
         "mal mir", "male mir", "zeichne mir", "zeichne ein bild",
+    ],
+    # WebResearchAgent — MUSS vor "windows" stehen ("zeig mir" ist sonst ein
+    # windows-Keyword). WICHTIGE, bewusste Abweichung vom Auftrag: der
+    # Auftrag listet als Trigger "recherchiere", "was weißt du über" — diese
+    # sind aber WÖRTLICH bereits TASK_TYPE_KEYWORDS["research"] weiter oben
+    # (chat-Intent, task_type="research", geht direkt an Claude/lokale
+    # Modelle OHNE Web-Zugriff, bereits real getestet/produktiv). Ein neuer
+    # INTENT mit denselben Wörtern würde diesen bestehenden, funktionierenden
+    # Pfad für JEDE solche Frage stillschweigend kapern und stattdessen einen
+    # 15-60s-Playwright-Vault-Schreibvorgang auslösen — echte Verhaltens-
+    # Regression, nicht nur ein Stil-Detail. Deshalb hier ausdrücklich nur
+    # Phrasen mit einem WEB/INTERNET/VIDEO-Qualifier, die im bestehenden
+    # task_type-Vokabular nicht vorkommen.
+    "research": [
+        "recherchiere im web", "recherchier im web", "recherchiere im internet", "recherchier im internet",
+        "such im web nach", "suche im web nach", "such im internet nach", "suche im internet nach",
+        "durchsuch das internet nach", "durchsuche das internet nach", "google mal", "google das mal",
+        "schau im internet nach", "schau im web nach",
+        "analysiere dieses video", "analysier dieses video", "schau dir dieses video an",
+        "transkribiere dieses video", "fasse dieses video zusammen",
     ],
     # Langzeit-Ziel Ambient Display, Modus "stage" — MUSS vor "windows"
     # geprüft werden (siehe infos/TRINITY_DISPLAY_SPEC.md §8: "geprüft VOR
@@ -218,6 +247,10 @@ class StageCommand(BaseModel):
 
 
 def classify_intent(text: str) -> str:
+    # Learn Mode zuerst: "Trinity, lerne ... in 2 Stunden" enthält sonst z.B.
+    # kein Keyword, "vergiss deinen Skill" aber das remember-nahe "vergiss".
+    if parse_learn_command(text) is not None:
+        return "learn"
     lowered = text.lower()
     for intent, keywords in INTENT_KEYWORDS.items():
         if any(kw in lowered for kw in keywords):
@@ -238,17 +271,20 @@ _BUILDER_CLOSE_WORDS = (
 class Orchestrator:
     def __init__(
         self, model_router, memory_service, windows_agent, control_service=None,
-        vision_service=None, image_gen_service=None,
+        vision_service=None, image_gen_service=None, web_research_agent=None, learn_agent=None,
     ):
         self.router = model_router
         self.memory = memory_service
         self.windows_agent = windows_agent
         # Optional (Default None) — nur Tests, die control_service/
-        # vision_service/image_gen_service NICHT brauchen, dürfen die
-        # Parameter weglassen. TrinityCore übergibt alle immer (siehe main.py).
+        # vision_service/image_gen_service/web_research_agent NICHT brauchen,
+        # dürfen die Parameter weglassen. TrinityCore übergibt alle immer
+        # (siehe main.py).
         self.control_service = control_service
         self.vision_service = vision_service
         self.image_gen_service = image_gen_service
+        self.web_research_agent = web_research_agent
+        self.learn_agent = learn_agent
 
     # ------------------------------------------------------------------
     def handle_remember(self, text: str) -> str:
@@ -291,6 +327,12 @@ class Orchestrator:
             "Steig direkt mit der Sache ein, kein 'Gerne!', kein "
             "'Natürlich!', kein 'Selbstverständlich' am Anfang."
         )
+        # Learn Mode: ein passender gelernter Skill (z.B. "Python asyncio") hilft
+        # auch beim Coden. Nur ein echter String zählt (Tests nutzen Mock-Router).
+        skill_context_for = getattr(self.router, "skill_context_for", None)
+        skill_block = skill_context_for(text) if callable(skill_context_for) else None
+        if isinstance(skill_block, str) and skill_block:
+            system_prompt = f"{system_prompt}\n\n{skill_block}"
         result = self.router.ask(system_prompt, [{"role": "user", "content": text}], task_type="code")
         chat_text = result["text"].strip() or "Dazu ist mir gerade kein Code eingefallen."
         return {
@@ -392,6 +434,102 @@ class Orchestrator:
             "speech": "Ich hab dir ein Bild erstellt — schau ins Chat-Fenster.",
             "image": result,
         }
+
+    # ------------------------------------------------------------------
+    # WebResearchAgent, Feature 5
+    # ------------------------------------------------------------------
+    _REAL_BROWSER_PHRASES = ("nutze meinen echten browser", "mit meinem echten browser", "nutze meinen browser")
+    _VIDEO_TRIGGER_WORDS = ("video", "youtube")
+
+    def handle_research(self, text: str) -> dict:
+        """Auftrag Feature 5. `mode='real'` NUR wenn die Freigabe-Phrase im
+        SELBEN Nutzertext steht (Auftrag: "einmalige Freigabe, kein
+        gespeicherter Zustand") — wird hier bei jedem Aufruf neu geprüft,
+        nirgends persistiert. Video-Anfragen mit einer erkennbaren URL im
+        Text gehen an youtube_research(), alles andere an research().
+
+        Immer ein dict mit 'chat'/'speech' (wie handle_code/handle_image_gen) —
+        kein Absturz, wenn web_research_agent fehlt oder deaktiviert ist
+        (Regel 4/9/10)."""
+        if self.web_research_agent is None:
+            msg = "Web-Recherche ist auf dieser Instanz nicht eingerichtet."
+            return {"chat": msg, "speech": msg}
+
+        lowered = text.lower()
+        mode = "real" if any(phrase in lowered for phrase in self._REAL_BROWSER_PHRASES) else "virtual"
+
+        topic = text
+        for kw in INTENT_KEYWORDS["research"]:
+            idx = lowered.find(kw)
+            if idx != -1:
+                topic = text[idx + len(kw):].strip(" ,:.")
+                break
+        if not topic:
+            topic = text
+        for phrase in self._REAL_BROWSER_PHRASES:
+            topic = re.sub(re.escape(phrase), "", topic, flags=re.IGNORECASE).strip(" ,:.")
+
+        try:
+            if any(word in lowered for word in self._VIDEO_TRIGGER_WORDS):
+                url = extract_url(text)
+                if url:
+                    result = self.web_research_agent.youtube_research(url, question=topic or url)
+                    return {"chat": result, "speech": "Ich hab mir das Video angeschaut — schau in den Vault."}
+            result = self.web_research_agent.research(topic, mode=mode)
+        except Exception as exc:  # noqa: BLE001 — Regel 4: eine Recherche darf Trinity nie zum Absturz bringen
+            logger.error("Web-Recherche fehlgeschlagen: %s", exc)
+            return {"chat": "Dabei ist etwas schiefgegangen.", "speech": "Dabei ist etwas schiefgegangen."}
+        return {"chat": result, "speech": "Ich hab dazu recherchiert — schau in den Vault."}
+
+    # ------------------------------------------------------------------
+    # Learn Mode (2026-09-23)
+    # ------------------------------------------------------------------
+    def handle_learn(self, text: str) -> dict:
+        """Start/Liste/Löschen/Abbruch/Status einer Lern-Session. Immer ein dict
+        mit 'chat'/'speech' (kurz und sprechbar). Der eigentliche Lernvorgang
+        läuft im Hintergrund auf Trinitys Event-Loop (LearnAgent), dieser
+        Handler kehrt sofort zurück."""
+        agent = self.learn_agent
+        if agent is None:
+            msg = "Der Lernmodus ist auf dieser Instanz nicht eingerichtet."
+            return {"chat": msg, "speech": msg}
+        command = parse_learn_command(text) or {"action": "start", "topic": text, "minutes": None, "depth": "standard"}
+        action = command["action"]
+        if action == "list":
+            skills = agent.get_available_skills()
+            if not skills:
+                msg = "Ich habe noch keine Skills gelernt. Sag zum Beispiel: Lerne alles über Rust, 30 Minuten."
+                return {"chat": msg, "speech": msg}
+            parts = []
+            for skill in skills[:12]:
+                learned = (skill.get("learned_at") or "")[:10]
+                try:
+                    learned = datetime.fromisoformat(skill["learned_at"]).strftime("%d.%m.%Y")
+                except (KeyError, TypeError, ValueError):
+                    pass
+                parts.append(f"{skill['topic']} ({learned}, Tiefe {skill.get('depth', 'standard')})")
+            chat = f"Ich habe {len(skills)} Skill{'s' if len(skills) != 1 else ''} gelernt: " + "; ".join(parts) + "."
+            speech = f"Ich habe {len(skills)} Skill{'s' if len(skills) != 1 else ''} gelernt: " + ", ".join(
+                s["topic"] for s in skills[:6]) + "."
+            return {"chat": chat, "speech": speech}
+        if action == "delete":
+            deleted = agent.delete_skill(command.get("topic", ""))
+            msg = (f"Okay, meinen Skill über {deleted['topic']} habe ich vergessen." if deleted
+                   else f"Einen Skill zu „{command.get('topic', '')}“ habe ich nicht (oder ich lerne ihn gerade).")
+            return {"chat": msg, "speech": msg}
+        if action == "cancel":
+            msg = ("Okay, ich breche das Lernen ab und speichere, was ich bis jetzt habe." if agent.cancel_session()
+                   else "Ich lerne gerade nichts.")
+            return {"chat": msg, "speech": msg}
+        if action == "status":
+            msg = agent.status_sentence()
+            return {"chat": msg, "speech": msg}
+        result = agent.start_threadsafe(command.get("topic", ""), command.get("minutes"), command.get("depth", "standard"))
+        msg = result.get("message") or "Die Lern-Session konnte ich gerade nicht starten."
+        if result.get("ok"):
+            logger.info("Lern-Session gestartet: %s (%s, %s)", command.get("topic"),
+                        duration_label(command.get("minutes") or 30), command.get("depth"))
+        return {"chat": msg, "speech": msg}
 
     # ------------------------------------------------------------------
     def handle_windows(self, text: str) -> str:

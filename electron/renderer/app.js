@@ -19,7 +19,22 @@
   const loadingAction = document.getElementById("loading-action");
 
   const waveform = window.TrinityWaveform(canvas, stateLabel);
-  const setState = waveform.setState;
+  // Dashboard-Redesign (2026-09-22): #state-label lebt jetzt in der
+  // voice-pill (oben in der Stage) statt unter der (nun versteckten)
+  // Waveform-Canvas — waveform.js selbst bleibt unverändert (schreibt
+  // weiterhin nur IDLE/LISTENING/THINKING/SPEAKING in stateLabel.textContent).
+  // applyState koppelt zusätzlich die Puls-Geschwindigkeit der voice-pill an
+  // denselben echten State (Nutzer-Auftrag: "Listening"-Anzeige an
+  // STT-Status koppeln).
+  const voicePill = document.getElementById("voice-pill");
+  function applyState(state) {
+    waveform.setState(state);
+    if (voicePill) {
+      voicePill.classList.remove("state-idle", "state-listening", "state-thinking", "state-speaking");
+      voicePill.classList.add(`state-${["idle", "listening", "thinking", "speaking"].includes(state) ? state : "idle"}`);
+    }
+  }
+  const setState = applyState;
 
   let ws = null;
 
@@ -29,6 +44,20 @@
     }
   }
   window.TrinityBuilder?.setSender(send);
+
+  // 2026-09-23 (Aufgabe 1-4): Seiten-Panels der linken Leiste (panels.js +
+  // panel-models/-connect/-skills.js). Jede WS-Nachricht geht zusätzlich an
+  // panels.handleMessage() (siehe ws.onmessage) — Panels reagieren nur auf
+  // ihre eigenen Typen, die bestehende Verarbeitung unten bleibt unverändert.
+  const panels = window.TrinityPanels?.create({
+    send,
+    api: window.trinityAPI,
+    isConnected: () => Boolean(ws && ws.readyState === WebSocket.OPEN),
+    appendToTranscript: (node) => {
+      transcript.appendChild(node);
+      transcript.scrollTop = transcript.scrollHeight;
+    },
+  });
 
   // --------------------------------------------------------------
   // Verlauf — zeigt jede Nachricht (type:'message' vom Backend), egal ob
@@ -59,16 +88,34 @@
     calibrate_mic: { label: "Mikrofon kalibrieren", run: () => send({ type: "calibrate_mic" }) },
   };
 
+  // Dashboard-Redesign (2026-09-22) — "Meldungen"-Badge im linken Rail:
+  // zählt echte, gerade aktive Systemmeldungen (nicht hart kodiert wie im
+  // Design-Mockup). Ein `code` kann nur einmal gleichzeitig aktiv sein
+  // (siehe removeNotice-Aufruf oben in appendSystemNotice), das Set spiegelt
+  // also exakt die im Transcript sichtbaren `.msg.system`-Elemente wider.
+  const activeNoticeCodes = new Set();
+  const meldungenBadge = document.getElementById("meldungen-badge");
+  function updateMeldungenBadge() {
+    if (!meldungenBadge) return;
+    const count = activeNoticeCodes.size;
+    meldungenBadge.textContent = String(count);
+    meldungenBadge.hidden = count === 0;
+  }
+
   function removeNotice(code) {
     [...transcript.children].forEach((el) => {
       if (el.dataset && el.dataset.notice === code) el.remove();
     });
+    if (code) activeNoticeCodes.delete(code);
+    updateMeldungenBadge();
   }
 
   function appendSystemNotice(data) {
     if (typeof data.text !== "string" || !data.text) return;
     const code = typeof data.code === "string" ? data.code : "";
     if (code) removeNotice(code);
+    if (code) activeNoticeCodes.add(code);
+    updateMeldungenBadge();
     const level = ["info", "warning", "error", "ok"].includes(data.level) ? data.level : "info";
     const el = document.createElement("div");
     el.className = `msg system ${level}`;
@@ -222,8 +269,9 @@
   // Fenster (siehe builder-view.js + index.html #builder-view), kein
   // eigenes BrowserWindow mehr. openBuilderMode()/closeBuilderMode() sind
   // die einzigen beiden Stellen, die den Wechsel tatsächlich auslösen —
-  // Win+B, der Chat-Link, das ✕ im Builder und der Sprach-/Chat-Intent
-  // laufen alle hier zusammen.
+  // Win+B, die Core/Build-Tabs der Top-Bar und der Sprach-/Chat-Intent
+  // laufen alle hier zusammen (das frühere ✕ im Builder entfiel mit dem
+  // Build-Redesign 2026-09-23).
   // --------------------------------------------------------------
   function openBuilderMode() {
     if (window.TrinityBuilder?.isOpen()) return;
@@ -240,7 +288,68 @@
   }
 
   builderLink.addEventListener("click", openBuilderMode);
-  window.TrinityBuilder?.onCloseButtonClick(closeBuilderMode);
+  // Dashboard-Redesign (2026-09-22): der "Core"-Tab im neuen Umschalter ist
+  // das Gegenstück zum "Build"-Tab (= #builder-link, s.o.) — beide laufen
+  // über dieselben zwei Funktionen wie Win+B/Sprache, damit alle
+  // Auslöser exakt denselben Pfad nehmen (siehe openBuilderMode-Kommentar).
+  document.getElementById("mode-core-btn")?.addEventListener("click", closeBuilderMode);
+
+  // --------------------------------------------------------------
+  // Dashboard-Redesign (2026-09-22) — Sternensystem (star-system.js) +
+  // "Relevant Now"-Karten aus echten Backend-Daten (WS `dashboard_data`,
+  // siehe backend/main.py _send_dashboard_data()). Kommt einmal beim
+  // Verbinden (hud_ready) und auf Anfrage (aktuell ungenutzt, aber der
+  // WS-Typ existiert bereits für ein späteres periodisches Neuladen).
+  // --------------------------------------------------------------
+  const rnList = document.getElementById("rn-list");
+  function renderRelevantNow(cards) {
+    if (!rnList) return;
+    while (rnList.firstChild) rnList.removeChild(rnList.firstChild); // nie innerHTML, siehe app.js-weite Disziplin
+    if (!Array.isArray(cards) || cards.length === 0) {
+      const empty = document.createElement("div");
+      empty.className = "rn-empty";
+      empty.textContent = "Noch nichts Neues.";
+      rnList.appendChild(empty);
+      return;
+    }
+    for (const card of cards) {
+      const article = document.createElement("article");
+      article.className = "rn-card";
+
+      const meta = document.createElement("div");
+      meta.className = "rn-meta";
+      const tag = document.createElement("span");
+      tag.className = "rn-tag";
+      tag.textContent = card.tag || "";
+      meta.appendChild(tag);
+      if (card.time) {
+        const time = document.createElement("span");
+        time.className = "rn-time";
+        time.textContent = card.time;
+        meta.appendChild(time);
+      }
+      article.appendChild(meta);
+
+      const title = document.createElement("h3");
+      title.className = "rn-title";
+      title.textContent = card.title || "";
+      article.appendChild(title);
+
+      const desc = document.createElement("p");
+      desc.className = "rn-desc";
+      desc.textContent = card.desc || "";
+      article.appendChild(desc);
+
+      rnList.appendChild(article);
+    }
+  }
+
+  const starSystemEl = document.getElementById("star-system");
+  const stageCaptionEl = document.getElementById("stage-caption");
+  function renderDashboardData(data) {
+    window.TrinityStarSystem?.render(starSystemEl, stageCaptionEl, data.project_map);
+    renderRelevantNow(data.relevant_now);
+  }
 
   // Cleanup 2026-09-12 (STATUS.md Phase 8 "Offen"): Button blieb bisher
   // sichtbar auch wenn builder.enabled=false in settings.json steht — die
@@ -346,6 +455,7 @@
       // Beta 1.3: das Backend liefert noch aktive Systemmeldungen nach
       // (Ollama down, Modell fehlt, ...), falls das HUD später als sie kam.
       send({ type: "hud_ready" });
+      panels?.onConnected(); // offenes Panel holt nach (Wieder-)Verbinden frische Daten
     };
 
     ws.onclose = () => {
@@ -366,6 +476,7 @@
         return;
       }
       connection.onMessage();
+      panels?.handleMessage(data);
       if (data.type === "state") {
         setState(data.state);
       } else if (data.type === "message") {
@@ -380,6 +491,9 @@
       } else if (data.type === "close_builder") {
         // Zieldatei Block 8 "schließe Builder" (Sprache/Chat) erkannt.
         closeBuilderMode();
+      } else if (data.type === "builder_saved") {
+        // Build-Toolbar: Bestätigung für "Gespeichert vor X Min" (main.py save_node_position)
+        window.TrinityBuilder?.handleSaved(data);
       } else if (data.type === "graph_state") {
         window.TrinityBuilder?.handleGraphState(data);
       } else if (data.type === "image") {
@@ -390,6 +504,8 @@
         removeNotice(data.code);
       } else if (data.type === "onboarding") {
         appendOnboarding(data);
+      } else if (data.type === "dashboard_data") {
+        renderDashboardData(data);
       }
     };
   }
