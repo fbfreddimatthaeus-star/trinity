@@ -113,6 +113,15 @@ watchdog>=6.0
 opencv-python>=4.9.0
 pyautogui>=0.9.54
 
+# Cloud-Provider (2026-09-23, cloud_llm_service.py): openai-SDK für OpenAI UND
+# die OpenAI-kompatiblen Endpunkte von Groq, Together AI, Perplexity und Cohere
+# (base_url-Override), mistralai für Mistral (v2 exportiert den Client unter
+# mistralai.client — der Code kennt beide Varianten). Claude läuft weiterhin
+# über das anthropic-SDK in LLMService (Regel 1). Real installiert: openai
+# 3.19.0, mistralai 2.10.1, `pip check` sauber.
+openai>=1.40
+mistralai>=1.0
+
 # Telegram — bewusst kein "python-telegram-bot"-Paket: TelegramService
 # sendet UND empfängt (Long-Poll, siehe start_polling()), aber ein
 # einfacher requests-basierter Thread reicht dafür aus — die schwere

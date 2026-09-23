@@ -45,6 +45,20 @@
   }
   window.TrinityBuilder?.setSender(send);
 
+  // 2026-09-23 (Aufgabe 1-4): Seiten-Panels der linken Leiste (panels.js +
+  // panel-models/-connect/-skills.js). Jede WS-Nachricht geht zusätzlich an
+  // panels.handleMessage() (siehe ws.onmessage) — Panels reagieren nur auf
+  // ihre eigenen Typen, die bestehende Verarbeitung unten bleibt unverändert.
+  const panels = window.TrinityPanels?.create({
+    send,
+    api: window.trinityAPI,
+    isConnected: () => Boolean(ws && ws.readyState === WebSocket.OPEN),
+    appendToTranscript: (node) => {
+      transcript.appendChild(node);
+      transcript.scrollTop = transcript.scrollHeight;
+    },
+  });
+
   // --------------------------------------------------------------
   // Verlauf — zeigt jede Nachricht (type:'message' vom Backend), egal ob
   // sie per Mikrofon gesprochen oder hier eingetippt wurde (siehe
@@ -441,6 +455,7 @@
       // Beta 1.3: das Backend liefert noch aktive Systemmeldungen nach
       // (Ollama down, Modell fehlt, ...), falls das HUD später als sie kam.
       send({ type: "hud_ready" });
+      panels?.onConnected(); // offenes Panel holt nach (Wieder-)Verbinden frische Daten
     };
 
     ws.onclose = () => {
@@ -461,6 +476,7 @@
         return;
       }
       connection.onMessage();
+      panels?.handleMessage(data);
       if (data.type === "state") {
         setState(data.state);
       } else if (data.type === "message") {

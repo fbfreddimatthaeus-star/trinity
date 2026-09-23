@@ -13,6 +13,7 @@ from backend.services import (
     self_test_service,
     telegram_service,
     token_log,
+    trinity_connect,
 )
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
@@ -28,6 +29,7 @@ REDIRECTED = (
     (telegram_service, "OFFSET_PATH"),
     (self_test_service, "SELF_TESTS_LOG_PATH"),
     (builder_service, "GRAPH_STATE_PATH"),
+    (trinity_connect, "DEVICES_PATH"),
 )
 
 

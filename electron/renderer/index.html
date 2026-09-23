@@ -22,7 +22,7 @@
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://cdn.jsdelivr.net; style-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net; font-src 'self' https://cdn.jsdelivr.net; img-src 'self' data:; connect-src ws://localhost:8765;" />
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/space-grotesk@5.0.18/index.css" />
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/ibm-plex-sans@5.0.19/index.css" />
-<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/ibm-plex-mono@5.0.19/index.css" />
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/ibm-plex-mono@5.0.15/index.css" />
 <title>Trinity</title>
 <style>
   * { box-sizing: border-box; margin: 0; padding: 0; }
@@ -44,6 +44,7 @@
     --bg:#0a0a0b; --surface:#131316; --surface-2:#1b1b1f; --border:#26262b;
     --text:#eae8e3; --text-muted:#9c9a96; --file:#f2f0ec; --star:#f6f1e7;
     --accent:#e2793c;
+    --active:#00d4ff;
     --accent-soft: color-mix(in srgb, var(--accent) 16%, transparent);
     --accent-line: color-mix(in srgb, var(--accent) 55%, transparent);
     --orbit: 95s;
@@ -134,6 +135,107 @@
   .rail-btn span{font:500 8px/1.25 'IBM Plex Mono',monospace;letter-spacing:.03em;text-transform:uppercase;}
   .rail-btn:hover{background:var(--surface-2);color:var(--text);}
   .rail-btn:focus-visible{outline:2px solid var(--accent);outline-offset:2px;}
+  /* 2026-09-23 (Aufgabe 1): aktiver Rail-Button = offenes Panel. Cyan-Glow
+     #00d4ff laut Nutzer-Auftrag (HUD-Akzent aus CLAUDE.md), bewusst anders als
+     das Orange des restlichen Designs — "hier bist du gerade" soll auffallen. */
+  .rail-btn.active{color:var(--active);background:rgba(0,212,255,.08);
+    box-shadow:0 0 14px rgba(0,212,255,.35), inset 0 0 0 1px rgba(0,212,255,.5);}
+  .rail-btn.active svg{filter:drop-shadow(0 0 5px rgba(0,212,255,.85));}
+  .rail-btn.active:hover{background:rgba(0,212,255,.12);color:var(--active);}
+  .rail-dot{position:absolute;top:6px;right:18px;width:7px;height:7px;border-radius:50%;background:var(--active);
+    box-shadow:0 0 8px var(--active);animation:pulse 1.4s ease-in-out infinite;}
+  .rail-dot[hidden]{display:none;}
+  .rail-btn{position:relative;}
+
+  /* ---------- Seiten-Panel der linken Leiste (panels.js) ---------- */
+  #side-panel{position:absolute;left:88px;top:0;bottom:0;width:420px;z-index:6;display:flex;flex-direction:column;
+    background:var(--surface);border-right:1px solid var(--border);box-shadow:18px 0 40px rgba(0,0,0,.45);
+    -webkit-app-region:no-drag;opacity:0;transform:translateX(-14px);pointer-events:none;
+    transition:opacity .22s ease, transform .22s ease;}
+  #side-panel.open{opacity:1;transform:none;pointer-events:auto;}
+  #side-panel[hidden]{display:none;}
+  .sp-head{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;padding:18px 18px 12px;
+    border-bottom:1px solid var(--border);}
+  .sp-title{font:600 14px/1.2 'Space Grotesk',sans-serif;letter-spacing:.14em;text-transform:uppercase;color:var(--active);}
+  .sp-subtitle{margin-top:5px;font:400 11.5px/1.45 'IBM Plex Sans',sans-serif;color:var(--text-muted);}
+  .sp-close{all:unset;cursor:pointer;width:26px;height:26px;border-radius:8px;border:1px solid var(--border);
+    display:flex;align-items:center;justify-content:center;color:var(--text-muted);font-size:12px;flex-shrink:0;}
+  .sp-close:hover{border-color:#ff6e5a;color:#ffc0b4;}
+  .sp-body{flex:1;overflow-y:auto;padding:14px 18px 22px;display:flex;flex-direction:column;gap:14px;
+    font:400 12.5px/1.5 'IBM Plex Sans',sans-serif;color:var(--text);}
+  .sp-body::-webkit-scrollbar{width:6px;}
+  .sp-body::-webkit-scrollbar-thumb{background:rgba(0,212,255,.35);border-radius:3px;}
+  .sp-section{border:1px solid var(--border);border-radius:12px;background:var(--surface-2);padding:12px 13px;
+    display:flex;flex-direction:column;gap:8px;}
+  .sp-section[hidden]{display:none;}
+  .sp-h{font:600 10px/1 'IBM Plex Mono',monospace;letter-spacing:.14em;text-transform:uppercase;color:var(--text-muted);
+    display:flex;align-items:center;justify-content:space-between;gap:8px;}
+  .sp-row{display:flex;align-items:center;gap:8px;flex-wrap:wrap;}
+  .sp-row.between{justify-content:space-between;flex-wrap:nowrap;}
+  .sp-grow{flex:1;min-width:0;}
+  .sp-muted{color:var(--text-muted);font-size:11.5px;}
+  .sp-small{font-size:11px;}
+  .sp-mono{font-family:'IBM Plex Mono',monospace;font-size:11px;overflow-wrap:anywhere;}
+  .sp-pre{white-space:pre-wrap;overflow-wrap:anywhere;font:400 11.5px/1.5 'IBM Plex Mono',monospace;color:var(--text);
+    max-height:320px;overflow-y:auto;background:rgba(0,0,0,.25);border-radius:8px;padding:9px 10px;}
+  .sp-list{list-style:none;display:flex;flex-direction:column;gap:6px;margin:0;padding:0;}
+  .sp-list li{overflow-wrap:anywhere;}
+  .sp-empty{color:var(--text-muted);font-size:12px;}
+  .sp-badge{display:inline-flex;align-items:center;gap:5px;padding:3px 8px;border-radius:999px;border:1px solid var(--border);
+    font:500 9.5px/1 'IBM Plex Mono',monospace;letter-spacing:.06em;text-transform:uppercase;color:var(--text-muted);white-space:nowrap;}
+  .sp-badge.on{border-color:rgba(127,214,168,.55);color:#9fe3bf;}
+  .sp-badge.off{opacity:.75;}
+  .sp-badge.warn{border-color:rgba(226,121,60,.6);color:#f3c8a4;}
+  .sp-badge.err{border-color:rgba(255,110,90,.6);color:#ffc0b4;}
+  .sp-badge.cyan{border-color:rgba(0,212,255,.55);color:var(--active);}
+  .sp-btn{all:unset;box-sizing:border-box;cursor:pointer;padding:6px 11px;border-radius:8px;border:1px solid var(--border);
+    font:500 11px/1.2 'IBM Plex Sans',sans-serif;color:var(--text);background:rgba(255,255,255,.03);white-space:nowrap;}
+  .sp-btn:hover:not(:disabled){border-color:rgba(0,212,255,.55);color:var(--active);}
+  .sp-btn:focus-visible{outline:2px solid var(--active);outline-offset:1px;}
+  .sp-btn:disabled{opacity:.4;cursor:default;}
+  .sp-btn.primary{background:rgba(0,212,255,.12);border-color:rgba(0,212,255,.55);color:var(--active);}
+  .sp-btn.danger:hover:not(:disabled){border-color:#ff6e5a;color:#ffc0b4;}
+  .sp-input,.sp-select{box-sizing:border-box;min-width:0;padding:7px 9px;border-radius:8px;border:1px solid var(--border);
+    background:rgba(0,0,0,.3);color:var(--text);font:400 12px/1.2 'IBM Plex Sans',sans-serif;outline:none;}
+  .sp-input:focus,.sp-select:focus{border-color:rgba(0,212,255,.6);}
+  .sp-input.mono{font-family:'IBM Plex Mono',monospace;font-size:11px;}
+  .sp-select option{background:#131316;color:var(--text);}
+  .sp-switch{position:relative;display:inline-block;width:34px;height:19px;flex-shrink:0;}
+  .sp-switch input{opacity:0;width:0;height:0;position:absolute;}
+  .sp-switch span{position:absolute;inset:0;border-radius:999px;background:#2a2a30;border:1px solid var(--border);
+    transition:background .2s;cursor:pointer;}
+  .sp-switch span::before{content:"";position:absolute;width:13px;height:13px;left:2px;top:2px;border-radius:50%;
+    background:#9c9a96;transition:transform .2s, background .2s;}
+  .sp-switch input:checked + span{background:rgba(0,212,255,.25);border-color:rgba(0,212,255,.6);}
+  .sp-switch input:checked + span::before{transform:translateX(15px);background:var(--active);}
+  .sp-switch input:focus-visible + span{outline:2px solid var(--active);outline-offset:1px;}
+  .sp-status{font-size:11.5px;color:var(--text-muted);min-height:1em;}
+  .sp-status.ok{color:#9fe3bf;}
+  .sp-status.err{color:#ffc0b4;}
+  .sp-card{border:1px solid var(--border);border-radius:10px;padding:10px 11px;background:rgba(0,0,0,.18);
+    display:flex;flex-direction:column;gap:7px;}
+  .sp-card-title{font:600 13px/1.3 'IBM Plex Sans',sans-serif;color:var(--text);overflow-wrap:anywhere;}
+  .sp-chip{display:inline-block;padding:2px 7px;border-radius:6px;background:rgba(255,255,255,.05);
+    font:400 10.5px/1.4 'IBM Plex Mono',monospace;color:var(--text-muted);margin:0 4px 4px 0;}
+  .sp-chip.done{color:#9fe3bf;}
+  .sp-chip.running{color:var(--active);}
+  .sp-chip.incomplete,.sp-chip.failed{color:#f3c8a4;}
+  .sp-progress{height:7px;border-radius:999px;background:rgba(255,255,255,.07);overflow:hidden;}
+  .sp-progress > div{height:100%;width:0;background:linear-gradient(90deg,rgba(0,212,255,.55),var(--active));
+    box-shadow:0 0 10px rgba(0,212,255,.6);transition:width .5s ease;}
+  .sp-range{width:100%;accent-color:#00d4ff;}
+  .sp-soon{display:flex;flex-direction:column;gap:10px;align-items:flex-start;}
+  .sp-soon-icon{font-size:26px;line-height:1;}
+  .sp-feed li{display:flex;gap:8px;font-size:11.5px;}
+  .sp-feed .dir{font-family:'IBM Plex Mono',monospace;color:var(--active);flex-shrink:0;}
+  .sp-dot{display:inline-block;width:8px;height:8px;border-radius:50%;background:#5a5c68;flex-shrink:0;}
+  .sp-dot.on{background:#7fd6a8;box-shadow:0 0 6px rgba(127,214,168,.7);}
+
+  /* "🎓 Skill erworben"-Karte im Verlauf (Learn Mode) */
+  .msg.skill-card{align-self:stretch;border:1px solid rgba(0,212,255,.5);background:rgba(0,212,255,.07);
+    box-shadow:0 0 18px rgba(0,212,255,.15);display:flex;flex-direction:column;gap:6px;}
+  .skill-card-title{font:600 13px/1.3 'Space Grotesk',sans-serif;letter-spacing:.04em;color:var(--active);}
+  .skill-card-text{font-size:12px;color:var(--text);}
   .rail-spacer{flex:1;}
   .rail-alerts{width:100%;padding-top:10px;border-top:1px solid var(--border);}
   .rail-alert{position:relative;}
@@ -437,10 +539,10 @@
 
     <div class="content-area">
     <div id="chat-view">
-      <!-- LEFT RAIL: system navigation. Die sechs Buttons sind bewusst
-           inert (kein eigenes Panel dahinter) — Identity/Settings/Memory/
-           Connections/Models/Privacy sind laut Auftrag reine Navigations-
-           Icons, eigene Unterseiten sind nicht Teil dieses Umbaus. -->
+      <!-- LEFT RAIL: system navigation. 2026-09-23 (Aufgabe 1): jeder Button
+           öffnet über `data-panel` ein Seiten-Panel (panels.js + panel-*.js) —
+           Identity/Settings/Memory/Meldungen/Models/Connections/Skills sprechen
+           per WebSocket mit dem Backend, Privacy zeigt ein "Kommt bald"-Panel. -->
       <aside class="rail">
         <div class="rail-logo" aria-hidden="true">
           <svg viewBox="0 0 32 32" width="24" height="24" fill="none">
@@ -450,40 +552,58 @@
           </svg>
         </div>
         <nav class="rail-nav" aria-label="System">
-          <button class="rail-btn" type="button">
+          <button class="rail-btn" type="button" data-panel="identity" aria-pressed="false">
             <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="12" cy="8.2" r="3.4"></circle><path d="M5 20c0-4 3.2-6.4 7-6.4S19 16 19 20"></path></svg>
             <span>Identity</span>
           </button>
-          <button class="rail-btn" type="button">
+          <button class="rail-btn" type="button" data-panel="settings" aria-pressed="false">
             <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><line x1="4" y1="7" x2="20" y2="7"></line><circle cx="9" cy="7" r="2"></circle><line x1="4" y1="12" x2="20" y2="12"></line><circle cx="16" cy="12" r="2"></circle><line x1="4" y1="17" x2="20" y2="17"></line><circle cx="11" cy="17" r="2"></circle></svg>
             <span>Settings</span>
           </button>
-          <button class="rail-btn" type="button">
+          <button class="rail-btn" type="button" data-panel="memory" aria-pressed="false">
             <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.6"><ellipse cx="12" cy="6" rx="7" ry="2.6"></ellipse><path d="M5 6v5c0 1.4 3.1 2.6 7 2.6s7-1.2 7-2.6V6"></path><path d="M5 11v5c0 1.4 3.1 2.6 7 2.6s7-1.2 7-2.6v-5"></path></svg>
             <span>Memory</span>
           </button>
-          <button class="rail-btn" type="button">
+          <button class="rail-btn" type="button" data-panel="skills" aria-pressed="false" id="skills-btn">
+            <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><path d="M2.5 9.2 12 4.8l9.5 4.4-9.5 4.4z"></path><path d="M6.4 11.1v4.4c1.5 1.4 3.4 2.1 5.6 2.1s4.1-.7 5.6-2.1v-4.4"></path><path d="M21.5 9.2v5"></path></svg>
+            <span>Skills</span>
+            <span class="rail-dot" id="skills-learning-dot" hidden></span>
+          </button>
+          <button class="rail-btn" type="button" data-panel="connect" aria-pressed="false">
             <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="5" cy="6" r="2.1"></circle><circle cx="19" cy="6" r="2.1"></circle><circle cx="12" cy="18" r="2.1"></circle><path d="M6.8 7.2 10.4 16.2M17.2 7.2 13.6 16.2M7 6h10"></path></svg>
             <span>Connections</span>
           </button>
-          <button class="rail-btn" type="button">
+          <button class="rail-btn" type="button" data-panel="models" aria-pressed="false">
             <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="4" y="9" width="11" height="11" rx="1.6"></rect><path d="M8 9V6.6A1.6 1.6 0 0 1 9.6 5H18a1.6 1.6 0 0 1 1.6 1.6V16a1.6 1.6 0 0 1-1.6 1.6h-2.4"></path></svg>
             <span>Models</span>
           </button>
-          <button class="rail-btn" type="button">
+          <button class="rail-btn" type="button" data-panel="privacy" aria-pressed="false">
             <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="5" y="11" width="14" height="9" rx="1.8"></rect><path d="M8 11V8a4 4 0 0 1 8 0v3"></path></svg>
             <span>Privacy</span>
           </button>
         </nav>
         <div class="rail-spacer"></div>
         <div class="rail-alerts">
-          <button class="rail-btn rail-alert" type="button" id="meldungen-btn">
+          <button class="rail-btn rail-alert" type="button" id="meldungen-btn" data-panel="notices" aria-pressed="false">
             <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M6 10a6 6 0 0 1 12 0c0 4 1.4 5.6 1.4 5.6H4.6S6 14 6 10Z"></path><path d="M10 18.6a2 2 0 0 0 4 0"></path></svg>
             <span class="alert-badge" id="meldungen-badge" hidden>0</span>
             <span>Meldungen</span>
           </button>
         </div>
       </aside>
+
+      <!-- Seiten-Panel der linken Leiste (Inhalt baut panels.js per DOM auf,
+           nie per innerHTML). -->
+      <section id="side-panel" role="dialog" aria-modal="false" aria-labelledby="side-panel-title" hidden>
+        <div class="sp-head">
+          <div class="sp-grow">
+            <div class="sp-title" id="side-panel-title"></div>
+            <div class="sp-subtitle" id="side-panel-subtitle"></div>
+          </div>
+          <button class="sp-close" id="side-panel-close" type="button" aria-label="Panel schließen">✕</button>
+        </div>
+        <div class="sp-body" id="side-panel-body"></div>
+      </section>
 
       <!-- CENTER: Sternensystem (Gehirn/Hand/Stimme + echte Dateien) -->
       <main class="stage">
@@ -587,6 +707,10 @@
   <script src="onboarding-view.js"></script>
   <script src="builder-view.js"></script>
   <script src="star-system.js"></script>
+  <script src="panels.js"></script>
+  <script src="panel-models.js"></script>
+  <script src="panel-connect.js"></script>
+  <script src="panel-skills.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

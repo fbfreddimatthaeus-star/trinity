@@ -16,14 +16,19 @@ import queue
 import threading
 import time
 import uuid
+from collections import deque
 from datetime import datetime, timezone
+from pathlib import Path
 
+from backend.agents.learn_agent import LearnAgent
 from backend.agents.orchestrator import Orchestrator, classify_intent, classify_task_type
 from backend.agents.self_dev_orchestrator import SelfDevOrchestrator
 from backend.agents.web_research_agent import WebResearchAgent
 from backend.services import self_optimize, token_log
 from backend.services.budget_guard import BudgetGuard
 from backend.services.builder_service import BuilderService
+from backend.services.cloud_llm_service import PROVIDERS as CLOUD_PROVIDERS
+from backend.services.cloud_llm_service import CloudLLMService
 from backend.services.code_gen_service import CodeGenService
 from backend.services.codebase_learner import CodebaseLearner
 from backend.services.codebase_rag import CodebaseRAG
@@ -45,6 +50,7 @@ from backend.services.project_map_service import get_project_map
 from backend.services.self_test_service import SelfTestService
 from backend.services.stt_service import STTService, list_input_devices, probe_input_device
 from backend.services.telegram_service import TelegramService
+from backend.services.trinity_connect import TrinityConnectService
 from backend.services.tts_service import TTSService
 from backend.services.vision_service import VisionService
 from backend.services.wake_word import WakeWordService
@@ -80,6 +86,49 @@ ANSWER_META_KEYS = ("model_label", "tokens", "tokens_in")
 # sendet), den Chat mitlesen und Befehle senden. Restlücke: eine lokal per
 # Doppelklick geöffnete HTML-Datei hat ebenfalls den Origin "file://".
 WS_ALLOWED_ORIGINS = [None, "file://"]
+
+# 2026-09-23 (Aufgabe 1, Settings-Panel in der linken HUD-Leiste): NUR diese
+# Schalter dürfen über WS `settings_update` geändert werden — kein beliebiger
+# Schreibzugriff auf settings.json aus dem Renderer (Keys, Pfade, Tokens
+# bleiben außen vor). Wert: (erlaubte Werte — bool oder Tupel, wirkt sofort
+# statt erst nach Backend-Neustart, Code-Default wenn der Schlüssel fehlt).
+PANEL_SETTINGS: dict[str, tuple] = {
+    "voice_loop.enabled": (bool, False, True),
+    "wake_word.enabled": (bool, False, True),
+    "proactive.enabled": (bool, True, True),
+    "response.two_stage_enabled": (bool, True, True),
+    "llm.streaming_enabled": (bool, True, False),
+    "tts.engine": (("pyttsx3", "xtts"), True, "xtts"),
+    "vision.enabled": (bool, True, False),
+    "image_gen.enabled": (bool, True, False),
+    "web_research.enabled": (bool, True, False),
+    "learn.enabled": (bool, True, True),
+    "trinity_connect.enabled": (bool, False, True),
+    "ui.show_model_label": (bool, True, False),
+    "ui.show_token_count": (bool, True, False),
+}
+
+# Aufgabe 1 — WS-Nachrichten der Panels in der linken Leiste -> Handler-Methode.
+PANEL_WS_HANDLERS = {
+    "identity_get": "_ws_identity_get",
+    "settings_get": "_ws_settings_get",
+    "settings_update": "_ws_settings_update",
+    "memory_get": "_ws_memory_get",
+    "open_vault_folder": "_ws_open_vault_folder",
+    "notices_get": "_ws_notices_get",
+    "providers_get": "_ws_providers_get",
+    "providers_reload": "_ws_providers_reload",
+    "provider_test": "_ws_provider_test",
+    "connect_status": "_ws_connect_status",
+    "connect_remove_device": "_ws_connect_remove_device",
+    "connect_test_push": "_ws_connect_test_push",
+    "skills_get": "_ws_skills_get",
+    "skill_details": "_ws_skill_details",
+    "skill_activate": "_ws_skill_activate",
+    "skill_delete": "_ws_skill_delete",
+    "learn_start": "_ws_learn_start",
+    "learn_cancel": "_ws_learn_cancel",
+}
 
 # Nur Fallback, falls der Obsidian-Vault (noch) nicht erreichbar ist (Regel 10)
 # — im Normalfall liefert MemoryService.get_context() identity.md + Fakten +
@@ -156,7 +205,13 @@ class TrinityCore:
         # siehe _rag_startup()/_rag_learning_loop() weiter unten in dieser Datei.
         self.codebase_rag = CodebaseRAG(settings)
         self.codebase_learner = CodebaseLearner(settings, codebase_rag=self.codebase_rag)
-        self.router = ModelRouter(settings, self.llm, self.local, codebase_rag=self.codebase_rag)
+        # 2026-09-23 — Cloud-Provider (api_providers in settings.json, siehe
+        # cloud_llm_service.py). Billig zu konstruieren (kein Netzwerk-Call);
+        # ohne aktivierten Provider ändert sich am Routing nichts.
+        self.cloud = CloudLLMService(settings, budget_guard=self.budget_guard)
+        self.router = ModelRouter(
+            settings, self.llm, self.local, codebase_rag=self.codebase_rag, cloud_llm_service=self.cloud,
+        )
         # local_llm_service für VRAM-Management (Phase 7.2.8) — TTSService
         # weicht auf CPU aus solange Ollama ein Modell geladen hat.
         self.tts = TTSService(settings, local_llm_service=self.local)
@@ -191,10 +246,23 @@ class TrinityCore:
             settings, vision_service=self.vision, memory_service=self.memory,
             windows_agent=self.windows_agent, model_router=self.router,
         )
+        # 2026-09-23 — Learn Mode (Aufgabe 4): Skills lernen mit Zeitvorgabe.
+        # Spricht über say_when_idle() (TTSService, nie ins offene Mikrofon),
+        # broadcastet Fortschritt ans HUD. Der Router bekommt ihn für die
+        # Skill-Erkennung (_check_skill_context).
+        self.learn_agent = LearnAgent(
+            settings, self.router, self.memory, telegram_service=self.telegram,
+            web_research_agent=self.web_research_agent, cloud_llm_service=self.cloud,
+            speak_fn=self.say_when_idle, broadcast_fn=self.broadcast,
+        )
+        self.router.learn_agent = self.learn_agent
         self.orchestrator = Orchestrator(
             self.router, self.memory, self.windows_agent, self.control_service,
-            self.vision, self.image_gen, self.web_research_agent,
+            self.vision, self.image_gen, self.web_research_agent, learn_agent=self.learn_agent,
         )
+        # 2026-09-23 — Trinity Connect (Aufgabe 3): Geräte/Apps auf Port 8766.
+        # Hier nur konstruiert; Server-Start + Master-Token in main_async().
+        self.connect = TrinityConnectService(settings, on_message=self.handle_connect_message, broadcast_fn=self.broadcast)
         self.proactive_agent = ProactiveAgent(settings, self.budget_guard, memory_service=self.memory)
 
         # Selbstentwicklung (Zieldatei Block 5) — self_dev.enabled=false
@@ -259,6 +327,9 @@ class TrinityCore:
         self._notice_lock = threading.Lock()
         self._notice_last: dict[str, float] = {}
         self._active_notices: dict[str, dict] = {}
+        # 2026-09-23: Verlauf der letzten Meldungen für das "Meldungen"-Panel
+        # (auch nicht-klebende, die im Chat schon wieder weggescrollt sind).
+        self._recent_notices: deque = deque(maxlen=30)
         # Beta 1.4: letzter Ollama-Gesundheitsstand (None = noch nicht geprüft)
         self.health: dict = {"ollama": None, "models": []}
         # Phase 11: letzter rag_status/learning_status-Broadcast (siehe
@@ -407,14 +478,18 @@ class TrinityCore:
         if not (self.show_model_label or self.show_token_count):
             return {}
         try:
+            cloud_model = ""
             if isinstance(source, str) and source.startswith("ollama-"):
                 usage = self.local.last_usage()
             elif source == "claude":
                 usage = self.llm.last_usage()
+            elif isinstance(source, str) and source.startswith("cloud-"):
+                usage = self.cloud.last_usage()
+                cloud_model = (usage or {}).get("model", "")
             else:
                 return {}
             meta: dict = {}
-            label = user_messages.model_label(source, getattr(self.llm, "model", ""))
+            label = user_messages.model_label(source, getattr(self.llm, "model", ""), cloud_model)
             if self.show_model_label and label:
                 meta["model_label"] = label
             if self.show_token_count and usage:
@@ -480,6 +555,7 @@ class TrinityCore:
                 message["action"] = action
             if sticky:
                 self._active_notices[code] = message
+            self._recent_notices.append({**message, "timestamp": datetime.now(timezone.utc).isoformat()})
         logger.info("Hinweis an die Oberfläche [%s/%s]: %s", code, level, text)
         self.broadcast(message)
         return True
@@ -602,7 +678,14 @@ class TrinityCore:
         zurückkehrt — ein Aufrufer, der das Ergebnis danach verwirft (siehe
         `_make_stream_broadcaster` abandon_event), muss das selbst abfangen."""
         context = self.memory.get_context(current_message=text, model_router=self.router)
-        system_prompt = (context["combined"] or SYSTEM_PROMPT_DEFAULT) + VOICE_STYLE_INSTRUCTION
+        system_prompt = context["combined"] or SYSTEM_PROMPT_DEFAULT
+        # Learn Mode (2026-09-23): passt die Frage zu einem gelernten Skill (oder
+        # ist einer im Skills-Panel aktiviert), kommt dessen Wissen als eigener
+        # Block dazu. Ohne gelernte Skills: kein zusätzlicher Aufwand.
+        skill_block = self.router.skill_context_for(text)
+        if isinstance(skill_block, str) and skill_block:
+            system_prompt = f"{system_prompt}\n\n{skill_block}"
+        system_prompt += VOICE_STYLE_INSTRUCTION
 
         kwargs = {"task_type": task_type}
         if on_chunk is not None:
@@ -899,6 +982,7 @@ class TrinityCore:
             "briefing": self.orchestrator.handle_briefing,
             "stage": self.orchestrator.handle_stage,
             "research": self.orchestrator.handle_research,
+            "learn": self.orchestrator.handle_learn,
         }.get(intent)
         if handler is None:
             text_reply = "Das habe ich nicht verstanden."
@@ -1417,6 +1501,264 @@ class TrinityCore:
             # nächtlichen 03:30-Job mehr. Nicht-blockierend, siehe
             # trigger_self_dev_cycle().
             threading.Thread(target=self.trigger_self_dev_cycle, daemon=True).start()
+        elif msg_type in PANEL_WS_HANDLERS:
+            # 2026-09-23 (Aufgabe 1-4): Panels der linken HUD-Leiste. Jeder
+            # Handler antwortet nur dem anfragenden Fenster; ein Fehler darf
+            # den WebSocket-Server nie mitreißen (Regel 4).
+            try:
+                await getattr(self, PANEL_WS_HANDLERS[msg_type])(ws, data)
+            except Exception as exc:  # noqa: BLE001
+                logger.error("Panel-Anfrage '%s' fehlgeschlagen: %s", msg_type, exc)
+                await self._reply(ws, {"type": "panel_error", "request": msg_type, "message": "Das hat nicht geklappt."})
+
+    # ------------------------------------------------------------------
+    # Panels der linken Leiste (2026-09-23)
+    # ------------------------------------------------------------------
+    async def _reply(self, ws, message: dict) -> None:
+        try:
+            await ws.send(json.dumps(message, ensure_ascii=False))
+        except Exception as exc:  # noqa: BLE001 — Client weg, nichts zu tun
+            logger.debug("Antwort an Client fehlgeschlagen: %s", exc)
+
+    async def _in_executor(self, fn, *args):
+        return await asyncio.get_running_loop().run_in_executor(None, fn, *args)
+
+    # --- Identity ---------------------------------------------------------
+    def _identity_info(self) -> dict:
+        vault = self.memory.vault_path
+        facts = [line.strip()[2:].strip() for line in self.memory.facts().splitlines() if line.strip().startswith("- ")]
+        return {
+            "vault_path": str(vault) if vault else "",
+            "vault_ok": bool(vault and vault.exists()),
+            "identity": self.memory.identity()[:6000],
+            "facts": facts[-40:],
+            "facts_count": len(facts),
+            "facts_file": self.memory.facts_file,
+        }
+
+    async def _ws_identity_get(self, ws, data) -> None:
+        await self._reply(ws, {"type": "identity_info", **await self._in_executor(self._identity_info)})
+
+    # --- Settings ---------------------------------------------------------
+    async def _ws_settings_get(self, ws, data) -> None:
+        current = await self._in_executor(load_settings)
+        items = [
+            {"key": key, "value": cfg_get(current, key, default),
+             "options": list(allowed) if isinstance(allowed, tuple) else None, "live": live}
+            for key, (allowed, live, default) in PANEL_SETTINGS.items()
+        ]
+        await self._reply(ws, {"type": "settings_info", "settings": items})
+
+    def _apply_live_setting(self, key: str, value) -> None:
+        targets = {
+            "proactive.enabled": (self.proactive_agent, "enabled"),
+            "response.two_stage_enabled": (self, "two_stage_enabled"),
+            "llm.streaming_enabled": (self, "streaming_enabled"),
+            "tts.engine": (self.tts, "engine"),
+            "vision.enabled": (self.vision, "enabled"),
+            "image_gen.enabled": (self.image_gen, "enabled"),
+            "web_research.enabled": (self.web_research_agent, "enabled"),
+            "learn.enabled": (self.learn_agent, "enabled"),
+            "ui.show_model_label": (self, "show_model_label"),
+            "ui.show_token_count": (self, "show_token_count"),
+        }
+        target = targets.get(key)
+        if target is not None:
+            setattr(target[0], target[1], value)
+
+    async def _ws_settings_update(self, ws, data) -> None:
+        key, value = data.get("key"), data.get("value")
+        spec = PANEL_SETTINGS.get(key) if isinstance(key, str) else None
+        valid = spec is not None and (
+            isinstance(value, bool) if spec[0] is bool else (isinstance(value, str) and value in spec[0])
+        )
+        if not valid:
+            await self._reply(ws, {"type": "settings_saved", "key": key, "ok": False,
+                                   "message": "Diese Einstellung kann hier nicht geändert werden."})
+            return
+        patch: dict = {}
+        node = patch
+        parts = key.split(".")
+        for part in parts[:-1]:
+            node = node.setdefault(part, {})
+        node[parts[-1]] = value
+        ok = await self._in_executor(update_settings, patch)
+        if ok and spec[1]:
+            self._apply_live_setting(key, value)
+        self_optimize.log_event("settings_changed", key=key, value=value, ok=ok, source="hud_panel")
+        await self._reply(ws, {
+            "type": "settings_saved", "key": key, "value": value, "ok": bool(ok), "restart_needed": bool(ok and not spec[1]),
+            "message": ("Gespeichert." if spec[1] else "Gespeichert — wirkt nach einem Backend-Neustart.") if ok
+            else "Konnte settings.json nicht schreiben (siehe Log).",
+        })
+
+    # --- Memory (Vault + RAG) ---------------------------------------------
+    def _memory_info(self) -> dict:
+        vault = self.memory.vault_path
+        info: dict = {
+            "vault_path": str(vault) if vault else "", "vault_ok": bool(vault and vault.exists()),
+            "folders": [], "recent_notes": [], "session_messages": 0,
+            "rag": dict(self.rag_status), "learning": dict(self.learning_status),
+            "skills_count": len(self.learn_agent.get_available_skills()),
+        }
+        if not info["vault_ok"]:
+            return info
+        counts: dict[str, int] = {}
+        notes: list[tuple[float, str]] = []
+        for root, dirs, files in os.walk(vault):
+            dirs[:] = [d for d in dirs if not d.startswith(".") and d != "rag_index"]
+            rel_root = Path(root).relative_to(vault)
+            top = rel_root.parts[0] if rel_root.parts else "(Vault-Wurzel)"
+            for name in files:
+                if not name.endswith(".md"):
+                    continue
+                counts[top] = counts.get(top, 0) + 1
+                try:
+                    notes.append((os.path.getmtime(os.path.join(root, name)), str(rel_root / name)))
+                except OSError:
+                    continue
+        info["folders"] = [{"name": name, "notes": count} for name, count in sorted(counts.items())]
+        info["recent_notes"] = [
+            {"path": path.replace("\\", "/"), "time": _relative_time_de(mtime)}
+            for mtime, path in sorted(notes, reverse=True)[:8]
+        ]
+        heute = self.memory._read(self.memory._heute_path())
+        info["session_messages"] = heute.count("**User:**") + heute.count("**Trinity:**")
+        return info
+
+    async def _ws_memory_get(self, ws, data) -> None:
+        await self._reply(ws, {"type": "memory_info", **await self._in_executor(self._memory_info)})
+
+    async def _ws_open_vault_folder(self, ws, data) -> None:
+        """Öffnet den Vault (oder einen Skill-Ordner darin) im Explorer. Nur
+        ORDNER innerhalb des Vaults — nie Dateien (os.startfile würde z.B. eine
+        .exe ausführen) und nie etwas außerhalb."""
+        vault = self.memory.vault_path
+        target = vault
+        rel = data.get("path")
+        if vault is not None and isinstance(rel, str) and rel.strip():
+            candidate = (vault / rel).resolve()
+            target = candidate if candidate.is_dir() and vault.resolve() in candidate.parents else None
+        ok = bool(target is not None and Path(target).is_dir() and await self._in_executor(self.control_service.open_file, str(target)))
+        await self._reply(ws, {"type": "vault_folder_opened", "ok": ok})
+
+    # --- Meldungen --------------------------------------------------------
+    async def _ws_notices_get(self, ws, data) -> None:
+        with self._notice_lock:
+            active = list(self._active_notices.values())
+            recent = list(self._recent_notices)[::-1][:20]
+        await self._reply(ws, {"type": "notices_list", "active": active, "recent": recent})
+
+    # --- Models / Cloud-Provider (Aufgabe 2) ------------------------------
+    def _providers_info(self) -> dict:
+        return {
+            "providers": self.cloud.status(),
+            "routing_mode": self.router.routing_mode,
+            "routing_modes": ["local_first", "cloud_first", "hybrid"],
+            "claude_configured": self.has_claude(),
+            "local": {
+                "reachable": self.health.get("ollama"),
+                "models": list(self.health.get("models") or []),
+                "primary": self.router.primary_model,
+                "fallback": self.router.fallback_model,
+                "code": self.router.code_model,
+            },
+            "llm_routing": {k: v for k, v in self.router.routing.items() if isinstance(v, (str, dict))},
+        }
+
+    async def _ws_providers_get(self, ws, data) -> None:
+        await self._reply(ws, {"type": "providers_info", **await self._in_executor(self._providers_info)})
+
+    def reload_provider_settings(self) -> None:
+        """Nach dem Speichern im Models-Panel (Electron schreibt settings.json per
+        IPC): Keys, routing_mode und der Claude-Pfad gelten ohne Neustart."""
+        settings = load_settings()
+        self.cloud.reload(settings)
+        self.router.apply_settings(settings)
+        llm = LLMService(settings, budget_guard=self.budget_guard)
+        llm.on_event = self._on_backend_event
+        self.llm = llm
+        self.router.llm = llm
+
+    async def _ws_providers_reload(self, ws, data) -> None:
+        await self._in_executor(self.reload_provider_settings)
+        await self._reply(ws, {"type": "providers_info", **await self._in_executor(self._providers_info)})
+
+    async def _ws_provider_test(self, ws, data) -> None:
+        provider = data.get("provider")
+        if provider not in CLOUD_PROVIDERS:
+            await self._reply(ws, {"type": "provider_test_result", "provider": provider, "ok": False,
+                                   "message": "Unbekannter Provider."})
+            return
+        result = await self._in_executor(self.cloud.test, provider)
+        await self._reply(ws, {"type": "provider_test_result", **result})
+
+    # --- Connections / Trinity Connect (Aufgabe 3) ------------------------
+    def handle_connect_message(self, device: dict, text: str) -> str:
+        """Eine Chat-Nachricht eines verbundenen Geräts — derselbe Pfad wie
+        Dashboard-Chat (process_turn, speak=False: der PC bleibt stumm)."""
+        result = self.process_turn(text, speak=False)
+        return result.get("reply", "")
+
+    async def _ws_connect_status(self, ws, data) -> None:
+        status = self.connect.status()
+        status["telegram"] = {
+            "configured": bool(self.telegram.configured),
+            "chat_id_known": bool(self.telegram.chat_id),
+        }
+        status["dashboard"] = {"running": self.dashboard_running, "port": self.dashboard_port}
+        await self._reply(ws, {"type": "connect_status", **status})
+
+    async def _ws_connect_remove_device(self, ws, data) -> None:
+        device_id = data.get("device_id")
+        ok = isinstance(device_id, str) and await self._in_executor(self.connect.remove_device, device_id)
+        await self._reply(ws, {"type": "connect_device_removed", "device_id": device_id, "ok": bool(ok)})
+        await self._ws_connect_status(ws, data)
+
+    async def _ws_connect_test_push(self, ws, data) -> None:
+        text = data.get("text") if isinstance(data.get("text"), str) and data.get("text").strip() else "Test-Nachricht von Trinity"
+        result = await self.connect.push({"type": "notification", "text": text[:500]})
+        await self._reply(ws, {"type": "connect_push_result", **result})
+
+    # --- Skills / Learn Mode (Aufgabe 4) ----------------------------------
+    async def _skills_info(self) -> dict:
+        skills = await self._in_executor(self.learn_agent.get_available_skills)
+        return {"type": "skills_info", "skills": skills, **self.learn_agent.public_state()}
+
+    async def _ws_skills_get(self, ws, data) -> None:
+        await self._reply(ws, await self._skills_info())
+
+    async def _ws_skill_details(self, ws, data) -> None:
+        slug = data.get("slug")
+        details = await self._in_executor(self.learn_agent.skill_files, slug) if isinstance(slug, str) else None
+        await self._reply(ws, {"type": "skill_details", "slug": slug, "ok": details is not None,
+                               **({"files": details["files"]} if details else {})})
+
+    async def _ws_skill_activate(self, ws, data) -> None:
+        slug = data.get("slug")
+        ok = isinstance(slug, str) and self.learn_agent.set_pinned(slug, bool(data.get("active")))
+        self_optimize.log_event("learn_session", event="skill_context", slug=slug, active=bool(data.get("active")), ok=ok)
+        await self._reply(ws, await self._skills_info())
+
+    async def _ws_skill_delete(self, ws, data) -> None:
+        slug = data.get("slug")
+        deleted = await self._in_executor(self.learn_agent.delete_skill, slug) if isinstance(slug, str) else None
+        await self._reply(ws, {"type": "skill_deleted", "slug": slug, "ok": deleted is not None})
+        await self._reply(ws, await self._skills_info())
+
+    async def _ws_learn_start(self, ws, data) -> None:
+        topic = data.get("topic") if isinstance(data.get("topic"), str) else ""
+        minutes = data.get("duration_minutes")
+        minutes = float(minutes) if isinstance(minutes, (int, float)) and not isinstance(minutes, bool) else None
+        depth = data.get("depth") if isinstance(data.get("depth"), str) else "standard"
+        result = await self.learn_agent.start_learning_session(topic[:200], minutes, depth)
+        await self._reply(ws, {"type": "learn_started", **result})
+        if result.get("ok"):
+            self.say_when_idle(result["message"])
+
+    async def _ws_learn_cancel(self, ws, data) -> None:
+        ok = self.learn_agent.cancel_session()
+        await self._reply(ws, {"type": "learn_cancelled", "ok": ok})
 
     async def _send_snapshot(self, ws) -> None:
         for message in list(self._active_notices.values()):
@@ -1659,7 +2001,7 @@ class TrinityCore:
             logger.warning("Wochenbericht konnte nicht per Telegram gesendet werden: %s", exc)
 
 
-async def _run_dashboard_uvicorn(server, port: int) -> None:
+async def _run_dashboard_uvicorn(server, port: int, name: str = "Dashboard-Server") -> None:
     """Läuft als eigener asyncio.Task neben WebSocket-Server/Voice Loop.
 
     KRITISCH — echter Absturz-Bug, live in Phase 10 gefunden: uvicorn.
@@ -1684,12 +2026,12 @@ async def _run_dashboard_uvicorn(server, port: int) -> None:
         await server.serve()
     except SystemExit as exc:
         logger.warning(
-            "Dashboard-Server (uvicorn) konnte Port %s nicht binden (sys.exit=%s) — "
+            "%s (uvicorn) konnte Port %s nicht binden (sys.exit=%s) — "
             "Port vermutlich belegt. Restlicher Trinity-Prozess läuft unverändert weiter.",
-            port, exc.code,
+            name, port, exc.code,
         )
     except Exception as exc:  # noqa: BLE001 — Regel 4/10
-        logger.warning("Dashboard-Server (uvicorn) unerwartet beendet: %s", exc)
+        logger.warning("%s (uvicorn) unerwartet beendet: %s", name, exc)
 
 
 async def _start_dashboard_server(core: TrinityCore, settings: dict):
@@ -1754,6 +2096,40 @@ async def _start_dashboard_server(core: TrinityCore, settings: dict):
     except Exception as exc:  # noqa: BLE001 — Regel 4/10: Voice Loop/WS-Server laufen auch ohne Dashboard weiter
         logger.error("Dashboard-Server konnte nicht gestartet werden: %s", exc)
         return None
+
+
+async def _start_trinity_connect(core: TrinityCore) -> bool:
+    """Aufgabe 3 (2026-09-23): Trinity Connect auf Port 8766 (trinity_connect.
+    port) als weiterer asyncio-Task — gleiche Muster wie _start_dashboard_
+    server(): Master-Token beim ersten Start erzeugen, uvicorn.serve() über
+    _run_dashboard_uvicorn() (fängt das sys.exit() bei belegtem Port ab, Regel
+    4/10), bis zu ~3s auf den erfolgreichen Bind warten. Regel 9:
+    trinity_connect.enabled schaltet das Feature komplett ab."""
+    connect = core.connect
+    if not connect.enabled:
+        logger.info("trinity_connect.enabled=false — kein Trinity-Connect-Server")
+        return False
+    try:
+        import uvicorn
+
+        connect.bind_loop(asyncio.get_running_loop())
+        await asyncio.get_running_loop().run_in_executor(None, connect.ensure_master_token)
+        config = uvicorn.Config(connect.create_app(), host=connect.host, port=connect.port, log_level="warning")
+        server = uvicorn.Server(config)
+        asyncio.create_task(_run_dashboard_uvicorn(server, connect.port, name="Trinity Connect"))
+        for _ in range(30):
+            if server.started:
+                break
+            await asyncio.sleep(0.1)
+        if not server.started:
+            logger.warning("Trinity Connect: Start nach 3s nicht bestätigt (Port %s evtl. belegt)", connect.port)
+            return False
+        connect.running = True
+        logger.info("Trinity Connect läuft auf http://%s:%s/connect", connect.host, connect.port)
+        return True
+    except Exception as exc:  # noqa: BLE001 — Regel 4/10: der Rest von Trinity läuft ohne Connect weiter
+        logger.error("Trinity Connect konnte nicht gestartet werden: %s", exc)
+        return False
 
 
 def _start_cost_report_scheduler(core: TrinityCore) -> None:
@@ -1952,6 +2328,7 @@ async def main_async() -> None:
 
     loop = asyncio.get_running_loop()
     core.bind_event_loop(loop)
+    core.learn_agent.bind_loop(loop)  # Lern-Sessions laufen auf diesem Event-Loop
 
     async def handler(websocket):
         await _ws_handler(core, websocket)
@@ -1992,6 +2369,7 @@ async def main_async() -> None:
     _start_cost_report_scheduler(core)
 
     dashboard_zeroconf = await _start_dashboard_server(core, settings)
+    await _start_trinity_connect(core)
 
     try:
         await server.wait_closed()

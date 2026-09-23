@@ -30,6 +30,7 @@ from backend.services import (
     self_test_service,
     telegram_service,
     token_log,
+    trinity_connect,
 )
 
 # (Modul, Attribut, Dateiname im Wegwerf-Ordner)
@@ -44,6 +45,7 @@ _REDIRECTED_FILES = (
     (telegram_service, "OFFSET_PATH", "telegram_offset.json"),
     (self_test_service, "SELF_TESTS_LOG_PATH", "self_tests.json"),
     (builder_service, "GRAPH_STATE_PATH", "builder_graph.json"),
+    (trinity_connect, "DEVICES_PATH", "connected_devices.json"),  # 2026-09-23: Master-Token + Geräte
 )
 
 

@@ -2,7 +2,7 @@
 
 > Claude Code: Lies diese Datei + CLAUDE.md + TRINITY_Zieldatei.md am Anfang jeder Session. Fasse in 3 Sätzen zusammen was fertig ist, was offen ist, und womit du weitermachst. Dann arbeite ohne weitere Bestätigung.
 >
-> **Stand 2026-09-22 (Abend):** Der „Plan für morgen"-Abschnitt vom 2026-09-21 (A1-A4/B1-B8) wurde noch nicht begonnen — der Nutzer hat stattdessen zwei neue Features beauftragt: Codebase-RAG ("Trinity kennt sich selbst") + kontinuierliches Lernen aus echten Interaktionen, siehe die Abschnitte **„2026-09-22 — Codebase-RAG & kontinuierliches Selbstlernen"** und die drei „Fortsetzung"-Abschnitte danach (live getestet, zwei echte Bugs gefunden und gefixt: falsches Embedding-Modell für deutsche Fragen, fehlender Dateiname im Embedding). `BETA_TESTPLAN.md` hat jetzt einen zehnten Fall dafür. Backend 947/947, nicht committet. Der A1-A4/B1-B8-Plan bleibt gültig für eine künftige Session.
+> **Stand 2026-09-23:** Vier neue Features gebaut, getestet und live geprüft — linke HUD-Leiste komplett verdrahtet (Panels), Cloud-Provider mit `routing_mode`, Trinity Connect (Port 8766), Learn Mode (Skills mit Zeitvorgabe). Details im Abschnitt **„2026-09-23 — Linke Leiste verdrahtet, Multi-Provider-Cloud, Trinity Connect, Learn Mode“** am Ende. Backend 1233/1233, Electron 257/257. Der A1-A4/B1-B8-Plan vom 2026-09-21 bleibt weiterhin offen.
 
 ## Priorität: TRINITY_Zieldatei.md
 
@@ -1425,7 +1425,100 @@ Bestätigt (nach dem Fix, Screenshots geprüft):
 
 ### Bekannte Grenzen
 
-1. Die sechs linken Rail-Icons (Identity/Settings/Memory/Connections/Models/Privacy) sind bewusst inerte Navigations-Buttons ohne eigenes Panel dahinter — der Auftrag beschreibt nur die Icon-Leiste selbst, keine Unterseiten.
+1. ~~Die sechs linken Rail-Icons (Identity/Settings/Memory/Connections/Models/Privacy) sind bewusst inerte Navigations-Buttons ohne eigenes Panel dahinter~~ **Erledigt 2026-09-23** (alle Buttons öffnen jetzt ein Panel, siehe unten) — der Auftrag beschreibt nur die Icon-Leiste selbst, keine Unterseiten.
 2. Font-Laden hängt an einer Internetverbindung (jsdelivr) — offline fällt jeder der drei Font-Stacks auf System-Schriften zurück (kein Absturz, Regel 4/10), aber dann ohne die genaue Optik.
 3. `config/dashboard_groups.json` ist eine kuratierte Positivliste (17 Dateien), kein vollständiger Verzeichnis-Scan — eine neue Datei erscheint erst im Sternensystem, wenn sie dort per Zeile ergänzt wird (bewusst, siehe Abweichung #3 — hält die Ansicht "ruhig" statt mit jeder `.pyc`/`__init__.py` vollzustellen).
 4. `#builder-topbar` (Build-eigene Titelzeile mit "TrinityOS Builder" + ✕) bleibt neben der neuen persistenten Top-Bar bestehen — leicht redundant (zwei Kopfzeilen im Build-Modus), aber `builder-view.js` selbst blieb dadurch komplett unangetastet.
+
+## 2026-09-23 — Linke Leiste verdrahtet, Multi-Provider-Cloud, Trinity Connect, Learn Mode
+
+Nutzer-Auftrag mit vier Aufgaben (plus Abschluss: Backend neu starten, alles live prüfen, Learn-Mode-Quicktest „Python asyncio“ + 3 Minuten, Commit). Alle vier gebaut, unit-getestet UND live gegen das echte Backend + das echte Electron-Fenster (Playwright über CDP) geprüft.
+
+### Aufgabe 1 — Knöpfe der linken Leiste
+
+Vorher waren alle sieben Rail-Buttons tot (Identity/Settings/Memory/Connections/Models/Privacy ohne Handler, „Meldungen“ nur mit Badge). Jetzt öffnet jeder über `data-panel` ein Seiten-Panel (`electron/renderer/panels.js` = Framework + Identity/Settings/Memory/Meldungen/Privacy, `panel-models.js`, `panel-connect.js`, `panel-skills.js`). Aktiver Button: Cyan-Glow `#00d4ff` + `aria-pressed` (bewusst anders als das Orange des übrigen Designs — laut Auftrag). Schließen per erneutem Klick, ✕ oder Escape. Alles per `createElement`/`textContent`, nie `innerHTML`.
+
+| Button | Panel / was passiert | WS-Nachrichten (Backend-Handler in `main.py`, `PANEL_WS_HANDLERS`) |
+|---|---|---|
+| Identity | identity.md + gemerkte Fakten aus dem Vault, „Vault-Ordner öffnen“ | `identity_get`, `open_vault_folder` |
+| Settings | 13 Whitelist-Schalter (Voice Loop, Wake-Word, Proaktiv, Two-Stage, Streaming, TTS-Engine, Vision, Bild-Gen, Web-Recherche, Lernmodus, Trinity Connect, Modell-/Token-Anzeige); sofort wirksame werden live angewendet, der Rest mit Hinweis „wirkt nach Neustart“; Einrichtungsassistent / Backend-Neustart | `settings_get`, `settings_update` (NUR `PANEL_SETTINGS`, Typ-geprüft) |
+| Memory | Vault-Ordner mit Notizzahlen, zuletzt geänderte Notizen, heutige Sitzung, Codebase-RAG-Stand, Lernzyklus, Skill-Anzahl | `memory_get`, `open_vault_folder` |
+| **Skills (neu)** | Learn Mode, siehe Aufgabe 4 — neuer Rail-Button (Doktorhut), pulsierender Punkt während gelernt wird | `skills_get`, `skill_details`, `skill_activate`, `skill_delete`, `learn_start`, `learn_cancel` |
+| Connections | Trinity Connect, siehe Aufgabe 3, plus Status Telegram/Dashboard | `connect_status`, `connect_remove_device`, `connect_test_push` |
+| Models | Cloud-Provider + Routing-Modus + lokale Modelle, siehe Aufgabe 2 | `providers_get`, `providers_reload`, `provider_test` (+ IPC `save-provider-settings`) |
+| Privacy | **„Kommt bald“-Panel** (Feature existiert noch nicht): beschreibt Datenschutz-Zentrale, Offline-Schalter, gezieltes Löschen | — |
+| Meldungen | aktive Systemmeldungen + Verlauf der letzten 20 (neu: `_recent_notices`) | `notices_get` |
+
+`open_vault_folder` öffnet nur ORDNER innerhalb des Vaults (nie Dateien — `os.startfile` würde eine .exe ausführen). Ein Fehler in einem Handler antwortet mit `panel_error`, nie ein Server-Absturz.
+
+### Aufgabe 2 — API-Keys für Cloud-Provider
+
+- `config/settings.example.json`: Block `api_providers` (openai, groq, mistral, perplexity, anthropic, cohere, together_ai — exakt wie im Auftrag), `routing_mode` (Standard `local_first`), `cloud_routing` (`priority`, `timeout_seconds`). Echte `config/settings.json`: nur die fehlenden Schlüssel ergänzt, jeder vorhandene Wert per Skript verifiziert unverändert.
+- `backend/services/cloud_llm_service.py` (neu): `CloudLLMService` mit `async call(provider, model, messages, ...)` (+ `call_sync` für die Router-Threads). OpenAI/Groq/Together/Cohere über das openai-SDK mit `base_url`-Override (Cohere über seinen OpenAI-kompatiblen Endpunkt — der Auftrag nannte dort kein SDK), Perplexity mit `base_url=https://api.perplexity.ai`, Mistral über das mistralai-SDK (v2 exportiert den Client unter `mistralai.client`, der Code kennt v1 und v2). **Anthropic läuft über eine eigene `LLMService`-Instanz** — Regel 1 bleibt gewahrt. Fehlender Key/SDK/401/Rate-Limit/Timeout → `CloudProviderError` mit `kind` und einer Meldung, was zu tun ist. Jeder Aufruf als `cloud_call` in `logs/interactions.json` (nur Metadaten, keine Inhalte), Tokens in `logs/tokens.json`.
+- `model_router.py`: llm_routing-Einträge dürfen jetzt `{"model": ..., "provider": ...}` sein (Strings funktionieren unverändert). `routing_mode`: **local_first** = Ollama zuerst, aktivierte Cloud-Provider als Fallback VOR dem letzten Claude-Fallback (research/complex bleiben wie bisher Claude-zuerst); **cloud_first** = Cloud zuerst, Ollama als Fallback; **hybrid** = task_types mit Cloud-Provider im Eintrag gehen in die Cloud, alle anderen lokal. Neu: `timeout_seconds` als hartes GESAMT-Limit über alle Fallback-Stufen (für den Learn Mode).
+- `llm_service.py`: optionales `model`-Override pro Aufruf; ein im Panel eingetragener Claude-Key (`api_providers.anthropic.api_key`) gilt für den klassischen Claude-Pfad nur, wenn `anthropic.api_key` leer ist UND der Provider aktiviert wurde.
+- Models-Panel: Liste mit Status (aktiv/inaktiv, Key gesetzt ja/nein + letzte 4 Zeichen, SDK fehlt), Passwortfeld + „Anzeigen“, Standardmodell, Speichern (IPC → `electron/provider-settings.js` prüft jedes Feld → `settings-io.js` schreibt atomar; danach `providers_reload`, **gilt ohne Neustart**), Test (echter Kurz-Aufruf), Key entfernen, Routing-Modus. Das Backend schickt dem HUD **nie** einen Key.
+- Neue Abhängigkeiten, real installiert, `pip check` sauber: `openai` 3.19.0, `mistralai` 2.10.1 (in `backend/requirements.txt`).
+
+### Aufgabe 3 — Trinity Connect
+
+- `backend/services/trinity_connect.py` (neu), FastAPI auf Port 8766 als weiterer asyncio-Task (gleiches, gegen Port-Konflikte abgesichertes Muster wie das Dashboard). Endpunkte wie beauftragt: `POST /connect/register`, `GET /connect/devices`, `DELETE /connect/devices/{id}`, `POST /connect/message`, `POST /connect/broadcast`, WebSocket `/connect/ws?token=…` (plus `GET /connect/health` ohne Token). Nachrichten eines Geräts laufen über denselben `process_turn(text, speak=False)` wie der Dashboard-Chat. Connect-/Disconnect-Ereignisse und jede Nachricht gehen als `connect_event`/`connect_message` ans HUD und in `logs/interactions.json`. Push an offline Geräte wird gepuffert (max. 100) und beim Verbinden zugestellt.
+- Master-Token: `trinity_connect_master_token` in settings.json, beim ersten Start erzeugt (real: 43 Zeichen, gleicher Wert in `config/connected_devices.json`). Rate-Limit 100/Minute pro Token (REST + WS), fehlgeschlagene Anmeldungen zusätzlich pro IP. `config/connected_devices.json` in `.gitignore`; die Vorlage liegt als `config/connected_devices.example.json` im Repo.
+- `connect_example.py` im Root: Health → Registrieren → WebSocket (welcome, Frage, Antwort) → dieselbe Frage per REST → optional `--remove`.
+- Connections-Panel: Geräte mit Online/Offline, Kopieren von URL und Master-Token (per IPC, `navigator.clipboard` ist in file://-Fenstern unzuverlässig), Live-Feed, Entfernen, Test-Push. Die HUD-CSP bleibt unverändert — das HUD spricht 8766 nie selbst an.
+
+### Aufgabe 4 — Learn Mode
+
+- `backend/agents/learn_agent.py` (neu): `start_learning_session`, `_research_subtopic`, `_synthesize_knowledge`, `_save_skill_to_vault`, `_notify_completion`, `get_available_skills`, `activate_skill_context` wie beauftragt. Zeitmanagement: Budget pro Unterthema = Gesamtzeit / Anzahl × 0,8, jede Recherche in `asyncio.wait_for()`, jeder LLM-Aufruf mit `timeout_seconds` = Restzeit (hartes Gesamtlimit im Router), Unvollständiges → `incomplete` in meta.json; reicht die Zeit nicht für die LLM-Synthese, wird mechanisch aus den Kernpunkten zusammengefasst. Vault: `/Skills/<slug>/` mit overview.md (Format exakt wie vorgegeben, plus „Kernpunkte“ und Obsidian-Links), details.md, sources.md, meta.json, flashcards.md, session.md.
+- `model_router.py`: `async def _check_skill_context(message)` — Schlüsselwort-Vorfilter über die gelernten Skills; eindeutiger Treffer ohne LLM, unklarer Treffer → kurze LLM-Entscheidung (max. 8 s); im Panel „aktivierte“ Skills immer. Block-Format `[SKILL-KONTEXT: <Thema> — gelernt am TT.MM.JJJJ]` + overview.md + details.md. Eingebunden in `TrinityCore.handle_user_text()` und `Orchestrator.handle_code()`. **Ohne gelernte Skills oder ohne Wortüberschneidung: kein zusätzlicher LLM-Aufruf** — der normale Chat wird nicht langsamer.
+- Orchestrator: neuer Intent `learn` (Regex-Erkennung `parse_learn_command`, Deutsch + Englisch, Dauer „in X Minuten/Stunden“, „du hast 2 Stunden“, „anderthalb Stunden“, „1,5 Stunden“ …, Tiefe oberflächlich/standard/tief/sehr detailliert, Default 30 min/standard). „welche Skills hast du“, „vergiss deinen Skill über X“, zusätzlich „brich das Lernen ab“ und „wie weit bist du mit dem Lernen“.
+- `backend/services/web_search_service.py` (neu): Quellen für den Learn Mode, siehe Abweichung #2.
+- Skills-Panel: Thema + Zeit-Slider 5 min – 8 h + Tiefe + Starten; laufende Session mit aktuellem Unterthema, Fortschrittsbalken, sekündlicher Restzeit, Unterthemen-Chips, Abbrechen; Skill-Liste mit Datum/Tiefe/Tags und „Details anzeigen“/„Kontext aktivieren“/„Löschen“; „🎓 Skill erworben“-Karte im Verlauf.
+
+### Bewusste Abweichungen vom Auftrag
+
+| # | Auftrag | Real gemacht | Warum |
+|---|---|---|---|
+| 1 | Lernplan (LLM-Zerlegung) in `start_learning_session`, dann sofort zurück | Zerlegung läuft als erster Schritt im Hintergrund-Task | Sonst wartet der Nutzer vor „Ich starte jetzt …“ auf einen LLM-Aufruf (kalt bis ~35 s). Die Zeit zählt trotzdem gegen die Deadline. |
+| 2 | „WebResearchAgent falls vorhanden, sonst direkte Web-Suche“ | WebResearchAgent-Browser nur wenn `web_research.enabled` (neue Methode `collect_sources()`), sonst `web_search_service.py`: Wikipedia de/en, Stack Overflow (Technik), arXiv (Wissenschaft), Perplexity falls als Provider aktiviert | **Real geprüft:** DuckDuckGo zeigt von diesem Rechner aus sowohl reinen HTTP-Anfragen als auch dem Headless-Browser eine Captcha-Seite, Google blockt ohnehin (seit 2026-09-22 bekannt). Kein Umgehungsversuch (kein vorgetäuschter Browser-User-Agent) — stattdessen offizielle, schlüsselfreie APIs. DDG wird erkannt und pro Session übersprungen. |
+| 3 | Trigger „recherchiere …“ | nur MIT Zeitangabe ein Lernauftrag | „recherchiere X“ ist seit Phase 9 die normale research-Chatfrage — ohne Zeitangabe bleibt das so (Test `test_existing_intents_are_not_hijacked`). |
+| 4 | `POST /connect/register` ohne Auth-Angabe | braucht den Master-Token | Sonst könnte jedes Programm auf dem PC/im LAN sich selbst ein Geräte-Token ausstellen und Trinity Befehle („öffne …“) schicken. |
+| 5 | „Alle Tokens in connected_devices.json“ | Master-Token im Klartext (für den Kopieren-Knopf), Geräte-Tokens nur als SHA-256-Hash | Ein Geräte-Token gibt es genau einmal (Antwort auf die Registrierung); ein gestohlenes File verrät so keine Gerätezugänge. |
+| 6 | Skill löschen = Ordner löschen | Verschieben nach `/Skills/.trash/` | Rückholbar, Obsidian blendet Punkt-Ordner aus. Auch ein neu gelerntes Thema sichert die alte Version dort. |
+| 7 | Skills-Panel | neuer Rail-Button „Skills“ | Keiner der sechs bestehenden Buttons passte. |
+| 8 | Kontext immer ~1.500 Tokens (CLAUDE.md) | Skill-Block zusätzlich, auf `learn.skill_context_max_chars` (6000 Zeichen) gekürzt | Nur wenn ein Skill wirklich passt oder aktiviert ist. |
+
+### Beim Testen real gefundene und behobene Fehler
+
+1. **Trinity Connect antwortete auf jede Anfrage mit 422** (Unit-Test): wegen `from __future__ import annotations` löst FastAPI Typangaben über die Modul-Globals auf — die in `create_app()` lokal definierten Pydantic-Modelle waren unsichtbar und wurden als Query-Parameter missverstanden. Modelle auf Modulebene verschoben.
+2. **Abbrechen einer Lern-Session konnte verloren gehen** (Unit-Test, parametrisiert an der Grenze): `asyncio.wait_for` (Python 3.11) verschluckt `cancel()`, wenn das Unterthema im selben Moment fertig wird. Zusätzliches `cancel_requested`-Flag, das zwischen den Schritten geprüft wird.
+3. **LearnAgent legte einen fehlenden Vault selbst an** (Unit-Test): bei konfiguriertem, aber nicht existierendem Pfad. Jetzt wird abgelehnt.
+4. **Skills-/Models-/Connect-Panel öffneten nicht** („P.section is not a function“) — nur im echten Fenster sichtbar, alle statischen Tests waren grün: `panels.js` exportierte die Helfer nicht. Behoben + neuer Test, der jeden `P.<helfer>` gegen die Exporte prüft (nachgewiesen: hätte den Fehler gefunden).
+5. **`connect_example.py` stürzte in der Windows-Konsole ab** (cp1252 kann ✓/←/→ nicht) — ASCII-Marker + `errors="replace"`.
+6. **Vorbestehend (Dashboard-Redesign 2026-09-22):** `@fontsource/ibm-plex-mono@5.0.19` existiert nicht (jsdelivr 404 → Konsolenfehler, Mono-Schrift fiel immer auf die Systemschrift zurück). Auf 5.0.15 (höchste 5.0.x, liefert `text/css`) korrigiert — danach null Konsolenfehler.
+
+### Tests (alles real ausgeführt)
+
+- **Backend: 1233/1233** (vorher 1044, +189): `test_cloud_llm_service.py` (25), `test_model_router_cloud.py` (27), `test_trinity_connect.py` (17, echte FastAPI-App über TestClient inkl. WebSocket), `test_learn_agent.py` (63, u.a. komplette Session in Wegwerf-Vault, Deadline bei hängendem Modell, Abbruch an der Race-Grenze), `test_web_search_service.py` (17), `test_orchestrator_learn.py` (21, inkl. Kollisionsprüfung mit allen bestehenden Intents), `test_main_panels.py` (23, jeder Panel-Handler, Whitelist, „nie ein Key ans HUD“). Test-Isolation um `trinity_connect.DEVICES_PATH` erweitert. Echter Ollama-Test lief mit, danach `ollama stop`.
+- **Electron: 257/257** (vorher 231, +26): `panels.test.js`, `provider-settings.test.js`; `setup-wizard.test.js` präzisiert (prüft jetzt je privilegiertem IPC-Handler die Hauptfenster-Prüfung statt einer festen Anzahl).
+- Snapshot `logs/ memory/ .selfdev/ config/` vor/nach dem Volllauf: identisch.
+
+### Live-Verifikation (echtes Backend neu gestartet, echtes Electron, Playwright/CDP)
+
+- Backend-Start: WebSocket 8765, Dashboard 8090, **Trinity Connect 8766**, Master-Token erzeugt. Null Tracebacks; einzige Warnungen: kein Claude-Key (bekannt) und der absichtlich falsche Groq-Test-Key (401).
+- `connect_example.py`: Registrierung, WS-Begrüßung, Antwort vom lokalen qwen2.5:14b über WS und REST.
+- Panel-Durchlauf 19/19 funktional: jeder Button öffnet sein Panel mit Cyan-Glow (`rgb(0, 212, 255)`), Identity (12 Fakten), Settings-Schalter hin und zurück („Gespeichert.“), Memory (143 Dateien/1246 RAG-Abschnitte), Skills (Slider 5 min – 8 h, drei Tiefen), Connections (Gerät sichtbar, URL kopiert, Test-Push in Warteschlange, Gerät entfernt, Live-Feed), Models (Test ohne Key → klare Meldung; Fake-Key gespeichert per IPC, „Anzeigen“, **echter Groq-Aufruf → „hat den API-Key abgelehnt“**, Key entfernt), Privacy „Kommt bald“, Meldungen, Schließen per Button/✕/Escape. settings.json danach inhaltlich wieder identisch zum Stand davor.
+- **Learn-Mode-Quicktest „Lerne Python asyncio in 3 Minuten“** über den HUD-Chat: Antwort nach 1,1 s, Lernplan (3 Unterthemen, 48 s Budget je Thema) nach 16 s, fertig nach **112 s** (Deadline 180 s), 6 Quellen (Wikipedia + Stack Overflow; DDG-Captcha erkannt und übersprungen), 5 LLM-Aufrufe / 5823+2099 Tokens, Skill-Karte im Verlauf, alle sechs Dateien im Vault, Telegram ohne Fehlermeldung, Status `complete`.
+
+### Bekannte Grenzen / offen
+
+1. **Inhaltsqualität hängt am lokalen Modell:** die asyncio-Zusammenfassung ist brauchbar, enthält aber Fachfehler von qwen2.5:14b (z.B. „asyncio.run_forever()“ statt `loop.run_forever()`, „parallel“ statt nebenläufig). Mit einem aktivierten Cloud-Provider (`llm_routing.learn` → z.B. `{"provider": "groq"}`) oder Perplexity als Quelle wird das besser — nicht getestet, kein echter Key vorhanden.
+2. Eine Session endet, sobald alles erledigt ist — sie füllt die vorgegebene Zeit nicht künstlich auf (3-min-Test: 112 s). Mehr Zeit = mehr Unterthemen/Quellen, nicht längeres Warten.
+3. Freie Websuche ohne API-Key ist hier blockiert (DDG/Google-Captcha) — allgemeine Themen („Investmentstrategien 2026“) bekommen ohne Perplexity-Key nur Wikipedia-Quellen.
+4. Während einer Lern-Session teilen sich Chat und Lernen das lokale Modell (Ollama arbeitet Anfragen nacheinander ab) — Chat-Antworten können dann länger dauern.
+5. „Kontext aktivieren“ gilt bis zum Backend-Neustart (nicht persistiert).
+6. BudgetGuard kennt nur Claude-Preise — Tokens der anderen Provider stehen in `logs/tokens.json`, aber mit Kosten 0.
+7. Cloud-Antworten kommen am Stück (ein Stream-Fragment), kein Provider-Streaming. Claude-Aufrufe haben weiterhin kein steuerbares Timeout (LLMService); der Router überspringt Claude, wenn das Gesamtlimit fast erreicht ist.
+8. Trinity Connect lauscht standardmäßig nur auf 127.0.0.1 — für Handy/andere Geräte `trinity_connect.host` auf `"0.0.0.0"` setzen (dann schützen nur die Tokens; kein TLS).
+9. **Vorbestehendes Isolationsleck (nicht von heute, nur gefunden):** ältere Tests (`test_main.py` u.a.) schreiben über `MemoryService._write` echte Dateien nach `C:\nonexistent-vault-for-tests\` (Sessions/Fakten, seit 2026-09-09). Der heute dort von einem neuen Test angelegte `Skills/`-Ordner wurde entfernt und die Ursache im LearnAgent behoben (#3); das alte Leck selbst ist noch offen.
+10. Telegram protokolliert erfolgreiche Sendungen nicht — dass Start- und Abschlussnachricht angekommen sind, bitte im Chat kurz bestätigen.

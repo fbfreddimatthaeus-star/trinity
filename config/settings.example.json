@@ -3,6 +3,20 @@
     "api_key": "sk-ant-DEIN-KEY",
     "model": "claude-sonnet-4-6"
   },
+  "api_providers": {
+    "openai": { "api_key": "", "enabled": false, "default_model": "gpt-4o" },
+    "groq": { "api_key": "", "enabled": false, "default_model": "llama-3.3-70b-versatile" },
+    "mistral": { "api_key": "", "enabled": false, "default_model": "mistral-large-latest" },
+    "perplexity": { "api_key": "", "enabled": false, "default_model": "sonar-pro" },
+    "anthropic": { "api_key": "", "enabled": false, "default_model": "claude-sonnet-4-6" },
+    "cohere": { "api_key": "", "enabled": false, "default_model": "command-r-plus" },
+    "together_ai": { "api_key": "", "enabled": false, "default_model": "meta-llama/Meta-Llama-3.1-70B-Instruct-Turbo" }
+  },
+  "routing_mode": "local_first",
+  "cloud_routing": {
+    "priority": ["groq", "openai", "mistral", "together_ai", "perplexity", "cohere", "anthropic"],
+    "timeout_seconds": 30
+  },
   "llm": {
     "streaming_enabled": true
   },
@@ -103,6 +117,15 @@
     "max_links": 3,
     "real_mode_wait_seconds": 2.0
   },
+  "learn": {
+    "enabled": true,
+    "default_minutes": 30,
+    "max_minutes": 480,
+    "skill_context_max_chars": 6000,
+    "auto_skill_context": true,
+    "wikipedia_languages": ["de", "en"],
+    "request_timeout_seconds": 10
+  },
   "proactive": {
     "enabled": true
   },
@@ -121,6 +144,14 @@
     },
     "host": "127.0.0.1"
   },
+  "trinity_connect": {
+    "enabled": true,
+    "host": "127.0.0.1",
+    "port": 8766,
+    "rate_limit_per_minute": 100,
+    "allowed_origins": []
+  },
+  "trinity_connect_master_token": "",
   "shell_enabled": false,
   "shell": {
     "autostart": false,

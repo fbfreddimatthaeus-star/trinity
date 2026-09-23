@@ -1,7 +1,8 @@
-const { app, BrowserWindow, Tray, Menu, globalShortcut, nativeImage, ipcMain } = require("electron");
+const { app, BrowserWindow, Tray, Menu, globalShortcut, nativeImage, ipcMain, clipboard } = require("electron");
 const path = require("path");
 
 const settingsIO = require("./settings-io");
+const { buildProviderPatch } = require("./provider-settings");
 const setupWindow = require("./setup-window");
 const { wizardNeeded } = require("./setup-logic");
 
@@ -213,6 +214,30 @@ function registerHudIpc() {
   ipcMain.on("open-setup", (event, mode) => {
     if (!isFromMainWindow(event)) return;
     setupWindow.open({ mode });
+  });
+
+  // 2026-09-23 (Aufgabe 2): Models-Panel speichert Cloud-Provider-Keys/
+  // routing_mode. provider-settings.js lässt NUR api_providers.<name>.
+  // {api_key,enabled,default_model} und routing_mode durch; settings-io.js
+  // schreibt atomar (mit .bak) und nie über eine beschädigte settings.json.
+  ipcMain.handle("save-provider-settings", (event, input) => {
+    if (!isFromMainWindow(event)) return { ok: false, error: "Nicht erlaubt." };
+    const built = buildProviderPatch(input);
+    if (!built.ok) return built;
+    try {
+      settingsIO.updateSettings(built.patch);
+      return { ok: true };
+    } catch (err) {
+      return { ok: false, error: err instanceof settingsIO.SettingsError ? err.message : "settings.json konnte nicht geschrieben werden." };
+    }
+  });
+
+  // Connections-Panel: URL/Master-Token kopieren (navigator.clipboard ist in
+  // file://-Fenstern nicht zuverlässig). Nur Text, nur aus dem Hauptfenster.
+  ipcMain.handle("copy-to-clipboard", (event, text) => {
+    if (!isFromMainWindow(event) || typeof text !== "string" || text.length > 10000) return false;
+    clipboard.writeText(text);
+    return true;
   });
 }
 

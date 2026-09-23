@@ -1,0 +1,145 @@
+"use strict";
+
+// Seiten-Panels der linken Leiste (2026-09-23, Aufgaben 1-4). Statische
+// Quellcode-Analyse wie dashboard-redesign.test.js — kein Browser nötig; das
+// echte Verhalten ist per Playwright/CDP gegen das laufende Electron geprüft
+// (STATUS.md 2026-09-23).
+
+const { describe, it } = require("node:test");
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const path = require("node:path");
+
+const ROOT = path.join(__dirname, "..");
+const read = (rel) => fs.readFileSync(path.join(ROOT, rel), "utf-8");
+const html = read("renderer/index.html");
+const app = read("renderer/app.js");
+const preload = read("preload.js");
+const mainJs = read("main.js");
+const PANEL_FILES = ["renderer/panels.js", "renderer/panel-models.js", "renderer/panel-connect.js", "renderer/panel-skills.js"];
+const panelSources = Object.fromEntries(PANEL_FILES.map((f) => [f, read(f)]));
+const allPanels = Object.values(panelSources).join("\n");
+
+function railButtons() {
+  const rail = html.slice(html.indexOf('<aside class="rail">'), html.indexOf("</aside>"));
+  return [...rail.matchAll(/<button[^>]*class="rail-btn[^"]*"[^>]*>/g)].map((m) => m[0]);
+}
+
+describe("index.html — jeder Rail-Button öffnet ein Panel", () => {
+  it("alle Buttons der linken Leiste haben data-panel (kein toter Knopf mehr)", () => {
+    const buttons = railButtons();
+    assert.equal(buttons.length, 8, "Identity, Settings, Memory, Skills, Connections, Models, Privacy, Meldungen");
+    for (const b of buttons) assert.match(b, /data-panel="[a-z]+"/, b);
+  });
+
+  it("die Panel-IDs sind genau die registrierten Panels", () => {
+    const ids = railButtons().map((b) => b.match(/data-panel="([a-z]+)"/)[1]).sort();
+    assert.deepEqual(ids, ["connect", "identity", "memory", "models", "notices", "privacy", "settings", "skills"]);
+    for (const id of ids) {
+      assert.match(allPanels, new RegExp(`register\\(\\s*"${id}"`), `Panel ${id} ist nicht registriert`);
+    }
+  });
+
+  it("der aktive Button leuchtet cyan (#00d4ff) und hat aria-pressed", () => {
+    assert.match(html, /--active:#00d4ff/);
+    assert.match(html, /\.rail-btn\.active\{[^}]*color:var\(--active\)/);
+    assert.match(html, /\.rail-btn\.active\{[^}]*box-shadow:[^}]*rgba\(0,212,255/);
+    assert.match(panelSources["renderer/panels.js"], /classList\.toggle\("active", active\)/);
+    assert.match(panelSources["renderer/panels.js"], /setAttribute\("aria-pressed"/);
+  });
+
+  it("das Panel ist no-drag (sonst wären Eingaben/Klicks im rahmenlosen Fenster tot)", () => {
+    assert.match(html, /#side-panel\{[^}]*-webkit-app-region:no-drag/);
+  });
+
+  it("lädt die Panel-Skripte nach star-system.js und vor app.js", () => {
+    const at = (src) => html.indexOf(`src="${src}"`);
+    assert.ok(at("star-system.js") < at("panels.js"));
+    for (const f of ["panel-models.js", "panel-connect.js", "panel-skills.js"]) {
+      assert.ok(at("panels.js") < at(f) && at(f) < at("app.js"), f);
+    }
+  });
+
+  it("CSP bleibt unverändert: das HUD spricht nur ws://localhost:8765 (nicht Connect auf 8766)", () => {
+    assert.match(html, /connect-src ws:\/\/localhost:8765;/);
+    assert.ok(!/8766/.test(html.match(/Content-Security-Policy"[^>]*>/)[0]));
+  });
+});
+
+describe("Panels — Sicherheits- und Stil-Disziplin", () => {
+  for (const [file, src] of Object.entries(panelSources)) {
+    it(`${file}: nie innerHTML/eval/document.write`, () => {
+      assert.ok(!/\.innerHTML\s*=/.test(src));
+      assert.ok(!/\beval\s*\(/.test(src));
+      assert.ok(!/new\s+Function\s*\(/.test(src));
+      assert.ok(!/document\.write\s*\(/.test(src));
+    });
+  }
+
+  it("jeder in panel-*.js benutzte P.<helfer> wird von panels.js exportiert", () => {
+    const exported = panelSources["renderer/panels.js"].match(/window\.TrinityPanels = \{([^}]+)\}/)[1].split(",").map((s) => s.trim());
+    for (const file of ["renderer/panel-models.js", "renderer/panel-connect.js", "renderer/panel-skills.js"]) {
+      const used = new Set([...panelSources[file].matchAll(/\bP\.([a-zA-Z]+)\b/g)].map((m) => m[1]));
+      for (const name of used) assert.ok(exported.includes(name), `${file} nutzt P.${name}, panels.js exportiert es nicht`);
+    }
+  });
+
+  it("Privacy ist ein ehrliches 'Kommt bald'-Panel", () => {
+    assert.match(panelSources["renderer/panels.js"], /register\("privacy", comingSoon\(/);
+    assert.match(panelSources["renderer/panels.js"], /subtitle: "Kommt bald"/);
+  });
+});
+
+describe("Panels — WebSocket-Vertrag { type: \"feature_name\", ... }", () => {
+  const sent = [...allPanels.matchAll(/send\(\{\s*type:\s*"([a-z_]+)"/g)].map((m) => m[1]);
+  const backend = fs.readFileSync(path.join(ROOT, "..", "backend", "main.py"), "utf-8");
+
+  it("jede gesendete Nachricht hat einen Handler im Backend", () => {
+    assert.ok(sent.length >= 15);
+    for (const type of new Set(sent)) {
+      assert.match(backend, new RegExp(`"${type}":\\s*"_ws_`), `Backend-Handler für ${type} fehlt`);
+    }
+  });
+
+  it("app.js reicht jede WS-Nachricht an die Panels weiter und meldet Reconnects", () => {
+    assert.match(app, /window\.TrinityPanels\?\.create\(/);
+    assert.match(app, /panels\?\.handleMessage\(data\)/);
+    assert.match(app, /panels\?\.onConnected\(\)/);
+  });
+});
+
+describe("Models/Connect/Skills — IPC und Inhalte", () => {
+  it("Keys werden per IPC gespeichert, nie per WebSocket", () => {
+    assert.match(preload, /saveProviderSettings: \(patch\) => ipcRenderer\.invoke\("save-provider-settings", patch\)/);
+    assert.match(mainJs, /ipcMain\.handle\("save-provider-settings"/);
+    assert.match(mainJs, /buildProviderPatch\(input\)/);
+    assert.ok(!/api_key/.test(panelSources["renderer/panel-models.js"].match(/ctx\.send\([^)]*\)/g).join("")));
+  });
+
+  it("Key-Eingabe ist ein Passwortfeld mit Anzeigen-Knopf, Test und Speichern", () => {
+    const src = panelSources["renderer/panel-models.js"];
+    assert.match(src, /type: "password"/);
+    assert.match(src, /text: "Anzeigen"/);
+    assert.match(src, /type: "provider_test"/);
+    assert.match(src, /type: "providers_reload"/);
+  });
+
+  it("Connect-Panel: Kopieren per IPC, Geräte entfernen, Live-Feed", () => {
+    const src = panelSources["renderer/panel-connect.js"];
+    assert.match(preload, /copyToClipboard: \(text\) => ipcRenderer\.invoke\("copy-to-clipboard", text\)/);
+    assert.match(src, /copyToClipboard/);
+    assert.match(src, /type: "connect_remove_device"/);
+    assert.match(src, /"connect_message"/);
+  });
+
+  it("Skills-Panel: Slider 5 min – 8 h, drei Tiefen, Fortschritt, Abbrechen, Skill-Karte", () => {
+    const src = panelSources["renderer/panel-skills.js"];
+    assert.match(src, /DURATIONS = \[5,[^\]]*480\]/);
+    assert.match(src, /\["shallow", "oberflächlich"\], \["standard", "standard"\], \["deep", "tief"\]/);
+    assert.match(src, /type: "learn_start"/);
+    assert.match(src, /type: "learn_cancel"/);
+    assert.match(src, /class: "sp-progress"/);
+    assert.match(src, /🎓 Skill erworben/);
+    for (const action of ["skill_details", "skill_activate", "skill_delete"]) assert.match(src, new RegExp(`type: "${action}"`));
+  });
+});

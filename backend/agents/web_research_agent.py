@@ -77,6 +77,7 @@ class WebResearchAgent:
         self.model_router = model_router
         self.max_links = int(cfg_get(settings, "web_research.max_links", 3))
         self.real_mode_wait_seconds = float(cfg_get(settings, "web_research.real_mode_wait_seconds", 2.0))
+        self.last_collect_blocked = False  # collect_sources(): DuckDuckGo-Captcha beim letzten Versuch
 
     # ------------------------------------------------------------------
     def save_to_vault(self, topic: str, content: str, source_urls: list[str] | None = None) -> str | None:
@@ -213,6 +214,60 @@ class WebResearchAgent:
         if saved_path:
             reply += f" (gespeichert unter {saved_path})"
         return reply
+
+    # ------------------------------------------------------------------
+    def collect_sources(self, query: str, max_sources: int = 3, deadline: float | None = None) -> list[dict]:
+        """Learn Mode (2026-09-23): Text-Quellen statt Screenshots — sucht über
+        die DuckDuckGo-HTML-Seite im Headless-Browser und holt den Fließtext der
+        Treffer (kein LLaVA, das wäre für zeitlich begrenztes Lernen zu langsam).
+        Gibt [{title, url, text, origin, retrieved_at}] zurück, bei Captcha/
+        Fehler/deaktiviertem Agent eine leere Liste — der LearnAgent macht dann
+        mit der direkten API-Suche (web_search_service.py) weiter. Real geprüft
+        am 2026-09-23: DuckDuckGo zeigt dem Headless-Browser von diesem Rechner
+        aus eine Captcha-Seite -> leere Liste, `last_collect_blocked=True`."""
+        from datetime import datetime
+
+        from backend.services.web_search_service import decode_ddg_href, is_public_http_url
+
+        self.last_collect_blocked = False
+        if not self.enabled or not query or not query.strip():
+            return []
+
+        def out_of_time() -> bool:
+            return deadline is not None and time.monotonic() >= deadline - 2.0
+
+        browser = WebBrowserService(headless=True)
+        sources: list[dict] = []
+        try:
+            if not browser.navigate(f"https://html.duckduckgo.com/html/?q={urllib.parse.quote_plus(query)}"):
+                return []
+            page_text = browser.get_text()
+            if "bots use duckduckgo" in page_text.lower() or _looks_blocked(page_text):
+                self.last_collect_blocked = True
+                logger.info("DuckDuckGo blockiert den Headless-Browser (Captcha) — keine Browser-Quellen")
+                return []
+            urls: list[str] = []
+            for link in browser.get_links():
+                url = decode_ddg_href(link.get("href", ""))
+                if url and url not in urls and is_public_http_url(url) and "duckduckgo.com" not in url:
+                    urls.append(url)
+            for url in urls[: max_sources * 2]:
+                if len(sources) >= max_sources or out_of_time():
+                    break
+                if not browser.navigate(url):
+                    continue
+                text = browser.get_text().strip()
+                if len(text) < 300 or _looks_blocked(text):
+                    continue
+                sources.append({
+                    "title": url, "url": url, "text": text[:6000], "origin": "browser",
+                    "retrieved_at": datetime.now().isoformat(timespec="seconds"),
+                })
+        except Exception as exc:  # noqa: BLE001 — Regel 4: Lernen läuft dann über die API-Quellen weiter
+            logger.warning("Browser-Quellensuche fehlgeschlagen: %s", exc)
+        finally:
+            browser.close()
+        return sources
 
     # ------------------------------------------------------------------
     def youtube_research(self, url: str, question: str = "Was passiert in diesem Video?", video_path: str | None = None) -> str:
