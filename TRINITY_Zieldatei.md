@@ -14,13 +14,13 @@
 - Block 1 (Fundament) ✅ — Electron, WebSocket, Chat, LLMService, Logging
 - Block 2 (Memory) ✅ — Obsidian Vault, Kontext <1500 Token, Komprimierung, Fakt-Extraktion
 - Block 3 (Orchestrator & Agenten) ✅ — Routing, Coding-Agent, Self-Optimize auf Befehl, Telegram
-- Block 4 (Builder Visualisierung) ✅ — ForceGraph3D, Agenten-Netzwerk, Vault-Graph, Alt+B
+- Block 4 (Builder Visualisierung) ✅ — flacher Blueprint (seit 2026-09-23 statt ForceGraph3D), Agenten-Netzwerk, Alt+B
 - Block 5 (Selbstentwicklung) ✅ — SelfOptimize, CodeGen, Tests, Telegram-Genehmigung, Rollback
 - Phase 7 (Voice & Stimme) ✅ — Hey Jarvis, pyttsx3 primär, XTTS gebaut, Game Modus
-- Phase 8 (Builder Modus) ✅ — Builder im Haupt-HUD, ForceGraph3D, PC-Steuerung
+- Phase 8 (Builder Modus) ✅ — Builder im Haupt-HUD, PC-Steuerung
 - Phase 9 (Lokales Routing) ✅ — 80% lokal architektonisch sichergestellt, Kosten-Tracking
 - Phase 10 (Dashboard) ✅ — FastAPI, WebSocket, PWA, WebAuthn/PIN, Tailscale HTTPS
-- Phase 11 (Block A/B/C/D) ✅ — Streaming, Reflex-Modell, LLaVA, XTTS-Klonen, 3D-Builder
+- Phase 11 (Block A/B/C/D) ✅ — Streaming, Reflex-Modell, LLaVA, XTTS-Klonen, 3D-Builder (2026-09-23 auf Nutzer-Wunsch durch den flachen Blueprint ersetzt)
 
 **Offen (Stand 2026-09-20):**
 - Claude-API-Key: bewusst Platzhalter (Nutzer-Entscheidung 2026-09-17) — Trinity bleibt 100% lokal
@@ -70,7 +70,7 @@ Nicht am Ende — nach jedem Schritt. Damit jede neue Claude Code Session sofort
 | Scheduler | Kein automatischer Job | Self-Dev nur auf Befehl (Nutzer-Anweisung 2026-09-08) |
 | Windows-Automation | pygetwindow + Playwright | Für Agent-Aktionen |
 | Dashboard | FastAPI Port 8090 | trinity.local:8090, Tailscale HTTPS, WebAuthn+PIN |
-| Builder | ForceGraph3D (Three.js) | Agenten-Netzwerk + Vault-Graph, Alt+B |
+| Builder | Blueprint aus DOM/SVG (kein 3D, keine externen Skripte) | Agenten-Netzwerk, Alt+B — Nutzer-Entscheidung 2026-09-23: kein 3D-Modell und kein Memory-Graph mehr im Builder |
 
 ---
 
@@ -108,14 +108,14 @@ Nicht am Ende — nach jedem Schritt. Damit jede neue Claude Code Session sofort
 | Selbstentwicklung auf Befehl | KERN | ✅ self_dev-Intent, kein automatischer Job |
 | Telegram Bot | SUPPORT | ✅ Senden + Empfangen real bestätigt, Polling läuft |
 
-### Block 4 — 3D Builder Visualisierung ✅
+### Block 4 — Builder Visualisierung ✅
 
 | Feature | Level | Status |
 |---|---|---|
-| ForceGraph3D Builder Panel | GATE | ✅ Echter 3D-Raum, Kamera-Rotation per Maus |
-| Agenten-/Service-Netzwerk | GATE | ✅ 22 Nodes, Formen/Farben korrekt |
-| Datenflows animiert | GATE | ✅ Flow-Kugeln entlang aktiver Kanten |
-| Memory-Graph (Vault-Struktur) | GATE | ✅ Radialer Baum, Wikilink-Kanten, umschaltbar |
+| Builder Panel (Blueprint) | GATE | ✅ Flache Blöcke auf Raster-Canvas nach Vorlage Build.dc.html — ziehen, zoomen, Undo/Redo, speichern (bis 2026-09-23: ForceGraph3D-Raum) |
+| Agenten-/Service-Netzwerk | GATE | ✅ 22 Blöcke in Spalten nach Typ, Typfarben aus der Vorlage |
+| Datenflows animiert | GATE | ✅ Animierte, gestrichelte Linien entlang aktiver Verbindungen |
+| ~~Memory-Graph (Vault-Struktur)~~ | GATE | Entfällt (Nutzer-Entscheidung 2026-09-23) — war seit Phase 8 nicht mehr im Builder |
 | Builder aus Chat/Sprache/Alt+B | GATE | ✅ Alt+B real bestätigt, Win+B registriert nicht |
 
 ### Block 5 — Selbstentwicklung ✅

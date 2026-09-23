@@ -228,18 +228,18 @@ Es geht nicht darum, dass alles klappt, sondern dass wir erfahren, **wo es hakt*
 
 ## Fall 8 — Builder (Win+B)
 
-**Ziel:** Der Builder zeigt Trinitys Aufbau live in 3D.
+**Ziel:** Der Builder zeigt Trinitys Aufbau live als Bauplan (Blueprint).
 
 **Schritte**
-1. Drücke **Win+B**. *(Klappt das nicht, weil Windows die Tastenkombination belegt: **Alt+B**, oder klicke oben links auf „BUILDER".)*
-2. Drehe den Graphen mit der Maus, zoome mit dem Mausrad, klicke einen Knoten an.
-3. Drücke **Win+B** erneut (oder das ✕ oben rechts).
+1. Drücke **Win+B**. *(Klappt das nicht, weil Windows die Tastenkombination belegt: **Alt+B**, oder klicke oben links auf den Tab „BUILD".)*
+2. Klicke einen Block an, ziehe ihn an eine andere Stelle, zoome mit dem Mausrad, ziehe die leere Fläche, um die Ansicht zu bewegen. Probiere unten in der Werkzeugleiste „Rückgängig" und „Speichern".
+3. Drücke **Win+B** erneut (oder klicke oben auf „CORE").
 
-**Das solltest du sehen:** Das Fenster wächst zu einer großen Ansicht (ca. 1200 × 760) mit einem **drehbaren 3D-Graphen**: Knoten in unterschiedlichen Formen (Sechsecke = Agenten, Kugeln = Dienste, Pyramiden = Modelle, Würfel = Speicher), links eine Liste, rechts Details zum angeklickten Knoten (mit grünen/grauen/roten Punkten für aktiv/ruhig/Fehler). Im Builder sind „BUILDER" und „MIKROFON KALIBRIEREN" ausgeblendet (er hat eine eigene Titelleiste). Ein zweites Win+B bringt die normale Chat-Ansicht zurück.
+**Das solltest du sehen:** In der Mitte eine gerasterte Fläche mit Blöcken, sortiert in Spalten (Agenten, Services, Modelle, Speicher), verbunden durch Linien — aktive Verbindungen laufen orange gestrichelt. Links eine Liste aller Bausteine, rechts „Eigenschaften" des angeklickten Blocks (mit grünem/grauem/rotem Punkt für aktiv/ruhig/Fehler). Der ausgewählte Block hat einen gestrichelten orangen Rahmen. Die Leiste ganz links und die Kopfzeile mit „CORE/BUILD" bleiben sichtbar. Nach „Speichern" steht unten „Gespeichert gerade eben", und ein verschobener Block bleibt auch nach einem Neustart an seinem Platz.
 
-**Bestanden, wenn** Öffnen und Schließen ohne Fehler klappen und der Graph sichtbar und drehbar ist. *Hinweis: Der Builder lädt seine 3D-Bibliotheken aus dem Internet (cdn.jsdelivr.net) — bleibt der Graph ohne Internetverbindung leer, bitte melden.*
+**Bestanden, wenn** Öffnen und Schließen ohne Fehler klappen, die Blöcke sichtbar sind und sich verschieben lassen. *Der Builder braucht kein Internet mehr (bis 2026-09-23 wurden 3D-Bibliotheken nachgeladen).*
 
-**Zusatz (optional):** Trage in `config\settings.json` unter `"builder"` `"enabled": false` ein und starte neu: Der Link „BUILDER" verschwindet, Win+B tut nichts, und die Übersicht in Fall 2 zeigt „Builder — deaktiviert" mit grauem Punkt.
+**Zusatz (optional):** Trage in `config\settings.json` unter `"builder"` `"enabled": false` ein und starte neu: Der Tab „BUILD" verschwindet, Win+B tut nichts, und die Übersicht in Fall 2 zeigt „Builder — deaktiviert" mit grauem Punkt.
 
 ---
 
