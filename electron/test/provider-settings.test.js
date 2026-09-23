@@ -13,8 +13,9 @@ const path = require("node:path");
 const { buildProviderPatch, PROVIDERS, ROUTING_MODES } = require("../provider-settings");
 
 describe("provider-settings.js — buildProviderPatch", () => {
-  it("kennt genau die sieben Provider aus dem Auftrag und drei Routing-Modi", () => {
-    assert.deepEqual(new Set(PROVIDERS), new Set(["openai", "groq", "mistral", "perplexity", "anthropic", "cohere", "together_ai"]));
+  it("kennt die sieben Provider aus dem Auftrag plus Gemini und drei Routing-Modi", () => {
+    assert.deepEqual(new Set(PROVIDERS), new Set(["openai", "groq", "mistral", "perplexity", "anthropic", "cohere", "together_ai", "gemini"]));
+    assert.equal(buildProviderPatch({ provider: "gemini", api_key: "AIza-abc", enabled: true }).ok, true);
     assert.deepEqual(ROUTING_MODES, ["local_first", "cloud_first", "hybrid"]);
   });
 

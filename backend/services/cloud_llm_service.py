@@ -5,8 +5,8 @@ Aufgabe 2 "API-Keys für alle populären Cloud-Provider konfigurierbar").
 Provider (Konfiguration: `api_providers.<name>` in settings.json, Regel 5 —
 Keys NUR von dort, nie hartkodiert):
 
-    openai / groq / together_ai / cohere  -> openai-SDK (Groq/Together/Cohere
-                                             über ihre OpenAI-kompatiblen
+    openai / groq / together_ai / cohere  -> openai-SDK (Groq/Together/Cohere/
+    / gemini                                 Gemini über ihre OpenAI-kompatiblen
                                              Endpunkte, base_url-Override)
     perplexity                            -> openai-SDK, base_url https://api.perplexity.ai
     mistral                               -> mistralai-SDK
@@ -65,12 +65,23 @@ PROVIDERS: dict[str, dict[str, Any]] = {
         "label": "Together AI", "sdk": "openai", "base_url": "https://api.together.xyz/v1",
         "default_model": "meta-llama/Meta-Llama-3.1-70B-Instruct-Turbo",
     },
+    "gemini": {
+        # Google Gemini über seinen OpenAI-kompatiblen Endpunkt (Nutzer-Auftrag
+        # 2026-09-23) — kein zusätzliches google-SDK nötig. Achtung: ein
+        # ungültiger Key kommt dort als HTTP 400, nicht 401 (siehe _classify_sdk_error).
+        "label": "Google Gemini", "sdk": "openai", "base_url": "https://generativelanguage.googleapis.com/v1beta/openai/",
+        "default_model": "gemini-2.5-flash",
+    },
 }
 
 # Reihenfolge, in der der Router aktivierte Provider versucht, wenn für einen
 # task_type kein eigener Provider festgelegt ist (überschreibbar über
 # cloud_routing.priority). Schnelle/günstige Anbieter zuerst.
-DEFAULT_PRIORITY = ["groq", "openai", "mistral", "together_ai", "perplexity", "cohere", "anthropic"]
+DEFAULT_PRIORITY = ["groq", "openai", "gemini", "mistral", "together_ai", "perplexity", "cohere", "anthropic"]
+
+# Manche Anbieter (real geprüft: Gemini) melden einen falschen Key als HTTP 400
+# statt 401 — erkannt am Meldungstext, sonst hieße es fälschlich "Modellname?".
+_AUTH_HINTS = ("api key not valid", "valid api key", "api_key_invalid", "invalid api key", "incorrect api key")
 
 DEFAULT_TIMEOUT_SECONDS = 30.0
 TEST_PROMPT = "Antworte nur mit dem Wort: OK"
@@ -102,6 +113,8 @@ def _classify_sdk_error(exc: Exception) -> str:
     if status is None:
         status = getattr(getattr(exc, "response", None), "status_code", None)
     if name in ("AuthenticationError", "PermissionDeniedError") or status in (401, 403):
+        return "auth"
+    if any(hint in str(exc).lower() for hint in _AUTH_HINTS):
         return "auth"
     if name == "RateLimitError" or status == 429:
         return "rate_limit"

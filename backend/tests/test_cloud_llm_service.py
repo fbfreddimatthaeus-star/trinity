@@ -57,10 +57,41 @@ def logged_calls():
     return [e for e in json.loads(path.read_text(encoding="utf-8")) if e.get("type") == "cloud_call"]
 
 
-def test_all_seven_providers_from_the_assignment_are_known():
-    assert set(PROVIDERS) == {"openai", "groq", "mistral", "perplexity", "anthropic", "cohere", "together_ai"}
+def test_all_providers_from_the_assignment_plus_gemini_are_known():
+    assert set(PROVIDERS) == {"openai", "groq", "mistral", "perplexity", "anthropic", "cohere", "together_ai", "gemini"}
     assert PROVIDERS["perplexity"]["base_url"] == "https://api.perplexity.ai"
     assert PROVIDERS["groq"]["default_model"] == "llama-3.3-70b-versatile"
+
+
+def test_gemini_uses_its_openai_compatible_endpoint():
+    service = CloudLLMService(settings_with(gemini={"api_key": "AIza-test-1234567890", "enabled": True}))
+    result = service.call_sync("gemini", None, [{"role": "user", "content": "hi"}])
+    client = FakeOpenAI.instances[-1]
+    assert client.kwargs["base_url"] == "https://generativelanguage.googleapis.com/v1beta/openai/"
+    assert client.create.call_args.kwargs["model"] == "gemini-2.5-flash"
+    assert result["provider"] == "gemini"
+    assert service.usable_providers() == ["gemini"]
+
+
+def test_invalid_key_reported_as_http_400_is_still_an_auth_error():
+    """Real geprüft (2026-09-23): Gemini antwortet auf einen falschen Key mit
+    400 "Please pass a valid API key" statt 401."""
+    class BadRequestError(Exception):
+        status_code = 400
+
+    service = CloudLLMService(settings_with(gemini={"api_key": "AIza-test-1234567890", "enabled": True}))
+    service.call_sync("gemini", None, [{"role": "user", "content": "hi"}])
+    FakeOpenAI.instances[-1].create.side_effect = BadRequestError(
+        "Error code: 400 - [{'error': {'code': 400, 'message': 'Please pass a valid API key', 'status': 'INVALID_ARGUMENT'}}]"
+    )
+    with pytest.raises(CloudProviderError) as info:
+        service.call_sync("gemini", None, [{"role": "user", "content": "hi"}])
+    assert info.value.kind == "auth" and "Google Gemini hat den API-Key abgelehnt" in str(info.value)
+
+    FakeOpenAI.instances[-1].create.side_effect = BadRequestError("Error code: 400 - model 'gemini-9' not found")
+    with pytest.raises(CloudProviderError) as info:
+        service.call_sync("gemini", None, [{"role": "user", "content": "hi"}])
+    assert info.value.kind == "bad_request"  # ein echter Modellfehler bleibt ein Modellfehler
 
 
 def test_missing_key_raises_clear_exception_with_hint():

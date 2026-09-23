@@ -10,11 +10,12 @@
     "perplexity": { "api_key": "", "enabled": false, "default_model": "sonar-pro" },
     "anthropic": { "api_key": "", "enabled": false, "default_model": "claude-sonnet-4-6" },
     "cohere": { "api_key": "", "enabled": false, "default_model": "command-r-plus" },
-    "together_ai": { "api_key": "", "enabled": false, "default_model": "meta-llama/Meta-Llama-3.1-70B-Instruct-Turbo" }
+    "together_ai": { "api_key": "", "enabled": false, "default_model": "meta-llama/Meta-Llama-3.1-70B-Instruct-Turbo" },
+    "gemini": { "api_key": "", "enabled": false, "default_model": "gemini-2.5-flash" }
   },
   "routing_mode": "local_first",
   "cloud_routing": {
-    "priority": ["groq", "openai", "mistral", "together_ai", "perplexity", "cohere", "anthropic"],
+    "priority": ["groq", "openai", "gemini", "mistral", "together_ai", "perplexity", "cohere", "anthropic"],
     "timeout_seconds": 30
   },
   "llm": {

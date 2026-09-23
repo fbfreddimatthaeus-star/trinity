@@ -1428,7 +1428,7 @@ Bestätigt (nach dem Fix, Screenshots geprüft):
 1. ~~Die sechs linken Rail-Icons (Identity/Settings/Memory/Connections/Models/Privacy) sind bewusst inerte Navigations-Buttons ohne eigenes Panel dahinter~~ **Erledigt 2026-09-23** (alle Buttons öffnen jetzt ein Panel, siehe unten) — der Auftrag beschreibt nur die Icon-Leiste selbst, keine Unterseiten.
 2. Font-Laden hängt an einer Internetverbindung (jsdelivr) — offline fällt jeder der drei Font-Stacks auf System-Schriften zurück (kein Absturz, Regel 4/10), aber dann ohne die genaue Optik.
 3. `config/dashboard_groups.json` ist eine kuratierte Positivliste (17 Dateien), kein vollständiger Verzeichnis-Scan — eine neue Datei erscheint erst im Sternensystem, wenn sie dort per Zeile ergänzt wird (bewusst, siehe Abweichung #3 — hält die Ansicht "ruhig" statt mit jeder `.pyc`/`__init__.py` vollzustellen).
-4. `#builder-topbar` (Build-eigene Titelzeile mit "TrinityOS Builder" + ✕) bleibt neben der neuen persistenten Top-Bar bestehen — leicht redundant (zwei Kopfzeilen im Build-Modus), aber `builder-view.js` selbst blieb dadurch komplett unangetastet.
+4. ~~`#builder-topbar` (Build-eigene Titelzeile mit "TrinityOS Builder" + ✕) bleibt neben der neuen persistenten Top-Bar bestehen~~ **Erledigt 2026-09-23** (Build-Redesign, siehe unten) — leicht redundant (zwei Kopfzeilen im Build-Modus), aber `builder-view.js` selbst blieb dadurch komplett unangetastet.
 
 ## 2026-09-23 — Linke Leiste verdrahtet, Multi-Provider-Cloud, Trinity Connect, Learn Mode
 
@@ -1522,3 +1522,63 @@ Vorher waren alle sieben Rail-Buttons tot (Identity/Settings/Memory/Connections/
 8. Trinity Connect lauscht standardmäßig nur auf 127.0.0.1 — für Handy/andere Geräte `trinity_connect.host` auf `"0.0.0.0"` setzen (dann schützen nur die Tokens; kein TLS).
 9. **Vorbestehendes Isolationsleck (nicht von heute, nur gefunden):** ältere Tests (`test_main.py` u.a.) schreiben über `MemoryService._write` echte Dateien nach `C:\nonexistent-vault-for-tests\` (Sessions/Fakten, seit 2026-09-09). Der heute dort von einem neuen Test angelegte `Skills/`-Ordner wurde entfernt und die Ursache im LearnAgent behoben (#3); das alte Leck selbst ist noch offen.
 10. Telegram protokolliert erfolgreiche Sendungen nicht — dass Start- und Abschlussnachricht angekommen sind, bitte im Chat kurz bestätigen.
+
+## 2026-09-23 (Fortsetzung) — Build-Modus nach der Vorlage `Build.dc.html`
+
+Nutzer-Auftrag: der Build-Modus sah noch aus wie der alte Builder — optisch auf `infos/dashboard-design/Build.dc.html` bringen, OHNE Funktionsverlust von `builder-view.js` (ForceGraph3D, graph_state, Toggles, Positions-Speicherung).
+
+### Was sich geändert hat
+
+- **Eigene Builder-Titelleiste "TrinityOS Builder" + ✕ entfernt** — zurück nur noch über den Core-Tab der gemeinsamen Top-Bar, Win+B oder Sprache (alle über `app.js closeBuilderMode()`). `onCloseButtonClick` aus `builder-view.js`/`app.js` entfernt.
+- **Linke Icon-Leiste bleibt in Build sichtbar:** Rail + Seiten-Panel liegen jetzt in `.content-area` VOR den wechselnden Ansichten (`.mode-stack` mit `#chat-view`/`#builder-view`), vorher steckten sie in `#chat-view` und blendeten mit aus. Die Rail-Panels (Models, Skills, …) öffnen damit auch im Build-Modus.
+- **Canvas:** `#builder-network` liegt in `.build-canvas` — runde Ecken, 1px Border, `#0c0c0e` mit 24px/120px-Raster, Lineal oben (dynamisch alle 120px). Der 3D-Graph rendert transparent darüber (`rendererConfig.alpha` + `backgroundColor("rgba(0,0,0,0)")`), die englische Standard-Hilfezeile ist durch eine eigene ersetzt.
+- **Knotenfarben aus der Palette der Vorlage:** Agenten `#e2793c`, Services `#f6f1e7`, Modelle helles Akzent-Orange, Speicher warmes Grau, Fehler `#ff6e5a`; Links creme, aktive Links + Fluss-Partikel im Akzent. **Ausgewählter Knoten:** gestrichelter Akzent-Rahmen mit vier Eck-Anfassern (wie der ausgewählte Layout-Block der Vorlage), als Billboard zur Kamera gedreht, langsam rotierend — aus kurzen Mesh-Segmenten gebaut (bewusst keine LineDashed-/Sprite-Materialien der älteren three-Instanz, siehe Moduldoc).
+- **Bibliothek (links):** Mono-Überschriften je Bucket, Karten im rn-card-Stil mit Typ-Punkt + Status; Auswahl gestrichelt im Akzent; per Tastatur bedienbar.
+- **Schwebende Toolbar:** Undo/Redo (Knoten-Verschiebungen, auch Strg+Z/Strg+Y), Zoom −/100%/+ (Kamera-Abstand; 100 % = eingepasst, Klick auf die Prozentzahl passt neu ein), Verschieben (linke Maustaste verschiebt statt zu drehen), Speichern (alle Positionen über das bestehende `save_node_position`, auch Strg+S) + „Gespeichert vor X Min“.
+- **Eigenschaften (rechts):** Element, Typ, Status, Werte-Grid (X/Y/Z im Raum + Anzahl Links), Konfigurationszeilen + „Info“, Hinweisbox mit Akzent-Kante, Toggle-Knopf im Pillen-Stil, letzte Ereignisse.
+- **Backend (klein):** `save_node_position` wird mit `builder_saved {ok, count, saved_at}` an das anfragende Fenster bestätigt (vorher kam keine Rückmeldung — „Gespeichert“ hätte nur „gesendet“ bedeutet); `BuilderService.get_graph()` liefert `saved_at` (Datei-mtime von `memory/builder_graph.json`).
+
+### Nebenbei real gefundene und behobene Verhaltensfehler (nur durch den Live-Test sichtbar)
+
+1. **Knoten sprangen bei jedem graph_state-Update (alle 5 s) neu an:** `updateGraph()` baute jedes Mal neue Knoten-Objekte ohne x/y/z — nur die 2 Knoten mit gespeicherter Position blieben stehen. Jetzt werden die Objekte wiederverwendet; live geprüft: Position eines Knotens über zwei Updates identisch.
+2. **„Einpassen“ zeigte einen winzigen Haufen in einer leeren Canvas:** unverbundene Knoten (ungenutzte Modelle) trieben durch die Abstoßung immer weiter nach außen. Eigene sanfte Zentrier-Kraft (`centerGravity`) für nicht fixierte Knoten.
+3. **Auswählen flog die Kamera bis >2000 % an den Knoten heran** (alter Code: fester Abstand ~60 Einheiten). Jetzt Blickrichtung behalten, höchstens ~180 %.
+
+### Tests
+
+- **Electron: 269/269** (+12): neue `build-redesign.test.js`; drei Tests in `builder-mode.test.js` an den Auftrag angepasst und dabei verschärft (neue Palette statt Cyan/Blau, jetzt GAR KEIN `innerHTML` mehr in `builder-view.js`, ForceGraph3D mit Renderer-Konfiguration).
+- **Backend: 1222/1222** ohne den echten Ollama-Test (Trinity lief parallel beim Nutzer), +4 in `test_builder_saved.py`.
+
+### Live-Verifikation (echtes Electron über CDP)
+
+Core → Build → Core → Build per Tabs, linke Leiste in Build sichtbar, keine eigene Titelleiste, 22 Bibliotheks-Karten in 4 Buckets, Lineal 0/120/240/…, Zoom 125 % → 80 % → 100 %, Verschieben an/aus, Knoten ziehen → gespeichert + Undo → Redo, Speichern → „Gespeichert gerade eben“, **Toggle `proactive_agent` Deaktivieren → Aktivieren → wieder Deaktivieren** (Rückweg geprüft, settings.json danach identisch), Rail-Panel im Build-Modus, keine Konsolenfehler. Screenshots geprüft.
+
+**Hinweis zum Ablauf:** Während des Tests lief bereits Trinity des Nutzers (um 15:16 selbst gestartet) — mein Backend-Start trat deshalb nicht in Kraft, der erste Durchlauf ging gegen dessen Backend mit dem Stand VOR dieser Änderung (daher fehlte zunächst die Speicher-Bestätigung). Das laufende Backend wurde anschließend über den normalen Neustart-Weg (Exit 75, Supervisor) mit dem neuen Code neu gestartet und die Speicher-Bestätigung erneut geprüft. Die im Test gespeicherten Positionen wurden aus der Sicherung zurückgespielt (`memory/builder_graph.json` wieder mit den ursprünglichen 2 Positionen). Das Electron-Fenster des Nutzers zeigt den neuen Build-Modus erst nach einem Neuladen/Neustart der Oberfläche.
+
+### Bekannte Grenzen
+
+1. Zoom-Prozent bezieht sich auf den Abstand nach dem letzten Einpassen — kein absoluter Maßstab (3D-Raum).
+2. Undo/Redo gilt nur für Knoten-Verschiebungen dieser Sitzung (nicht für Toggles, nicht über einen Neustart hinweg). Rückgängig machen setzt einen vorher freien Knoten an seine alte Stelle FEST (die Speicherung kennt kein „Position löschen“).
+3. „Speichern“ fixiert alle Knoten an ihrer aktuellen Stelle — danach ordnet die Simulation nichts mehr selbst an.
+
+## 2026-09-23 (Fortsetzung 2) — 3D-Modell aus dem Builder entfernt: Build ist jetzt ein flacher Blueprint
+
+Nutzer-Auftrag: „das 3D-Modell aus dem Builder nehmen, das gehört da nicht mehr rein". Ersetzt den ForceGraph3D-Raum vom 2026-09-12 (damaliger Nutzerwunsch) — der Abschnitt direkt davor beschreibt noch die 3D-Fassung.
+
+- **`builder-view.js` neu als Blueprint (reines DOM/SVG):** Trinitys Bausteine aus `graph_state` erscheinen als Layout-Blöcke im Stil der Vorlage `Build.dc.html` (Typ + Status, Akzentkante je Typ: Agent Orange, Service Creme, Modell helles Orange, Speicher Grau; idle gedimmt, „aus"-Badge für abgeschaltete Toggles, ausgewählt gestrichelt mit vier Anfassern), automatisch in Spalten angeordnet (Agenten | Services | Modelle + Speicher). Verbindungen als SVG-Kurven, aktive gestrichelt im Akzent und animiert (ersetzt die 3D-Fluss-Partikel), Andockpunkte entlang der Blockseite verteilt, Verbindungen des ausgewählten Blocks hervorgehoben.
+- **Unverändert funktionsfähig:** Toggles (`toggle_node`), Auswahl + Eigenschaften (jetzt exakt wie die Vorlage: X/Y/B/H), Block ziehen (Raster-Snap 12px) mit Speicherung, Undo/Redo, Pfeiltasten verschieben den ausgewählten Block, Zoom (Mausrad um den Zeiger, −/+, Klick auf die Prozentzahl = Einpassen; die Prozentzahl ist jetzt ein echter Maßstab), Fläche ziehen = Ansicht bewegen, „Verschieben"-Werkzeug (bewegt die Ansicht auch über Blöcken), Speichern + „Gespeichert vor X Min". Raster und Lineal wandern mit Zoom/Verschieben mit.
+- **Keine externen Skripte mehr:** `three`/`3d-force-graph` aus `index.html` entfernt, CSP `script-src` wieder nur `'self'` (jsdelivr bleibt nur für die Schriften).
+- **Positionen:** gespeichert mit `plane: "blueprint"`; `BuilderService.get_graph()` reicht `plane` durch. Alte 3D-Koordinaten (ohne `plane`) werden ignoriert statt Blöcke irgendwohin zu werfen — die Datei muss nicht bereinigt werden.
+- **Tests:** Electron 269/269 (3D-/CDN-Tests auf den neuen Soll-Zustand umgestellt und verschärft: nur lokale Skripte, keine 3D-Reste im Code; ein Ladebildschirm-Test war zufällig an dem entfernten CDN-Kommentar verankert). Backend 1237/1237 inklusive echtem Ollama-Test.
+- **Live (eigene Backend-/Electron-Instanz, Trinity lief nicht):** 11/11 — kein WebGL/THREE/externes Skript, 22 Blöcke in 4 Spalten, 22 Verbindungen, Zoom, Ansicht ziehen, Auswahl, Block ziehen → gespeichert, Undo/Redo, **Position übersteht Neuladen**, Toggle `proactive_agent` hin und zurück (inkl. „aus"-Badge), Core ↔ Build, keine Konsolenfehler. Test-Position danach aus der Sicherung zurückgespielt, settings.json identisch.
+- **Offen:** `TRINITY_Zieldatei.md` nennt ForceGraph3D noch als Builder-Technik (Block 4, Stack-Tabelle) — bewusst nicht angefasst (Arbeitskopie des Nutzers).
+
+## 2026-09-23 (Fortsetzung 3) — Google Gemini als Cloud-Provider
+
+Nutzer-Auftrag: API-Keys um Gemini ergänzen. `gemini` in `cloud_llm_service.py` (`PROVIDERS`, `DEFAULT_PRIORITY` nach openai), `electron/provider-settings.js` (IPC-Whitelist), `config/settings.example.json` (`api_providers.gemini`, `cloud_routing.priority`). Läuft wie Groq/Together über das vorhandene openai-SDK gegen Googles OpenAI-kompatiblen Endpunkt `https://generativelanguage.googleapis.com/v1beta/openai/` — keine neue Abhängigkeit. Standardmodell `gemini-2.5-flash` (im Models-Panel änderbar; ohne echten Key nicht gegen die aktuelle Modellliste geprüft). In der echten `config/settings.json` nur `api_providers.gemini` ergänzt (leer, deaktiviert), alles andere nachweislich unverändert; die dortige `cloud_routing.priority`-Liste bleibt, wie sie ist — nicht aufgeführte Provider hängt der Service automatisch hinten an.
+
+**Real gefunden:** Gemini meldet einen falschen Key als HTTP **400** ("Please pass a valid API key"), nicht 401 — Trinity hätte "stimmt der Modellname?" gemeldet. `_classify_sdk_error` erkennt Key-Fehler jetzt zusätzlich am Meldungstext; live gegen den echten Endpunkt geprüft ("Google Gemini hat den API-Key abgelehnt"), ein echter Modellfehler bleibt ein Modellfehler (Test).
+
+Tests: Backend 1224/1224 ohne den (unbetroffenen) Ollama-Test, +2 in `test_cloud_llm_service.py`; Electron 269/269.
+
+Zusammen mit den beiden Build-Abschnitten davor committet (`feat: Build-Modus als Blueprint ohne 3D, Gemini als Cloud-Provider`). `TRINITY_Zieldatei.md` nennt ForceGraph3D weiterhin als Builder-Technik (nicht angefasst).

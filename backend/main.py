@@ -1489,10 +1489,17 @@ class TrinityCore:
             # dürfen den Server nie mitreißen (Regel 4).
             positions = data.get("positions")
             if isinstance(positions, dict) and positions:
+                ok = False
                 try:
-                    self.builder_service.save_graph(positions)
+                    ok = bool(self.builder_service.save_graph(positions))
                 except Exception as exc:  # noqa: BLE001
                     logger.warning("Node-Positionen konnten nicht gespeichert werden: %s", exc)
+                # Build-Toolbar (2026-09-23): Bestätigung nur an dieses Fenster —
+                # "Gespeichert vor X Min" soll echten Erfolg zeigen, nicht nur "gesendet".
+                await self._reply(ws, {
+                    "type": "builder_saved", "ok": ok, "count": len(positions),
+                    "saved_at": self.builder_service.saved_at() if ok else None,
+                })
         elif msg_type == "trigger_self_dev":
             # Manueller Auslöser für Block 5 (Nutzer-Anweisung 2026-09-07,
             # "Selbstentwicklung scharf schalten"). Seit 2026-09-08 (Nutzer-

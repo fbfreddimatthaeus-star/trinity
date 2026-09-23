@@ -68,10 +68,10 @@ describe("index.html — CSP: Fonts kommen vom selben, bereits erlaubten jsdeliv
     }
   });
 
-  it("script-src bleibt unverändert bei 'self' + genau dem einen jsdelivr-Host", () => {
+  it("script-src ist nur 'self' — jsdelivr bleibt allein für Fonts (seit 2026-09-23 keine 3D-Skripte mehr)", () => {
     const csp = cspContent();
     const scriptSrc = csp.match(/script-src\s+([^;]+);/);
-    assert.deepEqual(new Set(scriptSrc[1].trim().split(/\s+/)), new Set(["'self'", "https://cdn.jsdelivr.net"]));
+    assert.deepEqual(scriptSrc[1].trim().split(/\s+/), ["'self'"]);
   });
 });
 

@@ -269,8 +269,9 @@
   // Fenster (siehe builder-view.js + index.html #builder-view), kein
   // eigenes BrowserWindow mehr. openBuilderMode()/closeBuilderMode() sind
   // die einzigen beiden Stellen, die den Wechsel tatsächlich auslösen —
-  // Win+B, der Chat-Link, das ✕ im Builder und der Sprach-/Chat-Intent
-  // laufen alle hier zusammen.
+  // Win+B, die Core/Build-Tabs der Top-Bar und der Sprach-/Chat-Intent
+  // laufen alle hier zusammen (das frühere ✕ im Builder entfiel mit dem
+  // Build-Redesign 2026-09-23).
   // --------------------------------------------------------------
   function openBuilderMode() {
     if (window.TrinityBuilder?.isOpen()) return;
@@ -287,10 +288,9 @@
   }
 
   builderLink.addEventListener("click", openBuilderMode);
-  window.TrinityBuilder?.onCloseButtonClick(closeBuilderMode);
   // Dashboard-Redesign (2026-09-22): der "Core"-Tab im neuen Umschalter ist
   // das Gegenstück zum "Build"-Tab (= #builder-link, s.o.) — beide laufen
-  // über dieselben zwei Funktionen wie Win+B/das ✕/Sprache, damit alle
+  // über dieselben zwei Funktionen wie Win+B/Sprache, damit alle
   // Auslöser exakt denselben Pfad nehmen (siehe openBuilderMode-Kommentar).
   document.getElementById("mode-core-btn")?.addEventListener("click", closeBuilderMode);
 
@@ -491,6 +491,9 @@
       } else if (data.type === "close_builder") {
         // Zieldatei Block 8 "schließe Builder" (Sprache/Chat) erkannt.
         closeBuilderMode();
+      } else if (data.type === "builder_saved") {
+        // Build-Toolbar: Bestätigung für "Gespeichert vor X Min" (main.py save_node_position)
+        window.TrinityBuilder?.handleSaved(data);
       } else if (data.type === "graph_state") {
         window.TrinityBuilder?.handleGraphState(data);
       } else if (data.type === "image") {

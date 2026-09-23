@@ -34,7 +34,7 @@ Cloud-Provider (2026-09-23, siehe cloud_llm_service.py): ein llm_routing-
 Eintrag darf statt eines Modellnamens ein Objekt sein,
 `{"model": "sonar-pro", "provider": "perplexity"}` (provider: ollama |
 claude/anthropic | openai | groq | mistral | perplexity | cohere |
-together_ai). `routing_mode` in settings.json entscheidet, wann die Cloud dran ist:
+together_ai | gemini). `routing_mode` in settings.json entscheidet, wann die Cloud dran ist:
     local_first (Standard): Ollama zuerst (research/complex bleiben wie
         bisher Claude-zuerst), aktivierte Cloud-Provider erst, wenn alle
         lokalen Modelle scheitern — VOR dem letzten Claude-Fallback. Ein im
