@@ -43,6 +43,11 @@ from backend.services.config import get as cfg_get
 logger = logging.getLogger("trinity.web_search")
 
 USER_AGENT = "TrinityLearn/1.0 (persoenlicher Assistent; lokale Lern-Recherche)"
+# Wikimedia drosselt User-Agents ohne Kontaktangabe sehr eng (live 2026-09-26:
+# HTTP 429 schon nach ~10 schnellen Anfragen, Retry-After 1 s). Bei 429 wird
+# kurz gewartet und erneut gefragt — höchstens so lange, wie hier steht.
+MAX_RATE_LIMIT_WAIT_SECONDS = 3.0
+RATE_LIMIT_RETRIES = 2
 DDG_HTML_URL = "https://html.duckduckgo.com/html/"
 MAX_DOWNLOAD_BYTES = 2_000_000
 
@@ -154,7 +159,14 @@ class WebSearchService:
         self.languages = cfg_get(settings, "learn.wikipedia_languages", ["de", "en"]) or ["de", "en"]
         self.request_timeout = float(cfg_get(settings, "learn.request_timeout_seconds", 10))
         self._session = requests.Session()
-        self._session.headers.update({"User-Agent": USER_AGENT, "Accept-Language": "de,en;q=0.8"})
+        # Format nach der Wikimedia-User-Agent-Richtlinie: Name/Version (Kontakt) Bibliothek/Version.
+        # `learn.contact` (URL oder E-Mail) ist freiwillig — ohne sie gehen keine persönlichen Daten raus.
+        contact = str(cfg_get(settings, "learn.contact", "") or "").strip()[:120]
+        self.user_agent = (
+            f"{USER_AGENT.split(' (')[0]} ({contact or 'persoenlicher Assistent; lokale Lern-Recherche'}) "
+            f"python-requests/{requests.__version__}"
+        )
+        self._session.headers.update({"User-Agent": self.user_agent, "Accept-Language": "de,en;q=0.8"})
         # Einmal als Bot erkannt (Captcha-Seite) -> für diese Instanz nicht erneut versuchen.
         self.ddg_blocked = False
 
@@ -164,14 +176,33 @@ class WebSearchService:
             return self.request_timeout
         return max(1.0, min(self.request_timeout, deadline - time.monotonic()))
 
+    def _api_get(self, url: str, params: dict, deadline: float | None = None):
+        """GET an eine offizielle API; bei HTTP 429 kurz warten (Retry-After,
+        höchstens MAX_RATE_LIMIT_WAIT_SECONDS und nie über die Deadline) und
+        erneut versuchen. Wirft wie requests (raise_for_status)."""
+        for attempt in range(RATE_LIMIT_RETRIES + 1):
+            r = self._session.get(url, params=params, timeout=self._timeout(deadline))
+            if r.status_code != 429 or attempt == RATE_LIMIT_RETRIES:
+                break
+            try:
+                wait = float(r.headers.get("Retry-After") or 1.0)
+            except (TypeError, ValueError):
+                wait = 1.0
+            wait = min(max(wait, 0.5), MAX_RATE_LIMIT_WAIT_SECONDS)
+            if deadline is not None and time.monotonic() + wait >= deadline - 1.0:
+                break
+            logger.info("Rate-Limit (429) von %s — warte %.1f s", urllib.parse.urlparse(url).hostname, wait)
+            time.sleep(wait)
+        r.raise_for_status()
+        return r
+
     def wikipedia_search(self, query: str, lang: str = "de", limit: int = 2, deadline: float | None = None) -> list[dict]:
         try:
-            r = self._session.get(
+            r = self._api_get(
                 f"https://{lang}.wikipedia.org/w/api.php",
-                params={"action": "query", "list": "search", "srsearch": query, "srlimit": limit, "format": "json"},
-                timeout=self._timeout(deadline),
+                {"action": "query", "list": "search", "srsearch": query, "srlimit": limit, "format": "json"},
+                deadline,
             )
-            r.raise_for_status()
             hits = r.json().get("query", {}).get("search", [])
         except (requests.RequestException, ValueError) as exc:
             logger.debug("Wikipedia-Suche (%s) fehlgeschlagen: %s", lang, exc)
@@ -192,15 +223,14 @@ class WebSearchService:
 
     def wikipedia_extract(self, title: str, lang: str = "de", max_chars: int = 8000, deadline: float | None = None) -> str:
         try:
-            r = self._session.get(
+            r = self._api_get(
                 f"https://{lang}.wikipedia.org/w/api.php",
-                params={
+                {
                     "action": "query", "prop": "extracts", "explaintext": 1, "redirects": 1,
                     "titles": title, "format": "json",
                 },
-                timeout=self._timeout(deadline),
+                deadline,
             )
-            r.raise_for_status()
             pages = r.json().get("query", {}).get("pages", {})
         except (requests.RequestException, ValueError) as exc:
             logger.debug("Wikipedia-Artikel '%s' nicht abrufbar: %s", title, exc)
@@ -274,25 +304,23 @@ class WebSearchService:
         """Stack Overflow: die relevantesten Fragen + jeweils die beste Antwort
         (offizielle API, ohne Key ~300 Anfragen/Tag pro IP — reicht für Lern-Sessions)."""
         try:
-            r = self._session.get(
+            r = self._api_get(
                 "https://api.stackexchange.com/2.3/search/advanced",
-                params={
+                {
                     "q": query, "site": "stackoverflow", "order": "desc", "sort": "relevance",
                     "pagesize": limit, "accepted": "True", "filter": "withbody",
                 },
-                timeout=self._timeout(deadline),
+                deadline,
             )
-            r.raise_for_status()
             questions = r.json().get("items", [])[:limit]
             if not questions:
                 return []
             ids = ";".join(str(q["question_id"]) for q in questions)
-            r = self._session.get(
+            r = self._api_get(
                 f"https://api.stackexchange.com/2.3/questions/{ids}/answers",
-                params={"site": "stackoverflow", "order": "desc", "sort": "votes", "filter": "withbody", "pagesize": 10},
-                timeout=self._timeout(deadline),
+                {"site": "stackoverflow", "order": "desc", "sort": "votes", "filter": "withbody", "pagesize": 10},
+                deadline,
             )
-            r.raise_for_status()
             answers = r.json().get("items", [])
         except (requests.RequestException, ValueError, KeyError) as exc:
             logger.debug("Stack-Exchange-Suche fehlgeschlagen: %s", exc)
@@ -317,12 +345,11 @@ class WebSearchService:
     def arxiv_search(self, query: str, limit: int = 2, deadline: float | None = None) -> list[dict]:
         """arXiv-Abstracts (offizielle Export-API) — für wissenschaftliche Themen."""
         try:
-            r = self._session.get(
+            r = self._api_get(
                 "https://export.arxiv.org/api/query",
-                params={"search_query": f"all:{query}", "start": 0, "max_results": limit, "sortBy": "relevance"},
-                timeout=self._timeout(deadline),
+                {"search_query": f"all:{query}", "start": 0, "max_results": limit, "sortBy": "relevance"},
+                deadline,
             )
-            r.raise_for_status()
             root = ElementTree.fromstring(r.content)
         except (requests.RequestException, ElementTree.ParseError) as exc:
             logger.debug("arXiv-Suche fehlgeschlagen: %s", exc)
