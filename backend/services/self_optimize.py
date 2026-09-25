@@ -261,22 +261,46 @@ def generate_structured_suggestion(model_router) -> dict[str, Any] | None:
 
 
 def _append(entry: dict[str, Any]) -> None:
+    # 2026-09-25 (real passiert): den Pfad genau EINMAL lesen. Vorher wurde
+    # INTERACTIONS_PATH für Lesen und Schreiben getrennt nachgeschlagen — ein
+    # Hintergrund-Thread aus einem Test las die Wegwerf-Datei (4 Einträge),
+    # dazwischen setzte das Test-Ende die Modulkonstante zurück, und er schrieb
+    # diese 4 Einträge über die ECHTE Datei (4120 Einträge, aus der Windows-
+    # Schattenkopie wiederhergestellt). Mit einer lokalen Variablen landen Lesen
+    # und Schreiben immer in derselben Datei.
+    path = INTERACTIONS_PATH
     try:
         with _lock:
-            INTERACTIONS_PATH.parent.mkdir(parents=True, exist_ok=True)
+            path.parent.mkdir(parents=True, exist_ok=True)
             data: list[dict[str, Any]] = []
-            if INTERACTIONS_PATH.exists():
+            if path.exists():
                 try:
-                    data = json.loads(INTERACTIONS_PATH.read_text(encoding="utf-8"))
+                    data = json.loads(path.read_text(encoding="utf-8"))
                 except (json.JSONDecodeError, OSError):
+                    _keep_unreadable(path)
                     data = []
+            if not isinstance(data, list):
+                _keep_unreadable(path)
+                data = []
             data.append(entry)
-            INTERACTIONS_PATH.write_text(
+            path.write_text(
                 json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8"
             )
     except OSError as exc:
         # Regel 4/10: ein Logging-Fehler darf Trinity nie zum Absturz bringen
         logger.warning("Konnte Interaktion nicht loggen: %s", exc)
+
+
+def _keep_unreadable(path: Path) -> None:
+    """Eine unlesbare Log-Datei wird nie stillschweigend überschrieben, sondern
+    als <name>.unreadable-<zeit> daneben aufbewahrt (Regel 4: lieber ein neues
+    Log als ein Absturz — aber nie Daten wegwerfen)."""
+    try:
+        keep = path.with_name(f"{path.name}.unreadable-{datetime.now().strftime('%Y%m%d-%H%M%S')}")
+        path.replace(keep)
+        logger.warning("Unlesbare Log-Datei aufbewahrt als %s", keep.name)
+    except OSError as exc:
+        logger.warning("Unlesbare Log-Datei konnte nicht gesichert werden: %s", exc)
 
 
 def log_interaction(

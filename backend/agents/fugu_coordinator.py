@@ -1,0 +1,518 @@
+"""
+FuguCoordinator — mehrere Modelle arbeiten an EINER Antwort (TRINITY_Zieldatei.md
+"Fugu-Stil Multi-Modell Orchestrierung"; Nutzer-Auftrag 2026-09-25).
+
+Vorbild: Sakana Fugu / das TRINITY-Paper (ICLR 2026) — ein leichter
+Koordinator verteilt über mehrere Runden die Rollen Thinker, Worker und
+Verifier auf verschiedene Modelle. Hier:
+
+    Thinker   (Standard deepseek-r1:14b, das Reasoning-Modell) zerlegt die
+              Aufgabe, nennt Fallstricke und skizziert den Lösungsweg —
+              schreibt bewusst NICHT die Antwort.
+    Worker    schreibt die Antwort auf Basis des Plans. Leer konfiguriert =
+              das Modell, das der gelernte Fugu-Router bzw. llm_routing für
+              diesen task_type wählt (qwen2.5-coder bei Code).
+    Verifier  bewertet die Antwort als Jev-QualityScore (Note 1-5, Mängel).
+              Bei Verbesserungsbedarf überarbeitet der Worker einmal
+              (fugu.ensemble.max_rounds), die beste Fassung gewinnt.
+
+Jede Verifier-Note wird als `quality_score` protokolliert — genau das sind
+die Trainingsdaten, aus denen der FuguRouter lernt, welches Modell wofür gut
+ist. Hardware-Realität: auf der RX 6800 XT passt nur EIN 14B-Modell in den
+VRAM, jeder Rollenwechsel auf ein anderes Modell kostet ~20 s Ladezeit. Ein
+Ensemble-Lauf dauert deshalb 1-3 Minuten und läuft nur auf Befehl ("denk
+gründlich nach …") als Hintergrund-Job — Trinity antwortet sofort mit einer
+Bestätigung und meldet sich mit dem Ergebnis (Chat, Sprache, Telegram).
+
+Zweiter Job-Typ: "frag das große Modell …" -> Colibri (GLM-5.2), ebenfalls im
+Hintergrund, weil es Minuten bis Stunden dauern kann.
+
+Dritter, optionaler Teil (fugu.background_eval, Standard AUS): im Leerlauf
+beantwortet ein anderes Modell eine frühere, echte Frage noch einmal, der
+Verifier bewertet beide Antworten. So lernt der Router auch über Modelle, die
+im Alltag nie gefragt werden — ohne dass der Nutzer darauf warten muss.
+"""
+from __future__ import annotations
+
+import logging
+import re
+import threading
+import time
+import uuid
+from datetime import datetime, timedelta, timezone
+
+from backend.services import self_optimize
+from backend.services.config import get as cfg_get
+from backend.services.decisions import QualityScore, parse_decision, strip_think
+from backend.services.fugu_router import arm_from_source
+
+logger = logging.getLogger("trinity.fugu_coordinator")
+
+# --- Erkennung im Chat --------------------------------------------------------
+_COLIBRI_RE = re.compile(
+    r"(?:\b(?:frag|frage|nutze|nimm|benutze)\s+(?:mal\s+)?(?:das|dem)\s+gro(?:ß|ss)e[nm]?\s+modell\b"
+    r"|\bmit\s+dem\s+gro(?:ß|ss)en\s+modell\b"
+    r"|\b(?:frag|frage|nutze|nimm|benutze)\s+(?:mal\s+)?(?:colibri|glm(?:[\s-]?5(?:\.\d)?)?)\b"
+    r"|\bmit\s+colibri\b)",
+    re.IGNORECASE,
+)
+_ENSEMBLE_RE = re.compile(
+    r"(?:\bdenk\w*\s+(?:mal\s+)?(?:bitte\s+)?(?:richtig\s+|ganz\s+|sehr\s+|besonders\s+)?gr(?:ü|ue)ndlich\s+(?:darüber\s+|drüber\s+|darueber\s+)?nach\b"
+    r"|\bgr(?:ü|ue)ndlich\s+nachdenken\b"
+    r"|\b(?:mit|frag|frage|lass)\s+(?:mal\s+)?mehrere[nm]?\s+modelle[n]?\b"
+    r"|\bmit\s+allen\s+modellen\b"
+    r"|\bfugu(?:[\s-]modus)?\b)",
+    re.IGNORECASE,
+)
+_LEADING = re.compile(r"^[\s,.:;!?–—-]*(?:trinity[\s,]*)?(?:bitte\s+)?(?:und\s+)?(?:(?:darüber|drüber|über|ueber|zu|zum|zur|dazu)\b\s*)?[,:;–—-]*\s*", re.IGNORECASE)
+_TRAILING = re.compile(r"[\s,;:–—-]*(?:bitte)?[\s,;:–—-]*$", re.IGNORECASE)
+
+
+def parse_deep_command(text: str) -> dict | None:
+    """{"mode": "colibri"|"ensemble", "question": str} oder None."""
+    if not isinstance(text, str) or not text.strip():
+        return None
+    for mode, pattern in (("colibri", _COLIBRI_RE), ("ensemble", _ENSEMBLE_RE)):
+        match = pattern.search(text)
+        if match is None:
+            continue
+        before, after = text[: match.start()], text[match.end():]
+        question = after if len(after.strip()) >= len(before.strip()) else before
+        question = _TRAILING.sub("", _LEADING.sub("", question)).strip()
+        return {"mode": mode, "question": question}
+    return None
+
+
+# --- Prompts ------------------------------------------------------------------
+THINKER_SYSTEM = (
+    "Du bist der THINKER in einem Team aus mehreren KI-Modellen. Analysiere die Aufgabe gründlich: "
+    "Was genau ist gefragt? Welche Teilprobleme, Fakten, Annahmen und Fallstricke gibt es? Skizziere "
+    "den besten Lösungsweg in knappen Stichpunkten. Schreibe NICHT die fertige Antwort — ein anderes "
+    "Modell formuliert sie auf Basis deines Plans. Antworte auf Deutsch."
+)
+WORKER_INSTRUCTION = (
+    " Du bist der WORKER in einem Team aus mehreren KI-Modellen: ein Thinker hat die Aufgabe bereits "
+    "analysiert. Nutze seinen Plan, prüfe ihn kritisch und schreibe die vollständige, korrekte Antwort. "
+    "Klar und direkt, so ausführlich wie die Frage es verlangt, kein 'Gerne!'."
+)
+VERIFIER_SYSTEM = (
+    "Du bist der VERIFIER in einem Team aus mehreren KI-Modellen. Bewerte die Antwort streng auf "
+    "Richtigkeit, Vollständigkeit, Relevanz und Klarheit. score: 1 (unbrauchbar) bis 5 (hervorragend). "
+    "needs_improvement=true, wenn etwas Wesentliches fehlt oder falsch ist. issues: konkrete Mängel "
+    "(leer, wenn es keine gibt). category: ok, incorrect, incomplete, off_topic, unclear oder style. "
+    "Antworte nur mit dem JSON-Objekt."
+)
+
+
+def _now_iso() -> str:
+    return datetime.now(timezone.utc).isoformat()
+
+
+class FuguCoordinator:
+    def __init__(
+        self,
+        settings: dict,
+        model_router,
+        local_llm_service,
+        fugu_router=None,
+        colibri_service=None,
+        memory_service=None,
+        broadcast_fn=None,
+        speak_fn=None,
+        telegram_service=None,
+    ):
+        self.enabled = bool(cfg_get(settings, "fugu.ensemble.enabled", True))
+        primary = cfg_get(settings, "local_llm.primary_model", "qwen2.5:14b")
+        self.primary_model = primary
+        self.code_model = cfg_get(settings, "local_llm.code_model", "qwen2.5-coder:14b")
+        self.thinker = str(cfg_get(settings, "fugu.ensemble.thinker", "") or "") or \
+            cfg_get(settings, "local_llm.fallback_model", "deepseek-r1:14b")
+        self.worker = str(cfg_get(settings, "fugu.ensemble.worker", "") or "")
+        self.verifier = str(cfg_get(settings, "fugu.ensemble.verifier", "") or "")
+        self.max_rounds = max(1, min(3, int(cfg_get(settings, "fugu.ensemble.max_rounds", 2) or 2)))
+        self.role_timeout = float(cfg_get(settings, "fugu.ensemble.role_timeout_seconds", 240) or 240)
+        self.accept_score = float(cfg_get(settings, "fugu.ensemble.accept_score", 4.0) or 4.0)
+        self.bg_enabled = bool(cfg_get(settings, "fugu.background_eval.enabled", False))
+        self.bg_idle_minutes = float(cfg_get(settings, "fugu.background_eval.idle_minutes", 20) or 20)
+        self.bg_max_per_day = int(cfg_get(settings, "fugu.background_eval.max_per_day", 12) or 12)
+        self.bg_lookback_days = int(cfg_get(settings, "fugu.background_eval.lookback_days", 14) or 14)
+        self.colibri_timeout = float(cfg_get(settings, "colibri.request_timeout_seconds", 3600) or 3600)
+        self.router = model_router
+        self.local = local_llm_service
+        self.fugu_router = fugu_router
+        self.colibri = colibri_service
+        self.memory = memory_service
+        self.broadcast_fn = broadcast_fn
+        self.speak_fn = speak_fn
+        self.telegram = telegram_service
+        self._lock = threading.Lock()
+        self.job: dict | None = None
+        self.last_result: dict | None = None
+        self._bg_done: dict[str, int] = {}
+        self._bg_evaluated: set[str] = set()
+
+    # ------------------------------------------------------------------
+    # Jobs (Befehl im Chat)
+    # ------------------------------------------------------------------
+    def public_state(self) -> dict:
+        with self._lock:
+            job = dict(self.job) if self.job else None
+        return {
+            "enabled": self.enabled, "job": job, "last_result": self.last_result,
+            "roles": {"thinker": self.thinker, "worker": self.worker or "(gelernt/llm_routing)",
+                      "verifier": self.verifier or "(anderes Modell als der Worker)"},
+            "background_eval": {"enabled": self.bg_enabled, "today": self._bg_done.get(self._today(), 0),
+                                "max_per_day": self.bg_max_per_day},
+        }
+
+    def start_threadsafe(self, command: dict) -> dict:
+        """Startet einen Hintergrund-Job und antwortet SOFORT mit einem Satz."""
+        mode = command.get("mode", "ensemble")
+        question = str(command.get("question") or "").strip()
+        if not question:
+            msg = ("Worüber soll ich gründlich nachdenken? Sag zum Beispiel: Denk gründlich nach, ob sich eine "
+                   "Wärmepumpe für ein Haus von 1970 lohnt.")
+            return {"chat": msg, "speech": msg}
+        if mode == "colibri":
+            if self.colibri is None or not getattr(self.colibri, "enabled", False):
+                msg = ("Das große Modell (GLM-5.2 über Colibri) ist nicht eingerichtet — dafür braucht es colibri.enabled "
+                       "und einen laufenden Colibri-Server. Ich kann stattdessen mit mehreren lokalen Modellen gründlich "
+                       "nachdenken: sag einfach 'denk gründlich nach'.")
+                return {"chat": msg, "speech": msg}
+        elif not self.enabled:
+            msg = "Das Nachdenken mit mehreren Modellen ist ausgeschaltet (fugu.ensemble.enabled)."
+            return {"chat": msg, "speech": msg}
+        with self._lock:
+            if self.job is not None:
+                msg = f"Ich denke gerade noch über „{self.job['question'][:80]}“ nach — danach gern."
+                return {"chat": msg, "speech": msg}
+            self.job = {"id": uuid.uuid4().hex[:10], "mode": mode, "question": question, "phase": "start",
+                        "started_at": _now_iso()}
+            job = dict(self.job)
+        threading.Thread(target=self._run_job, args=(job,), daemon=True, name=f"fugu-{job['id']}").start()
+        if mode == "colibri":
+            msg = ("Ich frage das große Modell (GLM-5.2 über Colibri). Das dauert lange — ich melde mich, "
+                   "sobald die Antwort da ist.")
+        else:
+            msg = (f"Ich lasse mehrere Modelle gründlich darüber nachdenken: {self.thinker} plant, ein zweites "
+                   "Modell antwortet, ein Prüfer bewertet. Das dauert ein, zwei Minuten — ich melde mich.")
+        return {"chat": msg, "speech": msg}
+
+    def _set_phase(self, job: dict, phase: str, **extra) -> None:
+        with self._lock:
+            if self.job is not None and self.job.get("id") == job["id"]:
+                self.job.update({"phase": phase, **extra})
+        self._broadcast({"type": "fugu_progress", "id": job["id"], "mode": job["mode"], "phase": phase,
+                         "question": job["question"][:200], **extra})
+
+    def _broadcast(self, message: dict) -> None:
+        if self.broadcast_fn is None:
+            return
+        try:
+            self.broadcast_fn(message)
+        except Exception as exc:  # noqa: BLE001 — eine Anzeige darf nie einen Job abbrechen
+            logger.debug("Fugu-Broadcast fehlgeschlagen: %s", exc)
+
+    def _run_job(self, job: dict) -> None:
+        try:
+            if job["mode"] == "colibri":
+                result = self.run_colibri(job["question"], on_phase=lambda p, **e: self._set_phase(job, p, **e))
+            else:
+                result = self.run_ensemble(job["question"], on_phase=lambda p, **e: self._set_phase(job, p, **e))
+        except Exception as exc:  # noqa: BLE001 — Regel 4: ein Job darf Trinity nie mitreißen
+            logger.error("Fugu-Job fehlgeschlagen: %s", exc)
+            result = {"ok": False, "answer": "", "error": str(exc)[:200]}
+        try:
+            self._finish(job, result)
+        finally:
+            # Erst NACH Protokoll/Meldung als beendet markieren — wer auf "kein Job
+            # mehr" wartet (is_idle, Tests), sieht dann auch das fertige Protokoll.
+            with self._lock:
+                self.job = None
+
+    def _finish(self, job: dict, result: dict) -> None:
+        question = job["question"]
+        if result.get("ok"):
+            answer = result["answer"]
+            score = result.get("score")
+            header = "Gründlich durchdacht" if job["mode"] == "ensemble" else "Antwort vom großen Modell"
+            detail = f" (Note {score:.1f}/5)" if isinstance(score, (int, float)) else ""
+            chat_text = f"{header}{detail}: {answer}"
+            speech = "Ich habe gründlich nachgedacht — die ausführliche Antwort steht im Chat."
+        else:
+            chat_text = speech = (
+                "Das gründliche Nachdenken hat leider nicht geklappt"
+                + (f" ({result.get('error')})." if result.get("error") else ".")
+            )
+        self.last_result = {
+            "id": job["id"], "mode": job["mode"], "question": question[:200], "ok": bool(result.get("ok")),
+            "score": result.get("score"), "roles": result.get("roles"), "rounds": result.get("rounds"),
+            "duration_s": result.get("duration_s"), "finished_at": _now_iso(),
+        }
+        self._broadcast({"type": "message", "role": "trinity", "text": chat_text})
+        self._broadcast({"type": "fugu_result", **self.last_result})
+        source = result.get("source") or ("fugu" if job["mode"] == "ensemble" else "colibri")
+        self_optimize.log_interaction(question, chat_text, intent="deep", source=source,
+                                      meta={"fugu": self.last_result})
+        if self.memory is not None:
+            try:
+                self.memory.log_message("trinity", chat_text)
+            except Exception as exc:  # noqa: BLE001
+                logger.debug("Fugu-Ergebnis nicht in die Session geschrieben: %s", exc)
+        if self.speak_fn is not None:
+            try:
+                self.speak_fn(speech)
+            except Exception as exc:  # noqa: BLE001
+                logger.debug("Fugu-Ansage fehlgeschlagen: %s", exc)
+        if self.telegram is not None and result.get("ok") and result.get("duration_s", 0) > 60:
+            try:
+                self.telegram.send_message_sync(f"🧠 {chat_text[:3500]}")
+            except Exception as exc:  # noqa: BLE001
+                logger.debug("Fugu-Telegram fehlgeschlagen: %s", exc)
+
+    # ------------------------------------------------------------------
+    # Rollen
+    # ------------------------------------------------------------------
+    def _context_prompt(self, question: str) -> str:
+        if self.memory is None:
+            return "Du bist Trinity, ein kluger, direkter Freund."
+        try:
+            context = self.memory.get_context(current_message=question)
+            return context.get("combined") or "Du bist Trinity, ein kluger, direkter Freund."
+        except Exception:  # noqa: BLE001
+            return "Du bist Trinity, ein kluger, direkter Freund."
+
+    def _worker_model(self, question: str, task_type: str) -> str:
+        if self.worker:
+            return self.worker
+        if task_type == "code":
+            return self.code_model
+        router = self.fugu_router
+        if router is not None:
+            try:
+                learned = router.decide(question, task_type, rule_model=self.primary_model)
+                if learned is not None and learned.act:
+                    return learned.model
+            except Exception as exc:  # noqa: BLE001
+                logger.debug("Fugu-Router für Worker-Wahl nicht nutzbar: %s", exc)
+        try:
+            target = self.router._resolve_target(task_type)
+        except Exception:  # noqa: BLE001
+            target = None
+        # Testkampagne 2026-09-25, real gesehen: bei reasoning/decision nennt
+        # llm_routing DeepSeek — dann waren Thinker, Worker UND Verifier dasselbe
+        # Modell, ohne jede Modellvielfalt. Der Worker ist deshalb nie der Thinker.
+        if target and target != "claude" and target != self.thinker:
+            return target
+        return self.primary_model if self.primary_model != self.thinker else (self.code_model or self.primary_model)
+
+    def _verifier_model(self, worker_model: str) -> str:
+        """Ein ANDERES Modell als der Worker prüft (unabhängiges Urteil): der
+        Worker ist nicht das Hauptmodell -> Hauptmodell; sonst der Thinker."""
+        if self.verifier:
+            return self.verifier
+        if worker_model != self.primary_model:
+            return self.primary_model
+        return self.thinker if self.thinker != worker_model else worker_model
+
+    def _ask_role(self, model: str, system: str, prompt: str, task_type: str, response_format=None) -> tuple[str, str]:
+        """(Text, Quelle). Das Rollen-Modell direkt über LocalLLMService — fällt
+        es aus (fehlt, Timeout, RAM), übernimmt der ModelRouter mit seiner
+        normalen Fallback-Kette (Regel 4). "colibri" als Rolle geht an Colibri."""
+        messages = [{"role": "user", "content": prompt}]
+        if model == "colibri" and self.colibri is not None and getattr(self.colibri, "enabled", False):
+            try:
+                result = self.colibri.chat(messages, system_prompt=system, timeout=self.colibri_timeout, task_type="fugu_thinker")
+                return result["text"], f"colibri-{result.get('model')}"
+            except Exception as exc:  # noqa: BLE001
+                logger.warning("Colibri als Fugu-Rolle fehlgeschlagen, nutze lokal: %s", exc)
+        elif model and self.local is not None:
+            kwargs = {"task_type": task_type, "timeout": self.role_timeout}
+            if response_format is not None:
+                kwargs["response_format"] = response_format
+                kwargs["options"] = {"temperature": 0}
+            try:
+                return strip_think(self.local.ask(model, system, messages, **kwargs)), f"ollama-{model}"
+            except Exception as exc:  # noqa: BLE001
+                logger.warning("Fugu-Rolle mit %s fehlgeschlagen, nutze den ModelRouter: %s", model, exc)
+        kwargs = {"task_type": task_type, "timeout_seconds": self.role_timeout}
+        if response_format is not None:
+            kwargs["response_format"] = response_format
+        result = self.router.ask(system, messages, **kwargs)
+        if result.get("source") == "fallback":
+            return "", "fallback"
+        return strip_think(result.get("text", "")), str(result.get("source", ""))
+
+    def verify(self, question: str, answer: str, verifier_model: str, plan: str = "") -> QualityScore | None:
+        prompt = (
+            f"Frage des Nutzers:\n{question.strip()[:3000]}\n\n"
+            + (f"Plan des Thinkers (nur zur Einordnung):\n{plan.strip()[:2000]}\n\n" if plan else "")
+            + f"Zu bewertende Antwort:\n{answer.strip()[:6000]}"
+        )
+        text, source = self._ask_role(verifier_model, VERIFIER_SYSTEM, prompt, "decision",
+                                      response_format=QualityScore.llm_json_schema())
+        score = parse_decision(QualityScore, text)
+        if score is not None:
+            score.model = source
+        return score
+
+    def _log_score(self, question: str, task_type: str, arm: str | None, score: QualityScore, origin: str) -> None:
+        if not arm:
+            return
+        self_optimize.log_event(
+            "quality_score", question=question[:1500], task_type=task_type, arm=arm, score=score.score,
+            needs_improvement=score.needs_improvement, category=score.category, issues=score.issues[:4],
+            verifier=score.model, origin=origin,
+        )
+
+    # ------------------------------------------------------------------
+    # Ensemble: Thinker -> Worker -> Verifier (-> Worker -> Verifier)
+    # ------------------------------------------------------------------
+    def run_ensemble(self, question: str, task_type: str | None = None, on_phase=None) -> dict:
+        from backend.agents.orchestrator import classify_task_type
+
+        started = time.monotonic()
+        task_type = task_type or classify_task_type(question)
+        phase = on_phase or (lambda *_a, **_k: None)
+        worker_model = self._worker_model(question, task_type)
+        verifier_model = self._verifier_model(worker_model)
+        roles = {"thinker": self.thinker, "worker": worker_model, "verifier": verifier_model}
+
+        phase("thinker", model=self.thinker)
+        plan, thinker_source = self._ask_role(self.thinker, THINKER_SYSTEM, question, "reasoning")
+        system = self._context_prompt(question) + WORKER_INSTRUCTION
+        prompt = question if not plan else f"{question}\n\nPlan des Thinkers:\n{plan[:4000]}"
+
+        best: tuple[float, str, str] | None = None     # (score, answer, source)
+        answer, source, rounds = "", "", 0
+        issues: list[str] = []
+        for round_index in range(self.max_rounds):
+            rounds = round_index + 1
+            phase("worker", model=worker_model, round=rounds)
+            if round_index == 0:
+                answer, source = self._ask_role(worker_model, system, prompt, task_type)
+            else:
+                revise = (
+                    f"{prompt}\n\nDeine bisherige Antwort:\n{answer[:5000]}\n\nKritik des Prüfers:\n- "
+                    + "\n- ".join(issues or ["Antwort ist noch nicht gut genug."])
+                    + "\n\nÜberarbeite die Antwort so, dass alle Kritikpunkte behoben sind."
+                )
+                answer, source = self._ask_role(worker_model, system, revise, task_type)
+            if not answer:
+                break
+            phase("verifier", model=verifier_model, round=rounds)
+            score = self.verify(question, answer, verifier_model, plan)
+            if score is None:
+                best = best or (0.0, answer, source)
+                break
+            self._log_score(question, task_type, arm_from_source(source), score, "ensemble")
+            if best is None or score.score > best[0]:
+                best = (score.score, answer, source)
+            if not score.needs_improvement or score.score >= self.accept_score:
+                break
+            issues = score.issues
+        duration = round(time.monotonic() - started, 1)
+        if best is None or not best[1]:
+            return {"ok": False, "answer": "", "error": "kein Modell hat geantwortet", "roles": roles,
+                    "rounds": rounds, "duration_s": duration}
+        final_score = best[0] if best[0] > 0 else None
+        result = {
+            "ok": True, "answer": best[1], "score": final_score, "source": f"fugu:{best[2]}",
+            "roles": {**roles, "thinker_source": thinker_source}, "rounds": rounds, "duration_s": duration,
+            "task_type": task_type,
+        }
+        self_optimize.log_event("fugu_run", question=question[:500], task_type=task_type, roles=roles,
+                                rounds=rounds, score=final_score, duration_s=duration)
+        return result
+
+    def run_colibri(self, question: str, on_phase=None) -> dict:
+        started = time.monotonic()
+        phase = on_phase or (lambda *_a, **_k: None)
+        phase("colibri", model=getattr(self.colibri, "model", "glm-5.2"))
+        try:
+            result = self.colibri.chat(
+                [{"role": "user", "content": question}], system_prompt=self._context_prompt(question),
+                timeout=self.colibri_timeout, task_type="deep",
+            )
+        except Exception as exc:  # noqa: BLE001 — ColibriError und alles andere: ehrlich melden
+            return {"ok": False, "answer": "", "error": str(exc)[:200], "duration_s": round(time.monotonic() - started, 1)}
+        return {"ok": True, "answer": result["text"], "source": f"colibri-{result.get('model')}",
+                "roles": {"colibri": result.get("model")}, "rounds": 1,
+                "duration_s": round(time.monotonic() - started, 1)}
+
+    # ------------------------------------------------------------------
+    # Hintergrund-Vergleiche (Lerndaten für den Router, Standard AUS)
+    # ------------------------------------------------------------------
+    @staticmethod
+    def _today() -> str:
+        return datetime.now().strftime("%Y-%m-%d")
+
+    def _pick_eval_case(self) -> tuple[dict, str] | None:
+        router = self.fugu_router
+        if router is None:
+            return None
+        entries = self_optimize._read_interactions()
+        cutoff = datetime.now(timezone.utc) - timedelta(days=self.bg_lookback_days)
+        already = {str(e.get("interaction_ts")) for e in entries if isinstance(e, dict) and e.get("type") == "fugu_eval"}
+        already |= self._bg_evaluated
+        counts = {arm: info.get("samples", 0) for arm, info in router.stats().get("arms", {}).items()}
+        for entry in reversed(entries):
+            if not isinstance(entry, dict) or entry.get("type") != "interaction":
+                continue
+            if str(entry.get("timestamp")) in already or entry.get("intent") not in router.task_types:
+                continue
+            try:
+                ts = datetime.fromisoformat(str(entry.get("timestamp")))
+            except ValueError:
+                continue
+            if (ts if ts.tzinfo else ts.replace(tzinfo=timezone.utc)) < cutoff:
+                break
+            answered_by = arm_from_source(entry.get("source"))
+            text = str(entry.get("user_text") or "")
+            if not answered_by or len(text.split()) < 4:
+                continue
+            others = [c for c in router.candidates if c != answered_by and c != self.code_model]
+            if not others:
+                continue
+            alternative = min(others, key=lambda arm: counts.get(arm, 0))
+            return entry, alternative
+        return None
+
+    def maybe_background_eval(self, is_idle) -> dict | None:
+        """Ein Vergleich, wenn erlaubt und Trinity untätig ist. Nie eine Exception."""
+        if not self.bg_enabled or self.job is not None:
+            return None
+        today = self._today()
+        if self._bg_done.get(today, 0) >= self.bg_max_per_day:
+            return None
+        try:
+            if not is_idle(self.bg_idle_minutes):
+                return None
+            case = self._pick_eval_case()
+            if case is None:
+                return None
+            entry, alternative = case
+            question = str(entry.get("user_text"))
+            original = str(entry.get("trinity_text") or "")
+            task_type = str(entry.get("intent") or "default")
+            self._bg_evaluated.add(str(entry.get("timestamp")))
+            alt_answer, alt_source = self._ask_role(alternative, self._context_prompt(question), question, task_type)
+            if not alt_answer or not is_idle(0):
+                return None
+            verifier = self.verifier or self.primary_model
+            results = {}
+            for arm, answer in ((arm_from_source(entry.get("source")), original), (arm_from_source(alt_source), alt_answer)):
+                if not arm or not answer:
+                    continue
+                score = self.verify(question, answer, verifier)
+                if score is not None:
+                    self._log_score(question, task_type, arm, score, "background_eval")
+                    results[arm] = score.score
+            self._bg_done = {today: self._bg_done.get(today, 0) + 1}
+            self_optimize.log_event("fugu_eval", interaction_ts=entry.get("timestamp"), task_type=task_type,
+                                    scores=results, alternative=alternative)
+            logger.info("Fugu-Hintergrundvergleich: %s", results)
+            return results
+        except Exception as exc:  # noqa: BLE001 — Regel 4
+            logger.debug("Fugu-Hintergrundvergleich übersprungen: %s", exc)
+            return None

@@ -7,6 +7,8 @@ Regeln:
 - Budget-Warnung ausgelöst -> im nächsten Turn erwähnen
 - Neue Fakten automatisch extrahiert (MemoryService.maybe_extract_fact) ->
   kurze Bestätigung was gemerkt wurde
+- Goal Engine hat einen neuen Vorschlag zu einem Ziel (2026-09-25) -> einmal
+  erwähnen (GoalAgent.pending_notice)
 - 48h-Beobachtungszeitraum für autonome Selbstentwicklung abgelaufen (Zieldatei
   Phase 6, self_optimize.start_observation_period()) -> EINMALIG fragen, ob
   self_dev.enabled dauerhaft aktiviert bleiben soll
@@ -17,7 +19,7 @@ Regeln:
 
 Priorität bei mehreren gleichzeitig zutreffenden Triggern: Budget-Warnung
 zuerst (sicherheitsrelevant), dann neu gemerkter Fakt (zeitnah relevant),
-dann Self-Optimize, dann die (seltene, einmalige) 48h-Beobachtungsfrage,
+dann ein Ziel-Vorschlag, dann Self-Optimize, dann die (seltene, einmalige) 48h-Beobachtungsfrage,
 dann Idle-Hinweis — pro Aufruf wird bewusst nur EIN Satz zurückgegeben
 (Regel: max 1 Satz). `proactive.enabled` in settings.json schaltet alles ab
 (Regel 9).
@@ -37,10 +39,12 @@ OBSERVATION_WINDOW = timedelta(hours=48)
 
 
 class ProactiveAgent:
-    def __init__(self, settings: dict, budget_guard, memory_service=None):
+    def __init__(self, settings: dict, budget_guard, memory_service=None, goal_agent=None):
         self.enabled = cfg_get(settings, "proactive.enabled", True)
         self.budget_guard = budget_guard
         self.memory_service = memory_service
+        # 2026-09-25 — Goal Engine: ein offener Ziel-Vorschlag wird einmal erwähnt.
+        self.goal_agent = goal_agent
         self._idle_notice_sent_for: str | None = None
 
     def maybe_get_message(self) -> str | None:
@@ -56,6 +60,15 @@ class ProactiveAgent:
             fact = self.memory_service.pending_fact_notice
             self.memory_service.pending_fact_notice = None
             return f"Kurz notiert: {fact}"
+
+        if self.goal_agent is not None:
+            try:
+                goal_notice = self.goal_agent.pending_notice()
+            except Exception as exc:  # noqa: BLE001 — Regel 4
+                logger.debug("Ziel-Hinweis nicht verfügbar: %s", exc)
+                goal_notice = None
+            if goal_notice:
+                return goal_notice
 
         suggestion = self_optimize.get_pending_suggestion()
         if suggestion is not None:

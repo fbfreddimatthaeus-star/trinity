@@ -2,6 +2,7 @@
 gemockt — kein echtes Internet im Test (Live-Prüfung steht in STATUS.md)."""
 from __future__ import annotations
 
+import time
 from types import SimpleNamespace
 from unittest.mock import MagicMock
 
@@ -72,6 +73,40 @@ def test_wikipedia_search_and_extract():
     assert hits[0]["url"] == "https://de.wikipedia.org/wiki/Koroutine" and hits[0]["snippet"] == "eine Routine"
     text = service.wikipedia_extract("Koroutine", "de")
     assert text.startswith("Eine Koroutine") and "Weblinks" not in text
+
+
+def test_rate_limited_wikipedia_waits_for_retry_after_and_retries(monkeypatch):
+    # Live 2026-09-26: Wikimedia antwortete nach ~10 schnellen Anfragen mit 429 (Retry-After: 1)
+    # — ohne Wiederholung fand jede Ziel-Recherche 0 Quellen.
+    sleeps = []
+    monkeypatch.setattr("backend.services.web_search_service.time.sleep", sleeps.append)
+    service = WebSearchService({})
+    service._session = MagicMock()
+    service._session.get.side_effect = [
+        fake_response(text="You are making too many requests", status=429, headers={"Retry-After": "1"}),
+        fake_response({"query": {"search": [{"title": "Spanische Sprache", "snippet": ""}]}}),
+    ]
+    hits = service.wikipedia_search("Spanische Sprache", "de")
+    assert [h["title"] for h in hits] == ["Spanische Sprache"] and sleeps == [1.0]
+
+
+def test_rate_limit_gives_up_instead_of_waiting_past_the_deadline(monkeypatch):
+    sleeps = []
+    monkeypatch.setattr("backend.services.web_search_service.time.sleep", sleeps.append)
+    service = WebSearchService({})
+    service._session = MagicMock()
+    limited = fake_response(text="too many requests", status=429, headers={"Retry-After": "60"})
+    limited.raise_for_status.side_effect = requests.HTTPError("429")
+    service._session.get.return_value = limited
+    assert service.wikipedia_search("x", "de", deadline=time.monotonic() + 2.0) == []
+    assert sleeps == [] and service._session.get.call_count == 1
+
+
+def test_user_agent_follows_the_wikimedia_format_and_contact_is_optional():
+    anonymous = WebSearchService({}).user_agent
+    assert anonymous.startswith("TrinityLearn/1.0 (persoenlicher Assistent") and " python-requests/" in anonymous
+    with_contact = WebSearchService({"learn": {"contact": "https://example.org/trinity"}}).user_agent
+    assert with_contact.startswith("TrinityLearn/1.0 (https://example.org/trinity) python-requests/")
 
 
 def test_duckduckgo_captcha_is_detected_and_skipped_for_the_session():

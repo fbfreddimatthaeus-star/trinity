@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 import threading
 from typing import Callable
 
@@ -53,6 +54,22 @@ def _classify_request_error(exc: requests.RequestException) -> str:
     return "other"
 
 
+_LOCALHOST_RE = re.compile(r"^(\w+://)localhost(?=[:/]|$)", re.IGNORECASE)
+
+
+def prefer_ipv4_loopback(url: str) -> str:
+    """"http://localhost:11434" -> "http://127.0.0.1:11434" (2026-09-25, real
+    gemessen): Windows löst "localhost" zuerst als IPv6 (::1) auf, Ollama
+    lauscht aber nur auf IPv4 — jede NEUE Verbindung aus Python wartete dadurch
+    ~2 s auf den IPv6-Fehlschlag, bevor sie über 127.0.0.1 klappte (localhost:
+    2,08 s, 127.0.0.1: 0,008 s pro /api/tags). Trinity öffnet für jeden Ollama-
+    Aufruf eine neue Verbindung — das waren 2 s zusätzliche Wartezeit pro
+    Antwort (mit RAM-Guard doppelt). Andere Hosts bleiben unverändert."""
+    if not isinstance(url, str):
+        return url
+    return _LOCALHOST_RE.sub(r"\g<1>127.0.0.1", url.strip())
+
+
 def model_installed(name: str, installed: list[str]) -> bool:
     """Ollama listet Modelle mit Tag ("qwen2.5:14b"); ein konfigurierter Name
     ohne Tag ("llava") meint ":latest"."""
@@ -64,9 +81,18 @@ def model_installed(name: str, installed: list[str]) -> bool:
 
 class LocalLLMService:
     def __init__(self, settings: dict):
-        self.base_url = cfg_get(settings, "local_llm.base_url", "http://localhost:11434")
+        self.base_url = prefer_ipv4_loopback(cfg_get(settings, "local_llm.base_url", "http://localhost:11434"))
         self.enabled = cfg_get(settings, "local_llm.enabled", True)
         self.timeout = cfg_get(settings, "local_llm.timeout_seconds", 40)
+        # Testkampagne 2026-09-25, real gemessen: ohne num_ctx lädt Ollama 0.34 ein
+        # Modell mit seiner VOLLEN Kontextlänge — deepseek-r1:14b (131 072 Token)
+        # belegte 35,9 GB statt ~12 GB, lief aus dem 16-GB-VRAM in den RAM und
+        # brachte den PC an 0,1 GB freien Speicher; qwen2.5:14b (32 768) füllte mit
+        # 15,1 GB den VRAM fast ganz. Mit 16 384 liegen alle drei 14B-Modelle mit
+        # 12,0 GB komplett im VRAM, gleiche Geschwindigkeit (38 Token/s). Derselbe
+        # Wert für JEDEN Aufruf — ein anderer num_ctx zwingt Ollama zum Neuladen.
+        # 0 = Ollama-Standard (nicht empfohlen).
+        self.num_ctx = int(cfg_get(settings, "local_llm.num_ctx", 16384) or 0)
         # Beta 3.3: Token-Zahlen der letzten Antwort DIESES Threads (siehe last_usage()).
         self._tls = threading.local()
         # Beta 1.6: RAM-Schutz vor dem Laden eines Modells (siehe memory_guard.py).
@@ -119,6 +145,19 @@ class LocalLLMService:
             return model_installed(model, loaded)
         except (requests.RequestException, ValueError):
             return None
+
+    def _options(self, extra: dict | None = None) -> dict:
+        """Ollama-`options` für jeden Aufruf: immer derselbe num_ctx (siehe __init__)."""
+        options = {"num_ctx": self.num_ctx} if self.num_ctx else {}
+        if extra:
+            options.update(extra)
+        return options
+
+    def is_model_loaded(self, model: str) -> bool | None:
+        """Öffentlich (2026-09-25): liegt `model` gerade im (V)RAM? None = unbekannt."""
+        if not self.enabled:
+            return False
+        return self._is_model_loaded(model)
 
     def ensure_memory_for(self, model: str) -> None:
         """Öffentlicher Einstieg für Aufrufer, die Ollama AUSSERHALB von ask()
@@ -224,11 +263,11 @@ class LocalLLMService:
             logger.warning("Warmlade-Versuch für %s übersprungen: %s", model, exc)
             return False
         try:
-            r = requests.post(
-                f"{self.base_url}/api/generate",
-                json={"model": model, "keep_alive": "5m"},
-                timeout=self.timeout,
-            )
+            payload = {"model": model, "keep_alive": "5m"}
+            if self.num_ctx:
+                # gleicher num_ctx wie die späteren Anfragen — sonst lädt Ollama sofort neu
+                payload["options"] = {"num_ctx": self.num_ctx}
+            r = requests.post(f"{self.base_url}/api/generate", json=payload, timeout=self.timeout)
             return r.ok
         except requests.RequestException as exc:
             logger.warning("Warmlade-Versuch für %s fehlgeschlagen: %s", model, exc)
@@ -267,8 +306,17 @@ class LocalLLMService:
         task_type: str = "chat",
         timeout: float | None = None,
         on_chunk: Callable[[str], None] | None = None,
+        response_format: dict | str | None = None,
+        options: dict | None = None,
     ) -> str:
-        """`timeout` überschreibt `local_llm.timeout_seconds` NUR für diesen
+        """`response_format` (2026-09-25, Jev-Prinzip): JSON-Schema (dict) oder
+        "json" — geht als Ollamas `format`-Feld mit, das Modell kann dann nur
+        noch schema-konformes JSON erzeugen (constrained decoding, real gegen
+        Ollama 0.34 geprüft). `options` (z.B. {"temperature": 0}) geht als
+        Ollamas `options`-Feld mit, zusammen mit dem festen `num_ctx` (steht seit
+        der Testkampagne 2026-09-25 in JEDEM Aufruf, siehe __init__).
+
+        `timeout` überschreibt `local_llm.timeout_seconds` NUR für diesen
         einen Aufruf (STATUS.md, "Bekannte Probleme": der globale 40s-Wert
         ist für Selbstentwicklungs-Prompts — langer Analyse-Transkript in
         generate_structured_suggestion(), gelegentlich auch die Codegen-
@@ -296,12 +344,18 @@ class LocalLLMService:
 
         prompt_messages = [{"role": "system", "content": system_prompt}] + messages
         effective_timeout = timeout if timeout is not None else self.timeout
+        extra: dict = {}
+        if response_format is not None:
+            extra["format"] = response_format
+        merged_options = self._options(options)
+        if merged_options:
+            extra["options"] = merged_options
 
         if on_chunk is None:
             try:
                 r = requests.post(
                     f"{self.base_url}/api/chat",
-                    json={"model": model, "messages": prompt_messages, "stream": False},
+                    json={"model": model, "messages": prompt_messages, "stream": False, **extra},
                     timeout=effective_timeout,
                 )
                 r.raise_for_status()
@@ -317,7 +371,7 @@ class LocalLLMService:
         try:
             r = requests.post(
                 f"{self.base_url}/api/chat",
-                json={"model": model, "messages": prompt_messages, "stream": True},
+                json={"model": model, "messages": prompt_messages, "stream": True, **extra},
                 timeout=effective_timeout,
                 stream=True,
             )
@@ -348,6 +402,73 @@ class LocalLLMService:
             return text
         except requests.RequestException as exc:
             raise LocalLLMError(f"Ollama-Fehler ({model}): {exc}", kind=_classify_request_error(exc)) from exc
+
+    def first_token_distribution(
+        self,
+        model: str,
+        system_prompt: str,
+        messages: list[dict],
+        top_k: int = 10,
+        timeout: float | None = None,
+        task_type: str = "decision",
+    ) -> list[tuple[str, float]]:
+        """Jev-Prinzip (2026-09-25): die Wahrscheinlichkeitsverteilung über das
+        ERSTE Antwort-Token — [(token, logprob), ...], wahrscheinlichstes zuerst.
+        Ollama liefert sie über `logprobs`/`top_logprobs` (real gegen Ollama
+        0.34.4 geprüft). Damit sind Entscheidungs-Wahrscheinlichkeiten echte
+        Modell-Wahrscheinlichkeiten statt einer vom Modell behaupteten Zahl
+        ("confidence": 0.99 ist bei kleinen Modellen reine Erfindung).
+
+        Nur ein einziges Token wird erzeugt (num_predict=1, temperature=0) — der
+        Aufruf ist dadurch sehr kurz. Wirft LocalLLMError wie ask()."""
+        self._tls.usage = None
+        if not self.enabled:
+            raise LocalLLMError("local_llm.enabled=false", kind="disabled")
+        self._guard_before_load(model)
+        payload = {
+            "model": model,
+            "messages": [{"role": "system", "content": system_prompt}] + messages,
+            "stream": False,
+            "logprobs": True,
+            "top_logprobs": max(1, min(int(top_k), 20)),
+            "options": self._options({"num_predict": 1, "temperature": 0}),
+        }
+        try:
+            r = requests.post(
+                f"{self.base_url}/api/chat", json=payload, timeout=timeout if timeout is not None else self.timeout,
+            )
+            r.raise_for_status()
+            data = r.json()
+        except requests.RequestException as exc:
+            raise LocalLLMError(f"Ollama-Fehler ({model}): {exc}", kind=_classify_request_error(exc)) from exc
+        except ValueError as exc:
+            raise LocalLLMError(f"Ollama-Antwort ({model}) ist kein JSON") from exc
+        entries = data.get("logprobs") or []
+        if not entries or not isinstance(entries[0], dict):
+            # Ältere Ollama-Versionen kennen logprobs nicht — dann gibt es nur das
+            # erzeugte Token selbst, ohne echte Verteilung.
+            raise LocalLLMError(f"Ollama liefert für {model} keine logprobs (Ollama zu alt?)")
+        first = entries[0]
+        pairs = [
+            (str(item.get("token", "")), float(item.get("logprob", float("-inf"))))
+            for item in (first.get("top_logprobs") or [first])
+            if isinstance(item, dict)
+        ]
+        self._log_tokens(model, data, task_type)
+        return sorted(pairs, key=lambda pair: pair[1], reverse=True)
+
+    def loaded_models(self) -> list[str]:
+        """Namen der gerade laut /api/ps geladenen Modelle (leer bei Fehler) —
+        der Fugu-Router rechnet damit die Kosten eines Modellwechsels ein."""
+        if not self.enabled:
+            return []
+        try:
+            r = requests.get(f"{self.base_url}/api/ps", timeout=3)
+            if not r.ok:
+                return []
+            return [m.get("name", "") for m in r.json().get("models", []) if m.get("name")]
+        except (requests.RequestException, ValueError):
+            return []
 
     def last_usage(self) -> dict | None:
         """Beta 3.3: {"input": n, "output": n} der letzten ERFOLGREICHEN ask()-Antwort

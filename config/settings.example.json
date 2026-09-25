@@ -28,7 +28,8 @@
     "fallback_model": "deepseek-r1:14b",
     "code_model": "qwen2.5-coder:14b",
     "timeout_seconds": 40,
-    "self_dev_timeout_seconds": 180
+    "self_dev_timeout_seconds": 180,
+    "num_ctx": 16384
   },
   "llm_routing": {
     "quick": "qwen2.5:14b",
@@ -40,6 +41,8 @@
     "code": "qwen2.5-coder:14b",
     "research": "claude",
     "complex": "claude",
+    "goal_planning": "qwen2.5:14b",
+    "goal_review": "qwen2.5:14b",
     "code_model_enabled": true,
     "total_vram_gb": 16,
     "estimated_model_vram_gb": 15,
@@ -125,10 +128,71 @@
     "skill_context_max_chars": 6000,
     "auto_skill_context": true,
     "wikipedia_languages": ["de", "en"],
-    "request_timeout_seconds": 10
+    "request_timeout_seconds": 10,
+    "contact": ""
   },
   "proactive": {
     "enabled": true
+  },
+  "jev": {
+    "enabled": true,
+    "decision_model": "",
+    "decision_timeout_seconds": 10,
+    "cold_decision_timeout_seconds": 45,
+    "structured_output": true
+  },
+  "colibri": {
+    "enabled": false,
+    "base_url": "http://127.0.0.1:8000",
+    "model": "glm-5.2",
+    "ssd_path": "",
+    "binary_path": "",
+    "auto_start": false,
+    "extra_args": [],
+    "startup_timeout_seconds": 900,
+    "idle_stop_minutes": 30,
+    "request_timeout_seconds": 3600,
+    "max_tokens": 1024,
+    "allowed_task_types": ["deep", "goal_planning", "goal_review", "fugu_thinker"],
+    "allow_interactive": false,
+    "min_free_ram_gb": 16,
+    "use_for_decisions": false,
+    "api_key": ""
+  },
+  "fugu": {
+    "router_mode": "shadow",
+    "candidates": [],
+    "task_types": ["default", "reasoning", "decision", "complex", "research"],
+    "min_samples_per_arm": 15,
+    "min_total_samples": 40,
+    "confidence_threshold": 0.8,
+    "switch_penalty": 0.1,
+    "retrain_interval_minutes": 60,
+    "ensemble": {
+      "enabled": true,
+      "thinker": "deepseek-r1:14b",
+      "worker": "",
+      "verifier": "",
+      "max_rounds": 2,
+      "role_timeout_seconds": 240,
+      "accept_score": 4.0
+    },
+    "background_eval": {
+      "enabled": false,
+      "idle_minutes": 20,
+      "max_per_day": 12,
+      "lookback_days": 14
+    }
+  },
+  "goal_engine": {
+    "enabled": true,
+    "review_interval_hours": 24,
+    "proposal_expiry_days": 7,
+    "max_active_goals": 12,
+    "llm_timeout_seconds": 240,
+    "research_timeout_seconds": 90,
+    "telegram": true,
+    "quiet_hours": [22, 7]
   },
   "dashboard": {
     "enabled": true,
@@ -225,7 +289,8 @@
   },
   "ui": {
     "show_model_label": true,
-    "show_token_count": true
+    "show_token_count": true,
+    "feedback_buttons": true
   },
   "apps": {
     "browser": ""

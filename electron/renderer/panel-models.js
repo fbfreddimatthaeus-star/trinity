@@ -10,6 +10,12 @@
 //   config/settings.json atomar). Danach WS `providers_reload`: das Backend
 //   liest die Datei neu, die Keys gelten sofort, ohne Neustart.
 // - Test: WS `provider_test` -> kurzer Echt-Aufruf mit dem GESPEICHERTEN Key.
+// - 2026-09-25: Abschnitt "Fugu · Jev · Colibri" (WS `fugu_status` ->
+//   `fugu_info`): Modus des gelernten Routers (off/shadow/active,
+//   `fugu_set_mode`), Trainingsstand + ehrliche Auswertung (`fugu_train`),
+//   Rollen des Thinker/Worker/Verifier-Ensembles, Jev-Entscheidungen, Colibri-
+//   Status + Hardware-Hinweis + Verbindungstest (`colibri_test`). Läuft ein
+//   Fugu-Job ("denk gründlich nach"), zeigt `fugu_progress` eine Zeile im Verlauf.
 (() => {
   const P = window.TrinityPanels;
   if (!P) return;
@@ -21,8 +27,17 @@
     hybrid: ["Hybrid", "task_types mit eigenem Provider in llm_routing gehen in die Cloud, alles andere lokal."],
   };
 
+  const ROUTER_MODES = [
+    ["off", "aus"],
+    ["shadow", "Schatten — lernt mit, entscheidet nicht"],
+    ["active", "aktiv — entscheidet bei hoher Sicherheit"],
+  ];
+  const PHASES = { start: "startet", thinker: "Thinker plant", worker: "Worker antwortet", verifier: "Verifier prüft", colibri: "großes Modell denkt" };
+
   let refs = null;
   let lastInfo = null;
+  let fuguInfo = null;
+  const progressBubbles = new Map();
   // Status-Zeilen überleben das Neuzeichnen nach providers_reload: Meldung je
   // Provider (bzw. "_mode") merken und in die jeweils aktuelle Zeile schreiben.
   const notes = new Map();
@@ -141,6 +156,93 @@
     ]);
   }
 
+  function renderFugu(ctx) {
+    if (!refs || !refs.fugu) return;
+    clear(refs.fugu);
+    if (!fuguInfo) {
+      refs.fugu.appendChild(h("div", { class: "sp-empty", text: "Lade Status …" }));
+      return;
+    }
+    const router = fuguInfo.router || {};
+    const coord = fuguInfo.coordinator || {};
+    const jev = fuguInfo.decisions || {};
+    const colibri = fuguInfo.colibri || {};
+
+    const select = h("select", { class: "sp-select", attrs: { "aria-label": "Modus des gelernten Routers" } },
+      ROUTER_MODES.map(([v, l]) => h("option", { value: v, text: l })));
+    select.value = router.mode || "shadow";
+    const apply = h("button", { class: "sp-btn primary", type: "button", text: "Übernehmen", on: {
+      click: () => { note("_fugu", "Speichere …"); ctx.send({ type: "fugu_set_mode", mode: select.value }); },
+    } });
+    const train = h("button", { class: "sp-btn", type: "button", text: "Jetzt trainieren", on: {
+      click: () => { note("_fugu", "Trainiere …"); ctx.send({ type: "fugu_train" }); },
+    } });
+    const arms = Object.entries(router.arms || {}).map(([name, a]) => h("li", {
+      class: "sp-small", text: `${name}: ${a.samples} Beispiele · Ø Qualität ${Math.round((a.mean_reward || 0) * 100)} %`,
+    }));
+    const ev = router.evaluation || {};
+    const evalText = ev.mae !== undefined
+      ? `Kontrolle (letzte 20 % der Daten): Fehler ${ev.mae} statt ${ev.baseline_mae} ohne Modell`
+      : (ev.note || "noch keine Auswertung");
+    const d = router.decisions || {};
+    const roles = coord.roles || {};
+    const bg = coord.background_eval || {};
+    const stats = jev.stats || {};
+    refs.fugu.append(
+      h("div", { class: "sp-card-title", text: "Gelernter Router (Fugu)" }),
+      h("div", { class: "sp-row" }, [select, apply, train]),
+      h("div", { class: "sp-row" }, [
+        P.badge(router.ready ? "genug Daten" : "sammelt Daten", router.ready ? "on" : "warn"),
+        P.badge(`${router.samples || 0} Beispiele`, "cyan"),
+      ]),
+      arms.length ? h("ul", { class: "sp-list" }, arms) : h("div", { class: "sp-muted sp-small", text: "Noch keine Trainingsdaten." }),
+      h("div", { class: "sp-muted sp-small", text: evalText }),
+      h("div", { class: "sp-muted sp-small", text: `Entscheidungen: ${d.shadow_agree || 0}× einig mit llm_routing, ${d.shadow_disagree || 0}× anderer Meinung, ${d.acted || 0}× selbst geroutet` }),
+      statusLine("_fugu"),
+      h("div", { class: "sp-card-title", text: "Mehrere Modelle („denk gründlich nach“)" }),
+      h("div", { class: "sp-muted sp-small", text: `Thinker ${roles.thinker || "?"} · Worker ${roles.worker || "?"} · Verifier ${roles.verifier || "?"}` }),
+      h("div", { class: "sp-muted sp-small", text: bg.enabled
+        ? `Hintergrund-Vergleiche: an (${bg.today}/${bg.max_per_day} heute)`
+        : "Hintergrund-Vergleiche: aus (Settings-Panel oder fugu.background_eval.enabled)" }),
+      coord.job ? P.badge(`läuft: ${PHASES[coord.job.phase] || coord.job.phase}`, "cyan") : null,
+      h("div", { class: "sp-card-title", text: "Jev-Entscheidungen" }),
+      h("div", { class: "sp-muted sp-small", text: `Modell ${jev.decision_model || "?"} · ${stats.choose || 0} Entscheidungen (${stats.choose_fallback || 0} ohne Ergebnis) · ${stats.structured || 0} strukturierte Antworten` }),
+      colibriBlock(ctx, colibri)
+    );
+  }
+
+  function colibriBlock(ctx, c) {
+    const hw = c.hardware || {};
+    const hwText = hw.needs_disk_gb && hw.local_server
+      ? `${hw.model}: braucht ~${hw.needs_disk_gb} GB SSD und mind. ${hw.needs_ram_gb} GB RAM — hier ${hw.ram_total_gb ?? "?"} GB RAM, ${hw.disk_free_gb ?? "?"} GB frei`
+      : "Server auf einem anderen Rechner (colibri.base_url) — dort entscheidet die Hardware.";
+    const test = h("button", { class: "sp-btn", type: "button", text: "Verbindung testen", on: {
+      click: () => { note("_colibri", "Teste … (bei GLM-5.2 kann das Minuten dauern)"); ctx.send({ type: "colibri_test" }); },
+    } });
+    return h("div", { class: "sp-list" }, [
+      h("div", { class: "sp-row between" }, [
+        h("span", { class: "sp-card-title", text: `Colibri (${c.model || "glm-5.2"})` }),
+        P.badge(!c.enabled ? "deaktiviert" : c.reachable ? "erreichbar" : "nicht erreichbar", !c.enabled ? "off" : c.reachable ? "on" : "err"),
+      ]),
+      h("div", { class: "sp-muted sp-small", text: `${c.base_url || ""} · erlaubt für: ${(c.allowed_task_types || []).join(", ") || "—"}` }),
+      h("div", { class: hw.verdict === "zu_klein" ? "sp-status err" : "sp-muted sp-small", text: hwText }),
+      c.enabled ? h("div", { class: "sp-row" }, [test]) : h("div", { class: "sp-muted sp-small", text: "Einschalten über colibri.enabled in config/settings.json (siehe README)." }),
+      statusLine("_colibri"),
+    ]);
+  }
+
+  function showProgress(ctx, data) {
+    let bubble = progressBubbles.get(data.id);
+    if (!bubble) {
+      bubble = h("div", { class: "msg system fugu-progress", attrs: { role: "status" } });
+      progressBubbles.set(data.id, bubble);
+      ctx.appendToTranscript(bubble);
+    }
+    const model = data.model ? ` (${data.model})` : "";
+    const round = data.round && data.round > 1 ? ` · Runde ${data.round}` : "";
+    bubble.textContent = `🧠 ${data.mode === "colibri" ? "Colibri" : "Fugu"}: ${PHASES[data.phase] || data.phase}${model}${round} …`;
+  }
+
   async function save(ctx, patch, key, onSuccess) {
     if (typeof ctx.api?.saveProviderSettings !== "function") {
       note(key, "Speichern ist in diesem Fenster nicht verfügbar (IPC fehlt).", "err");
@@ -165,21 +267,25 @@
   P.register("models", {
     title: "Models",
     subtitle: "Lokale Modelle, Cloud-Provider und Routing",
-    messages: ["providers_info", "provider_test_result"],
+    messages: ["providers_info", "provider_test_result", "fugu_info", "fugu_mode_saved", "colibri_test_result", "fugu_progress", "fugu_result"],
     open(ctx) {
       const mode = h("div", { class: "sp-list" });
       const local = h("div", { class: "sp-list" });
       const providers = h("div", { class: "sp-list" }, [h("div", { class: "sp-empty", text: "Lade Provider …" })]);
-      refs = { mode, local, providers };
+      const fugu = h("div", { class: "sp-list" });
+      refs = { mode, local, providers, fugu };
       ctx.body.append(
         P.section("Routing-Modus", [mode]),
         P.section("Lokal (Ollama)", [local]),
         P.section("Cloud-Provider", [
           h("div", { class: "sp-muted sp-small", text: "Keys werden nur in config/settings.json gespeichert (nicht in Git) und nie angezeigt." }),
           providers,
-        ])
+        ]),
+        P.section("Fugu · Jev · Colibri", [fugu])
       );
+      renderFugu(ctx);
       ctx.send({ type: "providers_get" });
+      ctx.send({ type: "fugu_status" });
     },
     close() {
       refs = null;
@@ -189,6 +295,30 @@
       if (data.type === "providers_info") {
         lastInfo = data;
         if (ctx.isOpen("models")) render(ctx);
+        return;
+      }
+      if (data.type === "fugu_info") {
+        fuguInfo = data;
+        if (ctx.isOpen("models")) renderFugu(ctx);
+        return;
+      }
+      if (data.type === "fugu_mode_saved") {
+        note("_fugu", data.ok ? `Modus gespeichert: ${data.mode}` : (data.message || "Speichern fehlgeschlagen."), data.ok ? "ok" : "err");
+        return;
+      }
+      if (data.type === "colibri_test_result") {
+        note("_colibri", data.message || (data.ok ? "OK" : "Fehlgeschlagen"), data.ok ? "ok" : "err");
+        return;
+      }
+      if (data.type === "fugu_progress") {
+        showProgress(ctx, data);
+        return;
+      }
+      if (data.type === "fugu_result") {
+        const bubble = progressBubbles.get(data.id);
+        if (bubble) bubble.remove();
+        progressBubbles.delete(data.id);
+        if (ctx.isOpen("models")) ctx.send({ type: "fugu_status" });
         return;
       }
       // Kein Neuzeichnen (würde gerade getippte Keys anderer Provider löschen) —

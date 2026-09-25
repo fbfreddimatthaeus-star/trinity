@@ -16,8 +16,26 @@ aktiv blieb (715 Zeilen Testrauschen).
 Jeder Pfad, den ein Dienst als Modulkonstante hält, zeigt deshalb in JEDEM Test
 auf eine Wegwerf-Datei. Tests, die einen eigenen Pfad brauchen, überschreiben das
 wie bisher per monkeypatch (ihr Patch kommt später und gewinnt).
+
+Anlass 3 (2026-09-25, real passiert): ein Hintergrund-Thread der Goal Engine
+schrieb noch, nachdem das Testende die Pfade auf die ECHTEN Dateien
+zurückgesetzt hatte — logs/interactions.json (4120 Einträge) wurde mit 4
+Testeinträgen überschrieben und musste aus der Windows-Schattenkopie
+zurückgeholt werden. Seitdem:
+  - zeigen die Pfade für die GANZE Testsitzung auf einen Sitzungs-Sandkasten;
+    das Testende setzt sie auf ihn zurück, nie auf die echten Dateien,
+  - wartet jeder Test auf die von ihm gestarteten Worker-Threads (Goal Engine,
+    Fugu), bevor seine Pfade zurückgesetzt werden,
+  - prüft ein Wächter am Sitzungsende, dass keine echte Datei Einträge
+    verloren hat (Anhängen ist erlaubt — Trinity darf parallel laufen).
 """
 from __future__ import annotations
+
+import hashlib
+import json
+import threading
+import time
+from pathlib import Path
 
 import pytest
 
@@ -25,7 +43,9 @@ from backend import run_supervised
 from backend.services import (
     budget_guard,
     builder_service,
+    colibri_service,
     config,
+    fugu_router,
     self_optimize,
     self_test_service,
     telegram_service,
@@ -46,7 +66,59 @@ _REDIRECTED_FILES = (
     (self_test_service, "SELF_TESTS_LOG_PATH", "self_tests.json"),
     (builder_service, "GRAPH_STATE_PATH", "builder_graph.json"),
     (trinity_connect, "DEVICES_PATH", "connected_devices.json"),  # 2026-09-23: Master-Token + Geräte
+    (fugu_router, "STATE_PATH", "fugu_router.json"),              # 2026-09-25: Router-Statistik
+    (colibri_service, "LOG_PATH", "colibri.log"),                 # 2026-09-25: Ausgabe von coli serve
 )
+
+
+PROJECT_ROOT = Path(__file__).resolve().parents[2]
+# Echte Daten, die ein Testlauf nie verlieren darf.
+_GUARDED_FILES = (
+    "logs/interactions.json", "logs/tokens.json", "config/settings.json",
+    "memory/optimize_queue.json", "memory/builder_graph.json",
+)
+# Worker-Threads, die nach dem Rückgabewert einer Funktion noch schreiben.
+_WORKER_THREAD_PREFIXES = ("goal-", "fugu-")
+_WORKER_JOIN_SECONDS = 15.0
+
+
+def _snapshot(rel: str):
+    path = PROJECT_ROOT / rel
+    if not path.exists():
+        return None
+    raw = path.read_bytes()
+    try:
+        data = json.loads(raw)
+    except (ValueError, UnicodeDecodeError):
+        data = None
+    return hashlib.sha256(raw).hexdigest(), data
+
+
+@pytest.fixture(scope="session", autouse=True)
+def _session_sandbox_and_data_loss_guard(tmp_path_factory):
+    before = {rel: _snapshot(rel) for rel in _GUARDED_FILES}
+    sandbox = tmp_path_factory.mktemp("session-sandbox")
+    patcher = pytest.MonkeyPatch()
+    for module, attribute, filename in _REDIRECTED_FILES:
+        patcher.setattr(module, attribute, sandbox / filename)
+    patcher.setattr(run_supervised, "LOG_DIR", sandbox / "logs")
+    yield
+    patcher.undo()
+    problems = []
+    for rel, snap in before.items():
+        if snap is None:
+            continue
+        now = _snapshot(rel)
+        if now is None:
+            problems.append(f"{rel} wurde gelöscht")
+        elif now[0] != snap[0]:
+            old, new = snap[1], now[1]
+            if isinstance(old, list) and isinstance(new, list) and new[:len(old)] == old:
+                continue  # nur angehängt (z.B. Trinity lief parallel) — nichts verloren
+            if isinstance(old, dict) and isinstance(new, dict) and all(new.get(k) == v for k, v in old.items()):
+                continue  # nur ergänzt
+            problems.append(f"{rel} hat vorhandene Daten verloren oder verändert")
+    assert not problems, "ECHTE Projektdaten verändert: " + "; ".join(problems)
 
 
 @pytest.fixture(autouse=True)
@@ -57,7 +129,15 @@ def _never_touch_real_project_files(tmp_path_factory, monkeypatch):
     monkeypatch.setattr(run_supervised, "LOG_DIR", sandbox / "logs")
 
     handlers_before = list(run_supervised._file_logger.handlers)
+    threads_before = set(threading.enumerate())
     yield
+    # Worker-Threads dieses Tests zu Ende laufen lassen, SOLANGE die Pfade noch in
+    # den Wegwerf-Ordner zeigen (monkeypatch räumt erst nach diesem Fixture auf).
+    deadline = time.monotonic() + _WORKER_JOIN_SECONDS
+    for thread in threading.enumerate():
+        if thread in threads_before or not thread.name.startswith(_WORKER_THREAD_PREFIXES):
+            continue
+        thread.join(max(0.0, deadline - time.monotonic()))
     # run() hängt einen Datei-Handler an den Modul-Logger; ohne Aufräumen bliebe er für alle
     # folgenden Tests aktiv (und hielte die Wegwerf-Datei offen).
     for handler in list(run_supervised._file_logger.handlers):

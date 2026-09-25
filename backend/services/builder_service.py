@@ -36,17 +36,21 @@ from __future__ import annotations
 import json
 import logging
 import threading
+import time
 from datetime import datetime, timezone
 from pathlib import Path
 
 from backend.services.config import get as cfg_get
 from backend.services.config import load_settings
+from backend.services.decisions import BuilderValidation
 
 logger = logging.getLogger("trinity.builder_service")
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 SETTINGS_PATH = PROJECT_ROOT / "config" / "settings.json"
 GRAPH_STATE_PATH = PROJECT_ROOT / "memory" / "builder_graph.json"
+# Ein Snapshot, der länger dauert, bremst den 5-s-Takt des Builders spürbar.
+HIGH_LATENCY_SECONDS = 3.0
 
 TOGGLEABLE_NODES: dict[str, str] = {
     "local_llm_service": "local_llm.enabled",
@@ -55,12 +59,19 @@ TOGGLEABLE_NODES: dict[str, str] = {
     "proactive_agent": "proactive.enabled",
     "self_dev": "self_dev.enabled",
     "game_mode": "game_mode.enabled",
+    # 2026-09-25 — Langzeit-Ziele
+    "goal_agent": "goal_engine.enabled",
+    "decision_engine": "jev.enabled",
+    "fugu_coordinator": "fugu.ensemble.enabled",
+    "colibri": "colibri.enabled",
 }
 
 # Nodes, für die _apply_live() die Änderung sicher sofort auf die laufende
 # Instanz anwenden kann (siehe Moduldoc) — alles andere (local_llm_service,
 # voice_loop) bleibt bewusst "wirkt erst nach Neustart".
-_LIVE_APPLICABLE = {"wake_word_service", "proactive_agent", "self_dev", "game_mode"}
+_LIVE_APPLICABLE = {
+    "wake_word_service", "proactive_agent", "self_dev", "game_mode", "goal_agent", "decision_engine", "fugu_coordinator",
+}
 
 _FRIENDLY_LABELS: dict[str, str] = {
     "local_llm_service": "LocalLLMService (Ollama)",
@@ -69,7 +80,36 @@ _FRIENDLY_LABELS: dict[str, str] = {
     "proactive_agent": "Proaktive Nachrichten",
     "self_dev": "Selbstentwicklung",
     "game_mode": "Game Modus",
+    "goal_agent": "Goal Engine",
+    "decision_engine": "Jev-Entscheidungen",
+    "fugu_coordinator": "Fugu-Koordinator",
+    "colibri": "Colibri (GLM-5.2)",
 }
+
+
+def validate_graph(snapshot: dict, snapshot_seconds: float = 0.0) -> BuilderValidation:
+    """Jev-BuilderValidation für den Bauplan: `valid` = kein Agent/Service im
+    Fehlerzustand, `warnings` = maschinenlesbare Kürzel (fehlendes Modell,
+    Dienst mit Fehler, langsamer Snapshot), `probability` = Anteil gesunder
+    Bausteine. Rein lesend, nie eine Exception."""
+    nodes = snapshot.get("nodes") or []
+    warnings: list[str] = []
+    service_error = False
+    for node in nodes:
+        if node.get("state") != "error":
+            continue
+        if node.get("type") == "model":
+            warnings.append(f"model_missing:{node.get('id')}")
+        else:
+            warnings.append(f"service_error:{node.get('id')}")
+            service_error = True
+    if snapshot_seconds > HIGH_LATENCY_SECONDS:
+        warnings.append("high_latency")
+    healthy = sum(1 for node in nodes if node.get("state") != "error")
+    return BuilderValidation(
+        valid=not service_error, warnings=warnings, probability=(healthy / len(nodes)) if nodes else 1.0,
+        checked=len(nodes),
+    )
 
 
 class BuilderService:
@@ -89,7 +129,9 @@ class BuilderService:
             return {}
 
     def get_graph(self) -> dict:
+        started = time.monotonic()
         snapshot = self.core.graph_state.snapshot()
+        snapshot_seconds = time.monotonic() - started
         positions = self._load_positions()
         settings = load_settings()
 
@@ -114,6 +156,8 @@ class BuilderService:
         # Build-Toolbar (2026-09-23): "Gespeichert vor X Min" — Zeitpunkt der
         # letzten Positions-Speicherung (Datei-mtime), None wenn noch nie gespeichert.
         snapshot["saved_at"] = self.saved_at()
+        # Jev (2026-09-25): maschinenlesbare Prüfung des Bauplans.
+        snapshot["validation"] = validate_graph(snapshot, snapshot_seconds).model_dump()
         return snapshot
 
     def saved_at(self) -> str | None:
@@ -219,6 +263,12 @@ class BuilderService:
                 self.core.self_dev.enabled = new_value
             elif node_id == "game_mode":
                 self.core.game_mode.enabled = new_value
+            elif node_id == "goal_agent":
+                self.core.goal_agent.enabled = new_value
+            elif node_id == "decision_engine":
+                self.core.decision_engine.enabled = new_value
+            elif node_id == "fugu_coordinator":
+                self.core.fugu.enabled = new_value
             return False
         except Exception as exc:  # noqa: BLE001 — Regel 4
             logger.warning("Live-Anwendung für '%s' fehlgeschlagen, wirkt erst nach Neustart: %s", node_id, exc)

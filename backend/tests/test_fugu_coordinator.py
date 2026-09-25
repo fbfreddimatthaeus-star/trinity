@@ -1,0 +1,262 @@
+"""FuguCoordinator (2026-09-25): Erkennung, Thinker/Worker/Verifier, Jobs, Hintergrund-Vergleich."""
+from __future__ import annotations
+
+import json
+import time
+from unittest.mock import MagicMock
+
+import pytest
+
+from backend.agents.fugu_coordinator import FuguCoordinator, parse_deep_command
+from backend.agents.orchestrator import classify_intent
+from backend.services import self_optimize
+from backend.services.fugu_router import FuguRouter, LearnedRoute
+from backend.services.local_llm_service import LocalLLMError
+
+SETTINGS = {"local_llm": {"primary_model": "qwen2.5:14b", "fallback_model": "deepseek-r1:14b", "code_model": "qwen2.5-coder:14b"}}
+
+
+# ---------------------------------------------------------------------------
+# Erkennung
+# ---------------------------------------------------------------------------
+@pytest.mark.parametrize("text, mode, question", [
+    ("Denk gründlich nach: Soll ich eine Wärmepumpe kaufen?", "ensemble", "Soll ich eine Wärmepumpe kaufen?"),
+    ("Soll ich die Stelle annehmen? Denk bitte gründlich darüber nach.", "ensemble", "Soll ich die Stelle annehmen?"),
+    ("Trinity, denk mal richtig gründlich nach, warum mein Code langsam ist", "ensemble", "warum mein Code langsam ist"),
+    ("Lass mehrere Modelle über die Frage nachdenken, ob Rust oder Go besser ist", "ensemble",
+     "die Frage nachdenken, ob Rust oder Go besser ist"),
+    ("Frag das große Modell: Was ist die Riemannsche Vermutung?", "colibri", "Was ist die Riemannsche Vermutung?"),
+    ("Nutze Colibri und erkläre mir Quantenfeldtheorie", "colibri", "erkläre mir Quantenfeldtheorie"),
+    ("Frag GLM-5.2 wie Transformer funktionieren", "colibri", "wie Transformer funktionieren"),
+])
+def test_parse_deep_command(text, mode, question):
+    command = parse_deep_command(text)
+    assert command["mode"] == mode
+    assert command["question"] == question
+    assert classify_intent(text) == "deep"
+
+
+@pytest.mark.parametrize("text", [
+    "Ich muss gründlich putzen", "Das große Modell von Lego ist teuer", "Wie groß ist das Modell der Titanic",
+    "Denk dran, morgen einzukaufen", "", None,
+])
+def test_parse_deep_command_ignores_normal_sentences(text):
+    assert parse_deep_command(text) is None
+
+
+# ---------------------------------------------------------------------------
+# Ensemble
+# ---------------------------------------------------------------------------
+def make_coordinator(local_answers, router=None, **settings):
+    local = MagicMock()
+    calls = []
+
+    def ask(model, system, messages, **kwargs):
+        calls.append((model, system, messages[-1]["content"], kwargs))
+        answer = local_answers(model, system, messages[-1]["content"], kwargs)
+        if isinstance(answer, Exception):
+            raise answer
+        return answer
+    local.ask.side_effect = ask
+    model_router = router or MagicMock()
+    model_router._resolve_target.return_value = "qwen2.5:14b"
+    memory = MagicMock()
+    memory.get_context.return_value = {"combined": "Du bist Trinity."}
+    cfg = {**SETTINGS, "fugu": {"ensemble": settings}}
+    coordinator = FuguCoordinator(cfg, model_router, local, memory_service=memory, broadcast_fn=MagicMock(),
+                                  speak_fn=MagicMock(), telegram_service=MagicMock())
+    return coordinator, calls
+
+
+def verdict(score, needs=False, issues=()):
+    return json.dumps({"score": score, "needs_improvement": needs, "category": "ok" if not needs else "incomplete",
+                       "issues": list(issues)})
+
+
+def test_ensemble_runs_thinker_worker_verifier_and_logs_the_score():
+    def answers(model, system, prompt, kwargs):
+        if "THINKER" in system:
+            return "<think>hm</think>1. Kosten 2. Förderung"
+        if "VERIFIER" in system:
+            return verdict(4.5)
+        return "Ja, lohnt sich wegen Förderung."
+    coordinator, calls = make_coordinator(answers)
+    result = coordinator.run_ensemble("Lohnt sich eine Wärmepumpe?", task_type="decision")
+    assert result["ok"] and result["answer"] == "Ja, lohnt sich wegen Förderung." and result["score"] == 4.5
+    # Modellvielfalt (Testkampagne 2026-09-25): ein ANDERES Modell als der Worker prüft
+    assert [c[0] for c in calls] == ["deepseek-r1:14b", "qwen2.5:14b", "deepseek-r1:14b"]
+    assert "Plan des Thinkers:\n1. Kosten 2. Förderung" in calls[1][2]           # <think> entfernt, Plan weitergegeben
+    assert calls[2][3]["response_format"]["properties"]["score"]                 # Verifier mit JSON-Schema
+    assert calls[1][1].startswith("Du bist Trinity.")                            # Worker mit Trinitys Kontext
+    scores = [e for e in self_optimize._read_interactions() if e.get("type") == "quality_score"]
+    assert scores[-1]["arm"] == "qwen2.5:14b" and scores[-1]["score"] == 4.5 and scores[-1]["origin"] == "ensemble"
+    assert scores[-1]["verifier"] == "ollama-deepseek-r1:14b"
+    assert [e for e in self_optimize._read_interactions() if e.get("type") == "fugu_run"]
+
+
+def test_ensemble_revises_once_when_the_verifier_complains():
+    rounds = {"worker": 0}
+
+    def answers(model, system, prompt, kwargs):
+        if "THINKER" in system:
+            return "Plan"
+        if "VERIFIER" in system:
+            return verdict(2, True, ["Förderung fehlt"]) if "erste" in prompt else verdict(4.8)
+        rounds["worker"] += 1
+        return "erste Fassung" if rounds["worker"] == 1 else "zweite Fassung mit Förderung"
+    coordinator, calls = make_coordinator(answers)
+    result = coordinator.run_ensemble("Frage?", task_type="default")
+    assert result["answer"] == "zweite Fassung mit Förderung" and result["rounds"] == 2 and result["score"] == 4.8
+    assert "Förderung fehlt" in calls[3][2]                                       # Kritik geht an den Worker zurück
+
+
+def test_ensemble_keeps_the_better_answer_when_the_revision_is_worse():
+    rounds = {"n": 0}
+
+    def answers(model, system, prompt, kwargs):
+        if "THINKER" in system:
+            return "Plan"
+        if "VERIFIER" in system:
+            return verdict(3, True, ["knapp"]) if "gut" in prompt else verdict(1.5, True)
+        rounds["n"] += 1
+        return "gut" if rounds["n"] == 1 else "schlechter"
+    coordinator, _ = make_coordinator(answers)
+    assert coordinator.run_ensemble("?", task_type="default")["answer"] == "gut"
+
+
+def test_code_questions_use_the_coder_as_worker():
+    def answers(model, system, prompt, kwargs):
+        return verdict(5) if "VERIFIER" in system else f"von {model}"
+    coordinator, calls = make_coordinator(answers)
+    coordinator.run_ensemble("Schreib eine Funktion", task_type="code")
+    assert calls[1][0] == "qwen2.5-coder:14b" and calls[2][0] == "qwen2.5:14b"   # Coder schreibt, Qwen prüft
+
+
+def test_a_missing_role_model_falls_back_to_the_model_router():
+    router = MagicMock()
+    router.ask.return_value = {"text": "Router-Plan", "source": "ollama-qwen2.5:14b"}
+
+    def answers(model, system, prompt, kwargs):
+        if model == "deepseek-r1:14b":
+            return LocalLLMError("fehlt", kind="model_missing")
+        return verdict(5) if "VERIFIER" in system else "Antwort"
+    coordinator, calls = make_coordinator(answers, router=router)
+    result = coordinator.run_ensemble("?", task_type="default")
+    assert result["ok"] and router.ask.call_args_list[0].kwargs["task_type"] == "reasoning"
+    assert calls[0][0] == "deepseek-r1:14b"                                     # Thinker lokal gescheitert …
+    assert "Plan des Thinkers:\nRouter-Plan" in calls[1][2]                     # … der Router-Plan geht an den Worker
+
+
+def test_ensemble_reports_failure_honestly():
+    router = MagicMock()
+    router.ask.return_value = {"text": "", "source": "fallback"}
+    coordinator, _ = make_coordinator(lambda *a: LocalLLMError("aus", kind="unreachable"), router=router)
+    result = coordinator.run_ensemble("?", task_type="default")
+    assert result["ok"] is False and result["error"]
+
+
+def test_learned_router_picks_the_worker_when_it_is_confident():
+    fugu = MagicMock()
+    fugu.decide.return_value = LearnedRoute("deepseek-r1:14b", 0.9, act=True)
+    coordinator, _ = make_coordinator(lambda *a: "x")
+    coordinator.fugu_router = fugu
+    assert coordinator._worker_model("Beweise X", "reasoning") == "deepseek-r1:14b"
+    fugu.decide.return_value = LearnedRoute("deepseek-r1:14b", 0.6, act=False)
+    assert coordinator._worker_model("Beweise X", "reasoning") == "qwen2.5:14b"
+
+
+# ---------------------------------------------------------------------------
+# Jobs
+# ---------------------------------------------------------------------------
+def wait_for(predicate, seconds=5.0):
+    deadline = time.monotonic() + seconds
+    while time.monotonic() < deadline:
+        if predicate():
+            return True
+        time.sleep(0.02)
+    return False
+
+
+def test_start_answers_immediately_and_reports_the_result_later():
+    def answers(model, system, prompt, kwargs):
+        if "THINKER" in system:
+            return "Plan"
+        return verdict(4.2) if "VERIFIER" in system else "Die ausführliche Antwort."
+    coordinator, _ = make_coordinator(answers)
+    reply = coordinator.start_threadsafe({"mode": "ensemble", "question": "Lohnt sich Solar?"})
+    assert "mehrere Modelle" in reply["chat"]
+    assert wait_for(lambda: coordinator.job is None and coordinator.last_result is not None)
+    messages = [c.args[0] for c in coordinator.broadcast_fn.call_args_list]
+    final = [m for m in messages if m.get("type") == "message"][-1]
+    assert final["text"].startswith("Gründlich durchdacht (Note 4.2/5): Die ausführliche Antwort.")
+    assert any(m.get("type") == "fugu_progress" and m.get("phase") == "verifier" for m in messages)
+    coordinator.speak_fn.assert_called_once()
+    logged = [e for e in self_optimize._read_interactions() if e.get("type") == "interaction"]
+    assert logged[-1]["intent"] == "deep" and logged[-1]["source"] == "fugu:ollama-qwen2.5:14b"
+
+
+def test_only_one_job_at_a_time_and_empty_questions_are_asked_back():
+    coordinator, _ = make_coordinator(lambda *a: "x")
+    assert "Worüber" in coordinator.start_threadsafe({"mode": "ensemble", "question": ""})["chat"]
+    coordinator.job = {"id": "1", "question": "Alte Frage", "mode": "ensemble"}
+    assert "noch über „Alte Frage“" in coordinator.start_threadsafe({"mode": "ensemble", "question": "Neu"})["chat"]
+
+
+def test_colibri_job_without_colibri_is_honest():
+    coordinator, _ = make_coordinator(lambda *a: "x")
+    reply = coordinator.start_threadsafe({"mode": "colibri", "question": "Was ist Leben?"})
+    assert "nicht eingerichtet" in reply["chat"]
+
+
+def test_colibri_job_reports_the_answer():
+    coordinator, _ = make_coordinator(lambda *a: "x")
+    colibri = MagicMock(enabled=True, model="glm-5.2")
+    colibri.chat.return_value = {"text": "42.", "model": "glm-5.2"}
+    coordinator.colibri = colibri
+    coordinator.start_threadsafe({"mode": "colibri", "question": "Sinn des Lebens?"})
+    assert wait_for(lambda: coordinator.last_result is not None)
+    final = [c.args[0] for c in coordinator.broadcast_fn.call_args_list if c.args[0].get("type") == "message"][-1]
+    assert final["text"] == "Antwort vom großen Modell: 42."
+
+
+# ---------------------------------------------------------------------------
+# Hintergrund-Vergleich
+# ---------------------------------------------------------------------------
+def test_background_eval_scores_both_models_and_respects_limits():
+    self_optimize.log_interaction("Warum ist Eis leichter als Wasser eigentlich", "Wegen der Dichte.",
+                                  intent="reasoning", source="ollama-qwen2.5:14b")
+    router = FuguRouter({**SETTINGS, "fugu": {"router_mode": "shadow"}})
+    router.train()
+
+    def answers(model, system, prompt, kwargs):
+        if "VERIFIER" in system:
+            return verdict(5) if "Wasserstoff" in prompt else verdict(3)
+        return "Wegen Wasserstoffbrücken."
+    coordinator, calls = make_coordinator(answers)
+    coordinator.fugu_router = router
+    coordinator.bg_enabled = True
+    coordinator.bg_max_per_day = 1
+    assert coordinator.maybe_background_eval(lambda minutes: False) is None     # nicht untätig -> nichts
+    result = coordinator.maybe_background_eval(lambda minutes: True)
+    assert result == {"qwen2.5:14b": 3.0, "deepseek-r1:14b": 5.0}
+    assert calls[0][0] == "deepseek-r1:14b"                                      # das weniger bekannte Modell antwortet
+    scores = [e for e in self_optimize._read_interactions() if e.get("type") == "quality_score"]
+    assert {s["origin"] for s in scores} == {"background_eval"}
+    assert coordinator.maybe_background_eval(lambda minutes: True) is None      # Tageslimit erreicht
+
+
+def test_background_eval_is_off_by_default():
+    coordinator, _ = make_coordinator(lambda *a: "x")
+    assert coordinator.bg_enabled is False
+    assert coordinator.maybe_background_eval(lambda minutes: True) is None
+
+
+def test_worker_is_never_the_thinker_and_the_verifier_differs_from_the_worker():
+    """Testkampagne 2026-09-25: bei reasoning waren alle drei Rollen deepseek-r1:14b (llm_routing)."""
+    coordinator, _ = make_coordinator(lambda *a: "x")
+    coordinator.router._resolve_target.return_value = "deepseek-r1:14b"
+    worker = coordinator._worker_model("Warum ist der Himmel blau?", "reasoning")
+    assert worker == "qwen2.5:14b" and coordinator._verifier_model(worker) == "deepseek-r1:14b"
+    assert coordinator._verifier_model("qwen2.5-coder:14b") == "qwen2.5:14b"
+    coordinator.verifier = "mein-pruefer"
+    assert coordinator._verifier_model("qwen2.5:14b") == "mein-pruefer"

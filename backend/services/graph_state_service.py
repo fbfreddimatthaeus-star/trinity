@@ -119,6 +119,20 @@ class GraphStateService:
             "active" if core.self_dev.enabled else "idle",
             "auf Befehl (kein Nightly-Job)", connections=["orchestrator", "budget_guard"])
 
+        # 2026-09-25 — Langzeit-Ziele (Goal Engine, Fugu, Jev, Colibri). getattr,
+        # weil ältere Test-Kerne diese Dienste nicht haben.
+        goal_agent = getattr(core, "goal_agent", None)
+        if goal_agent is not None:
+            goals = _safe(lambda: goal_agent.list_goals(include_closed=False), [])
+            add("goal_agent", "AGENTEN", "agent", "Goal Engine",
+                "active" if goal_agent.enabled else "idle",
+                f"{len(goals)} offene Ziele", connections=["model_router", "memory_vault", "decision_engine"])
+        fugu = getattr(core, "fugu", None)
+        if fugu is not None:
+            add("fugu_coordinator", "AGENTEN", "agent", "Fugu-Koordinator",
+                "active" if fugu.enabled else "idle",
+                f"Thinker {fugu.thinker} · Worker/Verifier", connections=["model_router", "fugu_router"])
+
         # --- SERVICES --------------------------------------------------------
         claude_ok = _safe(lambda: core.llm.configured, False)
         add("llm_service", "SERVICES", "service", "LLMService (Claude)",
@@ -187,6 +201,18 @@ class GraphStateService:
         add("memory_service", "SERVICES", "service", "MemoryService", "active",
             "Markdown/Dateisystem, kein MCP-Protokoll", connections=["memory_vault", "orchestrator"])
 
+        decision_engine = getattr(core, "decision_engine", None)
+        if decision_engine is not None:
+            add("decision_engine", "SERVICES", "service", "DecisionEngine (Jev)",
+                "active" if decision_engine.enabled else "idle",
+                f"Entscheidungen · {decision_engine.decision_model}", connections=["orchestrator", "local_llm_service"])
+        fugu_router = getattr(core, "fugu_router", None)
+        if fugu_router is not None:
+            router_stats = _safe(fugu_router.stats, {})
+            add("fugu_router", "SERVICES", "service", "Fugu-Router (gelernt)",
+                "idle" if fugu_router.mode == "off" else "active",
+                f"{fugu_router.mode} · {router_stats.get('samples', 0)} Beispiele", connections=["model_router"])
+
         # --- MODELLE -------------------------------------------------------
         pulled_models = (
             {m.get("name", "") for m in tags_response.get("models", [])}
@@ -213,6 +239,14 @@ class GraphStateService:
         add(fallback, "MODELLE", "model", fallback, model_state(fallback), "lokal · fallback")
         if code_model:
             add(code_model, "MODELLE", "model", code_model, model_state(code_model), "lokal · code")
+        colibri = getattr(core, "colibri", None)
+        if colibri is not None:
+            # Kein Netzwerk-Check pro Snapshot (alle 5 s im Builder) — der Zustand
+            # kommt aus dem letzten echten Aufruf.
+            colibri_state = "idle" if not colibri.enabled else ("error" if colibri.last_error else "active")
+            add("colibri", "MODELLE", "model", f"{colibri.model} (Colibri)", colibri_state,
+                "SSD-Streaming" if colibri.enabled else "deaktiviert",
+                config=[["Endpunkt", colibri.base_url]])
 
         # --- SPEICHER --------------------------------------------------------
         vault_state, vault_meta = _safe(self._vault_meta, ("error", "Check fehlgeschlagen"))
@@ -274,6 +308,10 @@ class GraphStateService:
         ("voice_loop", "stt_service"), ("voice_loop", "tts_service"),
         ("game_mode", "local_llm_service"), ("game_mode", "wake_word_service"),
         ("orchestrator", "control_service"), ("control_service", "windows_agent"),
+        # 2026-09-25 — Langzeit-Ziele
+        ("orchestrator", "goal_agent"), ("goal_agent", "memory_vault"), ("goal_agent", "decision_engine"),
+        ("orchestrator", "decision_engine"), ("orchestrator", "fugu_coordinator"),
+        ("fugu_coordinator", "fugu_router"), ("model_router", "fugu_router"), ("model_router", "colibri"),
     ]
 
     def _edges(self, nodes: list) -> list:

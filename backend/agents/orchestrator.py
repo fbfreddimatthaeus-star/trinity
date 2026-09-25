@@ -2,7 +2,17 @@
 Orchestrator — Intent-Routing für den Voice Loop (siehe CLAUDE.md
 "Orchestrator + Intent-Routing").
 
-Intents: chat / remember / code / builder / windows / email / briefing / stage / self_dev / research / learn
+Intents: chat / remember / code / builder / windows / email / briefing / stage / self_dev / research / learn /
+goal / deep
+
+- `goal` (2026-09-25, Goal Engine): "Neues Ziel: …", "welche Ziele habe ich",
+  "genehmige den Vorschlag", … — erkannt über goal_agent.parse_goal_command().
+- `deep` (2026-09-25, Fugu/Colibri): "denk gründlich nach …" (Thinker/Worker/
+  Verifier-Ensemble) und "frag das große Modell …" (GLM-5.2 über Colibri) —
+  beides Hintergrund-Jobs, siehe fugu_coordinator.py.
+- Jev (2026-09-25): bei LANGEN Nachrichten prüft verify_intent() einen
+  Stichwort-Treffer mit echten Wahrscheinlichkeiten (DecisionEngine), Windows-
+  und Stage-Befehle kommen als typisierte WindowsCommand/StageCommand.
 
 - `chat`: normaler LLM-Turn (läuft in TrinityCore.handle_user_text weiter,
   dieser Orchestrator wird dafür gar nicht mehr gebraucht)
@@ -50,16 +60,18 @@ feste Keywords ist.
 """
 from __future__ import annotations
 
-import json
 import logging
 import re
 from datetime import datetime
 
-from pydantic import BaseModel, ValidationError, field_validator, model_validator
-
+from backend.agents.fugu_coordinator import parse_deep_command
+from backend.agents.goal_agent import parse_goal_command
 from backend.agents.learn_agent import duration_label, parse_learn_command
 from backend.agents.web_research_agent import extract_url
-from backend.services import user_messages
+from backend.services import self_optimize, user_messages
+# Jev-Prinzip: StageCommand lebt seit 2026-09-25 im zentralen Entscheidungs-
+# Katalog (decisions.py) — hier weiter importierbar wie bisher.
+from backend.services.decisions import IntentDecision, StageCommand, WindowsCommand, parse_decision
 
 logger = logging.getLogger("trinity.orchestrator")
 
@@ -78,6 +90,9 @@ INTENT_KEYWORDS: dict[str, list[str]] = {
     # OBWOHL "Struktur"/"Übersicht" in ganz normalen Sätzen vorkommen können
     # (z.B. "gib mir eine Übersicht über X") — reale Kollisionsgefahr mit dem
     # `chat`-Intent, hier nicht abgeschwächt, weil explizit so verlangt.
+    # 2026-09-25: die drei treffen nur noch am Wortanfang (_WORD_START_KEYWORDS,
+    # "Infrastruktur" öffnete real den Builder), und lange Nachrichten prüft
+    # Jev zusätzlich (verify_intent) — die Wörter selbst bleiben wie vorgegeben.
     # Schließen-Phrasen zusätzlich (nicht im Auftrag einzeln benannt, aber
     # nötig für den ebenfalls verlangten "Trinity, schließe Builder"-Befehl —
     # ohne die würde jeder Builder-Treffer den Builder nur öffnen, nie
@@ -158,6 +173,36 @@ WINDOWS_ACTIONS = {
     "open_browser", "open_file", "open_url", "close_app",
 }
 
+# 2026-09-25 (real im Log gefunden): generische Einzelwörter treffen nur noch
+# am WORTANFANG — "Infrastruktur" enthielt "struktur" und öffnete zweimal den
+# Builder mitten in einer Erklärung. "Struktur", "Strukturansicht", "Graph"
+# treffen weiter, "Infrastruktur", "Fotograf", "Kostenübersicht" nicht mehr.
+_WORD_START_KEYWORDS = {"struktur", "graph", "übersicht", "uebersicht"}
+_WORD_START_PATTERNS = {kw: re.compile(r"(?<![a-zäöüß])" + re.escape(kw)) for kw in _WORD_START_KEYWORDS}
+
+# Jev-Prinzip (2026-09-25): bei LANGEN Nachrichten prüft die DecisionEngine mit
+# echten Wahrscheinlichkeiten, ob ein Stichwort-Treffer wirklich ein Auftrag
+# ist. Kurze Befehle ("Öffne den Builder.") werden nie geprüft — kein Umweg.
+# remember/self_dev/learn haben eindeutige Phrasen und bleiben ungeprüft.
+INTENT_CHECK_ACTIONS: dict[str, str] = {
+    "builder": "den Builder öffnen oder schließen (Trinitys eigene Bauplan-Ansicht ihrer Dienste und Agenten)",
+    # 2026-09-25 (Testkampagne, real gemessen): die frühere Fassung "... öffnen,
+    # wechseln, kopieren, verschieben oder schließen" ließ qwen2.5:14b ALLE vier
+    # Schließen-Befehle ("Schließe bitte Chrome, ...") als Gespräch einstufen —
+    # diese Fassung: 16/16 an allen windows-Sätzen des Benchmarks.
+    "windows": "eine Aktion am PC ausführen: ein Programm starten oder beenden (schließen), zu einem Fenster "
+               "wechseln, eine Datei kopieren oder verschieben oder eine Webseite öffnen",
+    "stage": "etwas auf dem zweiten Bildschirm (Bildschirm 2) anzeigen oder ihn leeren",
+    "vision": "sich den Bildschirm oder einen Screenshot ansehen und beschreiben",
+    "image_gen": "ein Bild erzeugen oder malen",
+    "research": "im Internet oder in einem Video recherchieren",
+    "code": "Programmcode schreiben, erklären oder debuggen",
+    "email": "E-Mails lesen oder schreiben",
+    "briefing": "ein Tages-Briefing geben",
+}
+INTENT_CHECK_MIN_WORDS = 10
+INTENT_CHECK_THRESHOLD = 0.75
+
 # Zieldatei Block 9.1 (KERN) — feinere Unterteilung INNERHALB des `chat`-
 # Intents fürs ModelRouter-Routing (llm_routing in settings.json), getrennt
 # von INTENT_KEYWORDS oben (das entscheidet WAS Trinity tut, das hier WELCHES
@@ -203,47 +248,9 @@ def classify_task_type(text: str) -> str:
         return "complex"
     return "default"
 
-_JSON_FENCE_RE = re.compile(r"```(?:json)?\s*(.*?)```", re.DOTALL)
-
-
-class StageCommand(BaseModel):
-    """Jev-Prinzip, erster Schritt (Zieldatei "Technische Langzeit-Ziele" —
-    "strukturierte Entscheidung mit Wahrscheinlichkeiten in maschinenlesbaren
-    Formaten" statt freier Text/Dicts für interne Agent-Kommunikation).
-    Ersetzt hier bewusst NUR das rohe `dict` aus dem `handle_stage()`-LLM-
-    JSON-Parse — ein kleiner, in sich abgeschlossener erster Schritt, nicht
-    "alle interne Kommunikation" (die volle Zieldatei-Vision bräuchte einen
-    eigenen, größeren Auftrag).
-
-    Unbekannte/fehlerhafte Werte fallen sauber auf "unknown" zurück (Regel 4)
-    statt eine ValidationError zu werfen oder ein falsch geformtes dict
-    durchzureichen — `handle_stage()` behandelt "unknown" ohnehin bereits als
-    regulären Fallback-Fall."""
-
-    action: str = "unknown"
-    kind: str = "unknown"
-    src: str = ""
-    title: str = ""
-
-    @model_validator(mode="before")
-    @classmethod
-    def _null_to_empty(cls, data):
-        # Das LLM liefert gelegentlich JSON-null statt eines fehlenden Felds
-        # (z.B. "src": null bei action="clear") — ohne diese Normalisierung
-        # würde die str-Typprüfung unten das als ValidationError werten.
-        if not isinstance(data, dict):
-            return data
-        return {k: ("" if v is None else v) for k, v in data.items()}
-
-    @field_validator("action")
-    @classmethod
-    def _known_action(cls, v: str) -> str:
-        return v if v in ("show", "clear") else "unknown"
-
-    @field_validator("kind")
-    @classmethod
-    def _known_kind(cls, v: str) -> str:
-        return v if v in ("url", "note") else "unknown"
+def _keyword_hit(keyword: str, lowered: str) -> bool:
+    pattern = _WORD_START_PATTERNS.get(keyword)
+    return bool(pattern.search(lowered)) if pattern is not None else keyword in lowered
 
 
 def classify_intent(text: str) -> str:
@@ -251,9 +258,16 @@ def classify_intent(text: str) -> str:
     # kein Keyword, "vergiss deinen Skill" aber das remember-nahe "vergiss".
     if parse_learn_command(text) is not None:
         return "learn"
+    # Goal Engine (2026-09-25): "neues Ziel: ...", "welche Ziele habe ich", ...
+    # vor den Stichwörtern — "zeig mir meine Ziele" enthielte sonst "zeig mir".
+    if parse_goal_command(text) is not None:
+        return "goal"
+    # Fugu/Colibri (2026-09-25): "denk gründlich nach", "frag das große Modell".
+    if parse_deep_command(text) is not None:
+        return "deep"
     lowered = text.lower()
     for intent, keywords in INTENT_KEYWORDS.items():
-        if any(kw in lowered for kw in keywords):
+        if any(_keyword_hit(kw, lowered) for kw in keywords):
             return intent
     return "chat"
 
@@ -272,6 +286,7 @@ class Orchestrator:
     def __init__(
         self, model_router, memory_service, windows_agent, control_service=None,
         vision_service=None, image_gen_service=None, web_research_agent=None, learn_agent=None,
+        decision_engine=None, goal_agent=None, fugu_coordinator=None,
     ):
         self.router = model_router
         self.memory = memory_service
@@ -285,6 +300,97 @@ class Orchestrator:
         self.image_gen_service = image_gen_service
         self.web_research_agent = web_research_agent
         self.learn_agent = learn_agent
+        # 2026-09-25 — Jev (Intent-Prüfung), Goal Engine, Fugu/Colibri. Alle
+        # optional wie die Parameter davor; ohne sie gibt es die jeweilige
+        # Funktion schlicht nicht (klare Ansage statt Absturz).
+        self.decision_engine = decision_engine
+        self.goal_agent = goal_agent
+        self.fugu = fugu_coordinator
+
+    # ------------------------------------------------------------------
+    # Jev: Intent-Prüfung (2026-09-25)
+    # ------------------------------------------------------------------
+    def verify_intent(self, text: str, intent: str) -> IntentDecision:
+        """Prüft einen Stichwort-Treffer bei langen Nachrichten mit echten
+        Wahrscheinlichkeiten (DecisionEngine.choose, Ja/Nein-Frage). Ergibt die
+        Prüfung mit mindestens INTENT_CHECK_THRESHOLD, dass KEIN Auftrag gemeint
+        ist, wird daraus eine normale Chat-Antwort. Kurze Nachrichten, nicht
+        prüfbare Intents, fehlende Engine oder ein Fehler: der Stichwort-Treffer
+        gilt unverändert (Regel 4 — im Zweifel wie bisher)."""
+        keep = IntentDecision(intent=intent, confidence=1.0, method="keyword")
+        engine = self.decision_engine
+        action = INTENT_CHECK_ACTIONS.get(intent)
+        if engine is None or not getattr(engine, "enabled", False) or action is None:
+            return keep
+        if len(text.split()) < INTENT_CHECK_MIN_WORDS:
+            return keep
+        question = f"Bittet der Nutzer Trinity mit dieser Nachricht darum, JETZT {action}?"
+        yes = "Ja — das ist ein Auftrag genau dafür"
+        no = "Nein — es geht um etwas anderes (Frage, Erklärung, Gespräch oder ein anderes Thema)"
+        context = f'Nachricht des Nutzers: "{text.strip()[:1200]}"'
+        try:
+            # Beide Reihenfolgen, Mittelwert (Testkampagne 2026-09-25, real gemessen):
+            # qwen2.5:14b hat eine Positions-Vorliebe — mit nur "Ja zuerst" wurde
+            # "Räum bitte den zweiten Bildschirm auf …" zu Chat (p=1,0), mit "Nein
+            # zuerst" kippten andere Befehle. Gemittelt: bester Wert im Korpus.
+            choices = [
+                engine.choose(question, {"yes": yes, "no": no}, context=context),
+                engine.choose(question, {"no": no, "yes": yes}, context=context),
+            ]
+        except Exception as exc:  # noqa: BLE001 — Regel 4
+            logger.debug("Intent-Prüfung übersprungen: %s", exc)
+            return keep
+        choices = [c for c in choices if c.usable]
+        if not choices:
+            return keep
+        choice = choices[0]
+        p_no = sum(c.probabilities.get("no", 0.0) for c in choices) / len(choices)
+        probabilities = {intent: round(1.0 - p_no, 4), "chat": round(p_no, 4)}
+        if p_no >= INTENT_CHECK_THRESHOLD:
+            decision = IntentDecision(
+                intent="chat", confidence=p_no, probabilities=probabilities, method=choice.method,
+                model=choice.model, overridden_from=intent,
+            )
+            logger.info("Jev: Stichwort-Treffer '%s' verworfen (p(kein Auftrag)=%.2f): %s", intent, p_no, text[:80])
+            self_optimize.log_event(
+                "intent_override", **decision.model_dump(), latency_ms=sum(c.latency_ms for c in choices),
+            )
+            return decision
+        return IntentDecision(
+            intent=intent, confidence=1.0 - p_no, probabilities=probabilities,
+            method=choice.method, model=choice.model,
+        )
+
+    # ------------------------------------------------------------------
+    # Goal Engine (2026-09-25)
+    # ------------------------------------------------------------------
+    def handle_goal(self, text: str) -> dict:
+        agent = self.goal_agent
+        if agent is None or not getattr(agent, "enabled", False):
+            msg = "Die Goal Engine ist auf dieser Instanz nicht eingerichtet (goal_engine.enabled)."
+            return {"chat": msg, "speech": msg}
+        try:
+            return agent.handle_command(parse_goal_command(text) or {"action": "list"})
+        except Exception as exc:  # noqa: BLE001 — Regel 4
+            logger.error("Goal-Befehl fehlgeschlagen: %s", exc)
+            msg = "Bei deinen Zielen ist gerade etwas schiefgegangen."
+            return {"chat": msg, "speech": msg}
+
+    # ------------------------------------------------------------------
+    # Fugu / Colibri (2026-09-25)
+    # ------------------------------------------------------------------
+    def handle_deep(self, text: str) -> dict:
+        coordinator = self.fugu
+        if coordinator is None:
+            msg = "Gründliches Nachdenken mit mehreren Modellen ist auf dieser Instanz nicht eingerichtet."
+            return {"chat": msg, "speech": msg}
+        command = parse_deep_command(text) or {"mode": "ensemble", "question": text}
+        try:
+            return coordinator.start_threadsafe(command)
+        except Exception as exc:  # noqa: BLE001 — Regel 4
+            logger.error("Deep-Job konnte nicht gestartet werden: %s", exc)
+            msg = "Das gründliche Nachdenken konnte ich gerade nicht starten."
+            return {"chat": msg, "speech": msg}
 
     # ------------------------------------------------------------------
     def handle_remember(self, text: str) -> str:
@@ -551,25 +657,22 @@ class Orchestrator:
             "meint den gerade genutzten Browser). Passt der Befehl zu keiner Aktion, gib "
             "{\"action\": \"unknown\"} zurück."
         )
-        result = self.router.ask(parse_prompt, [{"role": "user", "content": text}], task_type="code")
+        # Jev (2026-09-25): WindowsCommand statt rohem dict, lokal mit JSON-
+        # Schema-Ausgabe — das Modell kann dann nur noch gültige Aktionen liefern.
+        result = self.router.ask(
+            parse_prompt, [{"role": "user", "content": text}], task_type="code",
+            response_format=WindowsCommand.llm_json_schema(),
+        )
         raw = result["text"].strip()
-
-        fence_match = _JSON_FENCE_RE.search(raw)
-        if fence_match:
-            raw = fence_match.group(1).strip()
-
-        try:
-            parsed = json.loads(raw)
-            action = parsed.get("action", "unknown")
-            args = parsed.get("args", {}) or {}
-        except (json.JSONDecodeError, AttributeError) as exc:
-            logger.warning("Windows-Befehl konnte nicht geparst werden (%s): %r", exc, raw)
+        command = parse_decision(WindowsCommand, raw)
+        if command is None:
+            logger.warning("Windows-Befehl konnte nicht geparst werden: %r", raw)
             return "Den Befehl habe ich nicht verstanden."
 
-        if action not in WINDOWS_ACTIONS:
+        if command.action not in WINDOWS_ACTIONS:
             return "Diesen Windows-Befehl kann ich noch nicht ausführen."
 
-        return self._execute_windows_action(action, args)
+        return self._execute_windows_action(command.action, dict(command.args))
 
     def _execute_windows_action(self, action: str, args: dict) -> str:
         agent = self.windows_agent
@@ -686,16 +789,14 @@ class Orchestrator:
 
         Kein Absturz bei irgendeinem Fehlschlag (Regel 4/10) — klare Ansage
         statt stillem Nichtstun oder Exception."""
-        result = self.router.ask(self._STAGE_PARSE_PROMPT, [{"role": "user", "content": text}], task_type="code")
+        result = self.router.ask(
+            self._STAGE_PARSE_PROMPT, [{"role": "user", "content": text}], task_type="code",
+            response_format=StageCommand.llm_json_schema(),
+        )
         raw = result["text"].strip()
-        fence_match = _JSON_FENCE_RE.search(raw)
-        if fence_match:
-            raw = fence_match.group(1).strip()
-
-        try:
-            command = StageCommand.model_validate(json.loads(raw))
-        except (json.JSONDecodeError, AttributeError, ValidationError) as exc:
-            logger.warning("Stage-Befehl konnte nicht geparst werden (%s): %r", exc, raw)
+        command = parse_decision(StageCommand, raw)
+        if command is None:
+            logger.warning("Stage-Befehl konnte nicht geparst werden: %r", raw)
             return {"chat": "Das habe ich nicht verstanden.", "speech": "Das habe ich nicht verstanden.", "stage": None}
 
         if command.action == "clear":

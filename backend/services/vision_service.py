@@ -31,6 +31,7 @@ import numpy as np
 import requests
 
 from backend.services.config import get as cfg_get
+from backend.services.local_llm_service import prefer_ipv4_loopback
 from backend.services.local_llm_service import LocalLLMMemoryError
 from backend.services.stt_service import SAMPLE_RATE as _STT_SAMPLE_RATE
 
@@ -73,7 +74,7 @@ class VisionService:
         self.base_url = (
             local_llm_service.base_url
             if local_llm_service is not None
-            else cfg_get(settings, "local_llm.base_url", "http://localhost:11434")
+            else prefer_ipv4_loopback(cfg_get(settings, "local_llm.base_url", "http://localhost:11434"))
         )
 
     # ------------------------------------------------------------------

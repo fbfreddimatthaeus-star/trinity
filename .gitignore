@@ -21,8 +21,10 @@ config/connected_devices.json.*.tmp
 # Logs & runtime state
 logs/*.json
 logs/*.log
+logs/*.unreadable-*
 memory/optimize_queue.json
 memory/builder_graph.json
+memory/fugu_router.json
 memory/versions/*
 !memory/versions/.gitkeep
 outputs/*

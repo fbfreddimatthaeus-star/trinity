@@ -80,11 +80,12 @@ describe("Beschriftung — Verdrahtung", () => {
     assert.match(appSrc, /function renderAnswerMeta\(bubble, data\)/);
     assert.match(appSrc, /line\.textContent\s*=\s*meta\.text/);
     assert.match(appSrc, /el\.textContent = data\.text;[^\n]*\r?\n\s*renderAnswerMeta\(el, data\)/);
-    assert.match(appSrc, /const bubble = appendMessage\(data\.role, data\.text\);\s*\r?\n\s*if \(data\.role === "trinity"\) renderAnswerMeta\(bubble, data\)/);
+    // 2026-09-25: im trinity-Zweig hängt zusätzlich renderFeedback (👍/👎) an.
+    assert.match(appSrc, /const bubble = appendMessage\(data\.role, data\.text\);\s*\r?\n\s*if \(data\.role === "trinity"\) \{\s*\r?\n\s*renderAnswerMeta\(bubble, data\);/);
   });
 
   it("nur Trinitys Antworten bekommen die Zeile, nie die Nachricht des Nutzers", () => {
-    assert.match(appSrc, /if \(data\.role === "trinity"\) renderAnswerMeta/);
+    assert.match(appSrc, /if \(data\.role === "trinity"\) \{\s*\r?\n\s*renderAnswerMeta\(bubble, data\);\s*\r?\n\s*renderFeedback\(bubble, data\);\s*\r?\n\s*\}/);
   });
 
   it("eine erneute Beschriftung ersetzt die alte statt sich zu stapeln", () => {

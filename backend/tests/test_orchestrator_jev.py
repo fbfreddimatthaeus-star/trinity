@@ -1,0 +1,176 @@
+"""Orchestrator + Jev (2026-09-25): Intent-Prüfung mit echten Wahrscheinlichkeiten,
+Stichwörter am Wortanfang, WindowsCommand/StageCommand mit JSON-Schema, neue
+Intents goal/deep ohne Kollision mit den bestehenden."""
+from __future__ import annotations
+
+from unittest.mock import MagicMock
+
+import pytest
+
+from backend.agents import orchestrator as orch_module
+from backend.agents.orchestrator import Orchestrator, StageCommand, classify_intent
+from backend.services import self_optimize
+from backend.services.decisions import Choice, WindowsCommand
+
+INFRA = ("Okay, hier ist was du machen musst. Du musst die Infrastruktur um die API Keys ein bisschen "
+         "verändern bzw. ergänzen, sodass ich die API Keys von Gemini auch reinmachen kann.")
+
+
+def make_orch(choice=None, router_text='{"action": "open_app", "args": {"name": "Notepad"}}'):
+    router = MagicMock()
+    router.ask.return_value = {"text": router_text, "source": "ollama-qwen2.5-coder:14b"}
+    engine = MagicMock(enabled=True)
+    engine.choose.return_value = choice or Choice(option="no", probabilities={"yes": 0.02, "no": 0.98},
+                                                  confidence=0.98, method="logprobs", model="qwen2.5:14b")
+    control = MagicMock()
+    control.start_app.return_value = True
+    orch = Orchestrator(router, MagicMock(), MagicMock(), control_service=control, decision_engine=engine)
+    return orch, router, engine, control
+
+
+# ---------------------------------------------------------------------------
+# Stichwörter am Wortanfang (der reale Fehlgriff aus dem Log)
+# ---------------------------------------------------------------------------
+@pytest.mark.parametrize("text, intent", [
+    ("Du musst die Infrastruktur um die API Keys erweitern", "chat"),
+    ("Mein Fotograf kommt morgen", "chat"),
+    ("Schick mir die Kostenübersicht", "chat"),
+    ("Zeig mir die Struktur", "builder"),
+    ("Öffne die Strukturansicht", "builder"),
+    ("Gib mir eine Übersicht", "builder"),
+    ("Öffne den Graph", "builder"),
+])
+def test_generic_builder_words_only_match_at_word_start(text, intent):
+    assert classify_intent(text) == intent
+
+
+# ---------------------------------------------------------------------------
+# verify_intent
+# ---------------------------------------------------------------------------
+def test_short_commands_are_never_checked():
+    orch, _, engine, _ = make_orch()
+    decision = orch.verify_intent("Öffne den Builder.", "builder")
+    assert decision.intent == "builder" and decision.method == "keyword"
+    engine.choose.assert_not_called()
+
+
+def test_a_long_non_command_becomes_chat_and_is_logged():
+    orch, _, engine, _ = make_orch()
+    decision = orch.verify_intent(INFRA, "windows")
+    assert decision.intent == "chat" and decision.overridden_from == "windows"
+    assert decision.probabilities == {"windows": 0.02, "chat": 0.98} and decision.method == "logprobs"
+    question = engine.choose.call_args.args[0]
+    assert "JETZT eine Aktion am PC ausführen: ein Programm starten oder beenden (schließen)" in question
+    # beide Reihenfolgen (Positions-Verzerrung, Testkampagne 2026-09-25)
+    assert engine.choose.call_count == 2
+    first, second = (list(call.args[1]) for call in engine.choose.call_args_list)
+    assert first == ["yes", "no"] and second == ["no", "yes"]
+    assert "Infrastruktur" in engine.choose.call_args.kwargs["context"]
+    events = [e for e in self_optimize._read_interactions() if e.get("type") == "intent_override"]
+    assert events and events[-1]["overridden_from"] == "windows"
+
+
+def test_a_long_real_command_stays():
+    choice = Choice(option="yes", probabilities={"yes": 0.97, "no": 0.03}, confidence=0.97, method="logprobs")
+    orch, _, _, _ = make_orch(choice)
+    text = "Kopiere bitte die Datei bericht.pdf aus meinen Downloads auf den Desktop, ich brauch die gleich"
+    decision = orch.verify_intent(text, "windows")
+    assert decision.intent == "windows" and decision.confidence == pytest.approx(0.97)
+
+
+def test_both_orders_are_averaged():
+    orch, _, engine, _ = make_orch()
+    engine.choose.side_effect = [
+        Choice(option="no", probabilities={"yes": 0.0, "no": 1.0}, confidence=1.0, method="logprobs"),
+        Choice(option="yes", probabilities={"no": 0.0, "yes": 1.0}, confidence=1.0, method="logprobs"),
+    ]
+    decision = orch.verify_intent(INFRA, "stage")                   # 1,0 und 0,0 -> 0,5 < 0,75
+    assert decision.intent == "stage" and decision.probabilities == {"stage": 0.5, "chat": 0.5}
+
+
+def test_unsure_checks_keep_the_keyword_intent():
+    choice = Choice(option="no", probabilities={"yes": 0.4, "no": 0.6}, confidence=0.6, method="logprobs")
+    orch, _, _, _ = make_orch(choice)
+    assert orch.verify_intent(INFRA, "builder").intent == "builder"          # 0.6 < Schwelle 0.75
+
+
+def test_failed_or_missing_engine_keeps_the_keyword_intent():
+    orch, _, engine, _ = make_orch(Choice(option=None, probabilities={"yes": 0.5, "no": 0.5}, method="fallback"))
+    assert orch.verify_intent(INFRA, "builder").intent == "builder"
+    engine.choose.side_effect = RuntimeError("kaputt")
+    assert orch.verify_intent(INFRA, "builder").intent == "builder"
+    plain = Orchestrator(MagicMock(), MagicMock(), MagicMock())
+    assert plain.verify_intent(INFRA, "builder").intent == "builder"
+    engine.enabled = False
+    assert orch.verify_intent(INFRA, "builder").method == "keyword"
+
+
+@pytest.mark.parametrize("intent", ["remember", "self_dev", "learn", "goal", "deep"])
+def test_explicit_phrase_intents_are_not_second_guessed(intent):
+    orch, _, engine, _ = make_orch()
+    assert orch.verify_intent(INFRA, intent).intent == intent
+    engine.choose.assert_not_called()
+
+
+# ---------------------------------------------------------------------------
+# Strukturierte Befehle
+# ---------------------------------------------------------------------------
+def test_windows_parse_uses_the_json_schema_and_the_typed_command():
+    orch, router, _, control = make_orch(router_text='Klar: {"action": "open_app", "args": {"name": "Notepad", "x": null}}')
+    assert orch.handle_windows("öffne notepad") == "Notepad geöffnet."
+    assert router.ask.call_args.kwargs["response_format"] == WindowsCommand.llm_json_schema()
+    control.start_app.assert_called_once_with("Notepad")
+
+
+@pytest.mark.parametrize("text, reply", [
+    ("kein json", "Den Befehl habe ich nicht verstanden."),
+    ('{"action": "format_c", "args": {}}', "Diesen Windows-Befehl kann ich noch nicht ausführen."),
+])
+def test_windows_parse_failures_stay_honest(text, reply):
+    orch, _, _, _ = make_orch(router_text=text)
+    assert orch.handle_windows("mach was") == reply
+
+
+def test_stage_parse_uses_the_json_schema():
+    orch, router, _, _ = make_orch(router_text='{"action":"show","kind":"url","src":"https://example.com","title":"Bsp"}')
+    result = orch.handle_stage("zeig mir example.com auf bildschirm 2")
+    assert result["stage"] == {"action": "show", "kind": "url", "src": "https://example.com", "title": "Bsp"}
+    assert router.ask.call_args.kwargs["response_format"] == StageCommand.llm_json_schema()
+    assert orch_module.StageCommand is StageCommand                              # alter Importpfad gilt weiter
+
+
+# ---------------------------------------------------------------------------
+# goal / deep
+# ---------------------------------------------------------------------------
+def test_goal_and_deep_handlers_without_services_are_honest():
+    orch = Orchestrator(MagicMock(), MagicMock(), MagicMock())
+    assert "nicht eingerichtet" in orch.handle_goal("Neues Ziel: Marathon")["chat"]
+    assert "nicht eingerichtet" in orch.handle_deep("Denk gründlich nach: x")["chat"]
+
+
+def test_goal_and_deep_handlers_delegate():
+    goal_agent = MagicMock(enabled=True)
+    goal_agent.handle_command.return_value = {"chat": "ok", "speech": "ok"}
+    fugu = MagicMock()
+    fugu.start_threadsafe.return_value = {"chat": "läuft", "speech": "läuft"}
+    orch = Orchestrator(MagicMock(), MagicMock(), MagicMock(), goal_agent=goal_agent, fugu_coordinator=fugu)
+    assert orch.handle_goal("Neues Ziel: Marathon laufen")["chat"] == "ok"
+    goal_agent.handle_command.assert_called_once_with({"action": "create", "topic": "Marathon laufen", "milestone": ""})
+    orch.handle_deep("Denk gründlich nach: Soll ich umziehen?")
+    fugu.start_threadsafe.assert_called_once_with({"mode": "ensemble", "question": "Soll ich umziehen?"})
+    goal_agent.handle_command.side_effect = RuntimeError("x")
+    assert "schiefgegangen" in orch.handle_goal("Welche Ziele habe ich?")["chat"]
+
+
+@pytest.mark.parametrize("text, intent", [
+    ("Merk dir dass ich Tee mag", "remember"),
+    ("Öffne den Taschenrechner", "windows"),
+    ("Starte selbstentwicklung", "self_dev"),
+    ("Lerne alles über Rust in 30 Minuten", "learn"),
+    ("Zeig mir meine Ziele", "goal"),
+    ("Zeig mir das Wetter von morgen", "windows"),
+    ("Denk gründlich nach: soll ich kündigen?", "deep"),
+    ("Wie geht es dir?", "chat"),
+])
+def test_new_intents_do_not_collide_with_existing_ones(text, intent):
+    assert classify_intent(text) == intent

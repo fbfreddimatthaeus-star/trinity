@@ -62,7 +62,9 @@ import time
 
 from backend.services.cloud_llm_service import PROVIDERS as CLOUD_PROVIDERS
 from backend.services.cloud_llm_service import CloudProviderError
+from backend.services.colibri_service import ColibriError
 from backend.services.config import get as cfg_get
+from backend.services.decisions import RoutingDecision
 from backend.services.llm_service import LLMService, FALLBACK_TEXT
 from backend.services.local_llm_service import LocalLLMError, LocalLLMService
 
@@ -70,6 +72,7 @@ logger = logging.getLogger("trinity.model_router")
 
 CLAUDE_TARGET = "claude"
 OLLAMA_PROVIDER = "ollama"
+COLIBRI_PROVIDER = "colibri"
 ROUTING_MODES = ("local_first", "cloud_first", "hybrid")
 _CLAUDE_PROVIDER_NAMES = {"claude", "anthropic"}
 _OLLAMA_PROVIDER_NAMES = {"", "ollama", "local"}
@@ -117,7 +120,7 @@ def _without_apology(on_chunk):
 class ModelRouter:
     def __init__(
         self, settings: dict, llm_service: LLMService, local_llm_service: LocalLLMService, codebase_rag=None,
-        cloud_llm_service=None, learn_agent=None,
+        cloud_llm_service=None, learn_agent=None, colibri_service=None, fugu_router=None,
     ):
         self.llm = llm_service
         self.local = local_llm_service
@@ -126,6 +129,10 @@ class ModelRouter:
         # LearnAgent keine Skill-Erkennung. TrinityCore übergibt beide.
         self.cloud = cloud_llm_service
         self.learn_agent = learn_agent
+        # 2026-09-25 — ebenfalls optional: Colibri (provider "colibri" in
+        # llm_routing) und der gelernte Fugu-Router (siehe _learned_override).
+        self.colibri = colibri_service
+        self.fugu = fugu_router
         self.routing_mode = self._normalize_mode(cfg_get(settings, "routing_mode", "local_first"))
         # Phase 11 Feature 1 (Codebase-RAG, "Trinity kennt sich selbst") —
         # optional (Default None): TrinityCore übergibt eine echte
@@ -269,6 +276,8 @@ class ModelRouter:
             return ("" if model == CLAUDE_TARGET else model), CLAUDE_TARGET
         if provider in _OLLAMA_PROVIDER_NAMES:
             return (model or self.primary_model), OLLAMA_PROVIDER
+        if provider == COLIBRI_PROVIDER:
+            return model, COLIBRI_PROVIDER
         if provider in CLOUD_PROVIDERS:
             return model, provider
         logger.warning("llm_routing.%s: unbekannter provider '%s' — nutze das lokale Primärmodell", task_type, provider)
@@ -342,6 +351,7 @@ class ModelRouter:
                 self._note_local_failure(LocalLLMError("Zeitlimit des Aufrufs erreicht", kind="timeout"))
                 return None
             timeout = remaining if timeout is None else min(timeout, remaining)
+        self._count_attempt()
         try:
             # `timeout`/`on_chunk` nur mitschicken wenn wirklich gesetzt
             # (extended_timeout/Block A1 Streaming) — hält den Normalfall-
@@ -353,6 +363,9 @@ class ModelRouter:
                 kwargs["timeout"] = timeout
             if on_chunk is not None:
                 kwargs["on_chunk"] = on_chunk
+            response_format = getattr(self._tls, "response_format", None)
+            if response_format is not None:
+                kwargs["response_format"] = response_format  # Jev: JSON-Schema-Ausgabe (nur lokal)
             text = self.local.ask(model, system_prompt, messages, **kwargs)
             return {"text": text, "source": f"ollama-{model}"}
         except LocalLLMError as exc:
@@ -368,6 +381,7 @@ class ModelRouter:
         remaining = self._remaining()
         if remaining is not None and remaining < 5.0:
             return None  # Gesamtlimit fast erreicht — kein Claude-Aufruf mehr (dessen Timeout ist nicht steuerbar)
+        self._count_attempt()
         kwargs = {"task_type": task_type}
         if on_chunk is not None:
             kwargs["on_chunk"] = _without_apology(on_chunk)
@@ -418,6 +432,7 @@ class ModelRouter:
             if remaining < 2.0:
                 return None
             timeout_seconds = remaining
+        self._count_attempt()
         try:
             result = self.cloud.call_sync(
                 provider, model, messages, system_prompt=system_prompt, timeout=timeout_seconds, task_type=task_type,
@@ -439,6 +454,44 @@ class ModelRouter:
             except Exception as exc:  # noqa: BLE001
                 logger.debug("on_chunk-Callback fehlgeschlagen: %s", exc)
         return {"text": result["text"], "source": f"cloud-{provider}"}
+
+    def _try_colibri(self, model: str, system_prompt: str, messages: list[dict], task_type: str, on_chunk=None) -> dict | None:
+        """Colibri (2026-09-25, siehe colibri_service.py). Nur wenn der Dienst
+        aktiviert ist, den task_type erlaubt (colibri.allowed_task_types) und —
+        außer mit colibri.allow_interactive — KEIN vom Nutzer live gestellter
+        Turn läuft: bei ~1 Token/s (auf schwacher Hardware 0,05-0,1) würde der
+        Voice Loop sonst minutenlang hängen. Fehler -> None, lokal weiter."""
+        colibri = self.colibri
+        if colibri is None:
+            return None
+        # Freigabe über denselben Schlüssel, über den der llm_routing-Eintrag
+        # gefunden wurde ("chat"/unbekannt -> "default").
+        routing_key = task_type if task_type in self.routing else "default"
+        try:
+            if not colibri.allows(routing_key, interactive=_INTERACTIVE_TURN.get()):
+                return None
+        except Exception as exc:  # noqa: BLE001 — Regel 4
+            logger.debug("Colibri-Status nicht lesbar: %s", exc)
+            return None
+        remaining = self._remaining()
+        if remaining is not None and remaining < 10.0:
+            return None
+        self._count_attempt()
+        try:
+            result = colibri.chat(
+                messages, system_prompt=system_prompt, model=model or None, timeout=remaining,
+                on_chunk=on_chunk, task_type=task_type,
+            )
+        except ColibriError as exc:
+            logger.warning("Colibri fehlgeschlagen (%s): %s", exc.kind, exc)
+            failure = getattr(self._tls, "failure", None)
+            if failure is not None:
+                failure.setdefault("cloud", []).append(f"colibri:{exc.kind}")
+            return None
+        except Exception as exc:  # noqa: BLE001 — Regel 4
+            logger.warning("Colibri unerwartet fehlgeschlagen: %s", exc)
+            return None
+        return {"text": result["text"], "source": f"colibri-{result.get('model') or 'glm'}"}
 
     def _cloud_chain(
         self, plan, system_prompt, messages, task_type, on_chunk, timeout_seconds, state: dict,
@@ -499,6 +552,51 @@ class ModelRouter:
         return None
 
     # ------------------------------------------------------------------
+    # Jev: Routing-Entscheidung je Aufruf (2026-09-25)
+    # ------------------------------------------------------------------
+    def _count_attempt(self) -> None:
+        self._tls.attempts = getattr(self._tls, "attempts", 0) + 1
+
+    def last_decision(self) -> RoutingDecision | None:
+        """Die RoutingDecision des letzten ask()-Aufrufs IM AUFRUFENDEN THREAD
+        (gleiche Thread-lokale Logik wie last_failure()). TrinityCore legt sie
+        als `meta.routing` in logs/interactions.json ab — das ist das
+        Trainingsmaterial des Fugu-Routers."""
+        decision = getattr(self._tls, "decision", None)
+        return decision.model_copy() if decision is not None else None
+
+    def _learned_override(self, task_type: str, messages: list[dict], decision: RoutingDecision) -> str | None:
+        """Fugu (2026-09-25): fragt den gelernten Router — NUR bei Anfragen, die
+        der Nutzer selbst gestellt hat (interactive_turn), nie bei Hintergrund-
+        Aufrufen (Fakt-Extraktion, Kontext-Auswahl, Selbstentwicklung), deren
+        Prompts keine Nutzertexte sind. Im shadow-Modus wird die gelernte Wahl
+        nur in der RoutingDecision vermerkt; nur im active-Modus UND bei
+        ausreichender Sicherheit ersetzt sie das Ziel aus llm_routing."""
+        fugu = self.fugu
+        if fugu is None or not _INTERACTIVE_TURN.get() or getattr(self._tls, "response_format", None) is not None:
+            return None
+        text = self._last_user_message(messages)
+        if not text:
+            return None
+        try:
+            learned = fugu.decide(text, task_type, rule_model=decision.model)
+        except Exception as exc:  # noqa: BLE001 — Regel 4: dann eben regelbasiert
+            logger.debug("Fugu-Router ohne Entscheidung: %s", exc)
+            return None
+        if learned is None:
+            return None
+        decision.learned_choice = learned.model
+        decision.learned_confidence = round(learned.confidence, 4)
+        decision.alternatives = {k: round(v, 4) for k, v in learned.scores.items()}
+        if not learned.act or learned.model == decision.model:
+            return None
+        decision.method = "learned"
+        decision.reason = learned.reason
+        decision.model = learned.model
+        decision.provider = OLLAMA_PROVIDER
+        decision.confidence = learned.confidence
+        return learned.model
+
     def ask(
         self,
         system_prompt: str,
@@ -507,10 +605,16 @@ class ModelRouter:
         extended_timeout: bool = False,
         on_chunk=None,
         timeout_seconds: float | None = None,
+        response_format: dict | str | None = None,
     ) -> dict:
         """
-        Gibt {'text': str, 'source': 'ollama-<model>' | 'claude' | 'cloud-<provider>' | 'fallback'} zurück.
+        Gibt {'text': str, 'source': 'ollama-<model>' | 'claude' | 'cloud-<provider>' | 'colibri-<model>' | 'fallback'} zurück.
         Wirft NIE eine Exception (Regel 4) — jede Stufe fängt ihre eigenen Fehler.
+
+        `response_format` (2026-09-25, Jev-Prinzip): JSON-Schema für lokale
+        Modelle (Ollama `format`) — Cloud/Claude bekommen denselben Prompt
+        ohne Schema-Zwang, der Aufrufer validiert das Ergebnis ohnehin.
+        Jeder Aufruf hinterlässt eine RoutingDecision (siehe last_decision()).
 
         `extended_timeout=True` (nur self_optimize.py/code_gen_service.py,
         siehe self_dev_timeout oben): gibt lokalen Modellen mehr Zeit als der
@@ -529,10 +633,43 @@ class ModelRouter:
         MITTEN im Stream (selten, kein Crash, siehe dort). Cloud-Provider
         liefern ihre Antwort als ein einziges Fragment.
         """
+        started = time.monotonic()
+        self._tls.attempts = 0
+        self._tls.response_format = response_format
+        model, provider = self._routing_entry(task_type)
+        decision = RoutingDecision(
+            task_type=task_type,
+            model=CLAUDE_TARGET if provider == CLAUDE_TARGET and not model else (model or ""),
+            provider=provider,
+            reason=f"llm_routing.{task_type}" if task_type in self.routing else "llm_routing.default",
+        )
+        learned_target = self._learned_override(task_type, messages, decision)
+        self._tls.decision = decision
+        try:
+            result = self._ask_inner(
+                system_prompt, messages, task_type, extended_timeout, on_chunk, timeout_seconds, learned_target,
+            )
+        finally:
+            self._tls.response_format = None
+        decision.outcome_source = str(result.get("source", "")) if isinstance(result, dict) else ""
+        decision.latency_ms = int((time.monotonic() - started) * 1000)
+        decision.attempts = getattr(self._tls, "attempts", 0)
+        return result
+
+    def _ask_inner(
+        self,
+        system_prompt: str,
+        messages: list[dict],
+        task_type: str,
+        extended_timeout: bool,
+        on_chunk,
+        timeout_seconds: float | None,
+        learned_target: str | None = None,
+    ) -> dict:
         self._reset_failure()
         self._tls.deadline = (time.monotonic() + float(timeout_seconds)) if timeout_seconds is not None else None
         model, provider = self._routing_entry(task_type)
-        target = self._resolve_target(task_type)
+        target = learned_target or self._resolve_target(task_type)
         claude_model = (model or None) if provider == CLAUDE_TARGET else None
         if timeout_seconds is not None:
             local_timeout = float(timeout_seconds)
@@ -544,7 +681,14 @@ class ModelRouter:
 
         state = {"claude_tried": False}
         plan = self._cloud_plan(provider, model)
-        if plan and self._cloud_goes_first(provider):
+        if provider == COLIBRI_PROVIDER and not learned_target:
+            # Colibri (2026-09-25): nur wenn aktiviert UND für diesen task_type
+            # erlaubt — sonst/bei Fehler normal lokal weiter (Regel 4).
+            result = self._try_colibri(model, system_prompt, messages, task_type, on_chunk)
+            if result is not None:
+                return result
+
+        if plan and self._cloud_goes_first(provider) and not learned_target:
             result = self._cloud_chain(plan, system_prompt, messages, task_type, on_chunk, timeout_seconds, state)
             if result is not None:
                 return result
