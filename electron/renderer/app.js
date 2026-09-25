@@ -240,17 +240,46 @@
     bubble.appendChild(line);
   }
 
+  // 2026-09-25 (Fugu) — 👍/👎 unter Antworten, die eine turn_id tragen (Backend
+  // schickt sie nur mit ui.feedback_buttons). Das Feedback (WS `feedback`) ist die
+  // stärkste Lernquelle des gelernten Routers; ein zweiter Klick ändert die Wertung.
+  function renderFeedback(bubble, data) {
+    bubble.querySelectorAll(".msg-feedback").forEach((old) => old.remove());
+    if (typeof data.turn_id !== "string" || !/^[a-z0-9]{6,32}$/i.test(data.turn_id)) return;
+    const wrap = document.createElement("div");
+    wrap.className = "msg-feedback";
+    for (const [rating, label, title] of [["up", "👍", "Gute Antwort"], ["down", "👎", "Schlechte Antwort"]]) {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.textContent = label;
+      button.title = title;
+      button.setAttribute("aria-label", title);
+      button.setAttribute("aria-pressed", "false");
+      button.addEventListener("click", () => {
+        send({ type: "feedback", turn_id: data.turn_id, rating });
+        wrap.querySelectorAll("button").forEach((b) => b.setAttribute("aria-pressed", String(b === button)));
+        wrap.classList.add("rated");
+      });
+      wrap.appendChild(button);
+    }
+    bubble.appendChild(wrap);
+  }
+
   function handleMessage(data) {
     if (data.role === "trinity" && data.stream_id && activeStreams.has(data.stream_id)) {
       const el = activeStreams.get(data.stream_id);
       el.textContent = data.text; // autoritative Endfassung, ersetzt evtl. verlorene/doppelte Deltas
       renderAnswerMeta(el, data);
+      renderFeedback(el, data);
       activeStreams.delete(data.stream_id);
       transcript.scrollTop = transcript.scrollHeight;
       return;
     }
     const bubble = appendMessage(data.role, data.text);
-    if (data.role === "trinity") renderAnswerMeta(bubble, data);
+    if (data.role === "trinity") {
+      renderAnswerMeta(bubble, data);
+      renderFeedback(bubble, data);
+    }
   }
 
   function sendText() {

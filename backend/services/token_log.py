@@ -62,17 +62,28 @@ def log_usage(
         if source == "claude"
         else 0.0,
     }
+    # Pfad genau EINMAL lesen (siehe self_optimize._append, 2026-09-25): Lesen und
+    # Schreiben dürfen nie in verschiedenen Dateien landen.
+    path = TOKENS_PATH
     try:
         with _lock:
-            TOKENS_PATH.parent.mkdir(parents=True, exist_ok=True)
+            path.parent.mkdir(parents=True, exist_ok=True)
             data: list[dict[str, Any]] = []
-            if TOKENS_PATH.exists():
+            unreadable = False
+            if path.exists():
                 try:
-                    data = json.loads(TOKENS_PATH.read_text(encoding="utf-8"))
+                    data = json.loads(path.read_text(encoding="utf-8"))
                 except (json.JSONDecodeError, OSError):
-                    data = []
+                    unreadable = True
+            if unreadable or not isinstance(data, list):
+                # Unlesbar/kein Array: aufbewahren statt überschreiben.
+                try:
+                    path.replace(path.with_name(f"{path.name}.unreadable-{datetime.now().strftime('%Y%m%d-%H%M%S')}"))
+                except OSError:
+                    pass
+                data = []
             data.append(entry)
-            TOKENS_PATH.write_text(
+            path.write_text(
                 json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8"
             )
     except OSError as exc:

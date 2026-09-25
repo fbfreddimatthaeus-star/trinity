@@ -220,6 +220,27 @@ class TelegramService:
             logger.warning("Genehmigungs-Anfrage fehlgeschlagen: %s", exc)
             return None
 
+    def send_inline_buttons(self, text: str, buttons: list[tuple[str, str]]) -> str | None:
+        """Allgemeine Variante von send_approval_request() (2026-09-25, Goal
+        Engine: "goal:approve:<id>"/"goal:reject:<id>"). `buttons` = [(Beschriftung,
+        callback_data)]; callback_data ist bei Telegram auf 64 Bytes begrenzt.
+        Gibt die message_id zurück oder None (Regel 4 — kein Absturz)."""
+        if not self.configured:
+            logger.info("Telegram-Nachricht mit Buttons NICHT gesendet (kein Token konfiguriert)")
+            return None
+        if not self.chat_id and not self._try_auto_detect_chat_id():
+            logger.info("Telegram-Nachricht mit Buttons NICHT gesendet — chat_id unbekannt")
+            return None
+        row = [{"text": label, "callback_data": data[:64]} for label, data in buttons]
+        payload = {"chat_id": self.chat_id, "text": text[:4000], "reply_markup": {"inline_keyboard": [row]}}
+        try:
+            r = requests.post(self._url("sendMessage"), json=payload, timeout=10)
+            r.raise_for_status()
+            return str(r.json()["result"]["message_id"])
+        except (requests.RequestException, KeyError, ValueError) as exc:
+            logger.warning("Telegram-Nachricht mit Buttons fehlgeschlagen: %s", exc)
+            return None
+
     def clear_approval_buttons(self, message_id: str) -> bool:
         """Entfernt die Buttons nach einer Entscheidung (verhindert einen
         zweiten Klick auf eine bereits verarbeitete Anfrage)."""

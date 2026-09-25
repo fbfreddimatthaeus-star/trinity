@@ -20,6 +20,8 @@ from collections import deque
 from datetime import datetime, timezone
 from pathlib import Path
 
+from backend.agents.fugu_coordinator import FuguCoordinator
+from backend.agents.goal_agent import GoalAgent
 from backend.agents.learn_agent import LearnAgent
 from backend.agents.orchestrator import Orchestrator, classify_intent, classify_task_type
 from backend.agents.self_dev_orchestrator import SelfDevOrchestrator
@@ -33,9 +35,12 @@ from backend.services.code_gen_service import CodeGenService
 from backend.services.codebase_learner import CodebaseLearner
 from backend.services.codebase_rag import CodebaseRAG
 from backend.services import user_messages
+from backend.services.colibri_service import ColibriService
 from backend.services.config import get as cfg_get
 from backend.services.config import load_settings, settings_file_is_invalid, update_settings
 from backend.services.control_service import ControlService
+from backend.services.decisions import DecisionEngine, RoutingDecision
+from backend.services.fugu_router import FuguRouter
 from backend.services.game_mode_service import GameModeService
 from backend.services.git_workspace_service import GitWorkspaceService
 from backend.services.graph_state_service import GraphStateService
@@ -74,7 +79,7 @@ CALIBRATION_QUIET_WAIT_SECONDS = 20.0
 
 # Beta 3.2/3.3: diese Felder darf eine Trinity-`message` zusätzlich zum Text tragen (Beschriftung
 # unter der Antwort, siehe TrinityCore._answer_meta) — alles andere wird nie mitgesendet.
-ANSWER_META_KEYS = ("model_label", "tokens", "tokens_in")
+ANSWER_META_KEYS = ("model_label", "tokens", "tokens_in", "turn_id")
 
 # Beta (Sicherheit): WebSocket-Verbindungen aus einem Browser tragen einen
 # Origin-Header der besuchten Webseite. Erlaubt sind nur Clients OHNE Origin
@@ -106,6 +111,12 @@ PANEL_SETTINGS: dict[str, tuple] = {
     "trinity_connect.enabled": (bool, False, True),
     "ui.show_model_label": (bool, True, False),
     "ui.show_token_count": (bool, True, False),
+    # 2026-09-25 — Langzeit-Ziele Jev/Fugu/Goal Engine
+    "ui.feedback_buttons": (bool, True, False),
+    "jev.enabled": (bool, True, True),
+    "goal_engine.enabled": (bool, True, True),
+    "fugu.ensemble.enabled": (bool, True, True),
+    "fugu.background_eval.enabled": (bool, True, False),
 }
 
 # Aufgabe 1 — WS-Nachrichten der Panels in der linken Leiste -> Handler-Methode.
@@ -128,6 +139,20 @@ PANEL_WS_HANDLERS = {
     "skill_delete": "_ws_skill_delete",
     "learn_start": "_ws_learn_start",
     "learn_cancel": "_ws_learn_cancel",
+    # 2026-09-25 — Goal Engine (Ziele-Panel), Fugu/Colibri (Models-Panel), Feedback
+    "goals_get": "_ws_goals_get",
+    "goal_create": "_ws_goal_create",
+    "goal_milestone": "_ws_goal_milestone",
+    "goal_add_milestone": "_ws_goal_add_milestone",
+    "goal_task": "_ws_goal_task",
+    "goal_review": "_ws_goal_review",
+    "goal_decide": "_ws_goal_decide",
+    "goal_status": "_ws_goal_status",
+    "fugu_status": "_ws_fugu_status",
+    "fugu_train": "_ws_fugu_train",
+    "fugu_set_mode": "_ws_fugu_set_mode",
+    "colibri_test": "_ws_colibri_test",
+    "feedback": "_ws_feedback",
 }
 
 # Nur Fallback, falls der Obsidian-Vault (noch) nicht erreichbar ist (Regel 10)
@@ -209,9 +234,17 @@ class TrinityCore:
         # cloud_llm_service.py). Billig zu konstruieren (kein Netzwerk-Call);
         # ohne aktivierten Provider ändert sich am Routing nichts.
         self.cloud = CloudLLMService(settings, budget_guard=self.budget_guard)
+        # 2026-09-25 — Langzeit-Ziele: Colibri (GLM-5.2 per SSD-Streaming, standardmäßig
+        # aus) und der gelernte Fugu-Router (Standard "shadow": lernt mit, entscheidet
+        # nicht). Beide billig zu konstruieren, kein Netzwerk-Aufruf hier.
+        self.colibri = ColibriService(settings, memory_guard=self.local.memory_guard)
+        self.fugu_router = FuguRouter(settings, local_llm_service=self.local)
         self.router = ModelRouter(
             settings, self.llm, self.local, codebase_rag=self.codebase_rag, cloud_llm_service=self.cloud,
+            colibri_service=self.colibri, fugu_router=self.fugu_router,
         )
+        # Jev-Prinzip: typsichere interne Entscheidungen mit echten Wahrscheinlichkeiten.
+        self.decision_engine = DecisionEngine(settings, self.local, self.router, colibri_service=self.colibri)
         # local_llm_service für VRAM-Management (Phase 7.2.8) — TTSService
         # weicht auf CPU aus solange Ollama ein Modell geladen hat.
         self.tts = TTSService(settings, local_llm_service=self.local)
@@ -256,14 +289,29 @@ class TrinityCore:
             speak_fn=self.say_when_idle, broadcast_fn=self.broadcast,
         )
         self.router.learn_agent = self.learn_agent
+        # 2026-09-25 — Goal Engine (Ziele im Vault, Vorschläge zur Genehmigung) und
+        # Fugu-Koordinator (Thinker/Worker/Verifier, "frag das große Modell").
+        self.goal_agent = GoalAgent(
+            settings, self.router, self.memory, decision_engine=self.decision_engine,
+            telegram_service=self.telegram, learn_agent=self.learn_agent, web_search=self.learn_agent.web_search,
+            broadcast_fn=self.broadcast, speak_fn=self.say_when_idle,
+        )
+        self.fugu = FuguCoordinator(
+            settings, self.router, self.local, fugu_router=self.fugu_router, colibri_service=self.colibri,
+            memory_service=self.memory, broadcast_fn=self.broadcast, speak_fn=self.say_when_idle,
+            telegram_service=self.telegram,
+        )
         self.orchestrator = Orchestrator(
             self.router, self.memory, self.windows_agent, self.control_service,
             self.vision, self.image_gen, self.web_research_agent, learn_agent=self.learn_agent,
+            decision_engine=self.decision_engine, goal_agent=self.goal_agent, fugu_coordinator=self.fugu,
         )
         # 2026-09-23 — Trinity Connect (Aufgabe 3): Geräte/Apps auf Port 8766.
         # Hier nur konstruiert; Server-Start + Master-Token in main_async().
         self.connect = TrinityConnectService(settings, on_message=self.handle_connect_message, broadcast_fn=self.broadcast)
-        self.proactive_agent = ProactiveAgent(settings, self.budget_guard, memory_service=self.memory)
+        self.proactive_agent = ProactiveAgent(
+            settings, self.budget_guard, memory_service=self.memory, goal_agent=self.goal_agent,
+        )
 
         # Selbstentwicklung (Zieldatei Block 5) — self_dev.enabled=false
         # per Default, siehe settings.example.json. Services werden trotzdem
@@ -361,6 +409,9 @@ class TrinityCore:
         # (bestehende Instanzen ändern sich nicht), settings.example.json setzt beides auf true.
         self.show_model_label = bool(cfg_get(settings, "ui.show_model_label", False))
         self.show_token_count = bool(cfg_get(settings, "ui.show_token_count", False))
+        # 2026-09-25 (Fugu): 👍/👎 unter Trinitys Antworten — jede Antwort trägt dann
+        # eine turn_id, das Feedback wird zur stärksten Lernquelle des Routers.
+        self.feedback_buttons = bool(cfg_get(settings, "ui.feedback_buttons", False))
         self._answer_tls = threading.local()  # Beschriftung der Antwort, die DIESER Thread zuletzt erzeugte
 
         self.clients: set = set()
@@ -698,7 +749,21 @@ class TrinityCore:
         else:
             self._note_local_fallback(result)
 
-        self_optimize.log_interaction(text, result["text"], intent=task_type, source=result["source"])
+        # Jev/Fugu (2026-09-25): die RoutingDecision dieser Antwort (welches Modell,
+        # warum, was der gelernte Router gewollt hätte, Latenz) ist das Trainings-
+        # material des Fugu-Routers. turn_id verknüpft 👍/👎 mit genau dieser Antwort.
+        meta: dict = {}
+        last_decision = getattr(self.router, "last_decision", None)
+        decision = last_decision() if callable(last_decision) else None
+        if isinstance(decision, RoutingDecision):
+            meta["routing"] = decision.model_dump()
+        if self.feedback_buttons and result.get("source") != "fallback":
+            meta["turn_id"] = uuid.uuid4().hex[:12]
+            self._answer_tls.meta = {**(self._answer_tls.meta or {}), "turn_id": meta["turn_id"]}
+        if meta:
+            self_optimize.log_interaction(text, result["text"], intent=task_type, source=result["source"], meta=meta)
+        else:
+            self_optimize.log_interaction(text, result["text"], intent=task_type, source=result["source"])
         self.memory.log_message("user", text)
         if result.get("source") != "fallback":
             # Hat kein Modell geantwortet, ist `text` eine Fehlererklärung (Ollama aus, kein Key, ...) und keine
@@ -983,6 +1048,8 @@ class TrinityCore:
             "stage": self.orchestrator.handle_stage,
             "research": self.orchestrator.handle_research,
             "learn": self.orchestrator.handle_learn,
+            "goal": self.orchestrator.handle_goal,
+            "deep": self.orchestrator.handle_deep,
         }.get(intent)
         if handler is None:
             text_reply = "Das habe ich nicht verstanden."
@@ -1030,6 +1097,17 @@ class TrinityCore:
         """
         self.broadcast({"type": "message", "role": "user", "text": text})
         intent = classify_intent(text)
+        if intent != "chat":
+            # Jev (2026-09-25): bei LANGEN Nachrichten prüft die DecisionEngine mit
+            # echten Wahrscheinlichkeiten, ob der Stichwort-Treffer wirklich ein
+            # Auftrag ist ("… die Infrastruktur um die API Keys …" öffnete real den
+            # Builder). Kurze Befehle laufen ohne Umweg durch.
+            try:
+                checked = getattr(self.orchestrator.verify_intent(text, intent), "intent", intent)
+                if isinstance(checked, str) and checked:
+                    intent = checked
+            except Exception as exc:  # noqa: BLE001 — Regel 4: im Zweifel der Stichwort-Treffer
+                logger.debug("Intent-Prüfung fehlgeschlagen: %s", exc)
 
         if intent == "chat":
             # Zieldatei Block 2 (KERN): automatische Fakt-Extraktion, getrennt
@@ -1568,6 +1646,11 @@ class TrinityCore:
             "learn.enabled": (self.learn_agent, "enabled"),
             "ui.show_model_label": (self, "show_model_label"),
             "ui.show_token_count": (self, "show_token_count"),
+            "ui.feedback_buttons": (self, "feedback_buttons"),
+            "jev.enabled": (self.decision_engine, "enabled"),
+            "goal_engine.enabled": (self.goal_agent, "enabled"),
+            "fugu.ensemble.enabled": (self.fugu, "enabled"),
+            "fugu.background_eval.enabled": (self.fugu, "bg_enabled"),
         }
         target = targets.get(key)
         if target is not None:
@@ -1766,6 +1849,126 @@ class TrinityCore:
     async def _ws_learn_cancel(self, ws, data) -> None:
         ok = self.learn_agent.cancel_session()
         await self._reply(ws, {"type": "learn_cancelled", "ok": ok})
+
+    # --- Ziele / Goal Engine (2026-09-25) ---------------------------------
+    @staticmethod
+    def _str_field(data: dict, key: str, max_len: int = 200) -> str:
+        value = data.get(key)
+        return value.strip()[:max_len] if isinstance(value, str) else ""
+
+    async def _goal_result(self, ws, action: str, result: dict) -> None:
+        await self._reply(ws, {"type": "goal_result", "action": action, "ok": bool(result.get("ok")),
+                               "message": result.get("message", "")})
+        await self._ws_goals_get(ws, {})
+
+    async def _ws_goals_get(self, ws, data) -> None:
+        await self._reply(ws, {"type": "goals_info", **await self._in_executor(self.goal_agent.public_state)})
+
+    async def _ws_goal_create(self, ws, data) -> None:
+        goal_type = data.get("goal_type") if data.get("goal_type") in ("business", "personal", "technical") else None
+        result = await self._in_executor(self.goal_agent.create_goal, self._str_field(data, "text", 600), goal_type)
+        await self._goal_result(ws, "create", result)
+
+    async def _ws_goal_milestone(self, ws, data) -> None:
+        result = await self._in_executor(
+            self.goal_agent.set_milestone, self._str_field(data, "slug"), "", bool(data.get("done")),
+            self._str_field(data, "milestone_id", 40),
+        )
+        await self._goal_result(ws, "milestone", result)
+
+    async def _ws_goal_add_milestone(self, ws, data) -> None:
+        result = await self._in_executor(self.goal_agent.add_milestone, self._str_field(data, "slug"),
+                                         self._str_field(data, "title", 160))
+        await self._goal_result(ws, "add_milestone", result)
+
+    async def _ws_goal_task(self, ws, data) -> None:
+        result = await self._in_executor(self.goal_agent.set_task, self._str_field(data, "slug"),
+                                         self._str_field(data, "task_id", 40), bool(data.get("done")))
+        await self._goal_result(ws, "task", result)
+
+    async def _ws_goal_review(self, ws, data) -> None:
+        result = await self._in_executor(self.goal_agent.review_goal, self._str_field(data, "slug"),
+                                         bool(data.get("force")), True)
+        await self._goal_result(ws, "review", result)
+
+    async def _ws_goal_decide(self, ws, data) -> None:
+        result = await self._in_executor(self.goal_agent.decide, self._str_field(data, "proposal_id", 40) or None,
+                                         bool(data.get("approve")), "panel")
+        await self._goal_result(ws, "decide", result)
+
+    async def _ws_goal_status(self, ws, data) -> None:
+        status = data.get("status") if data.get("status") in ("active", "paused", "achieved", "cancelled") else ""
+        if not status:
+            await self._goal_result(ws, "status", {"ok": False, "message": "Unbekannter Status."})
+            return
+        result = await self._in_executor(self.goal_agent.set_status, self._str_field(data, "slug"), status)
+        await self._goal_result(ws, "status", result)
+
+    # --- Fugu / Colibri / Jev (Models-Panel, 2026-09-25) -------------------
+    def _fugu_info(self) -> dict:
+        return {
+            "router": self.fugu_router.stats(), "coordinator": self.fugu.public_state(),
+            "decisions": self.decision_engine.public_state(), "colibri": self.colibri.status(),
+        }
+
+    async def _ws_fugu_status(self, ws, data) -> None:
+        await self._reply(ws, {"type": "fugu_info", **await self._in_executor(self._fugu_info)})
+
+    async def _ws_fugu_train(self, ws, data) -> None:
+        await self._in_executor(self.fugu_router.train)
+        await self._ws_fugu_status(ws, data)
+
+    async def _ws_fugu_set_mode(self, ws, data) -> None:
+        mode = data.get("mode")
+        if mode not in ("off", "shadow", "active"):
+            await self._reply(ws, {"type": "fugu_mode_saved", "ok": False, "message": "Unbekannter Modus."})
+            return
+        self.fugu_router.set_mode(mode)
+        ok = await self._in_executor(update_settings, {"fugu": {"router_mode": mode}})
+        self_optimize.log_event("settings_changed", key="fugu.router_mode", value=mode, ok=ok, source="hud_panel")
+        await self._reply(ws, {"type": "fugu_mode_saved", "ok": bool(ok), "mode": mode})
+        await self._ws_fugu_status(ws, data)
+
+    async def _ws_colibri_test(self, ws, data) -> None:
+        result = await self._in_executor(self.colibri.test)
+        await self._reply(ws, {"type": "colibri_test_result", **result})
+
+    async def _ws_feedback(self, ws, data) -> None:
+        """👍/👎 unter einer Antwort — die stärkste Lernquelle des Fugu-Routers."""
+        turn_id, rating = data.get("turn_id"), data.get("rating")
+        valid = isinstance(turn_id, str) and 6 <= len(turn_id) <= 32 and turn_id.isalnum() and rating in ("up", "down")
+        if valid:
+            await self._in_executor(lambda: self_optimize.log_event("feedback", turn_id=turn_id, rating=rating, source="hud"))
+        await self._reply(ws, {"type": "feedback_saved", "turn_id": turn_id, "rating": rating, "ok": valid})
+
+    # --- Hintergrund-Hilfen (2026-09-25) ----------------------------------
+    def is_idle(self, min_idle_minutes: float = 0.0) -> bool:
+        """Darf Trinity jetzt im Hintergrund arbeiten (Ziel-Prüfung, Fugu-
+        Vergleich)? Nicht im Game Modus, nicht während eines Turns, einer
+        Lern-Session oder eines Fugu-Jobs — und erst, wenn die letzte echte
+        Interaktion `min_idle_minutes` her ist."""
+        if self._game_mode_active.is_set() or self.state not in ("idle", "listening"):
+            return False
+        session = getattr(self.learn_agent, "session", None)
+        if session is not None and session.to_public().get("active"):
+            return False
+        if getattr(self.fugu, "job", None) is not None:
+            return False
+        if min_idle_minutes > 0:
+            last = self_optimize.get_last_interaction_time()
+            if last is not None and (datetime.now(timezone.utc) - last).total_seconds() < min_idle_minutes * 60:
+                return False
+        return True
+
+    def _handle_telegram_update(self, update: dict) -> None:
+        """Telegram-Weiche: Ziel-Vorschläge (goal:…) an die Goal Engine, alles
+        andere wie bisher an den Selbstentwicklungs-Genehmigungsflow (sd:…)."""
+        try:
+            if self.goal_agent.handle_telegram_update(update):
+                return
+        except Exception as exc:  # noqa: BLE001 — Regel 4
+            logger.warning("Telegram-Update für die Goal Engine fehlgeschlagen: %s", exc)
+        self.self_dev.handle_telegram_update(update)
 
     async def _send_snapshot(self, ws) -> None:
         for message in list(self._active_notices.values()):
@@ -2313,6 +2516,40 @@ async def _rag_learning_loop(core: TrinityCore) -> None:
         await asyncio.sleep(3600)
 
 
+async def _goal_engine_loop(core: TrinityCore, interval_seconds: float = 300.0, first_delay: float = 90.0) -> None:
+    """Goal Engine (2026-09-25): alle 5 Minuten fällige Ziele prüfen — höchstens
+    eins pro Durchlauf und nur, wenn Trinity gerade nichts tut (is_idle). Der
+    Schalter goal_engine.enabled wird jede Runde neu gelesen (live umschaltbar).
+    Regel 4: ein Fehler überspringt nur diesen Durchlauf."""
+    loop = asyncio.get_running_loop()
+    await asyncio.sleep(first_delay)
+    while True:
+        try:
+            if core.goal_agent.enabled:
+                await loop.run_in_executor(None, core.goal_agent.run_due_reviews, lambda: core.is_idle(2))
+        except Exception as exc:  # noqa: BLE001
+            logger.debug("Ziel-Prüfung übersprungen: %s", exc)
+        await asyncio.sleep(interval_seconds)
+
+
+async def _fugu_loop(core: TrinityCore, interval_seconds: float = 300.0, first_delay: float = 20.0) -> None:
+    """Fugu (2026-09-25): Router neu trainieren, wenn fällig (Standard stündlich,
+    Millisekunden-Aufwand), optionaler Hintergrund-Vergleich im Leerlauf
+    (fugu.background_eval, Standard aus) und ein selbst gestarteter Colibri-
+    Server wird nach Leerlauf beendet (RAM frei)."""
+    loop = asyncio.get_running_loop()
+    await asyncio.sleep(first_delay)
+    while True:
+        try:
+            if core.fugu_router.enabled and core.fugu_router.due():
+                await loop.run_in_executor(None, core.fugu_router.train)
+            await loop.run_in_executor(None, core.fugu.maybe_background_eval, core.is_idle)
+            await loop.run_in_executor(None, core.colibri.maybe_stop_idle)
+        except Exception as exc:  # noqa: BLE001
+            logger.debug("Fugu-Hintergrundlauf übersprungen: %s", exc)
+        await asyncio.sleep(interval_seconds)
+
+
 async def _ws_handler(core: TrinityCore, websocket) -> None:
     await core.register(websocket)
     try:
@@ -2356,6 +2593,8 @@ async def main_async() -> None:
     asyncio.create_task(_self_dev_expiry_loop(core))
     asyncio.create_task(_rag_startup(core))
     asyncio.create_task(_rag_learning_loop(core))
+    asyncio.create_task(_goal_engine_loop(core))
+    asyncio.create_task(_fugu_loop(core))
 
     # Telegram-Polling startet immer beim Backend-Start, unabhängig von
     # self_dev.enabled (Nutzer-Anweisung 2026-09-07): start_polling() ist
@@ -2365,7 +2604,7 @@ async def main_async() -> None:
     # (handle_telegram_update ignoriert alles außer 'sd:approve/reject:*'-
     # Callbacks still) — mit self_dev.enabled=false laufen echte
     # Nachrichten also einfach leer durch, ohne Seiteneffekt.
-    core.telegram.start_polling(core.self_dev.handle_telegram_update)
+    core.telegram.start_polling(core._handle_telegram_update)
 
     # Kein Nightly-Selbstentwicklungs-Job mehr (Nutzer-Anweisung 2026-09-08):
     # Selbstentwicklung/Self-Optimize läuft weiterhin ausschließlich auf

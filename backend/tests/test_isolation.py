@@ -8,7 +8,9 @@ from backend import run_supervised
 from backend.services import (
     budget_guard,
     builder_service,
+    colibri_service,
     config,
+    fugu_router,
     self_optimize,
     self_test_service,
     telegram_service,
@@ -30,6 +32,8 @@ REDIRECTED = (
     (self_test_service, "SELF_TESTS_LOG_PATH"),
     (builder_service, "GRAPH_STATE_PATH"),
     (trinity_connect, "DEVICES_PATH"),
+    (fugu_router, "STATE_PATH"),
+    (colibri_service, "LOG_PATH"),
 )
 
 
