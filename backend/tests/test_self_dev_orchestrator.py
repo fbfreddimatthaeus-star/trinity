@@ -409,3 +409,29 @@ def test_a_failed_codegen_keeps_both_reasons_for_diagnosis():
     assert entry["status"] == "codegen_failed"
     assert "1. Den Import backend.services.water_level gibt es nicht" in entry["error"]
     assert "2. Der Code enthält Platzhalter" in entry["error"]
+
+
+def test_local_models_are_unloaded_before_the_worktree_test_suite():
+    """2026-09-27 (echt gemessen): mit geladenem 14B-Modell blieben nur 1–2 GB für ~1.600 Tests."""
+    make_suggestion()
+    orch, _, _, self_test, _, _, _ = make_orchestrator()
+    order = []
+    orch.router.local.unload_all.side_effect = lambda: order.append("entladen") or ["qwen2.5-coder:14b"]
+    self_test.run_all.side_effect = lambda *a: order.append("tests") or {"overall_pass": True, "backend_pytest": {}}
+    orch._run_pipeline("sd-test-1")
+    assert order == ["entladen", "tests"]
+
+
+def test_unloading_before_tests_can_be_switched_off_and_never_breaks_the_pipeline():
+    make_suggestion()
+    orch, _, _, _, _, _, _ = make_orchestrator()
+    orch.unload_models_before_tests = False
+    orch._run_pipeline("sd-test-1")
+    orch.router.local.unload_all.assert_not_called()
+
+    make_suggestion(id="sd-test-2")
+    orch, _, _, _, _, _, _ = make_orchestrator()
+    orch.router.local.unload_all.side_effect = RuntimeError("Ollama weg")
+    orch._run_pipeline("sd-test-2")
+    orch.router.local.unload_all.assert_called_once()
+    assert self_optimize.get_suggestion_by_id("sd-test-2")["status"] == "awaiting_approval"

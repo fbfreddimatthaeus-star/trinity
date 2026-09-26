@@ -79,6 +79,7 @@ class SelfDevOrchestrator:
         )
         self.approval_timeout_hours = cfg_get(settings, "self_dev.approval_timeout_hours", 24)
         self.codegen_errors: list[str] = []   # Gründe des letzten gescheiterten Codegen-Laufs
+        self.unload_models_before_tests = cfg_get(settings, "self_dev.unload_models_before_tests", True)
 
         self.router = model_router
         self.telegram = telegram_service
@@ -155,6 +156,7 @@ class SelfDevOrchestrator:
             return
 
         self_optimize.update_suggestion(suggestion_id, status="testing")
+        self._free_model_memory()
         test_entry = self.self_test.run_all(suggestion_id, worktree_path)
         self_optimize.update_suggestion(suggestion_id, test=test_entry)
         if not test_entry.get("overall_pass"):
@@ -212,6 +214,23 @@ class SelfDevOrchestrator:
             logger.info("Patch-Anwendung auch nach Reparatur-Retry fehlgeschlagen: %s", detail2)
             return None
         return retry["patch_text"]
+
+    def _free_model_memory(self) -> None:
+        """2026-09-27 (echt gemessen): mit geladenem 14B-Modell bleiben auf der Referenz-
+        Hardware nur 1–2 GB Arbeitsspeicher für die ~1.600 Tests im Worktree. Der Codegen ist
+        hier fertig — die lokalen Modelle werden entladen, der nächste Chat lädt sie in ein paar
+        Sekunden neu. Abschaltbar (self_dev.unload_models_before_tests), nie ein Absturz."""
+        if not self.unload_models_before_tests:
+            return
+        unload = getattr(getattr(self.router, "local", None), "unload_all", None)
+        if not callable(unload):
+            return
+        try:
+            names = unload()
+            if isinstance(names, list) and names:
+                logger.info("Vor der Testsuite entladen: %s", ", ".join(map(str, names)))
+        except Exception as exc:  # noqa: BLE001 — Regel 4: dann eben mit geladenem Modell
+            logger.debug("Modelle vor der Testsuite nicht entladen: %s", exc)
 
     def _fail(self, suggestion_id: str, status: str, error: str) -> None:
         self.git_workspace.discard_worktree(suggestion_id)
