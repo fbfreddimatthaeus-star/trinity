@@ -1822,3 +1822,11 @@ Nutzer-Meldung: Test-Knopf im Models-Panel → „Google Gemini hat die Anfrage 
 - **Einstellungen:** in der echten `config/settings.json` nur `api_providers.gemini.default_model` auf `gemini-3.8-flash` gesetzt (über `config.update_settings`, alles andere nachweislich gleich); `settings.example.json` ebenso.
 - **Live:** derselbe Weg wie der Test-Knopf (`CloudLLMService.test`) mit dem echten Key → „Antwort in 2078 ms von gemini-3.8-flash: OK“. Beim Ausmessen hat das Gratis-Kontingent des Keys zwischendurch HTTP 429 gemeldet (zu viele Proben in kurzer Zeit) — nach ein paar Minuten wieder frei.
 - **Tests:** Backend 1536/1536 (+5 in `test_cloud_llm_service.py`). Andere Provider-Standardmodelle (OpenAI `gpt-4o`, Groq, Mistral, Perplexity, Cohere, Together) konnten ohne Keys nicht geprüft werden — die neue Meldung nennt künftig auch dort einen Ersatz, falls der Anbieter einen vorschlägt.
+
+## 2026-09-26 (Nacht) — Plan „was Claude noch umsetzen kann“: A2 + D1
+
+Nutzer-Auftrag: „plane was du noch umsetzen kannst“ → Plan mit Block A (Tests statt Nutzer), B (Code-Verbesserungen), C (Selbstentwicklung), D (mit Okay: D1 Telegram-Alarm echt, D2 Fugu-Vergleiche an, D3 Gemini fürs Lernen) — alles freigegeben. Reihenfolge: A2+D1, A1, A3, A4, B-c, B-a+B-b, B-e, B-d, D2, D3, C1, C2.
+
+- **A2 Crash-Loop-Auto-Revert — erstmals als geplanter Test, bestanden.** Wegwerf-Kopie (`git clone` des committeten Stands nach `%TEMP%`), dort ein absichtlich abstürzender `backend.main` als „Deploy“-Commit samt `.selfdev/last_deploy.json`, Supervisor auf Port 18765: 3 Abstürze in 4 s → `git revert` → Deploy-Markierung gelöscht → Backend lauscht wieder (8 s gesamt). Damit ist der seit Phase 5 offene Punkt „nur unit-getestet“ erledigt.
+- **D1 Supervisor-Telegram-Alarm — echt, bestanden.** Absturz ohne Deploy-Bezug, `max_restarts=1`, echter Bot-Token: nach 2 Abstürzen gibt der Supervisor auf, Telegram nimmt den Alarm an („Telegram-Alert gesendet.“). Dafür protokolliert `_send_telegram_alert()` jetzt auch den Erfolg (vorher nur Fehlschläge).
+- Wiederholbar als `tools/beta_scenarios/crash_loop_check.py` (`revert`, `alarm --telegram` — ohne das Flag verweigert es, bevor es etwas anfasst). Echte Daten unverändert, Kopie gelöscht.

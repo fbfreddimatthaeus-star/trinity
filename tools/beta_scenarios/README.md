@@ -10,6 +10,7 @@ Werkzeuge, um Trinity echt zu testen (echte Modelle, echte Oberfläche), ohne di
 | `virtual_mic/sounddevice.py` | virtuelles Mikrofon mit einstellbarem Pegel (oder „kein Mikrofon“) |
 | `fresh_copy.py` | Frisch-Installation wie beim Tester: `git clone` des committeten Stands + echtes `install.bat`, danach aufräumen |
 | `scan_files.py` | vor dem Commit: Steuerzeichen, gemischte Zeilenenden, kaputte `.bat` |
+| `crash_loop_check.py` | Supervisor echt: kaputter „Deploy“ → automatischer `git revert`; mit `alarm --telegram` eine echte Telegram-Nachricht bei Crash-Schleife (Wegwerf-Kopie) |
 
 ## Typischer Ablauf (Oberfläche live prüfen)
 

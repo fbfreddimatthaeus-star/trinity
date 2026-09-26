@@ -158,7 +158,15 @@ def test_fresh_copy_knows_a_template_only_vault(tmp_path, monkeypatch):
 
 def test_every_tool_documents_itself_in_the_readme():
     readme = (TOOLS / "README.md").read_text(encoding="utf-8")
-    for tool in ("snapshot.py", "sandbox.py", "cdp_check.py", "virtual_mic/sounddevice.py", "fresh_copy.py", "scan_files.py"):
+    for tool in ("snapshot.py", "sandbox.py", "cdp_check.py", "virtual_mic/sounddevice.py", "fresh_copy.py", "scan_files.py",
+                 "crash_loop_check.py"):
         assert (TOOLS / tool).is_file(), tool
         assert f"`{tool}`" in readme, tool
     assert os.path.isdir(TOOLS / "virtual_mic")
+
+
+def test_crash_loop_alarm_never_sends_telegram_without_the_explicit_flag():
+    """Der Alarm-Teil schickt eine ECHTE Nachricht — ohne --telegram bricht er ab, bevor er etwas anfasst."""
+    check = load("crash_loop_check")
+    with pytest.raises(SystemExit, match="--telegram"):
+        check.alarm(send_telegram=False)
