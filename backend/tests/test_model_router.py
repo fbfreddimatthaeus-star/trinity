@@ -651,6 +651,15 @@ def test_non_code_task_never_calls_codebase_rag():
     assert local.ask.call_args.args[1] == "system"
 
 
+def test_a_structured_command_parse_never_waits_for_codebase_context():
+    """A4 (2026-09-26): „Schließe X“ läuft als task_type code mit JSON-Schema — ohne RAG-Kontext."""
+    router, local, llm, fake_rag = make_router_with_rag(['{"action": "close_app"}'], rag_context="sollte nie genutzt werden")
+    router.ask("system", [{"role": "user", "content": "Schließe Speichertest"}], task_type="code",
+               response_format={"type": "object"})
+    fake_rag.get_context_for_prompt.assert_not_called()
+    assert local.ask.call_args.args[1] == "system"
+
+
 def test_without_codebase_rag_configured_code_task_behaves_as_before():
     router, local, llm = make_router(["def f(): pass"])  # kein codebase_rag übergeben (Default None)
     router.ask("system", [{"role": "user", "content": "code"}], task_type="code")

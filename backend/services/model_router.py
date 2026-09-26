@@ -730,7 +730,11 @@ class ModelRouter:
         else:
             local_timeout = self.self_dev_timeout if extended_timeout else None
 
-        if self.codebase_rag is not None and (task_type == "code" or self._asks_about_itself(messages)):
+        # A4 (2026-09-26, echt gefunden): Befehls-Erkennung mit JSON-Schema (Windows/Stage laufen als
+        # task_type "code") braucht keinen Code-Kontext — mit ihm wartete „Schließe X“ nach dem Start
+        # bis zu einer Minute auf den RAG-Index und wählte danach die falsche Aktion.
+        structured = getattr(self._tls, "response_format", None) is not None
+        if self.codebase_rag is not None and not structured and (task_type == "code" or self._asks_about_itself(messages)):
             system_prompt = self._augment_with_rag_context(system_prompt, messages)
 
         state = {"claude_tried": False}

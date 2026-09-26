@@ -663,10 +663,13 @@ class Orchestrator:
             "meint den gerade genutzten Browser). Passt der Befehl zu keiner Aktion, gib "
             "{\"action\": \"unknown\"} zurück."
         )
+        # A4 (2026-09-26, echt gemessen): task_type "default" wie DecisionEngine.structured, nicht
+        # "code" — qwen2.5-coder (nur bei freiem VRAM gewählt) lieferte für „Schließe Speichertest“
+        # 2/25 "unknown", qwen2.5:14b 25/25 richtig — und ein Befehl verdrängt so nie das geladene Hauptmodell.
         # Jev (2026-09-25): WindowsCommand statt rohem dict, lokal mit JSON-
         # Schema-Ausgabe — das Modell kann dann nur noch gültige Aktionen liefern.
         result = self.router.ask(
-            parse_prompt, [{"role": "user", "content": text}], task_type="code",
+            parse_prompt, [{"role": "user", "content": text}], task_type="default",
             response_format=WindowsCommand.llm_json_schema(),
         )
         raw = result["text"].strip()
@@ -676,6 +679,7 @@ class Orchestrator:
             return "Den Befehl habe ich nicht verstanden."
 
         if command.action not in WINDOWS_ACTIONS:
+            logger.info("Windows-Befehl ohne passende Aktion (Quelle %s): %r -> %r", result.get("source"), text, raw)
             return "Diesen Windows-Befehl kann ich noch nicht ausführen."
 
         return self._execute_windows_action(command.action, dict(command.args))
@@ -796,7 +800,7 @@ class Orchestrator:
         Kein Absturz bei irgendeinem Fehlschlag (Regel 4/10) — klare Ansage
         statt stillem Nichtstun oder Exception."""
         result = self.router.ask(
-            self._STAGE_PARSE_PROMPT, [{"role": "user", "content": text}], task_type="code",
+            self._STAGE_PARSE_PROMPT, [{"role": "user", "content": text}], task_type="default",
             response_format=StageCommand.llm_json_schema(),
         )
         raw = result["text"].strip()

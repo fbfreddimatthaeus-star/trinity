@@ -78,6 +78,30 @@ def test_missing_codebase_path_returns_not_indexed(tmp_path):
     assert rag.index_codebase() == {"indexed": False, "chunks": 0, "files": 0}
 
 
+def test_indexing_releases_the_lock_between_files_so_searches_do_not_wait_a_minute(tmp_path, monkeypatch):
+    """A4 (2026-09-26, echt gefunden): der Start-Lauf hielt die Sperre ~60 s am Stück."""
+    (tmp_path / "code").mkdir()
+    rag = CodebaseRAG(make_settings(tmp_path))
+    events = []
+
+    class RecordingLock:
+        def __enter__(self):
+            events.append("sperre")
+            return self
+
+        def __exit__(self, *exc):
+            events.append("frei")
+            return False
+
+    rag._lock = RecordingLock()
+    monkeypatch.setattr(rag, "_ensure_deps", lambda: True)
+    monkeypatch.setattr(rag, "_discover_files", lambda root: [root / "a.py", root / "b.py"])
+    monkeypatch.setattr(rag, "_index_single_file", lambda file_path, root: events.append(file_path.name) or 1)
+    monkeypatch.setattr(rag, "_safe_count", lambda: 2)
+    assert rag.index_codebase() == {"indexed": True, "chunks": 2, "files": 2}
+    assert events == ["sperre", "frei", "sperre", "a.py", "frei", "sperre", "b.py", "frei", "sperre", "frei"]
+
+
 # ----------------------------------------------------------------------
 # Pfad-Auflösung (Regel 5/8: settings.json-gesteuert, Index außerhalb Git)
 # ----------------------------------------------------------------------

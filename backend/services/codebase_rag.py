@@ -305,8 +305,13 @@ class CodebaseRAG:
             if not self._ensure_deps():
                 return {"indexed": False, "chunks": 0, "files": 0}
             files = self._discover_files(root)
-            for file_path in files:
+        # A4 (2026-09-26, echt gefunden): die Sperre je Datei statt über den ganzen Lauf — beim Start
+        # dauert der Lauf ~60 s, und so lange warteten Code-Fragen auf die Suche. Löschen + Neu-
+        # einfügen einer Datei bleibt zusammen unter der Sperre (nie halb indexiert sichtbar).
+        for file_path in files:
+            with self._lock:
                 self._index_single_file(file_path, root)
+        with self._lock:
             self.stats = {"chunks": self._safe_count(), "files": len(files)}
         logger.info("RAG: Codebase indexiert - %s Chunks aus %s Dateien", self.stats["chunks"], self.stats["files"])
         return {"indexed": True, **self.stats}

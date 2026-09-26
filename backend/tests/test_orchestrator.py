@@ -404,6 +404,7 @@ def test_handle_stage_url_returns_show_action():
         "action": "show", "kind": "url", "src": "https://wikipedia.org", "title": "Wikipedia",
     }
     assert "Bildschirm" in reply["chat"]
+    assert router.ask.call_args.kwargs["task_type"] == "default"   # A4: Befehls-Erkennung nicht übers Code-Modell
 
 
 def test_handle_stage_clear_action():
@@ -582,6 +583,15 @@ def test_close_app_is_reported_with_the_real_outcome():
         control.close_app.return_value = outcome
         assert orch.handle_windows("Schließe Chrome") == expected
         control.close_app.assert_called_once_with("Chrome")
+
+
+def test_command_parsing_uses_the_general_model_not_the_code_model():
+    """A4 (2026-09-26): qwen2.5-coder erkannte „Schließe Speichertest“ 2/25 nicht, qwen2.5:14b 25/25."""
+    orch, control = make_windows_orchestrator('{"action": "close_app", "args": {"name": "Chrome"}}')
+    control.close_app.return_value = "closed"
+    orch.handle_windows("Schließe Chrome")
+    assert orch.router.ask.call_args.kwargs["task_type"] == "default"
+    assert orch.router.ask.call_args.kwargs["response_format"] is not None
 
 
 def test_close_app_without_a_control_service_admits_it_cannot():
