@@ -5,7 +5,9 @@ rem
 rem  Prueft Python, Node.js und Ollama, richtet die Python-Umgebung (venv) und
 rem  die Oberflaeche ein und legt config\settings.json an.
 rem
-rem  Aufruf:   install.bat            komplette Installation
+rem  Aufruf:   install.bat            Installation, fragt nach den optionalen Paketen
+rem            install.bat /full      mit optionalen Paketen (XTTS, Bilder, Code-Wissen), ohne Frage
+rem            install.bat /core      nur der Kern, ohne Frage
 rem            install.bat /check     nur Voraussetzungen pruefen, nichts installieren
 rem
 rem  Diese Datei muss CRLF-Zeilenenden behalten (siehe .gitattributes) - mit
@@ -19,6 +21,12 @@ title Trinity - Installation
 set "CHECK_ONLY=0"
 if /i "%~1"=="/check" set "CHECK_ONLY=1"
 if /i "%~1"=="--check" set "CHECK_ONLY=1"
+rem Optionale Pakete (STATUS.md B5, 2026-09-26): ask = nachfragen, yes/no = ohne Frage.
+set "OPTIONAL=ask"
+if /i "%~1"=="/full" set "OPTIONAL=yes"
+if /i "%~1"=="--full" set "OPTIONAL=yes"
+if /i "%~1"=="/core" set "OPTIONAL=no"
+if /i "%~1"=="--core" set "OPTIONAL=no"
 
 echo.
 echo  ==========================================
@@ -142,7 +150,7 @@ if not exist "venv\Scripts\python.exe" (
     echo  - Python-Umgebung ^(venv^) ist schon vorhanden.
 )
 
-echo  - Installiere Python-Pakete (das kann einige Minuten dauern, Download ca. 1-2 GB) ...
+echo  - Installiere Python-Pakete (Kern, das kann einige Minuten dauern) ...
 "venv\Scripts\python.exe" -m pip install --upgrade pip >nul 2>nul
 "venv\Scripts\python.exe" -m pip install -r backend\requirements.txt
 if errorlevel 1 (
@@ -153,6 +161,31 @@ if errorlevel 1 (
     echo.
     pause
     exit /b 1
+)
+
+rem Optionale Pakete: alles rund um PyTorch (ca. 2 GB) - Stimm-Klonen/XTTS, Bild-
+rem Generierung, Code-Wissen (RAG), Video-Analyse. Ohne sie laeuft Trinity vollstaendig,
+rem jede dieser Funktionen faellt sauber zurueck. Ohne Tastatur (z.B. unbeaufsichtigt)
+rem gilt nach 30 Sekunden die Vorgabe N.
+if "%OPTIONAL%"=="ask" (
+    echo.
+    echo  Optionale Pakete ^(ca. 2 GB, 5-10 Minuten^):
+    echo    natuerlichere Stimme und Stimm-Klonen ^(XTTS^), Bild-Generierung,
+    echo    "Trinity kennt ihren eigenen Code", Video-Analyse.
+    echo    Ohne sie laeuft Trinity vollstaendig - nur diese Funktionen fehlen dann.
+    echo    Nachholen geht jederzeit mit:  install.bat /full
+    choice /C JN /T 30 /D N /M "  Jetzt mitinstallieren"
+    if errorlevel 2 (set "OPTIONAL=no") else (set "OPTIONAL=yes")
+)
+if "%OPTIONAL%"=="yes" (
+    echo  - Installiere optionale Pakete ^(ca. 2 GB^) ...
+    "venv\Scripts\python.exe" -m pip install -r backend\requirements-optional.txt
+    if errorlevel 1 (
+        echo    [HINWEIS] Die optionalen Pakete konnten nicht vollstaendig installiert werden -
+        echo    Trinity laeuft trotzdem. Spaeter erneut versuchen mit:  install.bat /full
+    )
+) else (
+    echo  - Optionale Pakete uebersprungen ^(nachholen mit install.bat /full^).
 )
 
 rem Optional: gesprochenes Wake-Word "Hey Jarvis". Schlaegt die Installation fehl,

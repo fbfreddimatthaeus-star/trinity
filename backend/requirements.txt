@@ -1,4 +1,10 @@
-# Trinity Backend — Python 3.11 (venv)
+# Trinity Backend — Kern (Python 3.11-3.13, venv)
+#
+# 2026-09-26 (STATUS.md B5): nur noch der Kern. Alles, was PyTorch braucht
+# (Stimm-Klonen/XTTS, Bild-Generierung, "Trinity kennt ihren eigenen Code",
+# Video-Analyse), steht in requirements-optional.txt — install.bat fragt
+# danach (install.bat /full installiert es ohne Frage). Jede dieser Funktionen
+# fällt ohne ihre Pakete sauber zurück (pyttsx3-Stimme, kein Code-Wissen, ...).
 
 # Core
 websockets>=12.0
@@ -8,42 +14,14 @@ requests>=2.31.0
 # Lokale LLMs — bewusst kein "ollama"-Paket: LocalLLMService spricht Ollamas
 # HTTP-API (/api/chat) direkt über requests an, kein zusätzlicher Client nötig.
 
-# TTS
-# HINWEIS: "TTS" (Original-Paket, pypi) hat kein Windows-Wheel und braucht
-# MSVC Build Tools zum Kompilieren (monotonic_align-C-Extension) - hier
-# bewusst durch den aktiv gepflegten Fork "coqui-tts" ersetzt (gleicher
-# Import-Pfad `from TTS.api import TTS`, reines Wheel, kein Compiler nötig).
-coqui-tts>=0.27.0
-# coqui-tts fordert nur "transformers>=4.57" ohne Obergrenze - pip zieht
-# sich sonst transformers 5.x, das eine XTTS-interne Funktion
-# (isin_mps_friendly) entfernt hat und den Modell-Load zum Absturz bringt
-# (real reproduziert). Bis coqui-tts das selbst nachzieht: auf der 4.x-Reihe
-# bleiben.
-transformers>=4.57,<5.0
+# TTS — Standardstimme (Windows-Sprachausgabe). XTTS v2 ist optional.
 pyttsx3>=2.90
-# Stimm-Klonen (tts.speaker_wav/reference.wav, Block C2): torchcodec lädt
-# das Referenz-WAV über ein natives libtorchcodec-Backend, das zur Laufzeit
-# FFmpeg als SHARED-Library-Build braucht (nicht pip-installierbar, kein
-# Python-Paket) — real reproduziert: mit keinem FFmpeg auf PATH oder nur dem
-# üblichen statischen "full_build" (nur eine ffmpeg.exe, keine avcodec-*.dll
-# etc.) schlägt das Laden mit "Could not load libtorchcodec" fehl, TTSService
-# fällt dann sauber auf pyttsx3 zurück (Regel 4) statt zu crashen — Stimm-
-# Klonen bleibt aber wirkungslos. Abhilfe: `winget install Gyan.FFmpeg.Shared`
-# (NICHT das gewöhnliche "Gyan.FFmpeg" — das ist der statische Build ohne
-# DLLs), danach ein NEUES Terminal öffnen (PATH-Änderung wirkt erst dort).
-# Ohne eigene reference.wav (Standardfall) betrifft das niemanden — die
-# eingebaute Stimme "Ana Florence" braucht kein torchcodec/FFmpeg.
-torch
-torchaudio
-torchcodec
 
-# STT
+# STT — faster-whisper bringt seinen eigenen Silero-VAD (ONNX, vad_filter=True)
+# mit, dafür ist kein PyTorch nötig.
 faster-whisper>=1.0.0
 sounddevice>=0.4.6
 numpy>=1.26.0
-
-# Silero VAD lädt via torch.hub, kein separates Paket nötig — torch wird
-# von TTS/faster-whisper ohnehin mitgezogen.
 
 # Gedächtnis / Vault
 # (Obsidian Vault = reiner Dateizugriff, kein Paket nötig)
@@ -68,68 +46,33 @@ pygetwindow>=0.0.9
 pyperclip>=1.8.2
 playwright>=1.40.0
 
-# Bild-/Screenshot-Analyse (Block C1, vision_service.py) — bisher nur
-# transitiv über TTS/torch mitgezogen, jetzt ein direkter Import
-# (PIL.ImageGrab) und deshalb explizit gelistet (Regel 5: keine versteckten
+# Bild-/Screenshot-Analyse (Block C1, vision_service.py) — ein direkter Import
+# (PIL.ImageGrab), deshalb explizit gelistet (Regel 5: keine versteckten
 # Abhängigkeiten). Bewusst kein zusätzliches "pyautogui" nur fürs
 # Screenshotten — Pillow + das bereits vorhandene pygetwindow reichen.
 pillow>=10.0.0
 
-# Bild-Generierung (image_gen_service.py, Langzeit-Ziel) — diffusers 0.40+
-# zieht huggingface-hub>=1.23, das mit dem oben erzwungenen
-# "transformers<5.0" (siehe XTTS-Kommentar) kollidiert (real geprüft: `pip
-# check` meldet einen echten Konflikt). diffusers==0.31.0 ist die neueste
-# Version, die noch mit huggingface-hub<1.0 auskommt — bewusst gepinnt statt
-# "diffusers" ohne Version, sonst holt sich ein frisches venv wieder die
-# inkompatible Kombination.
-diffusers==0.31.0
-accelerate>=1.0.0
-safetensors>=0.4.0
-
-# Codebase-RAG (Phase 11, codebase_rag.py/codebase_learner.py) — Trinity
-# indexiert ihren eigenen Quellcode lokal, CPU-only (Auftrag: "Kein VRAM
-# nutzen — AMD GPU hat keine PyTorch-Unterstützung unter Windows").
-# sentence-transformers>=4.0 zieht transformers>=5.0/huggingface-hub>=1.0
-# nach (real geprüft), was denselben Konflikt wie bei diffusers oben
-# auslöst (transformers 5.x entfernt eine XTTS-interne Funktion, siehe
-# XTTS-Kommentar oben) — deshalb bewusst "<4.0" gepinnt, bis coqui-tts und
-# diffusers selbst auf transformers>=5/huggingface-hub>=1 nachziehen.
-chromadb>=1.0
-sentence-transformers>=3.0,<4.0
-watchdog>=6.0
-
 # WebResearchAgent (web_browser_service.py/web_research_agent.py) — playwright
-# war bereits vorhanden (WindowsAgentService.open_browser(), s.o.), hier neu
-# im headless-Modus für Trinitys eigenständige Web-Recherche.
-# opencv-python: Video-Frame-Extraktion (vision_service.py analyze_video_frames()).
+# (s.o.) im headless-Modus für Trinitys eigenständige Web-Recherche.
 # pyautogui: echter Maus-/Tastatur-Modus (windows_agent.py, NUR nach expliziter
-# Nutzer-Freigabe im selben Turn, siehe dortige Docstrings) — bewusst NICHT für
-# Screenshots (die laufen über das bereits vorhandene PIL.ImageGrab, kein
-# zusätzliches "mss"-Paket nur für denselben Zweck).
-# ffmpeg (Audiotrack-Extraktion, transcribe_audio()) ist NICHT über pip
-# installierbar — externe Abhängigkeit, muss auf PATH liegen (auf dieser
-# Maschine bereits vorhanden, siehe Stimm-Klonen-Kommentar oben:
-# `winget install Gyan.FFmpeg.Shared`).
-opencv-python>=4.9.0
+# Nutzer-Freigabe im selben Turn, siehe dortige Docstrings).
 pyautogui>=0.9.54
 
 # Cloud-Provider (2026-09-23, cloud_llm_service.py): openai-SDK für OpenAI UND
 # die OpenAI-kompatiblen Endpunkte von Groq, Together AI, Perplexity und Cohere
 # (base_url-Override), mistralai für Mistral (v2 exportiert den Client unter
 # mistralai.client — der Code kennt beide Varianten). Claude läuft weiterhin
-# über das anthropic-SDK in LLMService (Regel 1). Real installiert: openai
-# 3.19.0, mistralai 2.10.1, `pip check` sauber.
+# über das anthropic-SDK in LLMService (Regel 1).
 openai>=1.40
 mistralai>=1.0
 
 # Telegram — bewusst kein "python-telegram-bot"-Paket: TelegramService
 # sendet UND empfängt (Long-Poll, siehe start_polling()), aber ein
-# einfacher requests-basierter Thread reicht dafür aus — die schwere
-# async Application-Maschinerie der Bibliothek wäre unnötig.
+# einfacher requests-basierter Thread reicht dafür aus.
 
 # Optional: gesprochenes Wake-Word ("hey_jarvis"). NICHT in dieser Liste
 # erzwungen — wake_word.py fällt sauber auf Win+J zurück falls das Paket
-# fehlt (Regel 10). Bei Bedarf manuell: pip install openwakeword
+# fehlt (Regel 10). install.bat versucht es separat.
 # openwakeword>=0.4.0
 
 # Tests (Zieldatei Block 5: "Automatisierte Tests" — SelfTestService führt

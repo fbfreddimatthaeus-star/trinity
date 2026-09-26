@@ -533,7 +533,11 @@ class Orchestrator:
 
         result = self.image_gen_service.generate(prompt)
         if result is None:
-            msg = "Das Bild konnte ich gerade nicht erzeugen."
+            if getattr(self.image_gen_service, "last_error", None) == "missing_packages":
+                msg = ("Für Bilder fehlen mir die optionalen Pakete — die lassen sich mit install.bat /full "
+                       "nachinstallieren.")
+            else:
+                msg = "Das Bild konnte ich gerade nicht erzeugen."
             return {"chat": msg, "speech": msg, "image": None}
         return {
             "chat": f'Bild erzeugt: "{result.prompt}"',

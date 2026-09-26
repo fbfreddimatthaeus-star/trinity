@@ -8,12 +8,17 @@ import subprocess
 import sys
 from unittest.mock import MagicMock, patch
 
-import cv2
 import numpy as np
 import pytest
 import requests
 
 from backend.services.vision_service import VisionService
+
+try:  # opencv-python ist seit 2026-09-26 optional (backend/requirements-optional.txt)
+    import cv2
+except ImportError:
+    cv2 = None
+needs_cv2 = pytest.mark.skipif(cv2 is None, reason="opencv-python (optional) nicht installiert")
 
 
 def make_service(local=None, stt=None, **overrides):
@@ -234,6 +239,7 @@ def _fake_video_capture(frame_count=90, fps=30.0, opened=True):
     return cap
 
 
+@needs_cv2
 def test_analyze_video_frames_disabled_returns_none_without_opening_video():
     svc = make_service(enabled=False)
     with patch("cv2.VideoCapture", create=True) as mock_vc:
@@ -247,6 +253,7 @@ def test_analyze_video_frames_missing_opencv_returns_none():
         assert svc.analyze_video_frames("clip.mp4") is None
 
 
+@needs_cv2
 def test_analyze_video_frames_unopenable_video_returns_none():
     svc = make_service()
     cap = MagicMock()
@@ -255,6 +262,7 @@ def test_analyze_video_frames_unopenable_video_returns_none():
         assert svc.analyze_video_frames("clip.mp4") is None
 
 
+@needs_cv2
 def test_analyze_video_frames_extracts_and_analyzes_each_interval_frame():
     # 90 Frames bei 30fps, video_frame_interval_seconds=1 -> frame_interval=30
     # -> Frames bei Index 0, 30, 60 (Sekunden 0, 1, 2).
@@ -273,6 +281,7 @@ def test_analyze_video_frames_extracts_and_analyzes_each_interval_frame():
     assert "[0s]" in result and "[1s]" in result and "[2s]" in result
 
 
+@needs_cv2
 def test_analyze_video_frames_releases_capture_even_on_error():
     svc = make_service()
     cap = _fake_video_capture(frame_count=5, fps=30.0)
@@ -283,6 +292,7 @@ def test_analyze_video_frames_releases_capture_even_on_error():
     cap.release.assert_called_once()
 
 
+@needs_cv2
 def test_analyze_video_frames_returns_none_when_no_frame_could_be_encoded():
     svc = make_service()
     cap = _fake_video_capture(frame_count=5, fps=30.0)

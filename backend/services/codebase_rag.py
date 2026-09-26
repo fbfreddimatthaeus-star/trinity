@@ -137,7 +137,7 @@ class CodebaseRAG:
                 self.last_error = "deps_missing"
                 logger.warning(
                     "CodebaseRAG deaktiviert — chromadb/sentence-transformers nicht installiert (%s). "
-                    "`pip install chromadb sentence-transformers` nachholen, Trinity läuft bis dahin ohne RAG.",
+                    "Optionale Pakete mit `install.bat /full` nachholen, Trinity läuft bis dahin ohne RAG.",
                     exc,
                 )
                 return False

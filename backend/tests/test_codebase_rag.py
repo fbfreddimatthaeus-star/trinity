@@ -10,6 +10,7 @@ test_missing_*), ohne echt etwas zu deinstallieren.
 """
 from __future__ import annotations
 
+import importlib.util
 import json
 import sys
 import time
@@ -17,6 +18,12 @@ import time
 import pytest
 
 from backend.services.codebase_rag import PROJECT_ROOT, CodebaseRAG
+
+# chromadb/sentence-transformers/watchdog sind seit 2026-09-26 optional (requirements-optional.txt):
+# Tests gegen einen ECHTEN Index laufen nur, wenn die Pakete da sind.
+needs_rag_packages = pytest.mark.skipif(
+    not all(importlib.util.find_spec(m) for m in ("chromadb", "sentence_transformers", "watchdog")),
+    reason="optionale RAG-Pakete nicht installiert (install.bat /full)")
 
 
 def make_settings(tmp_path, **rag_overrides):
@@ -174,15 +181,18 @@ def indexed_rag(tmp_path_factory):
     return rag
 
 
+@needs_rag_packages
 def test_index_codebase_reports_real_chunk_and_file_counts(indexed_rag):
     assert indexed_rag.stats == {"chunks": 2, "files": 2}
 
 
+@needs_rag_packages
 def test_reindexing_unchanged_codebase_does_not_duplicate_chunks(indexed_rag):
     indexed_rag.index_codebase()
     assert indexed_rag.stats["chunks"] == 2
 
 
+@needs_rag_packages
 def test_get_relevant_context_finds_the_matching_file(indexed_rag):
     chunks = indexed_rag.get_relevant_context("Wie funktioniert die Sprachausgabe (Text zu Sprache)?", k=2)
     assert chunks
@@ -191,6 +201,7 @@ def test_get_relevant_context_finds_the_matching_file(indexed_rag):
     assert 0.0 < chunks[0]["score"] <= 1.0
 
 
+@needs_rag_packages
 def test_get_context_for_prompt_includes_marker_and_closing_instruction(indexed_rag):
     context = indexed_rag.get_context_for_prompt("Welche Modelle kennt das Routing (Qwen, DeepSeek, Claude)?")
     assert context is not None
@@ -199,6 +210,7 @@ def test_get_context_for_prompt_includes_marker_and_closing_instruction(indexed_
     assert context.endswith("Nutze diesen Kontext wenn du über Trinity's Code sprichst.")
 
 
+@needs_rag_packages
 def test_get_context_for_prompt_none_when_nothing_clears_the_threshold(indexed_rag, monkeypatch):
     # Eine künstlich unerreichbar hohe Schwelle macht das Verhalten
     # deterministisch, unabhängig davon wie das Embedding-Modell im Detail
@@ -207,6 +219,7 @@ def test_get_context_for_prompt_none_when_nothing_clears_the_threshold(indexed_r
     assert indexed_rag.get_context_for_prompt("Wie viel wiegt ein Elefant?") is None
 
 
+@needs_rag_packages
 def test_filename_is_part_of_the_embedding_but_not_of_the_stored_text(tmp_path):
     """Regression für den 2026-09-22 Live-Fund: der Dateiname ist oft das
     stärkste Signal (z.B. 'tts_service.py' für eine TTS-Frage) — ohne ihn in
@@ -250,6 +263,7 @@ def test_filename_is_part_of_the_embedding_but_not_of_the_stored_text(tmp_path):
     assert hits[0]["text"].startswith('class Service:')
 
 
+@needs_rag_packages
 def test_add_interaction_chunks_are_searchable_afterwards(indexed_rag):
     added = indexed_rag.add_interaction_chunks([{
         "id": "interaction::test1",
@@ -268,6 +282,7 @@ def test_add_interaction_chunks_are_searchable_afterwards(indexed_rag):
 # "nur geänderte Dateien"). Eigene, kleine Codebase je Test (nicht das
 # Modul-Fixture oben), damit der Observer nicht mit anderen Tests kollidiert.
 # ----------------------------------------------------------------------
+@needs_rag_packages
 def test_watch_and_reindex_picks_up_a_file_change(tmp_path):
     code_dir = tmp_path / "code"
     code_dir.mkdir()
@@ -290,6 +305,7 @@ def test_watch_and_reindex_picks_up_a_file_change(tmp_path):
         rag.stop_watching()
 
 
+@needs_rag_packages
 def test_watch_and_reindex_removes_a_deleted_file(tmp_path):
     code_dir = tmp_path / "code"
     code_dir.mkdir()
@@ -330,6 +346,7 @@ def test_watch_and_reindex_disabled_via_settings_does_nothing(tmp_path):
 # Zwei kleine, unterschiedliche echte Modelle genügen hier (Geschwindigkeit),
 # es geht nur um die Erkennungs-/Heilungs-Logik, nicht um Retrieval-Qualität.
 # ----------------------------------------------------------------------
+@needs_rag_packages
 def test_embedding_model_switch_clears_the_incompatible_index(tmp_path):
     code_dir = tmp_path / "code"
     code_dir.mkdir()
@@ -348,6 +365,7 @@ def test_embedding_model_switch_clears_the_incompatible_index(tmp_path):
     assert meta["embedding_model"] == "paraphrase-multilingual-MiniLM-L12-v2"
 
 
+@needs_rag_packages
 def test_same_embedding_model_across_restarts_keeps_the_index(tmp_path):
     code_dir = tmp_path / "code"
     code_dir.mkdir()

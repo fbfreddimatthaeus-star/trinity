@@ -9,7 +9,7 @@ Trinity ist dein persönlicher KI-Assistent für Windows: Du sprichst oder schre
 | Was | Wofür | Download |
 |---|---|---|
 | Windows 10 oder 11 | — | — |
-| **Python** 3.11 oder 3.12 (empfohlen; 3.13/3.14 werden von `install.bat` als Rückfall versucht, sind aber nicht getestet — einzelne Pakete können dort fehlen) | Trinitys „Gehirn“ im Hintergrund | [python.org/downloads](https://www.python.org/downloads/) — beim Installieren unten **„Add python.exe to PATH“** anhaken |
+| **Python** 3.11, 3.12 oder 3.13 (3.11/3.12 empfohlen; 3.13 mit den Kern-Paketen geprüft; 3.14 wird von `install.bat` als Rückfall versucht, ist aber nicht getestet) | Trinitys „Gehirn“ im Hintergrund | [python.org/downloads](https://www.python.org/downloads/) — beim Installieren unten **„Add python.exe to PATH“** anhaken |
 | **Node.js** 18 oder neuer | die Oberfläche | [nodejs.org](https://nodejs.org/) (LTS-Version) |
 | **Ollama** | das lokale KI-Modell | [ollama.com/download](https://ollama.com/download) |
 
@@ -18,7 +18,7 @@ Außerdem hilfreich: ca. **10 GB freier Arbeitsspeicher** für das Standard-Mode
 ## Installation
 
 1. Trinity-Ordner an einen festen Ort legen (z. B. `C:\Trinity`).
-2. **Doppelklick auf `install.bat`** — das war's. Das Skript prüft alles, richtet Trinity ein und sagt dir, falls etwas fehlt. Das dauert beim ersten Mal einige Minuten (es lädt Software aus dem Internet).
+2. **Doppelklick auf `install.bat`** — das war's. Das Skript prüft alles, richtet Trinity ein und sagt dir, falls etwas fehlt. Das dauert beim ersten Mal einige Minuten (es lädt Software aus dem Internet). Am Ende fragt es nach den **optionalen Paketen** (ca. 2 GB): natürlichere Stimme und Stimm-Klonen (XTTS), Bild-Generierung, „Trinity kennt ihren eigenen Code“ und Video-Analyse. Ohne sie läuft Trinity vollständig, nur diese Funktionen fehlen — nachholen jederzeit mit `.\install.bat /full` (ohne Frage: `/full` bzw. `/core`).
 3. Einmalig das KI-Modell laden. Öffne dazu die Windows-Eingabeaufforderung (Windows-Taste, „cmd“ tippen) und gib ein:
 
    ```

@@ -1,0 +1,55 @@
+# Trinity Backend — optionale Pakete (ca. 2 GB, alles rund um PyTorch)
+#
+# 2026-09-26 (STATUS.md B5) aus requirements.txt ausgelagert. install.bat fragt
+# nach dem Kern, ob diese Pakete dazukommen sollen; nachholen jederzeit mit
+#     install.bat /full
+# oder  venv\Scripts\python.exe -m pip install -r backend\requirements-optional.txt
+# Ohne sie läuft Trinity vollständig — nur diese Funktionen fehlen dann:
+#   - Stimm-Klonen / natürlichere Stimme (XTTS v2) -> Windows-Stimme (pyttsx3)
+#   - Bild-Generierung                              -> sagt, dass Pakete fehlen
+#   - "Trinity kennt ihren eigenen Code" (RAG)       -> antwortet ohne Code-Wissen
+#   - Video-Analyse (Einzelbilder)                   -> sagt, dass es nicht geht
+
+# --- XTTS v2 (tts_service.py) -------------------------------------------------
+# HINWEIS: "TTS" (Original-Paket, pypi) hat kein Windows-Wheel und braucht
+# MSVC Build Tools zum Kompilieren (monotonic_align-C-Extension) - hier
+# bewusst durch den aktiv gepflegten Fork "coqui-tts" ersetzt (gleicher
+# Import-Pfad `from TTS.api import TTS`, reines Wheel, kein Compiler nötig).
+coqui-tts>=0.27.0
+# coqui-tts fordert nur "transformers>=4.57" ohne Obergrenze - pip zieht
+# sich sonst transformers 5.x, das eine XTTS-interne Funktion
+# (isin_mps_friendly) entfernt hat und den Modell-Load zum Absturz bringt
+# (real reproduziert). Bis coqui-tts das selbst nachzieht: auf der 4.x-Reihe
+# bleiben.
+transformers>=4.57,<5.0
+# Stimm-Klonen (tts.speaker_wav/reference.wav, Block C2): torchcodec lädt
+# das Referenz-WAV über ein natives libtorchcodec-Backend, das zur Laufzeit
+# FFmpeg als SHARED-Library-Build braucht (nicht pip-installierbar) — ohne
+# `winget install Gyan.FFmpeg.Shared` (NICHT das gewöhnliche "Gyan.FFmpeg")
+# fällt TTSService sauber auf pyttsx3 zurück. Die eingebaute Stimme
+# "Ana Florence" braucht kein torchcodec/FFmpeg.
+torch
+torchaudio
+torchcodec
+
+# --- Bild-Generierung (image_gen_service.py) ----------------------------------
+# diffusers 0.40+ zieht huggingface-hub>=1.23, das mit dem oben erzwungenen
+# "transformers<5.0" kollidiert (real geprüft: `pip check` meldet einen echten
+# Konflikt). diffusers==0.31.0 ist die neueste Version, die noch mit
+# huggingface-hub<1.0 auskommt — bewusst gepinnt.
+diffusers==0.31.0
+accelerate>=1.0.0
+safetensors>=0.4.0
+
+# --- Codebase-RAG (codebase_rag.py/codebase_learner.py) -----------------------
+# Trinity indexiert ihren eigenen Quellcode lokal, CPU-only.
+# sentence-transformers>=4.0 zieht transformers>=5.0/huggingface-hub>=1.0 nach
+# (real geprüft), derselbe Konflikt wie bei diffusers — deshalb "<4.0".
+chromadb>=1.0
+sentence-transformers>=3.0,<4.0
+watchdog>=6.0
+
+# --- Video-Analyse (vision_service.py analyze_video_frames()) -----------------
+# ffmpeg (Audiotrack-Extraktion, transcribe_audio()) ist NICHT über pip
+# installierbar — externe Abhängigkeit, muss auf PATH liegen.
+opencv-python>=4.9.0

@@ -55,7 +55,7 @@ Es geht nicht darum, dass alles klappt, sondern dass wir erfahren, **wo es hakt*
 **Schritte**
 1. Entpacke Trinity in einen neuen Ordner (z. B. `C:\Trinity Test`).
 2. **Doppelklick auf `install.bat`.** (In einer Eingabeaufforderung müsstest du `.\install.bat` tippen — Doppelklick ist einfacher.)
-3. Warte. Das dauert je nach Internet **5–20 Minuten** (Python-Pakete ca. 1–2 GB, Oberfläche ca. 130 MB).
+3. Warte. Kurz vor Schluss fragt das Fenster nach den **optionalen Paketen** (ca. 2 GB) — für diesen Test mit **J** beantworten (sonst fehlt in Fall 10 das Code-Wissen). Das dauert je nach Internet **5–20 Minuten** (Python-Pakete ca. 0,5 GB Kern + ca. 2 GB optional, Oberfläche ca. 130 MB).
 4. Danach **Doppelklick auf `start-trinity.bat`.**
 5. *(Optional)* Führe `install.bat` ein zweites Mal aus.
 
@@ -63,6 +63,7 @@ Es geht nicht darum, dass alles klappt, sondern dass wir erfahren, **wo es hakt*
 - Ein Fenster „TRINITY - Installation" mit den Schritten `[1/4] Suche Python …`, `[2/4] Suche Node.js …`, `[3/4] Suche Ollama …`, `[4/4] Richte Trinity ein …` und jeweils „gefunden: …".
 - Am Ende: **„Installation abgeschlossen. Starte Trinity mit start-trinity.bat"**.
 - Nach `start-trinity.bat`: zwei neue Fenster (Backend und Trinity). Das Trinity-Fenster zeigt zuerst eine **leuchtende Kugel mit „Trinity startet..."**, dann erscheint der Einrichtungsassistent (Fall 2).
+- Kurz vor Schluss die Frage „Jetzt mitinstallieren [J,N]?“ — ohne Antwort geht es nach 30 Sekunden mit N weiter.
 - Beim zweiten `install.bat`-Lauf: „schon vorhanden" und **keine** erneute lange Installation.
 
 **Bestanden, wenn** kein `[FEHLER]` erscheint und nach `start-trinity.bat` der Einrichtungsassistent öffnet, ohne dass du etwas in der Eingabeaufforderung tippen musstest.
@@ -263,6 +264,8 @@ Es geht nicht darum, dass alles klappt, sondern dass wir erfahren, **wo es hakt*
 ## Fall 10 — Trinity kennt sich selbst (Codebase-Wissen)
 
 **Ziel:** Trinity hat ihren eigenen Quellcode „gelesen" und kann Fragen dazu mit echten Zitaten beantworten, statt zu raten. Sie lernt außerdem im Hintergrund aus euren bisherigen Coding-Gesprächen dazu.
+
+**Voraussetzung:** die optionalen Pakete (Fall 1, Frage mit **J** beantwortet — oder nachträglich `install.bat /full`). Ohne sie steht im Log „CodebaseRAG deaktiviert … `install.bat /full` nachholen", und Trinity antwortet ohne Code-Wissen — das ist dann kein Fehler.
 
 **Schritte**
 1. Trinity frisch starten (mit `start-trinity.bat`). Öffne `logs\trinity.log` mit dem Editor.
