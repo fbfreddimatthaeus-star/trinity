@@ -224,6 +224,7 @@ class CloudLLMService:
         self._clients: dict[tuple, Any] = {}
         self._claude_clients: dict[tuple, LLMService] = {}
         self._effort_unsupported: set[tuple[str, str]] = set()   # (provider, model) ohne reasoning_effort
+        self._stream_unsupported: set[tuple[str, str]] = set()   # (provider, model) ohne Streaming
         self._model_lists: dict[tuple[str, str], tuple[float, list[str]]] = {}
         self.reload(settings)
 
@@ -358,12 +359,19 @@ class CloudLLMService:
         max_tokens: int = 1024,
         timeout: float | None = None,
         task_type: str = "chat",
+        on_chunk=None,
     ) -> dict[str, Any]:
-        """Gibt {"text", "provider", "model", "usage", "latency_ms"} zurück oder
+        """Gibt {"text", "provider", "model", "usage", "latency_ms", "streamed"} zurück oder
         wirft CloudProviderError. Prüft `enabled` bewusst NICHT — der Test-Knopf
         soll einen Key auch vor dem Aktivieren prüfen können; der Router nimmt
-        ohnehin nur is_usable()-Provider."""
+        ohnehin nur is_usable()-Provider.
+
+        `on_chunk` (B-e, 2026-09-26): OpenAI-kompatible Provider und Claude streamen
+        ihre Antwort Fragment für Fragment dorthin ("streamed": True). Mistral und
+        Perplexity liefern am Stück ("streamed": False) — dann schickt der Router
+        den ganzen Text als ein Fragment."""
         self._tls.usage = None
+        self._tls.streamed = False
         started = time.monotonic()
         config = self.provider_config(provider)
         model_name = current_model(provider, (model or "").strip()) or config["default_model"]
@@ -387,6 +395,7 @@ class CloudLLMService:
             if sdk == "anthropic":
                 text, usage = self._call_claude(
                     key, model_name, messages, system_prompt, max_tokens, task_type, timeout=effective_timeout,
+                    on_chunk=on_chunk,
                 )
             elif sdk == "mistral":
                 text, usage = self._call_mistral(key, model_name, messages, system_prompt, max_tokens, effective_timeout)
@@ -397,7 +406,7 @@ class CloudLLMService:
             else:
                 text, usage = self._call_openai_compatible(
                     provider, key, model_name, messages, system_prompt, max_tokens, effective_timeout,
-                    reasoning_effort=config["reasoning_effort"],
+                    reasoning_effort=config["reasoning_effort"], on_chunk=on_chunk,
                 )
             text = (text or "").strip()
             if not text:
@@ -424,6 +433,7 @@ class CloudLLMService:
         return {
             "text": text, "provider": provider, "model": model_name,
             "usage": {"input": usage[0], "output": usage[1]}, "latency_ms": latency_ms,
+            "streamed": bool(getattr(self._tls, "streamed", False)),
         }
 
     def test(self, provider: str) -> dict[str, Any]:
@@ -523,26 +533,68 @@ class CloudLLMService:
         return client
 
     def _call_openai_compatible(self, provider, key, model, messages, system_prompt, max_tokens, timeout,
-                                reasoning_effort: str = ""):
+                                reasoning_effort: str = "", on_chunk=None):
         client = self._openai_client(provider, key)
         token_param = PROVIDERS[provider].get("token_param", "max_tokens")
         request = {"model": model, "messages": self._chat_messages(messages, system_prompt), token_param: max_tokens}
         if reasoning_effort and (provider, model) not in self._effort_unsupported:
             request["reasoning_effort"] = reasoning_effort
-        try:
-            response = client.with_options(timeout=timeout).chat.completions.create(**request)
-        except Exception as exc:  # noqa: BLE001 — nur der eine bekannte Fall wird wiederholt
-            status = getattr(exc, "status_code", None)
-            if "reasoning_effort" not in request or status != 400 or not any(h in str(exc).lower() for h in _THINKING_HINTS):
-                raise
-            # Dieses Modell kennt die Denk-Stufe nicht — ab jetzt ohne, einmal neu versuchen.
-            logger.info("%s/%s: reasoning_effort=%s nicht unterstützt — ohne weiter", provider, model, reasoning_effort)
-            self._effort_unsupported.add((provider, model))
-            request.pop("reasoning_effort")
-            response = client.with_options(timeout=timeout).chat.completions.create(**request)
+        if on_chunk is not None and (provider, model) not in self._stream_unsupported:
+            request["stream"] = True
+            request["stream_options"] = {"include_usage": True}   # Token-Zahlen im letzten Fragment
+        response = self._create_chat(client, provider, model, request, timeout)
+        if request.get("stream"):
+            return self._read_stream(response, on_chunk)
         text = _message_text(response.choices[0].message.content) if response.choices else ""
         usage = getattr(response, "usage", None)
         return text, (
+            token_log.as_count(getattr(usage, "prompt_tokens", 0)),
+            token_log.as_count(getattr(usage, "completion_tokens", 0)),
+        )
+
+    def _create_chat(self, client, provider, model, request, timeout):
+        """chat.completions.create mit den zwei bekannten Rückzügen (je einmal, dann gemerkt):
+        das Modell kennt keine Denk-Stufe, oder der Anbieter kann an dieser Stelle nicht streamen."""
+        for _ in range(3):
+            try:
+                return client.with_options(timeout=timeout).chat.completions.create(**request)
+            except Exception as exc:  # noqa: BLE001 — nur bekannte Fälle werden wiederholt
+                detail = str(exc).lower()
+                if getattr(exc, "status_code", None) != 400:
+                    raise
+                if "reasoning_effort" in request and any(h in detail for h in _THINKING_HINTS):
+                    logger.info("%s/%s: reasoning_effort=%s nicht unterstützt — ohne weiter", provider, model,
+                                request["reasoning_effort"])
+                    self._effort_unsupported.add((provider, model))
+                    request.pop("reasoning_effort")
+                elif request.get("stream") and "stream" in detail:
+                    logger.info("%s/%s: Streaming nicht unterstützt — Antwort kommt am Stück", provider, model)
+                    self._stream_unsupported.add((provider, model))
+                    request.pop("stream")
+                    request.pop("stream_options", None)
+                else:
+                    raise
+        return client.with_options(timeout=timeout).chat.completions.create(**request)
+
+    def _read_stream(self, stream, on_chunk):
+        """B-e: jedes Text-Fragment sofort an on_chunk; Token-Zahlen aus dem letzten Fragment
+        (stream_options.include_usage). Bricht der Stream ab, geht die Exception an call_sync —
+        der Router räumt die angefangene Blase vor dem nächsten Versuch auf (reset_if_dirty)."""
+        parts: list[str] = []
+        usage = None
+        for chunk in stream:
+            usage = getattr(chunk, "usage", None) or usage
+            for choice in getattr(chunk, "choices", None) or []:
+                delta = _message_text(getattr(getattr(choice, "delta", None), "content", None))
+                if not delta:
+                    continue
+                parts.append(delta)
+                self._tls.streamed = True
+                try:
+                    on_chunk(delta)
+                except Exception as exc:  # noqa: BLE001 — ein kaputter Callback kippt nie die Antwort
+                    logger.debug("on_chunk-Callback fehlgeschlagen: %s", exc)
+        return "".join(parts), (
             token_log.as_count(getattr(usage, "prompt_tokens", 0)),
             token_log.as_count(getattr(usage, "completion_tokens", 0)),
         )
@@ -577,15 +629,24 @@ class CloudLLMService:
             token_log.as_count(getattr(usage, "completion_tokens", 0)),
         )
 
-    def _call_claude(self, key, model, messages, system_prompt, max_tokens, task_type, timeout=None):
+    def _call_claude(self, key, model, messages, system_prompt, max_tokens, task_type, timeout=None, on_chunk=None):
         """Regel 1: Claude nur über LLMService — hier eine eigene Instanz mit dem
         Provider-Key (gleiches Budget, gleiches Token-Log wie der Hauptpfad)."""
         llm = self._claude_clients.get((key,))
         if llm is None:
             llm = LLMService({"anthropic": {"api_key": key, "model": model}}, budget_guard=self.budget_guard)
             self._claude_clients[(key,)] = llm
+        kwargs = {}
+        if on_chunk is not None:
+            def forward(text: str) -> None:
+                if text == FALLBACK_TEXT:
+                    return   # LLMService meldet einen Fehlschlag auch als Fragment — der Router macht weiter
+                self._tls.streamed = True
+                on_chunk(text)
+
+            kwargs["on_chunk"] = forward
         text = llm.ask(system_prompt or "", messages, task_type=task_type, max_tokens=max_tokens, model=model,
-                       timeout=timeout)
+                       timeout=timeout, **kwargs)
         if text == FALLBACK_TEXT:
             if llm.last_error == "budget":
                 raise CloudProviderError(

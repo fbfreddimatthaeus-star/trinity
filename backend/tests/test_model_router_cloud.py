@@ -181,6 +181,20 @@ def test_cloud_answer_is_streamed_as_single_fragment():
     assert chunks == [result["text"]]
 
 
+def test_a_cloud_provider_that_streamed_itself_is_not_repeated_as_one_fragment():
+    """B-e (2026-09-26): der Provider hat die Fragmente schon geliefert."""
+    def streamed(provider, model, messages, on_chunk=None, **kw):
+        on_chunk("Hal")
+        on_chunk("lo")
+        return {"text": "Hallo", "provider": provider, "model": "m", "streamed": True}
+
+    router, local, llm, cloud = make_router(routing_mode="cloud_first", cloud_side_effect=streamed)
+    chunks = []
+    result = router.ask("sys", MSG, on_chunk=chunks.append)
+    assert chunks == ["Hal", "lo"] and result["text"] == "Hallo"
+    assert cloud.call_sync.call_args.kwargs["on_chunk"] == chunks.append
+
+
 # ---------------------------------------------------------------------------
 # timeout_seconds = Gesamtlimit (Learn Mode)
 # ---------------------------------------------------------------------------

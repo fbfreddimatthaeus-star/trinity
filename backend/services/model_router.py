@@ -482,6 +482,7 @@ class ModelRouter:
         try:
             result = self.cloud.call_sync(
                 provider, model, messages, system_prompt=system_prompt, timeout=timeout_seconds, task_type=task_type,
+                on_chunk=on_chunk,
             )
         except CloudProviderError as exc:
             logger.warning("Cloud-Provider '%s' fehlgeschlagen (%s): %s", provider, exc.kind, exc)
@@ -492,9 +493,10 @@ class ModelRouter:
         except Exception as exc:  # noqa: BLE001 — Regel 4: ein Provider-Fehler bricht nie die Kette
             logger.warning("Cloud-Provider '%s' unerwartet fehlgeschlagen: %s", provider, exc)
             return None
-        if on_chunk is not None:
-            # Cloud-Antworten kommen am Stück (kein Provider-Streaming) — ein
-            # einziges Fragment hält den stream_chunk-Vertrag der UI ein.
+        if on_chunk is not None and not result.get("streamed"):
+            # B-e: OpenAI-kompatible Provider und Claude haben schon Fragment für Fragment
+            # gestreamt; Mistral/Perplexity liefern am Stück — ein einziges Fragment hält
+            # den stream_chunk-Vertrag der UI ein.
             try:
                 on_chunk(result["text"])
             except Exception as exc:  # noqa: BLE001
@@ -685,7 +687,8 @@ class ModelRouter:
         LocalLLMService.ask()/LLMService.ask() für die Callback-Semantik. Hat
         der Callback `reset_if_dirty()`, ruft der Router es vor jedem weiteren
         Versuch auf (Fehlschlag MITTEN im Stream, siehe _count_attempt). Cloud-
-        Provider liefern ihre Antwort als ein einziges Fragment.
+        Provider streamen seit B-e (2026-09-26) ebenfalls, außer Mistral und
+        Perplexity (ein einziges Fragment).
         """
         started = time.monotonic()
         self._tls.attempts = 0

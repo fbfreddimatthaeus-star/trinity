@@ -513,3 +513,90 @@ def test_perplexity_model_list_offers_the_presets_too():
         SimpleNamespace(id="perplexity/sonar"), SimpleNamespace(id="openai/gpt-5.5")]
     result = service.list_models("perplexity")
     assert result["known"] is True and "low" in result["models"] and "perplexity/sonar" in result["models"]
+
+
+# ----------------------------------------------------------------------
+# B-e (2026-09-26) — Cloud-Antworten Fragment für Fragment
+# ----------------------------------------------------------------------
+def _chunk(text=None, usage=None):
+    choices = [SimpleNamespace(delta=SimpleNamespace(content=text))] if text is not None else []
+    return SimpleNamespace(choices=choices, usage=usage)
+
+
+def test_openai_compatible_providers_stream_each_fragment_with_token_counts():
+    service = CloudLLMService(settings_with(groq={"api_key": "gsk-test-123456789", "enabled": True}))
+    service._openai_client("groq", "gsk-test-123456789").create.return_value = iter([
+        _chunk("Hal"), _chunk("lo"), _chunk(""), _chunk(usage=SimpleNamespace(prompt_tokens=12, completion_tokens=2)),
+    ])
+    chunks = []
+    result = service.call_sync("groq", None, [{"role": "user", "content": "hi"}], on_chunk=chunks.append)
+    kwargs = FakeOpenAI.instances[-1].create.call_args.kwargs
+    assert kwargs["stream"] is True and kwargs["stream_options"] == {"include_usage": True}
+    assert chunks == ["Hal", "lo"] and result["text"] == "Hallo" and result["streamed"] is True
+    assert result["usage"] == {"input": 12, "output": 2}
+
+
+def test_without_on_chunk_nothing_changes():
+    service = CloudLLMService(settings_with(groq={"api_key": "gsk-test-123456789", "enabled": True}))
+    result = service.call_sync("groq", None, [{"role": "user", "content": "hi"}])
+    assert "stream" not in FakeOpenAI.instances[-1].create.call_args.kwargs and result["streamed"] is False
+
+
+def test_a_provider_that_cannot_stream_answers_in_one_piece_and_is_remembered():
+    class BadRequestError(Exception):
+        status_code = 400
+
+    service = CloudLLMService(settings_with(cohere={"api_key": "co-1234567890", "enabled": True}))
+    create = service._openai_client("cohere", "co-1234567890").create
+    create.side_effect = [BadRequestError("stream_options is not supported"), openai_response("Am Stück")]
+    chunks = []
+    result = service.call_sync("cohere", None, [{"role": "user", "content": "hi"}], on_chunk=chunks.append)
+    assert result["text"] == "Am Stück" and result["streamed"] is False and chunks == []
+    assert "stream" not in create.call_args.kwargs
+    create.side_effect = None
+    create.return_value = openai_response("Wieder")
+    service.call_sync("cohere", None, [{"role": "user", "content": "hi"}], on_chunk=chunks.append)
+    assert "stream" not in create.call_args.kwargs                      # gemerkt: kein zweiter Fehlversuch
+
+
+def test_a_stream_that_breaks_off_is_a_provider_error_for_the_router():
+    def broken():
+        yield _chunk("Hal")
+        raise ConnectionError("Verbindung weg")
+
+    service = CloudLLMService(settings_with(openai={"api_key": "sk-proj-123456789", "enabled": True}))
+    service._openai_client("openai", "sk-proj-123456789").create.return_value = broken()
+    chunks = []
+    with pytest.raises(CloudProviderError):
+        service.call_sync("openai", None, [{"role": "user", "content": "hi"}], on_chunk=chunks.append)
+    assert chunks == ["Hal"]                         # die Blase räumt der Router vor dem nächsten Versuch auf
+
+
+def test_claude_streams_through_llm_service_but_never_its_apology(monkeypatch):
+    class FakeLLM:
+        def __init__(self, settings, budget_guard=None):
+            self.last_error = None
+
+        def ask(self, system_prompt, messages, task_type="chat", max_tokens=1024, model=None, timeout=None,
+                on_chunk=None):
+            for part in ("Hal", "lo"):
+                on_chunk(part)
+            return "Hallo"
+
+        def last_usage(self):
+            return {"input": 5, "output": 1}
+
+    monkeypatch.setattr(cloud_llm_service, "LLMService", FakeLLM)
+    monkeypatch.setattr(CloudLLMService, "sdk_available", staticmethod(lambda provider: True))
+    service = CloudLLMService(settings_with(anthropic={"api_key": "sk-ant-real-12345", "enabled": True}))
+    chunks = []
+    result = service.call_sync("anthropic", None, [{"role": "user", "content": "hi"}], on_chunk=chunks.append)
+    assert chunks == ["Hal", "lo"] and result["streamed"] is True
+
+    FakeLLM.ask = lambda self, *a, on_chunk=None, **k: (on_chunk(FALLBACK_TEXT), FALLBACK_TEXT)[1]
+    FakeLLM.__init__ = lambda self, settings, budget_guard=None: setattr(self, "last_error", "connection")
+    service = CloudLLMService(settings_with(anthropic={"api_key": "sk-ant-other-12345", "enabled": True}))
+    chunks = []
+    with pytest.raises(CloudProviderError):
+        service.call_sync("anthropic", None, [{"role": "user", "content": "hi"}], on_chunk=chunks.append)
+    assert chunks == []
