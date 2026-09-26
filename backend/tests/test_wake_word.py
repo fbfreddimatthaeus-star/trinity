@@ -6,13 +6,20 @@ verifiziert, siehe STATUS.md). Zwei reale Bugs hier abgesichert:
    hintereinander (ein Score > Schwelle hält oft mehrere 80ms-Frames an)."""
 from __future__ import annotations
 
+import importlib.util
 import sys
 import threading
 from unittest.mock import MagicMock, patch
 
 import numpy as np
+import pytest
 
 from backend.services.wake_word import WakeWordService
+
+# openwakeword installiert install.bat separat und optional (Regel 10) — Tests, die das
+# echte Paket patchen, brauchen es.
+needs_openwakeword = pytest.mark.skipif(importlib.util.find_spec("openwakeword") is None,
+                                        reason="openwakeword (optional) nicht installiert")
 
 
 def make_service(on_wake=None, **overrides):
@@ -53,6 +60,7 @@ def test_start_noop_when_openwakeword_not_installed():
     assert svc.is_running() is False
 
 
+@needs_openwakeword
 def test_run_loads_model_with_onnx_backend_not_default_tflite():
     """Realer Bug (Phase 7.1.2): ohne inference_framework='onnx' scheitert
     Model() unter diesem Stack mit ModuleNotFoundError('tflite_runtime')."""
@@ -79,6 +87,7 @@ def test_run_loads_model_with_onnx_backend_not_default_tflite():
     assert svc.is_running() is False  # _run() räumt _running im finally auf
 
 
+@needs_openwakeword
 def test_run_triggers_on_wake_above_threshold_once_per_utterance():
     cb = MagicMock()
     svc = make_service(on_wake=cb)
@@ -105,6 +114,7 @@ def test_run_triggers_on_wake_above_threshold_once_per_utterance():
     cb.assert_called_once()  # Cooldown (REARM_SECONDS) unterdrückt den 2. Treffer
 
 
+@needs_openwakeword
 def test_run_ignores_score_below_threshold():
     cb = MagicMock()
     svc = make_service(on_wake=cb)
@@ -128,6 +138,7 @@ def test_run_ignores_score_below_threshold():
     cb.assert_not_called()
 
 
+@needs_openwakeword
 def test_run_never_crashes_process_on_unexpected_error():
     """Regel 10: ein Fehler im Listener darf den Rest von Trinity nie mitreißen."""
     svc = make_service()
@@ -137,6 +148,7 @@ def test_run_never_crashes_process_on_unexpected_error():
     assert svc.is_running() is False
 
 
+@needs_openwakeword
 def test_start_stop_start_cycle_restarts_cleanly(monkeypatch):
     """Game Modus (Phase 7.3) schaltet den Listener wiederholt an/aus — ein
     zweiter start() während er noch läuft darf keinen zweiten Mikro-Stream

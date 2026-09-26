@@ -12,7 +12,7 @@ from unittest.mock import MagicMock
 import pytest
 
 from backend.services.local_llm_service import LocalLLMError
-from backend.services.model_router import ModelRouter
+from backend.services.model_router import ModelRouter, interactive_turn, is_self_question
 
 
 def make_router(local_ask_side_effect, llm_ask_return="FALLBACK", llm_routing=None, **local_llm_overrides):
@@ -664,3 +664,80 @@ def test_a_failing_codebase_rag_never_breaks_the_code_answer():
     assert result["source"] == "ollama-qwen2.5-coder:14b"
     assert local.ask.call_args.args[1] == "system"
 
+
+
+# ---- B8 (2026-09-26): Fehlschlag MITTEN im Stream -> Blase leeren, bevor das nächste Modell streamt ----
+def test_a_failure_after_streamed_fragments_resets_the_bubble_before_the_next_model():
+    events = []
+
+    def on_chunk(delta):
+        events.append(("chunk", delta))
+    on_chunk.reset_if_dirty = lambda: events.append(("reset",))
+
+    def first_streams_then_fails(model, system, messages, **kwargs):
+        if model == "qwen2.5:14b":
+            kwargs["on_chunk"]("Halb")
+            raise LocalLLMError("Verbindung weg", kind="unreachable")
+        kwargs["on_chunk"]("Neu")
+        return "Neu"
+    router, local, _ = make_router(local_ask_side_effect=first_streams_then_fails)
+    result = router.ask("system", [{"role": "user", "content": "hi"}], on_chunk=on_chunk)
+    assert result["text"] == "Neu"
+    # vor JEDEM Versuch gefragt; ob wirklich geleert wird, entscheidet der Callback selbst
+    assert events == [("reset",), ("chunk", "Halb"), ("reset",), ("chunk", "Neu")]
+
+
+def test_the_stream_callback_is_forgotten_after_the_call():
+    router, _, _ = make_router(local_ask_side_effect=["ok"])
+    router.ask("system", [{"role": "user", "content": "hi"}], on_chunk=MagicMock())
+    assert router._tls.stream is None
+
+
+# ---- Option b (Nutzer-Entscheidung 2026-09-26): Codebase-RAG auch bei beiläufigen Selbstfragen ----
+@pytest.mark.parametrize("text", [
+    "Wie funktioniert dein TTS-Service?",
+    "Welche Modelle kennt dein Routing?",
+    "Welche Modelle nutzt du eigentlich?",
+    "Wie bist du eigentlich gebaut?",
+    "Wie funktionierst du?",
+    "Erklär mir mal deine Selbstentwicklung",
+    "Wie speicherst du Fakten in deinem Gedächtnis?",
+    "Was macht Trinitys Fugu-Router genau?",
+    "Wie entscheidest du, welches Modell antwortet?",
+    "Wo liegt deine Spracherkennung im Code?",
+])
+def test_self_questions_are_recognised(text):
+    assert is_self_question(text) is True
+
+
+@pytest.mark.parametrize("text", [
+    "Wie geht es dir?",
+    "Was hältst du von Python?",
+    "Was ist deine Lieblingsfarbe?",
+    "Deine Stimme ist heute toll.",
+    "Merk dir, dass ich Tee mag.",
+    "Wie funktioniert ein Elektromotor?",
+    "Welche Modelle von BMW gibt es?",
+    "",
+    None,
+])
+def test_other_messages_are_not_self_questions(text):
+    assert is_self_question(text) is False
+
+
+def test_a_casual_self_question_gets_codebase_context_with_the_normal_chat_model():
+    router, local, _, fake_rag = make_router_with_rag(["Antwort"], rag_context="TRINITY CODEBASE CONTEXT:\n# tts.py:1-5\nx")
+    with interactive_turn():
+        result = router.ask("system", [{"role": "user", "content": "Wie funktioniert dein TTS-Service?"}])
+    fake_rag.get_context_for_prompt.assert_called_once_with("Wie funktioniert dein TTS-Service?")
+    assert "TRINITY CODEBASE CONTEXT:" in local.ask.call_args.args[1]
+    assert result["source"] == "ollama-qwen2.5:14b"                       # kein Wechsel aufs Code-Modell
+
+
+def test_background_calls_and_jev_json_never_get_self_context():
+    router, local, _, fake_rag = make_router_with_rag(["Antwort", "{}"], rag_context="sollte nie genutzt werden")
+    router.ask("system", [{"role": "user", "content": "Wie funktioniert dein TTS-Service?"}])   # kein Nutzer-Turn
+    with interactive_turn():
+        router.ask("system", [{"role": "user", "content": "Wie funktioniert dein TTS-Service?"}],
+                   response_format={"type": "object"})
+    fake_rag.get_context_for_prompt.assert_not_called()

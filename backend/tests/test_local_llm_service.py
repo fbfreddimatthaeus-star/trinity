@@ -717,3 +717,42 @@ def test_last_usage_returns_a_copy():
         svc.ask("m", "system", [{"role": "user", "content": "hi"}])
     svc.last_usage()["input"] = 999
     assert svc.last_usage()["input"] == 42
+
+
+# ---- 2026-09-26 (STATUS.md B2): der RAM-Schutz kennt die Modellgröße aus /api/tags ----
+def _tags_and_ps(url, **kwargs):
+    resp = MagicMock(ok=True)
+    if url.endswith("/api/tags"):
+        resp.json.return_value = {"models": [{"name": "qwen2.5:0.5b", "size": int(0.4 * 1024 ** 3)},
+                                             {"name": "qwen2.5:14b", "size": 9 * 1024 ** 3}]}
+    else:
+        resp.json.return_value = {"models": []}
+    return resp
+
+
+def test_the_small_reflex_model_loads_with_1_5_gb_free_the_14b_does_not():
+    svc, events = make_guarded(1.5)
+    ok = MagicMock(ok=True)
+    ok.json.return_value = {"message": {"content": "hi"}, "prompt_eval_count": 1, "eval_count": 1}
+    with patch("backend.services.local_llm_service.requests.get", side_effect=_tags_and_ps), \
+         patch("backend.services.local_llm_service.requests.post", return_value=ok) as mock_post:
+        assert svc.ask("qwen2.5:0.5b", "s", [{"role": "user", "content": "hi"}]) == "hi"
+        with pytest.raises(LocalLLMMemoryError):
+            svc.ask("qwen2.5:14b", "s", [{"role": "user", "content": "hi"}])
+    assert mock_post.call_count == 1
+    assert svc.model_size_gb("qwen2.5:14b") == pytest.approx(9.0)
+    assert svc.model_size_gb("gibt-es-nicht") is None
+
+
+def test_an_unreachable_model_list_falls_back_to_the_fixed_thresholds():
+    svc, _ = make_guarded(1.5)
+
+    def get(url, **kwargs):
+        if url.endswith("/api/tags"):
+            raise requests.ConnectionError("weg")
+        return _ps_response([])
+    with patch("backend.services.local_llm_service.requests.get", side_effect=get), \
+         patch("backend.services.local_llm_service.requests.post") as mock_post:
+        with pytest.raises(LocalLLMMemoryError):
+            svc.ask("qwen2.5:0.5b", "s", [{"role": "user", "content": "hi"}])
+    mock_post.assert_not_called()

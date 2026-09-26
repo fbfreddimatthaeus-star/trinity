@@ -188,7 +188,9 @@
     const roles = coord.roles || {};
     const bg = coord.background_eval || {};
     const stats = jev.stats || {};
-    refs.fugu.append(
+    // Nur Elemente anhängen: append(null) schreibt den Text "null" ins Panel (CDP-Check
+    // 2026-09-26, sichtbar solange kein Fugu-Job läuft) — h() filtert null, append nicht.
+    refs.fugu.append(...[
       h("div", { class: "sp-card-title", text: "Gelernter Router (Fugu)" }),
       h("div", { class: "sp-row" }, [select, apply, train]),
       h("div", { class: "sp-row" }, [
@@ -207,8 +209,8 @@
       coord.job ? P.badge(`läuft: ${PHASES[coord.job.phase] || coord.job.phase}`, "cyan") : null,
       h("div", { class: "sp-card-title", text: "Jev-Entscheidungen" }),
       h("div", { class: "sp-muted sp-small", text: `Modell ${jev.decision_model || "?"} · ${stats.choose || 0} Entscheidungen (${stats.choose_fallback || 0} ohne Ergebnis) · ${stats.structured || 0} strukturierte Antworten` }),
-      colibriBlock(ctx, colibri)
-    );
+      colibriBlock(ctx, colibri),
+    ].filter(Boolean));
   }
 
   function colibriBlock(ctx, c) {

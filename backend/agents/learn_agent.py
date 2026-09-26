@@ -504,6 +504,7 @@ class LearnAgent:
         self.session: LearnSession | None = None
         self.last_result: dict | None = None
         self._pinned: set[str] = set()
+        self._pinned_loaded = False                  # "pinned" aus den meta.json schon gelesen?
         self._skills_cache: tuple[float, list[dict]] = (0.0, [])
 
     # ------------------------------------------------------------------
@@ -581,6 +582,7 @@ class LearnAgent:
         """Liest alle /Skills/*/meta.json. Rückgabe (neueste zuerst):
         [{topic, slug, learned_at, depth, subtopics_count, tags, key_concepts,
           status, incomplete_subtopics, duration_minutes, sources_count, pinned}]"""
+        self._ensure_pinned_loaded()
         cached_at, cached = self._skills_cache
         if time.monotonic() - cached_at < 5.0:
             return [dict(s, pinned=s["slug"] in self._pinned) for s in cached]
@@ -648,19 +650,49 @@ class LearnAgent:
         name = meta.get("topic") or skill_dir.name
         return f"[SKILL-KONTEXT: {name} — gelernt am {learned_label}]\n{body}"
 
+    def _ensure_pinned_loaded(self) -> None:
+        """Einmal pro Prozess: welche Skills waren beim letzten Lauf aktiviert
+        ("pinned": true in ihrer meta.json)? Ohne Vault später erneut versuchen."""
+        if self._pinned_loaded:
+            return
+        root = self._skills_root()
+        if root is None:
+            return
+        self._pinned_loaded = True
+        if not root.is_dir():
+            return
+        for meta_path in root.glob("*/meta.json"):
+            if meta_path.parent.name.startswith("."):
+                continue
+            try:
+                if json.loads(meta_path.read_text(encoding="utf-8")).get("pinned") is True:
+                    self._pinned.add(meta_path.parent.name)
+            except (OSError, json.JSONDecodeError, AttributeError):
+                continue
+
     def pinned_skill_slugs(self) -> list[str]:
+        self._ensure_pinned_loaded()
         return sorted(self._pinned)
 
     def set_pinned(self, slug: str, active: bool) -> bool:
         """"Kontext aktivieren" im Skills-Panel: der Skill geht bis zum Abschalten
-        (oder Backend-Neustart) in JEDE Chat-Antwort ein."""
+        in JEDE Chat-Antwort ein. Seit 2026-09-26 steht das als "pinned" in seiner
+        meta.json im Vault und übersteht einen Backend-Neustart."""
         skill_dir = self._skill_dir(slug)
-        if skill_dir is None or not (skill_dir / "meta.json").is_file():
+        meta_path = skill_dir / "meta.json" if skill_dir is not None else None
+        if meta_path is None or not meta_path.is_file():
             return False
+        self._ensure_pinned_loaded()
         if active:
             self._pinned.add(slug)
         else:
             self._pinned.discard(slug)
+        try:
+            meta = json.loads(meta_path.read_text(encoding="utf-8"))
+            meta["pinned"] = bool(active)
+            meta_path.write_text(json.dumps(meta, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+        except (OSError, json.JSONDecodeError, TypeError) as exc:  # Regel 4: gilt dann nur bis zum Neustart
+            logger.warning("Skill-Aktivierung für %s nicht gespeichert: %s", slug, exc)
         return True
 
     def delete_skill(self, topic: str) -> dict | None:
@@ -1448,7 +1480,9 @@ class LearnAgent:
             "details.md": "\n".join(detail_parts),
             "sources.md": "\n".join(source_lines) + "\n",
             "flashcards.md": "\n".join(cards),
-            "meta.json": json.dumps(session_metadata, ensure_ascii=False, indent=2) + "\n",
+            # Ein neu gelernter, vorher aktivierter Skill bleibt aktiviert.
+            "meta.json": json.dumps({**session_metadata, **({"pinned": True} if slug in self._pinned else {})},
+                                    ensure_ascii=False, indent=2) + "\n",
         }
         written = {}
         try:

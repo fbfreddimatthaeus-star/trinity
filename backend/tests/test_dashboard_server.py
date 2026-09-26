@@ -6,6 +6,7 @@ tatsächliche Core-Form getestet werden statt gegen ein handgebautes Double,
 das auseinanderlaufen könnte."""
 from __future__ import annotations
 
+import os
 from unittest.mock import MagicMock
 
 import pytest
@@ -22,7 +23,7 @@ def make_core(**overrides) -> TrinityCore:
         "local_llm": {"enabled": False},
         "anthropic": {"api_key": "sk-ant-DEIN-KEY"},
         "telegram": {"bot_token": "", "chat_id": "", "allowed_user_id": ""},
-        "memory": {"vault_path": "C:\\nonexistent-vault-for-tests"},
+        "memory": {"vault_path": os.environ["TRINITY_TEST_VAULT"]},  # conftest: im Sandkasten, nie auf C:\
         "voice_loop": {"enabled": True},
         "wake_word": {"enabled": False},
         "game_mode": {"enabled": True},

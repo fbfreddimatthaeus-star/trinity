@@ -175,7 +175,8 @@
       "verifier": "",
       "max_rounds": 2,
       "role_timeout_seconds": 240,
-      "accept_score": 4.0
+      "accept_score": 4.0,
+      "number_check": true
     },
     "background_eval": {
       "enabled": false,
@@ -279,7 +280,8 @@
   },
   "websocket": {
     "host": "localhost",
-    "port": 8765
+    "port": 8765,
+    "require_token": true
   },
   "setup": {
     "completed": false
@@ -293,12 +295,17 @@
     "feedback_buttons": true
   },
   "apps": {
-    "browser": ""
+    "browser": "",
+    "search_url": ""
+  },
+  "diagnostics": {
+    "enabled": true
   },
   "memory_guard": {
     "enabled": true,
     "warn_free_gb": 4,
-    "abort_free_gb": 2
+    "abort_free_gb": 2,
+    "scale_by_model_size": true
   },
   "ollama_monitor": {
     "enabled": true,

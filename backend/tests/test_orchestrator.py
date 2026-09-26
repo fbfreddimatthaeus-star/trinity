@@ -638,3 +638,14 @@ def test_opening_the_browser_with_a_null_name_does_not_crash():
     control.start_app.return_value = False
     assert orch.handle_windows("Öffne das") == "Konnte die App nicht öffnen."
 
+
+
+# ---- B5 (2026-09-26): fehlen die optionalen Pakete, sagt Trinity, wie man sie nachholt ----
+def test_handle_image_gen_names_install_full_when_packages_are_missing():
+    image_gen = MagicMock(enabled=True, last_error="missing_packages")
+    image_gen.generate.return_value = None
+    orch = Orchestrator(MagicMock(), MagicMock(), MagicMock(), image_gen_service=image_gen)
+    reply = orch.handle_image_gen("Mal mir eine Katze.")
+    assert "install.bat /full" in reply["chat"] and reply["image"] is None
+    image_gen.last_error = None
+    assert orch.handle_image_gen("Mal mir eine Katze.")["chat"] == "Das Bild konnte ich gerade nicht erzeugen."

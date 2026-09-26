@@ -14,7 +14,7 @@ from pathlib import Path
 import pytest
 
 ROOT = Path(__file__).resolve().parents[2]
-BATCH_FILES = ("install.bat", "start-trinity.bat", "start-trinity-backend.bat")
+BATCH_FILES = ("install.bat", "start-trinity.bat", "start-trinity-backend.bat", "diagnose.bat")
 
 
 @pytest.mark.parametrize("name", BATCH_FILES)

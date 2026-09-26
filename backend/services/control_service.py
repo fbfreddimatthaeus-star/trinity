@@ -33,9 +33,11 @@ from __future__ import annotations
 import json
 import logging
 import os
+import re
 import shutil
 import sys
 import time
+import urllib.parse
 from pathlib import Path
 
 from backend.services.config import get as cfg_get
@@ -71,6 +73,61 @@ PROTECTED_PROCESSES = frozenset({
 })
 CLOSE_WAIT_SECONDS = 3.0
 
+# ---- Seitennamen statt Adressen (2026-09-26) ----
+# "Mach mal YouTube in meinem Browser auf" -> das Modell liefert url "YouTube", und aus
+# "https://YouTube" wird keine Seite. Bekannte Namen (klein, ohne Leer-/Bindestriche)
+# bekommen ihre Adresse, alles andere ohne Punkt wird eine Websuche.
+KNOWN_SITES = {
+    "youtube": "https://www.youtube.com",
+    "youtubemusic": "https://music.youtube.com",
+    "netflix": "https://www.netflix.com",
+    "primevideo": "https://www.primevideo.com",
+    "amazonprime": "https://www.primevideo.com",
+    "disneyplus": "https://www.disneyplus.com",
+    "disney+": "https://www.disneyplus.com",
+    "twitch": "https://www.twitch.tv",
+    "spotify": "https://open.spotify.com",
+    "google": "https://www.google.com",
+    "googlemaps": "https://maps.google.com",
+    "gmail": "https://mail.google.com",
+    "wikipedia": "https://de.wikipedia.org",
+    "github": "https://github.com",
+    "reddit": "https://www.reddit.com",
+    "amazon": "https://www.amazon.de",
+    "ebay": "https://www.ebay.de",
+    "instagram": "https://www.instagram.com",
+    "facebook": "https://www.facebook.com",
+    "twitter": "https://x.com",
+    "linkedin": "https://www.linkedin.com",
+    "whatsapp": "https://web.whatsapp.com",
+    "chatgpt": "https://chatgpt.com",
+}
+SEARCH_URL = "https://duckduckgo.com/?q={query}"
+
+
+def normalize_url(url: str, search_url: str = SEARCH_URL) -> str:
+    """Macht aus dem, was das Sprachmodell als Adresse liefert, eine ladbare http(s)-Adresse.
+    Echte Adressen ("youtube.com", "https://x.de/pfad", "localhost:8090") bleiben wie bisher
+    (fehlendes https:// wird ergänzt). Ein Name ohne Punkt ("YouTube", auch "https://YouTube")
+    wird über KNOWN_SITES aufgelöst, sonst zu einer Websuche. Andere Schemata (file:, ms-settings:,
+    javascript:) werden nie durchgereicht -- sie landen als Suchbegriff in der Websuche."""
+    url = (url or "").strip()
+    if not url:
+        return ""
+    scheme = re.match(r"(?i)^(https?)://", url)
+    rest = url[scheme.end():] if scheme else url
+    host = re.split(r"[/?#\s]", rest, maxsplit=1)[0]
+    hostname = host.rsplit("@", 1)[-1].split(":", 1)[0]
+    if "." in hostname or hostname.lower() == "localhost" or hostname.startswith("["):
+        return url if scheme else "https://" + url
+    name = rest.strip().rstrip("/")
+    key = re.sub(r"[\s_-]+", "", name.lower())
+    if key in KNOWN_SITES:
+        return KNOWN_SITES[key]
+    if "{query}" not in (search_url or "") or not search_url.startswith(("https://", "http://")):
+        search_url = SEARCH_URL
+    return search_url.replace("{query}", urllib.parse.quote_plus(name))
+
 
 def _safe_for_command_line(url: str) -> bool:
     """Eine Adresse geht nur dann als ARGUMENT an einen festgelegten Browser, wenn sie keine Leerzeichen,
@@ -101,11 +158,9 @@ class ControlService:
     def open_browser(self, url: str) -> bool:
         """Öffnet `url` im Standard-Browser des Nutzers (siehe Moduldoc —
         nicht zu verwechseln mit WindowsAgentService.open_browser())."""
-        if not url or not url.strip():
+        url = normalize_url(url, str(cfg_get(self._settings, "apps.search_url", "") or SEARCH_URL))
+        if not url:
             return False
-        url = url.strip()
-        if not url.startswith(("http://", "https://")):
-            url = "https://" + url
         configured = self._configured_browser()
         if configured and not _safe_for_command_line(url):
             logger.warning("Adresse enthält Leer-/Steuer-/Anführungszeichen — nicht als Argument an %s, nutze den Standard-Browser", configured[0])

@@ -461,18 +461,23 @@ class GoalAgent:
     def _plan(self, text: str) -> GoalPlan | None:
         if self.decisions is None:
             return None
+        # Live-Test 2026-09-26: "bis zum Sommer 2027" wurde ohne heutiges Datum zu "1 Jahr" (real ~9 Monate),
+        # Teilziele waren vage ("Grundwortschatz und Satzbau erlernen").
         system = (
             "Du hilfst, ein Langzeit-Ziel (Monate bis Jahre) in einen klaren Plan zu zerlegen. Antworte nur mit JSON. "
             "title: kurzer, konkreter Zieltitel (max. 8 Wörter). goal_type: business (Geschäft, Karriere, Geld), "
             "personal (Gesundheit, Fitness, Gewohnheit, Lernen, Privates) oder technical (Software, System, "
             "Migration, Architektur). why: ein Satz, warum das Ziel wichtig ist. success_criteria: 2-4 messbare "
-            "Kriterien. horizon: realistischer Zeitrahmen (z.B. '6 Monate'). milestones: 3-6 aufeinander aufbauende "
-            "Teilziele in sinnvoller Reihenfolge, jedes ein kurzer Satz. Alles auf Deutsch; wenn du den Nutzer "
+            "Kriterien. horizon: realistischer Zeitrahmen (z.B. '6 Monate'); nennt der Nutzer einen Zeitpunkt "
+            "('bis Sommer 2027', 'bis März'), rechne vom heutigen Datum aus und nenne beides, z.B. "
+            "'ca. 9 Monate (bis Sommer 2027)'. milestones: 3-6 aufeinander aufbauende Teilziele in sinnvoller "
+            "Reihenfolge, jedes ein kurzer Satz mit einem überprüfbaren Ergebnis (z.B. 'A2-Niveau: einfache "
+            "Alltagsgespräche führen' statt 'Grundwortschatz lernen'). Alles auf Deutsch; wenn du den Nutzer "
             "ansprichst, dann immer mit du (nie Sie)."
         )
+        prompt = f"Heute ist der {datetime.now().strftime('%d.%m.%Y')}.\nZiel des Nutzers: {text.strip()[:800]}"
         return self.decisions.structured(
-            GoalPlan, system, f"Ziel des Nutzers: {text.strip()[:800]}", task_type="goal_planning",
-            timeout_seconds=self.llm_timeout,
+            GoalPlan, system, prompt, task_type="goal_planning", timeout_seconds=self.llm_timeout,
         )
 
     @staticmethod
@@ -810,10 +815,16 @@ class GoalAgent:
             return None
         system = (
             "Du bist Trinitys Goal Engine. Schlage GENAU EINEN konkreten, kleinen nächsten Schritt vor, der das "
-            "nächste offene Teilziel wirklich voranbringt. kind: research (Trinity recherchiert Quellen und schreibt "
+            "nächste offene Teilziel wirklich voranbringt. Der Schritt ist in EINER Sitzung von 15-90 Minuten "
+            "erledigt: ein ganzes Teilziel (z.B. 'Basiskurs absolvieren') ist KEIN Schritt, sondern der erste "
+            "konkrete Handgriff dorthin (z.B. 'Drei Anfängerkurse vergleichen und einen auswählen'). kind: research (Trinity recherchiert Quellen und schreibt "
             "eine Notiz — query = Suchbegriff), learn (Trinity lernt ein Thema im Learn Mode — query = Thema), note "
             "(Trinity schreibt einen Plan, eine Checkliste oder einen Entwurf — query = Thema der Notiz) oder task "
-            "(eine Aufgabe, die nur der Nutzer selbst erledigen kann). title: kurz und konkret (max. 10 Wörter). "
+            "(eine Aufgabe, die nur der Nutzer selbst erledigen kann). title: kurz und konkret (max. 10 Wörter), "
+            "mit einem überprüfbaren Ergebnis — was genau, wie viel, bis wann (z.B. '20 Minuten täglich Vokabeln "
+            "mit einer App, eine Woche lang' statt 'Grundwortschatz lernen'). query: ein gängiger Suchbegriff, wie "
+            "ihn ein Mensch in eine Suchmaschine oder Wikipedia tippt (z.B. 'Spanische Grammatik'); nie erfundene "
+            "Wörter, Buch- oder Produkttitel, die du nicht sicher kennst. "
             "rationale: ein Satz, warum genau jetzt. milestone: das Teilziel, auf das der Schritt einzahlt. "
             "effort_minutes: realistischer Aufwand. Nie etwas, das nach außen handelt (Mails, Käufe, Posts). "
             "Nichts wiederholen, was schon erledigt oder abgelehnt ist. Deutsch, den Nutzer immer mit du ansprechen "

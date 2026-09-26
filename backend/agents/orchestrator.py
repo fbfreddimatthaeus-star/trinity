@@ -533,7 +533,11 @@ class Orchestrator:
 
         result = self.image_gen_service.generate(prompt)
         if result is None:
-            msg = "Das Bild konnte ich gerade nicht erzeugen."
+            if getattr(self.image_gen_service, "last_error", None) == "missing_packages":
+                msg = ("Für Bilder fehlen mir die optionalen Pakete — die lassen sich mit install.bat /full "
+                       "nachinstallieren.")
+            else:
+                msg = "Das Bild konnte ich gerade nicht erzeugen."
             return {"chat": msg, "speech": msg, "image": None}
         return {
             "chat": f'Bild erzeugt: "{result.prompt}"',
@@ -651,7 +655,9 @@ class Orchestrator:
             "clipboard_set (args: text), open_browser (args: url — Trinitys "
             "eigener, sichtbarer Automatisierungs-Browser), open_url (args: "
             "url — die URL im GEWÖHNLICHEN Standard-Browser des Nutzers "
-            "öffnen), open_file (args: path — eine Datei oder einen Ordner "
+            "öffnen; immer eine vollständige Adresse mit Domain, z.B. "
+            "\"Mach YouTube auf\" -> https://www.youtube.com, nie nur den "
+            "Namen der Seite), open_file (args: path — eine Datei oder einen Ordner "
             "öffnen), close_app (args: name — eine laufende Anwendung "
             "ordentlich schließen, z.B. Chrome, Notepad, Spotify; \"Browser\" "
             "meint den gerade genutzten Browser). Passt der Befehl zu keiner Aktion, gib "

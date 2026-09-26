@@ -472,3 +472,21 @@ def test_semantic_repeats_are_caught_with_jev_probabilities(tmp_path):
     agent.decisions.choose.side_effect = lambda q, options, context="": Choice(
         option="no", probabilities={"yes": 0.2, "no": 0.8}, confidence=0.8, method="logprobs")
     assert agent._is_repeat(candidate, agent.list_goals()[0]) is None
+
+
+# ---- Live-Test 2026-09-26: Horizont vom heutigen Datum aus, überprüfbare Teilziele, echte Suchbegriffe ----
+def test_the_plan_prompt_knows_today_so_a_deadline_becomes_a_real_horizon(tmp_path):
+    agent, _ = make_agent(tmp_path)
+    agent.create_goal("Bis zum Sommer 2027 fließend Spanisch sprechen")
+    system, prompt = agent.decisions.structured.call_args.args[1:3]
+    assert prompt.startswith(f"Heute ist der {datetime.now().strftime('%d.%m.%Y')}.")
+    assert "Bis zum Sommer 2027" in prompt and "rechne vom heutigen Datum aus" in system
+    assert "überprüfbaren Ergebnis" in system
+
+
+def test_the_proposal_prompt_asks_for_real_search_terms_and_checkable_steps(tmp_path):
+    agent, _ = make_agent(tmp_path, proposal=None)
+    goal = agent.create_goal("Halbmarathon laufen")["goal"]
+    agent.review_goal(goal["slug"], force=True, notify=False)
+    system = agent.decisions.structured.call_args.args[1]
+    assert "nie erfundene Wörter" in system and "wie viel, bis wann" in system

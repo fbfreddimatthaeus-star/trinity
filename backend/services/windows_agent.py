@@ -15,6 +15,7 @@ import logging
 import os
 import shutil
 import subprocess
+import time
 from pathlib import Path
 
 logger = logging.getLogger("trinity.windows_agent")
@@ -41,6 +42,10 @@ KNOWN_APPS = {
 
 
 class WindowsAgentService:
+    # keyboard_type(): so lange bekommt die Ziel-App für Strg+V, bevor die alte
+    # Zwischenablage zurückkommt (zu früh -> sie fügt den ALTEN Inhalt ein).
+    clipboard_restore_delay = 0.5
+
     # ------------------------------------------------------------------
     # Apps öffnen
     # ------------------------------------------------------------------
@@ -152,8 +157,11 @@ class WindowsAgentService:
         try:
             from playwright.sync_api import sync_playwright
 
-            if not url.startswith(("http://", "https://")):
-                url = "https://" + url
+            from backend.services.control_service import normalize_url
+
+            url = normalize_url(url)  # "YouTube" -> echte Adresse statt https://YouTube
+            if not url:
+                return False
 
             playwright = sync_playwright().start()
             browser = playwright.chromium.launch(headless=False)
@@ -211,17 +219,28 @@ class WindowsAgentService:
         deutschsprachig) — stattdessen über die Zwischenablage + Strg+V
         (`pyperclip` ist bereits Projekt-Abhängigkeit, siehe
         get_clipboard/set_clipboard oben), das funktioniert für jeden
-        Unicode-Text zuverlässig. Nebenwirkung, dokumentiert in STATUS.md
-        'Bekannte Grenzen': überschreibt kurz die echte Zwischenablage des
-        Nutzers, kein automatisches Wiederherstellen."""
+        Unicode-Text zuverlässig. Seit 2026-09-26 wird ein vorheriger TEXT in
+        der Zwischenablage danach wiederhergestellt (nach einer kurzen Pause,
+        weil die Ziel-App Strg+V asynchron verarbeitet); Bilder/Dateien kann
+        pyperclip nicht lesen — die bleiben wie bisher überschrieben."""
         if not text:
             return False
         try:
             import pyautogui
             import pyperclip
 
+            try:
+                previous = pyperclip.paste()
+            except Exception:  # noqa: BLE001 — nicht lesbar: dann eben nicht wiederherstellen
+                previous = None
             pyperclip.copy(text)
             pyautogui.hotkey("ctrl", "v")
+            if previous:
+                time.sleep(self.clipboard_restore_delay)
+                try:
+                    pyperclip.copy(previous)
+                except Exception as exc:  # noqa: BLE001 — der Text ist trotzdem getippt
+                    logger.debug("Zwischenablage nicht wiederhergestellt: %s", exc)
             return True
         except Exception as exc:  # noqa: BLE001
             logger.warning("Echte Texteingabe fehlgeschlagen: %s", exc)

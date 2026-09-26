@@ -7,4 +7,5 @@ const { contextBridge, ipcRenderer } = require("electron");
 // nicht lesen darf (contextIsolation/kein nodeIntegration).
 contextBridge.exposeInMainWorld("trinityDisplayAPI", {
   getStats: () => ipcRenderer.invoke("display-stats"),
+  getWsToken: () => ipcRenderer.invoke("get-ws-token"), // B7 (2026-09-26)
 });

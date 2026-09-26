@@ -5,7 +5,16 @@ from __future__ import annotations
 
 from unittest.mock import MagicMock, patch
 
+import pytest
+
 from backend.services.image_gen_service import ImageGenService, _slugify
+
+
+@pytest.fixture(autouse=True)
+def packages_present():
+    """torch/diffusers sind seit 2026-09-26 optional — diese Tests laufen auch in einer Kern-venv."""
+    with patch.object(ImageGenService, "packages_available", return_value=True):
+        yield
 
 
 def make_service(local=None, tmp_path=None, **overrides):
@@ -106,3 +115,15 @@ def test_slugify_produces_safe_filename_fragment():
     assert _slugify("Ein Fuchs im Wald!") == "ein-fuchs-im-wald"
     assert _slugify("") == "bild"
     assert _slugify("äöü") == "bild"
+
+
+# ---- B5 (2026-09-26): ohne die optionalen Pakete gar nicht erst Ollama entladen ----
+def test_missing_packages_are_reported_without_unloading_ollama():
+    local = MagicMock()
+    svc = make_service(local=local)
+    with patch.object(ImageGenService, "packages_available", return_value=False), \
+         patch.object(svc, "_build_pipeline") as mock_build:
+        assert svc.generate("eine Katze") is None
+    assert svc.last_error == "missing_packages"
+    local.unload_all.assert_not_called()
+    mock_build.assert_not_called()

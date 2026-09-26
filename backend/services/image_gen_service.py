@@ -1,5 +1,5 @@
 """
-ImageGenService — Langzeit-Ziel "Bild-Generierung" (TRINITY_Zieldatei_v2.md):
+ImageGenService — Langzeit-Ziel "Bild-Generierung" (TRINITY_Zieldatei.md):
 lokale Text-zu-Bild-Erzeugung über ein kleines, few-step-optimiertes
 Stable-Diffusion-Modell (Standard: stabilityai/sd-turbo, via `diffusers`).
 
@@ -30,6 +30,7 @@ from __future__ import annotations
 
 import base64
 import gc
+import importlib.util
 import io
 import logging
 import re
@@ -64,6 +65,12 @@ class ImageGenService:
         self.device = cfg_get(settings, "image_gen.device", "cpu")
         self.output_dir = Path(cfg_get(settings, "image_gen.output_dir", "outputs/images"))
         self._local = local_llm_service
+        self.last_error: str | None = None
+
+    @staticmethod
+    def packages_available() -> bool:
+        """torch + diffusers sind seit 2026-09-26 optional (backend/requirements-optional.txt)."""
+        return all(importlib.util.find_spec(name) is not None for name in ("torch", "diffusers"))
 
     # ------------------------------------------------------------------
     def generate(self, prompt: str) -> ImageGenResult | None:
@@ -75,6 +82,12 @@ class ImageGenService:
         prompt = (prompt or "").strip()
         if not prompt:
             return None
+        # Ohne die optionalen Pakete gar nicht erst Ollama entladen (B5, 2026-09-26).
+        if not self.packages_available():
+            self.last_error = "missing_packages"
+            logger.warning("Bild-Generierung: torch/diffusers fehlen — optionale Pakete mit install.bat /full nachholen")
+            return None
+        self.last_error = None
 
         if self._local is not None:
             try:

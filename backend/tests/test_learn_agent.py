@@ -464,3 +464,25 @@ def test_status_sentence_without_session(tmp_path):
     agent, *_ = make_agent(tmp_path)
     assert agent.status_sentence() == "Ich lerne gerade nichts."
     assert agent.public_state()["active_session"] is None
+
+
+# ---- 2026-09-26: "Kontext aktivieren" übersteht einen Neustart (vorher nur im Speicher) ----
+def test_pinning_survives_a_restart_and_unpinning_too(learned):
+    agent, vault = learned
+    assert agent.set_pinned("python-asyncio", True) is True
+    meta_path = vault / "Skills" / "python-asyncio" / "meta.json"
+    assert json.loads(meta_path.read_text(encoding="utf-8"))["pinned"] is True
+    restarted = LearnAgent({"learn": {}}, FakeRouter(), SimpleNamespace(vault_path=vault), web_search=FakeSearch())
+    assert restarted.pinned_skill_slugs() == ["python-asyncio"]
+    assert restarted.get_available_skills()[0]["pinned"] is True
+    restarted.set_pinned("python-asyncio", False)
+    again = LearnAgent({"learn": {}}, FakeRouter(), SimpleNamespace(vault_path=vault), web_search=FakeSearch())
+    assert again.pinned_skill_slugs() == []
+
+
+def test_relearning_a_pinned_skill_keeps_it_pinned(learned):
+    agent, vault = learned
+    agent.set_pinned("python-asyncio", True)
+    run_session(agent, minutes=0.1)
+    meta = json.loads((vault / "Skills" / "python-asyncio" / "meta.json").read_text(encoding="utf-8"))
+    assert meta["pinned"] is True

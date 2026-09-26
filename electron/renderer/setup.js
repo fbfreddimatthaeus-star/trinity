@@ -109,9 +109,20 @@
 
   // Verbindung zum Backend: wird bis zum Erfolg alle 2s neu versucht (das
   // Backend startet oft erst, wenn der Wizard schon offen ist).
-  function connect() {
+  // B7 (2026-09-26): Token des Backends an die Adresse hängen (backend/main.py make_ws_token_check).
+  async function wsUrl() {
     try {
-      ws = new WebSocket(WS_URL);
+      const token = await window.setupAPI?.getWsToken?.();
+      return token ? `${WS_URL}/?token=${encodeURIComponent(token)}` : WS_URL;
+    } catch (_err) {
+      return WS_URL;
+    }
+  }
+
+  async function connect() {
+    const url = await wsUrl();
+    try {
+      ws = new WebSocket(url);
     } catch (err) {
       setTimeout(connect, 2000);
       return;

@@ -55,7 +55,7 @@ Es geht nicht darum, dass alles klappt, sondern dass wir erfahren, **wo es hakt*
 **Schritte**
 1. Entpacke Trinity in einen neuen Ordner (z. B. `C:\Trinity Test`).
 2. **Doppelklick auf `install.bat`.** (In einer Eingabeaufforderung müsstest du `.\install.bat` tippen — Doppelklick ist einfacher.)
-3. Warte. Das dauert je nach Internet **5–20 Minuten** (Python-Pakete ca. 1–2 GB, Oberfläche ca. 130 MB).
+3. Warte. Kurz vor Schluss fragt das Fenster nach den **optionalen Paketen** (ca. 2 GB) — für diesen Test mit **J** beantworten (sonst fehlt in Fall 10 das Code-Wissen). Das dauert je nach Internet **5–20 Minuten** (Python-Pakete ca. 0,5 GB Kern + ca. 2 GB optional, Oberfläche ca. 130 MB).
 4. Danach **Doppelklick auf `start-trinity.bat`.**
 5. *(Optional)* Führe `install.bat` ein zweites Mal aus.
 
@@ -63,6 +63,7 @@ Es geht nicht darum, dass alles klappt, sondern dass wir erfahren, **wo es hakt*
 - Ein Fenster „TRINITY - Installation" mit den Schritten `[1/4] Suche Python …`, `[2/4] Suche Node.js …`, `[3/4] Suche Ollama …`, `[4/4] Richte Trinity ein …` und jeweils „gefunden: …".
 - Am Ende: **„Installation abgeschlossen. Starte Trinity mit start-trinity.bat"**.
 - Nach `start-trinity.bat`: zwei neue Fenster (Backend und Trinity). Das Trinity-Fenster zeigt zuerst eine **leuchtende Kugel mit „Trinity startet..."**, dann erscheint der Einrichtungsassistent (Fall 2).
+- Kurz vor Schluss die Frage „Jetzt mitinstallieren [J,N]?“ — ohne Antwort geht es nach 30 Sekunden mit N weiter.
 - Beim zweiten `install.bat`-Lauf: „schon vorhanden" und **keine** erneute lange Installation.
 
 **Bestanden, wenn** kein `[FEHLER]` erscheint und nach `start-trinity.bat` der Einrichtungsassistent öffnet, ohne dass du etwas in der Eingabeaufforderung tippen musstest.
@@ -264,22 +265,24 @@ Es geht nicht darum, dass alles klappt, sondern dass wir erfahren, **wo es hakt*
 
 **Ziel:** Trinity hat ihren eigenen Quellcode „gelesen" und kann Fragen dazu mit echten Zitaten beantworten, statt zu raten. Sie lernt außerdem im Hintergrund aus euren bisherigen Coding-Gesprächen dazu.
 
+**Voraussetzung:** die optionalen Pakete (Fall 1, Frage mit **J** beantwortet — oder nachträglich `install.bat /full`). Ohne sie steht im Log „CodebaseRAG deaktiviert … `install.bat /full` nachholen", und Trinity antwortet ohne Code-Wissen — das ist dann kein Fehler.
+
 **Schritte**
 1. Trinity frisch starten (mit `start-trinity.bat`). Öffne `logs\trinity.log` mit dem Editor.
 2. Suche die Zeile `RAG: Codebase indexiert - … Chunks aus … Dateien` — sie erscheint automatisch, ohne dass du etwas tun musst. Direkt danach `RAG: Datei-Überwachung gestartet`. Etwas weiter oben im Log (nur beim allerersten Mal seit einem Neustart nötig) steht außerdem `Learner: … neue Interaktionen zum RAG-Index hinzugefügt` — auch das läuft von selbst.
-3. Sage oder tippe **genau so**: **„Erkläre diesen Code: welche Modelle kennt dein Routing?"**
-4. *(Optional)* Eine zweite Frage nach demselben Muster, z. B. **„Erkläre diesen Code: wie funktioniert deine Selbstentwicklung?"**
+3. Frag ganz normal: **„Welche Modelle kennt dein Routing?"**
+4. *(Optional)* Eine zweite beiläufige Frage, z. B. **„Wie funktioniert dein TTS-Service?"** — oder ausdrücklich mit Signalwort: **„Erkläre diesen Code: wie funktioniert deine Selbstentwicklung?"**
 
 **Das solltest du sehen und hören**
 - Die beiden Log-Zeilen aus Schritt 2 (Zahlen dürfen anders sein — wichtig ist, dass sie überhaupt auftauchen und keine Fehlermeldung danebensteht).
 - Auf die Frage aus Schritt 3: eine Antwort mit **konkreten, echten Modellnamen und der tatsächlichen Reihenfolge** (ein primäres und ein sekundäres lokales Modell, ein eigenes Modell nur für Code, Claude als allerletzte Option) — keine allgemeine Lehrbuch-Erklärung, wie ein „Modell-Router" theoretisch funktionieren könnte.
-- **Wichtig, das ist kein Zufall:** die Frage muss mit dem Signalwort **„Erkläre diesen Code:"** (oder ähnlich: „schreib mir code", „debug diesen", „code review") beginnen. Eine beiläufige Frage ohne dieses Wort, z. B. nur „Wie funktioniert dein Routing?", nutzt das Codebase-Wissen **noch nicht** — das ist ein bekannter, noch offener Punkt und kein Fehler bei dir.
+- **Seit 2026-09-26** reicht eine beiläufige Frage an Trinity über sich selbst („dein Routing", „deine Stimme", „wie bist du gebaut"). Mit Signalwort („Erkläre diesen Code:", „code review" …) antwortet das Code-Modell, ohne das normale Chat-Modell — beide bekommen den Code-Ausschnitt. Findet Trinity keinen ausreichend passenden Ausschnitt (z. B. bei „Wie speicherst du Fakten?"), antwortet sie wie vorher ohne Code-Wissen.
 
 **Bestanden, wenn** beide Log-Zeilen erscheinen **und** die Antwort auf Schritt 3 erkennbar aus dem echten Code stammt statt generisch zu klingen.
 
 **Zusatz (optional):** Trage in `config\settings.json` unter `"rag"` `"enabled": false` ein und starte neu: die beiden Log-Zeilen aus Schritt 2 bleiben aus, und dieselbe Frage aus Schritt 3 liefert wieder eine allgemeine statt einer code-zitierenden Antwort — kein Fehler, das Feature ist dann bewusst aus.
 
-**Falls die Antwort trotz „Erkläre diesen Code:" generisch bleibt** (kam bei der Sprachausgabe-Frage vor der Nachbesserung vom 2026-09-22 vor, sollte jetzt behoben sein): notier einfach die genaue Frage, das hilft beim Nachjustieren — kein Absturz, nur eine noch nicht perfekte Trefferquote bei dieser einen Formulierung.
+**Falls die Antwort generisch bleibt** (kam bei der Sprachausgabe-Frage vor der Nachbesserung vom 2026-09-22 vor, sollte jetzt behoben sein): notier einfach die genaue Frage, das hilft beim Nachjustieren — kein Absturz, nur eine noch nicht perfekte Trefferquote bei dieser einen Formulierung.
 
 ---
 

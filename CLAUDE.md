@@ -278,29 +278,29 @@ C:\Users\Frederik\trinity-vault\
 ## Definition of Done — Neustart
 
 ### Kern (zuerst, alles andere darauf aufbauend)
-- [ ] venv aktiv, .gitignore korrekt, git init
-- [ ] Electron startet, Tray-Icon sichtbar, Win+J funktioniert
-- [ ] Python WebSocket-Server läuft, Electron verbindet sich
-- [ ] LLMService + ModelRouter: Routing auf Qwen/DeepSeek/Claude funktioniert
-- [ ] TTSService: Piper spricht, Fallback pyttsx3 getestet, `tts_done` Event wird gesendet
-- [ ] STTService: Whisper transkribiert, Silero-VAD aktiv
-- [ ] **Voice Loop: 5 Zyklen hintereinander ohne Einfrieren** ← kritischster Test
-- [ ] Waveform-Animation: alle 4 States korrekt
-- [ ] MemoryService: Vault verbunden, get_context() < 1.500 Tokens
-- [ ] Two-Stage Antworten: kurz bei einfachen Fragen, zweistufig bei komplexen
-- [ ] Persönlichkeit: direkt, kein "Gerne!", eigene Meinung
+- [x] venv aktiv, .gitignore korrekt, git init
+- [x] Electron startet, Tray-Icon sichtbar, Win+J funktioniert
+- [x] Python WebSocket-Server läuft, Electron verbindet sich
+- [ ] LLMService + ModelRouter: Routing auf Qwen/DeepSeek/Claude funktioniert — Qwen/DeepSeek real bestätigt; Claude nie live (Key bewusst Platzhalter, siehe STATUS.md)
+- [x] TTSService: Piper spricht, Fallback pyttsx3 getestet, `tts_done` Event wird gesendet (Piper ersetzt durch pyttsx3 als Standard und XTTS v2, siehe Stack)
+- [x] STTService: Whisper transkribiert, Silero-VAD aktiv
+- [x] **Voice Loop: 5 Zyklen hintereinander ohne Einfrieren** ← kritischster Test (real mit Mikrofon, STATUS.md Phase 7.1)
+- [x] Waveform-Animation: alle 4 States korrekt
+- [x] MemoryService: Vault verbunden, get_context() < 1.500 Tokens
+- [x] Two-Stage Antworten: kurz bei einfachen Fragen, zweistufig bei komplexen
+- [x] Persönlichkeit: direkt, kein "Gerne!", eigene Meinung
 
 ### Erweiterungen (nach stabilem Kern)
 - [x] SelfOptimizeService + Selbstentwicklung auf Befehl (chat-/sprachgesteuerter self_dev-Intent, kein automatischer Nightly-Job mehr, siehe STATUS.md 2026-09-08)
-- [ ] Orchestrator + Intent-Routing (chat/email/briefing/remember/windows/stage)
-- [ ] WindowsAgent: App öffnen, Fenster steuern, Browser via Playwright
-- [ ] ProactiveAgent: proaktive Meldungen nach Regeln
-- [ ] Telegram Bot (Token vorhanden, Chat-ID: einmal Bot anschreiben dann automatisch)
-- [ ] Budget-Guard + Kosten-Tracking
-- [ ] TrinityOS Shell (fullscreen overlay)
-- [ ] Ambient Display (zweiter Monitor)
-- [ ] Gmail OAuth (credentials.json aus Google Cloud Console nötig)
-- [ ] Builder-Modus im Display
+- [x] Orchestrator + Intent-Routing (chat/email/briefing/remember/windows/stage) — email/briefing sind Platzhalter (Gmail zurückgestellt)
+- [x] WindowsAgent: App öffnen, Fenster steuern, Browser via Playwright
+- [x] ProactiveAgent: proaktive Meldungen nach Regeln
+- [x] Telegram Bot (Token vorhanden, Chat-ID: einmal Bot anschreiben dann automatisch)
+- [x] Budget-Guard + Kosten-Tracking
+- [x] TrinityOS Shell (fullscreen overlay)
+- [x] Ambient Display (zweiter Monitor)
+- [ ] Gmail OAuth (credentials.json aus Google Cloud Console nötig) — zurückgestellt (Nutzer-Anweisung)
+- [x] Builder-Modus im Display
 - [ ] Hand-Tracking via MediaPipe (Hardware nötig)
 
 ---
@@ -309,11 +309,11 @@ C:\Users\Frederik\trinity-vault\
 
 | Key | Status |
 |---|---|
-| Anthropic API | ✅ vorhanden + getestet |
-| Piper TTS | ✅ lokal, kein Key nötig |
+| Anthropic API | ⬜ bewusst Platzhalter (Nutzer-Entscheidung, Trinity läuft 100 % lokal) |
+| Piper TTS | — nicht mehr genutzt (pyttsx3 / XTTS v2, lokal, kein Key nötig) |
 | Ollama (Qwen 2.5 14B) | ✅ läuft, 100% GPU |
 | Ollama (DeepSeek-R1 14B) | ✅ läuft, Fallback |
-| Ollama (qwen2.5-coder:14b) | ⬜ noch pullen |
+| Ollama (qwen2.5-coder:14b) | ✅ installiert |
 | ElevenLabs | ⚠️ Free-Plan, HTTP 402 — nicht genutzt |
 | Telegram Bot Token | ✅ vorhanden — Chat-ID: Bot einmal anschreiben |
 | Gmail credentials.json | ⬜ aus Google Cloud Console holen |

@@ -28,7 +28,9 @@ Phase 11 Feature 1 (Codebase-RAG, "Trinity kennt sich selbst"): bei
 task_type=="code" hängt `_augment_with_rag_context()` relevante Ausschnitte
 aus Trinitys eigenem Quellcode an den System-Prompt (siehe
 codebase_rag.py) — optional, ohne codebase_rag-Instanz oder ohne Index
-unverändertes Verhalten.
+unverändertes Verhalten. Seit 2026-09-26 auch bei beiläufigen Fragen an
+Trinity über sich selbst ("Wie funktioniert dein TTS-Service?", siehe
+is_self_question()), mit dem normalen Chat-Modell.
 
 Cloud-Provider (2026-09-23, siehe cloud_llm_service.py): ein llm_routing-
 Eintrag darf statt eines Modellnamens ein Objekt sein,
@@ -57,6 +59,7 @@ import asyncio
 import contextlib
 import contextvars
 import logging
+import re
 import threading
 import time
 
@@ -101,6 +104,39 @@ def interactive_turn():
         yield
     finally:
         _INTERACTIVE_TURN.reset(token)
+
+
+# Codebase-RAG auch bei beiläufigen Fragen an Trinity über sich selbst (Nutzer-
+# Entscheidung 2026-09-26, Option b): vorher nur bei task_type "code", also nur mit
+# Signalwort wie "Erkläre diesen Code:". Bewusst eng: Trinity muss angesprochen sein
+# UND es muss um ihr Innenleben gehen — "Wie geht es dir?" oder "Was hältst du von
+# Python?" bekommen keinen Code-Kontext.
+_SELF_TECH = (
+    r"(?:code|quellcode|programm\w*|architektur|aufbau|service\w*|dienst\w*|modul\w*|dateien|datei|"
+    r"funktion(?:en)?|klasse\w*|backend|frontend|electron|modell\w*|routing|router|llm|prompt\w*|"
+    r"pipeline|agent\w*|orchestrator|tts|stt|sprachausgabe|spracherkennung|stimme|whisper|xtts|pyttsx3|"
+    r"wake[\s-]?word|voice[\s-]?loop|gedächtnis|gedaechtnis|speicher\w*|vault|kontext\w*|rag|"
+    r"selbstentwicklung|self[\s-]?dev|builder|dashboard|websocket|telegram|fugu|jev|colibri|"
+    r"goal[\s-]?engine|zielen?[\s-]?engine|ollama|qwen|deepseek|entscheidungen)"
+)
+_SELF_OWNED_TECH = re.compile(
+    rf"\b(?:dein\w*|trinity\w*)\s+(?:[\w-]+\s+){{0,2}}{_SELF_TECH}\b", re.IGNORECASE)
+_SELF_HOW_BUILT = re.compile(
+    r"\bwie\s+(?:bist|wurdest)\s+du\s+(?:\w+\s+){0,2}(?:gebaut|programmiert|aufgebaut|entwickelt|implementiert)\b"
+    r"|\bwie\s+funktionierst\s+du\b|\bworaus\s+bestehst\s+du\b"
+    r"|\bwelche\s+(?:\w+\s+)?modelle\s+(?:kennst|nutzt|verwendest|benutzt|hast)\s+du\b"
+    r"|\bwie\s+(?:entscheidest|wählst|waehlst)\s+du\b[^.?!]*\bmodell",
+    re.IGNORECASE)
+_ASKS = re.compile(r"\?|\b(?:erklär\w*|erklaer\w*|beschreib\w*|zeig\w*|verrat\w*)\b", re.IGNORECASE)
+
+
+def is_self_question(text: str) -> bool:
+    """Fragt der Nutzer Trinity nach ihrem eigenen Aufbau? (siehe _SELF_TECH oben)"""
+    if not isinstance(text, str) or not text.strip():
+        return False
+    if _SELF_HOW_BUILT.search(text):
+        return True
+    return bool(_ASKS.search(text) and _SELF_OWNED_TECH.search(text))
 
 
 def _without_apology(on_chunk):
@@ -297,6 +333,14 @@ class ModelRouter:
             if isinstance(msg, dict) and msg.get("role") == "user" and isinstance(msg.get("content"), str):
                 return msg["content"]
         return ""
+
+    def _asks_about_itself(self, messages: list[dict]) -> bool:
+        """Option b (2026-09-26): nur bei vom Nutzer gestellten Anfragen (interactive_turn)
+        und nie bei Jev-JSON-Aufrufen — Hintergrund-Prompts (Fakt-Extraktion, Kontext-
+        Auswahl) enthalten Nutzertext, sind aber keine Frage an Trinity."""
+        if not _INTERACTIVE_TURN.get() or getattr(self._tls, "response_format", None) is not None:
+            return False
+        return is_self_question(self._last_user_message(messages))
 
     def _augment_with_rag_context(self, system_prompt: str, messages: list[dict]) -> str:
         """Phase 11 Feature 1: bei task_type=='code' hängt CodebaseRAG die
@@ -556,6 +600,14 @@ class ModelRouter:
     # ------------------------------------------------------------------
     def _count_attempt(self) -> None:
         self._tls.attempts = getattr(self._tls, "attempts", 0) + 1
+        # B8 (2026-09-26): hat ein früherer Versuch schon Fragmente gestreamt und ist dann
+        # gescheitert, räumt der Streaming-Callback (falls er das kann) die Blase auf.
+        reset = getattr(getattr(self._tls, "stream", None), "reset_if_dirty", None)
+        if callable(reset):
+            try:
+                reset()
+            except Exception as exc:  # noqa: BLE001 — reine Anzeige, nie die Antwort gefährden
+                logger.debug("Stream-Reset fehlgeschlagen: %s", exc)
 
     def last_decision(self) -> RoutingDecision | None:
         """Die RoutingDecision des letzten ask()-Aufrufs IM AUFRUFENDEN THREAD
@@ -628,10 +680,10 @@ class ModelRouter:
         `on_chunk` (Block A1, Token-Streaming, Callable[[str], None]):
         None (Standard) -> unverändertes Blockierverhalten. Gesetzt -> wird
         an JEDE versuchte Stufe (lokal UND Claude) durchgereicht, siehe
-        LocalLLMService.ask()/LLMService.ask() für die Callback-Semantik und
-        deren dokumentierte, akzeptierte Einschränkung bei einem Fehlschlag
-        MITTEN im Stream (selten, kein Crash, siehe dort). Cloud-Provider
-        liefern ihre Antwort als ein einziges Fragment.
+        LocalLLMService.ask()/LLMService.ask() für die Callback-Semantik. Hat
+        der Callback `reset_if_dirty()`, ruft der Router es vor jedem weiteren
+        Versuch auf (Fehlschlag MITTEN im Stream, siehe _count_attempt). Cloud-
+        Provider liefern ihre Antwort als ein einziges Fragment.
         """
         started = time.monotonic()
         self._tls.attempts = 0
@@ -645,12 +697,14 @@ class ModelRouter:
         )
         learned_target = self._learned_override(task_type, messages, decision)
         self._tls.decision = decision
+        self._tls.stream = on_chunk
         try:
             result = self._ask_inner(
                 system_prompt, messages, task_type, extended_timeout, on_chunk, timeout_seconds, learned_target,
             )
         finally:
             self._tls.response_format = None
+            self._tls.stream = None
         decision.outcome_source = str(result.get("source", "")) if isinstance(result, dict) else ""
         decision.latency_ms = int((time.monotonic() - started) * 1000)
         decision.attempts = getattr(self._tls, "attempts", 0)
@@ -676,7 +730,7 @@ class ModelRouter:
         else:
             local_timeout = self.self_dev_timeout if extended_timeout else None
 
-        if task_type == "code" and self.codebase_rag is not None:
+        if self.codebase_rag is not None and (task_type == "code" or self._asks_about_itself(messages)):
             system_prompt = self._augment_with_rag_context(system_prompt, messages)
 
         state = {"claude_tried": False}

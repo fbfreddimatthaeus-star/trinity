@@ -8,13 +8,17 @@ Jeder State-Übergang wird geloggt und per WebSocket an Electron gebroadcastet.
 from __future__ import annotations
 
 import asyncio
+import hmac
+import http
 import importlib.util
 import json
 import logging
 import os
 import queue
+import secrets
 import threading
 import time
+import urllib.parse
 import uuid
 from collections import deque
 from datetime import datetime, timezone
@@ -26,7 +30,8 @@ from backend.agents.learn_agent import LearnAgent
 from backend.agents.orchestrator import Orchestrator, classify_intent, classify_task_type
 from backend.agents.self_dev_orchestrator import SelfDevOrchestrator
 from backend.agents.web_research_agent import WebResearchAgent
-from backend.services import self_optimize, token_log
+from backend.services import config as config_module
+from backend.services import diagnostics_service, self_optimize, token_log
 from backend.services.budget_guard import BudgetGuard
 from backend.services.builder_service import BuilderService
 from backend.services.cloud_llm_service import PROVIDERS as CLOUD_PROVIDERS
@@ -92,6 +97,47 @@ ANSWER_META_KEYS = ("model_label", "tokens", "tokens_in", "turn_id")
 # Doppelklick geöffnete HTML-Datei hat ebenfalls den Origin "file://".
 WS_ALLOWED_ORIGINS = [None, "file://"]
 
+# B7 (2026-09-26) schließt diese Restlücke: das Backend erzeugt bei jedem Start einen
+# Zufalls-Token und legt ihn neben settings.json ab (nicht im Git); die Electron-Fenster
+# lesen ihn und hängen ihn als ?token= an die Verbindungs-URL. Eine lokal geöffnete
+# HTML-Datei (Origin ebenfalls "file://") kennt ihn nicht und wird abgewiesen. Clients
+# OHNE Origin (Skripte, Tests) bleiben erlaubt — sie laufen ohnehin lokal und könnten
+# die Datei selbst lesen. Abschaltbar mit websocket.require_token: false.
+WS_TOKEN_FILENAME = "ws_token"
+
+
+def ws_token_path() -> Path:
+    return Path(config_module.SETTINGS_PATH).parent / WS_TOKEN_FILENAME
+
+
+def write_ws_token() -> str | None:
+    """Neuer Token für diesen Start, atomar geschrieben. None, wenn das nicht geht —
+    dann verlangt der Server keinen Token (Regel 4: nie die eigenen Fenster aussperren)."""
+    token = secrets.token_urlsafe(32)
+    path = ws_token_path()
+    tmp = path.with_name(path.name + ".tmp")
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        tmp.write_text(token, encoding="utf-8")
+        os.replace(tmp, path)
+        return token
+    except OSError as exc:
+        logger.error("WebSocket-Token konnte nicht geschrieben werden (%s) — Verbindungen ohne Token-Prüfung", exc)
+        return None
+
+
+def make_ws_token_check(token: str | None):
+    """process_request für websockets.serve (läuft vor der Origin-Prüfung)."""
+    def process_request(connection, request):
+        if token is None or request.headers.get("Origin") != "file://":
+            return None  # kein Origin: erlaubt; Web-Origins lehnt origins= ab
+        offered = urllib.parse.parse_qs(urllib.parse.urlsplit(request.path).query).get("token", [""])[0]
+        if hmac.compare_digest(offered.encode("utf-8"), token.encode("utf-8")):
+            return None
+        logger.warning("WebSocket-Verbindung (Origin file://) ohne gültigen Token abgewiesen")
+        return connection.respond(http.HTTPStatus.FORBIDDEN, "Ungültiger oder fehlender Token.\n")
+    return process_request
+
 # 2026-09-23 (Aufgabe 1, Settings-Panel in der linken HUD-Leiste): NUR diese
 # Schalter dürfen über WS `settings_update` geändert werden — kein beliebiger
 # Schreibzugriff auf settings.json aus dem Renderer (Keys, Pfade, Tokens
@@ -153,6 +199,9 @@ PANEL_WS_HANDLERS = {
     "fugu_set_mode": "_ws_fugu_set_mode",
     "colibri_test": "_ws_colibri_test",
     "feedback": "_ws_feedback",
+    # 2026-09-26 (B4) — Diagnose-Paket für Tester (Settings-Panel)
+    "diagnostics_create": "_ws_diagnostics_create",
+    "diagnostics_open": "_ws_diagnostics_open",
 }
 
 # Nur Fallback, falls der Obsidian-Vault (noch) nicht erreichbar ist (Regel 10)
@@ -504,10 +553,25 @@ class TrinityCore:
         broadcasten (anders als vorher: früher hing das Ergebnis nur
         ungenutzt im `stage2`-Dict, jetzt broadcastet schon `handle_user_text`
         selbst währenddessen, siehe Docstring dort)."""
+        emitted = {"any": False}
+
         def _on_chunk(delta: str) -> None:
             if abandon_event is not None and abandon_event.is_set():
                 return
+            if delta:
+                emitted["any"] = True
             self.broadcast({"type": "stream_chunk", "stream_id": stream_id, "text": delta, "done": False})
+
+        def _reset_if_dirty() -> None:
+            # B8 (2026-09-26): der ModelRouter ruft das vor jedem weiteren Versuch auf.
+            # Scheiterte ein Modell MITTEN im Stream, leert die UI die Blase, statt die
+            # Antwort des nächsten Modells an die alten Fragmente anzuhängen.
+            if not emitted["any"] or (abandon_event is not None and abandon_event.is_set()):
+                return
+            emitted["any"] = False
+            self.broadcast({"type": "stream_chunk", "stream_id": stream_id, "text": "", "reset": True, "done": False})
+
+        _on_chunk.reset_if_dirty = _reset_if_dirty
         return _on_chunk
 
     def _broadcast_trinity_message(self, text: str, stream_id: str | None = None, meta: dict | None = None) -> None:
@@ -1732,6 +1796,27 @@ class TrinityCore:
         ok = bool(target is not None and Path(target).is_dir() and await self._in_executor(self.control_service.open_file, str(target)))
         await self._reply(ws, {"type": "vault_folder_opened", "ok": ok})
 
+    # --- Diagnose-Paket (B4, 2026-09-26) ------------------------------------
+    async def _ws_diagnostics_create(self, ws, data) -> None:
+        """ZIP mit Logs, Versionen und geschwärzten Einstellungen (diagnostics_service.py)."""
+        if not cfg_get(self.settings, "diagnostics.enabled", True):
+            await self._reply(ws, {"type": "diagnostics_result", "ok": False,
+                                   "message": "Das Diagnose-Paket ist ausgeschaltet (diagnostics.enabled)."})
+            return
+        result = await self._in_executor(diagnostics_service.create_bundle)
+        if result.get("ok"):
+            message = (f"Diagnose-Paket erstellt ({result['size_kb']} KB): {Path(result['path']).name} — "
+                       "ohne API-Keys, Tokens und Gesprächsverlauf.")
+        else:
+            message = f"Das Diagnose-Paket konnte ich nicht erstellen: {result.get('error')}"
+        await self._reply(ws, {"type": "diagnostics_result", **result, "message": message})
+
+    async def _ws_diagnostics_open(self, ws, data) -> None:
+        """Öffnet NUR den Ordner outputs/diagnose (nie eine Datei, nie etwas anderes)."""
+        folder = diagnostics_service.OUTPUT_DIR
+        ok = folder.is_dir() and await self._in_executor(self.control_service.open_file, str(folder))
+        await self._reply(ws, {"type": "diagnostics_opened", "ok": bool(ok)})
+
     # --- Meldungen --------------------------------------------------------
     async def _ws_notices_get(self, ws, data) -> None:
         with self._notice_lock:
@@ -2577,7 +2662,10 @@ async def main_async() -> None:
     async def handler(websocket):
         await _ws_handler(core, websocket)
 
-    server = await websockets.serve(handler, host, port, origins=WS_ALLOWED_ORIGINS)
+    ws_token = write_ws_token() if cfg_get(settings, "websocket.require_token", True) else None
+    server = await websockets.serve(
+        handler, host, port, origins=WS_ALLOWED_ORIGINS, process_request=make_ws_token_check(ws_token),
+    )
     logger.info("WebSocket-Server läuft auf ws://%s:%s", host, port)
 
     core.start_conversation_loop_thread()

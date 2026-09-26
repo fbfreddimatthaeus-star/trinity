@@ -10,8 +10,11 @@ ein echtes CodebaseRAG, der belegt, dass beide tatsächlich zusammenpassen.
 """
 from __future__ import annotations
 
+import importlib.util
 import json
 from datetime import datetime, timedelta, timezone
+
+import pytest
 
 from backend.services import self_optimize
 from backend.services.codebase_learner import CodebaseLearner
@@ -224,8 +227,15 @@ def test_run_learning_cycle_never_crashes_on_a_broken_rag(tmp_path):
 # ----------------------------------------------------------------------
 # Ende-zu-Ende gegen ein ECHTES CodebaseRAG (kein Fake) — belegt, dass
 # CodebaseLearner + CodebaseRAG an der gemeinsamen Schnittstelle wirklich
-# zusammenpassen, nicht nur aneinander vorbei gemockt sind.
+# zusammenpassen, nicht nur aneinander vorbei gemockt sind. Läuft nur mit den
+# (seit 2026-09-26 optionalen) RAG-Paketen, sonst übersprungen.
 # ----------------------------------------------------------------------
+needs_rag_packages = pytest.mark.skipif(
+    not all(importlib.util.find_spec(m) for m in ("chromadb", "sentence_transformers", "watchdog")),
+    reason="optionale RAG-Pakete nicht installiert (install.bat /full)")
+
+
+@needs_rag_packages
 def test_run_learning_cycle_end_to_end_with_a_real_rag(tmp_path):
     _log(
         "code", "Wie logge ich eine Interaktion?",

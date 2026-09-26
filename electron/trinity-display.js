@@ -12,6 +12,7 @@ const { app, BrowserWindow, screen, ipcMain } = require("electron");
 const path = require("path");
 const fs = require("fs");
 const { resolveDisplay } = require("./monitor-utils");
+const { readWsToken } = require("./settings-io");
 
 function loadSettings() {
   const settingsPath = path.join(__dirname, "..", "config", "settings.json");
@@ -98,6 +99,7 @@ function createDisplayWindow(settings) {
 }
 
 ipcMain.handle("display-stats", () => readStatsToday());
+ipcMain.handle("get-ws-token", () => readWsToken()); // B7 (2026-09-26)
 
 // Sicherheitsanforderung "manuelles Schließen" (nur für diese Display, siehe
 // Vorgabe "sauber beenden via Strg+C"): Electron beendet ein always-on-top,

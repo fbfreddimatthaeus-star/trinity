@@ -81,6 +81,11 @@ describe("Models-Panel: Fugu · Jev · Colibri", () => {
     }
   });
 
+  it("hängt nie null an (CDP-Check 2026-09-26: ohne laufenden Job stand wörtlich 'null' im Panel)", () => {
+    assert.match(models, /refs\.fugu\.append\(\.\.\.\[/);
+    assert.match(models, /colibriBlock\(ctx, colibri\),\s*\r?\n\s*\]\.filter\(Boolean\)\);/);
+  });
+
   it("Fortschritt eines Fugu-Jobs erscheint als Zeile im Verlauf und verschwindet mit dem Ergebnis", () => {
     assert.match(models, /"fugu_progress", "fugu_result"/);
     assert.match(models, /class: "msg system fugu-progress"/);

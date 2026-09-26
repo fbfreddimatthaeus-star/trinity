@@ -12,6 +12,7 @@ import json
 import logging
 import re
 import threading
+import time
 from typing import Callable
 
 import requests
@@ -97,6 +98,9 @@ class LocalLLMService:
         self._tls = threading.local()
         # Beta 1.6: RAM-Schutz vor dem Laden eines Modells (siehe memory_guard.py).
         self.memory_guard = memory_guard.MemoryGuard(settings)
+        # 2026-09-26: Modellgrößen aus /api/tags für die größenabhängigen RAM-Schwellen.
+        self._sizes: dict[str, float] = {}
+        self._sizes_at = 0.0
         # Beta 1.3/2.3: TrinityCore hängt hier einen Callback ein
         # (code, **details), damit Warnungen wie "RAM knapp" als verständliche
         # Chat-Meldung beim Nutzer ankommen. Fehlt er, passiert nichts.
@@ -166,15 +170,33 @@ class LocalLLMService:
         werden soll — Beta 1.6: "vor JEDEM Ollama-Modellladevorgang"."""
         self._guard_before_load(model)
 
+    def model_size_gb(self, model: str) -> float | None:
+        """Dateigröße des Modells laut /api/tags in GB (5 min zwischengespeichert),
+        None wenn unbekannt — dann gelten die festen RAM-Schwellen."""
+        if time.monotonic() - self._sizes_at > 300:
+            try:
+                r = requests.get(f"{self.base_url}/api/tags", timeout=3)
+                if r.ok:
+                    self._sizes = {m.get("name", ""): float(m.get("size") or 0) / 1024 ** 3
+                                   for m in r.json().get("models", []) if m.get("name")}
+                    self._sizes_at = time.monotonic()
+            except (requests.RequestException, ValueError, TypeError):
+                return None
+        for name, size in self._sizes.items():
+            if size > 0 and model_installed(model, [name]):
+                return size
+        return None
+
     def _guard_before_load(self, model: str) -> None:
         """Beta 1.6: VOR jedem Request, der ein Modell erst laden müsste, den
         verfügbaren RAM prüfen. Ist das Modell schon geladen, kostet der Request
-        keinen zusätzlichen Speicher — dann kein Eingriff."""
+        keinen zusätzlichen Speicher — dann kein Eingriff. Seit 2026-09-26 mit
+        der Modellgröße: kleine Modelle brauchen weniger freien Speicher."""
         if not self.memory_guard.enabled:
             return
         if self._is_model_loaded(model) is not False:
             return
-        status, available = self.memory_guard.status()
+        status, available = self.memory_guard.status(self.model_size_gb(model))
         if status == memory_guard.CRITICAL:
             self._emit("ram_critical", available_gb=available, model=model)
             raise LocalLLMMemoryError(
@@ -331,11 +353,11 @@ class LocalLLMService:
         on_chunk() (TrinityCore._make_stream_broadcaster sendet es als WS
         `stream_chunk`) — der komplette, akkumulierte Text kommt wie gewohnt
         als Rückgabewert, für Aufrufer die (noch) nicht streamen ändert sich
-        nichts. Bekannte, akzeptierte Einschränkung: scheitert der Stream
-        NACHDEM schon Fragmente an on_chunk() gingen (selten — meist scheitert
-        ein Request schon vor dem ersten Byte), bleiben diese Fragmente in der
-        UI sichtbar, auch wenn ModelRouter danach auf ein anderes Modell
-        eskaliert. Kein Crash dadurch, nur ein kosmetischer Sonderfall."""
+        nichts. Scheitert der Stream NACHDEM schon Fragmente an on_chunk()
+        gingen (selten — meist scheitert ein Request schon vor dem ersten
+        Byte), räumt seit 2026-09-26 der ModelRouter vor dem nächsten Versuch
+        über `on_chunk.reset_if_dirty()` die Blase auf (siehe
+        TrinityCore._make_stream_broadcaster)."""
         self._tls.usage = None  # keine Zahlen eines früheren Aufrufs an einer gescheiterten Antwort
         if not self.enabled:
             raise LocalLLMError("local_llm.enabled=false", kind="disabled")

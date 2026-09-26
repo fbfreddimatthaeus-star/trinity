@@ -15,9 +15,9 @@ from backend.services import config
 
 
 def make_core(tmp_path=None, **overrides):
-    # Ohne tmp_path ein garantiert nicht existierender Pfad (NICHT das in
-    # test_main.py genutzte C:\nonexistent-vault-for-tests — das legen ältere
-    # Tests über MemoryService._write tatsächlich an).
+    # Ohne tmp_path ein garantiert nicht existierender Pfad (test_main.py nutzt seit
+    # 2026-09-26 TRINITY_TEST_VAULT aus conftest.py statt C:\nonexistent-vault-for-tests,
+    # das MemoryService._write früher tatsächlich anlegte).
     vault = str(tmp_path / "vault") if tmp_path else str(Path(config.SETTINGS_PATH).parent / "kein-vault")
     settings = {
         "local_llm": {"enabled": False},
@@ -211,3 +211,31 @@ def test_handle_user_text_adds_skill_context_to_the_system_prompt():
     system_prompt = core.router.ask.call_args_list[0].args[0]  # danach folgt ggf. die Sitzungs-Komprimierung
     assert system_prompt.startswith("IDENTITÄT\n\n[SKILL-KONTEXT: Rust")
     assert "WICHTIG: Deine Antwort wird laut vorgelesen" in system_prompt
+
+
+# ---- B4 (2026-09-26): Diagnose-Paket aus dem Settings-Panel ----
+def test_diagnostics_create_builds_a_bundle_and_says_what_is_left_out():
+    core = make_core()
+    reply = ask(core, {"type": "diagnostics_create"})[0]
+    assert reply["type"] == "diagnostics_result" and reply["ok"] is True
+    assert reply["path"].endswith(".zip") and "ohne API-Keys" in reply["message"]
+    from backend.services import diagnostics_service
+    assert str(diagnostics_service.OUTPUT_DIR) in reply["path"]           # im Test-Sandkasten, nie im Projekt
+
+
+def test_diagnostics_can_be_switched_off():
+    core = make_core(diagnostics={"enabled": False})
+    reply = ask(core, {"type": "diagnostics_create"})[0]
+    assert reply == {"type": "diagnostics_result", "ok": False,
+                     "message": "Das Diagnose-Paket ist ausgeschaltet (diagnostics.enabled)."}
+
+
+def test_diagnostics_open_only_opens_the_bundle_folder():
+    from backend.services import diagnostics_service
+    core = make_core()
+    core.control_service = MagicMock()
+    core.control_service.open_file.return_value = True
+    diagnostics_service.OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
+    reply = ask(core, {"type": "diagnostics_open", "path": "C:\\Windows\\System32\\calc.exe"})[0]
+    assert reply == {"type": "diagnostics_opened", "ok": True}
+    core.control_service.open_file.assert_called_once_with(str(diagnostics_service.OUTPUT_DIR))

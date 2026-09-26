@@ -102,6 +102,28 @@ VERIFIER_SYSTEM = (
     "(leer, wenn es keine gibt). category: ok, incorrect, incomplete, off_topic, unclear oder style. "
     "Antworte nur mit dem JSON-Objekt."
 )
+# Live-Test 2026-09-26: 1 von 4 Ensemble-Läufen endete mit einer falschen Durchschnittsgeschwindigkeit
+# und Note 5/5. Bei Fragen mit Zahlen prüft deshalb ein zweiter, anders gestellter Durchgang nur die
+# Rechnung -- ohne Thinker-Plan und OHNE JSON-Schema: mit Schema übernahm deepseek-r1 die falsche Zahl
+# der Antwort in seine eigene "Rechnung" (0/4 erkannt), frei nachdenkend erkannte es sie 4/4.
+NUMBER_CHECK_SYSTEM = (
+    "Du bist ein zweiter, unabhängiger VERIFIER und prüfst NUR die Zahlen. Rechne jede Zahl, jede Uhrzeit "
+    "und jedes Ergebnis der Antwort selbst Schritt für Schritt aus den Angaben der Frage nach — übernimm "
+    "nichts ungeprüft. Weicht ein Wert von deiner Rechnung ab: score höchstens 2, needs_improvement=true, "
+    "category=incorrect, und issues ist eine Liste von Sätzen, die NUR die abweichenden Werte nennen — "
+    "jeweils den Wert aus der Antwort und deinen nachgerechneten Wert; Werte, die stimmen, gehören nicht "
+    "hinein. Stimmen alle Zahlen: score 5, needs_improvement=false, "
+    "category=ok, issues leer. Gib zum Schluss NUR ein JSON-Objekt aus, zum Beispiel "
+    '{"score": 2, "needs_improvement": true, "category": "incorrect", "issues": ["In der Antwort steht '
+    '50 km/h, nachgerechnet sind es 45 km/h."]}'
+)
+_NUMBER_RE = re.compile(r"\d+(?:[.,]\d+)?")
+TRACE_CHARS = 1500          # so viel von Plan und Antworten landet im fugu_run-Protokoll
+
+
+def _has_numbers(text: str) -> bool:
+    """Eine Rechenfrage im Sinne der Zahlenprüfung: mindestens zwei Zahlen in der Frage."""
+    return len(_NUMBER_RE.findall(text or "")) >= 2
 
 
 def _now_iso() -> str:
@@ -132,6 +154,7 @@ class FuguCoordinator:
         self.max_rounds = max(1, min(3, int(cfg_get(settings, "fugu.ensemble.max_rounds", 2) or 2)))
         self.role_timeout = float(cfg_get(settings, "fugu.ensemble.role_timeout_seconds", 240) or 240)
         self.accept_score = float(cfg_get(settings, "fugu.ensemble.accept_score", 4.0) or 4.0)
+        self.number_check = bool(cfg_get(settings, "fugu.ensemble.number_check", True))
         self.bg_enabled = bool(cfg_get(settings, "fugu.background_eval.enabled", False))
         self.bg_idle_minutes = float(cfg_get(settings, "fugu.background_eval.idle_minutes", 20) or 20)
         self.bg_max_per_day = int(cfg_get(settings, "fugu.background_eval.max_per_day", 12) or 12)
@@ -356,6 +379,15 @@ class FuguCoordinator:
             score.model = source
         return score
 
+    def verify_numbers(self, question: str, answer: str, verifier_model: str) -> QualityScore | None:
+        """Zweiter Prüfdurchgang nur für die Rechnung (siehe NUMBER_CHECK_SYSTEM)."""
+        prompt = f"Frage des Nutzers:\n{question.strip()[:3000]}\n\nZu prüfende Antwort:\n{answer.strip()[:6000]}"
+        text, source = self._ask_role(verifier_model, NUMBER_CHECK_SYSTEM, prompt, "decision")
+        score = parse_decision(QualityScore, text)
+        if score is not None:
+            score.model = source
+        return score
+
     def _log_score(self, question: str, task_type: str, arm: str | None, score: QualityScore, origin: str) -> None:
         if not arm:
             return
@@ -386,6 +418,8 @@ class FuguCoordinator:
         best: tuple[float, str, str] | None = None     # (score, answer, source)
         answer, source, rounds = "", "", 0
         issues: list[str] = []
+        trace: list[dict] = []                         # pro Runde: Antwort, Noten, Mängel (fugu_run)
+        check_numbers = self.number_check and _has_numbers(question)
         for round_index in range(self.max_rounds):
             rounds = round_index + 1
             phase("worker", model=worker_model, round=rounds)
@@ -395,24 +429,46 @@ class FuguCoordinator:
                 revise = (
                     f"{prompt}\n\nDeine bisherige Antwort:\n{answer[:5000]}\n\nKritik des Prüfers:\n- "
                     + "\n- ".join(issues or ["Antwort ist noch nicht gut genug."])
-                    + "\n\nÜberarbeite die Antwort so, dass alle Kritikpunkte behoben sind."
+                    + "\n\nÜberarbeite die Antwort so, dass alle Kritikpunkte behoben sind. Gib NUR die neue, "
+                    "vollständige Antwort auf Deutsch aus — ohne die alte Fassung zu wiederholen und ohne Hinweis "
+                    "darauf, dass sie überarbeitet wurde."
                 )
                 answer, source = self._ask_role(worker_model, system, revise, task_type)
             if not answer:
                 break
+            step = {"round": rounds, "answer": answer[:TRACE_CHARS], "source": source}
+            trace.append(step)
             phase("verifier", model=verifier_model, round=rounds)
             score = self.verify(question, answer, verifier_model, plan)
             if score is None:
+                step["verdict"] = None
                 best = best or (0.0, answer, source)
                 break
+            step["verdict"] = {"score": score.score, "category": score.category, "issues": score.issues[:4]}
+            accepted = not score.needs_improvement or score.score >= self.accept_score
+            if accepted and check_numbers:
+                phase("verifier", model=verifier_model, round=rounds, check="numbers")
+                recheck = self.verify_numbers(question, answer, verifier_model)
+                step["number_check"] = None if recheck is None else {
+                    "score": recheck.score, "category": recheck.category, "issues": recheck.issues[:4]}
+                if recheck is not None and (recheck.needs_improvement or recheck.category == "incorrect"
+                                            or recheck.score < self.accept_score):
+                    score = QualityScore(
+                        score=min(score.score, recheck.score), needs_improvement=True, category="incorrect",
+                        issues=recheck.issues or ["Die Zahlen stimmen nicht."], model=recheck.model,
+                    )
+                    accepted = False
             self._log_score(question, task_type, arm_from_source(source), score, "ensemble")
             if best is None or score.score > best[0]:
                 best = (score.score, answer, source)
-            if not score.needs_improvement or score.score >= self.accept_score:
+            if accepted:
                 break
             issues = score.issues
         duration = round(time.monotonic() - started, 1)
         if best is None or not best[1]:
+            self_optimize.log_event("fugu_run", question=question[:500], task_type=task_type, roles=roles,
+                                    rounds=rounds, score=None, duration_s=duration, ok=False,
+                                    plan=plan[:TRACE_CHARS], trace=trace)
             return {"ok": False, "answer": "", "error": "kein Modell hat geantwortet", "roles": roles,
                     "rounds": rounds, "duration_s": duration}
         final_score = best[0] if best[0] > 0 else None
@@ -421,8 +477,12 @@ class FuguCoordinator:
             "roles": {**roles, "thinker_source": thinker_source}, "rounds": rounds, "duration_s": duration,
             "task_type": task_type,
         }
+        # Plan und Rundenverlauf gekürzt mitprotokolliert (Live-Test 2026-09-26: ein Fehlgriff mit 5/5
+        # war ohne sie nicht nachvollziehbar).
         self_optimize.log_event("fugu_run", question=question[:500], task_type=task_type, roles=roles,
-                                rounds=rounds, score=final_score, duration_s=duration)
+                                rounds=rounds, score=final_score, duration_s=duration, ok=True,
+                                plan=plan[:TRACE_CHARS], thinker_source=thinker_source, trace=trace,
+                                number_check=check_numbers)
         return result
 
     def run_colibri(self, question: str, on_phase=None) -> dict:

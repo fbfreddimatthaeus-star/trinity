@@ -9,7 +9,7 @@ Trinity ist dein persönlicher KI-Assistent für Windows: Du sprichst oder schre
 | Was | Wofür | Download |
 |---|---|---|
 | Windows 10 oder 11 | — | — |
-| **Python** 3.11 oder 3.12 (empfohlen; 3.13/3.14 werden von `install.bat` als Rückfall versucht, sind aber nicht getestet — einzelne Pakete können dort fehlen) | Trinitys „Gehirn“ im Hintergrund | [python.org/downloads](https://www.python.org/downloads/) — beim Installieren unten **„Add python.exe to PATH“** anhaken |
+| **Python** 3.11, 3.12 oder 3.13 (3.11/3.12 empfohlen; 3.13 mit den Kern-Paketen geprüft; 3.14 wird von `install.bat` als Rückfall versucht, ist aber nicht getestet) | Trinitys „Gehirn“ im Hintergrund | [python.org/downloads](https://www.python.org/downloads/) — beim Installieren unten **„Add python.exe to PATH“** anhaken |
 | **Node.js** 18 oder neuer | die Oberfläche | [nodejs.org](https://nodejs.org/) (LTS-Version) |
 | **Ollama** | das lokale KI-Modell | [ollama.com/download](https://ollama.com/download) |
 
@@ -18,7 +18,7 @@ Außerdem hilfreich: ca. **10 GB freier Arbeitsspeicher** für das Standard-Mode
 ## Installation
 
 1. Trinity-Ordner an einen festen Ort legen (z. B. `C:\Trinity`).
-2. **Doppelklick auf `install.bat`** — das war's. Das Skript prüft alles, richtet Trinity ein und sagt dir, falls etwas fehlt. Das dauert beim ersten Mal einige Minuten (es lädt Software aus dem Internet).
+2. **Doppelklick auf `install.bat`** — das war's. Das Skript prüft alles, richtet Trinity ein und sagt dir, falls etwas fehlt. Das dauert beim ersten Mal einige Minuten (es lädt Software aus dem Internet). Am Ende fragt es nach den **optionalen Paketen** (ca. 2 GB): natürlichere Stimme und Stimm-Klonen (XTTS), Bild-Generierung, „Trinity kennt ihren eigenen Code“ und Video-Analyse. Ohne sie läuft Trinity vollständig, nur diese Funktionen fehlen — nachholen jederzeit mit `.\install.bat /full` (ohne Frage: `/full` bzw. `/core`).
 3. Einmalig das KI-Modell laden. Öffne dazu die Windows-Eingabeaufforderung (Windows-Taste, „cmd“ tippen) und gib ein:
 
    ```
@@ -50,6 +50,8 @@ Zum Beenden: „Beenden“ im Infobereich-Menü wählen und das Fenster **Trinit
 
 ## Häufige Probleme
 
+**Etwas klappt nicht und du willst es melden?** Erstelle ein **Diagnose-Paket**: im Trinity-Fenster links **Settings → Diagnose-Paket erstellen**, oder — wenn Trinity gar nicht startet — Doppelklick auf `diagnose.bat`. Es entsteht eine ZIP-Datei unter `outputs\diagnose\` mit den letzten Log-Zeilen, den Versionen und deinen Einstellungen **ohne** API-Keys, Tokens, PIN und Telegram-IDs; dein Gesprächsverlauf und deine Notizen sind nicht dabei. Diese eine Datei reicht (du kannst sie vorher selbst öffnen).
+
 **Trinity antwortet nicht / „Trinity antwortet nicht. Versuche neu zu starten.“**
 Klicke im Trinity-Fenster auf **Neustart**. Hilft das nicht: beide Fenster schließen und `start-trinity.bat` erneut ausführen. Schau außerdem ins Fenster **Trinity Backend** — dort steht meist der Grund. Ist Ollama gestartet? (Ein kleines Lama-Symbol im Infobereich.)
 
@@ -78,7 +80,7 @@ Das eingestellte Tagesbudget für Claude ist aufgebraucht. Trinity arbeitet mit 
 Beim ersten Mal (und nach längerer Pause) muss das Modell erst geladen werden — das kann bis zu einer Minute dauern. Auch die Spracherkennung lädt beim allerersten Sprechen einmalig ca. 1,5 GB herunter. Danach geht es deutlich schneller.
 
 **„Wenig freier Arbeitsspeicher“**
-Das Standard-Modell braucht ca. 10 GB freien Arbeitsspeicher. Schließe andere große Programme (Browser mit vielen Tabs, Spiele). Reicht dein PC nicht aus, nutze ein kleineres Modell: `ollama pull qwen2.5:7b`, dann in `config\settings.json` mit einem Texteditor (Suchen & Ersetzen) alle `qwen2.5:14b` durch `qwen2.5:7b` ersetzen und Trinity neu starten.
+Das Standard-Modell braucht ca. 10 GB freien Arbeitsspeicher. Schließe andere große Programme (Browser mit vielen Tabs, Spiele). Reicht dein PC nicht aus, nutze ein kleineres Modell: `ollama pull qwen2.5:7b`, dann in `config\settings.json` mit einem Texteditor (Suchen & Ersetzen) alle `qwen2.5:14b` durch `qwen2.5:7b` ersetzen und Trinity neu starten. Der RAM-Schutz richtet sich nach der Modellgröße: ein kleineres Modell darf auch mit weniger freiem Speicher laden.
 
 **„Deine config/settings.json ist kein gültiges JSON“ (roter Hinweis im Chat)**
 Beim Bearbeiten von `config\settings.json` ist ein Komma oder ein Anführungszeichen verrutscht. Trinity läuft solange mit den Standardwerten und **überschreibt die Datei nie** (dein Key und deine Einstellungen bleiben, wie du sie hinterlassen hast). Öffne die Datei im Editor und korrigiere die Stelle: Jeder Eintrag außer dem letzten in einem Block braucht ein Komma dahinter, Texte stehen in "Anführungszeichen". Danach Trinity neu starten. Notfalls die Datei umbenennen — `start-trinity.bat` legt sie dann aus der Vorlage neu an (Einstellungen und Key sind dann weg).
@@ -90,11 +92,11 @@ Führe die Datei per **Doppelklick** aus, oder tippe `.\install.bat` (mit Punkt 
 
 - **Sprache:** Trinity hört dauerhaft zu, antwortet laut und lässt sich beim Sprechen unterbrechen — du kannst auch einfach „Hey Trinity, wer bist du?“ sagen.
 - **Chat:** Du kannst Trinity im Fenster alles fragen, sie merkt sich Wichtiges über dich, schreibt Code und erledigt Kleinigkeiten am PC („Öffne Notepad“, „Wechsle zu …“, „Schließe Notepad“). Unter jeder Antwort steht klein, **welches Modell** geantwortet hat (`qwen2.5:14b · lokal` oder `claude-sonnet · API`) und **wie lang** die Antwort etwa war (`~240 Tokens`; fährst du mit der Maus darüber, siehst du zusätzlich, wie viele Tokens Frage und Gedächtnis dazu beigesteuert haben). Beides lässt sich in `config\settings.json` unter `ui` mit `show_model_label` und `show_token_count` ausschalten.
-- **Apps öffnen und schließen:** „Öffne den Browser“ startet den Browser, den du in `config\settings.json` unter `apps` → `browser` eingetragen hast (Name wie `edge` oder voller Pfad zur `.exe`). Ohne Eintrag nimmt Trinity **Chrome, sonst Brave, sonst Edge**. Webadressen („Öffne github.com“) gehen an deinen Standard-Browser — außer du hast `apps.browser` gesetzt. „Schließe Chrome“ bittet die Fenster **höflich** zum Schließen (wie das ✕) und sagt dir ehrlich, was passiert ist: geschlossen, läuft gar nicht, oder noch offen, weil die App zum Beispiel nachfragt, ob du speichern willst. Trinity beendet nie ein Programm mit Gewalt und lässt Windows-Oberfläche, Eingabeaufforderungen und sich selbst in Ruhe.
+- **Apps öffnen und schließen:** „Öffne den Browser“ startet den Browser, den du in `config\settings.json` unter `apps` → `browser` eingetragen hast (Name wie `edge` oder voller Pfad zur `.exe`). Ohne Eintrag nimmt Trinity **Chrome, sonst Brave, sonst Edge**. Webadressen („Öffne github.com“) gehen an deinen Standard-Browser — außer du hast `apps.browser` gesetzt. Bekannte Seiten gehen auch ohne Adresse („Mach YouTube auf“, „Öffne Netflix“); ein Name ohne Adresse, den Trinity nicht kennt, wird zu einer Websuche (DuckDuckGo, eine andere Suchmaschine unter `apps` → `search_url`, z. B. `https://www.google.com/search?q={query}`). „Schließe Chrome“ bittet die Fenster **höflich** zum Schließen (wie das ✕) und sagt dir ehrlich, was passiert ist: geschlossen, läuft gar nicht, oder noch offen, weil die App zum Beispiel nachfragt, ob du speichern willst. Trinity beendet nie ein Programm mit Gewalt und lässt Windows-Oberfläche, Eingabeaufforderungen und sich selbst in Ruhe.
 - **Builder:** Mit **Win+B** (falls das nicht klappt: **Alt+B**) zeigt Trinity als Bauplan, aus welchen Teilen sie besteht und was gerade arbeitet — Blöcke lassen sich verschieben, Dienste an- und abschalten.
 - **Dashboard:** Im Browser unter [http://localhost:8090](http://localhost:8090) siehst du Status und kannst mit Trinity schreiben — standardmäßig nur an diesem PC.
 - **Langzeit-Ziele:** „Neues Ziel: in einem Jahr einen Halbmarathon laufen“ — Trinity zerlegt das Ziel in Teilziele, prüft es regelmäßig im Hintergrund und schlägt dir jeweils **einen** konkreten nächsten Schritt vor (Recherche, Lernen, Notiz oder Aufgabe). Umgesetzt wird nur, was du genehmigst — im Ziele-Panel (linke Leiste), per Telegram-Knopf oder mit „genehmige den Vorschlag“. Die Ziele liegen im Obsidian-Vault unter `Ziele\`; Teilziele kannst du dort auch direkt abhaken. Findet eine Recherche keine passende Quelle, steht in der Notiz offen „Keine Quellen gefunden — nur Einschätzung“ statt erfundener Belege.
-- **Gründlich nachdenken:** „Denk gründlich nach: Wärmepumpe oder Pellets?“ — mehrere Modelle arbeiten zusammen (eins plant, eins antwortet, eins prüft). Das dauert ein, zwei Minuten; Trinity meldet sich mit dem Ergebnis. Die angezeigte Note vergibt das prüfende Modell — sie senkt das Fehlerrisiko, ist aber keine Garantie (bei Rechenaufgaben lieber selbst nachrechnen).
+- **Gründlich nachdenken:** „Denk gründlich nach: Wärmepumpe oder Pellets?“ — mehrere Modelle arbeiten zusammen (eins plant, eins antwortet, eins prüft). Das dauert ein, zwei Minuten; Trinity meldet sich mit dem Ergebnis. Die angezeigte Note vergibt das prüfende Modell — sie senkt das Fehlerrisiko, ist aber keine Garantie. Stehen Zahlen in der Frage, rechnet ein zweiter Prüfdurchgang jede Zahl der Antwort nach und schickt sie bei einem Fehler zur Überarbeitung (abschaltbar mit `fugu.ensemble.number_check: false`); bei wichtigen Rechnungen trotzdem selbst nachrechnen.
 - **Trinity lernt, welches Modell wofür am besten ist:** Unter jeder Antwort kannst du mit 👍/👎 bewerten. Daraus (und aus Korrekturen wie „nein, das stimmt nicht“) lernt ein kleiner Router, welches Modell welche Art Frage am besten beantwortet. Er beobachtet zunächst nur („Schatten“-Modus); im Models-Panel siehst du, was er gelernt hat, und kannst ihn aktiv schalten.
 
 ## Was noch nicht geht

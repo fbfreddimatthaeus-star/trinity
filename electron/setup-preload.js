@@ -11,4 +11,5 @@ contextBridge.exposeInMainWorld("setupAPI", {
   openExternal: (url) => ipcRenderer.invoke("setup-open-external", url),
   save: (answers) => ipcRenderer.invoke("setup-save", answers),
   finish: () => ipcRenderer.send("setup-finish"),
+  getWsToken: () => ipcRenderer.invoke("get-ws-token"), // B7 (2026-09-26)
 });

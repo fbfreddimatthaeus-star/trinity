@@ -24,7 +24,7 @@ const rendererSrc = fs.readFileSync(path.join(ROOT, "renderer", "display.js"), "
 const orbSrc = fs.readFileSync(path.join(ROOT, "renderer", "orb.js"), "utf-8");
 const htmlSrc = fs.readFileSync(path.join(ROOT, "renderer", "display.html"), "utf-8");
 
-const KNOWN_CHANNELS = ["display-stats"];
+const KNOWN_CHANNELS = ["display-stats", "get-ws-token"]; // get-ws-token: B7 (2026-09-26)
 
 function has(source, pattern) {
   return pattern.test(source);
@@ -97,10 +97,10 @@ describe("TrinityOS Display — Preload exponiert nur eine minimale, feste API",
     assert.ok(!has(preloadSrc, /window\.\w+\s*=/));
   });
 
-  it("exponiert exakt getStats — nichts Zusätzliches unbemerkt", () => {
+  it("exponiert exakt getStats und getWsToken — nichts Zusätzliches unbemerkt", () => {
     const body = exposeMatch[1];
     const keys = [...body.matchAll(/(^|\n)\s*(\w+)\s*:/g)].map((m) => m[2]);
-    assert.deepStrictEqual(keys, ["getStats"]);
+    assert.deepStrictEqual(keys, ["getStats", "getWsToken"]);
   });
 
   it("reicht ipcRenderer nie roh durch, nur über feste, bekannte Channel-Namen", () => {

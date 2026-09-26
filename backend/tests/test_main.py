@@ -5,6 +5,7 @@ haben ihre eigenen Tests (test_tts_service.py/test_stt_service.py); hier
 zählt nur, DASS/WANN sie aufgerufen werden, nicht WIE sie klingen."""
 from __future__ import annotations
 
+import os
 import threading
 import time
 from unittest.mock import MagicMock, patch
@@ -29,7 +30,7 @@ def make_core(**overrides) -> TrinityCore:
         "local_llm": {"enabled": False},
         "anthropic": {"api_key": "sk-ant-DEIN-KEY"},
         "telegram": {"bot_token": "", "chat_id": "", "allowed_user_id": ""},
-        "memory": {"vault_path": "C:\\nonexistent-vault-for-tests"},
+        "memory": {"vault_path": os.environ["TRINITY_TEST_VAULT"]},  # conftest: im Sandkasten, nie auf C:\
         "voice_loop": {"enabled": True},
         "wake_word": {"enabled": False},
         "game_mode": {"enabled": True},
@@ -1355,7 +1356,8 @@ def test_real_websocket_server_rejects_web_pages_and_accepts_local_clients():
 
 def test_websocket_server_is_started_with_the_origin_allowlist():
     source = (Path(main_module.__file__)).read_text(encoding="utf-8")
-    assert "websockets.serve(handler, host, port, origins=WS_ALLOWED_ORIGINS)" in source
+    assert "handler, host, port, origins=WS_ALLOWED_ORIGINS, process_request=make_ws_token_check(ws_token)," in source
+    assert "write_ws_token() if cfg_get(settings, \"websocket.require_token\", True) else None" in source
 
 
 # ======================================================================
@@ -2296,3 +2298,91 @@ def test_the_real_startup_path_announces_problems():
     import inspect
 
     assert "core.announce_startup_problems()" in inspect.getsource(main_module.main_async)
+
+
+# ---- B8 (2026-09-26): der Stream-Broadcaster leert die Blase nur, wenn schon etwas gezeigt wurde ----
+def test_stream_broadcaster_resets_only_after_real_fragments():
+    core = make_core()
+    core.broadcast = MagicMock()
+    on_chunk = core._make_stream_broadcaster("s1")
+    on_chunk.reset_if_dirty()                      # noch nichts gezeigt -> nichts zu leeren
+    assert core.broadcast.call_count == 0
+    on_chunk("Hal")
+    on_chunk.reset_if_dirty()
+    on_chunk.reset_if_dirty()                      # zweimal hintereinander -> nur ein Reset
+    sent = [c.args[0] for c in core.broadcast.call_args_list]
+    assert sent == [{"type": "stream_chunk", "stream_id": "s1", "text": "Hal", "done": False},
+                    {"type": "stream_chunk", "stream_id": "s1", "text": "", "reset": True, "done": False}]
+
+
+def test_an_abandoned_stream_never_resets():
+    core = make_core()
+    core.broadcast = MagicMock()
+    abandon = threading.Event()
+    on_chunk = core._make_stream_broadcaster("s2", abandon)
+    on_chunk("Teil")
+    abandon.set()
+    on_chunk.reset_if_dirty()
+    assert [c.args[0].get("reset") for c in core.broadcast.call_args_list] == [None]
+
+
+# ---- B7 (2026-09-26): Origin-Token schließt die Restlücke "lokal geöffnete HTML-Datei" ----
+def test_real_websocket_server_needs_the_token_for_file_origins():
+    """Echter websockets-Server mit genau der Produktions-Konfiguration inklusive Token-Prüfung."""
+    import socket
+
+    import websockets
+
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        port = s.getsockname()[1]
+    token = "richtiger-token_123"
+
+    async def handler(ws):
+        await ws.send("hallo")
+
+    async def probe(origin, query=""):
+        headers = {"Origin": origin} if origin is not None else None
+        try:
+            async with websockets.connect(f"ws://localhost:{port}/{query}", additional_headers=headers, open_timeout=3) as ws:
+                return await ws.recv() == "hallo"
+        except Exception:  # noqa: BLE001
+            return False
+
+    async def scenario():
+        async with websockets.serve(handler, "localhost", port, origins=main_module.WS_ALLOWED_ORIGINS,
+                                    process_request=main_module.make_ws_token_check(token)):
+            return {
+                "Electron mit Token": await probe("file://", f"?token={token}"),
+                "lokale HTML-Datei ohne Token": await probe("file://"),
+                "falscher Token": await probe("file://", "?token=geraten"),
+                "Skript ohne Origin": await probe(None),
+                "Webseite mit gestohlenem Token": await probe("https://evil.example", f"?token={token}"),
+            }
+
+    assert asyncio.run(scenario()) == {
+        "Electron mit Token": True,
+        "lokale HTML-Datei ohne Token": False,
+        "falscher Token": False,
+        "Skript ohne Origin": True,
+        "Webseite mit gestohlenem Token": False,
+    }
+
+
+def test_without_a_token_the_check_lets_file_origins_through():
+    """Konnte der Token nicht geschrieben werden (oder require_token=false), sperrt der
+    Server die eigenen Fenster nie aus — dann gilt wieder nur die Origin-Liste."""
+    request = MagicMock()
+    request.headers = {"Origin": "file://"}
+    request.path = "/"
+    assert main_module.make_ws_token_check(None)(MagicMock(), request) is None
+
+
+def test_write_ws_token_lands_next_to_settings_json_and_changes_every_start():
+    first = main_module.write_ws_token()
+    path = main_module.ws_token_path()
+    assert path.parent == Path(main_module.config_module.SETTINGS_PATH).parent
+    assert path.read_text(encoding="utf-8") == first and len(first) >= 40
+    second = main_module.write_ws_token()
+    assert second != first and path.read_text(encoding="utf-8") == second
+    assert not path.with_name(path.name + ".tmp").exists()

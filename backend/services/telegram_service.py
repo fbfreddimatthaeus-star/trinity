@@ -48,6 +48,12 @@ API_BASE = "https://api.telegram.org/bot{token}/{method}"
 POLL_TIMEOUT_SECONDS = 25
 
 
+def _preview(text: str, limit: int = 80) -> str:
+    """Kurze, einzeilige Vorschau für das Log (nie der ganze Text)."""
+    flat = " ".join(str(text or "").split())
+    return flat if len(flat) <= limit else flat[: limit - 1] + "…"
+
+
 class TelegramService:
     def __init__(self, settings: dict):
         self._settings = settings
@@ -107,6 +113,8 @@ class TelegramService:
                 self._url("sendMessage"), json={"chat_id": self.chat_id, "text": text}, timeout=10
             )
             r.raise_for_status()
+            # 2026-09-26: auch Erfolge protokollieren (vorher sah man im Log nur Fehler).
+            logger.info("Telegram-Nachricht gesendet: %s", _preview(text))
             return True
         except requests.RequestException as exc:
             logger.warning("Telegram-Nachricht fehlgeschlagen: %s", exc)
@@ -215,7 +223,9 @@ class TelegramService:
         try:
             r = requests.post(self._url("sendMessage"), json=payload, timeout=10)
             r.raise_for_status()
-            return str(r.json()["result"]["message_id"])
+            message_id = str(r.json()["result"]["message_id"])
+            logger.info("Genehmigungs-Anfrage gesendet: %s (message_id %s)", suggestion_id, message_id)
+            return message_id
         except (requests.RequestException, KeyError, ValueError) as exc:
             logger.warning("Genehmigungs-Anfrage fehlgeschlagen: %s", exc)
             return None
@@ -236,7 +246,9 @@ class TelegramService:
         try:
             r = requests.post(self._url("sendMessage"), json=payload, timeout=10)
             r.raise_for_status()
-            return str(r.json()["result"]["message_id"])
+            message_id = str(r.json()["result"]["message_id"])
+            logger.info("Telegram-Nachricht mit Buttons gesendet: %s (message_id %s)", _preview(text), message_id)
+            return message_id
         except (requests.RequestException, KeyError, ValueError) as exc:
             logger.warning("Telegram-Nachricht mit Buttons fehlgeschlagen: %s", exc)
             return None

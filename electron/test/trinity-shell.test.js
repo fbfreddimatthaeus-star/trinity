@@ -26,7 +26,7 @@ const preloadSrc = fs.readFileSync(path.join(ROOT, "shell-preload.js"), "utf-8")
 const rendererSrc = fs.readFileSync(path.join(ROOT, "renderer", "shell.js"), "utf-8");
 const htmlSrc = fs.readFileSync(path.join(ROOT, "renderer", "shell.html"), "utf-8");
 
-const KNOWN_CHANNELS = ["shell-set-interactive", "shell-config"];
+const KNOWN_CHANNELS = ["shell-set-interactive", "shell-config", "get-ws-token"]; // get-ws-token: B7 (2026-09-26)
 
 function has(source, pattern) {
   return pattern.test(source);
@@ -84,7 +84,7 @@ describe("TrinityOS Shell — Preload exponiert nur eine minimale, feste API", (
   it("exponiert exakt die erwarteten Methoden — nichts Zusätzliches unbemerkt", () => {
     const body = exposeMatch[1];
     const keys = [...body.matchAll(/(^|\n)\s*(\w+)\s*:/g)].map((m) => m[2]).sort();
-    assert.deepStrictEqual(keys, ["onConfig", "setInteractive"].sort());
+    assert.deepStrictEqual(keys, ["getWsToken", "onConfig", "setInteractive"].sort());
   });
 
   it("reicht ipcRenderer nie roh durch, nur über feste, bekannte Channel-Namen", () => {

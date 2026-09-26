@@ -45,6 +45,7 @@ from backend.services import (
     builder_service,
     colibri_service,
     config,
+    diagnostics_service,
     fugu_router,
     self_optimize,
     self_test_service,
@@ -68,6 +69,8 @@ _REDIRECTED_FILES = (
     (trinity_connect, "DEVICES_PATH", "connected_devices.json"),  # 2026-09-23: Master-Token + Geräte
     (fugu_router, "STATE_PATH", "fugu_router.json"),              # 2026-09-25: Router-Statistik
     (colibri_service, "LOG_PATH", "colibri.log"),                 # 2026-09-25: Ausgabe von coli serve
+    (diagnostics_service, "OUTPUT_DIR", "diagnose"),              # 2026-09-26 (B4): Diagnose-Pakete
+    (diagnostics_service, "LOG_DIR", "logs"),                     # ... und die Logs, die hineinkommen
 )
 
 
@@ -80,6 +83,9 @@ _GUARDED_FILES = (
 # Worker-Threads, die nach dem Rückgabewert einer Funktion noch schreiben.
 _WORKER_THREAD_PREFIXES = ("goal-", "fugu-")
 _WORKER_JOIN_SECONDS = 15.0
+# Früher fest in test_main.py/test_dashboard_server.py: MemoryService legte diesen Ordner beim
+# Schreiben tatsächlich an (Sessions/Fakten voller Testtexte, 2026-09-09 bis 2026-09-26).
+_LEAKED_VAULT = Path("C:/nonexistent-vault-for-tests")
 
 
 def _snapshot(rel: str):
@@ -97,8 +103,11 @@ def _snapshot(rel: str):
 @pytest.fixture(scope="session", autouse=True)
 def _session_sandbox_and_data_loss_guard(tmp_path_factory):
     before = {rel: _snapshot(rel) for rel in _GUARDED_FILES}
+    leaked_vault_before = _LEAKED_VAULT.exists()
     sandbox = tmp_path_factory.mktemp("session-sandbox")
     patcher = pytest.MonkeyPatch()
+    # Ein Vault-Pfad, den es zu Beginn nicht gibt — liegt im Sandkasten, nicht auf C:\.
+    patcher.setenv("TRINITY_TEST_VAULT", str(sandbox / "nonexistent-vault-for-tests"))
     for module, attribute, filename in _REDIRECTED_FILES:
         patcher.setattr(module, attribute, sandbox / filename)
     patcher.setattr(run_supervised, "LOG_DIR", sandbox / "logs")
@@ -118,6 +127,8 @@ def _session_sandbox_and_data_loss_guard(tmp_path_factory):
             if isinstance(old, dict) and isinstance(new, dict) and all(new.get(k) == v for k, v in old.items()):
                 continue  # nur ergänzt
             problems.append(f"{rel} hat vorhandene Daten verloren oder verändert")
+    if _LEAKED_VAULT.exists() and not leaked_vault_before:
+        problems.append(f"{_LEAKED_VAULT} wurde von einem Test angelegt (TRINITY_TEST_VAULT nutzen)")
     assert not problems, "ECHTE Projektdaten verändert: " + "; ".join(problems)
 
 

@@ -10,6 +10,7 @@
 const { app, BrowserWindow, screen, ipcMain, Menu } = require("electron");
 const path = require("path");
 const fs = require("fs");
+const { readWsToken } = require("./settings-io");
 
 function loadSettings() {
   const settingsPath = path.join(__dirname, "..", "config", "settings.json");
@@ -70,6 +71,8 @@ function createShellWindow() {
     shellWindow = null;
   });
 }
+
+ipcMain.handle("get-ws-token", () => readWsToken()); // B7 (2026-09-26)
 
 ipcMain.on("shell-set-interactive", (_event, interactive) => {
   if (!shellWindow) return;

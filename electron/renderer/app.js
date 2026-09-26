@@ -184,6 +184,11 @@
 
   function handleStreamChunk(data) {
     let el = activeStreams.get(data.stream_id);
+    // B8 (2026-09-26): ein Modell scheiterte mitten im Stream, das nächste fängt neu an.
+    if (data.reset) {
+      if (el) el.textContent = "";
+      return;
+    }
     if (!el) {
       el = appendMessage("trinity", "");
       activeStreams.set(data.stream_id, el);
@@ -475,8 +480,18 @@
 
   setInterval(renderConnection, 1000);
 
-  function connect() {
-    ws = new WebSocket(WS_URL);
+  // B7 (2026-09-26): Token des Backends an die Adresse hängen (backend/main.py make_ws_token_check).
+  async function wsUrl() {
+    try {
+      const token = await window.trinityAPI?.getWsToken?.();
+      return token ? `${WS_URL}/?token=${encodeURIComponent(token)}` : WS_URL;
+    } catch (_err) {
+      return WS_URL;
+    }
+  }
+
+  async function connect() {
+    ws = new WebSocket(await wsUrl());
 
     ws.onopen = () => {
       connection.onOpen();

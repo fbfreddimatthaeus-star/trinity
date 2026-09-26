@@ -28,6 +28,12 @@ describe("app.js — Token-Streaming (Block A1)", () => {
     assert.ok(has(appSrc, /el\.textContent\s*\+=\s*data\.text/), "Delta muss angehängt, nicht ersetzt werden");
   });
 
+  it("leert die Bubble bei reset (B8: ein Modell scheiterte mitten im Stream) und legt dafür keine neue an", () => {
+    assert.ok(has(appSrc, /if \(data\.reset\) \{\s*\r?\n\s*if \(el\) el\.textContent = "";\s*\r?\n\s*return;/));
+    const fn = appSrc.slice(appSrc.indexOf("function handleStreamChunk"));
+    assert.ok(fn.indexOf("data.reset") < fn.indexOf("appendMessage("), "reset muss vor dem Anlegen einer Bubble greifen");
+  });
+
   it("finalisiert eine gestreamte Bubble über die abschließende message-Nachricht statt eine zweite anzulegen", () => {
     assert.ok(has(appSrc, /function\s+handleMessage/));
     assert.ok(has(appSrc, /activeStreams\.has\(data\.stream_id\)/));

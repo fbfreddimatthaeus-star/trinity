@@ -25,6 +25,13 @@ Kein Absturz wenn psutil fehlt oder fehlschlägt (Regel 4/10): dann liefert
 enabled`): jeder Test/Aufrufer mit einem Minimal-Settings-Dict verhält sich
 exakt wie zuvor. Die echte Aktivierung passiert über settings.json
 (`settings.example.json` liefert `true`).
+
+Schwellen nach Modellgröße (2026-09-26, STATUS.md B2): die beiden Werte sind für
+ein 14B-Modell (~9 GB Datei, ~10 GB RAM beim Laden) kalibriert. Kennt der
+Aufrufer die Größe des Modells, sinken sie für kleinere Modelle anteilig — das
+0,5B-Reflexmodell (0,4 GB) bekam sonst dieselbe Sperre wie ein 14B. Nie unter
+MIN_ABORT_GB/MIN_WARN_GB, nie über die eingestellten Werte (größere Modelle
+behalten sie). Abschaltbar mit `memory_guard.scale_by_model_size: false`.
 """
 from __future__ import annotations
 
@@ -39,6 +46,9 @@ LOW = "low"
 CRITICAL = "critical"
 
 _GB = 1024 ** 3
+REFERENCE_MODEL_GB = 9.0     # ein 14B-Modell (q4) — daran sind warn/abort kalibriert
+MIN_ABORT_GB = 0.5
+MIN_WARN_GB = 1.0
 
 
 class MemoryGuard:
@@ -46,6 +56,7 @@ class MemoryGuard:
         self.enabled = bool(cfg_get(settings, "memory_guard.enabled", False))
         self.warn_free_gb = self._as_float(cfg_get(settings, "memory_guard.warn_free_gb", 4), 4.0)
         self.abort_free_gb = self._as_float(cfg_get(settings, "memory_guard.abort_free_gb", 2), 2.0)
+        self.scale_by_model_size = bool(cfg_get(settings, "memory_guard.scale_by_model_size", True))
 
     @staticmethod
     def _as_float(value, default: float) -> float:
@@ -64,16 +75,28 @@ class MemoryGuard:
             logger.debug("RAM-Abfrage nicht möglich: %s", exc)
             return None
 
-    def status(self) -> tuple[str, float | None]:
+    def thresholds(self, model_gb: float | None = None) -> tuple[float, float]:
+        """(warn, abort) in GB — für ein Modell mit `model_gb` GB anteilig gesenkt
+        (siehe Moduldoc), ohne Größe oder ohne Skalierung die eingestellten Werte."""
+        if not self.scale_by_model_size or not model_gb or model_gb <= 0:
+            return self.warn_free_gb, self.abort_free_gb
+        factor = min(1.0, model_gb / REFERENCE_MODEL_GB)
+        abort = min(self.abort_free_gb, max(MIN_ABORT_GB, self.abort_free_gb * factor))
+        warn = min(self.warn_free_gb, max(MIN_WARN_GB, abort, self.warn_free_gb * factor))
+        return warn, abort
+
+    def status(self, model_gb: float | None = None) -> tuple[str, float | None]:
         """(OK|LOW|CRITICAL, verfügbare GB). Ist der Guard aus oder der RAM
-        nicht ermittelbar: (OK, None/Wert) — nie eine Blockade ohne Beleg."""
+        nicht ermittelbar: (OK, None/Wert) — nie eine Blockade ohne Beleg.
+        `model_gb`: Größe des Modells, das geladen werden soll (optional)."""
         if not self.enabled:
             return OK, None
         available = self.available_gb()
         if available is None:
             return OK, None
-        if available < self.abort_free_gb:
+        warn, abort = self.thresholds(model_gb)
+        if available < abort:
             return CRITICAL, available
-        if available < self.warn_free_gb:
+        if available < warn:
             return LOW, available
         return OK, available

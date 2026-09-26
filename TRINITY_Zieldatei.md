@@ -22,11 +22,17 @@
 - Phase 10 (Dashboard) ✅ — FastAPI, WebSocket, PWA, WebAuthn/PIN, Tailscale HTTPS
 - Phase 11 (Block A/B/C/D) ✅ — Streaming, Reflex-Modell, LLaVA, XTTS-Klonen, 3D-Builder (2026-09-23 auf Nutzer-Wunsch durch den flachen Blueprint ersetzt)
 
-**Offen (Stand 2026-09-20):**
+**Seit 2026-09-20 dazugekommen (Details in STATUS.md):**
+- Beta-Vorbereitung (Installer, Setup-Wizard, Supervisor, RAM-Schutz) — BETA_TESTPLAN.md 10/10 real bestanden (2026-09-22)
+- Codebase-RAG + kontinuierliches Lernen, WebResearchAgent, Learn Mode, Multi-Provider-Cloud, Trinity Connect (2026-09-22/23)
+- Dashboard-Redesign (Core-Sternensystem) und Build-Modus als flacher Blueprint (2026-09-22/23)
+- Langzeit-Ziele Jev, Colibri-Integration, Fugu und Goal Engine gebaut und live getestet (2026-09-25/26)
+
+**Offen (Stand 2026-09-26):**
 - Claude-API-Key: bewusst Platzhalter (Nutzer-Entscheidung 2026-09-17) — Trinity bleibt 100% lokal
 - WebAuthn Fingerabdruck vom echten Handy: zurückgestellt, Ursache nicht gefunden
-- `tailscale up` (Browser-Login): noch offen, braucht den Nutzer
-- `npm audit`: 2 high-Schwachstellen, inhaltlich noch nicht geprüft
+- ~~`tailscale up` (Browser-Login)~~ erledigt 2026-09-18 — Dashboard und PWA laufen real vom Handy über Tailscale-HTTPS
+- ~~`npm audit`: 2 high-Schwachstellen~~ erledigt 2026-09-17 — Electron 32 → 44.4.1, 0 Schwachstellen
 
 ---
 
@@ -170,14 +176,14 @@ Diese Ziele haben kein Datum. Trinity erkennt selbst wann sie bereit ist und sch
 ### Technisch
 
 - **Trinity Distributed** — Ollama-Endpunkte im Netzwerk erkennen und nutzen
-- **Bild-Generierung** — FLUX oder Stable Diffusion lokal (stabilityai/sd-turbo bereits getestet, ~40s CPU)
+- **Bild-Generierung** — FLUX oder Stable Diffusion lokal (stabilityai/sd-turbo bereits getestet, ~40s CPU) — ✅ gebaut 2026-09-19
 - **Hand/Eye-Tracking** — MediaPipe für Builder-Steuerung per Geste
-- **TrinityOS Shell** — Fullscreen Electron Layer über Windows (Code existiert: `trinity-shell.js`)
+- **TrinityOS Shell** — Fullscreen Electron Layer über Windows (Code existiert: `trinity-shell.js`) — ✅ gebaut 2026-09-19, dazu Ambient Display
 - **Trinity Portable** — komplette Instanz auf Mini-PC oder USB-Stick
-- **Goal Engine** — Langzeit-Ziele definieren, Trinity arbeitet dauerhaft darauf hin (siehe unten)
-- **Colibri Integration** — GLM-5.2 (744B) ohne GPU via SSD-Streaming (siehe unten)
-- **Fugu-Stil Multi-Modell** — gelernter Koordinator statt handcodiertem Routing (siehe unten)
-- **Jev-Prinzip** — Type-Safe interne Entscheidungen mit Pydantic-Schemas (Schritt 1 bereits aktiv)
+- **Goal Engine** — Langzeit-Ziele definieren, Trinity arbeitet dauerhaft darauf hin (siehe unten) — ✅ gebaut 2026-09-25, live getestet 2026-09-26
+- **Colibri Integration** — GLM-5.2 (744B) ohne GPU via SSD-Streaming (siehe unten) — ✅ Integration gebaut 2026-09-25, live gegen die echte Engine getestet 2026-09-26 (mit dem kleinen OLMoE; GLM-5.2 passt nicht auf diesen PC)
+- **Fugu-Stil Multi-Modell** — gelernter Koordinator statt handcodiertem Routing (siehe unten) — ✅ Ensemble und gelernter Router (Schatten-Modus, sammelt noch Daten) 2026-09-25
+- **Jev-Prinzip** — Type-Safe interne Entscheidungen mit Pydantic-Schemas (Schritt 1 bereits aktiv) — ✅ DecisionEngine + Schemas 2026-09-25
 
 ### Funktional (zurückgestellt)
 

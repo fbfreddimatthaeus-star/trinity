@@ -5,7 +5,7 @@
 // gestartet. Der echte Prozess-Test (Attrappe finden + beenden) lief separat
 // gegen die Maschine, siehe STATUS.md.
 
-const { describe, it } = require("node:test");
+const { after, describe, it } = require("node:test");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const os = require("node:os");
@@ -14,8 +14,17 @@ const path = require("node:path");
 const ROOT = path.join(__dirname, "..");
 const control = require(path.join(ROOT, "backend-control.js"));
 
+// Temp-Ordner nach den Tests wieder weg (2026-09-26: 371 liegengebliebene in %TEMP% gefunden).
+const tempDirs = [];
+function tempDir(prefix) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), prefix));
+  tempDirs.push(dir);
+  return dir;
+}
+after(() => tempDirs.forEach((dir) => fs.rmSync(dir, { recursive: true, force: true })));
+
 function projectWithBat() {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), "trinity-root-"));
+  const root = tempDir("trinity-root-");
   fs.writeFileSync(path.join(root, "start-trinity-backend.bat"), "@echo off\r\n");
   return root;
 }
@@ -124,7 +133,7 @@ describe("Neustart", () => {
   });
 
   it("fehlt start-trinity-backend.bat, kommt ein klarer Fehler statt eines Absturzes", async () => {
-    const root = fs.mkdtempSync(path.join(os.tmpdir(), "trinity-leer-"));
+    const root = tempDir("trinity-leer-");
     const { runFn } = recorder();
     const result = await control.restartBackend({ root, runFn, spawnFn: () => { throw new Error("darf nicht aufgerufen werden"); }, waitMs: 0 });
     assert.equal(result.ok, false);
