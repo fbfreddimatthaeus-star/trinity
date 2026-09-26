@@ -267,19 +267,19 @@ Es geht nicht darum, dass alles klappt, sondern dass wir erfahren, **wo es hakt*
 **Schritte**
 1. Trinity frisch starten (mit `start-trinity.bat`). Öffne `logs\trinity.log` mit dem Editor.
 2. Suche die Zeile `RAG: Codebase indexiert - … Chunks aus … Dateien` — sie erscheint automatisch, ohne dass du etwas tun musst. Direkt danach `RAG: Datei-Überwachung gestartet`. Etwas weiter oben im Log (nur beim allerersten Mal seit einem Neustart nötig) steht außerdem `Learner: … neue Interaktionen zum RAG-Index hinzugefügt` — auch das läuft von selbst.
-3. Sage oder tippe **genau so**: **„Erkläre diesen Code: welche Modelle kennt dein Routing?"**
-4. *(Optional)* Eine zweite Frage nach demselben Muster, z. B. **„Erkläre diesen Code: wie funktioniert deine Selbstentwicklung?"**
+3. Frag ganz normal: **„Welche Modelle kennt dein Routing?"**
+4. *(Optional)* Eine zweite beiläufige Frage, z. B. **„Wie funktioniert dein TTS-Service?"** — oder ausdrücklich mit Signalwort: **„Erkläre diesen Code: wie funktioniert deine Selbstentwicklung?"**
 
 **Das solltest du sehen und hören**
 - Die beiden Log-Zeilen aus Schritt 2 (Zahlen dürfen anders sein — wichtig ist, dass sie überhaupt auftauchen und keine Fehlermeldung danebensteht).
 - Auf die Frage aus Schritt 3: eine Antwort mit **konkreten, echten Modellnamen und der tatsächlichen Reihenfolge** (ein primäres und ein sekundäres lokales Modell, ein eigenes Modell nur für Code, Claude als allerletzte Option) — keine allgemeine Lehrbuch-Erklärung, wie ein „Modell-Router" theoretisch funktionieren könnte.
-- **Wichtig, das ist kein Zufall:** die Frage muss mit dem Signalwort **„Erkläre diesen Code:"** (oder ähnlich: „schreib mir code", „debug diesen", „code review") beginnen. Eine beiläufige Frage ohne dieses Wort, z. B. nur „Wie funktioniert dein Routing?", nutzt das Codebase-Wissen **noch nicht** — das ist ein bekannter, noch offener Punkt und kein Fehler bei dir.
+- **Seit 2026-09-26** reicht eine beiläufige Frage an Trinity über sich selbst („dein Routing", „deine Stimme", „wie bist du gebaut"). Mit Signalwort („Erkläre diesen Code:", „code review" …) antwortet das Code-Modell, ohne das normale Chat-Modell — beide bekommen den Code-Ausschnitt. Findet Trinity keinen ausreichend passenden Ausschnitt (z. B. bei „Wie speicherst du Fakten?"), antwortet sie wie vorher ohne Code-Wissen.
 
 **Bestanden, wenn** beide Log-Zeilen erscheinen **und** die Antwort auf Schritt 3 erkennbar aus dem echten Code stammt statt generisch zu klingen.
 
 **Zusatz (optional):** Trage in `config\settings.json` unter `"rag"` `"enabled": false` ein und starte neu: die beiden Log-Zeilen aus Schritt 2 bleiben aus, und dieselbe Frage aus Schritt 3 liefert wieder eine allgemeine statt einer code-zitierenden Antwort — kein Fehler, das Feature ist dann bewusst aus.
 
-**Falls die Antwort trotz „Erkläre diesen Code:" generisch bleibt** (kam bei der Sprachausgabe-Frage vor der Nachbesserung vom 2026-09-22 vor, sollte jetzt behoben sein): notier einfach die genaue Frage, das hilft beim Nachjustieren — kein Absturz, nur eine noch nicht perfekte Trefferquote bei dieser einen Formulierung.
+**Falls die Antwort generisch bleibt** (kam bei der Sprachausgabe-Frage vor der Nachbesserung vom 2026-09-22 vor, sollte jetzt behoben sein): notier einfach die genaue Frage, das hilft beim Nachjustieren — kein Absturz, nur eine noch nicht perfekte Trefferquote bei dieser einen Formulierung.
 
 ---
 
