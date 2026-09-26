@@ -158,7 +158,10 @@ def _send_telegram_alert(text: str, settings: dict) -> bool:
             method="POST",
         )
         with urllib.request.urlopen(request, timeout=10) as response:  # noqa: S310 — feste https-URL
-            return 200 <= response.status < 300
+            ok = 200 <= response.status < 300
+            # 2026-09-26: auch den Erfolg festhalten — vorher stand im Log nur ein Fehlschlag.
+            _log("Telegram-Alert gesendet." if ok else f"Telegram-Alert nicht angenommen (HTTP {response.status}).")
+            return ok
     except (urllib.error.URLError, OSError, ValueError) as exc:
         _log(f"Telegram-Alert konnte nicht gesendet werden: {exc}")
         return False

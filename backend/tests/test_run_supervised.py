@@ -188,9 +188,11 @@ def test_telegram_alert_without_credentials_is_noop():
 
 def test_telegram_alert_posts_to_bot_api_with_chat_id():
     settings = {"telegram": {"bot_token": "TOKEN123", "chat_id": "42"}}
-    with patch("backend.run_supervised.urllib.request.urlopen") as mock_urlopen:
+    with patch("backend.run_supervised.urllib.request.urlopen") as mock_urlopen, \
+         patch("backend.run_supervised._log") as mock_log:
         mock_urlopen.return_value.__enter__.return_value.status = 200
         assert rs._send_telegram_alert("hallo", settings) is True
+    mock_log.assert_called_with("Telegram-Alert gesendet.")                   # Erfolg steht jetzt auch im Log
     request = mock_urlopen.call_args[0][0]
     assert request.full_url == "https://api.telegram.org/botTOKEN123/sendMessage"
     assert json.loads(request.data.decode("utf-8")) == {"chat_id": "42", "text": "hallo"}
