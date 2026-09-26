@@ -1811,3 +1811,14 @@ Python 3.14 ist auf diesem PC nicht installiert — bewusst nicht systemweit nac
 
 ### Tests
 Backend 1531/1531 (3.11, ohne den echten Ollama-Test), Electron 289/289; neu: `test_diagnostics_service.py`, `test_beta_tools.py`, `test_requirements_split.py`, `electron/test/ws-token.test.js`, `electron/test/diagnostics.test.js` sowie Erweiterungen in `test_main.py`, `test_main_panels.py`, `test_model_router.py`, `test_orchestrator.py`, `test_image_gen_service.py`.
+
+## 2026-09-26 (spät) — Gemini: Modell abgeschaltet, Test-Knopf lieferte HTTP 404
+
+Nutzer-Meldung: Test-Knopf im Models-Panel → „Google Gemini hat die Anfrage abgelehnt — stimmt der Modellname? (Error code: 404 … gemini-2.5-flash is no longer available to new users. Please update your code to use mo“ — die Meldung war auf 160 Zeichen gekürzt, genau vor dem Ersatznamen.
+
+- **Ursache:** Google hat `gemini-2.5-flash` für neue Nutzer abgeschaltet; die ungekürzte Antwort empfiehlt `gemini-3.8-flash`. Die Modellliste des echten Keys (`/v1beta/models`) bestätigt das Angebot (u.a. `gemini-3.8-flash`, `gemini-flash-latest`).
+- **Zweites, nur so gefundenes Problem:** die 3.x-Modelle denken vor der Antwort und verbrauchen dabei `max_tokens` — real gemessen lieferte der Test (16 Tokens) ohne Begrenzung eine LEERE Antwort (`finish=length`); mit `reasoning_effort: "low"` bzw. `"none"` sofort „OK“, `"minimal"` lehnt das Modell ab (HTTP 400).
+- **Umgesetzt (`cloud_llm_service.py`):** Standard `gemini-3.8-flash` mit `reasoning_effort: "low"` (je Provider in `api_providers.<name>.reasoning_effort` überschreibbar, `""` = aus); lehnt ein Modell die Denk-Stufe ab (400 „Thinking level …“), einmal ohne wiederholen und das Modell merken; Meldungen bei abgeschaltetem Modell nennen den Ersatz aus der UNGEKÜRZTEN Antwort („… gibt es nicht mehr — Google Gemini empfiehlt gemini-3.8-flash. Im Models-Panel unter „Modell“ eintragen …“); Test-Knopf 64 statt 16 Tokens.
+- **Einstellungen:** in der echten `config/settings.json` nur `api_providers.gemini.default_model` auf `gemini-3.8-flash` gesetzt (über `config.update_settings`, alles andere nachweislich gleich); `settings.example.json` ebenso.
+- **Live:** derselbe Weg wie der Test-Knopf (`CloudLLMService.test`) mit dem echten Key → „Antwort in 2078 ms von gemini-3.8-flash: OK“. Beim Ausmessen hat das Gratis-Kontingent des Keys zwischendurch HTTP 429 gemeldet (zu viele Proben in kurzer Zeit) — nach ein paar Minuten wieder frei.
+- **Tests:** Backend 1536/1536 (+5 in `test_cloud_llm_service.py`). Andere Provider-Standardmodelle (OpenAI `gpt-4o`, Groq, Mistral, Perplexity, Cohere, Together) konnten ohne Keys nicht geprüft werden — die neue Meldung nennt künftig auch dort einen Ersatz, falls der Anbieter einen vorschlägt.

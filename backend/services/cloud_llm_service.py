@@ -33,6 +33,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import re
 import threading
 import time
 from typing import Any
@@ -69,8 +70,12 @@ PROVIDERS: dict[str, dict[str, Any]] = {
         # Google Gemini über seinen OpenAI-kompatiblen Endpunkt (Nutzer-Auftrag
         # 2026-09-23) — kein zusätzliches google-SDK nötig. Achtung: ein
         # ungültiger Key kommt dort als HTTP 400, nicht 401 (siehe _classify_sdk_error).
+        # 2026-09-26: gemini-2.5-flash ist für neue Nutzer abgeschaltet (HTTP 404), Google
+        # empfiehlt gemini-3.8-flash. Die 3.x-Modelle denken vor der Antwort und verbrauchen
+        # dabei max_tokens — real gemessen: ohne reasoning_effort lieferte der Test (16 Tokens)
+        # eine LEERE Antwort, mit "low" sofort "OK" ("minimal" lehnt das Modell ab).
         "label": "Google Gemini", "sdk": "openai", "base_url": "https://generativelanguage.googleapis.com/v1beta/openai/",
-        "default_model": "gemini-2.5-flash",
+        "default_model": "gemini-3.8-flash", "reasoning_effort": "low",
     },
 }
 
@@ -127,8 +132,25 @@ def _classify_sdk_error(exc: Exception) -> str:
     return "error"
 
 
-def _error_message(provider: str, kind: str, detail: str = "") -> str:
+_SUGGESTED_MODEL = re.compile(r"(?i)\buse\s+(?:models/)?([a-z0-9][\w.\-]*[a-z0-9])")
+_THINKING_HINTS = ("thinking", "reasoning")
+
+
+def _suggested_model(detail: str) -> str | None:
+    """Ersatzmodell aus einer "Modell abgeschaltet"-Meldung (Gemini, 2026-09-26: "... is no longer
+    available ... Please update your code to use models/gemini-3.8-flash ...")."""
+    lowered = (detail or "").lower()
+    if "no longer available" not in lowered and "deprecated" not in lowered and "not found" not in lowered:
+        return None
+    match = _SUGGESTED_MODEL.search(detail)
+    return match.group(1) if match else None
+
+
+def _error_message(provider: str, kind: str, detail: str = "", model: str = "", suggestion: str | None = None) -> str:
     label = PROVIDERS.get(provider, {}).get("label", provider)
+    if kind == "bad_request" and suggestion:
+        return (f"{label}: das Modell {model or '?'} gibt es nicht mehr — {label} empfiehlt {suggestion}. "
+                "Im Models-Panel unter „Modell“ eintragen und speichern.")
     messages = {
         "auth": f"{label} hat den API-Key abgelehnt — bitte im Models-Panel prüfen.",
         "rate_limit": f"{label}: Anfragelimit erreicht — kurz warten oder anderen Provider nutzen.",
@@ -164,6 +186,7 @@ class CloudLLMService:
         self._tls = threading.local()
         self._clients: dict[tuple, Any] = {}
         self._claude_clients: dict[tuple, LLMService] = {}
+        self._effort_unsupported: set[tuple[str, str]] = set()   # (provider, model) ohne reasoning_effort
         self.reload(settings)
 
     # ------------------------------------------------------------------
@@ -195,10 +218,13 @@ class CloudLLMService:
         raw = self._config.get(provider)
         raw = raw if isinstance(raw, dict) else {}
         default_model = str(raw.get("default_model") or "").strip() or PROVIDERS[provider]["default_model"]
+        # Eigener Eintrag gewinnt, auch leer ("" = ohne reasoning_effort).
+        effort = raw["reasoning_effort"] if "reasoning_effort" in raw else PROVIDERS[provider].get("reasoning_effort", "")
         return {
             "api_key": str(raw.get("api_key") or "").strip(),
             "enabled": bool(raw.get("enabled", False)),
             "default_model": default_model,
+            "reasoning_effort": str(effort or "").strip(),
         }
 
     def _resolve_key(self, provider: str, config: dict) -> str:
@@ -325,6 +351,7 @@ class CloudLLMService:
             else:
                 text, usage = self._call_openai_compatible(
                     provider, key, model_name, messages, system_prompt, max_tokens, effective_timeout,
+                    reasoning_effort=config["reasoning_effort"],
                 )
             text = (text or "").strip()
             if not text:
@@ -336,7 +363,9 @@ class CloudLLMService:
             kind = _classify_sdk_error(exc)
             logger.warning("Cloud-Provider %s (%s) fehlgeschlagen: %s", provider, model_name, exc)
             self._log_call(provider, model_name, task_type, started, ok=False, error_kind=kind)
-            raise CloudProviderError(_error_message(provider, kind, str(exc)[:160]), kind=kind, provider=provider) from exc
+            # Den Ersatz-Vorschlag aus der UNGEKÜRZTEN Meldung lesen — gekürzt endete sie genau davor.
+            message = _error_message(provider, kind, str(exc)[:160], model=model_name, suggestion=_suggested_model(str(exc)))
+            raise CloudProviderError(message, kind=kind, provider=provider) from exc
 
         latency_ms = int((time.monotonic() - started) * 1000)
         self._tls.usage = {"input": usage[0], "output": usage[1], "provider": provider, "model": model_name}
@@ -356,7 +385,8 @@ class CloudLLMService:
         try:
             result = self.call_sync(
                 provider, None, [{"role": "user", "content": TEST_PROMPT}],
-                max_tokens=16, timeout=min(self.timeout, 20.0), task_type="provider_test",
+                # 64 statt 16: "denkende" Modelle brauchen etwas Spielraum vor dem "OK".
+                max_tokens=64, timeout=min(self.timeout, 20.0), task_type="provider_test",
             )
         except CloudProviderError as exc:
             return {"provider": provider, "ok": False, "kind": exc.kind, "message": str(exc)}
@@ -374,7 +404,8 @@ class CloudLLMService:
                 out.append({"role": msg.get("role", "user"), "content": msg["content"]})
         return out
 
-    def _call_openai_compatible(self, provider, key, model, messages, system_prompt, max_tokens, timeout):
+    def _call_openai_compatible(self, provider, key, model, messages, system_prompt, max_tokens, timeout,
+                                reasoning_effort: str = ""):
         from openai import OpenAI
 
         base_url = PROVIDERS[provider]["base_url"]
@@ -386,9 +417,20 @@ class CloudLLMService:
                 kwargs["base_url"] = base_url
             client = OpenAI(**kwargs)
             self._clients[cache_key] = client
-        response = client.with_options(timeout=timeout).chat.completions.create(
-            model=model, messages=self._chat_messages(messages, system_prompt), max_tokens=max_tokens,
-        )
+        request = {"model": model, "messages": self._chat_messages(messages, system_prompt), "max_tokens": max_tokens}
+        if reasoning_effort and (provider, model) not in self._effort_unsupported:
+            request["reasoning_effort"] = reasoning_effort
+        try:
+            response = client.with_options(timeout=timeout).chat.completions.create(**request)
+        except Exception as exc:  # noqa: BLE001 — nur der eine bekannte Fall wird wiederholt
+            status = getattr(exc, "status_code", None)
+            if "reasoning_effort" not in request or status != 400 or not any(h in str(exc).lower() for h in _THINKING_HINTS):
+                raise
+            # Dieses Modell kennt die Denk-Stufe nicht — ab jetzt ohne, einmal neu versuchen.
+            logger.info("%s/%s: reasoning_effort=%s nicht unterstützt — ohne weiter", provider, model, reasoning_effort)
+            self._effort_unsupported.add((provider, model))
+            request.pop("reasoning_effort")
+            response = client.with_options(timeout=timeout).chat.completions.create(**request)
         text = _message_text(response.choices[0].message.content) if response.choices else ""
         usage = getattr(response, "usage", None)
         return text, (

@@ -68,7 +68,8 @@ def test_gemini_uses_its_openai_compatible_endpoint():
     result = service.call_sync("gemini", None, [{"role": "user", "content": "hi"}])
     client = FakeOpenAI.instances[-1]
     assert client.kwargs["base_url"] == "https://generativelanguage.googleapis.com/v1beta/openai/"
-    assert client.create.call_args.kwargs["model"] == "gemini-2.5-flash"
+    assert client.create.call_args.kwargs["model"] == "gemini-3.8-flash"        # 2.5-flash: 2026-09-26 abgeschaltet
+    assert client.create.call_args.kwargs["reasoning_effort"] == "low"          # sonst frisst das Denken max_tokens
     assert result["provider"] == "gemini"
     assert service.usable_providers() == ["gemini"]
 
@@ -303,3 +304,71 @@ def test_cloud_tokens_go_to_token_log_with_zero_cost(monkeypatch):
     service.call_sync("groq", None, [{"role": "user", "content": "hi"}], task_type="chat")
     kwargs = log_usage.call_args.kwargs
     assert kwargs["source"] == "cloud-groq" and kwargs["input_tokens"] == 11
+
+
+# ---- 2026-09-26: gemini-2.5-flash abgeschaltet, Gemini 3.x "denkt" vor der Antwort ----
+GEMINI_404 = ("Error code: 404 - [{'error': {'code': 404, 'message': 'This model models/gemini-2.5-flash is no longer "
+              "available to new users. Please update your code to use models/gemini-3.8-flash for the latest features "
+              "and improvements. We recommend you to use the Interactions API (https://ai.google.dev/gemini-api/docs/"
+              "get-started).', 'status': 'NOT_FOUND'}}]")
+
+
+class NotFoundError(Exception):
+    status_code = 404
+
+
+class BadRequestError(Exception):
+    status_code = 400
+
+
+def test_a_retired_model_names_googles_replacement_from_the_full_error_text():
+    """Real (Test-Knopf 2026-09-26): die Meldung wurde auf 160 Zeichen gekürzt — genau vor "gemini-3.8-flash"."""
+    service = CloudLLMService(settings_with(gemini={"api_key": "AIza-test-1234567890", "default_model": "gemini-2.5-flash"}))
+    FakeOpenAI.instances = []
+    result = service.test("gemini")
+    FakeOpenAI.instances[-1].create.side_effect = NotFoundError(GEMINI_404)
+    result = service.test("gemini")
+    assert result["ok"] is False and result["kind"] == "bad_request"
+    assert result["message"] == ("Google Gemini: das Modell gemini-2.5-flash gibt es nicht mehr — Google Gemini empfiehlt "
+                                 "gemini-3.8-flash. Im Models-Panel unter „Modell“ eintragen und speichern.")
+
+
+def test_the_test_button_leaves_room_for_thinking_models():
+    service = CloudLLMService(settings_with(gemini={"api_key": "AIza-test-1234567890"}))
+    service.test("gemini")
+    assert FakeOpenAI.instances[-1].create.call_args.kwargs["max_tokens"] == 64
+
+
+def test_a_model_without_thinking_levels_is_retried_once_and_remembered():
+    service = CloudLLMService(settings_with(gemini={"api_key": "AIza-test-1234567890", "default_model": "gemini-alt"}))
+    service.call_sync("gemini", None, [{"role": "user", "content": "hi"}])
+    client = FakeOpenAI.instances[-1]
+    client.create.side_effect = [BadRequestError("Thinking level LOW is not supported for this model."), openai_response("ok")]
+    assert service.call_sync("gemini", None, [{"role": "user", "content": "hi"}])["text"] == "ok"
+    first, second = client.create.call_args_list[-2:]
+    assert first.kwargs["reasoning_effort"] == "low" and "reasoning_effort" not in second.kwargs
+    client.create.side_effect = None
+    client.create.return_value = openai_response("wieder")
+    service.call_sync("gemini", None, [{"role": "user", "content": "hi"}])
+    assert "reasoning_effort" not in client.create.call_args.kwargs                  # gemerkt, kein Doppelaufruf mehr
+
+
+def test_other_bad_requests_are_not_retried_and_other_providers_get_no_effort():
+    service = CloudLLMService(settings_with(gemini={"api_key": "AIza-test-1234567890"}, groq={"api_key": "gsk-test-1234567890"}))
+    service.call_sync("groq", None, [{"role": "user", "content": "hi"}])
+    assert "reasoning_effort" not in FakeOpenAI.instances[-1].create.call_args.kwargs
+    service.call_sync("gemini", None, [{"role": "user", "content": "hi"}])
+    client = FakeOpenAI.instances[-1]
+    client.create.side_effect = BadRequestError("max_tokens is too large")
+    with pytest.raises(CloudProviderError):
+        service.call_sync("gemini", None, [{"role": "user", "content": "hi"}])
+    assert client.create.call_count == 2                                              # 1 ok + 1 Fehler, keine Wiederholung
+
+
+def test_the_effort_can_be_changed_or_switched_off_in_settings():
+    off = CloudLLMService(settings_with(gemini={"api_key": "AIza-test-1234567890", "reasoning_effort": ""}))
+    off.call_sync("gemini", None, [{"role": "user", "content": "hi"}])
+    assert "reasoning_effort" not in FakeOpenAI.instances[-1].create.call_args.kwargs
+    high = CloudLLMService(settings_with(openai={"api_key": "sk-test-1234567890abcdef", "reasoning_effort": "high"}))
+    high.call_sync("openai", None, [{"role": "user", "content": "hi"}])
+    assert FakeOpenAI.instances[-1].create.call_args.kwargs["reasoning_effort"] == "high"
