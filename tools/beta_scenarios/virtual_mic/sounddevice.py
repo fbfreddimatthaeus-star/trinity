@@ -6,6 +6,10 @@ aus TRINITY_VIRTUAL_MIC_LEVEL_FILE und darf sich während des Laufs ändern (Kal
 erst leise, dann laut). "off" = kein Mikrofon angeschlossen. Wiedergabe ist stumm, dauert
 aber so lange wie das Audio (tts_done-Timing bleibt realistisch).
 
+Sprache einspielen (Voice-Loop-Test, 2026-09-26): steht in der Datei "wav:<pfad>#<nr>", spielt das
+Mikrofon diese WAV-Datei EINMAL ab (ab dem Moment, in dem der Inhalt neu ist) und liefert danach
+leises Rauschen unter jeder Sprach-Schwelle. Derselbe Satz noch einmal: andere "#<nr>".
+
 Nachgebildet ist genau das, was Trinity nutzt: InputStream(...).read(), query_devices,
 query_hostapis, default.hostapi, play/stop/wait/get_stream().active.
 """
@@ -13,8 +17,11 @@ from __future__ import annotations
 
 import os
 import time
+import wave
 
 import numpy as np
+
+WAV_BACKGROUND_LEVEL = 0.0005   # zwischen den Sätzen: deutlich unter stt.energy_threshold
 
 
 class PortAudioError(Exception):
@@ -32,18 +39,60 @@ _DEVICE = {"name": "Virtuelles Mikrofon (Trinity-Test)", "index": 0, "hostapi": 
            "max_input_channels": 1, "max_output_channels": 2, "default_samplerate": 16000.0}
 
 
-def _level() -> float | None:
+def _raw() -> str:
     path = os.environ.get("TRINITY_VIRTUAL_MIC_LEVEL_FILE")
     try:
-        raw = open(path, encoding="utf-8").read().strip() if path else "0"
+        return open(path, encoding="utf-8").read().strip() if path else "0"
     except OSError:
-        raw = "0"
+        return "0"
+
+
+def _level() -> float | None:
+    raw = _raw()
     if raw.lower() == "off":
         return None
+    if raw.startswith("wav:"):
+        return WAV_BACKGROUND_LEVEL
     try:
         return max(0.0, float(raw))
     except ValueError:
         return 0.0
+
+
+def load_wav(path: str, samplerate: int) -> np.ndarray:
+    """WAV (PCM 16 bit, beliebige Rate/Kanäle) -> float32 mono in `samplerate`."""
+    with wave.open(path, "rb") as wav:
+        rate, channels, width = wav.getframerate(), wav.getnchannels(), wav.getsampwidth()
+        raw = wav.readframes(wav.getnframes())
+    if width != 2:
+        raise ValueError(f"{path}: nur 16-bit-PCM wird unterstützt")
+    data = np.frombuffer(raw, dtype="<i2").astype(np.float32) / 32768.0
+    if channels > 1:
+        data = data.reshape(-1, channels).mean(axis=1)
+    if rate != samplerate and data.size:
+        positions = np.linspace(0, data.size - 1, int(round(data.size * samplerate / rate)))
+        data = np.interp(positions, np.arange(data.size), data).astype(np.float32)
+    return data
+
+
+class _Speech:
+    """Welche Sprachdatei gerade läuft — modulweit, weil Trinity je Aufnahme einen neuen Stream öffnet."""
+    key: str | None = None
+    samples = np.zeros(0, dtype=np.float32)
+    pos = 0
+
+
+def _speech_chunk(frames: int, samplerate: int) -> np.ndarray | None:
+    raw = _raw()
+    if not raw.startswith("wav:"):
+        return None
+    if raw != _Speech.key:
+        _Speech.key = raw
+        _Speech.samples = load_wav(raw[4:].split("#", 1)[0], samplerate)
+        _Speech.pos = 0
+    chunk = _Speech.samples[_Speech.pos:_Speech.pos + frames]
+    _Speech.pos += frames
+    return chunk
 
 
 def query_devices(device=None, kind=None):
@@ -81,6 +130,9 @@ class InputStream:
         time.sleep(frames / self.samplerate)                      # Echtzeit wie ein echtes Mikrofon
         level = _level() or 0.0
         data = self._rng.normal(0.0, level, (frames, self.channels)).astype(np.float32)
+        speech = _speech_chunk(frames, self.samplerate)
+        if speech is not None and speech.size:
+            data[:speech.size, 0] += speech                        # Satz über dem leisen Grundrauschen
         if self.dtype == "int16":
             data = np.clip(data * 32767, -32768, 32767).astype(np.int16)
         return data, False
