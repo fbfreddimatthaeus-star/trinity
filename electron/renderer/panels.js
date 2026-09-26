@@ -290,11 +290,22 @@
     register("settings", {
       title: "Settings",
       subtitle: "Features einzeln an- und abschalten (config/settings.json)",
-      messages: ["settings_info", "settings_saved"],
+      messages: ["settings_info", "settings_saved", "diagnostics_result"],
       open(ctx) {
         const list = h("div", { class: "sp-list" }, [h("div", { class: "sp-empty", text: "Lade Einstellungen …" })]);
         const statusLine = h("div", { class: "sp-status" });
-        settingsRefs = { list, statusLine };
+        // B4 (2026-09-26): Diagnose-Paket für Tester — Logs, Versionen, Einstellungen ohne Geheimnisse.
+        const diagStatus = h("div", { class: "sp-status" });
+        const diagOpen = h("button", {
+          class: "sp-btn", type: "button", text: "Ordner öffnen",
+          on: { click: () => ctx.send({ type: "diagnostics_open" }) },
+        });
+        diagOpen.hidden = true;
+        const diagBtn = h("button", {
+          class: "sp-btn", type: "button", text: "Diagnose-Paket erstellen",
+          on: { click: () => { status(diagStatus, "Erstelle Diagnose-Paket …"); ctx.send({ type: "diagnostics_create" }); } },
+        });
+        settingsRefs = { list, statusLine, diagStatus, diagOpen };
         const setupBtn = h("button", {
           class: "sp-btn", type: "button", text: "Einrichtungsassistent öffnen",
           on: { click: () => ctx.api?.openSetup?.("all") },
@@ -314,12 +325,21 @@
         ctx.body.append(
           section("Features", [list, statusLine]),
           section("System", [h("div", { class: "sp-row" }, [setupBtn, restartBtn]),
-            h("div", { class: "sp-muted", text: "API-Keys der Cloud-Provider stehen im Models-Panel." })])
+            h("div", { class: "sp-muted", text: "API-Keys der Cloud-Provider stehen im Models-Panel." })]),
+          section("Hilfe bei Problemen", [
+            h("div", { class: "sp-muted", text: "Eine ZIP-Datei mit Logs und Versionen zum Verschicken — ohne API-Keys, Tokens und Gesprächsverlauf." }),
+            h("div", { class: "sp-row" }, [diagBtn, diagOpen]), diagStatus,
+          ])
         );
         ctx.send({ type: "settings_get" });
       },
       onMessage(data, ctx) {
         if (!ctx.isOpen("settings") || !settingsRefs) return;
+        if (data.type === "diagnostics_result") {
+          status(settingsRefs.diagStatus, data.message || (data.ok ? "Erstellt." : "Fehler."), data.ok ? "ok" : "err");
+          settingsRefs.diagOpen.hidden = !data.ok;
+          return;
+        }
         if (data.type === "settings_saved") {
           status(settingsRefs.statusLine, data.message || (data.ok ? "Gespeichert." : "Fehler."), data.ok ? "ok" : "err");
           if (!data.ok) ctx.send({ type: "settings_get" });

@@ -50,6 +50,8 @@ Zum Beenden: „Beenden“ im Infobereich-Menü wählen und das Fenster **Trinit
 
 ## Häufige Probleme
 
+**Etwas klappt nicht und du willst es melden?** Erstelle ein **Diagnose-Paket**: im Trinity-Fenster links **Settings → Diagnose-Paket erstellen**, oder — wenn Trinity gar nicht startet — Doppelklick auf `diagnose.bat`. Es entsteht eine ZIP-Datei unter `outputs\diagnose\` mit den letzten Log-Zeilen, den Versionen und deinen Einstellungen **ohne** API-Keys, Tokens, PIN und Telegram-IDs; dein Gesprächsverlauf und deine Notizen sind nicht dabei. Diese eine Datei reicht (du kannst sie vorher selbst öffnen).
+
 **Trinity antwortet nicht / „Trinity antwortet nicht. Versuche neu zu starten.“**
 Klicke im Trinity-Fenster auf **Neustart**. Hilft das nicht: beide Fenster schließen und `start-trinity.bat` erneut ausführen. Schau außerdem ins Fenster **Trinity Backend** — dort steht meist der Grund. Ist Ollama gestartet? (Ein kleines Lama-Symbol im Infobereich.)
 

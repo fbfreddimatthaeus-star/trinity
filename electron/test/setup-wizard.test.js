@@ -409,7 +409,8 @@ describe("Setup-Fenster: gehärtet (statische Prüfung)", () => {
   it("die Brücke im Preload exponiert nur die benötigten Funktionen, kein rohes ipcRenderer", () => {
     const preload = read("setup-preload.js");
     const exposed = [...preload.matchAll(/^\s{2}([a-zA-Z]+):\s*\(/gm)].map((m) => m[1]).sort();
-    assert.deepEqual(exposed, ["checkVault", "finish", "getState", "openExternal", "pickVaultDir", "save", "validateKey"]);
+    // B7 (2026-09-26): getWsToken liest nur den WebSocket-Token (Handler in main.js).
+    assert.deepEqual(exposed, ["checkVault", "finish", "getState", "getWsToken", "openExternal", "pickVaultDir", "save", "validateKey"]);
     assert.ok(!/exposeInMainWorld\([^)]*ipcRenderer\s*\)/.test(preload));
   });
 });

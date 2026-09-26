@@ -24,4 +24,6 @@ contextBridge.exposeInMainWorld("trinityAPI", {
   // electron/provider-settings.js) und Connections-Panel (Kopieren).
   saveProviderSettings: (patch) => ipcRenderer.invoke("save-provider-settings", patch),
   copyToClipboard: (text) => ipcRenderer.invoke("copy-to-clipboard", text),
+  // B7 (2026-09-26): Token für die WebSocket-Verbindung (siehe settings-io.js readWsToken).
+  getWsToken: () => ipcRenderer.invoke("get-ws-token"),
 });

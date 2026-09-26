@@ -280,7 +280,8 @@
   },
   "websocket": {
     "host": "localhost",
-    "port": 8765
+    "port": 8765,
+    "require_token": true
   },
   "setup": {
     "completed": false
@@ -296,6 +297,9 @@
   "apps": {
     "browser": "",
     "search_url": ""
+  },
+  "diagnostics": {
+    "enabled": true
   },
   "memory_guard": {
     "enabled": true,

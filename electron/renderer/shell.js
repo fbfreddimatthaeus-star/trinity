@@ -35,8 +35,18 @@
     setTimeout(() => el.remove(), 8000);
   }
 
-  function connect() {
-    ws = new WebSocket(WS_URL);
+  // B7 (2026-09-26): Token des Backends an die Adresse hängen (backend/main.py make_ws_token_check).
+  async function wsUrl() {
+    try {
+      const token = await window.trinityShellAPI?.getWsToken?.();
+      return token ? `${WS_URL}/?token=${encodeURIComponent(token)}` : WS_URL;
+    } catch (_err) {
+      return WS_URL;
+    }
+  }
+
+  async function connect() {
+    ws = new WebSocket(await wsUrl());
 
     ws.onopen = () => {
       connLabel.textContent = "VERBUNDEN";

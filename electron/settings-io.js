@@ -25,6 +25,19 @@ function settingsPath() {
   return process.env.TRINITY_SETTINGS_PATH || path.join(PROJECT_ROOT, "config", "settings.json");
 }
 
+// B7 (2026-09-26): Token, den das Backend bei jedem Start neben settings.json schreibt
+// (backend/main.py write_ws_token). Die Fenster hängen ihn an die WebSocket-Adresse —
+// eine lokal geöffnete HTML-Datei (Origin ebenfalls "file://") kennt ihn nicht. Bei
+// jedem Verbindungsversuch frisch gelesen: nach einem Backend-Neustart gilt ein neuer.
+function readWsToken() {
+  try {
+    const token = fs.readFileSync(path.join(path.dirname(settingsPath()), "ws_token"), "utf-8").trim();
+    return token || null;
+  } catch (_err) {
+    return null;
+  }
+}
+
 function examplePath() {
   return path.join(PROJECT_ROOT, "config", "settings.example.json");
 }
@@ -112,4 +125,5 @@ function updateSettings(patch) {
 
 module.exports = {
   PROJECT_ROOT, settingsPath, examplePath, loadSettings, updateSettings, deepMerge, SettingsError, settingsFileIsInvalid,
+  readWsToken,
 };
