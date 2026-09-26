@@ -396,3 +396,16 @@ def test_a_claude_timeout_is_reported_as_timeout():
     svc._client.messages.create = MagicMock(side_effect=type("APITimeoutError", (Exception,), {})("zu langsam"))
     assert svc.ask("system", [{"role": "user", "content": "hi"}]) == FALLBACK_TEXT
     assert svc.last_error == "timeout"
+
+
+def test_list_models_asks_anthropic_without_retries_and_never_without_a_key():
+    """B-a (2026-09-26): Vorschläge im Models-Panel, kostet keine Tokens."""
+    svc = make_service()
+    listing = MagicMock()
+    listing.models.list.return_value = MagicMock(data=[MagicMock(id="claude-sonnet-4-6"), MagicMock(id="claude-opus-4-1")])
+    svc._client.with_options = MagicMock(return_value=listing)
+    assert svc.list_models(timeout=9) == ["claude-sonnet-4-6", "claude-opus-4-1"]
+    svc._client.with_options.assert_called_once_with(timeout=9, max_retries=0)
+    listing.models.list.assert_called_once_with(limit=100)
+    with pytest.raises(RuntimeError):
+        make_service(api_key="sk-ant-DEIN-KEY").list_models()

@@ -8,10 +8,10 @@
     "openai": { "api_key": "", "enabled": false, "default_model": "gpt-4o" },
     "groq": { "api_key": "", "enabled": false, "default_model": "llama-3.3-70b-versatile" },
     "mistral": { "api_key": "", "enabled": false, "default_model": "mistral-large-latest" },
-    "perplexity": { "api_key": "", "enabled": false, "default_model": "sonar-pro" },
+    "perplexity": { "api_key": "", "enabled": false, "default_model": "low" },
     "anthropic": { "api_key": "", "enabled": false, "default_model": "claude-sonnet-4-6" },
-    "cohere": { "api_key": "", "enabled": false, "default_model": "command-r-plus" },
-    "together_ai": { "api_key": "", "enabled": false, "default_model": "meta-llama/Meta-Llama-3.1-70B-Instruct-Turbo" },
+    "cohere": { "api_key": "", "enabled": false, "default_model": "command-a-03-2025" },
+    "together_ai": { "api_key": "", "enabled": false, "default_model": "meta-llama/Llama-3.3-70B-Instruct-Turbo" },
     "gemini": { "api_key": "", "enabled": false, "default_model": "gemini-3.8-flash", "reasoning_effort": "low" }
   },
   "routing_mode": "local_first",

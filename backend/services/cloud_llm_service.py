@@ -8,7 +8,9 @@ Keys NUR von dort, nie hartkodiert):
     openai / groq / together_ai / cohere  -> openai-SDK (Groq/Together/Cohere/
     / gemini                                 Gemini über ihre OpenAI-kompatiblen
                                              Endpunkte, base_url-Override)
-    perplexity                            -> openai-SDK, base_url https://api.perplexity.ai
+    perplexity                            -> openai-SDK, Responses-API (Agent-API,
+                                             https://api.perplexity.ai/v1; die Sonar-
+                                             Chat-Completions enden am 27.09.2026)
     mistral                               -> mistralai-SDK
     anthropic                             -> LLMService (Regel 1: Claude wird
                                              AUSSCHLIESSLICH über LLMService
@@ -45,26 +47,37 @@ from backend.services.llm_service import FALLBACK_TEXT, LLMService, is_placehold
 logger = logging.getLogger("trinity.cloud_llm_service")
 
 # Standardmodelle hier sind nur der Rückfall, falls api_providers.<name>.default_model
-# leer ist — settings.json gewinnt immer.
+# leer ist — settings.json gewinnt immer (außer bei abgeschalteten Namen, siehe RETIRED_MODELS).
+# B-b (2026-09-26) gegen die offiziellen Modelllisten geprüft: OpenAI gpt-4o (weiter verfügbar),
+# Groq llama-3.3-70b-versatile (Produktion), Mistral mistral-large-latest (Alias auf Large 3),
+# Anthropic claude-sonnet-4-6 (aktiv, frühestens 17.02.2027 abgeschaltet) bleiben; Cohere,
+# Together und Perplexity hatten abgeschaltete bzw. auslaufende Standards.
 PROVIDERS: dict[str, dict[str, Any]] = {
-    "openai": {"label": "OpenAI", "sdk": "openai", "base_url": None, "default_model": "gpt-4o"},
+    # max_completion_tokens: OpenAIs Nachfolger von max_tokens — die GPT-5/6-Modelle aus der
+    # Vorschlagsliste lehnen max_tokens ab, gpt-4o nimmt beides.
+    "openai": {"label": "OpenAI", "sdk": "openai", "base_url": None, "default_model": "gpt-4o",
+               "token_param": "max_completion_tokens"},
     "groq": {
         "label": "Groq", "sdk": "openai", "base_url": "https://api.groq.com/openai/v1",
         "default_model": "llama-3.3-70b-versatile",
     },
     "mistral": {"label": "Mistral", "sdk": "mistral", "base_url": None, "default_model": "mistral-large-latest"},
     "perplexity": {
-        "label": "Perplexity", "sdk": "openai", "base_url": "https://api.perplexity.ai", "default_model": "sonar-pro",
+        # Sonar-Chat-Completions enden am 27.09.2026 (sonar-pro/sonar-reasoning-pro ersatzlos). Nachfolger:
+        # Agent-API im Format der OpenAI-Responses-API; "Modell" ist ein Preset (fast/low/medium/high/
+        # xhigh, "low" = bisher sonar-pro) oder ein Modellname wie "perplexity/sonar".
+        "label": "Perplexity", "sdk": "openai", "api": "responses", "base_url": "https://api.perplexity.ai/v1",
+        "default_model": "low", "presets": ("fast", "low", "medium", "high", "xhigh"),
     },
     "anthropic": {"label": "Anthropic", "sdk": "anthropic", "base_url": None, "default_model": "claude-sonnet-4-6"},
     "cohere": {
         # Cohere bietet einen OpenAI-kompatiblen Endpunkt — kein eigenes SDK nötig.
         "label": "Cohere", "sdk": "openai", "base_url": "https://api.cohere.ai/compatibility/v1",
-        "default_model": "command-r-plus",
+        "default_model": "command-a-03-2025",
     },
     "together_ai": {
         "label": "Together AI", "sdk": "openai", "base_url": "https://api.together.xyz/v1",
-        "default_model": "meta-llama/Meta-Llama-3.1-70B-Instruct-Turbo",
+        "default_model": "meta-llama/Llama-3.3-70B-Instruct-Turbo",
     },
     "gemini": {
         # Google Gemini über seinen OpenAI-kompatiblen Endpunkt (Nutzer-Auftrag
@@ -79,6 +92,23 @@ PROVIDERS: dict[str, dict[str, Any]] = {
     },
 }
 
+# Abgeschaltete Modellnamen -> Nachfolger (B-b, 2026-09-26, laut Anbieter-Doku). Greift auch für
+# Namen, die schon in settings.json stehen: ein abgeschaltetes Modell antwortet ohnehin nie mehr.
+RETIRED_MODELS: dict[str, dict[str, str]] = {
+    "cohere": {"command-r-plus": "command-a-03-2025", "command-r-plus-04-2024": "command-a-03-2025"},
+    "together_ai": {"meta-llama/Meta-Llama-3.1-70B-Instruct-Turbo": "meta-llama/Llama-3.3-70B-Instruct-Turbo"},
+    "perplexity": {"sonar": "fast", "sonar-pro": "low", "sonar-reasoning-pro": "medium", "sonar-deep-research": "high"},
+}
+
+
+def current_model(provider: str, name: str) -> str:
+    replacement = RETIRED_MODELS.get(provider, {}).get(name)
+    if replacement:
+        logger.info("%s: Modell %s ist abgeschaltet — nutze %s", provider, name, replacement)
+        return replacement
+    return name
+
+
 # Reihenfolge, in der der Router aktivierte Provider versucht, wenn für einen
 # task_type kein eigener Provider festgelegt ist (überschreibbar über
 # cloud_routing.priority). Schnelle/günstige Anbieter zuerst.
@@ -90,6 +120,13 @@ _AUTH_HINTS = ("api key not valid", "valid api key", "api_key_invalid", "invalid
 
 DEFAULT_TIMEOUT_SECONDS = 30.0
 TEST_PROMPT = "Antworte nur mit dem Wort: OK"
+# B-a (2026-09-26): Modellliste je Provider für die Vorschläge im Models-Panel — gegen Tippfehler
+# und umbenannte Modelle. Kein Beweis, dass ein Modell antwortet: real geprüft listet Gemini
+# gemini-2.5-flash weiter, obwohl es neuen Nutzern HTTP 404 liefert — dafür bleibt der Test-Knopf.
+# Modelle, die Trinity nicht zum Chatten nutzen kann (Embedding, Bild, Audio, Musik), fallen heraus.
+MODEL_LIST_CACHE_SECONDS = 600.0
+_NON_CHAT_HINTS = ("embed", "whisper", "tts", "dall-e", "moderation", "transcribe", "rerank", "imagen", "veo",
+                   "aqa", "image", "native-audio", "-live", "lyria")
 
 _PIP_HINT = {"openai": "pip install openai", "mistral": "pip install mistralai"}
 
@@ -187,6 +224,7 @@ class CloudLLMService:
         self._clients: dict[tuple, Any] = {}
         self._claude_clients: dict[tuple, LLMService] = {}
         self._effort_unsupported: set[tuple[str, str]] = set()   # (provider, model) ohne reasoning_effort
+        self._model_lists: dict[tuple[str, str], tuple[float, list[str]]] = {}
         self.reload(settings)
 
     # ------------------------------------------------------------------
@@ -208,6 +246,7 @@ class CloudLLMService:
             self.priority = known + [p for p in DEFAULT_PRIORITY if p not in known]
             self._clients.clear()
             self._claude_clients.clear()
+            self._model_lists.clear()
 
     def provider_config(self, provider: str) -> dict[str, Any]:
         if provider not in PROVIDERS:
@@ -218,6 +257,7 @@ class CloudLLMService:
         raw = self._config.get(provider)
         raw = raw if isinstance(raw, dict) else {}
         default_model = str(raw.get("default_model") or "").strip() or PROVIDERS[provider]["default_model"]
+        default_model = current_model(provider, default_model)
         # Eigener Eintrag gewinnt, auch leer ("" = ohne reasoning_effort).
         effort = raw["reasoning_effort"] if "reasoning_effort" in raw else PROVIDERS[provider].get("reasoning_effort", "")
         return {
@@ -326,7 +366,7 @@ class CloudLLMService:
         self._tls.usage = None
         started = time.monotonic()
         config = self.provider_config(provider)
-        model_name = (model or "").strip() or config["default_model"]
+        model_name = current_model(provider, (model or "").strip()) or config["default_model"]
         effective_timeout = float(timeout) if timeout else self.timeout
         try:
             key = self._resolve_key(provider, config)
@@ -345,9 +385,15 @@ class CloudLLMService:
                 )
             sdk = PROVIDERS[provider]["sdk"]
             if sdk == "anthropic":
-                text, usage = self._call_claude(key, model_name, messages, system_prompt, max_tokens, task_type)
+                text, usage = self._call_claude(
+                    key, model_name, messages, system_prompt, max_tokens, task_type, timeout=effective_timeout,
+                )
             elif sdk == "mistral":
                 text, usage = self._call_mistral(key, model_name, messages, system_prompt, max_tokens, effective_timeout)
+            elif PROVIDERS[provider].get("api") == "responses":
+                text, usage = self._call_openai_responses(
+                    provider, key, model_name, messages, system_prompt, max_tokens, effective_timeout,
+                )
             else:
                 text, usage = self._call_openai_compatible(
                     provider, key, model_name, messages, system_prompt, max_tokens, effective_timeout,
@@ -396,6 +442,56 @@ class CloudLLMService:
             "reply": reply, "message": f"Antwort in {result['latency_ms']} ms von {result['model']}: {reply}",
         }
 
+    def list_models(self, provider: str) -> dict[str, Any]:
+        """Welche Modelle darf der GESPEICHERTE Key nutzen? Für die Vorschläge im Models-Panel:
+        {"provider", "ok", "models", "configured" (eingetragenes Modell), "known" (steht es in der
+        Liste?), "message"}. Kostet keine Tokens, 10 min zwischengespeichert, nie eine Exception."""
+        try:
+            config = self.provider_config(provider)
+        except CloudProviderError as exc:
+            return {"provider": provider, "ok": False, "models": [], "message": str(exc)}
+        current = config["default_model"]
+        result = {"provider": provider, "ok": False, "models": [], "configured": current, "known": None}
+        label = PROVIDERS[provider]["label"]
+        key = self._resolve_key(provider, config)
+        if not key:
+            return {**result, "message": f"Ohne gespeicherten API-Key für {label} gibt es keine Modellliste."}
+        if not self.sdk_available(provider):
+            sdk = PROVIDERS[provider]["sdk"]
+            return {**result, "message": f"Python-Paket für {label} fehlt: {_PIP_HINT.get(sdk, 'pip install ' + sdk)}"}
+        cached = self._model_lists.get((provider, key))
+        if cached and time.monotonic() - cached[0] < MODEL_LIST_CACHE_SECONDS:
+            models = cached[1]
+        else:
+            try:
+                models = self._fetch_models(provider, key)
+            except Exception as exc:  # noqa: BLE001 — Regel 4: dann eben ohne Vorschläge
+                kind = _classify_sdk_error(exc)
+                logger.info("Modellliste %s nicht abrufbar (%s): %s", provider, kind, exc)
+                message = (f"{label} liefert keine Modellliste — Namen bitte aus der Anbieter-Doku."
+                           if kind == "bad_request" else _error_message(provider, kind))
+                return {**result, "message": message}
+            self._model_lists[(provider, key)] = (time.monotonic(), models)
+        known = (current in models) if models else None
+        message = f"{len(models)} Modelle verfügbar."
+        if known is False:
+            message += f" „{current}“ ist nicht darunter — Namen prüfen."
+        return {**result, "ok": True, "models": models, "known": known, "message": message}
+
+    def _fetch_models(self, provider: str, key: str) -> list[str]:
+        timeout = min(self.timeout, 15.0)
+        sdk = PROVIDERS[provider]["sdk"]
+        if sdk == "anthropic":
+            ids = LLMService({"anthropic": {"api_key": key}}).list_models(timeout=timeout)   # Regel 1
+        elif sdk == "mistral":
+            listing = self._mistral_client(key).models.list(timeout_ms=int(timeout * 1000))
+            ids = [getattr(m, "id", "") for m in (getattr(listing, "data", None) or [])]
+        else:
+            ids = [m.id for m in self._openai_client(provider, key).with_options(timeout=timeout).models.list()]
+        names = {str(i).removeprefix("models/") for i in ids if i}   # Gemini: "models/gemini-…"
+        names.update(PROVIDERS[provider].get("presets", ()))          # Perplexity: Presets statt Modell
+        return sorted(n for n in names if not any(hint in n.lower() for hint in _NON_CHAT_HINTS))
+
     # ------------------------------------------------------------------
     def _chat_messages(self, messages: list[dict], system_prompt: str | None) -> list[dict]:
         out = [{"role": "system", "content": system_prompt}] if system_prompt else []
@@ -404,8 +500,7 @@ class CloudLLMService:
                 out.append({"role": msg.get("role", "user"), "content": msg["content"]})
         return out
 
-    def _call_openai_compatible(self, provider, key, model, messages, system_prompt, max_tokens, timeout,
-                                reasoning_effort: str = ""):
+    def _openai_client(self, provider: str, key: str):
         from openai import OpenAI
 
         base_url = PROVIDERS[provider]["base_url"]
@@ -417,7 +512,21 @@ class CloudLLMService:
                 kwargs["base_url"] = base_url
             client = OpenAI(**kwargs)
             self._clients[cache_key] = client
-        request = {"model": model, "messages": self._chat_messages(messages, system_prompt), "max_tokens": max_tokens}
+        return client
+
+    def _mistral_client(self, key: str):
+        cache_key = ("mistral", key)
+        client = self._clients.get(cache_key)
+        if client is None:
+            client = _mistral_class()(api_key=key)
+            self._clients[cache_key] = client
+        return client
+
+    def _call_openai_compatible(self, provider, key, model, messages, system_prompt, max_tokens, timeout,
+                                reasoning_effort: str = ""):
+        client = self._openai_client(provider, key)
+        token_param = PROVIDERS[provider].get("token_param", "max_tokens")
+        request = {"model": model, "messages": self._chat_messages(messages, system_prompt), token_param: max_tokens}
         if reasoning_effort and (provider, model) not in self._effort_unsupported:
             request["reasoning_effort"] = reasoning_effort
         try:
@@ -438,14 +547,25 @@ class CloudLLMService:
             token_log.as_count(getattr(usage, "completion_tokens", 0)),
         )
 
+    def _call_openai_responses(self, provider, key, model, messages, system_prompt, max_tokens, timeout):
+        """Perplexity-Agent-API (B-b, 2026-09-26): Format der OpenAI-Responses-API — System-Prompt als
+        `instructions`, Verlauf als `input`, ein Preset geht laut Perplexity-Doku per extra_body."""
+        request: dict[str, Any] = {"input": self._chat_messages(messages, None), "max_output_tokens": max_tokens}
+        if system_prompt:
+            request["instructions"] = system_prompt
+        if model in PROVIDERS[provider].get("presets", ()):
+            request["extra_body"] = {"preset": model}
+        else:
+            request["model"] = model
+        response = self._openai_client(provider, key).with_options(timeout=timeout).responses.create(**request)
+        usage = getattr(response, "usage", None)
+        return getattr(response, "output_text", "") or "", (
+            token_log.as_count(getattr(usage, "input_tokens", 0)),
+            token_log.as_count(getattr(usage, "output_tokens", 0)),
+        )
+
     def _call_mistral(self, key, model, messages, system_prompt, max_tokens, timeout):
-        mistral_cls = _mistral_class()
-        cache_key = ("mistral", key)
-        client = self._clients.get(cache_key)
-        if client is None:
-            client = mistral_cls(api_key=key)
-            self._clients[cache_key] = client
-        response = client.chat.complete(
+        response = self._mistral_client(key).chat.complete(
             model=model, messages=self._chat_messages(messages, system_prompt), max_tokens=max_tokens,
             timeout_ms=int(timeout * 1000),
         )
@@ -457,21 +577,22 @@ class CloudLLMService:
             token_log.as_count(getattr(usage, "completion_tokens", 0)),
         )
 
-    def _call_claude(self, key, model, messages, system_prompt, max_tokens, task_type):
+    def _call_claude(self, key, model, messages, system_prompt, max_tokens, task_type, timeout=None):
         """Regel 1: Claude nur über LLMService — hier eine eigene Instanz mit dem
         Provider-Key (gleiches Budget, gleiches Token-Log wie der Hauptpfad)."""
         llm = self._claude_clients.get((key,))
         if llm is None:
             llm = LLMService({"anthropic": {"api_key": key, "model": model}}, budget_guard=self.budget_guard)
             self._claude_clients[(key,)] = llm
-        text = llm.ask(system_prompt or "", messages, task_type=task_type, max_tokens=max_tokens, model=model)
+        text = llm.ask(system_prompt or "", messages, task_type=task_type, max_tokens=max_tokens, model=model,
+                       timeout=timeout)
         if text == FALLBACK_TEXT:
             if llm.last_error == "budget":
                 raise CloudProviderError(
                     "Claude-Tagesbudget ist erschöpft — heute keine Claude-Aufrufe mehr.", kind="rate_limit",
                     provider="anthropic",
                 )
-            kind = llm.last_error if llm.last_error in ("auth", "rate_limit", "connection") else "error"
+            kind = llm.last_error if llm.last_error in ("auth", "rate_limit", "connection", "timeout") else "error"
             raise CloudProviderError(_error_message("anthropic", kind), kind=kind, provider="anthropic")
         usage = llm.last_usage() or {}
         return text, (token_log.as_count(usage.get("input", 0)), token_log.as_count(usage.get("output", 0)))

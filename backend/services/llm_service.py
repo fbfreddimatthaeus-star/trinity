@@ -209,6 +209,15 @@ class LLMService:
                 self._safe_chunk(on_chunk, FALLBACK_TEXT)
             return FALLBACK_TEXT
 
+    def list_models(self, timeout: float = 15.0) -> list[str]:
+        """B-a (2026-09-26): Modell-IDs, die dieser Key nutzen darf — für die Vorschläge im
+        Models-Panel, kostet keine Tokens. Wirft bei Fehlern; CloudLLMService.list_models()
+        macht daraus eine verständliche Meldung."""
+        if not self.configured:
+            raise RuntimeError("Kein Anthropic-Key hinterlegt")
+        page = self._client.with_options(timeout=timeout, max_retries=0).models.list(limit=100)
+        return [model.id for model in page.data]
+
     def last_usage(self) -> dict | None:
         """Beta 3.3: {"input": n, "output": n} der letzten ERFOLGREICHEN ask()-Antwort im
         AUFRUFENDEN Thread (None nach einem Fehlschlag) — siehe LocalLLMService.last_usage()."""

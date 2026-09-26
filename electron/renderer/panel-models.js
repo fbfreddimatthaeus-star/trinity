@@ -44,6 +44,26 @@
   const lines = new Map();
   const testing = new Set();
   const testButtons = new Map();
+  // B-a (2026-09-26): Modellliste je Provider (WS `provider_models` -> `provider_models_result`,
+  // nur mit gespeichertem Key, kostet keine Tokens) — Vorschläge im Modell-Feld und ein Hinweis,
+  // wenn der eingetragene Name nicht angeboten wird (Tippfehler, umbenannt). Gelistet heißt nicht
+  // sicher nutzbar (Gemini listet das abgeschaltete gemini-2.5-flash weiter) — das zeigt „Test“.
+  const modelLists = new Map();
+  const modelFields = new Map();
+  function showModelHint(name) {
+    const field = modelFields.get(name);
+    const data = modelLists.get(name);
+    if (!field || !data) return;
+    clear(field.list);
+    for (const m of data.models || []) field.list.appendChild(h("option", { value: m }));
+    if (!data.ok) return P.status(field.hint, data.message || "", "");
+    const value = field.input.value.trim();
+    if (!value || (data.models || []).includes(value)) {
+      P.status(field.hint, `${(data.models || []).length} Modelle beim Anbieter — Vorschläge im Feld, „Test“ prüft das gewählte.`, "");
+    } else {
+      P.status(field.hint, `„${value}“ bietet ${field.label} nicht an — Namen prüfen.`, "err");
+    }
+  }
   function note(key, text, kind) {
     notes.set(key, { text, kind });
     P.status(lines.get(key), text, kind);
@@ -96,7 +116,14 @@
   function providerCard(ctx, p) {
     const resultLine = statusLine(p.name);
     const enabled = P.switchInput(p.enabled, () => {}, `${p.label} aktivieren`);
-    const model = h("input", { class: "sp-input sp-grow", type: "text", value: p.default_model || "", attrs: { "aria-label": `${p.label} Standardmodell`, spellcheck: "false" } });
+    const listId = `sp-models-${p.name}`;
+    const model = h("input", { class: "sp-input sp-grow", type: "text", value: p.default_model || "", attrs: { "aria-label": `${p.label} Standardmodell`, spellcheck: "false", list: listId } });
+    const modelList = h("datalist", { attrs: { id: listId } });
+    const modelHint = h("div", { class: "sp-status" });
+    modelFields.set(p.name, { input: model, list: modelList, hint: modelHint, label: p.label });
+    model.addEventListener("input", () => showModelHint(p.name));
+    if (modelLists.has(p.name)) showModelHint(p.name);
+    else if (p.key_set && p.sdk_available) ctx.send({ type: "provider_models", provider: p.name });
     const key = h("input", {
       class: "sp-input mono sp-grow", type: "password",
       attrs: {
@@ -149,7 +176,8 @@
     return h("div", { class: "sp-card" }, [
       h("div", { class: "sp-row between" }, [h("div", { class: "sp-card-title", text: p.label }), h("div", { class: "sp-row" }, [h("span", { class: "sp-muted sp-small", text: "aktiv" }), enabled.el])]),
       badges,
-      h("div", { class: "sp-row" }, [h("span", { class: "sp-muted sp-small", text: "Modell" }), model]),
+      h("div", { class: "sp-row" }, [h("span", { class: "sp-muted sp-small", text: "Modell" }), model, modelList]),
+      p.key_set ? modelHint : null,   // ohne Key keine Liste — keine leere Zeile
       h("div", { class: "sp-row" }, [key, show]),
       h("div", { class: "sp-row" }, [saveBtn, testBtn, removeBtn]),
       resultLine,
@@ -269,7 +297,7 @@
   P.register("models", {
     title: "Models",
     subtitle: "Lokale Modelle, Cloud-Provider und Routing",
-    messages: ["providers_info", "provider_test_result", "fugu_info", "fugu_mode_saved", "colibri_test_result", "fugu_progress", "fugu_result"],
+    messages: ["providers_info", "provider_test_result", "provider_models_result", "fugu_info", "fugu_mode_saved", "colibri_test_result", "fugu_progress", "fugu_result"],
     open(ctx) {
       const mode = h("div", { class: "sp-list" });
       const local = h("div", { class: "sp-list" });
@@ -292,11 +320,18 @@
     close() {
       refs = null;
       lines.clear();
+      modelFields.clear();
     },
     onMessage(data, ctx) {
       if (data.type === "providers_info") {
         lastInfo = data;
+        modelLists.clear();   // nach Speichern/Neuladen: Key oder Modell kann sich geändert haben
         if (ctx.isOpen("models")) render(ctx);
+        return;
+      }
+      if (data.type === "provider_models_result") {
+        modelLists.set(data.provider, data);
+        showModelHint(data.provider);
         return;
       }
       if (data.type === "fugu_info") {

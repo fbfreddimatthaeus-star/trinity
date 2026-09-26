@@ -176,6 +176,7 @@ PANEL_WS_HANDLERS = {
     "providers_get": "_ws_providers_get",
     "providers_reload": "_ws_providers_reload",
     "provider_test": "_ws_provider_test",
+    "provider_models": "_ws_provider_models",
     "connect_status": "_ws_connect_status",
     "connect_remove_device": "_ws_connect_remove_device",
     "connect_test_push": "_ws_connect_test_push",
@@ -1867,6 +1868,16 @@ class TrinityCore:
             return
         result = await self._in_executor(self.cloud.test, provider)
         await self._reply(ws, {"type": "provider_test_result", **result})
+
+    async def _ws_provider_models(self, ws, data) -> None:
+        """B-a (2026-09-26): Modellliste mit dem gespeicherten Key — Vorschläge im Models-Panel."""
+        provider = data.get("provider")
+        if provider not in CLOUD_PROVIDERS:
+            await self._reply(ws, {"type": "provider_models_result", "provider": provider, "ok": False, "models": [],
+                                   "message": "Unbekannter Provider."})
+            return
+        result = await self._in_executor(self.cloud.list_models, provider)
+        await self._reply(ws, {"type": "provider_models_result", **result})
 
     # --- Connections / Trinity Connect (Aufgabe 3) ------------------------
     def handle_connect_message(self, device: dict, text: str) -> str:

@@ -124,6 +124,17 @@ describe("Models/Connect/Skills — IPC und Inhalte", () => {
     assert.match(src, /type: "providers_reload"/);
   });
 
+  it("Modell-Feld: Vorschläge vom Anbieter und Hinweis bei unbekanntem Namen (B-a, 2026-09-26)", () => {
+    const src = panelSources["renderer/panel-models.js"];
+    assert.match(src, /type: "provider_models", provider: p\.name/);
+    assert.match(src, /"provider_models_result"/);
+    assert.match(src, /h\("datalist", \{ attrs: \{ id: listId \} \}\)/);
+    assert.match(src, /list: listId/);
+    assert.match(src, /bietet \$\{field\.label\} nicht an/);
+    // Nur mit gespeichertem Key fragen — ohne Key gäbe es nur eine Fehlermeldung.
+    assert.match(src, /else if \(p\.key_set && p\.sdk_available\) ctx\.send\(\{ type: "provider_models"/);
+  });
+
   it("Connect-Panel: Kopieren per IPC, Geräte entfernen, Live-Feed", () => {
     const src = panelSources["renderer/panel-connect.js"];
     assert.match(preload, /copyToClipboard: \(text\) => ipcRenderer\.invoke\("copy-to-clipboard", text\)/);

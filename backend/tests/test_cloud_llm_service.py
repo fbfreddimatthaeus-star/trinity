@@ -35,11 +35,16 @@ class FakeOpenAI:
         self.kwargs = kwargs
         self.options = {}
         self.create = MagicMock(return_value=openai_response())
+        self.models_list = MagicMock(return_value=[])
+        self.responses_create = MagicMock(return_value=SimpleNamespace(
+            output_text="Hallo", usage=SimpleNamespace(input_tokens=9, output_tokens=2)))
         FakeOpenAI.instances.append(self)
 
     def with_options(self, **options):
         self.options = options
-        return SimpleNamespace(chat=SimpleNamespace(completions=SimpleNamespace(create=self.create)))
+        return SimpleNamespace(chat=SimpleNamespace(completions=SimpleNamespace(create=self.create)),
+                               models=SimpleNamespace(list=self.models_list),
+                               responses=SimpleNamespace(create=self.responses_create))
 
 
 @pytest.fixture(autouse=True)
@@ -59,7 +64,7 @@ def logged_calls():
 
 def test_all_providers_from_the_assignment_plus_gemini_are_known():
     assert set(PROVIDERS) == {"openai", "groq", "mistral", "perplexity", "anthropic", "cohere", "together_ai", "gemini"}
-    assert PROVIDERS["perplexity"]["base_url"] == "https://api.perplexity.ai"
+    assert PROVIDERS["perplexity"]["base_url"] == "https://api.perplexity.ai/v1"   # Agent-API seit 2026-09-27
     assert PROVIDERS["groq"]["default_model"] == "llama-3.3-70b-versatile"
 
 
@@ -131,7 +136,7 @@ def test_perplexity_and_together_and_cohere_use_their_endpoints():
         together_ai={"api_key": "tg-1234567890", "enabled": True},
         cohere={"api_key": "co-1234567890", "enabled": True},
     ))
-    for provider, url in (("perplexity", "https://api.perplexity.ai"), ("together_ai", "https://api.together.xyz/v1"),
+    for provider, url in (("perplexity", "https://api.perplexity.ai/v1"), ("together_ai", "https://api.together.xyz/v1"),
                           ("cohere", "https://api.cohere.ai/compatibility/v1")):
         service.call_sync(provider, None, [{"role": "user", "content": "hi"}])
         assert FakeOpenAI.instances[-1].kwargs["base_url"] == url
@@ -165,8 +170,9 @@ def test_anthropic_goes_through_llm_service_rule_1(monkeypatch):
             created["settings"] = settings
             self.last_error = None
 
-        def ask(self, system_prompt, messages, task_type="chat", max_tokens=1024, model=None):
+        def ask(self, system_prompt, messages, task_type="chat", max_tokens=1024, model=None, timeout=None):
             created["model"] = model
+            created["timeout"] = timeout
             return "Claude sagt hallo"
 
         def last_usage(self):
@@ -178,6 +184,7 @@ def test_anthropic_goes_through_llm_service_rule_1(monkeypatch):
     result = service.call_sync("anthropic", None, [{"role": "user", "content": "hi"}])
     assert created["settings"]["anthropic"]["api_key"] == "sk-ant-real-12345"
     assert created["model"] == "claude-sonnet-4-6"
+    assert created["timeout"] == 30.0                           # B-c: auch Claude hält die Frist des Providers ein
     assert result["text"] == "Claude sagt hallo" and result["usage"] == {"input": 20, "output": 4}
 
 
@@ -372,3 +379,137 @@ def test_the_effort_can_be_changed_or_switched_off_in_settings():
     high = CloudLLMService(settings_with(openai={"api_key": "sk-test-1234567890abcdef", "reasoning_effort": "high"}))
     high.call_sync("openai", None, [{"role": "user", "content": "hi"}])
     assert FakeOpenAI.instances[-1].create.call_args.kwargs["reasoning_effort"] == "high"
+
+
+# ----------------------------------------------------------------------
+# B-a (2026-09-26) — Modellliste für die Vorschläge im Models-Panel
+# ----------------------------------------------------------------------
+def test_model_list_comes_from_the_provider_without_non_chat_models():
+    service = CloudLLMService(settings_with(gemini={"api_key": "AIza-test-1234567890", "enabled": True}))
+    service._openai_client("gemini", "AIza-test-1234567890").models_list.return_value = [
+        SimpleNamespace(id="models/gemini-3.8-flash"), SimpleNamespace(id="models/gemini-3.8-pro"),
+        SimpleNamespace(id="models/text-embedding-004"), SimpleNamespace(id="models/imagen-4.0-generate"),
+        SimpleNamespace(id="models/gemini-3-pro-image"), SimpleNamespace(id="models/gemini-2.5-flash-native-audio-latest"),
+    ]
+    result = service.list_models("gemini")
+    assert result["ok"] is True and result["models"] == ["gemini-3.8-flash", "gemini-3.8-pro"]
+    assert result["configured"] == "gemini-3.8-flash" and result["known"] is True
+    assert result["message"] == "2 Modelle verfügbar."
+    client = FakeOpenAI.instances[-1]
+    assert client.options == {"timeout": 15.0}
+    service.list_models("gemini")                                         # zwischengespeichert
+    assert client.models_list.call_count == 1
+
+
+def test_model_list_warns_when_the_configured_model_is_not_offered():
+    """Tippfehler oder umbenanntes Modell: der eingetragene Name steht nicht in der Liste."""
+    service = CloudLLMService(settings_with(gemini={"api_key": "AIza-test-1234567890", "enabled": True,
+                                                    "default_model": "gemini-2.5-flash"}))
+    service._openai_client("gemini", "AIza-test-1234567890").models_list.return_value = [
+        SimpleNamespace(id="models/gemini-3.8-flash")]
+    result = service.list_models("gemini")
+    assert result["ok"] is True and result["known"] is False
+    assert "„gemini-2.5-flash“ ist nicht darunter" in result["message"]
+
+
+def test_model_list_without_key_or_with_a_provider_error_says_why():
+    service = CloudLLMService(settings_with(groq={"api_key": "", "enabled": True}))
+    result = service.list_models("groq")
+    assert result["ok"] is False and result["models"] == [] and "Ohne gespeicherten API-Key" in result["message"]
+
+    class NotFoundError(Exception):
+        status_code = 404
+
+    service = CloudLLMService(settings_with(perplexity={"api_key": "pplx-1234567890", "enabled": True}))
+    service._openai_client("perplexity", "pplx-1234567890").models_list.side_effect = NotFoundError("404")
+    result = service.list_models("perplexity")
+    assert result["ok"] is False and "liefert keine Modellliste" in result["message"]
+
+    class AuthenticationError(Exception):
+        status_code = 401
+
+    service = CloudLLMService(settings_with(openai={"api_key": "sk-proj-123456789", "enabled": True}))
+    service._openai_client("openai", "sk-proj-123456789").models_list.side_effect = AuthenticationError("401")
+    assert "API-Key abgelehnt" in service.list_models("openai")["message"]
+    assert service.list_models("gibtsnicht")["ok"] is False
+
+
+def test_model_list_for_mistral_and_claude_uses_their_own_sdk(monkeypatch):
+    client = MagicMock()
+    client.models.list.return_value = SimpleNamespace(data=[SimpleNamespace(id="mistral-large-latest"),
+                                                            SimpleNamespace(id="mistral-embed")])
+    monkeypatch.setattr(cloud_llm_service, "_mistral_class", lambda: MagicMock(return_value=client))
+    service = CloudLLMService(settings_with(mistral={"api_key": "ms-1234567890", "enabled": True}))
+    assert service.list_models("mistral")["models"] == ["mistral-large-latest"]
+    assert client.models.list.call_args.kwargs == {"timeout_ms": 15000}
+
+    class FakeLLM:
+        def __init__(self, settings, budget_guard=None):
+            assert settings["anthropic"]["api_key"] == "sk-ant-real-12345"
+
+        def list_models(self, timeout):
+            return ["claude-sonnet-4-6", "claude-opus-4-1"]
+
+    monkeypatch.setattr(cloud_llm_service, "LLMService", FakeLLM)
+    monkeypatch.setattr(CloudLLMService, "sdk_available", staticmethod(lambda provider: True))
+    service = CloudLLMService(settings_with(anthropic={"api_key": "sk-ant-real-12345", "enabled": True}))
+    assert service.list_models("anthropic")["models"] == ["claude-opus-4-1", "claude-sonnet-4-6"]
+
+
+# ----------------------------------------------------------------------
+# B-b (2026-09-26) — Standardmodelle gegen die Anbieter-Doku geprüft
+# ----------------------------------------------------------------------
+def test_perplexity_uses_the_agent_api_with_a_preset():
+    """Die Sonar-Chat-Completions enden am 27.09.2026; sonar-pro entspricht dem Preset "low"."""
+    service = CloudLLMService(settings_with(perplexity={"api_key": "pplx-1234567890", "enabled": True}))
+    result = service.call_sync("perplexity", None, [{"role": "user", "content": "Was gibt es Neues?"}],
+                               system_prompt="Sei knapp.", max_tokens=300, timeout=9)
+    client = FakeOpenAI.instances[-1]
+    kwargs = client.responses_create.call_args.kwargs
+    assert kwargs == {"input": [{"role": "user", "content": "Was gibt es Neues?"}], "max_output_tokens": 300,
+                      "instructions": "Sei knapp.", "extra_body": {"preset": "low"}}
+    assert client.options == {"timeout": 9.0} and client.create.call_count == 0
+    assert result["text"] == "Hallo" and result["usage"] == {"input": 9, "output": 2} and result["model"] == "low"
+
+
+def test_perplexity_also_takes_a_model_name_and_maps_the_old_sonar_names():
+    service = CloudLLMService(settings_with(perplexity={"api_key": "pplx-1234567890", "enabled": True,
+                                                        "default_model": "sonar-pro"}))
+    assert service.provider_config("perplexity")["default_model"] == "low"
+    service.call_sync("perplexity", "perplexity/sonar", [{"role": "user", "content": "hi"}])
+    kwargs = FakeOpenAI.instances[-1].responses_create.call_args.kwargs
+    assert kwargs["model"] == "perplexity/sonar" and "extra_body" not in kwargs and "instructions" not in kwargs
+    service.call_sync("perplexity", "sonar-reasoning-pro", [{"role": "user", "content": "hi"}])
+    assert FakeOpenAI.instances[-1].responses_create.call_args.kwargs["extra_body"] == {"preset": "medium"}
+
+
+def test_retired_defaults_in_settings_are_replaced_by_their_successors():
+    service = CloudLLMService(settings_with(
+        cohere={"api_key": "co-1234567890", "enabled": True, "default_model": "command-r-plus"},
+        together_ai={"api_key": "tg-1234567890", "enabled": True,
+                     "default_model": "meta-llama/Meta-Llama-3.1-70B-Instruct-Turbo"},
+    ))
+    rows = {row["name"]: row["default_model"] for row in service.status()}
+    assert rows["cohere"] == "command-a-03-2025"
+    assert rows["together_ai"] == "meta-llama/Llama-3.3-70B-Instruct-Turbo"
+    service.call_sync("cohere", None, [{"role": "user", "content": "hi"}])
+    assert FakeOpenAI.instances[-1].create.call_args.kwargs["model"] == "command-a-03-2025"
+
+
+def test_openai_gets_max_completion_tokens_the_others_max_tokens():
+    """GPT-5/6 (jetzt in der Vorschlagsliste) lehnen max_tokens ab; gpt-4o nimmt beides."""
+    service = CloudLLMService(settings_with(openai={"api_key": "sk-proj-123456789", "enabled": True},
+                                            groq={"api_key": "gsk-test-123456789", "enabled": True}))
+    service.call_sync("openai", "gpt-6-luna", [{"role": "user", "content": "hi"}], max_tokens=100)
+    kwargs = FakeOpenAI.instances[-1].create.call_args.kwargs
+    assert kwargs["max_completion_tokens"] == 100 and "max_tokens" not in kwargs
+    service.call_sync("groq", None, [{"role": "user", "content": "hi"}], max_tokens=100)
+    assert FakeOpenAI.instances[-1].create.call_args.kwargs["max_tokens"] == 100
+
+
+def test_perplexity_model_list_offers_the_presets_too():
+    service = CloudLLMService(settings_with(perplexity={"api_key": "pplx-1234567890", "enabled": True}))
+    service._openai_client("perplexity", "pplx-1234567890").models_list.return_value = [
+        SimpleNamespace(id="perplexity/sonar"), SimpleNamespace(id="openai/gpt-5.5")]
+    result = service.list_models("perplexity")
+    assert result["known"] is True and "low" in result["models"] and "perplexity/sonar" in result["models"]
