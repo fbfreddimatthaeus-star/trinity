@@ -328,3 +328,32 @@ def test_without_a_callback_speaking_is_unchanged():
     svc = _xtts_ready_service("cpu")
     assert svc.on_event is None
     assert _speak_xtts(svc) is True
+
+
+def test_the_first_slow_speech_is_announced_before_xtts_loads():
+    """A3 (2026-09-26): echt gemessen ~35 s Import + Laden auf dem Prozessor — die Meldung kam erst danach."""
+    svc = _xtts_ready_service("cpu")
+    svc._xtts_model, model = None, svc._xtts_model
+    order = []
+    svc.on_event = lambda code, **details: order.append(code)
+
+    def load():
+        order.append("laden")
+        svc._xtts_model = model
+        return True
+
+    svc._ensure_xtts_loaded = MagicMock(side_effect=load)
+    assert _speak_xtts(svc) is True
+    assert order == ["tts_slow", "laden"]                 # vorher gemeldet, nicht noch einmal danach
+    assert _speak_xtts(svc) is True                       # warm: wie bisher je Satz, nach dem (schnellen) Laden-Check
+    assert order == ["tts_slow", "laden", "laden", "tts_slow"]
+
+
+def test_a_cold_start_on_the_gpu_is_not_announced_as_slow():
+    svc = _xtts_ready_service("cuda")
+    svc._xtts_model, model = None, svc._xtts_model
+    events = []
+    svc.on_event = lambda code, **details: events.append(code)
+    svc._ensure_xtts_loaded = MagicMock(side_effect=lambda: setattr(svc, "_xtts_model", model) or True)
+    assert _speak_xtts(svc) is True
+    assert events == []

@@ -97,13 +97,17 @@ def test_sandbox_prepare_copies_config_but_never_the_real_secrets(tmp_path, monk
     (project / "config" / "ws_token").write_text("geheim")
     (project / "config" / "connected_devices.json").write_text('{"master": "geheim"}')
     (project / "config" / "settings.json").write_text(
-        '{"telegram": {"bot_token": "123:geheim"}, "memory": {"vault_path": ""}, "self_dev": {"enabled": true}}')
+        '{"telegram": {"bot_token": "123:geheim"}, "memory": {"vault_path": ""}, "self_dev": {"enabled": true},'
+        ' "llm_routing": {"quick": "qwen2.5:14b", "code": "qwen2.5-coder:14b", "research": "claude",'
+        ' "learn": {"provider": "gemini"}, "total_vram_gb": 16}}')
     monkeypatch.setattr(sandbox, "PROJECT_ROOT", project)
     box = tmp_path / "box"
     settings_file = sandbox.prepare(box, model="qwen2.5:0.5b")
     settings = __import__("json").loads(settings_file.read_text(encoding="utf-8"))
     assert settings["telegram"]["bot_token"] == "" and settings["self_dev"]["enabled"] is False
     assert settings["local_llm"]["primary_model"] == "qwen2.5:0.5b" and settings["memory"]["vault_path"] == str(box / "vault")
+    assert settings["llm_routing"] == {"quick": "qwen2.5:0.5b", "code": "qwen2.5:0.5b", "research": "claude",
+                                       "learn": {"provider": "gemini"}, "total_vram_gb": 16}
     assert (box / "config" / "apps.json").exists() and (box / "vault" / "identity.md").exists()
     assert not (box / "config" / "ws_token").exists() and not (box / "config" / "connected_devices.json").exists()
 

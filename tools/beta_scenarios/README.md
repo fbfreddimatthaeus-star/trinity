@@ -11,6 +11,7 @@ Werkzeuge, um Trinity echt zu testen (echte Modelle, echte Oberfläche), ohne di
 | `voice_loop_check.py` | Voice Loop Ende-zu-Ende ohne Mikrofon: N gesprochene Sätze (Windows-Stimme) → echtes Whisper + LLM im Sandkasten, prüft Transkript, Antwort und dass Trinity danach wieder zuhört |
 | `fresh_copy.py` | Frisch-Installation wie beim Tester: `git clone` des committeten Stands + echtes `install.bat`, danach aufräumen |
 | `scan_files.py` | vor dem Commit: Steuerzeichen, gemischte Zeilenenden, kaputte `.bat` |
+| `xtts_notice_check.py` | echtes XTTS (Prozessor, `reference.wav`) im Sandkasten, stumm: kommt die Meldung „Sprachausgabe dauert länger“ rechtzeitig, und wie lange dauert ein Satz kalt/warm |
 | `crash_loop_check.py` | Supervisor echt: kaputter „Deploy“ → automatischer `git revert`; mit `alarm --telegram` eine echte Telegram-Nachricht bei Crash-Schleife (Wegwerf-Kopie) |
 
 ## Typischer Ablauf (Oberfläche live prüfen)

@@ -89,6 +89,15 @@ def prepare(box: Path, model: str | None = None, empty_vault: bool = False) -> P
     if model:
         _set(settings, "local_llm.primary_model", model)
         _set(settings, "local_llm.fallback_model", model)
+        _set(settings, "local_llm.code_model", model)
+        # A3 (2026-09-26): llm_routing nennt die Modelle je Aufgabe ausdrücklich und gewinnt gegen
+        # primary_model — ohne das lud der Sandkasten trotz --model qwen2.5:14b. Nur lokale
+        # Ollama-Namen ("name:tag") ersetzen; "claude" und Provider-Einträge bleiben.
+        routing = settings.get("llm_routing")
+        if isinstance(routing, dict):
+            for key, value in routing.items():
+                if isinstance(value, str) and ":" in value:
+                    routing[key] = model
     settings_path(box).write_text(json.dumps(settings, ensure_ascii=False, indent=2), encoding="utf-8")
     return settings_path(box)
 
