@@ -636,3 +636,30 @@ def test_without_a_price_the_budget_never_stops_a_provider(monkeypatch):
     assert service.call_sync("gemini", None, [{"role": "user", "content": "hi"}])["text"] == "Hallo"
     assert logged[-1]["cost_usd"] == 0.0
     guard.check_and_warn.assert_not_called()
+
+
+# ----------------------------------------------------------------------
+# D3 (2026-09-26) — Gemini nur fürs Lernen; Überlast ehrlich benennen
+# ----------------------------------------------------------------------
+def test_a_provider_can_be_limited_to_the_tasks_that_name_it():
+    service = CloudLLMService(settings_with(gemini={"api_key": "AIza-test-1234567890", "enabled": True,
+                                                    "fallback": False},
+                                            groq={"api_key": "gsk-test-123456789", "enabled": True}))
+    assert service.provider_config("gemini")["fallback"] is False
+    assert service.provider_config("groq")["fallback"] is True                  # Standard wie bisher
+    rows = {row["name"]: row for row in service.status()}
+    assert rows["gemini"]["fallback"] is False and rows["gemini"]["usable"] is True
+
+
+def test_an_overloaded_provider_is_reported_as_overloaded():
+    """Echt gemessen in einer Lern-Session: Gemini 503 "This model is currently experiencing high demand"."""
+    class InternalServerError(Exception):
+        status_code = 503
+
+    service = CloudLLMService(settings_with(gemini={"api_key": "AIza-test-1234567890", "enabled": True}))
+    service._openai_client("gemini", "AIza-test-1234567890").create.side_effect = InternalServerError(
+        "Error code: 503 - This model is currently experiencing high demand.")
+    with pytest.raises(CloudProviderError) as info:
+        service.call_sync("gemini", None, [{"role": "user", "content": "hi"}])
+    assert info.value.kind == "unavailable"
+    assert str(info.value) == "Google Gemini ist gerade überlastet oder gestört — das geht meist schnell vorbei."

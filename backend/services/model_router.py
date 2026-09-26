@@ -460,9 +460,17 @@ class ModelRouter:
         elif provider in usable:
             plan.append((provider, model or None))
         for name in usable:
-            if not any(name == planned for planned, _ in plan):
+            if not any(name == planned for planned, _ in plan) and self._general_fallback(name):
                 plan.append((name, None))
         return plan
+
+    def _general_fallback(self, provider: str) -> bool:
+        """D3 (2026-09-26): api_providers.<name>.fallback=false — der Provider antwortet nur
+        dort, wo llm_routing ihn ausdrücklich nennt (Gemini nur fürs Lernen), nie als Rückfall."""
+        try:
+            return bool(self.cloud.provider_config(provider).get("fallback", True))
+        except Exception:  # noqa: BLE001 — im Zweifel wie bisher
+            return True
 
     def _cloud_goes_first(self, provider: str) -> bool:
         if self.routing_mode == "cloud_first":

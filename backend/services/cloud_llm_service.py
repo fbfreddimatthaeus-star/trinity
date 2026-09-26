@@ -136,7 +136,7 @@ _PIP_HINT = {"openai": "pip install openai", "mistral": "pip install mistralai"}
 
 class CloudProviderError(Exception):
     """`kind`: unknown_provider | no_key | disabled | sdk_missing | auth |
-    rate_limit | connection | timeout | bad_request | empty | error"""
+    rate_limit | unavailable | connection | timeout | bad_request | empty | error"""
 
     def __init__(self, message: str, kind: str = "error", provider: str = ""):
         super().__init__(message)
@@ -167,6 +167,10 @@ def _classify_sdk_error(exc: Exception) -> str:
         return "timeout"
     if name in ("APIConnectionError", "ConnectError", "ConnectionError"):
         return "connection"
+    # D3 (2026-09-26, echt gemessen): Gemini meldet Überlast als 503 "high demand" — vorher
+    # nur "Aufruf fehlgeschlagen". 5xx = Störung beim Anbieter, kein Fehler bei uns.
+    if name in ("InternalServerError", "ServiceUnavailableError") or status in (500, 502, 503, 504, 529):
+        return "unavailable"
     if name in ("BadRequestError", "NotFoundError", "UnprocessableEntityError") or status in (400, 404, 422):
         return "bad_request"
     return "error"
@@ -194,6 +198,7 @@ def _error_message(provider: str, kind: str, detail: str = "", model: str = "", 
     messages = {
         "auth": f"{label} hat den API-Key abgelehnt — bitte im Models-Panel prüfen.",
         "rate_limit": f"{label}: Anfragelimit erreicht — kurz warten oder anderen Provider nutzen.",
+        "unavailable": f"{label} ist gerade überlastet oder gestört — das geht meist schnell vorbei.",
         "timeout": f"{label} hat nicht rechtzeitig geantwortet.",
         "connection": f"{label} ist nicht erreichbar (Internetverbindung?).",
         "bad_request": f"{label} hat die Anfrage abgelehnt — stimmt der Modellname?",
@@ -269,6 +274,9 @@ class CloudLLMService:
             "enabled": bool(raw.get("enabled", False)),
             "default_model": default_model,
             "reasoning_effort": str(effort or "").strip(),
+            # D3 (2026-09-26): false = dieser Provider springt NIE als allgemeiner Cloud-Rückfall
+            # ein, nur dort, wo ein llm_routing-Eintrag ihn ausdrücklich nennt (z.B. nur fürs Lernen).
+            "fallback": raw.get("fallback", True) is not False,
         }
 
     def _resolve_key(self, provider: str, config: dict) -> str:
@@ -324,6 +332,7 @@ class CloudLLMService:
                 "default_model": config["default_model"],
                 "sdk_available": self.sdk_available(name),
                 "usable": config["enabled"] and bool(key) and self.sdk_available(name),
+                "fallback": config["fallback"],
             })
         return rows
 

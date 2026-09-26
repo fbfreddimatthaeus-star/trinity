@@ -287,3 +287,34 @@ def test_skill_context_for_does_not_block_inside_a_running_event_loop():
         return router.skill_context_for("Python asyncio")
 
     assert asyncio.run(inside_loop()) is None
+
+
+# ---------------------------------------------------------------------------
+# D3 (2026-09-26) — ein Provider nur für den ausdrücklich genannten Zweck
+# ---------------------------------------------------------------------------
+def _only_named(cloud, provider):
+    cloud.provider_config.side_effect = lambda name: {"fallback": name != provider}
+
+
+def test_a_provider_without_fallback_answers_only_where_llm_routing_names_it():
+    router, local, llm, cloud = make_router(
+        local_side_effect=down, usable=("gemini",), routing_mode="hybrid",
+        llm_routing={"learn": {"model": "", "provider": "gemini"}},
+    )
+    _only_named(cloud, "gemini")
+    assert router.ask("sys", MSG) == {"text": FALLBACK_TEXT, "source": "fallback"}   # Chat: nie zu Google
+    cloud.call_sync.assert_not_called()
+    assert router.ask("sys", MSG, task_type="research")["source"] == "fallback"        # auch nicht statt Claude
+    cloud.call_sync.assert_not_called()
+    assert router.ask("sys", MSG, task_type="learn")["source"] == "cloud-gemini"      # nur das Lernen
+    assert cloud.call_sync.call_args.args[0] == "gemini"
+
+
+def test_learning_goes_local_when_the_named_provider_is_rate_limited():
+    router, local, llm, cloud = make_router(
+        usable=("gemini", "groq"), routing_mode="hybrid", llm_routing={"learn": {"model": "", "provider": "gemini"}},
+        cloud_side_effect=CloudProviderError("429", kind="rate_limit"),
+    )
+    _only_named(cloud, "gemini")
+    assert router.ask("sys", MSG, task_type="learn") == {"text": "Lokale Antwort", "source": "ollama-qwen2.5:14b"}
+    assert [c.args[0] for c in cloud.call_sync.call_args_list] == ["gemini", "groq"]   # groq darf weiter aushelfen
