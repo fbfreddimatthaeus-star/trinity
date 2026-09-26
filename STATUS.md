@@ -1805,6 +1805,8 @@ Python 3.14 ist auf diesem PC nicht installiert — bewusst nicht systemweit nac
 - Handtests des Nutzers (siehe „Offene Tests“ oben und Abschnitt „2026-09-26 (Nachmittag)“): Claude-Key live (bewusst Platzhalter), WebAuthn-Fingerabdruck, Telegram-Whitelist mit fremdem Account, geplanter Crash-Loop-Revert, 5 Voice-Zyklen mit echter Sprache, `close_app` mit Word, Browser wirklich starten, XTTS-Langsam-Meldung, Supervisor-Telegram-Alarm, fremder Rechner — und neu: einmal `diagnose.bat` und den Diagnose-Knopf selbst ausprobieren.
 - Noch offen aus dem Plan vom 22.09.: erster fremder Tester / zweiter PC; B6 nur bei Reproduktion.
 - Den leeren Ordner `C:\colibri-test` löscht der Nutzer (die Umgebung erlaubt kein Löschen direkt unter `C:\`).
+
+(Nebenbei beim Aufräumen gefunden und behoben: `backend-control.test.js` und `setup-wizard.test.js` ließen bei jedem `npm test` Temp-Ordner liegen — 419 Stück `trinity-root-/leer-/vault-*` in `%TEMP%`, nur Test-Attrappen, gelöscht; die Tests räumen jetzt selbst auf.)
 - Kein Merge nach `main` — auf Wunsch.
 
 ### Tests

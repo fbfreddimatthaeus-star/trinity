@@ -156,10 +156,15 @@ describe("Vault-Pfad-Validierung", () => {
   });
 
   it("checkVaultWritable legt den Ordner an und räumt die Testdatei wieder weg", () => {
-    const dir = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "trinity-vault-")), "neu", "vault");
-    assert.deepEqual(logic.checkVaultWritable(dir), { ok: true });
-    assert.ok(fs.existsSync(dir));
-    assert.deepEqual(fs.readdirSync(dir), []);
+    const base = fs.mkdtempSync(path.join(os.tmpdir(), "trinity-vault-"));
+    const dir = path.join(base, "neu", "vault");
+    try {
+      assert.deepEqual(logic.checkVaultWritable(dir), { ok: true });
+      assert.ok(fs.existsSync(dir));
+      assert.deepEqual(fs.readdirSync(dir), []);
+    } finally {
+      fs.rmSync(base, { recursive: true, force: true });
+    }
   });
 
   it("checkVaultWritable meldet verständlich, wenn nicht geschrieben werden kann", () => {
