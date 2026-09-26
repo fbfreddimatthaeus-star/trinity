@@ -424,9 +424,11 @@ class ModelRouter:
     ) -> dict | None:
         remaining = self._remaining()
         if remaining is not None and remaining < 5.0:
-            return None  # Gesamtlimit fast erreicht — kein Claude-Aufruf mehr (dessen Timeout ist nicht steuerbar)
+            return None  # Gesamtlimit fast erreicht — für eine Claude-Antwort lohnt sich der Aufruf nicht mehr
         self._count_attempt()
         kwargs = {"task_type": task_type}
+        if remaining is not None:
+            kwargs["timeout"] = remaining  # B-c: Claude hält die Frist des Aufrufers ein (vorher bis zu 10 min)
         if on_chunk is not None:
             kwargs["on_chunk"] = _without_apology(on_chunk)
         if model:

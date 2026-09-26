@@ -750,3 +750,12 @@ def test_background_calls_and_jev_json_never_get_self_context():
         router.ask("system", [{"role": "user", "content": "Wie funktioniert dein TTS-Service?"}],
                    response_format={"type": "object"})
     fake_rag.get_context_for_prompt.assert_not_called()
+
+
+def test_claude_gets_the_remaining_time_of_the_call():
+    """B-c (2026-09-26): vorher lief Claude ohne Frist weiter, auch wenn der Aufrufer nur 30 s hatte."""
+    router, local, llm = make_router(local_ask_side_effect=["x"], llm_ask_return="Claude-Antwort",
+                                     llm_routing={"research": "claude"})
+    router.ask("system", [{"role": "user", "content": "recherchier"}], task_type="research", timeout_seconds=30)
+    timeout = llm.ask.call_args.kwargs["timeout"]
+    assert 25 < timeout <= 30

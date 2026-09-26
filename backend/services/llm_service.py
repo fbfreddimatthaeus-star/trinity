@@ -19,6 +19,9 @@ from backend.services.config import get as cfg_get
 logger = logging.getLogger("trinity.llm_service")
 
 FALLBACK_TEXT = "Entschuldige, ich habe gerade keine Verbindung zu Claude."
+# B-c (2026-09-26): ohne eigenes Limit wartet das Anthropic-SDK bis zu 600 s pro Versuch (plus zwei
+# Wiederholungen). settings.json: anthropic.timeout_seconds.
+DEFAULT_TIMEOUT_SECONDS = 60.0
 
 
 def is_placeholder_key(api_key: str | None) -> bool:
@@ -30,9 +33,11 @@ def is_placeholder_key(api_key: str | None) -> bool:
 def _classify_api_error(exc: Exception) -> str:
     """Beta 1.3: aus einer Anthropic-SDK-Exception die verständliche Ursache
     ableiten, ohne die SDK-Typen zu importieren (Paket ist optional, Regel 10):
-    auth | rate_limit | connection | error"""
+    auth | rate_limit | timeout | connection | error"""
     name = type(exc).__name__
     status = getattr(exc, "status_code", None)
+    if name == "APITimeoutError":
+        return "timeout"
     if name in ("AuthenticationError", "PermissionDeniedError") or status in (401, 403):
         return "auth"
     if name == "RateLimitError" or status == 429:
@@ -55,6 +60,12 @@ class LLMService:
             if not is_placeholder_key(provider_key):
                 self.api_key = provider_key
         self.model = cfg_get(settings, "anthropic.model", "claude-sonnet-4-6")
+        try:
+            self.timeout = float(cfg_get(settings, "anthropic.timeout_seconds", DEFAULT_TIMEOUT_SECONDS))
+        except (TypeError, ValueError):
+            self.timeout = DEFAULT_TIMEOUT_SECONDS
+        if self.timeout <= 0:
+            self.timeout = DEFAULT_TIMEOUT_SECONDS
         self.budget_guard = budget_guard
         self._client = None
         self._configured = not is_placeholder_key(self.api_key)
@@ -105,10 +116,16 @@ class LLMService:
         max_tokens: int = 1024,
         on_chunk: Callable[[str], None] | None = None,
         model: str | None = None,
+        timeout: float | None = None,
     ) -> str:
         """`model` (2026-09-23, Multi-Provider): überschreibt anthropic.model nur
         für DIESEN Aufruf (llm_routing-Eintrag mit eigenem Claude-Modell,
         Test-Knopf im Models-Panel). None = unverändert self.model.
+
+        `timeout` (B-c, 2026-09-26): Frist in Sekunden für DIESEN Aufruf, z.B. die
+        Restzeit des ModelRouters — dann ohne SDK-Wiederholung, damit die Frist
+        hält. None = anthropic.timeout_seconds (Standard 60 s) mit den üblichen
+        SDK-Wiederholungen. Beim Streaming gilt die Frist je Lesevorgang.
 
         `on_chunk` (Block A1, Token-Streaming): None (Standard) -> exakt
         das bisherige Verhalten (ein blockierender `messages.create()`-
@@ -134,13 +151,18 @@ class LLMService:
                 self._safe_chunk(on_chunk, FALLBACK_TEXT)
             return FALLBACK_TEXT
 
+        client, request_timeout = self._client, self.timeout
+        if timeout is not None:
+            request_timeout = max(1.0, min(float(timeout), self.timeout))
+            client = self._client.with_options(max_retries=0)
         try:
             if on_chunk is None:
-                response = self._client.messages.create(
+                response = client.messages.create(
                     model=model_name,
                     max_tokens=max_tokens,
                     system=system_prompt,
                     messages=messages,
+                    timeout=request_timeout,
                 )
                 text = "".join(
                     block.text for block in response.content if getattr(block, "type", "") == "text"
@@ -149,11 +171,12 @@ class LLMService:
                 output_tokens = response.usage.output_tokens
             else:
                 fragments: list[str] = []
-                with self._client.messages.stream(
+                with client.messages.stream(
                     model=model_name,
                     max_tokens=max_tokens,
                     system=system_prompt,
                     messages=messages,
+                    timeout=request_timeout,
                 ) as stream:
                     for delta in stream.text_stream:
                         fragments.append(delta)

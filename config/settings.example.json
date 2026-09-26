@@ -1,7 +1,8 @@
 {
   "anthropic": {
     "api_key": "sk-ant-DEIN-KEY",
-    "model": "claude-sonnet-4-6"
+    "model": "claude-sonnet-4-6",
+    "timeout_seconds": 60
   },
   "api_providers": {
     "openai": { "api_key": "", "enabled": false, "default_model": "gpt-4o" },
