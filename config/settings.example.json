@@ -1,16 +1,17 @@
 {
   "anthropic": {
     "api_key": "sk-ant-DEIN-KEY",
-    "model": "claude-sonnet-4-6"
+    "model": "claude-sonnet-4-6",
+    "timeout_seconds": 60
   },
   "api_providers": {
     "openai": { "api_key": "", "enabled": false, "default_model": "gpt-4o" },
     "groq": { "api_key": "", "enabled": false, "default_model": "llama-3.3-70b-versatile" },
     "mistral": { "api_key": "", "enabled": false, "default_model": "mistral-large-latest" },
-    "perplexity": { "api_key": "", "enabled": false, "default_model": "sonar-pro" },
+    "perplexity": { "api_key": "", "enabled": false, "default_model": "low" },
     "anthropic": { "api_key": "", "enabled": false, "default_model": "claude-sonnet-4-6" },
-    "cohere": { "api_key": "", "enabled": false, "default_model": "command-r-plus" },
-    "together_ai": { "api_key": "", "enabled": false, "default_model": "meta-llama/Meta-Llama-3.1-70B-Instruct-Turbo" },
+    "cohere": { "api_key": "", "enabled": false, "default_model": "command-a-03-2025" },
+    "together_ai": { "api_key": "", "enabled": false, "default_model": "meta-llama/Llama-3.3-70B-Instruct-Turbo" },
     "gemini": { "api_key": "", "enabled": false, "default_model": "gemini-3.8-flash", "reasoning_effort": "low" }
   },
   "routing_mode": "local_first",
@@ -51,7 +52,8 @@
   "budget": {
     "daily_limit_usd": 2.0,
     "warn_threshold_pct": 80,
-    "usd_to_eur_rate": 0.92
+    "usd_to_eur_rate": 0.92,
+    "prices": {}
   },
   "tts": {
     "engine": "pyttsx3",
@@ -250,7 +252,9 @@
     "enabled": false,
     "canary_mode": false,
     "canary_target_file": "backend/services/_selfdev_canary.py",
-    "approval_timeout_hours": 24
+    "approval_timeout_hours": 24,
+    "test_timeout_seconds": 600,
+    "unload_models_before_tests": true
   },
   "memory": {
     "vault_path": "C:\\trinity-vault",

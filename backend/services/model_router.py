@@ -424,9 +424,11 @@ class ModelRouter:
     ) -> dict | None:
         remaining = self._remaining()
         if remaining is not None and remaining < 5.0:
-            return None  # Gesamtlimit fast erreicht — kein Claude-Aufruf mehr (dessen Timeout ist nicht steuerbar)
+            return None  # Gesamtlimit fast erreicht — für eine Claude-Antwort lohnt sich der Aufruf nicht mehr
         self._count_attempt()
         kwargs = {"task_type": task_type}
+        if remaining is not None:
+            kwargs["timeout"] = remaining  # B-c: Claude hält die Frist des Aufrufers ein (vorher bis zu 10 min)
         if on_chunk is not None:
             kwargs["on_chunk"] = _without_apology(on_chunk)
         if model:
@@ -458,9 +460,17 @@ class ModelRouter:
         elif provider in usable:
             plan.append((provider, model or None))
         for name in usable:
-            if not any(name == planned for planned, _ in plan):
+            if not any(name == planned for planned, _ in plan) and self._general_fallback(name):
                 plan.append((name, None))
         return plan
+
+    def _general_fallback(self, provider: str) -> bool:
+        """D3 (2026-09-26): api_providers.<name>.fallback=false — der Provider antwortet nur
+        dort, wo llm_routing ihn ausdrücklich nennt (Gemini nur fürs Lernen), nie als Rückfall."""
+        try:
+            return bool(self.cloud.provider_config(provider).get("fallback", True))
+        except Exception:  # noqa: BLE001 — im Zweifel wie bisher
+            return True
 
     def _cloud_goes_first(self, provider: str) -> bool:
         if self.routing_mode == "cloud_first":
@@ -480,6 +490,7 @@ class ModelRouter:
         try:
             result = self.cloud.call_sync(
                 provider, model, messages, system_prompt=system_prompt, timeout=timeout_seconds, task_type=task_type,
+                on_chunk=on_chunk,
             )
         except CloudProviderError as exc:
             logger.warning("Cloud-Provider '%s' fehlgeschlagen (%s): %s", provider, exc.kind, exc)
@@ -490,9 +501,10 @@ class ModelRouter:
         except Exception as exc:  # noqa: BLE001 — Regel 4: ein Provider-Fehler bricht nie die Kette
             logger.warning("Cloud-Provider '%s' unerwartet fehlgeschlagen: %s", provider, exc)
             return None
-        if on_chunk is not None:
-            # Cloud-Antworten kommen am Stück (kein Provider-Streaming) — ein
-            # einziges Fragment hält den stream_chunk-Vertrag der UI ein.
+        if on_chunk is not None and not result.get("streamed"):
+            # B-e: OpenAI-kompatible Provider und Claude haben schon Fragment für Fragment
+            # gestreamt; Mistral/Perplexity liefern am Stück — ein einziges Fragment hält
+            # den stream_chunk-Vertrag der UI ein.
             try:
                 on_chunk(result["text"])
             except Exception as exc:  # noqa: BLE001
@@ -683,7 +695,8 @@ class ModelRouter:
         LocalLLMService.ask()/LLMService.ask() für die Callback-Semantik. Hat
         der Callback `reset_if_dirty()`, ruft der Router es vor jedem weiteren
         Versuch auf (Fehlschlag MITTEN im Stream, siehe _count_attempt). Cloud-
-        Provider liefern ihre Antwort als ein einziges Fragment.
+        Provider streamen seit B-e (2026-09-26) ebenfalls, außer Mistral und
+        Perplexity (ein einziges Fragment).
         """
         started = time.monotonic()
         self._tls.attempts = 0
@@ -730,7 +743,11 @@ class ModelRouter:
         else:
             local_timeout = self.self_dev_timeout if extended_timeout else None
 
-        if self.codebase_rag is not None and (task_type == "code" or self._asks_about_itself(messages)):
+        # A4 (2026-09-26, echt gefunden): Befehls-Erkennung mit JSON-Schema (Windows/Stage laufen als
+        # task_type "code") braucht keinen Code-Kontext — mit ihm wartete „Schließe X“ nach dem Start
+        # bis zu einer Minute auf den RAG-Index und wählte danach die falsche Aktion.
+        structured = getattr(self._tls, "response_format", None) is not None
+        if self.codebase_rag is not None and not structured and (task_type == "code" or self._asks_about_itself(messages)):
             system_prompt = self._augment_with_rag_context(system_prompt, messages)
 
         state = {"claude_tried": False}

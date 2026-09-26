@@ -97,13 +97,17 @@ def test_sandbox_prepare_copies_config_but_never_the_real_secrets(tmp_path, monk
     (project / "config" / "ws_token").write_text("geheim")
     (project / "config" / "connected_devices.json").write_text('{"master": "geheim"}')
     (project / "config" / "settings.json").write_text(
-        '{"telegram": {"bot_token": "123:geheim"}, "memory": {"vault_path": ""}, "self_dev": {"enabled": true}}')
+        '{"telegram": {"bot_token": "123:geheim"}, "memory": {"vault_path": ""}, "self_dev": {"enabled": true},'
+        ' "llm_routing": {"quick": "qwen2.5:14b", "code": "qwen2.5-coder:14b", "research": "claude",'
+        ' "learn": {"provider": "gemini"}, "total_vram_gb": 16}}')
     monkeypatch.setattr(sandbox, "PROJECT_ROOT", project)
     box = tmp_path / "box"
     settings_file = sandbox.prepare(box, model="qwen2.5:0.5b")
     settings = __import__("json").loads(settings_file.read_text(encoding="utf-8"))
     assert settings["telegram"]["bot_token"] == "" and settings["self_dev"]["enabled"] is False
     assert settings["local_llm"]["primary_model"] == "qwen2.5:0.5b" and settings["memory"]["vault_path"] == str(box / "vault")
+    assert settings["llm_routing"] == {"quick": "qwen2.5:0.5b", "code": "qwen2.5:0.5b", "research": "claude",
+                                       "learn": {"provider": "gemini"}, "total_vram_gb": 16}
     assert (box / "config" / "apps.json").exists() and (box / "vault" / "identity.md").exists()
     assert not (box / "config" / "ws_token").exists() and not (box / "config" / "connected_devices.json").exists()
 
@@ -158,7 +162,43 @@ def test_fresh_copy_knows_a_template_only_vault(tmp_path, monkeypatch):
 
 def test_every_tool_documents_itself_in_the_readme():
     readme = (TOOLS / "README.md").read_text(encoding="utf-8")
-    for tool in ("snapshot.py", "sandbox.py", "cdp_check.py", "virtual_mic/sounddevice.py", "fresh_copy.py", "scan_files.py"):
+    for tool in ("snapshot.py", "sandbox.py", "cdp_check.py", "virtual_mic/sounddevice.py", "fresh_copy.py", "scan_files.py",
+                 "crash_loop_check.py", "voice_loop_check.py"):
         assert (TOOLS / tool).is_file(), tool
         assert f"`{tool}`" in readme, tool
     assert os.path.isdir(TOOLS / "virtual_mic")
+
+
+def test_crash_loop_alarm_never_sends_telegram_without_the_explicit_flag():
+    """Der Alarm-Teil schickt eine ECHTE Nachricht — ohne --telegram bricht er ab, bevor er etwas anfasst."""
+    check = load("crash_loop_check")
+    with pytest.raises(SystemExit, match="--telegram"):
+        check.alarm(send_telegram=False)
+
+
+def test_virtual_microphone_plays_a_sentence_once_then_goes_quiet(tmp_path, monkeypatch):
+    """Voice-Loop-Test (2026-09-26): "wav:<pfad>#<nr>" spielt die Datei einmal, danach leises Rauschen."""
+    import wave
+
+    mic = load("virtual_mic", "virtual_mic/sounddevice.py")
+    monkeypatch.setattr(mic.time, "sleep", lambda s: None)
+    wav_path = tmp_path / "satz.wav"
+    tone = (np.sin(np.linspace(0, 200 * np.pi, 22050)) * 0.5 * 32767).astype("<i2")   # 1 s bei 22,05 kHz
+    with wave.open(str(wav_path), "wb") as wav:
+        wav.setnchannels(1)
+        wav.setsampwidth(2)
+        wav.setframerate(22050)
+        wav.writeframes(tone.tobytes())
+    level_file = tmp_path / "pegel.txt"
+    monkeypatch.setenv("TRINITY_VIRTUAL_MIC_LEVEL_FILE", str(level_file))
+    level_file.write_text(f"wav:{wav_path}#1")
+    rms = lambda frame: float(np.sqrt(np.mean(frame ** 2)))  # noqa: E731
+    with mic.InputStream(samplerate=16000) as stream:
+        loud = [rms(stream.read(1600)[0]) for _ in range(10)]          # 1 s Sprache, auf 16 kHz umgerechnet
+        quiet = rms(stream.read(1600)[0])
+    assert min(loud) > 0.3 and quiet < 0.002
+    with mic.InputStream(samplerate=16000) as stream:                      # neuer Stream, gleicher Satz: kein Neustart
+        assert rms(stream.read(1600)[0]) < 0.002
+    level_file.write_text(f"wav:{wav_path}#2")                             # neue Nummer: noch einmal
+    with mic.InputStream(samplerate=16000) as stream:
+        assert rms(stream.read(1600)[0]) > 0.3

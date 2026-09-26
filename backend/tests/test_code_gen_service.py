@@ -10,6 +10,7 @@ Kontext) sind gegenstandslos geworden: das Modell schreibt keinen Diff mehr
 selbst, `difflib` berechnet ihn mechanisch aus echtem alten/neuen Inhalt."""
 from __future__ import annotations
 
+import os
 import subprocess
 from unittest.mock import MagicMock
 
@@ -222,6 +223,8 @@ def _ollama_available() -> bool:
 
 
 @pytest.mark.timeout(90)
+@pytest.mark.skipif(bool(os.environ.get("TRINITY_SKIP_LIVE_MODEL_TESTS")),
+                    reason="Selbstentwicklungs-Prüfung: testet den Kandidaten-Code, nicht das Modell")
 @pytest.mark.skipif(not _ollama_available(), reason="Ollama nicht erreichbar")
 def test_real_codegen_produces_applicable_patch(tmp_path, monkeypatch):
     from backend.services.config import load_settings
@@ -278,3 +281,180 @@ def test_real_codegen_produces_applicable_patch(tmp_path, monkeypatch):
     # Ergebnis MUSS jetzt zuverlässig anwendbar sein, kein Skip-Pfad mehr
     # für einen formatgültigen, aber nicht anwendbaren Diff nötig.
     assert ok, detail
+
+
+# ----------------------------------------------------------------------
+# C2 (2026-09-26) — Bausteine METHODE/EINTRAG/IMPORT, Einrückung, Übersicht großer Dateien
+# ----------------------------------------------------------------------
+CLASS_SOURCE = (
+    'import os\n\nTABELLE = {\n    "größe": ["a"],\n    "b": ["c"]\n}\n\n\n'
+    "class Foo:\n    \"\"\"Doku.\"\"\"\n\n    def bar(self):\n        return 1\n\n\ndef frei():\n    return 0\n"
+)
+
+
+def _apply(raw):
+    return CodeGenService._apply_blocks(CLASS_SOURCE, CodeGenService._parse_blocks(raw))
+
+
+def test_a_new_method_lands_inside_its_class_even_without_indentation():
+    """Echt gemessen vor C2: eine neue Methode landete als lose Funktion am Dateiende."""
+    new = _apply("METHODE: Foo.neu\ndef neu(self) -> int:\n    return 2\n")
+    assert "    def neu(self) -> int:\n        return 2\n" in new
+    namespace = {}
+    exec(compile(new, "<t>", "exec"), namespace)
+    assert namespace["Foo"]().neu() == 2 and namespace["frei"]() == 0
+
+
+def test_a_method_whose_first_line_lost_its_indentation_is_repaired():
+    """Echt gemessen vor C2: „unindent does not match any outer indentation level“."""
+    new = _apply("METHODE: Foo.bar\ndef bar(self):\n        return 42\n")
+    assert "    def bar(self):\n        return 42\n" in new and "return 1" not in new
+    new = _apply("FUNKTION: bar\n    def bar(self):\n        return 7\n")
+    assert "    def bar(self):\n        return 7\n" in new
+
+
+def test_a_dict_entry_is_added_with_the_missing_comma_even_after_umlauts():
+    new = _apply('EINTRAG: TABELLE\n"neu": ["x", "y"]\n')
+    assert '    "b": ["c"],\n    "neu": ["x", "y"],\n}' in new
+    namespace = {}
+    exec(compile(new, "<t>", "exec"), namespace)
+    assert namespace["TABELLE"] == {"größe": ["a"], "b": ["c"], "neu": ["x", "y"]}
+    # so real von qwen2.5-coder geliefert (2026-09-26) und eindeutig gemeint:
+    for variant in ('{"neu": ["x", "y"]}', '`"neu": ["x", "y"]`', 'TABELLE["neu"] = ["x", "y"]'):
+        assert '    "neu": ["x", "y"],\n}' in _apply(f"EINTRAG: TABELLE\n{variant}\n"), variant
+    with pytest.raises(ValueError, match="schon"):
+        _apply('EINTRAG: TABELLE\n"b": ["z"]\n')
+    with pytest.raises(ValueError, match="gibt es"):
+        _apply('EINTRAG: FEHLT\n"b": ["z"]\n')
+
+
+def test_a_dict_or_class_name_copied_from_the_prompt_example_falls_back_to_the_named_one():
+    """Real gemessen: das Modell schrieb „EINTRAG: TABELLE“ (der Name aus dem Prompt-Beispiel)."""
+    source = CLASS_SOURCE.replace("TABELLE", "_LABELS")
+    new = CodeGenService._apply_blocks(source, CodeGenService._parse_blocks('EINTRAG: TABELLE\n"neu": ["x"]\n'),
+                                       {"_LABELS", "xai"})
+    assert '    "neu": ["x"],\n}' in new
+    new = CodeGenService._apply_blocks(source, CodeGenService._parse_blocks(
+        "METHODE: Orchestrator.neu\ndef neu(self):\n    return 1\n"), set())
+    assert "    def neu(self):" in new                          # die einzige Klasse der Datei
+    with pytest.raises(ValueError, match="gibt es"):
+        CodeGenService._apply_blocks(source, CodeGenService._parse_blocks('EINTRAG: TABELLE\n"neu": 1\n'), set())
+
+
+def test_entries_listed_without_commas_are_repaired():
+    new = _apply('EINTRAG: TABELLE\n"neu": ["x"]\n"noch": ["y"]\n')
+    namespace = {}
+    exec(compile(new, "<t>", "exec"), namespace)
+    assert namespace["TABELLE"]["neu"] == ["x"] and namespace["TABELLE"]["noch"] == ["y"]
+
+
+def test_an_import_goes_after_the_last_import_and_only_once():
+    new = _apply("IMPORT: import random\n")
+    assert new.startswith("import os\nimport random\n")
+    assert _apply("IMPORT: import os\n") == CLASS_SOURCE
+    with pytest.raises(ValueError):
+        _apply("IMPORT: print('kein import')\n")
+
+
+def test_blocks_that_do_not_match_their_header_are_rejected():
+    with pytest.raises(ValueError, match="definiert aber"):
+        _apply("FUNKTION: frei\ndef anders():\n    return 1\n")
+    with pytest.raises(ValueError, match="Klasse Fehlt"):                 # zwei Klassen, keine genannt
+        CodeGenService._apply_blocks(CLASS_SOURCE + "\n\nclass Bar:\n    pass\n", CodeGenService._parse_blocks(
+            "METHODE: Fehlt.x\ndef x(self):\n    return 1\n"))
+    assert CodeGenService._parse_blocks("Klar, mache ich!") == []
+    assert CodeGenService._parse_blocks("FUNKTION: foo()\ndef foo():\n    pass\n")[0][1] == "foo"
+    assert CodeGenService._parse_blocks("FUNKTION: Foo.bar\ndef bar(self):\n    pass\n")[0][:2] == ("METHODE", "Foo.bar")
+
+
+def test_a_new_intent_needs_three_blocks_in_one_answer(target_file):
+    """Genau der Fall aus C1: Tabellen-Eintrag + Handler-Methode + Import."""
+    target_file.write_text(CLASS_SOURCE, encoding="utf-8")
+    router = MagicMock()
+    router.ask.return_value = {"text": (
+        'EINTRAG: TABELLE\n"wuerfeln": ["würfel"]\n\n'
+        "METHODE: Foo.handle_wuerfeln\n```python\ndef handle_wuerfeln(self, text):\n"
+        '    return f"Ich würfle: {random.randint(1, 6)}."\n```\n\nIMPORT: import random\n'
+    )}
+    result = CodeGenService(router).generate_patch(make_suggestion())
+    assert result["ok"] is True, result["error"]
+    patch = result["patch_text"]
+    assert '+    "wuerfeln": ["würfel"],' in patch and "+import random" in patch
+    assert "+    def handle_wuerfeln(self, text):" in patch
+
+
+def test_a_large_file_is_sent_as_an_outline_with_the_named_parts_in_full(target_file):
+    funcs = "\n\n".join(f'def f{i}(x):\n    """Tut {i}."""\n' + "    y = x  # Füllzeile, damit die Datei groß wird\n" * 40 + "    return y" for i in range(12))
+    target_file.write_text("import os\n\n" + funcs + "\n", encoding="utf-8")
+    assert len(target_file.read_text(encoding="utf-8")) > cgs.FULL_FILE_MAX_CHARS
+    router = MagicMock()
+    router.ask.return_value = {"text": "FUNKTION: f3\ndef f3(x):\n    return x + 1\n"}
+    result = CodeGenService(router).generate_patch({"description": "f3 soll x + 1 liefern", "rationale": "r",
+                                                    "target_files": ["backend/services/foo.py"]})
+    prompt = router.ask.call_args[0][1][0]["content"]
+    assert "Übersicht" in prompt and len(prompt) < 8000
+    assert 'def f5(x):\n    """Tut 5."""\n    ...' in prompt                   # nur die Signatur
+    assert prompt.count("    y = x") == 40                                       # f3 vollständig, sonst keine
+    assert result["ok"] is True and "+    return x + 1" in result["patch_text"]
+
+
+def test_a_new_function_with_self_becomes_a_method_of_the_named_class():
+    """Real gemessen (C2): „FUNKTION: handle_wuerfeln / def handle_wuerfeln(self, text)“ landete lose am Dateiende."""
+    source = CLASS_SOURCE + "\n\nclass Bar:\n    pass\n"
+    new = CodeGenService._apply_blocks(source, CodeGenService._parse_blocks(
+        "FUNKTION: neu\ndef neu(self):\n    return 5\n"), {"Foo", "neu"})
+    namespace = {}
+    exec(compile(new, "<t>", "exec"), namespace)
+    assert namespace["Foo"]().neu() == 5 and "neu" not in namespace
+
+
+def test_the_format_example_from_the_prompt_is_refused_as_an_answer():
+    """Real gemessen (C2): für eine ganz andere Aufgabe kam wortwörtlich das Beispiel zurück."""
+    with pytest.raises(ValueError, match="Format-Beispiel"):
+        _apply('EINTRAG: TABELLE\n"neuer_schluessel": ["wert"]\n')
+    with pytest.raises(ValueError, match="Format-Beispiel"):
+        _apply("FUNKTION: berechne\ndef berechne(x):\n    return x * 2\n")
+
+
+def test_only_unusable_model_answers_are_marked_for_a_second_try(target_file):
+    router = MagicMock()
+    router.ask.return_value = {"text": "Klar, mache ich!"}
+    assert CodeGenService(router).generate_patch(make_suggestion())["retryable"] is True
+    router.ask.return_value = {"text": "Entschuldige, ich habe gerade keine Verbindung zu Claude.", "source": "fallback"}
+    assert CodeGenService(router).generate_patch(make_suggestion())["retryable"] is False   # nichts geantwortet
+    router.ask.return_value = {"text": "FUNKTION: foo\ndef foo():\n    return 2\n"}
+    assert CodeGenService(router).generate_patch(make_suggestion())["retryable"] is False    # Erfolg
+
+
+def test_an_invented_import_is_refused_so_the_model_gets_a_second_chance(tmp_path):
+    """Real gemessen (C2): ein neuer Handler importierte das erfundene backend.services.water_level —
+    die Tests merkten es nicht, die Genehmigungsanfrage hätte kaputten Code angeboten."""
+    (tmp_path / "backend" / "services").mkdir(parents=True)
+    (tmp_path / "backend" / "__init__.py").write_text("", encoding="utf-8")
+    (tmp_path / "backend" / "services" / "__init__.py").write_text("", encoding="utf-8")
+    (tmp_path / "backend" / "services" / "config.py").write_text("def get(s, k):\n    return None\n", encoding="utf-8")
+
+    def apply(raw):
+        return CodeGenService._apply_blocks(CLASS_SOURCE, CodeGenService._parse_blocks(raw), {"Foo"}, tmp_path)
+
+    method = "METHODE: Foo.pegel\ndef pegel(self):\n    {imp}\n    return 1\n"
+    with pytest.raises(ValueError, match="water_level gibt es nicht"):
+        apply(method.format(imp="from backend.services import water_level"))
+    with pytest.raises(ValueError, match="hat kein nicht_da"):
+        apply(method.format(imp="from backend.services.config import nicht_da"))
+    with pytest.raises(ValueError, match="gibt es nicht"):
+        apply(method.format(imp="import erfundenes_paket_xyz"))
+    with pytest.raises(ValueError, match="gibt es nicht"):
+        apply("IMPORT: import erfundenes_paket_xyz\n")
+    for fine in ("import random", "from backend.services.config import get", "from backend.services import config"):
+        assert "def pegel(self):" in apply(method.format(imp=fine)), fine
+
+
+def test_invented_values_are_refused_but_existing_todos_do_not_count():
+    """Real gemessen (C2): `pegelstand = "2.45 m über NN"  # Platzhalter-Wert` — jedes Mal eine falsche Auskunft."""
+    with pytest.raises(ValueError, match="Platzhalter"):
+        _apply('METHODE: Foo.pegel\ndef pegel(self):\n    wert = "2.45 m"  # Platzhalter-Wert\n    return wert\n')
+    source = CLASS_SOURCE.replace("return 0", "return 0  # TODO später")
+    new = CodeGenService._apply_blocks(source, CodeGenService._parse_blocks(
+        "FUNKTION: frei\ndef frei():\n    return 1  # TODO später\n"))
+    assert "return 1  # TODO später" in new

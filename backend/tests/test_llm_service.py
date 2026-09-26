@@ -183,7 +183,7 @@ def _named_error(class_name, status_code=None):
         (_named_error("SomethingElse", 401), "auth"),
         (_named_error("RateLimitError", 429), "rate_limit"),
         (_named_error("APIConnectionError"), "connection"),
-        (_named_error("APITimeoutError"), "connection"),
+        (_named_error("APITimeoutError"), "timeout"),
         (RuntimeError("unbekannt"), "error"),
     ],
 )
@@ -348,3 +348,64 @@ def test_last_usage_belongs_to_the_calling_thread_only():
     thread.join()
     assert seen["usage"] is None                              # ein fremder Thread sieht die Zahlen nicht
     assert svc.last_usage() == {"input": 200, "output": 40}
+
+
+# ----------------------------------------------------------------------
+# B-c (2026-09-26) — Zeitlimit für Claude (vorher SDK-Standard: 600 s je Versuch)
+# ----------------------------------------------------------------------
+def _ok_response():
+    response = MagicMock()
+    response.content = [_text_block("Hallo!")]
+    response.usage.input_tokens = 1
+    response.usage.output_tokens = 1
+    return response
+
+
+def test_every_claude_call_has_a_time_limit_from_the_settings():
+    svc = make_service()
+    svc._client.messages.create = MagicMock(return_value=_ok_response())
+    svc.ask("system", [{"role": "user", "content": "hi"}])
+    assert svc._client.messages.create.call_args.kwargs["timeout"] == 60.0
+    configured = LLMService({"anthropic": {"api_key": "sk-ant-echt-genug", "timeout_seconds": 25}})
+    assert configured.timeout == 25.0
+    for broken in ("viel", 0, -5, None):
+        assert LLMService({"anthropic": {"api_key": "sk-ant-echt-genug", "timeout_seconds": broken}}).timeout == 60.0
+
+
+def test_a_deadline_from_the_caller_is_kept_without_sdk_retries():
+    svc = make_service()
+    once = MagicMock()
+    once.messages.create = MagicMock(return_value=_ok_response())
+    svc._client.with_options = MagicMock(return_value=once)
+    assert svc.ask("system", [{"role": "user", "content": "hi"}], timeout=12.5) == "Hallo!"
+    svc._client.with_options.assert_called_once_with(max_retries=0)
+    assert once.messages.create.call_args.kwargs["timeout"] == 12.5
+    svc.ask("system", [{"role": "user", "content": "hi"}], timeout=500)          # nie länger als eingestellt
+    assert once.messages.create.call_args.kwargs["timeout"] == 60.0
+
+
+def test_the_stream_gets_the_same_time_limit():
+    svc = make_service()
+    svc._client.messages.stream = MagicMock(return_value=_make_stream_context(["Hi"]))
+    svc.ask("system", [{"role": "user", "content": "hi"}], on_chunk=lambda text: None)
+    assert svc._client.messages.stream.call_args.kwargs["timeout"] == 60.0
+
+
+def test_a_claude_timeout_is_reported_as_timeout():
+    svc = make_service()
+    svc._client.messages.create = MagicMock(side_effect=type("APITimeoutError", (Exception,), {})("zu langsam"))
+    assert svc.ask("system", [{"role": "user", "content": "hi"}]) == FALLBACK_TEXT
+    assert svc.last_error == "timeout"
+
+
+def test_list_models_asks_anthropic_without_retries_and_never_without_a_key():
+    """B-a (2026-09-26): Vorschläge im Models-Panel, kostet keine Tokens."""
+    svc = make_service()
+    listing = MagicMock()
+    listing.models.list.return_value = MagicMock(data=[MagicMock(id="claude-sonnet-4-6"), MagicMock(id="claude-opus-4-1")])
+    svc._client.with_options = MagicMock(return_value=listing)
+    assert svc.list_models(timeout=9) == ["claude-sonnet-4-6", "claude-opus-4-1"]
+    svc._client.with_options.assert_called_once_with(timeout=9, max_retries=0)
+    listing.models.list.assert_called_once_with(limit=100)
+    with pytest.raises(RuntimeError):
+        make_service(api_key="sk-ant-DEIN-KEY").list_models()

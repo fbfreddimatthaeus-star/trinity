@@ -1,5 +1,10 @@
 """
-Token-/Kosten-Log für Claude-API-Aufrufe.
+Token-/Kosten-Log für Claude-, Cloud- und lokale Aufrufe.
+
+B-d (2026-09-26): Cloud-Provider (source "cloud-<name>") kosten nur dann Geld im
+Log, wenn in settings.json unter budget.prices ein Preis steht — Standard leer,
+also 0 $ wie bisher; Preise werden nie geraten (sie ändern sich, Gratis-Kontingente
+kosten nichts).
 
 Schreibt append-only nach logs/tokens.json. Nie ein harter Absturz, falls das
 Log nicht geschrieben werden kann (Regel 4/10) — ein Logging-Fehler darf
@@ -29,6 +34,11 @@ _lock = threading.Lock()
 PRICE_PER_M_INPUT = 3.0
 PRICE_PER_M_OUTPUT = 15.0
 
+_PROVIDER_LABELS = {
+    "claude": "Claude", "openai": "OpenAI", "groq": "Groq", "mistral": "Mistral", "perplexity": "Perplexity",
+    "cohere": "Cohere", "together_ai": "Together AI", "gemini": "Gemini",
+}
+
 
 def as_count(value) -> int:
     """Token-Zahl aus einer API-Antwort als nicht-negative ganze Zahl (0 bei allem Unbrauchbaren)."""
@@ -44,13 +54,46 @@ def estimate_cost_usd(input_tokens: int, output_tokens: int) -> float:
     ) * PRICE_PER_M_OUTPUT
 
 
+def price_for(prices: Any, provider: str, model: str) -> tuple[float, float] | None:
+    """B-d: (USD je 1 Mio. Eingabe-Tokens, je 1 Mio. Ausgabe-Tokens) aus budget.prices —
+    "provider/modell" vor "provider". None = für diesen Provider steht kein Preis drin.
+    Beispiel: {"gemini": {"input_per_m": 0.3, "output_per_m": 2.5},
+               "openai/gpt-4o": {"input_per_m": 2.5, "output_per_m": 10}}"""
+    if not isinstance(prices, dict):
+        return None
+    for key in (f"{provider}/{model}", provider):
+        entry = prices.get(key)
+        if isinstance(entry, dict):
+            try:
+                return (max(0.0, float(entry.get("input_per_m") or 0)), max(0.0, float(entry.get("output_per_m") or 0)))
+            except (TypeError, ValueError):
+                logger.warning("budget.prices.%s ist keine Zahl — Kosten 0", key)
+                return None
+    return None
+
+
+def cost_with_price(price: tuple[float, float] | None, input_tokens: int, output_tokens: int) -> float:
+    if not price:
+        return 0.0
+    return (as_count(input_tokens) * price[0] + as_count(output_tokens) * price[1]) / 1_000_000
+
+
+def _has_price(prices: Any, provider: str) -> bool:
+    return isinstance(prices, dict) and any(k == provider or str(k).startswith(provider + "/") for k in prices)
+
+
 def log_usage(
     model: str,
     input_tokens: int,
     output_tokens: int,
     task_type: str = "chat",
     source: str = "claude",
+    cost_usd: float | None = None,
 ) -> dict[str, Any]:
+    """`cost_usd` (B-d): vom Aufrufer berechnete Kosten (Cloud-Provider mit Preis aus
+    budget.prices). None = wie bisher: Claude nach Preistabelle oben, alles andere 0."""
+    if cost_usd is None:
+        cost_usd = estimate_cost_usd(input_tokens, output_tokens) if source == "claude" else 0.0
     entry = {
         "timestamp": datetime.now(timezone.utc).isoformat(),
         "model": model,
@@ -58,9 +101,7 @@ def log_usage(
         "task_type": task_type,
         "input_tokens": input_tokens,
         "output_tokens": output_tokens,
-        "cost_usd": round(estimate_cost_usd(input_tokens, output_tokens), 6)
-        if source == "claude"
-        else 0.0,
+        "cost_usd": round(max(0.0, float(cost_usd)), 6),
     }
     # Pfad genau EINMAL lesen (siehe self_optimize._append, 2026-09-25): Lesen und
     # Schreiben dürfen nie in verschiedenen Dateien landen.
@@ -148,24 +189,55 @@ def weekly_report(days: int = 7) -> dict[str, Any]:
 
     recent = [e for e in entries if isinstance(e, dict) and _in_window(e)]
     local_entries = [e for e in recent if str(e.get("source", "")).startswith("ollama-")]
-    claude_entries = [e for e in recent if e.get("source") == "claude"]
+    # B-d: API-Calls = Claude UND Cloud-Provider (vorher nur Claude).
+    api_entries = [e for e in recent if e.get("source") == "claude" or str(e.get("source", "")).startswith("cloud-")]
 
     total = len(recent)
     local_count = len(local_entries)
-    api_count = len(claude_entries)
+    api_count = len(api_entries)
     local_pct = (local_count / total * 100) if total else 0.0
 
     saved_usd = round(
         sum(estimate_cost_usd(e.get("input_tokens", 0), e.get("output_tokens", 0)) for e in local_entries),
         4,
     )
-    eur_rate = cfg_get(load_settings(), "budget.usd_to_eur_rate", 0.92)
+    settings = load_settings()
+    eur_rate = cfg_get(settings, "budget.usd_to_eur_rate", 0.92)
     saved_eur = round(saved_usd * eur_rate, 2)
+
+    providers: dict[str, dict[str, Any]] = {}
+    for e in api_entries:
+        source = str(e.get("source"))
+        name = "claude" if source == "claude" else source[len("cloud-"):]
+        row = providers.setdefault(name, {"requests": 0, "input_tokens": 0, "output_tokens": 0, "cost_usd": 0.0})
+        row["requests"] += 1
+        row["input_tokens"] += as_count(e.get("input_tokens"))
+        row["output_tokens"] += as_count(e.get("output_tokens"))
+        try:
+            row["cost_usd"] += max(0.0, float(e.get("cost_usd") or 0))
+        except (TypeError, ValueError):
+            pass
+    for row in providers.values():
+        row["cost_usd"] = round(row["cost_usd"], 4)
+    cost_usd = round(sum(row["cost_usd"] for row in providers.values()), 4)
 
     message = (
         f"Diese Woche: {local_count} Anfragen lokal ({local_pct:.0f}%), "
         f"{api_count} API-Calls, ~€{saved_eur:.2f} gespart."
     )
+    prices = cfg_get(settings, "budget.prices", {})
+    parts = []
+    for name, row in sorted(providers.items()):
+        tokens = row["input_tokens"] + row["output_tokens"]
+        if not tokens:
+            continue
+        label = _PROVIDER_LABELS.get(name, name)
+        if name == "claude" or _has_price(prices, name):
+            parts.append(f"{label} ~€{row['cost_usd'] * eur_rate:.2f} ({tokens} Tokens)")
+        else:
+            parts.append(f"{label} {tokens} Tokens (ohne Preis)")
+    if parts:
+        message += " Kosten: " + ", ".join(parts) + "."
 
     return {
         "total_requests": total,
@@ -174,5 +246,8 @@ def weekly_report(days: int = 7) -> dict[str, Any]:
         "api_requests": api_count,
         "saved_usd": saved_usd,
         "saved_eur": saved_eur,
+        "cost_usd": cost_usd,
+        "cost_eur": round(cost_usd * eur_rate, 2),
+        "providers": providers,
         "message": message,
     }

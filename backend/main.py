@@ -176,6 +176,7 @@ PANEL_WS_HANDLERS = {
     "providers_get": "_ws_providers_get",
     "providers_reload": "_ws_providers_reload",
     "provider_test": "_ws_provider_test",
+    "provider_models": "_ws_provider_models",
     "connect_status": "_ws_connect_status",
     "connect_remove_device": "_ws_connect_remove_device",
     "connect_test_push": "_ws_connect_test_push",
@@ -370,7 +371,7 @@ class TrinityCore:
         # Kein automatischer 03:30-Job mehr (Nutzer-Anweisung 2026-09-08) —
         # Selbstentwicklung läuft ausschließlich auf Befehl.
         self.code_gen = CodeGenService(self.router)
-        self.self_test = SelfTestService()
+        self.self_test = SelfTestService(settings)
         self.git_workspace = GitWorkspaceService()
         self.self_dev = SelfDevOrchestrator(
             settings, self.router, self.telegram, self.code_gen, self.self_test,
@@ -1115,6 +1116,11 @@ class TrinityCore:
             "goal": self.orchestrator.handle_goal,
             "deep": self.orchestrator.handle_deep,
         }.get(intent)
+        if handler is None and isinstance(intent, str) and intent.isidentifier():
+            # C2 (2026-09-26): ein von der Selbstentwicklung ergänzter Intent braucht so nur
+            # orchestrator.py (INTENT_KEYWORDS + handle_<intent>) — die Pipeline ändert je
+            # Vorschlag genau eine Datei, ein zweiter Eintrag hier wäre nie entstanden.
+            handler = getattr(self.orchestrator, f"handle_{intent}", None)
         if handler is None:
             text_reply = "Das habe ich nicht verstanden."
         else:
@@ -1868,6 +1874,16 @@ class TrinityCore:
         result = await self._in_executor(self.cloud.test, provider)
         await self._reply(ws, {"type": "provider_test_result", **result})
 
+    async def _ws_provider_models(self, ws, data) -> None:
+        """B-a (2026-09-26): Modellliste mit dem gespeicherten Key — Vorschläge im Models-Panel."""
+        provider = data.get("provider")
+        if provider not in CLOUD_PROVIDERS:
+            await self._reply(ws, {"type": "provider_models_result", "provider": provider, "ok": False, "models": [],
+                                   "message": "Unbekannter Provider."})
+            return
+        result = await self._in_executor(self.cloud.list_models, provider)
+        await self._reply(ws, {"type": "provider_models_result", **result})
+
     # --- Connections / Trinity Connect (Aufgabe 3) ------------------------
     def handle_connect_message(self, device: dict, text: str) -> str:
         """Eine Chat-Nachricht eines verbundenen Geräts — derselbe Pfad wie
@@ -2268,7 +2284,11 @@ class TrinityCore:
             logger.info("trigger_self_dev_cycle: self_dev.enabled ist false — keine strukturierte Pipeline")
             return
         try:
-            suggestion = self_optimize.generate_structured_suggestion(model_router=self.router)
+            # C1 (2026-09-26): wiederholte, nur als Chat beantwortete Anfragen zuerst — ein neuer
+            # Intent für etwas, das der Nutzer nachweislich oft will, geht einer allgemeinen Idee vor.
+            suggestion = self_optimize.generate_new_intent_suggestion(self.router, decisions=self.decision_engine)
+            if suggestion is None:
+                suggestion = self_optimize.generate_structured_suggestion(model_router=self.router)
             if suggestion is not None:
                 self.self_dev.advance_to_proof(suggestion["id"])
             else:

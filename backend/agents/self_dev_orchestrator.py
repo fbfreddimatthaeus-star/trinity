@@ -78,6 +78,8 @@ class SelfDevOrchestrator:
             settings, "self_dev.canary_target_file", "backend/services/_selfdev_canary.py"
         )
         self.approval_timeout_hours = cfg_get(settings, "self_dev.approval_timeout_hours", 24)
+        self.codegen_errors: list[str] = []   # Gründe des letzten gescheiterten Codegen-Laufs
+        self.unload_models_before_tests = cfg_get(settings, "self_dev.unload_models_before_tests", True)
 
         self.router = model_router
         self.telegram = telegram_service
@@ -147,10 +149,14 @@ class SelfDevOrchestrator:
         self_optimize.update_suggestion(suggestion_id, status="codegen_running")
         patch_text = self._generate_applicable_patch(suggestion, worktree_path)
         if patch_text is None:
-            self._fail(suggestion_id, "codegen_failed", "kein anwendbarer Patch nach 2 Versuchen")
+            # C2 (2026-09-26): WARUM — vorher stand hier nur dieser Satz, eine echte Diagnose war nicht möglich
+            reasons = " | ".join(f"{i}. {e}" for i, e in enumerate(self.codegen_errors, start=1))
+            self._fail(suggestion_id, "codegen_failed", f"kein anwendbarer Patch nach 2 Versuchen: {reasons}"
+                       if reasons else "kein anwendbarer Patch nach 2 Versuchen")
             return
 
         self_optimize.update_suggestion(suggestion_id, status="testing")
+        self._free_model_memory()
         test_entry = self.self_test.run_all(suggestion_id, worktree_path)
         self_optimize.update_suggestion(suggestion_id, test=test_entry)
         if not test_entry.get("overall_pass"):
@@ -169,14 +175,31 @@ class SelfDevOrchestrator:
         self._request_approval(suggestion_id, worktree_path, suggestion, test_entry)
 
     def _generate_applicable_patch(self, suggestion: dict, worktree_path: str) -> str | None:
-        """Ein Versuch + EIN Reparatur-Retry mit dem echten git-apply-
-        Fehler (nur ein tatsächlicher Fehlschlag ist eine verlässliche
-        Grundlage für einen zweiten Versuch, siehe CodeGenService)."""
+        """Ein Versuch + EIN Reparatur-Retry mit dem echten Fehler (nur ein
+        tatsächlicher Fehlschlag ist eine verlässliche Grundlage für einen
+        zweiten Versuch, siehe CodeGenService)."""
         wt = Path(worktree_path)
+        self.codegen_errors = []
         result = self.code_gen.generate_patch(suggestion, base_dir=wt)
         if not result["ok"]:
             logger.info("Codegen-Versuch 1 fehlgeschlagen: %s", result["error"])
-            return None
+            self.codegen_errors.append(str(result["error"])[:300])
+            if not result.get("retryable"):
+                return None
+            # C2 (2026-09-26, echt gefunden): der Reparatur-Retry griff nur bei einem gescheiterten
+            # `git apply` — seit der Diff mechanisch entsteht, passiert das nie. Scheitert dagegen die
+            # ANTWORT des Modells (Format, kopiertes Beispiel, unbekannte Klasse), gab es keinen zweiten
+            # Versuch. Jetzt bekommt das Modell genau diese Meldung und versucht es einmal neu.
+            retry = self.code_gen.generate_patch(suggestion, prior_error=result["error"], base_dir=wt)
+            if not retry["ok"]:
+                logger.info("Codegen auch nach Reparatur-Retry fehlgeschlagen: %s", retry["error"])
+                self.codegen_errors.append(str(retry["error"])[:300])
+                return None
+            ok, detail = self.git_workspace.apply_patch(worktree_path, retry["patch_text"])
+            if not ok:
+                logger.info("Patch-Anwendung nach Reparatur-Retry fehlgeschlagen: %s", detail)
+                return None
+            return retry["patch_text"]
 
         ok, detail = self.git_workspace.apply_patch(worktree_path, result["patch_text"])
         if ok:
@@ -191,6 +214,23 @@ class SelfDevOrchestrator:
             logger.info("Patch-Anwendung auch nach Reparatur-Retry fehlgeschlagen: %s", detail2)
             return None
         return retry["patch_text"]
+
+    def _free_model_memory(self) -> None:
+        """2026-09-27 (echt gemessen): mit geladenem 14B-Modell bleiben auf der Referenz-
+        Hardware nur 1–2 GB Arbeitsspeicher für die ~1.600 Tests im Worktree. Der Codegen ist
+        hier fertig — die lokalen Modelle werden entladen, der nächste Chat lädt sie in ein paar
+        Sekunden neu. Abschaltbar (self_dev.unload_models_before_tests), nie ein Absturz."""
+        if not self.unload_models_before_tests:
+            return
+        unload = getattr(getattr(self.router, "local", None), "unload_all", None)
+        if not callable(unload):
+            return
+        try:
+            names = unload()
+            if isinstance(names, list) and names:
+                logger.info("Vor der Testsuite entladen: %s", ", ".join(map(str, names)))
+        except Exception as exc:  # noqa: BLE001 — Regel 4: dann eben mit geladenem Modell
+            logger.debug("Modelle vor der Testsuite nicht entladen: %s", exc)
 
     def _fail(self, suggestion_id: str, status: str, error: str) -> None:
         self.git_workspace.discard_worktree(suggestion_id)

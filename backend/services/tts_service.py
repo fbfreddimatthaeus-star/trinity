@@ -271,15 +271,26 @@ class TTSService:
         except Exception as exc:  # noqa: BLE001
             logger.warning("XTTS-Gerätewechsel auf %s fehlgeschlagen, bleibe auf %s: %s", desired, self._xtts_device, exc)
 
+    def _announce_slow(self) -> None:
+        if self.on_event is None:
+            return
+        try:
+            self.on_event("tts_slow")
+        except Exception as exc:  # noqa: BLE001 — eine Meldung darf nie die Sprachausgabe verhindern
+            logger.debug("on_event-Callback fehlgeschlagen: %s", exc)
+
     def _speak_xtts(self, text: str, interrupt_event: threading.Event | None) -> bool:
+        # A3 (2026-09-26, echt gemessen): beim ersten Sprechen importiert und lädt XTTS erst
+        # (~35 s auf dem Prozessor) — die Meldung muss VOR dieser Stille kommen, nicht danach.
+        announced = False
+        if self._xtts_model is None and not self._xtts_load_attempted and self._select_device() == "cpu":
+            self._announce_slow()
+            announced = True
         if not self._ensure_xtts_loaded():
             raise RuntimeError("XTTS nicht verfügbar")
         self._maybe_swap_device()
-        if self._xtts_device == "cpu" and self.on_event is not None:
-            try:
-                self.on_event("tts_slow")
-            except Exception as exc:  # noqa: BLE001 — eine Meldung darf nie die Sprachausgabe verhindern
-                logger.debug("on_event-Callback fehlgeschlagen: %s", exc)
+        if self._xtts_device == "cpu" and not announced:
+            self._announce_slow()
 
         import numpy as np
 

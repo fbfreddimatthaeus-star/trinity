@@ -8,7 +8,9 @@ Keys NUR von dort, nie hartkodiert):
     openai / groq / together_ai / cohere  -> openai-SDK (Groq/Together/Cohere/
     / gemini                                 Gemini über ihre OpenAI-kompatiblen
                                              Endpunkte, base_url-Override)
-    perplexity                            -> openai-SDK, base_url https://api.perplexity.ai
+    perplexity                            -> openai-SDK, Responses-API (Agent-API,
+                                             https://api.perplexity.ai/v1; die Sonar-
+                                             Chat-Completions enden am 27.09.2026)
     mistral                               -> mistralai-SDK
     anthropic                             -> LLMService (Regel 1: Claude wird
                                              AUSSCHLIESSLICH über LLMService
@@ -27,7 +29,10 @@ tun ist. Der ModelRouter fängt sie ab und macht mit der nächsten Stufe weiter
 in logs/interactions.json (Regel 3), Token-Zahlen zusätzlich in
 logs/tokens.json. Bekannte Grenze: BudgetGuard kennt nur Claude-Preise — die
 anderen Provider werden mit Kosten 0 protokolliert (Preise je Modell sind
-nicht hinterlegt), ihre Tokens sind aber vollständig sichtbar.
+nicht hinterlegt), ihre Tokens sind aber vollständig sichtbar. B-d (2026-09-26):
+Preise je Provider/Modell lassen sich unter budget.prices eintragen (Standard
+leer) — dann kostet der Aufruf im Log, zählt ins Tagesbudget und stoppt, wenn
+es erschöpft ist.
 """
 from __future__ import annotations
 
@@ -45,26 +50,37 @@ from backend.services.llm_service import FALLBACK_TEXT, LLMService, is_placehold
 logger = logging.getLogger("trinity.cloud_llm_service")
 
 # Standardmodelle hier sind nur der Rückfall, falls api_providers.<name>.default_model
-# leer ist — settings.json gewinnt immer.
+# leer ist — settings.json gewinnt immer (außer bei abgeschalteten Namen, siehe RETIRED_MODELS).
+# B-b (2026-09-26) gegen die offiziellen Modelllisten geprüft: OpenAI gpt-4o (weiter verfügbar),
+# Groq llama-3.3-70b-versatile (Produktion), Mistral mistral-large-latest (Alias auf Large 3),
+# Anthropic claude-sonnet-4-6 (aktiv, frühestens 17.02.2027 abgeschaltet) bleiben; Cohere,
+# Together und Perplexity hatten abgeschaltete bzw. auslaufende Standards.
 PROVIDERS: dict[str, dict[str, Any]] = {
-    "openai": {"label": "OpenAI", "sdk": "openai", "base_url": None, "default_model": "gpt-4o"},
+    # max_completion_tokens: OpenAIs Nachfolger von max_tokens — die GPT-5/6-Modelle aus der
+    # Vorschlagsliste lehnen max_tokens ab, gpt-4o nimmt beides.
+    "openai": {"label": "OpenAI", "sdk": "openai", "base_url": None, "default_model": "gpt-4o",
+               "token_param": "max_completion_tokens"},
     "groq": {
         "label": "Groq", "sdk": "openai", "base_url": "https://api.groq.com/openai/v1",
         "default_model": "llama-3.3-70b-versatile",
     },
     "mistral": {"label": "Mistral", "sdk": "mistral", "base_url": None, "default_model": "mistral-large-latest"},
     "perplexity": {
-        "label": "Perplexity", "sdk": "openai", "base_url": "https://api.perplexity.ai", "default_model": "sonar-pro",
+        # Sonar-Chat-Completions enden am 27.09.2026 (sonar-pro/sonar-reasoning-pro ersatzlos). Nachfolger:
+        # Agent-API im Format der OpenAI-Responses-API; "Modell" ist ein Preset (fast/low/medium/high/
+        # xhigh, "low" = bisher sonar-pro) oder ein Modellname wie "perplexity/sonar".
+        "label": "Perplexity", "sdk": "openai", "api": "responses", "base_url": "https://api.perplexity.ai/v1",
+        "default_model": "low", "presets": ("fast", "low", "medium", "high", "xhigh"),
     },
     "anthropic": {"label": "Anthropic", "sdk": "anthropic", "base_url": None, "default_model": "claude-sonnet-4-6"},
     "cohere": {
         # Cohere bietet einen OpenAI-kompatiblen Endpunkt — kein eigenes SDK nötig.
         "label": "Cohere", "sdk": "openai", "base_url": "https://api.cohere.ai/compatibility/v1",
-        "default_model": "command-r-plus",
+        "default_model": "command-a-03-2025",
     },
     "together_ai": {
         "label": "Together AI", "sdk": "openai", "base_url": "https://api.together.xyz/v1",
-        "default_model": "meta-llama/Meta-Llama-3.1-70B-Instruct-Turbo",
+        "default_model": "meta-llama/Llama-3.3-70B-Instruct-Turbo",
     },
     "gemini": {
         # Google Gemini über seinen OpenAI-kompatiblen Endpunkt (Nutzer-Auftrag
@@ -79,6 +95,23 @@ PROVIDERS: dict[str, dict[str, Any]] = {
     },
 }
 
+# Abgeschaltete Modellnamen -> Nachfolger (B-b, 2026-09-26, laut Anbieter-Doku). Greift auch für
+# Namen, die schon in settings.json stehen: ein abgeschaltetes Modell antwortet ohnehin nie mehr.
+RETIRED_MODELS: dict[str, dict[str, str]] = {
+    "cohere": {"command-r-plus": "command-a-03-2025", "command-r-plus-04-2024": "command-a-03-2025"},
+    "together_ai": {"meta-llama/Meta-Llama-3.1-70B-Instruct-Turbo": "meta-llama/Llama-3.3-70B-Instruct-Turbo"},
+    "perplexity": {"sonar": "fast", "sonar-pro": "low", "sonar-reasoning-pro": "medium", "sonar-deep-research": "high"},
+}
+
+
+def current_model(provider: str, name: str) -> str:
+    replacement = RETIRED_MODELS.get(provider, {}).get(name)
+    if replacement:
+        logger.info("%s: Modell %s ist abgeschaltet — nutze %s", provider, name, replacement)
+        return replacement
+    return name
+
+
 # Reihenfolge, in der der Router aktivierte Provider versucht, wenn für einen
 # task_type kein eigener Provider festgelegt ist (überschreibbar über
 # cloud_routing.priority). Schnelle/günstige Anbieter zuerst.
@@ -90,13 +123,20 @@ _AUTH_HINTS = ("api key not valid", "valid api key", "api_key_invalid", "invalid
 
 DEFAULT_TIMEOUT_SECONDS = 30.0
 TEST_PROMPT = "Antworte nur mit dem Wort: OK"
+# B-a (2026-09-26): Modellliste je Provider für die Vorschläge im Models-Panel — gegen Tippfehler
+# und umbenannte Modelle. Kein Beweis, dass ein Modell antwortet: real geprüft listet Gemini
+# gemini-2.5-flash weiter, obwohl es neuen Nutzern HTTP 404 liefert — dafür bleibt der Test-Knopf.
+# Modelle, die Trinity nicht zum Chatten nutzen kann (Embedding, Bild, Audio, Musik), fallen heraus.
+MODEL_LIST_CACHE_SECONDS = 600.0
+_NON_CHAT_HINTS = ("embed", "whisper", "tts", "dall-e", "moderation", "transcribe", "rerank", "imagen", "veo",
+                   "aqa", "image", "native-audio", "-live", "lyria")
 
 _PIP_HINT = {"openai": "pip install openai", "mistral": "pip install mistralai"}
 
 
 class CloudProviderError(Exception):
     """`kind`: unknown_provider | no_key | disabled | sdk_missing | auth |
-    rate_limit | connection | timeout | bad_request | empty | error"""
+    rate_limit | unavailable | connection | timeout | bad_request | empty | error"""
 
     def __init__(self, message: str, kind: str = "error", provider: str = ""):
         super().__init__(message)
@@ -127,6 +167,10 @@ def _classify_sdk_error(exc: Exception) -> str:
         return "timeout"
     if name in ("APIConnectionError", "ConnectError", "ConnectionError"):
         return "connection"
+    # D3 (2026-09-26, echt gemessen): Gemini meldet Überlast als 503 "high demand" — vorher
+    # nur "Aufruf fehlgeschlagen". 5xx = Störung beim Anbieter, kein Fehler bei uns.
+    if name in ("InternalServerError", "ServiceUnavailableError") or status in (500, 502, 503, 504, 529):
+        return "unavailable"
     if name in ("BadRequestError", "NotFoundError", "UnprocessableEntityError") or status in (400, 404, 422):
         return "bad_request"
     return "error"
@@ -154,6 +198,7 @@ def _error_message(provider: str, kind: str, detail: str = "", model: str = "", 
     messages = {
         "auth": f"{label} hat den API-Key abgelehnt — bitte im Models-Panel prüfen.",
         "rate_limit": f"{label}: Anfragelimit erreicht — kurz warten oder anderen Provider nutzen.",
+        "unavailable": f"{label} ist gerade überlastet oder gestört — das geht meist schnell vorbei.",
         "timeout": f"{label} hat nicht rechtzeitig geantwortet.",
         "connection": f"{label} ist nicht erreichbar (Internetverbindung?).",
         "bad_request": f"{label} hat die Anfrage abgelehnt — stimmt der Modellname?",
@@ -187,6 +232,8 @@ class CloudLLMService:
         self._clients: dict[tuple, Any] = {}
         self._claude_clients: dict[tuple, LLMService] = {}
         self._effort_unsupported: set[tuple[str, str]] = set()   # (provider, model) ohne reasoning_effort
+        self._stream_unsupported: set[tuple[str, str]] = set()   # (provider, model) ohne Streaming
+        self._model_lists: dict[tuple[str, str], tuple[float, list[str]]] = {}
         self.reload(settings)
 
     # ------------------------------------------------------------------
@@ -208,6 +255,7 @@ class CloudLLMService:
             self.priority = known + [p for p in DEFAULT_PRIORITY if p not in known]
             self._clients.clear()
             self._claude_clients.clear()
+            self._model_lists.clear()
 
     def provider_config(self, provider: str) -> dict[str, Any]:
         if provider not in PROVIDERS:
@@ -218,6 +266,7 @@ class CloudLLMService:
         raw = self._config.get(provider)
         raw = raw if isinstance(raw, dict) else {}
         default_model = str(raw.get("default_model") or "").strip() or PROVIDERS[provider]["default_model"]
+        default_model = current_model(provider, default_model)
         # Eigener Eintrag gewinnt, auch leer ("" = ohne reasoning_effort).
         effort = raw["reasoning_effort"] if "reasoning_effort" in raw else PROVIDERS[provider].get("reasoning_effort", "")
         return {
@@ -225,6 +274,9 @@ class CloudLLMService:
             "enabled": bool(raw.get("enabled", False)),
             "default_model": default_model,
             "reasoning_effort": str(effort or "").strip(),
+            # D3 (2026-09-26): false = dieser Provider springt NIE als allgemeiner Cloud-Rückfall
+            # ein, nur dort, wo ein llm_routing-Eintrag ihn ausdrücklich nennt (z.B. nur fürs Lernen).
+            "fallback": raw.get("fallback", True) is not False,
         }
 
     def _resolve_key(self, provider: str, config: dict) -> str:
@@ -280,6 +332,7 @@ class CloudLLMService:
                 "default_model": config["default_model"],
                 "sdk_available": self.sdk_available(name),
                 "usable": config["enabled"] and bool(key) and self.sdk_available(name),
+                "fallback": config["fallback"],
             })
         return rows
 
@@ -318,15 +371,22 @@ class CloudLLMService:
         max_tokens: int = 1024,
         timeout: float | None = None,
         task_type: str = "chat",
+        on_chunk=None,
     ) -> dict[str, Any]:
-        """Gibt {"text", "provider", "model", "usage", "latency_ms"} zurück oder
+        """Gibt {"text", "provider", "model", "usage", "latency_ms", "streamed"} zurück oder
         wirft CloudProviderError. Prüft `enabled` bewusst NICHT — der Test-Knopf
         soll einen Key auch vor dem Aktivieren prüfen können; der Router nimmt
-        ohnehin nur is_usable()-Provider."""
+        ohnehin nur is_usable()-Provider.
+
+        `on_chunk` (B-e, 2026-09-26): OpenAI-kompatible Provider und Claude streamen
+        ihre Antwort Fragment für Fragment dorthin ("streamed": True). Mistral und
+        Perplexity liefern am Stück ("streamed": False) — dann schickt der Router
+        den ganzen Text als ein Fragment."""
         self._tls.usage = None
+        self._tls.streamed = False
         started = time.monotonic()
         config = self.provider_config(provider)
-        model_name = (model or "").strip() or config["default_model"]
+        model_name = current_model(provider, (model or "").strip()) or config["default_model"]
         effective_timeout = float(timeout) if timeout else self.timeout
         try:
             key = self._resolve_key(provider, config)
@@ -343,15 +403,29 @@ class CloudLLMService:
                     f"{_PIP_HINT.get(sdk, 'pip install ' + sdk)}",
                     kind="sdk_missing", provider=provider,
                 )
+            price = token_log.price_for(cfg_get(self._settings, "budget.prices", {}), provider, model_name)
+            if price and any(price) and self.budget_guard is not None and not self.budget_guard.claude_allowed():
+                # B-d: ein Provider mit Preis hält dasselbe Tagesbudget ein wie Claude.
+                raise CloudProviderError(
+                    f"Tagesbudget ist erschöpft — heute keine Aufrufe mehr bei {PROVIDERS[provider]['label']}.",
+                    kind="rate_limit", provider=provider,
+                )
             sdk = PROVIDERS[provider]["sdk"]
             if sdk == "anthropic":
-                text, usage = self._call_claude(key, model_name, messages, system_prompt, max_tokens, task_type)
+                text, usage = self._call_claude(
+                    key, model_name, messages, system_prompt, max_tokens, task_type, timeout=effective_timeout,
+                    on_chunk=on_chunk,
+                )
             elif sdk == "mistral":
                 text, usage = self._call_mistral(key, model_name, messages, system_prompt, max_tokens, effective_timeout)
+            elif PROVIDERS[provider].get("api") == "responses":
+                text, usage = self._call_openai_responses(
+                    provider, key, model_name, messages, system_prompt, max_tokens, effective_timeout,
+                )
             else:
                 text, usage = self._call_openai_compatible(
                     provider, key, model_name, messages, system_prompt, max_tokens, effective_timeout,
-                    reasoning_effort=config["reasoning_effort"],
+                    reasoning_effort=config["reasoning_effort"], on_chunk=on_chunk,
                 )
             text = (text or "").strip()
             if not text:
@@ -370,14 +444,21 @@ class CloudLLMService:
         latency_ms = int((time.monotonic() - started) * 1000)
         self._tls.usage = {"input": usage[0], "output": usage[1], "provider": provider, "model": model_name}
         if provider != "anthropic":  # LLMService protokolliert Claude-Tokens (inkl. Kosten) selbst
+            cost = token_log.cost_with_price(price, usage[0], usage[1])
             token_log.log_usage(
                 model=model_name, input_tokens=usage[0], output_tokens=usage[1],
-                task_type=task_type, source=f"cloud-{provider}",
+                task_type=task_type, source=f"cloud-{provider}", cost_usd=cost,
             )
+            if cost > 0 and self.budget_guard is not None:
+                try:
+                    self.budget_guard.check_and_warn()
+                except Exception as exc:  # noqa: BLE001 — eine Warnung darf nie die Antwort kippen
+                    logger.debug("Budget-Warnung fehlgeschlagen: %s", exc)
         self._log_call(provider, model_name, task_type, started, ok=True, tokens_in=usage[0], tokens_out=usage[1])
         return {
             "text": text, "provider": provider, "model": model_name,
             "usage": {"input": usage[0], "output": usage[1]}, "latency_ms": latency_ms,
+            "streamed": bool(getattr(self._tls, "streamed", False)),
         }
 
     def test(self, provider: str) -> dict[str, Any]:
@@ -396,6 +477,56 @@ class CloudLLMService:
             "reply": reply, "message": f"Antwort in {result['latency_ms']} ms von {result['model']}: {reply}",
         }
 
+    def list_models(self, provider: str) -> dict[str, Any]:
+        """Welche Modelle darf der GESPEICHERTE Key nutzen? Für die Vorschläge im Models-Panel:
+        {"provider", "ok", "models", "configured" (eingetragenes Modell), "known" (steht es in der
+        Liste?), "message"}. Kostet keine Tokens, 10 min zwischengespeichert, nie eine Exception."""
+        try:
+            config = self.provider_config(provider)
+        except CloudProviderError as exc:
+            return {"provider": provider, "ok": False, "models": [], "message": str(exc)}
+        current = config["default_model"]
+        result = {"provider": provider, "ok": False, "models": [], "configured": current, "known": None}
+        label = PROVIDERS[provider]["label"]
+        key = self._resolve_key(provider, config)
+        if not key:
+            return {**result, "message": f"Ohne gespeicherten API-Key für {label} gibt es keine Modellliste."}
+        if not self.sdk_available(provider):
+            sdk = PROVIDERS[provider]["sdk"]
+            return {**result, "message": f"Python-Paket für {label} fehlt: {_PIP_HINT.get(sdk, 'pip install ' + sdk)}"}
+        cached = self._model_lists.get((provider, key))
+        if cached and time.monotonic() - cached[0] < MODEL_LIST_CACHE_SECONDS:
+            models = cached[1]
+        else:
+            try:
+                models = self._fetch_models(provider, key)
+            except Exception as exc:  # noqa: BLE001 — Regel 4: dann eben ohne Vorschläge
+                kind = _classify_sdk_error(exc)
+                logger.info("Modellliste %s nicht abrufbar (%s): %s", provider, kind, exc)
+                message = (f"{label} liefert keine Modellliste — Namen bitte aus der Anbieter-Doku."
+                           if kind == "bad_request" else _error_message(provider, kind))
+                return {**result, "message": message}
+            self._model_lists[(provider, key)] = (time.monotonic(), models)
+        known = (current in models) if models else None
+        message = f"{len(models)} Modelle verfügbar."
+        if known is False:
+            message += f" „{current}“ ist nicht darunter — Namen prüfen."
+        return {**result, "ok": True, "models": models, "known": known, "message": message}
+
+    def _fetch_models(self, provider: str, key: str) -> list[str]:
+        timeout = min(self.timeout, 15.0)
+        sdk = PROVIDERS[provider]["sdk"]
+        if sdk == "anthropic":
+            ids = LLMService({"anthropic": {"api_key": key}}).list_models(timeout=timeout)   # Regel 1
+        elif sdk == "mistral":
+            listing = self._mistral_client(key).models.list(timeout_ms=int(timeout * 1000))
+            ids = [getattr(m, "id", "") for m in (getattr(listing, "data", None) or [])]
+        else:
+            ids = [m.id for m in self._openai_client(provider, key).with_options(timeout=timeout).models.list()]
+        names = {str(i).removeprefix("models/") for i in ids if i}   # Gemini: "models/gemini-…"
+        names.update(PROVIDERS[provider].get("presets", ()))          # Perplexity: Presets statt Modell
+        return sorted(n for n in names if not any(hint in n.lower() for hint in _NON_CHAT_HINTS))
+
     # ------------------------------------------------------------------
     def _chat_messages(self, messages: list[dict], system_prompt: str | None) -> list[dict]:
         out = [{"role": "system", "content": system_prompt}] if system_prompt else []
@@ -404,8 +535,7 @@ class CloudLLMService:
                 out.append({"role": msg.get("role", "user"), "content": msg["content"]})
         return out
 
-    def _call_openai_compatible(self, provider, key, model, messages, system_prompt, max_tokens, timeout,
-                                reasoning_effort: str = ""):
+    def _openai_client(self, provider: str, key: str):
         from openai import OpenAI
 
         base_url = PROVIDERS[provider]["base_url"]
@@ -417,20 +547,29 @@ class CloudLLMService:
                 kwargs["base_url"] = base_url
             client = OpenAI(**kwargs)
             self._clients[cache_key] = client
-        request = {"model": model, "messages": self._chat_messages(messages, system_prompt), "max_tokens": max_tokens}
+        return client
+
+    def _mistral_client(self, key: str):
+        cache_key = ("mistral", key)
+        client = self._clients.get(cache_key)
+        if client is None:
+            client = _mistral_class()(api_key=key)
+            self._clients[cache_key] = client
+        return client
+
+    def _call_openai_compatible(self, provider, key, model, messages, system_prompt, max_tokens, timeout,
+                                reasoning_effort: str = "", on_chunk=None):
+        client = self._openai_client(provider, key)
+        token_param = PROVIDERS[provider].get("token_param", "max_tokens")
+        request = {"model": model, "messages": self._chat_messages(messages, system_prompt), token_param: max_tokens}
         if reasoning_effort and (provider, model) not in self._effort_unsupported:
             request["reasoning_effort"] = reasoning_effort
-        try:
-            response = client.with_options(timeout=timeout).chat.completions.create(**request)
-        except Exception as exc:  # noqa: BLE001 — nur der eine bekannte Fall wird wiederholt
-            status = getattr(exc, "status_code", None)
-            if "reasoning_effort" not in request or status != 400 or not any(h in str(exc).lower() for h in _THINKING_HINTS):
-                raise
-            # Dieses Modell kennt die Denk-Stufe nicht — ab jetzt ohne, einmal neu versuchen.
-            logger.info("%s/%s: reasoning_effort=%s nicht unterstützt — ohne weiter", provider, model, reasoning_effort)
-            self._effort_unsupported.add((provider, model))
-            request.pop("reasoning_effort")
-            response = client.with_options(timeout=timeout).chat.completions.create(**request)
+        if on_chunk is not None and (provider, model) not in self._stream_unsupported:
+            request["stream"] = True
+            request["stream_options"] = {"include_usage": True}   # Token-Zahlen im letzten Fragment
+        response = self._create_chat(client, provider, model, request, timeout)
+        if request.get("stream"):
+            return self._read_stream(response, on_chunk)
         text = _message_text(response.choices[0].message.content) if response.choices else ""
         usage = getattr(response, "usage", None)
         return text, (
@@ -438,14 +577,72 @@ class CloudLLMService:
             token_log.as_count(getattr(usage, "completion_tokens", 0)),
         )
 
+    def _create_chat(self, client, provider, model, request, timeout):
+        """chat.completions.create mit den zwei bekannten Rückzügen (je einmal, dann gemerkt):
+        das Modell kennt keine Denk-Stufe, oder der Anbieter kann an dieser Stelle nicht streamen."""
+        for _ in range(3):
+            try:
+                return client.with_options(timeout=timeout).chat.completions.create(**request)
+            except Exception as exc:  # noqa: BLE001 — nur bekannte Fälle werden wiederholt
+                detail = str(exc).lower()
+                if getattr(exc, "status_code", None) != 400:
+                    raise
+                if "reasoning_effort" in request and any(h in detail for h in _THINKING_HINTS):
+                    logger.info("%s/%s: reasoning_effort=%s nicht unterstützt — ohne weiter", provider, model,
+                                request["reasoning_effort"])
+                    self._effort_unsupported.add((provider, model))
+                    request.pop("reasoning_effort")
+                elif request.get("stream") and "stream" in detail:
+                    logger.info("%s/%s: Streaming nicht unterstützt — Antwort kommt am Stück", provider, model)
+                    self._stream_unsupported.add((provider, model))
+                    request.pop("stream")
+                    request.pop("stream_options", None)
+                else:
+                    raise
+        return client.with_options(timeout=timeout).chat.completions.create(**request)
+
+    def _read_stream(self, stream, on_chunk):
+        """B-e: jedes Text-Fragment sofort an on_chunk; Token-Zahlen aus dem letzten Fragment
+        (stream_options.include_usage). Bricht der Stream ab, geht die Exception an call_sync —
+        der Router räumt die angefangene Blase vor dem nächsten Versuch auf (reset_if_dirty)."""
+        parts: list[str] = []
+        usage = None
+        for chunk in stream:
+            usage = getattr(chunk, "usage", None) or usage
+            for choice in getattr(chunk, "choices", None) or []:
+                delta = _message_text(getattr(getattr(choice, "delta", None), "content", None))
+                if not delta:
+                    continue
+                parts.append(delta)
+                self._tls.streamed = True
+                try:
+                    on_chunk(delta)
+                except Exception as exc:  # noqa: BLE001 — ein kaputter Callback kippt nie die Antwort
+                    logger.debug("on_chunk-Callback fehlgeschlagen: %s", exc)
+        return "".join(parts), (
+            token_log.as_count(getattr(usage, "prompt_tokens", 0)),
+            token_log.as_count(getattr(usage, "completion_tokens", 0)),
+        )
+
+    def _call_openai_responses(self, provider, key, model, messages, system_prompt, max_tokens, timeout):
+        """Perplexity-Agent-API (B-b, 2026-09-26): Format der OpenAI-Responses-API — System-Prompt als
+        `instructions`, Verlauf als `input`, ein Preset geht laut Perplexity-Doku per extra_body."""
+        request: dict[str, Any] = {"input": self._chat_messages(messages, None), "max_output_tokens": max_tokens}
+        if system_prompt:
+            request["instructions"] = system_prompt
+        if model in PROVIDERS[provider].get("presets", ()):
+            request["extra_body"] = {"preset": model}
+        else:
+            request["model"] = model
+        response = self._openai_client(provider, key).with_options(timeout=timeout).responses.create(**request)
+        usage = getattr(response, "usage", None)
+        return getattr(response, "output_text", "") or "", (
+            token_log.as_count(getattr(usage, "input_tokens", 0)),
+            token_log.as_count(getattr(usage, "output_tokens", 0)),
+        )
+
     def _call_mistral(self, key, model, messages, system_prompt, max_tokens, timeout):
-        mistral_cls = _mistral_class()
-        cache_key = ("mistral", key)
-        client = self._clients.get(cache_key)
-        if client is None:
-            client = mistral_cls(api_key=key)
-            self._clients[cache_key] = client
-        response = client.chat.complete(
+        response = self._mistral_client(key).chat.complete(
             model=model, messages=self._chat_messages(messages, system_prompt), max_tokens=max_tokens,
             timeout_ms=int(timeout * 1000),
         )
@@ -457,21 +654,31 @@ class CloudLLMService:
             token_log.as_count(getattr(usage, "completion_tokens", 0)),
         )
 
-    def _call_claude(self, key, model, messages, system_prompt, max_tokens, task_type):
+    def _call_claude(self, key, model, messages, system_prompt, max_tokens, task_type, timeout=None, on_chunk=None):
         """Regel 1: Claude nur über LLMService — hier eine eigene Instanz mit dem
         Provider-Key (gleiches Budget, gleiches Token-Log wie der Hauptpfad)."""
         llm = self._claude_clients.get((key,))
         if llm is None:
             llm = LLMService({"anthropic": {"api_key": key, "model": model}}, budget_guard=self.budget_guard)
             self._claude_clients[(key,)] = llm
-        text = llm.ask(system_prompt or "", messages, task_type=task_type, max_tokens=max_tokens, model=model)
+        kwargs = {}
+        if on_chunk is not None:
+            def forward(text: str) -> None:
+                if text == FALLBACK_TEXT:
+                    return   # LLMService meldet einen Fehlschlag auch als Fragment — der Router macht weiter
+                self._tls.streamed = True
+                on_chunk(text)
+
+            kwargs["on_chunk"] = forward
+        text = llm.ask(system_prompt or "", messages, task_type=task_type, max_tokens=max_tokens, model=model,
+                       timeout=timeout, **kwargs)
         if text == FALLBACK_TEXT:
             if llm.last_error == "budget":
                 raise CloudProviderError(
                     "Claude-Tagesbudget ist erschöpft — heute keine Claude-Aufrufe mehr.", kind="rate_limit",
                     provider="anthropic",
                 )
-            kind = llm.last_error if llm.last_error in ("auth", "rate_limit", "connection") else "error"
+            kind = llm.last_error if llm.last_error in ("auth", "rate_limit", "connection", "timeout") else "error"
             raise CloudProviderError(_error_message("anthropic", kind), kind=kind, provider="anthropic")
         usage = llm.last_usage() or {}
         return text, (token_log.as_count(usage.get("input", 0)), token_log.as_count(usage.get("output", 0)))

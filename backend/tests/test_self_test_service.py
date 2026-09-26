@@ -84,3 +84,21 @@ def test_run_backend_tests_never_raises_on_missing_worktree(tmp_path):
     result = svc.run_backend_tests(str(tmp_path / "does_not_exist"))
     assert result["ran"] is False
     assert "error" in result
+
+
+def test_the_time_limit_fits_todays_suite_and_is_configurable():
+    """C2 (2026-09-26, echt gefunden): 120 s vom 07.09. — die heutige Suite braucht schon ~110 s,
+    jeder Vorschlag scheiterte an der Uhr statt an seinem Code."""
+    assert SelfTestService().test_timeout == 600
+    assert SelfTestService({"self_dev": {"test_timeout_seconds": 42}}).test_timeout == 42
+    for broken in ("lang", 0, -1, None):
+        assert SelfTestService({"self_dev": {"test_timeout_seconds": broken}}).test_timeout == 600
+
+
+def test_the_worktree_suite_skips_tests_that_call_a_real_model(tmp_path):
+    worktree = tmp_path / "worktree"
+    worktree.mkdir()
+    _write_tests(worktree, "import os\n\ndef test_flag():\n"
+                           "    assert os.environ.get('TRINITY_SKIP_LIVE_MODEL_TESTS') == '1'\n")
+    result = SelfTestService().run_backend_tests(str(worktree))
+    assert result["ran"] is True and result["passed"] == 1 and result["failed"] == 0

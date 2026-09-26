@@ -651,6 +651,15 @@ def test_non_code_task_never_calls_codebase_rag():
     assert local.ask.call_args.args[1] == "system"
 
 
+def test_a_structured_command_parse_never_waits_for_codebase_context():
+    """A4 (2026-09-26): „Schließe X“ läuft als task_type code mit JSON-Schema — ohne RAG-Kontext."""
+    router, local, llm, fake_rag = make_router_with_rag(['{"action": "close_app"}'], rag_context="sollte nie genutzt werden")
+    router.ask("system", [{"role": "user", "content": "Schließe Speichertest"}], task_type="code",
+               response_format={"type": "object"})
+    fake_rag.get_context_for_prompt.assert_not_called()
+    assert local.ask.call_args.args[1] == "system"
+
+
 def test_without_codebase_rag_configured_code_task_behaves_as_before():
     router, local, llm = make_router(["def f(): pass"])  # kein codebase_rag übergeben (Default None)
     router.ask("system", [{"role": "user", "content": "code"}], task_type="code")
@@ -741,3 +750,12 @@ def test_background_calls_and_jev_json_never_get_self_context():
         router.ask("system", [{"role": "user", "content": "Wie funktioniert dein TTS-Service?"}],
                    response_format={"type": "object"})
     fake_rag.get_context_for_prompt.assert_not_called()
+
+
+def test_claude_gets_the_remaining_time_of_the_call():
+    """B-c (2026-09-26): vorher lief Claude ohne Frist weiter, auch wenn der Aufrufer nur 30 s hatte."""
+    router, local, llm = make_router(local_ask_side_effect=["x"], llm_ask_return="Claude-Antwort",
+                                     llm_routing={"research": "claude"})
+    router.ask("system", [{"role": "user", "content": "recherchier"}], task_type="research", timeout_seconds=30)
+    timeout = llm.ask.call_args.kwargs["timeout"]
+    assert 25 < timeout <= 30

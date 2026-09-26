@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import json
 import logging
+import os
 import subprocess
 import sys
 import threading
@@ -25,11 +26,20 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+from backend.services.config import get as cfg_get
+
 logger = logging.getLogger("trinity.self_test_service")
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 SELF_TESTS_LOG_PATH = PROJECT_ROOT / "logs" / "self_tests.json"
-TEST_TIMEOUT_SECONDS = 120
+# C2 (2026-09-26, echt gefunden): die 120 s stammten vom 07.09., als die Suite klein war —
+# heute ~1.600 Tests, schon im Live-Baum ~110 s, im frischen Worktree länger. Jeder Vorschlag
+# der Selbstentwicklung scheiterte so an der Uhr statt an seinem Code. Einstellbar über
+# self_dev.test_timeout_seconds.
+TEST_TIMEOUT_SECONDS = 600
+# Tests, die ein echtes Sprachmodell aufrufen, prüfen das Modell, nicht den Kandidaten-Code —
+# im Worktree übersprungen (sonst lädt die Prüfung mitten im Lauf ein 14B-Modell nach).
+SKIP_LIVE_MODEL_TESTS_ENV = "TRINITY_SKIP_LIVE_MODEL_TESTS"
 
 _lock = threading.Lock()
 
@@ -86,6 +96,13 @@ def _parse_junit(junit_path: Path) -> dict[str, Any]:
 
 
 class SelfTestService:
+    def __init__(self, settings: dict | None = None):
+        try:
+            timeout = float(cfg_get(settings or {}, "self_dev.test_timeout_seconds", TEST_TIMEOUT_SECONDS))
+        except (TypeError, ValueError):
+            timeout = TEST_TIMEOUT_SECONDS
+        self.test_timeout = timeout if timeout > 0 else TEST_TIMEOUT_SECONDS
+
     def run_backend_tests(self, worktree_path: str) -> dict[str, Any]:
         """Führt `pytest backend/tests` im Worktree aus. Wirft NIE (Regel 4)
         — ein Timeout/Absturz der Tests selbst zählt als 'nicht bestanden',
@@ -98,10 +115,11 @@ class SelfTestService:
                 cwd=worktree_path,
                 capture_output=True,
                 text=True,
-                timeout=TEST_TIMEOUT_SECONDS,
+                timeout=self.test_timeout,
+                env={**os.environ, SKIP_LIVE_MODEL_TESTS_ENV: "1"},
             )
         except subprocess.TimeoutExpired:
-            return {"ran": False, "error": f"Zeitüberschreitung nach {TEST_TIMEOUT_SECONDS}s",
+            return {"ran": False, "error": f"Zeitüberschreitung nach {self.test_timeout:.0f}s",
                      **_parse_junit(junit_path)}
         except (OSError, subprocess.SubprocessError) as exc:
             return {"ran": False, "error": str(exc), **_parse_junit(junit_path)}

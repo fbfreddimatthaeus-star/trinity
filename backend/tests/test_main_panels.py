@@ -155,6 +155,19 @@ def test_provider_test_rejects_unknown_provider_and_reports_missing_key():
     assert reply["type"] == "provider_test_result" and reply["ok"] is False and reply["kind"] in ("no_key", "sdk_missing")
 
 
+def test_provider_models_answers_with_the_list_and_never_a_key():
+    """B-a (2026-09-26): Modell-Vorschläge im Models-Panel."""
+    core = make_core()
+    assert ask(core, {"type": "provider_models", "provider": "evil"})[0]["ok"] is False
+    core.cloud.list_models = MagicMock(return_value={
+        "provider": "groq", "ok": True, "models": ["llama-3.3-70b-versatile"], "configured": "llama-3.3-70b-versatile",
+        "known": True, "message": "1 Modelle verfügbar."})
+    reply = ask(core, {"type": "provider_models", "provider": "groq"})[0]
+    assert reply["type"] == "provider_models_result" and reply["models"] == ["llama-3.3-70b-versatile"]
+    core.cloud.list_models.assert_called_once_with("groq")
+    assert "gsk-geheim" not in json.dumps(reply)
+
+
 def test_connect_status_includes_telegram_and_dashboard():
     reply = ask(make_core(), {"type": "connect_status"})[0]
     assert reply["type"] == "connect_status" and reply["port"] == 8766

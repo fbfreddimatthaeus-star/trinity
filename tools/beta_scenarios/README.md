@@ -7,9 +7,14 @@ Werkzeuge, um Trinity echt zu testen (echte Modelle, echte Oberfläche), ohne di
 | `snapshot.py` | Prüfsummen von `logs/`, `memory/`, `config/`, `.selfdev/` und dem Vault vorher/nachher — Beweis, dass ein Test nichts Echtes verändert hat |
 | `sandbox.py` | echtes Backend + echte Oberfläche gegen eine Kopie von Einstellungen und Vault; biegt **jeden** Schreibpfad um |
 | `cdp_check.py` | Oberflächen-Check im echten Electron: verbunden, alle Panels, optional eine Chat-Antwort, keine Konsolenfehler |
-| `virtual_mic/sounddevice.py` | virtuelles Mikrofon mit einstellbarem Pegel (oder „kein Mikrofon“) |
+| `virtual_mic/sounddevice.py` | virtuelles Mikrofon mit einstellbarem Pegel (oder „kein Mikrofon“); spielt mit `wav:<pfad>#<nr>` einen gesprochenen Satz ein |
+| `voice_loop_check.py` | Voice Loop Ende-zu-Ende ohne Mikrofon: N gesprochene Sätze (Windows-Stimme) → echtes Whisper + LLM im Sandkasten, prüft Transkript, Antwort und dass Trinity danach wieder zuhört |
 | `fresh_copy.py` | Frisch-Installation wie beim Tester: `git clone` des committeten Stands + echtes `install.bat`, danach aufräumen |
 | `scan_files.py` | vor dem Commit: Steuerzeichen, gemischte Zeilenenden, kaputte `.bat` |
+| `xtts_notice_check.py` | echtes XTTS (Prozessor, `reference.wav`) im Sandkasten, stumm: kommt die Meldung „Sprachausgabe dauert länger“ rechtzeitig, und wie lange dauert ein Satz kalt/warm |
+| `close_app_check.py` | „Schließe <App>“ echt: eine kleine HTA-Anwendung ohne und mit „Speichern?“-Rückfrage — Trinity muss „geschlossen“ bzw. ehrlich „noch offen“ melden |
+| `codegen_benchmark.py` | Trefferquote der Selbstentwicklung: 6 feste Code-Aufgaben (Funktion, Methode ändern/ergänzen, Dict-Eintrag, neuer Intent, große Datei) gegen das echte qwen2.5-coder:14b, geprüft wird das Verhalten des geänderten Codes; `--impl` misst eine andere Fassung. Braucht ~8 GB freien Arbeitsspeicher |
+| `crash_loop_check.py` | Supervisor echt: kaputter „Deploy“ → automatischer `git revert`; mit `alarm --telegram` eine echte Telegram-Nachricht bei Crash-Schleife (Wegwerf-Kopie) |
 
 ## Typischer Ablauf (Oberfläche live prüfen)
 

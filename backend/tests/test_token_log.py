@@ -149,3 +149,42 @@ def test_weekly_report_custom_days_window():
     ])
     assert token_log.weekly_report(days=7)["total_requests"] == 1
     assert token_log.weekly_report(days=1)["total_requests"] == 0
+
+
+# ----------------------------------------------------------------------
+# B-d (2026-09-26) — Kosten auch für Cloud-Provider, aus budget.prices
+# ----------------------------------------------------------------------
+def test_price_lookup_prefers_the_model_then_the_provider_and_never_guesses():
+    prices = {"gemini": {"input_per_m": 0.3, "output_per_m": 2.5}, "openai/gpt-4o": {"input_per_m": 2.5, "output_per_m": 10}}
+    assert token_log.price_for(prices, "openai", "gpt-4o") == (2.5, 10.0)
+    assert token_log.price_for(prices, "gemini", "gemini-3.8-flash") == (0.3, 2.5)
+    assert token_log.price_for(prices, "openai", "gpt-6-luna") is None          # kein Preis -> keine Kosten
+    assert token_log.price_for({}, "groq", "x") is None and token_log.price_for(None, "groq", "x") is None
+    assert token_log.price_for({"groq": {"input_per_m": "teuer"}}, "groq", "x") is None
+    assert token_log.cost_with_price((0.3, 2.5), 1_000_000, 200_000) == pytest.approx(0.8)
+    assert token_log.cost_with_price(None, 1_000_000, 1_000_000) == 0.0
+
+
+def test_log_usage_takes_the_cost_from_the_caller():
+    entry = token_log.log_usage(model="gemini-3.8-flash", input_tokens=10, output_tokens=5, source="cloud-gemini",
+                                cost_usd=0.0123456789)
+    assert entry["cost_usd"] == 0.012346
+    assert token_log.log_usage(model="m", input_tokens=10, output_tokens=5, source="cloud-groq")["cost_usd"] == 0.0
+
+
+def test_weekly_report_shows_tokens_and_costs_per_provider(monkeypatch):
+    monkeypatch.setattr(token_log, "load_settings", lambda: {"budget": {"usd_to_eur_rate": 1.0,
+                                                                       "prices": {"gemini": {"input_per_m": 1}}}})
+    _write_entries([
+        {"timestamp": _ts(1), "source": "ollama-qwen2.5:14b", "input_tokens": 0, "output_tokens": 0},
+        {"timestamp": _ts(1), "source": "claude", "input_tokens": 1000, "output_tokens": 200, "cost_usd": 0.006},
+        {"timestamp": _ts(1), "source": "cloud-gemini", "input_tokens": 3000, "output_tokens": 400, "cost_usd": 0.5},
+        {"timestamp": _ts(2), "source": "cloud-gemini", "input_tokens": 100, "output_tokens": 0, "cost_usd": 0.25},
+        {"timestamp": _ts(1), "source": "cloud-groq", "input_tokens": 50, "output_tokens": 50, "cost_usd": 0.0},
+    ])
+    report = token_log.weekly_report()
+    assert report["api_requests"] == 4                                     # Claude + Cloud, nicht nur Claude
+    assert report["providers"]["gemini"] == {"requests": 2, "input_tokens": 3100, "output_tokens": 400, "cost_usd": 0.75}
+    assert report["cost_usd"] == pytest.approx(0.756) and report["cost_eur"] == pytest.approx(0.76)
+    assert report["message"].endswith(
+        "Kosten: Claude ~€0.01 (1200 Tokens), Gemini ~€0.75 (3500 Tokens), Groq 100 Tokens (ohne Preis).")

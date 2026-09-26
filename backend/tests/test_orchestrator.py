@@ -404,6 +404,7 @@ def test_handle_stage_url_returns_show_action():
         "action": "show", "kind": "url", "src": "https://wikipedia.org", "title": "Wikipedia",
     }
     assert "Bildschirm" in reply["chat"]
+    assert router.ask.call_args.kwargs["task_type"] == "default"   # A4: Befehls-Erkennung nicht übers Code-Modell
 
 
 def test_handle_stage_clear_action():
@@ -584,6 +585,15 @@ def test_close_app_is_reported_with_the_real_outcome():
         control.close_app.assert_called_once_with("Chrome")
 
 
+def test_command_parsing_uses_the_general_model_not_the_code_model():
+    """A4 (2026-09-26): qwen2.5-coder erkannte „Schließe Speichertest“ 2/25 nicht, qwen2.5:14b 25/25."""
+    orch, control = make_windows_orchestrator('{"action": "close_app", "args": {"name": "Chrome"}}')
+    control.close_app.return_value = "closed"
+    orch.handle_windows("Schließe Chrome")
+    assert orch.router.ask.call_args.kwargs["task_type"] == "default"
+    assert orch.router.ask.call_args.kwargs["response_format"] is not None
+
+
 def test_close_app_without_a_control_service_admits_it_cannot():
     orch, _ = make_windows_orchestrator('{"action": "close_app", "args": {"name": "Chrome"}}', control=None)
     assert orch.handle_windows("Schließe Chrome") == "Ich kann Apps aktuell nicht schließen — das musst du manuell tun."
@@ -649,3 +659,14 @@ def test_handle_image_gen_names_install_full_when_packages_are_missing():
     assert "install.bat /full" in reply["chat"] and reply["image"] is None
     image_gen.last_error = None
     assert orch.handle_image_gen("Mal mir eine Katze.")["chat"] == "Das Bild konnte ich gerade nicht erzeugen."
+
+
+def test_umlaut_spellings_count_the_same_for_keywords(monkeypatch):
+    """C2 (2026-09-26, echt gemessen): der Codegen schrieb „würfel“ als „wuerfel“ in die Tabelle."""
+    from backend.agents import orchestrator as orch_module
+
+    monkeypatch.setitem(orch_module.INTENT_KEYWORDS, "wuerfeln", ["wuerfel"])
+    assert classify_intent("Wirf einen Würfel") == "wuerfeln"
+    monkeypatch.setitem(orch_module.INTENT_KEYWORDS, "wuerfeln", ["würfel"])
+    assert classify_intent("wirf einen wuerfel") == "wuerfeln"
+    assert classify_intent("Schliesse Chrome") == "windows" and classify_intent("Schließe Chrome") == "windows"
