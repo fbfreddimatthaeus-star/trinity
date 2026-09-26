@@ -248,9 +248,16 @@ def classify_task_type(text: str) -> str:
         return "complex"
     return "default"
 
+_UMLAUT_FOLD = str.maketrans({"ä": "ae", "ö": "oe", "ü": "ue", "ß": "ss"})
+
+
 def _keyword_hit(keyword: str, lowered: str) -> bool:
     pattern = _WORD_START_PATTERNS.get(keyword)
-    return bool(pattern.search(lowered)) if pattern is not None else keyword in lowered
+    if pattern is not None:
+        return bool(pattern.search(lowered))
+    # C2 (2026-09-26, echt gemessen): der Codegen schrieb vorgegebene Stichwörter um („würfel“ ->
+    # „wuerfel“), und Nutzer tippen selbst oft „ue“ statt „ü“ — beide Schreibweisen gelten gleich.
+    return keyword in lowered or keyword.translate(_UMLAUT_FOLD) in lowered.translate(_UMLAUT_FOLD)
 
 
 def classify_intent(text: str) -> str:

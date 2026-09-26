@@ -360,9 +360,52 @@ def test_advance_to_proof_runs_in_background_and_completes():
     orch, telegram, *_ = make_orchestrator()
 
     orch.advance_to_proof("sd-test-1")
-    for _ in range(50):
-        if self_optimize.get_suggestion_by_id("sd-test-1")["status"] != "proposed":
+    # Auf einen ENDzustand warten — unter Last (volle Suite) stand hier sonst schon
+    # „codegen_running“ statt „proposed“, und der Test prüfte einen Zwischenstand.
+    for _ in range(200):
+        if self_optimize.get_suggestion_by_id("sd-test-1")["status"] not in ("proposed", "codegen_running", "testing"):
             break
         time.sleep(0.05)
 
     assert self_optimize.get_suggestion_by_id("sd-test-1")["status"] == "awaiting_approval"
+
+
+def test_an_unusable_model_answer_gets_one_repair_attempt_with_the_error():
+    """C2 (2026-09-26, echt gefunden): der Retry griff nur bei gescheitertem `git apply` — das passiert
+    mit dem mechanischen Diff nie; eine unbrauchbare Modell-Antwort bekam keinen zweiten Versuch."""
+    make_suggestion()
+    code_gen = MagicMock()
+    code_gen.generate_patch.side_effect = [
+        {"ok": False, "patch_text": None, "error": "Das ist das Format-Beispiel", "retryable": True},
+        {"ok": True, "patch_text": "good-diff", "error": None, "retryable": False},
+    ]
+    orch, telegram, _, self_test, git_ws, _, _ = make_orchestrator(code_gen_service=code_gen)
+    orch._run_pipeline("sd-test-1")
+    assert code_gen.generate_patch.call_args_list[1].kwargs["prior_error"] == "Das ist das Format-Beispiel"
+    assert self_optimize.get_suggestion_by_id("sd-test-1")["status"] == "awaiting_approval"
+
+
+def test_a_timeout_is_not_repeated():
+    make_suggestion()
+    code_gen = MagicMock()
+    code_gen.generate_patch.return_value = {"ok": False, "patch_text": None, "error": "Zeitlimit", "retryable": False}
+    orch, _, _, _, _, _, _ = make_orchestrator(code_gen_service=code_gen)
+    orch._run_pipeline("sd-test-1")
+    assert code_gen.generate_patch.call_count == 1
+    assert self_optimize.get_suggestion_by_id("sd-test-1")["status"] == "codegen_failed"
+
+
+def test_a_failed_codegen_keeps_both_reasons_for_diagnosis():
+    """C2 (2026-09-26): vorher stand nur „kein anwendbarer Patch nach 2 Versuchen“ im Vorschlag."""
+    make_suggestion()
+    code_gen = MagicMock()
+    code_gen.generate_patch.side_effect = [
+        {"ok": False, "patch_text": None, "error": "Den Import backend.services.water_level gibt es nicht", "retryable": True},
+        {"ok": False, "patch_text": None, "error": "Der Code enthält Platzhalter", "retryable": True},
+    ]
+    orch, _, _, _, _, _, _ = make_orchestrator(code_gen_service=code_gen)
+    orch._run_pipeline("sd-test-1")
+    entry = self_optimize.get_suggestion_by_id("sd-test-1")
+    assert entry["status"] == "codegen_failed"
+    assert "1. Den Import backend.services.water_level gibt es nicht" in entry["error"]
+    assert "2. Der Code enthält Platzhalter" in entry["error"]

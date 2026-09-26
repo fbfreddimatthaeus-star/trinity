@@ -371,7 +371,7 @@ class TrinityCore:
         # Kein automatischer 03:30-Job mehr (Nutzer-Anweisung 2026-09-08) —
         # Selbstentwicklung läuft ausschließlich auf Befehl.
         self.code_gen = CodeGenService(self.router)
-        self.self_test = SelfTestService()
+        self.self_test = SelfTestService(settings)
         self.git_workspace = GitWorkspaceService()
         self.self_dev = SelfDevOrchestrator(
             settings, self.router, self.telegram, self.code_gen, self.self_test,

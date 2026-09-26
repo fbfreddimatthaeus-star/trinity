@@ -49,6 +49,7 @@ from __future__ import annotations
 
 import ast
 import difflib
+import importlib.util
 import logging
 import re
 import textwrap
@@ -66,19 +67,37 @@ _CODE_FENCE_RE = re.compile(r"```(?:python)?\s*\n(.*?)```", re.DOTALL)
 _FENCE_LINE_RE = re.compile(r"^\s*```\w*\s*$")
 _BLOCK_HEADER_RE = re.compile(r"^(FUNKTION|METHODE|EINTRAG|IMPORT):[ \t]*(\S.*?)[ \t]*$", re.MULTILINE)
 _IDENTIFIER_RE = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
+# Die Format-Beispiele aus SYSTEM_PROMPT — real gemessen (C2): qwen2.5-coder schrieb für eine
+# ganz andere Aufgabe wortwörtlich „EINTRAG: TABELLE / "neuer_schluessel": ["wert"]“ ab.
+# Markierungen für erfundene Werte — real gemessen (C2): ein Pegel-Handler lieferte
+# `pegelstand = "2.45 m über NN"  # Platzhalter-Wert`, jedes Mal eine falsche Auskunft, die kein
+# Test bemerkt. Gezählt wird nur, was der Patch NEU hinzufügt (bestehende TODOs stören nicht).
+_PLACEHOLDER_MARKERS = ("platzhalter", "placeholder", "simuliert", "simulate", "dummy", "todo", "zu ersetzen",
+                        "beispielwert", "fake", "mock")
+_PROMPT_EXAMPLE_CODE = {'"neuer_schluessel": ["wert"]', "def berechne(x): return x * 2",
+                        'def handle_beispiel(self, text): return "Beispiel."'}
 
 SYSTEM_PROMPT = (
     "Du bist Trinitys Coding-Agent für Selbst-Verbesserungen. Du bekommst eine Python-Datei (bei großen "
     "Dateien eine Übersicht mit den vollständigen relevanten Stellen) und eine gewünschte Änderung.\n\n"
-    "Antworte AUSSCHLIESSLICH mit einem oder mehreren dieser Bausteine, sonst nichts:\n\n"
-    "FUNKTION: <name>\n<vollständiger Quelltext der Funktion>\n"
-    "  -> ersetzt die Funktion/Methode mit diesem Namen, oder hängt eine neue Funktion ans Dateiende an\n\n"
-    "METHODE: <Klasse>.<name>\n<vollständiger Quelltext der Methode>\n"
-    "  -> ersetzt diese Methode, oder fügt sie neu am Ende der Klasse ein\n\n"
-    "EINTRAG: <NAME_DES_DICTS>\n<\"schlüssel\": wert>\n"
-    "  -> fügt einem Dict auf Modulebene (z.B. einer Tabelle wie INTENT_KEYWORDS) einen NEUEN Eintrag hinzu\n\n"
-    "IMPORT: <genau eine import-Zeile, z.B. import random>\n"
-    "  -> ergänzt einen fehlenden Import oben in der Datei\n\n"
+    # C2 (2026-09-26, echt gemessen): Platzhalter in spitzen Klammern ("<\"schlüssel\": wert>")
+    # übernahm qwen2.5-coder wörtlich ("<xai\": \"xAI\">") — deshalb konkrete Beispiele, und die
+    # Erklärung steht VOR jedem Beispiel, damit sie nie als Code-Zeile mitkopiert wird.
+    "Antworte AUSSCHLIESSLICH mit einem oder mehreren dieser Bausteine, sonst nichts. So sehen sie aus:\n\n"
+    "Eine Funktion ersetzen (auch eine Methode, gefunden über den Namen) oder neu ans Dateiende anhängen:\n"
+    "FUNKTION: berechne\n"
+    "def berechne(x):\n"
+    "    return x * 2\n\n"
+    "Eine Methode einer Klasse ersetzen oder neu am Ende der Klasse einfügen:\n"
+    "METHODE: Orchestrator.handle_beispiel\n"
+    "def handle_beispiel(self, text):\n"
+    "    return \"Beispiel.\"\n\n"
+    "Einem Dict auf Modulebene (z.B. einer Tabelle wie INTENT_KEYWORDS) einen NEUEN Eintrag hinzufügen — "
+    "nur Schlüssel und Wert, ohne geschweifte Klammern:\n"
+    "EINTRAG: TABELLE\n"
+    "\"neuer_schluessel\": [\"wert\"]\n\n"
+    "Einen fehlenden Import ergänzen (genau eine Zeile):\n"
+    "IMPORT: import random\n\n"
     "Regeln: Funktionen und Methoden immer vollständig (Signatur + ganzer Body), nie nur Ausschnitte. "
     "Die Einrückung richtet das System selbst. Kein Fließtext, keine Erklärung, keine Markdown-Code-Fences. "
     "So wenige Bausteine wie möglich, die Änderung so klein wie möglich und passend zum bestehenden "
@@ -103,8 +122,10 @@ class CodeGenService:
         wird (nicht der Live-Baum, der sich zwischenzeitlich ändern
         könnte). Default PROJECT_ROOT nur für Standalone-Aufrufe/Tests.
 
-        Gibt {'ok': bool, 'patch_text': str|None, 'error': str|None}
-        zurück — 'patch_text' ist bei Erfolg ein mechanisch (nicht vom
+        Gibt {'ok': bool, 'patch_text': str|None, 'error': str|None,
+        'retryable': bool} zurück — retryable = die ANTWORT des Modells war
+        unbrauchbar (Format, Struktur, Syntax), ein zweiter Versuch mit der
+        Fehlermeldung kann helfen; nicht bei Zeitlimit/fehlender Datei. Die Rückgabe ist — 'patch_text' ist bei Erfolg ein mechanisch (nicht vom
         Modell) erzeugter, garantiert wohlgeformter Unified-Diff, siehe
         Moduldoc. Wirft NIE (Regel 4/5) — jeder Fehler kommt als
         {'ok': False, 'error': ...} zurück, führt nie zu einem
@@ -146,25 +167,29 @@ class CodeGenService:
             return {"ok": False, "patch_text": None, "error": str(exc)}
 
         raw = (result.get("text") or "").strip()
+        if not raw or result.get("source") == "fallback":   # kein Modell hat geantwortet (Router-Ersatzsatz)
+            return {"ok": False, "patch_text": None, "error": "keine Antwort vom Modell (Zeitlimit?)", "retryable": False}
         blocks = self._parse_blocks(raw)
         if not blocks:
             return {
-                "ok": False, "patch_text": None,
+                "ok": False, "patch_text": None, "retryable": True,
                 "error": "Antwort hat nicht das erwartete Baustein-Format (FUNKTION:/METHODE:/EINTRAG:/IMPORT:)",
             }
 
         try:
-            new_content = self._apply_blocks(current_content, blocks)
+            hints = set(_IDENTIFIER_RE.findall(f"{suggestion.get('description', '')} {suggestion.get('rationale', '')}"))
+            new_content = self._apply_blocks(current_content, blocks, hints, base)
         except SyntaxError as exc:
-            return {"ok": False, "patch_text": None, "error": f"Ergebnis ist kein gültiges Python: {exc}"}
+            return {"ok": False, "patch_text": None, "error": f"Ergebnis ist kein gültiges Python: {exc}", "retryable": True}
         except ValueError as exc:
-            return {"ok": False, "patch_text": None, "error": str(exc)}
+            return {"ok": False, "patch_text": None, "error": str(exc), "retryable": True}
 
         if new_content == current_content:
-            return {"ok": False, "patch_text": None, "error": "Ergebnis ist identisch zur bestehenden Datei"}
+            return {"ok": False, "patch_text": None, "error": "Ergebnis ist identisch zur bestehenden Datei",
+                    "retryable": True}
 
         patch_text = self._make_diff(target_file, current_content, new_content)
-        return {"ok": True, "patch_text": patch_text, "error": None}
+        return {"ok": True, "patch_text": patch_text, "error": None, "retryable": False}
 
     # ------------------------------------------------------------------
     # Antwort lesen
@@ -211,22 +236,119 @@ class CodeGenService:
     # Bausteine einsetzen (ast-Zeilenbereiche, mechanisch)
     # ------------------------------------------------------------------
     @classmethod
-    def _apply_blocks(cls, source: str, blocks: list[tuple[str, str, str]]) -> str:
+    def _apply_blocks(
+        cls, source: str, blocks: list[tuple[str, str, str]], hints: set[str] | None = None, base: Path | None = None,
+    ) -> str:
         """Setzt alle Bausteine nacheinander ein (jeweils auf dem neuen Stand, die
         Zeilen verschieben sich). SyntaxError bei ungültigem Python, ValueError,
-        wenn ein Baustein nicht passt (Klasse/Dict fehlt, Name weicht ab, ...)."""
+        wenn ein Baustein nicht passt (Klasse/Dict fehlt, Name weicht ab, ...).
+        `hints`: Namen aus dem Vorschlag — nennt das Modell eine Klasse/ein Dict, das es
+        nicht gibt (real: den Beispielnamen aus dem Prompt), gilt der dort genannte."""
+        hints = hints or set()
+        original = source
         for kind, name, code in blocks:
+            if " ".join(code.split()) in _PROMPT_EXAMPLE_CODE:
+                raise ValueError("Das ist das Format-Beispiel aus der Anleitung, nicht die gewünschte Änderung — "
+                                 "liefere die Bausteine für genau diese Aufgabe.")
             if kind == "FUNKTION":
-                cls._definition(code, name)
-                source = cls._replace_function(source, name, code)
+                node = cls._definition(code, name)
+                first_arg = node.args.args[0].arg if node.args.args else ""
+                if first_arg in ("self", "cls") and not cls._has_function(source, name):
+                    # real gemessen (C2): eine NEUE Handler-Methode kam als FUNKTION statt METHODE und
+                    # landete mit `self` lose am Dateiende — sie gehört in die (genannte) Klasse
+                    source = cls._put_method(source, f"?.{name}", code, hints)
+                else:
+                    source = cls._replace_function(source, name, code)
             elif kind == "METHODE":
-                source = cls._put_method(source, name, code)
+                source = cls._put_method(source, name, code, hints)
             elif kind == "EINTRAG":
-                source = cls._add_dict_entry(source, name, code)
+                source = cls._add_dict_entry(source, name, code, hints)
             else:
                 source = cls._add_import(source, name)
         compile(source, "<selfdev-patch-check>", "exec")  # wirft SyntaxError bei ungültigem Ergebnis
+        cls._check_imports(blocks, base)
+        cls._check_no_placeholders(original, source)
         return source
+
+    @staticmethod
+    def _check_no_placeholders(old: str, new: str) -> None:
+        old_lower, new_lower = old.lower(), new.lower()
+        added = [m for m in _PLACEHOLDER_MARKERS if new_lower.count(m) > old_lower.count(m)]
+        if added:
+            raise ValueError(
+                f"Der Code enthält Platzhalter oder erfundene Werte („{added[0]}“). Nichts erfinden: nutze nur "
+                "vorhandene Dienste und Daten; sind die nötigen Daten nicht verfügbar, soll der Code das ehrlich "
+                "sagen statt einen Wert vorzutäuschen."
+            )
+
+    @classmethod
+    def _check_imports(cls, blocks: list[tuple[str, str, str]], base: Path | None) -> None:
+        """Jeder Import in einem Baustein muss auflösbar sein (ValueError sonst). Real gemessen (C2,
+        2026-09-26): ein neuer Intent-Handler importierte `backend.services.water_level` — ein Modul,
+        das das Modell erfunden hatte. Die Tests fanden das nicht (keiner ruft den neuen Handler auf),
+        die Genehmigungsanfrage hätte Code angeboten, der beim ersten Aufruf scheitert.
+        backend.* wird gegen `base` (den Worktree) geprüft, alles andere gegen das venv."""
+        for kind, name, code in blocks:
+            try:
+                tree = ast.parse(name if kind == "IMPORT" else cls._normalized(code))
+            except SyntaxError:
+                continue
+            for node in ast.walk(tree):
+                if isinstance(node, ast.Import):
+                    for alias in node.names:
+                        cls._require_module(alias.name, base)
+                elif isinstance(node, ast.ImportFrom) and node.level == 0 and node.module:
+                    cls._require_module(node.module, base)
+                    if node.module.split(".")[0] == "backend" and base is not None:
+                        for alias in node.names:
+                            cls._require_member(node.module, alias.name, base)
+
+    @staticmethod
+    def _module_path(module: str, base: Path) -> Path:
+        return base.joinpath(*module.split("."))
+
+    @classmethod
+    def _require_module(cls, module: str, base: Path | None) -> None:
+        missing = f"Den Import {module} gibt es nicht — nur vorhandene Module verwenden oder den Code selbst schreiben."
+        if module.split(".")[0] == "backend":
+            if base is None:
+                return
+            path = cls._module_path(module, base)
+            if not (path.with_suffix(".py").is_file() or (path / "__init__.py").is_file()):
+                raise ValueError(missing)
+            return
+        try:
+            found = importlib.util.find_spec(module.split(".")[0]) is not None
+        except (ImportError, ValueError):
+            found = False
+        if not found:
+            raise ValueError(missing)
+
+    @classmethod
+    def _require_member(cls, module: str, member: str, base: Path) -> None:
+        """`from backend.x import y`: y ist ein Untermodul oder auf oberster Ebene von x definiert."""
+        path = cls._module_path(module, base)
+        if member == "*" or (path / f"{member}.py").is_file() or (path / member / "__init__.py").is_file():
+            return
+        source_file = path.with_suffix(".py") if path.with_suffix(".py").is_file() else path / "__init__.py"
+        try:
+            tree = ast.parse(source_file.read_text(encoding="utf-8"))
+        except (OSError, SyntaxError):
+            return
+        names: set[str] = set()
+        for node in tree.body:
+            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+                names.add(node.name)
+            elif isinstance(node, (ast.Assign, ast.AnnAssign)):
+                targets = node.targets if isinstance(node, ast.Assign) else [node.target]
+                names.update(t.id for t in targets if isinstance(t, ast.Name))
+            elif isinstance(node, (ast.Import, ast.ImportFrom)):
+                names.update((a.asname or a.name).split(".")[0] for a in node.names)
+        if member not in names:
+            if source_file.name == "__init__.py":   # Paket: gemeint war ein Untermodul
+                raise ValueError(f"Den Import {module}.{member} gibt es nicht — nur vorhandene Module verwenden "
+                                 "oder den Code selbst schreiben.")
+            raise ValueError(f"{module} hat kein {member} — nur Vorhandenes importieren oder den Code selbst schreiben.")
 
     @staticmethod
     def _normalized(code: str) -> str:
@@ -297,16 +419,20 @@ class CodeGenService:
         return new_content
 
     @classmethod
-    def _put_method(cls, source: str, qualified: str, code: str) -> str:
+    def _put_method(cls, source: str, qualified: str, code: str, hints: set[str] | None = None) -> str:
         """METHODE Klasse.name: ersetzt die Methode oder fügt sie am Ende der Klasse ein."""
         class_name, _, method_name = qualified.partition(".")
         if not class_name or not method_name or "." in method_name:
             raise ValueError(f"METHODE braucht die Form Klasse.name, nicht „{qualified}“.")
         cls._definition(code, method_name)
         tree = ast.parse(source)
-        klass = next((n for n in ast.walk(tree) if isinstance(n, ast.ClassDef) and n.name == class_name), None)
+        classes = [n for n in ast.walk(tree) if isinstance(n, ast.ClassDef)]
+        klass = next((n for n in classes if n.name == class_name), None)
         if klass is None:
-            raise ValueError(f"Die Klasse {class_name} gibt es in dieser Datei nicht.")
+            klass = cls._only_one([n for n in classes if n.name in (hints or set())]) or cls._only_one(classes)
+            if klass is None:
+                raise ValueError(f"Die Klasse {class_name} gibt es in dieser Datei nicht.")
+            logger.info("METHODE %s: Klasse %s gibt es nicht — nehme %s", qualified, class_name, klass.name)
         lines = source.split("\n")
         indent = " " * klass.body[0].col_offset
         existing = next((n for n in klass.body if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))
@@ -321,27 +447,64 @@ class CodeGenService:
         return "\n".join(lines)
 
     @staticmethod
+    def _has_function(source: str, name: str) -> bool:
+        return any(isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef)) and n.name == name
+                   for n in ast.walk(ast.parse(source)))
+
+    @staticmethod
+    def _only_one(items: list):
+        return items[0] if len(items) == 1 else None
+
+    @staticmethod
     def _char_col(line: str, byte_offset: int) -> int:
         """ast zählt Spalten in UTF-8-Bytes — Umlaute davor würden sonst verschieben."""
         return len(line.encode("utf-8")[:byte_offset].decode("utf-8", errors="ignore"))
 
+    @staticmethod
+    def _entry_text(dict_name: str, code: str) -> str:
+        """Die Einträge als `"schlüssel": wert`-Zeilen. Real geliefert und eindeutig gemeint
+        (C2, 2026-09-26): ein ganzes Dict `{"xai": "xAI"}`, Backticks `"xai": "xAI"` und
+        die Zuweisung `NAME["xai"] = "xAI"` — die werden umgeformt statt abgelehnt."""
+        entry = textwrap.dedent(code).strip().strip("`").strip().rstrip(",").strip()
+        assignment = re.fullmatch(rf"{re.escape(dict_name)}\s*\[(.+?)\]\s*=\s*(.+)", entry, re.DOTALL)
+        if assignment:
+            entry = f"{assignment.group(1).strip()}: {assignment.group(2).strip()}"
+        if entry.startswith("{") and entry.endswith("}"):
+            try:
+                if isinstance(ast.parse(entry, mode="eval").body, ast.Dict):
+                    entry = entry[1:-1].strip().rstrip(",").strip()
+            except SyntaxError:
+                pass
+        return entry
+
     @classmethod
-    def _add_dict_entry(cls, source: str, dict_name: str, code: str) -> str:
+    def _add_dict_entry(cls, source: str, dict_name: str, code: str, hints: set[str] | None = None) -> str:
         """EINTRAG NAME: neue Schlüssel in einem mehrzeiligen Dict auf Modulebene.
         Nur ergänzen — ein vorhandener Schlüssel ist ein Fehler (ändern hieße ersetzen)."""
-        entry = textwrap.dedent(code).strip().rstrip(",")
-        parsed = ast.parse("{\n" + entry + "\n}", mode="eval").body
-        if not isinstance(parsed, ast.Dict) or not parsed.keys or any(k is None for k in parsed.keys):
-            raise ValueError(f"EINTRAG für {dict_name} muss die Form \"schlüssel\": wert haben.")
         tree = ast.parse(source)
-        node = None
+        dicts: dict[str, ast.Dict] = {}
         for stmt in tree.body:
             targets = stmt.targets if isinstance(stmt, ast.Assign) else [stmt.target] if isinstance(stmt, ast.AnnAssign) else []
-            if any(isinstance(t, ast.Name) and t.id == dict_name for t in targets) and isinstance(stmt.value, ast.Dict):
-                node = stmt.value
-                break
-        if node is None:
-            raise ValueError(f"Ein Dict {dict_name} auf Modulebene gibt es in dieser Datei nicht.")
+            for target in targets:
+                if isinstance(target, ast.Name) and isinstance(stmt.value, ast.Dict):
+                    dicts.setdefault(target.id, stmt.value)
+        if dict_name not in dicts:
+            named = cls._only_one([name for name in dicts if name in (hints or set())])
+            if named is None:
+                raise ValueError(f"Ein Dict {dict_name} auf Modulebene gibt es in dieser Datei nicht.")
+            logger.info("EINTRAG: Dict %s gibt es nicht — nehme das im Vorschlag genannte %s", dict_name, named)
+            dict_name = named
+        node = dicts[dict_name]
+        entry = cls._entry_text(dict_name, code)
+        try:
+            parsed = ast.parse("{\n" + entry + "\n}", mode="eval").body
+        except SyntaxError:
+            # mehrere Einträge untereinander ohne Komma — die wahrscheinlichste Ursache eines echten
+            # Fehlschlags im Benchmark („invalid syntax. Perhaps you forgot a comma?“, Zeile 2)
+            entry = re.sub(r"([\]\})\"'\w])[ \t]*\n(\s*[\"'])", "\\1,\n\\2", entry)
+            parsed = ast.parse("{\n" + entry + "\n}", mode="eval").body
+        if not isinstance(parsed, ast.Dict) or not parsed.keys or any(k is None for k in parsed.keys):
+            raise ValueError(f"EINTRAG für {dict_name} muss die Form \"schlüssel\": wert haben.")
         existing = {k.value for k in node.keys if isinstance(k, ast.Constant)}
         first_key = next((k for k in node.keys if k is not None), None)
         duplicate = [k.value for k in parsed.keys if isinstance(k, ast.Constant) and k.value in existing]

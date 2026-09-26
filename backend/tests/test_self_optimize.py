@@ -340,7 +340,7 @@ def test_jev_decides_when_the_words_only_partly_overlap():
 def _new_intent_router(worth_it=True):
     router = MagicMock()
     router.ask.return_value = {"text": (
-        '{"worth_it": %s, "intent_name": "Rhein-Pegel", "keywords": ["pegel rhein", "rhein-pegel", "wasserstand rhein"], '
+        '{"worth_it": %s, "intent_name": "Rhein-Pegel", "keywords": ["pegel", "rhein-pegel", " Köln"], '
         '"behavior": "schlägt den aktuellen Pegel in Köln bei pegelonline nach und sagt ihn an."}' % str(worth_it).lower())}
     return router
 
@@ -352,7 +352,7 @@ def test_a_new_intent_suggestion_enters_the_normal_approval_pipeline():
     entry = self_optimize.generate_new_intent_suggestion(router)
     assert entry["category"] == "new_intent" and entry["status"] == "proposed" and entry["id"].startswith("sd-")
     assert entry["target_files"] == ["backend/agents/orchestrator.py"] and entry["intent_name"] == "rhein_pegel"
-    assert entry["keywords"] == ["pegel rhein", "rhein-pegel", "wasserstand rhein"]
+    assert entry["keywords"] == ["pegel", "rhein-pegel"]                  # „ Köln“ allein fliegt raus
     assert "INTENT_KEYWORDS" in entry["description"] and "5-mal in 14 Tagen" in entry["rationale"]
     assert entry["examples"] == PEGEL
     assert router.ask.call_args.kwargs["response_format"]["required"] == ["worth_it", "intent_name", "keywords", "behavior"]
@@ -368,3 +368,34 @@ def test_no_new_intent_when_the_model_says_chat_is_enough_or_the_requests_are_ol
     later = datetime.now(timezone.utc) + timedelta(days=15)
     assert self_optimize.generate_new_intent_suggestion(_new_intent_router(), now=later) is None
     assert self_optimize.generate_new_intent_suggestion(None) is None
+
+
+def test_keywords_that_miss_the_real_requests_get_one_correction_then_no_suggestion():
+    """Real gemessen (C2): „rhein pegel“/„köln wasserstand“ trafen keine der fünf Pegel-Fragen."""
+    for text in PEGEL:
+        self_optimize.log_interaction(text, "…", intent="chat")
+    miss = '{"worth_it": true, "intent_name": "pegel", "keywords": ["rhein pegel", "köln wasserstand"], "behavior": "b"}'
+    hit = '{"worth_it": true, "intent_name": "pegel", "keywords": ["pegel"], "behavior": "b"}'
+    router = MagicMock()
+    router.ask.side_effect = [{"text": miss}, {"text": hit}]
+    entry = self_optimize.generate_new_intent_suggestion(router)
+    assert entry["keywords"] == ["pegel"]
+    assert "treffen nur 0 von 5" in router.ask.call_args_list[1].args[1][0]["content"]
+
+    self_optimize.OPTIMIZE_QUEUE_PATH.unlink()
+    router = MagicMock()
+    router.ask.return_value = {"text": miss}
+    assert self_optimize.generate_new_intent_suggestion(router) is None and router.ask.call_count == 2
+
+
+def test_a_keyword_that_also_matches_other_requests_is_too_broad():
+    """Real gemessen (C2): „rhein“ allein — hätte auch „Ich wandere morgen am Rhein“ gekapert."""
+    for text in PEGEL:
+        self_optimize.log_interaction(text, "…", intent="chat")
+    self_optimize.log_interaction("Ich wandere morgen am Rhein, wie wird das Wetter?", "…", intent="chat")
+    self_optimize.log_interaction("Wie ist der Rheinpegel in Köln heute?", "…", intent="chat")   # Schwester-Frage
+    router = MagicMock()
+    router.ask.return_value = {"text": '{"worth_it": true, "intent_name": "pegel", "keywords": ["rhein", "pegel"], '
+                                       '"behavior": "b"}'}
+    entry = self_optimize.generate_new_intent_suggestion(router)
+    assert entry["keywords"] == ["pegel"]

@@ -94,10 +94,12 @@ class CoderOnly:
 
         self.local = LocalLLMService({"local_llm": {"base_url": "http://127.0.0.1:11434"}})
         self.timeout = timeout
+        self.last_text = ""
 
     def ask(self, system_prompt, messages, task_type="code", **_kwargs):
         try:
             text = self.local.ask(MODEL, system_prompt, messages, task_type="code", timeout=self.timeout)
+            self.last_text = text
             return {"text": text, "source": f"ollama-{MODEL}"}
         except Exception as exc:  # noqa: BLE001
             return {"text": "", "source": "fallback", "error": str(exc)}
@@ -121,11 +123,25 @@ def fresh_copy(work: Path) -> Path:
     return base
 
 
-def run_task(module, router, name: str, task: dict, work: Path) -> dict:
+def run_task(module, router, name: str, task: dict, work: Path, retry: bool = False) -> dict:
+    outcome = _run_task(module, router, name, task, work, retry)
+    if not outcome["ok"]:
+        outcome["raw"] = router.last_text   # die Rohantwort des Modells — sonst lässt sich ein Fehlschlag nicht klären
+    return outcome
+
+
+def _run_task(module, router, name: str, task: dict, work: Path, retry: bool = False) -> dict:
+    router.last_text = ""
     base = fresh_copy(work)
     started = time.monotonic()
     suggestion = {"description": task["description"], "rationale": "Benchmark-Aufgabe", "target_files": [task["file"]]}
-    result = module.CodeGenService(router).generate_patch(suggestion, base_dir=base)
+    service = module.CodeGenService(router)
+    result = service.generate_patch(suggestion, base_dir=base)
+    note = ""
+    if retry and not result.get("ok") and result.get("retryable"):
+        # wie self_dev_orchestrator: ein Reparatur-Versuch mit der Fehlermeldung
+        note = f"2. Versuch nach: {str(result.get('error'))[:120]}"
+        result = service.generate_patch(suggestion, prior_error=result["error"], base_dir=base)
     seconds = round(time.monotonic() - started)
     if not result.get("ok"):
         return {"task": name, "ok": False, "stage": "codegen", "detail": str(result.get("error"))[:200], "seconds": seconds}
@@ -141,7 +157,7 @@ def run_task(module, router, name: str, task: dict, work: Path) -> dict:
     if check.returncode != 0:
         tail = (check.stderr or check.stdout).strip().splitlines()[-1:] or [""]
         return {"task": name, "ok": False, "stage": "check", "detail": tail[0][:200], "seconds": seconds}
-    return {"task": name, "ok": True, "stage": "ok", "detail": "", "seconds": seconds}
+    return {"task": name, "ok": True, "stage": "ok", "detail": note, "seconds": seconds}
 
 
 def main() -> int:
@@ -151,6 +167,7 @@ def main() -> int:
     parser.add_argument("--tasks", default=",".join(TASKS))
     parser.add_argument("--timeout", type=float, default=240)
     parser.add_argument("--out", type=Path)
+    parser.add_argument("--retry", action="store_true", help="wie die Pipeline: ein Reparatur-Versuch")
     args = parser.parse_args()
     sys.stdout.reconfigure(errors="replace")
     work = Path(tempfile.mkdtemp(prefix="trinity-codegen-"))
@@ -165,11 +182,13 @@ def main() -> int:
     try:
         for run in range(1, args.runs + 1):
             for name in [t.strip() for t in args.tasks.split(",") if t.strip()]:
-                outcome = run_task(module, router, name, TASKS[name], work)
+                outcome = run_task(module, router, name, TASKS[name], work, args.retry)
                 outcome["run"] = run
                 results.append(outcome)
                 print(f"{'OK  ' if outcome['ok'] else 'FAIL'} {name:16s} Lauf {run} ({outcome['seconds']:>3} s) "
                       f"{outcome['stage']}: {outcome['detail']}", flush=True)
+                if outcome.get("raw"):
+                    print("     Rohantwort: " + outcome["raw"][:600].replace("\n", "\n     | "), flush=True)
     finally:
         shutil.rmtree(work, ignore_errors=True)
     passed = sum(r["ok"] for r in results)

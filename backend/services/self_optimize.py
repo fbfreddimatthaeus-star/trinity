@@ -677,43 +677,88 @@ def find_repeated_requests(
     return sorted(found, key=lambda g: -g["count"])
 
 
-def _describe_new_intent(model_router, group: dict[str, Any]) -> dict[str, Any] | None:
+def _usable_keywords(raw_keywords) -> list[str]:
+    """Kleinbuchstaben, ohne Rand-Leerzeichen; Einzelwörter erst ab 5 Buchstaben. Real gemessen
+    (C2, 2026-09-26): „ köln“ als Stichwort hätte jeden Satz mit „Köln“ zum Pegel-Befehl gemacht."""
+    keywords = []
+    for item in raw_keywords or []:
+        keyword = " ".join(str(item).lower().split())
+        if keyword and (" " in keyword or len(keyword) >= 5) and keyword not in _REQUEST_STOPWORDS:
+            keywords.append(keyword)
+    return list(dict.fromkeys(keywords))[:6]
+
+
+def _keyword_coverage(keywords: list[str], examples: list[str]) -> int:
+    """Wie viele der echten Anfragen die Stichwörter treffen — gleiche Regel wie classify_intent
+    (Teilstring, klein geschrieben)."""
+    return sum(1 for text in examples if any(k in text.lower() for k in keywords))
+
+
+def _describe_new_intent(model_router, group: dict[str, Any], others: list[str] | None = None) -> dict[str, Any] | None:
     """Das Modell entscheidet, ob sich ein eigener Befehl lohnt, und beschreibt ihn.
-    Grüße, Smalltalk und Wissensfragen beantwortet der Chat ohnehin gut — kein Intent."""
-    examples = "\n".join(f"- {text}" for text in group["examples"][:10])
+    Grüße, Smalltalk und Wissensfragen beantwortet der Chat ohnehin gut — kein Intent.
+    Die Stichwörter müssen mindestens die Hälfte der echten Anfragen treffen — real gemessen
+    (C2, 2026-09-26): „rhein pegel“/„köln wasserstand“ trafen keine einzige der fünf Pegel-Fragen,
+    der neue Befehl hätte nie ausgelöst. Sonst ein zweiter Versuch mit genau diesem Hinweis.
+    `others`: die übrigen Anfragen des Nutzers — ein Stichwort, das auch dort vorkommt, ist zu
+    allgemein (real: „rhein“ allein) und fliegt raus; der Befehl würde sonst fremde Sätze kapern."""
+    examples = group["examples"][:10]
+    listing = "\n".join(f"- {text}" for text in examples)
     prompt = (
         f"Diese Anfrage kam in den letzten {NEW_INTENT_LOOKBACK_DAYS} Tagen {group['count']}-mal, und Trinity "
-        f"hat sie jedes Mal nur als allgemeinen Chat beantwortet:\n{examples}\n\n"
+        f"hat sie jedes Mal nur als allgemeinen Chat beantwortet:\n{listing}\n\n"
         "Lohnt sich ein eigener Befehl (Intent) mit fester Erkennung und eigener Handlung? Ja nur, wenn eine "
         "feste Handlung klar besser wäre als eine Chat-Antwort (z.B. einen Wert nachschlagen, etwas am PC "
-        "auslösen, eine feste Auskunft geben). Grüße, Smalltalk, Dank und allgemeine Wissensfragen: nein.\n"
-        "Antworte nur mit JSON: worth_it (true/false), intent_name (kurz, snake_case), keywords (2-6 typische "
-        "Wortgruppen in Kleinbuchstaben, an denen man die Anfrage erkennt), behavior (1 Satz: was der Handler tut)."
+        "auslösen, eine feste Auskunft geben). Grüße, Smalltalk, Dank und allgemeine Wissensfragen: nein. "
+        "Die Handlung muss mit Trinitys vorhandenen Mitteln gehen (Web-Recherche, lokales Sprachmodell, "
+        "PC-Steuerung, Notizen, Datum/Uhrzeit) — keine Datenquelle voraussetzen, die es nicht gibt.\n"
+        "Antworte nur mit JSON: worth_it (true/false), intent_name (kurz, snake_case), keywords (2-6 Wörter oder "
+        "Wortgruppen in Kleinbuchstaben, die WÖRTLICH in möglichst vielen der Anfragen oben vorkommen — keine "
+        "allgemeinen Wörter wie Ortsnamen allein), behavior (1 Satz: was der Handler tut)."
     )
-    try:
-        result = model_router.ask(
-            "Du prüfst für einen Sprachassistenten, ob wiederkehrende Anfragen einen eigenen Befehl brauchen. "
-            "Du antwortest ausschließlich mit JSON.",
-            [{"role": "user", "content": prompt}], task_type="default", response_format=_NEW_INTENT_SCHEMA,
-        )
-    except Exception as exc:  # noqa: BLE001 — Regel 5: nie crashen
-        logger.warning("Neuer-Intent-Prüfung fehlgeschlagen: %s", exc)
-        return None
-    raw = str((result or {}).get("text") or "").strip()
-    fence = _JSON_FENCE_RE.search(raw)
-    try:
-        idea = json.loads(fence.group(1).strip() if fence else raw)
-    except json.JSONDecodeError:
-        logger.info("Neuer-Intent-Prüfung: kein gültiges JSON: %r", raw[:200])
-        return None
-    if not isinstance(idea, dict) or idea.get("worth_it") is not True:
-        return None
-    name = re.sub(r"[^a-z0-9_]+", "_", str(idea.get("intent_name") or "").lower()).strip("_")[:30]
-    keywords = [str(k).strip().lower() for k in idea.get("keywords") or [] if str(k).strip()][:6]
-    behavior = str(idea.get("behavior") or "").strip()
-    if not name or not keywords or not behavior:
-        return None
-    return {"name": name, "keywords": keywords, "behavior": behavior}
+    for attempt in range(2):
+        try:
+            result = model_router.ask(
+                "Du prüfst für einen Sprachassistenten, ob wiederkehrende Anfragen einen eigenen Befehl brauchen. "
+                "Du antwortest ausschließlich mit JSON.",
+                [{"role": "user", "content": prompt}], task_type="default", response_format=_NEW_INTENT_SCHEMA,
+            )
+        except Exception as exc:  # noqa: BLE001 — Regel 5: nie crashen
+            logger.warning("Neuer-Intent-Prüfung fehlgeschlagen: %s", exc)
+            return None
+        raw = str((result or {}).get("text") or "").strip()
+        fence = _JSON_FENCE_RE.search(raw)
+        try:
+            idea = json.loads(fence.group(1).strip() if fence else raw)
+        except json.JSONDecodeError:
+            logger.info("Neuer-Intent-Prüfung: kein gültiges JSON: %r", raw[:200])
+            return None
+        if not isinstance(idea, dict) or idea.get("worth_it") is not True:
+            return None
+        name = re.sub(r"[^a-z0-9_]+", "_", str(idea.get("intent_name") or "").lower()).strip("_")[:30]
+        keywords = _usable_keywords(idea.get("keywords"))
+        behavior = str(idea.get("behavior") or "").strip()
+        if not name or not behavior:
+            return None
+        # Zu allgemein ist ein Stichwort nur, wenn es eine FREMDE Anfrage trifft — eine, die mit der
+        # Gruppe nichts außer diesem Stichwort teilt („Ich wandere am Rhein“ vs. „rhein“). Eine knapp
+        # nicht gruppierte Schwester-Frage („Wie ist der Rheinpegel in Köln?“ teilt „köln“) zählt nicht.
+        group_words = _request_words(" ".join(examples))
+        broad = [k for k in keywords if any(
+            k in other.lower() and not ((_request_words(other) & group_words) - set(k.split()))
+            for other in others or [])]
+        keywords = [k for k in keywords if k not in broad]
+        hits = _keyword_coverage(keywords, examples)
+        if keywords and hits * 2 >= len(examples):
+            return {"name": name, "keywords": keywords, "behavior": behavior}
+        logger.info("Neuer Intent %s: Stichwörter %s treffen %d von %d Anfragen (zu allgemein: %s)",
+                    name, keywords, hits, len(examples), broad)
+        if attempt == 0:
+            prompt += (f"\n\nDeine Stichwörter {keywords} treffen nur {hits} von {len(examples)} Anfragen. Wähle "
+                       "Wörter oder Wortgruppen, die wörtlich (klein geschrieben) in den Anfragen stehen.")
+            if broad:
+                prompt += f" Zu allgemein, weil sie auch in ganz anderen Anfragen vorkommen: {broad}."
+    return None
 
 
 def generate_new_intent_suggestion(model_router, decisions=None, now: datetime | None = None) -> dict[str, Any] | None:
@@ -744,7 +789,9 @@ def generate_new_intent_suggestion(model_router, decisions=None, now: datetime |
         words = _request_words(" ".join(group["examples"]))
         if any(_overlap(words, old) >= 0.5 for old in known):
             continue
-        idea = _describe_new_intent(model_router, group)
+        members = set(group["examples"])
+        others = [str(e.get("user_text") or "") for e in recent if str(e.get("user_text") or "").strip() not in members]
+        idea = _describe_new_intent(model_router, group, others)
         if idea is None:
             known.append(words)
             continue
@@ -755,7 +802,9 @@ def generate_new_intent_suggestion(model_router, decisions=None, now: datetime |
             f"In {NEW_INTENT_TARGET} einen neuen Intent „{idea['name']}“ ergänzen: ein neuer Eintrag in "
             f"INTENT_KEYWORDS mit den Wortgruppen {idea['keywords']} und eine neue Methode "
             f"handle_{idea['name']}(self, text) -> str in der Klasse Orchestrator (nach dem Vorbild von "
-            f"handle_briefing): {idea['behavior']}"
+            f"handle_briefing): {idea['behavior']} Nur Vorhandenes verwenden: aktuelle Informationen aus dem "
+            f"Internet liefert die vorhandene Methode handle_research(text) — ihr Ergebnis zurückgeben; keine neuen "
+            f"Module, keine erfundenen Werte."
         )
         entry = {
             "id": _new_suggestion_id(),
