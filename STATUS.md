@@ -2,7 +2,7 @@
 
 > Claude Code: Lies diese Datei + CLAUDE.md + TRINITY_Zieldatei.md am Anfang jeder Session. Fasse in 3 Sätzen zusammen was fertig ist, was offen ist, und womit du weitermachst. Dann arbeite ohne weitere Bestätigung.
 >
-> **Stand 2026-09-26 (Abend):** Alles aus dem Nachmittag ist committet und gepusht, dazu auf Nutzer-Entscheidung: Codebase-Wissen auch bei beiläufigen Selbstfragen (Option b), Test-Werkzeuge unter `tools/beta_scenarios/` (B1), Diagnose-Paket für Tester (B4, Knopf + `diagnose.bat`), Installation in Kern und optionale Pakete getrennt mit Python 3.13 geprüft (B5), WebSocket-Token gegen lokal geöffnete HTML-Dateien (B7). Backend 1531/1531 (3.11), 1526 + 5 übersprungen (3.13 voll), 1506 + 22 übersprungen (3.13 nur Kern); Electron 289/289. **Nach dem Update Backend und Oberfläche zusammen neu starten** (B7). Offen: nur noch Nutzer-/Hardware-Tests — Abschnitt „2026-09-26 (Abend)“ ganz unten.
+> **Stand 2026-09-27:** Plan „was Claude noch umsetzen kann“ (A1–A4, B-a–B-e, C1, C2, D1–D3) umgesetzt, dazu die Ursachen der gescheiterten Code-Generierung behoben (die Selbstentwicklung läuft jetzt bis zur Telegram-Genehmigung); alles committet und nach `main` gemergt. Backend 1590 + 28 Codegen-Tests, Electron 290. **Was noch offen ist, steht gesammelt im Abschnitt „Offen: Tests, Pläne und Verbesserungen“ direkt hierunter.**
 
 ## Priorität: TRINITY_Zieldatei.md
 
@@ -16,27 +16,73 @@ Die frühere Referenz auf eine `SESSION_START_PROMPT.md` (in einer älteren Fass
 
 ---
 
-## Offene Tests — noch NICHT real durchgeführt (Stand 2026-09-26, Liste begonnen 2026-09-09)
+## Offen: Tests, Pläne und Verbesserungen (Stand 2026-09-27)
 
-Konsolidierte, ehrliche Liste aller Verifikationen, die im gesamten bisherigen Projekt noch aussteht — nicht nach Phase sortiert, sondern danach ob real getestet oder nicht. Alles hier ist entweder nur per Unit-Test (gemockt) abgesichert oder komplett ungetestet; Details/Begründung jeweils in der referenzierten Phase weiter unten.
+Die **einzige aktuelle Liste** dessen, was noch offen ist. Sie ersetzt die frühere Liste „Offene Tests“ an dieser Stelle; die „Offen“-/„Bekannte Grenzen“-Absätze der Tagesabschnitte weiter unten bleiben als Historie stehen, gelten aber nur noch, soweit sie hier wieder auftauchen. Beim Abhaken hier das Datum und den Abschnitt mit den Details dazuschreiben.
 
-- [ ] **Claude-Eskalation live gegen die echte Anthropic-API** — `anthropic.api_key` in `config/settings.json` ist weiterhin der Platzhalter `sk-ant-DEIN-KEY`. Betrifft auch: Budget-Guard-Verhalten bei echten Claude-Kosten, Block-5-Vorschlagsgenerierung ohne funktionierenden letzten Fallback, und seit Phase 9 zusätzlich: `llm_routing`s research/complex→Claude-zuerst-Pfad lief nie gegen ein echtes Claude, nur der lokale Fallback-danach-Pfad ist real bestätigt. **Bewusst zurückgestellt:** Nutzer-Entscheidung 2026-09-12/17, der Key bleibt Platzhalter, Trinity läuft 100 % lokal.
-- [ ] **"80% der Anfragen laufen lokal" mit echtem Claude im Spiel** — aktuell 100% lokal, aber nur weil Claude mangels echtem Key nie versucht wird. Die Architektur stellt ≥80% sicher, ein echter Beweis braucht einen echten Key + echte research/complex-Anfragen (Phase 9).
-- [x] **Game Modus mit einem tatsächlich laufenden Spiel Ende-zu-Ende** — **2026-09-12 real vom Nutzer selbst getestet: "einwandfrei funktioniert"** (siehe Phase 11 "Live-Nutzertest"-Abschnitt weiter unten). Damit die letzte seit Phase 7/8 offene Lücke in diesem Feature geschlossen.
-- [x] **Win+B/Alt+B als tatsächlicher globaler Windows-Tastendruck** — **2026-09-12 real vom Nutzer selbst getestet**: `Super+B` (Win+B) registriert auf dieser Maschine weiterhin nicht (Umgebungs-/Rechte-Einschränkung, siehe Block-B3-Abschnitt), der neue `Alt+B`-Fallback (2026-09-12, Block B3) funktioniert beim Nutzer real per echtem Tastendruck aus einem anderen fokussierten Programm heraus. Dabei gewünschter Builder-3D-Rotation-Wunsch noch am selben Tag umgesetzt und real getestet, siehe Block D.
-- [ ] **"öffne Chrome" wortwörtlich** — Chrome ist auf der Test-Maschine nicht installiert (weder Registry-App-Path noch Programmdateien). Mit Brave als real vorhandenem Ersatz bestätigt (echte `brave.exe`-Prozesse liefen), Chrome selbst nie (Phase 8).
-- [ ] **"wechsle zu Obsidian" wortwörtlich** — Obsidian ist auf der Test-Maschine nicht installiert (nur der Vault-Ordner existiert). Die zugrundeliegende `focus_window()`/`switch_to_window()`-Fähigkeit wurde stattdessen real gegen andere laufende Fenster genutzt (u.a. um nach dem War-Thunder-Zwischenfall den Fokus zurückzuholen), Obsidian selbst nie (Phase 8).
-- [ ] **Telegram-Whitelist blockiert echten fremden Absender** — nur per Unit-Test mit gemocktem `requests.get` (zwei Absender-IDs, nur die erlaubte kommt durch) abgesichert, nie mit einem echten zweiten Telegram-Account (Phase 5, kein zweiter Account verfügbar).
-- [ ] **Crash-Loop-Auto-Revert (`run_supervised.py::_revert_deploy`) als geplanter Test** — nur unit-getestet; real ist er genau einmal UNGEPLANT ausgelöst worden (OOM-Kill während eines Selbstentwicklungs-Zyklus, Phase 5) und hat dabei korrekt funktioniert, aber nie in einem bewusst herbeigeführten Testlauf.
-- [x] **`npm audit`-Schwachstellen (2, high)** — **2026-09-17 erledigt:** Electron 32 → 44.4.1, `npm audit` meldet 0 Schwachstellen (Abschnitt „2026-09-17“). **Korrektur 2026-09-26:** stand hier bis heute fälschlich als offen.
-- [x] **mDNS-Auflösung von einem echten zweiten Gerät** (Handy im selben WLAN) — **2026-09-20 real vom Nutzer bestätigt**: `http://trinity.local:8090` in Chrome auf einem echten Android-Handy im selben WLAN geöffnet, hat aufgelöst. Damit war die dokumentierte Sorge ("Android hat keine eingebaute mDNS-Namensauflösung für die Browser-Adresszeile") auf diesem konkreten Gerät unbegründet — funktioniert.
-- [x] **PWA-Installation auf einem echten Handy-Homescreen** — **2026-09-20 real vom Nutzer bestätigt** ("hab jetzt auch eine funktionierende PWA") über die echte Tailscale-HTTPS-URL (Secure Context vorhanden, siehe 2026-09-20-Abschnitt) und Chrome/Android (WebAPK-Installation — andere Browser bieten dort i.d.R. nur einen Lesezeichen-Shortcut, kein Trinity-Bug).
-- [ ] **WebAuthn mit einem echten Fingerabdrucksensor/Windows Hello** — Live-Test lief über Chromiums kryptografisch echten, aber virtuellen CDP-Authenticator (keine physische Sensor-Hardware in dieser Umgebung verfügbar), siehe Phase 10. **2026-09-20 real vom Nutzer versucht (echtes Android-Handy, Chrome):** schlägt weiterhin fehl, auch nach dem `authenticator_attachment=platform`-Fix (siehe dortiger Abschnitt) — auf Nutzer-Wunsch bewusst zurückgestellt, Ursache nicht abschließend gefunden.
+### 1. Tests, die nur du machen kannst (echte Hardware, Accounts, Umgebung)
 
-- [x] **(neu 2026-09-26) Colibri gegen die echte Engine** — **Erledigt 2026-09-26 (Nachmittag):** 13/13 gegen Colibri v1.12.1 mit OLMoE-1B-7B (Health, Modelle, Chat, SSE-Stream, Brio, Jev über Brio, Routing, „Frag das große Modell“, Autostart, Leerlauf-Stopp samt Prozessbaum). Dabei echten Fehler gefunden: Brio-Antwortformat.
-- [x] **(neu 2026-09-26) Oberfläche der Langzeit-Ziele per CDP im echten Electron** — **Erledigt 2026-09-26 (Nachmittag):** Ziele-Panel, Abhaken bis in den Vault, Vorschlag prüfen/ablehnen, 👍/👎 samt Protokoll, Models-Panel, alle fünf Builder-Blöcke, keine Konsolenfehler; ein echter Darstellungsfehler („null“) gefunden und behoben.
+- [ ] **Voice Loop mit echter Sprache im Raum** — 5 Zyklen hintereinander, dazu einmal Trinity beim Sprechen unterbrechen. Automatisch bestanden mit virtuellem Mikrofon (5/5, 26.09., `voice_loop_check.py`); Raumakustik, echtes Mikrofon und die Unterbrechung deckt das nicht ab. Dabei die Mikrofon-Kalibrierung mit echtem Raumpegel.
+- [ ] **„Schließe Word“ mit ungespeichertem Dokument** — mit einer Test-App samt echter Speichern-Rückfrage bestanden (A4, `close_app_check.py`), mit Word selbst nie.
+- [ ] **Browser wirklich starten** („Mach YouTube in meinem Browser auf“) — nur die Adress-Auflösung ist geprüft, das Fenster öffnen nicht.
+- [ ] **„öffne Chrome“ / „wechsle zu Obsidian“ wörtlich** — beides ist auf diesem PC nicht installiert; die Fähigkeit selbst ist mit Brave bzw. anderen Fenstern bestätigt.
+- [ ] **Erste echte Genehmigung seit den Codegen-Fixes** — ein Selbstentwicklungs-Vorschlag bis Telegram, dort genehmigen, danach prüfen, dass der neue Befehl wirklich tut, was er soll. Die Pipeline lief am 26./27.09. mehrfach bis zur Genehmigungsanfrage, aber mit einer Telegram-Attrappe (Abschnitt „Warum die Code-Generierung scheiterte“).
+- [ ] **Lern-Session mit Gemini in der echten App** — vorher Backend neu starten (die D3-Einstellung gilt erst dann); das Tageskontingent (20 Anfragen) ist jeweils ab 9:00 Uhr wieder da. Bisher nur im Sandkasten gemessen.
+- [ ] **Telegram-Whitelist mit einem echten fremden Account** — nur per Unit-Test.
+- [ ] **WebAuthn mit echtem Fingerabdruck** — auf deinen Wunsch zurückgestellt, Ursache des Fehlschlags auf dem Handy nicht gefunden.
+- [ ] **Fremder PC / erster fremder Tester** — Installation mit `install.bat`, dazu `diagnose.bat` und den Diagnose-Knopf einmal selbst ausprobieren.
+- [ ] **Wake-Word „hey_jarvis“ live** — laut Zieldatei zurückgestellt, bis der Chat stabil ist (Win+J ist der verlässliche Weg).
+- [ ] **Claude live** samt „80 % lokal“-Nachweis und Budget-Guard mit echten Kosten — nur falls du irgendwann einen Key einträgst (bewusst Platzhalter, Entscheidung 12./17.09.).
 
-Nicht in dieser Liste, weil bewusste Entscheidung statt offener Test: `self_dev.enabled` — **2026-09-12 vom Nutzer entschieden:** bleibt in der persönlichen Instanz `true`, `settings.example.json` bleibt `false` (Abschnitt „2026-09-12“, Zieldatei „Dauerhaft aktiv“). **Korrektur 2026-09-26:** hier stand bis heute „noch nicht beantwortet“.
+### 2. Gebaut, aber mangels Keys nicht live geprüft
+
+Gegen die Anbieter-Dokumentation gebaut und mit nachgebildeten SDKs getestet; ein echter Aufruf fehlt.
+- [ ] **OpenAI, Groq, Mistral, Cohere, Together** — Aufrufe, Streaming (B-e), `max_completion_tokens` für GPT-5/6, neue Standardmodelle (B-b).
+- [ ] **Perplexity über die neue Agent-API** (Preset `low` statt `sonar-pro`; die alte Schnittstelle ist seit 27.09. abgeschaltet) — auch als Quelle im Learn Mode.
+- [ ] **Modellliste im Models-Panel** für Mistral, Anthropic und Perplexity (nur Gemini live geprüft).
+- [ ] **Kosten mit eingetragenen Preisen** (`budget.prices`) samt Tagesbudget-Stopp für Cloud-Anbieter.
+
+### 3. Geplant, aber nicht begonnen
+
+Langzeit-Ziele aus `TRINITY_Zieldatei.md`; alle brauchen Hardware, Zugänge oder deine Entscheidung.
+- **Trinity Distributed** — braucht einen zweiten Rechner.
+- **Hand-/Eye-Tracking** — braucht eine Webcam (Platzhalter `hand_tracking.py` existiert).
+- **Trinity Portable**.
+- **Gmail + Morning Briefing** — braucht `credentials.json` aus der Google Cloud Console (E-Mail/Briefing sind bisher Platzhalter).
+- **Alpaca und Junior-Modus** — von dir zurückgestellt.
+- **Video im Stage-Modus** — bewusst nicht gebaut, kein Anwendungsfall.
+
+### 4. Verbesserungen, die gemacht werden sollten
+
+1. **Arbeitsspeicher (16 GB).** Mit geladenem 14B-Modell bleiben nur 1–2 GB frei; am 26.09. wurde deshalb ein Hintergrund-Befehl beendet, früher mehrfach das Backend. Seit 27.09. entlädt die Selbstentwicklung die Modelle vor ihrer Testsuite. Weitere Optionen: ein kleineres Modell für Nebenaufgaben (Jev, Intent-Prüfung), kürzeres `OLLAMA_KEEP_ALIVE`, mehr RAM.
+2. **Neue Befehle der Selbstentwicklung werden nicht inhaltlich getestet.** Die Pipeline prüft nur, dass nichts Bestehendes kaputtgeht; ob der neue Handler das Richtige tut, entscheidest du bei der Genehmigung — die Telegram-Nachricht zeigt Beschreibung und Stichwörter, nicht den Code. Möglich: automatisch einen kleinen Rauchtest für den neuen Handler im Worktree erzeugen, oder den Code in der Nachricht zeigen (widerspricht der Zieldatei-Regel „Ergebnis, nicht Code“ — deine Entscheidung).
+3. **Stichwort-Erkennung ist grob.** `INTENT_KEYWORDS` heißt „irgendein Teilstring trifft“ — „rhein UND köln“ lässt sich nicht ausdrücken, und ein ergänztes Stichwort kann fremde Sätze treffen, die in deinem Verlauf noch nicht vorkamen. Möglich: UND-Gruppen, oder die Jev-Nachprüfung (heute erst ab 10 Wörtern) für selbst ergänzte Intents immer.
+4. **Gemini-Gratis-Kontingent: 20 Anfragen pro Tag** (`gemini-3.8-flash`). Ist es aufgebraucht, geht jeder Lernaufruf erst an Google (HTTP 429) und dann lokal. Besser: nach einem Tages-429 bis 9:00 Uhr pausieren; oder ein Modell mit höherem Gratis-Limit wählen (Flash-Lite, Limits in AI Studio).
+5. **XTTS läuft nur auf dem Prozessor** — erster Satz ~65–75 s, danach ~20 s pro Antwort (A3). PyTorch hat unter Windows kein ROCm; echte Abhilfe nur mit größerem Umbau (torch-directml oder WSL). Standard bleibt pyttsx3.
+6. **Codebase-Index wird bei jedem Start komplett neu gebaut** (~60 s Prozessorlast). Befehle warten seit A4 nicht mehr darauf, aber unveränderte Dateien (Änderungszeit) zu überspringen spart Zeit.
+7. **Lange Prompts liest das Modell überproportional langsam ein** (13.000 Tokens → 262 s). Im Codegen durch die Datei-Übersicht behoben; allgemein könnte Flash-Attention in Ollama helfen (`OLLAMA_FLASH_ATTENTION=1`, Systemeinstellung) — ungetestet.
+8. **Veraltete Modellnamen in deiner `settings.json`** (`command-r-plus`, `sonar-pro`, Llama 3.1 bei Together) werden zur Laufzeit auf ihre Nachfolger umgelenkt; einmal im Models-Panel speichern schreibt die neuen Namen hinein.
+9. **Selbstentwicklung ändert genau eine Datei, nur unter `backend/`.** Reicht seit 27.09. für neue Intents, nicht für Änderungen über mehrere Dateien oder an der Oberfläche.
+
+### 5. Kleinere Verbesserungen (optional)
+
+- Gemini puffert beim Streaming fast die ganze Antwort — kaum Zeitgewinn (B-e).
+- Die Modellliste beweist nicht, dass ein Modell antwortet (Gemini listet das abgeschaltete `gemini-2.5-flash`); der „Test“-Knopf bleibt die echte Prüfung.
+- OpenAI-Standard `gpt-4o` ist alt, aber verfügbar; das günstigere `gpt-6-luna` wäre ein Kandidat — ohne Key ungetestet.
+- Fugu-Router braucht Daten von mindestens zwei Modellen; die Hintergrund-Vergleiche laufen (D2), 👍/👎 hilft.
+- RAG-Trefferqualität bei allgemeinen Selbstfragen (top_k, Re-Ranking) — Tuning nie abgeschlossen.
+- Google/YouTube blockieren automatisierte Websuche (Captcha) — ohne Perplexity-Key lernt Trinity bei allgemeinen Themen fast nur aus Wikipedia.
+- Video-Frame-Analyse ist langsam (~17,5 s pro Bild).
+- Bild-Generierung ohne Sicherheitsfilter — für eine lokale Ein-Nutzer-Instanz akzeptiert, hier nur benannt.
+- Trinity Connect lauscht nur auf 127.0.0.1; fürs Handy `trinity_connect.host` ändern (dann ohne TLS, nur Tokens).
+- B6: Backend-Start aus einem verschachtelten Skript schlug zweimal fehl, nie reproduziert — nur bei erneutem Auftreten angehen.
+- Builder: Rückgängig nur für Verschiebungen der laufenden Sitzung.
+- Der leere Ordner `C:\colibri-test` kann von Hand gelöscht werden.
+- `TRINITY_Zieldatei.md` (Erledigt-Vermerke) und die Ordnerstruktur in `CLAUDE.md` (nennt z.B. `code_gen_service.py`, `cloud_llm_service.py`, `tools/beta_scenarios/` nicht) sind veraltet — beides nur mit deinem Okay ändern.
+
+### Seit Beginn dieser Liste erledigt (Details in den Abschnitten unten)
+
+Game Modus mit echtem Spiel und Alt+B (12.09.), `npm audit` 0 (17.09.), mDNS und PWA vom echten Handy (20.09.), Colibri gegen die echte Engine und CDP-Check der Oberfläche (26.09.), Crash-Loop-Revert als geplanter Test und echter Supervisor-Telegram-Alarm — kam an (A2/D1, 26.09.), Voice Loop 5 Zyklen automatisch (A1), XTTS-Langsam-Meldung (A3), Schließen mit Speichern-Rückfrage (A4), Claude-Zeitlimit (B-c), Modellliste und geprüfte Standardmodelle (B-a/B-b), Cloud-Streaming und -Kosten (B-e/B-d), Gemini nur fürs Lernen (D3), neue Intents aus wiederholten Anfragen (C1), Code-Generierung 2/6 → 18/18 und die Pipeline bis zur Genehmigung (C2, 27.09.).
 
 ---
 
@@ -431,6 +477,8 @@ Nach dem Test `dashboard.auth.enabled` in der echten `config/settings.json` wied
 
 ## Bekannte Probleme
 
+> Historische Sammlung; was davon noch gilt, steht im Abschnitt „Offen: Tests, Pläne und Verbesserungen“ oben.
+
 - Kein echter Anthropic-Key hinterlegt — Claude-Eskalation nicht live getestet (Nutzer-Aktion nötig). Wirkt sich jetzt auch konkret auf Block 5 aus: schlägt der lokale Timeout bei der Vorschlags-Generierung zu (siehe Phase-5-Abschnitt), gibt es ohne echten Key keinen funktionierenden Fallback.
 - `local_llm.timeout_seconds` (40s, CLAUDE.md-Vorgabe) ist für `generate_structured_suggestion()`s langen Analyse-Prompt (bis zu 30 Interaktionen, ~1000 Tokens) und teils auch für die Codegen-Antwort von `qwen2.5-coder:14b` auf der RX 6800 XT manchmal zu knapp (real gemessen: 64s bis über 150s, je nach Modell-Warmzustand). An beiden Test-Abenden (2026-09-08) jeweils nur temporär angehoben (90s/150s/240s), danach zurück auf die dokumentierten 40s — das 40s-Ziel für den normalen Chat-Pfad bleibt unangetastet, betroffen ist ausschließlich der manuell/nächtlich ausgelöste Selbstentwicklungs-Pfad. Falls das künftig öfter stört, wäre ein separates, höheres Timeout nur für diese zwei Schritte sinnvoller als eine globale Anhebung — noch nicht umgesetzt, nur als wiederholt beobachteter Befund festgehalten. **Inzwischen erledigt (im Code geprüft 2026-09-26):** eigenes `local_llm.self_dev_timeout_seconds` (Standard 180 s) nur für Vorschlag und Codegen (`model_router.py`), der Chat-Pfad bleibt bei 40 s.
 - **Speicher-Engpass auf dieser 16GB-Maschine**: Ollama belegt beim Laden eines 14B-Modells kurzzeitig ~10-11GB RAM (zusätzlich zum bereits laufenden Backend + Browser + Claude Code). Am 2026-09-08 dadurch dreimal in Folge automatisch vom System-Speicherschutz beendet worden, während ein Selbstentwicklungs-Zyklus lief. Kein Datenverlust (Crash-Recovery hat wie vorgesehen aufgeräumt, siehe Phase-5-Abschnitt), aber ein reales Stabilitätsrisiko bei gleichzeitiger Nutzung von Voice Loop + Selbstentwicklung + anderen speicherhungrigen Programmen auf dieser Hardware. **2026-09-12 zweimal erneut real getroffen** (siehe Phase 11): (1) ein geladenes `qwen2.5:14b` belegte konkret ~9,8GB System-RAM (nicht nur VRAM), `ollama pull llava:13b` wurde dadurch mit nur noch 550MB freiem RAM gekillt — `ollama stop <model>` vor speicherintensiven Aktionen ist die reale Abhilfe; (2) **neu und schwerwiegender**: das Trinity-Backend selbst wurde beim normalen Start (`python -m backend.run_supervised`, KEIN Ollama-Modell geladen) zweimal hintereinander vom Speicherschutz gekillt — vermutlich die gleichzeitige Ladephase von Torch/faster-whisper/coqui-tts-Bibliotheken kombiniert mit knappem Restspeicher durch andere laufende Programme (VS Code, Windows Defender, Claude Code selbst). Dritter Versuch lief stabil durch (~8GB frei, ~3GB Backend-Fußabdruck im eingeschwungenen Zustand). Keine Code-Änderung vorgenommen — bei wiederholtem Auftreten hilft laut Beobachtung: andere Programme vor dem Backend-Start schließen, oder einfach erneut versuchen (transiente Speicherspitze, kein deterministischer Fehler).
@@ -440,7 +488,7 @@ Nach dem Test `dashboard.auth.enabled` in der echten `config/settings.json` wied
 - **XTTS v2 auf dieser Maschine nur auf CPU möglich** (siehe Phase 7): PyTorch hat unter Windows keine ROCm/HIP-Wheels für AMD-GPUs, unabhängig davon dass Ollama dieselbe GPU sehr wohl nutzt (getrennte Software-Stacks). Real gemessen ~2x Realtime-Faktor (eine kurze Stufe-1-Antwort braucht 9-12s Synthese) — deshalb vorerst `tts.engine: pyttsx3` als Standard, XTTS bleibt vollständig codiert und abschaltbereit. Einzige realistische Abhilfe für echte GPU-Beschleunigung wäre ein Stack-Wechsel (z.B. `torch-directml`, Linux/WSL+ROCm) — nicht umgesetzt, keine explizite Nutzer-Anweisung dafür.
 - ~~Game Modus nie mit einem echten laufenden Spiel Ende-zu-Ende getestet~~ **2026-09-12 real vom Nutzer erledigt** — siehe Phase 11.
 - ~~`self_dev.enabled` widerspricht der Zieldatei~~ **2026-09-12 vom Nutzer entschieden**: bleibt bewusst `true`, siehe entsprechender Abschnitt vom selben Tag und TRINITY_Zieldatei_v2.md "Dauerhaft aktiv".
-- Reale Erfolgsquote der Code-Generierung bei einem einzelnen, mehrfach hintereinander bearbeiteten File liegt nach allen Fixes weiterhin bei ca. 2 von 6-8 Versuchen an einem einzelnen Abend (deutlich mehr `codegen_failed`/`test_failed` als frühere ~3/5-Schätzung) — kein Sicherheitsproblem (jeder Fehlschlag wird sauber abgefangen, siehe Phase-5-Abschnitt), aber ein ehrliches, eher pessimistisches Maß für die aktuelle Zuverlässigkeit von qwen2.5-coder:14b bei diesem Anwendungsfall. Ein Teil davon ist auf den Timeout-Befund oben zurückzuführen (nicht jeder Fehlschlag war ein reiner Qualitätsfehler).
+- Reale Erfolgsquote der Code-Generierung bei einem einzelnen, mehrfach hintereinander bearbeiteten File liegt nach allen Fixes weiterhin bei ca. 2 von 6-8 Versuchen an einem einzelnen Abend (deutlich mehr `codegen_failed`/`test_failed` als frühere ~3/5-Schätzung) — kein Sicherheitsproblem (jeder Fehlschlag wird sauber abgefangen, siehe Phase-5-Abschnitt), aber ein ehrliches, eher pessimistisches Maß für die aktuelle Zuverlässigkeit von qwen2.5-coder:14b bei diesem Anwendungsfall. Ein Teil davon ist auf den Timeout-Befund oben zurückzuführen (nicht jeder Fehlschlag war ein reiner Qualitätsfehler). **Erledigt 2026-09-27:** Ursachen gemessen und behoben — Codegen-Benchmark 2/6 → 18/18, die Pipeline erreicht die Genehmigung (Abschnitt „Warum die Code-Generierung scheiterte“).
 - **Port 8080 auf dieser Maschine dauerhaft von einem fremden, Trinity-unabhängigen Windows-Dienst belegt** (`httpd.exe`, siehe Phase 10) — die echte `config/settings.json` hat `dashboard.port` deshalb lokal auf `8090` umgestellt. `settings.example.json` und die Zieldatei nennen weiterhin `8080` (Standard-Vorgabe, betrifft andere Maschinen nicht zwangsläufig) — falls das Dashboard nach einem Neustart nicht erreichbar ist, zuerst `config/settings.json::dashboard.port` gegen `netstat -ano` auf dieser Maschine prüfen.
 - **WebAuthn UND Service Worker/PWA-Installierbarkeit brauchen einen "secure context"** (HTTPS oder wörtlich `localhost`) — auf `http://trinity.local:PORT`/der LAN-IP (also dem Handy-Zugriffsweg) sind beide Browser-APIs schlicht nicht vorhanden, kein Trinity-Bug, sondern eine Browser-Sicherheitsregel. Betrifft konkret Phase-10-DoD-Punkte "PWA auf Handy installierbar" und den WebAuthn-Teil von "Biometrie schützt sensible Endpunkte" (PIN-Fallback funktioniert überall). Echte Abhilfe nur über HTTPS (selbstsigniertes Zertifikat oder Tunnel-Dienst) — nicht umgesetzt, Netzwerk-/Infrastruktur-Entscheidung, keine explizite Nutzer-Anweisung dafür.
 
@@ -563,6 +611,8 @@ Antwort auf die oben offene Design-Rückfrage: Nutzer wollte echte 3D-Rotation, 
 ---
 
 ## Nächste Schritte
+
+> **Historisch (Stand bis 2026-09-20).** Aktuell gilt der Abschnitt „Offen: Tests, Pläne und Verbesserungen“ oben.
 
 Kern-Roadmap (Block 1-5), Phase 7-10 und Phase 11 (Block A/B/C/D) sind durchgearbeitet und real getestet. Was noch offen ist:
 
