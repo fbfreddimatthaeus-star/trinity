@@ -750,8 +750,12 @@ def generate_new_intent_suggestion(model_router, decisions=None, now: datetime |
             continue
         first = group["examples"][0]
         description = (
+            # C2: genau die Bausteine, die der Codegen kann (EINTRAG + METHODE), und ein
+            # vorhandener Handler als Vorbild — dessen Namen holt die Datei-Übersicht vollständig.
             f"In {NEW_INTENT_TARGET} einen neuen Intent „{idea['name']}“ ergänzen: ein neuer Eintrag in "
-            f"INTENT_KEYWORDS mit den Wortgruppen {idea['keywords']} und ein kleiner Handler dafür — {idea['behavior']}"
+            f"INTENT_KEYWORDS mit den Wortgruppen {idea['keywords']} und eine neue Methode "
+            f"handle_{idea['name']}(self, text) -> str in der Klasse Orchestrator (nach dem Vorbild von "
+            f"handle_briefing): {idea['behavior']}"
         )
         entry = {
             "id": _new_suggestion_id(),

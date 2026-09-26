@@ -2388,6 +2388,15 @@ def test_write_ws_token_lands_next_to_settings_json_and_changes_every_start():
     assert not path.with_name(path.name + ".tmp").exists()
 
 
+def test_an_intent_added_by_self_development_reaches_its_handler_without_a_second_file():
+    """C2 (2026-09-26): INTENT_KEYWORDS + handle_<intent> in orchestrator.py genügen."""
+    core = make_core()
+    core.orchestrator.handle_wuerfeln = MagicMock(return_value="Ich würfle: 4.")
+    assert core._handle_orchestrated_intent("Wirf einen Würfel", "wuerfeln")["chat"] == "Ich würfle: 4."
+    assert core._handle_orchestrated_intent("x", "gibt_es_nicht")["chat"] == "Das habe ich nicht verstanden."
+    assert core._handle_orchestrated_intent("x", "../böse")["chat"] == "Das habe ich nicht verstanden."
+
+
 def test_self_dev_cycle_prefers_a_new_intent_for_repeated_requests(monkeypatch):
     """C1 (2026-09-26): wiederholte Chat-Anfragen gehen einer allgemeinen Verbesserungsidee vor —
     beide laufen danach durch dieselbe Genehmigungs-Pipeline."""

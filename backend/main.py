@@ -1116,6 +1116,11 @@ class TrinityCore:
             "goal": self.orchestrator.handle_goal,
             "deep": self.orchestrator.handle_deep,
         }.get(intent)
+        if handler is None and isinstance(intent, str) and intent.isidentifier():
+            # C2 (2026-09-26): ein von der Selbstentwicklung ergänzter Intent braucht so nur
+            # orchestrator.py (INTENT_KEYWORDS + handle_<intent>) — die Pipeline ändert je
+            # Vorschlag genau eine Datei, ein zweiter Eintrag hier wäre nie entstanden.
+            handler = getattr(self.orchestrator, f"handle_{intent}", None)
         if handler is None:
             text_reply = "Das habe ich nicht verstanden."
         else:

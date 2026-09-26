@@ -278,3 +278,94 @@ def test_real_codegen_produces_applicable_patch(tmp_path, monkeypatch):
     # Ergebnis MUSS jetzt zuverlässig anwendbar sein, kein Skip-Pfad mehr
     # für einen formatgültigen, aber nicht anwendbaren Diff nötig.
     assert ok, detail
+
+
+# ----------------------------------------------------------------------
+# C2 (2026-09-26) — Bausteine METHODE/EINTRAG/IMPORT, Einrückung, Übersicht großer Dateien
+# ----------------------------------------------------------------------
+CLASS_SOURCE = (
+    'import os\n\nTABELLE = {\n    "größe": ["a"],\n    "b": ["c"]\n}\n\n\n'
+    "class Foo:\n    \"\"\"Doku.\"\"\"\n\n    def bar(self):\n        return 1\n\n\ndef frei():\n    return 0\n"
+)
+
+
+def _apply(raw):
+    return CodeGenService._apply_blocks(CLASS_SOURCE, CodeGenService._parse_blocks(raw))
+
+
+def test_a_new_method_lands_inside_its_class_even_without_indentation():
+    """Echt gemessen vor C2: eine neue Methode landete als lose Funktion am Dateiende."""
+    new = _apply("METHODE: Foo.neu\ndef neu(self) -> int:\n    return 2\n")
+    assert "    def neu(self) -> int:\n        return 2\n" in new
+    namespace = {}
+    exec(compile(new, "<t>", "exec"), namespace)
+    assert namespace["Foo"]().neu() == 2 and namespace["frei"]() == 0
+
+
+def test_a_method_whose_first_line_lost_its_indentation_is_repaired():
+    """Echt gemessen vor C2: „unindent does not match any outer indentation level“."""
+    new = _apply("METHODE: Foo.bar\ndef bar(self):\n        return 42\n")
+    assert "    def bar(self):\n        return 42\n" in new and "return 1" not in new
+    new = _apply("FUNKTION: bar\n    def bar(self):\n        return 7\n")
+    assert "    def bar(self):\n        return 7\n" in new
+
+
+def test_a_dict_entry_is_added_with_the_missing_comma_even_after_umlauts():
+    new = _apply('EINTRAG: TABELLE\n"neu": ["x", "y"]\n')
+    assert '    "b": ["c"],\n    "neu": ["x", "y"],\n}' in new
+    namespace = {}
+    exec(compile(new, "<t>", "exec"), namespace)
+    assert namespace["TABELLE"] == {"größe": ["a"], "b": ["c"], "neu": ["x", "y"]}
+    with pytest.raises(ValueError, match="schon"):
+        _apply('EINTRAG: TABELLE\n"b": ["z"]\n')
+    with pytest.raises(ValueError, match="gibt es"):
+        _apply('EINTRAG: FEHLT\n"b": ["z"]\n')
+
+
+def test_an_import_goes_after_the_last_import_and_only_once():
+    new = _apply("IMPORT: import random\n")
+    assert new.startswith("import os\nimport random\n")
+    assert _apply("IMPORT: import os\n") == CLASS_SOURCE
+    with pytest.raises(ValueError):
+        _apply("IMPORT: print('kein import')\n")
+
+
+def test_blocks_that_do_not_match_their_header_are_rejected():
+    with pytest.raises(ValueError, match="definiert aber"):
+        _apply("FUNKTION: frei\ndef anders():\n    return 1\n")
+    with pytest.raises(ValueError, match="Klasse Fehlt"):
+        _apply("METHODE: Fehlt.x\ndef x(self):\n    return 1\n")
+    assert CodeGenService._parse_blocks("Klar, mache ich!") == []
+    assert CodeGenService._parse_blocks("FUNKTION: foo()\ndef foo():\n    pass\n")[0][1] == "foo"
+    assert CodeGenService._parse_blocks("FUNKTION: Foo.bar\ndef bar(self):\n    pass\n")[0][:2] == ("METHODE", "Foo.bar")
+
+
+def test_a_new_intent_needs_three_blocks_in_one_answer(target_file):
+    """Genau der Fall aus C1: Tabellen-Eintrag + Handler-Methode + Import."""
+    target_file.write_text(CLASS_SOURCE, encoding="utf-8")
+    router = MagicMock()
+    router.ask.return_value = {"text": (
+        'EINTRAG: TABELLE\n"wuerfeln": ["würfel"]\n\n'
+        "METHODE: Foo.handle_wuerfeln\n```python\ndef handle_wuerfeln(self, text):\n"
+        '    return f"Ich würfle: {random.randint(1, 6)}."\n```\n\nIMPORT: import random\n'
+    )}
+    result = CodeGenService(router).generate_patch(make_suggestion())
+    assert result["ok"] is True, result["error"]
+    patch = result["patch_text"]
+    assert '+    "wuerfeln": ["würfel"],' in patch and "+import random" in patch
+    assert "+    def handle_wuerfeln(self, text):" in patch
+
+
+def test_a_large_file_is_sent_as_an_outline_with_the_named_parts_in_full(target_file):
+    funcs = "\n\n".join(f'def f{i}(x):\n    """Tut {i}."""\n' + "    y = x  # Füllzeile, damit die Datei groß wird\n" * 40 + "    return y" for i in range(12))
+    target_file.write_text("import os\n\n" + funcs + "\n", encoding="utf-8")
+    assert len(target_file.read_text(encoding="utf-8")) > cgs.FULL_FILE_MAX_CHARS
+    router = MagicMock()
+    router.ask.return_value = {"text": "FUNKTION: f3\ndef f3(x):\n    return x + 1\n"}
+    result = CodeGenService(router).generate_patch({"description": "f3 soll x + 1 liefern", "rationale": "r",
+                                                    "target_files": ["backend/services/foo.py"]})
+    prompt = router.ask.call_args[0][1][0]["content"]
+    assert "Übersicht" in prompt and len(prompt) < 8000
+    assert 'def f5(x):\n    """Tut 5."""\n    ...' in prompt                   # nur die Signatur
+    assert prompt.count("    y = x") == 40                                       # f3 vollständig, sonst keine
+    assert result["ok"] is True and "+    return x + 1" in result["patch_text"]
