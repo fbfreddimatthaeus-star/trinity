@@ -556,6 +556,14 @@ class ModelRouter:
     # ------------------------------------------------------------------
     def _count_attempt(self) -> None:
         self._tls.attempts = getattr(self._tls, "attempts", 0) + 1
+        # B8 (2026-09-26): hat ein früherer Versuch schon Fragmente gestreamt und ist dann
+        # gescheitert, räumt der Streaming-Callback (falls er das kann) die Blase auf.
+        reset = getattr(getattr(self._tls, "stream", None), "reset_if_dirty", None)
+        if callable(reset):
+            try:
+                reset()
+            except Exception as exc:  # noqa: BLE001 — reine Anzeige, nie die Antwort gefährden
+                logger.debug("Stream-Reset fehlgeschlagen: %s", exc)
 
     def last_decision(self) -> RoutingDecision | None:
         """Die RoutingDecision des letzten ask()-Aufrufs IM AUFRUFENDEN THREAD
@@ -628,10 +636,10 @@ class ModelRouter:
         `on_chunk` (Block A1, Token-Streaming, Callable[[str], None]):
         None (Standard) -> unverändertes Blockierverhalten. Gesetzt -> wird
         an JEDE versuchte Stufe (lokal UND Claude) durchgereicht, siehe
-        LocalLLMService.ask()/LLMService.ask() für die Callback-Semantik und
-        deren dokumentierte, akzeptierte Einschränkung bei einem Fehlschlag
-        MITTEN im Stream (selten, kein Crash, siehe dort). Cloud-Provider
-        liefern ihre Antwort als ein einziges Fragment.
+        LocalLLMService.ask()/LLMService.ask() für die Callback-Semantik. Hat
+        der Callback `reset_if_dirty()`, ruft der Router es vor jedem weiteren
+        Versuch auf (Fehlschlag MITTEN im Stream, siehe _count_attempt). Cloud-
+        Provider liefern ihre Antwort als ein einziges Fragment.
         """
         started = time.monotonic()
         self._tls.attempts = 0
@@ -645,12 +653,14 @@ class ModelRouter:
         )
         learned_target = self._learned_override(task_type, messages, decision)
         self._tls.decision = decision
+        self._tls.stream = on_chunk
         try:
             result = self._ask_inner(
                 system_prompt, messages, task_type, extended_timeout, on_chunk, timeout_seconds, learned_target,
             )
         finally:
             self._tls.response_format = None
+            self._tls.stream = None
         decision.outcome_source = str(result.get("source", "")) if isinstance(result, dict) else ""
         decision.latency_ms = int((time.monotonic() - started) * 1000)
         decision.attempts = getattr(self._tls, "attempts", 0)

@@ -1,5 +1,5 @@
 """
-ImageGenService — Langzeit-Ziel "Bild-Generierung" (TRINITY_Zieldatei_v2.md):
+ImageGenService — Langzeit-Ziel "Bild-Generierung" (TRINITY_Zieldatei.md):
 lokale Text-zu-Bild-Erzeugung über ein kleines, few-step-optimiertes
 Stable-Diffusion-Modell (Standard: stabilityai/sd-turbo, via `diffusers`).
 

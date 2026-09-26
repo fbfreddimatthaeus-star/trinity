@@ -15,9 +15,9 @@ from backend.services import config
 
 
 def make_core(tmp_path=None, **overrides):
-    # Ohne tmp_path ein garantiert nicht existierender Pfad (NICHT das in
-    # test_main.py genutzte C:\nonexistent-vault-for-tests — das legen ältere
-    # Tests über MemoryService._write tatsächlich an).
+    # Ohne tmp_path ein garantiert nicht existierender Pfad (test_main.py nutzt seit
+    # 2026-09-26 TRINITY_TEST_VAULT aus conftest.py statt C:\nonexistent-vault-for-tests,
+    # das MemoryService._write früher tatsächlich anlegte).
     vault = str(tmp_path / "vault") if tmp_path else str(Path(config.SETTINGS_PATH).parent / "kein-vault")
     settings = {
         "local_llm": {"enabled": False},

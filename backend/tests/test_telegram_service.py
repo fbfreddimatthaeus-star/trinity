@@ -172,3 +172,22 @@ def test_polling_dispatches_only_allowed_updates_and_advances_offset():
 
     assert received == [1]
     assert svc._load_offset() == 2
+
+
+# ---- 2026-09-26: erfolgreiche Sendungen stehen jetzt im Log (vorher nur Fehler) ----
+def test_successful_sends_are_logged_with_a_short_preview(caplog):
+    svc = ts.TelegramService({"telegram": {"bot_token": "FAKE", "chat_id": "1"}})
+    resp = MagicMock()
+    resp.raise_for_status = lambda: None
+    resp.json.return_value = {"result": {"message_id": 77}}
+    caplog.set_level("INFO", logger="trinity.telegram_service")
+    long_text = "Lernsession fertig:\n" + "x" * 500
+    with patch("backend.services.telegram_service.requests.post", return_value=resp):
+        svc.send_message_sync(long_text)
+        svc.send_approval_request("sd-1", "Beweis")
+        svc.send_inline_buttons("Vorschlag zu deinem Ziel", [("Ja", "goal:approve:1")])
+    lines = [r.getMessage() for r in caplog.records]
+    assert any(line.startswith("Telegram-Nachricht gesendet: Lernsession fertig: xxx") and line.endswith("…")
+               and len(line) < 120 for line in lines)
+    assert "Genehmigungs-Anfrage gesendet: sd-1 (message_id 77)" in lines
+    assert "Telegram-Nachricht mit Buttons gesendet: Vorschlag zu deinem Ziel (message_id 77)" in lines

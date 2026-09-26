@@ -260,3 +260,93 @@ def test_worker_is_never_the_thinker_and_the_verifier_differs_from_the_worker():
     assert coordinator._verifier_model("qwen2.5-coder:14b") == "qwen2.5:14b"
     coordinator.verifier = "mein-pruefer"
     assert coordinator._verifier_model("qwen2.5:14b") == "mein-pruefer"
+
+
+# ---------------------------------------------------------------------------
+# Live-Test 2026-09-26: Protokoll des Rundenverlaufs + Zahlenprüfung
+# ---------------------------------------------------------------------------
+TRAIN = "Ein Zug fährt 380 km in 3 h 57 min. Wie hoch ist die Durchschnittsgeschwindigkeit?"
+
+
+def test_fugu_run_logs_plan_and_every_round_shortened():
+    rounds = {"n": 0}
+
+    def answers(model, system, prompt, kwargs):
+        if "THINKER" in system:
+            return "P" * 3000
+        if "VERIFIER" in system:
+            return verdict(2, True, ["Förderung fehlt"]) if "erste" in prompt else verdict(4.6)
+        rounds["n"] += 1
+        return "erste " + "x" * 3000 if rounds["n"] == 1 else "zweite Fassung"
+    coordinator, _ = make_coordinator(answers)
+    coordinator.run_ensemble("Lohnt sich das?", task_type="default")
+    run = [e for e in self_optimize._read_interactions() if e.get("type") == "fugu_run"][-1]
+    assert run["ok"] is True and run["plan"] == "P" * 1500 and run["thinker_source"] == "ollama-deepseek-r1:14b"
+    first, second = run["trace"]
+    assert first["round"] == 1 and len(first["answer"]) == 1500 and first["source"] == "ollama-qwen2.5:14b"
+    assert first["verdict"] == {"score": 2.0, "category": "incomplete", "issues": ["Förderung fehlt"]}
+    assert second["answer"] == "zweite Fassung" and second["verdict"]["score"] == 4.6
+    assert run["number_check"] is False and "number_check" not in first     # keine Zahlen in der Frage
+
+
+def test_a_failed_run_is_logged_too():
+    router = MagicMock()
+    router.ask.return_value = {"text": "", "source": "fallback"}
+    coordinator, _ = make_coordinator(lambda *a: LocalLLMError("aus", kind="unreachable"), router=router)
+    coordinator.run_ensemble("?", task_type="default")
+    run = [e for e in self_optimize._read_interactions() if e.get("type") == "fugu_run"][-1]
+    assert run["ok"] is False and run["trace"] == []
+
+
+def test_the_number_check_catches_a_wrong_result_the_first_verifier_accepted():
+    """Genau der Live-Fehlgriff: der Prüfer gibt 5/5, die Zahl ist aber falsch -> Überarbeitung."""
+    rounds = {"n": 0}
+
+    def answers(model, system, prompt, kwargs):
+        if "THINKER" in system:
+            return "Strecke durch Zeit teilen."
+        if "prüfst NUR die Zahlen" in system:
+            return (verdict(1, True, ["102,1 km/h ist falsch, richtig sind 96,2 km/h"]) if "102,1" in prompt
+                    else verdict(5))
+        if "VERIFIER" in system:
+            return verdict(5)
+        rounds["n"] += 1
+        return "Etwa 102,1 km/h." if rounds["n"] == 1 else "Etwa 96,2 km/h."
+    coordinator, calls = make_coordinator(answers)
+    result = coordinator.run_ensemble(TRAIN, task_type="reasoning")
+    assert result["answer"] == "Etwa 96,2 km/h." and result["score"] == 5.0 and result["rounds"] == 2
+    revise_prompt = [c for c in calls if c[0] == "qwen2.5:14b"][1][2]
+    assert "richtig sind 96,2 km/h" in revise_prompt                            # die Kritik geht an den Worker
+    number_checks = [c for c in calls if "prüfst NUR die Zahlen" in c[1]]
+    assert len(number_checks) == 2 and all("Plan des Thinkers" not in c[2] for c in number_checks)
+    # ohne JSON-Schema: mit Schema übernahm deepseek-r1 live die falsche Zahl (0/4), frei gerechnet 4/4
+    assert number_checks[0][0] == "deepseek-r1:14b" and "response_format" not in number_checks[0][3]
+    scores = [e for e in self_optimize._read_interactions() if e.get("type") == "quality_score"]
+    assert [s["score"] for s in scores[-2:]] == [1.0, 5.0]                     # der Router lernt den Fehlgriff
+    run = [e for e in self_optimize._read_interactions() if e.get("type") == "fugu_run"][-1]
+    assert run["number_check"] is True
+    assert run["trace"][0]["verdict"]["score"] == 5.0 and run["trace"][0]["number_check"]["score"] == 1.0
+
+
+def test_the_number_check_only_runs_for_questions_with_numbers_and_can_be_switched_off():
+    def answers(model, system, prompt, kwargs):
+        return verdict(5) if "VERIFIER" in system else "Antwort"
+    coordinator, calls = make_coordinator(answers)
+    coordinator.run_ensemble("Warum ist der Himmel blau?", task_type="reasoning")
+    assert not [c for c in calls if "prüfst NUR die Zahlen" in c[1]]
+    coordinator, calls = make_coordinator(answers, number_check=False)
+    coordinator.run_ensemble(TRAIN, task_type="reasoning")
+    assert not [c for c in calls if "prüfst NUR die Zahlen" in c[1]]
+    coordinator, calls = make_coordinator(answers)
+    coordinator.run_ensemble(TRAIN, task_type="reasoning")
+    assert len([c for c in calls if "prüfst NUR die Zahlen" in c[1]]) == 1
+
+
+def test_an_unusable_number_check_keeps_the_first_verdict():
+    def answers(model, system, prompt, kwargs):
+        if "prüfst NUR die Zahlen" in system:
+            return "kein JSON"
+        return verdict(4.5) if "VERIFIER" in system else "96,2 km/h"
+    coordinator, _ = make_coordinator(answers)
+    result = coordinator.run_ensemble(TRAIN, task_type="reasoning")
+    assert result["ok"] and result["score"] == 4.5 and result["rounds"] == 1

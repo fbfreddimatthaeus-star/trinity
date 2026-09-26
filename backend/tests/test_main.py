@@ -5,6 +5,7 @@ haben ihre eigenen Tests (test_tts_service.py/test_stt_service.py); hier
 zählt nur, DASS/WANN sie aufgerufen werden, nicht WIE sie klingen."""
 from __future__ import annotations
 
+import os
 import threading
 import time
 from unittest.mock import MagicMock, patch
@@ -29,7 +30,7 @@ def make_core(**overrides) -> TrinityCore:
         "local_llm": {"enabled": False},
         "anthropic": {"api_key": "sk-ant-DEIN-KEY"},
         "telegram": {"bot_token": "", "chat_id": "", "allowed_user_id": ""},
-        "memory": {"vault_path": "C:\\nonexistent-vault-for-tests"},
+        "memory": {"vault_path": os.environ["TRINITY_TEST_VAULT"]},  # conftest: im Sandkasten, nie auf C:\
         "voice_loop": {"enabled": True},
         "wake_word": {"enabled": False},
         "game_mode": {"enabled": True},
@@ -2296,3 +2297,29 @@ def test_the_real_startup_path_announces_problems():
     import inspect
 
     assert "core.announce_startup_problems()" in inspect.getsource(main_module.main_async)
+
+
+# ---- B8 (2026-09-26): der Stream-Broadcaster leert die Blase nur, wenn schon etwas gezeigt wurde ----
+def test_stream_broadcaster_resets_only_after_real_fragments():
+    core = make_core()
+    core.broadcast = MagicMock()
+    on_chunk = core._make_stream_broadcaster("s1")
+    on_chunk.reset_if_dirty()                      # noch nichts gezeigt -> nichts zu leeren
+    assert core.broadcast.call_count == 0
+    on_chunk("Hal")
+    on_chunk.reset_if_dirty()
+    on_chunk.reset_if_dirty()                      # zweimal hintereinander -> nur ein Reset
+    sent = [c.args[0] for c in core.broadcast.call_args_list]
+    assert sent == [{"type": "stream_chunk", "stream_id": "s1", "text": "Hal", "done": False},
+                    {"type": "stream_chunk", "stream_id": "s1", "text": "", "reset": True, "done": False}]
+
+
+def test_an_abandoned_stream_never_resets():
+    core = make_core()
+    core.broadcast = MagicMock()
+    abandon = threading.Event()
+    on_chunk = core._make_stream_broadcaster("s2", abandon)
+    on_chunk("Teil")
+    abandon.set()
+    on_chunk.reset_if_dirty()
+    assert [c.args[0].get("reset") for c in core.broadcast.call_args_list] == [None]

@@ -78,3 +78,27 @@ def test_psutil_failure_never_blocks():
         guard = make_guard()
         assert guard.available_gb() is None
         assert guard.status() == (mg.OK, None)
+
+
+# ---- 2026-09-26 (STATUS.md B2): Schwellen nach Modellgröße ----
+@pytest.mark.parametrize("model_gb, warn, abort", [
+    (None, 4.0, 2.0),          # Größe unbekannt: wie bisher
+    (9.0, 4.0, 2.0),           # 14B-Modell: unverändert
+    (20.0, 4.0, 2.0),          # größer: nie strenger als eingestellt
+    (4.5, 2.0, 1.0),           # halb so groß: halbe Schwellen
+    (0.4, 1.0, 0.5),           # 0,5B-Reflexmodell: Mindestwerte
+])
+def test_thresholds_scale_with_the_model_size(model_gb, warn, abort):
+    assert make_guard().thresholds(model_gb) == pytest.approx((warn, abort))
+
+
+def test_a_small_model_still_loads_where_a_14b_would_be_blocked():
+    guard = with_available(make_guard(), 1.5)
+    assert guard.status(9.0)[0] == mg.CRITICAL
+    assert guard.status(0.4)[0] == mg.OK
+
+
+def test_scaling_can_be_switched_off():
+    guard = with_available(make_guard(scale_by_model_size=False), 1.5)
+    assert guard.thresholds(0.4) == (4.0, 2.0)
+    assert guard.status(0.4)[0] == mg.CRITICAL

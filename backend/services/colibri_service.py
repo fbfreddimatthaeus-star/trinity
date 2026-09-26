@@ -457,7 +457,10 @@ class ColibriService:
         finally:
             self._active_requests -= 1
             self._last_used = time.monotonic()
-        raw = data.get("probabilities", data.get("probs", data.get("distribution")))
+        # Die echte Engine (v1.12.1, Live-Test 2026-09-26) antwortet mit
+        # {"object": "brio.choice", "answer", "entropy", "choices": [{"option", "p", ...}]},
+        # nach p sortiert — nicht in der Reihenfolge der Optionen.
+        raw = data.get("probabilities", data.get("probs", data.get("distribution", data.get("choices"))))
         if isinstance(raw, dict):
             raw = [raw.get(option, 0.0) for option in options]
         if isinstance(raw, list) and raw and isinstance(raw[0], dict):

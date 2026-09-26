@@ -37,11 +37,16 @@ class Handler(BaseHTTPRequestHandler):
         payload = json.loads(self.rfile.read(length) or b"{}")
         Handler.requests_seen.append((self.path, payload, dict(self.headers)))
         if self.path == "/v1/brio":
+            # Antwortform der echten Engine (openai_server.py v1.12.1, live geprüft 2026-09-26):
+            # "choices" nach p absteigend sortiert, nicht in der Reihenfolge der Optionen.
             options = payload.get("options", [])
             probs = [0.1] * len(options)
             if probs:
                 probs[-1] = 1.0 - 0.1 * (len(options) - 1)
-            self._json(200, {"probabilities": probs, "entropy": 0.42})
+            choices = sorted(({"option": o, "p": p, "logprob": -1.0, "tokens": 1, "mean_logprob": -1.0}
+                              for o, p in zip(options, probs)), key=lambda c: -c["p"])
+            self._json(200, {"object": "brio.choice", "answer": choices[0]["option"] if choices else "",
+                             "entropy": 0.42, "normalize": "mean", "choices": choices})
             return
         if self.path != "/v1/chat/completions":
             self._json(404, {"error": "not found"})

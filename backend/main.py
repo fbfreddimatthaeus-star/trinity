@@ -504,10 +504,25 @@ class TrinityCore:
         broadcasten (anders als vorher: früher hing das Ergebnis nur
         ungenutzt im `stage2`-Dict, jetzt broadcastet schon `handle_user_text`
         selbst währenddessen, siehe Docstring dort)."""
+        emitted = {"any": False}
+
         def _on_chunk(delta: str) -> None:
             if abandon_event is not None and abandon_event.is_set():
                 return
+            if delta:
+                emitted["any"] = True
             self.broadcast({"type": "stream_chunk", "stream_id": stream_id, "text": delta, "done": False})
+
+        def _reset_if_dirty() -> None:
+            # B8 (2026-09-26): der ModelRouter ruft das vor jedem weiteren Versuch auf.
+            # Scheiterte ein Modell MITTEN im Stream, leert die UI die Blase, statt die
+            # Antwort des nächsten Modells an die alten Fragmente anzuhängen.
+            if not emitted["any"] or (abandon_event is not None and abandon_event.is_set()):
+                return
+            emitted["any"] = False
+            self.broadcast({"type": "stream_chunk", "stream_id": stream_id, "text": "", "reset": True, "done": False})
+
+        _on_chunk.reset_if_dirty = _reset_if_dirty
         return _on_chunk
 
     def _broadcast_trinity_message(self, text: str, stream_id: str | None = None, meta: dict | None = None) -> None:

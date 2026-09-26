@@ -50,12 +50,32 @@ def test_mouse_click_returns_false_on_failure():
 # (siehe Docstring: Unicode-/Umlaut-Zuverlässigkeit)
 # ----------------------------------------------------------------------
 def test_keyboard_type_copies_to_clipboard_and_pastes():
-    with patch("pyperclip.copy", create=True) as mock_copy, \
+    with patch("pyperclip.paste", return_value="", create=True), \
+         patch("pyperclip.copy", create=True) as mock_copy, \
          patch("pyautogui.hotkey", create=True) as mock_hotkey:
         agent = WindowsAgentService()
         assert agent.keyboard_type("Hallo Trinity, äöüß!") is True
     mock_copy.assert_called_once_with("Hallo Trinity, äöüß!")
     mock_hotkey.assert_called_once_with("ctrl", "v")
+
+
+def test_keyboard_type_restores_the_previous_text_after_pasting():
+    """2026-09-26: vorher blieb Trinitys Text in der echten Zwischenablage des Nutzers."""
+    calls = []
+    with patch("pyperclip.paste", return_value="Notiz des Nutzers", create=True), \
+         patch("pyperclip.copy", side_effect=lambda t: calls.append(("copy", t)), create=True), \
+         patch("pyautogui.hotkey", side_effect=lambda *k: calls.append(("hotkey", k)), create=True), \
+         patch("backend.services.windows_agent.time.sleep", side_effect=lambda s: calls.append(("sleep", s))):
+        assert WindowsAgentService().keyboard_type("Suchbegriff") is True
+    assert calls == [("copy", "Suchbegriff"), ("hotkey", ("ctrl", "v")), ("sleep", 0.5), ("copy", "Notiz des Nutzers")]
+
+
+def test_keyboard_type_still_types_when_the_clipboard_cannot_be_read():
+    with patch("pyperclip.paste", side_effect=RuntimeError("kein Text"), create=True), \
+         patch("pyperclip.copy", create=True) as mock_copy, \
+         patch("pyautogui.hotkey", create=True):
+        assert WindowsAgentService().keyboard_type("Text") is True
+    mock_copy.assert_called_once_with("Text")
 
 
 def test_keyboard_type_empty_string_does_nothing():
@@ -66,7 +86,8 @@ def test_keyboard_type_empty_string_does_nothing():
 
 
 def test_keyboard_type_returns_false_on_failure():
-    with patch("pyperclip.copy", side_effect=RuntimeError("boom"), create=True):
+    with patch("pyperclip.paste", return_value="", create=True), \
+         patch("pyperclip.copy", side_effect=RuntimeError("boom"), create=True):
         agent = WindowsAgentService()
         assert agent.keyboard_type("Text") is False
 
@@ -122,3 +143,14 @@ def test_focus_browser_returns_false_when_no_browser_window_found():
     agent.switch_to_window = MagicMock(return_value=False)
     assert agent.focus_browser() is False
     assert agent.switch_to_window.call_count == 4  # Chrome, Brave, Edge, Firefox — alle probiert
+
+
+# ---- 2026-09-26: auch Trinitys eigener Browser bekommt aus "YouTube" eine echte Adresse ----
+def test_open_browser_resolves_a_bare_site_name_before_navigating():
+    page = MagicMock()
+    playwright = MagicMock()
+    playwright.chromium.launch.return_value.new_page.return_value = page
+    sync_playwright = MagicMock(return_value=MagicMock(start=MagicMock(return_value=playwright)))
+    with patch("playwright.sync_api.sync_playwright", sync_playwright):
+        assert WindowsAgentService().open_browser("YouTube") is True
+    page.goto.assert_called_once_with("https://www.youtube.com", timeout=15000)

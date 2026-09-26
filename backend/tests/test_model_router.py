@@ -664,3 +664,30 @@ def test_a_failing_codebase_rag_never_breaks_the_code_answer():
     assert result["source"] == "ollama-qwen2.5-coder:14b"
     assert local.ask.call_args.args[1] == "system"
 
+
+
+# ---- B8 (2026-09-26): Fehlschlag MITTEN im Stream -> Blase leeren, bevor das nächste Modell streamt ----
+def test_a_failure_after_streamed_fragments_resets_the_bubble_before_the_next_model():
+    events = []
+
+    def on_chunk(delta):
+        events.append(("chunk", delta))
+    on_chunk.reset_if_dirty = lambda: events.append(("reset",))
+
+    def first_streams_then_fails(model, system, messages, **kwargs):
+        if model == "qwen2.5:14b":
+            kwargs["on_chunk"]("Halb")
+            raise LocalLLMError("Verbindung weg", kind="unreachable")
+        kwargs["on_chunk"]("Neu")
+        return "Neu"
+    router, local, _ = make_router(local_ask_side_effect=first_streams_then_fails)
+    result = router.ask("system", [{"role": "user", "content": "hi"}], on_chunk=on_chunk)
+    assert result["text"] == "Neu"
+    # vor JEDEM Versuch gefragt; ob wirklich geleert wird, entscheidet der Callback selbst
+    assert events == [("reset",), ("chunk", "Halb"), ("reset",), ("chunk", "Neu")]
+
+
+def test_the_stream_callback_is_forgotten_after_the_call():
+    router, _, _ = make_router(local_ask_side_effect=["ok"])
+    router.ask("system", [{"role": "user", "content": "hi"}], on_chunk=MagicMock())
+    assert router._tls.stream is None

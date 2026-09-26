@@ -109,6 +109,18 @@ def test_brio_accepts_dict_shaped_answers(monkeypatch, server):
     assert svc.brio("?", ["ja", "nein"])["probabilities"] == [0.7, 0.3]
 
 
+def test_brio_reads_the_real_engines_sorted_choices(monkeypatch, server):
+    """Live-Test 2026-09-26 gegen Colibri v1.12.1: die Engine liefert `choices` nach p
+    sortiert — vorher kam hier "keine Verteilung", und Jev fiel auf Ollama zurück."""
+    svc = make(server)
+    fake = MagicMock()
+    fake.json.return_value = {"object": "brio.choice", "answer": "nein", "entropy": 0.6,
+                              "choices": [{"option": "nein", "p": 0.8, "logprob": -0.2},
+                                          {"option": "ja", "p": 0.2, "logprob": -1.6}]}
+    monkeypatch.setattr(colibri_service.requests, "post", lambda *a, **k: fake)
+    assert svc.brio("?", ["ja", "nein"]) == {"probabilities": [0.2, 0.8], "entropy": 0.6}
+
+
 def test_autostart_needs_binary_and_model_folder():
     svc = make(f"http://127.0.0.1:{free_port()}", auto_start=True)
     with pytest.raises(ColibriError) as info:

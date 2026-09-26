@@ -415,3 +415,46 @@ def test_a_clean_address_still_goes_to_the_configured_browser():
     with patch("backend.services.control_service.os.startfile") as startfile:
         svc.open_browser("https://example.com/pfad?a=1&b=2#teil")
     startfile.assert_called_once_with(EDGE, arguments="https://example.com/pfad?a=1&b=2#teil")
+
+
+# ---- 2026-09-26: Seitenname statt Adresse ("Mach mal YouTube in meinem Browser auf" -> url "YouTube") ----
+@pytest.mark.parametrize("raw, expected", [
+    ("YouTube", "https://www.youtube.com"),
+    ("https://YouTube", "https://www.youtube.com"),
+    ("https://YouTube/", "https://www.youtube.com"),
+    ("youtube music", "https://music.youtube.com"),
+    ("Netflix", "https://www.netflix.com"),
+    ("Disney+", "https://www.disneyplus.com"),
+    ("youtube.com", "https://youtube.com"),
+    ("https://www.youtube.com/watch?v=abc", "https://www.youtube.com/watch?v=abc"),
+    ("localhost:8090", "https://localhost:8090"),
+    ("http://192.168.1.5:8090/x", "http://192.168.1.5:8090/x"),
+    ("  example.com  ", "https://example.com"),
+])
+def test_normalize_url_turns_site_names_into_addresses_and_keeps_real_addresses(raw, expected):
+    assert cs.normalize_url(raw) == expected
+
+
+def test_an_unknown_name_without_a_domain_becomes_a_web_search_instead_of_a_dead_address():
+    assert cs.normalize_url("Elektriker Innung Köln") == "https://duckduckgo.com/?q=Elektriker+Innung+K%C3%B6ln"
+
+
+@pytest.mark.parametrize("raw", ["file:///C:/Windows/System32/calc.exe", "ms-settings:display", "javascript:alert(1)"])
+def test_other_schemes_never_reach_the_browser_as_such(raw):
+    assert cs.normalize_url(raw).startswith("https://duckduckgo.com/?q=")
+
+
+def test_open_browser_opens_youtube_for_the_bare_site_name():
+    svc, _ = make_service()
+    with patch("backend.services.control_service.os.startfile") as startfile:
+        assert svc.open_browser("YouTube") is True
+    startfile.assert_called_once_with("https://www.youtube.com")
+
+
+def test_the_search_engine_is_configurable_and_a_broken_template_falls_back():
+    svc = ControlService(MagicMock(), {"apps": {"search_url": "https://www.google.com/search?q={query}"}})
+    with patch("backend.services.control_service.os.startfile") as startfile:
+        svc.open_browser("Elektriker Köln")
+    startfile.assert_called_once_with("https://www.google.com/search?q=Elektriker+K%C3%B6ln")
+    assert cs.normalize_url("x y", "ohne platzhalter") == "https://duckduckgo.com/?q=x+y"
+    assert cs.normalize_url("x y", "ms-settings:{query}") == "https://duckduckgo.com/?q=x+y"

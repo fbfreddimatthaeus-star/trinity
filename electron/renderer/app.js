@@ -184,6 +184,11 @@
 
   function handleStreamChunk(data) {
     let el = activeStreams.get(data.stream_id);
+    // B8 (2026-09-26): ein Modell scheiterte mitten im Stream, das nächste fängt neu an.
+    if (data.reset) {
+      if (el) el.textContent = "";
+      return;
+    }
     if (!el) {
       el = appendMessage("trinity", "");
       activeStreams.set(data.stream_id, el);
