@@ -52,7 +52,8 @@
   "budget": {
     "daily_limit_usd": 2.0,
     "warn_threshold_pct": 80,
-    "usd_to_eur_rate": 0.92
+    "usd_to_eur_rate": 0.92,
+    "prices": {}
   },
   "tts": {
     "engine": "pyttsx3",

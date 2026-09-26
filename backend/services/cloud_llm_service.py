@@ -29,7 +29,10 @@ tun ist. Der ModelRouter fängt sie ab und macht mit der nächsten Stufe weiter
 in logs/interactions.json (Regel 3), Token-Zahlen zusätzlich in
 logs/tokens.json. Bekannte Grenze: BudgetGuard kennt nur Claude-Preise — die
 anderen Provider werden mit Kosten 0 protokolliert (Preise je Modell sind
-nicht hinterlegt), ihre Tokens sind aber vollständig sichtbar.
+nicht hinterlegt), ihre Tokens sind aber vollständig sichtbar. B-d (2026-09-26):
+Preise je Provider/Modell lassen sich unter budget.prices eintragen (Standard
+leer) — dann kostet der Aufruf im Log, zählt ins Tagesbudget und stoppt, wenn
+es erschöpft ist.
 """
 from __future__ import annotations
 
@@ -391,6 +394,13 @@ class CloudLLMService:
                     f"{_PIP_HINT.get(sdk, 'pip install ' + sdk)}",
                     kind="sdk_missing", provider=provider,
                 )
+            price = token_log.price_for(cfg_get(self._settings, "budget.prices", {}), provider, model_name)
+            if price and any(price) and self.budget_guard is not None and not self.budget_guard.claude_allowed():
+                # B-d: ein Provider mit Preis hält dasselbe Tagesbudget ein wie Claude.
+                raise CloudProviderError(
+                    f"Tagesbudget ist erschöpft — heute keine Aufrufe mehr bei {PROVIDERS[provider]['label']}.",
+                    kind="rate_limit", provider=provider,
+                )
             sdk = PROVIDERS[provider]["sdk"]
             if sdk == "anthropic":
                 text, usage = self._call_claude(
@@ -425,10 +435,16 @@ class CloudLLMService:
         latency_ms = int((time.monotonic() - started) * 1000)
         self._tls.usage = {"input": usage[0], "output": usage[1], "provider": provider, "model": model_name}
         if provider != "anthropic":  # LLMService protokolliert Claude-Tokens (inkl. Kosten) selbst
+            cost = token_log.cost_with_price(price, usage[0], usage[1])
             token_log.log_usage(
                 model=model_name, input_tokens=usage[0], output_tokens=usage[1],
-                task_type=task_type, source=f"cloud-{provider}",
+                task_type=task_type, source=f"cloud-{provider}", cost_usd=cost,
             )
+            if cost > 0 and self.budget_guard is not None:
+                try:
+                    self.budget_guard.check_and_warn()
+                except Exception as exc:  # noqa: BLE001 — eine Warnung darf nie die Antwort kippen
+                    logger.debug("Budget-Warnung fehlgeschlagen: %s", exc)
         self._log_call(provider, model_name, task_type, started, ok=True, tokens_in=usage[0], tokens_out=usage[1])
         return {
             "text": text, "provider": provider, "model": model_name,

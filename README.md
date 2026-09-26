@@ -76,6 +76,9 @@ Du hast XTTS als Stimme gewählt, aber es läuft ohne Grafikkarte-Unterstützung
 **„Tageslimit für Claude API erreicht. Ich nutze nur noch lokale Modelle.“**
 Das eingestellte Tagesbudget für Claude ist aufgebraucht. Trinity arbeitet mit den lokalen Modellen weiter; morgen ist Claude wieder verfügbar. Das Limit steht in `config\settings.json` unter `budget` → `daily_limit_usd`.
 
+**Kosten anderer Cloud-Anbieter (OpenAI, Gemini, Groq …)**
+Trinity zählt deren Tokens immer mit, kennt aber ihre Preise nicht (sie ändern sich, Gratis-Kontingente kosten nichts). Wer Kosten sehen will, trägt die Preise des Anbieters (US-Dollar je 1 Million Tokens) in `config\settings.json` unter `budget` → `prices` ein, z.B. `"prices": {"gemini": {"input_per_m": 0.3, "output_per_m": 2.5}, "openai/gpt-4o": {"input_per_m": 2.5, "output_per_m": 10}}` („anbieter/modell“ gilt vor „anbieter“). Dann erscheinen die Kosten im Wochenbericht, zählen ins Tagesbudget, und ist es aufgebraucht, pausiert auch dieser Anbieter bis morgen.
+
 **Die erste Antwort dauert sehr lange**
 Beim ersten Mal (und nach längerer Pause) muss das Modell erst geladen werden — das kann bis zu einer Minute dauern. Auch die Spracherkennung lädt beim allerersten Sprechen einmalig ca. 1,5 GB herunter. Danach geht es deutlich schneller.
 

@@ -600,3 +600,39 @@ def test_claude_streams_through_llm_service_but_never_its_apology(monkeypatch):
     with pytest.raises(CloudProviderError):
         service.call_sync("anthropic", None, [{"role": "user", "content": "hi"}], on_chunk=chunks.append)
     assert chunks == []
+
+
+# ----------------------------------------------------------------------
+# B-d (2026-09-26) — Kosten aus budget.prices, gleiches Tagesbudget wie Claude
+# ----------------------------------------------------------------------
+def test_a_priced_provider_logs_its_cost_and_keeps_the_daily_budget(monkeypatch):
+    logged = []
+    monkeypatch.setattr(cloud_llm_service.token_log, "log_usage", lambda **kw: logged.append(kw))
+    guard = MagicMock()
+    guard.claude_allowed.return_value = True
+    settings = settings_with(groq={"api_key": "gsk-test-123456789", "enabled": True})
+    settings["budget"] = {"prices": {"groq": {"input_per_m": 1.0, "output_per_m": 2.0}}}
+    service = CloudLLMService(settings, budget_guard=guard)
+    FakeOpenAI.instances.clear()
+    service._openai_client("groq", "gsk-test-123456789").create.return_value = openai_response(
+        prompt_tokens=1_000_000, completion_tokens=500_000)
+    service.call_sync("groq", None, [{"role": "user", "content": "hi"}])
+    assert logged[-1]["cost_usd"] == pytest.approx(2.0) and logged[-1]["source"] == "cloud-groq"
+    guard.check_and_warn.assert_called_once()
+
+    guard.claude_allowed.return_value = False
+    with pytest.raises(CloudProviderError) as info:
+        service.call_sync("groq", None, [{"role": "user", "content": "hi"}])
+    assert "Tagesbudget ist erschöpft" in str(info.value)
+
+
+def test_without_a_price_the_budget_never_stops_a_provider(monkeypatch):
+    logged = []
+    monkeypatch.setattr(cloud_llm_service.token_log, "log_usage", lambda **kw: logged.append(kw))
+    guard = MagicMock()
+    guard.claude_allowed.return_value = False                    # Budget voll — betrifft nur Provider mit Preis
+    service = CloudLLMService(settings_with(gemini={"api_key": "AIza-test-1234567890", "enabled": True}),
+                              budget_guard=guard)
+    assert service.call_sync("gemini", None, [{"role": "user", "content": "hi"}])["text"] == "Hallo"
+    assert logged[-1]["cost_usd"] == 0.0
+    guard.check_and_warn.assert_not_called()
