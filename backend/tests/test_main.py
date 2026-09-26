@@ -2386,3 +2386,26 @@ def test_write_ws_token_lands_next_to_settings_json_and_changes_every_start():
     second = main_module.write_ws_token()
     assert second != first and path.read_text(encoding="utf-8") == second
     assert not path.with_name(path.name + ".tmp").exists()
+
+
+def test_self_dev_cycle_prefers_a_new_intent_for_repeated_requests(monkeypatch):
+    """C1 (2026-09-26): wiederholte Chat-Anfragen gehen einer allgemeinen Verbesserungsidee vor —
+    beide laufen danach durch dieselbe Genehmigungs-Pipeline."""
+    from backend.services import self_optimize
+
+    core = make_core()
+    core.self_dev = MagicMock(enabled=True)
+    monkeypatch.setattr(self_optimize, "run_nightly_analysis", lambda model_router=None: None)
+    generic = MagicMock(return_value={"id": "sd-allgemein"})
+    monkeypatch.setattr(self_optimize, "generate_structured_suggestion", generic)
+    new_intent = MagicMock(return_value={"id": "sd-intent"})
+    monkeypatch.setattr(self_optimize, "generate_new_intent_suggestion", new_intent)
+    core.trigger_self_dev_cycle()
+    new_intent.assert_called_once_with(core.router, decisions=core.decision_engine)
+    generic.assert_not_called()
+    core.self_dev.advance_to_proof.assert_called_once_with("sd-intent")
+
+    new_intent.return_value = None
+    core.trigger_self_dev_cycle()
+    generic.assert_called_once()
+    core.self_dev.advance_to_proof.assert_called_with("sd-allgemein")

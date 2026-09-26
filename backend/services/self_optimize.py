@@ -579,3 +579,205 @@ def cancel_observation_period() -> None:
         logger.info("48h-Beobachtungszeitraum abgebrochen")
     except OSError as exc:
         logger.warning("Konnte Beobachtungszeitraum nicht abbrechen: %s", exc)
+
+
+# ----------------------------------------------------------------------
+# C1 (2026-09-26) — Zieldatei „Selbstentwicklungs-Prioritäten“: dieselbe Anfrage 5×+ ohne
+# eigenen Intent -> Vorschlag für einen neuen Intent (Kategorie new_intent). Er läuft durch
+# denselben Genehmigungsweg wie jeder Vorschlag (Codegen -> Tests -> Telegram), nie ohne Okay.
+# ----------------------------------------------------------------------
+NEW_INTENT_MIN_REPEATS = 5
+NEW_INTENT_LOOKBACK_DAYS = 14
+NEW_INTENT_TARGET = "backend/agents/orchestrator.py"
+NEW_INTENT_MAX_JEV_CHECKS = 20
+_GENERAL_INTENTS = {"chat", "default"}
+_REPEAT_OVERLAP = 0.6             # sicher dieselbe Anfrage, ohne Modell
+_REPEAT_CANDIDATE_OVERLAP = 0.25  # vielleicht dieselbe — Jev entscheidet
+_REPEAT_JEV_THRESHOLD = 0.75      # wie goal_agent.REPEAT_THRESHOLD
+_REQUEST_STOPWORDS = {
+    "trinity", "bitte", "mal", "mir", "mich", "dir", "was", "wie", "wer", "wo", "wann", "warum", "ist", "sind",
+    "der", "die", "das", "den", "dem", "des", "ein", "eine", "einen", "einem", "und", "oder", "aber", "ich", "du",
+    "kannst", "könntest", "kann", "soll", "sollst", "hast", "habe", "hat", "gibt", "gib", "sag", "sage", "noch",
+    "heute", "gerade", "jetzt", "schon", "auch", "nur", "denn", "doch", "für", "fuer", "mit", "von", "zum", "zur",
+    "auf", "aus", "bei", "nach", "über", "ueber", "uns", "euch", "ihr", "sie", "es", "hey", "hallo", "danke",
+}
+_NEW_INTENT_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "worth_it": {"type": "boolean"},
+        "intent_name": {"type": "string"},
+        "keywords": {"type": "array", "items": {"type": "string"}},
+        "behavior": {"type": "string"},
+    },
+    "required": ["worth_it", "intent_name", "keywords", "behavior"],
+}
+
+
+def _request_words(text: str) -> set[str]:
+    return {w for w in re.findall(r"[a-zäöüß0-9]+", str(text or "").lower())
+            if len(w) > 2 and w not in _REQUEST_STOPWORDS}
+
+
+def _overlap(a: set[str], b: set[str]) -> float:
+    return len(a & b) / len(a | b) if a and b else 0.0
+
+
+def _same_request(decisions, first: str, other: str) -> bool:
+    """Jev (wie goal_agent._is_repeat): wollen beide Anfragen im Kern dasselbe? Beide
+    Antwort-Reihenfolgen, gemittelt — ein Modell, das die erste Option bevorzugt, kippt
+    das Ergebnis so nicht."""
+    question = "Wollen diese beiden Anfragen an einen Sprachassistenten im Kern dasselbe?"
+    yes, no = "Ja — dieselbe Art Anfrage, nur anders formuliert", "Nein — etwas anderes"
+    context = f"Anfrage 1: „{first}“\nAnfrage 2: „{other}“"
+    try:
+        choices = [decisions.choose(question, {"yes": yes, "no": no}, context=context),
+                   decisions.choose(question, {"no": no, "yes": yes}, context=context)]
+    except Exception as exc:  # noqa: BLE001 — Regel 4: dann eben nur die Wortüberlappung
+        logger.debug("Jev-Vergleich übersprungen: %s", exc)
+        return False
+    usable = [c for c in choices if getattr(c, "usable", False)]
+    if not usable:
+        return False
+    return sum(c.probabilities.get("yes", 0.0) for c in usable) / len(usable) >= _REPEAT_JEV_THRESHOLD
+
+
+def find_repeated_requests(
+    interactions: list[dict[str, Any]], decisions=None, min_repeats: int = NEW_INTENT_MIN_REPEATS,
+) -> list[dict[str, Any]]:
+    """Gruppen ähnlicher Nutzer-Anfragen, die nur als allgemeiner Chat beantwortet wurden
+    (intent chat/default), größte zuerst: [{"examples": [...], "count": n}], nur ab
+    `min_repeats`. Stufe 1: Wortüberlappung ≥ 60 % mit dem ersten Beispiel einer Gruppe
+    (ohne Füllwörter). Stufe 2: bei 25-60 % entscheidet Jev (`decisions.choose`) —
+    höchstens NEW_INTENT_MAX_JEV_CHECKS Modellaufrufe je Analyse."""
+    groups: list[dict[str, Any]] = []
+    checks = 0
+    for entry in interactions:
+        if entry.get("type") != "interaction" or entry.get("intent") not in _GENERAL_INTENTS:
+            continue
+        text = str(entry.get("user_text") or "").strip()
+        words = _request_words(text)
+        if not words:
+            continue
+        home = None
+        for group in groups:
+            overlap = _overlap(words, group["words"])
+            if overlap >= _REPEAT_OVERLAP:
+                home = group
+            elif overlap >= _REPEAT_CANDIDATE_OVERLAP and decisions is not None and checks < NEW_INTENT_MAX_JEV_CHECKS:
+                checks += 2
+                if _same_request(decisions, group["examples"][0], text):
+                    home = group
+            if home is not None:
+                break
+        if home is None:
+            groups.append({"words": words, "examples": [text]})
+        else:
+            home["examples"].append(text)
+    found = [{"examples": g["examples"], "count": len(g["examples"])} for g in groups if len(g["examples"]) >= min_repeats]
+    return sorted(found, key=lambda g: -g["count"])
+
+
+def _describe_new_intent(model_router, group: dict[str, Any]) -> dict[str, Any] | None:
+    """Das Modell entscheidet, ob sich ein eigener Befehl lohnt, und beschreibt ihn.
+    Grüße, Smalltalk und Wissensfragen beantwortet der Chat ohnehin gut — kein Intent."""
+    examples = "\n".join(f"- {text}" for text in group["examples"][:10])
+    prompt = (
+        f"Diese Anfrage kam in den letzten {NEW_INTENT_LOOKBACK_DAYS} Tagen {group['count']}-mal, und Trinity "
+        f"hat sie jedes Mal nur als allgemeinen Chat beantwortet:\n{examples}\n\n"
+        "Lohnt sich ein eigener Befehl (Intent) mit fester Erkennung und eigener Handlung? Ja nur, wenn eine "
+        "feste Handlung klar besser wäre als eine Chat-Antwort (z.B. einen Wert nachschlagen, etwas am PC "
+        "auslösen, eine feste Auskunft geben). Grüße, Smalltalk, Dank und allgemeine Wissensfragen: nein.\n"
+        "Antworte nur mit JSON: worth_it (true/false), intent_name (kurz, snake_case), keywords (2-6 typische "
+        "Wortgruppen in Kleinbuchstaben, an denen man die Anfrage erkennt), behavior (1 Satz: was der Handler tut)."
+    )
+    try:
+        result = model_router.ask(
+            "Du prüfst für einen Sprachassistenten, ob wiederkehrende Anfragen einen eigenen Befehl brauchen. "
+            "Du antwortest ausschließlich mit JSON.",
+            [{"role": "user", "content": prompt}], task_type="default", response_format=_NEW_INTENT_SCHEMA,
+        )
+    except Exception as exc:  # noqa: BLE001 — Regel 5: nie crashen
+        logger.warning("Neuer-Intent-Prüfung fehlgeschlagen: %s", exc)
+        return None
+    raw = str((result or {}).get("text") or "").strip()
+    fence = _JSON_FENCE_RE.search(raw)
+    try:
+        idea = json.loads(fence.group(1).strip() if fence else raw)
+    except json.JSONDecodeError:
+        logger.info("Neuer-Intent-Prüfung: kein gültiges JSON: %r", raw[:200])
+        return None
+    if not isinstance(idea, dict) or idea.get("worth_it") is not True:
+        return None
+    name = re.sub(r"[^a-z0-9_]+", "_", str(idea.get("intent_name") or "").lower()).strip("_")[:30]
+    keywords = [str(k).strip().lower() for k in idea.get("keywords") or [] if str(k).strip()][:6]
+    behavior = str(idea.get("behavior") or "").strip()
+    if not name or not keywords or not behavior:
+        return None
+    return {"name": name, "keywords": keywords, "behavior": behavior}
+
+
+def generate_new_intent_suggestion(model_router, decisions=None, now: datetime | None = None) -> dict[str, Any] | None:
+    """C1: die größte Gruppe wiederholter, nur als Chat beantworteter Anfragen (≥ 5 in 14 Tagen)
+    als Vorschlag für einen neuen Intent in die Queue — für die Block-5-Pipeline (advance_to_proof:
+    Codegen -> Tests -> Telegram-Genehmigung). Eine Gruppe wird nur EINMAL vorgeschlagen (auch nach
+    Ablehnung nicht erneut). None, wenn nichts ansteht — nie eine Exception."""
+    if model_router is None:
+        return None
+    now = now or datetime.now(timezone.utc)
+    cutoff = now - timedelta(days=NEW_INTENT_LOOKBACK_DAYS)
+    recent = []
+    for entry in _read_interactions():
+        try:
+            if entry.get("type") == "interaction" and datetime.fromisoformat(entry["timestamp"]) >= cutoff:
+                recent.append(entry)
+        except (KeyError, TypeError, ValueError):
+            continue
+    groups = find_repeated_requests(recent, decisions)
+    if not groups:
+        return None
+    valid, reason = validate_target_files([NEW_INTENT_TARGET])
+    if not valid:
+        logger.warning("Neuer-Intent-Vorschlag: Ziel %s nicht zulässig (%s)", NEW_INTENT_TARGET, reason)
+        return None
+    known = [_request_words(" ".join(e.get("examples") or [])) for e in _read_optimize_queue() if e.get("category") == "new_intent"]
+    for group in groups:
+        words = _request_words(" ".join(group["examples"]))
+        if any(_overlap(words, old) >= 0.5 for old in known):
+            continue
+        idea = _describe_new_intent(model_router, group)
+        if idea is None:
+            known.append(words)
+            continue
+        first = group["examples"][0]
+        description = (
+            f"In {NEW_INTENT_TARGET} einen neuen Intent „{idea['name']}“ ergänzen: ein neuer Eintrag in "
+            f"INTENT_KEYWORDS mit den Wortgruppen {idea['keywords']} und ein kleiner Handler dafür — {idea['behavior']}"
+        )
+        entry = {
+            "id": _new_suggestion_id(),
+            "created_at": now.isoformat(),
+            "timestamp": now.isoformat(),
+            "based_on_interactions": group["count"],
+            "suggestion": description,
+            "description": description,
+            "rationale": (f"{group['count']}-mal in {NEW_INTENT_LOOKBACK_DAYS} Tagen ohne passenden Intent gefragt, "
+                          f"z.B. „{first}“ — bisher nur als allgemeiner Chat beantwortet."),
+            "target_files": [NEW_INTENT_TARGET],
+            "category": "new_intent",
+            "intent_name": idea["name"],
+            "keywords": idea["keywords"],
+            "examples": group["examples"][:10],
+            "status": "proposed",
+            "mentioned": False,
+        }
+        queue = _read_optimize_queue()
+        queue.append(entry)
+        try:
+            OPTIMIZE_QUEUE_PATH.parent.mkdir(parents=True, exist_ok=True)
+            OPTIMIZE_QUEUE_PATH.write_text(json.dumps(queue, ensure_ascii=False, indent=2), encoding="utf-8")
+        except OSError as exc:
+            logger.warning("Konnte Neuer-Intent-Vorschlag nicht schreiben: %s", exc)
+            return None
+        logger.info("Neuer-Intent-Vorschlag %s: „%s“ (%d Wiederholungen)", entry["id"], idea["name"], group["count"])
+        return entry
+    return None

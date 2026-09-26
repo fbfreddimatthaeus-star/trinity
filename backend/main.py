@@ -2279,7 +2279,11 @@ class TrinityCore:
             logger.info("trigger_self_dev_cycle: self_dev.enabled ist false — keine strukturierte Pipeline")
             return
         try:
-            suggestion = self_optimize.generate_structured_suggestion(model_router=self.router)
+            # C1 (2026-09-26): wiederholte, nur als Chat beantwortete Anfragen zuerst — ein neuer
+            # Intent für etwas, das der Nutzer nachweislich oft will, geht einer allgemeinen Idee vor.
+            suggestion = self_optimize.generate_new_intent_suggestion(self.router, decisions=self.decision_engine)
+            if suggestion is None:
+                suggestion = self_optimize.generate_structured_suggestion(model_router=self.router)
             if suggestion is not None:
                 self.self_dev.advance_to_proof(suggestion["id"])
             else:

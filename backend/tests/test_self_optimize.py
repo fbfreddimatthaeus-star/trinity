@@ -4,6 +4,7 @@ interactions.json oder memory/optimize_queue.json des Nutzers berührt
 werden."""
 from __future__ import annotations
 
+from datetime import datetime, timedelta, timezone
 from unittest.mock import MagicMock
 
 import pytest
@@ -291,3 +292,79 @@ def test_cancel_observation_period_clears_state():
 def test_cancel_observation_period_without_marker_is_noop():
     self_optimize.cancel_observation_period()  # kein Absturz (Regel 4)
     assert self_optimize.get_observation_state() is None
+
+
+# ----------------------------------------------------------------------
+# C1 (2026-09-26) — wiederholte Anfragen ohne eigenen Intent -> Vorschlag new_intent
+# ----------------------------------------------------------------------
+PEGEL = [
+    "Wie hoch ist der Pegel am Rhein in Köln?",
+    "Trinity, wie hoch ist der Rhein-Pegel in Köln heute?",
+    "Pegel Rhein Köln bitte",
+    "Sag mir den Pegel vom Rhein in Köln",
+    "Was ist der aktuelle Pegel am Rhein in Köln?",
+]
+
+
+def _interactions(texts, intent="chat"):
+    return [{"type": "interaction", "user_text": t, "intent": intent} for t in texts]
+
+
+def test_repeated_chat_requests_are_grouped_but_other_intents_and_one_offs_are_not():
+    entries = _interactions(PEGEL) + _interactions(["Öffne Chrome"] * 6, intent="windows") + \
+        _interactions(["Erzähl mir einen Witz über Katzen"])
+    groups = self_optimize.find_repeated_requests(entries)
+    assert len(groups) == 1 and groups[0]["count"] == 5 and groups[0]["examples"][0] == PEGEL[0]
+    assert self_optimize.find_repeated_requests(_interactions(PEGEL[:4])) == []      # erst ab 5
+
+
+class _FakeChoice:
+    def __init__(self, p_yes):
+        self.probabilities = {"yes": p_yes, "no": 1 - p_yes}
+        self.usable = True
+
+
+def test_jev_decides_when_the_words_only_partly_overlap():
+    texts = ["Wie hoch ist der Pegel am Rhein in Köln?"] + ["Wasserstand Rhein Köln aktuell?"] * 4
+    decisions = MagicMock()
+    decisions.choose.return_value = _FakeChoice(0.9)
+    assert self_optimize.find_repeated_requests(_interactions(texts), decisions)[0]["count"] == 5
+    decisions.choose.return_value = _FakeChoice(0.2)
+    assert self_optimize.find_repeated_requests(_interactions(texts), decisions) == []
+    assert self_optimize.find_repeated_requests(_interactions(texts)) == []                  # ohne Jev: nur Wörter
+    decisions.choose.reset_mock()
+    self_optimize.find_repeated_requests(_interactions(texts * 10), decisions)
+    assert decisions.choose.call_count <= self_optimize.NEW_INTENT_MAX_JEV_CHECKS + 1        # gedeckelt
+
+
+def _new_intent_router(worth_it=True):
+    router = MagicMock()
+    router.ask.return_value = {"text": (
+        '{"worth_it": %s, "intent_name": "Rhein-Pegel", "keywords": ["pegel rhein", "rhein-pegel", "wasserstand rhein"], '
+        '"behavior": "schlägt den aktuellen Pegel in Köln bei pegelonline nach und sagt ihn an."}' % str(worth_it).lower())}
+    return router
+
+
+def test_a_new_intent_suggestion_enters_the_normal_approval_pipeline():
+    for text in PEGEL:
+        self_optimize.log_interaction(text, "Das weiß ich leider nicht genau.", intent="chat")
+    router = _new_intent_router()
+    entry = self_optimize.generate_new_intent_suggestion(router)
+    assert entry["category"] == "new_intent" and entry["status"] == "proposed" and entry["id"].startswith("sd-")
+    assert entry["target_files"] == ["backend/agents/orchestrator.py"] and entry["intent_name"] == "rhein_pegel"
+    assert entry["keywords"] == ["pegel rhein", "rhein-pegel", "wasserstand rhein"]
+    assert "INTENT_KEYWORDS" in entry["description"] and "5-mal in 14 Tagen" in entry["rationale"]
+    assert entry["examples"] == PEGEL
+    assert router.ask.call_args.kwargs["response_format"]["required"] == ["worth_it", "intent_name", "keywords", "behavior"]
+    assert self_optimize.get_suggestion_by_id(entry["id"])["category"] == "new_intent"
+    assert self_optimize.generate_new_intent_suggestion(router) is None                    # nie zweimal dieselbe Gruppe
+
+
+def test_no_new_intent_when_the_model_says_chat_is_enough_or_the_requests_are_old():
+    for text in PEGEL:
+        self_optimize.log_interaction(text, "…", intent="default")
+    assert self_optimize.generate_new_intent_suggestion(_new_intent_router(worth_it=False)) is None
+    assert self_optimize._read_optimize_queue() == []
+    later = datetime.now(timezone.utc) + timedelta(days=15)
+    assert self_optimize.generate_new_intent_suggestion(_new_intent_router(), now=later) is None
+    assert self_optimize.generate_new_intent_suggestion(None) is None
