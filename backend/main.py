@@ -892,6 +892,11 @@ class TrinityCore:
         interrupt_event = self.stt.monitor_for_interrupt(stop_monitor)
         completed = self.tts.speak(text, interrupt_event=interrupt_event)
         stop_monitor.set()
+        if not completed and interrupt_event is not None and interrupt_event.is_set():
+            # Testplan 2026-09-27: eine Unterbrechung war bisher nur an der Dauer von "speaking" zu
+            # erkennen (CLAUDE.md: alle State-Übergänge ins Log) — speak() liefert False auch bei einem Fehler.
+            logger.info("Beim Sprechen unterbrochen — höre wieder zu")
+            self_optimize.log_event("tts_interrupted", chars=len(text))
         self.broadcast({"type": "tts_done", "interrupted": not completed})
         return completed
 

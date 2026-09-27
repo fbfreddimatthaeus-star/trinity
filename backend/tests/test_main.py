@@ -633,6 +633,26 @@ def test_speak_with_interrupt_true_still_speaks_as_before():
     core.tts.speak.assert_called_once()
 
 
+def test_an_interruption_is_logged_but_a_failed_voice_is_not():
+    """Testplan 2026-09-27: eine Unterbrechung war nur an der Dauer von "speaking" zu erkennen."""
+    import threading
+
+    from backend.services import self_optimize
+
+    core = make_core()
+    del core._speak_with_interrupt
+    core.broadcast = MagicMock()
+    fired = threading.Event()
+    fired.set()
+    core.stt.monitor_for_interrupt = MagicMock(return_value=fired)
+    core.tts.speak = MagicMock(return_value=False)
+    assert core._speak_with_interrupt("Eine lange Antwort") is False
+    core.stt.monitor_for_interrupt = MagicMock(return_value=threading.Event())    # nie ausgelöst: Stimme kaputt
+    core._speak_with_interrupt("Noch eine Antwort")
+    events = [e for e in self_optimize._read_interactions() if e.get("type") == "tts_interrupted"]
+    assert [e["chars"] for e in events] == [len("Eine lange Antwort")]
+
+
 def test_dashboard_style_turn_stays_silent_but_still_broadcasts_text():
     """Simuliert genau den Zieldatei-10.1.4-Pfad: process_turn(text,
     speak=False) für eine einfache Chat-Nachricht (default-Kategorie, also
