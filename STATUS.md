@@ -72,7 +72,7 @@ Langzeit-Ziele aus `TRINITY_Zieldatei.md`; alle brauchen Hardware, Zugänge oder
 - Die Modellliste beweist nicht, dass ein Modell antwortet (Gemini listet das abgeschaltete `gemini-2.5-flash`); der „Test“-Knopf bleibt die echte Prüfung.
 - OpenAI-Standard `gpt-4o` ist alt, aber verfügbar; das günstigere `gpt-6-luna` wäre ein Kandidat — ohne Key ungetestet.
 - Fugu-Router braucht Daten von mindestens zwei Modellen; die Hintergrund-Vergleiche laufen (D2), 👍/👎 hilft.
-- RAG-Trefferqualität bei allgemeinen Selbstfragen (top_k, Re-Ranking) — Tuning nie abgeschlossen.
+- ~~RAG-Trefferqualität bei allgemeinen Selbstfragen~~ ✅ **P1.3, 27.09.** (Abschnitt „2026-09-27 (Nachmittag) — P1.3“) — deutlich besser, aber nicht gelöst (frische Fragen 3/8); nächster Hebel wäre ein besseres Embedding-Modell (Download, deine Entscheidung).
 - Google/YouTube blockieren automatisierte Websuche (Captcha) — ohne Perplexity-Key lernt Trinity bei allgemeinen Themen fast nur aus Wikipedia.
 - Video-Frame-Analyse ist langsam (~17,5 s pro Bild).
 - Bild-Generierung ohne Sicherheitsfilter — für eine lokale Ein-Nutzer-Instanz akzeptiert, hier nur benannt.
@@ -90,7 +90,7 @@ Reihenfolge: zuerst, was deinen nächsten Handtest sicherer macht (4.2a vor der 
 0. ~~**Wirkungsprüfung für alle Vorschläge**~~ ✅ **erledigt 27.09.** (Abschnitt „2026-09-27 (Nachmittag) — P1.0“).
 1. ~~**4.2a Rauchtest für neue Befehle.**~~ ✅ **erledigt 27.09.** (Abschnitt „2026-09-27 (Nachmittag) — 4.2a“) — echter Pipeline-Lauf bis zur Genehmigungsanfrage mit Rauchtest-Ergebnis in der Nachricht.
 2. ~~**4.7 Flash-Attention messen.**~~ ✅ **erledigt 27.09.** (Abschnitt „2026-09-27 (Nachmittag) — 4.7“). Ursprünglicher Plan: Ollama kurz mit `OLLAMA_FLASH_ATTENTION=1` und `OLLAMA_KV_CACHE_TYPE=q8_0` neu starten (die KV-Quantisierung geht nur mit Flash-Attention und halbiert den KV-Speicher), dieselben Prompt-Längen wie am 26./27.09. messen (605 bis 13.186 Tokens), dazu den freien Arbeitsspeicher mit geladenem 14B. Offen und genau das zeigt die Messung: ob es auf ROCm/RX 6800 XT greift und ob es den Arbeits- oder nur den Grafikspeicher entlastet. Danach läuft Ollama wieder wie vorher; die Übernahme als Systemeinstellung entscheidest du (P2).
-3. **RAG-Trefferqualität (aus 5.).** Seit 4.6 kostet ein Neu-Index keine Minute mehr: 15–20 deutsche Selbstfragen mit erwarteter Datei als Maßstab, dann top_k, Schwelle und Re-Ranking dagegen einstellen.
+3. ~~**RAG-Trefferqualität (aus 5.).**~~ ✅ **erledigt 27.09.** (Abschnitt „2026-09-27 (Nachmittag) — P1.3“). Ursprünglicher Plan: Seit 4.6 kostet ein Neu-Index keine Minute mehr: 15–20 deutsche Selbstfragen mit erwarteter Datei als Maßstab, dann top_k, Schwelle und Re-Ranking dagegen einstellen.
 4. **Doku-Abgleich vorbereiten.** Änderungsvorschlag für `TRINITY_Zieldatei.md` (Erledigt-Vermerke seit 20.09.) und die Ordnerstruktur in `CLAUDE.md` als Diff zur Freigabe — geändert wird erst nach deinem Okay.
 
 **P2 — braucht nur deine Entscheidung (danach setze ich es um)**
@@ -2096,3 +2096,37 @@ Trinity vorher neu gestartet (15:13, jetzt mit Revert, Wirkungsprüfung, Unterbr
 **Live:** Trinity neu gestartet, eine echte Frage („Wie viele Beine hat eine Spinne?“ → „acht“) — Trinity lädt qwen2.5:14b selbst (`load_mode = none` im Ollama-Log), **frei bleiben 9,4 GB** statt 1–2 GB.
 
 **Offen / deine Entscheidung:** q8_0-KV-Cache als Systemeinstellung (kleiner Gewinn, siehe Tabelle — mein Vorschlag: nein). Beobachten: llama-server hat einen Prompt-Cache im RAM bis 8 GB („prompt cache is enabled, size limit: 8192 MiB“); in den Messungen blieb der freie Speicher auch nach 12.000-Token-Prompts bei ~10 GB — bei langen Sitzungen im Blick behalten. Der RAM-Schutz ist noch auf „~10 GB RAM beim Laden“ kalibriert — jetzt vorsichtiger als nötig, schadet nicht.
+
+## 2026-09-27 (Nachmittag) — P1.3: Trefferqualität der Codebase-Suche (Nutzer-Auftrag „ja mach weiter“)
+
+**Maßstab zuerst:** `tools/beta_scenarios/rag_eval.py` — 32 feste deutsche Selbstfragen mit den Dateien, die die Antwort enthalten, plus 12 fremde Programmieraufgaben, bei denen „richtig“ heißt: gar kein Kontext. Getrennte Sets: `tune` (12) zum Einstellen, `check` (12) zur Kontrolle, `final` (8 + 4) erst ganz zum Schluss geschrieben und angesehen, weil `check` beim Einstellen doch benutzt wurde. Eigener Index-Ordner, nie der echte; Modell-Aufrufe mit umgeleiteten Logs.
+
+**Ursachen (gemessen):**
+1. Das Embedding-Modell (`paraphrase-multilingual-MiniLM-L12-v2`) liest **höchstens 128 Tokens**, die 40-Zeilen-Abschnitte haben 380–760 (Median 559) — die Suche sah nur ihr erstes Viertel.
+2. **Testdateien schlugen die echten Module** („Wie speicherst du Fakten?“ → `test_memory_service.py` vor `memory_service.py`), und das neue Mess-Tool stand mit seinen Fragen weit oben (hätte im Betrieb genauso gestört).
+3. **`is_self_question` erkannte nur 5 von 24 natürlichen Selbstfragen** — „Wie speicherst du Fakten über mich?“, „Wie erzeugst du Bilder?“ lösten im Betrieb gar keine Codebase-Suche aus.
+4. Die Schwelle 0,5 trennt richtig und falsch nicht: richtige Treffer lagen bei 0,3–0,54, falsche bis 0,57.
+
+**Umgesetzt:**
+- `backend/tests` und `tools/` nicht mehr im Index (`rag.extra_skip_dirs`, Standard `["tests", "tools"]`).
+- **Steckbrief je Datei** (`rag.file_cards`): Pfad + Modul-Docstring bzw. Kommentarkopf (.js) — passt in die 128 Tokens. Fürs Abschnitts-Ranking brachte er kaum etwas (MRR 0,54 → 0,55), als **Kandidaten-Quelle** fand die Steckbrief-Suche aber alle 12 Einstell-Dateien unter den ersten 6.
+- **Re-Ranking bei Selbstfragen** (`rag.rerank`): Kandidaten = 6 beste Steckbriefe + Dateien der 12 besten Abschnitte (max. 9); das Hauptmodell wählt per Jev (`DecisionEngine.choose`, von `main.py` gesetzt) eine Datei oder „keine“; in den Prompt kommen Steckbrief + 3 beste Abschnitte dieser Datei. Sicher „keine“ → kein Kontext; unsicher (< `rag.rerank_min_confidence` 0,5) oder Fehler → wie bisher die Schwelle.
+- **Nur bei Selbstfragen:** eine Ja/Nein-Vorprüfung für Code-Aufgaben schaffte zwar 12/12 fremde Aufgaben ohne Kontext, lädt aber vorher das Hauptmodell — danach wiche der Router vom Code-Modell aus (VRAM-Gate), plus 1–2 s. Verworfen; Code-Aufgaben laufen wie vorher über die Schwelle.
+- `is_self_question` erkennt zusätzlich „Wie <Verb>st/zt/ßt du …?“ und „Was machst du, wenn …“, ohne Meinungs-/Befindensfragen (findest, siehst, heißt, kommst, fühlst …). In den 126 echten Anfragen im Log trifft das nichts.
+- Unterwegs verworfen, weil gemessen schlechter: alles in EINE Modellfrage packen („Fragt die Nachricht nach Trinitys eigenem Aufbau? Wenn ja, welche Datei …“) → bei echten Selbstfragen meist „keine“ (2/12); der Wortlaut „keine dieser Dateien passt“ statt „… betrifft diesen Code nicht“ ließ das Modell öfter „keine“ wählen.
+
+**Ergebnis (richtige Datei im Prompt / Falsches im Prompt):**
+
+| Set | vorher | jetzt |
+|---|---|---|
+| Selbstfragen `tune` (12) | 2 / 2 | **11 / 0** |
+| Selbstfragen `check` (12) | 0 / 1 | **10 / 0** |
+| Selbstfragen `final` (8, frisch) | 1 / 0 | **3 / 1** |
+| fremde Code-Aufgaben (12) | 2 mit falschem Kontext | unverändert (bewusst) |
+
+Ehrlich: an den frischen Fragen ist der Gewinn viel kleiner als an den Einstell-Sets — ein Teil war Anpassung an die Messfragen. Die „vorher“-Spalte unterstellt außerdem, dass die Suche überhaupt aufgerufen wurde; im Betrieb löste bisher nur ~1 von 5 solcher Fragen sie aus. Der nächste Hebel wäre ein Embedding-Modell für Suche statt Paraphrasen mit 512 Tokens (z.B. `multilingual-e5-small`, ~470 MB) — Download und Modellwechsel, deine Entscheidung (P2).
+
+**Live** (Trinity neu gestartet, Index einmal neu: 102 Dateien eingebettet, 79 Test-/Werkzeug-Dateien entfernt, 44,5 s): „Wie funktioniert deine Spracherkennung?“ → Log „RAG-Re-Ranking: backend/services/stt_service.py (p=1.00, 9 Kandidaten)“; die Antwort nennt echte Details (`STTService`, `record_until_silence()`, `max_utterance_seconds`, RMS-Schwelle) — **erfindet aber Standardwerte** („0,5 s“, „10 s“; im Code 1,5 s und 20 s, die Zeilen waren nicht unter den gewählten Abschnitten). Die Antwort brauchte 88 s: parallel lief ein **Fugu-Hintergrundvergleich** (lud `deepseek-r1:14b` genau während der Frage) — älteres Verhalten, neuer Punkt unten.
+
+- Tests: +8 (`test_codebase_rag.py`: Steckbrief .py/.js, Tests/Werkzeuge ausgeschlossen, Re-Ranking wählt Datei + Steckbrief zuerst, sicher „keine“ / unsicher / Fehler, Code-Aufgaben fragen das Modell nie; `test_model_router.py`: Du-Selbstfragen und Gegenbeispiele), 2 angepasst. Volle Suite (ohne Live-Modell-Test) **1665 passed**.
+- **Neuer Beobachtungspunkt:** Fugu-Hintergrundvergleiche (`fugu.background_eval.enabled`, bei dir an) laden das zweite 14B-Modell auch, während du mit Trinity sprichst — sollten nur im Leerlauf laufen.
