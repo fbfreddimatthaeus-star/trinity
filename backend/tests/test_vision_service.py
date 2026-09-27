@@ -54,6 +54,7 @@ def test_analyze_image_bytes_sends_base64_image_to_correct_model():
     assert sent["model"] == "llava:13b"
     assert sent["stream"] is False
     assert isinstance(sent["images"], list) and len(sent["images"]) == 1
+    assert sent["options"] == {"use_mmap": False}     # 4.7: kaum System-RAM, kein num_ctx für LLaVA
 
 
 def test_analyze_image_bytes_returns_none_on_empty_response():

@@ -57,6 +57,7 @@ class VisionService:
         # Text-Turn (siehe STATUS.md nach dem ersten echten Test).
         self.timeout = cfg_get(settings, "vision.timeout_seconds", 90)
         self._local = local_llm_service
+        self.use_mmap = bool(cfg_get(settings, "local_llm.use_mmap", False))
         # WebResearchAgent Feature 3: transcribe_audio() reicht extrahiertes
         # Audio an STTService.transcribe() weiter statt einen zweiten
         # Whisper-Pfad zu bauen (Regel 2: EIN Ort für Transkription) — optional
@@ -98,9 +99,12 @@ class VisionService:
             if self._local is not None:
                 self._local.ensure_memory_for(self.model)  # RAM-Guard (Beta 1.6): LLaVA braucht ~8 GB
             b64 = base64.b64encode(image_bytes).decode("ascii")
+            # 4.7 (2026-09-27): ohne mmap belegt ein geladenes Modell kaum System-RAM (siehe
+            # LocalLLMService.use_mmap) — bewusst nur diese Option, nicht dessen num_ctx.
             r = requests.post(
                 f"{self.base_url}/api/generate",
-                json={"model": self.model, "prompt": prompt, "images": [b64], "stream": False},
+                json={"model": self.model, "prompt": prompt, "images": [b64], "stream": False,
+                      "options": {"use_mmap": self.use_mmap}},
                 timeout=self.timeout,
             )
             r.raise_for_status()

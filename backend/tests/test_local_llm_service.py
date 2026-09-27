@@ -173,7 +173,7 @@ def test_warm_up_sends_keep_alive_without_prompt():
         assert svc.warm_up("qwen2.5:14b") is True
     sent = mock_post.call_args.kwargs["json"]
     # seit der Testkampagne 2026-09-25 mit festem num_ctx (sonst lädt Ollama bei der ersten echten Anfrage neu)
-    assert sent == {"model": "qwen2.5:14b", "keep_alive": "5m", "options": {"num_ctx": 16384}}
+    assert sent == {"model": "qwen2.5:14b", "keep_alive": "5m", "options": {"num_ctx": 16384, "use_mmap": False}}
     assert "prompt" not in sent
 
 
@@ -756,3 +756,10 @@ def test_an_unreachable_model_list_falls_back_to_the_fixed_thresholds():
         with pytest.raises(LocalLLMMemoryError):
             svc.ask("qwen2.5:0.5b", "s", [{"role": "user", "content": "hi"}])
     mock_post.assert_not_called()
+
+
+def test_models_load_without_mmap_unless_configured():
+    """4.7 (2026-09-27, gemessen): mit mmap belegte ein geladenes 14B-Modell ~9 GB System-RAM, ohne ~1 GB."""
+    assert LocalLLMService({})._options() == {"num_ctx": 16384, "use_mmap": False}
+    assert LocalLLMService({"local_llm": {"use_mmap": True}})._options({"temperature": 0}) == {
+        "num_ctx": 16384, "use_mmap": True, "temperature": 0}

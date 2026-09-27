@@ -94,6 +94,11 @@ class LocalLLMService:
         # Wert für JEDEN Aufruf — ein anderer num_ctx zwingt Ollama zum Neuladen.
         # 0 = Ollama-Standard (nicht empfohlen).
         self.num_ctx = int(cfg_get(settings, "local_llm.num_ctx", 16384) or 0)
+        # 4.7/4.1 (2026-09-27, gemessen mit qwen2.5-coder:14b): mit mmap belegt ein geladenes 14B-Modell
+        # ~9 GB System-RAM, obwohl es komplett im VRAM liegt — frei blieben 1–2 GB, das Backend wurde
+        # früher deshalb mehrfach beendet. Ohne mmap: ~1 GB, gleich schnell, schneller geladen (4 s statt
+        # 10 s). Wie num_ctx derselbe Wert für JEDEN Aufruf.
+        self.use_mmap = bool(cfg_get(settings, "local_llm.use_mmap", False))
         # Beta 3.3: Token-Zahlen der letzten Antwort DIESES Threads (siehe last_usage()).
         self._tls = threading.local()
         # Beta 1.6: RAM-Schutz vor dem Laden eines Modells (siehe memory_guard.py).
@@ -151,8 +156,9 @@ class LocalLLMService:
             return None
 
     def _options(self, extra: dict | None = None) -> dict:
-        """Ollama-`options` für jeden Aufruf: immer derselbe num_ctx (siehe __init__)."""
+        """Ollama-`options` für jeden Aufruf: immer derselbe num_ctx und use_mmap (siehe __init__)."""
         options = {"num_ctx": self.num_ctx} if self.num_ctx else {}
+        options["use_mmap"] = self.use_mmap
         if extra:
             options.update(extra)
         return options
@@ -285,10 +291,8 @@ class LocalLLMService:
             logger.warning("Warmlade-Versuch für %s übersprungen: %s", model, exc)
             return False
         try:
-            payload = {"model": model, "keep_alive": "5m"}
-            if self.num_ctx:
-                # gleicher num_ctx wie die späteren Anfragen — sonst lädt Ollama sofort neu
-                payload["options"] = {"num_ctx": self.num_ctx}
+            # gleiche Lade-Optionen (num_ctx, use_mmap) wie die späteren Anfragen — sonst lädt Ollama sofort neu
+            payload = {"model": model, "keep_alive": "5m", "options": self._options()}
             r = requests.post(f"{self.base_url}/api/generate", json=payload, timeout=self.timeout)
             return r.ok
         except requests.RequestException as exc:
