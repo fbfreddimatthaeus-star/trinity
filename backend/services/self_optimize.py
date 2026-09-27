@@ -679,19 +679,48 @@ def find_repeated_requests(
 
 def _usable_keywords(raw_keywords) -> list[str]:
     """Kleinbuchstaben, ohne Rand-Leerzeichen; Einzelwörter erst ab 5 Buchstaben. Real gemessen
-    (C2, 2026-09-26): „ köln“ als Stichwort hätte jeden Satz mit „Köln“ zum Pegel-Befehl gemacht."""
+    (C2, 2026-09-26): „ köln“ als Stichwort hätte jeden Satz mit „Köln“ zum Pegel-Befehl gemacht.
+    UND-Gruppen „a+b“ (4.3): die Teile dürfen kurz sein („köln+pegel“), nur keine Füllwörter —
+    zusammen sind sie eng genug; bleibt ein einziger Teil übrig, gilt die Regel für Einzelwörter."""
     keywords = []
     for item in raw_keywords or []:
         keyword = " ".join(str(item).lower().split())
+        if "+" in keyword:
+            parts = [part.strip() for part in keyword.split("+")]
+            parts = [part for part in parts if len(part) >= 3 and part not in _REQUEST_STOPWORDS]
+            if len(parts) >= 2:
+                keywords.append("+".join(parts))
+                continue
+            keyword = parts[0] if parts else ""
         if keyword and (" " in keyword or len(keyword) >= 5) and keyword not in _REQUEST_STOPWORDS:
             keywords.append(keyword)
     return list(dict.fromkeys(keywords))[:6]
 
 
+def _keyword_matches(keyword: str, text: str) -> bool:
+    # Genau die Regel von classify_intent (Teilstring, ü/ue gleich, UND-Gruppen). Später Import:
+    # orchestrator.py importiert dieses Modul.
+    from backend.agents.orchestrator import keyword_hit
+    return keyword_hit(keyword, str(text or "").lower())
+
+
 def _keyword_coverage(keywords: list[str], examples: list[str]) -> int:
-    """Wie viele der echten Anfragen die Stichwörter treffen — gleiche Regel wie classify_intent
-    (Teilstring, klein geschrieben)."""
-    return sum(1 for text in examples if any(k in text.lower() for k in keywords))
+    """Wie viele der echten Anfragen die Stichwörter treffen — gleiche Regel wie classify_intent."""
+    return sum(1 for text in examples if any(_keyword_matches(k, text) for k in keywords))
+
+
+def learned_intent_examples(intent_name: str) -> list[str]:
+    """4.3 (2026-09-27): die echten Anfragen, aus denen ein selbst gelernter Intent entstand
+    (neuester new_intent-Vorschlag mit diesem Namen, ein deployter zuerst) — der Orchestrator
+    vergleicht neue Treffer damit (verify_intent). Leer, wenn es keinen gibt."""
+    matches = [entry for entry in _read_optimize_queue()
+               if entry.get("category") == "new_intent" and entry.get("intent_name") == intent_name]
+    deployed = [entry for entry in matches if entry.get("status") == "deployed"]
+    for entry in reversed(deployed or matches):
+        examples = [str(text).strip() for text in entry.get("examples") or [] if str(text).strip()]
+        if examples:
+            return examples
+    return []
 
 
 def _describe_new_intent(model_router, group: dict[str, Any], others: list[str] | None = None) -> dict[str, Any] | None:
@@ -714,7 +743,9 @@ def _describe_new_intent(model_router, group: dict[str, Any], others: list[str] 
         "PC-Steuerung, Notizen, Datum/Uhrzeit) — keine Datenquelle voraussetzen, die es nicht gibt.\n"
         "Antworte nur mit JSON: worth_it (true/false), intent_name (kurz, snake_case), keywords (2-6 Wörter oder "
         "Wortgruppen in Kleinbuchstaben, die WÖRTLICH in möglichst vielen der Anfragen oben vorkommen — keine "
-        "allgemeinen Wörter wie Ortsnamen allein), behavior (1 Satz: was der Handler tut)."
+        "allgemeinen Wörter wie Ortsnamen allein; müssen zwei Wörter an beliebiger Stelle zusammen vorkommen, "
+        "verbinde sie mit +, z.B. „rhein+pegel“ trifft „Wie hoch ist der Pegel am Rhein?“, aber nicht „Ich "
+        "wandere am Rhein“), behavior (1 Satz: was der Handler tut)."
     )
     for attempt in range(2):
         try:
@@ -745,7 +776,7 @@ def _describe_new_intent(model_router, group: dict[str, Any], others: list[str] 
         # nicht gruppierte Schwester-Frage („Wie ist der Rheinpegel in Köln?“ teilt „köln“) zählt nicht.
         group_words = _request_words(" ".join(examples))
         broad = [k for k in keywords if any(
-            k in other.lower() and not ((_request_words(other) & group_words) - set(k.split()))
+            _keyword_matches(k, other) and not ((_request_words(other) & group_words) - _request_words(k.replace("+", " ")))
             for other in others or [])]
         keywords = [k for k in keywords if k not in broad]
         hits = _keyword_coverage(keywords, examples)
@@ -806,6 +837,8 @@ def generate_new_intent_suggestion(model_router, decisions=None, now: datetime |
             f"Internet liefert die vorhandene Methode handle_research(text) — ihr Ergebnis zurückgeben; keine neuen "
             f"Module, keine erfundenen Werte."
         )
+        if any("+" in keyword for keyword in idea["keywords"]):
+            description += " Die Wortgruppen genau so übernehmen — ein „+“ darin ist Absicht (beide Wörter müssen vorkommen)."
         entry = {
             "id": _new_suggestion_id(),
             "created_at": now.isoformat(),

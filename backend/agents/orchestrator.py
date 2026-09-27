@@ -168,6 +168,14 @@ INTENT_KEYWORDS: dict[str, list[str]] = {
     "briefing": ["briefing", "was steht heute an", "tageszusammenfassung"],
 }
 
+# 4.3 (2026-09-27): die von Hand gebauten Intents. Jeder weitere Eintrag in INTENT_KEYWORDS
+# stammt aus der Selbstentwicklung (C1) — dessen Stichwörter hat ein Modell aus fünf, sechs
+# echten Anfragen abgeleitet, deshalb prüft verify_intent() sie bei jeder Länge nach.
+BUILTIN_INTENTS = frozenset({
+    "remember", "code", "builder", "self_dev", "vision", "image_gen", "research", "stage", "windows",
+    "email", "briefing",
+})
+
 WINDOWS_ACTIONS = {
     "open_app", "switch_window", "copy_file", "move_file", "clipboard_set",
     "open_browser", "open_file", "open_url", "close_app",
@@ -202,6 +210,9 @@ INTENT_CHECK_ACTIONS: dict[str, str] = {
 }
 INTENT_CHECK_MIN_WORDS = 10
 INTENT_CHECK_THRESHOLD = 0.75
+# Selbst gelernte Intents gelten nur, wenn das Modell eher „ja“ sagt — ihre Stichwörter sind
+# nie an Sätzen außerhalb der Beispiele gemessen worden.
+LEARNED_INTENT_THRESHOLD = 0.5
 
 # Zieldatei Block 9.1 (KERN) — feinere Unterteilung INNERHALB des `chat`-
 # Intents fürs ModelRouter-Routing (llm_routing in settings.json), getrennt
@@ -251,7 +262,13 @@ def classify_task_type(text: str) -> str:
 _UMLAUT_FOLD = str.maketrans({"ä": "ae", "ö": "oe", "ü": "ue", "ß": "ss"})
 
 
-def _keyword_hit(keyword: str, lowered: str) -> bool:
+def keyword_hit(keyword: str, lowered: str) -> bool:
+    """Trifft ein Stichwort den klein geschriebenen Text? „a+b“ ist eine UND-Gruppe (4.3,
+    2026-09-27): jeder Teil muss irgendwo im Text vorkommen — „rhein+pegel“ trifft „Wie hoch ist
+    der Pegel am Rhein?“, aber weder „Ich wandere am Rhein“ noch „Pegel der Mosel“."""
+    if "+" in keyword:
+        parts = [part.strip() for part in keyword.split("+") if part.strip()]
+        return bool(parts) and all(keyword_hit(part, lowered) for part in parts)
     pattern = _WORD_START_PATTERNS.get(keyword)
     if pattern is not None:
         return bool(pattern.search(lowered))
@@ -274,7 +291,7 @@ def classify_intent(text: str) -> str:
         return "deep"
     lowered = text.lower()
     for intent, keywords in INTENT_KEYWORDS.items():
-        if any(_keyword_hit(kw, lowered) for kw in keywords):
+        if any(keyword_hit(kw, lowered) for kw in keywords):
             return intent
     return "chat"
 
@@ -323,18 +340,38 @@ class Orchestrator:
         Prüfung mit mindestens INTENT_CHECK_THRESHOLD, dass KEIN Auftrag gemeint
         ist, wird daraus eine normale Chat-Antwort. Kurze Nachrichten, nicht
         prüfbare Intents, fehlende Engine oder ein Fehler: der Stichwort-Treffer
-        gilt unverändert (Regel 4 — im Zweifel wie bisher)."""
+        gilt unverändert (Regel 4 — im Zweifel wie bisher).
+
+        Selbst gelernte Intents (nicht in BUILTIN_INTENTS, 4.3) werden bei JEDER
+        Länge geprüft, und zwar gegen die echten Anfragen, aus denen sie
+        entstanden sind: ein ergänztes Stichwort kann Sätze treffen, die im
+        Verlauf noch nie vorkamen. Sie gelten nur ab LEARNED_INTENT_THRESHOLD."""
         keep = IntentDecision(intent=intent, confidence=1.0, method="keyword")
         engine = self.decision_engine
-        action = INTENT_CHECK_ACTIONS.get(intent)
-        if engine is None or not getattr(engine, "enabled", False) or action is None:
+        if engine is None or not getattr(engine, "enabled", False):
             return keep
-        if len(text.split()) < INTENT_CHECK_MIN_WORDS:
-            return keep
-        question = f"Bittet der Nutzer Trinity mit dieser Nachricht darum, JETZT {action}?"
         yes = "Ja — das ist ein Auftrag genau dafür"
         no = "Nein — es geht um etwas anderes (Frage, Erklärung, Gespräch oder ein anderes Thema)"
         context = f'Nachricht des Nutzers: "{text.strip()[:1200]}"'
+        if intent in INTENT_KEYWORDS and intent not in BUILTIN_INTENTS:
+            threshold = LEARNED_INTENT_THRESHOLD
+            examples = self_optimize.learned_intent_examples(intent)
+            if examples:
+                question = ("Ist die Nachricht des Nutzers dieselbe Art Anfrage wie diese früheren Anfragen, "
+                            "nur anders formuliert?")
+                yes = "Ja — dieselbe Art Anfrage"
+                no = "Nein — etwas anderes (anderes Thema, eine andere Frage oder ein Gespräch)"
+                listing = "\n".join(f"- {example}" for example in examples[:6])
+                context = f"Frühere Anfragen:\n{listing}\n\n{context}"
+            else:
+                label = intent.replace("_", " ")
+                question = f"Bittet der Nutzer Trinity mit dieser Nachricht darum, JETZT den Befehl „{label}“ auszuführen?"
+        else:
+            action = INTENT_CHECK_ACTIONS.get(intent)
+            if action is None or len(text.split()) < INTENT_CHECK_MIN_WORDS:
+                return keep
+            threshold = INTENT_CHECK_THRESHOLD
+            question = f"Bittet der Nutzer Trinity mit dieser Nachricht darum, JETZT {action}?"
         try:
             # Beide Reihenfolgen, Mittelwert (Testkampagne 2026-09-25, real gemessen):
             # qwen2.5:14b hat eine Positions-Vorliebe — mit nur "Ja zuerst" wurde
@@ -353,7 +390,7 @@ class Orchestrator:
         choice = choices[0]
         p_no = sum(c.probabilities.get("no", 0.0) for c in choices) / len(choices)
         probabilities = {intent: round(1.0 - p_no, 4), "chat": round(p_no, 4)}
-        if p_no >= INTENT_CHECK_THRESHOLD:
+        if p_no >= threshold:
             decision = IntentDecision(
                 intent="chat", confidence=p_no, probabilities=probabilities, method=choice.method,
                 model=choice.model, overridden_from=intent,

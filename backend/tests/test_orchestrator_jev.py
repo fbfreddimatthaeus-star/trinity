@@ -3,6 +3,7 @@ Stichwörter am Wortanfang, WindowsCommand/StageCommand mit JSON-Schema, neue
 Intents goal/deep ohne Kollision mit den bestehenden."""
 from __future__ import annotations
 
+import json
 from unittest.mock import MagicMock
 
 import pytest
@@ -110,6 +111,70 @@ def test_explicit_phrase_intents_are_not_second_guessed(intent):
     orch, _, engine, _ = make_orch()
     assert orch.verify_intent(INFRA, intent).intent == intent
     engine.choose.assert_not_called()
+
+
+# ---------------------------------------------------------------------------
+# 4.3 (2026-09-27): UND-Gruppen und selbst gelernte Intents
+# ---------------------------------------------------------------------------
+@pytest.mark.parametrize("text, intent", [
+    ("Wie hoch ist der Pegel am Rhein?", "rhein_pegel"),
+    ("Rheinpegel bitte", "rhein_pegel"),                       # Teile dürfen im selben Wort stehen
+    ("Ich wandere morgen am Rhein", "chat"),
+    ("Wie ist der Pegel der Mosel?", "chat"),
+    ("Pegel in Koeln?", "rhein_pegel"),                        # ö/oe gilt auch in UND-Gruppen
+])
+def test_and_groups_need_every_part(monkeypatch, text, intent):
+    monkeypatch.setitem(orch_module.INTENT_KEYWORDS, "rhein_pegel", ["rhein+pegel", "köln + pegel"])
+    assert classify_intent(text) == intent
+
+
+def test_builtin_intents_are_all_in_the_table_with_a_handler():
+    assert orch_module.BUILTIN_INTENTS <= set(orch_module.INTENT_KEYWORDS)
+    assert all(callable(getattr(Orchestrator, f"handle_{intent}", None)) for intent in orch_module.BUILTIN_INTENTS)
+
+
+def _learned(monkeypatch, examples=None, status="deployed"):
+    monkeypatch.setitem(orch_module.INTENT_KEYWORDS, "rhein_pegel", ["pegel"])
+    if examples:
+        self_optimize.OPTIMIZE_QUEUE_PATH.parent.mkdir(parents=True, exist_ok=True)
+        entry = {"id": "sd-1", "category": "new_intent", "intent_name": "rhein_pegel", "status": status,
+                 "examples": examples}
+        self_optimize.OPTIMIZE_QUEUE_PATH.write_text(json.dumps([entry]), encoding="utf-8")
+
+
+def test_learned_intents_are_checked_even_when_short_against_their_examples(monkeypatch):
+    _learned(monkeypatch, ["Wie hoch ist der Pegel am Rhein in Köln?", "Pegel Rhein Köln bitte"])
+    choice = Choice(option="no", probabilities={"yes": 0.4, "no": 0.6}, confidence=0.6, method="logprobs")
+    orch, _, engine, _ = make_orch(choice)
+    decision = orch.verify_intent("Blutzucker-Pegel senken?", "rhein_pegel")   # 3 Wörter, 0,6 ≥ 0,5
+    assert decision.intent == "chat" and decision.overridden_from == "rhein_pegel"
+    assert engine.choose.call_count == 2
+    context = engine.choose.call_args.kwargs["context"]
+    assert "- Pegel Rhein Köln bitte" in context and "Blutzucker-Pegel" in context
+    assert "dieselbe Art Anfrage" in engine.choose.call_args.args[0]
+    # dieselbe Unsicherheit bei einem eingebauten Intent behält den Treffer (Schwelle 0,75)
+    assert orch.verify_intent(INFRA, "builder").intent == "builder"
+
+
+def test_a_learned_intent_stays_when_jev_agrees(monkeypatch):
+    _learned(monkeypatch, ["Wie hoch ist der Pegel am Rhein in Köln?"])
+    choice = Choice(option="yes", probabilities={"yes": 0.9, "no": 0.1}, confidence=0.9, method="logprobs")
+    orch, _, _, _ = make_orch(choice)
+    assert orch.verify_intent("Pegel?", "rhein_pegel").intent == "rhein_pegel"
+
+
+def test_a_learned_intent_without_stored_examples_is_asked_by_name(monkeypatch):
+    _learned(monkeypatch)
+    orch, _, engine, _ = make_orch()
+    assert orch.verify_intent("Pegel?", "rhein_pegel").intent == "chat"
+    assert "den Befehl „rhein pegel“ auszuführen" in engine.choose.call_args.args[0]
+
+
+def test_a_learned_intent_keeps_the_keyword_when_jev_fails(monkeypatch):
+    _learned(monkeypatch, ["Pegel Rhein Köln bitte"])
+    orch, _, engine, _ = make_orch()
+    engine.choose.side_effect = RuntimeError("kaputt")
+    assert orch.verify_intent("Pegel?", "rhein_pegel").intent == "rhein_pegel"          # Regel 4
 
 
 # ---------------------------------------------------------------------------

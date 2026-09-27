@@ -4,6 +4,7 @@ interactions.json oder memory/optimize_queue.json des Nutzers berührt
 werden."""
 from __future__ import annotations
 
+import json
 from datetime import datetime, timedelta, timezone
 from unittest.mock import MagicMock
 
@@ -399,3 +400,42 @@ def test_a_keyword_that_also_matches_other_requests_is_too_broad():
                                        '"behavior": "b"}'}
     entry = self_optimize.generate_new_intent_suggestion(router)
     assert entry["keywords"] == ["pegel"]
+
+
+# ----------------------------------------------------------------------
+# 4.3 (2026-09-27) — UND-Gruppen „a+b“ und die Beispiele gelernter Intents
+# ----------------------------------------------------------------------
+def test_and_groups_may_have_short_parts_but_no_filler_words():
+    raw = ["Köln + Pegel", "heute+pegel", "mir+köln", "ab+xy", "rhein+pegel", "rhein+pegel"]
+    # „heute+pegel“ -> „pegel“ (Einzelwort-Regel: ok); „mir+köln“ -> „köln“ (zu kurz allein)
+    assert self_optimize._usable_keywords(raw) == ["köln+pegel", "pegel", "rhein+pegel"]
+
+
+def test_an_and_group_is_not_too_broad_where_its_single_word_would_be():
+    """„rhein“ allein fliegt raus (siehe oben) — „rhein+pegel“ trifft den Wander-Satz nicht und bleibt."""
+    for text in PEGEL:
+        self_optimize.log_interaction(text, "…", intent="chat")
+    self_optimize.log_interaction("Ich wandere morgen am Rhein, wie wird das Wetter?", "…", intent="chat")
+    router = MagicMock()
+    router.ask.return_value = {"text": '{"worth_it": true, "intent_name": "pegel", "keywords": ["rhein", '
+                                       '"rhein + pegel"], "behavior": "b"}'}
+    entry = self_optimize.generate_new_intent_suggestion(router)
+    assert entry["keywords"] == ["rhein+pegel"]
+    assert "ein „+“ darin ist Absicht" in entry["description"]
+    assert "rhein+pegel" in router.ask.call_args.args[1][0]["content"]          # der Prompt erklärt die Gruppen
+
+
+def test_learned_intent_examples_prefer_the_deployed_suggestion():
+    assert self_optimize.learned_intent_examples("pegel") == []
+    queue = [
+        {"id": "a", "category": "new_intent", "intent_name": "pegel", "status": "deployed", "examples": ["alt"]},
+        {"id": "b", "category": "new_intent", "intent_name": "pegel", "status": "rolled_back", "examples": ["neu"]},
+        {"id": "c", "category": "prompt", "intent_name": "pegel", "status": "deployed", "examples": ["fremd"]},
+    ]
+    self_optimize.OPTIMIZE_QUEUE_PATH.parent.mkdir(parents=True, exist_ok=True)
+    self_optimize.OPTIMIZE_QUEUE_PATH.write_text(json.dumps(queue), encoding="utf-8")
+    assert self_optimize.learned_intent_examples("pegel") == ["alt"]
+    queue[0]["status"] = "expired"
+    self_optimize.OPTIMIZE_QUEUE_PATH.write_text(json.dumps(queue), encoding="utf-8")
+    assert self_optimize.learned_intent_examples("pegel") == ["neu"]
+    assert self_optimize.learned_intent_examples("wetter") == []
