@@ -631,7 +631,7 @@ def test_code_task_appends_rag_context_to_system_prompt():
         ["def f(): pass"], rag_context="TRINITY CODEBASE CONTEXT:\n# a.py:1-5\nfoo\n\nNutze diesen Kontext wenn du über Trinity's Code sprichst.",
     )
     router.ask("system", [{"role": "user", "content": "wie funktioniert tts_service.py?"}], task_type="code")
-    fake_rag.get_context_for_prompt.assert_called_once_with("wie funktioniert tts_service.py?")
+    fake_rag.get_context_for_prompt.assert_called_once_with("wie funktioniert tts_service.py?", about_self=False)
     sent_system_prompt = local.ask.call_args.args[1]
     assert sent_system_prompt.startswith("system\n\n")
     assert "TRINITY CODEBASE CONTEXT:" in sent_system_prompt
@@ -738,7 +738,7 @@ def test_a_casual_self_question_gets_codebase_context_with_the_normal_chat_model
     router, local, _, fake_rag = make_router_with_rag(["Antwort"], rag_context="TRINITY CODEBASE CONTEXT:\n# tts.py:1-5\nx")
     with interactive_turn():
         result = router.ask("system", [{"role": "user", "content": "Wie funktioniert dein TTS-Service?"}])
-    fake_rag.get_context_for_prompt.assert_called_once_with("Wie funktioniert dein TTS-Service?")
+    fake_rag.get_context_for_prompt.assert_called_once_with("Wie funktioniert dein TTS-Service?", about_self=True)
     assert "TRINITY CODEBASE CONTEXT:" in local.ask.call_args.args[1]
     assert result["source"] == "ollama-qwen2.5:14b"                       # kein Wechsel aufs Code-Modell
 
@@ -759,3 +759,22 @@ def test_claude_gets_the_remaining_time_of_the_call():
     router.ask("system", [{"role": "user", "content": "recherchier"}], task_type="research", timeout_seconds=30)
     timeout = llm.ask.call_args.kwargs["timeout"]
     assert 25 < timeout <= 30
+
+
+
+@pytest.mark.parametrize("text, expected", [
+    # P1.3 (2026-09-27): natürliche Du-Fragen nach Trinitys Innenleben
+    ("Wie speicherst du Fakten über mich?", True),
+    ("Wie erzeugst du Bilder?", True),
+    ("Wie schützt du den Arbeitsspeicher, bevor du ein Modell lädst?", True),
+    ("Was machst du, wenn ein Spiel im Vollbild läuft?", True),
+    # ... aber keine Meinungs-, Befindens- oder Plauderfragen
+    ("Wie findest du das Wetter heute?", False),
+    ("Wie siehst du das?", False),
+    ("Wie heißt du eigentlich?", False),
+    ("Wie kommst du darauf?", False),
+    ("Was machst du gerade?", False),
+    ("Wie fühlst du dich?", False),
+])
+def test_self_questions_in_du_form(text, expected):
+    assert is_self_question(text) is expected

@@ -128,13 +128,22 @@ _SELF_HOW_BUILT = re.compile(
     r"|\bwie\s+(?:entscheidest|wählst|waehlst)\s+du\b[^.?!]*\bmodell",
     re.IGNORECASE)
 _ASKS = re.compile(r"\?|\b(?:erklär\w*|erklaer\w*|beschreib\w*|zeig\w*|verrat\w*)\b", re.IGNORECASE)
+# P1.3 (2026-09-27, gemessen): die Regeln oben erkannten nur 5 von 24 natürlichen Selbstfragen — „Wie speicherst
+# du Fakten über mich?“, „Wie erzeugst du Bilder?“ lösten gar keine Codebase-Suche aus. Neu: „Wie <Verb>st du …“
+# und „Was machst du, wenn …“; Meinungs-/Befindensfragen bleiben außen vor. In den 126 echten Anfragen im Log
+# trifft das nichts — und der RAG-Schritt danach darf „keine Datei“ antworten.
+_SELF_DU_HOW = re.compile(
+    r"\bwie\s+(?!(?:findest|siehst|meinst|fühlst|fuehlst|denkst|bewertest|beurteilst|stehst|hältst|haeltst|"
+    r"heißt|heisst|kommst|schätzt|schaetzt|magst|willst|möchtest|moechtest)\b)\w+(?:st|zt|ßt|xt)\s+du\b"
+    r"|\bwas\s+(?:machst|tust)\s+du\s*,?\s+(?:wenn|bei)\b",
+    re.IGNORECASE)
 
 
 def is_self_question(text: str) -> bool:
     """Fragt der Nutzer Trinity nach ihrem eigenen Aufbau? (siehe _SELF_TECH oben)"""
     if not isinstance(text, str) or not text.strip():
         return False
-    if _SELF_HOW_BUILT.search(text):
+    if _SELF_HOW_BUILT.search(text) or _SELF_DU_HOW.search(text):
         return True
     return bool(_ASKS.search(text) and _SELF_OWNED_TECH.search(text))
 
@@ -355,7 +364,9 @@ class ModelRouter:
             query = self._last_user_message(messages)
             if not query:
                 return system_prompt
-            context = self.codebase_rag.get_context_for_prompt(query)
+            # P1.3: ob es eine Selbstfrage ist, entscheidet, ob die Suche erst prüft, ob es überhaupt um
+            # Trinitys eigenen Code geht (Code-Aufgaben) oder gleich die passende Datei wählt.
+            context = self.codebase_rag.get_context_for_prompt(query, about_self=self._asks_about_itself(messages))
             if not context:
                 return system_prompt
             return f"{system_prompt}\n\n{context}"

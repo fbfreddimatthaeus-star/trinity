@@ -467,9 +467,95 @@ def test_chunks_from_before_the_signature_count_as_changed(tmp_path):
     path.write_bytes(b"x = 1\n")                                       # 6 Bytes (write_text: CRLF = 7)
     rag = CodebaseRAG(make_settings(tmp_path))
     signature = rag._file_signature(path)
-    assert signature.endswith(":6:40/10/v1")
+    assert signature.endswith(":6:40/10/v1+card")                    # P1.3: Steckbrief an
     assert rag._unchanged(path, signature) is True
     assert rag._unchanged(path, None) is False                          # Index von vor 4.6 / halb indexiert
     assert rag._unchanged(tmp_path / "code" / "weg.py", signature) is False
     other = CodebaseRAG(make_settings(tmp_path, chunk_lines=20))
     assert other._unchanged(path, signature) is False                   # andere Zerlegung
+
+
+# ----------------------------------------------------------------------
+# P1.3 (2026-09-27): Steckbrief je Datei, Tests/Werkzeuge nicht im Index, Re-Ranking bei Selbstfragen
+# ----------------------------------------------------------------------
+def test_file_card_reads_the_module_docstring_or_the_leading_js_comment(tmp_path):
+    py = tmp_path / "svc.py"
+    py.write_text('"""\nTTSService — spricht Antworten laut aus, XTTS oder pyttsx3.\n"""\nimport os\n', encoding="utf-8")
+    js = tmp_path / "display.js"
+    js.write_text("/**\n * Ambient Display — zeigt Uhr, Status und Inhalte auf Bildschirm 2.\n */\nconst x = 1;\n",
+                  encoding="utf-8")
+    short = tmp_path / "kurz.py"
+    short.write_text('"""Kurz."""\n', encoding="utf-8")
+    card = CodebaseRAG._file_card(py)
+    assert card["text"].startswith("TTSService — spricht Antworten") and card["end"] == 3
+    assert CodebaseRAG._file_card(js)["text"].startswith("Ambient Display — zeigt Uhr")
+    assert CodebaseRAG._file_card(short) is None
+
+
+def test_tests_and_tools_are_not_indexed_by_default(tmp_path):
+    root = tmp_path / "code"
+    for rel in ("backend/a.py", "backend/tests/test_a.py", "tools/beta_scenarios/rag_eval.py", "electron/main.js"):
+        (root / rel).parent.mkdir(parents=True, exist_ok=True)
+        (root / rel).write_text("x = 1\n", encoding="utf-8")
+    rels = sorted(p.relative_to(root).as_posix() for p in CodebaseRAG(make_settings(tmp_path))._discover_files(root))
+    assert rels == ["backend/a.py", "electron/main.js"]
+    everything = CodebaseRAG(make_settings(tmp_path, extra_skip_dirs=[]))._discover_files(root)
+    assert len(everything) == 4
+
+
+class _Choice:
+    def __init__(self, option, confidence=0.9, usable=True):
+        self.option, self.confidence, self.usable = option, confidence, usable
+
+
+@pytest.fixture
+def rerank_rag(tmp_path):
+    services = tmp_path / "code" / "backend" / "services"
+    services.mkdir(parents=True)
+    (services / "stt_service.py").write_text(
+        '"""STTService — Mikrofon-Aufnahme und Transkription mit faster-whisper, Silero-VAD gegen Halluzinationen."""\n'
+        "def transcribe(audio):\n    return 'text'\n", encoding="utf-8")
+    (services / "telegram_service.py").write_text(
+        '"""TelegramService — schickt Nachrichten und Genehmigungsanfragen aufs Handy des Nutzers."""\n'
+        "def send(text):\n    return True\n", encoding="utf-8")
+    rag = CodebaseRAG(make_settings(tmp_path))
+    assert rag.index_codebase()["indexed"] is True
+    return rag
+
+
+@needs_rag_packages
+def test_a_self_question_gets_the_file_the_model_picks_with_its_card_first(rerank_rag):
+    asked = []
+
+    def chooser(question, options, context=""):
+        asked.append((question, dict(options), context))
+        pick = next(key for key, label in options.items() if "telegram_service.py" in label)
+        return _Choice(pick)
+
+    rerank_rag.chooser = chooser
+    context = rerank_rag.get_context_for_prompt("Wie schickst du mir Nachrichten aufs Handy?", about_self=True)
+    assert context.startswith("TRINITY CODEBASE CONTEXT:\n# backend/services/telegram_service.py:1-1\nTelegramService")
+    assert "stt_service.py:" not in context
+    question, options, where = asked[0]
+    assert options["none"].startswith("keine dieser Dateien") and len(options) <= 10
+    assert any("schickt Nachrichten" in label for label in options.values())        # Steckbrief als Beschreibung
+    assert "Wie schickst du mir Nachrichten aufs Handy?" in where
+
+
+@needs_rag_packages
+def test_a_sure_none_means_no_context_and_doubt_or_errors_fall_back_to_the_threshold(rerank_rag, monkeypatch):
+    rerank_rag.chooser = lambda q, options, context="": _Choice("none", 0.95)
+    assert rerank_rag.get_context_for_prompt("Wie schickst du mir Nachrichten?", about_self=True) is None
+    fallback = []
+    monkeypatch.setattr(rerank_rag, "get_relevant_context", lambda q, k=None: fallback.append(q) or [])
+    rerank_rag.chooser = lambda q, options, context="": _Choice("f0", 0.3)            # unsicher
+    assert rerank_rag.get_context_for_prompt("Frage A", about_self=True) is None and fallback == ["Frage A"]
+    rerank_rag.chooser = lambda q, options, context="": (_ for _ in ()).throw(RuntimeError("Modell weg"))
+    assert rerank_rag.get_context_for_prompt("Frage B", about_self=True) is None and fallback[-1] == "Frage B"
+
+
+@needs_rag_packages
+def test_code_tasks_without_self_reference_never_ask_the_model(rerank_rag):
+    """Der Zusatzaufruf würde das Hauptmodell laden, der Router wiche danach vom Code-Modell aus."""
+    rerank_rag.chooser = lambda *a, **k: pytest.fail("darf bei Code-Aufgaben nicht gefragt werden")
+    rerank_rag.get_context_for_prompt("Schreib mir eine Python-Funktion für Primzahlen.")

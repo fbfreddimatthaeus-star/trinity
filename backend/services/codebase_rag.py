@@ -26,9 +26,11 @@ siehe .gitignore) — Trinity soll nie an einem fehlenden Vault-Pfad scheitern.
 """
 from __future__ import annotations
 
+import ast
 import json
 import logging
 import os
+import re
 import threading
 import time
 from pathlib import Path
@@ -63,6 +65,17 @@ _WATCH_POLL_SECONDS = 1.0
 # z.B. der "Datei: ..."-Header). Erhöhen, wenn sich das ändert — dann gilt beim nächsten Start jede
 # Datei als geändert, und der Index wird einmal komplett neu gebaut.
 _INDEX_FORMAT = 1
+# P1.3 Re-Ranking: Kandidaten aus der Steckbrief- und der Abschnitts-Suche, höchstens 9 Dateien (+ „keine“
+# = 10 Optionen, das Maximum von DecisionEngine.choose).
+RERANK_CARD_HITS = 6
+RERANK_CHUNK_HITS = 12
+RERANK_MAX_FILES = 9
+RERANK_SUMMARY_CHARS = 240
+RERANK_QUESTION = "Welche Datei aus Trinitys eigenem Code beantwortet diese Frage am besten?"
+# Wortlaut gemessen: „keine dieser Dateien passt“ ließ das Modell bei echten Selbstfragen öfter „keine“ wählen.
+RERANK_NONE = "keine dieser Dateien — die Frage betrifft diesen Code nicht"
+# Kommentarblock am Anfang einer .js/.ts-Datei (/** ... */ oder zusammenhängende //-Zeilen).
+_LEADING_JS_COMMENT = re.compile(r"\A\s*(?:/\*.*?\*/|(?://[^\n]*\n\s*)+)", re.S)
 
 
 class CodebaseRAG:
@@ -88,8 +101,20 @@ class CodebaseRAG:
         # Auftrag: "Chunks: 40 Zeilen pro Chunk, 10 Zeilen Overlap".
         self.chunk_lines = int(cfg_get(settings, "rag.chunk_lines", 40))
         self.chunk_overlap = int(cfg_get(settings, "rag.chunk_overlap_lines", 10))
+        # P1.3 (2026-09-27, gemessen an 12 festen Selbstfragen, tools/beta_scenarios/rag_eval.py):
+        # Testdateien schlugen die echten Module („Wie speicherst du Fakten?“ -> test_memory_service.py
+        # vor memory_service.py), und das Mess-Werkzeug selbst stand mit seinen Fragen weit oben.
+        self.skip_dirs = _SKIP_DIR_NAMES | {str(d) for d in (cfg_get(settings, "rag.extra_skip_dirs", ["tests", "tools"]) or [])}
+        # P1.3: das Embedding-Modell liest höchstens 128 Tokens, die Abschnitte haben 380–760 — die Suche
+        # sah nur ihren Anfang. Ein Steckbrief je Datei (Pfad + Anfang des Modul-Docstrings, der den Zweck
+        # beschreibt) passt hinein.
+        self.file_cards = bool(cfg_get(settings, "rag.file_cards", True))
+        # P1.3: Re-Ranking durch ein Sprachmodell — `chooser` setzt main.py (DecisionEngine.choose).
+        self.chooser = None
+        self.rerank_enabled = bool(cfg_get(settings, "rag.rerank", True))
+        self.rerank_min_confidence = float(cfg_get(settings, "rag.rerank_min_confidence", 0.5))
         # Steht an jedem Code-Chunk: andere Zerlegung = Datei neu indexieren (siehe index_codebase).
-        self._chunking = f"{self.chunk_lines}/{self.chunk_overlap}/v{_INDEX_FORMAT}"
+        self._chunking = f"{self.chunk_lines}/{self.chunk_overlap}/v{_INDEX_FORMAT}{'+card' if self.file_cards else ''}"
         self.top_k = int(cfg_get(settings, "rag.top_k", 5))
         # Auftrag: "Nur einfügen wenn ... Query-Relevanz > 0.5 Score".
         self.relevance_threshold = float(cfg_get(settings, "rag.relevance_threshold", 0.5))
@@ -216,7 +241,7 @@ class CodebaseRAG:
         files: list[Path] = []
         try:
             for folder, dirnames, filenames in os.walk(root, onerror=lambda exc: logger.debug("RAG: %s", exc)):
-                dirnames[:] = [name for name in dirnames if name not in _SKIP_DIR_NAMES]
+                dirnames[:] = [name for name in dirnames if name not in self.skip_dirs]
                 files.extend(Path(folder) / name for name in filenames if Path(name).suffix in _INDEX_EXTENSIONS)
         except OSError as exc:
             logger.warning("Codebase-Verzeichnis %s konnte nicht durchsucht werden: %s", root, exc)
@@ -263,6 +288,7 @@ class CodebaseRAG:
         chunks = self._chunk_file(file_path)
         if not chunks:
             return 0
+        card = self._file_card(file_path) if self.file_cards else None
         try:
             mtime = file_path.stat().st_mtime
             signature = self._file_signature(file_path)
@@ -283,20 +309,55 @@ class CodebaseRAG:
             # setzt schon _format_chunk() sein eigenes "# datei:zeilen"-
             # Format, ein zweiter Header dort wäre nur Redundanz.
             embed_texts = [f"Datei: {rel}\n\n{t}" for t in texts]
-            embeddings = self._embedder.encode(
-                embed_texts, show_progress_bar=False, convert_to_numpy=True
-            ).tolist()
             ids = [f"{rel}::{c['start']}-{c['end']}" for c in chunks]
             metadatas = [
                 {"file": rel, "start_line": c["start"], "end_line": c["end"], "mtime": mtime,
                  "signature": signature, "source": "code"}
                 for c in chunks
             ]
+            if card:
+                texts.append(card["text"])
+                embed_texts.append(f"Datei: {rel}\nZweck: {card['text']}")
+                ids.append(f"{rel}::card")
+                metadatas.append({"file": rel, "start_line": 1, "end_line": card["end"], "mtime": mtime,
+                                  "signature": signature, "source": "code", "kind": "card"})
+            embeddings = self._embedder.encode(
+                embed_texts, show_progress_bar=False, convert_to_numpy=True
+            ).tolist()
             self._collection.upsert(ids=ids, documents=texts, embeddings=embeddings, metadatas=metadatas)
             return len(chunks)
         except Exception as exc:  # noqa: BLE001 — Regel 4: eine einzelne Datei darf die Indexierung nie ganz abbrechen
             logger.warning("Konnte %s nicht indexieren: %s", rel, exc)
             return 0
+
+    @staticmethod
+    def _file_card(path: Path) -> dict[str, Any] | None:
+        """Steckbrief einer Datei (P1.3): der Modul-Docstring (.py) bzw. der Kommentarblock am Dateianfang
+        (.js/.ts), höchstens 1500 Zeichen — beschreibt fast überall auf Deutsch, wofür die Datei da ist.
+        None, wenn es keinen brauchbaren gibt."""
+        try:
+            source = path.read_text(encoding="utf-8")
+        except (OSError, UnicodeDecodeError):
+            return None
+        text, end = "", 1
+        if path.suffix == ".py":
+            try:
+                tree = ast.parse(source)
+            except (SyntaxError, ValueError):
+                return None
+            doc = ast.get_docstring(tree)
+            if doc and tree.body:
+                text, end = doc, getattr(tree.body[0], "end_lineno", 1) or 1
+        else:
+            match = _LEADING_JS_COMMENT.match(source)
+            if match:
+                block = match.group(0)
+                text = "\n".join(re.sub(r"^\s*(/\*+|\*/|\*|//)\s?", "", line) for line in block.splitlines())
+                end = block.count("\n") + 1
+        text = text.strip()
+        if len(text) < 40:
+            return None
+        return {"start": 1, "end": end, "text": text[:1500]}
 
     def _file_signature(self, path: Path) -> str:
         # Als Text, nicht als Kommazahl: Chroma rundet Float-Metadaten auf Mikrosekunden
@@ -422,22 +483,115 @@ class CodebaseRAG:
             })
         return chunks
 
-    def get_context_for_prompt(self, query: str, min_score: float | None = None) -> str | None:
-        """Für ModelRouter (task_type=='code'): fertig formatierter
-        System-Prompt-Block, oder None wenn kein Index existiert oder kein
-        Treffer über der Relevanzschwelle liegt (Auftrag: "Nur einfügen
-        wenn ChromaDB-Index existiert und Query-Relevanz > 0.5 Score")."""
+    def get_context_for_prompt(self, query: str, min_score: float | None = None, about_self: bool = False) -> str | None:
+        """Für ModelRouter (task_type=='code' und Selbstfragen): fertig formatierter
+        System-Prompt-Block, oder None wenn kein Index existiert oder nichts passt.
+
+        P1.3 (2026-09-27): ist ein `chooser` gesetzt (DecisionEngine.choose, main.py),
+        wählt das Sprachmodell unter den Kandidaten-Dateien — gemessen an 12 festen
+        Selbstfragen 11/12 statt 2/12 (an frischen Fragen 3/8 statt 1/8) mit der
+        richtigen Datei im Prompt. Nur für Selbstfragen (`about_self`, vom Router):
+        bei Code-Aufgaben würde der zusätzliche Aufruf das Hauptmodell laden, und der
+        Router wiche danach vom Code-Modell aus — die laufen deshalb wie bisher über
+        die Schwelle. Sagt das Modell sicher „keine“, gibt es keinen Kontext; ist es
+        unsicher oder scheitert es, gilt ebenfalls die Relevanzschwelle (Auftrag:
+        "Nur einfügen wenn ChromaDB-Index existiert und Query-Relevanz > 0.5 Score")."""
         if not self.enabled or not self.index_ready():
             return None
+        if about_self and min_score is None and self.rerank_enabled and self.chooser is not None:
+            picked = self._rerank(query)
+            if picked == "":
+                return None
+            if picked:
+                chunks = self.file_context(picked, query)
+                if chunks:
+                    return self._format_context(chunks)
         threshold = self.relevance_threshold if min_score is None else min_score
         chunks = [c for c in self.get_relevant_context(query, k=self.top_k) if c["score"] > threshold]
         if not chunks:
             return None
+        return self._format_context(chunks)
+
+    def _format_context(self, chunks: list[dict[str, Any]]) -> str:
         formatted = "\n\n".join(self._format_chunk(c) for c in chunks)
         return (
             "TRINITY CODEBASE CONTEXT:\n" + formatted +
             "\n\nNutze diesen Kontext wenn du über Trinity's Code sprichst."
         )
+
+    # ------------------------------------------------------------------
+    # Re-Ranking (P1.3)
+    # ------------------------------------------------------------------
+    def candidate_files(self, query: str, limit: int = RERANK_MAX_FILES) -> list[str]:
+        """Kandidaten-Dateien für eine Frage: zuerst die Steckbrief-Suche (Datei-Ebene — gemessen fand
+        sie alle 12 Einstell-Fragen unter den ersten 6), dann die Dateien der besten Abschnitte."""
+        if not query or not self._ensure_deps():
+            return []
+        files: list[str] = []
+        try:
+            with self._lock:
+                count = self._safe_count()
+                if count == 0:
+                    return []
+                embedding = self._embedder.encode([query], convert_to_numpy=True).tolist()
+                for where, n in (({"kind": "card"}, RERANK_CARD_HITS), ({"source": "code"}, RERANK_CHUNK_HITS)):
+                    try:
+                        result = self._collection.query(query_embeddings=embedding, n_results=min(n, count), where=where)
+                    except Exception as exc:  # noqa: BLE001 — z.B. noch keine Steckbriefe im Index
+                        logger.debug("RAG-Kandidaten (%s) nicht lesbar: %s", where, exc)
+                        continue
+                    files += [(meta or {}).get("file", "") for meta in (result.get("metadatas") or [[]])[0]]
+        except Exception as exc:  # noqa: BLE001 — Regel 4
+            logger.debug("RAG-Kandidaten fehlgeschlagen: %s", exc)
+            return []
+        return list(dict.fromkeys(f for f in files if f and f != "interaction"))[:limit]
+
+    def file_summary(self, rel: str) -> str:
+        card = self._file_card(self.codebase_path / rel)
+        return " ".join((card or {}).get("text", "").split())[:RERANK_SUMMARY_CHARS]
+
+    def file_context(self, rel: str, query: str, max_chunks: int = 3) -> list[dict[str, Any]]:
+        """Steckbrief + die `max_chunks` besten Abschnitte EINER Datei für die Frage."""
+        if not self._ensure_deps():
+            return []
+        try:
+            with self._lock:
+                embedding = self._embedder.encode([query], convert_to_numpy=True).tolist()
+                result = self._collection.query(query_embeddings=embedding, n_results=max_chunks + 1,
+                                                where={"file": rel})
+        except Exception as exc:  # noqa: BLE001 — Regel 4
+            logger.debug("RAG-Abschnitte für %s nicht lesbar: %s", rel, exc)
+            return []
+        chunks = []
+        for doc, meta in zip((result.get("documents") or [[]])[0], (result.get("metadatas") or [[]])[0]):
+            meta = meta or {}
+            chunks.append({"text": doc, "file": rel, "start_line": meta.get("start_line"),
+                           "end_line": meta.get("end_line"), "source": "code", "card": meta.get("kind") == "card"})
+        chunks.sort(key=lambda c: not c["card"])                            # Steckbrief zuerst
+        return chunks[: max_chunks + 1]
+
+    def _rerank(self, query: str) -> str | None:
+        """Datei, die das Sprachmodell wählt; "" = es sagt sicher „keine“; None = unsicher oder
+        gescheitert (dann gilt die alte Schwelle)."""
+        files = self.candidate_files(query)
+        if not files:
+            return None
+        options = {f"f{i}": f"{f} — {self.file_summary(f)}" for i, f in enumerate(files)}
+        options["none"] = RERANK_NONE
+        started = time.monotonic()
+        try:
+            choice = self.chooser(RERANK_QUESTION, options, context=f"Frage des Nutzers an Trinity: „{query.strip()[:500]}“")
+        except Exception as exc:  # noqa: BLE001 — Regel 4
+            logger.debug("RAG-Re-Ranking fehlgeschlagen: %s", exc)
+            return None
+        option = getattr(choice, "option", None)
+        confidence = float(getattr(choice, "confidence", 0.0) or 0.0)
+        if not getattr(choice, "usable", False) or option not in options or confidence < self.rerank_min_confidence:
+            return None
+        picked = "" if option == "none" else files[int(option[1:])]
+        logger.info("RAG-Re-Ranking: %s (p=%.2f, %d Kandidaten, %.0f ms)", picked or "keine Datei", confidence,
+                    len(files), (time.monotonic() - started) * 1000)
+        return picked
 
     @staticmethod
     def _format_chunk(chunk: dict[str, Any]) -> str:
@@ -510,7 +664,7 @@ class CodebaseRAG:
                     changed = Path(event.src_path)
                     if changed.suffix not in _INDEX_EXTENSIONS:
                         return
-                    if any(part in _SKIP_DIR_NAMES for part in changed.parts):
+                    if any(part in rag.skip_dirs for part in changed.parts):
                         return
                     rag._queue_change(changed)
 

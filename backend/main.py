@@ -295,6 +295,10 @@ class TrinityCore:
         )
         # Jev-Prinzip: typsichere interne Entscheidungen mit echten Wahrscheinlichkeiten.
         self.decision_engine = DecisionEngine(settings, self.local, self.router, colibri_service=self.colibri)
+        # P1.3 (2026-09-27): bei Selbstfragen/Code-Aufgaben wählt das Sprachmodell die passende eigene Datei
+        # unter den RAG-Treffern (gemessen 10/12 statt 2/12 mit der richtigen Datei im Prompt).
+        if self.decision_engine.enabled:
+            self.codebase_rag.chooser = self.decision_engine.choose
         # local_llm_service für VRAM-Management (Phase 7.2.8) — TTSService
         # weicht auf CPU aus solange Ollama ein Modell geladen hat.
         self.tts = TTSService(settings, local_llm_service=self.local)
