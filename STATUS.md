@@ -47,7 +47,7 @@ Gegen die Anbieter-Dokumentation gebaut und mit nachgebildeten SDKs getestet; ei
 
 Langzeit-Ziele aus `TRINITY_Zieldatei.md`; alle brauchen Hardware, Zugänge oder deine Entscheidung.
 - **Trinity Distributed** — braucht einen zweiten Rechner.
-- **Hand-/Eye-Tracking** — braucht eine Webcam (Platzhalter `hand_tracking.py` existiert).
+- **Hand-/Eye-Tracking** — braucht eine Webcam. (Korrektur 27.09.: eine Datei `hand_tracking.py` gibt es nicht — CLAUDE.md nennt einen Platzhalter, der nie angelegt wurde; hier stand fälschlich, er existiere.)
 - **Trinity Portable**.
 - **Gmail + Morning Briefing** — braucht `credentials.json` aus der Google Cloud Console (E-Mail/Briefing sind bisher Platzhalter).
 - **Alpaca und Junior-Modus** — von dir zurückgestellt.
@@ -80,7 +80,7 @@ Langzeit-Ziele aus `TRINITY_Zieldatei.md`; alle brauchen Hardware, Zugänge oder
 - B6: Backend-Start aus einem verschachtelten Skript schlug zweimal fehl, nie reproduziert — nur bei erneutem Auftreten angehen.
 - Builder: Rückgängig nur für Verschiebungen der laufenden Sitzung.
 - Der leere Ordner `C:\colibri-test` kann von Hand gelöscht werden.
-- `TRINITY_Zieldatei.md` (Erledigt-Vermerke) und die Ordnerstruktur in `CLAUDE.md` (nennt z.B. `code_gen_service.py`, `cloud_llm_service.py`, `tools/beta_scenarios/` nicht) sind veraltet — beides nur mit deinem Okay ändern.
+- `TRINITY_Zieldatei.md` (Erledigt-Vermerke) und die Ordnerstruktur in `CLAUDE.md` (nennt z.B. `code_gen_service.py`, `cloud_llm_service.py`, `tools/beta_scenarios/` nicht) sind veraltet — beides nur mit deinem Okay ändern. → **Vorschlag liegt vor (P1.4), wartet auf dein Okay** (Abschnitt „2026-09-27 (Nachmittag) — P1.4“).
 
 ### 6. Plan für den Rest (Stand 27.09. mittags)
 
@@ -91,7 +91,7 @@ Reihenfolge: zuerst, was deinen nächsten Handtest sicherer macht (4.2a vor der 
 1. ~~**4.2a Rauchtest für neue Befehle.**~~ ✅ **erledigt 27.09.** (Abschnitt „2026-09-27 (Nachmittag) — 4.2a“) — echter Pipeline-Lauf bis zur Genehmigungsanfrage mit Rauchtest-Ergebnis in der Nachricht.
 2. ~~**4.7 Flash-Attention messen.**~~ ✅ **erledigt 27.09.** (Abschnitt „2026-09-27 (Nachmittag) — 4.7“). Ursprünglicher Plan: Ollama kurz mit `OLLAMA_FLASH_ATTENTION=1` und `OLLAMA_KV_CACHE_TYPE=q8_0` neu starten (die KV-Quantisierung geht nur mit Flash-Attention und halbiert den KV-Speicher), dieselben Prompt-Längen wie am 26./27.09. messen (605 bis 13.186 Tokens), dazu den freien Arbeitsspeicher mit geladenem 14B. Offen und genau das zeigt die Messung: ob es auf ROCm/RX 6800 XT greift und ob es den Arbeits- oder nur den Grafikspeicher entlastet. Danach läuft Ollama wieder wie vorher; die Übernahme als Systemeinstellung entscheidest du (P2).
 3. ~~**RAG-Trefferqualität (aus 5.).**~~ ✅ **erledigt 27.09.** (Abschnitt „2026-09-27 (Nachmittag) — P1.3“). Ursprünglicher Plan: Seit 4.6 kostet ein Neu-Index keine Minute mehr: 15–20 deutsche Selbstfragen mit erwarteter Datei als Maßstab, dann top_k, Schwelle und Re-Ranking dagegen einstellen.
-4. **Doku-Abgleich vorbereiten.** Änderungsvorschlag für `TRINITY_Zieldatei.md` (Erledigt-Vermerke seit 20.09.) und die Ordnerstruktur in `CLAUDE.md` als Diff zur Freigabe — geändert wird erst nach deinem Okay.
+4. ~~**Doku-Abgleich vorbereiten.**~~ ✅ **Vorschlag liegt vor 27.09.** (Abschnitt „2026-09-27 (Nachmittag) — P1.4“) — übernommen wird erst nach deinem Okay. Änderungsvorschlag für `TRINITY_Zieldatei.md` (Erledigt-Vermerke seit 20.09.) und die Ordnerstruktur in `CLAUDE.md` als Diff zur Freigabe — geändert wird erst nach deinem Okay.
 
 **P2 — braucht nur deine Entscheidung (danach setze ich es um)**
 - ~~**4.1 Arbeitsspeicher**~~ ✅ **durch `use_mmap: false` gelöst (27.09.)** — offen bleibt nur, ob du den q8_0-KV-Cache als Systemeinstellung willst (`OLLAMA_KV_CACHE_TYPE=q8_0`: ~10 % schneller bei langen Prompts, −8 % bei kurzen, 1,4 GB weniger VRAM — lohnt kaum, VRAM ist nicht knapp). Ursprüngliche Optionen: (a) Flash-Attention + KV-q8 als Systemeinstellung, (b) kürzeres `OLLAMA_KEEP_ALIVE` (Modell nach z.B. 2 statt 5 min frei — der nächste Chat braucht dann ~11 s Kaltstart, heute gemessen), (c) `qwen2.5:7b` als Hauptmodell messen (nicht installiert, Download ~4,7 GB; Qualität gegen die Jev- und Intent-Korpora prüfen — 0.5b schaffte dort nur 4/9), (d) mehr RAM.
@@ -2130,3 +2130,17 @@ Ehrlich: an den frischen Fragen ist der Gewinn viel kleiner als an den Einstell-
 
 - Tests: +8 (`test_codebase_rag.py`: Steckbrief .py/.js, Tests/Werkzeuge ausgeschlossen, Re-Ranking wählt Datei + Steckbrief zuerst, sicher „keine“ / unsicher / Fehler, Code-Aufgaben fragen das Modell nie; `test_model_router.py`: Du-Selbstfragen und Gegenbeispiele), 2 angepasst. Volle Suite (ohne Live-Modell-Test) **1665 passed**.
 - **Neuer Beobachtungspunkt:** Fugu-Hintergrundvergleiche (`fugu.background_eval.enabled`, bei dir an) laden das zweite 14B-Modell auch, während du mit Trinity sprichst — sollten nur im Leerlauf laufen.
+
+## 2026-09-27 (Nachmittag) — P1.4: Doku-Abgleich als Vorschlag (nicht übernommen)
+
+CLAUDE.md sagt über sich „nicht ändern“, die Zieldatei „Änderungen nur durch expliziten Commit des Nutzers“ — deshalb nur Vorschlagsfassungen im Scratchpad (`scratchpad/doku/CLAUDE.md`, `…/TRINITY_Zieldatei.md`, Diff `…/vorschlag.diff`); die Originale sind unverändert.
+
+**Gefunden (nachgeprüft am echten Stand):**
+- CLAUDE.md-Ordnerstruktur nennt vier Dateien, die es **nicht gibt** (`cost_report.py`, `hand_tracking.py`, `agents/email_agent.py`, `agents/briefing_agent.py` — E-Mail/Briefing sind Handler im Orchestrator, der Wochenbericht steckt in `token_log.py`), und es fehlen 35 vorhandene Module, `backend/dashboard/`, `run_supervised.py`, `tools/beta_scenarios/`.
+- „ROCm“ an drei Stellen (Stack, TTS-Hinweis, Hardware) — Ollama rechnet über **Vulkan**, XTTS läuft nur auf dem Prozessor.
+- Voice Out beschreibt XTTS als Standard — Standard ist seit Phase 7 pyttsx3.
+- SSML-Pausen „(Piper unterstützt SSML)“ — Piper wird nicht mehr genutzt.
+- API-Key-Tabelle ohne Gemini.
+- Zieldatei: „Aktueller Stand (2026-09-20)“/„Offen (Stand 2026-09-26)“ veraltet, Stack-Tabelle „ROCm“, Test-Beweis ohne Rauchtest/Wirkungsprüfung.
+
+**Vorschlag:** CLAUDE.md +39/−22 Zeilen (Stack: Vulkan/ohne mmap, pyttsx3 als Standard, Cloud optional; Ordnerstruktur nach dem echten Stand mit Kurzbeschreibungen; Piper-Satz; TTS-Hinweis; Gemini-Zeile; Hardware inkl. RAM), Zieldatei +13/−8 (v4.1, Stand/Offen 27.09., Vulkan, Test-Beweis) — **Regeln, Ziele, Stack-Entscheidungen und DoD bleiben unverändert**. Übernehme ich auf dein Okay (ein Commit, den du damit ausdrücklich freigibst).
