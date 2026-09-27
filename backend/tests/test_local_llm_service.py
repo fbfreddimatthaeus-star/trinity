@@ -763,3 +763,46 @@ def test_models_load_without_mmap_unless_configured():
     assert LocalLLMService({})._options() == {"num_ctx": 16384, "use_mmap": False}
     assert LocalLLMService({"local_llm": {"use_mmap": True}})._options({"temperature": 0}) == {
         "num_ctx": 16384, "use_mmap": True, "temperature": 0}
+
+
+# ----------------------------------------------------------------------
+# cancel (2026-09-27): Hintergrundarbeit gibt Ollama sofort frei, wenn der Nutzer kommt
+# ----------------------------------------------------------------------
+def test_cancel_before_the_call_never_reaches_ollama():
+    svc = make_service()
+    with patch("backend.services.local_llm_service.requests.post") as post:
+        with pytest.raises(LocalLLMError) as info:
+            svc.ask("qwen2.5:14b", "system", [{"role": "user", "content": "hi"}], cancel=lambda: True)
+    assert info.value.kind == "cancelled"
+    post.assert_not_called()
+
+
+def test_cancel_mid_stream_closes_the_connection():
+    svc = make_service()
+    resp = MagicMock()
+    resp.raise_for_status = lambda: None
+    resp.iter_lines.return_value = _stream_lines(
+        {"message": {"content": "Erst"}, "done": False},
+        {"message": {"content": " dann"}, "done": False},
+        {"message": {"content": " mehr"}, "done": True},
+    )
+    seen = []
+
+    def cancel():
+        seen.append(1)
+        return len(seen) > 2                       # ab dem zweiten Fragment ist der Nutzer da
+    with patch("backend.services.local_llm_service.requests.post", return_value=resp) as post:
+        with pytest.raises(LocalLLMError) as info:
+            svc.ask("qwen2.5:14b", "system", [{"role": "user", "content": "hi"}], cancel=cancel)
+    assert info.value.kind == "cancelled"
+    assert post.call_args.kwargs["json"]["stream"] is True      # auch ohne on_chunk gestreamt
+    resp.close.assert_called_once()
+
+
+def test_an_untriggered_cancel_returns_the_full_answer():
+    svc = make_service()
+    resp = MagicMock()
+    resp.raise_for_status = lambda: None
+    resp.iter_lines.return_value = _stream_lines({"message": {"content": "Fertig."}, "done": True})
+    with patch("backend.services.local_llm_service.requests.post", return_value=resp):
+        assert svc.ask("m", "s", [{"role": "user", "content": "x"}], cancel=lambda: False) == "Fertig."

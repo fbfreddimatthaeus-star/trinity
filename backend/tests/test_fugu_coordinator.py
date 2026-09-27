@@ -350,3 +350,33 @@ def test_an_unusable_number_check_keeps_the_first_verdict():
     coordinator, _ = make_coordinator(answers)
     result = coordinator.run_ensemble(TRAIN, task_type="reasoning")
     assert result["ok"] and result["score"] == 4.5 and result["rounds"] == 1
+
+
+
+def test_background_eval_stops_as_soon_as_trinity_is_needed_and_may_run_again_later():
+    """2026-09-27 (echt beobachtet): der Vergleich lud deepseek-r1:14b und bewertete weiter, während der Nutzer
+    schon fragte — Ollama arbeitet eins nach dem anderen ab, die Antwort brauchte 88 s."""
+    self_optimize.log_interaction("Warum ist Eis leichter als Wasser eigentlich", "Wegen der Dichte.",
+                                  intent="reasoning", source="ollama-qwen2.5:14b")
+    router = FuguRouter({**SETTINGS, "fugu": {"router_mode": "shadow"}})
+    router.train()
+    idle = {"now": True}
+
+    def answers(model, system, prompt, kwargs):
+        idle["now"] = False                                         # der Nutzer spricht, während das Modell rechnet
+        if kwargs.get("cancel") and kwargs["cancel"]():
+            return LocalLLMError("Aufruf abgebrochen", kind="cancelled")
+        return "Wegen Wasserstoffbrücken."
+    coordinator, calls = make_coordinator(answers)
+    coordinator.fugu_router = router
+    coordinator.bg_enabled = True
+    assert coordinator.maybe_background_eval(lambda minutes: idle["now"]) is None
+    assert len(calls) == 1 and callable(calls[0][3]["cancel"])      # abgebrochen, keine Bewertung danach
+    coordinator.router.ask.assert_not_called()                      # kein Router-Rückfall nach dem Abbruch
+    assert not [e for e in self_optimize._read_interactions() if e.get("type") in ("quality_score", "fugu_eval")]
+    assert coordinator._bg_done.get(coordinator._today(), 0) == 0   # zählt nicht als erledigt
+
+    def fine(model, system, prompt, kwargs):
+        return verdict(4) if "VERIFIER" in system else "Wegen Wasserstoffbrücken."
+    coordinator.local.ask.side_effect = lambda m, s, msgs, **kw: fine(m, s, msgs[-1]["content"], kw)
+    assert coordinator.maybe_background_eval(lambda minutes: True) is not None      # später im Leerlauf: nachgeholt

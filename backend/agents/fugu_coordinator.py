@@ -48,6 +48,10 @@ from backend.services.fugu_router import arm_from_source
 
 logger = logging.getLogger("trinity.fugu_coordinator")
 
+
+class BackgroundCancelled(Exception):
+    """Ein Hintergrundvergleich wurde abgebrochen, weil Trinity gebraucht wird (2026-09-27)."""
+
 # --- Erkennung im Chat --------------------------------------------------------
 _COLIBRI_RE = re.compile(
     r"(?:\b(?:frag|frage|nutze|nimm|benutze)\s+(?:mal\s+)?(?:das|dem)\s+gro(?:ß|ss)e[nm]?\s+modell\b"
@@ -338,10 +342,13 @@ class FuguCoordinator:
             return self.primary_model
         return self.thinker if self.thinker != worker_model else worker_model
 
-    def _ask_role(self, model: str, system: str, prompt: str, task_type: str, response_format=None) -> tuple[str, str]:
+    def _ask_role(self, model: str, system: str, prompt: str, task_type: str, response_format=None,
+                  cancel=None) -> tuple[str, str]:
         """(Text, Quelle). Das Rollen-Modell direkt über LocalLLMService — fällt
         es aus (fehlt, Timeout, RAM), übernimmt der ModelRouter mit seiner
-        normalen Fallback-Kette (Regel 4). "colibri" als Rolle geht an Colibri."""
+        normalen Fallback-Kette (Regel 4). "colibri" als Rolle geht an Colibri.
+        `cancel` (Hintergrundvergleich): bricht den Aufruf ab, sobald es wahr wird —
+        dann BackgroundCancelled statt des Router-Rückfalls."""
         messages = [{"role": "user", "content": prompt}]
         if model == "colibri" and self.colibri is not None and getattr(self.colibri, "enabled", False):
             try:
@@ -354,10 +361,16 @@ class FuguCoordinator:
             if response_format is not None:
                 kwargs["response_format"] = response_format
                 kwargs["options"] = {"temperature": 0}
+            if cancel is not None:
+                kwargs["cancel"] = cancel
             try:
                 return strip_think(self.local.ask(model, system, messages, **kwargs)), f"ollama-{model}"
             except Exception as exc:  # noqa: BLE001
+                if getattr(exc, "kind", None) == "cancelled":
+                    raise BackgroundCancelled(str(exc)) from exc
                 logger.warning("Fugu-Rolle mit %s fehlgeschlagen, nutze den ModelRouter: %s", model, exc)
+        if cancel is not None and cancel():
+            raise BackgroundCancelled("vor dem Router-Rückfall abgebrochen")
         kwargs = {"task_type": task_type, "timeout_seconds": self.role_timeout}
         if response_format is not None:
             kwargs["response_format"] = response_format
@@ -366,14 +379,14 @@ class FuguCoordinator:
             return "", "fallback"
         return strip_think(result.get("text", "")), str(result.get("source", ""))
 
-    def verify(self, question: str, answer: str, verifier_model: str, plan: str = "") -> QualityScore | None:
+    def verify(self, question: str, answer: str, verifier_model: str, plan: str = "", cancel=None) -> QualityScore | None:
         prompt = (
             f"Frage des Nutzers:\n{question.strip()[:3000]}\n\n"
             + (f"Plan des Thinkers (nur zur Einordnung):\n{plan.strip()[:2000]}\n\n" if plan else "")
             + f"Zu bewertende Antwort:\n{answer.strip()[:6000]}"
         )
         text, source = self._ask_role(verifier_model, VERIFIER_SYSTEM, prompt, "decision",
-                                      response_format=QualityScore.llm_json_schema())
+                                      response_format=QualityScore.llm_json_schema(), cancel=cancel)
         score = parse_decision(QualityScore, text)
         if score is not None:
             score.model = source
@@ -545,6 +558,7 @@ class FuguCoordinator:
         today = self._today()
         if self._bg_done.get(today, 0) >= self.bg_max_per_day:
             return None
+        entry = None
         try:
             if not is_idle(self.bg_idle_minutes):
                 return None
@@ -556,15 +570,22 @@ class FuguCoordinator:
             original = str(entry.get("trinity_text") or "")
             task_type = str(entry.get("intent") or "default")
             self._bg_evaluated.add(str(entry.get("timestamp")))
-            alt_answer, alt_source = self._ask_role(alternative, self._context_prompt(question), question, task_type)
-            if not alt_answer or not is_idle(0):
+            # 2026-09-27 (echt beobachtet): einmal gestartet, lief der Vergleich durch — lud deepseek-r1:14b und
+            # bewertete, während der Nutzer schon fragte (Ollama arbeitet eins nach dem anderen ab, 88 s Antwort).
+            # Jetzt bricht jeder Modellaufruf ab, sobald Trinity nicht mehr untätig ist.
+            user_active = lambda: not is_idle(0)  # noqa: E731
+            alt_answer, alt_source = self._ask_role(alternative, self._context_prompt(question), question, task_type,
+                                                    cancel=user_active)
+            if not alt_answer or user_active():
                 return None
             verifier = self.verifier or self.primary_model
             results = {}
             for arm, answer in ((arm_from_source(entry.get("source")), original), (arm_from_source(alt_source), alt_answer)):
                 if not arm or not answer:
                     continue
-                score = self.verify(question, answer, verifier)
+                if user_active():
+                    raise BackgroundCancelled("Nutzer aktiv")
+                score = self.verify(question, answer, verifier, cancel=user_active)
                 if score is not None:
                     self._log_score(question, task_type, arm, score, "background_eval")
                     results[arm] = score.score
@@ -573,6 +594,12 @@ class FuguCoordinator:
                                     scores=results, alternative=alternative)
             logger.info("Fugu-Hintergrundvergleich: %s", results)
             return results
+        except BackgroundCancelled as exc:
+            # Zählt nicht als erledigt und darf beim nächsten Leerlauf wieder drankommen.
+            if entry is not None:
+                self._bg_evaluated.discard(str(entry.get("timestamp")))
+            logger.info("Fugu-Hintergrundvergleich abgebrochen — Trinity wird gebraucht (%s)", exc)
+            return None
         except Exception as exc:  # noqa: BLE001 — Regel 4
             logger.debug("Fugu-Hintergrundvergleich übersprungen: %s", exc)
             return None

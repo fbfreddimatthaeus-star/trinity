@@ -334,6 +334,7 @@ class LocalLLMService:
         on_chunk: Callable[[str], None] | None = None,
         response_format: dict | str | None = None,
         options: dict | None = None,
+        cancel: Callable[[], bool] | None = None,
     ) -> str:
         """`response_format` (2026-09-25, Jev-Prinzip): JSON-Schema (dict) oder
         "json" — geht als Ollamas `format`-Feld mit, das Modell kann dann nur
@@ -361,7 +362,12 @@ class LocalLLMService:
         gingen (selten — meist scheitert ein Request schon vor dem ersten
         Byte), räumt seit 2026-09-26 der ModelRouter vor dem nächsten Versuch
         über `on_chunk.reset_if_dirty()` die Blase auf (siehe
-        TrinityCore._make_stream_broadcaster)."""
+        TrinityCore._make_stream_broadcaster).
+
+        `cancel` (2026-09-27): für Hintergrundarbeit — die Antwort wird gestreamt, vor
+        jedem Fragment wird cancel() gefragt; ist es wahr, schließt der Aufruf die
+        Verbindung (Ollama bricht die Generierung ab und ist frei für den Nutzer) und
+        wirft LocalLLMError(kind="cancelled")."""
         self._tls.usage = None  # keine Zahlen eines früheren Aufrufs an einer gescheiterten Antwort
         if not self.enabled:
             raise LocalLLMError("local_llm.enabled=false", kind="disabled")
@@ -377,7 +383,9 @@ class LocalLLMService:
         if merged_options:
             extra["options"] = merged_options
 
-        if on_chunk is None:
+        if cancel is not None and cancel():
+            raise LocalLLMError(f"Aufruf an {model} abgebrochen, bevor er begann", kind="cancelled")
+        if on_chunk is None and cancel is None:
             try:
                 r = requests.post(
                     f"{self.base_url}/api/chat",
@@ -405,6 +413,9 @@ class LocalLLMService:
             fragments: list[str] = []
             final_line: dict | None = None
             for raw_line in r.iter_lines():
+                if cancel is not None and cancel():
+                    r.close()   # Verbindung zu -> Ollama bricht die Generierung ab
+                    raise LocalLLMError(f"Aufruf an {model} abgebrochen", kind="cancelled")
                 if not raw_line:
                     continue
                 try:
@@ -414,10 +425,11 @@ class LocalLLMService:
                 delta = line.get("message", {}).get("content", "")
                 if delta:
                     fragments.append(delta)
-                    try:
-                        on_chunk(delta)
-                    except Exception as exc:  # noqa: BLE001 — ein kaputter Callback darf den Stream nicht abwürgen
-                        logger.debug("on_chunk-Callback fehlgeschlagen, Stream läuft weiter: %s", exc)
+                    if on_chunk is not None:
+                        try:
+                            on_chunk(delta)
+                        except Exception as exc:  # noqa: BLE001 — ein kaputter Callback darf den Stream nicht abwürgen
+                            logger.debug("on_chunk-Callback fehlgeschlagen, Stream läuft weiter: %s", exc)
                 if line.get("done"):
                     final_line = line
             text = "".join(fragments).strip()
