@@ -41,7 +41,9 @@ import logging
 import re
 import threading
 import time
+from datetime import datetime, time as dt_time, timedelta, timezone
 from typing import Any
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from backend.services import self_optimize, token_log
 from backend.services.config import get as cfg_get
@@ -92,6 +94,9 @@ PROVIDERS: dict[str, dict[str, Any]] = {
         # eine LEERE Antwort, mit "low" sofort "OK" ("minimal" lehnt das Modell ab).
         "label": "Google Gemini", "sdk": "openai", "base_url": "https://generativelanguage.googleapis.com/v1beta/openai/",
         "default_model": "gemini-3.8-flash", "reasoning_effort": "low",
+        # 4.4 (2026-09-27): das Gratis-Kontingent ist ein Tageslimit je Modell (gemini-3.8-flash: 20),
+        # Google setzt es um Mitternacht Pazifikzeit zurück (= 9:00 Uhr deutscher Zeit).
+        "daily_quota_reset_tz": "America/Los_Angeles",
     },
 }
 
@@ -133,10 +138,31 @@ _NON_CHAT_HINTS = ("embed", "whisper", "tts", "dall-e", "moderation", "transcrib
 
 _PIP_HINT = {"openai": "pip install openai", "mistral": "pip install mistralai"}
 
+# Real gesehen (D3, 2026-09-26): Geminis 429 nennt das Tageslimit als
+# "quotaId: GenerateRequestsPerDayPerProjectPerModel-FreeTier"; ein Minutenlimit heißt "...PerMinute...".
+_DAILY_QUOTA_HINTS = ("perday", "per day")
+
+
+def _is_daily_quota(detail: str) -> bool:
+    lowered = (detail or "").lower()
+    return any(hint in lowered for hint in _DAILY_QUOTA_HINTS)
+
+
+def _next_daily_reset(tz_name: str, now: datetime | None = None) -> datetime:
+    """Nächste Mitternacht in der Zeitzone des Anbieters, als UTC. Ohne Zeitzonen-Daten: UTC-8
+    (Pazifik-Winterzeit) — schlimmstenfalls eine Stunde zu spät, nie zu früh."""
+    try:
+        zone = ZoneInfo(tz_name)
+    except (ZoneInfoNotFoundError, ValueError):
+        zone = timezone(timedelta(hours=-8))
+    local = (now or datetime.now(timezone.utc)).astimezone(zone)
+    reset = datetime.combine(local.date() + timedelta(days=1), dt_time(0), tzinfo=zone)
+    return reset.astimezone(timezone.utc)
+
 
 class CloudProviderError(Exception):
     """`kind`: unknown_provider | no_key | disabled | sdk_missing | auth |
-    rate_limit | unavailable | connection | timeout | bad_request | empty | error"""
+    rate_limit | daily_quota | unavailable | connection | timeout | bad_request | empty | error"""
 
     def __init__(self, message: str, kind: str = "error", provider: str = ""):
         super().__init__(message)
@@ -234,6 +260,7 @@ class CloudLLMService:
         self._effort_unsupported: set[tuple[str, str]] = set()   # (provider, model) ohne reasoning_effort
         self._stream_unsupported: set[tuple[str, str]] = set()   # (provider, model) ohne Streaming
         self._model_lists: dict[tuple[str, str], tuple[float, list[str]]] = {}
+        self._quota_paused: dict[tuple[str, str], datetime] = {}   # (provider, model) -> Reset (UTC)
         self.reload(settings)
 
     # ------------------------------------------------------------------
@@ -256,6 +283,42 @@ class CloudLLMService:
             self._clients.clear()
             self._claude_clients.clear()
             self._model_lists.clear()
+            # Wer im Models-Panel speichert (neuer Key, bezahlter Tarif), soll es sofort wieder
+            # versuchen können — schlimmstenfalls kostet das eine weitere 429-Antwort.
+            self._quota_paused.clear()
+
+    # ------------------------------------------------------------------
+    # Tageskontingent (4.4, 2026-09-27)
+    # ------------------------------------------------------------------
+    def quota_paused_until(self, provider: str, model: str) -> datetime | None:
+        """Reset-Zeitpunkt (UTC), solange das Tageskontingent dieses Modells aufgebraucht ist."""
+        with self._lock:
+            until = self._quota_paused.get((provider, model))
+            if until is not None and datetime.now(timezone.utc) >= until:
+                del self._quota_paused[(provider, model)]
+                until = None
+        return until
+
+    def _pause_for_daily_quota(self, provider: str, model: str, detail: str) -> datetime | None:
+        tz_name = PROVIDERS.get(provider, {}).get("daily_quota_reset_tz")
+        if not tz_name or not _is_daily_quota(detail):
+            return None
+        until = _next_daily_reset(tz_name)
+        with self._lock:
+            self._quota_paused[(provider, model)] = until
+        logger.warning("%s: Tageskontingent für %s aufgebraucht — pausiert bis %s", provider, model,
+                       until.astimezone().strftime("%d.%m. %H:%M"))
+        return until
+
+    def _paused_label(self, provider: str, model: str) -> str | None:
+        until = self.quota_paused_until(provider, model)
+        return f"{until.astimezone():%H:%M}" if until is not None else None
+
+    @staticmethod
+    def _quota_message(provider: str, model: str, until: datetime) -> str:
+        label = PROVIDERS.get(provider, {}).get("label", provider)
+        return (f"{label}: das Tageskontingent für {model} ist aufgebraucht — bis {until.astimezone():%H:%M} Uhr "
+                "geht keine Anfrage mehr dorthin, Trinity antwortet lokal.")
 
     def provider_config(self, provider: str) -> dict[str, Any]:
         if provider not in PROVIDERS:
@@ -333,6 +396,7 @@ class CloudLLMService:
                 "sdk_available": self.sdk_available(name),
                 "usable": config["enabled"] and bool(key) and self.sdk_available(name),
                 "fallback": config["fallback"],
+                "quota_paused_until": self._paused_label(name, config["default_model"]),
             })
         return rows
 
@@ -389,6 +453,12 @@ class CloudLLMService:
         model_name = current_model(provider, (model or "").strip()) or config["default_model"]
         effective_timeout = float(timeout) if timeout else self.timeout
         try:
+            paused_until = self.quota_paused_until(provider, model_name)
+            if paused_until is not None:
+                # 4.4: nach einem Tages-429 nicht bei jedem Aufruf erneut bei Google anklopfen.
+                raise CloudProviderError(
+                    self._quota_message(provider, model_name, paused_until), kind="daily_quota", provider=provider,
+                )
             key = self._resolve_key(provider, config)
             if not key:
                 raise CloudProviderError(
@@ -436,7 +506,14 @@ class CloudLLMService:
         except Exception as exc:  # noqa: BLE001 — jeder SDK-Fehler wird zu einer verständlichen Meldung
             kind = _classify_sdk_error(exc)
             logger.warning("Cloud-Provider %s (%s) fehlgeschlagen: %s", provider, model_name, exc)
+            paused_until = self._pause_for_daily_quota(provider, model_name, str(exc)) if kind == "rate_limit" else None
+            if paused_until is not None:
+                kind = "daily_quota"
             self._log_call(provider, model_name, task_type, started, ok=False, error_kind=kind)
+            if paused_until is not None:
+                raise CloudProviderError(
+                    self._quota_message(provider, model_name, paused_until), kind=kind, provider=provider,
+                ) from exc
             # Den Ersatz-Vorschlag aus der UNGEKÜRZTEN Meldung lesen — gekürzt endete sie genau davor.
             message = _error_message(provider, kind, str(exc)[:160], model=model_name, suggestion=_suggested_model(str(exc)))
             raise CloudProviderError(message, kind=kind, provider=provider) from exc

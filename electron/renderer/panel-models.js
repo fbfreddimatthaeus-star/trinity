@@ -172,6 +172,7 @@
       P.badge(p.enabled ? "aktiv" : "inaktiv", p.enabled ? "on" : "off"),
       P.badge(p.key_set ? (p.key_from_legacy ? "Key (anthropic.api_key)" : `Key ${p.key_hint || "gesetzt"}`) : "kein Key", p.key_set ? "cyan" : "warn"),
       p.sdk_available ? null : P.badge("SDK fehlt", "err"),
+      p.quota_paused_until ? P.badge(`Tageslimit — Pause bis ${p.quota_paused_until}`, "warn") : null,
     ]);
     return h("div", { class: "sp-card" }, [
       h("div", { class: "sp-row between" }, [h("div", { class: "sp-card-title", text: p.label }), h("div", { class: "sp-row" }, [h("span", { class: "sp-muted sp-small", text: "aktiv" }), enabled.el])]),

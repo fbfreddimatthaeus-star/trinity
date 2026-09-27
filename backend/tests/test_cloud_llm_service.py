@@ -4,9 +4,11 @@ from __future__ import annotations
 
 import asyncio
 import json
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
+from zoneinfo import ZoneInfo
 
 import pytest
 
@@ -663,3 +665,83 @@ def test_an_overloaded_provider_is_reported_as_overloaded():
         service.call_sync("gemini", None, [{"role": "user", "content": "hi"}])
     assert info.value.kind == "unavailable"
     assert str(info.value) == "Google Gemini ist gerade überlastet oder gestört — das geht meist schnell vorbei."
+
+
+# ----------------------------------------------------------------------
+# 4.4 (2026-09-27) — nach einem Tages-429 pausiert Gemini bis zum Reset
+# ----------------------------------------------------------------------
+class RateLimitError(Exception):
+    status_code = 429
+
+
+DAILY_429 = ("Error code: 429 - [{'error': {'code': 429, 'message': 'You exceeded your current quota. Quota exceeded "
+             "for metric: generativelanguage.googleapis.com/generate_content_free_tier_requests, limit: 20, model: "
+             "gemini-3.8-flash. Please retry in 11.3s.', 'status': 'RESOURCE_EXHAUSTED', 'details': [{'violations': "
+             "[{'quotaId': 'GenerateRequestsPerDayPerProjectPerModel-FreeTier'}]}]}}]")
+MINUTE_429 = DAILY_429.replace("PerDay", "PerMinute")
+
+
+def _gemini_with(side_effect):
+    service = CloudLLMService(settings_with(gemini={"api_key": "AIza-test-1234567890", "enabled": True}))
+    client = service._openai_client("gemini", "AIza-test-1234567890")
+    client.create.side_effect = side_effect
+    return service, client
+
+
+def test_a_daily_quota_429_pauses_that_model_until_the_reset():
+    service, client = _gemini_with(RateLimitError(DAILY_429))
+    with pytest.raises(CloudProviderError) as info:
+        service.call_sync("gemini", None, [{"role": "user", "content": "hi"}], task_type="learn")
+    assert info.value.kind == "daily_quota" and "Tageskontingent für gemini-3.8-flash" in str(info.value)
+    client.create.side_effect = None
+    client.create.reset_mock()
+    with pytest.raises(CloudProviderError) as info:                            # geht gar nicht erst zu Google
+        service.call_sync("gemini", None, [{"role": "user", "content": "hi"}], task_type="learn")
+    assert info.value.kind == "daily_quota" and client.create.call_count == 0
+    assert [c["error_kind"] for c in logged_calls()] == ["daily_quota", "daily_quota"]          # Regel 3
+    until = service.quota_paused_until("gemini", "gemini-3.8-flash")
+    assert until > datetime.now(timezone.utc) and until.astimezone(ZoneInfo("America/Los_Angeles")).hour == 0
+    row = next(r for r in service.status() if r["name"] == "gemini")
+    assert row["quota_paused_until"] == f"{until.astimezone():%H:%M}"
+    # ein anderes Gemini-Modell hat sein eigenes Tageslimit
+    assert service.call_sync("gemini", "gemini-3.8-flash-lite", [{"role": "user", "content": "hi"}])["text"] == "Hallo"
+
+
+def test_the_pause_ends_at_the_reset_or_when_the_settings_are_saved():
+    service, client = _gemini_with(RateLimitError(DAILY_429))
+    with pytest.raises(CloudProviderError):
+        service.call_sync("gemini", None, [{"role": "user", "content": "hi"}])
+    client.create.side_effect = None
+    service._quota_paused[("gemini", "gemini-3.8-flash")] = datetime.now(timezone.utc) - timedelta(seconds=1)
+    assert service.call_sync("gemini", None, [{"role": "user", "content": "hi"}])["text"] == "Hallo"
+
+    client.create.side_effect = RateLimitError(DAILY_429)
+    with pytest.raises(CloudProviderError):
+        service.call_sync("gemini", None, [{"role": "user", "content": "hi"}])
+    service.reload(settings_with(gemini={"api_key": "AIza-test-1234567890", "enabled": True}))
+    assert service.quota_paused_until("gemini", "gemini-3.8-flash") is None
+
+
+def test_a_per_minute_429_or_a_provider_without_a_known_reset_does_not_pause():
+    service, _ = _gemini_with(RateLimitError(MINUTE_429))
+    with pytest.raises(CloudProviderError) as info:
+        service.call_sync("gemini", None, [{"role": "user", "content": "hi"}])
+    assert info.value.kind == "rate_limit" and service.quota_paused_until("gemini", "gemini-3.8-flash") is None
+
+    groq = CloudLLMService(settings_with(groq={"api_key": "gsk-test-123456789", "enabled": True}))
+    groq._openai_client("groq", "gsk-test-123456789").create.side_effect = RateLimitError(
+        "Rate limit reached for model llama-3.3-70b-versatile on tokens per day (TPD)")
+    with pytest.raises(CloudProviderError) as info:
+        groq.call_sync("groq", None, [{"role": "user", "content": "hi"}])
+    assert info.value.kind == "rate_limit" and groq._quota_paused == {}
+
+
+@pytest.mark.parametrize("now, reset", [
+    # 09:00 Uhr deutscher Zeit, im Sommer wie im Winter
+    (datetime(2026, 9, 27, 6, 59, tzinfo=timezone.utc), datetime(2026, 9, 27, 7, 0, tzinfo=timezone.utc)),
+    (datetime(2026, 9, 27, 7, 0, tzinfo=timezone.utc), datetime(2026, 9, 28, 7, 0, tzinfo=timezone.utc)),
+    (datetime(2026, 12, 1, 10, 0, tzinfo=timezone.utc), datetime(2026, 12, 2, 8, 0, tzinfo=timezone.utc)),
+])
+def test_gemini_resets_at_pacific_midnight(now, reset):
+    assert cloud_llm_service._next_daily_reset("America/Los_Angeles", now) == reset
+    assert reset.astimezone(ZoneInfo("Europe/Berlin")).hour == 9
