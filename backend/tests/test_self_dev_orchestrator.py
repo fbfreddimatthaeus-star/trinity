@@ -250,6 +250,8 @@ def test_handle_decision_approve_deploys_and_restarts():
     entry = self_optimize.get_suggestion_by_id("sd-test-1")
     assert entry["status"] == "deployed"
     assert entry["deploy"]["commit_sha"] == "deadbeef01234567"
+    assert entry["approval"]["decision"] == "approve" and entry["approval"]["decided_at"]   # Testplan 27.09.
+    assert entry["approval"]["telegram_message_id"] == "msg-1"
     telegram.clear_approval_buttons.assert_called_once_with("msg-1")
     telegram.send_message_sync.assert_called_once()
     restart.assert_called_once()
@@ -278,7 +280,7 @@ def test_handle_decision_reject_discards_and_rolls_back():
     orch.handle_decision("sd-test-1", "reject")
 
     entry = self_optimize.get_suggestion_by_id("sd-test-1")
-    assert entry["status"] == "rolled_back"
+    assert entry["status"] == "rolled_back" and entry["approval"]["decision"] == "reject"
     git_ws.discard_worktree.assert_called_once_with("sd-test-1")
     restart.assert_not_called()
     assert "Abgelehnt" in telegram.send_message_sync.call_args[0][0]

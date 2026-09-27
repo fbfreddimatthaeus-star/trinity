@@ -338,6 +338,11 @@ class SelfDevOrchestrator:
         message_id = suggestion.get("approval", {}).get("telegram_message_id")
         if message_id:
             self.telegram.clear_approval_buttons(message_id)
+        # Testplan 2026-09-27: decision/decided_at blieben bei jeder Entscheidung leer (null).
+        self_optimize.update_suggestion(suggestion_id, approval={
+            **(suggestion.get("approval") or {}), "decision": decision,
+            "decided_at": datetime.now(timezone.utc).isoformat(),
+        })
 
         worktree_path = str(WORKTREES_DIR / suggestion_id)
         if decision == "approve":

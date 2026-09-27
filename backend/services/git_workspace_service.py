@@ -120,7 +120,11 @@ class GitWorkspaceService:
             pathspec = ["."]
             try:
                 # Frühere Worktrees liegen (außer im Sandkasten) unter .selfdev/ im Projekt — nie mit aufnehmen.
-                pathspec.append(f":(exclude){WORKTREES_DIR.resolve().relative_to(PROJECT_ROOT.resolve()).as_posix()}")
+                worktrees = WORKTREES_DIR.resolve().relative_to(PROJECT_ROOT.resolve()).as_posix()
+                # Testplan 2026-09-27 (echt): im echten Repo ignoriert .gitignore den Ordner schon — ein
+                # ausdrücklicher Ausschluss eines ignorierten Pfads lässt `git add` mit Fehler abbrechen.
+                if not _run(["check-ignore", "-q", worktrees], PROJECT_ROOT)[0]:
+                    pathspec.append(f":(exclude){worktrees}")
             except ValueError:
                 pass
             ok, detail = _run(["add", "-A", "--", *pathspec], PROJECT_ROOT, timeout=120, env=env)
