@@ -28,6 +28,7 @@ from __future__ import annotations
 
 import json
 import logging
+import os
 import threading
 import time
 from pathlib import Path
@@ -58,6 +59,11 @@ _SKIP_DIR_NAMES = {
 _WATCH_DEBOUNCE_SECONDS = 2.0
 _WATCH_POLL_SECONDS = 1.0
 
+# 4.6 (2026-09-27): Version dessen, was in einen Chunk eingeht (Zerlegung + eingebetteter Text,
+# z.B. der "Datei: ..."-Header). Erhöhen, wenn sich das ändert — dann gilt beim nächsten Start jede
+# Datei als geändert, und der Index wird einmal komplett neu gebaut.
+_INDEX_FORMAT = 1
+
 
 class CodebaseRAG:
     def __init__(self, settings: dict[str, Any]):
@@ -82,6 +88,8 @@ class CodebaseRAG:
         # Auftrag: "Chunks: 40 Zeilen pro Chunk, 10 Zeilen Overlap".
         self.chunk_lines = int(cfg_get(settings, "rag.chunk_lines", 40))
         self.chunk_overlap = int(cfg_get(settings, "rag.chunk_overlap_lines", 10))
+        # Steht an jedem Code-Chunk: andere Zerlegung = Datei neu indexieren (siehe index_codebase).
+        self._chunking = f"{self.chunk_lines}/{self.chunk_overlap}/v{_INDEX_FORMAT}"
         self.top_k = int(cfg_get(settings, "rag.top_k", 5))
         # Auftrag: "Nur einfügen wenn ... Query-Relevanz > 0.5 Score".
         self.relevance_threshold = float(cfg_get(settings, "rag.relevance_threshold", 0.5))
@@ -203,15 +211,13 @@ class CodebaseRAG:
     # Indexierung
     # ------------------------------------------------------------------
     def _discover_files(self, root: Path) -> list[Path]:
+        # 4.6 (2026-09-27, gemessen): rglob lief erst durch venv und node_modules (zehntausende
+        # Dateien) und filterte danach — 3,4 s bei jedem Start. os.walk steigt dort gar nicht ein.
         files: list[Path] = []
         try:
-            for path in root.rglob("*"):
-                if path.suffix not in _INDEX_EXTENSIONS or not path.is_file():
-                    continue
-                rel_parts = path.relative_to(root).parts[:-1]
-                if any(part in _SKIP_DIR_NAMES for part in rel_parts):
-                    continue
-                files.append(path)
+            for folder, dirnames, filenames in os.walk(root, onerror=lambda exc: logger.debug("RAG: %s", exc)):
+                dirnames[:] = [name for name in dirnames if name not in _SKIP_DIR_NAMES]
+                files.extend(Path(folder) / name for name in filenames if Path(name).suffix in _INDEX_EXTENSIONS)
         except OSError as exc:
             logger.warning("Codebase-Verzeichnis %s konnte nicht durchsucht werden: %s", root, exc)
         return sorted(files)
@@ -259,6 +265,7 @@ class CodebaseRAG:
             return 0
         try:
             mtime = file_path.stat().st_mtime
+            signature = self._file_signature(file_path)
             texts = [c["text"] for c in chunks]
             # 2026-09-22, real live gefunden: der reine Chunk-Text allein lässt
             # den Dateinamen unter den Tisch fallen — oft der stärkste
@@ -281,7 +288,8 @@ class CodebaseRAG:
             ).tolist()
             ids = [f"{rel}::{c['start']}-{c['end']}" for c in chunks]
             metadatas = [
-                {"file": rel, "start_line": c["start"], "end_line": c["end"], "mtime": mtime, "source": "code"}
+                {"file": rel, "start_line": c["start"], "end_line": c["end"], "mtime": mtime,
+                 "signature": signature, "source": "code"}
                 for c in chunks
             ]
             self._collection.upsert(ids=ids, documents=texts, embeddings=embeddings, metadatas=metadatas)
@@ -290,30 +298,86 @@ class CodebaseRAG:
             logger.warning("Konnte %s nicht indexieren: %s", rel, exc)
             return 0
 
+    def _file_signature(self, path: Path) -> str:
+        # Als Text, nicht als Kommazahl: Chroma rundet Float-Metadaten auf Mikrosekunden
+        # (real gemessen: ...504.7400339 kam als ...504.740034 zurück) — dann passte nie etwas.
+        stat = path.stat()
+        return f"{stat.st_mtime_ns}:{stat.st_size}:{self._chunking}"
+
+    def _indexed_files(self) -> dict[str, str | None]:
+        """Unter self._lock: {datei: signatur} aller Code-Chunks im Index. Passen die Chunks einer
+        Datei nicht zusammen (halb indexiert) oder fehlt die Signatur (Index von vor 4.6), steht dort
+        None. Leer bei einem Fehler — dann wird eben alles neu indexiert."""
+        try:
+            result = self._collection.get(where={"source": "code"}, include=["metadatas"])
+        except Exception as exc:  # noqa: BLE001 — Regel 4
+            logger.debug("RAG: vorhandene Chunks nicht lesbar, indexiere alles neu: %s", exc)
+            return {}
+        seen: dict[str, set] = {}
+        for meta in result.get("metadatas") or []:
+            meta = meta or {}
+            if meta.get("file"):
+                seen.setdefault(meta["file"], set()).add(meta.get("signature"))
+        return {rel: next(iter(sigs)) if len(sigs) == 1 else None for rel, sigs in seen.items()}
+
+    def _unchanged(self, file_path: Path, indexed: str | None) -> bool:
+        if not indexed:
+            return False
+        try:
+            return indexed == self._file_signature(file_path)
+        except OSError:
+            return False
+
     def index_codebase(self, path: str | Path | None = None) -> dict[str, Any]:
-        """Vollständige (Neu-)Indexierung. Gibt IMMER ein Dict mit 'indexed'
+        """Indexierung beim Start. Gibt IMMER ein Dict mit 'indexed'
         (bool)/'chunks'/'files' zurück — nie eine Exception (Regel 4), auch
         wenn chromadb/sentence-transformers fehlen oder der Pfad nicht
-        existiert."""
+        existiert.
+
+        4.6 (2026-09-27): nur geänderte Dateien werden neu eingebettet — eine
+        Datei mit gleicher Änderungszeit, Größe und Zerlegung (`_chunking`) wie
+        im Index wird übersprungen (vorher ~60 s Prozessorlast bei jedem Start).
+        Dateien, die es nicht mehr gibt (gelöscht, während Trinity aus war),
+        fliegen aus dem Index; vorher blieben ihre Chunks für immer stehen."""
         if not self.enabled:
             return {"indexed": False, "chunks": 0, "files": 0}
         root = Path(path) if path else self.codebase_path
         if not root.exists():
             logger.warning("RAG: Codebase-Pfad %s existiert nicht — keine Indexierung", root)
             return {"indexed": False, "chunks": 0, "files": 0}
+        started = time.monotonic()
         with self._lock:
             if not self._ensure_deps():
                 return {"indexed": False, "chunks": 0, "files": 0}
             files = self._discover_files(root)
+            indexed = self._indexed_files()
         # A4 (2026-09-26, echt gefunden): die Sperre je Datei statt über den ganzen Lauf — beim Start
         # dauert der Lauf ~60 s, und so lange warteten Code-Fragen auf die Suche. Löschen + Neu-
         # einfügen einer Datei bleibt zusammen unter der Sperre (nie halb indexiert sichtbar).
+        present, skipped, embedded = set(), 0, 0
         for file_path in files:
+            rel = file_path.relative_to(root).as_posix()
+            present.add(rel)
+            if self._unchanged(file_path, indexed.get(rel)):
+                skipped += 1
+                continue
             with self._lock:
-                self._index_single_file(file_path, root)
+                # Leere Dateien (__init__.py) haben keine Chunks — sie kosten nichts und zählen nicht.
+                embedded += 1 if self._index_single_file(file_path, root) else 0
+        # Nur für die eigene Codebase aufräumen — ein Lauf über einen anderen Pfad kennt deren Dateien nicht.
+        stale = [rel for rel in indexed if rel not in present] if root == self.codebase_path else []
         with self._lock:
+            for rel in stale:
+                try:
+                    self._collection.delete(where={"file": rel})
+                except Exception as exc:  # noqa: BLE001 — Regel 4
+                    logger.debug("RAG: Chunks der gelöschten Datei %s nicht entfernt: %s", rel, exc)
             self.stats = {"chunks": self._safe_count(), "files": len(files)}
-        logger.info("RAG: Codebase indexiert - %s Chunks aus %s Dateien", self.stats["chunks"], self.stats["files"])
+        logger.info(
+            "RAG: Codebase indexiert - %s Chunks aus %s Dateien (%s neu eingebettet, %s unverändert, %s entfernt, %.1f s)",
+            self.stats["chunks"], self.stats["files"], embedded, skipped, len(stale),
+            time.monotonic() - started,
+        )
         return {"indexed": True, **self.stats}
 
     # ------------------------------------------------------------------

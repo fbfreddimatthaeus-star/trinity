@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import os
 import sys
 import time
 
@@ -402,3 +403,73 @@ def test_same_embedding_model_across_restarts_keeps_the_index(tmp_path):
     second = CodebaseRAG(make_settings(tmp_path))
     assert second._ensure_deps() is True
     assert second.stats["chunks"] == 1
+
+
+# ----------------------------------------------------------------------
+# 4.6 (2026-09-27): beim Start nur geänderte Dateien neu einbetten
+# ----------------------------------------------------------------------
+def _record_indexing(rag, monkeypatch):
+    indexed = []
+    original = rag._index_single_file
+
+    def recording(file_path, root):
+        indexed.append(file_path.name)
+        return original(file_path, root)
+
+    monkeypatch.setattr(rag, "_index_single_file", recording)
+    return indexed
+
+
+@needs_rag_packages
+def test_a_restart_only_embeds_changed_files_and_drops_deleted_ones(tmp_path, monkeypatch):
+    code_dir = tmp_path / "code"
+    code_dir.mkdir()
+    for name in ("a.py", "b.py", "c.py"):
+        (code_dir / name).write_text(f"def {name[0]}_function():\n    return '{name}'\n", encoding="utf-8")
+        # Echte NTFS-Zeitstempel haben 100-ns-Auflösung; Chroma rundet Float-Metadaten auf µs — mit
+        # der Änderungszeit als Kommazahl galt so jede Datei bei jedem Start als geändert (real gemessen).
+        os.utime(code_dir / name, ns=(1790437504740033900, 1790437504740033900))
+    first = CodebaseRAG(make_settings(tmp_path))
+    assert first.index_codebase() == {"indexed": True, "chunks": 3, "files": 3}
+
+    second = CodebaseRAG(make_settings(tmp_path))                      # wie nach einem Neustart
+    indexed = _record_indexing(second, monkeypatch)
+    assert second.index_codebase() == {"indexed": True, "chunks": 3, "files": 3}
+    assert indexed == []                                                  # nichts neu eingebettet
+
+    (code_dir / "a.py").write_text("def a_function():\n    return 'geändert'\n", encoding="utf-8")
+    os.utime(code_dir / "a.py", (time.time() + 5, time.time() + 5))       # sicher eine andere Änderungszeit
+    (code_dir / "b.py").unlink()
+    (code_dir / "d.py").write_text("def d_function():\n    return 'neu'\n", encoding="utf-8")
+    third = CodebaseRAG(make_settings(tmp_path))
+    indexed = _record_indexing(third, monkeypatch)
+    assert third.index_codebase() == {"indexed": True, "chunks": 3, "files": 3}
+    assert sorted(indexed) == ["a.py", "d.py"]
+    files = {c["file"] for c in third.get_relevant_context("function", k=10)}
+    assert files == {"a.py", "c.py", "d.py"}                              # b.py ist raus
+    assert "geändert" in next(c["text"] for c in third.get_relevant_context("a_function", k=10) if c["file"] == "a.py")
+
+
+@needs_rag_packages
+def test_other_chunk_settings_reindex_every_file(tmp_path, monkeypatch):
+    code_dir = tmp_path / "code"
+    code_dir.mkdir()
+    (code_dir / "a.py").write_text("\n".join(f"x{i} = {i}" for i in range(50)), encoding="utf-8")
+    assert CodebaseRAG(make_settings(tmp_path)).index_codebase()["chunks"] == 2           # 40/10 -> 2 Chunks
+    finer = CodebaseRAG(make_settings(tmp_path, chunk_lines=20, chunk_overlap_lines=0))
+    indexed = _record_indexing(finer, monkeypatch)
+    assert finer.index_codebase()["chunks"] == 3 and indexed == ["a.py"]
+
+
+def test_chunks_from_before_the_signature_count_as_changed(tmp_path):
+    (tmp_path / "code").mkdir()
+    path = tmp_path / "code" / "a.py"
+    path.write_bytes(b"x = 1\n")                                       # 6 Bytes (write_text: CRLF = 7)
+    rag = CodebaseRAG(make_settings(tmp_path))
+    signature = rag._file_signature(path)
+    assert signature.endswith(":6:40/10/v1")
+    assert rag._unchanged(path, signature) is True
+    assert rag._unchanged(path, None) is False                          # Index von vor 4.6 / halb indexiert
+    assert rag._unchanged(tmp_path / "code" / "weg.py", signature) is False
+    other = CodebaseRAG(make_settings(tmp_path, chunk_lines=20))
+    assert other._unchanged(path, signature) is False                   # andere Zerlegung
