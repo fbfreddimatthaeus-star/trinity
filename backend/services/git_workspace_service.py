@@ -7,11 +7,11 @@ Isolationsprinzip (siehe STATUS.md/Plan-Notizen zu Block 5): kein von
 Trinity generierter Code berührt jemals den laufenden Baum vor expliziter
 Genehmigung.
 
-    1. snapshot_live_state()  — `git stash create --include-untracked`
-       macht eine Momentaufnahme des TATSÄCHLICH LAUFENDEN Stands (der
-       Live-Baum kann dirty sein — ein reines HEAD-Checkout würde
-       veralteten Code testen). Das LIEST nur, verändert den Live-Baum
-       NICHT (anders als `git stash push`).
+    1. snapshot_live_state()  — ein Commit ohne Branch aus einem Wegwerf-
+       Index macht eine Momentaufnahme des TATSÄCHLICH LAUFENDEN Stands
+       inkl. neuer Dateien (der Live-Baum kann dirty sein — ein reines
+       HEAD-Checkout würde veralteten Code testen). Das LIEST nur, verändert
+       weder den Live-Baum noch den echten Index.
     2. create_worktree(...)   — `git worktree add` checkt genau diesen
        Snapshot in einem komplett separaten Verzeichnis aus
        (`.selfdev/worktrees/<id>/`), das der laufende Backend-Prozess nie
@@ -41,8 +41,10 @@ Schritt scheitern lassen.
 from __future__ import annotations
 
 import logging
+import os
 import shutil
 import subprocess
+import tempfile
 from pathlib import Path
 
 logger = logging.getLogger("trinity.git_workspace_service")
@@ -52,7 +54,7 @@ WORKTREES_DIR = PROJECT_ROOT / ".selfdev" / "worktrees"
 GIT_TIMEOUT_SECONDS = 30
 
 
-def _run(args: list[str], cwd: Path, timeout: int = GIT_TIMEOUT_SECONDS) -> tuple[bool, str]:
+def _run(args: list[str], cwd: Path, timeout: int = GIT_TIMEOUT_SECONDS, env: dict | None = None) -> tuple[bool, str]:
     """
     Gibt (ok, text) zurück. Real gefundener Bug: bei Erfolg NUR stdout
     zurückgeben, nie stdout+stderr vermischt — git schreibt auf einem
@@ -75,6 +77,7 @@ def _run(args: list[str], cwd: Path, timeout: int = GIT_TIMEOUT_SECONDS) -> tupl
             capture_output=True,
             text=True,
             timeout=timeout,
+            env=env,
         )
         if result.returncode == 0:
             return True, (result.stdout or "").strip()
@@ -92,15 +95,49 @@ class GitWorkspaceService:
     # ------------------------------------------------------------------
     def snapshot_live_state(self) -> str:
         """Gibt einen Commit-SHA zurück, der exakt dem entspricht, was
-        gerade im Live-Baum liegt (committet oder nicht). Fällt bei einem
-        sauberen Baum (nichts zu stashen) oder bei einem Fehler auf HEAD
-        zurück — nie ein leerer/ungültiger Rückgabewert."""
-        ok, output = _run(["stash", "create", "--include-untracked"], PROJECT_ROOT)
-        sha = output.strip()
-        if ok and sha:
-            return sha
+        gerade im Live-Baum liegt (committet oder nicht, auch neue Dateien).
+        Fällt bei einem sauberen Baum oder bei einem Fehler auf HEAD
+        zurück — nie ein leerer/ungültiger Rückgabewert.
+
+        2026-09-27 (echt gefunden): vorher `git stash create --include-untracked`
+        — `stash create` kennt die Option gar nicht und nahm sie als Stash-
+        NACHRICHT ("On <branch>: --include-untracked"). Neue, noch nicht
+        committete Dateien fehlten so im Worktree (der Rauchtest aus 4.2a fand
+        sein eigenes Modul nicht). Jetzt nimmt ein Wegwerf-Index
+        (GIT_INDEX_FILE) den ganzen Live-Baum auf (`add -A`, .gitignore gilt),
+        daraus wird ein Commit ohne Branch — der echte Index und der Live-Baum
+        bleiben unberührt."""
         ok_head, head = _run(["rev-parse", "HEAD"], PROJECT_ROOT)
-        return head.strip() if ok_head else ""
+        head = head.strip() if ok_head else ""
+        return self._commit_working_tree(head) or head
+
+    def _commit_working_tree(self, head: str) -> str:
+        folder = Path(tempfile.mkdtemp(prefix="trinity-index-"))
+        env = {**os.environ, "GIT_INDEX_FILE": str(folder / "index")}
+        try:
+            if head and not _run(["read-tree", head], PROJECT_ROOT, env=env)[0]:
+                return ""
+            pathspec = ["."]
+            try:
+                # Frühere Worktrees liegen (außer im Sandkasten) unter .selfdev/ im Projekt — nie mit aufnehmen.
+                pathspec.append(f":(exclude){WORKTREES_DIR.resolve().relative_to(PROJECT_ROOT.resolve()).as_posix()}")
+            except ValueError:
+                pass
+            ok, detail = _run(["add", "-A", "--", *pathspec], PROJECT_ROOT, timeout=120, env=env)
+            if not ok:
+                logger.warning("Momentaufnahme des Live-Baums fehlgeschlagen: %s", detail)
+                return ""
+            ok, tree = _run(["write-tree"], PROJECT_ROOT, env=env)
+            if not ok or not tree:
+                return ""
+            if head and _run(["rev-parse", f"{head}^{{tree}}"], PROJECT_ROOT)[1] == tree:
+                return head   # nichts geändert
+            parents = ["-p", head] if head else []
+            ok, sha = _run(["commit-tree", tree, *parents, "-m", "selfdev: Momentaufnahme des Live-Baums"],
+                           PROJECT_ROOT, env=env)
+            return sha if ok else ""
+        finally:
+            shutil.rmtree(folder, ignore_errors=True)
 
     def create_worktree(self, suggestion_id: str, base_sha: str) -> tuple[bool, str]:
         """Gibt (ok, worktree_path_als_str oder Fehlermeldung) zurück."""
