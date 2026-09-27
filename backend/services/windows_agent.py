@@ -273,25 +273,3 @@ class WindowsAgentService:
             if self.switch_to_window(needle):
                 return True
         return False
-
-    def handle_application_confirmation(self, command: str, confirmation: str) -> bool:
-        if command == "save_changes":
-            if confirmation == "Ja, speichere":
-                self.keyboard_type("Ja, speichere")
-                return True
-            elif confirmation == "Nein, speichere nicht":
-                self.keyboard_type("Nein, speichere nicht")
-                return True
-        return False
-
-    def open_word_with_confirmation(self) -> bool:
-        try:
-            self.open_app("word")
-            time.sleep(2)  # Warte auf das Auftauchen des Dialogs
-            self.keyboard_type("Ja, speichere")  # Beispiel für speichern
-            time.sleep(1)
-            self.keyboard_type("Nein, speichere nicht")  # Beispiel für nicht speichern
-            return True
-        except Exception as exc:
-            logger.warning("Word konnte nicht geöffnet werden: %s", exc)
-            return False
