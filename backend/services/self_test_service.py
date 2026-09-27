@@ -40,6 +40,8 @@ TEST_TIMEOUT_SECONDS = 600
 # Tests, die ein echtes Sprachmodell aufrufen, prüfen das Modell, nicht den Kandidaten-Code —
 # im Worktree übersprungen (sonst lädt die Prüfung mitten im Lauf ein 14B-Modell nach).
 SKIP_LIVE_MODEL_TESTS_ENV = "TRINITY_SKIP_LIVE_MODEL_TESTS"
+# Der Rauchtest lädt nur den Orchestrator und ruft den Handler mit nachgebildeten Diensten auf.
+PROBE_TIMEOUT_SECONDS = 120
 
 _lock = threading.Lock()
 
@@ -132,6 +134,37 @@ class SelfTestService:
             "output_tail": ((result.stdout or "") + (result.stderr or ""))[-4000:],
             **parsed,
         }
+
+    def run_intent_probe(self, worktree_path: str, intent: str, examples: list[str],
+                         others: list[str] | None = None) -> dict[str, Any]:
+        """4.2a (2026-09-27): Rauchtest für einen neuen Intent (backend/services/intent_probe.py)
+        als eigener Prozess im Worktree — Erkennung, keine fremden Anfragen, Probelauf des Handlers
+        mit nachgebildeten Diensten und gesperrtem Netzwerk. Wirft NIE (Regel 4): ein Absturz oder
+        Timeout des Probelaufs ist ein nicht bestandener Test."""
+        spec = json.dumps({"intent": intent, "examples": examples, "others": others or []}, ensure_ascii=False)
+        failed = {"ok": False, "intent": intent, "uses": []}
+        try:
+            # PYTHONIOENCODING (echt gefunden): ohne schreibt das Kind über die Pipe in cp1252 — ein
+            # Ergebnis mit „“ oder Umlauten wäre unlesbar gewesen und der Rauchtest fälschlich gescheitert.
+            result = subprocess.run(
+                [sys.executable, "-m", "backend.services.intent_probe"],
+                cwd=worktree_path, input=spec, capture_output=True, text=True, encoding="utf-8", errors="replace",
+                timeout=PROBE_TIMEOUT_SECONDS,
+                env={**os.environ, SKIP_LIVE_MODEL_TESTS_ENV: "1", "PYTHONIOENCODING": "utf-8"},
+            )
+        except subprocess.TimeoutExpired:
+            return {**failed, "problems": [f"Rauchtest nach {PROBE_TIMEOUT_SECONDS} s abgebrochen (hängt der Handler?)"]}
+        except (OSError, subprocess.SubprocessError) as exc:
+            return {**failed, "problems": [f"Rauchtest nicht startbar: {exc}"]}
+        lines = [line for line in (result.stdout or "").splitlines() if line.strip()]
+        try:
+            parsed = json.loads(lines[-1]) if lines else None
+        except json.JSONDecodeError:
+            parsed = None
+        if not isinstance(parsed, dict):
+            tail = ((result.stderr or "") + (result.stdout or ""))[-300:].strip()
+            return {**failed, "problems": [f"Rauchtest ohne Ergebnis (Exit {result.returncode}): {tail}"]}
+        return parsed
 
     def run_all(self, suggestion_id: str, worktree_path: str) -> dict[str, Any]:
         """Führt die komplette Testsuite aus, loggt strukturiert nach

@@ -435,3 +435,68 @@ def test_unloading_before_tests_can_be_switched_off_and_never_breaks_the_pipelin
     orch._run_pipeline("sd-test-2")
     orch.router.local.unload_all.assert_called_once()
     assert self_optimize.get_suggestion_by_id("sd-test-2")["status"] == "awaiting_approval"
+
+
+# ----------------------------------------------------------------------
+# 4.2a (2026-09-27) — Rauchtest für neue Intents vor der Testsuite
+# ----------------------------------------------------------------------
+PEGEL = ["Wie hoch ist der Pegel am Rhein in Köln?", "Pegel Rhein Köln bitte", "Sag mir den Pegel vom Rhein"]
+PROBE_OK = {"ok": True, "intent": "rhein_pegel", "problems": [], "uses": ["Web-Recherche"], "keywords": ["pegel"],
+            "examples_matched": "3/3", "foreign_checked": 2, "foreign_hijacked": []}
+
+
+def _new_intent_suggestion():
+    return make_suggestion(category="new_intent", intent_name="rhein_pegel", examples=PEGEL,
+                           target_files=["backend/agents/orchestrator.py"])
+
+
+def test_a_new_intent_is_probed_and_the_result_goes_into_the_telegram_message():
+    _new_intent_suggestion()
+    for text in PEGEL + ["Öffne Chrome", "Erzähl mir einen Witz"]:
+        self_optimize.log_interaction(text, "…", intent="chat")
+    orch, telegram, _, self_test, _, _, _ = make_orchestrator()
+    self_test.run_intent_probe.return_value = dict(PROBE_OK)
+
+    orch._run_pipeline("sd-test-1")
+
+    args = self_test.run_intent_probe.call_args.args
+    assert args == ("/fake/worktree/sd-test-1", "rhein_pegel", PEGEL, ["Öffne Chrome", "Erzähl mir einen Witz"])
+    self_test.run_all.assert_called_once()
+    entry = self_optimize.get_suggestion_by_id("sd-test-1")
+    assert entry["status"] == "awaiting_approval" and entry["probe"]["uses"] == ["Web-Recherche"]
+    proof = telegram.send_approval_request.call_args.args[1]
+    assert "Rauchtest: erkennt 3/3 der Beispiel-Anfragen, fängt keine von 2 anderen" in proof
+    assert "nutzt: Web-Recherche" in proof and "Stichwörter: pegel" in proof
+    assert "def handle_" not in proof                                          # Ergebnis, nicht Code (Regel ④)
+
+
+def test_a_failed_probe_stops_before_the_test_suite_and_telegram():
+    _new_intent_suggestion()
+    orch, telegram, _, self_test, git_ws, _, _ = make_orchestrator()
+    self_test.run_intent_probe.return_value = {"ok": False, "problems": ["erkennt nur 0 von 3 Beispiel-Anfragen"]}
+
+    orch._run_pipeline("sd-test-1")
+
+    entry = self_optimize.get_suggestion_by_id("sd-test-1")
+    assert entry["status"] == "test_failed"
+    assert entry["error"] == "Rauchtest nicht bestanden: erkennt nur 0 von 3 Beispiel-Anfragen"
+    self_test.run_all.assert_not_called()
+    telegram.send_approval_request.assert_not_called()
+    git_ws.discard_worktree.assert_called_once_with("sd-test-1")
+
+
+def test_a_crashing_or_odd_probe_counts_as_failed():
+    _new_intent_suggestion()
+    orch, telegram, _, self_test, _, _, _ = make_orchestrator()
+    self_test.run_intent_probe.side_effect = RuntimeError("kaputt")
+    orch._run_pipeline("sd-test-1")
+    assert "Rauchtest abgestürzt: kaputt" in self_optimize.get_suggestion_by_id("sd-test-1")["error"]
+    telegram.send_approval_request.assert_not_called()
+
+
+def test_other_suggestions_are_not_probed():
+    make_suggestion()
+    orch, telegram, _, self_test, _, _, _ = make_orchestrator()
+    orch._run_pipeline("sd-test-1")
+    self_test.run_intent_probe.assert_not_called()
+    assert "Rauchtest" not in telegram.send_approval_request.call_args.args[1]

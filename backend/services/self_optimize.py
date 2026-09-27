@@ -709,6 +709,23 @@ def _keyword_coverage(keywords: list[str], examples: list[str]) -> int:
     return sum(1 for text in examples if any(_keyword_matches(k, text) for k in keywords))
 
 
+def recent_user_requests(days: int = NEW_INTENT_LOOKBACK_DAYS, now: datetime | None = None) -> list[str]:
+    """Die Nutzer-Anfragen der letzten `days` Tage (jeder Intent, ohne Doppelte) — für den Rauchtest
+    eines neuen Intents (4.2a): keine davon darf er fälschlich abfangen."""
+    cutoff = (now or datetime.now(timezone.utc)) - timedelta(days=days)
+    texts = []
+    for entry in _read_interactions():
+        try:
+            if entry.get("type") != "interaction" or datetime.fromisoformat(entry["timestamp"]) < cutoff:
+                continue
+        except (KeyError, TypeError, ValueError):
+            continue
+        text = str(entry.get("user_text") or "").strip()
+        if text:
+            texts.append(text)
+    return list(dict.fromkeys(texts))
+
+
 def learned_intent_examples(intent_name: str) -> list[str]:
     """4.3 (2026-09-27): die echten Anfragen, aus denen ein selbst gelernter Intent entstand
     (neuester new_intent-Vorschlag mit diesem Namen, ein deployter zuerst) — der Orchestrator

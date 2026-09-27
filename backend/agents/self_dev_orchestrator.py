@@ -156,6 +156,16 @@ class SelfDevOrchestrator:
             return
 
         self_optimize.update_suggestion(suggestion_id, status="testing")
+        if suggestion.get("category") == "new_intent":
+            # 4.2a (2026-09-27): die Testsuite ruft den neuen Handler nie auf — der Rauchtest schon.
+            # Vor der ~2-min-Suite: scheitert er, braucht es die Suite nicht mehr.
+            probe = self._probe_new_intent(suggestion, worktree_path)
+            self_optimize.update_suggestion(suggestion_id, probe=probe)
+            if not probe.get("ok"):
+                problems = "; ".join(probe.get("problems") or []) or "ohne Ergebnis"
+                self._fail(suggestion_id, "test_failed", f"Rauchtest nicht bestanden: {problems}")
+                return
+            suggestion = {**suggestion, "probe": probe}
         self._free_model_memory()
         test_entry = self.self_test.run_all(suggestion_id, worktree_path)
         self_optimize.update_suggestion(suggestion_id, test=test_entry)
@@ -215,6 +225,17 @@ class SelfDevOrchestrator:
             return None
         return retry["patch_text"]
 
+    def _probe_new_intent(self, suggestion: dict, worktree_path: str) -> dict:
+        examples = [str(text) for text in suggestion.get("examples") or []]
+        others = [text for text in self_optimize.recent_user_requests() if text not in examples]
+        try:
+            probe = self.self_test.run_intent_probe(
+                worktree_path, str(suggestion.get("intent_name") or ""), examples, others,
+            )
+        except Exception as exc:  # noqa: BLE001 — Regel 4: dann eben nicht bestanden
+            probe = {"ok": False, "problems": [f"Rauchtest abgestürzt: {exc}"]}
+        return probe if isinstance(probe, dict) else {"ok": False, "problems": ["Rauchtest ohne Ergebnis"]}
+
     def _free_model_memory(self) -> None:
         """2026-09-27 (echt gemessen): mit geladenem 14B-Modell bleiben auf der Referenz-
         Hardware nur 1–2 GB Arbeitsspeicher für die ~1.600 Tests im Worktree. Der Codegen ist
@@ -272,12 +293,24 @@ class SelfDevOrchestrator:
         """Zeigt das ERGEBNIS, nicht den Code (Zieldatei-Regel)."""
         bp = test_entry.get("backend_pytest", {})
         target = suggestion["target_files"][0]
+        probe = suggestion.get("probe") or {}
+        probe_lines = ""
+        if probe.get("ok"):
+            # 4.2a: was der neue Befehl im fertigen Code tut — Erkennung und benutzte Dienste, kein Code.
+            uses = ", ".join(probe.get("uses") or []) or "keine weiteren Dienste"
+            probe_lines = (
+                f"🧪 Rauchtest: erkennt {probe.get('examples_matched', '?')} der Beispiel-Anfragen, fängt keine "
+                f"von {probe.get('foreign_checked', 0)} anderen Anfragen der letzten 14 Tage ab; Probelauf "
+                f"ohne Fehler (nutzt: {uses})\n"
+                f"Stichwörter: {', '.join(probe.get('keywords') or [])}\n"
+            )
         return (
             "🔧 Trinity schlägt eine Selbst-Verbesserung vor\n\n"
             f"Vorschlag: {suggestion.get('description', '')}\n"
             f"Grund: {suggestion.get('rationale', '')}\n"
             f"Betroffene Datei: {target}\n\n"
-            f"✅ Tests: {bp.get('passed', 0)}/{bp.get('total', 0)} bestanden\n\n"
+            f"✅ Tests: {bp.get('passed', 0)}/{bp.get('total', 0)} bestanden\n"
+            f"{probe_lines}\n"
             "Soll ich das übernehmen?"
         )
 

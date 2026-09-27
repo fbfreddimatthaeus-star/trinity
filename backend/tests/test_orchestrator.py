@@ -661,12 +661,10 @@ def test_handle_image_gen_names_install_full_when_packages_are_missing():
     assert orch.handle_image_gen("Mal mir eine Katze.")["chat"] == "Das Bild konnte ich gerade nicht erzeugen."
 
 
-def test_umlaut_spellings_count_the_same_for_keywords(monkeypatch):
+def test_umlaut_spellings_count_the_same_for_keywords(builtin_intents_only):
     """C2 (2026-09-26, echt gemessen): der Codegen schrieb „würfel“ als „wuerfel“ in die Tabelle."""
-    from backend.agents import orchestrator as orch_module
-
-    monkeypatch.setitem(orch_module.INTENT_KEYWORDS, "wuerfeln", ["wuerfel"])
+    builtin_intents_only["wuerfeln"] = ["wuerfel"]
     assert classify_intent("Wirf einen Würfel") == "wuerfeln"
-    monkeypatch.setitem(orch_module.INTENT_KEYWORDS, "wuerfeln", ["würfel"])
+    builtin_intents_only["wuerfeln"] = ["würfel"]
     assert classify_intent("wirf einen wuerfel") == "wuerfeln"
     assert classify_intent("Schliesse Chrome") == "windows" and classify_intent("Schließe Chrome") == "windows"

@@ -155,3 +155,18 @@ def _never_touch_real_project_files(tmp_path_factory, monkeypatch):
         if handler not in handlers_before:
             run_supervised._file_logger.removeHandler(handler)
             handler.close()
+
+
+@pytest.fixture
+def builtin_intents_only(monkeypatch):
+    """4.2a (2026-09-27, echt gefunden): Tests, die einen Test-Intent in INTENT_KEYWORDS eintragen,
+    dürfen nicht von selbst gelernten Intents abhängen. Im Worktree stand ein echter gelernter Intent
+    „rhein_pegel_koeln“ (Stichwort „rhein+pegel“) VOR dem Test-Eintrag und ließ vier Tests scheitern —
+    jede spätere Selbstentwicklung zu diesem Thema wäre daran gescheitert. Eine Kopie nur mit den
+    eingebauten Intents (Reihenfolge wie im Original); Einträge des Tests kommen dazu."""
+    from backend.agents import orchestrator
+
+    table = {name: list(words) for name, words in orchestrator.INTENT_KEYWORDS.items()
+             if name in orchestrator.BUILTIN_INTENTS}
+    monkeypatch.setattr(orchestrator, "INTENT_KEYWORDS", table)
+    return table
