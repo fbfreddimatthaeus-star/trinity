@@ -21,6 +21,10 @@ from backend.agents.self_dev_orchestrator import SelfDevOrchestrator
 from backend.services import self_optimize
 
 
+EFFECT_OK = {"ok": True, "new": [], "changed": ["ModelRouter.ask"], "unused": [],
+             "callers": {"ModelRouter.ask": ["backend/main.py"]}, "problems": []}
+
+
 @pytest.fixture(autouse=True)
 def isolated_queue(tmp_path, monkeypatch):
     monkeypatch.setattr(self_optimize, "INTERACTIONS_PATH", tmp_path / "interactions.json")
@@ -33,6 +37,9 @@ def isolated_queue(tmp_path, monkeypatch):
     # nur weil vorher `pytest` lief. autouse statt Einzel-Patch pro Test, damit kein
     # künftiger Test denselben Fehler wiederholen kann.
     monkeypatch.setattr(sdo, "LAST_DEPLOY_MARKER", tmp_path / "last_deploy.json")
+    # P1.0: die Wirkungsprüfung liest echte Dateien — hier gibt es nur einen erfundenen Worktree-Pfad
+    # (wie Codegen/Tests/Telegram nachgebildet; eigene Tests in test_change_check.py).
+    monkeypatch.setattr(sdo.change_check, "check", lambda worktree, target: dict(EFFECT_OK))
     yield
 
 
@@ -502,3 +509,48 @@ def test_other_suggestions_are_not_probed():
     orch._run_pipeline("sd-test-1")
     self_test.run_intent_probe.assert_not_called()
     assert "Rauchtest" not in telegram.send_approval_request.call_args.args[1]
+
+
+# ----------------------------------------------------------------------
+# P1.0 (2026-09-27) — Wirkungsprüfung für jeden Vorschlag
+# ----------------------------------------------------------------------
+def test_code_nobody_calls_stops_before_probe_tests_and_telegram(monkeypatch):
+    """Wie fd18755 im Testplan: zwei neue Methoden, die nichts aufruft — Tests wären grün gewesen."""
+    make_suggestion(target_files=["backend/services/windows_agent.py"])
+    unused = {"ok": False, "new": ["WindowsAgentService.open_word_with_confirmation"], "changed": [],
+              "unused": ["WindowsAgentService.open_word_with_confirmation"], "callers": {},
+              "problems": ["WindowsAgentService.open_word_with_confirmation wird nirgends aufgerufen — "
+                           "die Änderung hätte keine Wirkung"]}
+    calls = []
+    monkeypatch.setattr(sdo.change_check, "check", lambda worktree, target: calls.append((worktree, target)) or unused)
+    orch, telegram, _, self_test, git_ws, _, _ = make_orchestrator()
+
+    orch._run_pipeline("sd-test-1")
+
+    assert calls == [("/fake/worktree/sd-test-1", "backend/services/windows_agent.py")]
+    entry = self_optimize.get_suggestion_by_id("sd-test-1")
+    assert entry["status"] == "test_failed" and entry["effect"]["unused"] == unused["unused"]
+    assert entry["error"].startswith("Wirkungsprüfung nicht bestanden: WindowsAgentService.open_word_with_confirmation")
+    self_test.run_all.assert_not_called()
+    self_test.run_intent_probe.assert_not_called()
+    telegram.send_approval_request.assert_not_called()
+    git_ws.discard_worktree.assert_called_once_with("sd-test-1")
+
+
+def test_the_effect_goes_into_the_telegram_message():
+    make_suggestion()
+    orch, telegram, _, _, _, _, _ = make_orchestrator()
+    orch._run_pipeline("sd-test-1")
+    proof = telegram.send_approval_request.call_args.args[1]
+    assert "🔎 Wirkung: geändert: ModelRouter.ask (benutzt in main.py)" in proof
+    assert self_optimize.get_suggestion_by_id("sd-test-1")["effect"]["ok"] is True
+
+
+def test_the_canary_file_skips_the_effect_check(monkeypatch):
+    """Der Kanarienvogel-Testmodus ergänzt absichtlich Funktionen, die nichts aufruft."""
+    make_suggestion(target_files=["backend/services/_selfdev_canary.py"])
+    monkeypatch.setattr(sdo.change_check, "check", lambda worktree, target: pytest.fail("darf nicht laufen"))
+    orch, _, _, _, git_ws, _, restart = make_orchestrator()
+    orch.canary_mode = True
+    orch._run_pipeline("sd-test-1")
+    assert self_optimize.get_suggestion_by_id("sd-test-1")["status"] == "deployed"

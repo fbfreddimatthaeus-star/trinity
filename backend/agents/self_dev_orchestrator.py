@@ -44,7 +44,7 @@ import time
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-from backend.services import self_optimize
+from backend.services import change_check, self_optimize
 from backend.services.config import get as cfg_get
 from backend.services.git_workspace_service import WORKTREES_DIR
 
@@ -156,6 +156,16 @@ class SelfDevOrchestrator:
             return
 
         self_optimize.update_suggestion(suggestion_id, status="testing")
+        target_file = suggestion["target_files"][0]
+        if not (self.canary_mode and target_file == self.canary_target_file):
+            # P1.0 (2026-09-27, echt gefunden): der erste echt genehmigte Vorschlag brachte zwei Methoden,
+            # die nichts aufruft — Tests grün, Wirkung null. Statisch, vor der ~2-min-Suite.
+            effect = change_check.check(worktree_path, target_file)
+            self_optimize.update_suggestion(suggestion_id, effect=effect)
+            if not effect.get("ok"):
+                self._fail(suggestion_id, "test_failed", "Wirkungsprüfung nicht bestanden: " + "; ".join(effect["problems"]))
+                return
+            suggestion = {**suggestion, "effect": effect}
         if suggestion.get("category") == "new_intent":
             # 4.2a (2026-09-27): die Testsuite ruft den neuen Handler nie auf — der Rauchtest schon.
             # Vor der ~2-min-Suite: scheitert er, braucht es die Suite nicht mehr.
@@ -173,7 +183,6 @@ class SelfDevOrchestrator:
             self._fail(suggestion_id, "test_failed", "Tests nicht bestanden")
             return
 
-        target_file = suggestion["target_files"][0]
         if self.canary_mode and target_file == self.canary_target_file:
             # Nutzer-Entscheidung (siehe STATUS.md): abschaltbarer Kanarien-
             # vogel-Testmodus — automatische Genehmigung NUR für die
@@ -294,6 +303,8 @@ class SelfDevOrchestrator:
         bp = test_entry.get("backend_pytest", {})
         target = suggestion["target_files"][0]
         probe = suggestion.get("probe") or {}
+        effect = suggestion.get("effect")
+        effect_line = f"🔎 Wirkung: {change_check.describe(effect)}\n" if effect else ""
         probe_lines = ""
         if probe.get("ok"):
             # 4.2a: was der neue Befehl im fertigen Code tut — Erkennung und benutzte Dienste, kein Code.
@@ -310,7 +321,7 @@ class SelfDevOrchestrator:
             f"Grund: {suggestion.get('rationale', '')}\n"
             f"Betroffene Datei: {target}\n\n"
             f"✅ Tests: {bp.get('passed', 0)}/{bp.get('total', 0)} bestanden\n"
-            f"{probe_lines}\n"
+            f"{effect_line}{probe_lines}\n"
             "Soll ich das übernehmen?"
         )
 
