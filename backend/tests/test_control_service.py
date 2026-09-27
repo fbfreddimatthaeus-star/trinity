@@ -458,3 +458,14 @@ def test_the_search_engine_is_configurable_and_a_broken_template_falls_back():
     startfile.assert_called_once_with("https://www.google.com/search?q=Elektriker+K%C3%B6ln")
     assert cs.normalize_url("x y", "ohne platzhalter") == "https://duckduckgo.com/?q=x+y"
     assert cs.normalize_url("x y", "ms-settings:{query}") == "https://duckduckgo.com/?q=x+y"
+
+
+def test_the_shipped_app_list_knows_office_process_names():
+    """Testplan 2026-09-27 (echt): „Schließe Word“ meldete „Word läuft gerade nicht“ — gesucht wurde
+    word.exe, Word heißt WINWORD.EXE (PowerPoint: POWERPNT.EXE)."""
+    svc = ControlService(MagicMock())                                   # echte config/apps.json
+    assert svc._executables_for("word")[0] == "winword.exe"
+    assert svc._executables_for("powerpoint")[0] == "powerpnt.exe"
+    closing = make_close_service([[(9, "winword.exe")], []])
+    closing._apps = dict(svc._apps)
+    assert closing.close_app("Word") == cs.CLOSED and closing.asked_for[0] == "winword.exe"

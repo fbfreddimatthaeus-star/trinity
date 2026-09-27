@@ -298,6 +298,9 @@ def classify_intent(text: str) -> str:
 
 # Wörter, mit denen Nutzer "irgendeinen Browser" meinen (siehe ControlService.BROWSER_ALIASES).
 BROWSER_NAMES = {"browser", "webbrowser", "web-browser", "internet", "internetbrowser", "standardbrowser"}
+# Nur dann Trinitys eigener Playwright-Browser (open_browser) statt des Standard-Browsers.
+_OWN_BROWSER_WORDS = ("deinem browser", "deinen browser", "dein browser", "deinem eigenen browser",
+                      "automatisierungs", "playwright", "testbrowser", "test-browser")
 
 
 _BUILDER_CLOSE_WORDS = (
@@ -696,9 +699,11 @@ class Orchestrator:
             "starten, z.B. Chrome, Notepad, Obsidian), switch_window (args: "
             "title — ein bereits offenes Fenster in den Vordergrund holen), "
             "copy_file (args: src, dst), move_file (args: src, dst), "
-            "clipboard_set (args: text), open_browser (args: url — Trinitys "
-            "eigener, sichtbarer Automatisierungs-Browser), open_url (args: "
-            "url — die URL im GEWÖHNLICHEN Standard-Browser des Nutzers "
+            "clipboard_set (args: text), open_browser (args: url — NUR wenn der "
+            "Nutzer ausdrücklich Trinitys EIGENEN Automatisierungs-Browser verlangt, "
+            "z.B. \"in deinem Browser\"), open_url (args: "
+            "url — die URL im GEWÖHNLICHEN Standard-Browser des Nutzers, auch bei "
+            "\"in meinem Browser\" oder \"im Browser\" "
             "öffnen; immer eine vollständige Adresse mit Domain, z.B. "
             "\"Mach YouTube auf\" -> https://www.youtube.com, nie nur den "
             "Namen der Seite), open_file (args: path — eine Datei oder einen Ordner "
@@ -726,7 +731,13 @@ class Orchestrator:
             logger.info("Windows-Befehl ohne passende Aktion (Quelle %s): %r -> %r", result.get("source"), text, raw)
             return "Diesen Windows-Befehl kann ich noch nicht ausführen."
 
-        return self._execute_windows_action(command.action, dict(command.args))
+        action = command.action
+        if action == "open_browser" and not any(word in text.lower() for word in _OWN_BROWSER_WORDS):
+            # Testplan 2026-09-27 (echt): „Mach YouTube in meinem Browser auf“ öffnete den Playwright-
+            # Testbrowser („Chrome for Testing“, ohne deine Anmeldungen) statt deines Browsers.
+            logger.info("open_browser ohne Bitte um Trinitys eigenen Browser -> Standard-Browser: %r", text)
+            action = "open_url"
+        return self._execute_windows_action(action, dict(command.args))
 
     def _execute_windows_action(self, action: str, args: dict) -> str:
         agent = self.windows_agent

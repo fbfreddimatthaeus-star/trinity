@@ -239,3 +239,27 @@ def test_goal_and_deep_handlers_delegate():
 ])
 def test_new_intents_do_not_collide_with_existing_ones(text, intent):
     assert classify_intent(text) == intent
+
+
+# ---------------------------------------------------------------------------
+# Testplan 2026-09-27: „in meinem Browser“ = Standard-Browser, nicht der Playwright-Testbrowser
+# ---------------------------------------------------------------------------
+@pytest.mark.parametrize("text, own", [
+    ("Mach YouTube in meinem Browser auf", False),
+    ("Öffne YouTube im Browser", False),
+    ("Öffne YouTube in deinem Browser", True),
+    ("Starte den Automatisierungs-Browser mit youtube.com", True),
+])
+def test_open_browser_only_when_trinitys_own_browser_is_asked_for(text, own):
+    orch, _, _, control = make_orch(router_text='{"action": "open_browser", "args": {"url": "https://www.youtube.com"}}')
+    control.open_browser.return_value = True
+    orch.windows_agent.open_browser.return_value = True
+    reply = orch.handle_windows(text)
+    if own:
+        orch.windows_agent.open_browser.assert_called_once_with("https://www.youtube.com")
+        control.open_browser.assert_not_called()
+        assert reply == "Browser geöffnet."
+    else:
+        control.open_browser.assert_called_once_with("https://www.youtube.com")
+        orch.windows_agent.open_browser.assert_not_called()
+        assert reply == "Im Standard-Browser geöffnet."
