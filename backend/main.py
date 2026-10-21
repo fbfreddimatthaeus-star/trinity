@@ -2582,6 +2582,11 @@ async def _self_dev_expiry_loop(core: TrinityCore) -> None:
             await loop.run_in_executor(None, core.self_dev.expire_stale_approvals)
         except Exception as exc:  # noqa: BLE001
             logger.debug("Genehmigungs-Timeout-Sweep übersprungen: %s", exc)
+        try:
+            # Linie S, S1.8: "Hat es getan, was du wolltest?" — beim Start und dann alle 10 Minuten geprüft.
+            await loop.run_in_executor(None, core.self_dev.ask_effect_questions)
+        except Exception as exc:  # noqa: BLE001 — Regel 4/5: eine Rückfrage darf nie etwas anderes stören
+            logger.debug("Wirkungs-Rückfrage übersprungen: %s", exc)
         await asyncio.sleep(600)  # alle 10 Minuten reicht — Timeout ist ohnehin in Stunden bemessen
 
 

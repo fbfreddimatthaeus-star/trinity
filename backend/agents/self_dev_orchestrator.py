@@ -39,6 +39,7 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 import threading
 import time
 from datetime import datetime, timedelta, timezone
@@ -80,6 +81,12 @@ class SelfDevOrchestrator:
         self.approval_timeout_hours = cfg_get(settings, "self_dev.approval_timeout_hours", 24)
         self.codegen_errors: list[str] = []   # Gründe des letzten gescheiterten Codegen-Laufs
         self.unload_models_before_tests = cfg_get(settings, "self_dev.unload_models_before_tests", True)
+        # Linie S, S1.8 (2026-10-21): so lange nach einem genehmigten Deploy fragt Trinity per Telegram, ob die
+        # Änderung getan hat, was der Nutzer wollte — daraus entsteht die Kennzahl "echte Wirkung".
+        try:
+            self.effect_check_hours = float(cfg_get(settings, "self_dev.effect_check_hours", 24))
+        except (TypeError, ValueError):
+            self.effect_check_hours = 24.0
 
         self.router = model_router
         self.telegram = telegram_service
@@ -330,6 +337,8 @@ class SelfDevOrchestrator:
     # ------------------------------------------------------------------
     def handle_telegram_update(self, update: dict) -> None:
         """An telegram_service.start_polling() übergebener Callback."""
+        if self.handle_effect_callback(update):
+            return
         parsed = self.telegram.parse_approval_callback(update)
         if parsed is None:
             return
@@ -424,6 +433,76 @@ class SelfDevOrchestrator:
             self.telegram.send_message_sync(confirmation)
         self._safe_broadcast({"type": "message", "role": "trinity", "text": confirmation})
         self.restart(f"Selbstentwicklung deployed: {suggestion_id} ({commit_sha_or_error})")
+
+    # ------------------------------------------------------------------
+    # Linie S, S1.8 — Wirkungs-Rückfrage: "Hat es getan, was du wolltest?"
+    # ------------------------------------------------------------------
+    def ask_effect_questions(self, now: datetime | None = None) -> int:
+        """Für jeden vom Nutzer genehmigten Deploy, der `effect_check_hours` alt ist und noch nicht
+        gefragt wurde: eine Telegram-Nachricht mit Ja/Nein. Idempotent (effect_asked_at). Fehlt Telegram,
+        bleibt es still (Regel 5) — der nächste Sweep versucht es wieder. Kanarienvogel-Deploys
+        (automatisch genehmigt) fragen nie."""
+        if self.telegram is None or not getattr(self.telegram, "configured", False):
+            return 0
+        now = now or datetime.now(timezone.utc)
+        asked = 0
+        for entry in self_optimize.list_suggestions_by_status("deployed"):
+            deploy = entry.get("deploy") or {}
+            if entry.get("effect_asked_at") or deploy.get("auto_approved"):
+                continue
+            try:
+                deployed_at = datetime.fromisoformat(str(deploy.get("deployed_at")))
+            except ValueError:
+                continue
+            if now - deployed_at < timedelta(hours=self.effect_check_hours):
+                continue
+            short_sha = str(deploy.get("commit_sha") or "")[:8]
+            text = (f"Vor {self.effect_check_hours:g} h habe ich das eingebaut: {entry.get('description', '')}"
+                    f"{f' (Commit {short_sha})' if short_sha else ''}\n\nHat es getan, was du wolltest?")
+            message_id = self.telegram.send_inline_buttons(
+                text, [("👍 Ja", f"sd:effect:yes:{entry['id']}"), ("👎 Nein", f"sd:effect:no:{entry['id']}")])
+            if message_id is None:
+                continue
+            self_optimize.update_suggestion(entry["id"], effect_asked_at=now.isoformat(), effect_message_id=message_id,
+                                            effect_confirmed=None, confirmed_at=None)
+            asked += 1
+        return asked
+
+    def handle_effect_callback(self, update: dict) -> bool:
+        """True, wenn das Update eine Antwort auf die Wirkungs-Rückfrage war (sd:effect:yes|no:<id>). Nur die
+        erste Antwort zählt; die Whitelist prüft schon telegram_service._poll_loop."""
+        callback = update.get("callback_query") if isinstance(update, dict) else None
+        if not callback:
+            return False
+        match = re.match(r"^sd:effect:(yes|no):(.+)$", str(callback.get("data", "")))
+        if not match:
+            return False
+        answer, suggestion_id = match.group(1), match.group(2)
+        entry = self_optimize.get_suggestion_by_id(suggestion_id)
+        if entry is None or not entry.get("effect_asked_at") or entry.get("effect_confirmed") is not None:
+            self.telegram.answer_callback_query(str(callback.get("id", "")), "Schon notiert.")
+            return True
+        confirmed = answer == "yes"
+        self_optimize.update_suggestion(suggestion_id, effect_confirmed=confirmed,
+                                        confirmed_at=datetime.now(timezone.utc).isoformat())
+        self.telegram.answer_callback_query(str(callback.get("id", "")), "Notiert, danke.")
+        if entry.get("effect_message_id"):
+            self.telegram.clear_approval_buttons(entry["effect_message_id"])
+        reply = ("👍 Notiert — die Änderung zählt als wirksam." if confirmed else
+                 "👎 Notiert — die Änderung zählt als wirkungslos. Sag mir, was fehlt, dann schlage ich etwas vor.")
+        self.telegram.send_message_sync(reply)
+        self._safe_broadcast({"type": "message", "role": "trinity", "text": reply})
+        return True
+
+    @staticmethod
+    def effect_summary() -> dict:
+        """Kennzahl "echte Wirkung" (Zieldatei Linie S: ≥8/10): genehmigte Deploys, gefragt, ja, nein, offen."""
+        deployed = [e for e in self_optimize.list_suggestions_by_status("deployed")
+                    if not (e.get("deploy") or {}).get("auto_approved")]
+        asked = [e for e in deployed if e.get("effect_asked_at")]
+        yes = sum(1 for e in asked if e.get("effect_confirmed") is True)
+        no = sum(1 for e in asked if e.get("effect_confirmed") is False)
+        return {"deployed": len(deployed), "asked": len(asked), "yes": yes, "no": no, "open": len(asked) - yes - no}
 
     # ------------------------------------------------------------------
     # Timeout-Sweep — Regel ⑤ angewendet auf den Genehmigungsflow: eine

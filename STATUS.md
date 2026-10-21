@@ -2329,3 +2329,21 @@ Ein Commit für beide Schritte: sie ändern dieselbe Datei (`cloud_llm_service.p
 Backend **1783 passed, 1 skipped**, Electron **290**, `scan_files.py` 0 Funde. Echte Daten unverändert seit Z1 (Prüfsummen).
 
 Nächster Schritt: Linie S Schritt 5 — Basislauf mit Kandidat A, sobald `llama3.1:8b` (Richter) geladen ist; dazwischen Z2 (kokoro) und Schritt 6.
+
+## 2026-10-21 — Linie S, Schritt 6: Wirkungs-Rückfrage nach jedem Deploy (S1.8)
+
+Vorgezogen vor den Basislauf (Schritt 5): unabhängig von ihm, und der Richter `llama3.1:8b` lädt noch.
+
+- **Rückfrage:** `SelfDevOrchestrator.ask_effect_questions()` schickt für jeden vom Nutzer genehmigten Deploy, der `self_dev.effect_check_hours` alt ist (Standard 24, in `settings.example.json`), eine Telegram-Nachricht. Sie nennt die Beschreibung und den Commit, fragt „Hat es getan, was du wolltest?“ und hat die Knöpfe 👍 Ja / 👎 Nein.
+- **Speicherung:** Die Antwort steht im Vorschlag (`optimize_queue.json`): `effect_confirmed` (true/false), `confirmed_at`, dazu `effect_asked_at` und `effect_message_id`.
+- **Regeln:**
+  - **Idempotent:** Jeder Deploy wird einmal gefragt, nur die erste Antwort zählt (ein späterer Klick → „Schon notiert.“).
+  - **Kanarienvogel-Deploys** (automatisch genehmigt) fragen nie.
+  - **Ohne Telegram bleibt es still** (Regel 5), der nächste Sweep versucht es wieder.
+  - **Whitelist:** Fremde Absender filtert schon `telegram_service._poll_loop`.
+  - **Trennung:** Die Antwort (`sd:effect:yes|no:<id>`) erreicht nie den Genehmigungsflow.
+- **Wann:** im bestehenden 10-Minuten-Sweep neben dem Genehmigungs-Timeout, also auch direkt beim Start. Kein neuer Scheduler-Job.
+- **Kennzahl „echte Wirkung“:** `SelfDevOrchestrator.effect_summary()` → genehmigte Deploys, gefragt, ja, nein, offen (Ziel ≥8/10 laut Zieldatei).
+- **Tests:** `test_self_dev_effect.py` (9, Telegram-Attrappe): Rückfrage nach 24 h mit Knöpfen, idempotent, nicht zu früh, nie für Kanarienvögel, einstellbare Wartezeit, still ohne Telegram, erste Antwort zählt, kein Weg in den Genehmigungsflow, Antwort ohne Frage ändert nichts, Kennzahl, Sweep ruft die Rückfrage auf. Bestehende Orchestrator-Tests unverändert grün (31).
+
+Nächster Schritt: Z2 (kokoro) messen, sobald die Modelldateien geladen sind; danach Schritt 5 — Basislauf mit Kandidat A.

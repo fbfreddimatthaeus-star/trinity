@@ -255,7 +255,8 @@
     "canary_target_file": "backend/services/_selfdev_canary.py",
     "approval_timeout_hours": 24,
     "test_timeout_seconds": 600,
-    "unload_models_before_tests": true
+    "unload_models_before_tests": true,
+    "effect_check_hours": 24
   },
   "memory": {
     "vault_path": "C:\\trinity-vault",
