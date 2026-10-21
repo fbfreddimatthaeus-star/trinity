@@ -4,6 +4,8 @@
 
 ---
 
+Arbeitsweise: ein Auftrag, ein Durchlauf. Klärungsfragen nur am Anfang, danach selbstständig arbeiten, nach jedem Schritt testen, committen, dokumentieren und pushen. Details: TRINITY_Zieldatei.md, Abschnitt "Arbeitsanweisungen für Claude Code".
+
 ## Projekt-Übersicht
 
 Persönlicher KI-Assistent als Windows Desktop-App. Electron Frontend + Python Backend via WebSocket. Voice-First — Trinity hört dauerhaft zu, antwortet natürlich, handelt proaktiv. Kein Wake-Word nötig nach dem ersten Start. Immer präsent, nie im Weg.
@@ -14,12 +16,10 @@ Persönlicher KI-Assistent als Windows Desktop-App. Electron Frontend + Python B
 
 - **Frontend:** Electron (Windows), HTML/CSS/JS, Iron Man HUD Design (#050a0e, #00d4ff, Rajdhani/Orbitron)
 - **Backend:** Python 3.11+, venv, WebSocket Server localhost:8765
-- **KI:** claude-sonnet-4-6 — NUR über LLMService
-- **Lokales LLM (primär):** Qwen 2.5 14B via Ollama (AMD ROCm, RX 6800 XT, 16GB VRAM)
-- **Lokales LLM (Fallback 1):** DeepSeek-R1-Distill-Qwen-14B via Ollama
-- **Lokales LLM (Code):** qwen2.5-coder:14b via Ollama — automatisch bei task_type `code`
-- **Fallback wenn alle lokalen Modelle ausfallen:** Claude Sonnet via API
-- **Voice Out:** XTTS v2 (Coqui) — NUR über TTSService. Läuft lokal via `TTS` Python-Library (`pip install TTS`). Modell: `tts_models/multilingual/multi-dataset/xtts_v2`. Standardmäßig eine vortrainierte Stimme — später erweiterbar auf geklonte Stimme via `tts.speaker_wav` in settings.json (6-30s Referenz-Audio genügt). Fallback: pyttsx3
+- **KI:** Lokaler Orchestrator entscheidet, kostenlose APIs als Spezialisten (OpenRouter, Gemini, Groq), siehe “Ziel-Architektur”. Anbindung nur über Cloud-Dienst mit Datenschleuse.
+- **Lokales LLM (primär):** Qwen 2.5 7B Instruct via Ollama (Orchestrator)
+- **Lokales LLM (Fallback 1):** Llama 3.1 8B als lokaler Vergleich.
+- **Voice Out:** kokoro-onnx (82M).
 - **Voice In:** faster-whisper lokal — NUR über STTService. Silero-VAD aktiv gegen Halluzinationen
 - **Wake-Word:** openwakeword "hey_jarvis" (kein vortrainiertes "Hey Trinity" verfügbar — Win+J als zuverlässiger Alternativweg)
 - **Gedächtnis:** Obsidian Vault (direkter Dateizugriff, kein MCP-Prozess nötig)

@@ -60,3 +60,4 @@ Desktop.ini
 # Editor
 .vscode/
 *.swp
+.aider*

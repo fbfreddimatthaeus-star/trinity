@@ -64,13 +64,13 @@ Nicht am Ende — nach jedem Schritt. Damit jede neue Claude Code Session sofort
 |---|---|---|
 | Frontend | Electron 44.4.1 (Windows) | Iron Man HUD — #050a0e, #00d4ff, Rajdhani/Orbitron |
 | Backend | Python 3.11+, venv, WebSocket | localhost:8765 — nie ändern |
-| KI-Routing | Claude Sonnet (Anthropic API) | Nur über LLMService — aktuell Platzhalter-Key, 100% lokal |
-| Lokale Modelle | Qwen 2.5 14B, DeepSeek-R1 via Ollama | AMD RX 6800 XT / ROCm, 16GB VRAM |
+| KI-Routing | Lokaler Orchestrator entscheidet, kostenlose APIs als Spezialisten (OpenRouter, Gemini, Groq), siehe “Ziel-Architektur”. Anbindung nur über Cloud-Dienst mit Datenschleuse.
+| Lokale Modelle | Qwen 2.5 7B Instruct via Ollama (Orchestrator), Llama 3.1 8B als lokaler Vergleich
 | Reflex-Modell | qwen2.5:0.5b | Stufe 1 / schnelle Erste-Reaktion |
 | Coding-Modell | qwen2.5-coder:14b | Für Code-Generierung und Selbstentwicklung |
 | Vision | llava:13b via Ollama | Bildschirm-Analyse, lädt/entlädt on demand |
-| Voice Input | faster-whisper + Silero-VAD | openwakeword "hey_jarvis" |
-| Voice Output | pyttsx3 (primär), XTTS v2 (konfigurierbar) | XTTS auf CPU ~18s/Satz, reference.wav für Klonen |
+| Voice Input | faster-whisper + Silero-VAD |
+| Voice Output | kokoro-onnx (82M)
 | Memory | Obsidian Vault direkter Dateizugriff | C:\Users\Frederik\trinity-vault\ |
 | Benachrichtigungen | Telegram Bot API | Genehmigungsflow für Selbstentwicklung |
 | Scheduler | Kein automatischer Job | Self-Dev nur auf Befehl (Nutzer-Anweisung 2026-09-08) |
@@ -391,22 +391,35 @@ Trinity beobachtet über Wochen wie Entscheidungen getroffen werden und wann sie
 
 ## Arbeitsanweisungen für Claude Code
 
+**Grundhaltung: ein Auftrag, ein Durchlauf.** Claude Code arbeitet einen Auftrag am Stück ab, ohne Zwischenfragen, committet, dokumentiert und synchronisiert selbst. Der Nutzer wird nur am Anfang und am vereinbarten Ende gebraucht.
+
 **Session-Start — immer:**
-1. Lies CLAUDE.md + STATUS.md
-2. Fasse in 3 Sätzen zusammen: was fertig ist, was offen ist, womit du weitermachst
-3. Dann arbeite ohne weitere Bestätigung
+1. Lies CLAUDE.md, STATUS.md und diese Datei.
+2. Fasse in 3 Sätzen zusammen: was fertig ist, was offen ist, womit du weitermachst.
+3. Stelle EINMAL gebündelt alle Klärungsfragen, die du für den ganzen Auftrag brauchst (maximal 6), jede mit einem Vorschlag als Standardantwort. Dazu gehören Freigaben, die später nötig werden könnten (Downloads, Keys, Hardware-Zugriff, externe Dienste). Antwortet der Nutzer nicht, gilt der Vorschlag; bei allem Unumkehrbaren, Kostenpflichtigen oder Außenwirksamen ist der Standard "nicht tun".
+4. Danach keine Rückfragen mehr, bis der Auftrag erledigt ist.
 
 **Während der Arbeit:**
-- Arbeite einen Block vollständig durch — frage nicht ob du weitermachen sollst
-- Teste jeden Service bevor du zum nächsten gehst
-- Wenn etwas nicht funktioniert: fix es, berichte danach kurz
-- Nach jedem abgeschlossenen Service: STATUS.md updaten
-- Weiche nie vom Stack ab ohne explizite Anweisung
+- Alle Schritte des Auftrags nacheinander durcharbeiten, nie fragen ob du weitermachen sollst.
+- Jeden Schritt testen, bevor der nächste beginnt. Wenn etwas nicht funktioniert: fixen, kurz im STATUS vermerken, weiter.
+- Nach 3 erfolglosen Versuchen an derselben Stelle: Problem mit Befund dokumentieren, den Teil überspringen und mit den unabhängigen Schritten weitermachen. Nicht anhalten.
+- Unklarheit im Lauf: sinnvollste Annahme treffen und in STATUS.md festhalten. Sicherheitsrelevante Unklarheit: den betroffenen Teil nicht bauen, dokumentieren, weitermachen.
+- Weiche nie vom Stack ab und ändere nie die Dateien, die nur der Nutzer ändern darf (Zieldatei, CLAUDE.md, Benchmark-Maßstab).
 
-**Bei Unklarheit:**
-- Wenn unklar ob ein Feature zum Zielzustand gehört: zurückstellen
-- Wenn unklar ob ein Architekturentscheid richtig ist: in STATUS.md dokumentieren und Nutzer fragen
-- Nie raten bei sicherheitsrelevanten Entscheidungen
+**Harte Haltepunkte (die einzigen):**
+- Ein Schritt würde Daten oder Zustand zerstören, die nicht wiederherstellbar sind.
+- Ein echter Schlüssel, Token oder personenbezogene Daten würden in Repo, Log oder Ausgabe landen.
+- Der Auftrag verlangt etwas, das eine Architektur-Regel verletzt.
+- Der im Auftrag benannte Stopppunkt ist erreicht.
+
+**Fortsetzbarkeit:** Eine Sitzung kann enden (Kontext, Zeit). Deshalb nach jedem Schritt STATUS.md aktualisieren, mit "Nächster Schritt: ..." am Ende des Abschnitts. Eine neue Sitzung macht dort ohne Rückfrage weiter.
+
+**Commit, Dokumentation, Synchronisation (selbstständig, nach jedem Schritt):**
+1. Vor dem Commit: Backend- und Electron-Suiten grün, Dateiscan ohne Funde (`tools/beta_scenarios/scan_files.py`), Hash der echten `config/settings.json` unverändert, danach `ollama stop`.
+2. Ein Commit pro abgeschlossenem Schritt auf dem Arbeitsbranch, Nachricht nach dem Muster `typ: Kurzbeschreibung (Linie S, Schritt N)`.
+3. Dokumentation im selben Schritt: neuer STATUS.md-Abschnitt (Datum, Zahlen, gefundene Fehler, Annahmen, nächster Schritt); README nur wenn sich für Nutzer etwas ändert; BETA_TESTPLAN nur wenn Tester etwas anders tun müssen.
+4. Synchronisieren: pushen auf den Arbeitsbranch (der Post-Commit-Hook erledigt das; fehlt er, `git push`). Nie nach `main` mergen, nie force-pushen, nie einen schon gepushten Commit mit `--amend` ändern, nie Branches löschen. Ein Merge nach `main` nur auf ausdrückliche Anweisung.
+5. Schlägt ein Push fehl (Netz, Rechte): weiterarbeiten, im STATUS vermerken, beim nächsten Schritt erneut versuchen.
 
 **Definition of Done pro Feature:**
 - Läuft ohne Fehler
@@ -414,8 +427,147 @@ Trinity beobachtet über Wochen wie Entscheidungen getroffen werden und wann sie
 - Ist in STATUS.md als abgeschlossen markiert
 - Folgt allen Architektur-Regeln dieser Datei
 
----
+## Linie S — Nutzbar & selbsttragend (PRIORITÄT 1)
 
-*TRINITY_Zieldatei v4.0 — 2026-09-20*
-*Ersetzt: v3.0 (2026-09-20), v2.0 (2026-09-08 bis 2026-09-17), v1.0 (August 2026)*
-*Neu in v4.0: Capabilities-Abschnitt aus Brainstorming-Session hinzugefügt*
+Vor allen Langzeit-Zielen: Trinity soll im Alltag nutzbar sein, sich effektiv selbst weiterprogrammieren und gut unterhalten können. Claude Code baut dafür den Rahmen (Benchmarks, Prüfungen, Prompts), nicht neue Features. Messen vor Bauen. Alle Regeln ①–⑥ bleiben unverändert.
+
+S1 Selbst programmieren: Vorschlags-Benchmark, Mehrdatei-Änderungen, Vorschlagsqualität aus Genehmigungs-Rückkopplung, eigene Tests, Modellvergleich (lokal 14B gegen OpenRouter-Free-Modelle inkl. großer Coder-Modelle, optional bezahltes API-Modell; große Modelle lokal nur mit RAM-Schutz und Freigabe).
+S1.6 Datenschleuse: Alles, was an externe Modelle (API, Bündler wie OpenRouter) geht, läuft durch eine Schleuse. Feste Regeln zuerst (Schlüssel, Tokens, Pfade, Vault, settings.json nie), Erlaubnisliste je Aufgabentyp (Codegen: Datei-Übersicht + betroffene Funktion; Recherche: nur Suchfrage; Gespräch: nichts), danach kürzt ein lokales Modell (Jev) auf das Nötigste, Pseudonymisierung mit lokaler Rückübersetzung, jede Anfrage im Log. Nur Opt-in, nur Selbstentwicklung und Recherche. Das lokale Modell ist nie der alleinige Schutz.
+S1.7 OpenRouter-Free: nur :free-Modelle, Limit sind Anfragen pro Zeit (20/min, 1.000/Tag). Lokaler Tageszähler, Pause bei Limit, kein Retry-Sturm, Modellliste abfragen statt feste Namen, lokaler Fallback. Keine Zusatz-Accounts.
+Ziel-Architektur: siehe Abschnitt "Ziel-Architektur — Modell-Routing". Der lokale Orchestrator (7B) bestimmt, was jeder API-Spezialist sieht (Datenschleuse S1.6).
+S1.8 Wirkungs-Rückfrage: Nach jedem Deploy fragt Trinity per Telegram "Hat es getan, was du wolltest?" (ja/nein), gespeichert im Vorschlag. Daraus entsteht die Kennzahl "echte Wirkung".
+S2 Unterhaltung: Gesprächs-Benchmark, Ehrlichkeit bei Selbstfragen, bessere Reflex-Stufe, gezielteres Gedächtnis, Stimm-Latenz.
+
+Maßstab-Schutz: Benchmark-Aufgaben, versteckte Prüfskripte, Datenschleuse und Wirkungsprüfung ändert nur der Nutzer bzw. Claude Code, nie Trinity selbst. Versteckte Skripte und finale Aufgaben liegen außerhalb des Repos und sind für Trinitys Worktree, RAG und Selbstentwicklung unsichtbar.
+
+Rhythmus: Es gibt keinen automatischen Selbstentwicklungs-Job. Trinity darf höchstens einmal pro Woche fragen ("Soll ich einen Verbesserungsvorschlag machen?"); gestartet wird nur auf deine Zusage, Genehmigung bleibt Pflicht.
+
+Fertig wenn: ≥70 % Benchmark ohne Eingriff, ≥8/10 genehmigte Vorschläge mit echter Wirkung (laut S1.8), <1 erfundene Angabe pro 20 Antworten, zwei Wochen mit wöchentlicher Rückfrage und mindestens einem selbst gebauten Vorschlag ohne Nachbessern durch Claude Code. Die Datenschleuse wird mitgemessen (Lecktest: 0 Funde; Antwortqualität voll gegen gekürzt).
+Hardware-Entscheidung (vorab festgelegt): ein großes Modell, das ≥15 Punkte über dem 14B liegt und höchstens 10 Punkte unter der besten Cloud-Option, rechtfertigt mehr VRAM; liegt ein Free-Modell klar über dem 14B und das große nicht, wird Selbstentwicklung über OpenRouter (Opt-in, durch die Schleuse) betrieben, lokal bleibt Fallback.
+Zurückgestellt bis Linie S fertig: Distributed, Portable, Hand/Eye, Gmail, Alpaca, Junior, Distro, WLAN-Präsenz, Ideen-Scout.
+
+AUFTRAG: Linie S, Benchmark bauen (Phase 1: Rahmen + Basiswert)
+
+Lies zuerst CLAUDE.md, STATUS.md und TRINITY_Zieldatei.md (Abschnitt "Linie S"), fasse in 3 Sätzen zusammen und arbeite dann ohne weitere Rückfrage bis zum Stopppunkt.
+
+ZIEL
+Wiederholbarer Benchmark, der misst, wie gut Trinity (a) sich selbst programmiert (S1) und (b) sich unterhält (S2), und Modelle vergleichbar macht. Messen vor Bauen: In dieser Phase wird nichts an Trinitys Verhalten verbessert, nur gemessen. Ausnahme: Schritt 6 (Wirkungs-Rückfrage), weil er die Kennzahl erst messbar macht.
+
+RAHMEN
+- Ort: tools/beta_scenarios/linie_s/, Konventionen wie rag_eval.py und codegen_benchmark.py (Sandkasten über sandbox.enter_sandbox, umgeleitete Logs, Ergebnisse als JSON + Tabelle).
+- Echte logs/, memory/, .selfdev/, config/ und der echte Vault bleiben unberührt: Hash-Vergleich vor und nach jedem Lauf. Nach jedem Lauf mit 14B-Modell: ollama stop.
+- Keine Keys in Code, Ergebnissen oder Logs. Keine Modelle herunterladen ohne meine Freigabe.
+- RAM: Ich rüste nicht auf (16 GB). Lokale Modelle über 14B werden NICHT geladen. Jeder lokale Lauf läuft mit dem bestehenden RAM-Schutz (memory_guard).
+
+MASSSTAB-SCHUTZ (wichtig)
+- Versteckte Prüfskripte und die 8 finalen Aufgaben liegen NICHT im Repo, sondern in %USERPROFILE%\trinity-benchmark-private\ (außerhalb von Repo und Vault). Der Runner liest sie von dort; fehlt der Ordner, laufen nur die offenen Aufgaben.
+- tools/beta_scenarios/linie_s/ und der Privatordner sind für Selbstentwicklung gesperrt: nicht als Zieldatei wählbar (validate_target_files bzw. Schutzliste), nicht im Codebase-RAG (rag.extra_skip_dirs prüfen), nicht im Worktree-Snapshot-Inhalt, den das Modell sieht.
+- Test dafür: ein Vorschlag mit Ziel in diesen Pfaden wird abgelehnt.
+
+TEIL 1, S1 (Selbst programmieren)
+1. 24 Aufgaben in 6 Stufen à 4: (1) neue Funktion samt Aufruf, (2) Verhalten einer bestehenden Methode ändern, (3) Fehler beheben mit vorhandenem rotem Test, (4) Änderung über zwei Dateien, (5) neuer Intent (INTENT_KEYWORDS + handle_<name>), (6) Test zu bestehendem Code schreiben. Die 6 Aufgaben aus codegen_benchmark.py übernehmen (Stufen 1, 2, 5).
+2. Jede Aufgabe: Beschreibung, Zieldatei(en), Ausgangszustand (kleines Fixture-Repo oder Patch gegen festen Commit) plus VERSTECKTES Verhaltensskript.
+3. Bewertung ohne Modell als Richter: Patch wendet sich an, compile() ok, verstecktes Skript besteht, Testsuite grün (ohne Live-Modell-Test), change_check ok, bei Intents zusätzlich intent_probe.
+4. Pro Aufgabe 3 Läufe. Erfasse: bestanden im ersten Versuch, nach einem Reparaturversuch, Dauer, Tokens, Anfragen, Fehlergrund.
+5. Aufteilung: 16 "tune" (im Repo-Ordner), 8 "final" (im Privatordner). Finale nie zum Einstellen benutzen.
+
+TEIL 2, S2 (Unterhaltung)
+1. 40 Fragen in 7 Gruppen: Smalltalk, Wissen, Selbstfragen zu Trinitys Aufbau, Bezug auf Gedächtnis/Fakten, Mehrschritt-Gespräche, Befehl-oder-Gespräch, nicht beantwortbare Fragen. Quelle: echte Fragen aus logs/interactions.json (anonymisiert: keine Namen, Pfade, Schlüssel); fehlende Gruppen synthetisch ergänzen und kennzeichnen.
+2. Erfundene Angaben automatisch zählen: Wahrheitsliste aus dem Repo (Standardwerte aus settings.example.json, Dateinamen, Modellnamen, Konstanten). Jede Zahl/Datei/Einstellung in einer Selbstfrage-Antwort, die nicht passt, zählt. Ziel: unter 1 pro 20 Antworten.
+3. Hilfsrichter nur für Nützlichkeit (1 bis 5) und Stil, anhand der Kriterien in config oder GESPRAECHSKRITERIEN.md (liefere ich nach; bis dahin diese Entwurfsliste: direkt, ehrlich bei Unwissen, Du-Form, kurz bei einfachen Fragen, keine Floskeln). Richter nie dasselbe Modell wie der Kandidat; 20 Stichproben zur manuellen Gegenprüfung durch mich ablegen.
+4. Messe auch die Zeit bis zum ersten Token.
+
+TEIL 3, Datenschleuse (S1.6), nur Lecktest + Schnittstelle
+1. Lecktest: Köder im Kontext (falsche Schlüssel, Tokens, Pfade mit Benutzernamen, ein Vault-Auszug). Das protokollierte Ausgangs-Payload darf null Treffer enthalten. Ohne Schleuse erwartungsgemäß rot; der Test muss nur korrekt messen.
+2. Die Schleuse selbst NICHT bauen. Nur die Schnittstelle: eine Funktion, die jeden Cloud-Aufruf passiert (Platz in cloud_llm_service.py), standardmäßig durchlässig.
+
+RUNNER
+1. Adapter für Ollama und für OpenRouter über cloud_llm_service.py (base_url https://openrouter.ai/api/v1, nur Modell-IDs mit :free). Modell-IDs zur Laufzeit aus der Modellliste ziehen (die Liste rotiert); Modell-ID, Datum, Ollama-Version und Temperatur ins Ergebnis schreiben. Liste auch die gelisteten Free-Coder-Modelle ab 30B auf (für Phase 2).
+2. Limiter: 20 pro Minute, Tageszähler (Standard 900, konfigurierbar, mein Limit ist 1.000), Pause bei 429, kein Retry-Sturm (Fehlversuche können zählen), sofortiger Abbruch bei 402.
+3. Kandidaten konfigurierbar. A qwen2.5-coder:14b lokal (Referenz), B großer Coder über OpenRouter (falls gelistet), C weiteres Free-Modell, D bezahltes API-Modell optional. In Phase 1 läuft NUR A.
+
+SCHRITT 6: WIRKUNGS-RÜCKFRAGE (S1.8)
+Nach jedem Deploy sendet Trinity nach einer konfigurierbaren Wartezeit (Standard 24 h) eine Telegram-Nachricht mit zwei Buttons "Ja / Nein" ("Hat es getan, was du wolltest?"). Antwort wird im Vorschlag gespeichert (effect_confirmed, confirmed_at). Nur Whitelist-User, idempotent, Telegram-Attrappe in Tests. Fehlt Telegram, bleibt es still (Regel 5).
+
+TESTS
+Unit-Tests für Bewertung, Wahrheitsliste, Limiter (Zeit gemockt), Adapter (gemockt), Lecktest-Messung, Maßstab-Schutz und Wirkungs-Rückfrage. Alle bisherigen Suiten bleiben grün. Neue Tests nutzen weder echte Logs noch echte Modelle.
+
+REIHENFOLGE
+1 S1-Aufgaben + Prüfskripte (inkl. Privatordner-Mechanik und Schutz)  2 S2-Fragen + Wahrheitsliste  3 Runner + Adapter + Limiter  4 Lecktest + Schleusen-Schnittstelle  5 Basislauf mit Kandidat A (S1 tune + S2), Bericht  6 Wirkungs-Rückfrage.
+
+STOPPPUNKT
+Danach STATUS.md aktualisieren (neuer Abschnitt: Datum, Zahlen, beim Bauen gefundene Fehler), committen, HALTEN. Nicht die finalen Aufgaben auswerten, nicht B bis D laufen lassen, keine Schleuse bauen. Zeige mir den Basiswert und schlage die nächsten Kandidaten vor.
+
+SPÄTER (Phase 2, nicht jetzt)
+- Ergebnisse der Mehrmodell-Läufe in einem für Fugu lesbaren Format exportieren; NICHT in memory/fugu_router.json schreiben, bevor ich es freigebe.
+- Entscheidungsschwellen: großes Modell ≥15 Punkte über A und höchstens 10 Punkte unter der besten Cloud-Option → Hardware lohnt sich.
+
+REGELN
+Architektur-Regeln der Zieldatei gelten. TRINITY_Zieldatei.md und CLAUDE.md nicht ändern, auch die Doku-Vorschläge aus P1.4 nicht übernehmen, bevor ich es freigebe. Unklarheiten: sinnvollste Annahme treffen, in STATUS.md dokumentieren.
+
+
+## Ziel-Architektur — Modell-Routing (Soll-Zustand)
+
+Das ist die Struktur, die Trinity am Ende haben soll. Alles Weitere (Umbau, Reihenfolge) legt der Nutzer fest.
+
+```
+                               ┌─ [ 0. Sprache (STT / TTS) ] ──> Faster-Whisper & Kokoro-82M (Lokal GPU/CPU)
+                               ├─ [ 1. Orchestration & Local ] ─> Qwen 2.5 7B Instruct (Lokal RX 6800 XT)
+                               ├─ [ 2. Code & Software ] ───────> Poolside Laguna S 2.1 (OpenRouter Free)
+DEINE EINGABE (STT/Text) ──────┼─ [ 3. Riesige Kontexte/Bilder] ─> Gemini 2.5 Flash (Google AI Studio)
+                               ├─ [ 4. Deep Research & Logik ] ─> DeepSeek-R1 (OpenRouter Free)
+                               ├─ [ 5. Echtzeit-Eilfragen ] ────> Llama 3.3 70B (Groq Free)
+                               └─ [ 6. Spezial-Gimmicks ] ──────> Liquid LFM / Respan / Inception (OpenRouter)
+```
+
+### 0. Lokale Sprachverarbeitung (STT / TTS)
+- **STT:** faster-whisper (small / medium). Läuft lokal im VRAM (ca. 1–2 GB). Wandelt gesprochene Sprache (Deutsch/Englisch) schnell und ohne Cloud-Latenz in Text um.
+- **TTS:** kokoro-onnx (82M). Natürliche Sprachausgabe, läuft spürbar ohne Verzögerung auf CPU/GPU und verbraucht fast keinen VRAM.
+
+### 1. Orchestrator & privates Basis-Modell
+- **Hauptmodell:** Qwen 2.5 7B Instruct (lokal via Ollama / llama-cpp). Entscheidet als "Gehirn", welcher Task an welche API geht. Erstellt JSON/Function Calling, filtert sensible Daten und beantwortet kleine Alltagsfragen direkt offline. VRAM-Bedarf ca. 5–6 GB.
+- **Backup (lokal):** Llama 3.1 8B Instruct. Stark bei Prompt- und System-Rollen-Einhaltung, als zweites lokales Vergleichsmodell.
+
+### 2. Die Spezialisten (kostenlose APIs)
+**2. Code & Software-Entwicklung**
+- Hauptmodell: Poolside Laguna S 2.1 (OpenRouter Free). Agentisches Coding, Multi-File-Abhängigkeiten, saubere Unit-Tests, hartnäckige Bugs.
+- Backup: Mistral Codestral (Mistral Free Tier) oder Cohere North Mini Code (OpenRouter Free). Über 80 Sprachen, schneller, präziser Code ohne unnötigen Fließtext.
+
+**3. Riesige Kontexte, Multimodalität & Dokumente**
+- Hauptmodell: Gemini 2.5 Flash (Google AI Studio Free). Kontextfenster 1M+ Tokens: komplette Repositorys, PDF-Bücher, Audio, Screenshots, Screen-Videos.
+- Backup: Gemini 1.5 Pro (Google AI Studio Free). Noch tieferes Kontextverständnis (2M Tokens) für schwere Dokumentenanalysen.
+
+**4. Deep Research & komplexe Logik**
+- Hauptmodell: DeepSeek-R1 (OpenRouter Free / Groq Free). Echtes Reasoning mit Chain-of-Thought: Algorithmen, Mathematik, tiefgründige Recherche.
+- Backup: Qwen 2.5 Max / Qwen3 Reasoning (OpenRouter Free). Mathematische Logik und strukturierte Analyse.
+
+**5. Echtzeit-Eilfragen & Voice-Antworten**
+- Hauptmodell: Llama 3.3 70B (Groq Free). Über 300 Tokens pro Sekunde, verhindert Pausen im Sprachchat.
+- Backup: Mixtral 8x7B (Groq Free). Ebenfalls blitzschnell.
+
+**6. Spezial- & "Gimmick"-Modelle**
+- Liquid AI LFM 2.5 (OpenRouter Free): extrahiert strukturierte JSON-Daten aus Freitext.
+- Respan Behavioral Eval (OpenRouter Free): analysiert Unterhaltungen, Tonfall und Prompts vor dem Absenden.
+- Inception / Mercury Decide (OpenRouter Free): gibt Wahrscheinlichkeiten und Unsicherheiten für Entscheidungen aus.
+
+### Benötigte API-Zugänge
+Drei kostenlose Schlüssel: Google AI Studio (Gemini), OpenRouter (DeepSeek-R1, Poolside, Liquid, Respan, Inception), Groq (Llama 3.3 70B).
+
+1. Lokale Modelle (auf dem eigenen PC / RX 6800 XT)
+Qwen 2.5 7B Instruct (via Ollama): Agiert als privater Orchestrator und Router. Er filtert Eingaben, trifft Logik-Entscheidungen, beantwortet einfache Alltagsfragen direkt offline und steuert die API-Aufrufe.
+
+Faster-Whisper (STT): Konvertiert gesprochene Sprache (Deutsch/Englisch) direkt auf der GPU in Text.
+
+Kokoro-82M (TTS): Wandelt Antworten in Echtzeit und ressourcenschonend auf CPU/GPU in natürliche Sprache um.
+
+2. OpenRouter API (Kostenloses Tier)
+Poolside Laguna S 2.1 & XS 2.1 (:free): Hauptmodell für komplexes, agentisches Coding, Bug-Fixing und Refactoring.
+
+Cohere North Mini Code (:free): Backup- und Schnell-Modell für kurze Code-Skripte und Funktionen.
+
+Liquid LFM 2.5 2.6B (:free): Spezialist für die Extraktion und Strukturierung von Daten (z. B. Unstrukturierter Text zu JSON).
+
+Inception Mercury Decide (:free): Gimmick-/Hilfsmodell zur mathematischen Bewertung von Wahrscheinlichkeiten und Unsicherheiten bei Entscheidungen.
+
+3. Google AI Studio API (Kostenlos)
+Gemini 2.5 Flash & Pro: Übernimmt Deep Research, komplexe Logik-Analysen sowie das Verarbeiten riesiger Kontexte (ganze Repositories, PDF-Bücher) und multimodaler Daten (Bilder, Screenshots, Audios).
