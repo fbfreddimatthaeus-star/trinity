@@ -2191,3 +2191,48 @@ Danach nur mit Freigabe: Linie S Phase 2 (Datenschleuse, Kandidaten B/C, finale 
 - **Offen:** Live-Check mit dem echten 7B (Sandkasten-Chat, Intent-/Jev-Korpora, echtes Trinity einmal starten) — folgt als Nachtrag, sobald der Download fertig ist.
 
 Nächster Schritt: Linie S Schritt 1 — S1-Aufgaben, Prüfskripte, Privatordner, Maßstab-Schutz.
+
+## 2026-10-21 — Linie S, Schritt 1: S1-Aufgaben, versteckte Prüfskripte, Privatordner, Maßstab-Schutz
+
+### Was gebaut wurde
+- **Ort:** `tools/beta_scenarios/linie_s/` — `tasks_tune.json` (16 offene Aufgaben), `private.py` (Privatordner), `tasks.py` (Laden, Prüfen, Fixture-Bau), `s1.py` (Bewertung), `validate_tasks.py` (Selbstprüfung des Maßstabs).
+- **24 Aufgaben in 6 Stufen à 4** (16 tune, 8 final). Je Stufe 2–3 tune, der Rest final:
+  1. neue Funktion samt Aufruf
+  2. Verhalten ändern
+  3. Fehler beheben mit rotem Test
+  4. zwei Dateien
+  5. neuer Intent
+  6. Test schreiben
+- **Übernommen aus `codegen_benchmark.py`:** helper, method_add, method_edit, big_method_edit, dict_entry, new_intent. helper und method_add sind in Stufe 1 um einen **Aufruf** ergänzt, weil die Wirkungsprüfung (P1.0) unbenutzte neue Funktionen zu Recht ablehnt.
+- **Ausgangszustand:** fester Commit `91d826f` (Z1), per `git archive` entpackt (ohne `linie_s/`), plus die Setup-Schritte der Aufgabe (Stufe 3: Fehler + roter Test; Stufe 6: leere Testdatei), als Wegwerf-Git-Repo committet. So liest `change_check.py` den Stand vor dem Patch genau wie im Worktree der Pipeline.
+- **Privatordner:** `C:\Users\Administrator\trinity-benchmark-private\` (`%USERPROFILE%`, Sitzung läuft als Administrator), überschreibbar mit `TRINITY_BENCHMARK_PRIVATE`. Er enthält die 24 versteckten Prüfskripte, 24 Referenzlösungen und die 8 finalen Aufgaben. `private.py` verweigert einen Ort im Repo oder Vault. **Der Ordner ist nicht versioniert — bitte sichern.**
+- **Bewertung ohne Modell-Richter (`s1.py`)** — billig zuerst, die Suite zuletzt:
+  1. CodeGenService (derselbe Dienst wie in der Pipeline; Stufe 4: je Datei nacheinander)
+  2. `git apply`
+  3. `compile()`
+  4. verstecktes Skript (eigener Prozess)
+  5. Wirkungsprüfung (nicht Stufe 6)
+  6. Rauchtest (nur Stufe 5)
+  7. komplette Testsuite
+- **Reparaturversuch:** einer, auf frischer Fixture. Beim versteckten Skript bekommt das Modell nur einen allgemeinen Satz, sonst verriete die Meldung den Maßstab. Kein Reparaturversuch, wenn das Modell gar nicht geantwortet hat.
+- **Stufe 6:** Der neue Test muss auf dem Original grün und auf mindestens einem versteckten Mutanten rot sein; erfasst wird, wie viele Mutanten er erkennt.
+- **Maßstab-Schutz:**
+  - `validate_target_files` lehnt `tools/beta_scenarios/linie_s/…` und jeden Pfad mit `trinity-benchmark-private` ab — als erste Prüfung, mit eigenem Grund.
+  - `codebase_rag._SKIP_DIR_NAMES` enthält beide fest, unabhängig von `rag.extra_skip_dirs`.
+  - Die Fixture enthält den Benchmark nie.
+
+### Selbstprüfung
+- `validate_tasks.py`: **24/24** — jede Aufgabe scheitert im Ausgangszustand, jede Referenzlösung besteht compile, verstecktes Skript, Wirkungsprüfung und Rauchtest.
+- Die Variante mit kompletter Suite je Lösung (~9 min je Aufgabe neben den Downloads) läuft noch; das Ergebnis kommt als Nachtrag.
+
+### Beim Bauen gefundene Fehler
+1. Zwei Aufgaben-Entwürfe hätten bestehende Tests verletzt, eine richtige Lösung wäre an der Suite gescheitert:
+   - `weekly_report` ist auf „(1200 Tokens)“ festgeschrieben → `format_tokens` kürzt erst ab 10 000.
+   - `ram_low` ist auf „3.2 GB“ festgeschrieben → statt „format_gb“ jetzt „Proaktiv-Sätze nach user_messages“.
+2. Git legt Objektdateien unter Windows schreibgeschützt an → der Neubau der Fixture scheiterte (`PermissionError`). Behoben mit `tasks.remove_tree`.
+3. Der tar-Filter ließ den leeren Ordner-Eintrag `tools/beta_scenarios/linie_s` durch (Inhalt nie). Behoben, mit Test.
+
+### Tests
+- `test_linie_s.py` (27): Schutz (5 Pfadformen), RAG, Privatordner, Schema, CRLF-treues Setup, Fixture-Bau, Bewertung mit Codegen-Ersatz (bestanden, Reparatur ohne Leck, kein Retry nach Zeitlimit, Wirkungsprüfung, „unbestätigt“ ohne Privatordner, Token-Zählung).
+
+Nächster Schritt: Linie S Schritt 2 — S2-Fragen und Wahrheitsliste.

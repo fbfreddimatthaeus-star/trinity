@@ -70,6 +70,13 @@ SELF_DEV_PROTECTED_PATHS = {
     ".gitignore",
 }
 
+# Linie S (2026-10-21) — Maßstab-Schutz (TRINITY_Zieldatei.md "Linie S"): Benchmark-Aufgaben, Runner,
+# Bewertung und der Privatordner mit den versteckten Prüfskripten ändert nur der Nutzer bzw. Claude Code,
+# nie Trinity selbst. Eigene Prüfung VOR allen anderen, damit der Grund eindeutig ist — auch wenn der
+# Scope der Selbstentwicklung später über backend/ hinaus wächst.
+BENCHMARK_PROTECTED_PREFIXES = ("tools/beta_scenarios/linie_s/",)
+BENCHMARK_PRIVATE_DIRNAME = "trinity-benchmark-private"
+
 _JSON_FENCE_RE = re.compile(r"```(?:json)?\s*(.*?)```", re.DOTALL)
 _SUGGESTION_CATEGORIES = {"reliability", "performance", "code_quality", "bugfix"}
 
@@ -84,6 +91,9 @@ def validate_target_files(target_files: list[str]) -> tuple[bool, str]:
     rel_path = target_files[0]
     if not isinstance(rel_path, str) or not rel_path:
         return False, "target_files[0] ist kein gültiger Pfad"
+    benchmark_path = rel_path.replace("\\", "/").lower()
+    if benchmark_path.startswith(BENCHMARK_PROTECTED_PREFIXES) or BENCHMARK_PRIVATE_DIRNAME in benchmark_path.split("/"):
+        return False, "Benchmark-Dateien (Linie S) sind für die Selbstentwicklung gesperrt"
     if ".." in Path(rel_path).parts:
         return False, "Pfad enthält '..' — nicht erlaubt"
     # Path.is_absolute() erkennt auf Windows NUR "C:\..."/UNC-Pfade als

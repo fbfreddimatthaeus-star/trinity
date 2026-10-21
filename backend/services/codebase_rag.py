@@ -53,6 +53,9 @@ _INDEX_EXTENSIONS = {".py", ".js", ".ts"}
 _SKIP_DIR_NAMES = {
     "node_modules", "__pycache__", ".git", "venv", ".venv", "dist", "build",
     ".selfdev", "outputs", ".pytest_cache", ".tts_models",
+    # Linie S (2026-10-21), Maßstab-Schutz: der Benchmark und der Privatordner mit den versteckten
+    # Prüfskripten dürfen nie als Kontext bei Trinity landen — unabhängig von rag.extra_skip_dirs.
+    "linie_s", "trinity-benchmark-private",
 }
 
 # Debounce-Fenster für watch_and_reindex(): mehrere schnelle Änderungen an
