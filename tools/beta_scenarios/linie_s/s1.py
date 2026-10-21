@@ -53,8 +53,9 @@ def run_check(script: Path, fixture: Path, timeout: float = CHECK_TIMEOUT_SECOND
             extra = parsed if isinstance(parsed, dict) else {}
         except json.JSONDecodeError:
             pass
-    tail = ((result.stderr or "") + (result.stdout or "")).strip().splitlines()[-1:] or [""]
-    return {"ok": result.returncode == 0, "detail": "" if result.returncode == 0 else tail[0][:300], "extra": extra}
+    tail = ((result.stderr or "") + (result.stdout or "")).strip().splitlines()[-2:] or [""]
+    return {"ok": result.returncode == 0, "detail": "" if result.returncode == 0 else " | ".join(tail)[:300],
+            "extra": extra}
 
 
 def _suggestion(task: dict, target: str) -> dict:
@@ -71,13 +72,16 @@ def attempt(task: dict, fixture: Path, codegen, prior_error: str | None, *, fold
     from backend.services import change_check
     from backend.services.self_test_service import SelfTestService
 
-    checks: dict[str, Any] = {}
+    checks: dict[str, Any] = {"patch": ""}
     for target in task["targets"]:
         result = codegen.generate_patch(_suggestion(task, target), prior_error=prior_error, base_dir=fixture)
         if not result.get("ok"):
             error = str(result.get("error") or "unbekannter Fehler")
+            # Rohantwort des Modells — ohne sie lässt sich ein Fehlschlag später nicht erklären
+            checks["raw"] = str(getattr(getattr(codegen, "router", None), "last_text", "") or "")[:1500]
             return {**_fail("codegen", f"{target}: {error}", retryable=bool(result.get("retryable", True))),
                     "checks": checks}
+        checks["patch"] += result["patch_text"][:3000]
         patch_file = fixture.parent / f"{fixture.name}.patch"
         patch_file.write_text(result["patch_text"], encoding="utf-8", newline="\n")
         applied = subprocess.run(["git", "apply", "--whitespace=nowarn", str(patch_file)], cwd=str(fixture),

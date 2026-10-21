@@ -5,6 +5,11 @@ TTSService — der EINZIGE Ort im Projekt, der Sprachausgabe erzeugt
 Kette: XTTS v2 (GPU, primär) -> pyttsx3 (CPU, Fallback) -> still (Regel 4/10:
 kein Absturz, auch wenn XTTS nicht installiert ist oder keine GPU da ist).
 
+Linie Z, Schritt 2 (2026-10-21, Ziel-Architektur): `tts.engine = "kokoro"` — kokoro-onnx (82M, ONNX auf
+dem Prozessor) -> pyttsx3 -> still. Satzweise: während ein Satz spielt, wird der nächste schon erzeugt
+(erster Ton schnell, Unterbrechung sofort). Stimme = Name aus der Stimmen-Datei (`tts.kokoro.voice`) oder
+ein Pfad zu einer eigenen Stil-Datei (.npy, z.B. die deutsche Thorsten-Stimme).
+
 Phase 7.1.1 (real getestet, siehe STATUS.md): auf dieser Maschine liefert
 `pip show torch` einen "+cpu"-Build (torch.cuda.is_available() == False,
 0 Geräte) — PyTorch hat unter Windows keine offiziellen ROCm/HIP-Wheels für
@@ -91,6 +96,28 @@ def _load_pronunciation_map() -> dict[str, str]:
 # (siehe __init__). Ordner laut CLAUDE.md "Ordnerstruktur".
 DEFAULT_REFERENCE_WAV = "electron/assets/voices/reference.wav"
 
+# Linie Z2: kokoro-onnx-Dateien (nicht in Git, .tts_models/ ist ignoriert und nie im Codebase-RAG).
+KOKORO_DEFAULT_MODEL = ".tts_models/kokoro/kokoro-v1.0.onnx"
+KOKORO_DEFAULT_VOICES = ".tts_models/kokoro/voices-v1.0.bin"
+KOKORO_DEFAULT_VOICE = ".tts_models/kokoro-thorsten/thorsten.npy"
+_SENTENCE_END_RE = re.compile(r"(?<=[.!?…])\s+(?=\S)")
+
+
+def _split_sentences(text: str, max_chars: int = 400) -> list[str]:
+    """Sätze für die satzweise Ausgabe; sehr lange Sätze an Kommas geteilt (kokoro liest höchstens
+    ~510 Laut-Token am Stück)."""
+    parts: list[str] = []
+    for sentence in _SENTENCE_END_RE.split(text.strip()):
+        sentence = sentence.strip()
+        while len(sentence) > max_chars:
+            cut = sentence.rfind(", ", 0, max_chars)
+            cut = cut + 1 if cut > 0 else max_chars
+            parts.append(sentence[:cut].strip())
+            sentence = sentence[cut:].strip()
+        if sentence:
+            parts.append(sentence)
+    return parts
+
 
 def _add_ffmpeg_dll_search_dirs() -> None:
     """Python 3.8+ durchsucht unter Windows PATH NICHT mehr automatisch nach
@@ -138,6 +165,20 @@ class TTSService:
         # nur nach tts.device/Torch-Verfügbarkeit, kein Fehler (Regel 4).
         self._local_llm = local_llm_service
 
+        # Linie Z2: kokoro-onnx — Pfade relativ zum Projekt, alles in settings.json einstellbar.
+        self.kokoro_model_path = cfg_get(settings, "tts.kokoro.model_path", KOKORO_DEFAULT_MODEL)
+        self.kokoro_voices_path = cfg_get(settings, "tts.kokoro.voices_path", KOKORO_DEFAULT_VOICES)
+        self.kokoro_voice = cfg_get(settings, "tts.kokoro.voice", KOKORO_DEFAULT_VOICE)
+        self.kokoro_lang = cfg_get(settings, "tts.kokoro.lang", "de")
+        try:
+            self.kokoro_speed = float(cfg_get(settings, "tts.kokoro.speed", 1.0))
+        except (TypeError, ValueError):
+            self.kokoro_speed = 1.0
+        self._kokoro = None
+        self._kokoro_style = None
+        self._kokoro_lock = threading.Lock()
+        self._kokoro_load_attempted = False
+
         self._xtts_model = None
         self._xtts_lock = threading.Lock()
         self._xtts_load_attempted = False
@@ -164,6 +205,87 @@ class TTSService:
         for pattern, replacement in self._pronunciation_patterns:
             text = pattern.sub(replacement, text)
         return text
+
+    # ------------------------------------------------------------------
+    # kokoro-onnx (Linie Z2)
+    # ------------------------------------------------------------------
+    @staticmethod
+    def _project_path(value: str) -> Path:
+        path = Path(value)
+        return path if path.is_absolute() else PROJECT_ROOT / path
+
+    def _ensure_kokoro_loaded(self) -> bool:
+        if self._kokoro is not None:
+            return True
+        if self._kokoro_load_attempted:
+            return False
+        with self._kokoro_lock:
+            if self._kokoro is not None:
+                return True
+            if self._kokoro_load_attempted:
+                return False
+            self._kokoro_load_attempted = True
+            model, voices = self._project_path(self.kokoro_model_path), self._project_path(self.kokoro_voices_path)
+            if not model.is_file() or not voices.is_file():
+                logger.warning("kokoro: Modelldateien fehlen (%s, %s) — Fallback pyttsx3", model, voices)
+                return False
+            try:
+                from kokoro_onnx import Kokoro
+
+                started = time.monotonic()
+                engine = Kokoro(str(model), str(voices))
+                voice = str(self.kokoro_voice or "")
+                if voice.lower().endswith(".npy"):
+                    import numpy as np
+
+                    self._kokoro_style = np.load(self._project_path(voice)).astype("float32")
+                self._kokoro = engine
+                logger.info("kokoro geladen in %.1f s (Stimme %s, Sprache %s)", time.monotonic() - started,
+                            voice, self.kokoro_lang)
+                return True
+            except Exception as exc:  # noqa: BLE001 — Regel 4/10: fehlendes Paket/kaputte Datei -> Fallback
+                logger.warning("kokoro nicht verfügbar (%s) — Fallback pyttsx3", exc)
+                return False
+
+    def _kokoro_synth(self, sentence: str):
+        voice = self._kokoro_style if self._kokoro_style is not None else self.kokoro_voice
+        return self._kokoro.create(sentence, voice=voice, speed=self.kokoro_speed, lang=self.kokoro_lang)
+
+    def _speak_kokoro(self, text: str, interrupt_event: threading.Event | None) -> bool:
+        if not self._ensure_kokoro_loaded():
+            raise RuntimeError("kokoro nicht verfügbar")
+        import queue
+
+        sentences = _split_sentences(text)
+        chunks: queue.Queue = queue.Queue(maxsize=2)
+        failure: list[Exception] = []
+
+        def produce() -> None:
+            try:
+                for sentence in sentences:
+                    if interrupt_event is not None and interrupt_event.is_set():
+                        break
+                    chunks.put(self._kokoro_synth(sentence))
+            except Exception as exc:  # noqa: BLE001 — wird unten weitergereicht
+                failure.append(exc)
+            finally:
+                chunks.put(None)
+
+        threading.Thread(target=produce, name="tts-kokoro", daemon=True).start()
+        played = 0
+        while True:
+            item = chunks.get()
+            if item is None:
+                break
+            samples, sample_rate = item
+            if not self._play_interruptible(samples, sample_rate, interrupt_event):
+                return False
+            played += 1
+        if failure and played == 0:
+            raise RuntimeError(f"kokoro-Synthese fehlgeschlagen: {failure[0]}")
+        if failure:
+            logger.warning("kokoro brach nach %d Sätzen ab: %s", played, failure[0])
+        return not (interrupt_event is not None and interrupt_event.is_set())
 
     # ------------------------------------------------------------------
     # XTTS v2
@@ -399,6 +521,17 @@ class TTSService:
 
         text = _strip_markdown_for_speech(text)
         text = self._apply_pronunciation_map(text)
+
+        if (engine or self.engine) == "kokoro":
+            try:
+                return self._speak_kokoro(text, interrupt_event)
+            except Exception as exc:  # noqa: BLE001
+                logger.warning("kokoro-Wiedergabe fehlgeschlagen (%s) — Fallback pyttsx3", exc)
+            try:
+                return self._speak_pyttsx3(text, interrupt_event)
+            except Exception as exc:  # noqa: BLE001
+                logger.error("Auch pyttsx3-Fallback fehlgeschlagen — Trinity bleibt stumm: %s", exc)
+                return False
 
         if (engine or self.engine) == "pyttsx3":
             # Bewusst gewählter Testmodus (tts.engine in settings.json) —

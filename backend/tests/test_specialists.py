@@ -1,0 +1,82 @@
+"""Linie Z, Schritt 3a — Spezialisten-Routing: vorbereitet, alles aus, nichts geht hinaus (Attrappen)."""
+from __future__ import annotations
+
+import json
+from pathlib import Path
+from unittest.mock import MagicMock
+
+import pytest
+
+from backend.services import specialists
+from backend.services.decisions import Choice
+from backend.services.specialists import LOCAL, ROLES, SpecialistRouter
+
+PROJECT_ROOT = Path(__file__).resolve().parents[2]
+
+
+def settings(enabled=True, conversation=False, **roles):
+    return {"specialists": {"enabled": enabled, "allow_conversation": conversation,
+                            "roles": {name: {"enabled": True, **cfg} for name, cfg in roles.items()}}}
+
+
+def cloud(models=(), usable=True):
+    fake = MagicMock()
+    fake.is_usable.return_value = usable
+    fake.list_models.return_value = {"ok": True, "models": list(models)}
+    return fake
+
+
+def test_example_settings_have_every_role_switched_off():
+    example = json.loads((PROJECT_ROOT / "config" / "settings.example.json").read_text(encoding="utf-8"))["specialists"]
+    assert example["enabled"] is False and example["allow_conversation"] is False
+    assert set(example["roles"]) == set(ROLES) and not any(r["enabled"] for r in example["roles"].values())
+
+
+def test_default_is_local_and_nothing_is_reachable():
+    router = SpecialistRouter({}, cloud=cloud(["x/coder:free"]))
+    assert router.pick_role("Schreib mir eine Funktion") == (LOCAL, 1.0)
+    assert all(row["active"] is False and row["detail"] == "Spezialist ausgeschaltet" for row in router.status())
+
+
+def test_without_the_data_gate_nothing_leaves_the_device():
+    router = SpecialistRouter(settings(code={}), cloud=cloud(["x/coder:free"]))
+    assert router.target("code") == (None, "Datenschleuse noch nicht aktiv (Linie S Phase 2)")
+    assert specialists.data_gate_active() is False
+
+
+@pytest.fixture
+def gate_open(monkeypatch):
+    monkeypatch.setattr(specialists, "data_gate_active", lambda: True)
+
+
+def test_model_is_resolved_at_runtime_and_openrouter_only_free(gate_open):
+    listing = ["poolside/laguna-s-2.1", "poolside/laguna-s-2.1:free", "mistral/codestral:free"]
+    router = SpecialistRouter(settings(code={}), cloud=cloud(listing))
+    assert router.target("code") == ("openrouter", "poolside/laguna-s-2.1:free")
+    router = SpecialistRouter(settings(code={"model": "eigenes/modell:free"}), cloud=cloud(listing))
+    assert router.target("code") == ("openrouter", "eigenes/modell:free")          # settings.json gewinnt
+
+
+def test_conversation_roles_need_an_explicit_user_decision(gate_open):
+    router = SpecialistRouter(settings(fast={}), cloud=cloud(["llama-3.3-70b-versatile"]))
+    assert router.target("fast")[0] is None and "allow_conversation" in router.target("fast")[1]
+    router = SpecialistRouter(settings(conversation=True, fast={}), cloud=cloud(["llama-3.3-70b-versatile"]))
+    assert router.target("fast") == ("groq", "llama-3.3-70b-versatile")
+
+
+def test_unusable_provider_or_no_matching_model_stays_local(gate_open):
+    assert SpecialistRouter(settings(code={}), cloud=cloud(usable=False)).target("code")[0] is None
+    reason = SpecialistRouter(settings(code={}), cloud=cloud(["teuer/coder"])).target("code")[1]
+    assert "kein passendes Modell" in reason
+
+
+def test_the_local_orchestrator_picks_the_role_via_jev():
+    decisions = MagicMock()
+    decisions.choose.return_value = Choice(option="code", probabilities={"code": 0.9, LOCAL: 0.1}, confidence=0.9,
+                                           method="logprobs")
+    router = SpecialistRouter(settings(code={}, research={}), decisions=decisions)
+    assert router.pick_role("Schreib mir einen Parser") == ("code", 0.9)
+    options = decisions.choose.call_args.args[1]
+    assert set(options) == {LOCAL, "code", "research"}
+    decisions.choose.return_value = Choice()                                         # Modell weg -> lokal
+    assert router.pick_role("x") == (LOCAL, 0.0)

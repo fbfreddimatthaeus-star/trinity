@@ -61,7 +61,14 @@
     "language": "de",
     "speaker": "Ana Florence",
     "speaker_wav": null,
-    "device": "cuda"
+    "device": "cuda",
+    "kokoro": {
+      "model_path": ".tts_models/kokoro/kokoro-v1.0.onnx",
+      "voices_path": ".tts_models/kokoro/voices-v1.0.bin",
+      "voice": ".tts_models/kokoro-thorsten/thorsten.npy",
+      "lang": "de",
+      "speed": 1.0
+    }
   },
   "stt": {
     "model": "medium",
@@ -257,6 +264,19 @@
     "test_timeout_seconds": 600,
     "unload_models_before_tests": true,
     "effect_check_hours": 24
+  },
+  "specialists": {
+    "enabled": false,
+    "allow_conversation": false,
+    "roles": {
+      "code": {"enabled": false, "provider": "openrouter", "model": ""},
+      "large_context": {"enabled": false, "provider": "gemini", "model": ""},
+      "research": {"enabled": false, "provider": "openrouter", "model": ""},
+      "fast": {"enabled": false, "provider": "groq", "model": ""},
+      "extract": {"enabled": false, "provider": "openrouter", "model": ""},
+      "evaluate": {"enabled": false, "provider": "openrouter", "model": ""},
+      "decide": {"enabled": false, "provider": "openrouter", "model": ""}
+    }
   },
   "memory": {
     "vault_path": "C:\\trinity-vault",

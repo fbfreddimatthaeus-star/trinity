@@ -2,7 +2,7 @@
 
 > Claude Code: Lies diese Datei + CLAUDE.md + TRINITY_Zieldatei.md am Anfang jeder Session. Fasse in 3 Sätzen zusammen was fertig ist, was offen ist, und womit du weitermachst. Dann arbeite ohne weitere Bestätigung.
 >
-> **Stand 2026-10-21:** Zieldatei v4 wird umgesetzt — Linie S (Benchmark) und der Umbau auf die Ziel-Architektur laufen parallel. Plan, Entscheidungen und Fortschritt stehen in den Abschnitten „2026-10-21 …“ am Ende dieser Datei. Erledigt: Z1 (lokaler Orchestrator qwen2.5:7b, Backup llama3.1:8b).
+> **Stand 2026-10-21:** Zieldatei v4 wird umgesetzt — Linie S (Benchmark) und der Umbau auf die Ziel-Architektur laufen parallel. Plan, Entscheidungen und Fortschritt stehen in den Abschnitten „2026-10-21 …“ am Ende dieser Datei. Erledigt: Z1 (lokaler Orchestrator qwen2.5:7b, Backup llama3.1:8b), Linie S Schritte 1–4 und 6, Z2 (kokoro gemessen, bleibt aus), Z3a (Spezialisten vorbereitet, aus). Offen bis zum Stopppunkt: der Basislauf (Schritt 5) — unterbrochen wegen knappem Arbeitsspeicher, siehe „2026-10-21 (spät)“.
 >
 > **Stand 2026-09-27 (Nachmittag):** Plan „was Claude noch umsetzen kann“ (A1–A4, B-a–B-e, C1, C2, D1–D3) umgesetzt, dazu die Ursachen der gescheiterten Code-Generierung behoben (die Selbstentwicklung läuft jetzt bis zur Telegram-Genehmigung). Danach die Verbesserungen 4.3 (Stichwörter: UND-Gruppen + Jev prüft gelernte Intents immer), 4.4 (Gemini pausiert nach dem Tageslimit) und 4.6 (Codebase-Index nur noch für geänderte Dateien: 44 s → 0,1 s) umgesetzt und committet; danach 4.2a (Rauchtest für neue Befehle der Selbstentwicklung, echter Pipeline-Lauf bis zur Genehmigung) samt zwei dabei gefundenen Fehlern (Worktree ohne neue Dateien, Tests, die gelernte Intents nicht vertrugen). Backend 1660 Tests (volle Suite), Electron 290. **Was noch offen ist, steht gesammelt im Abschnitt „Offen: Tests, Pläne und Verbesserungen“ direkt hierunter, der Plan für den Rest in dessen Unterabschnitt 6.**
 
@@ -2347,3 +2347,69 @@ Vorgezogen vor den Basislauf (Schritt 5): unabhängig von ihm, und der Richter `
 - **Tests:** `test_self_dev_effect.py` (9, Telegram-Attrappe): Rückfrage nach 24 h mit Knöpfen, idempotent, nicht zu früh, nie für Kanarienvögel, einstellbare Wartezeit, still ohne Telegram, erste Antwort zählt, kein Weg in den Genehmigungsflow, Antwort ohne Frage ändert nichts, Kennzahl, Sweep ruft die Rückfrage auf. Bestehende Orchestrator-Tests unverändert grün (31).
 
 Nächster Schritt: Z2 (kokoro) messen, sobald die Modelldateien geladen sind; danach Schritt 5 — Basislauf mit Kandidat A.
+
+## 2026-10-21 — Linie Z, Schritte 2 + 3a: kokoro-Stimme (gemessen, nicht Standard) und Spezialisten-Routing (vorbereitet, aus)
+
+### Z2 — kokoro-onnx
+- **Installiert:** `kokoro-onnx` 0.6.1 (+ espeakng-loader, phonemizer, dlinfo; nichts hochgestuft, `pip check` sauber); in `requirements-optional.txt`.
+- **Modelldateien** in `.tts_models/` (in Git ignoriert, nie im Codebase-RAG):
+  - `kokoro/kokoro-v1.0.onnx` + `voices-v1.0.bin` (GitHub-Release von kokoro-onnx, 354 MB)
+  - deutsche Stimme `Thorsten-Voice/Kokoro` (Apache 2.0, Daten CC0): Stil-Datei `thorsten.pt` → `thorsten.npy`, gelesen mit `torch.load(weights_only=True)`, damit kein Pickle-Code läuft; dazu die feinabgestimmten Gewichte `model.pth`.
+- **`TTSService`, `tts.engine = "kokoro"`:**
+  - Kette kokoro → pyttsx3 → stumm.
+  - Satzweise: Während ein Satz spielt, wird der nächste schon erzeugt; eine Unterbrechung stoppt sofort und erzeugt nichts mehr.
+  - Stimme = Name aus der Stimmendatei oder eigene `.npy`-Stil-Datei. Alles in `tts.kokoro.*` (`settings.example.json`).
+  - Fehlendes Paket oder fehlende Dateien → pyttsx3, ohne zweiten Ladeversuch.
+  - `pronunciation_map.json`, `tts_done` und Unterbrechung bleiben wie bisher.
+- **Gemessen** (unter Last, Basislauf und Validierung liefen parallel):
+
+| Stimme | Laden | 1. Satz | Echtzeitfaktor | Wortfehlerrate (Whisper schreibt zurück) |
+|---|---|---|---|---|
+| pyttsx3 „Hedda“ (heute Standard) | — | 0,14 s für 3 Sätze | — | **0,03** |
+| kokoro + Thorsten-Stil (Basismodell) | 1,0 s | 0,84 s | 0,26 | 0,18 |
+| kokoro bf_emma (englische Stimme, deutsche Laute) | | 2,1 s | 0,29 | 0,24 |
+| kokoro af_heart | | 0,94 s | 0,28 | 0,31 |
+| zum Vergleich: XTTS (A3, 26.09.) | ~35 s | 65–75 s | — | — |
+
+- **Entscheidung nach der Plan-Regel:** kokoro ist viel schneller als XTTS, aber noch **keine brauchbare deutsche Stimme** („Trinity“ → „in Trinity der“, „Schön“ → „Schoen“). **pyttsx3 bleibt Standard**, kokoro ist einschaltbar.
+- **Hörproben:** `outputs/kokoro_probe/*.wav`, mit `messung.json` und `verstaendlichkeit*.json` — bitte anhören.
+- **Nächster Hebel:** die feinabgestimmten Thorsten-Gewichte (`model.pth`) statt nur ihres Stils. Sie müssen erst als ONNX exportiert werden; dafür braucht es das offizielle PyTorch-Paket `kokoro` (hexgrad), am besten in einem eigenen Wegwerf-venv. → deine Freigabe (siehe „Offen“).
+
+### Z3a — Spezialisten-Routing (`backend/services/specialists.py`), vorbereitet, ALLES AUS
+- **Sieben Rollen der Ziel-Architektur:** code → OpenRouter, large_context → Gemini, research → OpenRouter (DeepSeek-R1), fast → Groq, extract / evaluate / decide → OpenRouter.
+- **Wer entscheidet:** Der lokale Orchestrator wählt die Rolle per Jev (`DecisionEngine.choose`, „local“ = Trinity antwortet selbst).
+- **Modellnamen nie fest:** `model` aus settings.json, sonst Stichwörter gegen die aktuelle Modellliste des Anbieters; bei OpenRouter nur `:free`.
+- **Es geht nichts hinaus, solange nicht alles gilt** (`target()` nennt den Grund):
+  1. eingeschaltet (`specialists.enabled` und die Rolle)
+  2. die Datenschleuse ist aktiv (`data_gate_active()` liefert bis Linie S Phase 2 False)
+  3. Gesprächs-Rollen (fast, evaluate) brauchen zusätzlich `specialists.allow_conversation` — der Widerspruch zu S1.6 „Gespräch: nichts“ ist deine Entscheidung
+  4. Anbieter nutzbar, Modell gelistet
+- Noch nicht im ModelRouter verdrahtet. Block `specialists` in `settings.example.json`, alles `false`.
+- **Tests:** `test_specialists.py` (7), `test_tts_kokoro.py` (8).
+
+Nächster Schritt: Linie S Schritt 5 — Basislauf mit Kandidat A (S1 läuft, S2 sobald `llama3.1:8b` geladen ist).
+
+## 2026-10-21 (spät) — Basislauf unterbrochen: Arbeitsspeicher knapp
+
+Claude Code hat alle Hintergrund-Läufe beendet, weil der Arbeitsspeicher kritisch knapp war. Es waren nur ~2 GB frei; Brave, Discord und der Epic Launcher belegen zusammen ~1,5 GB, dazu liefen zwei Testsuiten parallel. Die Läufe werden **nicht** eigenmächtig neu gestartet. Die verwaisten Python-Prozesse habe ich beendet, `qwen2.5:7b` entladen (danach 4,6 GB frei) und die Sandkästen im Temp-Ordner gelöscht — sie enthielten Kopien von `settings.json` mit API-Keys.
+
+**Stand der abgebrochenen Läufe:**
+
+| Lauf | Stand | Fortsetzen |
+|---|---|---|
+| S1-Basislauf Kandidat A | 4 von 48 Läufen in `results/2026-10-21_A/s1.json`: `s2_spent_pct_cap` bestanden im 1. Versuch (199 s mit Suite); `s1_format_duration` und `s1_format_tokens` gescheitert am Codegen-Format (der 7B schreibt `METHODE:` für Modulfunktionen), `s1_remaining_usd` an der Verhaltensprüfung | `venv\Scripts\python.exe -m tools.beta_scenarios.linie_s.runner --candidate A --suite s1 --runs 3 --out tools/beta_scenarios/linie_s/results/2026-10-21_A` — überspringt die fertigen Läufe |
+| S2-Basislauf | noch nicht gestartet (braucht den Richter) | dieselbe Zeile mit `--suite s2` (oder `--suite s1,s2 --free-models`) |
+| `llama3.1:8b` (Richter) | ~3,2 von 4,9 GB | `ollama pull llama3.1:8b` setzt fort |
+| Suite-Validierung der 24 Aufgaben | 8 von 24 geprüft, ohne Fund (die Validierung ohne Suite: 24/24) | `venv\Scripts\python.exe -m tools.beta_scenarios.linie_s.validate_tasks --suite` |
+| Thorsten-Gewichte `model.pth` | abgeschnitten, gelöscht | nur nötig für den ONNX-Export (Freigabe offen) |
+
+**Empfehlung:** Basislauf und Validierung nacheinander statt gleichzeitig, und vorher speicherhungrige Programme schließen. Der Basislauf braucht ~1–2 h, die Validierung mit Suite ~1,5 h.
+
+**Ebenfalls in diesem Commit** (Verbesserungen aus dem Rauchtest des Runners):
+- `s1.py` speichert je Versuch den erzeugten Patch bzw. die Rohantwort des Modells. Daran sieht man z.B., dass der 7B bei der xAI-Aufgabe `"xai": ["xAI"]` schreibt — vermutlich verleitet vom Listen-Beispiel im Codegen-Prompt (Punkt für Phase 3).
+- `runner.py` fasst Teilläufe (S1 heute, S2 später) im selben Ordner zu einem Bericht zusammen.
+- `s2.py` wartet vor der ersten Frage auf den Codebase-Index.
+
+Volle Prüfung vor diesem Commit: Backend **1790 passed, 1 skipped**, Electron 290, `scan_files.py` 0 Funde, echte Daten unverändert seit Z1.
+
+Nächster Schritt (nach deinem Okay): `llama3.1:8b` fertig laden → S1-Basislauf fortsetzen → S2-Basislauf → Bericht → STOPPPUNKT.

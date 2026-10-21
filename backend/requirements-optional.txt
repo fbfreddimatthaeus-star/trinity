@@ -9,6 +9,7 @@
 #   - Bild-Generierung                              -> sagt, dass Pakete fehlen
 #   - "Trinity kennt ihren eigenen Code" (RAG)       -> antwortet ohne Code-Wissen
 #   - Video-Analyse (Einzelbilder)                   -> sagt, dass es nicht geht
+#   - kokoro-Stimme (tts.engine = "kokoro")          -> Windows-Stimme (pyttsx3)
 
 # --- XTTS v2 (tts_service.py) -------------------------------------------------
 # HINWEIS: "TTS" (Original-Paket, pypi) hat kein Windows-Wheel und braucht
@@ -48,6 +49,12 @@ safetensors>=0.4.0
 chromadb>=1.0
 sentence-transformers>=3.0,<4.0
 watchdog>=6.0
+
+# --- kokoro-onnx (tts_service.py, Linie Z2, Ziel-Architektur) ----------------
+# 82M-Stimme als ONNX auf dem Prozessor (~1 s bis zum ersten Satz). Modelldateien gehören nach
+# .tts_models/kokoro/ (kokoro-v1.0.onnx + voices-v1.0.bin, GitHub-Release model-files-v1.0 von
+# thewh1teagle/kokoro-onnx), eine deutsche Stil-Datei z.B. nach .tts_models/kokoro-thorsten/thorsten.npy.
+kokoro-onnx>=0.6.1
 
 # --- Video-Analyse (vision_service.py analyze_video_frames()) -----------------
 # ffmpeg (Audiotrack-Extraktion, transcribe_audio()) ist NICHT über pip

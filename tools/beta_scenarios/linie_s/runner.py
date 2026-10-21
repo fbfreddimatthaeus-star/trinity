@@ -274,10 +274,12 @@ def main() -> int:
     wanted_tasks = {t.strip() for t in args.tasks.split(",") if t.strip()}
     task_list = [t for t in task_list if not wanted_tasks or t["id"] in wanted_tasks]
     adapter = make_adapter(candidate, settings)
-    meta = {"candidate": args.candidate, "label": candidate["label"], "model": adapter.meta(), "commit": _git_head(),
+    previous = json.loads((out_dir / "meta.json").read_text(encoding="utf-8")) if (out_dir / "meta.json").is_file() else {}
+    meta = {**previous, "candidate": args.candidate, "label": candidate["label"], "model": adapter.meta(), "commit": _git_head(),
             "fixed_commit": commit, "date": datetime.now(timezone.utc).isoformat(timespec="seconds"),
-            "private_available": private.available(folder), "runs": args.runs, "suite": sorted(suites),
-            "with_tests": not args.no_tests, "judge": config["judge"]}
+            "private_available": private.available(folder), "runs": args.runs,
+            "with_tests": not args.no_tests, "judge": config["judge"],
+            "suite": sorted(set(previous.get("suite", [])) | suites)}
     _save(out_dir / "meta.json", meta)
 
     s1_records: list[dict] = []
@@ -303,6 +305,13 @@ def main() -> int:
             except Exception as exc:  # noqa: BLE001 — die Liste ist ein Zusatz
                 free = {"error": str(exc)[:200]}
     finally:
+        # Teilläufe (S1 heute, S2 später) landen im selben Ordner — der Bericht nimmt alles auf, was dort steht.
+        s1_records = s1_records or _load_list(out_dir / "s1.json")
+        if s2_summary is None:
+            scored = [r for r in _load_list(out_dir / "s2.json") if "score" in r]
+            if scored:
+                s2_records, s2_summary = scored, s2.summarize(scored)
+                s2_summary.update(kriterien=s2.criteria()[1], richter=config["judge"])
         _save(out_dir / "meta.json", meta)
         write_report(out_dir, meta, s1_records, s2_summary, s2_records, free)
         changed = snapshot.diff(before, snapshot.take(snapshot.watched_dirs()))
