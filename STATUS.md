@@ -2236,3 +2236,46 @@ Nächster Schritt: Linie S Schritt 1 — S1-Aufgaben, Prüfskripte, Privatordner
 - `test_linie_s.py` (27): Schutz (5 Pfadformen), RAG, Privatordner, Schema, CRLF-treues Setup, Fixture-Bau, Bewertung mit Codegen-Ersatz (bestanden, Reparatur ohne Leck, kein Retry nach Zeitlimit, Wirkungsprüfung, „unbestätigt“ ohne Privatordner, Token-Zählung).
 
 Nächster Schritt: Linie S Schritt 2 — S2-Fragen und Wahrheitsliste.
+
+## 2026-10-21 — Linie S, Schritt 2: S2-Fragen, Wahrheitsliste, Gesprächs-Messung
+
+### Was gebaut wurde
+- **`s2_questions.json` — 40 Fragen in 7 Gruppen:** Smalltalk 6, Wissen 6, Selbstfragen 7, Gedächtnis 6, Mehrschritt 5, Befehl-oder-Gespräch 6, unbeantwortbar 4.
+  - **Quelle:** 132 echte Anfragen aus `logs/interactions.json` (nur gelesen). Übernommen sind nur allgemeine Fragen, jede mit `real`, `real_angepasst` (Tippfehler/Persönliches raus) oder `synthetisch` markiert.
+  - **Weggelassen:** alles Persönliche (Orte, Schulen, Firmen, Gesundheit), weil die Datei ins Repo geht. Ein Test prüft, dass keine Namen, Pfade oder Schlüssel drinstehen.
+  - **Erwartungen je Frage:** Intent, ein erwartetes Stichwort, „ehrlich bei Unwissen“, Selbstfrage.
+- **Fixture-Vault** `s2_vault/` mit 7 synthetischen Fakten (mehr als 5, damit die Relevanz-Auswahl greift). Die echte `identity.md` kopiert der Lauf in den Sandkasten — ins Repo kommt sie nie.
+- **`truth.py` — Wahrheitsliste aus dem Repo** (0,25 s):
+  - Quellen: `settings.example.json` (Schlüssel und Werte), `git ls-files`, Modellnamen, per AST die Modul-Konstanten und alle `cfg_get(..., "schlüssel", standard)`-Standardwerte.
+  - **Gezählt** werden in Selbstfrage-Antworten unbekannte Dateien, Einstellungs-Schlüssel und Modellnamen (mit Version) sowie Zahlen mit Einheit, die zu keinem Wert dieser Einheit passen.
+  - **Mit Blick auf den Zusammenhang:** Steht „Stille“ neben der Zahl, muss sie zu einem `silence`-Wert passen. Ohne das rutschte der echte P1.3-Fall („0,5 s Stille“ statt 1,5 s) durch, weil irgendeine andere Sekunden-Konstante 0,5 ist. Jetzt wird er gezählt (Test).
+  - Absichtlich eng: lieber eine Erfindung übersehen als eine richtige Angabe als erfunden zählen.
+- **`s2.py` + `s2_backend.py` — echtes Backend im Sandkasten:**
+  - eigener Port 8775; Windows-Aktionen werden nur aufgezeichnet (`windows_actions.jsonl`), nie ausgeführt.
+  - Fragen gehen wie aus dem Chatfeld über den WebSocket.
+  - Vor jeder Frage werden Sitzung und Fakten im Sandkasten-Vault zurückgesetzt; Mehrschritt-Gespräche behalten ihren eigenen Verlauf.
+  - Vor der ersten Frage wartet der Lauf, bis der Codebase-Index steht — sonst bekämen Selbstfragen keinen Code-Kontext.
+- **Messung je Antwort:**
+  - Zeit bis zum ersten Token (erstes `stream_chunk`) und Gesamtzeit
+  - gewählter Intent (aus dem Interaktions-Log des Sandkastens)
+  - Stichwort, Ehrlichkeit
+  - feste Stilprüfungen: Sie-Form, Floskeln, Länge bei einfachen Fragen
+- **Hilfsrichter:** `llama3.1:8b`, nie das Kandidatenmodell. Er vergibt Nützlichkeit 1–5 und Stil 1–5, per JSON-Schema mit Temperatur 0. Kriterien kommen aus `GESPRAECHSKRITERIEN.md`, sobald du sie lieferst, bis dahin aus der Entwurfsliste der Zieldatei. 20 feste Stichproben landen als `stichproben.md` zur Gegenprüfung durch dich.
+
+### Erster Blick mit dem 7B (Z1-Live-Check, echtes Trinity im Sandkasten, vier Fragen)
+- „Wie viele Beine hat eine Spinne?“ → „meistens 8 Beine“ (Kaltstart 8,8 s bis zum ersten Token).
+- **Der 7B siezt** („beantworte gerade Ihre Fragen …“), obwohl `identity.md` Du-Form vorgibt; der 14B hielt sich daran. Auf die Selbstfrage nannte er sein Modell nicht.
+- „öffne rechner“ → Windows-Befehl erkannt und aufgezeichnet (`open_app Calculator`).
+- **„Erzähl mir, warum Menschen im Winter ihre Fenster schließen.“ wird zum Windows-Befehl** („Diesen Windows-Befehl kann ich noch nicht ausführen.“). Das Stichwort „schließe“ greift, und die Jev-Prüfung läuft bei eingebauten Intents erst ab 10 Wörtern (der Satz hat 9). Die Schwäche ist alt, nicht vom 7B; S2 misst sie jetzt (befehl_4).
+- Mit geladenem Modell waren nur 2,3 GB RAM frei — gleichzeitig liefen Suite-Validierung und Download.
+
+### Tests
+- `test_linie_s_s2.py` (17), darunter:
+  - Wahrheitsliste gegen richtige Antworten, den echten P1.3-Fall und erfundene Datei/Einstellung/Modell
+  - Fragen-Datei ohne Persönliches
+  - Stil- und Erwartungsprüfungen; Richter mit Schema, Temperatur 0 und Fehlerfällen
+  - Zählung „pro 20 Antworten“, 20 Stichproben, Zurücksetzen des Vaults
+  - `ask()` gegen einen echten Mini-WebSocket-Server (Zeit bis zum ersten Token)
+  - Sandkasten-Vorbereitung
+
+Nächster Schritt: Linie S Schritt 3 — Runner, Adapter, Limiter.
