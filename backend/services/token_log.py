@@ -36,7 +36,7 @@ PRICE_PER_M_OUTPUT = 15.0
 
 _PROVIDER_LABELS = {
     "claude": "Claude", "openai": "OpenAI", "groq": "Groq", "mistral": "Mistral", "perplexity": "Perplexity",
-    "cohere": "Cohere", "together_ai": "Together AI", "gemini": "Gemini",
+    "cohere": "Cohere", "together_ai": "Together AI", "gemini": "Gemini", "openrouter": "OpenRouter",
 }
 
 

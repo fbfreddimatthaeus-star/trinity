@@ -65,7 +65,8 @@ def logged_calls():
 
 
 def test_all_providers_from_the_assignment_plus_gemini_are_known():
-    assert set(PROVIDERS) == {"openai", "groq", "mistral", "perplexity", "anthropic", "cohere", "together_ai", "gemini"}
+    assert set(PROVIDERS) == {"openai", "groq", "mistral", "perplexity", "anthropic", "cohere", "together_ai", "gemini",
+                              "openrouter"}
     assert PROVIDERS["perplexity"]["base_url"] == "https://api.perplexity.ai/v1"   # Agent-API seit 2026-09-27
     assert PROVIDERS["groq"]["default_model"] == "llama-3.3-70b-versatile"
 

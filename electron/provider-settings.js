@@ -12,7 +12,8 @@
 // Schreibzugriff auf settings.json. Ein leeres api_key-Feld heißt "Key
 // unverändert lassen"; entfernt wird ein Key nur mit remove_key: true.
 
-const PROVIDERS = ["openai", "groq", "mistral", "perplexity", "anthropic", "cohere", "together_ai", "gemini"];
+// Linie S (2026-10-21): openrouter = Bündler für die Free-Spezialisten (nur Modelle mit ":free").
+const PROVIDERS = ["openai", "groq", "mistral", "perplexity", "anthropic", "cohere", "together_ai", "gemini", "openrouter"];
 const ROUTING_MODES = ["local_first", "cloud_first", "hybrid"];
 const MAX_KEY_LENGTH = 400;
 const MAX_MODEL_LENGTH = 200;

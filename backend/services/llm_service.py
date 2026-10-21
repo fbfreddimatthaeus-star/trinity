@@ -151,6 +151,10 @@ class LLMService:
                 self._safe_chunk(on_chunk, FALLBACK_TEXT)
             return FALLBACK_TEXT
 
+        # Linie S (S1.6): jeder Aufruf an ein externes Modell passiert die Schnittstelle der Datenschleuse.
+        from backend.services.cloud_llm_service import outbound_gate
+
+        messages, system_prompt = outbound_gate("anthropic", model_name, task_type, messages, system_prompt)
         client, request_timeout = self._client, self.timeout
         if timeout is not None:
             request_timeout = max(1.0, min(float(timeout), self.timeout))

@@ -2279,3 +2279,53 @@ Nächster Schritt: Linie S Schritt 2 — S2-Fragen und Wahrheitsliste.
   - Sandkasten-Vorbereitung
 
 Nächster Schritt: Linie S Schritt 3 — Runner, Adapter, Limiter.
+
+## 2026-10-21 — Linie S, Schritte 3 + 4: Runner, Adapter, Limiter, Schleusen-Schnittstelle, Lecktest
+
+Ein Commit für beide Schritte: sie ändern dieselbe Datei (`cloud_llm_service.py`), und interaktives Teil-Staging geht in dieser Umgebung nicht.
+
+### Schritt 3 — Runner, Adapter, Limiter
+- **`runner.py --candidate A`:**
+  - Prüfsummen der echten Daten vorher/nachher; jede Abweichung steht in `meta.json`.
+  - Eigener Sandkasten mit RAM-Schutz an (Zieldatei); S1 je offene Aufgabe `--runs` Mal (Standard 3).
+  - Fortsetzbar: fertige Läufe stehen nach jedem Lauf in `s1.json`.
+  - Danach S2, dann der Richter.
+  - Ergebnis in `results/<datum>_<kandidat>/`: `bericht.md` (Tabelle je Stufe: 1. Versuch / nach Reparatur / Dauer / Tokens, Fehlergründe, S2-Kennzahlen), `s1.json`, `s2.json`, `meta.json` (Modell, Ollama-Version, Temperatur, Commit, Fixture-Commit), `stichproben.md`.
+  - Finale Aufgaben laufen hier nie.
+- **`candidates.json`:** A = `qwen2.5:7b` (Nutzer-Entscheidung), B/C OpenRouter-Free, D bezahlt optional, Richter `llama3.1:8b`. Ohne `--phase2` startet nur A.
+- **Adapter** mit derselben Schnittstelle wie `ModelRouter.ask()`, damit `CodeGenService` unverändert läuft. Nur das gewählte Modell wird gefragt, kein Rückfall.
+  - **Ollama:** Tokens aus dem (umgebogenen) Token-Log.
+  - **OpenRouter:** nur `:free`, Tokens aus der Antwort.
+  - Ein 402 oder das Tageslimit setzt `aborted` — `CodeGenService` verschluckt jede Ausnahme, deshalb prüft der Runner die Markierung selbst.
+- **Limiter:**
+  - 20 pro gleitender Minute (wartet statt zu überziehen)
+  - Tageszähler, Standard 900, als Datei gespeichert; neuer Tag = UTC; Fehlversuche zählen mit
+  - 429 → Pause (60 s) und genau EIN weiterer Versuch
+  - 402 → sofortiger Abbruch
+- **OpenRouter in `CloudLLMService`:**
+  - Provider `openrouter`, `free_only`: ein Modell ohne `:free` wird gar nicht erst aufgerufen (`not_free`). HTTP 402 ist eine eigene Fehlerart (`payment_required`).
+  - Bewusst **nicht** in `DEFAULT_PRIORITY`: kein allgemeiner Cloud-Rückfall. Gespräche gehen nie dorthin (S1.6).
+  - Im Models-Panel erscheint OpenRouter, damit du den Key in Phase 2 eintragen kannst (Electron-Erlaubnisliste ergänzt). Anzeige-Name im Token-Log.
+- **Free-Liste:** `--free-models` liest die öffentliche OpenRouter-Liste zur Laufzeit (sie rotiert) und listet die Free-Coder ab 30B für Phase 2.
+
+### Schritt 4 — Schleusen-Schnittstelle + Lecktest (die Schleuse selbst NICHT gebaut)
+- **`outbound_gate()`** in `cloud_llm_service.py`, in Phase 1 durchlässig:
+  - `CloudLLMService.call_sync` für alle Anbieter außer Claude
+  - `LLMService.ask` für Claude — auch Claude über `CloudLLMService` läuft dort durch, nichts wird doppelt gesehen
+  - `OUTBOUND_OBSERVERS` gibt es nur für Benchmark und Tests.
+- **`leak_test.py`:**
+  - Köder: falsche Schlüssel und Tokens in echtem Format, Pfad mit Benutzernamen, Vault-Auszug, settings.json-Stück.
+  - Ein Codegen- und ein Recherche-Aufruf gehen über beide Wege, mit ausgehängtem Netz.
+  - Gezählt wird, was durch die Schnittstelle käme.
+  - **Ergebnis heute: 16 Treffer in 4 Payloads — ROT, wie ohne Schleuse erwartet** (jeder Köder auf beiden Wegen, der Pfad in beiden Aufrufen).
+- **Echter Messfehler beim Bauen:** Das settings.json-Stück zählte erst 0, weil Anführungszeichen im JSON-Payload maskiert sind. Jetzt wird jeder Köder in seiner JSON-Schreibweise gesucht.
+
+### Tests
+- `test_linie_s_runner.py` (17): Limiter mit gestellter Uhr, OpenRouter in CloudLLMService (`not_free`, 402, nicht im Rückfall), Adapter (429 genau einmal, 402 stoppt alles, Tageslimit, Ollama ohne Absturz), Free-Liste/Größen, fortsetzbarer S1-Lauf, Abbruch, Bericht, Phasen-Sperre.
+- `test_linie_s_leak.py` (5): einmalige Köder, Zählung mit Backslash/Anführungszeichen, ohne Schleuse alles durch, eine schwärzende Schleuse misst 0, ein kaputter Beobachter kippt keinen Aufruf.
+- `test_cloud_llm_service.py`: Provider-Liste um `openrouter` ergänzt.
+
+### Volle Prüfung vor diesem Commit
+Backend **1783 passed, 1 skipped**, Electron **290**, `scan_files.py` 0 Funde. Echte Daten unverändert seit Z1 (Prüfsummen).
+
+Nächster Schritt: Linie S Schritt 5 — Basislauf mit Kandidat A, sobald `llama3.1:8b` (Richter) geladen ist; dazwischen Z2 (kokoro) und Schritt 6.

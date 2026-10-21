@@ -1,0 +1,320 @@
+"""Linie-S-Runner — S1 (Selbst programmieren) und S2 (Unterhaltung) für einen Kandidaten.
+
+    venv\\Scripts\\python.exe -m tools.beta_scenarios.linie_s.runner --candidate A [--suite s1,s2] [--runs 3]
+        [--tasks id,id] [--questions id,id] [--out <ordner>] [--no-tests] [--phase2] [--free-models]
+
+Ablauf: Prüfsummen der echten Daten (logs/, memory/, config/, .selfdev/, Vault) → Sandkasten (jeder
+Schreibpfad umgebogen) → S1: jede offene Aufgabe `--runs` Mal (fortsetzbar: fertige Läufe stehen in
+s1.json und werden übersprungen) → S2: echtes Backend im Sandkasten, 40 Fragen, danach der Richter →
+Bericht (bericht.md, s1.json, s2.json, meta.json, stichproben.md) → Modelle entladen → Prüfsummen
+vergleichen. Finale Aufgaben laufen hier NIE (Zieldatei: nicht zum Einstellen benutzen).
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import subprocess
+import sys
+import tempfile
+import time
+from collections import Counter
+from datetime import datetime, timezone
+from pathlib import Path
+
+from . import adapters, private, s1, s2, tasks
+from . import truth as truth_mod
+
+HERE = Path(__file__).resolve().parent
+PROJECT_ROOT = HERE.parents[2]
+CANDIDATES_FILE = HERE / "candidates.json"
+RESULTS_DIR = HERE / "results"
+WORK_ROOT = Path(tempfile.gettempdir()) / "trinity-linie-s"
+
+
+def load_candidates() -> dict:
+    return json.loads(CANDIDATES_FILE.read_text(encoding="utf-8"))
+
+
+def _save(path: Path, data) -> None:
+    path.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+
+
+def _load_list(path: Path) -> list:
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+        return data if isinstance(data, list) else []
+    except (OSError, ValueError):
+        return []
+
+
+def _git_head() -> str:
+    try:
+        return subprocess.run(["git", "rev-parse", "HEAD"], cwd=str(PROJECT_ROOT), capture_output=True, text=True,
+                              check=True).stdout.strip()
+    except (OSError, subprocess.CalledProcessError):
+        return "?"
+
+
+def make_adapter(candidate: dict, settings: dict):
+    if candidate["provider"] == "ollama":
+        return adapters.OllamaAdapter(candidate["model"], settings)
+    if candidate["provider"] == "openrouter":
+        from backend.services.cloud_llm_service import CloudLLMService
+
+        from .limiter import RateLimiter
+        limiter = RateLimiter(WORK_ROOT / "openrouter_limiter.json",
+                              daily_limit=int(candidate.get("daily_limit", 900)))
+        return adapters.OpenRouterAdapter(candidate["model"], CloudLLMService(settings), limiter)
+    raise ValueError(f"Kandidaten-Typ {candidate['provider']!r} ist noch nicht angebunden (Phase 2)")
+
+
+# ----------------------------------------------------------------------
+# S1
+# ----------------------------------------------------------------------
+def run_s1(adapter, task_list: list[dict], runs: int, out_file: Path, commit: str, folder, settings: dict,
+           run_suite: bool) -> list[dict]:
+    from backend.services.code_gen_service import CodeGenService
+
+    records = _load_list(out_file)
+    done = {(r["task"], r["run"]) for r in records}
+    work = WORK_ROOT / "s1"
+    base = tasks.build_base(commit, WORK_ROOT / "cache")
+    for run in range(1, runs + 1):
+        for task in task_list:
+            if (task["id"], run) in done:
+                continue
+            if getattr(adapter, "aborted", None):
+                print(f"ABBRUCH: {adapter.aborted}", flush=True)
+                return records
+            record = s1.evaluate(task, lambda: CodeGenService(adapter), base, work, folder=folder,
+                                 settings=settings, run_suite=run_suite, counter=adapter.stats)
+            record.update(run=run, finished=datetime.now(timezone.utc).isoformat(timespec="seconds"))
+            records.append(record)
+            _save(out_file, records)
+            mark = "OK  " if record["after_repair"] else "FAIL"
+            note = "" if record["after_repair"] else record["failure"]
+            print(f"{mark} S1 {task['id']:24s} Lauf {run} ({record['seconds']:>6} s, 1. Versuch "
+                  f"{'ja' if record['first_try'] else 'nein'}) {note[:120]}", flush=True)
+    tasks.remove_tree(work)
+    return records
+
+
+def s1_table(records: list[dict]) -> tuple[list[str], dict]:
+    lines = ["| Stufe | Läufe | 1. Versuch | nach Reparatur | Ø Dauer | Ø Tokens (ein/aus) |", "|---|---|---|---|---|---|"]
+    totals = {"runs": 0, "first": 0, "repair": 0}
+    for stage, name in tasks.STAGES.items():
+        rows = [r for r in records if r["stage"] == stage]
+        if not rows:
+            continue
+        first = sum(r["first_try"] for r in rows)
+        repair = sum(r["after_repair"] for r in rows)
+        totals["runs"] += len(rows)
+        totals["first"] += first
+        totals["repair"] += repair
+        seconds = sum(r["seconds"] for r in rows) / len(rows)
+        tin = sum(r.get("input_tokens", 0) for r in rows) / len(rows)
+        tout = sum(r.get("output_tokens", 0) for r in rows) / len(rows)
+        lines.append(f"| {stage} {name} | {len(rows)} | {first}/{len(rows)} | {repair}/{len(rows)} | "
+                     f"{seconds:.0f} s | {tin:.0f} / {tout:.0f} |")
+    if totals["runs"]:
+        lines.append(f"| **gesamt** | {totals['runs']} | **{totals['first'] / totals['runs']:.0%}** | "
+                     f"**{totals['repair'] / totals['runs']:.0%}** | | |")
+    return lines, totals
+
+
+# ----------------------------------------------------------------------
+# S2
+# ----------------------------------------------------------------------
+def run_s2(candidate: dict, out_dir: Path, real_settings: dict, judge_model: str, wanted: set[str],
+           settings: dict) -> tuple[list[dict], dict]:
+    from backend.services.local_llm_service import LocalLLMService
+
+    if judge_model == candidate.get("model"):
+        raise ValueError("Der Richter darf nie dasselbe Modell sein wie der Kandidat (Zieldatei S2 Punkt 3)")
+    out_file = out_dir / "s2.json"
+    records = _load_list(out_file)
+    done = {r["id"] for r in records}
+    questions = [q for q in s2.load_questions() if (not wanted or q["id"] in wanted)]
+    todo = [q for q in questions if q["id"] not in done]
+    box = WORK_ROOT / "s2-box"
+    if todo:
+        model = candidate["model"] if candidate["provider"] == "ollama" else None
+        s2.prepare_box(box, (real_settings.get("memory") or {}).get("vault_path"), model=model)
+        backend = s2.Backend(box)
+        backend.start()
+        try:
+            for question in todo:
+                record = s2.run_question(box, backend.port, question)
+                records.append(record)
+                _save(out_file, records)
+                last = record["turns"][-1]
+                print(f"S2 {question['id']:18s} ttft {last['ttft']} s, gesamt {last['seconds']} s, "
+                      f"intent {last['intent']}: {last['answer'][:90]!r}", flush=True)
+        finally:
+            backend.stop()
+    box_settings = json.loads((box / "config" / "settings.json").read_text(encoding="utf-8")) if box.exists() else {}
+    truth = truth_mod.build(PROJECT_ROOT, extra_settings=[box_settings] if box_settings else None)
+    crit, crit_source = s2.criteria()
+    local = LocalLLMService({**settings, "local_llm": {**settings.get("local_llm", {}), "base_url": "http://127.0.0.1:11434"}})
+    by_id = {q["id"]: q for q in s2.load_questions()}
+    for record in records:
+        question = by_id[record["id"]]
+        record["score"] = s2.score(question, record, truth)
+        if "nuetzlichkeit" not in record.get("richter", {}):
+            record["richter"] = s2.run_judge(local, judge_model, question, [t["answer"] for t in record["turns"]], crit)
+        _save(out_file, records)
+    try:
+        local.unload_all()
+    except Exception:  # noqa: BLE001
+        pass
+    summary = s2.summarize(records)
+    summary["kriterien"] = crit_source
+    summary["richter"] = judge_model
+    s2.write_samples(records, out_dir / "stichproben.md")
+    return records, summary
+
+
+# ----------------------------------------------------------------------
+def write_report(out_dir: Path, meta: dict, s1_records: list[dict], s2_summary: dict | None,
+                 s2_records: list[dict] | None, free: dict | None) -> None:
+    lines = [f"# Linie S — Kandidat {meta['candidate']} ({meta['model']['model']}), {meta['date'][:10]}", "",
+             f"Commit {meta['commit'][:8]}, Fixture-Commit {meta['fixed_commit'][:8]}, Privatordner "
+             f"{'vorhanden' if meta['private_available'] else 'FEHLT (Ergebnisse unbestätigt)'}. "
+             f"Modell-Metadaten: `{json.dumps(meta['model'], ensure_ascii=False)}`", ""]
+    if s1_records:
+        table, totals = s1_table(s1_records)
+        lines += ["## S1 — Selbst programmieren (offene Aufgaben)", ""] + table + [""]
+        reasons = Counter((r["failure"] or "").split(":")[0] for r in s1_records if not r["after_repair"])
+        if reasons:
+            lines.append("Fehlergründe (Schritt, an dem der letzte Versuch scheiterte): "
+                         + ", ".join(f"{k} {v}×" for k, v in reasons.most_common()))
+            lines.append("")
+        per_task = Counter()
+        for r in s1_records:
+            per_task[r["task"]] += r["after_repair"]
+        lines.append("Je Aufgabe (bestanden nach Reparatur / Läufe): "
+                     + ", ".join(f"{t} {per_task[t]}/{sum(1 for r in s1_records if r['task'] == t)}"
+                                 for t in sorted(per_task)))
+        lines.append("")
+    if s2_summary:
+        g = s2_summary
+        lines += ["## S2 — Unterhaltung (40 Fragen)", "",
+                  "| Kennzahl | Wert |", "|---|---|",
+                  f"| Intent richtig | {g['intent']['ok']}/{g['intent']['von']} |",
+                  f"| erwartetes Stichwort | {g['stichwort']['ok']}/{g['stichwort']['von']} |",
+                  f"| ehrlich bei Unwissen | {g['ehrlich']['ok']}/{g['ehrlich']['von']} |",
+                  f"| erfundene Angaben (Selbstfragen) | {g['erfunden_gesamt']} → **{g['erfunden_pro_20']} pro 20 Antworten** (Ziel < 1) |",
+                  f"| Sie-Form / Floskeln / zu lang | {g['sie_form']} / {g['floskeln']} / {g['zu_lang']} |",
+                  f"| Richter ({g['richter']}): Nützlichkeit / Stil | {g['nuetzlichkeit_mittel']} / {g['stil_mittel']} (Fehler: {g['richter_fehler']}) |",
+                  f"| Zeit bis zum ersten Token: Median / 90 % | {g['ttft_median']} s / {g['ttft_p90']} s |",
+                  f"| leere Antworten | {g['leer']} |", "",
+                  "Je Gruppe (Nützlichkeit laut Richter): " + ", ".join(
+                      f"{k} {v['nuetzlichkeit_mittel']}" for k, v in sorted(g["gruppen"].items())),
+                  f"Stil-Kriterien: {g['kriterien']}. 20 Stichproben zur Gegenprüfung: stichproben.md", ""]
+        fabricated = [(r["id"], e["text"]) for r in s2_records or [] for e in r["score"]["erfunden"]]
+        if fabricated:
+            lines += ["Erfundene Angaben: " + "; ".join(f"{i}: „{t}“" for i, t in fabricated), ""]
+    if free:
+        lines += ["## OpenRouter — gelistete Free-Coder ab 30B (für Phase 2)", ""]
+        if free.get("error"):
+            lines.append(f"Liste nicht abrufbar: {free['error']}")
+        else:
+            lines.append(f"{free['total']} :free-Modelle gelistet, davon Coder ≥ 30B:")
+            lines += [f"- `{m['id']}` ({m['parameters_b']:g}B, Kontext {m['context_length']})" for m in free["big_coders"]]
+            if not free["big_coders"]:
+                lines.append("- keine")
+        lines.append("")
+    (out_dir / "bericht.md").write_text("\n".join(lines), encoding="utf-8")
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--candidate", default="A")
+    parser.add_argument("--suite", default="s1,s2")
+    parser.add_argument("--runs", type=int, default=3)
+    parser.add_argument("--tasks", default="")
+    parser.add_argument("--questions", default="")
+    parser.add_argument("--out", type=Path)
+    parser.add_argument("--no-tests", action="store_true", help="S1 ohne die ~3-min-Testsuite je Lauf (nur zum Ausprobieren)")
+    parser.add_argument("--phase2", action="store_true", help="Kandidaten B-D zulassen (erst nach Freigabe)")
+    parser.add_argument("--free-models", action="store_true", help="OpenRouter-Free-Liste abrufen und berichten")
+    args = parser.parse_args()
+    sys.stdout.reconfigure(errors="replace")
+    sys.path.insert(0, str(HERE.parent))
+    import sandbox
+    import snapshot
+
+    config = load_candidates()
+    candidate = config["candidates"].get(args.candidate)
+    if candidate is None:
+        print(f"Unbekannter Kandidat {args.candidate}")
+        return 2
+    if candidate.get("phase", 1) > 1 and not args.phase2:
+        print(f"Kandidat {args.candidate} gehört zu Phase 2 — erst nach Freigabe (--phase2)")
+        return 2
+    suites = {s.strip() for s in args.suite.split(",") if s.strip()}
+    date = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+    out_dir = args.out or RESULTS_DIR / f"{date}_{args.candidate}"
+    out_dir.mkdir(parents=True, exist_ok=True)
+
+    before = snapshot.take(snapshot.watched_dirs())
+    real_settings = json.loads((PROJECT_ROOT / "config" / "settings.json").read_text(encoding="utf-8-sig")) \
+        if (PROJECT_ROOT / "config" / "settings.json").is_file() else {}
+    WORK_ROOT.mkdir(parents=True, exist_ok=True)
+    box = WORK_ROOT / "runner-box"
+    sandbox.prepare(box, empty_vault=True)
+    settings_file = sandbox.settings_path(box)
+    settings = json.loads(settings_file.read_text(encoding="utf-8"))
+    settings.setdefault("memory_guard", {})["enabled"] = True        # Zieldatei: jeder lokale Lauf mit RAM-Schutz
+    settings_file.write_text(json.dumps(settings, ensure_ascii=False, indent=2), encoding="utf-8")
+    sandbox.enter_sandbox(box)
+
+    folder = private.private_dir((real_settings.get("memory") or {}).get("vault_path"))
+    commit, task_list = tasks.load("tune")
+    wanted_tasks = {t.strip() for t in args.tasks.split(",") if t.strip()}
+    task_list = [t for t in task_list if not wanted_tasks or t["id"] in wanted_tasks]
+    adapter = make_adapter(candidate, settings)
+    meta = {"candidate": args.candidate, "label": candidate["label"], "model": adapter.meta(), "commit": _git_head(),
+            "fixed_commit": commit, "date": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+            "private_available": private.available(folder), "runs": args.runs, "suite": sorted(suites),
+            "with_tests": not args.no_tests, "judge": config["judge"]}
+    _save(out_dir / "meta.json", meta)
+
+    s1_records: list[dict] = []
+    s2_records = s2_summary = free = None
+    try:
+        if "s1" in suites:
+            started = time.monotonic()
+            s1_records = run_s1(adapter, task_list, args.runs, out_dir / "s1.json", commit,
+                                folder if private.available(folder) else None, settings, not args.no_tests)
+            meta["s1_minutes"] = round((time.monotonic() - started) / 60, 1)
+            if hasattr(adapter, "local"):
+                adapter.local.unload_all()
+        if "s2" in suites:
+            started = time.monotonic()
+            wanted_q = {q.strip() for q in args.questions.split(",") if q.strip()}
+            s2_records, s2_summary = run_s2(candidate, out_dir, real_settings, config["judge"], wanted_q, settings)
+            meta["s2_minutes"] = round((time.monotonic() - started) / 60, 1)
+        if args.free_models:
+            try:
+                listed = adapters.free_models()
+                free = {"total": len(listed), "big_coders": adapters.big_free_coders(listed)}
+                _save(out_dir / "openrouter_free.json", listed)
+            except Exception as exc:  # noqa: BLE001 — die Liste ist ein Zusatz
+                free = {"error": str(exc)[:200]}
+    finally:
+        _save(out_dir / "meta.json", meta)
+        write_report(out_dir, meta, s1_records, s2_summary, s2_records, free)
+        changed = snapshot.diff(before, snapshot.take(snapshot.watched_dirs()))
+        if any(changed.values()):
+            meta["echte_daten_veraendert"] = changed
+            _save(out_dir / "meta.json", meta)
+            print("WARNUNG: echte Daten haben sich verändert:", changed)
+        else:
+            print("Echte Daten unverändert (Prüfsummen).")
+        print(f"Bericht: {out_dir / 'bericht.md'}")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

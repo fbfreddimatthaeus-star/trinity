@@ -98,6 +98,15 @@ PROVIDERS: dict[str, dict[str, Any]] = {
         # Google setzt es um Mitternacht Pazifikzeit zurück (= 9:00 Uhr deutscher Zeit).
         "daily_quota_reset_tz": "America/Los_Angeles",
     },
+    "openrouter": {
+        # Linie S (2026-10-21, Zieldatei S1.7): Bündler für die Free-Spezialisten der Ziel-Architektur.
+        # Nur Modell-IDs mit ":free" (free_only) und ohne festen Standard — die Free-Liste rotiert
+        # (tools/beta_scenarios/linie_s/adapters.free_models). Bewusst NICHT in DEFAULT_PRIORITY: kein
+        # allgemeiner Cloud-Rückfall; Gespräche gehen nie dorthin (S1.6), nur Selbstentwicklung und
+        # Recherche, und nur durch die Datenschleuse.
+        "label": "OpenRouter", "sdk": "openai", "base_url": "https://openrouter.ai/api/v1",
+        "default_model": "", "free_only": True,
+    },
 }
 
 # Abgeschaltete Modellnamen -> Nachfolger (B-b, 2026-09-26, laut Anbieter-Doku). Greift auch für
@@ -115,6 +124,30 @@ def current_model(provider: str, name: str) -> str:
         logger.info("%s: Modell %s ist abgeschaltet — nutze %s", provider, name, replacement)
         return replacement
     return name
+
+
+# ----------------------------------------------------------------------
+# Linie S, S1.6 — Datenschleuse: die SCHNITTSTELLE (2026-10-21). Jeder Aufruf an ein externes Modell
+# passiert outbound_gate(): CloudLLMService.call_sync für alle Anbieter außer Claude, LLMService.ask für
+# Claude (auch Claude über CloudLLMService läuft dort durch — so wird nichts doppelt gesehen). In Phase 1
+# ist sie bewusst DURCHLÄSSIG; die Schleuse selbst (feste Regeln, Erlaubnisliste je Aufgabentyp, Kürzen
+# per Jev, Pseudonymisierung, Anfrage-Log) baut Linie S Phase 2 genau hier ein.
+# OUTBOUND_OBSERVERS: nur für Benchmark/Lecktest — sieht exakt das Payload, das hinausginge.
+# ----------------------------------------------------------------------
+OUTBOUND_OBSERVERS: list = []
+
+
+def outbound_gate(provider: str, model: str, task_type: str, messages: list[dict],
+                  system_prompt: str | None) -> tuple[list[dict], str | None]:
+    """Gibt (messages, system_prompt) zurück, wie sie das Gerät verlassen dürfen. Phase 1: unverändert."""
+    payload = {"provider": provider, "model": model, "task_type": task_type, "system": system_prompt,
+               "messages": messages}
+    for observer in list(OUTBOUND_OBSERVERS):
+        try:
+            observer(payload)
+        except Exception as exc:  # noqa: BLE001 — ein Beobachter darf nie einen Aufruf kippen
+            logger.debug("Schleusen-Beobachter fehlgeschlagen: %s", exc)
+    return messages, system_prompt
 
 
 # Reihenfolge, in der der Router aktivierte Provider versucht, wenn für einen
@@ -162,7 +195,8 @@ def _next_daily_reset(tz_name: str, now: datetime | None = None) -> datetime:
 
 class CloudProviderError(Exception):
     """`kind`: unknown_provider | no_key | disabled | sdk_missing | auth |
-    rate_limit | daily_quota | unavailable | connection | timeout | bad_request | empty | error"""
+    rate_limit | daily_quota | unavailable | connection | timeout | bad_request | empty | error |
+    payment_required (HTTP 402) | not_free (Modell ohne ":free" bei einem free_only-Provider)"""
 
     def __init__(self, message: str, kind: str = "error", provider: str = ""):
         super().__init__(message)
@@ -187,6 +221,8 @@ def _classify_sdk_error(exc: Exception) -> str:
         return "auth"
     if any(hint in str(exc).lower() for hint in _AUTH_HINTS):
         return "auth"
+    if name == "PaymentRequiredError" or status == 402:
+        return "payment_required"    # Linie S: kein Guthaben/Free-Zugang mehr — der Benchmark bricht sofort ab
     if name == "RateLimitError" or status == 429:
         return "rate_limit"
     if name in ("APITimeoutError", "TimeoutException", "ReadTimeout") or "timeout" in name.lower():
@@ -229,6 +265,7 @@ def _error_message(provider: str, kind: str, detail: str = "", model: str = "", 
         "connection": f"{label} ist nicht erreichbar (Internetverbindung?).",
         "bad_request": f"{label} hat die Anfrage abgelehnt — stimmt der Modellname?",
         "empty": f"{label} hat eine leere Antwort geliefert.",
+        "payment_required": f"{label} verlangt eine Zahlung (HTTP 402) — kein Guthaben oder kein Free-Zugang.",
     }
     text = messages.get(kind, f"{label}-Aufruf fehlgeschlagen.")
     return f"{text} ({detail})" if detail and kind in ("bad_request", "error") else text
@@ -453,6 +490,11 @@ class CloudLLMService:
         model_name = current_model(provider, (model or "").strip()) or config["default_model"]
         effective_timeout = float(timeout) if timeout else self.timeout
         try:
+            if PROVIDERS[provider].get("free_only") and not model_name.endswith(":free"):
+                raise CloudProviderError(
+                    f"{PROVIDERS[provider]['label']}: nur kostenlose Modelle (ID endet auf „:free“) — "
+                    f"„{model_name or '(kein Modell)'}“ wird nicht aufgerufen.", kind="not_free", provider=provider,
+                )
             paused_until = self.quota_paused_until(provider, model_name)
             if paused_until is not None:
                 # 4.4: nach einem Tages-429 nicht bei jedem Aufruf erneut bei Google anklopfen.
@@ -481,6 +523,8 @@ class CloudLLMService:
                     kind="rate_limit", provider=provider,
                 )
             sdk = PROVIDERS[provider]["sdk"]
+            if sdk != "anthropic":   # Claude passiert die Schleuse in LLMService.ask (einmal, nicht doppelt)
+                messages, system_prompt = outbound_gate(provider, model_name, task_type, messages, system_prompt)
             if sdk == "anthropic":
                 text, usage = self._call_claude(
                     key, model_name, messages, system_prompt, max_tokens, task_type, timeout=effective_timeout,
