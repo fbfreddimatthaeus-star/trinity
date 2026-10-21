@@ -283,7 +283,7 @@
       "web_research.enabled": ["Web-Recherche (Browser)", "Headless-Browser-Recherche im Web."],
       "learn.enabled": ["Lernmodus", "Skills mit Zeitvorgabe lernen (Skills-Panel)."],
       "trinity_connect.enabled": ["Trinity Connect", "Geräte-Schnittstelle auf Port 8766."],
-      "ui.show_model_label": ["Modell unter Antworten", "z.B. „qwen2.5:14b · lokal“."],
+      "ui.show_model_label": ["Modell unter Antworten", "z.B. „qwen2.5:7b · lokal“."],
       "ui.show_token_count": ["Token-Zahl unter Antworten", "Länge der Antwort in Tokens."],
     };
     let settingsRefs = null;

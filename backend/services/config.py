@@ -28,6 +28,14 @@ SETTINGS_PATH = (
 )
 SETTINGS_EXAMPLE_PATH = PROJECT_ROOT / "config" / "settings.example.json"
 
+# Linie Z, Schritt 1 (2026-10-21): Standard-Modelle der Ziel-Architektur (TRINITY_Zieldatei.md,
+# "Ziel-Architektur — Modell-Routing"): Qwen 2.5 7B Instruct ist der lokale Orchestrator, Llama 3.1 8B
+# das lokale Backup. Code-Aufgaben laufen lokal über den 7B, bis der Code-Spezialist (OpenRouter, nur
+# durch die Datenschleuse) aktiv ist. Das sind nur die Rückfälle — settings.json gewinnt immer.
+DEFAULT_PRIMARY_MODEL = "qwen2.5:7b"
+DEFAULT_FALLBACK_MODEL = "llama3.1:8b"
+DEFAULT_CODE_MODEL = "qwen2.5:7b"
+
 
 def _load_json(path: Path) -> dict[str, Any]:
     # utf-8-sig: ältere Windows-Editoren (Notepad, PowerShell 5.1 Set-Content)

@@ -165,7 +165,7 @@ def test_fugu_status_train_and_mode(monkeypatch):
     self_optimize.log_interaction("Warum ist der Himmel blau", "Streuung.", intent="reasoning", source="ollama-deepseek-r1:14b")
     info = ask(core, {"type": "fugu_train"})[0]
     assert info["type"] == "fugu_info" and info["router"]["samples"] == 1
-    assert info["colibri"]["enabled"] is False and info["coordinator"]["roles"]["thinker"] == "deepseek-r1:14b"
+    assert info["colibri"]["enabled"] is False and info["coordinator"]["roles"]["thinker"] == config.DEFAULT_FALLBACK_MODEL
     replies = ask(core, {"type": "fugu_set_mode", "mode": "active"})
     assert replies[0] == {"type": "fugu_mode_saved", "ok": True, "mode": "active"}
     assert core.fugu_router.mode == "active"

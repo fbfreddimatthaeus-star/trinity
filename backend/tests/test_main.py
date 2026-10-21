@@ -13,6 +13,7 @@ from unittest.mock import MagicMock, patch
 import pytest
 
 from backend.main import TrinityCore
+from backend.services.config import DEFAULT_PRIMARY_MODEL
 from backend.services import token_log
 from backend.services.local_llm_service import LocalLLMError
 
@@ -92,7 +93,7 @@ def test_exit_game_mode_clears_flag_warms_up_model_and_announces():
         if core.local.warm_up.called:
             break
         time.sleep(0.02)
-    core.local.warm_up.assert_called_once_with("qwen2.5:14b")
+    core.local.warm_up.assert_called_once_with(DEFAULT_PRIMARY_MODEL)
 
 
 def test_exit_game_mode_skips_wake_word_stop_when_voice_loop_disabled():
@@ -838,7 +839,7 @@ def down():
     return {"enabled": True, "reachable": False, "models": []}
 
 
-def up(models=("qwen2.5:14b",)):
+def up(models=(DEFAULT_PRIMARY_MODEL,)):
     return {"enabled": True, "reachable": True, "models": list(models)}
 
 
@@ -895,7 +896,7 @@ def test_missing_primary_model_tells_the_user_how_to_pull_it_once():
     core.apply_ollama_health(up(models=["llava:13b"]))
     notices = [m for m in sent(core) if m["type"] == "system_notice"]
     assert len(notices) == 1
-    assert notices[0]["text"] == "Modell qwen2.5:14b nicht gefunden. Bitte `ollama pull qwen2.5:14b` ausführen."
+    assert notices[0]["text"] == "Modell qwen2.5:7b nicht gefunden. Bitte `ollama pull qwen2.5:7b` ausführen."
 
     core.broadcast.reset_mock()
     core.apply_ollama_health(up())  # Nutzer hat gepullt

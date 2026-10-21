@@ -66,6 +66,7 @@ import time
 from backend.services.cloud_llm_service import PROVIDERS as CLOUD_PROVIDERS
 from backend.services.cloud_llm_service import CloudProviderError
 from backend.services.colibri_service import ColibriError
+from backend.services.config import DEFAULT_CODE_MODEL, DEFAULT_FALLBACK_MODEL, DEFAULT_PRIMARY_MODEL
 from backend.services.config import get as cfg_get
 from backend.services.decisions import RoutingDecision
 from backend.services.llm_service import LLMService, FALLBACK_TEXT
@@ -185,9 +186,9 @@ class ModelRouter:
         # weglassen (gleicher Präzedenzfall wie vision_service/image_gen_
         # service im Orchestrator). Siehe _augment_with_rag_context().
         self.codebase_rag = codebase_rag
-        self.primary_model = cfg_get(settings, "local_llm.primary_model", "qwen2.5:14b")
-        self.fallback_model = cfg_get(settings, "local_llm.fallback_model", "deepseek-r1:14b")
-        self.code_model = cfg_get(settings, "local_llm.code_model", "qwen2.5-coder:14b")
+        self.primary_model = cfg_get(settings, "local_llm.primary_model", DEFAULT_PRIMARY_MODEL)
+        self.fallback_model = cfg_get(settings, "local_llm.fallback_model", DEFAULT_FALLBACK_MODEL)
+        self.code_model = cfg_get(settings, "local_llm.code_model", DEFAULT_CODE_MODEL)
 
         # Eingebaute Defaults (nicht hartkodiertes ROUTING-VERHALTEN, sondern
         # nur ein sinnvoller Ausgangspunkt, falls settings.json llm_routing
@@ -213,7 +214,8 @@ class ModelRouter:
         # in GB konfigurierbar statt hartkodiert, falls sich die Hardware
         # ändert oder die Schätzung daneben liegt.
         self._total_vram_bytes = cfg_get(settings, "llm_routing.total_vram_gb", 16) * 1_000_000_000
-        self._estimated_model_vram_bytes = cfg_get(settings, "llm_routing.estimated_model_vram_gb", 15) * 1_000_000_000
+        # Linie Z1 (2026-10-21): 15 GB galten für ein 14B-Modell; ein 7B/8B mit 16k Kontext braucht ~6-7 GB.
+        self._estimated_model_vram_bytes = cfg_get(settings, "llm_routing.estimated_model_vram_gb", 7) * 1_000_000_000
         self._vram_safety_margin = cfg_get(settings, "llm_routing.vram_safety_margin", 0.95)
         # STATUS.md "Bekannte Probleme": lokale Fehlermeldung 40s
         # (local_llm.timeout_seconds) ist speziell für den Selbstentwicklungs-

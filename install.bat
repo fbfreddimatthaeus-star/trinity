@@ -106,13 +106,14 @@ if "%OLLAMA_FOUND%"=="0" (
     if "!OLLAMA_UP!"=="1" (
         echo        Ollama laeuft.
         set "MISSING_MODEL=0"
-        ollama list 2>nul | findstr /b /i /c:"qwen2.5:14b" >nul
+        ollama list 2>nul | findstr /b /i /c:"qwen2.5:7b" >nul
         if errorlevel 1 set "MISSING_MODEL=1"
         if "!MISSING_MODEL!"=="1" (
             echo.
             echo  [HINWEIS] Das Standard-Modell fehlt noch. Bitte in einer Eingabeaufforderung ausfuehren:
-            echo        ollama pull qwen2.5:14b
-            echo    ^(ca. 9 GB Download; schwaechere PCs koennen ein kleineres Modell nutzen, siehe README^)
+            echo        ollama pull qwen2.5:7b
+            echo        ollama pull llama3.1:8b
+            echo    ^(ca. 4,7 + 4,9 GB Download; llama3.1:8b ist das lokale Backup, siehe README^)
             echo.
         )
     ) else (

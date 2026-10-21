@@ -115,6 +115,10 @@ class VisionService:
             self.last_error = "memory"
             return None
         except requests.RequestException as exc:
+            # Linie Z1 (2026-10-21): Ollama meldet ein nicht installiertes Modell mit HTTP 404 — das soll
+            # Trinity ehrlich sagen statt "nichts erkannt" (die Ziel-Architektur hat kein lokales LLaVA mehr).
+            if getattr(getattr(exc, "response", None), "status_code", None) == 404:
+                self.last_error = "model_missing"
             logger.warning("Bild-Analyse fehlgeschlagen (%s): %s", self.model, exc)
             return None
         finally:

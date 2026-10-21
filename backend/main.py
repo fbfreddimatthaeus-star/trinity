@@ -41,6 +41,7 @@ from backend.services.codebase_learner import CodebaseLearner
 from backend.services.codebase_rag import CodebaseRAG
 from backend.services import user_messages
 from backend.services.colibri_service import ColibriService
+from backend.services.config import DEFAULT_PRIMARY_MODEL
 from backend.services.config import get as cfg_get
 from backend.services.config import load_settings, settings_file_is_invalid, update_settings
 from backend.services.control_service import ControlService
@@ -420,7 +421,8 @@ class TrinityCore:
         # siehe _generate_quick_reply(), aber "einfach an" ohne Modell wäre
         # bei jeder einzigen Stufe-1-Anfrage ein sinnloser Netzwerk-Roundtrip).
         self.reflex_enabled = cfg_get(settings, "response.reflex_enabled", False)
-        self.reflex_model = cfg_get(settings, "response.reflex_model", "qwen2.5:0.5b")
+        # Linie Z1 (2026-10-21): kein 0.5b mehr in der Ziel-Architektur — Standard ist das Hauptmodell.
+        self.reflex_model = cfg_get(settings, "response.reflex_model", DEFAULT_PRIMARY_MODEL)
 
         # Beta 1.3: verständliche Systemmeldungen für die Oberfläche (siehe
         # notice()). _active_notices hält "klebende" Zustände (Ollama down,
@@ -1579,7 +1581,7 @@ class TrinityCore:
             # Wake-Word war nur die Game-Modus-Übergangslösung — der Dauer-
             # Loop übernimmt jetzt wieder komplett, kein doppelter Mikro-Stream.
             self.wake_word.stop()
-        primary_model = cfg_get(self.settings, "local_llm.primary_model", "qwen2.5:14b")
+        primary_model = cfg_get(self.settings, "local_llm.primary_model", DEFAULT_PRIMARY_MODEL)
         threading.Thread(target=self.local.warm_up, args=(primary_model,), daemon=True).start()
         self.notify("Ich bin wieder da.", level="info")
         self._speak_with_interrupt("Ich bin wieder da.")

@@ -188,6 +188,17 @@ def test_handle_vision_low_memory_gives_an_honest_answer():
     assert "nichts" not in reply
 
 
+def test_handle_vision_missing_model_says_so():
+    """Linie Z1: ohne installiertes Bild-Modell nicht "nichts erkannt" behaupten."""
+    vision = MagicMock(enabled=True, model="llava:13b")
+    vision.analyze_screenshot.return_value = None
+    vision.last_error = "model_missing"
+    orch = Orchestrator(MagicMock(), MagicMock(), MagicMock(), vision_service=vision)
+    reply = orch.handle_vision("Was siehst du?")
+    assert "llava:13b" in reply and "nicht installiert" in reply
+    assert "nichts" not in reply
+
+
 def test_handle_vision_other_failures_keep_the_generic_message():
     vision = MagicMock(enabled=True)
     vision.analyze_screenshot.return_value = None

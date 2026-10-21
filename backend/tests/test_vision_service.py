@@ -210,6 +210,25 @@ def test_vision_last_error_is_reset_by_the_next_successful_call():
         assert svc.last_error is None
 
 
+def test_missing_vision_model_is_reported_as_model_missing():
+    """Linie Z1: Ollama antwortet auf ein nicht installiertes Modell mit HTTP 404."""
+    svc = make_service()
+    resp = MagicMock(status_code=404)
+    resp.raise_for_status.side_effect = requests.HTTPError("404 model not found", response=resp)
+    with patch("backend.services.vision_service.requests.post", return_value=resp):
+        assert svc.analyze_image_bytes(b"x") is None
+    assert svc.last_error == "model_missing"
+
+
+def test_other_http_errors_are_not_reported_as_model_missing():
+    svc = make_service()
+    resp = MagicMock(status_code=500)
+    resp.raise_for_status.side_effect = requests.HTTPError("500", response=resp)
+    with patch("backend.services.vision_service.requests.post", return_value=resp):
+        assert svc.analyze_image_bytes(b"x") is None
+    assert svc.last_error is None
+
+
 def test_vision_without_local_service_skips_the_guard():
     svc = make_service(local=None)
     resp = MagicMock()

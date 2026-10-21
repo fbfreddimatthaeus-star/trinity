@@ -6,7 +6,7 @@ Vorbild: Sakana Fugu / das TRINITY-Paper (ICLR 2026) — ein leichter
 Koordinator verteilt über mehrere Runden die Rollen Thinker, Worker und
 Verifier auf verschiedene Modelle. Hier:
 
-    Thinker   (Standard deepseek-r1:14b, das Reasoning-Modell) zerlegt die
+    Thinker   (Standard: das lokale Backup-Modell, seit Linie Z1 llama3.1:8b) zerlegt die
               Aufgabe, nennt Fallstricke und skizziert den Lösungsweg —
               schreibt bewusst NICHT die Antwort.
     Worker    schreibt die Antwort auf Basis des Plans. Leer konfiguriert =
@@ -42,6 +42,7 @@ import uuid
 from datetime import datetime, timedelta, timezone
 
 from backend.services import self_optimize
+from backend.services.config import DEFAULT_CODE_MODEL, DEFAULT_FALLBACK_MODEL, DEFAULT_PRIMARY_MODEL
 from backend.services.config import get as cfg_get
 from backend.services.decisions import QualityScore, parse_decision, strip_think
 from backend.services.fugu_router import arm_from_source
@@ -148,11 +149,11 @@ class FuguCoordinator:
         telegram_service=None,
     ):
         self.enabled = bool(cfg_get(settings, "fugu.ensemble.enabled", True))
-        primary = cfg_get(settings, "local_llm.primary_model", "qwen2.5:14b")
+        primary = cfg_get(settings, "local_llm.primary_model", DEFAULT_PRIMARY_MODEL)
         self.primary_model = primary
-        self.code_model = cfg_get(settings, "local_llm.code_model", "qwen2.5-coder:14b")
+        self.code_model = cfg_get(settings, "local_llm.code_model", DEFAULT_CODE_MODEL)
         self.thinker = str(cfg_get(settings, "fugu.ensemble.thinker", "") or "") or \
-            cfg_get(settings, "local_llm.fallback_model", "deepseek-r1:14b")
+            cfg_get(settings, "local_llm.fallback_model", DEFAULT_FALLBACK_MODEL)
         self.worker = str(cfg_get(settings, "fugu.ensemble.worker", "") or "")
         self.verifier = str(cfg_get(settings, "fugu.ensemble.verifier", "") or "")
         self.max_rounds = max(1, min(3, int(cfg_get(settings, "fugu.ensemble.max_rounds", 2) or 2)))

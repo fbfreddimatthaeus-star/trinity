@@ -542,6 +542,9 @@ class Orchestrator:
                     "Für die Bild-Analyse ist gerade zu wenig Arbeitsspeicher frei. "
                     "Bitte schließe andere Programme und versuche es nochmal."
                 )
+            if getattr(self.vision_service, "last_error", None) == "model_missing":
+                model = getattr(self.vision_service, "model", "") or "das Bild-Modell"
+                return f"Bild-Analyse geht gerade nicht: {model} ist auf diesem PC nicht installiert."
             return "Ich konnte gerade nichts vom Bildschirm erkennen."
         return description
 

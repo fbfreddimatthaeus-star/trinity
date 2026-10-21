@@ -2,6 +2,8 @@
 
 > Claude Code: Lies diese Datei + CLAUDE.md + TRINITY_Zieldatei.md am Anfang jeder Session. Fasse in 3 Sätzen zusammen was fertig ist, was offen ist, und womit du weitermachst. Dann arbeite ohne weitere Bestätigung.
 >
+> **Stand 2026-10-21:** Zieldatei v4 wird umgesetzt — Linie S (Benchmark) und der Umbau auf die Ziel-Architektur laufen parallel. Plan, Entscheidungen und Fortschritt stehen in den Abschnitten „2026-10-21 …“ am Ende dieser Datei. Erledigt: Z1 (lokaler Orchestrator qwen2.5:7b, Backup llama3.1:8b).
+>
 > **Stand 2026-09-27 (Nachmittag):** Plan „was Claude noch umsetzen kann“ (A1–A4, B-a–B-e, C1, C2, D1–D3) umgesetzt, dazu die Ursachen der gescheiterten Code-Generierung behoben (die Selbstentwicklung läuft jetzt bis zur Telegram-Genehmigung). Danach die Verbesserungen 4.3 (Stichwörter: UND-Gruppen + Jev prüft gelernte Intents immer), 4.4 (Gemini pausiert nach dem Tageslimit) und 4.6 (Codebase-Index nur noch für geänderte Dateien: 44 s → 0,1 s) umgesetzt und committet; danach 4.2a (Rauchtest für neue Befehle der Selbstentwicklung, echter Pipeline-Lauf bis zur Genehmigung) samt zwei dabei gefundenen Fehlern (Worktree ohne neue Dateien, Tests, die gelernte Intents nicht vertrugen). Backend 1660 Tests (volle Suite), Electron 290. **Was noch offen ist, steht gesammelt im Abschnitt „Offen: Tests, Pläne und Verbesserungen“ direkt hierunter, der Plan für den Rest in dessen Unterabschnitt 6.**
 
 ## Priorität: TRINITY_Zieldatei.md
@@ -2144,3 +2146,48 @@ CLAUDE.md sagt über sich „nicht ändern“, die Zieldatei „Änderungen nur 
 - Zieldatei: „Aktueller Stand (2026-09-20)“/„Offen (Stand 2026-09-26)“ veraltet, Stack-Tabelle „ROCm“, Test-Beweis ohne Rauchtest/Wirkungsprüfung.
 
 **Vorschlag:** CLAUDE.md +39/−22 Zeilen (Stack: Vulkan/ohne mmap, pyttsx3 als Standard, Cloud optional; Ordnerstruktur nach dem echten Stand mit Kurzbeschreibungen; Piper-Satz; TTS-Hinweis; Gemini-Zeile; Hardware inkl. RAM), Zieldatei +13/−8 (v4.1, Stand/Offen 27.09., Vulkan, Test-Beweis) — **Regeln, Ziele, Stack-Entscheidungen und DoD bleiben unverändert**. Übernehme ich auf dein Okay (ein Commit, den du damit ausdrücklich freigibst).
+
+## 2026-10-21 — Zieldatei v4: Plan, Umgebung, Linie Z Schritt 1 (lokaler Orchestrator 7B)
+
+Nutzer-Auftrag „lies CLAUDE.md, TRINITY_Zieldatei.md und STATUS.md und plane, wie du zum Software-Ziel der Zieldatei kommst, inklusive Langzeitziele“; Plan freigegeben. **Entscheidungen aus der Fragerunde:**
+- Umbau auf die Ziel-Architektur **sofort, parallel** zu Linie S.
+- Downloads **nur die Zielmodelle**: qwen2.5:7b, llama3.1:8b, kokoro-onnx + eine deutsche Stimme. Damit ist **Kandidat A = qwen2.5:7b** statt qwen2.5-coder:14b — Abweichung vom Linie-S-Auftrag auf Nutzer-Entscheidung. Die Hardware-Regel „≥15 Punkte über dem 14B“ lese ich als „über A“.
+- S2-Richter = **llama3.1:8b** lokal (andere Modellfamilie als der Kandidat, Backup-Modell der Ziel-Architektur).
+- Die Doku-Änderungen des Nutzers (CLAUDE.md, Zieldatei, .gitignore) einmal für ihn committet (`f2c99c3`).
+
+### Reihenfolge bis zum Stopppunkt
+0 Vorbereitung → **Z1** Orchestrator 7B → **S1** Aufgaben, Prüfskripte, Schutz → **S2** Fragen, Wahrheitsliste → **Z2** kokoro → **S3** Runner, Adapter, Limiter → **S4** Lecktest, Schleusen-Schnittstelle → **S5** Basislauf A → **S6** Wirkungs-Rückfrage → **Z3a** Spezialisten-Routing vorbereiten (alles aus) → STOPPPUNKT.
+
+Danach nur mit Freigabe: Linie S Phase 2 (Datenschleuse, Kandidaten B/C, finale Aufgaben), Phase 3 (Verbessern bis „Fertig wenn“), Z4 Doku-Abgleich. Langzeit-Ziele erst nach Linie S, in Stufen von L1 Datenfundament bis L7 Hardware.
+
+### Umgebungs-Befund (Schritt 0)
+- Die Sitzung läuft jetzt als Windows-Benutzer `Administrator`; unter `C:\Users\Frederik` liegen nur noch `trinity` und `trinity-vault`.
+- **Ollama war leer** (0 Modelle, Version 0.40.6), `settings.json` zeigte aber auf qwen2.5:14b, deepseek-r1:14b, qwen2.5-coder:14b und llava:13b — lokal konnte Trinity nicht antworten.
+- Im HF-Cache liegen faster-whisper small/medium, `hexgrad/Kokoro-82M`, die Embedding-Modelle und sd-turbo.
+- Basislauf in der neuen Umgebung: Backend **1697 passed, 1 skipped**, Electron **290 passed** — die Umgebung selbst ist in Ordnung.
+- `ollama pull qwen2.5:7b` und `llama3.1:8b` laufen; der Download ist langsam (~1,4 von 9,6 GB nach ~40 min).
+
+### Z1 — Lokaler Orchestrator Qwen 2.5 7B, Llama 3.1 8B als Backup
+- **Ein Ort für die Standardnamen:** `config.DEFAULT_PRIMARY_MODEL = "qwen2.5:7b"`, `DEFAULT_FALLBACK_MODEL = "llama3.1:8b"`, `DEFAULT_CODE_MODEL = "qwen2.5:7b"` (bis der Code-Spezialist aktiv ist). Benutzt in:
+  - `model_router.py`, `decisions.py` (Jev), `fugu_router.py`, `graph_state_service.py`
+  - `fugu_coordinator.py` (Thinker = Backup-Modell)
+  - `main.py` (Reflex-Standard = Hauptmodell, Warm-up)
+  - `user_messages.py` (Pull-Hinweis)
+- VRAM-Schätzung je Modell 15 → 7 GB (`llm_routing.estimated_model_vram_gb`), damit beide Modelle gleichzeitig passen.
+- `settings.example.json` angepasst; `install.bat` prüft und nennt jetzt qwen2.5:7b + llama3.1:8b; Electron-Hinweis „z.B. qwen2.5:7b · lokal“.
+- **Deine `settings.json`:** nur die 13 Modellfelder per `config.update_settings` (Sicherung im Scratchpad):
+  - `local_llm` primary/fallback/code
+  - `llm_routing` quick/default/briefing/email/code → qwen2.5:7b, reasoning/decision → llama3.1:8b
+  - `estimated_model_vram_gb` 15 → 7
+  - `response.reflex_model` → qwen2.5:7b
+  - `fugu.ensemble.thinker` → llama3.1:8b
+  - `vision.model` bleibt llava:13b (nicht installiert, siehe unten).
+- **Nebenbei gefunden:** Fehlte das Bild-Modell, antwortete Trinity „Ich konnte gerade nichts vom Bildschirm erkennen.“ — klang, als sei der Bildschirm leer. Jetzt erkennt `VisionService` Ollamas HTTP 404 (`last_error = "model_missing"`), und der Orchestrator sagt „Bild-Analyse geht gerade nicht: llava:13b ist auf diesem PC nicht installiert.“ Bilder übernimmt laut Ziel-Architektur später Gemini (Z3).
+- **Annahme:** `reasoning`/`decision` gehen wie bisher an das Backup-Modell (vorher das Reasoning-Modell deepseek-r1). Qwen 2.5 7B ist bei Mathe/Logik vermutlich stärker als Llama 3.1 8B — der Benchmark kann das später entscheiden.
+- **Tests:**
+  - 5 Tests prüften die alten Standardnamen → auf die Konstanten umgestellt; +3 neu (404 → model_missing, andere HTTP-Fehler nicht, ehrliche Antwort).
+  - Volle Suite **1700 passed, 1 skipped**, Electron 290, `scan_files.py` 0 Funde.
+  - Echte `logs/ memory/ .selfdev/` und Vault per Hash unverändert; geändert nur `settings.json` wie oben, dazu `settings.example.json`.
+- **Offen:** Live-Check mit dem echten 7B (Sandkasten-Chat, Intent-/Jev-Korpora, echtes Trinity einmal starten) — folgt als Nachtrag, sobald der Download fertig ist.
+
+Nächster Schritt: Linie S Schritt 1 — S1-Aufgaben, Prüfskripte, Privatordner, Maßstab-Schutz.

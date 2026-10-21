@@ -15,6 +15,8 @@ from __future__ import annotations
 
 import re
 
+from backend.services.config import DEFAULT_PRIMARY_MODEL
+
 # --- Aktionen, die die UI als Button/Link neben einer Meldung anbietet ---
 ACTION_OPEN_SETUP = "open_setup"
 ACTION_CALIBRATE_MIC = "calibrate_mic"
@@ -115,7 +117,7 @@ def no_answer_possible(failure: dict, has_claude: bool) -> str | None:
             return "Ollama läuft nicht und Claude ist gerade nicht erreichbar. Bitte prüfe deine Internetverbindung oder starte Ollama."
         return "Ollama läuft nicht und es ist kein API Key hinterlegt — ich kann gerade nicht antworten. Bitte Ollama starten oder im Setup einen Key eingeben."
     if "model_missing" in local:
-        return "Das lokale Modell ist nicht installiert. Bitte in der Eingabeaufforderung `ollama pull qwen2.5:14b` ausführen."
+        return f"Das lokale Modell ist nicht installiert. Bitte in der Eingabeaufforderung `ollama pull {DEFAULT_PRIMARY_MODEL}` ausführen."
     if "timeout" in local:
         return "Das lokale Modell antwortet zu langsam. Bitte versuch es gleich nochmal."
     if not has_claude and local:

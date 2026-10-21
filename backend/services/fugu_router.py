@@ -56,6 +56,7 @@ from pathlib import Path
 
 import numpy as np
 
+from backend.services.config import DEFAULT_CODE_MODEL, DEFAULT_FALLBACK_MODEL, DEFAULT_PRIMARY_MODEL
 from backend.services.config import get as cfg_get
 
 logger = logging.getLogger("trinity.fugu_router")
@@ -293,9 +294,9 @@ def _phi(z: float) -> float:
 class FuguRouter:
     def __init__(self, settings: dict, local_llm_service=None):
         self.mode = self._normalize_mode(cfg_get(settings, "fugu.router_mode", "shadow"))
-        primary = cfg_get(settings, "local_llm.primary_model", "qwen2.5:14b")
-        fallback = cfg_get(settings, "local_llm.fallback_model", "deepseek-r1:14b")
-        code = cfg_get(settings, "local_llm.code_model", "qwen2.5-coder:14b")
+        primary = cfg_get(settings, "local_llm.primary_model", DEFAULT_PRIMARY_MODEL)
+        fallback = cfg_get(settings, "local_llm.fallback_model", DEFAULT_FALLBACK_MODEL)
+        code = cfg_get(settings, "local_llm.code_model", DEFAULT_CODE_MODEL)
         configured = cfg_get(settings, "fugu.candidates", []) or []
         self.candidates = [str(c) for c in configured] if isinstance(configured, list) and configured else \
             [m for m in dict.fromkeys([primary, fallback, code]) if m]

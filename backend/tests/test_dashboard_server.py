@@ -16,6 +16,7 @@ from backend.dashboard import auth
 from backend.dashboard.server import create_app
 from backend.main import TrinityCore
 from backend.services import self_optimize, token_log
+from backend.services.config import DEFAULT_CODE_MODEL
 
 
 def make_core(**overrides) -> TrinityCore:
@@ -78,7 +79,7 @@ def test_status_returns_uptime_and_services(client):
     assert "local_llm" in data["services"]
     assert data["services"]["local_llm"]["enabled"] is False  # local_llm.enabled=False in make_core()
     assert isinstance(data["routing"], dict)
-    assert data["routing"]["code"] == "qwen2.5-coder:14b"
+    assert data["routing"]["code"] == DEFAULT_CODE_MODEL
 
 
 def test_status_survives_broken_reachability_check(client):

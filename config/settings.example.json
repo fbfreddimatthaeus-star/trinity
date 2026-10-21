@@ -25,29 +25,29 @@
   "local_llm": {
     "enabled": true,
     "base_url": "http://localhost:11434",
-    "primary_model": "qwen2.5:14b",
-    "fallback_model": "deepseek-r1:14b",
-    "code_model": "qwen2.5-coder:14b",
+    "primary_model": "qwen2.5:7b",
+    "fallback_model": "llama3.1:8b",
+    "code_model": "qwen2.5:7b",
     "timeout_seconds": 40,
     "self_dev_timeout_seconds": 180,
     "num_ctx": 16384,
     "use_mmap": false
   },
   "llm_routing": {
-    "quick": "qwen2.5:14b",
-    "default": "qwen2.5:14b",
-    "briefing": "qwen2.5:14b",
-    "email": "qwen2.5:14b",
-    "reasoning": "deepseek-r1:14b",
-    "decision": "deepseek-r1:14b",
-    "code": "qwen2.5-coder:14b",
+    "quick": "qwen2.5:7b",
+    "default": "qwen2.5:7b",
+    "briefing": "qwen2.5:7b",
+    "email": "qwen2.5:7b",
+    "reasoning": "llama3.1:8b",
+    "decision": "llama3.1:8b",
+    "code": "qwen2.5:7b",
     "research": "claude",
     "complex": "claude",
-    "goal_planning": "qwen2.5:14b",
-    "goal_review": "qwen2.5:14b",
+    "goal_planning": "qwen2.5:7b",
+    "goal_review": "qwen2.5:7b",
     "code_model_enabled": true,
     "total_vram_gb": 16,
-    "estimated_model_vram_gb": 15,
+    "estimated_model_vram_gb": 7,
     "vram_safety_margin": 0.95
   },
   "budget": {
@@ -104,7 +104,7 @@
     "two_stage_enabled": true,
     "two_stage_word_threshold": 8,
     "reflex_enabled": true,
-    "reflex_model": "qwen2.5:0.5b"
+    "reflex_model": "qwen2.5:7b"
   },
   "vision": {
     "enabled": true,
@@ -173,7 +173,7 @@
     "retrain_interval_minutes": 60,
     "ensemble": {
       "enabled": true,
-      "thinker": "deepseek-r1:14b",
+      "thinker": "llama3.1:8b",
       "worker": "",
       "verifier": "",
       "max_rounds": 2,

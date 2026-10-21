@@ -48,6 +48,7 @@ from typing import Any
 
 from pydantic import BaseModel, Field, ValidationError, field_validator, model_validator
 
+from backend.services.config import DEFAULT_PRIMARY_MODEL
 from backend.services.config import get as cfg_get
 
 logger = logging.getLogger("trinity.decisions")
@@ -547,7 +548,7 @@ class DecisionEngine:
         # Leer = das lokale Hauptmodell. Real gemessen (2026-09-25, 9 echte und
         # konstruierte Sätze "Befehl oder Gespräch?"): qwen2.5:14b 9/9 richtig in
         # ~0,5 s (warm), qwen2.5:0.5b nur 4/9 — für diese Entscheidungen zu schwach.
-        primary = str(cfg_get(settings, "local_llm.primary_model", "qwen2.5:14b") or "qwen2.5:14b")
+        primary = str(cfg_get(settings, "local_llm.primary_model", DEFAULT_PRIMARY_MODEL) or DEFAULT_PRIMARY_MODEL)
         self.decision_model = str(cfg_get(settings, "jev.decision_model", "") or "") or primary
         self.timeout = float(cfg_get(settings, "jev.decision_timeout_seconds", 10) or 10)
         # Liegt das Entscheidungsmodell nicht im Speicher, muss Ollama es erst
