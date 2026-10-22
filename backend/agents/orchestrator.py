@@ -69,6 +69,7 @@ from backend.agents.goal_agent import parse_goal_command
 from backend.agents.learn_agent import duration_label, parse_learn_command
 from backend.agents.web_research_agent import extract_url
 from backend.services import self_optimize, user_messages
+from backend.services.data_gate import register_safe_system_prompt
 # Jev-Prinzip: StageCommand lebt seit 2026-09-25 im zentralen Entscheidungs-
 # Katalog (decisions.py) — hier weiter importierbar wie bisher.
 from backend.services.decisions import IntentDecision, StageCommand, WindowsCommand, parse_decision
@@ -208,8 +209,24 @@ INTENT_CHECK_ACTIONS: dict[str, str] = {
     "email": "E-Mails lesen oder schreiben",
     "briefing": "ein Tages-Briefing geben",
 }
+# Fester Text — darf durch die Datenschleuse hinaus; mit angehängtem Skill-Wissen (Vault) ersetzt ihn die
+# Schleuse für draußen durch einen neutralen (Linie S Phase 2).
+CODE_SYSTEM_PROMPT = register_safe_system_prompt(
+    "Du bist Trinitys Coding-Agent. Schreibe, erkläre oder debugge "
+    "Code klar und knapp. Nutze Markdown-Codeblöcke wo sinnvoll — "
+    "das hier wird nur im Text-Chat angezeigt, nicht vorgelesen. "
+    "Steig direkt mit der Sache ein, kein 'Gerne!', kein "
+    "'Natürlich!', kein 'Selbstverständlich' am Anfang."
+)
 INTENT_CHECK_MIN_WORDS = 10
 INTENT_CHECK_THRESHOLD = 0.75
+# Linie S Phase 3 (2026-10-22, S2-Basislauf echt gemessen): „Erzähl mir, warum Menschen im Winter ihre Fenster
+# schließen.“ und „Was bedeutet eigentlich das Wort starten?“ wurden zum Windows-Befehl — beide kürzer als
+# INTENT_CHECK_MIN_WORDS, also nie geprüft. Beginnt ein Satz wie eine Wissens- oder Erklärungsfrage, prüft Jev
+# bei JEDER Länge; ein echter Befehl („Öffne den Rechner“) beginnt so nie.
+QUESTION_START_RE = re.compile(
+    r"^\s*(?:trinity\s*,\s*)?(?:erzähl|erzaehl|erklär|erklaer|warum|wieso|weshalb|was\s+bedeutet|was\s+heißt|"
+    r"was\s+heisst|was\s+ist|was\s+sind|wie\s+funktioniert|woher|wer\s+hat)\b", re.IGNORECASE)
 # Selbst gelernte Intents gelten nur, wenn das Modell eher „ja“ sagt — ihre Stichwörter sind
 # nie an Sätzen außerhalb der Beispiele gemessen worden.
 LEARNED_INTENT_THRESHOLD = 0.5
@@ -371,7 +388,7 @@ class Orchestrator:
                 question = f"Bittet der Nutzer Trinity mit dieser Nachricht darum, JETZT den Befehl „{label}“ auszuführen?"
         else:
             action = INTENT_CHECK_ACTIONS.get(intent)
-            if action is None or len(text.split()) < INTENT_CHECK_MIN_WORDS:
+            if action is None or (len(text.split()) < INTENT_CHECK_MIN_WORDS and not QUESTION_START_RE.match(text)):
                 return keep
             threshold = INTENT_CHECK_THRESHOLD
             question = f"Bittet der Nutzer Trinity mit dieser Nachricht darum, JETZT {action}?"
@@ -473,13 +490,7 @@ class Orchestrator:
         Text-Verlauf, 'speech' ist ein kurzer, gesprochener Hinweissatz —
         Code Zeichen für Zeichen vorzulesen wäre unbrauchbar.
         """
-        system_prompt = (
-            "Du bist Trinitys Coding-Agent. Schreibe, erkläre oder debugge "
-            "Code klar und knapp. Nutze Markdown-Codeblöcke wo sinnvoll — "
-            "das hier wird nur im Text-Chat angezeigt, nicht vorgelesen. "
-            "Steig direkt mit der Sache ein, kein 'Gerne!', kein "
-            "'Natürlich!', kein 'Selbstverständlich' am Anfang."
-        )
+        system_prompt = CODE_SYSTEM_PROMPT
         # Learn Mode: ein passender gelernter Skill (z.B. "Python asyncio") hilft
         # auch beim Coden. Nur ein echter String zählt (Tests nutzen Mock-Router).
         skill_context_for = getattr(self.router, "skill_context_for", None)

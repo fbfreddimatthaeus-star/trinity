@@ -2521,3 +2521,24 @@ Das Fertig-Kriterium „Lecktest: 0 Funde“ ist erfüllt.
 - Volle Suite **1807 passed, 1 skipped**, Electron 290, `scan_files.py` 0 Funde, echte Daten unverändert.
 
 Nächster Schritt: S1 mit Schleuse messen (voll gegen gekürzt), danach Phase 3.
+
+### Nachtrag: Sicherheits-Review der Datenschleuse — Lücke gefunden und geschlossen
+
+Ein automatisches Sicherheits-Review des Commits `df820a6` fand eine echte Lücke (HIGH): Bei Recherche-Anfragen (und bei Code-Wünschen aus dem Chat) ging der **System-Prompt des Aufrufers** mit hinaus. Im Chat wird er aus dem Gedächtnis gebaut (identity, Fakten, Sitzungszusammenfassung). Mein Abgleich mit Vault-Zeilen erkennt nur wörtliche Zeilen — eine umformatierte Sitzungszeile („Nutzer: …“ statt „**User:** …“) wäre durchgerutscht.
+
+**Behoben mit einer Erlaubnisliste statt einer Sperrliste:**
+- Hinaus dürfen nur System-Prompts, die im Code als fester, unpersönlicher Text registriert sind (`register_safe_system_prompt`): der Codegen-Prompt der Selbstentwicklung, die drei Lern-Prompts und der Basis-Prompt des Code-Handlers.
+- **Jeder andere System-Prompt** wird für draußen durch einen neutralen ersetzt („Du bist ein sachlicher Recherche-Assistent …“ bzw. „… Python-Entwickler …“). Das gilt auch für den Code-Handler mit angehängten Skills aus dem Vault.
+- Code und Recherche schicken **nur die letzte Nachricht**, nie den Gesprächsverlauf.
+
+Lecktest weiterhin: ohne Schleuse 20 Treffer, mit Schleuse **0**, Gespräche geblockt. +2 Tests (Gedächtnis-Prompt wird ersetzt, registrierte bleiben; Code aus dem Chat ohne Verlauf).
+
+Volle Suite **1813 passed, 1 skipped**, Electron 290, `scan_files.py` 0 Funde.
+
+Nebenbei vorbereitet (Phase 3, noch nicht gemessen, nur in diesem Commit enthalten):
+- **Codegen toleriert die zwei Formfehler des 7B aus dem Basislauf:**
+  - `METHODE:` für eine Funktion ohne `self` gilt als `FUNKTION:` (10 von 48 Läufen scheiterten daran).
+  - In einer Datei ohne Klasse fällt ein irrtümliches `self` weg.
+  - Das Dict-Beispiel im Prompt verlangt jetzt den gleichen Werttyp.
+- **Befehl-oder-Gespräch:** Beginnt ein Satz wie eine Wissens- oder Erklärungsfrage („Erzähl …“, „Warum …“, „Was bedeutet …“), prüft Jev den Stichwort-Treffer bei jeder Länge statt erst ab 10 Wörtern.
+- Beides wird nach der laufenden Schleusen-Messung mit S1/S2 neu gemessen.

@@ -60,9 +60,9 @@ def test_code_requests_lose_secrets_vault_lines_and_settings_fragments(vault):
 
 
 def test_paths_emails_and_names_are_pseudonymized_and_restored():
-    g = gate(private_terms=["Erika"])
+    g = gate(private_terms=["Erika"], allow_conversation=True)
     text = "Erika schreibt aus C:\\Users\\erika\\trinity\\a.py an erika@example.org — Erika fragt."
-    passed = g.apply("openrouter", "x:free", "code", user(text), "Hilf Erika.")
+    passed = g.apply("openrouter", "x:free", "chat", user(text), "Hilf Erika.")
     out = passed.messages[0]["content"]
     assert "Erika" not in out and "erika@" not in out and "C:\\Users" not in out
     assert out.count("<NAME_1>") == 2 and "<PFAD_1>" in out and "<EMAIL_1>" in out and passed.system_prompt == "Hilf <NAME_1>."
@@ -177,3 +177,25 @@ def test_claude_with_placeholders_answers_in_one_restored_piece():
     assert llm.ask("sys", user("Erika braucht Code"), task_type="code", on_chunk=chunks.append) == "Gern, Erika."
     assert chunks == ["Gern, Erika."]
     llm._client.messages.stream.assert_not_called()
+
+
+def test_memory_built_system_prompts_never_leave_only_registered_fixed_ones():
+    """Sicherheits-Review 2026-10-22: ein aus dem Gedächtnis gebauter System-Prompt (identity, Fakten, Sitzung in
+    anderer Formatierung als im Vault) ginge sonst mit Recherche- und Code-Anfragen hinaus."""
+    from backend.services.code_gen_service import SYSTEM_PROMPT
+    from backend.services.data_gate import NEUTRAL_SYSTEM_PROMPTS, register_safe_system_prompt
+
+    memory_prompt = "Du bist Trinity.\nFakten: Nutzer: hat Termin beim Kardiologen am Dienstag"
+    for task_type, policy in (("research", "recherche"), ("code", "code")):
+        passed = gate().apply("openrouter", "x:free", task_type, user("Frage?"), memory_prompt)
+        assert passed.system_prompt == NEUTRAL_SYSTEM_PROMPTS[policy] and passed.redactions["systemprompt_ersetzt"] == 1
+    assert gate().apply("openrouter", "x:free", "code", user("x"), SYSTEM_PROMPT).system_prompt == SYSTEM_PROMPT
+    register_safe_system_prompt("Fester Lern-Text.")
+    assert gate().apply("gemini", "m", "learn", user("x"), "Fester Lern-Text.").system_prompt == "Fester Lern-Text."
+
+
+def test_code_from_a_chat_turn_sends_only_the_request_not_the_history():
+    history = [{"role": "user", "content": "Ich bin krank."}, {"role": "assistant", "content": "Gute Besserung."},
+               {"role": "user", "content": "Schreib mir eine Funktion, die Primzahlen findet."}]
+    passed = gate().apply("openrouter", "x:free", "code", history, None)
+    assert [m["content"] for m in passed.messages] == ["Schreib mir eine Funktion, die Primzahlen findet."]

@@ -55,6 +55,8 @@ import re
 import textwrap
 from pathlib import Path
 
+from backend.services.data_gate import register_safe_system_prompt
+
 logger = logging.getLogger("trinity.code_gen_service")
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
@@ -93,7 +95,8 @@ SYSTEM_PROMPT = (
     "def handle_beispiel(self, text):\n"
     "    return \"Beispiel.\"\n\n"
     "Einem Dict auf Modulebene (z.B. einer Tabelle wie INTENT_KEYWORDS) einen NEUEN Eintrag hinzufügen — "
-    "nur Schlüssel und Wert, ohne geschweifte Klammern:\n"
+    "nur Schlüssel und Wert, ohne geschweifte Klammern; der Wert hat denselben Typ wie die übrigen Einträge "
+    "dieses Dicts (Text bleibt Text, Liste bleibt Liste):\n"
     "EINTRAG: TABELLE\n"
     "\"neuer_schluessel\": [\"wert\"]\n\n"
     "Einen fehlenden Import ergänzen (genau eine Zeile):\n"
@@ -103,6 +106,10 @@ SYSTEM_PROMPT = (
     "So wenige Bausteine wie möglich, die Änderung so klein wie möglich und passend zum bestehenden "
     "Code-Stil (Kommentar-Dichte, Namensgebung, Docstrings — siehe umgebender Code)."
 )
+
+
+# Fester, unpersönlicher Text — darf durch die Datenschleuse hinaus (Code-Spezialist, Linie S Phase 2).
+register_safe_system_prompt(SYSTEM_PROMPT)
 
 
 class CodeGenService:
@@ -250,6 +257,22 @@ class CodeGenService:
             if " ".join(code.split()) in _PROMPT_EXAMPLE_CODE:
                 raise ValueError("Das ist das Format-Beispiel aus der Anleitung, nicht die gewünschte Änderung — "
                                  "liefere die Bausteine für genau diese Aufgabe.")
+            if kind in ("FUNKTION", "METHODE"):
+                code = cls._drop_stray_self(source, code)
+            if kind == "METHODE":
+                class_name, _, method_name = name.partition(".")
+                target = method_name or class_name
+                node = cls._definition(code, target)
+                first_arg = node.args.args[0].arg if node.args.args else ""
+                known_class = bool(method_name) and any(
+                    isinstance(n, ast.ClassDef) and n.name == class_name for n in ast.walk(ast.parse(source)))
+                if first_arg not in ("self", "cls") and not known_class:
+                    # Linie S (2026-10-22, echt gemessen): qwen2.5:7b schrieb „METHODE: local_timeout“ und
+                    # „METHODE: Orchestrator.weekly_report“ für Modulfunktionen (10 von 48 Läufen scheiterten
+                    # daran) — eine Funktion ohne self in einer Klasse, die es nicht gibt, ist eine FUNKTION.
+                    kind, name = "FUNKTION", target
+                elif not method_name:
+                    name = f"?.{target}"          # bloßer Name mit self: die Klasse kommt aus dem Vorschlag
             if kind == "FUNKTION":
                 node = cls._definition(code, name)
                 first_arg = node.args.args[0].arg if node.args.args else ""
@@ -445,6 +468,18 @@ class CodeGenService:
             spacer = [""] if after and after[0].strip() else []
             lines = [*lines[: klass.end_lineno], "", *cls._indented(code, indent), *spacer, *after]
         return "\n".join(lines)
+
+    @staticmethod
+    def _drop_stray_self(source: str, code: str) -> str:
+        """Eine Datei ohne jede Klasse kennt kein self (echt gemessen, Linie S 2026-10-22: „def idle_check_in(self)“
+        für user_messages.py) — dann fällt der erste Parameter weg und es wird eine Modulfunktion."""
+        try:
+            if any(isinstance(n, ast.ClassDef) for n in ast.walk(ast.parse(source))):
+                return code
+        except SyntaxError:
+            return code
+        return re.sub(r"^(\s*(?:async\s+)?def\s+\w+\()\s*(?:self|cls)\s*(?:,\s*|(?=\)))", r"\1", code,
+                      count=1, flags=re.MULTILINE)
 
     @staticmethod
     def _has_function(source: str, name: str) -> bool:

@@ -59,6 +59,12 @@ from datetime import datetime
 from pathlib import Path
 
 from backend.services import self_optimize
+from backend.services.data_gate import register_safe_system_prompt
+
+# Feste, unpersönliche System-Prompts des Lern-Modus — dürfen durch die Datenschleuse hinaus (Linie S Phase 2).
+_PLAN_SYSTEM = register_safe_system_prompt("Du planst eine kurze, zielgerichtete Recherche.")
+_EXTRACT_SYSTEM = register_safe_system_prompt("Du wertest Recherche-Quellen sorgfältig und quellentreu aus.")
+_SUMMARY_SYSTEM = register_safe_system_prompt("Du fasst Recherche-Ergebnisse präzise und lernfreundlich zusammen.")
 from backend.services.config import get as cfg_get
 from backend.services.memory_service import _slugify
 from backend.services.web_search_service import WebSearchService
@@ -922,7 +928,7 @@ class LearnAgent:
             "2. <Unterthema auf Deutsch> | <kurzer englischer Suchbegriff>\n"
             "Der englische Suchbegriff enthält immer das Hauptthema (z.B. \"python asyncio tasks\")."
         )
-        text = await self._llm(session, "Du planst eine kurze, zielgerichtete Recherche.", prompt, timeout=budget)
+        text = await self._llm(session, _PLAN_SYSTEM, prompt, timeout=budget)
         subtopics, domain = self._parse_plan(text or "", count)
         if len(subtopics) < 3:
             session.notes.append("Lernplan ohne LLM erstellt (Modell zu langsam oder nicht erreichbar)")
@@ -1098,7 +1104,7 @@ class LearnAgent:
             "QUELLEN:\n1: gut | schwach | unpassend\n(eine Zeile pro Quelle)"
         )
         text = await self._llm(
-            session, "Du wertest Recherche-Quellen sorgfältig und quellentreu aus.", prompt, timeout=remaining,
+            session, _EXTRACT_SYSTEM, prompt, timeout=remaining,
         ) if session is not None else None
         if not text:
             return self._mechanical_result(subtopic, sources, note="ohne LLM-Auswertung (Zeit/Modell)")
@@ -1268,7 +1274,7 @@ class LearnAgent:
         )
         session.status, session.phase_label = "synthesizing", "Wissen wird zusammengefasst"
         self._broadcast_progress(session)
-        text = await self._llm(session, "Du fasst Recherche-Ergebnisse präzise und lernfreundlich zusammen.", prompt, timeout=remaining)
+        text = await self._llm(session, _SUMMARY_SYSTEM, prompt, timeout=remaining)
         if not text:
             session.notes.append("Synthese mechanisch (LLM nicht rechtzeitig fertig)")
             return knowledge

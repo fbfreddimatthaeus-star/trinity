@@ -9,6 +9,9 @@ eingehängt über cloud_llm_service.outbound_gate(). Reihenfolge je Anfrage:
      Vorschlags-Analyse der Selbstentwicklung — sie liest Unterhaltungen) bleiben auf dem Gerät, außer der
      Nutzer erlaubt es ausdrücklich (`data_gate.allow_conversation`). Geblockt -> GateBlocked, der Router
      antwortet lokal (Regel 5).
+  1b. System-Prompts: nur registrierte, feste Texte (register_safe_system_prompt) gehen hinaus; jeder andere
+     (aus dem Gedächtnis gebaut, mit Skills, …) wird durch einen neutralen ersetzt. Code und Recherche schicken
+     nur die letzte Nachricht, nie den Gesprächsverlauf.
   2. Feste Regeln, unabhängig von jedem Modell: Schlüssel/Tokens (Muster + die echten Werte aus
      settings.json) -> [SCHLÜSSEL]; Zeilen aus dem Vault (identity, Fakten, Sitzung, Skills) ->
      [aus dem Gedächtnis entfernt]; settings.json-Fragmente mit Geheimnissen -> [SCHLÜSSEL].
@@ -66,6 +69,24 @@ _SECRET_PATTERNS = [
 _PATH_RE = re.compile(r"[A-Za-z]:[\\/]+(?:Users|Benutzer)[\\/]+[^\s\"'<>|,;)\]]+", re.IGNORECASE)
 _EMAIL_RE = re.compile(r"\b[\w.+\-]+@[\w\-]+\.[\w.\-]+\b")
 _PLACEHOLDER_RE = re.compile(r"<(NAME|PFAD|EMAIL)_(\d+)>")
+
+
+# System-Prompts, die nachweislich nichts Persönliches enthalten (feste Texte im Code, beim Import registriert).
+# Jeder andere System-Prompt — z.B. aus dem Gedächtnis gebaut (identity, Fakten, Sitzung) oder mit angehängten
+# Skills — wird für draußen durch einen neutralen ersetzt. Sicherheits-Review 2026-10-22: der Abgleich mit
+# Vault-Zeilen allein erkennt umformatierte Gedächtnis-Inhalte ("Nutzer: …" statt "**User:** …") nicht.
+_SAFE_SYSTEM_PROMPTS: set[str] = set()
+NEUTRAL_SYSTEM_PROMPTS = {
+    CODE: "Du bist ein erfahrener Python-Entwickler. Antworte präzise, mit Code und knappen Erklärungen auf Deutsch.",
+    RESEARCH: "Du bist ein sachlicher Recherche-Assistent. Antworte knapp, korrekt und auf Deutsch.",
+    FIXED: None,
+}
+
+
+def register_safe_system_prompt(text: str) -> str:
+    """Einen FESTEN, unpersönlichen System-Prompt für draußen freigeben (gibt ihn unverändert zurück)."""
+    _SAFE_SYSTEM_PROMPTS.add(str(text).strip())
+    return text
 
 
 class GateBlocked(Exception):
@@ -229,10 +250,14 @@ class DataGate:
         limit = self.max_chars.get(policy, DEFAULT_MAX_CHARS[CONVERSATION])
         cleaned: list[dict] = []
         last_user = max((i for i, m in enumerate(messages) if m.get("role") == "user"), default=-1)
-        if policy == RESEARCH and last_user >= 0 and len(messages) > 1:
-            # "Recherche: nur Suchfrage" — der Gesprächsverlauf (die letzten 8 Nachrichten) bleibt zu Hause
+        if policy in (RESEARCH, CODE) and last_user >= 0 and len(messages) > 1:
+            # "Recherche: nur Suchfrage", Codegen nur die Aufgabe — der Gesprächsverlauf bleibt zu Hause
             counts["verlauf_entfernt"] = len(messages) - 1
             messages, last_user = [messages[last_user]], 0
+        if policy in NEUTRAL_SYSTEM_PROMPTS and isinstance(system_prompt, str) \
+                and system_prompt.strip() not in _SAFE_SYSTEM_PROMPTS:
+            counts["systemprompt_ersetzt"] = 1
+            system_prompt = NEUTRAL_SYSTEM_PROMPTS[policy]
         for index, message in enumerate(messages):
             content = message.get("content")
             if not isinstance(content, str):

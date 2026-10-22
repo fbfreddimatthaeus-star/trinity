@@ -18,7 +18,7 @@ import pytest
 
 from backend.services import code_gen_service as cgs
 from backend.services import token_log
-from backend.services.code_gen_service import CodeGenService
+from backend.services.code_gen_service import SYSTEM_PROMPT, CodeGenService
 
 
 @pytest.fixture(autouse=True)
@@ -458,3 +458,36 @@ def test_invented_values_are_refused_but_existing_todos_do_not_count():
     new = CodeGenService._apply_blocks(source, CodeGenService._parse_blocks(
         "FUNKTION: frei\ndef frei():\n    return 1  # TODO später\n"))
     assert "return 1  # TODO später" in new
+
+
+# ----------------------------------------------------------------------
+# Linie S Phase 3 (2026-10-22) — Formfehler, die qwen2.5:7b im Basislauf tatsächlich lieferte
+# ----------------------------------------------------------------------
+def test_methode_for_a_module_function_is_treated_as_funktion():
+    for header in ("METHODE: frei", "METHODE: Orchestrator.frei"):
+        namespace = {}
+        exec(compile(_apply(f"{header}\ndef frei():\n    return 9\n"), "<t>", "exec"), namespace)
+        assert namespace["frei"]() == 9 and namespace["Foo"]().bar() == 1, header
+
+
+def test_a_bare_methode_with_self_still_goes_into_the_class():
+    namespace = {}
+    exec(compile(CodeGenService._apply_blocks(CLASS_SOURCE, CodeGenService._parse_blocks(
+        "METHODE: neu\ndef neu(self):\n    return 7\n"), {"Foo"}), "<t>", "exec"), namespace)
+    assert namespace["Foo"]().neu() == 7 and "neu" not in namespace
+
+
+def test_self_in_a_file_without_classes_is_dropped():
+    source = "def a():\n    return 1\n"
+    for raw in ("FUNKTION: neu\ndef neu(self, x):\n    return x\n", "METHODE: ?.neu\ndef neu(self, x):\n    return x\n"):
+        namespace = {}
+        exec(compile(CodeGenService._apply_blocks(source, CodeGenService._parse_blocks(raw)), "<t>", "exec"), namespace)
+        assert namespace["neu"](3) == 3, raw
+    namespace = {}
+    exec(compile(CodeGenService._apply_blocks(source, CodeGenService._parse_blocks(
+        "FUNKTION: leer\ndef leer(self):\n    return 4\n")), "<t>", "exec"), namespace)
+    assert namespace["leer"]() == 4
+
+
+def test_the_dict_example_asks_to_keep_the_value_type():
+    assert "Text bleibt Text, Liste bleibt Liste" in SYSTEM_PROMPT
