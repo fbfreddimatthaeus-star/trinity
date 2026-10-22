@@ -2,7 +2,7 @@
 
 > Claude Code: Lies diese Datei + CLAUDE.md + TRINITY_Zieldatei.md am Anfang jeder Session. Fasse in 3 Sätzen zusammen was fertig ist, was offen ist, und womit du weitermachst. Dann arbeite ohne weitere Bestätigung.
 >
-> **Stand 2026-10-22 (morgens):** Linie S Phase 1 abgeschlossen (Basiswert), Phase 2 Datenschleuse gebaut (Lecktest 0), Phase 3 erste Runde gemessen (S1 56 %, S2 ehrlich 5/5, 0 erfundene Angaben). Lokal laufen qwen2.5:7b + llama3.1:8b. **Die aktuelle Offen-Liste steht direkt hierunter**, die Details in den Abschnitten „2026-10-21/22 …“ am Ende.
+> **Stand 2026-10-22 (abends):** Linie S Phase 2 abgeschlossen. Drei Kandidaten auf derselben Pipeline gemessen (offen: A qwen2.5:7b 67 %, B Laguna 67 %, C North Mini Code 71 %), die 8 finalen Aufgaben je einmal (A 29 %, B 50 %, C 42 %). **Entscheidung nach deiner Regel:** Selbstentwicklung über OpenRouter (Opt-in, Laguna → North Mini Code → lokal), keine Hardware. Englisch: Erkennung, Antworten, kokoro-Stimme. **Die aktuelle Offen-Liste steht direkt hierunter.**
 >
 > **Stand 2026-09-27 (Nachmittag):** Plan „was Claude noch umsetzen kann“ (A1–A4, B-a–B-e, C1, C2, D1–D3) umgesetzt, dazu die Ursachen der gescheiterten Code-Generierung behoben (die Selbstentwicklung läuft jetzt bis zur Telegram-Genehmigung). Danach die Verbesserungen 4.3 (Stichwörter: UND-Gruppen + Jev prüft gelernte Intents immer), 4.4 (Gemini pausiert nach dem Tageslimit) und 4.6 (Codebase-Index nur noch für geänderte Dateien: 44 s → 0,1 s) umgesetzt und committet; danach 4.2a (Rauchtest für neue Befehle der Selbstentwicklung, echter Pipeline-Lauf bis zur Genehmigung) samt zwei dabei gefundenen Fehlern (Worktree ohne neue Dateien, Tests, die gelernte Intents nicht vertrugen). Backend 1660 Tests (volle Suite), Electron 290. **Was noch offen ist, steht gesammelt im Abschnitt „Offen: Tests, Pläne und Verbesserungen“ direkt hierunter, der Plan für den Rest in dessen Unterabschnitt 6.**
 
@@ -23,20 +23,19 @@ Die frühere Referenz auf eine `SESSION_START_PROMPT.md` (in einer älteren Fass
 ### Stand der Fertig-Kriterien von Linie S (Zieldatei)
 | Kriterium | Ziel | Stand | Nächster Hebel |
 |---|---|---|---|
-| Benchmark ohne Eingriff (S1, offene Aufgaben) | ≥ 70 % | **56 %** (Kandidat A qwen2.5:7b, nach Phase 3; Basiswert 46 %) | stärkeres Code-Modell — Kandidat B `poolside/laguna-s-2.1:free` (braucht OpenRouter-Key) |
-| genehmigte Vorschläge mit echter Wirkung | ≥ 8/10 | noch keine Daten — die Wirkungs-Rückfrage ist gebaut (S1.8) | Vorschläge genehmigen; 24 h später fragt Telegram |
-| erfundene Angaben | < 1 pro 20 Antworten | **0,0** (S2, offene Fragen; Basiswert 2,0) | an den finalen Fragen bestätigen |
-| zwei Wochen Wochenrhythmus + ein Vorschlag ohne Nachbessern | 2 Wochen | Rhythmus gebaut, ab jetzt aktiv | Zeit; ehrlich: mit dem 7B ist ein Vorschlag ohne Nachbessern unwahrscheinlich |
-| Lecktest der Datenschleuse | 0 Funde | **0** (ohne Schleuse 20) | — |
-| Antwortqualität voll gegen gekürzt | kein Verlust | **kein Verlust** bei Codegen (0 Ersetzungen nötig); Recherche ungemessen | echter Cloud-Lauf mit Key |
+| Benchmark ohne Eingriff (S1) | ≥ 70 % | **offen 71 %** (C2), 67 % (A2, B2) · **final 50 %** (B), 42 % (C), 29 % (A) | Stufe 4 (zwei Dateien) und 6 (Test schreiben): 0–2 von 12 bei allen; die finalen Aufgaben bestehen zur Hälfte aus genau diesen |
+| genehmigte Vorschläge mit echter Wirkung | ≥ 8/10 | noch keine Daten (Wirkungs-Rückfrage gebaut) | Vorschläge genehmigen; 24 h später fragt Telegram |
+| erfundene Angaben | < 1 pro 20 | **0,0** (S2, offene Fragen) | an den finalen Fragen bestätigen |
+| zwei Wochen Wochenrhythmus + ein Vorschlag ohne Nachbessern | 2 Wochen | Rhythmus aktiv seit 22.10. | Zeit; mit dem Code-Spezialisten (Opt-in) realistischer |
+| Lecktest der Datenschleuse | 0 Funde | **0** | — |
+| Antwortqualität voll gegen gekürzt | kein Verlust | kein Verlust bei Codegen | — |
 
 ### 1. Braucht dich (Entscheidung, Zugang)
-- ~~OpenRouter-Key~~ ✅ 22.10. eingetragen — Kandidat B läuft, danach C, dann EINMAL die 8 finalen Aufgaben, Fugu-Export, Hardware-Entscheidung nach deiner Regel.
-- ~~Widersprüche in der Zieldatei~~ ✅ 22.10. entschieden: Gespräche dürfen zu Groq, ganze Repos zu Gemini, nur die Modelle der Ziel-Architektur (Abschnitt „2026-10-22 — Deine Entscheidungen umgesetzt“). **Offen nur:** der S1.6-Satz „Gespräch: nichts“ in der Zieldatei ist damit überholt — ändere ich nur auf dein Wort.
-- **Groq-Key (optional)** im Models-Panel → Eil- und Sprachantworten über Llama 3.3 70B. Ohne Key bleibt jedes Gespräch lokal. Soll Groq auch dein Gedächtnis sehen: `data_gate.conversation_memory: true`.
-- ~~Doku-Abgleich (Z4)~~ ✅ 22.10. in CLAUDE.md übernommen.
-- ~~kokoro-Stimme~~ ✅ 22.10. Englisch spricht kokoro (`af_heart`, ohne Download); Deutsch bleibt pyttsx3.
-- ~~Richter gegenprüfen, Privatordner sichern, Lern-Abweichung ansehen~~ ✅ 22.10. von dir erledigt. `GESPRAECHSKRITERIEN.md` bleibt optional.
+- **Selbstentwicklung über OpenRouter einschalten (Opt-in, Empfehlung nach deiner Hardware-Regel):** in `config/settings.json` `specialists.enabled: true` und `specialists.roles.code.enabled: true`. Dann rechnet der Codegen der Selbstentwicklung über Laguna S 2.1, bei Ausfall North Mini Code, sonst wie bisher lokal. Es geht nur die Aufgabe durch die Datenschleuse, kostenlos (Limit 0 $).
+- **Fugu-Daten übernehmen?** `results/fugu_export_2026-10-22.json` (144 Bewertungen A2/B2/C2) an `logs/interactions.json` anhängen, dann lernt Fugu beim nächsten Training mit. Nur auf dein Wort.
+- **Groq-Key (optional)** → Eil- und Sprachantworten über Llama 3.3 70B; ohne Key bleibt jedes Gespräch lokal.
+- **Zieldatei S1.6** „Gespräch: nichts“ ist durch deine Groq-Entscheidung überholt — anpassen nur auf dein Wort.
+- (22.10. erledigt: OpenRouter-Key, Widersprüche entschieden, Doku-Abgleich, englische Stimme, Richter-Stichproben, Privatordner.)
 
 ### 2. Nach dem nächsten Backend-Neustart kurz ansehen
 - Auf Englisch sprechen („What time is it?“) → Trinity erkennt Englisch, antwortet auf Englisch und spricht mit der kokoro-Stimme `af_heart`. Deutsch bleibt wie bisher.
@@ -2945,3 +2944,37 @@ Zwei davon (Erklärsätze, Funktion unter IMPORT) ließen sich auffangen. Die Pi
   - **Quelle:** Das kam von dir. Du hast um 17:09/17:10 im HUD `voice_loop` und `proactive` umgeschaltet (`settings_changed`, Quelle `hud_panel`) und mit Trinity gesprochen.
   - Der Runner arbeitet im Sandkasten.
 - Volle Suite **1854 passed, 1 skipped**.
+
+## 2026-10-22 — Linie S Phase 2 abgeschlossen: finale Aufgaben je einmal, Hardware-Entscheidung, Fugu-Export
+
+**Die 8 finalen Aufgaben, je Kandidat genau einmal** (3 Läufe je Aufgabe, gleiche Pipeline wie A2/B2/C2). Die Ergebnisse liegen nur im Privatordner (`final/results/`), weil die Patches die Aufgaben verraten würden; vermerkt in `final/evaluated.json`, ein zweiter Lauf ist gesperrt. Hier stehen nur Summen:
+
+| Finale Aufgaben (24 Läufe je Kandidat) | A qwen2.5:7b lokal | **B Laguna S 2.1** | C North Mini Code |
+|---|---|---|---|
+| erster Versuch | 3/24 = 12 % | **11/24 = 46 %** | 9/24 = 38 % |
+| nach Reparatur | 7/24 = 29 % | **12/24 = 50 %** | 10/24 = 42 % |
+| Stufen 1, 2, 3, 5 (je 1 Aufgabe) | 7/12 | **10/12** | **10/12** |
+| Stufe 4 zwei Dateien (2 Aufgaben) | 0/6 | **2/6** | 0/6 |
+| Stufe 6 Test schreiben (2 Aufgaben) | 0/6 | 0/6 | 0/6 |
+| Anbieter-Ausfälle | 0 | 6 | 1 |
+
+**Was das heißt:**
+- **Auf ungesehenen Aufgaben** sind die Free-Modelle klar besser als das lokale 7B: +21 Punkte (B) bzw. +13 (C), bei den Standard-Stufen 10/12 gegen 7/12. Dass A auf den offenen Aufgaben gleichzog (67 %), lag zum Teil an Codegen-Toleranzen, die an genau diesen Aufgaben gelernt wurden. Die finalen Aufgaben zeigen, dass das nicht vollständig verallgemeinert.
+- **Die finalen Aufgaben sind schwerer gewichtet:** 4 von 8 sind Stufe 4/6, bei den offenen 4 von 16. Dort scheitern alle (2 von 36 Läufen). Das ist der Hebel für ≥ 70 %: Selbstentwicklung über mehrere Dateien (Zieldatei 4.9) und Tests schreiben.
+- **B gegen C:** 2 Läufe Unterschied, im Rauschen. Beide sind Modelle der Architektur.
+
+**Hardware-Entscheidung (deine Regel, vorab festgelegt):**
+- **Regel:** „liegt ein Free-Modell klar über dem 14B [hier: A] und das große nicht, wird Selbstentwicklung über OpenRouter (Opt-in, durch die Schleuse) betrieben, lokal bleibt Fallback“.
+- **Ein großes lokales Modell** wurde nicht gemessen: über 14B wird nach deiner Vorgabe nichts geladen (16 GB RAM).
+- **Free-Modell klar über A:** ja, auf den finalen Aufgaben (+21) und im ersten Versuch auf beiden Sätzen (+18 bis +34).
+- **Ergebnis: keine neue Hardware.** Selbstentwicklung über OpenRouter als Opt-in.
+- **Fertig gebaut:** `CodeSpecialistRouter`, Kette Laguna → North Mini Code → lokal, je Aufruf durch die Datenschleuse. Einschalten: siehe Offen-Liste oben.
+
+**Fugu-Export:** `results/fugu_export_2026-10-22.json`, 144 `quality_score`-Einträge aus A2/B2/C2, nur offene Aufgaben. Mittlere Note: qwen 3,12, Laguna 3,50, North Mini Code 3,71. Er steht **nicht** in `memory/` oder `logs/`; Übernahme nur auf dein Wort.
+
+**OpenRouter heute:** 382 von 1.000 Free-Anfragen (lokaler Zähler), 0 $. Ausfälle waren Leerantworten und Ratenlimits (429). Die abendlichen Finals hatten bei B 6 Ausfälle.
+
+**Nächste Hebel (Phase 3, offen):**
+- **Stufe 4: Änderungen über zwei Dateien** — ein Vorschlag, mehrere Zieldateien, Bausteine je Datei. Hängt an der Selbstentwicklung selbst (heute eine Datei je Vorschlag).
+- **Stufe 6: Tests schreiben** — alle drei Modelle 0/12 auf den finalen Aufgaben.
+- **Codegen-Toleranzen Runde 3:** Erklärsätze zwischen Bausteinen, Funktion unter `IMPORT:`. Danach den Gewinner neu messen. Die finalen Aufgaben sind für diese drei Modelle verbraucht; eine erneute Auswertung nur nach deiner Entscheidung.
