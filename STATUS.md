@@ -2836,3 +2836,12 @@ Lauf: `results/2026-10-22_B/`, 16 offene Aufgaben × 3. Gleiche Pipeline wie A n
   - **Ursache:** Das war das laufende Trinity. `codebase_rag` hat meine geänderten Dateien neu indiziert (09:39–09:48), und Fugu hat trainiert (09:59:37, gleiche Zeit wie die Datei).
   - Der Runner arbeitet im Sandkasten. `config/settings.example.json` ist meine Änderung.
 - **Nächster Schritt:** Kandidat C (`cohere/north-mini-code:free`) läuft. Danach je einmal die 8 finalen Aufgaben für A, B und C, mit Ergebnissen im Privatordner (die Patches würden die Aufgaben verraten). Dann Fugu-Export, Hardware-Entscheidung und die Formfehler.
+
+## 2026-10-22 — Englisch: Rückmeldungen der Windows-Befehle, getippte englische Befehle
+
+- **Rückmeldungen:** In einem englischen Gespräch kommen sie jetzt englisch, also auch mit der englischen Stimme. Beispiele: „Opened Spotify.“, „Closed Word.“, „I won't close Explorer on my own …“.
+  - **Umsetzung:** `user_messages.to_english()` übersetzt die bekannten festen Texte (genau oder per Muster), Unbekanntes bleibt unverändert.
+  - **Gesprächssprache:** `Orchestrator.turn_language` setzt `process_turn`, wie bei der TTS.
+- **Getippte englische Befehle:** „Open Spotify“ hat zu wenige Wörter für die Text-Erkennung. Ein englischer Befehl am Satzanfang (`is_english_command`) zählt deshalb jetzt als Englisch. Gesprochenes kommt ohnehin mit der Whisper-Sprache.
+- „Remember that …“ antwortet in einem englischen Gespräch mit „Got it: …“.
+- Volle Suite **1847 passed, 1 skipped**.

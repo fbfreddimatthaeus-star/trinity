@@ -273,3 +273,54 @@ BROWSER_NOT_FOUND = (
     "Trage den Pfad in config/settings.json unter apps.browser ein."
 )
 
+
+
+# --- Englisch (2026-10-22, Nutzer: "ich rede auf Englisch") ---
+# Die Rückmeldungen der Windows-Befehle, wenn das Gespräch englisch ist (Orchestrator.turn_language) — sonst
+# spräche Trinity "Spotify geöffnet." mit der deutschen Stimme mitten in ein englisches Gespräch.
+_ENGLISH_EXACT = {
+    "Gewechselt.": "Switched.",
+    "Dieses Fenster finde ich gerade nicht.": "I can't find that window right now.",
+    "Kopiert.": "Copied.",
+    "Kopieren hat nicht geklappt.": "Copying didn't work.",
+    "Verschoben.": "Moved.",
+    "Verschieben hat nicht geklappt.": "Moving didn't work.",
+    "In die Zwischenablage kopiert.": "Copied to the clipboard.",
+    "Zwischenablage hat nicht funktioniert.": "The clipboard didn't work.",
+    "Browser geöffnet.": "Browser opened.",
+    "Browser konnte ich nicht öffnen.": "I couldn't open the browser.",
+    "Das kann ich gerade nicht öffnen.": "I can't open that right now.",
+    "Im Standard-Browser geöffnet.": "Opened in your default browser.",
+    "Konnte die Seite nicht öffnen.": "Couldn't open the page.",
+    "Geöffnet.": "Opened.",
+    "Konnte das nicht öffnen — existiert der Pfad?": "Couldn't open that — does the path exist?",
+    "Dabei ist etwas schiefgegangen.": "Something went wrong.",
+    "Diesen Windows-Befehl kann ich noch nicht ausführen.": "I can't do that Windows command yet.",
+    "Den Befehl habe ich nicht verstanden.": "I didn't understand that command.",
+    "Die App geöffnet.": "App opened.",
+    "Konnte die App nicht öffnen.": "Couldn't open the app.",
+    "Die App ist geschlossen.": "The app is closed.",
+    CLOSE_APP_UNAVAILABLE: "I can't close apps right now — you'll have to do that yourself.",
+    BROWSER_NOT_FOUND: "I can't find a browser (Chrome, Brave or Edge). Add its path in config/settings.json "
+                       "under apps.browser.",
+}
+_ENGLISH_PATTERNS = [
+    (re.compile(r"^Ich habe (.+) zum Schließen aufgefordert, aber es ist noch offen — .*$", re.DOTALL),
+     r"I asked \1 to close, but it's still open — maybe it's asking whether to save."),
+    (re.compile(r"^(.+) schließe ich nicht von mir aus — das überlasse ich dir\.$"),
+     r"I won't close \1 on my own — I'll leave that to you."),
+    (re.compile(r"^(.+) läuft gerade nicht\.$"), r"\1 isn't running right now."),
+    (re.compile(r"^Konnte (.+) nicht öffnen\.$"), r"Couldn't open \1."),
+    (re.compile(r"^(.+) geöffnet\.$"), r"Opened \1."),
+    (re.compile(r"^(.+) geschlossen\.$"), r"Closed \1."),
+]
+
+
+def to_english(text: str) -> str:
+    """Englische Fassung einer bekannten Rückmeldung; Unbekanntes bleibt, wie es ist."""
+    if text in _ENGLISH_EXACT:
+        return _ENGLISH_EXACT[text]
+    for pattern, replacement in _ENGLISH_PATTERNS:
+        if pattern.match(text):
+            return pattern.sub(replacement, text)
+    return text

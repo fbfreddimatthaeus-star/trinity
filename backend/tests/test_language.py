@@ -89,3 +89,33 @@ def test_short_answers_take_the_language_of_the_conversation():
     assert language.detect("It's 09:47 on Thursday, October 22, 2026.") == "en"
     assert language.detect("Eight legs.", default="en") == "en" and language.detect("Eight legs.") == "de"
     assert language.detect("Ich bin noch da. Brauchst du was?", default="en") == "de"     # klar deutsch bleibt deutsch
+
+
+def test_english_windows_command_gets_an_english_confirmation():
+    import json as _json
+
+    from backend.agents.orchestrator import Orchestrator
+    from backend.services import user_messages
+
+    router = MagicMock()
+    router.ask.return_value = {"text": _json.dumps({"action": "open_app", "args": {"name": "Spotify"}}),
+                               "source": "ollama-qwen2.5:7b"}
+    control = MagicMock()
+    control.start_app.return_value = True
+    orchestrator = Orchestrator(router, MagicMock(), MagicMock(), control_service=control)
+    assert orchestrator.handle_windows("Öffne Spotify") == "Spotify geöffnet."
+    orchestrator.turn_language = "en"
+    assert orchestrator.handle_windows("Open Spotify") == "Opened Spotify."
+    assert user_messages.to_english(user_messages.close_app_result("protected", "Explorer")) == \
+        "I won't close Explorer on my own — I'll leave that to you."
+    assert user_messages.to_english("Etwas Unbekanntes.") == "Etwas Unbekanntes."
+
+
+def test_a_typed_english_command_counts_as_english_and_reaches_voice_and_replies():
+    from backend.tests.test_main import make_core
+
+    core = make_core()
+    assert core._reply_language("Open Spotify") == "en" and core._reply_language("Öffne Spotify") == "de"
+    core.orchestrator.handle_windows = MagicMock(return_value="Opened Spotify.")
+    core.process_turn("Open Spotify", speak=False)
+    assert core.tts.turn_language == "en" and core.orchestrator.turn_language == "en"

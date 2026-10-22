@@ -331,6 +331,13 @@ ENGLISH_COMMANDS: list[tuple[re.Pattern, str]] = [
 _EN_REMEMBER = ENGLISH_COMMANDS[0][0]
 
 
+def is_english_command(text: str) -> bool:
+    """„Open Spotify“ hat zu wenige Wörter für die Spracherkennung — ein englischer Befehl am Satzanfang
+    zeigt die Sprache trotzdem eindeutig."""
+    lowered = str(text or "").lower().strip()
+    return any(pattern.match(lowered) for pattern, _ in ENGLISH_COMMANDS)
+
+
 # Wörter, mit denen Nutzer "irgendeinen Browser" meinen (siehe ControlService.BROWSER_ALIASES).
 BROWSER_NAMES = {"browser", "webbrowser", "web-browser", "internet", "internetbrowser", "standardbrowser"}
 # Nur dann Trinitys eigener Playwright-Browser (open_browser) statt des Standard-Browsers.
@@ -368,6 +375,8 @@ class Orchestrator:
         self.decision_engine = decision_engine
         self.goal_agent = goal_agent
         self.fugu = fugu_coordinator
+        # Sprache des laufenden Gesprächs (TrinityCore.process_turn, 2026-10-22) — für Rückmeldungen
+        self.turn_language: str | None = None
 
     # ------------------------------------------------------------------
     # Jev: Intent-Prüfung (2026-09-25)
@@ -492,7 +501,8 @@ class Orchestrator:
         try:
             self.memory.append_fact(fact)
             logger.info("Fakt gemerkt: %s", fact)
-            return f"{'Got it' if language.detect(text) == language.ENGLISH else 'Gemerkt'}: {fact}"
+            english = language.ENGLISH in (self.turn_language, language.detect(text))
+            return f"{'Got it' if english else 'Gemerkt'}: {fact}"
         except Exception as exc:  # noqa: BLE001
             logger.error("Fakt konnte nicht gespeichert werden: %s", exc)
             return "Das konnte ich mir gerade nicht merken, versuch's gleich nochmal."
@@ -726,6 +736,11 @@ class Orchestrator:
 
     # ------------------------------------------------------------------
     def handle_windows(self, text: str) -> str:
+        reply = self._handle_windows(text)
+        # 2026-10-22: in einem englischen Gespräch auch die Rückmeldung auf Englisch (und damit mit englischer Stimme)
+        return user_messages.to_english(reply) if self.turn_language == language.ENGLISH else reply
+
+    def _handle_windows(self, text: str) -> str:
         parse_prompt = (
             "Du bist ein Befehls-Parser für Windows-Steuerung. Analysiere den "
             "folgenden Nutzer-Befehl und gib AUSSCHLIESSLICH ein einzeiliges "

@@ -27,7 +27,7 @@ from pathlib import Path
 from backend.agents.fugu_coordinator import FuguCoordinator
 from backend.agents.goal_agent import GoalAgent
 from backend.agents.learn_agent import LearnAgent
-from backend.agents.orchestrator import Orchestrator, classify_intent, classify_task_type
+from backend.agents.orchestrator import Orchestrator, classify_intent, classify_task_type, is_english_command
 from backend.agents.self_dev_orchestrator import SelfDevOrchestrator
 from backend.agents.web_research_agent import WebResearchAgent
 from backend.services import config as config_module
@@ -831,7 +831,8 @@ class TrinityCore:
         heard = getattr(self, "_heard_language", None)
         if heard and heard[0] == text and heard[1] in (language.GERMAN, language.ENGLISH):
             return heard[1]
-        return language.detect(text)
+        detected = language.detect(text)
+        return language.ENGLISH if detected == language.GERMAN and is_english_command(text) else detected
 
     def handle_user_text(self, text: str, task_type: str = "chat", on_chunk=None) -> dict:
         """`on_chunk` (Block A1): None (Standard, unverändert) oder ein
@@ -1224,8 +1225,11 @@ class TrinityCore:
         `_run_two_stage_turn`), pro Sprech-Häppchen eine.
         """
         self.broadcast({"type": "message", "role": "user", "text": text})
-        # Sprache dieses Gesprächs für die Stimme: kurze Antworten ("Eight legs.") verraten ihre Sprache nicht
-        self.tts.turn_language = self._reply_language(text)
+        # Sprache dieses Gesprächs für Stimme und Rückmeldungen: kurze Antworten ("Eight legs.", "Spotify
+        # geöffnet.") verraten ihre Sprache nicht bzw. kommen aus festen deutschen Texten
+        turn_language = self._reply_language(text)
+        self.tts.turn_language = turn_language
+        self.orchestrator.turn_language = turn_language
         intent = classify_intent(text)
         if intent != "chat":
             # Jev (2026-09-25): bei LANGEN Nachrichten prüft die DecisionEngine mit
