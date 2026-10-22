@@ -1,0 +1,38 @@
+{
+  "candidate": "B",
+  "label": "Poolside Laguna S 2.1 (Code-Spezialist der Ziel-Architektur, OpenRouter Free)",
+  "model": {
+    "provider": "openrouter",
+    "model": "poolside/laguna-s-2.1:free",
+    "temperature": "Anbieter-Standard (nicht gesetzt)",
+    "date": "2026-10-22T07:09:07+00:00",
+    "requests_left_today": 898
+  },
+  "commit": "67d670e49c9945da2edbf2f7a829ef17fd4e5f36",
+  "fixed_commit": "91d826fce064fc1f588bee269898b340ff39c8ba",
+  "date": "2026-10-22T07:09:07+00:00",
+  "private_available": true,
+  "runs": 3,
+  "with_tests": true,
+  "judge": "llama3.1:8b",
+  "suite": [
+    "s1"
+  ],
+  "s1_minutes": 102.8,
+  "echte_daten_veraendert": {
+    "changed": [
+      "C:\\Users\\[Nutzer]\\trinity-vault\\rag_index\\9638cb3f-ff36-4a92-b08c-0d125ef9f6b4\\data_level0.bin",
+      "C:\\Users\\[Nutzer]\\trinity-vault\\rag_index\\9638cb3f-ff36-4a92-b08c-0d125ef9f6b4\\header.bin",
+      "C:\\Users\\[Nutzer]\\trinity-vault\\rag_index\\9638cb3f-ff36-4a92-b08c-0d125ef9f6b4\\index_metadata.pickle",
+      "C:\\Users\\[Nutzer]\\trinity-vault\\rag_index\\9638cb3f-ff36-4a92-b08c-0d125ef9f6b4\\length.bin",
+      "C:\\Users\\[Nutzer]\\trinity-vault\\rag_index\\9638cb3f-ff36-4a92-b08c-0d125ef9f6b4\\link_lists.bin",
+      "C:\\Users\\[Nutzer]\\trinity-vault\\rag_index\\chroma.sqlite3",
+      "config/settings.example.json",
+      "logs/interactions.json",
+      "logs/trinity.log",
+      "memory/fugu_router.json"
+    ],
+    "missing": [],
+    "added": []
+  }
+}

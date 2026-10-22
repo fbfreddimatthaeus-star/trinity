@@ -2805,3 +2805,34 @@ Nächster Schritt: Stand für dich zusammenfassen (STATUS-Kopf, Offen-Liste).
   - **Ursache:** `(t + 600) − t` ergibt bei stehender Windows-Uhr 600,0000000000005 > 600.
   - **Behebung:** Die beiden Zeitlimit-Prüfungen erlauben jetzt 1e-6 Rundung. Das Programm war richtig.
 - Volle Suite **1845 passed, 1 skipped**.
+
+## 2026-10-22 — Linie S Phase 2: Kandidat B (Poolside Laguna S 2.1, OpenRouter Free) — 69 %, ohne Anbieter-Ausfälle 73 %
+
+Lauf: `results/2026-10-22_B/`, 16 offene Aufgaben × 3. Gleiche Pipeline wie A nach Phase 3 (Codegen-Toleranzen, Schleuse). Jede Anfrage lief durch die Datenschleuse (task_type `code`); das Log liegt im Sandkasten, nicht in deinen Logs. 70 Anfragen von 1.000/Tag, 0 $.
+
+| S1 offene Aufgaben | A qwen2.5:7b lokal (Phase 3) | **B Laguna S 2.1 (Free)** |
+|---|---|---|
+| erster Versuch | 21/48 = 44 % | **27/48 = 56 %** |
+| nach einer Reparatur | 27/48 = 56 % | **33/48 = 69 %** |
+| ohne Anbieter-Ausfälle (3× leere Antwort von OpenRouter) | — | 33/45 = **73 %** |
+| Stufe 1 neue Funktion | 1/9 | 2/9 |
+| Stufe 2 Methode ändern | 8/9 | **9/9** |
+| Stufe 3 Fehler beheben | 6/9 | **9/9** |
+| Stufe 4 zwei Dateien | 3/6 | 2/6 |
+| Stufe 5 neuer Intent | 6/9 | **8/9** |
+| Stufe 6 Test schreiben | 3/6 | 3/6 |
+| Zeit je Lauf (Median) | 130 s | 137 s (Modell-Antwort ~6 s, der Rest ist die Testsuite) |
+| Fehlerarten | Verhalten 18, Format 3 | Format 7, Anbieter 3, Verhalten 5 |
+
+- **Einordnung:** +13 Punkte gegenüber A, klar über dem Rauschmaß (±2–3 von 48 Läufen). Ohne Anbieter-Ausfälle liegt B über dem 70-%-Ziel.
+- **Die Fehler sind andere als bei A:** A scheitert am Verhalten (der Code tut das Falsche), B an unserem Baustein-Format:
+  - **Neue Modul-Konstante:** B will per EINTRAG ein neues Dict bzw. eine neue Modul-Konstante anlegen; EINTRAG kann nur bestehende ergänzen.
+  - **Mehrere Funktionen in einem Baustein.**
+  - **Import über Dateigrenzen:** Bei den Zwei-Datei-Aufgaben liefert B im ersten Baustein-Satz schon den Import für die ZWEITE Datei mit. Beim Erzeugen von `user_messages.py` steht dann `from backend.services.user_messages import budget_warning`, also ein Import aus sich selbst.
+  - **Diese Formfehler sind Phase-3-Arbeit** an offenen Aufgaben (erlaubt). Die echten Verhaltensfehler bleiben, etwa 59,9 s → „1 min 0 s“ statt abgerundet „59 s“, obwohl die Aufgabe „abgerundet“ sagt.
+- **Anbieter:** 3 von 70 Aufrufen kamen leer zurück (`empty`), 0 Rate-Limits. Sie zählen als nicht bestanden und sind getrennt ausgewiesen.
+- **Echte Daten:**
+  - **Schnappschuss-Warnung des Runners:** RAG-Index im Vault, `memory/fugu_router.json` und Logs haben sich geändert.
+  - **Ursache:** Das war das laufende Trinity. `codebase_rag` hat meine geänderten Dateien neu indiziert (09:39–09:48), und Fugu hat trainiert (09:59:37, gleiche Zeit wie die Datei).
+  - Der Runner arbeitet im Sandkasten. `config/settings.example.json` ist meine Änderung.
+- **Nächster Schritt:** Kandidat C (`cohere/north-mini-code:free`) läuft. Danach je einmal die 8 finalen Aufgaben für A, B und C, mit Ergebnissen im Privatordner (die Patches würden die Aufgaben verraten). Dann Fugu-Export, Hardware-Entscheidung und die Formfehler.
