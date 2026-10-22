@@ -1,6 +1,8 @@
 # Vorschlag: Doku-Abgleich CLAUDE.md (Linie Z, Schritt 4)
 
-Stand 2026-10-22. **Nichts davon ist übernommen** — CLAUDE.md und TRINITY_Zieldatei.md ändert nur der Nutzer (bzw. Claude Code auf ausdrückliches Okay, als eigener Commit). Die Zieldatei selbst ist nach deiner Änderung vom 21.10. beim Stack aktuell; veraltet ist vor allem CLAUDE.md. Je Abschnitt: was nicht mehr stimmt → vorgeschlagener Text.
+**Übernommen am 2026-10-22 auf Nutzer-Okay** — angepasst an die Entscheidungen vom selben Tag (Gespräche zu Groq, ganze Repos zu Gemini, nur Modelle der Ziel-Architektur, Englisch mit kokoro). Der Text unten ist der ursprüngliche Vorschlag.
+
+Stand 2026-10-22. CLAUDE.md und TRINITY_Zieldatei.md ändert nur der Nutzer (bzw. Claude Code auf ausdrückliches Okay, als eigener Commit). Die Zieldatei selbst ist nach deiner Änderung vom 21.10. beim Stack aktuell; veraltet ist vor allem CLAUDE.md. Je Abschnitt: was nicht mehr stimmt → vorgeschlagener Text.
 
 ## 1. „ModelRouter — Routing-Logik“ (beschreibt noch 14B/DeepSeek/Claude)
 

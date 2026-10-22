@@ -31,22 +31,16 @@ Die frühere Referenz auf eine `SESSION_START_PROMPT.md` (in einer älteren Fass
 | Antwortqualität voll gegen gekürzt | kein Verlust | **kein Verlust** bei Codegen (0 Ersetzungen nötig); Recherche ungemessen | echter Cloud-Lauf mit Key |
 
 ### 1. Braucht dich (Entscheidung, Zugang)
-- **OpenRouter-Key** (im Models-Panel, OpenRouter steht dort jetzt) → Kandidaten B/C messen, danach EINMAL die 8 finalen Aufgaben, Fugu-Export, Hardware-Entscheidung nach deiner Regel. Vorschlag: B `poolside/laguna-s-2.1:free`, C `nvidia/nemotron-3-super-120b-a12b:free` oder `cohere/north-mini-code:free`. Groq-Key nur, wenn du Eilfragen über Groq willst (siehe nächster Punkt).
-- **Widersprüche in der Zieldatei:**
-  - Groq für Gespräche widerspricht S1.6 „Gespräch: nichts“ — heute bleibt alles lokal; freischalten nur mit `data_gate.allow_conversation`.
-  - Gemini „mit ganzen Repos“ widerspricht der Erlaubnisliste.
-  - Gemini 2.5 Flash / 1.5 Pro, Mixtral (Groq) sind abgeschaltet.
-- **Abweichung prüfen:** Der Lern-Modus (`learn`) schickt öffentlichen Seitentext zum Zusammenfassen hinaus (bereinigt) — sonst bräche dein Gemini-Lernen. „Recherche: nur Suchfrage“ gilt streng für `research`.
-- **Doku-Abgleich (Z4):** CLAUDE.md und Zieldatei kennen weder 7B/8B noch kokoro, Datenschleuse, Linie-S-Werkzeuge; P1.4-Vorschlag dazu. Ändere ich nur mit deinem Okay.
-- **kokoro-Stimme:** Die feinabgestimmte Thorsten-Stimme braucht einen ONNX-Export mit dem offiziellen `kokoro`-Paket (in einem Wegwerf-venv). Hörproben in `outputs/kokoro_probe/` anhören; bis dahin bleibt pyttsx3.
-- **Richter gegenprüfen:** `results/2026-10-22_A-phase3-stil/stichproben.md` (20 Antworten mit Note). `GESPRAECHSKRITERIEN.md` liefern, wenn du eigene Stil-Kriterien willst.
-- **Privatordner sichern:** `C:\Users\Administrator\trinity-benchmark-private\` (Prüfskripte, Lösungen, finale Aufgaben — nicht versioniert).
+- ~~OpenRouter-Key~~ ✅ 22.10. eingetragen — Kandidat B läuft, danach C, dann EINMAL die 8 finalen Aufgaben, Fugu-Export, Hardware-Entscheidung nach deiner Regel.
+- ~~Widersprüche in der Zieldatei~~ ✅ 22.10. entschieden: Gespräche dürfen zu Groq, ganze Repos zu Gemini, nur die Modelle der Ziel-Architektur (Abschnitt „2026-10-22 — Deine Entscheidungen umgesetzt“). **Offen nur:** der S1.6-Satz „Gespräch: nichts“ in der Zieldatei ist damit überholt — ändere ich nur auf dein Wort.
+- **Groq-Key (optional)** im Models-Panel → Eil- und Sprachantworten über Llama 3.3 70B. Ohne Key bleibt jedes Gespräch lokal. Soll Groq auch dein Gedächtnis sehen: `data_gate.conversation_memory: true`.
+- ~~Doku-Abgleich (Z4)~~ ✅ 22.10. in CLAUDE.md übernommen.
+- ~~kokoro-Stimme~~ ✅ 22.10. Englisch spricht kokoro (`af_heart`, ohne Download); Deutsch bleibt pyttsx3.
+- ~~Richter gegenprüfen, Privatordner sichern, Lern-Abweichung ansehen~~ ✅ 22.10. von dir erledigt. `GESPRAECHSKRITERIEN.md` bleibt optional.
 
 ### 2. Nach dem nächsten Backend-Neustart kurz ansehen
-- „Wie spät ist es?“ → Trinity kennt jetzt Datum und Uhrzeit (vorher geraten).
-- Trinity fragt einmal von sich aus nach einem Verbesserungsvorschlag (danach höchstens wöchentlich).
-- Lernen mit Gemini läuft weiter (die Schleuse lässt `learn` durch); im Log steht je Aufruf ein `outbound_request`.
-- Bildanalyse sagt ehrlich „llava:13b ist nicht installiert“ (kommt mit Gemini als Bild-Spezialist).
+- Auf Englisch sprechen („What time is it?“) → Trinity erkennt Englisch, antwortet auf Englisch und spricht mit der kokoro-Stimme `af_heart`. Deutsch bleibt wie bisher.
+- (22.10. erledigt: Uhrzeit, wöchentliche Frage, Gemini-Lernen, Bildanalyse-Meldung.)
 
 ### 3. Weiterhin geparkt
 Langzeit-Ziele laut Zieldatei bis Linie S fertig: Distributed, Portable, Hand/Eye, Gmail, Alpaca, Junior, Distro, WLAN-Präsenz, Ideen-Scout. Dazu aus der alten Liste: Telegram-Whitelist mit fremdem Account, WebAuthn-Fingerabdruck, fremder PC, Wake-Word live, Claude live.
@@ -2686,3 +2680,85 @@ Nächster Schritt: Stand für dich zusammenfassen (STATUS-Kopf, Offen-Liste).
 
 - **Tests:** +1 (Prompt endet mit Ehrlichkeits- und Stil-Satz), Ehrlichkeits-Fälle erweitert.
 - Volle Suite **1822 passed, 1 skipped**, Electron 290, `scan_files.py` 0 Funde.
+
+## 2026-10-22 — Deine Entscheidungen umgesetzt: Groq-Gespräche, Gemini-Repos, nur Architektur-Modelle, Englisch, Doku-Abgleich
+
+**Deine Antworten (22.10.):**
+- OpenRouter-Key ist eingetragen.
+- „Groq kann direkte bekommen“.
+- „Gemini kann Repos bekommen“.
+- „Nur die Modelle aus der Modellarchitektur beachten“.
+- Okay zum Doku-Abgleich.
+- Okay zu englischen Stimmen („ich rede auf Englisch“).
+- Der Rest ist erledigt: Richter-Stichproben gesehen, Privatordner gesichert, Neustart-Punkte angesehen.
+
+**OpenRouter-Key (geprüft über `/api/v1/key`, ohne den Key auszugeben):**
+- **Kontingent:** 1.000 Free-Anfragen pro Tag, Ausgabelimit 0 $ — es kann nichts kosten.
+- **Gelistet als `:free` (22.10.):**
+  - Poolside Laguna S 2.1 und XS 2.1
+  - Cohere North Mini Code
+  - Liquid LFM 2.5 (2.6B)
+- **Nicht gratis:** DeepSeek-R1 und Inception Mercury. Respan ist gar nicht gelistet.
+- **Kandidaten:** B = `poolside/laguna-s-2.1:free` und C = `cohere/north-mini-code:free`, also Haupt- und Backup-Modell der Code-Rolle laut Architektur. Nemotron fällt weg (nicht in der Architektur).
+
+**Datenschleuse (`data_gate.py`):**
+- **Gespräche dürfen zu Groq** (`data_gate.conversation_providers`, Standard `["groq"]`), zu allen anderen Anbietern weiterhin nicht.
+- **Annahme zu „direkte“:** Gespräche ja, mit Verlauf. Statt des Gedächtnis-Prompts geht ein fester Trinity-Prompt hinaus (du-Form, kurz, nichts erfinden, Sprache des Nutzers). Vault-Zeilen werden entfernt, Schlüssel immer, Namen/Pfade/E-Mails als Platzhalter mit Rückübersetzung.
+  - Soll Groq auch das Gedächtnis sehen (Fakten, Sitzung): `data_gate.conversation_memory: true`. Schlüssel gehen auch dann nie hinaus.
+- **Ganze Repositories nur zu Gemini:** neuer task_type `repo` (`data_gate.repo_providers`, Standard `["gemini"]`, Obergrenze 3 Mio. Zeichen).
+- **Was hineinkommt, baut `backend/services/repo_context.py`:**
+  - nur von git verfolgte Textdateien
+  - nie `config/settings.json`, `logs/`, `memory/`, `outputs/`, `.selfdev/` und nie der Benchmark `tools/beta_scenarios/linie_s/`
+  - wahlweise nur ein Teil, z.B. `prefixes=["backend/"]`
+  - **Größe:** Das ganze Repo sind 232 Dateien mit 2,9 Mio. Zeichen (≈ 800k Tokens). Standard sind ~900k Zeichen, weil das Gratis-Kontingent auch Tokens pro Minute begrenzt.
+- **Praktisch ändert sich heute nichts:** Ohne Groq-Key geht kein Gespräch hinaus, und die Spezialisten sind aus. Trinitys Selbstauskunft sagt das jetzt ehrlich: „Groq wäre erlaubt, ist aber nicht eingerichtet“.
+
+**Spezialisten (`specialists.py`), nur noch Modelle der Ziel-Architektur:**
+- **Code:** Laguna S 2.1 / XS 2.1, North Mini Code
+- **Recherche:** DeepSeek-R1, Qwen3
+- **Eilfragen:** Llama 3.3 70B, Mixtral 8x7B
+- **Extraktion:** LFM 2.5
+- **Bewertung:** Respan
+- **Entscheidungen:** Mercury
+- **Große Kontexte:** Gemini. Die Architektur nennt 2.5 Flash / 1.5 Pro; Google hat 2.5 Flash für neue Nutzer abgeschaltet (26.09., HTTP 404, obwohl weiter gelistet). Die Rolle nimmt deshalb das Gemini-Modell aus `api_providers.gemini.default_model` (`gemini-3.8-flash`).
+- **Ist ein Modell nicht gratis gelistet,** bleibt die Rolle lokal. Es wird nie auf ein fremdes Modell ausgewichen.
+- Die Rolle `fast` (Groq) braucht kein `specialists.allow_conversation` mehr.
+
+**Englisch:**
+- **Spracherkennung:** `stt.language: "auto"` (neuer Standard) lässt faster-whisper zwischen `stt.languages` `["de", "en"]` wählen. Bei unsicherer Erkennung (< 0,5) oder einer anderen Sprache gilt Deutsch. Das kostet keinen zweiten Durchlauf, außer die Erkennung wird korrigiert.
+- **Antwortsprache:** `backend/services/language.py` erkennt Englisch vorsichtig (Deutsch bleibt Standard; „Öffne YouTube“ bleibt Deutsch). Bei gesprochener Eingabe gilt die Sprache, die Whisper erkannt hat. Englische Fragen bekommen am Prompt-Ende „Answer in English“. Alle 40 deutschen S2-Fragen bleiben Deutsch (Test), die Linie-S-Messungen ändern sich also nicht.
+- **Stimme:** Englische Antworten spricht kokoro mit `af_heart` aus der vorhandenen `voices-v1.0.bin`. Es war **kein Download und kein Export nötig**: Die englischen Stimmen gehören zum Standard-Paket, nur die deutsche Thorsten-Stimme hätte einen Export gebraucht. Deutsche Antworten bleiben bei pyttsx3. Die `pronunciation_map` gilt nur noch für deutsche Antworten. Abschaltbar mit `tts.english_engine: "same"`.
+
+  Gemessen (`outputs/kokoro_probe/verstaendlichkeit_englisch.json`, Hörproben `en_*.wav`, faster-whisper small zurückgeschrieben):
+
+  | Stimme | Wortfehler | Synthese je Satz |
+  |---|---|---|
+  | **af_heart (Standard)** | **0 %** | 0,7–1,8 s |
+  | af_bella | 0 % | 0,7–1,4 s |
+  | bf_emma (britisch) | 0 % | 0,8–1,4 s |
+  | am_michael | 4 % | 0,7–1,6 s |
+  | pyttsx3 „Hazel“ (Windows, britisch) | 0 % | — |
+
+  Die Zeiten sind gemessen, während nebenher der Benchmark lief. Echt im TTSService geprüft: Englisch kommt aus kokoro (2 Sätze, 2,7 s inkl. Laden), Deutsch aus pyttsx3.
+- **Grenzen:** Die Befehls-Stichwörter („öffne“, „starte“ …) und feste Ansagen sind deutsch. Englische Befehle wie „Open YouTube“ erkennt der Orchestrator darum schlechter; sie landen eher im Gespräch.
+
+**Doku-Abgleich (Z4, auf dein Okay):**
+- **CLAUDE.md:** Stack (Englisch), Ordnerstruktur, neue Regel 11 (Datenschleuse mit deinen Entscheidungen), Routing, TTS, Definition of Done, API-Keys, Hardware (Vulkan, 16 GB RAM).
+- Der Vorschlag `infos/vorschlag-doku-abgleich-2026-10-22.md` ist als übernommen markiert.
+- **TRINITY_Zieldatei.md ist unverändert.** Ihr S1.6-Satz „Gespräch: nichts“ ist durch deine Entscheidung für Groq überholt; ändern nur auf dein Wort.
+
+**Runner:**
+- **`--split final`** wertet die 8 finalen Aufgaben aus dem Privatordner aus. Je Kandidat höchstens einmal: vermerkt in `final/evaluated.json` im Privatordner, ein zweiter Lauf nur mit `--final-again` nach einem Abbruch.
+- `memory/self_dev_rhythm.json` (Laufzeit-Datei der wöchentlichen Frage) steht jetzt in `.gitignore`.
+
+**Tests:**
+- Schleuse: Groq ja / andere nein / Gedächtnis nur mit Erlaubnis; Repos nur zu Gemini.
+- `repo_context`: was hinein darf.
+- Spezialisten: nur Architektur-Modelle, Gemini-Nachfolger.
+- STT: Englisch erkannt, unsicher → Deutsch, feste Sprache.
+- Sprache: Antwortsprache, S2-Fragen bleiben Deutsch.
+- TTS: Englisch über kokoro, Fallback, abschaltbar.
+- Runner: finale Auswertung vermerkt.
+- Volle Suite **1836 passed, 1 skipped** (vorher 1822); Electron unverändert (keine JS-Änderung); `scan_files.py` 0 Funde.
+- Echte Daten: nur `logs/interactions.json` hat sich geändert, und zwar durch das laufende Trinity (24 `state_transition`). config/, memory/ und der Vault sind unverändert.
+- Ein Test war wackelig: Er las den letzten Modell-Aufruf statt des Chat-Aufrufs, und in der geteilten Test-Sitzung folgte eine Zusammenfassung. Er sucht jetzt den Chat-Aufruf.

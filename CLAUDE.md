@@ -19,8 +19,8 @@ Persönlicher KI-Assistent als Windows Desktop-App. Electron Frontend + Python B
 - **KI:** Lokaler Orchestrator entscheidet, kostenlose APIs als Spezialisten (OpenRouter, Gemini, Groq), siehe “Ziel-Architektur”. Anbindung nur über Cloud-Dienst mit Datenschleuse.
 - **Lokales LLM (primär):** Qwen 2.5 7B Instruct via Ollama (Orchestrator)
 - **Lokales LLM (Fallback 1):** Llama 3.1 8B als lokaler Vergleich.
-- **Voice Out:** kokoro-onnx (82M).
-- **Voice In:** faster-whisper lokal — NUR über STTService. Silero-VAD aktiv gegen Halluzinationen
+- **Voice Out:** kokoro-onnx (82M) — englische Antworten mit kokoro (`af_heart`), deutsche vorerst pyttsx3 (Windows-Stimme, siehe „TTS“).
+- **Voice In:** faster-whisper lokal — NUR über STTService. Silero-VAD aktiv gegen Halluzinationen. Deutsch/Englisch automatisch erkannt (`stt.language: auto`), Trinity antwortet in der gesprochenen Sprache
 - **Wake-Word:** openwakeword "hey_jarvis" (kein vortrainiertes "Hey Trinity" verfügbar — Win+J als zuverlässiger Alternativweg)
 - **Gedächtnis:** Obsidian Vault (direkter Dateizugriff, kein MCP-Prozess nötig)
 - **Benachrichtigungen:** Telegram Bot API
@@ -39,34 +39,53 @@ trinity/
 │   ├── preload.js
 │   ├── trinity-shell.js          # TrinityOS Shell (fullscreen overlay)
 │   ├── trinity-display.js        # Ambient Display (oberer Monitor)
+│   ├── provider-settings.js      # Models-Panel: prüft, was in settings.json geschrieben wird
+│   ├── settings-io.js
 │   ├── assets/
 │   │   └── voices/               # Referenz-Audio (.wav) für XTTS Stimm-Klonen hier ablegen
 │   └── renderer/
-│       ├── index.html            # Haupt-HUD
+│       ├── index.html            # Haupt-HUD (Panels: panels.js, panel-models.js, panel-goals.js, …)
 │       ├── shell.html            # TrinityOS Shell UI
-│       └── display.html          # Ambient Display UI
+│       └── display.html          # Ambient Display UI (builder-view.js)
 ├── backend/
 │   ├── main.py
+│   ├── run_supervised.py         # Neustart nach Absturz
+│   ├── dashboard/                # Web-Dashboard http://trinity.local:8080 (Zieldatei Block 10)
 │   ├── services/
-│   │   ├── llm_service.py
-│   │   ├── local_llm_service.py
+│   │   ├── llm_service.py        # Claude (Regel 1)
+│   │   ├── local_llm_service.py  # Ollama
+│   │   ├── cloud_llm_service.py  # Cloud-Anbieter (OpenRouter, Gemini, Groq, …) — nur durch die Datenschleuse
+│   │   ├── data_gate.py          # Datenschleuse (S1.6)
+│   │   ├── specialists.py        # Spezialisten der Ziel-Architektur (Rollen, alles aus bis freigeschaltet)
+│   │   ├── repo_context.py       # ganzes Repo als Kontext (nur für Gemini)
+│   │   ├── language.py           # Deutsch/Englisch erkennen
 │   │   ├── model_router.py
+│   │   ├── decisions.py          # Jev (strukturierte Entscheidungen des lokalen Modells)
+│   │   ├── fugu_router.py        # gelernter Router (Schatten-Modus)
 │   │   ├── tts_service.py
 │   │   ├── stt_service.py
 │   │   ├── wake_word.py
 │   │   ├── memory_service.py
-│   │   ├── self_optimize.py
+│   │   ├── memory_guard.py       # RAM-Schutz
+│   │   ├── self_optimize.py      # Vorschläge, Maßstab-Schutz
+│   │   ├── code_gen_service.py   # Codegen der Selbstentwicklung
+│   │   ├── change_check.py       # Wirkungsprüfung
+│   │   ├── intent_probe.py       # Rauchtest neuer Intents
+│   │   ├── codebase_rag.py
 │   │   ├── windows_agent.py
 │   │   ├── proactive_agent.py
+│   │   ├── telegram_service.py
 │   │   ├── token_log.py
 │   │   ├── budget_guard.py
-│   │   ├── cost_report.py
-│   │   ├── audio_cues.py
-│   │   └── hand_tracking.py      # Placeholder, aktivierbar via settings.json
+│   │   └── audio_cues.py
 │   └── agents/
-│       ├── orchestrator.py
-│       ├── email_agent.py
-│       └── briefing_agent.py
+│       ├── orchestrator.py       # Intent-Routing (E-Mail/Briefing sind Handler hier)
+│       ├── self_dev_orchestrator.py
+│       ├── learn_agent.py
+│       ├── goal_agent.py
+│       ├── fugu_coordinator.py
+│       └── web_research_agent.py
+├── tools/beta_scenarios/         # Prüf-Werkzeuge; linie_s/ = Benchmark (für Trinity gesperrt)
 ├── config/
 │   ├── settings.json             # NICHT in Git
 │   ├── settings.example.json
@@ -98,6 +117,7 @@ trinity/
 8. Obsidian Vault für Gedächtnis — nie rohe JSON-Dateien für Inhalte
 9. Jedes Feature einzeln deaktivierbar via settings.json
 10. Kein Absturz wenn Hardware fehlt (Webcam, Mikrofon, zweiter Monitor)
+11. Jeder Aufruf an ein externes Modell läuft durch die Datenschleuse (`backend/services/data_gate.py`, S1.6): nie Schlüssel oder settings.json; Selbstentwicklung und Recherche nur bereinigt; Gespräche nur zu Groq (ohne Gedächtnis-Inhalte, außer `data_gate.conversation_memory`); ganze Repositories nur zu Gemini (Nutzer-Entscheidung 2026-10-22)
 
 ---
 
@@ -167,33 +187,27 @@ Konfigurierbar: `response.two_stage_enabled` und `response.two_stage_word_thresh
 ## ModelRouter — Routing-Logik
 
 ```
-task_type = code       → qwen2.5-coder:14b (Ollama)
-task_type = andere     → Qwen 2.5 14B (Ollama, primär)
-Ollama Fehler/Timeout  → DeepSeek-R1-Distill-Qwen-14B (Ollama, Fallback 1)
-Alle lokalen Fehler    → Claude Sonnet via API (letzter Fallback)
-Budget erschöpft       → Keine Claude-Eskalation mehr heute (lokal weiter)
+task_type = code                → qwen2.5:7b lokal (bis der Code-Spezialist aktiv ist: OpenRouter Free, durch die Datenschleuse)
+task_type = reasoning/decision  → llama3.1:8b lokal
+alle anderen                    → qwen2.5:7b lokal (Orchestrator)
+lokaler Fehler/Timeout          → llama3.1:8b (Rückfall), danach Cloud nur wenn eingerichtet und von der Datenschleuse erlaubt
+Gespräche                       → lokal; zu Groq nur, wenn Groq eingerichtet ist (Ziel-Architektur Rolle 5)
+Budget erschöpft                → keine Claude-Eskalation mehr heute (lokal weiter)
 ```
 
 Timeout für lokale Modelle: 40s — danach automatische Eskalation
 
+Spezialisten (`backend/services/specialists.py`, alles aus bis freigeschaltet): nur die Modelle der Ziel-Architektur — Code: Poolside Laguna S 2.1 / XS 2.1, Cohere North Mini Code (OpenRouter Free); große Kontexte/Repos: Gemini; Recherche: DeepSeek-R1 / Qwen3 (OpenRouter Free); Eilfragen: Llama 3.3 70B (Groq); Extraktion: Liquid LFM 2.5; Bewertung: Respan; Entscheidungen: Mercury. Ist ein Modell nicht (mehr) gratis gelistet, bleibt die Rolle lokal.
+
 ---
 
-## TTS — XTTS v2 Stimme
+## TTS — Stimmen
 
-**Standard (vortrainiert):** XTTS v2 läuft sofort mit einer eingebauten Stimme. Keine weitere Konfiguration nötig.
+- **Englische Antworten:** kokoro-onnx (82M, Prozessor) mit `tts.kokoro.voice_en` (Standard `af_heart`), satzweise, unterbrechbar. Gemessen 0 % Wortfehler (faster-whisper), ~1 s je Satz. Abschaltbar mit `tts.english_engine: "same"`.
+- **Deutsche Antworten:** `tts.engine` — Standard pyttsx3 (Windows-Stimme, sofort, deutlich). Optional `"kokoro"` (deutsche Stil-Datei `.tts_models/kokoro-thorsten/thorsten.npy`, gemessen noch schlechter verständlich als pyttsx3) oder `"xtts"` (nur Prozessor, ~20 s je Antwort; Stimm-Klonen über `tts.speaker_wav`, Referenz-.wav in `assets/voices/`). PyTorch hat unter Windows kein ROCm.
+- Fallback-Kette: gewählte Engine → pyttsx3 → still. kokoro-Dateien liegen in `.tts_models/` (nicht in Git).
 
-**Späteres Stimm-Klonen:** Nutzer legt eine 6-30s saubere Sprachaufnahme (.wav, kein Hintergrundgeräusch) in `assets/voices/` ab und trägt den Pfad in settings.json ein:
-```json
-"tts": {
-  "speaker_wav": "assets/voices/referenz.wav",
-  "language": "de"
-}
-```
-Kein Code-Change nötig, nur Backend-Neustart. In settings.example.json dokumentiert.
-
-**Wichtig für Claude Code:** XTTS v2 läuft auf der AMD RX 6800 XT via ROCm. Beim ersten Start lädt es das Modell herunter (~2GB). GPU-Nutzung sicherstellen — CPU-Fallback ist zu langsam für Echtzeit-TTS.
-
-Aussprache englischer Wörter: Preprocessing via `config/pronunciation_map.json` — Mapping von englischen Begriffen zu phonetisch korrekter deutscher Schreibweise. Manuell erweiterbar.
+Aussprache englischer Wörter in deutschen Antworten: Preprocessing via `config/pronunciation_map.json` — Mapping von englischen Begriffen zu phonetisch korrekter deutscher Schreibweise. Manuell erweiterbar. Gilt nicht für englische Antworten.
 
 ---
 
@@ -281,8 +295,8 @@ C:\Users\Frederik\trinity-vault\
 - [x] venv aktiv, .gitignore korrekt, git init
 - [x] Electron startet, Tray-Icon sichtbar, Win+J funktioniert
 - [x] Python WebSocket-Server läuft, Electron verbindet sich
-- [ ] LLMService + ModelRouter: Routing auf Qwen/DeepSeek/Claude funktioniert — Qwen/DeepSeek real bestätigt; Claude nie live (Key bewusst Platzhalter, siehe STATUS.md)
-- [x] TTSService: Piper spricht, Fallback pyttsx3 getestet, `tts_done` Event wird gesendet (Piper ersetzt durch pyttsx3 als Standard und XTTS v2, siehe Stack)
+- [x] LLMService + ModelRouter: Routing auf qwen2.5:7b/llama3.1:8b lokal, Cloud nur durch die Datenschleuse — lokal real bestätigt (Linie S), OpenRouter real im Benchmark (22.10.); Claude nie live (Key bewusst Platzhalter)
+- [x] TTSService: pyttsx3 (Deutsch) und kokoro (Englisch) sprechen, Fallback pyttsx3 getestet, `tts_done` Event wird gesendet
 - [x] STTService: Whisper transkribiert, Silero-VAD aktiv
 - [x] **Voice Loop: 5 Zyklen hintereinander ohne Einfrieren** ← kritischster Test (real mit Mikrofon, STATUS.md Phase 7.1)
 - [x] Waveform-Animation: alle 4 States korrekt
@@ -302,6 +316,10 @@ C:\Users\Frederik\trinity-vault\
 - [ ] Gmail OAuth (credentials.json aus Google Cloud Console nötig) — zurückgestellt (Nutzer-Anweisung)
 - [x] Builder-Modus im Display
 - [ ] Hand-Tracking via MediaPipe (Hardware nötig)
+- [x] Datenschleuse (Lecktest 0 Funde)
+- [x] Linie-S-Benchmark (Basiswert, Phase-3-Messung, Kandidaten der Ziel-Architektur)
+- [x] Deutsch/Englisch: Spracherkennung, Antwort in der gesprochenen Sprache, englische kokoro-Stimme
+- [ ] Linie S fertig (≥70 % S1, ≥8/10 Wirkung, <1 erfunden/20, 2 Wochen Rhythmus)
 
 ---
 
@@ -309,11 +327,11 @@ C:\Users\Frederik\trinity-vault\
 
 | Key | Status |
 |---|---|
-| Anthropic API | ⬜ bewusst Platzhalter (Nutzer-Entscheidung, Trinity läuft 100 % lokal) |
-| Piper TTS | — nicht mehr genutzt (pyttsx3 / XTTS v2, lokal, kein Key nötig) |
-| Ollama (Qwen 2.5 14B) | ✅ läuft, 100% GPU |
-| Ollama (DeepSeek-R1 14B) | ✅ läuft, Fallback |
-| Ollama (qwen2.5-coder:14b) | ✅ installiert |
+| Ollama (qwen2.5:7b, llama3.1:8b) | ✅ lokal, kein Key |
+| OpenRouter | ✅ vorhanden — nur `:free`-Modelle, Ausgabelimit 0 $ |
+| Gemini (Google AI Studio) | ✅ vorhanden — Lern-Modus, große Kontexte/Repos |
+| Groq | ⬜ optional — für Eil- und Sprachantworten (Gespräche erlaubt) |
+| Anthropic API | ⬜ bewusst Platzhalter (Nutzer-Entscheidung) |
 | ElevenLabs | ⚠️ Free-Plan, HTTP 402 — nicht genutzt |
 | Telegram Bot Token | ✅ vorhanden — Chat-ID: Bot einmal anschreiben |
 | Gmail credentials.json | ⬜ aus Google Cloud Console holen |
@@ -323,6 +341,7 @@ C:\Users\Frederik\trinity-vault\
 
 ## Hardware
 
-- **Haupt-PC:** AMD RX 6800 XT (16GB VRAM) — alle 14B Modelle laufen komplett im VRAM via ROCm
+- **Haupt-PC:** AMD RX 6800 XT (16GB VRAM) — qwen2.5:7b und llama3.1:8b passen gleichzeitig in den VRAM; Ollama rechnet über **Vulkan** (nicht ROCm), Modelle ohne mmap (`local_llm.use_mmap: false`)
+- **RAM:** 16 GB — lange Läufe einzeln, nicht parallel; lokale Modelle über 14B werden nicht geladen
 - **Vault:** C:\Users\Frederik\trinity-vault\
 - **Projekt:** C:\Users\Frederik\trinity\
