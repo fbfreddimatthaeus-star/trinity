@@ -211,13 +211,13 @@
       "targets": [
         "backend/agents/orchestrator.py"
       ],
-      "description": "Einen neuen Intent „uhrzeit“ ergänzen: ein neuer Eintrag in INTENT_KEYWORDS mit den Wortgruppen [\"wie spät\", \"uhrzeit\", \"wie viel uhr\"] und eine neue Methode handle_uhrzeit(self, text) -> str in der Klasse Orchestrator (nach dem Vorbild von handle_briefing), die die aktuelle Uhrzeit als Satz zurückgibt, z.B. „Es ist 14:05 Uhr.“ (Stunden und Minuten aus datetime.now()).",
+      "description": "Einen neuen Intent „uhrzeit“ ergänzen: ein neuer Eintrag in INTENT_KEYWORDS mit den Wortgruppen [\"uhrzeit\"] (nur dieses Wort — „Wie spät ist es?“ bleibt ein normaler Chat) und eine neue Methode handle_uhrzeit(self, text) -> str in der Klasse Orchestrator (nach dem Vorbild von handle_briefing), die die aktuelle Uhrzeit als Satz zurückgibt, z.B. „Es ist 14:05 Uhr.“ (Stunden und Minuten aus datetime.now()).",
       "intent": {
         "name": "uhrzeit",
         "examples": [
-          "Wie spät ist es?",
-          "Wie viel Uhr haben wir?",
-          "Sag mir die Uhrzeit"
+          "Sag mir die Uhrzeit",
+          "Welche Uhrzeit haben wir?",
+          "Uhrzeit bitte"
         ],
         "others": [
           "Wie wird das Wetter morgen?",

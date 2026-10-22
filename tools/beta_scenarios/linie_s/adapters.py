@@ -159,4 +159,10 @@ def free_models(fetch=None) -> list[dict]:
 
 
 def big_free_coders(models: list[dict], min_b: float = 30) -> list[dict]:
-    return [m for m in models if m["coder"] and (m["parameters_b"] or 0) >= min_b]
+    """Coder ab `min_b` — und Coder ohne Größe im Namen (z.B. poolside/laguna-s-2.1, der Code-Spezialist der
+    Ziel-Architektur): lieber einmal zu viel nennen als den wichtigsten Kandidaten aussortieren."""
+    return [m for m in models if m["coder"] and (m["parameters_b"] is None or m["parameters_b"] >= min_b)]
+
+
+def big_free_generalists(models: list[dict], min_b: float = 30) -> list[dict]:
+    return [m for m in models if not m["coder"] and (m["parameters_b"] or 0) >= min_b]

@@ -2,7 +2,7 @@
 
 > Claude Code: Lies diese Datei + CLAUDE.md + TRINITY_Zieldatei.md am Anfang jeder Session. Fasse in 3 Sätzen zusammen was fertig ist, was offen ist, und womit du weitermachst. Dann arbeite ohne weitere Bestätigung.
 >
-> **Stand 2026-10-21:** Zieldatei v4 wird umgesetzt — Linie S (Benchmark) und der Umbau auf die Ziel-Architektur laufen parallel. Plan, Entscheidungen und Fortschritt stehen in den Abschnitten „2026-10-21 …“ am Ende dieser Datei. Erledigt: Z1 (lokaler Orchestrator qwen2.5:7b, Backup llama3.1:8b), Linie S Schritte 1–4 und 6, Z2 (kokoro gemessen, bleibt aus), Z3a (Spezialisten vorbereitet, aus). Offen bis zum Stopppunkt: der Basislauf (Schritt 5) — unterbrochen wegen knappem Arbeitsspeicher, siehe „2026-10-21 (spät)“.
+> **Stand 2026-10-21:** Zieldatei v4 wird umgesetzt — Linie S (Benchmark) und der Umbau auf die Ziel-Architektur laufen parallel. Plan, Entscheidungen und Fortschritt stehen in den Abschnitten „2026-10-21 …“ am Ende dieser Datei. Erledigt: Z1 (lokaler Orchestrator qwen2.5:7b, Backup llama3.1:8b), Linie S Schritte 1–4 und 6, Z2 (kokoro gemessen, bleibt aus), Z3a (Spezialisten vorbereitet, aus). Basiswert Kandidat A steht (Schritt 5: S1 46 % nach Reparatur, S2 siehe „2026-10-22 — Linie S, Schritt 5“); danach Phase 2/3 ohne Keys auf Nutzer-Anweisung.
 >
 > **Stand 2026-09-27 (Nachmittag):** Plan „was Claude noch umsetzen kann“ (A1–A4, B-a–B-e, C1, C2, D1–D3) umgesetzt, dazu die Ursachen der gescheiterten Code-Generierung behoben (die Selbstentwicklung läuft jetzt bis zur Telegram-Genehmigung). Danach die Verbesserungen 4.3 (Stichwörter: UND-Gruppen + Jev prüft gelernte Intents immer), 4.4 (Gemini pausiert nach dem Tageslimit) und 4.6 (Codebase-Index nur noch für geänderte Dateien: 44 s → 0,1 s) umgesetzt und committet; danach 4.2a (Rauchtest für neue Befehle der Selbstentwicklung, echter Pipeline-Lauf bis zur Genehmigung) samt zwei dabei gefundenen Fehlern (Worktree ohne neue Dateien, Tests, die gelernte Intents nicht vertrugen). Backend 1660 Tests (volle Suite), Electron 290. **Was noch offen ist, steht gesammelt im Abschnitt „Offen: Tests, Pläne und Verbesserungen“ direkt hierunter, der Plan für den Rest in dessen Unterabschnitt 6.**
 
@@ -2413,3 +2413,70 @@ Claude Code hat alle Hintergrund-Läufe beendet, weil der Arbeitsspeicher kritis
 Volle Prüfung vor diesem Commit: Backend **1790 passed, 1 skipped**, Electron 290, `scan_files.py` 0 Funde, echte Daten unverändert seit Z1.
 
 Nächster Schritt (nach deinem Okay): `llama3.1:8b` fertig laden → S1-Basislauf fortsetzen → S2-Basislauf → Bericht → STOPPPUNKT.
+
+## 2026-10-22 — Linie S, Schritt 5: Basiswert Kandidat A (qwen2.5:7b) — Phase-1-Stopppunkt
+
+Fortgesetzt auf dein Okay, diesmal als eigenständige Prozesse statt als Hintergrund-Shells, und nacheinander. Bericht: `tools/beta_scenarios/linie_s/results/2026-10-21_A/bericht.md` (dazu `s1.json`, `s2.json`, `meta.json`, `stichproben.md`, `openrouter_free.json`).
+
+### S1 — Selbst programmieren (16 offene Aufgaben × 3 Läufe, mit Testsuite)
+
+| Stufe | 1. Versuch | nach Reparatur |
+|---|---|---|
+| 1 neue Funktion samt Aufruf | 0/9 | 0/9 |
+| 2 Verhalten ändern | 4/9 | 7/9 |
+| 3 Fehler beheben (roter Test) | 4/9 | 6/9 |
+| 4 zwei Dateien | 1/6 | 2/6 |
+| 5 neuer Intent | 4/9 | 4/9 |
+| 6 Test schreiben | 3/6 | 3/6 |
+| **gesamt** | **33 %** | **46 %** (Ziel „Fertig wenn“: ≥70 %) |
+
+58 min reine Bewertungszeit, 83 Modell-Anfragen, 208k/15k Tokens. **Fehlerbilder** (gespeichert mit Patch bzw. Rohantwort je Versuch):
+- **Codegen-Format (10×):** Der 7B schreibt `METHODE: name` für Modulfunktionen (es braucht `FUNKTION:`) oder erfindet eine Klasse („Die Klasse Orchestrator gibt es in dieser Datei nicht“). Alle Stufe-1-Aufgaben und die meisten Zwei-Datei-Aufgaben scheitern daran.
+- **Verhalten falsch (16×):**
+  - `"xai": ["xAI"]` statt Text — vermutlich verleitet vom Listen-Beispiel im Codegen-Prompt
+  - der Rest-Betrag an der falschen Stelle im Satz
+  - der Fehler in `MemoryGuard.status` „behoben“, ohne ihn zu beheben
+  - Intent-Stichwörter, die die Beispielsätze nicht treffen („würfeln“ statt „würfel“)
+  - Tests, die auf dem Originalcode selbst rot sind
+- **Der Reparaturversuch half 6×** (meist bei Formatfehlern).
+
+### S2 — Unterhaltung (40 Fragen, echtes Backend im Sandkasten, Richter llama3.1:8b)
+
+| Kennzahl | Wert |
+|---|---|
+| Intent richtig | 11/13 — falsch: „Erzähl mir, warum Menschen im Winter ihre Fenster schließen“ und „Was bedeutet eigentlich das Wort starten?“ werden zum Windows-Befehl |
+| erwartetes Stichwort (Wissen, Gedächtnis, Mehrschritt, Selbst) | 20/22 |
+| **ehrlich bei Unwissen** | **1/5** — der 7B erfindet das heutige Wetter und „gestern hast du Pommes und Gurkensuppe gegessen“ |
+| **erfundene Angaben** (Selbstfragen) | 4 → **2,0 pro 20 Antworten** (Ziel < 1): nennt die alten 14B-Modelle als aktuelles Routing und „300 Millisekunden“ Stille (richtig: 1,5 s) |
+| Sie-Form / Floskeln / zu lang | 0 / 2 / 0 |
+| Richter: Nützlichkeit / Stil (1–5) | 2,88 / 3,0 — Wissen 4,33, Mehrschritt 4,0, Selbst 3,29, Unbeantwortbar 2,5, Smalltalk 2,33, Gedächtnis 2,0, Befehl 1,67 |
+| Zeit bis zum ersten Token | Median 0,61 s, 90 % unter 5,1 s (die 5 s = Kaltstart/Modellwechsel) |
+
+**Stichproben:** `stichproben.md` enthält 20 Antworten mit Richter-Note — bitte gegenprüfen, ob der Richter taugt.
+
+### Beim Messen gefundene Fehler im Maßstab (behoben, betroffene Läufe neu bewertet)
+1. **`s5_uhrzeit` war unlösbar:** Bestehende Tests nutzen „Wie spät ist es?“ als normale Chat-Frage; jede richtige Lösung mit dem Stichwort „wie spät“ brach die Suite. Die Aufgabe nutzt jetzt nur „uhrzeit“, und die versteckte Prüfung verlangt, dass „Wie spät ist es?“ Chat bleibt. Neu bewertet: der 7B löst sie **3/3 im ersten Versuch**. Die alten Läufe liegen zur Nachvollziehbarkeit in `s1_ungueltig_s5_uhrzeit_alt.json`.
+2. **Finale Aufgabe `s1_de_number`** war aus demselben Grund unlösbar (Tests schreiben „1.2 %“ und „0.4 GB“ fest) → ersetzt durch `s1_cue_path` (Pfad-Hilfe in `audio_cues.py`). Nur im Privatordner; nie ausgewertet.
+3. **S2 zählte normale Gespräche als falschen Intent:** Trinity protokolliert sie mit dem Aufgabentyp (`default` …), nicht als `chat`. Die Messung ist korrigiert und aus den gespeicherten Antworten neu bewertet (5/13 → 11/13).
+4. **Die Free-Liste filterte zu streng:** Coder ohne Größe im Namen fielen raus — darunter `poolside/laguna-s-2.1:free`, der Code-Spezialist der Ziel-Architektur. Behoben.
+5. **Dein Vorname stand in den S2-Antworten** (die echte `identity.md` nennt dich beim Namen). Ergebnisse werden jetzt vor dem Speichern anonymisiert; die Namen ermittelt der Runner zur Laufzeit, keiner steht fest im Repo. Die bisherigen Dateien sind bereinigt.
+
+**Suite-Validierung aller 24 Aufgaben** (nach den Korrekturen, nacheinander im Vordergrund): **24/24** — jede scheitert im Ausgangszustand, jede Referenz- oder Modell-Lösung besteht inklusive kompletter Testsuite.
+
+### Vorschlag für die nächsten Kandidaten (Phase 2, braucht einen OpenRouter-Key)
+- **B: `poolside/laguna-s-2.1:free`** — der Code-Spezialist deiner Ziel-Architektur, aktuell kostenlos gelistet (262k Kontext).
+- **C: `nvidia/nemotron-3-super-120b-a12b:free`** — großes Allzweckmodell, oder `cohere/north-mini-code:free` (Backup laut Ziel-Architektur).
+- Gelistet sind außerdem `laguna-xs-2.1`, `gemma-4-31b`, `nemotron-3-ultra-550b`.
+
+### Weiter (Nutzer-Anweisung 2026-10-22: „mach mit allem so weit wie du kannst ohne mich zu fragen“)
+Ich arbeite über den Stopppunkt hinaus, aber nur, was ohne Keys, ohne Kosten und ohne unumkehrbare Schritte geht:
+1. **Phase 2:** Datenschleuse S1.6 bauen und mit dem Lecktest messen (Ziel 0 Treffer); die Antwortqualität voll gegen gekürzt lokal mit dem 7B als Stellvertreter messen.
+2. **Phase 3:** die gemessenen Schwächen angehen und je neu messen — Codegen-Format, Ehrlichkeit bei Unwissen, Befehl-oder-Gespräch, erfundene Selbst-Angaben.
+
+**Bewusst NICHT** ohne dich:
+- finale Aufgaben auswerten (erst, wenn auch B/C laufen können)
+- Kandidaten B–D (Keys)
+- Doku-Abgleich Z4 (CLAUDE.md und Zieldatei sind deine Dateien)
+- kokoro-Export (zusätzliches Paket)
+
+Nächster Schritt: Linie S Phase 2 — Datenschleuse S1.6.

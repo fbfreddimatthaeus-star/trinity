@@ -157,6 +157,9 @@ def test_free_model_list_and_big_coders():
     assert [m["id"] for m in listed] == ["meta/llama-3.3-70b-instruct:free", "qwen/qwen3-coder-480b-a35b:free",
                                          "small/coder-7b:free"]
     assert [m["id"] for m in adapters.big_free_coders(listed)] == ["qwen/qwen3-coder-480b-a35b:free"]
+    assert [m["id"] for m in adapters.big_free_generalists(listed)] == ["meta/llama-3.3-70b-instruct:free"]
+    unsized = adapters.free_models(fetch=lambda: {"data": [{"id": "poolside/laguna-s-2.1:free", "name": "Laguna S"}]})
+    assert [m["id"] for m in adapters.big_free_coders(unsized)] == ["poolside/laguna-s-2.1:free"]   # nicht aussortieren
     assert adapters.parameters_b({"id": "x/no-size:free"}) is None
 
 
@@ -210,7 +213,7 @@ def test_report_has_stage_table_totals_and_failure_reasons(tmp_path):
     assert "| 1 neue Funktion samt Aufruf | 2 | 1/2 | 2/2 |" in report
     assert "| **gesamt** | 4 | **25%** | **50%** |" in report
     assert "codegen 1×" in report and "probe 1×" in report
-    assert "Coder ≥ 30B" in report and "- keine" in report
+    assert "Coder ab 30B oder ohne Größenangabe" in report and "- keine" in report
 
 
 def test_main_refuses_phase_two_candidates_without_release(capsys):

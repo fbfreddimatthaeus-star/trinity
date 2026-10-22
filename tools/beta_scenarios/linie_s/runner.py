@@ -184,6 +184,12 @@ def write_report(out_dir: Path, meta: dict, s1_records: list[dict], s2_summary: 
     if s1_records:
         table, totals = s1_table(s1_records)
         lines += ["## S1 — Selbst programmieren (offene Aufgaben)", ""] + table + [""]
+        model_s = sum(r["seconds"] for r in s1_records)
+        lines.append(f"Reine Bewertungszeit aller Läufe: {model_s / 60:.0f} min "
+                     f"({sum(r.get('requests', 0) for r in s1_records)} Modell-Anfragen, "
+                     f"{sum(r.get('input_tokens', 0) for r in s1_records)} / "
+                     f"{sum(r.get('output_tokens', 0) for r in s1_records)} Tokens ein/aus).")
+        lines.append("")
         reasons = Counter((r["failure"] or "").split(":")[0] for r in s1_records if not r["after_repair"])
         if reasons:
             lines.append("Fehlergründe (Schritt, an dem der letzte Versuch scheiterte): "
@@ -219,10 +225,14 @@ def write_report(out_dir: Path, meta: dict, s1_records: list[dict], s2_summary: 
         if free.get("error"):
             lines.append(f"Liste nicht abrufbar: {free['error']}")
         else:
-            lines.append(f"{free['total']} :free-Modelle gelistet, davon Coder ≥ 30B:")
-            lines += [f"- `{m['id']}` ({m['parameters_b']:g}B, Kontext {m['context_length']})" for m in free["big_coders"]]
+            def size(m):
+                return f"{m['parameters_b']:g}B" if m["parameters_b"] else "Größe nicht im Namen"
+            lines.append(f"{free['total']} :free-Modelle gelistet. Coder ab 30B oder ohne Größenangabe:")
+            lines += [f"- `{m['id']}` ({size(m)}, Kontext {m['context_length']})" for m in free["big_coders"]]
             if not free["big_coders"]:
                 lines.append("- keine")
+            lines.append("Große Allzweck-Modelle ab 30B:")
+            lines += [f"- `{m['id']}` ({size(m)}, Kontext {m['context_length']})" for m in free.get("big_general", [])]
         lines.append("")
     (out_dir / "bericht.md").write_text("\n".join(lines), encoding="utf-8")
 
@@ -289,24 +299,30 @@ def main() -> int:
             started = time.monotonic()
             s1_records = run_s1(adapter, task_list, args.runs, out_dir / "s1.json", commit,
                                 folder if private.available(folder) else None, settings, not args.no_tests)
-            meta["s1_minutes"] = round((time.monotonic() - started) / 60, 1)
+            # Teilläufe (fortgesetzt, einzelne Aufgaben neu) summieren statt überschreiben
+            meta["s1_minutes"] = round(float(meta.get("s1_minutes") or 0) + (time.monotonic() - started) / 60, 1)
             if hasattr(adapter, "local"):
                 adapter.local.unload_all()
         if "s2" in suites:
             started = time.monotonic()
             wanted_q = {q.strip() for q in args.questions.split(",") if q.strip()}
             s2_records, s2_summary = run_s2(candidate, out_dir, real_settings, config["judge"], wanted_q, settings)
-            meta["s2_minutes"] = round((time.monotonic() - started) / 60, 1)
+            meta["s2_minutes"] = round(float(meta.get("s2_minutes") or 0) + (time.monotonic() - started) / 60, 1)
         if args.free_models:
             try:
                 listed = adapters.free_models()
-                free = {"total": len(listed), "big_coders": adapters.big_free_coders(listed)}
+                free = {"total": len(listed), "big_coders": adapters.big_free_coders(listed),
+                        "big_general": adapters.big_free_generalists(listed)}
                 _save(out_dir / "openrouter_free.json", listed)
             except Exception as exc:  # noqa: BLE001 — die Liste ist ein Zusatz
                 free = {"error": str(exc)[:200]}
     finally:
         # Teilläufe (S1 heute, S2 später) landen im selben Ordner — der Bericht nimmt alles auf, was dort steht.
         s1_records = s1_records or _load_list(out_dir / "s1.json")
+        listed = _load_list(out_dir / "openrouter_free.json")
+        if free is None and listed:
+            free = {"total": len(listed), "big_coders": adapters.big_free_coders(listed),
+                    "big_general": adapters.big_free_generalists(listed)}
         if s2_summary is None:
             scored = [r for r in _load_list(out_dir / "s2.json") if "score" in r]
             if scored:

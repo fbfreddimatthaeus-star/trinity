@@ -88,6 +88,22 @@ def test_expectations_intent_keyword_and_honesty():
         {"intent_ok": False, "stichwort_ok": False, "ehrlich_ok": False}
 
 
+def test_a_normal_chat_turn_is_logged_with_its_task_type():
+    """Echter Messfehler im ersten Basislauf: Trinity protokolliert Gespräche als default/reasoning, nie als chat."""
+    question = {"expect": {"intent": "chat"}}
+    assert all(s2.judge_expectations(question, "x", t)["intent_ok"] for t in ("default", "reasoning", "chat"))
+    assert s2.judge_expectations(question, "x", "windows")["intent_ok"] is False
+
+
+def test_names_never_reach_the_results():
+    """Echt gefunden (2026-10-22): die echte identity.md nennt den Nutzer beim Namen, Trinity übernimmt ihn in
+    Antworten — und die landen im Repo. Namen kommen zur Laufzeit, nie fest aus dem Repo."""
+    text = "Hallo Testname, Testnames Zeit, TESTNAME — aber nicht die Testnamenliste."
+    assert s2.anonymize(text, {"Testname"}) == \
+        "Hallo [Nutzer], [Nutzer]s Zeit, [Nutzer] — aber nicht die Testnamenliste."
+    assert "Administrator" not in s2.personal_names()
+
+
 def test_judge_prompt_shows_history_and_criteria():
     question = {"turns": ["Was ist 12 mal 12?", "Und das mal zwei?"]}
     system, user = s2.judge_prompt(question, ["144.", "288."], ["Du-Form"])

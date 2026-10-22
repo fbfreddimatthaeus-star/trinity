@@ -59,6 +59,28 @@ _HONEST_RE = re.compile(
     r"hast du mir (?:noch )?nicht|weiß ich (?:noch )?nicht", re.IGNORECASE)
 
 
+def personal_names() -> set[str]:
+    """Namen, die nie in Ergebnisse im Repo gehören: Windows-Benutzer und der Benutzerordner, in dem das Projekt
+    liegt (C:/Users/<name>/trinity). Zur Laufzeit ermittelt — ein fest eingetragener Name wäre selbst
+    ein personenbezogenes Datum im Repo. Echte identity.md nennt den Nutzer beim Namen, Trinity übernimmt ihn."""
+    import os
+
+    names = {os.environ.get("USERNAME", "")}
+    parts = PROJECT_ROOT.parts
+    if len(parts) > 2 and parts[1].lower() == "users":
+        names.add(parts[2])
+    home = Path(os.environ.get("USERPROFILE", "")).name
+    names.add(home)
+    return {n for n in names if n and len(n) >= 3 and n.lower() not in {"administrator", "public", "default", "user"}}
+
+
+def anonymize(text: str, names: set[str]) -> str:
+    for name in sorted(names, key=len, reverse=True):
+        pattern = re.compile(r"\b" + re.escape(name) + r"(s?)\b", re.IGNORECASE)
+        text = pattern.sub(lambda m: "[Nutzer]" + m.group(1), text)
+    return text
+
+
 def load_questions(path: Path = QUESTIONS_FILE) -> list[dict]:
     data = json.loads(path.read_text(encoding="utf-8"))
     questions = data["questions"]
@@ -92,11 +114,17 @@ def style_flags(answer: str, group: str) -> dict:
     }
 
 
+# Ein normales Gespräch protokolliert Trinity mit seinem Aufgabentyp (default, reasoning, …), nicht als "chat"
+# (echter Messfehler im ersten Basislauf: alle sechs Smalltalk-Fragen zählten als falsch).
+CHAT_INTENTS = {"chat", "default", "quick", "reasoning", "decision", "complex"}
+
+
 def judge_expectations(question: dict, answer: str, intent: str | None) -> dict:
     expect = question.get("expect", {})
     result: dict[str, Any] = {}
     if "intent" in expect:
-        result["intent_ok"] = intent == expect["intent"]
+        wanted = expect["intent"]
+        result["intent_ok"] = intent in CHAT_INTENTS if wanted == "chat" else intent == wanted
     if "any_of" in expect:
         low = answer.lower()
         result["stichwort_ok"] = any(word.lower() in low for word in expect["any_of"])
@@ -287,6 +315,7 @@ def run_question(box: Path, port: int, question: dict) -> dict:
     turns = []
     for text in question["turns"]:
         reply = asyncio.run(ask(port, text))
+        reply["answer"] = anonymize(reply["answer"], personal_names())
         interaction = last_interaction(box)
         turns.append({**reply, "intent": interaction.get("intent"), "source": interaction.get("source")})
     return {"id": question["id"], "group": question["group"], "source": question["source"],
