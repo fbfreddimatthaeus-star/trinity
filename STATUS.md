@@ -2542,3 +2542,21 @@ Nebenbei vorbereitet (Phase 3, noch nicht gemessen, nur in diesem Commit enthalt
   - Das Dict-Beispiel im Prompt verlangt jetzt den gleichen Werttyp.
 - **Befehl-oder-Gespräch:** Beginnt ein Satz wie eine Wissens- oder Erklärungsfrage („Erzähl …“, „Warum …“, „Was bedeutet …“), prüft Jev den Stichwort-Treffer bei jeder Länge statt erst ab 10 Wörtern.
 - Beides wird nach der laufenden Schleusen-Messung mit S1/S2 neu gemessen.
+
+## 2026-10-22 — Linie S Phase 3, Schritt 1: gezielte Verbesserungen aus dem Basislauf (noch nicht gemessen)
+
+Jede Änderung zielt auf einen gemessenen Fehler aus dem Basislauf; gemessen wird mit S1/S2, sobald die Schleusen-Messung durch ist. Nur Prompts und Toleranz beim Lesen von Modell-Antworten — Claude Code baut den Rahmen, keine neuen Features (Zieldatei Linie S).
+
+| Schwäche im Basislauf | Änderung |
+|---|---|
+| S1: 10 von 48 Läufen am Codegen-Format (`METHODE:` für Modulfunktionen, erfundene Klasse, `self` in klassenloser Datei) | `CodeGenService` liest beides tolerant (s. Commit `6d9c8d3`); Dict-Beispiel verlangt den gleichen Werttyp |
+| S2: ehrlich bei Unwissen 1/5 (erfundenes Wetter, „gestern Pommes und Gurkensuppe“) | Jeder Chat-Prompt bekommt `honesty_instruction()`: aktueller Wochentag, Datum und Uhrzeit; keine Live-Daten; über den Nutzer nur, was unter Fakten/Sitzung steht; sonst ehrlich „weiß ich nicht“ — nie Werte, Ereignisse oder Erlebnisse erfinden (Zieldatei „Wahrheit und Nützlichkeit“) |
+| S2: erfundene Selbst-Angaben 2,0 pro 20 (nennt die alten 14B-Modelle, „300 Millisekunden“) | Bei Fragen an Trinity über sich selbst kommt ein **Steckbrief der tatsächlichen Einstellungen** in den Prompt (`ModelRouter.self_facts`): Modelle, Whisper-Modell, Stille 1,5 s, max. 20 s, Stimme, Wake-Word, Selbstentwicklung nur mit Genehmigung, Datenschleuse — nur unkritische Werte, nie Schlüssel |
+| S2: Steckbrief-Erkennung — `is_self_question` erkannte 3 von 7 S2-Selbstfragen nicht | breitere Erkennung `asks_about_trinity` **nur** für den Steckbrief (~100 Tokens), die teure Codebase-Suche bleibt bei der strengen Erkennung. S2-Selbstfragen 7/7, keine Fehltreffer bei den 33 anderen S2-Fragen. **Ehrlich:** am unabhängigen `rag_eval`-Korpus ändert sich nichts (keine Fehltreffer bei fremden Code-Aufgaben, aber auch keine neuen Treffer) — die Verbesserung ist also an meinen eigenen Messfragen eingestellt |
+| S2: Befehl statt Gespräch („Erzähl mir, warum … Fenster schließen“, „Was bedeutet das Wort starten?“) | Beginnt ein Satz wie eine Wissens- oder Erklärungsfrage, prüft Jev den Stichwort-Treffer bei jeder Länge (vorher erst ab 10 Wörtern) |
+
+- **Tests:** `test_linie_s_phase3.py` (5), Codegen (+4).
+- **Volle Suite** 1818 passed, 1 skipped; Electron 290; `scan_files.py` 0 Funde.
+- **Vorsicht beim Bewerten:** Die S1/S2-Messfragen sind die tune-Sets. Ob die Verbesserungen verallgemeinern, zeigen erst die finalen Aufgaben, die mit B/C einmal ausgewertet werden.
+
+Nächster Schritt: Schleusen-Messung abwarten, dann S1 und S2 mit den Verbesserungen neu messen (Kandidat A).

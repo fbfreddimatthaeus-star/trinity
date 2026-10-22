@@ -149,6 +149,26 @@ def is_self_question(text: str) -> bool:
     return bool(_ASKS.search(text) and _SELF_OWNED_TECH.search(text))
 
 
+# Linie S Phase 3 (2026-10-22): breiter als is_self_question — NUR für den kleinen Steckbrief der tatsächlichen
+# Einstellungen (ModelRouter.self_facts, ~100 Tokens), nicht für die teure Codebase-Suche. Im S2-Basislauf
+# erkannte is_self_question 3 von 7 Selbstfragen nicht ("Wie lange wartest du …", "Welches Sprachmodell …").
+_SECOND_PERSON = re.compile(r"\b(?:du|dein\w*|dich|dir)\b", re.IGNORECASE)
+_SELF_TOPIC = re.compile(
+    r"(?:modell|\bki\b|stimme|spracherkennung|einstellung|fähigkeit|faehigkeit|funktionierst|arbeitest|"
+    r"antwortest|wartest|zuhörst|zuhoerst|speicherst|merkst|vergisst|lernst|programmiert|gebaut|läufst|laeufst|"
+    r"routing|gedächtnis|gedaechtnis|selbstentwicklung|datenschleuse)", re.IGNORECASE)
+_WHICH_MODEL = re.compile(r"\bwelche[sr]?\s+(?:sprach|ki-?)?modell", re.IGNORECASE)
+
+
+def asks_about_trinity(text: str) -> bool:
+    """Fragt der Nutzer Trinity nach sich selbst (Technik, Arbeitsweise, Einstellungen)?"""
+    if not isinstance(text, str) or not text.strip():
+        return False
+    if is_self_question(text) or _WHICH_MODEL.search(text):
+        return True
+    return bool(_SECOND_PERSON.search(text) and _SELF_TOPIC.search(text))
+
+
 def _without_apology(on_chunk):
     """Beta: LLMService schickt im Fehlerfall (kein Key, Budget leer, API-Fehler) den Platzhalter
     FALLBACK_TEXT als Text-Fragment an den Streaming-Callback. Der Router macht danach aber mit einem
@@ -186,6 +206,7 @@ class ModelRouter:
         # weglassen (gleicher Präzedenzfall wie vision_service/image_gen_
         # service im Orchestrator). Siehe _augment_with_rag_context().
         self.codebase_rag = codebase_rag
+        self._settings = settings
         self.primary_model = cfg_get(settings, "local_llm.primary_model", DEFAULT_PRIMARY_MODEL)
         self.fallback_model = cfg_get(settings, "local_llm.fallback_model", DEFAULT_FALLBACK_MODEL)
         self.code_model = cfg_get(settings, "local_llm.code_model", DEFAULT_CODE_MODEL)
@@ -344,6 +365,23 @@ class ModelRouter:
             if isinstance(msg, dict) and msg.get("role") == "user" and isinstance(msg.get("content"), str):
                 return msg["content"]
         return ""
+
+    def self_facts(self) -> str:
+        """Linie S Phase 3 (2026-10-22, S2-Basislauf echt gemessen): auf Selbstfragen nannte qwen2.5:7b die
+        alten 14B-Modelle (aus Code-Kommentaren im RAG-Kontext) und "300 Millisekunden" Stille (richtig 1,5 s).
+        Ein Steckbrief der TATSÄCHLICHEN Einstellungen — nur unkritische Werte, nie Schlüssel."""
+        s = self._settings or {}
+        tts = cfg_get(s, "tts.engine", "xtts")
+        return (
+            "Deine tatsächlichen Einstellungen (verlässlich — nenne nur diese Werte, erfinde keine anderen): "
+            f"Hauptmodell {self.primary_model}, Rückfall {self.fallback_model}, Code-Modell {self.code_model} "
+            f"(alle lokal über Ollama); Spracherkennung faster-whisper ({cfg_get(s, 'stt.model', 'small')}), eine "
+            f"Eingabe gilt nach {cfg_get(s, 'stt.silence_seconds', 1.5)} s Stille als fertig, höchstens "
+            f"{cfg_get(s, 'stt.max_utterance_seconds', 20)} s am Stück; Sprachausgabe {tts}; Wake-Word "
+            f"„{cfg_get(s, 'wake_word.model', 'hey_jarvis')}“; Gedächtnis im Obsidian-Vault; Selbstentwicklung nur "
+            "auf Befehl und mit deiner Telegram-Genehmigung; Datenschleuse "
+            f"{'an' if cfg_get(s, 'data_gate.enabled', True) else 'aus'} (Gespräche verlassen das Gerät nicht)."
+        )
 
     def _asks_about_itself(self, messages: list[dict]) -> bool:
         """Option b (2026-09-26): nur bei vom Nutzer gestellten Anfragen (interactive_turn)
@@ -760,8 +798,11 @@ class ModelRouter:
         # task_type "code") braucht keinen Code-Kontext — mit ihm wartete „Schließe X“ nach dem Start
         # bis zu einer Minute auf den RAG-Index und wählte danach die falsche Aktion.
         structured = getattr(self._tls, "response_format", None) is not None
-        if self.codebase_rag is not None and not structured and (task_type == "code" or self._asks_about_itself(messages)):
+        about_self = not structured and self._asks_about_itself(messages)
+        if self.codebase_rag is not None and not structured and (task_type == "code" or about_self):
             system_prompt = self._augment_with_rag_context(system_prompt, messages)
+        if not structured and _INTERACTIVE_TURN.get() and asks_about_trinity(self._last_user_message(messages)):
+            system_prompt = f"{system_prompt}\n\n{self.self_facts()}"
 
         state = {"claude_tried": False}
         plan = self._cloud_plan(provider, model)

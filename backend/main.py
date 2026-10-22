@@ -233,6 +233,24 @@ VOICE_STYLE_INSTRUCTION = (
 )
 
 
+# Linie S Phase 3 (2026-10-22, S2-Basislauf echt gemessen): bei nicht beantwortbaren Fragen gab qwen2.5:7b nur
+# 1 von 5 Mal ehrlich zu, es nicht zu wissen — er erfand das heutige Wetter und "gestern hast du Pommes und
+# Gurkensuppe gegessen". Zieldatei "Wahrheit und Nützlichkeit": Halluzination ist schlimmer als Unsicherheit.
+_WEEKDAYS_DE = ("Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag", "Samstag", "Sonntag")
+
+
+def honesty_instruction(now: datetime | None = None) -> str:
+    """Immer angehängt wie VOICE_STYLE_INSTRUCTION — mit dem aktuellen Zeitpunkt, damit "Wie spät ist es?"
+    ehrlich beantwortbar ist statt erfunden."""
+    now = now or datetime.now()
+    return (
+        f" Jetzt ist {_WEEKDAYS_DE[now.weekday()]}, {now:%d.%m.%Y}, {now:%H:%M} Uhr. Du hast keinen Zugriff auf "
+        "Live-Daten wie Wetter, Nachrichten oder Kurse, und über deinen Nutzer weißt du nur, was oben unter "
+        "Fakten und Sitzung steht. Fehlt dir etwas, sag kurz und ehrlich, dass du es nicht weißt, und was du "
+        "stattdessen tun kannst — erfinde nie Werte, Ereignisse oder Erlebnisse."
+    )
+
+
 def _relative_time_de(value: str | float | None) -> str:
     """Kurze deutsche Relativ-Zeit ("vor 2 Min"/"vor 1 Std"/"gestern") für die
     "Relevant Now"-Karten im Dashboard (Core-Ansicht). Nimmt ISO-Zeitstempel
@@ -813,7 +831,7 @@ class TrinityCore:
         skill_block = self.router.skill_context_for(text)
         if isinstance(skill_block, str) and skill_block:
             system_prompt = f"{system_prompt}\n\n{skill_block}"
-        system_prompt += VOICE_STYLE_INSTRUCTION
+        system_prompt += VOICE_STYLE_INSTRUCTION + honesty_instruction()
 
         kwargs = {"task_type": task_type}
         if on_chunk is not None:

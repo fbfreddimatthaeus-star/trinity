@@ -1,0 +1,61 @@
+"""Linie S Phase 3 (2026-10-22) — gezielte Verbesserungen aus dem Basislauf: Ehrlichkeit, Selbst-Steckbrief,
+Wissensfragen mit Befehlswort. Keine echten Modelle."""
+from __future__ import annotations
+
+from datetime import datetime
+from unittest.mock import MagicMock
+
+from backend.agents.orchestrator import QUESTION_START_RE, Orchestrator
+from backend.main import honesty_instruction
+from backend.services.decisions import Choice
+from backend.services.model_router import ModelRouter, interactive_turn
+
+
+def test_honesty_instruction_gives_the_real_time_and_forbids_inventing():
+    text = honesty_instruction(datetime(2026, 10, 22, 7, 5))
+    assert "Donnerstag, 22.10.2026, 07:05 Uhr" in text
+    assert "erfinde nie" in text and "Wetter" in text and "nicht weißt" in text
+
+
+def _router(settings=None):
+    local = MagicMock()
+    local.ask.return_value = "Antwort"
+    local.loaded_vram_bytes.return_value = 0
+    return ModelRouter(settings or {"stt": {"silence_seconds": 1.5, "max_utterance_seconds": 20},
+                                     "api_providers": {"groq": {"api_key": "gsk-geheim-1234567890"}},
+                                     "telegram": {"bot_token": "123:geheim"}}, MagicMock(), local), local
+
+
+def test_self_facts_name_the_real_models_and_values_but_no_secrets():
+    router, _ = _router()
+    facts = router.self_facts()
+    assert router.primary_model in facts and "1.5 s Stille" in facts and "20 s am Stück" in facts
+    assert "gsk-geheim" not in facts and "123:geheim" not in facts
+
+
+def test_self_questions_get_the_facts_other_questions_not():
+    router, local = _router()
+    with interactive_turn():
+        router.ask("system", [{"role": "user", "content": "Welches Sprachmodell nutzt du gerade?"}])
+        router.ask("system", [{"role": "user", "content": "Wie viele Beine hat eine Spinne?"}])
+    prompts = [call.args[1] for call in local.ask.call_args_list]
+    assert "tatsächlichen Einstellungen" in prompts[0] and "tatsächlichen Einstellungen" not in prompts[1]
+
+
+def test_question_starts_are_recognized_commands_are_not():
+    for text in ("Erzähl mir, warum Menschen im Winter ihre Fenster schließen.", "Was bedeutet eigentlich das "
+                 "Wort starten?", "Warum startest du den Rechner nicht?", "Trinity, erklär mir den Builder"):
+        assert QUESTION_START_RE.match(text), text
+    for text in ("öffne rechner", "Schließe Word", "Öffne den Builder.", "Starte Spotify"):
+        assert not QUESTION_START_RE.match(text), text
+
+
+def test_a_short_question_with_a_command_word_is_checked_by_jev_and_becomes_chat():
+    engine = MagicMock(enabled=True)
+    engine.choose.return_value = Choice(option="no", probabilities={"yes": 0.05, "no": 0.95}, confidence=0.95,
+                                        method="logprobs", model="qwen2.5:7b")
+    orch = Orchestrator(MagicMock(), MagicMock(), MagicMock(), decision_engine=engine)
+    assert orch.verify_intent("Was bedeutet eigentlich das Wort starten?", "windows").intent == "chat"
+    engine.choose.reset_mock()
+    assert orch.verify_intent("öffne rechner", "windows").intent == "windows"      # kurzer Befehl: wie bisher
+    engine.choose.assert_not_called()
