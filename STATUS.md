@@ -31,14 +31,12 @@ Die frühere Referenz auf eine `SESSION_START_PROMPT.md` (in einer älteren Fass
 | Antwortqualität voll gegen gekürzt | kein Verlust | kein Verlust bei Codegen | — |
 
 ### 1. Braucht dich (Entscheidung, Zugang)
-- **Selbstentwicklung über OpenRouter einschalten (Opt-in, Empfehlung nach deiner Hardware-Regel):** in `config/settings.json` `specialists.enabled: true` und `specialists.roles.code.enabled: true`. Dann rechnet der Codegen der Selbstentwicklung über Laguna S 2.1, bei Ausfall North Mini Code, sonst wie bisher lokal. Es geht nur die Aufgabe durch die Datenschleuse, kostenlos (Limit 0 $).
-- **Fugu-Daten übernehmen?** `results/fugu_export_2026-10-22.json` (144 Bewertungen A2/B2/C2) an `logs/interactions.json` anhängen, dann lernt Fugu beim nächsten Training mit. Nur auf dein Wort.
-- **Groq-Key (optional)** → Eil- und Sprachantworten über Llama 3.3 70B; ohne Key bleibt jedes Gespräch lokal.
-- **Zieldatei S1.6** „Gespräch: nichts“ ist durch deine Groq-Entscheidung überholt — anpassen nur auf dein Wort.
-- (22.10. erledigt: OpenRouter-Key, Widersprüche entschieden, Doku-Abgleich, englische Stimme, Richter-Stichproben, Privatordner.)
+- **Groq: Ersatz für Llama 3.3 70B wählen.** Dein Key funktioniert, aber Groq bietet weder Llama 3.3 70B noch Mixtral mehr an (HTTP 404, 22.10.). Angeboten: `openai/gpt-oss-120b`, `openai/gpt-oss-20b`, `qwen/qwen3.8-27b`, `allam-2-7b`. Nach deiner Regel „nur Modelle der Architektur“ bleibt die Eil-Rolle bis dahin lokal.
+- (22.10. erledigt: OpenRouter-Key, Widersprüche entschieden, Doku-Abgleich, englische Stimme, Richter-Stichproben, Privatordner; abends: Selbstentwicklung über OpenRouter eingeschaltet, Fugu-Daten übernommen, Zieldatei S1.6 angepasst, Groq-Key eingetragen.)
 
 ### 2. Nach dem nächsten Backend-Neustart kurz ansehen
 - Auf Englisch sprechen („What time is it?“) → Trinity erkennt Englisch, antwortet auf Englisch und spricht mit der kokoro-Stimme `af_heart`. Deutsch bleibt wie bisher.
+- Selbstentwicklung starten → der Vorschlag kommt jetzt über Laguna S 2.1 (OpenRouter); im Log steht ein `outbound_request` mit task_type `code`. Das laufende Backend kennt den Code-Spezialisten erst nach dem Neustart.
 - (22.10. erledigt: Uhrzeit, wöchentliche Frage, Gemini-Lernen, Bildanalyse-Meldung.)
 
 ### 3. Weiterhin geparkt
@@ -2978,3 +2976,17 @@ Zwei davon (Erklärsätze, Funktion unter IMPORT) ließen sich auffangen. Die Pi
 - **Stufe 4: Änderungen über zwei Dateien** — ein Vorschlag, mehrere Zieldateien, Bausteine je Datei. Hängt an der Selbstentwicklung selbst (heute eine Datei je Vorschlag).
 - **Stufe 6: Tests schreiben** — alle drei Modelle 0/12 auf den finalen Aufgaben.
 - **Codegen-Toleranzen Runde 3:** Erklärsätze zwischen Bausteinen, Funktion unter `IMPORT:`. Danach den Gewinner neu messen. Die finalen Aufgaben sind für diese drei Modelle verbraucht; eine erneute Auswertung nur nach deiner Entscheidung.
+
+## 2026-10-22 (abends) — Deine Antworten umgesetzt: Code-Spezialist an, Fugu-Daten übernommen, Zieldatei S1.6, Groq geprüft
+
+- **Selbstentwicklung über OpenRouter eingeschaltet:**
+  - **Wie:** In `config/settings.json` fehlte der Block `specialists`; er stand nur in `settings.example.json`. Eingetragen über `config.update_settings` (atomar, Sicherung im Scratchpad): `specialists.enabled: true`, `roles.code.enabled: true`. Alle anderen Rollen bleiben aus. Sonst hat sich nichts geändert (Schlüssel-Vergleich vorher/nachher).
+  - **Geprüfte Kette:** Laguna S 2.1 → Laguna XS 2.1 → North Mini Code → lokal qwen2.5:7b.
+  - **Wirksam ab dem nächsten Backend-Neustart:** Das laufende Backend stammt von heute 08:59, vor dem Code-Spezialisten.
+- **Fugu-Daten übernommen:** Die 144 Bewertungen aus `results/fugu_export_2026-10-22.json` hängen jetzt an `logs/interactions.json` (5.665 → 5.809 Einträge).
+  - **Vorgehen:** Trinity lief dabei und schreibt dieselbe Datei. Deshalb gab es eine Sicherung, nur einen vollständig gelesenen Stand als Grundlage, ein atomares Ersetzen und eine Nachprüfung nach 60 s: alle 144 noch da, keine „unlesbar“-Kopie.
+  - **Was Fugu jetzt sieht:** je 48 Bewertungen für qwen2.5:7b, Laguna und North Mini Code. Das Training läuft stündlich im Backend und schreibt danach `memory/fugu_router.json`. Fugu entscheidet weiter nur unter seinen eingestellten Kandidaten; die Cloud-Bewertungen ändern das lokale Routing nicht von selbst.
+- **Zieldatei S1.6 angepasst (dein Ja):** Gespräche nur zu Groq, ohne Gedächtnis-Inhalte außer ausdrücklich freigegeben; ganze Repositories nur zu Gemini. „Nur Opt-in“ zählt jetzt alle vier Fälle auf. Sonst ist die Zieldatei unverändert.
+- **Groq-Key geprüft:** Der Key ist gültig (Modellliste kommt), aber der Test-Aufruf scheitert: `llama-3.3-70b-versatile` gibt es bei Groq nicht mehr (HTTP 404), Mixtral auch nicht.
+  - **Angeboten:** `openai/gpt-oss-120b`, `openai/gpt-oss-20b`, `qwen/qwen3.8-27b`, `allam-2-7b`.
+  - **Bis du einen Ersatz wählst:** Nach deiner Regel bleibt die Eil-Rolle lokal. Als Cloud-Rückfall würde Groq mit 404 scheitern, und Trinity antwortet wie bisher lokal (Regel 4).
