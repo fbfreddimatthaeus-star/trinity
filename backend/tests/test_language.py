@@ -142,3 +142,17 @@ def test_short_general_questions_go_to_groq_first_and_fall_back_locally(monkeypa
     core.cloud.call_sync.reset_mock(side_effect=True)
     assert core.handle_user_text("Wie hoch ist der Eiffelturm?", task_type="default")["text"] == "lokal"
     core.cloud.call_sync.assert_not_called()
+
+
+def test_personal_questions_classified_as_research_stay_local_with_memory():
+    """S2 mit Groq (echt): "Was weißt du über meine Hobbys?" lief als Recherche in die Cloud (llm_routing hybrid)."""
+    from backend.tests.test_main import make_core
+
+    core = make_core()
+    core.router.ask = MagicMock(return_value={"text": "Sport und Gitarre.", "source": "ollama-qwen2.5:7b"})
+    core.cloud.call_sync = MagicMock()
+    core.handle_user_text("Was weißt du über meine Hobbys?", task_type="research")
+    chat_call = next(c for c in core.router.ask.call_args_list
+                     if c.args[1] == [{"role": "user", "content": "Was weißt du über meine Hobbys?"}])
+    assert chat_call.kwargs["task_type"] == "default"
+    core.cloud.call_sync.assert_not_called()

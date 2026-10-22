@@ -842,6 +842,11 @@ class TrinityCore:
         Generierung (über den Callback), nicht erst wenn diese Methode
         zurückkehrt — ein Aufrufer, der das Ergebnis danach verwirft (siehe
         `_make_stream_broadcaster` abandon_event), muss das selbst abfangen."""
+        if task_type in ("research", "complex") and fast_local_reason(text) in ("persoenlich", "gedaechtnis", "trinity"):
+            # S2 mit Groq (2026-10-22, echt): "Was weißt du über meine Hobbys?" gilt dem Stichwort nach als Recherche,
+            # die llm_routing (hybrid) zuerst in die Cloud schickt — ohne Gedächtnis kam eine Lexikon-Antwort über
+            # Hobbys. Gemeint ist das Gedächtnis: wie jede Frage über den Nutzer lokal.
+            task_type = "default"
         result = self._fast_answer(text, task_type)
         if result is None:
             result = self._local_answer(text, task_type, on_chunk)

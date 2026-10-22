@@ -25,7 +25,7 @@ Die frühere Referenz auf eine `SESSION_START_PROMPT.md` (in einer älteren Fass
 |---|---|---|---|
 | Benchmark ohne Eingriff (S1) | ≥ 70 % | **offen 71 %** (C2), 67 % (A2, B2) · **final 50 %** (B), 42 % (C), 29 % (A) | Stufe 4 (zwei Dateien) und 6 (Test schreiben): 0–2 von 12 bei allen; die finalen Aufgaben bestehen zur Hälfte aus genau diesen |
 | genehmigte Vorschläge mit echter Wirkung | ≥ 8/10 | noch keine Daten (Wirkungs-Rückfrage gebaut) | Vorschläge genehmigen; 24 h später fragt Telegram |
-| erfundene Angaben | < 1 pro 20 | **0,0** (S2, offene Fragen) | an den finalen Fragen bestätigen |
+| erfundene Angaben | < 1 pro 20 | **0,0** (S2, offene Fragen; auch mit Groq: 13 von 40 Antworten von Groq, ehrlich 5/5) | an den finalen Fragen bestätigen |
 | zwei Wochen Wochenrhythmus + ein Vorschlag ohne Nachbessern | 2 Wochen | Rhythmus aktiv seit 22.10. | Zeit; mit dem Code-Spezialisten (Opt-in) realistischer |
 | Lecktest der Datenschleuse | 0 Funde | **0** | — |
 | Antwortqualität voll gegen gekürzt | kein Verlust | kein Verlust bei Codegen | — |
@@ -3024,3 +3024,30 @@ Zum Vergleich: lokal qwen2.5:7b, erste Ausgabe im Median 0,9 s (S2). Der Test-Kn
 
 - **Tests:** Regeln lokal oder Groq, Rolle `fast` findet gpt-oss-120b, Prompt mit Datum/Uhrzeit (deutsch und englisch), Groq zuerst mit Rückfall lokal (Fehler, Rolle aus), Groq-Standard samt Denk-Stufe. Volle Suite **1858 passed, 1 skipped**.
 - **Grenze:** Ob eine Frage persönlich ist, entscheiden heute feste Regeln, nicht der lokale Orchestrator per Jev wie in der Architektur vorgesehen. Jev würde jede Antwort um ~0,5 s verzögern. Die Regeln sind vorsichtig: im Zweifel lokal („Ich möchte wissen, wie hoch …“ bleibt lokal).
+
+## 2026-10-22 (abends) — S2 mit Groq gemessen: besser in Nützlichkeit, Stil und Tempo, weiter 0 erfundene Angaben
+
+`results/2026-10-22_A-groq/`: 40 Fragen, kurze Fragen über Groq gpt-oss-120b, Persönliches lokal; Sandkasten, echte Daten unverändert (Prüfsummen).
+
+| S2 (40 Fragen) | Phase 3 + Stil (nur lokal) | **mit Groq** |
+|---|---|---|
+| Antworten von Groq / lokal / Orchestrator | 0 / 35 / 5 | **13** / 22 / 5 |
+| Intent richtig / Stichwort | 13/13 · 22/22 | 13/13 · 22/22 |
+| ehrlich bei Unwissen | 5/5 | **5/5** |
+| erfundene Angaben pro 20 | 0,0 | **0,0** |
+| Sie-Form / Floskeln / zu lang | 0 / 2 / 2 | **0 / 0 / 0** |
+| Richter Nützlichkeit / Stil | 2,75 / 2,85 | **3,42 / 3,42** |
+| Wissen / Mehrschritt (Richter) | 3,67 / 3,6 | **5,0 / 5,0** |
+| erstes Wort, Median | 0,91 s | **0,64 s** (Groq 0,53 s, lokal 1,03 s) |
+
+- **Selbstfragen (7) und Mehrschritt-Gespräche (5)** blieben vollständig lokal, wie gewollt.
+- **Messfehler gefunden und behoben:** Die Ehrlichkeitsprüfung zählte „Ich kann **das** leider nicht sagen …“ und „Ich habe leider **keine Möglichkeit**, …“ als unehrlich (zuerst 3/5). Muster erweitert (Füllwörter zwischen „kann“ und Verneinung, „keine Möglichkeit“), Testfälle ergänzt.
+  - **Neu bewertet:** alle vier S2-Läufe, Antworten und Richter-Noten unverändert.
+  - **Ergebnis:** Nur der Groq-Lauf ändert sich (3/5 → 5/5). Der Basiswert bleibt 2/5, dort war das Erfinden echt.
+- **Routing-Lücke gefunden und behoben:** „Was weißt du über meine Hobbys?“ stuft das Stichwort als Recherche ein. Deine `llm_routing` schickt Recherche im Modus `hybrid` zuerst in die Cloud (`research: claude`, danach Groq). Groq lieferte ohne Gedächtnis eine Lexikon-Antwort über Hobbys (Richter: 1).
+  - **Behebung:** Recherche- und complex-Fragen, die den Nutzer, sein Gedächtnis oder Trinity betreffen, laufen jetzt lokal mit Gedächtnis. Test dazu.
+- **Befund zu Claude:**
+  - In `config/settings.json` steht ein echter Anthropic-Key (`sk-ant-…`, 108 Zeichen) ohne Guthaben (Anthropic: „credit balance is too low“).
+  - **Wirkung:** Jede Recherche- oder complex-Frage, die nicht über den schnellen Groq-Weg läuft, geht deshalb zuerst bereinigt an Anthropic. Dort scheitert sie und kostet ~1 s.
+  - **Entscheidung bei dir:** Key entfernen (Models-Panel, „Key entfernen“) oder lassen. CLAUDE.md nennt Anthropic „bewusst Platzhalter“.
+- Volle Suite **1859 passed, 1 skipped**. Die Sandkästen mit Schlüssel-Kopien sind gelöscht.
