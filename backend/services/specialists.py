@@ -94,25 +94,31 @@ class SpecialistRouter:
         return str(choice.option), float(choice.confidence)
 
     def resolve_model(self, role: dict) -> str | None:
+        found = self.resolve_models(role)
+        return found[0] if found else None
+
+    def resolve_models(self, role: dict) -> list[str]:
+        """Alle gelisteten Modelle der Rolle in der Reihenfolge der Architektur (Haupt-, dann Backup-Modell)."""
         if role["model"]:
-            return role["model"]
+            return [role["model"]]
         if self.cloud is None:
-            return None
+            return []
         listing = self.cloud.list_models(role["provider"])
         models = [str(m) for m in listing.get("models", [])] if listing.get("ok") else []
         if role["provider"] == "openrouter":
             models = [m for m in models if m.endswith(":free")]
+        result: list[str] = []
         for hint in role["hints"]:
-            found = sorted(m for m in models if hint in m.lower())
-            if found:
-                return found[0]
-        if role.get("provider_default"):
+            for model in sorted(m for m in models if hint in m.lower()):
+                if model not in result:
+                    result.append(model)
+        if not result and role.get("provider_default"):
             from backend.services.cloud_llm_service import PROVIDERS
 
             default = str(cfg_get(self._settings, f"api_providers.{role['provider']}.default_model", "") or
                           PROVIDERS.get(role["provider"], {}).get("default_model") or "").strip()
-            return default if default and default in models else None
-        return None
+            return [default] if default and default in models else []
+        return result
 
     def target(self, role_name: str) -> tuple[str, str] | tuple[None, str]:
         """(provider, model) — oder (None, Grund), warum die Anfrage lokal bleibt."""
@@ -169,17 +175,29 @@ class CodeSpecialistRouter:
         except Exception as exc:  # noqa: BLE001 — kaputte Einstellungen: lokal
             return None, f"Spezialist nicht prüfbar: {exc}"
 
+    def candidates(self) -> list[tuple[str, str]]:
+        """(Anbieter, Modell) in der Reihenfolge der Architektur: Laguna S 2.1, dann die Backups (Linie S
+        2026-10-22: B2 Laguna 67 %, C2 North Mini Code 71 % — gleichauf, Free-Modelle fallen aber zeitweise aus)."""
+        try:
+            router = SpecialistRouter(self.settings_fn() or {}, cloud=self.cloud)
+            provider, _detail = router.target("code")
+            if provider is None:
+                return []
+            return [(provider, model) for model in router.resolve_models(router.roles["code"])]
+        except Exception as exc:  # noqa: BLE001 — kaputte Einstellungen: lokal
+            logger.debug("Code-Spezialist nicht prüfbar: %s", exc)
+            return []
+
     def ask(self, system_prompt, messages, task_type="code", **kwargs) -> dict:
         if task_type == "code" and self.cloud is not None:
-            provider, model = self.target()
-            if provider:
+            for provider, model in self.candidates():
                 try:
                     result = self.cloud.call_sync(provider, model, messages, system_prompt, self.max_tokens,
                                                   self.timeout, task_type="code")
                     text = str(result.get("text") or "")
                     if text.strip():
                         return {"text": text, "source": f"cloud-{provider}", "model": model}
-                    logger.warning("Code-Spezialist %s/%s: leere Antwort — lokal weiter", provider, model)
-                except Exception as exc:  # noqa: BLE001 — Regel 4: lokal bleibt Fallback
-                    logger.warning("Code-Spezialist %s/%s fehlgeschlagen (%s) — lokal weiter", provider, model, exc)
+                    logger.warning("Code-Spezialist %s/%s: leere Antwort — nächstes Modell", provider, model)
+                except Exception as exc:  # noqa: BLE001 — Regel 4: Backup-Modell, dann lokal
+                    logger.warning("Code-Spezialist %s/%s fehlgeschlagen (%s) — nächstes Modell", provider, model, exc)
         return self.local.ask(system_prompt, messages, task_type=task_type, **kwargs)

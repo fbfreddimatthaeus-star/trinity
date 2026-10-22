@@ -2921,3 +2921,27 @@ Zwei davon (Erklärsätze, Funktion unter IMPORT) ließen sich auffangen. Die Pi
   - Ein Import im Kreis zwischen `user_messages` und `budget_guard`.
 - **Zwei-Datei-Aufgaben (Stufe 4) bleiben die gemeinsame Schwäche aller Modelle.**
 - **Läuft:** A (qwen2.5:7b lokal) auf derselben Pipeline (`results/2026-10-22_A2/`), danach je einmal die finalen Aufgaben.
+
+## 2026-10-22 — A neu gemessen (gleiche Pipeline): das lokale 7B zieht nach der Reparatur gleich
+
+`results/2026-10-22_A2/` (qwen2.5:7b lokal, Codegen Runde 2). **Alle drei Kandidaten auf derselben Pipeline:**
+
+| S1 offene Aufgaben | **A2 qwen2.5:7b lokal** | B2 Laguna S 2.1 (Free) | C2 North Mini Code (Free) |
+|---|---|---|---|
+| erster Versuch | 19/48 = **40 %** | 28/48 = 58 % | 31/48 = **65 %** |
+| nach einer Reparatur | 32/48 = **67 %** | 32/48 = **67 %** | 34/48 = **71 %** |
+| Stufe 1 / 2 / 3 | 4/9 · 9/9 · 6/9 | 4/9 · 8/9 · 9/9 | 8/9 · 9/9 · 8/9 |
+| Stufe 4 / 5 / 6 | **3/6** · 7/9 · 3/6 | 0/6 · 8/9 · 3/6 | 1/6 · 5/9 · 3/6 |
+| Anbieter-Ausfälle | 0 | 3 | 2 |
+| Zeit je Lauf (Median, mit Testsuite) | 140 s | 139 s | 157 s |
+
+- **Nach Reparatur sind alle drei gleichauf** (67/67/71 %, Unterschiede im Rauschmaß ±2–3 von 48). Vorher (A Phase 3: 56 %) lag A klar hinten. Die Codegen-Runde 2 und die Reparatur-Rückmeldung helfen dem 7B am meisten: Seine Reparatur rettet 13 Läufe, die der Free-Modelle 4 bzw. 3.
+- **Im ersten Versuch sind die Free-Modelle klar besser** (+18 bzw. +25 Punkte). Das heißt: weniger Reparaturrunden und schnellere Vorschläge.
+- **Zwei-Datei-Aufgaben (Stufe 4)** kann ausgerechnet das lokale Modell am besten (3/6).
+- **Für die Hardware-Regel:** „ein Free-Modell liegt klar über dem lokalen“ gilt nur für den ersten Versuch, nicht für das Endergebnis. Die finalen Aufgaben (laufen jetzt, je einmal A, B, C) entscheiden, was auf ungesehene Aufgaben übertragbar ist.
+- **Ausweichkette im Opt-in-Weg (`CodeSpecialistRouter`):** erst Laguna S 2.1, dann die Backups der Architektur (North Mini Code), erst danach lokal. Fremde Modelle werden nie gewählt. Test dazu.
+- **Echte Daten während A2:**
+  - **Gemeldet:** `config/settings.json`, `Sessions/HEUTE.md` und ein neues Sitzungsarchiv.
+  - **Quelle:** Das kam von dir. Du hast um 17:09/17:10 im HUD `voice_loop` und `proactive` umgeschaltet (`settings_changed`, Quelle `hud_panel`) und mit Trinity gesprochen.
+  - Der Runner arbeitet im Sandkasten.
+- Volle Suite **1854 passed, 1 skipped**.

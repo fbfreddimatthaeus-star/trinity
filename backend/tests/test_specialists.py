@@ -130,3 +130,16 @@ def test_opted_in_code_goes_to_laguna_through_the_cloud_service_and_falls_back_l
     assert router.ask("sys", [{"role": "user", "content": "Aufgabe"}], task_type="code")["text"] == "lokal"
     router.ask("sys", [{"role": "user", "content": "Hallo"}], task_type="chat")
     assert local.ask.call_args.kwargs["task_type"] == "chat"
+
+
+def test_code_specialist_tries_the_architecture_backup_before_going_local(gate_open):
+    """Haupt-Modell Laguna S 2.1, Backup North Mini Code (Architektur) — erst danach lokal."""
+    fake = cloud(["cohere/north-mini-code:free", "poolside/laguna-s-2.1:free", "x/other-coder:free"])
+    fake.call_sync.side_effect = [RuntimeError("HTTP 429"), {"text": "FUNKTION: f\n..."}]
+    router, local = _code_router(settings(code={}), fake)
+    result = router.ask("sys", [{"role": "user", "content": "Aufgabe"}], task_type="code")
+    assert [c.args[1] for c in fake.call_sync.call_args_list] == ["poolside/laguna-s-2.1:free",
+                                                                  "cohere/north-mini-code:free"]
+    assert result["model"] == "cohere/north-mini-code:free" and not local.ask.called
+    fake.call_sync.side_effect = [RuntimeError("weg"), {"text": "  "}]
+    assert router.ask("sys", [{"role": "user", "content": "Aufgabe"}], task_type="code")["text"] == "lokal"

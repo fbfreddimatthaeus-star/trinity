@@ -1,0 +1,39 @@
+{
+  "candidate": "A",
+  "label": "qwen2.5:7b lokal (Referenz)",
+  "model": {
+    "provider": "ollama",
+    "model": "qwen2.5:7b",
+    "date": "2026-10-22T14:28:17+00:00",
+    "ollama_version": "0.40.6",
+    "digest": "Q4_K_M",
+    "temperature": "Ollama-Standard (nicht gesetzt)"
+  },
+  "commit": "a40a9a73e021322a53ffa85ee9ce7a24447d3e75",
+  "fixed_commit": "91d826fce064fc1f588bee269898b340ff39c8ba",
+  "date": "2026-10-22T14:28:17+00:00",
+  "private_available": true,
+  "runs": 3,
+  "with_tests": true,
+  "judge": "llama3.1:8b",
+  "suite": [
+    "s1"
+  ],
+  "split": "tune",
+  "s1_minutes": 81.5,
+  "echte_daten_veraendert": {
+    "changed": [
+      "C:\\Users\\[Nutzer]\\trinity-vault\\Sessions\\HEUTE.md",
+      "C:\\Users\\[Nutzer]\\trinity-vault\\rag_index\\chroma.sqlite3",
+      "config/settings.json",
+      "logs/interactions.json",
+      "logs/tokens.json",
+      "logs/trinity.log",
+      "memory/fugu_router.json"
+    ],
+    "missing": [],
+    "added": [
+      "C:\\Users\\[Nutzer]\\trinity-vault\\Sessions\\2026-09-27.md"
+    ]
+  }
+}
