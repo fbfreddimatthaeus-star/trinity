@@ -2,7 +2,7 @@
 
 > Claude Code: Lies diese Datei + CLAUDE.md + TRINITY_Zieldatei.md am Anfang jeder Session. Fasse in 3 Sätzen zusammen was fertig ist, was offen ist, und womit du weitermachst. Dann arbeite ohne weitere Bestätigung.
 >
-> **Stand 2026-10-21:** Zieldatei v4 wird umgesetzt — Linie S (Benchmark) und der Umbau auf die Ziel-Architektur laufen parallel. Plan, Entscheidungen und Fortschritt stehen in den Abschnitten „2026-10-21 …“ am Ende dieser Datei. Erledigt: Z1 (lokaler Orchestrator qwen2.5:7b, Backup llama3.1:8b), Linie S Schritte 1–4 und 6, Z2 (kokoro gemessen, bleibt aus), Z3a (Spezialisten vorbereitet, aus). Basiswert Kandidat A steht (Schritt 5: S1 46 % nach Reparatur, S2 siehe „2026-10-22 — Linie S, Schritt 5“); danach Phase 2/3 ohne Keys auf Nutzer-Anweisung.
+> **Stand 2026-10-22 (morgens):** Linie S Phase 1 abgeschlossen (Basiswert), Phase 2 Datenschleuse gebaut (Lecktest 0), Phase 3 erste Runde gemessen (S1 56 %, S2 ehrlich 5/5, 0 erfundene Angaben). Lokal laufen qwen2.5:7b + llama3.1:8b. **Die aktuelle Offen-Liste steht direkt hierunter**, die Details in den Abschnitten „2026-10-21/22 …“ am Ende.
 >
 > **Stand 2026-09-27 (Nachmittag):** Plan „was Claude noch umsetzen kann“ (A1–A4, B-a–B-e, C1, C2, D1–D3) umgesetzt, dazu die Ursachen der gescheiterten Code-Generierung behoben (die Selbstentwicklung läuft jetzt bis zur Telegram-Genehmigung). Danach die Verbesserungen 4.3 (Stichwörter: UND-Gruppen + Jev prüft gelernte Intents immer), 4.4 (Gemini pausiert nach dem Tageslimit) und 4.6 (Codebase-Index nur noch für geänderte Dateien: 44 s → 0,1 s) umgesetzt und committet; danach 4.2a (Rauchtest für neue Befehle der Selbstentwicklung, echter Pipeline-Lauf bis zur Genehmigung) samt zwei dabei gefundenen Fehlern (Worktree ohne neue Dateien, Tests, die gelernte Intents nicht vertrugen). Backend 1660 Tests (volle Suite), Electron 290. **Was noch offen ist, steht gesammelt im Abschnitt „Offen: Tests, Pläne und Verbesserungen“ direkt hierunter, der Plan für den Rest in dessen Unterabschnitt 6.**
 
@@ -18,7 +18,40 @@ Die frühere Referenz auf eine `SESSION_START_PROMPT.md` (in einer älteren Fass
 
 ---
 
-## Offen: Tests, Pläne und Verbesserungen (Stand 2026-09-27)
+## Offen (Stand 2026-10-22) — ersetzt die Liste vom 27.09. darunter
+
+### Stand der Fertig-Kriterien von Linie S (Zieldatei)
+| Kriterium | Ziel | Stand | Nächster Hebel |
+|---|---|---|---|
+| Benchmark ohne Eingriff (S1, offene Aufgaben) | ≥ 70 % | **56 %** (Kandidat A qwen2.5:7b, nach Phase 3; Basiswert 46 %) | stärkeres Code-Modell — Kandidat B `poolside/laguna-s-2.1:free` (braucht OpenRouter-Key) |
+| genehmigte Vorschläge mit echter Wirkung | ≥ 8/10 | noch keine Daten — die Wirkungs-Rückfrage ist gebaut (S1.8) | Vorschläge genehmigen; 24 h später fragt Telegram |
+| erfundene Angaben | < 1 pro 20 Antworten | **0,0** (S2, offene Fragen; Basiswert 2,0) | an den finalen Fragen bestätigen |
+| zwei Wochen Wochenrhythmus + ein Vorschlag ohne Nachbessern | 2 Wochen | Rhythmus gebaut, ab jetzt aktiv | Zeit; ehrlich: mit dem 7B ist ein Vorschlag ohne Nachbessern unwahrscheinlich |
+| Lecktest der Datenschleuse | 0 Funde | **0** (ohne Schleuse 20) | — |
+| Antwortqualität voll gegen gekürzt | kein Verlust | **kein Verlust** bei Codegen (0 Ersetzungen nötig); Recherche ungemessen | echter Cloud-Lauf mit Key |
+
+### 1. Braucht dich (Entscheidung, Zugang)
+- **OpenRouter-Key** (im Models-Panel, OpenRouter steht dort jetzt) → Kandidaten B/C messen, danach EINMAL die 8 finalen Aufgaben, Fugu-Export, Hardware-Entscheidung nach deiner Regel. Vorschlag: B `poolside/laguna-s-2.1:free`, C `nvidia/nemotron-3-super-120b-a12b:free` oder `cohere/north-mini-code:free`. Groq-Key nur, wenn du Eilfragen über Groq willst (siehe nächster Punkt).
+- **Widersprüche in der Zieldatei:**
+  - Groq für Gespräche widerspricht S1.6 „Gespräch: nichts“ — heute bleibt alles lokal; freischalten nur mit `data_gate.allow_conversation`.
+  - Gemini „mit ganzen Repos“ widerspricht der Erlaubnisliste.
+  - Gemini 2.5 Flash / 1.5 Pro, Mixtral (Groq) sind abgeschaltet.
+- **Abweichung prüfen:** Der Lern-Modus (`learn`) schickt öffentlichen Seitentext zum Zusammenfassen hinaus (bereinigt) — sonst bräche dein Gemini-Lernen. „Recherche: nur Suchfrage“ gilt streng für `research`.
+- **Doku-Abgleich (Z4):** CLAUDE.md und Zieldatei kennen weder 7B/8B noch kokoro, Datenschleuse, Linie-S-Werkzeuge; P1.4-Vorschlag dazu. Ändere ich nur mit deinem Okay.
+- **kokoro-Stimme:** Die feinabgestimmte Thorsten-Stimme braucht einen ONNX-Export mit dem offiziellen `kokoro`-Paket (in einem Wegwerf-venv). Hörproben in `outputs/kokoro_probe/` anhören; bis dahin bleibt pyttsx3.
+- **Richter gegenprüfen:** `results/2026-10-22_A-phase3-stil/stichproben.md` (20 Antworten mit Note). `GESPRAECHSKRITERIEN.md` liefern, wenn du eigene Stil-Kriterien willst.
+- **Privatordner sichern:** `C:\Users\Administrator\trinity-benchmark-private\` (Prüfskripte, Lösungen, finale Aufgaben — nicht versioniert).
+
+### 2. Nach dem nächsten Backend-Neustart kurz ansehen
+- „Wie spät ist es?“ → Trinity kennt jetzt Datum und Uhrzeit (vorher geraten).
+- Trinity fragt einmal von sich aus nach einem Verbesserungsvorschlag (danach höchstens wöchentlich).
+- Lernen mit Gemini läuft weiter (die Schleuse lässt `learn` durch); im Log steht je Aufruf ein `outbound_request`.
+- Bildanalyse sagt ehrlich „llava:13b ist nicht installiert“ (kommt mit Gemini als Bild-Spezialist).
+
+### 3. Weiterhin geparkt
+Langzeit-Ziele laut Zieldatei bis Linie S fertig: Distributed, Portable, Hand/Eye, Gmail, Alpaca, Junior, Distro, WLAN-Präsenz, Ideen-Scout. Dazu aus der alten Liste: Telegram-Whitelist mit fremdem Account, WebAuthn-Fingerabdruck, fremder PC, Wake-Word live, Claude live.
+
+## Offen: Tests, Pläne und Verbesserungen (Stand 2026-09-27 — ersetzt durch die Liste oben, bleibt als Historie)
 
 Die **einzige aktuelle Liste** dessen, was noch offen ist. Sie ersetzt die frühere Liste „Offene Tests“ an dieser Stelle; die „Offen“-/„Bekannte Grenzen“-Absätze der Tagesabschnitte weiter unten bleiben als Historie stehen, gelten aber nur noch, soweit sie hier wieder auftauchen. Beim Abhaken hier das Datum und den Abschnitt mit den Details dazuschreiben.
 
