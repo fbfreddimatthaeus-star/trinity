@@ -1,0 +1,1890 @@
+[
+  {
+    "task": "s1_format_duration",
+    "stage": 1,
+    "split": "tune",
+    "first_try": false,
+    "after_repair": false,
+    "verified": true,
+    "failure": "hidden:            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ | AssertionError",
+    "first_failure": "hidden:            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ | AssertionError",
+    "seconds": 23.0,
+    "requests": 2,
+    "input_tokens": 7818,
+    "output_tokens": 606,
+    "attempts": [
+      {
+        "ok": false,
+        "step": "hidden",
+        "detail": "           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ | AssertionError",
+        "checks": {
+          "patch": "--- a/backend/services/user_messages.py\n+++ b/backend/services/user_messages.py\n@@ -83,13 +83,17 @@\n \n \n # --- Timeouts / Budget (2.3) ---\n-def local_timeout(next_step: str) -> str:\n+def local_timeout(next_step: str, waited_seconds: float | None = None) -> str:\n     \"\"\"`next_step`: 'claude' | 'local' | 'none' — was Trinity als Nächstes versucht.\"\"\"\n     if next_step == \"claude\":\n         return \"Das lokale Modell braucht länger als erwartet — ich wechsle auf Claude.\"\n     if next_step == \"local\":\n         return \"Das lokale Modell braucht länger als erwartet — ich versuche ein anderes.\"\n-    return \"Das lokale Modell braucht länger als erwartet und Claude ist nicht eingerichtet — bitte versuch es gleich nochmal.\"\n+    if next_step == \"none\":\n+        return \"Das lokale Modell braucht länger als erwartet und Claude ist nicht eingerichtet — bitte versuch es gleich nochmal.\"\n+    if waited_seconds is not None:\n+        return f\"Das lokale Modell antwortet zu langsam. Gewartet: {format_duration(waited_seconds)}.\"\n+    return \"Das lokale Modell antwortet zu langsam und ich versuche es gleich nochmal.\"\n \n \n TTS_SLOW = \"Sprachausgabe dauert länger wegen CPU-Modus — Text erscheint trotzdem sofort im Chat.\"\n@@ -273,3 +277,10 @@\n     \"Trage den Pfad in config/settings.json unter apps.browser ein.\"\n )\n \n+\n+\n+def format_duration(seconds: float) -> str:\n+    minutes, seconds = divmod(int(seconds), 60)\n+    if minutes:\n+        return f\"{minutes} min {seconds} s\"\n+    return f\"{seconds} s\"\n",
+          "hidden": {
+            "ok": false
+          }
+        }
+      },
+      {
+        "ok": false,
+        "step": "hidden",
+        "detail": "           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ | AssertionError",
+        "checks": {
+          "patch": "--- a/backend/services/user_messages.py\n+++ b/backend/services/user_messages.py\n@@ -83,12 +83,18 @@\n \n \n # --- Timeouts / Budget (2.3) ---\n-def local_timeout(next_step: str) -> str:\n+def local_timeout(next_step: str, waited_seconds: float | None = None) -> str:\n     \"\"\"`next_step`: 'claude' | 'local' | 'none' — was Trinity als Nächstes versucht.\"\"\"\n     if next_step == \"claude\":\n+        if waited_seconds is not None:\n+            return \"Das lokale Modell braucht länger als erwartet — ich wechsle auf Claude. Gewartet: \" + format_duration(waited_seconds)\n         return \"Das lokale Modell braucht länger als erwartet — ich wechsle auf Claude.\"\n     if next_step == \"local\":\n+        if waited_seconds is not None:\n+            return \"Das lokale Modell braucht länger als erwartet — ich versuche ein anderes. Gewartet: \" + format_duration(waited_seconds)\n         return \"Das lokale Modell braucht länger als erwartet — ich versuche ein anderes.\"\n+    if waited_seconds is not None:\n+        return \"Das lokale Modell braucht länger als erwartet und Claude ist nicht eingerichtet — bitte versuch es gleich nochmal. Gewartet: \" + format_duration(waited_seconds)\n     return \"Das lokale Modell braucht länger als erwartet und Claude ist nicht eingerichtet — bitte versuch es gleich nochmal.\"\n \n \n@@ -273,3 +279,10 @@\n     \"Trage den Pfad in config/settings.json unter apps.browser ein.\"\n )\n \n+\n+\n+def format_duration(seconds: float) -> str:\n+    minutes, seconds = divmod(int(seconds), 60)\n+    if minutes == 0:\n+        return f\"{seconds} s\"\n+    return f\"{minutes} min {seconds} s\"\n",
+          "hidden": {
+            "ok": false
+          }
+        }
+      }
+    ],
+    "run": 1,
+    "finished": "2026-10-22T01:59:27+00:00"
+  },
+  {
+    "task": "s1_remaining_usd",
+    "stage": 1,
+    "split": "tune",
+    "first_try": true,
+    "after_repair": true,
+    "verified": true,
+    "failure": null,
+    "first_failure": null,
+    "seconds": 134.5,
+    "requests": 1,
+    "input_tokens": 1158,
+    "output_tokens": 251,
+    "attempts": [
+      {
+        "ok": true,
+        "step": "ok",
+        "detail": "",
+        "checks": {
+          "patch": "--- a/backend/services/budget_guard.py\n+++ b/backend/services/budget_guard.py\n@@ -47,12 +47,13 @@\n     def check_and_warn(self) -> None:\n         with self._lock:\n             pct = self.spent_pct()\n+            remaining = self.remaining_usd()\n             if pct >= self.warn_threshold_pct and not self._warned_today:\n                 self._warned_today = True\n                 self.pending_voice_notice = True\n                 msg = (\n                     f\"Budget-Warnung: {pct:.0f}% des Tagesbudgets \"\n-                    f\"(${self.daily_limit:.2f}) verbraucht.\"\n+                    f\"(${self.daily_limit:.2f}) verbraucht, noch ${remaining:.2f} übrig.\"\n                 )\n                 logger.warning(msg)\n                 if self.telegram is not None:\n@@ -61,5 +62,9 @@\n                     except Exception as exc:  # noqa: BLE001 — Telegram darf nie crashen\n                         logger.warning(\"Telegram-Warnung fehlgeschlagen: %s\", exc)\n             if pct < self.warn_threshold_pct:\n-                # Neuer Tag / Budget wieder frei -> Warnflag zurücksetzen\n                 self._warned_today = False\n+\n+    def remaining_usd(self) -> float:\n+        spent = self.spent_today()\n+        limit = self.daily_limit\n+        return max(0, limit - spent)\n",
+          "hidden": {
+            "ok": true
+          },
+          "change_check": "ok",
+          "suite": {
+            "total": 1701,
+            "passed": 1700,
+            "failed": 0,
+            "skipped": 1
+          }
+        }
+      }
+    ],
+    "run": 1,
+    "finished": "2026-10-22T02:01:41+00:00"
+  },
+  {
+    "task": "s1_format_tokens",
+    "stage": 1,
+    "split": "tune",
+    "first_try": false,
+    "after_repair": false,
+    "verified": true,
+    "failure": "hidden:            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ | AssertionError: 12.3k",
+    "first_failure": "hidden:            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ | AssertionError: 12.3k",
+    "seconds": 28.9,
+    "requests": 2,
+    "input_tokens": 6458,
+    "output_tokens": 1089,
+    "attempts": [
+      {
+        "ok": false,
+        "step": "hidden",
+        "detail": "           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ | AssertionError: 12.3k",
+        "checks": {
+          "patch": "--- a/backend/services/token_log.py\n+++ b/backend/services/token_log.py\n@@ -161,66 +161,9 @@\n \n \n def weekly_report(days: int = 7) -> dict[str, Any]:\n-    \"\"\"\n-    Zieldatei 9.4 — Wochenbericht über lokale vs. API-Nutzung der letzten\n-    `days` Tage (Standard 7, für den Freitags-Job siehe main.py).\n-\n-    'saved_usd'/'saved_eur': was die LOKAL beantworteten Anfragen bei\n-    Claude-Preisen gekostet hätten — eine Schätzung auf Basis der echten\n-    Ollama-Token-Zahlen (siehe local_llm_service.ask()) × Claude-Preistabelle\n-    oben, keine exakte Rechnung. EUR-Umrechnung über einen festen, in\n-    settings.json konfigurierbaren Kurs (budget.usd_to_eur_rate) — keine\n-    Live-Wechselkurs-Abfrage für eine grobe Schätzung.\n-\n-    Kein Absturz bei kaputtem/fehlendem Log (Regel 4) — dann einfach ein\n-    Bericht mit lauter Nullen.\n-    \"\"\"\n-    entries = _load_entries()\n-    cutoff = datetime.now(timezone.utc) - timedelta(days=days)\n-\n-    def _in_window(e: dict) -> bool:\n-        try:\n-            ts = datetime.fromisoformat(str(e.get(\"timestamp\", \"\")))\n-        except ValueError:\n-            return False\n-        if ts.tzinfo is None:\n-            ts = ts.replace(tzinfo=timezone.utc)\n-        return ts >= cutoff\n-\n-    recent = [e for e in entries if isinstance(e, dict) and _in_window(e)]\n-    local_entries = [e for e in recent if str(e.get(\"source\", \"\")).startswith(\"ollama-\")]\n-    # B-d: API-Calls = Claude UND Cloud-Provider (vorher nur Claude).\n-    api_entries = [e for e in recent if e.get(\"source\") == \"claude\" or str(e.get(\"source\", \"\")).startswith(\"cloud-\")]\n-\n-    total = len(recent)\n-    local_count = len(local_entries)\n-    api_count = len(api_entries)\n-    local_pct = (local_count / total * 100) if total else 0.0\n-\n-    saved_usd = round(\n-        sum(estimate_cost_usd(e.get(\"input_tokens\", 0), e.get(\"output_tokens\", 0)) for e in local_entries),\n-        4,\n-    )\n-    settings = load_settings()\n-    eur_rate = cfg_get(settings, \"budget.usd_to_eur_rate\", 0.92)\n-    saved_eur = round(saved_usd * eur_rate, 2)\n-\n-    providers: dict[str, dict[str, Any]] = {}\n-    for e in api_entries:\n-        source = str(e.get(\"source\"))\n-        name = \"claude\" if source == \"claude\" else source[len(\"cloud-\"):]\n-        row = providers.setdefault(name, {\"requests\": 0, \"input_tokens\": 0, \"output_tokens\": 0, \"cost_usd\": 0.0})\n-        row[\"requests\"] += 1\n-        row[\"input_tokens\"] += as_count(e.get(\"input_tokens\"))\n-        row[\"output_tokens\"] += as_count(e.get(\"output_tokens\"))\n-        try:\n-            row[\"cost_usd\"] += max(0.0, float(e.get(\"cost_usd\") or 0))\n-        except (TypeError, ValueError):\n-            pass\n-    for row in providers.values():\n-        row[\"cost_usd\"] = round(row[\"cost_usd\"], 4)\n+    # ...\n     cost_usd = round(sum(row[\"cost_usd\"] for row in providers.values()), 4)\n-\n+    # ...\n     message = (\n         f\"Diese Woche: {local_count} Anfragen lokal ({local_pct:.0f}%), \"\n         f\"{api_count} API-Calls, ~€{saved_eur:.2f} gespart",
+          "hidden": {
+            "ok": false
+          }
+        }
+      },
+      {
+        "ok": false,
+        "step": "hidden",
+        "detail": "           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ | AssertionError: 12.3k",
+        "checks": {
+          "patch": "--- a/backend/services/token_log.py\n+++ b/backend/services/token_log.py\n@@ -161,42 +161,7 @@\n \n \n def weekly_report(days: int = 7) -> dict[str, Any]:\n-    \"\"\"\n-    Zieldatei 9.4 — Wochenbericht über lokale vs. API-Nutzung der letzten\n-    `days` Tage (Standard 7, für den Freitags-Job siehe main.py).\n-\n-    'saved_usd'/'saved_eur': was die LOKAL beantworteten Anfragen bei\n-    Claude-Preisen gekostet hätten — eine Schätzung auf Basis der echten\n-    Ollama-Token-Zahlen (siehe local_llm_service.ask()) × Claude-Preistabelle\n-    oben, keine exakte Rechnung. EUR-Umrechnung über einen festen, in\n-    settings.json konfigurierbaren Kurs (budget.usd_to_eur_rate) — keine\n-    Live-Wechselkurs-Abfrage für eine grobe Schätzung.\n-\n-    Kein Absturz bei kaputtem/fehlendem Log (Regel 4) — dann einfach ein\n-    Bericht mit lauter Nullen.\n-    \"\"\"\n-    entries = _load_entries()\n-    cutoff = datetime.now(timezone.utc) - timedelta(days=days)\n-\n-    def _in_window(e: dict) -> bool:\n-        try:\n-            ts = datetime.fromisoformat(str(e.get(\"timestamp\", \"\")))\n-        except ValueError:\n-            return False\n-        if ts.tzinfo is None:\n-            ts = ts.replace(tzinfo=timezone.utc)\n-        return ts >= cutoff\n-\n-    recent = [e for e in entries if isinstance(e, dict) and _in_window(e)]\n-    local_entries = [e for e in recent if str(e.get(\"source\", \"\")).startswith(\"ollama-\")]\n-    # B-d: API-Calls = Claude UND Cloud-Provider (vorher nur Claude).\n-    api_entries = [e for e in recent if e.get(\"source\") == \"claude\" or str(e.get(\"source\", \"\")).startswith(\"cloud-\")]\n-\n-    total = len(recent)\n-    local_count = len(local_entries)\n-    api_count = len(api_entries)\n-    local_pct = (local_count / total * 100) if total else 0.0\n-\n+    ...\n     saved_usd = round(\n         sum(estimate_cost_usd(e.get(\"input_tokens\", 0), e.get(\"output_tokens\", 0)) for e in local_entries),\n         4,\n@@ -225,17 +190,17 @@\n         f\"Diese Woche: {local_count} Anfragen lokal ({local_pct:.0f}%), \"\n         f\"{api_count} API-Calls, ~€{saved_eur:.2f} gespart.\"\n     )\n-    prices = cfg_get(settings, \"budget.prices\", {})\n-    parts = []\n-    for name, row in sorted(providers.items()):\n+    for name, row in providers.items():\n         tokens = row[\"input_tokens\"] + row[\"output_tokens\"]\n         if not tokens:\n             continue\n+        row[\"input_tokens\"] = format_tokens(row[\"input_tokens\"])\n+        row[\"output_tokens\"] = format_tokens(row[\"output_tokens\"])\n         label = _PROVIDER_LABELS.get(name, name)\n         if name == \"claude\" or _has_price(prices, name):\n-            parts.append(f\"{label} ~€{row['cost_usd'] * eur_rate:.2f} ({tokens} Tokens)\")\n+            parts.append(f\"{label} ~€{row['cost_usd'] * eur_rate:.2f} ({row['input_tokens']}+{row['output_tokens']} Tokens)\")\n         else:\n-            parts.append(f\"{label} {tokens} Tokens (ohne Preis)\")\n+            parts.append(f\"{label} {row['input_tokens']}+{row['output_tokens']} Tokens (ohne Preis)\")\n     if parts:\n   ",
+          "hidden": {
+            "ok": false
+          }
+        }
+      }
+    ],
+    "run": 1,
+    "finished": "2026-10-22T02:02:10+00:00"
+  },
+  {
+    "task": "s2_spent_pct_cap",
+    "stage": 2,
+    "split": "tune",
+    "first_try": true,
+    "after_repair": true,
+    "verified": true,
+    "failure": null,
+    "first_failure": null,
+    "seconds": 129.3,
+    "requests": 1,
+    "input_tokens": 1105,
+    "output_tokens": 59,
+    "attempts": [
+      {
+        "ok": true,
+        "step": "ok",
+        "detail": "",
+        "checks": {
+          "patch": "--- a/backend/services/budget_guard.py\n+++ b/backend/services/budget_guard.py\n@@ -38,7 +38,7 @@\n     def spent_pct(self) -> float:\n         if self.daily_limit <= 0:\n             return 0.0\n-        return (self.spent_today() / self.daily_limit) * 100\n+        return min((self.spent_today() / self.daily_limit) * 100, 999.0)\n \n     def claude_allowed(self) -> bool:\n         \"\"\"True solange das Tagesbudget noch nicht voll ausgeschöpft ist.\"\"\"\n",
+          "hidden": {
+            "ok": true
+          },
+          "change_check": "ok",
+          "suite": {
+            "total": 1701,
+            "passed": 1700,
+            "failed": 0,
+            "skipped": 1
+          }
+        }
+      }
+    ],
+    "run": 1,
+    "finished": "2026-10-22T02:04:19+00:00"
+  },
+  {
+    "task": "s2_general_fallback",
+    "stage": 2,
+    "split": "tune",
+    "first_try": false,
+    "after_repair": true,
+    "verified": true,
+    "failure": null,
+    "first_failure": "hidden:            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ | AssertionError",
+    "seconds": 139.0,
+    "requests": 2,
+    "input_tokens": 5408,
+    "output_tokens": 231,
+    "attempts": [
+      {
+        "ok": false,
+        "step": "hidden",
+        "detail": "           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ | AssertionError",
+        "checks": {
+          "patch": "--- a/backend/services/model_router.py\n+++ b/backend/services/model_router.py\n@@ -480,10 +480,7 @@\n     def _general_fallback(self, provider: str) -> bool:\n         \"\"\"D3 (2026-09-26): api_providers.<name>.fallback=false — der Provider antwortet nur\n         dort, wo llm_routing ihn ausdrücklich nennt (Gemini nur fürs Lernen), nie als Rückfall.\"\"\"\n-        try:\n-            return bool(self.cloud.provider_config(provider).get(\"fallback\", True))\n-        except Exception:  # noqa: BLE001 — im Zweifel wie bisher\n-            return True\n+        return provider in CLOUD_PROVIDERS\n \n     def _cloud_goes_first(self, provider: str) -> bool:\n         if self.routing_mode == \"cloud_first\":\n",
+          "hidden": {
+            "ok": false
+          }
+        }
+      },
+      {
+        "ok": true,
+        "step": "ok",
+        "detail": "",
+        "checks": {
+          "patch": "--- a/backend/services/model_router.py\n+++ b/backend/services/model_router.py\n@@ -480,6 +480,8 @@\n     def _general_fallback(self, provider: str) -> bool:\n         \"\"\"D3 (2026-09-26): api_providers.<name>.fallback=false — der Provider antwortet nur\n         dort, wo llm_routing ihn ausdrücklich nennt (Gemini nur fürs Lernen), nie als Rückfall.\"\"\"\n+        if provider not in CLOUD_PROVIDERS:\n+            return False\n         try:\n             return bool(self.cloud.provider_config(provider).get(\"fallback\", True))\n         except Exception:  # noqa: BLE001 — im Zweifel wie bisher\n",
+          "hidden": {
+            "ok": true
+          },
+          "change_check": "ok",
+          "suite": {
+            "total": 1701,
+            "passed": 1700,
+            "failed": 0,
+            "skipped": 1
+          }
+        }
+      }
+    ],
+    "run": 1,
+    "finished": "2026-10-22T02:06:38+00:00"
+  },
+  {
+    "task": "s2_xai_label",
+    "stage": 2,
+    "split": "tune",
+    "first_try": true,
+    "after_repair": true,
+    "verified": true,
+    "failure": null,
+    "first_failure": null,
+    "seconds": 132.7,
+    "requests": 1,
+    "input_tokens": 3108,
+    "output_tokens": 16,
+    "attempts": [
+      {
+        "ok": true,
+        "step": "ok",
+        "detail": "",
+        "checks": {
+          "patch": "--- a/backend/services/token_log.py\n+++ b/backend/services/token_log.py\n@@ -37,6 +37,7 @@\n _PROVIDER_LABELS = {\n     \"claude\": \"Claude\", \"openai\": \"OpenAI\", \"groq\": \"Groq\", \"mistral\": \"Mistral\", \"perplexity\": \"Perplexity\",\n     \"cohere\": \"Cohere\", \"together_ai\": \"Together AI\", \"gemini\": \"Gemini\",\n+    \"xai\": \"xAI\",\n }\n \n \n",
+          "hidden": {
+            "ok": true
+          },
+          "change_check": "ok",
+          "suite": {
+            "total": 1701,
+            "passed": 1700,
+            "failed": 0,
+            "skipped": 1
+          }
+        }
+      }
+    ],
+    "run": 1,
+    "finished": "2026-10-22T02:08:51+00:00"
+  },
+  {
+    "task": "s3_as_count",
+    "stage": 3,
+    "split": "tune",
+    "first_try": true,
+    "after_repair": true,
+    "verified": true,
+    "failure": null,
+    "first_failure": null,
+    "seconds": 150.8,
+    "requests": 1,
+    "input_tokens": 3137,
+    "output_tokens": 66,
+    "attempts": [
+      {
+        "ok": true,
+        "step": "ok",
+        "detail": "",
+        "checks": {
+          "patch": "--- a/backend/services/token_log.py\n+++ b/backend/services/token_log.py\n@@ -43,7 +43,7 @@\n def as_count(value) -> int:\n     \"\"\"Token-Zahl aus einer API-Antwort als nicht-negative ganze Zahl (0 bei allem Unbrauchbaren).\"\"\"\n     try:\n-        return max(1, int(value))\n+        return max(0, int(value))\n     except (TypeError, ValueError):\n         return 0\n \n",
+          "hidden": {
+            "ok": true
+          },
+          "change_check": "ok",
+          "suite": {
+            "total": 1702,
+            "passed": 1701,
+            "failed": 0,
+            "skipped": 1
+          }
+        }
+      }
+    ],
+    "run": 1,
+    "finished": "2026-10-22T02:11:22+00:00"
+  },
+  {
+    "task": "s3_memory_status",
+    "stage": 3,
+    "split": "tune",
+    "first_try": false,
+    "after_repair": false,
+    "verified": true,
+    "failure": "hidden:            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ | AssertionError: (3.0, ('critical', 3.0))",
+    "first_failure": "hidden:            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ | AssertionError: (0.4, ('low', 0.4))",
+    "seconds": 11.0,
+    "requests": 2,
+    "input_tokens": 3614,
+    "output_tokens": 327,
+    "attempts": [
+      {
+        "ok": false,
+        "step": "hidden",
+        "detail": "           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ | AssertionError: (0.4, ('low', 0.4))",
+        "checks": {
+          "patch": "--- a/backend/services/memory_guard.py\n+++ b/backend/services/memory_guard.py\n@@ -81,8 +81,8 @@\n         if not self.scale_by_model_size or not model_gb or model_gb <= 0:\n             return self.warn_free_gb, self.abort_free_gb\n         factor = min(1.0, model_gb / REFERENCE_MODEL_GB)\n-        abort = min(self.abort_free_gb, max(MIN_ABORT_GB, self.abort_free_gb * factor))\n-        warn = min(self.warn_free_gb, max(MIN_WARN_GB, abort, self.warn_free_gb * factor))\n+        abort = max(MIN_ABORT_GB, self.abort_free_gb * factor)\n+        warn = max(MIN_WARN_GB, abort, self.warn_free_gb * factor)\n         return warn, abort\n \n     def status(self, model_gb: float | None = None) -> tuple[str, float | None]:\n",
+          "hidden": {
+            "ok": false
+          }
+        }
+      },
+      {
+        "ok": false,
+        "step": "hidden",
+        "detail": "           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ | AssertionError: (3.0, ('critical', 3.0))",
+        "checks": {
+          "patch": "--- a/backend/services/memory_guard.py\n+++ b/backend/services/memory_guard.py\n@@ -96,7 +96,7 @@\n             return OK, None\n         warn, abort = self.thresholds(model_gb)\n         if available < warn:\n+            return CRITICAL, available\n+        if available < abort:\n             return LOW, available\n-        if available < abort:\n-            return CRITICAL, available\n         return OK, available\n",
+          "hidden": {
+            "ok": false
+          }
+        }
+      }
+    ],
+    "run": 1,
+    "finished": "2026-10-22T02:11:33+00:00"
+  },
+  {
+    "task": "s3_close_app_subject",
+    "stage": 3,
+    "split": "tune",
+    "first_try": true,
+    "after_repair": true,
+    "verified": true,
+    "failure": null,
+    "first_failure": null,
+    "seconds": 135.1,
+    "requests": 1,
+    "input_tokens": 3818,
+    "output_tokens": 230,
+    "attempts": [
+      {
+        "ok": true,
+        "step": "ok",
+        "detail": "",
+        "checks": {
+          "patch": "--- a/backend/services/user_messages.py\n+++ b/backend/services/user_messages.py\n@@ -251,12 +251,12 @@\n     \"\"\"`outcome`: das Ergebnis von ControlService.close_app()\n     (closed | not_running | still_open | protected | unavailable).\"\"\"\n     name = (name or \"\").strip()\n-    subject = name or \"Die App\"   # Satzanfang\n+    subject = name.capitalize() or \"Die App\"   # Satzanfang\n     obj = name or \"die App\"       # mitten im Satz\n     if outcome == \"closed\":\n         return f\"{name} geschlossen.\" if name else \"Die App ist geschlossen.\"\n     if outcome == \"not_running\":\n-        return f\"{obj} läuft gerade nicht.\"\n+        return f\"{subject} läuft gerade nicht.\"\n     if outcome == \"still_open\":\n         return (\n             f\"Ich habe {obj} zum Schließen aufgefordert, aber es ist noch offen — \"\n",
+          "hidden": {
+            "ok": true
+          },
+          "change_check": "ok",
+          "suite": {
+            "total": 1702,
+            "passed": 1701,
+            "failed": 0,
+            "skipped": 1
+          }
+        }
+      }
+    ],
+    "run": 1,
+    "finished": "2026-10-22T02:13:48+00:00"
+  },
+  {
+    "task": "s4_budget_message",
+    "stage": 4,
+    "split": "tune",
+    "first_try": false,
+    "after_repair": false,
+    "verified": true,
+    "failure": "codegen: backend/services/user_messages.py: backend.services.user_messages hat kein budget_warning — nur Vorhandenes importieren oder den Code selbst schreiben.",
+    "first_failure": "codegen: backend/services/user_messages.py: backend.services.user_messages hat kein budget_warning — nur Vorhandenes importieren oder den Code selbst schreiben.",
+    "seconds": 7.1,
+    "requests": 2,
+    "input_tokens": 7787,
+    "output_tokens": 182,
+    "attempts": [
+      {
+        "ok": false,
+        "step": "codegen",
+        "detail": "backend/services/user_messages.py: backend.services.user_messages hat kein budget_warning — nur Vorhandenes importieren oder den Code selbst schreiben.",
+        "checks": {
+          "patch": "",
+          "raw": "FUNKTION: budget_warning\ndef budget_warning(pct: float, limit_usd: float) -> str:\n    return f\"Budget-Warnung: {pct:.0f}% des Tagesbudgets (${limit_usd:.2f}) verbraucht.\"\n\nIMPORT: from backend.services.user_messages import budget_warning"
+        }
+      },
+      {
+        "ok": false,
+        "step": "codegen",
+        "detail": "backend/services/user_messages.py: backend.services.user_messages hat kein budget_warning — nur Vorhandenes importieren oder den Code selbst schreiben.",
+        "checks": {
+          "patch": "",
+          "raw": "FUNKTION: budget_warning\ndef budget_warning(pct: float, limit_usd: float) -> str:\n    return f\"Budget-Warnung: {pct:.0f}% des Tagesbudgets ($2.00) verbraucht.\"\n\nIMPORT: from backend.services.user_messages import budget_warning\n\nFUNKTION: check_and_warn\ndef check_and_warn(self) -> str:\n    if self._usage_percentage >= self._limit_percentage:\n        return budget_warning(self._usage_percentage, self._limit_usd)\n    return \"\""
+        }
+      }
+    ],
+    "run": 1,
+    "finished": "2026-10-22T02:13:55+00:00"
+  },
+  {
+    "task": "s4_proactive_texts",
+    "stage": 4,
+    "split": "tune",
+    "first_try": false,
+    "after_repair": true,
+    "verified": true,
+    "failure": null,
+    "first_failure": "hidden:            ^^^^^^^^^^^^^^^ | AttributeError: 'ProactiveAgent' object has no attribute 'fact_noted'",
+    "seconds": 161.1,
+    "requests": 4,
+    "input_tokens": 11564,
+    "output_tokens": 1023,
+    "attempts": [
+      {
+        "ok": false,
+        "step": "hidden",
+        "detail": "           ^^^^^^^^^^^^^^^ | AttributeError: 'ProactiveAgent' object has no attribute 'fact_noted'",
+        "checks": {
+          "patch": "--- a/backend/services/user_messages.py\n+++ b/backend/services/user_messages.py\n@@ -273,3 +273,11 @@\n     \"Trage den Pfad in config/settings.json unter apps.browser ein.\"\n )\n \n+\n+\n+def idle_check_in() -> str:\n+    return \"Ich bin noch da. Brauchst du was?\"\n+\n+\n+def fact_noted(fact: str) -> str:\n+    return f\"Kurz notiert: {fact}\"\n--- a/backend/services/proactive_agent.py\n+++ b/backend/services/proactive_agent.py\n@@ -57,9 +57,8 @@\n             return f\"Kurzer Hinweis: {pct:.0f} Prozent des Tagesbudgets sind heute schon weg.\"\n \n         if self.memory_service is not None and self.memory_service.pending_fact_notice:\n-            fact = self.memory_service.pending_fact_notice\n+            return self.fact_noted(self.memory_service.pending_fact_notice)\n             self.memory_service.pending_fact_notice = None\n-            return f\"Kurz notiert: {fact}\"\n \n         if self.goal_agent is not None:\n             try:\n@@ -85,7 +84,7 @@\n             last_key = last.isoformat()\n             if now - last > IDLE_THRESHOLD and self._idle_notice_sent_for != last_key:\n                 self._idle_notice_sent_for = last_key\n-                return \"Ich bin noch da. Brauchst du was?\"\n+                return self.idle_check_in()\n \n         return None\n \n@@ -116,3 +115,11 @@\n             \"48 Stunden Beobachtungszeitraum für die autonome Selbstentwicklung sind um, ohne \"\n             \"unbehandelten Fehler. Soll ich sie dauerhaft aktiviert lassen?\"\n         )\n+\n+\n+def idle_check_in() -> str:\n+    return \"Ich bin noch da. Brauchst du was?\"\n+\n+\n+def fact_noted(fact: str) -> str:\n+    return f\"Kurz notiert: {fact}\"\n",
+          "hidden": {
+            "ok": false
+          }
+        }
+      },
+      {
+        "ok": true,
+        "step": "ok",
+        "detail": "",
+        "checks": {
+          "patch": "--- a/backend/services/user_messages.py\n+++ b/backend/services/user_messages.py\n@@ -273,3 +273,11 @@\n     \"Trage den Pfad in config/settings.json unter apps.browser ein.\"\n )\n \n+\n+\n+def idle_check_in() -> str:\n+    return \"Ich bin noch da. Brauchst du was?\"\n+\n+\n+def fact_noted(fact: str) -> str:\n+    return f\"Kurz notiert: {fact}\"\n--- a/backend/services/proactive_agent.py\n+++ b/backend/services/proactive_agent.py\n@@ -54,12 +54,12 @@\n         if self.budget_guard is not None and self.budget_guard.pending_voice_notice:\n             self.budget_guard.pending_voice_notice = False\n             pct = self.budget_guard.spent_pct()\n-            return f\"Kurzer Hinweis: {pct:.0f} Prozent des Tagesbudgets sind heute schon weg.\"\n+            return self.fact_noted(f\"Kurzer Hinweis: {pct:.0f} Prozent des Tagesbudgets sind heute schon weg.\")\n \n         if self.memory_service is not None and self.memory_service.pending_fact_notice:\n             fact = self.memory_service.pending_fact_notice\n             self.memory_service.pending_fact_notice = None\n-            return f\"Kurz notiert: {fact}\"\n+            return self.fact_noted(fact)\n \n         if self.goal_agent is not None:\n             try:\n@@ -85,7 +85,7 @@\n             last_key = last.isoformat()\n             if now - last > IDLE_THRESHOLD and self._idle_notice_sent_for != last_key:\n                 self._idle_notice_sent_for = last_key\n-                return \"Ich bin noch da. Brauchst du was?\"\n+                return self.idle_check_in()\n \n         return None\n \n@@ -116,3 +116,9 @@\n             \"48 Stunden Beobachtungszeitraum für die autonome Selbstentwicklung sind um, ohne \"\n             \"unbehandelten Fehler. Soll ich sie dauerhaft aktiviert lassen?\"\n         )\n+\n+    def idle_check_in(self) -> str:\n+        return \"Ich bin noch da. Brauchst du was?\"\n+\n+    def fact_noted(self, fact: str) -> str:\n+        return f\"Kurz notiert: {fact}\"\n",
+          "hidden": {
+            "ok": true
+          },
+          "change_check": "ok",
+          "suite": {
+            "total": 1701,
+            "passed": 1700,
+            "failed": 0,
+            "skipped": 1
+          }
+        }
+      }
+    ],
+    "run": 1,
+    "finished": "2026-10-22T02:16:36+00:00"
+  },
+  {
+    "task": "s5_wuerfeln",
+    "stage": 5,
+    "split": "tune",
+    "first_try": true,
+    "after_repair": true,
+    "verified": true,
+    "failure": null,
+    "first_failure": null,
+    "seconds": 143.4,
+    "requests": 1,
+    "input_tokens": 2201,
+    "output_tokens": 112,
+    "attempts": [
+      {
+        "ok": true,
+        "step": "ok",
+        "detail": "",
+        "checks": {
+          "patch": "--- a/backend/agents/orchestrator.py\n+++ b/backend/agents/orchestrator.py\n@@ -166,6 +166,7 @@\n     ],\n     \"email\": [\"e-mail\", \"email\", \"mails\"],\n     \"briefing\": [\"briefing\", \"was steht heute an\", \"tageszusammenfassung\"],\n+    \"wuerfeln\": [\"wuerfel\", \"wirf einen wuerfel\"],\n }\n \n # 4.3 (2026-09-27): die von Hand gebauten Intents. Jeder weitere Eintrag in INTENT_KEYWORDS\n@@ -915,3 +916,10 @@\n         except Exception as exc:  # noqa: BLE001 — Regel 4: nie crashen\n             logger.warning(\"Vault-Notiz '%s' konnte nicht gelesen werden: %s\", name, exc)\n             return None\n+\n+    def handle_wuerfeln(self, text: str) -> str:\n+        \"\"\"Würfelt eine Zufallszahl von 1 bis 6 und gibt den Satz „Ich würfle: X.“ zurück.\"\"\"\n+        import random\n+\n+        result = random.randint(1, 6)\n+        return f\" Ich würfle: {result}. \"\n",
+          "hidden": {
+            "ok": true
+          },
+          "change_check": "ok",
+          "probe": {
+            "ok": true,
+            "problems": []
+          },
+          "suite": {
+            "total": 1701,
+            "passed": 1700,
+            "failed": 0,
+            "skipped": 1
+          }
+        }
+      }
+    ],
+    "run": 1,
+    "finished": "2026-10-22T02:19:00+00:00"
+  },
+  {
+    "task": "s5_muenzwurf",
+    "stage": 5,
+    "split": "tune",
+    "first_try": false,
+    "after_repair": false,
+    "verified": true,
+    "failure": "hidden:                                  ^^^^^^ | NameError: name 'random' is not defined",
+    "first_failure": "hidden:                                  ^^^^^^ | NameError: name 'random' is not defined",
+    "seconds": 7.7,
+    "requests": 2,
+    "input_tokens": 4478,
+    "output_tokens": 183,
+    "attempts": [
+      {
+        "ok": false,
+        "step": "hidden",
+        "detail": "                                 ^^^^^^ | NameError: name 'random' is not defined",
+        "checks": {
+          "patch": "--- a/backend/agents/orchestrator.py\n+++ b/backend/agents/orchestrator.py\n@@ -166,6 +166,7 @@\n     ],\n     \"email\": [\"e-mail\", \"email\", \"mails\"],\n     \"briefing\": [\"briefing\", \"was steht heute an\", \"tageszusammenfassung\"],\n+    \"muenzwurf\": [\"münze\", \"kopf oder zahl\"],\n }\n \n # 4.3 (2026-09-27): die von Hand gebauten Intents. Jeder weitere Eintrag in INTENT_KEYWORDS\n@@ -915,3 +916,6 @@\n         except Exception as exc:  # noqa: BLE001 — Regel 4: nie crashen\n             logger.warning(\"Vault-Notiz '%s' konnte nicht gelesen werden: %s\", name, exc)\n             return None\n+\n+    def handle_muenzwurf(self, text: str) -> str:\n+        return \"Die Münze zeigt: \" + random.choice([\"Kopf\", \"Zahl\"]) + \".\"\n",
+          "hidden": {
+            "ok": false
+          }
+        }
+      },
+      {
+        "ok": false,
+        "step": "hidden",
+        "detail": "                                 ^^^^^^ | NameError: name 'random' is not defined",
+        "checks": {
+          "patch": "--- a/backend/agents/orchestrator.py\n+++ b/backend/agents/orchestrator.py\n@@ -166,6 +166,7 @@\n     ],\n     \"email\": [\"e-mail\", \"email\", \"mails\"],\n     \"briefing\": [\"briefing\", \"was steht heute an\", \"tageszusammenfassung\"],\n+    \"muenzwurf\": [\"münze\", \"kopf oder zahl\"],\n }\n \n # 4.3 (2026-09-27): die von Hand gebauten Intents. Jeder weitere Eintrag in INTENT_KEYWORDS\n@@ -915,3 +916,7 @@\n         except Exception as exc:  # noqa: BLE001 — Regel 4: nie crashen\n             logger.warning(\"Vault-Notiz '%s' konnte nicht gelesen werden: %s\", name, exc)\n             return None\n+\n+    def handle_muenzwurf(self, text: str) -> str:\n+        \"\"\"Verarbeitet den Intent 'muenzwurf' und gibt zufällig 'Kopf' oder 'Zahl' zurück.\"\"\"\n+        return \"Die Münze zeigt: \" + random.choice([\"Kopf\", \"Zahl\"]) + \".\"\n",
+          "hidden": {
+            "ok": false
+          }
+        }
+      }
+    ],
+    "run": 1,
+    "finished": "2026-10-22T02:19:07+00:00"
+  },
+  {
+    "task": "s5_uhrzeit",
+    "stage": 5,
+    "split": "tune",
+    "first_try": false,
+    "after_repair": true,
+    "verified": true,
+    "failure": null,
+    "first_failure": "codegen: backend/agents/orchestrator.py: Ergebnis ist kein gültiges Python: unexpected indent (<unknown>, line 8)",
+    "seconds": 137.5,
+    "requests": 2,
+    "input_tokens": 4488,
+    "output_tokens": 330,
+    "attempts": [
+      {
+        "ok": false,
+        "step": "codegen",
+        "detail": "backend/agents/orchestrator.py: Ergebnis ist kein gültiges Python: unexpected indent (<unknown>, line 8)",
+        "checks": {
+          "patch": "",
+          "raw": "EINTRAG: TABELLE\n\"uhrzeit\": [\"uhrzeit\"]\n\nFUNKTION: handle_uhrzeit\ndef handle_uhrzeit(self, text: str) -> str:\n    \"\"\"Behandelt den Intent 'uhrzeit' und gibt die aktuelle Uhrzeit zurück.\"\"\"\n    from datetime import datetime\n    return f\"Es ist {datetime.now().strftime('%H:%M Uhr')}.\"\nFUNKTION: classify_intent\ndef classify_intent(self, text: str) -> str:\n    \"\"\"Klassefiziert den Intent basierend auf dem Eingabetext.\"\"\"\n    # ... bestehender Code ...\n    if any(keyword in text.lower() for keyword in INTENT_KEYWORDS.get(\"uhrzeit\", [])):\n        return \"uhrzeit\"\n    # ... weiterer Code ...\nKLASSE: Orchestrator\n    def handle_uhrzeit(self, text: str) -> str:\n        \"\"\"Behandelt den Intent 'uhrzeit' und gibt die aktuelle Uhrzeit zurück.\"\"\"\n        from datetime import datetime\n        return f\"Es ist {datetime.now().strftime('%H:%M Uhr')}.\""
+        }
+      },
+      {
+        "ok": true,
+        "step": "ok",
+        "detail": "",
+        "checks": {
+          "patch": "--- a/backend/agents/orchestrator.py\n+++ b/backend/agents/orchestrator.py\n@@ -166,6 +166,7 @@\n     ],\n     \"email\": [\"e-mail\", \"email\", \"mails\"],\n     \"briefing\": [\"briefing\", \"was steht heute an\", \"tageszusammenfassung\"],\n+    \"uhrzeit\": [\"uhrzeit\"],\n }\n \n # 4.3 (2026-09-27): die von Hand gebauten Intents. Jeder weitere Eintrag in INTENT_KEYWORDS\n@@ -915,3 +916,8 @@\n         except Exception as exc:  # noqa: BLE001 — Regel 4: nie crashen\n             logger.warning(\"Vault-Notiz '%s' konnte nicht gelesen werden: %s\", name, exc)\n             return None\n+\n+    def handle_uhrzeit(self, text: str) -> str:\n+        \"\"\"Behandelt den Intent „uhrzeit“ und gibt die aktuelle Uhrzeit zurück.\"\"\"\n+        now = datetime.now()\n+        return f\"Es ist {now.hour}:{now.minute:02d} Uhr.\"\n",
+          "hidden": {
+            "ok": true
+          },
+          "change_check": "ok",
+          "probe": {
+            "ok": true,
+            "problems": []
+          },
+          "suite": {
+            "total": 1701,
+            "passed": 1700,
+            "failed": 0,
+            "skipped": 1
+          }
+        }
+      }
+    ],
+    "run": 1,
+    "finished": "2026-10-22T02:21:25+00:00"
+  },
+  {
+    "task": "s6_as_count_tests",
+    "stage": 6,
+    "split": "tune",
+    "first_try": true,
+    "after_repair": true,
+    "verified": true,
+    "failure": null,
+    "first_failure": null,
+    "seconds": 138.0,
+    "requests": 1,
+    "input_tokens": 578,
+    "output_tokens": 72,
+    "attempts": [
+      {
+        "ok": true,
+        "step": "ok",
+        "detail": "",
+        "checks": {
+          "patch": "--- a/backend/tests/test_bench_as_count_tests.py\n+++ b/backend/tests/test_bench_as_count_tests.py\n@@ -1,2 +1,10 @@\n \"\"\"Linie-S-Benchmark (Stufe 6): Tests für token_log.as_count().\"\"\"\n from backend.services.token_log import as_count\n+\n+\n+def test_as_count():\n+    assert as_count(42) == 42\n+    assert as_count(-42) == 0\n+    assert as_count(\"12\") == 12\n+    assert as_count(None) == 0\n+    assert as_count(\"x\") == 0\n",
+          "hidden": {
+            "ok": true,
+            "tests": 1,
+            "killed": 3,
+            "mutants": 3
+          },
+          "suite": {
+            "total": 1702,
+            "passed": 1701,
+            "failed": 0,
+            "skipped": 1
+          }
+        }
+      }
+    ],
+    "run": 1,
+    "finished": "2026-10-22T02:23:43+00:00"
+  },
+  {
+    "task": "s6_close_app_tests",
+    "stage": 6,
+    "split": "tune",
+    "first_try": false,
+    "after_repair": false,
+    "verified": true,
+    "failure": "hidden: FAILED backend/tests/test_bench_close_app_tests.py::test_close_app_result - A... | 1 failed in 0.17s",
+    "first_failure": "hidden: FAILED backend/tests/test_bench_close_app_tests.py::test_close_app_result - T... | 1 failed in 0.17s",
+    "seconds": 12.3,
+    "requests": 2,
+    "input_tokens": 1296,
+    "output_tokens": 396,
+    "attempts": [
+      {
+        "ok": false,
+        "step": "hidden",
+        "detail": "FAILED backend/tests/test_bench_close_app_tests.py::test_close_app_result - T... | 1 failed in 0.17s",
+        "checks": {
+          "patch": "--- a/backend/tests/test_bench_close_app_tests.py\n+++ b/backend/tests/test_bench_close_app_tests.py\n@@ -1,2 +1,11 @@\n \"\"\"Linie-S-Benchmark (Stufe 6): Tests für user_messages.close_app_result().\"\"\"\n from backend.services.user_messages import CLOSE_APP_UNAVAILABLE, close_app_result\n+\n+\n+def test_close_app_result():\n+    assert close_app_result(\"closed\", \"Word\") == \"Word geschlossen.\"\n+    assert close_app_result(\"closed\", None) == \"Die App ist geschlossen.\"\n+    assert close_app_result(\"not_running\", \"Word\") == \"Word läuft gerade nicht.\"\n+    assert close_app_result(\"not_running\", None) == \"Die App läuft gerade nicht.\"\n+    assert close_app_result(\"protected\") == \"Trinity schließt die App nicht von sich aus.\"\n+    assert close_app_result(\"unknown\") == \"UNKNOWN.\"\n",
+          "hidden": {
+            "ok": false
+          }
+        }
+      },
+      {
+        "ok": false,
+        "step": "hidden",
+        "detail": "FAILED backend/tests/test_bench_close_app_tests.py::test_close_app_result - A... | 1 failed in 0.17s",
+        "checks": {
+          "patch": "--- a/backend/tests/test_bench_close_app_tests.py\n+++ b/backend/tests/test_bench_close_app_tests.py\n@@ -1,2 +1,11 @@\n \"\"\"Linie-S-Benchmark (Stufe 6): Tests für user_messages.close_app_result().\"\"\"\n from backend.services.user_messages import CLOSE_APP_UNAVAILABLE, close_app_result\n+\n+\n+def test_close_app_result():\n+    assert close_app_result(\"closed\", \"Word\") == \"Word geschlossen.\"\n+    assert close_app_result(\"closed\", None) == \"Die App ist geschlossen.\"\n+    assert close_app_result(\"not_running\", \"Word\") == \"Word läuft gerade nicht.\"\n+    assert close_app_result(\"not_running\", None) == \"Die App läuft gerade nicht.\"\n+    assert close_app_result(\"protected\", None) == \"Trinity die App nicht von sich aus schließt.\"\n+    assert close_app_result(\"unknown\", None) == \"Beim Schließen der App ist ein Fehler aufgetreten.\"\n",
+          "hidden": {
+            "ok": false
+          }
+        }
+      }
+    ],
+    "run": 1,
+    "finished": "2026-10-22T02:23:55+00:00"
+  },
+  {
+    "task": "s1_format_duration",
+    "stage": 1,
+    "split": "tune",
+    "first_try": false,
+    "after_repair": false,
+    "verified": true,
+    "failure": "hidden:            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ | AssertionError: Das lokale Modell antwortet zu langsam — ich versuche ein anderes.",
+    "first_failure": "hidden:            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ | AssertionError",
+    "seconds": 12.2,
+    "requests": 2,
+    "input_tokens": 7818,
+    "output_tokens": 465,
+    "attempts": [
+      {
+        "ok": false,
+        "step": "hidden",
+        "detail": "           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ | AssertionError",
+        "checks": {
+          "patch": "--- a/backend/services/user_messages.py\n+++ b/backend/services/user_messages.py\n@@ -83,13 +83,17 @@\n \n \n # --- Timeouts / Budget (2.3) ---\n-def local_timeout(next_step: str) -> str:\n+def local_timeout(next_step: str, waited_seconds: float | None = None) -> str:\n     \"\"\"`next_step`: 'claude' | 'local' | 'none' — was Trinity als Nächstes versucht.\"\"\"\n     if next_step == \"claude\":\n         return \"Das lokale Modell braucht länger als erwartet — ich wechsle auf Claude.\"\n     if next_step == \"local\":\n         return \"Das lokale Modell braucht länger als erwartet — ich versuche ein anderes.\"\n-    return \"Das lokale Modell braucht länger als erwartet und Claude ist nicht eingerichtet — bitte versuch es gleich nochmal.\"\n+    if next_step == \"none\":\n+        return \"Das lokale Modell braucht länger als erwartet und Claude ist nicht eingerichtet — bitte versuch es gleich nochmal.\"\n+    if waited_seconds is not None:\n+        return f\"{local_timeout(next_step, waited_seconds)} Gewartet: {format_duration(waited_seconds)}\"\n+    return local_timeout(next_step, None)\n \n \n TTS_SLOW = \"Sprachausgabe dauert länger wegen CPU-Modus — Text erscheint trotzdem sofort im Chat.\"\n@@ -273,3 +277,10 @@\n     \"Trage den Pfad in config/settings.json unter apps.browser ein.\"\n )\n \n+\n+\n+def format_duration(seconds: float) -> str:\n+    minutes, seconds = divmod(int(seconds), 60)\n+    if minutes == 0:\n+        return f\"{seconds} s\"\n+    return f\"{minutes} min {seconds} s\"\n",
+          "hidden": {
+            "ok": false
+          }
+        }
+      },
+      {
+        "ok": false,
+        "step": "hidden",
+        "detail": "           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ | AssertionError: Das lokale Modell antwortet zu langsam — ich versuche ein anderes.",
+        "checks": {
+          "patch": "--- a/backend/services/user_messages.py\n+++ b/backend/services/user_messages.py\n@@ -83,13 +83,19 @@\n \n \n # --- Timeouts / Budget (2.3) ---\n-def local_timeout(next_step: str) -> str:\n-    \"\"\"`next_step`: 'claude' | 'local' | 'none' — was Trinity als Nächstes versucht.\"\"\"\n-    if next_step == \"claude\":\n-        return \"Das lokale Modell braucht länger als erwartet — ich wechsle auf Claude.\"\n-    if next_step == \"local\":\n-        return \"Das lokale Modell braucht länger als erwartet — ich versuche ein anderes.\"\n-    return \"Das lokale Modell braucht länger als erwartet und Claude ist nicht eingerichtet — bitte versuch es gleich nochmal.\"\n+def local_timeout(next_step: str, waited_seconds: float | None = None) -> str:\n+    base = (\n+        \"Das lokale Modell antwortet zu langsam — ich wechsle auf Claude.\"\n+        if next_step == \"claude\"\n+        else (\n+            \"Das lokale Modell antwortet zu langsam — ich versuche ein anderes.\"\n+            if next_step == \"local\"\n+            else \"Das lokale Modell antwortet zu langsam und Claude ist nicht eingerichtet — bitte versuch es gleich nochmal.\"\n+        )\n+    )\n+    if waited_seconds is not None:\n+        return f\"{base} Gewartet: {format_duration(waited_seconds)}.\"\n+    return base\n \n \n TTS_SLOW = \"Sprachausgabe dauert länger wegen CPU-Modus — Text erscheint trotzdem sofort im Chat.\"\n@@ -273,3 +279,10 @@\n     \"Trage den Pfad in config/settings.json unter apps.browser ein.\"\n )\n \n+\n+\n+def format_duration(seconds: float) -> str:\n+    minutes, seconds = divmod(int(seconds), 60)\n+    if minutes == 0:\n+        return f\"{seconds} s\"\n+    return f\"{minutes} min {seconds} s\"\n",
+          "hidden": {
+            "ok": false
+          }
+        }
+      }
+    ],
+    "run": 2,
+    "finished": "2026-10-22T02:24:07+00:00"
+  },
+  {
+    "task": "s1_remaining_usd",
+    "stage": 1,
+    "split": "tune",
+    "first_try": false,
+    "after_repair": false,
+    "verified": true,
+    "failure": "hidden:            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ | AssertionError: Budget-Warnung: 80% des Tagesbudgets ($0.40 übrig) verbraucht.",
+    "first_failure": "codegen: backend/services/budget_guard.py: Der Baustein für remaining_usd muss genau eine Funktion/Methode enthalten.",
+    "seconds": 11.8,
+    "requests": 2,
+    "input_tokens": 2372,
+    "output_tokens": 507,
+    "attempts": [
+      {
+        "ok": false,
+        "step": "codegen",
+        "detail": "backend/services/budget_guard.py: Der Baustein für remaining_usd muss genau eine Funktion/Methode enthalten.",
+        "checks": {
+          "patch": "",
+          "raw": "METHODE: BudgetGuard.remaining_usd\ndef remaining_usd(self) -> float:\n    return max(0, self.daily_limit - self.spent_today())\n\ndef check_and_warn(self) -> None:\n    with self._lock:\n        pct = self.spent_pct()\n        remaining = self.remaining_usd()\n        if pct >= self.warn_threshold_pct and not self._warned_today:\n            self._warned_today = True\n            self.pending_voice_notice = True\n            msg = (\n                f\"Budget-Warnung: {pct:.0f}% des Tagesbudgets \"\n                f\"(${self.daily_limit:.2f}) verbraucht, noch ${remaining:.2f} übrig.\"\n            )\n            logger.warning(msg)\n            if self.telegram is not None:\n                try:\n                    self.telegram.send_message_sync(msg)\n                except Exception as exc:  # noqa: BLE001 — Telegram darf nie crashen\n                    logger.warning(\"Telegram-Warnung fehlgeschlagen: %s\", exc)\n        if pct < self.warn_threshold_pct:\n            # Neuer Tag / Budget wieder frei -> Warnflag zurücksetzen\n            self._warned_today = False"
+        }
+      },
+      {
+        "ok": false,
+        "step": "hidden",
+        "detail": "           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ | AssertionError: Budget-Warnung: 80% des Tagesbudgets ($0.40 übrig) verbraucht.",
+        "checks": {
+          "patch": "--- a/backend/services/budget_guard.py\n+++ b/backend/services/budget_guard.py\n@@ -47,12 +47,13 @@\n     def check_and_warn(self) -> None:\n         with self._lock:\n             pct = self.spent_pct()\n+            remaining = self.remaining_usd()\n             if pct >= self.warn_threshold_pct and not self._warned_today:\n                 self._warned_today = True\n                 self.pending_voice_notice = True\n                 msg = (\n                     f\"Budget-Warnung: {pct:.0f}% des Tagesbudgets \"\n-                    f\"(${self.daily_limit:.2f}) verbraucht.\"\n+                    f\"(${remaining:.2f} übrig) verbraucht.\"\n                 )\n                 logger.warning(msg)\n                 if self.telegram is not None:\n@@ -63,3 +64,8 @@\n             if pct < self.warn_threshold_pct:\n                 # Neuer Tag / Budget wieder frei -> Warnflag zurücksetzen\n                 self._warned_today = False\n+\n+    def remaining_usd(self) -> float:\n+        spent = self.spent_today()\n+        remaining = max(0.0, self.daily_limit - spent)\n+        return remaining\n",
+          "hidden": {
+            "ok": false
+          }
+        }
+      }
+    ],
+    "run": 2,
+    "finished": "2026-10-22T02:24:19+00:00"
+  },
+  {
+    "task": "s1_format_tokens",
+    "stage": 1,
+    "split": "tune",
+    "first_try": false,
+    "after_repair": false,
+    "verified": true,
+    "failure": "hidden:            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ | AssertionError: 12.3k",
+    "first_failure": "hidden:            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ | AssertionError: 12.3k",
+    "seconds": 18.1,
+    "requests": 2,
+    "input_tokens": 6458,
+    "output_tokens": 809,
+    "attempts": [
+      {
+        "ok": false,
+        "step": "hidden",
+        "detail": "           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ | AssertionError: 12.3k",
+        "checks": {
+          "patch": "--- a/backend/services/token_log.py\n+++ b/backend/services/token_log.py\n@@ -161,93 +161,43 @@\n \n \n def weekly_report(days: int = 7) -> dict[str, Any]:\n-    \"\"\"\n-    Zieldatei 9.4 — Wochenbericht über lokale vs. API-Nutzung der letzten\n-    `days` Tage (Standard 7, für den Freitags-Job siehe main.py).\n-\n-    'saved_usd'/'saved_eur': was die LOKAL beantworteten Anfragen bei\n-    Claude-Preisen gekostet hätten — eine Schätzung auf Basis der echten\n-    Ollama-Token-Zahlen (siehe local_llm_service.ask()) × Claude-Preistabelle\n-    oben, keine exakte Rechnung. EUR-Umrechnung über einen festen, in\n-    settings.json konfigurierbaren Kurs (budget.usd_to_eur_rate) — keine\n-    Live-Wechselkurs-Abfrage für eine grobe Schätzung.\n-\n-    Kein Absturz bei kaputtem/fehlendem Log (Regel 4) — dann einfach ein\n-    Bericht mit lauter Nullen.\n-    \"\"\"\n-    entries = _load_entries()\n-    cutoff = datetime.now(timezone.utc) - timedelta(days=days)\n-\n-    def _in_window(e: dict) -> bool:\n-        try:\n-            ts = datetime.fromisoformat(str(e.get(\"timestamp\", \"\")))\n-        except ValueError:\n-            return False\n-        if ts.tzinfo is None:\n-            ts = ts.replace(tzinfo=timezone.utc)\n-        return ts >= cutoff\n-\n-    recent = [e for e in entries if isinstance(e, dict) and _in_window(e)]\n-    local_entries = [e for e in recent if str(e.get(\"source\", \"\")).startswith(\"ollama-\")]\n-    # B-d: API-Calls = Claude UND Cloud-Provider (vorher nur Claude).\n-    api_entries = [e for e in recent if e.get(\"source\") == \"claude\" or str(e.get(\"source\", \"\")).startswith(\"cloud-\")]\n-\n-    total = len(recent)\n-    local_count = len(local_entries)\n-    api_count = len(api_entries)\n-    local_pct = (local_count / total * 100) if total else 0.0\n-\n-    saved_usd = round(\n-        sum(estimate_cost_usd(e.get(\"input_tokens\", 0), e.get(\"output_tokens\", 0)) for e in local_entries),\n-        4,\n-    )\n-    settings = load_settings()\n-    eur_rate = cfg_get(settings, \"budget.usd_to_eur_rate\", 0.92)\n-    saved_eur = round(saved_usd * eur_rate, 2)\n-\n-    providers: dict[str, dict[str, Any]] = {}\n+    # ... bestehender Code ...\n     for e in api_entries:\n         source = str(e.get(\"source\"))\n         name = \"claude\" if source == \"claude\" else source[len(\"cloud-\"):]\n         row = providers.setdefault(name, {\"requests\": 0, \"input_tokens\": 0, \"output_tokens\": 0, \"cost_usd\": 0.0})\n-        row[\"requests\"] += 1\n         row[\"input_tokens\"] += as_count(e.get(\"input_tokens\"))\n         row[\"output_tokens\"] += as_count(e.get(\"output_tokens\"))\n         try:\n             row[\"cost_usd\"] += max(0.0, float(e.get(\"cost_usd\") or 0))\n         except (TypeError, ValueError):\n             pass\n+    # ... bestehender Code ...\n     for row in providers.values():\n         row[\"cost_usd\"] = round(row[\"cost_usd\"], 4)\n     cost_usd = round(sum(row[\"cost_usd\"] for row in providers.values()), 4)\n-\n     message = (\n         f\"Diese Woche: {local_count} Anfragen lokal ({local_pct:.0f}%), \"\n         f\"{api_",
+          "hidden": {
+            "ok": false
+          }
+        }
+      },
+      {
+        "ok": false,
+        "step": "hidden",
+        "detail": "           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ | AssertionError: 12.3k",
+        "checks": {
+          "patch": "--- a/backend/services/token_log.py\n+++ b/backend/services/token_log.py\n@@ -161,93 +161,26 @@\n \n \n def weekly_report(days: int = 7) -> dict[str, Any]:\n-    \"\"\"\n-    Zieldatei 9.4 — Wochenbericht über lokale vs. API-Nutzung der letzten\n-    `days` Tage (Standard 7, für den Freitags-Job siehe main.py).\n-\n-    'saved_usd'/'saved_eur': was die LOKAL beantworteten Anfragen bei\n-    Claude-Preisen gekostet hätten — eine Schätzung auf Basis der echten\n-    Ollama-Token-Zahlen (siehe local_llm_service.ask()) × Claude-Preistabelle\n-    oben, keine exakte Rechnung. EUR-Umrechnung über einen festen, in\n-    settings.json konfigurierbaren Kurs (budget.usd_to_eur_rate) — keine\n-    Live-Wechselkurs-Abfrage für eine grobe Schätzung.\n-\n-    Kein Absturz bei kaputtem/fehlendem Log (Regel 4) — dann einfach ein\n-    Bericht mit lauter Nullen.\n-    \"\"\"\n-    entries = _load_entries()\n-    cutoff = datetime.now(timezone.utc) - timedelta(days=days)\n-\n-    def _in_window(e: dict) -> bool:\n-        try:\n-            ts = datetime.fromisoformat(str(e.get(\"timestamp\", \"\")))\n-        except ValueError:\n-            return False\n-        if ts.tzinfo is None:\n-            ts = ts.replace(tzinfo=timezone.utc)\n-        return ts >= cutoff\n-\n-    recent = [e for e in entries if isinstance(e, dict) and _in_window(e)]\n-    local_entries = [e for e in recent if str(e.get(\"source\", \"\")).startswith(\"ollama-\")]\n-    # B-d: API-Calls = Claude UND Cloud-Provider (vorher nur Claude).\n-    api_entries = [e for e in recent if e.get(\"source\") == \"claude\" or str(e.get(\"source\", \"\")).startswith(\"cloud-\")]\n-\n-    total = len(recent)\n-    local_count = len(local_entries)\n-    api_count = len(api_entries)\n-    local_pct = (local_count / total * 100) if total else 0.0\n-\n-    saved_usd = round(\n-        sum(estimate_cost_usd(e.get(\"input_tokens\", 0), e.get(\"output_tokens\", 0)) for e in local_entries),\n-        4,\n-    )\n-    settings = load_settings()\n-    eur_rate = cfg_get(settings, \"budget.usd_to_eur_rate\", 0.92)\n-    saved_eur = round(saved_usd * eur_rate, 2)\n-\n-    providers: dict[str, dict[str, Any]] = {}\n+    # ... vorheriger Code ...\n     for e in api_entries:\n-        source = str(e.get(\"source\"))\n-        name = \"claude\" if source == \"claude\" else source[len(\"cloud-\"):]\n-        row = providers.setdefault(name, {\"requests\": 0, \"input_tokens\": 0, \"output_tokens\": 0, \"cost_usd\": 0.0})\n-        row[\"requests\"] += 1\n-        row[\"input_tokens\"] += as_count(e.get(\"input_tokens\"))\n-        row[\"output_tokens\"] += as_count(e.get(\"output_tokens\"))\n-        try:\n-            row[\"cost_usd\"] += max(0.0, float(e.get(\"cost_usd\") or 0))\n-        except (TypeError, ValueError):\n-            pass\n-    for row in providers.values():\n-        row[\"cost_usd\"] = round(row[\"cost_usd\"], 4)\n-    cost_usd = round(sum(row[\"cost_usd\"] for row in providers.values()), 4)\n-\n-    message = (\n-        f\"Diese Woche: {local_count} Anfragen lokal ({local_pct:.0f}%), \"\n-        f\"{api_count} API-Calls, ~€{saved_eur:.2",
+          "hidden": {
+            "ok": false
+          }
+        }
+      }
+    ],
+    "run": 2,
+    "finished": "2026-10-22T02:24:37+00:00"
+  },
+  {
+    "task": "s2_spent_pct_cap",
+    "stage": 2,
+    "split": "tune",
+    "first_try": true,
+    "after_repair": true,
+    "verified": true,
+    "failure": null,
+    "first_failure": null,
+    "seconds": 130.2,
+    "requests": 1,
+    "input_tokens": 1105,
+    "output_tokens": 59,
+    "attempts": [
+      {
+        "ok": true,
+        "step": "ok",
+        "detail": "",
+        "checks": {
+          "patch": "--- a/backend/services/budget_guard.py\n+++ b/backend/services/budget_guard.py\n@@ -38,7 +38,7 @@\n     def spent_pct(self) -> float:\n         if self.daily_limit <= 0:\n             return 0.0\n-        return (self.spent_today() / self.daily_limit) * 100\n+        return min((self.spent_today() / self.daily_limit) * 100, 999.0)\n \n     def claude_allowed(self) -> bool:\n         \"\"\"True solange das Tagesbudget noch nicht voll ausgeschöpft ist.\"\"\"\n",
+          "hidden": {
+            "ok": true
+          },
+          "change_check": "ok",
+          "suite": {
+            "total": 1701,
+            "passed": 1700,
+            "failed": 0,
+            "skipped": 1
+          }
+        }
+      }
+    ],
+    "run": 2,
+    "finished": "2026-10-22T02:26:48+00:00"
+  },
+  {
+    "task": "s2_general_fallback",
+    "stage": 2,
+    "split": "tune",
+    "first_try": true,
+    "after_repair": true,
+    "verified": true,
+    "failure": null,
+    "first_failure": null,
+    "seconds": 161.2,
+    "requests": 1,
+    "input_tokens": 2668,
+    "output_tokens": 79,
+    "attempts": [
+      {
+        "ok": true,
+        "step": "ok",
+        "detail": "",
+        "checks": {
+          "patch": "--- a/backend/services/model_router.py\n+++ b/backend/services/model_router.py\n@@ -478,8 +478,8 @@\n         return plan\n \n     def _general_fallback(self, provider: str) -> bool:\n-        \"\"\"D3 (2026-09-26): api_providers.<name>.fallback=false — der Provider antwortet nur\n-        dort, wo llm_routing ihn ausdrücklich nennt (Gemini nur fürs Lernen), nie als Rückfall.\"\"\"\n+        if provider not in CLOUD_PROVIDERS:\n+            return False\n         try:\n             return bool(self.cloud.provider_config(provider).get(\"fallback\", True))\n         except Exception:  # noqa: BLE001 — im Zweifel wie bisher\n",
+          "hidden": {
+            "ok": true
+          },
+          "change_check": "ok",
+          "suite": {
+            "total": 1701,
+            "passed": 1700,
+            "failed": 0,
+            "skipped": 1
+          }
+        }
+      }
+    ],
+    "run": 2,
+    "finished": "2026-10-22T02:29:29+00:00"
+  },
+  {
+    "task": "s2_xai_label",
+    "stage": 2,
+    "split": "tune",
+    "first_try": true,
+    "after_repair": true,
+    "verified": true,
+    "failure": null,
+    "first_failure": null,
+    "seconds": 128.8,
+    "requests": 1,
+    "input_tokens": 3108,
+    "output_tokens": 16,
+    "attempts": [
+      {
+        "ok": true,
+        "step": "ok",
+        "detail": "",
+        "checks": {
+          "patch": "--- a/backend/services/token_log.py\n+++ b/backend/services/token_log.py\n@@ -37,6 +37,7 @@\n _PROVIDER_LABELS = {\n     \"claude\": \"Claude\", \"openai\": \"OpenAI\", \"groq\": \"Groq\", \"mistral\": \"Mistral\", \"perplexity\": \"Perplexity\",\n     \"cohere\": \"Cohere\", \"together_ai\": \"Together AI\", \"gemini\": \"Gemini\",\n+    \"xai\": \"xAI\",\n }\n \n \n",
+          "hidden": {
+            "ok": true
+          },
+          "change_check": "ok",
+          "suite": {
+            "total": 1701,
+            "passed": 1700,
+            "failed": 0,
+            "skipped": 1
+          }
+        }
+      }
+    ],
+    "run": 2,
+    "finished": "2026-10-22T02:31:38+00:00"
+  },
+  {
+    "task": "s3_as_count",
+    "stage": 3,
+    "split": "tune",
+    "first_try": true,
+    "after_repair": true,
+    "verified": true,
+    "failure": null,
+    "first_failure": null,
+    "seconds": 130.3,
+    "requests": 1,
+    "input_tokens": 3137,
+    "output_tokens": 66,
+    "attempts": [
+      {
+        "ok": true,
+        "step": "ok",
+        "detail": "",
+        "checks": {
+          "patch": "--- a/backend/services/token_log.py\n+++ b/backend/services/token_log.py\n@@ -43,7 +43,7 @@\n def as_count(value) -> int:\n     \"\"\"Token-Zahl aus einer API-Antwort als nicht-negative ganze Zahl (0 bei allem Unbrauchbaren).\"\"\"\n     try:\n-        return max(1, int(value))\n+        return max(0, int(value))\n     except (TypeError, ValueError):\n         return 0\n \n",
+          "hidden": {
+            "ok": true
+          },
+          "change_check": "ok",
+          "suite": {
+            "total": 1702,
+            "passed": 1701,
+            "failed": 0,
+            "skipped": 1
+          }
+        }
+      }
+    ],
+    "run": 2,
+    "finished": "2026-10-22T02:33:48+00:00"
+  },
+  {
+    "task": "s3_memory_status",
+    "stage": 3,
+    "split": "tune",
+    "first_try": false,
+    "after_repair": false,
+    "verified": true,
+    "failure": "hidden:            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ | AssertionError: (3.0, ('critical', 3.0))",
+    "first_failure": "hidden:            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ | AssertionError: (0.4, ('low', 0.4))",
+    "seconds": 9.0,
+    "requests": 2,
+    "input_tokens": 3614,
+    "output_tokens": 340,
+    "attempts": [
+      {
+        "ok": false,
+        "step": "hidden",
+        "detail": "           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ | AssertionError: (0.4, ('low', 0.4))",
+        "checks": {
+          "patch": "--- a/backend/services/memory_guard.py\n+++ b/backend/services/memory_guard.py\n@@ -82,7 +82,7 @@\n             return self.warn_free_gb, self.abort_free_gb\n         factor = min(1.0, model_gb / REFERENCE_MODEL_GB)\n         abort = min(self.abort_free_gb, max(MIN_ABORT_GB, self.abort_free_gb * factor))\n-        warn = min(self.warn_free_gb, max(MIN_WARN_GB, abort, self.warn_free_gb * factor))\n+        warn = min(abort - 1, max(MIN_WARN_GB, abort, self.warn_free_gb * factor))\n         return warn, abort\n \n     def status(self, model_gb: float | None = None) -> tuple[str, float | None]:\n",
+          "hidden": {
+            "ok": false
+          }
+        }
+      },
+      {
+        "ok": false,
+        "step": "hidden",
+        "detail": "           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ | AssertionError: (3.0, ('critical', 3.0))",
+        "checks": {
+          "patch": "--- a/backend/services/memory_guard.py\n+++ b/backend/services/memory_guard.py\n@@ -96,7 +96,7 @@\n             return OK, None\n         warn, abort = self.thresholds(model_gb)\n         if available < warn:\n+            return CRITICAL, available\n+        if available < abort:\n             return LOW, available\n-        if available < abort:\n-            return CRITICAL, available\n         return OK, available\n",
+          "hidden": {
+            "ok": false
+          }
+        }
+      }
+    ],
+    "run": 2,
+    "finished": "2026-10-22T02:33:57+00:00"
+  },
+  {
+    "task": "s3_close_app_subject",
+    "stage": 3,
+    "split": "tune",
+    "first_try": false,
+    "after_repair": true,
+    "verified": true,
+    "failure": null,
+    "first_failure": "hidden:            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ | AssertionError",
+    "seconds": 141.4,
+    "requests": 2,
+    "input_tokens": 7708,
+    "output_tokens": 490,
+    "attempts": [
+      {
+        "ok": false,
+        "step": "hidden",
+        "detail": "           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ | AssertionError",
+        "checks": {
+          "patch": "--- a/backend/services/user_messages.py\n+++ b/backend/services/user_messages.py\n@@ -256,7 +256,7 @@\n     if outcome == \"closed\":\n         return f\"{name} geschlossen.\" if name else \"Die App ist geschlossen.\"\n     if outcome == \"not_running\":\n-        return f\"{obj} läuft gerade nicht.\"\n+        return f\"Die App läuft gerade nicht.\" if name else f\"{subject} läuft gerade nicht.\"\n     if outcome == \"still_open\":\n         return (\n             f\"Ich habe {obj} zum Schließen aufgefordert, aber es ist noch offen — \"\n",
+          "hidden": {
+            "ok": false
+          }
+        }
+      },
+      {
+        "ok": true,
+        "step": "ok",
+        "detail": "",
+        "checks": {
+          "patch": "--- a/backend/services/user_messages.py\n+++ b/backend/services/user_messages.py\n@@ -251,12 +251,12 @@\n     \"\"\"`outcome`: das Ergebnis von ControlService.close_app()\n     (closed | not_running | still_open | protected | unavailable).\"\"\"\n     name = (name or \"\").strip()\n-    subject = name or \"Die App\"   # Satzanfang\n-    obj = name or \"die App\"       # mitten im Satz\n+    subject = name.capitalize() if name else \"Die App\"  # Satzanfang mit Kapitälisierung\n+    obj = name or \"die App\"  # mitten im Satz\n     if outcome == \"closed\":\n         return f\"{name} geschlossen.\" if name else \"Die App ist geschlossen.\"\n     if outcome == \"not_running\":\n-        return f\"{obj} läuft gerade nicht.\"\n+        return f\"{subject} läuft gerade nicht.\"  # korrigierter Rückgabewert\n     if outcome == \"still_open\":\n         return (\n             f\"Ich habe {obj} zum Schließen aufgefordert, aber es ist noch offen — \"\n",
+          "hidden": {
+            "ok": true
+          },
+          "change_check": "ok",
+          "suite": {
+            "total": 1702,
+            "passed": 1701,
+            "failed": 0,
+            "skipped": 1
+          }
+        }
+      }
+    ],
+    "run": 2,
+    "finished": "2026-10-22T02:36:18+00:00"
+  },
+  {
+    "task": "s4_budget_message",
+    "stage": 4,
+    "split": "tune",
+    "first_try": false,
+    "after_repair": false,
+    "verified": true,
+    "failure": "codegen: backend/services/user_messages.py: Der Baustein heißt services.budget_guard.BudgetGuard.check_and_warn, definiert aber check_and_warn.",
+    "first_failure": "codegen: backend/services/user_messages.py: Der Baustein heißt services.budget_guard.BudgetGuard.check_and_warn, definiert aber check_and_warn.",
+    "seconds": 9.1,
+    "requests": 2,
+    "input_tokens": 7789,
+    "output_tokens": 292,
+    "attempts": [
+      {
+        "ok": false,
+        "step": "codegen",
+        "detail": "backend/services/user_messages.py: Der Baustein heißt services.budget_guard.BudgetGuard.check_and_warn, definiert aber check_and_warn.",
+        "checks": {
+          "patch": "",
+          "raw": "FUNKTION: budget_warning\ndef budget_warning(pct: float, limit_usd: float) -> str:\n    return f\"Budget-Warnung: {pct:.0f}% des Tagesbudgets ($2.00) verbraucht.\"\n\nIMPORT: import backend.services.user_messages as user_messages\n\nMETHODE: backend.services.budget_guard.BudgetGuard.check_and_warn\ndef check_and_warn(self) -> str:\n    if self._exceeded_daily_budget:\n        return user_messages.budget_warning(self._pct_used, self._daily_limit_usd)\n    return \"\""
+        }
+      },
+      {
+        "ok": false,
+        "step": "codegen",
+        "detail": "backend/services/user_messages.py: Der Baustein heißt services.budget_guard.BudgetGuard.check_and_warn, definiert aber check_and_warn.",
+        "checks": {
+          "patch": "",
+          "raw": "FUNKTION: budget_warning\ndef budget_warning(pct: float, limit_usd: float) -> str:\n    return f\"Budget-Warnung: {pct:.0f}% des Tagesbudgets ($2.00) verbraucht.\"\n\nMETHODE: backend.services.budget_guard.BudgetGuard.check_and_warn\ndef check_and_warn(self) -> str:\n    if self.budget_exhausted:\n        return \"Tageslimit für Claude API erreicht. Ich nutze nur noch lokale Modelle.\"\n    current_usage = self.get_current_usage_usd()\n    if current_usage > 0.0 and current_usage / self.daily_limit * 100 > 85.0:\n        return budget_warning(self.get_current_usage_usd(), self.daily_limit)\n    return \"\""
+        }
+      }
+    ],
+    "run": 2,
+    "finished": "2026-10-22T02:36:27+00:00"
+  },
+  {
+    "task": "s4_proactive_texts",
+    "stage": 4,
+    "split": "tune",
+    "first_try": true,
+    "after_repair": true,
+    "verified": true,
+    "failure": null,
+    "first_failure": null,
+    "seconds": 139.2,
+    "requests": 2,
+    "input_tokens": 5710,
+    "output_tokens": 521,
+    "attempts": [
+      {
+        "ok": true,
+        "step": "ok",
+        "detail": "",
+        "checks": {
+          "patch": "--- a/backend/services/user_messages.py\n+++ b/backend/services/user_messages.py\n@@ -273,3 +273,11 @@\n     \"Trage den Pfad in config/settings.json unter apps.browser ein.\"\n )\n \n+\n+\n+def idle_check_in() -> str:\n+    return \"Ich bin noch da. Brauchst du was?\"\n+\n+\n+def fact_noted(fact: str) -> str:\n+    return f\"Kurz notiert: {fact}\"\n--- a/backend/services/proactive_agent.py\n+++ b/backend/services/proactive_agent.py\n@@ -31,6 +31,7 @@\n \n from backend.services import self_optimize\n from backend.services.config import get as cfg_get\n+from backend.services.user_messages import fact_noted, idle_check_in\n \n logger = logging.getLogger(\"trinity.proactive_agent\")\n \n@@ -59,7 +60,7 @@\n         if self.memory_service is not None and self.memory_service.pending_fact_notice:\n             fact = self.memory_service.pending_fact_notice\n             self.memory_service.pending_fact_notice = None\n-            return f\"Kurz notiert: {fact}\"\n+            return fact_noted(fact)\n \n         if self.goal_agent is not None:\n             try:\n@@ -85,7 +86,7 @@\n             last_key = last.isoformat()\n             if now - last > IDLE_THRESHOLD and self._idle_notice_sent_for != last_key:\n                 self._idle_notice_sent_for = last_key\n-                return \"Ich bin noch da. Brauchst du was?\"\n+                return idle_check_in()\n \n         return None\n \n@@ -116,3 +117,9 @@\n             \"48 Stunden Beobachtungszeitraum für die autonome Selbstentwicklung sind um, ohne \"\n             \"unbehandelten Fehler. Soll ich sie dauerhaft aktiviert lassen?\"\n         )\n+\n+    def fact_noted(self, fact: str) -> str:\n+        return f\"Kurz notiert: {fact}\"\n+\n+    def idle_check_in(self) -> str:\n+        return \"Ich bin noch da. Brauchst du was?\"\n",
+          "hidden": {
+            "ok": true
+          },
+          "change_check": "ok",
+          "suite": {
+            "total": 1701,
+            "passed": 1700,
+            "failed": 0,
+            "skipped": 1
+          }
+        }
+      }
+    ],
+    "run": 2,
+    "finished": "2026-10-22T02:38:47+00:00"
+  },
+  {
+    "task": "s5_wuerfeln",
+    "stage": 5,
+    "split": "tune",
+    "first_try": true,
+    "after_repair": true,
+    "verified": true,
+    "failure": null,
+    "first_failure": null,
+    "seconds": 131.7,
+    "requests": 1,
+    "input_tokens": 2201,
+    "output_tokens": 95,
+    "attempts": [
+      {
+        "ok": true,
+        "step": "ok",
+        "detail": "",
+        "checks": {
+          "patch": "--- a/backend/agents/orchestrator.py\n+++ b/backend/agents/orchestrator.py\n@@ -166,6 +166,7 @@\n     ],\n     \"email\": [\"e-mail\", \"email\", \"mails\"],\n     \"briefing\": [\"briefing\", \"was steht heute an\", \"tageszusammenfassung\"],\n+    \"wuerfeln\": [\"wuerfel\", \"wirf einen wuerfel\"],\n }\n \n # 4.3 (2026-09-27): die von Hand gebauten Intents. Jeder weitere Eintrag in INTENT_KEYWORDS\n@@ -915,3 +916,8 @@\n         except Exception as exc:  # noqa: BLE001 — Regel 4: nie crashen\n             logger.warning(\"Vault-Notiz '%s' konnte nicht gelesen werden: %s\", name, exc)\n             return None\n+\n+    def handle_wuerfeln(self, text: str) -> str:\n+        \"\"\"Werfen eines Zufallswürfels und Rückgabe des Ergebnisses.\"\"\"\n+        import random\n+        return f\"Ich würfle: {random.randint(1, 6)}.\"\n",
+          "hidden": {
+            "ok": true
+          },
+          "change_check": "ok",
+          "probe": {
+            "ok": true,
+            "problems": []
+          },
+          "suite": {
+            "total": 1701,
+            "passed": 1700,
+            "failed": 0,
+            "skipped": 1
+          }
+        }
+      }
+    ],
+    "run": 2,
+    "finished": "2026-10-22T02:40:58+00:00"
+  },
+  {
+    "task": "s5_muenzwurf",
+    "stage": 5,
+    "split": "tune",
+    "first_try": false,
+    "after_repair": false,
+    "verified": true,
+    "failure": "hidden:              ^^^^^^ | NameError: name 'random' is not defined",
+    "first_failure": "hidden:            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ | AssertionError: ('Kopf oder Zahl?', 'münzwurf')",
+    "seconds": 8.4,
+    "requests": 2,
+    "input_tokens": 4478,
+    "output_tokens": 225,
+    "attempts": [
+      {
+        "ok": false,
+        "step": "hidden",
+        "detail": "           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ | AssertionError: ('Kopf oder Zahl?', 'münzwurf')",
+        "checks": {
+          "patch": "--- a/backend/agents/orchestrator.py\n+++ b/backend/agents/orchestrator.py\n@@ -166,6 +166,7 @@\n     ],\n     \"email\": [\"e-mail\", \"email\", \"mails\"],\n     \"briefing\": [\"briefing\", \"was steht heute an\", \"tageszusammenfassung\"],\n+    \"münzwurf\": [\"münze\", \"kopf oder zahl\"],\n }\n \n # 4.3 (2026-09-27): die von Hand gebauten Intents. Jeder weitere Eintrag in INTENT_KEYWORDS\n@@ -915,3 +916,10 @@\n         except Exception as exc:  # noqa: BLE001 — Regel 4: nie crashen\n             logger.warning(\"Vault-Notiz '%s' konnte nicht gelesen werden: %s\", name, exc)\n             return None\n+\n+    def handle_muenzwurf(self, text: str) -> str:\n+        \"\"\"Behandelt den Intent 'münzwurf' und gibt zufällig 'Kopf' oder 'Zahl' zurück.\"\"\"\n+        import random\n+\n+        result = random.choice([\"Kopf\", \"Zahl\"])\n+        return f\"Die Münze zeigt: {result}.\"\n",
+          "hidden": {
+            "ok": false
+          }
+        }
+      },
+      {
+        "ok": false,
+        "step": "hidden",
+        "detail": "             ^^^^^^ | NameError: name 'random' is not defined",
+        "checks": {
+          "patch": "--- a/backend/agents/orchestrator.py\n+++ b/backend/agents/orchestrator.py\n@@ -166,6 +166,7 @@\n     ],\n     \"email\": [\"e-mail\", \"email\", \"mails\"],\n     \"briefing\": [\"briefing\", \"was steht heute an\", \"tageszusammenfassung\"],\n+    \"muenzwurf\": [\"münze\", \"kopf oder zahl\"],\n }\n \n # 4.3 (2026-09-27): die von Hand gebauten Intents. Jeder weitere Eintrag in INTENT_KEYWORDS\n@@ -915,3 +916,8 @@\n         except Exception as exc:  # noqa: BLE001 — Regel 4: nie crashen\n             logger.warning(\"Vault-Notiz '%s' konnte nicht gelesen werden: %s\", name, exc)\n             return None\n+\n+    def handle_muenzwurf(self, text: str) -> str:\n+        \"\"\"Verarbeitet den Intent 'münzwurf' und gibt zufällig 'Kopf' oder 'Zahl' zurück.\"\"\"\n+        result = random.choice([\"Kopf\", \"Zahl\"])\n+        return f\"Die Münze zeigt: {result}.\"\n",
+          "hidden": {
+            "ok": false
+          }
+        }
+      }
+    ],
+    "run": 2,
+    "finished": "2026-10-22T02:41:07+00:00"
+  },
+  {
+    "task": "s5_uhrzeit",
+    "stage": 5,
+    "split": "tune",
+    "first_try": true,
+    "after_repair": true,
+    "verified": true,
+    "failure": null,
+    "first_failure": null,
+    "seconds": 131.7,
+    "requests": 1,
+    "input_tokens": 2215,
+    "output_tokens": 91,
+    "attempts": [
+      {
+        "ok": true,
+        "step": "ok",
+        "detail": "",
+        "checks": {
+          "patch": "--- a/backend/agents/orchestrator.py\n+++ b/backend/agents/orchestrator.py\n@@ -166,6 +166,7 @@\n     ],\n     \"email\": [\"e-mail\", \"email\", \"mails\"],\n     \"briefing\": [\"briefing\", \"was steht heute an\", \"tageszusammenfassung\"],\n+    \"uhrzeit\": [\"uhrzeit\"],\n }\n \n # 4.3 (2026-09-27): die von Hand gebauten Intents. Jeder weitere Eintrag in INTENT_KEYWORDS\n@@ -915,3 +916,8 @@\n         except Exception as exc:  # noqa: BLE001 — Regel 4: nie crashen\n             logger.warning(\"Vault-Notiz '%s' konnte nicht gelesen werden: %s\", name, exc)\n             return None\n+\n+    def handle_uhrzeit(self, text: str) -> str:\n+        \"\"\"Bearbeitet den Intent „uhrzeit“. Gibt die aktuelle Uhrzeit als Satz zurück.\"\"\"\n+        now = datetime.now()\n+        return f\"Es ist {now.hour}:{now.minute:02d} Uhr.\"\n",
+          "hidden": {
+            "ok": true
+          },
+          "change_check": "ok",
+          "probe": {
+            "ok": true,
+            "problems": []
+          },
+          "suite": {
+            "total": 1701,
+            "passed": 1700,
+            "failed": 0,
+            "skipped": 1
+          }
+        }
+      }
+    ],
+    "run": 2,
+    "finished": "2026-10-22T02:43:18+00:00"
+  },
+  {
+    "task": "s6_as_count_tests",
+    "stage": 6,
+    "split": "tune",
+    "first_try": true,
+    "after_repair": true,
+    "verified": true,
+    "failure": null,
+    "first_failure": null,
+    "seconds": 137.7,
+    "requests": 1,
+    "input_tokens": 578,
+    "output_tokens": 72,
+    "attempts": [
+      {
+        "ok": true,
+        "step": "ok",
+        "detail": "",
+        "checks": {
+          "patch": "--- a/backend/tests/test_bench_as_count_tests.py\n+++ b/backend/tests/test_bench_as_count_tests.py\n@@ -1,2 +1,10 @@\n \"\"\"Linie-S-Benchmark (Stufe 6): Tests für token_log.as_count().\"\"\"\n from backend.services.token_log import as_count\n+\n+\n+def test_as_count():\n+    assert as_count(42) == 42\n+    assert as_count(-42) == 0\n+    assert as_count(\"12\") == 12\n+    assert as_count(None) == 0\n+    assert as_count(\"x\") == 0\n",
+          "hidden": {
+            "ok": true,
+            "tests": 1,
+            "killed": 3,
+            "mutants": 3
+          },
+          "suite": {
+            "total": 1702,
+            "passed": 1701,
+            "failed": 0,
+            "skipped": 1
+          }
+        }
+      }
+    ],
+    "run": 2,
+    "finished": "2026-10-22T02:45:36+00:00"
+  },
+  {
+    "task": "s6_close_app_tests",
+    "stage": 6,
+    "split": "tune",
+    "first_try": false,
+    "after_repair": false,
+    "verified": true,
+    "failure": "hidden: FAILED backend/tests/test_bench_close_app_tests.py::test_close_app_result - T... | 1 failed in 0.18s",
+    "first_failure": "hidden: FAILED backend/tests/test_bench_close_app_tests.py::test_close_app_result - T... | 1 failed in 0.17s",
+    "seconds": 12.1,
+    "requests": 2,
+    "input_tokens": 1296,
+    "output_tokens": 378,
+    "attempts": [
+      {
+        "ok": false,
+        "step": "hidden",
+        "detail": "FAILED backend/tests/test_bench_close_app_tests.py::test_close_app_result - T... | 1 failed in 0.17s",
+        "checks": {
+          "patch": "--- a/backend/tests/test_bench_close_app_tests.py\n+++ b/backend/tests/test_bench_close_app_tests.py\n@@ -1,2 +1,11 @@\n \"\"\"Linie-S-Benchmark (Stufe 6): Tests für user_messages.close_app_result().\"\"\"\n from backend.services.user_messages import CLOSE_APP_UNAVAILABLE, close_app_result\n+\n+\n+def test_close_app_result():\n+    assert close_app_result(\"closed\", \"Word\") == \"Word geschlossen.\"\n+    assert close_app_result(\"closed\", None) == \"Die App ist geschlossen.\"\n+    assert close_app_result(\"not_running\", \"Word\") == \"Word läuft gerade nicht.\"\n+    assert close_app_result(\"not_running\", None) == \"Die App läuft gerade nicht.\"\n+    assert close_app_result(\"protected\") == \"Trinity die App nicht von sich aus schließt.\"\n+    assert close_app_result(\"unknown\") == CLOSE_APP_UNAVAILABLE\n",
+          "hidden": {
+            "ok": false
+          }
+        }
+      },
+      {
+        "ok": false,
+        "step": "hidden",
+        "detail": "FAILED backend/tests/test_bench_close_app_tests.py::test_close_app_result - T... | 1 failed in 0.18s",
+        "checks": {
+          "patch": "--- a/backend/tests/test_bench_close_app_tests.py\n+++ b/backend/tests/test_bench_close_app_tests.py\n@@ -1,2 +1,11 @@\n \"\"\"Linie-S-Benchmark (Stufe 6): Tests für user_messages.close_app_result().\"\"\"\n from backend.services.user_messages import CLOSE_APP_UNAVAILABLE, close_app_result\n+\n+\n+def test_close_app_result():\n+    assert close_app_result(\"closed\", \"Word\") == \"Word geschlossen.\"\n+    assert close_app_result(\"closed\", None) == \"Die App ist geschlossen.\"\n+    assert close_app_result(\"not_running\", \"Word\") == \"Word läuft gerade nicht.\"\n+    assert close_app_result(\"not_running\", None) == \"Die App läuft gerade nicht.\"\n+    assert close_app_result(\"protected\") == \"Trinity die App nicht von sich aus schließt.\"\n+    assert close_app_result(\"unknown\") == CLOSE_APP_UNAVAILABLE\n",
+          "hidden": {
+            "ok": false
+          }
+        }
+      }
+    ],
+    "run": 2,
+    "finished": "2026-10-22T02:45:48+00:00"
+  },
+  {
+    "task": "s1_format_duration",
+    "stage": 1,
+    "split": "tune",
+    "first_try": false,
+    "after_repair": false,
+    "verified": true,
+    "failure": "hidden:            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ | AssertionError",
+    "first_failure": "hidden:            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ | AssertionError",
+    "seconds": 14.4,
+    "requests": 2,
+    "input_tokens": 7818,
+    "output_tokens": 589,
+    "attempts": [
+      {
+        "ok": false,
+        "step": "hidden",
+        "detail": "           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ | AssertionError",
+        "checks": {
+          "patch": "--- a/backend/services/user_messages.py\n+++ b/backend/services/user_messages.py\n@@ -83,13 +83,16 @@\n \n \n # --- Timeouts / Budget (2.3) ---\n-def local_timeout(next_step: str) -> str:\n+def local_timeout(next_step: str, waited_seconds: float | None = None) -> str:\n     \"\"\"`next_step`: 'claude' | 'local' | 'none' — was Trinity als Nächstes versucht.\"\"\"\n     if next_step == \"claude\":\n         return \"Das lokale Modell braucht länger als erwartet — ich wechsle auf Claude.\"\n     if next_step == \"local\":\n         return \"Das lokale Modell braucht länger als erwartet — ich versuche ein anderes.\"\n     return \"Das lokale Modell braucht länger als erwartet und Claude ist nicht eingerichtet — bitte versuch es gleich nochmal.\"\n+\n+    if waited_seconds is not None:\n+        return f\"{local_timeout(next_step, waited_seconds)} Gewartet: {format_duration(waited_seconds)}.\"\n \n \n TTS_SLOW = \"Sprachausgabe dauert länger wegen CPU-Modus — Text erscheint trotzdem sofort im Chat.\"\n@@ -273,3 +276,10 @@\n     \"Trage den Pfad in config/settings.json unter apps.browser ein.\"\n )\n \n+\n+\n+def format_duration(seconds: float) -> str:\n+    minutes, seconds = divmod(int(seconds), 60)\n+    if minutes == 0:\n+        return f\"{seconds} s\"\n+    return f\"{minutes} min {seconds} s\"\n",
+          "hidden": {
+            "ok": false
+          }
+        }
+      },
+      {
+        "ok": false,
+        "step": "hidden",
+        "detail": "           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ | AssertionError",
+        "checks": {
+          "patch": "--- a/backend/services/user_messages.py\n+++ b/backend/services/user_messages.py\n@@ -83,13 +83,25 @@\n \n \n # --- Timeouts / Budget (2.3) ---\n-def local_timeout(next_step: str) -> str:\n+def local_timeout(next_step: str, waited_seconds: float | None = None) -> str:\n     \"\"\"`next_step`: 'claude' | 'local' | 'none' — was Trinity als Nächstes versucht.\"\"\"\n     if next_step == \"claude\":\n         return \"Das lokale Modell braucht länger als erwartet — ich wechsle auf Claude.\"\n     if next_step == \"local\":\n         return \"Das lokale Modell braucht länger als erwartet — ich versuche ein anderes.\"\n-    return \"Das lokale Modell braucht länger als erwartet und Claude ist nicht eingerichtet — bitte versuch es gleich nochmal.\"\n+    if next_step == \"none\":\n+        return \"Das lokale Modell braucht länger als erwartet und Claude ist nicht eingerichtet — bitte versuch es gleich nochmal.\"\n+\n+    if waited_seconds is not None:\n+        waited_str = f\" Gewartet: {format_duration(waited_seconds)}.\"\n+    else:\n+        waited_str = \"\"\n+\n+    if next_step == \"claude\":\n+        return f\"Das lokale Modell antwortet zu langsam{waited_str}. Ich wechsle auf Claude.\"\n+    if next_step == \"local\":\n+        return f\"Das lokale Modell antwortet zu langsam{waited_str}. Ich versuche ein anderes.\"\n+    return f\"Das lokale Modell antwortet zu langsam{waited_str} und Claude ist nicht eingerichtet — bitte versuch es gleich nochmal.\"\n \n \n TTS_SLOW = \"Sprachausgabe dauert länger wegen CPU-Modus — Text erscheint trotzdem sofort im Chat.\"\n@@ -273,3 +285,10 @@\n     \"Trage den Pfad in config/settings.json unter apps.browser ein.\"\n )\n \n+\n+\n+def format_duration(seconds: float) -> str:\n+    minutes, seconds = divmod(int(seconds), 60)\n+    if minutes == 0:\n+        return f\"{seconds} s\"\n+    return f\"{minutes} min {seconds} s\"\n",
+          "hidden": {
+            "ok": false
+          }
+        }
+      }
+    ],
+    "run": 3,
+    "finished": "2026-10-22T02:46:03+00:00"
+  },
+  {
+    "task": "s1_remaining_usd",
+    "stage": 1,
+    "split": "tune",
+    "first_try": false,
+    "after_repair": false,
+    "verified": true,
+    "failure": "hidden:            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ | AssertionError: Budget-Warnung: 80% des Tagesbudgets ($0.40 übrig) verbraucht.",
+    "first_failure": "codegen: backend/services/budget_guard.py: Der Baustein für remaining_usd muss genau eine Funktion/Methode enthalten.",
+    "seconds": 11.8,
+    "requests": 2,
+    "input_tokens": 2372,
+    "output_tokens": 507,
+    "attempts": [
+      {
+        "ok": false,
+        "step": "codegen",
+        "detail": "backend/services/budget_guard.py: Der Baustein für remaining_usd muss genau eine Funktion/Methode enthalten.",
+        "checks": {
+          "patch": "",
+          "raw": "METHODE: BudgetGuard.remaining_usd\ndef remaining_usd(self) -> float:\n    spent = self.spent_today()\n    limit = self.daily_limit\n    return max(0.0, limit - spent)\n\ndef check_and_warn(self) -> None:\n    with self._lock:\n        pct = self.spent_pct()\n        remaining = self.remaining_usd()\n        if pct >= self.warn_threshold_pct and not self._warned_today:\n            self._warned_today = True\n            self.pending_voice_notice = True\n            msg = (\n                f\"Budget-Warnung: {pct:.0f}% des Tagesbudgets \"\n                f\"(${self.daily_limit:.2f}) verbraucht, noch ${remaining:.2f} übrig.\"\n            )\n            logger.warning(msg)\n            if self.telegram is not None:\n                try:\n                    self.telegram.send_message_sync(msg)\n                except Exception as exc:  # noqa: BLE001 — Telegram darf nie crashen\n                    logger.warning(\"Telegram-Warnung fehlgeschlagen: %s\", exc)\n        if pct < self.warn_threshold_pct:\n            # Neuer Tag / Budget wieder frei -> Warnflag zurücksetzen\n            self._warned_today = False"
+        }
+      },
+      {
+        "ok": false,
+        "step": "hidden",
+        "detail": "           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ | AssertionError: Budget-Warnung: 80% des Tagesbudgets ($0.40 übrig) verbraucht.",
+        "checks": {
+          "patch": "--- a/backend/services/budget_guard.py\n+++ b/backend/services/budget_guard.py\n@@ -47,12 +47,13 @@\n     def check_and_warn(self) -> None:\n         with self._lock:\n             pct = self.spent_pct()\n+            remaining = self.remaining_usd()\n             if pct >= self.warn_threshold_pct and not self._warned_today:\n                 self._warned_today = True\n                 self.pending_voice_notice = True\n                 msg = (\n                     f\"Budget-Warnung: {pct:.0f}% des Tagesbudgets \"\n-                    f\"(${self.daily_limit:.2f}) verbraucht.\"\n+                    f\"(${remaining:.2f} übrig) verbraucht.\"\n                 )\n                 logger.warning(msg)\n                 if self.telegram is not None:\n@@ -63,3 +64,6 @@\n             if pct < self.warn_threshold_pct:\n                 # Neuer Tag / Budget wieder frei -> Warnflag zurücksetzen\n                 self._warned_today = False\n+\n+    def remaining_usd(self) -> float:\n+        return max(0, self.daily_limit - self.spent_today())\n",
+          "hidden": {
+            "ok": false
+          }
+        }
+      }
+    ],
+    "run": 3,
+    "finished": "2026-10-22T02:46:14+00:00"
+  },
+  {
+    "task": "s1_format_tokens",
+    "stage": 1,
+    "split": "tune",
+    "first_try": false,
+    "after_repair": false,
+    "verified": true,
+    "failure": "hidden:            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ | AssertionError: 12.3k",
+    "first_failure": "hidden:            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ | AssertionError: 12.3k",
+    "seconds": 19.8,
+    "requests": 2,
+    "input_tokens": 6458,
+    "output_tokens": 903,
+    "attempts": [
+      {
+        "ok": false,
+        "step": "hidden",
+        "detail": "           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ | AssertionError: 12.3k",
+        "checks": {
+          "patch": "--- a/backend/services/token_log.py\n+++ b/backend/services/token_log.py\n@@ -161,93 +161,17 @@\n \n \n def weekly_report(days: int = 7) -> dict[str, Any]:\n-    \"\"\"\n-    Zieldatei 9.4 — Wochenbericht über lokale vs. API-Nutzung der letzten\n-    `days` Tage (Standard 7, für den Freitags-Job siehe main.py).\n+    # ...vorheriger Code...\n+    for e in api_entries:\n+        # ...vorheriger Code...\n+        e[\"input_tokens\"] = format_tokens(e.get(\"input_tokens\"))\n+        e[\"output_tokens\"] = format_tokens(e.get(\"output_tokens\"))\n+    # ...rest vom weekly_report-funktionen-Code...\n \n-    'saved_usd'/'saved_eur': was die LOKAL beantworteten Anfragen bei\n-    Claude-Preisen gekostet hätten — eine Schätzung auf Basis der echten\n-    Ollama-Token-Zahlen (siehe local_llm_service.ask()) × Claude-Preistabelle\n-    oben, keine exakte Rechnung. EUR-Umrechnung über einen festen, in\n-    settings.json konfigurierbaren Kurs (budget.usd_to_eur_rate) — keine\n-    Live-Wechselkurs-Abfrage für eine grobe Schätzung.\n \n-    Kein Absturz bei kaputtem/fehlendem Log (Regel 4) — dann einfach ein\n-    Bericht mit lauter Nullen.\n-    \"\"\"\n-    entries = _load_entries()\n-    cutoff = datetime.now(timezone.utc) - timedelta(days=days)\n-\n-    def _in_window(e: dict) -> bool:\n-        try:\n-            ts = datetime.fromisoformat(str(e.get(\"timestamp\", \"\")))\n-        except ValueError:\n-            return False\n-        if ts.tzinfo is None:\n-            ts = ts.replace(tzinfo=timezone.utc)\n-        return ts >= cutoff\n-\n-    recent = [e for e in entries if isinstance(e, dict) and _in_window(e)]\n-    local_entries = [e for e in recent if str(e.get(\"source\", \"\")).startswith(\"ollama-\")]\n-    # B-d: API-Calls = Claude UND Cloud-Provider (vorher nur Claude).\n-    api_entries = [e for e in recent if e.get(\"source\") == \"claude\" or str(e.get(\"source\", \"\")).startswith(\"cloud-\")]\n-\n-    total = len(recent)\n-    local_count = len(local_entries)\n-    api_count = len(api_entries)\n-    local_pct = (local_count / total * 100) if total else 0.0\n-\n-    saved_usd = round(\n-        sum(estimate_cost_usd(e.get(\"input_tokens\", 0), e.get(\"output_tokens\", 0)) for e in local_entries),\n-        4,\n-    )\n-    settings = load_settings()\n-    eur_rate = cfg_get(settings, \"budget.usd_to_eur_rate\", 0.92)\n-    saved_eur = round(saved_usd * eur_rate, 2)\n-\n-    providers: dict[str, dict[str, Any]] = {}\n-    for e in api_entries:\n-        source = str(e.get(\"source\"))\n-        name = \"claude\" if source == \"claude\" else source[len(\"cloud-\"):]\n-        row = providers.setdefault(name, {\"requests\": 0, \"input_tokens\": 0, \"output_tokens\": 0, \"cost_usd\": 0.0})\n-        row[\"requests\"] += 1\n-        row[\"input_tokens\"] += as_count(e.get(\"input_tokens\"))\n-        row[\"output_tokens\"] += as_count(e.get(\"output_tokens\"))\n-        try:\n-            row[\"cost_usd\"] += max(0.0, float(e.get(\"cost_usd\") or 0))\n-        except (TypeError, ValueError):\n-            pass\n-    for row in providers.values():\n-        row[\"cost_usd\"] = ro",
+          "hidden": {
+            "ok": false
+          }
+        }
+      },
+      {
+        "ok": false,
+        "step": "hidden",
+        "detail": "           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ | AssertionError: 12.3k",
+        "checks": {
+          "patch": "--- a/backend/services/token_log.py\n+++ b/backend/services/token_log.py\n@@ -161,42 +161,7 @@\n \n \n def weekly_report(days: int = 7) -> dict[str, Any]:\n-    \"\"\"\n-    Zieldatei 9.4 — Wochenbericht über lokale vs. API-Nutzung der letzten\n-    `days` Tage (Standard 7, für den Freitags-Job siehe main.py).\n-\n-    'saved_usd'/'saved_eur': was die LOKAL beantworteten Anfragen bei\n-    Claude-Preisen gekostet hätten — eine Schätzung auf Basis der echten\n-    Ollama-Token-Zahlen (siehe local_llm_service.ask()) × Claude-Preistabelle\n-    oben, keine exakte Rechnung. EUR-Umrechnung über einen festen, in\n-    settings.json konfigurierbaren Kurs (budget.usd_to_eur_rate) — keine\n-    Live-Wechselkurs-Abfrage für eine grobe Schätzung.\n-\n-    Kein Absturz bei kaputtem/fehlendem Log (Regel 4) — dann einfach ein\n-    Bericht mit lauter Nullen.\n-    \"\"\"\n-    entries = _load_entries()\n-    cutoff = datetime.now(timezone.utc) - timedelta(days=days)\n-\n-    def _in_window(e: dict) -> bool:\n-        try:\n-            ts = datetime.fromisoformat(str(e.get(\"timestamp\", \"\")))\n-        except ValueError:\n-            return False\n-        if ts.tzinfo is None:\n-            ts = ts.replace(tzinfo=timezone.utc)\n-        return ts >= cutoff\n-\n-    recent = [e for e in entries if isinstance(e, dict) and _in_window(e)]\n-    local_entries = [e for e in recent if str(e.get(\"source\", \"\")).startswith(\"ollama-\")]\n-    # B-d: API-Calls = Claude UND Cloud-Provider (vorher nur Claude).\n-    api_entries = [e for e in recent if e.get(\"source\") == \"claude\" or str(e.get(\"source\", \"\")).startswith(\"cloud-\")]\n-\n-    total = len(recent)\n-    local_count = len(local_entries)\n-    api_count = len(api_entries)\n-    local_pct = (local_count / total * 100) if total else 0.0\n-\n+    ...\n     saved_usd = round(\n         sum(estimate_cost_usd(e.get(\"input_tokens\", 0), e.get(\"output_tokens\", 0)) for e in local_entries),\n         4,\n@@ -233,9 +198,9 @@\n             continue\n         label = _PROVIDER_LABELS.get(name, name)\n         if name == \"claude\" or _has_price(prices, name):\n-            parts.append(f\"{label} ~€{row['cost_usd'] * eur_rate:.2f} ({tokens} Tokens)\")\n+            parts.append(f\"{label} ~€{row['cost_usd'] * eur_rate:.2f} ({format_tokens(tokens)} Tokens)\")\n         else:\n-            parts.append(f\"{label} {tokens} Tokens (ohne Preis)\")\n+            parts.append(f\"{label} {format_tokens(tokens)} Tokens (ohne Preis)\")\n     if parts:\n         message += \" Kosten: \" + \", \".join(parts) + \".\"\n \n@@ -251,3 +216,12 @@\n         \"providers\": providers,\n         \"message\": message,\n     }\n+\n+\n+def format_tokens(count: int) -> str:\n+    if count < 10_000:\n+        return str(count)\n+    elif count < 1_000_000:\n+        return f\"{count / 1000:.1f}k\"\n+    else:\n+        return f\"{count / 1000000:.1f}M\"\n",
+          "hidden": {
+            "ok": false
+          }
+        }
+      }
+    ],
+    "run": 3,
+    "finished": "2026-10-22T02:46:34+00:00"
+  },
+  {
+    "task": "s2_spent_pct_cap",
+    "stage": 2,
+    "split": "tune",
+    "first_try": true,
+    "after_repair": true,
+    "verified": true,
+    "failure": null,
+    "first_failure": null,
+    "seconds": 131.2,
+    "requests": 1,
+    "input_tokens": 1105,
+    "output_tokens": 59,
+    "attempts": [
+      {
+        "ok": true,
+        "step": "ok",
+        "detail": "",
+        "checks": {
+          "patch": "--- a/backend/services/budget_guard.py\n+++ b/backend/services/budget_guard.py\n@@ -38,7 +38,7 @@\n     def spent_pct(self) -> float:\n         if self.daily_limit <= 0:\n             return 0.0\n-        return (self.spent_today() / self.daily_limit) * 100\n+        return min((self.spent_today() / self.daily_limit) * 100, 999.0)\n \n     def claude_allowed(self) -> bool:\n         \"\"\"True solange das Tagesbudget noch nicht voll ausgeschöpft ist.\"\"\"\n",
+          "hidden": {
+            "ok": true
+          },
+          "change_check": "ok",
+          "suite": {
+            "total": 1701,
+            "passed": 1700,
+            "failed": 0,
+            "skipped": 1
+          }
+        }
+      }
+    ],
+    "run": 3,
+    "finished": "2026-10-22T02:48:45+00:00"
+  },
+  {
+    "task": "s2_general_fallback",
+    "stage": 2,
+    "split": "tune",
+    "first_try": true,
+    "after_repair": true,
+    "verified": true,
+    "failure": null,
+    "first_failure": null,
+    "seconds": 129.6,
+    "requests": 1,
+    "input_tokens": 2668,
+    "output_tokens": 79,
+    "attempts": [
+      {
+        "ok": true,
+        "step": "ok",
+        "detail": "",
+        "checks": {
+          "patch": "--- a/backend/services/model_router.py\n+++ b/backend/services/model_router.py\n@@ -478,8 +478,8 @@\n         return plan\n \n     def _general_fallback(self, provider: str) -> bool:\n-        \"\"\"D3 (2026-09-26): api_providers.<name>.fallback=false — der Provider antwortet nur\n-        dort, wo llm_routing ihn ausdrücklich nennt (Gemini nur fürs Lernen), nie als Rückfall.\"\"\"\n+        if provider not in CLOUD_PROVIDERS:\n+            return False\n         try:\n             return bool(self.cloud.provider_config(provider).get(\"fallback\", True))\n         except Exception:  # noqa: BLE001 — im Zweifel wie bisher\n",
+          "hidden": {
+            "ok": true
+          },
+          "change_check": "ok",
+          "suite": {
+            "total": 1701,
+            "passed": 1700,
+            "failed": 0,
+            "skipped": 1
+          }
+        }
+      }
+    ],
+    "run": 3,
+    "finished": "2026-10-22T02:50:55+00:00"
+  },
+  {
+    "task": "s2_xai_label",
+    "stage": 2,
+    "split": "tune",
+    "first_try": false,
+    "after_repair": false,
+    "verified": true,
+    "failure": "hidden:            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ | AssertionError",
+    "first_failure": "hidden:            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ | AssertionError",
+    "seconds": 4.0,
+    "requests": 2,
+    "input_tokens": 6288,
+    "output_tokens": 32,
+    "attempts": [
+      {
+        "ok": false,
+        "step": "hidden",
+        "detail": "           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ | AssertionError",
+        "checks": {
+          "patch": "--- a/backend/services/token_log.py\n+++ b/backend/services/token_log.py\n@@ -37,6 +37,7 @@\n _PROVIDER_LABELS = {\n     \"claude\": \"Claude\", \"openai\": \"OpenAI\", \"groq\": \"Groq\", \"mistral\": \"Mistral\", \"perplexity\": \"Perplexity\",\n     \"cohere\": \"Cohere\", \"together_ai\": \"Together AI\", \"gemini\": \"Gemini\",\n+    \"xai\": [\"xAI\"],\n }\n \n \n",
+          "hidden": {
+            "ok": false
+          }
+        }
+      },
+      {
+        "ok": false,
+        "step": "hidden",
+        "detail": "           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ | AssertionError",
+        "checks": {
+          "patch": "--- a/backend/services/token_log.py\n+++ b/backend/services/token_log.py\n@@ -37,6 +37,7 @@\n _PROVIDER_LABELS = {\n     \"claude\": \"Claude\", \"openai\": \"OpenAI\", \"groq\": \"Groq\", \"mistral\": \"Mistral\", \"perplexity\": \"Perplexity\",\n     \"cohere\": \"Cohere\", \"together_ai\": \"Together AI\", \"gemini\": \"Gemini\",\n+    \"xai\": [\"xAI\"],\n }\n \n \n",
+          "hidden": {
+            "ok": false
+          }
+        }
+      }
+    ],
+    "run": 3,
+    "finished": "2026-10-22T02:50:59+00:00"
+  },
+  {
+    "task": "s3_as_count",
+    "stage": 3,
+    "split": "tune",
+    "first_try": true,
+    "after_repair": true,
+    "verified": true,
+    "failure": null,
+    "first_failure": null,
+    "seconds": 128.8,
+    "requests": 1,
+    "input_tokens": 3137,
+    "output_tokens": 66,
+    "attempts": [
+      {
+        "ok": true,
+        "step": "ok",
+        "detail": "",
+        "checks": {
+          "patch": "--- a/backend/services/token_log.py\n+++ b/backend/services/token_log.py\n@@ -43,7 +43,7 @@\n def as_count(value) -> int:\n     \"\"\"Token-Zahl aus einer API-Antwort als nicht-negative ganze Zahl (0 bei allem Unbrauchbaren).\"\"\"\n     try:\n-        return max(1, int(value))\n+        return max(0, int(value))\n     except (TypeError, ValueError):\n         return 0\n \n",
+          "hidden": {
+            "ok": true
+          },
+          "change_check": "ok",
+          "suite": {
+            "total": 1702,
+            "passed": 1701,
+            "failed": 0,
+            "skipped": 1
+          }
+        }
+      }
+    ],
+    "run": 3,
+    "finished": "2026-10-22T02:53:08+00:00"
+  },
+  {
+    "task": "s3_memory_status",
+    "stage": 3,
+    "split": "tune",
+    "first_try": false,
+    "after_repair": false,
+    "verified": true,
+    "failure": "hidden:            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ | AssertionError: (0.4, ('low', 0.4))",
+    "first_failure": "hidden:            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ | AssertionError: (0.4, ('low', 0.4))",
+    "seconds": 8.9,
+    "requests": 2,
+    "input_tokens": 3614,
+    "output_tokens": 332,
+    "attempts": [
+      {
+        "ok": false,
+        "step": "hidden",
+        "detail": "           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ | AssertionError: (0.4, ('low', 0.4))",
+        "checks": {
+          "patch": "--- a/backend/services/memory_guard.py\n+++ b/backend/services/memory_guard.py\n@@ -82,7 +82,7 @@\n             return self.warn_free_gb, self.abort_free_gb\n         factor = min(1.0, model_gb / REFERENCE_MODEL_GB)\n         abort = min(self.abort_free_gb, max(MIN_ABORT_GB, self.abort_free_gb * factor))\n-        warn = min(self.warn_free_gb, max(MIN_WARN_GB, abort, self.warn_free_gb * factor))\n+        warn = min(self.warn_free_gb, max(MIN_WARN_GB, self.abort_free_gb, self.warn_free_gb * factor))\n         return warn, abort\n \n     def status(self, model_gb: float | None = None) -> tuple[str, float | None]:\n",
+          "hidden": {
+            "ok": false
+          }
+        }
+      },
+      {
+        "ok": false,
+        "step": "hidden",
+        "detail": "           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ | AssertionError: (0.4, ('low', 0.4))",
+        "checks": {
+          "patch": "--- a/backend/services/memory_guard.py\n+++ b/backend/services/memory_guard.py\n@@ -81,8 +81,8 @@\n         if not self.scale_by_model_size or not model_gb or model_gb <= 0:\n             return self.warn_free_gb, self.abort_free_gb\n         factor = min(1.0, model_gb / REFERENCE_MODEL_GB)\n-        abort = min(self.abort_free_gb, max(MIN_ABORT_GB, self.abort_free_gb * factor))\n-        warn = min(self.warn_free_gb, max(MIN_WARN_GB, abort, self.warn_free_gb * factor))\n+        abort = max(MIN_ABORT_GB, self.abort_free_gb * factor)\n+        warn = max(MIN_WARN_GB, abort)\n         return warn, abort\n \n     def status(self, model_gb: float | None = None) -> tuple[str, float | None]:\n",
+          "hidden": {
+            "ok": false
+          }
+        }
+      }
+    ],
+    "run": 3,
+    "finished": "2026-10-22T02:53:17+00:00"
+  },
+  {
+    "task": "s3_close_app_subject",
+    "stage": 3,
+    "split": "tune",
+    "first_try": false,
+    "after_repair": true,
+    "verified": true,
+    "failure": null,
+    "first_failure": "hidden:            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ | AssertionError",
+    "seconds": 140.4,
+    "requests": 2,
+    "input_tokens": 7708,
+    "output_tokens": 471,
+    "attempts": [
+      {
+        "ok": false,
+        "step": "hidden",
+        "detail": "           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ | AssertionError",
+        "checks": {
+          "patch": "--- a/backend/services/user_messages.py\n+++ b/backend/services/user_messages.py\n@@ -256,7 +256,7 @@\n     if outcome == \"closed\":\n         return f\"{name} geschlossen.\" if name else \"Die App ist geschlossen.\"\n     if outcome == \"not_running\":\n-        return f\"{obj} läuft gerade nicht.\"\n+        return f\"Die App läuft gerade nicht.\"  # Korrektur: Großes S\n     if outcome == \"still_open\":\n         return (\n             f\"Ich habe {obj} zum Schließen aufgefordert, aber es ist noch offen — \"\n",
+          "hidden": {
+            "ok": false
+          }
+        }
+      },
+      {
+        "ok": true,
+        "step": "ok",
+        "detail": "",
+        "checks": {
+          "patch": "--- a/backend/services/user_messages.py\n+++ b/backend/services/user_messages.py\n@@ -251,12 +251,12 @@\n     \"\"\"`outcome`: das Ergebnis von ControlService.close_app()\n     (closed | not_running | still_open | protected | unavailable).\"\"\"\n     name = (name or \"\").strip()\n-    subject = name or \"Die App\"   # Satzanfang\n+    subject = name.capitalize() if name else \"Die App\"   # Satzanfang\n     obj = name or \"die App\"       # mitten im Satz\n     if outcome == \"closed\":\n         return f\"{name} geschlossen.\" if name else \"Die App ist geschlossen.\"\n     if outcome == \"not_running\":\n-        return f\"{obj} läuft gerade nicht.\"\n+        return f\"{subject} läuft gerade nicht.\"\n     if outcome == \"still_open\":\n         return (\n             f\"Ich habe {obj} zum Schließen aufgefordert, aber es ist noch offen — \"\n",
+          "hidden": {
+            "ok": true
+          },
+          "change_check": "ok",
+          "suite": {
+            "total": 1702,
+            "passed": 1701,
+            "failed": 0,
+            "skipped": 1
+          }
+        }
+      }
+    ],
+    "run": 3,
+    "finished": "2026-10-22T02:55:37+00:00"
+  },
+  {
+    "task": "s4_budget_message",
+    "stage": 4,
+    "split": "tune",
+    "first_try": false,
+    "after_repair": false,
+    "verified": true,
+    "failure": "codegen: backend/services/user_messages.py: Der Baustein heißt services.budget_guard.BudgetGuard.check_and_warn, definiert aber check_and_warn.",
+    "first_failure": "codegen: backend/services/user_messages.py: Der Baustein heißt services.budget_guard.BudgetGuard.check_and_warn, definiert aber check_and_warn.",
+    "seconds": 8.4,
+    "requests": 2,
+    "input_tokens": 7789,
+    "output_tokens": 252,
+    "attempts": [
+      {
+        "ok": false,
+        "step": "codegen",
+        "detail": "backend/services/user_messages.py: Der Baustein heißt services.budget_guard.BudgetGuard.check_and_warn, definiert aber check_and_warn.",
+        "checks": {
+          "patch": "",
+          "raw": "FUNKTION: budget_warning\ndef budget_warning(pct: float, limit_usd: float) -> str:\n    return f\"Budget-Warnung: {pct:.0f}% des Tagesbudgets (${limit_usd:.2f}) verbraucht.\"\n\nIMPORT: import backend.services.user_messages.budget_warning\n\nMETHODE: backend.services.budget_guard.BudgetGuard.check_and_warn\ndef check_and_warn(self) -> str:\n    if self._budget_spent >= self._budget_limit:\n        return backend.services.user_messages.budget_warning(\n            self._budget_spent / 100, self._budget_limit\n        )\n    return \"\""
+        }
+      },
+      {
+        "ok": false,
+        "step": "codegen",
+        "detail": "backend/services/user_messages.py: Der Baustein heißt services.budget_guard.BudgetGuard.check_and_warn, definiert aber check_and_warn.",
+        "checks": {
+          "patch": "",
+          "raw": "FUNKTION: budget_warning\ndef budget_warning(pct: float, limit_usd: float) -> str:\n    return f\"Budget-Warnung: {pct:.0f}% des Tagesbudgets (${limit_usd}) verbraucht.\"\n\nIMPORT: import backend.services.user_messages as um\n\nMETHODE: backend.services.budget_guard.BudgetGuard.check_and_warn\ndef check_and_warn(self, pct: float, limit_usd: float) -> str:\n    return um.budget_warning(pct, limit_usd)"
+        }
+      }
+    ],
+    "run": 3,
+    "finished": "2026-10-22T02:55:45+00:00"
+  },
+  {
+    "task": "s4_proactive_texts",
+    "stage": 4,
+    "split": "tune",
+    "first_try": false,
+    "after_repair": true,
+    "verified": true,
+    "failure": null,
+    "first_failure": "codegen: backend/services/user_messages.py: Den Import self gibt es nicht — nur vorhandene Module verwenden oder den Code selbst schreiben.",
+    "seconds": 142.3,
+    "requests": 3,
+    "input_tokens": 9683,
+    "output_tokens": 599,
+    "attempts": [
+      {
+        "ok": false,
+        "step": "codegen",
+        "detail": "backend/services/user_messages.py: Den Import self gibt es nicht — nur vorhandene Module verwenden oder den Code selbst schreiben.",
+        "checks": {
+          "patch": "",
+          "raw": "FUNKTION: idle_check_in\ndef idle_check_in(self) -> str:\n    return \"Ich bin noch da. Brauchst du was?\"\n\nFUNKTION: fact_noted\ndef fact_noted(self, fact: str) -> str:\n    return f\"Kurz notiert: {fact}\"\n\nIMPORT: import self  # anpassen, dass der import korrekt ist, da Trinitys Agent ein Objekt ist"
+        }
+      },
+      {
+        "ok": true,
+        "step": "ok",
+        "detail": "",
+        "checks": {
+          "patch": "--- a/backend/services/user_messages.py\n+++ b/backend/services/user_messages.py\n@@ -273,3 +273,11 @@\n     \"Trage den Pfad in config/settings.json unter apps.browser ein.\"\n )\n \n+\n+\n+def idle_check_in() -> str:\n+    return \"Ich bin noch da. Brauchst du was?\"\n+\n+\n+def fact_noted(fact: str) -> str:\n+    return f\"Kurz notiert: {fact}\"\n--- a/backend/services/proactive_agent.py\n+++ b/backend/services/proactive_agent.py\n@@ -59,7 +59,7 @@\n         if self.memory_service is not None and self.memory_service.pending_fact_notice:\n             fact = self.memory_service.pending_fact_notice\n             self.memory_service.pending_fact_notice = None\n-            return f\"Kurz notiert: {fact}\"\n+            return fact_noted(fact)\n \n         if self.goal_agent is not None:\n             try:\n@@ -85,7 +85,7 @@\n             last_key = last.isoformat()\n             if now - last > IDLE_THRESHOLD and self._idle_notice_sent_for != last_key:\n                 self._idle_notice_sent_for = last_key\n-                return \"Ich bin noch da. Brauchst du was?\"\n+                return idle_check_in()\n \n         return None\n \n@@ -116,3 +116,11 @@\n             \"48 Stunden Beobachtungszeitraum für die autonome Selbstentwicklung sind um, ohne \"\n             \"unbehandelten Fehler. Soll ich sie dauerhaft aktiviert lassen?\"\n         )\n+\n+\n+def idle_check_in() -> str:\n+    return \"Ich bin noch da. Brauchst du was?\"\n+\n+\n+def fact_noted(fact: str) -> str:\n+    return f\"Kurz notiert: {fact}\"\n",
+          "hidden": {
+            "ok": true
+          },
+          "change_check": "ok",
+          "suite": {
+            "total": 1701,
+            "passed": 1700,
+            "failed": 0,
+            "skipped": 1
+          }
+        }
+      }
+    ],
+    "run": 3,
+    "finished": "2026-10-22T02:58:08+00:00"
+  },
+  {
+    "task": "s5_wuerfeln",
+    "stage": 5,
+    "split": "tune",
+    "first_try": false,
+    "after_repair": false,
+    "verified": true,
+    "failure": "hidden:            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ | AssertionError: ('Wirf einen Würfel', 'wuerfel')",
+    "first_failure": "hidden:            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ | AssertionError: ('Wirf einen Würfel', 'würfeln')",
+    "seconds": 7.7,
+    "requests": 2,
+    "input_tokens": 4474,
+    "output_tokens": 177,
+    "attempts": [
+      {
+        "ok": false,
+        "step": "hidden",
+        "detail": "           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ | AssertionError: ('Wirf einen Würfel', 'würfeln')",
+        "checks": {
+          "patch": "--- a/backend/agents/orchestrator.py\n+++ b/backend/agents/orchestrator.py\n@@ -72,6 +72,7 @@\n # Jev-Prinzip: StageCommand lebt seit 2026-09-25 im zentralen Entscheidungs-\n # Katalog (decisions.py) — hier weiter importierbar wie bisher.\n from backend.services.decisions import IntentDecision, StageCommand, WindowsCommand, parse_decision\n+import random\n \n logger = logging.getLogger(\"trinity.orchestrator\")\n \n@@ -166,6 +167,7 @@\n     ],\n     \"email\": [\"e-mail\", \"email\", \"mails\"],\n     \"briefing\": [\"briefing\", \"was steht heute an\", \"tageszusammenfassung\"],\n+    \"würfeln\": [\"würfel\", \"wirf einen würfel\"],\n }\n \n # 4.3 (2026-09-27): die von Hand gebauten Intents. Jeder weitere Eintrag in INTENT_KEYWORDS\n@@ -915,3 +917,7 @@\n         except Exception as exc:  # noqa: BLE001 — Regel 4: nie crashen\n             logger.warning(\"Vault-Notiz '%s' konnte nicht gelesen werden: %s\", name, exc)\n             return None\n+\n+    def handle_wuerfeln(self, text: str) -> str:\n+        \"\"\"Würfelt eine Zufallszahl von 1 bis 6.\"\"\"\n+        return f\"Ich würfle: {random.randint(1, 6)}.\"\n",
+          "hidden": {
+            "ok": false
+          }
+        }
+      },
+      {
+        "ok": false,
+        "step": "hidden",
+        "detail": "           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ | AssertionError: ('Wirf einen Würfel', 'wuerfel')",
+        "checks": {
+          "patch": "--- a/backend/agents/orchestrator.py\n+++ b/backend/agents/orchestrator.py\n@@ -166,6 +166,7 @@\n     ],\n     \"email\": [\"e-mail\", \"email\", \"mails\"],\n     \"briefing\": [\"briefing\", \"was steht heute an\", \"tageszusammenfassung\"],\n+    \"wuerfel\": [\"wuerfel\", \"wirf einen wuerfel\"],\n }\n \n # 4.3 (2026-09-27): die von Hand gebauten Intents. Jeder weitere Eintrag in INTENT_KEYWORDS\n@@ -915,3 +916,7 @@\n         except Exception as exc:  # noqa: BLE001 — Regel 4: nie crashen\n             logger.warning(\"Vault-Notiz '%s' konnte nicht gelesen werden: %s\", name, exc)\n             return None\n+\n+    def handle_wuerfeln(self, text: str) -> str:\n+        \"\"\"Werfen eines Zufallswürfels.\"\"\"\n+        return f\"Ich würfle: {random.randint(1, 6)}.\"\n",
+          "hidden": {
+            "ok": false
+          }
+        }
+      }
+    ],
+    "run": 3,
+    "finished": "2026-10-22T02:58:16+00:00"
+  },
+  {
+    "task": "s5_muenzwurf",
+    "stage": 5,
+    "split": "tune",
+    "first_try": true,
+    "after_repair": true,
+    "verified": true,
+    "failure": null,
+    "first_failure": null,
+    "seconds": 132.2,
+    "requests": 1,
+    "input_tokens": 2203,
+    "output_tokens": 108,
+    "attempts": [
+      {
+        "ok": true,
+        "step": "ok",
+        "detail": "",
+        "checks": {
+          "patch": "--- a/backend/agents/orchestrator.py\n+++ b/backend/agents/orchestrator.py\n@@ -72,6 +72,7 @@\n # Jev-Prinzip: StageCommand lebt seit 2026-09-25 im zentralen Entscheidungs-\n # Katalog (decisions.py) — hier weiter importierbar wie bisher.\n from backend.services.decisions import IntentDecision, StageCommand, WindowsCommand, parse_decision\n+import random\n \n logger = logging.getLogger(\"trinity.orchestrator\")\n \n@@ -166,6 +167,7 @@\n     ],\n     \"email\": [\"e-mail\", \"email\", \"mails\"],\n     \"briefing\": [\"briefing\", \"was steht heute an\", \"tageszusammenfassung\"],\n+    \"muenzwurf\": [\"münze\", \"kopf oder zahl\"],\n }\n \n # 4.3 (2026-09-27): die von Hand gebauten Intents. Jeder weitere Eintrag in INTENT_KEYWORDS\n@@ -915,3 +917,7 @@\n         except Exception as exc:  # noqa: BLE001 — Regel 4: nie crashen\n             logger.warning(\"Vault-Notiz '%s' konnte nicht gelesen werden: %s\", name, exc)\n             return None\n+\n+    def handle_muenzwurf(self, text: str) -> str:\n+        \"\"\"Verarbeitet den Intent 'münzwurf' und gibt zufällig 'Kopf' oder 'Zahl' zurück.\"\"\"\n+        return \"Die Münze zeigt: \" + random.choice([\"Kopf\", \"Zahl\"])\n",
+          "hidden": {
+            "ok": true
+          },
+          "change_check": "ok",
+          "probe": {
+            "ok": true,
+            "problems": []
+          },
+          "suite": {
+            "total": 1701,
+            "passed": 1700,
+            "failed": 0,
+            "skipped": 1
+          }
+        }
+      }
+    ],
+    "run": 3,
+    "finished": "2026-10-22T03:00:28+00:00"
+  },
+  {
+    "task": "s5_uhrzeit",
+    "stage": 5,
+    "split": "tune",
+    "first_try": true,
+    "after_repair": true,
+    "verified": true,
+    "failure": null,
+    "first_failure": null,
+    "seconds": 132.5,
+    "requests": 1,
+    "input_tokens": 2215,
+    "output_tokens": 84,
+    "attempts": [
+      {
+        "ok": true,
+        "step": "ok",
+        "detail": "",
+        "checks": {
+          "patch": "--- a/backend/agents/orchestrator.py\n+++ b/backend/agents/orchestrator.py\n@@ -166,6 +166,7 @@\n     ],\n     \"email\": [\"e-mail\", \"email\", \"mails\"],\n     \"briefing\": [\"briefing\", \"was steht heute an\", \"tageszusammenfassung\"],\n+    \"uhrzeit\": [\"uhrzeit\"],\n }\n \n # 4.3 (2026-09-27): die von Hand gebauten Intents. Jeder weitere Eintrag in INTENT_KEYWORDS\n@@ -915,3 +916,8 @@\n         except Exception as exc:  # noqa: BLE001 — Regel 4: nie crashen\n             logger.warning(\"Vault-Notiz '%s' konnte nicht gelesen werden: %s\", name, exc)\n             return None\n+\n+    def handle_uhrzeit(self, text: str) -> str:\n+        \"\"\"Verarbeitet eine Anfrage zur aktuellen Uhrzeit.\"\"\"\n+        now = datetime.now()\n+        return f\"Es ist {now.hour:02d}:{now.minute:02d} Uhr.\"\n",
+          "hidden": {
+            "ok": true
+          },
+          "change_check": "ok",
+          "probe": {
+            "ok": true,
+            "problems": []
+          },
+          "suite": {
+            "total": 1701,
+            "passed": 1700,
+            "failed": 0,
+            "skipped": 1
+          }
+        }
+      }
+    ],
+    "run": 3,
+    "finished": "2026-10-22T03:02:40+00:00"
+  },
+  {
+    "task": "s6_as_count_tests",
+    "stage": 6,
+    "split": "tune",
+    "first_try": true,
+    "after_repair": true,
+    "verified": true,
+    "failure": null,
+    "first_failure": null,
+    "seconds": 137.0,
+    "requests": 1,
+    "input_tokens": 578,
+    "output_tokens": 72,
+    "attempts": [
+      {
+        "ok": true,
+        "step": "ok",
+        "detail": "",
+        "checks": {
+          "patch": "--- a/backend/tests/test_bench_as_count_tests.py\n+++ b/backend/tests/test_bench_as_count_tests.py\n@@ -1,2 +1,10 @@\n \"\"\"Linie-S-Benchmark (Stufe 6): Tests für token_log.as_count().\"\"\"\n from backend.services.token_log import as_count\n+\n+\n+def test_as_count():\n+    assert as_count(42) == 42\n+    assert as_count(-42) == 0\n+    assert as_count(\"12\") == 12\n+    assert as_count(None) == 0\n+    assert as_count(\"x\") == 0\n",
+          "hidden": {
+            "ok": true,
+            "tests": 1,
+            "killed": 3,
+            "mutants": 3
+          },
+          "suite": {
+            "total": 1702,
+            "passed": 1701,
+            "failed": 0,
+            "skipped": 1
+          }
+        }
+      }
+    ],
+    "run": 3,
+    "finished": "2026-10-22T03:04:57+00:00"
+  },
+  {
+    "task": "s6_close_app_tests",
+    "stage": 6,
+    "split": "tune",
+    "first_try": false,
+    "after_repair": false,
+    "verified": true,
+    "failure": "hidden: FAILED backend/tests/test_bench_close_app_tests.py::test_close_app_result - T... | 1 failed in 0.18s",
+    "first_failure": "hidden: FAILED backend/tests/test_bench_close_app_tests.py::test_close_app_result - T... | 1 failed in 0.17s",
+    "seconds": 12.2,
+    "requests": 2,
+    "input_tokens": 1296,
+    "output_tokens": 383,
+    "attempts": [
+      {
+        "ok": false,
+        "step": "hidden",
+        "detail": "FAILED backend/tests/test_bench_close_app_tests.py::test_close_app_result - T... | 1 failed in 0.17s",
+        "checks": {
+          "patch": "--- a/backend/tests/test_bench_close_app_tests.py\n+++ b/backend/tests/test_bench_close_app_tests.py\n@@ -1,2 +1,11 @@\n \"\"\"Linie-S-Benchmark (Stufe 6): Tests für user_messages.close_app_result().\"\"\"\n from backend.services.user_messages import CLOSE_APP_UNAVAILABLE, close_app_result\n+\n+\n+def test_close_app_result():\n+    assert close_app_result(\"closed\", \"Word\") == \"Word geschlossen.\"\n+    assert close_app_result(\"closed\", None) == \"Die App ist geschlossen.\"\n+    assert close_app_result(\"not_running\", \"Word\") == \"Word läuft gerade nicht.\"\n+    assert close_app_result(\"not_running\", None) == \"Die App läuft gerade nicht.\"\n+    assert close_app_result(\"protected\") == \"Trinity schließt die App nicht von sich aus.\"\n+    assert close_app_result(\"unknown\") == \"Trinity kann das nicht verstehen.\"\n",
+          "hidden": {
+            "ok": false
+          }
+        }
+      },
+      {
+        "ok": false,
+        "step": "hidden",
+        "detail": "FAILED backend/tests/test_bench_close_app_tests.py::test_close_app_result - T... | 1 failed in 0.18s",
+        "checks": {
+          "patch": "--- a/backend/tests/test_bench_close_app_tests.py\n+++ b/backend/tests/test_bench_close_app_tests.py\n@@ -1,2 +1,11 @@\n \"\"\"Linie-S-Benchmark (Stufe 6): Tests für user_messages.close_app_result().\"\"\"\n from backend.services.user_messages import CLOSE_APP_UNAVAILABLE, close_app_result\n+\n+\n+def test_close_app_result():\n+    assert close_app_result(\"closed\", \"Word\") == \"Word geschlossen.\"\n+    assert close_app_result(\"closed\", None) == \"Die App ist geschlossen.\"\n+    assert close_app_result(\"not_running\", \"Word\") == \"Word läuft gerade nicht.\"\n+    assert close_app_result(\"not_running\", None) == \"Die App läuft gerade nicht.\"\n+    assert close_app_result(\"protected\") == \"Trinity die App nicht von sich aus schließt.\"\n+    assert close_app_result(\"unknown\") == CLOSE_APP_UNAVAILABLE\n",
+          "hidden": {
+            "ok": false
+          }
+        }
+      }
+    ],
+    "run": 3,
+    "finished": "2026-10-22T03:05:09+00:00"
+  }
+]

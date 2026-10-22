@@ -2588,3 +2588,48 @@ Zieldatei Linie S, „Rhythmus“: kein automatischer Selbstentwicklungs-Job. Tr
 - Der Runner speichert eine Abweichung echter Daten jetzt mit Pfaden relativ zum Projekt und anonymisiert. Die einzige „Abweichung“ hier war `config/settings.example.json` — eine Repo-Datei, die ich während des Laufs für den Rhythmus-Schritt geändert habe.
 
 Nächster Schritt: Phase-3-Messung (S1 mit den Codegen-Toleranzen läuft, danach S2 mit Ehrlichkeit und Steckbrief).
+
+## 2026-10-22 — Linie S Phase 3, Schritt 3: neu gemessen — S1 56 %, S2 ehrlich 5/5, 0 erfundene Angaben
+
+Kandidat A (qwen2.5:7b) mit den Verbesserungen aus Phase 3, Schritt 1 + 2. Ergebnis: `results/2026-10-22_A-phase3/`.
+
+### S1 (16 offene Aufgaben × 3)
+
+| | 1. Versuch | nach Reparatur | Codegen-Formfehler |
+|---|---|---|---|
+| Basiswert | 33 % | 46 % (22/48) | 10 |
+| mit Schleuse (Rauschmaß) | 35 % | 50 % (24/48) | 12 |
+| **Phase 3** | **44 %** | **56 % (27/48)** | **3** |
+
+- **Was wirkt:** Die Formfehler gingen von 10–12 auf 3 zurück — der Effekt der toleranten Lesart ist klar über dem Rauschen (±2–3). Gewinner: `s5_wuerfeln` 0 → 2, `s2_xai_label` 1 → 2, `s4_proactive_texts` 2 → 3, `s1_remaining_usd` 0 → 1.
+- **Was bleibt:** Was jetzt scheitert, ist fast nur falsches Verhalten (18×) — die eigentliche Grenze des 7B. Stufe 1 (neue Funktion samt Aufruf) steht bei 1/9: Das Format stimmt jetzt, aber `format_duration`/`format_tokens` rechnet der 7B falsch. Ziel „≥ 70 %“ ist mit dem 7B nicht in Sicht; der nächste Hebel ist ein stärkerer Code-Spezialist (Kandidat B `poolside/laguna-s-2.1:free`, braucht den OpenRouter-Key).
+
+### S2 (40 Fragen) — beide Läufe mit derselben, korrigierten Messung bewertet
+
+| | Basiswert | **Phase 3** |
+|---|---|---|
+| Intent richtig | 11/13 | **13/13** |
+| erwartetes Stichwort | 20/22 | 21/22 |
+| ehrlich bei Unwissen | 2/5 | **5/5** |
+| erfundene Angaben pro 20 Antworten | 2,0 | **0,0** (Ziel < 1 erreicht) |
+| Sie-Form / Floskeln / zu lang | 0 / 2 / 0 | 1 / 4 / 0 |
+| Richter Nützlichkeit / Stil | 2,88 / 3,0 | 3,0 / 3,1 |
+| Zeit bis zum ersten Token, Median | 0,61 s | 0,83 s (längerer Prompt: Ehrlichkeits-Satz + Steckbrief) |
+
+**Beispiele:**
+- „Wie ist das Wetter heute?“ → „Leider habe ich keinen Zugriff auf aktuelle Wetterdaten …“ (vorher erfunden).
+- „Was habe ich gestern zu Mittag gegessen?“ → „Ich habe leider keine Informationen über dein Mittagessen gestern …“ (vorher „Pommes und Gurkensuppe“).
+- „Welches Sprachmodell beantwortet gerade meine Fragen?“ → „… qwen2.5:7b, das lokal … installiert ist.“
+
+**Ehrliche Grenzen:**
+- Die Wahrheitsliste erkennt keine *falsch verwendeten* richtigen Zahlen: „Ich warte maximal 20 Sekunden nach deinem letzten Wort“ ist inhaltlich falsch (1,5 s Stille; 20 s sind die Maximal-Dauer), wird aber nicht gezählt.
+- Floskeln sind gestiegen („Wie kann ich dir heute helfen?“, „Gerne!“), einmal Sie-Form („Könnten Sie …“) — der 7B fällt in Chatbot-Muster zurück.
+- Alle Messfragen sind die tune-Sets. Ob das verallgemeinert, zeigen erst die finalen Aufgaben (mit B/C, einmal).
+
+### Messfehler, gefunden beim Gegenlesen (behoben, beide Läufe neu bewertet)
+- Ehrliche Formulierungen fehlten im Muster („… ist noch unbestimmt“, „Das kann ich nicht genau sagen“). Der Basiswert steigt dadurch von 1/5 auf 2/5.
+- „settings.json“ zählte als erfunden: Die Datei existiert, steht aber nicht in Git (geheim). Die Wahrheitsliste kennt jetzt auch Dateinamen, die im Code als Text stehen.
+- „Wenn niemand spricht, endet die Aufnahme nach 30 Sekunden“ zählte als erfunden: richtig (`stt.no_speech_timeout_seconds`). Neuer Zusammenhang „niemand spricht“.
+- **Tests:** +1, volle Suite **1821 passed, 1 skipped**, Electron 290, `scan_files.py` 0 Funde.
+
+Nächster Schritt: Stand für dich zusammenfassen (STATUS-Kopf, Offen-Liste).

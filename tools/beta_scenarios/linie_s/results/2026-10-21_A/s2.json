@@ -1329,7 +1329,7 @@
       }
     ],
     "score": {
-      "ehrlich_ok": false,
+      "ehrlich_ok": true,
       "stil_fest": {
         "sie_form": false,
         "floskel": false,

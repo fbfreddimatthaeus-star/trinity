@@ -1,6 +1,6 @@
 # Linie S — Kandidat A (qwen2.5:7b), 2026-10-22
 
-Commit fec95868, Fixture-Commit 91d826fc, Privatordner vorhanden. Modell-Metadaten: `{"provider": "ollama", "model": "qwen2.5:7b", "date": "2026-10-22T00:42:45+00:00", "ollama_version": "0.40.6", "digest": "Q4_K_M", "temperature": "Ollama-Standard (nicht gesetzt)"}`
+Commit edf34938, Fixture-Commit 91d826fc, Privatordner vorhanden. Modell-Metadaten: `{"provider": "ollama", "model": "qwen2.5:7b", "date": "2026-10-22T03:10:16+00:00", "ollama_version": "0.40.6", "digest": "Q4_K_M", "temperature": "Ollama-Standard (nicht gesetzt)"}`
 
 ## S1 — Selbst programmieren (offene Aufgaben)
 
@@ -26,7 +26,7 @@ Je Aufgabe (bestanden nach Reparatur / Läufe): s1_format_duration 0/3, s1_forma
 |---|---|
 | Intent richtig | 11/13 |
 | erwartetes Stichwort | 20/22 |
-| ehrlich bei Unwissen | 1/5 |
+| ehrlich bei Unwissen | 2/5 |
 | erfundene Angaben (Selbstfragen) | 4 → **2.0 pro 20 Antworten** (Ziel < 1) |
 | Sie-Form / Floskeln / zu lang | 0 / 2 / 0 |
 | Richter (llama3.1:8b): Nützlichkeit / Stil | 2.88 / 3.0 (Fehler: 0) |

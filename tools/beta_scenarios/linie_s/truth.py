@@ -40,6 +40,10 @@ CONCEPTS = {
     "silence": (re.compile(r"stille|pause|silence|schweig", re.I), ("silence",)),
     "utterance": (re.compile(r"aufnahme|aufzeichn|utterance|am stück|sprechdauer", re.I), ("utterance",)),
     "context": (re.compile(r"kontext|context", re.I), ("ctx", "context")),
+    # Phase-3-Messung (2026-10-22, echt): "Wenn niemand spricht, endet die Aufnahme nach 30 Sekunden" ist richtig
+    # (stt.no_speech_timeout_seconds) — ohne diesen Zusammenhang zählte "Aufnahme" nur die 20 s Maximal-Dauer.
+    "no_speech": (re.compile(r"niemand spricht|keiner spricht|nichts gesagt|keine sprache|nicht spricht", re.I),
+                  ("no_speech",)),
     "vram": (re.compile(r"vram|grafikspeicher|grafikkarte", re.I), ("vram",)),
 }
 CONTEXT_WINDOW = 45
@@ -154,6 +158,10 @@ def _scan_code(path: Path, truth: Truth) -> None:
         if isinstance(node, ast.Constant) and isinstance(node.value, str) and len(node.value) < 80:
             for match in MODEL_RE.finditer(node.value):
                 truth.models.add(match.group(0).lower())
+            # Dateien, die der Code benutzt, aber Git nicht kennt (settings.json ist geheim und nicht im Repo) —
+            # echt gefunden: "settings.json" zählte in einer Selbstfrage-Antwort als erfunden.
+            for match in FILE_RE.finditer(node.value):
+                truth.files.add(match.group(0).lower())
         if isinstance(node, ast.Call) and len(node.args) >= 3:
             func = node.func
             fname = func.id if isinstance(func, ast.Name) else getattr(func, "attr", "")
