@@ -47,6 +47,7 @@ from backend.services import (
     config,
     diagnostics_service,
     fugu_router,
+    proactive_agent,
     self_optimize,
     self_test_service,
     telegram_service,
@@ -68,6 +69,7 @@ _REDIRECTED_FILES = (
     (builder_service, "GRAPH_STATE_PATH", "builder_graph.json"),
     (trinity_connect, "DEVICES_PATH", "connected_devices.json"),  # 2026-09-23: Master-Token + Geräte
     (fugu_router, "STATE_PATH", "fugu_router.json"),              # 2026-09-25: Router-Statistik
+    (proactive_agent, "RHYTHM_PATH", "self_dev_rhythm.json"),     # 2026-10-22: wöchentliche Rückfrage (Linie S)
     (colibri_service, "LOG_PATH", "colibri.log"),                 # 2026-09-25: Ausgabe von coli serve
     (diagnostics_service, "OUTPUT_DIR", "diagnose"),              # 2026-09-26 (B4): Diagnose-Pakete
     (diagnostics_service, "LOG_DIR", "logs"),                     # ... und die Logs, die hineinkommen

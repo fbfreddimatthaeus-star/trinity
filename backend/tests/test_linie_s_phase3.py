@@ -59,3 +59,38 @@ def test_a_short_question_with_a_command_word_is_checked_by_jev_and_becomes_chat
     engine.choose.reset_mock()
     assert orch.verify_intent("öffne rechner", "windows").intent == "windows"      # kurzer Befehl: wie bisher
     engine.choose.assert_not_called()
+
+
+# ----------------------------------------------------------------------
+# Rhythmus (Zieldatei Linie S): höchstens einmal pro Woche fragen, nur auf Zusage starten
+# ----------------------------------------------------------------------
+def _agent(self_dev=True, **extra):
+    from backend.services.proactive_agent import ProactiveAgent
+
+    budget = MagicMock(pending_voice_notice=False)
+    return ProactiveAgent({"proactive": {"enabled": True}, "self_dev": {"enabled": self_dev, **extra}}, budget)
+
+
+def test_weekly_question_at_most_once_a_week(monkeypatch):
+    from datetime import timedelta, timezone
+
+    from backend.services import proactive_agent as pa
+
+    monkeypatch.setattr(pa.self_optimize, "list_suggestions_by_status", lambda *s: [])
+    agent = _agent()
+    start = datetime(2026, 10, 22, 9, 0, tzinfo=timezone.utc)
+    assert agent._maybe_weekly_question(start) == pa.WEEKLY_QUESTION
+    assert agent._maybe_weekly_question(start + timedelta(days=6, hours=23)) is None
+    assert agent._maybe_weekly_question(start + timedelta(days=7)) == pa.WEEKLY_QUESTION
+    import json
+    assert len(json.loads(pa.RHYTHM_PATH.read_text(encoding="utf-8"))["history"]) == 2
+
+
+def test_no_weekly_question_without_self_dev_or_while_a_suggestion_is_running(monkeypatch):
+    from backend.services import proactive_agent as pa
+
+    monkeypatch.setattr(pa.self_optimize, "list_suggestions_by_status", lambda *s: [])
+    assert _agent(self_dev=False)._maybe_weekly_question() is None
+    assert _agent(weekly_question=False)._maybe_weekly_question() is None
+    monkeypatch.setattr(pa.self_optimize, "list_suggestions_by_status", lambda *s: [{"id": "sd-1"}])
+    assert _agent()._maybe_weekly_question() is None

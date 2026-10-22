@@ -2560,3 +2560,15 @@ Jede Änderung zielt auf einen gemessenen Fehler aus dem Basislauf; gemessen wir
 - **Vorsicht beim Bewerten:** Die S1/S2-Messfragen sind die tune-Sets. Ob die Verbesserungen verallgemeinern, zeigen erst die finalen Aufgaben, die mit B/C einmal ausgewertet werden.
 
 Nächster Schritt: Schleusen-Messung abwarten, dann S1 und S2 mit den Verbesserungen neu messen (Kandidat A).
+
+## 2026-10-22 — Linie S Phase 3, Schritt 2: wöchentliche Rückfrage zur Selbstentwicklung (Rhythmus)
+
+Zieldatei Linie S, „Rhythmus“: kein automatischer Selbstentwicklungs-Job. Trinity darf höchstens einmal pro Woche fragen, gestartet wird nur auf deine Zusage, die Genehmigung bleibt Pflicht.
+
+- **`ProactiveAgent`** fragt (über den bestehenden Proaktiv-Weg: ein Satz, nie während eines Turns): „Soll ich mir einen Verbesserungsvorschlag für mich selbst überlegen? Sag „starte Selbstentwicklung“, wenn ja.“
+- **Wann:** höchstens alle `self_dev.weekly_question_days` Tage (Standard 7) — nie bei abgeschalteter Selbstentwicklung oder `self_dev.weekly_question: false`, nie solange schon ein Vorschlag unterwegs ist (proposed … deploying).
+- **Starten:** nur durch deine Antwort — der bestehende `self_dev`-Intent; danach Telegram-Genehmigung und 24 h später die Wirkungs-Rückfrage (Schritt 6).
+- **Zustand:** Zeitpunkt der letzten Frage + Verlauf in `memory/self_dev_rhythm.json`, für die Fertig-Kriterien („zwei Wochen mit wöchentlicher Rückfrage“). Die Tests biegen die Datei in den Wegwerf-Ordner um (`conftest._REDIRECTED_FILES`).
+- **Bei dir:** Da `self_dev.enabled` an ist, fragt Trinity beim nächsten ruhigen Moment zum ersten Mal.
+- **Tests:** +2 (einmal pro Woche mit Verlauf; nicht ohne Selbstentwicklung, nicht abgeschaltet, nicht bei laufendem Vorschlag).
+- Volle Suite **1820 passed, 1 skipped**, Electron 290, `scan_files.py` 0 Funde.
