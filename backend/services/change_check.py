@@ -149,6 +149,19 @@ def check(worktree_path: str, target_file: str) -> dict[str, Any]:
     return result
 
 
+def check_files(worktree_path: str, target_files: list[str]) -> dict[str, Any]:
+    """Zieldatei 4.9 (mehrere Zieldateien): check() je Datei, zusammengefasst. Aufrufe zählen im ganzen Backend —
+    eine neue Funktion in der einen Datei, die die andere aufruft, gilt also als verwendet."""
+    merged: dict[str, Any] = {"ok": True, "new": [], "changed": [], "unused": [], "callers": {}, "problems": []}
+    for target_file in target_files:
+        single = check(worktree_path, target_file)
+        merged["ok"] = merged["ok"] and single["ok"]
+        for key in ("new", "changed", "unused", "problems"):
+            merged[key] += single[key]
+        merged["callers"].update(single["callers"])
+    return merged
+
+
 def describe(effect: dict[str, Any]) -> str:
     """Eine Zeile für die Telegram-Nachricht — Ergebnis, kein Code."""
     def label(name: str) -> str:

@@ -3051,3 +3051,33 @@ Zum Vergleich: lokal qwen2.5:7b, erste Ausgabe im Median 0,9 s (S2). Der Test-Kn
   - **Wirkung:** Jede Recherche- oder complex-Frage, die nicht über den schnellen Groq-Weg läuft, geht deshalb zuerst bereinigt an Anthropic. Dort scheitert sie und kostet ~1 s.
   - **Entscheidung bei dir:** Key entfernen (Models-Panel, „Key entfernen“) oder lassen. CLAUDE.md nennt Anthropic „bewusst Platzhalter“.
 - Volle Suite **1859 passed, 1 skipped**. Die Sandkästen mit Schlüssel-Kopien sind gelöscht.
+
+## 2026-10-22 (abends) — Claude-Key entfernt; Selbstentwicklung über mehrere Dateien, Test-Kontext, Codegen Runde 3
+
+**Claude-Key entfernt (dein Wort):**
+- `anthropic.api_key` in `config/settings.json` ist leer, Claude gilt als nicht eingerichtet. Ab dem Backend-Neustart geht keine Recherche mehr zuerst an Anthropic.
+- Meine Sicherungskopien der `settings.json` im Scratchpad enthielten alle Schlüssel und sind gelöscht.
+
+**Zieldatei 4.9 — ein Vorschlag darf bis zu drei Dateien ändern** (Linie S Stufe 4: auf den finalen Aufgaben 0–2 von 6 bei allen Modellen):
+- **Prüfung der Zieldateien** (`self_optimize.validate_target_files`): 1–3 Dateien, jede mit denselben harten Regeln (nur `backend/`, nie Tests, nie geschützte Dateien, nie der Benchmark), keine doppelt. Der Vorschlags-Prompt erlaubt mehrere Pfade nur, wenn die Änderung sie zwingend braucht.
+- **Codegen** (`CodeGenService._generate_multi`):
+  - **Ein Aufruf** sieht alle Zieldateien. Die Bausteine je Datei stehen hinter `DATEI: <pfad>`. Ohne Kennzeichnung kommen sie dorthin, wo ihre Klasse, Funktion oder Tabelle steht.
+  - **Importe zwischen den Zieldateien** gelten gegen den NEUEN Stand aller Dateien: Die Funktion, die die andere Datei im selben Aufruf anlegt, existiert dann schon.
+  - **Ergebnis** ist ein Patch über alle geänderten Dateien. Eine einzelne Datei läuft unverändert wie bisher.
+- **Selbstentwicklung:**
+  - Die Wirkungsprüfung läuft über alle Dateien (`change_check.check_files`). Aufrufe zählen im ganzen Backend, also auch aus der anderen Zieldatei.
+  - Telegram nennt alle betroffenen Dateien.
+  - Der Kanarienvogel-Modus (automatische Genehmigung für eine Wegwerf-Testdatei) gilt nur für genau diese eine Datei. Das Deployen konnte mehrere Dateien schon.
+- **Benchmark:** Zwei-Datei-Aufgaben rufen den Codegen jetzt einmal mit beiden Dateien auf, wie die Selbstentwicklung.
+
+**Stufe 6 — Tests schreiben** (auf den finalen Aufgaben 0 von 12 bei allen Modellen):
+- **Ursache gefunden:** Der Codegen sah nur die fast leere Testdatei, nie den Code, den die Tests prüfen sollen. Die Modelle rieten die erwarteten Texte.
+- **Behoben:** Bei Testdateien kommt der Quelltext jedes Namens mit, den die Datei aus `backend.*` importiert (höchstens 8.000 Zeichen).
+
+**Codegen-Toleranzen Runde 3** (aus B2, echt):
+- Erklärsätze zwischen den Bausteinen („Ein Trupp funktioniert:“) werden abgeschnitten, wenn der Baustein sonst nicht parst.
+- Eine Funktion unter `IMPORT: def …` wird als Funktion gelesen.
+
+**Tests:** +10 (zwei Dateien mit und ohne Kennzeichnung, Import gegen den neuen Stand, Grenze 3, Wirkungsprüfung über Dateien, Telegram-Text, Test-Kontext, Erklärsätze, IMPORT-Funktion, Zieldatei-Prüfung). Volle Suite **1870 passed, 1 skipped**.
+
+**Nächster Schritt:** Kandidat B (Laguna) auf den offenen Aufgaben neu messen. Das ist der Weg, den die Selbstentwicklung jetzt nimmt.

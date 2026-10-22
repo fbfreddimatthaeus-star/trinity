@@ -58,9 +58,9 @@ def run_check(script: Path, fixture: Path, timeout: float = CHECK_TIMEOUT_SECOND
             "extra": extra}
 
 
-def _suggestion(task: dict, target: str) -> dict:
+def _suggestion(task: dict, targets: list[str]) -> dict:
     suggestion = {"description": task["description"], "rationale": f"Linie-S-Benchmark, Aufgabe {task['id']}",
-                  "target_files": [target]}
+                  "target_files": list(targets)}
     if task["stage"] == 5:
         suggestion["category"] = "new_intent"
     return suggestion
@@ -73,8 +73,10 @@ def attempt(task: dict, fixture: Path, codegen, prior_error: str | None, *, fold
     from backend.services.self_test_service import SelfTestService
 
     checks: dict[str, Any] = {"patch": ""}
-    for target in task["targets"]:
-        result = codegen.generate_patch(_suggestion(task, target), prior_error=prior_error, base_dir=fixture)
+    # Zieldatei 4.9 (2026-10-22): mehrere Zieldateien in EINEM Codegen-Aufruf, wie in der Selbstentwicklung
+    for group in ([list(task["targets"])] if len(task["targets"]) > 1 else [[t] for t in task["targets"]]):
+        target = ", ".join(group)
+        result = codegen.generate_patch(_suggestion(task, group), prior_error=prior_error, base_dir=fixture)
         if not result.get("ok"):
             error = str(result.get("error") or "unbekannter Fehler")
             # Rohantwort des Modells — ohne sie lässt sich ein Fehlschlag später nicht erklären

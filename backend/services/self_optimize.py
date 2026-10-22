@@ -75,6 +75,7 @@ SELF_DEV_PROTECTED_PATHS = {
 # nie Trinity selbst. Eigene Prüfung VOR allen anderen, damit der Grund eindeutig ist — auch wenn der
 # Scope der Selbstentwicklung später über backend/ hinaus wächst.
 BENCHMARK_PROTECTED_PREFIXES = ("tools/beta_scenarios/linie_s/",)
+MAX_TARGET_FILES = 3              # Zieldatei 4.9: Änderungen über mehrere Dateien (Linie S Stufe 4)
 BENCHMARK_PRIVATE_DIRNAME = "trinity-benchmark-private"
 
 _JSON_FENCE_RE = re.compile(r"```(?:json)?\s*(.*?)```", re.DOTALL)
@@ -86,9 +87,19 @@ def validate_target_files(target_files: list[str]) -> tuple[bool, str]:
     unabhängig davon wer/was ihn erzeugt hat. Kein Vorschlag, der hier
     durchfällt, erreicht jemals CodeGenService oder eine Telegram-
     Genehmigungs-Anfrage."""
-    if not isinstance(target_files, list) or len(target_files) != 1:
-        return False, "genau 1 Zieldatei erwartet (v1-Scope)"
-    rel_path = target_files[0]
+    # Zieldatei 4.9 (2026-10-22): bis zu drei Dateien je Vorschlag — jede einzeln mit denselben harten Regeln
+    if not isinstance(target_files, list) or not 1 <= len(target_files) <= MAX_TARGET_FILES:
+        return False, f"1 bis {MAX_TARGET_FILES} Zieldateien erwartet"
+    if len({str(t).replace("\\", "/") for t in target_files}) != len(target_files):
+        return False, "eine Zieldatei ist doppelt genannt"
+    for rel_path in target_files:
+        ok, reason = _validate_target_file(rel_path)
+        if not ok:
+            return False, reason if len(target_files) == 1 else f"{rel_path}: {reason}"
+    return True, "ok"
+
+
+def _validate_target_file(rel_path) -> tuple[bool, str]:
     if not isinstance(rel_path, str) or not rel_path:
         return False, "target_files[0] ist kein gültiger Pfad"
     benchmark_path = rel_path.replace("\\", "/").lower()
@@ -194,15 +205,16 @@ def generate_structured_suggestion(model_router) -> dict[str, Any] | None:
         "Umstrukturierung vor, wenn eine additive Lösung das Problem eindeutig "
         "nicht lösen kann.\n"
         "Die Änderung muss im laufenden Betrieb etwas BEWIRKEN: eine neue Funktion "
-        "oder Methode zählt nur, wenn bestehender Code in DERSELBEN Datei sie auch "
+        "oder Methode zählt nur, wenn bestehender Code in einer der genannten Dateien sie auch "
         "aufruft (nenne in der Beschreibung, wo). Eine Funktion, die nichts aufruft, "
         "wird abgelehnt (P1.0, echt passiert am 27.09.).\n\n"
         "Antworte AUSSCHLIESSLICH mit einem einzeiligen JSON-Objekt (keine Code-"
         "Fences, keine Erklärung) mit den Feldern: "
         '"description" (1 Satz, was geändert werden soll), '
         '"rationale" (1 Satz, warum), '
-        '"target_files" (Liste mit GENAU einem Pfad EXAKT wie oben aufgeführt, z.B. '
-        '["backend/services/model_router.py"]), '
+        '"target_files" (Liste mit einem Pfad EXAKT wie oben aufgeführt, z.B. '
+        '["backend/services/model_router.py"]; nur wenn die Änderung zwingend mehrere Dateien braucht — etwa ein '
+        'neuer Text in user_messages.py, den eine andere Datei benutzt — höchstens drei Pfade), '
         '"category" (eines von: reliability, performance, code_quality, bugfix). '
         'Wenn nichts Konkretes vorzuschlagen ist, antworte exakt mit {"none": true}.'
     )

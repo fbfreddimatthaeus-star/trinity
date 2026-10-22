@@ -64,6 +64,18 @@ PROJECT_ROOT = Path(__file__).resolve().parents[2]
 # Bis hierhin geht die ganze Datei ins Modell (~4.000 Tokens), darüber eine Übersicht.
 FULL_FILE_MAX_CHARS = 14000
 OUTLINE_MAX_CHARS = 16000
+# Stufe 6: so viel Quelltext des geprüften Codes geht beim Test-Schreiben höchstens mit (~2.000 Tokens)
+TESTED_CODE_MAX_CHARS = 8000
+# Zieldatei 4.9 (Linie S Stufe 4): ein Vorschlag darf bis zu drei Dateien ändern
+MAX_TARGET_FILES = 3
+_FILE_MARKER_RE = re.compile(r"^[ \t]*(?:#+[ \t]*)?(?:\*\*)?(?:DATEI|Datei|FILE|File)[ \t]*:[ \t]*`?([\w./\\-]+\.py)`?"
+                             r"(?:\*\*)?[ \t]*$", re.MULTILINE)
+MULTI_FILE_INSTRUCTION = (
+    "\nDiese Änderung betrifft MEHRERE Dateien. Schreibe vor die Bausteine jeder Datei eine eigene Zeile "
+    "DATEI: <pfad> (genau wie oben angegeben). Eine neue Funktion gehört in die Datei, in der sie definiert werden "
+    "soll; in der Datei, die sie benutzt, ergänzt du den Import "
+    "(IMPORT: from backend.services.modul import name) und den Aufruf.\n"
+)
 
 _CODE_FENCE_RE = re.compile(r"```(?:python)?\s*\n(.*?)```", re.DOTALL)
 _FENCE_LINE_RE = re.compile(r"^\s*```\w*\s*$")
@@ -139,8 +151,10 @@ class CodeGenService:
         Genehmigungs-Request für nichts.
         """
         target_files = suggestion.get("target_files") or []
+        if len(target_files) > 1:
+            return self._generate_multi(suggestion, list(target_files), prior_error, base_dir)
         if len(target_files) != 1:
-            return {"ok": False, "patch_text": None, "error": "genau 1 Zieldatei erwartet (v1-Scope)"}
+            return {"ok": False, "patch_text": None, "error": f"1 bis {MAX_TARGET_FILES} Zieldateien erwartet"}
         target_file = target_files[0]
         base = base_dir if base_dir is not None else PROJECT_ROOT
 
@@ -149,9 +163,12 @@ class CodeGenService:
         except OSError as exc:
             return {"ok": False, "patch_text": None, "error": f"Zieldatei nicht lesbar: {exc}"}
 
+        tested = self._tested_code_context(current_content, base, suggestion) if Path(target_file).name.startswith("test_") \
+            else ""
         user_prompt = (
             f"Datei: {target_file}\n\n"
             f"{self._file_context(current_content, suggestion)}\n\n"
+            f"{tested}"
             f"Gewünschte Änderung: {suggestion.get('description', '')}\n"
             f"Begründung: {suggestion.get('rationale', '')}\n"
         )
@@ -209,9 +226,15 @@ class CodeGenService:
         blocks = []
         for index, match in enumerate(matches):
             kind, name = match.group(1), match.group(2).strip()
+            head = ""
             if kind == "IMPORT":
-                blocks.append((kind, name, name))
-                continue
+                function = re.match(r"(?:async\s+)?def\s+(\w+)", name)
+                if function is None:
+                    blocks.append((kind, name, name))
+                    continue
+                # Linie S Runde 3 (B2, echt): "IMPORT: def idle_check_in() -> str:" — eine Funktion unter falschem
+                # Kopf; die def-Zeile steht IN der Kopfzeile, der Rumpf darunter
+                kind, head, name = "FUNKTION", name, function.group(1)
             name = re.sub(r"\(.*$", "", name).rstrip(":").strip()   # "foo()" -> "foo"
             if kind == "FUNKTION" and "." in name:
                 kind = "METHODE"                                     # "FUNKTION: Klasse.name"
@@ -225,10 +248,215 @@ class CodeGenService:
                 lines.pop(0)
             while lines and not lines[-1].strip():
                 lines.pop()
+            if head:
+                lines.insert(0, head)
             if not lines:
                 return []
-            blocks.append((kind, name, "\n".join(line.rstrip() for line in lines)))
+            code = "\n".join(line.rstrip() for line in lines)
+            if kind in ("FUNKTION", "METHODE"):
+                code = CodeGenService._strip_prose(code)
+            blocks.append((kind, name, code))
         return blocks
+
+    @staticmethod
+    def _module_of(path: str | None) -> str | None:
+        if not path or not path.endswith(".py"):
+            return None
+        return path[:-3].replace("\\", "/").replace("/", ".")
+
+    def _generate_multi(self, suggestion: dict, target_files: list[str], prior_error: str | None,
+                        base_dir: Path | None) -> dict:
+        """Zieldatei 4.9 / Linie S Stufe 4 (zwei Dateien: offene Aufgaben 0–3 von 6, finale 0–2 von 6 bei allen
+        Modellen): EIN Aufruf sieht alle Zieldateien, die Bausteine je Datei stehen hinter "DATEI: <pfad>".
+        Bausteine ohne Kennzeichnung kommen dorthin, wo ihre Klasse/Funktion/Tabelle steht. Importe zwischen den
+        Zieldateien gelten gegen den NEUEN Stand aller Dateien. Ergebnis: ein Patch über alle geänderten Dateien."""
+        if len(target_files) > MAX_TARGET_FILES or len(set(target_files)) != len(target_files):
+            return {"ok": False, "patch_text": None, "error": f"1 bis {MAX_TARGET_FILES} verschiedene Zieldateien erwartet"}
+        base = base_dir if base_dir is not None else PROJECT_ROOT
+        contents: dict[str, str] = {}
+        for target in target_files:
+            try:
+                contents[target] = (base / target).read_text(encoding="utf-8")
+            except OSError as exc:
+                return {"ok": False, "patch_text": None, "error": f"Zieldatei nicht lesbar ({target}): {exc}"}
+        sections = []
+        for target, content in contents.items():
+            tested = self._tested_code_context(content, base, suggestion) if Path(target).name.startswith("test_") else ""
+            sections.append(f"Datei: {target}\n\n{self._file_context(content, suggestion)}\n\n{tested}")
+        user_prompt = (
+            "".join(sections)
+            + f"Gewünschte Änderung: {suggestion.get('description', '')}\n"
+            + f"Begründung: {suggestion.get('rationale', '')}\n"
+            + MULTI_FILE_INSTRUCTION
+        )
+        if prior_error:
+            user_prompt += (f"\nDein letzter Versuch war nicht verwendbar:\n{prior_error}\n\n"
+                            "Bitte korrigiere das und liefere vollständige, korrekte Bausteine.")
+        try:
+            result = self.router.ask(
+                SYSTEM_PROMPT, [{"role": "user", "content": user_prompt}], task_type="code", extended_timeout=True
+            )
+        except Exception as exc:  # noqa: BLE001 — Regel 4/5: nie crashen
+            logger.error("CodeGenService: ModelRouter-Aufruf fehlgeschlagen: %s", exc)
+            return {"ok": False, "patch_text": None, "error": str(exc)}
+        raw = (result.get("text") or "").strip()
+        if not raw or result.get("source") == "fallback":
+            return {"ok": False, "patch_text": None, "error": "keine Antwort vom Modell (Zeitlimit?)", "retryable": False}
+        assigned = self._assign_blocks(raw, contents)
+        if not any(assigned.values()):
+            return {"ok": False, "patch_text": None, "retryable": True,
+                    "error": "Antwort hat nicht das erwartete Baustein-Format (DATEI:, dann FUNKTION:/METHODE:/EINTRAG:/IMPORT:)"}
+        hints = set(_IDENTIFIER_RE.findall(f"{suggestion.get('description', '')} {suggestion.get('rationale', '')}"))
+        new_contents: dict[str, str] = {}
+        current = ""
+        try:
+            for current, blocks in assigned.items():          # 1. einsetzen (Importe noch nicht prüfen)
+                if blocks:
+                    new_contents[current] = self._apply_blocks(contents[current], blocks, hints, base, current,
+                                                               check_imports=False)
+            siblings = {path: new_contents.get(path, contents[path]) for path in target_files}
+            for current, blocks in assigned.items():          # 2. Importe gegen den neuen Stand aller Dateien
+                if blocks:
+                    self._apply_blocks(contents[current], blocks, hints, base, current, siblings=siblings)
+        except SyntaxError as exc:
+            return {"ok": False, "patch_text": None, "error": f"{current}: Ergebnis ist kein gültiges Python: {exc}",
+                    "retryable": True}
+        except ValueError as exc:
+            return {"ok": False, "patch_text": None, "error": f"{current}: {exc}", "retryable": True}
+        changed = [path for path in target_files if path in new_contents and new_contents[path] != contents[path]]
+        if not changed:
+            return {"ok": False, "patch_text": None, "error": "Ergebnis ist identisch zu den bestehenden Dateien",
+                    "retryable": True}
+        patch_text = "".join(self._make_diff(path, contents[path], new_contents[path]) for path in changed)
+        return {"ok": True, "patch_text": patch_text, "error": None, "retryable": False, "files": changed}
+
+    @classmethod
+    def _assign_blocks(cls, raw: str, contents: dict[str, str]) -> dict[str, list[tuple[str, str, str]]]:
+        """Bausteine je Zieldatei: hinter "DATEI: <pfad>" gehören sie dorthin; ohne Kennzeichnung in die Datei,
+        die ihre Klasse/Funktion/Tabelle enthält, sonst in die erste."""
+        targets = list(contents)
+        assigned: dict[str, list[tuple[str, str, str]]] = {t: [] for t in targets}
+
+        def target_for(path: str) -> str | None:
+            norm = path.replace("\\", "/").lstrip("./")
+            for target in targets:
+                if target == norm or target.endswith("/" + norm) or Path(target).name == Path(norm).name:
+                    return target
+            return None
+
+        markers = list(_FILE_MARKER_RE.finditer(raw))
+        segments: list[tuple[str | None, str]] = []
+        if not markers or raw[:markers[0].start()].strip():
+            segments.append((None, raw[:markers[0].start()] if markers else raw))
+        for index, marker in enumerate(markers):
+            end = markers[index + 1].start() if index + 1 < len(markers) else len(raw)
+            segments.append((target_for(marker.group(1)), raw[marker.end():end]))
+        for target, text in segments:
+            for block in cls._parse_blocks(text):
+                assigned[target or cls._home_of(block, contents)].append(block)
+        return assigned
+
+    @classmethod
+    def _home_of(cls, block: tuple[str, str, str], contents: dict[str, str]) -> str:
+        kind, name, _code = block
+        wanted = name.partition(".")[0] if kind == "METHODE" else name
+        for target, content in contents.items():
+            try:
+                tree = ast.parse(content)
+            except SyntaxError:
+                continue
+            if kind == "METHODE":
+                found = any(isinstance(n, ast.ClassDef) and n.name == wanted for n in ast.walk(tree))
+            elif kind == "FUNKTION":
+                found = any(isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef)) and n.name == wanted
+                            for n in ast.walk(tree))
+            elif kind == "EINTRAG":
+                found = wanted in cls._module_names(content)
+            else:
+                found = False
+            if found:
+                return target
+        return next(iter(contents))
+
+    @classmethod
+    def _tested_code_context(cls, content: str, base: Path, suggestion: dict | None = None) -> str:
+        """Linie S Stufe 6 (Tests schreiben — auf den finalen Aufgaben 0 von 12 Läufen bei allen drei Modellen): das
+        Modell sah nur die fast leere Testdatei, nie den Code, den die Tests prüfen sollen, und riet die erwarteten
+        Texte und Werte. Jetzt kommt die Quelle jedes Namens mit, den die Testdatei aus backend.* importiert (bei
+        `from backend.services import modul`: die im Vorschlag genannten Funktionen daraus)."""
+        try:
+            tree = ast.parse(content)
+        except SyntaxError:
+            return ""
+        hints = set(_IDENTIFIER_RE.findall(f"{(suggestion or {}).get('description', '')}"))
+        parts: list[str] = []
+        used = 0
+
+        def definitions(module_file: Path, wanted) -> list[tuple[str, str]]:
+            try:
+                source = module_file.read_text(encoding="utf-8")
+                module = ast.parse(source)
+            except (OSError, SyntaxError):
+                return []
+            lines = source.split("\n")
+            found = []
+            for item in module.body:
+                if isinstance(item, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+                    names = {item.name}
+                elif isinstance(item, (ast.Assign, ast.AnnAssign)):
+                    targets = item.targets if isinstance(item, ast.Assign) else [item.target]
+                    names = {t.id for t in targets if isinstance(t, ast.Name)}
+                else:
+                    continue
+                for name in names & set(wanted):
+                    found.append((name, "\n".join(lines[cls._start_line(item) - 1: item.end_lineno])))
+            return found
+
+        for node in tree.body:
+            if not (isinstance(node, ast.ImportFrom) and node.level == 0 and (node.module or "").startswith("backend")):
+                continue
+            module_path = cls._module_path(node.module, base)
+            for alias in node.names:
+                submodule = module_path / f"{alias.name}.py"
+                if submodule.is_file():                      # from backend.services import token_log
+                    found = [(f"{alias.name}.{n}", text) for n, text in definitions(submodule, hints)]
+                else:                                        # from backend.services.token_log import as_count
+                    found = definitions(module_path.with_suffix(".py"), [alias.name])
+                for name, text in found:
+                    block = f"# aus {node.module}: {name}\n{text}"
+                    if used + len(block) > TESTED_CODE_MAX_CHARS:
+                        break
+                    parts.append(block)
+                    used += len(block)
+        if not parts:
+            return ""
+        return ("Code, den die Tests prüfen (nur lesen, NICHT ändern — die erwarteten Werte und Texte stehen hier):\n"
+                + "\n\n".join(parts) + "\n\n")
+
+    @classmethod
+    def _strip_prose(cls, code: str) -> str:
+        """Linie S Runde 3 (B2, echt): Erklärsätze zwischen den Bausteinen („Ein Trupp funktioniert:“, „Als Nächstes
+        aktualisiere ich …“) landeten im Code -> „invalid syntax“. Nur wenn der Baustein so nicht parst: vorn ab der
+        ersten def-/@-Zeile, hinten Zeile für Zeile kürzen, bis eine Funktion übrig bleibt, die parst."""
+        def parses(text: str) -> bool:
+            try:
+                tree = ast.parse(cls._normalized(text))
+            except SyntaxError:
+                return False
+            return any(isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef)) for n in tree.body)
+
+        if parses(code):
+            return code
+        lines = code.split("\n")
+        start = next((i for i, line in enumerate(lines) if re.match(r"\s*(?:@|def\s|async\s+def\s)", line)), None)
+        if start is None:
+            return code
+        for end in range(len(lines), start, -1):
+            candidate = "\n".join(lines[start:end]).rstrip()
+            if parses(candidate):
+                logger.info("Baustein: Erklärtext außerhalb der Funktion entfernt (%d Zeilen)", len(lines) - (end - start))
+                return candidate
+        return code
 
     @classmethod
     def _parse_function_response(cls, raw: str) -> tuple[str, str] | None:
@@ -245,7 +473,7 @@ class CodeGenService:
     @classmethod
     def _apply_blocks(
         cls, source: str, blocks: list[tuple[str, str, str]], hints: set[str] | None = None, base: Path | None = None,
-        target: str | None = None,
+        target: str | None = None, siblings: dict[str, str] | None = None, check_imports: bool = True,
     ) -> str:
         """Setzt alle Bausteine nacheinander ein (jeweils auf dem neuen Stand, die
         Zeilen verschieben sich). SyntaxError bei ungültigem Python, ValueError,
@@ -295,7 +523,8 @@ class CodeGenService:
             else:
                 source = cls._add_import(source, name)
         compile(source, "<selfdev-patch-check>", "exec")  # wirft SyntaxError bei ungültigem Ergebnis
-        cls._check_imports(blocks, base, target, source)
+        if check_imports:
+            cls._check_imports(blocks, base, target, source, siblings)
         cls._check_no_placeholders(original, source)
         return source
 
@@ -482,7 +711,7 @@ class CodeGenService:
 
     @classmethod
     def _check_imports(cls, blocks: list[tuple[str, str, str]], base: Path | None, target: str | None = None,
-                       new_source: str | None = None) -> None:
+                       new_source: str | None = None, siblings: dict[str, str] | None = None) -> None:
         """Jeder Import in einem Baustein muss auflösbar sein (ValueError sonst). Real gemessen (C2,
         2026-09-26): ein neuer Intent-Handler importierte `backend.services.water_level` — ein Modul,
         das das Modell erfunden hatte. Die Tests fanden das nicht (keiner ruft den neuen Handler auf),
@@ -490,12 +719,16 @@ class CodeGenService:
         backend.* wird gegen `base` (den Worktree) geprüft, alles andere gegen das venv. Importe aus der
         Zieldatei selbst (`target`) gelten gegen den NEUEN Stand — real (B): die Funktion, die derselbe
         Baustein-Satz anlegt, galt sonst als „gibt es nicht“."""
-        own_module = target[:-3].replace("\\", "/").replace("/", ".") if target and target.endswith(".py") else None
-        own_names: set[str] = set()
+        own_module = cls._module_of(target)
+        # Zieldatei und (bei mehreren Zieldateien) ihre Geschwister: Modul -> NEUER Quelltext
+        new_modules = {cls._module_of(path): text for path, text in (siblings or {}).items() if cls._module_of(path)}
         if own_module and new_source is not None:
-            tree = ast.parse(new_source)
-            own_names = {n.name for n in tree.body if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef))}
-            own_names |= set(cls._module_names(new_source))
+            new_modules[own_module] = new_source
+        known: dict[str, set[str]] = {}
+        for module, text in new_modules.items():
+            tree = ast.parse(text)
+            names = {n.name for n in tree.body if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef))}
+            known[module] = names | set(cls._module_names(text))
         for kind, name, code in blocks:
             try:
                 tree = ast.parse(name if kind == "IMPORT" else cls._normalized(code))
@@ -506,8 +739,8 @@ class CodeGenService:
                     for alias in node.names:
                         cls._require_module(alias.name, base)
                 elif isinstance(node, ast.ImportFrom) and node.level == 0 and node.module:
-                    if own_module and node.module == own_module:
-                        missing = [a.name for a in node.names if a.name != "*" and a.name not in own_names]
+                    if node.module in known:
+                        missing = [a.name for a in node.names if a.name != "*" and a.name not in known[node.module]]
                         if missing:
                             raise ValueError(f"{node.module} hat kein {missing[0]} — nur Vorhandenes importieren "
                                              "oder den Code selbst schreiben.")

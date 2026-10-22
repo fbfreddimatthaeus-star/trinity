@@ -163,11 +163,13 @@ class SelfDevOrchestrator:
             return
 
         self_optimize.update_suggestion(suggestion_id, status="testing")
-        target_file = suggestion["target_files"][0]
-        if not (self.canary_mode and target_file == self.canary_target_file):
+        # Zieldatei 4.9 (2026-10-22): ein Vorschlag darf bis zu drei Dateien ändern; der Kanarienvogel-Modus gilt
+        # nur für genau seine eine Wegwerf-Datei
+        canary = self.canary_mode and list(suggestion["target_files"]) == [self.canary_target_file]
+        if not canary:
             # P1.0 (2026-09-27, echt gefunden): der erste echt genehmigte Vorschlag brachte zwei Methoden,
             # die nichts aufruft — Tests grün, Wirkung null. Statisch, vor der ~2-min-Suite.
-            effect = change_check.check(worktree_path, target_file)
+            effect = change_check.check_files(worktree_path, list(suggestion["target_files"]))
             self_optimize.update_suggestion(suggestion_id, effect=effect)
             if not effect.get("ok"):
                 self._fail(suggestion_id, "test_failed", "Wirkungsprüfung nicht bestanden: " + "; ".join(effect["problems"]))
@@ -190,7 +192,7 @@ class SelfDevOrchestrator:
             self._fail(suggestion_id, "test_failed", "Tests nicht bestanden")
             return
 
-        if self.canary_mode and target_file == self.canary_target_file:
+        if canary:
             # Nutzer-Entscheidung (siehe STATUS.md): abschaltbarer Kanarien-
             # vogel-Testmodus — automatische Genehmigung NUR für die
             # dedizierte Wegwerf-Zieldatei, nie für echte Vorschläge.
@@ -308,7 +310,7 @@ class SelfDevOrchestrator:
     def _build_proof_text(suggestion: dict, test_entry: dict) -> str:
         """Zeigt das ERGEBNIS, nicht den Code (Zieldatei-Regel)."""
         bp = test_entry.get("backend_pytest", {})
-        target = suggestion["target_files"][0]
+        target = ", ".join(suggestion["target_files"])
         probe = suggestion.get("probe") or {}
         effect = suggestion.get("effect")
         effect_line = f"🔎 Wirkung: {change_check.describe(effect)}\n" if effect else ""
@@ -326,7 +328,7 @@ class SelfDevOrchestrator:
             "🔧 Trinity schlägt eine Selbst-Verbesserung vor\n\n"
             f"Vorschlag: {suggestion.get('description', '')}\n"
             f"Grund: {suggestion.get('rationale', '')}\n"
-            f"Betroffene Datei: {target}\n\n"
+            f"Betroffene Datei{'en' if len(suggestion['target_files']) > 1 else ''}: {target}\n\n"
             f"✅ Tests: {bp.get('passed', 0)}/{bp.get('total', 0)} bestanden\n"
             f"{effect_line}{probe_lines}\n"
             "Soll ich das übernehmen?"
@@ -426,7 +428,7 @@ class SelfDevOrchestrator:
         self._write_last_deploy_marker(commit_sha_or_error)
         short_sha = commit_sha_or_error[:8] if len(commit_sha_or_error) >= 8 else commit_sha_or_error
         confirmation = (
-            f"✅ Genehmigt — deploye jetzt.\nCommit: {short_sha} — {suggestion['target_files'][0]}\n"
+            f"✅ Genehmigt — deploye jetzt.\nCommit: {short_sha} — {', '.join(suggestion['target_files'])}\n"
             "Trinity startet kurz neu (ca. 5-10s), Verbindung kommt automatisch wieder."
         )
         if not auto_approved:

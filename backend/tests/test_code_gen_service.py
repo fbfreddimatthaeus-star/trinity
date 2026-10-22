@@ -578,3 +578,125 @@ def test_module_function_under_a_foreign_class_header_still_becomes_a_function(t
     new = _apply_to(TOKEN_SOURCE, "METHODE: Orchestrator.weekly_report\ndef weekly_report():\n    return {}\n",
                     tmp_path, "backend/services/token_log.py")
     assert "def weekly_report():\n    return {}" in new
+
+
+# ----------------------------------------------------------------------
+# Linie S Runde 3 (2026-10-22, echt aus B2): Erklärsätze zwischen Bausteinen, Funktion unter IMPORT-Kopf
+# ----------------------------------------------------------------------
+def test_prose_between_blocks_is_not_part_of_the_code():
+    raw = ("Ein Trupp funktioniert:\n\nFUNKTION: neu\ndef neu(x):\n    return x + 1\n\n"
+           "Als Nächstes aktualisiere ich die zweite Datei:\n\nFUNKTION: frei\ndef frei():\n    return 5\n")
+    blocks = CodeGenService._parse_blocks(raw)
+    assert blocks[0] == ("FUNKTION", "neu", "def neu(x):\n    return x + 1")
+    new = CodeGenService._apply_blocks(CLASS_SOURCE, blocks)
+    namespace = {}
+    exec(compile(new, "<t>", "exec"), namespace)
+    assert namespace["neu"](1) == 2 and namespace["frei"]() == 5
+
+
+def test_a_function_under_an_import_header_becomes_a_function():
+    blocks = CodeGenService._parse_blocks('IMPORT: def idle_check_in() -> str:\n    return "Ich bin noch da."\n\n'
+                                          "IMPORT: import random\n")
+    assert blocks == [("FUNKTION", "idle_check_in", 'def idle_check_in() -> str:\n    return "Ich bin noch da."'),
+                      ("IMPORT", "import random", "import random")]
+
+
+def test_writing_tests_shows_the_code_under_test(tmp_path):
+    """Stufe 6 (finale Aufgaben 0/12 bei allen Modellen): das Modell sah nur die fast leere Testdatei und riet."""
+    services, tests = tmp_path / "backend" / "services", tmp_path / "backend" / "tests"
+    services.mkdir(parents=True)
+    tests.mkdir()
+    (services / "texte.py").write_text('GEHEIM = "nie"\n\n\ndef gruss(name):\n    return f"Hallo {name}!"\n',
+                                       encoding="utf-8")
+    (tests / "test_texte.py").write_text('"""Tests."""\nfrom backend.services.texte import gruss\n', encoding="utf-8")
+    router = MagicMock()
+    router.ask.return_value = {"text": 'FUNKTION: test_gruss\ndef test_gruss():\n    assert gruss("Ana") == "Hallo Ana!"\n',
+                               "source": "ollama-qwen2.5:7b"}
+    result = CodeGenService(router).generate_patch(
+        {"description": "Tests für gruss schreiben", "rationale": "", "target_files": ["backend/tests/test_texte.py"]},
+        base_dir=tmp_path)
+    prompt = router.ask.call_args.args[1][0]["content"]
+    assert result["ok"] and "Code, den die Tests prüfen" in prompt and 'return f"Hallo {name}!"' in prompt
+    assert "GEHEIM" not in prompt                         # nur, was die Testdatei importiert
+    router.ask.reset_mock()
+    CodeGenService(router).generate_patch(
+        {"description": "gruss ändern", "rationale": "", "target_files": ["backend/services/texte.py"]}, base_dir=tmp_path)
+    assert "Code, den die Tests prüfen" not in router.ask.call_args.args[1][0]["content"]   # nur bei Testdateien
+
+
+# ----------------------------------------------------------------------
+# Zieldatei 4.9 / Linie S Stufe 4 (2026-10-22): ein Vorschlag, mehrere Zieldateien
+# ----------------------------------------------------------------------
+def _two_file_repo(tmp_path):
+    services = tmp_path / "backend" / "services"
+    services.mkdir(parents=True)
+    (tmp_path / "backend" / "__init__.py").write_text("", encoding="utf-8")
+    (services / "__init__.py").write_text("", encoding="utf-8")
+    (services / "texte.py").write_text('def ollama_down():\n    return "weg"\n', encoding="utf-8")
+    (services / "waechter.py").write_text("class Waechter:\n    def pruefe(self, pct):\n        return None\n",
+                                          encoding="utf-8")
+    return tmp_path
+
+
+def _multi(tmp_path, answer, targets=("backend/services/texte.py", "backend/services/waechter.py")):
+    router = MagicMock()
+    router.ask.return_value = {"text": answer, "source": "cloud-openrouter"}
+    suggestion = {"description": "Budget-Warnung als Text in texte.py, Waechter.pruefe benutzt ihn", "rationale": "",
+                  "target_files": list(targets)}
+    return CodeGenService(router).generate_patch(suggestion, base_dir=tmp_path), router
+
+
+def test_two_files_in_one_answer_with_file_markers(tmp_path):
+    base = _two_file_repo(tmp_path)
+    answer = ("DATEI: backend/services/texte.py\nFUNKTION: budget_warnung\ndef budget_warnung(pct):\n"
+              "    return f\"Budget {pct} %\"\n\n"
+              "DATEI: backend/services/waechter.py\nIMPORT: from backend.services.texte import budget_warnung\n\n"
+              "METHODE: Waechter.pruefe\ndef pruefe(self, pct):\n    return budget_warnung(pct) if pct >= 80 else None\n")
+    result, router = _multi(base, answer)
+    assert result["ok"], result
+    assert result["files"] == ["backend/services/texte.py", "backend/services/waechter.py"]
+    assert "+++ b/backend/services/texte.py" in result["patch_text"] and "+++ b/backend/services/waechter.py" in result["patch_text"]
+    prompt = router.ask.call_args.args[1][0]["content"]
+    assert "Datei: backend/services/texte.py" in prompt and "Datei: backend/services/waechter.py" in prompt
+    assert "DATEI: <pfad>" in prompt
+    subprocess.run(["git", "init", "-q"], cwd=base, check=True)
+    (base / "p.diff").write_text(result["patch_text"], encoding="utf-8", newline="\n")
+    assert subprocess.run(["git", "apply", "--check", "p.diff"], cwd=base).returncode == 0
+
+
+def test_blocks_without_markers_go_where_their_class_lives(tmp_path):
+    base = _two_file_repo(tmp_path)
+    answer = ("FUNKTION: budget_warnung\ndef budget_warnung(pct):\n    return f\"Budget {pct} %\"\n\n"
+              "METHODE: Waechter.pruefe\ndef pruefe(self, pct):\n"
+              "    from backend.services.texte import budget_warnung\n    return budget_warnung(pct)\n")
+    result, _ = _multi(base, answer)
+    assert result["ok"], result
+    texte, waechter = result["patch_text"].split("+++ b/backend/services/waechter.py")
+    assert "def budget_warnung" in texte and "return budget_warnung(pct)" in waechter
+
+
+def test_imports_between_the_files_must_exist_in_the_new_state(tmp_path):
+    base = _two_file_repo(tmp_path)
+    answer = ("DATEI: backend/services/waechter.py\nMETHODE: Waechter.pruefe\ndef pruefe(self, pct):\n"
+              "    from backend.services.texte import gibt_es_nicht\n    return gibt_es_nicht(pct)\n")
+    result, _ = _multi(base, answer)
+    assert not result["ok"] and result["retryable"] and "gibt_es_nicht" in result["error"]
+    assert result["error"].startswith("backend/services/waechter.py")
+    too_many, _ = _multi(base, answer, targets=("a.py", "b.py", "c.py", "d.py"))
+    assert not too_many["ok"] and "1 bis 3" in too_many["error"]
+
+
+def test_change_check_over_several_files(tmp_path):
+    from backend.services import change_check
+
+    base = _two_file_repo(tmp_path)
+    subprocess.run(["git", "init", "-q"], cwd=base, check=True)
+    subprocess.run(["git", "add", "-A"], cwd=base, check=True)
+    subprocess.run(["git", "-c", "user.email=t@t", "-c", "user.name=t", "commit", "-qm", "x"], cwd=base, check=True)
+    (base / "backend" / "services" / "texte.py").write_text(
+        'def ollama_down():\n    return "weg"\n\n\ndef budget_warnung(pct):\n    return str(pct)\n', encoding="utf-8")
+    (base / "backend" / "services" / "waechter.py").write_text(
+        "from backend.services.texte import budget_warnung\n\n\nclass Waechter:\n    def pruefe(self, pct):\n"
+        "        return budget_warnung(pct)\n", encoding="utf-8")
+    effect = change_check.check_files(str(base), ["backend/services/texte.py", "backend/services/waechter.py"])
+    assert effect["ok"] and "budget_warnung" in effect["new"]          # benutzt in der ANDEREN Datei

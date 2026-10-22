@@ -554,3 +554,18 @@ def test_the_canary_file_skips_the_effect_check(monkeypatch):
     orch.canary_mode = True
     orch._run_pipeline("sd-test-1")
     assert self_optimize.get_suggestion_by_id("sd-test-1")["status"] == "deployed"
+
+
+def test_proof_text_names_every_target_file():
+    """Zieldatei 4.9 (2026-10-22): ein Vorschlag darf bis zu drei Dateien ändern — Telegram nennt alle."""
+    from backend.agents.self_dev_orchestrator import SelfDevOrchestrator
+
+    text = SelfDevOrchestrator._build_proof_text(
+        {"description": "Budget-Warnung", "rationale": "klarer",
+         "target_files": ["backend/services/user_messages.py", "backend/services/budget_guard.py"]},
+        {"backend_pytest": {"passed": 3, "total": 3}})
+    assert "Betroffene Dateien: backend/services/user_messages.py, backend/services/budget_guard.py" in text
+    single = SelfDevOrchestrator._build_proof_text(
+        {"description": "x", "rationale": "y", "target_files": ["backend/services/user_messages.py"]},
+        {"backend_pytest": {"passed": 1, "total": 1}})
+    assert "Betroffene Datei: backend/services/user_messages.py" in single
