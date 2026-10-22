@@ -58,6 +58,7 @@
   },
   "tts": {
     "engine": "pyttsx3",
+    "english_engine": "kokoro",
     "language": "de",
     "speaker": "Ana Florence",
     "speaker_wav": null,
@@ -67,6 +68,8 @@
       "voices_path": ".tts_models/kokoro/voices-v1.0.bin",
       "voice": ".tts_models/kokoro-thorsten/thorsten.npy",
       "lang": "de",
+      "voice_en": "af_heart",
+      "lang_en": "en-us",
       "speed": 1.0
     }
   },
@@ -79,6 +82,9 @@
     "energy_threshold": 0.02,
     "interrupt_energy_threshold": 0.035,
     "vad_threshold": 0.5,
+    "language": "auto",
+    "languages": ["de", "en"],
+    "language_min_confidence": 0.5,
     "input_device": null
   },
   "wake_word": {
@@ -270,9 +276,12 @@
   "data_gate": {
     "enabled": true,
     "allow_conversation": false,
+    "conversation_providers": ["groq"],
+    "conversation_memory": false,
+    "repo_providers": ["gemini"],
     "local_shortening": true,
     "private_terms": [],
-    "max_chars": {"code": 16000, "research": 24000}
+    "max_chars": {"code": 16000, "research": 24000, "repo": 3000000}
   },
   "specialists": {
     "enabled": false,

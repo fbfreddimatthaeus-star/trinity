@@ -1,0 +1,46 @@
+"""
+Sprache eines Textes: Deutsch oder Englisch (Ziel-Architektur: Spracherkennung Deutsch/Englisch).
+Nutzer 2026-10-22: "ich rede auf Englisch" — Trinity antwortet in der Sprache, in der gesprochen/geschrieben
+wird, und spricht Englisch mit einer englischen kokoro-Stimme.
+
+Bewusst vorsichtig: Deutsch bleibt Standard, Englisch nur bei eindeutig englischem Text — ein deutscher Satz
+mit englischen Wörtern ("Öffne YouTube", "Lade das Update") bleibt Deutsch. Für gesprochene Eingaben ist die
+Erkennung von faster-whisper verlässlicher (STTService.last_language); diese hier gilt für getippten Text und
+für Antworten (welche Stimme?).
+"""
+from __future__ import annotations
+
+import re
+
+GERMAN, ENGLISH = "de", "en"
+
+# Nur eindeutige Funktionswörter — "was", "in", "an", "so", "also", "will", "die", "hat", "man" gibt es in beiden
+_EN_WORDS = frozenset(
+    "the a is are am be been being you your yours i me my mine we our they their he she his her it its "
+    "this that these those what how why where when who which can could would should do does did don't "
+    "doesn't isn't aren't i'm it's you're there's please tell open start show about with for from of to "
+    "and or but not just very really thanks thank yes no time today tomorrow yesterday weather".split())
+_DE_WORDS = frozenset(
+    "der das den dem des ein eine einen einem einer und oder aber nicht ist sind bin bist du ich wir ihr sie "
+    "er mein meine dein deine wie warum wo wann wer welche welcher kannst kann könntest bitte mir mich dir "
+    "dich uns zu mit für über von vom zum zur auf ist's gibt heute morgen gestern uhr wetter danke ja nein "
+    "öffne starte zeig mach erzähl sag noch schon auch nur sehr".split())
+_WORD_RE = re.compile(r"[a-zäöüß']+")
+_UMLAUT_RE = re.compile(r"[äöüß]")
+
+
+def detect(text: str | None) -> str:
+    """"de" oder "en". Englisch nur, wenn mindestens zwei englische Funktionswörter vorkommen und die
+    deutschen klar unterliegen; Umlaute zählen für Deutsch."""
+    words = _WORD_RE.findall(str(text or "").lower())
+    if not words:
+        return GERMAN
+    english = sum(1 for w in words if w in _EN_WORDS)
+    german = sum(1 for w in words if w in _DE_WORDS) + (2 if _UMLAUT_RE.search(str(text).lower()) else 0)
+    return ENGLISH if english >= 2 and english >= 3 * german else GERMAN
+
+
+ENGLISH_REPLY_INSTRUCTION = (
+    " The user is speaking English right now. Answer in English — short, natural and direct, like a smart "
+    "friend, no filler phrases. Do not switch to German."
+)

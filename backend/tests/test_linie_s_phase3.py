@@ -103,5 +103,7 @@ def test_chat_prompt_ends_with_honesty_and_style_rules():
     core = make_core()
     core.router.ask = MagicMock(return_value={"text": "Antwort", "source": "ollama-qwen2.5:7b"})
     core.handle_user_text("Hallo")
-    system_prompt = core.router.ask.call_args.args[0]
+    # der Chat-Aufruf selbst — danach kann eine Sitzungs-Zusammenfassung folgen (geteilte Test-Sitzung)
+    system_prompt = next(c.args[0] for c in core.router.ask.call_args_list
+                         if c.args[1] == [{"role": "user", "content": "Hallo"}])
     assert system_prompt.endswith(STYLE_REMINDER) and "erfinde nie" in system_prompt and "nie mit „Sie“" in system_prompt

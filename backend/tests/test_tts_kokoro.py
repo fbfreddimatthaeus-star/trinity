@@ -61,6 +61,34 @@ def test_kokoro_speaks_sentence_by_sentence_in_german(kokoro_files):
     svc._speak_pyttsx3.assert_not_called()
 
 
+def test_english_replies_use_the_english_kokoro_voice_even_with_pyttsx3_as_engine(kokoro_files):
+    """2026-10-22 (Nutzer: "ich rede auf Englisch"): Englisch spricht kokoro mit englischer Stimme, ohne die
+    deutsche Aussprache-Umschreibung; Deutsch bleibt bei tts.engine."""
+    svc = service(kokoro_files, voice=str(kokoro_files / "stimme.npy"))
+    svc.engine = "pyttsx3"
+    svc._pronunciation_patterns = [(tts_module.re.compile("Download"), "Daunlod")]
+    assert svc.speak("It is ten past nine. Your download is done.") is True
+    assert [c[1:] for c in svc._kokoro.calls] == [("af_heart", 1.1, "en-us")] * 2
+    assert "Daunlod" not in " ".join(c[0] for c in svc._kokoro.calls)
+    svc._speak_pyttsx3.assert_not_called()
+    svc.speak("Es ist zehn nach neun.")
+    svc._speak_pyttsx3.assert_called_once()                           # Deutsch: weiter die Windows-Stimme
+    svc.speak("It is ten past nine and you are done.", engine="pyttsx3")
+    assert svc._speak_pyttsx3.call_count == 2                         # Systemansage mit fester Engine bleibt
+
+
+def test_english_falls_back_when_kokoro_is_missing_or_switched_off(tmp_path, kokoro_files):
+    svc = service(tmp_path / "fehlt", english_engine="kokoro")
+    svc.engine = "pyttsx3"
+    assert svc.speak("What time is it? It is nine.") is True
+    svc._speak_pyttsx3.assert_called_once()
+    off = TTSService({"tts": {"engine": "pyttsx3", "english_engine": "same"}})
+    off._speak_pyttsx3 = MagicMock(return_value=True)
+    off._speak_kokoro = MagicMock()
+    off.speak("What time is it? It is nine.")
+    off._speak_kokoro.assert_not_called()
+
+
 def test_own_style_file_is_used_as_voice(kokoro_files):
     svc = service(kokoro_files, voice=str(kokoro_files / "stimme.npy"))
     svc.speak("Hallo.")

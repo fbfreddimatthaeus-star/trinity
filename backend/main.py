@@ -31,7 +31,7 @@ from backend.agents.orchestrator import Orchestrator, classify_intent, classify_
 from backend.agents.self_dev_orchestrator import SelfDevOrchestrator
 from backend.agents.web_research_agent import WebResearchAgent
 from backend.services import config as config_module
-from backend.services import diagnostics_service, self_optimize, token_log
+from backend.services import diagnostics_service, language, self_optimize, token_log
 from backend.services.budget_guard import BudgetGuard
 from backend.services.builder_service import BuilderService
 from backend.services.cloud_llm_service import PROVIDERS as CLOUD_PROVIDERS
@@ -824,6 +824,13 @@ class TrinityCore:
     # ------------------------------------------------------------------
     # Turn-Verarbeitung
     # ------------------------------------------------------------------
+    def _reply_language(self, text: str) -> str:
+        """Sprache der Antwort: bei Gesprochenem die von faster-whisper erkannte, sonst aus dem Text."""
+        heard = getattr(self, "_heard_language", None)
+        if heard and heard[0] == text and heard[1] in (language.GERMAN, language.ENGLISH):
+            return heard[1]
+        return language.detect(text)
+
     def handle_user_text(self, text: str, task_type: str = "chat", on_chunk=None) -> dict:
         """`on_chunk` (Block A1): None (Standard, unverändert) oder ein
         Callable[[str], None] — siehe ModelRouter.ask()/_run_two_stage_turn()
@@ -841,6 +848,8 @@ class TrinityCore:
         if isinstance(skill_block, str) and skill_block:
             system_prompt = f"{system_prompt}\n\n{skill_block}"
         system_prompt += VOICE_STYLE_INSTRUCTION + honesty_instruction() + STYLE_REMINDER
+        if self._reply_language(text) == language.ENGLISH:
+            system_prompt += language.ENGLISH_REPLY_INSTRUCTION      # 2026-10-22: "ich rede auf Englisch"
 
         kwargs = {"task_type": task_type}
         if on_chunk is not None:
@@ -1334,6 +1343,8 @@ class TrinityCore:
                 return {"skipped": True, "reason": "no_speech"}
             self._set_state("thinking")
             user_text = self.stt.transcribe(audio)
+            # gesprochene Sprache laut faster-whisper — verlässlicher als jede Text-Heuristik (handle_user_text)
+            self._heard_language = (user_text, getattr(self.stt, "last_language", None))
 
         if not user_text or not user_text.strip():
             self._set_state("idle")

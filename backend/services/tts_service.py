@@ -38,6 +38,7 @@ import threading
 import time
 from pathlib import Path
 
+from backend.services import language
 from backend.services.config import get as cfg_get
 
 logger = logging.getLogger("trinity.tts_service")
@@ -100,6 +101,7 @@ DEFAULT_REFERENCE_WAV = "electron/assets/voices/reference.wav"
 KOKORO_DEFAULT_MODEL = ".tts_models/kokoro/kokoro-v1.0.onnx"
 KOKORO_DEFAULT_VOICES = ".tts_models/kokoro/voices-v1.0.bin"
 KOKORO_DEFAULT_VOICE = ".tts_models/kokoro-thorsten/thorsten.npy"
+KOKORO_DEFAULT_VOICE_EN = "af_heart"     # beste englische Stimme der kokoro-v1.0-Liste (Note A)
 _SENTENCE_END_RE = re.compile(r"(?<=[.!?…])\s+(?=\S)")
 
 
@@ -170,6 +172,12 @@ class TTSService:
         self.kokoro_voices_path = cfg_get(settings, "tts.kokoro.voices_path", KOKORO_DEFAULT_VOICES)
         self.kokoro_voice = cfg_get(settings, "tts.kokoro.voice", KOKORO_DEFAULT_VOICE)
         self.kokoro_lang = cfg_get(settings, "tts.kokoro.lang", "de")
+        # 2026-10-22 (Nutzer: "ich rede auf Englisch"): englische Antworten mit einer englischen kokoro-Stimme
+        # aus voices-v1.0.bin (gemessen deutlich verständlicher als die deutsche Windows-Stimme auf Englisch);
+        # "same" = wie tts.engine. Deutsche Antworten bleiben bei tts.engine.
+        self.english_engine = str(cfg_get(settings, "tts.english_engine", "kokoro") or "same").strip().lower()
+        self.kokoro_voice_en = cfg_get(settings, "tts.kokoro.voice_en", KOKORO_DEFAULT_VOICE_EN)
+        self.kokoro_lang_en = cfg_get(settings, "tts.kokoro.lang_en", "en-us")
         try:
             self.kokoro_speed = float(cfg_get(settings, "tts.kokoro.speed", 1.0))
         except (TypeError, ValueError):
@@ -238,7 +246,10 @@ class TTSService:
                 if voice.lower().endswith(".npy"):
                     import numpy as np
 
-                    self._kokoro_style = np.load(self._project_path(voice)).astype("float32")
+                    try:
+                        self._kokoro_style = np.load(self._project_path(voice)).astype("float32")
+                    except (OSError, ValueError) as exc:     # Englisch geht trotzdem (Stimme aus voices-v1.0.bin)
+                        logger.warning("kokoro: Stil-Datei %s nicht lesbar (%s)", voice, exc)
                 self._kokoro = engine
                 logger.info("kokoro geladen in %.1f s (Stimme %s, Sprache %s)", time.monotonic() - started,
                             voice, self.kokoro_lang)
@@ -247,11 +258,14 @@ class TTSService:
                 logger.warning("kokoro nicht verfügbar (%s) — Fallback pyttsx3", exc)
                 return False
 
-    def _kokoro_synth(self, sentence: str):
+    def _kokoro_synth(self, sentence: str, english: bool = False):
+        if english:
+            return self._kokoro.create(sentence, voice=self.kokoro_voice_en, speed=self.kokoro_speed,
+                                       lang=self.kokoro_lang_en)
         voice = self._kokoro_style if self._kokoro_style is not None else self.kokoro_voice
         return self._kokoro.create(sentence, voice=voice, speed=self.kokoro_speed, lang=self.kokoro_lang)
 
-    def _speak_kokoro(self, text: str, interrupt_event: threading.Event | None) -> bool:
+    def _speak_kokoro(self, text: str, interrupt_event: threading.Event | None, english: bool = False) -> bool:
         if not self._ensure_kokoro_loaded():
             raise RuntimeError("kokoro nicht verfügbar")
         import queue
@@ -265,7 +279,7 @@ class TTSService:
                 for sentence in sentences:
                     if interrupt_event is not None and interrupt_event.is_set():
                         break
-                    chunks.put(self._kokoro_synth(sentence))
+                    chunks.put(self._kokoro_synth(sentence, english))
             except Exception as exc:  # noqa: BLE001 — wird unten weitergereicht
                 failure.append(exc)
             finally:
@@ -520,6 +534,12 @@ class TTSService:
             return True
 
         text = _strip_markdown_for_speech(text)
+        if engine is None and self.english_engine == "kokoro" and language.detect(text) == language.ENGLISH:
+            try:
+                # ohne pronunciation_map — die schreibt englische Wörter für eine DEUTSCHE Stimme um
+                return self._speak_kokoro(text, interrupt_event, english=True)
+            except Exception as exc:  # noqa: BLE001 — Regel 4: weiter mit der normalen Kette
+                logger.warning("kokoro (Englisch) fehlgeschlagen (%s) — weiter mit %s", exc, self.engine)
         text = self._apply_pronunciation_map(text)
 
         if (engine or self.engine) == "kokoro":
