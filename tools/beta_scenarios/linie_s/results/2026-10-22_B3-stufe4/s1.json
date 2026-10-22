@@ -1,0 +1,218 @@
+[
+  {
+    "task": "s4_budget_message",
+    "stage": 4,
+    "split": "tune",
+    "first_try": true,
+    "after_repair": true,
+    "verified": true,
+    "failure": null,
+    "first_failure": null,
+    "seconds": 201.6,
+    "requests": 2,
+    "input_tokens": 5266,
+    "output_tokens": 315,
+    "attempts": [
+      {
+        "ok": true,
+        "step": "ok",
+        "detail": "",
+        "checks": {
+          "patch": "--- a/backend/services/user_messages.py\n+++ b/backend/services/user_messages.py\n@@ -273,3 +273,8 @@\n     \"Trage den Pfad in config/settings.json unter apps.browser ein.\"\n )\n \n+\n+\n+def budget_warning(pct: float, limit_usd: float) -> str:\n+    \"\"\"2.3 — Budget-Warnung: wie viel Prozent des Tagesbudgets verbraucht.\"\"\"\n+    return f\"Budget-Warnung: {pct:.0f}% des Tagesbudgets (${limit_usd:.2f}) verbraucht.\"\n--- a/backend/services/budget_guard.py\n+++ b/backend/services/budget_guard.py\n@@ -13,6 +13,7 @@\n \n from backend.services import token_log\n from backend.services.config import get as cfg_get\n+from backend.services.user_messages import budget_warning\n \n logger = logging.getLogger(\"trinity.budget_guard\")\n \n@@ -50,10 +51,7 @@\n             if pct >= self.warn_threshold_pct and not self._warned_today:\n                 self._warned_today = True\n                 self.pending_voice_notice = True\n-                msg = (\n-                    f\"Budget-Warnung: {pct:.0f}% des Tagesbudgets \"\n-                    f\"(${self.daily_limit:.2f}) verbraucht.\"\n-                )\n+                msg = budget_warning(pct, self.daily_limit)\n                 logger.warning(msg)\n                 if self.telegram is not None:\n                     try:\n",
+          "hidden": {
+            "ok": true
+          },
+          "change_check": "ok",
+          "suite": {
+            "total": 1701,
+            "passed": 1700,
+            "failed": 0,
+            "skipped": 1
+          }
+        }
+      }
+    ],
+    "run": 1,
+    "finished": "2026-10-22T20:45:35+00:00"
+  },
+  {
+    "task": "s4_proactive_texts",
+    "stage": 4,
+    "split": "tune",
+    "first_try": true,
+    "after_repair": true,
+    "verified": true,
+    "failure": null,
+    "first_failure": null,
+    "seconds": 199.0,
+    "requests": 2,
+    "input_tokens": 6005,
+    "output_tokens": 532,
+    "attempts": [
+      {
+        "ok": true,
+        "step": "ok",
+        "detail": "",
+        "checks": {
+          "patch": "--- a/backend/services/user_messages.py\n+++ b/backend/services/user_messages.py\n@@ -273,3 +273,11 @@\n     \"Trage den Pfad in config/settings.json unter apps.browser ein.\"\n )\n \n+\n+\n+def idle_check_in() -> str:\n+    return \"Ich bin noch da. Brauchst du was?\"\n+\n+\n+def fact_noted(fact: str) -> str:\n+    return f\"Kurz notiert: {fact}\"\n--- a/backend/services/proactive_agent.py\n+++ b/backend/services/proactive_agent.py\n@@ -31,6 +31,7 @@\n \n from backend.services import self_optimize\n from backend.services.config import get as cfg_get\n+from backend.services.user_messages import idle_check_in, fact_noted\n \n logger = logging.getLogger(\"trinity.proactive_agent\")\n \n@@ -59,7 +60,7 @@\n         if self.memory_service is not None and self.memory_service.pending_fact_notice:\n             fact = self.memory_service.pending_fact_notice\n             self.memory_service.pending_fact_notice = None\n-            return f\"Kurz notiert: {fact}\"\n+            return fact_noted(fact)\n \n         if self.goal_agent is not None:\n             try:\n@@ -85,7 +86,7 @@\n             last_key = last.isoformat()\n             if now - last > IDLE_THRESHOLD and self._idle_notice_sent_for != last_key:\n                 self._idle_notice_sent_for = last_key\n-                return \"Ich bin noch da. Brauchst du was?\"\n+                return idle_check_in()\n \n         return None\n \n",
+          "hidden": {
+            "ok": true
+          },
+          "change_check": "ok",
+          "suite": {
+            "total": 1701,
+            "passed": 1700,
+            "failed": 0,
+            "skipped": 1
+          }
+        }
+      }
+    ],
+    "run": 1,
+    "finished": "2026-10-22T20:48:54+00:00"
+  },
+  {
+    "task": "s4_budget_message",
+    "stage": 4,
+    "split": "tune",
+    "first_try": true,
+    "after_repair": true,
+    "verified": true,
+    "failure": null,
+    "first_failure": null,
+    "seconds": 137.0,
+    "requests": 1,
+    "input_tokens": 5266,
+    "output_tokens": 323,
+    "attempts": [
+      {
+        "ok": true,
+        "step": "ok",
+        "detail": "",
+        "checks": {
+          "patch": "--- a/backend/services/user_messages.py\n+++ b/backend/services/user_messages.py\n@@ -273,3 +273,11 @@\n     \"Trage den Pfad in config/settings.json unter apps.browser ein.\"\n )\n \n+\n+\n+def budget_warning(pct: float, limit_usd: float) -> str:\n+    \"\"\"Budget-Warnung: Anteil des Tagesbudgets, der verbraucht ist.\"\"\"\n+    return (\n+        f\"Budget-Warnung: {pct:.0f}% des Tagesbudgets \"\n+        f\"(${limit_usd:.2f}) verbraucht.\"\n+    )\n--- a/backend/services/budget_guard.py\n+++ b/backend/services/budget_guard.py\n@@ -13,6 +13,7 @@\n \n from backend.services import token_log\n from backend.services.config import get as cfg_get\n+from backend.services.user_messages import budget_warning\n \n logger = logging.getLogger(\"trinity.budget_guard\")\n \n@@ -50,10 +51,7 @@\n             if pct >= self.warn_threshold_pct and not self._warned_today:\n                 self._warned_today = True\n                 self.pending_voice_notice = True\n-                msg = (\n-                    f\"Budget-Warnung: {pct:.0f}% des Tagesbudgets \"\n-                    f\"(${self.daily_limit:.2f}) verbraucht.\"\n-                )\n+                msg = budget_warning(pct, self.daily_limit)\n                 logger.warning(msg)\n                 if self.telegram is not None:\n                     try:\n",
+          "hidden": {
+            "ok": true
+          },
+          "change_check": "ok",
+          "suite": {
+            "total": 1701,
+            "passed": 1700,
+            "failed": 0,
+            "skipped": 1
+          }
+        }
+      }
+    ],
+    "run": 2,
+    "finished": "2026-10-22T20:51:11+00:00"
+  },
+  {
+    "task": "s4_proactive_texts",
+    "stage": 4,
+    "split": "tune",
+    "first_try": false,
+    "after_repair": false,
+    "verified": true,
+    "failure": "codegen: backend/services/user_messages.py, backend/services/proactive_agent.py: keine Antwort vom Modell (Zeitlimit?)",
+    "first_failure": "codegen: backend/services/user_messages.py, backend/services/proactive_agent.py: keine Antwort vom Modell (Zeitlimit?)",
+    "seconds": 62.0,
+    "requests": 2,
+    "input_tokens": 0,
+    "output_tokens": 0,
+    "attempts": [
+      {
+        "ok": false,
+        "step": "codegen",
+        "detail": "backend/services/user_messages.py, backend/services/proactive_agent.py: keine Antwort vom Modell (Zeitlimit?)",
+        "checks": {
+          "patch": "",
+          "raw": "DATEI: backend/services/user_messages.py\n\nFUNKTION: budget_warning\ndef budget_warning(pct: float, limit_usd: float) -> str:\n    \"\"\"Budget-Warnung: Anteil des Tagesbudgets, der verbraucht ist.\"\"\"\n    return (\n        f\"Budget-Warnung: {pct:.0f}% des Tagesbudgets \"\n        f\"(${limit_usd:.2f}) verbraucht.\"\n    )\n\nDATEI: backend/services/budget_guard.py\n\nIMPORT: from backend.services.user_messages import budget_warning\n\nMETHODE: BudgetGuard.check_and_warn\ndef check_and_warn(self) -> None:\n    with self._lock:\n        pct = self.spent_pct()\n        if pct >= self.warn_threshold_pct and not self._warned_today:\n            self._warned_today = True\n            self.pending_voice_notice = True\n            msg = budget_warning(pct, self.daily_limit)\n            logger.warning(msg)\n            if self.telegram is not None:\n                try:\n                    self.telegram.send_message_sync(msg)\n                except Exception as exc:  # noqa: BLE001 — Telegram darf nie crashen\n                    logger.warning(\"Telegram-Warnung fehlgeschlagen: %s\", exc)\n        if pct < self.warn_threshold_pct:\n            # Neuer Tag / Budget wieder frei -> Warnflag zurücksetzen\n            self._warned_today = False"
+        }
+      }
+    ],
+    "run": 2,
+    "finished": "2026-10-22T20:52:13+00:00"
+  },
+  {
+    "task": "s4_budget_message",
+    "stage": 4,
+    "split": "tune",
+    "first_try": true,
+    "after_repair": true,
+    "verified": true,
+    "failure": null,
+    "first_failure": null,
+    "seconds": 199.2,
+    "requests": 2,
+    "input_tokens": 5266,
+    "output_tokens": 319,
+    "attempts": [
+      {
+        "ok": true,
+        "step": "ok",
+        "detail": "",
+        "checks": {
+          "patch": "--- a/backend/services/user_messages.py\n+++ b/backend/services/user_messages.py\n@@ -273,3 +273,11 @@\n     \"Trage den Pfad in config/settings.json unter apps.browser ein.\"\n )\n \n+\n+\n+def budget_warning(pct: float, limit_usd: float) -> str:\n+    \"\"\"Budget-Warnung — Tagesbudget in Prozent und Betrag.\"\"\"\n+    return (\n+        f\"Budget-Warnung: {pct:.0f}% des Tagesbudgets \"\n+        f\"(${limit_usd:.2f}) verbraucht.\"\n+    )\n--- a/backend/services/budget_guard.py\n+++ b/backend/services/budget_guard.py\n@@ -13,6 +13,7 @@\n \n from backend.services import token_log\n from backend.services.config import get as cfg_get\n+from backend.services.user_messages import budget_warning\n \n logger = logging.getLogger(\"trinity.budget_guard\")\n \n@@ -50,10 +51,7 @@\n             if pct >= self.warn_threshold_pct and not self._warned_today:\n                 self._warned_today = True\n                 self.pending_voice_notice = True\n-                msg = (\n-                    f\"Budget-Warnung: {pct:.0f}% des Tagesbudgets \"\n-                    f\"(${self.daily_limit:.2f}) verbraucht.\"\n-                )\n+                msg = budget_warning(pct, self.daily_limit)\n                 logger.warning(msg)\n                 if self.telegram is not None:\n                     try:\n",
+          "hidden": {
+            "ok": true
+          },
+          "change_check": "ok",
+          "suite": {
+            "total": 1701,
+            "passed": 1700,
+            "failed": 0,
+            "skipped": 1
+          }
+        }
+      }
+    ],
+    "run": 3,
+    "finished": "2026-10-22T20:55:32+00:00"
+  },
+  {
+    "task": "s4_proactive_texts",
+    "stage": 4,
+    "split": "tune",
+    "first_try": false,
+    "after_repair": true,
+    "verified": true,
+    "failure": null,
+    "first_failure": "codegen: backend/services/user_messages.py, backend/services/proactive_agent.py: Antwort hat nicht das erwartete Baustein-Format (DATEI:, dann FUNKTION:/METHODE:/EINTRAG:/IMPORT:)",
+    "seconds": 154.6,
+    "requests": 2,
+    "input_tokens": 12092,
+    "output_tokens": 1107,
+    "attempts": [
+      {
+        "ok": false,
+        "step": "codegen",
+        "detail": "backend/services/user_messages.py, backend/services/proactive_agent.py: Antwort hat nicht das erwartete Baustein-Format (DATEI:, dann FUNKTION:/METHODE:/EINTRAG:/IMPORT:)",
+        "checks": {
+          "patch": "",
+          "raw": "DATEI: backend/services/user_messages.py\n\n```python\ndef idle_check_in() -> str:\n    \"\"\"Idle-Hinweis (> 4h Inaktivität) — siehe ProactiveAgent maybe_get_message.\"\"\"\n    return \"Ich bin noch da. Brauchst du was?\"\n\n\ndef fact_noted(fact: str) -> str:\n    \"\"\"Bestätigung, dass eine neue Fakten-Extraktion gemerkt wurde.\"\"\"\n    return f\"Kurz notiert: {fact}\"\n```\n\nDATEI: backend/services/proactive_agent.py\n\n```python\nfrom backend.services.user_messages import fact_noted, idle_check_in\n```\n\n```python\n    def maybe_get_message(self) -> str | None:\n        if not self.enabled:\n            return None\n\n        if self.budget_guard is not None and self.budget_guard.pending_voice_notice:\n            self.budget_guard.pending_voice_notice = False\n            pct = self.budget_guard.spent_pct()\n            return f\"Kurzer Hinweis: {pct:.0f} Prozent des Tagesbudgets sind heute schon weg.\"\n\n        if self.memory_service is not None and self.memory_service.pending_fact_notice:\n            fact = self.memory_service.pending_fact_notice\n            self.memory_service.pending_fact_notice = None\n            return fact_noted(fact)\n\n        if self.goal_agent is not None:\n            try:\n                goal_notice = self.goal_agent.pending_notice()\n            except Exception as exc:  # noqa: BLE001 — Regel 4\n                logger.debug(\"Ziel-Hinweis nicht verfügbar: %s\", exc)\n                goal_notice = None\n            if goal_notice:\n                return goal_notice\n\n        suggestion ="
+        }
+      },
+      {
+        "ok": true,
+        "step": "ok",
+        "detail": "",
+        "checks": {
+          "patch": "--- a/backend/services/user_messages.py\n+++ b/backend/services/user_messages.py\n@@ -273,3 +273,13 @@\n     \"Trage den Pfad in config/settings.json unter apps.browser ein.\"\n )\n \n+\n+\n+def idle_check_in() -> str:\n+    \"\"\"4h-Inaktivität — Trinity meldet, dass sie noch da ist.\"\"\"\n+    return \"Ich bin noch da. Brauchst du was?\"\n+\n+\n+def fact_noted(fact: str) -> str:\n+    \"\"\"Kurzbestätigung, dass eine neue Fakten-Notiz gemerkt wurde.\"\"\"\n+    return f\"Kurz notiert: {fact}\"\n--- a/backend/services/proactive_agent.py\n+++ b/backend/services/proactive_agent.py\n@@ -31,6 +31,7 @@\n \n from backend.services import self_optimize\n from backend.services.config import get as cfg_get\n+from backend.services.user_messages import idle_check_in, fact_noted\n \n logger = logging.getLogger(\"trinity.proactive_agent\")\n \n@@ -59,7 +60,7 @@\n         if self.memory_service is not None and self.memory_service.pending_fact_notice:\n             fact = self.memory_service.pending_fact_notice\n             self.memory_service.pending_fact_notice = None\n-            return f\"Kurz notiert: {fact}\"\n+            return fact_noted(fact)\n \n         if self.goal_agent is not None:\n             try:\n@@ -85,7 +86,7 @@\n             last_key = last.isoformat()\n             if now - last > IDLE_THRESHOLD and self._idle_notice_sent_for != last_key:\n                 self._idle_notice_sent_for = last_key\n-                return \"Ich bin noch da. Brauchst du was?\"\n+                return idle_check_in()\n \n         return None\n \n",
+          "hidden": {
+            "ok": true
+          },
+          "change_check": "ok",
+          "suite": {
+            "total": 1701,
+            "passed": 1700,
+            "failed": 0,
+            "skipped": 1
+          }
+        }
+      }
+    ],
+    "run": 3,
+    "finished": "2026-10-22T20:58:07+00:00"
+  }
+]

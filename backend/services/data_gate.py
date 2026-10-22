@@ -61,7 +61,9 @@ TASK_POLICIES = {
 }
 SHORTEN_TASKS = {"research"}     # nur echte Suchfragen kürzen — eine Lern-Anweisung würde das Kürzen zerstören
 # REPO: ~3 Mio. Zeichen ≈ 750k Tokens — passt in Geminis 1M-Kontext (Ziel-Architektur Rolle 3)
-DEFAULT_MAX_CHARS = {CODE: 16000, RESEARCH: 24000, FIXED: 2000, CONVERSATION: 12000, REPO: 3_000_000, IMAGE: 4000}
+# CODE 48k: Linie S B3 (2026-10-22, echt) — Anfragen über zwei Dateien (~18k Zeichen) wurden bei 16k gekappt, die
+# Aufgabe am Ende fiel weg; die Code-Modelle der Architektur fassen 262k Tokens
+DEFAULT_MAX_CHARS = {CODE: 48000, RESEARCH: 24000, FIXED: 2000, CONVERSATION: 12000, REPO: 3_000_000, IMAGE: 4000}
 DEFAULT_CONVERSATION_PROVIDERS = ("groq",)
 DEFAULT_REPO_PROVIDERS = ("gemini",)
 # Nutzer-Entscheidung 2026-10-22: Bilder und Bildschirmfotos dürfen zu Gemini (Ziel-Architektur Rolle 3). Ein Bild

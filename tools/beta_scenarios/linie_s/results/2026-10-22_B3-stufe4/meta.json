@@ -1,0 +1,23 @@
+{
+  "candidate": "B",
+  "label": "Poolside Laguna S 2.1 (Code-Spezialist der Ziel-Architektur, OpenRouter Free)",
+  "model": {
+    "provider": "openrouter",
+    "model": "poolside/laguna-s-2.1:free",
+    "temperature": "Anbieter-Standard (nicht gesetzt)",
+    "date": "2026-10-22T20:42:13+00:00",
+    "requests_left_today": 449
+  },
+  "commit": "cf45c417cbc5d845e397d5db73c3c5ee8b16f0ae",
+  "fixed_commit": "91d826fce064fc1f588bee269898b340ff39c8ba",
+  "date": "2026-10-22T20:42:13+00:00",
+  "private_available": true,
+  "runs": 3,
+  "with_tests": true,
+  "judge": "llama3.1:8b",
+  "suite": [
+    "s1"
+  ],
+  "split": "tune",
+  "s1_minutes": 15.9
+}

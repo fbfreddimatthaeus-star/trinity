@@ -23,7 +23,7 @@ Die frühere Referenz auf eine `SESSION_START_PROMPT.md` (in einer älteren Fass
 ### Stand der Fertig-Kriterien von Linie S (Zieldatei)
 | Kriterium | Ziel | Stand | Nächster Hebel |
 |---|---|---|---|
-| Benchmark ohne Eingriff (S1) | ≥ 70 % | **offen 71 %** (C2), 67 % (A2, B2) · **final 50 %** (B), 42 % (C), 29 % (A) | Stufe 4 (zwei Dateien) und 6 (Test schreiben): 0–2 von 12 bei allen; die finalen Aufgaben bestehen zur Hälfte aus genau diesen |
+| Benchmark ohne Eingriff (S1) | ≥ 70 % | **offen 81 %** (B3 Laguna, neue Pipeline; mit korrigierter Stufe 4 rechnerisch ~90 %) · final 50 % (B, alte Pipeline) | finale Aufgaben sind für A/B/C verbraucht — eine neue Gegenprobe nur auf dein Wort; Ratenlimits der Free-Modelle |
 | genehmigte Vorschläge mit echter Wirkung | ≥ 8/10 | noch keine Daten (Wirkungs-Rückfrage gebaut) | Vorschläge genehmigen; 24 h später fragt Telegram |
 | erfundene Angaben | < 1 pro 20 | **0,0** (S2, offene Fragen; auch mit Groq: 13 von 40 Antworten von Groq, ehrlich 5/5) | an den finalen Fragen bestätigen |
 | zwei Wochen Wochenrhythmus + ein Vorschlag ohne Nachbessern | 2 Wochen | Rhythmus aktiv seit 22.10. | Zeit; mit dem Code-Spezialisten (Opt-in) realistischer |
@@ -3116,3 +3116,32 @@ Zum Vergleich: lokal qwen2.5:7b, erste Ausgabe im Median 0,9 s (S2). Der Test-Kn
 
 - **Kosten:** Allgemeine Fragen werden durch Jev um ~0,2 s langsamer; Groq bleibt mit insgesamt ~0,4–0,7 s schneller als lokal.
 - **Tests:** Jev hält persönliche Fragen lokal, „allgemein“ geht zu Groq, ohne Jev-Antwort gelten die Regeln, und bei Regel-Treffer wird Jev gar nicht gefragt. Volle Suite **1877 passed, 1 skipped**.
+
+## 2026-10-22 (abends) — B neu gemessen mit der neuen Pipeline: 81 % — Ziel ≥ 70 % auf den offenen Aufgaben erreicht
+
+`results/2026-10-22_B3/` (Laguna S 2.1, mehrere Dateien in einem Aufruf, Test-Kontext, Codegen Runde 3):
+
+| S1 offene Aufgaben (Laguna S 2.1) | B2 (vorher) | **B3 (neue Pipeline)** |
+|---|---|---|
+| erster Versuch | 28/48 = 58 % | **33/48 = 69 %** |
+| nach Reparatur | 32/48 = 67 % | **39/48 = 81 %** |
+| Stufe 1 neue Funktion | 4/9 | 6/9 |
+| Stufe 2 Methode ändern / 3 Fehler beheben | 8/9 · 9/9 | 9/9 · 9/9 |
+| Stufe 4 zwei Dateien | 0/6 | 1/6 → **5/6** nach Korrektur (siehe unten) |
+| Stufe 5 neuer Intent | 8/9 | **9/9** |
+| Stufe 6 Test schreiben | 3/6 | **5/6** (Test-Kontext) |
+| Anbieter-Ausfälle (429, leer) | 3 | 4 |
+
+**Gefunden und behoben (Stufe 4):**
+- **Ursache:** Die Anfragen über zwei Dateien (~18.000 Zeichen) kappte die Datenschleuse beim Code-Limit von 16.000 Zeichen (`gekappt`). Weil die Aufgabe am Ende des Prompts stand, fiel genau sie weg.
+- **Behebung:**
+  - Das Code-Limit liegt jetzt bei 48.000 Zeichen; die Code-Modelle fassen 262k Tokens.
+  - Bei mehreren Dateien steht die Aufgabe jetzt ZUERST im Prompt.
+- **Nachmessung nur der zwei Stufe-4-Aufgaben** (`results/2026-10-22_B3-stufe4/`, je 3 Läufe): **5/6**, 4 davon im ersten Versuch. Der eine Fehlschlag war wieder eine ausbleibende Anbieter-Antwort.
+- **Rechnerisch** (B3 mit den Stufe-4-Läufen der Nachmessung): 43/48 ≈ **90 %**. Das ist eine Kombination zweier Läufe, keine einzelne Messung.
+
+**Einordnung:**
+- **Offene Aufgaben:** Mit der Pipeline vom Abend liegt der Code-Spezialist der Selbstentwicklung (Laguna) klar über dem Ziel von 70 %. Die Verbesserungen (Test-Kontext, mehrere Dateien, Toleranzen) stammen aus den offenen Aufgaben.
+- **Finale Aufgaben:** Ob das verallgemeinert, zeigen nur die finalen Aufgaben. Die sind für A, B und C einmal verbraucht (Phase-2-Stand: B 50 %). Eine neue Gegenprobe braucht deine Entscheidung: entweder ein neuer Satz finaler Aufgaben (baue ich, versteckt im Privatordner) oder die alten ein zweites Mal (dann zählen sie nicht mehr als unberührt).
+- **Größtes Rest-Risiko:** Ratenlimits und Leerantworten der Free-Modelle am Abend (4–6 je 48 Läufe). In der Selbstentwicklung fängt die Kette Laguna → Laguna XS → North Mini Code → lokal sie ab.
+- Volle Suite **1877 passed, 1 skipped**.

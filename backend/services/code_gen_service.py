@@ -283,11 +283,12 @@ class CodeGenService:
         for target, content in contents.items():
             tested = self._tested_code_context(content, base, suggestion) if Path(target).name.startswith("test_") else ""
             sections.append(f"Datei: {target}\n\n{self._file_context(content, suggestion)}\n\n{tested}")
+        # Aufgabe ZUERST: wird eine lange Anfrage irgendwo gekürzt, fehlt eher Datei-Kontext als die Aufgabe selbst
         user_prompt = (
-            "".join(sections)
-            + f"Gewünschte Änderung: {suggestion.get('description', '')}\n"
+            f"Gewünschte Änderung: {suggestion.get('description', '')}\n"
             + f"Begründung: {suggestion.get('rationale', '')}\n"
-            + MULTI_FILE_INSTRUCTION
+            + MULTI_FILE_INSTRUCTION + "\n"
+            + "".join(sections)
         )
         if prior_error:
             user_prompt += (f"\nDein letzter Versuch war nicht verwendbar:\n{prior_error}\n\n"

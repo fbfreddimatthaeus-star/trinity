@@ -284,7 +284,7 @@
     "image_providers": ["gemini"],
     "local_shortening": true,
     "private_terms": [],
-    "max_chars": {"code": 16000, "research": 24000, "repo": 3000000}
+    "max_chars": {"code": 48000, "research": 24000, "repo": 3000000}
   },
   "specialists": {
     "enabled": false,
