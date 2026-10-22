@@ -2875,3 +2875,24 @@ Lauf: `results/2026-10-22_B/`, 16 offene Aufgaben × 3. Gleiche Pipeline wie A n
 **Tests:** Volle Suite **1853 passed, 1 skipped**.
 
 **Läuft:** B neu (`results/2026-10-22_B2/`). Danach C neu, A neu und je einmal die finalen Aufgaben.
+
+## 2026-10-22 — B neu gemessen (16k Tokens, Codegen Runde 2): 67 %, im Rauschen gleich wie vorher
+
+`results/2026-10-22_B2/`:
+- **Gesamt:** 32/48 = **67 %** nach Reparatur, erster Versuch 28/48 = 58 %. Vorher 69 % / 56 %; der Unterschied liegt im Rauschmaß.
+- **Nach Stufen:** 1: 4/9 (vorher 2/9), 2: 8/9, 3: 9/9, 4: **0/6** (vorher 2/6), 5: 8/9, 6: 3/6.
+- **Aufwand:** 87 Anfragen, 0 $.
+
+**Korrektur zu gestern Mittag:**
+- **B:** Die 3 Leerantworten im ersten B-Lauf waren wohl doch echte Anbieterfehler, nicht das Token-Limit. Eine kam nach 6 s, und B lag im Schnitt bei ~400 Ausgabe-Tokens, weit unter 4.096. In B2 gab es keine einzige Antwort am Limit (höchstens 2.186 Tokens).
+- **C:** Bei C trifft der Befund dagegen zu: Die Leerantworten dauerten 40–100 s, und die Treffer endeten bei 4.091–4.094 Tokens. C wird gerade mit 16k neu gemessen.
+- **Anbieter-Ausfälle in B2:** 3 Läufe, diesmal durch Ratenlimits (4× HTTP 429) und eine Leerantwort. Ohne sie wären es 32/45 = 71 %.
+
+**Was die Toleranzen Runde 2 gebracht haben:** Netto nichts Messbares. Laguna macht immer wieder ANDERE Formfehler:
+- Erklärsätze zwischen den Bausteinen („Ein Trupp funktioniert:“) landen im Code.
+- Eine Funktion steht unter einer `IMPORT:`-Kopfzeile.
+- Kopfzeilen wie `EINTRAG: FUNKTION`.
+- Ein Rumpf-Bruchstück statt der ganzen Funktion.
+- Der Prompt-Beispielname `TABELLE` wird kopiert.
+
+Zwei davon (Erklärsätze, Funktion unter IMPORT) ließen sich auffangen. Die Pipeline bleibt aber bis nach dem Vergleich A/B/C und den finalen Aufgaben **eingefroren**, sonst wäre der Vergleich nicht fair.
