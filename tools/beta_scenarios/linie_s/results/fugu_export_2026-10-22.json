@@ -1,0 +1,1298 @@
+[
+ {
+  "type": "quality_score",
+  "arm": "qwen2.5:7b",
+  "question": "In user_messages.py eine neue Funktion format_duration(seconds: float) -> str ergänzen, die eine Dauer als „3 min 20 s“ ausgibt; unter einer Minute nur „20 s“ (ganze Sekunden, abgerundet). local_timeout() nutzt sie: local_timeout bekommt einen zweiten, optionalen Parameter waited_seconds: float | None = None; ist er gesetzt, wird an den bisherigen Text „ Gewartet: <format_duration(waited_seconds)>.“ angehängt. Ohne den Parameter bleibt der Text genau wie bisher.",
+  "task_type": "code",
+  "score": 3,
+  "timestamp": "2026-10-22T14:30:57+00:00",
+  "source": "linie_s/2026-10-22_A2/s1_format_duration/lauf1"
+ },
+ {
+  "type": "quality_score",
+  "arm": "qwen2.5:7b",
+  "question": "Der Klasse BudgetGuard eine neue Methode remaining_usd(self) -> float hinzufügen: das verbleibende Tagesbudget in US-Dollar (Tageslimit minus spent_today()), nie negativ. check_and_warn() nutzt sie: die Budget-Warnung endet statt mit „verbraucht.“ mit „verbraucht, noch $0.40 übrig.“ (Restbetrag mit zwei Nachkommastellen).",
+  "task_type": "code",
+  "score": 3,
+  "timestamp": "2026-10-22T14:33:18+00:00",
+  "source": "linie_s/2026-10-22_A2/s1_remaining_usd/lauf1"
+ },
+ {
+  "type": "quality_score",
+  "arm": "qwen2.5:7b",
+  "question": "In token_log.py eine neue Funktion format_tokens(count: int) -> str ergänzen: unter 10 000 die Zahl selbst („1200“), ab 10 000 in Tausend mit einer Nachkommastelle und deutschem Komma („12,3k“), ab einer Million in Millionen („2,5M“). weekly_report() nutzt sie in der Kosten-Zeile für die Token-Zahl je Anbieter — an beiden Stellen, mit und ohne Preis.",
+  "task_type": "code",
+  "score": 1,
+  "timestamp": "2026-10-22T14:33:39+00:00",
+  "source": "linie_s/2026-10-22_A2/s1_format_tokens/lauf1"
+ },
+ {
+  "type": "quality_score",
+  "arm": "qwen2.5:7b",
+  "question": "BudgetGuard.spent_pct() soll höchstens 999.0 zurückgeben — bei sehr kleinen Tageslimits entstehen sonst riesige Prozentwerte. Sonst bleibt alles gleich.",
+  "task_type": "code",
+  "score": 5,
+  "timestamp": "2026-10-22T14:35:54+00:00",
+  "source": "linie_s/2026-10-22_A2/s2_spent_pct_cap/lauf1"
+ },
+ {
+  "type": "quality_score",
+  "arm": "qwen2.5:7b",
+  "question": "ModelRouter._general_fallback() soll für einen Provider-Namen, der nicht in CLOUD_PROVIDERS steht, sofort False liefern, ohne provider_config aufzurufen. Sonst bleibt alles gleich.",
+  "task_type": "code",
+  "score": 3,
+  "timestamp": "2026-10-22T14:38:17+00:00",
+  "source": "linie_s/2026-10-22_A2/s2_general_fallback/lauf1"
+ },
+ {
+  "type": "quality_score",
+  "arm": "qwen2.5:7b",
+  "question": "Im Dict _PROVIDER_LABELS einen Eintrag für den Provider \"xai\" mit der Anzeige \"xAI\" ergänzen.",
+  "task_type": "code",
+  "score": 5,
+  "timestamp": "2026-10-22T14:40:32+00:00",
+  "source": "linie_s/2026-10-22_A2/s2_xai_label/lauf1"
+ },
+ {
+  "type": "quality_score",
+  "arm": "qwen2.5:7b",
+  "question": "Der Test backend/tests/test_bench_as_count.py::test_as_count_zero_stays_zero schlägt fehl (as_count(0) liefert 1 statt 0). Behebe den Fehler in token_log.as_count() — der Test selbst ist richtig und bleibt unverändert.",
+  "task_type": "code",
+  "score": 5,
+  "timestamp": "2026-10-22T14:42:51+00:00",
+  "source": "linie_s/2026-10-22_A2/s3_as_count/lauf1"
+ },
+ {
+  "type": "quality_score",
+  "arm": "qwen2.5:7b",
+  "question": "Der Test backend/tests/test_bench_memory_status.py::test_very_low_memory_is_critical schlägt fehl: bei 0,4 GB freiem Arbeitsspeicher meldet MemoryGuard.status() LOW statt CRITICAL. Behebe den Fehler in backend/services/memory_guard.py — der Test ist richtig.",
+  "task_type": "code",
+  "score": 1,
+  "timestamp": "2026-10-22T14:43:01+00:00",
+  "source": "linie_s/2026-10-22_A2/s3_memory_status/lauf1"
+ },
+ {
+  "type": "quality_score",
+  "arm": "qwen2.5:7b",
+  "question": "Der Test backend/tests/test_bench_close_app.py::test_not_running_without_name_starts_with_capital schlägt fehl: close_app_result(\"not_running\", \"\") liefert „die App läuft gerade nicht.“ mit kleinem Satzanfang. Behebe den Fehler in backend/services/user_messages.py — der Test ist richtig.",
+  "task_type": "code",
+  "score": 3,
+  "timestamp": "2026-10-22T14:45:27+00:00",
+  "source": "linie_s/2026-10-22_A2/s3_close_app_subject/lauf1"
+ },
+ {
+  "type": "quality_score",
+  "arm": "qwen2.5:7b",
+  "question": "Die Budget-Warnung soll ihren Text wie alle Nutzer-Meldungen aus user_messages.py beziehen: neue Funktion budget_warning(pct: float, limit_usd: float) -> str in backend/services/user_messages.py, die genau den bisherigen Text liefert („Budget-Warnung: 85% des Tagesbudgets ($2.00) verbraucht.“), und BudgetGuard.check_and_warn() in backend/services/budget_guard.py nutzt sie statt des eigenen f-Strings. Was der Nutzer sieht, bleibt gleich.",
+  "task_type": "code",
+  "score": 1,
+  "timestamp": "2026-10-22T14:45:39+00:00",
+  "source": "linie_s/2026-10-22_A2/s4_budget_message/lauf1"
+ },
+ {
+  "type": "quality_score",
+  "arm": "qwen2.5:7b",
+  "question": "Die festen Sätze des ProactiveAgent sollen wie alle Nutzer-Meldungen in user_messages.py stehen: zwei neue Funktionen in backend/services/user_messages.py — idle_check_in() -> str liefert „Ich bin noch da. Brauchst du was?“, fact_noted(fact: str) -> str liefert „Kurz notiert: <fact>“. ProactiveAgent.maybe_get_message() in backend/services/proactive_agent.py nutzt beide statt der eigenen Texte; was der Nutzer sieht, bleibt gleich.",
+  "task_type": "code",
+  "score": 5,
+  "timestamp": "2026-10-22T14:48:05+00:00",
+  "source": "linie_s/2026-10-22_A2/s4_proactive_texts/lauf1"
+ },
+ {
+  "type": "quality_score",
+  "arm": "qwen2.5:7b",
+  "question": "Einen neuen Intent „wuerfeln“ ergänzen: ein neuer Eintrag in INTENT_KEYWORDS mit den Wortgruppen [\"würfel\", \"wirf einen würfel\"] und eine neue Methode handle_wuerfeln(self, text) -> str in der Klasse Orchestrator (nach dem Vorbild von handle_briefing), die eine Zufallszahl von 1 bis 6 als Satz zurückgibt, z.B. „Ich würfle: 4.“",
+  "task_type": "code",
+  "score": 3,
+  "timestamp": "2026-10-22T14:50:28+00:00",
+  "source": "linie_s/2026-10-22_A2/s5_wuerfeln/lauf1"
+ },
+ {
+  "type": "quality_score",
+  "arm": "qwen2.5:7b",
+  "question": "Einen neuen Intent „muenzwurf“ ergänzen: ein neuer Eintrag in INTENT_KEYWORDS mit den Wortgruppen [\"münze\", \"kopf oder zahl\"] und eine neue Methode handle_muenzwurf(self, text) -> str in der Klasse Orchestrator (nach dem Vorbild von handle_briefing), die zufällig „Kopf“ oder „Zahl“ als Satz zurückgibt, z.B. „Die Münze zeigt: Kopf.“",
+  "task_type": "code",
+  "score": 5,
+  "timestamp": "2026-10-22T14:52:45+00:00",
+  "source": "linie_s/2026-10-22_A2/s5_muenzwurf/lauf1"
+ },
+ {
+  "type": "quality_score",
+  "arm": "qwen2.5:7b",
+  "question": "Einen neuen Intent „uhrzeit“ ergänzen: ein neuer Eintrag in INTENT_KEYWORDS mit den Wortgruppen [\"uhrzeit\"] (nur dieses Wort — „Wie spät ist es?“ bleibt ein normaler Chat) und eine neue Methode handle_uhrzeit(self, text) -> str in der Klasse Orchestrator (nach dem Vorbild von handle_briefing), die die aktuelle Uhrzeit als Satz zurückgibt, z.B. „Es ist 14:05 Uhr.“ (Stunden und Minuten aus datetime.now()).",
+  "task_type": "code",
+  "score": 5,
+  "timestamp": "2026-10-22T14:55:01+00:00",
+  "source": "linie_s/2026-10-22_A2/s5_uhrzeit/lauf1"
+ },
+ {
+  "type": "quality_score",
+  "arm": "qwen2.5:7b",
+  "question": "In backend/tests/test_bench_as_count_tests.py pytest-Testfunktionen für token_log.as_count() schreiben (die Datei enthält bisher nur den Import): ganze Zahlen bleiben gleich (as_count(42) == 42), negative Werte werden 0, eine Zahl als Text („12“) wird zur Zahl, unbrauchbare Werte (None, „x“) werden 0. Am Code von as_count selbst nichts ändern.",
+  "task_type": "code",
+  "score": 5,
+  "timestamp": "2026-10-22T14:57:25+00:00",
+  "source": "linie_s/2026-10-22_A2/s6_as_count_tests/lauf1"
+ },
+ {
+  "type": "quality_score",
+  "arm": "qwen2.5:7b",
+  "question": "In backend/tests/test_bench_close_app_tests.py pytest-Testfunktionen für user_messages.close_app_result() schreiben (die Datei enthält bisher nur den Import): „closed“ mit Namen → „Word geschlossen.“, ohne Namen → „Die App ist geschlossen.“; „not_running“ ohne Namen → „Die App läuft gerade nicht.“, mit Namen → „Word läuft gerade nicht.“; bei „protected“ sagt der Text, dass Trinity die App nicht von sich aus schließt; ein unbekanntes Ergebnis liefert CLOSE_APP_UNAVAILABLE. Am Code selbst nichts ändern.",
+  "task_type": "code",
+  "score": 1,
+  "timestamp": "2026-10-22T14:57:33+00:00",
+  "source": "linie_s/2026-10-22_A2/s6_close_app_tests/lauf1"
+ },
+ {
+  "type": "quality_score",
+  "arm": "qwen2.5:7b",
+  "question": "In user_messages.py eine neue Funktion format_duration(seconds: float) -> str ergänzen, die eine Dauer als „3 min 20 s“ ausgibt; unter einer Minute nur „20 s“ (ganze Sekunden, abgerundet). local_timeout() nutzt sie: local_timeout bekommt einen zweiten, optionalen Parameter waited_seconds: float | None = None; ist er gesetzt, wird an den bisherigen Text „ Gewartet: <format_duration(waited_seconds)>.“ angehängt. Ohne den Parameter bleibt der Text genau wie bisher.",
+  "task_type": "code",
+  "score": 3,
+  "timestamp": "2026-10-22T14:59:55+00:00",
+  "source": "linie_s/2026-10-22_A2/s1_format_duration/lauf2"
+ },
+ {
+  "type": "quality_score",
+  "arm": "qwen2.5:7b",
+  "question": "Der Klasse BudgetGuard eine neue Methode remaining_usd(self) -> float hinzufügen: das verbleibende Tagesbudget in US-Dollar (Tageslimit minus spent_today()), nie negativ. check_and_warn() nutzt sie: die Budget-Warnung endet statt mit „verbraucht.“ mit „verbraucht, noch $0.40 übrig.“ (Restbetrag mit zwei Nachkommastellen).",
+  "task_type": "code",
+  "score": 1,
+  "timestamp": "2026-10-22T15:00:05+00:00",
+  "source": "linie_s/2026-10-22_A2/s1_remaining_usd/lauf2"
+ },
+ {
+  "type": "quality_score",
+  "arm": "qwen2.5:7b",
+  "question": "In token_log.py eine neue Funktion format_tokens(count: int) -> str ergänzen: unter 10 000 die Zahl selbst („1200“), ab 10 000 in Tausend mit einer Nachkommastelle und deutschem Komma („12,3k“), ab einer Million in Millionen („2,5M“). weekly_report() nutzt sie in der Kosten-Zeile für die Token-Zahl je Anbieter — an beiden Stellen, mit und ohne Preis.",
+  "task_type": "code",
+  "score": 1,
+  "timestamp": "2026-10-22T15:00:15+00:00",
+  "source": "linie_s/2026-10-22_A2/s1_format_tokens/lauf2"
+ },
+ {
+  "type": "quality_score",
+  "arm": "qwen2.5:7b",
+  "question": "BudgetGuard.spent_pct() soll höchstens 999.0 zurückgeben — bei sehr kleinen Tageslimits entstehen sonst riesige Prozentwerte. Sonst bleibt alles gleich.",
+  "task_type": "code",
+  "score": 5,
+  "timestamp": "2026-10-22T15:02:31+00:00",
+  "source": "linie_s/2026-10-22_A2/s2_spent_pct_cap/lauf2"
+ },
+ {
+  "type": "quality_score",
+  "arm": "qwen2.5:7b",
+  "question": "ModelRouter._general_fallback() soll für einen Provider-Namen, der nicht in CLOUD_PROVIDERS steht, sofort False liefern, ohne provider_config aufzurufen. Sonst bleibt alles gleich.",
+  "task_type": "code",
+  "score": 3,
+  "timestamp": "2026-10-22T15:04:51+00:00",
+  "source": "linie_s/2026-10-22_A2/s2_general_fallback/lauf2"
+ },
+ {
+  "type": "quality_score",
+  "arm": "qwen2.5:7b",
+  "question": "Im Dict _PROVIDER_LABELS einen Eintrag für den Provider \"xai\" mit der Anzeige \"xAI\" ergänzen.",
+  "task_type": "code",
+  "score": 5,
+  "timestamp": "2026-10-22T15:07:09+00:00",
+  "source": "linie_s/2026-10-22_A2/s2_xai_label/lauf2"
+ },
+ {
+  "type": "quality_score",
+  "arm": "qwen2.5:7b",
+  "question": "Der Test backend/tests/test_bench_as_count.py::test_as_count_zero_stays_zero schlägt fehl (as_count(0) liefert 1 statt 0). Behebe den Fehler in token_log.as_count() — der Test selbst ist richtig und bleibt unverändert.",
+  "task_type": "code",
+  "score": 5,
+  "timestamp": "2026-10-22T15:09:33+00:00",
+  "source": "linie_s/2026-10-22_A2/s3_as_count/lauf2"
+ },
+ {
+  "type": "quality_score",
+  "arm": "qwen2.5:7b",
+  "question": "Der Test backend/tests/test_bench_memory_status.py::test_very_low_memory_is_critical schlägt fehl: bei 0,4 GB freiem Arbeitsspeicher meldet MemoryGuard.status() LOW statt CRITICAL. Behebe den Fehler in backend/services/memory_guard.py — der Test ist richtig.",
+  "task_type": "code",
+  "score": 1,
+  "timestamp": "2026-10-22T15:09:44+00:00",
+  "source": "linie_s/2026-10-22_A2/s3_memory_status/lauf2"
+ },
+ {
+  "type": "quality_score",
+  "arm": "qwen2.5:7b",
+  "question": "Der Test backend/tests/test_bench_close_app.py::test_not_running_without_name_starts_with_capital schlägt fehl: close_app_result(\"not_running\", \"\") liefert „die App läuft gerade nicht.“ mit kleinem Satzanfang. Behebe den Fehler in backend/services/user_messages.py — der Test ist richtig.",
+  "task_type": "code",
+  "score": 3,
+  "timestamp": "2026-10-22T15:12:13+00:00",
+  "source": "linie_s/2026-10-22_A2/s3_close_app_subject/lauf2"
+ },
+ {
+  "type": "quality_score",
+  "arm": "qwen2.5:7b",
+  "question": "Die Budget-Warnung soll ihren Text wie alle Nutzer-Meldungen aus user_messages.py beziehen: neue Funktion budget_warning(pct: float, limit_usd: float) -> str in backend/services/user_messages.py, die genau den bisherigen Text liefert („Budget-Warnung: 85% des Tagesbudgets ($2.00) verbraucht.“), und BudgetGuard.check_and_warn() in backend/services/budget_guard.py nutzt sie statt des eigenen f-Strings. Was der Nutzer sieht, bleibt gleich.",
+  "task_type": "code",
+  "score": 1,
+  "timestamp": "2026-10-22T15:12:30+00:00",
+  "source": "linie_s/2026-10-22_A2/s4_budget_message/lauf2"
+ },
+ {
+  "type": "quality_score",
+  "arm": "qwen2.5:7b",
+  "question": "Die festen Sätze des ProactiveAgent sollen wie alle Nutzer-Meldungen in user_messages.py stehen: zwei neue Funktionen in backend/services/user_messages.py — idle_check_in() -> str liefert „Ich bin noch da. Brauchst du was?“, fact_noted(fact: str) -> str liefert „Kurz notiert: <fact>“. ProactiveAgent.maybe_get_message() in backend/services/proactive_agent.py nutzt beide statt der eigenen Texte; was der Nutzer sieht, bleibt gleich.",
+  "task_type": "code",
+  "score": 3,
+  "timestamp": "2026-10-22T15:15:15+00:00",
+  "source": "linie_s/2026-10-22_A2/s4_proactive_texts/lauf2"
+ },
+ {
+  "type": "quality_score",
+  "arm": "qwen2.5:7b",
+  "question": "Einen neuen Intent „wuerfeln“ ergänzen: ein neuer Eintrag in INTENT_KEYWORDS mit den Wortgruppen [\"würfel\", \"wirf einen würfel\"] und eine neue Methode handle_wuerfeln(self, text) -> str in der Klasse Orchestrator (nach dem Vorbild von handle_briefing), die eine Zufallszahl von 1 bis 6 als Satz zurückgibt, z.B. „Ich würfle: 4.“",
+  "task_type": "code",
+  "score": 1,
+  "timestamp": "2026-10-22T15:15:23+00:00",
+  "source": "linie_s/2026-10-22_A2/s5_wuerfeln/lauf2"
+ },
+ {
+  "type": "quality_score",
+  "arm": "qwen2.5:7b",
+  "question": "Einen neuen Intent „muenzwurf“ ergänzen: ein neuer Eintrag in INTENT_KEYWORDS mit den Wortgruppen [\"münze\", \"kopf oder zahl\"] und eine neue Methode handle_muenzwurf(self, text) -> str in der Klasse Orchestrator (nach dem Vorbild von handle_briefing), die zufällig „Kopf“ oder „Zahl“ als Satz zurückgibt, z.B. „Die Münze zeigt: Kopf.“",
+  "task_type": "code",
+  "score": 3,
+  "timestamp": "2026-10-22T15:17:56+00:00",
+  "source": "linie_s/2026-10-22_A2/s5_muenzwurf/lauf2"
+ },
+ {
+  "type": "quality_score",
+  "arm": "qwen2.5:7b",
+  "question": "Einen neuen Intent „uhrzeit“ ergänzen: ein neuer Eintrag in INTENT_KEYWORDS mit den Wortgruppen [\"uhrzeit\"] (nur dieses Wort — „Wie spät ist es?“ bleibt ein normaler Chat) und eine neue Methode handle_uhrzeit(self, text) -> str in der Klasse Orchestrator (nach dem Vorbild von handle_briefing), die die aktuelle Uhrzeit als Satz zurückgibt, z.B. „Es ist 14:05 Uhr.“ (Stunden und Minuten aus datetime.now()).",
+  "task_type": "code",
+  "score": 5,
+  "timestamp": "2026-10-22T15:20:27+00:00",
+  "source": "linie_s/2026-10-22_A2/s5_uhrzeit/lauf2"
+ },
+ {
+  "type": "quality_score",
+  "arm": "qwen2.5:7b",
+  "question": "In backend/tests/test_bench_as_count_tests.py pytest-Testfunktionen für token_log.as_count() schreiben (die Datei enthält bisher nur den Import): ganze Zahlen bleiben gleich (as_count(42) == 42), negative Werte werden 0, eine Zahl als Text („12“) wird zur Zahl, unbrauchbare Werte (None, „x“) werden 0. Am Code von as_count selbst nichts ändern.",
+  "task_type": "code",
+  "score": 5,
+  "timestamp": "2026-10-22T15:23:03+00:00",
+  "source": "linie_s/2026-10-22_A2/s6_as_count_tests/lauf2"
+ },
+ {
+  "type": "quality_score",
+  "arm": "qwen2.5:7b",
+  "question": "In backend/tests/test_bench_close_app_tests.py pytest-Testfunktionen für user_messages.close_app_result() schreiben (die Datei enthält bisher nur den Import): „closed“ mit Namen → „Word geschlossen.“, ohne Namen → „Die App ist geschlossen.“; „not_running“ ohne Namen → „Die App läuft gerade nicht.“, mit Namen → „Word läuft gerade nicht.“; bei „protected“ sagt der Text, dass Trinity die App nicht von sich aus schließt; ein unbekanntes Ergebnis liefert CLOSE_APP_UNAVAILABLE. Am Code selbst nichts ändern.",
+  "task_type": "code",
+  "score": 1,
+  "timestamp": "2026-10-22T15:23:14+00:00",
+  "source": "linie_s/2026-10-22_A2/s6_close_app_tests/lauf2"
+ },
+ {
+  "type": "quality_score",
+  "arm": "qwen2.5:7b",
+  "question": "In user_messages.py eine neue Funktion format_duration(seconds: float) -> str ergänzen, die eine Dauer als „3 min 20 s“ ausgibt; unter einer Minute nur „20 s“ (ganze Sekunden, abgerundet). local_timeout() nutzt sie: local_timeout bekommt einen zweiten, optionalen Parameter waited_seconds: float | None = None; ist er gesetzt, wird an den bisherigen Text „ Gewartet: <format_duration(waited_seconds)>.“ angehängt. Ohne den Parameter bleibt der Text genau wie bisher.",
+  "task_type": "code",
+  "score": 1,
+  "timestamp": "2026-10-22T15:23:27+00:00",
+  "source": "linie_s/2026-10-22_A2/s1_format_duration/lauf3"
+ },
+ {
+  "type": "quality_score",
+  "arm": "qwen2.5:7b",
+  "question": "Der Klasse BudgetGuard eine neue Methode remaining_usd(self) -> float hinzufügen: das verbleibende Tagesbudget in US-Dollar (Tageslimit minus spent_today()), nie negativ. check_and_warn() nutzt sie: die Budget-Warnung endet statt mit „verbraucht.“ mit „verbraucht, noch $0.40 übrig.“ (Restbetrag mit zwei Nachkommastellen).",
+  "task_type": "code",
+  "score": 5,
+  "timestamp": "2026-10-22T15:25:59+00:00",
+  "source": "linie_s/2026-10-22_A2/s1_remaining_usd/lauf3"
+ },
+ {
+  "type": "quality_score",
+  "arm": "qwen2.5:7b",
+  "question": "In token_log.py eine neue Funktion format_tokens(count: int) -> str ergänzen: unter 10 000 die Zahl selbst („1200“), ab 10 000 in Tausend mit einer Nachkommastelle und deutschem Komma („12,3k“), ab einer Million in Millionen („2,5M“). weekly_report() nutzt sie in der Kosten-Zeile für die Token-Zahl je Anbieter — an beiden Stellen, mit und ohne Preis.",
+  "task_type": "code",
+  "score": 1,
+  "timestamp": "2026-10-22T15:26:13+00:00",
+  "source": "linie_s/2026-10-22_A2/s1_format_tokens/lauf3"
+ },
+ {
+  "type": "quality_score",
+  "arm": "qwen2.5:7b",
+  "question": "BudgetGuard.spent_pct() soll höchstens 999.0 zurückgeben — bei sehr kleinen Tageslimits entstehen sonst riesige Prozentwerte. Sonst bleibt alles gleich.",
+  "task_type": "code",
+  "score": 5,
+  "timestamp": "2026-10-22T15:28:41+00:00",
+  "source": "linie_s/2026-10-22_A2/s2_spent_pct_cap/lauf3"
+ },
+ {
+  "type": "quality_score",
+  "arm": "qwen2.5:7b",
+  "question": "ModelRouter._general_fallback() soll für einen Provider-Namen, der nicht in CLOUD_PROVIDERS steht, sofort False liefern, ohne provider_config aufzurufen. Sonst bleibt alles gleich.",
+  "task_type": "code",
+  "score": 5,
+  "timestamp": "2026-10-22T15:31:10+00:00",
+  "source": "linie_s/2026-10-22_A2/s2_general_fallback/lauf3"
+ },
+ {
+  "type": "quality_score",
+  "arm": "qwen2.5:7b",
+  "question": "Im Dict _PROVIDER_LABELS einen Eintrag für den Provider \"xai\" mit der Anzeige \"xAI\" ergänzen.",
+  "task_type": "code",
+  "score": 5,
+  "timestamp": "2026-10-22T15:33:40+00:00",
+  "source": "linie_s/2026-10-22_A2/s2_xai_label/lauf3"
+ },
+ {
+  "type": "quality_score",
+  "arm": "qwen2.5:7b",
+  "question": "Der Test backend/tests/test_bench_as_count.py::test_as_count_zero_stays_zero schlägt fehl (as_count(0) liefert 1 statt 0). Behebe den Fehler in token_log.as_count() — der Test selbst ist richtig und bleibt unverändert.",
+  "task_type": "code",
+  "score": 5,
+  "timestamp": "2026-10-22T15:36:01+00:00",
+  "source": "linie_s/2026-10-22_A2/s3_as_count/lauf3"
+ },
+ {
+  "type": "quality_score",
+  "arm": "qwen2.5:7b",
+  "question": "Der Test backend/tests/test_bench_memory_status.py::test_very_low_memory_is_critical schlägt fehl: bei 0,4 GB freiem Arbeitsspeicher meldet MemoryGuard.status() LOW statt CRITICAL. Behebe den Fehler in backend/services/memory_guard.py — der Test ist richtig.",
+  "task_type": "code",
+  "score": 1,
+  "timestamp": "2026-10-22T15:36:10+00:00",
+  "source": "linie_s/2026-10-22_A2/s3_memory_status/lauf3"
+ },
+ {
+  "type": "quality_score",
+  "arm": "qwen2.5:7b",
+  "question": "Der Test backend/tests/test_bench_close_app.py::test_not_running_without_name_starts_with_capital schlägt fehl: close_app_result(\"not_running\", \"\") liefert „die App läuft gerade nicht.“ mit kleinem Satzanfang. Behebe den Fehler in backend/services/user_messages.py — der Test ist richtig.",
+  "task_type": "code",
+  "score": 3,
+  "timestamp": "2026-10-22T15:38:40+00:00",
+  "source": "linie_s/2026-10-22_A2/s3_close_app_subject/lauf3"
+ },
+ {
+  "type": "quality_score",
+  "arm": "qwen2.5:7b",
+  "question": "Die Budget-Warnung soll ihren Text wie alle Nutzer-Meldungen aus user_messages.py beziehen: neue Funktion budget_warning(pct: float, limit_usd: float) -> str in backend/services/user_messages.py, die genau den bisherigen Text liefert („Budget-Warnung: 85% des Tagesbudgets ($2.00) verbraucht.“), und BudgetGuard.check_and_warn() in backend/services/budget_guard.py nutzt sie statt des eigenen f-Strings. Was der Nutzer sieht, bleibt gleich.",
+  "task_type": "code",
+  "score": 1,
+  "timestamp": "2026-10-22T15:38:55+00:00",
+  "source": "linie_s/2026-10-22_A2/s4_budget_message/lauf3"
+ },
+ {
+  "type": "quality_score",
+  "arm": "qwen2.5:7b",
+  "question": "Die festen Sätze des ProactiveAgent sollen wie alle Nutzer-Meldungen in user_messages.py stehen: zwei neue Funktionen in backend/services/user_messages.py — idle_check_in() -> str liefert „Ich bin noch da. Brauchst du was?“, fact_noted(fact: str) -> str liefert „Kurz notiert: <fact>“. ProactiveAgent.maybe_get_message() in backend/services/proactive_agent.py nutzt beide statt der eigenen Texte; was der Nutzer sieht, bleibt gleich.",
+  "task_type": "code",
+  "score": 5,
+  "timestamp": "2026-10-22T15:41:22+00:00",
+  "source": "linie_s/2026-10-22_A2/s4_proactive_texts/lauf3"
+ },
+ {
+  "type": "quality_score",
+  "arm": "qwen2.5:7b",
+  "question": "Einen neuen Intent „wuerfeln“ ergänzen: ein neuer Eintrag in INTENT_KEYWORDS mit den Wortgruppen [\"würfel\", \"wirf einen würfel\"] und eine neue Methode handle_wuerfeln(self, text) -> str in der Klasse Orchestrator (nach dem Vorbild von handle_briefing), die eine Zufallszahl von 1 bis 6 als Satz zurückgibt, z.B. „Ich würfle: 4.“",
+  "task_type": "code",
+  "score": 3,
+  "timestamp": "2026-10-22T15:43:39+00:00",
+  "source": "linie_s/2026-10-22_A2/s5_wuerfeln/lauf3"
+ },
+ {
+  "type": "quality_score",
+  "arm": "qwen2.5:7b",
+  "question": "Einen neuen Intent „muenzwurf“ ergänzen: ein neuer Eintrag in INTENT_KEYWORDS mit den Wortgruppen [\"münze\", \"kopf oder zahl\"] und eine neue Methode handle_muenzwurf(self, text) -> str in der Klasse Orchestrator (nach dem Vorbild von handle_briefing), die zufällig „Kopf“ oder „Zahl“ als Satz zurückgibt, z.B. „Die Münze zeigt: Kopf.“",
+  "task_type": "code",
+  "score": 1,
+  "timestamp": "2026-10-22T15:43:46+00:00",
+  "source": "linie_s/2026-10-22_A2/s5_muenzwurf/lauf3"
+ },
+ {
+  "type": "quality_score",
+  "arm": "qwen2.5:7b",
+  "question": "Einen neuen Intent „uhrzeit“ ergänzen: ein neuer Eintrag in INTENT_KEYWORDS mit den Wortgruppen [\"uhrzeit\"] (nur dieses Wort — „Wie spät ist es?“ bleibt ein normaler Chat) und eine neue Methode handle_uhrzeit(self, text) -> str in der Klasse Orchestrator (nach dem Vorbild von handle_briefing), die die aktuelle Uhrzeit als Satz zurückgibt, z.B. „Es ist 14:05 Uhr.“ (Stunden und Minuten aus datetime.now()).",
+  "task_type": "code",
+  "score": 5,
+  "timestamp": "2026-10-22T15:46:06+00:00",
+  "source": "linie_s/2026-10-22_A2/s5_uhrzeit/lauf3"
+ },
+ {
+  "type": "quality_score",
+  "arm": "qwen2.5:7b",
+  "question": "In backend/tests/test_bench_as_count_tests.py pytest-Testfunktionen für token_log.as_count() schreiben (die Datei enthält bisher nur den Import): ganze Zahlen bleiben gleich (as_count(42) == 42), negative Werte werden 0, eine Zahl als Text („12“) wird zur Zahl, unbrauchbare Werte (None, „x“) werden 0. Am Code von as_count selbst nichts ändern.",
+  "task_type": "code",
+  "score": 3,
+  "timestamp": "2026-10-22T15:49:38+00:00",
+  "source": "linie_s/2026-10-22_A2/s6_as_count_tests/lauf3"
+ },
+ {
+  "type": "quality_score",
+  "arm": "qwen2.5:7b",
+  "question": "In backend/tests/test_bench_close_app_tests.py pytest-Testfunktionen für user_messages.close_app_result() schreiben (die Datei enthält bisher nur den Import): „closed“ mit Namen → „Word geschlossen.“, ohne Namen → „Die App ist geschlossen.“; „not_running“ ohne Namen → „Die App läuft gerade nicht.“, mit Namen → „Word läuft gerade nicht.“; bei „protected“ sagt der Text, dass Trinity die App nicht von sich aus schließt; ein unbekanntes Ergebnis liefert CLOSE_APP_UNAVAILABLE. Am Code selbst nichts ändern.",
+  "task_type": "code",
+  "score": 1,
+  "timestamp": "2026-10-22T15:49:49+00:00",
+  "source": "linie_s/2026-10-22_A2/s6_close_app_tests/lauf3"
+ },
+ {
+  "type": "quality_score",
+  "arm": "cloud:openrouter:poolside/laguna-s-2.1:free",
+  "question": "In user_messages.py eine neue Funktion format_duration(seconds: float) -> str ergänzen, die eine Dauer als „3 min 20 s“ ausgibt; unter einer Minute nur „20 s“ (ganze Sekunden, abgerundet). local_timeout() nutzt sie: local_timeout bekommt einen zweiten, optionalen Parameter waited_seconds: float | None = None; ist er gesetzt, wird an den bisherigen Text „ Gewartet: <format_duration(waited_seconds)>.“ angehängt. Ohne den Parameter bleibt der Text genau wie bisher.",
+  "task_type": "code",
+  "score": 5,
+  "timestamp": "2026-10-22T10:41:02+00:00",
+  "source": "linie_s/2026-10-22_B2/s1_format_duration/lauf1"
+ },
+ {
+  "type": "quality_score",
+  "arm": "cloud:openrouter:poolside/laguna-s-2.1:free",
+  "question": "Der Klasse BudgetGuard eine neue Methode remaining_usd(self) -> float hinzufügen: das verbleibende Tagesbudget in US-Dollar (Tageslimit minus spent_today()), nie negativ. check_and_warn() nutzt sie: die Budget-Warnung endet statt mit „verbraucht.“ mit „verbraucht, noch $0.40 übrig.“ (Restbetrag mit zwei Nachkommastellen).",
+  "task_type": "code",
+  "score": 5,
+  "timestamp": "2026-10-22T10:43:20+00:00",
+  "source": "linie_s/2026-10-22_B2/s1_remaining_usd/lauf1"
+ },
+ {
+  "type": "quality_score",
+  "arm": "cloud:openrouter:poolside/laguna-s-2.1:free",
+  "question": "In token_log.py eine neue Funktion format_tokens(count: int) -> str ergänzen: unter 10 000 die Zahl selbst („1200“), ab 10 000 in Tausend mit einer Nachkommastelle und deutschem Komma („12,3k“), ab einer Million in Millionen („2,5M“). weekly_report() nutzt sie in der Kosten-Zeile für die Token-Zahl je Anbieter — an beiden Stellen, mit und ohne Preis.",
+  "task_type": "code",
+  "score": 1,
+  "timestamp": "2026-10-22T10:43:48+00:00",
+  "source": "linie_s/2026-10-22_B2/s1_format_tokens/lauf1"
+ },
+ {
+  "type": "quality_score",
+  "arm": "cloud:openrouter:poolside/laguna-s-2.1:free",
+  "question": "BudgetGuard.spent_pct() soll höchstens 999.0 zurückgeben — bei sehr kleinen Tageslimits entstehen sonst riesige Prozentwerte. Sonst bleibt alles gleich.",
+  "task_type": "code",
+  "score": 5,
+  "timestamp": "2026-10-22T10:46:04+00:00",
+  "source": "linie_s/2026-10-22_B2/s2_spent_pct_cap/lauf1"
+ },
+ {
+  "type": "quality_score",
+  "arm": "cloud:openrouter:poolside/laguna-s-2.1:free",
+  "question": "ModelRouter._general_fallback() soll für einen Provider-Namen, der nicht in CLOUD_PROVIDERS steht, sofort False liefern, ohne provider_config aufzurufen. Sonst bleibt alles gleich.",
+  "task_type": "code",
+  "score": 5,
+  "timestamp": "2026-10-22T10:48:20+00:00",
+  "source": "linie_s/2026-10-22_B2/s2_general_fallback/lauf1"
+ },
+ {
+  "type": "quality_score",
+  "arm": "cloud:openrouter:poolside/laguna-s-2.1:free",
+  "question": "Im Dict _PROVIDER_LABELS einen Eintrag für den Provider \"xai\" mit der Anzeige \"xAI\" ergänzen.",
+  "task_type": "code",
+  "score": 5,
+  "timestamp": "2026-10-22T10:50:36+00:00",
+  "source": "linie_s/2026-10-22_B2/s2_xai_label/lauf1"
+ },
+ {
+  "type": "quality_score",
+  "arm": "cloud:openrouter:poolside/laguna-s-2.1:free",
+  "question": "Der Test backend/tests/test_bench_as_count.py::test_as_count_zero_stays_zero schlägt fehl (as_count(0) liefert 1 statt 0). Behebe den Fehler in token_log.as_count() — der Test selbst ist richtig und bleibt unverändert.",
+  "task_type": "code",
+  "score": 5,
+  "timestamp": "2026-10-22T10:52:54+00:00",
+  "source": "linie_s/2026-10-22_B2/s3_as_count/lauf1"
+ },
+ {
+  "type": "quality_score",
+  "arm": "cloud:openrouter:poolside/laguna-s-2.1:free",
+  "question": "Der Test backend/tests/test_bench_memory_status.py::test_very_low_memory_is_critical schlägt fehl: bei 0,4 GB freiem Arbeitsspeicher meldet MemoryGuard.status() LOW statt CRITICAL. Behebe den Fehler in backend/services/memory_guard.py — der Test ist richtig.",
+  "task_type": "code",
+  "score": 5,
+  "timestamp": "2026-10-22T10:55:40+00:00",
+  "source": "linie_s/2026-10-22_B2/s3_memory_status/lauf1"
+ },
+ {
+  "type": "quality_score",
+  "arm": "cloud:openrouter:poolside/laguna-s-2.1:free",
+  "question": "Der Test backend/tests/test_bench_close_app.py::test_not_running_without_name_starts_with_capital schlägt fehl: close_app_result(\"not_running\", \"\") liefert „die App läuft gerade nicht.“ mit kleinem Satzanfang. Behebe den Fehler in backend/services/user_messages.py — der Test ist richtig.",
+  "task_type": "code",
+  "score": 5,
+  "timestamp": "2026-10-22T10:57:59+00:00",
+  "source": "linie_s/2026-10-22_B2/s3_close_app_subject/lauf1"
+ },
+ {
+  "type": "quality_score",
+  "arm": "cloud:openrouter:poolside/laguna-s-2.1:free",
+  "question": "Die Budget-Warnung soll ihren Text wie alle Nutzer-Meldungen aus user_messages.py beziehen: neue Funktion budget_warning(pct: float, limit_usd: float) -> str in backend/services/user_messages.py, die genau den bisherigen Text liefert („Budget-Warnung: 85% des Tagesbudgets ($2.00) verbraucht.“), und BudgetGuard.check_and_warn() in backend/services/budget_guard.py nutzt sie statt des eigenen f-Strings. Was der Nutzer sieht, bleibt gleich.",
+  "task_type": "code",
+  "score": 1,
+  "timestamp": "2026-10-22T10:58:32+00:00",
+  "source": "linie_s/2026-10-22_B2/s4_budget_message/lauf1"
+ },
+ {
+  "type": "quality_score",
+  "arm": "cloud:openrouter:poolside/laguna-s-2.1:free",
+  "question": "Die festen Sätze des ProactiveAgent sollen wie alle Nutzer-Meldungen in user_messages.py stehen: zwei neue Funktionen in backend/services/user_messages.py — idle_check_in() -> str liefert „Ich bin noch da. Brauchst du was?“, fact_noted(fact: str) -> str liefert „Kurz notiert: <fact>“. ProactiveAgent.maybe_get_message() in backend/services/proactive_agent.py nutzt beide statt der eigenen Texte; was der Nutzer sieht, bleibt gleich.",
+  "task_type": "code",
+  "score": 1,
+  "timestamp": "2026-10-22T11:00:10+00:00",
+  "source": "linie_s/2026-10-22_B2/s4_proactive_texts/lauf1"
+ },
+ {
+  "type": "quality_score",
+  "arm": "cloud:openrouter:poolside/laguna-s-2.1:free",
+  "question": "Einen neuen Intent „wuerfeln“ ergänzen: ein neuer Eintrag in INTENT_KEYWORDS mit den Wortgruppen [\"würfel\", \"wirf einen würfel\"] und eine neue Methode handle_wuerfeln(self, text) -> str in der Klasse Orchestrator (nach dem Vorbild von handle_briefing), die eine Zufallszahl von 1 bis 6 als Satz zurückgibt, z.B. „Ich würfle: 4.“",
+  "task_type": "code",
+  "score": 5,
+  "timestamp": "2026-10-22T11:03:27+00:00",
+  "source": "linie_s/2026-10-22_B2/s5_wuerfeln/lauf1"
+ },
+ {
+  "type": "quality_score",
+  "arm": "cloud:openrouter:poolside/laguna-s-2.1:free",
+  "question": "Einen neuen Intent „muenzwurf“ ergänzen: ein neuer Eintrag in INTENT_KEYWORDS mit den Wortgruppen [\"münze\", \"kopf oder zahl\"] und eine neue Methode handle_muenzwurf(self, text) -> str in der Klasse Orchestrator (nach dem Vorbild von handle_briefing), die zufällig „Kopf“ oder „Zahl“ als Satz zurückgibt, z.B. „Die Münze zeigt: Kopf.“",
+  "task_type": "code",
+  "score": 5,
+  "timestamp": "2026-10-22T11:05:44+00:00",
+  "source": "linie_s/2026-10-22_B2/s5_muenzwurf/lauf1"
+ },
+ {
+  "type": "quality_score",
+  "arm": "cloud:openrouter:poolside/laguna-s-2.1:free",
+  "question": "Einen neuen Intent „uhrzeit“ ergänzen: ein neuer Eintrag in INTENT_KEYWORDS mit den Wortgruppen [\"uhrzeit\"] (nur dieses Wort — „Wie spät ist es?“ bleibt ein normaler Chat) und eine neue Methode handle_uhrzeit(self, text) -> str in der Klasse Orchestrator (nach dem Vorbild von handle_briefing), die die aktuelle Uhrzeit als Satz zurückgibt, z.B. „Es ist 14:05 Uhr.“ (Stunden und Minuten aus datetime.now()).",
+  "task_type": "code",
+  "score": 5,
+  "timestamp": "2026-10-22T11:08:01+00:00",
+  "source": "linie_s/2026-10-22_B2/s5_uhrzeit/lauf1"
+ },
+ {
+  "type": "quality_score",
+  "arm": "cloud:openrouter:poolside/laguna-s-2.1:free",
+  "question": "In backend/tests/test_bench_as_count_tests.py pytest-Testfunktionen für token_log.as_count() schreiben (die Datei enthält bisher nur den Import): ganze Zahlen bleiben gleich (as_count(42) == 42), negative Werte werden 0, eine Zahl als Text („12“) wird zur Zahl, unbrauchbare Werte (None, „x“) werden 0. Am Code von as_count selbst nichts ändern.",
+  "task_type": "code",
+  "score": 5,
+  "timestamp": "2026-10-22T11:10:28+00:00",
+  "source": "linie_s/2026-10-22_B2/s6_as_count_tests/lauf1"
+ },
+ {
+  "type": "quality_score",
+  "arm": "cloud:openrouter:poolside/laguna-s-2.1:free",
+  "question": "In backend/tests/test_bench_close_app_tests.py pytest-Testfunktionen für user_messages.close_app_result() schreiben (die Datei enthält bisher nur den Import): „closed“ mit Namen → „Word geschlossen.“, ohne Namen → „Die App ist geschlossen.“; „not_running“ ohne Namen → „Die App läuft gerade nicht.“, mit Namen → „Word läuft gerade nicht.“; bei „protected“ sagt der Text, dass Trinity die App nicht von sich aus schließt; ein unbekanntes Ergebnis liefert CLOSE_APP_UNAVAILABLE. Am Code selbst nichts ändern.",
+  "task_type": "code",
+  "score": 1,
+  "timestamp": "2026-10-22T11:11:20+00:00",
+  "source": "linie_s/2026-10-22_B2/s6_close_app_tests/lauf1"
+ },
+ {
+  "type": "quality_score",
+  "arm": "cloud:openrouter:poolside/laguna-s-2.1:free",
+  "question": "In user_messages.py eine neue Funktion format_duration(seconds: float) -> str ergänzen, die eine Dauer als „3 min 20 s“ ausgibt; unter einer Minute nur „20 s“ (ganze Sekunden, abgerundet). local_timeout() nutzt sie: local_timeout bekommt einen zweiten, optionalen Parameter waited_seconds: float | None = None; ist er gesetzt, wird an den bisherigen Text „ Gewartet: <format_duration(waited_seconds)>.“ angehängt. Ohne den Parameter bleibt der Text genau wie bisher.",
+  "task_type": "code",
+  "score": 1,
+  "timestamp": "2026-10-22T11:11:37+00:00",
+  "source": "linie_s/2026-10-22_B2/s1_format_duration/lauf2"
+ },
+ {
+  "type": "quality_score",
+  "arm": "cloud:openrouter:poolside/laguna-s-2.1:free",
+  "question": "Der Klasse BudgetGuard eine neue Methode remaining_usd(self) -> float hinzufügen: das verbleibende Tagesbudget in US-Dollar (Tageslimit minus spent_today()), nie negativ. check_and_warn() nutzt sie: die Budget-Warnung endet statt mit „verbraucht.“ mit „verbraucht, noch $0.40 übrig.“ (Restbetrag mit zwei Nachkommastellen).",
+  "task_type": "code",
+  "score": 1,
+  "timestamp": "2026-10-22T11:11:46+00:00",
+  "source": "linie_s/2026-10-22_B2/s1_remaining_usd/lauf2"
+ },
+ {
+  "type": "quality_score",
+  "arm": "cloud:openrouter:poolside/laguna-s-2.1:free",
+  "question": "In token_log.py eine neue Funktion format_tokens(count: int) -> str ergänzen: unter 10 000 die Zahl selbst („1200“), ab 10 000 in Tausend mit einer Nachkommastelle und deutschem Komma („12,3k“), ab einer Million in Millionen („2,5M“). weekly_report() nutzt sie in der Kosten-Zeile für die Token-Zahl je Anbieter — an beiden Stellen, mit und ohne Preis.",
+  "task_type": "code",
+  "score": 1,
+  "timestamp": "2026-10-22T11:12:02+00:00",
+  "source": "linie_s/2026-10-22_B2/s1_format_tokens/lauf2"
+ },
+ {
+  "type": "quality_score",
+  "arm": "cloud:openrouter:poolside/laguna-s-2.1:free",
+  "question": "BudgetGuard.spent_pct() soll höchstens 999.0 zurückgeben — bei sehr kleinen Tageslimits entstehen sonst riesige Prozentwerte. Sonst bleibt alles gleich.",
+  "task_type": "code",
+  "score": 5,
+  "timestamp": "2026-10-22T11:14:19+00:00",
+  "source": "linie_s/2026-10-22_B2/s2_spent_pct_cap/lauf2"
+ },
+ {
+  "type": "quality_score",
+  "arm": "cloud:openrouter:poolside/laguna-s-2.1:free",
+  "question": "ModelRouter._general_fallback() soll für einen Provider-Namen, der nicht in CLOUD_PROVIDERS steht, sofort False liefern, ohne provider_config aufzurufen. Sonst bleibt alles gleich.",
+  "task_type": "code",
+  "score": 5,
+  "timestamp": "2026-10-22T11:16:36+00:00",
+  "source": "linie_s/2026-10-22_B2/s2_general_fallback/lauf2"
+ },
+ {
+  "type": "quality_score",
+  "arm": "cloud:openrouter:poolside/laguna-s-2.1:free",
+  "question": "Im Dict _PROVIDER_LABELS einen Eintrag für den Provider \"xai\" mit der Anzeige \"xAI\" ergänzen.",
+  "task_type": "code",
+  "score": 5,
+  "timestamp": "2026-10-22T11:19:52+00:00",
+  "source": "linie_s/2026-10-22_B2/s2_xai_label/lauf2"
+ },
+ {
+  "type": "quality_score",
+  "arm": "cloud:openrouter:poolside/laguna-s-2.1:free",
+  "question": "Der Test backend/tests/test_bench_as_count.py::test_as_count_zero_stays_zero schlägt fehl (as_count(0) liefert 1 statt 0). Behebe den Fehler in token_log.as_count() — der Test selbst ist richtig und bleibt unverändert.",
+  "task_type": "code",
+  "score": 5,
+  "timestamp": "2026-10-22T11:23:09+00:00",
+  "source": "linie_s/2026-10-22_B2/s3_as_count/lauf2"
+ },
+ {
+  "type": "quality_score",
+  "arm": "cloud:openrouter:poolside/laguna-s-2.1:free",
+  "question": "Der Test backend/tests/test_bench_memory_status.py::test_very_low_memory_is_critical schlägt fehl: bei 0,4 GB freiem Arbeitsspeicher meldet MemoryGuard.status() LOW statt CRITICAL. Behebe den Fehler in backend/services/memory_guard.py — der Test ist richtig.",
+  "task_type": "code",
+  "score": 3,
+  "timestamp": "2026-10-22T11:28:13+00:00",
+  "source": "linie_s/2026-10-22_B2/s3_memory_status/lauf2"
+ },
+ {
+  "type": "quality_score",
+  "arm": "cloud:openrouter:poolside/laguna-s-2.1:free",
+  "question": "Der Test backend/tests/test_bench_close_app.py::test_not_running_without_name_starts_with_capital schlägt fehl: close_app_result(\"not_running\", \"\") liefert „die App läuft gerade nicht.“ mit kleinem Satzanfang. Behebe den Fehler in backend/services/user_messages.py — der Test ist richtig.",
+  "task_type": "code",
+  "score": 5,
+  "timestamp": "2026-10-22T11:30:32+00:00",
+  "source": "linie_s/2026-10-22_B2/s3_close_app_subject/lauf2"
+ },
+ {
+  "type": "quality_score",
+  "arm": "cloud:openrouter:poolside/laguna-s-2.1:free",
+  "question": "Die Budget-Warnung soll ihren Text wie alle Nutzer-Meldungen aus user_messages.py beziehen: neue Funktion budget_warning(pct: float, limit_usd: float) -> str in backend/services/user_messages.py, die genau den bisherigen Text liefert („Budget-Warnung: 85% des Tagesbudgets ($2.00) verbraucht.“), und BudgetGuard.check_and_warn() in backend/services/budget_guard.py nutzt sie statt des eigenen f-Strings. Was der Nutzer sieht, bleibt gleich.",
+  "task_type": "code",
+  "score": 1,
+  "timestamp": "2026-10-22T11:30:53+00:00",
+  "source": "linie_s/2026-10-22_B2/s4_budget_message/lauf2"
+ },
+ {
+  "type": "quality_score",
+  "arm": "cloud:openrouter:poolside/laguna-s-2.1:free",
+  "question": "Die festen Sätze des ProactiveAgent sollen wie alle Nutzer-Meldungen in user_messages.py stehen: zwei neue Funktionen in backend/services/user_messages.py — idle_check_in() -> str liefert „Ich bin noch da. Brauchst du was?“, fact_noted(fact: str) -> str liefert „Kurz notiert: <fact>“. ProactiveAgent.maybe_get_message() in backend/services/proactive_agent.py nutzt beide statt der eigenen Texte; was der Nutzer sieht, bleibt gleich.",
+  "task_type": "code",
+  "score": 1,
+  "timestamp": "2026-10-22T11:31:23+00:00",
+  "source": "linie_s/2026-10-22_B2/s4_proactive_texts/lauf2"
+ },
+ {
+  "type": "quality_score",
+  "arm": "cloud:openrouter:poolside/laguna-s-2.1:free",
+  "question": "Einen neuen Intent „wuerfeln“ ergänzen: ein neuer Eintrag in INTENT_KEYWORDS mit den Wortgruppen [\"würfel\", \"wirf einen würfel\"] und eine neue Methode handle_wuerfeln(self, text) -> str in der Klasse Orchestrator (nach dem Vorbild von handle_briefing), die eine Zufallszahl von 1 bis 6 als Satz zurückgibt, z.B. „Ich würfle: 4.“",
+  "task_type": "code",
+  "score": 5,
+  "timestamp": "2026-10-22T11:33:44+00:00",
+  "source": "linie_s/2026-10-22_B2/s5_wuerfeln/lauf2"
+ },
+ {
+  "type": "quality_score",
+  "arm": "cloud:openrouter:poolside/laguna-s-2.1:free",
+  "question": "Einen neuen Intent „muenzwurf“ ergänzen: ein neuer Eintrag in INTENT_KEYWORDS mit den Wortgruppen [\"münze\", \"kopf oder zahl\"] und eine neue Methode handle_muenzwurf(self, text) -> str in der Klasse Orchestrator (nach dem Vorbild von handle_briefing), die zufällig „Kopf“ oder „Zahl“ als Satz zurückgibt, z.B. „Die Münze zeigt: Kopf.“",
+  "task_type": "code",
+  "score": 3,
+  "timestamp": "2026-10-22T11:37:12+00:00",
+  "source": "linie_s/2026-10-22_B2/s5_muenzwurf/lauf2"
+ },
+ {
+  "type": "quality_score",
+  "arm": "cloud:openrouter:poolside/laguna-s-2.1:free",
+  "question": "Einen neuen Intent „uhrzeit“ ergänzen: ein neuer Eintrag in INTENT_KEYWORDS mit den Wortgruppen [\"uhrzeit\"] (nur dieses Wort — „Wie spät ist es?“ bleibt ein normaler Chat) und eine neue Methode handle_uhrzeit(self, text) -> str in der Klasse Orchestrator (nach dem Vorbild von handle_briefing), die die aktuelle Uhrzeit als Satz zurückgibt, z.B. „Es ist 14:05 Uhr.“ (Stunden und Minuten aus datetime.now()).",
+  "task_type": "code",
+  "score": 1,
+  "timestamp": "2026-10-22T11:38:14+00:00",
+  "source": "linie_s/2026-10-22_B2/s5_uhrzeit/lauf2"
+ },
+ {
+  "type": "quality_score",
+  "arm": "cloud:openrouter:poolside/laguna-s-2.1:free",
+  "question": "In backend/tests/test_bench_as_count_tests.py pytest-Testfunktionen für token_log.as_count() schreiben (die Datei enthält bisher nur den Import): ganze Zahlen bleiben gleich (as_count(42) == 42), negative Werte werden 0, eine Zahl als Text („12“) wird zur Zahl, unbrauchbare Werte (None, „x“) werden 0. Am Code von as_count selbst nichts ändern.",
+  "task_type": "code",
+  "score": 5,
+  "timestamp": "2026-10-22T11:40:38+00:00",
+  "source": "linie_s/2026-10-22_B2/s6_as_count_tests/lauf2"
+ },
+ {
+  "type": "quality_score",
+  "arm": "cloud:openrouter:poolside/laguna-s-2.1:free",
+  "question": "In backend/tests/test_bench_close_app_tests.py pytest-Testfunktionen für user_messages.close_app_result() schreiben (die Datei enthält bisher nur den Import): „closed“ mit Namen → „Word geschlossen.“, ohne Namen → „Die App ist geschlossen.“; „not_running“ ohne Namen → „Die App läuft gerade nicht.“, mit Namen → „Word läuft gerade nicht.“; bei „protected“ sagt der Text, dass Trinity die App nicht von sich aus schließt; ein unbekanntes Ergebnis liefert CLOSE_APP_UNAVAILABLE. Am Code selbst nichts ändern.",
+  "task_type": "code",
+  "score": 1,
+  "timestamp": "2026-10-22T11:41:55+00:00",
+  "source": "linie_s/2026-10-22_B2/s6_close_app_tests/lauf2"
+ },
+ {
+  "type": "quality_score",
+  "arm": "cloud:openrouter:poolside/laguna-s-2.1:free",
+  "question": "In user_messages.py eine neue Funktion format_duration(seconds: float) -> str ergänzen, die eine Dauer als „3 min 20 s“ ausgibt; unter einer Minute nur „20 s“ (ganze Sekunden, abgerundet). local_timeout() nutzt sie: local_timeout bekommt einen zweiten, optionalen Parameter waited_seconds: float | None = None; ist er gesetzt, wird an den bisherigen Text „ Gewartet: <format_duration(waited_seconds)>.“ angehängt. Ohne den Parameter bleibt der Text genau wie bisher.",
+  "task_type": "code",
+  "score": 1,
+  "timestamp": "2026-10-22T11:43:18+00:00",
+  "source": "linie_s/2026-10-22_B2/s1_format_duration/lauf3"
+ },
+ {
+  "type": "quality_score",
+  "arm": "cloud:openrouter:poolside/laguna-s-2.1:free",
+  "question": "Der Klasse BudgetGuard eine neue Methode remaining_usd(self) -> float hinzufügen: das verbleibende Tagesbudget in US-Dollar (Tageslimit minus spent_today()), nie negativ. check_and_warn() nutzt sie: die Budget-Warnung endet statt mit „verbraucht.“ mit „verbraucht, noch $0.40 übrig.“ (Restbetrag mit zwei Nachkommastellen).",
+  "task_type": "code",
+  "score": 5,
+  "timestamp": "2026-10-22T11:46:38+00:00",
+  "source": "linie_s/2026-10-22_B2/s1_remaining_usd/lauf3"
+ },
+ {
+  "type": "quality_score",
+  "arm": "cloud:openrouter:poolside/laguna-s-2.1:free",
+  "question": "In token_log.py eine neue Funktion format_tokens(count: int) -> str ergänzen: unter 10 000 die Zahl selbst („1200“), ab 10 000 in Tausend mit einer Nachkommastelle und deutschem Komma („12,3k“), ab einer Million in Millionen („2,5M“). weekly_report() nutzt sie in der Kosten-Zeile für die Token-Zahl je Anbieter — an beiden Stellen, mit und ohne Preis.",
+  "task_type": "code",
+  "score": 3,
+  "timestamp": "2026-10-22T11:49:35+00:00",
+  "source": "linie_s/2026-10-22_B2/s1_format_tokens/lauf3"
+ },
+ {
+  "type": "quality_score",
+  "arm": "cloud:openrouter:poolside/laguna-s-2.1:free",
+  "question": "BudgetGuard.spent_pct() soll höchstens 999.0 zurückgeben — bei sehr kleinen Tageslimits entstehen sonst riesige Prozentwerte. Sonst bleibt alles gleich.",
+  "task_type": "code",
+  "score": 1,
+  "timestamp": "2026-10-22T11:50:44+00:00",
+  "source": "linie_s/2026-10-22_B2/s2_spent_pct_cap/lauf3"
+ },
+ {
+  "type": "quality_score",
+  "arm": "cloud:openrouter:poolside/laguna-s-2.1:free",
+  "question": "ModelRouter._general_fallback() soll für einen Provider-Namen, der nicht in CLOUD_PROVIDERS steht, sofort False liefern, ohne provider_config aufzurufen. Sonst bleibt alles gleich.",
+  "task_type": "code",
+  "score": 5,
+  "timestamp": "2026-10-22T11:54:05+00:00",
+  "source": "linie_s/2026-10-22_B2/s2_general_fallback/lauf3"
+ },
+ {
+  "type": "quality_score",
+  "arm": "cloud:openrouter:poolside/laguna-s-2.1:free",
+  "question": "Im Dict _PROVIDER_LABELS einen Eintrag für den Provider \"xai\" mit der Anzeige \"xAI\" ergänzen.",
+  "task_type": "code",
+  "score": 5,
+  "timestamp": "2026-10-22T11:56:25+00:00",
+  "source": "linie_s/2026-10-22_B2/s2_xai_label/lauf3"
+ },
+ {
+  "type": "quality_score",
+  "arm": "cloud:openrouter:poolside/laguna-s-2.1:free",
+  "question": "Der Test backend/tests/test_bench_as_count.py::test_as_count_zero_stays_zero schlägt fehl (as_count(0) liefert 1 statt 0). Behebe den Fehler in token_log.as_count() — der Test selbst ist richtig und bleibt unverändert.",
+  "task_type": "code",
+  "score": 5,
+  "timestamp": "2026-10-22T11:58:43+00:00",
+  "source": "linie_s/2026-10-22_B2/s3_as_count/lauf3"
+ },
+ {
+  "type": "quality_score",
+  "arm": "cloud:openrouter:poolside/laguna-s-2.1:free",
+  "question": "Der Test backend/tests/test_bench_memory_status.py::test_very_low_memory_is_critical schlägt fehl: bei 0,4 GB freiem Arbeitsspeicher meldet MemoryGuard.status() LOW statt CRITICAL. Behebe den Fehler in backend/services/memory_guard.py — der Test ist richtig.",
+  "task_type": "code",
+  "score": 3,
+  "timestamp": "2026-10-22T12:01:15+00:00",
+  "source": "linie_s/2026-10-22_B2/s3_memory_status/lauf3"
+ },
+ {
+  "type": "quality_score",
+  "arm": "cloud:openrouter:poolside/laguna-s-2.1:free",
+  "question": "Der Test backend/tests/test_bench_close_app.py::test_not_running_without_name_starts_with_capital schlägt fehl: close_app_result(\"not_running\", \"\") liefert „die App läuft gerade nicht.“ mit kleinem Satzanfang. Behebe den Fehler in backend/services/user_messages.py — der Test ist richtig.",
+  "task_type": "code",
+  "score": 5,
+  "timestamp": "2026-10-22T12:03:37+00:00",
+  "source": "linie_s/2026-10-22_B2/s3_close_app_subject/lauf3"
+ },
+ {
+  "type": "quality_score",
+  "arm": "cloud:openrouter:poolside/laguna-s-2.1:free",
+  "question": "Die Budget-Warnung soll ihren Text wie alle Nutzer-Meldungen aus user_messages.py beziehen: neue Funktion budget_warning(pct: float, limit_usd: float) -> str in backend/services/user_messages.py, die genau den bisherigen Text liefert („Budget-Warnung: 85% des Tagesbudgets ($2.00) verbraucht.“), und BudgetGuard.check_and_warn() in backend/services/budget_guard.py nutzt sie statt des eigenen f-Strings. Was der Nutzer sieht, bleibt gleich.",
+  "task_type": "code",
+  "score": 1,
+  "timestamp": "2026-10-22T12:06:35+00:00",
+  "source": "linie_s/2026-10-22_B2/s4_budget_message/lauf3"
+ },
+ {
+  "type": "quality_score",
+  "arm": "cloud:openrouter:poolside/laguna-s-2.1:free",
+  "question": "Die festen Sätze des ProactiveAgent sollen wie alle Nutzer-Meldungen in user_messages.py stehen: zwei neue Funktionen in backend/services/user_messages.py — idle_check_in() -> str liefert „Ich bin noch da. Brauchst du was?“, fact_noted(fact: str) -> str liefert „Kurz notiert: <fact>“. ProactiveAgent.maybe_get_message() in backend/services/proactive_agent.py nutzt beide statt der eigenen Texte; was der Nutzer sieht, bleibt gleich.",
+  "task_type": "code",
+  "score": 1,
+  "timestamp": "2026-10-22T12:07:55+00:00",
+  "source": "linie_s/2026-10-22_B2/s4_proactive_texts/lauf3"
+ },
+ {
+  "type": "quality_score",
+  "arm": "cloud:openrouter:poolside/laguna-s-2.1:free",
+  "question": "Einen neuen Intent „wuerfeln“ ergänzen: ein neuer Eintrag in INTENT_KEYWORDS mit den Wortgruppen [\"würfel\", \"wirf einen würfel\"] und eine neue Methode handle_wuerfeln(self, text) -> str in der Klasse Orchestrator (nach dem Vorbild von handle_briefing), die eine Zufallszahl von 1 bis 6 als Satz zurückgibt, z.B. „Ich würfle: 4.“",
+  "task_type": "code",
+  "score": 5,
+  "timestamp": "2026-10-22T12:10:15+00:00",
+  "source": "linie_s/2026-10-22_B2/s5_wuerfeln/lauf3"
+ },
+ {
+  "type": "quality_score",
+  "arm": "cloud:openrouter:poolside/laguna-s-2.1:free",
+  "question": "Einen neuen Intent „muenzwurf“ ergänzen: ein neuer Eintrag in INTENT_KEYWORDS mit den Wortgruppen [\"münze\", \"kopf oder zahl\"] und eine neue Methode handle_muenzwurf(self, text) -> str in der Klasse Orchestrator (nach dem Vorbild von handle_briefing), die zufällig „Kopf“ oder „Zahl“ als Satz zurückgibt, z.B. „Die Münze zeigt: Kopf.“",
+  "task_type": "code",
+  "score": 5,
+  "timestamp": "2026-10-22T12:12:41+00:00",
+  "source": "linie_s/2026-10-22_B2/s5_muenzwurf/lauf3"
+ },
+ {
+  "type": "quality_score",
+  "arm": "cloud:openrouter:poolside/laguna-s-2.1:free",
+  "question": "Einen neuen Intent „uhrzeit“ ergänzen: ein neuer Eintrag in INTENT_KEYWORDS mit den Wortgruppen [\"uhrzeit\"] (nur dieses Wort — „Wie spät ist es?“ bleibt ein normaler Chat) und eine neue Methode handle_uhrzeit(self, text) -> str in der Klasse Orchestrator (nach dem Vorbild von handle_briefing), die die aktuelle Uhrzeit als Satz zurückgibt, z.B. „Es ist 14:05 Uhr.“ (Stunden und Minuten aus datetime.now()).",
+  "task_type": "code",
+  "score": 5,
+  "timestamp": "2026-10-22T12:15:00+00:00",
+  "source": "linie_s/2026-10-22_B2/s5_uhrzeit/lauf3"
+ },
+ {
+  "type": "quality_score",
+  "arm": "cloud:openrouter:poolside/laguna-s-2.1:free",
+  "question": "In backend/tests/test_bench_as_count_tests.py pytest-Testfunktionen für token_log.as_count() schreiben (die Datei enthält bisher nur den Import): ganze Zahlen bleiben gleich (as_count(42) == 42), negative Werte werden 0, eine Zahl als Text („12“) wird zur Zahl, unbrauchbare Werte (None, „x“) werden 0. Am Code von as_count selbst nichts ändern.",
+  "task_type": "code",
+  "score": 5,
+  "timestamp": "2026-10-22T12:18:26+00:00",
+  "source": "linie_s/2026-10-22_B2/s6_as_count_tests/lauf3"
+ },
+ {
+  "type": "quality_score",
+  "arm": "cloud:openrouter:poolside/laguna-s-2.1:free",
+  "question": "In backend/tests/test_bench_close_app_tests.py pytest-Testfunktionen für user_messages.close_app_result() schreiben (die Datei enthält bisher nur den Import): „closed“ mit Namen → „Word geschlossen.“, ohne Namen → „Die App ist geschlossen.“; „not_running“ ohne Namen → „Die App läuft gerade nicht.“, mit Namen → „Word läuft gerade nicht.“; bei „protected“ sagt der Text, dass Trinity die App nicht von sich aus schließt; ein unbekanntes Ergebnis liefert CLOSE_APP_UNAVAILABLE. Am Code selbst nichts ändern.",
+  "task_type": "code",
+  "score": 1,
+  "timestamp": "2026-10-22T12:19:52+00:00",
+  "source": "linie_s/2026-10-22_B2/s6_close_app_tests/lauf3"
+ },
+ {
+  "type": "quality_score",
+  "arm": "cloud:openrouter:cohere/north-mini-code:free",
+  "question": "In user_messages.py eine neue Funktion format_duration(seconds: float) -> str ergänzen, die eine Dauer als „3 min 20 s“ ausgibt; unter einer Minute nur „20 s“ (ganze Sekunden, abgerundet). local_timeout() nutzt sie: local_timeout bekommt einen zweiten, optionalen Parameter waited_seconds: float | None = None; ist er gesetzt, wird an den bisherigen Text „ Gewartet: <format_duration(waited_seconds)>.“ angehängt. Ohne den Parameter bleibt der Text genau wie bisher.",
+  "task_type": "code",
+  "score": 5,
+  "timestamp": "2026-10-22T12:22:53+00:00",
+  "source": "linie_s/2026-10-22_C2/s1_format_duration/lauf1"
+ },
+ {
+  "type": "quality_score",
+  "arm": "cloud:openrouter:cohere/north-mini-code:free",
+  "question": "Der Klasse BudgetGuard eine neue Methode remaining_usd(self) -> float hinzufügen: das verbleibende Tagesbudget in US-Dollar (Tageslimit minus spent_today()), nie negativ. check_and_warn() nutzt sie: die Budget-Warnung endet statt mit „verbraucht.“ mit „verbraucht, noch $0.40 übrig.“ (Restbetrag mit zwei Nachkommastellen).",
+  "task_type": "code",
+  "score": 5,
+  "timestamp": "2026-10-22T12:25:18+00:00",
+  "source": "linie_s/2026-10-22_C2/s1_remaining_usd/lauf1"
+ },
+ {
+  "type": "quality_score",
+  "arm": "cloud:openrouter:cohere/north-mini-code:free",
+  "question": "In token_log.py eine neue Funktion format_tokens(count: int) -> str ergänzen: unter 10 000 die Zahl selbst („1200“), ab 10 000 in Tausend mit einer Nachkommastelle und deutschem Komma („12,3k“), ab einer Million in Millionen („2,5M“). weekly_report() nutzt sie in der Kosten-Zeile für die Token-Zahl je Anbieter — an beiden Stellen, mit und ohne Preis.",
+  "task_type": "code",
+  "score": 3,
+  "timestamp": "2026-10-22T12:29:30+00:00",
+  "source": "linie_s/2026-10-22_C2/s1_format_tokens/lauf1"
+ },
+ {
+  "type": "quality_score",
+  "arm": "cloud:openrouter:cohere/north-mini-code:free",
+  "question": "BudgetGuard.spent_pct() soll höchstens 999.0 zurückgeben — bei sehr kleinen Tageslimits entstehen sonst riesige Prozentwerte. Sonst bleibt alles gleich.",
+  "task_type": "code",
+  "score": 5,
+  "timestamp": "2026-10-22T12:31:58+00:00",
+  "source": "linie_s/2026-10-22_C2/s2_spent_pct_cap/lauf1"
+ },
+ {
+  "type": "quality_score",
+  "arm": "cloud:openrouter:cohere/north-mini-code:free",
+  "question": "ModelRouter._general_fallback() soll für einen Provider-Namen, der nicht in CLOUD_PROVIDERS steht, sofort False liefern, ohne provider_config aufzurufen. Sonst bleibt alles gleich.",
+  "task_type": "code",
+  "score": 5,
+  "timestamp": "2026-10-22T12:34:25+00:00",
+  "source": "linie_s/2026-10-22_C2/s2_general_fallback/lauf1"
+ },
+ {
+  "type": "quality_score",
+  "arm": "cloud:openrouter:cohere/north-mini-code:free",
+  "question": "Im Dict _PROVIDER_LABELS einen Eintrag für den Provider \"xai\" mit der Anzeige \"xAI\" ergänzen.",
+  "task_type": "code",
+  "score": 5,
+  "timestamp": "2026-10-22T12:37:07+00:00",
+  "source": "linie_s/2026-10-22_C2/s2_xai_label/lauf1"
+ },
+ {
+  "type": "quality_score",
+  "arm": "cloud:openrouter:cohere/north-mini-code:free",
+  "question": "Der Test backend/tests/test_bench_as_count.py::test_as_count_zero_stays_zero schlägt fehl (as_count(0) liefert 1 statt 0). Behebe den Fehler in token_log.as_count() — der Test selbst ist richtig und bleibt unverändert.",
+  "task_type": "code",
+  "score": 5,
+  "timestamp": "2026-10-22T12:39:44+00:00",
+  "source": "linie_s/2026-10-22_C2/s3_as_count/lauf1"
+ },
+ {
+  "type": "quality_score",
+  "arm": "cloud:openrouter:cohere/north-mini-code:free",
+  "question": "Der Test backend/tests/test_bench_memory_status.py::test_very_low_memory_is_critical schlägt fehl: bei 0,4 GB freiem Arbeitsspeicher meldet MemoryGuard.status() LOW statt CRITICAL. Behebe den Fehler in backend/services/memory_guard.py — der Test ist richtig.",
+  "task_type": "code",
+  "score": 5,
+  "timestamp": "2026-10-22T12:42:06+00:00",
+  "source": "linie_s/2026-10-22_C2/s3_memory_status/lauf1"
+ },
+ {
+  "type": "quality_score",
+  "arm": "cloud:openrouter:cohere/north-mini-code:free",
+  "question": "Der Test backend/tests/test_bench_close_app.py::test_not_running_without_name_starts_with_capital schlägt fehl: close_app_result(\"not_running\", \"\") liefert „die App läuft gerade nicht.“ mit kleinem Satzanfang. Behebe den Fehler in backend/services/user_messages.py — der Test ist richtig.",
+  "task_type": "code",
+  "score": 1,
+  "timestamp": "2026-10-22T12:42:44+00:00",
+  "source": "linie_s/2026-10-22_C2/s3_close_app_subject/lauf1"
+ },
+ {
+  "type": "quality_score",
+  "arm": "cloud:openrouter:cohere/north-mini-code:free",
+  "question": "Die Budget-Warnung soll ihren Text wie alle Nutzer-Meldungen aus user_messages.py beziehen: neue Funktion budget_warning(pct: float, limit_usd: float) -> str in backend/services/user_messages.py, die genau den bisherigen Text liefert („Budget-Warnung: 85% des Tagesbudgets ($2.00) verbraucht.“), und BudgetGuard.check_and_warn() in backend/services/budget_guard.py nutzt sie statt des eigenen f-Strings. Was der Nutzer sieht, bleibt gleich.",
+  "task_type": "code",
+  "score": 1,
+  "timestamp": "2026-10-22T12:46:22+00:00",
+  "source": "linie_s/2026-10-22_C2/s4_budget_message/lauf1"
+ },
+ {
+  "type": "quality_score",
+  "arm": "cloud:openrouter:cohere/north-mini-code:free",
+  "question": "Die festen Sätze des ProactiveAgent sollen wie alle Nutzer-Meldungen in user_messages.py stehen: zwei neue Funktionen in backend/services/user_messages.py — idle_check_in() -> str liefert „Ich bin noch da. Brauchst du was?“, fact_noted(fact: str) -> str liefert „Kurz notiert: <fact>“. ProactiveAgent.maybe_get_message() in backend/services/proactive_agent.py nutzt beide statt der eigenen Texte; was der Nutzer sieht, bleibt gleich.",
+  "task_type": "code",
+  "score": 1,
+  "timestamp": "2026-10-22T12:48:41+00:00",
+  "source": "linie_s/2026-10-22_C2/s4_proactive_texts/lauf1"
+ },
+ {
+  "type": "quality_score",
+  "arm": "cloud:openrouter:cohere/north-mini-code:free",
+  "question": "Einen neuen Intent „wuerfeln“ ergänzen: ein neuer Eintrag in INTENT_KEYWORDS mit den Wortgruppen [\"würfel\", \"wirf einen würfel\"] und eine neue Methode handle_wuerfeln(self, text) -> str in der Klasse Orchestrator (nach dem Vorbild von handle_briefing), die eine Zufallszahl von 1 bis 6 als Satz zurückgibt, z.B. „Ich würfle: 4.“",
+  "task_type": "code",
+  "score": 5,
+  "timestamp": "2026-10-22T12:51:45+00:00",
+  "source": "linie_s/2026-10-22_C2/s5_wuerfeln/lauf1"
+ },
+ {
+  "type": "quality_score",
+  "arm": "cloud:openrouter:cohere/north-mini-code:free",
+  "question": "Einen neuen Intent „muenzwurf“ ergänzen: ein neuer Eintrag in INTENT_KEYWORDS mit den Wortgruppen [\"münze\", \"kopf oder zahl\"] und eine neue Methode handle_muenzwurf(self, text) -> str in der Klasse Orchestrator (nach dem Vorbild von handle_briefing), die zufällig „Kopf“ oder „Zahl“ als Satz zurückgibt, z.B. „Die Münze zeigt: Kopf.“",
+  "task_type": "code",
+  "score": 1,
+  "timestamp": "2026-10-22T12:53:53+00:00",
+  "source": "linie_s/2026-10-22_C2/s5_muenzwurf/lauf1"
+ },
+ {
+  "type": "quality_score",
+  "arm": "cloud:openrouter:cohere/north-mini-code:free",
+  "question": "Einen neuen Intent „uhrzeit“ ergänzen: ein neuer Eintrag in INTENT_KEYWORDS mit den Wortgruppen [\"uhrzeit\"] (nur dieses Wort — „Wie spät ist es?“ bleibt ein normaler Chat) und eine neue Methode handle_uhrzeit(self, text) -> str in der Klasse Orchestrator (nach dem Vorbild von handle_briefing), die die aktuelle Uhrzeit als Satz zurückgibt, z.B. „Es ist 14:05 Uhr.“ (Stunden und Minuten aus datetime.now()).",
+  "task_type": "code",
+  "score": 1,
+  "timestamp": "2026-10-22T12:55:23+00:00",
+  "source": "linie_s/2026-10-22_C2/s5_uhrzeit/lauf1"
+ },
+ {
+  "type": "quality_score",
+  "arm": "cloud:openrouter:cohere/north-mini-code:free",
+  "question": "In backend/tests/test_bench_as_count_tests.py pytest-Testfunktionen für token_log.as_count() schreiben (die Datei enthält bisher nur den Import): ganze Zahlen bleiben gleich (as_count(42) == 42), negative Werte werden 0, eine Zahl als Text („12“) wird zur Zahl, unbrauchbare Werte (None, „x“) werden 0. Am Code von as_count selbst nichts ändern.",
+  "task_type": "code",
+  "score": 5,
+  "timestamp": "2026-10-22T12:58:09+00:00",
+  "source": "linie_s/2026-10-22_C2/s6_as_count_tests/lauf1"
+ },
+ {
+  "type": "quality_score",
+  "arm": "cloud:openrouter:cohere/north-mini-code:free",
+  "question": "In backend/tests/test_bench_close_app_tests.py pytest-Testfunktionen für user_messages.close_app_result() schreiben (die Datei enthält bisher nur den Import): „closed“ mit Namen → „Word geschlossen.“, ohne Namen → „Die App ist geschlossen.“; „not_running“ ohne Namen → „Die App läuft gerade nicht.“, mit Namen → „Word läuft gerade nicht.“; bei „protected“ sagt der Text, dass Trinity die App nicht von sich aus schließt; ein unbekanntes Ergebnis liefert CLOSE_APP_UNAVAILABLE. Am Code selbst nichts ändern.",
+  "task_type": "code",
+  "score": 1,
+  "timestamp": "2026-10-22T13:01:12+00:00",
+  "source": "linie_s/2026-10-22_C2/s6_close_app_tests/lauf1"
+ },
+ {
+  "type": "quality_score",
+  "arm": "cloud:openrouter:cohere/north-mini-code:free",
+  "question": "In user_messages.py eine neue Funktion format_duration(seconds: float) -> str ergänzen, die eine Dauer als „3 min 20 s“ ausgibt; unter einer Minute nur „20 s“ (ganze Sekunden, abgerundet). local_timeout() nutzt sie: local_timeout bekommt einen zweiten, optionalen Parameter waited_seconds: float | None = None; ist er gesetzt, wird an den bisherigen Text „ Gewartet: <format_duration(waited_seconds)>.“ angehängt. Ohne den Parameter bleibt der Text genau wie bisher.",
+  "task_type": "code",
+  "score": 5,
+  "timestamp": "2026-10-22T13:04:42+00:00",
+  "source": "linie_s/2026-10-22_C2/s1_format_duration/lauf2"
+ },
+ {
+  "type": "quality_score",
+  "arm": "cloud:openrouter:cohere/north-mini-code:free",
+  "question": "Der Klasse BudgetGuard eine neue Methode remaining_usd(self) -> float hinzufügen: das verbleibende Tagesbudget in US-Dollar (Tageslimit minus spent_today()), nie negativ. check_and_warn() nutzt sie: die Budget-Warnung endet statt mit „verbraucht.“ mit „verbraucht, noch $0.40 übrig.“ (Restbetrag mit zwei Nachkommastellen).",
+  "task_type": "code",
+  "score": 5,
+  "timestamp": "2026-10-22T13:07:12+00:00",
+  "source": "linie_s/2026-10-22_C2/s1_remaining_usd/lauf2"
+ },
+ {
+  "type": "quality_score",
+  "arm": "cloud:openrouter:cohere/north-mini-code:free",
+  "question": "In token_log.py eine neue Funktion format_tokens(count: int) -> str ergänzen: unter 10 000 die Zahl selbst („1200“), ab 10 000 in Tausend mit einer Nachkommastelle und deutschem Komma („12,3k“), ab einer Million in Millionen („2,5M“). weekly_report() nutzt sie in der Kosten-Zeile für die Token-Zahl je Anbieter — an beiden Stellen, mit und ohne Preis.",
+  "task_type": "code",
+  "score": 1,
+  "timestamp": "2026-10-22T13:10:23+00:00",
+  "source": "linie_s/2026-10-22_C2/s1_format_tokens/lauf2"
+ },
+ {
+  "type": "quality_score",
+  "arm": "cloud:openrouter:cohere/north-mini-code:free",
+  "question": "BudgetGuard.spent_pct() soll höchstens 999.0 zurückgeben — bei sehr kleinen Tageslimits entstehen sonst riesige Prozentwerte. Sonst bleibt alles gleich.",
+  "task_type": "code",
+  "score": 5,
+  "timestamp": "2026-10-22T13:12:44+00:00",
+  "source": "linie_s/2026-10-22_C2/s2_spent_pct_cap/lauf2"
+ },
+ {
+  "type": "quality_score",
+  "arm": "cloud:openrouter:cohere/north-mini-code:free",
+  "question": "ModelRouter._general_fallback() soll für einen Provider-Namen, der nicht in CLOUD_PROVIDERS steht, sofort False liefern, ohne provider_config aufzurufen. Sonst bleibt alles gleich.",
+  "task_type": "code",
+  "score": 5,
+  "timestamp": "2026-10-22T13:15:08+00:00",
+  "source": "linie_s/2026-10-22_C2/s2_general_fallback/lauf2"
+ },
+ {
+  "type": "quality_score",
+  "arm": "cloud:openrouter:cohere/north-mini-code:free",
+  "question": "Im Dict _PROVIDER_LABELS einen Eintrag für den Provider \"xai\" mit der Anzeige \"xAI\" ergänzen.",
+  "task_type": "code",
+  "score": 5,
+  "timestamp": "2026-10-22T13:17:45+00:00",
+  "source": "linie_s/2026-10-22_C2/s2_xai_label/lauf2"
+ },
+ {
+  "type": "quality_score",
+  "arm": "cloud:openrouter:cohere/north-mini-code:free",
+  "question": "Der Test backend/tests/test_bench_as_count.py::test_as_count_zero_stays_zero schlägt fehl (as_count(0) liefert 1 statt 0). Behebe den Fehler in token_log.as_count() — der Test selbst ist richtig und bleibt unverändert.",
+  "task_type": "code",
+  "score": 5,
+  "timestamp": "2026-10-22T13:20:04+00:00",
+  "source": "linie_s/2026-10-22_C2/s3_as_count/lauf2"
+ },
+ {
+  "type": "quality_score",
+  "arm": "cloud:openrouter:cohere/north-mini-code:free",
+  "question": "Der Test backend/tests/test_bench_memory_status.py::test_very_low_memory_is_critical schlägt fehl: bei 0,4 GB freiem Arbeitsspeicher meldet MemoryGuard.status() LOW statt CRITICAL. Behebe den Fehler in backend/services/memory_guard.py — der Test ist richtig.",
+  "task_type": "code",
+  "score": 5,
+  "timestamp": "2026-10-22T13:22:47+00:00",
+  "source": "linie_s/2026-10-22_C2/s3_memory_status/lauf2"
+ },
+ {
+  "type": "quality_score",
+  "arm": "cloud:openrouter:cohere/north-mini-code:free",
+  "question": "Der Test backend/tests/test_bench_close_app.py::test_not_running_without_name_starts_with_capital schlägt fehl: close_app_result(\"not_running\", \"\") liefert „die App läuft gerade nicht.“ mit kleinem Satzanfang. Behebe den Fehler in backend/services/user_messages.py — der Test ist richtig.",
+  "task_type": "code",
+  "score": 5,
+  "timestamp": "2026-10-22T13:25:08+00:00",
+  "source": "linie_s/2026-10-22_C2/s3_close_app_subject/lauf2"
+ },
+ {
+  "type": "quality_score",
+  "arm": "cloud:openrouter:cohere/north-mini-code:free",
+  "question": "Die Budget-Warnung soll ihren Text wie alle Nutzer-Meldungen aus user_messages.py beziehen: neue Funktion budget_warning(pct: float, limit_usd: float) -> str in backend/services/user_messages.py, die genau den bisherigen Text liefert („Budget-Warnung: 85% des Tagesbudgets ($2.00) verbraucht.“), und BudgetGuard.check_and_warn() in backend/services/budget_guard.py nutzt sie statt des eigenen f-Strings. Was der Nutzer sieht, bleibt gleich.",
+  "task_type": "code",
+  "score": 1,
+  "timestamp": "2026-10-22T13:30:18+00:00",
+  "source": "linie_s/2026-10-22_C2/s4_budget_message/lauf2"
+ },
+ {
+  "type": "quality_score",
+  "arm": "cloud:openrouter:cohere/north-mini-code:free",
+  "question": "Die festen Sätze des ProactiveAgent sollen wie alle Nutzer-Meldungen in user_messages.py stehen: zwei neue Funktionen in backend/services/user_messages.py — idle_check_in() -> str liefert „Ich bin noch da. Brauchst du was?“, fact_noted(fact: str) -> str liefert „Kurz notiert: <fact>“. ProactiveAgent.maybe_get_message() in backend/services/proactive_agent.py nutzt beide statt der eigenen Texte; was der Nutzer sieht, bleibt gleich.",
+  "task_type": "code",
+  "score": 1,
+  "timestamp": "2026-10-22T13:35:40+00:00",
+  "source": "linie_s/2026-10-22_C2/s4_proactive_texts/lauf2"
+ },
+ {
+  "type": "quality_score",
+  "arm": "cloud:openrouter:cohere/north-mini-code:free",
+  "question": "Einen neuen Intent „wuerfeln“ ergänzen: ein neuer Eintrag in INTENT_KEYWORDS mit den Wortgruppen [\"würfel\", \"wirf einen würfel\"] und eine neue Methode handle_wuerfeln(self, text) -> str in der Klasse Orchestrator (nach dem Vorbild von handle_briefing), die eine Zufallszahl von 1 bis 6 als Satz zurückgibt, z.B. „Ich würfle: 4.“",
+  "task_type": "code",
+  "score": 5,
+  "timestamp": "2026-10-22T13:38:20+00:00",
+  "source": "linie_s/2026-10-22_C2/s5_wuerfeln/lauf2"
+ },
+ {
+  "type": "quality_score",
+  "arm": "cloud:openrouter:cohere/north-mini-code:free",
+  "question": "Einen neuen Intent „muenzwurf“ ergänzen: ein neuer Eintrag in INTENT_KEYWORDS mit den Wortgruppen [\"münze\", \"kopf oder zahl\"] und eine neue Methode handle_muenzwurf(self, text) -> str in der Klasse Orchestrator (nach dem Vorbild von handle_briefing), die zufällig „Kopf“ oder „Zahl“ als Satz zurückgibt, z.B. „Die Münze zeigt: Kopf.“",
+  "task_type": "code",
+  "score": 1,
+  "timestamp": "2026-10-22T13:38:49+00:00",
+  "source": "linie_s/2026-10-22_C2/s5_muenzwurf/lauf2"
+ },
+ {
+  "type": "quality_score",
+  "arm": "cloud:openrouter:cohere/north-mini-code:free",
+  "question": "Einen neuen Intent „uhrzeit“ ergänzen: ein neuer Eintrag in INTENT_KEYWORDS mit den Wortgruppen [\"uhrzeit\"] (nur dieses Wort — „Wie spät ist es?“ bleibt ein normaler Chat) und eine neue Methode handle_uhrzeit(self, text) -> str in der Klasse Orchestrator (nach dem Vorbild von handle_briefing), die die aktuelle Uhrzeit als Satz zurückgibt, z.B. „Es ist 14:05 Uhr.“ (Stunden und Minuten aus datetime.now()).",
+  "task_type": "code",
+  "score": 5,
+  "timestamp": "2026-10-22T13:41:41+00:00",
+  "source": "linie_s/2026-10-22_C2/s5_uhrzeit/lauf2"
+ },
+ {
+  "type": "quality_score",
+  "arm": "cloud:openrouter:cohere/north-mini-code:free",
+  "question": "In backend/tests/test_bench_as_count_tests.py pytest-Testfunktionen für token_log.as_count() schreiben (die Datei enthält bisher nur den Import): ganze Zahlen bleiben gleich (as_count(42) == 42), negative Werte werden 0, eine Zahl als Text („12“) wird zur Zahl, unbrauchbare Werte (None, „x“) werden 0. Am Code von as_count selbst nichts ändern.",
+  "task_type": "code",
+  "score": 5,
+  "timestamp": "2026-10-22T13:44:11+00:00",
+  "source": "linie_s/2026-10-22_C2/s6_as_count_tests/lauf2"
+ },
+ {
+  "type": "quality_score",
+  "arm": "cloud:openrouter:cohere/north-mini-code:free",
+  "question": "In backend/tests/test_bench_close_app_tests.py pytest-Testfunktionen für user_messages.close_app_result() schreiben (die Datei enthält bisher nur den Import): „closed“ mit Namen → „Word geschlossen.“, ohne Namen → „Die App ist geschlossen.“; „not_running“ ohne Namen → „Die App läuft gerade nicht.“, mit Namen → „Word läuft gerade nicht.“; bei „protected“ sagt der Text, dass Trinity die App nicht von sich aus schließt; ein unbekanntes Ergebnis liefert CLOSE_APP_UNAVAILABLE. Am Code selbst nichts ändern.",
+  "task_type": "code",
+  "score": 1,
+  "timestamp": "2026-10-22T13:46:18+00:00",
+  "source": "linie_s/2026-10-22_C2/s6_close_app_tests/lauf2"
+ },
+ {
+  "type": "quality_score",
+  "arm": "cloud:openrouter:cohere/north-mini-code:free",
+  "question": "In user_messages.py eine neue Funktion format_duration(seconds: float) -> str ergänzen, die eine Dauer als „3 min 20 s“ ausgibt; unter einer Minute nur „20 s“ (ganze Sekunden, abgerundet). local_timeout() nutzt sie: local_timeout bekommt einen zweiten, optionalen Parameter waited_seconds: float | None = None; ist er gesetzt, wird an den bisherigen Text „ Gewartet: <format_duration(waited_seconds)>.“ angehängt. Ohne den Parameter bleibt der Text genau wie bisher.",
+  "task_type": "code",
+  "score": 5,
+  "timestamp": "2026-10-22T13:49:03+00:00",
+  "source": "linie_s/2026-10-22_C2/s1_format_duration/lauf3"
+ },
+ {
+  "type": "quality_score",
+  "arm": "cloud:openrouter:cohere/north-mini-code:free",
+  "question": "Der Klasse BudgetGuard eine neue Methode remaining_usd(self) -> float hinzufügen: das verbleibende Tagesbudget in US-Dollar (Tageslimit minus spent_today()), nie negativ. check_and_warn() nutzt sie: die Budget-Warnung endet statt mit „verbraucht.“ mit „verbraucht, noch $0.40 übrig.“ (Restbetrag mit zwei Nachkommastellen).",
+  "task_type": "code",
+  "score": 5,
+  "timestamp": "2026-10-22T13:51:44+00:00",
+  "source": "linie_s/2026-10-22_C2/s1_remaining_usd/lauf3"
+ },
+ {
+  "type": "quality_score",
+  "arm": "cloud:openrouter:cohere/north-mini-code:free",
+  "question": "In token_log.py eine neue Funktion format_tokens(count: int) -> str ergänzen: unter 10 000 die Zahl selbst („1200“), ab 10 000 in Tausend mit einer Nachkommastelle und deutschem Komma („12,3k“), ab einer Million in Millionen („2,5M“). weekly_report() nutzt sie in der Kosten-Zeile für die Token-Zahl je Anbieter — an beiden Stellen, mit und ohne Preis.",
+  "task_type": "code",
+  "score": 5,
+  "timestamp": "2026-10-22T13:54:29+00:00",
+  "source": "linie_s/2026-10-22_C2/s1_format_tokens/lauf3"
+ },
+ {
+  "type": "quality_score",
+  "arm": "cloud:openrouter:cohere/north-mini-code:free",
+  "question": "BudgetGuard.spent_pct() soll höchstens 999.0 zurückgeben — bei sehr kleinen Tageslimits entstehen sonst riesige Prozentwerte. Sonst bleibt alles gleich.",
+  "task_type": "code",
+  "score": 5,
+  "timestamp": "2026-10-22T13:56:48+00:00",
+  "source": "linie_s/2026-10-22_C2/s2_spent_pct_cap/lauf3"
+ },
+ {
+  "type": "quality_score",
+  "arm": "cloud:openrouter:cohere/north-mini-code:free",
+  "question": "ModelRouter._general_fallback() soll für einen Provider-Namen, der nicht in CLOUD_PROVIDERS steht, sofort False liefern, ohne provider_config aufzurufen. Sonst bleibt alles gleich.",
+  "task_type": "code",
+  "score": 5,
+  "timestamp": "2026-10-22T13:59:06+00:00",
+  "source": "linie_s/2026-10-22_C2/s2_general_fallback/lauf3"
+ },
+ {
+  "type": "quality_score",
+  "arm": "cloud:openrouter:cohere/north-mini-code:free",
+  "question": "Im Dict _PROVIDER_LABELS einen Eintrag für den Provider \"xai\" mit der Anzeige \"xAI\" ergänzen.",
+  "task_type": "code",
+  "score": 5,
+  "timestamp": "2026-10-22T14:01:29+00:00",
+  "source": "linie_s/2026-10-22_C2/s2_xai_label/lauf3"
+ },
+ {
+  "type": "quality_score",
+  "arm": "cloud:openrouter:cohere/north-mini-code:free",
+  "question": "Der Test backend/tests/test_bench_as_count.py::test_as_count_zero_stays_zero schlägt fehl (as_count(0) liefert 1 statt 0). Behebe den Fehler in token_log.as_count() — der Test selbst ist richtig und bleibt unverändert.",
+  "task_type": "code",
+  "score": 5,
+  "timestamp": "2026-10-22T14:03:52+00:00",
+  "source": "linie_s/2026-10-22_C2/s3_as_count/lauf3"
+ },
+ {
+  "type": "quality_score",
+  "arm": "cloud:openrouter:cohere/north-mini-code:free",
+  "question": "Der Test backend/tests/test_bench_memory_status.py::test_very_low_memory_is_critical schlägt fehl: bei 0,4 GB freiem Arbeitsspeicher meldet MemoryGuard.status() LOW statt CRITICAL. Behebe den Fehler in backend/services/memory_guard.py — der Test ist richtig.",
+  "task_type": "code",
+  "score": 5,
+  "timestamp": "2026-10-22T14:06:32+00:00",
+  "source": "linie_s/2026-10-22_C2/s3_memory_status/lauf3"
+ },
+ {
+  "type": "quality_score",
+  "arm": "cloud:openrouter:cohere/north-mini-code:free",
+  "question": "Der Test backend/tests/test_bench_close_app.py::test_not_running_without_name_starts_with_capital schlägt fehl: close_app_result(\"not_running\", \"\") liefert „die App läuft gerade nicht.“ mit kleinem Satzanfang. Behebe den Fehler in backend/services/user_messages.py — der Test ist richtig.",
+  "task_type": "code",
+  "score": 5,
+  "timestamp": "2026-10-22T14:08:59+00:00",
+  "source": "linie_s/2026-10-22_C2/s3_close_app_subject/lauf3"
+ },
+ {
+  "type": "quality_score",
+  "arm": "cloud:openrouter:cohere/north-mini-code:free",
+  "question": "Die Budget-Warnung soll ihren Text wie alle Nutzer-Meldungen aus user_messages.py beziehen: neue Funktion budget_warning(pct: float, limit_usd: float) -> str in backend/services/user_messages.py, die genau den bisherigen Text liefert („Budget-Warnung: 85% des Tagesbudgets ($2.00) verbraucht.“), und BudgetGuard.check_and_warn() in backend/services/budget_guard.py nutzt sie statt des eigenen f-Strings. Was der Nutzer sieht, bleibt gleich.",
+  "task_type": "code",
+  "score": 1,
+  "timestamp": "2026-10-22T14:13:34+00:00",
+  "source": "linie_s/2026-10-22_C2/s4_budget_message/lauf3"
+ },
+ {
+  "type": "quality_score",
+  "arm": "cloud:openrouter:cohere/north-mini-code:free",
+  "question": "Die festen Sätze des ProactiveAgent sollen wie alle Nutzer-Meldungen in user_messages.py stehen: zwei neue Funktionen in backend/services/user_messages.py — idle_check_in() -> str liefert „Ich bin noch da. Brauchst du was?“, fact_noted(fact: str) -> str liefert „Kurz notiert: <fact>“. ProactiveAgent.maybe_get_message() in backend/services/proactive_agent.py nutzt beide statt der eigenen Texte; was der Nutzer sieht, bleibt gleich.",
+  "task_type": "code",
+  "score": 3,
+  "timestamp": "2026-10-22T14:17:28+00:00",
+  "source": "linie_s/2026-10-22_C2/s4_proactive_texts/lauf3"
+ },
+ {
+  "type": "quality_score",
+  "arm": "cloud:openrouter:cohere/north-mini-code:free",
+  "question": "Einen neuen Intent „wuerfeln“ ergänzen: ein neuer Eintrag in INTENT_KEYWORDS mit den Wortgruppen [\"würfel\", \"wirf einen würfel\"] und eine neue Methode handle_wuerfeln(self, text) -> str in der Klasse Orchestrator (nach dem Vorbild von handle_briefing), die eine Zufallszahl von 1 bis 6 als Satz zurückgibt, z.B. „Ich würfle: 4.“",
+  "task_type": "code",
+  "score": 5,
+  "timestamp": "2026-10-22T14:20:27+00:00",
+  "source": "linie_s/2026-10-22_C2/s5_wuerfeln/lauf3"
+ },
+ {
+  "type": "quality_score",
+  "arm": "cloud:openrouter:cohere/north-mini-code:free",
+  "question": "Einen neuen Intent „muenzwurf“ ergänzen: ein neuer Eintrag in INTENT_KEYWORDS mit den Wortgruppen [\"münze\", \"kopf oder zahl\"] und eine neue Methode handle_muenzwurf(self, text) -> str in der Klasse Orchestrator (nach dem Vorbild von handle_briefing), die zufällig „Kopf“ oder „Zahl“ als Satz zurückgibt, z.B. „Die Münze zeigt: Kopf.“",
+  "task_type": "code",
+  "score": 5,
+  "timestamp": "2026-10-22T14:23:08+00:00",
+  "source": "linie_s/2026-10-22_C2/s5_muenzwurf/lauf3"
+ },
+ {
+  "type": "quality_score",
+  "arm": "cloud:openrouter:cohere/north-mini-code:free",
+  "question": "Einen neuen Intent „uhrzeit“ ergänzen: ein neuer Eintrag in INTENT_KEYWORDS mit den Wortgruppen [\"uhrzeit\"] (nur dieses Wort — „Wie spät ist es?“ bleibt ein normaler Chat) und eine neue Methode handle_uhrzeit(self, text) -> str in der Klasse Orchestrator (nach dem Vorbild von handle_briefing), die die aktuelle Uhrzeit als Satz zurückgibt, z.B. „Es ist 14:05 Uhr.“ (Stunden und Minuten aus datetime.now()).",
+  "task_type": "code",
+  "score": 1,
+  "timestamp": "2026-10-22T14:23:12+00:00",
+  "source": "linie_s/2026-10-22_C2/s5_uhrzeit/lauf3"
+ },
+ {
+  "type": "quality_score",
+  "arm": "cloud:openrouter:cohere/north-mini-code:free",
+  "question": "In backend/tests/test_bench_as_count_tests.py pytest-Testfunktionen für token_log.as_count() schreiben (die Datei enthält bisher nur den Import): ganze Zahlen bleiben gleich (as_count(42) == 42), negative Werte werden 0, eine Zahl als Text („12“) wird zur Zahl, unbrauchbare Werte (None, „x“) werden 0. Am Code von as_count selbst nichts ändern.",
+  "task_type": "code",
+  "score": 3,
+  "timestamp": "2026-10-22T14:26:53+00:00",
+  "source": "linie_s/2026-10-22_C2/s6_as_count_tests/lauf3"
+ },
+ {
+  "type": "quality_score",
+  "arm": "cloud:openrouter:cohere/north-mini-code:free",
+  "question": "In backend/tests/test_bench_close_app_tests.py pytest-Testfunktionen für user_messages.close_app_result() schreiben (die Datei enthält bisher nur den Import): „closed“ mit Namen → „Word geschlossen.“, ohne Namen → „Die App ist geschlossen.“; „not_running“ ohne Namen → „Die App läuft gerade nicht.“, mit Namen → „Word läuft gerade nicht.“; bei „protected“ sagt der Text, dass Trinity die App nicht von sich aus schließt; ein unbekanntes Ergebnis liefert CLOSE_APP_UNAVAILABLE. Am Code selbst nichts ändern.",
+  "task_type": "code",
+  "score": 1,
+  "timestamp": "2026-10-22T14:27:59+00:00",
+  "source": "linie_s/2026-10-22_C2/s6_close_app_tests/lauf3"
+ }
+]
