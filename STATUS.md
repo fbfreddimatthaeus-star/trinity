@@ -3096,7 +3096,7 @@ Zum Vergleich: lokal qwen2.5:7b, erste Ausgabe im Median 0,9 s (S2). Der Test-Kn
   - **Ehrlich:** Ein Bild selbst lässt sich nicht bereinigen. Was auf dem Bildschirm steht, geht mit hinaus.
   - **Lücke geschlossen:** Bisher gingen Nachrichten mit Bild-Anteilen bei JEDEM task_type ungeprüft durch. Jetzt werden Bilder außerhalb von `vision` entfernt (`bild_entfernt`). Außerdem verwarf `CloudLLMService` mehrteilige Nachrichten stillschweigend; jetzt reicht er sie durch.
 - **Die Frage des Nutzers geht mit:** „Was steht in dem Fehlerdialog?“ wird beantwortet, statt nur das Bild zu beschreiben (vorher fester Text). Neue ehrliche Meldungen: „Gemini ist nicht eingerichtet“ und „hat gerade nicht geklappt“.
-- **Live geprüft:** Der Weg funktioniert. Die Anfrage passierte die Schleuse als `bild` und erreichte Gemini. Google meldete aber gerade HTTP 503 („high demand“), auch beim einfachen Text-Test, deshalb steht noch keine echte Bild-Antwort im Log. Wiederholung folgt.
+- **Live geprüft:** Der Weg funktioniert. Die Anfrage passierte die Schleuse als `bild` und erreichte Gemini. Google meldete aber gerade HTTP 503 („high demand“), auch beim einfachen Text-Test, deshalb steht noch keine echte Bild-Antwort im Log. Wiederholung folgt. **Nachtrag:** siehe nächster Abschnitt — mit Ausweichkette erfolgreich.
 - **Tests:** 6 neue (`test_vision_gemini.py`). Volle Suite **1876 passed, 1 skipped**.
 
 ## 2026-10-22 (abends) — Groq-Weg: der lokale Orchestrator (Jev) entscheidet mit, was persönlich ist
@@ -3145,3 +3145,12 @@ Zum Vergleich: lokal qwen2.5:7b, erste Ausgabe im Median 0,9 s (S2). Der Test-Kn
 - **Finale Aufgaben:** Ob das verallgemeinert, zeigen nur die finalen Aufgaben. Die sind für A, B und C einmal verbraucht (Phase-2-Stand: B 50 %). Eine neue Gegenprobe braucht deine Entscheidung: entweder ein neuer Satz finaler Aufgaben (baue ich, versteckt im Privatordner) oder die alten ein zweites Mal (dann zählen sie nicht mehr als unberührt).
 - **Größtes Rest-Risiko:** Ratenlimits und Leerantworten der Free-Modelle am Abend (4–6 je 48 Läufe). In der Selbstentwicklung fängt die Kette Laguna → Laguna XS → North Mini Code → lokal sie ab.
 - Volle Suite **1877 passed, 1 skipped**.
+
+## 2026-10-22 (spät) — Bildanalyse live erfolgreich: Ausweichkette innerhalb der Gemini-Familie
+
+- **Lage:** `gemini-3.8-flash` (Standard) war stundenlang mit HTTP 503 („high demand“) überlastet; `gemini-3.7-flash` und `gemini-3.1-flash-lite` ebenso. `gemini-2.5-flash-lite` und `gemini-2.5-pro` sind für neue Nutzer abgeschaltet.
+- **Gemessen:** `gemini-3.5-flash` und `gemini-flash-lite-latest` lasen dasselbe Testbild in 2,2 s bzw. 0,9 s fehlerfrei.
+- **`vision.cloud_models`** (Standard `["", "gemini-flash-latest", "gemini-flash-lite-latest"]`): das Standardmodell, dann Googles stabile Aliase statt fester Versionsnummern. 20 s Frist je Modell; vorher hielt ein überlastetes Modell 60 s fest, so kamen 73 s zusammen.
+- **Live, echter Weg** (`VisionService` → Schleuse `bild` → Gemini): Antwort in **5,7 s**: „Im Fehlerdialog steht: Fehler — Datei nicht gefunden: bericht_2026.xlsx“ (richtig).
+- **Nebenbei geprüft:** Eine Kontingent-Pause durch meinen Test (ein Modell mit Gratis-Kontingent 0) gilt nur je Modell und nur im Speicher des Testprozesses. Das laufende Trinity und deine echten Dateien sind nicht betroffen.
+- Volle Suite **1878 passed, 1 skipped**.

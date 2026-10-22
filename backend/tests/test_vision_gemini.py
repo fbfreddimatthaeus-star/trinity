@@ -80,6 +80,18 @@ def test_auto_uses_gemini_when_llava_is_missing_and_remembers_it(monkeypatch):
     assert post.call_count == 1                                                    # nicht jedes Mal erst lokal
 
 
+def test_an_overloaded_gemini_model_falls_back_to_the_next_one(monkeypatch):
+    """Live 2026-10-22: gemini-3.8-flash 503 ("high demand"), gemini-flash-lite-latest las das Bild richtig."""
+    service, cloud = _vision(provider="gemini")
+    cloud.call_sync.side_effect = [RuntimeError("503 high demand"), RuntimeError("503"),
+                                   {"text": "Fehler: Datei nicht gefunden."}]
+    assert service.analyze_image_bytes(png_bytes(), "Was steht da?") == "Fehler: Datei nicht gefunden."
+    assert [c.args[1] for c in cloud.call_sync.call_args_list] == [None, "gemini-flash-latest",
+                                                                   "gemini-flash-lite-latest"]
+    cloud.call_sync.side_effect = RuntimeError("503")
+    assert service.analyze_image_bytes(png_bytes()) is None and service.last_error == "cloud_failed"
+
+
 def test_local_only_never_goes_to_the_cloud_and_missing_gemini_is_reported(monkeypatch):
     monkeypatch.setattr("backend.services.vision_service.requests.post", MagicMock(side_effect=_not_installed))
     service, cloud = _vision(provider="local")

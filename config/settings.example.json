@@ -123,6 +123,7 @@
     "enabled": true,
     "provider": "auto",
     "cloud_provider": "gemini",
+    "cloud_models": ["", "gemini-flash-latest", "gemini-flash-lite-latest"],
     "model": "llava:13b",
     "video_frame_interval_seconds": 3
   },
