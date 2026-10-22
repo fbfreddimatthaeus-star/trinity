@@ -94,3 +94,14 @@ def test_no_weekly_question_without_self_dev_or_while_a_suggestion_is_running(mo
     assert _agent(weekly_question=False)._maybe_weekly_question() is None
     monkeypatch.setattr(pa.self_optimize, "list_suggestions_by_status", lambda *s: [{"id": "sd-1"}])
     assert _agent()._maybe_weekly_question() is None
+
+
+def test_chat_prompt_ends_with_honesty_and_style_rules():
+    from backend.main import STYLE_REMINDER
+    from backend.tests.test_main import make_core
+
+    core = make_core()
+    core.router.ask = MagicMock(return_value={"text": "Antwort", "source": "ollama-qwen2.5:7b"})
+    core.handle_user_text("Hallo")
+    system_prompt = core.router.ask.call_args.args[0]
+    assert system_prompt.endswith(STYLE_REMINDER) and "erfinde nie" in system_prompt and "nie mit „Sie“" in system_prompt

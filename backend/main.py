@@ -251,6 +251,15 @@ def honesty_instruction(now: datetime | None = None) -> str:
     )
 
 
+# Linie S Phase 3 (2026-10-22, S2 echt gemessen): qwen2.5:7b überliest die Stilregeln aus identity.md und fällt
+# in Chatbot-Muster ("Wie kann ich dir heute helfen?", "Gerne!", einmal "Könnten Sie …"). Kurz und am ENDE des
+# Prompts — dort, wo kleine Modelle am stärksten hinschauen.
+STYLE_REMINDER = (
+    " Sprich deinen Nutzer immer mit „du“ an, nie mit „Sie“. Keine Floskeln: kein „Gerne!“, „Natürlich!“ oder "
+    "„Selbstverständlich“, und hör nicht mit „Wie kann ich dir helfen?“ auf."
+)
+
+
 def _relative_time_de(value: str | float | None) -> str:
     """Kurze deutsche Relativ-Zeit ("vor 2 Min"/"vor 1 Std"/"gestern") für die
     "Relevant Now"-Karten im Dashboard (Core-Ansicht). Nimmt ISO-Zeitstempel
@@ -831,7 +840,7 @@ class TrinityCore:
         skill_block = self.router.skill_context_for(text)
         if isinstance(skill_block, str) and skill_block:
             system_prompt = f"{system_prompt}\n\n{skill_block}"
-        system_prompt += VOICE_STYLE_INSTRUCTION + honesty_instruction()
+        system_prompt += VOICE_STYLE_INSTRUCTION + honesty_instruction() + STYLE_REMINDER
 
         kwargs = {"task_type": task_type}
         if on_chunk is not None:

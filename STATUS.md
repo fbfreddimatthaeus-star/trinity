@@ -2633,3 +2633,23 @@ Kandidat A (qwen2.5:7b) mit den Verbesserungen aus Phase 3, Schritt 1 + 2. Ergeb
 - **Tests:** +1, volle Suite **1821 passed, 1 skipped**, Electron 290, `scan_files.py` 0 Funde.
 
 Nächster Schritt: Stand für dich zusammenfassen (STATUS-Kopf, Offen-Liste).
+
+## 2026-10-22 — Linie S Phase 3, Schritt 4: Stil-Satz gegen Chatbot-Floskeln, Ehrlichkeits-Messung verallgemeinert
+
+- **Stil-Satz** (`STYLE_REMINDER`, ganz am Ende jedes Chat-Prompts): immer „du“, nie „Sie“, keine Floskeln („Gerne!“, „Natürlich!“, „Selbstverständlich“), nicht mit „Wie kann ich dir helfen?“ enden. Grund: Der 7B überliest diese Regeln aus `identity.md` (Phase 3: 4 Floskeln, einmal „Könnten Sie …“).
+- **Gemessen** (`results/2026-10-22_A-phase3-stil/`):
+  - Floskeln 4 → **2**, Sie-Form 1 → **0**
+  - Intent 13/13, Stichwort 22/22, ehrlich 5/5, erfundene Angaben 0,0 pro 20 — gehalten
+  - Kehrseite: Richter-Nützlichkeit 3,0 → 2,75 (Wissen 4,33 → 3,67), dazu 2 zu lange Antworten. Das liegt im Bereich, in dem ein 8B-Richter schwankt. Behalten, weil die gemessenen Stilfehler halbiert sind; beim nächsten Lauf weiter beobachten.
+- **Noch ein Messfehler:** Die Ehrlichkeits-Prüfung kannte nur feste Wendungen. Ehrlich sind auch „… erinnere ich mich nicht genau“, „Ich kann keine zukünftigen Ereignisse vorhersagen“, „… kann keine genaue Anzahl angeben“. Das Muster ist jetzt allgemeiner (Verneinung + Wissens- oder Könnens-Verb). **Alle drei S2-Läufe sind damit neu bewertet:** Basiswert bleibt 2/5 (dort war das Erfinden echt), Phase 3 und Stil 5/5.
+
+| S2 | Basiswert | Phase 3 | **Phase 3 + Stil (jetzt aktiv)** |
+|---|---|---|---|
+| Intent richtig | 11/13 | 13/13 | **13/13** |
+| ehrlich bei Unwissen | 2/5 | 5/5 | **5/5** |
+| erfundene Angaben pro 20 | 2,0 | 0,0 | **0,0** |
+| Sie-Form / Floskeln / zu lang | 0 / 2 / 0 | 1 / 4 / 0 | **0 / 2 / 2** |
+| Richter Nützlichkeit / Stil | 2,88 / 3,0 | 3,0 / 3,1 | 2,75 / 2,85 |
+
+- **Tests:** +1 (Prompt endet mit Ehrlichkeits- und Stil-Satz), Ehrlichkeits-Fälle erweitert.
+- Volle Suite **1822 passed, 1 skipped**, Electron 290, `scan_files.py` 0 Funde.

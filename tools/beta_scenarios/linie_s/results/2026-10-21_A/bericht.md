@@ -1,6 +1,6 @@
 # Linie S — Kandidat A (qwen2.5:7b), 2026-10-22
 
-Commit edf34938, Fixture-Commit 91d826fc, Privatordner vorhanden. Modell-Metadaten: `{"provider": "ollama", "model": "qwen2.5:7b", "date": "2026-10-22T03:10:16+00:00", "ollama_version": "0.40.6", "digest": "Q4_K_M", "temperature": "Ollama-Standard (nicht gesetzt)"}`
+Commit 3f2437d3, Fixture-Commit 91d826fc, Privatordner vorhanden. Modell-Metadaten: `{"provider": "ollama", "model": "qwen2.5:7b", "date": "2026-10-22T03:18:12+00:00", "ollama_version": "0.40.6", "digest": "Q4_K_M", "temperature": "Ollama-Standard (nicht gesetzt)"}`
 
 ## S1 — Selbst programmieren (offene Aufgaben)
 

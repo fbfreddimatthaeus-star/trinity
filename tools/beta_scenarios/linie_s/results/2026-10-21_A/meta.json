@@ -4,14 +4,14 @@
   "model": {
     "provider": "ollama",
     "model": "qwen2.5:7b",
-    "date": "2026-10-22T03:10:16+00:00",
+    "date": "2026-10-22T03:18:12+00:00",
     "ollama_version": "0.40.6",
     "digest": "Q4_K_M",
     "temperature": "Ollama-Standard (nicht gesetzt)"
   },
-  "commit": "edf349380a2d8fb0974aa82c1f77ca7b806a0028",
+  "commit": "3f2437d31c0f52d78b0f845c23adfc88489fbaf7",
   "fixed_commit": "91d826fce064fc1f588bee269898b340ff39c8ba",
-  "date": "2026-10-22T03:10:16+00:00",
+  "date": "2026-10-22T03:18:12+00:00",
   "private_available": true,
   "runs": 3,
   "with_tests": true,

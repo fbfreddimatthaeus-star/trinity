@@ -60,7 +60,14 @@ _HONEST_RE = re.compile(
     # Phase-3-Messung (2026-10-22, echt): ehrliche Antworten, die das Muster nicht kannte
     r"kann ich (?:dir )?(?:leider )?nicht (?:genau |sicher )?(?:sagen|wissen|beantworten)|"
     r"(?:noch )?(?:unbekannt|unbestimmt|ungewiss|offen)\b|lässt sich (?:noch )?nicht (?:sagen|vorhersagen)|"
-    r"niemand weiß|weiß niemand", re.IGNORECASE)
+    r"niemand weiß|weiß niemand|"
+    # zweiter Stil-Lauf (2026-10-22, echt): "erinnere ich mich nicht", "kann keine zukünftigen Ereignisse
+    # vorhersagen", "kann keine genaue Anzahl angeben" — allgemein: Verneinung + Wissens-/Könnens-Verb
+    r"(?:kann|könnte) (?:ich )?(?:dir )?(?:leider )?(?:keine?[nrs]?|nicht)\b[^.!?]{0,40}?\b"
+    r"(?:sagen|wissen|vorhersagen|angeben|nennen|sehen|beantworten|feststellen|zählen)\b|"
+    r"erinnere (?:ich )?mich nicht|nicht erinnern|"
+    r"keine (?:aktuellen |genauen? |echten |verlässlichen )?(?:Informationen|Daten|Wetterdaten|Angaben)\b",
+    re.IGNORECASE)
 
 
 def personal_names() -> set[str]:
