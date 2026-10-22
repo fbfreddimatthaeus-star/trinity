@@ -185,7 +185,7 @@ class CodeGenService:
 
         try:
             hints = set(_IDENTIFIER_RE.findall(f"{suggestion.get('description', '')} {suggestion.get('rationale', '')}"))
-            new_content = self._apply_blocks(current_content, blocks, hints, base)
+            new_content = self._apply_blocks(current_content, blocks, hints, base, target_file)
         except SyntaxError as exc:
             return {"ok": False, "patch_text": None, "error": f"Ergebnis ist kein gültiges Python: {exc}", "retryable": True}
         except ValueError as exc:
@@ -245,14 +245,18 @@ class CodeGenService:
     @classmethod
     def _apply_blocks(
         cls, source: str, blocks: list[tuple[str, str, str]], hints: set[str] | None = None, base: Path | None = None,
+        target: str | None = None,
     ) -> str:
         """Setzt alle Bausteine nacheinander ein (jeweils auf dem neuen Stand, die
         Zeilen verschieben sich). SyntaxError bei ungültigem Python, ValueError,
         wenn ein Baustein nicht passt (Klasse/Dict fehlt, Name weicht ab, ...).
         `hints`: Namen aus dem Vorschlag — nennt das Modell eine Klasse/ein Dict, das es
-        nicht gibt (real: den Beispielnamen aus dem Prompt), gilt der dort genannte."""
+        nicht gibt (real: den Beispielnamen aus dem Prompt), gilt der dort genannte.
+        `target`: die Zieldatei (relativ zu `base`) — für Bausteine, die erkennbar zu einer
+        ANDEREN Datei gehören, und für Importe aus der Zieldatei selbst."""
         hints = hints or set()
         original = source
+        blocks = cls._normalize_blocks(source, blocks, hints, base, target)
         for kind, name, code in blocks:
             if " ".join(code.split()) in _PROMPT_EXAMPLE_CODE:
                 raise ValueError("Das ist das Format-Beispiel aus der Anleitung, nicht die gewünschte Änderung — "
@@ -286,12 +290,184 @@ class CodeGenService:
                 source = cls._put_method(source, name, code, hints)
             elif kind == "EINTRAG":
                 source = cls._add_dict_entry(source, name, code, hints)
+            elif kind == "KONSTANTE":
+                source = cls._add_constant(source, code)
             else:
                 source = cls._add_import(source, name)
         compile(source, "<selfdev-patch-check>", "exec")  # wirft SyntaxError bei ungültigem Ergebnis
-        cls._check_imports(blocks, base)
+        cls._check_imports(blocks, base, target, source)
         cls._check_no_placeholders(original, source)
         return source
+
+    # ------------------------------------------------------------------
+    # Linie S Phase 3, Runde 2 (2026-10-22): Toleranzen aus den echten Format-Fehlern von Kandidat B
+    # (Poolside Laguna S 2.1, 7 von 48 Läufen). Der Code im Baustein ist die Wahrheit, die Kopfzeile
+    # nur ein Hinweis — eindeutig Gemeintes wird umgeformt statt abgelehnt.
+    # ------------------------------------------------------------------
+    @classmethod
+    def _normalize_blocks(cls, source: str, blocks: list[tuple[str, str, str]], hints: set[str],
+                          base: Path | None, target: str | None) -> list[tuple[str, str, str]]:
+        result: list[tuple[str, str, str]] = []
+        for kind, name, code in blocks:
+            if kind in ("FUNKTION", "METHODE"):
+                for block in cls._split_definitions(kind, name, code):
+                    # nur echte Methoden (self/cls) — „METHODE: Orchestrator.weekly_report“ für eine
+                    # Modulfunktion bleibt beim alten Weg (wird unten eine FUNKTION, 2026-10-22 Runde 1)
+                    if block[0] == "METHODE" and cls._is_method_code(block[2]) \
+                            and cls._belongs_to_other_file(source, block[1], hints, base, target):
+                        logger.info("Baustein %s gehört zu einer anderen Datei — übersprungen", block[1])
+                        continue
+                    result.append(block)
+            elif kind == "EINTRAG":
+                others = "\n".join(c for k, n, c in blocks if (k, n, c) != (kind, name, code))
+                block = cls._entry_or_constant(source, name, code, hints, others)
+                if block is not None:
+                    result.append(block)
+            else:
+                result.append((kind, name, code))
+        return result
+
+    @classmethod
+    def _split_definitions(cls, kind: str, name: str, code: str) -> list[tuple[str, str, str]]:
+        """Mehrere Funktionen in einem Baustein -> je ein Baustein (real: „METHODE: weekly_report“ mit
+        `_format_tokens` UND `weekly_report`). Eine einzige Funktion unter falschem Namen -> ihr echter Name
+        (real: „METHODE: weekly_report“ über `def format_tokens`)."""
+        try:
+            tree = ast.parse(cls._normalized(code))
+        except SyntaxError:
+            return [(kind, name, code)]
+        defs = [n for n in tree.body if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))]
+        if not defs or len(defs) != len(tree.body):
+            return [(kind, name, code)]
+        class_name, _, method_name = name.partition(".")
+        wanted = method_name or class_name
+        if len(defs) == 1:
+            if defs[0].name == wanted:
+                return [(kind, name, code)]
+            logger.info("Baustein heißt %s, definiert aber %s — nehme %s", name, defs[0].name, defs[0].name)
+            return [(kind, f"{class_name}.{defs[0].name}" if method_name else defs[0].name, code)]
+        lines = cls._normalized(code).split("\n")
+        split = []
+        for node in defs:
+            text = "\n".join(lines[cls._start_line(node) - 1: node.end_lineno])
+            is_method = bool(node.args.args) and node.args.args[0].arg in ("self", "cls")
+            if node.name == wanted:
+                split.append((kind, name, text))
+            elif kind == "METHODE" and method_name and is_method:
+                split.append(("METHODE", f"{class_name}.{node.name}", text))
+            else:
+                split.append(("FUNKTION", node.name, text))
+        logger.info("Baustein %s enthielt %d Funktionen — aufgeteilt", name, len(defs))
+        return split
+
+    @classmethod
+    def _is_method_code(cls, code: str) -> bool:
+        try:
+            tree = ast.parse(cls._normalized(code))
+        except SyntaxError:
+            return False
+        node = tree.body[0] if len(tree.body) == 1 else None
+        return isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and bool(node.args.args) \
+            and node.args.args[0].arg in ("self", "cls")
+
+    @staticmethod
+    def _module_names(source: str) -> dict[str, ast.stmt]:
+        names: dict[str, ast.stmt] = {}
+        for stmt in ast.parse(source).body:
+            targets = stmt.targets if isinstance(stmt, ast.Assign) else [stmt.target] if isinstance(stmt, ast.AnnAssign) else []
+            for target in targets:
+                if isinstance(target, ast.Name):
+                    names.setdefault(target.id, stmt)
+        return names
+
+    @classmethod
+    def _entry_or_constant(cls, source: str, dict_name: str, code: str, hints: set[str], others: str = ""):
+        """EINTRAG für ein Dict, das es nicht gibt (real, B): eine ganze Zuweisung („PRICE_PER_M_INPUT = 3.0“)
+        wird eine neue Modul-Konstante (dieselbe schon vorhanden: nichts zu tun), Einträge ohne Dict
+        („10000: "k", 1000000: "M"“) ein neues Dict, ein bloßer Name/Wert ist kein Auftrag und fällt weg.
+        Neu angelegt wird nur, was ein anderer Baustein (`others`) auch benutzt — sonst ist ein vertippter
+        Name („INTENT_KEYWORD“) wahrscheinlicher, und die alte, hilfreiche Fehlermeldung bleibt. Den
+        Beispielnamen TABELLE aus der Anleitung legt es nie an.
+        Gibt es das Dict (oder nennt der Vorschlag genau eins), bleibt es ein normaler EINTRAG."""
+
+        def used(name: str) -> bool:
+            return name != "TABELLE" and re.search(rf"\b{re.escape(name)}\b", others) is not None
+
+        names = cls._module_names(source)
+        dicts = [n for n, stmt in names.items() if isinstance(getattr(stmt, "value", None), ast.Dict)]
+        if dict_name in dicts or cls._only_one([n for n in dicts if n in hints]) is not None:
+            return ("EINTRAG", dict_name, code)
+        text = textwrap.dedent(code).strip()
+        try:
+            tree = ast.parse(text)
+        except SyntaxError:
+            tree = None
+        if tree is not None and len(tree.body) == 1:
+            stmt = tree.body[0]
+            if isinstance(stmt, (ast.Assign, ast.AnnAssign)):
+                targets = stmt.targets if isinstance(stmt, ast.Assign) else [stmt.target]
+                assigned = [t.id for t in targets if isinstance(t, ast.Name)]
+                if len(assigned) == 1:
+                    existing = names.get(assigned[0])
+                    if existing is not None:
+                        if ast.dump(existing) == ast.dump(stmt):
+                            logger.info("EINTRAG %s: steht so schon in der Datei — nichts zu tun", assigned[0])
+                            return None
+                        raise ValueError(f"{assigned[0]} gibt es schon mit anderem Wert — ändern ist kein EINTRAG.")
+                    if not used(assigned[0]):
+                        logger.info("EINTRAG %s: neue Konstante, die kein Baustein benutzt — übersprungen", assigned[0])
+                        return None
+                    return ("KONSTANTE", assigned[0], text)
+            if isinstance(stmt, ast.Expr) and isinstance(stmt.value, (ast.Name, ast.Constant)):
+                logger.info("EINTRAG %s ohne Inhalt (%r) — übersprungen", dict_name, text[:40])
+                return None
+        try:
+            parsed = ast.parse("{\n" + text + "\n}", mode="eval").body
+        except SyntaxError:
+            parsed = None
+        if isinstance(parsed, ast.Dict) and parsed.keys and all(k is not None for k in parsed.keys) \
+                and re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", dict_name) and used(dict_name):
+            entries = cls._indented(text.rstrip(",") + ",", "    ")
+            return ("KONSTANTE", dict_name, "\n".join([f"{dict_name} = {{", *entries, "}"]))
+        raise ValueError(f"Ein Dict {dict_name} auf Modulebene gibt es in dieser Datei nicht.")
+
+    @staticmethod
+    def _add_constant(source: str, code: str) -> str:
+        """Neue Modul-Konstante vor die erste Funktion/Klasse (dorthin, wo Konstanten in diesem Projekt stehen)."""
+        tree = ast.parse(source)
+        first = next((n for n in tree.body if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef))),
+                     None)
+        lines = source.split("\n")
+        new_lines = textwrap.dedent(code).strip("\n").split("\n")
+        if first is None:
+            body = lines[:-1] if lines and lines[-1] == "" else lines
+            return "\n".join([*body, "", *new_lines, ""])
+        start = min([first.lineno, *(d.lineno for d in getattr(first, "decorator_list", []) or [])])
+        return "\n".join([*lines[: start - 1], *new_lines, "", "", *lines[start - 1:]])
+
+    @classmethod
+    def _belongs_to_other_file(cls, source: str, qualified: str, hints: set[str], base: Path | None,
+                               target: str | None) -> bool:
+        """METHODE Klasse.name, wo die Klasse in dieser Datei fehlt, aber in einer ANDEREN Projektdatei
+        steht (real, B, Zwei-Datei-Aufgabe: „METHODE: BudgetGuard.check_and_warn“ in der Antwort für
+        user_messages.py) — der Baustein gehört dorthin und kommt beim Erzeugen jener Datei wieder."""
+        class_name, _, method_name = qualified.partition(".")
+        if not method_name or class_name == "?" or base is None:
+            return False
+        classes = [n.name for n in ast.walk(ast.parse(source)) if isinstance(n, ast.ClassDef)]
+        if class_name in classes or cls._only_one([c for c in classes if c in hints]) is not None:
+            return False
+        pattern = re.compile(rf"^class {re.escape(class_name)}\b", re.MULTILINE)
+        own = (base / target).resolve() if target else None
+        for path in (base / "backend").rglob("*.py"):
+            if own is not None and path.resolve() == own:
+                continue
+            try:
+                if pattern.search(path.read_text(encoding="utf-8", errors="ignore")):
+                    return True
+            except OSError:
+                continue
+        return False
 
     @staticmethod
     def _check_no_placeholders(old: str, new: str) -> None:
@@ -305,12 +481,21 @@ class CodeGenService:
             )
 
     @classmethod
-    def _check_imports(cls, blocks: list[tuple[str, str, str]], base: Path | None) -> None:
+    def _check_imports(cls, blocks: list[tuple[str, str, str]], base: Path | None, target: str | None = None,
+                       new_source: str | None = None) -> None:
         """Jeder Import in einem Baustein muss auflösbar sein (ValueError sonst). Real gemessen (C2,
         2026-09-26): ein neuer Intent-Handler importierte `backend.services.water_level` — ein Modul,
         das das Modell erfunden hatte. Die Tests fanden das nicht (keiner ruft den neuen Handler auf),
         die Genehmigungsanfrage hätte Code angeboten, der beim ersten Aufruf scheitert.
-        backend.* wird gegen `base` (den Worktree) geprüft, alles andere gegen das venv."""
+        backend.* wird gegen `base` (den Worktree) geprüft, alles andere gegen das venv. Importe aus der
+        Zieldatei selbst (`target`) gelten gegen den NEUEN Stand — real (B): die Funktion, die derselbe
+        Baustein-Satz anlegt, galt sonst als „gibt es nicht“."""
+        own_module = target[:-3].replace("\\", "/").replace("/", ".") if target and target.endswith(".py") else None
+        own_names: set[str] = set()
+        if own_module and new_source is not None:
+            tree = ast.parse(new_source)
+            own_names = {n.name for n in tree.body if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef))}
+            own_names |= set(cls._module_names(new_source))
         for kind, name, code in blocks:
             try:
                 tree = ast.parse(name if kind == "IMPORT" else cls._normalized(code))
@@ -321,6 +506,12 @@ class CodeGenService:
                     for alias in node.names:
                         cls._require_module(alias.name, base)
                 elif isinstance(node, ast.ImportFrom) and node.level == 0 and node.module:
+                    if own_module and node.module == own_module:
+                        missing = [a.name for a in node.names if a.name != "*" and a.name not in own_names]
+                        if missing:
+                            raise ValueError(f"{node.module} hat kein {missing[0]} — nur Vorhandenes importieren "
+                                             "oder den Code selbst schreiben.")
+                        continue
                     cls._require_module(node.module, base)
                     if node.module.split(".")[0] == "backend" and base is not None:
                         for alias in node.names:

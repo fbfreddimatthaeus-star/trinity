@@ -357,8 +357,10 @@ def test_an_import_goes_after_the_last_import_and_only_once():
 
 
 def test_blocks_that_do_not_match_their_header_are_rejected():
-    with pytest.raises(ValueError, match="definiert aber"):
-        _apply("FUNKTION: frei\ndef anders():\n    return 1\n")
+    # Linie S Phase 3, Runde 2: der Code ist die Wahrheit — eine einzige Funktion unter falschem Namen
+    # wird als das eingesetzt, was sie definiert (real, Laguna: „METHODE: weekly_report“ über format_tokens)
+    new = _apply("FUNKTION: frei\ndef anders():\n    return 1\n")
+    assert "def anders():" in new and "def frei():\n    return 0" in new
     with pytest.raises(ValueError, match="Klasse Fehlt"):                 # zwei Klassen, keine genannt
         CodeGenService._apply_blocks(CLASS_SOURCE + "\n\nclass Bar:\n    pass\n", CodeGenService._parse_blocks(
             "METHODE: Fehlt.x\ndef x(self):\n    return 1\n"))
@@ -491,3 +493,88 @@ def test_self_in_a_file_without_classes_is_dropped():
 
 def test_the_dict_example_asks_to_keep_the_value_type():
     assert "Text bleibt Text, Liste bleibt Liste" in SYSTEM_PROMPT
+
+
+
+# ----------------------------------------------------------------------
+# Linie S Phase 3, Runde 2 (2026-10-22): Format-Fehler von Kandidat B (Laguna S 2.1), echt gemessen
+# ----------------------------------------------------------------------
+TOKEN_SOURCE = (
+    "PRICE_PER_M_INPUT = 3.0\n\n\ndef as_count(value):\n    return int(value)\n\n\n"
+    "def weekly_report():\n    return {\"tokens\": as_count(5)}\n"
+)
+
+
+def _apply_to(source, raw, base=None, target=None):
+    return CodeGenService._apply_blocks(source, CodeGenService._parse_blocks(raw), set(), base, target)
+
+
+def test_two_functions_in_one_block_are_split():
+    new = _apply_to(TOKEN_SOURCE, "METHODE: weekly_report\ndef _fmt(n):\n    return f\"{n}k\"\n\n"
+                                  "def weekly_report():\n    return {\"tokens\": _fmt(as_count(5))}\n")
+    namespace = {}
+    exec(compile(new, "<t>", "exec"), namespace)
+    assert namespace["weekly_report"]() == {"tokens": "5k"} and new.count("def weekly_report") == 1
+
+
+def test_a_single_function_under_the_wrong_header_keeps_its_own_name():
+    new = _apply_to(TOKEN_SOURCE, "METHODE: weekly_report\ndef format_tokens(n):\n    return str(n)\n")
+    assert "def format_tokens(n):" in new and 'return {"tokens": as_count(5)}' in new
+
+
+def test_entry_for_a_missing_dict_becomes_a_constant_only_when_another_block_uses_it():
+    raw = ('EINTRAG: _GRENZEN\n10000: "k", 1000000: "M"\n\n'
+           "FUNKTION: format_tokens\ndef format_tokens(n):\n    return _GRENZEN.get(n, str(n))\n")
+    new = _apply_to(TOKEN_SOURCE, raw)
+    assert new.index("_GRENZEN = {") < new.index("def as_count")       # bei den Konstanten, vor den Funktionen
+    namespace = {}
+    exec(compile(new, "<t>", "exec"), namespace)
+    assert namespace["format_tokens"](10000) == "k"
+    with pytest.raises(ValueError, match="gibt es"):                    # unbenutzt: eher ein vertippter Name
+        _apply_to(TOKEN_SOURCE, 'EINTRAG: _GRENZEN\n10000: "k"\n')
+
+
+def test_constant_assignments_existing_identical_or_bare_names_are_not_errors():
+    raw = ("EINTRAG: PRICE_PER_M_INPUT\nPRICE_PER_M_INPUT = 3.0\n\nEINTRAG: PRICE_PER_M_INPUT\nPRICE_PER_M_INPUT\n\n"
+           "FUNKTION: kosten\ndef kosten(n):\n    return n * PRICE_PER_M_INPUT\n")
+    new = _apply_to(TOKEN_SOURCE, raw)
+    assert new.count("PRICE_PER_M_INPUT = 3.0") == 1 and "def kosten(n):" in new
+    with pytest.raises(ValueError, match="gibt es schon"):
+        _apply_to(TOKEN_SOURCE, "EINTRAG: PRICE_PER_M_INPUT\nPRICE_PER_M_INPUT = 4.0\n\n"
+                                "FUNKTION: kosten\ndef kosten(n):\n    return n * PRICE_PER_M_INPUT\n")
+    new = _apply_to(TOKEN_SOURCE, "EINTRAG: RATE\nRATE = 2\n\nFUNKTION: doppelt\ndef doppelt(n):\n    return n * RATE\n")
+    assert new.index("RATE = 2") < new.index("def as_count")
+
+
+def test_two_file_change_imports_from_the_target_itself_and_skips_the_other_files_method(tmp_path):
+    """Real (B, Stufe 4): für user_messages.py kamen budget_warning UND „METHODE: BudgetGuard.check_and_warn“
+    mit `from backend.services.user_messages import budget_warning` — die Methode gehört nach budget_guard.py."""
+    services = tmp_path / "backend" / "services"
+    services.mkdir(parents=True)
+    (tmp_path / "backend" / "__init__.py").write_text("", encoding="utf-8")
+    (services / "__init__.py").write_text("", encoding="utf-8")
+    (services / "budget_guard.py").write_text("class BudgetGuard:\n    def check(self):\n        return None\n",
+                                              encoding="utf-8")
+    source = 'def ollama_down():\n    return "weg"\n'
+    (services / "user_messages.py").write_text(source, encoding="utf-8")
+    raw = ("FUNKTION: budget_warning\ndef budget_warning(pct):\n    return f\"Budget {pct} %\"\n\n"
+           "METHODE: BudgetGuard.check_and_warn\ndef check_and_warn(self):\n"
+           "    from backend.services.user_messages import budget_warning\n    return budget_warning(90)\n\n"
+           "FUNKTION: budget_hint\ndef budget_hint():\n"
+           "    from backend.services.user_messages import budget_warning\n    return budget_warning(1)\n")
+    new = _apply_to(source, raw, tmp_path, "backend/services/user_messages.py")
+    assert "def budget_warning(pct):" in new and "def budget_hint" in new and "check_and_warn" not in new
+    with pytest.raises(ValueError, match="hat kein gibt_es_nicht"):
+        _apply_to(source, "FUNKTION: x\ndef x():\n    from backend.services.user_messages import gibt_es_nicht\n"
+                          "    return gibt_es_nicht()\n", tmp_path, "backend/services/user_messages.py")
+
+
+def test_module_function_under_a_foreign_class_header_still_becomes_a_function(tmp_path):
+    """Runde 1 bleibt: „METHODE: Orchestrator.weekly_report“ ohne self ist eine Modulfunktion — auch wenn es
+    die Klasse Orchestrator in einer anderen Datei gibt, wird nichts übersprungen."""
+    agents = tmp_path / "backend" / "agents"
+    agents.mkdir(parents=True)
+    (agents / "orchestrator.py").write_text("class Orchestrator:\n    pass\n", encoding="utf-8")
+    new = _apply_to(TOKEN_SOURCE, "METHODE: Orchestrator.weekly_report\ndef weekly_report():\n    return {}\n",
+                    tmp_path, "backend/services/token_log.py")
+    assert "def weekly_report():\n    return {}" in new

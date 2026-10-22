@@ -151,7 +151,9 @@ class CodeSpecialistRouter:
     frisch gelesen (`settings_fn`), damit ein Umschalten ohne Neustart gilt. Jeder Fehler, jede leere Antwort und
     jeder andere task_type -> der lokale Router wie bisher (Regel 4)."""
 
-    def __init__(self, local_router, cloud, settings_fn, max_tokens: int = 4096, timeout: float = 180):
+    # Die Code-Modelle der Architektur (Laguna, North Mini Code) denken vor dem Antworten — mit 4.096 Tokens
+    # kam real oft gar kein Code (Linie S, 2026-10-22); 16k + 7 min Frist, Free kostet nichts.
+    def __init__(self, local_router, cloud, settings_fn, max_tokens: int = 16384, timeout: float = 420):
         self.local = local_router
         self.cloud = cloud
         self.settings_fn = settings_fn

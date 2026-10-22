@@ -81,7 +81,10 @@ class OllamaAdapter(_Counting):
 
 
 class OpenRouterAdapter(_Counting):
-    def __init__(self, model: str, cloud, limiter: RateLimiter, timeout: float = 180, max_tokens: int = 4096):
+    # 2026-10-22 (echt gemessen): Laguna S 2.1 und North Mini Code sind Denk-Modelle — für eine kleine Aufgabe
+    # 3.000–9.400 Zeichen Überlegung vor dem Code. Mit 4.096 Tokens endeten 3 bzw. 11 Antworten leer (Budget
+    # im Nachdenken verbraucht) und galten fälschlich als Anbieter-Ausfall. Free kostet nichts: großzügig.
+    def __init__(self, model: str, cloud, limiter: RateLimiter, timeout: float = 420, max_tokens: int = 16384):
         super().__init__()
         if not model.endswith(":free"):
             raise ValueError(f"OpenRouter nur mit :free-Modellen (Zieldatei S1.7) — nicht {model!r}")

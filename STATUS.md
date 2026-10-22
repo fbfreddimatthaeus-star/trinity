@@ -2845,3 +2845,33 @@ Lauf: `results/2026-10-22_B/`, 16 offene Aufgaben × 3. Gleiche Pipeline wie A n
 - **Getippte englische Befehle:** „Open Spotify“ hat zu wenige Wörter für die Text-Erkennung. Ein englischer Befehl am Satzanfang (`is_english_command`) zählt deshalb jetzt als Englisch. Gesprochenes kommt ohnehin mit der Whisper-Sprache.
 - „Remember that …“ antwortet in einem englischen Gespräch mit „Got it: …“.
 - Volle Suite **1847 passed, 1 skipped**.
+
+## 2026-10-22 — Kandidat C gemessen, dabei Messfehler gefunden: beide Free-Modelle sind Denk-Modelle → B und C werden neu gemessen
+
+**C (Cohere North Mini Code, Free), `results/2026-10-22_C/`:** 67 % nach Reparatur (32/48), erster Versuch 56 %. Stufe 1: 5/9 (B 2/9), Stufe 4: 0/6. **11 von 62 Antworten kamen leer zurück.**
+
+**Ursache, eigener Messfehler:**
+- **Befund:** Mehrere „erfolgreiche“ Antworten endeten bei genau 4.091–4.094 Tokens, die leeren dauerten 40–100 s.
+- **Gegenprobe:** Eine kleine Codegen-Anfrage (direkt, unpersönlich) zeigt, dass beide Modelle vor dem Code „nachdenken“: North Mini Code 3.067 Zeichen Überlegung für 308 Zeichen Code, Laguna 9.434 Zeichen (3.385 Tokens) für 444 Zeichen.
+- **Folge:** Der Adapter erlaubte nur 4.096 Ausgabe-Tokens. Ist das Budget beim Nachdenken aufgebraucht, kommt kein Code. Die 3 „Anbieter-Ausfälle“ von B und die 11 von C waren also keine, beide wurden benachteiligt.
+- **Ehrlich:** Die Werte „ohne Anbieter-Ausfälle“ (B 73 %, C 86 %) sind deshalb nur grobe Obergrenzen. Auch abgeschnittene, nicht leere Antworten können Läufe gekostet haben.
+
+**Behoben:**
+- **Limits:** `OpenRouterAdapter` (Benchmark) und `CodeSpecialistRouter` (Opt-in-Selbstentwicklung) erlauben jetzt 16.384 Tokens und 7 Minuten. Bei Free kostet das nichts, nur Zeit.
+- **Neu gemessen** werden A, B und C vollständig auf derselben, neuesten Pipeline.
+
+**Codegen-Toleranzen Runde 2 (aus den echten Format-Fehlern von B, nur an offenen Aufgaben abgeleitet), `code_gen_service.py`:**
+- **Mehrere Funktionen in einem Baustein** werden aufgeteilt.
+- **Falsche Kopfzeile:** Eine einzige Funktion unter falschem Kopfnamen wird unter ihrem echten Namen eingesetzt („METHODE: weekly_report“ über `def format_tokens`). Der Code gilt, nicht die Kopfzeile.
+- **EINTRAG für etwas, das es nicht gibt:**
+  - Eine neue Zuweisung wird neue Modul-Konstante, ein Dict ohne Namen ein neues Dict, aber nur, wenn ein anderer Baustein den Namen benutzt. Sonst bleibt die alte Fehlermeldung, weil ein vertippter Name wahrscheinlicher ist. Den Prompt-Beispielnamen `TABELLE` legt es nie an.
+  - Dieselbe Zuweisung, die schon dasteht: nichts zu tun. Ein bloßer Name ist kein Auftrag.
+- **Zwei-Datei-Aufgaben:**
+  - Importe aus der Zieldatei selbst gelten gegen den NEUEN Stand (die Funktion entsteht im selben Antwortblock).
+  - Methoden für eine Klasse, die in einer anderen Projektdatei steht (`BudgetGuard.check_and_warn` in der Antwort für `user_messages.py`), werden übersprungen. Sie gehören in die andere Datei.
+  - Die alte Toleranz „METHODE: Klasse.x für eine Modulfunktion“ bleibt (Regressionstest).
+- **6 neue Tests**, einer bewusst angepasst (falscher Kopfname wird nicht mehr abgelehnt).
+
+**Tests:** Volle Suite **1853 passed, 1 skipped**.
+
+**Läuft:** B neu (`results/2026-10-22_B2/`). Danach C neu, A neu und je einmal die finalen Aufgaben.
