@@ -2,21 +2,25 @@
 Spezialisten der Ziel-Architektur (TRINITY_Zieldatei.md, "Ziel-Architektur — Modell-Routing") —
 Linie Z, Schritt 3a (2026-10-21): VORBEREITET, ALLES AUS. Noch nicht im ModelRouter verdrahtet.
 
-Rollen (der lokale Orchestrator qwen2.5:7b wählt per Jev, welche eine Anfrage braucht):
-  code           Code & Software          OpenRouter Free (Coder)
-  large_context  riesige Kontexte/Bilder  Gemini (Google AI Studio)
-  research       Deep Research & Logik    OpenRouter Free (DeepSeek-R1)
-  fast           Echtzeit-Eilfragen       Groq (Llama 3.3 70B)
-  extract        Text -> JSON             OpenRouter Free (Liquid LFM)
-  evaluate       Gespräche bewerten       OpenRouter Free (Respan)
-  decide         Wahrscheinlichkeiten     OpenRouter Free (Inception/Mercury)
+Rollen (der lokale Orchestrator qwen2.5:7b wählt per Jev, welche eine Anfrage braucht). Nutzer-Entscheidung
+2026-10-22: nur die Modelle der Ziel-Architektur (Haupt- und Backup-Modell je Rolle), keine anderen:
+  code           Code & Software          OpenRouter Free: Poolside Laguna S 2.1 / XS 2.1, Cohere North Mini Code
+  large_context  riesige Kontexte, Repos  Gemini (Google AI Studio) — 2.5 Flash/1.5 Pro hat Google für neue
+                                          Nutzer abgeschaltet (26.09.), daher das Gemini-Modell aus api_providers
+  research       Deep Research & Logik    OpenRouter Free: DeepSeek-R1, Qwen3 Reasoning
+  fast           Echtzeit-Eilfragen       Groq: Llama 3.3 70B, Mixtral 8x7B
+  extract        Text -> JSON             OpenRouter Free: Liquid LFM 2.5
+  evaluate       Gespräche bewerten       OpenRouter Free: Respan
+  decide         Wahrscheinlichkeiten     OpenRouter Free: Inception Mercury Decide
+Ist ein Modell (gerade) nicht gelistet — z.B. gibt es DeepSeek-R1 und Mercury am 22.10. nicht als :free —,
+bleibt die Rolle lokal; es wird nie auf ein fremdes Modell ausgewichen.
 
 Es geht NICHTS hinaus, solange nicht alles gilt (target() nennt jeweils den Grund):
   1. specialists.enabled und die Rolle selbst sind eingeschaltet (Standard: aus)
   2. die Datenschleuse ist aktiv (S1.6, data_gate.py; abschaltbar mit data_gate.enabled)
-  3. Rollen, die GESPRÄCHE nach draußen schicken (fast, evaluate), brauchen zusätzlich
-     specialists.allow_conversation — die Zieldatei widerspricht sich hier (S1.6 "Gespräch: nichts"),
-     das entscheidet der Nutzer
+  3. Rollen, die GESPRÄCHE nach draußen schicken (fast, evaluate), nur zu Anbietern, die die Datenschleuse
+     für Gespräche freigibt (data_gate.conversation_providers; Nutzer-Entscheidung 2026-10-22: Groq) —
+     alle anderen brauchen specialists.allow_conversation
   4. der Anbieter ist nutzbar (aktiviert, Key, SDK) und ein passendes Modell steht in seiner Liste
 Modellnamen nie fest: `model` aus settings.json, sonst die Stichwörter (`hints`) gegen die aktuelle
 Modellliste des Anbieters; bei OpenRouter nur IDs mit ":free" (S1.7).
@@ -32,19 +36,19 @@ logger = logging.getLogger("trinity.specialists")
 
 ROLES: dict[str, dict[str, Any]] = {
     "code": {"label": "Code schreiben, Fehler beheben, Tests", "provider": "openrouter",
-             "hints": ("laguna", "codestral", "north", "coder", "devstral"), "conversation": False},
-    "large_context": {"label": "sehr lange Texte, ganze Dokumente, Bilder", "provider": "gemini",
-                      "hints": ("flash", "pro"), "conversation": False},
+             "hints": ("laguna-s-2.1", "laguna-xs-2.1", "north-mini-code"), "conversation": False},
+    "large_context": {"label": "sehr lange Texte, ganze Dokumente oder Repositories", "provider": "gemini",
+                      "hints": (), "provider_default": True, "conversation": False},
     "research": {"label": "Recherche, Logik, Mathematik, schwierige Begründungen", "provider": "openrouter",
-                 "hints": ("deepseek-r1", "r1", "qwen3", "reason"), "conversation": False},
+                 "hints": ("deepseek-r1", "qwen3"), "conversation": False},
     "fast": {"label": "kurze Alltagsfragen, die sofort beantwortet werden sollen", "provider": "groq",
-             "hints": ("llama-3.3-70b", "70b"), "conversation": True},
+             "hints": ("llama-3.3-70b", "mixtral-8x7b"), "conversation": True},
     "extract": {"label": "aus Freitext strukturierte Daten (JSON) machen", "provider": "openrouter",
-                "hints": ("lfm", "liquid"), "conversation": False},
+                "hints": ("lfm-2.5",), "conversation": False},
     "evaluate": {"label": "ein Gespräch oder einen Text bewerten", "provider": "openrouter",
                  "hints": ("respan",), "conversation": True},
     "decide": {"label": "Wahrscheinlichkeiten und Unsicherheit einer Entscheidung", "provider": "openrouter",
-               "hints": ("mercury", "inception"), "conversation": False},
+               "hints": ("mercury",), "conversation": False},
 }
 LOCAL = "local"
 
@@ -59,6 +63,10 @@ class SpecialistRouter:
     def __init__(self, settings: dict, cloud=None, decisions=None):
         self.enabled = bool(cfg_get(settings, "specialists.enabled", False))
         self.allow_conversation = bool(cfg_get(settings, "specialists.allow_conversation", False))
+        from backend.services.data_gate import DEFAULT_CONVERSATION_PROVIDERS, _provider_set
+
+        self.conversation_providers = _provider_set(cfg_get(settings, "data_gate.conversation_providers",
+                                                            list(DEFAULT_CONVERSATION_PROVIDERS)))
         configured = cfg_get(settings, "specialists.roles", {}) or {}
         self.roles: dict[str, dict[str, Any]] = {}
         for name, default in ROLES.items():
@@ -98,6 +106,12 @@ class SpecialistRouter:
             found = sorted(m for m in models if hint in m.lower())
             if found:
                 return found[0]
+        if role.get("provider_default"):
+            from backend.services.cloud_llm_service import PROVIDERS
+
+            default = str(cfg_get(self._settings, f"api_providers.{role['provider']}.default_model", "") or
+                          PROVIDERS.get(role["provider"], {}).get("default_model") or "").strip()
+            return default if default and default in models else None
         return None
 
     def target(self, role_name: str) -> tuple[str, str] | tuple[None, str]:
@@ -109,7 +123,7 @@ class SpecialistRouter:
             return None, "Spezialist ausgeschaltet"
         if not data_gate_active(self._settings):
             return None, "Datenschleuse abgeschaltet (data_gate.enabled)"
-        if role["conversation"] and not self.allow_conversation:
+        if role["conversation"] and not (self.allow_conversation or role["provider"] in self.conversation_providers):
             return None, "Rolle schickt Gespräche nach draußen — braucht specialists.allow_conversation"
         if self.cloud is None or not self.cloud.is_usable(role["provider"]):
             return None, f"{role['provider']} nicht nutzbar (aktiviert, Key, SDK?)"

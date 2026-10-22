@@ -28,6 +28,7 @@ logs/*.unreadable-*
 memory/optimize_queue.json
 memory/builder_graph.json
 memory/fugu_router.json
+memory/self_dev_rhythm.json
 memory/versions/*
 !memory/versions/.gitkeep
 outputs/*

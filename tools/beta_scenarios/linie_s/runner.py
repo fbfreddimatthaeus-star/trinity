@@ -257,6 +257,10 @@ def main() -> int:
     parser.add_argument("--free-models", action="store_true", help="OpenRouter-Free-Liste abrufen und berichten")
     parser.add_argument("--gate", action="store_true",
                         help="S1.6-Messung: jeder Prompt läuft durch die Datenschleuse (voll gegen gekürzt)")
+    parser.add_argument("--split", choices=("tune", "final"), default="tune",
+                        help="final = die 8 finalen Aufgaben aus dem Privatordner, EINMAL je Kandidat (Zieldatei)")
+    parser.add_argument("--final-again", action="store_true",
+                        help="finale Aufgaben trotz früherer Auswertung erneut (nur nach Abbruch — sonst Einstellen)")
     args = parser.parse_args()
     sys.stdout.reconfigure(errors="replace")
     sys.path.insert(0, str(HERE.parent))
@@ -273,7 +277,7 @@ def main() -> int:
         return 2
     suites = {s.strip() for s in args.suite.split(",") if s.strip()}
     date = datetime.now(timezone.utc).strftime("%Y-%m-%d")
-    out_dir = args.out or RESULTS_DIR / f"{date}_{args.candidate}"
+    out_dir = args.out or RESULTS_DIR / f"{date}_{args.candidate}{'-final' if args.split == 'final' else ''}"
     out_dir.mkdir(parents=True, exist_ok=True)
 
     before = snapshot.take(snapshot.watched_dirs())
@@ -289,7 +293,16 @@ def main() -> int:
     sandbox.enter_sandbox(box)
 
     folder = private.private_dir((real_settings.get("memory") or {}).get("vault_path"))
-    commit, task_list = tasks.load("tune")
+    commit, task_list = tasks.load(args.split, folder if args.split == "final" else None)
+    if args.split == "final":
+        seen = private.final_evaluations(folder).get(args.candidate)
+        if not task_list:
+            print("Keine finalen Aufgaben — fehlt der Privatordner?")
+            return 2
+        if seen and not args.final_again:
+            print(f"Kandidat {args.candidate} hat die finalen Aufgaben schon gesehen ({seen.get('date')}, "
+                  f"{seen.get('out')}) — die Zieldatei erlaubt sie einmal je Modell.")
+            return 2
     wanted_tasks = {t.strip() for t in args.tasks.split(",") if t.strip()}
     task_list = [t for t in task_list if not wanted_tasks or t["id"] in wanted_tasks]
     adapter = make_adapter(candidate, settings)
@@ -302,7 +315,7 @@ def main() -> int:
             "fixed_commit": commit, "date": datetime.now(timezone.utc).isoformat(timespec="seconds"),
             "private_available": private.available(folder), "runs": args.runs,
             "with_tests": not args.no_tests, "judge": config["judge"],
-            "suite": sorted(set(previous.get("suite", [])) | suites)}
+            "suite": sorted(set(previous.get("suite", [])) | suites), "split": args.split}
     _save(out_dir / "meta.json", meta)
 
     s1_records: list[dict] = []
@@ -310,6 +323,9 @@ def main() -> int:
     try:
         if "s1" in suites:
             started = time.monotonic()
+            if args.split == "final":            # vor dem Lauf vermerken: auch ein Abbruch hat sie gezeigt
+                private.record_final_evaluation(args.candidate, str(candidate.get("model") or ""), date,
+                                                str(out_dir), folder)
             s1_records = run_s1(adapter, task_list, args.runs, out_dir / "s1.json", commit,
                                 folder if private.available(folder) else None, settings, not args.no_tests)
             # Teilläufe (fortgesetzt, einzelne Aufgaben neu) summieren statt überschreiben

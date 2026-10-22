@@ -70,3 +70,23 @@ def final_tasks(folder: Path | None = None) -> list[dict]:
         return []
     data = json.loads(path.read_text(encoding="utf-8"))
     return list(data.get("tasks", []))
+
+
+def final_evaluations(folder: Path | None = None) -> dict:
+    """Welche Kandidaten die finalen Aufgaben schon gesehen haben ({Kandidat: {model, date, out}}). Die Zieldatei
+    erlaubt sie EINMAL je Modell — wer sie öfter liefe, könnte doch auf sie hin einstellen."""
+    path = (folder or private_dir()) / "final" / "evaluated.json"
+    if not path.is_file():
+        return {}
+    try:
+        return dict(json.loads(path.read_text(encoding="utf-8")))
+    except (OSError, ValueError):
+        return {}
+
+
+def record_final_evaluation(candidate: str, model: str, date: str, out: str, folder: Path | None = None) -> None:
+    folder = folder or private_dir()
+    done = final_evaluations(folder)
+    done[candidate] = {"model": model, "date": date, "out": out}
+    (folder / "final").mkdir(parents=True, exist_ok=True)
+    (folder / "final" / "evaluated.json").write_text(json.dumps(done, ensure_ascii=False, indent=2), encoding="utf-8")

@@ -58,11 +58,25 @@ def test_model_is_resolved_at_runtime_and_openrouter_only_free(gate_open):
     assert router.target("code") == ("openrouter", "eigenes/modell:free")          # settings.json gewinnt
 
 
-def test_conversation_roles_need_an_explicit_user_decision(gate_open):
-    router = SpecialistRouter(settings(fast={}), cloud=cloud(["llama-3.3-70b-versatile"]))
-    assert router.target("fast")[0] is None and "allow_conversation" in router.target("fast")[1]
-    router = SpecialistRouter(settings(conversation=True, fast={}), cloud=cloud(["llama-3.3-70b-versatile"]))
+def test_conversations_go_to_groq_only_other_conversation_roles_need_a_decision(gate_open):
+    """Nutzer-Entscheidung 2026-10-22: Groq darf Gespräche bekommen (Eil-/Sprachantworten), sonst niemand."""
+    router = SpecialistRouter(settings(fast={}, evaluate={}), cloud=cloud(["llama-3.3-70b-versatile", "x/respan:free"]))
     assert router.target("fast") == ("groq", "llama-3.3-70b-versatile")
+    assert router.target("evaluate")[0] is None and "allow_conversation" in router.target("evaluate")[1]
+    closed = {**settings(fast={}), "data_gate": {"conversation_providers": []}}
+    assert SpecialistRouter(closed, cloud=cloud(["llama-3.3-70b-versatile"])).target("fast")[0] is None
+    router = SpecialistRouter(settings(conversation=True, evaluate={}), cloud=cloud(["x/respan:free"]))
+    assert router.target("evaluate") == ("openrouter", "x/respan:free")
+
+
+def test_only_architecture_models_and_gemini_uses_the_configured_successor(gate_open):
+    listing = ["qwen/qwen3-coder:free", "nvidia/nemotron-3-super-120b-a12b:free", "cohere/north-mini-code:free"]
+    assert SpecialistRouter(settings(code={}), cloud=cloud(listing)).target("code") == \
+        ("openrouter", "cohere/north-mini-code:free")
+    assert SpecialistRouter(settings(code={}), cloud=cloud(listing[:2])).target("code")[0] is None
+    gemini = ["gemini-2.5-flash", "gemini-3.8-flash"]                # 2.5 gelistet, aber für neue Nutzer 404
+    config = {**settings(large_context={}), "api_providers": {"gemini": {"default_model": "gemini-3.8-flash"}}}
+    assert SpecialistRouter(config, cloud=cloud(gemini)).target("large_context") == ("gemini", "gemini-3.8-flash")
 
 
 def test_unusable_provider_or_no_matching_model_stays_local(gate_open):

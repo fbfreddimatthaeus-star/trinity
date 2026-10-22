@@ -6,9 +6,13 @@ eingehängt über cloud_llm_service.outbound_gate(). Reihenfolge je Anfrage:
 
   1. Erlaubnisliste je Aufgabentyp: Selbstentwicklung (code) und Recherche (research, learn) dürfen
      hinaus, feste Test-Aufrufe (provider_test) auch. GESPRÄCHE (chat, default, quick, reasoning, …, auch die
-     Vorschlags-Analyse der Selbstentwicklung — sie liest Unterhaltungen) bleiben auf dem Gerät, außer der
-     Nutzer erlaubt es ausdrücklich (`data_gate.allow_conversation`). Geblockt -> GateBlocked, der Router
-     antwortet lokal (Regel 5).
+     Vorschlags-Analyse der Selbstentwicklung — sie liest Unterhaltungen) dürfen nur zu den Anbietern in
+     `data_gate.conversation_providers` (Nutzer-Entscheidung 2026-10-22: Groq für Eil- und Sprachantworten,
+     Ziel-Architektur Rolle 5) oder überallhin mit `data_gate.allow_conversation`. Ganze Repositories (task_type
+     `repo`) nur zu `data_gate.repo_providers` (Nutzer-Entscheidung 2026-10-22: Gemini, Rolle 3). Sonst
+     GateBlocked, der Router antwortet lokal (Regel 5).
+     Gespräche bekommen einen festen, unpersönlichen Trinity-Prompt statt des Gedächtnis-Prompts, Vault-Zeilen
+     bleiben draußen ("Vault nie", S1.6) — außer der Nutzer erlaubt es mit `data_gate.conversation_memory`.
   1b. System-Prompts: nur registrierte, feste Texte (register_safe_system_prompt) gehen hinaus; jeder andere
      (aus dem Gedächtnis gebaut, mit Skills, …) wird durch einen neutralen ersetzt. Code und Recherche schicken
      nur die letzte Nachricht, nie den Gesprächsverlauf.
@@ -43,16 +47,20 @@ from backend.services.config import get as cfg_get
 
 logger = logging.getLogger("trinity.data_gate")
 
-CONVERSATION, CODE, RESEARCH, FIXED = "gespraech", "code", "recherche", "fest"
+CONVERSATION, CODE, RESEARCH, FIXED, REPO = "gespraech", "code", "recherche", "fest", "repo"
 TASK_POLICIES = {
     "code": CODE,
     # research = eine Chat-Frage, die der Router als Recherche einstuft; learn = Lern-Modus (Anweisung +
     # öffentlicher Seitentext zum Zusammenfassen, Nutzer-Entscheidung D3 2026-09-26: Gemini nur fürs Lernen)
     "research": RESEARCH, "learn": RESEARCH,
     "provider_test": FIXED, "colibri_test": FIXED,
+    "repo": REPO,                # ganzes Repository als Kontext (repo_context.build), nur zu repo_providers
 }
 SHORTEN_TASKS = {"research"}     # nur echte Suchfragen kürzen — eine Lern-Anweisung würde das Kürzen zerstören
-DEFAULT_MAX_CHARS = {CODE: 16000, RESEARCH: 24000, FIXED: 2000, CONVERSATION: 12000}
+# REPO: ~3 Mio. Zeichen ≈ 750k Tokens — passt in Geminis 1M-Kontext (Ziel-Architektur Rolle 3)
+DEFAULT_MAX_CHARS = {CODE: 16000, RESEARCH: 24000, FIXED: 2000, CONVERSATION: 12000, REPO: 3_000_000}
+DEFAULT_CONVERSATION_PROVIDERS = ("groq",)
+DEFAULT_REPO_PROVIDERS = ("gemini",)
 MIN_VAULT_LINE = 20          # kürzere Zeilen ("# Fakten", "- Tee") wären zu oft Zufallstreffer
 SECRET_KEY_HINTS = ("key", "token", "secret", "password", "passwort", "pin")
 
@@ -80,6 +88,11 @@ NEUTRAL_SYSTEM_PROMPTS = {
     CODE: "Du bist ein erfahrener Python-Entwickler. Antworte präzise, mit Code und knappen Erklärungen auf Deutsch.",
     RESEARCH: "Du bist ein sachlicher Recherche-Assistent. Antworte knapp, korrekt und auf Deutsch.",
     FIXED: None,
+    # Gespräche ohne Gedächtnis: Trinitys Stil (CLAUDE.md "Persönlichkeit"), aber nichts Persönliches
+    CONVERSATION: ("Du bist Trinity, ein persönlicher Assistent. Antworte wie ein kluger Freund: kurz (höchstens "
+                   "3-4 Sätze), direkt, immer per du, ohne Floskeln wie \"Gerne!\" oder \"Natürlich!\". Erfinde "
+                   "nichts — wenn du etwas nicht weißt, sag es. Antworte in der Sprache, in der der Nutzer schreibt."),
+    REPO: "Du analysierst ein Software-Repository. Antworte präzise, nenne Dateien und Funktionen beim Namen.",
 }
 
 
@@ -134,12 +147,22 @@ def _secret_values(node: Any, key: str = "") -> set[str]:
     return found
 
 
+def _provider_set(value: Any) -> set[str]:
+    if isinstance(value, str):
+        value = [value]
+    return {str(v).strip().lower() for v in value or [] if str(v).strip()} if isinstance(value, (list, tuple)) else set()
+
+
 class DataGate:
     def __init__(self, settings: dict | None, shortener: Callable[[str], str | None] | None = None,
                  log_fn: Callable[..., None] | None = None):
         settings = settings or {}
         self.enabled = bool(cfg_get(settings, "data_gate.enabled", True))
         self.allow_conversation = bool(cfg_get(settings, "data_gate.allow_conversation", False))
+        self.conversation_providers = _provider_set(cfg_get(settings, "data_gate.conversation_providers",
+                                                            list(DEFAULT_CONVERSATION_PROVIDERS)))
+        self.conversation_memory = bool(cfg_get(settings, "data_gate.conversation_memory", False))
+        self.repo_providers = _provider_set(cfg_get(settings, "data_gate.repo_providers", list(DEFAULT_REPO_PROVIDERS)))
         self.local_shortening = bool(cfg_get(settings, "data_gate.local_shortening", True))
         configured_max = cfg_get(settings, "data_gate.max_chars", {}) or {}
         self.max_chars = {**DEFAULT_MAX_CHARS, **{TASK_POLICIES.get(k, k): int(v) for k, v in configured_max.items()
@@ -159,6 +182,18 @@ class DataGate:
     @staticmethod
     def policy_for(task_type: str) -> str:
         return TASK_POLICIES.get(str(task_type or ""), CONVERSATION)
+
+    def blocked_reason(self, provider: str, task_type: str) -> str | None:
+        """Warum diese Anfrage das Gerät NICHT verlassen darf — None heißt: erlaubt (dann wird bereinigt)."""
+        policy, name = self.policy_for(task_type), str(provider or "").strip().lower()
+        if policy == CONVERSATION and not (self.allow_conversation or name in self.conversation_providers):
+            allowed = ", ".join(sorted(self.conversation_providers)) or "keinen Anbieter"
+            return (f"Gespräche verlassen das Gerät nicht — nur zu {allowed} erlaubt "
+                    f"(task_type '{task_type}', Datenschleuse S1.6)")
+        if policy == REPO and name not in self.repo_providers:
+            allowed = ", ".join(sorted(self.repo_providers)) or "keinen Anbieter"
+            return f"Ganze Repositories gehen nur zu {allowed} (Datenschleuse S1.6)"
+        return None
 
     def vault_lines(self) -> set[str]:
         """Zeilen aus dem Vault, die nie hinausdürfen — zwischengespeichert, neu gelesen bei Änderung."""
@@ -239,22 +274,25 @@ class DataGate:
             passed = GatePass(list(messages), system_prompt, "aus")
             self._log(provider, model, task_type, passed, "gesendet (Schleuse aus)", messages, system_prompt)
             return passed
-        if policy == CONVERSATION and not self.allow_conversation:
+        reason = self.blocked_reason(provider, task_type)
+        if reason:
             passed = GatePass([], None, policy)
             self._log(provider, model, task_type, passed, "geblockt", messages, system_prompt)
-            raise GateBlocked(f"Gespräche verlassen das Gerät nicht (task_type '{task_type}', Datenschleuse S1.6)")
+            raise GateBlocked(reason)
 
         counts: dict[str, int] = {}
         mapping: dict[str, str] = {}
-        vault = self.vault_lines()
+        # Gedächtnis im Gespräch nur auf ausdrücklichen Wunsch — Schlüssel und Pseudonyme gelten trotzdem
+        keep_memory = policy == CONVERSATION and self.conversation_memory
+        vault = set() if keep_memory else self.vault_lines()
         limit = self.max_chars.get(policy, DEFAULT_MAX_CHARS[CONVERSATION])
         cleaned: list[dict] = []
         last_user = max((i for i, m in enumerate(messages) if m.get("role") == "user"), default=-1)
-        if policy in (RESEARCH, CODE) and last_user >= 0 and len(messages) > 1:
+        if policy in (RESEARCH, CODE, REPO) and last_user >= 0 and len(messages) > 1:
             # "Recherche: nur Suchfrage", Codegen nur die Aufgabe — der Gesprächsverlauf bleibt zu Hause
             counts["verlauf_entfernt"] = len(messages) - 1
             messages, last_user = [messages[last_user]], 0
-        if policy in NEUTRAL_SYSTEM_PROMPTS and isinstance(system_prompt, str) \
+        if policy in NEUTRAL_SYSTEM_PROMPTS and not keep_memory and isinstance(system_prompt, str) \
                 and system_prompt.strip() not in _SAFE_SYSTEM_PROMPTS:
             counts["systemprompt_ersetzt"] = 1
             system_prompt = NEUTRAL_SYSTEM_PROMPTS[policy]

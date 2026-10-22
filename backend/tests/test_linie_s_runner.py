@@ -242,3 +242,18 @@ def test_gated_adapter_cleans_restores_and_counts_blocked_conversations():
     assert gated.redactions["name"] == 1 and gated.redactions["schluessel"] == 1
     assert gated.ask("sys", [{"role": "user", "content": "hallo"}], task_type="chat")["source"] == "fallback"
     assert gated.blocked == 1 and inner.ask.call_count == 1
+
+
+# ----------------------------------------------------------------------
+# Finale Aufgaben: einmal je Kandidat (Zieldatei "Finale nie zum Einstellen benutzen")
+# ----------------------------------------------------------------------
+def test_final_evaluation_is_recorded_per_candidate(tmp_path):
+    from tools.beta_scenarios.linie_s import private
+
+    assert private.final_evaluations(tmp_path) == {}
+    private.record_final_evaluation("B", "poolside/laguna-s-2.1:free", "2026-10-22", "results/x", tmp_path)
+    private.record_final_evaluation("A", "qwen2.5:7b", "2026-10-22", "results/y", tmp_path)
+    done = private.final_evaluations(tmp_path)
+    assert set(done) == {"A", "B"} and done["B"]["model"] == "poolside/laguna-s-2.1:free"
+    (tmp_path / "final" / "evaluated.json").write_text("kaputt", encoding="utf-8")
+    assert private.final_evaluations(tmp_path) == {}

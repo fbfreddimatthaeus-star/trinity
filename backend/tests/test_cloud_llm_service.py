@@ -18,9 +18,11 @@ from backend.services.llm_service import FALLBACK_TEXT
 
 
 # Linie S Phase 2: die Datenschleuse lässt Gespräche standardmäßig nicht hinaus (S1.6). Diese Tests prüfen
-# die Anbieter-Verkabelung mit Chat-Aufrufen — deshalb ausdrücklich erlaubt; das Blocken prüft test_data_gate.py.
+# die Anbieter-Verkabelung mit Chat-Aufrufen — deshalb ausdrücklich erlaubt, samt eigenem System-Prompt
+# (conversation_memory); das Blocken und Ersetzen prüft test_data_gate.py.
 def settings_with(**providers):
-    return {"api_providers": {name: cfg for name, cfg in providers.items()}, "data_gate": {"allow_conversation": True}}
+    return {"api_providers": {name: cfg for name, cfg in providers.items()},
+            "data_gate": {"allow_conversation": True, "conversation_memory": True}}
 
 
 def openai_response(text="Hallo", prompt_tokens=11, completion_tokens=3):

@@ -35,11 +35,45 @@ def user(text):
     return [{"role": "user", "content": text}]
 
 
-def test_conversations_never_leave_by_default():
+def test_conversations_leave_only_to_groq_by_default():
+    """Nutzer-Entscheidung 2026-10-22: Gespräche dürfen zu Groq (Eil-/Sprachantworten), sonst nirgendwohin."""
+    for provider in ("openrouter", "gemini", "anthropic", "openai"):
+        with pytest.raises(GateBlocked):
+            gate().apply(provider, "m", "chat", user("Wie geht's?"), "Du bist Trinity.")
+    assert gate().apply("groq", "m", "chat", user("Wie geht's?"), "Du bist Trinity.").messages
     with pytest.raises(GateBlocked):
-        gate().apply("groq", "m", "chat", user("Wie geht's?"), "Du bist Trinity.")
+        gate(conversation_providers=[]).apply("groq", "m", "chat", user("Wie geht's?"), None)
     for task_type in ("default", "quick", "reasoning", "goal_planning", "fugu_thinker", ""):
         assert DataGate.policy_for(task_type) == "gespraech"
+
+
+def test_groq_conversation_keeps_history_but_not_memory_or_keys(vault):
+    from backend.services.data_gate import NEUTRAL_SYSTEM_PROMPTS
+
+    memory_prompt = "Du bist Trinity.\nFakten: Hat am Dienstag einen Termin beim Kardiologen"
+    history = [{"role": "user", "content": "Hat am Dienstag einen Termin beim Kardiologen"},
+               {"role": "assistant", "content": "Notiert."}, {"role": "user", "content": f"Key {KEY} — wie spät?"}]
+    passed = gate(vault).apply("groq", "llama-3.3-70b-versatile", "chat", history, memory_prompt)
+    assert passed.system_prompt == NEUTRAL_SYSTEM_PROMPTS["gespraech"]
+    assert len(passed.messages) == 3 and "Kardiologen" not in json.dumps(passed.messages, ensure_ascii=False)
+    assert KEY not in json.dumps(passed.messages)
+    # mit ausdrücklicher Erlaubnis darf das Gedächtnis mit — Schlüssel trotzdem nie
+    passed = gate(vault, conversation_memory=True).apply("groq", "m", "chat", history, memory_prompt)
+    assert passed.system_prompt == memory_prompt and "Kardiologen" in passed.messages[0]["content"]
+    assert KEY not in json.dumps(passed.messages)
+
+
+def test_whole_repositories_go_only_to_gemini():
+    """Nutzer-Entscheidung 2026-10-22: Gemini darf ganze Repos bekommen (Ziel-Architektur Rolle 3)."""
+    repo = "=== backend/a.py ===\n" + "x = 1\n" * 20000 + f'API = "{KEY}"\n'
+    passed = gate().apply("gemini", "gemini-3.8-flash", "repo", [{"role": "assistant", "content": "alt"},
+                                                                   {"role": "user", "content": repo}], "egal")
+    out = passed.messages[0]["content"]
+    assert len(passed.messages) == 1 and len(out) > 100000 and "gekürzt von der Datenschleuse" not in out
+    assert KEY not in out and passed.policy == "repo"
+    for provider in ("openrouter", "groq"):
+        with pytest.raises(GateBlocked):
+            gate().apply(provider, "m", "repo", user(repo), None)
 
 
 def test_allowed_conversation_is_still_cleaned():
@@ -60,7 +94,7 @@ def test_code_requests_lose_secrets_vault_lines_and_settings_fragments(vault):
 
 
 def test_paths_emails_and_names_are_pseudonymized_and_restored():
-    g = gate(private_terms=["Erika"], allow_conversation=True)
+    g = gate(private_terms=["Erika"], allow_conversation=True, conversation_memory=True)
     text = "Erika schreibt aus C:\\Users\\erika\\trinity\\a.py an erika@example.org — Erika fragt."
     passed = g.apply("openrouter", "x:free", "chat", user(text), "Hilf Erika.")
     out = passed.messages[0]["content"]
@@ -116,7 +150,7 @@ def test_every_request_is_logged_without_the_original():
     g = gate(log=lambda kind, **e: entries.append((kind, e)))
     g.apply("openrouter", "x:free", "code", user(f"Key {KEY}"), None)
     with pytest.raises(GateBlocked):
-        g.apply("groq", "m", "chat", user(f"Key {KEY}"), None)
+        g.apply("openrouter", "m", "chat", user(f"Key {KEY}"), None)
     assert [e["decision"] for _, e in entries] == ["gesendet", "geblockt"]
     assert all(kind == "outbound_request" for kind, _ in entries)
     assert KEY not in json.dumps(entries) and entries[1][1]["preview"] == ""

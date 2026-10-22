@@ -380,8 +380,17 @@ class ModelRouter:
             f"{cfg_get(s, 'stt.max_utterance_seconds', 20)} s am Stück; Sprachausgabe {tts}; Wake-Word "
             f"„{cfg_get(s, 'wake_word.model', 'hey_jarvis')}“; Gedächtnis im Obsidian-Vault; Selbstentwicklung nur "
             "auf Befehl und mit deiner Telegram-Genehmigung; Datenschleuse "
-            f"{'an' if cfg_get(s, 'data_gate.enabled', True) else 'aus'} (Gespräche verlassen das Gerät nicht)."
+            f"{'an' if cfg_get(s, 'data_gate.enabled', True) else 'aus'} ({self._conversation_fact(s)})."
         )
+
+    @staticmethod
+    def _conversation_fact(s: dict) -> str:
+        """Nutzer-Entscheidung 2026-10-22: Gespräche dürfen zu Groq — wahr ist das erst mit Key und Schalter."""
+        groq = cfg_get(s, "api_providers.groq", {}) or {}
+        allowed = cfg_get(s, "data_gate.conversation_providers", ["groq"]) or []
+        if "groq" in allowed and groq.get("enabled") and str(groq.get("api_key") or "").strip():
+            return "Gespräche dürfen an Groq gehen, ohne Schlüssel und Gedächtnis-Inhalte"
+        return "Gespräche verlassen das Gerät nicht; Groq wäre erlaubt, ist aber nicht eingerichtet"
 
     def _asks_about_itself(self, messages: list[dict]) -> bool:
         """Option b (2026-09-26): nur bei vom Nutzer gestellten Anfragen (interactive_turn)
