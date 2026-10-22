@@ -187,17 +187,19 @@ Konfigurierbar: `response.two_stage_enabled` und `response.two_stage_word_thresh
 ## ModelRouter — Routing-Logik
 
 ```
-task_type = code                → qwen2.5:7b lokal (bis der Code-Spezialist aktiv ist: OpenRouter Free, durch die Datenschleuse)
+task_type = code                → Selbstentwicklung: Laguna S 2.1 → Laguna XS 2.1 → North Mini Code (OpenRouter Free, durch die Datenschleuse) → qwen2.5:7b lokal; Code im Chat: qwen2.5:7b lokal
 task_type = reasoning/decision  → llama3.1:8b lokal
 alle anderen                    → qwen2.5:7b lokal (Orchestrator)
 lokaler Fehler/Timeout          → llama3.1:8b (Rückfall), danach Cloud nur wenn eingerichtet und von der Datenschleuse erlaubt
-Gespräche                       → lokal; zu Groq nur, wenn Groq eingerichtet ist (Ziel-Architektur Rolle 5)
+kurze Alltags-/Wissensfragen    → Groq openai/gpt-oss-120b (Ziel-Architektur Rolle 5, specialists.roles.fast), bei Fehler lokal
+Persönliches, Trinity selbst,   → lokal mit Gedächtnis (specialists.fast_local_reason)
+Gedächtnis, Anschlussfragen
 Budget erschöpft                → keine Claude-Eskalation mehr heute (lokal weiter)
 ```
 
 Timeout für lokale Modelle: 40s — danach automatische Eskalation
 
-Spezialisten (`backend/services/specialists.py`, alles aus bis freigeschaltet): nur die Modelle der Ziel-Architektur — Code: Poolside Laguna S 2.1 / XS 2.1, Cohere North Mini Code (OpenRouter Free); große Kontexte/Repos: Gemini; Recherche: DeepSeek-R1 / Qwen3 (OpenRouter Free); Eilfragen: Llama 3.3 70B (Groq); Extraktion: Liquid LFM 2.5; Bewertung: Respan; Entscheidungen: Mercury. Ist ein Modell nicht (mehr) gratis gelistet, bleibt die Rolle lokal.
+Spezialisten (`backend/services/specialists.py`, alles aus bis freigeschaltet): nur die Modelle der Ziel-Architektur — Code: Poolside Laguna S 2.1 / XS 2.1, Cohere North Mini Code (OpenRouter Free); große Kontexte/Repos: Gemini; Recherche: DeepSeek-R1 / Qwen3 (OpenRouter Free); Eilfragen: openai/gpt-oss-120b (Groq — Llama 3.3 70B bietet Groq nicht mehr an, Nutzer-Entscheidung 2026-10-22); Extraktion: Liquid LFM 2.5; Bewertung: Respan; Entscheidungen: Mercury. Ist ein Modell nicht (mehr) gratis gelistet, bleibt die Rolle lokal.
 
 ---
 
@@ -328,9 +330,9 @@ C:\Users\Frederik\trinity-vault\
 | Key | Status |
 |---|---|
 | Ollama (qwen2.5:7b, llama3.1:8b) | ✅ lokal, kein Key |
-| OpenRouter | ✅ vorhanden — nur `:free`-Modelle, Ausgabelimit 0 $ |
+| OpenRouter | ✅ vorhanden — nur `:free`-Modelle, Ausgabelimit 0 $; Code-Spezialist der Selbstentwicklung (an) |
 | Gemini (Google AI Studio) | ✅ vorhanden — Lern-Modus, große Kontexte/Repos |
-| Groq | ⬜ optional — für Eil- und Sprachantworten (Gespräche erlaubt) |
+| Groq | ✅ vorhanden — openai/gpt-oss-120b für kurze Alltags- und Wissensfragen (Persönliches bleibt lokal) |
 | Anthropic API | ⬜ bewusst Platzhalter (Nutzer-Entscheidung) |
 | ElevenLabs | ⚠️ Free-Plan, HTTP 402 — nicht genutzt |
 | Telegram Bot Token | ✅ vorhanden — Chat-ID: Bot einmal anschreiben |

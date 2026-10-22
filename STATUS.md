@@ -31,7 +31,6 @@ Die frühere Referenz auf eine `SESSION_START_PROMPT.md` (in einer älteren Fass
 | Antwortqualität voll gegen gekürzt | kein Verlust | kein Verlust bei Codegen | — |
 
 ### 1. Braucht dich (Entscheidung, Zugang)
-- **CLAUDE.md** nennt bei den Spezialisten noch „Eilfragen: Llama 3.3 70B (Groq)“ — jetzt gpt-oss-120b. Angleichen nur auf dein Wort.
 - (22.10. erledigt: OpenRouter-Key, Widersprüche entschieden, Doku-Abgleich, englische Stimme, Richter-Stichproben, Privatordner; abends: Selbstentwicklung über OpenRouter eingeschaltet, Fugu-Daten übernommen, Zieldatei S1.6 angepasst, Groq-Key + Modell gpt-oss-120b + Einsatz „kurze Fragen zuerst zu Groq“.)
 
 ### 2. Nach dem nächsten Backend-Neustart kurz ansehen
