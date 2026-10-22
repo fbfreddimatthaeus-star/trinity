@@ -38,6 +38,26 @@ def test_only_tracked_source_files_never_settings_runtime_data_or_benchmark(tmp_
     assert only_backend["files"] == 2 and "README.md" not in only_backend["text"]
 
 
+def test_symlinks_to_settings_or_outside_the_repo_are_never_read(tmp_path):
+    """Sicherheits-Review 2026-10-22: ein eingecheckter Symlink "harmlos.py" -> settings.json / Vault."""
+    import os
+
+    import pytest
+
+    root = make_repo(tmp_path / "repo")
+    outside = tmp_path / "vault.md"
+    outside.write_text("Geheime Notiz aus dem Vault", encoding="utf-8")
+    try:
+        os.symlink(root / "config" / "settings.json", root / "backend" / "harmlos.py")
+        os.symlink(outside, root / "backend" / "notiz.md")
+    except (OSError, NotImplementedError):
+        pytest.skip("Symlinks hier nicht erlaubt")
+    subprocess.run(["git", "add", "-f", "."], cwd=root, check=True)
+    built = repo_context.build(root)
+    assert "gsk_echtergeheimerschluessel1234\"}}" not in built["text"] and "Geheime Notiz" not in built["text"]
+    assert "backend/harmlos.py" in built["skipped"] and "backend/notiz.md" in built["skipped"]
+
+
 def test_budget_drops_whole_files_and_gate_still_removes_keys(tmp_path):
     root = make_repo(tmp_path)
     small = repo_context.build(root, max_chars=60)

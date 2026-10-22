@@ -43,6 +43,21 @@ def allowed(path: str) -> bool:
     return Path(normalized).suffix.lower() in TEXT_SUFFIXES
 
 
+def inside_repo(root: Path, path: str) -> bool:
+    """Sicherheits-Review 2026-10-22: eine eingecheckte Verknüpfung (Symlink, auch in einem Ordner davor)
+    könnte auf config/settings.json, den Vault oder ganz außerhalb zeigen — dann nicht lesen. Der aufgelöste
+    Pfad muss im Repo liegen und selbst erlaubt sein."""
+    candidate = root / path
+    try:
+        if candidate.is_symlink():
+            return False
+        resolved = candidate.resolve(strict=True)
+        relative = resolved.relative_to(root.resolve()).as_posix()
+    except (OSError, ValueError, RuntimeError):
+        return False
+    return allowed(relative)
+
+
 # Das ganze Trinity-Repo sind ~2,9 Mio. Zeichen (≈ 800k Tokens, 22.10.2026). Geminis Kontext fasst das, das
 # Gratis-Kontingent begrenzt aber auch Tokens pro Minute — Standard daher ~900k Zeichen (≈ 250k Tokens);
 # mit `prefixes` (z.B. ["backend/"]) gezielt den Teil schicken, um den es geht.
@@ -57,8 +72,15 @@ def build(root: Path = PROJECT_ROOT, max_chars: int = DEFAULT_MAX_CHARS, prefixe
     skipped: list[str] = []
     truncated = False
     wanted = tuple(p.replace("\\", "/") for p in prefixes or ())
-    for path in tracked_files(root):
+    # Code zuerst — reicht das Budget nicht, fehlen eher Doku-Dateien als Quelltext
+    order = ("backend/", "electron/", "tools/", "config/")
+    paths = sorted(tracked_files(root), key=lambda p: (next((i for i, o in enumerate(order) if p.startswith(o)),
+                                                            len(order)), p))
+    for path in paths:
         if not allowed(path) or (wanted and not path.startswith(wanted)):
+            continue
+        if not inside_repo(root, path):
+            skipped.append(path)
             continue
         try:
             content = (root / path).read_text(encoding="utf-8")
