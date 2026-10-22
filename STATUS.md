@@ -3154,3 +3154,20 @@ Zum Vergleich: lokal qwen2.5:7b, erste Ausgabe im Median 0,9 s (S2). Der Test-Kn
 - **Live, echter Weg** (`VisionService` → Schleuse `bild` → Gemini): Antwort in **5,7 s**: „Im Fehlerdialog steht: Fehler — Datei nicht gefunden: bericht_2026.xlsx“ (richtig).
 - **Nebenbei geprüft:** Eine Kontingent-Pause durch meinen Test (ein Modell mit Gratis-Kontingent 0) gilt nur je Modell und nur im Speicher des Testprozesses. Das laufende Trinity und deine echten Dateien sind nicht betroffen.
 - Volle Suite **1878 passed, 1 skipped**.
+
+## 2026-10-23 — Zweiter Satz finaler Aufgaben gebaut (dein Okay); Gemini-Standard gemini-flash-latest
+
+**Gemini:** `api_providers.gemini.default_model` ist jetzt `gemini-flash-latest` (Models-Panel-Feld, sonst nichts geändert). Ehrlich: Auch dieser Alias meldete beim Test HTTP 503 („high demand“), er zeigt wohl auf dasselbe Modell. Die Bildanalyse weicht auf `gemini-flash-lite-latest` aus, Dubletten in der Kette entfallen.
+
+**Neuer Satz finaler Aufgaben `final2`** (Privatordner, nicht im Repo; 8 Aufgaben, gleiche Stufen-Verteilung wie der erste Satz):
+- **Abdeckung:**
+  - je eine Aufgabe für Stufe 1, 2, 3 und 5, je zwei für Stufe 4 (zwei Dateien) und Stufe 6 (Tests schreiben)
+  - alle in Modulen, die weder die offenen Aufgaben noch der erste Satz berühren
+  - fester Code-Stand wie immer `91d826f`
+- **Geprüft mit `validate_tasks --suite`:** Im Ausgangszustand scheitert jedes versteckte Skript; mit der Referenzlösung bestehen Skript, Wirkungsprüfung, Rauchtest (Stufe 5) und die komplette Testsuite.
+- **Eine Aufgabe verworfen und ersetzt:** Ein bestehender Test schrieb das alte Verhalten fest, sie wäre unlösbar gewesen.
+- **Technik:**
+  - `--final-set` in Runner und Prüfer (`final` = erster Satz, `final2` = zweiter). „Einmal je Kandidat“ gilt je Satz, vermerkt in `final2/evaluated.json`.
+  - Der Prüfer erzeugt Referenzlösungen jetzt auch über mehrere Dateien in einem Patch, wie die Selbstentwicklung.
+- **Läuft:** B (Laguna) auf `final2`, danach C und A — je einmal.
+- Volle Suite **1878 passed, 1 skipped**.

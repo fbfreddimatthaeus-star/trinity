@@ -59,7 +59,9 @@ class VisionService:
         # gemini-flash-lite-latest lasen dasselbe Bild in 2,2 s bzw. 0,9 s richtig. "" = Standardmodell des Anbieters;
         # danach Googles stabile Aliase statt fester Versionsnummern.
         models = cfg_get(settings, "vision.cloud_models", ["", "gemini-flash-latest", "gemini-flash-lite-latest"])
-        self.cloud_models = [str(m or "") for m in models] if isinstance(models, list) and models else [""]
+        default = str(cfg_get(settings, f"api_providers.{self.cloud_provider}.default_model", "") or "")
+        chain = [str(m or "") or default for m in models] if isinstance(models, list) and models else [default]
+        self.cloud_models = list(dict.fromkeys(chain))      # Standard = gemini-flash-latest: nicht zweimal versuchen
         self._cloud = cloud_llm_service
         self._local_missing = False
         # Eigener, spürbar höherer Default-Timeout als der normale Chat-Pfad

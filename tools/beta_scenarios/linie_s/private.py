@@ -64,18 +64,19 @@ def solution(task_id: str, folder: Path | None = None) -> list[dict] | None:
     return json.loads(path.read_text(encoding="utf-8"))
 
 
-def final_tasks(folder: Path | None = None) -> list[dict]:
-    path = (folder or private_dir()) / "final" / "tasks_final.json"
+def final_tasks(folder: Path | None = None, final_set: str = "final") -> list[dict]:
+    """final_set: Unterordner des Satzes ("final" = der erste, "final2" = der zweite vom 22.10. …)."""
+    path = (folder or private_dir()) / final_set / "tasks_final.json"
     if not path.is_file():
         return []
     data = json.loads(path.read_text(encoding="utf-8"))
     return list(data.get("tasks", []))
 
 
-def final_evaluations(folder: Path | None = None) -> dict:
+def final_evaluations(folder: Path | None = None, final_set: str = "final") -> dict:
     """Welche Kandidaten die finalen Aufgaben schon gesehen haben ({Kandidat: {model, date, out}}). Die Zieldatei
-    erlaubt sie EINMAL je Modell — wer sie öfter liefe, könnte doch auf sie hin einstellen."""
-    path = (folder or private_dir()) / "final" / "evaluated.json"
+    erlaubt sie EINMAL je Modell und Satz — wer sie öfter liefe, könnte doch auf sie hin einstellen."""
+    path = (folder or private_dir()) / final_set / "evaluated.json"
     if not path.is_file():
         return {}
     try:
@@ -84,9 +85,10 @@ def final_evaluations(folder: Path | None = None) -> dict:
         return {}
 
 
-def record_final_evaluation(candidate: str, model: str, date: str, out: str, folder: Path | None = None) -> None:
+def record_final_evaluation(candidate: str, model: str, date: str, out: str, folder: Path | None = None,
+                            final_set: str = "final") -> None:
     folder = folder or private_dir()
-    done = final_evaluations(folder)
+    done = final_evaluations(folder, final_set)
     done[candidate] = {"model": model, "date": date, "out": out}
-    (folder / "final").mkdir(parents=True, exist_ok=True)
-    (folder / "final" / "evaluated.json").write_text(json.dumps(done, ensure_ascii=False, indent=2), encoding="utf-8")
+    (folder / final_set).mkdir(parents=True, exist_ok=True)
+    (folder / final_set / "evaluated.json").write_text(json.dumps(done, ensure_ascii=False, indent=2), encoding="utf-8")

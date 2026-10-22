@@ -34,20 +34,24 @@ class _Solution:
         self.ops = ops
 
     def generate_patch(self, suggestion, prior_error=None, base_dir=None):  # noqa: ARG002
-        target = suggestion["target_files"][0]
-        mine = [op for op in self.ops if op["file"] == target]
-        before = (Path(base_dir) / target).read_text(encoding="utf-8") if (Path(base_dir) / target).exists() else ""
-        scratch = Path(tempfile.mkdtemp(prefix="linie-s-sol-"))
-        try:
-            (scratch / target).parent.mkdir(parents=True, exist_ok=True)
-            shutil.copy2(Path(base_dir) / target, scratch / target)
-            tasks.apply_ops(scratch, mine)
-            after = (scratch / target).read_text(encoding="utf-8")
-        finally:
-            shutil.rmtree(scratch, ignore_errors=True)
+        # seit 2026-10-22 kommen Aufgaben über mehrere Dateien in EINEM Aufruf (wie in der Selbstentwicklung)
         from backend.services.code_gen_service import CodeGenService
 
-        return {"ok": True, "patch_text": CodeGenService._make_diff(target, before, after), "error": None}
+        patch_text = ""
+        for target in suggestion["target_files"]:
+            mine = [op for op in self.ops if op["file"] == target]
+            before = (Path(base_dir) / target).read_text(encoding="utf-8") if (Path(base_dir) / target).exists() else ""
+            scratch = Path(tempfile.mkdtemp(prefix="linie-s-sol-"))
+            try:
+                (scratch / target).parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(Path(base_dir) / target, scratch / target)
+                tasks.apply_ops(scratch, mine)
+                after = (scratch / target).read_text(encoding="utf-8")
+            finally:
+                shutil.rmtree(scratch, ignore_errors=True)
+            if after != before:
+                patch_text += CodeGenService._make_diff(target, before, after)
+        return {"ok": True, "patch_text": patch_text, "error": None}
 
 
 def validate(task: dict, base: Path, work: Path, folder: Path, run_suite: bool) -> dict:
@@ -77,6 +81,7 @@ def validate(task: dict, base: Path, work: Path, folder: Path, run_suite: bool) 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--split", default="all", choices=("tune", "final", "all"))
+    parser.add_argument("--final-set", default="final", help="Satz finaler Aufgaben im Privatordner (final, final2, …)")
     parser.add_argument("--suite", action="store_true", help="auch die komplette Testsuite (~3 min je Aufgabe)")
     parser.add_argument("--tasks", default="")
     parser.add_argument("--out", type=Path)
@@ -86,7 +91,7 @@ def main() -> int:
     if not private.available(folder):
         print(f"Privatordner fehlt ({folder}) — ohne versteckte Skripte gibt es nichts zu prüfen.")
         return 1
-    commit, all_tasks = tasks.load(args.split, folder)
+    commit, all_tasks = tasks.load(args.split, folder, args.final_set)
     wanted = {t.strip() for t in args.tasks.split(",") if t.strip()}
     selected = [t for t in all_tasks if not wanted or t["id"] in wanted]
     work = Path(tempfile.mkdtemp(prefix="linie-s-validate-"))

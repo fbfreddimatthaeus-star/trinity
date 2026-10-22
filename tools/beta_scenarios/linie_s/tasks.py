@@ -70,13 +70,13 @@ def load_tune(path: Path = TUNE_FILE) -> dict:
     return data
 
 
-def load(split: str = "tune", folder: Path | None = None) -> tuple[str, list[dict]]:
+def load(split: str = "tune", folder: Path | None = None, final_set: str = "final") -> tuple[str, list[dict]]:
     """(fester Commit, Aufgaben). split: tune | final | all. Finale Aufgaben kommen nur aus dem
-    Privatordner; fehlt er, ist die Liste für 'final' leer."""
+    Privatordner (Satz `final_set`); fehlt er, ist die Liste für 'final' leer."""
     data = load_tune()
     tasks = list(data["tasks"]) if split in ("tune", "all") else []
     if split in ("final", "all"):
-        for task in private.final_tasks(folder):
+        for task in private.final_tasks(folder, final_set):
             validate(task)
             tasks.append(task)
     ids = [t["id"] for t in tasks]

@@ -259,6 +259,8 @@ def main() -> int:
                         help="S1.6-Messung: jeder Prompt läuft durch die Datenschleuse (voll gegen gekürzt)")
     parser.add_argument("--split", choices=("tune", "final"), default="tune",
                         help="final = die 8 finalen Aufgaben aus dem Privatordner, EINMAL je Kandidat (Zieldatei)")
+    parser.add_argument("--final-set", default="final",
+                        help="welcher Satz finaler Aufgaben (Unterordner im Privatordner: final, final2, …)")
     parser.add_argument("--final-again", action="store_true",
                         help="finale Aufgaben trotz früherer Auswertung erneut (nur nach Abbruch — sonst Einstellen)")
     args = parser.parse_args()
@@ -277,7 +279,7 @@ def main() -> int:
         return 2
     suites = {s.strip() for s in args.suite.split(",") if s.strip()}
     date = datetime.now(timezone.utc).strftime("%Y-%m-%d")
-    out_dir = args.out or RESULTS_DIR / f"{date}_{args.candidate}{'-final' if args.split == 'final' else ''}"
+    out_dir = args.out or RESULTS_DIR / f"{date}_{args.candidate}{'-' + args.final_set if args.split == 'final' else ''}"
     out_dir.mkdir(parents=True, exist_ok=True)
 
     before = snapshot.take(snapshot.watched_dirs())
@@ -293,9 +295,9 @@ def main() -> int:
     sandbox.enter_sandbox(box)
 
     folder = private.private_dir((real_settings.get("memory") or {}).get("vault_path"))
-    commit, task_list = tasks.load(args.split, folder if args.split == "final" else None)
+    commit, task_list = tasks.load(args.split, folder if args.split == "final" else None, args.final_set)
     if args.split == "final":
-        seen = private.final_evaluations(folder).get(args.candidate)
+        seen = private.final_evaluations(folder, args.final_set).get(args.candidate)
         if not task_list:
             print("Keine finalen Aufgaben — fehlt der Privatordner?")
             return 2
@@ -325,7 +327,7 @@ def main() -> int:
             started = time.monotonic()
             if args.split == "final":            # vor dem Lauf vermerken: auch ein Abbruch hat sie gezeigt
                 private.record_final_evaluation(args.candidate, str(candidate.get("model") or ""), date,
-                                                str(out_dir), folder)
+                                                str(out_dir), folder, args.final_set)
             s1_records = run_s1(adapter, task_list, args.runs, out_dir / "s1.json", commit,
                                 folder if private.available(folder) else None, settings, not args.no_tests)
             # Teilläufe (fortgesetzt, einzelne Aufgaben neu) summieren statt überschreiben
