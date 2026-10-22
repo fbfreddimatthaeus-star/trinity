@@ -39,9 +39,11 @@ import os
 import re
 import threading
 from dataclasses import dataclass, field
+from datetime import datetime
 from pathlib import Path
 from typing import Any, Callable
 
+from backend.services import language
 from backend.services.config import PROJECT_ROOT
 from backend.services.config import get as cfg_get
 
@@ -90,10 +92,33 @@ NEUTRAL_SYSTEM_PROMPTS = {
     FIXED: None,
     # Gespräche ohne Gedächtnis: Trinitys Stil (CLAUDE.md "Persönlichkeit"), aber nichts Persönliches
     CONVERSATION: ("Du bist Trinity, ein persönlicher Assistent. Antworte wie ein kluger Freund: kurz (höchstens "
-                   "3-4 Sätze), direkt, immer per du, ohne Floskeln wie \"Gerne!\" oder \"Natürlich!\". Erfinde "
-                   "nichts — wenn du etwas nicht weißt, sag es. Antworte in der Sprache, in der der Nutzer schreibt."),
+                   "3-4 Sätze), direkt, immer per du, ohne Floskeln wie \"Gerne!\" oder \"Natürlich!\". Du hast "
+                   "keinen Zugriff auf Live-Daten wie Wetter, Nachrichten oder Kurse. Erfinde nichts — wenn du etwas "
+                   "nicht weißt, sag es. Antworte in der Sprache, in der der Nutzer schreibt."),
     REPO: "Du analysierst ein Software-Repository. Antworte präzise, nenne Dateien und Funktionen beim Namen.",
 }
+
+
+# Englische Fragen bekommen den Prompt auf Englisch — live gemessen (2026-10-22, gpt-oss-120b auf Groq): mit dem
+# deutschen Prompt kam auf "What is the capital of Australia?" eine deutsche Antwort.
+NEUTRAL_CONVERSATION_EN = (
+    "You are Trinity, a personal assistant. Answer like a smart friend: short (at most 3-4 sentences), direct, no "
+    "filler phrases. You have no access to live data such as weather, news or prices. Never make things up — if "
+    "you don't know something, say so. Answer in English."
+)
+_WEEKDAYS = ("Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag", "Samstag", "Sonntag")
+_WEEKDAYS_EN = ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")
+
+
+def _now_line(now: datetime | None = None, english: bool = False) -> str:
+    """Live gemessen: "Jetzt ist …" allein überging gpt-oss ("keinen Zugriff auf die Uhrzeit") — deshalb
+    ausdrücklich als Antwort auf Fragen nach Uhrzeit und Datum."""
+    now = now or datetime.now()
+    if english:
+        return (f" The current date and time is {_WEEKDAYS_EN[now.weekday()]}, {now:%d.%m.%Y}, {now:%H:%M} — "
+                "if asked for the time or date, give exactly this.")
+    return (f" Aktuell ist {_WEEKDAYS[now.weekday()]}, {now:%d.%m.%Y}, {now:%H:%M} Uhr — fragt der Nutzer nach "
+            "Uhrzeit oder Datum, nenne genau das.")
 
 
 def register_safe_system_prompt(text: str) -> str:
@@ -296,6 +321,11 @@ class DataGate:
                 and system_prompt.strip() not in _SAFE_SYSTEM_PROMPTS:
             counts["systemprompt_ersetzt"] = 1
             system_prompt = NEUTRAL_SYSTEM_PROMPTS[policy]
+            if policy == CONVERSATION:
+                # Datum/Uhrzeit sind nichts Persönliches — ohne sie riete das Modell bei "Wie spät ist es?"
+                question = messages[last_user].get("content") if last_user >= 0 else ""
+                english = language.detect(question if isinstance(question, str) else "") == language.ENGLISH
+                system_prompt = (NEUTRAL_CONVERSATION_EN if english else system_prompt) + _now_line(english=english)
         for index, message in enumerate(messages):
             content = message.get("content")
             if not isinstance(content, str):

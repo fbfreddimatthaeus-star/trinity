@@ -389,6 +389,10 @@ class ModelRouter:
         groq = cfg_get(s, "api_providers.groq", {}) or {}
         allowed = cfg_get(s, "data_gate.conversation_providers", ["groq"]) or []
         if "groq" in allowed and groq.get("enabled") and str(groq.get("api_key") or "").strip():
+            if cfg_get(s, "specialists.enabled", False) and cfg_get(s, "specialists.roles.fast.enabled", False):
+                model = cfg_get(s, "specialists.roles.fast.model", "") or groq.get("default_model") or "Groq"
+                return (f"kurze Alltags- und Wissensfragen beantwortet Groq ({model}), ohne Gedächtnis-Inhalte; "
+                        "alles über deinen Nutzer und dich selbst bleibt lokal")
             return "Gespräche dürfen an Groq gehen, ohne Schlüssel und Gedächtnis-Inhalte"
         return "Gespräche verlassen das Gerät nicht; Groq wäre erlaubt, ist aber nicht eingerichtet"
 

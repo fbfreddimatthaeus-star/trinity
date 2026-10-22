@@ -64,8 +64,11 @@ PROVIDERS: dict[str, dict[str, Any]] = {
     "openai": {"label": "OpenAI", "sdk": "openai", "base_url": None, "default_model": "gpt-4o",
                "token_param": "max_completion_tokens"},
     "groq": {
+        # 2026-10-22: Groq bietet Llama 3.3 70B und Mixtral nicht mehr an (HTTP 404 „model_not_found“, Modellliste
+        # des echten Keys) — Nutzer-Entscheidung: openai/gpt-oss-120b, ein Denk-Modell, mit niedriger Denk-Stufe
+        # für schnelle Antworten (Ziel-Architektur Rolle 5, Eil- und Sprachantworten).
         "label": "Groq", "sdk": "openai", "base_url": "https://api.groq.com/openai/v1",
-        "default_model": "llama-3.3-70b-versatile",
+        "default_model": "openai/gpt-oss-120b", "reasoning_effort": "low",
     },
     "mistral": {"label": "Mistral", "sdk": "mistral", "base_url": None, "default_model": "mistral-large-latest"},
     "perplexity": {
@@ -113,6 +116,8 @@ PROVIDERS: dict[str, dict[str, Any]] = {
 # Abgeschaltete Modellnamen -> Nachfolger (B-b, 2026-09-26, laut Anbieter-Doku). Greift auch für
 # Namen, die schon in settings.json stehen: ein abgeschaltetes Modell antwortet ohnehin nie mehr.
 RETIRED_MODELS: dict[str, dict[str, str]] = {
+    # 2026-10-22: bei Groq nicht mehr angeboten; Ersatz laut Nutzer-Entscheidung (nicht laut Groq)
+    "groq": {"llama-3.3-70b-versatile": "openai/gpt-oss-120b", "mixtral-8x7b-32768": "openai/gpt-oss-120b"},
     "cohere": {"command-r-plus": "command-a-03-2025", "command-r-plus-04-2024": "command-a-03-2025"},
     "together_ai": {"meta-llama/Meta-Llama-3.1-70B-Instruct-Turbo": "meta-llama/Llama-3.3-70B-Instruct-Turbo"},
     "perplexity": {"sonar": "fast", "sonar-pro": "low", "sonar-reasoning-pro": "medium", "sonar-deep-research": "high"},

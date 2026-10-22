@@ -60,7 +60,7 @@ from backend.services.model_router import ModelRouter, interactive_turn
 from backend.services.proactive_agent import ProactiveAgent
 from backend.services.project_map_service import get_project_map
 from backend.services.self_test_service import SelfTestService
-from backend.services.specialists import CodeSpecialistRouter
+from backend.services.specialists import FAST_TASK_TYPES, CodeSpecialistRouter, SpecialistRouter, fast_local_reason
 from backend.services.stt_service import STTService, list_input_devices, probe_input_device
 from backend.services.telegram_service import TelegramService
 from backend.services.trinity_connect import TrinityConnectService
@@ -842,23 +842,9 @@ class TrinityCore:
         Generierung (über den Callback), nicht erst wenn diese Methode
         zurückkehrt — ein Aufrufer, der das Ergebnis danach verwirft (siehe
         `_make_stream_broadcaster` abandon_event), muss das selbst abfangen."""
-        context = self.memory.get_context(current_message=text, model_router=self.router)
-        system_prompt = context["combined"] or SYSTEM_PROMPT_DEFAULT
-        # Learn Mode (2026-09-23): passt die Frage zu einem gelernten Skill (oder
-        # ist einer im Skills-Panel aktiviert), kommt dessen Wissen als eigener
-        # Block dazu. Ohne gelernte Skills: kein zusätzlicher Aufwand.
-        skill_block = self.router.skill_context_for(text)
-        if isinstance(skill_block, str) and skill_block:
-            system_prompt = f"{system_prompt}\n\n{skill_block}"
-        system_prompt += VOICE_STYLE_INSTRUCTION + honesty_instruction() + STYLE_REMINDER
-        if self._reply_language(text) == language.ENGLISH:
-            system_prompt += language.ENGLISH_REPLY_INSTRUCTION      # 2026-10-22: "ich rede auf Englisch"
-
-        kwargs = {"task_type": task_type}
-        if on_chunk is not None:
-            kwargs["on_chunk"] = on_chunk
-        with interactive_turn():  # 2.3: Timeouts dieser (vom Nutzer gestellten) Anfrage sichtbar machen
-            result = self.router.ask(system_prompt, [{"role": "user", "content": text}], **kwargs)
+        result = self._fast_answer(text, task_type)
+        if result is None:
+            result = self._local_answer(text, task_type, on_chunk)
         self._answer_tls.meta = self._answer_meta(result.get("source"))  # 3.2/3.3, solange die Zahlen dieses Threads frisch sind
         if result.get("source") == "fallback":
             result = self._explain_fallback(result)
@@ -870,7 +856,9 @@ class TrinityCore:
         # material des Fugu-Routers. turn_id verknüpft 👍/👎 mit genau dieser Antwort.
         meta: dict = {}
         last_decision = getattr(self.router, "last_decision", None)
-        decision = last_decision() if callable(last_decision) else None
+        # Groq-Antworten haben keine RoutingDecision dieses Turns — die alte des vorigen Turns hielte Fugu sonst
+        # für ein gescheitertes lokales Modell
+        decision = last_decision() if callable(last_decision) and not result.get("fast") else None
         if isinstance(decision, RoutingDecision):
             meta["routing"] = decision.model_dump()
         if self.feedback_buttons and result.get("source") != "fallback":
@@ -888,6 +876,49 @@ class TrinityCore:
             self.memory.log_message("trinity", result["text"])
         self.memory.maybe_compress_session(model_router=self.router)
         return result
+
+    def _local_answer(self, text: str, task_type: str, on_chunk=None) -> dict:
+        """Der lokale Weg mit vollem Gedächtnis-Kontext (identity, Fakten, Sitzung, Skills)."""
+        context = self.memory.get_context(current_message=text, model_router=self.router)
+        system_prompt = context["combined"] or SYSTEM_PROMPT_DEFAULT
+        # Learn Mode (2026-09-23): passt die Frage zu einem gelernten Skill (oder
+        # ist einer im Skills-Panel aktiviert), kommt dessen Wissen als eigener
+        # Block dazu. Ohne gelernte Skills: kein zusätzlicher Aufwand.
+        skill_block = self.router.skill_context_for(text)
+        if isinstance(skill_block, str) and skill_block:
+            system_prompt = f"{system_prompt}\n\n{skill_block}"
+        system_prompt += VOICE_STYLE_INSTRUCTION + honesty_instruction() + STYLE_REMINDER
+        if self._reply_language(text) == language.ENGLISH:
+            system_prompt += language.ENGLISH_REPLY_INSTRUCTION      # 2026-10-22: "ich rede auf Englisch"
+
+        kwargs = {"task_type": task_type}
+        if on_chunk is not None:
+            kwargs["on_chunk"] = on_chunk
+        with interactive_turn():  # 2.3: Timeouts dieser (vom Nutzer gestellten) Anfrage sichtbar machen
+            return self.router.ask(system_prompt, [{"role": "user", "content": text}], **kwargs)
+
+    def _fast_answer(self, text: str, task_type: str) -> dict | None:
+        """Ziel-Architektur Rolle 5, Nutzer-Entscheidung 2026-10-22: kurze Alltags- und Wissensfragen zuerst zu
+        Groq (openai/gpt-oss-120b), wenn `specialists.roles.fast` an ist. Was den Nutzer, Trinity oder das laufende
+        Gespräch betrifft, bleibt lokal (specialists.fast_local_reason) — Groq sieht weder Gedächtnis noch Verlauf.
+        Durch die Datenschleuse (task_type "chat": fester Trinity-Prompt mit Datum, keine Schlüssel, Pseudonyme).
+        Kein Streaming — Groq ist schnell, und bei einem Fehler stünden sonst halbe Sätze im HUD. Jeder Fehler,
+        jede leere Antwort -> None -> der lokale Weg wie bisher (Regel 4)."""
+        if task_type not in FAST_TASK_TYPES or fast_local_reason(text) is not None:
+            return None
+        try:
+            provider, model = SpecialistRouter(load_settings(), cloud=self.cloud).target("fast")
+            if provider is None:
+                return None
+            reply = self.cloud.call_sync(provider, model, [{"role": "user", "content": text}], system_prompt="",
+                                         max_tokens=2048, timeout=20, task_type="chat")
+        except Exception as exc:  # noqa: BLE001 — Regel 4: lokal antwortet
+            logger.info("Schnelle Antwort über Groq fehlgeschlagen (%s) — lokal", exc)
+            return None
+        answer = str(reply.get("text") or "").strip()
+        if not answer:
+            return None
+        return {"text": answer, "source": f"cloud-{provider}", "fast": True}
 
     def _note_local_fallback(self, result: dict) -> None:
         """Beta 1.3: wurde diese Anfrage ÜBER CLAUDE beantwortet, weil Ollama

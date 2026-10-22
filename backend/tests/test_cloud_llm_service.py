@@ -72,7 +72,7 @@ def test_all_providers_from_the_assignment_plus_gemini_are_known():
     assert set(PROVIDERS) == {"openai", "groq", "mistral", "perplexity", "anthropic", "cohere", "together_ai", "gemini",
                               "openrouter"}
     assert PROVIDERS["perplexity"]["base_url"] == "https://api.perplexity.ai/v1"   # Agent-API seit 2026-09-27
-    assert PROVIDERS["groq"]["default_model"] == "llama-3.3-70b-versatile"
+    assert PROVIDERS["groq"]["default_model"] == "openai/gpt-oss-120b"         # Llama 3.3 70B bei Groq abgeschaltet
 
 
 def test_gemini_uses_its_openai_compatible_endpoint():
@@ -131,7 +131,7 @@ def test_groq_uses_openai_sdk_with_base_url_override_and_default_model():
     assert client.kwargs["api_key"] == "gsk-test-123456789"
     assert client.options == {"timeout": 12.0}
     call = client.create.call_args.kwargs
-    assert call["model"] == "llama-3.3-70b-versatile"
+    assert call["model"] == "openai/gpt-oss-120b" and call["reasoning_effort"] == "low"
     assert call["messages"][0] == {"role": "system", "content": "sys"}
     assert result["text"] == "Hallo" and result["provider"] == "groq"
     assert result["usage"] == {"input": 11, "output": 3}
@@ -368,8 +368,9 @@ def test_a_model_without_thinking_levels_is_retried_once_and_remembered():
 
 
 def test_other_bad_requests_are_not_retried_and_other_providers_get_no_effort():
-    service = CloudLLMService(settings_with(gemini={"api_key": "AIza-test-1234567890"}, groq={"api_key": "gsk-test-1234567890"}))
-    service.call_sync("groq", None, [{"role": "user", "content": "hi"}])
+    service = CloudLLMService(settings_with(gemini={"api_key": "AIza-test-1234567890"},
+                                            together_ai={"api_key": "tg-test-1234567890"}))
+    service.call_sync("together_ai", None, [{"role": "user", "content": "hi"}])      # Groq hat seit 22.10. eine Stufe
     assert "reasoning_effort" not in FakeOpenAI.instances[-1].create.call_args.kwargs
     service.call_sync("gemini", None, [{"role": "user", "content": "hi"}])
     client = FakeOpenAI.instances[-1]

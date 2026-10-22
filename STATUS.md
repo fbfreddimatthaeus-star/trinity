@@ -31,12 +31,13 @@ Die frühere Referenz auf eine `SESSION_START_PROMPT.md` (in einer älteren Fass
 | Antwortqualität voll gegen gekürzt | kein Verlust | kein Verlust bei Codegen | — |
 
 ### 1. Braucht dich (Entscheidung, Zugang)
-- **Groq: Ersatz für Llama 3.3 70B wählen.** Dein Key funktioniert, aber Groq bietet weder Llama 3.3 70B noch Mixtral mehr an (HTTP 404, 22.10.). Angeboten: `openai/gpt-oss-120b`, `openai/gpt-oss-20b`, `qwen/qwen3.8-27b`, `allam-2-7b`. Nach deiner Regel „nur Modelle der Architektur“ bleibt die Eil-Rolle bis dahin lokal.
-- (22.10. erledigt: OpenRouter-Key, Widersprüche entschieden, Doku-Abgleich, englische Stimme, Richter-Stichproben, Privatordner; abends: Selbstentwicklung über OpenRouter eingeschaltet, Fugu-Daten übernommen, Zieldatei S1.6 angepasst, Groq-Key eingetragen.)
+- **CLAUDE.md** nennt bei den Spezialisten noch „Eilfragen: Llama 3.3 70B (Groq)“ — jetzt gpt-oss-120b. Angleichen nur auf dein Wort.
+- (22.10. erledigt: OpenRouter-Key, Widersprüche entschieden, Doku-Abgleich, englische Stimme, Richter-Stichproben, Privatordner; abends: Selbstentwicklung über OpenRouter eingeschaltet, Fugu-Daten übernommen, Zieldatei S1.6 angepasst, Groq-Key + Modell gpt-oss-120b + Einsatz „kurze Fragen zuerst zu Groq“.)
 
 ### 2. Nach dem nächsten Backend-Neustart kurz ansehen
-- Auf Englisch sprechen („What time is it?“) → Trinity erkennt Englisch, antwortet auf Englisch und spricht mit der kokoro-Stimme `af_heart`. Deutsch bleibt wie bisher.
-- Selbstentwicklung starten → der Vorschlag kommt jetzt über Laguna S 2.1 (OpenRouter); im Log steht ein `outbound_request` mit task_type `code`. Das laufende Backend kennt den Code-Spezialisten erst nach dem Neustart.
+- **Eine allgemeine Frage stellen** („Wie viele Beine hat eine Spinne?“): Die Antwort kommt in unter einer Sekunde von Groq, Beschriftung `openai/gpt-oss-120b · API`. Eine Frage zu dir („Was esse ich gern?“) bleibt lokal bei qwen2.5:7b mit Gedächtnis.
+- **Auf Englisch sprechen** („What time is it?“): Trinity antwortet englisch und spricht mit kokoro `af_heart`.
+- **Selbstentwicklung starten:** Der Vorschlag kommt über Laguna S 2.1 (OpenRouter), im Log als `outbound_request` mit task_type `code`.
 - (22.10. erledigt: Uhrzeit, wöchentliche Frage, Gemini-Lernen, Bildanalyse-Meldung.)
 
 ### 3. Weiterhin geparkt
@@ -2990,3 +2991,37 @@ Zwei davon (Erklärsätze, Funktion unter IMPORT) ließen sich auffangen. Die Pi
 - **Groq-Key geprüft:** Der Key ist gültig (Modellliste kommt), aber der Test-Aufruf scheitert: `llama-3.3-70b-versatile` gibt es bei Groq nicht mehr (HTTP 404), Mixtral auch nicht.
   - **Angeboten:** `openai/gpt-oss-120b`, `openai/gpt-oss-20b`, `qwen/qwen3.8-27b`, `allam-2-7b`.
   - **Bis du einen Ersatz wählst:** Nach deiner Regel bleibt die Eil-Rolle lokal. Als Cloud-Rückfall würde Groq mit 404 scheitern, und Trinity antwortet wie bisher lokal (Regel 4).
+
+## 2026-10-22 (abends) — Groq: gpt-oss-120b, kurze Fragen zuerst zu Groq (deine Entscheidung)
+
+**Deine Wahl:** Modell `openai/gpt-oss-120b`, Einsatz „Kurze Fragen zuerst zu Groq“. Groq bietet Llama 3.3 70B und Mixtral nicht mehr an.
+
+**Umgesetzt:**
+- **Groq-Einstellungen:** `cloud_llm_service.PROVIDERS["groq"]` hat als Standard `openai/gpt-oss-120b` mit Denk-Stufe `low`. Alte Namen in einer `settings.json` (`llama-3.3-70b-versatile`, `mixtral-8x7b-32768`) werden automatisch ersetzt. Die Spezialisten-Rolle `fast` kennt gpt-oss-120b.
+- **Neues Routing in `TrinityCore.handle_user_text`:** Ist `specialists.roles.fast` an, gehen kurze Alltags- und Wissensfragen (task_type chat/default/quick/research, höchstens 300 Zeichen) zuerst zu Groq.
+- **Lokal bleibt, was Groq nicht wissen kann** (`specialists.fast_local_reason`):
+  - persönliche Fragen („ich/mein/wir/my …“; „Erzähl mir …“ und „Kannst du mir sagen …“ zählen nicht als persönlich)
+  - Fragen zu Trinity selbst (deutsch und englisch)
+  - Gedächtnis („weißt du noch“, „gestern“ …)
+  - Anschlussfragen („Und warum?“)
+- **Kein Streaming, jeder Fehler führt zur lokalen Antwort.** Groq-Antworten hängen keine alte Routing-Entscheidung an, Fugu lernt sie als `cloud:groq`.
+- **Datenschleuse für Gespräche zu Groq:**
+  - Fester Trinity-Prompt mit Datum und Uhrzeit, bei englischen Fragen auf Englisch. Live gemessen: Ohne beides sagte gpt-oss „keinen Zugriff auf die Uhrzeit“ und antwortete auf eine englische Frage deutsch.
+  - Keine Schlüssel, keine Gedächtnis-Zeilen, Pseudonyme.
+- **Trinitys Selbstauskunft** sagt jetzt ehrlich, dass kurze Fragen über Groq laufen.
+- **`config/settings.json`:** Sicherung im Scratchpad. Geändert sind nur `api_providers.groq` (Modell, Denk-Stufe) und `specialists.roles.fast` (an, `openai/gpt-oss-120b`); alle anderen Anbieter unverändert.
+
+**Live gemessen** (Weg wie in Trinity, Logs in einen Wegwerf-Ordner):
+
+| Frage | Weg | Zeit | Antwort |
+|---|---|---|---|
+| Wie viele Beine hat eine Spinne? | Groq | 0,2 s | „Eine Spinne hat acht Beine.“ |
+| Wie spät ist es? | Groq | 0,2 s | richtige Uhrzeit und Datum |
+| Erklär mir in zwei Sätzen, was ein schwarzes Loch ist. | Groq | 0,4 s | zwei korrekte Sätze |
+| What is the capital of Australia? | Groq | 0,2 s | „Canberra.“ |
+| Was esse ich gern? | lokal | — | (persönlich) |
+
+Zum Vergleich: lokal qwen2.5:7b, erste Ausgabe im Median 0,9 s (S2). Der Test-Knopf bestätigt den Key („Antwort in 1328 ms von openai/gpt-oss-120b: OK“).
+
+- **Tests:** Regeln lokal oder Groq, Rolle `fast` findet gpt-oss-120b, Prompt mit Datum/Uhrzeit (deutsch und englisch), Groq zuerst mit Rückfall lokal (Fehler, Rolle aus), Groq-Standard samt Denk-Stufe. Volle Suite **1858 passed, 1 skipped**.
+- **Grenze:** Ob eine Frage persönlich ist, entscheiden heute feste Regeln, nicht der lokale Orchestrator per Jev wie in der Architektur vorgesehen. Jev würde jede Antwort um ~0,5 s verzögern. Die Regeln sind vorsichtig: im Zweifel lokal („Ich möchte wissen, wie hoch …“ bleibt lokal).

@@ -54,7 +54,7 @@ def test_groq_conversation_keeps_history_but_not_memory_or_keys(vault):
     history = [{"role": "user", "content": "Hat am Dienstag einen Termin beim Kardiologen"},
                {"role": "assistant", "content": "Notiert."}, {"role": "user", "content": f"Key {KEY} — wie spät?"}]
     passed = gate(vault).apply("groq", "llama-3.3-70b-versatile", "chat", history, memory_prompt)
-    assert passed.system_prompt == NEUTRAL_SYSTEM_PROMPTS["gespraech"]
+    assert passed.system_prompt.startswith(NEUTRAL_SYSTEM_PROMPTS["gespraech"])      # + Datum/Uhrzeit
     assert len(passed.messages) == 3 and "Kardiologen" not in json.dumps(passed.messages, ensure_ascii=False)
     assert KEY not in json.dumps(passed.messages)
     # mit ausdrücklicher Erlaubnis darf das Gedächtnis mit — Schlüssel trotzdem nie
@@ -233,3 +233,11 @@ def test_code_from_a_chat_turn_sends_only_the_request_not_the_history():
                {"role": "user", "content": "Schreib mir eine Funktion, die Primzahlen findet."}]
     passed = gate().apply("openrouter", "x:free", "code", history, None)
     assert [m["content"] for m in passed.messages] == ["Schreib mir eine Funktion, die Primzahlen findet."]
+
+
+def test_groq_conversation_prompt_knows_date_and_time_but_nothing_personal():
+    passed = gate().apply("groq", "openai/gpt-oss-120b", "chat", user("Wie spät ist es?"), "")
+    assert "Aktuell ist" in passed.system_prompt and "nenne genau das" in passed.system_prompt
+    assert "Live-Daten" in passed.system_prompt
+    english = gate().apply("groq", "openai/gpt-oss-120b", "chat", user("What is the capital of Australia?"), "")
+    assert english.system_prompt.startswith("You are Trinity") and "give exactly this" in english.system_prompt

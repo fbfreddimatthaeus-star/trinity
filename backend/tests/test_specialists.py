@@ -143,3 +143,25 @@ def test_code_specialist_tries_the_architecture_backup_before_going_local(gate_o
     assert result["model"] == "cohere/north-mini-code:free" and not local.ask.called
     fake.call_sync.side_effect = [RuntimeError("weg"), {"text": "  "}]
     assert router.ask("sys", [{"role": "user", "content": "Aufgabe"}], task_type="code")["text"] == "lokal"
+
+
+# ----------------------------------------------------------------------
+# Rolle "fast" im Gespräch (Nutzer-Entscheidung 2026-10-22): kurze Fragen zuerst zu Groq (gpt-oss-120b)
+# ----------------------------------------------------------------------
+def test_general_questions_may_go_to_groq_personal_trinity_memory_and_followups_stay_local():
+    from backend.services.specialists import fast_local_reason
+
+    for text in ("Wie viele Beine hat eine Spinne?", "Erzähl mir was über die Rüstungsindustrie in Kassel.",
+                 "Kannst du mir sagen, wie hoch der Eiffelturm ist?", "What is the capital of Australia?",
+                 "Tell me a joke", "Wie spät ist es?"):
+        assert fast_local_reason(text) is None, text
+    for text, reason in (("Was esse ich gern?", "persoenlich"), ("Hast du meine Termine?", "persoenlich"),
+                         ("Welches Modell nutzt du?", "trinity"), ("What model do you use?", "trinity"),
+                         ("Who are you?", "trinity"), ("Und warum?", "anschluss"),
+                         ("Weißt du noch, was ich gestern gesagt habe?", "gedaechtnis"), ("x" * 301, "lang")):
+        assert fast_local_reason(text) == reason, text
+
+
+def test_fast_role_resolves_gpt_oss_on_groq(gate_open):
+    router = SpecialistRouter(settings(fast={}), cloud=cloud(["openai/gpt-oss-20b", "openai/gpt-oss-120b", "allam-2-7b"]))
+    assert router.target("fast") == ("groq", "openai/gpt-oss-120b")

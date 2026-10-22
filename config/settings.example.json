@@ -6,7 +6,7 @@
   },
   "api_providers": {
     "openai": { "api_key": "", "enabled": false, "default_model": "gpt-4o" },
-    "groq": { "api_key": "", "enabled": false, "default_model": "llama-3.3-70b-versatile" },
+    "groq": { "api_key": "", "enabled": false, "default_model": "openai/gpt-oss-120b", "reasoning_effort": "low" },
     "mistral": { "api_key": "", "enabled": false, "default_model": "mistral-large-latest" },
     "perplexity": { "api_key": "", "enabled": false, "default_model": "low" },
     "anthropic": { "api_key": "", "enabled": false, "default_model": "claude-sonnet-4-6" },

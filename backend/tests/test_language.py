@@ -119,3 +119,26 @@ def test_a_typed_english_command_counts_as_english_and_reaches_voice_and_replies
     core.orchestrator.handle_windows = MagicMock(return_value="Opened Spotify.")
     core.process_turn("Open Spotify", speak=False)
     assert core.tts.turn_language == "en" and core.orchestrator.turn_language == "en"
+
+
+def test_short_general_questions_go_to_groq_first_and_fall_back_locally(monkeypatch):
+    from backend import main as main_module
+    from backend.tests.test_main import make_core
+
+    core = make_core()
+    core.router.ask = MagicMock(return_value={"text": "lokal", "source": "ollama-qwen2.5:7b"})
+    core.cloud.call_sync = MagicMock(return_value={"text": "Acht.", "provider": "groq"})
+    monkeypatch.setattr(main_module.SpecialistRouter, "target", lambda self, role: ("groq", "openai/gpt-oss-120b"))
+    result = core.handle_user_text("Wie viele Beine hat eine Spinne?", task_type="default")
+    assert result["text"] == "Acht." and result["source"] == "cloud-groq"
+    assert core.cloud.call_sync.call_args.kwargs["task_type"] == "chat"        # durch die Schleuse als Gespräch
+    asked_locally = [c for c in core.router.ask.call_args_list
+                     if c.args[1] == [{"role": "user", "content": "Wie viele Beine hat eine Spinne?"}]]
+    assert asked_locally == []        # (eine Sitzungs-Zusammenfassung danach darf den Router fragen)
+    assert core.handle_user_text("Was esse ich gern?", task_type="default")["text"] == "lokal"
+    core.cloud.call_sync.side_effect = RuntimeError("HTTP 429")
+    assert core.handle_user_text("Wie hoch ist der Eiffelturm?", task_type="default")["text"] == "lokal"
+    monkeypatch.setattr(main_module.SpecialistRouter, "target", lambda self, role: (None, "Spezialist ausgeschaltet"))
+    core.cloud.call_sync.reset_mock(side_effect=True)
+    assert core.handle_user_text("Wie hoch ist der Eiffelturm?", task_type="default")["text"] == "lokal"
+    core.cloud.call_sync.assert_not_called()

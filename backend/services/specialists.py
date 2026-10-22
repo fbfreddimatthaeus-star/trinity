@@ -28,6 +28,7 @@ Modellliste des Anbieters; bei OpenRouter nur IDs mit ":free" (S1.7).
 from __future__ import annotations
 
 import logging
+import re
 from typing import Any
 
 from backend.services.config import get as cfg_get
@@ -41,8 +42,9 @@ ROLES: dict[str, dict[str, Any]] = {
                       "hints": (), "provider_default": True, "conversation": False},
     "research": {"label": "Recherche, Logik, Mathematik, schwierige Begründungen", "provider": "openrouter",
                  "hints": ("deepseek-r1", "qwen3"), "conversation": False},
+    # Llama 3.3 70B/Mixtral gibt es bei Groq nicht mehr (22.10.) — Nutzer-Entscheidung: gpt-oss-120b
     "fast": {"label": "kurze Alltagsfragen, die sofort beantwortet werden sollen", "provider": "groq",
-             "hints": ("llama-3.3-70b", "mixtral-8x7b"), "conversation": True},
+             "hints": ("gpt-oss-120b", "llama-3.3-70b", "mixtral-8x7b"), "conversation": True},
     "extract": {"label": "aus Freitext strukturierte Daten (JSON) machen", "provider": "openrouter",
                 "hints": ("lfm-2.5",), "conversation": False},
     "evaluate": {"label": "ein Gespräch oder einen Text bewerten", "provider": "openrouter",
@@ -51,6 +53,48 @@ ROLES: dict[str, dict[str, Any]] = {
                "hints": ("mercury",), "conversation": False},
 }
 LOCAL = "local"
+
+# ----------------------------------------------------------------------
+# Rolle "fast" im Gespräch (Nutzer-Entscheidung 2026-10-22): kurze Alltags- und Wissensfragen zuerst zu Groq,
+# alles mit Bezug zum Nutzer, zu Trinity oder zum laufenden Gespräch bleibt lokal — Groq sieht weder das
+# Gedächtnis noch den Gesprächsverlauf (Datenschleuse), dort wäre die Antwort falsch oder erfunden.
+# ----------------------------------------------------------------------
+FAST_MAX_CHARS = 300
+FAST_TASK_TYPES = frozenset({"chat", "default", "quick", "research"})
+# "Erzähl mir …", "Kannst du mir sagen …", "Tell me …": der Nutzer ist nur Empfänger, nicht Thema
+_RECIPIENT_RE = re.compile(
+    r"\b(?:erzähl\w*|erzaehl\w*|sag\w*|zeig\w*|erklär\w*|erklaer\w*|gib|nenn\w*|beschreib\w*|hilf|verrat\w*)"
+    r"\s+(?:du\s+)?mir\b|\b(?:kannst|könntest|koenntest|würdest|wuerdest)\s+du\s+mir\b|"
+    r"\b(?:tell|show|give|explain to|help)\s+me\b|\b(?:can|could|would) you tell me\b", re.IGNORECASE)
+_PERSONAL_RE = re.compile(r"\b(?:ich|mich|mir|mein\w*|wir|uns|unser\w*|i|i'm|i've|me|my|mine|we|us|our|ours)\b",
+                          re.IGNORECASE)
+_MEMORY_RE = re.compile(r"erinner|weißt du noch|weisst du noch|gestern|vorhin|letzte woche|neulich|merk dir|"
+                        r"notier|remember|yesterday|earlier today|last week", re.IGNORECASE)
+_FOLLOWUP_RE = re.compile(r"^\s*(?:und|aber|also|dann|warum|wieso|weshalb|das|dies\w*|davon|dazu|darüber|"
+                          r"and|but|so|then|why|that|this|it|what about)\b", re.IGNORECASE)
+_ABOUT_YOU_EN = re.compile(r"\b(?:who are you|what are you|you|your|yourself)\b", re.IGNORECASE)
+_SELF_TOPIC_EN = re.compile(r"\b(?:model|ai|voice|speech|setting|memory|remember|learn|built|programm|work|run|"
+                            r"feature|capab|who are you|what are you)", re.IGNORECASE)
+
+
+def fast_local_reason(text: str) -> str | None:
+    """Warum diese Frage LOKAL bleibt — None heißt: sie darf zuerst zu Groq."""
+    from backend.services.model_router import asks_about_trinity
+
+    t = str(text or "").strip()
+    if not t:
+        return "leer"
+    if len(t) > FAST_MAX_CHARS:
+        return "lang"
+    if asks_about_trinity(t) or (_ABOUT_YOU_EN.search(t) and _SELF_TOPIC_EN.search(t)):
+        return "trinity"             # nur lokal kennt Trinity ihre echten Einstellungen (self_facts)
+    if _MEMORY_RE.search(t):
+        return "gedaechtnis"
+    if _FOLLOWUP_RE.match(t):
+        return "anschluss"
+    if _PERSONAL_RE.search(_RECIPIENT_RE.sub(" ", t)):
+        return "persoenlich"
+    return None
 
 
 def data_gate_active(settings: dict | None = None) -> bool:
