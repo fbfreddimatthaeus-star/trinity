@@ -257,3 +257,24 @@ def test_final_evaluation_is_recorded_per_candidate(tmp_path):
     assert set(done) == {"A", "B"} and done["B"]["model"] == "poolside/laguna-s-2.1:free"
     (tmp_path / "final" / "evaluated.json").write_text("kaputt", encoding="utf-8")
     assert private.final_evaluations(tmp_path) == {}
+
+
+def test_fugu_export_turns_runs_into_quality_scores_fugu_can_read(tmp_path):
+    from backend.services.fugu_router import collect_samples
+    from tools.beta_scenarios.linie_s import fugu_export, tasks
+
+    task_id = tasks.load("tune")[1][0]["id"]
+    folder = tmp_path / "B"
+    folder.mkdir()
+    (folder / "meta.json").write_text(json.dumps({"model": {"provider": "openrouter", "model": "x/coder:free"}}),
+                                      encoding="utf-8")
+    runs = [{"task": task_id, "split": "tune", "first_try": ft, "after_repair": ar, "run": i, "finished": ""}
+            for i, (ft, ar) in enumerate([(True, True), (False, True), (False, False)], start=1)]
+    (folder / "s1.json").write_text(json.dumps(runs), encoding="utf-8")
+    entries = fugu_export.export([folder])
+    assert [e["score"] for e in entries] == [5, 3, 1] and {e["arm"] for e in entries} == {"cloud:openrouter:x/coder:free"}
+    samples = collect_samples(entries)
+    assert [round(s.reward, 2) for s in samples] == [1.0, 0.5, 0.0] and samples[0].kind == "verifier"
+    (folder / "meta.json").write_text(json.dumps({"model": {}, "split": "final"}), encoding="utf-8")
+    with pytest.raises(ValueError):
+        fugu_export.export([folder])

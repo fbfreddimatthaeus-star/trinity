@@ -2775,3 +2775,17 @@ Nächster Schritt: Stand für dich zusammenfassen (STATUS-Kopf, Offen-Liste).
   - **Ausführung:** Den Befehl selbst parst wie bisher das Modell per JSON-Schema, das versteht Englisch. „Remember that …“ speichert nur den Fakt und antwortet „Got it: …“.
   - **Grenze:** Die übrigen Rückmeldungen („Spotify geöffnet.“) bleiben deutsch.
 - Volle Suite **1839 passed, 1 skipped**.
+
+## 2026-10-22 — Vorbereitet für das Ergebnis von B: Selbstentwicklung über den Code-Spezialisten (Opt-in), Fugu-Export
+
+- **`CodeSpecialistRouter` (`specialists.py`, in `main.py` vor den CodeGenService gesetzt).** Er setzt die Hardware-Regel der Zieldatei um: „liegt ein Free-Modell klar über dem lokalen …, wird Selbstentwicklung über OpenRouter (Opt-in, durch die Schleuse) betrieben, lokal bleibt Fallback“.
+  - **Einschalten:** `specialists.enabled: true` und `specialists.roles.code.enabled: true` in `config/settings.json`. Standard ist aus, also ändert sich ohne dein Okay nichts.
+  - **Modellwahl:** Das Modell kommt zur Laufzeit aus der Free-Liste (Laguna S 2.1 zuerst). Die Einstellungen werden je Aufruf neu gelesen, Umschalten gilt also ohne Neustart.
+  - **Rückfall:** Jeder Fehler, eine leere Antwort oder ein 429 führt zum lokalen qwen2.5:7b.
+  - **Schleuse:** Der Aufruf läuft mit task_type `code` durch die Datenschleuse (nur die Aufgabe, fester System-Prompt, keine Schlüssel).
+- **`tools/beta_scenarios/linie_s/fugu_export.py`:** macht aus S1-Läufen `quality_score`-Einträge, also genau das, was Fugu lernt (`collect_samples`).
+  - **Benotung:** erster Versuch 5, nach Reparatur 3, nicht bestanden 1.
+  - **Modellnamen:** lokal `qwen2.5:7b`, Cloud `cloud:openrouter:<modell>`.
+  - **Nur offene Läufe;** finale verweigert das Werkzeug.
+  - **Ablage:** Ausgabe nach `results/`, **nicht** nach `memory/fugu_router.json` (das nur auf dein Wort).
+- Volle Suite **1842 passed, 1 skipped**.

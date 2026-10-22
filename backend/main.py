@@ -60,6 +60,7 @@ from backend.services.model_router import ModelRouter, interactive_turn
 from backend.services.proactive_agent import ProactiveAgent
 from backend.services.project_map_service import get_project_map
 from backend.services.self_test_service import SelfTestService
+from backend.services.specialists import CodeSpecialistRouter
 from backend.services.stt_service import STTService, list_input_devices, probe_input_device
 from backend.services.telegram_service import TelegramService
 from backend.services.trinity_connect import TrinityConnectService
@@ -408,7 +409,8 @@ class TrinityCore:
         # Expiry-Sweep) ist gated, siehe main_async()/trigger_self_dev_cycle().
         # Kein automatischer 03:30-Job mehr (Nutzer-Anweisung 2026-09-08) —
         # Selbstentwicklung läuft ausschließlich auf Befehl.
-        self.code_gen = CodeGenService(self.router)
+        # Code-Spezialist (Opt-in: specialists.enabled + specialists.roles.code.enabled), lokal bleibt Fallback
+        self.code_gen = CodeGenService(CodeSpecialistRouter(self.router, self.cloud, load_settings))
         self.self_test = SelfTestService(settings)
         self.git_workspace = GitWorkspaceService()
         self.self_dev = SelfDevOrchestrator(

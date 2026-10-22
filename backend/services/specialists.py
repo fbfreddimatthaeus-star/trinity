@@ -139,3 +139,45 @@ class SpecialistRouter:
             rows.append({"role": name, "label": role["label"], "provider": role["provider"],
                          "active": provider is not None, "detail": detail})
         return rows
+
+
+class CodeSpecialistRouter:
+    """Selbstentwicklung über den Code-Spezialisten — Zieldatei, Hardware-Entscheidung: "liegt ein Free-Modell klar
+    über dem lokalen und das große nicht, wird Selbstentwicklung über OpenRouter (Opt-in, durch die Schleuse)
+    betrieben, lokal bleibt Fallback".
+
+    Für CodeGenService sieht er aus wie der ModelRouter. Opt-in über dieselben Schalter wie jede Rolle:
+    `specialists.enabled` und `specialists.roles.code.enabled` (Standard aus). Die Einstellungen werden je Aufruf
+    frisch gelesen (`settings_fn`), damit ein Umschalten ohne Neustart gilt. Jeder Fehler, jede leere Antwort und
+    jeder andere task_type -> der lokale Router wie bisher (Regel 4)."""
+
+    def __init__(self, local_router, cloud, settings_fn, max_tokens: int = 4096, timeout: float = 180):
+        self.local = local_router
+        self.cloud = cloud
+        self.settings_fn = settings_fn
+        self.max_tokens, self.timeout = max_tokens, timeout
+
+    def __getattr__(self, name: str):
+        # alles außer ask() (code_model, last_text, …) wie beim lokalen Router
+        return getattr(self.__dict__["local"], name)
+
+    def target(self) -> tuple[str | None, str]:
+        try:
+            return SpecialistRouter(self.settings_fn() or {}, cloud=self.cloud).target("code")
+        except Exception as exc:  # noqa: BLE001 — kaputte Einstellungen: lokal
+            return None, f"Spezialist nicht prüfbar: {exc}"
+
+    def ask(self, system_prompt, messages, task_type="code", **kwargs) -> dict:
+        if task_type == "code" and self.cloud is not None:
+            provider, model = self.target()
+            if provider:
+                try:
+                    result = self.cloud.call_sync(provider, model, messages, system_prompt, self.max_tokens,
+                                                  self.timeout, task_type="code")
+                    text = str(result.get("text") or "")
+                    if text.strip():
+                        return {"text": text, "source": f"cloud-{provider}", "model": model}
+                    logger.warning("Code-Spezialist %s/%s: leere Antwort — lokal weiter", provider, model)
+                except Exception as exc:  # noqa: BLE001 — Regel 4: lokal bleibt Fallback
+                    logger.warning("Code-Spezialist %s/%s fehlgeschlagen (%s) — lokal weiter", provider, model, exc)
+        return self.local.ask(system_prompt, messages, task_type=task_type, **kwargs)
