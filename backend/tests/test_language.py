@@ -80,3 +80,12 @@ def test_two_stage_quick_reply_also_follows_the_language():
     assert core.router.ask.call_args.args[0].endswith(language.ENGLISH_REPLY_INSTRUCTION)
     core._generate_quick_reply("Wie spät ist es gerade, und was soll ich als Nächstes tun?")
     assert core.router.ask.call_args.args[0] == core._QUICK_REPLY_SYSTEM_PROMPT
+
+
+def test_short_answers_take_the_language_of_the_conversation():
+    """Live-Test 2026-10-22: qwen antwortete richtig englisch ("A spider has eight legs.", "It's 09:47 on
+    Thursday, October 22, 2026."), die Erkennung hielt es für Deutsch — die Stimme wäre deutsch gewesen."""
+    assert language.detect("A spider has eight legs.") == "en"
+    assert language.detect("It's 09:47 on Thursday, October 22, 2026.") == "en"
+    assert language.detect("Eight legs.", default="en") == "en" and language.detect("Eight legs.") == "de"
+    assert language.detect("Ich bin noch da. Brauchst du was?", default="en") == "de"     # klar deutsch bleibt deutsch

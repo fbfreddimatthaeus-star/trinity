@@ -84,7 +84,8 @@ def test_colibri_answers_allowed_background_task_types():
     assert result == {"text": "GLM-Antwort", "source": "colibri-glm-5.2"}
     local.ask.assert_not_called()
     colibri.allows.assert_called_with("deep", interactive=False)
-    assert 0 < colibri.chat.call_args.kwargs["timeout"] <= 600
+    # (t + 600) - t ist bei stehender Windows-Uhr 600.0000000000005 — Rundung, kein Überziehen (2026-10-22)
+    assert 0 < colibri.chat.call_args.kwargs["timeout"] <= 600 + 1e-6
 
 
 def test_colibri_is_never_asked_during_an_interactive_turn_unless_allowed():

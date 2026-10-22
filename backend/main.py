@@ -1224,6 +1224,8 @@ class TrinityCore:
         `_run_two_stage_turn`), pro Sprech-Häppchen eine.
         """
         self.broadcast({"type": "message", "role": "user", "text": text})
+        # Sprache dieses Gesprächs für die Stimme: kurze Antworten ("Eight legs.") verraten ihre Sprache nicht
+        self.tts.turn_language = self._reply_language(text)
         intent = classify_intent(text)
         if intent != "chat":
             # Jev (2026-09-25): bei LANGEN Nachrichten prüft die DecisionEngine mit

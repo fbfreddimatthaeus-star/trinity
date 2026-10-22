@@ -134,3 +134,13 @@ def test_synthesis_error_before_any_sound_falls_back(kokoro_files):
 
 def test_relative_paths_are_project_relative():
     assert TTSService._project_path(".tts_models/x.onnx") == tts_module.PROJECT_ROOT / ".tts_models" / "x.onnx"
+
+
+def test_turn_language_decides_for_short_replies_but_clear_german_stays_german(kokoro_files):
+    svc = service(kokoro_files)
+    svc.engine = "pyttsx3"
+    svc.turn_language = "en"
+    svc.speak("Eight legs.")
+    assert svc._kokoro.calls[-1][1:] == ("af_heart", 1.1, "en-us")
+    svc.speak("Ich bin noch da. Brauchst du was?")
+    svc._speak_pyttsx3.assert_called_once()

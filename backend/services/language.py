@@ -19,7 +19,11 @@ _EN_WORDS = frozenset(
     "the a is are am be been being you your yours i me my mine we our they their he she his her it its "
     "this that these those what how why where when who which can could would should do does did don't "
     "doesn't isn't aren't i'm it's you're there's please tell open start show about with for from of to "
-    "and or but not just very really thanks thank yes no time today tomorrow yesterday weather".split())
+    "and or but not just very really thanks thank yes no time today tomorrow yesterday weather "
+    # Live-Test 2026-10-22: kurze englische Antworten ("A spider has eight legs.", "It's 09:47 on Thursday")
+    # hatten zu wenige Treffer — weitere Wörter, die es im Deutschen nicht gibt
+    "has have had were would on at by as if then than into out up some any more many much because let "
+    "let's that's what's here's can't won't i've i'll you'll we're they're".split())
 _DE_WORDS = frozenset(
     "der das den dem des ein eine einen einem einer und oder aber nicht ist sind bin bist du ich wir ihr sie "
     "er mein meine dein deine wie warum wo wann wer welche welcher kannst kann könntest bitte mir mich dir "
@@ -29,15 +33,18 @@ _WORD_RE = re.compile(r"[a-zäöüß']+")
 _UMLAUT_RE = re.compile(r"[äöüß]")
 
 
-def detect(text: str | None) -> str:
-    """"de" oder "en". Englisch nur, wenn mindestens zwei englische Funktionswörter vorkommen und die
-    deutschen klar unterliegen; Umlaute zählen für Deutsch."""
+def detect(text: str | None, default: str = GERMAN) -> str:
+    """"de" oder "en". Englisch, wenn mindestens zwei englische Funktionswörter vorkommen und die deutschen
+    klar unterliegen; Deutsch, wenn mindestens zwei deutsche (Umlaute zählen doppelt) nicht unterliegen.
+    Sonst — zu kurz, nur Namen/Zahlen — `default` (z.B. die Sprache des laufenden Gesprächs)."""
     words = _WORD_RE.findall(str(text or "").lower())
-    if not words:
-        return GERMAN
     english = sum(1 for w in words if w in _EN_WORDS)
-    german = sum(1 for w in words if w in _DE_WORDS) + (2 if _UMLAUT_RE.search(str(text).lower()) else 0)
-    return ENGLISH if english >= 2 and english >= 3 * german else GERMAN
+    german = sum(1 for w in words if w in _DE_WORDS) + (2 if _UMLAUT_RE.search(str(text or "").lower()) else 0)
+    if english >= 2 and english >= 3 * german:
+        return ENGLISH
+    if german >= 2 and german >= english:
+        return GERMAN
+    return default
 
 
 ENGLISH_REPLY_INSTRUCTION = (

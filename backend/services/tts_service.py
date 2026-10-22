@@ -178,6 +178,9 @@ class TTSService:
         self.english_engine = str(cfg_get(settings, "tts.english_engine", "kokoro") or "same").strip().lower()
         self.kokoro_voice_en = cfg_get(settings, "tts.kokoro.voice_en", KOKORO_DEFAULT_VOICE_EN)
         self.kokoro_lang_en = cfg_get(settings, "tts.kokoro.lang_en", "en-us")
+        # Sprache des laufenden Gesprächs (TrinityCore.process_turn) — gilt, wenn eine Antwort zu kurz ist, um
+        # ihre Sprache selbst zu zeigen; eindeutig deutsche Texte (Ansagen) bleiben trotzdem deutsch
+        self.turn_language: str | None = None
         try:
             self.kokoro_speed = float(cfg_get(settings, "tts.kokoro.speed", 1.0))
         except (TypeError, ValueError):
@@ -534,7 +537,8 @@ class TTSService:
             return True
 
         text = _strip_markdown_for_speech(text)
-        if engine is None and self.english_engine == "kokoro" and language.detect(text) == language.ENGLISH:
+        reply_language = language.detect(text, default=self.turn_language or language.GERMAN)
+        if engine is None and self.english_engine == "kokoro" and reply_language == language.ENGLISH:
             try:
                 # ohne pronunciation_map — die schreibt englische Wörter für eine DEUTSCHE Stimme um
                 return self._speak_kokoro(text, interrupt_event, english=True)

@@ -2789,3 +2789,19 @@ Nächster Schritt: Stand für dich zusammenfassen (STATUS-Kopf, Offen-Liste).
   - **Nur offene Läufe;** finale verweigert das Werkzeug.
   - **Ablage:** Ausgabe nach `results/`, **nicht** nach `memory/fugu_router.json` (das nur auf dein Wort).
 - Volle Suite **1842 passed, 1 skipped**.
+
+## 2026-10-22 — Englisch live geprüft (qwen2.5:7b, Sandkasten-Backend wie S2): Antworten ja, Stimme korrigiert
+
+- **Live mit dem echten qwen2.5:7b:** 5 englische und 2 deutsche Fragen, Sandkasten wie S2, echter Vault und echte Logs unberührt.
+  - **Antwortsprache:** Alle 5 englischen Fragen bekamen eine englische Antwort, die deutschen eine deutsche.
+  - **Inhalt:** Die Uhrzeit stimmte. Beim Wetter hieß es ehrlich „I don't have access to live data like weather“.
+  - **Fund:** Die Text-Erkennung hielt kurze englische Antworten („A spider has eight legs.“, „It's 09:47 on Thursday …“) für Deutsch. Die TTS hätte sie mit der deutschen Windows-Stimme gesprochen.
+- **Behoben, doppelt:**
+  - **Mehr Wörter:** weitere eindeutig englische Funktionswörter (has, have, on, at, by, if, than, that's …).
+  - **Gesprächssprache:** `language.detect(text, default=…)` liefert bei zu wenig Signal die Sprache des laufenden Gesprächs. `TrinityCore.process_turn` setzt sie in `TTSService.turn_language`. Eindeutig deutsche Texte (z.B. Ansagen „Ich bin noch da …“) bleiben trotzdem deutsch. Tests dazu.
+  - Alle 40 deutschen S2-Fragen bleiben Deutsch.
+- **Auch der Sofort-Satz** der zweistufigen Antwort (eigener, deutscher System-Prompt) bekommt bei Englisch dieselbe Anweisung.
+- **Zwei wackelige Tests, nicht durch diese Änderungen:**
+  - **Ursache:** `(t + 600) − t` ergibt bei stehender Windows-Uhr 600,0000000000005 > 600.
+  - **Behebung:** Die beiden Zeitlimit-Prüfungen erlauben jetzt 1e-6 Rundung. Das Programm war richtig.
+- Volle Suite **1845 passed, 1 skipped**.
