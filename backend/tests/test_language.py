@@ -68,3 +68,15 @@ def test_english_remember_stores_the_fact_without_the_command():
     assert orchestrator.handle_remember("Remember that I like green tea.") == "Got it: I like green tea"
     memory.append_fact.assert_called_with("I like green tea")
     assert orchestrator.handle_remember("Merk dir: Ich trinke gern Tee").startswith("Gemerkt: Ich trinke gern Tee")
+
+
+def test_two_stage_quick_reply_also_follows_the_language():
+    from backend.tests.test_main import make_core
+
+    core = make_core()
+    core.reflex_enabled = False
+    core.router.ask = MagicMock(return_value={"text": "Ten past nine.", "source": "ollama-qwen2.5:7b"})
+    core._generate_quick_reply("What time is it right now, and what should I do next?")
+    assert core.router.ask.call_args.args[0].endswith(language.ENGLISH_REPLY_INSTRUCTION)
+    core._generate_quick_reply("Wie spät ist es gerade, und was soll ich als Nächstes tun?")
+    assert core.router.ask.call_args.args[0] == core._QUICK_REPLY_SYSTEM_PROMPT

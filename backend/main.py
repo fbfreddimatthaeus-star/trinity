@@ -1016,6 +1016,9 @@ class TrinityCore:
         Stufe-2-Vollantwort)."""
         on_chunk = self._make_stream_broadcaster(stream_id) if (self.streaming_enabled and stream_id) else None
         self._answer_tls.meta = {}  # nie die verwaiste Beschriftung eines früheren Aufrufs dieses Threads übernehmen
+        quick_prompt = self._QUICK_REPLY_SYSTEM_PROMPT
+        if self._reply_language(text) == language.ENGLISH:      # Stufe 1 in derselben Sprache wie Stufe 2
+            quick_prompt += language.ENGLISH_REPLY_INSTRUCTION
 
         if self.reflex_enabled:
             try:
@@ -1023,7 +1026,7 @@ class TrinityCore:
                 if on_chunk is not None:
                     kwargs["on_chunk"] = on_chunk
                 reply = self.local.ask(
-                    self.reflex_model, self._QUICK_REPLY_SYSTEM_PROMPT, [{"role": "user", "content": text}], **kwargs
+                    self.reflex_model, quick_prompt, [{"role": "user", "content": text}], **kwargs
                 )
                 self._answer_tls.meta = self._answer_meta(f"ollama-{self.reflex_model}")
                 return reply.strip()
@@ -1040,7 +1043,7 @@ class TrinityCore:
             kwargs = {"task_type": "quick"}
             if on_chunk is not None:
                 kwargs["on_chunk"] = on_chunk
-            result = self.router.ask(self._QUICK_REPLY_SYSTEM_PROMPT, [{"role": "user", "content": text}], **kwargs)
+            result = self.router.ask(quick_prompt, [{"role": "user", "content": text}], **kwargs)
             if result.get("source") == "fallback":
                 # Kein Modell hat geantwortet: die Entschuldigung ist keine Stufe-1-Antwort (sie wurde sonst
                 # angezeigt UND gesprochen) — Stufe 1 überspringen, Stufe 2 liefert die verständliche Erklärung.
