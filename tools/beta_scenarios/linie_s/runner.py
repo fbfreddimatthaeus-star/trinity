@@ -47,6 +47,13 @@ def _load_list(path: Path) -> list:
         return []
 
 
+def _relative(path: str) -> str:
+    try:
+        return Path(path).resolve().relative_to(PROJECT_ROOT.resolve()).as_posix()
+    except (ValueError, OSError):
+        return path
+
+
 def _git_head() -> str:
     try:
         return subprocess.run(["git", "rev-parse", "HEAD"], cwd=str(PROJECT_ROOT), capture_output=True, text=True,
@@ -340,6 +347,9 @@ def main() -> int:
         write_report(out_dir, meta, s1_records, s2_summary, s2_records, free)
         changed = snapshot.diff(before, snapshot.take(snapshot.watched_dirs()))
         if any(changed.values()):
+            # Pfade relativ zum Projekt, der Rest anonymisiert — der Benutzerordner trägt den Namen des Nutzers
+            names = s2.personal_names()
+            changed = {kind: [s2.anonymize(_relative(path), names) for path in paths] for kind, paths in changed.items()}
             meta["echte_daten_veraendert"] = changed
             _save(out_dir / "meta.json", meta)
             print("WARNUNG: echte Daten haben sich verändert:", changed)

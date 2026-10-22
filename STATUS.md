@@ -2572,3 +2572,19 @@ Zieldatei Linie S, „Rhythmus“: kein automatischer Selbstentwicklungs-Job. Tr
 - **Bei dir:** Da `self_dev.enabled` an ist, fragt Trinity beim nächsten ruhigen Moment zum ersten Mal.
 - **Tests:** +2 (einmal pro Woche mit Verlauf; nicht ohne Selbstentwicklung, nicht abgeschaltet, nicht bei laufendem Vorschlag).
 - Volle Suite **1820 passed, 1 skipped**, Electron 290, `scan_files.py` 0 Funde.
+
+## 2026-10-22 — Linie S Phase 2, Schritt 2: Antwortqualität voll gegen gekürzt (S1.6)
+
+`runner.py --gate`: jeder Codegen-Prompt läuft durch die Datenschleuse, als ginge er hinaus; beantwortet hat der lokale 7B als Stellvertreter für ein Cloud-Modell (für ein echtes fehlt der Key). Ergebnis: `results/2026-10-22_A-schleuse/`.
+
+| | 1. Versuch | nach Reparatur |
+|---|---|---|
+| ohne Schleuse (Basiswert) | 33 % | 46 % (22/48) |
+| **mit Schleuse** | 35 % | **50 % (24/48)** |
+
+- **Kein Qualitätsverlust:** Die Schleuse musste in keinem der 84 Codegen-Prompts etwas ersetzen (0 Ersetzungen, 0 geblockt). Die Datei-Übersichten der Selbstentwicklung enthalten nichts Persönliches; die Prompts waren also identisch.
+- **Damit ist das ein Rauschmaß:** Mit identischen Prompts schwankt das Ergebnis um 2 von 48 Läufen (`s1_remaining_usd` 0 → 3, `s5_muenzwurf` 1 → 0; die Temperatur ist nicht gesetzt, das Modell ist nicht deterministisch). **Unterschiede unter etwa ±3 Läufen sind bei diesem Benchmark nicht aussagekräftig** — das gilt für alle folgenden Vergleiche.
+- **Grenze, ehrlich:** Ob die Schleuse bei Recherche-Fragen Qualität kostet (dort ersetzt sie den System-Prompt und kürzt die Frage), misst S1 nicht. Das zeigt erst ein echter Cloud-Lauf mit Key.
+- Der Runner speichert eine Abweichung echter Daten jetzt mit Pfaden relativ zum Projekt und anonymisiert. Die einzige „Abweichung“ hier war `config/settings.example.json` — eine Repo-Datei, die ich während des Laufs für den Rhythmus-Schritt geändert habe.
+
+Nächster Schritt: Phase-3-Messung (S1 mit den Codegen-Toleranzen läuft, danach S2 mit Ehrlichkeit und Steckbrief).
