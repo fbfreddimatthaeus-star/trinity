@@ -156,3 +156,28 @@ def test_personal_questions_classified_as_research_stay_local_with_memory():
                      if c.args[1] == [{"role": "user", "content": "Was weißt du über meine Hobbys?"}])
     assert chat_call.kwargs["task_type"] == "default"
     core.cloud.call_sync.assert_not_called()
+
+
+def test_jev_keeps_personal_questions_without_pronouns_local(monkeypatch):
+    """Ziel-Architektur: der lokale Orchestrator entscheidet — "Wann ist der Zahnarzttermin?" hat kein ich/mein."""
+    from backend import main as main_module
+    from backend.services.decisions import Choice
+    from backend.tests.test_main import make_core
+
+    core = make_core()
+    core.router.ask = MagicMock(return_value={"text": "lokal", "source": "ollama-qwen2.5:7b"})
+    core.cloud.call_sync = MagicMock(return_value={"text": "Groq", "provider": "groq"})
+    monkeypatch.setattr(main_module.SpecialistRouter, "target", lambda self, role: ("groq", "openai/gpt-oss-120b"))
+    core.decision_engine = MagicMock(enabled=True)
+    core.decision_engine.choose.return_value = Choice(option="persoenlich", confidence=0.9,
+                                                      probabilities={"persoenlich": 0.9, "allgemein": 0.1}, method="logprobs")
+    assert core.handle_user_text("Wann ist der Zahnarzttermin?", task_type="default")["text"] == "lokal"
+    core.decision_engine.choose.return_value = Choice(option="allgemein", confidence=0.95,
+                                                      probabilities={"persoenlich": 0.05, "allgemein": 0.95}, method="logprobs")
+    assert core.handle_user_text("Wie hoch ist der Mount Everest?", task_type="default")["text"] == "Groq"
+    core.decision_engine.choose.return_value = Choice()                     # Jev antwortet nicht: wie die Regeln
+    assert core.handle_user_text("Wie hoch ist die Zugspitze?", task_type="default")["text"] == "Groq"
+    core.decision_engine.choose.reset_mock()
+    core._personal_by_jev = MagicMock(wraps=core._personal_by_jev)
+    core.handle_user_text("Was esse ich gern?", task_type="default")            # Regel greift: Jev gar nicht gefragt
+    core.decision_engine.choose.assert_not_called()

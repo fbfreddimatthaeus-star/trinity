@@ -3098,3 +3098,21 @@ Zum Vergleich: lokal qwen2.5:7b, erste Ausgabe im Median 0,9 s (S2). Der Test-Kn
 - **Die Frage des Nutzers geht mit:** „Was steht in dem Fehlerdialog?“ wird beantwortet, statt nur das Bild zu beschreiben (vorher fester Text). Neue ehrliche Meldungen: „Gemini ist nicht eingerichtet“ und „hat gerade nicht geklappt“.
 - **Live geprüft:** Der Weg funktioniert. Die Anfrage passierte die Schleuse als `bild` und erreichte Gemini. Google meldete aber gerade HTTP 503 („high demand“), auch beim einfachen Text-Test, deshalb steht noch keine echte Bild-Antwort im Log. Wiederholung folgt.
 - **Tests:** 6 neue (`test_vision_gemini.py`). Volle Suite **1876 passed, 1 skipped**.
+
+## 2026-10-22 (abends) — Groq-Weg: der lokale Orchestrator (Jev) entscheidet mit, was persönlich ist
+
+- **Zwei Stufen:**
+  1. Die festen Regeln (`fast_local_reason`) halten Offensichtliches sofort lokal (ich/mein, Trinity, Gedächtnis, Anschlussfragen).
+  2. Was sie zu Groq ließen, prüft Jev mit qwen2.5:7b als Ja/Nein-Entscheidung mit Wahrscheinlichkeiten. Ab 0,6 „persönlich“ bleibt die Frage lokal mit Gedächtnis.
+- **Abschalten:** `specialists.roles.fast.jev_check: false` (Standard an).
+- **Wenn Jev nicht antwortet:** Dann gilt die Entscheidung der Regeln.
+- **Live gemessen** (qwen2.5:7b, 18 Fragen: 10 allgemein, 8 persönlich ohne „ich/mein“, z.B. „Wann ist der Zahnarzttermin?“, „Hat der Klempner zurückgerufen?“):
+
+  | Formulierung der Jev-Frage | richtig | Median |
+  |---|---|---|
+  | „Braucht diese Nachricht persönliches Wissen …?“ | 8/14, erkannte **0** persönliche | 0,16 s |
+  | „Worum geht es — Allgemeinwissen oder privates Leben?“ | 16/18 („Wie spät ist es?“, „Erzähl mir einen Witz“ falsch) | 0,14 s |
+  | **„Könnte ein fremder Mensch, der den Nutzer nicht kennt …, das beantworten?“ (genommen)** | **17/18** (nur „Wo liegt das Ladekabel?“ falsch) | **0,19 s** |
+
+- **Kosten:** Allgemeine Fragen werden durch Jev um ~0,2 s langsamer; Groq bleibt mit insgesamt ~0,4–0,7 s schneller als lokal.
+- **Tests:** Jev hält persönliche Fragen lokal, „allgemein“ geht zu Groq, ohne Jev-Antwort gelten die Regeln, und bei Regel-Treffer wird Jev gar nicht gefragt. Volle Suite **1877 passed, 1 skipped**.

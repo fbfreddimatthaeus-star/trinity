@@ -60,7 +60,13 @@ from backend.services.model_router import ModelRouter, interactive_turn
 from backend.services.proactive_agent import ProactiveAgent
 from backend.services.project_map_service import get_project_map
 from backend.services.self_test_service import SelfTestService
-from backend.services.specialists import FAST_TASK_TYPES, CodeSpecialistRouter, SpecialistRouter, fast_local_reason
+from backend.services.specialists import (
+    FAST_JEV_THRESHOLD,
+    FAST_TASK_TYPES,
+    CodeSpecialistRouter,
+    SpecialistRouter,
+    fast_local_reason,
+)
 from backend.services.stt_service import STTService, list_input_devices, probe_input_device
 from backend.services.telegram_service import TelegramService
 from backend.services.trinity_connect import TrinityConnectService
@@ -912,8 +918,9 @@ class TrinityCore:
         if task_type not in FAST_TASK_TYPES or fast_local_reason(text) is not None:
             return None
         try:
-            provider, model = SpecialistRouter(load_settings(), cloud=self.cloud).target("fast")
-            if provider is None:
+            settings = load_settings()
+            provider, model = SpecialistRouter(settings, cloud=self.cloud).target("fast")
+            if provider is None or self._personal_by_jev(text, settings):
                 return None
             reply = self.cloud.call_sync(provider, model, [{"role": "user", "content": text}], system_prompt="",
                                          max_tokens=2048, timeout=20, task_type="chat")
@@ -924,6 +931,28 @@ class TrinityCore:
         if not answer:
             return None
         return {"text": answer, "source": f"cloud-{provider}", "fast": True}
+
+    def _personal_by_jev(self, text: str, settings: dict) -> bool:
+        """Ziel-Architektur: der lokale Orchestrator entscheidet, was ein Spezialist sieht. Die festen Regeln
+        (fast_local_reason) fangen das Offensichtliche ohne Wartezeit ab; Jev prüft, was sie zu Groq ließen —
+        Fragen über den Nutzer ohne "ich/mein" ("Wann ist der Zahnarzttermin?") gingen sonst ohne Gedächtnis
+        hinaus. `specialists.roles.fast.jev_check: false` schaltet das ab. Antwortet Jev nicht: wie die Regeln."""
+        if not cfg_get(settings, "specialists.roles.fast.jev_check", True):
+            return False
+        engine = getattr(self, "decision_engine", None)
+        if engine is None or not getattr(engine, "enabled", False):
+            return False
+        # Live gemessen (2026-10-22, qwen2.5:7b, 18 Fragen): "Braucht diese Nachricht persönliches Wissen …?" erkannte
+        # 0 von 8 persönlichen Fragen; die Frage nach dem fremden Menschen 17 von 18, Median 0,19 s
+        choice = engine.choose(
+            "Könnte ein fremder Mensch, der den Nutzer nicht kennt und keinen Zugriff auf seine Termine, Notizen "
+            "oder Unterhaltungen hat, diese Nachricht richtig beantworten?",
+            {"allgemein": "Ja — allgemeines Wissen: Fakten, Erklärungen, Begriffe, Witze, Uhrzeit",
+             "persoenlich": "Nein — dafür muss man das Leben des Nutzers kennen: seine Termine, Familie, Bekannten, "
+                            "Sachen, Pläne oder was vorher gesagt wurde"},
+            context=f'Nachricht: "{text[:300]}"', timeout=3,
+        )
+        return bool(choice.usable and choice.option == "persoenlich" and choice.confidence >= FAST_JEV_THRESHOLD)
 
     def _note_local_fallback(self, result: dict) -> None:
         """Beta 1.3: wurde diese Anfrage ÜBER CLAUDE beantwortet, weil Ollama

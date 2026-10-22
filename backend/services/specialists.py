@@ -61,6 +61,8 @@ LOCAL = "local"
 # ----------------------------------------------------------------------
 FAST_MAX_CHARS = 300
 FAST_TASK_TYPES = frozenset({"chat", "default", "quick", "research"})
+# Jev (lokaler Orchestrator) hält eine Frage erst ab dieser Sicherheit für persönlich -> lokal
+FAST_JEV_THRESHOLD = 0.6
 # "Erzähl mir …", "Kannst du mir sagen …", "Tell me …": der Nutzer ist nur Empfänger, nicht Thema
 _RECIPIENT_RE = re.compile(
     r"\b(?:erzähl\w*|erzaehl\w*|sag\w*|zeig\w*|erklär\w*|erklaer\w*|gib|nenn\w*|beschreib\w*|hilf|verrat\w*)"
