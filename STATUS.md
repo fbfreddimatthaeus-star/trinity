@@ -2762,3 +2762,16 @@ Nächster Schritt: Stand für dich zusammenfassen (STATUS-Kopf, Offen-Liste).
 - Volle Suite **1836 passed, 1 skipped** (vorher 1822); Electron unverändert (keine JS-Änderung); `scan_files.py` 0 Funde.
 - Echte Daten: nur `logs/interactions.json` hat sich geändert, und zwar durch das laufende Trinity (24 `state_transition`). config/, memory/ und der Vault sind unverändert.
 - Ein Test war wackelig: Er las den letzten Modell-Aufruf statt des Chat-Aufrufs, und in der geteilten Test-Sitzung folgte eine Zusammenfassung. Er sucht jetzt den Chat-Aufruf.
+
+**Nachtrag (gleicher Tag):**
+- **Sicherheits-Review (automatisch) zu `repo_context.py`, behoben:**
+  - **Fund:** Eine eingecheckte Verknüpfung (Symlink, z.B. `backend/harmlos.py` → `config/settings.json` oder in den Vault) wäre gelesen und an Gemini geschickt worden.
+  - **Behebung:** Symlinks werden übersprungen. Der aufgelöste Pfad muss im Repo liegen und selbst erlaubt sein. Test mit echten Symlinks.
+  - **Reihenfolge:** Quelltext kommt zuerst (`backend/` → `electron/` → `tools/` → `config/` → Rest). Bei knappem Budget fehlen so eher Doku-Dateien als Code.
+- **Englische Befehle:**
+  - **Erkennung:** Nur am Satzanfang und erst nach den deutschen Stichwörtern: „open/launch/close/quit/switch to …“ → Windows; „remember/note …“ → merken; „what do you see / look at my screen“ → Bild; „draw / generate an image“ → Bild-Generierung; „improve yourself“ → Selbstentwicklung.
+  - **Bleibt Gespräch:** „Is the shop open today?“ und „How do I open a PDF?“.
+  - **Deutsch unverändert (Test).**
+  - **Ausführung:** Den Befehl selbst parst wie bisher das Modell per JSON-Schema, das versteht Englisch. „Remember that …“ speichert nur den Fakt und antwortet „Got it: …“.
+  - **Grenze:** Die übrigen Rückmeldungen („Spotify geöffnet.“) bleiben deutsch.
+- Volle Suite **1839 passed, 1 skipped**.

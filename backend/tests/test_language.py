@@ -45,3 +45,26 @@ def test_english_turn_gets_the_english_instruction_german_stays_unchanged():
     assert chat_prompt("Wie spät ist es?").endswith(STYLE_REMINDER)
     core._heard_language = ("Open YouTube", "en")            # gesprochen: whisper hat Englisch erkannt
     assert chat_prompt("Open YouTube").endswith(language.ENGLISH_REPLY_INSTRUCTION)
+
+
+def test_english_commands_only_at_the_start_german_unchanged():
+    from backend.agents.orchestrator import classify_intent
+
+    for text, intent in (("Open Spotify", "windows"), ("Could you open YouTube for me?", "windows"),
+                         ("Trinity, close Word", "windows"), ("Switch to Chrome", "windows"),
+                         ("Remember that I like green tea", "remember"), ("What do you see?", "vision"),
+                         ("Draw me a cat", "image_gen"), ("Is the shop open today?", "chat"),
+                         ("How do I open a PDF?", "chat"), ("Tell me about the open source movement", "chat"),
+                         ("Öffne YouTube", "windows"), ("Merk dir, dass ich Tee mag", "remember"),
+                         ("Wie spät ist es?", "chat")):
+        assert classify_intent(text) == intent, text
+
+
+def test_english_remember_stores_the_fact_without_the_command():
+    from backend.agents.orchestrator import Orchestrator
+
+    memory = MagicMock()
+    orchestrator = Orchestrator(MagicMock(), memory, MagicMock())
+    assert orchestrator.handle_remember("Remember that I like green tea.") == "Got it: I like green tea"
+    memory.append_fact.assert_called_with("I like green tea")
+    assert orchestrator.handle_remember("Merk dir: Ich trinke gern Tee").startswith("Gemerkt: Ich trinke gern Tee")

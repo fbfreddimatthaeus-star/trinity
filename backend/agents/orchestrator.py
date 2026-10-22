@@ -68,7 +68,7 @@ from backend.agents.fugu_coordinator import parse_deep_command
 from backend.agents.goal_agent import parse_goal_command
 from backend.agents.learn_agent import duration_label, parse_learn_command
 from backend.agents.web_research_agent import extract_url
-from backend.services import self_optimize, user_messages
+from backend.services import language, self_optimize, user_messages
 from backend.services.data_gate import register_safe_system_prompt
 # Jev-Prinzip: StageCommand lebt seit 2026-09-25 im zentralen Entscheidungs-
 # Katalog (decisions.py) — hier weiter importierbar wie bisher.
@@ -310,7 +310,25 @@ def classify_intent(text: str) -> str:
     for intent, keywords in INTENT_KEYWORDS.items():
         if any(keyword_hit(kw, lowered) for kw in keywords):
             return intent
+    for pattern, intent in ENGLISH_COMMANDS:
+        if pattern.match(lowered.strip()):
+            return intent
     return "chat"
+
+
+# 2026-10-22 (Nutzer: "ich rede auf Englisch"): englische Befehle — NUR am Satzanfang (Imperativ), damit
+# "Is the shop open?" ein Gespräch bleibt. Nach den deutschen Stichwörtern geprüft, Deutsch ändert sich nicht.
+# Die Handler parsen den Befehl per Modell (handle_windows: JSON-Schema) und verstehen Englisch ohnehin.
+_EN_LEAD = r"(?:(?:hey\s+)?trinity[,!]?\s+)?(?:(?:please|can you|could you|would you)\s+)?(?:please\s+)?"
+ENGLISH_COMMANDS: list[tuple[re.Pattern, str]] = [
+    (re.compile(_EN_LEAD + r"(?:remember|don't forget|do not forget|note)\b"), "remember"),
+    (re.compile(_EN_LEAD + r"(?:improve yourself|check yourself|start (?:the )?self[- ]development)\b"), "self_dev"),
+    (re.compile(_EN_LEAD + r"(?:what do you see|look at (?:my|the|your) screen|describe (?:the|this) (?:image|picture|screenshot))\b"),
+     "vision"),
+    (re.compile(_EN_LEAD + r"(?:draw|paint|generate an? (?:image|picture)|create an? (?:image|picture))\b"), "image_gen"),
+    (re.compile(_EN_LEAD + r"(?:open|launch|close|quit|switch to|bring up)\b"), "windows"),
+]
+_EN_REMEMBER = ENGLISH_COMMANDS[0][0]
 
 
 # Wörter, mit denen Nutzer "irgendeinen Browser" meinen (siehe ControlService.BROWSER_ALIASES).
@@ -464,13 +482,17 @@ class Orchestrator:
             if idx != -1:
                 fact = text[idx + len(kw):].strip(" ,:.")
                 break
+        else:
+            english = _EN_REMEMBER.match(text.lower().strip())     # "Remember that I like green tea"
+            if english:
+                fact = re.sub(r"^(?:that|to)\s+", "", text.strip()[english.end():].strip(" ,:."), flags=re.IGNORECASE)
         if not fact:
             return "Ich habe nicht verstanden, was ich mir merken soll."
 
         try:
             self.memory.append_fact(fact)
             logger.info("Fakt gemerkt: %s", fact)
-            return f"Gemerkt: {fact}"
+            return f"{'Got it' if language.detect(text) == language.ENGLISH else 'Gemerkt'}: {fact}"
         except Exception as exc:  # noqa: BLE001
             logger.error("Fakt konnte nicht gespeichert werden: %s", exc)
             return "Das konnte ich mir gerade nicht merken, versuch's gleich nochmal."
