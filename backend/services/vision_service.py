@@ -48,9 +48,15 @@ DEFAULT_PROMPT = "Beschreibe kurz und auf Deutsch, was auf diesem Bild zu sehen 
 
 
 class VisionService:
-    def __init__(self, settings: dict, local_llm_service=None, stt_service=None):
+    def __init__(self, settings: dict, local_llm_service=None, stt_service=None, cloud_llm_service=None):
         self.enabled = cfg_get(settings, "vision.enabled", False)
         self.model = cfg_get(settings, "vision.model", "llava:13b")
+        # 2026-10-22 (Nutzer-Entscheidung, Ziel-Architektur Rolle 3): Bilder über Gemini. "auto" = lokal (LLaVA), ist
+        # das Modell nicht installiert -> Gemini; "gemini" = immer Gemini; "local" = nie in die Cloud.
+        self.provider = str(cfg_get(settings, "vision.provider", "auto") or "auto").strip().lower()
+        self.cloud_provider = str(cfg_get(settings, "vision.cloud_provider", "gemini") or "gemini").strip().lower()
+        self._cloud = cloud_llm_service
+        self._local_missing = False
         # Eigener, spürbar höherer Default-Timeout als der normale Chat-Pfad
         # (40s) — ein 13B-Vision-Modell inkl. Bild-Encoding braucht auf
         # dieser Hardware real gemessen deutlich länger als ein reiner
@@ -95,6 +101,59 @@ class VisionService:
         if not self.enabled:
             return None
         self.last_error = None
+        if self.provider == "gemini" or (self.provider == "auto" and self._local_missing and self._cloud_usable()):
+            return self._analyze_cloud(image_bytes, prompt)
+        result = self._analyze_local(image_bytes, prompt)
+        if result is None and self.last_error == "model_missing":
+            self._local_missing = True              # ab jetzt nicht jedes Mal erst lokal scheitern
+            if self.provider == "auto" and self._cloud_usable():
+                return self._analyze_cloud(image_bytes, prompt)
+        return result
+
+    def _cloud_usable(self) -> bool:
+        try:
+            return self._cloud is not None and bool(self._cloud.is_usable(self.cloud_provider))
+        except Exception:  # noqa: BLE001 — Regel 4
+            return False
+
+    @staticmethod
+    def _shrink(image_bytes: bytes) -> tuple[bytes, str]:
+        """Für die Cloud: längste Seite höchstens 1600 px, JPEG — ein Vollbild-PNG wären sonst mehrere MB."""
+        try:
+            from PIL import Image
+
+            image = Image.open(io.BytesIO(image_bytes))
+            image.thumbnail((1600, 1600))
+            buf = io.BytesIO()
+            image.convert("RGB").save(buf, format="JPEG", quality=85)
+            return buf.getvalue(), "image/jpeg"
+        except Exception:  # noqa: BLE001 — dann eben unverändert
+            return image_bytes, "image/png"
+
+    def _analyze_cloud(self, image_bytes: bytes, prompt: str) -> str | None:
+        """Über CloudLLMService (Regel 1/4) und die Datenschleuse (task_type "vision": nur zu image_providers,
+        der Begleittext wird bereinigt). Nie eine Exception."""
+        if not self._cloud_usable():
+            self.last_error = "cloud_unavailable"
+            return None
+        data, mime = self._shrink(image_bytes)
+        content = [{"type": "text", "text": prompt},
+                   {"type": "image_url", "image_url": {"url": f"data:{mime};base64,{base64.b64encode(data).decode('ascii')}"}}]
+        try:
+            result = self._cloud.call_sync(self.cloud_provider, None, [{"role": "user", "content": content}], None,
+                                           1024, 60, task_type="vision")
+        except Exception as exc:  # noqa: BLE001 — Regel 4: ehrliche Meldung statt Absturz
+            logger.warning("Bild-Analyse über %s fehlgeschlagen: %s", self.cloud_provider, exc)
+            self.last_error = "cloud_failed"
+            return None
+        text = str(result.get("text") or "").strip()
+        if not text:
+            self.last_error = "cloud_failed"
+            return None
+        self.last_error = None
+        return text
+
+    def _analyze_local(self, image_bytes: bytes, prompt: str) -> str | None:
         try:
             if self._local is not None:
                 self._local.ensure_memory_for(self.model)  # RAM-Guard (Beta 1.6): LLaVA braucht ~8 GB

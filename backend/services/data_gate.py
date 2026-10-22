@@ -49,7 +49,7 @@ from backend.services.config import get as cfg_get
 
 logger = logging.getLogger("trinity.data_gate")
 
-CONVERSATION, CODE, RESEARCH, FIXED, REPO = "gespraech", "code", "recherche", "fest", "repo"
+CONVERSATION, CODE, RESEARCH, FIXED, REPO, IMAGE = "gespraech", "code", "recherche", "fest", "repo", "bild"
 TASK_POLICIES = {
     "code": CODE,
     # research = eine Chat-Frage, die der Router als Recherche einstuft; learn = Lern-Modus (Anweisung +
@@ -57,12 +57,16 @@ TASK_POLICIES = {
     "research": RESEARCH, "learn": RESEARCH,
     "provider_test": FIXED, "colibri_test": FIXED,
     "repo": REPO,                # ganzes Repository als Kontext (repo_context.build), nur zu repo_providers
+    "vision": IMAGE,             # Bild/Bildschirmfoto + Frage (VisionService), nur zu image_providers
 }
 SHORTEN_TASKS = {"research"}     # nur echte Suchfragen kürzen — eine Lern-Anweisung würde das Kürzen zerstören
 # REPO: ~3 Mio. Zeichen ≈ 750k Tokens — passt in Geminis 1M-Kontext (Ziel-Architektur Rolle 3)
-DEFAULT_MAX_CHARS = {CODE: 16000, RESEARCH: 24000, FIXED: 2000, CONVERSATION: 12000, REPO: 3_000_000}
+DEFAULT_MAX_CHARS = {CODE: 16000, RESEARCH: 24000, FIXED: 2000, CONVERSATION: 12000, REPO: 3_000_000, IMAGE: 4000}
 DEFAULT_CONVERSATION_PROVIDERS = ("groq",)
 DEFAULT_REPO_PROVIDERS = ("gemini",)
+# Nutzer-Entscheidung 2026-10-22: Bilder und Bildschirmfotos dürfen zu Gemini (Ziel-Architektur Rolle 3). Ein Bild
+# lässt sich nicht bereinigen wie Text — was auf dem Bildschirm steht, geht mit hinaus.
+DEFAULT_IMAGE_PROVIDERS = ("gemini",)
 MIN_VAULT_LINE = 20          # kürzere Zeilen ("# Fakten", "- Tee") wären zu oft Zufallstreffer
 SECRET_KEY_HINTS = ("key", "token", "secret", "password", "passwort", "pin")
 
@@ -96,6 +100,7 @@ NEUTRAL_SYSTEM_PROMPTS = {
                    "keinen Zugriff auf Live-Daten wie Wetter, Nachrichten oder Kurse. Erfinde nichts — wenn du etwas "
                    "nicht weißt, sag es. Antworte in der Sprache, in der der Nutzer schreibt."),
     REPO: "Du analysierst ein Software-Repository. Antworte präzise, nenne Dateien und Funktionen beim Namen.",
+    IMAGE: "Du beschreibst Bilder und Bildschirmfotos sachlich und knapp. Antworte in der Sprache der Frage.",
 }
 
 
@@ -188,6 +193,8 @@ class DataGate:
                                                             list(DEFAULT_CONVERSATION_PROVIDERS)))
         self.conversation_memory = bool(cfg_get(settings, "data_gate.conversation_memory", False))
         self.repo_providers = _provider_set(cfg_get(settings, "data_gate.repo_providers", list(DEFAULT_REPO_PROVIDERS)))
+        self.image_providers = _provider_set(cfg_get(settings, "data_gate.image_providers",
+                                                     list(DEFAULT_IMAGE_PROVIDERS)))
         self.local_shortening = bool(cfg_get(settings, "data_gate.local_shortening", True))
         configured_max = cfg_get(settings, "data_gate.max_chars", {}) or {}
         self.max_chars = {**DEFAULT_MAX_CHARS, **{TASK_POLICIES.get(k, k): int(v) for k, v in configured_max.items()
@@ -218,6 +225,9 @@ class DataGate:
         if policy == REPO and name not in self.repo_providers:
             allowed = ", ".join(sorted(self.repo_providers)) or "keinen Anbieter"
             return f"Ganze Repositories gehen nur zu {allowed} (Datenschleuse S1.6)"
+        if policy == IMAGE and name not in self.image_providers:
+            allowed = ", ".join(sorted(self.image_providers)) or "keinen Anbieter"
+            return f"Bilder gehen nur zu {allowed} (Datenschleuse S1.6)"
         return None
 
     def vault_lines(self) -> set[str]:
@@ -313,7 +323,7 @@ class DataGate:
         limit = self.max_chars.get(policy, DEFAULT_MAX_CHARS[CONVERSATION])
         cleaned: list[dict] = []
         last_user = max((i for i, m in enumerate(messages) if m.get("role") == "user"), default=-1)
-        if policy in (RESEARCH, CODE, REPO) and last_user >= 0 and len(messages) > 1:
+        if policy in (RESEARCH, CODE, REPO, IMAGE) and last_user >= 0 and len(messages) > 1:
             # "Recherche: nur Suchfrage", Codegen nur die Aufgabe — der Gesprächsverlauf bleibt zu Hause
             counts["verlauf_entfernt"] = len(messages) - 1
             messages, last_user = [messages[last_user]], 0
@@ -328,6 +338,20 @@ class DataGate:
                 system_prompt = (NEUTRAL_CONVERSATION_EN if english else system_prompt) + _now_line(english=english)
         for index, message in enumerate(messages):
             content = message.get("content")
+            if isinstance(content, list):
+                # Mehrteilige Nachricht (Text + Bild): Textteile wie immer bereinigen; Bilder nur bei task_type
+                # "vision" (zu image_providers) — vorher gingen nicht-textliche Inhalte ungeprüft durch
+                parts = []
+                for part in content:
+                    if isinstance(part, dict) and part.get("type") == "text" and isinstance(part.get("text"), str):
+                        text = self._pseudonymize(self._rules(part["text"], counts, vault), mapping, counts)
+                        parts.append({**part, "text": text[:limit]})
+                    elif policy == IMAGE:
+                        parts.append(part)
+                    else:
+                        counts["bild_entfernt"] = counts.get("bild_entfernt", 0) + 1
+                cleaned.append({**message, "content": parts})
+                continue
             if not isinstance(content, str):
                 cleaned.append(dict(message))
                 continue

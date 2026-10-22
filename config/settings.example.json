@@ -121,6 +121,8 @@
   },
   "vision": {
     "enabled": true,
+    "provider": "auto",
+    "cloud_provider": "gemini",
     "model": "llava:13b",
     "video_frame_interval_seconds": 3
   },
@@ -279,6 +281,7 @@
     "conversation_providers": ["groq"],
     "conversation_memory": false,
     "repo_providers": ["gemini"],
+    "image_providers": ["gemini"],
     "local_shortening": true,
     "private_terms": [],
     "max_chars": {"code": 16000, "research": 24000, "repo": 3000000}

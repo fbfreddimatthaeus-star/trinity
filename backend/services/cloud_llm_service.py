@@ -682,7 +682,8 @@ class CloudLLMService:
     def _chat_messages(self, messages: list[dict], system_prompt: str | None) -> list[dict]:
         out = [{"role": "system", "content": system_prompt}] if system_prompt else []
         for msg in messages:
-            if isinstance(msg, dict) and isinstance(msg.get("content"), str):
+            # Text oder mehrteilig (Text + Bild, VisionService über Gemini) — die Datenschleuse hat beides geprüft
+            if isinstance(msg, dict) and isinstance(msg.get("content"), (str, list)):
                 out.append({"role": msg.get("role", "user"), "content": msg["content"]})
         return out
 

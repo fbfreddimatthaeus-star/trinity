@@ -354,7 +354,7 @@ class TrinityCore:
         # stt_service=self.stt: WebResearchAgent Feature 3 (transcribe_audio())
         # reicht extrahiertes Video-Audio an STTService.transcribe() weiter,
         # statt eine zweite Whisper-Instanz zu bauen (Regel 2).
-        self.vision = VisionService(settings, self.local, stt_service=self.stt)
+        self.vision = VisionService(settings, self.local, stt_service=self.stt, cloud_llm_service=self.cloud)
         # Langzeit-Ziel "Bild-Generierung" — gleicher Lebenszyklus-
         # Präzedenzfall wie VisionService (eigener, lokaler Modell-Aufruf,
         # kein ModelRouter — siehe image_gen_service.py Moduldoc).

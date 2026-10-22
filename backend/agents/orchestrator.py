@@ -578,7 +578,11 @@ class Orchestrator:
         ist (Regel 4/9/10) — klare Ansage statt stillem Nichtstun."""
         if self.vision_service is None or not self.vision_service.enabled:
             return "Bild-Analyse ist auf dieser Instanz nicht eingerichtet (vision.enabled)."
-        description = self.vision_service.analyze_screenshot()
+        # 2026-10-22: die eigentliche Frage mitgeben ("Was steht in dem Fehlerdialog?") statt nur "beschreibe"
+        question = str(text or "").strip()
+        prompt = (f"Beantworte kurz die Frage des Nutzers zu diesem Bildschirmfoto: „{question}“. Antworte in der "
+                  "Sprache der Frage.") if question else None
+        description = self.vision_service.analyze_screenshot(prompt) if prompt else self.vision_service.analyze_screenshot()
         if not description:
             if getattr(self.vision_service, "last_error", None) == "memory":
                 return (
@@ -588,6 +592,10 @@ class Orchestrator:
             if getattr(self.vision_service, "last_error", None) == "model_missing":
                 model = getattr(self.vision_service, "model", "") or "das Bild-Modell"
                 return f"Bild-Analyse geht gerade nicht: {model} ist auf diesem PC nicht installiert."
+            if getattr(self.vision_service, "last_error", None) == "cloud_unavailable":
+                return "Bild-Analyse geht gerade nicht: Gemini ist nicht eingerichtet (Key im Models-Panel)."
+            if getattr(self.vision_service, "last_error", None) == "cloud_failed":
+                return "Die Bild-Analyse über Gemini hat gerade nicht geklappt — versuch es gleich nochmal."
             return "Ich konnte gerade nichts vom Bildschirm erkennen."
         return description
 

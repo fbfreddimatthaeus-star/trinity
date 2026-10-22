@@ -3081,3 +3081,20 @@ Zum Vergleich: lokal qwen2.5:7b, erste Ausgabe im Median 0,9 s (S2). Der Test-Kn
 **Tests:** +10 (zwei Dateien mit und ohne Kennzeichnung, Import gegen den neuen Stand, Grenze 3, Wirkungsprüfung über Dateien, Telegram-Text, Test-Kontext, Erklärsätze, IMPORT-Funktion, Zieldatei-Prüfung). Volle Suite **1870 passed, 1 skipped**.
 
 **Nächster Schritt:** Kandidat B (Laguna) auf den offenen Aufgaben neu messen. Das ist der Weg, den die Selbstentwicklung jetzt nimmt.
+
+## 2026-10-22 (abends) — Bildanalyse über Gemini (dein Okay)
+
+- **`VisionService`:**
+  - **Einstellung `vision.provider`:**
+    - `auto` (Standard): lokal LLaVA. Ist das Modell nicht installiert (so hier), geht es über Gemini, und ab dann direkt ohne erneuten lokalen Versuch.
+    - `gemini`: immer Gemini.
+    - `local`: nie Cloud.
+  - **Bildgröße:** Das Bild wird für die Cloud auf höchstens 1600 px verkleinert (JPEG).
+  - **Weg:** Der Aufruf läuft über `CloudLLMService` (Regel 1/4).
+- **Datenschleuse, neuer task_type `vision`:**
+  - Bilder gehen nur zu `data_gate.image_providers` (Standard Gemini). Der Begleittext wird bereinigt wie immer.
+  - **Ehrlich:** Ein Bild selbst lässt sich nicht bereinigen. Was auf dem Bildschirm steht, geht mit hinaus.
+  - **Lücke geschlossen:** Bisher gingen Nachrichten mit Bild-Anteilen bei JEDEM task_type ungeprüft durch. Jetzt werden Bilder außerhalb von `vision` entfernt (`bild_entfernt`). Außerdem verwarf `CloudLLMService` mehrteilige Nachrichten stillschweigend; jetzt reicht er sie durch.
+- **Die Frage des Nutzers geht mit:** „Was steht in dem Fehlerdialog?“ wird beantwortet, statt nur das Bild zu beschreiben (vorher fester Text). Neue ehrliche Meldungen: „Gemini ist nicht eingerichtet“ und „hat gerade nicht geklappt“.
+- **Live geprüft:** Der Weg funktioniert. Die Anfrage passierte die Schleuse als `bild` und erreichte Gemini. Google meldete aber gerade HTTP 503 („high demand“), auch beim einfachen Text-Test, deshalb steht noch keine echte Bild-Antwort im Log. Wiederholung folgt.
+- **Tests:** 6 neue (`test_vision_gemini.py`). Volle Suite **1876 passed, 1 skipped**.
