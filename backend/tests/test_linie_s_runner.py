@@ -226,3 +226,19 @@ def test_main_refuses_phase_two_candidates_without_release(capsys):
     finally:
         sys.argv = argv
     assert "Phase 2" in capsys.readouterr().out
+
+
+def test_gated_adapter_cleans_restores_and_counts_blocked_conversations():
+    from backend.services.data_gate import DataGate
+
+    inner = MagicMock(model="qwen2.5:7b", last_text="roh")
+    inner.ask.return_value = {"text": "FUNKTION: gruss für <NAME_1>", "source": "ollama-qwen2.5:7b"}
+    gated = adapters.GatedAdapter(inner, DataGate({"data_gate": {"private_terms": ["Erika"]}},
+                                                  log_fn=lambda *a, **k: None))
+    result = gated.ask("sys", [{"role": "user", "content": "Erika will sk-or-v1-" + "ab" * 20}], task_type="code")
+    sent = inner.ask.call_args.args[1][0]["content"]
+    assert "Erika" not in sent and "sk-or-v1-" not in sent
+    assert result["text"] == "FUNKTION: gruss für Erika" and gated.last_text == "roh"
+    assert gated.redactions["name"] == 1 and gated.redactions["schluessel"] == 1
+    assert gated.ask("sys", [{"role": "user", "content": "hallo"}], task_type="chat")["source"] == "fallback"
+    assert gated.blocked == 1 and inner.ask.call_count == 1

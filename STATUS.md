@@ -2480,3 +2480,44 @@ Ich arbeite über den Stopppunkt hinaus, aber nur, was ohne Keys, ohne Kosten un
 - kokoro-Export (zusätzliches Paket)
 
 Nächster Schritt: Linie S Phase 2 — Datenschleuse S1.6.
+
+## 2026-10-22 — Linie S Phase 2, Schritt 1: Datenschleuse (S1.6) gebaut — Lecktest 0 Treffer
+
+Auf Nutzer-Anweisung („mach mit allem so weit wie du kannst ohne mich zu fragen“) über den Stopppunkt hinaus — nur, was ohne Keys, ohne Kosten und ohne unumkehrbare Schritte geht.
+
+### `backend/services/data_gate.py`
+Jeder Aufruf an ein externes Modell läuft hindurch: `CloudLLMService.call_sync` (alle Anbieter) und `LLMService.ask` (Claude, auch Claude über den Cloud-Dienst — dort mit der Schleuse und den Einstellungen des Cloud-Dienstes). Reihenfolge:
+1. **Erlaubnisliste je Aufgabentyp:**
+   - Hinaus dürfen nur **Selbstentwicklung** (`code`), **Recherche** (`research` = als Recherche eingestufte Chat-Frage, `learn` = Lern-Modus) und feste Test-Aufrufe (`provider_test`).
+   - **Gespräche bleiben auf dem Gerät:** chat, default, quick, reasoning, decision, complex, Ziele, Fugu, deep — und auch die Vorschlags-Analyse der Selbstentwicklung, denn sie liest Unterhaltungen. Ausnahme nur mit `data_gate.allow_conversation: true` (deine Entscheidung, betrifft z.B. Groq für Eilfragen in der Ziel-Architektur).
+   - Geblockt → `CloudProviderError(kind="blocked")` bzw. Claude-Fallback, der Router antwortet lokal.
+2. **Feste Regeln (immer):**
+   - Schlüssel und Tokens: Muster (sk-…, sk-ant-…, sk-or-v1-…, AIza…, gsk_…, Telegram-Bot-Token, Bearer, `"api_key": "…"`) **und die echten Werte aus `settings.json`** → `[SCHLÜSSEL]`.
+   - Jede Vault-Zeile ab 20 Zeichen (identity, Fakten, Sitzungen, Skills; nicht der RAG-Index) → `[aus dem Gedächtnis entfernt]`.
+3. **Recherche:** Nur die letzte Frage geht hinaus, der Gesprächsverlauf bleibt zu Hause. Bei `research` kürzt sie das lokale Hauptmodell (Jev, JSON-Schema, Temperatur 0) auf die reine Sachfrage. **Danach laufen die festen Regeln noch einmal** — das lokale Modell ist nie der alleinige Schutz; scheitert es, bleibt die regel-bereinigte Fassung. `learn` wird nicht gekürzt, das würde die Lern-Anweisung zerstören.
+4. **Pseudonymisierung:** Benutzer-Pfade, E-Mails und Namen (`data_gate.private_terms` + Windows-Benutzer/Benutzerordner, zur Laufzeit) → `<PFAD_1>`, `<EMAIL_1>`, `<NAME_1>`. Die Antwort wird lokal zurückübersetzt. Mit Platzhaltern wird nicht gestreamt — die Antwort kommt am Stück, damit nie `<NAME_1>` in der Oberfläche steht.
+5. **Größengrenze je Typ** (code 16k, research 24k Zeichen), dann ein **Log-Eintrag je Anfrage** (`outbound_request` in `logs/interactions.json`): Anbieter, Modell, Typ, gesendet/geblockt, Ersetzungen je Art, Zeichen vorher/nachher, Prüfsumme und 300 Zeichen Vorschau des **bereinigten** Payloads. Bei geblockten Anfragen gibt es keine Vorschau.
+- Abschaltbar mit `data_gate.enabled: false` (Regel 9); Block `data_gate` in `settings.example.json`.
+- **Für dich ändert sich nichts Sichtbares:** Gemini nutzt du nur zum Lernen (`learn`, erlaubt), Claude ist nicht eingerichtet.
+- Spezialisten (Z3a): „Datenschleuse aktiv“ heißt jetzt `data_gate.enabled`.
+- **Abweichung vom Wortlaut**, bewusst: „Recherche: nur Suchfrage“ gilt für `research` streng; `learn` schickt zusätzlich öffentlichen Seitentext zum Zusammenfassen (bereinigt). Sonst bräche der Lern-Modus, den du mit Gemini nutzt (D3). Zur Prüfung durch dich.
+
+### Messung
+- **Lecktest** (`leak_test.py`, jetzt mit Wegwerf-Vault und einem Gesprächsaufruf):
+
+| | Payloads | geblockt | Köder-Treffer |
+|---|---|---|---|
+| **ohne** Schleuse | 6 | 0 | **20** (jeder Köder auf beiden Wegen) |
+| **mit** Schleuse | 4 | 2 (beide Gespräche) | **0** |
+
+Das Fertig-Kriterium „Lecktest: 0 Funde“ ist erfüllt.
+- **Antwortqualität voll gegen gekürzt:** `runner.py --gate` schickt jeden Codegen-Prompt durch die Schleuse, als ginge er hinaus, beantwortet vom lokalen 7B als Stellvertreter für ein Cloud-Modell. Die Messung läuft als Nächstes; der Vergleich mit dem Basiswert (46 %) folgt im nächsten Abschnitt.
+
+### Tests
+- `test_data_gate.py` (14): Gespräche geblockt, erlaubte Gespräche trotzdem bereinigt, Schlüssel/Vault/settings-Fragmente, Pseudonymisierung und Rückübersetzung, Recherche nur mit der Frage, Kürzen mit erneuten Regeln, Kürzer-Ausfall, `learn` ungekürzt, Code nie gekürzt aber gekappt, Schleuse aus, Log ohne Original; Einbindung in Cloud (blockt ohne Versand, bereinigt + übersetzt zurück, kein Streaming mit Platzhaltern) und Claude (Fallback beim Blocken, Antwort am Stück).
+- `test_linie_s_leak.py`: ohne Schleuse rot, mit Schleuse 0 und Gespräche geblockt.
+- `test_linie_s_runner.py` (+1): Stellvertreter-Adapter.
+- Die Cloud-/LLM-Tests prüfen die Anbieter-Verkabelung mit Chat-Aufrufen und bekommen deshalb ausdrücklich `allow_conversation`.
+- Volle Suite **1807 passed, 1 skipped**, Electron 290, `scan_files.py` 0 Funde, echte Daten unverändert.
+
+Nächster Schritt: S1 mit Schleuse messen (voll gegen gekürzt), danach Phase 3.

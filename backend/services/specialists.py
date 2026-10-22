@@ -13,7 +13,7 @@ Rollen (der lokale Orchestrator qwen2.5:7b wählt per Jev, welche eine Anfrage b
 
 Es geht NICHTS hinaus, solange nicht alles gilt (target() nennt jeweils den Grund):
   1. specialists.enabled und die Rolle selbst sind eingeschaltet (Standard: aus)
-  2. die Datenschleuse ist aktiv (S1.6 — baut Linie S Phase 2; bis dahin data_gate_active() == False)
+  2. die Datenschleuse ist aktiv (S1.6, data_gate.py; abschaltbar mit data_gate.enabled)
   3. Rollen, die GESPRÄCHE nach draußen schicken (fast, evaluate), brauchen zusätzlich
      specialists.allow_conversation — die Zieldatei widerspricht sich hier (S1.6 "Gespräch: nichts"),
      das entscheidet der Nutzer
@@ -49,10 +49,10 @@ ROLES: dict[str, dict[str, Any]] = {
 LOCAL = "local"
 
 
-def data_gate_active() -> bool:
-    """Linie S Phase 2 baut die Datenschleuse in cloud_llm_service.outbound_gate(); bis dahin ist sie
-    durchlässig — und solange darf kein Spezialist etwas hinausschicken."""
-    return False
+def data_gate_active(settings: dict | None = None) -> bool:
+    """Seit Linie S Phase 2 (2026-10-22) gibt es die Datenschleuse (data_gate.py). Ist sie abgeschaltet
+    (`data_gate.enabled: false`), darf kein Spezialist etwas hinausschicken."""
+    return bool(cfg_get(settings or {}, "data_gate.enabled", True))
 
 
 class SpecialistRouter:
@@ -69,6 +69,7 @@ class SpecialistRouter:
                                 "model": str(own.get("model") or "").strip()}
         self.cloud = cloud
         self.decisions = decisions
+        self._settings = settings
 
     def pick_role(self, text: str) -> tuple[str, float]:
         """Welche Rolle braucht die Anfrage? Der lokale Orchestrator entscheidet per Jev; "local" heißt:
@@ -106,8 +107,8 @@ class SpecialistRouter:
             return None, "unbekannte Rolle"
         if not self.enabled or not role["enabled"]:
             return None, "Spezialist ausgeschaltet"
-        if not data_gate_active():
-            return None, "Datenschleuse noch nicht aktiv (Linie S Phase 2)"
+        if not data_gate_active(self._settings):
+            return None, "Datenschleuse abgeschaltet (data_gate.enabled)"
         if role["conversation"] and not self.allow_conversation:
             return None, "Rolle schickt Gespräche nach draußen — braucht specialists.allow_conversation"
         if self.cloud is None or not self.cloud.is_usable(role["provider"]):

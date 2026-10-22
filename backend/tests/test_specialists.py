@@ -39,14 +39,15 @@ def test_default_is_local_and_nothing_is_reachable():
 
 
 def test_without_the_data_gate_nothing_leaves_the_device():
-    router = SpecialistRouter(settings(code={}), cloud=cloud(["x/coder:free"]))
-    assert router.target("code") == (None, "Datenschleuse noch nicht aktiv (Linie S Phase 2)")
-    assert specialists.data_gate_active() is False
+    config = {**settings(code={}), "data_gate": {"enabled": False}}
+    router = SpecialistRouter(config, cloud=cloud(["x/coder:free"]))
+    assert router.target("code") == (None, "Datenschleuse abgeschaltet (data_gate.enabled)")
+    assert specialists.data_gate_active({}) is True                 # seit Phase 2 standardmäßig an
 
 
 @pytest.fixture
 def gate_open(monkeypatch):
-    monkeypatch.setattr(specialists, "data_gate_active", lambda: True)
+    monkeypatch.setattr(specialists, "data_gate_active", lambda *a, **k: True)
 
 
 def test_model_is_resolved_at_runtime_and_openrouter_only_free(gate_open):

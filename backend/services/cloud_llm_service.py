@@ -47,6 +47,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from backend.services import self_optimize, token_log
 from backend.services.config import get as cfg_get
+from backend.services.data_gate import DataGate, GateBlocked, GatePass
 from backend.services.llm_service import FALLBACK_TEXT, LLMService, is_placeholder_key
 
 logger = logging.getLogger("trinity.cloud_llm_service")
@@ -138,16 +139,20 @@ OUTBOUND_OBSERVERS: list = []
 
 
 def outbound_gate(provider: str, model: str, task_type: str, messages: list[dict],
-                  system_prompt: str | None) -> tuple[list[dict], str | None]:
-    """Gibt (messages, system_prompt) zurück, wie sie das Gerät verlassen dürfen. Phase 1: unverändert."""
-    payload = {"provider": provider, "model": model, "task_type": task_type, "system": system_prompt,
-               "messages": messages}
+                  system_prompt: str | None, data_gate: DataGate | None = None) -> GatePass:
+    """Linie S Phase 2 (2026-10-22): die Datenschleuse (data_gate.py) bereinigt, pseudonymisiert oder blockt
+    (GateBlocked). Die Beobachter sehen genau das, was das Gerät verlassen würde. Ohne `data_gate` (nur Tests/
+    Werkzeuge) geht alles unverändert durch."""
+    passed = data_gate.apply(provider, model, task_type, messages, system_prompt) if data_gate is not None \
+        else GatePass(list(messages), system_prompt, "ohne Schleuse")
+    payload = {"provider": provider, "model": model, "task_type": task_type, "system": passed.system_prompt,
+               "messages": passed.messages}
     for observer in list(OUTBOUND_OBSERVERS):
         try:
             observer(payload)
         except Exception as exc:  # noqa: BLE001 — ein Beobachter darf nie einen Aufruf kippen
             logger.debug("Schleusen-Beobachter fehlgeschlagen: %s", exc)
-    return messages, system_prompt
+    return passed
 
 
 # Reihenfolge, in der der Router aktivierte Provider versucht, wenn für einen
@@ -196,7 +201,8 @@ def _next_daily_reset(tz_name: str, now: datetime | None = None) -> datetime:
 class CloudProviderError(Exception):
     """`kind`: unknown_provider | no_key | disabled | sdk_missing | auth |
     rate_limit | daily_quota | unavailable | connection | timeout | bad_request | empty | error |
-    payment_required (HTTP 402) | not_free (Modell ohne ":free" bei einem free_only-Provider)"""
+    payment_required (HTTP 402) | not_free (Modell ohne ":free" bei einem free_only-Provider) |
+    blocked (Datenschleuse: Gespräch ohne Erlaubnis)"""
 
     def __init__(self, message: str, kind: str = "error", provider: str = ""):
         super().__init__(message)
@@ -266,6 +272,7 @@ def _error_message(provider: str, kind: str, detail: str = "", model: str = "", 
         "bad_request": f"{label} hat die Anfrage abgelehnt — stimmt der Modellname?",
         "empty": f"{label} hat eine leere Antwort geliefert.",
         "payment_required": f"{label} verlangt eine Zahlung (HTTP 402) — kein Guthaben oder kein Free-Zugang.",
+        "blocked": f"{label}: die Datenschleuse lässt Gespräche nicht hinaus — Trinity antwortet lokal.",
     }
     text = messages.get(kind, f"{label}-Aufruf fehlgeschlagen.")
     return f"{text} ({detail})" if detail and kind in ("bad_request", "error") else text
@@ -298,7 +305,13 @@ class CloudLLMService:
         self._stream_unsupported: set[tuple[str, str]] = set()   # (provider, model) ohne Streaming
         self._model_lists: dict[tuple[str, str], tuple[float, list[str]]] = {}
         self._quota_paused: dict[tuple[str, str], datetime] = {}   # (provider, model) -> Reset (UTC)
+        self._gate_shortener = None                                   # Jev-Kürzer, setzt TrinityCore
         self.reload(settings)
+
+    def set_gate_shortener(self, shortener) -> None:
+        """Lokales Modell, das Recherche-Anfragen vor dem Versand kürzt (data_gate.local_query_shortener)."""
+        self._gate_shortener = shortener
+        self.data_gate.shortener = shortener
 
     # ------------------------------------------------------------------
     # Konfiguration
@@ -309,6 +322,7 @@ class CloudLLMService:
         neue Keys gelten ohne Backend-Neustart."""
         with self._lock:
             self._settings = settings
+            self.data_gate = DataGate(settings, shortener=getattr(self, "_gate_shortener", None))
             configured = cfg_get(settings, "api_providers", {}) or {}
             self._config = configured if isinstance(configured, dict) else {}
             self.timeout = float(cfg_get(settings, "cloud_routing.timeout_seconds", DEFAULT_TIMEOUT_SECONDS) or DEFAULT_TIMEOUT_SECONDS)
@@ -523,8 +537,17 @@ class CloudLLMService:
                     kind="rate_limit", provider=provider,
                 )
             sdk = PROVIDERS[provider]["sdk"]
+            passed = None
             if sdk != "anthropic":   # Claude passiert die Schleuse in LLMService.ask (einmal, nicht doppelt)
-                messages, system_prompt = outbound_gate(provider, model_name, task_type, messages, system_prompt)
+                try:
+                    passed = outbound_gate(provider, model_name, task_type, messages, system_prompt,
+                                           data_gate=self.data_gate)
+                except GateBlocked as exc:
+                    raise CloudProviderError(_error_message(provider, "blocked"), kind="blocked",
+                                             provider=provider) from exc
+                messages, system_prompt = passed.messages, passed.system_prompt
+                if passed.pseudonymized:
+                    on_chunk = None   # Platzhalter nie an die Oberfläche streamen — Antwort am Stück zurückübersetzen
             if sdk == "anthropic":
                 text, usage = self._call_claude(
                     key, model_name, messages, system_prompt, max_tokens, task_type, timeout=effective_timeout,
@@ -542,6 +565,8 @@ class CloudLLMService:
                     reasoning_effort=config["reasoning_effort"], on_chunk=on_chunk,
                 )
             text = (text or "").strip()
+            if passed is not None:
+                text = passed.restore(text)
             if not text:
                 raise CloudProviderError(_error_message(provider, "empty"), kind="empty", provider=provider)
         except CloudProviderError as exc:
@@ -782,6 +807,7 @@ class CloudLLMService:
         if llm is None:
             llm = LLMService({"anthropic": {"api_key": key, "model": model}}, budget_guard=self.budget_guard)
             self._claude_clients[(key,)] = llm
+        llm.data_gate = self.data_gate          # die Schleuse mit den echten Einstellungen (Vault, Schlüssel)
         kwargs = {}
         if on_chunk is not None:
             def forward(text: str) -> None:

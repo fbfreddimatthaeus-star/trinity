@@ -18,7 +18,8 @@ def isolated_token_log(tmp_path, monkeypatch):
 
 
 def make_service(api_key="sk-ant-echt-genug-um-nicht-platzhalter-zu-sein", budget_guard=None):
-    settings = {"anthropic": {"api_key": api_key, "model": "claude-sonnet-4-6"}}
+    settings = {"anthropic": {"api_key": api_key, "model": "claude-sonnet-4-6"},
+                "data_gate": {"allow_conversation": True}}   # Verkabelung testen, nicht die Schleuse (test_data_gate.py)
     return LLMService(settings, budget_guard=budget_guard)
 
 

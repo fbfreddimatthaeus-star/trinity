@@ -130,6 +130,41 @@ class OpenRouterAdapter(_Counting):
                 "requests_left_today": self.limiter.remaining_today()}
 
 
+class GatedAdapter:
+    """Stellvertreter-Messung für S1.6 "Antwortqualität voll gegen gekürzt": jedes Payload läuft durch die
+    Datenschleuse, als ginge es hinaus — beantwortet vom (lokalen) Kandidaten, die Antwort wird zurückübersetzt.
+    Liegt die S1-Quote dann deutlich unter der ohne Schleuse, kostet die Schleuse Qualität."""
+
+    def __init__(self, inner, data_gate):
+        self.inner, self.gate = inner, data_gate
+        self.redactions: dict[str, int] = {}
+        self.blocked = 0
+
+    @property
+    def last_text(self) -> str:
+        return getattr(self.inner, "last_text", "")
+
+    def ask(self, system_prompt, messages, task_type="code", **kwargs) -> dict:
+        from backend.services.data_gate import GateBlocked
+
+        try:
+            passed = self.gate.apply("benchmark", getattr(self.inner, "model", ""), task_type, messages, system_prompt)
+        except GateBlocked as exc:
+            self.blocked += 1
+            return {"text": "", "source": "fallback", "error": str(exc)}
+        for kind, count in passed.redactions.items():
+            self.redactions[kind] = self.redactions.get(kind, 0) + count
+        result = dict(self.inner.ask(passed.system_prompt, passed.messages, task_type=task_type, **kwargs))
+        result["text"] = passed.restore(result.get("text") or "")
+        return result
+
+    def stats(self) -> dict:
+        return self.inner.stats()
+
+    def meta(self) -> dict:
+        return {**self.inner.meta(), "data_gate": "an (Stellvertreter-Messung)"}
+
+
 def parameters_b(model: dict) -> float | None:
     """Größe in Milliarden Parametern aus ID/Name ("qwen3-coder-480b-a35b" -> 480). None = unbekannt."""
     found = [float(m) for m in _PARAMS_RE.findall(f"{model.get('id', '')} {model.get('name', '')}")]

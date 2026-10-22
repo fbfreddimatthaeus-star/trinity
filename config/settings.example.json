@@ -265,6 +265,13 @@
     "unload_models_before_tests": true,
     "effect_check_hours": 24
   },
+  "data_gate": {
+    "enabled": true,
+    "allow_conversation": false,
+    "local_shortening": true,
+    "private_terms": [],
+    "max_chars": {"code": 16000, "research": 24000}
+  },
   "specialists": {
     "enabled": false,
     "allow_conversation": false,

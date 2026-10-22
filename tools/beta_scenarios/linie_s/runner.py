@@ -248,6 +248,8 @@ def main() -> int:
     parser.add_argument("--no-tests", action="store_true", help="S1 ohne die ~3-min-Testsuite je Lauf (nur zum Ausprobieren)")
     parser.add_argument("--phase2", action="store_true", help="Kandidaten B-D zulassen (erst nach Freigabe)")
     parser.add_argument("--free-models", action="store_true", help="OpenRouter-Free-Liste abrufen und berichten")
+    parser.add_argument("--gate", action="store_true",
+                        help="S1.6-Messung: jeder Prompt läuft durch die Datenschleuse (voll gegen gekürzt)")
     args = parser.parse_args()
     sys.stdout.reconfigure(errors="replace")
     sys.path.insert(0, str(HERE.parent))
@@ -284,6 +286,10 @@ def main() -> int:
     wanted_tasks = {t.strip() for t in args.tasks.split(",") if t.strip()}
     task_list = [t for t in task_list if not wanted_tasks or t["id"] in wanted_tasks]
     adapter = make_adapter(candidate, settings)
+    if args.gate:
+        from backend.services.data_gate import DataGate
+
+        adapter = adapters.GatedAdapter(adapter, DataGate(settings))
     previous = json.loads((out_dir / "meta.json").read_text(encoding="utf-8")) if (out_dir / "meta.json").is_file() else {}
     meta = {**previous, "candidate": args.candidate, "label": candidate["label"], "model": adapter.meta(), "commit": _git_head(),
             "fixed_commit": commit, "date": datetime.now(timezone.utc).isoformat(timespec="seconds"),
@@ -317,6 +323,8 @@ def main() -> int:
             except Exception as exc:  # noqa: BLE001 — die Liste ist ein Zusatz
                 free = {"error": str(exc)[:200]}
     finally:
+        if isinstance(adapter, adapters.GatedAdapter):
+            meta["data_gate"] = {"redactions": adapter.redactions, "blocked": adapter.blocked}
         # Teilläufe (S1 heute, S2 später) landen im selben Ordner — der Bericht nimmt alles auf, was dort steht.
         s1_records = s1_records or _load_list(out_dir / "s1.json")
         listed = _load_list(out_dir / "openrouter_free.json")

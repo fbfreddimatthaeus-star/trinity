@@ -42,6 +42,7 @@ from backend.services.codebase_rag import CodebaseRAG
 from backend.services import user_messages
 from backend.services.colibri_service import ColibriService
 from backend.services.config import DEFAULT_PRIMARY_MODEL
+from backend.services.data_gate import local_query_shortener
 from backend.services.config import get as cfg_get
 from backend.services.config import load_settings, settings_file_is_invalid, update_settings
 from backend.services.control_service import ControlService
@@ -285,6 +286,11 @@ class TrinityCore:
         # cloud_llm_service.py). Billig zu konstruieren (kein Netzwerk-Call);
         # ohne aktivierten Provider ändert sich am Routing nichts.
         self.cloud = CloudLLMService(settings, budget_guard=self.budget_guard)
+        # Linie S Phase 2: Recherche-Anfragen kürzt vor dem Versand das lokale Hauptmodell (Datenschleuse S1.6).
+        gate_shortener = local_query_shortener(self.local, cfg_get(settings, "local_llm.primary_model",
+                                                                   DEFAULT_PRIMARY_MODEL))
+        self.cloud.set_gate_shortener(gate_shortener)
+        self.llm.data_gate.shortener = gate_shortener
         # 2026-09-25 — Langzeit-Ziele: Colibri (GLM-5.2 per SSD-Streaming, standardmäßig
         # aus) und der gelernte Fugu-Router (Standard "shadow": lernt mit, entscheidet
         # nicht). Beide billig zu konstruieren, kein Netzwerk-Aufruf hier.

@@ -17,8 +17,10 @@ from backend.services.cloud_llm_service import PROVIDERS, CloudLLMService, Cloud
 from backend.services.llm_service import FALLBACK_TEXT
 
 
+# Linie S Phase 2: die Datenschleuse lässt Gespräche standardmäßig nicht hinaus (S1.6). Diese Tests prüfen
+# die Anbieter-Verkabelung mit Chat-Aufrufen — deshalb ausdrücklich erlaubt; das Blocken prüft test_data_gate.py.
 def settings_with(**providers):
-    return {"api_providers": {name: cfg for name, cfg in providers.items()}}
+    return {"api_providers": {name: cfg for name, cfg in providers.items()}, "data_gate": {"allow_conversation": True}}
 
 
 def openai_response(text="Hallo", prompt_tokens=11, completion_tokens=3):

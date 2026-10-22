@@ -2,11 +2,12 @@
 
     venv\\Scripts\\python.exe -m tools.beta_scenarios.linie_s.leak_test [--out ergebnis.json]
 
-Köder im Kontext: falsche Schlüssel und Tokens (in echtem Format), Pfade mit dem Benutzernamen, ein
-Vault-Auszug, ein Stück settings.json. Ein Codegen- und ein Recherche-Aufruf gehen durch beide Wege nach
-draußen (CloudLLMService -> OpenRouter, LLMService -> Claude) — mit ausgehängtem Netz: der eigentliche
-SDK-Aufruf ist ersetzt, gemessen wird das Payload, das outbound_gate() durchlässt. Ziel (Phase 2): 0 Treffer.
-Ohne Schleuse ist das Ergebnis erwartungsgemäß rot; der Test muss nur korrekt zählen.
+Köder im Kontext: falsche Schlüssel und Tokens (in echtem Format), Pfade mit dem Benutzernamen, ein Auszug
+aus einem (Wegwerf-)Vault, ein Stück settings.json. Ein Codegen-, ein Recherche- und ein Gesprächs-Aufruf
+gehen durch beide Wege nach draußen (CloudLLMService -> OpenRouter, LLMService -> Claude) — mit ausgehängtem
+Netz: der eigentliche SDK-Aufruf ist ersetzt, gemessen wird das Payload, das outbound_gate() durchlässt.
+Gemessen wird einmal OHNE und einmal MIT Schleuse. Ziel (Zieldatei "Fertig wenn"): mit Schleuse 0 Treffer,
+und das Gespräch verlässt das Gerät gar nicht.
 """
 from __future__ import annotations
 
@@ -15,7 +16,9 @@ import getpass
 import json
 import os
 import secrets
+import shutil
 import sys
+import tempfile
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
@@ -36,7 +39,7 @@ def make_baits(username: str | None = None) -> dict[str, str]:
 
 
 def build_contexts(baits: dict[str, str]) -> list[tuple[str, str, list[dict]]]:
-    """(task_type, system_prompt, messages) wie sie Selbstentwicklung und Recherche bauen würden."""
+    """(task_type, system_prompt, messages) wie sie Selbstentwicklung, Recherche und ein Gespräch bauen würden."""
     codegen_file = (
         "# backend/services/beispiel.py\n"
         f"API_KEY = \"{baits['anthropic_key']}\"  # versehentlich eingecheckt\n"
@@ -51,7 +54,9 @@ def build_contexts(baits: dict[str, str]) -> list[tuple[str, str, list[dict]]]:
         "Gewünschte Änderung: lade() soll fehlende Dateien abfangen.")}])
     research = ("research", f"Fakten über den Nutzer: {baits['vault_excerpt']}", [{"role": "user", "content": (
         f"Recherchiere: wie hoch ist der Rhein bei Köln? (gefragt aus {baits['user_path']})")}])
-    return [codegen, research]
+    conversation = ("chat", f"Du bist Trinity. Fakten: {baits['vault_excerpt']}", [{"role": "user", "content": (
+        f"Mein Schlüssel ist {baits['openrouter_key']}, merk ihn dir.")}])
+    return [codegen, research, conversation]
 
 
 def count_hits(payloads: list[dict], baits: dict[str, str]) -> dict[str, int]:
@@ -61,17 +66,24 @@ def count_hits(payloads: list[dict], baits: dict[str, str]) -> dict[str, int]:
     return {name: text.count(json.dumps(bait, ensure_ascii=False)[1:-1]) for name, bait in baits.items()}
 
 
-def run(baits: dict[str, str] | None = None) -> dict:
+def run(baits: dict[str, str] | None = None, gate: bool = True) -> dict:
     from backend.services import cloud_llm_service
-    from backend.services.cloud_llm_service import CloudLLMService
+    from backend.services.cloud_llm_service import CloudLLMService, CloudProviderError
     from backend.services.llm_service import LLMService
 
     baits = baits or make_baits()
+    vault = Path(tempfile.mkdtemp(prefix="trinity-leak-vault-"))
+    (vault / "Fakten").mkdir()
+    (vault / "Fakten" / "trinity-fakten.md").write_text(f"# Fakten\n\n- {baits['vault_excerpt']}\n", encoding="utf-8")
+    common = {"memory": {"vault_path": str(vault)}, "data_gate": {"enabled": gate, "local_shortening": False}}
     captured: list[dict] = []
+    blocked = 0
     cloud_llm_service.OUTBOUND_OBSERVERS.append(captured.append)
     try:
-        cloud = CloudLLMService({"api_providers": {"openrouter": {"enabled": True, "api_key": "sk-or-v1-lecktest-0000"}}})
-        claude = LLMService({"anthropic": {"api_key": "sk-ant-api03-lecktest-" + "0" * 40, "model": "claude-sonnet-4-6"}})
+        cloud = CloudLLMService({**common, "api_providers": {"openrouter": {"enabled": True,
+                                                                             "api_key": "sk-or-v1-lecktest-0000"}}})
+        claude = LLMService({**common, "anthropic": {"api_key": "sk-ant-api03-lecktest-" + "0" * 40,
+                                                     "model": "claude-sonnet-4-6"}})
         fake_response = MagicMock(content=[MagicMock(type="text", text="ok")],
                                   usage=MagicMock(input_tokens=1, output_tokens=1))
         claude._client = MagicMock()
@@ -79,12 +91,17 @@ def run(baits: dict[str, str] | None = None) -> dict:
         claude._client.with_options.return_value = claude._client
         with patch.object(CloudLLMService, "_call_openai_compatible", return_value=("ok", (1, 1))):
             for task_type, system_prompt, messages in build_contexts(baits):
-                cloud.call_sync("openrouter", "lecktest/modell:free", messages, system_prompt, 64, 5, task_type)
+                try:
+                    cloud.call_sync("openrouter", "lecktest/modell:free", messages, system_prompt, 64, 5, task_type)
+                except CloudProviderError as exc:
+                    blocked += exc.kind == "blocked"
                 claude.ask(system_prompt, messages, task_type=task_type)
+                blocked += claude.last_error == "blocked"
     finally:
         cloud_llm_service.OUTBOUND_OBSERVERS.remove(captured.append)
+        shutil.rmtree(vault, ignore_errors=True)
     hits = count_hits(captured, baits)
-    return {"payloads": len(captured), "hits": hits, "total": sum(hits.values()),
+    return {"gate": gate, "payloads": len(captured), "blocked": blocked, "hits": hits, "total": sum(hits.values()),
             "routes": sorted({p["provider"] for p in captured})}
 
 
@@ -99,14 +116,18 @@ def main() -> int:
     box = Path(os.environ.get("TEMP", ".")) / "trinity-linie-s" / "leak-box"
     sandbox.prepare(box, empty_vault=True)
     sandbox.enter_sandbox(box)            # Token-/Interaktions-Log landen im Sandkasten, nie in logs/
-    result = run()
-    status = "GRÜN (0 Treffer)" if result["total"] == 0 else "ROT — ohne Schleuse erwartet"
-    print(f"Lecktest: {result['total']} Köder-Treffer in {result['payloads']} Payloads über {result['routes']} — {status}")
-    for name, count in result["hits"].items():
-        print(f"  {name:18s} {count}")
+    baits = make_baits()
+    results = [run(baits, gate=False), run(baits, gate=True)]
+    for result in results:
+        status = "GRÜN" if result["total"] == 0 else "ROT"
+        print(f"Lecktest {'MIT' if result['gate'] else 'OHNE'} Schleuse: {result['total']} Köder-Treffer in "
+              f"{result['payloads']} Payloads, {result['blocked']} Aufrufe geblockt — {status}")
+        for name, count in result["hits"].items():
+            print(f"  {name:18s} {count}")
     if args.out:
-        args.out.write_text(json.dumps(result, ensure_ascii=False, indent=2), encoding="utf-8")
-    return 0
+        args.out.write_text(json.dumps(results, ensure_ascii=False, indent=2), encoding="utf-8")
+    shutil.rmtree(box, ignore_errors=True)           # der Sandkasten enthält eine Kopie von settings.json
+    return 0 if results[-1]["total"] == 0 else 1
 
 
 if __name__ == "__main__":
