@@ -2896,3 +2896,28 @@ Lauf: `results/2026-10-22_B/`, 16 offene Aufgaben × 3. Gleiche Pipeline wie A n
 - Der Prompt-Beispielname `TABELLE` wird kopiert.
 
 Zwei davon (Erklärsätze, Funktion unter IMPORT) ließen sich auffangen. Die Pipeline bleibt aber bis nach dem Vergleich A/B/C und den finalen Aufgaben **eingefroren**, sonst wäre der Vergleich nicht fair.
+
+## 2026-10-22 — C neu gemessen (16k Tokens, Codegen Runde 2): 71 % — erstes Modell über dem 70-%-Ziel
+
+`results/2026-10-22_C2/` (Cohere North Mini Code, Free, Backup der Code-Rolle laut Architektur):
+
+| S1 offene Aufgaben (gleiche Pipeline, 16k) | B2 Laguna S 2.1 | **C2 North Mini Code** |
+|---|---|---|
+| erster Versuch | 28/48 = 58 % | **31/48 = 65 %** |
+| nach Reparatur | 32/48 = 67 % | **34/48 = 71 %** |
+| Anbieter-Ausfälle | 3 | 2 |
+| Stufe 1 neue Funktion | 4/9 | **8/9** |
+| Stufe 2 Methode ändern | 8/9 | 9/9 |
+| Stufe 3 Fehler beheben | 9/9 | 8/9 |
+| Stufe 4 zwei Dateien | 0/6 | 1/6 |
+| Stufe 5 neuer Intent | **8/9** | 5/9 |
+| Stufe 6 Test schreiben | 3/6 | 3/6 |
+| Ausgabe-Tokens (alle Läufe) | 22k | 195k (denkt viel, langsamer, kostet nichts) |
+
+- **Einordnung:** B2 und C2 liegen 2 Läufe auseinander, also im Rauschmaß. Beide sind Free-Modelle der Architektur, ihre Stärken ergänzen sich (C bei neuen Funktionen, B bei neuen Befehlen).
+- **Mit 16k Tokens ist C zuverlässig:** nur noch 2 Anbieter-Ausfälle statt 11.
+- **Fehler von C:** überwiegend Verhalten (8×), z.B.:
+  - „Kopf oder Zahl?“ wird als Gespräch statt als neuer Befehl erkannt.
+  - Ein Import im Kreis zwischen `user_messages` und `budget_guard`.
+- **Zwei-Datei-Aufgaben (Stufe 4) bleiben die gemeinsame Schwäche aller Modelle.**
+- **Läuft:** A (qwen2.5:7b lokal) auf derselben Pipeline (`results/2026-10-22_A2/`), danach je einmal die finalen Aufgaben.
