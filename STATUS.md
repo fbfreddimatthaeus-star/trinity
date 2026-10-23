@@ -3280,3 +3280,9 @@ Tests: `backend/tests/test_windows_grounding.py` (28). Ein alter Test angepasst:
 **Grenze:** Programme, die nur im Profil von Frederik installiert sind, sieht Trinity unter Administrator nicht.
 
 Tests: `backend/tests/test_open_app_resolution.py` (9). Volle Suite **1956 passed, 1 skipped**.
+
+## 2026-10-23 — config/apps.json: Chrome mit vollem Pfad, Obsidian ist nicht installiert
+
+- **Chrome:** Eingetragen ist jetzt `C:\Users\fbmat\AppData\Local\Google\Chrome\Application\chrome.exe` (Benutzer-Installation im Profil `fbmat`, Version 135, von Google signiert), gilt für `chrome` und `google chrome`. Vorher stand dort `chrome.exe`, das Windows für den Benutzer Administrator nicht findet. „Schließen“ sucht weiter `chrome.exe`, `_executables_for` nimmt nur den Dateinamen. Gestartet als Administrator nutzt Chrome dessen eigenes Profil, nicht die Lesezeichen und Anmeldungen von `fbmat`.
+- **Obsidian:** nicht eingetragen, weil nicht installiert. Die Registrierung (Deinstallation 1.13.7, `obsidian://`-Handler, Benutzer Administrator) zeigt auf `C:\jarvis-vault\obsidian\Obsidian.exe`, aber `C:\jarvis-vault` existiert nicht mehr. Die Suche nach `Obsidian*.exe` in allen Profilen, Program Files und ProgramData (Tiefe 7) und im Startmenü aller Profile fand nichts. Nach einer Neuinstallation: Pfad unter `obsidian` in `config/apps.json` eintragen.
+- Wirksam nach einem Neustart des Backends (ControlService liest `apps.json` beim Start).
