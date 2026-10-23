@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import json
 import logging
+import os
 import subprocess
 import sys
 import tempfile
@@ -50,11 +51,16 @@ class ChallengeService:
                 if only:
                     cmd += ["--only", ",".join(only)]
                 flags = getattr(subprocess, "BELOW_NORMAL_PRIORITY_CLASS", 0) | getattr(subprocess, "CREATE_NO_WINDOW", 0)
+                # Echt 2026-10-23 19:34: ohne UTF-8 schreibt ein Unterprozess unter Windows cp1252 — „‑“ in
+                # einer Antwort brach den ersten Lauf auf Befehl ab, im Log stand nur „Code 1“
+                env = {**os.environ, "PYTHONIOENCODING": "utf-8"}
                 proc = subprocess.run(cmd, cwd=str(PROJECT_ROOT), capture_output=True, timeout=RUN_TIMEOUT_SECONDS,
-                                      creationflags=flags)
+                                      creationflags=flags, env=env)
                 if proc.returncode != 0 or not summary_file.is_file():
-                    tail = (proc.stdout or b"")[-600:].decode("utf-8", errors="replace")
-                    logger.warning("Trainingslager-Lauf fehlgeschlagen (Code %s): %s", proc.returncode, tail)
+                    tail = (proc.stdout or b"")[-300:].decode("utf-8", errors="replace")
+                    error = (proc.stderr or b"")[-900:].decode("utf-8", errors="replace")
+                    logger.warning("Trainingslager-Lauf fehlgeschlagen (Code %s): %s | Fehler: %s", proc.returncode,
+                                   tail, error)
                     return None
                 return json.loads(summary_file.read_text(encoding="utf-8"))
         except (OSError, subprocess.SubprocessError, ValueError) as exc:

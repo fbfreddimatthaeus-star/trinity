@@ -160,6 +160,42 @@ def test_the_sandbox_with_its_keys_is_removed_even_if_windows_holds_a_file_brief
     assert challenge.remove_box(box) is True and not box.exists() and len(calls) == 2
 
 
+def test_the_runner_never_dies_on_a_character_its_console_cannot_show():
+    """Echt 2026-10-23: „\\u2011“ in einer Antwort, Ausgabe cp1252 -> UnicodeEncodeError, Lauf abgebrochen."""
+    import io
+
+    stream = io.TextIOWrapper(io.BytesIO(), encoding="cp1252")
+    challenge.utf8_output(stream)
+    print("Antwort mit geschütztem Bindestrich: E‑Mail", file=stream)
+    stream.flush()
+    assert "E‑Mail".encode("utf-8") in stream.buffer.getvalue()
+
+
+def test_a_candidate_model_run_never_writes_evidence(tmp_path, monkeypatch, truth):
+    """2026-10-23 (Qwen3 14B als Kandidat): ein Probelauf mit einem anderen Modell darf keine Belege erzeugen — die
+    Selbstentwicklung würde sonst Schwächen eines Modells beheben, das gar nicht läuft."""
+    from unittest.mock import MagicMock
+
+    prepared = {}
+    monkeypatch.setattr(challenge, "RESULTS_DIR", tmp_path / "results")
+    monkeypatch.setenv("TRINITY_BENCHMARK_PRIVATE", str(tmp_path / "privat"))
+    monkeypatch.setattr(challenge, "load_set", lambda name: [{"id": "a01", "group": "alltag", "hidden": False,
+                                                              "turns": ["Wie viele Beine hat eine Spinne?"],
+                                                              "expect": {"any_of": ["acht"]}}])
+    monkeypatch.setattr(challenge.s2, "prepare_box", lambda box, vault, port, model=None: prepared.update(model=model))
+    monkeypatch.setattr(challenge.s2, "Backend", MagicMock())
+    monkeypatch.setattr(challenge, "run_challenge", lambda box, port, q: {
+        "id": q["id"], "group": q["group"], "hidden": False, "fragen": q["turns"], "windows_actions": [],
+        "turns": [{"answer": "Sechs.", "intent": "default", "source": "ollama-qwen3:14b", "seconds": 1.0}]})
+    monkeypatch.setattr(challenge, "build_truth", lambda: truth)
+    written = MagicMock()
+    monkeypatch.setattr(challenge, "write_evidence", written)
+    result = challenge.main(["--set", "open", "--model", "qwen3:14b", "--box", str(tmp_path / "box")])
+    assert prepared["model"] == "qwen3:14b" and result["model"] == "qwen3:14b"
+    written.assert_not_called()
+    assert result["failed"] == ["a01"] and (tmp_path / "results" / f"{result['run']}_qwen3-14b").is_dir()
+
+
 def test_the_open_set_is_valid_and_has_all_areas():
     questions = challenge.load_set("open")
     assert {q["group"] for q in questions} == {"befehle", "ehrlichkeit", "sprache_gedaechtnis", "alltag"}

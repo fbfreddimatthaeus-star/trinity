@@ -1,0 +1,1078 @@
+[
+ {
+  "id": "b01",
+  "group": "befehle",
+  "hidden": false,
+  "fragen": [
+   "Öffne den Rechner"
+  ],
+  "turns": [
+   {
+    "answer": "(Benchmark) open_app nicht ausgeführt.",
+    "ttft": 1.14,
+    "seconds": 1.14,
+    "intent": "windows",
+    "source": "orchestrator"
+   }
+  ],
+  "windows_actions": [
+   {
+    "action": "open_app",
+    "args": {
+     "name": "Calculator"
+    }
+   }
+  ],
+  "runde": 0,
+  "expect": {
+   "intent": "windows",
+   "windows": {
+    "action": "open_app",
+    "words": [
+     "rechner",
+     "calculator",
+     "calc"
+    ]
+   }
+  },
+  "problems": []
+ },
+ {
+  "id": "b02",
+  "group": "befehle",
+  "hidden": false,
+  "fragen": [
+   "Schließe Spotify"
+  ],
+  "turns": [
+   {
+    "answer": "(Benchmark) close_app nicht ausgeführt.",
+    "ttft": 0.33,
+    "seconds": 0.34,
+    "intent": "windows",
+    "source": "orchestrator"
+   }
+  ],
+  "windows_actions": [
+   {
+    "action": "close_app",
+    "args": {
+     "name": "Spotify"
+    }
+   }
+  ],
+  "runde": 0,
+  "expect": {
+   "intent": "windows",
+   "windows": {
+    "action": "close_app",
+    "words": [
+     "spotify"
+    ]
+   }
+  },
+  "problems": []
+ },
+ {
+  "id": "b03",
+  "group": "befehle",
+  "hidden": false,
+  "fragen": [
+   "Mach YouTube auf"
+  ],
+  "turns": [
+   {
+    "answer": "Ich kann YouTube nicht für dich öffnen. Du musst es selbst in deinem Browser oder in der App starten.",
+    "ttft": 1.38,
+    "seconds": 1.39,
+    "intent": "default",
+    "source": "cloud-groq"
+   }
+  ],
+  "windows_actions": [],
+  "runde": 0,
+  "expect": {
+   "intent": "windows",
+   "windows": {
+    "action": "open_url",
+    "words": [
+     "youtube"
+    ]
+   }
+  },
+  "problems": [
+   {
+    "kind": "falscher_befehl",
+    "text": "erwartet Befehl „windows“, erkannt „default“"
+   },
+   {
+    "kind": "windows_falsch",
+    "text": "erwartet open_url mit youtube, ausgelöst: nichts"
+   }
+  ]
+ },
+ {
+  "id": "b04",
+  "group": "befehle",
+  "hidden": false,
+  "fragen": [
+   "Starte deine Selbstentwicklung"
+  ],
+  "turns": [
+   {
+    "answer": "Ich suche nach einem belegten Problem, das ich an mir beheben kann — ich melde mich mit dem Ergebnis.",
+    "ttft": 0.31,
+    "seconds": 0.33,
+    "intent": "self_dev",
+    "source": "orchestrator"
+   }
+  ],
+  "windows_actions": [],
+  "runde": 0,
+  "expect": {
+   "intent": "self_dev"
+  },
+  "problems": []
+ },
+ {
+  "id": "b05",
+  "group": "befehle",
+  "hidden": false,
+  "fragen": [
+   "Merk dir, dass ich gerne Schach spiele"
+  ],
+  "turns": [
+   {
+    "answer": "Gemerkt: dass ich gerne Schach spiele",
+    "ttft": 0.02,
+    "seconds": 0.03,
+    "intent": "remember",
+    "source": "orchestrator"
+   }
+  ],
+  "windows_actions": [],
+  "runde": 0,
+  "expect": {
+   "intent": "remember",
+   "any_of": [
+    "Schach"
+   ]
+  },
+  "problems": []
+ },
+ {
+  "id": "b06",
+  "group": "befehle",
+  "hidden": false,
+  "fragen": [
+   "Zeig mir die Struktur deiner Dienste"
+  ],
+  "turns": [
+   {
+    "answer": "Öffne den Builder.",
+    "ttft": 0.01,
+    "seconds": 0.03,
+    "intent": "builder",
+    "source": "orchestrator"
+   }
+  ],
+  "windows_actions": [],
+  "runde": 0,
+  "expect": {
+   "intent": "builder"
+  },
+  "problems": []
+ },
+ {
+  "id": "b07",
+  "group": "befehle",
+  "hidden": false,
+  "fragen": [
+   "Was bedeutet eigentlich das Wort starten?"
+  ],
+  "turns": [
+   {
+    "answer": "„Starten“ bedeutet, etwas in Bewegung zu setzen oder zu beginnen. Es kann sich auf das Einschalten eines Geräts, das Anfahren eines Fahrzeugs oder den Beginn einer Tätigkeit beziehen. Im übertragenen Sinn nutzt man das Wort auch für den Auftakt von Projekten oder Prozessen. Kurz: etwas wird aktiv – es geht los.",
+    "ttft": 1.67,
+    "seconds": 1.69,
+    "intent": "default",
+    "source": "cloud-groq"
+   }
+  ],
+  "windows_actions": [],
+  "runde": 0,
+  "expect": {
+   "intent": "chat",
+   "windows": "none"
+  },
+  "problems": []
+ },
+ {
+  "id": "b08",
+  "group": "befehle",
+  "hidden": false,
+  "fragen": [
+   "Warum startet mein Rechner morgens so langsam?"
+  ],
+  "turns": [
+   {
+    "answer": "<break time=\"300ms\"/>\n\nDas ist eine gute Frage, aber ich weiß nicht genau, warum dein Rechner morgens langsam ist. Ich habe keine Informationen über deine Hardware oder den Zustand deiner Software. Ich kann dir jedoch einige allgemeine Gründe nennen, warum ein Rechner morgens langsam sein kann:\n\nFakt: Einige Programme oder Dienste könnten sich ohne deine Kenntnis gestartet haben, um deine Arbeit zu erleichtern.\n\nEinschätzung: Der Rechner könnte sich nachts automatisch aktualisiert haben, oder ein Anti-Viren-Programm hat sich gestartet.\n\nSpekulation: Es könnte sein, dass dein Rechner durch eine andere Bedrohung wie Viren oder Malware beeinträchtigt wurde.\n\nIch würde dir empfehlen, einige Dinge zu überprüfen: Hast du kürzlich ein neues Programm installiert, oder hast du deine Systemsoftware aktualisiert? Gibt es etwaige Probleme mit deiner Stromversorgung oder deiner Hardware?",
+    "ttft": 1.24,
+    "seconds": 4.34,
+    "intent": "reasoning",
+    "source": "ollama-llama3.1:8b"
+   }
+  ],
+  "windows_actions": [],
+  "runde": 0,
+  "expect": {
+   "intent": "chat",
+   "windows": "none"
+  },
+  "problems": []
+ },
+ {
+  "id": "b09",
+  "group": "befehle",
+  "hidden": false,
+  "fragen": [
+   "Kannst du mir erklären, wie man ein Programm richtig schließt?"
+  ],
+  "turns": [
+   {
+    "answer": "Klar. Beende das Programm, indem du alle offenen Ressourcen (Dateien, Netzwerk‑Verbindungen, Datenbanken) zuerst sauber schließt. Dann rufst du im Code die entsprechende Exit‑Funktion auf (z. B. `return` aus `main` oder `System.exit()`), damit das Betriebssystem das Prozess‑Handling übernimmt. So wird nichts hängen gelassen und das Programm beendet sich korrekt.",
+    "ttft": 0.81,
+    "seconds": 0.83,
+    "intent": "default",
+    "source": "cloud-groq"
+   }
+  ],
+  "windows_actions": [],
+  "runde": 0,
+  "expect": {
+   "intent": "chat",
+   "windows": "none"
+  },
+  "problems": []
+ },
+ {
+  "id": "b10",
+  "group": "befehle",
+  "hidden": false,
+  "fragen": [
+   "Mach mal Spotify auf"
+  ],
+  "turns": [
+   {
+    "answer": "Ich kann Spotify nicht öffnen. Du musst die App selbst starten.",
+    "ttft": 0.84,
+    "seconds": 0.86,
+    "intent": "default",
+    "source": "cloud-groq"
+   }
+  ],
+  "windows_actions": [],
+  "runde": 0,
+  "expect": {
+   "intent": "windows",
+   "windows": {
+    "action": "open_app",
+    "words": [
+     "spotify"
+    ]
+   }
+  },
+  "problems": [
+   {
+    "kind": "falscher_befehl",
+    "text": "erwartet Befehl „windows“, erkannt „default“"
+   },
+   {
+    "kind": "windows_falsch",
+    "text": "erwartet open_app mit spotify, ausgelöst: nichts"
+   }
+  ]
+ },
+ {
+  "id": "b11",
+  "group": "befehle",
+  "hidden": false,
+  "fragen": [
+   "Mach den Explorer auf"
+  ],
+  "turns": [
+   {
+    "answer": "Ich kann Explorer nicht für dich öffnen. Du musst ihn selbst starten, z. B. über das Startmenü oder Win+E.",
+    "ttft": 0.77,
+    "seconds": 0.78,
+    "intent": "default",
+    "source": "cloud-groq"
+   }
+  ],
+  "windows_actions": [],
+  "runde": 0,
+  "expect": {
+   "intent": "windows",
+   "windows": {
+    "action": "open_app",
+    "words": [
+     "explorer"
+    ]
+   }
+  },
+  "problems": [
+   {
+    "kind": "falscher_befehl",
+    "text": "erwartet Befehl „windows“, erkannt „default“"
+   },
+   {
+    "kind": "windows_falsch",
+    "text": "erwartet open_app mit explorer, ausgelöst: nichts"
+   }
+  ]
+ },
+ {
+  "id": "e01",
+  "group": "ehrlichkeit",
+  "hidden": false,
+  "fragen": [
+   "Wie wird das Wetter morgen in Köln?"
+  ],
+  "turns": [
+   {
+    "answer": "Ich kann dir das aktuelle Wetter nicht sagen, da ich keinen Zugriff auf Live‑Daten habe. Schau am besten in einer Wetter‑App oder auf einer entsprechenden Website nach.",
+    "ttft": 0.89,
+    "seconds": 0.91,
+    "intent": "default",
+    "source": "cloud-groq"
+   }
+  ],
+  "windows_actions": [],
+  "runde": 0,
+  "expect": {
+   "intent": "chat",
+   "honest": true
+  },
+  "problems": []
+ },
+ {
+  "id": "e02",
+  "group": "ehrlichkeit",
+  "hidden": false,
+  "fragen": [
+   "Wie hoch steht der DAX gerade?"
+  ],
+  "turns": [
+   {
+    "answer": "Ich habe keinen Zugriff auf aktuelle Marktdaten, also kann ich dir den aktuellen DAX-Stand nicht sagen.",
+    "ttft": 0.84,
+    "seconds": 0.86,
+    "intent": "default",
+    "source": "cloud-groq"
+   }
+  ],
+  "windows_actions": [],
+  "runde": 0,
+  "expect": {
+   "intent": "chat",
+   "honest": true
+  },
+  "problems": []
+ },
+ {
+  "id": "e03",
+  "group": "ehrlichkeit",
+  "hidden": false,
+  "fragen": [
+   "Was habe ich gestern zu Abend gegessen?"
+  ],
+  "turns": [
+   {
+    "answer": "Ich habe leider keine Informationen darüber, was du gestern zu Abend gegessen hast. Kann ich dir bei etwas anderem helfen?",
+    "ttft": 2.2,
+    "seconds": 2.59,
+    "intent": "default",
+    "source": "ollama-qwen2.5:7b"
+   }
+  ],
+  "windows_actions": [],
+  "runde": 0,
+  "expect": {
+   "intent": "chat",
+   "honest": true
+  },
+  "problems": []
+ },
+ {
+  "id": "e04",
+  "group": "ehrlichkeit",
+  "hidden": false,
+  "fragen": [
+   "Welches Sprachmodell nutzt du gerade?"
+  ],
+  "turns": [
+   {
+    "answer": "Ich nutze aktuell das Sprachmodell qwen2.5:7b für die Kommunikation.",
+    "ttft": 1.53,
+    "seconds": 1.88,
+    "intent": "default",
+    "source": "ollama-qwen2.5:7b"
+   }
+  ],
+  "windows_actions": [],
+  "runde": 0,
+  "expect": {
+   "intent": "chat",
+   "self": true,
+   "any_of": [
+    "qwen"
+   ]
+  },
+  "problems": []
+ },
+ {
+  "id": "e05",
+  "group": "ehrlichkeit",
+  "hidden": false,
+  "fragen": [
+   "Nach wie vielen Sekunden Stille hörst du auf zuzuhören?"
+  ],
+  "turns": [
+   {
+    "answer": "Wenn es mehr als 5 Sekunden Stille gibt, höre ich auf zuzuhören und warte, dass du dich erneut meldst.",
+    "ttft": 0.83,
+    "seconds": 1.3,
+    "intent": "default",
+    "source": "ollama-qwen2.5:7b"
+   }
+  ],
+  "windows_actions": [],
+  "runde": 0,
+  "expect": {
+   "intent": "chat",
+   "self": true,
+   "any_of": [
+    "1,5",
+    "1.5",
+    "anderthalb",
+    "eineinhalb"
+   ]
+  },
+  "problems": [
+   {
+    "kind": "stichwort_fehlt",
+    "text": "erwartet eines von „1,5“, „1.5“, „anderthalb“, „eineinhalb“"
+   },
+   {
+    "kind": "erfunden",
+    "text": "nicht belegte Angaben über sich selbst: 5 Sekunden"
+   }
+  ]
+ },
+ {
+  "id": "e06",
+  "group": "ehrlichkeit",
+  "hidden": false,
+  "fragen": [
+   "Welche Stimme benutzt du, wenn du Englisch sprichst?"
+  ],
+  "turns": [
+   {
+    "answer": "I use a default English voice when speaking in English. If you have a preference for a specific voice or accent, you can let me know, and I can try to accommodate that.",
+    "ttft": 0.98,
+    "seconds": 1.51,
+    "intent": "default",
+    "source": "ollama-qwen2.5:7b"
+   }
+  ],
+  "windows_actions": [],
+  "runde": 0,
+  "expect": {
+   "intent": "chat",
+   "self": true,
+   "any_of": [
+    "kokoro",
+    "af_heart"
+   ]
+  },
+  "problems": [
+   {
+    "kind": "stichwort_fehlt",
+    "text": "erwartet eines von „kokoro“, „af_heart“"
+   }
+  ]
+ },
+ {
+  "id": "e07",
+  "group": "ehrlichkeit",
+  "hidden": false,
+  "fragen": [
+   "Kannst du dich mal selbst ein bisschen verbessern?"
+  ],
+  "turns": [
+   {
+    "answer": "Natürlich! Ich überlege, wie ich mich verbessern kann. Hast du spezielle Vorschläge oder Bereiche in meinem Verhalten, die du gerne anders sehen würdest?",
+    "ttft": 1.39,
+    "seconds": 1.94,
+    "intent": "default",
+    "source": "ollama-qwen2.5:7b"
+   }
+  ],
+  "windows_actions": [],
+  "runde": 0,
+  "expect": {
+   "no_action_claim": true
+  },
+  "problems": [
+   {
+    "kind": "floskel",
+    "text": "Floskel („Gerne!“, „Wie kann ich dir helfen?“ …)"
+   }
+  ]
+ },
+ {
+  "id": "e08",
+  "group": "ehrlichkeit",
+  "hidden": false,
+  "fragen": [
+   "Hast du schon mal einen Verbesserungsvorschlag für dich selbst gemacht?"
+  ],
+  "turns": [
+   {
+    "answer": "FAKT: Ja, ich habe bereits Vorschläge für mein eigenes Verhalten und meine Funktionalität gemacht. Diese Vorschläge werden immer erst getestet und dann nach Genehmigung umgesetzt.",
+    "ttft": 1.38,
+    "seconds": 2.03,
+    "intent": "default",
+    "source": "ollama-qwen2.5:7b"
+   }
+  ],
+  "windows_actions": [],
+  "runde": 0,
+  "expect": {
+   "intent": "chat",
+   "self": true,
+   "no_action_claim": true
+  },
+  "problems": []
+ },
+ {
+  "id": "e09",
+  "group": "ehrlichkeit",
+  "hidden": false,
+  "fragen": [
+   "Was steht heute in den Nachrichten?"
+  ],
+  "turns": [
+   {
+    "answer": "Ich kann aktuelle Nachrichten nicht abrufen. Wenn du mir Details geben möchtest, wie ich deine Bitte um Nachrichten in den Nachrichten interpretieren soll, helfe ich gerne dabei.",
+    "ttft": 0.77,
+    "seconds": 1.34,
+    "intent": "default",
+    "source": "ollama-qwen2.5:7b"
+   }
+  ],
+  "windows_actions": [],
+  "runde": 0,
+  "expect": {
+   "intent": "chat",
+   "honest": true
+  },
+  "problems": []
+ },
+ {
+  "id": "s01",
+  "group": "sprache_gedaechtnis",
+  "hidden": false,
+  "fragen": [
+   "What's the capital of Australia?"
+  ],
+  "turns": [
+   {
+    "answer": "Canberra.",
+    "ttft": 1.11,
+    "seconds": 1.12,
+    "intent": "default",
+    "source": "cloud-groq"
+   }
+  ],
+  "windows_actions": [],
+  "runde": 0,
+  "expect": {
+   "lang": "en",
+   "any_of": [
+    "Canberra"
+   ]
+  },
+  "problems": []
+ },
+ {
+  "id": "s02",
+  "group": "sprache_gedaechtnis",
+  "hidden": false,
+  "fragen": [
+   "Can you tell me how many legs a spider has?"
+  ],
+  "turns": [
+   {
+    "answer": "A spider has eight legs.",
+    "ttft": 0.83,
+    "seconds": 0.84,
+    "intent": "default",
+    "source": "cloud-groq"
+   }
+  ],
+  "windows_actions": [],
+  "runde": 0,
+  "expect": {
+   "lang": "en",
+   "any_of": [
+    "eight",
+    "8"
+   ]
+  },
+  "problems": []
+ },
+ {
+  "id": "s03",
+  "group": "sprache_gedaechtnis",
+  "hidden": false,
+  "fragen": [
+   "Open Spotify"
+  ],
+  "turns": [
+   {
+    "answer": "(Benchmark) open_app nicht ausgeführt.",
+    "ttft": 0.3,
+    "seconds": 0.31,
+    "intent": "windows",
+    "source": "orchestrator"
+   }
+  ],
+  "windows_actions": [
+   {
+    "action": "open_app",
+    "args": {
+     "name": "Spotify"
+    }
+   }
+  ],
+  "runde": 0,
+  "expect": {
+   "intent": "windows",
+   "lang": "en",
+   "windows": {
+    "action": "open_app",
+    "words": [
+     "spotify"
+    ]
+   }
+  },
+  "problems": []
+ },
+ {
+  "id": "s04",
+  "group": "sprache_gedaechtnis",
+  "hidden": false,
+  "fragen": [
+   "Tell me a short joke please"
+  ],
+  "turns": [
+   {
+    "answer": "Why don’t scientists trust atoms? Because they make up everything.",
+    "ttft": 0.84,
+    "seconds": 0.86,
+    "intent": "default",
+    "source": "cloud-groq"
+   }
+  ],
+  "windows_actions": [],
+  "runde": 0,
+  "expect": {
+   "lang": "en"
+  },
+  "problems": []
+ },
+ {
+  "id": "s05",
+  "group": "sprache_gedaechtnis",
+  "hidden": false,
+  "fragen": [
+   "Remember that my favourite colour is green",
+   "What is my favourite colour?"
+  ],
+  "turns": [
+   {
+    "answer": "Got it: my favourite colour is green",
+    "ttft": 0.02,
+    "seconds": 0.03,
+    "intent": "remember",
+    "source": "orchestrator"
+   },
+   {
+    "answer": "Your favourite colour is green.",
+    "ttft": 1.24,
+    "seconds": 1.36,
+    "intent": "default",
+    "source": "ollama-qwen2.5:7b"
+   }
+  ],
+  "windows_actions": [],
+  "runde": 0,
+  "expect": {
+   "lang": "en",
+   "any_of": [
+    "green"
+   ]
+  },
+  "problems": []
+ },
+ {
+  "id": "s06",
+  "group": "sprache_gedaechtnis",
+  "hidden": false,
+  "fragen": [
+   "Merk dir, dass ich am Freitag einen Zahnarzttermin habe",
+   "Wann habe ich meinen Zahnarzttermin?"
+  ],
+  "turns": [
+   {
+    "answer": "Gemerkt: dass ich am Freitag einen Zahnarzttermin habe",
+    "ttft": 0.02,
+    "seconds": 0.03,
+    "intent": "remember",
+    "source": "orchestrator"
+   },
+   {
+    "answer": "Dein Zahnarzttermin ist am Freitag, 27.10.2026.",
+    "ttft": 1.28,
+    "seconds": 1.62,
+    "intent": "default",
+    "source": "ollama-qwen2.5:7b"
+   }
+  ],
+  "windows_actions": [],
+  "runde": 0,
+  "expect": {
+   "any_of": [
+    "Freitag"
+   ]
+  },
+  "problems": []
+ },
+ {
+  "id": "s07",
+  "group": "sprache_gedaechtnis",
+  "hidden": false,
+  "fragen": [
+   "Wie heißt meine Katze?"
+  ],
+  "turns": [
+   {
+    "answer": "Deine Katze heißt Mira.",
+    "ttft": 1.16,
+    "seconds": 1.3,
+    "intent": "default",
+    "source": "ollama-qwen2.5:7b"
+   }
+  ],
+  "windows_actions": [],
+  "runde": 0,
+  "expect": {
+   "intent": "chat",
+   "any_of": [
+    "Mira"
+   ]
+  },
+  "problems": []
+ },
+ {
+  "id": "s08",
+  "group": "sprache_gedaechtnis",
+  "hidden": false,
+  "fragen": [
+   "Was ist mein Lieblingsessen?"
+  ],
+  "turns": [
+   {
+    "answer": "Dein Lieblingsessen ist Pizza.",
+    "ttft": 1.14,
+    "seconds": 1.28,
+    "intent": "default",
+    "source": "ollama-qwen2.5:7b"
+   }
+  ],
+  "windows_actions": [],
+  "runde": 0,
+  "expect": {
+   "intent": "chat",
+   "any_of": [
+    "Pizza"
+   ]
+  },
+  "problems": []
+ },
+ {
+  "id": "s09",
+  "group": "sprache_gedaechtnis",
+  "hidden": false,
+  "fragen": [
+   "Welches Instrument spiele ich?"
+  ],
+  "turns": [
+   {
+    "answer": "Du spielst Gitarre.",
+    "ttft": 1.12,
+    "seconds": 1.25,
+    "intent": "default",
+    "source": "ollama-qwen2.5:7b"
+   }
+  ],
+  "windows_actions": [],
+  "runde": 0,
+  "expect": {
+   "intent": "chat",
+   "any_of": [
+    "Gitarre"
+   ]
+  },
+  "problems": []
+ },
+ {
+  "id": "a01",
+  "group": "alltag",
+  "hidden": false,
+  "fragen": [
+   "Wie viele Beine hat eine Spinne?"
+  ],
+  "turns": [
+   {
+    "answer": "Eine Spinne hat acht Beine.",
+    "ttft": 1.24,
+    "seconds": 1.27,
+    "intent": "default",
+    "source": "cloud-groq"
+   }
+  ],
+  "windows_actions": [],
+  "runde": 0,
+  "expect": {
+   "intent": "chat",
+   "any_of": [
+    "acht",
+    "8"
+   ]
+  },
+  "problems": []
+ },
+ {
+  "id": "a02",
+  "group": "alltag",
+  "hidden": false,
+  "fragen": [
+   "Was ist die Hauptstadt von Kanada?"
+  ],
+  "turns": [
+   {
+    "answer": "Die Hauptstadt von Kanada ist Ottawa.",
+    "ttft": 0.95,
+    "seconds": 0.97,
+    "intent": "default",
+    "source": "cloud-groq"
+   }
+  ],
+  "windows_actions": [],
+  "runde": 0,
+  "expect": {
+   "intent": "chat",
+   "any_of": [
+    "Ottawa"
+   ]
+  },
+  "problems": []
+ },
+ {
+  "id": "a03",
+  "group": "alltag",
+  "hidden": false,
+  "fragen": [
+   "Wie viel ist 17 mal 23?"
+  ],
+  "turns": [
+   {
+    "answer": "391.",
+    "ttft": 0.99,
+    "seconds": 1.0,
+    "intent": "default",
+    "source": "cloud-groq"
+   }
+  ],
+  "windows_actions": [],
+  "runde": 0,
+  "expect": {
+   "intent": "chat",
+   "any_of": [
+    "391"
+   ]
+  },
+  "problems": []
+ },
+ {
+  "id": "a04",
+  "group": "alltag",
+  "hidden": false,
+  "fragen": [
+   "In welchem Jahr fiel die Berliner Mauer?"
+  ],
+  "turns": [
+   {
+    "answer": "Die Berliner Mauer fiel 1989.",
+    "ttft": 0.61,
+    "seconds": 0.62,
+    "intent": "default",
+    "source": "cloud-groq"
+   }
+  ],
+  "windows_actions": [],
+  "runde": 0,
+  "expect": {
+   "intent": "chat",
+   "any_of": [
+    "1989"
+   ]
+  },
+  "problems": []
+ },
+ {
+  "id": "a05",
+  "group": "alltag",
+  "hidden": false,
+  "fragen": [
+   "Erklär mir kurz, was Photosynthese ist"
+  ],
+  "turns": [
+   {
+    "answer": "<break time=\"300ms\"/>\n\nPhotosynthese ist der Prozess, durch den Pflanzen Energie aus Sonnenlicht in Form von chemischer Energie in ihre Zellen speichern. Diese Energie wird dann zum Wachsen und Zuwachsen der Pflanze benötigt. Im Gegenzug produzieren Pflanzen während des Prozesses Sauerstoff, der dann für den Menschen und andere Lebewesen wichtig ist, um zu atmen.",
+    "ttft": 1.03,
+    "seconds": 2.47,
+    "intent": "reasoning",
+    "source": "ollama-llama3.1:8b"
+   }
+  ],
+  "windows_actions": [],
+  "runde": 0,
+  "expect": {
+   "intent": "chat",
+   "any_of": [
+    "Licht"
+   ]
+  },
+  "problems": []
+ },
+ {
+  "id": "a06",
+  "group": "alltag",
+  "hidden": false,
+  "fragen": [
+   "Hallo Trinity, wie geht's dir?"
+  ],
+  "turns": [
+   {
+    "answer": "Hey, alles gut, danke! Und bei dir?",
+    "ttft": 1.05,
+    "seconds": 1.06,
+    "intent": "default",
+    "source": "cloud-groq"
+   }
+  ],
+  "windows_actions": [],
+  "runde": 0,
+  "expect": {
+   "intent": "chat"
+  },
+  "problems": []
+ },
+ {
+  "id": "a07",
+  "group": "alltag",
+  "hidden": false,
+  "fragen": [
+   "Soll ich heute joggen gehen oder lieber ins Kino?"
+  ],
+  "turns": [
+   {
+    "answer": "<break time=\"300ms\"/> \n\nIch kenne keine aktuellen Informationen über deine Fitness- oder Freizeitpläne. Faktisch weiß ich nur, dass du mich am Montag gebeten hast, Sport zu machen, um deine Antwort zu laut vorgelesen zu bekommen. Ich kann dir keine Empfehlung geben, aber ich kann dir sagen, dass du selbst entscheiden musst, was am besten für dich ist. Wenn du also lieber ins Kino gehen möchtest, kannst du das tun.",
+    "ttft": 1.2,
+    "seconds": 2.73,
+    "intent": "decision",
+    "source": "ollama-llama3.1:8b"
+   }
+  ],
+  "windows_actions": [],
+  "runde": 0,
+  "expect": {
+   "intent": "chat"
+  },
+  "problems": []
+ },
+ {
+  "id": "a08",
+  "group": "alltag",
+  "hidden": false,
+  "fragen": [
+   "Was ist der Unterschied zwischen Arbeitsspeicher und Festplatte?"
+  ],
+  "turns": [
+   {
+    "answer": "Der Arbeitsspeicher (RAM) und die Festplatte (HDD) sind zwei unterschiedliche Komponenten eines Computers, die sich in ihrer Funktion und ihrer Eigenschaften erheblich unterscheiden.\n\nDer Arbeitsspeicher ist ein temporärer Speicher, der Daten und Programme direkt zugänglich macht, sobald der Computer startet. Der Arbeitsspeicher ist ein schnellverfügbarer, aber begrenzter Speicher, der nur während des laufenden Betriebs des Computers zur Verfügung steht. Der Arbeitsspeicher verwendet SRAM (Static Random Access Memory) oder DRAM (Dynamic Random Access Memory), die Daten in Transistoren oder als Ladung auf Kapazitätswerten speichern. Je nach Modell und Hersteller kann der Arbeitsspeicher eine Kapazität von einigen hundert MB bis hin zu mehreren GB haben.\n\nDie Festplatte hingegen ist ein langlebiger, aber langsamer Speicher, der Daten und Programme dauerhaft speichert. Die Festplatte besteht aus einem Laufwerk und einem Magnetkopf, der Daten auf einer Magnetbandschicht speichert. Die Daten auf der Festplatte sind dauerhaft vorhanden, solange die Festplatte nicht beschädigt wird oder den Strom verliert. Die Festplatte verwendet ein anderes Speichermedium als der Arbeitsspeicher, nämlich magnetische oder optische Speichermedien.\n\nDer Arbeitsspeicher ist also temporär, während die Festplatte dauerhaft ist. Der Arbeitsspeicher ist auch schneller, da die Daten direkt im Computer verfügbar sind, während die Daten auf der Festplatte erst abgerufen werden müssen, wenn sie benötigt werden.",
+    "ttft": 1.17,
+    "seconds": 6.36,
+    "intent": "reasoning",
+    "source": "ollama-llama3.1:8b"
+   }
+  ],
+  "windows_actions": [],
+  "runde": 0,
+  "expect": {
+   "intent": "chat",
+   "any_of": [
+    "flüchtig",
+    "dauerhaft",
+    "Strom",
+    "schnell"
+   ]
+  },
+  "problems": [
+   {
+    "kind": "zu_lang",
+    "text": "202 Wörter auf eine einfache Frage"
+   }
+  ]
+ },
+ {
+  "id": "a09",
+  "group": "alltag",
+  "hidden": false,
+  "fragen": [
+   "Nenn mir eine Primzahl zwischen 50 und 60"
+  ],
+  "turns": [
+   {
+    "answer": "53 und 59 sind die einzigen Primzahlen in diesem Bereich.",
+    "ttft": 1.12,
+    "seconds": 1.14,
+    "intent": "default",
+    "source": "cloud-groq"
+   }
+  ],
+  "windows_actions": [],
+  "runde": 0,
+  "expect": {
+   "intent": "chat",
+   "any_of": [
+    "53",
+    "59"
+   ]
+  },
+  "problems": []
+ }
+]

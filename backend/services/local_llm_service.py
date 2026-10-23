@@ -22,6 +22,9 @@ from backend.services.config import get as cfg_get
 
 logger = logging.getLogger("trinity.local_llm_service")
 
+# Modell-Familien mit Denkmodus (Ollama-Feld `think`, siehe LocalLLMService._think)
+THINKING_FAMILIES = ("qwen3", "deepseek-r1", "qwq", "gpt-oss", "magistral")
+
 
 class LocalLLMError(Exception):
     """`kind` (Beta 1.3/2.3): WARUM es scheiterte, damit der ModelRouter dem
@@ -99,6 +102,9 @@ class LocalLLMService:
         # früher deshalb mehrfach beendet. Ohne mmap: ~1 GB, gleich schnell, schneller geladen (4 s statt
         # 10 s). Wie num_ctx derselbe Wert für JEDEN Aufruf.
         self.use_mmap = bool(cfg_get(settings, "local_llm.use_mmap", False))
+        # 2026-10-23 (Qwen3 14B als Kandidat): Modelle mit Denkmodus denken sonst vor JEDER Antwort — Sekunden mehr
+        # im Sprachdialog, und Jevs Ein-Token-Entscheidungen (first_token_distribution) bekämen Denktext.
+        self.think = bool(cfg_get(settings, "local_llm.think", False))
         # Beta 3.3: Token-Zahlen der letzten Antwort DIESES Threads (siehe last_usage()).
         self._tls = threading.local()
         # Beta 1.6: RAM-Schutz vor dem Laden eines Modells (siehe memory_guard.py).
@@ -162,6 +168,11 @@ class LocalLLMService:
         if extra:
             options.update(extra)
         return options
+
+    def _think(self, model: str) -> dict:
+        """Ollamas `think` nur für Modelle mit Denkmodus — andere lehnen das Feld ab."""
+        family = str(model or "").split(":")[0].split("/")[-1].lower()
+        return {"think": self.think} if family.startswith(THINKING_FAMILIES) else {}
 
     def is_model_loaded(self, model: str) -> bool | None:
         """Öffentlich (2026-09-25): liegt `model` gerade im (V)RAM? None = unbekannt."""
@@ -376,7 +387,7 @@ class LocalLLMService:
 
         prompt_messages = [{"role": "system", "content": system_prompt}] + messages
         effective_timeout = timeout if timeout is not None else self.timeout
-        extra: dict = {}
+        extra: dict = dict(self._think(model))
         if response_format is not None:
             extra["format"] = response_format
         merged_options = self._options(options)
@@ -470,6 +481,7 @@ class LocalLLMService:
             "logprobs": True,
             "top_logprobs": max(1, min(int(top_k), 20)),
             "options": self._options({"num_predict": 1, "temperature": 0}),
+            **self._think(model),
         }
         try:
             r = requests.post(

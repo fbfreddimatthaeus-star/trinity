@@ -3435,3 +3435,27 @@ Ein einzelner Satz verleitet zum Sonderfall. Erst mehrere Sätze derselben Art z
 **Nächster Schritt (Nutzer):** Backend neu starten, dann „Fordere dich heraus“ sagen. Etwa 6 Minuten später kommen der Bericht und der Vorschlag per Telegram.
 
 Tests: `test_challenge.py` (25), `test_challenge_cycle.py` (20), Ergänzungen in `test_suggestion_quality.py`. Volle Suite **2036 passed, 1 skipped**.
+
+## 2026-10-23 abends — „Fordere dich heraus“ brach ab (UTF-8), Vergleichslauf, Qwen3 14B vorbereitet
+
+**Log-Prüfung:** Das Backend startete um 19:32 neu, und der Befehl kam an: Das Trainingslager startete. Nach 8 Aufgaben brach der Lauf mit Code 1 ab, Telegram meldete „Der Lauf konnte nicht laufen“. Nachgestellt: `UnicodeEncodeError` für „\u2011“ (geschützter Bindestrich in einer Antwort). Als Unterprozess schreibt Python unter Windows cp1252, in meinen Tests war UTF-8 gesetzt.
+- **Fix:** Der Runner gibt immer UTF-8 aus (`utf8_output`, Unbekanntes wird ersetzt statt abzustürzen). Der Dienst setzt `PYTHONIOENCODING=utf-8` und schreibt bei einem Fehlschlag auch den Fehlertext ins Log (vorher stand dort nur „Code 1“).
+- **Geprüft über genau Trinitys Weg** (`ChallengeService`, Unterprozess ohne UTF-8-Umgebung): Lauf durch, 127 s für 54 Aufgaben.
+
+**Vergleichslauf mit dem heutigen Setup** (qwen2.5:7b + llama3.1:8b + Groq), `2026-10-23_194340`: **offen 31/38 (82 %), verdeckt 12/16 (75 %)**.
+- 7 Belege: `b03`, `b10`, `b11` („mach … auf“), `e05`, `e06`, `e07` (Selbstwissen, behauptete Aktion), `a08` (Länge).
+- Der offene Satz hat seit Schritt 3 zwei Aufgaben mehr (38), deshalb ist die Quote nicht direkt mit dem ersten Lauf vergleichbar.
+
+**Qwen3 14B (Nutzer: „wenn sinnvoll, tauschen“):**
+- **Bewertung:** Ein blinder Tausch ist nicht sinnvoll:
+  - Ein 14B ist etwa halb so schnell, und Trinity ist sprachgesteuert.
+  - Zusammen mit `llama3.1:8b` wird es im 16-GB-VRAM eng.
+  - Die Schwächen aus dem Trainingslager liegen überwiegend im Code (Erkennung, Steckbrief), nicht im Modell.
+  - Geplant war deshalb ein gemessener Tausch: Trainingslager mit Qwen3 im Sandkasten gegen den Lauf oben, nur bei klarem Vorteil umstellen.
+- **Vorbereitet:**
+  - `local_llm.think` (Standard `false`) setzt Ollamas `think` für Modelle mit Denkmodus (qwen3, deepseek-r1, qwq, gpt-oss, magistral), auch bei Jevs Ein-Token-Entscheidungen. Ohne das hätte Qwen3 vor jeder Antwort gedacht.
+  - Das Trainingslager hat `--model <ollama-name>`: Alle lokalen Rollen im Sandkasten laufen auf diesem Modell, und ein solcher Probelauf schreibt **nie** Belege.
+- **Nicht passiert:** Der Download (`ollama pull qwen3:14b`) wurde von Claude Code wegen Speichermangels beendet. Er lief neben dem laufenden Trinity, dem Sandkasten-Backend und dem Vergleichslauf (~3–4 GB frei). Er wurde nicht neu gestartet. Qwen3 14B ist nicht installiert, das lokale Modell bleibt `qwen2.5:7b`.
+- **Für später:** Bei beendetem Trinity `ollama pull qwen3:14b`, dann `python -m tools.beta_scenarios.challenge.run --set all --model qwen3:14b` und mit `2026-10-23_194340` vergleichen. Umstellen nur mit Nutzer-Okay, und CLAUDE.md/Zieldatei nennen weiter Qwen 2.5 7B als Orchestrator.
+
+Tests: `test_local_llm_think.py` (5) und Ergänzungen in `test_challenge*.py`. Volle Suite **2044 passed, 1 skipped**.

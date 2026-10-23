@@ -210,6 +210,16 @@ def report(records: list[dict], summary: dict, title: str) -> str:
     return "\n".join(lines)
 
 
+def utf8_output(*streams) -> None:
+    """Echt 2026-10-23: als Unterprozess von Trinity schreibt Python unter Windows cp1252 — „\\u2011“ in einer Antwort
+    ließ print() abstürzen und den ganzen Lauf abbrechen. UTF-8, Unbekanntes ersetzt statt Absturz."""
+    for stream in streams or (sys.stdout, sys.stderr):
+        try:
+            stream.reconfigure(encoding="utf-8", errors="replace")
+        except (AttributeError, ValueError):
+            pass
+
+
 def remove_box(box: Path, attempts: int = 10) -> bool:
     """Der Sandkasten enthält settings.json samt Schlüsseln — er muss weg. Direkt nach dem Beenden hält Windows die
     Dateien des gerade beendeten Backends noch kurz offen (echt 2026-10-23: backend.out blieb liegen), deshalb
@@ -256,6 +266,7 @@ def rescore(run_id: str, path: Path = CHALLENGES_LOG, questions: dict | None = N
 
 
 def main(argv: list[str] | None = None) -> dict:
+    utf8_output()
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--set", default="all", choices=("open", "hidden", "all"))
     parser.add_argument("--only", default="", help="nur diese IDs (Komma-getrennt)")
@@ -265,6 +276,8 @@ def main(argv: list[str] | None = None) -> dict:
     parser.add_argument("--port", type=int, default=DEFAULT_PORT)
     parser.add_argument("--summary-json", type=Path, help="Zusammenfassung zusätzlich hierhin (für Trinity)")
     parser.add_argument("--rescore", metavar="LAUF", help="gespeicherten Lauf neu bewerten (ohne Trinity zu fragen)")
+    parser.add_argument("--model", help="Kandidat: alle lokalen Rollen im Sandkasten auf dieses Ollama-Modell — "
+                                        "schreibt nie Belege (sonst behöbe die Selbstentwicklung fremde Schwächen)")
     args = parser.parse_args(argv)
     if args.rescore:
         result = rescore(args.rescore)
@@ -278,7 +291,7 @@ def main(argv: list[str] | None = None) -> dict:
     box = args.box
     if box.exists():
         remove_box(box)
-    s2.prepare_box(box, (real_settings.get("memory") or {}).get("vault_path"), port=args.port)
+    s2.prepare_box(box, (real_settings.get("memory") or {}).get("vault_path"), port=args.port, model=args.model)
     backend = s2.Backend(box, port=args.port)
     records: list[dict] = []
     try:
@@ -304,22 +317,23 @@ def main(argv: list[str] | None = None) -> dict:
 
     open_records = [r for r in records if not r["hidden"]]
     hidden_records = [r for r in records if r["hidden"]]
-    result = {"run": run_id, "open": summarize(open_records) if open_records else None,
+    result = {"run": run_id, "model": args.model, "open": summarize(open_records) if open_records else None,
               "hidden": summarize(hidden_records) if hidden_records else None,
               "failed": sorted({r["id"] for r in open_records if r["problems"]})}    # nur offene IDs, nie verdeckte
+    folder_name = run_id + (f"_{re.sub(r'[^A-Za-z0-9.]+', '-', args.model)}" if args.model else "")
     if open_records:
-        out = RESULTS_DIR / run_id
+        out = RESULTS_DIR / folder_name
         out.mkdir(parents=True, exist_ok=True)
         (out / "ergebnisse.json").write_text(json.dumps(open_records, ensure_ascii=False, indent=1), encoding="utf-8")
         (out / "bericht.md").write_text(report(open_records, result["open"], f"Trainingslager {run_id} — offen"),
                                         encoding="utf-8")
     if hidden_records:
-        out = private.private_dir() / "challenge" / "results" / run_id
+        out = private.private_dir() / "challenge" / "results" / folder_name
         out.mkdir(parents=True, exist_ok=True)
         (out / "ergebnisse.json").write_text(json.dumps(hidden_records, ensure_ascii=False, indent=1), encoding="utf-8")
         (out / "bericht.md").write_text(report(hidden_records, result["hidden"], f"Trainingslager {run_id} — verdeckt"),
                                         encoding="utf-8")
-    if open_records and not args.no_evidence:
+    if open_records and not args.no_evidence and not args.model:
         result["belege"] = write_evidence(records, run_id, result["open"])
     if args.summary_json:
         args.summary_json.write_text(json.dumps(result, ensure_ascii=False, indent=1), encoding="utf-8")

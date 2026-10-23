@@ -54,6 +54,21 @@ def test_a_run_starts_the_camp_as_its_own_process_and_reads_the_summary(monkeypa
     assert kwargs["cwd"] == str(challenge_service.PROJECT_ROOT) and kwargs["timeout"] > 0
 
 
+def test_the_camp_process_writes_utf8_and_a_failure_is_logged_with_its_error(monkeypatch, caplog):
+    """Echt 2026-10-23 19:34: der erste Lauf auf Befehl brach nach b08 ab — UnicodeEncodeError für „\\u2011“, weil
+    die Ausgabe eines Unterprozesses unter Windows cp1252 ist; im Log stand nur „Code 1“."""
+    run, calls = fake_run()
+    monkeypatch.setattr(challenge_service.subprocess, "run", run)
+    ChallengeService({}).run()
+    assert calls[0][1]["env"]["PYTHONIOENCODING"] == "utf-8"
+
+    def broken(cmd, **kwargs):
+        return subprocess.CompletedProcess(cmd, 1, b"b08 ...", b"UnicodeEncodeError: 'charmap' codec can't encode")
+    monkeypatch.setattr(challenge_service.subprocess, "run", broken)
+    assert ChallengeService({}).run() is None
+    assert "UnicodeEncodeError" in caplog.text
+
+
 def test_a_recheck_runs_only_that_challenge(monkeypatch):
     run, calls = fake_run()
     monkeypatch.setattr(challenge_service.subprocess, "run", run)
