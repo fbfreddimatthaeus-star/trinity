@@ -38,7 +38,27 @@ KNOWN_APPS = {
     "task-manager": "taskmgr.exe",
     "taskmanager": "taskmgr.exe",
     "paint": "mspaint.exe",
+    # 2026-10-23 (live gemessen): der Parser übersetzt „Einstellungen“ zu „Settings“ und „Eingabeaufforderung“ zu
+    # „cmd“/„Command Prompt“ — ohne Eintrag ging das an `start` (meldet auch bei unbekannten Namen Erfolg, siehe
+    # open_app), und der Namensabgleich im Orchestrator (app_named_in) kennt so die deutschen Namen
+    "einstellungen": "ms-settings:",
+    "settings": "ms-settings:",
+    "eingabeaufforderung": "cmd.exe",
+    "kommandozeile": "cmd.exe",
+    "command prompt": "cmd.exe",
+    "cmd": "cmd.exe",
 }
+
+
+def app_aliases(name: str, extra: dict | None = None) -> set[str]:
+    """Alle Namen desselben Programms („Calculator“ -> rechner, taschenrechner, calc …) aus KNOWN_APPS und `extra`
+    (config/apps.json). Ein unbekannter Name ist nur er selbst."""
+    key = str(name or "").strip().lower()
+    table = {**KNOWN_APPS, **(extra or {})}
+    target = str(table.get(key) or "").lower()
+    if not target:
+        return {key} if key else set()
+    return {alias for alias, exe in table.items() if str(exe).lower() == target}
 
 
 class WindowsAgentService:

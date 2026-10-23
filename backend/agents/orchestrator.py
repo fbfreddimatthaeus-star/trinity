@@ -62,6 +62,7 @@ from __future__ import annotations
 
 import logging
 import re
+import urllib.parse
 from datetime import datetime
 
 from backend.agents.fugu_coordinator import parse_deep_command
@@ -73,6 +74,7 @@ from backend.services.data_gate import register_safe_system_prompt
 # Jev-Prinzip: StageCommand lebt seit 2026-09-25 im zentralen Entscheidungs-
 # Katalog (decisions.py) — hier weiter importierbar wie bisher.
 from backend.services.decisions import IntentDecision, StageCommand, WindowsCommand, parse_decision
+from backend.services.windows_agent import app_aliases as known_app_aliases
 
 logger = logging.getLogger("trinity.orchestrator")
 
@@ -384,6 +386,46 @@ BROWSER_NAMES = {"browser", "webbrowser", "web-browser", "internet", "internetbr
 # Nur dann Trinitys eigener Playwright-Browser (open_browser) statt des Standard-Browsers.
 _OWN_BROWSER_WORDS = ("deinem browser", "deinen browser", "dein browser", "deinem eigenen browser",
                       "automatisierungs", "playwright", "testbrowser", "test-browser")
+
+# 2026-10-23 (echt im Log): „starte mal deinen selbstentwicklungszyklus“ wurde zu open_app „Obsidian“ — einem Beispiel
+# aus dem Parser-Prompt. Live mit qwen2.5:7b wählte der Parser bei 24 Läufen mit Sätzen ohne Programm 8-mal trotzdem
+# etwas (Obsidian, Notepad, ein YouTube-Video, „Trinity schließen“). Seitdem gilt ein Programm oder eine Seite nur,
+# wenn der Satz sie nennt — direkt, mit einem Wort ihres Namens oder unter einem anderen Namen desselben Programms
+# (config/apps.json, KNOWN_APPS: „Rechner“ -> Calculator). Ein Browser gilt auch, wenn der Satz „Browser“ sagt.
+_BROWSER_APPS = BROWSER_NAMES | {"chrome", "google chrome", "brave", "edge", "microsoft edge", "firefox", "opera"}
+_GENERIC_NAME_WORDS = {"microsoft", "google", "windows", "programm", "the"}
+_URL_FILLER_WORDS = {"www", "http", "https", "com", "org", "net", "html", "htm", "php", "search", "watch", "index"}
+
+
+def _fold(text: str) -> str:
+    return str(text or "").lower().translate(_UMLAUT_FOLD)
+
+
+def _names(folded_text: str, word: str) -> bool:
+    """Kommt `word` am Wortanfang vor? („rechner“ trifft „Rechner“, „code“ nicht „…entwicklungscode“)"""
+    return bool(word) and re.search(r"(?<![a-z0-9])" + re.escape(word), folded_text) is not None
+
+
+def app_named_in(text: str, name: str, aliases=()) -> bool:
+    """Nennt der Satz das Programm `name` — selbst, mit einem Wort des Namens oder unter einem anderen Namen?"""
+    folded = _fold(text)
+    for candidate in {name, *aliases}:
+        candidate = _fold(candidate).strip()
+        if _names(folded, candidate):
+            return True
+        if any(len(word) >= 4 and word not in _GENERIC_NAME_WORDS and _names(folded, word)
+               for word in re.findall(r"[a-z0-9]+", candidate)):
+            return True
+    return _fold(name).strip() in _BROWSER_APPS and any(_names(folded, word) for word in BROWSER_NAMES)
+
+
+def url_named_in(text: str, url: str) -> bool:
+    """Nennt der Satz die Seite — ein Wort aus Adresse, Pfad oder Suchbegriff („YouTube“, „Wetter“, „Katzenvideos“)?"""
+    parsed = urllib.parse.urlparse(url if "://" in url else f"https://{url}")
+    words = re.findall(r"[a-z0-9]+", _fold(f"{parsed.hostname or ''} {urllib.parse.unquote_plus(parsed.path)} "
+                                           f"{urllib.parse.unquote_plus(parsed.query)}"))
+    folded = _fold(text)
+    return any(len(word) >= 3 and word not in _URL_FILLER_WORDS and _names(folded, word) for word in words)
 
 
 _BUILDER_CLOSE_WORDS = (
@@ -842,7 +884,31 @@ class Orchestrator:
             # Testbrowser („Chrome for Testing“, ohne deine Anmeldungen) statt deines Browsers.
             logger.info("open_browser ohne Bitte um Trinitys eigenen Browser -> Standard-Browser: %r", text)
             action = "open_url"
-        return self._execute_windows_action(action, dict(command.args))
+        args = dict(command.args)
+        # 2026-10-23: nur Programme und Seiten, die der Satz nennt (siehe app_named_in)
+        if action in ("open_app", "close_app"):
+            name = str(args.get("name") or "").strip()
+            if name and not app_named_in(text, name, self._app_aliases(name)):
+                logger.info("Windows-Befehl: Programm %r steht nicht im Satz — nicht ausgeführt: %r", name, text)
+                return "Diesen Windows-Befehl kann ich noch nicht ausführen."
+        elif action in ("open_url", "open_browser"):
+            url = str(args.get("url") or "").strip()
+            if url and not url_named_in(text, url):
+                if any(_names(_fold(text), word) for word in BROWSER_NAMES):
+                    logger.info("Windows-Befehl: Seite %r erfunden, der Satz will nur den Browser: %r", url, text)
+                    return self._execute_windows_action("open_app", {"name": "Browser"})
+                logger.info("Windows-Befehl: Seite %r steht nicht im Satz — nicht ausgeführt: %r", url, text)
+                return "Diesen Windows-Befehl kann ich noch nicht ausführen."
+        return self._execute_windows_action(action, args)
+
+    def _app_aliases(self, name: str) -> list[str]:
+        """Andere Namen desselben Programms — aus ControlService (mit config/apps.json), sonst aus KNOWN_APPS."""
+        lookup = getattr(self.control_service, "app_aliases", None)
+        try:
+            aliases = lookup(name) if callable(lookup) else known_app_aliases(name)
+            return [alias for alias in aliases if isinstance(alias, str)]
+        except Exception:  # noqa: BLE001 — Regel 4: dann zählt nur der Name selbst
+            return []
 
     def _execute_windows_action(self, action: str, args: dict) -> str:
         agent = self.windows_agent

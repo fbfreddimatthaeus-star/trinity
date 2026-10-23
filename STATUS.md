@@ -3225,3 +3225,36 @@ Je Kandidat genau einmal (`final2/evaluated.json`), Ergebnisse nur im Privatordn
 - **Jev auf self_dev-Sätzen: 14/16 richtig, je ~0,3 s.** Alle 9 Befehle bleiben self_dev, darunter der Satz aus dem Log (8 von Jev geprüft, einer traf eine feste Phrase). 5 von 7 Fragen und Bemerkungen werden Gespräch. Falsch: „Wie startet man bei dir die Selbstentwicklung?“ (p = 0,80) und „Ich finde, die Selbstentwicklung startet zu selten“ (p = 0,89) starten einen Zyklus. Folge: Es entsteht ein Vorschlag mit Telegram-Genehmigung, geändert wird nichts ohne dein Ja.
 
 Tests: `backend/tests/test_self_dev_intent.py` (42). Volle Suite **1919 passed, 1 skipped**. Messskripte nur im Scratchpad. Das laufende Backend nutzt den neuen Code erst nach einem Neustart.
+
+## 2026-10-23 — Windows-Parser: nur Programme und Seiten, die der Satz nennt („Obsidian geöffnet.“)
+
+**Befund:** „starte mal deinen selbstentwicklungszyklus“ wurde zu `open_app „Obsidian“`, einem Beispiel aus dem Parser-Prompt („z.B. Chrome, Notepad, Obsidian“). Live mit qwen2.5:7b (echter Prompt mit JSON-Schema, 36 Sätze × 2 Läufe, nichts ausgeführt) wählte der Parser bei 24 Läufen mit Sätzen ohne Programm **8-mal trotzdem eine Aktion**:
+- Obsidian (2×), Notepad (1×)
+- ein YouTube-Video für „Öffne mir die Augen“
+- „Trinity“ schließen für „Schließe dein Gedächtnis ab“ (2×)
+- „Diskussion“ schließen (2×)
+
+Kurze Befehle prüft Jev nicht, deshalb kam das durch.
+
+**Fix** (`Orchestrator._handle_windows`):
+- **Programme** (`open_app`/`close_app`): Ausgeführt wird nur, wenn der Satz das Programm nennt. Das kann direkt sein, mit einem Wort des Namens („Photoshop“ → „Adobe Photoshop“) oder unter einem anderen Namen desselben Programms aus `config/apps.json` und `KNOWN_APPS` („Rechner“ → „Calculator“, „Editor“ → „Notepad“; `ControlService.app_aliases`). Ein Browser gilt auch bei „Browser“.
+- **Seiten** (`open_url`/`open_browser`): Ein Wort aus Adresse, Pfad oder Suchbegriff muss im Satz stehen („YouTube“, „Wetter“, „Katzenvideos“). Bei einer erfundenen Seite und dem Wort „Browser“ im Satz öffnet Trinity nur den Browser. „Öffne den Browser“ ergab live `https://www.example.com`.
+- Sonst antwortet Trinity ehrlich: „Diesen Windows-Befehl kann ich noch nicht ausführen.“ (englisch im englischen Gespräch).
+- `KNOWN_APPS` kennt jetzt „Einstellungen“/„Settings“ (`ms-settings:`) und „Eingabeaufforderung“/„Kommandozeile“/„Command Prompt“/„cmd“ (`cmd.exe`).
+
+**Messung vorher/nachher** (gleiche 36 Sätze × 2 Läufe, qwen2.5:7b, echter ControlService ohne Ausführung):
+
+| | vorher | nachher, Lauf 1 | nachher, Lauf 2 (mit „Command Prompt“) |
+|---|---|---|---|
+| Sätze ohne Programm: Aktion ausgeführt | 8/24 | 5/24 | 1/24 |
+| davon ein Programm/eine Seite, die der Satz nicht nennt | 6 | **0** | **0** |
+| echte Befehle ausgeführt | 47/48 | 46/48 | 47/48 |
+
+- **Die übrigen Aktionen nennen ein Wort aus dem Satz:** `augen.de` für „Öffne mir die Augen“ (Lauf 1, 2×), „Diskussion“ schließen (3×) und „Trinitys Gedächtnis“ schließen (1×). Schließen trifft dabei kein laufendes Programm („… läuft gerade nicht.“). Eine aus einem Satzwort erfundene Seite erkennt der Abgleich nicht.
+- **Nicht ausgeführte echte Befehle:**
+  - In Lauf 1 lieferte das Modell für „Eingabeaufforderung“ „Command Prompt“, das jetzt eingetragen ist.
+  - Bei „Öffne die Einstellungen“ antwortet das Modell selbst oft „unknown“ (in Einzelprüfung 4 von 6 Läufen, schon vorher so). Das liegt nicht an diesem Fix.
+- „Öffne den Browser“: vorher `open_url https://www.example.com`, nachher lieferte das Modell in allen Läufen `open_app „Browser“`. Die Browser-Umleitung bei erfundener Seite greift damit nur im Test.
+- Weiter offen: Der `start`-Ausweichweg in `WindowsAgentService.open_app` meldet auch bei Namen, die Windows nicht findet, „geöffnet“. Ob Obsidian im Log wirklich aufging, ist deshalb unklar (`obsidian.exe` aus `apps.json` schlug fehl).
+
+Tests: `backend/tests/test_windows_grounding.py` (28). Ein alter Test angepasst: Ein Modell-Name „42“ wird jetzt gar nicht erst geschlossen. Volle Suite **1947 passed, 1 skipped**.

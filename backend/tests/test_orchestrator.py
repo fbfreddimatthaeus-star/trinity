@@ -646,11 +646,13 @@ def test_opening_a_named_app_that_fails_keeps_the_old_message():
 
 
 def test_a_null_or_numeric_app_name_from_the_model_gets_a_clear_answer_not_a_crash_message():
-    for raw_name in ("null", "42", '""'):
+    # 2026-10-23: „42“ steht nicht im Satz und wird deshalb gar nicht erst geschlossen (test_windows_grounding.py)
+    for raw_name, expected in (("null", _um.CLOSE_APP_UNAVAILABLE), ("42", "Diesen Windows-Befehl kann ich noch "
+                               "nicht ausführen."), ('""', _um.CLOSE_APP_UNAVAILABLE)):
         orch, control = make_windows_orchestrator('{"action": "close_app", "args": {"name": %s}}' % raw_name)
         control.close_app.return_value = "unavailable"
         reply = orch.handle_windows("Schließe irgendwas")
-        assert reply == _um.CLOSE_APP_UNAVAILABLE, (raw_name, reply)
+        assert reply == expected, (raw_name, reply)
         assert reply != "Dabei ist etwas schiefgegangen."
 
 

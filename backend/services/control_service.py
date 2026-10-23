@@ -41,6 +41,7 @@ import urllib.parse
 from pathlib import Path
 
 from backend.services.config import get as cfg_get
+from backend.services.windows_agent import app_aliases
 
 logger = logging.getLogger("trinity.control_service")
 
@@ -215,6 +216,10 @@ class ControlService:
                     "versuche WindowsAgentService-Fallback", name, target, exc,
                 )
         return self.windows_agent.open_app(name)
+
+    def app_aliases(self, name: str) -> set[str]:
+        """Alle Namen, unter denen config/apps.json und WindowsAgentService dasselbe Programm kennen."""
+        return app_aliases(name, self._apps)
 
     # ------------------------------------------------------------------
     def focus_window(self, name: str) -> bool:
