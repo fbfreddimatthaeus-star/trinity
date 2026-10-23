@@ -2436,13 +2436,42 @@ class TrinityCore:
             # Intent für etwas, das der Nutzer nachweislich oft will, geht einer allgemeinen Idee vor.
             suggestion = self_optimize.generate_new_intent_suggestion(self.router, decisions=self.decision_engine)
             if suggestion is None:
-                suggestion = self_optimize.generate_structured_suggestion(model_router=self.router)
+                suggestion = self_optimize.generate_structured_suggestion(model_router=self.router,
+                                                                          planner=self._self_dev_planner)
             if suggestion is not None:
                 self.self_dev.advance_to_proof(suggestion["id"])
             else:
-                logger.info("trigger_self_dev_cycle: kein Vorschlag erzeugt (keine Interaktionen oder LLM ohne konkrete Idee)")
+                logger.info("trigger_self_dev_cycle: kein Vorschlag erzeugt (kein belegtes Problem oder keine brauchbare Idee)")
+                # 2026-10-23: vorher endete das still — der Nutzer wartete auf eine Meldung, die nie kam
+                text = user_messages.SELF_DEV_NOTHING_FOUND
+                try:
+                    self.telegram.send_message_sync(text)
+                except Exception as exc:  # noqa: BLE001 — Regel 4
+                    logger.warning("Selbstentwicklungs-Meldung per Telegram nicht zugestellt: %s", exc)
+                self.notify(text, level="info")
         except Exception as exc:  # noqa: BLE001 — Regel 4: nie crashen
             logger.error("Selbstentwicklungs-Vorschlag konnte nicht erzeugt werden: %s", exc)
+
+    def _self_dev_planner(self, system_prompt: str, prompt: str) -> dict | None:
+        """Linie S „Vorschlagsqualität“ (2026-10-23): den Vorschlag zu einem belegten Problem schreibt Groq
+        (gpt-oss-120b) — live erkannte es die richtige Änderung am gezeigten Code deutlich öfter als qwen2.5:7b. Die
+        Belege enthalten Sätze des Nutzers, für die Datenschleuse also ein Gespräch: nur zu Groq (Nutzer-Entscheidung
+        2026-10-22), nie zu OpenRouter. Nur mit eingeschalteter Rolle `specialists.roles.fast`; `self_dev.planner:
+        "local"` schaltet es ab (Regel 9). Jeder Fehler -> None -> das lokale Modell plant (Regel 4)."""
+        try:
+            settings = load_settings()
+            if str(cfg_get(settings, "self_dev.planner", "auto") or "auto").lower() == "local":
+                return None
+            provider, model = SpecialistRouter(settings, cloud=self.cloud).target("fast")
+            if provider is None:
+                return None
+            reply = self.cloud.call_sync(provider, model, [{"role": "user", "content": prompt}],
+                                         system_prompt=system_prompt, max_tokens=3000, timeout=60, task_type="chat")
+        except Exception as exc:  # noqa: BLE001 — Regel 4: lokal plant
+            logger.info("Selbstentwicklungs-Planer über Groq fehlgeschlagen (%s) — lokal", exc)
+            return None
+        text = str((reply or {}).get("text") or "").strip()
+        return {"text": text, "source": f"{provider}:{model}"} if text else None
 
     def send_weekly_cost_report(self) -> None:
         """Zieldatei 9.4.14 — freitags 18:00 über APScheduler ausgelöst

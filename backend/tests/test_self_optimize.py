@@ -222,67 +222,72 @@ def test_generate_structured_suggestion_none_without_interactions():
     router.ask.assert_not_called()
 
 
-def test_generate_structured_suggestion_valid_json_produces_entry():
-    self_optimize.log_interaction("Frage", "Antwort", source="fallback")
+# Seit 2026-10-23 nur zu einem belegten Problem (test_suggestion_quality.py): eine Windows-Absage in den Interaktionen
+# ist der Anlass, ihre Stelle Orchestrator._handle_windows in orchestrator.py.
+ORCHESTRATOR = "backend/agents/orchestrator.py"
+
+
+@pytest.fixture
+def evidence(monkeypatch):
+    monkeypatch.setattr(self_optimize, "_last_change", lambda rel: datetime(2020, 1, 1, tzinfo=timezone.utc))
+    self_optimize.log_interaction("Öffne mir die Augen", "Diesen Windows-Befehl kann ich noch nicht ausführen.",
+                                  intent="windows", source="orchestrator")
+
+
+def _idea(**fields) -> str:
+    idea = {"none": False, "evidence": 1, "description": "In _handle_windows nachfragen, welches Programm gemeint ist.",
+            "rationale": "Häufige Absagen", "target_files": [ORCHESTRATOR], "category": "reliability", **fields}
+    return json.dumps(idea, ensure_ascii=False)
+
+
+def test_generate_structured_suggestion_valid_json_produces_entry(evidence):
     router = MagicMock()
-    router.ask.return_value = {"text": (
-        '{"description": "Timeout erhöhen", "rationale": "Häufige Timeouts", '
-        '"target_files": ["backend/services/model_router.py"], "category": "reliability"}'
-    )}
+    router.ask.return_value = {"text": _idea()}
     entry = self_optimize.generate_structured_suggestion(router)
     assert entry is not None
     assert entry["status"] == "proposed"
-    assert entry["target_files"] == ["backend/services/model_router.py"]
+    assert entry["target_files"] == [ORCHESTRATOR]
     assert entry["category"] == "reliability"
     assert entry["id"].startswith("sd-")
     # landet auch in der normalen Queue (Kompatibilität mit ProactiveAgent)
     assert self_optimize.get_pending_suggestion()["id"] == entry["id"]
-    # STATUS.md "Bekannte Probleme": bis zu 30 Interaktionen im Prompt —
+    # STATUS.md "Bekannte Probleme": langer Prompt (heute Belege samt Code) —
     # braucht mehr als die normalen 40s Chat-Timeout.
     assert router.ask.call_args.kwargs.get("extended_timeout") is True
 
 
-def test_generate_structured_suggestion_rejects_unsafe_target_without_queuing():
-    self_optimize.log_interaction("Frage", "Antwort")
+def test_generate_structured_suggestion_rejects_unsafe_target_without_queuing(evidence):
     router = MagicMock()
-    router.ask.return_value = {"text": '{"description": "x", "rationale": "y", "target_files": ["electron/main.js"], "category": "bugfix"}'}
+    router.ask.return_value = {"text": _idea(target_files=[ORCHESTRATOR, "electron/main.js"])}
     entry = self_optimize.generate_structured_suggestion(router)
     assert entry is None
     assert self_optimize._read_optimize_queue() == []  # nichts Unsicheres gespeichert
 
 
-def test_generate_structured_suggestion_none_field_returns_none():
-    self_optimize.log_interaction("Frage", "Antwort")
+def test_generate_structured_suggestion_none_field_returns_none(evidence):
     router = MagicMock()
     router.ask.return_value = {"text": '{"none": true}'}
     assert self_optimize.generate_structured_suggestion(router) is None
+    router.ask.assert_called_once()
 
 
-def test_generate_structured_suggestion_invalid_json_returns_none():
-    self_optimize.log_interaction("Frage", "Antwort")
+def test_generate_structured_suggestion_invalid_json_returns_none(evidence):
     router = MagicMock()
     router.ask.return_value = {"text": "Klar, mach ich!"}
     assert self_optimize.generate_structured_suggestion(router) is None
+    router.ask.assert_called_once()
 
 
-def test_generate_structured_suggestion_strips_markdown_fence():
-    self_optimize.log_interaction("Frage", "Antwort")
+def test_generate_structured_suggestion_strips_markdown_fence(evidence):
     router = MagicMock()
-    router.ask.return_value = {"text": (
-        '```json\n{"description": "x", "rationale": "y", '
-        '"target_files": ["backend/services/model_router.py"], "category": "bugfix"}\n```'
-    )}
+    router.ask.return_value = {"text": "```json\n" + _idea(category="bugfix") + "\n```"}
     entry = self_optimize.generate_structured_suggestion(router)
     assert entry is not None
 
 
-def test_get_and_update_suggestion_by_id():
-    self_optimize.log_interaction("a", "b")
+def test_get_and_update_suggestion_by_id(evidence):
     router = MagicMock()
-    router.ask.return_value = {"text": (
-        '{"description": "x", "rationale": "y", '
-        '"target_files": ["backend/services/model_router.py"], "category": "bugfix"}'
-    )}
+    router.ask.return_value = {"text": _idea(category="bugfix")}
     entry = self_optimize.generate_structured_suggestion(router)
 
     fetched = self_optimize.get_suggestion_by_id(entry["id"])
@@ -295,13 +300,9 @@ def test_get_and_update_suggestion_by_id():
     assert self_optimize.update_suggestion("does-not-exist", status="x") is False
 
 
-def test_list_suggestions_by_status():
-    self_optimize.log_interaction("a", "b")
+def test_list_suggestions_by_status(evidence):
     router = MagicMock()
-    router.ask.return_value = {"text": (
-        '{"description": "x", "rationale": "y", '
-        '"target_files": ["backend/services/model_router.py"], "category": "bugfix"}'
-    )}
+    router.ask.return_value = {"text": _idea(category="bugfix")}
     entry = self_optimize.generate_structured_suggestion(router)
     assert [e["id"] for e in self_optimize.list_suggestions_by_status("proposed")] == [entry["id"]]
     assert self_optimize.list_suggestions_by_status("deployed") == []

@@ -3322,3 +3322,52 @@ Der alte Rückfrage-Eintrag bleibt unverändert in `memory/optimize_queue.json`.
 **Offen (Linie S, Vorschlagsqualität):** Der strukturierte Vorschlag kommt vom lokalen 7B und war schwach. Er war vage („Metadaten fürs Dashboard“), stand in Sie-Form und beruhte auf keinem echten Problem aus den Interaktionen.
 
 Tests: +7 neue (`test_self_dev_orchestrator.py`, `test_self_optimize.py`), ein bestehender auf das Format „Trinity sollte“ umgestellt. Volle Suite **1964 passed, 1 skipped**.
+
+## 2026-10-23 — Vorschlagsqualität (Linie S): nur noch belegte Probleme, Groq plant, ehrliche Meldung ohne Anlass
+
+**Ausgangslage:**
+- `generate_structured_suggestion` gab dem lokalen 7B die Gespräche der letzten 24 h und eine Liste mit ~100 Dateinamen, ohne Problem-Signale und ohne Code.
+- Bilanz seit September: 27 strukturierte Vorschläge, 15 `codegen_failed`, keine bestätigte Wirkung. Beispiele: „Füge eine Funktion hinzu, die den aktuellen Zeitpunkt zurückgibt“, „Optimiere die Bildgenerierung für bessere Leistung“.
+- In den letzten 14 Tagen gab es nur 10 echte Gespräche.
+
+**Neu:**
+- **Belege statt Gesprächsprotokoll (`collect_evidence`, 14 Tage):**
+  - **Was als Beleg zählt:** Fehlerantworten an den Nutzer („kann ich nicht“, „nicht verstanden“, „konnte … nicht“ …) und Warnungen/Fehler aus `logs/trinity.log`.
+  - **Code-Stelle:** Jeder Beleg bekommt seine Stelle per `ast`. Bei Antworten ist das der feste Text im Code; bei Konstanten wie `user_messages.X` die erste Funktion, die sie benutzt. Bei Log-Zeilen der `logger`-Aufruf im Modul des Loggers. Dazu kommt der Code-Auszug: die Funktion, bei langen Funktionen Kopf und 60 Zeilen um die Stelle.
+  - **Nicht dabei:** Fallback-Antworten (Infrastruktur), geschützte Dateien (z.B. `telegram_service.py`, echt 21 Poll-Warnungen), die Claude-Key-Warnung (Nutzer-Entscheidung), Belege ohne Code-Stelle und Belege, deren Datei seit dem letzten Auftreten geändert wurde („vermutlich erledigt“). Ebenso Belege, zu denen es in 14 Tagen schon einen Vorschlag gab.
+  - **Reihenfolge:** Antworten an den Nutzer vor Log-Warnungen, häufige vor seltenen.
+- **Vorschlag nur zu einem Beleg:** Das Modell sieht bis zu 4 Belege samt Code und muss die Nummer nennen.
+  - **Prüfung danach:** Die Datei des Belegs muss unter den Zielen sein, die Ziele müssen zulässig sein, keine Sie-Form.
+  - **Was der Vorschlag mitbringt:** Die Beschreibung nennt die Stelle, denn der Codegen sieht nur sie. Die Begründung endet mit „Anlass: …“, das steht auch in der Telegram-Anfrage. Der Eintrag speichert `evidence` und `planned_by`.
+  - Bei Antworten nennt der Beleg zusätzlich den erkannten Befehl und dass die Erkennung in `classify_intent` sitzt.
+  - Die Aufgabe enthält Trinitys Ehrlichkeitsregel: keine Antwort, die eine Aktion bestätigt, die nicht passiert.
+- **Planer Groq (`TrinityCore._self_dev_planner`):** Er schreibt den Vorschlag, wenn `specialists.roles.fast` an ist; `self_dev.planner: "local"` schaltet ihn ab.
+  - **Datenschleuse:** Die Belege enthalten Sätze des Nutzers und gelten deshalb als Gespräch. Sie gehen nur zu Groq (Nutzer-Entscheidung 2026-10-22), nie zu OpenRouter. Der System-Prompt ist als fester Text freigegeben.
+  - **Länge:** Der Prompt bleibt unter 11 000 Zeichen. Live waren es erst 13 625, die Schleuse kappt Gespräche bei 12 000, und die Aufgabe am Ende fehlte.
+  - **Rückfall:** Bei Fehler, Ratenlimit oder unbrauchbarer Antwort plant das lokale Modell (JSON-Schema).
+- **Ohne Beleg kein Modellaufruf.** Trinity meldet per Telegram und HUD: „Diesmal kein Vorschlag — ich habe kein belegtes Problem gefunden …“ Die Bestätigung beim Start heißt jetzt „… ich melde mich mit dem Ergebnis.“
+
+**Messung** auf Kopien der echten Logs, 60 Tage, ohne den Filter „seitdem geändert“, damit es überhaupt Belege gibt: 11 Belege, Stellen alle korrekt. Bewertung der Änderung von mir, je Lauf:
+
+| | alt (7B, 24 h Gespräche) | Belege + qwen2.5:7b | Belege + Groq, Runde 1 | Runde 2 (+ Ehrlichkeitsregel) | Runde 3 (+ erkannter Befehl) |
+|---|---|---|---|---|---|
+| Vorschläge | 5/6 | 5/6 | 5/5 | 5/5 | 5/5 |
+| echter Anlass, richtige Datei und Funktion | 0/5 | **5/5** | **5/5** | **5/5** | **5/5** |
+| Sie-Form | 5/5 | 0 | 0 | 0 | 0 |
+| brauchbare Änderung | 0/5 | 1/5 | **2/5** | 0/5 | 0/5 (2 mit richtigem Ansatz an falscher Stelle) |
+| schädlich | 0 | 1 („Timeout auf 10 s“) | 1 („Ich starte jetzt …“) | 0 | 0 |
+
+**Einordnung (ehrlich):**
+- **Gelöst:**
+  - Kein erfundener Vorschlag ohne Anlass mehr, jeder sitzt an der richtigen Stelle.
+  - Ohne Beleg sagt Trinity das, statt sich etwas auszudenken.
+  - Groq braucht ~3 s statt bis zu 150 s lokal und sieht im Code mehr, z.B. das fehlende Warten nach einem Gemini-Ratenlimit.
+- **Nicht gelöst – die Änderung selbst ist oft schwach:** Groq bleibt am gezeigten Code hängen, statt die Ursache davor zu suchen, und schlägt z.B. vor, dem Nutzer JSON zurückzugeben. Das Messmaterial ist allerdings ungünstig: Fast alle Belege sind schon behoben (Windows-Absage, heute) oder veraltet (deepseek-14B, der alte Groq-Key). Richtig wäre meist „kein Vorschlag“ gewesen.
+- **Im echten Betrieb gibt es gerade gar keinen Beleg:** Alles im Log ist behoben, Infrastruktur, geschützt oder Nutzer-Entscheidung. Ein Zyklus meldet jetzt also ehrlich „kein belegtes Problem“.
+- **Weiter offen:**
+  - Mehr Kontext für die Ursache (Erkennung, aktuelle Modelle).
+  - Ein zweiter Prüfschritt vor dem Codegen.
+  - Vor allem echte Nutzung, damit echte Belege entstehen.
+  - Die Telegram-Genehmigung bleibt das letzte Tor.
+
+Tests: `backend/tests/test_suggestion_quality.py` (25). Die alten Generator-Tests sind auf einen belegten Anlass umgestellt (vorher liefen 3 davon ohne Anlass ins Leere und prüften nichts mehr). `conftest` leitet `TRINITY_LOG_PATH` um. Volle Suite **1987 passed, 1 skipped**.

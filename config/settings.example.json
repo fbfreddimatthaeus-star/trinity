@@ -274,7 +274,8 @@
     "unload_models_before_tests": true,
     "effect_check_hours": 24,
     "weekly_question": true,
-    "weekly_question_days": 7
+    "weekly_question_days": 7,
+    "planner": "auto"
   },
   "data_gate": {
     "enabled": true,

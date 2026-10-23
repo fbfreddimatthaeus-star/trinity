@@ -20,6 +20,7 @@ identity.md).
 """
 from __future__ import annotations
 
+import ast
 import json
 import logging
 import re
@@ -29,11 +30,14 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
+from backend.services.data_gate import register_safe_system_prompt
+
 logger = logging.getLogger("trinity.self_optimize")
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 INTERACTIONS_PATH = PROJECT_ROOT / "logs" / "interactions.json"
 OPTIMIZE_QUEUE_PATH = PROJECT_ROOT / "memory" / "optimize_queue.json"
+TRINITY_LOG_PATH = PROJECT_ROOT / "logs" / "trinity.log"     # nur gelesen: Warnungen als Belege (collect_evidence)
 
 # Zieldatei Phase 6 (Qualitäts-Gate): 48h-Beobachtungszeitraum nach dem
 # ersten scharfen Selbstentwicklungs-Test, danach fragt Trinity proaktiv
@@ -127,33 +131,359 @@ def _validate_target_file(rel_path) -> tuple[bool, str]:
     return True, "ok"
 
 
-def _list_eligible_target_files() -> list[str]:
-    """Echte, aktuell vorhandene backend/-Dateien, die als Selbstentwicklungs-
-    Ziel infrage kommen (gleiche Kriterien wie validate_target_files, siehe
-    dort). Wird dem Modell als Auswahlliste in den Prompt gegeben — ohne sie
-    rät das Modell plausibel klingende, aber nicht existierende Dateinamen
-    (real beobachtet: 'weather_service.py', 'security_validator.py',
-    'config_manager.py' — keine davon existiert), die validate_target_files
-    danach ohnehin ablehnt. __init__.py ausgeschlossen (kein sinnvolles Ziel)."""
-    files = []
-    for path in sorted(PROJECT_ROOT.glob("backend/**/*.py")):
-        rel = path.relative_to(PROJECT_ROOT).as_posix()
-        if rel.startswith("backend/tests/"):
-            continue
-        if rel in SELF_DEV_PROTECTED_PATHS:
-            continue
-        if path.name == "__init__.py":
-            continue
-        files.append(rel)
-    return files
-
-
 def _new_suggestion_id() -> str:
     stamp = datetime.now(timezone.utc).strftime("%Y%m%d-%H%M%S")
     return f"sd-{stamp}-{secrets.token_hex(2)}"
 
 
-def generate_structured_suggestion(model_router) -> dict[str, Any] | None:
+# ----------------------------------------------------------------------
+# Belegte Anlässe (2026-10-23, Linie S „Vorschlagsqualität“)
+# ----------------------------------------------------------------------
+# Live gemessen (qwen2.5:7b, Kopie der echten Logs): 5 von 6 Vorschlägen des alten Generators waren vage, ohne Anlass,
+# in Sie-Form und oft an der falschen Datei („Selbstoptimierung prüfen“ in control_service.py); keiner der
+# strukturierten Vorschläge seit September hatte eine bestätigte Wirkung. Das Modell bekam nur die Gespräche eines
+# Tages und eine Liste mit ~100 Dateinamen. Seitdem schlägt Trinity nur noch zu einem BELEGTEN Problem vor: eine
+# Fehlerantwort an den Nutzer oder eine Warnung im Log — jeweils mit der Code-Stelle, aus der sie kommt, und deren
+# Code im Prompt.
+EVIDENCE_LOOKBACK_DAYS = 14
+EVIDENCE_IN_PROMPT = 4
+_EXCERPT_MAX_LINES = 60
+_FAILURE_REPLY_RE = re.compile(
+    r"kann ich (?:noch |gerade |aktuell )?nicht|nicht verstanden|konnte .{0,80}nicht|nicht gefunden|"
+    r"finde ich (?:gerade )?nicht|schiefgegangen|nicht eingerichtet|nicht erreichbar|nicht verfügbar|"
+    r"hat nicht geklappt|funktioniert (?:gerade )?nicht", re.IGNORECASE)
+# Keine Aufgabe für den Code: bewusst so entschieden (Claude bleibt Platzhalter, Nutzer-Entscheidung).
+_NOT_A_CODE_PROBLEM = ("Kein echter Anthropic-Key",)
+_LOG_LINE_RE = re.compile(r"^(\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}),\d+ \[(WARNING|ERROR|CRITICAL)\] (trinity[\w.]*): (.*)$")
+_LOG_METHODS = {"warning", "error", "exception", "critical"}
+_PLACEHOLDER_RE = re.compile(r"%[-#0 +]*\d*(?:\.\d+)?[sdrfi]")
+_LEVEL_DE = {"WARNING": "Warnung", "ERROR": "Fehler", "CRITICAL": "Schwerer Fehler"}
+_SIE_FORM_RE = re.compile(r"\b(?:Sie|Ihnen|Ihre[nmrs]?)\b")
+# Live 2026-10-23: 13 625 Zeichen — die Datenschleuse kappt Gespräche bei 12 000 (DEFAULT_MAX_CHARS), die Aufgabe am
+# Ende fehlte, und Groq schrieb Fließtext statt JSON. Belege enthalten Sätze des Nutzers, gelten also als Gespräch.
+SUGGESTION_PROMPT_MAX_CHARS = 11000
+# Fester, unpersönlicher Text — darf durch die Schleuse (sonst ersetzt sie ihn durch den Trinity-Gesprächsprompt
+# „antworte kurz, höchstens 3-4 Sätze“, der kein JSON verlangt).
+SUGGESTION_SYSTEM_PROMPT = register_safe_system_prompt(
+    "Du verbesserst Trinity, einen Sprachassistenten, anhand belegter Probleme aus ihren Protokollen. Du antwortest "
+    "ausschließlich mit einem JSON-Objekt."
+)
+_SUGGESTION_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "none": {"type": "boolean"},
+        "evidence": {"type": "integer"},
+        "description": {"type": "string"},
+        "rationale": {"type": "string"},
+        "target_files": {"type": "array", "items": {"type": "string"}},
+        "category": {"type": "string", "enum": sorted(_SUGGESTION_CATEGORIES)},
+    },
+    "required": ["none", "evidence", "description", "rationale", "target_files", "category"],
+}
+
+
+def _text_pattern(node) -> tuple[re.Pattern, str] | None:
+    """Regex für einen festen Text im Code („…“, f„…“, „… %s …“): die festen Teile wörtlich, Platzhalter beliebig.
+    Unter 12 festen Zeichen passt ein Text auf zu vieles."""
+    if isinstance(node, ast.Constant) and isinstance(node.value, str):
+        parts = _PLACEHOLDER_RE.split(node.value)
+    elif isinstance(node, ast.JoinedStr):
+        parts, current = [], ""
+        for value in node.values:
+            if isinstance(value, ast.Constant) and isinstance(value.value, str):
+                current += value.value
+            else:
+                parts.append(current)
+                current = ""
+        parts.append(current)
+    else:
+        return None
+    if sum(len(part.strip()) for part in parts) < 12:
+        return None
+    return re.compile(".*?".join(re.escape(part) for part in parts), re.DOTALL), "…".join(p for p in parts if p)
+
+
+def _code_texts() -> tuple[list[dict[str, Any]], dict[str, list[dict[str, Any]]]]:
+    """Alle festen Texte im Backend (ohne Tests) mit ihrer Stelle — Datei, Funktion („Klasse.methode“, Zeilen), ob
+    ein logger-Aufruf sie schreibt, ob sie einer Modul-Konstante gehören — und wo Namen in Funktionen benutzt werden
+    (für Texte wie user_messages.CLOSE_APP_UNAVAILABLE: die Stelle ist der Aufrufer, nicht die Konstante)."""
+    texts: list[dict[str, Any]] = []
+    uses: dict[str, list[dict[str, Any]]] = {}
+    for path in sorted((PROJECT_ROOT / "backend").rglob("*.py")):
+        rel = path.relative_to(PROJECT_ROOT).as_posix()
+        if rel.startswith("backend/tests/") or "__pycache__" in rel:
+            continue
+        try:
+            tree = ast.parse(path.read_text(encoding="utf-8"))
+        except (OSError, SyntaxError, UnicodeDecodeError, ValueError):
+            continue
+        log_args = {id(node.args[0]) for node in ast.walk(tree) if isinstance(node, ast.Call) and node.args
+                    and isinstance(node.func, ast.Attribute) and node.func.attr in _LOG_METHODS}
+
+        def visit(node, scope, function, constant, rel=rel, log_args=log_args):
+            for child in ast.iter_child_nodes(node):
+                if isinstance(child, ast.Expr) and isinstance(child.value, ast.Constant):
+                    continue                                                        # Docstring
+                if isinstance(child, ast.ClassDef):
+                    visit(child, [*scope, child.name], function, None)
+                elif isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                    name = ".".join([*scope, child.name])
+                    visit(child, [*scope, child.name], (name, child.lineno, child.end_lineno), None)
+                elif isinstance(child, (ast.Constant, ast.JoinedStr)):
+                    found = _text_pattern(child)
+                    if found:
+                        texts.append({"pattern": found[0], "fixed": found[1], "file": rel, "line": child.lineno,
+                                      "function": function, "is_log": id(child) in log_args, "constant": constant})
+                else:
+                    if function and isinstance(child, (ast.Attribute, ast.Name)):
+                        word = child.attr if isinstance(child, ast.Attribute) else child.id
+                        uses.setdefault(word, []).append({"file": rel, "line": child.lineno, "function": function})
+                    target = None
+                    if function is None and isinstance(child, ast.Assign) and len(child.targets) == 1 \
+                            and isinstance(child.targets[0], ast.Name):
+                        target = child.targets[0].id
+                    visit(child, scope, function, target or constant)
+
+        visit(tree, [], None, None)
+    return texts, uses
+
+
+def _place_of(texts, uses, message: str, is_log: bool, files: set[str] | None = None) -> dict[str, Any] | None:
+    """Woher kommt dieser Text? Der längste passende feste Text gewinnt, bei Gleichstand der in einer Funktion. Gehört
+    er einer Modul-Konstante, ist die Stelle die erste Funktion, die sie benutzt."""
+    best, best_rank = None, None
+    for text in texts:
+        if text["is_log"] != is_log or (files is not None and text["file"] not in files):
+            continue
+        if not text["pattern"].fullmatch(message):
+            continue
+        rank = (len(text["fixed"]), text["function"] is not None)
+        if best_rank is None or rank > best_rank:
+            best, best_rank = text, rank
+    if best is None:
+        return None
+    place = {"file": best["file"], "line": best["line"], "function": None, "span": None, "fixed": best["fixed"]}
+    if best["function"]:
+        place.update(function=best["function"][0], span=best["function"][1:])
+    elif best["constant"]:
+        callers = [u for u in uses.get(best["constant"], []) if u["file"] != best["file"]] or uses.get(best["constant"], [])
+        if callers:
+            caller = callers[0]
+            place.update(file=caller["file"], line=caller["line"], function=caller["function"][0],
+                         span=caller["function"][1:])
+    return place
+
+
+def _excerpt(rel: str, span: tuple[int, int] | None, line: int) -> str:
+    """Der Code der Stelle: die ganze Funktion, bei langen Funktionen ihr Kopf und 60 Zeilen um die Stelle."""
+    try:
+        lines = (PROJECT_ROOT / rel).read_text(encoding="utf-8").splitlines()
+    except OSError:
+        return ""
+    head = ""
+    start, end = span if span else (max(1, line - 8), line + 8)
+    if end - start + 1 > _EXCERPT_MAX_LINES:
+        trimmed = max(start, line - _EXCERPT_MAX_LINES // 2)
+        if trimmed > start:
+            head = lines[start - 1] + "\n    …\n"
+        start, end = trimmed, min(end, line + _EXCERPT_MAX_LINES // 2)
+    return head + "\n".join(lines[start - 1:end])
+
+
+def _shorten(text: str, limit: int) -> str:
+    text = " ".join(str(text or "").split())
+    return text if len(text) <= limit else text[: limit - 1].rstrip() + "…"
+
+
+def _summary(item: dict[str, Any]) -> str:
+    since = item["first_seen"].astimezone().strftime("%d.%m.")
+    if item["kind"] == "antwort":
+        asked = "; ".join(f"„{_shorten(example, 80)}“" for example in item["examples"])
+        recognized = f" (erkannt als Befehl „{item['intent']}“)" if item.get("intent") not in (None, "", "chat", "default") else ""
+        return f"Trinity antwortete {item['count']}× seit {since} „{_shorten(item['text'], 160)}“ — auf {asked}{recognized}"
+    return f"{_LEVEL_DE.get(item['level'], 'Warnung')} im Log, {item['count']}× seit {since}: „{_shorten(item['text'], 200)}“"
+
+
+def _last_change(rel: str) -> datetime:
+    """Wann die Datei zuletzt geändert wurde — ein Beleg von davor ist vermutlich schon behoben."""
+    return datetime.fromtimestamp((PROJECT_ROOT / rel).stat().st_mtime, tz=timezone.utc)
+
+
+def _created_since(entry: dict[str, Any], cutoff: datetime) -> bool:
+    try:
+        return datetime.fromisoformat(str(entry.get("created_at") or entry.get("timestamp"))) >= cutoff
+    except ValueError:
+        return False
+
+
+def collect_evidence(now: datetime | None = None, days: int = EVIDENCE_LOOKBACK_DAYS) -> list[dict[str, Any]]:
+    """Belegte Probleme der letzten `days` Tage, jeweils mit Code-Stelle und Code-Auszug, Fehlerantworten an den
+    Nutzer vor Log-Warnungen, häufige vor seltenen. Nicht dabei: Antworten des Fallback-Pfads (Infrastruktur, kein
+    Verhalten), Belege ohne auffindbare Code-Stelle oder an geschützten Dateien, Belege, deren Datei seit dem letzten
+    Auftreten geändert wurde (vermutlich erledigt), und Belege, zu denen es in diesem Zeitraum schon einen Vorschlag gab."""
+    now = now or datetime.now(timezone.utc)
+    cutoff = now - timedelta(days=days)
+    texts, uses = _code_texts()
+    found: dict[str, dict[str, Any]] = {}
+
+    def add(kind: str, place: dict[str, Any], when: datetime, text: str, example: str, level: str = "",
+            intent: str = "") -> None:
+        key = f"{kind}:{place['file']}:{place['function'] or ''}:{place['fixed'][:60]}"
+        item = found.setdefault(key, {
+            "key": key, "kind": kind, "file": place["file"], "function": place["function"], "span": place["span"],
+            "line": place["line"], "count": 0, "first_seen": when, "last_seen": when, "examples": [], "text": text,
+            "level": level, "intent": intent,
+        })
+        item["count"] += 1
+        item["first_seen"], item["last_seen"] = min(item["first_seen"], when), max(item["last_seen"], when)
+        if example and example not in item["examples"] and len(item["examples"]) < 2:
+            item["examples"].append(example)
+
+    for entry in _read_interactions():
+        if entry.get("type") != "interaction" or entry.get("source") == "fallback":
+            continue
+        try:
+            when = datetime.fromisoformat(entry["timestamp"])
+        except (KeyError, TypeError, ValueError):
+            continue
+        reply = str(entry.get("trinity_text") or "").strip()
+        if not cutoff <= when <= now or not _FAILURE_REPLY_RE.search(reply):
+            continue
+        place = _place_of(texts, uses, reply, is_log=False)
+        if place:
+            add("antwort", place, when, reply, str(entry.get("user_text") or "").strip(),
+                intent=str(entry.get("intent") or ""))
+
+    try:
+        log_lines = TRINITY_LOG_PATH.read_text(encoding="utf-8", errors="replace").splitlines()
+    except OSError:
+        log_lines = []
+    for line in log_lines:
+        match = _LOG_LINE_RE.match(line)
+        if not match or any(marker in match.group(4) for marker in _NOT_A_CODE_PROBLEM):
+            continue
+        try:
+            when = datetime.strptime(match.group(1), "%Y-%m-%d %H:%M:%S").astimezone()    # Ortszeit wie im Log
+        except ValueError:
+            continue
+        if not cutoff <= when <= now:
+            continue
+        module = match.group(3).rsplit(".", 1)[-1]
+        files = {text["file"] for text in texts if Path(text["file"]).stem == module}
+        message = match.group(4).strip()
+        place = _place_of(texts, uses, message, is_log=True, files=files)
+        if place:
+            add("log", place, when, message, "", level=match.group(2))
+
+    proposed = {(entry.get("evidence") or {}).get("key") for entry in _read_optimize_queue()
+                if _created_since(entry, cutoff)}
+    evidence = []
+    for item in found.values():
+        if item["key"] in proposed or not _validate_target_file(item["file"])[0]:
+            continue
+        try:
+            changed = _last_change(item["file"])
+        except OSError:
+            continue
+        if item["last_seen"] < changed:
+            continue
+        item["summary"] = _summary(item)
+        item["excerpt"] = _excerpt(item["file"], item["span"], item["line"])
+        evidence.append(item)
+    evidence.sort(key=lambda i: (i["kind"] != "antwort", -i["count"], -i["last_seen"].timestamp()))
+    return evidence
+
+
+def _suggestion_prompt(shown: list[dict[str, Any]]) -> str:
+    """Belege samt Code, dann die Aufgabe — höchstens SUGGESTION_PROMPT_MAX_CHARS: erst werden die Code-Auszüge kürzer,
+    dann fallen Belege vom Ende weg, die Aufgabe bleibt immer ganz."""
+    task = (
+        "Aufgabe: Wähle EIN Problem, dessen Behebung dem Nutzer am meisten bringt und das sich mit einer kleinen "
+        "Änderung an der gezeigten Stelle beheben lässt. Beschreibe die Änderung so konkret, dass ein Programmierer "
+        "sie ohne Rückfrage umsetzen kann: welche Funktion, und was sie danach anders macht. Neutral im Infinitiv "
+        "formulieren (z.B. „In _poll_loop eine Zeitüberschreitung nur noch einmal pro Stunde als Warnung "
+        "protokollieren“), nie mit „Sie“.\n"
+        "Bevorzuge additive Änderungen (eine zusätzliche Prüfung, ein neuer Text, eine kleine Hilfsfunktion samt "
+        "Aufruf) gegenüber Umbauten. Die Änderung muss im laufenden Betrieb etwas bewirken.\n"
+        # Live 2026-10-23 (gpt-oss-120b, 1 von 5): „bei ‚selbstentwicklungszyklus‘ sofort ‚Ich starte jetzt meinen
+        # Selbstentwicklungszyklus.‘ zurückgeben“ — genau die falsche Behauptung, die claims_self_dev_action abfängt.
+        "Trinity darf nie etwas behaupten, das nicht passiert: kein Antworttext, der eine Aktion bestätigt („Ich "
+        "starte …“, „… geöffnet“), ohne dass der Code sie wirklich ausführt.\n"
+        "Liegt keines der Probleme am Code (Netzwerk, fehlende Hardware, ein inzwischen ersetztes Modell, eine "
+        "Nutzer-Entscheidung) oder ist die Reaktion dort schon richtig, antworte mit none = true.\n"
+        "Antworte nur mit JSON: none (true/false), evidence (Nummer des Problems), description (1-2 Sätze: die "
+        "Änderung), rationale (1 Satz: was der Nutzer davon hat), target_files (Pfade wie bei „Stelle“, höchstens "
+        "drei; die Datei der Stelle gehört dazu), category (reliability, performance, code_quality oder bugfix)."
+    )
+    head = (f"BELEGTE PROBLEME aus Trinitys Protokollen der letzten {EVIDENCE_LOOKBACK_DAYS} Tage, jeweils mit der "
+            "Code-Stelle, aus der sie kommen:\n\n")
+    for max_lines in (_EXCERPT_MAX_LINES, 40, 25, 12):
+        for count in range(len(shown), 0, -1):
+            blocks = []
+            for number, item in enumerate(shown[:count], start=1):
+                code = "\n".join(str(item.get("excerpt") or "").splitlines()[:max_lines])
+                # Live 2026-10-23: ohne diesen Hinweis wollte gpt-oss-120b 5-mal den Windows-Parser flicken — die
+                # Ursache war die Erkennung davor („starte“ machte den Satz zum Windows-Befehl).
+                routing = ("\nDen Befehl wählt classify_intent (Stichwörter INTENT_KEYWORDS, backend/agents/"
+                           "orchestrator.py); war schon die Erkennung falsch, liegt die Ursache dort."
+                           if "erkannt als Befehl" in item["summary"] else "")
+                blocks.append(f"[{number}] {item['summary']}{routing}\nStelle: {item['file']}, "
+                              f"{item.get('function') or 'Modulebene'}\n```python\n{code}\n```")
+            prompt = head + "\n\n".join(blocks) + "\n\n" + task
+            if len(prompt) <= SUGGESTION_PROMPT_MAX_CHARS:
+                return prompt
+            if max_lines != 12:
+                break                      # erst kürzere Auszüge, dann weniger Belege
+    return prompt
+
+
+def _json_object(raw: str) -> dict[str, Any] | None:
+    """Das JSON-Objekt aus einer Modellantwort — auch in ```json-Zäunen oder mit Text davor/danach."""
+    raw = str(raw or "").strip()
+    fence = _JSON_FENCE_RE.search(raw)
+    if fence:
+        raw = fence.group(1).strip()
+    for candidate in (raw, raw[raw.find("{"): raw.rfind("}") + 1] if "{" in raw else ""):
+        try:
+            parsed = json.loads(candidate)
+        except json.JSONDecodeError:
+            continue
+        return parsed if isinstance(parsed, dict) else None
+    return None
+
+
+def _suggestion_from(parsed: dict[str, Any] | None, shown: list[dict[str, Any]]) -> dict[str, Any] | None:
+    """Prüft eine Modellantwort gegen die Belege: Nummer vorhanden, Datei der Stelle unter den Zielen, Ziele zulässig,
+    keine Sie-Form. Liefert die Felder des Vorschlags oder None (mit Grund im Log)."""
+    if not isinstance(parsed, dict) or parsed.get("none"):
+        return None
+    try:
+        number = int(parsed.get("evidence"))
+    except (TypeError, ValueError):
+        number = 0
+    if not 1 <= number <= len(shown):
+        logger.info("generate_structured_suggestion: Beleg %r gibt es nicht", parsed.get("evidence"))
+        return None
+    chosen = shown[number - 1]
+    target_files = [str(path).strip() for path in parsed.get("target_files") or [] if str(path).strip()]
+    valid, reason = validate_target_files(target_files)
+    if not valid or chosen["file"] not in target_files:
+        logger.info("generate_structured_suggestion: Ziele %s passen nicht zum Anlass %s (%s)", target_files,
+                    chosen["file"], reason)
+        return None
+    description = str(parsed.get("description") or "").strip()
+    if not description or _SIE_FORM_RE.search(description):
+        logger.info("generate_structured_suggestion: Beschreibung unbrauchbar: %r", description[:200])
+        return None
+    # Der Codegen bekommt nur die Beschreibung — sie muss die Stelle nennen.
+    if chosen.get("function") and chosen["function"].rsplit(".", 1)[-1] not in description:
+        description += f" (Stelle: {chosen['function']} in {chosen['file']})"
+    category = parsed.get("category") if parsed.get("category") in _SUGGESTION_CATEGORIES else "code_quality"
+    return {"chosen": chosen, "description": description, "rationale": str(parsed.get("rationale") or "").strip(),
+            "target_files": target_files, "category": category}
+
+
+def generate_structured_suggestion(model_router, now: datetime | None = None, planner=None) -> dict[str, Any] | None:
     """
     Zieldatei Block 5 (GATE) "SelfOptimizeService vollständig — generiert
     Verbesserungsvorschläge" — im Gegensatz zu run_nightly_analysis() (ein
@@ -161,116 +491,81 @@ def generate_structured_suggestion(model_router) -> dict[str, Any] | None:
     strukturierten Vorschlag, der die komplette Block-5-Pipeline
     durchlaufen kann (Codegen -> Test -> Genehmigung -> Deploy).
 
-    Nie ein Absturz (Regel 5): ohne model_router, ohne Interaktionen, bei
+    Seit 2026-10-23 nur zu einem belegten Problem (collect_evidence): das Modell sieht bis zu vier Belege mit ihrem
+    Code und muss sich auf genau einen beziehen; dessen Datei muss unter den Zielen sein, die Beschreibung nennt die
+    Stelle, die Begründung den Anlass. Ohne Beleg kein Modellaufruf. `planner(system, prompt) -> {"text", "source"}`
+    (TrinityCore._self_dev_planner: Groq durch die Datenschleuse) schreibt den Vorschlag, wenn es ihn gibt — live
+    erkannte gpt-oss-120b die richtige Änderung deutlich öfter als qwen2.5:7b. Ohne Planer, bei einem Fehler oder
+    einer unbrauchbaren Antwort plant das lokale Modell (JSON-Schema).
+
+    Nie ein Absturz (Regel 5): ohne model_router, ohne Beleg, bei
     ungültigem LLM-JSON oder bei einem Vorschlag, der die Sicherheits-
     Validierung nicht besteht, wird None zurückgegeben statt etwas
     Unsicheres in die Queue zu schreiben.
     """
     if model_router is None:
         return None
+    now = now or datetime.now(timezone.utc)
+    evidence = collect_evidence(now=now)
+    if not evidence:
+        logger.info("generate_structured_suggestion: kein belegtes Problem in den letzten %d Tagen", EVIDENCE_LOOKBACK_DAYS)
+        return None
+    shown = evidence[:EVIDENCE_IN_PROMPT]
+    prompt = _suggestion_prompt(shown)
 
-    cutoff = datetime.now(timezone.utc) - timedelta(hours=24)
-    interactions = []
-    for e in _read_interactions():
-        if e.get("type") != "interaction":
-            continue
+    idea, planned_by = None, "lokal"
+    if planner is not None:
         try:
-            ts = datetime.fromisoformat(e["timestamp"])
-        except (KeyError, ValueError):
-            continue
-        if ts >= cutoff:
-            interactions.append(e)
-    if not interactions:
-        return None
+            plan = planner(SUGGESTION_SYSTEM_PROMPT, prompt)
+        except Exception as exc:  # noqa: BLE001 — Regel 4: dann plant das lokale Modell
+            logger.info("generate_structured_suggestion: Planer fehlgeschlagen (%s) — lokal", exc)
+            plan = None
+        if plan:
+            idea = _suggestion_from(_json_object(plan.get("text")), shown)
+            if idea is None:
+                logger.info("generate_structured_suggestion: Planer-Antwort unbrauchbar — lokal: %r",
+                            str(plan.get("text"))[:200])
+            planned_by = str(plan.get("source") or "planer")
+    if idea is None:
+        planned_by = "lokal"
+        try:
+            result = model_router.ask(
+                SUGGESTION_SYSTEM_PROMPT,
+                [{"role": "user", "content": prompt}],
+                task_type="default",
+                # Belege samt Code (~3000 Tokens) — wie früher das 24h-Transkript mehr als die normalen 40 s
+                # (local_llm.self_dev_timeout_seconds, siehe ModelRouter).
+                extended_timeout=True,
+                response_format=_SUGGESTION_SCHEMA,
+            )
+        except Exception as exc:  # noqa: BLE001 — Regel 5: nie crashen
+            logger.warning("generate_structured_suggestion: Router-Aufruf fehlgeschlagen: %s", exc)
+            return None
+        parsed = _json_object((result or {}).get("text"))
+        if parsed is None:
+            logger.info("generate_structured_suggestion: kein gültiges JSON, kein Vorschlag: %r",
+                        str((result or {}).get("text"))[:200])
+            return None
+        idea = _suggestion_from(parsed, shown)
+        if idea is None:
+            return None
 
-    eligible_files = _list_eligible_target_files()
-    if not eligible_files:
-        logger.warning("generate_structured_suggestion: keine zulässige Ziel-Datei im Repo gefunden")
-        return None
-    file_list = "\n".join(f"- {f}" for f in eligible_files)
-
-    transcript = "\n".join(f"{e['user_text']} -> {e['trinity_text']}" for e in interactions[-30:])
-    prompt = (
-        "Hier sind Trinitys Interaktionen der letzten 24h:\n\n" + transcript + "\n\n"
-        "Schlage EINE konkrete, umsetzbare Verbesserung an GENAU EINER der "
-        "folgenden echten, tatsächlich vorhandenen Dateien vor (kein electron/, "
-        "keine Tests, erfinde KEINEN eigenen Dateinamen):\n" + file_list + "\n\n"
-        "WICHTIG für die Art der Änderung (real beobachtet, siehe STATUS.md "
-        "2026-09-19): bevorzuge additive, in sich abgeschlossene Änderungen "
-        "(eine neue kleine Hilfsfunktion samt ihrem Aufruf, ein neuer Konfigurationswert, eine "
-        "zusätzliche Prüfung in einer bestehenden Funktion) GEGENÜBER Änderungen, die bestehenden Kontrollfluss "
-        "umstrukturieren (z.B. bestehenden Code in eine neue Schleife/Bedingung "
-        "verschieben, bestehende Funktionen aufteilen) — letztere scheitern bei "
-        "der lokalen Codegenerierung deutlich häufiger. Schlage nur dann eine "
-        "Umstrukturierung vor, wenn eine additive Lösung das Problem eindeutig "
-        "nicht lösen kann.\n"
-        "Die Änderung muss im laufenden Betrieb etwas BEWIRKEN: eine neue Funktion "
-        "oder Methode zählt nur, wenn bestehender Code in einer der genannten Dateien sie auch "
-        "aufruft (nenne in der Beschreibung, wo). Eine Funktion, die nichts aufruft, "
-        "wird abgelehnt (P1.0, echt passiert am 27.09.).\n\n"
-        "Antworte AUSSCHLIESSLICH mit einem einzeiligen JSON-Objekt (keine Code-"
-        "Fences, keine Erklärung) mit den Feldern: "
-        '"description" (1 Satz, was geändert werden soll), '
-        '"rationale" (1 Satz, warum), '
-        '"target_files" (Liste mit einem Pfad EXAKT wie oben aufgeführt, z.B. '
-        '["backend/services/model_router.py"]; nur wenn die Änderung zwingend mehrere Dateien braucht — etwa ein '
-        'neuer Text in user_messages.py, den eine andere Datei benutzt — höchstens drei Pfade), '
-        '"category" (eines von: reliability, performance, code_quality, bugfix). '
-        'Wenn nichts Konkretes vorzuschlagen ist, antworte exakt mit {"none": true}.'
-    )
-    try:
-        result = model_router.ask(
-            "Du analysierst Interaktions-Logs eines Sprachassistenten und schlägst "
-            "konkrete Code-Verbesserungen vor. Du antwortest ausschließlich mit JSON.",
-            [{"role": "user", "content": prompt}],
-            task_type="chat",
-            # STATUS.md "Bekannte Probleme": bis zu 30 Interaktionen (~1000
-            # Tokens) Transkript im Prompt — real gemessen 64s bis über 150s
-            # auf der Referenz-Hardware, klar über dem normalen 40s-Chat-
-            # Timeout. Nur dieser Selbstentwicklungs-Pfad bekommt mehr Zeit
-            # (local_llm.self_dev_timeout_seconds, siehe ModelRouter).
-            extended_timeout=True,
-        )
-    except Exception as exc:  # noqa: BLE001 — Regel 5: nie crashen
-        logger.warning("generate_structured_suggestion: Router-Aufruf fehlgeschlagen: %s", exc)
-        return None
-
-    raw = (result.get("text") or "").strip()
-    fence_match = _JSON_FENCE_RE.search(raw)
-    if fence_match:
-        raw = fence_match.group(1).strip()
-
-    try:
-        parsed = json.loads(raw)
-    except json.JSONDecodeError:
-        logger.info("generate_structured_suggestion: kein gültiges JSON, kein Vorschlag: %r", raw[:200])
-        return None
-
-    if not isinstance(parsed, dict) or parsed.get("none"):
-        return None
-
-    target_files = parsed.get("target_files")
-    valid, reason = validate_target_files(target_files or [])
-    if not valid:
-        logger.info("generate_structured_suggestion: Vorschlag abgelehnt (%s): %r", reason, parsed)
-        return None
-
-    category = parsed.get("category") if parsed.get("category") in _SUGGESTION_CATEGORIES else "code_quality"
-    description = str(parsed.get("description", "")).strip()
-    rationale = str(parsed.get("rationale", "")).strip()
-    if not description:
-        return None
-
+    chosen = idea["chosen"]
     entry = {
         "id": _new_suggestion_id(),
-        "created_at": datetime.now(timezone.utc).isoformat(),
-        "timestamp": datetime.now(timezone.utc).isoformat(),  # Kompatibilität mit dem alten Schema
-        "based_on_interactions": len(interactions),
-        "suggestion": description,  # Kompatibilität: ProactiveAgent liest dieses Feld
-        "description": description,
-        "rationale": rationale,
-        "target_files": target_files,
-        "category": category,
+        "created_at": now.isoformat(),
+        "timestamp": now.isoformat(),  # Kompatibilität mit dem alten Schema
+        "based_on_interactions": chosen["count"],
+        "suggestion": idea["description"],  # Kompatibilität: ProactiveAgent liest dieses Feld
+        "description": idea["description"],
+        "rationale": f"{idea['rationale']} Anlass: {chosen['summary']}".strip(),
+        "target_files": idea["target_files"],
+        "category": idea["category"],
+        "evidence": {"key": chosen["key"], "kind": chosen["kind"], "summary": chosen["summary"],
+                     "file": chosen["file"], "function": chosen.get("function"), "count": chosen["count"],
+                     "last_seen": chosen["last_seen"].isoformat() if isinstance(chosen.get("last_seen"), datetime)
+                     else str(chosen.get("last_seen") or "")},
+        "planned_by": planned_by,
         "status": "proposed",
         "mentioned": False,
     }
@@ -282,7 +577,8 @@ def generate_structured_suggestion(model_router) -> dict[str, Any] | None:
     except OSError as exc:
         logger.warning("Konnte strukturierten Vorschlag nicht schreiben: %s", exc)
         return None
-    logger.info("Neuer strukturierter Selbstentwicklungs-Vorschlag: %s -> %s", entry["id"], target_files)
+    logger.info("Neuer strukturierter Selbstentwicklungs-Vorschlag: %s -> %s (Anlass: %s, geplant: %s)", entry["id"],
+                entry["target_files"], chosen["key"], planned_by)
     return entry
 
 

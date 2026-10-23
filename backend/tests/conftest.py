@@ -62,6 +62,7 @@ _REDIRECTED_FILES = (
     (telegram_service, "SETTINGS_PATH", "settings.json"),
     (self_optimize, "INTERACTIONS_PATH", "interactions.json"),
     (self_optimize, "OPTIMIZE_QUEUE_PATH", "optimize_queue.json"),
+    (self_optimize, "TRINITY_LOG_PATH", "trinity.log"),          # 2026-10-23: Warnungen als Belege (nur gelesen)
     (token_log, "TOKENS_PATH", "tokens.json"),
     (budget_guard, "STATE_PATH", "budget_state.json"),
     (telegram_service, "OFFSET_PATH", "telegram_offset.json"),
