@@ -3258,3 +3258,25 @@ Kurze Befehle prüft Jev nicht, deshalb kam das durch.
 - Weiter offen: Der `start`-Ausweichweg in `WindowsAgentService.open_app` meldet auch bei Namen, die Windows nicht findet, „geöffnet“. Ob Obsidian im Log wirklich aufging, ist deshalb unklar (`obsidian.exe` aus `apps.json` schlug fehl).
 
 Tests: `backend/tests/test_windows_grounding.py` (28). Ein alter Test angepasst: Ein Modell-Name „42“ wird jetzt gar nicht erst geschlossen. Volle Suite **1947 passed, 1 skipped**.
+
+## 2026-10-23 — App-Start ohne blinden `start`-Ausweichweg
+
+**Befund:** Fand `os.startfile` einen Namen nicht, rief `WindowsAgentService.open_app` `cmd /c start` auf und meldete sofort Erfolg, egal ob Windows das Programm fand. Nur lesend geprüft, unter dem Benutzer Administrator, unter dem das Backend läuft:
+- Obsidian liegt weder im Suchpfad noch in App Paths noch im Startmenü. „Obsidian geöffnet.“ im Log war also falsch.
+- Steam und Discord stehen nur im Startmenü. `start` findet sie dort nicht, meldete aber ebenfalls „geöffnet“.
+
+**Fix:**
+- `start` ist entfernt. Neu ist `find_app(name)`: Sie sucht zuerst im Suchpfad (`shutil.which`, mit .exe/.cmd), dann nach einer Verknüpfung im Startmenü (alle Nutzer + aktueller Nutzer). Sie nimmt den exakten Namen oder den Namen mit Zusatz („Outlook (classic)“), Deinstallations-Verknüpfungen nie. Gestartet wird nur, was sie findet, sonst „Konnte … nicht öffnen.“
+- `ControlService.start_app`: Schlägt ein `apps.json`-Eintrag fehl, versucht es den Namen und danach den Programmnamen des Eintrags („VS Code“ → `code.exe` → `code` im Suchpfad).
+
+**Trockenprüfung auf diesem PC** (nichts gestartet), was `find_app` findet:
+
+| gefunden | nicht gefunden |
+|---|---|
+| Steam, Brave, Excel, Outlook (Startmenü alle Nutzer) | Obsidian |
+| Discord, Visual Studio Code (Startmenü Administrator) | Chrome |
+| Spotify (Store-Alias), `code` (VS Code im Suchpfad) | „Selbstentwicklungszyklus“, „Diskussion“, „Trinity“ |
+
+**Grenze:** Programme, die nur im Profil von Frederik installiert sind, sieht Trinity unter Administrator nicht.
+
+Tests: `backend/tests/test_open_app_resolution.py` (9). Volle Suite **1956 passed, 1 skipped**.

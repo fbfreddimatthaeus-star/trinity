@@ -215,7 +215,12 @@ class ControlService:
                     "config/apps.json-Eintrag für '%s' (%s) fehlgeschlagen (%s) — "
                     "versuche WindowsAgentService-Fallback", name, target, exc,
                 )
-        return self.windows_agent.open_app(name)
+        if self.windows_agent.open_app(name):
+            return True
+        # 2026-10-23: „VS Code“ -> code.exe steht nicht in App Paths, VS Code liegt aber als `code` im Suchpfad —
+        # WindowsAgentService sucht seit dem Ende des `start`-Auswegs nur, was wirklich da ist (find_app)
+        program = Path(str(target or "")).stem
+        return bool(program) and program.lower() != key and self.windows_agent.open_app(program)
 
     def app_aliases(self, name: str) -> set[str]:
         """Alle Namen, unter denen config/apps.json und WindowsAgentService dasselbe Programm kennen."""

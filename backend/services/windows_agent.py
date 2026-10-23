@@ -14,7 +14,6 @@ from __future__ import annotations
 import logging
 import os
 import shutil
-import subprocess
 import time
 from pathlib import Path
 
@@ -24,8 +23,8 @@ PROJECT_ROOT = Path(__file__).resolve().parents[2]
 
 # Ein paar geläufige Kurznamen -> tatsächlicher Windows-Befehl. os.startfile()
 # kennt registrierte App-Namen nicht direkt (nur Dateipfade/URL-Handler) —
-# diese Zuordnung deckt die häufigsten Sprachbefehle ab, alles andere läuft
-# über den allgemeinen `start`-Fallback.
+# diese Zuordnung deckt die häufigsten Sprachbefehle ab, alles andere sucht
+# find_app() im Suchpfad und im Startmenü.
 KNOWN_APPS = {
     "notepad": "notepad.exe",
     "editor": "notepad.exe",
@@ -39,8 +38,7 @@ KNOWN_APPS = {
     "taskmanager": "taskmgr.exe",
     "paint": "mspaint.exe",
     # 2026-10-23 (live gemessen): der Parser übersetzt „Einstellungen“ zu „Settings“ und „Eingabeaufforderung“ zu
-    # „cmd“/„Command Prompt“ — ohne Eintrag ging das an `start` (meldet auch bei unbekannten Namen Erfolg, siehe
-    # open_app), und der Namensabgleich im Orchestrator (app_named_in) kennt so die deutschen Namen
+    # „cmd“/„Command Prompt“ — so finden open_app und der Namensabgleich im Orchestrator (app_named_in) beide
     "einstellungen": "ms-settings:",
     "settings": "ms-settings:",
     "eingabeaufforderung": "cmd.exe",
@@ -61,6 +59,44 @@ def app_aliases(name: str, extra: dict | None = None) -> set[str]:
     return {alias for alias, exe in table.items() if str(exe).lower() == target}
 
 
+def _start_menu_dirs() -> list[Path]:
+    """Startmenü-Programme für alle Nutzer und für den Nutzer, unter dem Trinity läuft."""
+    return [Path(base) / "Microsoft" / "Windows" / "Start Menu" / "Programs"
+            for base in (os.environ.get("ProgramData"), os.environ.get("APPDATA")) if base]
+
+
+START_MENU_DIRS = _start_menu_dirs()
+_UNINSTALL_WORDS = ("uninstall", "deinstall", "entfern", "remove")
+
+
+def find_app(name: str) -> str | None:
+    """Wo liegt ein Programm, das os.startfile unter seinem Namen nicht findet? Erst der Suchpfad (mit .exe, .cmd …),
+    dann eine Verknüpfung im Startmenü — Steam oder Discord tragen sich nur dort ein. Eine Verknüpfung „Outlook
+    (classic)“ gilt für „Outlook“, Deinstallations-Verknüpfungen nie. None: auf diesem PC nicht zu finden."""
+    name = str(name or "").strip()
+    if not name:
+        return None
+    found = shutil.which(name)
+    if found:
+        return found
+    wanted = name.casefold()
+    close = None
+    for root in START_MENU_DIRS:
+        try:
+            links = sorted(Path(root).rglob("*.lnk"))
+        except OSError:
+            continue
+        for link in links:
+            stem = link.stem.casefold()
+            if any(word in stem for word in _UNINSTALL_WORDS):
+                continue
+            if stem == wanted:
+                return str(link)
+            if close is None and stem.startswith(f"{wanted} "):
+                close = str(link)
+    return close
+
+
 class WindowsAgentService:
     # keyboard_type(): so lange bekommt die Ziel-App für Strg+V, bevor die alte
     # Zwischenablage zurückkommt (zu früh -> sie fügt den ALTEN Inhalt ein).
@@ -76,20 +112,19 @@ class WindowsAgentService:
             logger.info("App geöffnet: %s", target)
             return True
         except OSError as exc:
-            logger.warning("os.startfile('%s') fehlgeschlagen (%s) — versuche 'start'-Fallback", target, exc)
+            # 2026-10-23 (echt im Log): hier lief früher `cmd /c start` — das meldet auch bei Namen Erfolg, die Windows
+            # gar nicht findet („Obsidian geöffnet.“, Obsidian war für diesen Nutzer nirgends installiert; Steam und
+            # Discord, nur im Startmenü eingetragen, fand es ebenso wenig). Gestartet wird nur noch, was find_app findet.
+            found = find_app(target)
+            if not found:
+                logger.warning("App '%s' nicht gefunden — weder os.startfile (%s) noch Suchpfad oder Startmenü", target, exc)
+                return False
             try:
-                # WICHTIG (real beobachtet): `start` meldet bei GUI-Apps quasi
-                # immer Erfolg, selbst wenn der Zielname gar nicht existiert
-                # (fire-and-forget, Windows prüft das nicht synchron) — ein
-                # `True` hier ist deshalb "Befehl wurde abgeschickt", KEINE
-                # Garantie dass die App wirklich läuft. Für bekannte Namen
-                # (KNOWN_APPS) ist das kein Problem, echte .exe-Namen sind
-                # zuverlässig; bei frei erratenen Namen (z.B. vom LLM
-                # übersetzt) kann das optimistisch sein.
-                subprocess.Popen(["cmd", "/c", "start", "", target], shell=False)
+                os.startfile(found)  # noqa: S606
+                logger.info("App geöffnet: %s -> %s", target, found)
                 return True
             except OSError as exc2:
-                logger.error("App konnte nicht geöffnet werden: %s (%s)", target, exc2)
+                logger.error("App konnte nicht geöffnet werden: %s (%s)", found, exc2)
                 return False
 
     # ------------------------------------------------------------------
