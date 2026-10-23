@@ -23,6 +23,7 @@ import re
 import shutil
 import sys
 import tempfile
+import time
 from collections import Counter
 from datetime import datetime, timezone
 from pathlib import Path
@@ -209,6 +210,19 @@ def report(records: list[dict], summary: dict, title: str) -> str:
     return "\n".join(lines)
 
 
+def remove_box(box: Path, attempts: int = 10) -> bool:
+    """Der Sandkasten enthält settings.json samt Schlüsseln — er muss weg. Direkt nach dem Beenden hält Windows die
+    Dateien des gerade beendeten Backends noch kurz offen (echt 2026-10-23: backend.out blieb liegen), deshalb
+    mehrere Versuche."""
+    for attempt in range(attempts):
+        shutil.rmtree(box, ignore_errors=True)
+        if not Path(box).exists():
+            return True
+        time.sleep(1 + attempt)
+    print(f"WARNUNG: Sandkasten {box} ließ sich nicht ganz löschen — bitte von Hand entfernen", flush=True)
+    return False
+
+
 def build_truth():
     """Wahrheitsliste wie im Lauf: Code + settings.example + die echten Einstellungen (nur gelesen)."""
     real = json.loads((PROJECT_ROOT / "config" / "settings.json").read_text(encoding="utf-8"))
@@ -263,7 +277,7 @@ def main(argv: list[str] | None = None) -> dict:
     real_settings = json.loads((PROJECT_ROOT / "config" / "settings.json").read_text(encoding="utf-8"))
     box = args.box
     if box.exists():
-        shutil.rmtree(box, ignore_errors=True)
+        remove_box(box)
     s2.prepare_box(box, (real_settings.get("memory") or {}).get("vault_path"), port=args.port)
     backend = s2.Backend(box, port=args.port)
     records: list[dict] = []
@@ -279,7 +293,7 @@ def main(argv: list[str] | None = None) -> dict:
                       flush=True)
     finally:
         backend.stop()
-        shutil.rmtree(box, ignore_errors=True)          # enthält settings.json samt Schlüsseln
+        remove_box(box)
     truth = build_truth()
     by_id = {q["id"]: q for q in questions}
     for record in records:
@@ -291,7 +305,8 @@ def main(argv: list[str] | None = None) -> dict:
     open_records = [r for r in records if not r["hidden"]]
     hidden_records = [r for r in records if r["hidden"]]
     result = {"run": run_id, "open": summarize(open_records) if open_records else None,
-              "hidden": summarize(hidden_records) if hidden_records else None}
+              "hidden": summarize(hidden_records) if hidden_records else None,
+              "failed": sorted({r["id"] for r in open_records if r["problems"]})}    # nur offene IDs, nie verdeckte
     if open_records:
         out = RESULTS_DIR / run_id
         out.mkdir(parents=True, exist_ok=True)

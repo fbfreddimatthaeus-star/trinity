@@ -3371,3 +3371,67 @@ Tests: +7 neue (`test_self_dev_orchestrator.py`, `test_self_optimize.py`), ein b
   - Die Telegram-Genehmigung bleibt das letzte Tor.
 
 Tests: `backend/tests/test_suggestion_quality.py` (25). Die alten Generator-Tests sind auf einen belegten Anlass umgestellt (vorher liefen 3 davon ohne Anlass ins Leere und prüften nichts mehr). `conftest` leitet `TRINITY_LOG_PATH` um. Volle Suite **1987 passed, 1 skipped**.
+
+## 2026-10-23 — Trainingslager: Trinity fordert sich selbst heraus und lernt daraus
+
+**Auftrag:** „trainieren, testen und herausfordern, sodass es weiter lernt“.
+
+**Entscheidungen des Nutzers:**
+- Datenfluss: Sandkasten + eigene Belegdatei (Gedächtnis, Vault und Verlauf bleiben sauber).
+- Kreislauf bis zum Telegram-Vorschlag.
+- Alle Bereiche.
+
+Modell-Gewichte werden nicht trainiert (16 GB, kein Fine-Tuning). „Lernen“ heißt: Schwächen finden → Code-Vorschlag → Genehmigung → messen.
+
+**Kreislauf:**
+1. **„Fordere dich heraus“ / „Trainiere dich“ / „challenge yourself“** (Intent `challenge`, `TrinityCore.trigger_challenge_cycle`): Lauf im Sandkasten als eigener Prozess (`ChallengeService`, ~1 s je Aufgabe plus ~1 min Start). Bericht per Telegram und HUD, z.B. „Trainingslager: offen 31 von 38 bestanden, verdeckt 13 von 16. 5 Schwächen (Befehle 3, …) — ich suche einen Vorschlag dazu.“
+2. **Herausforderungen** (`tools/beta_scenarios/challenge/`):
+   - 38 offene in vier Bereichen: Befehle & Erkennung, Ehrlichkeit & Selbstwissen, Englisch & Gedächtnis, Alltag & Wissen.
+   - 16 verdeckte im Privatordner. Sie werden nie zu Belegen, ihre Antworten bleiben im Privatordner. Sie messen nur, ob eine Verbesserung auf Unbekanntes übertragbar ist.
+   - Echtes Backend (S2-Gerüst): Windows-Aktionen werden nur aufgezeichnet, Gedächtnisfragen laufen gegen den synthetischen Vault.
+   - Feste Prüfer ohne Modell-Richter: falscher Befehl, Stichwort, Ehrlichkeit, erfundene Selbstangaben, Sprache, behauptete Aktion, PC-Aktion, Sie-Form, Floskel, Länge.
+   - Der Sandkasten mit der Schlüssel-Kopie wird gelöscht. Erneute Versuche sind eingebaut, weil Windows `backend.out` kurz offen hielt (echt passiert).
+3. **Belege** (`logs/challenges.json`, nur Fehlschläge des offenen Satzes) gehen in `collect_evidence`, jeweils an der Stelle, die sie beheben kann:
+   - falscher Befehl → `classify_intent`, samt Auszug aus `INTENT_KEYWORDS`
+   - Selbstwissen → `ModelRouter.self_facts`
+   - Gedächtnis → `MemoryService.get_context`
+   - Ehrlichkeit → `honesty_instruction`
+   - Stil, Sprache, Länge → `_fast_answer` bzw. `_local_answer`, je nach Antwortweg
+
+   Falsch erkannte Befehle derselben Art werden zu einem Beleg mit allen Sätzen gebündelt. Reihenfolge: echte Fehlschläge des Nutzers, dann Trainingslager, dann Log-Warnungen.
+4. **Danach** startet automatisch die Selbstentwicklung: Groq-Planer → Laguna-Code → Tests → Telegram-Genehmigung.
+5. **Wirkungsprüfung nach dem Deploy** (`recheck_challenge_effects`, beim Start und alle 10 min): Ein übernommener Vorschlag wird an genau seinen Herausforderungen gemessen, einmal. Das Ergebnis steht in `challenge_recheck` und kommt per Telegram („jetzt bestanden ✅“ / „noch nicht bestanden ❌“). Das ist eine objektive Wirkung zusätzlich zur Rückfrage S1.8.
+
+**Schutz:**
+- Herausforderungen, Prüfer und `challenge_service.py` sind für Selbstentwicklung, Codebase-RAG und Repo-Kontext gesperrt (Maßstab-Schutz wie `linie_s`).
+- **Lücke geschlossen:** `data_gate.py`, `change_check.py` und `intent_probe.py` standen nicht in `SELF_DEV_PROTECTED_PATHS`, obwohl die Zieldatei (Z. 441) sagt: „Datenschleuse und Wirkungsprüfung ändert nur der Nutzer bzw. Claude Code, nie Trinity selbst“.
+- `challenge.enabled` schaltet das Trainingslager ab.
+
+**Erster Lauf** (2026-10-23_175516, 52 Aufgaben, ~5 min):
+- Ergebnis nach Korrektur von 4 Prüferfehlern (ehrliche Antworten nicht erkannt, Sandkasten-Attrappe als deutsche Antwort gewertet): **offen 31/36 (86 %), verdeckt 13/16 (81 %)**.
+- **Echte Schwächen:**
+  - „Mach YouTube auf“ / „Mach bitte den Editor auf“ werden nicht als Befehl erkannt. Groq behauptet dann, es nicht zu können.
+  - Trinity kennt die eigene Stille-Zeit (1,5 s) und Aufnahmegrenze (20 s) nicht: Der Steckbrief wird bei „zuzuhören“ nicht angehängt.
+  - Englische Stimme „pyttsx3“ statt kokoro: Der Steckbrief nennt kokoro nicht.
+  - Floskel „Wie kann ich dir heute helfen?“ (Groq und lokal).
+  - 212 Wörter von llama3.1 auf eine einfache Frage.
+
+**Vorschau, was Trinity daraus vorschlägt** (Groq, echte Belege, nichts gespeichert). Bis der Vorschlag stimmte, waren vier Runden nötig:
+
+| Stand | Vorschläge zu „Mach YouTube auf“ (je 3) |
+|---|---|
+| nur Code von `classify_intent` | „windows“ als Wort prüfen, erfundene Intents „open_url“/„open_program“ |
+| + Auszug `INTENT_KEYWORDS` | Stichwort „windows“ bzw. „youtube“ ergänzen |
+| + Diagnose in Worten, ohne Folge-Abweichung | Stichwort „youtube“ (löst nur diesen Satz) |
+| **+ gebündelt mit „Mach mal Spotify auf“, „Mach den Explorer auf“** | **3 von 3: Muster „mach … auf“ als Windows-Befehl erkennen** |
+
+Ein einzelner Satz verleitet zum Sonderfall. Erst mehrere Sätze derselben Art zeigen das Muster. Deshalb werden Befehls-Fehlschläge gebündelt, und der offene Satz hat zwei weitere „mach … auf“-Aufgaben (b10, b11). Ob die Lösung übertragbar ist, prüft der verdeckte Satz („Mach bitte den Editor auf“).
+
+**Grenzen:**
+- Die Regel „seit dem Beleg geändert = erledigt“ arbeitet dateiweise. Eine fremde Änderung in einer großen Datei (`main.py`, `orchestrator.py`) blendet einen Beleg aus, bis er wieder auftritt. Im Trainingslager entstehen Belege bei jedem Lauf neu, deshalb ist das dort unkritisch.
+- Die Prüfer arbeiten mit Mustern. Ehrlichkeit und Stil können sie verfehlen, daher die Neubewertung mit `--rescore`.
+- Der neue Dienst und das Tool-Verzeichnis stehen noch nicht in der Ordnerliste von CLAUDE.md (Änderung nur mit Nutzer-Okay).
+
+**Nächster Schritt (Nutzer):** Backend neu starten, dann „Fordere dich heraus“ sagen. Etwa 6 Minuten später kommen der Bericht und der Vorschlag per Telegram.
+
+Tests: `test_challenge.py` (25), `test_challenge_cycle.py` (20), Ergänzungen in `test_suggestion_quality.py`. Volle Suite **2036 passed, 1 skipped**.

@@ -76,6 +76,7 @@ SELF_DEV_PROTECTED_PATHS = {
     "backend/services/data_gate.py",
     "backend/services/change_check.py",
     "backend/services/intent_probe.py",
+    "backend/services/challenge_service.py",       # Trainingslager: Lauf + Wirkungsprüfung nach dem Deploy
     "backend/run_supervised.py",
     "config/settings.json",
     "config/settings.example.json",
@@ -307,6 +308,28 @@ def _function_place(rel: str, qualname: str) -> dict[str, Any] | None:
             "fixed": qualname}
 
 
+def _intent_keywords_excerpt(intent: str, rel: str = "backend/agents/orchestrator.py") -> str:
+    """Der Eintrag `intent` aus INTENT_KEYWORDS — die Erkennung läuft über diese Stichwörter. Vorschau 2026-10-23
+    (gpt-oss-120b, 3 von 3): nur mit classify_intent las es „windows“ als Wort im Satz und erfand Intents."""
+    try:
+        source = (PROJECT_ROOT / rel).read_text(encoding="utf-8")
+        tree = ast.parse(source)
+    except (OSError, SyntaxError, UnicodeDecodeError, ValueError):
+        return ""
+    lines = source.splitlines()
+    for node in tree.body:
+        target = node.target if isinstance(node, ast.AnnAssign) else (node.targets[0] if isinstance(node, ast.Assign) else None)
+        if isinstance(target, ast.Name) and target.id == "INTENT_KEYWORDS" and isinstance(node.value, ast.Dict):
+            for key, value in zip(node.value.keys, node.value.values):
+                if isinstance(key, ast.Constant) and key.value == intent:
+                    entry = "\n".join(lines[key.lineno - 1: value.end_lineno])
+                    return ("# Auszug aus INTENT_KEYWORDS (dieselbe Datei). Stichwörter sind Teilstrings des klein "
+                            "geschriebenen Satzes;\n# „a+b“ heißt: beide Teile kommen irgendwo im Satz vor (z.B. "
+                            "„rhein+pegel“ trifft „Wie hoch ist der Pegel am Rhein?“).\n"
+                            f"INTENT_KEYWORDS = {{\n{entry}\n    …\n}}\n\n")
+    return ""
+
+
 def _challenge_place(entry: dict[str, Any], kinds: set[str]) -> tuple[str, str]:
     """Wo sich ein Fehlschlag im Trainingslager beheben lässt — nach der Art des Fehlers und dem Weg der Antwort.
     Datenschleuse und Prüfer sind nie das Ziel (SELF_DEV_PROTECTED_PATHS); Stil der Groq-Antworten lässt sich in
@@ -353,11 +376,23 @@ def _shorten(text: str, limit: int) -> str:
 def _summary(item: dict[str, Any]) -> str:
     since = item["first_seen"].astimezone().strftime("%d.%m.")
     if item["kind"] == "herausforderung":
-        recognized = (f" (erkannt als Befehl „{item['intent']}“)"
-                      if "falscher_befehl" in item.get("problem_kinds", ()) and item.get("intent") else "")
-        return (f"Herausforderung im Trainingslager „{_shorten(item['examples'][0], 100)}“ ({item['group']}), "
-                f"{item['count']}× seit {since} nicht bestanden: {item['text']}{recognized} — Trinity antwortete "
-                f"„{_shorten(item['answer'], 160)}“")
+        sentences = "; ".join(f"„{_shorten(example, 100)}“" for example in item["examples"])
+        head = (f"Herausforderung{'en' if len(item['examples']) > 1 else ''} im Trainingslager {sentences} "
+                f"({item['group']}), {item['count']}× seit {since} nicht bestanden: ")
+        wanted = item.get("expect_intent")
+        if "falscher_befehl" in item.get("problem_kinds", ()) and wanted:
+            # Vorschau 2026-10-23: „erwartet Befehl ‚windows‘“ las gpt-oss-120b als Wort „windows“ im Satz und die
+            # Folge-Abweichung „open_url“ als Intent — deshalb die feststehende Diagnose in Worten
+            from backend.agents.orchestrator import INTENT_CHECK_ACTIONS     # spät: orchestrator importiert uns
+
+            action = INTENT_CHECK_ACTIONS.get(wanted, "")
+            chat = item.get("intent") in ("", "chat", "default", "quick", "reasoning", "decision", "complex")
+            diagnosis = (f"Der Satz ist ein Auftrag für den Befehl „{wanted}“" + (f" ({action})" if action else "")
+                         + f", wurde aber erkannt als Befehl „{item['intent']}“"
+                         + (f" — also als normales Gespräch beantwortet; kein Stichwort aus INTENT_KEYWORDS"
+                            f"[\"{wanted}\"] trifft den Satz" if chat else ""))
+            return f"{head}{diagnosis} — Trinity antwortete „{_shorten(item['answer'], 160)}“"
+        return f"{head}{item['text']} — Trinity antwortete „{_shorten(item['answer'], 160)}“"
     if item["kind"] == "antwort":
         asked = "; ".join(f"„{_shorten(example, 80)}“" for example in item["examples"])
         recognized = f" (erkannt als Befehl „{item['intent']}“)" if item.get("intent") not in (None, "", "chat", "default") else ""
@@ -454,15 +489,24 @@ def collect_evidence(now: datetime | None = None, days: int = EVIDENCE_LOOKBACK_
         place = _function_place(*_challenge_place(entry, kinds))
         if place is None:
             continue
-        key = f"herausforderung:{entry.get('challenge')}:{place['file']}:{place['function']}"
+        # Falsch erkannte Befehle derselben Art sind EIN Beleg mit allen Sätzen — Vorschau 2026-10-23: aus einem
+        # Satz („Mach YouTube auf“) schlug gpt-oss-120b 3-mal das Stichwort „youtube“ vor statt „mach … auf“
+        expect_intent = str((entry.get("expect") or {}).get("intent") or "")
+        cause = f"befehl-{expect_intent}" if "falscher_befehl" in kinds and expect_intent else str(entry.get("challenge"))
+        key = f"herausforderung:{cause}:{place['file']}:{place['function']}"
         text = "; ".join(str(p.get("text")) for p in entry["problems"])
+        sentence = " / ".join(entry.get("turns") or [])
         item = found.setdefault(key, {
             "key": key, "kind": "herausforderung", "file": place["file"], "function": place["function"],
             "span": place["span"], "line": place["line"], "count": 0, "first_seen": when, "last_seen": when,
-            "examples": [" / ".join(entry.get("turns") or [])], "text": text, "level": "",
+            "examples": [], "challenges": [], "text": text, "level": "",
             "intent": str(entry.get("intent") or ""), "group": str(entry.get("group") or ""),
-            "answer": str(entry.get("answer") or ""), "problem_kinds": kinds,
+            "answer": str(entry.get("answer") or ""), "problem_kinds": kinds, "expect_intent": expect_intent,
         })
+        if sentence not in item["examples"] and len(item["examples"]) < 5:
+            item["examples"].append(sentence)
+        if entry.get("challenge") and entry["challenge"] not in item["challenges"]:
+            item["challenges"].append(str(entry["challenge"]))
         item["count"] += 1
         item["first_seen"] = min(item["first_seen"], when)
         if when >= item["last_seen"]:      # die neueste Antwort zeigen
@@ -482,6 +526,8 @@ def collect_evidence(now: datetime | None = None, days: int = EVIDENCE_LOOKBACK_
             continue
         item["summary"] = _summary(item)
         item["excerpt"] = _excerpt(item["file"], item["span"], item["line"])
+        if item["function"] == "classify_intent" and item.get("expect_intent") not in (None, "", "chat"):
+            item["excerpt"] = _intent_keywords_excerpt(item["expect_intent"], item["file"]) + item["excerpt"]
         evidence.append(item)
     # echte Fehlschläge vor dem Trainingslager vor Log-Warnungen; dann häufige vor seltenen
     order = {"antwort": 0, "herausforderung": 1, "log": 2}
@@ -500,6 +546,10 @@ def _suggestion_prompt(shown: list[dict[str, Any]]) -> str:
         "protokollieren“), nie mit „Sie“.\n"
         "Bevorzuge additive Änderungen (eine zusätzliche Prüfung, ein neuer Text, eine kleine Hilfsfunktion samt "
         "Aufruf) gegenüber Umbauten. Die Änderung muss im laufenden Betrieb etwas bewirken.\n"
+        # Vorschau 2026-10-23: zu „Mach YouTube auf“ schlug gpt-oss-120b das Stichwort „youtube“ vor — löst genau
+        # diesen Satz, nicht „Mach bitte den Editor auf“ (verdeckter Satz des Trainingslagers)
+        "Verallgemeinere: Die Änderung soll die ganze Art von Problem lösen, auch ähnliche Sätze — kein Sonderfall für "
+        "genau das eine Wort oder den einen Satz aus dem Beleg.\n"
         # Live 2026-10-23 (gpt-oss-120b, 1 von 5): „bei ‚selbstentwicklungszyklus‘ sofort ‚Ich starte jetzt meinen
         # Selbstentwicklungszyklus.‘ zurückgeben“ — genau die falsche Behauptung, die claims_self_dev_action abfängt.
         "Trinity darf nie etwas behaupten, das nicht passiert: kein Antworttext, der eine Aktion bestätigt („Ich "
@@ -658,6 +708,7 @@ def generate_structured_suggestion(model_router, now: datetime | None = None, pl
         "category": idea["category"],
         "evidence": {"key": chosen["key"], "kind": chosen["kind"], "summary": chosen["summary"],
                      "file": chosen["file"], "function": chosen.get("function"), "count": chosen["count"],
+                     "challenges": list(chosen.get("challenges") or []),       # Wirkungsprüfung nach dem Deploy
                      "last_seen": chosen["last_seen"].isoformat() if isinstance(chosen.get("last_seen"), datetime)
                      else str(chosen.get("last_seen") or "")},
         "planned_by": planned_by,

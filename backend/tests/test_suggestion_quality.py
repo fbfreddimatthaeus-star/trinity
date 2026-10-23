@@ -149,16 +149,37 @@ FLOSKEL = {"challenge": "a06", "group": "alltag", "turns": ["Hallo Trinity, wie 
 def test_a_failed_challenge_is_evidence_at_the_place_that_can_fix_it(trinity_log):
     write_interactions()
     write_challenges(YOUTUBE, SILENCE, FLOSKEL, runs=2)
-    evidence = {e["key"].split(":")[1]: e for e in self_optimize.collect_evidence()}
+    evidence = {e["challenges"][0]: e for e in self_optimize.collect_evidence()}
     assert set(evidence) == {"b03", "e05", "a06"}
     youtube = evidence["b03"]
     assert youtube["kind"] == "herausforderung" and youtube["count"] == 2
     assert (youtube["file"], youtube["function"]) == ("backend/agents/orchestrator.py", "classify_intent")
-    assert "Mach YouTube auf" in youtube["summary"] and "erwartet Befehl „windows“" in youtube["summary"]
+    assert "Mach YouTube auf" in youtube["summary"] and "Auftrag für den Befehl „windows“" in youtube["summary"]
     assert "def classify_intent" in youtube["excerpt"] and "erkannt als Befehl „default“" in youtube["summary"]
+    # Vorschau 2026-10-23 (gpt-oss-120b, 3 von 3): ohne die Stichwortliste las es „windows“ als Wort im Satz und
+    # erfand Intents wie „open_url“ — die Erkennung läuft aber über INTENT_KEYWORDS, dort fehlte „mach … auf“
+    assert '"windows": [' in youtube["excerpt"] and '"öffne"' in youtube["excerpt"]
+    assert "normales Gespräch" in youtube["summary"]
+    # Vorschau 2: „erwartet Befehl ‚windows‘“ las gpt-oss-120b als Wort „windows“ im Satz, „open_url“ als Intent —
+    # deshalb die feststehende Diagnose in Worten, ohne die Folge-Abweichung
+    assert 'kein Stichwort aus INTENT_KEYWORDS["windows"] trifft den Satz' in youtube["summary"]
+    assert "eine Aktion am PC ausführen" in youtube["summary"] and "open_url" not in youtube["summary"]
     assert (evidence["e05"]["file"], evidence["e05"]["function"]) == ("backend/services/model_router.py",
                                                                       "ModelRouter.self_facts")
     assert (evidence["a06"]["file"], evidence["a06"]["function"]) == ("backend/main.py", "TrinityCore._fast_answer")
+
+
+def test_wrong_commands_with_the_same_cause_are_one_evidence_with_all_sentences(trinity_log):
+    """Vorschau 2026-10-23: aus einem Satz („Mach YouTube auf“) schlug gpt-oss-120b 3-mal das Stichwort „youtube“
+    vor — erst mehrere Sätze derselben Art zeigen das Muster „mach … auf“."""
+    write_interactions()
+    spotify = {**YOUTUBE, "challenge": "b10", "turns": ["Mach mal Spotify auf"]}
+    explorer = {**YOUTUBE, "challenge": "b11", "turns": ["Mach den Explorer auf"]}
+    write_challenges(YOUTUBE, spotify, explorer, SILENCE)
+    evidence = [e for e in self_optimize.collect_evidence() if e["function"] == "classify_intent"]
+    assert len(evidence) == 1 and evidence[0]["count"] == 3
+    for sentence in ("Mach YouTube auf", "Mach mal Spotify auf", "Mach den Explorer auf"):
+        assert sentence in evidence[0]["summary"]
 
 
 def test_real_user_problems_come_before_challenges_before_log_noise(trinity_log):

@@ -277,6 +277,9 @@
     "weekly_question_days": 7,
     "planner": "auto"
   },
+  "challenge": {
+    "enabled": true
+  },
   "data_gate": {
     "enabled": true,
     "allow_conversation": false,

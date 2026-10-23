@@ -151,6 +151,8 @@ INTENT_KEYWORDS: dict[str, list[str]] = {
     # Muss vor "windows" geprüft werden — "starte selbstentwicklung" enthält
     # sonst das windows-Schlüsselwort "starte" und würde falsch klassifiziert.
     "self_dev": SELF_DEV_PHRASES + SELF_DEV_LOOSE_KEYWORDS,
+    # 2026-10-23: Trainingslager — Trinity fordert sich im Sandkasten selbst heraus (TrinityCore.trigger_challenge_cycle)
+    "challenge": ["fordere+dich+heraus", "trainingslager", "trainiere dich", "trainier dich"],
     # Block C1 — Bild-/Screenshot-Analyse (LLaVA via VisionService). Vor
     # "windows" einsortiert (wie "self_dev" oben) — reine Vorsichtsmaßnahme,
     # falls "windows"-Keywords künftig erweitert werden; aktuell keine
@@ -213,7 +215,7 @@ INTENT_KEYWORDS: dict[str, list[str]] = {
 # echten Anfragen abgeleitet, deshalb prüft verify_intent() sie bei jeder Länge nach.
 BUILTIN_INTENTS = frozenset({
     "remember", "code", "builder", "self_dev", "vision", "image_gen", "research", "stage", "windows",
-    "email", "briefing",
+    "email", "briefing", "challenge",
 })
 
 WINDOWS_ACTIONS = {
@@ -366,6 +368,7 @@ ENGLISH_COMMANDS: list[tuple[re.Pattern, str]] = [
     (re.compile(_EN_LEAD + r"(?:remember|don't forget|do not forget|note)\b"), "remember"),
     (re.compile(_EN_LEAD + r"(?:improve yourself|check yourself|(?:start|run|begin) (?:the |your )?self[- ]?"
                            r"(?:development|improvement|optimi[sz]ation))\b"), "self_dev"),
+    (re.compile(_EN_LEAD + r"(?:challenge|train) yourself\b"), "challenge"),
     (re.compile(_EN_LEAD + r"(?:what do you see|look at (?:my|the|your) screen|describe (?:the|this) (?:image|picture|screenshot))\b"),
      "vision"),
     (re.compile(_EN_LEAD + r"(?:draw|paint|generate an? (?:image|picture)|create an? (?:image|picture))\b"), "image_gen"),
@@ -649,6 +652,12 @@ class Orchestrator:
         Status, um die Trennung Orchestrator (kennt kein TrinityCore) /
         TrinityCore (kennt Electron/Broadcast/self_dev) nicht aufzuweichen."""
         reply = user_messages.SELF_DEV_STARTED
+        return user_messages.to_english(reply) if self.turn_language == language.ENGLISH else reply
+
+    def handle_challenge(self, text: str) -> str:  # noqa: ARG002
+        """Trainingslager (2026-10-23): nur die Bestätigung — den Lauf startet TrinityCore im Hintergrund
+        (trigger_challenge_cycle), genau wie bei handle_self_dev."""
+        reply = user_messages.CHALLENGE_STARTED
         return user_messages.to_english(reply) if self.turn_language == language.ENGLISH else reply
 
     # ------------------------------------------------------------------

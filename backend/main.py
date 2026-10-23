@@ -35,6 +35,8 @@ from backend.agents.web_research_agent import WebResearchAgent
 from backend.services import config as config_module
 from backend.services import diagnostics_service, language, self_optimize, token_log
 from backend.services.budget_guard import BudgetGuard
+from backend.services.challenge_service import ChallengeService
+from backend.services.challenge_service import describe as describe_challenge_run
 from backend.services.builder_service import BuilderService
 from backend.services.cloud_llm_service import PROVIDERS as CLOUD_PROVIDERS
 from backend.services.cloud_llm_service import CloudLLMService
@@ -432,6 +434,8 @@ class TrinityCore:
             settings, self.router, self.telegram, self.code_gen, self.self_test,
             self.git_workspace, self.broadcast, self.request_restart,
         )
+        # 2026-10-23: Trainingslager („Fordere dich heraus“) — Lauf im Sandkasten als eigener Prozess
+        self.challenge = ChallengeService(settings)
         self.wake_word = WakeWordService(settings, on_wake=self._on_manual_wake)
 
         # Phase 7.3 — Game Modus: siehe _enter_game_mode()/_exit_game_mode()
@@ -1246,6 +1250,7 @@ class TrinityCore:
             "code": self.orchestrator.handle_code,
             "builder": self.orchestrator.handle_builder,
             "self_dev": self.orchestrator.handle_self_dev,
+            "challenge": self.orchestrator.handle_challenge,
             "vision": self.orchestrator.handle_vision,
             "image_gen": self.orchestrator.handle_image_gen,
             "windows": self.orchestrator.handle_windows,
@@ -1358,6 +1363,9 @@ class TrinityCore:
                 # wicklungs-Zyklus auszulösen. Nicht-blockierend, identisch
                 # zum WS-Pfad, siehe trigger_self_dev_cycle().
                 threading.Thread(target=self.trigger_self_dev_cycle, daemon=True).start()
+            if intent == "challenge":
+                # 2026-10-23: Trainingslager — dauert Minuten, läuft wie die Selbstentwicklung im Hintergrund
+                threading.Thread(target=self.trigger_challenge_cycle, daemon=True).start()
             if intent == "image_gen" and outcome.get("image") is not None:
                 # Langzeit-Ziel "Bild-Generierung" — eigener Broadcast-Typ
                 # statt das Bild in den Text zu quetschen (app.js rendert
@@ -2443,14 +2451,63 @@ class TrinityCore:
             else:
                 logger.info("trigger_self_dev_cycle: kein Vorschlag erzeugt (kein belegtes Problem oder keine brauchbare Idee)")
                 # 2026-10-23: vorher endete das still — der Nutzer wartete auf eine Meldung, die nie kam
-                text = user_messages.SELF_DEV_NOTHING_FOUND
-                try:
-                    self.telegram.send_message_sync(text)
-                except Exception as exc:  # noqa: BLE001 — Regel 4
-                    logger.warning("Selbstentwicklungs-Meldung per Telegram nicht zugestellt: %s", exc)
-                self.notify(text, level="info")
+                self._report_to_user(user_messages.SELF_DEV_NOTHING_FOUND)
         except Exception as exc:  # noqa: BLE001 — Regel 4: nie crashen
             logger.error("Selbstentwicklungs-Vorschlag konnte nicht erzeugt werden: %s", exc)
+
+    def _report_to_user(self, text: str) -> None:
+        """Ein Satz per Telegram und im HUD — für Ergebnisse, die im Hintergrund entstehen (Regel 4: nie ein Absturz)."""
+        try:
+            self.telegram.send_message_sync(text)
+        except Exception as exc:  # noqa: BLE001 — Regel 4
+            logger.warning("Meldung per Telegram nicht zugestellt: %s", exc)
+        self.notify(text, level="info")
+
+    def trigger_challenge_cycle(self) -> None:
+        """Trainingslager (Nutzer-Auftrag 2026-10-23: „trainieren, testen und herausfordern, sodass es weiter lernt“):
+        ein Lauf im Sandkasten (ChallengeService, eigener Prozess), Bericht per Telegram und HUD; bei Schwächen im
+        offenen Satz danach die Selbstentwicklung — deren Belege enthalten die Fehlschläge (logs/challenges.json),
+        der Vorschlag kommt wie immer zur Genehmigung per Telegram."""
+        if not self.challenge.enabled:
+            self._report_to_user(user_messages.CHALLENGE_DISABLED)
+            return
+        summary = self.challenge.run()
+        if summary is None:
+            self._report_to_user(user_messages.CHALLENGE_NOT_RUN)
+            return
+        self._report_to_user(describe_challenge_run(summary))
+        if summary.get("failed") and self.self_dev.enabled:
+            self.trigger_self_dev_cycle()
+
+    def recheck_challenge_effects(self) -> int:
+        """Wirkungsprüfung nach dem Deploy (2026-10-23): ein übernommener Vorschlag, dessen Anlass eine
+        Herausforderung war, wird an genau ihr gemessen — einmal, nach dem Neustart. Ergebnis im Vorschlag
+        (`challenge_recheck`) und per Telegram. Gibt zurück, wie viele geprüft wurden."""
+        checked = 0
+        for entry in self_optimize.list_suggestions_by_status("deployed"):
+            evidence = entry.get("evidence") or {}
+            if evidence.get("kind") != "herausforderung" or entry.get("challenge_recheck"):
+                continue
+            # gebündelte Belege („befehl-windows“) nennen ihre Herausforderungen selbst; ältere nur im Schlüssel
+            challenge_ids = list(evidence.get("challenges") or str(evidence.get("key") or "").split(":")[1:2])
+            if not challenge_ids or not self.challenge.enabled:
+                continue
+            summary = self.challenge.run(only=challenge_ids)
+            if summary is None:
+                continue                       # nächster Versuch im nächsten Takt
+            still_failing = [cid for cid in challenge_ids if cid in (summary.get("failed") or [])]
+            passed = not still_failing
+            self_optimize.update_suggestion(entry["id"], challenge_recheck={
+                "at": datetime.now(timezone.utc).isoformat(), "challenges": challenge_ids, "passed": passed,
+                "still_failing": still_failing, "run": summary.get("run")})
+            idea = str(entry.get("description") or "")[:120]
+            which = "die Herausforderung, die der Anlass war, ist" if len(challenge_ids) == 1 else \
+                f"die {len(challenge_ids)} Herausforderungen, die der Anlass waren, sind"
+            self._report_to_user(
+                f"Wirkung geprüft: „{idea}“ — {which} "
+                + ("jetzt bestanden ✅" if passed else f"noch nicht bestanden ❌ ({', '.join(still_failing)})"))
+            checked += 1
+        return checked
 
     def _self_dev_planner(self, system_prompt: str, prompt: str) -> dict | None:
         """Linie S „Vorschlagsqualität“ (2026-10-23): den Vorschlag zu einem belegten Problem schreibt Groq
@@ -2753,6 +2810,11 @@ async def _self_dev_expiry_loop(core: TrinityCore) -> None:
             await loop.run_in_executor(None, core.self_dev.ask_effect_questions)
         except Exception as exc:  # noqa: BLE001 — Regel 4/5: eine Rückfrage darf nie etwas anderes stören
             logger.debug("Wirkungs-Rückfrage übersprungen: %s", exc)
+        try:
+            # 2026-10-23: übernommener Vorschlag aus dem Trainingslager -> dieselbe Herausforderung noch einmal
+            await loop.run_in_executor(None, core.recheck_challenge_effects)
+        except Exception as exc:  # noqa: BLE001 — Regel 4/5
+            logger.debug("Wirkungsprüfung im Trainingslager übersprungen: %s", exc)
         await asyncio.sleep(600)  # alle 10 Minuten reicht — Timeout ist ohnehin in Stunden bemessen
 
 

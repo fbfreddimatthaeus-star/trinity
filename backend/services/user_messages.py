@@ -275,6 +275,9 @@ BROWSER_NOT_FOUND = (
 
 # --- Selbstentwicklung (2026-10-23): starten kann nur der Befehl, nie eine Chat-Antwort ---
 SELF_DEV_STARTED = "Ich suche nach einem belegten Problem, das ich an mir beheben kann — ich melde mich mit dem Ergebnis."
+CHALLENGE_STARTED = "Ab ins Trainingslager — das dauert ein paar Minuten, ich melde mich mit dem Ergebnis."
+CHALLENGE_NOT_RUN = "Trainingslager: Der Lauf konnte nicht laufen — Details stehen im Log."
+CHALLENGE_DISABLED = "Das Trainingslager ist ausgeschaltet (challenge.enabled in settings.json)."
 SELF_DEV_NOTHING_FOUND = ("Selbstentwicklung: Diesmal kein Vorschlag — ich habe kein belegtes Problem gefunden, das sich "
                           "mit einer kleinen Änderung an mir beheben lässt.")
 SELF_DEV_ONLY_ON_COMMAND = (
@@ -313,6 +316,7 @@ _ENGLISH_EXACT = {
     BROWSER_NOT_FOUND: "I can't find a browser (Chrome, Brave or Edge). Add its path in config/settings.json "
                        "under apps.browser.",
     SELF_DEV_STARTED: "I'm looking for a problem in my logs that I can fix — I'll report back with the result.",
+    CHALLENGE_STARTED: "Off to the training camp — this takes a few minutes, I'll report back with the result.",
     SELF_DEV_ONLY_ON_COMMAND: "I only start self-development on your command — say \"start self-development\", "
                               "then I'll look for an improvement and ask you on Telegram before changing anything.",
 }

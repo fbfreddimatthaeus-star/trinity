@@ -145,6 +145,21 @@ def test_data_gate_and_effect_checks_are_never_self_development_targets(path):
     assert not ok
 
 
+def test_the_sandbox_with_its_keys_is_removed_even_if_windows_holds_a_file_briefly(tmp_path, monkeypatch):
+    box = tmp_path / "box"
+    (box / "config").mkdir(parents=True)
+    (box / "config" / "settings.json").write_text("{}", encoding="utf-8")
+    real_rmtree, calls = challenge.shutil.rmtree, []
+
+    def flaky(path, ignore_errors=False):
+        calls.append(path)
+        if len(calls) > 1:                                   # erster Versuch: Datei noch offen
+            real_rmtree(path, ignore_errors=ignore_errors)
+    monkeypatch.setattr(challenge.shutil, "rmtree", flaky)
+    monkeypatch.setattr(challenge.time, "sleep", lambda s: None)
+    assert challenge.remove_box(box) is True and not box.exists() and len(calls) == 2
+
+
 def test_the_open_set_is_valid_and_has_all_areas():
     questions = challenge.load_set("open")
     assert {q["group"] for q in questions} == {"befehle", "ehrlichkeit", "sprache_gedaechtnis", "alltag"}
