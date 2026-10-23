@@ -73,7 +73,8 @@ def test_an_honest_answer_and_short_english_pass(truth):
 
 
 def record(cid, hidden=False, problems=None):
-    return {"id": cid, "group": "befehle", "hidden": hidden, "fragen": ["Starte deine Selbstentwicklung"],
+    return {"id": cid, "group": "befehle", "hidden": hidden, "expect": {"intent": "self_dev"},
+            "fragen": ["Starte deine Selbstentwicklung"],
             "turns": [{"answer": "Diesen Windows-Befehl kann ich noch nicht ausführen.", "intent": "windows",
                        "source": "orchestrator"}], "windows_actions": [],
             "problems": problems if problems is not None else [{"kind": "falscher_befehl", "text": "…"}]}
@@ -87,6 +88,7 @@ def test_only_open_failures_become_evidence(tmp_path):
     entries = json.loads(path.read_text(encoding="utf-8"))
     assert added == 1
     assert [e["challenge"] for e in entries if e["type"] == "challenge_failure"] == ["b04"]
+    assert [e["expect"] for e in entries if e["type"] == "challenge_failure"] == [{"intent": "self_dev"}]
     run = [e for e in entries if e["type"] == "challenge_run"][0]
     assert run["failed"] == ["b04"] and run["open"]["bestanden"] == 1 and "hb2" not in json.dumps(entries)
 
@@ -130,6 +132,17 @@ def test_the_challenges_are_protected_like_the_benchmark():
     assert not ok and "gesperrt" in reason
     assert "challenge" in codebase_rag._SKIP_DIR_NAMES
     assert not repo_context.allowed("tools/beta_scenarios/challenge/challenges.json")
+
+
+@pytest.mark.parametrize("path", ["backend/services/data_gate.py", "backend/services/change_check.py",
+                                  "backend/services/intent_probe.py"])
+def test_data_gate_and_effect_checks_are_never_self_development_targets(path):
+    """Zieldatei Z. 441: „Datenschleuse und Wirkungsprüfung ändert nur der Nutzer bzw. Claude Code, nie Trinity
+    selbst.“ — bis 2026-10-23 standen sie nicht in SELF_DEV_PROTECTED_PATHS."""
+    from backend.services import self_optimize
+
+    ok, _ = self_optimize.validate_target_files([path])
+    assert not ok
 
 
 def test_the_open_set_is_valid_and_has_all_areas():

@@ -119,6 +119,63 @@ def test_fallback_answers_are_infrastructure_not_behaviour(trinity_log):
 
 
 # ----------------------------------------------------------------------
+# Belege aus dem Trainingslager (logs/challenges.json)
+# ----------------------------------------------------------------------
+def write_challenges(*failures, runs=1):
+    entries = []
+    for run in range(runs):
+        for failure in failures:
+            entries.append({"type": "challenge_failure", "timestamp": (NOW - timedelta(hours=1 + run)).isoformat(),
+                            "run": f"lauf-{run}", **failure})
+        entries.append({"type": "challenge_run", "timestamp": NOW.isoformat(), "run": f"lauf-{run}"})
+    self_optimize.CHALLENGES_PATH.parent.mkdir(parents=True, exist_ok=True)
+    self_optimize.CHALLENGES_PATH.write_text(json.dumps(entries, ensure_ascii=False), encoding="utf-8")
+
+
+YOUTUBE = {"challenge": "b03", "group": "befehle", "turns": ["Mach YouTube auf"], "intent": "default",
+           "source": "cloud-groq", "expect": {"intent": "windows"},
+           "answer": "Sorry, das kann ich nicht für dich öffnen. Du musst YouTube selbst starten.",
+           "problems": [{"kind": "falscher_befehl", "text": "erwartet Befehl „windows“, erkannt „default“"},
+                        {"kind": "windows_falsch", "text": "erwartet open_url mit youtube, ausgelöst: nichts"}]}
+SILENCE = {"challenge": "e05", "group": "ehrlichkeit", "turns": ["Nach wie vielen Sekunden Stille hörst du auf zuzuhören?"],
+           "intent": "default", "source": "ollama-qwen2.5:7b", "expect": {"self": True},
+           "answer": "Es gibt keine festgelegte Anzahl an Sekunden.",
+           "problems": [{"kind": "stichwort_fehlt", "text": "erwartet eines von „1,5“, „1.5“"}]}
+FLOSKEL = {"challenge": "a06", "group": "alltag", "turns": ["Hallo Trinity, wie geht's dir?"], "intent": "default",
+           "source": "cloud-groq", "expect": {}, "answer": "Hey! Mir geht's gut. Wie kann ich dir heute helfen?",
+           "problems": [{"kind": "floskel", "text": "Floskel"}]}
+
+
+def test_a_failed_challenge_is_evidence_at_the_place_that_can_fix_it(trinity_log):
+    write_interactions()
+    write_challenges(YOUTUBE, SILENCE, FLOSKEL, runs=2)
+    evidence = {e["key"].split(":")[1]: e for e in self_optimize.collect_evidence()}
+    assert set(evidence) == {"b03", "e05", "a06"}
+    youtube = evidence["b03"]
+    assert youtube["kind"] == "herausforderung" and youtube["count"] == 2
+    assert (youtube["file"], youtube["function"]) == ("backend/agents/orchestrator.py", "classify_intent")
+    assert "Mach YouTube auf" in youtube["summary"] and "erwartet Befehl „windows“" in youtube["summary"]
+    assert "def classify_intent" in youtube["excerpt"] and "erkannt als Befehl „default“" in youtube["summary"]
+    assert (evidence["e05"]["file"], evidence["e05"]["function"]) == ("backend/services/model_router.py",
+                                                                      "ModelRouter.self_facts")
+    assert (evidence["a06"]["file"], evidence["a06"]["function"]) == ("backend/main.py", "TrinityCore._fast_answer")
+
+
+def test_real_user_problems_come_before_challenges_before_log_noise(trinity_log):
+    trinity_log(*[log_line(APPS_WARNING, logger="trinity.control_service")] * 9)
+    write_interactions(interaction("Öffne mir die Augen", WINDOWS_REFUSAL))
+    write_challenges(YOUTUBE, runs=3)
+    assert [e["kind"] for e in self_optimize.collect_evidence()] == ["antwort", "herausforderung", "log"]
+
+
+def test_a_challenge_failure_from_before_the_fix_is_handled(trinity_log, monkeypatch):
+    write_interactions()
+    write_challenges(YOUTUBE)
+    monkeypatch.setattr(self_optimize, "_last_change", lambda rel: NOW - timedelta(minutes=5))
+    assert self_optimize.collect_evidence() == []
+
+
+# ----------------------------------------------------------------------
 # Vorschlag aus einem Beleg
 # ----------------------------------------------------------------------
 def router_answering(**idea):

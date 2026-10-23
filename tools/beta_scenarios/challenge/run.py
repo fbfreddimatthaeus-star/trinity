@@ -176,7 +176,8 @@ def write_evidence(records: list[dict], run_id: str, summary: dict, path: Path =
             continue
         last = record["turns"][-1]
         entries.append({"type": "challenge_failure", "timestamp": now, "run": run_id, "challenge": record["id"],
-                        "group": record["group"], "turns": record["fragen"], "answer": last["answer"],
+                        "group": record["group"], "expect": record.get("expect", {}), "turns": record["fragen"],
+                        "answer": last["answer"],
                         "intent": last.get("intent"), "source": last.get("source"),
                         "windows_actions": record["windows_actions"], "problems": record["problems"]})
         added += 1
@@ -228,6 +229,7 @@ def rescore(run_id: str, path: Path = CHALLENGES_LOG, questions: dict | None = N
         records = json.loads(file.read_text(encoding="utf-8"))
         for record in records:
             last = record["turns"][-1]
+            record["expect"] = questions[record["id"]].get("expect", {})
             record["problems"] = check_answer(questions[record["id"]], last["answer"], last.get("intent"),
                                               record.get("windows_actions", []), truth)
         summaries[label] = summarize(records)
@@ -282,6 +284,7 @@ def main(argv: list[str] | None = None) -> dict:
     by_id = {q["id"]: q for q in questions}
     for record in records:
         last = record["turns"][-1]
+        record["expect"] = by_id[record["id"]].get("expect", {})
         record["problems"] = check_answer(by_id[record["id"]], last["answer"], last.get("intent"),
                                           record["windows_actions"], truth)
 

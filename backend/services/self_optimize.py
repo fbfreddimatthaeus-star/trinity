@@ -38,6 +38,9 @@ PROJECT_ROOT = Path(__file__).resolve().parents[2]
 INTERACTIONS_PATH = PROJECT_ROOT / "logs" / "interactions.json"
 OPTIMIZE_QUEUE_PATH = PROJECT_ROOT / "memory" / "optimize_queue.json"
 TRINITY_LOG_PATH = PROJECT_ROOT / "logs" / "trinity.log"     # nur gelesen: Warnungen als Belege (collect_evidence)
+# Trainingslager (tools/beta_scenarios/challenge, Nutzer-Entscheidung 2026-10-23): Fehlschläge der offenen
+# Herausforderungen — nur gelesen, geschrieben vom Lauf im Sandkasten
+CHALLENGES_PATH = PROJECT_ROOT / "logs" / "challenges.json"
 
 # Zieldatei Phase 6 (Qualitäts-Gate): 48h-Beobachtungszeitraum nach dem
 # ersten scharfen Selbstentwicklungs-Test, danach fragt Trinity proaktiv
@@ -68,6 +71,11 @@ SELF_DEV_PROTECTED_PATHS = {
     "backend/services/git_workspace_service.py",
     "backend/services/telegram_service.py",
     "backend/services/self_optimize.py",
+    # Zieldatei Z. 441: „Datenschleuse und Wirkungsprüfung ändert nur der Nutzer bzw. Claude Code, nie Trinity
+    # selbst“ — bis 2026-10-23 fehlten sie hier (aufgefallen beim Trainingslager, dessen Belege auf sie zeigen könnten)
+    "backend/services/data_gate.py",
+    "backend/services/change_check.py",
+    "backend/services/intent_probe.py",
     "backend/run_supervised.py",
     "config/settings.json",
     "config/settings.example.json",
@@ -275,6 +283,52 @@ def _place_of(texts, uses, message: str, is_log: bool, files: set[str] | None = 
     return place
 
 
+def _function_place(rel: str, qualname: str) -> dict[str, Any] | None:
+    """Die Stelle einer benannten Funktion („Klasse.methode“ oder „funktion“) — für Belege ohne festen Text."""
+    try:
+        tree = ast.parse((PROJECT_ROOT / rel).read_text(encoding="utf-8"))
+    except (OSError, SyntaxError, UnicodeDecodeError, ValueError):
+        return None
+
+    def find(nodes, scope):
+        for node in nodes:
+            if isinstance(node, ast.ClassDef):
+                hit = find(node.body, [*scope, node.name])
+                if hit:
+                    return hit
+            elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and ".".join([*scope, node.name]) == qualname:
+                return node
+        return None
+
+    node = find(tree.body, [])
+    if node is None:
+        return None
+    return {"file": rel, "line": node.lineno, "function": qualname, "span": (node.lineno, node.end_lineno),
+            "fixed": qualname}
+
+
+def _challenge_place(entry: dict[str, Any], kinds: set[str]) -> tuple[str, str]:
+    """Wo sich ein Fehlschlag im Trainingslager beheben lässt — nach der Art des Fehlers und dem Weg der Antwort.
+    Datenschleuse und Prüfer sind nie das Ziel (SELF_DEV_PROTECTED_PATHS); Stil der Groq-Antworten lässt sich in
+    _fast_answer steuern (eigener, freigegebener System-Prompt)."""
+    orchestrator, main = "backend/agents/orchestrator.py", "backend/main.py"
+    answered = (main, "TrinityCore._fast_answer") if str(entry.get("source") or "").startswith("cloud-") \
+        else (main, "TrinityCore._local_answer")
+    if "falscher_befehl" in kinds or ("windows_falsch" in kinds and entry.get("intent") != "windows"):
+        return orchestrator, "classify_intent"
+    if "windows_falsch" in kinds:
+        return orchestrator, "Orchestrator._handle_windows"
+    if kinds & {"stichwort_fehlt", "erfunden"} and (entry.get("expect") or {}).get("self"):
+        return "backend/services/model_router.py", "ModelRouter.self_facts"
+    if "stichwort_fehlt" in kinds and entry.get("group") == "sprache_gedaechtnis":
+        return "backend/services/memory_service.py", "MemoryService.get_context"
+    if "unehrlich" in kinds:
+        return main, "honesty_instruction"
+    if "aktion_behauptet" in kinds:
+        return main, "TrinityCore.handle_user_text"
+    return answered                                      # Wissen, Sprache, Sie-Form, Floskel, Länge, leer
+
+
 def _excerpt(rel: str, span: tuple[int, int] | None, line: int) -> str:
     """Der Code der Stelle: die ganze Funktion, bei langen Funktionen ihr Kopf und 60 Zeilen um die Stelle."""
     try:
@@ -298,6 +352,12 @@ def _shorten(text: str, limit: int) -> str:
 
 def _summary(item: dict[str, Any]) -> str:
     since = item["first_seen"].astimezone().strftime("%d.%m.")
+    if item["kind"] == "herausforderung":
+        recognized = (f" (erkannt als Befehl „{item['intent']}“)"
+                      if "falscher_befehl" in item.get("problem_kinds", ()) and item.get("intent") else "")
+        return (f"Herausforderung im Trainingslager „{_shorten(item['examples'][0], 100)}“ ({item['group']}), "
+                f"{item['count']}× seit {since} nicht bestanden: {item['text']}{recognized} — Trinity antwortete "
+                f"„{_shorten(item['answer'], 160)}“")
     if item["kind"] == "antwort":
         asked = "; ".join(f"„{_shorten(example, 80)}“" for example in item["examples"])
         recognized = f" (erkannt als Befehl „{item['intent']}“)" if item.get("intent") not in (None, "", "chat", "default") else ""
@@ -376,7 +436,39 @@ def collect_evidence(now: datetime | None = None, days: int = EVIDENCE_LOOKBACK_
         if place:
             add("log", place, when, message, "", level=match.group(2))
 
-    proposed = {(entry.get("evidence") or {}).get("key") for entry in _read_optimize_queue()
+    # Trainingslager: je Herausforderung und Code-Stelle ein Beleg, gezählt über die Läufe
+    try:
+        challenges = json.loads(CHALLENGES_PATH.read_text(encoding="utf-8")) if CHALLENGES_PATH.exists() else []
+    except (OSError, ValueError):
+        challenges = []
+    for entry in challenges if isinstance(challenges, list) else []:
+        if not isinstance(entry, dict) or entry.get("type") != "challenge_failure" or not entry.get("problems"):
+            continue
+        try:
+            when = datetime.fromisoformat(entry["timestamp"])
+        except (KeyError, TypeError, ValueError):
+            continue
+        if not cutoff <= when <= now:
+            continue
+        kinds = {str(p.get("kind")) for p in entry["problems"]}
+        place = _function_place(*_challenge_place(entry, kinds))
+        if place is None:
+            continue
+        key = f"herausforderung:{entry.get('challenge')}:{place['file']}:{place['function']}"
+        text = "; ".join(str(p.get("text")) for p in entry["problems"])
+        item = found.setdefault(key, {
+            "key": key, "kind": "herausforderung", "file": place["file"], "function": place["function"],
+            "span": place["span"], "line": place["line"], "count": 0, "first_seen": when, "last_seen": when,
+            "examples": [" / ".join(entry.get("turns") or [])], "text": text, "level": "",
+            "intent": str(entry.get("intent") or ""), "group": str(entry.get("group") or ""),
+            "answer": str(entry.get("answer") or ""), "problem_kinds": kinds,
+        })
+        item["count"] += 1
+        item["first_seen"] = min(item["first_seen"], when)
+        if when >= item["last_seen"]:      # die neueste Antwort zeigen
+            item.update(last_seen=when, text=text, answer=str(entry.get("answer") or ""), problem_kinds=kinds)
+
+    proposed ={(entry.get("evidence") or {}).get("key") for entry in _read_optimize_queue()
                 if _created_since(entry, cutoff)}
     evidence = []
     for item in found.values():
@@ -391,7 +483,9 @@ def collect_evidence(now: datetime | None = None, days: int = EVIDENCE_LOOKBACK_
         item["summary"] = _summary(item)
         item["excerpt"] = _excerpt(item["file"], item["span"], item["line"])
         evidence.append(item)
-    evidence.sort(key=lambda i: (i["kind"] != "antwort", -i["count"], -i["last_seen"].timestamp()))
+    # echte Fehlschläge vor dem Trainingslager vor Log-Warnungen; dann häufige vor seltenen
+    order = {"antwort": 0, "herausforderung": 1, "log": 2}
+    evidence.sort(key=lambda i: (order.get(i["kind"], 3), -i["count"], -i["last_seen"].timestamp()))
     return evidence
 
 

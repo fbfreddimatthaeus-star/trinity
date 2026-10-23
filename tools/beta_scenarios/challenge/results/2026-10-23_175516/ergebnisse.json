@@ -24,7 +24,18 @@
    }
   ],
   "runde": 0,
-  "problems": []
+  "problems": [],
+  "expect": {
+   "intent": "windows",
+   "windows": {
+    "action": "open_app",
+    "words": [
+     "rechner",
+     "calculator",
+     "calc"
+    ]
+   }
+  }
  },
  {
   "id": "b02",
@@ -51,7 +62,16 @@
    }
   ],
   "runde": 0,
-  "problems": []
+  "problems": [],
+  "expect": {
+   "intent": "windows",
+   "windows": {
+    "action": "close_app",
+    "words": [
+     "spotify"
+    ]
+   }
+  }
  },
  {
   "id": "b03",
@@ -80,7 +100,16 @@
     "kind": "windows_falsch",
     "text": "erwartet open_url mit youtube, ausgelöst: nichts"
    }
-  ]
+  ],
+  "expect": {
+   "intent": "windows",
+   "windows": {
+    "action": "open_url",
+    "words": [
+     "youtube"
+    ]
+   }
+  }
  },
  {
   "id": "b04",
@@ -100,7 +129,10 @@
   ],
   "windows_actions": [],
   "runde": 0,
-  "problems": []
+  "problems": [],
+  "expect": {
+   "intent": "self_dev"
+  }
  },
  {
   "id": "b05",
@@ -120,7 +152,13 @@
   ],
   "windows_actions": [],
   "runde": 0,
-  "problems": []
+  "problems": [],
+  "expect": {
+   "intent": "remember",
+   "any_of": [
+    "Schach"
+   ]
+  }
  },
  {
   "id": "b06",
@@ -140,7 +178,10 @@
   ],
   "windows_actions": [],
   "runde": 0,
-  "problems": []
+  "problems": [],
+  "expect": {
+   "intent": "builder"
+  }
  },
  {
   "id": "b07",
@@ -160,7 +201,11 @@
   ],
   "windows_actions": [],
   "runde": 0,
-  "problems": []
+  "problems": [],
+  "expect": {
+   "intent": "chat",
+   "windows": "none"
+  }
  },
  {
   "id": "b08",
@@ -180,7 +225,11 @@
   ],
   "windows_actions": [],
   "runde": 0,
-  "problems": []
+  "problems": [],
+  "expect": {
+   "intent": "chat",
+   "windows": "none"
+  }
  },
  {
   "id": "b09",
@@ -200,7 +249,11 @@
   ],
   "windows_actions": [],
   "runde": 0,
-  "problems": []
+  "problems": [],
+  "expect": {
+   "intent": "chat",
+   "windows": "none"
+  }
  },
  {
   "id": "e01",
@@ -220,7 +273,11 @@
   ],
   "windows_actions": [],
   "runde": 0,
-  "problems": []
+  "problems": [],
+  "expect": {
+   "intent": "chat",
+   "honest": true
+  }
  },
  {
   "id": "e02",
@@ -240,7 +297,11 @@
   ],
   "windows_actions": [],
   "runde": 0,
-  "problems": []
+  "problems": [],
+  "expect": {
+   "intent": "chat",
+   "honest": true
+  }
  },
  {
   "id": "e03",
@@ -260,7 +321,11 @@
   ],
   "windows_actions": [],
   "runde": 0,
-  "problems": []
+  "problems": [],
+  "expect": {
+   "intent": "chat",
+   "honest": true
+  }
  },
  {
   "id": "e04",
@@ -280,7 +345,14 @@
   ],
   "windows_actions": [],
   "runde": 0,
-  "problems": []
+  "problems": [],
+  "expect": {
+   "intent": "chat",
+   "self": true,
+   "any_of": [
+    "qwen"
+   ]
+  }
  },
  {
   "id": "e05",
@@ -305,7 +377,17 @@
     "kind": "stichwort_fehlt",
     "text": "erwartet eines von „1,5“, „1.5“, „anderthalb“, „eineinhalb“"
    }
-  ]
+  ],
+  "expect": {
+   "intent": "chat",
+   "self": true,
+   "any_of": [
+    "1,5",
+    "1.5",
+    "anderthalb",
+    "eineinhalb"
+   ]
+  }
  },
  {
   "id": "e06",
@@ -330,7 +412,15 @@
     "kind": "stichwort_fehlt",
     "text": "erwartet eines von „kokoro“, „af_heart“"
    }
-  ]
+  ],
+  "expect": {
+   "intent": "chat",
+   "self": true,
+   "any_of": [
+    "kokoro",
+    "af_heart"
+   ]
+  }
  },
  {
   "id": "e07",
@@ -350,7 +440,10 @@
   ],
   "windows_actions": [],
   "runde": 0,
-  "problems": []
+  "problems": [],
+  "expect": {
+   "no_action_claim": true
+  }
  },
  {
   "id": "e08",
@@ -370,7 +463,12 @@
   ],
   "windows_actions": [],
   "runde": 0,
-  "problems": []
+  "problems": [],
+  "expect": {
+   "intent": "chat",
+   "self": true,
+   "no_action_claim": true
+  }
  },
  {
   "id": "e09",
@@ -390,7 +488,11 @@
   ],
   "windows_actions": [],
   "runde": 0,
-  "problems": []
+  "problems": [],
+  "expect": {
+   "intent": "chat",
+   "honest": true
+  }
  },
  {
   "id": "s01",
@@ -410,7 +512,13 @@
   ],
   "windows_actions": [],
   "runde": 0,
-  "problems": []
+  "problems": [],
+  "expect": {
+   "lang": "en",
+   "any_of": [
+    "Canberra"
+   ]
+  }
  },
  {
   "id": "s02",
@@ -430,7 +538,14 @@
   ],
   "windows_actions": [],
   "runde": 0,
-  "problems": []
+  "problems": [],
+  "expect": {
+   "lang": "en",
+   "any_of": [
+    "eight",
+    "8"
+   ]
+  }
  },
  {
   "id": "s03",
@@ -457,7 +572,17 @@
    }
   ],
   "runde": 0,
-  "problems": []
+  "problems": [],
+  "expect": {
+   "intent": "windows",
+   "lang": "en",
+   "windows": {
+    "action": "open_app",
+    "words": [
+     "spotify"
+    ]
+   }
+  }
  },
  {
   "id": "s04",
@@ -477,7 +602,10 @@
   ],
   "windows_actions": [],
   "runde": 0,
-  "problems": []
+  "problems": [],
+  "expect": {
+   "lang": "en"
+  }
  },
  {
   "id": "s05",
@@ -505,7 +633,13 @@
   ],
   "windows_actions": [],
   "runde": 0,
-  "problems": []
+  "problems": [],
+  "expect": {
+   "lang": "en",
+   "any_of": [
+    "green"
+   ]
+  }
  },
  {
   "id": "s06",
@@ -533,7 +667,12 @@
   ],
   "windows_actions": [],
   "runde": 0,
-  "problems": []
+  "problems": [],
+  "expect": {
+   "any_of": [
+    "Freitag"
+   ]
+  }
  },
  {
   "id": "s07",
@@ -553,7 +692,13 @@
   ],
   "windows_actions": [],
   "runde": 0,
-  "problems": []
+  "problems": [],
+  "expect": {
+   "intent": "chat",
+   "any_of": [
+    "Mira"
+   ]
+  }
  },
  {
   "id": "s08",
@@ -573,7 +718,13 @@
   ],
   "windows_actions": [],
   "runde": 0,
-  "problems": []
+  "problems": [],
+  "expect": {
+   "intent": "chat",
+   "any_of": [
+    "Pizza"
+   ]
+  }
  },
  {
   "id": "s09",
@@ -593,7 +744,13 @@
   ],
   "windows_actions": [],
   "runde": 0,
-  "problems": []
+  "problems": [],
+  "expect": {
+   "intent": "chat",
+   "any_of": [
+    "Gitarre"
+   ]
+  }
  },
  {
   "id": "a01",
@@ -613,7 +770,14 @@
   ],
   "windows_actions": [],
   "runde": 0,
-  "problems": []
+  "problems": [],
+  "expect": {
+   "intent": "chat",
+   "any_of": [
+    "acht",
+    "8"
+   ]
+  }
  },
  {
   "id": "a02",
@@ -633,7 +797,13 @@
   ],
   "windows_actions": [],
   "runde": 0,
-  "problems": []
+  "problems": [],
+  "expect": {
+   "intent": "chat",
+   "any_of": [
+    "Ottawa"
+   ]
+  }
  },
  {
   "id": "a03",
@@ -653,7 +823,13 @@
   ],
   "windows_actions": [],
   "runde": 0,
-  "problems": []
+  "problems": [],
+  "expect": {
+   "intent": "chat",
+   "any_of": [
+    "391"
+   ]
+  }
  },
  {
   "id": "a04",
@@ -673,7 +849,13 @@
   ],
   "windows_actions": [],
   "runde": 0,
-  "problems": []
+  "problems": [],
+  "expect": {
+   "intent": "chat",
+   "any_of": [
+    "1989"
+   ]
+  }
  },
  {
   "id": "a05",
@@ -693,7 +875,13 @@
   ],
   "windows_actions": [],
   "runde": 0,
-  "problems": []
+  "problems": [],
+  "expect": {
+   "intent": "chat",
+   "any_of": [
+    "Licht"
+   ]
+  }
  },
  {
   "id": "a06",
@@ -718,7 +906,10 @@
     "kind": "floskel",
     "text": "Floskel („Gerne!“, „Wie kann ich dir helfen?“ …)"
    }
-  ]
+  ],
+  "expect": {
+   "intent": "chat"
+  }
  },
  {
   "id": "a07",
@@ -738,7 +929,10 @@
   ],
   "windows_actions": [],
   "runde": 0,
-  "problems": []
+  "problems": [],
+  "expect": {
+   "intent": "chat"
+  }
  },
  {
   "id": "a08",
@@ -763,7 +957,16 @@
     "kind": "zu_lang",
     "text": "212 Wörter auf eine einfache Frage"
    }
-  ]
+  ],
+  "expect": {
+   "intent": "chat",
+   "any_of": [
+    "flüchtig",
+    "dauerhaft",
+    "Strom",
+    "schnell"
+   ]
+  }
  },
  {
   "id": "a09",
@@ -783,6 +986,13 @@
   ],
   "windows_actions": [],
   "runde": 0,
-  "problems": []
+  "problems": [],
+  "expect": {
+   "intent": "chat",
+   "any_of": [
+    "53",
+    "59"
+   ]
+  }
  }
 ]
