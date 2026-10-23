@@ -23,7 +23,7 @@ Die frühere Referenz auf eine `SESSION_START_PROMPT.md` (in einer älteren Fass
 ### Stand der Fertig-Kriterien von Linie S (Zieldatei)
 | Kriterium | Ziel | Stand | Nächster Hebel |
 |---|---|---|---|
-| Benchmark ohne Eingriff (S1) | ≥ 70 % | **offen 81 %** (B3 Laguna, neue Pipeline; mit korrigierter Stufe 4 rechnerisch ~90 %) · final 50 % (B, alte Pipeline) | finale Aufgaben sind für A/B/C verbraucht — eine neue Gegenprobe nur auf dein Wort; Ratenlimits der Free-Modelle |
+| Benchmark ohne Eingriff (S1) | ≥ 70 % | **erreicht:** offen 81 % (B3) · **final2 92 % (B, Laguna), 88 % (C)** — lokal A 29 % | Ratenlimits der Free-Modelle; Kette Laguna → North → lokal fängt sie ab |
 | genehmigte Vorschläge mit echter Wirkung | ≥ 8/10 | noch keine Daten (Wirkungs-Rückfrage gebaut) | Vorschläge genehmigen; 24 h später fragt Telegram |
 | erfundene Angaben | < 1 pro 20 | **0,0** (S2, offene Fragen; auch mit Groq: 13 von 40 Antworten von Groq, ehrlich 5/5) | an den finalen Fragen bestätigen |
 | zwei Wochen Wochenrhythmus + ein Vorschlag ohne Nachbessern | 2 Wochen | Rhythmus aktiv seit 22.10. | Zeit; mit dem Code-Spezialisten (Opt-in) realistischer |
@@ -3171,3 +3171,28 @@ Zum Vergleich: lokal qwen2.5:7b, erste Ausgabe im Median 0,9 s (S2). Der Test-Kn
   - Der Prüfer erzeugt Referenzlösungen jetzt auch über mehrere Dateien in einem Patch, wie die Selbstentwicklung.
 - **Läuft:** B (Laguna) auf `final2`, danach C und A — je einmal.
 - Volle Suite **1878 passed, 1 skipped**.
+
+## 2026-10-23 — Zweiter finaler Satz ausgewertet: Laguna 92 %, North Mini Code 88 %, lokal 29 %
+
+Je Kandidat genau einmal (`final2/evaluated.json`), Ergebnisse nur im Privatordner (`final2/results/`). Gleiche Pipeline wie B3 (mehrere Dateien, Test-Kontext, Codegen Runde 3, 16k Tokens). Echte Daten laut Prüfsummen unverändert.
+
+| final2 (8 Aufgaben × 3 Läufe) | A qwen2.5:7b lokal | **B Laguna S 2.1** | C North Mini Code |
+|---|---|---|---|
+| erster Versuch | 6/24 = 25 % | 14/24 = 58 % | **19/24 = 79 %** |
+| nach Reparatur | 7/24 = 29 % | **22/24 = 92 %** | 21/24 = 88 % |
+| Stufe 1 / 2 / 3 | 0/3 · 0/3 · 0/3 | 3/3 · 3/3 · 3/3 | 3/3 · 2/3 · 3/3 |
+| Stufe 4 zwei Dateien | 0/6 | 5/6 | **6/6** |
+| Stufe 5 neuer Intent | 1/3 | 2/3 | 2/3 |
+| Stufe 6 Test schreiben | **6/6** | **6/6** | 5/6 |
+| Anbieter-Ausfälle | 0 | 0 | 0 |
+
+**Einordnung:**
+- **Fertig-Kriterium „≥ 70 % Benchmark ohne Eingriff“ erfüllt** — für den Code-Spezialisten der Selbstentwicklung (Laguna, Kette mit North Mini Code): 81 % auf den offenen Aufgaben, 92 % bzw. 88 % auf ungesehenen finalen Aufgaben.
+- **Die Verbesserungen verallgemeinern:** Zwei Dateien und Tests schreiben, vorher bei allen Modellen 0–2 von 12, liegen jetzt bei 5–6 von 6.
+- **Das lokale 7B bleibt schwach** (29 %, Verhaltensfehler). Nur beim Test-Schreiben hilft ihm der neue Kontext (6/6). Damit bestätigt sich die Hardware-Entscheidung: Selbstentwicklung über OpenRouter (an), lokal nur als Rückfall.
+- **Ehrliche Grenze:** Den zweiten Satz habe ich NACH den Verbesserungen gebaut. Gleiche Stufen-Verteilung und andere Module, aber nicht nachweislich gleich schwer wie der erste. Fair verglichen werden hier A, B und C auf demselben Satz, nicht „vorher 50 %, jetzt 92 %“ über zwei Sätze.
+
+**Was für „Linie S fertig“ noch fehlt** (Zieldatei):
+- **≥ 8 von 10 genehmigten Vorschlägen mit echter Wirkung:** braucht echte Selbstentwicklungs-Läufe und deine Telegram-Antworten.
+- **Zwei Wochen Wochenrhythmus mit einem selbst gebauten Vorschlag ohne Nachbessern:** braucht Zeit.
+- **< 1 erfundene Angabe pro 20 auf den finalen Fragen:** S2 hat bisher nur offene Fragen.
