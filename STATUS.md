@@ -3286,3 +3286,39 @@ Tests: `backend/tests/test_open_app_resolution.py` (9). Volle Suite **1956 passe
 - **Chrome:** Eingetragen ist jetzt `C:\Users\fbmat\AppData\Local\Google\Chrome\Application\chrome.exe` (Benutzer-Installation im Profil `fbmat`, Version 135, von Google signiert), gilt für `chrome` und `google chrome`. Vorher stand dort `chrome.exe`, das Windows für den Benutzer Administrator nicht findet. „Schließen“ sucht weiter `chrome.exe`, `_executables_for` nimmt nur den Dateinamen. Gestartet als Administrator nutzt Chrome dessen eigenes Profil, nicht die Lesezeichen und Anmeldungen von `fbmat`.
 - **Obsidian:** nicht eingetragen, weil nicht installiert. Die Registrierung (Deinstallation 1.13.7, `obsidian://`-Handler, Benutzer Administrator) zeigt auf `C:\jarvis-vault\obsidian\Obsidian.exe`, aber `C:\jarvis-vault` existiert nicht mehr. Die Suche nach `Obsidian*.exe` in allen Profilen, Program Files und ProgramData (Tiefe 7) und im Startmenü aller Profile fand nichts. Nach einer Neuinstallation: Pfad unter `obsidian` in `config/apps.json` eintragen.
 - Wirksam nach einem Neustart des Backends (ControlService liest `apps.json` beim Start).
+
+## 2026-10-23 — Log nach dem Neustart: erster Selbstentwicklungs-Zyklus auf Zuruf, drei Lücken geschlossen
+
+**Was lief (16:47 Neustart):**
+- Der Nutzer sagte „starte deinen Selbstentwicklungszyklus.“ → self_dev erkannt.
+- Strukturierter Vorschlag `sd-20261023-144814-5607`: „Methode `update_codebase_metadata` in `codebase_learner.py`, Aufruf in `main.py` fürs Dashboard“.
+- Codegen über **Laguna S 2.1** (OpenRouter, durch die Datenschleuse, 15 s, 8,3k/0,7k Tokens). Die Wirkungsprüfung war ok.
+- Die Testsuite im Worktree: **11 von 1957 rot**. Der Code rief `await ws.send_json(...)` auf, das WebSocket-Objekt in `main.py` hat nur `send()`. Ein echter Fehler, kein Test-Artefakt. Status `test_failed`, Worktree verworfen, nichts deployt. Das Sicherheitsnetz hat gegriffen.
+
+**Drei Lücken gefunden und geschlossen:**
+
+1. **Stilles Scheitern:**
+   - Problem: Trinity sagte „melde mich, falls ja“, danach kam nichts. Ob überhaupt etwas gelaufen war, zeigte nur das Log.
+   - Fix: `SelfDevOrchestrator._report_failure` meldet jedes `codegen_failed`/`test_failed` per Telegram und im HUD, z.B.: „Selbstentwicklung: Mein Vorschlag „…“ hat die Prüfung nicht bestanden (11 von 1957 Tests rot) — verworfen, an mir wurde nichts geändert.“ Eine fehlgeschlagene Meldung ändert den Zustand nicht.
+2. **Verworfener Vorschlag wäre angeboten worden:**
+   - Problem: `get_pending_suggestion` nahm den neuesten nicht erwähnten Eintrag, also den roten Vorschlag. Der ProactiveAgent hätte beim nächsten Kontakt vorgelesen: „Ich habe einen Verbesserungsvorschlag, wenn du magst: Fügen Sie in `backend/services/codebase_learner.py` …“
+   - Fix: Angeboten werden nur Text-Vorschläge ohne Status oder strukturierte im Status `proposed`, nie ein Eintrag mit Rückfrage.
+3. **„Nightly Analysis“ speicherte eine Chat-Antwort als Vorschlag:**
+   - Problem: Gespeichert wurde „Kannst du bitte mehr Kontext geben? Ich verstehe nicht, was du mit "4-5 Stunden" meinst …“. Das Modell hatte die letzte Nachricht im Protokoll beantwortet.
+   - Fix: Das Protokoll steht abgegrenzt als Material im Prompt, die Aufgabe danach. Gilt nur noch eine Antwort, die mit „Trinity sollte“ beginnt und keine Frage enthält.
+
+**Messung der Analyse** mit qwen2.5:7b auf einer Kopie der echten Interaktionen (letzte 24 h):
+
+| | vorher (6 Läufe) | nachher (8 Läufe) |
+|---|---|---|
+| Chat-Antwort statt Vorschlag | 2 | **0** |
+| „KEIN VORSCHLAG“ | 4 | 0 |
+| Vorschlag im Format „Trinity sollte …“ | 0 | **8** |
+
+Die Vorschläge sind teils treffend („Benachrichtigung senden, wenn der Zyklus abgeschlossen ist“, das war genau Lücke 1), teils vage.
+
+Der alte Rückfrage-Eintrag bleibt unverändert in `memory/optimize_queue.json`. Der neue Code bietet ihn nicht mehr an (nur lesend geprüft: „nichts anzubieten“).
+
+**Offen (Linie S, Vorschlagsqualität):** Der strukturierte Vorschlag kommt vom lokalen 7B und war schwach. Er war vage („Metadaten fürs Dashboard“), stand in Sie-Form und beruhte auf keinem echten Problem aus den Interaktionen.
+
+Tests: +7 neue (`test_self_dev_orchestrator.py`, `test_self_optimize.py`), ein bestehender auf das Format „Trinity sollte“ umgestellt. Volle Suite **1964 passed, 1 skipped**.

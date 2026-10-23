@@ -275,6 +275,30 @@ class SelfDevOrchestrator:
         self.git_workspace.discard_worktree(suggestion_id)
         self_optimize.update_suggestion(suggestion_id, status=status, error=error)
         logger.info("Selbstentwicklungs-Vorschlag %s beendet: %s (%s)", suggestion_id, status, error)
+        self._report_failure(suggestion_id, status)
+
+    def _report_failure(self, suggestion_id: str, status: str) -> None:
+        """2026-10-23 (echt): „starte deinen Selbstentwicklungszyklus“ -> „melde mich, falls ja“ -> Tests rot -> Stille;
+        der Nutzer sah nur im Log, dass überhaupt etwas gelaufen war. Jetzt ein Satz per Telegram und im HUD.
+        Der Zustand steht vorher schon fest — eine fehlgeschlagene Meldung ändert nichts daran (Regel 4)."""
+        entry = self_optimize.get_suggestion_by_id(suggestion_id) or {}
+        idea = str(entry.get("description") or entry.get("suggestion") or "").strip()
+        if len(idea) > 120:
+            idea = idea[:117].rstrip() + "…"
+        if status == "codegen_failed":
+            outcome = "ließ sich nicht in funktionierenden Code umsetzen"
+        else:
+            pytest_run = (entry.get("test") or {}).get("backend_pytest") or {}
+            failed, total = pytest_run.get("failed"), pytest_run.get("total")
+            outcome = (f"hat die Prüfung nicht bestanden ({failed} von {total} Tests rot)" if failed and total
+                       else "hat die Prüfung nicht bestanden")
+        text = f"Selbstentwicklung: Mein Vorschlag „{idea}“ {outcome} — verworfen, an mir wurde nichts geändert."
+        if self.telegram is not None:
+            try:
+                self.telegram.send_message_sync(text)
+            except Exception as exc:  # noqa: BLE001
+                logger.warning("Fehlschlag-Meldung per Telegram nicht zugestellt: %s", exc)
+        self._safe_broadcast({"type": "notify", "level": "info", "text": text})
 
     def _request_approval(self, suggestion_id: str, worktree_path: str, suggestion: dict, test_entry: dict) -> None:
         proof_text = self._build_proof_text(suggestion, test_entry)

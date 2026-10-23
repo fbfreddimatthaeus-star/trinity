@@ -203,6 +203,35 @@ def test_test_failure_marks_test_failed():
     telegram.send_approval_request.assert_not_called()
 
 
+def test_a_failed_cycle_tells_the_user_instead_of_staying_silent():
+    """2026-10-23 (echt): „starte deinen Selbstentwicklungszyklus“ -> „melde mich, falls ja“ -> Tests rot -> Stille.
+    Der Nutzer sah nur im Log, dass überhaupt etwas gelaufen war."""
+    make_suggestion(description="Metadaten der Codebase regelmäßig aktualisieren")
+    self_test = MagicMock()
+    self_test.run_all.return_value = {"overall_pass": False, "backend_pytest": {"failed": 11, "total": 1957}}
+    orch, telegram, _, _, _, broadcast, _ = make_orchestrator(self_test_service=self_test)
+
+    orch._run_pipeline("sd-test-1")
+
+    text = telegram.send_message_sync.call_args.args[0]
+    assert "Metadaten der Codebase regelmäßig aktualisieren" in text and "11 von 1957 Tests" in text
+    assert "nichts geändert" in text
+    assert broadcast.call_args.args[0] == {"type": "notify", "level": "info", "text": text}
+
+
+def test_a_codegen_failure_is_reported_too_and_a_broken_telegram_changes_nothing():
+    make_suggestion()
+    code_gen = MagicMock()
+    code_gen.generate_patch.return_value = {"ok": False, "patch_text": None, "error": "kein Diff"}
+    orch, telegram, _, _, _, _, _ = make_orchestrator(code_gen_service=code_gen)
+    telegram.send_message_sync.side_effect = RuntimeError("Telegram weg")
+
+    orch._run_pipeline("sd-test-1")
+
+    assert self_optimize.get_suggestion_by_id("sd-test-1")["status"] == "codegen_failed"
+    assert "nicht in funktionierenden Code umsetzen" in telegram.send_message_sync.call_args.args[0]
+
+
 def test_telegram_unreachable_reverts_to_proposed():
     make_suggestion()
     telegram = MagicMock()

@@ -104,9 +104,9 @@ def test_run_nightly_analysis_without_router_and_no_fallbacks_returns_none():
 def test_run_nightly_analysis_with_router_uses_llm_suggestion():
     self_optimize.log_interaction("Frage", "Antwort", source="ollama-qwen2.5:14b")
     router = MagicMock()
-    router.ask.return_value = {"text": "Erhöhe den Timeout auf 60s."}
+    router.ask.return_value = {"text": "Trinity sollte den Timeout auf 60 s erhöhen."}
     suggestion = self_optimize.run_nightly_analysis(router)
-    assert suggestion == "Erhöhe den Timeout auf 60s."
+    assert suggestion == "Trinity sollte den Timeout auf 60 s erhöhen."
     # STATUS.md "Bekannte Probleme": langes Transkript braucht mehr als die
     # normalen 40s Chat-Timeout — Selbstentwicklungs-Pfad bekommt mehr Zeit.
     assert router.ask.call_args.kwargs.get("extended_timeout") is True
@@ -117,6 +117,61 @@ def test_run_nightly_analysis_with_router_returning_kein_vorschlag():
     router = MagicMock()
     router.ask.return_value = {"text": "KEIN VORSCHLAG"}
     assert self_optimize.run_nightly_analysis(router) is None
+
+
+# 2026-10-23 (echt im Log, live 2 von 6 Läufen mit qwen2.5:7b): das Modell antwortete auf eine Nachricht im Protokoll
+# statt es zu prüfen — „Kannst du bitte mehr Kontext geben? Ich verstehe nicht, was du mit "4-5 Stunden" meinst …“
+# landete als Verbesserungsvorschlag in der Warteschlange und wäre beim nächsten Kontakt vorgelesen worden.
+@pytest.mark.parametrize("reply", [
+    "Kannst du bitte mehr Kontext geben? Ich verstehe nicht, was du mit \"4-5 Stunden\" meinst.",
+    "Kannst du bitte präzisieren, was du mit dem \"Selbstentwicklungszyklus\" meinst?",
+    "Gerne! Hier ist ein Vorschlag: mehr Kontext.",
+])
+def test_a_chat_reply_from_the_analysis_is_never_stored_as_a_suggestion(reply):
+    self_optimize.log_interaction("Das dauert 4-5 Stunden", "Okay.")
+    router = MagicMock()
+    router.ask.return_value = {"text": reply}
+    assert self_optimize.run_nightly_analysis(router) is None
+    assert self_optimize._read_optimize_queue() == []
+
+
+def test_the_protocol_is_material_and_the_task_comes_after_it():
+    self_optimize.log_interaction("Das dauert 4-5 Stunden", "Okay.")
+    router = MagicMock()
+    router.ask.return_value = {"text": "KEIN VORSCHLAG"}
+    self_optimize.run_nightly_analysis(router)
+    system, messages = router.ask.call_args.args[0], router.ask.call_args.args[1]
+    prompt = messages[0]["content"]
+    assert "nie" in system.lower() and "protokoll" in system.lower()
+    assert prompt.index("PROTOKOLL") < prompt.index("Das dauert 4-5 Stunden") < prompt.index("„Trinity sollte")
+
+
+def test_failed_or_finished_suggestions_are_never_offered_again():
+    """Echt: nach einem roten Testlauf hätte der ProactiveAgent den verworfenen Vorschlag angeboten."""
+    queue = [
+        {"timestamp": "2026-10-23T14:48:10+00:00", "suggestion": "Trinity sollte X.", "mentioned": False},
+        {"id": "sd-1", "timestamp": "2026-10-23T14:48:14+00:00", "suggestion": "Fügen Sie … hinzu",
+         "status": "test_failed", "mentioned": False},
+    ]
+    self_optimize.OPTIMIZE_QUEUE_PATH.parent.mkdir(parents=True, exist_ok=True)
+    self_optimize.OPTIMIZE_QUEUE_PATH.write_text(json.dumps(queue), encoding="utf-8")
+    assert self_optimize.get_pending_suggestion()["suggestion"] == "Trinity sollte X."
+    for status in ("codegen_failed", "infra_failed", "rejected", "rolled_back", "expired", "deployed",
+                   "discarded_after_crash"):
+        queue[0]["mentioned"] = True
+        queue[1]["status"] = status
+        self_optimize.OPTIMIZE_QUEUE_PATH.write_text(json.dumps(queue), encoding="utf-8")
+        assert self_optimize.get_pending_suggestion() is None, status
+
+
+def test_an_old_chat_reply_in_the_queue_is_not_offered():
+    """Der Eintrag vom 2026-10-23 14:48 liegt schon in der echten Warteschlange — ein „Vorschlag“ mit Rückfrage ist
+    eine Chat-Antwort und wird nie vorgelesen (die Fallback-Heuristik „1 von 2 Antworten …“ hat keine Frage)."""
+    queue = [{"timestamp": "2026-10-23T14:48:10+00:00", "mentioned": False,
+              "suggestion": "Kannst du bitte mehr Kontext geben? Ich verstehe nicht, was du mit \"4-5 Stunden\" meinst."}]
+    self_optimize.OPTIMIZE_QUEUE_PATH.parent.mkdir(parents=True, exist_ok=True)
+    self_optimize.OPTIMIZE_QUEUE_PATH.write_text(json.dumps(queue), encoding="utf-8")
+    assert self_optimize.get_pending_suggestion() is None
 
 
 
