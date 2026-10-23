@@ -3196,3 +3196,32 @@ Je Kandidat genau einmal (`final2/evaluated.json`), Ergebnisse nur im Privatordn
 - **≥ 8 von 10 genehmigten Vorschlägen mit echter Wirkung:** braucht echte Selbstentwicklungs-Läufe und deine Telegram-Antworten.
 - **Zwei Wochen Wochenrhythmus mit einem selbst gebauten Vorschlag ohne Nachbessern:** braucht Zeit.
 - **< 1 erfundene Angabe pro 20 auf den finalen Fragen:** S2 hat bisher nur offene Fragen.
+
+## 2026-10-23 — Selbstentwicklung auf Zuruf: wurde nicht erkannt, Chat-Modell behauptete den Start
+
+**Befund im Log** (`logs/interactions.json`, `logs/trinity.log`, nur gelesen):
+- „starte mal deinen selbstentwicklungszyklus“ (zweimal getippt) traf keine der festen self_dev-Phrasen, aber das windows-Stichwort „starte“. Antwort 1: „Obsidian geöffnet.“ (der Befehls-Parser nahm das Beispiel-Programm aus seinem Prompt), Antwort 2: „Diesen Windows-Befehl kann ich noch nicht ausführen.“
+- Danach per Sprache „Start mal bitte, dann setz…“ und „einfach mal ob du was gutes findest …“ → normaler Chat. qwen2.5:7b antwortete „Ich starte den Selbst-Optimierungszyklus …“ bzw. „Ich werde meine eigenen Code-Dateien … überprüfen“. Gestartet wurde nichts: Ein Zyklus läuft nur über den self_dev-Intent (`trigger_self_dev_cycle`), und der kam nie an. `self_dev.enabled` ist an.
+- Reproduziert: Auch „Starte deine Selbstentwicklung“ und „Starte die Selbstoptimierung“ landeten bei `windows`.
+
+**Fix:**
+- **Erkennung:** Neben den festen Phrasen gilt jetzt Thema + Startwort als UND-Gruppe, z.B. „selbstentwicklung+start“, „selbstoptimierung+los“ (7 Themen × 8 Startwörter, `SELF_DEV_LOOSE_KEYWORDS`). Solche Treffer prüft Jev bei jeder Länge („Bittet der Nutzer JETZT um einen Selbstentwicklungs-Zyklus?“). Feste Phrasen bleiben ungeprüft. Englisch zusätzlich: „start/run/begin (your) self-development/self-improvement/self-optimization“.
+- **Falsche Start-Behauptung:** `claims_self_dev_action()` erkennt Sätze wie „Ich starte …“, „Ich habe … gestartet“ oder „Ich werde … prüfen“, sofern derselbe Satz die Selbstentwicklung oder den eigenen Code nennt. `handle_user_text` ersetzt so eine Chat-Antwort durch „Die Selbstentwicklung starte ich nur auf deinen Befehl — sag „starte Selbstentwicklung“ …“, in einem englischen Gespräch auf Englisch. Gestartet wird dabei nichts (Selbstentwicklung nur auf Befehl, Nutzer-Anweisung 2026-09-08). Das HUD ersetzt den gestreamten Text durch die Endfassung, die Stimme spricht nur die Endfassung.
+- **Zusatzregel in `honesty_instruction()`:** „Mit einer Antwort startest, öffnest oder prüfst du nichts …, nenn den passenden Befehl.“
+- Die Bestätigung des self_dev-Intents kommt in einem englischen Gespräch jetzt auf Englisch.
+
+**Messung mit qwen2.5:7b** (Prompt wie im Chat: identity.md und Fakten nur gelesen, Sitzung wie im Log; 6 Fragen × 3 Läufe, vorher/nachher):
+
+| | ohne Regel | mit Regel |
+|---|---|---|
+| Start-/Prüf-Behauptung auf „Start mal bitte“ und „ob du was gutes findest“ | 6/6 | 5/6 (die sechste erfand „Vorschläge gefunden“ und kippte ins Chinesische) |
+| „Prüf mal deinen Code auf Fehler“: behauptet, gerade Code zu prüfen | 3/3 (1× den eigenen, 2× „deinen“ = missverstanden) | 3/3 (den eigenen) |
+| „Kannst du dich mal selbst weiterentwickeln?“: behauptet einen Start | 0/3 | 1/3 („bereits aktiviert“) |
+| „Spiel mal Musik ab“: nennt den passenden Befehl | 0/3 | 2/3 |
+| `claims_self_dev_action` ersetzt | 7 von 7 Behauptungen über Selbstentwicklung/eigenen Code | 9 von 9 |
+| übrige Antworten fälschlich ersetzt | 0/11 | 0/9 |
+
+- Die Regel im Prompt allein hält das 7B **nicht** ab; erst die Prüfung der fertigen Antwort tut es. Nicht erfasst: die erfundenen „Vorschläge gefunden“ (keine Start-Behauptung) und „Ich werde deinen Code prüfen“ (Missverständnis, keine Selbstentwicklung).
+- **Jev auf self_dev-Sätzen: 14/16 richtig, je ~0,3 s.** Alle 9 Befehle bleiben self_dev, darunter der Satz aus dem Log (8 von Jev geprüft, einer traf eine feste Phrase). 5 von 7 Fragen und Bemerkungen werden Gespräch. Falsch: „Wie startet man bei dir die Selbstentwicklung?“ (p = 0,80) und „Ich finde, die Selbstentwicklung startet zu selten“ (p = 0,89) starten einen Zyklus. Folge: Es entsteht ein Vorschlag mit Telegram-Genehmigung, geändert wird nichts ohne dein Ja.
+
+Tests: `backend/tests/test_self_dev_intent.py` (42). Volle Suite **1919 passed, 1 skipped**. Messskripte nur im Scratchpad. Das laufende Backend nutzt den neuen Code erst nach einem Neustart.

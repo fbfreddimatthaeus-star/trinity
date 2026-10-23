@@ -273,6 +273,13 @@ BROWSER_NOT_FOUND = (
     "Trage den Pfad in config/settings.json unter apps.browser ein."
 )
 
+# --- Selbstentwicklung (2026-10-23): starten kann nur der Befehl, nie eine Chat-Antwort ---
+SELF_DEV_STARTED = "Ich schau mir an, ob mir was zur Verbesserung einfällt — melde mich, falls ja."
+SELF_DEV_ONLY_ON_COMMAND = (
+    "Die Selbstentwicklung starte ich nur auf deinen Befehl — sag „starte Selbstentwicklung“, dann suche ich nach "
+    "einer Verbesserung und frage dich per Telegram, bevor ich etwas ändere."
+)
+
 
 
 # --- Englisch (2026-10-22, Nutzer: "ich rede auf Englisch") ---
@@ -303,6 +310,9 @@ _ENGLISH_EXACT = {
     CLOSE_APP_UNAVAILABLE: "I can't close apps right now — you'll have to do that yourself.",
     BROWSER_NOT_FOUND: "I can't find a browser (Chrome, Brave or Edge). Add its path in config/settings.json "
                        "under apps.browser.",
+    SELF_DEV_STARTED: "I'll look for something to improve — I'll let you know if I find something.",
+    SELF_DEV_ONLY_ON_COMMAND: "I only start self-development on your command — say \"start self-development\", "
+                              "then I'll look for an improvement and ask you on Telegram before changing anything.",
 }
 _ENGLISH_PATTERNS = [
     (re.compile(r"^Ich habe (.+) zum Schließen aufgefordert, aber es ist noch offen — .*$", re.DOTALL),

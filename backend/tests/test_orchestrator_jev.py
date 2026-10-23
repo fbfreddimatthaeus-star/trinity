@@ -106,7 +106,8 @@ def test_failed_or_missing_engine_keeps_the_keyword_intent():
     assert orch.verify_intent(INFRA, "builder").method == "keyword"
 
 
-@pytest.mark.parametrize("intent", ["remember", "self_dev", "learn", "goal", "deep"])
+# self_dev: siehe test_self_dev_intent.py — seit 2026-10-23 prüft Jev Treffer, die keine feste Phrase sind
+@pytest.mark.parametrize("intent", ["remember", "learn", "goal", "deep"])
 def test_explicit_phrase_intents_are_not_second_guessed(intent):
     orch, _, engine, _ = make_orch()
     assert orch.verify_intent(INFRA, intent).intent == intent

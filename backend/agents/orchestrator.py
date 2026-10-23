@@ -76,6 +76,49 @@ from backend.services.decisions import IntentDecision, StageCommand, WindowsComm
 
 logger = logging.getLogger("trinity.orchestrator")
 
+SELF_DEV_PHRASES = [
+    "starte selbstentwicklung", "selbstentwicklung starten", "starte die selbstentwicklung",
+    "prüf dich selbst", "pruef dich selbst", "überprüf dich selbst", "ueberpruef dich selbst",
+    "verbessere dich selbst", "verbessere dich", "optimier dich selbst", "optimiere dich selbst",
+    "such nach verbesserungen", "suche nach verbesserungen", "selbst-optimierung starten",
+    "such nach einem verbesserungsvorschlag", "mach einen verbesserungsvorschlag",
+]
+# 2026-10-23 (echt im Log): „starte mal deinen selbstentwicklungszyklus“ traf keine feste Phrase, aber das
+# windows-Stichwort „starte“ — Trinity meldete „Obsidian geöffnet.“ statt die Selbstentwicklung zu starten. Seitdem
+# reicht Thema + Startwort (UND-Gruppe); solche Treffer prüft Jev bei jeder Länge (verify_intent), damit
+# „Wann hast du die Selbstentwicklung zuletzt gestartet?“ ein Gespräch bleibt.
+_SELF_DEV_TOPICS = ("selbstentwicklung", "selbst-entwicklung", "selbstoptimierung", "selbst-optimierung",
+                    "selbstverbesserung", "entwicklungszyklus", "optimierungszyklus")
+_SELF_DEV_STARTS = ("start", "beginn", "fang", "los", "anwerf", "mach", "lass", "führ")
+SELF_DEV_LOOSE_KEYWORDS = [f"{topic}+{start}" for topic in _SELF_DEV_TOPICS for start in _SELF_DEV_STARTS]
+
+# 2026-10-23 (echt im Log): auf „Start mal bitte“ antwortete das Chat-Modell „Ich starte den Selbst-Optimierungs-
+# zyklus“ — gestartet war nichts, das kann nur der self_dev-Befehl. Gemessen mit qwen2.5:7b (Gespräch wie im Log):
+# 6 von 6 Antworten behaupteten einen Start, mit einer Regel im Prompt noch 5 von 6. TrinityCore.handle_user_text ersetzt
+# deshalb jede Chat-Antwort, in der ein Satz behauptet, Trinity starte gerade ihre Selbstentwicklung oder prüfe
+# ihren eigenen Code (beides zusammen in einem Satz).
+_SELF_DEV_CLAIM_RE = re.compile(
+    r"\bich\s+(?:starte|beginne|prüfe|überprüfe|analysiere|optimiere)\b"
+    r"|\bich\s+habe\b[^.!?]*\b(?:gestartet|begonnen|aktiviert|initiiert|angestoßen|eingeleitet)\b"
+    r"|\bich\s+werde\b[^.!?]*\b(?:starten|initiieren|aktivieren|beginnen|prüfen|überprüfen|durchsehen|durchchecken|"
+    r"durchgehen|analysieren|optimieren|verbessern)\b"
+    r"|\bi(?:'m|\s+am)\s+(?:now\s+)?(?:starting|running|launching|checking|reviewing)\b"
+    r"|\bi(?:'ve|\s+have)\s+(?:now\s+)?(?:started|launched|begun|kicked\s+off)\b"
+    r"|\bi(?:'ll|\s+will)\s+(?:now\s+)?(?:start|run|check|review)\b",
+    re.IGNORECASE)
+_SELF_DEV_CLAIM_TOPIC_RE = re.compile(
+    r"selbst-?\s?(?:entwicklung|optimier|verbesserung)|optimize|self[- ]?(?:development|improvement|optimi[sz])"
+    r"|\b(?:meine[nm]?)\s+(?:eigenen?\s+)?(?:code|quellcode|funktion|einstellungen)|\bmy\s+(?:own\s+)?code\b",
+    re.IGNORECASE)
+
+
+def claims_self_dev_action(reply: str) -> bool:
+    """Behauptet die Antwort, Trinity starte gerade ihre Selbstentwicklung oder prüfe ihren eigenen Code?"""
+    for sentence in re.split(r"(?<=[.!?])\s+", str(reply or "")):
+        if _SELF_DEV_CLAIM_RE.search(sentence) and _SELF_DEV_CLAIM_TOPIC_RE.search(sentence):
+            return True
+    return False
+
 INTENT_KEYWORDS: dict[str, list[str]] = {
     "remember": ["merk dir", "merke dir", "erinnere dich", "vergiss nicht", "notier dir", "notiere dir"],
     "code": [
@@ -105,13 +148,7 @@ INTENT_KEYWORDS: dict[str, list[str]] = {
     ],
     # Muss vor "windows" geprüft werden — "starte selbstentwicklung" enthält
     # sonst das windows-Schlüsselwort "starte" und würde falsch klassifiziert.
-    "self_dev": [
-        "starte selbstentwicklung", "selbstentwicklung starten", "starte die selbstentwicklung",
-        "prüf dich selbst", "pruef dich selbst", "überprüf dich selbst", "ueberpruef dich selbst",
-        "verbessere dich selbst", "verbessere dich", "optimier dich selbst", "optimiere dich selbst",
-        "such nach verbesserungen", "suche nach verbesserungen", "selbst-optimierung starten",
-        "such nach einem verbesserungsvorschlag", "mach einen verbesserungsvorschlag",
-    ],
+    "self_dev": SELF_DEV_PHRASES + SELF_DEV_LOOSE_KEYWORDS,
     # Block C1 — Bild-/Screenshot-Analyse (LLaVA via VisionService). Vor
     # "windows" einsortiert (wie "self_dev" oben) — reine Vorsichtsmaßnahme,
     # falls "windows"-Keywords künftig erweitert werden; aktuell keine
@@ -208,6 +245,9 @@ INTENT_CHECK_ACTIONS: dict[str, str] = {
     "code": "Programmcode schreiben, erklären oder debuggen",
     "email": "E-Mails lesen oder schreiben",
     "briefing": "ein Tages-Briefing geben",
+    # nur für Treffer ohne feste Phrase (SELF_DEV_LOOSE_KEYWORDS), siehe verify_intent
+    "self_dev": "einen Selbstentwicklungs-Zyklus starten (im eigenen Code nach einer Verbesserung suchen und sie "
+                "vorschlagen)",
 }
 # Fester Text — darf durch die Datenschleuse hinaus; mit angehängtem Skill-Wissen (Vault) ersetzt ihn die
 # Schleuse für draußen durch einen neutralen (Linie S Phase 2).
@@ -322,7 +362,8 @@ def classify_intent(text: str) -> str:
 _EN_LEAD = r"(?:(?:hey\s+)?trinity[,!]?\s+)?(?:(?:please|can you|could you|would you)\s+)?(?:please\s+)?"
 ENGLISH_COMMANDS: list[tuple[re.Pattern, str]] = [
     (re.compile(_EN_LEAD + r"(?:remember|don't forget|do not forget|note)\b"), "remember"),
-    (re.compile(_EN_LEAD + r"(?:improve yourself|check yourself|start (?:the )?self[- ]development)\b"), "self_dev"),
+    (re.compile(_EN_LEAD + r"(?:improve yourself|check yourself|(?:start|run|begin) (?:the |your )?self[- ]?"
+                           r"(?:development|improvement|optimi[sz]ation))\b"), "self_dev"),
     (re.compile(_EN_LEAD + r"(?:what do you see|look at (?:my|the|your) screen|describe (?:the|this) (?:image|picture|screenshot))\b"),
      "vision"),
     (re.compile(_EN_LEAD + r"(?:draw|paint|generate an? (?:image|picture)|create an? (?:image|picture))\b"), "image_gen"),
@@ -415,7 +456,11 @@ class Orchestrator:
                 question = f"Bittet der Nutzer Trinity mit dieser Nachricht darum, JETZT den Befehl „{label}“ auszuführen?"
         else:
             action = INTENT_CHECK_ACTIONS.get(intent)
-            if action is None or (len(text.split()) < INTENT_CHECK_MIN_WORDS and not QUESTION_START_RE.match(text)):
+            if intent == "self_dev":
+                # feste Phrasen sind eindeutig; Thema + Startwort trifft auch Fragen — die prüft Jev bei jeder Länge
+                if any(keyword_hit(kw, text.lower()) for kw in SELF_DEV_PHRASES):
+                    return keep
+            elif action is None or (len(text.split()) < INTENT_CHECK_MIN_WORDS and not QUESTION_START_RE.match(text)):
                 return keep
             threshold = INTENT_CHECK_THRESHOLD
             question = f"Bittet der Nutzer Trinity mit dieser Nachricht darum, JETZT {action}?"
@@ -561,7 +606,8 @@ class Orchestrator:
         sich dort — hier gibt es bewusst keinen Zugriff auf den Enabled-
         Status, um die Trennung Orchestrator (kennt kein TrinityCore) /
         TrinityCore (kennt Electron/Broadcast/self_dev) nicht aufzuweichen."""
-        return "Ich schau mir an, ob mir was zur Verbesserung einfällt — melde mich, falls ja."
+        reply = user_messages.SELF_DEV_STARTED
+        return user_messages.to_english(reply) if self.turn_language == language.ENGLISH else reply
 
     # ------------------------------------------------------------------
     def handle_vision(self, text: str) -> str:  # noqa: ARG002

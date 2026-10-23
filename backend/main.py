@@ -27,7 +27,9 @@ from pathlib import Path
 from backend.agents.fugu_coordinator import FuguCoordinator
 from backend.agents.goal_agent import GoalAgent
 from backend.agents.learn_agent import LearnAgent
-from backend.agents.orchestrator import Orchestrator, classify_intent, classify_task_type, is_english_command
+from backend.agents.orchestrator import (
+    Orchestrator, claims_self_dev_action, classify_intent, classify_task_type, is_english_command,
+)
 from backend.agents.self_dev_orchestrator import SelfDevOrchestrator
 from backend.agents.web_research_agent import WebResearchAgent
 from backend.services import config as config_module
@@ -255,6 +257,13 @@ def honesty_instruction(now: datetime | None = None) -> str:
         "Live-Daten wie Wetter, Nachrichten oder Kurse, und über deinen Nutzer weißt du nur, was oben unter "
         "Fakten und Sitzung steht. Fehlt dir etwas, sag kurz und ehrlich, dass du es nicht weißt, und was du "
         "stattdessen tun kannst — erfinde nie Werte, Ereignisse oder Erlebnisse."
+        # 2026-10-23 (echt im Log): „Ich starte den Selbst-Optimierungszyklus“ — gestartet war nichts. Die Regel allein
+        # hält qwen2.5:7b nicht zuverlässig ab (gemessen), sie lässt es aber öfter den passenden Befehl nennen;
+        # falsche Start-Behauptungen ersetzt handle_user_text (claims_self_dev_action).
+        " Mit einer Antwort startest, öffnest oder prüfst du nichts — behaupte deshalb nie, dass du gerade etwas "
+        "startest, prüfst, umsetzt oder gestartet hast. Solche Aktionen laufen nur über Befehle, zum Beispiel "
+        "„Starte Selbstentwicklung“ für die Selbstentwicklung oder „Öffne Spotify“ für Programme; will dein Nutzer so "
+        "etwas, nenn ihm den passenden Befehl."
     )
 
 
@@ -856,6 +865,14 @@ class TrinityCore:
         result = self._fast_answer(text, task_type)
         if result is None:
             result = self._local_answer(text, task_type, on_chunk)
+        if result.get("source") != "fallback" and claims_self_dev_action(result.get("text", "")):
+            # 2026-10-23 (echt im Log): das Chat-Modell behauptete „Ich starte den Selbst-Optimierungszyklus“, ohne dass
+            # etwas lief — starten kann nur der self_dev-Befehl. Gestreamter Text wird von der Endfassung ersetzt.
+            logger.info("Chat-Antwort behauptete eine laufende Selbstentwicklung — ersetzt: %r", result["text"][:120])
+            reply = user_messages.SELF_DEV_ONLY_ON_COMMAND
+            if self._reply_language(text) == language.ENGLISH:
+                reply = user_messages.to_english(reply)
+            result = {**result, "text": reply}
         self._answer_tls.meta = self._answer_meta(result.get("source"))  # 3.2/3.3, solange die Zahlen dieses Threads frisch sind
         if result.get("source") == "fallback":
             result = self._explain_fallback(result)
