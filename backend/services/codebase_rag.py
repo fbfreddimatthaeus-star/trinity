@@ -56,6 +56,7 @@ _SKIP_DIR_NAMES = {
     # Linie S (2026-10-21), Maßstab-Schutz: der Benchmark und der Privatordner mit den versteckten
     # Prüfskripten dürfen nie als Kontext bei Trinity landen — unabhängig von rag.extra_skip_dirs.
     "linie_s", "trinity-benchmark-private",
+    "challenge",       # 2026-10-23: Trainingslager — Herausforderungen und Prüfer, gleicher Schutz
 }
 
 # Debounce-Fenster für watch_and_reindex(): mehrere schnelle Änderungen an

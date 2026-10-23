@@ -78,7 +78,8 @@ SELF_DEV_PROTECTED_PATHS = {
 # Bewertung und der Privatordner mit den versteckten Prüfskripten ändert nur der Nutzer bzw. Claude Code,
 # nie Trinity selbst. Eigene Prüfung VOR allen anderen, damit der Grund eindeutig ist — auch wenn der
 # Scope der Selbstentwicklung später über backend/ hinaus wächst.
-BENCHMARK_PROTECTED_PREFIXES = ("tools/beta_scenarios/linie_s/",)
+# 2026-10-23: das Trainingslager (Herausforderungen + Prüfer) genauso — Trinity soll die Fähigkeit lernen, nicht die Prüfung
+BENCHMARK_PROTECTED_PREFIXES = ("tools/beta_scenarios/linie_s/", "tools/beta_scenarios/challenge/")
 MAX_TARGET_FILES = 3              # Zieldatei 4.9: Änderungen über mehrere Dateien (Linie S Stufe 4)
 BENCHMARK_PRIVATE_DIRNAME = "trinity-benchmark-private"
 
