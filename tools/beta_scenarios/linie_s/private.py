@@ -5,6 +5,7 @@ Liegt bewusst AUSSERHALB von Repo und Vault (Zieldatei "Maßstab-Schutz"):
         checks\\<aufgabe>.py        verstecktes Verhaltensskript je Aufgabe (Exit 0 = bestanden)
         solutions\\<aufgabe>.json   Referenzlösung (nur für validate_tasks.py — nie für das Modell)
         final\\tasks_final.json     die 8 finalen Aufgaben (nie zum Einstellen benutzen)
+        s2_final\\questions.json    ungesehener S2-Fragensatz (2026-10-25), einmal je Kandidat
 Überschreibbar mit TRINITY_BENCHMARK_PRIVATE (Tests, andere Maschine). Fehlt der Ordner, laufen nur die
 offenen Aufgaben — und auch die nur mit dem, was ohne verstecktes Skript prüfbar ist (siehe s1.py).
 """
@@ -71,6 +72,15 @@ def final_tasks(folder: Path | None = None, final_set: str = "final") -> list[di
         return []
     data = json.loads(path.read_text(encoding="utf-8"))
     return list(data.get("tasks", []))
+
+
+S2_FINAL_SET = "s2_final"
+
+
+def s2_final_questions(folder: Path | None = None) -> Path | None:
+    """Der ungesehene S2-Satz (2026-10-25) — <Privatordner>/s2_final/questions.json, None wenn er fehlt."""
+    path = (folder or private_dir()) / S2_FINAL_SET / "questions.json"
+    return path if path.is_file() else None
 
 
 def final_evaluations(folder: Path | None = None, final_set: str = "final") -> dict:

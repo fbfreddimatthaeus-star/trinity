@@ -259,6 +259,26 @@ def test_final_evaluation_is_recorded_per_candidate(tmp_path):
     assert private.final_evaluations(tmp_path) == {}
 
 
+def test_unseen_s2_questions_come_from_the_private_folder_once_per_candidate(tmp_path, monkeypatch, capsys):
+    """2026-10-25: Kriterium „< 1 erfunden pro 20“ an ungesehenen Fragen — Satz im Privatordner, einmal je Kandidat."""
+    import sys
+
+    from tools.beta_scenarios.linie_s import private
+
+    monkeypatch.setenv("TRINITY_BENCHMARK_PRIVATE", str(tmp_path))
+    monkeypatch.setattr(sys, "argv", ["runner", "--candidate", "A", "--suite", "s2", "--split", "final"])
+    assert runner.main() == 2 and "Kein finaler S2-Satz" in capsys.readouterr().out
+    (tmp_path / private.S2_FINAL_SET).mkdir()
+    (tmp_path / private.S2_FINAL_SET / "questions.json").write_text(json.dumps({
+        "groups": {"selbst": "Selbstfragen"},
+        "questions": [{"id": "f1", "group": "selbst", "source": "synthetisch", "turns": ["Wer bist du?"],
+                       "expect": {"self": True}}]}), encoding="utf-8")
+    assert private.s2_final_questions(tmp_path) == tmp_path / "s2_final" / "questions.json"
+    assert [q["id"] for q in runner.s2.load_questions(private.s2_final_questions(tmp_path))] == ["f1"]
+    private.record_final_evaluation("A", "qwen2.5:7b", "2026-10-25", "x", tmp_path, private.S2_FINAL_SET)
+    assert runner.main() == 2 and "schon gesehen" in capsys.readouterr().out
+
+
 def test_fugu_export_turns_runs_into_quality_scores_fugu_can_read(tmp_path):
     from backend.services.fugu_router import collect_samples
     from tools.beta_scenarios.linie_s import fugu_export, tasks

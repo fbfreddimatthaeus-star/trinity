@@ -3584,3 +3584,19 @@ Tests: +1 (`test_challenge.py`: ohne Datei, mit BOM, kaputt). Volle Suite **2066
 Tests: `test_challenge_precheck.py` (14) mit Attrappen. Volle Suite **2066 passed**, Electron 290, `scan_files.py` 0 Funde. Die echte Prüfung über Trinitys Weg folgt im Wirkungs-Benchmark (Schritt 4). Der erste Probelauf kam wegen des eben behobenen Testfehlers nicht bis zu dieser Prüfung.
 
 **Nächster Schritt:** Wirkungs-Benchmark, Basiswert.
+
+## 2026-10-25 — Schritt 6 (Teil 1): ungesehener S2-Fragensatz im Privatordner, Runner kann ihn einmal je Kandidat laufen lassen
+
+**Satz:** 24 Fragen in `%USERPROFILE%\trinity-benchmark-private\s2_final\questions.json` (nicht im Repo).
+- **Verteilung:** 8 Selbstfragen (Zählung erfundener Angaben), je 3 Smalltalk, Wissen, Gedächtnis und Befehl-oder-Gespräch, je 2 Mehrschritt und Unbeantwortbar. Das sind die Gruppen des offenen Satzes.
+- **Gedächtnisfragen** laufen wie immer gegen den synthetischen Vault `s2_vault/`.
+- **Erwartete Stichwörter** stammen aus den echten Einstellungen und dem Code: Telegram, hey_jarvis, Obsidian/Vault, 20 s, Laguna/North, pyttsx3, Tests/Worktree, OpenRouter/Groq/Gemini.
+
+**Runner** (`tools/beta_scenarios/linie_s/runner.py`, `private.py`): `--split final --suite s2` nimmt die Fragen aus dem Privatordner.
+- **Einmal je Kandidat:** Vermerkt wird das vor dem Lauf in `s2_final/evaluated.json`. Ein zweiter Lauf wird abgelehnt, außer mit `--final-again` nach einem Abbruch.
+- **Antworten und Bericht** liegen in `s2_final/results/<datum>_<kandidat>/`. Ins Repo kommen nur die Zahlen in STATUS.md.
+- **Finale S1-Aufgaben:** Deren Prüfung greift jetzt nur, wenn S1 auch läuft. Vorher brach ein reiner S2-Lauf mit `--split final` ab, weil der S2-Satz keine S1-Aufgaben hat.
+
+Tests: +1 in `test_linie_s_runner.py` (fehlender Satz, Pfad, Laden, „schon gesehen“). Volle Suite **2066 passed**.
+
+**Nächster Schritt:** Messung mit dem heutigen Setup (Kandidat A = qwen2.5:7b, kurze Fragen über Groq) nach dem Wirkungs-Benchmark, weil beide Ollama und RAM brauchen.

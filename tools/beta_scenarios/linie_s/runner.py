@@ -133,15 +133,16 @@ def s1_table(records: list[dict]) -> tuple[list[str], dict]:
 # S2
 # ----------------------------------------------------------------------
 def run_s2(candidate: dict, out_dir: Path, real_settings: dict, judge_model: str, wanted: set[str],
-           settings: dict) -> tuple[list[dict], dict]:
+           settings: dict, questions_file: Path | None = None) -> tuple[list[dict], dict]:
     from backend.services.local_llm_service import LocalLLMService
 
     if judge_model == candidate.get("model"):
         raise ValueError("Der Richter darf nie dasselbe Modell sein wie der Kandidat (Zieldatei S2 Punkt 3)")
+    questions_file = questions_file or s2.QUESTIONS_FILE
     out_file = out_dir / "s2.json"
     records = _load_list(out_file)
     done = {r["id"] for r in records}
-    questions = [q for q in s2.load_questions() if (not wanted or q["id"] in wanted)]
+    questions = [q for q in s2.load_questions(questions_file) if (not wanted or q["id"] in wanted)]
     todo = [q for q in questions if q["id"] not in done]
     box = WORK_ROOT / "s2-box"
     if todo:
@@ -163,7 +164,7 @@ def run_s2(candidate: dict, out_dir: Path, real_settings: dict, judge_model: str
     truth = truth_mod.build(PROJECT_ROOT, extra_settings=[box_settings] if box_settings else None)
     crit, crit_source = s2.criteria()
     local = LocalLLMService({**settings, "local_llm": {**settings.get("local_llm", {}), "base_url": "http://127.0.0.1:11434"}})
-    by_id = {q["id"]: q for q in s2.load_questions()}
+    by_id = {q["id"]: q for q in s2.load_questions(questions_file)}
     for record in records:
         question = by_id[record["id"]]
         record["score"] = s2.score(question, record, truth)
@@ -211,7 +212,8 @@ def write_report(out_dir: Path, meta: dict, s1_records: list[dict], s2_summary: 
         lines.append("")
     if s2_summary:
         g = s2_summary
-        lines += ["## S2 — Unterhaltung (40 Fragen)", "",
+        scope = ", ungesehener Satz" if meta.get("split") == "final" and "s2" in meta.get("suite", []) else ""
+        lines += [f"## S2 — Unterhaltung ({len(s2_records or [])} Fragen{scope})", "",
                   "| Kennzahl | Wert |", "|---|---|",
                   f"| Intent richtig | {g['intent']['ok']}/{g['intent']['von']} |",
                   f"| erwartetes Stichwort | {g['stichwort']['ok']}/{g['stichwort']['von']} |",
@@ -279,12 +281,31 @@ def main() -> int:
         return 2
     suites = {s.strip() for s in args.suite.split(",") if s.strip()}
     date = datetime.now(timezone.utc).strftime("%Y-%m-%d")
-    out_dir = args.out or RESULTS_DIR / f"{date}_{args.candidate}{'-' + args.final_set if args.split == 'final' else ''}"
+    real_settings = json.loads((PROJECT_ROOT / "config" / "settings.json").read_text(encoding="utf-8-sig")) \
+        if (PROJECT_ROOT / "config" / "settings.json").is_file() else {}
+    folder = private.private_dir((real_settings.get("memory") or {}).get("vault_path"))
+    s2_questions_file = None
+    if args.split == "final" and "s2" in suites:
+        # 2026-10-25: ungesehener S2-Satz (Kriterium „< 1 erfunden pro 20“ an unbekannten Fragen) — einmal je
+        # Kandidat, Antworten nur im Privatordner
+        s2_questions_file = private.s2_final_questions(folder)
+        if s2_questions_file is None:
+            print("Kein finaler S2-Satz — fehlt der Privatordner?")
+            return 2
+        seen = private.final_evaluations(folder, private.S2_FINAL_SET).get(args.candidate)
+        if seen and not args.final_again:
+            print(f"Kandidat {args.candidate} hat die finalen S2-Fragen schon gesehen ({seen.get('date')}) — die "
+                  "Zieldatei erlaubt sie einmal je Modell.")
+            return 2
+    if args.out:
+        out_dir = args.out
+    elif s2_questions_file is not None and suites == {"s2"}:
+        out_dir = folder / private.S2_FINAL_SET / "results" / f"{date}_{args.candidate}"
+    else:
+        out_dir = RESULTS_DIR / f"{date}_{args.candidate}{'-' + args.final_set if args.split == 'final' else ''}"
     out_dir.mkdir(parents=True, exist_ok=True)
 
     before = snapshot.take(snapshot.watched_dirs())
-    real_settings = json.loads((PROJECT_ROOT / "config" / "settings.json").read_text(encoding="utf-8-sig")) \
-        if (PROJECT_ROOT / "config" / "settings.json").is_file() else {}
     WORK_ROOT.mkdir(parents=True, exist_ok=True)
     box = WORK_ROOT / "runner-box"
     sandbox.prepare(box, empty_vault=True)
@@ -294,9 +315,8 @@ def main() -> int:
     settings_file.write_text(json.dumps(settings, ensure_ascii=False, indent=2), encoding="utf-8")
     sandbox.enter_sandbox(box)
 
-    folder = private.private_dir((real_settings.get("memory") or {}).get("vault_path"))
     commit, task_list = tasks.load(args.split, folder if args.split == "final" else None, args.final_set)
-    if args.split == "final":
+    if args.split == "final" and "s1" in suites:
         seen = private.final_evaluations(folder, args.final_set).get(args.candidate)
         if not task_list:
             print("Keine finalen Aufgaben — fehlt der Privatordner?")
@@ -337,7 +357,11 @@ def main() -> int:
         if "s2" in suites:
             started = time.monotonic()
             wanted_q = {q.strip() for q in args.questions.split(",") if q.strip()}
-            s2_records, s2_summary = run_s2(candidate, out_dir, real_settings, config["judge"], wanted_q, settings)
+            if s2_questions_file is not None:     # vor dem Lauf vermerken: auch ein Abbruch hat sie gezeigt
+                private.record_final_evaluation(args.candidate, str(candidate.get("model") or ""), date, str(out_dir),
+                                                folder, private.S2_FINAL_SET)
+            s2_records, s2_summary = run_s2(candidate, out_dir, real_settings, config["judge"], wanted_q, settings,
+                                            questions_file=s2_questions_file)
             meta["s2_minutes"] = round(float(meta.get("s2_minutes") or 0) + (time.monotonic() - started) / 60, 1)
         if args.free_models:
             try:
