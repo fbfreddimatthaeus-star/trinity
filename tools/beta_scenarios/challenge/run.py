@@ -242,10 +242,20 @@ def remove_box(box: Path, attempts: int = 10) -> bool:
     return False
 
 
+def real_settings_or_empty() -> dict:
+    """Die echten Einstellungen (nur gelesen) — {} ohne Datei. Echt 2026-10-25 (Wirkungs-Benchmark): settings.json liegt
+    nicht in Git, im Worktree der Selbstentwicklung fehlt sie; zwei Tests, die main() aufrufen, scheiterten dort mit
+    FileNotFoundError — und damit JEDER Selbstentwicklungs-Zyklus seit dem 23.10. an „2 von 2064 Tests rot“."""
+    path = PROJECT_ROOT / "config" / "settings.json"
+    try:
+        return json.loads(path.read_text(encoding="utf-8-sig")) if path.is_file() else {}
+    except (OSError, ValueError):
+        return {}
+
+
 def build_truth():
     """Wahrheitsliste wie im Lauf: Code + settings.example + die echten Einstellungen (nur gelesen)."""
-    real = json.loads((PROJECT_ROOT / "config" / "settings.json").read_text(encoding="utf-8"))
-    return truth_mod.build(PROJECT_ROOT, extra_settings=[real])
+    return truth_mod.build(PROJECT_ROOT, extra_settings=[real_settings_or_empty()])
 
 
 def rescore(run_id: str, path: Path = CHALLENGES_LOG, questions: dict | None = None, evidence: bool = True) -> dict:
@@ -301,7 +311,7 @@ def main(argv: list[str] | None = None) -> dict:
     wanted = {i.strip() for i in args.only.split(",") if i.strip()}
     questions = [q for q in load_set(args.set) if not wanted or q["id"] in wanted]
     run_id = datetime.now().strftime("%Y-%m-%d_%H%M%S")
-    real_settings = json.loads((PROJECT_ROOT / "config" / "settings.json").read_text(encoding="utf-8"))
+    real_settings = real_settings_or_empty()
     box = args.box
     if box.exists():
         remove_box(box)

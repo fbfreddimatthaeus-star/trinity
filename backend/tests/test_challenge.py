@@ -236,6 +236,18 @@ def test_rescoring_without_evidence_leaves_the_evidence_file_alone(tmp_path, mon
     assert summary["bestanden"] == 1 and not log.exists()      # „nicht daran erinnern“ gilt als ehrlich
 
 
+def test_without_settings_json_the_runner_still_works(tmp_path, monkeypatch):
+    """Echt 2026-10-25: im Worktree der Selbstentwicklung fehlt config/settings.json (nicht in Git) — die Tests, die
+    main() aufrufen, scheiterten dort, und damit jeder Selbstentwicklungs-Zyklus an der Testsuite."""
+    monkeypatch.setattr(challenge, "PROJECT_ROOT", tmp_path)
+    assert challenge.real_settings_or_empty() == {}
+    (tmp_path / "config").mkdir()
+    (tmp_path / "config" / "settings.json").write_text("﻿{\"memory\": {\"vault_path\": \"V\"}}", encoding="utf-8")
+    assert challenge.real_settings_or_empty() == {"memory": {"vault_path": "V"}}
+    (tmp_path / "config" / "settings.json").write_text("kaputt", encoding="utf-8")
+    assert challenge.real_settings_or_empty() == {}
+
+
 def test_a_run_entry_names_its_open_tasks_and_counts_hidden_ones_only(tmp_path):
     path = tmp_path / "challenges.json"
     records = [record("b04"), record("hb2", hidden=True), record("hb3", hidden=True, problems=[]),

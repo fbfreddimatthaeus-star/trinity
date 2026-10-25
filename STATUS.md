@@ -3538,3 +3538,23 @@ Echte `logs/challenges.json` laut Prüfsumme unverändert. Volle Suite **2062 pa
 - Sonst ist CLAUDE.md unverändert. Die Datei hat durchgehend CRLF.
 
 **Nächster Schritt:** Schritt 3 committen, sobald der echte Probelauf über Trinitys Weg durch ist.
+
+## 2026-10-25 — Echter Fehler: Seit dem 23.10. scheiterte jeder Selbstentwicklungs-Zyklus an 2 roten Tests
+
+**Gefunden** beim ersten Probelauf des Wirkungs-Benchmarks (Schritt 4, Beleg „mach … auf“):
+- Groq plante richtig: „In `classify_intent` Sätze nach dem Muster ‚mach <app> auf‘ als `windows` erkennen“.
+- Der Code-Spezialist lieferte nach zwei Ausfällen einen anwendbaren Patch:
+  - Laguna S gab eine leere Antwort.
+  - Laguna XS war bei OpenRouter überlastet (429), die Kette wich auf das nächste Modell aus.
+- Danach war die Testsuite im Worktree rot: **2 von 2064**.
+
+**Ursache:** `tools/beta_scenarios/challenge/run.py` las `config/settings.json` ohne Rückfall.
+- Diese Datei liegt nicht in Git, deshalb fehlt sie in jedem Worktree der Selbstentwicklung.
+- `test_a_candidate_model_run_never_writes_evidence` (vom 23.10.) und mein neuer Worktree-Test rufen `main()` auf. Sie scheiterten dort mit `FileNotFoundError`, unabhängig vom Vorschlag.
+- **Folge:** Jeder Vorschlag seit dem 23.10. wäre als `test_failed` verworfen worden, auch ein guter. Bemerkt hat es niemand, weil seitdem kein echter Zyklus lief.
+
+**Fix:** `real_settings_or_empty()` liefert ohne Datei (oder bei kaputter Datei) `{}` und liest UTF-8 mit BOM. Genutzt wird es in `main()` und `build_truth()`.
+
+Tests: +1 (`test_challenge.py`: ohne Datei, mit BOM, kaputt). Volle Suite **2066 passed**. Ob die ganze Suite im Worktree ohne `settings.json` grün ist, zeigt der nächste Benchmark-Lauf.
+
+**Nächster Schritt:** Probelauf wiederholen, damit die Prüfung im Worktree (Schritt 3) diesmal drankommt.
