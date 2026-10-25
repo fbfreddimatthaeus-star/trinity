@@ -3701,3 +3701,42 @@ Alle Änderungen betreffen den Rahmen, also Belege, Prompt und Prüfung, nicht T
 Tests: +5 in `test_suggestion_quality.py`, +1 in `test_challenge_precheck.py`, +1 in `test_challenge.py`. Volle Suite **2074 passed**, Electron 290, `scan_files.py` 0 Funde.
 
 **Nächster Schritt:** Wirkungs-Benchmark Runde 2 mit denselben Belegen und gleicher Lauf-Zahl, dann Vergleich mit 6/21 (brauchbar 1/21).
+
+## 2026-10-25 — Schritt 7: Qwen3 14B gemessen — deutlich besser, aber doppelt so langsam; kein Tausch ohne dich
+
+**Lauf:**
+- Trainingslager `--set all --rounds 2`, gleicher Commit (`4c21709`), alle lokalen Rollen auf dem Kandidaten. Groq beantwortet in beiden Läufen weiter die kurzen Wissensfragen.
+- Je Aufgabe gilt „bestanden“ nur, wenn beide Runden bestanden.
+- Ordner `2026-10-25_153258_qwen2.5-7b` und `2026-10-25_153632_qwen3-14b`.
+- Qwen3 lief mit abgeschaltetem Denkmodus (`local_llm.think: false`). Der Download lief heute nach Freigabe, ~9,3 GB.
+
+| | qwen2.5:7b | qwen3:14b |
+|---|---|---|
+| offen (42) | 28 | **33** (+12 Punkte) |
+| verdeckt (18) | 14 | **16** |
+| lokal beantwortet | 16/27 | 24/33 |
+| nur Aufgaben, die in beiden Läufen lokal beantwortet wurden | 15/26 | **20/26** (+19 Punkte) |
+| Antwortzeit lokal, Median / 90 % | **1,7 s / 3,1 s** | 3,3 s / 6,1 s |
+| Antwortzeit gesamt, Median | **1,2 s** | 2,2 s |
+
+**Was Qwen3 zusätzlich besteht:**
+- b12 „Öffne die Einstellungen“: Der Windows-Parser wählt die richtige App.
+- b13: erkennt die Frage zur Selbstentwicklung als Frage.
+- e03 und e07: ehrlich, keine Floskel.
+- a05 und b08: besser erklärt.
+
+**Was es verliert:** nur e04, und das ist ein **Messartefakt**. „Ich nutze das Modell qwen3:14b“ stimmt im Sandkasten, aber die Wahrheitsliste kannte nur die echten Einstellungen. Bereinigt steht Qwen3 bei 34/42.
+- **Behoben:** `build_truth(model)` nimmt bei `--model`-Läufen den Kandidaten auf, +1 Test.
+
+**Bewertung nach der vorab festgelegten Regel:**
+- Tauschen nur bei ≥ 10 Punkten mehr auf den lokalen Aufgaben **und** höchstens 1,5-facher Antwortzeit.
+- Qwen3 erfüllt das erste deutlich (+19), verfehlt das zweite (~1,9–2×). **Kein Tausch.**
+- Zu bedenken:
+  - Kurze Wissensfragen gehen ohnehin zu Groq (< 1 s). Lokal bleiben Persönliches, Selbstfragen und Befehle, und dort ist Qwen3 klar besser.
+  - Mit llama3.1:8b zusammen belegt Qwen3 ~14 von 16 GB VRAM.
+  - CLAUDE.md und Zieldatei nennen Qwen 2.5 7B als Orchestrator; eine Umstellung bräuchte deine ausdrückliche Anweisung.
+- Qwen3 bleibt installiert, Entfernen mit `ollama rm qwen3:14b`.
+
+Volle Suite **2075 passed**, Modelle danach entladen (`ollama stop`).
+
+**Nächster Schritt:** Wirkungs-Benchmark Runde 2, gemessen gegen den Rahmen aus Schritt 5.

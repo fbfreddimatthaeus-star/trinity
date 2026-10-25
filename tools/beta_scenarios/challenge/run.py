@@ -264,9 +264,14 @@ def real_settings_or_empty() -> dict:
         return {}
 
 
-def build_truth():
-    """Wahrheitsliste wie im Lauf: Code + settings.example + die echten Einstellungen (nur gelesen)."""
-    return truth_mod.build(PROJECT_ROOT, extra_settings=[real_settings_or_empty()])
+def build_truth(model: str | None = None):
+    """Wahrheitsliste wie im Lauf: Code + settings.example + die echten Einstellungen (nur gelesen). `model`: Kandidat
+    eines --model-Laufs — im Sandkasten läuft wirklich er (echt 2026-10-25: „Ich nutze das Modell qwen3:14b“ zählte als
+    erfunden)."""
+    extra = [real_settings_or_empty()]
+    if model:
+        extra.append({"local_llm": {"primary_model": model, "fallback_model": model, "code_model": model}})
+    return truth_mod.build(PROJECT_ROOT, extra_settings=extra)
 
 
 def rescore(run_id: str, path: Path = CHALLENGES_LOG, questions: dict | None = None, evidence: bool = True) -> dict:
@@ -342,7 +347,7 @@ def main(argv: list[str] | None = None) -> dict:
     finally:
         backend.stop()
         remove_box(box)
-    truth = build_truth()
+    truth = build_truth(args.model)
     by_id = {q["id"]: q for q in questions}
     for record in records:
         last = record["turns"][-1]
