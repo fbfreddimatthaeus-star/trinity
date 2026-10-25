@@ -28,6 +28,12 @@ def test_cause_and_summary():
     assert "**Wirksam bis zur Genehmigung: 1 von 3**" in text and "| x | 2 | 2 | 1 | 1 | 1 | 1 | 1 |" in text
 
 
+def test_saved_results_carry_no_personal_names(tmp_path):
+    data = [{"tests": {"output_tail": "C:\\Users\\Erika\\trinity\\venv\\x.py"}, "anfrage": ["von Erika umsetzen"], "n": 3}]
+    assert bench.anonymized(data, {"Erika"}) == [{"tests": {"output_tail": "C:\\Users\\[Nutzer]\\trinity\\venv\\x.py"},
+                                                  "anfrage": ["von [Nutzer] umsetzen"], "n": 3}]
+
+
 def test_one_run_uses_only_its_evidence_and_leaves_no_worktree(tmp_path, monkeypatch):
     monkeypatch.setattr(self_optimize, "OPTIMIZE_QUEUE_PATH", tmp_path / "queue.json")
     other = {**EVIDENCE, "key": "herausforderung:e05:backend/services/model_router.py:self_facts"}

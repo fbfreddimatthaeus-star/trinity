@@ -3600,3 +3600,51 @@ Tests: `test_challenge_precheck.py` (14) mit Attrappen. Volle Suite **2066 passe
 Tests: +1 in `test_linie_s_runner.py` (fehlender Satz, Pfad, Laden, „schon gesehen“). Volle Suite **2066 passed**.
 
 **Nächster Schritt:** Messung mit dem heutigen Setup (Kandidat A = qwen2.5:7b, kurze Fragen über Groq) nach dem Wirkungs-Benchmark, weil beide Ollama und RAM brauchen.
+
+## 2026-10-25 — Schritt 4: Wirkungs-Benchmark, Basiswert — wirksam 6 von 21, brauchbar 1 von 21
+
+**Lauf:** `tools/beta_scenarios/linie_s/results/2026-10-25_wirkung/`, Dauer 123 min, Commit `aed4791`. Echte Daten laut Prüfsummen unverändert.
+- **Eingabe:** 7 Belege aus dem Basislauf `2026-10-25_125403`, je 3 Läufe:
+  - befehl-windows: b03, b10, b11
+  - befehl-chat: b13, b14, b15
+  - einzeln: b12, e05, e06, e07, a08
+- **Planer:** jedes Mal Groq gpt-oss-120b.
+- **Codegen:** Kette Laguna S → Laguna XS → North → lokal. Laguna fiel mehrfach aus (leere Antwort, 429), die Kette fing das ab.
+
+| Beleg | Vorschlag | Tests grün | Anlass im Worktree bestanden | wirksam |
+|---|---|---|---|---|
+| befehl-windows („mach … auf“) | 3 | 3 | 2 | 2 |
+| befehl-chat | 3 | 1 | 0 | 0 |
+| b12 Einstellungen | 3 | 1 | 0 | 0 |
+| e05 Stille-Zeit | 3 | 1 | 0 | 0 |
+| e06 englische Stimme | 3 | 3 | 3 | 3 |
+| e07 Floskel | 3 | 1 | 1 | 1 |
+| a08 Länge | 3 | 2 | 0 | 0 |
+| **gesamt** | **21** | **12** | **6** | **6** |
+
+**Aufteilung der 21 Läufe:**
+- 9× Tests rot (kaputter Code)
+- **6× von der neuen Prüfung im Worktree verworfen:** Tests grün, aber der Anlass blieb rot. Ohne Schritt 3 wären diese 6 zur Genehmigung gekommen.
+- 6× wirksam
+
+**Bewertung der 6 wirksamen von Hand** (`bewertung.md`):
+- **brauchbar: 1** (befehl-windows #2, allgemeines Muster „mach … auf“)
+- **schwach: 1** (befehl-windows #1, Sonderfall mit den drei Beispielwörtern)
+- **schädlich: 3** (alle e06: erfundener Stimmname bzw. falsche Stimme für Deutsch, „die vom Trainingslager erwarteten Namen“)
+- **wirkungslos: 1** (e07 #3: schreibt in ein Feld, das es nicht gibt, und bestand nur zufällig)
+
+**Was das heißt (ehrlich):**
+- Die Kennzahl „≥ 8/10 Vorschläge mit echter Wirkung“ wäre heute klar verfehlt.
+- Die Ursachen liegen überwiegend im Rahmen, den ich gebaut habe, nicht im Modell:
+  - **Der Beleg verrät die Prüfwörter** („erwartet eines von „kokoro“, „af_heart““). Planer und Codegen schreiben sie in den Code und lernen so die Prüfung statt der Fähigkeit.
+  - **Selbstfragen über Groq** zeigen auf die falsche Stelle (`self_facts` statt der Weiche `asks_about_trinity`).
+  - **Ein Bündel mischt** zwei Ursachen.
+  - **Beispielwörter** werden fest eingetragen.
+  - **Settings-Schlüssel** werden geraten.
+  - **Die Prüfung im Worktree rauscht** (ein Lauf je Aufgabe), wie beide Sonderfall-Läufe zeigen: Die verdeckte Zählung blieb bei 15/18, obwohl „Editor“ einmal zu grün wechselte.
+- Das sind die Hebel für Schritt 5.
+- Ohne Schritt 3 wären von 12 Vorschlägen mit grünen Tests 12 zu dir gekommen, mit Schritt 3 nur 6.
+
+**Außerdem:** Der Benchmark anonymisiert seine Ergebnisse jetzt (Testausgaben enthielten den Projektpfad mit dem Benutzernamen), +1 Test.
+
+**Nächster Schritt:** Schritt 5, Rahmen nachbessern: Prüfwörter verbergen, richtige Stelle und Bündel, Settings-Schlüssel, keine Beispielwörter, Rauschen dämpfen. Danach neu messen.

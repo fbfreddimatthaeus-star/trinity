@@ -24,7 +24,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from types import SimpleNamespace
 
-from . import private
+from . import private, s2
 
 HERE = Path(__file__).resolve().parent
 PROJECT_ROOT = HERE.parents[2]
@@ -34,7 +34,20 @@ CHALLENGE_RESULTS = PROJECT_ROOT / "tools" / "beta_scenarios" / "challenge" / "r
 
 
 def _save(path: Path, data) -> None:
-    path.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+    path.write_text(json.dumps(anonymized(data), ensure_ascii=False, indent=2), encoding="utf-8")
+
+
+def anonymized(data, names: set[str] | None = None):
+    """Ergebnisse liegen im Repo — Testausgaben enthalten Pfade mit dem Benutzernamen (echt 2026-10-25), Antworten
+    den Namen aus identity.md. Wie s2.run_question: jeder Text durch s2.anonymize."""
+    names = s2.personal_names() if names is None else names
+    if isinstance(data, str):
+        return s2.anonymize(data, names)
+    if isinstance(data, list):
+        return [anonymized(item, names) for item in data]
+    if isinstance(data, dict):
+        return {key: anonymized(value, names) for key, value in data.items()}
+    return data
 
 
 def cause_of(evidence: dict) -> str:
