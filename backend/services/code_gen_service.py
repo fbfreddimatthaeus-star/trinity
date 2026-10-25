@@ -499,10 +499,14 @@ class CodeGenService:
                 first_arg = node.args.args[0].arg if node.args.args else ""
                 known_class = bool(method_name) and any(
                     isinstance(n, ast.ClassDef) and n.name == class_name for n in ast.walk(ast.parse(source)))
-                if first_arg not in ("self", "cls") and not known_class:
+                if first_arg not in ("self", "cls") and (not known_class or cls._replaces_module_function(
+                        source, class_name, target)):
                     # Linie S (2026-10-22, echt gemessen): qwen2.5:7b schrieb „METHODE: local_timeout“ und
                     # „METHODE: Orchestrator.weekly_report“ für Modulfunktionen (10 von 48 Läufen scheiterten
                     # daran) — eine Funktion ohne self in einer Klasse, die es nicht gibt, ist eine FUNKTION.
+                    # Wirkungs-Benchmark 2026-10-25 (2 von 3 Läufen): „METHODE: Orchestrator.classify_intent“ ohne self
+                    # hängte eine ZWEITE classify_intent an die (existierende) Klasse — die echte Modulfunktion blieb
+                    # unverändert, Tests grün, Wirkung null. Gibt es den Namen auf Modulebene, ist sie gemeint.
                     kind, name = "FUNKTION", target
                 elif not method_name:
                     name = f"?.{target}"          # bloßer Name mit self: die Klasse kommt aus dem Vorschlag
@@ -910,6 +914,16 @@ class CodeGenService:
     def _has_function(source: str, name: str) -> bool:
         return any(isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef)) and n.name == name
                    for n in ast.walk(ast.parse(source)))
+
+    @staticmethod
+    def _replaces_module_function(source: str, class_name: str, name: str) -> bool:
+        """Gibt es `name` als Modulfunktion, aber nicht als Methode von `class_name`?"""
+        tree = ast.parse(source)
+        functions = (ast.FunctionDef, ast.AsyncFunctionDef)
+        at_module = any(isinstance(n, functions) and n.name == name for n in tree.body)
+        in_class = any(isinstance(n, ast.ClassDef) and n.name == class_name
+                       and any(isinstance(m, functions) and m.name == name for m in n.body) for n in tree.body)
+        return at_module and not in_class
 
     @staticmethod
     def _only_one(items: list):

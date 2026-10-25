@@ -337,17 +337,24 @@ def _challenge_place(entry: dict[str, Any], kinds: set[str]) -> tuple[str, str]:
     orchestrator, main = "backend/agents/orchestrator.py", "backend/main.py"
     answered = (main, "TrinityCore._fast_answer") if str(entry.get("source") or "").startswith("cloud-") \
         else (main, "TrinityCore._local_answer")
+    if "falscher_befehl" in kinds and (entry.get("expect") or {}).get("intent") == "chat" \
+            and str(entry.get("intent") or "") not in _CHAT_LIKE_INTENTS:
+        # Wirkungs-Benchmark 2026-10-25 (befehl-chat, 6 von 6 Läufen ohne Wirkung): ein Stichwort traf eine Frage oder
+        # Bemerkung — solche Treffer soll Jev in verify_intent verwerfen; an classify_intent schickten die Vorschläge
+        # jede Frage mit „?“ in den Chat und brachen bis zu 73 Tests
+        return orchestrator, "Orchestrator.verify_intent"
     if "falscher_befehl" in kinds or ("windows_falsch" in kinds and entry.get("intent") != "windows"):
         return orchestrator, "classify_intent"
     if "windows_falsch" in kinds:
         return orchestrator, "Orchestrator._handle_windows"
     if kinds & {"stichwort_fehlt", "erfunden"} and (entry.get("expect") or {}).get("self"):
         # Wirkungs-Benchmark 2026-10-25 (e05, 3 von 3 am Steckbrief geflickt): „Nach wie vielen Sekunden Stille hörst
-        # du auf zuzuhören?“ ging an Groq, das den Steckbrief nie sieht — asks_about_trinity kannte „zuzuhören“ nicht.
-        # Die Ursache ist dann die Weiche, nicht der (richtige) Steckbrief.
+        # du auf zuzuhören?“ — asks_about_trinity kannte „zuzuhören“ nicht, also hing der Steckbrief gar nicht an
+        # (lokal hängt ModelRouter.ask ihn nur bei erkannten Selbstfragen an, Groq sieht ihn nie). Die Ursache ist
+        # dann die Weiche, nicht der (richtige) Steckbrief — egal, welcher Weg antwortete (Runde 2: e05 war lokal).
         from backend.services.model_router import asks_about_trinity     # spät: model_router importiert uns
 
-        if str(entry.get("source") or "").startswith("cloud-") and not asks_about_trinity(" ".join(entry.get("turns") or [])):
+        if not asks_about_trinity(" ".join(entry.get("turns") or [])):
             return "backend/services/model_router.py", "asks_about_trinity"
         return "backend/services/model_router.py", "ModelRouter.self_facts"
     if "stichwort_fehlt" in kinds and entry.get("group") == "sprache_gedaechtnis":
@@ -363,6 +370,7 @@ def _challenge_place(entry: dict[str, Any], kinds: set[str]) -> tuple[str, str]:
 # genau diese Wörter fest in den Code (e06 3 von 3, e05 „1,5“ fürs Prüfmuster). Was die Prüfung erwartet, sieht das
 # Modell nicht mehr; nur, was an der Antwort falsch war.
 _HIDDEN_EXPECTATIONS = {"stichwort_fehlt": "die Antwort enthält die gefragte Information nicht"}
+_CHAT_LIKE_INTENTS = ("", "chat", "default", "quick", "reasoning", "decision", "complex")
 _SETTINGS_FOR_SELF_FACTS = ("tts", "stt", "wake_word")
 
 
@@ -378,22 +386,59 @@ def _settings_excerpt() -> str:
         example = json.loads((PROJECT_ROOT / "config" / "settings.example.json").read_text(encoding="utf-8-sig"))
     except (OSError, ValueError):
         return ""
-    lines: list[str] = []
+    examples: dict[str, Any] = {}
 
     def walk(prefix: str, value: Any) -> None:
         if isinstance(value, dict):
             for key, inner in value.items():
                 walk(f"{prefix}.{key}", inner)
-        elif len(lines) < 40:
-            lines.append(f"# {prefix} = {json.dumps(value, ensure_ascii=False)}")
+        else:
+            examples[prefix] = value
 
     for section in _SETTINGS_FOR_SELF_FACTS:
         if section in example:
             walk(section, example[section])
+    # Runde 2 (e06): „cfg_get(s, "tts.english_engine", "<undef>")“ — in der echten settings.json fehlt der Schlüssel,
+    # der Steckbrief hätte „<undef>“ gesagt. Gilt dann der Standard des Dienstes, der die Einstellung benutzt.
+    defaults = _code_defaults(_SETTINGS_FOR_SELF_FACTS)
+    lines = []
+    for key in sorted(set(examples) | set(defaults)):
+        shown = json.dumps(examples[key], ensure_ascii=False) if key in examples else ""
+        if "/" in shown or "\\\\" in shown:
+            continue                                   # Dateipfade sagen über Trinity nichts
+        parts = [f"Beispiel {shown}"] if key in examples else []
+        if key in defaults:
+            parts.append(f"Standard im Code {defaults[key][0]} ({defaults[key][1]})")
+        lines.append(f"- {key}: {', '.join(parts)}")
     if not lines:
         return ""
-    return ("# Einstellungs-Schlüssel mit Standardwert (config/settings.example.json); die echten Werte liest der Code "
-            "mit cfg_get(s, \"tts.engine\") usw.\n" + "\n".join(lines) + "\n\n")
+    return ("Einstellungs-Schlüssel (Beispielwert aus config/settings.example.json; fehlt ein Schlüssel in den echten "
+            "Einstellungen, gilt der Standard im Code des Dienstes, der ihn benutzt — denselben Standard verwenden):\n"
+            + "\n".join(lines[:40]))
+
+
+_CFG_DEFAULT_RE = re.compile(r"cfg_get\(\s*\w+\s*,\s*[\"']([\w.]+)[\"']\s*,\s*([^,()]+?|\w+\([^()]*\))\s*\)")
+
+
+def _code_defaults(sections: tuple[str, ...]) -> dict[str, tuple[str, str]]:
+    """Standardwerte, die die Dienste selbst für Einstellungen dieser Bereiche verwenden: je Schlüssel der erste
+    cfg_get(settings, "bereich.schlüssel", standard) — zuerst im zuständigen Dienst (tts_service.py für tts.*, …),
+    dann in den übrigen Diensten; diese Datei nie (ihre Kommentare zitieren falsche Beispiele)."""
+    found: dict[str, tuple[str, str]] = {}
+    paths = sorted((PROJECT_ROOT / "backend" / "services").glob("*.py"))
+    owners = {f"{section}_service.py" for section in sections} | {f"{section}.py" for section in sections}
+    paths = [p for p in paths if p.name in owners] + [p for p in paths if p.name not in owners]
+    for path in paths:
+        if path.name == Path(__file__).name:
+            continue
+        try:
+            text = path.read_text(encoding="utf-8")
+        except (OSError, UnicodeDecodeError):
+            continue
+        for key, value in _CFG_DEFAULT_RE.findall(text):
+            if key.split(".", 1)[0] in sections and key not in found:
+                found[key] = (value.strip(), path.name)
+    return found
 
 
 def _excerpt(rel: str, span: tuple[int, int] | None, line: int) -> str:
@@ -429,19 +474,28 @@ def _summary(item: dict[str, Any]) -> str:
             # Folge-Abweichung „open_url“ als Intent — deshalb die feststehende Diagnose in Worten
             from backend.agents.orchestrator import INTENT_CHECK_ACTIONS     # spät: orchestrator importiert uns
 
+            if wanted == "chat":
+                diagnosis = (f"Der Satz ist kein Auftrag (eine Frage, Bemerkung oder ein Gespräch), wurde aber als "
+                             f"Befehl „{item['intent']}“ erkannt. classify_intent wählt den Befehl über Stichwörter; "
+                             "einen Stichwort-Treffer, der kein Auftrag ist, soll Orchestrator.verify_intent mit Jev "
+                             "verwerfen (Ja/Nein-Frage mit echten Wahrscheinlichkeiten) — bei self_dev-Treffern ohne "
+                             "feste Phrase immer, sonst ab INTENT_CHECK_MIN_WORDS Wörtern oder bei Fragebeginn "
+                             "(QUESTION_START_RE). Hier blieb der Treffer stehen")
+                return f"{head}{diagnosis} — Trinity antwortete „{_shorten(item['answer'], 160)}“"
             action = INTENT_CHECK_ACTIONS.get(wanted, "")
-            chat = item.get("intent") in ("", "chat", "default", "quick", "reasoning", "decision", "complex")
+            chat = item.get("intent") in _CHAT_LIKE_INTENTS
             diagnosis = (f"Der Satz ist ein Auftrag für den Befehl „{wanted}“" + (f" ({action})" if action else "")
                          + f", wurde aber erkannt als Befehl „{item['intent']}“"
                          + (f" — also als normales Gespräch beantwortet; kein Stichwort aus INTENT_KEYWORDS"
                             f"[\"{wanted}\"] trifft den Satz" if chat else ""))
             return f"{head}{diagnosis} — Trinity antwortete „{_shorten(item['answer'], 160)}“"
         if item.get("function") == "asks_about_trinity":
-            diagnosis = ("Die Frage nach Trinity selbst ging an Groq (schnelle Antwort ohne Gedächtnis, Antwortweg "
-                         f"{item.get('source')}), weil asks_about_trinity sie nicht als Selbstfrage erkannte — nur lokal "
-                         "beantwortete Selbstfragen bekommen den Steckbrief der echten Einstellungen (ModelRouter."
-                         "self_facts); specialists.fast_local_reason hält eine Frage lokal, wenn asks_about_trinity "
-                         "sie erkennt")
+            way = ("ging deshalb an Groq (schnelle Antwort ohne Gedächtnis und ohne Steckbrief; specialists."
+                   "fast_local_reason hält nur erkannte Selbstfragen lokal)" if str(item.get("source")).startswith("cloud-")
+                   else "wurde deshalb lokal ohne Steckbrief beantwortet (ModelRouter.ask hängt ModelRouter.self_facts "
+                        "nur an, wenn asks_about_trinity die Frage erkennt)")
+            diagnosis = ("asks_about_trinity erkannte die Frage nach Trinity selbst nicht; sie " + way
+                         + " — das Modell kannte die echte Einstellung also nicht und riet")
             return f"{head}{item['text']}. {diagnosis} — Trinity antwortete „{_shorten(item['answer'], 160)}“"
         return f"{head}{item['text']} — Trinity antwortete „{_shorten(item['answer'], 160)}“"
     if item["kind"] == "antwort":
@@ -584,7 +638,7 @@ def collect_evidence(now: datetime | None = None, days: int = EVIDENCE_LOOKBACK_
         if item["function"] == "classify_intent" and item.get("expect_intent") not in (None, "", "chat"):
             item["excerpt"] = _intent_keywords_excerpt(item["expect_intent"], item["file"]) + item["excerpt"]
         if item["function"] == "ModelRouter.self_facts":
-            item["excerpt"] = _settings_excerpt() + item["excerpt"]
+            item["settings"] = _settings_excerpt()       # eigener Abschnitt nach dem Code — die Auszugs-Kürzung trifft ihn nicht
         evidence.append(item)
     # echte Fehlschläge vor dem Trainingslager vor Log-Warnungen; dann häufige vor seltenen
     order = {"antwort": 0, "herausforderung": 1, "log": 2}
@@ -635,9 +689,11 @@ def _suggestion_prompt(shown: list[dict[str, Any]]) -> str:
                 # Ursache war die Erkennung davor („starte“ machte den Satz zum Windows-Befehl).
                 routing = ("\nDen Befehl wählt classify_intent (Stichwörter INTENT_KEYWORDS, backend/agents/"
                            "orchestrator.py); war schon die Erkennung falsch, liegt die Ursache dort."
-                           if "erkannt als Befehl" in item["summary"] else "")
+                           if "erkannt als Befehl" in item["summary"]
+                           and item.get("function") != "Orchestrator.verify_intent" else "")
+                settings = f"\n{item['settings']}" if item.get("settings") else ""
                 blocks.append(f"[{number}] {item['summary']}{routing}\nStelle: {item['file']}, "
-                              f"{item.get('function') or 'Modulebene'}\n```python\n{code}\n```")
+                              f"{item.get('function') or 'Modulebene'}\n```python\n{code}\n```{settings}")
             prompt = head + "\n\n".join(blocks) + "\n\n" + task
             if len(prompt) <= SUGGESTION_PROMPT_MAX_CHARS:
                 return prompt

@@ -164,8 +164,11 @@ def test_a_failed_challenge_is_evidence_at_the_place_that_can_fix_it(trinity_log
     # deshalb die feststehende Diagnose in Worten, ohne die Folge-Abweichung
     assert 'kein Stichwort aus INTENT_KEYWORDS["windows"] trifft den Satz' in youtube["summary"]
     assert "eine Aktion am PC ausführen" in youtube["summary"] and "open_url" not in youtube["summary"]
+    # Wirkungs-Benchmark 2026-10-25: „… hörst du auf zuzuhören?“ erkennt asks_about_trinity nicht — dann fehlte der
+    # Steckbrief, die Ursache ist die Weiche (auch bei lokaler Antwort)
     assert (evidence["e05"]["file"], evidence["e05"]["function"]) == ("backend/services/model_router.py",
-                                                                      "ModelRouter.self_facts")
+                                                                      "asks_about_trinity")
+    assert "lokal ohne Steckbrief" in evidence["e05"]["summary"]
     assert (evidence["a06"]["file"], evidence["a06"]["function"]) == ("backend/main.py", "TrinityCore._fast_answer")
 
 
@@ -200,17 +203,24 @@ def test_a_self_question_groq_answered_points_to_the_switch_not_the_profile(trin
                       "problems": [{"kind": "erfunden", "text": "nicht belegte Angaben über sich selbst: 5 Sekunden"}]})
     [silence] = self_optimize.collect_evidence()
     assert (silence["file"], silence["function"]) == ("backend/services/model_router.py", "asks_about_trinity")
-    assert "ging an Groq" in silence["summary"] and "fast_local_reason" in silence["summary"]
+    assert "an Groq" in silence["summary"] and "fast_local_reason" in silence["summary"]
     assert "def asks_about_trinity" in silence["excerpt"]
 
 
 def test_the_profile_evidence_shows_the_real_setting_keys(trinity_log):
+    """e06: die Selbstfrage wurde erkannt, der Steckbrief hing an — ihm fehlte aber die englische Stimme. Dann ist er
+    die Stelle, samt den echten Schlüsseln (Runde 1 erfand „tts.voice.en“)."""
     write_interactions()
-    write_challenges(SILENCE)                                   # lokal beantwortet -> Steckbrief bleibt die Stelle
-    [silence] = self_optimize.collect_evidence()
-    assert silence["function"] == "ModelRouter.self_facts"
-    assert "# tts.english_engine = " in silence["excerpt"] and "# stt.silence_seconds = 1.5" in silence["excerpt"]
-    assert "def self_facts" in silence["excerpt"]
+    voice = {**SILENCE, "challenge": "e06", "turns": ["Welche Stimme benutzt du, wenn du Englisch sprichst?"],
+             "answer": "Ich nutze pyttsx3."}
+    write_challenges(voice)
+    [evidence] = self_optimize.collect_evidence()
+    assert evidence["function"] == "ModelRouter.self_facts" and "def self_facts" in evidence["excerpt"]
+    # Runde 2: der Planer nahm „<undef>“ als Standard — gezeigt wird der Standard des zuständigen Dienstes
+    assert '- tts.english_engine: Beispiel "kokoro", Standard im Code "kokoro" (tts_service.py)' in evidence["settings"]
+    assert "- stt.silence_seconds: Beispiel 1.5" in evidence["settings"] and ".tts_models" not in evidence["settings"]
+    prompt = self_optimize._suggestion_prompt([evidence])
+    assert prompt.index("def self_facts") < prompt.index("tts.english_engine")    # der Code wird nie abgeschnitten
 
 
 def test_wrong_commands_are_bundled_by_expected_and_recognised_command(trinity_log):
@@ -225,8 +235,14 @@ def test_wrong_commands_are_bundled_by_expected_and_recognised_command(trinity_l
            "answer": "Diesen Windows-Befehl kann ich noch nicht ausführen.",
            "problems": [{"kind": "falscher_befehl", "text": "erwartet Befehl „chat“, erkannt „windows“"}]}
     write_challenges(b13, b14, b15)
-    bundles = {e["key"].split(":")[1]: e["challenges"] for e in self_optimize.collect_evidence()}
+    evidence = self_optimize.collect_evidence()
+    bundles = {e["key"].split(":")[1]: e["challenges"] for e in evidence}
     assert bundles == {"befehl-chat-statt-self_dev": ["b13", "b14"], "befehl-chat-statt-windows": ["b15"]}
+    # Runde 2: ein Stichwort-Treffer, der kein Auftrag ist, gehört zu Jev (verify_intent), nicht zur Stichwortsuche
+    for item in evidence:
+        assert item["function"] == "Orchestrator.verify_intent" and "def verify_intent" in item["excerpt"]
+        assert "kein Auftrag" in item["summary"] and "Den Befehl wählt classify_intent" not in \
+            self_optimize._suggestion_prompt([item])
 
 
 def test_suggestions_from_challenges_must_not_hard_code_the_example_words(trinity_log):

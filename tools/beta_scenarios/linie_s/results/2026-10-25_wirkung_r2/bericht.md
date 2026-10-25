@@ -1,0 +1,34 @@
+# Wirkungs-Benchmark Runde 2 (abgebrochen nach 17 von 24 Läufen, Speichermangel) 2026-10-25 — Belege aus Trainingslager-Lauf 2026-10-25_125403
+
+**Wirksam bis zur Genehmigung: 0 von 17** (Vorschlag gemacht, Code angewendet, Tests grün, Anlass im Worktree bestanden)
+
+| Beleg | Läufe | Vorschlag | Code | Tests grün | Anlass bestanden | wirksam | Rückschritte |
+|---|---|---|---|---|---|---|---|
+| befehl-windows-statt-default | 3 | 3 | 2 | 2 | 0 | 0 | 0 |
+| befehl-chat-statt-self_dev | 3 | 3 | 3 | 2 | 0 | 0 | 1 |
+| b12 | 3 | 3 | 3 | 2 | 0 | 0 | 0 |
+| befehl-chat-statt-windows | 3 | 3 | 3 | 2 | 0 | 0 | 1 |
+| e05 | 3 | 2 | 2 | 2 | 0 | 0 | 0 |
+| e06 | 2 | 2 | 2 | 1 | 0 | 0 | 1 |
+
+Dauer: 109.0 min. Commit f94243f.
+
+## Vorschläge
+
+- **befehl-windows-statt-default #1** (groq:openai/gpt-oss-120b): In classify_intent eine Vorverarbeitung einbauen, die Sätze der Form „mach <aktion> auf“ oder „mach <aktion> aus“ erkennt, das Präfix „mach“ und das Suffix „auf/aus“ entfernt und den verbleibenden Kernbefehl (z. B. „explorer“, „spotify“, „youtube“) zurückgibt, bevor die Keyword‑Suche erfolgt. Allgem → codegen_failed
+- **befehl-windows-statt-default #2** (groq:openai/gpt-oss-120b): In classify_intent eine zusätzliche Prüfung einbauen, die erkennt, ob der Satz das Muster „mach … auf“ (oder „öffne …“, „starte …“) enthält und dabei das darauf folgende Wort als potenziellen App‑Namen interpretiert; bei Treffer das Intent "windows" zurückgeben. Allgemein lösen: keine Wörter aus den → test_failed (weiter rot: b03, b10, b11)
+- **befehl-windows-statt-default #3** (groq:openai/gpt-oss-120b): In backend/agents/orchestrator.py vor dem Keyword‑Loop den Text nach dem Muster „mach … auf“ durchsuchen und bei Treffer das Intent "windows" zurückgeben. (Stelle: classify_intent in backend/agents/orchestrator.py) Allgemein lösen: keine Wörter aus den Beispielsätzen fest in den Code schreiben. → test_failed (weiter rot: b03, b10, b11)
+- **befehl-chat-statt-self_dev #1** (groq:openai/gpt-oss-120b): In classify_intent vor der Rückgabe eines gefundenen Intent prüfen, ob der Eingabetext als Frage formuliert ist (enthält ein „?“). Ist dies der Fall, sofort "chat" zurückgeben statt den zuvor erkannten Intent. Allgemein lösen: keine Wörter aus den Beispielsätzen fest in den Code schreiben. → test_failed
+- **befehl-chat-statt-self_dev #2** (groq:openai/gpt-oss-120b): In classify_intent nach der Keyword‑Suche prüfen, ob das gefundene Intent self_dev ist und der Eingabetext als Frage formuliert ist (z. B. enthält ein Fragezeichen oder beginnt mit typischen Frage‑Wörtern wie „wie“, „was“, „warum“). In diesem Fall das Intent zu "chat" ändern, sonst das gefundene Int → test_failed (weiter rot: b14)
+- **befehl-chat-statt-self_dev #3** (groq:openai/gpt-oss-120b): In classify_intent eine zusätzliche Prüfung einfügen, die vor der generischen Keyword‑Schleife nach Selbstentwicklungs‑Keywords sucht (z. B. "selbstentwicklung", "self‑development", "self dev") und bei Treffer das Intent "self_dev" zurückgibt. Allgemein lösen: keine Wörter aus den Beispielsätzen fes → test_failed (weiter rot: b13, b14)
+- **b12 #1** (groq:openai/gpt-oss-120b): In Orchestrator._handle_windows vor dem Aufruf des LLM eine Vorverarbeitung einbauen, die gängige Synonyme für System‑Apps (z. B. "Einstellungen", "Settings", "Systemsteuerung") auf die entsprechenden App‑Namen abbildet und bei Erkennung das Prompt‑Objekt mit dem vorgefilterten, standardisierten Bef → test_failed (weiter rot: b12)
+- **b12 #2** (groq:openai/gpt-oss-120b): In Orchestrator._handle_windows vor dem Aufruf des LLM‑Parsers prüfen, ob der Nutzer‑Befehl nach dem Muster „öffne … einstellungen“ oder ähnliche Synonyme enthält und in diesem Fall direkt ein WindowsCommand‑Objekt mit action="open_app" und args="settings" erzeugen, anstatt den Text unverändert an d → test_failed
+- **b12 #3** (groq:openai/gpt-oss-120b): In Orchestrator._handle_windows vor dem Aufruf des LLM eine Vorverarbeitung einbauen, die gängige Synonyme für Systemeinstellungen (z.B. "Einstellungen", "Settings", "System Settings") in das standardisierte Schlüsselwort "settings" umwandelt, bevor der Text an das Modell gesendet wird. Allgemein lö → test_failed (weiter rot: b12)
+- **befehl-chat-statt-windows #1** (groq:openai/gpt-oss-120b): In classify_intent nach der Keyword‑ und Pattern‑Suche prüfen, ob das gefundene Intent "windows" ist und der Eingabetext ein natürliches Sprachmuster (z. B. Fragezeichen oder ein Fragewort) enthält; falls ja, stattdessen "chat" zurückgeben. Allgemein lösen: keine Wörter aus den Beispielsätzen fest i → test_failed (weiter rot: b15)
+- **befehl-chat-statt-windows #2** (groq:openai/gpt-oss-120b): In classify_intent nach dem Lowercasing prüfen, ob der Eingabetext mit einem Fragezeichen endet; falls ja, sofort "chat" zurückgeben, bevor die Stichwort‑Suche erfolgt. Allgemein lösen: keine Wörter aus den Beispielsätzen fest in den Code schreiben. → test_failed
+- **befehl-chat-statt-windows #3** (groq:openai/gpt-oss-120b): In backend/agents/orchestrator.py klassifizieren_intent eine zusätzliche Prüfung einbauen, die vor dem Rückgabewert intent prüft, ob das erkannte Intent "windows" ist und der Eingabetext eher wie ein natürliches Gespräch (z. B. enthält ein Fragezeichen oder keine typischen Windows‑Befehls‑Keywords); → test_failed (weiter rot: b15)
+- **e05 #1** (lokal): In `ModelRouter.self_facts`, ersetze die Behauptung von 5 Sekunden Stille durch die tatsächliche Einstellung `cfg_get(s, 'stt.silence_seconds', 1.5)`. Diese Änderung stellt sicher, dass Trinity immer die aktuell gesetzten Einstellungen berücksichtigt, ohne sie in den Quellcode festzuschreiben. Allge → test_failed (weiter rot: e05)
+- **e05 #2** (—): — kein Vorschlag — → kein Vorschlag
+- **e05 #3** (groq:openai/gpt-oss-120b): In ModelRouter.self_facts die Rückgabe von stt.silence_seconds explizit als Zahl formatieren und einen Fallback‑Check einbauen, sodass immer der tatsächlich konfigurierte Wert (oder der sichere Standard 1.5) ausgegeben wird. Allgemein lösen: keine Wörter aus den Beispielsätzen fest in den Code schre → test_failed (weiter rot: e05)
+- **e06 #1** (groq:openai/gpt-oss-120b): In ModelRouter.self_facts den englischen TTS‑Engine‑Wert aus den Einstellungen auslesen und ihn im Rückgabetext ergänzen, sodass die verwendete Stimme für Englisch stets aus cfg_get(s, "tts.kokoro.voice_en", "<undef>") oder cfg_get(s, "tts.english_engine", "<undef>") stammt. Allgemein lösen: keine W → test_failed (weiter rot: e06)
+- **e06 #2** (groq:openai/gpt-oss-120b): In ModelRouter.self_facts den Rückgabestring um die englische Stimme erweitern, indem nach den Schlüsseln „tts.english_engine“ bzw. „tts.voice_en“ gesucht und deren Werte (bzw. ein Standard) angehängt werden. Allgemein lösen: keine Wörter aus den Beispielsätzen fest in den Code schreiben. → test_failed

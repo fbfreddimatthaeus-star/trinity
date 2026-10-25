@@ -580,6 +580,24 @@ def test_module_function_under_a_foreign_class_header_still_becomes_a_function(t
     assert "def weekly_report():\n    return {}" in new
 
 
+def test_module_function_under_a_class_header_of_the_same_file_replaces_the_function():
+    """Wirkungs-Benchmark 2026-10-25 (2 von 3 Läufen): „METHODE: Orchestrator.classify_intent“ ohne self hängte eine
+    zweite classify_intent an die Klasse derselben Datei — die echte Modulfunktion blieb, Wirkung null."""
+    source = ("import re\n\n\ndef classify_intent(text):\n    return \"chat\"\n\n\n"
+              "class Orchestrator:\n    def handle(self):\n        return classify_intent(\"x\")\n")
+    new = _apply_to(source, "METHODE: Orchestrator.classify_intent\ndef classify_intent(text):\n"
+                            "    if re.search(r\"\\bmach\\b.*\\bauf\\b\", text.lower()):\n        return \"windows\"\n"
+                            "    return \"chat\"\n")
+    assert new.count("def classify_intent") == 1
+    namespace = {}
+    exec(compile(new, "<t>", "exec"), namespace)
+    assert namespace["classify_intent"]("Mach den Editor auf") == "windows"
+    assert namespace["Orchestrator"]().handle() == "chat"
+    # eine echte neue Methode mit self bleibt eine Methode
+    with_method = _apply_to(source, "METHODE: Orchestrator.neu\ndef neu(self):\n    return 1\n")
+    assert "    def neu(self):" in with_method
+
+
 # ----------------------------------------------------------------------
 # Linie S Runde 3 (2026-10-22, echt aus B2): Erklärsätze zwischen Bausteinen, Funktion unter IMPORT-Kopf
 # ----------------------------------------------------------------------

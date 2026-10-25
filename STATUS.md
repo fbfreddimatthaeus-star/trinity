@@ -3740,3 +3740,41 @@ Tests: +5 in `test_suggestion_quality.py`, +1 in `test_challenge_precheck.py`, +
 Volle Suite **2075 passed**, Modelle danach entladen (`ollama stop`).
 
 **Nächster Schritt:** Wirkungs-Benchmark Runde 2, gemessen gegen den Rahmen aus Schritt 5.
+
+## 2026-10-25 — Schritt 5 (Teil 2): Benchmark Runde 2 abgebrochen (Speicher), wirksam 0/17; drei weitere Rahmenfehler behoben
+
+**Runde 2:** `tools/beta_scenarios/linie_s/results/2026-10-25_wirkung_r2/`, Commit `f94243f`.
+- Dieselben Belege; das gemischte Bündel ist jetzt geteilt, also 8 Belege × 3.
+- **Vom System nach 17 von 24 Läufen beendet:** zu wenig Arbeitsspeicher, während die Sitzung wartete.
+- **Nicht neu gestartet**, das entscheidest du. Aufgeräumt sind alle Prozesse, der übrig gebliebene Worktree samt `selfdev`-Branch und beide Sandkästen (Kopien der Einstellungen). Echte Daten laut Prüfsummen unverändert.
+
+| | Runde 1 (21) | Runde 2 (17, abgebrochen) |
+|---|---|---|
+| Vorschlag | 21 | 16 |
+| Tests grün | 12 (57 %) | 11 (65 %) |
+| Anlass im Worktree bestanden | 6 (1 Runde) | **0** (2 Runden, strenger) |
+| davon inhaltlich brauchbar (von Hand) | 1 | — |
+
+**Einordnung:**
+- **Kein Mogeln mehr:** Die 3 gemogelten e06-Treffer aus Runde 1 kommen nicht wieder, seit der Beleg die Prüfwörter nicht mehr verrät. Die zweifache Prüfung verwarf 11 Vorschläge mit grünen Tests.
+- **Gute Ideen scheiterten an Einzelheiten:**
+  - e06 #1 las die richtigen Schlüssel, aber mit Standard „<undef>“.
+  - befehl-chat-statt-self_dev #2 löste b13, aber nicht b14.
+- **Anbieter:** Laguna S und XS waren mehrfach überlastet (429), einmal endete das in `codegen_failed`.
+
+**Drei Fehler, die Runde 2 gezeigt hat (behoben):**
+1. **Codegen hängte eine zweite Funktion an die Klasse** (2 von 3 Läufen „mach … auf“).
+   - „METHODE: Orchestrator.classify_intent“ mit `def classify_intent(text)` ohne `self` wurde eine neue Methode der existierenden Klasse. Die echte Modulfunktion blieb unverändert, Tests grün und Wirkungsprüfung ok.
+   - Nur die Prüfung im Worktree fing es.
+   - Jetzt ersetzt eine solche Funktion die gleichnamige Modulfunktion (`CodeGenService._replaces_module_function`).
+2. **Meine Regel für Selbstfragen war zu eng.** e05 wurde lokal beantwortet, nicht über Groq. Der Steckbrief hängt aber auch lokal nur an, wenn `asks_about_trinity` die Frage erkennt. Jetzt gilt unabhängig vom Antwortweg: nicht erkannte Selbstfrage → Stelle `asks_about_trinity`, Diagnose je Weg.
+3. **„kein Auftrag, aber als Befehl erkannt“ zeigte auf `classify_intent`.** Vorschläge schickten dort jede Frage mit „?“ in den Chat (bis zu 73 rote Tests). Jetzt ist die Stelle `Orchestrator.verify_intent` (Jev soll solche Treffer verwerfen), mit Diagnose in Worten und ohne den irreführenden Hinweis auf die Stichwortsuche.
+
+**Dazu:** Belege am Steckbrief zeigen die Einstellungs-Schlüssel jetzt kompakt als eigenen Abschnitt nach dem Code, damit die Auszugs-Kürzung den Code nicht abschneidet. Zu jedem Schlüssel steht der **Standard im Code des zuständigen Dienstes** (z. B. `tts.english_engine` → „kokoro“, `tts_service.py`).
+
+**Nebenbefund (nicht geändert):** `ModelRouter.self_facts` nimmt für `stt.model` den Standard „small“, `stt_service.py` „medium“. Bei dir ist der Schlüssel gesetzt, also ohne Folgen.
+
+Tests: +1 in `test_code_gen_service.py`, Anpassungen und Ergänzungen in `test_suggestion_quality.py`. Volle Suite **2076 passed**, Electron 290, `scan_files.py` 0 Funde.
+
+**Nächster Schritt:** Runde 3 ist laut Zieldatei die letzte Runde dieses Schritts. Sie braucht ~2,5 h Rechenzeit und genug freien Speicher, also Trinity aus und nichts anderes laufen lassen. Gestartet wird sie nur auf deine Anweisung:
+`venv\Scripts\python.exe -m tools.beta_scenarios.linie_s.suggest_bench --evidence-run 2026-10-25_125403 --runs 3 --out tools\beta_scenarios\linie_s\results\2026-10-26_wirkung_r3`
