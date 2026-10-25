@@ -37,6 +37,7 @@ from backend.services import diagnostics_service, language, self_optimize, token
 from backend.services.budget_guard import BudgetGuard
 from backend.services.challenge_service import ChallengeService
 from backend.services.challenge_service import describe as describe_challenge_run
+from backend.services.challenge_service import evidence_challenges
 from backend.services.builder_service import BuilderService
 from backend.services.cloud_llm_service import PROVIDERS as CLOUD_PROVIDERS
 from backend.services.cloud_llm_service import CloudLLMService
@@ -430,12 +431,13 @@ class TrinityCore:
         self.code_gen = CodeGenService(CodeSpecialistRouter(self.router, self.cloud, load_settings))
         self.self_test = SelfTestService(settings)
         self.git_workspace = GitWorkspaceService()
+        # 2026-10-23: Trainingslager („Fordere dich heraus“) — Lauf im Sandkasten als eigener Prozess; seit 2026-10-25
+        # prüft die Selbstentwicklung damit vor der Genehmigung, ob ein Vorschlag seinen Anlass behebt
+        self.challenge = ChallengeService(settings)
         self.self_dev = SelfDevOrchestrator(
             settings, self.router, self.telegram, self.code_gen, self.self_test,
-            self.git_workspace, self.broadcast, self.request_restart,
+            self.git_workspace, self.broadcast, self.request_restart, challenge=self.challenge,
         )
-        # 2026-10-23: Trainingslager („Fordere dich heraus“) — Lauf im Sandkasten als eigener Prozess
-        self.challenge = ChallengeService(settings)
         self.wake_word = WakeWordService(settings, on_wake=self._on_manual_wake)
 
         # Phase 7.3 — Game Modus: siehe _enter_game_mode()/_exit_game_mode()
@@ -2485,11 +2487,9 @@ class TrinityCore:
         (`challenge_recheck`) und per Telegram. Gibt zurück, wie viele geprüft wurden."""
         checked = 0
         for entry in self_optimize.list_suggestions_by_status("deployed"):
-            evidence = entry.get("evidence") or {}
-            if evidence.get("kind") != "herausforderung" or entry.get("challenge_recheck"):
+            if entry.get("challenge_recheck"):
                 continue
-            # gebündelte Belege („befehl-windows“) nennen ihre Herausforderungen selbst; ältere nur im Schlüssel
-            challenge_ids = list(evidence.get("challenges") or str(evidence.get("key") or "").split(":")[1:2])
+            challenge_ids = evidence_challenges(entry.get("evidence"))
             if not challenge_ids or not self.challenge.enabled:
                 continue
             summary = self.challenge.run(only=challenge_ids)

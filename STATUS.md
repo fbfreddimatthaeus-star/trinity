@@ -3558,3 +3558,29 @@ Echte `logs/challenges.json` laut Prüfsumme unverändert. Volle Suite **2062 pa
 Tests: +1 (`test_challenge.py`: ohne Datei, mit BOM, kaputt). Volle Suite **2066 passed**. Ob die ganze Suite im Worktree ohne `settings.json` grün ist, zeigt der nächste Benchmark-Lauf.
 
 **Nächster Schritt:** Probelauf wiederholen, damit die Prüfung im Worktree (Schritt 3) diesmal drankommt.
+
+## 2026-10-25 — Schritt 3: Prüfung vor der Genehmigung — der Vorschlag muss seinen Anlass im Worktree beheben
+
+**Warum:**
+- Bisher prüfte erst `recheck_challenge_effects` nach dem Deploy, ob ein Vorschlag die Herausforderung behebt, aus der er entstand.
+- Ein wirkungsloser Vorschlag kam also erst zur Genehmigung, und die echte Wirkung zeigte sich danach. Für das Kriterium „≥ 8/10 mit echter Wirkung“ ist das der falsche Ort.
+
+**Neu** (`backend/agents/self_dev_orchestrator.py`, `backend/services/challenge_service.py`):
+- **Wann:** nach Wirkungsprüfung, Rauchtest und grüner Testsuite, bei einem Beleg aus dem Trainingslager (`evidence.kind == "herausforderung"`).
+- **Lauf:** offener und verdeckter Satz mit dem Code des Worktrees (`ChallengeService.precheck` → `run(code_root=…)`). Wartet bis zu 30 min, falls gerade ein anderer Lauf läuft.
+- **Hart:** Alle Herausforderungen des Belegs müssen bestehen. Sonst Status `test_failed` („Trainingslager im Worktree nicht bestanden: b10“), der Worktree wird verworfen, und Telegram meldet: „… hat im Trainingslager nicht gewirkt (b10 weiter nicht bestanden) — verworfen, an mir wurde nichts geändert.“
+- **Weich**, als Zeile in der Telegram-Anfrage:
+  - Rückschritte: offene Aufgaben, die im letzten Lauf auf dem Live-Code bestanden und jetzt nicht mehr
+  - verdeckte Aufgaben, nur als Anzahl jetzt und vorher
+
+  Beispiel: „🏋️ Trainingslager im Worktree: Anlass (b03, b10, b11) jetzt bestanden ✅ · offen 41/42 · verdeckt 16/18 (vorher 15/18)“.
+- **Lauf nicht möglich** (Absturz, Port belegt, Aufgabe nicht mehr im Satz): Die Anfrage kommt trotzdem, mit „⚠️ … war nicht möglich — die Wirkung prüfe ich nach dem Übernehmen“ (Regel 4).
+- Ohne Trainingslager-Beleg, mit `challenge.enabled: false` und im Kanarienvogel-Modus ändert sich nichts.
+- Das Ergebnis steht im Vorschlag unter `challenge_precheck`. `recheck_challenge_effects` bleibt als Prüfung nach dem Deploy und nutzt dieselbe Hilfsfunktion `evidence_challenges`.
+- Berichte dieser Läufe liegen in `.selfdev/challenge_prechecks/`, also nicht im Repo und nicht im nächsten Worktree-Schnappschuss. Belege schreiben sie nie.
+
+**Abweichung vom Plan:** Statt eines neuen Status `effect_failed` gilt `test_failed` mit Grund. So halten es schon Wirkungsprüfung und Rauchtest, und andere Stellen, die Status auflisten, bleiben unberührt.
+
+Tests: `test_challenge_precheck.py` (14) mit Attrappen. Volle Suite **2066 passed**, Electron 290, `scan_files.py` 0 Funde. Die echte Prüfung über Trinitys Weg folgt im Wirkungs-Benchmark (Schritt 4). Der erste Probelauf kam wegen des eben behobenen Testfehlers nicht bis zu dieser Prüfung.
+
+**Nächster Schritt:** Wirkungs-Benchmark, Basiswert.

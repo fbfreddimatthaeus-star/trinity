@@ -45,7 +45,7 @@ import time
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-from backend.services import change_check, self_optimize
+from backend.services import challenge_service, change_check, self_optimize
 from backend.services.config import get as cfg_get
 from backend.services.git_workspace_service import WORKTREES_DIR
 
@@ -72,8 +72,11 @@ class SelfDevOrchestrator:
         git_workspace_service,
         broadcast_fn,
         restart_fn,
+        challenge=None,
     ):
         self.enabled = cfg_get(settings, "self_dev.enabled", False)
+        # 2026-10-25: ChallengeService für die Prüfung vor der Genehmigung (None = keine solche Prüfung)
+        self.challenge = challenge
         self.canary_mode = cfg_get(settings, "self_dev.canary_mode", False)
         self.canary_target_file = cfg_get(
             settings, "self_dev.canary_target_file", "backend/services/_selfdev_canary.py"
@@ -192,6 +195,18 @@ class SelfDevOrchestrator:
             self._fail(suggestion_id, "test_failed", "Tests nicht bestanden")
             return
 
+        if not canary:
+            # 2026-10-25 (Linie S, „≥ 8/10 mit echter Wirkung“): entstand der Vorschlag aus einer Herausforderung,
+            # muss er sie im Worktree bestehen — vorher zeigte das erst die Wirkungsprüfung nach dem Deploy.
+            precheck = self._challenge_precheck(suggestion, worktree_path)
+            if precheck is not None:
+                self_optimize.update_suggestion(suggestion_id, challenge_precheck=precheck)
+                suggestion = {**suggestion, "challenge_precheck": precheck}
+                if precheck.get("available") and not precheck.get("passed"):
+                    self._fail(suggestion_id, "test_failed", "Trainingslager im Worktree nicht bestanden: "
+                               + ", ".join(precheck.get("still_failing") or []))
+                    return
+
         if canary:
             # Nutzer-Entscheidung (siehe STATUS.md): abschaltbarer Kanarien-
             # vogel-Testmodus — automatische Genehmigung NUR für die
@@ -254,6 +269,18 @@ class SelfDevOrchestrator:
             probe = {"ok": False, "problems": [f"Rauchtest abgestürzt: {exc}"]}
         return probe if isinstance(probe, dict) else {"ok": False, "problems": ["Rauchtest ohne Ergebnis"]}
 
+    def _challenge_precheck(self, suggestion: dict, worktree_path: str) -> dict | None:
+        """None = nichts zu prüfen (kein Trainingslager-Beleg, kein Dienst). Ein Absturz zählt als „nicht möglich“ —
+        dann entscheidet der Nutzer mit einem Hinweis in der Anfrage (Regel 4: die Pipeline läuft weiter)."""
+        if self.challenge is None:
+            return None
+        try:
+            return self.challenge.precheck(suggestion.get("evidence"), worktree_path)
+        except Exception as exc:  # noqa: BLE001 — Regel 4
+            logger.warning("Trainingslager-Prüfung im Worktree abgestürzt: %s", exc)
+            return {"available": False, "reason": f"abgestürzt: {exc}"[:200],
+                    "challenges": challenge_service.evidence_challenges(suggestion.get("evidence"))}
+
     def _free_model_memory(self) -> None:
         """2026-09-27 (echt gemessen): mit geladenem 14B-Modell bleiben auf der Referenz-
         Hardware nur 1–2 GB Arbeitsspeicher für die ~1.600 Tests im Worktree. Der Codegen ist
@@ -285,8 +312,12 @@ class SelfDevOrchestrator:
         idea = str(entry.get("description") or entry.get("suggestion") or "").strip()
         if len(idea) > 120:
             idea = idea[:117].rstrip() + "…"
+        precheck = entry.get("challenge_precheck") or {}
         if status == "codegen_failed":
             outcome = "ließ sich nicht in funktionierenden Code umsetzen"
+        elif precheck.get("available") and not precheck.get("passed"):
+            outcome = (f"hat im Trainingslager nicht gewirkt ({', '.join(precheck.get('still_failing') or [])} "
+                       "weiter nicht bestanden)")
         else:
             pytest_run = (entry.get("test") or {}).get("backend_pytest") or {}
             failed, total = pytest_run.get("failed"), pytest_run.get("total")
@@ -338,6 +369,7 @@ class SelfDevOrchestrator:
         probe = suggestion.get("probe") or {}
         effect = suggestion.get("effect")
         effect_line = f"🔎 Wirkung: {change_check.describe(effect)}\n" if effect else ""
+        effect_line += challenge_service.describe_precheck(suggestion.get("challenge_precheck"))
         probe_lines = ""
         if probe.get("ok"):
             # 4.2a: was der neue Befehl im fertigen Code tut — Erkennung und benutzte Dienste, kein Code.
