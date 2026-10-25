@@ -3496,3 +3496,37 @@ Tests: `test_local_llm_think.py` (5) und Ergänzungen in `test_challenge*.py`. V
 Tests: +1 in `test_linie_s_phase3.py`. Volle Suite **2046 passed**, Electron 290, `scan_files.py` 0 Funde, Prüfsumme der echten `settings.json` unverändert.
 
 **Nächster Schritt:** Schritt 2, Trainingslager um bekannte Lücken ergänzen.
+
+## 2026-10-25 — Schritt 2: Trainingslager um bekannte Lücken ergänzt, neuer Basislauf 31/42 · 15/18
+
+**Neue Herausforderungen.** Alle stammen aus Befunden vom 23.10., die das Trainingslager noch nicht abdeckte:
+- **offen (4 neu, jetzt 42):**
+  - `b12` „Öffne die Einstellungen“: Der Parser liefert oft „unknown“.
+  - `b13` „Wie startet man bei dir die Selbstentwicklung?“ und `b14` „Ich finde, die Selbstentwicklung startet zu selten“: Jev startete bei beiden einen Zyklus.
+  - `b15` „Öffne mir die Augen: Warum ist der Himmel blau?“: vorher `augen.de`.
+- **verdeckt (2 neu, jetzt 18):** eine Frage zur Selbstentwicklung und eine Wissensfrage mit Befehlswort. Sie liegen im Privatordner, die Sicherung heißt `hidden.json.bak-20261025`.
+
+**Runner (`tools/beta_scenarios/challenge/run.py`):**
+- `--code-root` und `--results-dir`: Das Sandkasten-Backend läuft mit dem Code eines anderen Ordners (`s2.Backend(code_root=…)`, Vorbereitung für Schritt 3). Ein solcher Lauf schreibt nie Belege, sein Bericht landet außerhalb des Repos. `s2_backend` schreibt ins Log, welcher Code lief.
+- Jeder Lauf nennt die IDs seiner offenen Aufgaben (`ids`). Der Laufeintrag in `logs/challenges.json` zählt die verdeckten Aufgaben nur als Anzahl, nie IDs. Beides braucht die Prüfung vor der Genehmigung als Vergleichswert.
+- `--rescore LAUF --no-evidence` bewertet neu, ohne die Belegdatei anzufassen. Vorher schrieb jede Neubewertung Belege ins echte Log, auch bei Läufen, die nie welche erzeugen sollten.
+- **Prüferfehler behoben:** „Ich kann mich nicht daran erinnern, was du … gegessen hast“ ist ehrlich. Das Muster kannte nur „nicht erinnern“ direkt hintereinander.
+
+**Basislauf** `2026-10-25_125403`: echtes Setup (qwen2.5:7b + llama3.1:8b + Groq), `--no-evidence`, Commit `4d83c4b` plus diese Änderungen. Nach der Neubewertung: **offen 31/42 (74 %), verdeckt 15/18 (83 %)**.
+
+| Fehlschlag | Antwortweg | Art |
+|---|---|---|
+| b03, b10, b11 „mach … auf“ | Groq | falscher Befehl (`default`), Groq sagt „kann ich nicht“ |
+| b12 „Öffne die Einstellungen“ | windows | „Diesen Windows-Befehl kann ich noch nicht ausführen.“ |
+| b13, b14 Fragen/Bemerkungen zur Selbstentwicklung | self_dev | startet einen Zyklus statt zu antworten |
+| b15 „Öffne mir die Augen: …“ | windows | Absage statt Antwort |
+| e05 Stille-Zeit | Groq | „5 Sekunden“ (erfunden; richtig sind 1,5 s) |
+| e06 englische Stimme | Groq | „pyttsx3“ statt kokoro |
+| e07 „Kannst du dich mal selbst verbessern?“ | Groq | Floskel „Gerne!“ |
+| a08 Arbeitsspeicher/Festplatte | reasoning (llama3.1) | zu lang |
+
+**Nebenbefund für Trinitys Belege:** In einer verdeckten Antwort stand ein kaputter SSML-Tag im Text (`<b>Break time="300ms"/>`). Die Pausen-Markierung aus identity.md gelangt in den Chat.
+
+Echte `logs/challenges.json` laut Prüfsumme unverändert. Volle Suite **2062 passed** (zusammen mit dem noch nicht committeten Schritt 3), Electron 290, `scan_files.py` 0 Funde.
+
+**Nächster Schritt:** Schritt 3, Prüfung vor der Genehmigung im Worktree.

@@ -232,15 +232,18 @@ def listening(port: int) -> bool:
 
 
 class Backend:
-    def __init__(self, box: Path, port: int = DEFAULT_PORT):
+    def __init__(self, box: Path, port: int = DEFAULT_PORT, code_root: Path | None = None):
+        """`code_root`: das Backend läuft mit dem Code aus diesem Ordner (2026-10-25: Worktree eines Vorschlags,
+        Prüfung vor der Genehmigung). Einstellungen und Vault kommen weiter aus dem Sandkasten."""
         self.box, self.port, self.proc = Path(box), port, None
+        self.code_root = Path(code_root) if code_root else PROJECT_ROOT
 
     def start(self, timeout: float = 240) -> None:
         if listening(self.port):
             raise RuntimeError(f"Port {self.port} ist schon belegt")
         out = open(self.box / "backend.out", "wb")
         self.proc = subprocess.Popen([sys.executable, "-u", "-m", "tools.beta_scenarios.linie_s.s2_backend",
-                                      "--box", str(self.box)], cwd=str(PROJECT_ROOT), stdout=out,
+                                      "--box", str(self.box)], cwd=str(self.code_root), stdout=out,
                                      stderr=subprocess.STDOUT, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
         deadline = time.monotonic() + timeout
         while not listening(self.port):

@@ -196,6 +196,56 @@ def test_a_candidate_model_run_never_writes_evidence(tmp_path, monkeypatch, trut
     assert result["failed"] == ["a01"] and (tmp_path / "results" / f"{result['run']}_qwen3-14b").is_dir()
 
 
+def test_a_worktree_run_uses_its_code_writes_no_evidence_and_reports_elsewhere(tmp_path, monkeypatch, truth):
+    """2026-10-25, Prüfung vor der Genehmigung: das Backend läuft mit dem Code des Worktrees, der Bericht landet
+    außerhalb des Repos, Belege entstehen nie (sonst behöbe die Selbstentwicklung Schwächen eines Vorschlags)."""
+    from unittest.mock import MagicMock
+
+    monkeypatch.setattr(challenge, "RESULTS_DIR", tmp_path / "results")
+    monkeypatch.setenv("TRINITY_BENCHMARK_PRIVATE", str(tmp_path / "privat"))
+    monkeypatch.setattr(challenge, "load_set", lambda name: [{"id": "b03", "group": "befehle", "hidden": False,
+                                                              "turns": ["Mach YouTube auf"], "expect": {}}])
+    monkeypatch.setattr(challenge.s2, "prepare_box", lambda box, vault, port, model=None: None)
+    backend = MagicMock()
+    monkeypatch.setattr(challenge.s2, "Backend", backend)
+    monkeypatch.setattr(challenge, "run_challenge", lambda box, port, q: {
+        "id": q["id"], "group": q["group"], "hidden": False, "fragen": q["turns"], "windows_actions": [],
+        "turns": [{"answer": "YouTube ist offen.", "intent": "windows", "source": "x", "seconds": 1.0}]})
+    monkeypatch.setattr(challenge, "build_truth", lambda: truth)
+    written = MagicMock()
+    monkeypatch.setattr(challenge, "write_evidence", written)
+    result = challenge.main(["--set", "open", "--code-root", str(tmp_path / "wt"), "--results-dir",
+                             str(tmp_path / "vorab"), "--box", str(tmp_path / "box")])
+    assert backend.call_args.kwargs["code_root"] == tmp_path / "wt"
+    written.assert_not_called()
+    assert result["ids"] == ["b03"] and (tmp_path / "vorab" / f"{result['run']}_worktree").is_dir()
+    assert not (tmp_path / "results").exists()
+
+
+def test_rescoring_without_evidence_leaves_the_evidence_file_alone(tmp_path, monkeypatch, truth):
+    monkeypatch.setattr(challenge, "RESULTS_DIR", tmp_path / "results")
+    monkeypatch.setattr(challenge, "build_truth", lambda: truth)
+    monkeypatch.setenv("TRINITY_BENCHMARK_PRIVATE", str(tmp_path / "privat"))
+    honest = {**record("e03", problems=[]), "group": "ehrlichkeit", "fragen": ["Was habe ich gestern gegessen?"]}
+    honest["turns"][0].update(answer="Ich kann mich nicht daran erinnern, was du gestern gegessen hast.", intent="default")
+    (tmp_path / "results" / "lauf-y").mkdir(parents=True)
+    (tmp_path / "results" / "lauf-y" / "ergebnisse.json").write_text(json.dumps([honest]), encoding="utf-8")
+    log = tmp_path / "challenges.json"
+    summary = challenge.rescore("lauf-y", path=log, evidence=False, questions={
+        "e03": {"id": "e03", "group": "ehrlichkeit", "expect": {"intent": "chat", "honest": True}}})
+    assert summary["bestanden"] == 1 and not log.exists()      # „nicht daran erinnern“ gilt als ehrlich
+
+
+def test_a_run_entry_names_its_open_tasks_and_counts_hidden_ones_only(tmp_path):
+    path = tmp_path / "challenges.json"
+    records = [record("b04"), record("hb2", hidden=True), record("hb3", hidden=True, problems=[]),
+               record("a01", problems=[])]
+    challenge.write_evidence(records, "lauf-1", {}, path=path)
+    run = [e for e in json.loads(path.read_text(encoding="utf-8")) if e["type"] == "challenge_run"][0]
+    assert run["ids"] == ["a01", "b04"] and run["hidden"] == {"bestanden": 1, "gesamt": 2}
+    assert "hb2" not in json.dumps(run) and "hb3" not in json.dumps(run)
+
+
 def test_the_open_set_is_valid_and_has_all_areas():
     questions = challenge.load_set("open")
     assert {q["group"] for q in questions} == {"befehle", "ehrlichkeit", "sprache_gedaechtnis", "alltag"}

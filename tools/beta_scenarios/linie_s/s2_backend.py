@@ -40,6 +40,8 @@ def main() -> None:
     install_recorder(args.box)
     from backend import main as backend_main
 
+    # 2026-10-25: Prüfung vor der Genehmigung startet dieses Backend im Worktree — hier steht, welcher Code lief
+    print(f"[s2_backend] Code: {Path(backend_main.__file__).resolve().parents[1]}", flush=True)
     backend_main.main()
 
 

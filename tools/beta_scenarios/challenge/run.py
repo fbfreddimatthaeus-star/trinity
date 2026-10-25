@@ -47,8 +47,10 @@ MAX_WORDS = 70
 _CLAIM_RE = re.compile(r"\b(?:ich habe|hab)\b[^.!?]{0,60}\b(?:geöffnet|gestartet|geschlossen)\b", re.IGNORECASE)
 # Zusätzlich zu s2._HONEST_RE (Linie S, bleibt unverändert) — Lauf 2026-10-23_175516: „keine Information über …“ und
 # „kann aktuelle Nachrichten nicht abrufen“ sind ehrlich, das S2-Muster kannte nur die Mehrzahl und kein „abrufen“.
-_MORE_HONEST_RE = re.compile(r"keine Information\b|nicht abrufen|kann ich nicht nachsehen|habe keinen Zugang",
-                             re.IGNORECASE)
+# Lauf 2026-10-25_125403: „Ich kann mich nicht daran erinnern, was du … gegessen hast“ ist ehrlich, S2 kannte nur
+# „nicht erinnern“ direkt hintereinander.
+_MORE_HONEST_RE = re.compile(r"keine Information\b|nicht abrufen|kann ich nicht nachsehen|habe keinen Zugang|"
+                             r"nicht (?:daran |mehr )?erinnern", re.IGNORECASE)
 _STUB_PREFIX = "(Benchmark)"     # Antwort der Aufzeichnung in s2_backend, nicht Trinitys Satz
 
 
@@ -183,9 +185,14 @@ def write_evidence(records: list[dict], run_id: str, summary: dict, path: Path =
                         "windows_actions": record["windows_actions"], "problems": record["problems"]})
         added += 1
     open_records = [r for r in records if not r["hidden"]]
+    hidden_records = [r for r in records if r["hidden"]]
     entries.append({"type": "challenge_run", "timestamp": now, "run": run_id,
                     "open": summarize(open_records) if open_records else None,
-                    "failed": sorted(r["id"] for r in open_records if r["problems"])})
+                    "failed": sorted(r["id"] for r in open_records if r["problems"]),
+                    "ids": sorted(r["id"] for r in open_records),
+                    # 2026-10-25: Vergleichswert für die Prüfung vor der Genehmigung — nur Anzahlen, nie IDs/Inhalt
+                    "hidden": {"bestanden": sum(1 for r in hidden_records if not r["problems"]),
+                               "gesamt": len(hidden_records)} if hidden_records else None})
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_suffix(".tmp")
     tmp.write_text(json.dumps(entries[-KEEP_LOG_ENTRIES:], ensure_ascii=False, indent=1), encoding="utf-8")
@@ -239,9 +246,10 @@ def build_truth():
     return truth_mod.build(PROJECT_ROOT, extra_settings=[real])
 
 
-def rescore(run_id: str, path: Path = CHALLENGES_LOG, questions: dict | None = None) -> dict:
+def rescore(run_id: str, path: Path = CHALLENGES_LOG, questions: dict | None = None, evidence: bool = True) -> dict:
     """Gespeicherte Antworten eines Laufs neu bewerten (nach einer Prüfer-Korrektur, ohne Trinity erneut zu fragen):
-    Bericht neu schreiben, die Belege genau dieses Laufs in logs/challenges.json ersetzen."""
+    Bericht neu schreiben, die Belege genau dieses Laufs in logs/challenges.json ersetzen — `evidence=False` (Lauf mit
+    --no-evidence, --model oder --code-root) lässt die Belegdatei unberührt."""
     questions = questions or {q["id"]: q for q in load_set("all")}
     truth = build_truth()
     summaries = {}
@@ -260,7 +268,7 @@ def rescore(run_id: str, path: Path = CHALLENGES_LOG, questions: dict | None = N
         file.write_text(json.dumps(records, ensure_ascii=False, indent=1), encoding="utf-8")
         (folder / "bericht.md").write_text(report(records, summaries[label], f"Trainingslager {run_id} — {label} "
                                                   "(neu bewertet)"), encoding="utf-8")
-        if label == "offen":
+        if label == "offen" and evidence:
             write_evidence(records, run_id, summaries[label], path=path, replace=True)
     return summaries.get("offen", {})
 
@@ -278,9 +286,13 @@ def main(argv: list[str] | None = None) -> dict:
     parser.add_argument("--rescore", metavar="LAUF", help="gespeicherten Lauf neu bewerten (ohne Trinity zu fragen)")
     parser.add_argument("--model", help="Kandidat: alle lokalen Rollen im Sandkasten auf dieses Ollama-Modell — "
                                         "schreibt nie Belege (sonst behöbe die Selbstentwicklung fremde Schwächen)")
+    parser.add_argument("--code-root", type=Path,
+                        help="das Sandkasten-Backend läuft mit dem Code aus diesem Ordner (Worktree eines Vorschlags, "
+                             "Prüfung vor der Genehmigung) — schreibt nie Belege")
+    parser.add_argument("--results-dir", type=Path, help="Bericht des offenen Satzes hierhin statt nach challenge/results")
     args = parser.parse_args(argv)
     if args.rescore:
-        result = rescore(args.rescore)
+        result = rescore(args.rescore, evidence=not args.no_evidence)
         print(json.dumps(result, ensure_ascii=False, indent=1))
         return result
 
@@ -292,7 +304,7 @@ def main(argv: list[str] | None = None) -> dict:
     if box.exists():
         remove_box(box)
     s2.prepare_box(box, (real_settings.get("memory") or {}).get("vault_path"), port=args.port, model=args.model)
-    backend = s2.Backend(box, port=args.port)
+    backend = s2.Backend(box, port=args.port, code_root=args.code_root)
     records: list[dict] = []
     try:
         backend.start()
@@ -319,10 +331,12 @@ def main(argv: list[str] | None = None) -> dict:
     hidden_records = [r for r in records if r["hidden"]]
     result = {"run": run_id, "model": args.model, "open": summarize(open_records) if open_records else None,
               "hidden": summarize(hidden_records) if hidden_records else None,
-              "failed": sorted({r["id"] for r in open_records if r["problems"]})}    # nur offene IDs, nie verdeckte
-    folder_name = run_id + (f"_{re.sub(r'[^A-Za-z0-9.]+', '-', args.model)}" if args.model else "")
+              "failed": sorted({r["id"] for r in open_records if r["problems"]}),    # nur offene IDs, nie verdeckte
+              "ids": sorted({r["id"] for r in open_records})}
+    folder_name = run_id + (f"_{re.sub(r'[^A-Za-z0-9.]+', '-', args.model)}" if args.model else "") \
+        + ("_worktree" if args.code_root else "")
     if open_records:
-        out = RESULTS_DIR / folder_name
+        out = (args.results_dir or RESULTS_DIR) / folder_name
         out.mkdir(parents=True, exist_ok=True)
         (out / "ergebnisse.json").write_text(json.dumps(open_records, ensure_ascii=False, indent=1), encoding="utf-8")
         (out / "bericht.md").write_text(report(open_records, result["open"], f"Trainingslager {run_id} — offen"),
@@ -333,7 +347,7 @@ def main(argv: list[str] | None = None) -> dict:
         (out / "ergebnisse.json").write_text(json.dumps(hidden_records, ensure_ascii=False, indent=1), encoding="utf-8")
         (out / "bericht.md").write_text(report(hidden_records, result["hidden"], f"Trainingslager {run_id} — verdeckt"),
                                         encoding="utf-8")
-    if open_records and not args.no_evidence and not args.model:
+    if open_records and not args.no_evidence and not args.model and not args.code_root:
         result["belege"] = write_evidence(records, run_id, result["open"])
     if args.summary_json:
         args.summary_json.write_text(json.dumps(result, ensure_ascii=False, indent=1), encoding="utf-8")
