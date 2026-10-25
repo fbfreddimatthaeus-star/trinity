@@ -2,6 +2,8 @@
 
 > Claude Code: Lies diese Datei + CLAUDE.md + TRINITY_Zieldatei.md am Anfang jeder Session. Fasse in 3 Sätzen zusammen was fertig ist, was offen ist, und womit du weitermachst. Dann arbeite ohne weitere Bestätigung.
 >
+> **Stand 2026-10-25:** Plan „Rest von Linie S“ umgesetzt (Schritte 1–8, Abschnitte vom 25.10. ganz unten). Wochenfrage entkoppelt, Trainingslager ergänzt, Prüfung vor der Genehmigung im Worktree, Wirkungs-Benchmark (Runde 1: brauchbar 1/21; Runde 2 abgebrochen), ungesehener S2-Satz (von Hand ~2,5 erfunden pro 20), Qwen3 14B gemessen (besser, aber ~2× langsamer — kein Tausch ohne dich). Ein echter Fehler behoben: seit 23.10. wäre jeder Selbstentwicklungs-Zyklus an 2 roten Tests gescheitert. **Die aktuelle Offen-Liste steht direkt hierunter.**
+>
 > **Stand 2026-10-22 (abends):** Linie S Phase 2 abgeschlossen. Drei Kandidaten auf derselben Pipeline gemessen (offen: A qwen2.5:7b 67 %, B Laguna 67 %, C North Mini Code 71 %), die 8 finalen Aufgaben je einmal (A 29 %, B 50 %, C 42 %). **Entscheidung nach deiner Regel:** Selbstentwicklung über OpenRouter (Opt-in, Laguna → North Mini Code → lokal), keine Hardware. Englisch: Erkennung, Antworten, kokoro-Stimme. **Die aktuelle Offen-Liste steht direkt hierunter.**
 >
 > **Stand 2026-09-27 (Nachmittag):** Plan „was Claude noch umsetzen kann“ (A1–A4, B-a–B-e, C1, C2, D1–D3) umgesetzt, dazu die Ursachen der gescheiterten Code-Generierung behoben (die Selbstentwicklung läuft jetzt bis zur Telegram-Genehmigung). Danach die Verbesserungen 4.3 (Stichwörter: UND-Gruppen + Jev prüft gelernte Intents immer), 4.4 (Gemini pausiert nach dem Tageslimit) und 4.6 (Codebase-Index nur noch für geänderte Dateien: 44 s → 0,1 s) umgesetzt und committet; danach 4.2a (Rauchtest für neue Befehle der Selbstentwicklung, echter Pipeline-Lauf bis zur Genehmigung) samt zwei dabei gefundenen Fehlern (Worktree ohne neue Dateien, Tests, die gelernte Intents nicht vertrugen). Backend 1660 Tests (volle Suite), Electron 290. **Was noch offen ist, steht gesammelt im Abschnitt „Offen: Tests, Pläne und Verbesserungen“ direkt hierunter, der Plan für den Rest in dessen Unterabschnitt 6.**
@@ -18,7 +20,35 @@ Die frühere Referenz auf eine `SESSION_START_PROMPT.md` (in einer älteren Fass
 
 ---
 
-## Offen (Stand 2026-10-22) — ersetzt die Liste vom 27.09. darunter
+## Offen (Stand 2026-10-25) — ersetzt die Liste vom 22.10. darunter
+
+### Stand der Fertig-Kriterien von Linie S (Zieldatei)
+| Kriterium | Ziel | Stand 25.10. | Nächster Hebel |
+|---|---|---|---|
+| Benchmark ohne Eingriff (S1) | ≥ 70 % | **erreicht** (22./23.10.): offen 81 %, final2 92 % (Laguna) | — |
+| genehmigte Vorschläge mit echter Wirkung | ≥ 8/10 | **0 echte Daten.** Wirkungs-Benchmark: Runde 1 wirksam 6/21, davon brauchbar 1; Runde 2 wirksam 0/17 (strenger, abgebrochen) | Runde 3 (deine Freigabe); echte Zyklen + deine Telegram-Antworten. Seit 25.10. kommt nur zur Genehmigung, was seinen Anlass im Worktree behebt |
+| erfundene Angaben | < 1 pro 20 | automatisch 0,0 (offen und ungesehen), **von Hand ~2,5 pro 20 am ungesehenen Satz** — nicht erfüllt | Trinity selbst: Selbstfragen-Erkennung (`asks_about_trinity`); Maßstab: Wahrheitsliste um Namen erweitern (deine Entscheidung) |
+| zwei Wochen Wochenrhythmus + ein Vorschlag ohne Nachbessern | 2 Wochen | Wochenfrage war seit 22.10. blockiert (`proactive.enabled: false`), **seit 25.10. entkoppelt** | Trinity laufen lassen (Voice Loop an), Wochenfrage beantworten |
+| Lecktest der Datenschleuse | 0 Funde | **0** | — |
+| Antwortqualität voll gegen gekürzt | kein Verlust | kein Verlust bei Codegen | — |
+
+### 1. Braucht dich
+- **Wirkungs-Benchmark Runde 3 freigeben?** (~2,5 h, Trinity aus, genug freier Speicher — Runde 2 wurde wegen Speichermangel beendet). Befehl im Abschnitt „Schritt 5 (Teil 2)“.
+- **Qwen3 14B** (Schritt 7): +12 Punkte offen / +19 auf lokalen Aufgaben, aber ~2× langsamer lokal. Vorschlag: nicht tauschen; bleibt installiert (`ollama rm qwen3:14b` zum Entfernen).
+- **Maßstab:** Wahrheitsliste (`truth.py`) um kategoriale Wahrheiten (Wake-Word, Stimmen, Anbieter) erweitern? Ändert das Messinstrument — Zieldatei: nur mit deinem Okay.
+- **Echte Nutzung + Telegram-Antworten** für die Kennzahlen (Testplan unten).
+
+### 2. Testplan (Sitzung 1, nach dem nächsten Backend-Neustart, ~30 min)
+- Kurze Wissensfrage („Wie viele Beine hat eine Spinne?“) → Groq `openai/gpt-oss-120b · API`; persönliche Frage („Was esse ich gern?“) → lokal mit Gedächtnis. *Live noch nie bestätigt.*
+- Englisch sprechen („What time is it?“) → englische Antwort mit kokoro `af_heart`. *Live noch nie bestätigt.*
+- „Fordere dich heraus“ → Bericht per Telegram; danach entweder Genehmigungsanfrage mit der neuen Zeile „🏋️ Trainingslager im Worktree: Anlass (…) jetzt bestanden ✅ …“ oder „… hat im Trainingslager nicht gewirkt … — verworfen“ oder „kein belegtes Problem“. Beim Genehmigen nach der Beschreibung entscheiden; 24 h nach einem Deploy fragt Telegram „Hat es getan, was du wolltest?“.
+- Wochenfrage: bei einem ruhigen Moment „Soll ich mir einen Verbesserungsvorschlag … überlegen?“ (kommt jetzt trotz `proactive.enabled: false`).
+- Laufend bis ~08.11.: täglich nutzen, 1–2× pro Woche „Fordere dich heraus“, jede Rückfrage beantworten. Zwischendurch „prüfe den Stand von Linie S“ an Claude.
+
+### 3. Weiterhin geparkt
+Wie bisher: Distributed, Portable, Hand/Eye, Gmail, Alpaca, Junior, Distro, WLAN-Präsenz, Ideen-Scout; Telegram-Whitelist mit fremdem Account, WebAuthn-Fingerabdruck, fremder PC, Wake-Word live, Claude live.
+
+## Offen (Stand 2026-10-22) — ersetzt durch die Liste oben, bleibt als Historie
 
 ### Stand der Fertig-Kriterien von Linie S (Zieldatei)
 | Kriterium | Ziel | Stand | Nächster Hebel |
