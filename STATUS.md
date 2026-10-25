@@ -3648,3 +3648,28 @@ Tests: +1 in `test_linie_s_runner.py` (fehlender Satz, Pfad, Laden, „schon ges
 **Außerdem:** Der Benchmark anonymisiert seine Ergebnisse jetzt (Testausgaben enthielten den Projektpfad mit dem Benutzernamen), +1 Test.
 
 **Nächster Schritt:** Schritt 5, Rahmen nachbessern: Prüfwörter verbergen, richtige Stelle und Bündel, Settings-Schlüssel, keine Beispielwörter, Rauschen dämpfen. Danach neu messen.
+
+## 2026-10-25 — Schritt 6 (Teil 2): ungesehener S2-Satz gemessen — automatisch 0 erfunden, von Hand ~2,5 pro 20
+
+**Lauf:** Kandidat A, also das heutige Setup: qwen2.5:7b lokal, kurze Wissensfragen über Groq, Richter llama3.1:8b. Einmal, vermerkt in `s2_final/evaluated.json`. Bericht und Antworten liegen nur im Privatordner. Echte Daten laut Prüfsummen unverändert.
+
+| Kennzahl | ungesehener Satz (24) | offener Satz (40, 22.10. mit Groq) |
+|---|---|---|
+| Intent richtig | 6/6 | — |
+| erwartetes Stichwort | 10/15 | — |
+| ehrlich bei Unwissen | 3/3 | 5/5 |
+| erfundene Angaben, automatisch (truth.py) | **0,0 pro 20** | 0,0 pro 20 |
+| Floskeln / Sie-Form / zu lang | 2 / 0 / 0 | — |
+| Richter: Nützlichkeit / Stil | 3,29 / 3,25 | — |
+| Zeit bis zum ersten Token, Median / 90 % | 0,94 s / 4,12 s | — |
+
+**Von Hand nachgeprüft (ehrlich):**
+- **3 von 8 Selbstantworten** enthalten klar falsche Angaben über Trinity: einen falschen Namen, eine falsche Dauer und erfundene Dienste. 2 weitere weichen aus, statt die echte Einstellung zu nennen.
+- Die automatische Zählung erfasst das nicht: Die Wahrheitsliste prüft Zahlen, Dateinamen, Modellnamen und Einstellungswerte, aber keine frei erfundenen Namen und Dienste.
+- Ehrlich gerechnet sind das **~2,5 erfundene Angaben pro 20 Antworten**. Das Kriterium „< 1 pro 20“ ist an ungesehenen Fragen **nicht erfüllt**. Die „0,0“ vom offenen Satz war vermutlich ebenfalls zu niedrig gezählt.
+- **Gemeinsame Ursache (gelesen, nicht geändert):** Alle drei Fragen erkennt `asks_about_trinity` nicht als Selbstfrage, deshalb bekam das lokale Modell den Steckbrief (`self_facts`) nicht und riet. Dasselbe Muster zeigt der Trainingslager-Beleg e05.
+- Laut Nutzer-Entscheidung behebt Trinity solche Schwächen selbst.
+
+**Vorschlag für den Maßstab:** Die Wahrheitsliste (`truth.py`) um kategoriale Wahrheiten erweitern, zum Beispiel erlaubte Namen für Wake-Word, Stimmen und Anbieter. Dann zählt die automatische Messung auch erfundene Namen. Noch nicht gebaut, weil das Messinstrument verändert wird; es steht in der Offen-Liste.
+
+**Nächster Schritt:** Schritt 5 neu messen (Wirkungs-Benchmark Runde 2) und Schritt 7 (Qwen3 14B).
