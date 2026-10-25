@@ -22,7 +22,8 @@ zuerst (sicherheitsrelevant), dann neu gemerkter Fakt (zeitnah relevant),
 dann ein Ziel-Vorschlag, dann Self-Optimize, dann die (seltene, einmalige) 48h-Beobachtungsfrage,
 dann Idle-Hinweis — pro Aufruf wird bewusst nur EIN Satz zurückgegeben
 (Regel: max 1 Satz). `proactive.enabled` in settings.json schaltet alles ab
-(Regel 9).
+außer der wöchentlichen Frage zur Selbstentwicklung — die hat ihren eigenen
+Schalter `self_dev.weekly_question` (Regel 9, Nutzer-Entscheidung 2026-10-25).
 """
 from __future__ import annotations
 
@@ -65,7 +66,10 @@ class ProactiveAgent:
 
     def maybe_get_message(self) -> str | None:
         if not self.enabled:
-            return None
+            # 2026-10-25 (Nutzer-Entscheidung): die wöchentliche Frage hat ihren eigenen Schalter
+            # (self_dev.weekly_question) — proactive.enabled schaltet nur die übrigen Meldungen ab. Vorher kam sie
+            # bei abgeschaltetem Proaktiv-Modus nie, und das Linie-S-Kriterium „zwei Wochen Rhythmus“ stand still.
+            return self._maybe_weekly_question()
 
         if self.budget_guard is not None and self.budget_guard.pending_voice_notice:
             self.budget_guard.pending_voice_notice = False

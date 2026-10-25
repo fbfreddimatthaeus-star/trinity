@@ -3459,3 +3459,40 @@ Tests: `test_challenge.py` (25), `test_challenge_cycle.py` (20), Ergänzungen in
 - **Für später:** Bei beendetem Trinity `ollama pull qwen3:14b`, dann `python -m tools.beta_scenarios.challenge.run --set all --model qwen3:14b` und mit `2026-10-23_194340` vergleichen. Umstellen nur mit Nutzer-Okay, und CLAUDE.md/Zieldatei nennen weiter Qwen 2.5 7B als Orchestrator.
 
 Tests: `test_local_llm_think.py` (5) und Ergänzungen in `test_challenge*.py`. Volle Suite **2044 passed, 1 skipped**.
+
+## 2026-10-25 — Plan für den Rest von Linie S, Schritt 1: wöchentliche Frage kommt auch bei abgeschaltetem Proaktiv-Modus
+
+**Plan (Nutzer-Freigabe 25.10.):**
+- **Freiräumen:**
+  - 1: wöchentliche Frage
+  - 2: Trainingslager um bekannte Lücken ergänzen
+- **Wirkung sicherstellen:**
+  - 3: Prüfung vor der Genehmigung im Worktree
+  - 4: Wirkungs-Benchmark
+  - 5: Planer-Kontext, nur bei Bedarf
+- **Messen:**
+  - 6: ungesehener S2-Fragensatz
+  - 7: Qwen3 14B gemessen
+- **Doku:** 8: Ordnerliste in CLAUDE.md
+
+**Entscheidungen des Nutzers:**
+- wöchentliche Frage entkoppeln
+- Qwen3 14B laden und messen; umgestellt wird nur mit späterem Okay
+- Schwächen aus dem Trainingslager behebt Trinity selbst, Claude fasst sie nicht an: Sie sind das Material für das Kriterium ≥ 8/10
+- CLAUDE.md: nur die Ordnerliste
+
+**Befund (nur gelesen):**
+- Die echte `settings.json` hat `proactive.enabled: false`. `ProactiveAgent.maybe_get_message` kehrte dann sofort zurück, die wöchentliche Frage (Linie S, „Rhythmus“) kam also nie. Zuletzt gefragt: 22.10.
+- Das Kriterium „zwei Wochen Rhythmus“ stand damit still.
+- Weitere Befunde:
+  - Seit dem 22.10. abends gab es 9 echte Gespräche. Kein Deploy seit der Wirkungs-Rückfrage, Kriterium ≥ 8/10 also 0 Daten.
+  - Das Trainingslager lief seit dem UTF-8-Fix nie über die echte App.
+
+**Fix:**
+- Bei abgeschaltetem Proaktiv-Modus gibt `maybe_get_message` nur noch die wöchentliche Frage zurück. Sie hat ihren eigenen Schalter `self_dev.weekly_question` (Regel 9).
+- Budget-Hinweis, „Kurz notiert“, Ziel- und Vorschlags-Hinweise sowie der Idle-Satz bleiben aus. Ein anstehender Budget-Hinweis wird dabei nicht verbraucht.
+- Proaktive Meldungen kommen weiterhin nur zwischen zwei Voice-Loop-Zyklen. `voice_loop.enabled` ist bei dir an.
+
+Tests: +1 in `test_linie_s_phase3.py`. Volle Suite **2046 passed**, Electron 290, `scan_files.py` 0 Funde, Prüfsumme der echten `settings.json` unverändert.
+
+**Nächster Schritt:** Schritt 2, Trainingslager um bekannte Lücken ergänzen.

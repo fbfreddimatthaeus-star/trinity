@@ -64,11 +64,28 @@ def test_a_short_question_with_a_command_word_is_checked_by_jev_and_becomes_chat
 # ----------------------------------------------------------------------
 # Rhythmus (Zieldatei Linie S): höchstens einmal pro Woche fragen, nur auf Zusage starten
 # ----------------------------------------------------------------------
-def _agent(self_dev=True, **extra):
+def _agent(self_dev=True, proactive=True, budget=None, **extra):
     from backend.services.proactive_agent import ProactiveAgent
 
-    budget = MagicMock(pending_voice_notice=False)
-    return ProactiveAgent({"proactive": {"enabled": True}, "self_dev": {"enabled": self_dev, **extra}}, budget)
+    budget = budget or MagicMock(pending_voice_notice=False)
+    return ProactiveAgent({"proactive": {"enabled": proactive}, "self_dev": {"enabled": self_dev, **extra}}, budget)
+
+
+def test_weekly_question_comes_even_with_proactive_messages_switched_off(monkeypatch):
+    """2026-10-25 (Nutzer-Entscheidung): echte settings.json hatte proactive.enabled: false — die Frage kam nie.
+    Sie hat ihren eigenen Schalter; alle übrigen proaktiven Meldungen bleiben aus."""
+    from backend.services import proactive_agent as pa
+
+    monkeypatch.setattr(pa.self_optimize, "list_suggestions_by_status", lambda *s: [])
+    monkeypatch.setattr(pa.self_optimize, "get_pending_suggestion", lambda: {"suggestion": "x"})
+    budget = MagicMock(pending_voice_notice=True)
+    budget.spent_pct.return_value = 90
+    agent = _agent(proactive=False, budget=budget)
+    assert agent.maybe_get_message() == pa.WEEKLY_QUESTION
+    assert agent.maybe_get_message() is None                     # einmal pro Woche, sonst still
+    assert budget.pending_voice_notice is True                   # Budget-Hinweis bleibt aus (nicht verbraucht)
+    assert _agent(proactive=False, weekly_question=False).maybe_get_message() is None
+    assert _agent(proactive=False, self_dev=False).maybe_get_message() is None
 
 
 def test_weekly_question_at_most_once_a_week(monkeypatch):
