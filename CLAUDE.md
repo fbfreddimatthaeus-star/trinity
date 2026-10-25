@@ -71,6 +71,7 @@ trinity/
 │   │   ├── code_gen_service.py   # Codegen der Selbstentwicklung
 │   │   ├── change_check.py       # Wirkungsprüfung
 │   │   ├── intent_probe.py       # Rauchtest neuer Intents
+│   │   ├── challenge_service.py  # Trainingslager (Sandkasten-Lauf, Belege, Prüfung vor der Genehmigung)
 │   │   ├── codebase_rag.py
 │   │   ├── windows_agent.py
 │   │   ├── proactive_agent.py
@@ -85,7 +86,7 @@ trinity/
 │       ├── goal_agent.py
 │       ├── fugu_coordinator.py
 │       └── web_research_agent.py
-├── tools/beta_scenarios/         # Prüf-Werkzeuge; linie_s/ = Benchmark (für Trinity gesperrt)
+├── tools/beta_scenarios/         # Prüf-Werkzeuge; linie_s/ = Benchmark, challenge/ = Trainingslager (beide für Trinity gesperrt)
 ├── config/
 │   ├── settings.json             # NICHT in Git
 │   ├── settings.example.json

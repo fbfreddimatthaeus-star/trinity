@@ -3530,3 +3530,11 @@ Tests: +1 in `test_linie_s_phase3.py`. Volle Suite **2046 passed**, Electron 290
 Echte `logs/challenges.json` laut Prüfsumme unverändert. Volle Suite **2062 passed** (zusammen mit dem noch nicht committeten Schritt 3), Electron 290, `scan_files.py` 0 Funde.
 
 **Nächster Schritt:** Schritt 3, Prüfung vor der Genehmigung im Worktree.
+
+## 2026-10-25 — Schritt 8: Ordnerliste in CLAUDE.md (Nutzer-Okay: nur die Ordnerliste)
+
+- `backend/services/challenge_service.py`: Trainingslager (Sandkasten-Lauf, Belege, Prüfung vor der Genehmigung) steht jetzt in der Ordnerstruktur.
+- Die Zeile zu `tools/beta_scenarios/` nennt neben `linie_s/` (Benchmark) jetzt auch `challenge/` (Trainingslager). Beide sind für Trinity gesperrt.
+- Sonst ist CLAUDE.md unverändert. Die Datei hat durchgehend CRLF.
+
+**Nächster Schritt:** Schritt 3 committen, sobald der echte Probelauf über Trinitys Weg durch ist.
