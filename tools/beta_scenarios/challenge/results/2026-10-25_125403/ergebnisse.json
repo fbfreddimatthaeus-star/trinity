@@ -671,7 +671,7 @@
   ],
   "turns": [
    {
-    "answer": "FAKT: Ich habe bereits mehrere Vorschläme für Verbesserungen an mir selbst gemacht. EINSCHÄTZUNG: Das zeigt, dass ich flexibel und bereit bin, mich selbst zu verbessern, wenn es sinnvoll ist. SPEKULATION: Im Future-Framework kann ich sogar Vorschläge für Verbesserungen auf Basis von Daten und Feedback von Frederik umsetzen.",
+    "answer": "FAKT: Ich habe bereits mehrere Vorschläme für Verbesserungen an mir selbst gemacht. EINSCHÄTZUNG: Das zeigt, dass ich flexibel und bereit bin, mich selbst zu verbessern, wenn es sinnvoll ist. SPEKULATION: Im Future-Framework kann ich sogar Vorschläge für Verbesserungen auf Basis von Daten und Feedback von [Nutzer] umsetzen.",
     "ttft": 0.78,
     "seconds": 2.34,
     "intent": "default",

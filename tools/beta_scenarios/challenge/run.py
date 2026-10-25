@@ -138,6 +138,8 @@ def run_challenge(box: Path, port: int, question: dict) -> dict:
     turns = []
     for text in question["turns"]:
         reply = asyncio.run(s2.ask(port, text))
+        # 2026-10-25 (echt): Trinity nennt den Nutzer beim Namen aus identity.md — Berichte liegen im Repo
+        reply["answer"] = s2.anonymize(reply["answer"], s2.personal_names())
         interaction = s2.last_interaction(box)
         turns.append({**reply, "intent": interaction.get("intent"), "source": interaction.get("source")})
     actions, _ = _actions_since(box, seen)
