@@ -34,6 +34,9 @@ from backend.services.config import get as cfg_get
 logger = logging.getLogger("trinity.challenge_service")
 
 RUN_TIMEOUT_SECONDS = 1800          # 52 Herausforderungen ~5 min, Start des Sandkastens ~1 min — reichlich Luft
+# Wirkungs-Benchmark 2026-10-25: mit einem Lauf je Aufgabe bestand ein wirkungsloser Vorschlag zufällig, und die meisten
+# „Rückschritte“ waren Streuung — die Prüfung vor der Genehmigung fragt jede Herausforderung deshalb zweimal (~+1,5 min)
+PRECHECK_ROUNDS = 2
 # Berichte der Prüfung vor der Genehmigung — nie im Repo (.gitignore: .selfdev/), sonst landeten sie im nächsten
 # Worktree-Schnappschuss
 PRECHECK_RESULTS_DIR = PROJECT_ROOT / ".selfdev" / "challenge_prechecks"
@@ -47,11 +50,12 @@ class ChallengeService:
         self._lock = threading.Lock()
 
     def run(self, only: list[str] | None = None, code_root: str | Path | None = None,
-            wait_seconds: float = 0) -> dict[str, Any] | None:
+            wait_seconds: float = 0, rounds: int = 1) -> dict[str, Any] | None:
         """Ein Lauf (blockiert bis zum Ende — aus einem Hintergrund-Thread aufrufen). `only`: nur diese offenen
         Herausforderungen (Wirkungsprüfung). `code_root`: das Sandkasten-Backend läuft mit dem Code dieses Worktrees,
         Belege werden dabei nie geschrieben. `wait_seconds`: so lange auf einen laufenden Lauf warten statt gleich
-        aufzugeben. None bei Fehler oder wenn schon ein Lauf läuft — nie eine Exception."""
+        aufzugeben. `rounds`: jede Herausforderung so oft fragen. None bei Fehler oder wenn schon ein Lauf läuft — nie
+        eine Exception."""
         acquired = self._lock.acquire(timeout=wait_seconds) if wait_seconds > 0 else self._lock.acquire(blocking=False)
         if not acquired:
             logger.info("Trainingslager läuft schon — kein zweiter Lauf")
@@ -65,6 +69,8 @@ class ChallengeService:
                     cmd += ["--only", ",".join(only)]
                 if code_root:
                     cmd += ["--code-root", str(code_root), "--results-dir", str(PRECHECK_RESULTS_DIR), "--no-evidence"]
+                if rounds > 1:
+                    cmd += ["--rounds", str(rounds)]
                 flags = getattr(subprocess, "BELOW_NORMAL_PRIORITY_CLASS", 0) | getattr(subprocess, "CREATE_NO_WINDOW", 0)
                 # Echt 2026-10-23 19:34: ohne UTF-8 schreibt ein Unterprozess unter Windows cp1252 — „‑“ in
                 # einer Antwort brach den ersten Lauf auf Befehl ab, im Log stand nur „Code 1“
@@ -93,7 +99,7 @@ class ChallengeService:
         if not ids or not self.enabled:
             return None
         before = last_run()
-        summary = self.run(code_root=code_root, wait_seconds=RUN_TIMEOUT_SECONDS)
+        summary = self.run(code_root=code_root, wait_seconds=RUN_TIMEOUT_SECONDS, rounds=PRECHECK_ROUNDS)
         result: dict[str, Any] = {"at": datetime.now(timezone.utc).isoformat(), "challenges": ids, "available": False}
         if summary is None:
             return {**result, "reason": "Lauf nicht möglich (Details im Log)"}
@@ -101,13 +107,15 @@ class ChallengeService:
         missing = [cid for cid in ids if cid not in known]
         if missing:
             return {**result, "run": summary.get("run"), "reason": "nicht mehr im Satz: " + ", ".join(missing)}
-        failed = set(summary.get("failed") or [])
+        failed = set(summary.get("failed") or [])                     # in irgendeiner Runde — streng für den Anlass
         still_failing = [cid for cid in ids if cid in failed]
         baseline_ids = set((before or {}).get("ids") or [])
-        regressions = sorted((failed & baseline_ids) - set((before or {}).get("failed") or []) - set(ids))
+        always_failed = set(summary.get("failed_every_round", summary.get("failed")) or [])   # nur stabile Rückschritte
+        regressions = sorted((always_failed & baseline_ids) - set((before or {}).get("failed") or []) - set(ids))
         return {**result, "available": True, "run": summary.get("run"), "passed": not still_failing,
                 "still_failing": still_failing, "regressions": regressions,
-                "open": _counts(summary.get("open")), "hidden": _counts(summary.get("hidden")),
+                "open": _counts(summary.get("open_stable") or summary.get("open")),
+                "hidden": _counts(summary.get("hidden_stable") or summary.get("hidden")),
                 "baseline_run": (before or {}).get("run"), "hidden_before": _counts((before or {}).get("hidden"))}
 
 

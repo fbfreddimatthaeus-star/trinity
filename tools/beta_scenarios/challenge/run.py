@@ -161,6 +161,17 @@ def summarize(records: list[dict]) -> dict:
             "bereiche": {g: dict(c) for g, c in by_group.items()}, "fehlerarten": dict(kinds)}
 
 
+def stable(records: list[dict]) -> dict:
+    """Je Herausforderung über alle Runden (2026-10-25, Prüfung vor der Genehmigung): bestanden nur, wenn jede Runde
+    bestand; `nie_bestanden` = in keiner Runde. Ein einzelner Lauf je Aufgabe rauschte im Wirkungs-Benchmark — Anlässe
+    bestanden zufällig, „Rückschritte“ waren meist Streuung."""
+    by_id: dict[str, list[bool]] = {}
+    for record in records:
+        by_id.setdefault(record["id"], []).append(not record["problems"])
+    return {"bestanden": sum(1 for runs in by_id.values() if all(runs)), "gesamt": len(by_id),
+            "nie_bestanden": sorted(cid for cid, runs in by_id.items() if not any(runs))}
+
+
 def write_evidence(records: list[dict], run_id: str, summary: dict, path: Path = CHALLENGES_LOG,
                    replace: bool = False) -> int:
     """Fehlschläge des OFFENEN Satzes als Belege (type challenge_failure) + eine Zeile je Lauf (challenge_run).
@@ -345,6 +356,13 @@ def main(argv: list[str] | None = None) -> dict:
               "hidden": summarize(hidden_records) if hidden_records else None,
               "failed": sorted({r["id"] for r in open_records if r["problems"]}),    # nur offene IDs, nie verdeckte
               "ids": sorted({r["id"] for r in open_records})}
+    if args.rounds > 1:
+        open_stable = stable(open_records)
+        result.update(open_stable={"bestanden": open_stable["bestanden"], "gesamt": open_stable["gesamt"]},
+                      failed_every_round=open_stable["nie_bestanden"])
+        if hidden_records:
+            hidden_stable = stable(hidden_records)
+            result["hidden_stable"] = {"bestanden": hidden_stable["bestanden"], "gesamt": hidden_stable["gesamt"]}
     folder_name = run_id + (f"_{re.sub(r'[^A-Za-z0-9.]+', '-', args.model)}" if args.model else "") \
         + ("_worktree" if args.code_root else "")
     if open_records:

@@ -98,6 +98,20 @@ def test_the_cause_passes_and_regressions_count_only_tasks_that_passed_before():
                                                                                                 "gesamt": 18}
 
 
+def test_two_rounds_strict_for_the_cause_and_only_stable_regressions():
+    """Wirkungs-Benchmark 2026-10-25: mit einer Runde bestand ein wirkungsloser Vorschlag zufällig, „Rückschritte“
+    waren meist Streuung. Der Anlass muss jede Runde bestehen; ein Rückschritt zählt nur, wenn er jede Runde scheitert."""
+    write_last_run()
+    summary = {**SUMMARY, "failed": ["a08", "b10", "e05"], "failed_every_round": ["e05"],
+               "open_stable": {"bestanden": 39, "gesamt": 42}, "hidden_stable": {"bestanden": 16, "gesamt": 18}}
+    service = service_returning(summary)
+    result = service.precheck(EVIDENCE, "C:/wt")
+    assert service.run.call_args.kwargs["rounds"] == challenge_service.PRECHECK_ROUNDS == 2
+    assert result["passed"] is False and result["still_failing"] == ["b10"]          # eine rote Runde reicht
+    assert result["regressions"] == []                       # a08 nur in einer Runde rot -> Streuung, kein Rückschritt
+    assert result["open"] == {"bestanden": 39, "gesamt": 42} and result["hidden"] == {"bestanden": 16, "gesamt": 18}
+
+
 def test_the_cause_still_failing_is_reported():
     write_last_run()
     result = service_returning({**SUMMARY, "failed": ["b10"]}).precheck(EVIDENCE, "C:/wt")

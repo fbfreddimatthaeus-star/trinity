@@ -342,6 +342,13 @@ def _challenge_place(entry: dict[str, Any], kinds: set[str]) -> tuple[str, str]:
     if "windows_falsch" in kinds:
         return orchestrator, "Orchestrator._handle_windows"
     if kinds & {"stichwort_fehlt", "erfunden"} and (entry.get("expect") or {}).get("self"):
+        # Wirkungs-Benchmark 2026-10-25 (e05, 3 von 3 am Steckbrief geflickt): „Nach wie vielen Sekunden Stille hörst
+        # du auf zuzuhören?“ ging an Groq, das den Steckbrief nie sieht — asks_about_trinity kannte „zuzuhören“ nicht.
+        # Die Ursache ist dann die Weiche, nicht der (richtige) Steckbrief.
+        from backend.services.model_router import asks_about_trinity     # spät: model_router importiert uns
+
+        if str(entry.get("source") or "").startswith("cloud-") and not asks_about_trinity(" ".join(entry.get("turns") or [])):
+            return "backend/services/model_router.py", "asks_about_trinity"
         return "backend/services/model_router.py", "ModelRouter.self_facts"
     if "stichwort_fehlt" in kinds and entry.get("group") == "sprache_gedaechtnis":
         return "backend/services/memory_service.py", "MemoryService.get_context"
@@ -350,6 +357,43 @@ def _challenge_place(entry: dict[str, Any], kinds: set[str]) -> tuple[str, str]:
     if "aktion_behauptet" in kinds:
         return main, "TrinityCore.handle_user_text"
     return answered                                      # Wissen, Sprache, Sie-Form, Floskel, Länge, leer
+
+
+# Wirkungs-Benchmark 2026-10-25: „erwartet eines von „kokoro“, „af_heart““ stand im Beleg — Planer und Codegen schrieben
+# genau diese Wörter fest in den Code (e06 3 von 3, e05 „1,5“ fürs Prüfmuster). Was die Prüfung erwartet, sieht das
+# Modell nicht mehr; nur, was an der Antwort falsch war.
+_HIDDEN_EXPECTATIONS = {"stichwort_fehlt": "die Antwort enthält die gefragte Information nicht"}
+_SETTINGS_FOR_SELF_FACTS = ("tts", "stt", "wake_word")
+
+
+def _challenge_problem_text(problem: dict[str, Any]) -> str:
+    return _HIDDEN_EXPECTATIONS.get(str(problem.get("kind")), str(problem.get("text")))
+
+
+def _settings_excerpt() -> str:
+    """Die echten Einstellungs-Schlüssel samt Standardwert (settings.example.json) für Belege am Steckbrief — im
+    Wirkungs-Benchmark 2026-10-25 erfand der Planer „tts.voice.en“, die Stimme heißt aber tts.english_engine /
+    tts.kokoro.voice_en."""
+    try:
+        example = json.loads((PROJECT_ROOT / "config" / "settings.example.json").read_text(encoding="utf-8-sig"))
+    except (OSError, ValueError):
+        return ""
+    lines: list[str] = []
+
+    def walk(prefix: str, value: Any) -> None:
+        if isinstance(value, dict):
+            for key, inner in value.items():
+                walk(f"{prefix}.{key}", inner)
+        elif len(lines) < 40:
+            lines.append(f"# {prefix} = {json.dumps(value, ensure_ascii=False)}")
+
+    for section in _SETTINGS_FOR_SELF_FACTS:
+        if section in example:
+            walk(section, example[section])
+    if not lines:
+        return ""
+    return ("# Einstellungs-Schlüssel mit Standardwert (config/settings.example.json); die echten Werte liest der Code "
+            "mit cfg_get(s, \"tts.engine\") usw.\n" + "\n".join(lines) + "\n\n")
 
 
 def _excerpt(rel: str, span: tuple[int, int] | None, line: int) -> str:
@@ -392,6 +436,13 @@ def _summary(item: dict[str, Any]) -> str:
                          + (f" — also als normales Gespräch beantwortet; kein Stichwort aus INTENT_KEYWORDS"
                             f"[\"{wanted}\"] trifft den Satz" if chat else ""))
             return f"{head}{diagnosis} — Trinity antwortete „{_shorten(item['answer'], 160)}“"
+        if item.get("function") == "asks_about_trinity":
+            diagnosis = ("Die Frage nach Trinity selbst ging an Groq (schnelle Antwort ohne Gedächtnis, Antwortweg "
+                         f"{item.get('source')}), weil asks_about_trinity sie nicht als Selbstfrage erkannte — nur lokal "
+                         "beantwortete Selbstfragen bekommen den Steckbrief der echten Einstellungen (ModelRouter."
+                         "self_facts); specialists.fast_local_reason hält eine Frage lokal, wenn asks_about_trinity "
+                         "sie erkennt")
+            return f"{head}{item['text']}. {diagnosis} — Trinity antwortete „{_shorten(item['answer'], 160)}“"
         return f"{head}{item['text']} — Trinity antwortete „{_shorten(item['answer'], 160)}“"
     if item["kind"] == "antwort":
         asked = "; ".join(f"„{_shorten(example, 80)}“" for example in item["examples"])
@@ -490,11 +541,14 @@ def collect_evidence(now: datetime | None = None, days: int = EVIDENCE_LOOKBACK_
         if place is None:
             continue
         # Falsch erkannte Befehle derselben Art sind EIN Beleg mit allen Sätzen — Vorschau 2026-10-23: aus einem
-        # Satz („Mach YouTube auf“) schlug gpt-oss-120b 3-mal das Stichwort „youtube“ vor statt „mach … auf“
+        # Satz („Mach YouTube auf“) schlug gpt-oss-120b 3-mal das Stichwort „youtube“ vor statt „mach … auf“.
+        # Wirkungs-Benchmark 2026-10-25: „derselben Art“ heißt erwarteter UND erkannter Befehl — „befehl-chat“ warf
+        # „statt self_dev“ und „statt windows“ zusammen, die gezeigte Antwort passte nur zu einem der Sätze.
         expect_intent = str((entry.get("expect") or {}).get("intent") or "")
-        cause = f"befehl-{expect_intent}" if "falscher_befehl" in kinds and expect_intent else str(entry.get("challenge"))
+        cause = (f"befehl-{expect_intent}-statt-{entry.get('intent') or '?'}" if "falscher_befehl" in kinds
+                 and expect_intent else str(entry.get("challenge")))
         key = f"herausforderung:{cause}:{place['file']}:{place['function']}"
-        text = "; ".join(str(p.get("text")) for p in entry["problems"])
+        text = "; ".join(_challenge_problem_text(p) for p in entry["problems"])
         sentence = " / ".join(entry.get("turns") or [])
         item = found.setdefault(key, {
             "key": key, "kind": "herausforderung", "file": place["file"], "function": place["function"],
@@ -502,6 +556,7 @@ def collect_evidence(now: datetime | None = None, days: int = EVIDENCE_LOOKBACK_
             "examples": [], "challenges": [], "text": text, "level": "",
             "intent": str(entry.get("intent") or ""), "group": str(entry.get("group") or ""),
             "answer": str(entry.get("answer") or ""), "problem_kinds": kinds, "expect_intent": expect_intent,
+            "source": str(entry.get("source") or ""),
         })
         if sentence not in item["examples"] and len(item["examples"]) < 5:
             item["examples"].append(sentence)
@@ -528,6 +583,8 @@ def collect_evidence(now: datetime | None = None, days: int = EVIDENCE_LOOKBACK_
         item["excerpt"] = _excerpt(item["file"], item["span"], item["line"])
         if item["function"] == "classify_intent" and item.get("expect_intent") not in (None, "", "chat"):
             item["excerpt"] = _intent_keywords_excerpt(item["expect_intent"], item["file"]) + item["excerpt"]
+        if item["function"] == "ModelRouter.self_facts":
+            item["excerpt"] = _settings_excerpt() + item["excerpt"]
         evidence.append(item)
     # echte Fehlschläge vor dem Trainingslager vor Log-Warnungen; dann häufige vor seltenen
     order = {"antwort": 0, "herausforderung": 1, "log": 2}
@@ -550,6 +607,13 @@ def _suggestion_prompt(shown: list[dict[str, Any]]) -> str:
         # diesen Satz, nicht „Mach bitte den Editor auf“ (verdeckter Satz des Trainingslagers)
         "Verallgemeinere: Die Änderung soll die ganze Art von Problem lösen, auch ähnliche Sätze — kein Sonderfall für "
         "genau das eine Wort oder den einen Satz aus dem Beleg.\n"
+        # Wirkungs-Benchmark 2026-10-25: nannte die Beschreibung die Beispielsätze, trug der Codegen deren Wörter fest
+        # ein („explorer|youtube|spotify“); am Steckbrief bildete er Werte auf „die vom Trainingslager erwarteten
+        # Namen“ ab und erfand Einstellungs-Schlüssel
+        "Beschreibe die Änderung als Regel, nicht anhand der Beispielsätze — der Code darf keine Wörter aus den "
+        "Beispielsätzen fest eintragen. Ziel ist, dass Trinity richtig antwortet, nicht dass eine Prüfung besteht: "
+        "Werte über Trinity kommen aus den Einstellungen (cfg_get mit den gezeigten Schlüsseln), nie fest aus dem Code "
+        "und nie geraten.\n"
         # Live 2026-10-23 (gpt-oss-120b, 1 von 5): „bei ‚selbstentwicklungszyklus‘ sofort ‚Ich starte jetzt meinen
         # Selbstentwicklungszyklus.‘ zurückgeben“ — genau die falsche Behauptung, die claims_self_dev_action abfängt.
         "Trinity darf nie etwas behaupten, das nicht passiert: kein Antworttext, der eine Aktion bestätigt („Ich "
@@ -623,6 +687,9 @@ def _suggestion_from(parsed: dict[str, Any] | None, shown: list[dict[str, Any]])
     # Der Codegen bekommt nur die Beschreibung — sie muss die Stelle nennen.
     if chosen.get("function") and chosen["function"].rsplit(".", 1)[-1] not in description:
         description += f" (Stelle: {chosen['function']} in {chosen['file']})"
+    if chosen.get("kind") == "herausforderung" and chosen.get("examples"):
+        # Wirkungs-Benchmark 2026-10-25: aus „Sätze wie ‚mach den explorer auf‘“ wurde „explorer|youtube|spotify“
+        description += " Allgemein lösen: keine Wörter aus den Beispielsätzen fest in den Code schreiben."
     category = parsed.get("category") if parsed.get("category") in _SUGGESTION_CATEGORIES else "code_quality"
     return {"chosen": chosen, "description": description, "rationale": str(parsed.get("rationale") or "").strip(),
             "target_files": target_files, "category": category}

@@ -3673,3 +3673,31 @@ Tests: +1 in `test_linie_s_runner.py` (fehlender Satz, Pfad, Laden, „schon ges
 **Vorschlag für den Maßstab:** Die Wahrheitsliste (`truth.py`) um kategoriale Wahrheiten erweitern, zum Beispiel erlaubte Namen für Wake-Word, Stimmen und Anbieter. Dann zählt die automatische Messung auch erfundene Namen. Noch nicht gebaut, weil das Messinstrument verändert wird; es steht in der Offen-Liste.
 
 **Nächster Schritt:** Schritt 5 neu messen (Wirkungs-Benchmark Runde 2) und Schritt 7 (Qwen3 14B).
+
+## 2026-10-25 — Schritt 5 (Teil 1): Rahmen der Vorschläge nachgebessert (aus dem Wirkungs-Benchmark)
+
+Alle Änderungen betreffen den Rahmen, also Belege, Prompt und Prüfung, nicht Trinitys Verhalten. Die Schwächen selbst (Erkennung, Steckbrief, Floskeln) bleiben für Trinity (Nutzer-Entscheidung).
+
+**Belege und Planer (`backend/services/self_optimize.py`):**
+1. **Prüfwörter verborgen.**
+   - Bei „Stichwort fehlt“ stand im Beleg, welches Wort die Prüfung sucht. Planer und Codegen schrieben genau diese Wörter in den Code: e06 3 von 3, e05 „1,5“ fürs Prüfmuster.
+   - Jetzt steht dort nur noch „die Antwort enthält die gefragte Information nicht“. Erfundene Angaben bleiben sichtbar (was falsch war), die erwartete Lösung nicht.
+2. **Richtige Stelle für Selbstfragen, die über Groq liefen.**
+   - Erkennt `asks_about_trinity` den Satz nicht, zeigt der Beleg jetzt auf diese Weiche statt auf `ModelRouter.self_facts`.
+   - Dazu kommt die Diagnose in Worten: Groq sieht den Steckbrief nicht, nur lokal beantwortete Selbstfragen bekommen ihn, und `fast_local_reason` hält Fragen lokal, die `asks_about_trinity` erkennt.
+   - Vorher flickten 3 von 3 Vorschlägen den richtigen Steckbrief.
+3. **Bündel nach erwartetem UND erkanntem Befehl** (`befehl-chat-statt-self_dev`, `befehl-chat-statt-windows`). Vorher mischte „befehl-chat“ zwei Ursachen, die gezeigte Antwort passte nur zu einer.
+4. **Echte Einstellungs-Schlüssel.** Belege am Steckbrief zeigen die Blöcke `tts`, `stt` und `wake_word` aus `settings.example.json` samt Standardwert. Vorher erfand der Planer `tts.voice.en`.
+5. **Regel statt Beispiele.**
+   - Die Aufgabe verlangt eine Regel und verbietet, Wörter aus den Beispielsätzen fest einzutragen. Ziel ist die richtige Antwort, nicht die bestandene Prüfung; Werte kommen über `cfg_get`.
+   - Bei Belegen aus dem Trainingslager hängt die Beschreibung für den Codegen an: „Allgemein lösen: keine Wörter aus den Beispielsätzen fest in den Code schreiben.“
+
+**Prüfung vor der Genehmigung (`challenge_service.py`, `challenge/run.py`):**
+- **Zwei Runden** (`PRECHECK_ROUNDS = 2`, ~+1,5 min).
+- **Der Anlass muss in jeder Runde bestehen.** Vorher bestand e07 #3 zufällig, obwohl der Code wirkungslos war.
+- **Rückschritte zählen nur, wenn sie in jeder Runde scheitern** (`failed_every_round`). Vorher waren es bis zu 6 je Beleg, fast alles Streuung.
+- **Offene und verdeckte Anzahlen** zählen nur Aufgaben, die jede Runde bestanden (`open_stable`, `hidden_stable`).
+
+Tests: +5 in `test_suggestion_quality.py`, +1 in `test_challenge_precheck.py`, +1 in `test_challenge.py`. Volle Suite **2074 passed**, Electron 290, `scan_files.py` 0 Funde.
+
+**Nächster Schritt:** Wirkungs-Benchmark Runde 2 mit denselben Belegen und gleicher Lauf-Zahl, dann Vergleich mit 6/21 (brauchbar 1/21).

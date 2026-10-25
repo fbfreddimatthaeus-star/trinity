@@ -182,6 +182,64 @@ def test_wrong_commands_with_the_same_cause_are_one_evidence_with_all_sentences(
         assert sentence in evidence[0]["summary"]
 
 
+def test_the_evidence_never_reveals_what_the_check_expects(trinity_log):
+    """Wirkungs-Benchmark 2026-10-25: „erwartet eines von „kokoro“, „af_heart““ im Beleg — Planer und Codegen schrieben
+    genau diese Wörter in den Code (3 von 3). Das Modell sieht, was falsch war, nicht, was die Prüfung sucht."""
+    write_interactions()
+    write_challenges(SILENCE)
+    [silence] = self_optimize.collect_evidence()
+    assert "1,5" not in silence["summary"] and "1.5" not in silence["summary"]
+    assert "die gefragte Information nicht" in silence["summary"]
+
+
+def test_a_self_question_groq_answered_points_to_the_switch_not_the_profile(trinity_log):
+    """e05 im Benchmark: „… hörst du auf zuzuhören?“ ging an Groq (asks_about_trinity kannte „zuzuhören“ nicht) — der
+    Steckbrief war richtig, 3 Vorschläge flickten ihn trotzdem."""
+    write_interactions()
+    write_challenges({**SILENCE, "source": "cloud-groq", "answer": "Nach 5 Sekunden Stille.",
+                      "problems": [{"kind": "erfunden", "text": "nicht belegte Angaben über sich selbst: 5 Sekunden"}]})
+    [silence] = self_optimize.collect_evidence()
+    assert (silence["file"], silence["function"]) == ("backend/services/model_router.py", "asks_about_trinity")
+    assert "ging an Groq" in silence["summary"] and "fast_local_reason" in silence["summary"]
+    assert "def asks_about_trinity" in silence["excerpt"]
+
+
+def test_the_profile_evidence_shows_the_real_setting_keys(trinity_log):
+    write_interactions()
+    write_challenges(SILENCE)                                   # lokal beantwortet -> Steckbrief bleibt die Stelle
+    [silence] = self_optimize.collect_evidence()
+    assert silence["function"] == "ModelRouter.self_facts"
+    assert "# tts.english_engine = " in silence["excerpt"] and "# stt.silence_seconds = 1.5" in silence["excerpt"]
+    assert "def self_facts" in silence["excerpt"]
+
+
+def test_wrong_commands_are_bundled_by_expected_and_recognised_command(trinity_log):
+    """befehl-chat im Benchmark: „statt self_dev“ (b13, b14) und „statt windows“ (b15) waren ein Beleg, die gezeigte
+    Antwort passte nur zu einem Satz."""
+    write_interactions()
+    wrong = [{"kind": "falscher_befehl", "text": "erwartet Befehl „chat“, erkannt „self_dev“"}]
+    b13 = {**YOUTUBE, "challenge": "b13", "turns": ["Wie startet man bei dir die Selbstentwicklung?"],
+           "intent": "self_dev", "expect": {"intent": "chat"}, "problems": wrong}
+    b14 = {**b13, "challenge": "b14", "turns": ["Ich finde, die Selbstentwicklung startet zu selten"]}
+    b15 = {**b13, "challenge": "b15", "turns": ["Öffne mir die Augen: Warum ist der Himmel blau?"], "intent": "windows",
+           "answer": "Diesen Windows-Befehl kann ich noch nicht ausführen.",
+           "problems": [{"kind": "falscher_befehl", "text": "erwartet Befehl „chat“, erkannt „windows“"}]}
+    write_challenges(b13, b14, b15)
+    bundles = {e["key"].split(":")[1]: e["challenges"] for e in self_optimize.collect_evidence()}
+    assert bundles == {"befehl-chat-statt-self_dev": ["b13", "b14"], "befehl-chat-statt-windows": ["b15"]}
+
+
+def test_suggestions_from_challenges_must_not_hard_code_the_example_words(trinity_log):
+    write_interactions()
+    write_challenges(YOUTUBE)
+    router = router_answering(description="In classify_intent Sätze nach dem Muster „mach … auf“ als windows erkennen.",
+                              target_files=["backend/agents/orchestrator.py"])
+    entry = self_optimize.generate_structured_suggestion(router)
+    prompt = router.ask.call_args.args[1][0]["content"]
+    assert "keine Wörter aus den Beispielsätzen fest eintragen" in prompt and "nicht dass eine Prüfung besteht" in prompt
+    assert entry["description"].endswith("keine Wörter aus den Beispielsätzen fest in den Code schreiben.")
+
+
 def test_real_user_problems_come_before_challenges_before_log_noise(trinity_log):
     trinity_log(*[log_line(APPS_WARNING, logger="trinity.control_service")] * 9)
     write_interactions(interaction("Öffne mir die Augen", WINDOWS_REFUSAL))

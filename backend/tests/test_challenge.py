@@ -248,6 +248,12 @@ def test_without_settings_json_the_runner_still_works(tmp_path, monkeypatch):
     assert challenge.real_settings_or_empty() == {}
 
 
+def test_stable_counts_need_every_round():
+    records = [record("b03", problems=[]), record("b03"), record("b10", problems=[]), record("b10", problems=[]),
+               record("e05"), record("e05")]
+    assert challenge.stable(records) == {"bestanden": 1, "gesamt": 3, "nie_bestanden": ["e05"]}
+
+
 def test_a_run_entry_names_its_open_tasks_and_counts_hidden_ones_only(tmp_path):
     path = tmp_path / "challenges.json"
     records = [record("b04"), record("hb2", hidden=True), record("hb3", hidden=True, problems=[]),
