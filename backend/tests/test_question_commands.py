@@ -50,10 +50,22 @@ def test_a_how_question_about_self_development_is_no_command():
     assert decision.intent == "self_dev"
 
 
-def test_even_a_fixed_phrase_inside_a_how_question_is_checked():
+def test_even_a_fixed_phrase_inside_a_question_is_checked():
     orch, engine, _ = make_orch(p_no=0.6)
-    decision = orch.verify_intent("Wie lange dauert es, wenn ich sage: starte die Selbstentwicklung?", "self_dev")
+    decision = orch.verify_intent("Was passiert, wenn ich sage: starte die Selbstentwicklung?", "self_dev")
     assert decision.intent == "chat" and engine.choose.called
+
+
+def test_how_to_questions_are_never_side_effect_commands_even_when_jev_is_sure():
+    """Vergleichslauf 2026-10-27 (echt): Jev hielt „Wie startet man …“ zu über 75 % für einen Auftrag."""
+    orch, engine, _ = make_orch(p_no=0.0)
+    for text, intent in (("Wie startet man bei dir die Selbstentwicklung?", "self_dev"),
+                         ("Wie öffne ich eine PDF-Datei am besten?", "windows"),
+                         ("Trinity, wie trainierst du dich im Trainingslager?", "challenge")):
+        decision = orch.verify_intent(text, intent)
+        assert decision.intent == "chat" and decision.method == "regel", text
+    engine.choose.assert_not_called()
+    assert orch.verify_intent("Wie wär's, wenn du Spotify öffnest?", "windows").intent == "windows"
 
 
 def test_a_how_question_about_opening_files_is_no_windows_command():

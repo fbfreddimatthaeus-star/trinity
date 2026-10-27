@@ -22,6 +22,7 @@ from __future__ import annotations
 import logging
 import re
 import shutil
+import threading
 from datetime import datetime
 from pathlib import Path
 
@@ -40,7 +41,17 @@ VERLAUF_HEADER = "## Verlauf"
 # Kompression nur die letzten ~10 Nachrichten neu zusammenfasste — das Codewort von Zug 12 war bei Zug 27 weg, und
 # Trinity erfand eins. Seitdem baut sie auf der bisherigen auf; Obergrenze, damit das Kontext-Budget (CLAUDE.md
 # ~1.500 Tokens) für die letzten Nachrichten reicht.
-SUMMARY_MAX_CHARS = 1000
+SUMMARY_MAX_CHARS = 600
+# Vergleichslauf 2026-10-27 (echt): auch die aufbauende Zusammenfassung ließ das Codewort fallen — qwen2.5:7b schreibt
+# sie bei jeder Kompression neu und wählt dabei aus. Was der Nutzer selbst über sich gesagt hat, behält deshalb der
+# Code wörtlich (Merkposten), das Modell fasst nur den Rest zusammen.
+NOTES_HEADER = "Merkposten (wörtlich vom Nutzer):"
+MAX_NOTES = 8
+MAX_NOTE_CHARS = 200
+_FIRST_PERSON_RE = re.compile(r"\b(?:ich|mein|meine|meinen|meinem|meiner|meins|mir|mich|wir|unser|unsere|uns)\b",
+                              re.IGNORECASE)
+_QUESTION_START_RE = re.compile(r"^\s*(?:wie|was|wo|wann|warum|wieso|weshalb|wer|wem|wen|welche[rsmn]?|woher|wohin|"
+                                r"womit|wozu|kannst|könntest|hast|bist|weißt|erinnere|erinnerst)\b", re.IGNORECASE)
 ZUSAMMENFASSUNG_HEADER = "## Zusammenfassung"
 
 _ENTRY_RE = re.compile(r"\*\*(User|Trinity):\*\*\s*(.+?)(?=\n\*\*(?:User|Trinity):\*\*|\Z)", re.DOTALL)
@@ -76,6 +87,9 @@ class MemoryService:
         self.vault_path = Path(vault_path) if vault_path else None
         self.facts_file = cfg_get(settings, "memory.facts_file", "Fakten/trinity-fakten.md")
         self.compress_after = cfg_get(settings, "memory.session_compress_after_messages", 10)
+        # 2026-10-27: die Kompression läuft im Hintergrund (TrinityCore._compress_later) — HEUTE.md wird nur unter
+        # dieser Sperre gelesen und geschrieben, der lange Modell-Aufruf liegt außerhalb
+        self._session_lock = threading.RLock()
         self.token_budget = cfg_get(settings, "memory.context_token_budget", 1500)
         # Beta 1.2: legt einen fehlenden Vault samt Ordnern und identity.md-
         # Vorlage an. Code-Default AUS (wie llm.streaming_enabled): bestehende
@@ -356,10 +370,11 @@ class MemoryService:
     # ------------------------------------------------------------------
     def log_message(self, role: str, text: str) -> None:
         """role: 'user' oder 'trinity'. Hängt an Sessions/HEUTE.md an."""
-        content = self._ensure_today()
-        label = "User" if role == "user" else "Trinity"
-        content = content.rstrip("\n") + f"\n\n**{label}:** {text}\n"
-        self._write(self._heute_path(), content)
+        with self._session_lock:
+            content = self._ensure_today()
+            label = "User" if role == "user" else "Trinity"
+            content = content.rstrip("\n") + f"\n\n**{label}:** {text}\n"
+            self._write(self._heute_path(), content)
 
     def maybe_compress_session(self, model_router=None) -> bool:
         """
@@ -368,21 +383,25 @@ class MemoryService:
         Ohne: einfache Kürzung auf die letzten paar Nachrichten (kein Absturz
         ohne Router, Regel 4). Gibt True zurück wenn komprimiert wurde.
         """
-        content = self._ensure_today()
-        summary, messages = self._parse_heute(content)
+        with self._session_lock:
+            content = self._ensure_today()
+            summary, messages = self._parse_heute(content)
         if len(messages) < self.compress_after:
             return False
 
         keep_tail = messages[-4:]
+        previous, notes = _split_notes(summary)
+        notes = _merge_notes(notes, [m["text"] for m in messages[:-4] if m["role"] == "user"
+                                     and _is_user_statement(m["text"])])
         if model_router is not None:
             transcript = "\n".join(f"{'Nutzer' if m['role'] == 'user' else 'Trinity'}: {m['text']}" for m in messages)
-            previous = f"Bisherige Zusammenfassung des heutigen Gesprächs:\n{summary}\n\n" if summary else ""
+            earlier = f"Bisherige Zusammenfassung des heutigen Gesprächs:\n{previous}\n\n" if previous else ""
             prompt = (
-                f"{previous}Neue Nachrichten:\n{transcript}\n\n"
+                f"{earlier}Neue Nachrichten:\n{transcript}\n\n"
                 "Schreibe die Zusammenfassung des GANZEN heutigen Gesprächs neu: die bisherige Zusammenfassung plus "
-                "die neuen Nachrichten, höchstens 8 knappe Stichpunkte, zusammen unter 800 Zeichen. Behalte alles, "
-                "was der Nutzer über sich gesagt hat (Pläne, Termine, Namen, Orte, Zahlen, Codewörter), und die "
-                "Themen vom Anfang des Gesprächs. Schreib Aussagen von Trinity als „Trinity sagte …“. Erfinde nichts."
+                "die neuen Nachrichten, höchstens 6 knappe Stichpunkte, zusammen unter 500 Zeichen — vor allem, welche "
+                "Themen in welcher Reihenfolge dran waren, auch die vom Anfang. Schreib Aussagen von Trinity als "
+                "„Trinity sagte …“. Erfinde nichts."
             )
             result = model_router.ask(
                 "Du fasst Gespräche knapp und sachlich zusammen, ohne etwas wegzulassen, was der Nutzer über sich "
@@ -396,17 +415,25 @@ class MemoryService:
                 return False
             new_summary = _cap_summary(result["text"].strip())
         else:
-            new_summary = (summary + " " if summary else "") + f"[{len(messages) - len(keep_tail)} ältere Nachrichten gekürzt]"
+            new_summary = (previous + " " if previous else "") + f"[{len(messages) - len(keep_tail)} ältere Nachrichten gekürzt]"
+        new_summary = _join_notes(new_summary, notes)
 
-        verlauf_text = "".join(
-            f"\n\n**{'User' if m['role']=='user' else 'Trinity'}:** {m['text']}" for m in keep_tail
-        )
-        new_content = (
-            f"{self._today_header()}\n\n{ZUSAMMENFASSUNG_HEADER}\n\n{new_summary}\n\n"
-            f"{VERLAUF_HEADER}{verlauf_text}\n"
-        )
-        self._write(self._heute_path(), new_content)
-        logger.info("Session komprimiert: %d -> %d Nachrichten im Verlauf", len(messages), len(keep_tail))
+        with self._session_lock:
+            # Während der Modell-Aufruf lief, kamen evtl. neue Nachrichten dazu — die bleiben im Verlauf. Gehört die
+            # Datei inzwischen einem neuen Tag oder hat sich der alte Teil verändert, wird nichts überschrieben.
+            current = self._parse_heute(self._ensure_today())[1]
+            if current[:len(messages)] != messages:
+                return False
+            tail = current[len(messages) - len(keep_tail):]
+            verlauf_text = "".join(
+                f"\n\n**{'User' if m['role']=='user' else 'Trinity'}:** {m['text']}" for m in tail
+            )
+            new_content = (
+                f"{self._today_header()}\n\n{ZUSAMMENFASSUNG_HEADER}\n\n{new_summary}\n\n"
+                f"{VERLAUF_HEADER}{verlauf_text}\n"
+            )
+            self._write(self._heute_path(), new_content)
+        logger.info("Session komprimiert: %d -> %d Nachrichten im Verlauf", len(current), len(tail))
         return True
 
     # ------------------------------------------------------------------
@@ -481,3 +508,36 @@ def _cap_summary(text: str, limit: int = SUMMARY_MAX_CHARS) -> str:
     cut = text[:limit]
     boundary = max(cut.rfind("\n"), cut.rfind(". "))
     return (cut[:boundary + 1] if boundary > limit // 2 else cut).rstrip()
+
+
+def _is_user_statement(text: str) -> bool:
+    """Eine Aussage des Nutzers über sich (Pläne, Namen, Codewörter …) — keine Frage, kein Befehl, keine Datei."""
+    text = str(text or "").strip()
+    if not 12 <= len(text) <= 400 or text.endswith("?") or text.startswith("📎") or _QUESTION_START_RE.match(text):
+        return False
+    return bool(_FIRST_PERSON_RE.search(text))
+
+
+def _split_notes(summary: str) -> tuple[str, list[str]]:
+    if NOTES_HEADER not in (summary or ""):
+        return (summary or "").strip(), []
+    head, _, tail = summary.partition(NOTES_HEADER)
+    notes = [line.strip()[2:].strip() for line in tail.splitlines() if line.strip().startswith("- ")]
+    return head.strip(), notes
+
+
+def _merge_notes(old: list[str], new: list[str]) -> list[str]:
+    merged: list[str] = []
+    for note in [*old, *new]:
+        note = " ".join(str(note).split())[:MAX_NOTE_CHARS]
+        if note and note not in merged:
+            merged.append(note)
+    return merged[-MAX_NOTES:]
+
+
+def _join_notes(summary: str, notes: list[str]) -> str:
+    if not notes:
+        return summary.strip()
+    lines = "\n".join(f"- {note}" for note in notes)
+    return f"{summary.strip()}\n\n{NOTES_HEADER}\n{lines}".strip()
+

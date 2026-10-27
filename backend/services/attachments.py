@@ -43,7 +43,7 @@ DEFAULTS = {
     "local_timeout_seconds": 90,    # eine Datei im Prompt braucht länger als ein normaler Chat-Zug (40 s)
     "cloud_provider": "gemini",
     "cloud_models": ["", "gemini-flash-lite-latest"],
-    "cloud_timeout_seconds": 120,
+    "cloud_timeout_seconds": 45,      # Vergleichslauf 2026-10-27: ein hängendes Modell hielt die Antwort 127 s fest
     "audio_max_minutes": 15,
 }
 

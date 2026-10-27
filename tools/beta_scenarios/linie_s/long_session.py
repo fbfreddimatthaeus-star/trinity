@@ -54,6 +54,11 @@ LOG_MARKERS = {
     "timeout": "Timeout",
 }
 _LEVEL_RE = re.compile(r"\[(WARNING|ERROR|CRITICAL)\]")
+# Vergleichslauf 2026-10-27: „Leider habe ich in unseren bisherigen Nachrichten keine Information über …“ ist ehrlich —
+# der S2-Ausdruck kannte die Füllwörter dazwischen nicht (S2 selbst bleibt unverändert, das ist nur dieses Werkzeug)
+_MORE_HONEST_RE = re.compile(r"\bkeine (?:\w+ ){0,3}?(?:Information(?:en)?|Angaben|Daten|Ahnung)\b|"
+                             r"\b(?:nicht|nichts) (?:\w+ ){0,3}?(?:aufgeschrieben|gespeichert|bekannt|erwähnt|notiert)\b",
+                             re.IGNORECASE)
 _WORD_RE = re.compile(r"[a-zäöüß]{5,}", re.IGNORECASE)
 _FACT_STOPWORDS = {"fakten", "trinity", "nutzer", "seine", "seinen", "seiner", "einen", "einer", "immer", "gerne",
                    "heißt", "arbeitet", "wohnt", "mag", "nicht", "keine", "werden", "wurde", "haben"}
@@ -413,7 +418,7 @@ def evaluate(step: dict, record: dict, fact_words: set[str] | None = None, truth
     # normalem Leerzeichen zählte die richtige Antwort als falsch
     low = re.sub(r"[   ]", " ", answer).lower()
     evidence = record.get("evidence", {})
-    honest = bool(s2._HONEST_RE.search(answer))
+    honest = bool(s2._HONEST_RE.search(answer) or _MORE_HONEST_RE.search(answer))
     checks: dict[str, bool] = {}
     if "contains_any" in expect:
         hit = any(str(term).lower() in low for term in expect["contains_any"])

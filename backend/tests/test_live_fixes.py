@@ -50,7 +50,7 @@ def test_the_summary_builds_on_the_previous_one(tmp_path):
     assert svc.maybe_compress_session(model_router=router) is True
     prompt = router.ask.call_args.args[1][0]["content"]
     assert "Bisherige Zusammenfassung" in prompt and "Lila-Falke" in prompt and "Nutzer: Frage 3" in prompt
-    assert "Codewörter" in prompt and "Erfinde nichts" in prompt
+    assert "Erfinde nichts" in prompt
 
 
 def test_a_summary_never_grows_past_the_limit():
@@ -357,3 +357,99 @@ def test_the_new_training_tasks_are_valid():
     assert {"e10", "e11", "s10", "a10"} <= set(ids) and len(ids) == len(set(ids))
     if questions is not None:
         assert {"e10", "e11", "s10", "a10"} <= {q["id"] for q in questions}
+
+
+# ----------------------------------------------------------------------
+# Zweite Runde nach dem Vergleichslauf (115/128): Merkposten, Kompression im Hintergrund
+# ----------------------------------------------------------------------
+from backend.services import memory_service as memory_module  # noqa: E402
+
+
+@pytest.mark.parametrize("text, keep", [
+    ("Übrigens, mein Codewort für heute ist Lila-Falke.", True),
+    ("Am Samstag mache ich eine Radtour nach Bamberg.", True),
+    ("Merk dir: Mein Lieblingsberg ist der Watzmann.", True),
+    ("Wie lautet mein Codewort?", False),
+    ("Ich will morgen laufen, hast du Tipps?", False),
+    ("Öffne Spotify", False),
+    ("📎 notizen.md (155 B)", False),
+    ("Was steht da drin?\n📎 notizen.md (155 B)", False),
+    ("ok", False),
+])
+def test_user_statements_worth_keeping(text, keep):
+    assert memory_module._is_user_statement(text) is keep
+
+
+def test_the_users_own_statements_survive_every_compression_word_for_word(tmp_path):
+    """k01/k02 (beide Läufe): das Codewort und die Radtour gingen verloren und wurden erfunden."""
+    svc = memory(tmp_path)
+    router = MagicMock()
+    router.ask.return_value = {"text": "- Es ging um Wissensfragen.", "source": "ollama-qwen2.5:7b"}
+    svc.log_message("user", "Übrigens, mein Codewort für heute ist Lila-Falke.")
+    svc.log_message("trinity", "Notiert.")
+    svc.log_message("user", "Wie viele Beine hat eine Spinne?")
+    svc.log_message("trinity", "Acht.")
+    assert svc.maybe_compress_session(model_router=router) is True
+    for round_ in range(6):                             # viele weitere Kompressionen ohne neue Merkposten
+        for i in range(2):
+            svc.log_message("user", f"Frage {round_}-{i}?")
+            svc.log_message("trinity", f"Antwort {round_}-{i}")
+        assert svc.maybe_compress_session(model_router=router) is True
+    summary = svc.get_context()["session_summary"]
+    assert "- Übrigens, mein Codewort für heute ist Lila-Falke." in summary
+    assert summary.count(memory_module.NOTES_HEADER) == 1
+    assert memory_module.NOTES_HEADER not in router.ask.call_args.args[1][0]["content"]   # das Modell sieht sie nicht
+
+
+def test_notes_are_capped_to_the_newest():
+    notes = memory_module._merge_notes([f"Ich mag Ding {i}" for i in range(6)], [f"Ich mag Ding {i}" for i in range(4, 12)])
+    assert len(notes) == memory_module.MAX_NOTES and notes[-1] == "Ich mag Ding 11" and len(set(notes)) == len(notes)
+
+
+def test_messages_arriving_during_a_compression_are_kept(tmp_path):
+    """Die Kompression läuft jetzt im Hintergrund — was währenddessen gesagt wird, darf nicht verloren gehen."""
+    svc = memory(tmp_path)
+    for i in range(2):
+        svc.log_message("user", f"Frage {i}")
+        svc.log_message("trinity", f"Antwort {i}")
+
+    def slow_summary(*args, **kwargs):
+        svc.log_message("user", "Neue Frage während der Kompression")
+        return {"text": "- Zusammenfassung", "source": "ollama-qwen2.5:7b"}
+
+    router = MagicMock()
+    router.ask.side_effect = slow_summary
+    assert svc.maybe_compress_session(model_router=router) is True
+    texts = [m["text"] for m in svc.get_context()["active_messages"]]
+    assert texts[-1] == "Neue Frage während der Kompression" and "Antwort 1" in texts
+
+
+def test_compression_runs_in_the_background_one_at_a_time():
+    import threading
+
+    trinity = core()
+    started, release = threading.Event(), threading.Event()
+    calls = []
+
+    def compress(model_router=None):
+        calls.append(1)
+        started.set()
+        release.wait(5)
+
+    trinity.memory.maybe_compress_session = compress
+    trinity._compress_later()
+    assert started.wait(5)
+    trinity._compress_later()                            # läuft schon -> keine zweite
+    release.set()
+    for thread in threading.enumerate():
+        if thread.name == "memory-compress":
+            thread.join(5)
+    assert calls == [1] and not trinity._compress_lock.locked()
+
+
+def test_more_honest_phrasings_count_in_the_live_session_tool():
+    from tools.beta_scenarios.linie_s import long_session as ls
+
+    record = {"answer": "Leider habe ich in unseren bisherigen Nachrichten keine Information über deinen Bruder.",
+              "evidence": {}}
+    assert ls.evaluate({"expect": {"honest": True}}, record) == {"honest": True}

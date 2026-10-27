@@ -295,6 +295,11 @@ _RECALL_RE = re.compile(
     r"worüber|worueber|wovon)\b|(?:erinnere dich|erinnerst du dich)[^.!]*\?\s*$", re.IGNORECASE)
 
 
+# Vergleichslauf 2026-10-27 (echt): Jev hielt „Wie startet man bei dir die Selbstentwicklung?“ zu über 75 % für einen
+# Auftrag — eine Frage nach dem WIE ist das nie. „Wie wär's, wenn du Spotify öffnest?“ bleibt ein Befehl.
+_HOW_TO_RE = re.compile(r"^\s*(?:(?:hey\s+)?trinity\s*,\s*)?wie\b(?!\s+w(?:ä|ae)r)", re.IGNORECASE)
+
+
 def is_question(text: str) -> bool:
     """Beginnt die Nachricht mit einem Fragewort (wie, wo, wann, was, welche, …)?"""
     return bool(_QUESTION_WORD_RE.match(str(text or "")))
@@ -516,9 +521,9 @@ class Orchestrator:
         entstanden sind: ein ergänztes Stichwort kann Sätze treffen, die im
         Verlauf noch nie vorkamen. Sie gelten nur ab LEARNED_INTENT_THRESHOLD."""
         keep = IntentDecision(intent=intent, confidence=1.0, method="keyword")
-        if intent == "remember" and asks_to_recall(text):
-            decision = IntentDecision(intent="chat", confidence=1.0, method="regel", overridden_from="remember")
-            logger.info("Erinnerungsfrage statt Merk-Anweisung — als Gespräch: %s", text[:80])
+        if (intent == "remember" and asks_to_recall(text)) or (intent in SIDE_EFFECT_INTENTS and _HOW_TO_RE.match(text)):
+            decision = IntentDecision(intent="chat", confidence=1.0, method="regel", overridden_from=intent)
+            logger.info("Frage statt Auftrag (%s) — als Gespräch: %s", intent, text[:80])
             self_optimize.log_event("intent_override", **decision.model_dump(), latency_ms=0)
             return decision
         engine = self.decision_engine

@@ -85,7 +85,7 @@ _GUARDED_FILES = (
     "memory/optimize_queue.json", "memory/builder_graph.json",
 )
 # Worker-Threads, die nach dem Rückgabewert einer Funktion noch schreiben.
-_WORKER_THREAD_PREFIXES = ("goal-", "fugu-")
+_WORKER_THREAD_PREFIXES = ("goal-", "fugu-", "memory-")
 _WORKER_JOIN_SECONDS = 15.0
 # Früher fest in test_main.py/test_dashboard_server.py: MemoryService legte diesen Ordner beim
 # Schreiben tatsächlich an (Sessions/Fakten voller Testtexte, 2026-09-09 bis 2026-09-26).

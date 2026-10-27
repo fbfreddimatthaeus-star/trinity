@@ -530,6 +530,7 @@ class TrinityCore:
         # eine turn_id, das Feedback wird zur stärksten Lernquelle des Routers.
         self.feedback_buttons = bool(cfg_get(settings, "ui.feedback_buttons", False))
         self._answer_tls = threading.local()  # Beschriftung der Antwort, die DIESER Thread zuletzt erzeugte
+        self._compress_lock = threading.Lock()   # höchstens eine Hintergrund-Kompression von HEUTE.md (2026-10-27)
         # 2026-10-27 (Nutzer-Auftrag): Dateien im Chat. Die zuletzt angehängten bleiben `attachments.keep_turns`
         # Chat-Züge im Gespräch, damit Anschlussfragen zur Datei funktionieren (siehe attachments.py).
         self.attachment_settings = file_attachments.settings_for(settings)
@@ -922,8 +923,24 @@ class TrinityCore:
             # Aussage Trinitys. Im Sitzungsverlauf stünde sie später als Gesprächsinhalt im Kontext, und das
             # Modell plapperte sie nach ("Ollama läuft nicht ..."), obwohl Ollama längst wieder läuft.
             self.memory.log_message("trinity", result["text"])
-        self.memory.maybe_compress_session(model_router=self.router)
+        self._compress_later()
         return result
+
+    def _compress_later(self) -> None:
+        """Vergleichslauf 2026-10-27 (echt): die Kompression von HEUTE.md lief synchron am Ende des Zuges — die
+        gesprochene Antwort wartete bis zu 25 s darauf. Jetzt im Hintergrund, höchstens eine zur Zeit."""
+        if not self._compress_lock.acquire(blocking=False):
+            return
+
+        def _run() -> None:
+            try:
+                self.memory.maybe_compress_session(model_router=self.router)
+            except Exception as exc:  # noqa: BLE001 — Regel 4: eine Zusammenfassung darf nie etwas kippen
+                logger.warning("Sitzung konnte nicht zusammengefasst werden: %s", exc)
+            finally:
+                self._compress_lock.release()
+
+        threading.Thread(target=_run, name="memory-compress", daemon=True).start()
 
     def _local_answer(self, text: str, task_type: str, on_chunk=None) -> dict:
         """Der lokale Weg mit vollem Gedächtnis-Kontext (identity, Fakten, Sitzung, Skills)."""
@@ -1594,7 +1611,7 @@ class TrinityCore:
         self.memory.log_message("user", logged_user)
         if result.get("source") != "fallback":
             self.memory.log_message("trinity", result["text"])
-        self.memory.maybe_compress_session(model_router=self.router)
+        self._compress_later()
         return result
 
     def _local_file_answer(self, text: str, block: str, on_chunk) -> dict:

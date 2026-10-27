@@ -362,7 +362,7 @@
     "local_timeout_seconds": 90,
     "cloud_provider": "gemini",
     "cloud_models": ["", "gemini-flash-lite-latest"],
-    "cloud_timeout_seconds": 120,
+    "cloud_timeout_seconds": 45,
     "audio_max_minutes": 15
   },
   "apps": {
