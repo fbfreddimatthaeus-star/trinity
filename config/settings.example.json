@@ -31,14 +31,15 @@
     "timeout_seconds": 40,
     "self_dev_timeout_seconds": 180,
     "num_ctx": 16384,
-    "use_mmap": false
+    "use_mmap": false,
+    "keep_alive": "30m"
   },
   "llm_routing": {
     "quick": "qwen2.5:7b",
     "default": "qwen2.5:7b",
     "briefing": "qwen2.5:7b",
     "email": "qwen2.5:7b",
-    "reasoning": "llama3.1:8b",
+    "reasoning": "qwen2.5:7b",
     "decision": "llama3.1:8b",
     "code": "qwen2.5:7b",
     "research": "claude",

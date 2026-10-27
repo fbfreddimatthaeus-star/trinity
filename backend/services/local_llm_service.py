@@ -83,6 +83,9 @@ def model_installed(name: str, installed: list[str]) -> bool:
     return any(item == wanted or item == name for item in installed)
 
 
+CHAT_STOP_SEQUENCES = ("\nNutzer:", "\nUser:", "\nuser\n", "<|im_start|>", "<|im_end|>", "<|eot_id|>")
+
+
 class LocalLLMService:
     def __init__(self, settings: dict):
         self.base_url = prefer_ipv4_loopback(cfg_get(settings, "local_llm.base_url", "http://localhost:11434"))
@@ -105,6 +108,9 @@ class LocalLLMService:
         # 2026-10-23 (Qwen3 14B als Kandidat): Modelle mit Denkmodus denken sonst vor JEDER Antwort — Sekunden mehr
         # im Sprachdialog, und Jevs Ein-Token-Entscheidungen (first_token_distribution) bekämen Denktext.
         self.think = bool(cfg_get(settings, "local_llm.think", False))
+        # Live-Test 2026-10-27 (echt): nach 6 min Pause brauchte die erste Antwort 7,1 s statt 3,4 s — Ollama entlädt
+        # ohne keep_alive nach 5 min. Der Spielmodus entlädt die Modelle weiterhin ausdrücklich (unload_all).
+        self.keep_alive = str(cfg_get(settings, "local_llm.keep_alive", "30m") or "").strip()
         # Beta 3.3: Token-Zahlen der letzten Antwort DIESES Threads (siehe last_usage()).
         self._tls = threading.local()
         # Beta 1.6: RAM-Schutz vor dem Laden eines Modells (siehe memory_guard.py).
@@ -388,9 +394,16 @@ class LocalLLMService:
         prompt_messages = [{"role": "system", "content": system_prompt}] + messages
         effective_timeout = timeout if timeout is not None else self.timeout
         extra: dict = dict(self._think(model))
+        if self.keep_alive:
+            extra["keep_alive"] = self.keep_alive
         if response_format is not None:
             extra["format"] = response_format
         merged_options = self._options(options)
+        if response_format is None:
+            # Live-Test 2026-10-27 (echt): „… kannst du mir sagen, und ich werde sie anpassen.uellend user Ich meinte, ob
+            # du …“ — das Modell schrieb eine erfundene Nutzerzeile weiter. Der Kontext nennt die Rollen „Nutzer:“ und
+            # „Trinity:“; spätestens dort ist eine Antwort zu Ende.
+            merged_options.setdefault("stop", list(CHAT_STOP_SEQUENCES))
         if merged_options:
             extra["options"] = merged_options
 

@@ -164,6 +164,17 @@ class STTService:
         Statuszeile) — rein lesend, lädt das Modell nicht selbst nach."""
         return self._whisper_model is not None
 
+    def unload_model(self) -> None:
+        """Gibt Whisper frei (2026-10-27: nach einer Audiodatei im Chat, wenn kein Voice Loop läuft — medium auf dem
+        Prozessor belegt ~3 GB). Beim nächsten transcribe() wird es neu geladen."""
+        with self._whisper_lock:
+            if self._whisper_model is not None:
+                self._whisper_model = None
+                import gc
+
+                gc.collect()
+                logger.info("faster-whisper Modell entladen")
+
     def _ensure_model_loaded(self):
         if self._whisper_model is not None:
             return self._whisper_model

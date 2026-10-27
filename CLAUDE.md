@@ -72,6 +72,7 @@ trinity/
 │   │   ├── change_check.py       # Wirkungsprüfung
 │   │   ├── intent_probe.py       # Rauchtest neuer Intents
 │   │   ├── challenge_service.py  # Trainingslager (Sandkasten-Lauf, Belege, Prüfung vor der Genehmigung)
+│   │   ├── attachments.py        # Dateien im Chat (lesen, Auszug, Datei im Gespräch; große Dateien/Bilder über Gemini)
 │   │   ├── codebase_rag.py
 │   │   ├── windows_agent.py
 │   │   ├── proactive_agent.py
@@ -189,7 +190,8 @@ Konfigurierbar: `response.two_stage_enabled` und `response.two_stage_word_thresh
 
 ```
 task_type = code                → Selbstentwicklung: Laguna S 2.1 → Laguna XS 2.1 → North Mini Code (OpenRouter Free, durch die Datenschleuse) → qwen2.5:7b lokal; Code im Chat: qwen2.5:7b lokal
-task_type = reasoning/decision  → llama3.1:8b lokal
+task_type = reasoning (warum/wieso/erklär) → qwen2.5:7b lokal (Nutzer-Entscheidung 2026-10-27)
+task_type = decision            → llama3.1:8b lokal
 alle anderen                    → qwen2.5:7b lokal (Orchestrator)
 lokaler Fehler/Timeout          → llama3.1:8b (Rückfall), danach Cloud nur wenn eingerichtet und von der Datenschleuse erlaubt
 kurze Alltags-/Wissensfragen    → Groq openai/gpt-oss-120b (Ziel-Architektur Rolle 5, specialists.roles.fast), bei Fehler lokal

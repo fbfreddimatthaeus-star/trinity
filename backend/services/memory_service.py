@@ -36,6 +36,11 @@ VAULT_TEMPLATE_DIR = PROJECT_ROOT / "config" / "vault_template"
 VAULT_SUBDIRS = ("Fakten", "Sessions", "Projekte", "Entscheidungen", "FAQs", "research")
 
 VERLAUF_HEADER = "## Verlauf"
+# Live-Test 2026-10-27 (84 Züge, echt): die Zusammenfassung blieb die ganze Sitzung 250–550 Zeichen lang, weil jede
+# Kompression nur die letzten ~10 Nachrichten neu zusammenfasste — das Codewort von Zug 12 war bei Zug 27 weg, und
+# Trinity erfand eins. Seitdem baut sie auf der bisherigen auf; Obergrenze, damit das Kontext-Budget (CLAUDE.md
+# ~1.500 Tokens) für die letzten Nachrichten reicht.
+SUMMARY_MAX_CHARS = 1000
 ZUSAMMENFASSUNG_HEADER = "## Zusammenfassung"
 
 _ENTRY_RE = re.compile(r"\*\*(User|Trinity):\*\*\s*(.+?)(?=\n\*\*(?:User|Trinity):\*\*|\Z)", re.DOTALL)
@@ -370,13 +375,18 @@ class MemoryService:
 
         keep_tail = messages[-4:]
         if model_router is not None:
-            transcript = "\n".join(f"{m['role']}: {m['text']}" for m in messages)
+            transcript = "\n".join(f"{'Nutzer' if m['role'] == 'user' else 'Trinity'}: {m['text']}" for m in messages)
+            previous = f"Bisherige Zusammenfassung des heutigen Gesprächs:\n{summary}\n\n" if summary else ""
             prompt = (
-                "Fasse dieses Gespräch in maximal 3 kurzen Sätzen zusammen "
-                "(worum ging es, was wurde entschieden/erledigt):\n\n" + transcript
+                f"{previous}Neue Nachrichten:\n{transcript}\n\n"
+                "Schreibe die Zusammenfassung des GANZEN heutigen Gesprächs neu: die bisherige Zusammenfassung plus "
+                "die neuen Nachrichten, höchstens 8 knappe Stichpunkte, zusammen unter 800 Zeichen. Behalte alles, "
+                "was der Nutzer über sich gesagt hat (Pläne, Termine, Namen, Orte, Zahlen, Codewörter), und die "
+                "Themen vom Anfang des Gesprächs. Schreib Aussagen von Trinity als „Trinity sagte …“. Erfinde nichts."
             )
             result = model_router.ask(
-                "Du fasst Gespräche knapp und sachlich zusammen.",
+                "Du fasst Gespräche knapp und sachlich zusammen, ohne etwas wegzulassen, was der Nutzer über sich "
+                "gesagt hat.",
                 [{"role": "user", "content": prompt}],
                 task_type="chat",
             )
@@ -384,7 +394,7 @@ class MemoryService:
                 # Keine Zusammenfassung möglich — die bestehende bleibt, der nächste
                 # Turn versucht es erneut (statt sie durch die Entschuldigung zu ersetzen).
                 return False
-            new_summary = result["text"].strip()
+            new_summary = _cap_summary(result["text"].strip())
         else:
             new_summary = (summary + " " if summary else "") + f"[{len(messages) - len(keep_tail)} ältere Nachrichten gekürzt]"
 
@@ -411,10 +421,15 @@ class MemoryService:
         active = messages[-8:]
 
         def _build(active_subset: list[dict]) -> str:
+            # Live-Test 2026-10-27 (echt): ohne klare Überschriften zählte das Modell Trinitys eigene Aussagen aus
+            # der Sitzung („Ich nutze qwen2.5:7b“, „Mein Wake-Word ist Trinity“) als „Fakten über dich“ auf
             parts = [
                 f"[IDENTITÄT]\n{identity}" if identity else "",
-                f"[FAKTEN]\n{facts}" if facts else "",
-                f"[SESSION]\n{summary}" if summary else "",
+                f"[FAKTEN über deinen Nutzer]\n{facts}" if facts else "",
+                (f"[SESSION — heute bisher besprochen. „Trinity sagte“ sind deine eigenen Aussagen, keine Fakten über "
+                 f"den Nutzer. Was hier und in den letzten Nachrichten nicht steht, weißt du über dieses Gespräch "
+                 f"nicht.]\n{summary}") if summary else "",
+                "[AKTIV — die letzten Nachrichten]" if active_subset else "",
             ]
             for m in active_subset:
                 label = "Nutzer" if m["role"] == "user" else "Trinity"
@@ -457,3 +472,12 @@ class MemoryService:
             "combined": combined,
             "estimated_tokens": estimated_tokens,
         }
+
+def _cap_summary(text: str, limit: int = SUMMARY_MAX_CHARS) -> str:
+    """Höchstens `limit` Zeichen, an einer Zeilen- oder Satzgrenze gekürzt."""
+    text = text.strip()
+    if len(text) <= limit:
+        return text
+    cut = text[:limit]
+    boundary = max(cut.rfind("\n"), cut.rfind(". "))
+    return (cut[:boundary + 1] if boundary > limit // 2 else cut).rstrip()

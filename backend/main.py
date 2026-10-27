@@ -27,6 +27,7 @@ from pathlib import Path
 from backend.agents.fugu_coordinator import FuguCoordinator
 from backend.agents.goal_agent import GoalAgent
 from backend.agents.learn_agent import LearnAgent
+from backend.agents.orchestrator import WINDOWS_NO_TARGET
 from backend.agents.orchestrator import (
     Orchestrator, claims_self_dev_action, classify_intent, classify_task_type, is_english_command,
 )
@@ -96,6 +97,9 @@ NO_MICROPHONE_RETRY_SECONDS = 10
 # Beta 2.2: die Kalibrierung wartet bis zu so viele Sekunden, dass Trinity zu Ende gesprochen hat —
 # ihre eigene Stimme im Mikrofon würde die gemessene Umgebungslautstärke (und damit die Empfindlichkeit) verfälschen.
 CALIBRATION_QUIET_WAIT_SECONDS = 20.0
+
+# Live-Test 2026-10-27: Windows-Stichwort ohne Ziel im Satz -> Gespräch statt „kann ich nicht ausführen“
+WINDOWS_NO_TARGET_REPLIES = frozenset({WINDOWS_NO_TARGET, user_messages.to_english(WINDOWS_NO_TARGET)})
 
 # Beta 3.2/3.3: diese Felder darf eine Trinity-`message` zusätzlich zum Text tragen (Beschriftung
 # unter der Antwort, siehe TrinityCore._answer_meta) — alles andere wird nie mitgesendet.
@@ -857,7 +861,9 @@ class TrinityCore:
         heard = getattr(self, "_heard_language", None)
         if heard and heard[0] == text and heard[1] in (language.GERMAN, language.ENGLISH):
             return heard[1]
-        detected = language.detect(text)
+        # Live-Test 2026-10-27 (echt): „Why?“, „And dogs?“, „Thanks!“ mitten im englischen Gespräch bekamen deutsche
+        # Antworten — zu kurz für die Erkennung. Unklar heißt jetzt: die Sprache des laufenden Gesprächs.
+        detected = language.detect(text, default=getattr(self, "_conversation_language", language.GERMAN))
         return language.ENGLISH if detected == language.GERMAN and is_english_command(text) else detected
 
     def handle_user_text(self, text: str, task_type: str = "chat", on_chunk=None) -> dict:
@@ -868,10 +874,13 @@ class TrinityCore:
         Generierung (über den Callback), nicht erst wenn diese Methode
         zurückkehrt — ein Aufrufer, der das Ergebnis danach verwirft (siehe
         `_make_stream_broadcaster` abandon_event), muss das selbst abfangen."""
-        if task_type in ("research", "complex") and fast_local_reason(text) in ("persoenlich", "gedaechtnis", "trinity"):
+        if task_type in ("research", "complex") and fast_local_reason(text) in (
+                "persoenlich", "gedaechtnis", "trinity", "lang", "anschluss"):
             # S2 mit Groq (2026-10-22, echt): "Was weißt du über meine Hobbys?" gilt dem Stichwort nach als Recherche,
             # die llm_routing (hybrid) zuerst in die Cloud schickt — ohne Gedächtnis kam eine Lexikon-Antwort über
-            # Hobbys. Gemeint ist das Gedächtnis: wie jede Frage über den Nutzer lokal.
+            # Hobbys. Gemeint ist das Gedächtnis: wie jede Frage über den Nutzer lokal. Live-Test 2026-10-27 (echt):
+            # eine lange persönliche Nachricht (309 Zeichen, „mein Schreibtisch … mein Postfach“) wurde „complex“ und
+            # ging über die Cloud-Kette an Groq — lange Nachrichten und Anschlussfragen bleiben lokal wie beim Schnellweg.
             task_type = "default"
         result = self._fast_answer(text, task_type)
         if result is None:
@@ -1328,6 +1337,7 @@ class TrinityCore:
         # Sprache dieses Gesprächs für Stimme und Rückmeldungen: kurze Antworten ("Eight legs.", "Spotify
         # geöffnet.") verraten ihre Sprache nicht bzw. kommen aus festen deutschen Texten
         turn_language = self._reply_language(text)
+        self._conversation_language = turn_language
         self.tts.turn_language = turn_language
         self.orchestrator.turn_language = turn_language
         intent = classify_intent(text)
@@ -1343,6 +1353,16 @@ class TrinityCore:
             except Exception as exc:  # noqa: BLE001 — Regel 4: im Zweifel der Stichwort-Treffer
                 logger.debug("Intent-Prüfung fehlgeschlagen: %s", exc)
 
+        outcome = None
+        if intent != "chat":
+            outcome = self._handle_orchestrated_intent(text, intent)
+            if intent == "windows" and outcome.get("chat") in WINDOWS_NO_TARGET_REPLIES:
+                # Live-Test 2026-10-27 (echt): „Zeig mir ein Beispiel.“, „Kopiere nicht einfach Antworten …“ — das
+                # Stichwort traf, aber der Satz nennt kein Programm, keine Seite, keine Datei. Kein Befehl, sondern ein
+                # Gespräch: Trinity antwortet, statt „Diesen Windows-Befehl kann ich noch nicht ausführen“ zu sagen.
+                logger.info("Windows-Stichwort ohne Ziel — als Gespräch beantwortet: %r", text[:80])
+                intent, outcome = "chat", None
+
         if intent == "chat":
             # Zieldatei Block 2 (KERN): automatische Fakt-Extraktion, getrennt
             # vom expliziten "remember"-Intent. Läuft in einem Hintergrund-
@@ -1357,7 +1377,6 @@ class TrinityCore:
             ).start()
 
         if intent != "chat":
-            outcome = self._handle_orchestrated_intent(text, intent)
             chat_reply, speech_reply = outcome["chat"], outcome["speech"]
             self_optimize.log_interaction(text, chat_reply, intent=intent, source="orchestrator")
             self.memory.log_message("user", text)
@@ -1456,12 +1475,23 @@ class TrinityCore:
         ]
         shown = "\n".join([typed, *shown_files]) if typed else "\n".join(shown_files)
         self.broadcast({"type": "message", "role": "user", "text": shown})
-        turn_language = self._reply_language(typed) if typed else language.GERMAN
+        turn_language = self._reply_language(typed) if typed else getattr(self, "_conversation_language",
+                                                                            language.GERMAN)
+        self._conversation_language = turn_language
         self.tts.turn_language = turn_language
         self.orchestrator.turn_language = turn_language
 
         files, problems = file_attachments.decode_payloads(attachments, self.settings)
         read = [file_attachments.read_attachment(name, data, self.settings, stt=self.stt) for name, data in files]
+        for att in read:
+            if att.scan_images:
+                self._recognize_scanned_pdf(att)
+        if any(att.kind == "audio" for att in read) and not self.voice_loop_enabled:
+            # Live-Test 2026-10-27 (echt): Whisper medium belegte nach einer Audiodatei 3 GB mehr und blieb geladen —
+            # ohne Voice Loop braucht ihn niemand weiter
+            unload = getattr(self.stt, "unload_model", None)
+            if callable(unload):
+                unload()
         problems += [f"{att.name}: {att.error}" for att in read if att.error]
         usable = [att for att in read if att.usable]
         if usable:
@@ -1603,6 +1633,22 @@ class TrinityCore:
             if answer:
                 return {"text": answer, "source": f"cloud-{provider}"}
         return None
+
+    def _recognize_scanned_pdf(self, att) -> None:
+        """Nutzer-Auftrag 2026-10-27: eingescannte PDFs — jede Seite als Bild zur Texterkennung (VisionService, also
+        Gemini durch die Datenschleuse "bild", Nutzer-Entscheidung 2026-10-22). Danach ist es eine Textdatei."""
+        pages = []
+        for number, image in enumerate(att.scan_images or [], start=1):
+            text = self.vision.analyze_image_bytes(image, prompt=file_attachments.OCR_PROMPT)
+            if text:
+                pages.append(f"--- Seite {number} (Texterkennung) ---\n{str(text).strip()}")
+        att.scan_images = None
+        if pages:
+            att.text = "\n\n".join(pages)
+            logger.info("Eingescannte PDF %s: %d Seite(n) per Texterkennung gelesen", att.name, len(pages))
+        else:
+            att.error = ("ist eingescannt, und die Texterkennung über Gemini ging gerade nicht — "
+                         + self._vision_unavailable_text(False).rstrip(".").split(": ", 1)[-1] + ".")
 
     def _vision_unavailable_text(self, english: bool) -> str:
         reason = {

@@ -135,6 +135,13 @@
   .msg.pending { opacity: 0.5; font-style: italic; }
 
   #chat-form { display: flex; gap: 8px; }
+  .msg.user { white-space: pre-wrap; }
+  #attach-btn { background: rgba(255, 255, 255, 0.05); border: 1px solid rgba(0, 212, 255, 0.3); border-radius: 8px;
+    color: #e8fbff; font-size: 16px; padding: 0 12px; cursor: pointer; }
+  #chat-files { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+  #chat-files[hidden] { display: none; }
+  .file-chip { background: rgba(0, 212, 255, 0.14); border: 1px solid rgba(0, 212, 255, 0.3); border-radius: 999px;
+    color: #e8fbff; font: inherit; font-size: 12px; padding: 4px 10px; cursor: pointer; }
   #chat-input {
     flex: 1;
     background: rgba(255, 255, 255, 0.05);
@@ -302,8 +309,11 @@
     <div id="transcript"></div>
     <form id="chat-form">
       <input id="chat-input" type="text" placeholder="Nachricht an Trinity…" autocomplete="off" />
+      <input id="chat-file" type="file" multiple hidden />
+      <button id="attach-btn" type="button" aria-label="Datei anhängen" title="Datei anhängen">📎</button>
       <button id="send-btn" type="submit">Senden</button>
     </form>
+    <div id="chat-files" hidden></div>
   </div>
 
   <!-- Zieldatei 10.4 (GATE) — bleibt hidden solange Auth serverseitig aus ist -->

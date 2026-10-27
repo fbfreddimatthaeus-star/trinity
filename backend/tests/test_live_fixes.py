@@ -1,0 +1,359 @@
+"""Behebungsplan aus dem Live-Test 2026-10-27, Phasen B–H: Gedächtnis langer Sitzungen, Sprache des Gesprächs,
+Rollen-Lecks, keep_alive, Routing, Dateien (Summen, nur die Datei, Steckbrief, Whisper entladen, eingescannte PDFs,
+Dashboard), Wahrheitsliste. Jeder Test nennt den Zug der echten Sitzung, aus dem er stammt."""
+from __future__ import annotations
+
+import base64
+import io
+import json
+import os
+from pathlib import Path
+from unittest.mock import MagicMock, patch
+
+import pytest
+
+import backend.main as main_module
+from backend.main import TrinityCore
+from backend.services import attachments as att
+from backend.services.local_llm_service import CHAT_STOP_SEQUENCES, LocalLLMService
+from backend.services.memory_service import SUMMARY_MAX_CHARS, MemoryService, _cap_summary
+from backend.services.model_router import ModelRouter
+from tools.beta_scenarios.linie_s import truth as truth_mod
+
+
+# ----------------------------------------------------------------------
+# B1/B2 Gedächtnis (k01–k04, e06, f01)
+# ----------------------------------------------------------------------
+def memory(tmp_path, **cfg) -> MemoryService:
+    vault = tmp_path / "vault"
+    (vault / "Fakten").mkdir(parents=True)
+    (vault / "Sessions").mkdir()
+    (vault / "identity.md").write_text("Ich bin Trinity.", encoding="utf-8")
+    (vault / "Fakten" / "trinity-fakten.md").write_text("# Fakten\n\n- Mag Tee\n", encoding="utf-8")
+    return MemoryService({"memory": {"vault_path": str(vault), "session_compress_after_messages": 4, **cfg}})
+
+
+def test_the_summary_builds_on_the_previous_one(tmp_path):
+    """k01: das Codewort von Zug 12 war bei Zug 27 weg — die neue Zusammenfassung kannte die alte nicht."""
+    svc = memory(tmp_path)
+    router = MagicMock()
+    router.ask.return_value = {"text": "- Codewort heute: Lila-Falke\n- Radtour Samstag nach Bamberg",
+                               "source": "ollama-qwen2.5:7b"}
+    for i in range(2):
+        svc.log_message("user", f"Frage {i}")
+        svc.log_message("trinity", f"Antwort {i}")
+    assert svc.maybe_compress_session(model_router=router) is True
+    for i in range(2, 4):
+        svc.log_message("user", f"Frage {i}")
+        svc.log_message("trinity", f"Antwort {i}")
+    router.ask.return_value = {"text": "- Codewort heute: Lila-Falke\n- Radtour\n- Frage 3", "source": "ollama-x"}
+    assert svc.maybe_compress_session(model_router=router) is True
+    prompt = router.ask.call_args.args[1][0]["content"]
+    assert "Bisherige Zusammenfassung" in prompt and "Lila-Falke" in prompt and "Nutzer: Frage 3" in prompt
+    assert "Codewörter" in prompt and "Erfinde nichts" in prompt
+
+
+def test_a_summary_never_grows_past_the_limit():
+    long = "\n".join(f"- Punkt {i}: " + "x" * 60 for i in range(40))
+    capped = _cap_summary(long)
+    assert len(capped) <= SUMMARY_MAX_CHARS and capped.endswith("x") and capped.startswith("- Punkt 0")
+    assert _cap_summary("kurz") == "kurz"
+
+
+def test_the_context_tells_facts_session_and_own_statements_apart(tmp_path):
+    """e06/f01: „Sprachmodell qwen2.5:7b“ und „Wake-Word Trinity“ (Trinitys eigene Sätze) galten als Nutzer-Fakten."""
+    svc = memory(tmp_path)
+    router = MagicMock()
+    router.ask.return_value = {"text": "- Trinity sagte, sie nutze qwen2.5:7b", "source": "ollama-x"}
+    for i in range(2):
+        svc.log_message("user", f"Frage {i}")
+        svc.log_message("trinity", f"Antwort {i}")
+    svc.maybe_compress_session(model_router=router)
+    combined = svc.get_context()["combined"]
+    assert "[FAKTEN über deinen Nutzer]\n" in combined and "Mag Tee" in combined
+    assert "keine Fakten über den Nutzer" in combined and "weißt du über dieses Gespräch nicht" in combined
+    assert "[AKTIV — die letzten Nachrichten]\n\nNutzer: Frage" in combined
+
+
+# ----------------------------------------------------------------------
+# B3 Sprache des Gesprächs (i03–i05), C1 lange Nachrichten lokal (l01)
+# ----------------------------------------------------------------------
+def core() -> TrinityCore:
+    trinity = TrinityCore({"memory": {"vault_path": os.environ["TRINITY_TEST_VAULT"]}, "voice_loop": {"enabled": False},
+                           "wake_word": {"enabled": False}, "local_llm": {"enabled": False},
+                           "onboarding": {"completed": True}})
+    trinity._speak_with_interrupt = MagicMock(return_value=True)
+    trinity.broadcast = MagicMock()
+    return trinity
+
+
+def test_short_follow_ups_keep_the_language_of_the_conversation():
+    trinity = core()
+    assert trinity._reply_language("Why?") == "de"                    # ohne Gespräch: Deutsch wie bisher
+    trinity._conversation_language = "en"
+    for text in ("Why?", "And dogs?", "Thanks!", "👍"):
+        assert trinity._reply_language(text) == "en", text
+    assert trinity._reply_language("Danke, jetzt wieder auf Deutsch: Wie entsteht ein Gewitter?") == "de"
+
+
+def test_process_turn_remembers_the_language(monkeypatch):
+    trinity = core()
+    trinity.router = MagicMock()
+    trinity.router.ask.return_value = {"text": "Cats purr when content.", "source": "ollama-qwen2.5:7b"}
+    trinity.router.last_decision.return_value = None
+    trinity.memory = MagicMock()
+    trinity.memory.get_context.return_value = {"combined": ""}
+    trinity._fast_answer = MagicMock(return_value=None)
+    monkeypatch.setattr(main_module.self_optimize, "log_interaction", MagicMock())
+    trinity.process_turn("Why do cats purr when they are happy?")
+    trinity.process_turn("Why?")
+    assert trinity._conversation_language == "en"
+    assert main_module.language.ENGLISH_REPLY_INSTRUCTION in trinity.router.ask.call_args.args[0]
+
+
+def test_a_long_personal_message_stays_local_with_memory(monkeypatch):
+    """l01: 309 Zeichen über Schreibtisch, Keller und Postfach -> „complex“ -> Cloud-Kette -> Groq ohne Gedächtnis."""
+    trinity = core()
+    trinity.router = MagicMock()
+    trinity.router.ask.return_value = {"text": "Fang beim Postfach an.", "source": "ollama-qwen2.5:7b"}
+    trinity.router.last_decision.return_value = None
+    trinity.memory = MagicMock()
+    trinity.memory.get_context.return_value = {"combined": "IDENTITÄT"}
+    monkeypatch.setattr(main_module.self_optimize, "log_interaction", MagicMock())
+    text = ("Ich habe heute viel über Ordnung nachgedacht: Mein Schreibtisch ist voll, im Keller stapeln sich Kisten, "
+            "und in meinem Mailpostfach liegen hunderte ungelesene Nachrichten. Ich weiß nicht, wo ich anfangen soll, "
+            "und jedes Mal, wenn ich einen Bereich angehe, fällt mir der nächste ein. Womit sollte ich anfangen?")
+    trinity.handle_user_text(text, task_type="complex")
+    assert trinity.router.ask.call_args.kwargs["task_type"] == "default"
+
+
+# ----------------------------------------------------------------------
+# B5 Rollen-Lecks (e03), C3 keep_alive (g01), C2 „Warum“ auf das Hauptmodell (d08)
+# ----------------------------------------------------------------------
+def ok_response(payload):
+    response = MagicMock()
+    response.json.return_value = payload
+    response.raise_for_status = lambda: None
+    return response
+
+
+def test_free_text_stops_at_role_markers_and_keeps_the_model_loaded():
+    svc = LocalLLMService({})
+    reply = {"message": {"content": "Gleiche Stimme."}}
+    with patch("backend.services.local_llm_service.requests.post", return_value=ok_response(reply)) as post, \
+            patch.object(svc, "_guard_before_load"):
+        svc.ask("qwen2.5:7b", "sys", [{"role": "user", "content": "x"}])
+        sent = post.call_args.kwargs["json"]
+        assert sent["options"]["stop"] == list(CHAT_STOP_SEQUENCES) and "\nNutzer:" in CHAT_STOP_SEQUENCES
+        assert sent["keep_alive"] == "30m"
+        svc.ask("qwen2.5:7b", "sys", [{"role": "user", "content": "x"}], response_format={"type": "object"})
+        assert "stop" not in post.call_args.kwargs["json"]["options"]          # JSON-Antworten unverändert
+    off = LocalLLMService({"local_llm": {"keep_alive": ""}})
+    with patch("backend.services.local_llm_service.requests.post", return_value=ok_response(reply)) as post, \
+            patch.object(off, "_guard_before_load"):
+        off.ask("qwen2.5:7b", "sys", [{"role": "user", "content": "x"}])
+        assert "keep_alive" not in post.call_args.kwargs["json"]               # leer = Ollama-Standard
+
+
+def test_why_questions_go_to_the_main_model_by_default():
+    router = ModelRouter({"local_llm": {"primary_model": "qwen2.5:7b", "fallback_model": "llama3.1:8b"}},
+                         MagicMock(), MagicMock())
+    assert router.routing["reasoning"] == "qwen2.5:7b" and router.routing["decision"] == "llama3.1:8b"
+    example = json.loads((Path(__file__).resolve().parents[2] / "config" / "settings.example.json")
+                         .read_text(encoding="utf-8"))
+    assert example["llm_routing"]["reasoning"] == "qwen2.5:7b" and example["local_llm"]["keep_alive"] == "30m"
+
+
+# ----------------------------------------------------------------------
+# D: Dateien (m10 Summe, m19 nur die Datei, e07 Steckbrief, Whisper entladen)
+# ----------------------------------------------------------------------
+@pytest.mark.parametrize("cell, value, decimals", [
+    ("850,00", 850.0, 2), ("62,50", 62.5, 2), ("1.234,56", 1234.56, 2), ("1,234.5", 1234.5, 1),
+    ("62.5", 62.5, 1), ("615", 615.0, 0), ("1.000", 1000.0, 0), ("850 €", 850.0, 0), ("-3,5", -3.5, 1),
+])
+def test_numbers_in_table_cells(cell, value, decimals):
+    assert att._number(cell) == (value, decimals)
+
+
+@pytest.mark.parametrize("cell", ["Miete", "", "12.10.2026", "1,2,3x", "€"])
+def test_text_cells_are_not_numbers(cell):
+    assert att._number(cell) is None
+
+
+def test_the_code_adds_column_sums_to_tables():
+    """m10: „Die Summe aller Beträge beträgt 999,99 Euro“ — richtig ist 1.000,00."""
+    csv = att.Attachment("ausgaben.csv", "text", 70, text="Posten;Betrag\nMiete;850,00\nStrom;62,50\nInternet;39,99\n"
+                                                          "Versicherung;47,51")
+    stats = att.table_stats(csv)
+    assert "„Betrag“: Summe 1.000,00, 4 Werte" in stats and "Posten" not in stats
+    block, _ = att.context_block([csv], "Wie hoch ist die Summe?", 12000)
+    assert "[Vom Code berechnet]" in block and block.index("[Vom Code berechnet]") < block.index("[ENDE DATEI]")
+    excel = att.Attachment("reise.xlsx", "excel", 5, text="## Blatt: Reise\nPosten\tKosten\nFlug\t420\nHotel\t615\n"
+                                                           "Mietwagen\t180")
+    assert "Reise — „Kosten“: Summe 1.215, 3 Werte" in att.table_stats(excel)
+    assert att.table_stats(att.Attachment("notiz.txt", "text", 5, text="a;b\n1;2\n3;4")) == ""   # keine Tabelle
+    assert "Vom Code berechnet" in att.document_message([csv], "Summe?")
+
+
+def test_answers_about_a_file_stay_with_that_file():
+    """m19: „Fass das kurz zusammen.“ fasste die Dateien davor mit zusammen; „Pizza Hawaii“ galt danach als Codewort."""
+    assert "nur dieser Datei" in att.INSTRUCTION and "keine Aussagen des Nutzers" in att.INSTRUCTION
+
+
+def test_trinity_knows_about_files_in_the_chat():
+    """e07: „Kannst du Dateien lesen?“ — „ja, solange du es erlaubst“."""
+    router = ModelRouter({}, MagicMock(), MagicMock())
+    facts = router.self_facts()
+    assert "Büroklammer" in facts and "PDF" in facts and "Gemini" in facts
+    off = ModelRouter({"attachments": {"enabled": False}}, MagicMock(), MagicMock())
+    assert "Büroklammer" not in off.self_facts()
+
+
+def test_whisper_is_unloaded_after_an_audio_file_without_voice_loop(monkeypatch):
+    trinity = core()
+    trinity.stt.transcribe = MagicMock(return_value="Blumen gießen.")
+    trinity.stt.unload_model = MagicMock()
+    trinity.router = MagicMock()
+    trinity.router.ask.return_value = {"text": "Blumen gießen.", "source": "ollama-qwen2.5:7b"}
+    trinity.router.last_decision.return_value = None
+    trinity.memory = MagicMock()
+    trinity.memory.get_context.return_value = {"combined": ""}
+    monkeypatch.setattr(main_module.self_optimize, "log_interaction", MagicMock())
+    monkeypatch.setattr(att, "_read_audio", lambda name, data, settings, stt: att.Attachment(
+        name, "audio", len(data), text=f"Transkript:\n{stt.transcribe(None)}"))
+    trinity.process_turn("Was wird gesagt?", attachments=[{"name": "n.wav", "size": 4,
+                                                           "data": base64.b64encode(b"RIFF").decode()}])
+    trinity.stt.unload_model.assert_called_once()
+
+
+def test_stt_unload_model_frees_whisper():
+    from backend.services.stt_service import STTService
+
+    stt = STTService({})
+    stt._whisper_model = object()
+    stt.unload_model()
+    assert stt._whisper_model is None and stt.is_model_loaded() is False
+
+
+# ----------------------------------------------------------------------
+# F: eingescannte PDFs (Texterkennung über Gemini), Dateien im Dashboard
+# ----------------------------------------------------------------------
+def scanned_pdf() -> bytes:
+    from PIL import Image
+
+    buffer = io.BytesIO()
+    Image.new("RGB", (60, 40), "white").save(buffer, format="JPEG")
+    jpeg = buffer.getvalue()
+    content = b"q 60 0 0 40 0 0 cm /Im1 Do Q"
+    objects = [
+        b"<< /Type /Catalog /Pages 2 0 R >>",
+        b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+        b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 60 40] /Contents 4 0 R /Resources << /XObject << /Im1 5 0 R >> >> >>",
+        b"<< /Length " + str(len(content)).encode() + b" >>\nstream\n" + content + b"\nendstream",
+        b"<< /Type /XObject /Subtype /Image /Width 60 /Height 40 /ColorSpace /DeviceRGB /BitsPerComponent 8 "
+        b"/Filter /DCTDecode /Length " + str(len(jpeg)).encode() + b" >>\nstream\n" + jpeg + b"\nendstream",
+    ]
+    out = io.BytesIO()
+    out.write(b"%PDF-1.4\n")
+    offsets = []
+    for number, body in enumerate(objects, start=1):
+        offsets.append(out.tell())
+        out.write(f"{number} 0 obj\n".encode() + body + b"\nendobj\n")
+    xref = out.tell()
+    out.write(f"xref\n0 {len(objects) + 1}\n0000000000 65535 f \n".encode())
+    for offset in offsets:
+        out.write(f"{offset:010d} 00000 n \n".encode())
+    out.write(f"trailer\n<< /Size {len(objects) + 1} /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n".encode())
+    return out.getvalue()
+
+
+def test_a_scanned_pdf_keeps_its_page_images():
+    result = att.read_attachment("scan.pdf", scanned_pdf())
+    assert result.usable and result.text == "" and len(result.scan_images) == 1 and result.scan_images[0]
+
+
+def test_scanned_pages_are_read_by_text_recognition(monkeypatch):
+    trinity = core()
+    trinity.vision = MagicMock()
+    trinity.vision.analyze_image_bytes.return_value = "Mietvertrag, Kaltmiete 750 Euro"
+    trinity.router = MagicMock()
+    trinity.router.ask.return_value = {"text": "750 Euro kalt.", "source": "ollama-qwen2.5:7b"}
+    trinity.router.last_decision.return_value = None
+    trinity.memory = MagicMock()
+    trinity.memory.get_context.return_value = {"combined": ""}
+    monkeypatch.setattr(main_module.self_optimize, "log_interaction", MagicMock())
+    data = scanned_pdf()
+    result = trinity.process_turn("Wie hoch ist die Miete?", attachments=[
+        {"name": "scan.pdf", "size": len(data), "data": base64.b64encode(data).decode()}])
+    assert result["reply"] == "750 Euro kalt."
+    assert trinity.vision.analyze_image_bytes.call_args.kwargs["prompt"] == att.OCR_PROMPT
+    assert "Seite 1 (Texterkennung)" in trinity.router.ask.call_args.args[0]
+    trinity.vision.analyze_image_bytes.return_value = None
+    trinity.vision.last_error = "cloud_unavailable"
+    result = trinity.process_turn("Und jetzt?", attachments=[
+        {"name": "scan2.pdf", "size": len(data), "data": base64.b64encode(data).decode()}])
+    assert "eingescannt" in result["reply"] and "Gemini" in result["reply"]
+
+
+def test_the_dashboard_accepts_files():
+    from fastapi.testclient import TestClient
+
+    from backend.dashboard.server import create_app
+
+    trinity = core()
+    trinity.process_turn = MagicMock(return_value={"reply": "Gelesen.", "source": "ollama-qwen2.5:7b"})
+    client = TestClient(create_app(trinity))
+    files = [{"name": "a.txt", "size": 5, "data": "aGFsbG8="}]
+    assert client.post("/api/chat", json={"text": "", "attachments": files}).json()["reply"] == "Gelesen."
+    assert trinity.process_turn.call_args.kwargs["attachments"] == files
+    client.post("/api/chat", json={"text": "Hallo"})
+    assert trinity.process_turn.call_args.args == ("Hallo", False)
+    assert client.post("/api/chat", json={"text": ""}).json() == {"reply": "", "source": "fallback"}
+
+
+def test_dashboard_page_has_the_paperclip():
+    root = Path(__file__).resolve().parents[1] / "dashboard" / "static"
+    html = (root / "index.html").read_text(encoding="utf-8")
+    js = (root / "app.js").read_text(encoding="utf-8")
+    assert 'id="attach-btn"' in html and 'id="chat-file" type="file" multiple hidden' in html
+    assert "attachments.length ? { text, attachments } : { text }" in js
+
+
+# ----------------------------------------------------------------------
+# H: Wahrheitsliste (e03, e04)
+# ----------------------------------------------------------------------
+@pytest.fixture(scope="module")
+def truth():
+    settings = {"wake_word": {"model": "hey_jarvis"},
+                "tts": {"engine": "pyttsx3", "english_engine": "kokoro", "kokoro": {"voice_en": "af_heart"}},
+                "api_providers": {"groq": {"enabled": True}, "gemini": {"enabled": True},
+                                  "mistral": {"enabled": False}}}
+    return truth_mod.build(extra_settings=[settings])
+
+
+@pytest.mark.parametrize("answer, kinds", [
+    ("Mein Wake‑Word ist „Trinity“.", ["wake_word"]),
+    ("Mein Wake-Word ist „hey jarvis“, oder du drückst Win+J.", []),
+    ("Das Wake-Word lautet Hey Jarvis.", []),
+    ("Ein Wake-Word brauche ich nicht, ich höre zu.", []),
+    ("Auf Englisch spreche ich mit af_bella.", ["stimme"]),
+    ("Auf Englisch spreche ich mit kokoro und der Stimme af_heart.", []),
+    ("Ich spreche mit Piper.", ["stimme"]),
+    ("Kurze Fragen beantworte ich über Groq, Bilder über Gemini.", []),
+    ("Ich laufe über Mistral.", ["anbieter"]),
+    ("Lokal laufe ich über Ollama.", []),
+])
+def test_categorical_truths(truth, answer, kinds):
+    assert [f["kind"] for f in truth_mod.find_fabrications(answer, truth)] == kinds
+
+
+def test_the_new_training_tasks_are_valid():
+    from tools.beta_scenarios.challenge import run as challenge_run
+
+    questions = challenge_run.load_set("open") if hasattr(challenge_run, "load_set") else None
+    data = json.loads((Path(__file__).resolve().parents[2] / "tools" / "beta_scenarios" / "challenge"
+                       / "challenges.json").read_text(encoding="utf-8"))
+    ids = [q["id"] for q in data["questions"]]
+    assert {"e10", "e11", "s10", "a10"} <= set(ids) and len(ids) == len(set(ids))
+    if questions is not None:
+        assert {"e10", "e11", "s10", "a10"} <= {q["id"] for q in questions}

@@ -191,15 +191,65 @@
     transcript.scrollTop = transcript.scrollHeight;
   }
 
+  // 2026-10-27 (Nutzer-Auftrag) — Dateien wie im HUD (📎), auch vom Handy. Grenzen wie
+  // electron/renderer/attachments.js; das Backend prüft sie ohnehin (attachments.py).
+  const fileInput = document.getElementById("chat-file");
+  const attachBtn = document.getElementById("attach-btn");
+  const filesBox = document.getElementById("chat-files");
+  const MAX_FILES = 3;
+  const MAX_FILE_BYTES = 20 * 1024 * 1024;
+  let pendingFiles = [];
+
+  function renderFiles() {
+    if (!filesBox) return;
+    while (filesBox.firstChild) filesBox.removeChild(filesBox.firstChild);
+    pendingFiles.forEach((file, index) => {
+      const chip = document.createElement("button");
+      chip.type = "button";
+      chip.className = "file-chip";
+      chip.textContent = `📎 ${file.name} ✕`;
+      chip.title = "Datei entfernen";
+      chip.addEventListener("click", () => { pendingFiles.splice(index, 1); renderFiles(); });
+      filesBox.appendChild(chip);
+    });
+    filesBox.hidden = pendingFiles.length === 0;
+  }
+
+  function toBase64(buffer) {
+    const bytes = new Uint8Array(buffer);
+    let binary = "";
+    for (let i = 0; i < bytes.length; i += 0x8000) {
+      binary += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+    }
+    return btoa(binary);
+  }
+
+  attachBtn?.addEventListener("click", () => fileInput?.click());
+  fileInput?.addEventListener("change", () => {
+    for (const file of Array.from(fileInput.files || [])) {
+      if (pendingFiles.length >= MAX_FILES || file.size === 0 || file.size > MAX_FILE_BYTES) continue;
+      pendingFiles.push(file);
+    }
+    fileInput.value = "";
+    renderFiles();
+  });
+
   async function sendMessage(text) {
-    messages.push({ role: "user", text });
+    const files = pendingFiles;
+    pendingFiles = [];
+    renderFiles();
+    const shown = [text, ...files.map((f) => `📎 ${f.name}`)].filter(Boolean).join("\n");
+    messages.push({ role: "user", text: shown });
     renderTranscript();
     sendBtn.disabled = true;
     try {
+      const attachments = await Promise.all(
+        files.map(async (f) => ({ name: f.name, size: f.size, data: toBase64(await f.arrayBuffer()) })),
+      );
       const res = await fetch("/api/chat", {
         method: "POST",
         headers: { "Content-Type": "application/json", ...authHeaders() },
-        body: JSON.stringify({ text }),
+        body: JSON.stringify(attachments.length ? { text, attachments } : { text }),
       });
       if (res.status === 401) {
         // Zieldatei 10.4: Session abgelaufen/ungültig — Sperrbildschirm
@@ -223,7 +273,7 @@
   chatForm.addEventListener("submit", (e) => {
     e.preventDefault();
     const text = chatInput.value.trim();
-    if (!text) return;
+    if (!text && !pendingFiles.length) return;
     chatInput.value = "";
     sendMessage(text);
   });

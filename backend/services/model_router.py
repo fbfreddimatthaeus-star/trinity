@@ -221,7 +221,9 @@ class ModelRouter:
         default_routing = {
             "quick": self.primary_model, "default": self.primary_model,
             "briefing": self.primary_model, "email": self.primary_model,
-            "reasoning": self.fallback_model, "decision": self.fallback_model,
+            # Nutzer-Entscheidung 2026-10-27 (Live-Test, echt): „Warum gerade das?“ über llama3.1:8b redete in
+            # Sie-Form über die eigenen Regeln, 130 Wörter — „warum/wieso/erklär“ jetzt beim Hauptmodell
+            "reasoning": self.primary_model, "decision": self.fallback_model,
             "code": self.code_model,
             "research": CLAUDE_TARGET, "complex": CLAUDE_TARGET,
         }
@@ -380,8 +382,20 @@ class ModelRouter:
             f"{cfg_get(s, 'stt.max_utterance_seconds', 20)} s am Stück; Sprachausgabe {tts}; Wake-Word "
             f"„{cfg_get(s, 'wake_word.model', 'hey_jarvis')}“; Gedächtnis im Obsidian-Vault; Selbstentwicklung nur "
             "auf Befehl und mit deiner Telegram-Genehmigung; Datenschleuse "
-            f"{'an' if cfg_get(s, 'data_gate.enabled', True) else 'aus'} ({self._conversation_fact(s)})."
+            f"{'an' if cfg_get(s, 'data_gate.enabled', True) else 'aus'} ({self._conversation_fact(s)})"
+            f"{self._attachment_fact(s)}."
         )
+
+    @staticmethod
+    def _attachment_fact(s: dict) -> str:
+        """Live-Test 2026-10-27 (echt): „Kannst du Dateien lesen?“ — „ja, solange du es erlaubst“; von der
+        Büroklammer wusste Trinity nichts."""
+        if not cfg_get(s, "attachments.enabled", True):
+            return ""
+        return ("; Dateien im Chat: über die Büroklammer 📎 neben dem Eingabefeld, per Ziehen ins Fenster oder Strg+V "
+                "(höchstens 3 Dateien, je 20 MB) — du liest Text, Code, PDF (eingescannte per Texterkennung), Word, "
+                "Excel und PowerPoint lokal, Bilder und große Dateien bereinigt über Gemini, Audio-Dateien schreibt "
+                "Whisper lokal mit")
 
     @staticmethod
     def _conversation_fact(s: dict) -> str:

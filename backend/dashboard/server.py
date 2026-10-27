@@ -62,6 +62,8 @@ _reachability_cache: dict[int, tuple[float, bool]] = {}
 
 class ChatMessage(BaseModel):
     text: str
+    # 2026-10-27 (Nutzer-Auftrag): Dateien wie im HUD — [{name, size, data (Base64)}], Grenzen prüft attachments.py
+    attachments: list[dict] | None = None
 
 
 class PinPayload(BaseModel):
@@ -175,12 +177,16 @@ def create_app(core, port: int = 8080) -> FastAPI:
     @app.post("/api/chat")
     async def post_chat(message: ChatMessage, _auth=Depends(_require_auth)):
         text = message.text.strip()
-        if not text:
+        files = message.attachments if isinstance(message.attachments, list) and message.attachments else None
+        if not text and not files:
             return {"reply": "", "source": "fallback"}
         loop = asyncio.get_running_loop()
         # speak=False (positional, siehe process_turn()-Signatur) — Trinity
         # antwortet im Dashboard, bleibt aber auf dem Haupt-PC stumm.
-        result = await loop.run_in_executor(None, core.process_turn, text, False)
+        if files:
+            result = await loop.run_in_executor(None, lambda: core.process_turn(text, False, attachments=files))
+        else:
+            result = await loop.run_in_executor(None, core.process_turn, text, False)
         return {"reply": result["reply"], "source": result["source"]}
 
     # ------------------------------------------------------------------

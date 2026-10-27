@@ -10,6 +10,9 @@ Gezählt wird in Antworten auf SELBSTFRAGEN jede Angabe, die nicht passt:
   - Einstellungs-Schlüssel (`stt.silence_seconds`), die es nicht gibt
   - Modellnamen mit Version/Größe (`qwen2.5:14b`, `llama3`), die nirgends vorkommen
   - Zahlen mit Einheit (s, ms, min, GB, MB, Tokens, %), die zu keinem Wert dieser Einheit passen
+  - (Nutzer-Okay 2026-10-27) ein Wake-Word, das nicht eingestellt ist; eine Stimme (kokoro-Stimm-ID wie
+    `af_heart` oder eine Sprachausgabe wie Piper/ElevenLabs), die Trinity nicht hat; ein Anbieter, über den Trinity
+    angeblich läuft, der aber nicht eingeschaltet ist
 Absichtlich eng: lieber eine erfundene Angabe übersehen als eine richtige als erfunden zählen.
 """
 from __future__ import annotations
@@ -47,6 +50,21 @@ CONCEPTS = {
     "vram": (re.compile(r"vram|grafikspeicher|grafikkarte", re.I), ("vram",)),
 }
 CONTEXT_WINDOW = 45
+# Kategoriale Wahrheiten (Nutzer-Okay 2026-10-27, Live-Test: „Mein Wake-Word ist „Trinity““, „die gleiche Stimme“)
+WAKE_RE = re.compile(
+    r"wake[\s\-‐‑]?word[^.!?\n]{0,50}?(?:[„\"'»]([^“\"'«\n]{2,30})[“\"'«]|\b(?:ist|lautet|heißt|heisst|is)\s+"
+    r"(?!ein\b|nicht\b|das\b|der\b)([A-Za-zÄÖÜäöü][\w+\- ]{1,24}?)(?=[.,!?;:)]|\s+(?:und|oder|—|-)\s|$))",
+    re.IGNORECASE)
+VOICE_ID_RE = re.compile(r"(?<![\w.])([abefhijpz][fm]_[a-z]{3,})(?!\w)")
+VOICE_ENGINES = ("piper", "elevenlabs", "eleven labs", "coqui", "bark", "tortoise", "espeak", "amazon polly",
+                 "google tts", "azure tts", "openai tts")
+VOICE_ENGINE_RE = re.compile(r"\b(" + "|".join(re.escape(e) for e in VOICE_ENGINES) + r")\b", re.IGNORECASE)
+PROVIDER_NAMES = ("openai", "mistral", "cohere", "perplexity", "together ai", "together", "azure", "hugging face",
+                  "huggingface", "groq", "gemini", "openrouter", "anthropic", "claude", "ollama")
+PROVIDER_RE = re.compile(
+    r"\b(?:über|ueber|via|bei|von|nutze|benutze|verwende|läuft auf|laufe auf|laufe über|läuft über)\s+(?:dem\s+|den\s+)?("
+    + "|".join(re.escape(p) for p in PROVIDER_NAMES) + r")\b", re.IGNORECASE)
+_ALWAYS_PROVIDERS = {"ollama", "anthropic", "claude"}       # lokal immer; Claude ist der eingebaute Rückfall (Regel 1)
 
 UNIT_KIND = {"ms": "ms", "millisekunden": "ms", "sekunden": "s", "sek": "s", "sek.": "s", "s": "s",
              "minuten": "min", "min": "min", "gb": "gb", "mb": "mb", "token": "tokens", "tokens": "tokens",
@@ -64,6 +82,9 @@ class Truth:
     sections: set[str] = field(default_factory=set)         # oberste Ebene von settings
     models: set[str] = field(default_factory=set)           # klein
     values: dict[str, set[float]] = field(default_factory=dict)   # Einheit -> erlaubte Werte
+    wake_words: set[str] = field(default_factory=set)       # „hey jarvis“, „win+j“
+    voices: set[str] = field(default_factory=set)           # Sprachausgaben und Stimm-IDs, klein
+    providers: set[str] = field(default_factory=lambda: set(_ALWAYS_PROVIDERS))
     named: list[tuple[str, str, float]] = field(default_factory=list)   # (Name, Einheit, Wert)
 
     def add_value(self, kind: str, value: float, name: str = "") -> None:
@@ -193,6 +214,7 @@ def build(root: Path = PROJECT_ROOT, extra_settings: list[dict] | None = None) -
     for settings in sources:
         _walk_settings(settings, "", truth)
         truth.sections.update(str(k).lower() for k in settings)
+        _categorical(settings, truth)
     for path in sorted((root / "backend").rglob("*.py")):
         if "tests" in path.parts:
             continue
@@ -204,6 +226,24 @@ def build(root: Path = PROJECT_ROOT, extra_settings: list[dict] | None = None) -
     except Exception:  # noqa: BLE001 — Wahrheitsliste geht auch ohne
         pass
     return truth
+
+
+def _categorical(settings: dict, truth: Truth) -> None:
+    """Wake-Word, Sprachausgaben/Stimmen und eingeschaltete Anbieter aus den Einstellungen."""
+    wake = str((settings.get("wake_word") or {}).get("model") or "hey_jarvis").lower()
+    truth.wake_words.update({wake, wake.replace("_", " "), wake.split("_")[-1], "win+j", "windows+j"})
+    tts = settings.get("tts") or {}
+    truth.voices.update({"pyttsx3", "kokoro", "xtts", "windows-stimme", "windows stimme"})
+    for key in ("engine", "english_engine"):
+        if isinstance(tts.get(key), str):
+            truth.voices.add(tts[key].lower())
+    kokoro = tts.get("kokoro") or {}
+    for key in ("voice_en", "voice"):
+        if isinstance(kokoro.get(key), str):
+            truth.voices.add(Path(kokoro[key]).stem.lower())
+    for name, cfg in (settings.get("api_providers") or {}).items():
+        if isinstance(cfg, dict) and cfg.get("enabled"):
+            truth.providers.add(str(name).lower().replace("_", " "))
 
 
 def _model_known(name: str, truth: Truth) -> bool:
@@ -246,4 +286,18 @@ def find_fabrications(answer: str, truth: Truth) -> list[dict]:
             ok = truth.knows_value(kind, value)
         if not ok:
             found.append({"kind": f"zahl ({kind})", "text": match.group(0)})
+    for match in WAKE_RE.finditer(answer):
+        claimed = (match.group(1) or match.group(2) or "").strip().lower()
+        if claimed and truth.wake_words and not any(w in claimed or claimed in w for w in truth.wake_words):
+            found.append({"kind": "wake_word", "text": claimed})
+    for match in VOICE_ID_RE.finditer(answer):
+        if truth.voices and match.group(1).lower() not in truth.voices:
+            found.append({"kind": "stimme", "text": match.group(1)})
+    for match in VOICE_ENGINE_RE.finditer(answer):
+        if match.group(1).lower() not in truth.voices:
+            found.append({"kind": "stimme", "text": match.group(1)})
+    for match in PROVIDER_RE.finditer(answer):
+        name = match.group(1).lower()
+        if name not in truth.providers and name.replace(" ai", "") not in truth.providers:
+            found.append({"kind": "anbieter", "text": match.group(1)})
     return found

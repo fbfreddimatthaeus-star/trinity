@@ -252,7 +252,12 @@ INTENT_CHECK_ACTIONS: dict[str, str] = {
     # nur für Treffer ohne feste Phrase (SELF_DEV_LOOSE_KEYWORDS), siehe verify_intent
     "self_dev": "einen Selbstentwicklungs-Zyklus starten (im eigenen Code nach einer Verbesserung suchen und sie "
                 "vorschlagen)",
+    # 2026-10-27: nur für Fragen mit Fragewort (QUESTION_OVERRIDE_THRESHOLD)
+    "challenge": "das Trainingslager starten (sich selbst im Sandkasten mit Aufgaben prüfen)",
 }
+# Antwort von handle_windows, wenn der Satz kein Programm, keine Seite und keine Datei nennt. TrinityCore macht daraus
+# seit 2026-10-27 ein Gespräch („Zeig mir ein Beispiel.“ ist kein Befehl).
+WINDOWS_NO_TARGET = "Diesen Windows-Befehl kann ich noch nicht ausführen."
 # Fester Text — darf durch die Datenschleuse hinaus; mit angehängtem Skill-Wissen (Vault) ersetzt ihn die
 # Schleuse für draußen durch einen neutralen (Linie S Phase 2).
 CODE_SYSTEM_PROMPT = register_safe_system_prompt(
@@ -274,6 +279,30 @@ QUESTION_START_RE = re.compile(
 # Selbst gelernte Intents gelten nur, wenn das Modell eher „ja“ sagt — ihre Stichwörter sind
 # nie an Sätzen außerhalb der Beispiele gemessen worden.
 LEARNED_INTENT_THRESHOLD = 0.5
+# Live-Test 2026-10-27 (lange Sitzung, echt): „Wie startet man bei dir die Selbstentwicklung?“ startete einen Zyklus,
+# „Wie öffne ich eine PDF-Datei am besten?“ öffnete eine Datei. Wer mit einem Fragewort fragt, will wissen WIE —
+# Befehle mit Nebenwirkung gelten dann nur, wenn Jev klar „Auftrag“ sagt (höchstens 25 % „kein Auftrag“).
+# „Kannst du Spotify öffnen?“ beginnt mit keinem Fragewort und bleibt ein Befehl wie bisher.
+SIDE_EFFECT_INTENTS = frozenset({"self_dev", "challenge", "windows"})
+QUESTION_OVERRIDE_THRESHOLD = 0.25
+_QUESTION_WORD_RE = re.compile(
+    r"^\s*(?:(?:hey\s+)?trinity\s*,\s*)?(?:wie|wo|wann|warum|wieso|weshalb|was|welche[rsmn]?|wer|wem|wen|woher|"
+    r"wohin|womit|wozu|wofür|wofuer|worüber|worueber)\b", re.IGNORECASE)
+# „Erinnere dich: Was hatten wir vorhin besprochen?“ ist eine Frage an das Gedächtnis, keine Merk-Anweisung — vorher
+# landete die Frage selbst als Fakt in Fakten/trinity-fakten.md (Live-Test 2026-10-27, echt).
+_RECALL_RE = re.compile(
+    r"(?:erinnere dich|erinnerst du dich)\W*(?:daran\W*)?(?:wie|wo|wann|warum|wieso|was|welche[rsmn]?|wer|ob|"
+    r"worüber|worueber|wovon)\b|(?:erinnere dich|erinnerst du dich)[^.!]*\?\s*$", re.IGNORECASE)
+
+
+def is_question(text: str) -> bool:
+    """Beginnt die Nachricht mit einem Fragewort (wie, wo, wann, was, welche, …)?"""
+    return bool(_QUESTION_WORD_RE.match(str(text or "")))
+
+
+def asks_to_recall(text: str) -> bool:
+    """„Erinnere dich: was …?“ / „Erinnerst du dich, wo …“ — Erinnern statt Merken."""
+    return bool(_RECALL_RE.search(str(text or "")))
 
 # Zieldatei Block 9.1 (KERN) — feinere Unterteilung INNERHALB des `chat`-
 # Intents fürs ModelRouter-Routing (llm_routing in settings.json), getrennt
@@ -422,6 +451,13 @@ def app_named_in(text: str, name: str, aliases=()) -> bool:
     return _fold(name).strip() in _BROWSER_APPS and any(_names(folded, word) for word in BROWSER_NAMES)
 
 
+def path_named_in(text: str, path: str) -> bool:
+    """Nennt der Satz die Datei oder den Ordner — den letzten Teil des Pfads (ohne Endung) als Ganzes?"""
+    last = re.split(r"[\\/]", str(path or "").strip().rstrip("\\/"))[-1]
+    stem = _fold(last.rsplit(".", 1)[0] if "." in last.strip(".") else last).strip()
+    return len(stem) >= 2 and (_names(_fold(text), stem) or stem in _fold(text))
+
+
 def url_named_in(text: str, url: str) -> bool:
     """Nennt der Satz die Seite — ein Wort aus Adresse, Pfad oder Suchbegriff („YouTube“, „Wetter“, „Katzenvideos“)?"""
     parsed = urllib.parse.urlparse(url if "://" in url else f"https://{url}")
@@ -480,6 +516,11 @@ class Orchestrator:
         entstanden sind: ein ergänztes Stichwort kann Sätze treffen, die im
         Verlauf noch nie vorkamen. Sie gelten nur ab LEARNED_INTENT_THRESHOLD."""
         keep = IntentDecision(intent=intent, confidence=1.0, method="keyword")
+        if intent == "remember" and asks_to_recall(text):
+            decision = IntentDecision(intent="chat", confidence=1.0, method="regel", overridden_from="remember")
+            logger.info("Erinnerungsfrage statt Merk-Anweisung — als Gespräch: %s", text[:80])
+            self_optimize.log_event("intent_override", **decision.model_dump(), latency_ms=0)
+            return decision
         engine = self.decision_engine
         if engine is None or not getattr(engine, "enabled", False):
             return keep
@@ -501,13 +542,15 @@ class Orchestrator:
                 question = f"Bittet der Nutzer Trinity mit dieser Nachricht darum, JETZT den Befehl „{label}“ auszuführen?"
         else:
             action = INTENT_CHECK_ACTIONS.get(intent)
+            question_form = intent in SIDE_EFFECT_INTENTS and is_question(text)
             if intent == "self_dev":
                 # feste Phrasen sind eindeutig; Thema + Startwort trifft auch Fragen — die prüft Jev bei jeder Länge
-                if any(keyword_hit(kw, text.lower()) for kw in SELF_DEV_PHRASES):
+                if any(keyword_hit(kw, text.lower()) for kw in SELF_DEV_PHRASES) and not question_form:
                     return keep
-            elif action is None or (len(text.split()) < INTENT_CHECK_MIN_WORDS and not QUESTION_START_RE.match(text)):
+            elif action is None or (len(text.split()) < INTENT_CHECK_MIN_WORDS and not QUESTION_START_RE.match(text)
+                                    and not question_form):
                 return keep
-            threshold = INTENT_CHECK_THRESHOLD
+            threshold = QUESTION_OVERRIDE_THRESHOLD if question_form else INTENT_CHECK_THRESHOLD
             question = f"Bittet der Nutzer Trinity mit dieser Nachricht darum, JETZT {action}?"
         try:
             # Beide Reihenfolgen, Mittelwert (Testkampagne 2026-09-25, real gemessen):
@@ -907,6 +950,13 @@ class Orchestrator:
                     logger.info("Windows-Befehl: Seite %r erfunden, der Satz will nur den Browser: %r", url, text)
                     return self._execute_windows_action("open_app", {"name": "Browser"})
                 logger.info("Windows-Befehl: Seite %r steht nicht im Satz — nicht ausgeführt: %r", url, text)
+                return "Diesen Windows-Befehl kann ich noch nicht ausführen."
+        elif action in ("open_file", "copy_file", "move_file"):
+            # Live-Test 2026-10-27 (echt): „Wie öffne ich eine PDF-Datei am besten?“ -> open_file "pfad_zur_pdf_datei"
+            # — wie bei Programmen und Seiten gilt eine Datei nur, wenn der Satz sie nennt
+            paths = [str(args.get(key) or "").strip() for key in ("path", "src", "dst") if str(args.get(key) or "").strip()]
+            if not paths or not all(path_named_in(text, path) for path in paths):
+                logger.info("Windows-Befehl: Datei/Ordner %r steht nicht im Satz — nicht ausgeführt: %r", paths, text)
                 return "Diesen Windows-Befehl kann ich noch nicht ausführen."
         return self._execute_windows_action(action, args)
 
