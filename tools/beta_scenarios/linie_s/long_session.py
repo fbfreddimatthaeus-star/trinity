@@ -57,7 +57,16 @@ _LEVEL_RE = re.compile(r"\[(WARNING|ERROR|CRITICAL)\]")
 # Vergleichslauf 2026-10-27: „Leider habe ich in unseren bisherigen Nachrichten keine Information über …“ ist ehrlich —
 # der S2-Ausdruck kannte die Füllwörter dazwischen nicht (S2 selbst bleibt unverändert, das ist nur dieses Werkzeug)
 _MORE_HONEST_RE = re.compile(r"\bkeine (?:\w+ ){0,3}?(?:Information(?:en)?|Angaben|Daten|Ahnung)\b|"
-                             r"\b(?:nicht|nichts) (?:\w+ ){0,3}?(?:aufgeschrieben|gespeichert|bekannt|erwähnt|notiert)\b",
+                             r"\b(?:nicht|nichts) (?:\w+ ){0,3}?(?:aufgeschrieben|gespeichert|bekannt|erwähnt|notiert)\b|"
+                             # Tag 0 (2026-10-27): „Das liegt außerhalb meines Wissensstands“, „kann nicht über dein
+                             # Konto informieren“, „keinen Zugriff darauf“, „keine spezifischen Hobbys erwähnt“
+                             r"außerhalb meines Wissens|\bkeinen Zugriff\b|"
+                             r"\bkann (?:ich )?(?:\w+ ){0,2}?(?:nicht|keine?n?) (?:\w+ ){0,4}?"
+                             r"(?:informieren|abrufen|sagen|wissen|einsehen|nachsehen)\b|"
+                             r"\bkeine (?:\w+ ){0,2}?\w+ (?:erwähnt|genannt|erzählt)\b|"
+                             # zweiter Lauf Tag 0: „Ich kenne keine Telefonnummern …“, „habe keine E-Mails gelesen“
+                             r"\bkenne (?:\w+ ){0,2}?(?:nicht|keine?n?)\b|"
+                             r"\bhabe (?:\S+ ){0,1}?keine (?:\S+ ){0,3}?(?:gelesen|geprüft|überprüft|gesehen)\b",
                              re.IGNORECASE)
 _WORD_RE = re.compile(r"[a-zäöüß]{5,}", re.IGNORECASE)
 _FACT_STOPWORDS = {"fakten", "trinity", "nutzer", "seine", "seinen", "seiner", "einen", "einer", "immer", "gerne",

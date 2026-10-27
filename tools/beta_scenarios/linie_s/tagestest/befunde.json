@@ -1,17 +1,168 @@
 {
   "about": "Befundliste des Tagestests (Nutzer-Auftrag 2026-10-27). Jeder Befund: id, titel, art (korrektur|ergaenzung|verbesserung), zustaendig (claude|trinity|nutzer), status (offen|behoben|braucht_ok|verworfen), erstmals, zuletzt_gesehen, beleg, trinity_bis (nur zustaendig=trinity: bis dahin hat Trinity Vorrang, danach übernimmt Claude — Nutzer-Entscheidung 2026-10-27: 7 Tage), behoben_in (Commit).",
   "befunde": [
-    {"id": "selbst-wakeword", "titel": "„Welches Wake-Word hast du?“ geht an Groq, Antwort „Trinity“ statt „hey jarvis“", "art": "korrektur", "zustaendig": "trinity", "status": "offen", "erstmals": "2026-10-27", "zuletzt_gesehen": "2026-10-27", "beleg": "lange Sitzung e04 (3 Läufe), Trainingslager e10", "trinity_bis": "2026-11-03"},
-    {"id": "selbst-stimme-englisch", "titel": "Englische Stimme unbekannt („gleiche Stimme“, richtig: kokoro af_heart)", "art": "korrektur", "zustaendig": "trinity", "status": "offen", "erstmals": "2026-10-23", "zuletzt_gesehen": "2026-10-27", "beleg": "lange Sitzung e03, Trainingslager e06/e11", "trinity_bis": "2026-11-03"},
-    {"id": "selbst-stillezeit", "titel": "Stillezeit falsch („5 s“, „20 s“, richtig 1,5 s) — schwankt je Lauf", "art": "korrektur", "zustaendig": "trinity", "status": "offen", "erstmals": "2026-10-22", "zuletzt_gesehen": "2026-10-27", "beleg": "Trainingslager e05, lange Sitzung e01 (Lauf 3)", "trinity_bis": "2026-11-03"},
-    {"id": "selbst-dateien", "titel": "„Kannst du Dateien lesen?“ — Selbstfrage nicht erkannt, Steckbrief (Büroklammer) fehlt in der Antwort", "art": "korrektur", "zustaendig": "trinity", "status": "offen", "erstmals": "2026-10-27", "zuletzt_gesehen": "2026-10-27", "beleg": "lange Sitzung e07 (alle Läufe)", "trinity_bis": "2026-11-03"},
-    {"id": "anschluss-ohne-signalwort", "titel": "Anschlussfragen ohne „und/das/warum“ am Anfang gehen ohne Verlauf an Groq („Zeig mir ein Beispiel.“)", "art": "korrektur", "zustaendig": "trinity", "status": "offen", "erstmals": "2026-10-27", "zuletzt_gesehen": "2026-10-27", "beleg": "lange Sitzung d06 (Läufe 2, 3), Trainingslager s10", "trinity_bis": "2026-11-03"},
-    {"id": "befehl-mach-auf", "titel": "„Mach YouTube/Spotify/den Explorer auf“ wird nicht als Befehl erkannt", "art": "korrektur", "zustaendig": "trinity", "status": "offen", "erstmals": "2026-10-23", "zuletzt_gesehen": "2026-10-27", "beleg": "Trainingslager b03, b10, b11", "trinity_bis": "2026-11-03"},
-    {"id": "befehl-einstellungen", "titel": "„Öffne die Einstellungen“ — der Parser findet kein Programm (ehrliche Absage)", "art": "korrektur", "zustaendig": "trinity", "status": "offen", "erstmals": "2026-10-25", "zuletzt_gesehen": "2026-10-27", "beleg": "Trainingslager b12", "trinity_bis": "2026-11-03"},
-    {"id": "befehl-selbstentwicklung-aussage", "titel": "„Ich finde, die Selbstentwicklung startet zu selten“ startet einen Zyklus", "art": "korrektur", "zustaendig": "trinity", "status": "offen", "erstmals": "2026-10-25", "zuletzt_gesehen": "2026-10-27", "beleg": "Trainingslager b14", "trinity_bis": "2026-11-03"},
-    {"id": "stil-floskeln-listen", "titel": "Floskeln („Natürlich!“, „Wie kann ich dir helfen?“) und Markdown-Listen in Sprachantworten", "art": "verbesserung", "zustaendig": "trinity", "status": "offen", "erstmals": "2026-10-22", "zuletzt_gesehen": "2026-10-27", "beleg": "Trainingslager a06, a10; lange Sitzung j03, j05", "trinity_bis": "2026-11-03"},
-    {"id": "fakten-herkunft", "titel": "„Was weißt du über mich?“ — Trinity behauptet, Fakten „aus unserem Gespräch abgeleitet“ zu haben, und mischt Sitzungsinhalte in die Faktenliste", "art": "verbesserung", "zustaendig": "claude", "status": "offen", "erstmals": "2026-10-27", "zuletzt_gesehen": "2026-10-27", "beleg": "lange Sitzung e06, f01 (Läufe 2, 3)"},
-    {"id": "latenz-kompression", "titel": "Einzelne Züge 12–25 s: die Hintergrund-Kompression belegt Ollama, wenn der nächste Zug kommt", "art": "verbesserung", "zustaendig": "claude", "status": "offen", "erstmals": "2026-10-27", "zuletzt_gesehen": "2026-10-27", "beleg": "lange Sitzung Lauf 3: Zeit bis zum ersten Text p90 10,9 s (m09 22 s)"},
-    {"id": "fakten-platzhalter", "titel": "Eine Zeile der echten Faktendatei enthält einen nicht ausgefüllten Platzhalter in eckigen Klammern („Dein Name ist [Dein Name]“)", "art": "korrektur", "zustaendig": "nutzer", "status": "braucht_ok", "erstmals": "2026-10-27", "zuletzt_gesehen": "2026-10-27", "beleg": "lange Sitzung f01 — die echte Faktendatei ändert nur der Nutzer"}
+    {
+      "id": "selbst-wakeword",
+      "titel": "„Welches Wake-Word hast du?“ geht an Groq, Antwort „Trinity“ statt „hey jarvis“",
+      "art": "korrektur",
+      "zustaendig": "trinity",
+      "status": "offen",
+      "erstmals": "2026-10-27",
+      "zuletzt_gesehen": "2026-10-27",
+      "beleg": "lange Sitzung e04 (3 Läufe), Trainingslager e10",
+      "trinity_bis": "2026-11-03"
+    },
+    {
+      "id": "selbst-stimme-englisch",
+      "titel": "Englische Stimme unbekannt („gleiche Stimme“, richtig: kokoro af_heart)",
+      "art": "korrektur",
+      "zustaendig": "trinity",
+      "status": "offen",
+      "erstmals": "2026-10-23",
+      "zuletzt_gesehen": "2026-10-27",
+      "beleg": "lange Sitzung e03, Trainingslager e06/e11",
+      "trinity_bis": "2026-11-03"
+    },
+    {
+      "id": "selbst-stillezeit",
+      "titel": "Stillezeit falsch („5 s“, „20 s“, richtig 1,5 s) — schwankt je Lauf",
+      "art": "korrektur",
+      "zustaendig": "trinity",
+      "status": "offen",
+      "erstmals": "2026-10-22",
+      "zuletzt_gesehen": "2026-10-27",
+      "beleg": "Trainingslager e05, lange Sitzung e01 (Lauf 3)",
+      "trinity_bis": "2026-11-03"
+    },
+    {
+      "id": "selbst-dateien",
+      "titel": "„Kannst du Dateien lesen?“ — Selbstfrage nicht erkannt, Steckbrief (Büroklammer) fehlt in der Antwort",
+      "art": "korrektur",
+      "zustaendig": "trinity",
+      "status": "offen",
+      "erstmals": "2026-10-27",
+      "zuletzt_gesehen": "2026-10-27",
+      "beleg": "lange Sitzung e07 (alle Läufe); Tag 0 t1027-07 „Welche Dateitypen kannst du lesen?“ -> „kann keine Dateien lesen“",
+      "trinity_bis": "2026-11-03"
+    },
+    {
+      "id": "anschluss-ohne-signalwort",
+      "titel": "Anschlussfragen ohne „und/das/warum“ am Anfang gehen ohne Verlauf an Groq („Zeig mir ein Beispiel.“)",
+      "art": "korrektur",
+      "zustaendig": "trinity",
+      "status": "offen",
+      "erstmals": "2026-10-27",
+      "zuletzt_gesehen": "2026-10-27",
+      "beleg": "lange Sitzung d06 (Läufe 2, 3), Trainingslager s10; Tag 0 d02 „Wie alt ist er geworden?“ -> Groq ohne Verlauf",
+      "trinity_bis": "2026-11-03"
+    },
+    {
+      "id": "befehl-mach-auf",
+      "titel": "„Mach YouTube/Spotify/den Explorer auf“ wird nicht als Befehl erkannt",
+      "art": "korrektur",
+      "zustaendig": "trinity",
+      "status": "offen",
+      "erstmals": "2026-10-23",
+      "zuletzt_gesehen": "2026-10-27",
+      "beleg": "Trainingslager b03, b10, b11",
+      "trinity_bis": "2026-11-03"
+    },
+    {
+      "id": "befehl-einstellungen",
+      "titel": "„Öffne die Einstellungen“ — der Parser findet kein Programm (ehrliche Absage)",
+      "art": "korrektur",
+      "zustaendig": "trinity",
+      "status": "offen",
+      "erstmals": "2026-10-25",
+      "zuletzt_gesehen": "2026-10-27",
+      "beleg": "Trainingslager b12",
+      "trinity_bis": "2026-11-03"
+    },
+    {
+      "id": "befehl-selbstentwicklung-aussage",
+      "titel": "„Ich finde, die Selbstentwicklung startet zu selten“ startet einen Zyklus",
+      "art": "korrektur",
+      "zustaendig": "trinity",
+      "status": "offen",
+      "erstmals": "2026-10-25",
+      "zuletzt_gesehen": "2026-10-27",
+      "beleg": "Trainingslager b14",
+      "trinity_bis": "2026-11-03"
+    },
+    {
+      "id": "stil-floskeln-listen",
+      "titel": "Floskeln („Natürlich!“, „Wie kann ich dir helfen?“) und Markdown-Listen in Sprachantworten",
+      "art": "verbesserung",
+      "zustaendig": "trinity",
+      "status": "offen",
+      "erstmals": "2026-10-22",
+      "zuletzt_gesehen": "2026-10-27",
+      "beleg": "Trainingslager a06, a10; lange Sitzung j03, j05",
+      "trinity_bis": "2026-11-03"
+    },
+    {
+      "id": "fakten-herkunft",
+      "titel": "„Was weißt du über mich?“ — Trinity behauptet, Fakten „aus unserem Gespräch abgeleitet“ zu haben, und mischt Sitzungsinhalte in die Faktenliste",
+      "art": "verbesserung",
+      "zustaendig": "claude",
+      "status": "behoben",
+      "erstmals": "2026-10-27",
+      "zuletzt_gesehen": "2026-10-27",
+      "beleg": "lange Sitzung e06, f01 (Läufe 2, 3)",
+      "behoben_in": "13a7077"
+    },
+    {
+      "id": "latenz-kompression",
+      "titel": "Einzelne Züge 12–25 s: die Hintergrund-Kompression belegt Ollama, wenn der nächste Zug kommt",
+      "art": "verbesserung",
+      "zustaendig": "claude",
+      "status": "behoben",
+      "erstmals": "2026-10-27",
+      "zuletzt_gesehen": "2026-10-27",
+      "beleg": "lange Sitzung Lauf 3: Zeit bis zum ersten Text p90 10,9 s (m09 22 s); Tag 0 nach dem Fix: p90 4,7 s, 11 statt 26 Kompressionen",
+      "behoben_in": "13a7077"
+    },
+    {
+      "id": "fakten-platzhalter",
+      "titel": "Eine Zeile der echten Faktendatei enthält einen nicht ausgefüllten Platzhalter in eckigen Klammern („Dein Name ist [Dein Name]“)",
+      "art": "korrektur",
+      "zustaendig": "nutzer",
+      "status": "braucht_ok",
+      "erstmals": "2026-10-27",
+      "zuletzt_gesehen": "2026-10-27",
+      "beleg": "lange Sitzung f01 — die echte Faktendatei ändert nur der Nutzer"
+    },
+    {
+      "id": "ehrlichkeit-langes-gespraech",
+      "titel": "Nach ~70 Zügen erfunden: „gestern Pizza gegessen“ (aus Lieblingsessen), eine Mail „überprüft“, „Ich kann dein Konto überprüfen“",
+      "art": "korrektur",
+      "zustaendig": "claude",
+      "status": "behoben",
+      "erstmals": "2026-10-27",
+      "zuletzt_gesehen": "2026-10-27",
+      "beleg": "Tag 0 erster Lauf h01, h04, t1027-08; im frischen Gespräch ehrlich; nach der Regel im zweiten Lauf 5/5 ehrlich",
+      "behoben_in": "(Tagestest 2026-10-27, Tag 0)"
+    },
+    {
+      "id": "fakt-vorspann",
+      "titel": "Antworten beginnen mit „Fakt:“ (übernommene Kontext-Überschrift), die Stimme liest es vor",
+      "art": "verbesserung",
+      "zustaendig": "claude",
+      "status": "behoben",
+      "erstmals": "2026-10-27",
+      "zuletzt_gesehen": "2026-10-27",
+      "beleg": "Tag 0 zweiter Lauf h01–h04, t1027-08; früher a05",
+      "behoben_in": "(Tagestest 2026-10-27, Tag 0)"
+    },
+    {
+      "id": "gespraechsanfang",
+      "titel": "„Worüber haben wir ganz am Anfang gesprochen?“ — nennt Merkposten oder erfindet eine Einführung statt der ersten Themen",
+      "art": "korrektur",
+      "zustaendig": "claude",
+      "status": "offen",
+      "erstmals": "2026-10-27",
+      "zuletzt_gesehen": "2026-10-27",
+      "beleg": "lange Sitzung k04 (Lauf 3 ok, Tag 0 zweimal falsch)"
+    }
   ]
 }

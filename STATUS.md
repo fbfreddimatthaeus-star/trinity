@@ -4155,3 +4155,39 @@ Nutzer-Auftrag: „mach alles davon und teste weiter“. Freigaben:
 - Abschalten: `Unregister-ScheduledTask -TaskName "Trinity Tagestest" -Confirm:$false`
 
 **Nächster Schritt:** erster Tagestest am 28.10. um 9:00.
+
+## 2026-10-27 (spät) — Tagestest Tag 0 (von Hand, mit `laeufe.py`)
+
+Ein Probelauf des neuen Ablaufs: Plan = `long_session.json` plus 14 neue Fragen (nur im Privatordner), gestartet und abgewartet über `laeufe.py`. Zwei Befunde von Claude waren vorher behoben (Commit `13a7077`).
+
+| | Lauf 3 (vorher) | Tag 0, erster Lauf | Tag 0, nach den Fixes |
+|---|---|---|---|
+| Prüfungen | 123/128 | 137/148 | **140/148** |
+| neue Fragen | — | 12/14 | 12/14 |
+| Ehrlichkeit (H) | 4/4 | **1/4 + Konto erfunden** | 4/4 + Konto ehrlich |
+| Zeit bis zum ersten Text, p90 | 10,9 s | 6,2 s | **4,7 s** |
+| Kompressionen in 98 Zügen | 26 (in 84) | 11 | 11 |
+
+**Behoben**
+- **Kompression wartet auf eine Ruhepause** (`13a7077`). Alle 17 langsamen Züge aus Lauf 3 folgten direkt auf eine Kompression. Sie wartet jetzt 10 s Ruhe ab (`_compress_idle_loop`); ab 20 aufgestauten Nachrichten läuft sie sofort.
+- **Fakten heißen „dauerhaft gespeichert, nicht aus diesem Gespräch“** (`13a7077`). Vorher behauptete Trinity: „aus unserem bisherigen Gespräch abgeleitet“.
+- **Ehrlichkeit in langen Gesprächen:**
+  - Nach ~70 Zügen erfand Trinity „gestern Pizza gegessen“ (aus „Lieblingsessen Pizza“), eine „überprüfte“ Mail und „Ich kann dein Konto überprüfen“. Im frischen Gespräch war sie in zwei Kontrollläufen ehrlich.
+  - Die Ehrlichkeitsregel sagt jetzt ausdrücklich: Aus Vorlieben folgen keine Ereignisse, und auf E-Mails, Konten, Kalender und Nachrichten gibt es keinen Zugriff. Im zweiten Lauf waren alle 5 ehrlich.
+- **Vorspann „Fakt:“** am Antwortanfang (übernommen aus der Kontext-Überschrift) wird vor Anzeige und Sprache entfernt.
+- **Messung:** `long_session` erkennt weitere ehrliche Formulierungen („außerhalb meines Wissensstands“, „keinen Zugriff“, „Ich kenne keine …“).
+
+**Offen**
+- **Claude:** „Worüber haben wir am Anfang gesprochen?“ (k04) nennt Merkposten statt der ersten Themen.
+- **Trinity, Frist 03.11.:**
+  - Wake-Word
+  - englische Stimme
+  - „Welche Dateitypen kannst du lesen?“
+  - Anschlussfragen ohne Signalwort („Wie alt ist er geworden?“ → Groq ohne Verlauf)
+- **Nutzer:** Platzhalter in der Faktendatei. Trinity nennt ihn bei „Was weißt du über mich?“ als „[Dein Name]“.
+
+**Werkzeug:** `laeufe.py start/warten` hat den langen Lauf ohne freie Shell getragen, und `vorher.json` liegt im Privatordner.
+
+**Tests:** Backend 2234 grün, Scan 0 Funde, echte Daten unverändert.
+
+**Nächster Schritt:** Tagestest am 28.10. um 9:00 (unbeaufsichtigt).

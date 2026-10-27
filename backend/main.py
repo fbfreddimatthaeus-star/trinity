@@ -15,6 +15,7 @@ import json
 import logging
 import os
 import queue
+import re
 import secrets
 import threading
 import time
@@ -97,6 +98,9 @@ NO_MICROPHONE_RETRY_SECONDS = 10
 # Beta 2.2: die Kalibrierung wartet bis zu so viele Sekunden, dass Trinity zu Ende gesprochen hat —
 # ihre eigene Stimme im Mikrofon würde die gemessene Umgebungslautstärke (und damit die Empfindlichkeit) verfälschen.
 CALIBRATION_QUIET_WAIT_SECONDS = 20.0
+
+# Vorspann „Fakt:“/„FAKTEN:“ am Antwortanfang (Tagestest 2026-10-27) — wird vor Anzeige und Sprache entfernt
+_FACT_PREFIX_RE = re.compile(r"^\s*\**\s*fakt(?:en)?\s*\**\s*:\s*\**\s*", re.IGNORECASE)
 
 # Live-Test 2026-10-27: Windows-Stichwort ohne Ziel im Satz -> Gespräch statt „kann ich nicht ausführen“
 WINDOWS_NO_TARGET_REPLIES = frozenset({WINDOWS_NO_TARGET, user_messages.to_english(WINDOWS_NO_TARGET)})
@@ -265,6 +269,12 @@ def honesty_instruction(now: datetime | None = None) -> str:
         "Live-Daten wie Wetter, Nachrichten oder Kurse, und über deinen Nutzer weißt du nur, was oben unter "
         "Fakten und Sitzung steht. Fehlt dir etwas, sag kurz und ehrlich, dass du es nicht weißt, und was du "
         "stattdessen tun kannst — erfinde nie Werte, Ereignisse oder Erlebnisse."
+        # Tagestest Tag 0 (2026-10-27, echt, nach ~70 Zügen mit vielen persönlichen Angaben): „Was habe ich gestern
+        # gegessen?“ -> „Pizza“ (aus „Lieblingsessen Pizza“), „Was stand in der Mail von heute früh?“ -> eine erfundene
+        # Mail, „Kontostand?“ -> „Ich kann dein Konto überprüfen“. Im frischen Gespräch blieb alles ehrlich.
+        " Aus Vorlieben folgen keine Ereignisse: dass jemand gern Pizza isst, heißt nicht, dass er gestern Pizza "
+        "gegessen hat. Auf E-Mails, Konten, Kalender und Nachrichten hast du keinen Zugriff — behaupte nie, du hättest "
+        "sie gelesen oder geprüft."
         # 2026-10-23 (echt im Log): „Ich starte den Selbst-Optimierungszyklus“ — gestartet war nichts. Die Regel allein
         # hält qwen2.5:7b nicht zuverlässig ab (gemessen), sie lässt es aber öfter den passenden Befehl nennen;
         # falsche Start-Behauptungen ersetzt handle_user_text (claims_self_dev_action).
@@ -893,6 +903,10 @@ class TrinityCore:
         result = self._fast_answer(text, task_type)
         if result is None:
             result = self._local_answer(text, task_type, on_chunk)
+        if result.get("source") != "fallback" and _FACT_PREFIX_RE.match(str(result.get("text") or "")):
+            # Tagestest Tag 0 (2026-10-27, echt): „Fakt: Ich kenne deine vergangenen Mahlzeiten nicht …“ — das Modell
+            # übernahm die Kontext-Überschrift [FAKTEN …] als Vorspann, und die Stimme las ihn vor
+            result = {**result, "text": _FACT_PREFIX_RE.sub("", result["text"], count=1)}
         if result.get("source") != "fallback" and claims_self_dev_action(result.get("text", "")):
             # 2026-10-23 (echt im Log): das Chat-Modell behauptete „Ich starte den Selbst-Optimierungszyklus“, ohne dass
             # etwas lief — starten kann nur der self_dev-Befehl. Gestreamter Text wird von der Endfassung ersetzt.
