@@ -9,7 +9,9 @@ eingehängt über cloud_llm_service.outbound_gate(). Reihenfolge je Anfrage:
      Vorschlags-Analyse der Selbstentwicklung — sie liest Unterhaltungen) dürfen nur zu den Anbietern in
      `data_gate.conversation_providers` (Nutzer-Entscheidung 2026-10-22: Groq für Eil- und Sprachantworten,
      Ziel-Architektur Rolle 5) oder überallhin mit `data_gate.allow_conversation`. Ganze Repositories (task_type
-     `repo`) nur zu `data_gate.repo_providers` (Nutzer-Entscheidung 2026-10-22: Gemini, Rolle 3). Sonst
+     `repo`) nur zu `data_gate.repo_providers` (Nutzer-Entscheidung 2026-10-22: Gemini, Rolle 3), angehängte
+     Dateien, die lokal nicht passen (task_type `document`), nur zu `data_gate.document_providers`
+     (Nutzer-Entscheidung 2026-10-27: Gemini). Sonst
      GateBlocked, der Router antwortet lokal (Regel 5).
      Gespräche bekommen einen festen, unpersönlichen Trinity-Prompt statt des Gedächtnis-Prompts, Vault-Zeilen
      bleiben draußen ("Vault nie", S1.6) — außer der Nutzer erlaubt es mit `data_gate.conversation_memory`.
@@ -49,7 +51,8 @@ from backend.services.config import get as cfg_get
 
 logger = logging.getLogger("trinity.data_gate")
 
-CONVERSATION, CODE, RESEARCH, FIXED, REPO, IMAGE = "gespraech", "code", "recherche", "fest", "repo", "bild"
+CONVERSATION, CODE, RESEARCH, FIXED, REPO, IMAGE, DOCUMENT = (
+    "gespraech", "code", "recherche", "fest", "repo", "bild", "dokument")
 TASK_POLICIES = {
     "code": CODE,
     # research = eine Chat-Frage, die der Router als Recherche einstuft; learn = Lern-Modus (Anweisung +
@@ -58,17 +61,23 @@ TASK_POLICIES = {
     "provider_test": FIXED, "colibri_test": FIXED,
     "repo": REPO,                # ganzes Repository als Kontext (repo_context.build), nur zu repo_providers
     "vision": IMAGE,             # Bild/Bildschirmfoto + Frage (VisionService), nur zu image_providers
+    "document": DOCUMENT,        # angehängte Datei + Frage (attachments.py), nur zu document_providers
 }
 SHORTEN_TASKS = {"research"}     # nur echte Suchfragen kürzen — eine Lern-Anweisung würde das Kürzen zerstören
 # REPO: ~3 Mio. Zeichen ≈ 750k Tokens — passt in Geminis 1M-Kontext (Ziel-Architektur Rolle 3)
 # CODE 48k: Linie S B3 (2026-10-22, echt) — Anfragen über zwei Dateien (~18k Zeichen) wurden bei 16k gekappt, die
 # Aufgabe am Ende fiel weg; die Code-Modelle der Architektur fassen 262k Tokens
-DEFAULT_MAX_CHARS = {CODE: 48000, RESEARCH: 24000, FIXED: 2000, CONVERSATION: 12000, REPO: 3_000_000, IMAGE: 4000}
+# DOCUMENT 2 Mio. ≈ 500k Tokens — eine angehängte Datei samt Frage, Rest von Geminis Kontext bleibt für die Antwort
+DEFAULT_MAX_CHARS = {CODE: 48000, RESEARCH: 24000, FIXED: 2000, CONVERSATION: 12000, REPO: 3_000_000, IMAGE: 4000,
+                     DOCUMENT: 2_000_000}
 DEFAULT_CONVERSATION_PROVIDERS = ("groq",)
 DEFAULT_REPO_PROVIDERS = ("gemini",)
 # Nutzer-Entscheidung 2026-10-22: Bilder und Bildschirmfotos dürfen zu Gemini (Ziel-Architektur Rolle 3). Ein Bild
 # lässt sich nicht bereinigen wie Text — was auf dem Bildschirm steht, geht mit hinaus.
 DEFAULT_IMAGE_PROVIDERS = ("gemini",)
+# Nutzer-Entscheidung 2026-10-27: angehängte Dateien, die das lokale Modell nicht am Stück lesen kann, dürfen
+# bereinigt zu Gemini (wie ganze Repositories). Kleine Dateien bleiben lokal (TrinityCore._attachment_answer).
+DEFAULT_DOCUMENT_PROVIDERS = ("gemini",)
 MIN_VAULT_LINE = 20          # kürzere Zeilen ("# Fakten", "- Tee") wären zu oft Zufallstreffer
 SECRET_KEY_HINTS = ("key", "token", "secret", "password", "passwort", "pin")
 
@@ -102,6 +111,8 @@ NEUTRAL_SYSTEM_PROMPTS = {
                    "keinen Zugriff auf Live-Daten wie Wetter, Nachrichten oder Kurse. Erfinde nichts — wenn du etwas "
                    "nicht weißt, sag es. Antworte in der Sprache, in der der Nutzer schreibt."),
     REPO: "Du analysierst ein Software-Repository. Antworte präzise, nenne Dateien und Funktionen beim Namen.",
+    DOCUMENT: ("Du beantwortest Fragen zu Dateien, die der Nutzer angehängt hat. Halte dich an ihren Inhalt; steht "
+               "etwas nicht darin, sag das. Antworte knapp, direkt und in der Sprache der Frage."),
     IMAGE: "Du beschreibst Bilder und Bildschirmfotos sachlich und knapp. Antworte in der Sprache der Frage.",
 }
 
@@ -197,6 +208,8 @@ class DataGate:
         self.repo_providers = _provider_set(cfg_get(settings, "data_gate.repo_providers", list(DEFAULT_REPO_PROVIDERS)))
         self.image_providers = _provider_set(cfg_get(settings, "data_gate.image_providers",
                                                      list(DEFAULT_IMAGE_PROVIDERS)))
+        self.document_providers = _provider_set(cfg_get(settings, "data_gate.document_providers",
+                                                        list(DEFAULT_DOCUMENT_PROVIDERS)))
         self.local_shortening = bool(cfg_get(settings, "data_gate.local_shortening", True))
         configured_max = cfg_get(settings, "data_gate.max_chars", {}) or {}
         self.max_chars = {**DEFAULT_MAX_CHARS, **{TASK_POLICIES.get(k, k): int(v) for k, v in configured_max.items()
@@ -230,6 +243,9 @@ class DataGate:
         if policy == IMAGE and name not in self.image_providers:
             allowed = ", ".join(sorted(self.image_providers)) or "keinen Anbieter"
             return f"Bilder gehen nur zu {allowed} (Datenschleuse S1.6)"
+        if policy == DOCUMENT and name not in self.document_providers:
+            allowed = ", ".join(sorted(self.document_providers)) or "keinen Anbieter"
+            return f"Angehängte Dateien gehen nur zu {allowed} (Datenschleuse S1.6)"
         return None
 
     def vault_lines(self) -> set[str]:
@@ -325,7 +341,7 @@ class DataGate:
         limit = self.max_chars.get(policy, DEFAULT_MAX_CHARS[CONVERSATION])
         cleaned: list[dict] = []
         last_user = max((i for i, m in enumerate(messages) if m.get("role") == "user"), default=-1)
-        if policy in (RESEARCH, CODE, REPO, IMAGE) and last_user >= 0 and len(messages) > 1:
+        if policy in (RESEARCH, CODE, REPO, IMAGE, DOCUMENT) and last_user >= 0 and len(messages) > 1:
             # "Recherche: nur Suchfrage", Codegen nur die Aufgabe — der Gesprächsverlauf bleibt zu Hause
             counts["verlauf_entfernt"] = len(messages) - 1
             messages, last_user = [messages[last_user]], 0
@@ -378,6 +394,9 @@ class DataGate:
                  "chars_after": len(payload) if passed.messages or passed.system_prompt else 0,
                  "payload_sha256": hashlib.sha256(payload.encode("utf-8")).hexdigest()[:16],
                  "preview": payload[:300] if decision.startswith("gesendet") else ""}
+        if passed.policy == DOCUMENT and entry["preview"]:
+            # Dateiinhalte stehen nie im Log (wie in HEUTE.md und interactions.json nur der Platzhalter)
+            entry["preview"] = f"[Datei-Inhalt, {entry['chars_after']} Zeichen]"
         try:
             if self.log_fn is not None:
                 self.log_fn("outbound_request", **entry)

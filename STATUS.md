@@ -3808,3 +3808,67 @@ Tests: +1 in `test_code_gen_service.py`, Anpassungen und Ergänzungen in `test_s
 
 **Nächster Schritt:** Runde 3 ist laut Zieldatei die letzte Runde dieses Schritts. Sie braucht ~2,5 h Rechenzeit und genug freien Speicher, also Trinity aus und nichts anderes laufen lassen. Gestartet wird sie nur auf deine Anweisung:
 `venv\Scripts\python.exe -m tools.beta_scenarios.linie_s.suggest_bench --evidence-run 2026-10-25_125403 --runs 3 --out tools\beta_scenarios\linie_s\results\2026-10-26_wirkung_r3`
+
+## 2026-10-27 — Live-Test, Schritt 1: Dateien im Chat
+
+**Auftrag:** Trinity live testen (Fragen, Monitoring, lange Sitzung). Fehlt die Möglichkeit, Dateien einzufügen, kommt sie dazu. Am Ende steht ein Bericht mit einem Behebungsplan.
+
+**Ausnahme von der Zieldatei:** Linie S sieht „Rahmen statt neuer Funktionen“ vor. Die Datei-Funktion ist ein ausdrücklicher Nutzer-Auftrag.
+
+**Nutzer-Entscheidungen 27.10.:**
+- alle Dateitypen, die gehen
+- große Dateien gehen zu Gemini (neue Regel der Datenschleuse)
+- Test mit einer Kopie des Vaults im Sandkasten
+- Befunde nur berichten und einen Behebungsplan machen
+
+**Vorher gab es keinen Weg, Dateien einzufügen.** Das galt für das HUD, das Dashboard, Telegram und Trinity Connect.
+
+**Neu**
+
+`backend/services/attachments.py` liest Dateien und bereitet sie auf:
+
+| Dateityp | Wie gelesen |
+|---|---|
+| Text und Code | UTF-8, sonst `charset_normalizer`, auch UTF-16 |
+| HTML | ohne Tags und Skripte |
+| PDF | `pypdf`, je Seite; eingescannte PDFs bekommen einen ehrlichen Hinweis |
+| Word (.docx) | `python-docx`, auch Tabellen |
+| Excel (.xlsx) | `openpyxl`, je Blatt |
+| PowerPoint (.pptx) | `python-pptx`, je Folie samt Notizen |
+| Bilder | bleiben Bilder und gehen an `VisionService` (Gemini, Regel vom 22.10.) |
+| Audio | `faster_whisper.decode_audio` → `STTService.transcribe` (Regel 2) |
+
+- **Klare Absage:** Video, Archive, Programme und alte Office-Formate.
+- **Grenzen:** bis 3 Dateien und je 20 MB (zusammen 30 MB).
+- **Lokaler Auszug:** bis 12.000 Zeichen liest qwen2.5:7b die ganze Datei. Bei größeren Dateien, falls Gemini nicht geht, nimmt Trinity den Anfang und die Stellen mit den Wörtern der Frage und sagt dazu, dass es ein Auszug ist.
+- **Anschlussfragen:** Die Datei bleibt 5 Chat-Züge im Gespräch (`attachments.keep_turns`).
+- Neue Pakete in `backend/requirements.txt`: `pypdf`, `python-docx`, `openpyxl`, `python-pptx` (lxml und et-xmlfile kommen als Abhängigkeiten mit).
+
+**Datenschleuse (`data_gate.py`)**
+- Neue Regel `dokument` (task_type `document`): `data_gate.document_providers` erlaubt standardmäßig nur `gemini`.
+- Höchstens 2 Mio. Zeichen, neutraler System-Prompt, kein Verlauf.
+- Bereinigt wie immer: Schlüssel, Vault-Zeilen, Pfade, E-Mail-Adressen und Namen.
+- Die Log-Vorschau zeigt nur „[Datei-Inhalt, N Zeichen]“.
+- Lecktest um den Datei-Fall erweitert: mit Schleuse weiter **0 Treffer**. Die Datei geht nur zu Gemini, zu Claude wird sie geblockt.
+
+**Router:** `ModelRouter.ask(local_only=True)` versucht nur die lokalen Modelle. Die Cloud bekäme wegen der Schleuse einen neutralen System-Prompt, also die Datei gar nicht.
+
+**Ablauf (`main.py`)**
+- Eine Nachricht **mit** Datei ist immer eine Frage zur Datei. Kein Stichwort im Text oder in der Datei löst einen Befehl aus („Öffne …“, „Merk dir …“). Ohne getippten Text fasst Trinity die Datei zusammen.
+- Solange die Datei aktiv ist, beantwortet `_run_attachment_turn` jede Chat-Frage mit ihr. Das läuft ohne Groq-Schnellweg und ohne Two-Stage; Befehle laufen wie immer.
+- In Chat, HEUTE.md und `interactions.json` steht nur der Platzhalter „📎 name (12 KB)“, `meta.attachments` hält Name, Art, Größe, Zeichen, Weg und Auszug. Die Faktenextraktion sieht die Datei nie.
+- `websockets.serve(max_size=…)` passt jetzt zur Dateigrenze (vorher 1 MiB).
+- Neue WS-Nachrichten: `attachments_clear` und der Broadcast `attachments`.
+
+**HUD (Electron)**
+- 📎-Knopf, Drag & Drop aufs Fenster und Strg+V.
+- Chips mit ✕ für angehängte Dateien; die aktive Datei erscheint als „im Gespräch“.
+- Neue Hilfsdatei `renderer/attachments.js` (wie `answer-meta.js`).
+- `main.js` verhindert jede Navigation des HUD-Fensters (wie im Setup-Fenster). Eine daneben fallende Datei ersetzt das HUD nicht mehr.
+- Preload und CSP sind unverändert.
+
+**Tests:** neu `test_attachments.py` (29) und `electron/test/attachments.test.js` (10), angepasst `test_linie_s_leak.py`. Volle Suite **2105 passed**, Electron **300**, `scan_files.py` 0 Funde. Hash der echten `settings.json` unverändert, echte Daten laut Snapshot unverändert (geändert ist nur `settings.example.json`).
+
+**Offen in CLAUDE.md:** Die neue `attachments.py` fehlt in der Ordnerliste. Die ändert nur der Nutzer; die Frage kommt am Ende.
+
+**Nächster Schritt:** Schritt 2, das Werkzeug für lange Sitzungen mit Monitoring (`linie_s/long_session.py`).

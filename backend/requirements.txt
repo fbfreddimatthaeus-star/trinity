@@ -52,6 +52,13 @@ playwright>=1.40.0
 # Screenshotten — Pillow + das bereits vorhandene pygetwindow reichen.
 pillow>=10.0.0
 
+# Dateien im Chat (2026-10-27, attachments.py): PDF, Word, Excel, PowerPoint lesen. Klein, reines Python
+# (lxml/et-xmlfile kommen als Wheels mit). Fehlt eines, sagt Trinity bei genau diesem Dateityp ehrlich ab.
+pypdf>=4.0
+python-docx>=1.1
+openpyxl>=3.1
+python-pptx>=1.0
+
 # WebResearchAgent (web_browser_service.py/web_research_agent.py) — playwright
 # (s.o.) im headless-Modus für Trinitys eigenständige Web-Recherche.
 # pyautogui: echter Maus-/Tastatur-Modus (windows_agent.py, NUR nach expliziter

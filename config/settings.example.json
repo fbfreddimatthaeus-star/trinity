@@ -287,6 +287,7 @@
     "conversation_memory": false,
     "repo_providers": ["gemini"],
     "image_providers": ["gemini"],
+    "document_providers": ["gemini"],
     "local_shortening": true,
     "private_terms": [],
     "max_chars": {"code": 48000, "research": 24000, "repo": 3000000}
@@ -349,6 +350,19 @@
     "show_model_label": true,
     "show_token_count": true,
     "feedback_buttons": true
+  },
+  "attachments": {
+    "enabled": true,
+    "max_file_mb": 20,
+    "max_total_mb": 30,
+    "max_files": 3,
+    "local_max_chars": 12000,
+    "keep_turns": 5,
+    "local_timeout_seconds": 90,
+    "cloud_provider": "gemini",
+    "cloud_models": ["", "gemini-flash-lite-latest"],
+    "cloud_timeout_seconds": 120,
+    "audio_max_minutes": 15
   },
   "apps": {
     "browser": "",

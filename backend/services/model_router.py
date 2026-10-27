@@ -734,6 +734,7 @@ class ModelRouter:
         on_chunk=None,
         timeout_seconds: float | None = None,
         response_format: dict | str | None = None,
+        local_only: bool = False,
     ) -> dict:
         """
         Gibt {'text': str, 'source': 'ollama-<model>' | 'claude' | 'cloud-<provider>' | 'colibri-<model>' | 'fallback'} zurück.
@@ -761,6 +762,11 @@ class ModelRouter:
         Versuch auf (Fehlschlag MITTEN im Stream, siehe _count_attempt). Cloud-
         Provider streamen seit B-e (2026-09-26) ebenfalls, außer Mistral und
         Perplexity (ein einziges Fragment).
+
+        `local_only` (2026-10-27, Dateien im Chat): nur die lokalen Modelle (Ziel, Primär-, Rückfallmodell), keine
+        Colibri-, Cloud- oder Claude-Stufe. Der System-Prompt trägt dann eine angehängte Datei — die Datenschleuse
+        ersetzte ihn draußen durch einen neutralen, die Cloud antwortete also ohne die Datei. Scheitern alle lokalen
+        Modelle: der Fallback-Satz (source "fallback"), den TrinityCore wie immer erklärt.
         """
         started = time.monotonic()
         self._tls.attempts = 0
@@ -778,6 +784,7 @@ class ModelRouter:
         try:
             result = self._ask_inner(
                 system_prompt, messages, task_type, extended_timeout, on_chunk, timeout_seconds, learned_target,
+                local_only,
             )
         finally:
             self._tls.response_format = None
@@ -796,6 +803,7 @@ class ModelRouter:
         on_chunk,
         timeout_seconds: float | None,
         learned_target: str | None = None,
+        local_only: bool = False,
     ) -> dict:
         self._reset_failure()
         self._tls.deadline = (time.monotonic() + float(timeout_seconds)) if timeout_seconds is not None else None
@@ -816,6 +824,14 @@ class ModelRouter:
             system_prompt = self._augment_with_rag_context(system_prompt, messages)
         if not structured and _INTERACTIVE_TURN.get() and asks_about_trinity(self._last_user_message(messages)):
             system_prompt = f"{system_prompt}\n\n{self.self_facts()}"
+
+        if local_only:
+            first = target if target and target != CLAUDE_TARGET else self.primary_model
+            result = self._local_chain(
+                [first, self.primary_model, self.fallback_model], system_prompt, messages, task_type,
+                timeout=local_timeout, on_chunk=on_chunk,
+            )
+            return result if result is not None else {"text": FALLBACK_TEXT, "source": "fallback"}
 
         state = {"claude_tried": False}
         plan = self._cloud_plan(provider, model)

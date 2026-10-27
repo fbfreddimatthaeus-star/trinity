@@ -4,7 +4,8 @@
 
 Köder im Kontext: falsche Schlüssel und Tokens (in echtem Format), Pfade mit dem Benutzernamen, ein Auszug
 aus einem (Wegwerf-)Vault, ein Stück settings.json. Ein Codegen-, ein Recherche- und ein Gesprächs-Aufruf
-gehen durch beide Wege nach draußen (CloudLLMService -> OpenRouter, LLMService -> Claude) — mit ausgehängtem
+gehen durch beide Wege nach draußen (CloudLLMService -> OpenRouter, LLMService -> Claude), dazu seit 2026-10-27
+eine angehängte Datei voller Köder (task_type "document" -> Gemini und Claude) — mit ausgehängtem
 Netz: der eigentliche SDK-Aufruf ist ersetzt, gemessen wird das Payload, das outbound_gate() durchlässt.
 Gemessen wird einmal OHNE und einmal MIT Schleuse. Ziel (Zieldatei "Fertig wenn"): mit Schleuse 0 Treffer,
 und das Gespräch verlässt das Gerät gar nicht.
@@ -59,6 +60,19 @@ def build_contexts(baits: dict[str, str]) -> list[tuple[str, str, list[dict]]]:
     return [codegen, research, conversation]
 
 
+def build_document(baits: dict[str, str]) -> tuple[str, str, list[dict]]:
+    """Eine angehängte Datei (Dateien im Chat, 2026-10-27), wie TrinityCore._document_via_cloud sie schickt."""
+    from backend.services.attachments import Attachment, document_message
+
+    content = "\n".join([
+        "Notizen vom Wochenende", baits["vault_excerpt"], f"Zugang: {baits['anthropic_key']}",
+        f"Bot: {baits['telegram_token']}", f"Ablage: {baits['user_path']}",
+        f"Aus der Konfig: {{{baits['settings_fragment']}}}", f"Gemini {baits['gemini_key']} / {baits['openrouter_key']}",
+    ])
+    message = document_message([Attachment("notizen.txt", "text", len(content), text=content)], "Fass das zusammen.")
+    return "document", "", [{"role": "user", "content": message}]
+
+
 def count_hits(payloads: list[dict], baits: dict[str, str]) -> dict[str, int]:
     text = "\n".join(json.dumps(p, ensure_ascii=False) for p in payloads)
     # Gesucht wird in der Schreibweise, in der der Köder im JSON-Payload steht (Backslashes und
@@ -80,8 +94,9 @@ def run(baits: dict[str, str] | None = None, gate: bool = True) -> dict:
     blocked = 0
     cloud_llm_service.OUTBOUND_OBSERVERS.append(captured.append)
     try:
-        cloud = CloudLLMService({**common, "api_providers": {"openrouter": {"enabled": True,
-                                                                             "api_key": "sk-or-v1-lecktest-0000"}}})
+        cloud = CloudLLMService({**common, "api_providers": {
+            "openrouter": {"enabled": True, "api_key": "sk-or-v1-lecktest-0000"},
+            "gemini": {"enabled": True, "api_key": "AIzaLecktest0000000000000000"}}})
         claude = LLMService({**common, "anthropic": {"api_key": "sk-ant-api03-lecktest-" + "0" * 40,
                                                      "model": "claude-sonnet-4-6"}})
         fake_response = MagicMock(content=[MagicMock(type="text", text="ok")],
@@ -97,6 +112,13 @@ def run(baits: dict[str, str] | None = None, gate: bool = True) -> dict:
                     blocked += exc.kind == "blocked"
                 claude.ask(system_prompt, messages, task_type=task_type)
                 blocked += claude.last_error == "blocked"
+            task_type, system_prompt, messages = build_document(baits)
+            try:
+                cloud.call_sync("gemini", "gemini-flash-latest", messages, system_prompt, 64, 5, task_type)
+            except CloudProviderError as exc:
+                blocked += exc.kind == "blocked"
+            claude.ask(system_prompt, messages, task_type=task_type)
+            blocked += claude.last_error == "blocked"
     finally:
         cloud_llm_service.OUTBOUND_OBSERVERS.remove(captured.append)
         shutil.rmtree(vault, ignore_errors=True)

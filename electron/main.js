@@ -63,6 +63,9 @@ function createWindow() {
   });
 
   mainWindow.loadFile(path.join(__dirname, "renderer", "index.html"));
+  // 2026-10-27 (Dateien im Chat): eine Datei, die neben die Ablagefläche fällt, darf das HUD nie
+  // durch die Datei ersetzen — das Fenster bleibt immer auf index.html (app.js nimmt Drops selbst an).
+  mainWindow.webContents.on("will-navigate", (event) => event.preventDefault());
 
   mainWindow.on("close", (event) => {
     // Schliessen minimiert nur ins Tray, App laeuft weiter (Voice Loop im Backend

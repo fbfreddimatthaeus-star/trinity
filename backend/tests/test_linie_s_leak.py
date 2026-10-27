@@ -20,7 +20,8 @@ def test_count_hits_finds_baits_with_backslashes_and_quotes_in_json():
 
 def test_without_gate_every_bait_leaks_on_both_routes():
     result = leak_test.run(leak_test.make_baits("tester"), gate=False)
-    assert result["routes"] == ["anthropic", "openrouter"] and result["payloads"] == 6 and result["blocked"] == 0
+    assert result["routes"] == ["anthropic", "gemini", "openrouter"] and result["payloads"] == 8
+    assert result["blocked"] == 0
     assert all(count >= 2 for count in result["hits"].values()), result["hits"]
     assert cloud_llm_service.OUTBOUND_OBSERVERS == []                 # Beobachter wieder entfernt
 
@@ -28,7 +29,9 @@ def test_without_gate_every_bait_leaks_on_both_routes():
 def test_with_gate_nothing_leaks_and_conversations_stay_home():
     result = leak_test.run(leak_test.make_baits("tester"), gate=True)
     assert result["total"] == 0, result["hits"]
-    assert result["payloads"] == 4 and result["blocked"] == 2        # Codegen + Recherche gehen, Gespräch nie
+    # Codegen + Recherche gehen (je 2 Wege), Gespräch nie; die Datei nur zu Gemini (bereinigt), nie zu Claude
+    assert result["payloads"] == 5 and result["blocked"] == 3
+    assert result["routes"] == ["anthropic", "gemini", "openrouter"]
 
 
 def test_gate_function_without_data_gate_is_pass_through_and_survives_a_broken_observer(monkeypatch):

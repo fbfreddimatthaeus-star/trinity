@@ -45,6 +45,7 @@ from backend.services.code_gen_service import CodeGenService
 from backend.services.codebase_learner import CodebaseLearner
 from backend.services.codebase_rag import CodebaseRAG
 from backend.services import user_messages
+from backend.services import attachments as file_attachments
 from backend.services.colibri_service import ColibriService
 from backend.services.config import DEFAULT_PRIMARY_MODEL
 from backend.services.data_gate import local_query_shortener
@@ -525,6 +526,10 @@ class TrinityCore:
         # eine turn_id, das Feedback wird zur stärksten Lernquelle des Routers.
         self.feedback_buttons = bool(cfg_get(settings, "ui.feedback_buttons", False))
         self._answer_tls = threading.local()  # Beschriftung der Antwort, die DIESER Thread zuletzt erzeugte
+        # 2026-10-27 (Nutzer-Auftrag): Dateien im Chat. Die zuletzt angehängten bleiben `attachments.keep_turns`
+        # Chat-Züge im Gespräch, damit Anschlussfragen zur Datei funktionieren (siehe attachments.py).
+        self.attachment_settings = file_attachments.settings_for(settings)
+        self._attachments = file_attachments.ActiveAttachments(self.attachment_settings["keep_turns"])
 
         self.clients: set = set()
         self.state = "idle"
@@ -1289,7 +1294,7 @@ class TrinityCore:
             }
         return {"chat": text_reply, "speech": text_reply, "action": None, "image": None, "stage": None}
 
-    def process_turn(self, text: str, speak: bool = True) -> dict:
+    def process_turn(self, text: str, speak: bool = True, attachments: list | None = None) -> dict:
         """
         Gemeinsamer Pfad für Voice Loop + Text-Turn + Dashboard-Chat:
         klassifiziert den Intent (chat/remember/code/builder/windows/email/
@@ -1312,7 +1317,13 @@ class TrinityCore:
         wurde, damit das HUD alle drei gleich anzeigen kann. Two-Stage-
         Antworten broadcasten ihre eigenen Nachrichten selbst (siehe
         `_run_two_stage_turn`), pro Sprech-Häppchen eine.
+
+        `attachments` (2026-10-27): angehängte Dateien als WS-Nutzlast — dann ist die Nachricht eine Frage zur
+        Datei (siehe _process_file_turn). Ist noch eine Datei aus einem früheren Zug aktiv, beantwortet
+        _run_attachment_turn jede Chat-Frage mit ihr; Befehle laufen wie immer.
         """
+        if attachments:
+            return self._process_file_turn(text, attachments, speak)
         self.broadcast({"type": "message", "role": "user", "text": text})
         # Sprache dieses Gesprächs für Stimme und Rückmeldungen: kurze Antworten ("Eight legs.", "Spotify
         # geöffnet.") verraten ihre Sprache nicht bzw. kommen aus festen deutschen Texten
@@ -1394,6 +1405,8 @@ class TrinityCore:
                 self.broadcast({"type": "stage", **outcome["stage"]})
             completed = self._speak_with_interrupt(speech_reply, speak=speak)
             result = {"reply": chat_reply, "source": "orchestrator", "interrupted": not completed}
+        elif self._attachments.active:
+            result = self._run_attachment_turn(text, speak)
         elif self._should_two_stage(text, intent):
             result = self._run_two_stage_turn(text, classify_task_type(text), speak=speak)
         else:
@@ -1416,6 +1429,190 @@ class TrinityCore:
 
         self.last_source = result.get("source")
         return result
+
+    # ------------------------------------------------------------------
+    # Dateien im Chat (2026-10-27, Nutzer-Auftrag; attachments.py)
+    # ------------------------------------------------------------------
+    def clear_attachments(self) -> None:
+        if self._attachments.clear():
+            logger.info("Angehängte Datei aus dem Gespräch entfernt")
+        self._broadcast_attachments()
+
+    def _broadcast_attachments(self) -> None:
+        """Das HUD zeigt die aktive Datei als Chip (mit ✕) — nur Name, Art, Größe, nie der Inhalt."""
+        self.broadcast({"type": "attachments", "items": self._attachments.summary()})
+
+    def _process_file_turn(self, text: str, attachments: list, speak: bool) -> dict:
+        """Eine Nachricht MIT Datei ist eine Frage zur Datei: kein Stichwort im getippten Text (und erst recht
+        keins IN der Datei — „Öffne …“, „Merk dir …“) löst einen Befehl aus. Ohne getippten Text fasst Trinity
+        die Datei zusammen. In Chat, Sitzung und Logs steht nur der Platzhalter („📎 name (12 KB)“)."""
+        typed = (text or "").strip()
+        shown_files = [
+            file_attachments.placeholder(
+                file_attachments.safe_name(item.get("name")),
+                item.get("size") if isinstance(item.get("size"), int) else len(str(item.get("data") or "")) * 3 // 4,
+            )
+            for item in attachments if isinstance(item, dict)
+        ]
+        shown = "\n".join([typed, *shown_files]) if typed else "\n".join(shown_files)
+        self.broadcast({"type": "message", "role": "user", "text": shown})
+        turn_language = self._reply_language(typed) if typed else language.GERMAN
+        self.tts.turn_language = turn_language
+        self.orchestrator.turn_language = turn_language
+
+        files, problems = file_attachments.decode_payloads(attachments, self.settings)
+        read = [file_attachments.read_attachment(name, data, self.settings, stt=self.stt) for name, data in files]
+        problems += [f"{att.name}: {att.error}" for att in read if att.error]
+        usable = [att for att in read if att.usable]
+        if usable:
+            self._attachments.set(usable)
+            self._broadcast_attachments()
+            logger.info("Datei(en) im Chat: %s", ", ".join(f"{a.name} ({a.kind}, {a.chars} Zeichen)" for a in usable))
+        if problems:
+            problem_text = "Das konnte ich nicht lesen — " + " ".join(problems)
+            if not usable:
+                self_optimize.log_interaction(shown, problem_text, intent="attachment", source="orchestrator")
+                self.memory.log_message("user", shown)
+                self.memory.log_message("trinity", problem_text)
+                self.broadcast({"type": "message", "role": "trinity", "text": problem_text})
+                completed = self._speak_with_interrupt(problem_text, speak=speak)
+                self.last_source = "orchestrator"
+                return {"reply": problem_text, "source": "orchestrator", "interrupted": not completed}
+            self.broadcast({"type": "message", "role": "trinity", "text": problem_text})
+        if not typed:
+            typed = (file_attachments.DEFAULT_QUESTION_EN if turn_language == language.ENGLISH
+                     else file_attachments.DEFAULT_QUESTION)
+        return self._run_attachment_turn(typed, speak, logged_user=shown)
+
+    def _run_attachment_turn(self, text: str, speak: bool, logged_user: str | None = None) -> dict:
+        stream_id = self._stream_id() if self.streaming_enabled else None
+        on_chunk = self._make_stream_broadcaster(stream_id) if stream_id else None
+        answer = self._attachment_answer(text, on_chunk, logged_user or text)
+        answer_meta = self._take_answer_meta()
+        if stream_id:
+            self.broadcast({"type": "stream_chunk", "stream_id": stream_id, "text": "", "done": True})
+        self._broadcast_trinity_message(answer["text"], stream_id=stream_id, meta=answer_meta)
+        self._broadcast_attachments()                       # ein Zug weniger — oder die Datei ist jetzt weg
+        completed = self._speak_with_interrupt(answer["text"], speak=speak)
+        self.last_source = answer.get("source")
+        return {"reply": answer["text"], "source": answer["source"], "interrupted": not completed}
+
+    def _attachment_answer(self, text: str, on_chunk, logged_user: str) -> dict:
+        """Kleine Dateien liest das lokale Modell ganz (mit Gedächtnis, ohne Groq und ohne Cloud-Rückfall — die
+        Datei steckt im System-Prompt). Größere gehen durch die Datenschleuse zu Gemini (Nutzer-Entscheidung
+        2026-10-27); geht das nicht, liest das lokale Modell die passenden Stellen und sagt das dazu. Bilder
+        beantwortet VisionService (Gemini, Datenschleuse "bild")."""
+        items = self._attachments.use()
+        limits = self.attachment_settings
+        english = self._reply_language(text) == language.ENGLISH
+        images = [att for att in items if att.kind == "image"]
+        documents = [att for att in items if att.kind != "image"]
+        route, excerpt = "lokal", False
+        result: dict | None = None
+        if images:
+            described = []
+            for att in images:
+                question = text if not documents else "Beschreibe das Bild genau, samt allem lesbaren Text."
+                reply = self.vision.analyze_image_bytes(att.image_bytes, prompt=file_attachments.vision_prompt(question))
+                if reply:
+                    described.append((att, str(reply).strip()))
+            route = "bild"
+            if not documents:
+                if described:
+                    answer = described[0][1] if len(described) == 1 else "\n".join(
+                        f"{att.name}: {reply}" for att, reply in described)
+                    used_cloud = (self.cloud.last_usage() or {}).get("provider") == self.vision.cloud_provider
+                    source = f"cloud-{self.vision.cloud_provider}" if used_cloud else f"ollama-{self.vision.model}"
+                    result = {"text": answer, "source": source}
+                else:
+                    result = {"text": self._vision_unavailable_text(english), "source": "orchestrator"}
+            else:
+                documents += [file_attachments.Attachment(att.name, "image", att.size, text=f"Bildinhalt: {reply}")
+                              for att, reply in described]
+        if result is None:
+            total = sum(att.chars for att in documents)
+            if total > int(limits["local_max_chars"]):
+                result = self._document_via_cloud(documents, text)
+                if result is not None:
+                    route = "gemini"
+            if result is None:
+                block, excerpt = file_attachments.context_block(documents, text, int(limits["local_max_chars"]))
+                note = ""
+                if excerpt:
+                    note = ("(The file is too big to read in full here — I read the matching parts.) " if english
+                            else "(Die Datei ist zu groß, um sie hier ganz zu lesen — ich habe die passenden Stellen "
+                                 "gelesen.) ")
+                    if on_chunk is not None:
+                        on_chunk(note)
+                result = self._local_file_answer(text, block, on_chunk)
+                if note and result.get("source") != "fallback":
+                    result = {**result, "text": note + str(result.get("text", ""))}
+                route = "lokal" if route != "bild" else "bild+lokal"
+
+        self._answer_tls.meta = self._answer_meta(result.get("source"))
+        if result.get("source") == "fallback":
+            result = self._explain_fallback(result)
+        meta: dict = {"attachments": [{**att.summary(), "route": route, "excerpt": excerpt} for att in items]}
+        last_decision = getattr(self.router, "last_decision", None)
+        decision = last_decision() if callable(last_decision) and "lokal" in route else None
+        if isinstance(decision, RoutingDecision):
+            meta["routing"] = decision.model_dump()
+        if self.feedback_buttons and result.get("source") not in ("fallback", "orchestrator"):
+            meta["turn_id"] = uuid.uuid4().hex[:12]
+            self._answer_tls.meta = {**(self._answer_tls.meta or {}), "turn_id": meta["turn_id"]}
+        self_optimize.log_interaction(logged_user, result["text"], intent="default", source=result["source"], meta=meta)
+        self.memory.log_message("user", logged_user)
+        if result.get("source") != "fallback":
+            self.memory.log_message("trinity", result["text"])
+        self.memory.maybe_compress_session(model_router=self.router)
+        return result
+
+    def _local_file_answer(self, text: str, block: str, on_chunk) -> dict:
+        context = self.memory.get_context(current_message=text, model_router=self.router)
+        system_prompt = (context["combined"] or SYSTEM_PROMPT_DEFAULT) + "\n\n" + block
+        system_prompt += VOICE_STYLE_INSTRUCTION + honesty_instruction() + STYLE_REMINDER
+        if self._reply_language(text) == language.ENGLISH:
+            system_prompt += language.ENGLISH_REPLY_INSTRUCTION
+        kwargs = {"task_type": "default", "local_only": True,
+                  "timeout_seconds": float(self.attachment_settings["local_timeout_seconds"])}
+        if on_chunk is not None:
+            kwargs["on_chunk"] = on_chunk
+        with interactive_turn():
+            return self.router.ask(system_prompt, [{"role": "user", "content": text}], **kwargs)
+
+    def _document_via_cloud(self, documents: list, text: str) -> dict | None:
+        """Große Datei -> Gemini, durch die Datenschleuse (task_type "document": nur document_providers, bereinigt,
+        neutraler System-Prompt, kein Verlauf, kein Gedächtnis). None -> lokal mit Auszug (Regel 4)."""
+        limits = self.attachment_settings
+        provider = str(limits.get("cloud_provider") or "").strip().lower()
+        if not provider or self.cloud is None or not self.cloud.is_usable(provider):
+            return None
+        message = file_attachments.document_message(documents, text)
+        models = limits.get("cloud_models") if isinstance(limits.get("cloud_models"), list) else [""]
+        for model in models or [""]:
+            try:
+                reply = self.cloud.call_sync(provider, str(model or "") or None, [{"role": "user", "content": message}],
+                                             system_prompt="", max_tokens=2048,
+                                             timeout=float(limits["cloud_timeout_seconds"]), task_type="document")
+            except Exception as exc:  # noqa: BLE001 — Regel 4: dann eben lokal
+                logger.info("Datei über %s/%s nicht beantwortet: %s", provider, model or "Standard", exc)
+                if getattr(exc, "kind", "") in ("blocked", "no_key", "sdk_missing", "daily_quota"):
+                    return None
+                continue
+            answer = str(reply.get("text") or "").strip()
+            if answer:
+                return {"text": answer, "source": f"cloud-{provider}"}
+        return None
+
+    def _vision_unavailable_text(self, english: bool) -> str:
+        reason = {
+            "cloud_unavailable": "Gemini ist für Bilder nicht eingerichtet (Models-Panel)",
+            "cloud_failed": "Gemini hat gerade nicht geantwortet — versuch es gleich noch einmal",
+            "memory": "zu wenig freier Arbeitsspeicher für das lokale Bildmodell",
+            "model_missing": "das lokale Bildmodell ist nicht installiert",
+        }.get(getattr(self.vision, "last_error", None) or "", "die Bildanalyse ist ausgeschaltet (vision.enabled)")
+        text = f"Das Bild kann ich gerade nicht auswerten: {reason}."
+        return user_messages.to_english(text) if english else text
 
     def run_conversation_cycle(self, text_source=None, hint_on_silence: bool = True) -> dict:
         """
@@ -1768,12 +1965,17 @@ class TrinityCore:
         elif msg_type == "wake":
             self._on_manual_wake()
         elif msg_type == "text":
-            # Text-Eingabe direkt vom Electron-UI (z.B. Debug/Tastatur-Fallback)
+            # Text-Eingabe direkt vom Electron-UI (z.B. Debug/Tastatur-Fallback). Seit 2026-10-27 optional mit
+            # angehängten Dateien: `attachments: [{name, size, data (Base64)}]`, siehe attachments.py.
             text = data.get("text", "")
-            if text.strip():
+            files = data.get("attachments") if isinstance(data.get("attachments"), list) else None
+            if text.strip() or files:
                 threading.Thread(
-                    target=lambda: self._handle_text_turn(text), daemon=True
+                    target=lambda: self._handle_text_turn(text, files), daemon=True
                 ).start()
+        elif msg_type == "attachments_clear":
+            # ✕ am Datei-Chip im HUD: die Datei verlässt das Gespräch sofort
+            self.clear_attachments()
         elif msg_type == "builder_mode":
             # TrinityOS Builder — Haupt-HUD meldet sich beim Öffnen/Schließen
             # des zweiten Modus an -> schneller 5s-Broadcast-Zyklus statt
@@ -2398,9 +2600,12 @@ class TrinityCore:
         except Exception as exc:  # noqa: BLE001
             logger.debug("setup_info konnte nicht gesendet werden: %s", exc)
 
-    def _handle_text_turn(self, text: str) -> None:
+    def _handle_text_turn(self, text: str, attachments: list | None = None) -> None:
         self._set_state("thinking")
-        self.process_turn(text)
+        if attachments:
+            self.process_turn(text, attachments=attachments)
+        else:
+            self.process_turn(text)
         self._set_state("idle" if not self._loop_running else "listening")
 
     def _handle_toggle_node(self, node_id: str) -> None:
@@ -2929,6 +3134,9 @@ async def main_async() -> None:
     ws_token = write_ws_token() if cfg_get(settings, "websocket.require_token", True) else None
     server = await websockets.serve(
         handler, host, port, origins=WS_ALLOWED_ORIGINS, process_request=make_ws_token_check(ws_token),
+        # 2026-10-27: angehängte Dateien kommen als Base64 im Chat — die Standardgrenze (1 MiB) trennte sonst schon
+        # bei einer kleinen PDF die Verbindung
+        max_size=file_attachments.ws_max_size(settings),
     )
     logger.info("WebSocket-Server läuft auf ws://%s:%s", host, port)
 

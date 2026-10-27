@@ -287,11 +287,115 @@
     }
   }
 
-  function sendText() {
+  // --------------------------------------------------------------
+  // 2026-10-27 (Nutzer-Auftrag) — Dateien im Chat: 📎-Knopf, Drag & Drop aufs Fenster,
+  // Einfügen (Strg+V). Der Inhalt geht als Base64 mit der Nachricht (`attachments`), das
+  // Backend liest ihn (backend/services/attachments.py) und hält die Datei ein paar Züge im
+  // Gespräch — solange zeigt die Leiste sie als "im Gespräch" mit ✕ (WS `attachments`).
+  // --------------------------------------------------------------
+  const Attach = window.TrinityAttachments;
+  const attachBtn = document.getElementById("attach-btn");
+  const attachInput = document.getElementById("attach-input");
+  const attachBar = document.getElementById("attach-bar");
+  const chatBar = document.querySelector(".chat-bar");
+  let pendingFiles = []; // angehängt, noch nicht gesendet
+  let activeFiles = []; // laut Backend noch im Gespräch
+
+  function makeChip(label, removeLabel, onRemove, active) {
+    const chip = document.createElement("div");
+    chip.className = active ? "attach-chip active" : "attach-chip";
+    const name = document.createElement("span");
+    name.textContent = label;
+    name.title = label;
+    const remove = document.createElement("button");
+    remove.type = "button";
+    remove.textContent = "✕";
+    remove.title = removeLabel;
+    remove.setAttribute("aria-label", removeLabel);
+    remove.addEventListener("click", onRemove);
+    chip.append(name, remove);
+    return chip;
+  }
+
+  function renderAttachBar() {
+    if (!attachBar || !Attach) return;
+    while (attachBar.firstChild) attachBar.removeChild(attachBar.firstChild);
+    pendingFiles.forEach((file, index) => {
+      attachBar.appendChild(makeChip(Attach.chipLabel(file.name, file.size), "Datei entfernen", () => {
+        pendingFiles.splice(index, 1);
+        renderAttachBar();
+      }, false));
+    });
+    if (!pendingFiles.length) {
+      activeFiles.forEach((item) => {
+        const label = `${Attach.chipLabel(item.name, item.size)} · im Gespräch`;
+        attachBar.appendChild(makeChip(label, "Datei aus dem Gespräch nehmen", () => send({ type: "attachments_clear" }), true));
+      });
+    }
+    attachBar.hidden = attachBar.childElementCount === 0;
+  }
+
+  function addFiles(fileList) {
+    if (!Attach) return;
+    const { accepted, rejected } = Attach.checkFiles(pendingFiles, Array.from(fileList || []));
+    pendingFiles = pendingFiles.concat(accepted);
+    rejected.forEach((item) => appendMessage("trinity", `${item.name}: ${item.reason}`));
+    renderAttachBar();
+    textInput.focus();
+  }
+
+  attachBtn?.addEventListener("click", () => attachInput?.click());
+  attachInput?.addEventListener("change", () => {
+    addFiles(attachInput.files);
+    attachInput.value = "";
+  });
+  // Ohne preventDefault navigiert Electron zur abgelegten Datei — das HUD wäre weg.
+  window.addEventListener("dragover", (e) => {
+    if (!Attach?.hasFiles(e.dataTransfer)) return;
+    e.preventDefault();
+    chatBar?.classList.add("drag-over");
+  });
+  window.addEventListener("dragleave", (e) => {
+    if (e.relatedTarget === null) chatBar?.classList.remove("drag-over");
+  });
+  window.addEventListener("drop", (e) => {
+    if (!Attach?.hasFiles(e.dataTransfer)) return;
+    e.preventDefault();
+    chatBar?.classList.remove("drag-over");
+    addFiles(e.dataTransfer.files);
+  });
+  textInput.addEventListener("paste", (e) => {
+    const files = e.clipboardData?.files;
+    if (files && files.length) {
+      e.preventDefault();
+      addFiles(files);
+    }
+  });
+
+  async function sendText() {
     const text = textInput.value.trim();
-    if (!text) return;
-    send({ type: "text", text });
+    if (!pendingFiles.length) {
+      if (!text) return;
+      send({ type: "text", text });
+      textInput.value = "";
+      return;
+    }
+    if (!ws || ws.readyState !== WebSocket.OPEN) {
+      appendMessage("trinity", "Keine Verbindung zum Backend — die Datei bleibt angehängt.");
+      return;
+    }
+    const files = pendingFiles;
+    pendingFiles = [];
     textInput.value = "";
+    renderAttachBar();
+    try {
+      const attachments = await Promise.all(
+        files.map(async (file) => Attach.payloadFor(file.name, file.size, Attach.toBase64(await file.arrayBuffer()))),
+      );
+      send({ type: "text", text, attachments });
+    } catch (err) {
+      appendMessage("trinity", "Die Datei ließ sich nicht lesen.");
+    }
   }
   sendBtn.addEventListener("click", sendText);
   textInput.addEventListener("keydown", (e) => {
@@ -550,6 +654,9 @@
         appendOnboarding(data);
       } else if (data.type === "dashboard_data") {
         renderDashboardData(data);
+      } else if (data.type === "attachments") {
+        activeFiles = Array.isArray(data.items) ? data.items : [];
+        renderAttachBar();
       }
     };
   }
