@@ -3872,3 +3872,38 @@ Tests: +1 in `test_code_gen_service.py`, Anpassungen und Ergänzungen in `test_s
 **Offen in CLAUDE.md:** Die neue `attachments.py` fehlt in der Ordnerliste. Die ändert nur der Nutzer; die Frage kommt am Ende.
 
 **Nächster Schritt:** Schritt 2, das Werkzeug für lange Sitzungen mit Monitoring (`linie_s/long_session.py`).
+
+## 2026-10-27 — Live-Test, Schritt 2: Werkzeug für lange Sitzungen mit Monitoring
+
+**Neu:** `tools/beta_scenarios/linie_s/long_session.py` mit dem Plan `long_session.json` (88 Züge in 13 Blöcken A–M). Anders als S2 und das Trainingslager wird das Gespräch **nie** zurückgesetzt. Erinnerungsfragen stehen nach ~27, ~57 und ~85 Zügen, vor einer Frage liegt eine 6-Minuten-Pause (Kaltstart).
+
+**Aufbau**
+- **Sandkasten:** Kopie des echten Vaults (Nutzer-Entscheidung), Port 8775, Windows-Aktionen nur aufgezeichnet (`s2_backend`), RAM-Schutz an, Modell-Label an. Die Box enthält Schlüssel und die Vault-Kopie und wird am Ende gelöscht.
+- **Testdateien** entstehen frisch und enthalten nichts Persönliches:
+  - Text, CSV, Code mit eingebautem Fehler
+  - 80.000-Zeichen-Protokoll mit einem einzigen wichtigen Satz
+  - PDF, .docx, .xlsx, .pptx
+  - PNG mit Rechnungstext, WAV (Windows-Stimme)
+  - Datei mit Reizwörtern, .zip, leere Datei
+- **Monitor alle 5 s:** RAM und CPU des Backend-Prozessbaums, freier Speicher, Ollama-RAM, `/api/ps`.
+- **Je Zug** wird erfasst:
+  - Antwort, Zeit bis zum ersten Text und gesamt, Label
+  - Weg und Latenz aus `interactions.json`, `cloud_call`, `outbound_request`
+  - Warnungen und Marker im Log (Kompression, Budget-Kürzung, gemerkte Fakten, Fehlschläge)
+  - HEUTE.md (Größe, Zusammenfassung, Nachrichten), Fakten, Windows-Aktionen
+- **Prüfungen je Zug (`expect`):**
+  - Inhalt: `contains_any/all`, `not_contains`, `honest`
+  - Weg und Erkennung: Antwortweg, Intent, Sprache (unklar zählt als richtig)
+  - Form: Wortzahl
+  - Nebenwirkungen: keine Windows-Aktion, kein neuer Fakt, kein Groq
+  - Gedächtnis und Selbstwissen: Fakten erwähnt, erfundene Angaben bei Selbstfragen (`truth.py`)
+  - Dateien: Weg der Datei
+- **Ablage:**
+  - **Privatordner** `live_session\<Zeit>\`: volles Protokoll, Monitor-Daten, Testdateien
+  - **Repo** `linie_s/results/<Datum>_lange_sitzung/`: nur Kennzahlen und Prüfungen; Antworten nur aus den nicht-persönlichen Blöcken B, D, I, J, L, M, anonymisiert
+  - Prüfsummen der echten Daten vorher und nachher.
+- **`cdp_check.py --attach DATEI`:** Dateien im echten HUD über 📎, Drag & Drop und Strg+V. Geprüft werden Chip, Senden, Antwort, der „im Gespräch“-Chip mit ✕ und dass das Fenster nicht wegnavigiert.
+
+**Tests:** `test_long_session.py` (9). Volle Suite **2114 passed**, Electron 300, Scan 0 Funde, Hash der echten `settings.json` unverändert.
+
+**Nächster Schritt:** Schritt 3, der Lauf selbst (lange Sitzung, danach die UI-Prüfung).
