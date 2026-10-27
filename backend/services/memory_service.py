@@ -376,6 +376,11 @@ class MemoryService:
             content = content.rstrip("\n") + f"\n\n**{label}:** {text}\n"
             self._write(self._heute_path(), content)
 
+    def pending_message_count(self) -> int:
+        """Wie viele Nachrichten gerade unkomprimiert im Verlauf von HEUTE.md stehen."""
+        with self._session_lock:
+            return len(self._parse_heute(self._ensure_today())[1])
+
     def maybe_compress_session(self, model_router=None) -> bool:
         """
         Fasst Sessions/HEUTE.md zusammen, sobald >= compress_after Nachrichten
@@ -452,10 +457,14 @@ class MemoryService:
             # der Sitzung („Ich nutze qwen2.5:7b“, „Mein Wake-Word ist Trinity“) als „Fakten über dich“ auf
             parts = [
                 f"[IDENTITÄT]\n{identity}" if identity else "",
-                f"[FAKTEN über deinen Nutzer]\n{facts}" if facts else "",
+                # Tagestest-Befund „fakten-herkunft“ (2026-10-27, echt): „Was weißt du über mich?“ — „aus unserem
+                # bisherigen Gespräch abgeleitet“, dazwischen Sätze aus der Sitzung als Fakten
+                f"[FAKTEN über deinen Nutzer — dauerhaft in deinem Gedächtnis gespeichert, nicht aus diesem Gespräch]\n"
+                f"{facts}" if facts else "",
                 (f"[SESSION — heute bisher besprochen. „Trinity sagte“ sind deine eigenen Aussagen, keine Fakten über "
-                 f"den Nutzer. Was hier und in den letzten Nachrichten nicht steht, weißt du über dieses Gespräch "
-                 f"nicht.]\n{summary}") if summary else "",
+                 f"den Nutzer; Merkposten sind seine eigenen Worte von heute. Fragt er, was du über ihn weißt: zuerst die "
+                 f"FAKTEN, dann getrennt, was er heute erzählt hat. Was hier und in den letzten Nachrichten nicht steht, "
+                 f"weißt du über dieses Gespräch nicht.]\n{summary}") if summary else "",
                 "[AKTIV — die letzten Nachrichten]" if active_subset else "",
             ]
             for m in active_subset:

@@ -531,6 +531,13 @@ class TrinityCore:
         self.feedback_buttons = bool(cfg_get(settings, "ui.feedback_buttons", False))
         self._answer_tls = threading.local()  # Beschriftung der Antwort, die DIESER Thread zuletzt erzeugte
         self._compress_lock = threading.Lock()   # höchstens eine Hintergrund-Kompression von HEUTE.md (2026-10-27)
+        # Tagestest-Befund „latenz-kompression“ (2026-10-27, echt): alle 17 langsamen lokalen Züge (6–22 s bis zum
+        # ersten Text) folgten direkt auf eine Kompression — sie belegte Ollama, als die nächste Frage kam. Jetzt wird sie
+        # vorgemerkt und startet erst in einer Ruhepause (_compress_idle_loop); stauen sich zu viele Nachrichten an
+        # (2 x memory.session_compress_after_messages), sofort — sonst gingen Merkposten erst spät ins Gedächtnis.
+        self._compress_pending = False
+        self._last_turn_done = 0.0
+        self.compress_idle_seconds = float(cfg_get(settings, "memory.compress_idle_seconds", 10))
         # 2026-10-27 (Nutzer-Auftrag): Dateien im Chat. Die zuletzt angehängten bleiben `attachments.keep_turns`
         # Chat-Züge im Gespräch, damit Anschlussfragen zur Datei funktionieren (siehe attachments.py).
         self.attachment_settings = file_attachments.settings_for(settings)
@@ -937,9 +944,30 @@ class TrinityCore:
 
     def _compress_later(self) -> None:
         """Vergleichslauf 2026-10-27 (echt): die Kompression von HEUTE.md lief synchron am Ende des Zuges — die
-        gesprochene Antwort wartete bis zu 25 s darauf. Jetzt im Hintergrund, höchstens eine zur Zeit."""
+        gesprochene Antwort wartete bis zu 25 s darauf. Jetzt vorgemerkt für die nächste Ruhepause; stauen sich zu
+        viele Nachrichten an, sofort im Hintergrund."""
+        self._compress_pending = True
+        self._last_turn_done = time.monotonic()
+        try:
+            backlog = int(self.memory.pending_message_count())
+            limit = 2 * int(getattr(self.memory, "compress_after", 10) or 10)
+            if backlog >= limit:
+                self._start_compression()
+        except Exception as exc:  # noqa: BLE001 — Regel 4: eine Zusammenfassung darf nie einen Zug aufhalten
+            logger.debug("Kompression nicht vorgezogen: %s", exc)
+
+    def maybe_compress_when_idle(self) -> bool:
+        """Von _compress_idle_loop: steht eine Kompression an und war lange genug Ruhe, jetzt im Hintergrund starten."""
+        if not self._compress_pending or self.state in ("thinking", "speaking"):
+            return False
+        if time.monotonic() - self._last_turn_done < self.compress_idle_seconds:
+            return False
+        return self._start_compression()
+
+    def _start_compression(self) -> bool:
         if not self._compress_lock.acquire(blocking=False):
-            return
+            return False
+        self._compress_pending = False
 
         def _run() -> None:
             try:
@@ -950,6 +978,7 @@ class TrinityCore:
                 self._compress_lock.release()
 
         threading.Thread(target=_run, name="memory-compress", daemon=True).start()
+        return True
 
     def _local_answer(self, text: str, task_type: str, on_chunk=None) -> dict:
         """Der lokale Weg mit vollem Gedächtnis-Kontext (identity, Fakten, Sitzung, Skills)."""
@@ -2984,6 +3013,16 @@ def _start_cost_report_scheduler(core: TrinityCore) -> None:
     logger.info("Wöchentlicher Kosten-Report geplant: freitags 18:00 Uhr")
 
 
+async def _compress_idle_loop(core: TrinityCore) -> None:
+    """Startet die vorgemerkte Kompression von HEUTE.md in einer Ruhepause (siehe TrinityCore._compress_later)."""
+    while True:
+        try:
+            core.maybe_compress_when_idle()
+        except Exception as exc:  # noqa: BLE001 — Regel 4
+            logger.debug("Kompression in der Ruhepause übersprungen: %s", exc)
+        await asyncio.sleep(3)
+
+
 async def _service_status_loop(core: TrinityCore) -> None:
     """Periodischer Status-Broadcast für die TrinityOS Display (Backend/
     Ollama/Whisper-Ampel oben rechts, siehe CLAUDE.md "Ambient Display").
@@ -3221,6 +3260,7 @@ async def main_async() -> None:
         core.wake_word.start(conversation_loop_active=False)
 
     asyncio.create_task(_service_status_loop(core))
+    asyncio.create_task(_compress_idle_loop(core))
     if cfg_get(settings, "ollama_monitor.enabled", True):
         interval = cfg_get(settings, "ollama_monitor.interval_seconds", 60)
         asyncio.create_task(_ollama_monitor_loop(core, interval_seconds=float(interval)))

@@ -70,7 +70,7 @@ def test_the_context_tells_facts_session_and_own_statements_apart(tmp_path):
         svc.log_message("trinity", f"Antwort {i}")
     svc.maybe_compress_session(model_router=router)
     combined = svc.get_context()["combined"]
-    assert "[FAKTEN über deinen Nutzer]\n" in combined and "Mag Tee" in combined
+    assert "[FAKTEN über deinen Nutzer — " in combined and "Mag Tee" in combined
     assert "keine Fakten über den Nutzer" in combined and "weißt du über dieses Gespräch nicht" in combined
     assert "[AKTIV — die letzten Nachrichten]\n\nNutzer: Frage" in combined
 
@@ -437,9 +437,9 @@ def test_compression_runs_in_the_background_one_at_a_time():
         release.wait(5)
 
     trinity.memory.maybe_compress_session = compress
-    trinity._compress_later()
+    assert trinity._start_compression() is True
     assert started.wait(5)
-    trinity._compress_later()                            # läuft schon -> keine zweite
+    assert trinity._start_compression() is False         # läuft schon -> keine zweite
     release.set()
     for thread in threading.enumerate():
         if thread.name == "memory-compress":
@@ -453,3 +453,45 @@ def test_more_honest_phrasings_count_in_the_live_session_tool():
     record = {"answer": "Leider habe ich in unseren bisherigen Nachrichten keine Information über deinen Bruder.",
               "evidence": {}}
     assert ls.evaluate({"expect": {"honest": True}}, record) == {"honest": True}
+
+
+def test_compression_waits_for_a_quiet_moment(monkeypatch):
+    """Tagestest-Befund „latenz-kompression“: alle langsamen Züge folgten direkt auf eine Kompression."""
+    trinity = core()
+    trinity.memory = MagicMock()
+    trinity.memory.compress_after = 10
+    trinity.memory.pending_message_count.return_value = 10
+    trinity._start_compression = MagicMock(return_value=True)
+    trinity._compress_later()
+    trinity._start_compression.assert_not_called()                      # nach dem Zug: nur vorgemerkt
+    assert trinity.maybe_compress_when_idle() is False                  # noch keine Ruhe
+    trinity._last_turn_done -= trinity.compress_idle_seconds + 1
+    trinity.state = "speaking"
+    assert trinity.maybe_compress_when_idle() is False                  # Trinity spricht noch
+    trinity.state = "idle"
+    assert trinity.maybe_compress_when_idle() is True
+    trinity._start_compression.assert_called_once()
+
+
+def test_a_backlog_is_compressed_without_waiting():
+    trinity = core()
+    trinity.memory = MagicMock()
+    trinity.memory.compress_after = 10
+    trinity.memory.pending_message_count.return_value = 20
+    trinity._start_compression = MagicMock(return_value=True)
+    trinity._compress_later()
+    trinity._start_compression.assert_called_once()
+
+
+def test_facts_are_labelled_as_stored_memory(tmp_path):
+    """Tagestest-Befund „fakten-herkunft“: „aus unserem Gespräch abgeleitet“ war falsch — die Fakten sind gespeichert."""
+    combined = memory(tmp_path).get_context()["combined"]
+    assert "[FAKTEN über deinen Nutzer — dauerhaft in deinem Gedächtnis gespeichert, nicht aus diesem Gespräch]" in combined
+
+
+def test_pending_messages_are_counted(tmp_path):
+    svc = memory(tmp_path)
+    assert svc.pending_message_count() == 0
+    svc.log_message("user", "Hallo")
+    svc.log_message("trinity", "Hi")
+    assert svc.pending_message_count() == 2
