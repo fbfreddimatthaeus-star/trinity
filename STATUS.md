@@ -4101,3 +4101,57 @@ Nutzer-Auftrag: „mach alles davon und teste weiter“. Freigaben:
 - Trinity im Alltag nutzen. Die Sitzung-1-Checkliste aus der Offen-Liste vom 25.10. gilt weiter.
 - Dazu neu ausprobieren: Datei per 📎 schicken, eine lange Unterhaltung führen und nach ~30 Zügen nach etwas vom Anfang fragen.
 - 1–2× pro Woche „Fordere dich heraus“: Die neuen Aufgaben e10/e11/s10/a10 sind Trinitys Material für eigene Vorschläge.
+
+## 2026-10-27 (abends) — Tagestest eingerichtet: Claude testet Trinity jeden Morgen
+
+**Nutzer-Auftrag:** „täglich Trinity testen, bewerten, mir sagen, was fehlt, falsch ist oder ergänzt werden könnte, und das umsetzen.“
+
+**Entscheidungen des Nutzers (27.10.)**
+- Start über eine Windows-Aufgabe; der PC wacht um 8:55 auf, der Test beginnt um 9:00.
+- Alles direkt umsetzen. `settings.json`, CLAUDE.md, Zieldatei und Benchmark-Maßstab weiterhin nur mit OK.
+- Bei Trinitys eigenen Schwächen hat sie zuerst 7 Tage Zeit, danach übernimmt Claude.
+
+**Neu in `tools/beta_scenarios/linie_s/tagestest/`** (für Trinity gesperrt):
+
+| Datei | Zweck |
+|---|---|
+| `auftrag.md` | Der tägliche Auftrag an Claude (Ablauf unten). |
+| `run_tagestest.ps1` | Hält den PC wach (`SetThreadExecutionState`), läuft höchstens einmal pro Tag (Sperrdatei), wartet bis 9:00, macht die Vorprüfung, startet `claude -p` ohne Fenster und meldet Fehler per Telegram. |
+| `einrichten.ps1` | Registriert die Aufgabe „Trinity Tagestest“: täglich 8:55, weckt aus Standby oder Ruhezustand, holt verpasste Läufe beim nächsten Start nach, läuft nur unter dem angemeldeten Benutzer (es wird kein Passwort gespeichert). |
+| `vorpruefung.py` | Prüft, ob ein Spiel läuft (bis 2 h warten), freien Speicher (≥ 5 GB), ob Trinity läuft und ob das Repo sauber ist. |
+| `melden.py` | Kurzbericht über Trinitys Telegram-Bot; Namen und Schlüssel werden vorher entfernt. |
+| `befunde.json` | Liste der Befunde mit Zuständigkeit und Frist für Trinity. |
+
+- **Rechte des täglichen Laufs:** `--permission-mode acceptEdits`, erlaubt sind Shell, Lesen und Schreiben. Fest gesperrt sind force-push, merge, `reset --hard`, `branch -D`, `checkout main`, rebase und Herunterfahren.
+
+**Ablauf je Tag (`auftrag.md`)**
+1. Lesen: CLAUDE.md, STATUS.md, Memory, Befundliste.
+2. Prüfsummen der echten Daten sichern.
+3. Testen:
+   - beide Testsuiten
+   - 10–15 **neue Fragen**, die nur im Privatordner liegen
+   - lange Sitzung mit diesem Plan
+   - Trainingslager mit `--no-evidence`
+   - montags zusätzlich die UI-Prüfung
+4. Von Hand bewerten und mit den Vortagen vergleichen; die Befundliste pflegen.
+5. Umsetzen mit Tests, Commit und Push.
+6. Abschnitt „Tagestest“ in STATUS.md und Kurzbericht per Telegram.
+7. Aufräumen.
+
+**Geprüft**
+- Probe-Start ohne Fenster (direkt und als echte Windows-Aufgabe): Claude antwortete, Exit 0. Die Probe-Aufgabe ist wieder gelöscht.
+- Gefunden und behoben: Das Epic-Overlay `EOSOverlayRenderer-Win64-Shipping.exe` läuft dauernd mit dem Launcher und hätte als „Spiel“ jeden Tagestest blockiert.
+- Tests: `test_tagestest.py` (13).
+
+**Startliste der Befunde:**
+- Bei Trinity mit Frist **03.11.**: Wake-Word, englische Stimme, Stillezeit, „Kannst du Dateien lesen?“, Anschlussfragen ohne Signalwort, „mach … auf“, „Öffne die Einstellungen“, die Aussage zur Selbstentwicklung, Floskeln und Listen.
+- Bei Claude: woher die Fakten stammen, Latenz-Spitzen durch die Kompression.
+- Beim Nutzer: der Platzhalter in der Faktendatei.
+
+**Für den Nutzer**
+- Der PC muss in den **Energiesparmodus oder Ruhezustand** statt ausgeschaltet zu werden; der Wecktimer ist im Energieplan aktiv.
+- Aus dem ganz ausgeschalteten Zustand weckt nur das BIOS/UEFI („Power On by RTC“ bzw. „RTC Alarm“ auf 8:55). Nach so einem Start muss sich jemand anmelden; der Test holt den Lauf dann nach.
+- Jeder Lauf verbraucht Claude-Kontingent.
+- Abschalten: `Unregister-ScheduledTask -TaskName "Trinity Tagestest" -Confirm:$false`
+
+**Nächster Schritt:** erster Tagestest am 28.10. um 9:00.
