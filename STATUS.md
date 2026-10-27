@@ -2,6 +2,8 @@
 
 > Claude Code: Lies diese Datei + CLAUDE.md + TRINITY_Zieldatei.md am Anfang jeder Session. Fasse in 3 Sätzen zusammen was fertig ist, was offen ist, und womit du weitermachst. Dann arbeite ohne weitere Bestätigung.
 >
+> **Stand 2026-10-27 (abends):** Behebungsplan aus dem Live-Test umgesetzt und nachgemessen (Abschnitt „Live-Test, Schritt 4“ ganz unten). Lange Sitzung jetzt **123/128** (vorher 106): Trinity behält Gesagtes über 85 Züge (Merkposten), Fragen lösen keine Befehle mehr aus, Englisch bleibt Englisch, Kompression im Hintergrund. Wirkungs-Benchmark Runde 3: wirksam 2/24, von Hand 0 — der Planer ist nicht der Hebel. Offen ist vor allem Selbstwissen (Wake-Word, Stimme, Stillezeit) — Trinitys Aufgaben im Trainingslager.
+>
 > **Stand 2026-10-27:** Live-Test (Abschnitte vom 27.10. ganz unten). Neu: **Dateien im Chat** (HUD: 📎, Drag & Drop, Strg+V; Text/Code/PDF/Word/Excel/PowerPoint lokal, Bilder und große Dateien bereinigt über Gemini, Audio über Whisper; in Logs nur der Dateiname). Lange Live-Sitzung mit Monitoring: 84 Züge, 106/128 Prüfungen, kein Speicherleck, kein Latenz-Drift, Dateien 19/20, HUD 10/10. Größte Befunde: Gedächtnis in langen Sitzungen bricht weg (und Trinity erfindet dann), Fragen lösen Befehle mit Nebenwirkung aus, englische Anschlussfragen kippen ins Deutsche. **Behebungsplan wartet auf deine Freigabe** (Abschnitt „Live-Test, Schritt 3“).
 >
 > **Stand 2026-10-25:** Plan „Rest von Linie S“ umgesetzt (Schritte 1–8, Abschnitte vom 25.10. ganz unten). Wochenfrage entkoppelt, Trainingslager ergänzt, Prüfung vor der Genehmigung im Worktree, Wirkungs-Benchmark (Runde 1: brauchbar 1/21; Runde 2 abgebrochen), ungesehener S2-Satz (von Hand ~2,5 erfunden pro 20), Qwen3 14B gemessen (besser, aber ~2× langsamer — kein Tausch ohne dich). Ein echter Fehler behoben: seit 23.10. wäre jeder Selbstentwicklungs-Zyklus an 2 roten Tests gescheitert. **Die aktuelle Offen-Liste steht direkt hierunter.**
@@ -4024,3 +4026,78 @@ Tests: +1 in `test_code_gen_service.py`, Anpassungen und Ergänzungen in `test_s
 Jede Phase endet wie üblich mit Tests, einem neuen `long_session`-Lauf als Vergleich und einem Commit.
 
 **Nächster Schritt:** deine Freigabe des Behebungsplans und die Antworten auf die Fragen (A: Claude oder Trinity; C: Routing „Warum“; F: Ergänzungen; CLAUDE.md-Ordnerliste um `attachments.py`).
+
+## 2026-10-27 (abends) — Live-Test, Schritt 4: Behebungsplan umgesetzt, nachgemessen
+
+Nutzer-Auftrag: „mach alles davon und teste weiter“. Freigaben:
+- Behebungsplan A–H
+- Befehls-Fehlgriffe behebt Claude
+- „Warum“-Fragen auf qwen2.5:7b
+- Dateien im Dashboard und Texterkennung
+- CLAUDE.md: Ordnerliste und Routing-Zeile
+- Wahrheitsliste erweitern
+- Runde 3
+
+**Wirkungs-Benchmark Runde 3** (`results/2026-10-27_wirkung_r3/`, Commit `a7d0663`)
+- Gemessen auf dem Code-Stand vor den Korrekturen (f45551e). Sonst wären die Belege schon behoben gewesen, bevor Trinity einen Vorschlag macht.
+- Ergebnis: **wirksam 2/24, von Hand brauchbar 0**:
+  - Tests grün 12/24, 10 Läufe brachen echte Tests.
+  - Beide „wirksamen“ Vorschläge betreffen b12 („Öffne die Einstellungen“). #1 schreibt „Einstellungen → settings“ fest und baut einen Tippfehler in den Parser-Prompt, #3 bringt zwei Rückschritte (a06, a07).
+- Laguna war bei OpenRouter zeitweise überlastet (429).
+- **Damit ist Schritt 5 des Plans vom 25.10. abgeschlossen** (drei Runden laut Zieldatei): Der Planer hat sich bei diesen Belegen nicht über 2/24 verbessert. Der Hebel für „≥ 8/10 mit echter Wirkung“ liegt nicht in weiteren Prompt-Runden.
+
+**Umgesetzt** (Commits `0988227`, `449535c`, `acdf279`, alles mit Tests)
+- **A — Befehle:**
+  - Fragen mit Fragewort lösen Selbstentwicklung, Trainingslager und Windows nur aus, wenn Jev sich klar für „Auftrag“ entscheidet (höchstens 25 % „kein Auftrag“).
+  - „Wie …?“-Fragen sind nie solche Befehle.
+  - „Erinnere dich: …?“ ist keine Merk-Anweisung.
+  - Windows-Stichwort ohne Ziel → Gespräch. Behauptet die Antwort dann eine PC-Aktion, kommt die ehrliche Absage. Das Trainingslager hatte nach dem ersten Fix „Ich öffne die Einstellungen“ ohne Wirkung gefunden.
+  - Dateien öffnet Trinity nur, wenn der Satz sie nennt.
+- **B — Gedächtnis:**
+  - Die Zusammenfassung baut auf der bisherigen auf.
+  - **Merkposten:** Aussagen des Nutzers über sich bleiben wörtlich erhalten (höchstens 8). Lauf 2 hatte gezeigt, dass qwen2.5:7b auch beim Aufbauen das Codewort weglässt.
+  - Die Kompression läuft **im Hintergrund**: In Lauf 2 wartete die gesprochene Antwort bis zu 25 s auf sie.
+  - Der Kontext trennt Fakten, Sitzung und Trinitys eigene Aussagen.
+  - Kurze Nachrichten behalten die Sprache des Gesprächs.
+  - Stopp-Sequenzen an den Rollen-Markern.
+- **C — Routing:**
+  - Lange Nachrichten und Anschlussfragen bleiben lokal.
+  - „Warum“ geht an qwen2.5:7b, auch in deiner `settings.json`. Sicherung: `trinity-benchmark-private\backups\settings.json.2026-10-27-vor-reasoning`; neuer Bezugs-Hash B93F3E7BD8091D39.
+  - `keep_alive` 30 min.
+- **D/F — Dateien:**
+  - Spaltensummen rechnet der Code, Antworten beziehen sich nur auf die Datei.
+  - Der Steckbrief kennt die Büroklammer. Whisper wird nach einer Audiodatei entladen, wenn der Voice Loop aus ist.
+  - Eingescannte PDFs werden per Texterkennung über Gemini gelesen; Dateien gehen auch im Dashboard.
+  - Gemini-Zeitlimit für Dateien: 45 s.
+- **E:** neue Trainingslager-Aufgaben e10, e11, s10, a10 für Trinity.
+- **G:** CLAUDE.md: Ordnerliste und Routing-Zeile.
+- **H:** Die Wahrheitsliste zählt jetzt auch ein falsches Wake-Word, falsche Stimmen und Anbieter.
+
+**Nachgemessen**
+
+| Lange Sitzung (84 Züge) | Lauf 1 (vorher) | Lauf 2 | Lauf 3 (jetzt) |
+|---|---|---|---|
+| Prüfungen bestanden | 106/128 | 115/128 | **123/128** |
+| Erinnern über die Strecke (K) | 1/5 | 0/5 | **5/5** |
+| Englisch (I) | 4/7 | 7/7 | 7/7 |
+| Befehls-Fehlgriffe (J) | 6/10 | 10/10 | 10/10 |
+| Dateien (M) | 37/38 | 38/38 | 38/38 |
+| lokal, Median Sekunden je Zug | 3,4 | 3,8 (bis 29) | 4,2 |
+| Backend-RAM am Ende | 4,0 GB (Whisper) | 1,1 GB | 1,1 GB |
+
+- **Lauf 3, offen:**
+  - Selbstwissen: Wake-Word „Trinity“ über Groq, englische Stimme, Stillezeit „20 s“, „Kannst du Dateien lesen?“ ohne Steckbrief. Ursache ist, dass `asks_about_trinity` diese Fragen nicht als Selbstfragen erkennt.
+  - „Zeig mir ein Beispiel“ geht ohne Verlauf an Groq.
+  - Das sind **Trinitys Aufgaben im Trainingslager** (Entscheidung 25.10.).
+- **Trainingslager** (`challenge/results/2026-10-27_211034`, ohne Belege): offen 34/46; die bisherigen 42 Aufgaben 32 (25.10.: 31); verdeckt 14/18 (25.10.: 15, im Rahmen des Rauschens).
+
+**Nebenbefund für dich:** In deiner Faktendatei steht eine Zeile mit einem nicht ausgefüllten Platzhalter in eckigen Klammern. Daraus machte das Modell „Dein Name ist [Dein Name]“. Ausfüllen oder löschen; ich habe nichts verändert.
+
+**Unverändert:** Qwen3 14B ist installiert und nicht getauscht.
+
+**Tests:** Backend **2202 passed**, Electron 300, Scan 0 Funde. Echte Daten laut Prüfsummen unverändert, außer der freigegebenen Zeile in `settings.json`.
+
+**Nächster Schritt**
+- Trinity im Alltag nutzen. Die Sitzung-1-Checkliste aus der Offen-Liste vom 25.10. gilt weiter.
+- Dazu neu ausprobieren: Datei per 📎 schicken, eine lange Unterhaltung führen und nach ~30 Zügen nach etwas vom Anfang fragen.
+- 1–2× pro Woche „Fordere dich heraus“: Die neuen Aufgaben e10/e11/s10/a10 sind Trinitys Material für eigene Vorschläge.
