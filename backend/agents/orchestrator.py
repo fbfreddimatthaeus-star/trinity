@@ -300,6 +300,21 @@ _RECALL_RE = re.compile(
 _HOW_TO_RE = re.compile(r"^\s*(?:(?:hey\s+)?trinity\s*,\s*)?wie\b(?!\s+w(?:ä|ae)r)", re.IGNORECASE)
 
 
+# Trainingslager 2026-10-27 (echt): nach dem Gesprächs-Rückfall eines Windows-Stichworts ohne Ziel antwortete das
+# Chat-Modell „Ich öffne die Einstellungen.“ — ausgeführt war nichts. Erkennt solche Behauptungen (TrinityCore ersetzt sie).
+_PC_CLAIM_RE = re.compile(
+    r"\bich\s+(?:öffne|oeffne|starte|schließe|schliesse|kopiere|verschiebe|wechsle)\b"
+    r"|\b(?:ich habe|habe ich|hab ich)\b[^.!?]{0,60}\b(?:geöffnet|gestartet|geschlossen|kopiert|verschoben)\b"
+    r"|\b(?:ist|sind|wurde|wurden)\s+(?:jetzt\s+|nun\s+)?(?:geöffnet|gestartet|geschlossen|kopiert|verschoben)\b"
+    r"|\bi(?:'m| am| have|'ve)\s+(?:now\s+)?(?:opening|opened|starting|started|closing|closed|launching|launched)\b",
+    re.IGNORECASE)
+
+
+def claims_pc_action(text: str) -> bool:
+    """Behauptet die Antwort, Trinity habe am PC gerade etwas geöffnet, gestartet, geschlossen, kopiert …?"""
+    return bool(_PC_CLAIM_RE.search(str(text or "")))
+
+
 def is_question(text: str) -> bool:
     """Beginnt die Nachricht mit einem Fragewort (wie, wo, wann, was, welche, …)?"""
     return bool(_QUESTION_WORD_RE.match(str(text or "")))

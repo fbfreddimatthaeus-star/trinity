@@ -27,7 +27,7 @@ from pathlib import Path
 from backend.agents.fugu_coordinator import FuguCoordinator
 from backend.agents.goal_agent import GoalAgent
 from backend.agents.learn_agent import LearnAgent
-from backend.agents.orchestrator import WINDOWS_NO_TARGET
+from backend.agents.orchestrator import WINDOWS_NO_TARGET, claims_pc_action
 from backend.agents.orchestrator import (
     Orchestrator, claims_self_dev_action, classify_intent, classify_task_type, is_english_command,
 )
@@ -894,6 +894,15 @@ class TrinityCore:
             if self._reply_language(text) == language.ENGLISH:
                 reply = user_messages.to_english(reply)
             result = {**result, "text": reply}
+        if text == getattr(self, "_windows_fallback_text", None) and result.get("source") != "fallback" \
+                and claims_pc_action(result.get("text", "")):
+            # Trainingslager 2026-10-27 (echt): „Öffne die Einstellungen“ -> Gespräch -> „Ich öffne die Einstellungen.“
+            # Ausgeführt war nichts — dann wie vorher ehrlich sagen, dass der Befehl nicht geht.
+            logger.info("Gesprächs-Rückfall behauptete eine PC-Aktion — ersetzt: %r", result["text"][:120])
+            reply = WINDOWS_NO_TARGET
+            if self._reply_language(text) == language.ENGLISH:
+                reply = user_messages.to_english(reply)
+            result = {**result, "text": reply}
         self._answer_tls.meta = self._answer_meta(result.get("source"))  # 3.2/3.3, solange die Zahlen dieses Threads frisch sind
         if result.get("source") == "fallback":
             result = self._explain_fallback(result)
@@ -1348,6 +1357,7 @@ class TrinityCore:
         Datei (siehe _process_file_turn). Ist noch eine Datei aus einem früheren Zug aktiv, beantwortet
         _run_attachment_turn jede Chat-Frage mit ihr; Befehle laufen wie immer.
         """
+        self._windows_fallback_text = None
         if attachments:
             return self._process_file_turn(text, attachments, speak)
         self.broadcast({"type": "message", "role": "user", "text": text})
@@ -1379,6 +1389,8 @@ class TrinityCore:
                 # Gespräch: Trinity antwortet, statt „Diesen Windows-Befehl kann ich noch nicht ausführen“ zu sagen.
                 logger.info("Windows-Stichwort ohne Ziel — als Gespräch beantwortet: %r", text[:80])
                 intent, outcome = "chat", None
+                # über den Text, nicht thread-lokal: Stufe 2 der Zwei-Stufen-Antwort läuft in einem eigenen Thread
+                self._windows_fallback_text = text
 
         if intent == "chat":
             # Zieldatei Block 2 (KERN): automatische Fakt-Extraktion, getrennt
@@ -1443,7 +1455,8 @@ class TrinityCore:
             result = {"reply": chat_reply, "source": "orchestrator", "interrupted": not completed}
         elif self._attachments.active:
             result = self._run_attachment_turn(text, speak)
-        elif self._should_two_stage(text, intent):
+        elif self._should_two_stage(text, intent) and text != self._windows_fallback_text:
+            # (ein Windows-Rückfall nimmt den einstufigen Weg: nur so lässt sich eine behauptete PC-Aktion ersetzen)
             result = self._run_two_stage_turn(text, classify_task_type(text), speak=speak)
         else:
             # Block A1: auch der einstufige Pfad (reasoning/decision/research/

@@ -147,3 +147,28 @@ def test_real_windows_results_are_kept(monkeypatch):
     monkeypatch.setattr(main_module.self_optimize, "log_interaction", MagicMock())
     assert core.process_turn("Öffne Spotify")["reply"] == "Spotify geöffnet."
     core.router.ask.assert_not_called()
+
+
+@pytest.mark.parametrize("text, claim", [
+    ("Ich öffne die Einstellungen. Was möchtest du ändern?", True),
+    ("Ich habe Spotify für dich gestartet.", True),
+    ("Die Einstellungen sind jetzt geöffnet.", True),
+    ("I'm opening the settings now.", True),
+    ("Klar, hier ein Beispiel für einen Wochenplan.", False),
+    ("Wenn du die Datei öffnest, siehst du den Text.", False),
+])
+def test_pc_action_claims_are_recognized(text, claim):
+    assert orch_module.claims_pc_action(text) is claim
+
+
+def test_a_fallback_answer_that_claims_an_action_becomes_the_honest_refusal(monkeypatch):
+    """Trainingslager 2026-10-27 (echt): „Öffne die Einstellungen“ -> „Ich öffne die Einstellungen.“ ohne Wirkung."""
+    core = make_core()
+    core.orchestrator.handle_windows = MagicMock(return_value=WINDOWS_NO_TARGET)
+    core.router.ask.return_value = {"text": "Ich öffne die Einstellungen. Was möchtest du ändern?",
+                                    "source": "ollama-qwen2.5:7b"}
+    monkeypatch.setattr(main_module.self_optimize, "log_interaction", MagicMock())
+    assert core.process_turn("Öffne die Einstellungen")["reply"] == WINDOWS_NO_TARGET
+    # ein normales Gespräch ohne Rückfall bleibt, wie es ist
+    core.router.ask.return_value = {"text": "Ich öffne gern Türen für andere.", "source": "ollama-qwen2.5:7b"}
+    assert core.process_turn("Bist du höflich?")["reply"] == "Ich öffne gern Türen für andere."
