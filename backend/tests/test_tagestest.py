@@ -92,6 +92,55 @@ def test_the_start_script_runs_once_a_day_without_bypassing_permissions():
     assert "--permission-mode acceptEdits" in text and "dangerously" not in text and "bypassPermissions" not in text
     for denied in ("git push --force*", "git merge*", "git reset --hard*", "git checkout main*"):
         assert f"Bash({denied})" in text and f"PowerShell({denied})" in text
+    # Sicherheitsprüfung 2026-10-27: keine pauschale Shell-Freigabe, nur eng gefasste Befehle
+    allowed_block = text.split("$allowed = @(", 1)[1].split("\r\n)", 1)[0]
+    entries = [part.strip().strip('"') for part in allowed_block.replace("\r\n", " ").split(",") if part.strip()]
+    assert "Bash" not in entries and "PowerShell" not in entries and not any(e.startswith("PowerShell(") for e in entries)
+    assert all(not e.startswith("Bash(") or e.endswith("*)") for e in entries)
+    assert "Bash(./venv/Scripts/python.exe -m tools.beta_scenarios*)" in entries and "Bash(git commit *)" in entries
+    assert "Bash(./venv/Scripts/python.exe -m pip*)" in text.split("$denied = @(", 1)[1]
     setup = (HERE / "einrichten.ps1").read_bytes().decode("ascii")
     assert '-At "08:55"' in setup and "-WakeToRun" in setup and "-StartWhenAvailable" in setup
     assert "-LogonType Interactive" in setup and "Password" not in setup
+
+
+# ----------------------------------------------------------------------
+# laeufe.py — die schweren Läufe ohne freie Shell
+# ----------------------------------------------------------------------
+from tools.beta_scenarios.linie_s.tagestest import laeufe  # noqa: E402
+
+
+def test_runs_are_fixed_commands_from_the_project(tmp_path):
+    cmds = laeufe.commands(plan=str(tmp_path / "plan.json"))
+    assert set(cmds) == {"suiten", "electron", "lange-sitzung", "trainingslager"}
+    assert cmds["trainingslager"][-1] == "--no-evidence" and "--set" in cmds["trainingslager"]
+    assert cmds["lange-sitzung"][-2:] == ["--plan", str(tmp_path / "plan.json")]
+    assert all(Path(c[0]).name in ("python.exe", "npm.cmd") for c in cmds.values())
+
+
+def test_only_one_heavy_run_at_a_time(monkeypatch, tmp_path):
+    monkeypatch.setattr(laeufe, "private_day", lambda: tmp_path)
+    started = []
+
+    class FakeProc:
+        pid = 4242
+
+    monkeypatch.setattr(laeufe.subprocess, "Popen", lambda *a, **k: started.append(a[0]) or FakeProc())
+    monkeypatch.setattr(laeufe, "_alive", lambda pid: True)
+    first = laeufe.start("trainingslager")
+    assert first["pid"] == 4242 and len(started) == 1
+    second = laeufe.start("suiten")
+    assert "fehler" in second and len(started) == 1
+    monkeypatch.setattr(laeufe, "_alive", lambda pid: False)
+    assert laeufe.wait(10)["laeuft"] is False
+
+
+def test_cleanup_removes_only_the_known_sandboxes(monkeypatch, tmp_path):
+    monkeypatch.setattr(laeufe.tempfile, "gettempdir", lambda: str(tmp_path))
+    (tmp_path / "trinity-live-session" / "box").mkdir(parents=True)
+    (tmp_path / "anderes").mkdir()
+    monkeypatch.setattr("psutil.process_iter", lambda attrs: [])
+    monkeypatch.setattr(laeufe.subprocess, "run", lambda *a, **k: None)
+    monkeypatch.setattr("requests.get", lambda *a, **k: (_ for _ in ()).throw(OSError("kein Ollama im Test")))
+    result = laeufe.cleanup()
+    assert result["geloescht"] == ["trinity-live-session"] and (tmp_path / "anderes").exists()

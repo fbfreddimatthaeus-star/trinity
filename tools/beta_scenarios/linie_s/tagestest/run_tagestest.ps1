@@ -47,13 +47,26 @@ if ($Probe) {
 } else {
     $prompt = "Heute ist $today. Lies tools/beta_scenarios/linie_s/tagestest/auftrag.md und fuehre den Tagestest fuer heute genau danach aus. Ergebnis der Vorpruefung: $state"
 }
-$allowed = @("Bash", "PowerShell", "Read", "Edit", "Write", "Glob", "Grep", "TodoWrite")
+# Keine freie Shell (Sicherheitspruefung 2026-10-27: der Lauf liest ungepruefte Modell-Antworten): nur die Befehle,
+# die auftrag.md braucht - schwere Laeufe, Aufraeumen und Pruefsummen ueber laeufe.py, dazu git und Lesebefehle.
+$allowed = @(
+    "Read", "Edit", "Write", "Glob", "Grep", "TodoWrite",
+    "Bash(./venv/Scripts/python.exe -m tools.beta_scenarios*)", "Bash(venv/Scripts/python.exe -m tools.beta_scenarios*)",
+    "Bash(./venv/Scripts/python.exe -m pytest*)", "Bash(venv/Scripts/python.exe -m pytest*)",
+    "Bash(./venv/Scripts/python.exe tools/beta_scenarios/scan_files.py*)",
+    "Bash(venv/Scripts/python.exe tools/beta_scenarios/scan_files.py*)",
+    "Bash(git status*)", "Bash(git diff*)", "Bash(git add *)", "Bash(git commit *)", "Bash(git log*)",
+    "Bash(git grep *)", "Bash(git show *)", "Bash(git worktree list*)", "Bash(git branch --list*)",
+    "Bash(git rev-parse *)", "Bash(git ls-files*)",
+    "Bash(ls*)", "Bash(cat *)", "Bash(head *)", "Bash(tail *)", "Bash(wc *)", "Bash(date*)"
+)
 $denied = @(
     "Bash(git push --force*)", "Bash(git push -f*)", "Bash(git merge*)", "Bash(git reset --hard*)",
     "Bash(git branch -D*)", "Bash(git checkout main*)", "Bash(git rebase*)", "Bash(shutdown*)",
     "PowerShell(git push --force*)", "PowerShell(git push -f*)", "PowerShell(git merge*)",
     "PowerShell(git reset --hard*)", "PowerShell(git branch -D*)", "PowerShell(git checkout main*)",
-    "PowerShell(git rebase*)", "PowerShell(Stop-Computer*)", "PowerShell(Restart-Computer*)"
+    "PowerShell(git rebase*)", "PowerShell(Stop-Computer*)", "PowerShell(Restart-Computer*)",
+    "Bash(./venv/Scripts/python.exe -m pip*)", "Bash(venv/Scripts/python.exe -m pip*)"
 )
 Write-Log "Claude startet"
 & $claude -p $prompt --permission-mode acceptEdits --output-format text --allowedTools @allowed --disallowedTools @denied 2>&1 |
