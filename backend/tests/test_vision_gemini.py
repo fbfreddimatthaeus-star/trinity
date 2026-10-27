@@ -80,6 +80,21 @@ def test_auto_uses_gemini_when_llava_is_missing_and_remembers_it(monkeypatch):
     assert post.call_count == 1                                                    # nicht jedes Mal erst lokal
 
 
+def test_auto_uses_gemini_when_the_ram_guard_blocks_llava(monkeypatch):
+    """Live-Test 2026-10-27: mit memory_guard brach die Bildanalyse an der Speicherprüfung ab, bevor feststand, dass
+    LLaVA gar nicht installiert ist — Gemini wurde nie gefragt."""
+    from backend.services.local_llm_service import LocalLLMMemoryError
+
+    service, cloud = _vision()
+    service._local.ensure_memory_for.side_effect = LocalLLMMemoryError("Zu wenig freier Arbeitsspeicher (3 GB)")
+    post = MagicMock()
+    monkeypatch.setattr("backend.services.vision_service.requests.post", post)
+    assert service.analyze_image_bytes(png_bytes(), "Was steht da?") == "Ein Fehlerdialog: Datei nicht gefunden."
+    post.assert_not_called()
+    cloud.call_sync.assert_called_once()
+    assert service._local_missing is False                        # beim nächsten Mal darf lokal wieder versucht werden
+
+
 def test_an_overloaded_gemini_model_falls_back_to_the_next_one(monkeypatch):
     """Live 2026-10-22: gemini-3.8-flash 503 ("high demand"), gemini-flash-lite-latest las das Bild richtig."""
     service, cloud = _vision(provider="gemini")

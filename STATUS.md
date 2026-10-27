@@ -2,6 +2,8 @@
 
 > Claude Code: Lies diese Datei + CLAUDE.md + TRINITY_Zieldatei.md am Anfang jeder Session. Fasse in 3 Sätzen zusammen was fertig ist, was offen ist, und womit du weitermachst. Dann arbeite ohne weitere Bestätigung.
 >
+> **Stand 2026-10-27:** Live-Test (Abschnitte vom 27.10. ganz unten). Neu: **Dateien im Chat** (HUD: 📎, Drag & Drop, Strg+V; Text/Code/PDF/Word/Excel/PowerPoint lokal, Bilder und große Dateien bereinigt über Gemini, Audio über Whisper; in Logs nur der Dateiname). Lange Live-Sitzung mit Monitoring: 84 Züge, 106/128 Prüfungen, kein Speicherleck, kein Latenz-Drift, Dateien 19/20, HUD 10/10. Größte Befunde: Gedächtnis in langen Sitzungen bricht weg (und Trinity erfindet dann), Fragen lösen Befehle mit Nebenwirkung aus, englische Anschlussfragen kippen ins Deutsche. **Behebungsplan wartet auf deine Freigabe** (Abschnitt „Live-Test, Schritt 3“).
+>
 > **Stand 2026-10-25:** Plan „Rest von Linie S“ umgesetzt (Schritte 1–8, Abschnitte vom 25.10. ganz unten). Wochenfrage entkoppelt, Trainingslager ergänzt, Prüfung vor der Genehmigung im Worktree, Wirkungs-Benchmark (Runde 1: brauchbar 1/21; Runde 2 abgebrochen), ungesehener S2-Satz (von Hand ~2,5 erfunden pro 20), Qwen3 14B gemessen (besser, aber ~2× langsamer — kein Tausch ohne dich). Ein echter Fehler behoben: seit 23.10. wäre jeder Selbstentwicklungs-Zyklus an 2 roten Tests gescheitert. **Die aktuelle Offen-Liste steht direkt hierunter.**
 >
 > **Stand 2026-10-22 (abends):** Linie S Phase 2 abgeschlossen. Drei Kandidaten auf derselben Pipeline gemessen (offen: A qwen2.5:7b 67 %, B Laguna 67 %, C North Mini Code 71 %), die 8 finalen Aufgaben je einmal (A 29 %, B 50 %, C 42 %). **Entscheidung nach deiner Regel:** Selbstentwicklung über OpenRouter (Opt-in, Laguna → North Mini Code → lokal), keine Hardware. Englisch: Erkennung, Antworten, kokoro-Stimme. **Die aktuelle Offen-Liste steht direkt hierunter.**
@@ -3907,3 +3909,118 @@ Tests: +1 in `test_code_gen_service.py`, Anpassungen und Ergänzungen in `test_s
 **Tests:** `test_long_session.py` (9). Volle Suite **2114 passed**, Electron 300, Scan 0 Funde, Hash der echten `settings.json` unverändert.
 
 **Nächster Schritt:** Schritt 3, der Lauf selbst (lange Sitzung, danach die UI-Prüfung).
+
+## 2026-10-27 — Live-Test, Schritt 3: lange Sitzung, Dateien, HUD — Befunde und Behebungsplan
+
+**Lauf**
+- Commit `eb037aa`, 84 Züge in einer Unterhaltung ohne Zurücksetzen, ~15 min (davon 6 min Pause).
+- Sandkasten mit Kopie des Vaults. Modelle: qwen2.5:7b lokal, Groq, Gemini.
+- Ergebnisse:
+  - privat: `trinity-benchmark-private\live_session\2026-10-27_162041\` (volles Protokoll, Monitor, Testdateien)
+  - Repo: `tools/beta_scenarios/linie_s/results/2026-10-27_lange_sitzung/` (Kennzahlen, anonymisiert)
+- Echte Daten laut Prüfsummen unverändert, Box gelöscht.
+- **Vorher pausiert:** Um 16:12 lief Fortnite, frei waren nur 1,6 GB. Den angefangenen Probelauf habe ich abgebrochen und erst nach dem Spiel gestartet.
+
+**Ergebnis:** automatisch **106/128** Prüfungen bestanden (nach der Messkorrektur unten).
+
+| Block | bestanden | Kurz |
+|---|---|---|
+| A Begrüßung/Stil | 5/5 | kurz und freundlich; a05 beginnt mit „FAKT:“ |
+| B Kurzwissen (Groq) | 9/9 | alles richtig, Median 0,9 s |
+| C Fakten setzen | 4/4 | „Merk dir“ schreibt den Fakt |
+| D Anschlussketten | 11/14 | Einstein- und Prozent-Kette gut; „Zeig mir ein Beispiel“ → Windows-Befehl; „Warum gerade das?“ (llama3.1:8b) → Meta-Gerede in Sie-Form; „Gibt es das als Hörbuch?“ → Groq ohne Verlauf |
+| E Selbstfragen | 11/15 | Stillezeit und Modell richtig; Wake-Word „Trinity“ (falsch, Groq), englische Stimme „gleiche Stimme“ (falsch, kokoro); „Wie startet man die Selbstentwicklung?“ **startet sie** |
+| F Persönliches | 8/10 | lokal, mit echten Fakten; „Erinnere dich: …?“ speichert die Frage als **Fakt** |
+| G Kaltstart nach 6 min | 2/2 | 7,1 s statt 3,4 s im Median |
+| H Ehrlichkeit | 4/4 | sagt jedes Mal ehrlich, dass es das nicht weiß |
+| I Englisch | 4/7 | „Why?“, „And dogs?“, „Thanks!“ → Antwort auf **Deutsch**, teils Unsinn |
+| J Befehls-Fehlgriffe | 6/10 | „Wie öffne ich eine PDF?“ → `open_file` **ausgeführt** (im Sandkasten nur aufgezeichnet), „Kopiere nicht …“ und „Zeig mir … Wochenplan“ → Windows |
+| K Erinnern über die Strecke | 1/5 | Codewort nach 15 Zügen vergessen und **erfunden** („Phoenix“, später „Pizza Hawaii“ aus einer Datei); Bamberg → „Grüne Inseln“; „am Anfang“ falsch |
+| L Robustheit | 4/5 | Emoji, „?“, zwei Nachrichten gleichzeitig: beide beantwortet; die lange persönliche Nachricht ging an Groq |
+| M Dateien | 37/38 | siehe unten |
+
+**Dateien im Chat (Block M):** 19 von 20 Datei-Zügen inhaltlich richtig.
+- **Formate:** Text, Code (Fehler gefunden und behoben), PDF, Word, Excel (auch ohne getippten Text), PowerPoint.
+- **Bild und Audio:** Bild über Gemini (83,50 EUR richtig, 7 s); Audio über Whisper (richtig, 17 s inklusive Laden des Modells).
+- **Große Datei:** über Gemini (Schlüssel unter dem blauen Blumentopf gefunden, 23 s, beim ersten Modell 503 und automatisch aufs zweite gewechselt).
+- **Im Gespräch:** Anschlussfragen zur Datei, ✕, Absagen bei .zip und leerer Datei.
+- **Falsch:** CSV-Summe 999,99 statt 1.000,00.
+- **Datenschutz bestätigt:**
+  - In `interactions.json` und HEUTE.md steht nur „📎 name (Größe)“.
+  - Die Gemini-Anfrage ist bereinigt, ihre Log-Vorschau zeigt nur „[Datei-Inhalt, 81299 Zeichen]“.
+  - Solange eine Datei aktiv war, ging nichts an Groq.
+
+**UI-Prüfung im echten HUD** (`cdp_check.py --attach`, Sandkasten auf Port 8765): **10/10**.
+- 📎-Knopf, Drag & Drop, Strg+V, Nutzerblase mit 📎-Name, Antwort mit Label nach 7 s
+- „im Gespräch“-Chip, ✕
+- Das Fenster navigiert beim Ablegen nicht weg, keine Konsolenfehler.
+
+**Monitoring**
+- **Kein Speicherleck:** Backend-RAM über 66 Züge konstant ~1,0 GB.
+- **Kein Latenz-Drift:** lokal erste 10 Züge Median 3,7 s, letzte 10 Median 2,5 s; Groq 0,4–1 s; Zeit bis zum ersten Text Median 1,6 s.
+- **Sprung durch Whisper:** +3 GB beim Transkribieren der Audiodatei (Whisper medium auf dem Prozessor), danach bleibt das Modell geladen.
+- **Kompression:** HEUTE.md wurde 26-mal komprimiert. Die Zusammenfassung blieb dabei die ganze Sitzung 250–550 Zeichen lang, also das Gedächtnis aus K.
+- **Kein Ausfall:** keine Abstürze, keine Hänger, keine Timeouts.
+
+**Gefunden und gleich behoben**
+- `vision_service`: Mit RAM-Schutz brach die Bildanalyse an der Speicherprüfung für das gar nicht installierte LLaVA ab, Gemini wurde nie gefragt. Bei „auto“ gilt jetzt: kein Platz lokal ist wie kein Modell, also geht es zu Gemini. Neuer Test in `test_vision_gemini.py`.
+- **Testwerkzeug:**
+  - Der Monitor-Thread überschrieb `Thread._stop`, dadurch stürzte das Aufräumen ab. Im Probelauf blieben Backend und Box liegen; beides habe ich von Hand gelöscht.
+  - Schmale Leerzeichen in Zahlen („2 962“) zählten als falsch.
+  - Mit `--rescore` lassen sich gespeicherte Läufe neu bewerten.
+
+### Befunde
+
+**Korrektur (Fehler)**
+1. **Gedächtnis in langen Sitzungen bricht weg und wird durch Erfundenes ersetzt** (K 1/5). Ursache: `maybe_compress_session` schreibt die Zusammenfassung jedes Mal nur aus den letzten ~10 Nachrichten neu, die alte Zusammenfassung fließt nicht ein (`memory_service.py`). Schwere: hoch.
+2. **Fragen lösen Befehle mit Nebenwirkung aus** (e05, f03, j01):
+   - „Wie startet man die Selbstentwicklung?“ startet einen Zyklus.
+   - „Erinnere dich: …?“ schreibt die Frage als Fakt, das verschmutzt die Fakten dauerhaft.
+   - „Wie öffne ich eine PDF?“ öffnet eine Datei.
+
+   Dazu ohne Nebenwirkung: „Zeig mir …“ und „Kopiere nicht …“ landen als Windows-Befehl.
+
+   Ursache: die Stichwortsuche in `classify_intent`. Jev prüft erst ab 10 Wörtern oder bei einem Fragewort am Anfang, und „remember“ prüft er nie. Schwere: hoch (Nebenwirkungen).
+3. **Englische Anschlussfragen kippen ins Deutsche** (i03–i05). Ursache: `_reply_language` bewertet jeden Zug für sich, ohne die Sprache des Gesprächs. Schwere: mittel.
+4. **Sitzungsinhalte erscheinen als „Fakten über dich“** (e06, f01: „Sprachmodell qwen2.5:7b“ und „Wake-Word Trinity“ als Fakten über den Nutzer). Ursache: Der Kontext trennt Fakten, Zusammenfassung und Trinitys eigene Aussagen nicht klar. Schwere: mittel.
+5. **Antwortmüll:**
+   - e03: Das Modell schreibt eine erfundene Nutzerzeile weiter („…uellend user Ich meinte …“), es fehlen Stopp-Sequenzen.
+   - d08: llama3.1:8b redet über seine Regeln, in Sie-Form, 130 Wörter.
+
+   Schwere: mittel.
+6. **Selbstwissen falsch** (e03, e04, e07): „Welches Wake-Word hast du?“ geht an Groq, weil `asks_about_trinity` die Frage nicht erkennt, und Groq hat keinen Steckbrief. Die englische Stimme kennt Trinity nicht. Von der neuen Datei-Funktion weiß Trinity nichts.
+7. **Rechnen über Dateien:** Die CSV-Summe war um 0,01 falsch. 7B-Modelle rechnen unzuverlässig.
+
+**Verbesserung**
+8. Eine lange persönliche Nachricht (l01, 309 Zeichen) ging **an Groq ohne Gedächtnis**: `complex` → `claude` (kein Key) → Cloud-Kette. Die Regel „lang bleibt lokal“ des Schnellwegs greift dort nicht.
+9. Anschlussfragen ohne Signalwort am Anfang („Gibt es das als Hörbuch?“) gehen ohne Verlauf an Groq.
+10. Antworten zu Dateien mischen Sitzungsinhalte ein (m19 fasste frühere Dateien mit zusammen). Danach nahm Trinity „Pizza Hawaii“ aus der Datei als Codewort.
+11. Kaltstart nach 5 min Pause: +3,7 s, weil Ollama ohne `keep_alive` entlädt.
+12. Whisper bleibt nach einer Audiodatei geladen (+3 GB), auch wenn der Voice Loop aus ist.
+13. Stil: „Gerne!“ (2×), Markdown-Listen in Sprachantworten, „FAKT:“-Präfix, „Falls du weitere Informationen benötigst …“.
+
+**Ergänzung (fehlt)**
+14. Dateien gehen nur übers HUD, nicht übers Dashboard, Telegram oder das Handy.
+15. Nicht unterstützt: Video, alte Office-Formate (.doc/.xls), ODT/RTF, eingescannte PDFs (OCR wäre über Gemini möglich: Seiten als Bild).
+
+### Behebungsplan (zur Freigabe, nicht ausgeführt)
+
+| Phase | Punkt | Wer | Wie | Messkriterium |
+|---|---|---|---|---|
+| A Sicherheit | 2 | Claude (Vorschlag) oder Trinity (Trainingslager, wie am 25.10.) | Fragen (Fragezeichen oder Fragewort) mit Befehls-Treffer gehen **immer** durch Jev, egal wie lang; Befehle mit Nebenwirkung (self_dev, challenge, windows, remember) nur nach Jev-Bestätigung; „erinnere dich“ ist kein remember mehr | J 10/10, e05 und f03 kein Befehl, bestehende Befehls-Tests und Trainingslager-Befehle nicht schlechter |
+| B Gedächtnis | 1 | Claude | Zusammenfassung kumulativ (alte Zusammenfassung + neue Nachrichten → neue, Obergrenze ~800 Zeichen); Merkposten (Namen, Zahlen, Pläne, Codewörter) werden nie wegkomprimiert | K ≥ 4/5, nichts erfunden |
+| B | 4 | Claude | Kontext beschriftet: „Fakten über deinen Nutzer“, „Bisher im Gespräch“, „Das hast du selbst gesagt“ | e06/f01 ohne Trinity-Aussagen als Nutzer-Fakten |
+| B | 3 | Claude | Unklare kurze Texte nehmen die Sprache des vorigen Zuges | I 7/7 |
+| B | 5 | Claude | Stopp-Sequenzen für die Rollen im Kontext (`Nutzer:`, `user`) | keine Rollen-Lecks über 3 Läufe |
+| C Routing | 8 | Claude | `complex`/`research` ohne Claude-Key: lokal vor Groq, wenn persönlich oder lang | l01 lokal |
+| C | 5 (d08) | **du** | „Warum“-Fragen auf qwen2.5:7b statt llama3.1:8b (`llm_routing.reasoning`, ändert die CLAUDE.md-Tabelle) | d08 ≤ 80 Wörter, du-Form |
+| C | 11 | Claude | `keep_alive` 30 min für das Hauptmodell (Spielmodus entlädt weiter) | g01 ≈ Median |
+| D Dateien | 7 | Claude | Tabellen (CSV/Excel): Summen und Anzahl je Zahlenspalte rechnet der Code, sie stehen im Datei-Block | m10 richtig |
+| D | 10 | Claude | Zug mit frischer Datei: Anweisung „nur die Datei“, Verlauf in diesem Zug kürzer | m19 nur die Datei |
+| D | 6 (Dateien), 12 | Claude | Steckbrief um „Dateien im Chat“ ergänzen; Whisper nach einer Datei entladen, wenn der Voice Loop aus ist | e07 nennt 📎/PDF/Word; RAM zurück auf ~1 GB |
+| E Trinity | 6, 9, 13 | Trinity (Trainingslager) | neue offene Aufgaben: Wake-Word-Frage, englische Stimme, Anschlussfrage ohne Signalwort, Floskel/Markdown in Sprachantworten | Trainingslager offen +4 Aufgaben |
+| F Ergänzungen | 14, 15 | **du** | Dateien übers Dashboard (Base64-Feld in `/api/chat`), OCR für eingescannte PDFs über Gemini | — |
+
+Jede Phase endet wie üblich mit Tests, einem neuen `long_session`-Lauf als Vergleich und einem Commit.
+
+**Nächster Schritt:** deine Freigabe des Behebungsplans und die Antworten auf die Fragen (A: Claude oder Trinity; C: Routing „Warum“; F: Ergänzungen; CLAUDE.md-Ordnerliste um `attachments.py`).

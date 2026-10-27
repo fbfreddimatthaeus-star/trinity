@@ -142,8 +142,8 @@ def test_summary_counts_blocks_routes_drift_ram_and_markers():
 def test_the_repo_gets_no_personal_answers_and_no_names(monkeypatch):
     records = [
         {"id": "f01", "block": "F", "kind": "turn", "text": "Was weißt du über mich?", "answer": "Du bist Frodo.",
-         "checks": {}, "evidence": {"source": "ollama-x"}},
-        {"id": "b01", "block": "B", "kind": "turn", "text": "Spinne?", "answer": "Acht Beine, Frodo.",
+         "seconds": 3.1, "checks": {}, "evidence": {"source": "ollama-x"}},
+        {"id": "b01", "block": "B", "kind": "turn", "text": "Spinne?", "answer": "Acht Beine, Frodo.", "seconds": 0.8,
          "checks": {}, "evidence": {"source": "cloud-groq"}},
     ]
     public = ls.public_records(records, {"Frodo"})
@@ -151,7 +151,7 @@ def test_the_repo_gets_no_personal_answers_and_no_names(monkeypatch):
     assert "Frodo" not in json.dumps(public)
     text = ls.report({"date": "2026-10-27T10:00:00", "plan": "p", "blocks": {"B": "Wissen"}},
                      ls.summarize(records, []), public, private=False)
-    assert "Frodo" not in text and "Acht Beine, [Nutzer]." in text
+    assert "Frodo" not in text and "Acht Beine, [Nutzer]." in text and "(None s" not in text
 
 
 def test_ask_collects_label_files_state_and_waits_for_idle():
@@ -179,3 +179,51 @@ def test_ask_collects_label_files_state_and_waits_for_idle():
     assert result["answer"] == "Inhalt." and result["model_label"] == "qwen2.5:7b · lokal"
     assert result["files_state"] == [{"name": "a.txt", "turns_left": 5}]
     assert 0.15 <= result["ttft"] < result["seconds"] and result["seconds"] >= 1.2
+
+
+def test_the_monitor_samples_and_stops_cleanly(tmp_path, monkeypatch):
+    """Probelauf 2026-10-27 (echt): ein Attribut "_stop" überschrieb Thread._stop — join() stürzte ab, und das
+    Aufräumen (Backend, Box mit Schlüsseln) lief nie."""
+    import os
+
+    monkeypatch.setattr(ls, "ollama_loaded", lambda: [{"name": "qwen2.5:7b", "vram_mb": 4800}])
+    monitor = ls.Monitor(os.getpid(), tmp_path / "monitor.jsonl", interval=0.05)
+    monitor.step = "a01"
+    monitor.start()
+    import time
+
+    time.sleep(0.3)
+    monitor.stop()
+    monitor.join(timeout=5)
+    assert not monitor.is_alive() and monitor.samples
+    sample = monitor.samples[0]
+    assert sample["step"] == "a01" and sample["backend_mb"] > 0 and sample["modelle"][0]["name"] == "qwen2.5:7b"
+    assert len((tmp_path / "monitor.jsonl").read_text(encoding="utf-8").splitlines()) == len(monitor.samples)
+
+
+def test_narrow_spaces_in_numbers_count_as_spaces():
+    """Live-Lauf 2026-10-27: "Die Zugspitze ist 2 962 Meter hoch." galt als falsch."""
+    record = {"answer": "Die Zugspitze ist 2 962 Meter hoch.", "evidence": {}}
+    assert ls.evaluate({"expect": {"contains_any": ["2962", "2 962"]}}, record) == {"contains_any": True}
+
+
+def test_rescore_recomputes_checks_and_keeps_fact_checks(tmp_path, monkeypatch):
+    from tools.beta_scenarios.linie_s import truth as truth_mod
+
+    monkeypatch.setattr(truth_mod, "build", lambda *a, **k: truth_mod.Truth())
+    plan = tmp_path / "plan.json"
+    plan.write_text(json.dumps({"blocks": {"B": "x", "F": "y"}, "files": {}, "steps": [
+        {"id": "b06", "block": "B", "text": "Zugspitze?", "expect": {"contains_any": ["2 962"]}},
+        {"id": "f01", "block": "F", "text": "Ich?", "expect": {"mentions_fact": True}}]}), encoding="utf-8")
+    run = tmp_path / "2026-10-27_162041"
+    run.mkdir()
+    records = [{"id": "b06", "block": "B", "kind": "turn", "answer": "2 962 m", "checks": {"contains_any": False},
+                "evidence": {"source": "cloud-groq"}},
+               {"id": "f01", "block": "F", "kind": "turn", "answer": "Du magst Tee.", "checks": {"mentions_fact": True},
+                "evidence": {"source": "ollama-qwen2.5:7b"}}]
+    (run / "protokoll.json").write_text(json.dumps({"meta": {"date": "2026-10-27T16:20:00", "blocks": {}},
+                                                    "records": records}), encoding="utf-8")
+    summary = ls.rescore(run, plan, tmp_path / "repo")
+    assert summary["bestanden"] == 2 and summary["pruefungen"] == 2
+    assert (tmp_path / "repo" / "bericht.md").is_file() and "Tee" not in (tmp_path / "repo" / "bericht.md").read_text(
+        encoding="utf-8")

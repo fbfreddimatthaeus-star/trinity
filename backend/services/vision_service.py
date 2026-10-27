@@ -111,8 +111,11 @@ class VisionService:
         if self.provider == "gemini" or (self.provider == "auto" and self._local_missing and self._cloud_usable()):
             return self._analyze_cloud(image_bytes, prompt)
         result = self._analyze_local(image_bytes, prompt)
-        if result is None and self.last_error == "model_missing":
-            self._local_missing = True              # ab jetzt nicht jedes Mal erst lokal scheitern
+        if result is None and self.last_error in ("model_missing", "memory"):
+            if self.last_error == "model_missing":
+                self._local_missing = True          # ab jetzt nicht jedes Mal erst lokal scheitern
+            # Live-Test 2026-10-27 (echt): mit RAM-Schutz scheiterte schon die Speicherprüfung für das gar nicht
+            # installierte LLaVA (~8 GB) — "auto" kam so nie bei Gemini an. Kein Platz lokal ist wie kein Modell.
             if self.provider == "auto" and self._cloud_usable():
                 return self._analyze_cloud(image_bytes, prompt)
         return result

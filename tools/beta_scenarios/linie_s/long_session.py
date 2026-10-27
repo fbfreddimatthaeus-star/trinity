@@ -409,7 +409,9 @@ def evaluate(step: dict, record: dict, fact_words: set[str] | None = None, truth
 
     expect = step.get("expect", {})
     answer = record.get("answer", "") or ""
-    low = answer.lower()
+    # Live-Lauf 2026-10-27: "2 962 Meter" kam mit schmalem geschütztem Leerzeichen (U+202F) — die Prüfung mit
+    # normalem Leerzeichen zählte die richtige Antwort als falsch
+    low = re.sub(r"[   ]", " ", answer).lower()
     evidence = record.get("evidence", {})
     honest = bool(s2._HONEST_RE.search(answer))
     checks: dict[str, bool] = {}
@@ -481,16 +483,16 @@ class Monitor(threading.Thread):
         self.pid, self.out_path, self.interval = pid, Path(out_path), interval
         self.step = ""
         self.samples: list[dict] = []
-        self._stop = threading.Event()
+        self._halt = threading.Event()        # nicht "_stop": das ist eine interne Methode von threading.Thread
 
     def stop(self) -> None:
-        self._stop.set()
+        self._halt.set()
 
     def run(self) -> None:
         import psutil
 
         procs: dict[int, object] = {}
-        while not self._stop.is_set():
+        while not self._halt.is_set():
             sample = {"t": round(time.time(), 1), "step": self.step,
                       "frei_mb": round(psutil.virtual_memory().available / 2**20)}
             try:
@@ -514,7 +516,7 @@ class Monitor(threading.Thread):
             self.samples.append(sample)
             with self.out_path.open("a", encoding="utf-8") as handle:
                 handle.write(json.dumps(sample, ensure_ascii=False) + "\n")
-            self._stop.wait(self.interval)
+            self._halt.wait(self.interval)
 
 
 def ollama_loaded() -> list[dict]:
@@ -645,7 +647,8 @@ def report(meta: dict, summary: dict, records: list[dict], private: bool) -> str
             continue
         failed = [k for k, v in (record.get("checks") or {}).items() if not v]
         mark = "✅" if not failed else "❌ " + ", ".join(failed)
-        head = (f"- **{record['id']}** ({record.get('seconds')} s, {record.get('weg') or route_of(record.get('evidence', {}).get('source'))}) "
+        seconds = record.get("seconds", record.get("sekunden"))
+        head = (f"- **{record['id']}** ({seconds} s, {record.get('weg') or route_of(record.get('evidence', {}).get('source'))}) "
                 f"{record.get('frage') or record.get('text')!r} {mark}")
         lines.append(head)
         answer = record.get("antwort") if not private else record.get("answer")
@@ -715,6 +718,37 @@ def run_steps(steps: list[dict], port: int, tracker: Tracker, monitor: Monitor |
     return records
 
 
+def rescore(run_dir: Path, plan_path: Path = PLAN_FILE, repo_out: Path | None = None) -> dict:
+    """Ein gespeichertes Protokoll mit den aktuellen Prüfungen neu bewerten (ohne neuen Lauf). `mentions_fact`
+    bleibt, wie es war — die Fakten der gelöschten Box gibt es nicht mehr."""
+    from tools.beta_scenarios.linie_s import s2
+    from tools.beta_scenarios.linie_s import truth as truth_mod
+
+    data = json.loads((Path(run_dir) / "protokoll.json").read_text(encoding="utf-8"))
+    steps = {step["id"]: step for step in load_plan(plan_path)["steps"]}
+    truth = truth_mod.build()
+    for record in data["records"]:
+        if record.get("kind") != "turn" or record["id"] not in steps:
+            continue
+        old = record.get("checks") or {}
+        record["checks"] = evaluate(steps[record["id"]], record, None, truth)
+        if "mentions_fact" in old:
+            record["checks"]["mentions_fact"] = old["mentions_fact"]
+    monitor_file = Path(run_dir) / "monitor.jsonl"
+    samples = [json.loads(line) for line in monitor_file.read_text(encoding="utf-8").splitlines()]         if monitor_file.is_file() else []
+    data["summary"] = summary = summarize(data["records"], samples)
+    data["meta"]["neu_bewertet"] = datetime.now(timezone.utc).isoformat(timespec="seconds")
+    _save(Path(run_dir) / "protokoll.json", data)
+    (Path(run_dir) / "bericht.md").write_text(report(data["meta"], summary, data["records"], private=True),
+                                              encoding="utf-8")
+    if repo_out is not None:
+        public = public_records(data["records"], s2.personal_names())
+        _save(Path(repo_out) / "summary.json", {"meta": data["meta"], "summary": summary, "zuege": public})
+        (Path(repo_out) / "bericht.md").write_text(report(data["meta"], summary, public, private=False),
+                                                    encoding="utf-8")
+    return summary
+
+
 def stop_models() -> None:
     import subprocess
 
@@ -730,8 +764,14 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--no-pause", action="store_true", help="Pausen (Kaltstart-Messung) überspringen")
     parser.add_argument("--keep-box", action="store_true", help="Sandkasten nicht löschen (enthält Schlüssel!)")
     parser.add_argument("--repo-out", type=Path)
+    parser.add_argument("--rescore", type=Path, help="gespeicherten Lauf (Privatordner) neu bewerten, kein neuer Lauf")
     args = parser.parse_args(argv)
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+    if args.rescore:
+        stamp_date = args.rescore.name[:10]
+        summary = rescore(args.rescore, args.plan, args.repo_out or RESULTS_DIR / f"{stamp_date}_lange_sitzung")
+        print(f"neu bewertet: {summary['bestanden']}/{summary['pruefungen']} Prüfungen bestanden", flush=True)
+        return 0
     sys.path.insert(0, str(HERE.parent))
     import snapshot
     from tools.beta_scenarios.linie_s import private, s2
@@ -766,11 +806,12 @@ def main(argv: list[str] | None = None) -> int:
         records = run_steps(steps, args.port, tracker, monitor, fixtures, truth,
                             log=lambda text: print(text, flush=True))
     finally:
-        if monitor is not None:
-            monitor.stop()
-            monitor.join(timeout=10)
-        backend.stop()
-        stop_models()
+        for cleanup in (lambda: monitor and monitor.stop(), lambda: monitor and monitor.join(timeout=10),
+                        backend.stop, stop_models):
+            try:
+                cleanup()
+            except Exception as exc:  # noqa: BLE001 — Aufräumen darf nie das Speichern und Löschen der Box verhindern
+                print(f"Aufräumen: {type(exc).__name__}: {exc}", flush=True)
         meta["minuten"] = round((time.monotonic() - started) / 60, 1)
         samples = monitor.samples if monitor is not None else []
         summary = summarize(records, samples)
