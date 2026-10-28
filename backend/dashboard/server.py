@@ -258,13 +258,19 @@ def create_app(core, port: int = 8080) -> FastAPI:
     @app.websocket("/ws")
     async def ws_status(websocket: WebSocket):
         await websocket.accept()
-        # Browser-WebSockets können keinen Authorization-Header senden — die Seite hängt die Sitzung als ?token= an
-        if auth.is_enabled(core.settings) and not auth.is_valid_session(websocket.query_params.get("token")):
-            await websocket.close(code=WS_UNAUTHORIZED)
-            return
+        # Browser-WebSockets können keinen Authorization-Header senden — die Seite hängt die Sitzung als ?token= an.
+        # Vor JEDEM Snapshot neu geprüft: nach Abmelden oder Ablauf der Sitzung kommt nichts mehr.
+        token = websocket.query_params.get("token")
+
+        def unauthorized() -> bool:
+            return auth.is_enabled(core.settings) and not auth.is_valid_session(token)
+
         loop = asyncio.get_running_loop()
         try:
             while True:
+                if unauthorized():
+                    await websocket.close(code=WS_UNAUTHORIZED)
+                    return
                 snapshot = await loop.run_in_executor(None, _build_snapshot, core)
                 await websocket.send_json(snapshot)
                 await asyncio.sleep(WS_PUSH_INTERVAL_SECONDS)

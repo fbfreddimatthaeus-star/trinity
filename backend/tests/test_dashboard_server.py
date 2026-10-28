@@ -451,3 +451,22 @@ def test_the_dashboard_page_sends_the_session_everywhere():
     assert "4401" in app_js
     worker = (STATIC_DIR / "service-worker.js").read_text(encoding="utf-8")
     assert 'CACHE_NAME = "trinity-shell-v1"' not in worker      # neue app.js kommt beim nächsten Laden an
+
+
+def test_an_open_status_websocket_closes_once_the_session_ends(monkeypatch):
+    """Sicherheitsprüfung 2026-10-28: nach Abmelden oder Ablauf der Sitzung darf ein offener Status-WebSocket keine
+    Snapshots mehr senden."""
+    from starlette.websockets import WebSocketDisconnect
+
+    from backend.dashboard import server
+
+    monkeypatch.setattr(server, "WS_PUSH_INTERVAL_SECONDS", 0.01)
+    tc = TestClient(create_app(make_core(dashboard={"auth": {"enabled": True}})))
+    token = auth.create_session()
+    with pytest.raises(WebSocketDisconnect) as closed:
+        with tc.websocket_connect(f"/ws?token={token}") as ws:
+            assert "services" in ws.receive_json()
+            auth.invalidate_session(token)
+            for _ in range(5):
+                ws.receive_json()
+    assert closed.value.code == 4401
