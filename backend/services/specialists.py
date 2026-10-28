@@ -72,6 +72,31 @@ _PERSONAL_RE = re.compile(r"\b(?:ich|mich|mir|mein\w*|wir|uns|unser\w*|i|i'm|i'v
                           re.IGNORECASE)
 _MEMORY_RE = re.compile(r"erinner|weißt du noch|weisst du noch|gestern|vorhin|letzte woche|neulich|merk dir|"
                         r"notier|remember|yesterday|earlier today|last week", re.IGNORECASE)
+# Fähigkeiten-Test 2026-10-28 (echt): „Wie viele Planeten hat unser Sonnensystem?“ -> lokal „neun“, „Wie öffne ich den
+# Task-Manager?“ -> erfundener Befehl. Ein Pronomen allein macht eine Frage nicht persönlich: „ich“ gleich nach einem
+# Fragewort („Wie öffne ich …“, „Kann ich …“) und „wir/uns/unser“ heißen nur „vielleicht“ (fast_local_reason ->
+# "pronomen") — dann entscheidet Jev. Possessiva (mein, mir, mich), andere Ich-Sätze und Lebens-Wörter bleiben lokal.
+_WEAK_I_RE = re.compile(
+    r"^(\s*(?:wie|wo|wann|was|womit|wodurch|woran|welche[nrsm]?|kann|könnte|koennte|darf|muss|soll|sollte)\b"
+    r"(?:\s+[\w-]+){0,2}?)\s+ich\b|"
+    r"^(\s*(?:how|where|what|when|which|can|could|should)\b(?:\s+[\w-]+){0,2}?)\s+i\b", re.IGNORECASE)
+_WEAK_WE_RE = re.compile(r"\b(?:wir|uns|unser\w*|we|us|our|ours)\b", re.IGNORECASE)
+_LIFE_RE = re.compile(
+    r"\b(?:gern|gerne|lieblings\w*|mag|magst|heute|morgen|gestern|nächste\w*|naechste\w*|letzte\w*|termin\w*|"
+    r"geburtstag\w*|urlaub\w*|familie|frau|mann|freund\w*|mutter|vater|eltern|schwester|bruder|kind\w*|chef\w*|"
+    r"arbeit\w*|job|heiße|heisse|wohne|bin|war|habe|hab|hatte|fahren|fliegen|ziehen|"
+    r"like|favou?rite|today|tomorrow|yesterday|birthday|wife|husband|friend\w*|mother|father|boss|am|was|have|had)\b",
+    re.IGNORECASE)
+
+
+def _only_weak_pronouns(text: str) -> bool:
+    """Steckt das Persönliche nur in einem „Wie … ich“ oder einem „wir/unser“, ohne Lebens-Bezug?"""
+    if _LIFE_RE.search(text):
+        return False
+    rest = _WEAK_I_RE.sub(lambda m: m.group(1) or m.group(2) or "", text)
+    return not _PERSONAL_RE.search(_WEAK_WE_RE.sub(" ", rest))
+
+
 _FOLLOWUP_RE = re.compile(r"^\s*(?:und|aber|also|dann|warum|wieso|weshalb|das|dies\w*|davon|dazu|darüber|"
                           r"and|but|so|then|why|that|this|it|what about)\b", re.IGNORECASE)
 _ABOUT_YOU_EN = re.compile(r"\b(?:who are you|what are you|you|your|yourself)\b", re.IGNORECASE)
@@ -94,8 +119,9 @@ def fast_local_reason(text: str) -> str | None:
         return "gedaechtnis"
     if _FOLLOWUP_RE.match(t):
         return "anschluss"
-    if _PERSONAL_RE.search(_RECIPIENT_RE.sub(" ", t)):
-        return "persoenlich"
+    without_recipient = _RECIPIENT_RE.sub(" ", t)
+    if _PERSONAL_RE.search(without_recipient):
+        return "pronomen" if _only_weak_pronouns(without_recipient) else "persoenlich"
     return None
 
 

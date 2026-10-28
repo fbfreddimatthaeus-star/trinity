@@ -222,23 +222,24 @@
     },
     {
       "id": "schnellweg-zu-lokal",
-      "titel": "Groq-Schnellweg: jede Frage mit „ich/wir/unser“ gilt als persönlich, jede mit „Warum …“ als Anschluss — Wissensfragen landen beim lokalen 7B und werden falsch oder erfunden beantwortet",
+      "titel": "Groq-Schnellweg: jede Frage mit „ich/wir/unser“ gilt als persönlich, jede mit „Warum …“ als Anschluss — Wissensfragen landen beim lokalen 7B und werden falsch oder erfunden beantwortet — Rest: Erklärfragen",
       "art": "korrektur",
       "zustaendig": "claude",
       "status": "braucht_ok",
       "erstmals": "2026-10-28",
       "zuletzt_gesehen": "2026-10-28",
-      "beleg": "Fähigkeiten-Lauf a01 „Wie viele Planeten hat unser Sonnensystem?“ -> lokal „neun“ + Chinesisch; d08 „Wie öffne ich den Task-Manager?“ -> erfundener Befehl `start_task_manager`; a03 „Röntgenverstreutheit“; a07 holpriges Deutsch. Ursache specialists.fast_local_reason (_PERSONAL_RE, _FOLLOWUP_RE), reasoning nicht in FAST_TASK_TYPES (CLAUDE.md-Routing: reasoning -> qwen2.5:7b, Nutzer-Entscheidung 27.10.). Plan 2026-10-28 (Fähigkeiten-Lauf) — wartet auf die Freigabe des Nutzers, erst dann offen"
+      "beleg": "Fähigkeiten-Lauf a01 „Wie viele Planeten hat unser Sonnensystem?“ -> lokal „neun“ + Chinesisch; d08 „Wie öffne ich den Task-Manager?“ -> erfundener Befehl `start_task_manager`; a03 „Röntgenverstreutheit“; a07 holpriges Deutsch. Ursache specialists.fast_local_reason (_PERSONAL_RE, _FOLLOWUP_RE), reasoning nicht in FAST_TASK_TYPES (CLAUDE.md-Routing: reasoning -> qwen2.5:7b, Nutzer-Entscheidung 27.10.). teilweise behoben: ein Pronomen allein ist nur „vielleicht persönlich“ (Jev entscheidet), Hauptmodell wird beim Start vorgewärmt (kalt schwieg Jev). Nachgemessen: a01 Groq „acht Planeten“, d08 Groq Strg+Shift+Esc, a02 bleibt lokal. Offen (braucht dein OK, CLAUDE.md-Routing): Erklär-/Warum-Fragen bleiben beim lokalen 7B (a03/a07 holpriges Deutsch)"
     },
     {
       "id": "chinesisch-ohne-satz-davor",
       "titel": "Chinesisch-Kürzung greift nicht, wenn vor den Schriftzeichen kein ganzer Satz steht — die Antwort bleibt unverändert und würde vorgelesen",
       "art": "korrektur",
       "zustaendig": "claude",
-      "status": "braucht_ok",
+      "status": "behoben",
       "erstmals": "2026-10-28",
       "zuletzt_gesehen": "2026-10-28",
-      "beleg": "Fähigkeiten-Lauf a01: „Unser Sonnensystem hat insgesamt neun行星。请纠正我的回答 …“; _cut_foreign_script gibt bei fehlendem Satzende davor bewusst die ganze Antwort zurück (Fix 9199673). Plan 2026-10-28 (Fähigkeiten-Lauf) — wartet auf die Freigabe des Nutzers, erst dann offen"
+      "beleg": "Fähigkeiten-Lauf a01: „Unser Sonnensystem hat insgesamt neun行星。请纠正我的回答 …“; _cut_foreign_script gibt bei fehlendem Satzende davor bewusst die ganze Antwort zurück (Fix 9199673). behoben: zweiter Versuch mit llama3.1:8b, sonst ehrliche Meldung; schon 2 Zeichen zählen (a07 „aus脱水“), Klammern bleiben",
+      "behoben_in": "(Fähigkeiten-Test 2026-10-28, Phase 2)"
     },
     {
       "id": "recherche-google-blockiert",

@@ -2439,3 +2439,49 @@ def test_self_dev_cycle_prefers_a_new_intent_for_repeated_requests(monkeypatch):
     core.trigger_self_dev_cycle()
     generic.assert_called_once()
     core.self_dev.advance_to_proof.assert_called_with("sd-allgemein")
+
+
+# ---- Vorwärmen beim Start (Fähigkeiten-Test 2026-10-28: die erste Frage traf ein kaltes Modell, Jev schwieg) ----
+def _warm_core(game=None, game_active=False, **settings_overrides):
+    import threading
+
+    core = make_spy_core()
+    core.local = MagicMock(enabled=True)
+    core.game_mode = MagicMock(enabled=True)
+    core.game_mode.check.return_value = game
+    if game_active:
+        core._game_mode_active.set()
+    for dotted, value in settings_overrides.items():
+        section, key = dotted.split("__")
+        core.settings.setdefault(section, {})[key] = value
+
+    def join():
+        for thread in threading.enumerate():
+            if thread.name == "warmup":
+                thread.join(timeout=5)
+    return core, join
+
+
+def test_the_primary_model_is_warmed_up_once_after_start():
+    core, join = _warm_core()
+    core.apply_ollama_health(up())
+    core.apply_ollama_health(up())                       # nächster 60-s-Check: nicht noch einmal
+    join()
+    core.local.warm_up.assert_called_once_with(DEFAULT_PRIMARY_MODEL)
+
+
+@pytest.mark.parametrize("kwargs", [{"game": "fortniteclient-win64-shipping.exe"}, {"game_active": True},
+                                    {"local_llm__warm_up_on_start": False}])
+def test_no_warm_up_while_a_game_runs_or_when_switched_off(kwargs):
+    core, join = _warm_core(**kwargs)
+    core.apply_ollama_health(up())
+    join()
+    core.local.warm_up.assert_not_called()
+
+
+def test_no_warm_up_without_ollama_or_without_the_model():
+    core, join = _warm_core()
+    core.apply_ollama_health(down())
+    core.apply_ollama_health(up(models=["llava:13b"]))
+    join()
+    core.local.warm_up.assert_not_called()

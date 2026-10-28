@@ -309,7 +309,9 @@ class LocalLLMService:
             return False
         try:
             # gleiche Lade-Optionen (num_ctx, use_mmap) wie die späteren Anfragen — sonst lädt Ollama sofort neu
-            payload = {"model": model, "keep_alive": "5m", "options": self._options()}
+            # 2026-10-28: so lange wie echte Anfragen (local_llm.keep_alive) — mit 5 min war das beim Start
+            # vorgewärmte Modell wieder kalt, wenn die erste Frage später kam
+            payload = {"model": model, "keep_alive": self.keep_alive or "5m", "options": self._options()}
             r = requests.post(f"{self.base_url}/api/generate", json=payload, timeout=self.timeout)
             return r.ok
         except requests.RequestException as exc:

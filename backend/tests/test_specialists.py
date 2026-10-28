@@ -165,3 +165,20 @@ def test_general_questions_may_go_to_groq_personal_trinity_memory_and_followups_
 def test_fast_role_resolves_gpt_oss_on_groq(gate_open):
     router = SpecialistRouter(settings(fast={}), cloud=cloud(["openai/gpt-oss-20b", "openai/gpt-oss-120b", "allam-2-7b"]))
     assert router.target("fast") == ("groq", "openai/gpt-oss-120b")
+
+
+def test_a_pronoun_alone_is_only_maybe_personal_life_words_and_possessives_stay_local():
+    """Fähigkeiten-Test 2026-10-28 (echt): „Wie viele Planeten hat unser Sonnensystem?“ -> lokal „neun“, „Wie öffne ich
+    den Task-Manager?“ -> erfundener Befehl. Ein Pronomen allein heißt nur „vielleicht persönlich“ — Jev entscheidet."""
+    from backend.services.specialists import fast_local_reason
+
+    for text in ("Wie viele Planeten hat unser Sonnensystem?", "Wie öffne ich den Task-Manager?",
+                 "Wie koche ich Spaghetti?", "Wann stellen wir in Deutschland auf Winterzeit um?",
+                 "Wo finde ich in Windows die Systemsteuerung?", "How do I take a screenshot on Windows?",
+                 "Kann ich Kaffee einfrieren?"):
+        assert fast_local_reason(text) == "pronomen", text
+    for text in ("Was esse ich gern?", "Was machen wir heute?", "Wie geht es meiner Schwester?",
+                 "Wann habe ich morgen den Termin?", "Wie heiße ich?", "Wo wohne ich?", "What is my test plant called?",
+                 "Was mache ich, wenn mein PC hängt?", "Ich habe Kopfschmerzen, was soll ich tun?",
+                 "Wir fahren nächste Woche nach Rom, was sollen wir mitnehmen?"):
+        assert fast_local_reason(text) == "persoenlich", text

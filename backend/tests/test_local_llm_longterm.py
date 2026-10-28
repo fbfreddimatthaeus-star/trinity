@@ -109,4 +109,4 @@ def test_warm_up_uses_the_same_num_ctx_so_ollama_does_not_reload():
     svc = LocalLLMService({})
     with patch("backend.services.local_llm_service.requests.post", return_value=MagicMock(ok=True)) as post,          patch.object(svc, "ensure_memory_for"):
         assert svc.warm_up("qwen2.5:14b") is True
-    assert post.call_args.kwargs["json"] == {"model": "qwen2.5:14b", "keep_alive": "5m", "options": {"num_ctx": 16384, "use_mmap": False}}
+    assert post.call_args.kwargs["json"] == {"model": "qwen2.5:14b", "keep_alive": "30m", "options": {"num_ctx": 16384, "use_mmap": False}}

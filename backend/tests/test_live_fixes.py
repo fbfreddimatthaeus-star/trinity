@@ -636,11 +636,15 @@ def test_second_day_zero_run_honest_phrasings(answer):
     # f03 (Vortag, echt): mitten im Satz — dann bis zum letzten ganzen Satz
     ("Was hatten wir über Einstein gesagt?", "Er formulierte E = mc². Den Nobelpreis bekam er für die Erklärung des光电效应。此外，我们还讨论了",
      "Er formulierte E = mc²."),
-    # einzelne Wörter oder gefragte Schrift bleiben
+    # Fähigkeiten-Test 2026-10-28 (echt, a07): schon zwei Zeichen mitten im Wort
+    ("Erklär mir ein schwarzes Loch.", "Es ist sehr dicht. Nichts, nicht einmal Licht, kommt aus脱水", "Es ist sehr dicht."),
+    # Übersetzungen in Klammern oder gefragte Schrift bleiben
     ("Was ist Sushi?", "Sushi (寿司) ist ein japanisches Gericht.", "Sushi (寿司) ist ein japanisches Gericht."),
+    ("Wie heißt Tokios Rathaus?", "Es heißt Tokyo Metropolitan Government (東京都庁).",
+     "Es heißt Tokyo Metropolitan Government (東京都庁)."),
     ("Was heißt danke auf Chinesisch?", "Danke heißt 谢谢您的帮助 (xièxie).", "Danke heißt 谢谢您的帮助 (xièxie)."),
-    # nichts Brauchbares davor: lieber unverändert als leer
-    ("Hallo?", "你好，我是Trinity。", "你好，我是Trinity。"),
+    # nichts Brauchbares davor und der zweite Versuch kippt auch (Fähigkeiten-Test 2026-10-28): ehrlich statt vorlesen
+    ("Hallo?", "你好，我是Trinity。", "Da ist mir die Antwort in eine andere Sprache gerutscht — frag bitte noch einmal."),
 ])
 def test_a_switch_into_chinese_is_cut_before_display_and_speech(monkeypatch, question, answer, cleaned):
     trinity = core()
@@ -652,3 +656,22 @@ def test_a_switch_into_chinese_is_cut_before_display_and_speech(monkeypatch, que
     trinity._fast_answer = MagicMock(return_value=None)
     monkeypatch.setattr(main_module.self_optimize, "log_interaction", MagicMock())
     assert trinity.handle_user_text(question)["text"] == cleaned
+
+
+def test_an_answer_that_starts_in_chinese_is_asked_again_with_the_fallback_model(monkeypatch):
+    """Fähigkeiten-Test 2026-10-28 (echt, a01): „Unser Sonnensystem hat insgesamt neun行星。请纠正…“ — kein ganzer Satz vor
+    den Schriftzeichen. Vorher blieb die Antwort unverändert und wäre vorgelesen worden."""
+    trinity = core()
+    trinity.router = MagicMock()
+    trinity.router.ask.side_effect = [
+        {"text": "Unser Sonnensystem hat insgesamt neun行星。请纠正我的回答，使用正确的德语表达。", "source": "ollama-qwen2.5:7b"},
+        {"text": "Unser Sonnensystem hat acht Planeten.", "source": "ollama-llama3.1:8b"},
+    ]
+    trinity.router.last_decision.return_value = None
+    trinity.memory = MagicMock()
+    trinity.memory.get_context.return_value = {"combined": ""}
+    trinity._fast_answer = MagicMock(return_value=None)
+    monkeypatch.setattr(main_module.self_optimize, "log_interaction", MagicMock())
+    result = trinity.handle_user_text("Wie viele Planeten hat unser Sonnensystem?")
+    assert result["text"] == "Unser Sonnensystem hat acht Planeten." and result["source"] == "ollama-llama3.1:8b"
+    assert trinity.router.ask.call_args_list[1].kwargs["task_type"] == "decision"

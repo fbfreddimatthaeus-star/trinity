@@ -181,3 +181,41 @@ def test_jev_keeps_personal_questions_without_pronouns_local(monkeypatch):
     core._personal_by_jev = MagicMock(wraps=core._personal_by_jev)
     core.handle_user_text("Was esse ich gern?", task_type="default")            # Regel greift: Jev gar nicht gefragt
     core.decision_engine.choose.assert_not_called()
+
+
+def test_a_question_with_only_a_pronoun_goes_to_groq_only_when_jev_says_general(monkeypatch):
+    """Fähigkeiten-Test 2026-10-28: „unser Sonnensystem“ / „Wie öffne ich …“ — nur ein Pronomen. Groq nur, wenn Jev
+    ausdrücklich „allgemein“ sagt; antwortet Jev nicht oder ist er aus, bleibt die Frage lokal wie bisher."""
+    from backend import main as main_module
+    from backend.services.decisions import Choice
+    from backend.tests.test_main import make_core
+
+    core = make_core()
+    core.router.ask = MagicMock(return_value={"text": "lokal", "source": "ollama-qwen2.5:7b"})
+    core.cloud.call_sync = MagicMock(return_value={"text": "Groq", "provider": "groq"})
+    monkeypatch.setattr(main_module.SpecialistRouter, "target", lambda self, role: ("groq", "openai/gpt-oss-120b"))
+    core.decision_engine = MagicMock(enabled=True)
+    core.decision_engine.choose.return_value = Choice(option="allgemein", confidence=0.9,
+                                                      probabilities={"persoenlich": 0.1, "allgemein": 0.9}, method="logprobs")
+    assert core.handle_user_text("Wie viele Planeten hat unser Sonnensystem?", task_type="default")["text"] == "Groq"
+    core.decision_engine.choose.return_value = Choice(option="persoenlich", confidence=0.8,
+                                                      probabilities={"persoenlich": 0.8, "allgemein": 0.2}, method="logprobs")
+    assert core.handle_user_text("Wie öffne ich den Task-Manager?", task_type="default")["text"] == "lokal"
+    core.decision_engine.choose.return_value = Choice()                     # Jev antwortet nicht: lokal
+    assert core.handle_user_text("Wie koche ich Spaghetti?", task_type="default")["text"] == "lokal"
+    core.decision_engine.choose.return_value = Choice(option="allgemein", confidence=0.55,
+                                                      probabilities={"persoenlich": 0.45, "allgemein": 0.55}, method="logprobs")
+    assert core.handle_user_text("Wie koche ich Spaghetti?", task_type="default")["text"] == "lokal"   # zu unsicher
+    core.decision_engine = MagicMock(enabled=False)                         # Jev aus: wie vorher, lokal
+    assert core.handle_user_text("Wie koche ich Spaghetti?", task_type="default")["text"] == "lokal"
+
+
+def test_research_with_only_a_pronoun_still_stays_off_the_cloud_chain():
+    """handle_user_text hält research/complex mit persönlichem Bezug lokal — „pronomen“ zählt dort weiter mit."""
+    from backend.tests.test_main import make_core
+
+    core = make_core()
+    core._fast_answer = MagicMock(return_value=None)
+    core._local_answer = MagicMock(return_value={"text": "lokal", "source": "ollama-qwen2.5:7b"})
+    core.handle_user_text("Recherchiere, wie wir in Deutschland Strom sparen", task_type="research")
+    assert core._local_answer.call_args.args[1] == "default"

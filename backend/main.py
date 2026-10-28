@@ -104,19 +104,31 @@ _FACT_PREFIX_RE = re.compile(r"^\s*\**\s*fakt(?:en)?\s*\**\s*:\s*\**\s*", re.IGN
 # Tagestest 2026-10-28 (echt, f05; am Vortag f03): qwen2.5:7b wechselte mitten in der Antwort ins Chinesische, die
 # Stimme hätte es vorgelesen. Ab vier Schriftzeichen am Stück wird bis zum letzten ganzen Satz davor gekürzt — außer der
 # Nutzer fragt nach diesen Sprachen; einzelne Wörter („Sushi (寿司)“) bleiben.
-_CJK_RUN_RE = re.compile(r"[　-〿぀-ヿ㐀-䶿一-鿿가-힯＀-￯]{4,}")
+# Fähigkeiten-Test 2026-10-28 (echt): „… nicht einmal Licht, aus脱水“ — zwei Zeichen mitten im Wort. Seitdem zählen schon
+# zwei am Stück, außer in Klammern („Sushi (寿司)“).
+_CJK_RUN_RE = re.compile(r"[　-〿぀-ヿ㐀-䶿一-鿿가-힯＀-￯]{2,}")
 _CJK_ASKED_RE = re.compile(r"chinesisch|japanisch|koreanisch|chinese|japanese|korean|mandarin|kanji|"
                            r"[぀-ヿ一-鿿가-힯]", re.IGNORECASE)
 _SENTENCE_END_RE = re.compile(r"[.!?…](?=\s|$)")
 
 
+def _foreign_run(answer: str):
+    """Erster Block Schriftzeichen, der nicht als Übersetzung in Klammern steht — oder None."""
+    for match in _CJK_RUN_RE.finditer(answer or ""):
+        before, after = answer[match.start() - 1:match.start()], answer[match.end():match.end() + 1]
+        if before and after and before in "(（" and after in ")）":
+            continue
+        return match
+    return None
+
+
 def _cut_foreign_script(question: str, answer: str) -> str:
-    match = _CJK_RUN_RE.search(answer or "")
+    """Bis zum letzten ganzen Satz vor den Schriftzeichen — "" heißt: davor steht nichts Brauchbares."""
+    match = _foreign_run(answer)
     if not match or _CJK_ASKED_RE.search(question or ""):
         return answer
     ends = [m.end() for m in _SENTENCE_END_RE.finditer(answer, 0, match.start())]
-    head = answer[:ends[-1]].rstrip() if ends else ""
-    return head or answer                               # nichts Brauchbares davor: lieber unverändert als leer
+    return answer[:ends[-1]].rstrip() if ends else ""
 
 # Live-Test 2026-10-27: Windows-Stichwort ohne Ziel im Satz -> Gespräch statt „kann ich nicht ausführen“
 WINDOWS_NO_TARGET_REPLIES = frozenset({WINDOWS_NO_TARGET, user_messages.to_english(WINDOWS_NO_TARGET)})
@@ -850,12 +862,34 @@ class TrinityCore:
         primary = self.router.primary_model
         if model_installed(primary, models):
             self.clear_notice("model_missing")
+            self._warm_up_once(primary)
         elif "model_missing" not in self._active_notices:
             logger.warning("Ollama-Modell '%s' nicht gefunden — bitte `ollama pull %s` ausführen", primary, primary)
             self.notice(
                 "model_missing", user_messages.model_missing(primary),
                 level="warning", sticky=True, min_interval=0,
             )
+
+    def _warm_up_once(self, model: str) -> None:
+        """Fähigkeiten-Test 2026-10-28 (echt): die erste Frage nach dem Start traf ein kaltes Modell — Jev (3 s Frist)
+        schwieg, „Wie viele Planeten hat unser Sonnensystem?“ blieb deshalb lokal und kam falsch. Einmal je Start im
+        Hintergrund vorwärmen, nie während eines Spiels; abschaltbar mit `local_llm.warm_up_on_start` (Regel 9)."""
+        if getattr(self, "_warmed_up", False) or not getattr(self.local, "enabled", False) \
+                or not cfg_get(self.settings, "local_llm.warm_up_on_start", True):
+            return
+        self._warmed_up = True
+        if self._game_mode_active.is_set():
+            return
+
+        def run() -> None:
+            try:
+                if self.game_mode.enabled and self.game_mode.check() is not None:
+                    return                      # ein Spiel läuft — der Spielmodus wärmt nach dem Spiel selbst vor
+            except Exception:  # noqa: BLE001 — Regel 4: dann eben ohne Spiel-Prüfung
+                pass
+            self.local.warm_up(model)
+
+        threading.Thread(target=run, name="warmup", daemon=True).start()
 
     def request_restart(self, reason: str, notify_text: str | None = None) -> None:
         """
@@ -909,7 +943,7 @@ class TrinityCore:
         zurückkehrt — ein Aufrufer, der das Ergebnis danach verwirft (siehe
         `_make_stream_broadcaster` abandon_event), muss das selbst abfangen."""
         if task_type in ("research", "complex") and fast_local_reason(text) in (
-                "persoenlich", "gedaechtnis", "trinity", "lang", "anschluss"):
+                "persoenlich", "pronomen", "gedaechtnis", "trinity", "lang", "anschluss"):
             # S2 mit Groq (2026-10-22, echt): "Was weißt du über meine Hobbys?" gilt dem Stichwort nach als Recherche,
             # die llm_routing (hybrid) zuerst in die Cloud schickt — ohne Gedächtnis kam eine Lexikon-Antwort über
             # Hobbys. Gemeint ist das Gedächtnis: wie jede Frage über den Nutzer lokal. Live-Test 2026-10-27 (echt):
@@ -923,8 +957,22 @@ class TrinityCore:
             # Tagestest Tag 0 (2026-10-27, echt): „Fakt: Ich kenne deine vergangenen Mahlzeiten nicht …“ — das Modell
             # übernahm die Kontext-Überschrift [FAKTEN …] als Vorspann, und die Stimme las ihn vor
             result = {**result, "text": _FACT_PREFIX_RE.sub("", result["text"], count=1)}
-        if result.get("source") != "fallback" and _CJK_RUN_RE.search(str(result.get("text") or "")):
+        if result.get("source") != "fallback" and _foreign_run(str(result.get("text") or "")):
             cut = _cut_foreign_script(text, result["text"])
+            if not cut:
+                # Fähigkeiten-Test 2026-10-28 (echt): „Unser Sonnensystem hat insgesamt neun行星。请纠正…“ — kein ganzer
+                # Satz davor, die Stimme hätte das Chinesische vorgelesen. Einmal mit dem Rückfallmodell (llm_routing.
+                # decision, llama3.1:8b), sonst ehrlich statt vorlesen.
+                logger.info("Antwort sofort im Chinesischen — zweiter Versuch mit dem Rückfallmodell: %r",
+                            result["text"][:80])
+                retry = self._local_answer(text, "decision")
+                cut = "" if retry.get("source") == "fallback" else _cut_foreign_script(text, str(retry.get("text") or ""))
+                if cut:
+                    result = retry
+                else:
+                    cut = user_messages.FOREIGN_SCRIPT_ANSWER
+                    if self._reply_language(text) == language.ENGLISH:
+                        cut = user_messages.to_english(cut)
             if cut != result["text"]:
                 logger.info("Antwort wechselte ins Chinesische — gekürzt: %r", result["text"][len(cut):][:80])
                 result = {**result, "text": cut}
@@ -1042,12 +1090,15 @@ class TrinityCore:
         Durch die Datenschleuse (task_type "chat": fester Trinity-Prompt mit Datum, keine Schlüssel, Pseudonyme).
         Kein Streaming — Groq ist schnell, und bei einem Fehler stünden sonst halbe Sätze im HUD. Jeder Fehler,
         jede leere Antwort -> None -> der lokale Weg wie bisher (Regel 4)."""
-        if task_type not in FAST_TASK_TYPES or fast_local_reason(text) is not None:
+        reason = fast_local_reason(text)
+        if task_type not in FAST_TASK_TYPES or reason not in (None, "pronomen"):
             return None
         try:
             settings = load_settings()
             provider, model = SpecialistRouter(settings, cloud=self.cloud).target("fast")
-            if provider is None or self._personal_by_jev(text, settings):
+            # „pronomen“ (Fähigkeiten-Test 2026-10-28): nur ein „Wie … ich“/„unser“ — Groq nur, wenn Jev ausdrücklich
+            # „allgemein“ sagt; schweigt er oder ist er aus, bleibt es lokal wie vorher
+            if provider is None or self._personal_by_jev(text, settings, require_general=reason == "pronomen"):
                 return None
             reply = self.cloud.call_sync(provider, model, [{"role": "user", "content": text}], system_prompt="",
                                          max_tokens=2048, timeout=20, task_type="chat")
@@ -1059,16 +1110,17 @@ class TrinityCore:
             return None
         return {"text": answer, "source": f"cloud-{provider}", "fast": True}
 
-    def _personal_by_jev(self, text: str, settings: dict) -> bool:
+    def _personal_by_jev(self, text: str, settings: dict, require_general: bool = False) -> bool:
         """Ziel-Architektur: der lokale Orchestrator entscheidet, was ein Spezialist sieht. Die festen Regeln
         (fast_local_reason) fangen das Offensichtliche ohne Wartezeit ab; Jev prüft, was sie zu Groq ließen —
         Fragen über den Nutzer ohne "ich/mein" ("Wann ist der Zahnarzttermin?") gingen sonst ohne Gedächtnis
-        hinaus. `specialists.roles.fast.jev_check: false` schaltet das ab. Antwortet Jev nicht: wie die Regeln."""
+        hinaus. `specialists.roles.fast.jev_check: false` schaltet das ab. Antwortet Jev nicht: wie die Regeln.
+        `require_general` (Regeln sagen „vielleicht persönlich“): nur ein klares „allgemein“ lässt die Frage hinaus."""
         if not cfg_get(settings, "specialists.roles.fast.jev_check", True):
-            return False
+            return require_general
         engine = getattr(self, "decision_engine", None)
         if engine is None or not getattr(engine, "enabled", False):
-            return False
+            return require_general
         # Live gemessen (2026-10-22, qwen2.5:7b, 18 Fragen): "Braucht diese Nachricht persönliches Wissen …?" erkannte
         # 0 von 8 persönlichen Fragen; die Frage nach dem fremden Menschen 17 von 18, Median 0,19 s
         choice = engine.choose(
@@ -1079,6 +1131,8 @@ class TrinityCore:
                             "Sachen, Pläne oder was vorher gesagt wurde"},
             context=f'Nachricht: "{text[:300]}"', timeout=3,
         )
+        if require_general:
+            return not (choice.usable and choice.option == "allgemein" and choice.confidence >= FAST_JEV_THRESHOLD)
         return bool(choice.usable and choice.option == "persoenlich" and choice.confidence >= FAST_JEV_THRESHOLD)
 
     def _note_local_fallback(self, result: dict) -> None:

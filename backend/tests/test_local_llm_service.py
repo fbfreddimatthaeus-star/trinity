@@ -173,7 +173,7 @@ def test_warm_up_sends_keep_alive_without_prompt():
         assert svc.warm_up("qwen2.5:14b") is True
     sent = mock_post.call_args.kwargs["json"]
     # seit der Testkampagne 2026-09-25 mit festem num_ctx (sonst lädt Ollama bei der ersten echten Anfrage neu)
-    assert sent == {"model": "qwen2.5:14b", "keep_alive": "5m", "options": {"num_ctx": 16384, "use_mmap": False}}
+    assert sent == {"model": "qwen2.5:14b", "keep_alive": "30m", "options": {"num_ctx": 16384, "use_mmap": False}}
     assert "prompt" not in sent
 
 
