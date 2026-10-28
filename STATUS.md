@@ -2,6 +2,8 @@
 
 > Claude Code: Lies diese Datei + CLAUDE.md + TRINITY_Zieldatei.md am Anfang jeder Session. Fasse in 3 Sätzen zusammen was fertig ist, was offen ist, und womit du weitermachst. Dann arbeite ohne weitere Bestätigung.
 >
+> **Stand 2026-10-28 (abends):** Fähigkeiten-Test-Plan umgesetzt (Phasen 1–5, Abschnitt ganz unten): Dashboard nur noch mit PIN, Wissensfragen mit „ich/unser“ über Groq, Rechner schließen und Ordnerpfade, Recherche über Wikipedia, keine doppelten Fakten, Whisper hört „Trinity“. Nachmessung 78/81. Offen mit deinem OK: Erklärfragen zu Groq, Wetter/Briefing, Wake-Word, zweistufige Antworten, stärkerer Deep-Prüfer.
+>
 > **Stand 2026-10-28 (Nachmittag):** Fähigkeiten-Test — jede Fähigkeit einmal echt (Abschnitt ganz unten). Gut: Gedächtnis, Code, Voice Loop 5/5, Stimmen, Wake-Word (6/6, aber aus), HUD, Display, Ziele, Lernen. Muss gefixt werden: Dashboard zeigt Gespräche ohne PIN im WLAN, Wissensfragen mit „ich/wir/Warum“ bleiben beim lokalen 7B (falsch/erfunden), Web-Recherche blockiert, Dateipfade, doppelte Fakten. Plan wartet auf Freigabe.
 >
 > **Stand 2026-10-27 (abends):** Behebungsplan aus dem Live-Test umgesetzt und nachgemessen (Abschnitt „Live-Test, Schritt 4“ ganz unten). Lange Sitzung jetzt **123/128** (vorher 106): Trinity behält Gesagtes über 85 Züge (Merkposten), Fragen lösen keine Befehle mehr aus, Englisch bleibt Englisch, Kompression im Hintergrund. Wirkungs-Benchmark Runde 3: wirksam 2/24, von Hand 0 — der Planer ist nicht der Hebel. Offen ist vor allem Selbstwissen (Wake-Word, Stimme, Stillezeit) — Trinitys Aufgaben im Trainingslager.
@@ -4303,3 +4305,38 @@ Alle neuen Befunde stehen mit `braucht_ok` in `befunde.json`, damit der Tagestes
 **Werkzeug (committet):** `long_session.py` prüft Ereignisse (`event`) und Windows-Aktionen mit Namen (`windows_action`), ein Plan kann Sandkasten-Einstellungen (`settings`, Sicherheits-Abschaltungen bleiben) und ein Testbild für die Bildanalyse (`screenshot`) mitbringen; `stimme_check.py` neu; `voice_loop_check.py` nutzt qwen2.5:7b (0.5b ist nicht mehr installiert). Tests: `test_long_session.py` +6, `test_stimme_check.py` 3.
 
 **Nächster Schritt:** deine Freigabe des Plans (welche Phasen) und die Antworten: Erklärfragen zu Groq? Wetter über Open-Meteo? Wake-Word an? Zweistufige Antworten an oder aus der DoD? Fähigkeiten-Lauf wöchentlich im Tagestest?
+
+## 2026-10-28 (abends) — Fähigkeiten-Test: Plan umgesetzt (Phasen 1–5), nachgemessen
+
+Nutzer: „Fortnite ist zu, leg los“ — gelesen als Freigabe des Plans mit den Standardantworten: Phasen 1–5 umsetzen. **Nicht** umgesetzt, weil nur mit ausdrücklichem OK: Erklärfragen zu Groq (CLAUDE.md-Routing), Wetter (neuer externer Dienst), Wake-Word und zweistufige Antworten (`settings.json`), wöchentlicher Fähigkeiten-Lauf (Claude-Kontingent), stärkerer Prüfer für „Denk gründlich nach“ (Groq).
+
+| Phase | Commit | Was | Nachgemessen |
+|---|---|---|---|
+| 1 Datenschutz | `c50c2e0`, `e823b58` | `/api/status`, `/api/metrics`, `/api/interactions` und der Status-WebSocket (`?token=`, Schließcode 4401, Prüfung vor jedem Snapshot) verlangen die Sitzung; die Dashboard-Seite schickt den Token überall mit, lädt den Verlauf erst nach dem Entsperren; Service-Worker-Cache v2 | live mit Headless-Chromium: ohne Token 401 ohne Inhalt, PIN-Bildschirm, nach Login Verlauf + „VERBUNDEN“, nach Neuladen weiter angemeldet |
+| 2 Antwortqualität | `61eb7e7` | Ein Pronomen allein („Wie öffne ich …“, „unser Sonnensystem“) heißt nur „vielleicht persönlich“ — Groq nur, wenn Jev ausdrücklich „allgemein“ sagt; Hauptmodell einmal je Start vorwärmen (kalt lief Jev in seine 3-s-Frist); Chinesisch ohne Satz davor -> zweiter Versuch mit llama3.1:8b, sonst ehrliche Meldung; schon 2 Zeichen zählen, Klammern bleiben | a01 „acht Planeten“ (Groq, vorher lokal „neun“ + Chinesisch), d08 Strg+Shift+Esc (vorher erfundener Befehl), a02/b02/b04 weiter lokal; Jev warm 7/7 richtig, kalt 5× Frist |
+| 3 Befehle | `397cc0b` | „Schließe/Beende <bekanntes Programm>“ ohne Parser; `close_app` findet Store-Apps (ApplicationFrameHost) über den Fenstertitel; `%VARIABLEN%` und gesprochene Benutzerordner über SHGetKnownFolderPath (nur wenn der Pfad nicht existiert); Trinitys eigene Anweisung in einer Antwort wird gekürzt; ausgeschaltete Selbstentwicklung sagt das | echt am Desktop: Rechner offen -> vorher `not_running`, danach `closed`; d05 0,03 s |
+| 4 Gedächtnis, Recherche | `97e7129` | reine Fragen nie als Fakt, schon bekannte Fakten nicht doppelt, „dass“-Vorspann weg; Recherche zuerst über Wikipedia-API/DuckDuckGo mit Stichwörtern + Relevanzprüfung, Google nur als Rückfall | a02 0 neue Fakten; g01 „1889“ in 13–14 s aus Wikipedia, Notiz im Vault |
+| 5 Verbesserungen | `b52e346` | Whisper-Hotword „Trinity“ (`stt.hotwords`), zweiter Deep-Auftrag wird vorgemerkt, Settings-Texte und Namen, Display-Bühne lässt die Ecken frei, abgeschaltete Modellnamen einmal je Lauf im Log | Voice Loop 5/5, „Hallo Trinity“ jetzt richtig (vorher „Trinitil“); h07 „vorgemerkt“ |
+
+**Gesamt-Nachmessung** (`results/2026-10-28_faehigkeiten_nachher/`): **78/81 Prüfungen**. Rest:
+- a03 „Warum ist der Himmel blau?“: lokal falsch erklärt („ausradiert und diffraktiert“) — Erklärfragen bleiben ohne dein OK beim 7B
+- d06: Messartefakt (der Rekorder antwortet deutsch)
+- d10 „Mach Spotify auf“: Trinitys Befund bis 03.11.
+
+**Verworfen:** `bildanalyse-llava-umweg` — das fehlende LLaVA kostet nur den ersten Aufruf je Start; die 32 s kamen von einer Gemini-Zeitüberschreitung samt Wechsel aufs zweite Modell.
+
+**Unterwegs gefunden:**
+- Mein Anhänge-Skript hatte `test_web_research_agent.py` geleert (`open(p, "wb")` vor dem Lesen); aus Git wiederhergestellt, alle Diffs danach auf unerwartete Löschungen geprüft.
+- In `test_stt_service.py` kamen LF-Zeilen in eine CRLF-Datei — nur die Arbeitskopie, Git speichert normalisiert; korrigiert, Scan über alle 50 geänderten Dateien 0 Funde.
+- Die automatische Sicherheitsprüfung fand nach Phase 1, dass ein offener Status-WebSocket nach dem Abmelden weitersendete — behoben in `e823b58`.
+
+**Tests:** Backend 2266 grün (ohne den echten Ollama-Test), Electron 300, Scan 0 Funde. Echte Daten laut Prüfsummen unverändert, `settings.json`-Hash B93F3E7BD8091D39, Modelle entladen, keine Sandkästen übrig.
+
+**Braucht dein OK** (stehen in `befunde.json`):
+1. Erklär- und Warum-Fragen ohne Persönliches zu Groq (CLAUDE.md-Routingzeile) — a03/a07.
+2. Stärkerer Prüfer für „Denk gründlich nach“ über Groq (`deep-pruefer-milde`).
+3. Wetter über Open-Meteo + echtes Briefing ohne Gmail (`wetter-fehlt`).
+4. Wake-Word einschalten (technisch 6/6, 0 Fehlalarme) und zweistufige Antworten an oder aus der DoD (`wakeword-aus`).
+5. Fähigkeiten-Lauf + `stimme_check.py` einmal pro Woche im Tagestest.
+
+**Nächster Schritt:** deine Antworten auf 1–5. Der Tagestest morgen um 9:00 läuft wie gewohnt; die neuen Befunde mit `braucht_ok` setzt er nicht um.
