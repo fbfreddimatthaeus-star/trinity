@@ -13,7 +13,9 @@ from __future__ import annotations
 
 import logging
 import os
+import re
 import shutil
+import sys
 import time
 from pathlib import Path
 
@@ -57,6 +59,70 @@ def app_aliases(name: str, extra: dict | None = None) -> set[str]:
     if not target:
         return {key} if key else set()
     return {alias for alias, exe in table.items() if str(exe).lower() == target}
+
+
+# Fähigkeiten-Test 2026-10-28 (echt): „Verschiebe bericht.txt vom Desktop in den Ordner Dokumente“ -> der Parser
+# lieferte C:\Users\%username%\Dokumente — %username% wurde nie aufgelöst, und der Ordner heißt in Wahrheit
+# Documents (oder liegt bei OneDrive). Gesprochener Name -> (Windows-KNOWNFOLDERID, Ordner unter dem Profil).
+_KNOWN_FOLDERS = {
+    "desktop": ("{B4BFCC3A-DB2C-424C-B029-7FE99A87C641}", "Desktop"),
+    "dokumente": ("{FDD39AD0-238F-46AF-ADB4-6C85480369C7}", "Documents"),
+    "downloads": ("{374DE290-123F-4565-9164-39C4925E467B}", "Downloads"),
+    "bilder": ("{33E28130-4E1E-4676-835A-98395C3BC3BB}", "Pictures"),
+    "musik": ("{4BD8D571-6D19-48D3-BE97-422220080E43}", "Music"),
+    "videos": ("{18989B1D-99B5-455B-841C-AB7C74E4DDFC}", "Videos"),
+}
+_FOLDER_NAMES = {"desktop": "desktop", "schreibtisch": "desktop", "dokumente": "dokumente", "documents": "dokumente",
+                 "eigene dateien": "dokumente", "downloads": "downloads", "bilder": "bilder", "pictures": "bilder",
+                 "musik": "musik", "music": "musik", "videos": "videos"}
+
+
+def known_folder(name: str) -> Path | None:
+    """Echter Ort eines Benutzerordners („Dokumente“ -> …\\Documents, auch bei OneDrive) oder None."""
+    key = _FOLDER_NAMES.get(str(name or "").strip().lower())
+    if key is None:
+        return None
+    folder_id, english = _KNOWN_FOLDERS[key]
+    if sys.platform == "win32":
+        try:
+            import ctypes
+            import uuid
+            from ctypes import wintypes
+
+            guid = (ctypes.c_byte * 16).from_buffer_copy(uuid.UUID(folder_id).bytes_le)
+            out = ctypes.c_wchar_p()
+            if ctypes.windll.shell32.SHGetKnownFolderPath(ctypes.byref(guid), 0, None, ctypes.byref(out)) == 0:
+                path = out.value
+                ctypes.windll.ole32.CoTaskMemFree(ctypes.cast(out, wintypes.LPVOID))
+                if path:
+                    return Path(path)
+        except Exception as exc:  # noqa: BLE001 — Regel 4: dann der übliche Ort unter dem Profil
+            logger.debug("SHGetKnownFolderPath(%s) fehlgeschlagen: %s", key, exc)
+    return Path.home() / english
+
+
+def resolve_user_path(raw: str) -> str:
+    """Pfad, wie ihn der Parser liefert -> wirklicher Pfad: %VARIABLEN% auflösen; existiert er dann nicht, einen
+    gesprochenen Benutzerordner („C:\\Users\\%username%\\Dokumente\\x“, „Desktop\\x“, „~/Downloads“) auf seinen echten
+    Ort umbiegen. Ein existierender Pfad bleibt, wie er ist."""
+    path = os.path.expandvars(str(raw or "").strip().strip('"'))
+    if not path or os.path.exists(path):
+        return path
+    parts = [part for part in re.split(r"[\\/]+", path) if part]
+    start = None
+    if len(parts) >= 3 and re.fullmatch(r"[a-zA-Z]:", parts[0]) and parts[1].lower() in ("users", "benutzer"):
+        start = 3                                      # C:\Users\<wer auch immer>\<Ordner>\…
+    elif parts and parts[0] == "~":
+        start = 1
+    elif parts and not re.fullmatch(r"[a-zA-Z]:", parts[0]):
+        start = 0                                      # Desktop\bericht.txt
+    if start is None or start >= len(parts):
+        return path
+    base = known_folder(parts[start])
+    if base is None:
+        return path
+    candidate = base.joinpath(*parts[start + 1:])
+    return str(candidate) if candidate.exists() or candidate.parent.exists() else path
 
 
 def _start_menu_dirs() -> list[Path]:
@@ -162,6 +228,7 @@ class WindowsAgentService:
     # Dateien — bewusst nur kopieren/verschieben, kein delete_*
     # ------------------------------------------------------------------
     def copy_file(self, src: str, dst: str) -> bool:
+        src, dst = resolve_user_path(src), resolve_user_path(dst)
         try:
             shutil.copy2(src, dst)
             logger.info("Datei kopiert: %s -> %s", src, dst)
@@ -171,6 +238,7 @@ class WindowsAgentService:
             return False
 
     def move_file(self, src: str, dst: str) -> bool:
+        src, dst = resolve_user_path(src), resolve_user_path(dst)
         try:
             shutil.move(src, dst)
             logger.info("Datei verschoben: %s -> %s", src, dst)

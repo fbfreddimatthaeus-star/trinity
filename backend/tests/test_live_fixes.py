@@ -675,3 +675,24 @@ def test_an_answer_that_starts_in_chinese_is_asked_again_with_the_fallback_model
     result = trinity.handle_user_text("Wie viele Planeten hat unser Sonnensystem?")
     assert result["text"] == "Unser Sonnensystem hat acht Planeten." and result["source"] == "ollama-llama3.1:8b"
     assert trinity.router.ask.call_args_list[1].kwargs["task_type"] == "decision"
+
+
+@pytest.mark.parametrize("answer, cleaned", [
+    # Fähigkeiten-Test 2026-10-28 (echt, d05)
+    ("(shutdown) nicht ausgeführt. WICHTIG: Deine Antwort wird laut vorgelesen (Text-zu-Sprache), niemand liest sie.",
+     "(shutdown) nicht ausgeführt."),
+    (" WICHTIG: Deine Antwort wird laut vorgelesen (Text-zu-Sprache), niemand liest sie.",
+     "Da ist bei meiner Antwort etwas schiefgegangen — frag bitte noch einmal."),
+    ("Klar. Sprich deinen Nutzer immer mit „du“ an.", "Klar."),
+    ("Das WICHTIGE zuerst: Pack eine Jacke ein.", "Das WICHTIGE zuerst: Pack eine Jacke ein."),
+])
+def test_trinitys_own_instructions_are_never_read_out(monkeypatch, answer, cleaned):
+    trinity = core()
+    trinity.router = MagicMock()
+    trinity.router.ask.return_value = {"text": answer, "source": "ollama-qwen2.5:7b"}
+    trinity.router.last_decision.return_value = None
+    trinity.memory = MagicMock()
+    trinity.memory.get_context.return_value = {"combined": ""}
+    trinity._fast_answer = MagicMock(return_value=None)
+    monkeypatch.setattr(main_module.self_optimize, "log_interaction", MagicMock())
+    assert trinity.handle_user_text("Schließe den Rechner.")["text"] == cleaned

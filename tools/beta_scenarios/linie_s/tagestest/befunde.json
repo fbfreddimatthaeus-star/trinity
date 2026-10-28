@@ -266,20 +266,22 @@
       "titel": "„Schließe den Rechner.“ -> Parser „unknown“, Gespräch; das Modell ahmt eine Aktionsmeldung nach („(shutdown) close_app nicht ausgeführt.“) — „Öffne den Rechner“ klappt",
       "art": "korrektur",
       "zustaendig": "claude",
-      "status": "braucht_ok",
+      "status": "behoben",
       "erstmals": "2026-10-28",
       "zuletzt_gesehen": "2026-10-28",
-      "beleg": "Fähigkeiten-Lauf d05; Log „Windows-Befehl ohne passende Aktion … {\"action\": \"unknown\"}“. Plan 2026-10-28 (Fähigkeiten-Lauf) — wartet auf die Freigabe des Nutzers, erst dann offen"
+      "beleg": "Fähigkeiten-Lauf d05; Log „Windows-Befehl ohne passende Aktion … {\"action\": \"unknown\"}“. behoben: „Schließe/Beende <bekanntes Programm>“ ohne Parser; close_app findet Store-App-Fenster (ApplicationFrameHost) über den Titel — echt am Desktop: vorher not_running bei offenem Rechner, danach closed; d05 0,03 s. Dazu: eigene Anweisungen in der Antwort werden gekürzt (d05 las „WICHTIG: Deine Antwort wird laut vorgelesen …“ vor)",
+      "behoben_in": "(Fähigkeiten-Test 2026-10-28, Phase 3)"
     },
     {
       "id": "dateipfade-erfunden",
       "titel": "Dateien verschieben/kopieren: der Parser erfindet Pfade wie C:\\Users\\%username%\\Dokumente — %username% wird nie aufgelöst, der Ordner heißt real Documents (ggf. OneDrive)",
       "art": "korrektur",
       "zustaendig": "claude",
-      "status": "braucht_ok",
+      "status": "behoben",
       "erstmals": "2026-10-28",
       "zuletzt_gesehen": "2026-10-28",
-      "beleg": "Fähigkeiten-Lauf d07 move_file src/dst mit %username%; windows_agent.move_file ruft shutil.move ohne expandvars. Plan 2026-10-28 (Fähigkeiten-Lauf) — wartet auf die Freigabe des Nutzers, erst dann offen"
+      "beleg": "Fähigkeiten-Lauf d07 move_file src/dst mit %username%; windows_agent.move_file ruft shutil.move ohne expandvars. behoben: %VARIABLEN% und gesprochene Benutzerordner (Desktop, Dokumente, Downloads, Bilder, Musik, Videos) über SHGetKnownFolderPath, nur wenn der gelieferte Pfad nicht existiert; auch beim Öffnen von Dateien",
+      "behoben_in": "(Fähigkeiten-Test 2026-10-28, Phase 3)"
     },
     {
       "id": "deep-pruefer-milde",
@@ -296,10 +298,11 @@
       "titel": "Bei self_dev.enabled=false sagt Trinity „ich melde mich mit dem Ergebnis“ — es kommt nie etwas (beim Trainingslager gibt es dafür eine Absage)",
       "art": "korrektur",
       "zustaendig": "claude",
-      "status": "braucht_ok",
+      "status": "behoben",
       "erstmals": "2026-10-28",
       "zuletzt_gesehen": "2026-10-28",
-      "beleg": "Fähigkeiten-Lauf i03; Log „self_dev.enabled ist false — keine strukturierte Pipeline“. Plan 2026-10-28 (Fähigkeiten-Lauf) — wartet auf die Freigabe des Nutzers, erst dann offen"
+      "beleg": "Fähigkeiten-Lauf i03; Log „self_dev.enabled ist false — keine strukturierte Pipeline“. behoben: Absage per Telegram und HUD wie beim Trainingslager",
+      "behoben_in": "(Fähigkeiten-Test 2026-10-28, Phase 3)"
     },
     {
       "id": "bildanalyse-llava-umweg",

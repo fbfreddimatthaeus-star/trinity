@@ -41,7 +41,7 @@ import urllib.parse
 from pathlib import Path
 
 from backend.services.config import get as cfg_get
-from backend.services.windows_agent import app_aliases
+from backend.services.windows_agent import KNOWN_APPS, app_aliases, resolve_user_path
 
 logger = logging.getLogger("trinity.control_service")
 
@@ -73,6 +73,9 @@ PROTECTED_PROCESSES = frozenset({
     "python.exe", "pythonw.exe", "py.exe", "node.exe", "electron.exe", "trinity.exe",
 })
 CLOSE_WAIT_SECONDS = 3.0
+# Fähigkeiten-Test 2026-10-28 (echt): Store-Apps (Rechner, Einstellungen, Fotos …) zeigen ihr Fenster über diesen
+# Rahmenprozess, nicht über calc.exe — close_app fand den offenen Rechner nicht („läuft gerade nicht“)
+STORE_APP_FRAME = "applicationframehost.exe"
 
 # ---- Seitennamen statt Adressen (2026-09-26) ----
 # "Mach mal YouTube in meinem Browser auf" -> das Modell liefert url "YouTube", und aus
@@ -188,6 +191,7 @@ class ControlService:
         Standard-Anwendung (Explorer bei Ordnern)."""
         if not path or not path.strip():
             return False
+        path = resolve_user_path(path)   # 2026-10-28: „Desktop\notizen.txt“, %username% (windows_agent)
         try:
             os.startfile(path)  # noqa: S606
             logger.info("Geöffnet: %s", path)
@@ -221,6 +225,11 @@ class ControlService:
         # WindowsAgentService sucht seit dem Ende des `start`-Auswegs nur, was wirklich da ist (find_app)
         program = Path(str(target or "")).stem
         return bool(program) and program.lower() != key and self.windows_agent.open_app(program)
+
+    def knows_app(self, name: str) -> bool:
+        """Steht der Name in config/apps.json oder in KNOWN_APPS? (Fähigkeiten-Test 2026-10-28: „Schließe den Rechner“
+        wird dann ohne Modell-Parser erkannt.)"""
+        return str(name or "").strip().lower() in {**KNOWN_APPS, **self._apps}
 
     def app_aliases(self, name: str) -> set[str]:
         """Alle Namen, unter denen config/apps.json und WindowsAgentService dasselbe Programm kennen."""
@@ -337,9 +346,10 @@ class ControlService:
         add(key + ".exe")
         return names
 
-    def _app_windows(self, executables: list[str]) -> list[tuple[int, str]]:
-        """Sichtbare Top-Level-Fenster (hwnd, Prozessname) der genannten Programme. Nur Windows;
-        wirft bei einem Fehler (Aufrufer meldet dann ehrlich "kann ich nicht")."""
+    def _app_windows(self, executables: list[str], titles=()) -> list[tuple[int, str]]:
+        """Sichtbare Top-Level-Fenster (hwnd, Prozessname) der genannten Programme — dazu Store-App-Fenster
+        (STORE_APP_FRAME), deren Titel genau einer der `titles` ist. Nur Windows; wirft bei einem Fehler
+        (Aufrufer meldet dann ehrlich "kann ich nicht")."""
         if sys.platform != "win32":
             raise OSError("nur unter Windows")
         import ctypes
@@ -349,6 +359,7 @@ class ControlService:
 
         user32 = ctypes.windll.user32
         wanted = {exe.lower() for exe in executables}
+        wanted_titles = {str(title).strip().lower() for title in titles if str(title).strip()}
         found: list[tuple[int, str]] = []
         names: dict[int, str] = {}
 
@@ -367,8 +378,15 @@ class ControlService:
                 pid = wintypes.DWORD()
                 user32.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
                 name = process_name(int(pid.value))
-                if name in wanted and int(pid.value) != os.getpid():
+                if int(pid.value) == os.getpid():
+                    return True
+                if name in wanted:
                     found.append((int(hwnd), name))
+                elif name == STORE_APP_FRAME and wanted_titles:
+                    buffer = ctypes.create_unicode_buffer(user32.GetWindowTextLengthW(hwnd) + 1)
+                    user32.GetWindowTextW(hwnd, buffer, len(buffer))
+                    if buffer.value.strip().lower() in wanted_titles:
+                        found.append((int(hwnd), name))
             return True
 
         user32.EnumWindows(enum_proc(callback), 0)
@@ -390,11 +408,12 @@ class ControlService:
         if not key:
             return UNAVAILABLE
         executables = self._executables_for(key)
+        titles = self.app_aliases(key) | {key}
         if any(exe in PROTECTED_PROCESSES for exe in executables):
             logger.info("close_app(%s): geschützt, wird nicht geschlossen", name)
             return PROTECTED
         try:
-            windows = self._app_windows(executables)
+            windows = self._app_windows(executables, titles=titles)
         except Exception as exc:  # noqa: BLE001 — Regel 4/10: nie crashen, ehrlich "kann ich nicht"
             logger.warning("close_app(%s): Fenster konnten nicht ermittelt werden: %s", name, exc)
             return UNAVAILABLE
@@ -415,7 +434,7 @@ class ControlService:
         while time.monotonic() < deadline:
             time.sleep(0.25)
             try:
-                if not self._app_windows(executables):
+                if not self._app_windows(executables, titles=titles):
                     logger.info("close_app(%s): %d Fenster geschlossen", name, asked)
                     return CLOSED
             except Exception as exc:  # noqa: BLE001

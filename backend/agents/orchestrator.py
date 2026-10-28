@@ -491,6 +491,13 @@ def url_named_in(text: str, url: str) -> bool:
     return any(len(word) >= 3 and word not in _URL_FILLER_WORDS and _names(folded, word) for word in words)
 
 
+# Fähigkeiten-Test 2026-10-28 (echt): „Schließe den Rechner.“ -> der Parser las „Rechner“ als Computer („unknown“),
+# das Gesprächsmodell ahmte danach eine Aktionsmeldung nach. Schließen eines BEKANNTEN Programms (config/apps.json,
+# KNOWN_APPS) braucht keinen Parser — der Name steht wörtlich im Satz.
+_DIRECT_CLOSE_RE = re.compile(
+    r"^\s*(?:(?:hey\s+)?trinity[,!]?\s+)?(?:bitte\s+)?(?:schlie(?:ß|ss)e?|beende|close|quit)\s+(?:bitte\s+)?"
+    r"(?:mal\s+)?(?:den|die|das|the)?\s*(?P<name>[\w .+-]+?)\s*(?:bitte)?[.!?]*\s*$", re.IGNORECASE)
+
 _BUILDER_CLOSE_WORDS = (
     "schließe", "schliesse", "schließ ", "schliess ", "verlasse", "verlass ",
     "zu machen", "beende", "raus aus",
@@ -913,7 +920,23 @@ class Orchestrator:
         # 2026-10-22: in einem englischen Gespräch auch die Rückmeldung auf Englisch (und damit mit englischer Stimme)
         return user_messages.to_english(reply) if self.turn_language == language.ENGLISH else reply
 
+    def _direct_close(self, text: str) -> str | None:
+        """Name des Programms bei „Schließe/Beende <bekanntes Programm>“, sonst None (dann der Parser)."""
+        match = _DIRECT_CLOSE_RE.match(str(text or ""))
+        knows = getattr(self.control_service, "knows_app", None)
+        if match is None or not callable(knows):
+            return None
+        name = match.group("name").strip()
+        try:
+            return name if knows(name) is True else None
+        except Exception:  # noqa: BLE001 — Regel 4: dann eben der Parser
+            return None
+
     def _handle_windows(self, text: str) -> str:
+        direct = self._direct_close(text)
+        if direct is not None:
+            logger.info("Windows-Befehl: bekanntes Programm schließen ohne Parser: %r", direct)
+            return self._execute_windows_action("close_app", {"name": direct})
         parse_prompt = (
             "Du bist ein Befehls-Parser für Windows-Steuerung. Analysiere den "
             "folgenden Nutzer-Befehl und gib AUSSCHLIESSLICH ein einzeiliges "

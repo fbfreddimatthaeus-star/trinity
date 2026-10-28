@@ -681,3 +681,26 @@ def test_umlaut_spellings_count_the_same_for_keywords(builtin_intents_only):
     builtin_intents_only["wuerfeln"] = ["würfel"]
     assert classify_intent("wirf einen wuerfel") == "wuerfeln"
     assert classify_intent("Schliesse Chrome") == "windows" and classify_intent("Schließe Chrome") == "windows"
+
+
+# ---- Fähigkeiten-Test 2026-10-28 (echt): „Schließe den Rechner.“ -> Parser „unknown“, Gespräch, nachgeahmte Meldung ----
+@pytest.mark.parametrize("text, name", [("Schließe den Rechner.", "Rechner"), ("Beende Spotify!", "Spotify"),
+                                        ("Trinity, schließe bitte den Editor", "Editor"),
+                                        ("close the calculator", "calculator")])
+def test_closing_a_known_program_needs_no_parser(text, name):
+    orch, control = make_windows_orchestrator('{"action": "unknown"}')
+    control.knows_app.side_effect = lambda n: n.lower() in {"rechner", "spotify", "editor", "calculator"}
+    control.close_app.return_value = "closed"
+    orch.handle_windows(text)
+    control.close_app.assert_called_once_with(name)
+    orch.router.ask.assert_not_called()
+
+
+@pytest.mark.parametrize("text", ["Schließe nicht den Rechner", "Schließe das Fenster mit dem Bericht",
+                                  "Schließe den Flurbomat"])
+def test_unknown_or_negated_close_commands_still_go_through_the_parser(text):
+    orch, control = make_windows_orchestrator('{"action": "unknown"}')
+    control.knows_app.side_effect = lambda n: n.lower() == "rechner"
+    orch.handle_windows(text)
+    control.close_app.assert_not_called()
+    orch.router.ask.assert_called_once()

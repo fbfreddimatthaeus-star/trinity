@@ -2485,3 +2485,17 @@ def test_no_warm_up_without_ollama_or_without_the_model():
     core.apply_ollama_health(up(models=["llava:13b"]))
     join()
     core.local.warm_up.assert_not_called()
+
+
+def test_a_switched_off_self_dev_reports_that_instead_of_staying_silent(monkeypatch):
+    """Fähigkeiten-Test 2026-10-28 (echt, i03): „ich melde mich mit dem Ergebnis“ — bei self_dev.enabled=false kam nie
+    etwas. Jetzt kommt die Absage per Telegram und im HUD, wie beim Trainingslager."""
+    from backend.services import self_optimize
+
+    core = make_core()
+    core.self_dev = MagicMock(enabled=False)
+    core._report_to_user = MagicMock()
+    monkeypatch.setattr(self_optimize, "run_nightly_analysis", lambda model_router=None: None)
+    core.trigger_self_dev_cycle()
+    core._report_to_user.assert_called_once_with(um.SELF_DEV_DISABLED)
+    core.self_dev.advance_to_proof.assert_not_called()

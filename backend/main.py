@@ -316,6 +316,19 @@ def honesty_instruction(now: datetime | None = None) -> str:
 # Linie S Phase 3 (2026-10-22, S2 echt gemessen): qwen2.5:7b überliest die Stilregeln aus identity.md und fällt
 # in Chatbot-Muster ("Wie kann ich dir heute helfen?", "Gerne!", einmal "Könnten Sie …"). Kurz und am ENDE des
 # Prompts — dort, wo kleine Modelle am stärksten hinschauen.
+# Fähigkeiten-Test 2026-10-28 (echt, d05): „(shutdown) nicht ausgeführt. WICHTIG: Deine Antwort wird laut vorgelesen …“ —
+# das Modell gab die eigene Anweisung als Antwort aus, die Stimme hätte sie vorgelesen. Ab dem Anfang einer der
+# angehängten Anweisungen wird gekürzt.
+_PROMPT_LEAK_MARKERS = ("WICHTIG: Deine Antwort wird laut vorgelesen", "Du hast keinen Zugriff auf Live-Daten",
+                        "Sprich deinen Nutzer immer mit „du“", "Keine Floskeln: kein „Gerne!“")
+
+
+def _cut_prompt_leak(answer: str) -> str:
+    """Antwort bis vor die erste mitgelieferte Anweisung — "" heißt: sie bestand nur daraus."""
+    positions = [answer.find(marker) for marker in _PROMPT_LEAK_MARKERS if marker in answer]
+    return answer[:min(positions)].rstrip() if positions else answer
+
+
 STYLE_REMINDER = (
     " Sprich deinen Nutzer immer mit „du“ an, nie mit „Sie“. Keine Floskeln: kein „Gerne!“, „Natürlich!“ oder "
     "„Selbstverständlich“, und hör nicht mit „Wie kann ich dir helfen?“ auf."
@@ -976,6 +989,15 @@ class TrinityCore:
             if cut != result["text"]:
                 logger.info("Antwort wechselte ins Chinesische — gekürzt: %r", result["text"][len(cut):][:80])
                 result = {**result, "text": cut}
+        if result.get("source") != "fallback":
+            unleaked = _cut_prompt_leak(str(result.get("text") or ""))
+            if unleaked != result.get("text"):
+                logger.info("Antwort enthielt die eigene Anweisung — gekürzt: %r", result["text"][:120])
+                if not unleaked:
+                    unleaked = user_messages.ANSWER_GARBLED
+                    if self._reply_language(text) == language.ENGLISH:
+                        unleaked = user_messages.to_english(unleaked)
+                result = {**result, "text": unleaked}
         if result.get("source") != "fallback" and claims_self_dev_action(result.get("text", "")):
             # 2026-10-23 (echt im Log): das Chat-Modell behauptete „Ich starte den Selbst-Optimierungszyklus“, ohne dass
             # etwas lief — starten kann nur der self_dev-Befehl. Gestreamter Text wird von der Endfassung ersetzt.
@@ -2839,6 +2861,7 @@ class TrinityCore:
 
         if not self.self_dev.enabled:
             logger.info("trigger_self_dev_cycle: self_dev.enabled ist false — keine strukturierte Pipeline")
+            self._report_to_user(user_messages.SELF_DEV_DISABLED)    # die Zusage „ich melde mich“ einlösen
             return
         try:
             # C1 (2026-09-26): wiederholte, nur als Chat beantwortete Anfragen zuerst — ein neuer

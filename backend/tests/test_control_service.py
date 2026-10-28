@@ -275,8 +275,9 @@ def make_close_service(windows_sequence, post_ok=True):
     svc.close_wait_seconds = 0.3
     remaining = list(windows_sequence)
 
-    def fake_windows(executables):
+    def fake_windows(executables, titles=()):
         svc.asked_for = list(executables)
+        svc.asked_titles = set(titles)
         return remaining.pop(0) if len(remaining) > 1 else remaining[0]
 
     svc._app_windows = fake_windows
@@ -350,7 +351,7 @@ def test_close_app_check_failure_after_asking_is_reported_honestly():
     svc = make_close_service([[(1, "chrome.exe")]])
     calls = {"n": 0}
 
-    def flaky(executables):
+    def flaky(executables, titles=()):  # noqa: ARG001
         calls["n"] += 1
         if calls["n"] == 1:
             return [(1, "chrome.exe")]
@@ -469,3 +470,18 @@ def test_the_shipped_app_list_knows_office_process_names():
     closing = make_close_service([[(9, "winword.exe")], []])
     closing._apps = dict(svc._apps)
     assert closing.close_app("Word") == cs.CLOSED and closing.asked_for[0] == "winword.exe"
+
+
+# ---- Fähigkeiten-Test 2026-10-28 (echt): „Schließe den Rechner“ -> not_running, obwohl der Rechner offen war ----
+def test_close_app_also_asks_for_store_app_windows_by_their_title():
+    """Store-Apps (Rechner, Einstellungen …) zeigen ihr Fenster über ApplicationFrameHost.exe, nicht über calc.exe."""
+    svc = make_close_service([[(55, cs.STORE_APP_FRAME)], []])
+    svc._apps = {"rechner": "calc.exe", "taschenrechner": "calc.exe", "calculator": "calc.exe"}
+    assert svc.close_app("Rechner") == cs.CLOSED
+    assert {"rechner", "taschenrechner", "calculator"} <= svc.asked_titles
+
+
+def test_the_real_store_app_lookup_runs_and_finds_no_window_with_a_made_up_title():
+    """Echte Win32-Abfrage samt Titelvergleich (ändert nichts)."""
+    svc = ControlService(MagicMock(), {})
+    assert svc._app_windows(["gibt-es-sicher-nicht-xyz.exe"], titles={"gibt es sicher nicht xyz"}) == []

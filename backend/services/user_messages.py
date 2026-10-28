@@ -278,8 +278,12 @@ SELF_DEV_STARTED = "Ich suche nach einem belegten Problem, das ich an mir behebe
 CHALLENGE_STARTED = "Ab ins Trainingslager — das dauert ein paar Minuten, ich melde mich mit dem Ergebnis."
 CHALLENGE_NOT_RUN = "Trainingslager: Der Lauf konnte nicht laufen — Details stehen im Log."
 CHALLENGE_DISABLED = "Das Trainingslager ist ausgeschaltet (challenge.enabled in settings.json)."
+# Fähigkeiten-Test 2026-10-28 (echt, i03): „ich melde mich mit dem Ergebnis“ — bei ausgeschalteter Selbstentwicklung kam nie etwas
+SELF_DEV_DISABLED = "Die Selbstentwicklung ist ausgeschaltet (self_dev.enabled in settings.json) — ich habe nichts an mir geändert."
 # Fähigkeiten-Test 2026-10-28: die Antwort kippte sofort ins Chinesische, auch der zweite Versuch — lieber ehrlich als vorlesen
 FOREIGN_SCRIPT_ANSWER = "Da ist mir die Antwort in eine andere Sprache gerutscht — frag bitte noch einmal."
+# Fähigkeiten-Test 2026-10-28 (echt, d05): die Antwort bestand nur aus Trinitys eigener Anweisung
+ANSWER_GARBLED = "Da ist bei meiner Antwort etwas schiefgegangen — frag bitte noch einmal."
 SELF_DEV_NOTHING_FOUND = ("Selbstentwicklung: Diesmal kein Vorschlag — ich habe kein belegtes Problem gefunden, das sich "
                           "mit einer kleinen Änderung an mir beheben lässt.")
 SELF_DEV_ONLY_ON_COMMAND = (
@@ -319,7 +323,9 @@ _ENGLISH_EXACT = {
                        "under apps.browser.",
     SELF_DEV_STARTED: "I'm looking for a problem in my logs that I can fix — I'll report back with the result.",
     CHALLENGE_STARTED: "Off to the training camp — this takes a few minutes, I'll report back with the result.",
+    SELF_DEV_DISABLED: "Self-development is switched off (self_dev.enabled in settings.json) — I haven't changed anything.",
     FOREIGN_SCRIPT_ANSWER: "My answer slipped into another language — please ask me again.",
+    ANSWER_GARBLED: "Something went wrong with my answer — please ask me again.",
     SELF_DEV_ONLY_ON_COMMAND: "I only start self-development on your command — say \"start self-development\", "
                               "then I'll look for an improvement and ask you on Telegram before changing anything.",
 }
