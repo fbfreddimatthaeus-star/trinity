@@ -380,3 +380,20 @@ def test_background_eval_stops_as_soon_as_trinity_is_needed_and_may_run_again_la
         return verdict(4) if "VERIFIER" in system else "Wegen Wasserstoffbrücken."
     coordinator.local.ask.side_effect = lambda m, s, msgs, **kw: fine(m, s, msgs[-1]["content"], kw)
     assert coordinator.maybe_background_eval(lambda minutes: True) is not None      # später im Leerlauf: nachgeholt
+
+
+def test_a_second_question_during_a_job_is_queued_and_runs_afterwards():
+    """Fähigkeiten-Test 2026-10-28 (echt, h07): „danach gern“ — der Nutzer musste die Frage neu stellen."""
+    def answers(model, system, prompt, kwargs):
+        if "THINKER" in system:
+            return "Plan"
+        return verdict(4.5) if "VERIFIER" in system else f"Antwort zu: {prompt[:40]}"
+    coordinator, _ = make_coordinator(answers)
+    coordinator.job = {"id": "1", "question": "Alte Frage", "mode": "ensemble"}
+    reply = coordinator.start_threadsafe({"mode": "ensemble", "question": "Mieten oder kaufen?"})
+    assert "vorgemerkt" in reply["chat"] and coordinator.pending["question"] == "Mieten oder kaufen?"
+    third = coordinator.start_threadsafe({"mode": "ensemble", "question": "Noch eine?"})
+    assert "schon vorgemerkt" in third["chat"] and coordinator.pending["question"] == "Mieten oder kaufen?"
+    coordinator._run_job({"id": "1", "question": "Alte Frage", "mode": "ensemble"})     # der laufende Job endet
+    assert wait_for(lambda: coordinator.job is None and coordinator.pending is None
+                    and coordinator.last_result is not None and "Mieten" in str(coordinator.last_result))

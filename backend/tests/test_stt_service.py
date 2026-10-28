@@ -366,3 +366,14 @@ def test_calibration_uses_the_chosen_microphone():
          patch("backend.services.stt_service.time.monotonic", _fake_clock()):
         svc.calibrate(5.0)
     assert fake.InputStream.call_args.kwargs["device"] == 1
+
+
+def test_the_name_is_passed_as_hotword_and_can_be_switched_off():
+    """Fähigkeiten-Test 2026-10-28 (echt): „Hallo Trinity“ -> „Trinitill“; mit dem Hotword richtig, sonst unverändert."""
+    fake_model = MagicMock()
+    fake_model.transcribe.return_value = ([], MagicMock(language="de", language_probability=0.99))
+    with patch.object(STTService, "_ensure_model_loaded", return_value=fake_model):
+        make_service().transcribe(np.ones(1600, dtype="float32"))
+        assert fake_model.transcribe.call_args.kwargs["hotwords"] == "Trinity"
+        make_service(hotwords="").transcribe(np.ones(1600, dtype="float32"))
+        assert "hotwords" not in fake_model.transcribe.call_args.kwargs

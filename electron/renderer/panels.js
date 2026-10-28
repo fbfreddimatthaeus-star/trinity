@@ -277,14 +277,20 @@
       "proactive.enabled": ["Proaktive Meldungen", "Trinity meldet sich von selbst (Budget, Vorschläge, …)."],
       "response.two_stage_enabled": ["Zweistufige Antworten", "Erst ein Satz sofort, dann die volle Antwort."],
       "llm.streaming_enabled": ["Token-Streaming", "Antworten erscheinen Wort für Wort."],
-      "tts.engine": ["Stimme (TTS)", "pyttsx3 = schnell · XTTS = natürlicher, auf CPU langsam."],
-      "vision.enabled": ["Bild-Analyse", "Bildschirm und Bilder per LLaVA auswerten."],
+      "tts.engine": ["Stimme Deutsch (TTS)", "pyttsx3 = Windows-Stimme, schnell · XTTS = natürlicher, auf CPU langsam. Englisch spricht kokoro."],
+      "vision.enabled": ["Bild-Analyse", "Bildschirm und Bilder auswerten — lokal (LLaVA), sonst bereinigt über Gemini."],
       "image_gen.enabled": ["Bild-Generierung", "Lokale Bilderzeugung."],
-      "web_research.enabled": ["Web-Recherche (Browser)", "Headless-Browser-Recherche im Web."],
+      "web_research.enabled": ["Web-Recherche", "Wikipedia und DuckDuckGo, sonst ein Headless-Browser."],
       "learn.enabled": ["Lernmodus", "Skills mit Zeitvorgabe lernen (Skills-Panel)."],
       "trinity_connect.enabled": ["Trinity Connect", "Geräte-Schnittstelle auf Port 8766."],
       "ui.show_model_label": ["Modell unter Antworten", "z.B. „qwen2.5:7b · lokal“."],
       "ui.show_token_count": ["Token-Zahl unter Antworten", "Länge der Antwort in Tokens."],
+      // 2026-10-28 (Fähigkeiten-Test): diese fünf standen nur mit ihrem Schlüssel da
+      "ui.feedback_buttons": ["Daumen unter Antworten", "👍/👎 bewerten Antworten — daraus lernt das Routing."],
+      "jev.enabled": ["Jev (lokale Entscheidungen)", "Das lokale Modell prüft Befehle und was zu Groq darf."],
+      "goal_engine.enabled": ["Ziele", "Langzeit-Ziele mit Teilzielen und Vorschlägen."],
+      "fugu.ensemble.enabled": ["Gründlich nachdenken", "„Denk gründlich nach“: mehrere Modelle planen, antworten, prüfen."],
+      "fugu.background_eval.enabled": ["Modellvergleich im Hintergrund", "Vergleicht Modelle in Ruhepausen und lernt daraus das Routing."],
     };
     let settingsRefs = null;
     register("settings", {

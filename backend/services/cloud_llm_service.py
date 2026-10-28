@@ -124,10 +124,16 @@ RETIRED_MODELS: dict[str, dict[str, str]] = {
 }
 
 
+# Fähigkeiten-Test 2026-10-28: je Zug sechs gleiche Zeilen für ausgeschaltete Anbieter — einmal je Lauf reicht
+_RETIRED_LOGGED: set[tuple[str, str]] = set()
+
+
 def current_model(provider: str, name: str) -> str:
     replacement = RETIRED_MODELS.get(provider, {}).get(name)
     if replacement:
-        logger.info("%s: Modell %s ist abgeschaltet — nutze %s", provider, name, replacement)
+        if (provider, name) not in _RETIRED_LOGGED:
+            _RETIRED_LOGGED.add((provider, name))
+            logger.info("%s: Modell %s ist abgeschaltet — nutze %s", provider, name, replacement)
         return replacement
     return name
 

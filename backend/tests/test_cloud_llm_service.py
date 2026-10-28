@@ -751,3 +751,14 @@ def test_a_per_minute_429_or_a_provider_without_a_known_reset_does_not_pause():
 def test_gemini_resets_at_pacific_midnight(now, reset):
     assert cloud_llm_service._next_daily_reset("America/Los_Angeles", now) == reset
     assert reset.astimezone(ZoneInfo("Europe/Berlin")).hour == 9
+
+
+def test_a_retired_model_name_is_logged_once_not_on_every_turn(caplog):
+    """Fähigkeiten-Test 2026-10-28: je Zug sechs gleiche Zeilen für ausgeschaltete Anbieter im Log."""
+    from backend.services import cloud_llm_service as cls
+
+    cls._RETIRED_LOGGED.discard(("cohere", "command-r-plus"))
+    with caplog.at_level("INFO", logger="trinity.cloud_llm_service"):
+        for _ in range(3):
+            assert cls.current_model("cohere", "command-r-plus") == "command-a-03-2025"
+    assert sum("ist abgeschaltet" in r.getMessage() for r in caplog.records) == 1

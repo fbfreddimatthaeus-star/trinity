@@ -175,6 +175,9 @@ class FuguCoordinator:
         self.telegram = telegram_service
         self._lock = threading.Lock()
         self.job: dict | None = None
+        # Fähigkeiten-Test 2026-10-28 (echt): ein zweiter Auftrag während eines Jobs wurde abgewiesen („danach gern“) —
+        # der Nutzer musste ihn neu stellen. Jetzt wird EINER vorgemerkt und startet, sobald der laufende fertig ist.
+        self.pending: dict | None = None
         self.last_result: dict | None = None
         self._bg_done: dict[str, int] = {}
         self._bg_evaluated: set[str] = set()
@@ -212,7 +215,14 @@ class FuguCoordinator:
             return {"chat": msg, "speech": msg}
         with self._lock:
             if self.job is not None:
-                msg = f"Ich denke gerade noch über „{self.job['question'][:80]}“ nach — danach gern."
+                running = self.job['question'][:80]
+                if self.pending is None:
+                    self.pending = {"mode": mode, "question": question}
+                    msg = (f"Ich denke gerade noch über „{running}“ nach — „{question[:80]}“ habe ich mir vorgemerkt, "
+                           "das kommt direkt danach.")
+                else:
+                    msg = (f"Ich denke gerade noch über „{running}“ nach, und eine Frage ist schon vorgemerkt — "
+                           "stell diese bitte danach noch einmal.")
                 return {"chat": msg, "speech": msg}
             self.job = {"id": uuid.uuid4().hex[:10], "mode": mode, "question": question, "phase": "start",
                         "started_at": _now_iso()}
@@ -257,6 +267,9 @@ class FuguCoordinator:
             # mehr" wartet (is_idle, Tests), sieht dann auch das fertige Protokoll.
             with self._lock:
                 self.job = None
+                pending, self.pending = self.pending, None
+            if pending is not None:
+                self.start_threadsafe(pending)       # meldet sich wie jeder Job mit dem Ergebnis
 
     def _finish(self, job: dict, result: dict) -> None:
         question = job["question"]

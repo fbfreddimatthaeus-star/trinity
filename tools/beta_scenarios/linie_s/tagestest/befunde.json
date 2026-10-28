@@ -293,7 +293,7 @@
       "status": "braucht_ok",
       "erstmals": "2026-10-28",
       "zuletzt_gesehen": "2026-10-28",
-      "beleg": "Fähigkeiten-Lauf h06/j02 (Ergebnis nach ~1 min, Note 5.0/5). Plan 2026-10-28 (Fähigkeiten-Lauf) — wartet auf die Freigabe des Nutzers, erst dann offen"
+      "beleg": "Fähigkeiten-Lauf h06/j02 (Ergebnis nach ~1 min, Note 5.0/5). braucht dein OK: ein stärkerer Prüfer hieße die Frage samt Antwort an Groq (gpt-oss-120b) zu schicken; lokal prüft llama3.1:8b"
     },
     {
       "id": "selbstentwicklung-aus-versprechen",
@@ -311,50 +311,54 @@
       "titel": "Bildanalyse fragt zuerst das nicht installierte llava:13b (404), dann Gemini — 32 s",
       "art": "verbesserung",
       "zustaendig": "claude",
-      "status": "braucht_ok",
+      "status": "verworfen",
       "erstmals": "2026-10-28",
       "zuletzt_gesehen": "2026-10-28",
-      "beleg": "Fähigkeiten-Lauf f01 (richtig, aber 32 s; vision.model in settings.json = llava:13b). Plan 2026-10-28 (Fähigkeiten-Lauf) — wartet auf die Freigabe des Nutzers, erst dann offen"
+      "beleg": "Fähigkeiten-Lauf f01 (richtig, aber 32 s; vision.model in settings.json = llava:13b). verworfen: das fehlende LLaVA kostet nur den ersten Aufruf je Start (danach direkt Gemini, _local_missing); die 32 s kamen von einer Gemini-Zeitüberschreitung mit automatischem Wechsel aufs zweite Modell"
     },
     {
       "id": "deep-zweiter-auftrag",
       "titel": "Ein zweiter „Frag das große Modell …“ während eines Deep-Jobs wird abgewiesen („danach gern“) statt vorgemerkt",
       "art": "verbesserung",
       "zustaendig": "claude",
-      "status": "braucht_ok",
+      "status": "behoben",
       "erstmals": "2026-10-28",
       "zuletzt_gesehen": "2026-10-28",
-      "beleg": "Fähigkeiten-Lauf h07. Plan 2026-10-28 (Fähigkeiten-Lauf) — wartet auf die Freigabe des Nutzers, erst dann offen"
+      "beleg": "Fähigkeiten-Lauf h07. behoben: ein zweiter Auftrag wird vorgemerkt und startet danach (höchstens einer)",
+      "behoben_in": "(Fähigkeiten-Test 2026-10-28, Phase 5)"
     },
     {
       "id": "settings-texte-veraltet",
       "titel": "Settings-Panel: „Bild-Analyse per LLaVA“ (läuft über Gemini), Stimme ohne kokoro, rohe Schlüssel als Namen (jev.enabled, goal_engine.enabled …); Display-Bühne überdeckt die unteren Ecken",
       "art": "verbesserung",
       "zustaendig": "claude",
-      "status": "braucht_ok",
+      "status": "behoben",
       "erstmals": "2026-10-28",
       "zuletzt_gesehen": "2026-10-28",
-      "beleg": "UI-Prüfung 28.10. (Bildschirmfotos), Display-Prüfung 28.10.. Plan 2026-10-28 (Fähigkeiten-Lauf) — wartet auf die Freigabe des Nutzers, erst dann offen"
+      "beleg": "UI-Prüfung 28.10. (Bildschirmfotos), Display-Prüfung 28.10.. behoben: Texte für Bild-Analyse (Gemini), Stimme (kokoro für Englisch), Web-Recherche; Namen für die fünf rohen Schlüssel; Display-Bühne lässt unten Platz",
+      "behoben_in": "(Fähigkeiten-Test 2026-10-28, Phase 5)"
     },
     {
       "id": "log-rauschen-modellnamen",
       "titel": "Je Zug 6 Log-Zeilen „Modell … ist abgeschaltet — nutze …“ für ausgeschaltete Anbieter (Together, Perplexity, Cohere)",
       "art": "verbesserung",
       "zustaendig": "claude",
-      "status": "braucht_ok",
+      "status": "behoben",
       "erstmals": "2026-10-28",
       "zuletzt_gesehen": "2026-10-28",
-      "beleg": "Sandkasten-Log Fähigkeiten-Lauf. Plan 2026-10-28 (Fähigkeiten-Lauf) — wartet auf die Freigabe des Nutzers, erst dann offen"
+      "beleg": "Sandkasten-Log Fähigkeiten-Lauf. behoben: einmal je Lauf statt je Zug",
+      "behoben_in": "(Fähigkeiten-Test 2026-10-28, Phase 5)"
     },
     {
       "id": "whisper-trinity",
       "titel": "Whisper hört „Trinitil“ statt „Trinity“",
       "art": "verbesserung",
       "zustaendig": "claude",
-      "status": "braucht_ok",
+      "status": "behoben",
       "erstmals": "2026-10-28",
       "zuletzt_gesehen": "2026-10-28",
-      "beleg": "Voice-Loop-Prüfung 28.10. Zyklus 1 (Windows-Stimme). Plan 2026-10-28 (Fähigkeiten-Lauf) — wartet auf die Freigabe des Nutzers, erst dann offen"
+      "beleg": "Voice-Loop-Prüfung 28.10. Zyklus 1 (Windows-Stimme). behoben: stt.hotwords (Standard „Trinity“) — gemessen: „Trinitill“ -> „Trinity“, 5 andere Sätze unverändert",
+      "behoben_in": "(Fähigkeiten-Test 2026-10-28, Phase 5)"
     },
     {
       "id": "wetter-fehlt",

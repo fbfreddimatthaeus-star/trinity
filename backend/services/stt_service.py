@@ -137,6 +137,9 @@ class STTService:
         # zählt (gegen Halluzinationen bei Restrauschen). 0.5 ist
         # faster-whisper/Silero's eigener Standardwert (VadOptions()).
         self.vad_threshold = cfg_get(settings, "stt.vad_threshold", 0.5)
+        # Fähigkeiten-Test 2026-10-28 (echt): „Hallo Trinity“ kam als „Trinitill“ an. Ein Hotword hilft Whisper beim
+        # Namen und erfand in sechs Probesätzen nichts dazu; leer = aus (Regel 9).
+        self.hotwords = str(cfg_get(settings, "stt.hotwords", "Trinity") or "").strip()
         # 2026-10-22 (Nutzer: "ich rede auf Englisch", Ziel-Architektur: Deutsch/Englisch): "auto" lässt
         # faster-whisper die Sprache erkennen, aber nur unter `stt.languages` — die erste ist der Standard und
         # gewinnt, wenn die Erkennung unsicher ist (kurze Wörter wie "Ja"). "de"/"en" legt die Sprache fest.
@@ -272,9 +275,10 @@ class STTService:
         try:
             model = self._ensure_model_loaded()
             fixed = self.language if self.language != "auto" else None
+            extra = {"hotwords": self.hotwords} if self.hotwords else {}
             segments, info = model.transcribe(
                 audio, language=fixed, vad_filter=True,
-                vad_parameters={"threshold": self.vad_threshold},
+                vad_parameters={"threshold": self.vad_threshold}, **extra,
             )
             language = fixed or self._pick_language(info)
             if fixed is None and language != getattr(info, "language", None):
@@ -282,7 +286,7 @@ class STTService:
                 # die Segmente sind lazy, der erste Durchlauf hat also nur die Spracherkennung gekostet
                 segments, info = model.transcribe(
                     audio, language=language, vad_filter=True,
-                    vad_parameters={"threshold": self.vad_threshold},
+                    vad_parameters={"threshold": self.vad_threshold}, **extra,
                 )
             text = " ".join(seg.text.strip() for seg in segments).strip()
             self.last_language = language

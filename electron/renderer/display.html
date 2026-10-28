@@ -136,7 +136,9 @@
     /* Oberer Abstand groß genug, um NICHT mit der Uhr (corner-tl) zu
        überlappen (reales Bug-Muster wie bei #builder-wrap, siehe dort —
        hier per Screenshot gefunden: "note · Titel" lag unter der Uhrzeit). */
-    padding: clamp(150px, 20vh, 190px) clamp(60px, 8vw, 140px) clamp(30px, 4vh, 60px);
+    /* Unten so viel Platz, dass Finanz- und Kosten-Ecke frei bleiben (2026-10-28 per Screenshot: die Seite lag
+       darüber). */
+    padding: clamp(150px, 20vh, 190px) clamp(60px, 8vw, 140px) clamp(110px, 12vh, 150px);
   }
   /* Ohne diese Regel gewinnt #stage-wrap { display:flex } (ID-Selektor,
      höhere Spezifität) gegen die eingebaute [hidden] { display:none }-Regel
