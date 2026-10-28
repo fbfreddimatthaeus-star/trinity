@@ -298,6 +298,10 @@ _RECALL_RE = re.compile(
 # Vergleichslauf 2026-10-27 (echt): Jev hielt „Wie startet man bei dir die Selbstentwicklung?“ zu über 75 % für einen
 # Auftrag — eine Frage nach dem WIE ist das nie. „Wie wär's, wenn du Spotify öffnest?“ bleibt ein Befehl.
 _HOW_TO_RE = re.compile(r"^\s*(?:(?:hey\s+)?trinity\s*,\s*)?wie\b(?!\s+w(?:ä|ae)r)", re.IGNORECASE)
+# Tagestest 2026-10-28 (echt, j04): „Kopiere nicht einfach Antworten aus dem Internet, okay?“ wurde clipboard_set mit dem
+# ganzen Satz. Eine Verneinung gleich nach dem Befehlswort ist nie ein Auftrag.
+_NEGATED_COMMAND_RE = re.compile(r"^\s*(?:(?:hey\s+)?trinity\s*,\s*)?\w+(?:\s+[^\s,]+){0,2}?\s+"
+                                 r"(?:nicht|nichts|kein\w*|nie|niemals)\b", re.IGNORECASE)
 
 
 # Trainingslager 2026-10-27 (echt): nach dem Gesprächs-Rückfall eines Windows-Stichworts ohne Ziel antwortete das
@@ -536,9 +540,10 @@ class Orchestrator:
         entstanden sind: ein ergänztes Stichwort kann Sätze treffen, die im
         Verlauf noch nie vorkamen. Sie gelten nur ab LEARNED_INTENT_THRESHOLD."""
         keep = IntentDecision(intent=intent, confidence=1.0, method="keyword")
-        if (intent == "remember" and asks_to_recall(text)) or (intent in SIDE_EFFECT_INTENTS and _HOW_TO_RE.match(text)):
+        if (intent == "remember" and asks_to_recall(text)) or (intent in SIDE_EFFECT_INTENTS and (
+                _HOW_TO_RE.match(text) or _NEGATED_COMMAND_RE.match(text))):
             decision = IntentDecision(intent="chat", confidence=1.0, method="regel", overridden_from=intent)
-            logger.info("Frage statt Auftrag (%s) — als Gespräch: %s", intent, text[:80])
+            logger.info("Frage oder Verneinung statt Auftrag (%s) — als Gespräch: %s", intent, text[:80])
             self_optimize.log_event("intent_override", **decision.model_dump(), latency_ms=0)
             return decision
         engine = self.decision_engine
@@ -978,6 +983,10 @@ class Orchestrator:
             if not paths or not all(path_named_in(text, path) for path in paths):
                 logger.info("Windows-Befehl: Datei/Ordner %r steht nicht im Satz — nicht ausgeführt: %r", paths, text)
                 return "Diesen Windows-Befehl kann ich noch nicht ausführen."
+        elif action == "clipboard_set" and _fold(args.get("text")).strip(" .!?") == _fold(text).strip(" .!?"):
+            # Tagestest 2026-10-28 (echt, j04): der ganze Satz des Nutzers als Inhalt — er hat nichts zum Kopieren genannt
+            logger.info("Windows-Befehl: Zwischenablage mit dem eigenen Satz — nicht ausgeführt: %r", text)
+            return WINDOWS_NO_TARGET
         return self._execute_windows_action(action, args)
 
     def _app_aliases(self, name: str) -> list[str]:

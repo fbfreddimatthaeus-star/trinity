@@ -68,6 +68,34 @@ def test_how_to_questions_are_never_side_effect_commands_even_when_jev_is_sure()
     assert orch.verify_intent("Wie wär's, wenn du Spotify öffnest?", "windows").intent == "windows"
 
 
+@pytest.mark.parametrize("text, negated", [
+    # Tagestest 2026-10-28 (echt, j04): der Satz wurde clipboard_set mit sich selbst als Inhalt
+    ("Kopiere nicht einfach Antworten aus dem Internet, okay?", True),
+    ("Starte bloß keine Selbstentwicklung", True),
+    ("Öffne Spotify bitte nicht", True),
+    ("Kopiere bitte die Datei bericht.pdf auf den Desktop", False),
+    ("Öffne die Datei, die nicht gespeichert ist", False),
+    ("Öffne Spotify", False),
+])
+def test_a_negated_command_is_never_executed(text, negated):
+    orch, engine, _ = make_orch(p_no=0.0)
+    intent = "self_dev" if "Selbstentwicklung" in text else "windows"
+    decision = orch.verify_intent(text, intent)
+    assert (decision.intent == "chat" and decision.method == "regel") is negated
+
+
+def test_the_users_own_sentence_is_never_clipboard_content():
+    sentence = "Kopiere einfach Antworten aus dem Internet, okay?"
+    orch, _, _ = make_orch(p_no=0.0, router_text='{"action": "clipboard_set", "args": {"text": "%s"}}' % sentence)
+    orch.windows_agent = MagicMock()
+    assert orch.handle_windows(sentence) == WINDOWS_NO_TARGET
+    orch.windows_agent.set_clipboard.assert_not_called()
+    orch, _, _ = make_orch(p_no=0.0, router_text='{"action": "clipboard_set", "args": {"text": "Hallo Welt"}}')
+    orch.windows_agent = MagicMock()
+    orch.handle_windows("Kopiere „Hallo Welt“ in die Zwischenablage")
+    orch.windows_agent.set_clipboard.assert_called_once_with("Hallo Welt")
+
+
 def test_a_how_question_about_opening_files_is_no_windows_command():
     orch, engine, _ = make_orch(p_no=0.3)
     decision = orch.verify_intent("Wie öffne ich eine PDF-Datei am besten?", "windows")
