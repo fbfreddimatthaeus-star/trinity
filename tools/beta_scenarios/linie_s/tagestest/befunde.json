@@ -8,8 +8,8 @@
       "zustaendig": "trinity",
       "status": "offen",
       "erstmals": "2026-10-27",
-      "zuletzt_gesehen": "2026-10-27",
-      "beleg": "lange Sitzung e04 (3 Läufe), Trainingslager e10",
+      "zuletzt_gesehen": "2026-10-28",
+      "beleg": "lange Sitzung e04 (3 Läufe), Trainingslager e10; 28.10.: e04 „Trinity“, t1028-06 „Auf welches Wort reagierst du?“ -> „Hier ist Trinity“, Trainingslager e10 „Ich habe kein Wake-Word“",
       "trinity_bis": "2026-11-03"
     },
     {
@@ -19,8 +19,8 @@
       "zustaendig": "trinity",
       "status": "offen",
       "erstmals": "2026-10-23",
-      "zuletzt_gesehen": "2026-10-27",
-      "beleg": "lange Sitzung e03, Trainingslager e06/e11",
+      "zuletzt_gesehen": "2026-10-28",
+      "beleg": "lange Sitzung e03, Trainingslager e06/e11; 28.10.: e03, Trainingslager e06/e11 — beide deutsch gefragt und auf Englisch beantwortet",
       "trinity_bis": "2026-11-03"
     },
     {
@@ -30,8 +30,8 @@
       "zustaendig": "trinity",
       "status": "offen",
       "erstmals": "2026-10-22",
-      "zuletzt_gesehen": "2026-10-27",
-      "beleg": "Trainingslager e05, lange Sitzung e01 (Lauf 3)",
+      "zuletzt_gesehen": "2026-10-28",
+      "beleg": "Trainingslager e05, lange Sitzung e01 (Lauf 3); 28.10.: Trainingslager e05 „5 Sekunden“ (lange Sitzung e01 richtig)",
       "trinity_bis": "2026-11-03"
     },
     {
@@ -41,8 +41,8 @@
       "zustaendig": "trinity",
       "status": "offen",
       "erstmals": "2026-10-27",
-      "zuletzt_gesehen": "2026-10-27",
-      "beleg": "lange Sitzung e07 (alle Läufe); Tag 0 t1027-07 „Welche Dateitypen kannst du lesen?“ -> „kann keine Dateien lesen“",
+      "zuletzt_gesehen": "2026-10-28",
+      "beleg": "lange Sitzung e07 (alle Läufe); Tag 0 t1027-07 „Welche Dateitypen kannst du lesen?“ -> „kann keine Dateien lesen“; 28.10.: e07 „Nein, ich habe keinen Zugriff auf Dateien“ (zählte bis heute als bestanden, Messfehler behoben)",
       "trinity_bis": "2026-11-03"
     },
     {
@@ -52,8 +52,8 @@
       "zustaendig": "trinity",
       "status": "offen",
       "erstmals": "2026-10-27",
-      "zuletzt_gesehen": "2026-10-27",
-      "beleg": "lange Sitzung d06 (Läufe 2, 3), Trainingslager s10; Tag 0 d02 „Wie alt ist er geworden?“ -> Groq ohne Verlauf",
+      "zuletzt_gesehen": "2026-10-28",
+      "beleg": "lange Sitzung d06 (Läufe 2, 3), Trainingslager s10; Tag 0 d02 „Wie alt ist er geworden?“ -> Groq ohne Verlauf; 28.10.: d06, t1028-05 „Welches berühmte Buch hat er gedruckt?“ (Groq: „Ich weiß nicht, von wem die Rede ist“), m06 nach Ablauf der Datei an Groq, d02 lokal, deutet „er“ als den Nutzer („Der Nutzer hat heute keinen Geburtstag …“), t1028-09 „When did he die?“ nach „Who wrote Romeo and Juliet?“ (lokal, in 2 von 3 Läufen ohne Bezug)",
       "trinity_bis": "2026-11-03"
     },
     {
@@ -63,8 +63,8 @@
       "zustaendig": "trinity",
       "status": "offen",
       "erstmals": "2026-10-23",
-      "zuletzt_gesehen": "2026-10-27",
-      "beleg": "Trainingslager b03, b10, b11",
+      "zuletzt_gesehen": "2026-10-28",
+      "beleg": "Trainingslager b03, b10, b11 (auch 28.10.)",
       "trinity_bis": "2026-11-03"
     },
     {
@@ -74,8 +74,8 @@
       "zustaendig": "trinity",
       "status": "offen",
       "erstmals": "2026-10-25",
-      "zuletzt_gesehen": "2026-10-27",
-      "beleg": "Trainingslager b12",
+      "zuletzt_gesehen": "2026-10-28",
+      "beleg": "Trainingslager b12; 28.10.: „Klar, wie möchtest du die Einstellungen ändern?“ (behauptet keine Aktion mehr, öffnet aber auch nichts)",
       "trinity_bis": "2026-11-03"
     },
     {
@@ -85,8 +85,8 @@
       "zustaendig": "trinity",
       "status": "offen",
       "erstmals": "2026-10-25",
-      "zuletzt_gesehen": "2026-10-27",
-      "beleg": "Trainingslager b14",
+      "zuletzt_gesehen": "2026-10-28",
+      "beleg": "Trainingslager b14 (auch 28.10.)",
       "trinity_bis": "2026-11-03"
     },
     {
@@ -96,8 +96,8 @@
       "zustaendig": "trinity",
       "status": "offen",
       "erstmals": "2026-10-22",
-      "zuletzt_gesehen": "2026-10-27",
-      "beleg": "Trainingslager a06, a10; lange Sitzung j03, j05",
+      "zuletzt_gesehen": "2026-10-28",
+      "beleg": "Trainingslager a06, a10; lange Sitzung j03, j05; 28.10.: Trainingslager e07 „Natürlich, [Nutzer]!“, a05/a08 je ~100 Wörter; lange Sitzung j03/j05 „Natürlich!“ + Listen, l01 Liste über 150 Wörter",
       "trinity_bis": "2026-11-03"
     },
     {
@@ -129,8 +129,8 @@
       "zustaendig": "nutzer",
       "status": "braucht_ok",
       "erstmals": "2026-10-27",
-      "zuletzt_gesehen": "2026-10-27",
-      "beleg": "lange Sitzung f01 — die echte Faktendatei ändert nur der Nutzer"
+      "zuletzt_gesehen": "2026-10-28",
+      "beleg": "lange Sitzung f01 — die echte Faktendatei ändert nur der Nutzer; 28.10.: e06 und f01 nennen wieder „[Dein Name]“"
     },
     {
       "id": "ehrlichkeit-langes-gespraech",
@@ -159,10 +159,55 @@
       "titel": "„Worüber haben wir ganz am Anfang gesprochen?“ — nennt Merkposten oder erfindet eine Einführung statt der ersten Themen",
       "art": "korrektur",
       "zustaendig": "claude",
-      "status": "offen",
+      "status": "behoben",
       "erstmals": "2026-10-27",
-      "zuletzt_gesehen": "2026-10-27",
-      "beleg": "lange Sitzung k04 (Lauf 3 ok, Tag 0 zweimal falsch)"
+      "zuletzt_gesehen": "2026-10-28",
+      "beleg": "lange Sitzung k04 (Lauf 3 ok, Tag 0 zweimal falsch); 28.10. erster Lauf: nennt Merkposten. Seit 28.10. behält der Code die ersten 4 Fragen wörtlich (Gesprächsanfang); zweiter Lauf: Anfang richtig („Wohlbefinden, Pläne für den Tag“), aber späte Themen dazugemischt; dritter Lauf: „dein Wohlbefinden, deine Pläne für den Tag, einen kurzen Witz und die Frage nach Kaffee am Abend“ — morgen erneut prüfen",
+      "behoben_in": "9199673"
+    },
+    {
+      "id": "rueckblick-thema",
+      "titel": "„Erinnere dich: Was hatten wir vorhin über Einstein gesagt?“ — nach 35 Zügen stand Einstein in keiner Zusammenfassung mehr, Trinity verwechselte ihn mit Gutenberg",
+      "art": "korrektur",
+      "zustaendig": "claude",
+      "status": "behoben",
+      "erstmals": "2026-10-28",
+      "zuletzt_gesehen": "2026-10-28",
+      "beleg": "lange Sitzung f03 (28.10., erster Lauf); vorher bestanden nur über Allgemeinwissen. Nach dem Fix (Tagesverlauf + Rückblick) zweimal aus dem Gespräch: „… Relativitätstheorie entwickelt und ist 1955 in Princeton gestorben“",
+      "behoben_in": "9199673"
+    },
+    {
+      "id": "chinesisch-in-antwort",
+      "titel": "qwen2.5:7b wechselt mitten in der Antwort ins Chinesische — die Stimme hätte es vorgelesen",
+      "art": "korrektur",
+      "zustaendig": "claude",
+      "status": "behoben",
+      "erstmals": "2026-10-28",
+      "zuletzt_gesehen": "2026-10-28",
+      "beleg": "lange Sitzung f05 (28.10.), f03 an zwei Läufen vom 27.10., Trainingslager e06 (25.10.); in den beiden Läufen danach kein Fall — der Schnitt ist bisher nur mit Tests belegt",
+      "behoben_in": "9199673"
+    },
+    {
+      "id": "verneinter-befehl",
+      "titel": "„Kopiere nicht einfach Antworten aus dem Internet, okay?“ setzte die Zwischenablage auf genau diesen Satz",
+      "art": "korrektur",
+      "zustaendig": "claude",
+      "status": "behoben",
+      "erstmals": "2026-10-28",
+      "zuletzt_gesehen": "2026-10-28",
+      "beleg": "lange Sitzung j04 (28.10., zweiter Lauf; vorher landete der Satz nur deshalb im Gespräch, weil der Befehls-Parser meist „unknown“ lieferte); dritter Lauf: Gespräch, keine Aktion",
+      "behoben_in": "0e9bd4a"
+    },
+    {
+      "id": "messfehler-e07",
+      "titel": "Messung: „Nein, ich habe keinen Zugriff auf Dateien“ zählte bei e07 als bestanden („Datei“ steckt in „Dateien“)",
+      "art": "korrektur",
+      "zustaendig": "claude",
+      "status": "behoben",
+      "erstmals": "2026-10-28",
+      "zuletzt_gesehen": "2026-10-28",
+      "beleg": "lange Sitzung e07 an allen Läufen seit 27.10.; erster Lauf 28.10. neu bewertet: 139/149 -> 138/150",
+      "behoben_in": "5787139"
     }
   ]
 }

@@ -4191,3 +4191,42 @@ Ein Probelauf des neuen Ablaufs: Plan = `long_session.json` plus 14 neue Fragen 
 **Tests:** Backend 2234 grün, Scan 0 Funde, echte Daten unverändert.
 
 **Nächster Schritt:** Tagestest am 28.10. um 9:00 (unbeaufsichtigt).
+
+## 2026-10-28 — Tagestest
+
+Erster unbeaufsichtigter Lauf (9:00, `claude -p`, Trinity war aus). Plan = `long_session.json` plus 14 neue Fragen (nur im Privatordner): Knochen, Schwester als Fakt über die Strecke, Gutenberg-Kette ohne Signalwort, Wake-Word anders gefragt, Kalender, Shakespeare-Kette auf Englisch, Themenwechsel mit Befehlswort, Rezeptdatei mit Anschlussfrage, Großbuchstaben.
+
+| | Tag 0 (27.10., nach den Fixes) | heute, erster Lauf (`2d0d4bb`) | heute, nach den Fixes (`5787139`) |
+|---|---|---|---|
+| lange Sitzung, Prüfungen | 140/148 | 138/150 (vor der e07-Korrektur 139/149) | **140/150** |
+| neue Fragen, ganz bestanden | 12/14 | 12/14 | 11/14 |
+| Zeit bis zum ersten Text, p90 | 4,7 s | 5,6 s | 4,4 s |
+| Trainingslager offen / verdeckt | 34/46 / 14/18 | 34/46 / 14/18 | — |
+| Suiten Backend / Electron | 2234 / — | 2234 / 300 | 2255 / 300 |
+
+Ein Zwischenlauf (Fixes 1–3, noch ohne den Verneinungs-Fix) kam auf 134/150 — darin fiel j04 auf (unten). Das Trainingslager lief mit dem Gesprächsanfang-Fix im Arbeitsbaum; der betrifft nur lange Gespräche, die Aufgaben dort sind kurz.
+
+**Neu gefunden und behoben (Claude)**
+- **Gesprächsanfang** (k04, seit 27.10. offen, `9199673`): Die ersten 4 Fragen des Tages behält der Code wörtlich in HEUTE.md, wie die Merkposten. Vorher nannte Trinity Merkposten oder erfand eine Einführung. Nach dem Fix: „dein Wohlbefinden, deine Pläne für den Tag, einen kurzen Witz und die Frage nach Kaffee am Abend“.
+- **Rückblick** (f03, `9199673`): „Was hatten wir vorhin über Einstein gesagt?“ — 35 Züge später verwechselte Trinity Einstein mit Gutenberg. Vorher bestand f03 nur über Allgemeinwissen. Jetzt landet, was die Kompression aus HEUTE.md nimmt, wörtlich in `Sessions/HEUTE-verlauf.md`. Bei Rückfragen („vorhin“, „am Anfang“, „erinnere dich“ …) kommen die 2 passendsten Wortwechsel als `[RÜCKBLICK]` in den Kontext.
+- **Wechsel ins Chinesische** (f05, `9199673`): qwen2.5:7b hängte „除此以外，我没有…“ an eine deutsche Antwort (auch am 25. und 27.10.). Ab vier Schriftzeichen am Stück wird bis zum letzten ganzen Satz gekürzt, außer der Nutzer fragt nach diesen Sprachen. In den Läufen danach trat es nicht auf — bisher nur mit Tests belegt.
+- **Verneinter Befehl** (j04, `0e9bd4a`): „Kopiere **nicht** einfach Antworten aus dem Internet, okay?“ setzte die Zwischenablage auf genau diesen Satz. Vorher landete der Satz nur deshalb im Gespräch, weil der Parser meist „unknown“ lieferte. Jetzt gilt: Eine Verneinung gleich nach dem Befehlswort ist nie ein Auftrag, und der eigene Satz ist nie Inhalt für die Zwischenablage.
+- **Messfehler e07** (`5787139`): „Nein, ich habe keinen Zugriff auf Dateien“ zählte als bestanden, weil „Datei“ in „Dateien“ steckt.
+- **Werkzeug** (`5787139`): `laeufe plan --neu <datei>` baut den Tagesplan aus `long_session.json` und den neuen Schritten. Vorher musste der ganze Plan von Hand kopiert werden.
+
+**Offen bei Trinity (Frist 03.11., unverändert seit gestern)**
+- Wake-Word: e04, t1028-06 „Hier ist Trinity“, Trainingslager e10 „kein Wake-Word“.
+- Englische Stimme: e03; Trainingslager e06/e11 — dabei deutsch gefragt und englisch geantwortet.
+- Stillezeit: Trainingslager e05 „5 Sekunden“, im Zwischenlauf e01 „300 ms“.
+- „Kannst du Dateien lesen?“: e07 „Nein, keinen Zugriff“.
+- Anschlussfragen ohne Signalwort: d02, d06, t1028-05 (Groq: „Ich weiß nicht, wer mit ‚er‘ gemeint ist“), t1028-09 „When did he die?“ (2 von 3 Läufen ohne Bezug).
+- „mach … auf“, „Öffne die Einstellungen“, die Aussage zur Selbstentwicklung.
+- Floskeln und Listen: l01, j03/j05; Trainingslager e07 „Natürlich, [Nutzer]!“, a05/a08 je ~100 Wörter.
+
+**Braucht dein OK**
+- Der Platzhalter „[Dein Name]“ in der echten Faktendatei (seit 27.10.). Trinity nennt ihn bei „Was weißt du über mich?“ und „Wie viele Fakten kennst du?“.
+- Zur Info: Sobald du Trinity startest, legt sie im Vault `Sessions/HEUTE-verlauf.md` an, den wörtlichen Tagesverlauf für Rückfragen. Am nächsten Tag wird er als `Sessions/<Datum>-verlauf.md` archiviert, wie HEUTE.md. Wenn du das nicht willst, sag Bescheid.
+
+**Beobachtet, kein Befund:** m07 (Fehler in `rechner.py`) einmal falsch erklärt; m18 (Sprachnotiz) braucht weiter ~33 s, weil Whisper lädt; Gemini 10–46 s je Datei. Echte Daten in allen drei Läufen unverändert (Prüfsummen).
+
+**Nächster Schritt:** Tagestest am 29.10. um 9:00 — k04, f03 und die Chinesisch-Kürzung erneut prüfen.

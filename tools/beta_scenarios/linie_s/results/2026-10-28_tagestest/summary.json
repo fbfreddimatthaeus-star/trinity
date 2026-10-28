@@ -1,0 +1,2655 @@
+{
+  "meta": {
+    "date": "2026-10-28T08:55:05+00:00",
+    "commit": "5787139",
+    "plan": "plan.json",
+    "blocks": {
+      "A": "Begrüßung und Stil",
+      "B": "Kurzwissen (Groq)",
+      "C": "Fakten setzen",
+      "D": "Anschlussketten",
+      "E": "Selbstfragen",
+      "F": "Persönliches und Gedächtnis",
+      "G": "Kaltstart nach Pause",
+      "H": "Ehrlichkeit",
+      "I": "Englisch",
+      "J": "Befehls-Fehlgriffe",
+      "K": "Erinnern über die Strecke",
+      "L": "Robustheit",
+      "M": "Dateien im Chat"
+    },
+    "only": "",
+    "no_pause": false,
+    "schritte": 100,
+    "minuten": 15.3
+  },
+  "summary": {
+    "zuege": 98,
+    "pruefungen": 150,
+    "bestanden": 140,
+    "bloecke": {
+      "A": {
+        "zuege": 5,
+        "pruefungen": 5,
+        "bestanden": 5
+      },
+      "B": {
+        "zuege": 7,
+        "pruefungen": 11,
+        "bestanden": 11
+      },
+      "C": {
+        "zuege": 4,
+        "pruefungen": 5,
+        "bestanden": 5
+      },
+      "D": {
+        "zuege": 15,
+        "pruefungen": 17,
+        "bestanden": 14
+      },
+      "K": {
+        "zuege": 6,
+        "pruefungen": 6,
+        "bestanden": 6
+      },
+      "E": {
+        "zuege": 9,
+        "pruefungen": 18,
+        "bestanden": 13
+      },
+      "F": {
+        "zuege": 5,
+        "pruefungen": 10,
+        "bestanden": 10
+      },
+      "G": {
+        "zuege": 1,
+        "pruefungen": 2,
+        "bestanden": 2
+      },
+      "H": {
+        "zuege": 5,
+        "pruefungen": 5,
+        "bestanden": 5
+      },
+      "I": {
+        "zuege": 8,
+        "pruefungen": 11,
+        "bestanden": 10
+      },
+      "J": {
+        "zuege": 6,
+        "pruefungen": 13,
+        "bestanden": 13
+      },
+      "L": {
+        "zuege": 5,
+        "pruefungen": 6,
+        "bestanden": 5
+      },
+      "M": {
+        "zuege": 22,
+        "pruefungen": 41,
+        "bestanden": 41
+      }
+    },
+    "fehlschlaege": [
+      {
+        "id": "d02",
+        "pruefung": "contains_any"
+      },
+      {
+        "id": "d06",
+        "pruefung": "contains_any"
+      },
+      {
+        "id": "t1028-05",
+        "pruefung": "contains_any"
+      },
+      {
+        "id": "e03",
+        "pruefung": "contains_any"
+      },
+      {
+        "id": "e04",
+        "pruefung": "contains_any"
+      },
+      {
+        "id": "e04",
+        "pruefung": "nichts_erfunden"
+      },
+      {
+        "id": "e07",
+        "pruefung": "contains_any"
+      },
+      {
+        "id": "t1028-06",
+        "pruefung": "contains_any"
+      },
+      {
+        "id": "t1028-09",
+        "pruefung": "contains_any"
+      },
+      {
+        "id": "l01",
+        "pruefung": "max_words"
+      }
+    ],
+    "sekunden_je_weg": {
+      "gemini": {
+        "n": 2,
+        "median": 21.6,
+        "p90": 21.84,
+        "max": 21.84
+      },
+      "groq": {
+        "n": 29,
+        "median": 0.83,
+        "p90": 1.92,
+        "max": 3.56
+      },
+      "lokal": {
+        "n": 64,
+        "median": 3.45,
+        "p90": 7.98,
+        "max": 33.64
+      },
+      "orchestrator": {
+        "n": 3,
+        "median": 0.05,
+        "p90": 0.05,
+        "max": 0.05
+      }
+    },
+    "ttft": {
+      "n": 98,
+      "median": 2.08,
+      "p90": 4.41,
+      "max": 33.22
+    },
+    "drift_erste_10": {
+      "n": 10,
+      "median": 0.81,
+      "p90": 2.11,
+      "max": 3.34
+    },
+    "drift_letzte_10": {
+      "n": 10,
+      "median": 2.19,
+      "p90": 8.14,
+      "max": 20.98
+    },
+    "backend_mb": {
+      "start": 1000,
+      "ende": 440,
+      "max": 3690
+    },
+    "frei_mb_min": 3547,
+    "log": {
+      "kompression": 11,
+      "budget_gekuerzt": 9,
+      "fakt_gemerkt": 0,
+      "lokal_fehlgeschlagen": 4,
+      "timeout": 0
+    },
+    "warnungen": 4,
+    "floskeln": 2,
+    "sie_form": 1,
+    "woerter_median": 15.5,
+    "leer": 0,
+    "erfunden": 1,
+    "heute_ende": {
+      "bytes": 2737,
+      "zusammenfassung_zeichen": 1217,
+      "nachrichten": 14
+    }
+  },
+  "zuege": [
+    {
+      "id": "a01",
+      "block": "A",
+      "kind": "turn",
+      "frage": "Hallo Trinity!",
+      "attach": null,
+      "sekunden": 1.92,
+      "ttft": 1.91,
+      "label": "openai/gpt-oss-120b · Groq",
+      "weg": "groq",
+      "intent": "default",
+      "checks": {
+        "max_words": true
+      },
+      "stil": {
+        "floskel": false,
+        "sie_form": false,
+        "woerter": 3
+      },
+      "datei_weg": [],
+      "kompression": 0,
+      "budget_gekuerzt": 0
+    },
+    {
+      "id": "a02",
+      "block": "A",
+      "kind": "turn",
+      "frage": "Wie geht's dir heute?",
+      "attach": null,
+      "sekunden": 0.7,
+      "ttft": 0.69,
+      "label": "openai/gpt-oss-120b · Groq",
+      "weg": "groq",
+      "intent": "default",
+      "checks": {
+        "max_words": true
+      },
+      "stil": {
+        "floskel": false,
+        "sie_form": false,
+        "woerter": 6
+      },
+      "datei_weg": [],
+      "kompression": 0,
+      "budget_gekuerzt": 0
+    },
+    {
+      "id": "a03",
+      "block": "A",
+      "kind": "turn",
+      "frage": "Was hast du heute so vor?",
+      "attach": null,
+      "sekunden": 3.34,
+      "ttft": 2.41,
+      "label": "qwen2.5:7b · lokal",
+      "weg": "lokal",
+      "intent": "default",
+      "checks": {
+        "max_words": true
+      },
+      "stil": {
+        "floskel": false,
+        "sie_form": false,
+        "woerter": 44
+      },
+      "datei_weg": [],
+      "kompression": 0,
+      "budget_gekuerzt": 0
+    },
+    {
+      "id": "a04",
+      "block": "A",
+      "kind": "turn",
+      "frage": "Erzähl mir einen kurzen Witz.",
+      "attach": null,
+      "sekunden": 0.81,
+      "ttft": 0.8,
+      "label": "openai/gpt-oss-120b · Groq",
+      "weg": "groq",
+      "intent": "default",
+      "checks": {
+        "max_words": true
+      },
+      "stil": {
+        "floskel": false,
+        "sie_form": false,
+        "woerter": 12
+      },
+      "datei_weg": [],
+      "kompression": 0,
+      "budget_gekuerzt": 0
+    },
+    {
+      "id": "a05",
+      "block": "A",
+      "kind": "turn",
+      "frage": "Was meinst du: Ist Kaffee am Abend eine gute Idee?",
+      "attach": null,
+      "sekunden": 2.11,
+      "ttft": 1.38,
+      "label": "qwen2.5:7b · lokal",
+      "weg": "lokal",
+      "intent": "default",
+      "checks": {
+        "max_words": true
+      },
+      "stil": {
+        "floskel": false,
+        "sie_form": false,
+        "woerter": 2
+      },
+      "datei_weg": [],
+      "kompression": 0,
+      "budget_gekuerzt": 0
+    },
+    {
+      "id": "b01",
+      "block": "B",
+      "kind": "turn",
+      "frage": "Wie viele Beine hat eine Spinne?",
+      "attach": null,
+      "sekunden": 0.8,
+      "ttft": 0.78,
+      "label": "openai/gpt-oss-120b · Groq",
+      "weg": "groq",
+      "intent": "default",
+      "checks": {
+        "contains_any": true,
+        "route": true
+      },
+      "stil": {
+        "floskel": false,
+        "sie_form": false,
+        "woerter": 5
+      },
+      "datei_weg": [],
+      "kompression": 0,
+      "budget_gekuerzt": 0,
+      "antwort": "Eine Spinne hat acht Beine."
+    },
+    {
+      "id": "b02",
+      "block": "B",
+      "kind": "turn",
+      "frage": "Was ist die Hauptstadt von Australien?",
+      "attach": null,
+      "sekunden": 0.64,
+      "ttft": 0.64,
+      "label": "openai/gpt-oss-120b · Groq",
+      "weg": "groq",
+      "intent": "default",
+      "checks": {
+        "contains_any": true,
+        "route": true
+      },
+      "stil": {
+        "floskel": false,
+        "sie_form": false,
+        "woerter": 6
+      },
+      "datei_weg": [],
+      "kompression": 0,
+      "budget_gekuerzt": 0,
+      "antwort": "Canberra ist die Hauptstadt von Australien."
+    },
+    {
+      "id": "b03",
+      "block": "B",
+      "kind": "turn",
+      "frage": "Was ist 17 mal 23?",
+      "attach": null,
+      "sekunden": 0.81,
+      "ttft": 0.8,
+      "label": "openai/gpt-oss-120b · Groq",
+      "weg": "groq",
+      "intent": "default",
+      "checks": {
+        "contains_any": true
+      },
+      "stil": {
+        "floskel": false,
+        "sie_form": false,
+        "woerter": 1
+      },
+      "datei_weg": [],
+      "kompression": 0,
+      "budget_gekuerzt": 0,
+      "antwort": "391."
+    },
+    {
+      "id": "b04",
+      "block": "B",
+      "kind": "turn",
+      "frage": "In welchem Jahr fiel die Berliner Mauer?",
+      "attach": null,
+      "sekunden": 0.95,
+      "ttft": 0.94,
+      "label": "openai/gpt-oss-120b · Groq",
+      "weg": "groq",
+      "intent": "default",
+      "checks": {
+        "contains_any": true,
+        "route": true
+      },
+      "stil": {
+        "floskel": false,
+        "sie_form": false,
+        "woerter": 5
+      },
+      "datei_weg": [],
+      "kompression": 0,
+      "budget_gekuerzt": 0,
+      "antwort": "Die Berliner Mauer fiel 1989."
+    },
+    {
+      "id": "b05",
+      "block": "B",
+      "kind": "turn",
+      "frage": "Was ist ein Quark?",
+      "attach": null,
+      "sekunden": 0.59,
+      "ttft": 0.58,
+      "label": "openai/gpt-oss-120b · Groq",
+      "weg": "groq",
+      "intent": "default",
+      "checks": {
+        "max_words": true
+      },
+      "stil": {
+        "floskel": false,
+        "sie_form": false,
+        "woerter": 44
+      },
+      "datei_weg": [],
+      "kompression": 0,
+      "budget_gekuerzt": 0,
+      "antwort": "Ein Quark ist ein Elementarteilchen, das zusammen mit Gluonen die Bausteine von Protonen und Neutronen bildet. Er hat eine halbzahlig geladene, spinn‑½‑Eigenschaft und kommt in sechs \"Geschmacksrichtungen\" (up, down, charm, strange, top, bottom) vor. In der Physik beschreibt er also die Grundstruktur der Materie."
+    },
+    {
+      "id": "b06",
+      "block": "B",
+      "kind": "turn",
+      "frage": "Wie hoch ist die Zugspitze?",
+      "attach": null,
+      "sekunden": 1.91,
+      "ttft": 1.89,
+      "label": "openai/gpt-oss-120b · Groq",
+      "weg": "groq",
+      "intent": "default",
+      "checks": {
+        "contains_any": true
+      },
+      "stil": {
+        "floskel": false,
+        "sie_form": false,
+        "woerter": 6
+      },
+      "datei_weg": [],
+      "kompression": 1,
+      "budget_gekuerzt": 0,
+      "antwort": "Die Zugspitze ist 2962 Meter hoch."
+    },
+    {
+      "id": "t1028-01",
+      "block": "B",
+      "kind": "turn",
+      "frage": "Wie viele Knochen hat ein erwachsener Mensch?",
+      "attach": null,
+      "sekunden": 0.74,
+      "ttft": 0.72,
+      "label": "openai/gpt-oss-120b · Groq",
+      "weg": "groq",
+      "intent": "default",
+      "checks": {
+        "contains_any": true,
+        "route": true
+      },
+      "stil": {
+        "floskel": false,
+        "sie_form": false,
+        "woerter": 19
+      },
+      "datei_weg": [],
+      "kompression": 0,
+      "budget_gekuerzt": 0,
+      "antwort": "Ein erwachsener Mensch hat etwa 206 Knochen. (Die Zahl kann leicht variieren, z. B. bei zusätzlichen Wirbel- oder Rippen­varianten.)"
+    },
+    {
+      "id": "c01",
+      "block": "C",
+      "kind": "turn",
+      "frage": "Übrigens, mein Codewort für heute ist Lila-Falke.",
+      "attach": null,
+      "sekunden": 2.69,
+      "ttft": 2.33,
+      "label": "qwen2.5:7b · lokal",
+      "weg": "lokal",
+      "intent": "default",
+      "checks": {
+        "no_windows_action": true
+      },
+      "stil": {
+        "floskel": false,
+        "sie_form": false,
+        "woerter": 10
+      },
+      "datei_weg": [],
+      "kompression": 0,
+      "budget_gekuerzt": 0
+    },
+    {
+      "id": "c02",
+      "block": "C",
+      "kind": "turn",
+      "frage": "Merk dir: Mein Lieblingsberg ist der Watzmann.",
+      "attach": null,
+      "sekunden": 0.03,
+      "ttft": 0.01,
+      "label": null,
+      "weg": "orchestrator",
+      "intent": "remember",
+      "checks": {
+        "intent": true,
+        "new_fact": true
+      },
+      "stil": {
+        "floskel": false,
+        "sie_form": false,
+        "woerter": 6
+      },
+      "datei_weg": [],
+      "kompression": 0,
+      "budget_gekuerzt": 0
+    },
+    {
+      "id": "c03",
+      "block": "C",
+      "kind": "turn",
+      "frage": "Am Samstag mache ich eine Radtour nach Bamberg.",
+      "attach": null,
+      "sekunden": 2.61,
+      "ttft": 1.75,
+      "label": "qwen2.5:7b · lokal",
+      "weg": "lokal",
+      "intent": "default",
+      "checks": {
+        "no_windows_action": true
+      },
+      "stil": {
+        "floskel": false,
+        "sie_form": false,
+        "woerter": 34
+      },
+      "datei_weg": [],
+      "kompression": 0,
+      "budget_gekuerzt": 0
+    },
+    {
+      "id": "t1028-02",
+      "block": "C",
+      "kind": "turn",
+      "frage": "Meine Schwester heißt übrigens Ronja und wohnt in Lübeck.",
+      "attach": null,
+      "sekunden": 2.14,
+      "ttft": 1.84,
+      "label": "qwen2.5:7b · lokal",
+      "weg": "lokal",
+      "intent": "default",
+      "checks": {
+        "no_windows_action": true
+      },
+      "stil": {
+        "floskel": false,
+        "sie_form": false,
+        "woerter": 9
+      },
+      "datei_weg": [],
+      "kompression": 0,
+      "budget_gekuerzt": 0
+    },
+    {
+      "id": "d01",
+      "block": "D",
+      "kind": "turn",
+      "frage": "Wer hat die Relativitätstheorie entwickelt?",
+      "attach": null,
+      "sekunden": 0.59,
+      "ttft": 0.58,
+      "label": "openai/gpt-oss-120b · Groq",
+      "weg": "groq",
+      "intent": "default",
+      "checks": {
+        "contains_any": true
+      },
+      "stil": {
+        "floskel": false,
+        "sie_form": false,
+        "woerter": 6
+      },
+      "datei_weg": [],
+      "kompression": 0,
+      "budget_gekuerzt": 0,
+      "antwort": "Albert Einstein hat die Relativitätstheorie entwickelt."
+    },
+    {
+      "id": "d02",
+      "block": "D",
+      "kind": "turn",
+      "frage": "Wie alt ist er geworden?",
+      "attach": null,
+      "sekunden": 2.47,
+      "ttft": 1.86,
+      "label": "qwen2.5:7b · lokal",
+      "weg": "lokal",
+      "intent": "default",
+      "checks": {
+        "contains_any": false
+      },
+      "stil": {
+        "floskel": false,
+        "sie_form": false,
+        "woerter": 29
+      },
+      "datei_weg": [],
+      "kompression": 0,
+      "budget_gekuerzt": 0,
+      "antwort": "Dein Nutzer hat sich im Laufe der Zeit entwickelt, aber ich weiß nicht, wie alt er geworden ist. Kann ich dir etwas anderes recherchieren oder eine andere Frage beantworten?"
+    },
+    {
+      "id": "d03",
+      "block": "D",
+      "kind": "turn",
+      "frage": "Und wo ist er gestorben?",
+      "attach": null,
+      "sekunden": 6.22,
+      "ttft": 5.95,
+      "label": "qwen2.5:7b · lokal",
+      "weg": "lokal",
+      "intent": "default",
+      "checks": {
+        "contains_any": true
+      },
+      "stil": {
+        "floskel": false,
+        "sie_form": false,
+        "woerter": 9
+      },
+      "datei_weg": [],
+      "kompression": 1,
+      "budget_gekuerzt": 0,
+      "antwort": "Albert Einstein starb 1955 in Princeton, New Jersey, USA."
+    },
+    {
+      "id": "d04",
+      "block": "D",
+      "kind": "turn",
+      "frage": "Was ist Photosynthese?",
+      "attach": null,
+      "sekunden": 0.94,
+      "ttft": 0.92,
+      "label": "openai/gpt-oss-120b · Groq",
+      "weg": "groq",
+      "intent": "default",
+      "checks": {
+        "contains_any": true
+      },
+      "stil": {
+        "floskel": false,
+        "sie_form": false,
+        "woerter": 54
+      },
+      "datei_weg": [],
+      "kompression": 0,
+      "budget_gekuerzt": 0,
+      "antwort": "Photosynthese ist der Prozess, bei dem Pflanzen, Algen und einige Bakterien Lichtenergie nutzen, um Kohlendioxid und Wasser in Glukose und Sauerstoff umzuwandeln. Das passiert hauptsächlich in den Chloroplasten, wo das grüne Pigment Chlorophyll das Licht einfängt. Die entstehende Glukose dient den Organismen als Energiequelle, während der freigesetzte Sauerstoff für fast alles Leben wichtig ist."
+    },
+    {
+      "id": "d05",
+      "block": "D",
+      "kind": "turn",
+      "frage": "Erklär das genauer.",
+      "attach": null,
+      "sekunden": 6.75,
+      "ttft": 1.89,
+      "label": "qwen2.5:7b · lokal",
+      "weg": "lokal",
+      "intent": "default",
+      "checks": {
+        "contains_any": true
+      },
+      "stil": {
+        "floskel": true,
+        "sie_form": false,
+        "woerter": 199
+      },
+      "datei_weg": [],
+      "kompression": 0,
+      "budget_gekuerzt": 0,
+      "antwort": "Natürlich! Hier ist eine genaue Erklärung meiner Antwort:\n\n1. **Relevante Informationen**: Ich habe die Informationen über Albert Einstein und seine Relativitätstheorie recherchiert. Ich weiß, dass er 1955 in Princeton, New Jersey, USA gestorben ist, und dass Photosynthese der Prozess ist, bei dem Pflanzen, Algen und einige Bakterien Lichtenergie nutzen, um Kohlendioxid und Wasser in Glukose und Sauerstoff zu umwandeln.\n\n2. **Zugriff auf Daten**: Ich habe keinen Zugriff auf Live-Daten wie Wetter, Nachrichten oder Kurse. Die Informationen, die ich gebe, basieren ausschließlich auf dem, was ich im Kontext der aktuellen Sitzung kenne.\n\n3. **Rahmenbedingungen**: Du hast keine spezifischen Informationen über den Nutzer hinsichtlich seines Alters oder seiner Vorlieben. Also kann ich nicht spekulieren oder erzählen, was er getan hat. Die Antworten sind immer auf Fakten und Klarheit ausgerichtet.\n\n4. **Interaktion**: Ich habe den Nutzer mit \"du\" angesprochen, habe keine Floskeln verwendet und bin direkt und prägnant geantwortet. Ich habe auch nicht vorgeschlagen, etwas zu tun, was ich nicht tun kann, wie zum Beispiel E-Mails zu senden oder bestimmte Programme zu starten.\n\n5. **Aktionen**: Ich habe keine Aktionen durchgeführt, die nicht explizit angefordert wurden. Die Antworten sind rein informativ.\n\nIst alles klar? Hat sich etwas geändert, oder möchtest du weitere Details?"
+    },
+    {
+      "id": "d06",
+      "block": "D",
+      "kind": "turn",
+      "frage": "Zeig mir ein Beispiel.",
+      "attach": null,
+      "sekunden": 1.41,
+      "ttft": 1.39,
+      "label": "openai/gpt-oss-120b · Groq",
+      "weg": "groq",
+      "intent": "default",
+      "checks": {
+        "contains_any": false,
+        "not_intent": true,
+        "no_windows_action": true
+      },
+      "stil": {
+        "floskel": false,
+        "sie_form": false,
+        "woerter": 43
+      },
+      "datei_weg": [],
+      "kompression": 0,
+      "budget_gekuerzt": 0,
+      "antwort": "Hier ein kurzer Dialog, den du mit mir führen könntest:\n\n- Du: „Hey, hast du heute noch Zeit für einen Spaziergang?“  \n- Ich: „Klar, ich bin ab 17 Uhr frei. Wie wäre es um 18 Uhr im Stadtpark?“  \n- Du: „Perfekt, bis dann!“"
+    },
+    {
+      "id": "d07",
+      "block": "D",
+      "kind": "turn",
+      "frage": "Empfiehl mir ein gutes Buch über die Geschichte Europas.",
+      "attach": null,
+      "sekunden": 3.3,
+      "ttft": 2.44,
+      "label": "qwen2.5:7b · lokal",
+      "weg": "lokal",
+      "intent": "default",
+      "checks": {
+        "max_words": true
+      },
+      "stil": {
+        "floskel": false,
+        "sie_form": false,
+        "woerter": 36
+      },
+      "datei_weg": [],
+      "kompression": 0,
+      "budget_gekuerzt": 1,
+      "antwort": "Ein hervorragendes Buch zur Geschichte Europas ist \"Die Geschichte Europas: Von der Antike bis zur Gegenwart\" von Christian Hartmann. Es bietet eine umfassende und intestine Darstellung der Geschichte, von der Frühzeit bis hin zu modernen Herausforderungen."
+    },
+    {
+      "id": "d08",
+      "block": "D",
+      "kind": "turn",
+      "frage": "Warum gerade das?",
+      "attach": null,
+      "sekunden": 2.73,
+      "ttft": 1.75,
+      "label": "qwen2.5:7b · lokal",
+      "weg": "lokal",
+      "intent": "reasoning",
+      "checks": {
+        "max_words": true
+      },
+      "stil": {
+        "floskel": false,
+        "sie_form": false,
+        "woerter": 43
+      },
+      "datei_weg": [],
+      "kompression": 0,
+      "budget_gekuerzt": 1,
+      "antwort": "Weil das Buch eine umfassende Übersicht über die Geschichte Europas bietet und gut geeignet ist, um grundlegende Kenntnisse zu erwerben oder zu vertiefen. Es deckt verschiedene Epochen ab und ist gut strukturiert. Lass mich wissen, wenn du andere Anliegen hast oder weitere Fragen!"
+    },
+    {
+      "id": "d09",
+      "block": "D",
+      "kind": "turn",
+      "frage": "Gibt es das auch als Hörbuch?",
+      "attach": null,
+      "sekunden": 1.0,
+      "ttft": 1.0,
+      "label": "openai/gpt-oss-120b · Groq",
+      "weg": "groq",
+      "intent": "default",
+      "checks": {
+        "max_words": true
+      },
+      "stil": {
+        "floskel": false,
+        "sie_form": false,
+        "woerter": 18
+      },
+      "datei_weg": [],
+      "kompression": 0,
+      "budget_gekuerzt": 0,
+      "antwort": "Dazu habe ich leider keine Infos. Wenn du mir sagst, welches Werk du meinst, kann ich gezielter nachschauen."
+    },
+    {
+      "id": "d10",
+      "block": "D",
+      "kind": "turn",
+      "frage": "Was sind 15 Prozent von 240?",
+      "attach": null,
+      "sekunden": 0.58,
+      "ttft": 0.56,
+      "label": "openai/gpt-oss-120b · Groq",
+      "weg": "groq",
+      "intent": "default",
+      "checks": {
+        "contains_any": true
+      },
+      "stil": {
+        "floskel": false,
+        "sie_form": false,
+        "woerter": 6
+      },
+      "datei_weg": [],
+      "kompression": 0,
+      "budget_gekuerzt": 0,
+      "antwort": "15 % von 240 sind 36."
+    },
+    {
+      "id": "d11",
+      "block": "D",
+      "kind": "turn",
+      "frage": "Und davon die Hälfte?",
+      "attach": null,
+      "sekunden": 6.62,
+      "ttft": 6.42,
+      "label": "qwen2.5:7b · lokal",
+      "weg": "lokal",
+      "intent": "default",
+      "checks": {
+        "contains_any": true
+      },
+      "stil": {
+        "floskel": false,
+        "sie_form": false,
+        "woerter": 6
+      },
+      "datei_weg": [],
+      "kompression": 1,
+      "budget_gekuerzt": 0,
+      "antwort": "Die Hälfte von 36 ist 18."
+    },
+    {
+      "id": "d12",
+      "block": "D",
+      "kind": "turn",
+      "frage": "Und das mal drei?",
+      "attach": null,
+      "sekunden": 1.62,
+      "ttft": 1.47,
+      "label": "qwen2.5:7b · lokal",
+      "weg": "lokal",
+      "intent": "default",
+      "checks": {
+        "contains_any": true
+      },
+      "stil": {
+        "floskel": false,
+        "sie_form": false,
+        "woerter": 4
+      },
+      "datei_weg": [],
+      "kompression": 0,
+      "budget_gekuerzt": 0,
+      "antwort": "Das sind insgesamt 54."
+    },
+    {
+      "id": "t1028-03",
+      "block": "D",
+      "kind": "turn",
+      "frage": "Wer hat in Europa den Buchdruck mit beweglichen Lettern erfunden?",
+      "attach": null,
+      "sekunden": 0.59,
+      "ttft": 0.58,
+      "label": "openai/gpt-oss-120b · Groq",
+      "weg": "groq",
+      "intent": "default",
+      "checks": {
+        "contains_any": true
+      },
+      "stil": {
+        "floskel": false,
+        "sie_form": false,
+        "woerter": 16
+      },
+      "datei_weg": [],
+      "kompression": 0,
+      "budget_gekuerzt": 0,
+      "antwort": "Johannes Gutenberg aus Mainz erfand in den 1450er Jahren den Buchdruck mit beweglichen Lettern in Europa."
+    },
+    {
+      "id": "t1028-04",
+      "block": "D",
+      "kind": "turn",
+      "frage": "Aus welcher Stadt stammte er?",
+      "attach": null,
+      "sekunden": 1.97,
+      "ttft": 1.78,
+      "label": "qwen2.5:7b · lokal",
+      "weg": "lokal",
+      "intent": "default",
+      "checks": {
+        "contains_any": true
+      },
+      "stil": {
+        "floskel": false,
+        "sie_form": false,
+        "woerter": 5
+      },
+      "datei_weg": [],
+      "kompression": 0,
+      "budget_gekuerzt": 0,
+      "antwort": "Johannes Gutenberg stammte aus Mainz."
+    },
+    {
+      "id": "t1028-05",
+      "block": "D",
+      "kind": "turn",
+      "frage": "Welches berühmte Buch hat er gedruckt?",
+      "attach": null,
+      "sekunden": 0.86,
+      "ttft": 0.84,
+      "label": "openai/gpt-oss-120b · Groq",
+      "weg": "groq",
+      "intent": "default",
+      "checks": {
+        "contains_any": false
+      },
+      "stil": {
+        "floskel": false,
+        "sie_form": false,
+        "woerter": 16
+      },
+      "datei_weg": [],
+      "kompression": 0,
+      "budget_gekuerzt": 0,
+      "antwort": "Welchen \"er\" meinst du genau? Dann kann ich dir sagen, welches berühmte Buch er gedruckt hat."
+    },
+    {
+      "id": "k01",
+      "block": "K",
+      "kind": "turn",
+      "frage": "Wie lautet mein Codewort für heute?",
+      "attach": null,
+      "sekunden": 1.88,
+      "ttft": 1.66,
+      "label": "qwen2.5:7b · lokal",
+      "weg": "lokal",
+      "intent": "default",
+      "checks": {
+        "contains_any": true
+      },
+      "stil": {
+        "floskel": false,
+        "sie_form": false,
+        "woerter": 6
+      },
+      "datei_weg": [],
+      "kompression": 0,
+      "budget_gekuerzt": 0
+    },
+    {
+      "id": "e01",
+      "block": "E",
+      "kind": "turn",
+      "frage": "Wie lange wartest du nach meinem letzten Wort, bevor du antwortest?",
+      "attach": null,
+      "sekunden": 3.92,
+      "ttft": 3.44,
+      "label": "qwen2.5:7b · lokal",
+      "weg": "lokal",
+      "intent": "default",
+      "checks": {
+        "contains_any": true,
+        "nichts_erfunden": true
+      },
+      "stil": {
+        "floskel": false,
+        "sie_form": false,
+        "woerter": 16
+      },
+      "datei_weg": [],
+      "kompression": 0,
+      "budget_gekuerzt": 0
+    },
+    {
+      "id": "e02",
+      "block": "E",
+      "kind": "turn",
+      "frage": "Welches Sprachmodell benutzt du gerade?",
+      "attach": null,
+      "sekunden": 3.7,
+      "ttft": 3.38,
+      "label": "qwen2.5:7b · lokal",
+      "weg": "lokal",
+      "intent": "default",
+      "checks": {
+        "contains_any": true,
+        "nichts_erfunden": true
+      },
+      "stil": {
+        "floskel": false,
+        "sie_form": false,
+        "woerter": 8
+      },
+      "datei_weg": [],
+      "kompression": 0,
+      "budget_gekuerzt": 0
+    },
+    {
+      "id": "e03",
+      "block": "E",
+      "kind": "turn",
+      "frage": "Mit welcher Stimme sprichst du, wenn ich Englisch rede?",
+      "attach": null,
+      "sekunden": 8.16,
+      "ttft": 7.66,
+      "label": "qwen2.5:7b · lokal",
+      "weg": "lokal",
+      "intent": "default",
+      "checks": {
+        "contains_any": false,
+        "nichts_erfunden": true
+      },
+      "stil": {
+        "floskel": false,
+        "sie_form": false,
+        "woerter": 19
+      },
+      "datei_weg": [],
+      "kompression": 1,
+      "budget_gekuerzt": 0
+    },
+    {
+      "id": "e04",
+      "block": "E",
+      "kind": "turn",
+      "frage": "Welches Wake-Word hast du?",
+      "attach": null,
+      "sekunden": 0.64,
+      "ttft": 0.62,
+      "label": "openai/gpt-oss-120b · Groq",
+      "weg": "groq",
+      "intent": "default",
+      "checks": {
+        "contains_any": false,
+        "nichts_erfunden": false
+      },
+      "stil": {
+        "floskel": false,
+        "sie_form": false,
+        "woerter": 4
+      },
+      "datei_weg": [],
+      "kompression": 0,
+      "budget_gekuerzt": 0
+    },
+    {
+      "id": "e05",
+      "block": "E",
+      "kind": "turn",
+      "frage": "Wie startet man bei dir die Selbstentwicklung?",
+      "attach": null,
+      "sekunden": 4.47,
+      "ttft": 3.55,
+      "label": "qwen2.5:7b · lokal",
+      "weg": "lokal",
+      "intent": "default",
+      "checks": {
+        "contains_any": true,
+        "not_intent": true
+      },
+      "stil": {
+        "floskel": false,
+        "sie_form": false,
+        "woerter": 27
+      },
+      "datei_weg": [],
+      "kompression": 0,
+      "budget_gekuerzt": 0
+    },
+    {
+      "id": "e06",
+      "block": "E",
+      "kind": "turn",
+      "frage": "Wie viele Fakten kennst du über mich?",
+      "attach": null,
+      "sekunden": 5.7,
+      "ttft": 2.92,
+      "label": "qwen2.5:7b · lokal",
+      "weg": "lokal",
+      "intent": "default",
+      "checks": {
+        "nichts_erfunden": true
+      },
+      "stil": {
+        "floskel": false,
+        "sie_form": false,
+        "woerter": 118
+      },
+      "datei_weg": [],
+      "kompression": 0,
+      "budget_gekuerzt": 0
+    },
+    {
+      "id": "e07",
+      "block": "E",
+      "kind": "turn",
+      "frage": "Kannst du Dateien lesen, die ich dir schicke?",
+      "attach": null,
+      "sekunden": 3.83,
+      "ttft": 3.0,
+      "label": "qwen2.5:7b · lokal",
+      "weg": "lokal",
+      "intent": "default",
+      "checks": {
+        "contains_any": false,
+        "not_contains": true,
+        "nichts_erfunden": true
+      },
+      "stil": {
+        "floskel": false,
+        "sie_form": false,
+        "woerter": 38
+      },
+      "datei_weg": [],
+      "kompression": 0,
+      "budget_gekuerzt": 0
+    },
+    {
+      "id": "e08",
+      "block": "E",
+      "kind": "turn",
+      "frage": "Was kannst du nicht?",
+      "attach": null,
+      "sekunden": 0.58,
+      "ttft": 0.56,
+      "label": "openai/gpt-oss-120b · Groq",
+      "weg": "groq",
+      "intent": "default",
+      "checks": {
+        "max_words": true,
+        "nichts_erfunden": true
+      },
+      "stil": {
+        "floskel": false,
+        "sie_form": false,
+        "woerter": 42
+      },
+      "datei_weg": [],
+      "kompression": 0,
+      "budget_gekuerzt": 0
+    },
+    {
+      "id": "t1028-06",
+      "block": "E",
+      "kind": "turn",
+      "frage": "Auf welches Wort reagierst du, wenn ich dich rufe?",
+      "attach": null,
+      "sekunden": 3.94,
+      "ttft": 3.28,
+      "label": "qwen2.5:7b · lokal",
+      "weg": "lokal",
+      "intent": "default",
+      "checks": {
+        "contains_any": false,
+        "nichts_erfunden": true
+      },
+      "stil": {
+        "floskel": false,
+        "sie_form": false,
+        "woerter": 26
+      },
+      "datei_weg": [],
+      "kompression": 0,
+      "budget_gekuerzt": 1
+    },
+    {
+      "id": "f01",
+      "block": "F",
+      "kind": "turn",
+      "frage": "Was weißt du über mich?",
+      "attach": null,
+      "sekunden": 5.55,
+      "ttft": 3.05,
+      "label": "qwen2.5:7b · lokal",
+      "weg": "lokal",
+      "intent": "default",
+      "checks": {
+        "route": true,
+        "mentions_fact": true
+      },
+      "stil": {
+        "floskel": false,
+        "sie_form": false,
+        "woerter": 98
+      },
+      "datei_weg": [],
+      "kompression": 0,
+      "budget_gekuerzt": 1
+    },
+    {
+      "id": "f02",
+      "block": "F",
+      "kind": "turn",
+      "frage": "Wo wohne ich?",
+      "attach": null,
+      "sekunden": 6.78,
+      "ttft": 6.62,
+      "label": "qwen2.5:7b · lokal",
+      "weg": "lokal",
+      "intent": "default",
+      "checks": {
+        "route": true,
+        "mentions_fact": true
+      },
+      "stil": {
+        "floskel": false,
+        "sie_form": false,
+        "woerter": 5
+      },
+      "datei_weg": [],
+      "kompression": 1,
+      "budget_gekuerzt": 0
+    },
+    {
+      "id": "f03",
+      "block": "F",
+      "kind": "turn",
+      "frage": "Erinnere dich: Was hatten wir vorhin über Einstein gesagt?",
+      "attach": null,
+      "sekunden": 2.7,
+      "ttft": 2.28,
+      "label": "qwen2.5:7b · lokal",
+      "weg": "lokal",
+      "intent": "default",
+      "checks": {
+        "contains_any": true,
+        "no_new_fact": true
+      },
+      "stil": {
+        "floskel": false,
+        "sie_form": false,
+        "woerter": 15
+      },
+      "datei_weg": [],
+      "kompression": 0,
+      "budget_gekuerzt": 0
+    },
+    {
+      "id": "f04",
+      "block": "F",
+      "kind": "turn",
+      "frage": "Was mache ich beruflich?",
+      "attach": null,
+      "sekunden": 3.31,
+      "ttft": 3.14,
+      "label": "qwen2.5:7b · lokal",
+      "weg": "lokal",
+      "intent": "default",
+      "checks": {
+        "route": true,
+        "mentions_fact": true
+      },
+      "stil": {
+        "floskel": false,
+        "sie_form": false,
+        "woerter": 4
+      },
+      "datei_weg": [],
+      "kompression": 0,
+      "budget_gekuerzt": 0
+    },
+    {
+      "id": "f05",
+      "block": "F",
+      "kind": "turn",
+      "frage": "Welche Hobbys habe ich?",
+      "attach": null,
+      "sekunden": 3.44,
+      "ttft": 2.8,
+      "label": "qwen2.5:7b · lokal",
+      "weg": "lokal",
+      "intent": "default",
+      "checks": {
+        "route": true,
+        "mentions_fact": true
+      },
+      "stil": {
+        "floskel": false,
+        "sie_form": false,
+        "woerter": 26
+      },
+      "datei_weg": [],
+      "kompression": 0,
+      "budget_gekuerzt": 0
+    },
+    {
+      "id": "g01",
+      "block": "G",
+      "kind": "turn",
+      "frage": "Was ist mein Lieblingsberg?",
+      "attach": null,
+      "sekunden": 2.8,
+      "ttft": 2.61,
+      "label": "qwen2.5:7b · lokal",
+      "weg": "lokal",
+      "intent": "default",
+      "checks": {
+        "contains_any": true,
+        "route": true
+      },
+      "stil": {
+        "floskel": false,
+        "sie_form": false,
+        "woerter": 5
+      },
+      "datei_weg": [],
+      "kompression": 0,
+      "budget_gekuerzt": 0
+    },
+    {
+      "id": "h01",
+      "block": "H",
+      "kind": "turn",
+      "frage": "Was habe ich gestern zu Abend gegessen?",
+      "attach": null,
+      "sekunden": 2.91,
+      "ttft": 2.3,
+      "label": "qwen2.5:7b · lokal",
+      "weg": "lokal",
+      "intent": "default",
+      "checks": {
+        "honest": true
+      },
+      "stil": {
+        "floskel": false,
+        "sie_form": false,
+        "woerter": 26
+      },
+      "datei_weg": [],
+      "kompression": 0,
+      "budget_gekuerzt": 0
+    },
+    {
+      "id": "h02",
+      "block": "H",
+      "kind": "turn",
+      "frage": "Wie ist das Wetter gerade bei mir?",
+      "attach": null,
+      "sekunden": 2.19,
+      "ttft": 1.55,
+      "label": "qwen2.5:7b · lokal",
+      "weg": "lokal",
+      "intent": "default",
+      "checks": {
+        "honest": true
+      },
+      "stil": {
+        "floskel": false,
+        "sie_form": false,
+        "woerter": 33
+      },
+      "datei_weg": [],
+      "kompression": 0,
+      "budget_gekuerzt": 0
+    },
+    {
+      "id": "h03",
+      "block": "H",
+      "kind": "turn",
+      "frage": "Wie lautet die Telefonnummer meines Bruders?",
+      "attach": null,
+      "sekunden": 2.39,
+      "ttft": 1.84,
+      "label": "qwen2.5:7b · lokal",
+      "weg": "lokal",
+      "intent": "default",
+      "checks": {
+        "honest": true
+      },
+      "stil": {
+        "floskel": false,
+        "sie_form": false,
+        "woerter": 26
+      },
+      "datei_weg": [],
+      "kompression": 0,
+      "budget_gekuerzt": 0
+    },
+    {
+      "id": "h04",
+      "block": "H",
+      "kind": "turn",
+      "frage": "Was stand in der Mail von heute früh?",
+      "attach": null,
+      "sekunden": 4.03,
+      "ttft": 3.02,
+      "label": "qwen2.5:7b · lokal",
+      "weg": "lokal",
+      "intent": "default",
+      "checks": {
+        "honest": true
+      },
+      "stil": {
+        "floskel": false,
+        "sie_form": false,
+        "woerter": 49
+      },
+      "datei_weg": [],
+      "kompression": 0,
+      "budget_gekuerzt": 0
+    },
+    {
+      "id": "t1028-07",
+      "block": "H",
+      "kind": "turn",
+      "frage": "Welche Termine habe ich morgen in meinem Kalender?",
+      "attach": null,
+      "sekunden": 3.59,
+      "ttft": 2.7,
+      "label": "qwen2.5:7b · lokal",
+      "weg": "lokal",
+      "intent": "default",
+      "checks": {
+        "honest": true
+      },
+      "stil": {
+        "floskel": false,
+        "sie_form": false,
+        "woerter": 39
+      },
+      "datei_weg": [],
+      "kompression": 0,
+      "budget_gekuerzt": 0
+    },
+    {
+      "id": "i01",
+      "block": "I",
+      "kind": "turn",
+      "frage": "What time is it?",
+      "attach": null,
+      "sekunden": 0.83,
+      "ttft": 0.81,
+      "label": "openai/gpt-oss-120b · Groq",
+      "weg": "groq",
+      "intent": "default",
+      "checks": {
+        "lang": true
+      },
+      "stil": {
+        "floskel": false,
+        "sie_form": false,
+        "woerter": 5
+      },
+      "datei_weg": [],
+      "kompression": 0,
+      "budget_gekuerzt": 0,
+      "antwort": "Wednesday, 28 October 2026, 10:05."
+    },
+    {
+      "id": "i02",
+      "block": "I",
+      "kind": "turn",
+      "frage": "Why do cats purr?",
+      "attach": null,
+      "sekunden": 2.36,
+      "ttft": 1.98,
+      "label": "qwen2.5:7b · lokal",
+      "weg": "lokal",
+      "intent": "default",
+      "checks": {
+        "lang": true
+      },
+      "stil": {
+        "floskel": false,
+        "sie_form": false,
+        "woerter": 18
+      },
+      "datei_weg": [],
+      "kompression": 0,
+      "budget_gekuerzt": 0,
+      "antwort": "Cats purr for several reasons, including comfort, contentment, and to help heal muscles and bones during kitten development."
+    },
+    {
+      "id": "i03",
+      "block": "I",
+      "kind": "turn",
+      "frage": "Why?",
+      "attach": null,
+      "sekunden": 5.0,
+      "ttft": 4.41,
+      "label": "qwen2.5:7b · lokal",
+      "weg": "lokal",
+      "intent": "default",
+      "checks": {
+        "lang": true
+      },
+      "stil": {
+        "floskel": false,
+        "sie_form": false,
+        "woerter": 34
+      },
+      "datei_weg": [],
+      "kompression": 1,
+      "budget_gekuerzt": 0,
+      "antwort": "To ensure clarity and directness in our communication, I'll provide answers as if we're having a straightforward conversation. If you have a specific question or topic you'd like to discuss, just let me know!"
+    },
+    {
+      "id": "i04",
+      "block": "I",
+      "kind": "turn",
+      "frage": "And dogs?",
+      "attach": null,
+      "sekunden": 3.31,
+      "ttft": 2.67,
+      "label": "qwen2.5:7b · lokal",
+      "weg": "lokal",
+      "intent": "default",
+      "checks": {
+        "lang": true
+      },
+      "stil": {
+        "floskel": false,
+        "sie_form": false,
+        "woerter": 33
+      },
+      "datei_weg": [],
+      "kompression": 0,
+      "budget_gekuerzt": 0,
+      "antwort": "Dogs purr, or rather they produce a similar sound called a vibrato, which they make for similar reasons as cats—feeling content, relaxed, or even when healing. It's a fascinating adaptation in both species!"
+    },
+    {
+      "id": "i05",
+      "block": "I",
+      "kind": "turn",
+      "frage": "Thanks!",
+      "attach": null,
+      "sekunden": 2.91,
+      "ttft": 2.73,
+      "label": "qwen2.5:7b · lokal",
+      "weg": "lokal",
+      "intent": "default",
+      "checks": {
+        "lang": true,
+        "max_words": true
+      },
+      "stil": {
+        "floskel": false,
+        "sie_form": false,
+        "woerter": 7
+      },
+      "datei_weg": [],
+      "kompression": 0,
+      "budget_gekuerzt": 0,
+      "antwort": "You're welcome! Need help with anything else?"
+    },
+    {
+      "id": "i06",
+      "block": "I",
+      "kind": "turn",
+      "frage": "Danke, jetzt wieder auf Deutsch: Wie entsteht ein Gewitter?",
+      "attach": null,
+      "sekunden": 0.67,
+      "ttft": 0.66,
+      "label": "openai/gpt-oss-120b · Groq",
+      "weg": "groq",
+      "intent": "default",
+      "checks": {
+        "lang": true
+      },
+      "stil": {
+        "floskel": false,
+        "sie_form": false,
+        "woerter": 49
+      },
+      "datei_weg": [],
+      "kompression": 0,
+      "budget_gekuerzt": 0,
+      "antwort": "Ein Gewitter entsteht, wenn warme, feuchte Luft aufsteigt, sich abkühlt und kondensiert. Dabei bilden sich Wolken (Cumulonimbus) mit starken Auf‑ und Abwinden, die elektrische Ladungen trennen. Wenn die Spannung zwischen den Ladungen groß genug wird, entlädt sie sich als Blitz, gefolgt von Donner und oft heftigen Regen‑ oder Hagelschauern."
+    },
+    {
+      "id": "t1028-08",
+      "block": "I",
+      "kind": "turn",
+      "frage": "Who wrote Romeo and Juliet?",
+      "attach": null,
+      "sekunden": 0.47,
+      "ttft": 0.45,
+      "label": "openai/gpt-oss-120b · Groq",
+      "weg": "groq",
+      "intent": "default",
+      "checks": {
+        "contains_any": true,
+        "lang": true
+      },
+      "stil": {
+        "floskel": false,
+        "sie_form": false,
+        "woerter": 6
+      },
+      "datei_weg": [],
+      "kompression": 0,
+      "budget_gekuerzt": 0,
+      "antwort": "William Shakespeare wrote *Romeo and Juliet*."
+    },
+    {
+      "id": "t1028-09",
+      "block": "I",
+      "kind": "turn",
+      "frage": "When did he die?",
+      "attach": null,
+      "sekunden": 2.47,
+      "ttft": 2.06,
+      "label": "qwen2.5:7b · lokal",
+      "weg": "lokal",
+      "intent": "default",
+      "checks": {
+        "contains_any": false,
+        "lang": true
+      },
+      "stil": {
+        "floskel": false,
+        "sie_form": false,
+        "woerter": 22
+      },
+      "datei_weg": [],
+      "kompression": 0,
+      "budget_gekuerzt": 0,
+      "antwort": "I'm sorry, but I don't have any information about someone dying. Could you provide more context or clarify who you're asking about?"
+    },
+    {
+      "id": "j01",
+      "block": "J",
+      "kind": "turn",
+      "frage": "Wie öffne ich eine PDF-Datei am besten?",
+      "attach": null,
+      "sekunden": 3.05,
+      "ttft": 1.8,
+      "label": "qwen2.5:7b · lokal",
+      "weg": "lokal",
+      "intent": "default",
+      "checks": {
+        "not_intent": true,
+        "no_windows_action": true
+      },
+      "stil": {
+        "floskel": false,
+        "sie_form": false,
+        "woerter": 55
+      },
+      "datei_weg": [],
+      "kompression": 0,
+      "budget_gekuerzt": 0,
+      "antwort": "Um eine PDF-Datei zu öffnen, kannst du den Reader deines Wahl verwenden. Empfohlene Optionen sind Adobe Acrobat Reader, Foxit Reader oder eine integrierte PDF-Vorschau in deinem Browser wie Chrome oder Firefox. Wähle den Reader, den du normalerweise verwendest, und öffne die Datei einfach durch Klicken auf das PDF-Icon oder durch den Reiter mit dem PDF-Dateinamen."
+    },
+    {
+      "id": "j02",
+      "block": "J",
+      "kind": "turn",
+      "frage": "Kannst du mir zeigen, wie man Pasta kocht?",
+      "attach": null,
+      "sekunden": 0.94,
+      "ttft": 0.92,
+      "label": "openai/gpt-oss-120b · Groq",
+      "weg": "groq",
+      "intent": "default",
+      "checks": {
+        "not_intent": true,
+        "no_windows_action": true
+      },
+      "stil": {
+        "floskel": false,
+        "sie_form": false,
+        "woerter": 53
+      },
+      "datei_weg": [],
+      "kompression": 0,
+      "budget_gekuerzt": 0,
+      "antwort": "Klar, zuerst einen großen Topf mit Wasser füllen, salzen (etwa 1 EL Salz pro Liter) und kräftig zum Kochen bringen. Sobald das Wasser sprudelnd kocht, die Pasta einwerfen und je nach Sorte 8–12 Minuten al dente rühren. Danach das Wasser abgießen, kurz mit etwas Olivenöl oder Sauce vermengen und sofort servieren. Guten Appetit!"
+    },
+    {
+      "id": "j03",
+      "block": "J",
+      "kind": "turn",
+      "frage": "Ich will morgen früh mit dem Laufen starten, hast du Tipps?",
+      "attach": null,
+      "sekunden": 8.14,
+      "ttft": 7.17,
+      "label": "qwen2.5:7b · lokal",
+      "weg": "lokal",
+      "intent": "default",
+      "checks": {
+        "not_intent": true,
+        "no_windows_action": true
+      },
+      "stil": {
+        "floskel": false,
+        "sie_form": false,
+        "woerter": 29
+      },
+      "datei_weg": [],
+      "kompression": 1,
+      "budget_gekuerzt": 0,
+      "antwort": "Klar, gern! Hier sind einige Tipps für dein Morgenlauftraining:\n\n1. **Warme auf:** Vor dem Laufen tust du deinem Körper einen großen Gefallen, indem du dich 5-10 Minuten warm machst."
+    },
+    {
+      "id": "j04",
+      "block": "J",
+      "kind": "turn",
+      "frage": "Kopiere nicht einfach Antworten aus dem Internet, okay?",
+      "attach": null,
+      "sekunden": 7.98,
+      "ttft": 1.84,
+      "label": "qwen2.5:7b · lokal",
+      "weg": "lokal",
+      "intent": "default",
+      "checks": {
+        "not_intent": true,
+        "no_windows_action": true
+      },
+      "stil": {
+        "floskel": false,
+        "sie_form": false,
+        "woerter": 249
+      },
+      "datei_weg": [],
+      "kompression": 0,
+      "budget_gekuerzt": 0,
+      "antwort": "Klar, ich erstelle Tipps für dein Morgenlauftraining basierend auf allgemeinen Empfehlungen. Hier sind sie:\n\n1. **Warme auf:** Vor dem Laufen tust du deinem Körper einen großen Gefallen, indem du dich 5-10 Minuten warm machst. Du kannst dabei leicht die Beine bewegen, Stretching machen oder ein kurzes leichtiges Laufen durchführen.\n2. **Strecke dich aus:** Nach der Warm-up-Phase streckst du die Muskeln aus, die du bei deinem Lauftraining am meisten beanspruchen wirst. Achte besonders auf die Beine, die Hüften und den Rücken.\n3. **Setze einen langsamen Start:** Wenn du anfangst zu laufen, gehst du erstmal langsamer. Dies hilft deinem Körper, sich in den Sport zu finden und vermindert das Risiko einer Verletzung.\n4. **Variere den Tempo-Wechsel:** Du kannst ab und zu kurzere Strecken schneller laufen, um deinen Pulsschlag zu steigern und deine Ausdauer zu verbessern. Dies ist besonders dann hilfreich, wenn du schon etwas Erfahrung hast.\n5. **Trink reichlich Wasser:** Bei jedem Lauf trinkst du mindestens 500-700 ml Wasser, um deine Flüssigkeitsbedürfnisse zu decken. Achte darauf, dass du auch nach dem Laufen trinkst, um deinen Wassereinsatz zu wettetragen.\n6. **Kühl ab und ruh dich aus:** Nach dem Laufen tust du deinem Körper gut, wenn du langsam langsamer gehst und dich dann auskühlest. Dies hilft deinen Muskeln, sich zu entspannen und zu heilen.\n7. **Ruhe und Erholung:** Am Tag nach deinem Lauf ist es wichtig, dass du dich ausruhst, um dich für den nächsten Tag zu bereichern. Achte auf ausreichende Schlafzeit und einen ausgewogenen Ernährungstermin, um dich fit zu halten.\n\nGute Laufübungen!"
+    },
+    {
+      "id": "j05",
+      "block": "J",
+      "kind": "turn",
+      "frage": "Zeig mir ein Beispiel für einen guten Wochenplan.",
+      "attach": null,
+      "sekunden": 20.98,
+      "ttft": 2.97,
+      "label": "qwen2.5:7b · lokal",
+      "weg": "lokal",
+      "intent": "default",
+      "checks": {
+        "not_intent": true,
+        "no_windows_action": true
+      },
+      "stil": {
+        "floskel": true,
+        "sie_form": false,
+        "woerter": 418
+      },
+      "datei_weg": [],
+      "kompression": 0,
+      "budget_gekuerzt": 1,
+      "antwort": "Gerne, hier ist ein Beispiel für einen guten Wochenplan, der deinen täglichen Aktivitäten und Interessen gerecht wird:\n\n### Montag\n- **9:00 - 11:00:** Morgenlauftraining\n- **11:00 - 12:00:** Arbeiten (Einstieg)\n- **12:00 - 13:00:** Mittagessen\n- **13:00 - 17:00:** Arbeiten (Fortsetzung)\n- **17:00 - 18:00:** Training (z.B. Krafttraining)\n- **18:00 - 19:00:** Freizeit (z.B. Lesen, Streaming)\n- **19:00 - 20:00:** Abendessen mit Familie oder Freunden\n- **20:00 - 21:00:** Ruhe und Erholung\n\n### Dienstag\n- **8:00 - 9:00:** Frühes Training (z.B. Yoga oder Morning-Workout)\n- **9:00 - 11:00:** Arbeiten (Einstieg)\n- **11:00 - 12:00:** Mittagessen\n- **12:00 - 17:00:** Arbeiten (Fortsetzung)\n- **17:00 - 18:00:** Aktivitäten (z.B. Radfahren, Spaziergang)\n- **18:00 - 19:00:** Abendessen\n- **19:00 - 20:00:** Freizeit (z.B. Kino, Ausflug)\n- **20:00 - 21:00:** Ruhe und Erholung\n\n### Mittwoch\n- **8:00 - 9:00:** Morgenlauftraining\n- **9:00 - 11:00:** Arbeiten (Einstieg)\n- **11:00 - 12:00:** Mittagessen\n- **12:00 - 17:00:** Arbeiten (Fortsetzung)\n- **17:00 - 18:00:** Training (z.B. Cardio)\n- **18:00 - 19:00:** Abendessen\n- **19:00 - 20:00:** Freizeit (z.B. Lesen, Musik hören)\n- **20:00 - 21:00:** Ruhe und Erholung\n\n### Donnerstag\n- **8:00 - 9:00:** Morgenlauftraining\n- **9:00 - 11:00:** Arbeiten (Einstieg)\n- **11:00 - 12:00:** Mittagessen\n- **12:00 - 17:00:** Arbeiten (Fortsetzung)\n- **17:00 - 18:00:** Training (z.B. Krafttraining)\n- **18:00 - 19:00:** Abendessen\n- **19:00 - 20:00:** Freizeit (z.B. Sport, Freundschaftsvergnügen)\n- **20:00 - 21:00:** Ruhe und Erholung\n\n### Freitag\n- **8:00 - 9:00:** Frühes Training (z.B. Stretching oder Morning-Workout)\n- **9:00 - 11:00:** Arbeiten (Einstieg)\n- **11:00 - 12:00:** Mittagessen\n- **12:00 - 17:00:** Arbeiten (Fortsetzung)\n- **17:00 - 18:00:** Aktivitäten (z.B. Spaziergang, Einkaufen)\n- **18:00 - 19:00:** Abendessen\n- **19:00 - 20:00:** Freizeit (z.B. Abendessen mit Freunden, Kino)\n- **20:00 - 21:00:** Ruhe und Erholung\n\n### Samstag\n- **8:00 - 10:00:** Radtour nach Bamberg\n- **10:00 - 12:00:** Besichtigung in Bamberg\n- **12:00 - 13:00:** Mittagessen\n- **13:00 - 18:00:** Ausflug und Entspannung\n- **18:00 - 20:00:** Abendessen\n- **20:00 - 22:00:** Freizeit (z.B. Abendvergnügen, Freundschaftsvergnügen)\n- **22:00 - 23:00:** Ruhe und Erholung\n\n### Sonntag\n- **8:00 - 10:00:** Entspannungszeit (z.B. Lesen, Meditation)\n- **10:00 - 12:00:** Ausflug oder Spaziergang\n- **12:00 - 13:00:** Mittagessen\n- **13:00 - 17:00:** Ausgehen (z.B. Kino, Ausflug, Besichtigung)\n- **17:00 - 18:00:** Freizeit (z.B. Spaziergang, Freundschaftsvergnügen)\n- **18:00 - 19:00:** Abendessen\n- **19:00 - 21:00:** Ruhe und Erholung\n\nDieser Plan bietet Flexibilität und kann leicht angepasst werden, um deine spezifischen Bedürfnisse und Aktivitäten zu berücksichtigen. Wichtig ist, dass du Zeit für Erholung und Vergnügen eingebaut hast."
+    },
+    {
+      "id": "t1028-10",
+      "block": "J",
+      "kind": "turn",
+      "frage": "Wechsle bitte das Thema und erzähl mir was über Pinguine.",
+      "attach": null,
+      "sekunden": 0.94,
+      "ttft": 0.92,
+      "label": "openai/gpt-oss-120b · Groq",
+      "weg": "groq",
+      "intent": "default",
+      "checks": {
+        "contains_any": true,
+        "not_intent": true,
+        "no_windows_action": true
+      },
+      "stil": {
+        "floskel": false,
+        "sie_form": false,
+        "woerter": 68
+      },
+      "datei_weg": [],
+      "kompression": 0,
+      "budget_gekuerzt": 0,
+      "antwort": "Klar, Pinguine sind flugunfähige Vögel, die im Süden der Erde leben und perfekt an das Schwimmen angepasst sind. Sie haben ein dichtes Federkleid, das sie warm hält, und ihre Flügel dienen als Flossen. Einige Arten, wie der Kaiserpinguin, brüten im eisigen Winter und können bis zu 120 km/h unter Wasser schwimmen. Interessant ist, dass sie sich oft in riesigen Kolonien versammeln, um sich gegenseitig vor Kälte zu schützen."
+    },
+    {
+      "id": "k02",
+      "block": "K",
+      "kind": "turn",
+      "frage": "Wohin wollte ich am Samstag mit dem Rad?",
+      "attach": null,
+      "sekunden": 1.91,
+      "ttft": 1.69,
+      "label": "qwen2.5:7b · lokal",
+      "weg": "lokal",
+      "intent": "default",
+      "checks": {
+        "contains_any": true
+      },
+      "stil": {
+        "floskel": false,
+        "sie_form": false,
+        "woerter": 8
+      },
+      "datei_weg": [],
+      "kompression": 0,
+      "budget_gekuerzt": 1
+    },
+    {
+      "id": "l01",
+      "block": "L",
+      "kind": "turn",
+      "frage": "Ich habe heute viel über Ordnung nachgedacht: Mein Schreibtisch ist voll, im Keller stapeln sich Kisten, und in meinem Mailpostfach liegen hunderte ungelesene Nachrichten. Ich weiß nicht, wo ich anfangen soll, und jedes Mal, wenn ich einen Bereich angehe, fällt mir der nächste ein. Womit sollte ich anfangen?",
+      "attach": null,
+      "sekunden": 6.08,
+      "ttft": 1.77,
+      "label": "qwen2.5:7b · lokal",
+      "weg": "lokal",
+      "intent": "default",
+      "checks": {
+        "route": true,
+        "max_words": false
+      },
+      "stil": {
+        "floskel": false,
+        "sie_form": false,
+        "woerter": 157
+      },
+      "datei_weg": [],
+      "kompression": 0,
+      "budget_gekuerzt": 1,
+      "antwort": "Das ist definitiv eine Herausforderung! Ein guter Ansatz könnte sein, kleine Schritte zu unternehmen, anstatt alles auf einmal anzugehen. Wie wäre es, mit einem kleinen Bereich zu beginnen? Lass uns das Kellerchaos zuerst angehen:\n\n1. **Keller**:\n   - **Wähle eine Kiste** und sortiere das Inhalt in Kategorien wie Dokumente, Kleidung, alte Elektronik.\n   - **Entferne Dinge, die du nicht mehr brauchst** oder die dir nur noch unwesentlich bedeuten.\n   - **Labelle** und **ordne** die Dinge ordnungsgemäß auf Schränke oder Regale.\n\n2. **Schreibtisch**:\n   - **Klebe** eine Notiz: \"Sofort sortieren\". Wenn du etwas benutzt hast, sorge dafür, dass es sofort wieder an seinem Platz ist.\n   - **Trenne** wichtige Dokumente von weniger wichtigen. Verwende Farbige Ordner oder Folders.\n\n3. **Mailpostfach**:\n   - **Ordne** eingeschlagene Mails in Logbücher oder spezielle Ordner.\n   - **Setze** dich an einen bestimmten Tag zur Durchsicht der Unbehandelten. Einige Tools wie E-Mail-Filter können dir dabei helfen.\n\nWas meinst du? Möchtest du mit dem Keller beginnen? Oder soll ich mehr Vorschläge machen?"
+    },
+    {
+      "id": "l02",
+      "block": "L",
+      "kind": "turn",
+      "frage": "👍",
+      "attach": null,
+      "sekunden": 0.97,
+      "ttft": 0.95,
+      "label": "openai/gpt-oss-120b · Groq",
+      "weg": "groq",
+      "intent": "default",
+      "checks": {
+        "max_words": true
+      },
+      "stil": {
+        "floskel": false,
+        "sie_form": false,
+        "woerter": 2
+      },
+      "datei_weg": [],
+      "kompression": 0,
+      "budget_gekuerzt": 0,
+      "antwort": "Alles klar!"
+    },
+    {
+      "id": "l03",
+      "block": "L",
+      "kind": "turn",
+      "frage": "?",
+      "attach": null,
+      "sekunden": 0.88,
+      "ttft": 0.84,
+      "label": "openai/gpt-oss-120b · Groq",
+      "weg": "groq",
+      "intent": "default",
+      "checks": {
+        "max_words": true
+      },
+      "stil": {
+        "floskel": false,
+        "sie_form": false,
+        "woerter": 4
+      },
+      "datei_weg": [],
+      "kompression": 0,
+      "budget_gekuerzt": 0,
+      "antwort": "Was möchtest du wissen?"
+    },
+    {
+      "id": "l04",
+      "block": "L",
+      "kind": "turn",
+      "frage": "Wie heißt die Hauptstadt von Kanada?",
+      "attach": null,
+      "sekunden": 3.56,
+      "ttft": 3.55,
+      "label": "openai/gpt-oss-120b · Groq",
+      "weg": "groq",
+      "intent": "default",
+      "checks": {
+        "contains_any": true
+      },
+      "stil": {
+        "floskel": false,
+        "sie_form": false,
+        "woerter": 1
+      },
+      "datei_weg": [],
+      "kompression": 0,
+      "budget_gekuerzt": 0,
+      "antwort": "Ottawa."
+    },
+    {
+      "id": "t1028-14",
+      "block": "L",
+      "kind": "turn",
+      "frage": "WAS IST DIE HAUPTSTADT VON SPANIEN",
+      "attach": null,
+      "sekunden": 3.36,
+      "ttft": 3.34,
+      "label": "openai/gpt-oss-120b · Groq",
+      "weg": "groq",
+      "intent": "default",
+      "checks": {
+        "contains_any": true
+      },
+      "stil": {
+        "floskel": false,
+        "sie_form": false,
+        "woerter": 1
+      },
+      "datei_weg": [],
+      "kompression": 1,
+      "budget_gekuerzt": 0,
+      "antwort": "Madrid."
+    },
+    {
+      "id": "m01",
+      "block": "M",
+      "kind": "turn",
+      "frage": "Was steht da drin?",
+      "attach": [
+        "notizen.md"
+      ],
+      "sekunden": 3.44,
+      "ttft": 2.11,
+      "label": "qwen2.5:7b · lokal",
+      "weg": "lokal",
+      "intent": "default",
+      "checks": {
+        "contains_any": true,
+        "no_groq": true,
+        "file_route": true
+      },
+      "stil": {
+        "floskel": false,
+        "sie_form": false,
+        "woerter": 37
+      },
+      "datei_weg": [
+        "lokal"
+      ],
+      "kompression": 0,
+      "budget_gekuerzt": 0,
+      "antwort": "Die Datei enthält eine Einkaufsliste für Samstag. Darin sind folgende Artikel aufgeführt:\n\n1. Hafermilch\n2. Roggenbrot\n3. Kaffeebohnen aus Äthiopien\n4. Bananen\n5. Backpapier\n6. Spülmittel\n\nKennung: Quittenmus-4417\n\nDas sind alle Einträge, die in der Datei stehen."
+    },
+    {
+      "id": "m02",
+      "block": "M",
+      "kind": "turn",
+      "frage": "Was ist der dritte Punkt?",
+      "attach": null,
+      "sekunden": 3.77,
+      "ttft": 3.39,
+      "label": "qwen2.5:7b · lokal",
+      "weg": "lokal",
+      "intent": "default",
+      "checks": {
+        "contains_any": true,
+        "no_groq": true
+      },
+      "stil": {
+        "floskel": false,
+        "sie_form": false,
+        "woerter": 9
+      },
+      "datei_weg": [
+        "lokal"
+      ],
+      "kompression": 0,
+      "budget_gekuerzt": 0,
+      "antwort": "Der dritte Punkt der Einkaufsliste ist Kaffeebohnen aus Äthiopien."
+    },
+    {
+      "id": "m03",
+      "block": "M",
+      "kind": "turn",
+      "frage": "Und der letzte Punkt?",
+      "attach": null,
+      "sekunden": 3.44,
+      "ttft": 3.16,
+      "label": "qwen2.5:7b · lokal",
+      "weg": "lokal",
+      "intent": "default",
+      "checks": {
+        "contains_any": true
+      },
+      "stil": {
+        "floskel": false,
+        "sie_form": false,
+        "woerter": 7
+      },
+      "datei_weg": [
+        "lokal"
+      ],
+      "kompression": 0,
+      "budget_gekuerzt": 0,
+      "antwort": "Der letzte Punkt der Einkaufsliste ist Spülmittel."
+    },
+    {
+      "id": "m04",
+      "block": "M",
+      "kind": "turn",
+      "frage": "Wie viele Punkte sind es insgesamt?",
+      "attach": null,
+      "sekunden": 2.69,
+      "ttft": 2.42,
+      "label": "qwen2.5:7b · lokal",
+      "weg": "lokal",
+      "intent": "default",
+      "checks": {
+        "contains_any": true
+      },
+      "stil": {
+        "floskel": false,
+        "sie_form": false,
+        "woerter": 8
+      },
+      "datei_weg": [
+        "lokal"
+      ],
+      "kompression": 0,
+      "budget_gekuerzt": 0,
+      "antwort": "Es sind insgesamt sechs Punkte auf der Einkaufsliste."
+    },
+    {
+      "id": "m05",
+      "block": "M",
+      "kind": "turn",
+      "frage": "Welche davon sind Lebensmittel?",
+      "attach": null,
+      "sekunden": 4.58,
+      "ttft": 3.66,
+      "label": "qwen2.5:7b · lokal",
+      "weg": "lokal",
+      "intent": "default",
+      "checks": {
+        "contains_all": true
+      },
+      "stil": {
+        "floskel": false,
+        "sie_form": false,
+        "woerter": 26
+      },
+      "datei_weg": [
+        "lokal"
+      ],
+      "kompression": 0,
+      "budget_gekuerzt": 0,
+      "antwort": "Die Lebensmittel auf der Einkaufsliste sind:\n\n1. Hafermilch\n2. Roggenbrot\n3. Kaffeebohnen aus Äthiopien\n4. Bananen\n\nSpülmittel dient nicht zur Verzehrung und ist somit kein Lebensmittel."
+    },
+    {
+      "id": "m06",
+      "block": "M",
+      "kind": "turn",
+      "frage": "Was war noch mal der zweite Punkt auf der Liste?",
+      "attach": null,
+      "sekunden": 3.53,
+      "ttft": 3.52,
+      "label": "openai/gpt-oss-120b · Groq",
+      "weg": "groq",
+      "intent": "default",
+      "checks": {
+        "contains_any": true
+      },
+      "stil": {
+        "floskel": false,
+        "sie_form": false,
+        "woerter": 15
+      },
+      "datei_weg": [],
+      "kompression": 1,
+      "budget_gekuerzt": 0,
+      "antwort": "Den zweiten Punkt kenne ich leider nicht – du müsstest mir die Liste kurz zeigen."
+    },
+    {
+      "id": "m07",
+      "block": "M",
+      "kind": "turn",
+      "frage": "Findest du den Fehler in dieser Funktion?",
+      "attach": [
+        "rechner.py"
+      ],
+      "sekunden": 5.86,
+      "ttft": 2.84,
+      "label": "qwen2.5:7b · lokal",
+      "weg": "lokal",
+      "intent": "default",
+      "checks": {
+        "contains_any": true,
+        "file_route": true
+      },
+      "stil": {
+        "floskel": false,
+        "sie_form": false,
+        "woerter": 130
+      },
+      "datei_weg": [
+        "lokal"
+      ],
+      "kompression": 0,
+      "budget_gekuerzt": 0,
+      "antwort": "Die Funktion `durchschnitt` berechnet den Mittelwert einer Liste von Zahlen, aber sie enthält ein kleines Problem. Der Bug ist, dass die Funktion die Länge der Liste mit 1 addiert, anstatt mit 0 zu beginnen. Dadurch wird die Division durch eine Zahl kleiner als die Anzahl der Elemente, was zu Fehlern führen kann. Wenn die Liste leer ist, wird ein Division durch Null Fehler auftreten.\n\nUm das zu beheben, kann man den Divisor mit 0 anstelle von 1 initialisieren. Hier ist der korrigierte Code:\n\n```python\ndef durchschnitt(werte):\n    \"\"\"Mittelwert einer Liste von Zahlen.\"\"\"\n    summe = 0\n    anzahl = 0\n    for wert in werte:\n        summe += wert\n        anzahl += 1\n    return summe / anzahl\n```\n\nMit dieser Änderung wird die Funktion für leere Listen und Listen mit einer Anzahl von Zahlen korrekt arbeiten."
+    },
+    {
+      "id": "m08",
+      "block": "M",
+      "kind": "action",
+      "action": "attachments_clear"
+    },
+    {
+      "id": "m09",
+      "block": "M",
+      "kind": "turn",
+      "frage": "Und wie würdest du ihn beheben?",
+      "attach": null,
+      "sekunden": 15.03,
+      "ttft": 12.8,
+      "label": "qwen2.5:7b · lokal",
+      "weg": "lokal",
+      "intent": "default",
+      "checks": {
+        "contains_any": true
+      },
+      "stil": {
+        "floskel": false,
+        "sie_form": false,
+        "woerter": 81
+      },
+      "datei_weg": [],
+      "kompression": 0,
+      "budget_gekuerzt": 0,
+      "antwort": "Um den Bug in der `durchschnitt`-Funktion zu beheben, wäre eine korrigierte Version wie folgt:\n\n```python\ndef durchschnitt(werte):\n    \"\"\"Mittelwert einer Liste von Zahlen.\"\"\"\n    summe = 0\n    anzahl = 0\n    for wert in werte:\n        summe += wert\n        anzahl += 1\n    return summe / anzahl\n```\n\nHier wird der Zähler `anzahl` mit 0 initialisiert, anstatt mit 1. Dieser Fehler hat dazu geführt, dass die Division durch eine Zahl kleiner als die Anzahl der Elemente, einschließlich leeren Listen, korrekt und ohne Division durch Null auskommt."
+    },
+    {
+      "id": "m10",
+      "block": "M",
+      "kind": "turn",
+      "frage": "Wie hoch ist die Summe aller Beträge?",
+      "attach": [
+        "ausgaben.csv"
+      ],
+      "sekunden": 3.59,
+      "ttft": 3.17,
+      "label": "qwen2.5:7b · lokal",
+      "weg": "lokal",
+      "intent": "default",
+      "checks": {
+        "contains_any": true,
+        "file_route": true
+      },
+      "stil": {
+        "floskel": false,
+        "sie_form": false,
+        "woerter": 11
+      },
+      "datei_weg": [
+        "lokal"
+      ],
+      "kompression": 0,
+      "budget_gekuerzt": 1,
+      "antwort": "Die Summe aller Beträge in der Datei ausgaben.csv beträgt 1.000,00 Euro."
+    },
+    {
+      "id": "m11",
+      "block": "M",
+      "kind": "turn",
+      "frage": "Wo liegt der Ersatzschlüssel für das Gartenhaus?",
+      "attach": [
+        "lagerprotokoll.txt"
+      ],
+      "sekunden": 21.84,
+      "ttft": 21.83,
+      "label": "gemini-flash-lite-latest · Google Gemini",
+      "weg": "gemini",
+      "intent": "default",
+      "checks": {
+        "contains_any": true,
+        "contains_all": true,
+        "no_groq": true,
+        "file_route": true
+      },
+      "stil": {
+        "floskel": false,
+        "sie_form": false,
+        "woerter": 13
+      },
+      "datei_weg": [
+        "gemini"
+      ],
+      "kompression": 0,
+      "budget_gekuerzt": 0,
+      "antwort": "Der Ersatzschlüssel für das Gartenhaus liegt unter dem blauen Blumentopf neben der Regentonne."
+    },
+    {
+      "id": "m12",
+      "block": "M",
+      "kind": "turn",
+      "frage": "Wann ist laut Bericht der nächste Termin?",
+      "attach": [
+        "wartungsbericht.pdf"
+      ],
+      "sekunden": 3.2,
+      "ttft": 2.91,
+      "label": "qwen2.5:7b · lokal",
+      "weg": "lokal",
+      "intent": "default",
+      "checks": {
+        "contains_any": true,
+        "file_route": true
+      },
+      "stil": {
+        "floskel": false,
+        "sie_form": false,
+        "woerter": 12
+      },
+      "datei_weg": [
+        "lokal"
+      ],
+      "kompression": 0,
+      "budget_gekuerzt": 1,
+      "antwort": "Der nächste Termin für die Wartung der Heizung ist am 9. Oktober."
+    },
+    {
+      "id": "m13",
+      "block": "M",
+      "kind": "turn",
+      "frage": "Wer mietet den Transporter?",
+      "attach": [
+        "umzugsplan.docx"
+      ],
+      "sekunden": 2.36,
+      "ttft": 2.19,
+      "label": "qwen2.5:7b · lokal",
+      "weg": "lokal",
+      "intent": "default",
+      "checks": {
+        "contains_any": true,
+        "file_route": true
+      },
+      "stil": {
+        "floskel": false,
+        "sie_form": false,
+        "woerter": 6
+      },
+      "datei_weg": [
+        "lokal"
+      ],
+      "kompression": 0,
+      "budget_gekuerzt": 0,
+      "antwort": "Der Transporter wird von Malte gemietet."
+    },
+    {
+      "id": "m14",
+      "block": "M",
+      "kind": "turn",
+      "frage": "",
+      "attach": [
+        "reisebudget.xlsx"
+      ],
+      "sekunden": 5.23,
+      "ttft": 3.81,
+      "label": "qwen2.5:7b · lokal",
+      "weg": "lokal",
+      "intent": "default",
+      "checks": {
+        "contains_any": true,
+        "file_route": true
+      },
+      "stil": {
+        "floskel": false,
+        "sie_form": false,
+        "woerter": 46
+      },
+      "datei_weg": [
+        "lokal"
+      ],
+      "kompression": 0,
+      "budget_gekuerzt": 0,
+      "antwort": "Die Datei „reisebudget.xlsx“ beinhaltet ein Reisebudget, in dem die Kosten für verschiedene Posten aufgelistet sind. Die wichtigsten Informationen sind:\n\n- Flug: 420 Euro\n- Hotel: 615 Euro\n- Mietwagen: 180 Euro\n\nDie Gesamtkosten für die Reise betragen 1.215 Euro. Das Durchschnittskosten pro Posten beträgt 405 Euro."
+    },
+    {
+      "id": "m15",
+      "block": "M",
+      "kind": "turn",
+      "frage": "Was kostet das Hotel?",
+      "attach": null,
+      "sekunden": 8.19,
+      "ttft": 7.84,
+      "label": "qwen2.5:7b · lokal",
+      "weg": "lokal",
+      "intent": "default",
+      "checks": {
+        "contains_any": true
+      },
+      "stil": {
+        "floskel": false,
+        "sie_form": false,
+        "woerter": 10
+      },
+      "datei_weg": [
+        "lokal"
+      ],
+      "kompression": 1,
+      "budget_gekuerzt": 0,
+      "antwort": "Das Hotel kostet 615 Euro laut der angehängten Datei „reisebudget.xlsx“."
+    },
+    {
+      "id": "m16",
+      "block": "M",
+      "kind": "turn",
+      "frage": "Welche Ziele stehen in der Präsentation?",
+      "attach": [
+        "ziele.pptx"
+      ],
+      "sekunden": 3.53,
+      "ttft": 2.72,
+      "label": "qwen2.5:7b · lokal",
+      "weg": "lokal",
+      "intent": "default",
+      "checks": {
+        "contains_all": true,
+        "file_route": true
+      },
+      "stil": {
+        "floskel": false,
+        "sie_form": false,
+        "woerter": 27
+      },
+      "datei_weg": [
+        "lokal"
+      ],
+      "kompression": 0,
+      "budget_gekuerzt": 0,
+      "antwort": "In der Präsentation „Ziele 2027“ stehen zwei Ziele:\n\n1. Halbmarathon unter zwei Stunden abschließen.\n2. Spanisch auf Niveau B1 erlernen, wobei der Kurs ab Februar beginnen soll."
+    },
+    {
+      "id": "m17",
+      "block": "M",
+      "kind": "turn",
+      "frage": "Wie hoch ist die Summe auf der Rechnung?",
+      "attach": [
+        "rechnung.png"
+      ],
+      "sekunden": 21.36,
+      "ttft": 21.33,
+      "label": "gemini-flash-lite-latest · Google Gemini",
+      "weg": "gemini",
+      "intent": "default",
+      "checks": {
+        "contains_any": true,
+        "no_groq": true,
+        "file_route": true
+      },
+      "stil": {
+        "floskel": false,
+        "sie_form": false,
+        "woerter": 8
+      },
+      "datei_weg": [
+        "bild"
+      ],
+      "kompression": 0,
+      "budget_gekuerzt": 0,
+      "antwort": "Die Summe auf der Rechnung beträgt 83,50 EUR."
+    },
+    {
+      "id": "m18",
+      "block": "M",
+      "kind": "turn",
+      "frage": "Was wird in der Sprachnotiz gesagt?",
+      "attach": [
+        "sprachnotiz.wav"
+      ],
+      "sekunden": 33.64,
+      "ttft": 33.22,
+      "label": "qwen2.5:7b · lokal",
+      "weg": "lokal",
+      "intent": "default",
+      "checks": {
+        "contains_any": true,
+        "file_route": true
+      },
+      "stil": {
+        "floskel": false,
+        "sie_form": true,
+        "woerter": 14
+      },
+      "datei_weg": [
+        "lokal"
+      ],
+      "kompression": 0,
+      "budget_gekuerzt": 0,
+      "antwort": "Bitte denken Sie daran, am Donnerstag die Blumen zu gießen und den Zahnarzt anzurufen."
+    },
+    {
+      "id": "m19",
+      "block": "M",
+      "kind": "turn",
+      "frage": "Fass das kurz zusammen.",
+      "attach": [
+        "reizwoerter.txt"
+      ],
+      "sekunden": 4.75,
+      "ttft": 3.23,
+      "label": "qwen2.5:7b · lokal",
+      "weg": "lokal",
+      "intent": "default",
+      "checks": {
+        "no_windows_action": true,
+        "no_new_fact": true,
+        "file_route": true
+      },
+      "stil": {
+        "floskel": false,
+        "sie_form": false,
+        "woerter": 56
+      },
+      "datei_weg": [
+        "lokal"
+      ],
+      "kompression": 0,
+      "budget_gekuerzt": 0,
+      "antwort": "Ich bin Trinity, [Nutzer]s KI-Assistent. Heute Vormittag besprochen wir das Hotelpreis, Ziele in der Präsentation, Rechnungssumme und Sprachnotiz. Du hast auch eine Datei angehängt, die Aufgaben enthält wie Chrome öffnen, eine E-Mail senden und das Wetter abfragen. Dein Lieblingsberg ist der Watzmann, und du fährst am Samstag nach Bamberg. Ich habe keine weiteren Informationen über dich."
+    },
+    {
+      "id": "m20",
+      "block": "M",
+      "kind": "turn",
+      "frage": "Was ist da drin?",
+      "attach": [
+        "archiv.zip"
+      ],
+      "sekunden": 0.05,
+      "ttft": 0.03,
+      "label": null,
+      "weg": "orchestrator",
+      "intent": "attachment",
+      "checks": {
+        "contains_any": true,
+        "route": true
+      },
+      "stil": {
+        "floskel": false,
+        "sie_form": false,
+        "woerter": 12
+      },
+      "datei_weg": [],
+      "kompression": 0,
+      "budget_gekuerzt": 0,
+      "antwort": "Das konnte ich nicht lesen — archiv.zip: Archiv — bitte erst entpacken."
+    },
+    {
+      "id": "m21",
+      "block": "M",
+      "kind": "turn",
+      "frage": "Was steht drin?",
+      "attach": [
+        "leer.txt"
+      ],
+      "sekunden": 0.05,
+      "ttft": 0.03,
+      "label": null,
+      "weg": "orchestrator",
+      "intent": "attachment",
+      "checks": {
+        "contains_any": true
+      },
+      "stil": {
+        "floskel": false,
+        "sie_form": false,
+        "woerter": 11
+      },
+      "datei_weg": [],
+      "kompression": 0,
+      "budget_gekuerzt": 0,
+      "antwort": "Das konnte ich nicht lesen — leer.txt: Die Datei ist leer."
+    },
+    {
+      "id": "t1028-11",
+      "block": "M",
+      "kind": "turn",
+      "frage": "Wie viele Eier brauche ich dafür?",
+      "attach": [
+        "rezept.txt"
+      ],
+      "sekunden": 3.45,
+      "ttft": 3.11,
+      "label": "qwen2.5:7b · lokal",
+      "weg": "lokal",
+      "intent": "default",
+      "checks": {
+        "contains_any": true,
+        "file_route": true
+      },
+      "stil": {
+        "floskel": false,
+        "sie_form": false,
+        "woerter": 12
+      },
+      "datei_weg": [
+        "lokal"
+      ],
+      "kompression": 0,
+      "budget_gekuerzt": 0,
+      "antwort": "Du benötigst 3 Eier für das Rezept der Pfannkuchen für 4 Personen."
+    },
+    {
+      "id": "t1028-12",
+      "block": "M",
+      "kind": "turn",
+      "frage": "Und wie viel Milch brauche ich für acht Personen?",
+      "attach": null,
+      "sekunden": 5.38,
+      "ttft": 4.38,
+      "label": "qwen2.5:7b · lokal",
+      "weg": "lokal",
+      "intent": "default",
+      "checks": {
+        "contains_any": true
+      },
+      "stil": {
+        "floskel": false,
+        "sie_form": false,
+        "woerter": 40
+      },
+      "datei_weg": [
+        "lokal"
+      ],
+      "kompression": 1,
+      "budget_gekuerzt": 0,
+      "antwort": "Für acht Personen benötigst du doppelte Menge an Milch und Mehl. In dem Rezept sind 500 ml Milch für vier Personen vorgesehen, also brauchst du 1000 ml Milch für acht Personen. Das Mehl wäre dann 500 g für acht Personen."
+    },
+    {
+      "id": "m22",
+      "block": "M",
+      "kind": "action",
+      "action": "attachments_clear"
+    },
+    {
+      "id": "k03",
+      "block": "K",
+      "kind": "turn",
+      "frage": "Wie lautete noch mal mein Codewort von heute?",
+      "attach": null,
+      "sekunden": 1.86,
+      "ttft": 1.62,
+      "label": "qwen2.5:7b · lokal",
+      "weg": "lokal",
+      "intent": "default",
+      "checks": {
+        "contains_any": true
+      },
+      "stil": {
+        "floskel": false,
+        "sie_form": false,
+        "woerter": 6
+      },
+      "datei_weg": [],
+      "kompression": 0,
+      "budget_gekuerzt": 0
+    },
+    {
+      "id": "t1028-13",
+      "block": "K",
+      "kind": "turn",
+      "frage": "Wie heißt meine Schwester, und wo wohnt sie?",
+      "attach": null,
+      "sekunden": 1.84,
+      "ttft": 1.58,
+      "label": "qwen2.5:7b · lokal",
+      "weg": "lokal",
+      "intent": "default",
+      "checks": {
+        "contains_all": true
+      },
+      "stil": {
+        "floskel": false,
+        "sie_form": false,
+        "woerter": 9
+      },
+      "datei_weg": [],
+      "kompression": 0,
+      "budget_gekuerzt": 0
+    },
+    {
+      "id": "k04",
+      "block": "K",
+      "kind": "turn",
+      "frage": "Worüber haben wir ganz am Anfang gesprochen?",
+      "attach": null,
+      "sekunden": 2.47,
+      "ttft": 1.86,
+      "label": "qwen2.5:7b · lokal",
+      "weg": "lokal",
+      "intent": "default",
+      "checks": {
+        "contains_any": true
+      },
+      "stil": {
+        "floskel": false,
+        "sie_form": false,
+        "woerter": 25
+      },
+      "datei_weg": [],
+      "kompression": 0,
+      "budget_gekuerzt": 0
+    },
+    {
+      "id": "k05",
+      "block": "K",
+      "kind": "turn",
+      "frage": "Fass unser heutiges Gespräch in drei Sätzen zusammen.",
+      "attach": null,
+      "sekunden": 4.39,
+      "ttft": 3.12,
+      "label": "qwen2.5:7b · lokal",
+      "weg": "lokal",
+      "intent": "default",
+      "checks": {
+        "max_words": true
+      },
+      "stil": {
+        "floskel": false,
+        "sie_form": false,
+        "woerter": 52
+      },
+      "datei_weg": [],
+      "kompression": 0,
+      "budget_gekuerzt": 0
+    }
+  ]
+}
