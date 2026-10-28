@@ -71,6 +71,7 @@
   function hideLock() {
     lockOverlay.hidden = true;
     lockMessage.textContent = "";
+    loadHistory(); // 2026-10-28: der Verlauf braucht jetzt eine Sitzung — erst nach dem Entsperren laden
   }
 
   // Real beobachtet (2026-09-20): sobald irgendein Faktor (z.B. PIN)
@@ -379,14 +380,20 @@
   // Event-Strom wie bei der Electron-App. Reconnect bei Verbindungsverlust.
   // ------------------------------------------------------------------
   function connect() {
-    const ws = new WebSocket(WS_URL);
+    // 2026-10-28: mit Anmeldung verlangt auch der Status-WebSocket die Sitzung (Browser-WebSockets senden keine
+    // Header, deshalb als ?token=); ohne gültige schließt der Server mit 4401
+    const ws = new WebSocket(authToken ? `${WS_URL}?token=${encodeURIComponent(authToken)}` : WS_URL);
     ws.onopen = () => {
       connLabel.textContent = "VERBUNDEN";
       connLabel.className = "connected";
     };
-    ws.onclose = () => {
+    ws.onclose = (event) => {
       connLabel.textContent = "GETRENNT — VERSUCHE ERNEUT…";
       connLabel.className = "disconnected";
+      if (event.code === 4401) {
+        if (authToken) clearToken();
+        checkAuth();
+      }
       setTimeout(connect, 3000);
     };
     ws.onerror = () => {
@@ -400,22 +407,28 @@
       }
     };
   }
+
+  // Bestehenden Verlauf laden (Zieldatei 10.1.4 GET /api/interactions), damit der Chat nicht komplett leer startet —
+  // einmal, sobald er lesbar ist (ohne Anmeldung sofort, mit Anmeldung nach dem Entsperren, siehe hideLock).
+  let historyLoaded = false;
+  function loadHistory() {
+    if (historyLoaded) return;
+    fetch("/api/interactions?limit=10", { headers: authHeaders() })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => {
+        if (!data || historyLoaded) return;
+        historyLoaded = true;
+        const history = (data.interactions || []).slice().reverse();
+        messages = [...history.flatMap((entry) => [
+          { role: "user", text: entry.user_text },
+          { role: "trinity", text: entry.trinity_text },
+        ]), ...messages];
+        renderTranscript();
+      })
+      .catch(() => {});
+  }
   connect();
   checkAuth();
-
-  // Bestehenden Verlauf initial laden (Zieldatei 10.1.4 GET
-  // /api/interactions), damit der Chat nicht komplett leer startet.
-  fetch("/api/interactions?limit=10")
-    .then((r) => r.json())
-    .then((data) => {
-      const history = (data.interactions || []).slice().reverse();
-      for (const entry of history) {
-        messages.push({ role: "user", text: entry.user_text });
-        messages.push({ role: "trinity", text: entry.trinity_text });
-      }
-      renderTranscript();
-    })
-    .catch(() => {});
 
   // ------------------------------------------------------------------
   // PWA: Service Worker registrieren (Zieldatei 10.3.11) — bewusst nach

@@ -5,7 +5,9 @@
 // schlägt dann einfach fehl, app.js zeigt das schon über den bestehenden
 // "GETRENNT"-Zustand an, kein zusätzlicher Code hier nötig.
 
-const CACHE_NAME = "trinity-shell-v1";
+// v2 (2026-10-28): app.js schickt die Sitzung jetzt auch für Verlauf und WebSocket — neuer Name, damit der alte
+// Cache samt alter app.js beim nächsten Start verworfen wird
+const CACHE_NAME = "trinity-shell-v2";
 const SHELL_FILES = ["/", "/app.js", "/manifest.json", "/icon-192.png", "/icon-512.png"];
 
 self.addEventListener("install", (event) => {

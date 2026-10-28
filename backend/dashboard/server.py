@@ -43,6 +43,7 @@ logger = logging.getLogger("trinity.dashboard")
 
 STATIC_DIR = Path(__file__).resolve().parent / "static"
 WS_PUSH_INTERVAL_SECONDS = 5  # Zieldatei 10.1.3
+WS_UNAUTHORIZED = 4401        # Schließcode „nicht angemeldet“ — die Seite zeigt daraufhin den PIN-Bildschirm
 
 # core.local.is_reachable() macht einen echten HTTP-Call zu Ollama
 # (/api/tags). Live gemessen auf der Referenzmaschine (siehe STATUS.md
@@ -157,18 +158,20 @@ def create_app(core, port: int = 8080) -> FastAPI:
         if not auth.is_valid_session(_bearer_token(request)):
             raise HTTPException(status_code=401, detail="Nicht angemeldet")
 
+    # Fähigkeiten-Test 2026-10-28 (echt): mit Anmeldung an lieferte /api/interactions die letzten Gespräche ohne Token
+    # — das Dashboard hört standardmäßig im ganzen WLAN. Alle Lese-Endpunkte stehen deshalb hinter derselben Prüfung.
     @app.get("/api/status")
-    async def get_status():
+    async def get_status(_auth=Depends(_require_auth)):
         loop = asyncio.get_running_loop()
         return await loop.run_in_executor(None, _build_status, core)
 
     @app.get("/api/metrics")
-    async def get_metrics():
+    async def get_metrics(_auth=Depends(_require_auth)):
         loop = asyncio.get_running_loop()
         return await loop.run_in_executor(None, _build_metrics)
 
     @app.get("/api/interactions")
-    async def get_interactions(limit: int = 20):
+    async def get_interactions(limit: int = 20, _auth=Depends(_require_auth)):
         loop = asyncio.get_running_loop()
         limit = max(1, min(limit, 100))  # Regel 4: kein unbegrenztes/negatives Limit von außen
         interactions = await loop.run_in_executor(None, self_optimize.get_recent_interactions, limit)
@@ -255,6 +258,10 @@ def create_app(core, port: int = 8080) -> FastAPI:
     @app.websocket("/ws")
     async def ws_status(websocket: WebSocket):
         await websocket.accept()
+        # Browser-WebSockets können keinen Authorization-Header senden — die Seite hängt die Sitzung als ?token= an
+        if auth.is_enabled(core.settings) and not auth.is_valid_session(websocket.query_params.get("token")):
+            await websocket.close(code=WS_UNAUTHORIZED)
+            return
         loop = asyncio.get_running_loop()
         try:
             while True:

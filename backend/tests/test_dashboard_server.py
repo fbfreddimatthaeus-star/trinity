@@ -377,3 +377,77 @@ def test_auth_webauthn_register_verify_rejects_garbage_credential(client):
     resp = tc.post("/api/auth/webauthn/register/verify", json={"id": "not-a-real-credential"})
     assert resp.status_code == 400
     assert resp.json()["ok"] is False
+
+
+# ----------------------------------------------------------------------
+# Fähigkeiten-Test 2026-10-28 (echt nachgewiesen): mit Anmeldung an und gesetzter PIN lieferte /api/interactions die
+# letzten Gespräche (Nutzertext + Antwort) ohne Token — das Dashboard hört standardmäßig im ganzen WLAN. Seitdem
+# verlangen alle Lese-Endpunkte und der Status-WebSocket eine gültige Sitzung, sobald dashboard.auth.enabled an ist.
+# ----------------------------------------------------------------------
+READ_ENDPOINTS = ("/api/status", "/api/metrics", "/api/interactions")
+
+
+def _write_secret_interaction():
+    self_optimize.INTERACTIONS_PATH.write_text(
+        '[{"type": "interaction", "timestamp": "2026-10-28T12:00:00", "user_text": "GEHEIM 4711", '
+        '"trinity_text": "Gemerkt.", "intent": "remember", "source": "orchestrator", "meta": {}}]', encoding="utf-8")
+
+
+@pytest.mark.parametrize("path", READ_ENDPOINTS)
+def test_read_endpoints_need_a_session_when_auth_is_enabled(path):
+    _write_secret_interaction()
+    tc = TestClient(create_app(make_core(dashboard={"auth": {"enabled": True}})))
+
+    for headers in ({}, {"Authorization": "Bearer garbage"}):
+        resp = tc.get(path, headers=headers)
+        assert resp.status_code == 401
+        assert "GEHEIM" not in resp.text
+
+    ok = tc.get(path, headers={"Authorization": f"Bearer {auth.create_session()}"})
+    assert ok.status_code == 200
+
+
+def test_interactions_stay_open_when_auth_is_disabled():
+    _write_secret_interaction()
+    tc = TestClient(create_app(make_core()))
+    resp = tc.get("/api/interactions")
+    assert resp.status_code == 200 and "GEHEIM" in resp.text
+
+
+def test_login_endpoints_stay_open_when_auth_is_enabled():
+    tc = TestClient(create_app(make_core(dashboard={"auth": {"enabled": True}})))
+    assert tc.get("/api/auth/status").status_code == 200
+    assert tc.get("/api/auth/webauthn/login/options").status_code == 200
+    assert tc.get("/").status_code == 200                      # die Seite selbst (mit dem PIN-Bildschirm)
+
+
+def test_status_websocket_needs_the_session_as_query_token_when_auth_is_enabled():
+    from starlette.websockets import WebSocketDisconnect
+
+    tc = TestClient(create_app(make_core(dashboard={"auth": {"enabled": True}})))
+    for url in ("/ws", "/ws?token=garbage"):
+        with pytest.raises(WebSocketDisconnect) as closed:
+            with tc.websocket_connect(url) as ws:
+                ws.receive_json()
+        assert closed.value.code == 4401
+
+    with tc.websocket_connect(f"/ws?token={auth.create_session()}") as ws:
+        assert "services" in ws.receive_json()
+
+
+def test_status_websocket_stays_open_when_auth_is_disabled():
+    tc = TestClient(create_app(make_core()))
+    with tc.websocket_connect("/ws") as ws:
+        assert "services" in ws.receive_json()
+
+
+def test_the_dashboard_page_sends_the_session_everywhere():
+    """Die Seite muss den Token jetzt auch für Verlauf und WebSocket mitschicken — sonst bliebe sie nach dem Fix leer."""
+    from backend.dashboard.server import STATIC_DIR
+
+    app_js = (STATIC_DIR / "app.js").read_text(encoding="utf-8")
+    assert 'fetch("/api/interactions?limit=10", { headers: authHeaders() })' in app_js
+    assert "?token=${encodeURIComponent(authToken)}" in app_js
+    assert "4401" in app_js
+    worker = (STATIC_DIR / "service-worker.js").read_text(encoding="utf-8")
+    assert 'CACHE_NAME = "trinity-shell-v1"' not in worker      # neue app.js kommt beim nächsten Laden an

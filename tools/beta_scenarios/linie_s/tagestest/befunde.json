@@ -214,10 +214,11 @@
       "titel": "Dashboard: /api/interactions, /api/status, /api/metrics und /ws antworten ohne PIN — im WLAN liest jeder die letzten bis zu 100 Gespräche (Nutzertext + Antwort)",
       "art": "korrektur",
       "zustaendig": "claude",
-      "status": "braucht_ok",
+      "status": "behoben",
       "erstmals": "2026-10-28",
       "zuletzt_gesehen": "2026-10-28",
-      "beleg": "Code: nur /api/chat hat _require_auth (backend/dashboard/server.py); echte settings.json: dashboard.host fehlt (= 0.0.0.0), mDNS an, PIN gesetzt. Nachweis mit Testdaten: GET /api/interactions -> 200 samt Testgeheimnis, POST /api/chat -> 401. Plan 2026-10-28 (Fähigkeiten-Lauf) — wartet auf die Freigabe des Nutzers, erst dann offen"
+      "beleg": "Code: nur /api/chat hat _require_auth (backend/dashboard/server.py); echte settings.json: dashboard.host fehlt (= 0.0.0.0), mDNS an, PIN gesetzt. Nachweis mit Testdaten: GET /api/interactions -> 200 samt Testgeheimnis, POST /api/chat -> 401. Nach dem Fix live (Sandkasten, Headless-Chromium): ohne Token alle drei Lese-Endpunkte 401, PIN-Bildschirm, nach dem Login Verlauf + Status-WebSocket",
+      "behoben_in": "(Fähigkeiten-Test 2026-10-28, Phase 1)"
     },
     {
       "id": "schnellweg-zu-lokal",
