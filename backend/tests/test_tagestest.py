@@ -135,6 +135,35 @@ def test_only_one_heavy_run_at_a_time(monkeypatch, tmp_path):
     assert laeufe.wait(10)["laeuft"] is False
 
 
+def test_new_steps_join_their_block_or_follow_an_anchor():
+    base = {"blocks": {"B": "", "K": "", "M": ""}, "files": {"a.txt": {"kind": "empty"}},
+            "steps": [{"id": "b01", "block": "B"}, {"id": "k01", "block": "K"}, {"id": "m01", "block": "M"},
+                      {"id": "m02", "block": "M", "action": "attachments_clear"}, {"id": "k02", "block": "K"}]}
+    new = {"about": "Tag", "files": {"b.txt": {"kind": "empty"}},
+           "steps": [{"id": "t-01", "block": "B"}, {"id": "t-02", "block": "K"},
+                     {"id": "t-03", "block": "M", "nach": "m01"}]}
+    plan = laeufe.compose_plan(new, base)
+    assert [s["id"] for s in plan["steps"]] == ["b01", "t-01", "k01", "m01", "t-03", "m02", "k02", "t-02"]
+    assert set(plan["files"]) == {"a.txt", "b.txt"} and plan["about"] == "Tag"
+    assert all("nach" not in s for s in plan["steps"]) and len(base["steps"]) == 5      # Grundplan unverändert
+    with pytest.raises(ValueError):
+        laeufe.compose_plan({"steps": [{"id": "x", "block": "B", "nach": "fehlt"}]}, base)
+
+
+def test_the_composed_plan_lands_in_the_private_folder_and_is_checked(monkeypatch, tmp_path):
+    monkeypatch.setattr(laeufe, "private_day", lambda: tmp_path)
+    new = tmp_path / "neu.json"
+    new.write_text(json.dumps({"steps": [{"id": "t1028-01", "block": "B", "text": "Wie viele Beine hat ein Käfer?",
+                                          "expect": {"contains_any": ["sechs", "6"]}}]}), encoding="utf-8")
+    result = laeufe.build_plan(str(new))
+    plan = json.loads((tmp_path / "plan.json").read_text(encoding="utf-8"))
+    assert result["neu"] == 1 and result["schritte"] == len(plan["steps"]) and "t1028-01" in [s["id"] for s in plan["steps"]]
+    new.write_text(json.dumps({"steps": [{"id": "t1028-02", "block": "B", "text": "x", "expect": {"falsch": 1}}]}),
+                   encoding="utf-8")
+    with pytest.raises(ValueError):
+        laeufe.build_plan(str(new))
+
+
 def test_cleanup_removes_only_the_known_sandboxes(monkeypatch, tmp_path):
     monkeypatch.setattr(laeufe.tempfile, "gettempdir", lambda: str(tmp_path))
     (tmp_path / "trinity-live-session" / "box").mkdir(parents=True)

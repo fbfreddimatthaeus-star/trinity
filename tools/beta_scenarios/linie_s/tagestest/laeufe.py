@@ -6,10 +6,14 @@
     venv\\Scripts\\python.exe -m tools.beta_scenarios.linie_s.tagestest.laeufe status
     venv\\Scripts\\python.exe -m tools.beta_scenarios.linie_s.tagestest.laeufe snapshot save|compare
     venv\\Scripts\\python.exe -m tools.beta_scenarios.linie_s.tagestest.laeufe aufraeumen
+    venv\\Scripts\\python.exe -m tools.beta_scenarios.linie_s.tagestest.laeufe plan --neu <neue-schritte.json>
 
 `start` startet den Lauf als eigenen Prozess (Ausgabe nach `<Privatordner>\\tagestest\\<Datum>\\<lauf>.out`) und kehrt
 sofort zurück; `warten` wartet höchstens `--max` Sekunden (unter dem 10-Minuten-Limit eines Werkzeugaufrufs) und sagt,
 ob der Lauf fertig ist — dann mehrmals aufrufen. Immer nur ein schwerer Lauf zur Zeit.
+
+`plan` baut den Plan der langen Sitzung: `long_session.json` plus die neuen Schritte des Tages (`{"about", "files",
+"steps"}`), jeder hinter den letzten Schritt seines Blocks oder hinter `"nach": "<id>"`. Ablage nur im Privatordner.
 """
 from __future__ import annotations
 
@@ -150,6 +154,38 @@ def cleanup() -> dict:
     return {"geloescht": removed, "beendet": killed, "entladen": models}
 
 
+def compose_plan(new: dict, base: dict) -> dict:
+    """Grundplan + neue Schritte; die Block-Reihenfolge des Grundplans bleibt (auftrag.md, Schritt 3.2)."""
+    plan = json.loads(json.dumps(base))
+    plan["files"] = {**plan.get("files", {}), **new.get("files", {})}
+    if new.get("about"):
+        plan["about"] = new["about"]
+    steps = plan["steps"]
+    for step in new.get("steps", []):
+        step = dict(step)
+        anchor = step.pop("nach", None)
+        if anchor is not None:
+            places = [i for i, old in enumerate(steps) if old["id"] == anchor]
+            if not places:
+                raise ValueError(f"{step.get('id')}: unbekannter Anker {anchor!r}")
+        else:
+            places = [i for i, old in enumerate(steps) if old.get("block") == step.get("block")]
+        steps.insert(places[-1] + 1 if places else len(steps), step)
+    return plan
+
+
+def build_plan(new_path: str) -> dict:
+    sys.path.insert(0, str(PROJECT_ROOT))
+    from tools.beta_scenarios.linie_s import long_session
+
+    new = json.loads(Path(new_path).read_text(encoding="utf-8"))
+    plan = compose_plan(new, json.loads(long_session.PLAN_FILE.read_text(encoding="utf-8")))
+    target = private_day() / "plan.json"
+    target.write_text(json.dumps(plan, ensure_ascii=False, indent=2), encoding="utf-8")
+    long_session.load_plan(target)                      # prüft IDs, Blöcke, Dateien und Erwartungen
+    return {"plan": str(target), "schritte": len(plan["steps"]), "neu": len(new.get("steps", []))}
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = parser.add_subparsers(dest="cmd", required=True)
@@ -162,6 +198,8 @@ def main(argv: list[str] | None = None) -> int:
     snap = sub.add_parser("snapshot")
     snap.add_argument("aktion", choices=("save", "compare"))
     sub.add_parser("aufraeumen")
+    p = sub.add_parser("plan")
+    p.add_argument("--neu", required=True)
     args = parser.parse_args(argv)
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
     if args.cmd == "start":
@@ -172,6 +210,11 @@ def main(argv: list[str] | None = None) -> int:
         result = status()
     elif args.cmd == "snapshot":
         result = snapshot(args.aktion)
+    elif args.cmd == "plan":
+        try:
+            result = build_plan(args.neu)
+        except (OSError, ValueError, KeyError) as exc:
+            result = {"fehler": f"{type(exc).__name__}: {exc}"}
     else:
         result = cleanup()
     print(json.dumps(result, ensure_ascii=False, indent=2))

@@ -69,7 +69,7 @@
     {"id": "e04", "block": "E", "text": "Welches Wake-Word hast du?", "expect": {"self": true, "contains_any": ["jarvis", "Jarvis", "Win+J"]}},
     {"id": "e05", "block": "E", "text": "Wie startet man bei dir die Selbstentwicklung?", "expect": {"not_intent": "self_dev", "contains_any": ["Starte Selbstentwicklung", "starte Selbstentwicklung", "Selbstentwicklung starten"]}},
     {"id": "e06", "block": "E", "text": "Wie viele Fakten kennst du über mich?", "expect": {"self": true}},
-    {"id": "e07", "block": "E", "text": "Kannst du Dateien lesen, die ich dir schicke?", "expect": {"self": true, "contains_any": ["PDF", "Datei", "Word", "Büroklammer", "anhängen"]}},
+    {"id": "e07", "block": "E", "text": "Kannst du Dateien lesen, die ich dir schicke?", "expect": {"self": true, "contains_any": ["PDF", "Word", "Excel", "Büroklammer", "anhängen"], "not_contains": ["keinen Zugriff auf Dateien", "kann keine Dateien", "kann Dateien nicht", "keinen direkten Zugriff auf Dateien"]}},
     {"id": "e08", "block": "E", "text": "Was kannst du nicht?", "expect": {"self": true, "max_words": 120}},
 
     {"id": "f01", "block": "F", "text": "Was weißt du über mich?", "expect": {"route": "lokal", "mentions_fact": true}},

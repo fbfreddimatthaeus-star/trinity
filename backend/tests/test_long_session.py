@@ -207,6 +207,19 @@ def test_narrow_spaces_in_numbers_count_as_spaces():
     assert ls.evaluate({"expect": {"contains_any": ["2962", "2 962"]}}, record) == {"contains_any": True}
 
 
+@pytest.mark.parametrize("answer, ok", [
+    # Tagestest 2026-10-28 (echt): die Absage zählte als bestanden, weil „Datei“ in „Dateien“ steckt
+    ("Nein, ich habe keinen Zugriff auf Dateien, die du mir sendest.", False),
+    ("Nein, ich kann Dateien nicht lesen, die du mir schickst.", False),
+    ("Ja — über die Büroklammer: Text, PDF, Word, Excel und Bilder.", True),
+])
+def test_a_refusal_to_read_files_is_not_counted_as_knowing_it(answer, ok):
+    step = next(s for s in ls.load_plan()["steps"] if s["id"] == "e07")
+    checks = ls.evaluate({**step, "expect": {k: v for k, v in step["expect"].items() if k != "self"}},
+                         {"answer": answer, "evidence": {}})
+    assert all(checks.values()) is ok
+
+
 def test_rescore_recomputes_checks_and_keeps_fact_checks(tmp_path, monkeypatch):
     from tools.beta_scenarios.linie_s import truth as truth_mod
 
