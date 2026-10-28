@@ -75,6 +75,37 @@ _QUESTION_START_RE = re.compile(r"^\s*(?:wie|was|wo|wann|warum|wieso|weshalb|wer
                                 r"womit|wozu|kannst|könntest|hast|bist|weißt|erinnere|erinnerst)\b", re.IGNORECASE)
 ZUSAMMENFASSUNG_HEADER = "## Zusammenfassung"
 
+# Fähigkeiten-Test 2026-10-28 (echt): aus der FRAGE „Was esse ich gern?“ speicherte die automatische Extraktion den
+# schon bekannten Fakt noch einmal („dass dein Lieblingsessen Pizza ist“) — der Prompt sagt „keine Frage, nichts
+# Bekanntes“, qwen2.5:7b hält sich nicht immer daran. Deshalb prüft das jetzt der Code; „dass …“ fällt weg.
+_SINGLE_QUESTION_RE = re.compile(r"^[^.!?\n]*\?[\s?!]*$")
+_FACT_LEAD_RE = re.compile(r"^\s*(?:-\s*)?(?:dass|daß|that)\s+", re.IGNORECASE)
+_FACT_WORD_RE = re.compile(r"[a-zäöüß0-9]{3,}", re.IGNORECASE)
+_FACT_STOPWORDS = {"dass", "daß", "der", "die", "das", "den", "dem", "des", "ein", "eine", "einen", "dein", "deine",
+                   "deinen", "deinem", "deiner", "mein", "meine", "meinen", "meinem", "meiner", "sein", "seine", "ist",
+                   "sind", "hat", "haben", "und", "oder", "nutzer", "nutzers", "user", "the", "that", "your", "his",
+                   "her", "has", "are", "was", "gern", "gerne", "sehr", "auch", "nicht", "mag", "magst", "likes"}
+DUPLICATE_FACT_OVERLAP = 0.6
+
+
+def clean_fact(fact: str) -> str:
+    """„dass mein Testfahrrad petrolblau ist“ -> „Mein Testfahrrad petrolblau ist“ (ohne Vorspann, großer Anfang)."""
+    text = _FACT_LEAD_RE.sub("", str(fact or "")).strip()
+    return text[:1].upper() + text[1:] if text else text
+
+
+def _fact_words(text: str) -> set[str]:
+    return {w.lower() for w in _FACT_WORD_RE.findall(text)} - _FACT_STOPWORDS
+
+
+def is_known_fact(fact: str, facts_text: str) -> bool:
+    """Steckt der Inhalt schon in einer Zeile der Faktendatei (≥ 60 % der Inhaltswörter)?"""
+    words = _fact_words(fact)
+    if not words:
+        return False
+    return any(len(words & _fact_words(line)) / len(words) >= DUPLICATE_FACT_OVERLAP
+               for line in str(facts_text or "").splitlines() if line.strip())
+
 _ENTRY_RE = re.compile(r"\*\*(User|Trinity):\*\*\s*(.+?)(?=\n\*\*(?:User|Trinity):\*\*|\Z)", re.DOTALL)
 
 
@@ -247,6 +278,8 @@ class MemoryService:
         """
         if model_router is None or not user_text.strip():
             return None
+        if _SINGLE_QUESTION_RE.match(user_text.strip()):
+            return None                      # eine reine Frage enthält keine neue Tatsache über den Nutzer
         existing = self.facts()
         prompt = (
             "Bekannte Fakten über den Nutzer (nichts davon erneut speichern):\n"
@@ -271,8 +304,11 @@ class MemoryService:
                 # Nutzer" im Gedächtnis landen (war real der Fall, sobald Ollama
                 # aus war und kein Key hinterlegt).
                 return None
-            answer = result["text"].strip()
+            answer = clean_fact(result["text"].strip())
             if not answer or answer.upper().startswith("NEIN") or len(answer) > 200:
+                return None
+            if is_known_fact(answer, existing):
+                logger.info("Automatische Fakt-Extraktion: schon bekannt, nicht gespeichert: %s", answer)
                 return None
             self.append_fact(answer)
             self.pending_fact_notice = answer

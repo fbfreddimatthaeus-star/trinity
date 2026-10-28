@@ -290,3 +290,55 @@ def test_extract_url_finds_the_first_url_in_text():
 
 def test_extract_url_returns_none_without_a_url():
     assert extract_url("Schau dir dieses Video an, ich schick's gleich") is None
+
+
+# ----------------------------------------------------------------------
+# Fähigkeiten-Test 2026-10-28 (echt): „Recherchiere im Web, wann der Eiffelturm eröffnet wurde“ -> Google blockiert
+# ----------------------------------------------------------------------
+def _source(title, text, url="https://de.wikipedia.org/wiki/X"):
+    return {"title": title, "url": url, "text": text, "origin": "wikipedia-de"}
+
+
+def test_research_first_uses_text_sources_with_keywords_and_never_opens_the_browser():
+    memory = MagicMock()
+    memory.save_research.return_value = "research/2026-10-28-eiffelturm.md"
+    router = MagicMock()
+    router.ask.return_value = {"text": "Der Eiffelturm wurde 1889 eröffnet."}
+    agent, *_ = make_agent(memory=memory, router=router)
+    agent.web_search = MagicMock()
+    agent.web_search.gather.return_value = [_source("Eiffelturm", "Der Eiffelturm wurde 1889 zur Weltausstellung " * 20)]
+    with patch("backend.agents.web_research_agent.WebBrowserService") as browser_cls:
+        reply = agent.research("wann der Eiffelturm eröffnet wurde")
+    assert agent.web_search.gather.call_args.args[0] == "Eiffelturm"          # Stichwort statt ganzer Satz
+    assert "1889" in reply and "gespeichert unter" in reply
+    browser_cls.assert_not_called()
+    memory.save_research.assert_called_once()
+    assert "1889" in router.ask.call_args.args[1][0]["content"]
+
+
+def test_unrelated_text_sources_are_dropped_and_google_is_tried():
+    agent, vision, *_ = make_agent()
+    agent.web_search = MagicMock()
+    agent.web_search.gather.return_value = [_source("Terrorangriff der Hamas auf Israel 2023", "Am 7. Oktober " * 50)]
+    fake_browser = make_fake_browser(links=[], get_text="unusual traffic from your computer network")
+    with patch("backend.agents.web_research_agent.WebBrowserService", return_value=fake_browser):
+        reply = agent.research("wann der Eiffelturm eröffnet wurde")
+    assert "blockiert" in reply                                                  # der alte Weg, ehrlich
+
+
+def test_a_failing_text_search_never_breaks_the_research():
+    agent, *_ = make_agent()
+    agent.web_search = MagicMock()
+    agent.web_search.gather.side_effect = RuntimeError("Netz weg")
+    fake_browser = make_fake_browser(links=[])
+    with patch("backend.agents.web_research_agent.WebBrowserService", return_value=fake_browser):
+        assert "keine brauchbaren" in agent.research("Feststoffbatterien")
+
+
+def test_search_terms_prefer_nouns_and_keep_content_words():
+    from backend.agents.web_research_agent import search_terms
+
+    assert search_terms("wann der Eiffelturm eröffnet wurde") == ("Eiffelturm", ["eiffelturm", "eröffnet"])
+    assert search_terms("wie hoch die Zugspitze ist")[0] == "Zugspitze"
+    assert search_terms("what is machine learning")[0] == "machine learning"
+    assert search_terms("wann und wie") == ("", [])

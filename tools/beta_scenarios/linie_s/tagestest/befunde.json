@@ -246,20 +246,22 @@
       "titel": "Web-Recherche („Recherchiere im Web …“) scheitert an Googles Bot-Schutz — die Wikipedia-/DuckDuckGo-Suche des Lernmodus (web_search_service) nutzt sie nicht",
       "art": "korrektur",
       "zustaendig": "claude",
-      "status": "braucht_ok",
+      "status": "behoben",
       "erstmals": "2026-10-28",
       "zuletzt_gesehen": "2026-10-28",
-      "beleg": "Fähigkeiten-Lauf g01: „Google hat die automatisierte Suche blockiert (Anti-Bot-Schutz) …“. Plan 2026-10-28 (Fähigkeiten-Lauf) — wartet auf die Freigabe des Nutzers, erst dann offen"
+      "beleg": "Fähigkeiten-Lauf g01: „Google hat die automatisierte Suche blockiert (Anti-Bot-Schutz) …“. behoben: zuerst Wikipedia-API/DuckDuckGo mit Stichwörtern (Substantive) und Relevanzprüfung, Google nur als Rückfall; die Zusammenfassung beantwortet die Frage zuerst. Nachgemessen: g01 „1889“ in 12,8 s, Notiz im Vault",
+      "behoben_in": "(Fähigkeiten-Test 2026-10-28, Phase 4)"
     },
     {
       "id": "autofakt-aus-frage",
       "titel": "Automatische Fakt-Extraktion speichert aus einer Frage einen schon bekannten Fakt noch einmal („Was esse ich gern?“ -> „dass dein Lieblingsessen Pizza ist“); Fakten mit „dass …“-Vorspann und in Ich-Form",
       "art": "korrektur",
       "zustaendig": "claude",
-      "status": "braucht_ok",
+      "status": "behoben",
       "erstmals": "2026-10-28",
       "zuletzt_gesehen": "2026-10-28",
-      "beleg": "Fähigkeiten-Lauf a02 (Log: Automatisch neuen Fakt gespeichert), b01 „Gemerkt: dass mein Testfahrrad …“; im echten Vault „dass ich Tee mag“; memory_service.maybe_extract_fact verlässt sich nur auf den Prompt. Plan 2026-10-28 (Fähigkeiten-Lauf) — wartet auf die Freigabe des Nutzers, erst dann offen"
+      "beleg": "Fähigkeiten-Lauf a02 (Log: Automatisch neuen Fakt gespeichert), b01 „Gemerkt: dass mein Testfahrrad …“; im echten Vault „dass ich Tee mag“; memory_service.maybe_extract_fact verlässt sich nur auf den Prompt. behoben: reine Fragen werden nie extrahiert, schon bekannte Fakten (≥ 60 % der Inhaltswörter in einer Zeile) verworfen, „dass“-Vorspann fällt weg (auch bei „Merk dir, dass …“). Nachgemessen: a02 0 neue Fakten",
+      "behoben_in": "(Fähigkeiten-Test 2026-10-28, Phase 4)"
     },
     {
       "id": "schliesse-rechner",

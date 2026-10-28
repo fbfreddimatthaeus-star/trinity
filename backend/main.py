@@ -438,9 +438,13 @@ class TrinityCore:
         # Schreiben), WindowsAgentService (echter PC-Modus) und ModelRouter
         # (Zusammenfassung) — alles bereits vorhandene, geteilte Services,
         # kein eigener Ollama-/Vault-/PC-Zugriff in dieser Klasse selbst.
+        # 2026-10-28: zuerst Text-Quellen über die Wikipedia-API/DuckDuckGo (wie der Lernmodus) — Google blockt den
+        # Headless-Browser (Fähigkeiten-Test, echt)
+        from backend.services.web_search_service import WebSearchService
+
         self.web_research_agent = WebResearchAgent(
             settings, vision_service=self.vision, memory_service=self.memory,
-            windows_agent=self.windows_agent, model_router=self.router,
+            windows_agent=self.windows_agent, model_router=self.router, web_search=WebSearchService(settings),
         )
         # 2026-09-23 — Learn Mode (Aufgabe 4): Skills lernen mit Zeitvorgabe.
         # Spricht über say_when_idle() (TTSService, nie ins offene Mikrofon),

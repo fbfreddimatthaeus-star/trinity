@@ -74,6 +74,7 @@ from backend.services.data_gate import register_safe_system_prompt
 # Jev-Prinzip: StageCommand lebt seit 2026-09-25 im zentralen Entscheidungs-
 # Katalog (decisions.py) — hier weiter importierbar wie bisher.
 from backend.services.decisions import IntentDecision, StageCommand, WindowsCommand, parse_decision
+from backend.services.memory_service import clean_fact
 from backend.services.windows_agent import app_aliases as known_app_aliases
 
 logger = logging.getLogger("trinity.orchestrator")
@@ -660,6 +661,7 @@ class Orchestrator:
             english = _EN_REMEMBER.match(text.lower().strip())     # "Remember that I like green tea"
             if english:
                 fact = re.sub(r"^(?:that|to)\s+", "", text.strip()[english.end():].strip(" ,:."), flags=re.IGNORECASE)
+        fact = clean_fact(fact)          # Fähigkeiten-Test 2026-10-28: „Gemerkt: dass mein Testfahrrad …“
         if not fact:
             return "Ich habe nicht verstanden, was ich mir merken soll."
 

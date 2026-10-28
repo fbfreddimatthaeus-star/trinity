@@ -347,3 +347,44 @@ def test_ensure_vault_creates_research_subdir(tmp_path):
     svc = make_service(tmp_path)
     assert svc.ensure_vault() is True
     assert (tmp_path / "research").is_dir()
+
+
+
+# ---- Fähigkeiten-Test 2026-10-28 (echt): Frage -> bekannter Fakt noch einmal gespeichert ----
+def test_a_plain_question_is_never_extracted_as_a_fact(tmp_path):
+    svc = make_service(tmp_path)
+    router = MagicMock()
+    router.ask.return_value = {"text": "dass dein Lieblingsessen Pizza ist"}
+    for text in ("Was esse ich gern?", "Wie heiße ich?", "Kennst du meine Schwester??"):
+        assert svc.maybe_extract_fact(text, model_router=router) is None
+    router.ask.assert_not_called()
+    assert svc.facts() == ""
+
+
+def test_a_statement_with_a_question_is_still_checked(tmp_path):
+    svc = make_service(tmp_path)
+    router = MagicMock()
+    router.ask.return_value = {"text": "dass der Nutzer in Bamberg wohnt"}
+    assert svc.maybe_extract_fact("Ich wohne jetzt in Bamberg. Kennst du die Stadt?", model_router=router) == \
+        "Der Nutzer in Bamberg wohnt"
+    assert "- Der Nutzer in Bamberg wohnt" in svc.facts()
+
+
+def test_an_already_known_fact_is_not_stored_twice(tmp_path):
+    svc = make_service(tmp_path)
+    svc.append_fact("Lieblingsessen: Pizza")
+    router = MagicMock()
+    router.ask.return_value = {"text": "dass dein Lieblingsessen Pizza ist"}
+    assert svc.maybe_extract_fact("Ich esse heute wieder Pizza, mein Lieblingsessen.", model_router=router) is None
+    assert svc.facts().count("Pizza") == 1
+    router.ask.return_value = {"text": "Das Lieblingsessen ist jetzt Sushi."}
+    assert svc.maybe_extract_fact("Mein Lieblingsessen ist jetzt Sushi.", model_router=router) == \
+        "Das Lieblingsessen ist jetzt Sushi."
+
+
+def test_clean_fact_drops_the_dass_lead():
+    from backend.services.memory_service import clean_fact
+
+    assert clean_fact("dass mein Testfahrrad petrolblau ist") == "Mein Testfahrrad petrolblau ist"
+    assert clean_fact("that my plant is called Herbert") == "My plant is called Herbert"
+    assert clean_fact("Dassler ist mein Nachname") == "Dassler ist mein Nachname"
