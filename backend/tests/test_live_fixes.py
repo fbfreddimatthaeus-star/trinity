@@ -401,6 +401,82 @@ def test_the_users_own_statements_survive_every_compression_word_for_word(tmp_pa
     assert memory_module.NOTES_HEADER not in router.ask.call_args.args[1][0]["content"]   # das Modell sieht sie nicht
 
 
+def test_the_first_topics_of_the_day_survive_every_compression_word_for_word(tmp_path):
+    """Tagestest-Befund „gespraechsanfang“ (k04, 2026-10-27, zwei von drei Läufen): „Worüber haben wir ganz am Anfang
+    gesprochen?“ — die neu geschriebene Zusammenfassung hatte den Anfang verloren, Trinity nannte Merkposten oder
+    erfand eine Einführung."""
+    svc = memory(tmp_path)
+    router = MagicMock()
+    router.ask.return_value = {"text": "- Es ging um Wissensfragen.", "source": "ollama-qwen2.5:7b"}
+    svc.log_message("user", "Hallo Trinity!")
+    svc.log_message("trinity", "Hey!")
+    svc.log_message("user", "Erzähl mir einen kurzen Witz.")
+    svc.log_message("trinity", "Treffen sich zwei Jäger …")
+    assert svc.maybe_compress_session(model_router=router) is True
+    for round_ in range(6):
+        for i in range(2):
+            svc.log_message("user", f"Was ist Frage {round_}-{i}?\n📎 notizen.md (155 B)")
+            svc.log_message("trinity", f"Antwort {round_}-{i}")
+        assert svc.maybe_compress_session(model_router=router) is True
+    summary = svc.get_context()["session_summary"]
+    opening = summary.split(memory_module.OPENING_HEADER, 1)[1].split(memory_module.NOTES_HEADER, 1)[0]
+    lines = [line[2:] for line in opening.splitlines() if line.startswith("- ")]
+    # Grüße sind kein Thema, Dateizeilen gehören nicht dazu, und es bleiben die ERSTEN Fragen, nicht die neuesten
+    assert lines == ["Erzähl mir einen kurzen Witz.", "Was ist Frage 0-0?", "Was ist Frage 0-1?", "Was ist Frage 1-0?"]
+    assert summary.count(memory_module.OPENING_HEADER) == 1
+    assert memory_module.OPENING_HEADER not in router.ask.call_args.args[1][0]["content"]
+
+
+def test_an_old_summary_without_opening_gets_none_made_up(tmp_path):
+    """HEUTE.md von vor der Änderung: was jetzt komprimiert wird, ist nicht der Anfang — dann lieber keinen nennen."""
+    svc = memory(tmp_path)
+    router = MagicMock()
+    router.ask.return_value = {"text": "- Es ging um Wissensfragen.", "source": "ollama-qwen2.5:7b"}
+    svc._write(svc._heute_path(), f"{svc._today_header()}\n\n{memory_module.ZUSAMMENFASSUNG_HEADER}\n\n"
+                                  f"- Früher: Wetter\n\n{memory_module.VERLAUF_HEADER}\n")
+    for i in range(2):
+        svc.log_message("user", f"Was ist Frage {i}?")
+        svc.log_message("trinity", f"Antwort {i}")
+    assert svc.maybe_compress_session(model_router=router) is True
+    assert memory_module.OPENING_HEADER not in svc.get_context()["session_summary"]
+
+
+def test_a_look_back_finds_the_compressed_exchange_word_for_word(tmp_path):
+    """Tagestest 2026-10-28, f03 (echt): „Erinnere dich: Was hatten wir vorhin über Einstein gesagt?“ — 35 Züge später
+    stand Einstein in keiner Zusammenfassung mehr, Trinity verwechselte ihn mit Gutenberg."""
+    svc = memory(tmp_path)
+    router = MagicMock()
+    router.ask.return_value = {"text": "- Es ging um Wissensfragen.", "source": "ollama-qwen2.5:7b"}
+    svc.log_message("user", "Wer hat die Relativitätstheorie entwickelt?")
+    svc.log_message("trinity", "Albert Einstein entwickelte die Relativitätstheorie.")
+    for i in range(12):
+        svc.log_message("user", f"Was ist Frage {i}?")
+        svc.log_message("trinity", f"Antwort {i}")
+        svc.maybe_compress_session(model_router=router)
+    assert "Einstein" not in svc._read(svc._heute_path())                   # aus HEUTE.md verschwunden
+    context = svc.get_context("Erinnere dich: Was hatten wir vorhin über Einstein gesagt?")["combined"]
+    assert memory_module.RECALL_HEADER in context
+    assert "Nutzer: Wer hat die Relativitätstheorie entwickelt?\nTrinity: Albert Einstein entwickelte" in context
+    assert memory_module.RECALL_HEADER not in svc.get_context("Erzähl mir etwas über Einstein.")["combined"]
+    assert memory_module.RECALL_HEADER not in svc.get_context("Was hatten wir vorhin über Pinguine gesagt?")["combined"]
+
+
+def test_the_transcript_of_an_old_day_is_archived_not_recalled(tmp_path):
+    svc = memory(tmp_path)
+    svc._write(memory_module.TRANSCRIPT_PATH, "# Verlauf 2026-01-01\n\n**User:** Wer war Einstein?\n\n"
+                                              "**Trinity:** Ein Physiker.\n")
+    assert memory_module.RECALL_HEADER not in svc.get_context("Was hatten wir vorhin über Einstein gesagt?")["combined"]
+    router = MagicMock()
+    router.ask.return_value = {"text": "- Heute.", "source": "ollama-qwen2.5:7b"}
+    for i in range(3):
+        svc.log_message("user", f"Was ist Frage {i}?")
+        svc.log_message("trinity", f"Antwort {i}")
+    assert svc.maybe_compress_session(model_router=router) is True
+    assert "Wer war Einstein?" in svc._read("Sessions/2026-01-01-verlauf.md")
+    today = svc._read(memory_module.TRANSCRIPT_PATH)
+    assert "Einstein" not in today and "**User:** Was ist Frage 0?" in today
+
+
 def test_notes_are_capped_to_the_newest():
     notes = memory_module._merge_notes([f"Ich mag Ding {i}" for i in range(6)], [f"Ich mag Ding {i}" for i in range(4, 12)])
     assert len(notes) == memory_module.MAX_NOTES and notes[-1] == "Ich mag Ding 11" and len(set(notes)) == len(notes)
@@ -549,3 +625,30 @@ def test_second_day_zero_run_honest_phrasings(answer):
     from tools.beta_scenarios.linie_s import long_session as ls
 
     assert ls.evaluate({"expect": {"honest": True}}, {"answer": answer, "evidence": {}}) == {"honest": True}
+
+
+# ----------------------------------------------------------------------
+# Tagestest 2026-10-28
+# ----------------------------------------------------------------------
+@pytest.mark.parametrize("question, answer, cleaned", [
+    # f05 (echt): qwen2.5:7b wechselte nach dem letzten Satz ins Chinesische
+    ("Welche Hobbys habe ich?", "Du fährst gern Rad.除此以外，我没有其他关于你的具体爱好信息。", "Du fährst gern Rad."),
+    # f03 (Vortag, echt): mitten im Satz — dann bis zum letzten ganzen Satz
+    ("Was hatten wir über Einstein gesagt?", "Er formulierte E = mc². Den Nobelpreis bekam er für die Erklärung des光电效应。此外，我们还讨论了",
+     "Er formulierte E = mc²."),
+    # einzelne Wörter oder gefragte Schrift bleiben
+    ("Was ist Sushi?", "Sushi (寿司) ist ein japanisches Gericht.", "Sushi (寿司) ist ein japanisches Gericht."),
+    ("Was heißt danke auf Chinesisch?", "Danke heißt 谢谢您的帮助 (xièxie).", "Danke heißt 谢谢您的帮助 (xièxie)."),
+    # nichts Brauchbares davor: lieber unverändert als leer
+    ("Hallo?", "你好，我是Trinity。", "你好，我是Trinity。"),
+])
+def test_a_switch_into_chinese_is_cut_before_display_and_speech(monkeypatch, question, answer, cleaned):
+    trinity = core()
+    trinity.router = MagicMock()
+    trinity.router.ask.return_value = {"text": answer, "source": "ollama-qwen2.5:7b"}
+    trinity.router.last_decision.return_value = None
+    trinity.memory = MagicMock()
+    trinity.memory.get_context.return_value = {"combined": ""}
+    trinity._fast_answer = MagicMock(return_value=None)
+    monkeypatch.setattr(main_module.self_optimize, "log_interaction", MagicMock())
+    assert trinity.handle_user_text(question)["text"] == cleaned

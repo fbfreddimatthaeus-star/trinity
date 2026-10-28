@@ -101,6 +101,22 @@ CALIBRATION_QUIET_WAIT_SECONDS = 20.0
 
 # Vorspann „Fakt:“/„FAKTEN:“ am Antwortanfang (Tagestest 2026-10-27) — wird vor Anzeige und Sprache entfernt
 _FACT_PREFIX_RE = re.compile(r"^\s*\**\s*fakt(?:en)?\s*\**\s*:\s*\**\s*", re.IGNORECASE)
+# Tagestest 2026-10-28 (echt, f05; am Vortag f03): qwen2.5:7b wechselte mitten in der Antwort ins Chinesische, die
+# Stimme hätte es vorgelesen. Ab vier Schriftzeichen am Stück wird bis zum letzten ganzen Satz davor gekürzt — außer der
+# Nutzer fragt nach diesen Sprachen; einzelne Wörter („Sushi (寿司)“) bleiben.
+_CJK_RUN_RE = re.compile(r"[　-〿぀-ヿ㐀-䶿一-鿿가-힯＀-￯]{4,}")
+_CJK_ASKED_RE = re.compile(r"chinesisch|japanisch|koreanisch|chinese|japanese|korean|mandarin|kanji|"
+                           r"[぀-ヿ一-鿿가-힯]", re.IGNORECASE)
+_SENTENCE_END_RE = re.compile(r"[.!?…](?=\s|$)")
+
+
+def _cut_foreign_script(question: str, answer: str) -> str:
+    match = _CJK_RUN_RE.search(answer or "")
+    if not match or _CJK_ASKED_RE.search(question or ""):
+        return answer
+    ends = [m.end() for m in _SENTENCE_END_RE.finditer(answer, 0, match.start())]
+    head = answer[:ends[-1]].rstrip() if ends else ""
+    return head or answer                               # nichts Brauchbares davor: lieber unverändert als leer
 
 # Live-Test 2026-10-27: Windows-Stichwort ohne Ziel im Satz -> Gespräch statt „kann ich nicht ausführen“
 WINDOWS_NO_TARGET_REPLIES = frozenset({WINDOWS_NO_TARGET, user_messages.to_english(WINDOWS_NO_TARGET)})
@@ -907,6 +923,11 @@ class TrinityCore:
             # Tagestest Tag 0 (2026-10-27, echt): „Fakt: Ich kenne deine vergangenen Mahlzeiten nicht …“ — das Modell
             # übernahm die Kontext-Überschrift [FAKTEN …] als Vorspann, und die Stimme las ihn vor
             result = {**result, "text": _FACT_PREFIX_RE.sub("", result["text"], count=1)}
+        if result.get("source") != "fallback" and _CJK_RUN_RE.search(str(result.get("text") or "")):
+            cut = _cut_foreign_script(text, result["text"])
+            if cut != result["text"]:
+                logger.info("Antwort wechselte ins Chinesische — gekürzt: %r", result["text"][len(cut):][:80])
+                result = {**result, "text": cut}
         if result.get("source") != "fallback" and claims_self_dev_action(result.get("text", "")):
             # 2026-10-23 (echt im Log): das Chat-Modell behauptete „Ich starte den Selbst-Optimierungszyklus“, ohne dass
             # etwas lief — starten kann nur der self_dev-Befehl. Gestreamter Text wird von der Endfassung ersetzt.

@@ -48,6 +48,27 @@ SUMMARY_MAX_CHARS = 600
 NOTES_HEADER = "Merkposten (wörtlich vom Nutzer):"
 MAX_NOTES = 8
 MAX_NOTE_CHARS = 200
+# Tagestest-Befund „gespraechsanfang“ (2026-10-27, echt, zwei von drei Läufen): „Worüber haben wir ganz am Anfang
+# gesprochen?“ — die neu geschriebene Zusammenfassung hatte den Anfang verloren, Trinity nannte Merkposten oder erfand
+# eine Einführung. Die ersten Fragen des Tages behält deshalb ebenfalls der Code wörtlich.
+OPENING_HEADER = "Gesprächsanfang — damit hat das heutige Gespräch begonnen (Nutzer, wörtlich):"
+MAX_OPENING = 4
+MAX_OPENING_CHARS = 100
+# Tagestest 2026-10-28 (echt, f03): „Erinnere dich: Was hatten wir vorhin über Einstein gesagt?“ — 35 Züge später stand
+# Einstein in keiner Zusammenfassung mehr, Trinity verwechselte ihn mit Gutenberg. Was die Kompression aus HEUTE.md
+# nimmt, landet wörtlich im Tagesverlauf; fragt der Nutzer zurück, kommt der passende Wortwechsel in den Kontext.
+TRANSCRIPT_PATH = "Sessions/HEUTE-verlauf.md"
+RECALL_HEADER = "[RÜCKBLICK — wörtlich aus dem früheren Teil des heutigen Gesprächs]"
+MAX_RECALL_EXCHANGES = 2
+MAX_RECALL_CHARS = 240
+_LOOK_BACK_RE = re.compile(r"\b(?:vorhin|vorher|am anfang|anfangs|zu beginn|erinnere dich|erinnerst du dich|"
+                           r"weißt du noch|was hatten wir|worüber haben wir|earlier|at the beginning|"
+                           r"do you remember)\b", re.IGNORECASE)
+_RECALL_WORD_RE = re.compile(r"[a-zäöüß0-9]{4,}", re.IGNORECASE)
+_RECALL_STOPWORDS = {"erinnere", "erinnerst", "vorhin", "vorher", "hatten", "haben", "gesagt", "gesprochen",
+                     "besprochen", "geredet", "worüber", "anfang", "anfangs", "beginn", "ganz", "heute", "noch",
+                     "nochmal", "weißt", "dich", "über", "darüber", "eigentlich", "genau", "dazu", "what", "earlier",
+                     "remember", "said", "about", "talked", "beginning", "were", "have"}
 _FIRST_PERSON_RE = re.compile(r"\b(?:ich|mein|meine|meinen|meinem|meiner|meins|mir|mich|wir|unser|unsere|uns)\b",
                               re.IGNORECASE)
 _QUESTION_START_RE = re.compile(r"^\s*(?:wie|was|wo|wann|warum|wieso|weshalb|wer|wem|wen|welche[rsmn]?|woher|wohin|"
@@ -396,8 +417,11 @@ class MemoryService:
 
         keep_tail = messages[-4:]
         previous, notes = _split_notes(summary)
+        previous, opening = _split_notes(previous, OPENING_HEADER)
         notes = _merge_notes(notes, [m["text"] for m in messages[:-4] if m["role"] == "user"
                                      and _is_user_statement(m["text"])])
+        if opening or not previous:                     # ohne bisherigen Anfang ist nur die erste Kompression der Anfang
+            opening = _merge_opening(opening, [m["text"] for m in messages if m["role"] == "user"])
         if model_router is not None:
             transcript = "\n".join(f"{'Nutzer' if m['role'] == 'user' else 'Trinity'}: {m['text']}" for m in messages)
             earlier = f"Bisherige Zusammenfassung des heutigen Gesprächs:\n{previous}\n\n" if previous else ""
@@ -421,7 +445,7 @@ class MemoryService:
             new_summary = _cap_summary(result["text"].strip())
         else:
             new_summary = (previous + " " if previous else "") + f"[{len(messages) - len(keep_tail)} ältere Nachrichten gekürzt]"
-        new_summary = _join_notes(new_summary, notes)
+        new_summary = _join_notes(_join_notes(new_summary, opening, OPENING_HEADER), notes)
 
         with self._session_lock:
             # Während der Modell-Aufruf lief, kamen evtl. neue Nachrichten dazu — die bleiben im Verlauf. Gehört die
@@ -430,6 +454,7 @@ class MemoryService:
             if current[:len(messages)] != messages:
                 return False
             tail = current[len(messages) - len(keep_tail):]
+            self._append_transcript(current[:len(messages) - len(keep_tail)])
             verlauf_text = "".join(
                 f"\n\n**{'User' if m['role']=='user' else 'Trinity'}:** {m['text']}" for m in tail
             )
@@ -441,6 +466,52 @@ class MemoryService:
         logger.info("Session komprimiert: %d -> %d Nachrichten im Verlauf", len(current), len(tail))
         return True
 
+    def _transcript_messages(self) -> list[dict]:
+        """Der wörtliche Verlauf von heute, soweit er schon aus HEUTE.md komprimiert wurde (alter Tag: leer)."""
+        content = self._read(TRANSCRIPT_PATH)
+        if not content.startswith(f"# Verlauf {datetime.now().date().isoformat()}\n"):
+            return []
+        return [{"role": "user" if m.group(1) == "User" else "trinity", "text": m.group(2).strip()}
+                for m in _ENTRY_RE.finditer(content)]
+
+    def _append_transcript(self, messages: list[dict]) -> None:
+        if not messages:
+            return
+        content = self._read(TRANSCRIPT_PATH)
+        header = f"# Verlauf {datetime.now().date().isoformat()}\n"
+        if not content.startswith(header):
+            old_date = re.match(r"# Verlauf (\d{4}-\d{2}-\d{2})", content)
+            if old_date:
+                self._write(f"Sessions/{old_date.group(1)}-verlauf.md", content)
+            content = header
+        content = content.rstrip("\n") + "".join(
+            f"\n\n**{'User' if m['role'] == 'user' else 'Trinity'}:** {m['text']}" for m in messages) + "\n"
+        self._write(TRANSCRIPT_PATH, content)
+
+    def _recall(self, current_message: str, older: list[dict]) -> str:
+        """Bei Rückfragen („Was hatten wir vorhin über X gesagt?“) die passendsten früheren Wortwechsel, wörtlich."""
+        if not _LOOK_BACK_RE.search(current_message or ""):
+            return ""
+        words = {w.lower() for w in _RECALL_WORD_RE.findall(current_message)} - _RECALL_STOPWORDS
+        if not words:
+            return ""
+        messages = self._transcript_messages() + older
+        exchanges = []
+        for i, m in enumerate(messages):
+            if m["role"] != "user":
+                continue
+            reply = messages[i + 1]["text"] if i + 1 < len(messages) and messages[i + 1]["role"] == "trinity" else ""
+            score = sum(w in f"{m['text']} {reply}".lower() for w in words)
+            if score:
+                exchanges.append((-score, i, m["text"], reply))
+        best = sorted(sorted(exchanges)[:MAX_RECALL_EXCHANGES], key=lambda e: e[1])
+        lines = []
+        for _, _, question, reply in best:
+            lines.append(f"Nutzer: {question[:MAX_RECALL_CHARS]}")
+            if reply:
+                lines.append(f"Trinity: {reply[:MAX_RECALL_CHARS]}")
+        return "\n".join(lines)
+
     # ------------------------------------------------------------------
     def get_context(self, current_message: str = "", model_router=None) -> dict:
         identity = self.identity()
@@ -451,6 +522,7 @@ class MemoryService:
         content = self._ensure_today()
         summary, messages = self._parse_heute(content)
         active = messages[-8:]
+        recall = self._recall(current_message, messages[:-8])
 
         def _build(active_subset: list[dict]) -> str:
             # Live-Test 2026-10-27 (echt): ohne klare Überschriften zählte das Modell Trinitys eigene Aussagen aus
@@ -465,6 +537,7 @@ class MemoryService:
                  f"den Nutzer; Merkposten sind seine eigenen Worte von heute. Fragt er, was du über ihn weißt: zuerst die "
                  f"FAKTEN, dann getrennt, was er heute erzählt hat. Was hier und in den letzten Nachrichten nicht steht, "
                  f"weißt du über dieses Gespräch nicht.]\n{summary}") if summary else "",
+                f"{RECALL_HEADER}\n{recall}" if recall else "",
                 "[AKTIV — die letzten Nachrichten]" if active_subset else "",
             ]
             for m in active_subset:
@@ -527,10 +600,10 @@ def _is_user_statement(text: str) -> bool:
     return bool(_FIRST_PERSON_RE.search(text))
 
 
-def _split_notes(summary: str) -> tuple[str, list[str]]:
-    if NOTES_HEADER not in (summary or ""):
+def _split_notes(summary: str, header: str = NOTES_HEADER) -> tuple[str, list[str]]:
+    if header not in (summary or ""):
         return (summary or "").strip(), []
-    head, _, tail = summary.partition(NOTES_HEADER)
+    head, _, tail = summary.partition(header)
     notes = [line.strip()[2:].strip() for line in tail.splitlines() if line.strip().startswith("- ")]
     return head.strip(), notes
 
@@ -544,9 +617,21 @@ def _merge_notes(old: list[str], new: list[str]) -> list[str]:
     return merged[-MAX_NOTES:]
 
 
-def _join_notes(summary: str, notes: list[str]) -> str:
+def _merge_opening(old: list[str], texts: list[str]) -> list[str]:
+    """Die ersten Fragen des Tages in ihrer Reihenfolge — ohne Grüße (unter drei Wörtern) und ohne Dateizeilen."""
+    merged = list(old)
+    for text in texts:
+        text = " ".join(str(text).split("\n📎", 1)[0].split())[:MAX_OPENING_CHARS]
+        if len(merged) >= MAX_OPENING:
+            break
+        if len(text.split()) >= 3 and not text.startswith("📎") and text not in merged:
+            merged.append(text)
+    return merged
+
+
+def _join_notes(summary: str, notes: list[str], header: str = NOTES_HEADER) -> str:
     if not notes:
         return summary.strip()
     lines = "\n".join(f"- {note}" for note in notes)
-    return f"{summary.strip()}\n\n{NOTES_HEADER}\n{lines}".strip()
+    return f"{summary.strip()}\n\n{header}\n{lines}".strip()
 
