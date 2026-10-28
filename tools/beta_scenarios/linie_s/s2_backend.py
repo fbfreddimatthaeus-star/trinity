@@ -10,11 +10,14 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import sys
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent))     # tools/beta_scenarios -> import sandbox
+# Fähigkeiten-Lauf 2026-10-28: Pfad zu einem Testbild — die Bildanalyse bekommt es statt eines echten Bildschirmfotos
+SCREENSHOT_ENV = "TRINITY_TEST_SCREENSHOT"
 
 
 def install_recorder(box: Path) -> None:
@@ -30,6 +33,19 @@ def install_recorder(box: Path) -> None:
     Orchestrator._execute_windows_action = record
 
 
+def install_fake_screenshot(image_path: str | None) -> bool:
+    """PIL.ImageGrab.grab liefert das Testbild (bbox egal) — nie den echten Desktop. False = nichts ersetzt."""
+    if not image_path or not Path(image_path).is_file():
+        return False
+    from PIL import Image, ImageGrab
+
+    def grab(*args, **kwargs):  # noqa: ARG001
+        return Image.open(image_path).convert("RGB")
+
+    ImageGrab.grab = grab
+    return True
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--box", required=True, type=Path)
@@ -38,6 +54,8 @@ def main() -> None:
 
     sandbox.enter_sandbox(args.box, mute=True)
     install_recorder(args.box)
+    if install_fake_screenshot(os.environ.get(SCREENSHOT_ENV)):
+        print(f"[s2_backend] Bildschirmfoto = Testbild {os.environ[SCREENSHOT_ENV]}", flush=True)
     from backend import main as backend_main
 
     # 2026-10-25: Prüfung vor der Genehmigung startet dieses Backend im Worktree — hier steht, welcher Code lief

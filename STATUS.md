@@ -2,6 +2,8 @@
 
 > Claude Code: Lies diese Datei + CLAUDE.md + TRINITY_Zieldatei.md am Anfang jeder Session. Fasse in 3 Sätzen zusammen was fertig ist, was offen ist, und womit du weitermachst. Dann arbeite ohne weitere Bestätigung.
 >
+> **Stand 2026-10-28 (Nachmittag):** Fähigkeiten-Test — jede Fähigkeit einmal echt (Abschnitt ganz unten). Gut: Gedächtnis, Code, Voice Loop 5/5, Stimmen, Wake-Word (6/6, aber aus), HUD, Display, Ziele, Lernen. Muss gefixt werden: Dashboard zeigt Gespräche ohne PIN im WLAN, Wissensfragen mit „ich/wir/Warum“ bleiben beim lokalen 7B (falsch/erfunden), Web-Recherche blockiert, Dateipfade, doppelte Fakten. Plan wartet auf Freigabe.
+>
 > **Stand 2026-10-27 (abends):** Behebungsplan aus dem Live-Test umgesetzt und nachgemessen (Abschnitt „Live-Test, Schritt 4“ ganz unten). Lange Sitzung jetzt **123/128** (vorher 106): Trinity behält Gesagtes über 85 Züge (Merkposten), Fragen lösen keine Befehle mehr aus, Englisch bleibt Englisch, Kompression im Hintergrund. Wirkungs-Benchmark Runde 3: wirksam 2/24, von Hand 0 — der Planer ist nicht der Hebel. Offen ist vor allem Selbstwissen (Wake-Word, Stimme, Stillezeit) — Trinitys Aufgaben im Trainingslager.
 >
 > **Stand 2026-10-27:** Live-Test (Abschnitte vom 27.10. ganz unten). Neu: **Dateien im Chat** (HUD: 📎, Drag & Drop, Strg+V; Text/Code/PDF/Word/Excel/PowerPoint lokal, Bilder und große Dateien bereinigt über Gemini, Audio über Whisper; in Logs nur der Dateiname). Lange Live-Sitzung mit Monitoring: 84 Züge, 106/128 Prüfungen, kein Speicherleck, kein Latenz-Drift, Dateien 19/20, HUD 10/10. Größte Befunde: Gedächtnis in langen Sitzungen bricht weg (und Trinity erfindet dann), Fragen lösen Befehle mit Nebenwirkung aus, englische Anschlussfragen kippen ins Deutsche. **Behebungsplan wartet auf deine Freigabe** (Abschnitt „Live-Test, Schritt 3“).
@@ -4230,3 +4232,74 @@ Ein Zwischenlauf (Fixes 1–3, noch ohne den Verneinungs-Fix) kam auf 134/150 �
 **Beobachtet, kein Befund:** m07 (Fehler in `rechner.py`) einmal falsch erklärt; m18 (Sprachnotiz) braucht weiter ~33 s, weil Whisper lädt; Gemini 10–46 s je Datei. Echte Daten in allen drei Läufen unverändert (Prüfsummen).
 
 **Nächster Schritt:** Tagestest am 29.10. um 9:00 — k04, f03 und die Chinesisch-Kürzung erneut prüfen.
+
+## 2026-10-28 (Nachmittag) — Fähigkeiten-Test: alles einmal echt, Befunde und Plan
+
+Nutzer-Auftrag: „Teste Trinity in allen Fähigkeiten und sag mir, was gefixt werden muss, was man noch hinzufügen bzw. verbessern kann, und plane, wie du das machst.“ Gestartet erst nach dem Spiel (15:59, vorher lief Fortnite mit 0,4 GB frei). Echte Daten laut Prüfsummen unverändert, `settings.json`-Hash B93F3E7BD8091D39, alle Sandkästen gelöscht, kein Modell geladen.
+
+**Was geprüft wurde**
+
+| Bereich | Wie | Ergebnis |
+|---|---|---|
+| Testsuiten | Backend (ohne den echten Ollama-Test), Electron | 2217 / 300 grün |
+| Gespräch, Routing, Gedächtnis, Code, Windows, Builder, Bildschirm 2, Bilder, Recherche, Ziele, Lernen, gründlich Nachdenken, E-Mail/Briefing, Selbstentwicklung | **Fähigkeiten-Lauf** (`linie_s/faehigkeiten.json`, 42 + 3 Züge, echter WebSocket, Vault-Kopie, Windows-Aktionen nur aufgezeichnet, Testbild statt Desktop) | automatisch 38/42 + 3/3; von Hand gelesen: 12 inhaltliche Fehler (unten) |
+| Voice Loop | `voice_loop_check.py`, 5 Zyklen, echtes Whisper + qwen2.5:7b | 5/5, kein Einfrieren |
+| Stimme | `stimme_check.py` (neu): kokoro EN und Windows-Stimme DE -> STTService | Wortfehler 0 / 0 / 0,17 (EN), 0 / 0 / 0 (DE), Sprache je richtig erkannt |
+| Wake-Word | `stimme_check.py`: „Hey Jarvis“ von 3 Stimmen, 4 Gegenproben | 6/6 erkannt (0,997–0,999), 0/12 Fehlalarme — **funktioniert, ist aber aus** |
+| HUD | `cdp_check.py` gegen Sandkasten | 12/12 (9 Panels, Chat, keine Konsolenfehler) |
+| Ambient Display | Electron + CDP, „Zeig wikipedia.org auf Bildschirm 2“ / „Räum … auf“ | Ecken gefüllt, Seite erscheint und verschwindet |
+| Dashboard | Wegwerf-App mit Testdaten, Anmeldung an + PIN gesetzt | **`/api/interactions` ohne PIN lesbar** (unten) |
+| Groq, Gemini, OpenRouter, Telegram | nur lesend (Modelllisten, Kontingent, getMe) | alle erreichbar; OpenRouter 1000/1000 Gratis-Anfragen frei |
+| Lange Sitzung, Trainingslager | aus dem Tagestest heute früh übernommen | 140/150, 34/46 |
+
+**Nicht geprüft:** TrinityOS Shell, echte Windows-Aktionen auf dem Desktop, Telegram senden/empfangen samt Genehmigung, Proaktiv (aus), Budget mit echten Kosten (kein Claude-Key), ein echter Selbstentwicklungs-Zyklus, echtes Mikrofon im Raum, mDNS vom Handy. Gründe: außenwirksam, ausgeschaltet oder zuletzt am 25.–27.10. gemessen.
+
+**Gut:** Gedächtnis (merken und abrufen, DE und EN), Code schreiben/erklären/debuggen, 8 von 10 Windows-Befehlen, Builder auf/zu, Bildschirm 2, Bildanalyse (richtig), Bild erzeugen (18 s), Ziele samt Vorschlag, Lernen (Skill gespeichert, obwohl Gemini durchgehend 503 meldete), Uhrzeit, ehrliche Absagen bei E-Mail und Wetter, Voice Loop, Stimmen, Wake-Word, Oberflächen.
+
+### Muss gefixt werden
+
+| # | Befund (`befunde.json`) | Schwere | Beleg und Ursache |
+|---|---|---|---|
+| K1 | `dashboard-ohne-pin` | **hoch (Datenschutz)** | Nur `/api/chat` verlangt die PIN. `/api/interactions` (bis zu 100 Einträge mit deinem Text und Trinitys Antwort), `/api/status`, `/api/metrics` und `/ws` sind offen. Deine `settings.json` hat kein `dashboard.host` (= 0.0.0.0, ganzes WLAN) und mDNS an. Mit Testdaten nachgewiesen: 200 mit Testgeheimnis vs. 401 bei `/api/chat`. |
+| K2 | `schnellweg-zu-lokal` | hoch (falsche Antworten) | „Wie viele Planeten hat unser Sonnensystem?“ -> lokal „neun“; „Wie öffne ich den Task-Manager?“ -> erfundener Befehl `start_task_manager`; „Warum ist der Himmel blau?“ -> „Röntgenverstreutheit“. `fast_local_reason` hält jede Frage mit ich/wir/unser für persönlich und jede mit „Warum“ für eine Anschlussfrage; `reasoning` darf gar nicht zu Groq. |
+| K3 | `chinesisch-ohne-satz-davor` | mittel | a01 endete „neun行星。请纠正我的回答 …“. Die Kürzung von heute früh lässt die Antwort unverändert, wenn davor kein ganzer Satz steht. |
+| K4 | `recherche-google-blockiert` | mittel | „Recherchiere im Web …“ -> „Google hat die automatisierte Suche blockiert“. Die funktionierende Wikipedia-/DuckDuckGo-Suche des Lernmodus wird hier nicht genutzt. |
+| K5 | `autofakt-aus-frage` | mittel | Aus der Frage „Was esse ich gern?“ wurde der bekannte Fakt noch einmal gespeichert („dass dein Lieblingsessen Pizza ist“). Fakten stehen mit „dass …“ und in Ich-Form in der Datei. |
+| K6 | `schliesse-rechner` | mittel | „Schließe den Rechner.“ -> Parser „unknown“ -> Gespräch; das Modell ahmte eine Aktionsmeldung nach. „Öffne den Rechner“ klappt. |
+| K7 | `dateipfade-erfunden` | mittel | „Verschiebe bericht.txt vom Desktop nach Dokumente“ -> `C:\Users\%username%\Dokumente`; `%username%` wird nie aufgelöst, der Ordner heißt real `Documents`. Verschieben/Kopieren scheitert so bei jedem natürlichen Satz. |
+| K8 | `selbstentwicklung-aus-versprechen` | niedrig | Bei ausgeschalteter Selbstentwicklung: „ich melde mich mit dem Ergebnis“, es kommt nie etwas. |
+
+### Verbessern
+
+- `deep-pruefer-milde`: „Denk gründlich nach“ liefert nach ~1 min, aber der Prüfer gab 5,0/5 für „Mietzinsen steuerlich absetzbar“; Antwort als Markdown-Gerüst.
+- `bildanalyse-llava-umweg`: erst llava:13b (nicht installiert, 404), dann Gemini — 32 s.
+- `deep-zweiter-auftrag`: ein zweiter Auftrag wird abgewiesen statt vorgemerkt.
+- `settings-texte-veraltet`: „per LLaVA“, Stimme ohne kokoro, rohe Schlüssel als Namen; die Display-Bühne überdeckt die unteren Ecken.
+- `log-rauschen-modellnamen`: 6 Zeilen je Zug für ausgeschaltete Anbieter.
+- `whisper-trinity`: „Trinitil“ statt „Trinity“.
+- Bei Trinity (Stil, bis 03.11.): Code-Antworten siezen („sollten Sie“), „Gerne!“ und „Was kann ich heute für dich tun?“ — gehört zu `stil-floskeln-listen`.
+
+### Ergänzen (braucht dein OK)
+
+- `wetter-fehlt`: Wetter über Open-Meteo (kein Schlüssel; es geht nur der Ort hinaus), dazu ein echtes Briefing ohne Gmail: Wetter, Ziele und nächster Schritt, neue Skills, offene Vorschläge, Kosten.
+- `wakeword-aus`: Wake-Word einschalten (technisch bestätigt) und einmal mit echtem Mikrofon prüfen; zweistufige Antworten (CLAUDE.md-Kern) sind ebenfalls aus — wieder an oder aus der DoD nehmen.
+- Fähigkeiten-Lauf und `stimme_check.py` einmal pro Woche im Tagestest (z. B. mittwochs), damit Fähigkeiten außerhalb des Gesprächs nicht unbemerkt brechen.
+
+### Plan
+
+Jede Phase: Tests zuerst (Regressionstest je Befund), dann der Fix, danach beide Suiten, der Fähigkeiten-Lauf und die betroffenen Blöcke der langen Sitzung, ein Commit, STATUS.
+
+| Phase | Befunde | Wie | Messkriterium |
+|---|---|---|---|
+| 1 Datenschutz (sofort nach OK) | K1 | Alle `/api/*` außer `/api/auth/*` und der `/ws`-Status hinter `_require_auth`; die Dashboard-Seite schickt den Sitzungs-Token mit und zeigt bei 401 den PIN-Bildschirm; Regressionstest je Endpunkt | Probe: alle Endpunkte 401 ohne Token, 200 mit; Dashboard-Login per Playwright |
+| 2 Antwortqualität | K2, K3 | Pronomen allein macht eine Frage nicht persönlich: Jev entscheidet bei reinen Pronomen-Treffern in beide Richtungen; „Warum“ ist nur mit Bezugswort eine Anschlussfrage; Erklärfragen ohne Persönliches dürfen zu Groq (**ändert die CLAUDE.md-Routingzeile — dein OK**). Chinesisch ohne Satz davor: einmal mit llama3.1:8b neu erzeugen | a01/a03/a07/d08 richtig; lange Sitzung Block F weiter ohne Groq (`no_groq`), Lecktest 0 |
+| 3 Befehle | K6, K7, K8 | Programm-Aliase (apps.json/KNOWN_APPS) auch beim Schließen vor dem Parser; Windows-Stichwort ohne Ziel -> feste Rückfrage statt freiem Gespräch; bekannte Ordner über Windows-Known-Folders (OneDrive), `%VAR%` auflösen, Datei vorher suchen; Absage, wenn die Selbstentwicklung aus ist | d05/d07 richtig, `close_app_check.py` echt, i03 ehrlich |
+| 4 Gedächtnis und Recherche | K5, K4 | Fragen nie als Fakt; Dubletten-Prüfung im Code; „dass“ und Ich-Form beim Speichern glätten. Recherche: erst `web_search_service` (Wikipedia-API, DuckDuckGo), Google nur als Rückfall | lange Sitzung ohne doppelte Fakten; g01 „1889“, 3 weitere Recherchen |
+| 5 Verbesserungen | Liste oben | je ein kleiner Fix | Fähigkeiten-Lauf ohne neue Fehler, f01 < 15 s |
+| 6 Ergänzungen | nur mit OK | Wetter + Briefing, Wake-Word, zweistufige Antworten, wöchentlicher Fähigkeiten-Lauf | eigene Züge im Fähigkeiten-Lauf |
+
+Alle neuen Befunde stehen mit `braucht_ok` in `befunde.json`, damit der Tagestest sie nicht vor deiner Freigabe umsetzt. Bei Trinity bleibt bis 03.11. unverändert: Wake-Word-Wissen, englische Stimme, Stillezeit, „Kannst du Dateien lesen?“, Anschlussfragen ohne Signalwort, „mach … auf“ (d10 heute wieder: „Ich kann Spotify nicht für dich öffnen“), Einstellungen, Selbstentwicklungs-Aussage, Floskeln. K2 berührt dieselbe Funktion wie „Anschlussfragen ohne Signalwort“ (andere Richtung) — Vorschlag: K2 jetzt, die Anschluss-Seite bleibt Trinitys.
+
+**Werkzeug (committet):** `long_session.py` prüft Ereignisse (`event`) und Windows-Aktionen mit Namen (`windows_action`), ein Plan kann Sandkasten-Einstellungen (`settings`, Sicherheits-Abschaltungen bleiben) und ein Testbild für die Bildanalyse (`screenshot`) mitbringen; `stimme_check.py` neu; `voice_loop_check.py` nutzt qwen2.5:7b (0.5b ist nicht mehr installiert). Tests: `test_long_session.py` +6, `test_stimme_check.py` 3.
+
+**Nächster Schritt:** deine Freigabe des Plans (welche Phasen) und die Antworten: Erklärfragen zu Groq? Wetter über Open-Meteo? Wake-Word an? Zweistufige Antworten an oder aus der DoD? Fähigkeiten-Lauf wöchentlich im Tagestest?

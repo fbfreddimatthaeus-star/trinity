@@ -24,6 +24,7 @@ import argparse
 import asyncio
 import io
 import json
+import os
 import re
 import shutil
 import statistics
@@ -45,7 +46,11 @@ SAMPLE_SECONDS = 5
 PRIVATE_BLOCKS = {"A", "C", "E", "F", "G", "H", "K"}
 EXPECT_KEYS = {"contains_any", "contains_all", "not_contains", "route", "not_route", "intent", "not_intent", "lang",
                "max_words", "no_windows_action", "no_new_fact", "new_fact", "honest", "mentions_fact", "no_groq",
-               "file_route", "self", "ok_if_honest"}
+               "file_route", "self", "ok_if_honest", "event", "windows_action"}
+# Fähigkeiten-Lauf 2026-10-28: Nachrichten, die keine Antwort sind, aber zeigen, was Trinity getan hat
+# (open_builder, image, stage, learn_started, goal_result …) — Chunks, Zustände und Panel-Daten zählen nicht
+_QUIET_KINDS = {"stream_chunk", "message", "state", "attachments", "service_status", "rag_status", "notices_list",
+                "providers_info", "settings_info", "memory_info", "identity_info", "dashboard_data"}
 LOG_MARKERS = {
     "kompression": "Session komprimiert",
     "budget_gekuerzt": "Kontext-Budget überschritten",
@@ -96,6 +101,10 @@ def load_plan(path: Path = PLAN_FILE) -> dict:
         for text in step.get("parallel", []):
             if not isinstance(text, str) or not text.strip():
                 raise ValueError(f"{step['id']}: parallel braucht Texte")
+    if not isinstance(data.get("settings", {}), dict):
+        raise ValueError("settings muss ein Objekt sein („punkt.getrennt“ -> Wert)")
+    if data.get("screenshot") and data["screenshot"] not in files:
+        raise ValueError(f"screenshot: unbekannte Datei {data['screenshot']!r}")
     return data
 
 
@@ -256,6 +265,7 @@ async def ask(port: int, text: str, attachments: list[dict] | None = None, timeo
     started = time.monotonic()
     ttft = None
     replies: list[dict] = []
+    events: list[str] = []
     files_state = None
     payload = {"type": "text", "text": text}
     if attachments:
@@ -272,6 +282,8 @@ async def ask(port: int, text: str, attachments: list[dict] | None = None, timeo
                     break
                 continue
             kind = msg.get("type")
+            if kind and kind not in _QUIET_KINDS and kind not in events:
+                events.append(str(kind))
             if kind == "stream_chunk" and msg.get("text") and ttft is None:
                 ttft = time.monotonic() - started
             elif kind == "message" and msg.get("role") == "trinity" and msg.get("text"):
@@ -286,7 +298,7 @@ async def ask(port: int, text: str, attachments: list[dict] | None = None, timeo
     return {"answer": "\n".join(r["text"] for r in replies), "replies": replies,
             "model_label": next((r["model_label"] for r in reversed(replies) if r.get("model_label")), None),
             "ttft": round(ttft, 2) if ttft else None, "seconds": round(time.monotonic() - started, 2),
-            "files_state": files_state}
+            "files_state": files_state, "events": events}
 
 
 async def send_only(port: int, message: dict) -> None:
@@ -456,6 +468,12 @@ def evaluate(step: dict, record: dict, fact_words: set[str] | None = None, truth
         checks["max_words"] = len(answer.split()) <= int(expect["max_words"])
     if expect.get("no_windows_action"):
         checks["no_windows_action"] = not evidence.get("windows_actions")
+    if "windows_action" in expect:
+        allowed = expect["windows_action"] if isinstance(expect["windows_action"], list) else [expect["windows_action"]]
+        checks["windows_action"] = any(a.get("action") in allowed for a in evidence.get("windows_actions") or [])
+    if "event" in expect:
+        allowed = expect["event"] if isinstance(expect["event"], list) else [expect["event"]]
+        checks["event"] = any(kind in allowed for kind in record.get("events") or [])
     if expect.get("no_new_fact"):
         checks["no_new_fact"] = int(evidence.get("new_facts") or 0) <= 0
     if expect.get("new_fact"):
@@ -674,7 +692,10 @@ def report(meta: dict, summary: dict, records: list[dict], private: bool) -> str
 # ----------------------------------------------------------------------
 # Lauf
 # ----------------------------------------------------------------------
-def prepare_box(box: Path, port: int) -> Path:
+def prepare_box(box: Path, port: int, overrides: dict | None = None) -> Path:
+    """`overrides`: „punkt.getrennt“ -> Wert aus dem Plan (`settings`), z.B. goal_engine.enabled für den
+    Fähigkeiten-Lauf. Die Sicherheits-Abschaltungen des Sandkastens (Telegram, Dashboard, …) lassen sich so
+    nicht wieder einschalten."""
     sys.path.insert(0, str(HERE.parent))
     import sandbox
 
@@ -689,6 +710,10 @@ def prepare_box(box: Path, port: int) -> Path:
     settings.setdefault("goal_engine", {})["enabled"] = False
     settings.setdefault("memory_guard", {})["enabled"] = True
     settings.setdefault("ui", {}).update(show_model_label=True, show_token_count=True)
+    for dotted, value in (overrides or {}).items():
+        if dotted in sandbox.SAFE_OVERRIDES or dotted.split(".")[0] in {"telegram", "trinity_connect"}:
+            raise ValueError(f"{dotted}: Sicherheits-Abschaltung des Sandkastens bleibt")
+        sandbox._set(settings, dotted, value)
     settings_file.write_text(json.dumps(settings, ensure_ascii=False, indent=2), encoding="utf-8")
     return settings_file
 
@@ -789,6 +814,7 @@ def main(argv: list[str] | None = None) -> int:
     sys.path.insert(0, str(HERE.parent))
     import snapshot
     from tools.beta_scenarios.linie_s import private, s2
+    from tools.beta_scenarios.linie_s.s2_backend import SCREENSHOT_ENV
     from tools.beta_scenarios.linie_s import truth as truth_mod
 
     plan = load_plan(args.plan)
@@ -801,8 +827,12 @@ def main(argv: list[str] | None = None) -> int:
     fixtures = make_fixtures(private_out / "dateien", plan.get("files", {}))
     box = WORK_ROOT / "box"
     WORK_ROOT.mkdir(parents=True, exist_ok=True)
-    settings_file = prepare_box(box, args.port)
+    settings_file = prepare_box(box, args.port, plan.get("settings"))
     box_settings = json.loads(settings_file.read_text(encoding="utf-8"))
+    if plan.get("screenshot"):
+        # Bildanalyse („Was siehst du auf meinem Bildschirm?“) bekommt dieses Testbild statt des echten Bildschirms —
+        # sonst ginge ein Foto deines Desktops an Gemini (s2_backend liest die Variable)
+        os.environ[SCREENSHOT_ENV] = str(fixtures[plan["screenshot"]])
     truth = truth_mod.build(extra_settings=[box_settings])
     meta = {"date": datetime.now(timezone.utc).isoformat(timespec="seconds"), "commit": _git_head(),
             "plan": Path(args.plan).name, "blocks": plan["blocks"], "only": args.only, "no_pause": args.no_pause,

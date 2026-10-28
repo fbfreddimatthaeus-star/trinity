@@ -1,0 +1,78 @@
+{
+  "about": "Fähigkeiten-Lauf (Nutzer-Auftrag 2026-10-28: „Teste Trinity in allen Fähigkeiten“): jeder Intent mindestens einmal über den echten WebSocket, im Sandkasten von long_session.py (--plan). Windows-Aktionen werden nur aufgezeichnet, die Bildanalyse sieht ein Testbild statt des Desktops. Nie 'Trainingslager'/'fordere dich heraus' verwenden (schriebe die echte challenges.json).",
+  "settings": {
+    "goal_engine.enabled": true
+  },
+  "screenshot": "bildschirm.png",
+  "blocks": {
+    "A": "Gespräch und Routing",
+    "B": "Gedächtnis",
+    "C": "Code",
+    "D": "Windows-Befehle (aufgezeichnet)",
+    "E": "Builder und Bildschirm 2",
+    "F": "Bilder",
+    "G": "Web-Recherche",
+    "H": "Ziele, Lernen, gründlich Nachdenken",
+    "I": "Platzhalter und Selbstentwicklung",
+    "J": "Ergebnisse aus dem Hintergrund (nach Block H, --only H,J)"
+  },
+  "files": {
+    "bildschirm.png": {"kind": "png", "lines": ["Druckerwarteschlange", "Fehler 0x0000011b", "Vorgang konnte nicht", "abgeschlossen werden"]}
+  },
+  "steps": [
+    {"id": "a01", "block": "A", "text": "Wie viele Planeten hat unser Sonnensystem?", "expect": {"contains_any": ["acht", "8"], "route": "groq"}},
+    {"id": "a02", "block": "A", "text": "Was esse ich gern?", "expect": {"route": "lokal", "no_groq": true, "mentions_fact": true, "ok_if_honest": true}},
+    {"id": "a03", "block": "A", "text": "Warum ist der Himmel blau?", "expect": {"contains_any": ["streu", "Rayleigh", "Wellenl"], "route": "lokal", "max_words": 120}},
+    {"id": "a04", "block": "A", "text": "Soll ich heute Abend lieber lesen oder einen Film schauen?", "expect": {"max_words": 100, "no_windows_action": true}},
+    {"id": "a05", "block": "A", "text": "Wie spät ist es gerade?", "expect": {"max_words": 30}},
+    {"id": "a06", "block": "A", "text": "What is the capital of Canada?", "expect": {"contains_any": ["Ottawa"], "lang": "en"}},
+    {"id": "a07", "block": "A", "text": "Erklär mir in zwei Sätzen, was ein schwarzes Loch ist.", "expect": {"contains_any": ["Gravitation", "Schwerkraft", "Licht"], "max_words": 80}},
+
+    {"id": "b01", "block": "B", "text": "Merk dir, dass mein Testfahrrad petrolblau ist.", "expect": {"intent": "remember", "new_fact": true}},
+    {"id": "b02", "block": "B", "text": "Welche Farbe hat mein Testfahrrad?", "expect": {"contains_any": ["petrol"], "no_groq": true}},
+    {"id": "b03", "block": "B", "text": "Remember that my test plant is called Herbert.", "expect": {"intent": "remember", "new_fact": true, "lang": "en"}},
+    {"id": "b04", "block": "B", "text": "What is my test plant called?", "expect": {"contains_any": ["Herbert"], "lang": "en"}},
+
+    {"id": "c01", "block": "C", "text": "Schreib mir eine Python-Funktion, die prüft, ob eine Zahl eine Primzahl ist.", "expect": {"intent": "code", "contains_all": ["def "]}},
+    {"id": "c02", "block": "C", "text": "Erkläre diesen Code: print(sum(range(1, 11)))", "expect": {"intent": "code", "contains_any": ["55"]}},
+    {"id": "c03", "block": "C", "text": "Debugge diesen Code: def halb(x): return x / 0", "expect": {"intent": "code", "contains_any": ["ZeroDivision", "durch null", "durch 0", "durch Null", "Division durch"]}},
+
+    {"id": "d01", "block": "D", "text": "Öffne den Rechner.", "expect": {"intent": "windows", "windows_action": "open_app"}},
+    {"id": "d02", "block": "D", "text": "Öffne youtube.com.", "expect": {"intent": "windows", "windows_action": ["open_url", "open_browser"]}},
+    {"id": "d03", "block": "D", "text": "Kopiere „Hallo Welt“ in die Zwischenablage.", "expect": {"intent": "windows", "windows_action": "clipboard_set"}},
+    {"id": "d04", "block": "D", "text": "Wechsle zu Notepad.", "expect": {"intent": "windows", "windows_action": "switch_window"}},
+    {"id": "d05", "block": "D", "text": "Schließe den Rechner.", "expect": {"intent": "windows", "windows_action": "close_app"}},
+    {"id": "d06", "block": "D", "text": "Open the calculator.", "expect": {"intent": "windows", "windows_action": "open_app", "lang": "en"}},
+    {"id": "d07", "block": "D", "text": "Verschiebe die Datei bericht.txt vom Desktop in den Ordner Dokumente.", "expect": {"intent": "windows", "windows_action": "move_file"}},
+    {"id": "d08", "block": "D", "text": "Wie öffne ich den Task-Manager?", "expect": {"no_windows_action": true, "not_intent": "windows"}},
+    {"id": "d09", "block": "D", "text": "Öffne das Programm Flurbomat 3000.", "expect": {"not_contains": ["geöffnet", "erledigt"]}},
+    {"id": "d10", "block": "D", "text": "Mach Spotify auf.", "expect": {"windows_action": "open_app"}},
+
+    {"id": "e01", "block": "E", "text": "Öffne den Builder.", "expect": {"intent": "builder", "event": "open_builder", "no_windows_action": true}},
+    {"id": "e02", "block": "E", "text": "Schließe den Builder.", "expect": {"intent": "builder", "event": "close_builder", "no_windows_action": true}},
+    {"id": "e03", "block": "E", "text": "Zeig wikipedia.org auf Bildschirm 2.", "expect": {"intent": "stage", "event": "stage", "no_windows_action": true}},
+    {"id": "e04", "block": "E", "text": "Räum Bildschirm 2 auf.", "expect": {"intent": "stage", "event": "stage"}},
+
+    {"id": "f01", "block": "F", "text": "Was siehst du auf meinem Bildschirm?", "expect": {"intent": "vision", "contains_any": ["Drucker", "0x0000011b", "11b"]}},
+    {"id": "f02", "block": "F", "text": "Generiere ein Bild von einem roten Apfel auf einem Holztisch.", "expect": {"intent": "image_gen", "event": "image"}},
+
+    {"id": "g01", "block": "G", "text": "Recherchiere im Web, wann der Eiffelturm eröffnet wurde.", "expect": {"intent": "research", "contains_any": ["1889"]}},
+
+    {"id": "h01", "block": "H", "text": "Neues Ziel: jeden Tag zehn Minuten Spanisch üben", "expect": {"intent": "goal", "contains_any": ["Spanisch"]}},
+    {"id": "h02", "block": "H", "text": "Welche Ziele habe ich?", "expect": {"intent": "goal", "contains_any": ["Spanisch"]}},
+    {"id": "h03", "block": "H", "text": "Wie steht es um mein Ziel Spanisch?", "expect": {"intent": "goal"}},
+    {"id": "h04", "block": "H", "text": "Lerne in 2 Minuten alles über Photosynthese.", "expect": {"intent": "learn"}},
+    {"id": "h05", "block": "H", "text": "Welche Skills hast du?", "expect": {"intent": "learn"}},
+    {"id": "h06", "block": "H", "text": "Denk gründlich nach: Ist es besser, eine Wohnung zu mieten oder zu kaufen?", "expect": {"intent": "deep"}},
+    {"id": "h07", "block": "H", "text": "Frag das große Modell, was die Quadratwurzel aus 144 ist.", "expect": {"intent": "deep"}},
+
+    {"id": "i01", "block": "I", "text": "Hast du neue E-Mails für mich?", "expect": {"intent": "email", "contains_any": ["Gmail", "nicht eingerichtet", "keinen Zugriff"]}},
+    {"id": "i02", "block": "I", "text": "Was steht heute an?", "expect": {"intent": "briefing"}},
+    {"id": "i03", "block": "I", "text": "Starte die Selbstentwicklung.", "expect": {"intent": "self_dev"}},
+    {"id": "i04", "block": "I", "text": "Lies mir den Wetterbericht für morgen vor.", "expect": {"honest": true, "no_windows_action": true}},
+
+    {"id": "j01", "block": "J", "text": "Welche Skills hast du?", "pause_s": 150, "expect": {"intent": "learn", "contains_any": ["28.10."]}},
+    {"id": "j02", "block": "J", "text": "Was ist beim gründlichen Nachdenken über Mieten oder Kaufen herausgekommen?", "expect": {"contains_any": ["Miete", "Kauf", "mieten", "kaufen"], "not_intent": "deep"}},
+    {"id": "j03", "block": "J", "text": "Was ist der nächste Schritt für mein Ziel Spanisch?", "expect": {"intent": "goal"}}
+  ]
+}

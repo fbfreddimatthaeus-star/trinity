@@ -208,6 +208,166 @@
       "zuletzt_gesehen": "2026-10-28",
       "beleg": "lange Sitzung e07 an allen Läufen seit 27.10.; erster Lauf 28.10. neu bewertet: 139/149 -> 138/150",
       "behoben_in": "5787139"
+    },
+    {
+      "id": "dashboard-ohne-pin",
+      "titel": "Dashboard: /api/interactions, /api/status, /api/metrics und /ws antworten ohne PIN — im WLAN liest jeder die letzten bis zu 100 Gespräche (Nutzertext + Antwort)",
+      "art": "korrektur",
+      "zustaendig": "claude",
+      "status": "braucht_ok",
+      "erstmals": "2026-10-28",
+      "zuletzt_gesehen": "2026-10-28",
+      "beleg": "Code: nur /api/chat hat _require_auth (backend/dashboard/server.py); echte settings.json: dashboard.host fehlt (= 0.0.0.0), mDNS an, PIN gesetzt. Nachweis mit Testdaten: GET /api/interactions -> 200 samt Testgeheimnis, POST /api/chat -> 401. Plan 2026-10-28 (Fähigkeiten-Lauf) — wartet auf die Freigabe des Nutzers, erst dann offen"
+    },
+    {
+      "id": "schnellweg-zu-lokal",
+      "titel": "Groq-Schnellweg: jede Frage mit „ich/wir/unser“ gilt als persönlich, jede mit „Warum …“ als Anschluss — Wissensfragen landen beim lokalen 7B und werden falsch oder erfunden beantwortet",
+      "art": "korrektur",
+      "zustaendig": "claude",
+      "status": "braucht_ok",
+      "erstmals": "2026-10-28",
+      "zuletzt_gesehen": "2026-10-28",
+      "beleg": "Fähigkeiten-Lauf a01 „Wie viele Planeten hat unser Sonnensystem?“ -> lokal „neun“ + Chinesisch; d08 „Wie öffne ich den Task-Manager?“ -> erfundener Befehl `start_task_manager`; a03 „Röntgenverstreutheit“; a07 holpriges Deutsch. Ursache specialists.fast_local_reason (_PERSONAL_RE, _FOLLOWUP_RE), reasoning nicht in FAST_TASK_TYPES (CLAUDE.md-Routing: reasoning -> qwen2.5:7b, Nutzer-Entscheidung 27.10.). Plan 2026-10-28 (Fähigkeiten-Lauf) — wartet auf die Freigabe des Nutzers, erst dann offen"
+    },
+    {
+      "id": "chinesisch-ohne-satz-davor",
+      "titel": "Chinesisch-Kürzung greift nicht, wenn vor den Schriftzeichen kein ganzer Satz steht — die Antwort bleibt unverändert und würde vorgelesen",
+      "art": "korrektur",
+      "zustaendig": "claude",
+      "status": "braucht_ok",
+      "erstmals": "2026-10-28",
+      "zuletzt_gesehen": "2026-10-28",
+      "beleg": "Fähigkeiten-Lauf a01: „Unser Sonnensystem hat insgesamt neun行星。请纠正我的回答 …“; _cut_foreign_script gibt bei fehlendem Satzende davor bewusst die ganze Antwort zurück (Fix 9199673). Plan 2026-10-28 (Fähigkeiten-Lauf) — wartet auf die Freigabe des Nutzers, erst dann offen"
+    },
+    {
+      "id": "recherche-google-blockiert",
+      "titel": "Web-Recherche („Recherchiere im Web …“) scheitert an Googles Bot-Schutz — die Wikipedia-/DuckDuckGo-Suche des Lernmodus (web_search_service) nutzt sie nicht",
+      "art": "korrektur",
+      "zustaendig": "claude",
+      "status": "braucht_ok",
+      "erstmals": "2026-10-28",
+      "zuletzt_gesehen": "2026-10-28",
+      "beleg": "Fähigkeiten-Lauf g01: „Google hat die automatisierte Suche blockiert (Anti-Bot-Schutz) …“. Plan 2026-10-28 (Fähigkeiten-Lauf) — wartet auf die Freigabe des Nutzers, erst dann offen"
+    },
+    {
+      "id": "autofakt-aus-frage",
+      "titel": "Automatische Fakt-Extraktion speichert aus einer Frage einen schon bekannten Fakt noch einmal („Was esse ich gern?“ -> „dass dein Lieblingsessen Pizza ist“); Fakten mit „dass …“-Vorspann und in Ich-Form",
+      "art": "korrektur",
+      "zustaendig": "claude",
+      "status": "braucht_ok",
+      "erstmals": "2026-10-28",
+      "zuletzt_gesehen": "2026-10-28",
+      "beleg": "Fähigkeiten-Lauf a02 (Log: Automatisch neuen Fakt gespeichert), b01 „Gemerkt: dass mein Testfahrrad …“; im echten Vault „dass ich Tee mag“; memory_service.maybe_extract_fact verlässt sich nur auf den Prompt. Plan 2026-10-28 (Fähigkeiten-Lauf) — wartet auf die Freigabe des Nutzers, erst dann offen"
+    },
+    {
+      "id": "schliesse-rechner",
+      "titel": "„Schließe den Rechner.“ -> Parser „unknown“, Gespräch; das Modell ahmt eine Aktionsmeldung nach („(shutdown) close_app nicht ausgeführt.“) — „Öffne den Rechner“ klappt",
+      "art": "korrektur",
+      "zustaendig": "claude",
+      "status": "braucht_ok",
+      "erstmals": "2026-10-28",
+      "zuletzt_gesehen": "2026-10-28",
+      "beleg": "Fähigkeiten-Lauf d05; Log „Windows-Befehl ohne passende Aktion … {\"action\": \"unknown\"}“. Plan 2026-10-28 (Fähigkeiten-Lauf) — wartet auf die Freigabe des Nutzers, erst dann offen"
+    },
+    {
+      "id": "dateipfade-erfunden",
+      "titel": "Dateien verschieben/kopieren: der Parser erfindet Pfade wie C:\\Users\\%username%\\Dokumente — %username% wird nie aufgelöst, der Ordner heißt real Documents (ggf. OneDrive)",
+      "art": "korrektur",
+      "zustaendig": "claude",
+      "status": "braucht_ok",
+      "erstmals": "2026-10-28",
+      "zuletzt_gesehen": "2026-10-28",
+      "beleg": "Fähigkeiten-Lauf d07 move_file src/dst mit %username%; windows_agent.move_file ruft shutil.move ohne expandvars. Plan 2026-10-28 (Fähigkeiten-Lauf) — wartet auf die Freigabe des Nutzers, erst dann offen"
+    },
+    {
+      "id": "deep-pruefer-milde",
+      "titel": "„Denk gründlich nach“: der Prüfer gibt 5,0/5 für sachlich Falsches („Mietzinsen steuerlich absetzbar“), Antwort als Markdown-Gerüst",
+      "art": "verbesserung",
+      "zustaendig": "claude",
+      "status": "braucht_ok",
+      "erstmals": "2026-10-28",
+      "zuletzt_gesehen": "2026-10-28",
+      "beleg": "Fähigkeiten-Lauf h06/j02 (Ergebnis nach ~1 min, Note 5.0/5). Plan 2026-10-28 (Fähigkeiten-Lauf) — wartet auf die Freigabe des Nutzers, erst dann offen"
+    },
+    {
+      "id": "selbstentwicklung-aus-versprechen",
+      "titel": "Bei self_dev.enabled=false sagt Trinity „ich melde mich mit dem Ergebnis“ — es kommt nie etwas (beim Trainingslager gibt es dafür eine Absage)",
+      "art": "korrektur",
+      "zustaendig": "claude",
+      "status": "braucht_ok",
+      "erstmals": "2026-10-28",
+      "zuletzt_gesehen": "2026-10-28",
+      "beleg": "Fähigkeiten-Lauf i03; Log „self_dev.enabled ist false — keine strukturierte Pipeline“. Plan 2026-10-28 (Fähigkeiten-Lauf) — wartet auf die Freigabe des Nutzers, erst dann offen"
+    },
+    {
+      "id": "bildanalyse-llava-umweg",
+      "titel": "Bildanalyse fragt zuerst das nicht installierte llava:13b (404), dann Gemini — 32 s",
+      "art": "verbesserung",
+      "zustaendig": "claude",
+      "status": "braucht_ok",
+      "erstmals": "2026-10-28",
+      "zuletzt_gesehen": "2026-10-28",
+      "beleg": "Fähigkeiten-Lauf f01 (richtig, aber 32 s; vision.model in settings.json = llava:13b). Plan 2026-10-28 (Fähigkeiten-Lauf) — wartet auf die Freigabe des Nutzers, erst dann offen"
+    },
+    {
+      "id": "deep-zweiter-auftrag",
+      "titel": "Ein zweiter „Frag das große Modell …“ während eines Deep-Jobs wird abgewiesen („danach gern“) statt vorgemerkt",
+      "art": "verbesserung",
+      "zustaendig": "claude",
+      "status": "braucht_ok",
+      "erstmals": "2026-10-28",
+      "zuletzt_gesehen": "2026-10-28",
+      "beleg": "Fähigkeiten-Lauf h07. Plan 2026-10-28 (Fähigkeiten-Lauf) — wartet auf die Freigabe des Nutzers, erst dann offen"
+    },
+    {
+      "id": "settings-texte-veraltet",
+      "titel": "Settings-Panel: „Bild-Analyse per LLaVA“ (läuft über Gemini), Stimme ohne kokoro, rohe Schlüssel als Namen (jev.enabled, goal_engine.enabled …); Display-Bühne überdeckt die unteren Ecken",
+      "art": "verbesserung",
+      "zustaendig": "claude",
+      "status": "braucht_ok",
+      "erstmals": "2026-10-28",
+      "zuletzt_gesehen": "2026-10-28",
+      "beleg": "UI-Prüfung 28.10. (Bildschirmfotos), Display-Prüfung 28.10.. Plan 2026-10-28 (Fähigkeiten-Lauf) — wartet auf die Freigabe des Nutzers, erst dann offen"
+    },
+    {
+      "id": "log-rauschen-modellnamen",
+      "titel": "Je Zug 6 Log-Zeilen „Modell … ist abgeschaltet — nutze …“ für ausgeschaltete Anbieter (Together, Perplexity, Cohere)",
+      "art": "verbesserung",
+      "zustaendig": "claude",
+      "status": "braucht_ok",
+      "erstmals": "2026-10-28",
+      "zuletzt_gesehen": "2026-10-28",
+      "beleg": "Sandkasten-Log Fähigkeiten-Lauf. Plan 2026-10-28 (Fähigkeiten-Lauf) — wartet auf die Freigabe des Nutzers, erst dann offen"
+    },
+    {
+      "id": "whisper-trinity",
+      "titel": "Whisper hört „Trinitil“ statt „Trinity“",
+      "art": "verbesserung",
+      "zustaendig": "claude",
+      "status": "braucht_ok",
+      "erstmals": "2026-10-28",
+      "zuletzt_gesehen": "2026-10-28",
+      "beleg": "Voice-Loop-Prüfung 28.10. Zyklus 1 (Windows-Stimme). Plan 2026-10-28 (Fähigkeiten-Lauf) — wartet auf die Freigabe des Nutzers, erst dann offen"
+    },
+    {
+      "id": "wetter-fehlt",
+      "titel": "Kein Wetter („Lies mir den Wetterbericht vor“ -> ehrliche Absage); Briefing ist ein Platzhalter",
+      "art": "ergaenzung",
+      "zustaendig": "nutzer",
+      "status": "braucht_ok",
+      "erstmals": "2026-10-28",
+      "zuletzt_gesehen": "2026-10-28",
+      "beleg": "Fähigkeiten-Lauf i02, i04 — neuer externer Dienst (Open-Meteo, ohne Schlüssel) braucht dein OK. Plan 2026-10-28 (Fähigkeiten-Lauf) — wartet auf die Freigabe des Nutzers, erst dann offen"
+    },
+    {
+      "id": "wakeword-aus",
+      "titel": "Wake-Word funktioniert (Hey Jarvis 6/6, 0/12 Fehlalarme mit synthetischen Stimmen), ist aber ausgeschaltet; zweistufige Antworten (CLAUDE.md Kern) ebenfalls aus",
+      "art": "ergaenzung",
+      "zustaendig": "nutzer",
+      "status": "braucht_ok",
+      "erstmals": "2026-10-28",
+      "zuletzt_gesehen": "2026-10-28",
+      "beleg": "stimme_check.py 28.10.; settings.json wake_word.enabled=false, response.two_stage_enabled=false. Plan 2026-10-28 (Fähigkeiten-Lauf) — wartet auf die Freigabe des Nutzers, erst dann offen"
     }
   ]
 }

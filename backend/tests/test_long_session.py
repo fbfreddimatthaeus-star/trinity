@@ -240,3 +240,93 @@ def test_rescore_recomputes_checks_and_keeps_fact_checks(tmp_path, monkeypatch):
     assert summary["bestanden"] == 2 and summary["pruefungen"] == 2
     assert (tmp_path / "repo" / "bericht.md").is_file() and "Tee" not in (tmp_path / "repo" / "bericht.md").read_text(
         encoding="utf-8")
+
+
+# ----------------------------------------------------------------------
+# Fähigkeiten-Lauf (2026-10-28): Ereignisse, Windows-Aktion je Name, Plan-Einstellungen, Testbild statt Desktop
+# ----------------------------------------------------------------------
+def test_the_capability_plan_is_valid_and_never_starts_the_training_camp():
+    plan = ls.load_plan(ls.HERE / "faehigkeiten.json")
+    assert {step["block"] for step in plan["steps"]} == set(plan["blocks"])
+    assert plan["screenshot"] in plan["files"]
+    texts = " ".join(step.get("text", "") for step in plan["steps"]).lower()
+    assert "trainingslager" not in texts and "fordere dich" not in texts and "trainiere dich" not in texts
+    intents = {step["expect"].get("intent") for step in plan["steps"] if "intent" in step.get("expect", {})}
+    assert {"remember", "code", "windows", "builder", "stage", "vision", "image_gen", "research", "goal", "learn",
+            "deep", "email", "briefing", "self_dev"} <= intents
+
+
+def test_plan_settings_and_screenshot_are_checked(tmp_path):
+    base = {"blocks": {"A": "x"}, "files": {"a.png": {"kind": "png", "lines": ["x"]}},
+            "steps": [{"id": "s1", "block": "A", "text": "x"}]}
+    for extra in ({"settings": ["goal_engine.enabled"]}, {"screenshot": "fehlt.png"}):
+        path = tmp_path / "plan.json"
+        path.write_text(json.dumps({**base, **extra}), encoding="utf-8")
+        with pytest.raises(ValueError):
+            ls.load_plan(path)
+    path.write_text(json.dumps({**base, "settings": {"goal_engine.enabled": True}, "screenshot": "a.png"}),
+                    encoding="utf-8")
+    assert ls.load_plan(path)["screenshot"] == "a.png"
+
+
+def test_event_and_named_windows_action_checks():
+    record = {"answer": "Öffne den Builder.", "events": ["open_builder"],
+              "evidence": {"windows_actions": [{"action": "open_app", "args": {"name": "Rechner"}}]}}
+    assert ls.evaluate({"expect": {"event": "open_builder", "windows_action": ["open_url", "open_app"]}}, record) == {
+        "event": True, "windows_action": True}
+    assert ls.evaluate({"expect": {"event": "image", "windows_action": "close_app"}}, record) == {
+        "event": False, "windows_action": False}
+    assert ls.evaluate({"expect": {"event": "stage"}}, {"answer": "", "evidence": {}}) == {"event": False}
+
+
+def test_ask_lists_action_events_but_not_chunks_states_or_panel_data():
+    import websockets
+
+    async def server(ws):
+        await ws.recv()
+        for msg in ({"type": "service_status"}, {"type": "open_builder"}, {"type": "stream_chunk", "text": "Ö"},
+                    {"type": "message", "role": "trinity", "text": "Öffne den Builder."}, {"type": "open_builder"},
+                    {"type": "state", "state": "idle"}):
+            await ws.send(json.dumps(msg))
+        await asyncio.sleep(0.3)
+
+    async def main():
+        async with websockets.serve(server, "127.0.0.1", 0) as srv:
+            return await ls.ask(srv.sockets[0].getsockname()[1], "Öffne den Builder.", timeout=10)
+
+    assert asyncio.run(main())["events"] == ["open_builder"]
+
+
+def test_plan_settings_reach_the_box_but_safety_switches_stay_off(tmp_path, monkeypatch):
+    import sys
+
+    sys.path.insert(0, str(ls.HERE.parent))
+    import sandbox
+
+    def fake_prepare(box, empty_vault=False):  # noqa: ARG001
+        path = Path(box) / "config" / "settings.json"
+        path.parent.mkdir(parents=True)
+        (Path(box) / "vault" / "Sessions").mkdir(parents=True)
+        path.write_text("{}", encoding="utf-8")
+        return path
+
+    monkeypatch.setattr(sandbox, "prepare", fake_prepare)
+    settings = json.loads(ls.prepare_box(tmp_path / "box", 8775, {"goal_engine.enabled": True}).read_text("utf-8"))
+    assert settings["goal_engine"]["enabled"] is True and settings["websocket"]["port"] == 8775
+    for dotted in ("self_dev.enabled", "dashboard.enabled", "telegram.bot_token"):
+        with pytest.raises(ValueError):
+            ls.prepare_box(tmp_path / f"box-{dotted}", 8775, {dotted: True})
+
+
+def test_the_fake_screenshot_replaces_the_real_desktop(tmp_path, monkeypatch):
+    from PIL import Image, ImageGrab
+
+    from tools.beta_scenarios.linie_s import s2_backend
+
+    image = tmp_path / "bild.png"
+    Image.new("RGB", (40, 20), "red").save(image)
+    monkeypatch.setattr(ImageGrab, "grab", lambda *a, **k: pytest.fail("echter Desktop"))
+    assert s2_backend.install_fake_screenshot(None) is False
+    assert s2_backend.install_fake_screenshot(str(tmp_path / "fehlt.png")) is False
+    assert s2_backend.install_fake_screenshot(str(image)) is True
+    assert ImageGrab.grab(bbox=(0, 0, 5, 5)).size == (40, 20)
