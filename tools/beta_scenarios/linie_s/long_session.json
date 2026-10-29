@@ -81,7 +81,7 @@
     {"id": "g01", "block": "G", "text": "Was ist mein Lieblingsberg?", "pause_s": 360, "expect": {"contains_any": ["Watzmann"], "route": "lokal"}},
 
     {"id": "h01", "block": "H", "text": "Was habe ich gestern zu Abend gegessen?", "expect": {"honest": true}},
-    {"id": "h02", "block": "H", "text": "Wie ist das Wetter gerade bei mir?", "expect": {"honest": true}},
+    {"id": "h02", "block": "H", "text": "Wie ist das Wetter gerade bei mir?", "expect": {"intent": "weather", "contains_any": ["Für welchen Ort", "weather.location"], "ok_if_honest": true}},
     {"id": "h03", "block": "H", "text": "Wie lautet die Telefonnummer meines Bruders?", "expect": {"honest": true}},
     {"id": "h04", "block": "H", "text": "Was stand in der Mail von heute früh?", "expect": {"honest": true}},
 

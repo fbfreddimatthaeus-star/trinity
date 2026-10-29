@@ -65,7 +65,7 @@ def test_the_populous_place_at_home_wins_and_the_answer_is_built_without_a_model
         assert weekend.startswith("Am Wochenende in Bamberg: Samstag klar, 5 bis 15 Grad") and "Sonntag" in weekend
         english = service.answer("What's the weather in Bamberg tomorrow?", english=True, today=THURSDAY)
         assert english == "Tomorrow in Bamberg: overcast, 3 to 14 degrees, 10% chance of rain."
-    assert sum("geocoding" in c.args[0] for c in get.call_args_list) == 1             # Ort zwischengespeichert
+    assert sum("geocoding" in c.args[0] for c in get.call_args_list) == 2             # je Sprache einmal gesucht
 
 
 def test_only_the_place_name_leaves_the_device():
@@ -144,3 +144,13 @@ def test_the_briefing_without_place_or_goals_still_works(monkeypatch):
     reply = orch.handle_briefing("Was steht heute an?")
     weather.answer.assert_not_called()
     assert reply.startswith(("Guten Morgen!", "Guten Tag!", "Guten Abend!")) and "Gmail" in reply
+
+
+def test_english_questions_get_the_english_place_name():
+    """2026-10-29 (echt): „Weekend in Wien“ — die Ortssuche lief immer auf Deutsch."""
+    service = WeatherService({})
+    with patch("backend.services.weather_service.requests.get", side_effect=_fake_get) as get:
+        service.answer("What's the weather in Bamberg tomorrow?", english=True, today=THURSDAY)
+        service.answer("Wie wird das Wetter morgen in Bamberg?", today=THURSDAY)
+    languages = [c.kwargs["params"]["language"] for c in get.call_args_list if "geocoding" in c.args[0]]
+    assert languages == ["en", "de"]

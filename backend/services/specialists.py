@@ -105,9 +105,14 @@ _FOLLOWUP_RE = re.compile(r"^\s*(?:und|aber|also|dann|das|dies\w*|davon|dazu|dar
 # Vorheriges bezieht („Warum gerade das?“, „Wieso ist er gestorben?“) — „Warum ist der Himmel blau?“ steht für sich.
 # „es/it“ zählen nicht: meist Platzhalter („Warum regnet es?“).
 _WHY_RE = re.compile(r"^\s*(?:warum|wieso|weshalb|why)\b", re.IGNORECASE)
-_REFERENT_RE = re.compile(r"\b(?:das|dies\w*|er|sie|ihn|ihm|ihr|ihnen|dort|daran|darauf|dabei|dafür|deshalb|"
+# „das/dies“ nur als Fürwort („Erklär das genauer.“), nicht als Artikel vor einem Substantiv („Warum ist das Meer …“)
+_REFERENT_RE = re.compile(r"\b(?:das|dies\w*)\b(?!\s+(?-i:[A-ZÄÖÜ]))|"
+                          r"\b(?:er|sie|ihn|ihm|ihr|ihnen|dort|daran|darauf|dabei|dafür|deshalb|davon|darüber|"
                           r"that|this|these|those|he|she|they|him|her|them|there)\b", re.IGNORECASE)
 WHY_FOLLOWUP_MAX_WORDS = 3
+# 2026-10-29 (lange Sitzung d05): kurze Nachrichten, die auf Vorheriges zeigen, sind Anschlussfragen — seit die
+# Erklärfragen zu Groq dürfen, ging „Erklär das genauer.“ sonst ohne Verlauf hinaus
+SHORT_REFERENT_MAX_WORDS = 5
 _ABOUT_YOU_EN = re.compile(r"\b(?:who are you|what are you|you|your|yourself)\b", re.IGNORECASE)
 _SELF_TOPIC_EN = re.compile(r"\b(?:model|ai|voice|speech|setting|memory|remember|learn|built|programm|work|run|"
                             r"feature|capab|who are you|what are you)", re.IGNORECASE)
@@ -129,6 +134,8 @@ def fast_local_reason(text: str) -> str | None:
     if _FOLLOWUP_RE.match(t):
         return "anschluss"
     if _WHY_RE.match(t) and (len(t.split()) <= WHY_FOLLOWUP_MAX_WORDS or _REFERENT_RE.search(t)):
+        return "anschluss"
+    if len(t.split()) <= SHORT_REFERENT_MAX_WORDS and _REFERENT_RE.search(t):
         return "anschluss"
     without_recipient = _RECIPIENT_RE.sub(" ", t)
     if _PERSONAL_RE.search(without_recipient):

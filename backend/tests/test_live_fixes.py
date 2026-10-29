@@ -768,3 +768,20 @@ def test_a_failing_chat_turn_still_ends_in_idle():
     with pytest.raises(RuntimeError):
         trinity._handle_text_turn("Hallo")
     assert states == ["thinking", "idle"] and trinity._text_turns == 0
+
+
+def test_the_second_attempt_after_chinese_is_cleaned_too(monkeypatch):
+    """2026-10-29 (lange Sitzung a05): der zweite Versuch nach einer sofort chinesischen Antwort lief an der SSML- und
+    Vorspann-Bereinigung vorbei — sie kam im Code davor."""
+    trinity = core()
+    trinity.router = MagicMock()
+    trinity.router.ask.side_effect = [
+        {"text": "咖啡在晚上不是好主意。", "source": "ollama-qwen2.5:7b"},
+        {"text": '<break time="300ms"/>\n\nFakt: Kaffee am Abend stört oft den Schlaf.', "source": "ollama-llama3.1:8b"},
+    ]
+    trinity.router.last_decision.return_value = None
+    trinity.memory = MagicMock()
+    trinity.memory.get_context.return_value = {"combined": ""}
+    trinity._fast_answer = MagicMock(return_value=None)
+    monkeypatch.setattr(main_module.self_optimize, "log_interaction", MagicMock())
+    assert trinity.handle_user_text("Ist Kaffee am Abend eine gute Idee?")["text"] == "Kaffee am Abend stört oft den Schlaf."

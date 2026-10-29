@@ -452,3 +452,16 @@ def test_the_verifier_prompts_may_leave_the_device():
     from backend.services.data_gate import _SAFE_SYSTEM_PROMPTS
 
     assert VERIFIER_SYSTEM.strip() in _SAFE_SYSTEM_PROMPTS and NUMBER_CHECK_SYSTEM.strip() in _SAFE_SYSTEM_PROMPTS
+
+
+def test_a_revision_loses_its_preamble():
+    """2026-10-29 (echt, E-Auto): „Der Plan ist grundsätzlich gut … Hier ist die vollständige und korrigierte Antwort: ---“."""
+    from backend.agents.fugu_coordinator import strip_revision_preamble
+
+    raw = ("Der Plan ist grundsätzlich gut strukturiert und dient als Leitfaden. Hier ist die vollständige und "
+           "korrigierte Antwort:\n\n---\n\nEin E-Auto lohnt sich bei 15.000 km meist.")
+    assert strip_revision_preamble(raw) == "Ein E-Auto lohnt sich bei 15.000 km meist."
+    assert strip_revision_preamble("Hier ist meine überarbeitete Antwort:\nKaufen lohnt sich.") == "Kaufen lohnt sich."
+    plain = "Mieten ist flexibler. Hier ist die Antwort auf die Frage nach dem Zins: 3 %."
+    assert strip_revision_preamble(plain) == plain                          # ohne Zeilenumbruch danach kein Vorspann
+    assert strip_revision_preamble("Hier ist die Antwort:\n") == "Hier ist die Antwort:"   # nie leer

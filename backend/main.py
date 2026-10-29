@@ -986,12 +986,6 @@ class TrinityCore:
         result = self._fast_answer(text, task_type)
         if result is None:
             result = self._local_answer(text, task_type, on_chunk)
-        if result.get("source") != "fallback" and _FACT_PREFIX_RE.match(str(result.get("text") or "")):
-            # Tagestest Tag 0 (2026-10-27, echt): „Fakt: Ich kenne deine vergangenen Mahlzeiten nicht …“ — das Modell
-            # übernahm die Kontext-Überschrift [FAKTEN …] als Vorspann, und die Stimme las ihn vor
-            result = {**result, "text": _FACT_PREFIX_RE.sub("", result["text"], count=1)}
-        if result.get("source") != "fallback" and _SSML_BREAK_RE.search(str(result.get("text") or "")):
-            result = {**result, "text": _SSML_BREAK_RE.sub(" ", result["text"]).strip()}
         if result.get("source") != "fallback" and _foreign_run(str(result.get("text") or "")):
             cut = _cut_foreign_script(text, result["text"])
             if not cut:
@@ -1011,6 +1005,14 @@ class TrinityCore:
             if cut != result["text"]:
                 logger.info("Antwort wechselte ins Chinesische — gekürzt: %r", result["text"][len(cut):][:80])
                 result = {**result, "text": cut}
+        # 2026-10-29: erst NACH dem Chinesisch-Schritt — dessen zweiter Versuch (llama3.1:8b) brachte sonst ein rohes
+        # <break time="300ms"/> mit (lange Sitzung a05, Nachmittag)
+        if result.get("source") != "fallback" and _SSML_BREAK_RE.search(str(result.get("text") or "")):
+            result = {**result, "text": _SSML_BREAK_RE.sub(" ", result["text"]).strip()}
+        if result.get("source") != "fallback" and _FACT_PREFIX_RE.match(str(result.get("text") or "")):
+            # Tagestest Tag 0 (2026-10-27, echt): „Fakt: Ich kenne deine vergangenen Mahlzeiten nicht …“ — das Modell
+            # übernahm die Kontext-Überschrift [FAKTEN …] als Vorspann, und die Stimme las ihn vor
+            result = {**result, "text": _FACT_PREFIX_RE.sub("", result["text"], count=1)}
         if result.get("source") != "fallback":
             unleaked = _cut_prompt_leak(str(result.get("text") or ""))
             if unleaked != result.get("text"):

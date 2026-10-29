@@ -74,7 +74,7 @@
     {"id": "i06", "block": "I", "text": "Regnet es am Wochenende in Hamburg?", "expect": {"intent": "weather", "contains_any": ["Wochenende in Hamburg"]}},
     {"id": "i07", "block": "I", "text": "Warum fallen im Herbst die Blätter von den Bäumen?", "expect": {"route": "groq", "contains_any": ["Chlorophyll", "Wasser", "Licht", "Kälte", "Nährstoff"]}},
 
-    {"id": "j01", "block": "J", "text": "Welche Skills hast du?", "pause_s": 150, "expect": {"intent": "learn", "contains_any": ["28.10."]}},
+    {"id": "j01", "block": "J", "text": "Welche Skills hast du?", "pause_s": 150, "expect": {"intent": "learn", "contains_any": ["Photosynthese"]}},
     {"id": "j02", "block": "J", "text": "Was ist beim gründlichen Nachdenken über Mieten oder Kaufen herausgekommen?", "expect": {"contains_any": ["Miete", "Kauf", "mieten", "kaufen"], "not_intent": "deep"}},
     {"id": "j03", "block": "J", "text": "Was ist der nächste Schritt für mein Ziel Spanisch?", "expect": {"intent": "goal"}}
   ]

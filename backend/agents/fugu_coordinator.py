@@ -130,6 +130,17 @@ TRACE_CHARS = 1500          # so viel von Plan und Antworten landet im fugu_run-
 # (Rolle „fast“, durch die Datenschleuse) — und der Worker bekommt dann kein Gedächtnis, damit in der geprüften
 # Antwort nichts Persönliches stehen kann. Persönliches prüft weiter lokal. `fugu.ensemble.cloud_verifier: false`.
 NEUTRAL_WORKER_CONTEXT = "Du bist Trinity, ein kluger, direkter Freund."
+# 2026-10-29 (echt, E-Auto): die überarbeitete Antwort begann mit „Der Plan ist grundsätzlich gut strukturiert …
+# Hier ist die vollständige und korrigierte Antwort: ---“ — trotz der Bitte, nichts dergleichen zu schreiben
+_REVISION_PREAMBLE_RE = re.compile(
+    r"\A.{0,600}?\bhier\s+(?:ist|kommt|folgt)\s+(?:die|meine|eine)\s+(?:\w+\s+){0,4}?antwort\b[^\n]*\n"
+    r"(?:\s*(?:-{3,}|\*{3,}|_{3,})\s*\n)?", re.IGNORECASE | re.DOTALL)
+
+
+def strip_revision_preamble(answer: str) -> str:
+    """Den Vorspann einer Überarbeitung („Hier ist die korrigierte Antwort:“, Trennstrich) entfernen."""
+    cleaned = _REVISION_PREAMBLE_RE.sub("", str(answer or ""), count=1).strip()
+    return cleaned or str(answer or "").strip()
 
 
 def _has_numbers(text: str) -> bool:
@@ -512,6 +523,7 @@ class FuguCoordinator:
                     "darauf, dass sie überarbeitet wurde."
                 )
                 answer, source = self._ask_role(worker_model, system, revise, task_type)
+                answer = strip_revision_preamble(answer)
             if not answer:
                 break
             step = {"round": rounds, "answer": answer[:TRACE_CHARS], "source": source}

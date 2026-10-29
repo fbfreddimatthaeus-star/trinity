@@ -95,13 +95,14 @@ class WeatherService:
         self._forecasts: dict[str, tuple[float, dict]] = {}
 
     # ------------------------------------------------------------------
-    def geocode(self, name: str) -> dict | None:
-        """{"name", "country", "latitude", "longitude"} oder None (unbekannt / Netzfehler)."""
-        key = name.strip().lower()
+    def geocode(self, name: str, lang: str = "de") -> dict | None:
+        """{"name", "country", "latitude", "longitude"} oder None (unbekannt / Netzfehler). `lang`: Sprache des
+        Ortsnamens in der Antwort („Wien“ / „Vienna“)."""
+        key = f"{lang}:{name.strip().lower()}"
         if key in self._places:
             return self._places[key]
         try:
-            r = requests.get(GEOCODING_URL, params={"name": name, "count": 10, "language": "de", "format": "json"},
+            r = requests.get(GEOCODING_URL, params={"name": name, "count": 10, "language": lang, "format": "json"},
                              timeout=self.timeout)
             r.raise_for_status()
             results = r.json().get("results") or []
@@ -157,7 +158,7 @@ class WeatherService:
         if not name:
             self.last_error = "no_place"
             return None
-        place = self.geocode(name)
+        place = self.geocode(name, "en" if english else "de")
         data = self.forecast(place) if place else None
         if not data:
             return None

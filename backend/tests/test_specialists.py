@@ -196,3 +196,16 @@ def test_a_why_question_is_a_follow_up_only_when_short_or_with_a_referent():
     for text in ("Warum?", "Wieso nicht?", "Warum gerade das?", "Wieso ist er so früh gestorben?", "Why that one?",
                  "Warum hat sie das gemacht?"):
         assert fast_local_reason(text) == "anschluss", text
+
+
+def test_a_short_message_pointing_back_stays_local_but_an_article_is_not_a_pointer():
+    """2026-10-29 (lange Sitzung d05, Nachmittag): „Erklär das genauer.“ ging nach der Freigabe der Erklärfragen zu
+    Groq — ohne Verlauf erklärte Groq Trinitys eigene Regeln. „das“ vor einem Substantiv ist dagegen ein Artikel."""
+    from backend.services.specialists import fast_local_reason
+
+    for text in ("Erklär das genauer.", "Was ist das?", "Explain that again.", "Wie alt ist er geworden?",
+                 "Und was heißt das konkret?"):
+        assert fast_local_reason(text) == "anschluss", text
+    for text in ("Warum ist das Meer salzig?", "Was ist das BIP?", "Erklär mir das Ohmsche Gesetz.",
+                 "Wie funktioniert das Internet?"):
+        assert fast_local_reason(text) is None, text
