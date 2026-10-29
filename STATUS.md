@@ -2,6 +2,8 @@
 
 > Claude Code: Lies diese Datei + CLAUDE.md + TRINITY_Zieldatei.md am Anfang jeder Session. Fasse in 3 Sätzen zusammen was fertig ist, was offen ist, und womit du weitermachst. Dann arbeite ohne weitere Bestätigung.
 >
+> **Stand 2026-10-29 (abends):** Deine Entscheidungen umgesetzt (Erklärfragen über Groq, Groq prüft „Denk gründlich nach“, Wetter über Open-Meteo, Briefing ohne Gmail), danach ~2,5 h weitere Tests: lange Sitzung 120/130, ungesehene Fragen fehlerfrei, 20/20 persönliche Fragen lokal, Lecktest 0, Neuinstallation und Supervisor ok (Abschnitt ganz unten).
+>
 > **Stand 2026-10-28 (abends):** Fähigkeiten-Test-Plan umgesetzt (Phasen 1–5, Abschnitt ganz unten): Dashboard nur noch mit PIN, Wissensfragen mit „ich/unser“ über Groq, Rechner schließen und Ordnerpfade, Recherche über Wikipedia, keine doppelten Fakten, Whisper hört „Trinity“. Nachmessung 78/81. Offen mit deinem OK: Erklärfragen zu Groq, Wetter/Briefing, Wake-Word, zweistufige Antworten, stärkerer Deep-Prüfer.
 >
 > **Stand 2026-10-28 (Nachmittag):** Fähigkeiten-Test — jede Fähigkeit einmal echt (Abschnitt ganz unten). Gut: Gedächtnis, Code, Voice Loop 5/5, Stimmen, Wake-Word (6/6, aber aus), HUD, Display, Ziele, Lernen. Muss gefixt werden: Dashboard zeigt Gespräche ohne PIN im WLAN, Wissensfragen mit „ich/wir/Warum“ bleiben beim lokalen 7B (falsch/erfunden), Web-Recherche blockiert, Dateipfade, doppelte Fakten. Plan wartet auf Freigabe.
@@ -4385,3 +4387,53 @@ Unbeaufsichtigter Lauf, Trinity war aus. Plan = `long_session.json` plus 15 neue
 **Tests:** Backend 2338 grün, Electron 300, Scan 0 Funde, Schlüssel-Suche ohne neue Treffer. Echte Daten laut Prüfsummen unverändert, `settings.json`-Hash B93F3E7BD8091D39.
 
 **Nächster Schritt:** Tagestest am 30.10. um 9:00 — `datei-fokus` angehen; l04, die „WICHTIG:“-Kürzung und die Wortstellung in der vollen Sitzung bestätigen.
+
+## 2026-10-29 (Nachmittag/Abend) — Nutzer-Entscheidungen umgesetzt, danach ~2,5 h weitere Tests
+
+**Entscheidungen des Nutzers (29.10.)** zu den Punkten 1–5 vom 28.10.: 1 ja (Erklärfragen zu Groq), 2 „wie du meinst“ (stärkerer Prüfer), 3 ja (Wetter + Briefing), 4 nein (Wake-Word und zweistufige Antworten bleiben aus, DoD unverändert), 5 nein (kein wöchentlicher Fähigkeiten-Lauf). Danach „weitere Tests, 2,5 bis 3,5 h“. Gegen ~14:00 erreichte die Sitzung das Nutzungslimit, weiter ab ~17:00 — gezählt ist nur die Testzeit.
+
+**Umgesetzt** (`b737f2f`)
+- **Erklär-/Warum-Fragen** ohne Persönliches zuerst zu Groq; „Warum …“ ist nur kurz oder mit Bezugswort eine Anschlussfrage. CLAUDE.md-Routingzeile angepasst (Nutzer-OK).
+- **„Denk gründlich nach“:** allgemeine Fragen prüft Groq gpt-oss-120b (Prüfer-Prompts als feste Prompts der Datenschleuse registriert), der Worker bekommt dann kein Gedächtnis; persönliche prüft weiter llama3.1:8b; `fugu.ensemble.cloud_verifier`. Live: Groq vergab 3,0 und 2,0 mit konkreten Mängeln (vorher lokal 5,0 für Falsches).
+- **Wetter** (`weather_service.py`, neu): Open-Meteo ohne Schlüssel, hinaus geht nur der Ort; einwohnerstärkster Treffer mit Vorrang DE/AT/CH (sonst war „Bamberg“ das in South Carolina); heute/morgen/übermorgen/Wochentag/Wochenende; deutsch/englisch; `weather.enabled`, `weather.location`, `weather.countries`.
+- **Briefing ohne Gmail:** Begrüßung, Wetter am eingestellten Ort, aktive Ziele mit nächstem Schritt, Wochenkosten, Hinweis auf Gmail.
+
+**Weitere Tests**
+
+| Test | Ergebnis |
+|---|---|
+| Fähigkeiten-Lauf (48 Züge) | 91/95 -> Endstand nur noch d06 (Messartefakt) und d10 (Trinitys „mach … auf“) |
+| lange Sitzung (86 Züge) | 116/129 (Nachmittag) -> 116/130 -> **120/130** (Endstand); F 10/10, H 5/5, K 5/5, erstes Wort Median 2,1 s |
+| ungesehene Fragen (Privatordner) | Satz 1 21/21, Grenzfälle 33/33 Prüfungen (vorher 16/18 Züge) |
+| Datenschutz-Stresstest: 20 persönliche Fragen | 20/20 lokal, keine zu Groq, ehrlich, nichts erfunden |
+| Lecktest der Datenschleuse | mit Schleuse 0 Köder (ohne 34); neuer Prüferweg mit Ködern: 0 |
+| Ausfalltest (Groq + Gemini mit ungültigem Schlüssel) | lokal weiter, Prüfer fällt auf lokal zurück, Wetter läuft |
+| Trainingslager | 33/46 offen (34 heute früh); e01 erwartet noch „kein Wetter“ |
+| S2 offen (40 Fragen) | Intent 13/13, 2,0 erfunden pro 20 — beides Selbstfragen (Trinity) |
+| HUD / Display / Dashboard-Login | 12/12 (Chat mit Wissensfrage) / Bühne lässt Ecken frei / 401 ohne Token, Login ok |
+| echtes Schließen (HTA) / Voice Loop | bestanden / 5/5 |
+| Neuinstallation aus Git (`install.bat`) | Exit 0 in 4 min, Backend-Suite in der Kopie 2303 grün (22 übersprungen: optionale Pakete) |
+| Supervisor (kaputter Deploy) | 3 Abstürze -> automatischer `git revert`, Backend nach 9 s wieder da |
+
+**Unterwegs gefunden und behoben** (`cfb2533`, `1ad8d89`, `c7994f0`, `266c711`, `9e59811`)
+- „Erklär das genauer.“ ging nach der Freigabe der Erklärfragen ohne Verlauf zu Groq -> kurze Nachrichten mit Bezugswort sind Anschlussfragen („das“ vor einem Substantiv ist ein Artikel).
+- Der zweite Versuch nach einer chinesischen Antwort lief an der SSML-/„Fakt:“-Bereinigung vorbei -> Reihenfolge korrigiert.
+- „Denk gründlich nach“: Vorspann der Überarbeitung („Hier ist die korrigierte Antwort: ---“) fällt weg.
+- Bild mit abgelehntem Gemini-Schlüssel: richtige Meldung („lehnt den API-Key ab“), und das Bild verlässt das Gespräch (vorher landete die nächste, fremde Frage wieder beim Bild).
+- Wetter: klein getippte Orte, Pronomen sind kein Ort („bei mir“ ergab „Miri, Malaysia“), Ortsname in der Sprache der Frage.
+- Spracherkennung: „Was steht heute an?“ nach einem englischen Zug blieb englisch.
+- Routing: „Why do we have leap years?“ blieb lokal (have als Lebens-Wort); **„Was mache ich beruflich?“ ging einmal zu Groq**, weil Jev sich irrte -> „Was/Welche … ich“ ist jetzt immer persönlich, nur Anleitungs-Fragen („Wie öffne ich …“) entscheidet Jev.
+- Datei-Antworten sagten „Vom Code berechnet“ auch ohne Tabelle.
+- **Sicherheit:** `linie_s/runner.py` ließ `runner-box` und `s2-box` mit Kopien der settings.json samt Schlüsseln in `%TEMP%` liegen — gelöscht, der Runner räumt jetzt selbst auf (`--keep-box`). Der Tagestest fand heute früh einen ähnlichen Rest von gestern Abend.
+
+**Braucht dein OK / zur Info**
+- Trainingslager-Aufgabe e01 (`trainingslager-e01-wetter`): erwartet noch „weiß ich nicht“ zum Wetter — Vorschlag: erwarteter Intent `weather`.
+- Trag deinen Ort unter `weather.location` in settings.json ein, dann nennt das Briefing das Wetter (ohne Ort fragt Trinity nach).
+- `C:\trinity-vault` (vom 22.09., Beta-Test) liegt noch da: eine `identity.md` und eine Sitzungsnotiz. Löschen nur von Hand.
+- Weiter offen (Platzhalter „[Dein Name]“ in der Faktendatei).
+
+**Offen bei Claude:** `datei-fokus` — mit einer Datei im Gespräch laufen auch fremde Fragen über den Datei-Weg (heute: „Warum ist der Mond tagsüber zu sehen?“ lokal statt Groq). Bei Trinity unverändert (Frist 03.11.): Selbstwissen, Anschlussfragen, „mach … auf“, Floskeln.
+
+**Tests:** Backend 2341 grün, Electron 300, Scan 0 Funde. Echte Daten laut Prüfsummen unverändert, `settings.json`-Hash B93F3E7BD8091D39, keine Modelle geladen, keine Sandkästen mit Schlüsseln übrig.
+
+**Nächster Schritt:** Tagestest am 30.10. um 9:00 (Vergleich gegen 120/130); `datei-fokus` angehen.
