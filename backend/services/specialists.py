@@ -78,24 +78,27 @@ _MEMORY_RE = re.compile(r"erinner|weißt du noch|weisst du noch|gestern|vorhin|l
 # Task-Manager?“ -> erfundener Befehl. Ein Pronomen allein macht eine Frage nicht persönlich: „ich“ gleich nach einem
 # Fragewort („Wie öffne ich …“, „Kann ich …“) und „wir/uns/unser“ heißen nur „vielleicht“ (fast_local_reason ->
 # "pronomen") — dann entscheidet Jev. Possessiva (mein, mir, mich), andere Ich-Sätze und Lebens-Wörter bleiben lokal.
+# 2026-10-29 (Datenschutz-Stresstest): nur nach Anleitungs-Anfängen („Wie öffne ich …“, „Kann ich …“, „Wo finde
+# ich …“) — „Was trinke ich morgens?“, „Welche Sprache lerne ich?“, „What do I do for a living?“ fragen nach dem
+# eigenen Leben und gehen nie zu Groq; Jev irrte bei „Was mache ich beruflich?“ (lange Sitzung f04)
 _WEAK_I_RE = re.compile(
-    r"^(\s*(?:wie|wo|wann|was|womit|wodurch|woran|welche[nrsm]?|kann|könnte|koennte|darf|muss|soll|sollte)\b"
+    r"^(\s*(?:wie|wo|kann|könnte|koennte|darf|muss|soll|sollte)\b"
     r"(?:\s+[\w-]+){0,2}?)\s+ich\b|"
-    r"^(\s*(?:how|where|what|when|which|can|could|should)\b(?:\s+[\w-]+){0,2}?)\s+i\b", re.IGNORECASE)
+    r"^(\s*(?:how|where|can|could|should)\b(?:\s+[\w-]+){0,2}?)\s+i\b", re.IGNORECASE)
 _WEAK_WE_RE = re.compile(r"\b(?:wir|uns|unser\w*|we|us|our|ours)\b", re.IGNORECASE)
 _LIFE_RE = re.compile(
     r"\b(?:gern|gerne|lieblings\w*|mag|magst|heute|morgen|gestern|nächste\w*|naechste\w*|letzte\w*|termin\w*|"
     r"geburtstag\w*|urlaub\w*|familie|frau|mann|freund\w*|mutter|vater|eltern|schwester|bruder|kind\w*|chef\w*|"
     r"arbeit\w*|job|heiße|heisse|wohne|bin|war|habe|hab|hatte|fahren|fliegen|ziehen|"
     # 2026-10-29 (echt, lange Sitzung f04): „Was mache ich beruflich?“ ging zu Groq — Jev hielt es diesmal für
-    # allgemein. Beruf/Ausbildung sind immer persönlich, ebenso „Was mache ich …“ ohne „wenn/gegen/bei …“
-    r"beruf\w*|studier\w*|studium|ausbildung|schule|wohnort|"
+    # allgemein. Beruf/Ausbildung, Pläne und Wochenende sind mit „ich/wir“ immer persönlich
+    r"beruf\w*|studier\w*|studium|ausbildung|schule|wohnort|plan|plans|plän\w*|vorhab\w*|wochenende|weekend|"
+    r"live|living|work|study|born|"
     # 2026-10-29 (echt, Grenzfälle g06): „Why do we have leap years?“ blieb lokal — „have/had/was“ sind im Englischen
     # bloße Hilfsverben; „I have …“ ist über das „I“ ohnehin persönlich
     r"like|favou?rite|today|tomorrow|yesterday|birthday|wife|husband|friend\w*|mother|father|boss|am)\b"
     # „What did I have for lunch?“, „Where was I?“ — eigene Erlebnisse; „How do I …“ bleibt eine Anleitung
-    r"|\b(?:did|was|were|have|had)\s+i\b"
-    r"|^\s*was\s+(?:mache|tue|tu)\s+ich\b(?!.*\b(?:wenn|falls|gegen|bei|mit|damit|um)\b)",
+    r"|\b(?:did|was|were|have|had)\s+i\b",
     re.IGNORECASE)
 
 

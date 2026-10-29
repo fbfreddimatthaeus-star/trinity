@@ -227,5 +227,10 @@ def test_questions_about_the_users_own_doings_are_always_personal():
     for text in ("Was mache ich beruflich?", "Was mache ich am Wochenende?", "Was tue ich morgen?",
                  "Wo arbeite ich?", "Was studiere ich?"):
         assert fast_local_reason(text) == "persoenlich", text
-    for text in ("Was mache ich gegen Kopfschmerzen?", "Was mache ich, wenn das Auto nicht anspringt?"):
-        assert fast_local_reason(text) == "pronomen", text        # allgemeiner Rat — Jev entscheidet
+    # seit dem Datenschutz-Stresstest: „Was … ich“ ist immer persönlich — auch ein allgemeiner Rat bleibt dann lokal
+    for text in ("Was trinke ich morgens?", "Welche Sprache lerne ich gerade?", "What do I do for a living?",
+                 "Where do I live?", "Was ist unser Plan fürs Wochenende?", "Was mache ich gegen Kopfschmerzen?"):
+        assert fast_local_reason(text) == "persoenlich", text
+    for text in ("Wie öffne ich den Task-Manager?", "Wo finde ich in Windows die Systemsteuerung?",
+                 "Kann ich Kaffee einfrieren?", "How do I take a screenshot on Windows?"):
+        assert fast_local_reason(text) == "pronomen", text        # Anleitungen — Jev entscheidet
