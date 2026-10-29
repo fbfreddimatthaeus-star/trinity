@@ -549,6 +549,9 @@ class ProjectionService:
         return None
 
     def _image_from_bytes(self, data: bytes) -> str | None:
+        if len(data) > self.max_bytes:          # gilt auch für Base64/Data-URLs, nicht nur für Dateien
+            self.last_error = "too_large"
+            return None
         mime = sniff_image(data)
         if mime is None:
             self.last_error = "not_an_image"
@@ -683,6 +686,9 @@ class ProjectionService:
             data = data.get("path") or data.get("data")
         text = str(data or "").strip()
         if len(text) > 300 and re.fullmatch(r"[A-Za-z0-9+/=\s]+", text):
+            if len(text) * 3 // 4 > self.max_bytes:
+                self.last_error = "too_large"
+                return None
             raw = base64.b64decode(text, validate=False)
             name, suffix = "modell.glb", ".glb"
         else:

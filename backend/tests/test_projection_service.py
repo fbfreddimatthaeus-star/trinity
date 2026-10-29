@@ -122,6 +122,10 @@ def test_image_too_large(tmp_path):
     big = tmp_path / "gross.png"
     big.write_bytes(PNG * 10)
     assert service.project("image", str(big)) is None and service.last_error == "too_large"
+    encoded = base64.b64encode(PNG * 10).decode()
+    assert service.project("image", encoded) is None and service.last_error == "too_large"
+    assert service.project("image", "data:image/png;base64," + encoded) is None
+    assert service.project("model_3d", base64.b64encode(GLB * 20).decode()) is None and service.last_error == "too_large"
 
 
 def test_sniff_image():

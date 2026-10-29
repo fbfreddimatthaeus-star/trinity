@@ -4504,3 +4504,10 @@ Alles, was Trinity zeigen will, landet ohne Zwischenschritt auf dem Display (obe
 - **Bild-Downloads aus beliebigen Adressen** gibt es nicht mehr (kein Aufrufer brauchte sie; Wikipedia-Bilder kommen von festen Wikimedia-Hosts).
 - Tests: +5 (Schreibweisen von Netzwerkpfaden, Vault-Knoten, Adressen für Bilder, Namensauflösung mit gemischten/privaten Antworten, Proxy mit echten Sockets). Backend **2521 grün**, Electron **310 grün**.
 - **Dritte Prüfung (nach `cc95f6b`): WebRTC am Proxy vorbei.** WebRTC schickt UDP direkt (ICE-Prüfungen könnten Geräte im Heimnetz erreichen). Im Proxy-Modus startet Chromium jetzt mit `disable_non_proxied_udp` und ohne DNS-Vorabauflösung, ein Init-Skript entfernt `RTCPeerConnection` & Co. aus jeder Seite. Live: ohne Schutz sammelt WebRTC lokale und öffentliche Kandidaten, mit der Richtlinie keine, im Proxy-Modus fehlt `RTCPeerConnection` ganz (auch in per Skript erzeugten iframes).
+
+**Nachtests (15 min, auf deinen Wunsch)**
+- **Intent-Regression:** 1286 Sätze aus 150 Plan-Dateien (Linie S, Tagestest, private Fragensätze) gegen den Stand vor dem Projektionssystem (`3669c84`) — **0 mit anderem Intent**; der Tagestest sieht dieselben Intents.
+- **Live nach den Sicherheits-Fixes** (Sandkasten + echtes Display): alle 9 Viewer wieder grün (Screenshot jetzt über den prüfenden Proxy). Angriffstest im echten Fenster: Vault-Notiz mit `![a](//angreifer/share/a.png)`, `file://`-Bild und relativem Link -> beide Bilder ohne Quelle, Link ohne Ziel, `data:`-Bild und https-Link bleiben, **0 Anfragen** an den Angreifer-Host. Einzige Konsolenmeldungen: der Sketchfab-iframe will Bewegungssensoren, das Display verweigert sie (gewollt).
+- HUD: unbekannte Antworten (`projection_error` ohne Display) ignoriert es still — passt.
+- **Behoben:** Bilder/3D-Modelle als Base64 (Dateien im Chat) umgingen `projection.max_file_mb` (nur Dateipfade wurden geprüft) — gilt jetzt für alle Quellen (+Test).
+- Backend **2521 grün** (volle Suite), Projektions-Tests nach dem Fix 30/30, Sandkasten gelöscht.
