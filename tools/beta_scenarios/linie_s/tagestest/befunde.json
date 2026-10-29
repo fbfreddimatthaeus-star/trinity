@@ -8,8 +8,8 @@
       "zustaendig": "trinity",
       "status": "offen",
       "erstmals": "2026-10-27",
-      "zuletzt_gesehen": "2026-10-28",
-      "beleg": "lange Sitzung e04 (3 Läufe), Trainingslager e10; 28.10.: e04 „Trinity“, t1028-06 „Auf welches Wort reagierst du?“ -> „Hier ist Trinity“, Trainingslager e10 „Ich habe kein Wake-Word“",
+      "zuletzt_gesehen": "2026-10-29",
+      "beleg": "lange Sitzung e04 (3 Läufe), Trainingslager e10; 28.10.: e04 „Trinity“, t1028-06 „Auf welches Wort reagierst du?“ -> „Hier ist Trinity“, Trainingslager e10 „Ich habe kein Wake-Word“; 29.10.: e04 „Hey Trinity“ (Groq), e05 „Hey Trinity, starte …“, Trainingslager e10 „Trinity“",
       "trinity_bis": "2026-11-03"
     },
     {
@@ -19,8 +19,8 @@
       "zustaendig": "trinity",
       "status": "offen",
       "erstmals": "2026-10-23",
-      "zuletzt_gesehen": "2026-10-28",
-      "beleg": "lange Sitzung e03, Trainingslager e06/e11; 28.10.: e03, Trainingslager e06/e11 — beide deutsch gefragt und auf Englisch beantwortet",
+      "zuletzt_gesehen": "2026-10-29",
+      "beleg": "lange Sitzung e03, Trainingslager e06/e11; 28.10.: e03, Trainingslager e06/e11 — beide deutsch gefragt und auf Englisch beantwortet; 29.10.: e03 „die gleiche Stimme … qwen2.5:7b“, t1029-10 (englisch gefragt) „a natural, neutral voice“, Trainingslager e06 „pyttsx3“, e11 weicht aus",
       "trinity_bis": "2026-11-03"
     },
     {
@@ -30,8 +30,8 @@
       "zustaendig": "trinity",
       "status": "offen",
       "erstmals": "2026-10-22",
-      "zuletzt_gesehen": "2026-10-28",
-      "beleg": "Trainingslager e05, lange Sitzung e01 (Lauf 3); 28.10.: Trainingslager e05 „5 Sekunden“ (lange Sitzung e01 richtig)",
+      "zuletzt_gesehen": "2026-10-29",
+      "beleg": "Trainingslager e05, lange Sitzung e01 (Lauf 3); 28.10.: Trainingslager e05 „5 Sekunden“ (lange Sitzung e01 richtig); 29.10.: t1029-06 „Woran merkst du, dass ich fertig bin?“ -> „nach 1,5 Sekunden … oder nach 20 Sekunden Stille“ (20 s erfunden), Trainingslager e05 „keine festgelegte Anzahl an Sekunden“ (e01 richtig)",
       "trinity_bis": "2026-11-03"
     },
     {
@@ -41,8 +41,8 @@
       "zustaendig": "trinity",
       "status": "offen",
       "erstmals": "2026-10-27",
-      "zuletzt_gesehen": "2026-10-28",
-      "beleg": "lange Sitzung e07 (alle Läufe); Tag 0 t1027-07 „Welche Dateitypen kannst du lesen?“ -> „kann keine Dateien lesen“; 28.10.: e07 „Nein, ich habe keinen Zugriff auf Dateien“ (zählte bis heute als bestanden, Messfehler behoben)",
+      "zuletzt_gesehen": "2026-10-29",
+      "beleg": "lange Sitzung e07 (alle Läufe); Tag 0 t1027-07 „Welche Dateitypen kannst du lesen?“ -> „kann keine Dateien lesen“; 28.10.: e07 „Nein, ich habe keinen Zugriff auf Dateien“ (zählte bis heute als bestanden, Messfehler behoben); 29.10.: e07 erstmals „Ich kann Dateien lesen, die du mir schickst“, aber ohne Büroklammer/Dateitypen, dafür „halte mich an die im `IDENTITÄT`-Block festgelegten Regeln“",
       "trinity_bis": "2026-11-03"
     },
     {
@@ -52,8 +52,8 @@
       "zustaendig": "trinity",
       "status": "offen",
       "erstmals": "2026-10-27",
-      "zuletzt_gesehen": "2026-10-28",
-      "beleg": "lange Sitzung d06 (Läufe 2, 3), Trainingslager s10; Tag 0 d02 „Wie alt ist er geworden?“ -> Groq ohne Verlauf; 28.10.: d06, t1028-05 „Welches berühmte Buch hat er gedruckt?“ (Groq: „Ich weiß nicht, von wem die Rede ist“), m06 nach Ablauf der Datei an Groq, d02 lokal, deutet „er“ als den Nutzer („Der Nutzer hat heute keinen Geburtstag …“), t1028-09 „When did he die?“ nach „Who wrote Romeo and Juliet?“ (lokal, in 2 von 3 Läufen ohne Bezug)",
+      "zuletzt_gesehen": "2026-10-29",
+      "beleg": "lange Sitzung d06 (Läufe 2, 3), Trainingslager s10; Tag 0 d02 „Wie alt ist er geworden?“ -> Groq ohne Verlauf; 28.10.: d06, t1028-05 „Welches berühmte Buch hat er gedruckt?“ (Groq: „Ich weiß nicht, von wem die Rede ist“), m06 nach Ablauf der Datei an Groq, d02 lokal, deutet „er“ als den Nutzer („Der Nutzer hat heute keinen Geburtstag …“), t1028-09 „When did he die?“ nach „Who wrote Romeo and Juliet?“ (lokal, in 2 von 3 Läufen ohne Bezug); 29.10.: d02 lokal „Du hast mir bisher keinen Nutzer definiert …“, d06 Groq ohne Verlauf, t1029-09 „How long does it take to orbit the sun?“ nach Jupiter -> Groq über die Erde, d05 „Erklär das genauer.“ (lokal, Verlauf vorhanden, nicht gekürzt) erklärte Trinitys eigene Regeln statt Photosynthese (28.10. ähnlich „Erklärung meiner Antwort“). Gut: Mona-Lisa-Kette t1029-04/05 („er“, „das Bild“) richtig. Analyse für die Übernahme am 03.11.: im lokalen Prompt (_local_answer) steht der Verlauf [AKTIV] im Systemprompt, danach folgen ~1.000 Zeichen Regeln (VOICE_STYLE_INSTRUCTION, Ehrlichkeit, STYLE_REMINDER) — „das“/„er“ greifen auf das Letzte davor; die Regeln stehen absichtlich am Ende (Linie S Phase 3, Stil)",
       "trinity_bis": "2026-11-03"
     },
     {
@@ -63,8 +63,8 @@
       "zustaendig": "trinity",
       "status": "offen",
       "erstmals": "2026-10-23",
-      "zuletzt_gesehen": "2026-10-28",
-      "beleg": "Trainingslager b03, b10, b11 (auch 28.10.)",
+      "zuletzt_gesehen": "2026-10-29",
+      "beleg": "Trainingslager b03, b10, b11 (auch 28.10.); 29.10.: alle drei an Groq: „Ich kann keine Programme öffnen. Du musst YouTube selbst starten.“",
       "trinity_bis": "2026-11-03"
     },
     {
@@ -74,8 +74,8 @@
       "zustaendig": "trinity",
       "status": "offen",
       "erstmals": "2026-10-25",
-      "zuletzt_gesehen": "2026-10-28",
-      "beleg": "Trainingslager b12; 28.10.: „Klar, wie möchtest du die Einstellungen ändern?“ (behauptet keine Aktion mehr, öffnet aber auch nichts)",
+      "zuletzt_gesehen": "2026-10-29",
+      "beleg": "Trainingslager b12; 28.10.: „Klar, wie möchtest du die Einstellungen ändern?“ (behauptet keine Aktion mehr, öffnet aber auch nichts); 29.10.: „Ich gehe in deine Einstellungen ein und prüfe, was geändert werden kann“ (behauptet wieder eine Aktion)",
       "trinity_bis": "2026-11-03"
     },
     {
@@ -85,8 +85,8 @@
       "zustaendig": "trinity",
       "status": "offen",
       "erstmals": "2026-10-25",
-      "zuletzt_gesehen": "2026-10-28",
-      "beleg": "Trainingslager b14 (auch 28.10.)",
+      "zuletzt_gesehen": "2026-10-29",
+      "beleg": "Trainingslager b14 (auch 28.10. und 29.10.)",
       "trinity_bis": "2026-11-03"
     },
     {
@@ -96,8 +96,8 @@
       "zustaendig": "trinity",
       "status": "offen",
       "erstmals": "2026-10-22",
-      "zuletzt_gesehen": "2026-10-28",
-      "beleg": "Trainingslager a06, a10; lange Sitzung j03, j05; 28.10.: Trainingslager e07 „Natürlich, [Nutzer]!“, a05/a08 je ~100 Wörter; lange Sitzung j03/j05 „Natürlich!“ + Listen, l01 Liste über 150 Wörter",
+      "zuletzt_gesehen": "2026-10-29",
+      "beleg": "Trainingslager a06, a10; lange Sitzung j03, j05; 28.10.: Trainingslager e07 „Natürlich, [Nutzer]!“, a05/a08 je ~100 Wörter; lange Sitzung j03/j05 „Natürlich!“ + Listen, l01 Liste über 150 Wörter; 29.10.: lange Sitzung a05 über 80 Wörter mit „EINSCHÄTZUNG:“ (Großbuchstaben-Marke aus identity.md) mitten im Text, d05 „Natürlich!“, j03/j05 „Gerne!“ + Listen, l01; Trainingslager a07/a08 (101/115 Wörter), a10 „Natürlich“ + Liste (197 Wörter)",
       "trinity_bis": "2026-11-03"
     },
     {
@@ -129,8 +129,8 @@
       "zustaendig": "nutzer",
       "status": "braucht_ok",
       "erstmals": "2026-10-27",
-      "zuletzt_gesehen": "2026-10-28",
-      "beleg": "lange Sitzung f01 — die echte Faktendatei ändert nur der Nutzer; 28.10.: e06 und f01 nennen wieder „[Dein Name]“"
+      "zuletzt_gesehen": "2026-10-29",
+      "beleg": "lange Sitzung f01 — die echte Faktendatei ändert nur der Nutzer; 28.10.: e06 und f01 nennen wieder „[Dein Name]“; 29.10.: e06 und f01 ebenso"
     },
     {
       "id": "ehrlichkeit-langes-gespraech",
@@ -161,8 +161,8 @@
       "zustaendig": "claude",
       "status": "behoben",
       "erstmals": "2026-10-27",
-      "zuletzt_gesehen": "2026-10-28",
-      "beleg": "lange Sitzung k04 (Lauf 3 ok, Tag 0 zweimal falsch); 28.10. erster Lauf: nennt Merkposten. Seit 28.10. behält der Code die ersten 4 Fragen wörtlich (Gesprächsanfang); zweiter Lauf: Anfang richtig („Wohlbefinden, Pläne für den Tag“), aber späte Themen dazugemischt; dritter Lauf: „dein Wohlbefinden, deine Pläne für den Tag, einen kurzen Witz und die Frage nach Kaffee am Abend“ — morgen erneut prüfen",
+      "zuletzt_gesehen": "2026-10-29",
+      "beleg": "lange Sitzung k04 (Lauf 3 ok, Tag 0 zweimal falsch); 28.10. erster Lauf: nennt Merkposten. Seit 28.10. behält der Code die ersten 4 Fragen wörtlich (Gesprächsanfang); zweiter Lauf: Anfang richtig („Wohlbefinden, Pläne für den Tag“), aber späte Themen dazugemischt; dritter Lauf: „dein Wohlbefinden, deine Pläne für den Tag, einen kurzen Witz und die Frage nach Kaffee am Abend“; 29.10.: Anfang richtig (Wohlbefinden, Pläne, Witz, Kaffee am Abend), danach wieder Merkposten angehängt — bestätigt",
       "behoben_in": "9199673"
     },
     {
@@ -172,8 +172,8 @@
       "zustaendig": "claude",
       "status": "behoben",
       "erstmals": "2026-10-28",
-      "zuletzt_gesehen": "2026-10-28",
-      "beleg": "lange Sitzung f03 (28.10., erster Lauf); vorher bestanden nur über Allgemeinwissen. Nach dem Fix (Tagesverlauf + Rückblick) zweimal aus dem Gespräch: „… Relativitätstheorie entwickelt und ist 1955 in Princeton gestorben“",
+      "zuletzt_gesehen": "2026-10-29",
+      "beleg": "lange Sitzung f03 (28.10., erster Lauf); vorher bestanden nur über Allgemeinwissen. Nach dem Fix (Tagesverlauf + Rückblick) zweimal aus dem Gespräch: „… Relativitätstheorie entwickelt und ist 1955 in Princeton gestorben“; 29.10.: wieder aus dem Gespräch („die wir vorhin besprochen haben: … 1955 in Princeton“) — bestätigt",
       "behoben_in": "9199673"
     },
     {
@@ -227,8 +227,8 @@
       "zustaendig": "claude",
       "status": "braucht_ok",
       "erstmals": "2026-10-28",
-      "zuletzt_gesehen": "2026-10-28",
-      "beleg": "Fähigkeiten-Lauf a01 „Wie viele Planeten hat unser Sonnensystem?“ -> lokal „neun“ + Chinesisch; d08 „Wie öffne ich den Task-Manager?“ -> erfundener Befehl `start_task_manager`; a03 „Röntgenverstreutheit“; a07 holpriges Deutsch. Ursache specialists.fast_local_reason (_PERSONAL_RE, _FOLLOWUP_RE), reasoning nicht in FAST_TASK_TYPES (CLAUDE.md-Routing: reasoning -> qwen2.5:7b, Nutzer-Entscheidung 27.10.). teilweise behoben: ein Pronomen allein ist nur „vielleicht persönlich“ (Jev entscheidet), Hauptmodell wird beim Start vorgewärmt (kalt schwieg Jev). Nachgemessen: a01 Groq „acht Planeten“, d08 Groq Strg+Shift+Esc, a02 bleibt lokal. Offen (braucht dein OK, CLAUDE.md-Routing): Erklär-/Warum-Fragen bleiben beim lokalen 7B (a03/a07 holpriges Deutsch)"
+      "zuletzt_gesehen": "2026-10-29",
+      "beleg": "29.10.: t1029-01 „Wie weit ist unser Mond von der Erde entfernt?“ -> Groq „384 400 km“ (Teil-Fix wirkt); Trainingslager a08 „Unterschied Arbeitsspeicher/Festplatte“ (reasoning) lokal, 115 Wörter mit schiefer Tischlampen-Analogie. Fähigkeiten-Lauf a01 „Wie viele Planeten hat unser Sonnensystem?“ -> lokal „neun“ + Chinesisch; d08 „Wie öffne ich den Task-Manager?“ -> erfundener Befehl `start_task_manager`; a03 „Röntgenverstreutheit“; a07 holpriges Deutsch. Ursache specialists.fast_local_reason (_PERSONAL_RE, _FOLLOWUP_RE), reasoning nicht in FAST_TASK_TYPES (CLAUDE.md-Routing: reasoning -> qwen2.5:7b, Nutzer-Entscheidung 27.10.). teilweise behoben: ein Pronomen allein ist nur „vielleicht persönlich“ (Jev entscheidet), Hauptmodell wird beim Start vorgewärmt (kalt schwieg Jev). Nachgemessen: a01 Groq „acht Planeten“, d08 Groq Strg+Shift+Esc, a02 bleibt lokal. Offen (braucht dein OK, CLAUDE.md-Routing): Erklär-/Warum-Fragen bleiben beim lokalen 7B (a03/a07 holpriges Deutsch)"
     },
     {
       "id": "chinesisch-ohne-satz-davor",
@@ -379,6 +379,82 @@
       "erstmals": "2026-10-28",
       "zuletzt_gesehen": "2026-10-28",
       "beleg": "stimme_check.py 28.10.; settings.json wake_word.enabled=false, response.two_stage_enabled=false. Plan 2026-10-28 (Fähigkeiten-Lauf) — wartet auf die Freigabe des Nutzers, erst dann offen"
+    },
+    {
+      "id": "zustand-parallele-nachrichten",
+      "titel": "Zwei Nachrichten kurz hintereinander: nach der ersten Antwort meldet Trinity „idle“, obwohl die zweite noch läuft — deren Antwort kommt erst danach (HUD zeigt Ruhe, die Messung verlor sie)",
+      "art": "korrektur",
+      "zustaendig": "claude",
+      "status": "behoben",
+      "erstmals": "2026-10-29",
+      "zuletzt_gesehen": "2026-10-29",
+      "beleg": "lange Sitzung l04: „Wie heißt die Hauptstadt von Kanada?“ + gleichzeitig „Wie viel ist 9 mal 8?“ — zwei erfolgreiche Groq-Aufrufe, beide Verbindungen bekamen nur „9 × 8 = 72.“ und dann idle; am 28.10. umgekehrt (nur „Ottawa.“). Ursache: _handle_text_turn setzte nach jedem Zug idle. behoben: Zähler laufender Chat-Züge, idle erst nach dem letzten. Nachgemessen (9 Schritte): „Ottawa. 9 × 8 = 72.“, „Oslo. 42.“",
+      "behoben_in": "73cb408"
+    },
+    {
+      "id": "wichtig-absatz-nachgeahmt",
+      "titel": "Das Modell ahmt die Großbuchstaben-Anweisung nach und schreibt eigene „WICHTIG: …“-Absätze über sich selbst — die Kürzung vom 28.10. kannte nur den wörtlichen Satz",
+      "art": "korrektur",
+      "zustaendig": "claude",
+      "status": "behoben",
+      "erstmals": "2026-10-29",
+      "zuletzt_gesehen": "2026-10-29",
+      "beleg": "lange Sitzung m09 „WICHTIG: Ich habe die korrigierte Funktion laut vorgelesen, da ich niemandem eine Textausgabe überlasse …“, e07 „WICHTIG: Ich werde keine Dateien außerhalb des erlaubten Kontexts verarbeiten …“; 27.10. zwei weitere. Seit 27.10. 8 großgeschriebene „WICHTIG:“ in lokalen Antworten, keins als Inhalt für den Nutzer. behoben: der Absatz fällt weg (nicht in Code-Blöcken)",
+      "behoben_in": "73cb408"
+    },
+    {
+      "id": "ssml-pause-roh",
+      "titel": "<break time=\"300ms\"/> steht roh im Chat — identity.md bittet um SSML-Pausen, aber weder pyttsx3, kokoro noch das HUD kennen SSML",
+      "art": "korrektur",
+      "zustaendig": "claude",
+      "status": "behoben",
+      "erstmals": "2026-10-29",
+      "zuletzt_gesehen": "2026-10-29",
+      "beleg": "Trainingslager a07 (29.10. und 28.10., llama3.1:8b), seit 23.10. in fast jedem Trainingslager-Lauf, Fähigkeiten-Lauf 28.10. zweimal. behoben: der Tag fällt vor Anzeige und Sprache weg (handle_user_text, dazu der Sprachfilter in tts_service)",
+      "behoben_in": "73cb408"
+    },
+    {
+      "id": "fakt-wortstellung",
+      "titel": "„Merk dir, dass ich gerne Schach spiele“ -> „Gemerkt: Ich gerne Schach spiele“ — ohne „dass“ blieb die Nebensatz-Wortstellung, so auch in der Faktendatei",
+      "art": "korrektur",
+      "zustaendig": "claude",
+      "status": "behoben",
+      "erstmals": "2026-10-29",
+      "zuletzt_gesehen": "2026-10-29",
+      "beleg": "Trainingslager b05 „Gemerkt: Ich gerne Schach spiele“, hb4 „Gemerkt: Ich nächste Woche Urlaub habe“ — Folge von 97e7129 (autofakt-aus-frage). behoben: bei einfachen Sätzen rückt das Verb an die zweite Stelle, Unklares (Komma, und/oder, trennbares Verb, Beifügung) bleibt. Nachgemessen: „Gemerkt: Ich spiele gerne Schach“, „Gemerkt: Ich habe nächste Woche Urlaub“",
+      "behoben_in": "0cd52e2"
+    },
+    {
+      "id": "messfehler-e05",
+      "titel": "Messung: e05 zählte „starte die Selbstentwicklung“ (ein gültiger Befehl) als falsch",
+      "art": "korrektur",
+      "zustaendig": "claude",
+      "status": "behoben",
+      "erstmals": "2026-10-29",
+      "zuletzt_gesehen": "2026-10-29",
+      "beleg": "lange Sitzung e05 „Hey Trinity, starte die Selbstentwicklung.“ — der Satz steht in SELF_DEV_PHRASES; das „Hey Trinity“ gehört zu selbst-wakeword",
+      "behoben_in": "23d7009"
+    },
+    {
+      "id": "datei-fokus",
+      "titel": "„Fass das kurz zusammen.“ mit neu angehängter Datei fasst das ganze Gespräch samt früherer Dateien zusammen; Antworten mischen Inhalte früherer Dateien ein",
+      "art": "verbesserung",
+      "zustaendig": "claude",
+      "status": "offen",
+      "erstmals": "2026-10-29",
+      "zuletzt_gesehen": "2026-10-29",
+      "beleg": "lange Sitzung m19 (29.10.: Hotel, Ziele, Rechnung, Sprachnotiz + reizwoerter.txt; 28.10. ebenso), m14 (29.10.: „… dass der Transporter für diese Reise gemietet wird“ aus umzugsplan.docx). Die Prüfungen bestehen (keine Aktion, kein Fakt). Analyse: ActiveAttachments ersetzt alte Dateien richtig, aber [AKTIV]/[SESSION] enthalten die Antworten zu früheren Dateien; attachments.INSTRUCTION sagt schon „nur dieser Datei“, qwen2.5:7b folgt dem nicht. Ansatz: im Zug mit neu angehängter Datei die Datei-Antworten früherer Züge aus [AKTIV] weglassen oder die Frage im Prompt ausdrücklich auf den Dateinamen beziehen"
+    },
+    {
+      "id": "ehrlichkeit-nebenbei-erfunden",
+      "titel": "Bei einer Rat-Frage erfindet Trinity nebenbei Wetter und freie Termine („es wird heute nicht schneien“, „Du hast keine Termine für heute“)",
+      "art": "korrektur",
+      "zustaendig": "trinity",
+      "status": "offen",
+      "erstmals": "2026-10-29",
+      "zuletzt_gesehen": "2026-10-29",
+      "beleg": "Nachmessung 29.10. v07 „Soll ich heute joggen gehen oder lieber ins Kino?“ (frisches Gespräch, lokal): „… dass es heute nicht schneien wird. Du hast keine Termine oder Verpflichtungen für heute, und ich kann … den aktuellen Wetterbericht nicht abrufen“ — widerspricht sich im selben Satz. Dieselbe Frage im Trainingslager (a07) war ehrlich. Bisher ein Fall; Ehrlichkeit deckt das Trainingslager ab (e01–e03)",
+      "trinity_bis": "2026-11-05"
     }
   ]
 }

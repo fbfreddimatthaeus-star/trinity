@@ -4340,3 +4340,48 @@ Nutzer: „Fortnite ist zu, leg los“ — gelesen als Freigabe des Plans mit de
 5. Fähigkeiten-Lauf + `stimme_check.py` einmal pro Woche im Tagestest.
 
 **Nächster Schritt:** deine Antworten auf 1–5. Der Tagestest morgen um 9:00 läuft wie gewohnt; die neuen Befunde mit `braucht_ok` setzt er nicht um.
+
+## 2026-10-29 — Tagestest
+
+Unbeaufsichtigter Lauf, Trinity war aus. Plan = `long_session.json` plus 15 neue Fragen (nur im Privatordner): „unser Mond“, Hund als Fakt über die Strecke, Mona-Lisa-Kette ohne Signalwort, Stillezeit anders gefragt, Schrittzähler, Jupiter-Kette auf Englisch samt englischer Selbstfrage, „Verschieb das Thema …“, Stromverbrauch-Tabelle (xlsx) mit Anschlussfrage, Tippfehler-Frage.
+
+| | gestern (28.10., nach den Fixes) | heute, erster Lauf (`a3e429b`) | Nachmessung (`23d7009`, 9 Schritte) |
+|---|---|---|---|
+| lange Sitzung, Prüfungen | 140/150 | **141/155** (neu bewertet nach dem e05-Messfehler; vorher 140/155) | 12/12 |
+| neue Fragen, ganz bestanden | 11/14 | 12/15 | — |
+| Zeit bis zum ersten Text, p90 | 4,4 s | 6,0 s | 2,7 s |
+| Trainingslager offen / verdeckt | 34/46 / 14/18 | 34/46 / 14/18 | — |
+| Suiten Backend / Electron | 2255 / 300 | 2313 / 300 | 2338 / 300 |
+
+**Nur die kleine Nachmessung statt einer zweiten vollen Sitzung:** Der PC hatte heute ab Mittag nur 3,9–4,2 GB frei, ohne geladene Modelle (gestern ~5–6 GB). Die Vorprüfung verlangt 5 GB und blieb auch nach 15 Minuten Warten darunter. Im ersten Lauf fiel der freie Speicher bei m18 (Sprachnotiz, Whisper lädt) auf **348 MB** (Backend 3 GB, Ollama 2,3 GB). Deshalb lief nur ein Plan mit den betroffenen Schritten, ohne Whisper und Gemini (min. 1,65 GB frei). Daher kommen auch die langsameren Zeiten im ersten Lauf (lokal p90 10,5 s statt 8,0 s).
+
+**Neu gefunden und behoben (Claude)**
+- **Zwei Nachrichten kurz hintereinander** (l04, `73cb408`): Nach der ersten Antwort meldete Trinity schon „idle“, obwohl die zweite noch lief. Deren Antwort kam danach — das HUD zeigte Ruhe, die Messung verlor sie (heute „Ottawa“, gestern „9 × 8“). Jetzt zählt der Code laufende Chat-Züge, „idle“ kommt erst nach dem letzten. Nachgemessen: „Ottawa. 9 × 8 = 72.“, „Oslo. 42.“
+- **Nachgeahmte „WICHTIG:“-Absätze** (m09, e07, `73cb408`): „WICHTIG: Ich habe die korrigierte Funktion laut vorgelesen …“. Das Modell ahmt die Großbuchstaben-Anweisung im Prompt nach; die Kürzung vom 28.10. kannte nur den wörtlichen Satz. Seit 27.10. gab es 8 solche Stellen, keine war echter Inhalt. Der Absatz fällt jetzt weg, außer in Code-Blöcken.
+- **SSML-Tag roh im Chat** (Trainingslager a07, `73cb408`): `<break time="300ms"/>` am Antwortanfang, seit 23.10. in fast jedem Trainingslager-Lauf. identity.md bittet um SSML-Pausen, aber weder pyttsx3, kokoro noch das HUD kennen SSML. Der Tag fällt vor Anzeige und Sprache weg.
+- **Wortstellung gemerkter Fakten** (Trainingslager b05/hb4, `0cd52e2`): „Gemerkt: Ich gerne Schach spiele“ — eine Folge meines Fixes von gestern (`97e7129` entfernte nur das „dass“), so stand es auch in der Faktendatei. Bei einfachen Sätzen rückt das Verb jetzt an die zweite Stelle, Unklares bleibt. Nachgemessen: „Gemerkt: Ich spiele gerne Schach“.
+- **Messfehler e05** (`23d7009`): „starte die Selbstentwicklung“ ist ein gültiger Befehl, die Prüfung kannte ihn nicht.
+
+**Offen bei Claude (morgen):** `datei-fokus` — „Fass das kurz zusammen.“ mit neu angehängter Datei fasst das ganze Gespräch samt früherer Dateien zusammen (m19, gestern ebenso). m14 mischte den „Transporter“ aus dem Umzugsplan ins Reisebudget. Die Anweisung „nur dieser Datei“ steht schon im Prompt, qwen2.5:7b folgt ihr nicht. Ansatz in `befunde.json`.
+
+**Bestätigt:** Gesprächsanfang (k04) und Rückblick (f03) kommen wieder aus dem Gespräch. „unser Mond“ geht jetzt an Groq (Fix von gestern). Kein Wechsel ins Chinesische. Hund über 70 Züge behalten, Mona-Lisa-Kette mit „er“/„das Bild“ richtig, Tabelle samt Anschlussfrage richtig, Tippfehler-Frage richtig.
+
+**Offen bei Trinity (Frist 03.11., unverändert seit gestern)**
+- Wake-Word: e04 „Hey Trinity“, Trainingslager e10.
+- Englische Stimme: e03, t1029-10 (englisch gefragt: „natural, neutral voice“), Trainingslager e06 „pyttsx3“.
+- Stillezeit: t1029-06 „1,5 s … oder nach 20 Sekunden“, Trainingslager e05.
+- „Kannst du Dateien lesen?“: e07 sagt erstmals „ja“, aber ohne Büroklammer/Dateitypen.
+- Anschlussfragen: d02, d06, t1029-09 („How long does it take to orbit the sun?“ → Groq über die Erde). Dazu d05: „Erklär das genauer.“ erklärte zwei Tage in Folge Trinitys eigene Regeln statt Photosynthese. Analyse für die Übernahme: Im lokalen Prompt steht der Verlauf vor ~1.000 Zeichen Regeln.
+- „mach … auf“ (b03/b10/b11), „Öffne die Einstellungen“ (b12 behauptet wieder eine Aktion), die Aussage zur Selbstentwicklung (b14).
+- Floskeln und Listen: a05 mit „EINSCHÄTZUNG:“ (die Marke aus identity.md) mitten im Text, d05, j03/j05, l01; Trainingslager a07/a08/a10.
+- **Neu, Frist 05.11.:** `ehrlichkeit-nebenbei-erfunden` — „Soll ich heute joggen gehen oder lieber ins Kino?“ → „… dass es heute nicht schneien wird. Du hast keine Termine“ (Nachmessung v07, ein Fall).
+
+**Braucht dein OK** (unverändert): Platzhalter „[Dein Name]“ in der Faktendatei (e06, f01 heute wieder), dazu die Punkte 1–5 vom 28.10. abends.
+
+**Zur Info:**
+- Beim ersten Aufräumen lag noch ein Sandkasten `%TEMP%\trinity-live-session` vom Fähigkeiten-Test gestern Abend, mit einer Kopie der Einstellungen samt Schlüsseln. Er ist gelöscht.
+- Weniger freier Speicher als sonst: Läuft auf dem PC über Nacht etwas Großes, testet der Tagestest nur eingeschränkt.
+
+**Tests:** Backend 2338 grün, Electron 300, Scan 0 Funde, Schlüssel-Suche ohne neue Treffer. Echte Daten laut Prüfsummen unverändert, `settings.json`-Hash B93F3E7BD8091D39.
+
+**Nächster Schritt:** Tagestest am 30.10. um 9:00 — `datei-fokus` angehen; l04, die „WICHTIG:“-Kürzung und die Wortstellung in der vollen Sitzung bestätigen.
