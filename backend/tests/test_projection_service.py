@@ -18,6 +18,15 @@ from backend.services import self_optimize, token_log
 from backend.services.projection_service import ProjectionService, parse_dot, problem_text, sniff_image
 
 PNG = b"\x89PNG\r\n\x1a\n" + b"\x00" * 32
+
+
+def fake_dns(mapping):
+    """socket.getaddrinfo-Ersatz: Name -> IP (fehlt der Name: nicht auflösbar)."""
+    def resolve(host, *_args, **_kwargs):
+        if host not in mapping:
+            raise OSError("nicht auflösbar")
+        return [(2, 1, 6, "", (mapping[host], 0))]
+    return resolve
 GLB = b"glTF" + b"\x02\x00\x00\x00" + b"\x00" * 24
 
 
@@ -122,7 +131,8 @@ def test_sniff_image():
     assert sniff_image(b"%PDF-1.7") is None
 
 
-def test_screenshot_via_capture_function_only_for_public_urls():
+def test_screenshot_via_capture_function_only_for_public_urls(monkeypatch):
+    monkeypatch.setattr(ps.socket, "getaddrinfo", fake_dns({"heise.de": "193.99.144.85", "example.org": "93.184.215.14"}))
     calls = []
     service, _ = make(screenshot_fn=lambda url: calls.append(url) or PNG)
     shown = service.project("screenshot", "heise.de")
@@ -222,10 +232,88 @@ def test_markdown_text_and_files(tmp_path):
     assert service.project("markdown", "   ") is None and service.last_error == "empty"
     note = tmp_path / "notiz.md"
     note.write_text("# Notiz\nInhalt", encoding="utf-8")
-    assert service.project("markdown", str(note))["data"] == "# Notiz\nInhalt"
+    assert service.file_markdown(note) == "# Notiz\nInhalt"
     code = tmp_path / "skript.py"
     code.write_text("print('hi')\n", encoding="utf-8")
-    assert service.project("markdown", str(code))["data"].startswith("# skript.py\n\n```python\nprint('hi')")
+    assert service.file_markdown(code).startswith("# skript.py\n\n```python\nprint('hi')")
+
+
+def test_markdown_text_is_never_read_as_a_file_path(tmp_path, monkeypatch):
+    """Sicherheitsprüfung 2026-10-29: antwortet das Modell nur „config/settings.json“, darf „zeig das auf dem
+    Bildschirm“ nicht die Datei mit den Schlüsseln zeigen."""
+    monkeypatch.setattr(ps, "PROJECT_ROOT", tmp_path)
+    (tmp_path / "config").mkdir()
+    (tmp_path / "config" / "settings.json").write_text('{"api_key": "geheim"}', encoding="utf-8")
+    service, _ = make()
+    assert service.project("markdown", "config/settings.json")["data"] == "config/settings.json"
+    assert service.project("markdown", str(tmp_path / "config" / "settings.json"))["data"].endswith("settings.json")
+
+
+def test_network_paths_are_never_opened(tmp_path):
+    service, _ = make()
+    for unc in ("\\\\angreifer\\share\\bild.png", "//angreifer/share/bild.png", "file://angreifer/share/bild.png"):
+        assert service.resolve_file(unc, ps.IMAGE_TYPES) is None and service.last_error == "not_allowed"
+        assert service.project("image", unc) is None
+
+
+def test_public_target_checks_the_resolved_address(monkeypatch):
+    monkeypatch.setattr(ps.socket, "getaddrinfo", fake_dns({"oeffentlich.de": "93.184.215.14", "rebind.example": "127.0.0.1",
+                                                            "router.example": "192.168.178.1"}))
+    assert ps.public_target("https://oeffentlich.de/x") is True
+    assert ps.public_target("https://rebind.example/") is False      # Name zeigt auf den eigenen Rechner
+    assert ps.public_target("http://router.example/") is False       # Name zeigt ins Heimnetz
+    assert ps.public_target("https://gibtsnicht.example/") is False   # nicht auflösbar
+    assert ps.public_target("http://127.0.0.1:8080/") is False and ps.public_target("ftp://x.de/") is False
+
+
+def test_screenshot_browser_blocks_private_requests_and_redirects(monkeypatch):
+    monkeypatch.setattr(ps.socket, "getaddrinfo", fake_dns({"seite.de": "93.184.215.14", "cdn.de": "151.101.1.1",
+                                                            "intern.example": "10.0.0.5"}))
+    created = []
+
+    class FakeBrowser:
+        final_url = "https://seite.de/"
+
+        def __init__(self, headless=True, timeout_ms=0, request_filter=None):
+            self.request_filter = request_filter
+            self.last_error = None
+            created.append(self)
+
+        def navigate(self, url):
+            return True
+
+        def current_url(self):
+            return FakeBrowser.final_url
+
+        def screenshot(self):
+            return PNG
+
+        def close(self):
+            pass
+
+    import backend.services.web_browser_service as wbs
+
+    monkeypatch.setattr(wbs, "WebBrowserService", FakeBrowser)
+    service, _ = make()
+    assert service.capture_screenshot("https://seite.de/") == PNG
+    allowed = created[-1].request_filter
+    assert allowed("https://seite.de/bild.png") and allowed("https://cdn.de/app.js") and allowed("data:image/png;base64,x")
+    assert not allowed("http://192.168.178.1/login") and not allowed("http://intern.example/")
+    assert not allowed("http://localhost:8765/") and not allowed("file:///C:/Windows/win.ini")
+    FakeBrowser.final_url = "http://intern.example/admin"           # Weiterleitung ins Heimnetz
+    assert service.capture_screenshot("https://seite.de/") is None and service.last_error == "not_allowed"
+
+
+def test_download_revalidates_every_redirect(monkeypatch):
+    monkeypatch.setattr(ps.socket, "getaddrinfo", fake_dns({"bilder.de": "93.184.215.14", "intern.example": "10.0.0.5"}))
+    redirect = MagicMock(is_redirect=True, headers={"Location": "http://intern.example/geheim.png"})
+    redirect.__enter__ = MagicMock(return_value=redirect)
+    redirect.__exit__ = MagicMock(return_value=False)
+    get = MagicMock(return_value=redirect)
+    monkeypatch.setattr(ps.requests, "get", get)
+    service, _ = make()
+    assert service._download("https://bilder.de/bild.png") is None and service.last_error == "not_allowed"
+    assert get.call_count == 1 and get.call_args.kwargs["allow_redirects"] is False
 
 
 def test_video_urls_and_files(tmp_path):

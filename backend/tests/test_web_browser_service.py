@@ -36,6 +36,28 @@ def test_navigate_starts_browser_and_returns_true():
     browser.new_page.assert_called_once()
 
 
+def test_request_filter_aborts_requests_it_rejects():
+    """2026-10-29 (Display-Screenshots): jede Anfrage der Seite läuft durch den Filter."""
+    factory, page, _browser, _pw = make_mocked_playwright()
+    service = WebBrowserService(request_filter=lambda url: url.startswith("https://ok.de"))
+    with patch("playwright.sync_api.sync_playwright", factory):
+        assert service.navigate("https://ok.de") is True
+    pattern, handler = page.route.call_args.args
+    assert pattern == "**/*"
+    good, bad = MagicMock(), MagicMock()
+    good.request.url, bad.request.url = "https://ok.de/a.png", "http://192.168.0.1/"
+    handler(good)
+    handler(bad)
+    good.continue_.assert_called_once()
+    bad.abort.assert_called_once()
+    good.abort.assert_not_called()
+    bad.continue_.assert_not_called()
+    plain_factory, plain_page, _b, _p = make_mocked_playwright()
+    with patch("playwright.sync_api.sync_playwright", plain_factory):
+        WebBrowserService().navigate("https://ok.de")
+    plain_page.route.assert_not_called()
+
+
 def test_navigate_without_url_returns_false_without_starting_browser():
     factory, _page, _browser, _pw = make_mocked_playwright()
     with patch("playwright.sync_api.sync_playwright", factory):

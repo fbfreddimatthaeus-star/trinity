@@ -32,9 +32,12 @@ DEFAULT_TIMEOUT_MS = 15000
 
 
 class WebBrowserService:
-    def __init__(self, headless: bool = True, timeout_ms: int = DEFAULT_TIMEOUT_MS):
+    def __init__(self, headless: bool = True, timeout_ms: int = DEFAULT_TIMEOUT_MS, request_filter=None):
         self.headless = headless
         self.timeout_ms = timeout_ms
+        # Optional (2026-10-29, Display-Screenshots): Callable[[url], bool] — jede Anfrage der Seite (Dokument,
+        # Bilder, Skripte), für die er False liefert, wird abgebrochen (z. B. Ziele im Heimnetz).
+        self.request_filter = request_filter
         self._playwright = None
         self._browser = None
         self._page = None
@@ -61,6 +64,9 @@ class WebBrowserService:
             self._browser = self._playwright.chromium.launch(headless=self.headless)
             self._page = self._browser.new_page()
             self._page.set_default_timeout(self.timeout_ms)
+            if self.request_filter is not None:
+                allowed = self.request_filter
+                self._page.route("**/*", lambda route: route.continue_() if allowed(route.request.url) else route.abort())
             self.last_error = None
             return True
         except Exception as exc:  # noqa: BLE001 — Regel 4: ein kaputter Start darf Trinity nie crashen

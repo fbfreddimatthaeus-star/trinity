@@ -31,9 +31,11 @@ from __future__ import annotations
 
 import ast
 import base64
+import ipaddress
 import json
 import logging
 import re
+import socket
 import threading
 import time
 import urllib.parse
@@ -103,6 +105,22 @@ def problem_text(error: str | None, english: bool = False) -> str:
     german, eng = _PROBLEMS.get(str(error or ""), ("Das konnte ich gerade nicht aufs Display bringen.",
                                                    "I couldn't put that on the display."))
     return eng if english else german
+
+
+def public_target(url: str) -> bool:
+    """http(s) zu einem öffentlichen Ziel — auch nach der Namensauflösung. is_public_http_url prüft nur die Schreibweise;
+    ein Name, der auf 127.0.0.1 oder ins Heimnetz zeigt (Router, Dashboard), fiele sonst durch (Sicherheitsprüfung
+    2026-10-29). Nicht auflösbar = nicht erlaubt."""
+    from backend.services.web_search_service import is_public_http_url
+
+    if not is_public_http_url(url):
+        return False
+    host = urllib.parse.urlparse(url).hostname or ""
+    try:
+        addresses = {info[4][0] for info in socket.getaddrinfo(host, None)}
+        return bool(addresses) and all(ipaddress.ip_address(a.split("%")[0]).is_global for a in addresses)
+    except (OSError, UnicodeError, ValueError):
+        return False
 
 
 def _now_iso() -> str:
@@ -486,6 +504,10 @@ class ProjectionService:
             return None
         if text.lower().startswith("file:///"):
             text = urllib.parse.unquote(text[8:])
+        if text.startswith(("\\\\", "//")) or text.lower().startswith("file://"):
+            # Netzwerkpfade nie öffnen: schon der Zugriff schickt unter Windows die Anmeldung (NTLM) an den Server
+            self.last_error = "not_allowed"
+            return None
         name = Path(text)
         candidates = [name] if name.is_absolute() else []
         roots = [PROJECT_ROOT, self._vault()] if restricted else self.search_roots()
@@ -517,30 +539,34 @@ class ProjectionService:
         return None
 
     def _download(self, url: str, limit: int | None = None) -> tuple[bytes, str] | None:
-        from backend.services.web_search_service import is_public_http_url
-
         if not self.online_lookups:
             self.last_error = "offline"
             return None
-        if not is_public_http_url(url):
-            self.last_error = "not_allowed"
-            return None
         limit = limit or self.max_bytes
         try:
-            with requests.get(url, timeout=self.timeout, stream=True,
-                              headers={"User-Agent": "Trinity/1.0 (persoenlicher Assistent)"}) as resp:
-                resp.raise_for_status()
-                data = b""
-                for chunk in resp.iter_content(65536):
-                    data += chunk
-                    if len(data) > limit:
-                        self.last_error = "too_large"
-                        return None
-                return data, resp.headers.get("Content-Type", "").split(";")[0].strip()
+            for _ in range(4):   # Weiterleitungen von Hand: jedes Ziel wird erneut geprüft
+                if not public_target(url):
+                    self.last_error = "not_allowed"
+                    return None
+                with requests.get(url, timeout=self.timeout, stream=True, allow_redirects=False,
+                                  headers={"User-Agent": "Trinity/1.0 (persoenlicher Assistent)"}) as resp:
+                    if resp.is_redirect:
+                        url = urllib.parse.urljoin(url, resp.headers.get("Location", ""))
+                        continue
+                    resp.raise_for_status()
+                    data = b""
+                    for chunk in resp.iter_content(65536):
+                        data += chunk
+                        if len(data) > limit:
+                            self.last_error = "too_large"
+                            return None
+                    return data, resp.headers.get("Content-Type", "").split(";")[0].strip()
         except requests.RequestException as exc:
             logger.info("Download %s fehlgeschlagen: %s", url, exc)
             self.last_error = "network"
             return None
+        self.last_error = "network"
+        return None
 
     def _image_from_bytes(self, data: bytes) -> str | None:
         mime = sniff_image(data)
@@ -575,23 +601,37 @@ class ProjectionService:
 
     def capture_screenshot(self, url: str) -> bytes | None:
         """Webseiten-Screenshot über Playwright (eigene, kurzlebige Browser-Instanz — der Recherche-Browser bleibt
-        unberührt). Nur öffentliche http(s)-Adressen; läuft nie im Event-Loop-Thread (Playwright sync API)."""
-        from backend.services.web_search_service import is_public_http_url
-
+        unberührt); läuft nie im Event-Loop-Thread (Playwright sync API). Nur öffentliche Ziele — geprüft nach der
+        Namensauflösung, für JEDE Anfrage der Seite (eine fremde Seite könnte sonst Router oder Dashboard im Heimnetz
+        ansprechen) und für die Adresse, auf der die Seite nach Weiterleitungen landet (Playwright reicht
+        Weiterleitungen nicht an den Filter durch)."""
         if not self.online_lookups:
             self.last_error = "offline"
             return None
-        if not is_public_http_url(url):
+        if not public_target(url):
             self.last_error = "not_allowed"
             return None
         if self.screenshot_fn is not None:
             return self.screenshot_fn(url)
         from backend.services.web_browser_service import WebBrowserService
 
-        browser = WebBrowserService(headless=True, timeout_ms=int(self.timeout * 1000) + 8000)
+        verdicts: dict[str, bool] = {}
+
+        def allowed(request_url: str) -> bool:
+            if not request_url.lower().startswith(("http://", "https://")):
+                return request_url.lower().startswith(("data:", "blob:"))
+            host = urllib.parse.urlparse(request_url).hostname or ""
+            if host not in verdicts:
+                verdicts[host] = public_target(request_url)
+            return verdicts[host]
+
+        browser = WebBrowserService(headless=True, timeout_ms=int(self.timeout * 1000) + 8000, request_filter=allowed)
         try:
             if not browser.navigate(url):
                 self.last_error = browser.last_error or "navigate_failed"
+                return None
+            if not allowed(browser.current_url() or url):
+                self.last_error = "not_allowed"
                 return None
             return browser.screenshot()
         finally:
@@ -778,14 +818,13 @@ class ProjectionService:
                 "edges": [e for e in edges if e["from"] in keep_set and e["to"] in keep_set][:MAX_GRAPH_EDGES]}
 
     def _prepare_markdown(self, data) -> str | None:
+        """Nur Text. Dateien kommen ausschließlich über project_node (eingeschränkt auf Projekt/Vault, nie Schlüssel)
+        — eine Modellantwort „config/settings.json“ wäre sonst als Datei gelesen worden (Sicherheitsprüfung
+        2026-10-29)."""
         text = str(data.get("text", "") if isinstance(data, dict) else data or "")
         if not text.strip():
             self.last_error = "empty"
             return None
-        if "\n" not in text and len(text) < 400 and Path(text.strip()).suffix.lower() in TEXT_LANGUAGES:
-            path = self.resolve_file(text, TEXT_LANGUAGES)
-            if path is not None:
-                return self.file_markdown(path)
         return text[:MAX_MARKDOWN_CHARS]
 
     def file_markdown(self, path: Path) -> str | None:

@@ -196,11 +196,13 @@ describe("TrinityOS Display — display.html lädt keine Remote-Ressourcen und t
     const cspMatch = htmlSrc.match(
       /<meta[^>]+http-equiv=["']Content-Security-Policy["'][^>]*content=(["'])((?:(?!\1)[\s\S])+)\1/i
     );
-    assert.match(cspMatch[2], /img-src\s+'self'\s+data:\s+file:/, "img-src muss data:/file: für Bild-Projektion erlauben");
+    assert.match(cspMatch[2], /img-src\s+'self'\s+data:/, "img-src muss data: für Bild-Projektion erlauben");
     assert.match(cspMatch[2], /frame-src\s+\*/, "frame-src muss beliebige URLs für den stage-Modus erlauben");
     const imgSrc = cspMatch[2].match(/img-src([^;]*)/)[1].trim().split(/\s+/);
+    // nie file: — ein Bild mit UNC-Pfad schickte die Windows-Anmeldung (NTLM) an fremde Server (2026-10-29)
+    assert.ok(!imgSrc.includes("file:"), "img-src darf file: nicht erlauben");
     for (const source of imgSrc) {
-      assert.ok(["'self'", "data:", "file:", "blob:", "https://tile.openstreetmap.org", "https://tiles.stadiamaps.com"]
+      assert.ok(["'self'", "data:", "blob:", "https://tile.openstreetmap.org", "https://tiles.stadiamaps.com"]
         .includes(source), `unerwartete img-src-Quelle: ${source}`);
     }
   });
@@ -227,10 +229,12 @@ describe("TrinityOS Display — stage-Modus (Bildschirm 2 als Bühne) rendert si
     assert.ok(has(projectionSrc, /createElement\(\s*["']iframe["']\s*\)/), "erwartet ein per createElement gebautes <iframe>");
   });
 
-  it("validiert die Bildquelle vor der Zuweisung (nur data:image/… oder file://)", () => {
+  it("validiert die Bildquelle vor der Zuweisung (nur data:image/…, nie file:/UNC)", () => {
     assert.ok(projectionSrc.includes("const SAFE_IMAGE_RE = /^data:image\\/(png|jpeg|webp|gif|svg\\+xml);base64,"),
       "erwartet eine Validierung der Bild-Data-URL vor der Zuweisung");
-    assert.match(projectionSrc, /if \(!SAFE_IMAGE_RE\.test\(String\(src \|\| ""\)\) && !\/\^file:/);
+    assert.match(projectionSrc, /if \(!SAFE_IMAGE_RE\.test\(String\(src \|\| ""\)\)\) \{/);
+    // lokale Videos nur mit Laufwerksbuchstabe
+    assert.ok(projectionSrc.includes("/^file:\\/\\/\\/[A-Za-z]:\\/[^?#]+\\.(mp4|webm)$/i"));
   });
 
   it("validiert URL-Inhalte vor der iframe-Zuweisung (nur http/https bzw. Sketchfab-Einbettung)", () => {
@@ -240,8 +244,12 @@ describe("TrinityOS Display — stage-Modus (Bildschirm 2 als Bühne) rendert si
   });
 
   it("Markdown und SVG gehen nur durch DOMPurify ins DOM, Links navigieren nie", () => {
-    const sanitizeCalls = [...projectionSrc.matchAll(/DOMPurify\.sanitize\([\s\S]*?RETURN_DOM_FRAGMENT: true/g)];
+    const sanitizeCalls = [...projectionSrc.matchAll(/DOMPurify\.sanitize\([\s\S]*?RETURN_DOM_FRAGMENT: true[^}]*\}/g)];
     assert.strictEqual(sanitizeCalls.length, 2, "Markdown und SVG müssen beide über DOMPurify (Fragment) laufen");
+    for (const call of sanitizeCalls) {
+      assert.match(call[0], /ALLOWED_URI_REGEXP: SAFE_URI_RE/, "relative Adressen (UNC über //server) müssen raus");
+    }
+    assert.ok(projectionSrc.includes("const SAFE_URI_RE = /^(?:https?:|#)/i;"));
     assert.match(projectionSrc, /closest\("a"\)\) event\.preventDefault\(\)/);
   });
 

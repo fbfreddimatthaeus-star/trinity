@@ -62,6 +62,10 @@
     markdown: "¶", video: "▶", webpage: "⧉",
   };
   const SAFE_IMAGE_RE = /^data:image\/(png|jpeg|webp|gif|svg\+xml);base64,[A-Za-z0-9+/=]+$/;
+  // Erlaubte Adressen in Markdown/SVG (DOMPurify): nur http(s) und Sprungmarken, Bilder zusätzlich als data:.
+  // Relative Adressen fliegen raus — „//server/share/x.png“ würde in dieser file://-Seite zum UNC-Pfad, und Windows
+  // schickte beim Laden die Anmeldung (NTLM) an den Server (Sicherheitsprüfung 2026-10-29).
+  const SAFE_URI_RE = /^(?:https?:|#)/i;
   const SKETCHFAB_RE = /^https:\/\/sketchfab\.com\/models\/[0-9a-f]{32}\/embed(\?[\w=&.%-]*)?$/;
   const TILE_HOSTS = {
     "https://tile.openstreetmap.org/": "© OpenStreetMap-Mitwirkende",
@@ -204,7 +208,8 @@
   // Viewer — jeder bekommt den leeren Körper und liefert optional { dispose }
   // ------------------------------------------------------------------
   function imageViewer(body, src) {
-    if (!SAFE_IMAGE_RE.test(String(src || "")) && !/^file:\/\/\//.test(String(src || ""))) {
+    // nur Data-URLs: das Backend liest jede Datei selbst (nie ein file:/UNC-Pfad im Renderer)
+    if (!SAFE_IMAGE_RE.test(String(src || ""))) {
       throw new Error("Bildquelle ungültig");
     }
     const wrap = el("div", "pz-wrap");
@@ -360,7 +365,7 @@
       try {
         await loadLib("purify");
         const fragment = window.DOMPurify.sanitize(String(svgText || ""), {
-          USE_PROFILES: { svg: true, svgFilters: true }, RETURN_DOM_FRAGMENT: true,
+          USE_PROFILES: { svg: true, svgFilters: true }, RETURN_DOM_FRAGMENT: true, ALLOWED_URI_REGEXP: SAFE_URI_RE,
         });
         const svg = fragment.querySelector("svg");
         if (!svg) throw new Error("kein SVG");
@@ -516,7 +521,7 @@
         const html = window.marked.parse(String(text || ""), { gfm: true, breaks: false });
         const fragment = window.DOMPurify.sanitize(html, {
           RETURN_DOM_FRAGMENT: true, FORBID_TAGS: ["style", "form", "input", "button", "iframe"],
-          FORBID_ATTR: ["style"],
+          FORBID_ATTR: ["style"], ALLOWED_URI_REGEXP: SAFE_URI_RE,
         });
         article.appendChild(fragment);
         for (const block of article.querySelectorAll("pre code")) window.hljs.highlightElement(block);
@@ -532,7 +537,8 @@
 
     video(body, data) {
       const src = String((data && data.src) || "");
-      if (!/^https:\/\/\S+\.(mp4|webm)(\?\S*)?$/i.test(src) && !/^file:\/\/\/.+\.(mp4|webm)$/i.test(src)) {
+      // lokale Videos nur mit Laufwerksbuchstabe (file:///C:/…) — nie ein Netzwerkpfad (file:////server/…)
+      if (!/^https:\/\/\S+\.(mp4|webm)(\?\S*)?$/i.test(src) && !/^file:\/\/\/[A-Za-z]:\/[^?#]+\.(mp4|webm)$/i.test(src)) {
         throw new Error("Videoquelle ungültig");
       }
       const video = document.createElement("video");
