@@ -28,7 +28,13 @@ _DE_WORDS = frozenset(
     "der das den dem des ein eine einen einem einer und oder aber nicht ist sind bin bist du ich wir ihr sie "
     "er mein meine dein deine wie warum wo wann wer welche welcher kannst kann könntest bitte mir mich dir "
     "dich uns zu mit für über von vom zum zur auf ist's gibt heute morgen gestern uhr wetter danke ja nein "
-    "öffne starte zeig mach erzähl sag noch schon auch nur sehr".split())
+    "öffne starte zeig mach erzähl sag noch schon auch nur sehr "
+    # 2026-10-29 (echt): „Was steht heute an?“ nach einem englischen Zug blieb englisch — „was“ und „an“ gibt es
+    # auch im Englischen, „steht“ fehlte. Eindeutig deutsche Verben und Füllwörter:
+    "steht geht kommt macht heißt weiß wird werden habe hast haben soll muss gerade jetzt mal denn doch hier "
+    "wieso weshalb worüber eigentlich gut viel hallo geht's gibt's".split())
+# ein einzelnes „Danke!“ ist klar deutsch (zählt doppelt, wie ein Umlaut)
+_STRONG_DE_WORDS = frozenset({"danke"})
 _WORD_RE = re.compile(r"[a-zäöüß']+")
 _UMLAUT_RE = re.compile(r"[äöüß]")
 
@@ -39,7 +45,8 @@ def detect(text: str | None, default: str = GERMAN) -> str:
     Sonst — zu kurz, nur Namen/Zahlen — `default` (z.B. die Sprache des laufenden Gesprächs)."""
     words = _WORD_RE.findall(str(text or "").lower())
     english = sum(1 for w in words if w in _EN_WORDS)
-    german = sum(1 for w in words if w in _DE_WORDS) + (2 if _UMLAUT_RE.search(str(text or "").lower()) else 0)
+    german = sum(1 for w in words if w in _DE_WORDS) + (2 if _UMLAUT_RE.search(str(text or "").lower()) else 0) \
+        + sum(1 for w in words if w in _STRONG_DE_WORDS)
     if english >= 2 and english >= 3 * german:
         return ENGLISH
     if german >= 2 and german >= english:

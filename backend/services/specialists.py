@@ -87,7 +87,11 @@ _LIFE_RE = re.compile(
     r"\b(?:gern|gerne|lieblings\w*|mag|magst|heute|morgen|gestern|nächste\w*|naechste\w*|letzte\w*|termin\w*|"
     r"geburtstag\w*|urlaub\w*|familie|frau|mann|freund\w*|mutter|vater|eltern|schwester|bruder|kind\w*|chef\w*|"
     r"arbeit\w*|job|heiße|heisse|wohne|bin|war|habe|hab|hatte|fahren|fliegen|ziehen|"
-    r"like|favou?rite|today|tomorrow|yesterday|birthday|wife|husband|friend\w*|mother|father|boss|am|was|have|had)\b",
+    # 2026-10-29 (echt, Grenzfälle g06): „Why do we have leap years?“ blieb lokal — „have/had/was“ sind im Englischen
+    # bloße Hilfsverben; „I have …“ ist über das „I“ ohnehin persönlich
+    r"like|favou?rite|today|tomorrow|yesterday|birthday|wife|husband|friend\w*|mother|father|boss|am)\b"
+    # „What did I have for lunch?“, „Where was I?“ — eigene Erlebnisse; „How do I …“ bleibt eine Anleitung
+    r"|\b(?:did|was|were|have|had)\s+i\b",
     re.IGNORECASE)
 
 

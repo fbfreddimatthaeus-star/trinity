@@ -209,3 +209,12 @@ def test_a_short_message_pointing_back_stays_local_but_an_article_is_not_a_point
     for text in ("Warum ist das Meer salzig?", "Was ist das BIP?", "Erklär mir das Ohmsche Gesetz.",
                  "Wie funktioniert das Internet?"):
         assert fast_local_reason(text) is None, text
+
+
+def test_english_auxiliaries_alone_do_not_make_a_we_question_personal():
+    """2026-10-29 (echt, Grenzfälle g06): „Why do we have leap years?“ blieb lokal (have = Lebens-Wort)."""
+    from backend.services.specialists import fast_local_reason
+
+    assert fast_local_reason("Why do we have leap years?") == "pronomen"        # Jev entscheidet
+    for text in ("I have a headache, what should I do?", "What did I have for lunch?", "My wife was sick, what now?"):
+        assert fast_local_reason(text) == "persoenlich", text

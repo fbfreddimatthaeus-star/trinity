@@ -490,3 +490,13 @@ def test_an_image_that_failed_leaves_the_conversation_and_a_rejected_key_is_name
     core.vision.analyze_image_bytes.reset_mock()
     core.process_turn("Wie viele Beine hat eine Spinne?")
     core.vision.analyze_image_bytes.assert_not_called()
+
+
+def test_the_computed_numbers_hint_appears_only_with_a_table():
+    """2026-10-29 (echt, Grenzfälle g15): „Vom Code berechnet beträgt …“ bei einer reinen Textdatei."""
+    text = att.read_attachment("reise.txt", "Hotel: 3 Nächte, 95 Euro pro Nacht".encode("utf-8"))
+    block, _ = att.context_block([text], "Was kostet das Hotel?", 8000)
+    assert "Vom Code berechnet" not in block
+    table = att.read_attachment("kosten.csv", "Posten;Betrag\nHotel;285\nFlug;140\nEssen;90\n".encode("utf-8"))
+    block, _ = att.context_block([table], "Wie viel insgesamt?", 8000)
+    assert "[Vom Code berechnet]" in block and "nimm sie, statt selbst zu rechnen" in block

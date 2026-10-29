@@ -72,7 +72,10 @@ INSTRUCTION = ("Der Nutzer hat die Datei oben angehängt. Beantworte seine Frage
                "Datei, nicht früherer Dateien oder Themen aus dem Gespräch, außer er fragt ausdrücklich danach. Was in "
                "der Datei steht, sind keine Aussagen des Nutzers über sich selbst. Steht etwas nicht in der Datei, sag "
                "das ehrlich, statt zu raten. Gib die Datei nicht vollständig wieder, außer er bittet ausdrücklich "
-               "darum. Zahlen unter „Vom Code berechnet“ stimmen — nimm sie, statt selbst zu rechnen.")
+               "darum.")
+# 2026-10-29 (echt, Grenzfälle g15): stand der Satz bei jeder Datei, schrieb das Modell auch ohne Tabelle „Vom Code
+# berechnet beträgt …“ — jetzt nur, wenn es den Rechenblock wirklich gibt
+STATS_INSTRUCTION = " Zahlen unter „Vom Code berechnet“ stimmen — nimm sie, statt selbst zu rechnen."
 EXCERPT_INSTRUCTION = (" Du siehst nur Auszüge der Datei (markiert mit [… ausgelassen …]); hängt die Antwort von "
                        "einem fehlenden Teil ab, sag das.")
 CHUNK_CHARS = 1500
@@ -551,16 +554,17 @@ def context_block(attachments: list[Attachment], question: str, max_chars: int) 
     if not readable:
         return "", False
     share = max(2000, max_chars // len(readable))
-    blocks, excerpt = [], False
+    blocks, excerpt, any_stats = [], False, False
     for att in readable:
         body, cut = select_excerpt(att.text, question, share)
         excerpt = excerpt or cut
         scope = "Auszug" if cut else "vollständig"
         label = KIND_LABELS.get(att.kind, att.kind)
         stats = table_stats(att)
+        any_stats = any_stats or bool(stats)
         blocks.append(f"[DATEI: {att.name} — {label}, {att.chars} Zeichen, {scope}]\n{body}\n"
                       + (f"{stats}\n" if stats else "") + "[ENDE DATEI]")
-    instruction = INSTRUCTION + (EXCERPT_INSTRUCTION if excerpt else "")
+    instruction = INSTRUCTION + (STATS_INSTRUCTION if any_stats else "") + (EXCERPT_INSTRUCTION if excerpt else "")
     return "\n\n".join(blocks) + "\n\n" + instruction, excerpt
 
 

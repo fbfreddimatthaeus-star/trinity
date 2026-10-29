@@ -219,3 +219,11 @@ def test_research_with_only_a_pronoun_still_stays_off_the_cloud_chain():
     core._local_answer = MagicMock(return_value={"text": "lokal", "source": "ollama-qwen2.5:7b"})
     core.handle_user_text("Recherchiere, wie wir in Deutschland Strom sparen", task_type="research")
     assert core._local_answer.call_args.args[1] == "default"
+
+
+def test_short_clear_german_wins_over_the_language_of_the_conversation():
+    """2026-10-29 (echt, Grenzfälle g11): „Was steht heute an?“ nach einem englischen Zug kam als englisches Briefing."""
+    for text in ("Was steht heute an?", "Danke!", "Wie geht's?", "Wer hat das gemacht?", "Was macht das Wetter?"):
+        assert language.detect(text, default="en") == "de", text
+    for text in ("Thanks!", "What time is it?", "Hallo Trinity, what's the weather like today?", "Will it rain?"):
+        assert language.detect(text, default="en") == "en", text
