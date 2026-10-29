@@ -3,15 +3,22 @@
 <head>
 <meta charset="UTF-8" />
 <!-- Electron-Sicherheitscheckliste (siehe auch shell.html): CSP von Anfang
-     an statt nachträglich, nur lokale Skripte, WS nur zu localhost.
-     Drei bewusst enge Ausnahmen für den `stage`-Modus (Bildschirm 2 als
-     Bühne, siehe CLAUDE.md "Ambient Display"): img-src erlaubt data:/file:
+     an statt nachträglich, eigene Skripte nur lokal, WS nur zu localhost.
+     Bewusst enge Ausnahmen für den `stage`-Modus (Bildschirm 2 als Bühne,
+     siehe CLAUDE.md "Ambient Display"): img-src erlaubt data:/file:
      (generierte Bilder bzw. lokale Dateipfade — dieselbe Vertrauensstufe
      wie WindowsAgentService, das ebenfalls Nutzer-Dateipfade öffnet),
      frame-src '*' erlaubt das eigentliche Feature ("zeig mir <URL> auf
      Bildschirm 2" — ohne Wildcard könnte keine beliebige Nutzer-URL gezeigt
-     werden). default-src bleibt 'none', jede Ausnahme einzeln benannt. -->
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: file:; frame-src *; connect-src ws://localhost:8765;" />
+     werden). default-src bleibt 'none', jede Ausnahme einzeln benannt.
+     Builder Projection System (2026-10-29, Nutzer-Auftrag): script-src/
+     style-src zusätzlich cdnjs + jsdelivr für die Viewer-Bibliotheken
+     (Three.js, Vega, Leaflet, marked, DOMPurify, highlight.js) — nur mit fester
+     Version und Integritäts-Hash, geladen von projection-view.js; kein
+     'unsafe-eval' (Vega läuft mit dem Ausdrucks-Interpreter). img-src: die
+     Kartenkacheln (OSM, Stadia mit Schlüssel) und blob: (Texturen in GLB-
+     Modellen); media-src für Videos; connect-src blob:/data: für GLTFLoader. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' https://cdnjs.cloudflare.com https://cdn.jsdelivr.net; style-src 'self' 'unsafe-inline' https://cdnjs.cloudflare.com; img-src 'self' data: file: blob: https://tile.openstreetmap.org https://tiles.stadiamaps.com; media-src 'self' file: blob: https:; frame-src *; connect-src ws://localhost:8765 blob: data:;" />
 <title>TrinityOS Display</title>
 <style>
   * { box-sizing: border-box; margin: 0; padding: 0; }
@@ -23,7 +30,8 @@
     color: #e9e9ed;
   }
   /* Grund #161826, ~95% opaque (Vorgabe) — liegt hinter allem, das ganze
-     Fenster ist standardmäßig klick-durchlässig (siehe trinity-display.js). */
+     Fenster ist standardmäßig klick-durchlässig (siehe trinity-display.js);
+     nur Bereiche mit data-interactive schalten beim Darüberfahren um. */
   #backdrop {
     position: fixed; inset: 0;
     background: rgba(22, 24, 38, 0.95);
@@ -66,6 +74,7 @@
   }
   .status-dot.up { background: #7fd6a8; }
   .status-dot.warn { background: #e0c477; }
+  .status-dot.error { background: #e08a8a; }
 
   #corner-bl .job-line, #corner-br .job-line {
     font-size: clamp(11px, 1.4vh, 14px);
@@ -106,63 +115,194 @@
   #orb-wrap.compact #orb-text { font-size: clamp(10px, 1.2vh, 13px); max-width: min(15vh, 170px); }
 
   /* ------------------------------------------------------------------
-     Builder-Modus — vereinfachte Text-Übersicht (der eigentliche,
-     interaktive 3D-Graph lebt im Haupt-HUD, siehe electron/renderer/
-     builder-view.js; die Display zeigt hier nur einen Ambient-Status).
+     Builder-Modus — links die Struktur (Knoten des Builder-Graphen, Dateien,
+     Vault), rechts der projizierte Inhalt. Klick auf einen Knoten projiziert
+     ihn (Builder Projection System, Teil 6).
      ------------------------------------------------------------------ */
   #builder-wrap {
     /* Startet UNTER der Uhr (corner-tl) statt in derselben Ecke — sonst
        überlappen sich beide Texte (real per Screenshot gefunden). */
     position: fixed; top: clamp(150px, 20vh, 190px); left: clamp(20px, 3vw, 48px);
-    max-width: min(420px, 34vw);
+    bottom: clamp(110px, 12vh, 150px);
+    width: min(420px, 34vw);
+    display: flex; flex-direction: column; min-height: 0;
   }
+  #builder-wrap[hidden] { display: none !important; }
   #builder-title {
     font-family: "Orbitron", "Segoe UI", sans-serif;
     letter-spacing: 3px;
     font-size: clamp(13px, 1.6vh, 16px);
     color: #9184d9;
-    margin-bottom: 10px;
+    margin-bottom: 4px;
   }
-  #builder-list { display: flex; flex-direction: column; gap: 6px; }
+  #builder-hint { font-size: clamp(11px, 1.3vh, 13px); opacity: 0.55; margin-bottom: 10px; }
+  #builder-list { flex: 1; min-height: 0; overflow-y: auto; padding-right: 6px; display: flex; flex-direction: column; gap: 2px; }
+  /* flex-shrink: 0 — sonst quetscht die Spalte ~100 Zeilen zusammen statt zu scrollen (Live-Test 2026-10-29) */
+  .b-group, .b-node, .q-item { flex-shrink: 0; }
+  .b-group {
+    font-size: clamp(10px, 1.2vh, 12px); letter-spacing: 2px; color: #9184d9; opacity: 0.85;
+    margin: 12px 0 4px;
+  }
+  .b-node {
+    display: flex; align-items: center; gap: 8px;
+    font-size: clamp(12px, 1.5vh, 15px); letter-spacing: 0.5px;
+    padding: 4px 8px; border-radius: 4px; border: 1px solid transparent;
+    cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  .b-node:hover { background: rgba(145, 132, 217, 0.12); }
+  .b-node.selected { border-color: #9184d9; }
+  .b-node:focus-visible { outline: 2px solid #9184d9; }
 
   /* ------------------------------------------------------------------
-     Stage-Modus — Bildschirm 2 als Bühne (CLAUDE.md "Ambient Display":
-     "Inhalte auf Bildschirm 2 via WS-Typ stage: Bilder, URLs, Videos,
-     Vault-Notes"). Bleibt stehen bis zum nächsten Befehl, kein Timeout.
+     Stage-Modus — Bildschirm 2 als Bühne. Bleibt stehen bis zum nächsten
+     Befehl (Warteschlange: 30 s oder „Weiter“). Rechts die Warteschlange.
      ------------------------------------------------------------------ */
   #stage-wrap {
     position: fixed; inset: 0;
-    display: flex; flex-direction: column;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) clamp(200px, 15vw, 280px);
+    gap: clamp(16px, 2vw, 32px);
     /* Oberer Abstand groß genug, um NICHT mit der Uhr (corner-tl) zu
-       überlappen (reales Bug-Muster wie bei #builder-wrap, siehe dort —
-       hier per Screenshot gefunden: "note · Titel" lag unter der Uhrzeit). */
-    /* Unten so viel Platz, dass Finanz- und Kosten-Ecke frei bleiben (2026-10-28 per Screenshot: die Seite lag
-       darüber). */
+       überlappen (reales Bug-Muster wie bei #builder-wrap, siehe dort).
+       Unten so viel Platz, dass Finanz- und Kosten-Ecke frei bleiben
+       (2026-10-28 per Screenshot: die Seite lag darüber). */
     padding: clamp(150px, 20vh, 190px) clamp(60px, 8vw, 140px) clamp(110px, 12vh, 150px);
   }
-  /* Ohne diese Regel gewinnt #stage-wrap { display:flex } (ID-Selektor,
+  /* Ohne diese Regel gewinnt #stage-wrap { display:grid } (ID-Selektor,
      höhere Spezifität) gegen die eingebaute [hidden] { display:none }-Regel
      des Browsers — dasselbe reale Bug-Muster wie #lock-overlay im Dashboard
      (siehe STATUS.md Phase 10), hier per Screenshot-Test gefunden: "Kein
      Inhalt." blieb im ambient-/builder-Modus sichtbar statt verborgen. */
   #stage-wrap[hidden] { display: none !important; }
-  #stage-source {
-    font-size: clamp(11px, 1.4vh, 14px);
-    opacity: 0.6;
-    letter-spacing: 1px;
-    margin-bottom: 14px;
+  /* Builder: Bühne rechts neben der Struktur-Liste, ohne Warteschlange */
+  #stage-wrap.split {
+    grid-template-columns: minmax(0, 1fr);
+    padding-left: calc(clamp(20px, 3vw, 48px) + min(420px, 34vw) + clamp(24px, 3vw, 48px));
+    padding-right: clamp(20px, 3vw, 48px);
   }
-  #stage-content {
-    flex: 1;
-    display: flex; align-items: center; justify-content: center;
-    min-height: 0;
+  #stage-wrap.split #stage-queue { display: none; }
+  /* Der Rahmen deckt das ganze Fenster ab — im Builder läge er sonst über der Struktur-Liste und schluckte jeden
+     Klick (Live-Test 2026-10-29). Nur Bühne und Warteschlange fangen Mausereignisse. */
+  #stage-wrap { pointer-events: none; }
+  #stage-wrap > * { pointer-events: auto; }
+  #stage-main { position: relative; min-width: 0; min-height: 0; }
+  #stage-content { position: absolute; inset: 0; }
+  .stage-empty {
+    position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
+    opacity: 0.5; font-size: clamp(13px, 1.6vh, 16px); letter-spacing: 1px;
   }
-  #stage-content img { max-width: 100%; max-height: 100%; border-radius: 8px;
-    box-shadow: 0 0 40px rgba(0,0,0,0.5); object-fit: contain; }
-  #stage-content iframe { width: 100%; height: 100%; border: none; border-radius: 8px; background: #fff; }
-  #stage-content pre { width: 100%; height: 100%; overflow: auto; white-space: pre-wrap;
-    font-family: "Rajdhani", "Segoe UI", sans-serif; font-size: clamp(14px, 1.8vh, 20px); }
-  #stage-empty { opacity: 0.5; font-size: clamp(13px, 1.6vh, 16px); letter-spacing: 1px; }
+
+  .proj-view {
+    position: absolute; inset: 0; display: flex; flex-direction: column; gap: 10px;
+    opacity: 0; transition: opacity 0.4s ease;
+  }
+  .proj-view.visible { opacity: 1; }
+  .proj-view.leaving { opacity: 0; transition: opacity 0.2s ease; }
+  .proj-head { display: flex; align-items: baseline; gap: 14px; flex-wrap: wrap; min-height: 1.6em; }
+  .proj-kind { font-size: clamp(11px, 1.3vh, 13px); letter-spacing: 1.5px; color: #9184d9; text-transform: uppercase; }
+  .proj-title {
+    font-family: "Orbitron", "Segoe UI", sans-serif; font-weight: 500;
+    font-size: clamp(15px, 2vh, 22px); letter-spacing: 1px; color: #e9e9ed;
+  }
+  .proj-caption { font-size: clamp(12px, 1.5vh, 15px); opacity: 0.6; }
+  .proj-body {
+    flex: 1; min-height: 0; position: relative; overflow: hidden;
+    border-radius: 8px; background: rgba(5, 10, 14, 0.55); border: 1px solid rgba(145, 132, 217, 0.18);
+  }
+  .proj-body.with-url { display: flex; flex-direction: column; }
+  .proj-url {
+    padding: 6px 12px; font-size: clamp(11px, 1.4vh, 14px); opacity: 0.7;
+    border-bottom: 1px solid rgba(145, 132, 217, 0.18);
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  .proj-fill { flex: 1; min-height: 0; position: relative; }
+  .pz-wrap {
+    position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
+    overflow: hidden; cursor: grab; touch-action: none;
+  }
+  .pz-wrap.dragging { cursor: grabbing; }
+  .pz-target { max-width: 100%; max-height: 100%; object-fit: contain; transform-origin: center center; user-select: none; }
+  .proj-frame { flex: 1; width: 100%; height: 100%; border: none; background: #e9e9ed; }
+  .proj-embed { position: absolute; inset: 0; background: #050a0e; }
+  .proj-3d, .proj-chart, .proj-map { position: absolute; inset: 0; }
+  .proj-chart { padding: 14px 18px; }
+  .proj-chart .proj-chart-target { display: block; width: 100%; height: 100%; }
+  .proj-3d canvas { display: block; width: 100%; height: 100%; }
+  .proj-map { background: #050a0e; }
+  .dark-tiles .leaflet-tile-pane { filter: invert(1) hue-rotate(180deg) brightness(0.9) contrast(0.85); }
+  .leaflet-container .leaflet-control-attribution { background: rgba(5, 10, 14, 0.7); color: #a0c8e0; }
+  .leaflet-tooltip.proj-map-label {
+    background: rgba(5, 10, 14, 0.88); color: #e9e9ed; border: 1px solid #00d4ff;
+    font-family: "Rajdhani", "Segoe UI", sans-serif; font-size: 15px;
+  }
+  .leaflet-tooltip.proj-map-label::before { border-top-color: #00d4ff; }
+  #builder-list::-webkit-scrollbar, #queue-list::-webkit-scrollbar, .proj-md::-webkit-scrollbar { width: 8px; }
+  #builder-list::-webkit-scrollbar-thumb, #queue-list::-webkit-scrollbar-thumb, .proj-md::-webkit-scrollbar-thumb {
+    background: rgba(145, 132, 217, 0.35); border-radius: 4px;
+  }
+  #builder-list::-webkit-scrollbar-track, #queue-list::-webkit-scrollbar-track, .proj-md::-webkit-scrollbar-track {
+    background: transparent;
+  }
+  .proj-md {
+    position: absolute; inset: 0; overflow: auto; padding: 18px 28px;
+    font-family: "Rajdhani", "Segoe UI", sans-serif; font-size: clamp(15px, 1.9vh, 20px); line-height: 1.5;
+    color: #e9e9ed;
+  }
+  .proj-md h1, .proj-md h2, .proj-md h3, .proj-md h4 {
+    font-family: "Orbitron", "Segoe UI", sans-serif; font-weight: 500; color: #00d4ff;
+    margin: 1em 0 0.4em; letter-spacing: 0.5px;
+  }
+  .proj-md h1:first-child, .proj-md h2:first-child { margin-top: 0; }
+  .proj-md p, .proj-md ul, .proj-md ol, .proj-md table, .proj-md pre, .proj-md blockquote { margin: 0 0 0.8em; }
+  .proj-md ul, .proj-md ol { padding-left: 1.4em; }
+  .proj-md code {
+    font-family: Consolas, "Cascadia Code", monospace; font-size: 0.88em;
+    background: rgba(145, 132, 217, 0.12); padding: 1px 4px; border-radius: 4px;
+  }
+  .proj-md pre code { display: block; padding: 12px 14px; overflow-x: auto; background: #0b1016; }
+  .proj-md table { border-collapse: collapse; }
+  .proj-md th, .proj-md td { border: 1px solid rgba(160, 200, 224, 0.2); padding: 4px 10px; }
+  .proj-md blockquote { border-left: 3px solid #9184d9; padding-left: 12px; opacity: 0.85; }
+  .proj-md a { color: #9184d9; }
+  .proj-md-plain { white-space: pre-wrap; font-family: inherit; }
+  .proj-video { position: absolute; inset: 0; width: 100%; height: 100%; background: #050a0e; object-fit: contain; }
+  .proj-error { padding: 24px; opacity: 0.75; }
+  .graph-node rect { fill: rgba(5, 10, 14, 0.9); stroke: rgba(0, 212, 255, 0.6); stroke-width: 1.4; }
+  .graph-node.focus rect { stroke: #7a68d8; stroke-width: 2.4; fill: rgba(122, 104, 216, 0.18); }
+  .graph-node text { fill: #e9e9ed; font-family: "Rajdhani", "Segoe UI", sans-serif; font-size: 15px; }
+
+  /* Warteschlange (rechte Leiste im Stage-Modus) */
+  #stage-queue {
+    display: flex; flex-direction: column; gap: 8px; min-height: 0;
+    margin-top: clamp(40px, 6vh, 70px);   /* unter der kleinen Kugel oben rechts */
+  }
+  .q-head {
+    display: flex; justify-content: space-between;
+    font-family: "Orbitron", "Segoe UI", sans-serif; font-size: clamp(11px, 1.3vh, 13px);
+    letter-spacing: 2px; color: #9184d9;
+  }
+  #queue-list { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 6px; }
+  .q-item {
+    display: flex; align-items: center; gap: 8px; padding: 6px 8px;
+    border: 1px solid rgba(145, 132, 217, 0.35); border-radius: 8px; cursor: pointer;
+  }
+  .q-item:hover { background: rgba(145, 132, 217, 0.12); }
+  .q-item:focus-visible { outline: 2px solid #9184d9; }
+  .q-icon { color: #00d4ff; width: 1.2em; text-align: center; }
+  .q-text { display: flex; flex-direction: column; min-width: 0; flex: 1; }
+  .q-title { font-size: clamp(12px, 1.5vh, 15px); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .q-type { font-size: clamp(10px, 1.2vh, 12px); opacity: 0.55; }
+  .q-empty { font-size: clamp(11px, 1.4vh, 14px); opacity: 0.5; }
+  .q-remove, #queue-next {
+    background: none; color: #e9e9ed; font-family: inherit; cursor: pointer;
+    border: 1px solid rgba(145, 132, 217, 0.5); border-radius: 4px;
+  }
+  .q-remove { padding: 0 6px; font-size: 12px; opacity: 0.7; }
+  .q-remove:hover { opacity: 1; border-color: #e08a8a; }
+  #queue-next { padding: 6px 10px; font-size: clamp(12px, 1.5vh, 15px); letter-spacing: 1px; }
+  #queue-next:hover:not(:disabled) { border-color: #9184d9; }
+  #queue-next:disabled { opacity: 0.35; cursor: default; }
+  .q-remove:focus-visible, #queue-next:focus-visible { outline: 2px solid #9184d9; }
 </style>
 </head>
 <body>
@@ -194,14 +334,21 @@
     <div class="job-line">Nächster Job: Kosten-Report Fr 18:00</div>
   </div>
 
-  <div id="builder-wrap" hidden>
+  <div id="builder-wrap" data-interactive hidden>
     <div id="builder-title">STRUKTUR</div>
+    <div id="builder-hint">Klick auf einen Knoten zeigt ihn rechts.</div>
     <div id="builder-list"></div>
   </div>
 
   <div id="stage-wrap" hidden>
-    <div id="stage-source"></div>
-    <div id="stage-content"><div id="stage-empty">Kein Inhalt.</div></div>
+    <div id="stage-main" data-interactive>
+      <div id="stage-content"></div>
+    </div>
+    <aside id="stage-queue" data-interactive>
+      <div class="q-head"><span>WARTESCHLANGE</span><span id="queue-count"></span></div>
+      <div id="queue-list"></div>
+      <button id="queue-next" type="button" disabled>Weiter →</button>
+    </aside>
   </div>
 
   <div id="orb-wrap">
@@ -210,6 +357,7 @@
   </div>
 
   <script src="orb.js"></script>
+  <script src="projection-view.js"></script>
   <script src="display.js"></script>
 </body>
 </html>

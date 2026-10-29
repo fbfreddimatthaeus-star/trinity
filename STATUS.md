@@ -2,6 +2,8 @@
 
 > Claude Code: Lies diese Datei + CLAUDE.md + TRINITY_Zieldatei.md am Anfang jeder Session. Fasse in 3 Sätzen zusammen was fertig ist, was offen ist, und womit du weitermachst. Dann arbeite ohne weitere Bestätigung.
 >
+> **Stand 2026-10-29 (spät):** **Builder Projection System** gebaut (Abschnitt ganz unten): Trinity projiziert Bilder, 3D-Modelle, Skizzen, Statistiken, Karten, Code-Graphen, Webseiten-Screenshots, Dokumente und Videos aufs Display — auf Befehl („zeig mir ein Bild vom …“, „Statistik über …“, „zeig Paris auf der Karte“) und automatisch nach Antworten mit Zahlen, Abhängigkeiten oder viel Text; Klick auf einen Builder-Knoten zeigt ihn rechts. Live im echten Display-Fenster geprüft (alle Viewer, 0 Konsolenfehler); live und in den Tests 9 Fehler gefunden und behoben.
+>
 > **Stand 2026-10-29 (abends):** Deine Entscheidungen umgesetzt (Erklärfragen über Groq, Groq prüft „Denk gründlich nach“, Wetter über Open-Meteo, Briefing ohne Gmail), danach ~2,5 h weitere Tests: lange Sitzung 120/130, ungesehene Fragen fehlerfrei, 20/20 persönliche Fragen lokal, Lecktest 0, Neuinstallation und Supervisor ok (Abschnitt ganz unten).
 >
 > **Stand 2026-10-28 (abends):** Fähigkeiten-Test-Plan umgesetzt (Phasen 1–5, Abschnitt ganz unten): Dashboard nur noch mit PIN, Wissensfragen mit „ich/unser“ über Groq, Rechner schließen und Ordnerpfade, Recherche über Wikipedia, keine doppelten Fakten, Whisper hört „Trinity“. Nachmessung 78/81. Offen mit deinem OK: Erklärfragen zu Groq, Wetter/Briefing, Wake-Word, zweistufige Antworten, stärkerer Deep-Prüfer.
@@ -4437,3 +4439,55 @@ Unbeaufsichtigter Lauf, Trinity war aus. Plan = `long_session.json` plus 15 neue
 **Tests:** Backend 2341 grün, Electron 300, Scan 0 Funde. Echte Daten laut Prüfsummen unverändert, `settings.json`-Hash B93F3E7BD8091D39, keine Modelle geladen, keine Sandkästen mit Schlüsseln übrig.
 
 **Nächster Schritt:** Tagestest am 30.10. um 9:00 (Vergleich gegen 120/130); `datei-fokus` angehen.
+
+---
+
+## 2026-10-29 (spät) — Builder Projection System (Nutzer-Auftrag)
+
+Alles, was Trinity zeigen will, landet ohne Zwischenschritt auf dem Display (oberer Monitor): im Stage-Modus bildschirmfüllend mit Warteschlange rechts, im Builder-Modus rechts neben der Struktur-Liste.
+
+**Gebaut**
+- **`backend/services/projection_service.py`** (neu): `project()`, `queue_projection()`, `clear()`, `get_queue()` wie im Auftrag; WS-Typ `projection` mit `content_type`, `data`, `title`, `caption`, `projection_id`, `timestamp`. Typen: image, model_3d, sketch, chart, screenshot, map, code_graph, markdown, video. Jeder Inhalt wird vor dem Senden geprüft und aufbereitet: Bilder als Data-URL (Typ an den ersten Bytes erkannt), SVG bereinigt, Vega-Lite nur mit Inline-Daten (`data.url` fliegt raus), Kartenorte über Open-Meteo, DOT -> Graph, Videos nur MP4/WEBM. Warteschlange: nächster Eintrag nach 30 s oder per „Weiter“, Klick zeigt sofort, ✕ entfernt. Jede Projektion steht als `projection` in `logs/interactions.json` (Regel 3).
+- **`backend/services/sketch_service.py`** (neu): `generate_sketch()` (SVG vom lokalen Modell, danach bereinigt: keine Skripte, keine on*-Attribute, keine externen Verweise, kein DOCTYPE/ENTITY) und `generate_chart_spec()`.
+- **Orchestrator:** neuer Intent `project` (vor `builder`/`image_gen`/`windows`, Jev prüft lange Sätze) für „zeig mir ein Bild/Foto von …“, „zeig mir ein 3D-Modell von …“ / „öffne x.glb“, „zeig mir eine Statistik über …“, „erstelle einen Graph für …“, „visualisiere …“, „zeichne/skizziere …“, „erstelle ein Diagramm für …“, „zeig mir die Webseite heise.de“, „Screenshot von <URL>“, „zeig X auf der Karte“, „zeig das auf dem Bildschirm“ — deutsch und englisch. `_auto_project()` nach jeder Antwort (eigener Thread, blockiert den Voice Loop nie): Zahlenreihe -> Chart, Abhängigkeiten -> Code-Graph, Ortsfrage/Koordinaten -> Karte, langer oder gegliederter Text -> Dokument; das erste ersetzt die Anzeige, der Rest kommt in die Warteschlange. Datei im Chat -> Bild + Zusammenfassung; abgeschlossene Lern-Session -> overview.md + „Quellen je Unterthema“ mit Token-Verbrauch.
+- **Builder-Knoten (Teil 6):** WS `project_node` (aus der Struktur-Liste im Display **und** aus dem Builder-Graph im HUD): Python-Datei -> Quelltext + Abhängigkeitsgraph (wer importiert sie, was importiert sie), Dienst/Agent/Modell -> Aufrufe heute je Stunde, Ø Latenz (wo geloggt), letzter Fehler aus `trinity.log`, Vault-Knoten -> Notiz bzw. Ordnerübersicht, Bild/3D/Video-Datei -> direkt. Nur Dateien aus Projekt und Vault, nie `settings*.json`, `.env`, `.git`, `venv`, `node_modules`.
+- **Display:** `electron/renderer/projection-view.js` (neu) mit allen Viewern: Bild/Screenshot mit Zoom 0,5–8× und Verschieben, Three.js-Viewer (OrbitControls, Auto-Rotation nach 3 s, Schatten, zentriert/skaliert), Vega-Lite im dunklen Theme (#050a0e / #a0c8e0, Tooltips), Leaflet-Karte mit Marker, Code-Graph als SVG, Markdown mit marked + highlight.js, HTML5-Video; Überblendung 200 ms aus / 400 ms ein. `display.js`: `renderProjection()`, `projectForNode()`, Warteschlangen-Leiste, klickbare Struktur-Liste (Graph-Knoten, Dateien, Vault). Das Display meldet sich mit `display_ready` an — nur angemeldete Displays bekommen Projektionen (HUD und Shell nicht) und nach einem Neuverbinden sofort den aktuellen Stand.
+
+**Abweichungen vom Auftrag (bewusst)**
+- **Charts aus Antworten ohne Modellaufruf:** die Zahlen stehen schon in der Antwort, der Code baut die Spec. Ein zusätzlicher Modellaufruf nach jeder Antwort mit Zahlen hielte Ollama genau dann besetzt, wenn die nächste Frage kommt (dasselbe Muster wie die Kompression am 27.10.). Das Modell zieht nur bei „Statistik über X“ Zahlen aus dem Wikipedia-Text — und jeder Wert muss dort stehen (sonst fliegt er raus, Linie S).
+- **„via LLMService“ -> ModelRouter mit `local_only`:** LLMService ist hier nur Claude (Platzhalter-Key). Skizzen und Zahlen-Extraktion laufen lokal, nichts verlässt den Rechner.
+- **Bibliotheken von cdnjs wie gewünscht**, drei Dateien gibt es dort nicht (GLTFLoader/OrbitControls für r128, vega-interpreter) -> jsdelivr. Alle mit fester Version und SRI-Hash, geladen erst bei Bedarf; Vega mit Ausdrucks-Interpreter, die CSP bleibt ohne `unsafe-eval`. Offline: Markdown als Text, Skizze als Bild, Chart/3D/Karte zeigen eine Meldung.
+- **Dunkle Kacheln:** Stadia verlangt einen Schlüssel (ohne: HTTP 401, gemessen) -> OSM-Kacheln, im Display dunkel eingefärbt; mit `projection.stadia_api_key` echte Stadia-Kacheln.
+- **Sketchfab:** GLB-Downloads brauchen ein Konto -> gefundene Modelle laufen im Sketchfab-Viewer (iframe); eigene .glb/.gltf (nur in sich geschlossene) im Three.js-Viewer.
+- **Geocoding** über Open-Meteo (vorhandener Wetter-Dienst) statt Nominatim.
+- **„wo ist …“ ist kein Befehl:** sonst würden „Wo ist mein Handy?“ zur Karte und persönliche Sätze an einen Geocoder gehen. Karte auf Befehl mit „auf der Karte“; automatisch nur nach „Wo liegt <Eigenname>?“, wenn die Antwort ihn als Ort bestätigt. „Wo liegt der Ersatzschlüssel …?“ und „Wo ist er gestorben?“ gehen nie hinaus (Tests).
+- **„zeichne …“ = Skizze** wie verlangt; „zeichne (mir) ein Bild …“, „mal mir …“, „generiere ein Bild …“ bleiben Bild-Generierung. Englisch gleich: „Draw me a cat“ -> Skizze, „Paint/Generate an image“ -> Bild-Generierung (`test_language.py` angepasst).
+- **Display bedienbar:** bisher bewusst immer klick-durchlässig. Jetzt nur über Bühne, Warteschlange und Struktur-Liste solide (IPC `display-set-interactive`, nur true/false, nur vom eigenen Fenster); Navigation und neue Fenster sind gesperrt. Generierte Bilder gehen jetzt als Projektion statt als `stage`-Broadcast; der `stage`-Intent (URL/Vault-Notiz) läuft über dieselbe Bühne weiter.
+
+**Live-Test** (Sandkasten-Backend + echtes Display-Fenster auf dem oberen Monitor, CDP, je Schritt Screenshot)
+
+| Schritt | Ergebnis |
+|---|---|
+| „Visualisiere Äpfel 3, Birnen 5, Kirschen 7“ | Balkendiagramm, 1,6 s |
+| Builder: Klick auf `sketch_service.py` / „Weiter“ | Quelltext mit Syntax-Hervorhebung, danach Abhängigkeitsgraph |
+| Builder: Klick auf TTSService | Aufrufe heute je Stunde, Zeile mit Latenz und Fehlern |
+| „Zeig Paris auf der Karte“ | Karte mit Marker „Paris, Frankreich“, dunkle Kacheln |
+| „Öffne …\wuerfel.glb“ (Testmodell) | Three.js mit Licht, Drehung |
+| „Zeig mir ein Bild vom Eiffelturm“ | Titelbild aus der Wikipedia |
+| „Zeig mir die Webseite example.org“ | Playwright-Screenshot mit Adresszeile |
+| „Zeig mir ein 3D-Modell von einem Elefanten“ | Sketchfab-Viewer |
+| „Skizziere ein Haus mit Garten und Sonne“ | gültiges SVG von qwen2.5:7b in 10 s (schlicht, aber erkennbar) |
+| „Öffne/Schließe den Builder“ | Liste links (97 Knoten, 6 Gruppen), Klicks projizieren rechts |
+| automatisch: „Rechne 12·3, 15·4, 20·5 …“ | Antwort als Liste -> Diagramm ohne Befehl; eine Frage, auf die das Modell ehrlich keine Zahlen hatte -> nichts projiziert |
+| Konsole des Display-Fensters | 0 Fehler, 0 Warnungen (CSP, SRI, Bibliotheken) |
+
+**Dabei gefunden und behoben:** leeres Diagramm (vega-embed setzt sein Ziel auf `inline-block` -> 0 px breit); falsches Bild („Eiffelturm“ zeigte Maurice Koechlin — Wikipedia liefert Vorschaubilder inzwischen von `thumb.wikimedia.org`, die Host-Prüfung verwarf das richtige); **Struktur-Liste im Builder nicht anklickbar** (der Bühnen-Rahmen lag darüber); Liste zusammengequetscht statt scrollbar; Würfel abgeschnitten (Kameraabstand jetzt aus der Hüllkugel); Statistik mit Stunde „24:00“ und halben Aufrufen; nach einem Fehlschlag nannte der nächste Fehler den Grund des vorigen Befehls; CRLF-Dateien kamen mit `\r` aufs Display; Titel mitten im Wort abgeschnitten.
+
+**Einstellungen** (`settings.example.json`, Regel 9): `projection.enabled`, `.auto` (automatische Projektion), `.online_lookups` (Wikipedia, Sketchfab, Screenshots, Geocoding), `.queue_advance_seconds` (30), `.max_file_mb` (25), `.timeout_seconds`, `.sketch_timeout_seconds`, `.stadia_api_key`. In deiner `settings.json` steht der Block nicht — es gelten die Standardwerte (alles an); ohne laufendes Display passiert nichts.
+
+**Braucht dein OK / zur Info**
+- CLAUDE.md nennt in der Ordnerstruktur `projection_service.py`, `sketch_service.py` und `projection-view.js` noch nicht (die Datei ändere ich nicht ohne dich).
+- Optional: Stadia-Schlüssel eintragen, wenn dir die eingefärbten OSM-Kacheln nicht gefallen.
+- Das Display fängt jetzt über der Bühne die Maus (Zoom/Drehen). Falls du es wieder komplett durchklickbar willst: sag Bescheid.
+
+**Tests:** neu `test_projection_service.py` (25), `test_sketch_service.py` (34), `test_orchestrator_projection.py` (54), `test_main_projection.py` (11, darunter ein Ende-zu-Ende-Test über einen echten WebSocket-Server: Balkendiagramm mit drei Werten und Markdown kommen beim Display an, nicht beim HUD). Backend **2512 grün**, Electron **310 grün** (Display-Sicherheitstests auf den neuen Vertrag umgestellt: Umschalten nur boolean/eigenes Fenster, CDN nur mit Version + SRI, kein eval, DOMPurify für Markdown/SVG). Echte Daten laut Prüfsummen unverändert, Sandkasten samt Schlüssel-Kopie gelöscht, kein Modell geladen.

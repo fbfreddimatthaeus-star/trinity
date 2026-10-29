@@ -53,7 +53,10 @@ def test_english_commands_only_at_the_start_german_unchanged():
     for text, intent in (("Open Spotify", "windows"), ("Could you open YouTube for me?", "windows"),
                          ("Trinity, close Word", "windows"), ("Switch to Chrome", "windows"),
                          ("Remember that I like green tea", "remember"), ("What do you see?", "vision"),
-                         ("Draw me a cat", "image_gen"), ("Is the shop open today?", "chat"),
+                         # 2026-10-29 (Builder Projection System): „draw“ zeichnet wie „zeichne“ eine Skizze aufs
+                         # Display, Bild-Generierung bleibt „paint“/„generate an image“
+                         ("Draw me a cat", "project"), ("Paint me a cat", "image_gen"),
+                         ("Generate an image of a cat", "image_gen"), ("Is the shop open today?", "chat"),
                          ("How do I open a PDF?", "chat"), ("Tell me about the open source movement", "chat"),
                          ("Öffne YouTube", "windows"), ("Merk dir, dass ich Tee mag", "remember"),
                          ("Wie spät ist es?", "chat")):

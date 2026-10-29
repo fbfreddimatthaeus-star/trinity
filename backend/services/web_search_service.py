@@ -243,6 +243,46 @@ class WebSearchService:
                 return text[:max_chars]
         return ""
 
+    def wikipedia_image(self, query: str, lang: str = "de", max_bytes: int = 8_000_000,
+                        deadline: float | None = None) -> dict | None:
+        """Titelbild des besten Wikipedia-Treffers (Builder Projection System, 2026-10-29): {'title', 'url',
+        'image_url', 'content_type', 'bytes'} oder None. Nimmt das Vorschaubild (PNG/JPEG, höchstens 1600 px) statt
+        des Originals — Originale sind oft SVG oder sehr groß. Kein Schlüssel nötig, dieselbe API wie die Recherche."""
+        for hit in self.wikipedia_search(query, lang=lang, limit=3, deadline=deadline):
+            try:
+                r = self._api_get(
+                    f"https://{lang}.wikipedia.org/w/api.php",
+                    {"action": "query", "prop": "pageimages", "piprop": "thumbnail", "pithumbsize": 1600,
+                     "redirects": 1, "titles": hit["title"], "format": "json"},
+                    deadline,
+                )
+                pages = r.json().get("query", {}).get("pages", {})
+            except (requests.RequestException, ValueError) as exc:
+                logger.debug("Wikipedia-Bild zu '%s' nicht abrufbar: %s", hit["title"], exc)
+                continue
+            image_url = next((page.get("thumbnail", {}).get("source") for page in pages.values()
+                              if page.get("thumbnail", {}).get("source")), None)
+            # 2026-10-29 (Live-Test): Vorschaubilder kommen inzwischen von thumb.wikimedia.org
+            if not image_url or not image_url.startswith(("https://upload.wikimedia.org/",
+                                                          "https://thumb.wikimedia.org/")):
+                continue
+            try:
+                with self._session.get(image_url, timeout=self._timeout(deadline), stream=True) as resp:
+                    resp.raise_for_status()
+                    content_type = resp.headers.get("Content-Type", "").split(";")[0].strip()
+                    data = b""
+                    for chunk in resp.iter_content(65536):
+                        data += chunk
+                        if len(data) > max_bytes:
+                            raise ValueError("Bild zu groß")
+            except (requests.RequestException, ValueError) as exc:
+                logger.debug("Wikipedia-Bild %s nicht ladbar: %s", image_url, exc)
+                continue
+            if data:
+                return {"title": hit["title"], "url": hit["url"], "image_url": image_url,
+                        "content_type": content_type, "bytes": data}
+        return None
+
     def duckduckgo_search(self, query: str, limit: int = 5, deadline: float | None = None) -> list[dict]:
         try:
             r = self._session.post(DDG_HTML_URL, data={"q": query, "kl": "de-de"}, timeout=self._timeout(deadline))

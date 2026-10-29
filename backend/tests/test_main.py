@@ -697,21 +697,23 @@ def test_orchestrated_intent_turn_respects_speak_false():
 # zusätzlichen Broadcasts bauen (siehe main.py _handle_orchestrated_intent/
 # process_turn).
 # ----------------------------------------------------------------------
-def test_image_gen_intent_broadcasts_image_and_stage():
+def test_image_gen_intent_broadcasts_image_and_projects_it():
+    # seit 2026-10-29 (Builder Projection System) als Projektion aufs Display statt `stage`-Broadcast
     core = make_core()
     fake_image = MagicMock(data_url="data:image/png;base64,abc", prompt="ein Fuchs", path="outputs/images/x.png")
     core.orchestrator.handle_image_gen = MagicMock(
         return_value={"chat": "Bild erzeugt.", "speech": "Fertig.", "image": fake_image}
     )
+    core.projection.project = MagicMock(return_value=None)
     broadcasts = []
     core.broadcast = MagicMock(side_effect=lambda msg: broadcasts.append(msg))
 
     core.process_turn("Mal mir einen Fuchs.")
 
     image_msgs = [m for m in broadcasts if m.get("type") == "image"]
-    stage_msgs = [m for m in broadcasts if m.get("type") == "stage"]
     assert image_msgs and image_msgs[0]["data_url"] == "data:image/png;base64,abc"
-    assert stage_msgs and stage_msgs[0]["kind"] == "image" and stage_msgs[0]["src"] == "outputs/images/x.png"
+    assert core.projection.project.call_args.args == ("image", "outputs/images/x.png")
+    assert not [m for m in broadcasts if m.get("type") == "stage"]
 
 
 def test_image_gen_intent_without_image_broadcasts_neither():

@@ -10,6 +10,10 @@ goal / deep
 - `deep` (2026-09-25, Fugu/Colibri): "denk gründlich nach …" (Thinker/Worker/
   Verifier-Ensemble) und "frag das große Modell …" (GLM-5.2 über Colibri) —
   beides Hintergrund-Jobs, siehe fugu_coordinator.py.
+- `project` (2026-10-29, Builder Projection System): „zeig mir ein Bild/3D-Modell von …“, „Statistik über …“,
+  „visualisiere …“, „zeichne/skizziere …“, „zeig X auf der Karte“, „Screenshot von <URL>“, „zeig das auf dem
+  Bildschirm“ — projiziert über ProjectionService aufs Display. Dazu _auto_project(): nach einer Antwort mit Zahlen,
+  Abhängigkeiten, Ort oder viel Text zeigt das Display passend Chart/Graph/Karte/Dokument, ohne Befehl.
 - Jev (2026-09-25): bei LANGEN Nachrichten prüft verify_intent() einen
   Stichwort-Treffer mit echten Wahrscheinlichkeiten (DecisionEngine), Windows-
   und Stage-Befehle kommen als typisierte WindowsCommand/StageCommand.
@@ -60,8 +64,10 @@ feste Keywords ist.
 """
 from __future__ import annotations
 
+import ast
 import logging
 import re
+import time
 import urllib.parse
 from datetime import datetime
 
@@ -75,6 +81,7 @@ from backend.services.data_gate import register_safe_system_prompt
 # Katalog (decisions.py) — hier weiter importierbar wie bisher.
 from backend.services.decisions import IntentDecision, StageCommand, WindowsCommand, parse_decision
 from backend.services.memory_service import clean_fact
+from backend.services.sketch_service import chart_spec, extract_series
 from backend.services.windows_agent import app_aliases as known_app_aliases
 
 logger = logging.getLogger("trinity.orchestrator")
@@ -131,6 +138,17 @@ INTENT_KEYWORDS: dict[str, list[str]] = {
         "fixe diesen bug", "fixe den bug", "python-funktion", "javascript-funktion",
         "funktion in python", "funktion in javascript", "skript für", "skript fuer",
         "script für", "script fuer",
+    ],
+    # 2026-10-29 (Builder Projection System): Direktbefehle fürs Display. Vor "builder" („Erstelle einen Graph für …“
+    # träfe sonst dessen Stichwort „graph“) und vor "image_gen"/"windows" („zeichne …“, „zeig mir …“). Erkannt wird
+    # über parse_projection_command() (Muster mit Ausnahmen: „zeichne mir ein Bild“ bleibt image_gen, Wie-Fragen bleiben
+    # Gespräch) — diese Liste nennt die Auslöser und dient nur als Vorfilter.
+    "project": [
+        "bild von", "bild vom", "foto von", "foto vom", "bilder von", "fotos von", "3d-modell", "3d modell", ".glb",
+        ".gltf", "statistik", "graph", "diagramm", "chart", "visualisier", "skizzier", "zeichne", "karte",
+        "screenshot", "webseite", "website", "homepage", "auf dem bildschirm", "auf den bildschirm", "auf dem display",
+        "projizier", "picture of", "photo of", "image of", "3d model", "visualize", "visualise", "sketch", "draw",
+        "on the map", "on the screen", "on the display",
     ],
     # Zieldatei 8.3.13: Keywords "builder", "graph", "struktur", "übersicht".
     # Die drei generischen Wörter sind bewusst so vom Nutzer vorgegeben,
@@ -221,7 +239,7 @@ INTENT_KEYWORDS: dict[str, list[str]] = {
 # echten Anfragen abgeleitet, deshalb prüft verify_intent() sie bei jeder Länge nach.
 BUILTIN_INTENTS = frozenset({
     "remember", "code", "builder", "self_dev", "vision", "image_gen", "research", "stage", "windows",
-    "email", "briefing", "challenge", "weather",
+    "email", "briefing", "challenge", "weather", "project",
 })
 
 WINDOWS_ACTIONS = {
@@ -256,6 +274,7 @@ INTENT_CHECK_ACTIONS: dict[str, str] = {
     "email": "E-Mails lesen oder schreiben",
     "briefing": "ein Tages-Briefing geben",
     "weather": "das Wetter oder die Wettervorhersage für einen Ort nennen",
+    "project": "etwas auf dem Display-Bildschirm zeigen (Bild, 3D-Modell, Statistik, Skizze, Karte oder Webseite)",
     # nur für Treffer ohne feste Phrase (SELF_DEV_LOOSE_KEYWORDS), siehe verify_intent
     "self_dev": "einen Selbstentwicklungs-Zyklus starten (im eigenen Code nach einer Verbesserung suchen und sie "
                 "vorschlagen)",
@@ -412,6 +431,11 @@ def classify_intent(text: str) -> str:
         return "deep"
     lowered = text.lower()
     for intent, keywords in INTENT_KEYWORDS.items():
+        if intent == "project":
+            # Muster statt Stichwörter (Ausnahmen für Bild-Generierung und Wie-Fragen, siehe parse_projection_command)
+            if parse_projection_command(text) is not None:
+                return intent
+            continue
         if any(keyword_hit(kw, lowered) for kw in keywords):
             return intent
     for pattern, intent in ENGLISH_COMMANDS:
@@ -513,12 +537,206 @@ _BUILDER_CLOSE_WORDS = (
     "zu machen", "beende", "raus aus",
 )
 
+# ----------------------------------------------------------------------------------------------------------------------
+# Builder Projection System (2026-10-29, Nutzer-Auftrag): Direktbefehle fürs Display
+# ----------------------------------------------------------------------------------------------------------------------
+_P_ART = r"(?:(?:ein|eine|einen|einem|einer|eines|der|die|das|den|dem|des|a|an|the)\s+)?"
+_PROJECTION_PATTERNS: list[tuple[str, re.Pattern]] = [
+    # spezifisch vor allgemein
+    ("model_3d", re.compile(r"(?P<path>(?:[a-z]:[\\/])?[^\s\"'<>|]*\.(?:glb|gltf))\b", re.I)),
+    ("model_3d", re.compile(r"\b3d[- ]?modell(?:e|en)?\b\s*(?:(?:von|vom|zu|zum|zur|eines|einer|einem|der|des|über|"
+                            r"ueber)\s+)?(?P<s>.*)", re.I)),
+    ("model_3d", re.compile(r"\b3d[- ]?models?\s+(?:of\s+)?(?P<s>.*)", re.I)),
+    ("screenshot", re.compile(r"\bscreenshot\s+(?:von|vom|der|of)\s+(?:der\s+|the\s+)?(?:webseite|website|seite|page)?"
+                              r"\s*(?P<s>\S.*)", re.I)),
+    ("screenshot", re.compile(r"\bzeig\w*\s+(?:mir\s+)?(?:bitte\s+)?die\s+(?:webseite|website|web-seite|homepage|seite)"
+                              r"\s+(?:von\s+)?(?P<s>\S.*)", re.I)),
+    ("screenshot", re.compile(r"\bshow\s+(?:me\s+)?the\s+(?:website|webpage|homepage|page)\s+(?:of\s+)?(?P<s>\S.*)",
+                              re.I)),
+    ("map", re.compile(r"\b(?:auf|in)\s+(?:der|einer)\s+(?:land|welt)?karte\b", re.I)),
+    ("map", re.compile(r"\bon\s+(?:the|a)\s+map\b", re.I)),
+    ("chart", re.compile(r"\b(?:zeig|zeige|erstell|erstelle|mach|mache|gib|hol|such|suche|finde?|show|make|create)\b"
+                         r"[^.?!]*?\bstatisti(?:k|ken)\s+(?:über|ueber|zu|zum|zur|von|für|fuer|der|des|mit)\s+(?P<s>.+)",
+                         re.I)),
+    ("chart", re.compile(r"^\s*(?:(?:hey\s+)?trinity[,!]?\s+)?statisti(?:k|ken)\s+(?:über|ueber|zu|zum|zur|von|für|fuer)"
+                         r"\s+(?P<s>.+)", re.I)),
+    ("chart", re.compile(r"\b(?:erstell|erstelle|mach|mache|zeichne|zeig|zeige)\s+(?:mir\s+)?(?:bitte\s+)?(?:einen|ein|eine)"
+                         r"\s+(?:graph(?:en)?|chart|plot|balkendiagramm|säulendiagramm|saeulendiagramm|liniendiagramm|"
+                         r"kreisdiagramm|tortendiagramm)\b\s*(?:(?:für|fuer|über|ueber|zu|von|mit|aus)\s+)?(?P<s>.*)", re.I)),
+    ("chart", re.compile(r"\bvisualisier\w*\s+(?:mir\s+)?(?:bitte\s+)?(?P<s>.+)", re.I)),
+    ("chart", re.compile(r"\b(?:make|create|draw|show)\s+(?:me\s+)?(?:a\s+)?(?:chart|graph|plot|bar chart|line chart|"
+                         r"pie chart)\b\s*(?:(?:of|for|about|with|from)\s+)?(?P<s>.*)", re.I)),
+    ("chart", re.compile(r"\bvisuali[sz]e\s+(?P<s>.+)", re.I)),
+    ("sketch", re.compile(r"\bskizzier\w*\s+(?:mir\s+)?(?:bitte\s+)?(?P<s>.+)", re.I)),
+    ("sketch", re.compile(r"\b(?:erstell|erstelle|mach|mache|zeichne)\s+(?:mir\s+)?(?:bitte\s+)?(?:ein|eine|einen)\s+"
+                          r"(?:diagramm|skizze|schaubild|flussdiagramm|ablaufdiagramm|schema)\b\s*(?:(?:für|fuer|über|ueber|"
+                          r"zu|zum|zur|von|vom|des|der|mit)\s+)?(?P<s>.*)", re.I)),
+    ("sketch", re.compile(r"\bzeichne\s+(?:mir\s+)?(?:bitte\s+)?(?P<s>.+)", re.I)),
+    ("sketch", re.compile(r"^\s*(?:(?:hey\s+)?trinity[,!]?\s+)?(?:please\s+)?(?:sketch|draw)\s+(?:me\s+)?(?P<s>.+)", re.I)),
+    ("image", re.compile(r"\b(?:zeig|zeige|projizier|projiziere)\s+(?:mir\s+)?(?:bitte\s+)?(?:ein|das|ein paar|einige)?\s*"
+                         r"(?:bild|foto|bilder|fotos|photo)\s+(?:von|vom|der|des|einer|eines|einem|zu|zum|zur)\s+(?P<s>.+)",
+                         re.I)),
+    ("image", re.compile(r"\bshow\s+(?:me\s+)?(?:a\s+|an\s+)?(?:picture|photo|image)s?\s+of\s+(?P<s>.+)", re.I)),
+    ("last", re.compile(r"\b(?:zeig|zeige|projizier|projiziere|wirf)\w*\s+(?:mir\s+)?(?:das|es|die antwort|den text|"
+                        r"diese antwort)\s+(?:auf|an|am)\s+(?:dem|den|das)?\s*(?:bildschirm|display|monitor)", re.I)),
+    ("last", re.compile(r"^\s*(?:trinity[,!]?\s+)?projizier\w*\s+(?:das|es)\s*[.!]?\s*$", re.I)),
+    ("last", re.compile(r"\b(?:show|put|project)\s+(?:that|this|it)\s+on\s+(?:the\s+)?(?:screen|display)", re.I)),
+]
+# „Zeichne mir ein Bild von …“ / „draw me a picture“ bleibt Bild-Generierung (image_gen)
+_PICTURE_REQUEST_RE = re.compile(r"\b(?:zeichne|draw)\s+(?:mir\s+|me\s+)?(?:bitte\s+)?(?:ein|das|a|an)\s+"
+                                 r"(?:bild|gemälde|gemaelde|foto|picture|image|painting|photo)\b", re.I)
+# Fragen nach Wissen bleiben Gespräch („Wie zeichne ich …“, „Was ist ein 3D-Modell“)
+_PROJECTION_QUESTION_RE = re.compile(r"^\s*(?:(?:hey\s+)?trinity[,!]?\s+)?(?:wie|was\s+(?:ist|sind|bedeutet)|warum|wieso|"
+                                     r"weshalb|erklär|erklaer|how|what\s+(?:is|are)|why|explain)\b", re.I)
+_MAP_VERB_RE = re.compile(r"\b(?:zeig\w*|wo|markier\w*|finde?|show|where|mark|find)\b", re.I)
+_SUBJECT_TAIL_RE = re.compile(r"\s*(?:(?:auf|an|am)\s+(?:dem\s+|den\s+)?(?:zweiten\s+)?(?:bildschirm(?:\s*2)?|display|monitor)|"
+                              r"on\s+(?:the\s+)?(?:screen|display)|bitte|please)\s*$", re.I)
+
+
+def _clean_subject(subject: str) -> str:
+    subject = str(subject or "").strip().strip(" ,:;.!?\"'„“")
+    for _ in range(3):
+        subject = _SUBJECT_TAIL_RE.sub("", subject).strip(" ,:;.!?")
+    return re.sub(r"^" + _P_ART, "", subject, flags=re.I).strip(" ,:;.!?")
+
+
+def _map_subject(text: str) -> str:
+    subject = re.sub(r"\b(?:auf|in)\s+(?:der|einer)\s+(?:land|welt)?karte\b|\bon\s+(?:the|a)\s+map\b", " ", text,
+                     flags=re.I)
+    subject = re.sub(r"^\s*(?:(?:hey\s+)?trinity[,!]?\s+)?(?:bitte\s+)?(?:zeig\w*|markier\w*|finde?|show|mark|find)\s+"
+                     r"(?:mir\s+|me\s+|uns\s+)?(?:bitte\s+)?", "", subject, flags=re.I)
+    subject = re.sub(r"[,]?\s*\b(?:wo|where)\b", " ", subject, flags=re.I)
+    subject = re.sub(r"\b(?:liegt|ist|befindet\s+sich|is|lies|located)\b", " ", subject, flags=re.I)
+    return _clean_subject(re.sub(r"\s+", " ", subject))
+
+
+def parse_projection_command(text: str) -> dict | None:
+    """Ein Direktbefehl fürs Display? {'kind': image|model_3d|chart|sketch|screenshot|map|last, 'subject', 'path'}
+    oder None. Ausnahmen: „zeichne (mir) ein Bild“ (image_gen), Wie-/Was-ist-Fragen (Gespräch), „Karte“ ohne
+    Zeig-/Wo-Verb (Speisekarte), Screenshot/Webseite ohne erkennbare Adresse (bleibt beim bisherigen Weg)."""
+    raw = str(text or "").strip()
+    lowered = raw.lower()
+    if not raw or not any(keyword_hit(kw, lowered) for kw in INTENT_KEYWORDS.get("project", [])):
+        return None
+    if _PICTURE_REQUEST_RE.search(raw) or _PROJECTION_QUESTION_RE.match(raw):
+        return None
+    for kind, pattern in _PROJECTION_PATTERNS:
+        match = pattern.search(raw)
+        if not match:
+            continue
+        if kind == "model_3d" and "path" in pattern.groupindex:
+            return {"kind": kind, "subject": match.group("path"), "path": match.group("path")}
+        if kind == "map":
+            if not _MAP_VERB_RE.search(raw):
+                continue
+            subject = _map_subject(raw)
+            return {"kind": kind, "subject": subject} if subject else None
+        subject = _clean_subject(match.groupdict().get("s") or "")
+        if kind == "screenshot":
+            url = extract_url(subject) or (re.search(r"\b[\w-]+(?:\.[\w-]+)*\.[a-z]{2,}(?:/\S*)?", subject, re.I) or [None])[0]
+            if not url:
+                continue
+            return {"kind": kind, "subject": url.rstrip(".,!?")}
+        return {"kind": kind, "subject": subject}
+    return None
+
+
+# Nach einer Antwort: „Wo liegt Bamberg?“ -> Karte. Nur ein Eigenname (groß geschrieben, höchstens vier Wörter, kein
+# Artikel/Pronomen) — „Wo liegt der Ersatzschlüssel?“ oder „Wo ist er gestorben?“ gehen nie an einen Geocoder.
+_PLACE_QUESTION_RE = re.compile(
+    r"^\s*(?i:(?:(?:hey\s+)?trinity[,!]?\s+)?(?:und\s+|and\s+)?(?:wo\s+(?:liegt|ist|befindet\s+sich)|where\s+(?:is|lies)))\s+"
+    r"(?P<p>[A-ZÄÖÜ][\wÄÖÜäöüß.'-]*(?:\s+(?:[A-ZÄÖÜ][\wÄÖÜäöüß.'-]*|am|an|im|in|bei|ob|der|de|del|la|le|upon|on|of)){0,3})"
+    r"\s*(?:genau|eigentlich|ungefähr|nochmal|exactly)?\s*[?.!]*\s*$")
+_NOT_A_PLACE = {"er", "sie", "es", "ich", "du", "wir", "ihr", "mein", "meine", "meiner", "dein", "deine", "unser",
+                "unsere", "mama", "papa", "oma", "opa", "trinity", "he", "she", "it", "my", "your", "our"}
+_GEO_CUES = re.compile(r"\b(?:liegt|lage|stadt|hauptstadt|land|staat|region|bundesland|kanton|provinz|insel|gebirge|fluss|"
+                       r"küste|kueste|nord|süd|sued|ost|west|kilometer|km|einwohner|located|city|country|capital|region|"
+                       r"island|north|south|east|west|coast)\w*", re.I)
+_COORD_RE = re.compile(r"(?P<lat>-?\d{1,2}(?:[.,]\d+)?)\s*°\s*(?P<ns>[NS])?\s*(?:[,;/]|\s)\s*"
+                       r"(?P<lon>-?\d{1,3}(?:[.,]\d+)?)\s*°\s*(?P<ew>[EOW])?", re.I)
+_DEPENDENCY_WORDS = re.compile(r"abhängig|abhaengig|import|dependenc|depends|aufbau|architektur|struktur|ruft\s+auf|"
+                               r"aufrufe|call graph", re.I)
+_ARROW_RE = re.compile(r"([\w./:-]{2,60})\s*(?:->|→|=>|⟶)\s*(?=([\w./:-]{2,60}))")
+
+
+def place_in_question(text: str) -> str | None:
+    match = _PLACE_QUESTION_RE.match(str(text or ""))
+    if not match:
+        return None
+    place = match.group("p").strip(" .")
+    if place.split()[0].lower() in _NOT_A_PLACE:
+        return None
+    return place
+
+
+def coordinates_in(text: str) -> dict | None:
+    match = _COORD_RE.search(str(text or ""))
+    if not match:
+        return None
+    try:
+        lat = float(match.group("lat").replace(",", "."))
+        lon = float(match.group("lon").replace(",", "."))
+    except ValueError:
+        return None
+    if (match.group("ns") or "").upper() == "S":
+        lat = -abs(lat)
+    if (match.group("ew") or "").upper() == "W":
+        lon = -abs(lon)
+    if not (-90 <= lat <= 90 and -180 <= lon <= 180):
+        return None
+    return {"lat": lat, "lon": lon, "zoom": 11}
+
+
+def dependency_graph_from_text(text: str, with_code: bool = False) -> dict | None:
+    """Abhängigkeiten aus einer Antwort: Pfeil-Ketten („main.py → orchestrator.py → model_router.py“) und — with_code
+    — Imports aus Python-Codeblöcken. Ab zwei Kanten ein Graph."""
+    edges: list[dict] = []
+    for line in str(text or "").splitlines():
+        for match in _ARROW_RE.finditer(line):
+            edge = {"from": match.group(1).strip(".,:;`*"), "to": match.group(2).strip(".,:;`*")}
+            if edge["from"] and edge["to"] and edge not in edges:
+                edges.append(edge)
+    if with_code:
+        for block in re.findall(r"```(?:python|py)\s*\n([\s\S]*?)```", str(text or ""), re.I):
+            try:
+                tree = ast.parse(block)
+            except SyntaxError:
+                continue
+            for node in ast.walk(tree):
+                names = [a.name for a in node.names] if isinstance(node, ast.Import) else (
+                    [node.module] if isinstance(node, ast.ImportFrom) and node.module else [])
+                for name in names:
+                    edge = {"from": "Code", "to": name}
+                    if edge not in edges:
+                        edges.append(edge)
+    return {"edges": edges} if len(edges) >= 2 else None
+
+
+def short_title(text: str, limit: int = 70) -> str:
+    """Erste Zeile ohne Satzzeichen am Ende, an einer Wortgrenze gekürzt (Live-Test: „… und gi“)."""
+    line = re.sub(r"[?!.\s]+$", "", str(text or "").strip().splitlines()[0] if str(text or "").strip() else "")
+    if len(line) <= limit:
+        return line
+    cut = line[:limit].rsplit(" ", 1)[0].rstrip(" ,;:")
+    return f"{cut or line[:limit]} …"
+
+
+def looks_like_document(text: str) -> bool:
+    """Lang oder gegliedert genug, um es als Dokument zu zeigen (Überschrift, Tabelle, Codeblock, Liste)."""
+    text = str(text or "")
+    if len(text) >= 900 or "```" in text or re.search(r"^\s*#{1,4}\s+\S", text, re.M):
+        return True
+    if re.search(r"^\s*\|?\s*:?-{3,}", text, re.M):
+        return True
+    return len(re.findall(r"^\s*(?:[-*•]|\d+[.)])\s+\S", text, re.M)) >= 4
+
 
 class Orchestrator:
     def __init__(
         self, model_router, memory_service, windows_agent, control_service=None,
         vision_service=None, image_gen_service=None, web_research_agent=None, learn_agent=None,
         decision_engine=None, goal_agent=None, fugu_coordinator=None, weather_service=None,
+        projection_service=None, sketch_service=None,
     ):
         self.router = model_router
         self.memory = memory_service
@@ -539,6 +757,14 @@ class Orchestrator:
         self.goal_agent = goal_agent
         self.fugu = fugu_coordinator
         self.weather_service = weather_service       # 2026-10-29: Open-Meteo
+        # 2026-10-29: Builder Projection System (Display) — ohne die Dienste gibt es handle_project nicht
+        self.projection_service = projection_service
+        self.sketch_service = sketch_service
+        # Was „zeig das auf dem Bildschirm“ meint: die letzte Antwort oder das letzte Bild (TrinityCore setzt beides)
+        self.last_answer = ""
+        self.last_answer_at = 0.0
+        self.last_image = None
+        self.last_image_at = 0.0
         # Sprache des laufenden Gesprächs (TrinityCore.process_turn, 2026-10-22) — für Rückmeldungen
         self.turn_language: str | None = None
 
@@ -1261,3 +1487,281 @@ class Orchestrator:
         except Exception as exc:  # noqa: BLE001 — Regel 4: nie crashen
             logger.warning("Vault-Notiz '%s' konnte nicht gelesen werden: %s", name, exc)
             return None
+
+    # ------------------------------------------------------------------
+    # Builder Projection System (2026-10-29, Nutzer-Auftrag)
+    # ------------------------------------------------------------------
+    def remember_answer(self, text: str) -> None:
+        """TrinityCore meldet jede fertige Antwort — „zeig das auf dem Bildschirm“ meint sie."""
+        if str(text or "").strip():
+            self.last_answer, self.last_answer_at = str(text), time.monotonic()
+
+    def remember_image(self, image) -> None:
+        if image:
+            self.last_image, self.last_image_at = image, time.monotonic()
+
+    def _english(self) -> bool:
+        return self.turn_language == language.ENGLISH
+
+    def _web_search(self):
+        search = getattr(self.web_research_agent, "web_search", None)
+        if search is None:
+            search = getattr(self, "_own_web_search", None)
+            if search is None:
+                from backend.services.web_search_service import WebSearchService
+
+                search = self._own_web_search = WebSearchService()
+        return search
+
+    def _wiki_languages(self) -> tuple[str, ...]:
+        return ("en", "de") if self._english() else ("de", "en")
+
+    def handle_project(self, text: str) -> dict:
+        """Direktbefehle fürs Display (Auftrag Teil 3): Bild, 3D-Modell, Statistik, Skizze, Screenshot, Karte,
+        „zeig das auf dem Bildschirm“. Trinity sagt kurz, was sie zeigt, und projiziert sofort. Läuft das Display
+        nicht, sagt sie das (keine teure Arbeit für niemanden). Immer ein dict mit 'chat'/'speech' (Regel 4)."""
+        from backend.services.projection_service import problem_text
+
+        english = self._english()
+        service = self.projection_service
+        if service is None or not service.enabled:
+            msg = problem_text("disabled", english)
+            return {"chat": msg, "speech": msg}
+        if not service.display_connected():
+            msg = ("The display isn't running — start it with start-trinity-display.bat and I'll show it there."
+                   if english else
+                   "Das Display läuft gerade nicht — starte es mit start-trinity-display.bat, dann zeig ich's dir dort.")
+            return {"chat": msg, "speech": msg}
+        command = parse_projection_command(text) or {"kind": "last", "subject": ""}
+        handler = getattr(self, f"_project_{command['kind']}", None)
+        service.last_error = None          # sonst nennt ein Fehlschlag den Grund des vorigen Befehls
+        try:
+            reply = handler(command) if handler is not None else None
+        except Exception as exc:  # noqa: BLE001 — Regel 4
+            logger.error("Projektion (%s) fehlgeschlagen: %s", command["kind"], exc)
+            reply = None
+        if not reply:
+            reply = problem_text(service.last_error, english)
+        return {"chat": reply, "speech": reply}
+
+    def _project_image(self, command: dict) -> str | None:
+        subject = command.get("subject", "")
+        english = self._english()
+        service = self.projection_service
+        if not subject:
+            return "What should I show a picture of?" if english else "Wovon soll ich ein Bild zeigen?"
+        if service.online_lookups:
+            search = self._web_search()
+            for lang in self._wiki_languages():
+                found = search.wikipedia_image(subject, lang=lang) if hasattr(search, "wikipedia_image") else None
+                if not found:
+                    continue
+                shown = service.project("image", found["bytes"], title=subject, caption=f"Wikipedia · {found['title']}",
+                                        origin="command")
+                if shown:
+                    self.remember_image(shown["data"])
+                    return (f"Here's a picture of {found['title']}, from Wikipedia." if english
+                            else f"Hier ist ein Bild zu {found['title']} — aus der Wikipedia.")
+                break
+        generator = self.image_gen_service
+        if generator is not None and getattr(generator, "enabled", False):
+            result = generator.generate(subject)
+            if result is not None:
+                shown = service.project("image", getattr(result, "path", None) or result.data_url, title=subject,
+                                        caption="lokal generiert", origin="command")
+                if shown:
+                    self.remember_image(shown["data"])
+                    return ("I didn't find a photo, so I generated one." if english
+                            else "Ein Foto habe ich nicht gefunden — ich hab dir eins generiert.")
+        if service.last_error in ("offline", "network"):
+            return None
+        return (f"I couldn't find a picture of {subject}." if english
+                else f"Zu „{subject}“ habe ich kein Bild gefunden.")
+
+    def _project_model_3d(self, command: dict) -> str | None:
+        english = self._english()
+        service = self.projection_service
+        if command.get("path"):
+            name = re.split(r"[\\/]", command["path"])[-1]
+            shown = service.project("model_3d", command["path"], title=name, origin="command")
+            if shown:
+                return f"{name} is on the display." if english else f"{name} liegt auf dem Display."
+            if service.last_error == "not_found":
+                return f"I can't find {name}." if english else f"Die Datei {name} finde ich nicht."
+            return None
+        subject = command.get("subject", "")
+        if not subject:
+            return "A 3D model of what?" if english else "Wovon soll ich ein 3D-Modell zeigen?"
+        found = service.find_sketchfab_model(subject)
+        if not found:
+            if service.last_error == "not_found":
+                return (f"I couldn't find a 3D model of {subject}." if english
+                        else f"Zu „{subject}“ habe ich kein 3D-Modell gefunden.")
+            return None
+        caption = " · ".join(part for part in ("Sketchfab", found.get("author"), found.get("license")) if part)
+        shown = service.project("model_3d", found, title=found.get("name") or subject, caption=caption,
+                                origin="command")
+        if not shown:
+            return None
+        author = found.get("author") or "Sketchfab"
+        return (f"A 3D model of {subject}: {found.get('name')} by {author} on Sketchfab." if english
+                else f"Ein 3D-Modell von {subject}: {found.get('name')} von {author}, auf Sketchfab.")
+
+    _REFERS_BACK_RE = re.compile(r"^(?:(?:das|dies|diese|die|den|deine|meine|that|this|it|the)\s*)?(?:zahlen|werte|"
+                                 r"daten|antwort|ergebnisse?|numbers|data|answer|results?)?$", re.I)
+
+    def _project_chart(self, command: dict) -> str | None:
+        english = self._english()
+        service = self.projection_service
+        subject = command.get("subject", "")
+        series = extract_series(subject, min_points=2, inline=True) if re.search(r"\d", subject) else None
+        if series:
+            spec = chart_spec(series["values"], "", series["unit"])
+            if spec and service.project("chart", spec, title="Your numbers" if english else "Deine Werte",
+                                        caption=subject[:160], origin="command"):
+                return "Here's the chart." if english else "Hier ist das Diagramm."
+            return None
+        if self._REFERS_BACK_RE.match(subject.strip()):
+            series = extract_series(self.last_answer, min_points=2) if self.last_answer else None
+            if series:
+                spec = chart_spec(series["values"], "", series["unit"])
+                if spec and service.project("chart", spec, title=series["title"] or ("Last answer" if english else
+                                            "Letzte Antwort"), caption="Zahlen aus Trinitys letzter Antwort",
+                                            origin="command"):
+                    return ("Here are the numbers from my last answer as a chart." if english
+                            else "Hier sind die Zahlen aus meiner letzten Antwort als Diagramm.")
+                return None
+            return ("My last answer has no numbers I could chart." if english
+                    else "In meiner letzten Antwort stehen keine Zahlen, die ich zeichnen könnte.")
+        if not service.online_lookups:
+            service.last_error = "offline"
+            return None
+        search = self._web_search()
+        for lang in self._wiki_languages():
+            for hit in search.wikipedia_search(subject, lang=lang, limit=1):
+                source_text = search.wikipedia_extract(hit["title"], lang=lang, max_chars=6000)
+                if not source_text or self.sketch_service is None:
+                    continue
+                spec = self.sketch_service.chart_spec(subject, {"text": source_text})
+                if not spec:
+                    continue
+                title = spec.pop("title", "") or subject
+                if service.project("chart", spec, title=title, caption=f"Quelle: Wikipedia – {hit['title']}",
+                                   origin="command"):
+                    return (f"Here's a chart on {subject} — the numbers come from the Wikipedia article "
+                            f"“{hit['title']}”." if english else
+                            f"Hier ist eine Statistik zu {subject} — die Zahlen stammen aus dem Wikipedia-Artikel "
+                            f"„{hit['title']}“.")
+                return None
+        return (f"I found no reliable numbers on {subject} — tell me the values and I'll chart them." if english else
+                f"Zu „{subject}“ habe ich keine belastbaren Zahlen gefunden — sag mir die Werte, dann zeichne ich sie.")
+
+    def _project_sketch(self, command: dict) -> str | None:
+        english = self._english()
+        subject = command.get("subject", "")
+        if not subject:
+            return "What should I draw?" if english else "Was soll ich zeichnen?"
+        if self.sketch_service is None:
+            return "Sketches aren't set up here." if english else "Skizzen sind auf dieser Instanz nicht eingerichtet."
+        svg = self.sketch_service.sketch(subject)
+        if not svg:
+            return ("The sketch didn't work out — try a simpler description." if english
+                    else "Die Skizze ist mir nicht gelungen — versuch eine einfachere Beschreibung.")
+        if not self.projection_service.project("sketch", svg, title=subject[:80], caption="Skizze · lokal gezeichnet",
+                                               origin="command"):
+            return None
+        return f"Here's my sketch: {subject}." if english else f"Hier ist meine Skizze: {subject}."
+
+    def _project_screenshot(self, command: dict) -> str | None:
+        english = self._english()
+        url = command.get("subject", "")
+        host = urllib.parse.urlparse(url if "://" in url else f"https://{url}").hostname or url
+        if not self.projection_service.project("screenshot", url, title=host, caption=url, origin="command"):
+            return None
+        return f"Here's {host}." if english else f"Hier ist {host}."
+
+    def _project_map(self, command: dict) -> str | None:
+        english = self._english()
+        service = self.projection_service
+        subject = command.get("subject", "")
+        shown = service.project("map", subject, title=subject, origin="command")
+        if shown:
+            label = shown["data"].get("label") or subject
+            return f"{label} on the map." if english else f"{label} — auf der Karte."
+        if service.last_error == "unknown_place":
+            return f"I can't find the place {subject}." if english else f"Den Ort „{subject}“ finde ich nicht."
+        return None
+
+    def _project_last(self, command: dict) -> str | None:  # noqa: ARG002
+        english = self._english()
+        service = self.projection_service
+        if self.last_image is not None and self.last_image_at >= self.last_answer_at:
+            if service.project("image", self.last_image, title="Letztes Bild", origin="command"):
+                return "It's on the display." if english else "Liegt auf dem Display."
+            return None
+        if not self.last_answer:
+            return ("I don't have anything to show right now." if english
+                    else "Ich habe gerade nichts, was ich zeigen könnte.")
+        if self._auto_project_sync(self.last_answer, {"force_markdown": True, "explicit": True}):
+            return "It's on the display." if english else "Liegt auf dem Display."
+        return None
+
+    async def _auto_project(self, response_text: str, context: dict) -> list:
+        """Analysiert die Antwort und projiziert passendes Visual wenn sinnvoll (Auftrag Teil 2). Gibt die gezeigten
+        Inhaltstypen zurück. Das erste Visual ersetzt den aktuellen Inhalt, weitere kommen in die Warteschlange.
+
+        Erkannt wird ohne Modellaufruf (bewusste Abweichung vom Auftrag „Vega-Lite-Spec via LLMService“): ein
+        zusätzlicher Aufruf nach jeder Antwort mit Zahlen hielte Ollama genau dann besetzt, wenn die nächste Frage
+        kommt — dasselbe Muster wie die Kompression, die am 27.10. alle langsamen Züge verursachte. Die Zahlen stehen
+        ohnehin in der Antwort; der Code baut die Spec daraus. Läuft in einem eigenen Thread
+        (TrinityCore._schedule_auto_project), deshalb darf die Arbeit hier blockieren."""
+        try:
+            return self._auto_project_sync(response_text, context or {})
+        except Exception as exc:  # noqa: BLE001 — Regel 4: eine Projektion darf nie einen Zug stören
+            logger.warning("Automatische Projektion fehlgeschlagen: %s", exc)
+            return []
+
+    def _auto_project_sync(self, response_text: str, context: dict) -> list:
+        service = self.projection_service
+        explicit = bool(context.get("explicit"))
+        if service is None or not service.enabled or (not service.auto and not explicit) \
+                or not service.display_connected():
+            return []
+        text = str(response_text or "").strip()
+        user_text = str(context.get("user_text") or "")
+        intent = context.get("intent") or "chat"
+        source = context.get("source") or "chat"
+        file_name = str(context.get("file_name") or "")
+        title_base = short_title(user_text)
+        items: list[tuple[str, object, str, str]] = []
+        for image in context.get("images") or []:
+            items.append(("image", image, file_name or "Bild", "aus deiner Datei"))
+        series = extract_series(text, min_points=3) if text else None
+        if series:
+            spec = chart_spec(series["values"], "", series["unit"])
+            if spec:
+                origin = f"Zahlen aus {file_name}" if file_name else "Zahlen aus Trinitys Antwort"
+                items.append(("chart", spec, series["title"] or title_base or "Zahlen", origin))
+        if text and (intent == "code" or _DEPENDENCY_WORDS.search(user_text) or len(_ARROW_RE.findall(text)) >= 3):
+            graph = dependency_graph_from_text(text, with_code=intent == "code")
+            if graph:
+                items.append(("code_graph", graph, "Abhängigkeiten", title_base))
+        coords = coordinates_in(text)
+        place = place_in_question(user_text)
+        if coords:
+            items.append(("map", {**coords, "label": place or ""}, place or "Ort aus der Antwort", ""))
+        elif place and place.lower() in text.lower() and _GEO_CUES.search(text):
+            items.append(("map", place, place, "Ort aus deiner Frage"))
+        if text and (source in ("file", "learn") or context.get("force_markdown") or looks_like_document(text)):
+            if file_name:
+                items.append(("markdown", text, f"Datei: {file_name}", "Trinitys Zusammenfassung"))
+            else:
+                items.append(("markdown", text, title_base or "Antwort", "Trinitys Antwort"))
+        shown: list[str] = []
+        for content_type, data, title, caption in items:
+            call = service.queue_projection if shown else service.project
+            if call(content_type, data, title=title, caption=caption, origin="auto"):
+                shown.append(content_type)
+        if shown:
+            logger.info("Automatisch projiziert: %s", ", ".join(shown))
+        return shown

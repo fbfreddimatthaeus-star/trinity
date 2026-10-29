@@ -23,8 +23,11 @@ const monitorUtilsSrc = fs.readFileSync(path.join(ROOT, "monitor-utils.js"), "ut
 const rendererSrc = fs.readFileSync(path.join(ROOT, "renderer", "display.js"), "utf-8");
 const orbSrc = fs.readFileSync(path.join(ROOT, "renderer", "orb.js"), "utf-8");
 const htmlSrc = fs.readFileSync(path.join(ROOT, "renderer", "display.html"), "utf-8");
+const projectionSrc = fs.readFileSync(path.join(ROOT, "renderer", "projection-view.js"), "utf-8");
+const builderViewSrc = fs.readFileSync(path.join(ROOT, "renderer", "builder-view.js"), "utf-8");
 
-const KNOWN_CHANNELS = ["display-stats", "get-ws-token"]; // get-ws-token: B7 (2026-09-26)
+// get-ws-token: B7 (2026-09-26); display-set-interactive: Builder Projection System (2026-10-29)
+const KNOWN_CHANNELS = ["display-stats", "get-ws-token", "display-set-interactive"];
 
 function has(source, pattern) {
   return pattern.test(source);
@@ -57,12 +60,20 @@ describe("TrinityOS Display — BrowserWindow webPreferences bleiben gehärtet",
     assert.ok(has(mainSrc, /app\.quit\(\)/));
   });
 
-  it("bleibt dauerhaft klick-durchlässig (keine interaktiven Controls laut Vorgabe)", () => {
-    assert.ok(has(mainSrc, /setIgnoreMouseEvents\(\s*true/), "muss dauerhaft klick-durchlässig sein");
-    // Anders als die Shell: keine "interactive"-Umschaltung nötig, da keine
-    // Buttons/Controls vorgesehen sind — auch im stage-Modus bleibt die
-    // Display rein passiv (Projektion, keine Bedienfläche).
+  it("ist standardmäßig klick-durchlässig und schaltet nur über display-set-interactive um", () => {
+    // Builder Projection System (2026-10-29): Bühne, Warteschlange und Struktur-Liste sind bedienbar (Zoom,
+    // Drehen, Klicks) — das Fenster wird nur solide, solange die Maus darüber ist (Muster der Shell).
+    assert.ok(has(mainSrc, /setIgnoreMouseEvents\(\s*true\s*,\s*\{\s*forward:\s*true/), "Standard: klick-durchlässig");
+    const handler = mainSrc.match(/ipcMain\.on\(\s*["']display-set-interactive["']\s*,\s*\(event, interactive\)\s*=>\s*\{([\s\S]*?)\}\);/);
+    assert.ok(handler, "display-set-interactive-Handler fehlt");
+    assert.match(handler[1], /event\.sender\s*!==\s*displayWindow\.webContents/, "nur das eigene Fenster darf umschalten");
+    assert.match(handler[1], /typeof interactive\s*!==\s*["']boolean["']/, "nur true/false annehmen");
     assert.ok(!has(mainSrc, /shell-set-interactive/));
+  });
+
+  it("verhindert Navigation und neue Fenster aus interaktiven Inhalten", () => {
+    assert.match(mainSrc, /on\(\s*["']will-navigate["']\s*,\s*\(event\)\s*=>\s*event\.preventDefault\(\)\s*\)/);
+    assert.match(mainSrc, /setWindowOpenHandler\(\s*\(\)\s*=>\s*\(\{\s*action:\s*["']deny["']\s*\}\)\s*\)/);
   });
 
   it("führt keine Shell-Kommandos/eval aus (main + preload + monitor-utils)", () => {
@@ -97,10 +108,12 @@ describe("TrinityOS Display — Preload exponiert nur eine minimale, feste API",
     assert.ok(!has(preloadSrc, /window\.\w+\s*=/));
   });
 
-  it("exponiert exakt getStats und getWsToken — nichts Zusätzliches unbemerkt", () => {
+  it("exponiert exakt getStats, getWsToken und setInteractive — nichts Zusätzliches unbemerkt", () => {
     const body = exposeMatch[1];
     const keys = [...body.matchAll(/(^|\n)\s*(\w+)\s*:/g)].map((m) => m[2]);
-    assert.deepStrictEqual(keys, ["getStats", "getWsToken"]);
+    assert.deepStrictEqual(keys, ["getStats", "getWsToken", "setInteractive"]);
+    // nur ein echtes Boolean geht an den Main-Prozess
+    assert.match(preloadSrc, /setInteractive:\s*\(interactive\)\s*=>\s*ipcRenderer\.send\(\s*["']display-set-interactive["']\s*,\s*interactive === true\s*\)/);
   });
 
   it("reicht ipcRenderer nie roh durch, nur über feste, bekannte Channel-Namen", () => {
@@ -124,6 +137,14 @@ describe("TrinityOS Display — IPC-Vertrag zwischen Main- und Preload-Prozess s
         new RegExp(`ipcMain\\.handle\\(\\s*["']${ch}["']`).test(mainSrc),
         `Main-Prozess registriert keinen Handler für "${ch}"`
       );
+    }
+  });
+
+  it("jeder vom Preload gesendete Channel hat einen ipcMain.on im Main-Prozess", () => {
+    const sent = [...preloadSrc.matchAll(/ipcRenderer\.send\(\s*["']([^"']+)["']/g)].map((m) => m[1]);
+    assert.ok(sent.length > 0, "kein ipcRenderer.send im Preload gefunden");
+    for (const ch of sent) {
+      assert.ok(new RegExp(`ipcMain\\.on\\(\\s*["']${ch}["']`).test(mainSrc), `Main-Prozess hört nicht auf "${ch}"`);
     }
   });
 
@@ -177,28 +198,74 @@ describe("TrinityOS Display — display.html lädt keine Remote-Ressourcen und t
     );
     assert.match(cspMatch[2], /img-src\s+'self'\s+data:\s+file:/, "img-src muss data:/file: für Bild-Projektion erlauben");
     assert.match(cspMatch[2], /frame-src\s+\*/, "frame-src muss beliebige URLs für den stage-Modus erlauben");
-    // script-src/style-src dürfen dabei NICHT mit-gelockert worden sein.
-    assert.match(cspMatch[2], /script-src\s+'self'(?!\s+http)/);
+    const imgSrc = cspMatch[2].match(/img-src([^;]*)/)[1].trim().split(/\s+/);
+    for (const source of imgSrc) {
+      assert.ok(["'self'", "data:", "file:", "blob:", "https://tile.openstreetmap.org", "https://tiles.stadiamaps.com"]
+        .includes(source), `unerwartete img-src-Quelle: ${source}`);
+    }
+  });
+
+  it("script-src: nur lokal plus cdnjs/jsdelivr — nie unsafe-eval oder unsafe-inline", () => {
+    const cspMatch = htmlSrc.match(
+      /<meta[^>]+http-equiv=["']Content-Security-Policy["'][^>]*content=(["'])((?:(?!\1)[\s\S])+)\1/i
+    );
+    const scriptSrc = cspMatch[2].match(/script-src([^;]*)/)[1].trim().split(/\s+/);
+    assert.deepStrictEqual(scriptSrc, ["'self'", "https://cdnjs.cloudflare.com", "https://cdn.jsdelivr.net"]);
+    assert.ok(!/unsafe-eval/.test(cspMatch[2]), "unsafe-eval darf nie in der CSP stehen (Vega läuft mit Interpreter)");
+    assert.match(cspMatch[2], /connect-src\s+ws:\/\/localhost:8765\s+blob:\s+data:;/, "WS weiter nur zu localhost");
   });
 });
 
 describe("TrinityOS Display — stage-Modus (Bildschirm 2 als Bühne) rendert sicher", () => {
-  it("baut Bild-/URL-/Note-Inhalte nur über createElement, nie über innerHTML", () => {
-    assert.ok(!has(rendererSrc, /\.innerHTML\s*=/), "display.js darf innerHTML nirgends zuweisen");
-    assert.ok(has(rendererSrc, /createElement\(\s*["']img["']\s*\)/), "erwartet ein per createElement gebautes <img>");
-    assert.ok(has(rendererSrc, /createElement\(\s*["']iframe["']\s*\)/), "erwartet ein per createElement gebautes <iframe>");
+  it("baut Inhalte nur über createElement/DOMPurify, nie über innerHTML (display.js + projection-view.js)", () => {
+    for (const src of [rendererSrc, projectionSrc]) {
+      assert.ok(!has(src, /\.innerHTML\s*=|\.outerHTML\s*=|insertAdjacentHTML|document\.write\s*\(/));
+      assert.ok(!has(src, /\beval\s*\(|new\s+Function\s*\(/));
+    }
+    assert.ok(has(projectionSrc, /createElement\(\s*["']img["']/) || has(projectionSrc, /el\(\s*["']img["']/),
+      "erwartet ein per createElement gebautes <img>");
+    assert.ok(has(projectionSrc, /createElement\(\s*["']iframe["']\s*\)/), "erwartet ein per createElement gebautes <iframe>");
   });
 
   it("validiert die Bildquelle vor der Zuweisung (nur data:image/… oder file://)", () => {
-    assert.ok(
-      rendererSrc.includes("data:image\\/(png|jpeg|webp);base64,") ||
-      rendererSrc.includes("data:image/(png|jpeg|webp);base64,"),
-      "erwartet eine Validierung der Bild-Data-URL vor der Zuweisung"
-    );
+    assert.ok(projectionSrc.includes("const SAFE_IMAGE_RE = /^data:image\\/(png|jpeg|webp|gif|svg\\+xml);base64,"),
+      "erwartet eine Validierung der Bild-Data-URL vor der Zuweisung");
+    assert.match(projectionSrc, /if \(!SAFE_IMAGE_RE\.test\(String\(src \|\| ""\)\) && !\/\^file:/);
   });
 
-  it("validiert URL-Inhalte vor der iframe-Zuweisung (nur http/https)", () => {
-    assert.ok(rendererSrc.includes("https?:\\/\\/"), "erwartet eine http(s)-Prüfung vor iframe.src");
+  it("validiert URL-Inhalte vor der iframe-Zuweisung (nur http/https bzw. Sketchfab-Einbettung)", () => {
+    assert.ok(projectionSrc.includes("if (!/^https?:\\/\\//.test(url))"), "erwartet eine http(s)-Prüfung vor iframe.src");
+    assert.ok(projectionSrc.includes("const SKETCHFAB_RE = /^https:\\/\\/sketchfab\\.com\\/models\\/[0-9a-f]{32}\\/embed"));
+    assert.match(projectionSrc, /if \(!SKETCHFAB_RE\.test\(data\.embed_url\)\)/);
+  });
+
+  it("Markdown und SVG gehen nur durch DOMPurify ins DOM, Links navigieren nie", () => {
+    const sanitizeCalls = [...projectionSrc.matchAll(/DOMPurify\.sanitize\([\s\S]*?RETURN_DOM_FRAGMENT: true/g)];
+    assert.strictEqual(sanitizeCalls.length, 2, "Markdown und SVG müssen beide über DOMPurify (Fragment) laufen");
+    assert.match(projectionSrc, /closest\("a"\)\) event\.preventDefault\(\)/);
+  });
+
+  it("lädt Viewer-Bibliotheken nur mit fester Version und SRI-Hash von cdnjs/jsdelivr", () => {
+    const entries = [...projectionSrc.matchAll(/\{\s*(src|css):\s*"([^"]+)",\s*integrity:\s*"([^"]+)"\s*\}/g)];
+    assert.ok(entries.length >= 13, `erwartet alle Bibliotheken mit Hash, gefunden: ${entries.length}`);
+    for (const [, , url, hash] of entries) {
+      assert.match(url, /^https:\/\/(cdnjs\.cloudflare\.com\/ajax\/libs\/[\w.-]+\/r?\d[\w.]*\/|cdn\.jsdelivr\.net\/npm\/[\w.-]+@\d+\.\d+\.\d+\/)/,
+        `keine feste Version oder fremder Host: ${url}`);
+      assert.match(hash, /^sha384-[A-Za-z0-9+/]{64}$/, `kein gültiger SRI-Hash: ${url}`);
+    }
+    const urls = projectionSrc.match(/https:\/\/(cdnjs|cdn\.jsdelivr)[^"]+/g) || [];
+    assert.strictEqual(urls.length, entries.length, "jede Bibliotheks-Adresse braucht einen Hash");
+    assert.match(projectionSrc, /node\.integrity = entry\.integrity;/);
+    assert.match(projectionSrc, /node\.crossOrigin = "anonymous";/);
+  });
+
+  it("Vega läuft mit dem Ausdrucks-Interpreter (kein eval, kein unsafe-eval nötig)", () => {
+    assert.match(projectionSrc, /ast: true, expr: window\.vega\.expressionInterpreter/);
+  });
+
+  it("Kartenkacheln nur von bekannten Hosts, Attribution fest im Code", () => {
+    assert.match(projectionSrc, /"https:\/\/tile\.openstreetmap\.org\/": "© OpenStreetMap-Mitwirkende"/);
+    assert.match(projectionSrc, /attribution: TILE_HOSTS\[host\]/);
   });
 
   it("stage-wrap überschreibt die [hidden]-Regel nicht (Phase-10 #lock-overlay-Bugmuster)", () => {
@@ -214,5 +281,27 @@ describe("TrinityOS Display — stage-Modus (Bildschirm 2 als Bühne) rendert si
     for (const type of ["open_builder", "close_builder", "graph_state", "stage"]) {
       assert.ok(has(rendererSrc, new RegExp(`type\\s*===\\s*["']${type}["']`)), `Handler für type:'${type}' fehlt`);
     }
+  });
+
+  it("kennt den Projektions-Vertrag (projection, _queue, _clear, _nodes) und meldet sich als Display an", () => {
+    for (const type of ["projection", "projection_queue", "projection_clear", "projection_nodes"]) {
+      assert.ok(has(rendererSrc, new RegExp(`type\\s*===\\s*["']${type}["']`)), `Handler für type:'${type}' fehlt`);
+    }
+    assert.match(rendererSrc, /send\(\{ type: "display_ready" \}\)/);
+    assert.match(rendererSrc, /function renderProjection\(msg\)/);
+    assert.match(rendererSrc, /function projectForNode\(nodeType, nodePath, nodeData\)/);
+    assert.match(rendererSrc, /type: "project_node"/);
+    for (const control of ["projection_next", "projection_show", "projection_remove"]) {
+      assert.ok(projectionSrc.includes(`type: "${control}"`), `Warteschlange sendet ${control} nicht`);
+    }
+  });
+
+  it("der Builder-Graph im HUD projiziert den angeklickten Knoten", () => {
+    assert.match(builderViewSrc, /sendFn\?\.\(\{ type: "project_node", node_id: selectedId/);
+  });
+
+  it("die Viewer laden in der richtigen Reihenfolge (projection-view.js vor display.js)", () => {
+    const srcs = [...htmlSrc.matchAll(/<script[^>]+src=["']([^"']+)["']/g)].map((m) => m[1]);
+    assert.deepStrictEqual(srcs, ["orb.js", "projection-view.js", "display.js"]);
   });
 });

@@ -1390,8 +1390,39 @@ class LearnAgent:
                                "partial": "Fertig (teilweise unvollständig)", "done": "Fertig"}[session.status]
         await asyncio.to_thread(self._write_session_file, session)
         self._invalidate_skills()
+        await asyncio.to_thread(self._project_skill, session.topic, metadata)
         duration_actual = time.monotonic() - session.started_mono
         await self._notify_completion(session.topic, knowledge["summary"], duration_actual, session=session, knowledge=knowledge)
+
+    def _project_skill(self, topic: str, metadata: dict) -> None:
+        """Builder Projection System (2026-10-29): die abgeschlossene Session aufs Display — overview.md als Dokument,
+        dazu Quellen je Unterthema als Diagramm (Warteschlange), Token-Verbrauch in der Unterzeile. Nur mit
+        verbundenem Display und `projection.auto`; Fehler stören das Speichern nie (Regel 4)."""
+        projection = getattr(self, "projection", None)
+        if projection is None or not (projection.enabled and projection.auto) or not projection.display_connected():
+            return
+        try:
+            from backend.services.sketch_service import chart_spec
+
+            skill_dir = self._skill_dir(metadata.get("slug") or _slugify(topic) or "skill")
+            overview_path = skill_dir / "overview.md" if skill_dir is not None else None
+            if overview_path is None or not overview_path.is_file():
+                return
+            subtopics = metadata.get("subtopics", [])
+            tokens = metadata.get("tokens", {})
+            caption = (f"{len(subtopics)} Unterthemen · {metadata.get('sources_count', 0)} Quellen · "
+                       f"{tokens.get('input', 0)} + {tokens.get('output', 0)} Token · "
+                       f"{tokens.get('llm_calls', 0)} Modellaufrufe")
+            projection.project("markdown", overview_path.read_text(encoding="utf-8", errors="replace"),
+                               title=f"Gelernt: {topic}", caption=caption, origin="learn")
+            values = [(s.get("name", "?"), len(s["sources"]) if isinstance(s.get("sources"), list) else s.get("sources", 0))
+                      for s in subtopics]
+            spec = chart_spec(values, "", "Quellen")
+            if spec:
+                projection.queue_projection("chart", spec, title=f"{topic}: Quellen je Unterthema", caption=caption,
+                                            origin="learn")
+        except Exception as exc:  # noqa: BLE001
+            logger.debug("Lern-Session nicht projiziert: %s", exc)
 
     def _session_metadata(self, session: LearnSession, knowledge: dict, status: str, incomplete: list[str]) -> dict:
         return {

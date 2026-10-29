@@ -66,8 +66,11 @@ from backend.services.logger import setup_logging
 from backend.services.memory_service import MemoryService
 from backend.services.model_router import ModelRouter, interactive_turn
 from backend.services.proactive_agent import ProactiveAgent
+from backend.services.projection_service import ProjectionService
+from backend.services.projection_service import problem_text as projection_problem
 from backend.services.project_map_service import get_project_map
 from backend.services.self_test_service import SelfTestService
+from backend.services.sketch_service import SketchService
 from backend.services.specialists import (
     FAST_JEV_THRESHOLD,
     FAST_TASK_TYPES,
@@ -481,11 +484,22 @@ class TrinityCore:
             memory_service=self.memory, broadcast_fn=self.broadcast, speak_fn=self.say_when_idle,
             telegram_service=self.telegram, cloud_llm_service=self.cloud,
         )
+        # 2026-10-29 — Builder Projection System: was Trinity zeigen will, landet auf dem Display (nur an
+        # Display-Clients, siehe broadcast_display). Der Wetter-Dienst wird geteilt — sein Geocoding (Open-Meteo)
+        # löst auch Kartenorte auf.
+        self.weather = WeatherService(settings)
+        self._display_clients: set = set()
+        self.projection = ProjectionService(
+            settings, send_fn=self.broadcast_display, has_display_fn=lambda: bool(self._display_clients),
+            geocode_fn=self.weather.geocode, vault_path_fn=lambda: self.memory.vault_path,
+        )
+        self.sketch = SketchService(self.router, settings)
+        self.learn_agent.projection = self.projection   # abgeschlossene Lern-Session -> overview.md + Statistik
         self.orchestrator = Orchestrator(
             self.router, self.memory, self.windows_agent, self.control_service,
             self.vision, self.image_gen, self.web_research_agent, learn_agent=self.learn_agent,
             decision_engine=self.decision_engine, goal_agent=self.goal_agent, fugu_coordinator=self.fugu,
-            weather_service=WeatherService(settings),
+            weather_service=self.weather, projection_service=self.projection, sketch_service=self.sketch,
         )
         # 2026-09-23 — Trinity Connect (Aufgabe 3): Geräte/Apps auf Port 8766.
         # Hier nur konstruiert; Server-Start + Master-Token in main_async().
@@ -632,6 +646,7 @@ class TrinityCore:
 
     async def unregister(self, ws) -> None:
         self.clients.discard(ws)
+        self._display_clients.discard(ws)
 
     async def _broadcast_async(self, message: dict) -> None:
         if not self.clients:
@@ -645,6 +660,7 @@ class TrinityCore:
                 dead.append(ws)
         for ws in dead:
             self.clients.discard(ws)
+            self._display_clients.discard(ws)
 
     def broadcast(self, message: dict) -> None:
         """Thread-sichere Broadcast-Methode — vom Voice-Loop-Thread aufrufbar."""
@@ -654,6 +670,27 @@ class TrinityCore:
             asyncio.run_coroutine_threadsafe(self._broadcast_async(message), self._event_loop)
         except RuntimeError as exc:
             logger.debug("Broadcast übersprungen (Event-Loop nicht bereit): %s", exc)
+
+    async def _send_display_async(self, message: dict) -> None:
+        payload = json.dumps(message, ensure_ascii=False)
+        for ws in list(self._display_clients):
+            try:
+                await ws.send(payload)
+            except Exception:  # noqa: BLE001 — Fenster weg
+                self._display_clients.discard(ws)
+
+    def broadcast_display(self, message: dict) -> bool:
+        """Builder Projection System (2026-10-29): Projektionen gehen nur an Fenster, die sich mit `display_ready`
+        als Display angemeldet haben — HUD und Shell bekommen die oft mehrere MB großen Bilder/Modelle nicht.
+        Thread-sicher wie broadcast(). False, wenn kein Display verbunden ist."""
+        if self._event_loop is None or not self._display_clients:
+            return False
+        try:
+            asyncio.run_coroutine_threadsafe(self._send_display_async(message), self._event_loop)
+            return True
+        except RuntimeError as exc:
+            logger.debug("Display-Nachricht übersprungen (Event-Loop nicht bereit): %s", exc)
+            return False
 
     def _wake_graph_loop(self) -> None:
         """Thread-sicherer Weckruf für _graph_state_loop. asyncio.Event.set()
@@ -1524,7 +1561,9 @@ class TrinityCore:
         """
         self._windows_fallback_text = None
         if attachments:
-            return self._process_file_turn(text, attachments, speak)
+            result = self._process_file_turn(text, attachments, speak)
+            self._after_turn(text, "file", result, source="file", attachments=attachments)
+            return result
         self.broadcast({"type": "message", "role": "user", "text": text})
         # Sprache dieses Gesprächs für Stimme und Rückmeldungen: kurze Antworten ("Eight legs.", "Spotify
         # geöffnet.") verraten ihre Sprache nicht bzw. kommen aus festen deutschen Texten
@@ -1596,19 +1635,17 @@ class TrinityCore:
                 # Langzeit-Ziel "Bild-Generierung" — eigener Broadcast-Typ
                 # statt das Bild in den Text zu quetschen (app.js rendert
                 # ausschließlich textContent, siehe Sicherheits-Tests für
-                # index.html/shell.html/display.html). Zusätzlich als
-                # `stage`-Inhalt (Bildschirm 2, siehe Ambient Display) —
-                # zeigt sich dort nur, wenn die Display tatsächlich läuft
-                # und im stage-Modus ist, sonst folgenlos.
+                # index.html/shell.html/display.html). Seit 2026-10-29 zusätzlich
+                # als Projektion aufs Display (Builder Projection System, ersetzt
+                # den früheren `stage`-Broadcast) — ohne Display folgenlos.
                 image = outcome["image"]
                 self.broadcast({
                     "type": "image", "role": "trinity",
                     "data_url": image.data_url, "prompt": image.prompt,
                 })
-                self.broadcast({
-                    "type": "stage", "action": "show", "kind": "image",
-                    "src": image.path, "title": image.prompt,
-                })
+                shown = self.projection.project("image", getattr(image, "path", None) or image.data_url,
+                                                title=image.prompt, caption="lokal generiert", origin="image_gen")
+                self.orchestrator.remember_image(shown["data"] if shown else image.data_url)
             if intent == "stage" and outcome.get("stage") is not None:
                 # Langzeit-Ziel Ambient Display, Modus "stage" (siehe
                 # orchestrator.py handle_stage()) — URL/Vault-Notiz statt
@@ -1642,7 +1679,103 @@ class TrinityCore:
             result = {"reply": stage_result["text"], "source": stage_result["source"], "interrupted": not completed}
 
         self.last_source = result.get("source")
+        self._after_turn(text, intent, result)
         return result
+
+    # ------------------------------------------------------------------
+    # Builder Projection System (2026-10-29, Nutzer-Auftrag)
+    # ------------------------------------------------------------------
+    # Befehle mit eigener Rückmeldung — dort gibt es nichts nachzuzeigen (project/stage/image_gen projizieren selbst)
+    AUTO_PROJECT_SKIP_INTENTS = frozenset({
+        "project", "stage", "image_gen", "builder", "windows", "self_dev", "challenge", "remember", "goal", "learn",
+        "deep",
+    })
+    _IMAGE_NAME_RE = re.compile(r"\.(?:png|jpe?g|webp|gif)$", re.IGNORECASE)
+
+    def _after_turn(self, user_text: str, intent: str, result: dict, source: str = "chat",
+                    attachments: list | None = None) -> None:
+        """Merkt die Antwort für „zeig das auf dem Bildschirm“ und startet die automatische Projektion
+        (Orchestrator._auto_project) in einem eigenen Thread — der Voice Loop wartet nie darauf. Ohne verbundenes
+        Display, mit `projection.auto: false` oder bei Befehlen passiert nichts."""
+        reply = str((result or {}).get("reply") or "")
+        orchestrator = self.orchestrator
+        if intent not in ("project", "stage") and callable(getattr(orchestrator, "remember_answer", None)):
+            orchestrator.remember_answer(reply)
+        projection = getattr(self, "projection", None)
+        if projection is None or not (projection.enabled and projection.auto) or not projection.display_connected():
+            return
+        if intent in self.AUTO_PROJECT_SKIP_INTENTS:
+            return
+        images, file_name = [], ""
+        for item in attachments or []:
+            if not isinstance(item, dict):
+                continue
+            name = file_attachments.safe_name(item.get("name"))
+            file_name = file_name or name
+            if self._IMAGE_NAME_RE.search(name) and isinstance(item.get("data"), str):
+                images.append(item["data"])
+        if not reply.strip() and not images:
+            return
+        context = {"user_text": user_text, "intent": intent, "source": source, "images": images,
+                   "file_name": file_name}
+
+        def run() -> None:
+            try:
+                asyncio.run(orchestrator._auto_project(reply, context))
+            except Exception as exc:  # noqa: BLE001 — Regel 4
+                logger.debug("Automatische Projektion übersprungen: %s", exc)
+
+        threading.Thread(target=run, name="projection-auto", daemon=True).start()
+
+    def _handle_projection_control(self, msg_type: str, projection_id: str) -> None:
+        if msg_type == "projection_next":
+            self.projection.next()
+        elif msg_type == "projection_show":
+            self.projection.show(projection_id)
+        elif msg_type == "projection_remove":
+            self.projection.remove(projection_id)
+        else:
+            self.projection.clear()
+
+    def _projection_nodes(self) -> list[dict]:
+        """Was die Builder-Liste im Display zum Anklicken anbietet: die Knoten des Struktur-Graphen (Dienste,
+        Agenten, Modelle, Speicher), die Python-Dateien der Agenten/Dienste und der Vault (Ordner + neueste Notizen)."""
+        groups: list[dict] = []
+        try:
+            nodes = self.graph_state.snapshot().get("nodes", [])
+        except Exception as exc:  # noqa: BLE001 — Regel 4
+            logger.debug("Graph für die Builder-Liste nicht verfügbar: %s", exc)
+            nodes = []
+        buckets: dict[str, list] = {}
+        for node in nodes:
+            buckets.setdefault(str(node.get("bucket") or "?"), []).append({
+                "id": node.get("id"), "label": node.get("label") or node.get("id"), "node_type": node.get("type", ""),
+                "state": node.get("state", ""),
+            })
+        groups += [{"name": name, "nodes": items} for name, items in buckets.items()]
+        root = config_module.PROJECT_ROOT
+        files = []
+        for folder in ("backend/agents", "backend/services"):
+            for path in sorted((root / folder).glob("*.py")):
+                if path.name.startswith("_"):
+                    continue
+                rel = path.relative_to(root).as_posix()
+                files.append({"id": f"file:{rel}", "label": path.name, "node_type": "file", "path": rel})
+        groups.append({"name": "DATEIEN", "nodes": files})
+        vault = self.memory.vault_path
+        if vault is not None and Path(vault).is_dir():
+            vault_nodes = [{"id": "vault_root", "label": "Vault-Übersicht", "node_type": "folder"}]
+            try:
+                folders = sorted(p.name for p in Path(vault).iterdir()
+                                 if p.is_dir() and not p.name.startswith(".") and p.name != "rag_index")
+            except OSError:
+                folders = []
+            vault_nodes += [{"id": f"vault:{name}", "label": f"{name}/", "node_type": "folder"} for name in folders]
+            for note in self._memory_info().get("recent_notes", [])[:8]:
+                vault_nodes.append({"id": f"vault:{note['path']}", "label": note["path"].split("/")[-1],
+                                    "node_type": "note"})
+            groups.append({"name": "VAULT", "nodes": vault_nodes})
+        return groups
 
     # ------------------------------------------------------------------
     # Dateien im Chat (2026-10-27, Nutzer-Auftrag; attachments.py)
@@ -2254,6 +2387,30 @@ class TrinityCore:
                     "type": "builder_saved", "ok": ok, "count": len(positions),
                     "saved_at": self.builder_service.saved_at() if ok else None,
                 })
+        elif msg_type == "display_ready":
+            # Builder Projection System (2026-10-29): dieses Fenster ist ein Display — es bekommt ab jetzt die
+            # Projektionen und sofort den aktuellen Inhalt samt Warteschlange (nach einem Neuverbinden).
+            self._display_clients.add(ws)
+            for message in self.projection.snapshot_messages():
+                await self._reply(ws, message)
+        elif msg_type in ("projection_next", "projection_show", "projection_remove", "projection_clear"):
+            await self._in_executor(self._handle_projection_control, msg_type, str(data.get("projection_id") or ""))
+        elif msg_type == "projection_nodes":
+            await self._reply(ws, {"type": "projection_nodes", "groups": await self._in_executor(self._projection_nodes)})
+        elif msg_type == "project_node":
+            # Klick auf einen Knoten (Builder im Display oder im HUD): passenden Inhalt laden und projizieren
+            node = {key: str(data.get(key) or "")[:500] for key in ("node_id", "node_type", "node_path", "label")}
+            if not (node["node_id"] or node["node_path"]):
+                return
+            if not self.projection.display_connected():
+                await self._reply(ws, {"type": "projection_error", "message": "Das Display läuft gerade nicht."})
+                return
+            shown = await self._in_executor(
+                self.projection.project_node, node["node_id"], node["node_type"], node["node_path"], node["label"],
+            )
+            if shown is None:
+                await self._reply(ws, {"type": "projection_error",
+                                       "message": projection_problem(self.projection.last_error)})
         elif msg_type == "trigger_self_dev":
             # Manueller Auslöser für Block 5 (Nutzer-Anweisung 2026-09-07,
             # "Selbstentwicklung scharf schalten"). Seit 2026-09-08 (Nutzer-
