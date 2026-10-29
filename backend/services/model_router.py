@@ -383,8 +383,18 @@ class ModelRouter:
             f"„{cfg_get(s, 'wake_word.model', 'hey_jarvis')}“; Gedächtnis im Obsidian-Vault; Selbstentwicklung nur "
             "auf Befehl und mit deiner Telegram-Genehmigung; Datenschleuse "
             f"{'an' if cfg_get(s, 'data_gate.enabled', True) else 'aus'} ({self._conversation_fact(s)})"
-            f"{self._attachment_fact(s)}."
+            f"{self._attachment_fact(s)}{self._weather_fact(s)}."
         )
+
+    @staticmethod
+    def _weather_fact(s: dict) -> str:
+        """2026-10-29: Wetter über Open-Meteo (Nutzer-Entscheidung) — Trinity soll wissen, dass und wie es geht."""
+        if not cfg_get(s, "weather.enabled", True):
+            return ""
+        place = str(cfg_get(s, "weather.location", "") or "").strip()
+        return ("; Wetter über Open-Meteo (ohne Schlüssel, hinaus geht nur der Ort): „Wie wird das Wetter morgen in "
+                f"Bamberg?“, ohne Ortsangabe {place or 'fragst du nach dem Ort (weather.location ist leer)'}; "
+                "das Tages-Briefing („Was steht heute an?“) nennt Wetter, Ziele und Kosten")
 
     @staticmethod
     def _attachment_fact(s: dict) -> str:

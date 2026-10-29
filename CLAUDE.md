@@ -190,7 +190,7 @@ Konfigurierbar: `response.two_stage_enabled` und `response.two_stage_word_thresh
 
 ```
 task_type = code                → Selbstentwicklung: Laguna S 2.1 → Laguna XS 2.1 → North Mini Code (OpenRouter Free, durch die Datenschleuse) → qwen2.5:7b lokal; Code im Chat: qwen2.5:7b lokal
-task_type = reasoning (warum/wieso/erklär) → qwen2.5:7b lokal (Nutzer-Entscheidung 2026-10-27)
+task_type = reasoning (warum/wieso/erklär) → Groq openai/gpt-oss-120b wie kurze Wissensfragen, wenn nichts Persönliches (Nutzer-Entscheidung 2026-10-29); persönlich/Anschluss → qwen2.5:7b lokal
 task_type = decision            → llama3.1:8b lokal
 alle anderen                    → qwen2.5:7b lokal (Orchestrator)
 lokaler Fehler/Timeout          → llama3.1:8b (Rückfall), danach Cloud nur wenn eingerichtet und von der Datenschleuse erlaubt

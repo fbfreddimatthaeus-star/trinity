@@ -397,3 +397,58 @@ def test_a_second_question_during_a_job_is_queued_and_runs_afterwards():
     coordinator._run_job({"id": "1", "question": "Alte Frage", "mode": "ensemble"})     # der laufende Job endet
     assert wait_for(lambda: coordinator.job is None and coordinator.pending is None
                     and coordinator.last_result is not None and "Mieten" in str(coordinator.last_result))
+
+
+# ---- 2026-10-29: Groq prüft allgemeine Fragen (der lokale Prüfer gab 5,0/5 für „Mietzinsen steuerlich absetzbar“) ----
+def _with_cloud(monkeypatch, cloud_reply):
+    from backend.services import specialists
+
+    def answers(model, system, prompt, kwargs):
+        if "THINKER" in system:
+            return "Plan"
+        return verdict(5.0) if "VERIFIER" in system else "Mieten ist flexibler, Kaufen baut Vermögen auf."
+    coordinator, calls = make_coordinator(answers)
+    coordinator.cloud = MagicMock()
+    coordinator.cloud.call_sync.side_effect = cloud_reply
+    monkeypatch.setattr(specialists.SpecialistRouter, "target", lambda self, role: ("groq", "openai/gpt-oss-120b"))
+    return coordinator, calls
+
+
+def test_groq_checks_general_questions_and_the_worker_gets_no_memory(monkeypatch):
+    coordinator, calls = _with_cloud(monkeypatch, lambda *a, **k: {"text": verdict(2, True, ["Mietzinsen sind privat nicht absetzbar."])})
+    result = coordinator.run_ensemble("Ist es besser, eine Wohnung zu mieten oder zu kaufen?", task_type="reasoning")
+    sent = coordinator.cloud.call_sync.call_args_list
+    assert sent and all(c.kwargs["task_type"] == "chat" and c.args[0] == "groq" for c in sent)
+    assert sent[0].kwargs["system_prompt"].startswith("Du bist der VERIFIER")
+    assert not any("VERIFIER" in system for _model, system, _p, _k in calls)          # lokal wurde nicht geprüft
+    worker_systems = [system for _model, system, _p, _k in calls if "THINKER" not in system]
+    assert worker_systems and all(s.startswith("Du bist Trinity, ein kluger, direkter Freund.") for s in worker_systems)
+    coordinator.memory.get_context.assert_not_called()
+    assert result["roles"]["verifier"] == "groq:openai/gpt-oss-120b" and result["rounds"] == 2   # Kritik -> zweite Runde
+
+
+def test_personal_questions_are_still_checked_locally_with_memory(monkeypatch):
+    coordinator, calls = _with_cloud(monkeypatch, lambda *a, **k: {"text": verdict(5.0)})
+    coordinator.run_ensemble("Soll ich meine Wohnung kündigen?", task_type="reasoning")
+    coordinator.cloud.call_sync.assert_not_called()
+    assert any("VERIFIER" in system for _model, system, _p, _k in calls)
+    coordinator.memory.get_context.assert_called()
+
+
+def test_a_failing_cloud_check_falls_back_to_the_local_verifier(monkeypatch):
+    coordinator, calls = _with_cloud(monkeypatch, RuntimeError("Groq weg"))
+    result = coordinator.run_ensemble("Ist Kernfusion bald nutzbar?", task_type="reasoning")
+    assert result["ok"] and any("VERIFIER" in system for _model, system, _p, _k in calls)
+
+
+def test_the_cloud_check_can_be_switched_off(monkeypatch):
+    coordinator, calls = _with_cloud(monkeypatch, lambda *a, **k: {"text": verdict(5.0)})
+    coordinator.cloud_verifier = False
+    assert coordinator.cloud_verifier_target("Ist Kernfusion bald nutzbar?") is None
+
+
+def test_the_verifier_prompts_may_leave_the_device():
+    from backend.agents.fugu_coordinator import NUMBER_CHECK_SYSTEM, VERIFIER_SYSTEM
+    from backend.services.data_gate import _SAFE_SYSTEM_PROMPTS
+
+    assert VERIFIER_SYSTEM.strip() in _SAFE_SYSTEM_PROMPTS and NUMBER_CHECK_SYSTEM.strip() in _SAFE_SYSTEM_PROMPTS

@@ -81,6 +81,7 @@ from backend.services.trinity_connect import TrinityConnectService
 from backend.services.tts_service import TTSService
 from backend.services.vision_service import VisionService
 from backend.services.wake_word import WakeWordService
+from backend.services.weather_service import WeatherService
 from backend.services.windows_agent import WindowsAgentService
 
 logger = logging.getLogger("trinity.main")
@@ -297,7 +298,8 @@ def honesty_instruction(now: datetime | None = None) -> str:
     now = now or datetime.now()
     return (
         f" Jetzt ist {_WEEKDAYS_DE[now.weekday()]}, {now:%d.%m.%Y}, {now:%H:%M} Uhr. Du hast keinen Zugriff auf "
-        "Live-Daten wie Wetter, Nachrichten oder Kurse, und über deinen Nutzer weißt du nur, was oben unter "
+        "Live-Daten wie Nachrichten oder Kurse; das Wetter kennst du nur über den Wetter-Befehl (z.B. „Wie wird "
+        "das Wetter morgen in Bamberg?“) — nenn ihn, statt Wetter zu erfinden. Über deinen Nutzer weißt du nur, was oben unter "
         "Fakten und Sitzung steht. Fehlt dir etwas, sag kurz und ehrlich, dass du es nicht weißt, und was du "
         "stattdessen tun kannst — erfinde nie Werte, Ereignisse oder Erlebnisse."
         # Tagestest Tag 0 (2026-10-27, echt, nach ~70 Zügen mit vielen persönlichen Angaben): „Was habe ich gestern
@@ -477,12 +479,13 @@ class TrinityCore:
         self.fugu = FuguCoordinator(
             settings, self.router, self.local, fugu_router=self.fugu_router, colibri_service=self.colibri,
             memory_service=self.memory, broadcast_fn=self.broadcast, speak_fn=self.say_when_idle,
-            telegram_service=self.telegram,
+            telegram_service=self.telegram, cloud_llm_service=self.cloud,
         )
         self.orchestrator = Orchestrator(
             self.router, self.memory, self.windows_agent, self.control_service,
             self.vision, self.image_gen, self.web_research_agent, learn_agent=self.learn_agent,
             decision_engine=self.decision_engine, goal_agent=self.goal_agent, fugu_coordinator=self.fugu,
+            weather_service=WeatherService(settings),
         )
         # 2026-09-23 — Trinity Connect (Aufgabe 3): Geräte/Apps auf Port 8766.
         # Hier nur konstruiert; Server-Start + Master-Token in main_async().
@@ -1462,6 +1465,7 @@ class TrinityCore:
             "learn": self.orchestrator.handle_learn,
             "goal": self.orchestrator.handle_goal,
             "deep": self.orchestrator.handle_deep,
+            "weather": self.orchestrator.handle_weather,
         }.get(intent)
         if handler is None and isinstance(intent, str) and intent.isidentifier():
             # C2 (2026-09-26): ein von der Selbstentwicklung ergänzter Intent braucht so nur

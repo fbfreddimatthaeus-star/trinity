@@ -44,6 +44,7 @@ from datetime import datetime, timedelta, timezone
 from backend.services import self_optimize
 from backend.services.config import DEFAULT_CODE_MODEL, DEFAULT_FALLBACK_MODEL, DEFAULT_PRIMARY_MODEL
 from backend.services.config import get as cfg_get
+from backend.services.data_gate import register_safe_system_prompt
 from backend.services.decisions import QualityScore, parse_decision, strip_think
 from backend.services.fugu_router import arm_from_source
 
@@ -100,7 +101,7 @@ WORKER_INSTRUCTION = (
     "analysiert. Nutze seinen Plan, prüfe ihn kritisch und schreibe die vollständige, korrekte Antwort. "
     "Klar und direkt, so ausführlich wie die Frage es verlangt, kein 'Gerne!'."
 )
-VERIFIER_SYSTEM = (
+VERIFIER_SYSTEM = register_safe_system_prompt(
     "Du bist der VERIFIER in einem Team aus mehreren KI-Modellen. Bewerte die Antwort streng auf "
     "Richtigkeit, Vollständigkeit, Relevanz und Klarheit. score: 1 (unbrauchbar) bis 5 (hervorragend). "
     "needs_improvement=true, wenn etwas Wesentliches fehlt oder falsch ist. issues: konkrete Mängel "
@@ -111,7 +112,7 @@ VERIFIER_SYSTEM = (
 # und Note 5/5. Bei Fragen mit Zahlen prüft deshalb ein zweiter, anders gestellter Durchgang nur die
 # Rechnung -- ohne Thinker-Plan und OHNE JSON-Schema: mit Schema übernahm deepseek-r1 die falsche Zahl
 # der Antwort in seine eigene "Rechnung" (0/4 erkannt), frei nachdenkend erkannte es sie 4/4.
-NUMBER_CHECK_SYSTEM = (
+NUMBER_CHECK_SYSTEM = register_safe_system_prompt(
     "Du bist ein zweiter, unabhängiger VERIFIER und prüfst NUR die Zahlen. Rechne jede Zahl, jede Uhrzeit "
     "und jedes Ergebnis der Antwort selbst Schritt für Schritt aus den Angaben der Frage nach — übernimm "
     "nichts ungeprüft. Weicht ein Wert von deiner Rechnung ab: score höchstens 2, needs_improvement=true, "
@@ -124,6 +125,11 @@ NUMBER_CHECK_SYSTEM = (
 )
 _NUMBER_RE = re.compile(r"\d+(?:[.,]\d+)?")
 TRACE_CHARS = 1500          # so viel von Plan und Antworten landet im fugu_run-Protokoll
+# 2026-10-29 (Fähigkeiten-Test 28.10., Entscheidung „wie du meinst“): der lokale Prüfer gab 5,0/5 für „Mietzinsen
+# steuerlich absetzbar“. Bei allgemeinen Fragen (specialists.fast_local_reason: nichts Persönliches) prüft Groq
+# (Rolle „fast“, durch die Datenschleuse) — und der Worker bekommt dann kein Gedächtnis, damit in der geprüften
+# Antwort nichts Persönliches stehen kann. Persönliches prüft weiter lokal. `fugu.ensemble.cloud_verifier: false`.
+NEUTRAL_WORKER_CONTEXT = "Du bist Trinity, ein kluger, direkter Freund."
 
 
 def _has_numbers(text: str) -> bool:
@@ -147,6 +153,7 @@ class FuguCoordinator:
         broadcast_fn=None,
         speak_fn=None,
         telegram_service=None,
+        cloud_llm_service=None,
     ):
         self.enabled = bool(cfg_get(settings, "fugu.ensemble.enabled", True))
         primary = cfg_get(settings, "local_llm.primary_model", DEFAULT_PRIMARY_MODEL)
@@ -160,6 +167,9 @@ class FuguCoordinator:
         self.role_timeout = float(cfg_get(settings, "fugu.ensemble.role_timeout_seconds", 240) or 240)
         self.accept_score = float(cfg_get(settings, "fugu.ensemble.accept_score", 4.0) or 4.0)
         self.number_check = bool(cfg_get(settings, "fugu.ensemble.number_check", True))
+        self.cloud_verifier = bool(cfg_get(settings, "fugu.ensemble.cloud_verifier", True))
+        self.cloud = cloud_llm_service
+        self._settings = settings
         self.bg_enabled = bool(cfg_get(settings, "fugu.background_eval.enabled", False))
         self.bg_idle_minutes = float(cfg_get(settings, "fugu.background_eval.idle_minutes", 20) or 20)
         self.bg_max_per_day = int(cfg_get(settings, "fugu.background_eval.max_per_day", 12) or 12)
@@ -393,12 +403,44 @@ class FuguCoordinator:
             return "", "fallback"
         return strip_think(result.get("text", "")), str(result.get("source", ""))
 
-    def verify(self, question: str, answer: str, verifier_model: str, plan: str = "", cancel=None) -> QualityScore | None:
+    def cloud_verifier_target(self, question: str) -> tuple[str, str] | None:
+        """(Anbieter, Modell), wenn Groq diese Frage prüfen darf — sonst None (lokaler Prüfer)."""
+        if not self.cloud_verifier or self.cloud is None:
+            return None
+        try:
+            from backend.services.specialists import SpecialistRouter, fast_local_reason
+
+            if fast_local_reason(question) is not None:
+                return None
+            provider, model = SpecialistRouter(self._settings, cloud=self.cloud).target("fast")
+        except Exception as exc:  # noqa: BLE001 — Regel 4: dann eben lokal
+            logger.debug("Cloud-Prüfer nicht nutzbar: %s", exc)
+            return None
+        return (provider, model) if provider else None
+
+    def _ask_cloud_verifier(self, target: tuple[str, str], system: str, prompt: str) -> tuple[str, str]:
+        provider, model = target
+        try:
+            reply = self.cloud.call_sync(provider, model, [{"role": "user", "content": prompt}], system_prompt=system,
+                                         max_tokens=1024, timeout=30, task_type="chat")
+            return strip_think(str(reply.get("text") or "")), f"cloud-{provider}"
+        except Exception as exc:  # noqa: BLE001 — Regel 4: der lokale Prüfer übernimmt
+            logger.info("Cloud-Prüfer %s fehlgeschlagen (%s) — prüfe lokal", provider, exc)
+            return "", ""
+
+    def verify(self, question: str, answer: str, verifier_model: str, plan: str = "", cancel=None,
+               cloud_target: tuple[str, str] | None = None) -> QualityScore | None:
         prompt = (
             f"Frage des Nutzers:\n{question.strip()[:3000]}\n\n"
             + (f"Plan des Thinkers (nur zur Einordnung):\n{plan.strip()[:2000]}\n\n" if plan else "")
             + f"Zu bewertende Antwort:\n{answer.strip()[:6000]}"
         )
+        if cloud_target is not None:
+            text, source = self._ask_cloud_verifier(cloud_target, VERIFIER_SYSTEM, prompt)
+            score = parse_decision(QualityScore, text) if text else None
+            if score is not None:
+                score.model = source
+                return score
         text, source = self._ask_role(verifier_model, VERIFIER_SYSTEM, prompt, "decision",
                                       response_format=QualityScore.llm_json_schema(), cancel=cancel)
         score = parse_decision(QualityScore, text)
@@ -406,9 +448,16 @@ class FuguCoordinator:
             score.model = source
         return score
 
-    def verify_numbers(self, question: str, answer: str, verifier_model: str) -> QualityScore | None:
+    def verify_numbers(self, question: str, answer: str, verifier_model: str,
+                       cloud_target: tuple[str, str] | None = None) -> QualityScore | None:
         """Zweiter Prüfdurchgang nur für die Rechnung (siehe NUMBER_CHECK_SYSTEM)."""
         prompt = f"Frage des Nutzers:\n{question.strip()[:3000]}\n\nZu prüfende Antwort:\n{answer.strip()[:6000]}"
+        if cloud_target is not None:
+            text, source = self._ask_cloud_verifier(cloud_target, NUMBER_CHECK_SYSTEM, prompt)
+            score = parse_decision(QualityScore, text) if text else None
+            if score is not None:
+                score.model = source
+                return score
         text, source = self._ask_role(verifier_model, NUMBER_CHECK_SYSTEM, prompt, "decision")
         score = parse_decision(QualityScore, text)
         if score is not None:
@@ -435,11 +484,13 @@ class FuguCoordinator:
         phase = on_phase or (lambda *_a, **_k: None)
         worker_model = self._worker_model(question, task_type)
         verifier_model = self._verifier_model(worker_model)
-        roles = {"thinker": self.thinker, "worker": worker_model, "verifier": verifier_model}
+        cloud_target = self.cloud_verifier_target(question)
+        roles = {"thinker": self.thinker, "worker": worker_model,
+                 "verifier": f"{cloud_target[0]}:{cloud_target[1]}" if cloud_target else verifier_model}
 
         phase("thinker", model=self.thinker)
         plan, thinker_source = self._ask_role(self.thinker, THINKER_SYSTEM, question, "reasoning")
-        system = self._context_prompt(question) + WORKER_INSTRUCTION
+        system = (NEUTRAL_WORKER_CONTEXT if cloud_target else self._context_prompt(question)) + WORKER_INSTRUCTION
         prompt = question if not plan else f"{question}\n\nPlan des Thinkers:\n{plan[:4000]}"
 
         best: tuple[float, str, str] | None = None     # (score, answer, source)
@@ -466,7 +517,7 @@ class FuguCoordinator:
             step = {"round": rounds, "answer": answer[:TRACE_CHARS], "source": source}
             trace.append(step)
             phase("verifier", model=verifier_model, round=rounds)
-            score = self.verify(question, answer, verifier_model, plan)
+            score = self.verify(question, answer, verifier_model, plan, cloud_target=cloud_target)
             if score is None:
                 step["verdict"] = None
                 best = best or (0.0, answer, source)
@@ -475,7 +526,7 @@ class FuguCoordinator:
             accepted = not score.needs_improvement or score.score >= self.accept_score
             if accepted and check_numbers:
                 phase("verifier", model=verifier_model, round=rounds, check="numbers")
-                recheck = self.verify_numbers(question, answer, verifier_model)
+                recheck = self.verify_numbers(question, answer, verifier_model, cloud_target=cloud_target)
                 step["number_check"] = None if recheck is None else {
                     "score": recheck.score, "category": recheck.category, "issues": recheck.issues[:4]}
                 if recheck is not None and (recheck.needs_improvement or recheck.category == "incorrect"

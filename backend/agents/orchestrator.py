@@ -191,6 +191,11 @@ INTENT_KEYWORDS: dict[str, list[str]] = {
         "analysiere dieses video", "analysier dieses video", "schau dir dieses video an",
         "transkribiere dieses video", "fasse dieses video zusammen",
     ],
+    # 2026-10-29 (Nutzer-Entscheidung: Wetter über Open-Meteo) — nach "code" („Schreib mir Code für eine Wetter-App“)
+    # und "research" („Recherchiere im Web nach Wetter in Berlin“), vor "windows" („Zeig mir das Wetter“)
+    "weather": ["wetter", "regnet es", "wird es regnen", "schneit es", "wie warm wird", "wie kalt wird",
+                "wie warm ist es draußen", "wie kalt ist es draußen", "brauch+einen schirm", "regenschirm",
+                "weather", "forecast", "is it raining", "will it rain", "umbrella"],
     # Langzeit-Ziel Ambient Display, Modus "stage" — MUSS vor "windows"
     # geprüft werden (siehe infos/TRINITY_DISPLAY_SPEC.md §8: "geprüft VOR
     # windows, sonst greift 'zeig/öffne' als App-Befehl") — "zeig mir X auf
@@ -216,7 +221,7 @@ INTENT_KEYWORDS: dict[str, list[str]] = {
 # echten Anfragen abgeleitet, deshalb prüft verify_intent() sie bei jeder Länge nach.
 BUILTIN_INTENTS = frozenset({
     "remember", "code", "builder", "self_dev", "vision", "image_gen", "research", "stage", "windows",
-    "email", "briefing", "challenge",
+    "email", "briefing", "challenge", "weather",
 })
 
 WINDOWS_ACTIONS = {
@@ -250,6 +255,7 @@ INTENT_CHECK_ACTIONS: dict[str, str] = {
     "code": "Programmcode schreiben, erklären oder debuggen",
     "email": "E-Mails lesen oder schreiben",
     "briefing": "ein Tages-Briefing geben",
+    "weather": "das Wetter oder die Wettervorhersage für einen Ort nennen",
     # nur für Treffer ohne feste Phrase (SELF_DEV_LOOSE_KEYWORDS), siehe verify_intent
     "self_dev": "einen Selbstentwicklungs-Zyklus starten (im eigenen Code nach einer Verbesserung suchen und sie "
                 "vorschlagen)",
@@ -499,6 +505,9 @@ _DIRECT_CLOSE_RE = re.compile(
     r"^\s*(?:(?:hey\s+)?trinity[,!]?\s+)?(?:bitte\s+)?(?:schlie(?:ß|ss)e?|beende|close|quit)\s+(?:bitte\s+)?"
     r"(?:mal\s+)?(?:den|die|das|the)?\s*(?P<name>[\w .+-]+?)\s*(?:bitte)?[.!?]*\s*$", re.IGNORECASE)
 
+_WEEKDAYS_DE = ("Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag", "Samstag", "Sonntag")
+_WEEKDAYS_EN = ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")
+
 _BUILDER_CLOSE_WORDS = (
     "schließe", "schliesse", "schließ ", "schliess ", "verlasse", "verlass ",
     "zu machen", "beende", "raus aus",
@@ -509,7 +518,7 @@ class Orchestrator:
     def __init__(
         self, model_router, memory_service, windows_agent, control_service=None,
         vision_service=None, image_gen_service=None, web_research_agent=None, learn_agent=None,
-        decision_engine=None, goal_agent=None, fugu_coordinator=None,
+        decision_engine=None, goal_agent=None, fugu_coordinator=None, weather_service=None,
     ):
         self.router = model_router
         self.memory = memory_service
@@ -529,6 +538,7 @@ class Orchestrator:
         self.decision_engine = decision_engine
         self.goal_agent = goal_agent
         self.fugu = fugu_coordinator
+        self.weather_service = weather_service       # 2026-10-29: Open-Meteo
         # Sprache des laufenden Gesprächs (TrinityCore.process_turn, 2026-10-22) — für Rückmeldungen
         self.turn_language: str | None = None
 
@@ -1086,23 +1096,76 @@ class Orchestrator:
         return "E-Mail-Funktionen sind noch nicht eingerichtet — es fehlt der Gmail-Zugang."
 
     def handle_briefing(self, text: str) -> str:  # noqa: ARG002
-        """Echtes Morning Briefing (Gmail, Termine, ...) gibt es weiterhin
-        nicht (Zieldatei: zurückgestellt auf Nutzer-Anweisung) — aber
-        Zieldatei 9.4.16 "im Daily Briefing erwähnen" wird hier so weit wie
-        möglich gehalten: der Wochen-Kosten-Bericht (siehe token_log.
-        weekly_report(), auch die Grundlage für den Freitags-Telegram-Job in
-        main.py) wird an den Stub angehängt, jederzeit auf Anfrage abrufbar,
-        nicht nur freitags. Kein Absturz falls logs/tokens.json fehlt/leer
-        ist (Regel 4) — weekly_report() liefert dann nur Nullen."""
+        """Tages-Briefing ohne Gmail (Nutzer-Entscheidung 2026-10-29: „echtes Briefing ohne Gmail“): Begrüßung
+        mit Datum, das Wetter am eingestellten Ort (weather.location), aktive Ziele mit dem nächsten Schritt, und
+        wie bisher der Wochen-Kosten-Bericht (token_log.weekly_report(), Zieldatei 9.4.16). E-Mails kommen erst mit
+        dem Gmail-Zugang. Jeder Teil einzeln abgesichert — fehlt einer, bleibt er weg (Regel 4)."""
         from backend.services import token_log
 
-        stub = "Ein vollständiges Morning Briefing ist in dieser Version noch nicht eingerichtet."
+        english = self.turn_language == language.ENGLISH
+        now = datetime.now()
+        if english:
+            greeting = "Good morning" if now.hour < 11 else "Good afternoon" if now.hour < 18 else "Good evening"
+            parts = [f"{greeting}! Today is {_WEEKDAYS_EN[now.weekday()]}, {now:%Y-%m-%d}."]
+        else:
+            greeting = "Guten Morgen" if now.hour < 11 else "Guten Tag" if now.hour < 18 else "Guten Abend"
+            parts = [f"{greeting}! Heute ist {_WEEKDAYS_DE[now.weekday()]}, der {now:%d.%m.%Y}."]
+        weather = self.weather_service
+        if weather is not None and getattr(weather, "enabled", False) and getattr(weather, "location", ""):
+            try:
+                forecast = weather.answer("heute", english=english)
+                if forecast:
+                    parts.append(forecast)
+            except Exception as exc:  # noqa: BLE001
+                logger.warning("Briefing: Wetter fehlgeschlagen: %s", exc)
+        parts.append(self._briefing_goals(english))
         try:
-            report = token_log.weekly_report()
-            return f"{stub} {report['message']}"
+            parts.append(token_log.weekly_report()["message"])
         except Exception as exc:  # noqa: BLE001
-            logger.warning("Wochenbericht für Briefing-Stub fehlgeschlagen: %s", exc)
-            return stub
+            logger.warning("Wochenbericht für das Briefing fehlgeschlagen: %s", exc)
+        parts.append("E-mails will follow once Gmail is connected." if english
+                     else "E-Mails kommen dazu, sobald der Gmail-Zugang eingerichtet ist.")
+        return " ".join(part for part in parts if part)
+
+    def _briefing_goals(self, english: bool) -> str:
+        agent = self.goal_agent
+        if agent is None or not getattr(agent, "enabled", False):
+            return ""
+        try:
+            goals = [g for g in agent.list_goals(include_closed=False) if g.get("status") == "active"]
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("Briefing: Ziele nicht lesbar: %s", exc)
+            return ""
+        if not goals:
+            return ""
+        items = []
+        for goal in goals[:3]:
+            open_steps = [m.get("title") or m.get("text") or "" for m in goal.get("milestones", []) if not m.get("done")]
+            step = str(open_steps[0]).strip() if open_steps and open_steps[0] else ""
+            title = str(goal.get("title") or goal.get("topic") or "").strip()
+            if title:
+                items.append(f"{title} (next: {step})" if english and step else
+                             f"{title} (als Nächstes: {step})" if step else title)
+        if not items:
+            return ""
+        return ("Your goals: " if english else "Deine Ziele: ") + "; ".join(items) + "."
+
+    # ------------------------------------------------------------------
+    # Wetter (2026-10-29, Nutzer-Entscheidung: Open-Meteo, ohne Schlüssel)
+    # ------------------------------------------------------------------
+    def handle_weather(self, text: str) -> str:
+        from backend.services.weather_service import weather_problem
+
+        english = self.turn_language == language.ENGLISH
+        service = self.weather_service
+        if service is None:
+            return weather_problem("off", english)
+        try:
+            reply = service.answer(text, english=english)
+        except Exception as exc:  # noqa: BLE001 — Regel 4
+            logger.error("Wetter fehlgeschlagen: %s", exc)
+            reply = None
+        return reply or weather_problem(getattr(service, "last_error", None), english)
 
     _STAGE_PARSE_PROMPT = (
         "Du bist ein Befehls-Parser für eine Projektion auf einen zweiten "

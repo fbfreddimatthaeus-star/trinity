@@ -182,3 +182,17 @@ def test_a_pronoun_alone_is_only_maybe_personal_life_words_and_possessives_stay_
                  "Was mache ich, wenn mein PC hängt?", "Ich habe Kopfschmerzen, was soll ich tun?",
                  "Wir fahren nächste Woche nach Rom, was sollen wir mitnehmen?"):
         assert fast_local_reason(text) == "persoenlich", text
+
+
+def test_a_why_question_is_a_follow_up_only_when_short_or_with_a_referent():
+    """Nutzer-Entscheidung 2026-10-29: Erklär-/Warum-Fragen ohne Persönliches zu Groq. „Warum“ am Anfang war bisher
+    immer „Anschluss“ (lokal) — „Warum ist der Himmel blau?“ kam lokal falsch erklärt („ausradiert und diffraktiert“)."""
+    from backend.services.specialists import FAST_TASK_TYPES, fast_local_reason
+
+    assert "reasoning" in FAST_TASK_TYPES
+    for text in ("Warum ist der Himmel blau?", "Wieso fallen Blätter im Herbst ab?", "Why is the sky blue?",
+                 "Weshalb gibt es Jahreszeiten?", "Erklär mir in zwei Sätzen, was ein schwarzes Loch ist."):
+        assert fast_local_reason(text) is None, text
+    for text in ("Warum?", "Wieso nicht?", "Warum gerade das?", "Wieso ist er so früh gestorben?", "Why that one?",
+                 "Warum hat sie das gemacht?"):
+        assert fast_local_reason(text) == "anschluss", text

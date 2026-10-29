@@ -60,7 +60,9 @@ LOCAL = "local"
 # Gedächtnis noch den Gesprächsverlauf (Datenschleuse), dort wäre die Antwort falsch oder erfunden.
 # ----------------------------------------------------------------------
 FAST_MAX_CHARS = 300
-FAST_TASK_TYPES = frozenset({"chat", "default", "quick", "research"})
+# Nutzer-Entscheidung 2026-10-29: auch Erklär-/Warum-Fragen („reasoning“) ohne Persönliches zuerst zu Groq — lokal
+# erklärte qwen2.5:7b „Warum ist der Himmel blau?“ falsch („ausradiert und diffraktiert“, Fähigkeiten-Test 28.10.)
+FAST_TASK_TYPES = frozenset({"chat", "default", "quick", "research", "reasoning"})
 # Jev (lokaler Orchestrator) hält eine Frage erst ab dieser Sicherheit für persönlich -> lokal
 FAST_JEV_THRESHOLD = 0.6
 # "Erzähl mir …", "Kannst du mir sagen …", "Tell me …": der Nutzer ist nur Empfänger, nicht Thema
@@ -97,8 +99,15 @@ def _only_weak_pronouns(text: str) -> bool:
     return not _PERSONAL_RE.search(_WEAK_WE_RE.sub(" ", rest))
 
 
-_FOLLOWUP_RE = re.compile(r"^\s*(?:und|aber|also|dann|warum|wieso|weshalb|das|dies\w*|davon|dazu|darüber|"
-                          r"and|but|so|then|why|that|this|it|what about)\b", re.IGNORECASE)
+_FOLLOWUP_RE = re.compile(r"^\s*(?:und|aber|also|dann|das|dies\w*|davon|dazu|darüber|"
+                          r"and|but|so|then|that|this|it|what about)\b", re.IGNORECASE)
+# „Warum …“ ist nur dann eine Anschlussfrage, wenn sie kurz ist („Warum?“, „Wieso nicht?“) oder sich auf etwas
+# Vorheriges bezieht („Warum gerade das?“, „Wieso ist er gestorben?“) — „Warum ist der Himmel blau?“ steht für sich.
+# „es/it“ zählen nicht: meist Platzhalter („Warum regnet es?“).
+_WHY_RE = re.compile(r"^\s*(?:warum|wieso|weshalb|why)\b", re.IGNORECASE)
+_REFERENT_RE = re.compile(r"\b(?:das|dies\w*|er|sie|ihn|ihm|ihr|ihnen|dort|daran|darauf|dabei|dafür|deshalb|"
+                          r"that|this|these|those|he|she|they|him|her|them|there)\b", re.IGNORECASE)
+WHY_FOLLOWUP_MAX_WORDS = 3
 _ABOUT_YOU_EN = re.compile(r"\b(?:who are you|what are you|you|your|yourself)\b", re.IGNORECASE)
 _SELF_TOPIC_EN = re.compile(r"\b(?:model|ai|voice|speech|setting|memory|remember|learn|built|programm|work|run|"
                             r"feature|capab|who are you|what are you)", re.IGNORECASE)
@@ -118,6 +127,8 @@ def fast_local_reason(text: str) -> str | None:
     if _MEMORY_RE.search(t):
         return "gedaechtnis"
     if _FOLLOWUP_RE.match(t):
+        return "anschluss"
+    if _WHY_RE.match(t) and (len(t.split()) <= WHY_FOLLOWUP_MAX_WORDS or _REFERENT_RE.search(t)):
         return "anschluss"
     without_recipient = _RECIPIENT_RE.sub(" ", t)
     if _PERSONAL_RE.search(without_recipient):

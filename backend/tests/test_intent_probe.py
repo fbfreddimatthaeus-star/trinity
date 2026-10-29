@@ -22,7 +22,7 @@ PEGEL = [
     "Sag mir den Pegel vom Rhein in Köln",
     "Was ist der aktuelle Pegel am Rhein in Köln?",
 ]
-OTHERS = ["Ich wandere morgen am Rhein, wie wird das Wetter?", "Wie ist der Rheinpegel in Köln heute?", "Öffne Chrome"]
+OTHERS = ["Ich wandere morgen am Rhein, was soll ich einpacken?", "Wie ist der Rheinpegel in Köln heute?", "Öffne Chrome"]
 
 
 @pytest.fixture
@@ -56,7 +56,8 @@ def test_keywords_that_miss_the_examples_fail(learned):
 def test_a_keyword_that_catches_foreign_requests_fails(learned):
     learned(keywords=("rhein",))
     result = probe("rhein_pegel", PEGEL, OTHERS)
-    assert result["foreign_hijacked"] == ["Ich wandere morgen am Rhein, wie wird das Wetter?"]
+    # 2026-10-29: die frühere Wetterfrage gehört jetzt zum Wetter-Intent — die fremde Anfrage hier hat kein Wetter
+    assert result["foreign_hijacked"] == ["Ich wandere morgen am Rhein, was soll ich einpacken?"]
     assert any("fängt 1 fremde Anfrage(n) ab" in p for p in result["problems"])
 
 

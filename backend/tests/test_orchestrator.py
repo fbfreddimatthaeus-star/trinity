@@ -52,7 +52,7 @@ def isolated_token_log(tmp_path, monkeypatch):
         ("Google mal die Öffnungszeiten vom Bäcker.", "research"),
         ("Analysiere dieses Video: https://youtube.com/watch?v=abc", "research"),
         ("Schau dir dieses Video an und sag mir was passiert.", "research"),
-        ("Wie ist das Wetter heute?", "chat"),
+        ("Wie ist das Wetter heute?", "weather"),         # seit 2026-10-29 (Open-Meteo, Nutzer-Entscheidung)
         ("Was ist die Hauptstadt von Frankreich?", "chat"),
         # Kollisions-Check (siehe INTENT_KEYWORDS["research"]-Kommentar): diese
         # Phrasen sind WÖRTLICH bereits TASK_TYPE_KEYWORDS["research"] (chat-
@@ -397,7 +397,7 @@ def test_handle_windows_open_file_without_control_service_reports_unavailable():
 def test_stub_handlers_never_crash_and_mention_missing_setup():
     orch = Orchestrator(MagicMock(), MagicMock(), MagicMock())
     assert "Gmail" in orch.handle_email("Hast du Mails?")
-    assert "Briefing" in orch.handle_briefing("Was steht an?")
+    assert "Gmail" in orch.handle_briefing("Was steht an?")          # 2026-10-29: Briefing ohne Gmail, sagt es
 
 
 # ----------------------------------------------------------------------
@@ -555,7 +555,7 @@ def test_handle_briefing_survives_broken_token_log(monkeypatch):
     monkeypatch.setattr(token_log, "weekly_report", lambda: (_ for _ in ()).throw(RuntimeError("boom")))
     orch = Orchestrator(MagicMock(), MagicMock(), MagicMock())
     reply = orch.handle_briefing("Was steht heute an?")
-    assert "Briefing" in reply  # sauberer Stub-Fallback, kein Crash (Regel 4)
+    assert "Heute ist" in reply  # ohne Kosten-Teil, kein Crash (Regel 4)
 
 
 # ======================================================================

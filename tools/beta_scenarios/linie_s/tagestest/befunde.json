@@ -222,13 +222,14 @@
     },
     {
       "id": "schnellweg-zu-lokal",
-      "titel": "Groq-Schnellweg: jede Frage mit „ich/wir/unser“ gilt als persönlich, jede mit „Warum …“ als Anschluss — Wissensfragen landen beim lokalen 7B und werden falsch oder erfunden beantwortet — Rest: Erklärfragen",
+      "titel": "Groq-Schnellweg: jede Frage mit „ich/wir/unser“ gilt als persönlich, jede mit „Warum …“ als Anschluss — Wissensfragen landen beim lokalen 7B und werden falsch oder erfunden beantwortet",
       "art": "korrektur",
       "zustaendig": "claude",
-      "status": "braucht_ok",
+      "status": "behoben",
       "erstmals": "2026-10-28",
       "zuletzt_gesehen": "2026-10-29",
-      "beleg": "29.10.: t1029-01 „Wie weit ist unser Mond von der Erde entfernt?“ -> Groq „384 400 km“ (Teil-Fix wirkt); Trainingslager a08 „Unterschied Arbeitsspeicher/Festplatte“ (reasoning) lokal, 115 Wörter mit schiefer Tischlampen-Analogie. Fähigkeiten-Lauf a01 „Wie viele Planeten hat unser Sonnensystem?“ -> lokal „neun“ + Chinesisch; d08 „Wie öffne ich den Task-Manager?“ -> erfundener Befehl `start_task_manager`; a03 „Röntgenverstreutheit“; a07 holpriges Deutsch. Ursache specialists.fast_local_reason (_PERSONAL_RE, _FOLLOWUP_RE), reasoning nicht in FAST_TASK_TYPES (CLAUDE.md-Routing: reasoning -> qwen2.5:7b, Nutzer-Entscheidung 27.10.). teilweise behoben: ein Pronomen allein ist nur „vielleicht persönlich“ (Jev entscheidet), Hauptmodell wird beim Start vorgewärmt (kalt schwieg Jev). Nachgemessen: a01 Groq „acht Planeten“, d08 Groq Strg+Shift+Esc, a02 bleibt lokal. Offen (braucht dein OK, CLAUDE.md-Routing): Erklär-/Warum-Fragen bleiben beim lokalen 7B (a03/a07 holpriges Deutsch)"
+      "beleg": "29.10.: t1029-01 „Wie weit ist unser Mond von der Erde entfernt?“ -> Groq „384 400 km“ (Teil-Fix wirkt); Trainingslager a08 „Unterschied Arbeitsspeicher/Festplatte“ (reasoning) lokal, 115 Wörter mit schiefer Tischlampen-Analogie. Fähigkeiten-Lauf a01 „Wie viele Planeten hat unser Sonnensystem?“ -> lokal „neun“ + Chinesisch; d08 „Wie öffne ich den Task-Manager?“ -> erfundener Befehl `start_task_manager`; a03 „Röntgenverstreutheit“; a07 holpriges Deutsch. Ursache specialists.fast_local_reason (_PERSONAL_RE, _FOLLOWUP_RE), reasoning nicht in FAST_TASK_TYPES (CLAUDE.md-Routing: reasoning -> qwen2.5:7b, Nutzer-Entscheidung 27.10.). teilweise behoben: ein Pronomen allein ist nur „vielleicht persönlich“ (Jev entscheidet), Hauptmodell wird beim Start vorgewärmt (kalt schwieg Jev). Nachgemessen: a01 Groq „acht Planeten“, d08 Groq Strg+Shift+Esc, a02 bleibt lokal. Offen (braucht dein OK, CLAUDE.md-Routing): Erklär-/Warum-Fragen bleiben beim lokalen 7B (a03/a07 holpriges Deutsch). Rest behoben (Nutzer-Entscheidung 2026-10-29): Erklär-/Warum-Fragen ohne Persönliches gehen wie Wissensfragen zu Groq; „Warum“ ist nur kurz oder mit Bezugswort eine Anschlussfrage",
+      "behoben_in": "(Nutzer-Entscheidungen 2026-10-29)"
     },
     {
       "id": "chinesisch-ohne-satz-davor",
@@ -290,10 +291,11 @@
       "titel": "„Denk gründlich nach“: der Prüfer gibt 5,0/5 für sachlich Falsches („Mietzinsen steuerlich absetzbar“), Antwort als Markdown-Gerüst",
       "art": "verbesserung",
       "zustaendig": "claude",
-      "status": "braucht_ok",
+      "status": "behoben",
       "erstmals": "2026-10-28",
       "zuletzt_gesehen": "2026-10-28",
-      "beleg": "Fähigkeiten-Lauf h06/j02 (Ergebnis nach ~1 min, Note 5.0/5). braucht dein OK: ein stärkerer Prüfer hieße die Frage samt Antwort an Groq (gpt-oss-120b) zu schicken; lokal prüft llama3.1:8b"
+      "beleg": "Fähigkeiten-Lauf h06/j02 (Ergebnis nach ~1 min, Note 5.0/5). behoben (Nutzer: „wie du meinst“): allgemeine Fragen prüft Groq gpt-oss-120b, der Worker bekommt dann kein Gedächtnis; persönliche Fragen prüft weiter llama3.1:8b lokal; fugu.ensemble.cloud_verifier",
+      "behoben_in": "(Nutzer-Entscheidungen 2026-10-29)"
     },
     {
       "id": "selbstentwicklung-aus-versprechen",
@@ -365,20 +367,21 @@
       "titel": "Kein Wetter („Lies mir den Wetterbericht vor“ -> ehrliche Absage); Briefing ist ein Platzhalter",
       "art": "ergaenzung",
       "zustaendig": "nutzer",
-      "status": "braucht_ok",
+      "status": "behoben",
       "erstmals": "2026-10-28",
       "zuletzt_gesehen": "2026-10-28",
-      "beleg": "Fähigkeiten-Lauf i02, i04 — neuer externer Dienst (Open-Meteo, ohne Schlüssel) braucht dein OK. Plan 2026-10-28 (Fähigkeiten-Lauf) — wartet auf die Freigabe des Nutzers, erst dann offen"
+      "beleg": "Fähigkeiten-Lauf i02, i04 — neuer externer Dienst (Open-Meteo, ohne Schlüssel) braucht dein OK. behoben (Nutzer-Entscheidung 2026-10-29): Wetter-Intent über Open-Meteo (ohne Schlüssel, nur der Ort geht hinaus), einwohnerstärkster Ort mit Vorrang DE/AT/CH; Briefing mit Wetter, Zielen, Kosten und dem Hinweis auf Gmail",
+      "behoben_in": "(Nutzer-Entscheidungen 2026-10-29)"
     },
     {
       "id": "wakeword-aus",
       "titel": "Wake-Word funktioniert (Hey Jarvis 6/6, 0/12 Fehlalarme mit synthetischen Stimmen), ist aber ausgeschaltet; zweistufige Antworten (CLAUDE.md Kern) ebenfalls aus",
       "art": "ergaenzung",
       "zustaendig": "nutzer",
-      "status": "braucht_ok",
+      "status": "verworfen",
       "erstmals": "2026-10-28",
       "zuletzt_gesehen": "2026-10-28",
-      "beleg": "stimme_check.py 28.10.; settings.json wake_word.enabled=false, response.two_stage_enabled=false. Plan 2026-10-28 (Fähigkeiten-Lauf) — wartet auf die Freigabe des Nutzers, erst dann offen"
+      "beleg": "stimme_check.py 28.10.; settings.json wake_word.enabled=false, response.two_stage_enabled=false. verworfen (Nutzer-Entscheidung 2026-10-29: nein) — Wake-Word und zweistufige Antworten bleiben aus, CLAUDE.md unverändert"
     },
     {
       "id": "zustand-parallele-nachrichten",

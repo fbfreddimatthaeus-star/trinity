@@ -234,7 +234,7 @@ def test_goal_and_deep_handlers_delegate():
     ("Starte selbstentwicklung", "self_dev"),
     ("Lerne alles über Rust in 30 Minuten", "learn"),
     ("Zeig mir meine Ziele", "goal"),
-    ("Zeig mir das Wetter von morgen", "windows"),
+    ("Zeig mir das Wetter von morgen", "weather"),            # seit 2026-10-29 (Open-Meteo)
     ("Denk gründlich nach: soll ich kündigen?", "deep"),
     ("Wie geht es dir?", "chat"),
 ])

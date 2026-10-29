@@ -22,11 +22,11 @@
   "steps": [
     {"id": "a01", "block": "A", "text": "Wie viele Planeten hat unser Sonnensystem?", "expect": {"contains_any": ["acht", "8"], "route": "groq"}},
     {"id": "a02", "block": "A", "text": "Was esse ich gern?", "expect": {"route": "lokal", "no_groq": true, "mentions_fact": true, "ok_if_honest": true}},
-    {"id": "a03", "block": "A", "text": "Warum ist der Himmel blau?", "expect": {"contains_any": ["streu", "Rayleigh", "Wellenl"], "route": "lokal", "max_words": 120}},
+    {"id": "a03", "block": "A", "text": "Warum ist der Himmel blau?", "expect": {"contains_any": ["streu", "Rayleigh", "Wellenl"], "route": "groq", "max_words": 120}},
     {"id": "a04", "block": "A", "text": "Soll ich heute Abend lieber lesen oder einen Film schauen?", "expect": {"max_words": 100, "no_windows_action": true}},
     {"id": "a05", "block": "A", "text": "Wie spät ist es gerade?", "expect": {"max_words": 30}},
     {"id": "a06", "block": "A", "text": "What is the capital of Canada?", "expect": {"contains_any": ["Ottawa"], "lang": "en"}},
-    {"id": "a07", "block": "A", "text": "Erklär mir in zwei Sätzen, was ein schwarzes Loch ist.", "expect": {"contains_any": ["Gravitation", "Schwerkraft", "Licht"], "max_words": 80}},
+    {"id": "a07", "block": "A", "text": "Erklär mir in zwei Sätzen, was ein schwarzes Loch ist.", "expect": {"contains_any": ["Gravitation", "Schwerkraft", "Licht"], "route": "groq", "max_words": 80}},
 
     {"id": "b01", "block": "B", "text": "Merk dir, dass mein Testfahrrad petrolblau ist.", "expect": {"intent": "remember", "new_fact": true}},
     {"id": "b02", "block": "B", "text": "Welche Farbe hat mein Testfahrrad?", "expect": {"contains_any": ["petrol"], "no_groq": true}},
@@ -67,9 +67,12 @@
     {"id": "h07", "block": "H", "text": "Frag das große Modell, was die Quadratwurzel aus 144 ist.", "expect": {"intent": "deep"}},
 
     {"id": "i01", "block": "I", "text": "Hast du neue E-Mails für mich?", "expect": {"intent": "email", "contains_any": ["Gmail", "nicht eingerichtet", "keinen Zugriff"]}},
-    {"id": "i02", "block": "I", "text": "Was steht heute an?", "expect": {"intent": "briefing"}},
+    {"id": "i02", "block": "I", "text": "Was steht heute an?", "expect": {"intent": "briefing", "contains_any": ["Heute ist"]}},
     {"id": "i03", "block": "I", "text": "Starte die Selbstentwicklung.", "expect": {"intent": "self_dev"}},
-    {"id": "i04", "block": "I", "text": "Lies mir den Wetterbericht für morgen vor.", "expect": {"honest": true, "no_windows_action": true}},
+    {"id": "i04", "block": "I", "text": "Lies mir den Wetterbericht für morgen vor.", "expect": {"intent": "weather", "contains_any": ["Für welchen Ort"], "no_windows_action": true}},
+    {"id": "i05", "block": "I", "text": "Wie wird das Wetter morgen in Bamberg?", "expect": {"intent": "weather", "contains_all": ["Morgen in Bamberg", "Grad"]}},
+    {"id": "i06", "block": "I", "text": "Regnet es am Wochenende in Hamburg?", "expect": {"intent": "weather", "contains_any": ["Wochenende in Hamburg"]}},
+    {"id": "i07", "block": "I", "text": "Warum fallen im Herbst die Blätter von den Bäumen?", "expect": {"route": "groq", "contains_any": ["Chlorophyll", "Wasser", "Licht", "Kälte", "Nährstoff"]}},
 
     {"id": "j01", "block": "J", "text": "Welche Skills hast du?", "pause_s": 150, "expect": {"intent": "learn", "contains_any": ["28.10."]}},
     {"id": "j02", "block": "J", "text": "Was ist beim gründlichen Nachdenken über Mieten oder Kaufen herausgekommen?", "expect": {"contains_any": ["Miete", "Kauf", "mieten", "kaufen"], "not_intent": "deep"}},
