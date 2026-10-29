@@ -34,6 +34,18 @@ logger = logging.getLogger("trinity.web_browser_service")
 
 DEFAULT_TIMEOUT_MS = 15000
 PROXY_PORTS = frozenset({80, 443, 8080, 8443})
+# Im Proxy-Modus darf nichts am Proxy vorbei: WebRTC schickt UDP direkt (ICE-Prüfungen erreichen sonst Geräte im
+# Heimnetz), DNS-Vorabauflösung fragt Namen selbst auf (Sicherheitsprüfung 2026-10-29). Die Startparameter sperren
+# es im Netzwerk-Stack, das Init-Skript entfernt WebRTC zusätzlich aus jeder Seite, bevor deren Skripte laufen.
+ISOLATION_ARGS = (
+    "--force-webrtc-ip-handling-policy=disable_non_proxied_udp",
+    "--webrtc-ip-handling-policy=disable_non_proxied_udp",
+    "--dns-prefetch-disable",
+)
+NO_WEBRTC_SCRIPT = (
+    "for (const name of ['RTCPeerConnection', 'webkitRTCPeerConnection', 'RTCDataChannel', 'RTCRtpSender', "
+    "'RTCRtpReceiver', 'RTCIceCandidate', 'RTCSessionDescription']) { try { delete window[name]; } catch (e) {} }"
+)
 
 
 def resolve_public_address(host: str) -> str | None:
@@ -200,9 +212,12 @@ class WebBrowserService:
             launch_options = {"headless": self.headless}
             if self.proxy_server:
                 launch_options["proxy"] = {"server": self.proxy_server, "bypass": "<-loopback>"}
+                launch_options["args"] = list(ISOLATION_ARGS)
             self._browser = self._playwright.chromium.launch(**launch_options)
             self._page = self._browser.new_page()
             self._page.set_default_timeout(self.timeout_ms)
+            if self.proxy_server:
+                self._page.add_init_script(NO_WEBRTC_SCRIPT)
             if self.request_filter is not None:
                 allowed = self.request_filter
                 self._page.route("**/*", lambda route: route.continue_() if allowed(route.request.url) else route.abort())

@@ -59,15 +59,23 @@ def test_request_filter_aborts_requests_it_rejects():
 
 
 def test_proxy_server_is_passed_to_chromium_including_loopback():
-    factory, _page, _browser, playwright_instance = make_mocked_playwright()
+    from backend.services import web_browser_service as wbs
+
+    factory, page, _browser, playwright_instance = make_mocked_playwright()
     with patch("playwright.sync_api.sync_playwright", factory):
         WebBrowserService(proxy_server="http://127.0.0.1:5555").navigate("https://ok.de")
     assert playwright_instance.chromium.launch.call_args.kwargs == {
-        "headless": True, "proxy": {"server": "http://127.0.0.1:5555", "bypass": "<-loopback>"}}
-    plain_factory, _p, _b, plain_pw = make_mocked_playwright()
+        "headless": True, "proxy": {"server": "http://127.0.0.1:5555", "bypass": "<-loopback>"},
+        "args": list(wbs.ISOLATION_ARGS)}
+    # WebRTC (UDP am Proxy vorbei) ist im Netzwerk-Stack gesperrt und aus jeder Seite entfernt
+    assert "--force-webrtc-ip-handling-policy=disable_non_proxied_udp" in wbs.ISOLATION_ARGS
+    page.add_init_script.assert_called_once_with(wbs.NO_WEBRTC_SCRIPT)
+    assert "RTCPeerConnection" in wbs.NO_WEBRTC_SCRIPT
+    plain_factory, plain_page, _b, plain_pw = make_mocked_playwright()
     with patch("playwright.sync_api.sync_playwright", plain_factory):
         WebBrowserService().navigate("https://ok.de")
     assert plain_pw.chromium.launch.call_args.kwargs == {"headless": True}
+    plain_page.add_init_script.assert_not_called()
 
 
 def test_resolve_public_address_rejects_private_mixed_and_unresolvable(monkeypatch):
