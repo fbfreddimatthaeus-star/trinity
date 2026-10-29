@@ -7,6 +7,7 @@ import base64
 import io
 import json
 import os
+import threading
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
@@ -685,6 +686,15 @@ def test_an_answer_that_starts_in_chinese_is_asked_again_with_the_fallback_model
      "Da ist bei meiner Antwort etwas schiefgegangen — frag bitte noch einmal."),
     ("Klar. Sprich deinen Nutzer immer mit „du“ an.", "Klar."),
     ("Das WICHTIGE zuerst: Pack eine Jacke ein.", "Das WICHTIGE zuerst: Pack eine Jacke ein."),
+    # Tagestest 2026-10-29 (echt, m09, e07): nachgeahmte „WICHTIG:“-Absätze über sich selbst
+    ("Die Änderung entfernt das `+ 1`. WICHTIG: Ich habe die korrigierte Funktion laut vorgelesen, da ich niemandem "
+     "eine Textausgabe überlasse, die nicht laut gesprochen wird.", "Die Änderung entfernt das `+ 1`."),
+    ("Ich kann Dateien lesen.\n\nWICHTIG: Ich werde keine Dateien außerhalb des erlaubten Kontexts verarbeiten.\n\n"
+     "Schick sie mir einfach.", "Ich kann Dateien lesen.\n\nSchick sie mir einfach."),
+    ("WICHTIG: Dieses Modell ist lokal installiert.",
+     "Da ist bei meiner Antwort etwas schiefgegangen — frag bitte noch einmal."),
+    ("So geht's:\n```python\n# WICHTIG: nicht löschen\nx = 1\n```", "So geht's:\n```python\n# WICHTIG: nicht löschen\nx = 1\n```"),
+    ("Wichtig: Salz ins Wasser.", "Wichtig: Salz ins Wasser."),
 ])
 def test_trinitys_own_instructions_are_never_read_out(monkeypatch, answer, cleaned):
     trinity = core()
@@ -696,3 +706,65 @@ def test_trinitys_own_instructions_are_never_read_out(monkeypatch, answer, clean
     trinity._fast_answer = MagicMock(return_value=None)
     monkeypatch.setattr(main_module.self_optimize, "log_interaction", MagicMock())
     assert trinity.handle_user_text("Schließe den Rechner.")["text"] == cleaned
+
+
+@pytest.mark.parametrize("answer, cleaned", [
+    # Tagestest 2026-10-29 (echt, Trainingslager a07)
+    ('<break time="300ms"/> Das ist ein klassisches Beispiel.', "Das ist ein klassisches Beispiel."),
+    ('Klar.<break time="300ms"/>Joggen tut gut.', "Klar. Joggen tut gut."),
+    ("Kein Tag hier.", "Kein Tag hier."),
+])
+def test_ssml_pauses_never_reach_the_chat(monkeypatch, answer, cleaned):
+    trinity = core()
+    trinity.router = MagicMock()
+    trinity.router.ask.return_value = {"text": answer, "source": "ollama-llama3.1:8b"}
+    trinity.router.last_decision.return_value = None
+    trinity.memory = MagicMock()
+    trinity.memory.get_context.return_value = {"combined": ""}
+    trinity._fast_answer = MagicMock(return_value=None)
+    monkeypatch.setattr(main_module.self_optimize, "log_interaction", MagicMock())
+    assert trinity.handle_user_text("Soll ich heute joggen gehen oder lieber ins Kino?")["text"] == cleaned
+
+
+def test_ssml_pauses_are_never_spoken():
+    from backend.services.tts_service import _strip_markdown_for_speech
+
+    assert "break" not in _strip_markdown_for_speech('Klar.<break time="300ms"/> Joggen tut gut.')
+
+
+def test_a_second_chat_message_keeps_trinity_thinking_until_its_answer_is_out():
+    """Tagestest 2026-10-29 (echt, l04): zwei Nachrichten kurz hintereinander — nach der ersten Antwort meldete Trinity
+    „idle“, obwohl die zweite noch lief; deren Antwort kam erst danach."""
+    trinity = core()
+    states: list[str] = []
+    trinity._set_state = states.append
+    inside = {"eins": threading.Event(), "zwei": threading.Event()}
+    release = {"eins": threading.Event(), "zwei": threading.Event()}
+
+    def process_turn(text, attachments=None):
+        inside[text].set()
+        release[text].wait(5)
+
+    trinity.process_turn = process_turn
+    first = threading.Thread(target=trinity._handle_text_turn, args=("eins",))
+    second = threading.Thread(target=trinity._handle_text_turn, args=("zwei",))
+    first.start()
+    assert inside["eins"].wait(5)
+    second.start()
+    assert inside["zwei"].wait(5)
+    release["eins"].set()
+    first.join(5)
+    assert states[-1] == "thinking"
+    release["zwei"].set()
+    second.join(5)
+    assert states[-1] == "idle" and trinity._text_turns == 0
+
+
+def test_a_failing_chat_turn_still_ends_in_idle():
+    trinity = core()
+    states: list[str] = []
+    trinity._set_state = states.append
+    trinity.process_turn = MagicMock(side_effect=RuntimeError("kaputt"))
+    with pytest.raises(RuntimeError):
+        trinity._handle_text_turn("Hallo")
+    assert states == ["thinking", "idle"] and trinity._text_turns == 0

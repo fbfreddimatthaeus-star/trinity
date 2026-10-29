@@ -101,6 +101,9 @@ CALIBRATION_QUIET_WAIT_SECONDS = 20.0
 
 # Vorspann „Fakt:“/„FAKTEN:“ am Antwortanfang (Tagestest 2026-10-27) — wird vor Anzeige und Sprache entfernt
 _FACT_PREFIX_RE = re.compile(r"^\s*\**\s*fakt(?:en)?\s*\**\s*:\s*\**\s*", re.IGNORECASE)
+# Tagestest 2026-10-29 (echt, Trainingslager a07 — seit 23.10. in fast jedem Lauf): identity.md bittet um SSML-Pausen
+# (<break time="300ms"/>), aber weder pyttsx3 noch kokoro noch das HUD kennen SSML — der Tag stand roh im Chat
+_SSML_BREAK_RE = re.compile(r"\s*<break\b[^>]*>\s*", re.IGNORECASE)
 # Tagestest 2026-10-28 (echt, f05; am Vortag f03): qwen2.5:7b wechselte mitten in der Antwort ins Chinesische, die
 # Stimme hätte es vorgelesen. Ab vier Schriftzeichen am Stück wird bis zum letzten ganzen Satz davor gekürzt — außer der
 # Nutzer fragt nach diesen Sprachen; einzelne Wörter („Sushi (寿司)“) bleiben.
@@ -321,12 +324,20 @@ def honesty_instruction(now: datetime | None = None) -> str:
 # angehängten Anweisungen wird gekürzt.
 _PROMPT_LEAK_MARKERS = ("WICHTIG: Deine Antwort wird laut vorgelesen", "Du hast keinen Zugriff auf Live-Daten",
                         "Sprich deinen Nutzer immer mit „du“", "Keine Floskeln: kein „Gerne!“")
+# Tagestest 2026-10-29 (echt, m09, e07; am 27.10. zweimal): das Modell ahmt die Großbuchstaben-Anweisung nach und
+# schreibt eigene Absätze über sich selbst („WICHTIG: Ich habe die korrigierte Funktion laut vorgelesen …“, „WICHTIG:
+# Ich werde keine Dateien … verarbeiten“). Als Inhalt für den Nutzer kam ein großes „WICHTIG:“ in keinem Lauf vor —
+# der Absatz fällt weg (nicht in Code-Blöcken).
+_ECHOED_NOTICE_RE = re.compile(r"\s*\bWICHTIG:.*?(?=\n\s*\n|\Z)", re.DOTALL)
 
 
 def _cut_prompt_leak(answer: str) -> str:
-    """Antwort bis vor die erste mitgelieferte Anweisung — "" heißt: sie bestand nur daraus."""
+    """Antwort bis vor die erste mitgelieferte Anweisung, ohne nachgeahmte „WICHTIG:“-Absätze — "" heißt: sie bestand
+    nur daraus."""
     positions = [answer.find(marker) for marker in _PROMPT_LEAK_MARKERS if marker in answer]
-    return answer[:min(positions)].rstrip() if positions else answer
+    answer = answer[:min(positions)].rstrip() if positions else answer
+    cut = _ECHOED_NOTICE_RE.sub(lambda m: m.group(0) if answer[:m.start()].count("```") % 2 else "", answer)
+    return cut.strip() if cut != answer else answer
 
 
 STYLE_REMINDER = (
@@ -600,6 +611,8 @@ class TrinityCore:
 
         self.clients: set = set()
         self.state = "idle"
+        self._text_turns = 0                       # laufende Chat-Züge (_handle_text_turn), Tagestest 2026-10-29
+        self._text_turns_lock = threading.Lock()
         self._event_loop: asyncio.AbstractEventLoop | None = None
         self._loop_thread: threading.Thread | None = None
         self._loop_running = False
@@ -974,6 +987,8 @@ class TrinityCore:
             # Tagestest Tag 0 (2026-10-27, echt): „Fakt: Ich kenne deine vergangenen Mahlzeiten nicht …“ — das Modell
             # übernahm die Kontext-Überschrift [FAKTEN …] als Vorspann, und die Stimme las ihn vor
             result = {**result, "text": _FACT_PREFIX_RE.sub("", result["text"], count=1)}
+        if result.get("source") != "fallback" and _SSML_BREAK_RE.search(str(result.get("text") or "")):
+            result = {**result, "text": _SSML_BREAK_RE.sub(" ", result["text"]).strip()}
         if result.get("source") != "fallback" and _foreign_run(str(result.get("text") or "")):
             cut = _cut_foreign_script(text, result["text"])
             if not cut:
@@ -2821,12 +2836,21 @@ class TrinityCore:
             logger.debug("setup_info konnte nicht gesendet werden: %s", exc)
 
     def _handle_text_turn(self, text: str, attachments: list | None = None) -> None:
+        with self._text_turns_lock:
+            self._text_turns += 1
         self._set_state("thinking")
-        if attachments:
-            self.process_turn(text, attachments=attachments)
-        else:
-            self.process_turn(text)
-        self._set_state("idle" if not self._loop_running else "listening")
+        try:
+            if attachments:
+                self.process_turn(text, attachments=attachments)
+            else:
+                self.process_turn(text)
+        finally:
+            with self._text_turns_lock:
+                self._text_turns -= 1
+                still_busy = self._text_turns > 0
+            # Tagestest 2026-10-29 (echt, l04): zwei Nachrichten kurz hintereinander — nach der ersten Antwort meldete
+            # Trinity „idle“, obwohl die zweite noch lief; deren Antwort kam erst nach dem „idle“
+            self._set_state("thinking" if still_busy else "idle" if not self._loop_running else "listening")
 
     def _handle_toggle_node(self, node_id: str) -> None:
         """Zieldatei 8.3.11 "sendet Bestätigung per WebSocket" — hier zusätzlich

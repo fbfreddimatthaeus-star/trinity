@@ -62,6 +62,8 @@ _MD_BOLD_RE = re.compile(r"(\*\*|__)(?!\s)(.+?)(?<!\s)\1")
 _MD_ITALIC_RE = re.compile(r"\*(?!\s)([^*\n]+?)(?<!\s)\*")
 _MD_CODE_BLOCK_RE = re.compile(r"```.*?```", re.DOTALL)
 _MD_INLINE_CODE_RE = re.compile(r"`([^`]*)`")
+# Tagestest 2026-10-29: identity.md bittet um SSML-Pausen, keine der Engines (pyttsx3, kokoro, XTTS) kennt SSML
+_SSML_TAG_RE = re.compile(r"<break\b[^>]*>", re.IGNORECASE)
 
 
 def _strip_markdown_for_speech(text: str) -> str:
@@ -73,6 +75,7 @@ def _strip_markdown_for_speech(text: str) -> str:
     also reiner Fließtext sein.
     """
     text = _MD_CODE_BLOCK_RE.sub(" ", text)
+    text = _SSML_TAG_RE.sub(" ", text)
     text = _MD_INLINE_CODE_RE.sub(r"\1", text)
     text = _MD_HEADER_RE.sub("", text)
     text = _MD_BULLET_RE.sub("", text)
