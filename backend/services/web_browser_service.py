@@ -24,17 +24,153 @@ zurück, `last_error` sagt grob warum.
 """
 from __future__ import annotations
 
+import ipaddress
 import logging
+import socket
+import threading
+import urllib.parse
 
 logger = logging.getLogger("trinity.web_browser_service")
 
 DEFAULT_TIMEOUT_MS = 15000
+PROXY_PORTS = frozenset({80, 443, 8080, 8443})
+
+
+def resolve_public_address(host: str) -> str | None:
+    """Adresse für `host`, wenn ALLE Auflösungen öffentlich sind — eine einzige private reicht zum Ablehnen (sonst
+    wählt das System womöglich genau die). None: privat, lokal oder nicht auflösbar."""
+    host = str(host or "").strip().strip("[]").rstrip(".").lower()
+    if not host or host == "localhost" or host.endswith((".localhost", ".local", ".internal")):
+        return None
+    try:
+        addresses = [info[4][0] for info in socket.getaddrinfo(host, None, type=socket.SOCK_STREAM)]
+        if not addresses or not all(ipaddress.ip_address(a.split("%")[0]).is_global for a in addresses):
+            return None
+    except (OSError, UnicodeError, ValueError):
+        return None
+    ipv4 = [a for a in addresses if ":" not in a]
+    return (ipv4 or addresses)[0]
+
+
+class PublicOnlyProxy:
+    """Lokaler HTTP-Proxy für den Screenshot-Browser (Sicherheitsprüfung 2026-10-29). Chromium geht für JEDE
+    Verbindung hierüber — Seite, Weiterleitungen, Unteranfragen, WebSockets, auch Loopback (`<-loopback>`). Der Proxy
+    löst den Namen selbst auf, lässt nur öffentliche Adressen auf PROXY_PORTS zu und verbindet sich mit genau der
+    geprüften Adresse: kein DNS-Rebinding zwischen Prüfung und Verbindung, kein Weg ins Heimnetz oder zu Trinity."""
+
+    def __init__(self, timeout: float = 15.0):
+        self.timeout = timeout
+        self.ports = set(PROXY_PORTS)
+        self.blocked: list[str] = []
+        self._closed = False
+        self._server = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        self._server.bind(("127.0.0.1", 0))
+        self._server.listen(64)
+        self.port = self._server.getsockname()[1]
+        threading.Thread(target=self._accept_loop, name="browser-proxy", daemon=True).start()
+
+    @property
+    def server(self) -> str:
+        return f"http://127.0.0.1:{self.port}"
+
+    def close(self) -> None:
+        self._closed = True
+        try:
+            self._server.close()
+        except OSError:
+            pass
+
+    def _accept_loop(self) -> None:
+        while not self._closed:
+            try:
+                conn, _ = self._server.accept()
+            except OSError:
+                return
+            threading.Thread(target=self._handle, args=(conn,), name="browser-proxy-conn", daemon=True).start()
+
+    def _handle(self, conn: socket.socket) -> None:
+        upstream = None
+        try:
+            conn.settimeout(self.timeout)
+            head = b""
+            while b"\r\n\r\n" not in head:
+                chunk = conn.recv(65536)
+                if not chunk or len(head) > 65536:
+                    return
+                head += chunk
+            head, _, rest = head.partition(b"\r\n\r\n")
+            lines = head.decode("latin-1").split("\r\n")
+            method, target, version = (lines[0].split(" ") + ["", "", ""])[:3]
+            if method.upper() == "CONNECT":
+                host, _, port = target.rpartition(":")
+                payload = rest
+            else:
+                parsed = urllib.parse.urlsplit(target)
+                if parsed.scheme not in ("http", "ws"):
+                    return
+                host, port = parsed.hostname or "", parsed.port or 80
+                path = urllib.parse.urlunsplit(("", "", parsed.path or "/", parsed.query, ""))
+                headers = [line for line in lines[1:]
+                           if not line.lower().startswith(("proxy-connection:", "connection:", "keep-alive:"))]
+                upgrade = any(line.lower().startswith("upgrade:") for line in headers)
+                # pro Verbindung genau eine Anfrage: die nächste (anderes Ziel) muss wieder durch die Prüfung
+                headers.append("Connection: Upgrade" if upgrade else "Connection: close")
+                payload = ("\r\n".join([f"{method} {path} {version}", *headers]) + "\r\n\r\n").encode("latin-1") + rest
+            port = int(port)
+            address = resolve_public_address(host) if port in self.ports else None
+            if address is None:
+                self.blocked.append(f"{host}:{port}")
+                logger.info("Screenshot-Browser: Verbindung zu %s:%s gesperrt (nicht öffentlich)", host, port)
+                conn.sendall(b"HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
+                return
+            upstream = socket.create_connection((address, port), timeout=self.timeout)
+            if method.upper() == "CONNECT":
+                conn.sendall(b"HTTP/1.1 200 Connection Established\r\n\r\n")
+            if payload:
+                upstream.sendall(payload)
+            self._pipe(conn, upstream)
+        except (OSError, ValueError):
+            pass
+        finally:
+            for sock in (conn, upstream):
+                if sock is not None:
+                    try:
+                        sock.close()
+                    except OSError:
+                        pass
+
+    @staticmethod
+    def _pipe(a: socket.socket, b: socket.socket) -> None:
+        def copy(src: socket.socket, dst: socket.socket) -> None:
+            try:
+                while True:
+                    data = src.recv(65536)
+                    if not data:
+                        break
+                    dst.sendall(data)
+            except OSError:
+                pass
+            finally:
+                try:
+                    dst.shutdown(socket.SHUT_WR)
+                except OSError:
+                    pass
+
+        a.settimeout(60)
+        b.settimeout(60)
+        back = threading.Thread(target=copy, args=(b, a), name="browser-proxy-pipe", daemon=True)
+        back.start()
+        copy(a, b)
+        back.join(60)
 
 
 class WebBrowserService:
-    def __init__(self, headless: bool = True, timeout_ms: int = DEFAULT_TIMEOUT_MS, request_filter=None):
+    def __init__(self, headless: bool = True, timeout_ms: int = DEFAULT_TIMEOUT_MS, request_filter=None,
+                 proxy_server: str | None = None):
         self.headless = headless
         self.timeout_ms = timeout_ms
+        # Optional (2026-10-29): alle Verbindungen über diesen Proxy (PublicOnlyProxy) — auch Loopback
+        self.proxy_server = proxy_server
         # Optional (2026-10-29, Display-Screenshots): Callable[[url], bool] — jede Anfrage der Seite (Dokument,
         # Bilder, Skripte), für die er False liefert, wird abgebrochen (z. B. Ziele im Heimnetz).
         self.request_filter = request_filter
@@ -61,7 +197,10 @@ class WebBrowserService:
             return False
         try:
             self._playwright = sync_playwright().start()
-            self._browser = self._playwright.chromium.launch(headless=self.headless)
+            launch_options = {"headless": self.headless}
+            if self.proxy_server:
+                launch_options["proxy"] = {"server": self.proxy_server, "bypass": "<-loopback>"}
+            self._browser = self._playwright.chromium.launch(**launch_options)
             self._page = self._browser.new_page()
             self._page.set_default_timeout(self.timeout_ms)
             if self.request_filter is not None:

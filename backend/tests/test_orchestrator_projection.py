@@ -184,9 +184,9 @@ def test_handle_project_image_from_wikipedia_then_image_gen():
 
 
 def test_handle_project_model_sketch_map_screenshot(tmp_path, monkeypatch):
-    from backend.services import projection_service as ps
+    import socket
 
-    monkeypatch.setattr(ps.socket, "getaddrinfo", lambda host, *a, **k: [(2, 1, 6, "", ("93.184.215.14", 0))])
+    monkeypatch.setattr(socket, "getaddrinfo", lambda host, *a, **k: [(2, 1, 6, "", ("93.184.215.14", 0))])
     o, projection, sent = make(geocode_fn=lambda name: {"name": name, "country": "Italien", "latitude": 41.9,
                                                         "longitude": 12.5},
                                screenshot_fn=lambda url: PNG, sketch_service=MagicMock(**{

@@ -5,6 +5,7 @@ from __future__ import annotations
 import base64
 import json
 import re
+import socket
 import threading
 import time
 from datetime import datetime, timezone
@@ -132,7 +133,7 @@ def test_sniff_image():
 
 
 def test_screenshot_via_capture_function_only_for_public_urls(monkeypatch):
-    monkeypatch.setattr(ps.socket, "getaddrinfo", fake_dns({"heise.de": "193.99.144.85", "example.org": "93.184.215.14"}))
+    monkeypatch.setattr(socket, "getaddrinfo", fake_dns({"heise.de": "193.99.144.85", "example.org": "93.184.215.14"}))
     calls = []
     service, _ = make(screenshot_fn=lambda url: calls.append(url) or PNG)
     shown = service.project("screenshot", "heise.de")
@@ -251,13 +252,29 @@ def test_markdown_text_is_never_read_as_a_file_path(tmp_path, monkeypatch):
 
 def test_network_paths_are_never_opened(tmp_path):
     service, _ = make()
-    for unc in ("\\\\angreifer\\share\\bild.png", "//angreifer/share/bild.png", "file://angreifer/share/bild.png"):
-        assert service.resolve_file(unc, ps.IMAGE_TYPES) is None and service.last_error == "not_allowed"
+    for unc in ("\\\\angreifer\\share\\bild.png", "//angreifer/share/bild.png", "file://angreifer/share/bild.png",
+                "\\/angreifer/share/bild.png", "/\\angreifer\\share\\bild.png", "\\??\\UNC\\angreifer\\share\\bild.png",
+                "\\\\?\\UNC\\angreifer\\share\\bild.png", "file:///%5C%5Cangreifer%5Cshare%5Cbild.png"):
+        assert service.resolve_file(unc, ps.IMAGE_TYPES) is None and service.last_error == "not_allowed", unc
         assert service.project("image", unc) is None
+    picture = tmp_path / "foto.png"
+    picture.write_bytes(PNG)
+    assert service.resolve_file(picture.as_uri(), ps.IMAGE_TYPES) == picture.resolve()       # file:///C:/… bleibt
+    vault = tmp_path / "vault"
+    vault.mkdir()
+    in_vault, _ = make(vault=vault)
+    for rel in ("//angreifer/share/x.md", "\\/angreifer/share/x.md", "C:/Windows/win.ini"):
+        assert in_vault.project_node(f"vault:{rel}", "note") is None and in_vault.last_error == "not_allowed"
+
+
+def test_images_are_never_fetched_from_an_address():
+    service, _ = make()
+    assert service.project("image", "https://example.org/bild.png") is None and service.last_error == "not_allowed"
+    assert service.project("image", "http://192.168.178.1/bild.png") is None
 
 
 def test_public_target_checks_the_resolved_address(monkeypatch):
-    monkeypatch.setattr(ps.socket, "getaddrinfo", fake_dns({"oeffentlich.de": "93.184.215.14", "rebind.example": "127.0.0.1",
+    monkeypatch.setattr(socket, "getaddrinfo", fake_dns({"oeffentlich.de": "93.184.215.14", "rebind.example": "127.0.0.1",
                                                             "router.example": "192.168.178.1"}))
     assert ps.public_target("https://oeffentlich.de/x") is True
     assert ps.public_target("https://rebind.example/") is False      # Name zeigt auf den eigenen Rechner
@@ -267,15 +284,16 @@ def test_public_target_checks_the_resolved_address(monkeypatch):
 
 
 def test_screenshot_browser_blocks_private_requests_and_redirects(monkeypatch):
-    monkeypatch.setattr(ps.socket, "getaddrinfo", fake_dns({"seite.de": "93.184.215.14", "cdn.de": "151.101.1.1",
+    monkeypatch.setattr(socket, "getaddrinfo", fake_dns({"seite.de": "93.184.215.14", "cdn.de": "151.101.1.1",
                                                             "intern.example": "10.0.0.5"}))
     created = []
 
     class FakeBrowser:
         final_url = "https://seite.de/"
 
-        def __init__(self, headless=True, timeout_ms=0, request_filter=None):
+        def __init__(self, headless=True, timeout_ms=0, request_filter=None, proxy_server=None):
             self.request_filter = request_filter
+            self.proxy_server = proxy_server
             self.last_error = None
             created.append(self)
 
@@ -296,6 +314,7 @@ def test_screenshot_browser_blocks_private_requests_and_redirects(monkeypatch):
     monkeypatch.setattr(wbs, "WebBrowserService", FakeBrowser)
     service, _ = make()
     assert service.capture_screenshot("https://seite.de/") == PNG
+    assert re.fullmatch(r"http://127\.0\.0\.1:\d+", created[-1].proxy_server)   # alle Verbindungen über den Proxy
     allowed = created[-1].request_filter
     assert allowed("https://seite.de/bild.png") and allowed("https://cdn.de/app.js") and allowed("data:image/png;base64,x")
     assert not allowed("http://192.168.178.1/login") and not allowed("http://intern.example/")
@@ -303,17 +322,6 @@ def test_screenshot_browser_blocks_private_requests_and_redirects(monkeypatch):
     FakeBrowser.final_url = "http://intern.example/admin"           # Weiterleitung ins Heimnetz
     assert service.capture_screenshot("https://seite.de/") is None and service.last_error == "not_allowed"
 
-
-def test_download_revalidates_every_redirect(monkeypatch):
-    monkeypatch.setattr(ps.socket, "getaddrinfo", fake_dns({"bilder.de": "93.184.215.14", "intern.example": "10.0.0.5"}))
-    redirect = MagicMock(is_redirect=True, headers={"Location": "http://intern.example/geheim.png"})
-    redirect.__enter__ = MagicMock(return_value=redirect)
-    redirect.__exit__ = MagicMock(return_value=False)
-    get = MagicMock(return_value=redirect)
-    monkeypatch.setattr(ps.requests, "get", get)
-    service, _ = make()
-    assert service._download("https://bilder.de/bild.png") is None and service.last_error == "not_allowed"
-    assert get.call_count == 1 and get.call_args.kwargs["allow_redirects"] is False
 
 
 def test_video_urls_and_files(tmp_path):

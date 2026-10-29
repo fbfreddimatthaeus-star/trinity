@@ -31,17 +31,15 @@ from __future__ import annotations
 
 import ast
 import base64
-import ipaddress
 import json
 import logging
 import re
-import socket
 import threading
 import time
 import urllib.parse
 import uuid
 from datetime import datetime
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 
 import requests
 
@@ -110,17 +108,24 @@ def problem_text(error: str | None, english: bool = False) -> str:
 def public_target(url: str) -> bool:
     """http(s) zu einem öffentlichen Ziel — auch nach der Namensauflösung. is_public_http_url prüft nur die Schreibweise;
     ein Name, der auf 127.0.0.1 oder ins Heimnetz zeigt (Router, Dashboard), fiele sonst durch (Sicherheitsprüfung
-    2026-10-29). Nicht auflösbar = nicht erlaubt."""
+    2026-10-29). Nicht auflösbar = nicht erlaubt. Die eigentliche Sperre beim Verbindungsaufbau macht PublicOnlyProxy."""
+    from backend.services.web_browser_service import resolve_public_address
     from backend.services.web_search_service import is_public_http_url
 
     if not is_public_http_url(url):
         return False
-    host = urllib.parse.urlparse(url).hostname or ""
-    try:
-        addresses = {info[4][0] for info in socket.getaddrinfo(host, None)}
-        return bool(addresses) and all(ipaddress.ip_address(a.split("%")[0]).is_global for a in addresses)
-    except (OSError, UnicodeError, ValueError):
-        return False
+    return resolve_public_address(urllib.parse.urlparse(url).hostname or "") is not None
+
+
+def is_local_path(text: str) -> bool:
+    """Nur Laufwerkspfade (C:\\…) oder relative Pfade. Abgelehnt: UNC-Pfade in jeder Schreibweise (\\\\server,
+    //server, \\/server), Geräte- und NT-Pfade (\\\\?\\, \\??\\) und Pfade ab der Wurzel ohne Laufwerk — schon das Öffnen
+    eines Netzwerkpfads schickt unter Windows die Anmeldung (NTLM) an den Server. Geprüft wird nach dem Vereinheitlichen
+    der Schrägstriche, so wie Windows den Pfad später selbst liest (Sicherheitsprüfung 2026-10-29)."""
+    win = PureWindowsPath(str(text).replace("/", "\\"))
+    if win.drive:
+        return re.fullmatch(r"[A-Za-z]:", win.drive) is not None
+    return not win.root
 
 
 def _now_iso() -> str:
@@ -502,10 +507,15 @@ class ProjectionService:
         text = str(raw or "").strip().strip("\"'")
         if not text:
             return None
-        if text.lower().startswith("file:///"):
-            text = urllib.parse.unquote(text[8:])
-        if text.startswith(("\\\\", "//")) or text.lower().startswith("file://"):
-            # Netzwerkpfade nie öffnen: schon der Zugriff schickt unter Windows die Anmeldung (NTLM) an den Server
+        if text.lower().startswith("file:"):
+            parsed = urllib.parse.urlsplit(text)
+            if parsed.netloc not in ("", "localhost"):
+                self.last_error = "not_allowed"
+                return None
+            text = urllib.parse.unquote(parsed.path)
+            if re.match(r"^/[A-Za-z]:", text):
+                text = text[1:]
+        if not is_local_path(text):
             self.last_error = "not_allowed"
             return None
         name = Path(text)
@@ -538,36 +548,6 @@ class ProjectionService:
         self.last_error = self.last_error or "not_found"
         return None
 
-    def _download(self, url: str, limit: int | None = None) -> tuple[bytes, str] | None:
-        if not self.online_lookups:
-            self.last_error = "offline"
-            return None
-        limit = limit or self.max_bytes
-        try:
-            for _ in range(4):   # Weiterleitungen von Hand: jedes Ziel wird erneut geprüft
-                if not public_target(url):
-                    self.last_error = "not_allowed"
-                    return None
-                with requests.get(url, timeout=self.timeout, stream=True, allow_redirects=False,
-                                  headers={"User-Agent": "Trinity/1.0 (persoenlicher Assistent)"}) as resp:
-                    if resp.is_redirect:
-                        url = urllib.parse.urljoin(url, resp.headers.get("Location", ""))
-                        continue
-                    resp.raise_for_status()
-                    data = b""
-                    for chunk in resp.iter_content(65536):
-                        data += chunk
-                        if len(data) > limit:
-                            self.last_error = "too_large"
-                            return None
-                    return data, resp.headers.get("Content-Type", "").split(";")[0].strip()
-        except requests.RequestException as exc:
-            logger.info("Download %s fehlgeschlagen: %s", url, exc)
-            self.last_error = "network"
-            return None
-        self.last_error = "network"
-        return None
-
     def _image_from_bytes(self, data: bytes) -> str | None:
         mime = sniff_image(data)
         if mime is None:
@@ -591,8 +571,10 @@ class ProjectionService:
         if match:
             return self._image_from_bytes(base64.b64decode(match.group(1), validate=False))
         if re.match(r"^https?://", text, re.I):
-            downloaded = self._download(text)
-            return self._image_from_bytes(downloaded[0]) if downloaded else None
+            # Bilder kommen als Bytes, Data-URL oder Datei — nie als beliebige Adresse (das wäre ein Weg ins Heimnetz;
+            # Wikipedia-Bilder lädt WebSearchService von festen Wikimedia-Hosts)
+            self.last_error = "not_allowed"
+            return None
         if len(text) > 200 and re.fullmatch(r"[A-Za-z0-9+/=\s]+", text):
             return self._image_from_bytes(base64.b64decode(text, validate=False))
         path = self.resolve_file(text, IMAGE_TYPES)
@@ -613,7 +595,7 @@ class ProjectionService:
             return None
         if self.screenshot_fn is not None:
             return self.screenshot_fn(url)
-        from backend.services.web_browser_service import WebBrowserService
+        from backend.services.web_browser_service import PublicOnlyProxy, WebBrowserService
 
         verdicts: dict[str, bool] = {}
 
@@ -625,7 +607,11 @@ class ProjectionService:
                 verdicts[host] = public_target(request_url)
             return verdicts[host]
 
-        browser = WebBrowserService(headless=True, timeout_ms=int(self.timeout * 1000) + 8000, request_filter=allowed)
+        # Der Proxy ist die eigentliche Sperre (jede Verbindung, an die geprüfte Adresse gebunden); der Filter bricht
+        # Fremdes schon im Browser ab, die Endadresse wird nach Weiterleitungen noch einmal geprüft.
+        proxy = PublicOnlyProxy(timeout=self.timeout)
+        browser = WebBrowserService(headless=True, timeout_ms=int(self.timeout * 1000) + 8000, request_filter=allowed,
+                                    proxy_server=proxy.server)
         try:
             if not browser.navigate(url):
                 self.last_error = browser.last_error or "navigate_failed"
@@ -636,6 +622,7 @@ class ProjectionService:
             return browser.screenshot()
         finally:
             browser.close()
+            proxy.close()
 
     def _prepare_screenshot(self, data) -> dict | None:
         url = data.get("url", "") if isinstance(data, dict) else str(data or "").strip()
@@ -908,6 +895,9 @@ class ProjectionService:
             self.last_error = "no_vault"
             return None
         rel = node_id[len("vault:"):] if node_id.startswith("vault:") else ""
+        if rel and (not is_local_path(rel) or PureWindowsPath(rel.replace("/", "\\")).drive):
+            self.last_error = "not_allowed"   # nur relativ zum Vault — nie ein eigenes Laufwerk oder Netzwerkpfad
+            return None
         target = (vault / rel).resolve() if rel else vault.resolve()
         if target != vault.resolve() and vault.resolve() not in target.parents:
             self.last_error = "not_allowed"
