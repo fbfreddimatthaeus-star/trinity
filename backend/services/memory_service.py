@@ -79,7 +79,14 @@ ZUSAMMENFASSUNG_HEADER = "## Zusammenfassung"
 # schon bekannten Fakt noch einmal („dass dein Lieblingsessen Pizza ist“) — der Prompt sagt „keine Frage, nichts
 # Bekanntes“, qwen2.5:7b hält sich nicht immer daran. Deshalb prüft das jetzt der Code; „dass …“ fällt weg.
 _SINGLE_QUESTION_RE = re.compile(r"^[^.!?\n]*\?[\s?!]*$")
-_FACT_LEAD_RE = re.compile(r"^\s*(?:-\s*)?(?:dass|daß|that)\s+", re.IGNORECASE)
+_FACT_LEAD_RE = re.compile(r"^\s*(?:-\s*)?(dass|daß|that)\s+", re.IGNORECASE)
+# Tagestest 2026-10-29 (echt, Trainingslager b05/hb4): ohne „dass“ blieb die Nebensatz-Wortstellung stehen — „Gemerkt:
+# Ich gerne Schach spiele“, so auch in der Faktendatei. Bei einfachen Sätzen rückt das Verb an die zweite Stelle.
+_SUBJECT_PRONOUNS = {"ich", "du", "er", "sie", "es", "wir", "ihr", "man"}
+_DETERMINER_RE = re.compile(r"^(?:mein|dein|sein|ihr|unser|der|die|das|ein)(?:e|er|es|en|em)?$", re.IGNORECASE)
+_SEPARABLE_PREFIX_RE = re.compile(r"^(?:ab|an|auf|aus|bei|ein|fest|fort|heim|her|hin|los|mit|nach|vor|weg|weiter|zu|"
+                                  r"zurück|zusammen)", re.IGNORECASE)
+_CLAUSE_JOINERS = {"und", "oder", "aber", "weil", "wenn", "dass", "daß", "ob"}
 _FACT_WORD_RE = re.compile(r"[a-zäöüß0-9]{3,}", re.IGNORECASE)
 _FACT_STOPWORDS = {"dass", "daß", "der", "die", "das", "den", "dem", "des", "ein", "eine", "einen", "dein", "deine",
                    "deinen", "deinem", "deiner", "mein", "meine", "meinen", "meinem", "meiner", "sein", "seine", "ist",
@@ -88,9 +95,42 @@ _FACT_STOPWORDS = {"dass", "daß", "der", "die", "das", "den", "dem", "des", "ei
 DUPLICATE_FACT_OVERLAP = 0.6
 
 
+def _main_clause(clause: str) -> str:
+    """„ich gerne Schach spiele“ -> „ich spiele gerne Schach“: das Verb eines einfachen dass-Satzes an die zweite Stelle.
+    Unklare Fälle (Komma, und/oder, trennbares Verb, kein erkennbares Subjekt) bleiben unverändert."""
+    body = clause.rstrip(" .!")
+    words = body.split()
+    if len(words) < 3 or "," in body or any(w.lower() in _CLAUSE_JOINERS for w in words):
+        return clause
+    verb = words[-1]
+    if not (verb.isalpha() and verb.islower()) or _SEPARABLE_PREFIX_RE.match(verb):
+        return clause
+    if words[0].lower() in _SUBJECT_PRONOUNS:
+        size = 1
+    elif _DETERMINER_RE.match(words[0]):
+        nouns = [i for i, w in enumerate(words[1:-1], start=1) if w[:1].isupper()]
+        if not nouns:
+            return clause
+        after = nouns[0] + 1
+        # „meine Schwester Ronja heißt“ -> „… heißt Ronja“; „meine Schwester Ronja in Lübeck wohnt“ bleibt (Beifügung)
+        if after < len(words) - 2 and words[after][:1].isupper():
+            return clause
+        size = after
+    else:
+        return clause
+    if size >= len(words) - 1:
+        return clause
+    return " ".join(words[:size] + [verb] + words[size:-1]) + clause[len(body):]
+
+
 def clean_fact(fact: str) -> str:
-    """„dass mein Testfahrrad petrolblau ist“ -> „Mein Testfahrrad petrolblau ist“ (ohne Vorspann, großer Anfang)."""
-    text = _FACT_LEAD_RE.sub("", str(fact or "")).strip()
+    """„dass mein Testfahrrad petrolblau ist“ -> „Mein Testfahrrad ist petrolblau“ (ohne Vorspann, Verb an zweiter
+    Stelle, großer Anfang)."""
+    raw = str(fact or "")
+    lead = _FACT_LEAD_RE.match(raw)
+    text = raw[lead.end():].strip() if lead else raw.strip()
+    if lead and lead.group(1).lower() in ("dass", "daß"):
+        text = _main_clause(text)
     return text[:1].upper() + text[1:] if text else text
 
 

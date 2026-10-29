@@ -8,6 +8,8 @@ from __future__ import annotations
 
 from unittest.mock import MagicMock
 
+import pytest
+
 from backend.services.memory_service import MemoryService
 
 
@@ -366,8 +368,8 @@ def test_a_statement_with_a_question_is_still_checked(tmp_path):
     router = MagicMock()
     router.ask.return_value = {"text": "dass der Nutzer in Bamberg wohnt"}
     assert svc.maybe_extract_fact("Ich wohne jetzt in Bamberg. Kennst du die Stadt?", model_router=router) == \
-        "Der Nutzer in Bamberg wohnt"
-    assert "- Der Nutzer in Bamberg wohnt" in svc.facts()
+        "Der Nutzer wohnt in Bamberg"
+    assert "- Der Nutzer wohnt in Bamberg" in svc.facts()
 
 
 def test_an_already_known_fact_is_not_stored_twice(tmp_path):
@@ -385,6 +387,31 @@ def test_an_already_known_fact_is_not_stored_twice(tmp_path):
 def test_clean_fact_drops_the_dass_lead():
     from backend.services.memory_service import clean_fact
 
-    assert clean_fact("dass mein Testfahrrad petrolblau ist") == "Mein Testfahrrad petrolblau ist"
+    assert clean_fact("dass mein Testfahrrad petrolblau ist") == "Mein Testfahrrad ist petrolblau"
     assert clean_fact("that my plant is called Herbert") == "My plant is called Herbert"
     assert clean_fact("Dassler ist mein Nachname") == "Dassler ist mein Nachname"
+
+
+@pytest.mark.parametrize("fact, cleaned", [
+    # Tagestest 2026-10-29 (echt, Trainingslager b05/hb4): „Gemerkt: Ich gerne Schach spiele“
+    ("dass ich gerne Schach spiele", "Ich spiele gerne Schach"),
+    ("dass ich nächste Woche Urlaub habe", "Ich habe nächste Woche Urlaub"),
+    ("dass mein Lieblingsberg der Watzmann ist", "Mein Lieblingsberg ist der Watzmann"),
+    ("dass dein Lieblingsessen Pizza ist", "Dein Lieblingsessen ist Pizza"),
+    ("dass meine Schwester Ronja heißt.", "Meine Schwester heißt Ronja."),
+    ("dass ich morgen arbeiten muss", "Ich muss morgen arbeiten"),
+    ("dass mein alter Laptop kaputt ist", "Mein alter Laptop ist kaputt"),
+    # unklar -> Wortstellung bleibt, nur der Vorspann fällt weg
+    ("dass meine Schwester Ronja in Lübeck wohnt", "Meine Schwester Ronja in Lübeck wohnt"),
+    ("dass ich morgen früh anfange", "Ich morgen früh anfange"),
+    ("dass ich Tee mag und Kaffee hasse", "Ich Tee mag und Kaffee hasse"),
+    ("dass Ronja meine Schwester ist", "Ronja meine Schwester ist"),
+    ("dass das Auto fährt", "Das Auto fährt"),
+    # ohne „dass“ wird nichts umgestellt
+    ("Mein Lieblingsberg ist der Watzmann", "Mein Lieblingsberg ist der Watzmann"),
+    ("ich gerne Schach spiele", "Ich gerne Schach spiele"),
+])
+def test_clean_fact_puts_the_verb_of_a_dass_clause_second(fact, cleaned):
+    from backend.services.memory_service import clean_fact
+
+    assert clean_fact(fact) == cleaned
