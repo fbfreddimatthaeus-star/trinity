@@ -52,7 +52,10 @@ _PLACE_RE = re.compile(r"\b(?:in|für|fuer|bei|at|for|around)\s+((?:[A-ZÄÖÜ][
 _PLACE_LOWER_RE = re.compile(r"\b(?:in|für|fuer|bei|at|for|around)\s+([a-zäöüß][\w\-äöüß.]*(?:\s+[a-zäöüß][\w\-äöüß.]*){0,2})")
 _NOT_A_PLACE_START = {"der", "die", "das", "den", "dem", "des", "ein", "eine", "einer", "einem", "the", "a", "an", "my",
                       "our", "this", "next", "mein", "meine", "meiner", "meinem", "unser", "unsere", "unserer", "dein",
-                      "deiner", "diese", "dieser", "diesem", "ca", "etwa"}
+                      "deiner", "diese", "dieser", "diesem", "ca", "etwa",
+                      # 2026-10-29 (echt, lange Sitzung h02): „bei mir“ wurde zum Ort „Mir“ (Belarus)
+                      "mir", "mich", "uns", "dir", "euch", "ihm", "ihr", "zuhause", "hause", "draußen", "drinnen",
+                      "me", "us", "you", "home", "here", "there", "hier", "dort", "da"}
 _TIME_WORDS = {"nacht", "früh", "frueh", "abend", "abends", "mittag", "mittags", "nachmittag", "vormittag", "woche",
                "night", "evening", "morning", "afternoon", "week", "heute", "jetzt", "gerade", "now", "bitte", "please"}
 

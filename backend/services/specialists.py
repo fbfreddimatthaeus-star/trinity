@@ -87,11 +87,15 @@ _LIFE_RE = re.compile(
     r"\b(?:gern|gerne|lieblings\w*|mag|magst|heute|morgen|gestern|nächste\w*|naechste\w*|letzte\w*|termin\w*|"
     r"geburtstag\w*|urlaub\w*|familie|frau|mann|freund\w*|mutter|vater|eltern|schwester|bruder|kind\w*|chef\w*|"
     r"arbeit\w*|job|heiße|heisse|wohne|bin|war|habe|hab|hatte|fahren|fliegen|ziehen|"
+    # 2026-10-29 (echt, lange Sitzung f04): „Was mache ich beruflich?“ ging zu Groq — Jev hielt es diesmal für
+    # allgemein. Beruf/Ausbildung sind immer persönlich, ebenso „Was mache ich …“ ohne „wenn/gegen/bei …“
+    r"beruf\w*|studier\w*|studium|ausbildung|schule|wohnort|"
     # 2026-10-29 (echt, Grenzfälle g06): „Why do we have leap years?“ blieb lokal — „have/had/was“ sind im Englischen
     # bloße Hilfsverben; „I have …“ ist über das „I“ ohnehin persönlich
     r"like|favou?rite|today|tomorrow|yesterday|birthday|wife|husband|friend\w*|mother|father|boss|am)\b"
     # „What did I have for lunch?“, „Where was I?“ — eigene Erlebnisse; „How do I …“ bleibt eine Anleitung
-    r"|\b(?:did|was|were|have|had)\s+i\b",
+    r"|\b(?:did|was|were|have|had)\s+i\b"
+    r"|^\s*was\s+(?:mache|tue|tu)\s+ich\b(?!.*\b(?:wenn|falls|gegen|bei|mit|damit|um)\b)",
     re.IGNORECASE)
 
 

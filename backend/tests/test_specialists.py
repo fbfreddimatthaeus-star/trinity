@@ -218,3 +218,14 @@ def test_english_auxiliaries_alone_do_not_make_a_we_question_personal():
     assert fast_local_reason("Why do we have leap years?") == "pronomen"        # Jev entscheidet
     for text in ("I have a headache, what should I do?", "What did I have for lunch?", "My wife was sick, what now?"):
         assert fast_local_reason(text) == "persoenlich", text
+
+
+def test_questions_about_the_users_own_doings_are_always_personal():
+    """2026-10-29 (echt, lange Sitzung f04): „Was mache ich beruflich?“ ging zu Groq, weil Jev es für allgemein hielt."""
+    from backend.services.specialists import fast_local_reason
+
+    for text in ("Was mache ich beruflich?", "Was mache ich am Wochenende?", "Was tue ich morgen?",
+                 "Wo arbeite ich?", "Was studiere ich?"):
+        assert fast_local_reason(text) == "persoenlich", text
+    for text in ("Was mache ich gegen Kopfschmerzen?", "Was mache ich, wenn das Auto nicht anspringt?"):
+        assert fast_local_reason(text) == "pronomen", text        # allgemeiner Rat — Jev entscheidet
