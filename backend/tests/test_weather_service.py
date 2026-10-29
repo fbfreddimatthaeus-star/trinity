@@ -38,6 +38,10 @@ def _fake_get(url, params=None, timeout=None):  # noqa: ARG001
     ("What's the weather in London?", "London"), ("Wie wird das Wetter morgen?", None), ("Wetter für Samstag", None),
     ("Wetter in Bamberg am Wochenende", "Bamberg"), ("Wetter in Frankfurt am Main", "Frankfurt am Main"),
     ("Regnet es in Hamburg am Samstag?", "Hamburg"),
+    # klein getippt (2026-10-29)
+    ("wie wird das wetter morgen in berlin?", "berlin"), ("weather in new york tomorrow", "new york"),
+    ("regnet es in köln am samstag", "köln"), ("wie ist das wetter in der nacht?", None),
+    ("wetter in meiner stadt", None), ("wie warm wird es heute in münchen bitte", "münchen"),
 ])
 def test_the_place_is_read_from_the_question(text, place):
     assert parse_place(text) == place

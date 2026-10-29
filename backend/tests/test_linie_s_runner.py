@@ -298,3 +298,11 @@ def test_fugu_export_turns_runs_into_quality_scores_fugu_can_read(tmp_path):
     (folder / "meta.json").write_text(json.dumps({"model": {}, "split": "final"}), encoding="utf-8")
     with pytest.raises(ValueError):
         fugu_export.export([folder])
+
+
+def test_the_runner_deletes_its_sandboxes_with_key_copies_unless_asked_to_keep_them():
+    """2026-10-29 (echt): nach einem S2-Lauf lagen runner-box und s2-box samt settings.json-Kopien in %TEMP%."""
+    source = (Path(__file__).resolve().parents[2] / "tools" / "beta_scenarios" / "linie_s" / "runner.py").read_text(
+        encoding="utf-8")
+    assert '"--keep-box"' in source and 'for leftover in (box, WORK_ROOT / "s2-box"):' in source
+    assert "shutil.rmtree(leftover, ignore_errors=True)" in source

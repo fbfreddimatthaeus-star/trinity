@@ -149,6 +149,7 @@ class VisionService:
         data, mime = self._shrink(image_bytes)
         content = [{"type": "text", "text": prompt},
                    {"type": "image_url", "image_url": {"url": f"data:{mime};base64,{base64.b64encode(data).decode('ascii')}"}}]
+        rejected = False
         for model in self.cloud_models:
             try:
                 # 20 s je Modell: live brauchten gesunde Modelle < 3 s, ein überlastetes hielt sonst 60 s fest
@@ -156,12 +157,14 @@ class VisionService:
                                                None, 1024, 20, task_type="vision")
             except Exception as exc:  # noqa: BLE001 — Regel 4: nächstes Modell, am Ende ehrliche Meldung
                 logger.warning("Bild-Analyse über %s/%s fehlgeschlagen: %s", self.cloud_provider, model or "Standard", exc)
+                rejected = rejected or getattr(exc, "kind", "") == "auth"
                 continue
             text = str(result.get("text") or "").strip()
             if text:
                 self.last_error = None
                 return text
-        self.last_error = "cloud_failed"
+        # 2026-10-29 (Ausfalltest): bei einem abgelehnten Schlüssel half „versuch es gleich noch einmal“ nicht
+        self.last_error = "cloud_auth" if rejected else "cloud_failed"
         return None
 
     def _analyze_local(self, image_bytes: bytes, prompt: str) -> str | None:

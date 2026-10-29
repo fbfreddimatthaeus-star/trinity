@@ -778,6 +778,8 @@ class Orchestrator:
                 return f"Bild-Analyse geht gerade nicht: {model} ist auf diesem PC nicht installiert."
             if getattr(self.vision_service, "last_error", None) == "cloud_unavailable":
                 return "Bild-Analyse geht gerade nicht: Gemini ist nicht eingerichtet (Key im Models-Panel)."
+            if getattr(self.vision_service, "last_error", None) == "cloud_auth":
+                return "Bild-Analyse geht gerade nicht: Gemini lehnt den API-Key ab — bitte im Models-Panel prüfen."
             if getattr(self.vision_service, "last_error", None) == "cloud_failed":
                 return "Die Bild-Analyse über Gemini hat gerade nicht geklappt — versuch es gleich nochmal."
             return "Ich konnte gerade nichts vom Bildschirm erkennen."

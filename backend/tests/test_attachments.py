@@ -477,3 +477,16 @@ def test_the_websocket_accepts_a_message_with_only_a_file():
             break
         time.sleep(0.01)
     trinity._handle_text_turn.assert_called_once_with("", files)
+
+
+def test_an_image_that_failed_leaves_the_conversation_and_a_rejected_key_is_named(core):
+    """2026-10-29 (Ausfalltest, echt): mit abgelehntem Gemini-Schlüssel kam „versuch es gleich noch einmal“, und die
+    nächste, ganz andere Frage landete wieder beim Bild."""
+    core.vision.analyze_image_bytes.return_value = None
+    core.vision.last_error = "cloud_auth"
+    result = core.process_turn("Was steht auf dem Zettel?", attachments=[payload("zettel.png", png_bytes())])
+    assert "lehnt den API-Key ab" in result["reply"] and "Models-Panel" in result["reply"]
+    assert not core._attachments.active
+    core.vision.analyze_image_bytes.reset_mock()
+    core.process_turn("Wie viele Beine hat eine Spinne?")
+    core.vision.analyze_image_bytes.assert_not_called()

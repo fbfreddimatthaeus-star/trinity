@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -265,6 +266,8 @@ def main() -> int:
                         help="welcher Satz finaler Aufgaben (Unterordner im Privatordner: final, final2, …)")
     parser.add_argument("--final-again", action="store_true",
                         help="finale Aufgaben trotz früherer Auswertung erneut (nur nach Abbruch — sonst Einstellen)")
+    parser.add_argument("--keep-box", action="store_true",
+                        help="Sandkästen (runner-box, s2-box) danach nicht löschen — enthalten Schlüssel-Kopien!")
     args = parser.parse_args()
     sys.stdout.reconfigure(errors="replace")
     sys.path.insert(0, str(HERE.parent))
@@ -397,6 +400,11 @@ def main() -> int:
             print("WARNUNG: echte Daten haben sich verändert:", changed)
         else:
             print("Echte Daten unverändert (Prüfsummen).")
+        if not args.keep_box:
+            # 2026-10-29 (echt): nach einem S2-Lauf lagen runner-box und s2-box mit Kopien der settings.json samt
+            # Schlüsseln in %TEMP% — fortgesetzt wird über die Ergebnisdateien, nicht über die Sandkästen
+            for leftover in (box, WORK_ROOT / "s2-box"):
+                shutil.rmtree(leftover, ignore_errors=True)
         print(f"Bericht: {out_dir / 'bericht.md'}")
     return 0
 

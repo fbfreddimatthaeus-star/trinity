@@ -1751,6 +1751,10 @@ class TrinityCore:
                     result = {"text": answer, "source": source}
                 else:
                     result = {"text": self._vision_unavailable_text(english), "source": "orchestrator"}
+                    # 2026-10-29 (Ausfalltest): das nicht auswertbare Bild blieb im Gespräch, die nächste, ganz andere
+                    # Frage landete wieder beim Bild und bekam dieselbe Absage — es fliegt raus, der Nutzer hängt es neu an
+                    if self._attachments.clear():
+                        self._broadcast_attachments()
             else:
                 documents += [file_attachments.Attachment(att.name, "image", att.size, text=f"Bildinhalt: {reply}")
                               for att, reply in described]
@@ -1849,6 +1853,7 @@ class TrinityCore:
         reason = {
             "cloud_unavailable": "Gemini ist für Bilder nicht eingerichtet (Models-Panel)",
             "cloud_failed": "Gemini hat gerade nicht geantwortet — versuch es gleich noch einmal",
+            "cloud_auth": "Gemini lehnt den API-Key ab — bitte im Models-Panel prüfen",
             "memory": "zu wenig freier Arbeitsspeicher für das lokale Bildmodell",
             "model_missing": "das lokale Bildmodell ist nicht installiert",
         }.get(getattr(self.vision, "last_error", None) or "", "die Bildanalyse ist ausgeschaltet (vision.enabled)")

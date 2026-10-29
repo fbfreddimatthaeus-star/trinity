@@ -49,6 +49,12 @@ _NOT_A_PLACE = set(_WEEKDAYS_DE) | set(_WEEKDAYS_EN) | {"heute", "morgen", "übe
                                                          "today", "tomorrow", "weekend", "der", "die", "das", "den"}
 _PLACE_RE = re.compile(r"\b(?:in|für|fuer|bei|at|for|around)\s+((?:[A-ZÄÖÜ][\w\-äöüß.]+)(?:\s+(?:am|an\s+der|im|"
                        r"bei|ob\s+der)?\s*[A-ZÄÖÜ][\w\-äöüß.]+)?)")
+_PLACE_LOWER_RE = re.compile(r"\b(?:in|für|fuer|bei|at|for|around)\s+([a-zäöüß][\w\-äöüß.]*(?:\s+[a-zäöüß][\w\-äöüß.]*){0,2})")
+_NOT_A_PLACE_START = {"der", "die", "das", "den", "dem", "des", "ein", "eine", "einer", "einem", "the", "a", "an", "my",
+                      "our", "this", "next", "mein", "meine", "meiner", "meinem", "unser", "unsere", "unserer", "dein",
+                      "deiner", "diese", "dieser", "diesem", "ca", "etwa"}
+_TIME_WORDS = {"nacht", "früh", "frueh", "abend", "abends", "mittag", "mittags", "nachmittag", "vormittag", "woche",
+               "night", "evening", "morning", "afternoon", "week", "heute", "jetzt", "gerade", "now", "bitte", "please"}
 
 
 def parse_day(text: str, today: date | None = None) -> tuple[int, str] | None:
@@ -78,6 +84,16 @@ def parse_place(text: str) -> str | None:
         place = " ".join(words)
         if place and place.lower() not in _NOT_A_PLACE:
             return place
+    # 2026-10-29: getippt wird oft klein („wetter morgen in berlin“) — dann bis zu drei Wörter nach in/für/bei, ohne
+    # Artikel und Besitzwörter davor („in der Nacht“, „in meiner Stadt“) und ohne Tages-/Zeitwörter dahinter
+    for match in _PLACE_LOWER_RE.finditer(str(text or "").lower()):
+        words = match.group(1).strip(" .,!?").split()
+        if not words or words[0] in _NOT_A_PLACE_START:
+            continue
+        cut = next((i for i, w in enumerate(words) if w in _NOT_A_PLACE | _TIME_WORDS | {"am", "an", "im", "bei"}),
+                   len(words))
+        if cut:
+            return " ".join(words[:cut])
     return None
 
 

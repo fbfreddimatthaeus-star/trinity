@@ -127,3 +127,12 @@ def test_the_users_question_reaches_the_image_model():
     vision.analyze_screenshot.return_value = None
     vision.last_error = "cloud_unavailable"
     assert "Gemini ist nicht eingerichtet" in orchestrator.handle_vision("Was siehst du?")
+
+
+def test_a_rejected_gemini_key_is_reported_as_such(monkeypatch):
+    """2026-10-29 (Ausfalltest): bei einem abgelehnten Schlüssel hilft „versuch es gleich noch einmal“ nicht."""
+    from backend.services.cloud_llm_service import CloudProviderError
+
+    service, cloud = _vision(provider="gemini")
+    cloud.call_sync.side_effect = CloudProviderError("Google Gemini hat den API-Key abgelehnt", kind="auth")
+    assert service.analyze_image_bytes(png_bytes()) is None and service.last_error == "cloud_auth"
