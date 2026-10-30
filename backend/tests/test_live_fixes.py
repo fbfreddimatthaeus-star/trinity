@@ -376,6 +376,16 @@ from backend.services import memory_service as memory_module  # noqa: E402
     ("📎 notizen.md (155 B)", False),
     ("Was steht da drin?\n📎 notizen.md (155 B)", False),
     ("ok", False),
+    # Tagestest 2026-10-30 (f01): Aufforderungen standen als Merkposten und galten als Erzähltes über den Nutzer
+    ("Zeig mir ein Beispiel.", False),
+    ("Empfiehl mir ein gutes Buch über die Geschichte Europas.", False),
+    ("Erzähl mir einen kurzen Witz.", False),
+    ("Fass unser heutiges Gespräch in drei Sätzen zusammen.", False),
+    ("Dann zeig mir bitte noch die Liste.", False),
+    ("Mir geht es heute nicht so gut.", True),
+    ("Bei mir ist heute Homeoffice.", True),
+    ("Und mir ist ziemlich kalt heute.", True),
+    ("Meine Schwester heißt übrigens Ronja und wohnt in Lübeck.", True),
 ])
 def test_user_statements_worth_keeping(text, keep):
     assert memory_module._is_user_statement(text) is keep

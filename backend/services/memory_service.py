@@ -73,6 +73,15 @@ _FIRST_PERSON_RE = re.compile(r"\b(?:ich|mein|meine|meinen|meinem|meiner|meins|m
                               re.IGNORECASE)
 _QUESTION_START_RE = re.compile(r"^\s*(?:wie|was|wo|wann|warum|wieso|weshalb|wer|wem|wen|welche[rsmn]?|woher|wohin|"
                                 r"womit|wozu|kannst|könntest|hast|bist|weißt|erinnere|erinnerst)\b", re.IGNORECASE)
+# Tagestest 2026-10-30 (echt, lange Sitzung f01): „Zeig mir ein Beispiel.“ und „Empfiehl mir ein gutes Buch …“ standen
+# als Merkposten in HEUTE.md — „Was weißt du über mich?“ zählte sie als Erzähltes auf („Ich empfehle dir ein
+# Beispiel.“), und jede Aufforderung verdrängt einen echten Merkposten (höchstens MAX_NOTES). Eine Aufforderung („Zeig
+# mir …“, „Fass unser Gespräch … zusammen“) sagt nichts über den Nutzer; „Bei mir …“, „Für uns …“ schon.
+_REQUEST_RE = re.compile(
+    r"^\s*(?:(?:und|dann|jetzt|also|bitte)\s+)*"
+    r"(?!(?:und|dann|jetzt|also|bitte|aber|oder|bei|für|fuer|mit|zu|von|an|auf|nach|über|ueber|unter|vor|hinter|"
+    r"neben|zwischen|ohne|gegen|um|aus|seit|außer|ausser|laut|wegen|heute|morgen|gestern)\b)"
+    r"[\wäöüß]+\s+(?:(?:mal|doch|bitte|noch)\s+)*(?:mir|mich|uns|unser\w*)\b", re.IGNORECASE)
 ZUSAMMENFASSUNG_HEADER = "## Zusammenfassung"
 
 # Fähigkeiten-Test 2026-10-28 (echt): aus der FRAGE „Was esse ich gern?“ speicherte die automatische Extraktion den
@@ -672,6 +681,8 @@ def _is_user_statement(text: str) -> bool:
     """Eine Aussage des Nutzers über sich (Pläne, Namen, Codewörter …) — keine Frage, kein Befehl, keine Datei."""
     text = str(text or "").strip()
     if not 12 <= len(text) <= 400 or text.endswith("?") or text.startswith("📎") or _QUESTION_START_RE.match(text):
+        return False
+    if _REQUEST_RE.match(text):
         return False
     return bool(_FIRST_PERSON_RE.search(text))
 
