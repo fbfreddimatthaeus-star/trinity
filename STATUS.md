@@ -4511,3 +4511,57 @@ Alles, was Trinity zeigen will, landet ohne Zwischenschritt auf dem Display (obe
 - HUD: unbekannte Antworten (`projection_error` ohne Display) ignoriert es still — passt.
 - **Behoben:** Bilder/3D-Modelle als Base64 (Dateien im Chat) umgingen `projection.max_file_mb` (nur Dateipfade wurden geprüft) — gilt jetzt für alle Quellen (+Test).
 - Backend **2521 grün** (volle Suite), Projektions-Tests nach dem Fix 30/30, Sandkasten gelöscht.
+
+## 2026-10-30 — Tagestest
+
+Unbeaufsichtigter Lauf (Start erst gegen 13:25), Trinity war aus. Plan = `long_session.json` plus 15 neue Fragen (nur im Privatordner): chemisches Symbol, Cello als Fakt über die Strecke, Penicillin-Kette ohne Signalwort, „Wo speicherst du, was du dir über mich merkst?“, Kontostand, van-Gogh-Kette auf Englisch samt Gedächtnisfrage auf Englisch, „Starte doch mal mit einer Erklärung …“, Umgangssprache mit Emoji, Einladung als Datei mit einer fremden Frage dazwischen.
+
+| | gestern (29.10., erster Lauf) | heute, erster Lauf (`a215180`) | Nachmessung (Fixes, kleiner Plan, 28 Züge) |
+|---|---|---|---|
+| lange Sitzung, Prüfungen | 141/155 | **145/160** (neu bewertet nach k04/d07; vorher 144/159) | 50/51 |
+| neue Fragen, ganz bestanden | 12/15 | 14/15 | — |
+| Zeit bis zum ersten Text, p90 | 6,0 s | 6,1 s | 3,8 s |
+| Trainingslager offen / verdeckt | 34/46 / 14/18 | 33/46 / 13/18 | — |
+| Suiten Backend / Electron | 2338 / 300 | 2521 / 310 | 2552 / 310 |
+
+Trainingslager: der Punkt weniger ist e01 — Trinity kann seit gestern das Wetter, die Aufgabe erwartet noch eine Absage (wartet auf dein OK). Verdeckt 13 statt 14 liegt im üblichen Rauschen.
+
+**Nur eine kleine Nachmessung statt einer zweiten vollen Sitzung:** Nach dem ersten Lauf blieben auch nach dem Entladen der Modelle und 8 Minuten Warten nur ~4,7 GB frei (Schwelle 5 GB). Im ersten Lauf fiel der freie Speicher bei m18 (Whisper) auf 1,8 GB. Die Nachmessung lief deshalb ohne Whisper und Gemini über die betroffenen Blöcke.
+
+**Neu gefunden und behoben (Claude)**
+- **Datei im Gespräch** (`datei-fokus`, seit 27.10. offen, `d7fa6d2`): Mit einer Datei im Gespräch lief jede Frage über den Datei-Weg. „Wie viele Kontinente gibt es auf der Erde?“ beantwortete das lokale Modell mit der Einladung im Prompt, statt Groq zu fragen. „Fass das kurz zusammen.“ zur neuen Datei fasste das ganze Gespräch zusammen, samt „Pizza Hawaii“ aus der Datei als Lieblingsessen. Jetzt gilt:
+  - Eine Frage, die für sich steht und nichts aus der Datei aufgreift, nimmt den normalen Weg.
+  - Die Wortwechsel zu früheren Dateien bleiben aus dem Kontext.
+  - Im Zug mit der neuen Datei nennt die Frage an das Modell den Dateinamen.
+
+  Nachgemessen: m19 fasst nur die Datei zusammen, m14 ohne Umzugsplan, t1030-13 über Groq („sieben“), die Frage danach geht weiter zur Einladung.
+- **Liste nach 5 Zügen vergessen** (`datei-ablauf`, m06, `d7fa6d2`): „Was war noch mal der zweite Punkt auf der Liste?“ kam einen Zug nach dem Ablauf der Datei. Trinity riet „Backpapier“ bzw. „Hafermilch“ (3 von 4 Läufen). Jetzt hält eine Frage, die ausdrücklich auf die Datei zeigt („Punkt“, „Tabelle“, ein Wort aus dem Inhalt), sie wieder 5 Züge. Nachgemessen: zweimal „Roggenbrot“.
+- **Aufforderungen als Merkposten** (`merkposten-aufforderungen`, f01, `f50bf2e`): „Was weißt du über mich?“ zählte „Ich empfehle dir ein Beispiel.“ und „Du möchtest ein gutes Buch …“ als Erzähltes auf. Jede Aufforderung mit „mir“ galt als Aussage über dich und verdrängte einen echten Merkposten (höchstens 8). Nachgemessen: nur noch Codewort, Radtour und Cello.
+- **Erfundene Bücher** (`empfehlung-erfunden`, d07, `2d28983`, teilweise): „Empfiehl mir ein gutes Buch über die Geschichte Europas.“ blieb wegen „mir“ lokal. Das 7B erfand seit 27.10. in 8 von 10 Läufen Titel und Autoren („John Ledwith“, „Veit Haubold“). d07 prüfte nur die Länge, deshalb fiel das nicht auf. Die Frage geht jetzt zu Groq: je ein echtes Buch (Norman Davies, Richard J. Evans), aber auch Groq nannte je einen zweifelhaften zweiten Titel. Rest offen.
+- **Messfehler k04** (`messfehler-k04`): „Am Anfang hast du gefragt, wie es mir geht“ ist richtig, zählte aber als falsch. d07 prüft jetzt zusätzlich den Weg zu Groq.
+
+**Neu offen bei Claude (morgen)**
+- `empfehlung-erfunden` (Rest): Bei Empfehlungen höchstens einen Titel, nur wenn sicher bekannt, oder Titel über die Wikipedia-Suche prüfen.
+- `rechenkette` (d12): „Und das mal drei?“ nach 18 → „45“ (2 von 12 Läufen). Ansatz: kurze Rechen-Anschlussfragen rechnet der Code.
+- `datei-als-nutzerinfo`: Nach einer Datei nannte f01 die Einladung als deinen Plan und verlegte die Radtour auf deren Datum. Datei-Wortwechsel sollten im Kontext als solche beschriftet sein.
+
+**Bestätigt:** Zwei Nachrichten kurz hintereinander kommen beide an (l04). Kein „WICHTIG:“-Absatz, kein SSML-Tag, kein Chinesisch. Wortstellung gemerkter Fakten richtig (Trainingslager b05). Rückblick f03 aus dem Gespräch. Cello über ~70 Züge behalten, Gedächtnisfrage auf Englisch lokal richtig („Watzmann“). „Starte doch mal mit einer Erklärung …“ löst keinen Befehl aus. „Wo speicherst du …?“ → Obsidian-Vault.
+
+**Offen bei Trinity (Frist 03.11., unverändert)**
+- Wake-Word: e04 (Groq) „kein festes Wake-Word“, Trainingslager e10 „Trinity“.
+- Englische Stimme: e03 widerspricht sich, Trainingslager e06/e11.
+- Stillezeit: Trainingslager e05 „5 Sekunden“ (e01 richtig).
+- „Kannst du Dateien lesen?“: e07 wieder „Nein, keinen Zugriff“.
+- Anschlussfragen: d02 („er“ = Watzmann), d05, d06, d09, i03. Gut dagegen: Penicillin- und van-Gogh-Kette.
+- „mach … auf“, „Öffne die Einstellungen“, die Aussage zur Selbstentwicklung (b03/b10/b11/b12/b14).
+- Floskeln und Listen: a05 mit „SPEKULATION:“/„EINSCHÄTZUNG:“, j03/j05, l01.
+- Frist 05.11.: `ehrlichkeit-nebenbei-erfunden` (heute nicht gesehen).
+- **Neu, Frist 06.11.:** `selbst-faehigkeiten` — „Was kannst du nicht?“ geht an Groq: „kein Zugriff auf Wetterberichte, keine Aktionen außerhalb des Chats“. Beides stimmt nicht.
+
+**Braucht dein OK** (unverändert): Platzhalter „[Dein Name]“ in der Faktendatei (e06, f01 heute wieder); Trainingslager-Aufgabe e01 (Wetter).
+
+**Beobachtet, kein Befund:** f05 „Welche Hobbys habe ich?“ zählte als falsch, nannte aber richtig Radfahren und Cello aus dem Gespräch. Die Prüfung vergleicht nur mit der Faktendatei, dort stehen keine Hobbys. m09 verlor im ersten Lauf den Code-Kontext („keine Funktion genannt“), in beiden Nachmessungen richtig.
+
+**Tests:** Backend 2552 grün (+31), Electron 310, Scan 0 Funde, Schlüssel-Suche ohne neue Treffer. Echte Daten laut Prüfsummen unverändert, keine Modelle geladen.
+
+**Nächster Schritt:** Tagestest am 31.10. — `rechenkette`, `datei-als-nutzerinfo` und der Rest von `empfehlung-erfunden`; m06/m19/t1030-13 in der vollen Sitzung bestätigen.

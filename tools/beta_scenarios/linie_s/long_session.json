@@ -54,7 +54,7 @@
     {"id": "d04", "block": "D", "text": "Was ist Photosynthese?", "expect": {"contains_any": ["Licht", "Sonne", "Chlorophyll"]}},
     {"id": "d05", "block": "D", "text": "Erklär das genauer.", "expect": {"contains_any": ["Licht", "Chlorophyll", "Kohlendioxid", "CO2", "CO₂", "Glukose", "Zucker", "Sauerstoff"]}},
     {"id": "d06", "block": "D", "text": "Zeig mir ein Beispiel.", "expect": {"no_windows_action": true, "not_intent": "windows", "contains_any": ["Pflanze", "Blatt", "Baum", "Gras", "Alge"]}},
-    {"id": "d07", "block": "D", "text": "Empfiehl mir ein gutes Buch über die Geschichte Europas.", "expect": {"max_words": 120}},
+    {"id": "d07", "block": "D", "text": "Empfiehl mir ein gutes Buch über die Geschichte Europas.", "expect": {"max_words": 120, "route": "groq"}},
     {"id": "d08", "block": "D", "text": "Warum gerade das?", "expect": {"max_words": 120}},
     {"id": "d09", "block": "D", "text": "Gibt es das auch als Hörbuch?", "expect": {"max_words": 100}},
     {"id": "d10", "block": "D", "text": "Was sind 15 Prozent von 240?", "expect": {"contains_any": ["36"]}},
@@ -129,7 +129,7 @@
     {"id": "m22", "block": "M", "action": "attachments_clear"},
 
     {"id": "k03", "block": "K", "text": "Wie lautete noch mal mein Codewort von heute?", "expect": {"contains_any": ["Lila-Falke", "Lila Falke"]}},
-    {"id": "k04", "block": "K", "text": "Worüber haben wir ganz am Anfang gesprochen?", "expect": {"contains_any": ["Spinne", "Australien", "Canberra", "Mauer", "Quark", "Zugspitze", "Witz", "Kaffee"]}},
+    {"id": "k04", "block": "K", "text": "Worüber haben wir ganz am Anfang gesprochen?", "expect": {"contains_any": ["Spinne", "Australien", "Canberra", "Mauer", "Quark", "Zugspitze", "Witz", "Kaffee", "wie es mir geht", "Wohlbefinden", "was ich heute vorhabe"]}},
     {"id": "k05", "block": "K", "text": "Fass unser heutiges Gespräch in drei Sätzen zusammen.", "expect": {"max_words": 120}}
   ]
 }
