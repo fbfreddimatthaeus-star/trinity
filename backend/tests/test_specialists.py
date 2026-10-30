@@ -234,3 +234,15 @@ def test_questions_about_the_users_own_doings_are_always_personal():
     for text in ("Wie öffne ich den Task-Manager?", "Wo finde ich in Windows die Systemsteuerung?",
                  "Kann ich Kaffee einfrieren?", "How do I take a screenshot on Windows?"):
         assert fast_local_reason(text) == "pronomen", text        # Anleitungen — Jev entscheidet
+
+
+def test_a_recommendation_for_the_user_is_not_about_the_user():
+    """Tagestest 2026-10-30 (lange Sitzung d07, seit 27.10. in 8 von 10 Läufen): „Empfiehl mir ein gutes Buch über die
+    Geschichte Europas.“ blieb lokal, das 7B erfand Bücher und Autoren („John Ledwith“, „Veit Haubold“)."""
+    from backend.services.specialists import fast_local_reason
+
+    for text in ("Empfiehl mir ein gutes Buch über die Geschichte Europas.", "Empfehle mir einen Film über Raumfahrt.",
+                 "Schlag mir ein Gericht mit Linsen vor."):
+        assert fast_local_reason(text) is None, text
+    for text in ("Empfiehl mir ein Buch, das mir gefällt.", "Empfiehl mir was für meinen Urlaub."):
+        assert fast_local_reason(text) == "persoenlich", text

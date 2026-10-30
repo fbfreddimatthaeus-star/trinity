@@ -65,9 +65,12 @@ FAST_MAX_CHARS = 300
 FAST_TASK_TYPES = frozenset({"chat", "default", "quick", "research", "reasoning"})
 # Jev (lokaler Orchestrator) hält eine Frage erst ab dieser Sicherheit für persönlich -> lokal
 FAST_JEV_THRESHOLD = 0.6
-# "Erzähl mir …", "Kannst du mir sagen …", "Tell me …": der Nutzer ist nur Empfänger, nicht Thema
+# "Erzähl mir …", "Kannst du mir sagen …", "Tell me …": der Nutzer ist nur Empfänger, nicht Thema.
+# Tagestest 2026-10-30 (lange Sitzung d07, seit 27.10. in 8 von 10 Läufen): „Empfiehl mir ein gutes Buch über die
+# Geschichte Europas.“ galt als persönlich — das lokale 7B erfand Bücher und Autoren („John Ledwith“, „Veit Haubold“)
 _RECIPIENT_RE = re.compile(
-    r"\b(?:erzähl\w*|erzaehl\w*|sag\w*|zeig\w*|erklär\w*|erklaer\w*|gib|nenn\w*|beschreib\w*|hilf|verrat\w*)"
+    r"\b(?:erzähl\w*|erzaehl\w*|sag\w*|zeig\w*|erklär\w*|erklaer\w*|gib|nenn\w*|beschreib\w*|hilf|verrat\w*|"
+    r"empfiehl|empfehl\w*|schlag)"
     r"\s+(?:du\s+)?mir\b|\b(?:kannst|könntest|koenntest|würdest|wuerdest)\s+du\s+mir\b|"
     r"\b(?:tell|show|give|explain to|help)\s+me\b|\b(?:can|could|would) you tell me\b", re.IGNORECASE)
 _PERSONAL_RE = re.compile(r"\b(?:ich|mich|mir|mein\w*|wir|uns|unser\w*|i|i'm|i've|me|my|mine|we|us|our|ours)\b",
