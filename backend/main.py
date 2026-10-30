@@ -625,6 +625,10 @@ class TrinityCore:
         # Chat-Züge im Gespräch, damit Anschlussfragen zur Datei funktionieren (siehe attachments.py).
         self.attachment_settings = file_attachments.settings_for(settings)
         self._attachments = file_attachments.ActiveAttachments(self.attachment_settings["keep_turns"])
+        # Tagestest-Befund „datei-fokus“ (2026-10-30): was zu früheren Dateien gesagt wurde, bleibt bei Fragen zur neuen
+        # Datei aus [AKTIV] draußen (_local_file_answer)
+        self._file_talk: list[str] = []
+        self._earlier_file_talk: deque[str] = deque(maxlen=40)
 
         self.clients: set = set()
         self.state = "idle"
@@ -1655,7 +1659,7 @@ class TrinityCore:
                 self.broadcast({"type": "stage", **outcome["stage"]})
             completed = self._speak_with_interrupt(speech_reply, speak=speak)
             result = {"reply": chat_reply, "source": "orchestrator", "interrupted": not completed}
-        elif self._attachments.active:
+        elif self._attachments.active and self._turn_uses_the_file(text):
             result = self._run_attachment_turn(text, speak)
         elif self._should_two_stage(text, intent) and text != self._windows_fallback_text:
             # (ein Windows-Rückfall nimmt den einstufigen Weg: nur so lässt sich eine behauptete PC-Aktion ersetzen)
@@ -1823,6 +1827,8 @@ class TrinityCore:
         problems += [f"{att.name}: {att.error}" for att in read if att.error]
         usable = [att for att in read if att.usable]
         if usable:
+            self._earlier_file_talk.extend(self._file_talk)
+            self._file_talk = []
             self._attachments.set(usable)
             self._broadcast_attachments()
             logger.info("Datei(en) im Chat: %s", ", ".join(f"{a.name} ({a.kind}, {a.chars} Zeichen)" for a in usable))
@@ -1840,7 +1846,25 @@ class TrinityCore:
         if not typed:
             typed = (file_attachments.DEFAULT_QUESTION_EN if turn_language == language.ENGLISH
                      else file_attachments.DEFAULT_QUESTION)
-        return self._run_attachment_turn(typed, speak, logged_user=shown)
+        self._answer_tls.fresh_files = [att.name for att in usable]       # für _local_file_answer, nur dieser Zug
+        try:
+            return self._run_attachment_turn(typed, speak, logged_user=shown)
+        finally:
+            self._answer_tls.fresh_files = None
+
+    def _turn_uses_the_file(self, text: str) -> bool:
+        """Läuft diese Chat-Frage über die Datei im Gespräch? Eine Frage, die für sich steht („Wie viele Kontinente gibt
+        es?“), nimmt den normalen Weg (Groq-Schnellweg) und verbraucht dabei einen Datei-Zug; eine, die ausdrücklich
+        auf die Datei zeigt, hält sie wieder `keep_turns` Züge im Gespräch (attachments.about_files/refers_to_files)."""
+        items = self._attachments.peek()
+        if not file_attachments.about_files(text, items):
+            self._attachments.use()
+            self._broadcast_attachments()
+            logger.info("Frage ohne Bezug zur Datei — normaler Weg: %r", text[:80])
+            return False
+        if file_attachments.refers_to_files(text, items):
+            self._attachments.renew()
+        return True
 
     def _run_attachment_turn(self, text: str, speak: bool, logged_user: str | None = None) -> dict:
         stream_id = self._stream_id() if self.streaming_enabled else None
@@ -1924,23 +1948,38 @@ class TrinityCore:
             self._answer_tls.meta = {**(self._answer_tls.meta or {}), "turn_id": meta["turn_id"]}
         self_optimize.log_interaction(logged_user, result["text"], intent="default", source=result["source"], meta=meta)
         self.memory.log_message("user", logged_user)
+        self._file_talk.append(str(logged_user).strip())
         if result.get("source") != "fallback":
             self.memory.log_message("trinity", result["text"])
+            self._file_talk.append(str(result["text"]).strip())
         self._compress_later()
         return result
 
     def _local_file_answer(self, text: str, block: str, on_chunk) -> dict:
-        context = self.memory.get_context(current_message=text, model_router=self.router)
+        # Tagestest-Befund „datei-fokus“ (2026-10-29, echt, lange Sitzung m19/m14): „Fass das kurz zusammen.“ zur neuen
+        # Datei fasste das ganze Gespräch samt früherer Dateien zusammen, das Reisebudget bekam den „Transporter“ aus dem
+        # Umzugsplan — die Wortwechsel zu den alten Dateien standen in [AKTIV], die Anweisung „nur dieser Datei“ half nicht
+        context = self.memory.get_context(current_message=text, model_router=self.router,
+                                          skip_texts=frozenset(self._earlier_file_talk))
         system_prompt = (context["combined"] or SYSTEM_PROMPT_DEFAULT) + "\n\n" + block
         system_prompt += VOICE_STYLE_INSTRUCTION + honesty_instruction() + STYLE_REMINDER
-        if self._reply_language(text) == language.ENGLISH:
+        english = self._reply_language(text) == language.ENGLISH
+        if english:
             system_prompt += language.ENGLISH_REPLY_INSTRUCTION
+        question = text
+        fresh = getattr(self._answer_tls, "fresh_files", None)
+        if fresh:
+            # Tagestest 2026-10-30 (Nachmessung m19): auch ohne die Wortwechsel zu früheren Dateien las qwen2.5:7b
+            # „Fass das kurz zusammen.“ als „fass das Gespräch zusammen“ — die eben angehängte Datei steht jetzt dabei
+            names = ", ".join(f"„{name}“" for name in fresh)
+            question += (f"\n\n(This refers to the file I just attached: {names}.)" if english
+                         else f"\n\n(Gemeint ist die eben angehängte Datei {names}.)")
         kwargs = {"task_type": "default", "local_only": True,
                   "timeout_seconds": float(self.attachment_settings["local_timeout_seconds"])}
         if on_chunk is not None:
             kwargs["on_chunk"] = on_chunk
         with interactive_turn():
-            return self.router.ask(system_prompt, [{"role": "user", "content": text}], **kwargs)
+            return self.router.ask(system_prompt, [{"role": "user", "content": question}], **kwargs)
 
     def _document_via_cloud(self, documents: list, text: str) -> dict | None:
         """Große Datei -> Gemini, durch die Datenschleuse (task_type "document": nur document_providers, bereinigt,

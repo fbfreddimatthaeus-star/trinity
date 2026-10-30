@@ -39,7 +39,8 @@ DEFAULTS = {
     "max_total_mb": 30,             # alle Dateien einer Nachricht zusammen (bestimmt die WebSocket-Grenze)
     "max_files": 3,
     "local_max_chars": 12000,       # bis hierhin liest qwen2.5:7b die ganze Datei, darüber Gemini bzw. ein Auszug
-    "keep_turns": 5,                # so viele Chat-Züge (inkl. dem mit der Datei) bleibt sie im Gespräch
+    "keep_turns": 5,                # so viele Chat-Züge (inkl. dem mit der Datei) bleibt sie im Gespräch — gezählt ab
+                                    # der letzten Frage, die ausdrücklich auf sie zeigt (ActiveAttachments.renew)
     "local_timeout_seconds": 90,    # eine Datei im Prompt braucht länger als ein normaler Chat-Zug (40 s)
     "cloud_provider": "gemini",
     "cloud_models": ["", "gemini-flash-lite-latest"],
@@ -409,11 +410,11 @@ def _read_audio(name: str, data: bytes, settings: dict | None, stt) -> Attachmen
 # ----------------------------------------------------------------------
 # Kontext für das Modell
 # ----------------------------------------------------------------------
-def _terms(question: str) -> set[str]:
+def _terms(question: str, ignore: frozenset[str] = frozenset()) -> set[str]:
     words = re.findall(r"[\wäöüß]{4,}|\d{2,}", (question or "").lower())
     terms = set()
     for word in words:
-        if word in _STOPWORDS:
+        if word in _STOPWORDS or word in ignore:
             continue
         # einfache Stammbildung gegen Endungen ("Schlüssels" ~ "Schlüssel", "liegen" ~ "liegt")
         terms.add(word if word.isdigit() or len(word) <= 5 else word[:max(5, len(word) - 2)])
@@ -586,11 +587,59 @@ def vision_prompt(question: str) -> str:
 
 
 # ----------------------------------------------------------------------
+# Gehört eine Frage zur Datei?
+# ----------------------------------------------------------------------
+# Tagestest-Befund „datei-fokus“ (2026-10-29, echt, Grenzfälle g17): mit einer Datei im Gespräch lief JEDE Chat-Frage
+# über den Datei-Weg — „Warum ist der Mond manchmal tagsüber zu sehen?“ beantwortete das lokale Modell mit der
+# Reise-Datei im Prompt, statt Groq. Wörter, die eine Datei oder einen Teil davon nennen …
+_FILE_NOUN_RE = re.compile(
+    r"\b(?:datei\w*|dokument\w*|anhang|anhänge\w*|liste\w*|tabelle\w*|zeile\w*|spalte\w*|punkt\w*|seite\w*|folie\w*|"
+    r"präsentation\w*|bild\w*|foto\w*|rechnung\w*|notiz\w*|text\w*|abschnitt\w*|absatz\w*|inhalt\w*|summe\w*|"
+    r"betr[aä]g\w*|code|funktion\w*|skript\w*|bericht\w*|brief\w*|aufnahme\w*|sprachnachricht\w*|transkript\w*|"
+    r"file\w*|document\w*|list|table|rows?|columns?|pages?|slides?|pictures?|images?|photos?|attachments?)\b",
+    re.IGNORECASE)
+# … und Wörter, die auf eben Gesagtes oder Gezeigtes zeigen („Welche davon …“, „Was steht da?“, „Wann beginnt sie?“)
+_POINTING_RE = re.compile(
+    r"\b(?:da|drin|darin|drauf|darauf|dort|hier|oben|unten|davon|dafür|dazu|daraus|dabei|daran|darüber|laut|steht|"
+    r"stehen|stand|genannt|erwähnt\w*|insgesamt|zusammen\w*|er|sie|ihn|ihm|ihr|ihnen|dies\w*|"
+    r"it|its|there|above|below|mentioned|total)\b", re.IGNORECASE)
+# Allerweltswörter, die nichts über den Inhalt sagen („Wie viele … gibt es …“)
+_COMMON_WORDS = frozenset({"viele", "vielen", "gibt", "gibts", "eigentlich", "ungefähr", "genau", "heißt", "heisst",
+                           "kommt", "macht", "bitte", "kurz", "lieber", "eher", "many", "much", "long", "could",
+                           "would", "should"})
+
+
+def refers_to_files(question: str, items: list[Attachment]) -> bool:
+    """Zeigt die Frage ausdrücklich auf die Dateien — nennt sie einen Teil davon („der zweite Punkt auf der Liste“)
+    oder ein Wort aus dem Inhalt („Was kostet das Hotel?“, auch mit kleiner Endung: „Hotels“)?"""
+    if _FILE_NOUN_RE.search(question or ""):
+        return True
+    content = "\n".join(f"{a.name}\n{a.text}" for a in items).lower()
+    return any(re.search(rf"\b{re.escape(term)}\w{{0,4}}\b", content)
+               for term in _terms(question, ignore=_COMMON_WORDS))
+
+
+def about_files(question: str, items: list[Attachment]) -> bool:
+    """Gehört eine Chat-Frage zu den Dateien im Gespräch? Nein nur, wenn sie für sich steht: ohne Datei dürfte sie
+    zuerst zu Groq (nichts Persönliches, keine Anschlussfrage), sie zeigt auf nichts und greift nichts aus den Dateien
+    auf. Dateien ohne Text (Bilder) gehören immer dazu — zum Vergleichen fehlt der Inhalt."""
+    from backend.services.specialists import fast_local_reason
+
+    text = str(question or "").strip()
+    if not text or not items or any(not a.text.strip() for a in items):
+        return True
+    if fast_local_reason(text) is not None or _POINTING_RE.search(text):
+        return True
+    return refers_to_files(text, items)
+
+
+# ----------------------------------------------------------------------
 # Datei im Gespräch halten
 # ----------------------------------------------------------------------
 class ActiveAttachments:
     """Die zuletzt angehängten Dateien bleiben `keep_turns` Chat-Züge im Gespräch (Anschlussfragen zur Datei), bis
-    eine neue Datei sie ersetzt oder der Nutzer sie im HUD entfernt."""
+    eine neue Datei sie ersetzt oder der Nutzer sie im HUD entfernt. Eine Frage, die ausdrücklich auf sie zeigt, zählt
+    wieder von vorn (renew)."""
 
     def __init__(self, keep_turns: int = DEFAULTS["keep_turns"]):
         self.keep_turns = max(1, int(keep_turns))
@@ -613,6 +662,19 @@ class ActiveAttachments:
     def active(self) -> bool:
         with self._lock:
             return bool(self._items) and self._turns_left > 0
+
+    def peek(self) -> list[Attachment]:
+        """Die aktiven Dateien, ohne einen Zug zu verbrauchen."""
+        with self._lock:
+            return list(self._items) if self._turns_left > 0 else []
+
+    def renew(self) -> None:
+        """Lange Sitzung m06 (2026-10-29/30, echt, 3 von 4 Läufen): „Was war noch mal der zweite Punkt auf der Liste?“
+        kam einen Zug nach dem Ablauf der Datei — Trinity nannte „Backpapier“ bzw. „Hafermilch“ statt „Roggenbrot“.
+        Wer weiter nach der Datei fragt, behält sie."""
+        with self._lock:
+            if self._items:
+                self._turns_left = self.keep_turns
 
     def use(self) -> list[Attachment]:
         """Die Dateien für DIESEN Chat-Zug; danach ein Zug weniger (bei 0 sind sie weg)."""

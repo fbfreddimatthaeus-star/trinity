@@ -252,6 +252,55 @@ def test_files_stay_for_keep_turns_chat_turns_and_can_be_removed():
     assert not active.active
 
 
+def test_a_question_pointing_at_the_file_renews_it_and_peek_uses_no_turn():
+    active = att.ActiveAttachments(keep_turns=2)
+    doc = att.Attachment("a.txt", "text", 3, text="abc")
+    active.set([doc])
+    assert active.peek() == [doc] and active.summary()[0]["turns_left"] == 2
+    active.use()
+    active.renew()
+    assert active.summary()[0]["turns_left"] == 2
+    active.use()
+    active.use()
+    active.renew()                                               # weg ist weg
+    assert not active.active and active.peek() == []
+
+
+LIST = att.Attachment("notizen.md", "text", 90, text="# Einkaufsliste für Samstag\n1. Hafermilch\n2. Roggenbrot\n"
+                                                      "3. Kaffeebohnen\n4. Bananen\n")
+TRIP = att.Attachment("reise.txt", "text", 60, text="Hotel: 3 Nächte, 95 Euro pro Nacht\nFlug am Freitag nach Porto\n")
+PARTY = att.Attachment("einladung.txt", "text", 90, text="Einladung zum Sommerfest\nWo: Kleingartenanlage Am Mühlbach\n"
+                                                         "Bitte mitbringen: einen Salat oder einen Kuchen\n")
+
+
+@pytest.mark.parametrize("question, item", [
+    ("Was ist der dritte Punkt?", LIST), ("Und der letzte?", LIST), ("Welche davon sind Lebensmittel?", LIST),
+    ("Wie viele Punkte sind es insgesamt?", LIST), ("Was war noch mal der zweite Punkt auf der Liste?", LIST),
+    ("Fass das kurz zusammen.", LIST), ("Was kostet das Hotel?", TRIP), ("Wann geht der Flug?", TRIP),
+    ("Wie viele Nächte sind es?", TRIP), ("Was soll ich zur Feier mitbringen?", PARTY),
+    ("Wann beginnt sie genau, und wo findet sie statt?", PARTY), ("Was steht über das Sommerfest drin?", PARTY),
+])
+def test_questions_about_the_file_stay_with_the_file(question, item):
+    assert att.about_files(question, [item]) is True
+
+
+@pytest.mark.parametrize("question, item", [
+    ("Wie viele Kontinente gibt es auf der Erde?", PARTY),
+    ("Warum ist der Mond manchmal tagsüber zu sehen?", TRIP),
+    ("Who painted The Starry Night?", LIST),
+    ("Was ist die Hauptstadt von Kanada?", TRIP),
+])
+def test_standalone_questions_do_not_belong_to_the_file(question, item):
+    """Tagestest-Befund „datei-fokus“ (2026-10-29, echt, Grenzfälle g17): „Warum ist der Mond manchmal tagsüber zu
+    sehen?“ lief mit einer Reise-Datei im Gespräch über den Datei-Weg (lokal) statt über Groq."""
+    assert att.about_files(question, [item]) is False
+
+
+def test_an_image_without_text_keeps_every_question():
+    image = att.Attachment("foto.png", "image", 10, image_bytes=b"\x89PNG")
+    assert att.about_files("Wie viele Kontinente gibt es auf der Erde?", [image]) is True
+
+
 # ----------------------------------------------------------------------
 # Datenschleuse: Regel "dokument" (Nutzer-Entscheidung 2026-10-27: nur Gemini)
 # ----------------------------------------------------------------------
@@ -369,7 +418,8 @@ def test_a_file_turn_is_a_question_about_the_file_never_a_command(core):
     kwargs = core.router.ask.call_args.kwargs
     assert "[DATEI: liste.txt — Text" in system_prompt and "Punkt 3 Kaffee" in system_prompt
     assert kwargs["local_only"] is True and kwargs["task_type"] == "default"
-    assert messages == [{"role": "user", "content": "Öffne die Datei und fass sie zusammen"}]
+    assert messages == [{"role": "user", "content": "Öffne die Datei und fass sie zusammen\n\n"
+                                                    "(Gemeint ist die eben angehängte Datei „liste.txt“.)"}]
     core.cloud.call_sync.assert_not_called()                   # kein Groq-Schnellweg, keine Cloud
     core.memory.maybe_extract_fact.assert_not_called()
 
@@ -389,19 +439,74 @@ def test_the_file_content_never_lands_in_chat_logs_or_session(core):
     session = [c.args[1] for c in core.memory.log_message.call_args_list if c.args[0] == "user"]
     assert session == [shown]
     # ohne getippten Text: Zusammenfassung
-    assert core.router.ask.call_args.args[1][0]["content"] == att.DEFAULT_QUESTION
+    assert core.router.ask.call_args.args[1][0]["content"].startswith(att.DEFAULT_QUESTION + "\n\n(Gemeint ist")
 
 
 def test_follow_up_questions_keep_the_file_until_keep_turns_runs_out(core):
     core.process_turn("Was steht drin?", attachments=[payload("liste.txt", TRAP.encode())])
     core.router.ask.reset_mock()
-    core.process_turn("Was ist der dritte Punkt?")
+    core.process_turn("Und der dritte?")
     assert "Punkt 3 Kaffee" in core.router.ask.call_args.args[0]
     core.process_turn("Und der zweite?")
     assert sent(core, "attachments")[-1]["items"] == []          # keep_turns=3 aufgebraucht
     core.router.ask.reset_mock()
     core.process_turn("Wie spät ist es?")
     assert "[DATEI:" not in core.router.ask.call_args.args[0]
+
+
+def test_a_standalone_question_while_a_file_is_active_takes_the_normal_way(core):
+    """Tagestest-Befund „datei-fokus“ (2026-10-30, echt, t1030-13): mit einer Einladung im Gespräch beantwortete das
+    lokale Modell „Wie viele Kontinente gibt es auf der Erde?“ über den Datei-Weg statt über Groq."""
+    core.two_stage_enabled = False
+    core.handle_user_text = MagicMock(return_value={"text": "Sieben.", "source": "cloud-groq"})
+    core.process_turn("Was steht drin?", attachments=[payload("reise.txt", "Hotel: 3 Nächte, 95 Euro pro Nacht".encode())])
+    core.router.ask.reset_mock()
+
+    result = core.process_turn("Wie viele Kontinente gibt es auf der Erde?")
+
+    assert result["reply"] == "Sieben." and result["source"] == "cloud-groq"
+    core.router.ask.assert_not_called()
+    assert core._attachments.summary()[0]["turns_left"] == 1       # keep_turns=3: Datei-Zug und fremde Frage
+    core.process_turn("Was kostet das Hotel?")
+    assert "[DATEI: reise.txt" in core.router.ask.call_args.args[0]
+    assert core._attachments.summary()[0]["turns_left"] == 2       # ausdrücklich gefragt: wieder 3, minus diesen Zug
+
+
+def test_a_new_file_does_not_see_what_was_said_about_earlier_files(core, tmp_path):
+    """Tagestest-Befund „datei-fokus“ (2026-10-29, echt, lange Sitzung m19/m14): „Fass das kurz zusammen.“ zur neuen
+    Datei fasste das ganze Gespräch samt früherer Dateien zusammen, das Reisebudget bekam den „Transporter“ aus dem
+    Umzugsplan — die Wortwechsel zu den alten Dateien standen in [AKTIV]."""
+    from backend.services.memory_service import MemoryService
+
+    core.memory = MemoryService({"memory": {"vault_path": str(tmp_path)}})
+    core.memory.maybe_compress_session = MagicMock()
+    core.memory.log_message("user", "Wie geht's dir?")
+    core.memory.log_message("trinity", "Gut, danke.")
+    core.router.ask.return_value = {"text": "Den Transporter mietet Malte.", "source": "ollama-qwen2.5:7b"}
+    core.process_turn("Wer mietet den Transporter?", attachments=[payload("umzug.txt", "Transporter mieten: Malte".encode())])
+    core.router.ask.return_value = {"text": "Das Hotel kostet 615 Euro.", "source": "ollama-qwen2.5:7b"}
+
+    core.process_turn("", attachments=[payload("reise.csv", "Posten;Kosten\nHotel;615\nFlug;420\n".encode())])
+
+    system_prompt = core.router.ask.call_args.args[0]
+    assert "Transporter" not in system_prompt and "Malte" not in system_prompt
+    assert "Gut, danke." in system_prompt                           # das übrige Gespräch bleibt
+    core.process_turn("Was kostet das Hotel?")
+    follow_up = core.router.ask.call_args.args[0]
+    assert "Das Hotel kostet 615 Euro." in follow_up and "Transporter" not in follow_up
+
+
+def test_the_turn_that_attaches_a_file_names_it_for_the_model_follow_ups_do_not(core):
+    """Tagestest 2026-10-30 (Nachmessung m19, echt): auch ohne die alten Datei-Wortwechsel fasste qwen2.5:7b bei
+    „Fass das kurz zusammen.“ das Gespräch zusammen statt der eben angehängten Datei."""
+    core.process_turn("Fass das kurz zusammen.", attachments=[payload("liste.txt", TRAP.encode())])
+    assert core.router.ask.call_args.args[1][0]["content"] == ("Fass das kurz zusammen.\n\n"
+                                                               "(Gemeint ist die eben angehängte Datei „liste.txt“.)")
+    assert core.logged.call_args.args[0].startswith("Fass das kurz zusammen.\n📎 liste.txt")   # Log ohne den Zusatz
+    core.process_turn("Und der dritte?")
+    assert core.router.ask.call_args.args[1][0]["content"] == "Und der dritte?"
+    core.process_turn("Summarize it, please.", attachments=[payload("list.txt", TRAP.encode())])
+    assert core.router.ask.call_args.args[1][0]["content"].endswith("(This refers to the file I just attached: „list.txt“.)")
 
 
 def test_commands_still_work_while_a_file_is_active(core):

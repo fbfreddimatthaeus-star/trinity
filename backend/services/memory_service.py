@@ -598,7 +598,9 @@ class MemoryService:
         return "\n".join(lines)
 
     # ------------------------------------------------------------------
-    def get_context(self, current_message: str = "", model_router=None) -> dict:
+    def get_context(self, current_message: str = "", model_router=None, skip_texts=frozenset()) -> dict:
+        """`skip_texts`: Nachrichten aus HEUTE.md mit genau diesem Text bleiben draußen (Fragen zu einer neuen Datei
+        ohne die Wortwechsel zu früheren Dateien, Tagestest 2026-10-30)."""
         identity = self.identity()
         raw_facts = self.facts()
         # GATE "Kontext-Relevanz" — best-effort Auswahl, siehe
@@ -606,6 +608,8 @@ class MemoryService:
         facts = self._select_relevant_facts(raw_facts, current_message, model_router)
         content = self._ensure_today()
         summary, messages = self._parse_heute(content)
+        if skip_texts:
+            messages = [m for m in messages if m["text"] not in skip_texts]
         active = messages[-8:]
         recall = self._recall(current_message, messages[:-8])
 
