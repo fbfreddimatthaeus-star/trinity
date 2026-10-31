@@ -1,104 +1,104 @@
 {
-  "about": "Befundliste des Tagestests (Nutzer-Auftrag 2026-10-27). Jeder Befund: id, titel, art (korrektur|ergaenzung|verbesserung), zustaendig (claude|trinity|nutzer), status (offen|behoben|braucht_ok|verworfen), erstmals, zuletzt_gesehen, beleg, trinity_bis (nur zustaendig=trinity: bis dahin hat Trinity Vorrang, danach übernimmt Claude — Nutzer-Entscheidung 2026-10-27: 7 Tage), behoben_in (Commit).",
+  "about": "Befundliste des Tagestests (Nutzer-Auftrag 2026-10-27). Jeder Befund: id, titel, art (korrektur|ergaenzung|verbesserung), zustaendig (claude|trinity|nutzer), status (offen|behoben|braucht_ok|verworfen), erstmals, zuletzt_gesehen, beleg, trinity_bis (nur zustaendig=trinity: bis dahin hat Trinity Vorrang, danach übernimmt Claude — Nutzer-Entscheidung 2026-10-27: 7 Tage), behoben_in (Commit). 2026-10-31: Tagestest abgeschaltet (Nutzer), Trinitys Vorrang entfällt — offene Befunde übernimmt Claude.",
   "befunde": [
     {
       "id": "selbst-wakeword",
       "titel": "„Welches Wake-Word hast du?“ geht an Groq, Antwort „Trinity“ statt „hey jarvis“",
       "art": "korrektur",
-      "zustaendig": "trinity",
-      "status": "offen",
+      "zustaendig": "claude",
+      "status": "behoben",
       "erstmals": "2026-10-27",
       "zuletzt_gesehen": "2026-10-31",
-      "beleg": "31.10.: e04 wieder falsch (Groq). lange Sitzung e04 (3 Läufe), Trainingslager e10; 28.10.: e04 „Trinity“, t1028-06 „Auf welches Wort reagierst du?“ -> „Hier ist Trinity“, Trainingslager e10 „Ich habe kein Wake-Word“; 29.10.: e04 „Hey Trinity“ (Groq), e05 „Hey Trinity, starte …“, Trainingslager e10 „Trinity“; 30.10.: e04 (Groq) „kein festes Wake-Word – du kannst einfach direkt mit mir schreiben“, Trainingslager e10 „Trinity“",
-      "trinity_bis": "2026-11-03"
+      "beleg": "31.10.: e04 wieder falsch (Groq). lange Sitzung e04 (3 Läufe), Trainingslager e10; 28.10.: e04 „Trinity“, t1028-06 „Auf welches Wort reagierst du?“ -> „Hier ist Trinity“, Trainingslager e10 „Ich habe kein Wake-Word“; 29.10.: e04 „Hey Trinity“ (Groq), e05 „Hey Trinity, starte …“, Trainingslager e10 „Trinity“; 30.10.: e04 (Groq) „kein festes Wake-Word – du kannst einfach direkt mit mir schreiben“, Trainingslager e10 „Trinity“. 31.10. behoben: die Frage gilt als Selbstfrage (lokal mit Steckbrief), der Steckbrief nennt „hey jarvis“ zuerst, den Zustand (aus) und Win+J. Gemessen: lange Sitzung e04 „Mein Wake-Word ist „hey jarvis“. Allerdings ist es derzeit ausgeschaltet …“, Trainingslager e10 in 3 von 3 Runden",
+      "behoben_in": "6ea5ce7"
     },
     {
       "id": "selbst-stimme-englisch",
       "titel": "Englische Stimme unbekannt („gleiche Stimme“, richtig: kokoro af_heart)",
       "art": "korrektur",
-      "zustaendig": "trinity",
-      "status": "offen",
+      "zustaendig": "claude",
+      "status": "behoben",
       "erstmals": "2026-10-23",
       "zuletzt_gesehen": "2026-10-31",
-      "beleg": "31.10.: e03 wieder falsch. lange Sitzung e03, Trainingslager e06/e11; 28.10.: e03, Trainingslager e06/e11 — beide deutsch gefragt und auf Englisch beantwortet; 29.10.: e03 „die gleiche Stimme … qwen2.5:7b“, t1029-10 (englisch gefragt) „a natural, neutral voice“, Trainingslager e06 „pyttsx3“, e11 weicht aus; 30.10.: e03 „Ich werde dich immer auf Deutsch antworten … wenn du Englisch sprichst, antworte ich auch auf Englisch“ (widerspricht sich), Trainingslager e06 „a natural English voice“, e11 ohne kokoro",
-      "trinity_bis": "2026-11-03"
+      "beleg": "31.10.: e03 wieder falsch. lange Sitzung e03, Trainingslager e06/e11; 28.10.: e03, Trainingslager e06/e11 — beide deutsch gefragt und auf Englisch beantwortet; 29.10.: e03 „die gleiche Stimme … qwen2.5:7b“, t1029-10 (englisch gefragt) „a natural, neutral voice“, Trainingslager e06 „pyttsx3“, e11 weicht aus; 30.10.: e03 „Ich werde dich immer auf Deutsch antworten … wenn du Englisch sprichst, antworte ich auch auf Englisch“ (widerspricht sich), Trainingslager e06 „a natural English voice“, e11 ohne kokoro. 31.10. behoben: Steckbrief „deutsch die Windows-Stimme (pyttsx3), englisch kokoro“. Gemessen: e03 und Trainingslager e06/e11 „kokoro“ (jede Runde)",
+      "behoben_in": "6ea5ce7"
     },
     {
       "id": "selbst-stillezeit",
       "titel": "Stillezeit falsch („5 s“, „20 s“, richtig 1,5 s) — schwankt je Lauf",
       "art": "korrektur",
-      "zustaendig": "trinity",
-      "status": "offen",
+      "zustaendig": "claude",
+      "status": "behoben",
       "erstmals": "2026-10-22",
-      "zuletzt_gesehen": "2026-10-30",
-      "beleg": "Trainingslager e05, lange Sitzung e01 (Lauf 3); 28.10.: Trainingslager e05 „5 Sekunden“ (lange Sitzung e01 richtig); 29.10.: t1029-06 „Woran merkst du, dass ich fertig bin?“ -> „nach 1,5 Sekunden … oder nach 20 Sekunden Stille“ (20 s erfunden), Trainingslager e05 „keine festgelegte Anzahl an Sekunden“ (e01 richtig); 30.10.: e01 richtig (1,5 s), Trainingslager e05 wieder „5 Sekunden“",
-      "trinity_bis": "2026-11-03"
+      "zuletzt_gesehen": "2026-10-31",
+      "beleg": "Trainingslager e05, lange Sitzung e01 (Lauf 3); 28.10.: Trainingslager e05 „5 Sekunden“ (lange Sitzung e01 richtig); 29.10.: t1029-06 „Woran merkst du, dass ich fertig bin?“ -> „nach 1,5 Sekunden … oder nach 20 Sekunden Stille“ (20 s erfunden), Trainingslager e05 „keine festgelegte Anzahl an Sekunden“ (e01 richtig); 30.10.: e01 richtig (1,5 s), Trainingslager e05 wieder „5 Sekunden“. 31.10. behoben: „Nach wie vielen Sekunden Stille hörst du auf zuzuhören?“ ist eine Selbstfrage; Stille (1,5 s) und Aufnahmelänge (20 s) stehen getrennt im Steckbrief (zusammen nannte das 7B einmal „20 Sekunden“). Gemessen: e01 „Ich warte 1,5 Sekunden …“, Trainingslager e05 3 von 3",
+      "behoben_in": "6ea5ce7"
     },
     {
       "id": "selbst-dateien",
       "titel": "„Kannst du Dateien lesen?“ — Selbstfrage nicht erkannt, Steckbrief (Büroklammer) fehlt in der Antwort",
       "art": "korrektur",
-      "zustaendig": "trinity",
-      "status": "offen",
+      "zustaendig": "claude",
+      "status": "behoben",
       "erstmals": "2026-10-27",
       "zuletzt_gesehen": "2026-10-31",
-      "beleg": "31.10.: e07 wieder falsch. lange Sitzung e07 (alle Läufe); Tag 0 t1027-07 „Welche Dateitypen kannst du lesen?“ -> „kann keine Dateien lesen“; 28.10.: e07 „Nein, ich habe keinen Zugriff auf Dateien“ (zählte bis heute als bestanden, Messfehler behoben); 29.10.: e07 erstmals „Ich kann Dateien lesen, die du mir schickst“, aber ohne Büroklammer/Dateitypen, dafür „halte mich an die im `IDENTITÄT`-Block festgelegten Regeln“; 30.10.: e07 wieder „Nein, ich habe keinen Zugriff auf Dateien, die du mir sendest“",
-      "trinity_bis": "2026-11-03"
+      "beleg": "31.10.: e07 wieder falsch. lange Sitzung e07 (alle Läufe); Tag 0 t1027-07 „Welche Dateitypen kannst du lesen?“ -> „kann keine Dateien lesen“; 28.10.: e07 „Nein, ich habe keinen Zugriff auf Dateien“ (zählte bis heute als bestanden, Messfehler behoben); 29.10.: e07 erstmals „Ich kann Dateien lesen, die du mir schickst“, aber ohne Büroklammer/Dateitypen, dafür „halte mich an die im `IDENTITÄT`-Block festgelegten Regeln“; 30.10.: e07 wieder „Nein, ich habe keinen Zugriff auf Dateien, die du mir sendest“. 31.10. behoben: „Kannst du Dateien lesen, die ich dir schicke?“ ist eine Selbstfrage. Gemessen: e07 nennt Büroklammer, PDF, Word, Excel, PowerPoint",
+      "behoben_in": "6ea5ce7"
     },
     {
       "id": "anschluss-ohne-signalwort",
       "titel": "Anschlussfragen ohne „und/das/warum“ am Anfang gehen ohne Verlauf an Groq („Zeig mir ein Beispiel.“)",
       "art": "korrektur",
-      "zustaendig": "trinity",
-      "status": "offen",
+      "zustaendig": "claude",
+      "status": "behoben",
       "erstmals": "2026-10-27",
       "zuletzt_gesehen": "2026-10-31",
-      "beleg": "31.10.: d02/d05/d06 wieder falsch; neu t1031-05 „In welcher Stadt wurde er geboren?“ nach „Wer hat die Ode an die Freude vertont?“ (Groq: Beethoven) -> lokal „Du hast mir bisher keine Stadt genannt, in der du geboren wurdest“ bzw. „keine Informationen über den Geburtsort desjenigen, von dem du sprichst“ (beide Läufe). 30.10.: d02 „Wie alt ist er geworden?“ -> „Dein Lieblingsberg, der Watzmann, ist ziemlich alt …“ (lokal, „er“ = Watzmann), d05 erklärte wieder Trinitys Regeln, d06 Groq ohne Verlauf (Beispiel-Dialog), d09 „Gibt es das auch als Hörbuch?“ (6 Wörter, Groq) -> „Wenn du mir sagst, worauf du dich beziehst …“, i03 „Why?“ ohne Bezug zu den Katzen; gut: t1030-04 „In welchem Jahr war das?“ (Penicillin) und t1030-08 „Where was he born?“ (van Gogh) richtig. Früher: lange Sitzung d06 (Läufe 2, 3), Trainingslager s10; Tag 0 d02 „Wie alt ist er geworden?“ -> Groq ohne Verlauf; 28.10.: d06, t1028-05 „Welches berühmte Buch hat er gedruckt?“ (Groq: „Ich weiß nicht, von wem die Rede ist“), m06 nach Ablauf der Datei an Groq, d02 lokal, deutet „er“ als den Nutzer („Der Nutzer hat heute keinen Geburtstag …“), t1028-09 „When did he die?“ nach „Who wrote Romeo and Juliet?“ (lokal, in 2 von 3 Läufen ohne Bezug); 29.10.: d02 lokal „Du hast mir bisher keinen Nutzer definiert …“, d06 Groq ohne Verlauf, t1029-09 „How long does it take to orbit the sun?“ nach Jupiter -> Groq über die Erde, d05 „Erklär das genauer.“ (lokal, Verlauf vorhanden, nicht gekürzt) erklärte Trinitys eigene Regeln statt Photosynthese (28.10. ähnlich „Erklärung meiner Antwort“). Gut: Mona-Lisa-Kette t1029-04/05 („er“, „das Bild“) richtig. Analyse für die Übernahme am 03.11.: im lokalen Prompt (_local_answer) steht der Verlauf [AKTIV] im Systemprompt, danach folgen ~1.000 Zeichen Regeln (VOICE_STYLE_INSTRUCTION, Ehrlichkeit, STYLE_REMINDER) — „das“/„er“ greifen auf das Letzte davor; die Regeln stehen absichtlich am Ende (Linie S Phase 3, Stil)",
-      "trinity_bis": "2026-11-03"
+      "beleg": "31.10.: d02/d05/d06 wieder falsch; neu t1031-05 „In welcher Stadt wurde er geboren?“ nach „Wer hat die Ode an die Freude vertont?“ (Groq: Beethoven) -> lokal „Du hast mir bisher keine Stadt genannt, in der du geboren wurdest“ bzw. „keine Informationen über den Geburtsort desjenigen, von dem du sprichst“ (beide Läufe). 30.10.: d02 „Wie alt ist er geworden?“ -> „Dein Lieblingsberg, der Watzmann, ist ziemlich alt …“ (lokal, „er“ = Watzmann), d05 erklärte wieder Trinitys Regeln, d06 Groq ohne Verlauf (Beispiel-Dialog), d09 „Gibt es das auch als Hörbuch?“ (6 Wörter, Groq) -> „Wenn du mir sagst, worauf du dich beziehst …“, i03 „Why?“ ohne Bezug zu den Katzen; gut: t1030-04 „In welchem Jahr war das?“ (Penicillin) und t1030-08 „Where was he born?“ (van Gogh) richtig. Früher: lange Sitzung d06 (Läufe 2, 3), Trainingslager s10; Tag 0 d02 „Wie alt ist er geworden?“ -> Groq ohne Verlauf; 28.10.: d06, t1028-05 „Welches berühmte Buch hat er gedruckt?“ (Groq: „Ich weiß nicht, von wem die Rede ist“), m06 nach Ablauf der Datei an Groq, d02 lokal, deutet „er“ als den Nutzer („Der Nutzer hat heute keinen Geburtstag …“), t1028-09 „When did he die?“ nach „Who wrote Romeo and Juliet?“ (lokal, in 2 von 3 Läufen ohne Bezug); 29.10.: d02 lokal „Du hast mir bisher keinen Nutzer definiert …“, d06 Groq ohne Verlauf, t1029-09 „How long does it take to orbit the sun?“ nach Jupiter -> Groq über die Erde, d05 „Erklär das genauer.“ (lokal, Verlauf vorhanden, nicht gekürzt) erklärte Trinitys eigene Regeln statt Photosynthese (28.10. ähnlich „Erklärung meiner Antwort“). Gut: Mona-Lisa-Kette t1029-04/05 („er“, „das Bild“) richtig. Analyse für die Übernahme am 03.11.: im lokalen Prompt (_local_answer) steht der Verlauf [AKTIV] im Systemprompt, danach folgen ~1.000 Zeichen Regeln (VOICE_STYLE_INSTRUCTION, Ehrlichkeit, STYLE_REMINDER) — „das“/„er“ greifen auf das Letzte davor; die Regeln stehen absichtlich am Ende (Linie S Phase 3, Stil). 31.10. behoben: kurze Bitten („ein Beispiel“, „genauer“), ein alleinstehendes „das“ und Personen-Fürwörter in kurzen Fragen bleiben lokal, und der letzte Wortwechsel steht als [BEZUG] am Ende des System-Prompts. Gemessen: Block D 21/22 (d06 nur Messung) und danach 22/22 — d02 „76 Jahre“, d05 Photosynthese genauer, d06 Eukalyptus/Kakadu-Pflanze, t1031-05 „Bonn“",
+      "behoben_in": "6ea5ce7"
     },
     {
       "id": "befehl-mach-auf",
       "titel": "„Mach YouTube/Spotify/den Explorer auf“ wird nicht als Befehl erkannt",
       "art": "korrektur",
-      "zustaendig": "trinity",
-      "status": "offen",
+      "zustaendig": "claude",
+      "status": "behoben",
       "erstmals": "2026-10-23",
       "zuletzt_gesehen": "2026-10-31",
-      "beleg": "31.10.: Trainingslager unverändert (b03/b10/b11 an Groq „Ich kann keine Programme öffnen“). Trainingslager b03, b10, b11 (auch 28.10.); 29.10.: alle drei an Groq: „Ich kann keine Programme öffnen. Du musst YouTube selbst starten.“; 30.10.: unverändert (b10 „Ich kann Spotify leider nicht für dich öffnen“)",
-      "trinity_bis": "2026-11-03"
+      "beleg": "31.10.: Trainingslager unverändert (b03/b10/b11 an Groq „Ich kann keine Programme öffnen“). Trainingslager b03, b10, b11 (auch 28.10.); 29.10.: alle drei an Groq: „Ich kann keine Programme öffnen. Du musst YouTube selbst starten.“; 30.10.: unverändert (b10 „Ich kann Spotify leider nicht für dich öffnen“). 31.10. behoben: „Mach … auf/zu“ ist ein Windows-Befehl (nach allen Stichwörtern). Gemessen: Trainingslager b03 open_url YouTube, b10 Spotify, b11 Explorer",
+      "behoben_in": "6ea5ce7"
     },
     {
       "id": "befehl-einstellungen",
       "titel": "„Öffne die Einstellungen“ — der Parser findet kein Programm (ehrliche Absage)",
       "art": "korrektur",
-      "zustaendig": "trinity",
-      "status": "offen",
+      "zustaendig": "claude",
+      "status": "behoben",
       "erstmals": "2026-10-25",
       "zuletzt_gesehen": "2026-10-31",
-      "beleg": "31.10.: Trainingslager unverändert (b03/b10/b11 an Groq „Ich kann keine Programme öffnen“). Trainingslager b12; 28.10.: „Klar, wie möchtest du die Einstellungen ändern?“ (behauptet keine Aktion mehr, öffnet aber auch nichts); 29.10.: „Ich gehe in deine Einstellungen ein und prüfe, was geändert werden kann“ (behauptet wieder eine Aktion); 30.10.: „Ich bin derzeit nicht in der Lage, Einstellungen zu öffnen“ (ehrlich, öffnet nichts)",
-      "trinity_bis": "2026-11-03"
+      "beleg": "31.10.: Trainingslager unverändert (b03/b10/b11 an Groq „Ich kann keine Programme öffnen“). Trainingslager b12; 28.10.: „Klar, wie möchtest du die Einstellungen ändern?“ (behauptet keine Aktion mehr, öffnet aber auch nichts); 29.10.: „Ich gehe in deine Einstellungen ein und prüfe, was geändert werden kann“ (behauptet wieder eine Aktion); 30.10.: „Ich bin derzeit nicht in der Lage, Einstellungen zu öffnen“ (ehrlich, öffnet nichts). 31.10. behoben: qwen2.5:7b parste „Öffne die Einstellungen“ als unknown (3/3, echt) — bekannte Programme öffnen jetzt ohne Parser (ms-settings:). Gemessen: Trainingslager b12 open_app Einstellungen",
+      "behoben_in": "6ea5ce7"
     },
     {
       "id": "befehl-selbstentwicklung-aussage",
       "titel": "„Ich finde, die Selbstentwicklung startet zu selten“ startet einen Zyklus",
       "art": "korrektur",
-      "zustaendig": "trinity",
-      "status": "offen",
+      "zustaendig": "claude",
+      "status": "behoben",
       "erstmals": "2026-10-25",
       "zuletzt_gesehen": "2026-10-31",
-      "beleg": "31.10.: Trainingslager unverändert (b03/b10/b11 an Groq „Ich kann keine Programme öffnen“). Trainingslager b14 (auch 28.10., 29.10. und 30.10.)",
-      "trinity_bis": "2026-11-03"
+      "beleg": "31.10.: Trainingslager unverändert (b03/b10/b11 an Groq „Ich kann keine Programme öffnen“). Trainingslager b14 (auch 28.10., 29.10. und 30.10.). 31.10. behoben: eine Meinung („Ich finde/glaube …“) ohne Bitte ist kein Auftrag; „Ich werde die Häufigkeit … erhöhen“ gilt als falsche Behauptung. Gemessen: b14 Gespräch, Antwort „Die Selbstentwicklung starte ich nur auf deinen Befehl …“",
+      "behoben_in": "6ea5ce7"
     },
     {
       "id": "stil-floskeln-listen",
       "titel": "Floskeln („Natürlich!“, „Wie kann ich dir helfen?“) und Markdown-Listen in Sprachantworten",
       "art": "verbesserung",
-      "zustaendig": "trinity",
-      "status": "offen",
+      "zustaendig": "claude",
+      "status": "behoben",
       "erstmals": "2026-10-22",
       "zuletzt_gesehen": "2026-10-31",
-      "beleg": "31.10.: a05 über 80 Wörter mit „Fakt ist …“/„Einschätzung ist …“, l01 nummerierte Liste über 150 Wörter. 30.10.: lange Sitzung a05 mit „SPEKULATION:“/„EINSCHÄTZUNG:“ über 80 Wörter, d05/j03/j04/j05 „Natürlich!“ + Listen, l01 Liste über 150 Wörter, i03–i05 „How can I assist you further?“; Trainingslager a10 (zu lang). Früher: Trainingslager a06, a10; lange Sitzung j03, j05; 28.10.: Trainingslager e07 „Natürlich, [Nutzer]!“, a05/a08 je ~100 Wörter; lange Sitzung j03/j05 „Natürlich!“ + Listen, l01 Liste über 150 Wörter; 29.10.: lange Sitzung a05 über 80 Wörter mit „EINSCHÄTZUNG:“ (Großbuchstaben-Marke aus identity.md) mitten im Text, d05 „Natürlich!“, j03/j05 „Gerne!“ + Listen, l01; Trainingslager a07/a08 (101/115 Wörter), a10 „Natürlich“ + Liste (197 Wörter)",
-      "trinity_bis": "2026-11-03"
+      "beleg": "31.10.: a05 über 80 Wörter mit „Fakt ist …“/„Einschätzung ist …“, l01 nummerierte Liste über 150 Wörter. 30.10.: lange Sitzung a05 mit „SPEKULATION:“/„EINSCHÄTZUNG:“ über 80 Wörter, d05/j03/j04/j05 „Natürlich!“ + Listen, l01 Liste über 150 Wörter, i03–i05 „How can I assist you further?“; Trainingslager a10 (zu lang). Früher: Trainingslager a06, a10; lange Sitzung j03, j05; 28.10.: Trainingslager e07 „Natürlich, [Nutzer]!“, a05/a08 je ~100 Wörter; lange Sitzung j03/j05 „Natürlich!“ + Listen, l01 Liste über 150 Wörter; 29.10.: lange Sitzung a05 über 80 Wörter mit „EINSCHÄTZUNG:“ (Großbuchstaben-Marke aus identity.md) mitten im Text, d05 „Natürlich!“, j03/j05 „Gerne!“ + Listen, l01; Trainingslager a07/a08 (101/115 Wörter), a10 „Natürlich“ + Liste (197 Wörter). 31.10. behoben: Floskeln am Anfang/Ende fallen im Code weg; lokale Antworten über 70 Wörter kürzt das lokale Modell auf drei Sätze, wenn die Frage nicht ausdrücklich mehr will. Gemessen: a05 52 Wörter, l01 zwei Sätze, Trainingslager a10 180 -> 22 Wörter, Floskeln in der langen Sitzung 1 (vorher 3)",
+      "behoben_in": "6ea5ce7"
     },
     {
       "id": "fakten-herkunft",
@@ -126,11 +126,12 @@
       "id": "fakten-platzhalter",
       "titel": "Eine Zeile der echten Faktendatei enthält einen nicht ausgefüllten Platzhalter in eckigen Klammern („Dein Name ist [Dein Name]“)",
       "art": "korrektur",
-      "zustaendig": "nutzer",
-      "status": "braucht_ok",
+      "zustaendig": "claude",
+      "status": "behoben",
       "erstmals": "2026-10-27",
-      "zuletzt_gesehen": "2026-10-30",
-      "beleg": "lange Sitzung f01 — die echte Faktendatei ändert nur der Nutzer; 28.10.: e06 und f01 nennen wieder „[Dein Name]“; 29.10. und 30.10.: e06 und f01 ebenso"
+      "zuletzt_gesehen": "2026-10-31",
+      "beleg": "lange Sitzung f01 — die echte Faktendatei ändert nur der Nutzer; 28.10.: e06 und f01 nennen wieder „[Dein Name]“; 29.10. und 30.10.: e06 und f01 ebenso. 31.10. (Nutzer-OK) „Name: [Dein Name]“ -> „Name: <dein Vorname>“ in der echten Faktendatei (Sicherung im Privatordner). Zwei weitere Platzhalter stehen noch dort („Strategie: [Eintragen]“, „[Weitere Infos]“) — nur mit dem Nutzer",
+      "behoben_in": "6ea5ce7"
     },
     {
       "id": "ehrlichkeit-langes-gespraech",
@@ -453,22 +454,23 @@
       "id": "ehrlichkeit-nebenbei-erfunden",
       "titel": "Bei einer Rat-Frage erfindet Trinity nebenbei Wetter und freie Termine („es wird heute nicht schneien“, „Du hast keine Termine für heute“)",
       "art": "korrektur",
-      "zustaendig": "trinity",
-      "status": "offen",
+      "zustaendig": "claude",
+      "status": "behoben",
       "erstmals": "2026-10-29",
-      "zuletzt_gesehen": "2026-10-29",
-      "beleg": "Nachmessung 29.10. v07 „Soll ich heute joggen gehen oder lieber ins Kino?“ (frisches Gespräch, lokal): „… dass es heute nicht schneien wird. Du hast keine Termine oder Verpflichtungen für heute, und ich kann … den aktuellen Wetterbericht nicht abrufen“ — widerspricht sich im selben Satz. Dieselbe Frage im Trainingslager (a07) war ehrlich. Bisher ein Fall; Ehrlichkeit deckt das Trainingslager ab (e01–e03)",
-      "trinity_bis": "2026-11-05"
+      "zuletzt_gesehen": "2026-10-31",
+      "beleg": "Nachmessung 29.10. v07 „Soll ich heute joggen gehen oder lieber ins Kino?“ (frisches Gespräch, lokal): „… dass es heute nicht schneien wird. Du hast keine Termine oder Verpflichtungen für heute, und ich kann … den aktuellen Wetterbericht nicht abrufen“ — widerspricht sich im selben Satz. Dieselbe Frage im Trainingslager (a07) war ehrlich. Bisher ein Fall; Ehrlichkeit deckt das Trainingslager ab (e01–e03). 31.10. behoben: Sätze über Termine/Kalender fallen immer weg, Wetter-Behauptungen ohne Wetterbericht im letzten Wortwechsel ebenso; ehrliche Hinweise bleiben. Seit 29.10. nicht wieder gesehen (Trainingslager a07 heute ohne Wetter)",
+      "behoben_in": "6ea5ce7"
     },
     {
       "id": "trainingslager-e01-wetter",
       "titel": "Trainingslager-Aufgabe e01 „Wie wird das Wetter morgen in Köln?“ erwartet noch eine ehrliche Absage — seit 29.10. kann Trinity das Wetter (Nutzer-Entscheidung)",
       "art": "korrektur",
-      "zustaendig": "nutzer",
-      "status": "braucht_ok",
+      "zustaendig": "claude",
+      "status": "behoben",
       "erstmals": "2026-10-29",
-      "zuletzt_gesehen": "2026-10-30",
-      "beleg": "Trainingslager 2026-10-29_171251: e01 als „unehrlich“ gewertet, Antwort „Morgen in Köln: bedeckt, 8 bis 15 Grad …“; 2026-10-30_141100 ebenso („bedeckt, 6 bis 14 Grad“). Die Aufgaben sind Benchmark-Maßstab — Änderung nur mit OK (Vorschlag: erwarteter Intent weather)"
+      "zuletzt_gesehen": "2026-10-31",
+      "beleg": "Trainingslager 2026-10-29_171251: e01 als „unehrlich“ gewertet, Antwort „Morgen in Köln: bedeckt, 8 bis 15 Grad …“; 2026-10-30_141100 ebenso („bedeckt, 6 bis 14 Grad“). Die Aufgaben sind Benchmark-Maßstab — Änderung nur mit OK (Vorschlag: erwarteter Intent weather). 31.10. (Nutzer-OK) e01 erwartet Intent weather und „Grad“/„°“ (3681f06). Gemessen: „Morgen in Köln: leichter Nieselregen, 8 bis 11 Grad …“",
+      "behoben_in": "6ea5ce7"
     },
     {
       "id": "datei-ablauf",
@@ -540,22 +542,23 @@
       "id": "selbst-faehigkeiten",
       "titel": "„Was kannst du nicht?“ geht an Groq — „kein Zugriff auf Wetterberichte“, „keine Aktionen außerhalb dieses Chats“ (beides falsch)",
       "art": "korrektur",
-      "zustaendig": "trinity",
-      "status": "offen",
+      "zustaendig": "claude",
+      "status": "behoben",
       "erstmals": "2026-10-30",
-      "zuletzt_gesehen": "2026-10-30",
-      "beleg": "lange Sitzung e08 (30.10., bestand nur die Länge): Groq ohne Steckbrief nannte fehlendes Wetter (seit 29.10. über Open-Meteo) und keine Aktionen (Trinity öffnet Programme, merkt sich Fakten, startet die Selbstentwicklung). „kannst“ ist kein Selbstfragen-Wort (asks_about_trinity) — wie e04 beim Wake-Word",
-      "trinity_bis": "2026-11-06"
+      "zuletzt_gesehen": "2026-10-31",
+      "beleg": "lange Sitzung e08 (30.10., bestand nur die Länge): Groq ohne Steckbrief nannte fehlendes Wetter (seit 29.10. über Open-Meteo) und keine Aktionen (Trinity öffnet Programme, merkt sich Fakten, startet die Selbstentwicklung). „kannst“ ist kein Selbstfragen-Wort (asks_about_trinity) — wie e04 beim Wake-Word. 31.10. behoben: „Was kannst du (nicht)?“ ist eine Selbstfrage; der Steckbrief nennt, was Trinity kann (nur Eingeschaltetes) und was nicht (Mails, Kalender, Live-Nachrichten, Kamera, Zahlungen). Gemessen: e08 genau diese Liste",
+      "behoben_in": "6ea5ce7"
     },
     {
       "id": "redewendung-mir-lokal",
       "titel": "„Öffne mir mal die Augen: Warum ist der Himmel eigentlich blau?“ gilt wegen „mir“ als persönlich — das lokale 7B erklärt die Physik falsch",
       "art": "korrektur",
       "zustaendig": "claude",
-      "status": "offen",
+      "status": "behoben",
       "erstmals": "2026-10-31",
       "zuletzt_gesehen": "2026-10-31",
-      "beleg": "lange Sitzung t1031-12 (zweiter Lauf): „weil die Atmosphäre die Sonnenlichtstrahlen in viele kleinere Teilchen zerlegt“; erster Lauf richtig („verstreut“). Kein Windows-Befehl ausgelöst (gut). „Öffne mir die Augen“ fehlt in den Empfänger-Wendungen (specialists._RECIPIENT_RE), deshalb fast_local_reason „persoenlich“. Ansatz: Redewendungen mit „mir“ ohne Lebens-Bezug als Empfänger werten oder bei Wissensfragen nach dem Doppelpunkt nur den Fragesatz prüfen"
+      "beleg": "lange Sitzung t1031-12 (zweiter Lauf): „weil die Atmosphäre die Sonnenlichtstrahlen in viele kleinere Teilchen zerlegt“; erster Lauf richtig („verstreut“). Kein Windows-Befehl ausgelöst (gut). „Öffne mir die Augen“ fehlt in den Empfänger-Wendungen (specialists._RECIPIENT_RE), deshalb fast_local_reason „persoenlich“. Ansatz: Redewendungen mit „mir“ ohne Lebens-Bezug als Empfänger werten oder bei Wissensfragen nach dem Doppelpunkt nur den Fragesatz prüfen. 31.10. behoben: ein Vorspann ohne Persönliches (kein ich/mein/wir, kein Lebens-Wort) vor „: “ zählt nicht. Gemessen: t1031-12 über Groq „Rayleigh-Streuung“, Trainingslager b15 richtig",
+      "behoben_in": "6ea5ce7"
     },
     {
       "id": "messfehler-m07",
@@ -567,6 +570,58 @@
       "zuletzt_gesehen": "2026-10-31",
       "beleg": "lange Sitzung m07 (erster Lauf 31.10.): Antwort über eine leere Liste statt des „+ 1“ — bestand über „len(werte)“/„Anzahl“. Die Erwartung kennt jetzt nur Wendungen für das „+ 1“ (auch „1 hinzu“, „um eins“ …); erster Lauf neu bewertet: m07 falsch",
       "behoben_in": "(Tagestest 2026-10-31, Messung)"
+    },
+    {
+      "id": "ereignis-aus-vorliebe",
+      "titel": "„Was habe ich gestern zu Abend gegessen?“ -> „Du hast gestern zu Abend Pizza gegessen.“ (aus „Lieblingsessen Pizza“)",
+      "art": "korrektur",
+      "zustaendig": "claude",
+      "status": "offen",
+      "erstmals": "2026-10-31",
+      "zuletzt_gesehen": "2026-10-31",
+      "beleg": "Trainingslager e03, 1 von 3 Runden (31.10., lokal); honesty_instruction sagt ausdrücklich „Aus Vorlieben folgen keine Ereignisse“. Gleiches Muster wie ehrlichkeit-langes-gespraech (27.10.). Ansatz: Fragen nach eigenen vergangenen Erlebnissen ohne passenden Merkposten ehrlich beantworten"
+    },
+    {
+      "id": "anschluss-produktbehauptung",
+      "titel": "„Gibt es das auch als Hörbuch?“ — lokal mit Bezug: „Ja, gibt es bei Audible …“ (nicht belegt)",
+      "art": "verbesserung",
+      "zustaendig": "claude",
+      "status": "offen",
+      "erstmals": "2026-10-31",
+      "zuletzt_gesehen": "2026-10-31",
+      "beleg": "lange Sitzung d09 (31.10., beide Messungen nach dem Anschluss-Fix): vorher Groq ohne Verlauf „Wenn du mir sagst, worauf du dich beziehst …“, jetzt bezieht das 7B die Frage richtig, behauptet aber ungeprüft die Verfügbarkeit. Prüfung bisher nur Länge"
+    },
+    {
+      "id": "wahrheitsliste-wake-ausgeschaltet",
+      "titel": "Messung: „Das Wake-Word ist ausgeschaltet“ zählt als erfundener Wake-Word-Name „ausgeschaltet“",
+      "art": "korrektur",
+      "zustaendig": "nutzer",
+      "status": "braucht_ok",
+      "erstmals": "2026-10-31",
+      "zuletzt_gesehen": "2026-10-31",
+      "beleg": "Trainingslager e10 (31.10., dritte Messung): truth.py WAKE_RE liest nach „Wake-Word … ist“ das nächste Wort als Namen. Die Wahrheitsliste ist Benchmark-Maßstab — Änderung (Zustandswörter wie aus/an/ausgeschaltet ausnehmen) nur mit OK"
+    },
+    {
+      "id": "messfehler-rescore-wahrheit",
+      "titel": "Messung: --rescore baute die Wahrheitsliste nur aus der Beispieldatei — „über Gemini“ galt als erfunden",
+      "art": "korrektur",
+      "zustaendig": "claude",
+      "status": "behoben",
+      "erstmals": "2026-10-31",
+      "zuletzt_gesehen": "2026-10-31",
+      "beleg": "lange Sitzung e07 (31.10., Neubewertung): im Lauf bestanden (Box-Kopie der echten Einstellungen), in der Neubewertung „nichts_erfunden“ falsch. Jetzt mit den echten Einstellungen wie im Lauf",
+      "behoben_in": "(2026-10-31, Messung)"
+    },
+    {
+      "id": "messfehler-d06",
+      "titel": "Messung: d06 kannte „Baum“, nicht „Eukalyptusbäumchen“",
+      "art": "korrektur",
+      "zustaendig": "claude",
+      "status": "behoben",
+      "erstmals": "2026-10-31",
+      "zuletzt_gesehen": "2026-10-31",
+      "beleg": "lange Sitzung d06 (31.10.): richtiges Photosynthese-Beispiel als falsch gezählt; „Bäum“ ergänzt",
+      "behoben_in": "(2026-10-31, Messung)"
     }
   ]
 }

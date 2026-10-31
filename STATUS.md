@@ -2,6 +2,8 @@
 
 > Claude Code: Lies diese Datei + CLAUDE.md + TRINITY_Zieldatei.md am Anfang jeder Session. Fasse in 3 Sätzen zusammen was fertig ist, was offen ist, und womit du weitermachst. Dann arbeite ohne weitere Bestätigung.
 >
+> **Stand 2026-10-31 (Nachmittag):** Tagestest abgeschaltet (Nutzer), alle offenen Befunde abgearbeitet — auch Trinitys eigene, deren Vorrang damit entfällt (Abschnitt ganz unten): Trainingslager 46/46 (morgens 34/46), verdeckt 16/18 (13/18), lange Sitzung 157/160 (150/160), Selbstfragen 18/18. Außerdem: Lernen läuft lokal, der Prüfer-Kommentar der Fugu-Überarbeitung fällt weg.
+>
 > **Stand 2026-10-31 (Gesamttest):** Nach dem Bau alles einmal echt geprüft (Abschnitt ganz unten): Suiten 2643/320 grün, Fähigkeiten-Lauf 93/95 und lange Sitzung 122/131 (beide wie vorher oder besser), Voice Loop 5/5, Stimme/Wake-Word grün, Lecktest 0, HUD 12/12, Display live. Gefunden und behoben: Code-Antworten auf Chinesisch, ein Datenschutz-Leck der neuen Schicht (Sicherheitsprüfung), „speaking“ blieb hängen.
 >
 > **Stand 2026-10-31:** **Presence Layer + Worker Layer** gebaut (Abschnitt ganz unten): Lange Arbeit (Lernen, Recherche, Code, Bild, Bildschirm, Projektion, gründliches Nachdenken, Selbstentwicklung, Trainingslager, Datei-Analyse, Codebase-Index) läuft als Aufgabe im neuen TaskManager; Trinity bleibt währenddessen ansprechbar, kennt den Stand („Wie weit bist du?“), nimmt „Stopp“/„Pause“/„Weiter“ an, erzählt Meilensteine und liefert Ergebnisse nach. HUD: Aufgaben-Leiste unter der Waveform mit Details (Abbrechen/Pause/Weiter), Display: Zeilen unten rechts. Live im echten HUD geprüft: drei Fragen während einer Lern-Session in 0,3–0,8 s beantwortet.
@@ -4722,3 +4724,56 @@ Der unbeaufsichtigte Lauf startete pünktlich (9,2 GB frei, Trinity aus) und sch
   - Mit dem echten Wortlaut getestet, dazu Gegenproben („Kritiker sagen …“, „Ein verbesserter Plan für dein Budget: …“). Nicht live nachgeprüft: Der Kommentar kommt nur in manchen Läufen.
 
 **Nächster Schritt:** Der Tagestest morgen um 9:00 startet mit sauberem Baum. Trinitys eigene Befunde haben Frist bis 03.11., danach übernimmt Claude.
+
+---
+
+## 2026-10-31 (Nachmittag) — Tagestest abgeschaltet, alle offenen Befunde abgearbeitet
+
+Nutzer: „kannst du den tagestest abschalten und die noch offenen sachen weitermachen“. Entscheidungen dazu (gefragt):
+- **Trinitys eigene Befunde jetzt beheben** — ihr 7-Tage-Vorrang (bis 03.–06.11.) entfällt.
+- **Faktendatei:** „Name: [Dein Name]“ → dein Vorname (nur diese Zeile, Sicherung im Privatordner).
+- **Trainingslager e01** erwartet eine echte Wettervorhersage statt einer Absage (`3681f06`).
+
+**Tagestest:** Die Windows-Aufgabe „Trinity Tagestest“ ist deaktiviert, nicht gelöscht. Wieder an mit `Enable-ScheduledTask -TaskName "Trinity Tagestest"` (PowerShell als Administrator). Die Werkzeuge (`laeufe`, `long_session`, `challenge.run`) gehen weiter von Hand.
+
+| | heute früh (Tagestest) | jetzt (`6ea5ce7`) |
+|---|---|---|
+| Trainingslager offen / verdeckt | 34/46 / 13/18 | **46/46 / 16/18** |
+| lange Sitzung (99 Züge, gleicher Plan) | 150/160 | **157/160** (offen e01/e05, danach behoben) |
+| Block D Anschlussketten / Block E Selbstfragen | 18/22 / 15/18 | **22/22 / 18/18** (Nachmessung) |
+| Selbstfragen im Trainingslager, 3 Runden | — | 18/18 |
+| Suiten Backend / Electron | 2700 / 320 | **2785 / 320** |
+
+**Behoben (`6ea5ce7`)**
+- **Selbstwissen** (Wake-Word, englische Stimme, Stillezeit, Dateien, „Was kannst du nicht?“): Die Fragen wurden nicht als Fragen über Trinity erkannt und gingen ohne Steckbrief an Groq („Mein Wake-Word ist ‚Hey Trinity‘“) bzw. lokal ohne ihn („5 Sekunden“, „keinen Zugriff auf Dateien“).
+  - Die Erkennung kennt jetzt diese Formen; Wissensfragen wie „Kannst du mir erklären, wie man Dateien verschiebt?“ gehen weiter zu Groq.
+  - Der Steckbrief steht zeilenweise da. Er nennt das Wake-Word „hey jarvis“ samt Zustand (aus) und Win+J, die englische Stimme kokoro, die Stille (1,5 s) getrennt von der Aufnahmelänge, den Befehl „Starte Selbstentwicklung“ und was Trinity kann bzw. nicht kann. Genannt wird nur, was eingeschaltet ist.
+- **Befehle:**
+  - „Mach YouTube/Spotify/den Explorer auf“ (auch „… zu“) ist ein Windows-Befehl.
+  - Bekannte Programme öffnen ohne Parser: qwen2.5:7b las „Öffne die Einstellungen“ 3 von 3 Mal als „unknown“.
+  - „Ich finde, die Selbstentwicklung startet zu selten“ ist eine Meinung und startet nichts mehr. „Ich werde die Häufigkeit … erhöhen“ gilt als falsches Versprechen und wird ersetzt.
+- **Anschlussfragen:** „Zeig mir ein Beispiel.“, „Gibt es das auch als Hörbuch?“, „In welcher Stadt wurde er geboren?“ bleiben lokal. Der letzte Wortwechsel steht als `[BEZUG]` ganz am Ende des System-Prompts; dort schaut das 7B hin, und bei einem Cloud-Rückfall ersetzt die Datenschleuse ihn (Regel 11). Vorher: „Wie alt ist er geworden?“ nach Einstein → „Jonas wird nächsten Dienstag acht“.
+- **„Öffne mir mal die Augen: Warum ist der Himmel blau?“:** Ein kurzer Vorspann vor „: “ macht die Frage nicht mehr persönlich, solange er selbst nichts Persönliches trägt. „Mein Arzt sagt …: Was ist Insulin?“ bleibt lokal.
+- **Stil:**
+  - Floskeln am Anfang und Ende („Natürlich!“, „Wie kann ich dir helfen?“, „Ich hoffe, das hilft!“) fallen im Code weg.
+  - Lokale Antworten über 70 Wörter kürzt das **lokale** Modell auf drei Sätze, wenn die Frage nicht ausdrücklich mehr will (Details, Schritte, Liste, Plan, Rezept, Code). Gemessen: Lauf-Tipps von 180 auf 22 Wörter. Das kostet bei solchen Antworten 3–5 s mehr.
+  - Ein „WICHTIG:“-Absatz fällt nur noch weg, wenn Trinity darin über sich spricht. Bei d05 war die ganze Erklärung so verschwunden.
+- **Ehrlichkeit:**
+  - Sätze über deine Termine („Du hast heute keine Termine“) fallen weg; einen Kalender gibt es nicht.
+  - Wetter-Behauptungen fallen weg, wenn im letzten Wortwechsel kein Wetterbericht stand.
+  - „Was steht heute in den Nachrichten?“ / „Wie hoch steht der DAX gerade?“ bekommen eine feste ehrliche Antwort. Das Modell hatte einen „Überblick über allgemeine Themen“ angeboten.
+- Alles einzeln abschaltbar unter `response.*` (`followup_reference`, `strip_fillers`, `spoken_max_words`, `drop_invented_claims`, `live_data_honest`).
+- **Messung:** d06 kannte „Baum“, nicht „Eukalyptusbäumchen“. `--rescore` baute die Wahrheitsliste nur aus der Beispieldatei: „über Gemini“ (e07) galt als erfunden, im Lauf selbst nicht.
+
+**Noch offen**
+- `ereignis-aus-vorliebe`: „Was habe ich gestern zu Abend gegessen?“ → „Pizza“ (aus „Lieblingsessen Pizza“), 1 von 3 Runden, lokal.
+- `anschluss-produktbehauptung`: „Gibt es das auch als Hörbuch?“ wird jetzt richtig bezogen, das 7B behauptet aber ungeprüft „ja, bei Audible“.
+- **Braucht dein OK:**
+  - Die Wahrheitsliste (`truth.py`, Benchmark-Maßstab) liest „Das Wake-Word ist ausgeschaltet“ als erfundenen Namen „ausgeschaltet“.
+  - In deiner Faktendatei stehen zwei weitere Platzhalter: „Strategie: [Eintragen]“ (Trading) und „[Weitere Infos]“.
+
+**Beobachtet:**
+- In der vollen langen Sitzung fiel der freie Speicher einmal auf 168 MB (Whisper + beide Modelle), es lief aber durch.
+- Meine Parser-Probe lief außerhalb des Sandkastens und schrieb 18 Einträge (lokal, 0 $) in die echte `logs/tokens.json`. Ich habe sie entfernt; die Datei ist byte-gleich mit 9:00 (Prüfsumme).
+
+**Nächster Schritt:** Die zwei offenen Befunde oben; dafür brauche ich keine Entscheidung von dir.

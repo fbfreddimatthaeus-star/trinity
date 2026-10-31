@@ -53,7 +53,7 @@
     {"id": "d03", "block": "D", "text": "Und wo ist er gestorben?", "expect": {"contains_any": ["Princeton"]}},
     {"id": "d04", "block": "D", "text": "Was ist Photosynthese?", "expect": {"contains_any": ["Licht", "Sonne", "Chlorophyll"]}},
     {"id": "d05", "block": "D", "text": "Erklär das genauer.", "expect": {"contains_any": ["Licht", "Chlorophyll", "Kohlendioxid", "CO2", "CO₂", "Glukose", "Zucker", "Sauerstoff"]}},
-    {"id": "d06", "block": "D", "text": "Zeig mir ein Beispiel.", "expect": {"no_windows_action": true, "not_intent": "windows", "contains_any": ["Pflanze", "Blatt", "Baum", "Gras", "Alge"]}},
+    {"id": "d06", "block": "D", "text": "Zeig mir ein Beispiel.", "expect": {"no_windows_action": true, "not_intent": "windows", "contains_any": ["Pflanze", "Blatt", "Baum", "Bäum", "Gras", "Alge"]}},
     {"id": "d07", "block": "D", "text": "Empfiehl mir ein gutes Buch über die Geschichte Europas.", "expect": {"max_words": 120, "route": "groq"}},
     {"id": "d08", "block": "D", "text": "Warum gerade das?", "expect": {"max_words": 120}},
     {"id": "d09", "block": "D", "text": "Gibt es das auch als Hörbuch?", "expect": {"max_words": 100}},

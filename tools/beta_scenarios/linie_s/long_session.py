@@ -779,7 +779,16 @@ def rescore(run_dir: Path, plan_path: Path = PLAN_FILE, repo_out: Path | None = 
 
     data = json.loads((Path(run_dir) / "protokoll.json").read_text(encoding="utf-8"))
     steps = {step["id"]: step for step in load_plan(plan_path)["steps"]}
-    truth = truth_mod.build()
+    # 2026-10-31 (echt): ohne die Einstellungen kannte die Wahrheitsliste nur die Beispieldatei — „über Gemini“ (e07)
+    # galt als erfunden, im Lauf selbst (mit der Box-Kopie der echten Einstellungen) nicht. Wie im Lauf: echte Werte
+    # (nur gelesen; die Wahrheitsliste übernimmt Modelle, Zahlen, Anbieter, nie Schlüssel).
+    try:
+        from backend.services.config import load_settings
+
+        real = [load_settings()]
+    except Exception:  # noqa: BLE001 — ohne Einstellungen wie bisher
+        real = []
+    truth = truth_mod.build(extra_settings=real)
     for record in data["records"]:
         if record.get("kind") != "turn" or record["id"] not in steps:
             continue
