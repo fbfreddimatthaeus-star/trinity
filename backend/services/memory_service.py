@@ -61,6 +61,20 @@ TRANSCRIPT_PATH = "Sessions/HEUTE-verlauf.md"
 RECALL_HEADER = "[RÜCKBLICK — wörtlich aus dem früheren Teil des heutigen Gesprächs]"
 MAX_RECALL_EXCHANGES = 2
 MAX_RECALL_CHARS = 240
+# Tagestest 2026-10-31 (k04, echt, erstmals seit dem Fix vom 28.10.): „Worüber haben wir ganz am Anfang gesprochen?“ ->
+# „über dein morgendliches Lauftraining, … Pasta und einen Wochenplan“ (Block J, Zug ~60) — der Gesprächsanfang stand
+# als Liste in [SESSION], das Modell nahm trotzdem die Zusammenfassung. Fragen nach dem Anfang bekommen jetzt die
+# ersten Wortwechsel des Tages wörtlich als Rückblick (die Stichwort-Suche fand dort nichts: nur Stoppwörter).
+# Nachmessung 31.10.: mit „wörtlich“ in der Überschrift zitierte k04 den Block als Markdown-Liste
+OPENING_RECALL_HEADER = ("[RÜCKBLICK — so hat das heutige Gespräch begonnen. Nenne die Themen kurz in eigenen Worten, "
+                         "ohne die Nachrichten zu zitieren]")
+_OPENING_ASK_RE = re.compile(r"\b(?:am|zu) (?:anfang|beginn)\b|\banfangs\b|\bat the (?:very )?(?:beginning|start)\b",
+                             re.IGNORECASE)
+MAX_OPENING_RECALL = 3
+MAX_OPENING_REPLY_CHARS = 160
+# Wortwechsel über angehängte Dateien (_file_talk_flags) stehen im Kontext und im Transkript der Kompression so
+FILE_TALK_USER_LABEL = "Nutzer (fragt zu einer angehängten Datei)"
+FILE_TALK_TRINITY_LABEL = "Trinity (über den Inhalt der Datei — keine Aussage über den Nutzer)"
 _LOOK_BACK_RE = re.compile(r"\b(?:vorhin|vorher|am anfang|anfangs|zu beginn|erinnere dich|erinnerst du dich|"
                            r"weißt du noch|was hatten wir|worüber haben wir|earlier|at the beginning|"
                            r"do you remember)\b", re.IGNORECASE)
@@ -487,12 +501,20 @@ class MemoryService:
         with self._session_lock:
             return len(self._parse_heute(self._ensure_today())[1])
 
-    def maybe_compress_session(self, model_router=None) -> bool:
+    def last_reply(self) -> str:
+        """Trinitys Antwort, wenn sie die letzte Nachricht des heutigen Verlaufs ist (sonst ""): der Bezug für
+        Rechen-Anschlussfragen (followup_math, Tagestest-Befund „rechenkette“ 2026-10-31)."""
+        with self._session_lock:
+            messages = self._parse_heute(self._ensure_today())[1]
+        return messages[-1]["text"] if messages and messages[-1]["role"] == "trinity" else ""
+
+    def maybe_compress_session(self, model_router=None, file_texts=frozenset()) -> bool:
         """
         Fasst Sessions/HEUTE.md zusammen, sobald >= compress_after Nachrichten
         im Verlauf stehen. Mit `model_router`: echte LLM-Zusammenfassung.
         Ohne: einfache Kürzung auf die letzten paar Nachrichten (kein Absturz
         ohne Router, Regel 4). Gibt True zurück wenn komprimiert wurde.
+        `file_texts`: Nachrichten, die zu Wortwechseln über Dateien gehören (siehe _file_talk_flags).
         """
         with self._session_lock:
             content = self._ensure_today()
@@ -501,21 +523,25 @@ class MemoryService:
             return False
 
         keep_tail = messages[-4:]
+        about_file = _file_talk_flags(messages, file_texts)
         previous, notes = _split_notes(summary)
         previous, opening = _split_notes(previous, OPENING_HEADER)
-        notes = _merge_notes(notes, [m["text"] for m in messages[:-4] if m["role"] == "user"
-                                     and _is_user_statement(m["text"])])
+        notes = _merge_notes(notes, [m["text"] for m, file_talk in zip(messages[:-4], about_file) if m["role"] == "user"
+                                     and not file_talk and _is_user_statement(m["text"])])
         if opening or not previous:                     # ohne bisherigen Anfang ist nur die erste Kompression der Anfang
             opening = _merge_opening(opening, [m["text"] for m in messages if m["role"] == "user"])
         if model_router is not None:
-            transcript = "\n".join(f"{'Nutzer' if m['role'] == 'user' else 'Trinity'}: {m['text']}" for m in messages)
+            transcript = "\n".join(f"{_speaker(m['role'], file_talk)}: {m['text']}"
+                                   for m, file_talk in zip(messages, about_file))
             earlier = f"Bisherige Zusammenfassung des heutigen Gesprächs:\n{previous}\n\n" if previous else ""
+            files_note = (" Was aus einer Datei stammt, ist keine Aussage über den Nutzer — schreib es als „Datei: …“."
+                          if any(about_file) else "")
             prompt = (
                 f"{earlier}Neue Nachrichten:\n{transcript}\n\n"
                 "Schreibe die Zusammenfassung des GANZEN heutigen Gesprächs neu: die bisherige Zusammenfassung plus "
                 "die neuen Nachrichten, höchstens 6 knappe Stichpunkte, zusammen unter 500 Zeichen — vor allem, welche "
                 "Themen in welcher Reihenfolge dran waren, auch die vom Anfang. Schreib Aussagen von Trinity als "
-                "„Trinity sagte …“. Erfinde nichts."
+                f"„Trinity sagte …“.{files_note} Erfinde nichts."
             )
             result = model_router.ask(
                 "Du fasst Gespräche knapp und sachlich zusammen, ohne etwas wegzulassen, was der Nutzer über sich "
@@ -577,6 +603,8 @@ class MemoryService:
         """Bei Rückfragen („Was hatten wir vorhin über X gesagt?“) die passendsten früheren Wortwechsel, wörtlich."""
         if not _LOOK_BACK_RE.search(current_message or ""):
             return ""
+        if _OPENING_ASK_RE.search(current_message):
+            return self._recall_opening(self._transcript_messages() + older)
         words = {w.lower() for w in _RECALL_WORD_RE.findall(current_message)} - _RECALL_STOPWORDS
         if not words:
             return ""
@@ -590,17 +618,36 @@ class MemoryService:
             if score:
                 exchanges.append((-score, i, m["text"], reply))
         best = sorted(sorted(exchanges)[:MAX_RECALL_EXCHANGES], key=lambda e: e[1])
-        lines = []
+        lines = [RECALL_HEADER] if best else []
         for _, _, question, reply in best:
             lines.append(f"Nutzer: {question[:MAX_RECALL_CHARS]}")
             if reply:
                 lines.append(f"Trinity: {reply[:MAX_RECALL_CHARS]}")
         return "\n".join(lines)
 
+    @staticmethod
+    def _recall_opening(messages: list[dict]) -> str:
+        """Die ersten Wortwechsel des Tages — ohne Grüße (unter drei Wörtern) und ohne Dateizeilen, wie der
+        Gesprächsanfang in der Zusammenfassung (_merge_opening). Kurzes Gespräch: alles steht ohnehin in [AKTIV]."""
+        lines = []
+        for i, m in enumerate(messages):
+            if len(lines) >= 2 * MAX_OPENING_RECALL:
+                break
+            question = " ".join(str(m["text"]).split("\n📎", 1)[0].split())
+            if m["role"] != "user" or question.startswith("📎") or len(question.split()) < 3:
+                continue
+            lines.append(f"Nutzer: {question[:MAX_RECALL_CHARS]}")
+            if i + 1 < len(messages) and messages[i + 1]["role"] == "trinity":
+                lines.append(f"Trinity: {' '.join(messages[i + 1]['text'].split())[:MAX_OPENING_REPLY_CHARS]}")
+        return "\n".join([OPENING_RECALL_HEADER, *lines]) if lines else ""
+
     # ------------------------------------------------------------------
-    def get_context(self, current_message: str = "", model_router=None, skip_texts=frozenset()) -> dict:
+    def get_context(self, current_message: str = "", model_router=None, skip_texts=frozenset(),
+                    file_texts=frozenset(), hide_file_talk: bool = False) -> dict:
         """`skip_texts`: Nachrichten aus HEUTE.md mit genau diesem Text bleiben draußen (Fragen zu einer neuen Datei
-        ohne die Wortwechsel zu früheren Dateien, Tagestest 2026-10-30)."""
+        ohne die Wortwechsel zu früheren Dateien, Tagestest 2026-10-30). `file_texts`: Nachrichten, die zu
+        Wortwechseln über Dateien gehören — sie stehen in [AKTIV] als solche beschriftet (_file_talk_flags), mit
+        `hide_file_talk` (Fragen nach dem Nutzer selbst, asks_about_the_user) fehlen sie ganz."""
         identity = self.identity()
         raw_facts = self.facts()
         # GATE "Kontext-Relevanz" — best-effort Auswahl, siehe
@@ -610,6 +657,10 @@ class MemoryService:
         summary, messages = self._parse_heute(content)
         if skip_texts:
             messages = [m for m in messages if m["text"] not in skip_texts]
+        flags = _file_talk_flags(messages, file_texts)
+        if hide_file_talk:
+            messages, flags = [m for m, file_talk in zip(messages, flags) if not file_talk], []
+        file_ids = {id(m) for m, file_talk in zip(messages, flags) if file_talk}
         active = messages[-8:]
         recall = self._recall(current_message, messages[:-8])
 
@@ -626,12 +677,11 @@ class MemoryService:
                  f"den Nutzer; Merkposten sind seine eigenen Worte von heute. Fragt er, was du über ihn weißt: zuerst die "
                  f"FAKTEN, dann getrennt, was er heute erzählt hat. Was hier und in den letzten Nachrichten nicht steht, "
                  f"weißt du über dieses Gespräch nicht.]\n{summary}") if summary else "",
-                f"{RECALL_HEADER}\n{recall}" if recall else "",
+                recall,
                 "[AKTIV — die letzten Nachrichten]" if active_subset else "",
             ]
             for m in active_subset:
-                label = "Nutzer" if m["role"] == "user" else "Trinity"
-                parts.append(f"{label}: {m['text']}")
+                parts.append(f"{_speaker(m['role'], id(m) in file_ids)}: {m['text']}")
             return "\n\n".join(p for p in parts if p)
 
         combined = _build(active)
@@ -679,6 +729,43 @@ def _cap_summary(text: str, limit: int = SUMMARY_MAX_CHARS) -> str:
     cut = text[:limit]
     boundary = max(cut.rfind("\n"), cut.rfind(". "))
     return (cut[:boundary + 1] if boundary > limit // 2 else cut).rstrip()
+
+
+def _file_talk_flags(messages: list[dict], file_texts=frozenset()) -> list[bool]:
+    """Tagestest-Befund „datei-als-nutzerinfo“ (2026-10-30, echt, Nachmessung f01/m19): nach einer Datei nannte Trinity
+    die Einladung daraus als Plan des Nutzers und „Pizza Hawaii“ (aus reizwoerter.txt) als sein Lieblingsessen — die
+    Wortwechsel zur Datei standen wie normale Nachrichten in [AKTIV] und im Transkript der Kompression. Welche
+    Nachrichten gehören zu einer Datei? Die Frage mit dem Platzhalter („📎 name“) und die Antwort direkt darauf erkennt
+    man am Text; Anschlussfragen zur Datei samt Antworten nennt `file_texts` (TrinityCore._file_talk_texts)."""
+    flags: list[bool] = []
+    for i, m in enumerate(messages):
+        text = str(m.get("text") or "")
+        flag = text.strip() in file_texts or (m.get("role") == "user" and "📎" in text)
+        if not flag and m.get("role") == "trinity" and i and flags[i - 1] and messages[i - 1].get("role") == "user":
+            flag = True
+        flags.append(flag)
+    return flags
+
+
+def asks_about_the_user(text: str) -> bool:
+    """Tagestest-Befund „datei-als-nutzerinfo“ (2026-10-31, Nachmessung, echt): trotz der Beschriftung nannte
+    qwen2.5:7b auf „Was ist mein Lieblingsessen?“ „Pizza Hawaii“ aus reizwoerter.txt (FAKTEN: Pizza) und zählte bei „Was
+    weißt du über mich?“ Feier und Startgeld aus den Dateien auf. Fragen nach dem Nutzer selbst (ich/mein/mich, keine
+    Rückblicke wie „Worüber haben wir vorhin gesprochen?“) sehen die Wortwechsel über Dateien deshalb gar nicht."""
+    from backend.services.specialists import fast_local_reason
+
+    text = str(text or "")
+    return (_ABOUT_ME_RE.search(text) is not None and not _LOOK_BACK_RE.search(text)
+            and fast_local_reason(text) == "persoenlich")
+
+
+_ABOUT_ME_RE = re.compile(r"\b(?:ich|mich|mir|mein\w*|i|me|my|mine)\b", re.IGNORECASE)
+
+
+def _speaker(role: str, about_file: bool = False) -> str:
+    if role == "user":
+        return FILE_TALK_USER_LABEL if about_file else "Nutzer"
+    return FILE_TALK_TRINITY_LABEL if about_file else "Trinity"
 
 
 def _is_user_statement(text: str) -> bool:

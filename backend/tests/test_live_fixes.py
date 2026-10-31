@@ -518,7 +518,7 @@ def test_compression_runs_in_the_background_one_at_a_time():
     started, release = threading.Event(), threading.Event()
     calls = []
 
-    def compress(model_router=None):
+    def compress(model_router=None, file_texts=frozenset()):
         calls.append(1)
         started.set()
         release.wait(5)

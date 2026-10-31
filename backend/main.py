@@ -35,7 +35,7 @@ from backend.agents.orchestrator import (
 from backend.agents.self_dev_orchestrator import SelfDevOrchestrator
 from backend.agents.web_research_agent import WebResearchAgent
 from backend.services import config as config_module
-from backend.services import diagnostics_service, language, self_optimize, token_log
+from backend.services import diagnostics_service, followup_math, language, self_optimize, token_log
 from backend.services.budget_guard import BudgetGuard
 from backend.services.challenge_service import ChallengeService
 from backend.services.challenge_service import describe as describe_challenge_run
@@ -63,7 +63,7 @@ from backend.services.image_gen_service import ImageGenService
 from backend.services.llm_service import LLMService
 from backend.services.local_llm_service import LocalLLMError, LocalLLMService, model_installed
 from backend.services.logger import setup_logging
-from backend.services.memory_service import MemoryService
+from backend.services.memory_service import MemoryService, asks_about_the_user
 from backend.services.model_router import ModelRouter, interactive_turn
 from backend.services.presence_service import PresenceService
 from backend.services.proactive_agent import ProactiveAgent
@@ -1047,7 +1047,9 @@ class TrinityCore:
             # eine lange persönliche Nachricht (309 Zeichen, „mein Schreibtisch … mein Postfach“) wurde „complex“ und
             # ging über die Cloud-Kette an Groq — lange Nachrichten und Anschlussfragen bleiben lokal wie beim Schnellweg.
             task_type = "default"
-        result = self._fast_answer(text, task_type)
+        result = self._followup_math(text)
+        if result is None:
+            result = self._fast_answer(text, task_type)
         if result is None:
             result = self._local_answer(text, task_type, on_chunk)
         if result.get("source") != "fallback" and _foreign_run(str(result.get("text") or "")):
@@ -1116,7 +1118,8 @@ class TrinityCore:
         last_decision = getattr(self.router, "last_decision", None)
         # Groq-Antworten haben keine RoutingDecision dieses Turns — die alte des vorigen Turns hielte Fugu sonst
         # für ein gescheitertes lokales Modell
-        decision = last_decision() if callable(last_decision) and not result.get("fast") else None
+        decision = last_decision() if callable(last_decision) and not (
+            result.get("fast") or result.get("computed")) else None
         if isinstance(decision, RoutingDecision):
             meta["routing"] = decision.model_dump()
         if self.feedback_buttons and result.get("source") != "fallback":
@@ -1162,9 +1165,11 @@ class TrinityCore:
             return False
         self._compress_pending = False
 
+        file_texts = self._file_talk_texts()
+
         def _run() -> None:
             try:
-                self.memory.maybe_compress_session(model_router=self.router)
+                self.memory.maybe_compress_session(model_router=self.router, file_texts=file_texts)
             except Exception as exc:  # noqa: BLE001 — Regel 4: eine Zusammenfassung darf nie etwas kippen
                 logger.warning("Sitzung konnte nicht zusammengefasst werden: %s", exc)
             finally:
@@ -1175,7 +1180,8 @@ class TrinityCore:
 
     def _local_answer(self, text: str, task_type: str, on_chunk=None) -> dict:
         """Der lokale Weg mit vollem Gedächtnis-Kontext (identity, Fakten, Sitzung, Skills)."""
-        context = self.memory.get_context(current_message=text, model_router=self.router)
+        context = self.memory.get_context(current_message=text, model_router=self.router,
+                                          file_texts=self._file_talk_texts(), hide_file_talk=asks_about_the_user(text))
         system_prompt = context["combined"] or SYSTEM_PROMPT_DEFAULT
         # Learn Mode (2026-09-23): passt die Frage zu einem gelernten Skill (oder
         # ist einer im Skills-Panel aktiviert), kommt dessen Wissen als eigener
@@ -1197,6 +1203,26 @@ class TrinityCore:
             kwargs["on_chunk"] = on_chunk
         with interactive_turn():  # 2.3: Timeouts dieser (vom Nutzer gestellten) Anfrage sichtbar machen
             return self.router.ask(system_prompt, [{"role": "user", "content": text}], **kwargs)
+
+    def _followup_math(self, text: str) -> dict | None:
+        """Tagestest-Befund „rechenkette“ (2026-10-30/31, echt): „Und das mal drei?“ nach „18.“ -> „45.“, „Und das plus
+        15?“ nach „… ist 90.“ -> „75.“ — kurze Rechen-Anschlussfragen rechnet jetzt der Code mit dem Ergebnis der
+        vorigen Antwort (followup_math). Passt etwas nicht eindeutig: None, das Modell antwortet wie bisher.
+        `response.followup_math: false` schaltet es ab (Regel 9)."""
+        if not cfg_get(self.settings, "response.followup_math", True):
+            return None
+        try:
+            previous = self.memory.last_reply()
+            if not isinstance(previous, str):
+                return None
+            reply = followup_math.answer(text, previous, english=self._reply_language(text) == language.ENGLISH)
+        except Exception as exc:  # noqa: BLE001 — Regel 4: dann rechnet das Modell
+            logger.debug("Rechen-Anschlussfrage nicht im Code beantwortet: %s", exc)
+            return None
+        if reply is None:
+            return None
+        logger.info("Rechen-Anschlussfrage im Code beantwortet: %r -> %r", text[:60], reply)
+        return {"text": reply, "source": "orchestrator", "computed": True}
 
     def _fast_answer(self, text: str, task_type: str) -> dict | None:
         """Ziel-Architektur Rolle 5, Nutzer-Entscheidung 2026-10-22: kurze Alltags- und Wissensfragen zuerst zu
@@ -2114,6 +2140,11 @@ class TrinityCore:
         finally:
             self._answer_tls.fresh_files = None
 
+    def _file_talk_texts(self) -> frozenset:
+        """Tagestest-Befund „datei-als-nutzerinfo“ (2026-10-30): alle Wortwechsel über Dateien von heute (dieser Lauf) —
+        MemoryService beschriftet sie im Kontext, damit Datei-Inhalte nicht als Aussagen über den Nutzer gelten."""
+        return frozenset([*getattr(self, "_file_talk", []), *getattr(self, "_earlier_file_talk", [])])
+
     def _turn_uses_the_file(self, text: str) -> bool:
         """Läuft diese Chat-Frage über die Datei im Gespräch? Eine Frage, die für sich steht („Wie viele Kontinente gibt
         es?“), nimmt den normalen Weg (Groq-Schnellweg) und verbraucht dabei einen Datei-Zug; eine, die ausdrücklich
@@ -2222,7 +2253,8 @@ class TrinityCore:
         # Datei fasste das ganze Gespräch samt früherer Dateien zusammen, das Reisebudget bekam den „Transporter“ aus dem
         # Umzugsplan — die Wortwechsel zu den alten Dateien standen in [AKTIV], die Anweisung „nur dieser Datei“ half nicht
         context = self.memory.get_context(current_message=text, model_router=self.router,
-                                          skip_texts=frozenset(self._earlier_file_talk))
+                                          skip_texts=frozenset(self._earlier_file_talk),
+                                          file_texts=self._file_talk_texts())
         system_prompt = (context["combined"] or SYSTEM_PROMPT_DEFAULT) + "\n\n" + block
         system_prompt += VOICE_STYLE_INSTRUCTION + honesty_instruction() + STYLE_REMINDER
         english = self._reply_language(text) == language.ENGLISH

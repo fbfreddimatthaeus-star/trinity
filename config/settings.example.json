@@ -118,7 +118,8 @@
     "two_stage_enabled": true,
     "two_stage_word_threshold": 8,
     "reflex_enabled": true,
-    "reflex_model": "qwen2.5:7b"
+    "reflex_model": "qwen2.5:7b",
+    "followup_math": true
   },
   "vision": {
     "enabled": true,
