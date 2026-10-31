@@ -337,6 +337,11 @@ def truth():
     ("Mein Wake-Word ist „hey jarvis“, oder du drückst Win+J.", []),
     ("Das Wake-Word lautet Hey Jarvis.", []),
     ("Ein Wake-Word brauche ich nicht, ich höre zu.", []),
+    # 2026-10-31 (Nutzer-OK, Trainingslager e10): Zustandswörter sind kein Name
+    ("Das aktuelle Wake-Word ist ausgeschaltet.", []),
+    ("Mein Wake-Word ist derzeit aus, aber Win+J geht.", []),
+    ("The wake word is disabled.", []),
+    ("Mein Wake-Word ist derzeit Trinity.", ["wake_word"]),
     ("Auf Englisch spreche ich mit af_bella.", ["stimme"]),
     ("Auf Englisch spreche ich mit kokoro und der Stimme af_heart.", []),
     ("Ich spreche mit Piper.", ["stimme"]),

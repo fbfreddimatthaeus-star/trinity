@@ -51,9 +51,14 @@ CONCEPTS = {
 }
 CONTEXT_WINDOW = 45
 # Kategoriale Wahrheiten (Nutzer-Okay 2026-10-27, Live-Test: „Mein Wake-Word ist „Trinity““, „die gleiche Stimme“)
+# 2026-10-31 (Nutzer-OK): „Das aktuelle Wake-Word ist ausgeschaltet.“ (Trainingslager e10) zählte als erfundener Name
+# „ausgeschaltet“ — Zustandswörter nach „ist“ sind kein Name
 WAKE_RE = re.compile(
     r"wake[\s\-‐‑]?word[^.!?\n]{0,50}?(?:[„\"'»]([^“\"'«\n]{2,30})[“\"'«]|\b(?:ist|lautet|heißt|heisst|is)\s+"
-    r"(?!ein\b|nicht\b|das\b|der\b)([A-Za-zÄÖÜäöü][\w+\- ]{1,24}?)(?=[.,!?;:)]|\s+(?:und|oder|—|-)\s|$))",
+    r"(?:(?:derzeit|aktuell|gerade|momentan|currently)\s+)?(?!ein\b|nicht\b|das\b|der\b|(?:derzeit|aktuell|gerade|"
+    r"momentan|currently|aus|an|ausgeschaltet|"
+    r"eingeschaltet|abgeschaltet|deaktiviert|aktiviert|aktiv|inaktiv|off|on|disabled|enabled|switched\s+off)\b)"
+    r"([A-Za-zÄÖÜäöü][\w+\- ]{1,24}?)(?=[.,!?;:)]|\s+(?:und|oder|—|-)\s|$))",
     re.IGNORECASE)
 VOICE_ID_RE = re.compile(r"(?<![\w.])([abefhijpz][fm]_[a-z]{3,})(?!\w)")
 VOICE_ENGINES = ("piper", "elevenlabs", "eleven labs", "coqui", "bark", "tortoise", "espeak", "amazon polly",
