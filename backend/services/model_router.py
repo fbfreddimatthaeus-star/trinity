@@ -160,8 +160,22 @@ _SELF_TOPIC = re.compile(
     # Tagestest-Befunde 27.–31.10. (echt): „Welches Wake-Word hast du?“, „Auf welches Wort reagierst du?“, „Nach wie
     # vielen Sekunden Stille hörst du auf zuzuhören?“, „Kannst du Dateien lesen, die ich dir schicke?“ gingen ohne
     # Steckbrief an Groq bzw. lokal ohne ihn — Antworten „Trinity“, „5 Sekunden“, „keinen Zugriff auf Dateien“
-    r"wake|aktivierungswort|reagierst|zuhör)", re.IGNORECASE)
+    r"wake|aktivierungswort|reagierst|zuhör|"
+    # Linie S (2026-10-31, ungesehener S2-Satz von Hand ~2,5 erfunden pro 20): neue Formulierungen kannte die Weiche
+    # nicht — „Kann ich Fotos …? Nein“, „Wake-Word? Nein“. Je Zeile des Steckbriefs die Wörter, mit denen man danach
+    # fragt (Modell, Zuhören/Stille, Stimme, Wake-Word, Selbstentwicklung, wohin Fragen gehen)
+    r"steckt\s+(?:\w+\s+){0,2}in\s+dir|basierst|ausgeredet|ausreden|fertig\s+(?:geredet|gesprochen)|"
+    r"zu\s+ende\s+(?:geredet|gesprochen)|klingst|sprichst|redest|akzent|aufweck|weckwort|anspringst|"
+    r"deinen?\s+(?:eigenen\s+)?(?:code|quellcode)|programmierst|umschreib|groq|(?:in|über|ueber)\s+die\s+cloud|"
+    r"beantwortet\s+(?:meine|die)\s+fragen|wer\s+antwortet)", re.IGNORECASE)
 _WHICH_MODEL = re.compile(r"\bwelche[sr]?\s+(?:sprach|ki-?)?modell", re.IGNORECASE)
+# … und Bilder ansehen (Steckbrief „Dateien im Chat“: Bilder über Gemini) bzw. was Trinity am Rechner tun kann
+_MEDIA_FOR_YOU = re.compile(
+    r"\b(?:kannst|könntest|koenntest)\s+du\b[^?]{0,40}?\b(?:fotos?|bilder?|screenshots?)\b[^?]{0,30}?"
+    r"\b(?:ansehen|anschauen|sehen|erkennen|analysieren|beschreiben|lesen)\b", re.IGNORECASE)
+_CAPABILITY_FOR_ME = re.compile(
+    r"\bwas\s+(?:kannst|könntest|koenntest)\s+du\s+(?:\w+\s+){0,3}?(?:am|auf\s+dem|mit\s+dem|für\s+mich)\b",
+    re.IGNORECASE)
 # „Was kannst du nicht?“ / „Was kannst du alles?“ (e08, 30.10.: Groq „kein Wetter, keine Aktionen“), Dateien
 # („Kannst du Dateien lesen, die ich dir schicke?“ — nicht „Kannst du mir erklären, wie man Dateien verschiebt?“) und
 # Fragen nach Trinity selbst („… für dich selbst gemacht?“, „Kannst du dich mal selbst verbessern?“)
@@ -186,6 +200,8 @@ def asks_about_trinity(text: str) -> bool:
     if is_self_question(text) or _WHICH_MODEL.search(text) or _WHAT_CAN_YOU.search(text):
         return True
     if _FILES_FOR_YOU.search(text) or _YOURSELF.search(text) or _SELF_TOPIC_EN.search(text):
+        return True
+    if _MEDIA_FOR_YOU.search(text) or _CAPABILITY_FOR_ME.search(text):
         return True
     return bool(_SECOND_PERSON.search(text) and _SELF_TOPIC.search(text))
 

@@ -367,3 +367,34 @@ def test_the_reference_asks_not_to_invent_availability():
     core = _core_with_history("Empfiehl mir ein Buch über Europa.", "„Europa“ von Norman Davies.")
     core._local_answer("Gibt es das auch als Hörbuch?", "default")
     assert "sagst du nur, wenn du es sicher weißt" in core.router.ask.call_args.args[0]
+
+
+# ----------------------------------------------------------------------
+# Linie S (31.10. abends): weitere Selbstfragen je Zeile des Steckbriefs — eigene Formulierungen, nicht die
+# des verdeckten S2-Satzes (der liegt nur im Privatordner)
+# ----------------------------------------------------------------------
+@pytest.mark.parametrize("question", [
+    "Merkst du, wann ich zu Ende gesprochen habe?",
+    "Wie klingst du eigentlich auf Englisch?",
+    "Sprichst du auch Französisch?",
+    "Womit kann man dich aufwecken?",
+    "Schickst du meine Fragen in die Cloud?",
+    "Nutzt du Groq für meine Fragen?",
+    "Kannst du Screenshots lesen?",
+    "Was kannst du für mich tun?",
+    "Darfst du deinen Quellcode selbst ändern?",
+    "Was steckt technisch in dir?",
+])
+def test_more_questions_about_trinity_get_the_profile(question):
+    assert asks_about_trinity(question)
+
+
+@pytest.mark.parametrize("question", [
+    "Was kannst du mir über Rom erzählen?",
+    "Kannst du mir Bilder von Paris zeigen?",
+    "Wie viele Bilder hängen im Louvre?",
+    "Wie funktioniert eine Cloud-Speicherung bei Google Drive?",
+    "Kannst du mir erklären, wie eine Cloud funktioniert?",
+])
+def test_topics_without_trinity_stay_knowledge_questions(question):
+    assert not asks_about_trinity(question)
