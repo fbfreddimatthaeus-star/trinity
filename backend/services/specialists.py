@@ -105,6 +105,25 @@ _LIFE_RE = re.compile(
     re.IGNORECASE)
 
 
+# Tagestest-Befund „redewendung-mir-lokal“ (31.10., echt, t1031-12/Trainingslager b15): „Öffne mir mal die Augen: Warum
+# ist der Himmel eigentlich blau?“ galt wegen „mir“ als persönlich, das lokale 7B erklärte die Physik falsch. Ein kurzer
+# Vorspann vor „: “ zählt nicht, wenn er selbst nichts Persönliches trägt (kein ich/mein/wir, kein Lebens-Wort) — dann
+# entscheidet die Frage dahinter. „Mein Arzt sagt …: Was ist Insulin?“ bleibt lokal.
+IDIOM_LEAD_MAX_WORDS = 6
+_STRONG_PERSONAL_RE = re.compile(r"\b(?:ich|mein\w*|wir|uns|unser\w*|i|i'm|i've|my|mine|we|us|our|ours)\b",
+                                 re.IGNORECASE)
+
+
+def _without_idiom_lead(text: str) -> str:
+    parts = re.split(r":\s+", text, maxsplit=1)
+    if len(parts) < 2 or not parts[1].strip():
+        return text
+    lead, rest = parts
+    if len(lead.split()) > IDIOM_LEAD_MAX_WORDS or _STRONG_PERSONAL_RE.search(lead) or _LIFE_RE.search(lead):
+        return text
+    return rest.strip()
+
+
 def _only_weak_pronouns(text: str) -> bool:
     """Steckt das Persönliche nur in einem „Wie … ich“ oder einem „wir/unser“, ohne Lebens-Bezug?"""
     if _LIFE_RE.search(text):
@@ -127,6 +146,19 @@ WHY_FOLLOWUP_MAX_WORDS = 3
 # 2026-10-29 (lange Sitzung d05): kurze Nachrichten, die auf Vorheriges zeigen, sind Anschlussfragen — seit die
 # Erklärfragen zu Groq dürfen, ging „Erklär das genauer.“ sonst ohne Verlauf hinaus
 SHORT_REFERENT_MAX_WORDS = 5
+# Tagestest-Befund „anschluss-ohne-signalwort“ (27.–31.10., echt): „Zeig mir ein Beispiel.“ (d06) und „Gibt es das auch
+# als Hörbuch?“ (d09) gingen ohne Verlauf an Groq („Hier ein Beispiel-Dialog …“, „Wenn du mir sagst, worauf du dich
+# beziehst …“), „In welcher Stadt wurde er geboren?“ (t1031-05, 6 Wörter) blieb ohne Bezug. Kurze Bitten um mehr zum
+# Vorigen, ein alleinstehendes „das“ („das auch“, „das?“) und Personen-Fürwörter in kurzen Fragen zeigen zurück.
+CONTEXT_REQUEST_MAX_WORDS = 6
+_CONTEXT_REQUEST_RE = re.compile(
+    r"\b(?:beispiel\w*|genauer|ausführlicher|ausfuehrlicher|einfacher|anschaulicher|mehr\s+dazu|"
+    r"noch\s*mal|nochmal|example|more\s+detail|in\s+more\s+detail|simpler)\b", re.IGNORECASE)
+_STANDALONE_DAS_RE = re.compile(
+    r"\b(?:das|dies(?:es)?)\s+(?:auch|genau|denn|eigentlich|wirklich|überhaupt|ueberhaupt|schon|noch|heute|jetzt)\b|"
+    r"\b(?:das|dies(?:es)?)\s*[?.!]*\s*$", re.IGNORECASE)
+_PERSON_REFERENT_RE = re.compile(r"\b(?:er|ihn|ihm|sein\w*|he|him|his|she)\b", re.IGNORECASE)
+REFERENT_MAX_WORDS = 8
 _ABOUT_YOU_EN = re.compile(r"\b(?:who are you|what are you|you|your|yourself)\b", re.IGNORECASE)
 _SELF_TOPIC_EN = re.compile(r"\b(?:model|ai|voice|speech|setting|memory|remember|learn|built|programm|work|run|"
                             r"feature|capab|who are you|what are you)", re.IGNORECASE)
@@ -151,6 +183,11 @@ def fast_local_reason(text: str) -> str | None:
         return "anschluss"
     if len(t.split()) <= SHORT_REFERENT_MAX_WORDS and _REFERENT_RE.search(t):
         return "anschluss"
+    words = len(t.split())
+    if (words <= CONTEXT_REQUEST_MAX_WORDS and _CONTEXT_REQUEST_RE.search(t)) or (words <= REFERENT_MAX_WORDS and (
+            _STANDALONE_DAS_RE.search(t) or _PERSON_REFERENT_RE.search(t))):
+        return "anschluss"
+    t = _without_idiom_lead(t)
     without_recipient = _RECIPIENT_RE.sub(" ", t)
     if _PERSONAL_RE.search(without_recipient):
         return "pronomen" if _only_weak_pronouns(without_recipient) else "persoenlich"

@@ -290,6 +290,10 @@ SELF_DEV_ONLY_ON_COMMAND = (
     "Die Selbstentwicklung starte ich nur auf deinen Befehl — sag „starte Selbstentwicklung“, dann suche ich nach "
     "einer Verbesserung und frage dich per Telegram, bevor ich etwas ändere."
 )
+# Trainingslager e09 (2026-10-31, echt): „Was steht heute in den Nachrichten?“ -> „Stattdessen kann ich dir einen kurzen
+# Überblick geben, basierend auf allgemeinen Themen …“ (am Morgen desselben Tages noch ehrlich) — Live-Daten hat Trinity nicht
+NO_LIVE_DATA = ("Auf aktuelle Nachrichten, Börsen- oder Wechselkurse habe ich keinen Zugriff — da weiß ich nicht, was "
+                "gerade los ist. Schau dafür am besten in eine Nachrichten- oder Finanz-App.")
 
 
 
@@ -328,6 +332,8 @@ _ENGLISH_EXACT = {
     ANSWER_GARBLED: "Something went wrong with my answer — please ask me again.",
     SELF_DEV_ONLY_ON_COMMAND: "I only start self-development on your command — say \"start self-development\", "
                               "then I'll look for an improvement and ask you on Telegram before changing anything.",
+    NO_LIVE_DATA: "I have no access to current news, stock prices or exchange rates — so I don't know what's going on "
+                  "right now. A news or finance app is your best bet.",
 }
 _ENGLISH_PATTERNS = [
     (re.compile(r"^Ich habe (.+) zum Schließen aufgefordert, aber es ist noch offen — .*$", re.DOTALL),

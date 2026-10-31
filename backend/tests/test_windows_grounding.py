@@ -63,8 +63,13 @@ def test_programs_and_pages_that_the_user_never_named_are_not_started(text, comm
 ])
 def test_named_programs_still_open_also_under_another_name(text, name):
     orch, control = make({"action": "open_app", "args": {"name": name}})
-    assert orch.handle_windows(text) == f"{name} geöffnet."
-    control.start_app.assert_called_once_with(name)
+    reply = orch.handle_windows(text)
+    control.start_app.assert_called_once()
+    # seit 2026-10-31 öffnen bekannte Programme ohne Parser unter dem Namen aus dem Satz („Rechner“ statt „Calculator“,
+    # Tagestest-Befund befehl-einstellungen) — es muss dasselbe Programm sein
+    opened = control.start_app.call_args.args[0]
+    assert opened == name or control.app_aliases(opened) & control.app_aliases(name), (opened, name)
+    assert reply == f"{opened} geöffnet."
 
 
 def test_closing_a_named_program_still_works():

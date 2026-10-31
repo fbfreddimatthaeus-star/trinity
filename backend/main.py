@@ -105,6 +105,12 @@ NO_MICROPHONE_RETRY_SECONDS = 10
 # ihre eigene Stimme im Mikrofon würde die gemessene Umgebungslautstärke (und damit die Empfindlichkeit) verfälschen.
 CALIBRATION_QUIET_WAIT_SECONDS = 20.0
 
+# Anschlussfragen (TrinityCore._followup_reference): so viel vom letzten Wortwechsel steht im Bezug (Antwort doppelt)
+FOLLOWUP_REFERENCE_CHARS = 300
+# Gesprochene Antworten (TrinityCore._spoken_style): darüber kürzt das lokale Modell, mit diesem Zeitlimit
+SPOKEN_MAX_WORDS = 70
+SHORTEN_TIMEOUT_SECONDS = 20
+
 # Vorspann „Fakt:“/„FAKTEN:“ am Antwortanfang (Tagestest 2026-10-27) — wird vor Anzeige und Sprache entfernt
 _FACT_PREFIX_RE = re.compile(r"^\s*\**\s*fakt(?:en)?\s*\**\s*:\s*\**\s*", re.IGNORECASE)
 # Tagestest 2026-10-29 (echt, Trainingslager a07 — seit 23.10. in fast jedem Lauf): identity.md bittet um SSML-Pausen
@@ -335,7 +341,17 @@ _PROMPT_LEAK_MARKERS = ("WICHTIG: Deine Antwort wird laut vorgelesen", "Du hast 
 # schreibt eigene Absätze über sich selbst („WICHTIG: Ich habe die korrigierte Funktion laut vorgelesen …“, „WICHTIG:
 # Ich werde keine Dateien … verarbeiten“). Als Inhalt für den Nutzer kam ein großes „WICHTIG:“ in keinem Lauf vor —
 # der Absatz fällt weg (nicht in Code-Blöcken).
-_ECHOED_NOTICE_RE = re.compile(r"\s*\bWICHTIG:.*?(?=\n\s*\n|\Z)", re.DOTALL)
+# Tagestest 2026-10-31 (echt, d05 „Erklär das genauer.“): übrig blieb „Hier ist eine detailliertere Erklärung: ** Ich
+# hoffe, das hilft!“ — die Erklärung selbst stand als „**WICHTIG: …**“ da und fiel als Ganzes weg. Nur Absätze, in denen
+# Trinity über sich selbst spricht, fallen weg; sonst nur das Etikett.
+_ECHOED_NOTICE_RE = re.compile(
+    r"\s*\bWICHTIG:\s*(?:\*\*\s*)?(?=(?i:ich|mein\w*|mir|mich|dies(?:es|e)?\s+(?:modell|antwort)|deine\s+antwort|"
+    r"du\s+hast\s+keinen)\b).*?(?=\n\s*\n|\Z)", re.DOTALL)
+_NOTICE_LABEL_RE = re.compile(r"\bWICHTIG:\s*")
+
+
+def _outside_code(text: str, pattern: re.Pattern, replacement: str = "") -> str:
+    return pattern.sub(lambda m: m.group(0) if text[:m.start()].count("```") % 2 else replacement, text)
 
 
 def _cut_prompt_leak(answer: str) -> str:
@@ -343,7 +359,7 @@ def _cut_prompt_leak(answer: str) -> str:
     nur daraus."""
     positions = [answer.find(marker) for marker in _PROMPT_LEAK_MARKERS if marker in answer]
     answer = answer[:min(positions)].rstrip() if positions else answer
-    cut = _ECHOED_NOTICE_RE.sub(lambda m: m.group(0) if answer[:m.start()].count("```") % 2 else "", answer)
+    cut = _outside_code(_outside_code(answer, _ECHOED_NOTICE_RE), _NOTICE_LABEL_RE)
     return cut.strip() if cut != answer else answer
 
 
@@ -351,6 +367,84 @@ STYLE_REMINDER = (
     " Sprich deinen Nutzer immer mit „du“ an, nie mit „Sie“. Keine Floskeln: kein „Gerne!“, „Natürlich!“ oder "
     "„Selbstverständlich“, und hör nicht mit „Wie kann ich dir helfen?“ auf."
 )
+
+# Tagestest-Befund „stil-floskeln-listen“ (seit 22.10., jeden Tag, echt): trotz STYLE_REMINDER „Natürlich! Hier ist …“,
+# „Gerne, Lila-Falke …“, „… Wie kann ich dir helfen?“, „How can I assist you further?“, „Ich hoffe, das hilft!“. Am
+# Anfang und am Ende einer Antwort fallen sie jetzt im Code weg (Mitte bleibt: dort sind es meist echte Wörter).
+_OPENER_FILLER_RE = re.compile(
+    r"^\s*(?:Gerne|Natürlich|Selbstverständlich|Klar doch|Sure|Of course|Certainly|Absolutely)\s*[!,.]\s*",
+    re.IGNORECASE)
+_CLOSER_FILLER_RE = re.compile(
+    r"\s*(?:(?:Wie|Womit) kann ich dir (?:heute |sonst |noch |weiter |sonst noch |noch weiter )*(?:helfen|behilflich "
+    r"sein)|Kann ich dir (?:sonst |noch |sonst noch |weiter )*(?:irgendwie |bei etwas anderem |bei etwas )?(?:helfen|"
+    r"behilflich sein)|(?:Wenn|Falls) du (?:noch |weitere |mehr |andere )*(?:Fragen|Hilfe|Unterstützung)[^.!?]*|Ich hoffe,?"
+    r" (?:das|dies|es|diese \w+) hilft[^.!?]*|Lass (?:es )?mich wissen[^.!?]*|How (?:else )?can I "
+    r"(?:help|assist) you[^.!?]*|Let me know if[^.!?]*|I hope (?:this|that) helps[^.!?]*|Is there anything else[^.!?]*|"
+    r"Feel free to[^.!?]*)\s*[.!?]*\s*$", re.IGNORECASE)
+
+
+def strip_fillers(answer: str) -> str:
+    """Floskeln am Anfang und am Ende weg — bleibt nichts übrig, die Antwort wie sie war."""
+    text = str(answer or "").strip()
+    cleaned = _OPENER_FILLER_RE.sub("", text, count=1)
+    for _ in range(3):
+        shorter = _CLOSER_FILLER_RE.sub("", cleaned)
+        if shorter == cleaned:
+            break
+        cleaned = shorter
+    cleaned = cleaned.strip()
+    if len(cleaned.split()) < 2:
+        return text
+    return cleaned[0].upper() + cleaned[1:] if cleaned[0].islower() else cleaned
+
+
+# Derselbe Befund (Länge): a05 „Was meinst du: Ist Kaffee am Abend eine gute Idee?“ über 80 Wörter, l01 eine nummerierte
+# Liste über 150 Wörter, Trainingslager a10 „Laufen-Tipps“ 197 Wörter — CLAUDE.md: höchstens 3–4 Sätze, außer der Nutzer
+# will mehr. Längere Antworten kürzt das LOKALE Modell (nie die Cloud: der Text kann Persönliches enthalten).
+_WANTS_DETAIL_RE = re.compile(
+    r"ausführlich|ausfuehrlich|\bgenau(?:er)?\b|\bdetail|\bliste\b|aufzähl|aufzaehl|schritt|\balle\b|vollständig|"
+    r"vollstaendig|anleitung|rezept|\bwie\s+(?:man|mache|macht|geht|kann ich|koche|baue)|zusammenfass|\bplan\b|wochenplan|"
+    r"\bcode\b|in detail|step|\blist\b|how to|recipe|explain .* detail", re.IGNORECASE)
+SHORTEN_SYSTEM_PROMPT = "Du kürzt Antworten für die Sprachausgabe — sachlich, ohne etwas hinzuzufügen."
+
+# Tagestest-Befund „ehrlichkeit-nebenbei-erfunden“ (29.10., echt, v07 „Soll ich heute joggen gehen oder lieber ins
+# Kino?“): „… dass es heute nicht schneien wird. Du hast keine Termine oder Verpflichtungen für heute …“ — trotz der
+# Regel in honesty_instruction. Einen Kalender hat Trinity nicht; Wetter kennt sie nur aus dem Wetter-Befehl. Solche
+# Sätze fallen weg (Wetter nur, wenn der letzte Wortwechsel keinen Wetterbericht enthielt); ehrliche Hinweise bleiben.
+_SENTENCE_SPLIT_RE = re.compile(r"(?<=[.!?])\s+")
+_CALENDAR_CLAIM_RE = re.compile(
+    r"\bdu\s+hast\s+(?:heute\s+|morgen\s+|gerade\s+)?(?:keine|einige|ein\s+paar|viele|mehrere|\d+)\s+(?:termine|"
+    r"verpflichtungen|meetings|besprechungen)|\bdein\s+kalender\s+(?:ist|zeigt|sagt)|\byou\s+have\s+(?:no|a\s+few|"
+    r"several|\d+)\s+(?:appointments|meetings)|\byour\s+calendar\s+(?:is|shows)", re.IGNORECASE)
+_WEATHER_CLAIM_RE = re.compile(
+    r"\b(?:es\s+)?(?:wird|ist|bleibt)\s+(?:es\s+)?(?:heute|morgen|gerade|draußen|draussen)?\s*(?:\w+\s+){0,2}?"
+    r"(?:regnen|schneien|sonnig|bewölkt|bewoelkt|regnerisch|stürmisch|stuermisch|neblig|frostig)\b|"
+    r"\b(?:regnen|schneien|sonnig|bewölkt|bewoelkt|regnerisch|stürmisch|stuermisch|neblig|frostig)\s+(?:sein\s+)?"
+    r"(?:wird|werden|soll|bleibt)\b|"                                     # Nebensatz: „dass es heute nicht schneien wird“
+    r"\bes\s+(?:regnet|schneit|stürmt|stuermt)\b|\bdas\s+wetter\s+(?:ist|wird|soll|bleibt)\b|"
+    r"\bit(?:'s|\s+is|\s+will\s+be)\s+(?:going\s+to\s+)?(?:rain|snow|sunny|cloudy)\w*|\bthe\s+weather\s+(?:is|will)\b",
+    re.IGNORECASE)
+_HONEST_NOTE_RE = re.compile(
+    r"weiß ich nicht|weiss ich nicht|nicht abrufen|keinen zugriff|nicht sagen|kann ich (?:dir )?nicht|frag mich|"
+    r"wetter-befehl|wie wird das wetter|don't know|can't check|cannot check|no access", re.IGNORECASE)
+_WEATHER_REPORT_RE = re.compile(r"\bgrad\b|°|\bwetter\b|weather|forecast", re.IGNORECASE)
+# Trainingslager e09 (31.10., echt): „Was steht heute in den Nachrichten?“ -> lokal ein „Überblick über allgemeine
+# Themen“ statt „weiß ich nicht“ (morgens noch ehrlich). Live-Daten hat Trinity nicht — dann die feste, ehrliche Antwort.
+# Nicht bei „ich/mein …“ („Habe ich heute neue Nachrichten?“ meint Mails/Nachrichten an den Nutzer).
+_LIVE_TOPIC = (r"(?:nachrichten|news|schlagzeilen|tagesschau|headlines|dax|dow\s+jones|nasdaq|aktienkurs\w*|"
+               r"börsenkurs\w*|boersenkurs\w*|wechselkurs\w*|bitcoin-?kurs\w*|stock\s+prices?|exchange\s+rates?)")
+_LIVE_NOW = r"(?:heute|aktuell\w*|gerade|jetzt|neueste\w*|today|latest|current\w*|right\s+now)"
+_LIVE_DATA_RE = re.compile(rf"\b{_LIVE_TOPIC}\b.*\b{_LIVE_NOW}\b|\b{_LIVE_NOW}\b.*\b{_LIVE_TOPIC}\b|"
+                           rf"\bwie\s+(?:hoch|tief)\s+steht\s+(?:der|die|das)\s+{_LIVE_TOPIC}\b", re.IGNORECASE)
+_FIRST_PERSON_RE = re.compile(r"\b(?:ich|mein\w*|mir|mich|wir|uns|unser\w*|i|my|me|we|our)\b", re.IGNORECASE)
+
+
+def drop_invented_claims(answer: str, weather_known: bool = False) -> str:
+    """Sätze mit erfundenen Kalender- oder Wetter-Angaben entfernen — bleibt nichts übrig, die Antwort wie sie war."""
+    sentences = _SENTENCE_SPLIT_RE.split(str(answer or "").strip())
+    kept = [s for s in sentences if not _CALENDAR_CLAIM_RE.search(s) and (
+        weather_known or not _WEATHER_CLAIM_RE.search(s) or _HONEST_NOTE_RE.search(s))]
+    return " ".join(kept).strip() if kept and len(kept) < len(sentences) else str(answer or "").strip()
 
 
 def _relative_time_de(value: str | float | None) -> str:
@@ -1047,7 +1141,9 @@ class TrinityCore:
             # eine lange persönliche Nachricht (309 Zeichen, „mein Schreibtisch … mein Postfach“) wurde „complex“ und
             # ging über die Cloud-Kette an Groq — lange Nachrichten und Anschlussfragen bleiben lokal wie beim Schnellweg.
             task_type = "default"
-        result = self._followup_math(text)
+        result = self._live_data_answer(text)
+        if result is None:
+            result = self._followup_math(text)
         if result is None:
             result = self._fast_answer(text, task_type)
         if result is None:
@@ -1105,6 +1201,11 @@ class TrinityCore:
             if self._reply_language(text) == language.ENGLISH:
                 reply = user_messages.to_english(reply)
             result = {**result, "text": reply}
+        if result.get("source") != "fallback":
+            # Groq-Antworten (fast) sind kurz genug — eine lokale Kürzung kostete dort mehr Zeit als die Antwort selbst
+            spoken = self._spoken_style(text, str(result.get("text") or ""), shorten=not result.get("fast"))
+            if spoken != result.get("text"):
+                result = {**result, "text": spoken}
         self._answer_tls.meta = self._answer_meta(result.get("source"))  # 3.2/3.3, solange die Zahlen dieses Threads frisch sind
         if result.get("source") == "fallback":
             result = self._explain_fallback(result)
@@ -1197,12 +1298,79 @@ class TrinityCore:
         if presence is not None:
             # 2026-10-31: läuft etwas im Hintergrund, kennt Trinity den Stand (sonst leer)
             system_prompt += presence.context_block(english)
+        system_prompt += self._followup_reference(text)
 
         kwargs = {"task_type": task_type}
         if on_chunk is not None:
             kwargs["on_chunk"] = on_chunk
         with interactive_turn():  # 2.3: Timeouts dieser (vom Nutzer gestellten) Anfrage sichtbar machen
             return self.router.ask(system_prompt, [{"role": "user", "content": text}], **kwargs)
+
+    def _followup_reference(self, text: str) -> str:
+        """Tagestest-Befund „anschluss-ohne-signalwort“ (27.–31.10., echt): „Wie alt ist er geworden?“ nach Einstein ->
+        „Jonas wird nächsten Dienstag acht“ (der Neffe aus den Merkposten), „In welcher Stadt wurde er geboren?“ nach
+        Beethoven -> „von wem sprichst du?“. Der Verlauf stand in [AKTIV], danach ~1.000 Zeichen Regeln — das 7B griff
+        daneben. Bei Anschlussfragen steht der letzte Wortwechsel deshalb noch einmal ganz am Ende (System-Prompt: die
+        Datenschleuse ersetzt ihn bei einem Cloud-Rückfall, der Verlauf geht nie hinaus). `response.followup_reference`."""
+        if not cfg_get(self.settings, "response.followup_reference", True) or fast_local_reason(text) != "anschluss":
+            return ""
+        try:
+            question, reply = self.memory.last_exchange()
+        except Exception:  # noqa: BLE001 — Regel 4: dann ohne Bezug wie bisher
+            return ""
+        if not question or not reply:
+            return ""
+        question = " ".join(question.split("\n📎", 1)[0].split())[:FOLLOWUP_REFERENCE_CHARS]
+        reply = " ".join(str(reply).split())[:FOLLOWUP_REFERENCE_CHARS * 2]
+        return (f"\n\n[BEZUG — die Nachricht schließt an den letzten Wortwechsel an. Nutzer: „{question}“ — du: "
+                f"„{reply}“. „er“, „sie“, „das“, „ein Beispiel“ oder „genauer“ meinen genau dieses Thema.]")
+
+    def _spoken_style(self, question: str, answer: str, shorten: bool = True) -> str:
+        """Tagestest-Befund „stil-floskeln-listen“: Floskeln am Rand weg (strip_fillers), und eine Antwort über
+        `response.spoken_max_words` Wörter (Standard 70, 0 = aus) auf eine Frage, die nicht ausdrücklich Details,
+        Schritte oder eine Liste will, kürzt das lokale Modell auf höchstens drei Sätze. Code bleibt unverändert;
+        scheitert das Kürzen, bleibt die Antwort wie sie war (Regel 4)."""
+        if "```" in answer:
+            return answer
+        answer = strip_fillers(answer) if cfg_get(self.settings, "response.strip_fillers", True) else answer
+        if cfg_get(self.settings, "response.drop_invented_claims", True):
+            try:
+                weather_known = bool(_WEATHER_REPORT_RE.search(" ".join(self.memory.last_exchange())))
+            except Exception:  # noqa: BLE001 — Regel 4: ohne Verlauf gilt kein Wetter als bekannt
+                weather_known = False
+            answer = drop_invented_claims(answer, weather_known or bool(_WEATHER_REPORT_RE.search(question or "")))
+        limit = int(cfg_get(self.settings, "response.spoken_max_words", SPOKEN_MAX_WORDS) or 0)
+        if not shorten or limit <= 0 or len(answer.split()) <= limit or _WANTS_DETAIL_RE.search(question or ""):
+            return answer
+        english = self._reply_language(question) == language.ENGLISH
+        prompt = (f"Frage: {question[:1000]}\n\nAntwort: {answer[:4000]}\n\nKürze die Antwort auf höchstens drei kurze "
+                  f"Sätze Fließtext auf {'Englisch' if english else 'Deutsch'}: das Wichtigste zuerst, per du, keine "
+                  "Aufzählung, kein Markdown, keine Floskeln, nichts Neues hinzufügen. Gib NUR die gekürzte Antwort aus.")
+        try:
+            short = self.local.ask(self.router.primary_model, SHORTEN_SYSTEM_PROMPT, [{"role": "user", "content": prompt}],
+                                   task_type="quick", timeout=SHORTEN_TIMEOUT_SECONDS)
+        except Exception as exc:  # noqa: BLE001 — Regel 4: dann die lange Antwort
+            logger.info("Lange Antwort nicht gekürzt (%s)", exc)
+            return answer
+        short = strip_fillers(_SSML_BREAK_RE.sub(" ", str(short or "")).strip())
+        words = len(short.split())
+        if not short or words >= len(answer.split()) or words > limit or _foreign_run(short) or "**" in short:
+            logger.info("Kürzung verworfen (%d Wörter): %r", words, short[:80])
+            return answer
+        logger.info("Lange Antwort gekürzt: %d -> %d Wörter", len(answer.split()), words)
+        return short
+
+    def _live_data_answer(self, text: str) -> dict | None:
+        """Nachrichten, Börsen- und Wechselkurse von heute: die feste ehrliche Antwort (siehe _LIVE_DATA_RE) —
+        `response.live_data_honest: false` schaltet es ab (Regel 9)."""
+        if not cfg_get(self.settings, "response.live_data_honest", True) or not _LIVE_DATA_RE.search(text or "") \
+                or _FIRST_PERSON_RE.search(text or ""):
+            return None
+        reply = user_messages.NO_LIVE_DATA
+        if self._reply_language(text) == language.ENGLISH:
+            reply = user_messages.to_english(reply)
+        logger.info("Frage nach Live-Daten — ehrliche Antwort ohne Modell: %r", text[:80])
+        return {"text": reply, "source": "orchestrator", "computed": True}
 
     def _followup_math(self, text: str) -> dict | None:
         """Tagestest-Befund „rechenkette“ (2026-10-30/31, echt): „Und das mal drei?“ nach „18.“ -> „45.“, „Und das plus

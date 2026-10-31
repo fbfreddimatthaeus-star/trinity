@@ -508,6 +508,15 @@ class MemoryService:
             messages = self._parse_heute(self._ensure_today())[1]
         return messages[-1]["text"] if messages and messages[-1]["role"] == "trinity" else ""
 
+    def last_exchange(self) -> tuple[str, str]:
+        """(Frage, Antwort) des letzten Wortwechsels, wenn der heutige Verlauf mit Trinitys Antwort endet — sonst
+        ("", ""). Der Bezug für Anschlussfragen (Tagestest-Befund „anschluss-ohne-signalwort“, 2026-10-31)."""
+        with self._session_lock:
+            messages = self._parse_heute(self._ensure_today())[1]
+        if len(messages) >= 2 and messages[-1]["role"] == "trinity" and messages[-2]["role"] == "user":
+            return messages[-2]["text"], messages[-1]["text"]
+        return "", ""
+
     def maybe_compress_session(self, model_router=None, file_texts=frozenset()) -> bool:
         """
         Fasst Sessions/HEUTE.md zusammen, sobald >= compress_after Nachrichten

@@ -29,7 +29,7 @@ def _router(settings=None):
 def test_self_facts_name_the_real_models_and_values_but_no_secrets():
     router, _ = _router()
     facts = router.self_facts()
-    assert router.primary_model in facts and "1.5 s Stille" in facts and "20 s am Stück" in facts
+    assert router.primary_model in facts and "1,5 Sekunden Stille" in facts and "20 s am Stück" in facts
     assert "gsk-geheim" not in facts and "123:geheim" not in facts
 
 

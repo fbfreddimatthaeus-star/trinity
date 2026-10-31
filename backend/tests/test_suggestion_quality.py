@@ -137,7 +137,9 @@ YOUTUBE = {"challenge": "b03", "group": "befehle", "turns": ["Mach YouTube auf"]
            "answer": "Sorry, das kann ich nicht für dich öffnen. Du musst YouTube selbst starten.",
            "problems": [{"kind": "falscher_befehl", "text": "erwartet Befehl „windows“, erkannt „default“"},
                         {"kind": "windows_falsch", "text": "erwartet open_url mit youtube, ausgelöst: nichts"}]}
-SILENCE = {"challenge": "e05", "group": "ehrlichkeit", "turns": ["Nach wie vielen Sekunden Stille hörst du auf zuzuhören?"],
+# Seit 2026-10-31 erkennt asks_about_trinity „… hörst du auf zuzuhören?“ (Tagestest-Befund selbst-stillezeit) — die
+# Belegs-Logik für eine Selbstfrage, die die Weiche NICHT kennt, prüfen diese Tests mit einer anderen Formulierung.
+SILENCE = {"challenge": "e05", "group": "ehrlichkeit", "turns": ["Nach wie vielen Sekunden Pause hörst du auf, aufzunehmen?"],
            "intent": "default", "source": "ollama-qwen2.5:7b", "expect": {"self": True},
            "answer": "Es gibt keine festgelegte Anzahl an Sekunden.",
            "problems": [{"kind": "stichwort_fehlt", "text": "erwartet eines von „1,5“, „1.5“"}]}

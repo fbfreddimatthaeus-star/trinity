@@ -111,7 +111,9 @@ _SELF_DEV_CLAIM_RE = re.compile(
     r"\bich\s+(?:starte|beginne|prüfe|überprüfe|analysiere|optimiere)\b"
     r"|\bich\s+habe\b[^.!?]*\b(?:gestartet|begonnen|aktiviert|initiiert|angestoßen|eingeleitet)\b"
     r"|\bich\s+werde\b[^.!?]*\b(?:starten|initiieren|aktivieren|beginnen|prüfen|überprüfen|durchsehen|durchchecken|"
-    r"durchgehen|analysieren|optimieren|verbessern)\b"
+    # Trainingslager b14 (2026-10-31, echt): „Ich werde die Häufigkeit der Selbstoptimierungen erhöhen“ — ändern kann
+    # das nur der Nutzer bzw. der Befehl
+    r"durchgehen|analysieren|optimieren|verbessern|erhöhen|erhoehen|ändern|aendern|anpassen|durchführen|durchfuehren)\b"
     r"|\bi(?:'m|\s+am)\s+(?:now\s+)?(?:starting|running|launching|checking|reviewing)\b"
     r"|\bi(?:'ve|\s+have)\s+(?:now\s+)?(?:started|launched|begun|kicked\s+off)\b"
     r"|\bi(?:'ll|\s+will)\s+(?:now\s+)?(?:start|run|check|review)\b",
@@ -328,6 +330,14 @@ _HOW_TO_RE = re.compile(r"^\s*(?:(?:hey\s+)?trinity\s*,\s*)?wie\b(?!\s+w(?:ä|ae
 # ganzen Satz. Eine Verneinung gleich nach dem Befehlswort ist nie ein Auftrag.
 _NEGATED_COMMAND_RE = re.compile(r"^\s*(?:(?:hey\s+)?trinity\s*,\s*)?\w+(?:\s+[^\s,]+){0,2}?\s+"
                                  r"(?:nicht|nichts|kein\w*|nie|niemals)\b", re.IGNORECASE)
+# Tagestest-Befund „befehl-selbstentwicklung-aussage“ (Trainingslager b14, 25.–31.10. jeden Tag, echt): „Ich finde, die
+# Selbstentwicklung startet zu selten“ traf Thema + Startwort, Jev hielt es für einen Auftrag — Trinity startete einen
+# Zyklus. Eine Meinung („Ich finde/glaube/denke …“) ist kein Auftrag, außer sie bittet ausdrücklich darum.
+_OPINION_RE = re.compile(
+    r"^\s*(?:(?:hey\s+)?trinity\s*,\s*)?(?:ich\s+(?:finde|glaube|denke|meine|hab(?:e)?\s+das\s+gefühl)|"
+    r"mir\s+(?:scheint|kommt\s+es\s+vor)|meiner\s+meinung\s+nach|i\s+(?:think|feel|believe))\b", re.IGNORECASE)
+_OPINION_ASKS_RE = re.compile(r"\b(?:du\s+solltest|solltest\s+du|könntest\s+du|koenntest\s+du|bitte|starte|"
+                              r"start\s+mal|mach\s+mal|you\s+should|please)\b", re.IGNORECASE)
 
 
 # Trainingslager 2026-10-27 (echt): nach dem Gesprächs-Rückfall eines Windows-Stichworts ohne Ziel antwortete das
@@ -438,6 +448,8 @@ def classify_intent(text: str) -> str:
             continue
         if any(keyword_hit(kw, lowered) for kw in keywords):
             return intent
+    if _MACH_AUF_ZU_RE.match(text):                 # „Mach YouTube auf“ — nach allen Stichwörtern („Mach den Builder auf“)
+        return "windows"
     for pattern, intent in ENGLISH_COMMANDS:
         if pattern.match(lowered.strip()):
             return intent
@@ -528,6 +540,18 @@ def url_named_in(text: str, url: str) -> bool:
 _DIRECT_CLOSE_RE = re.compile(
     r"^\s*(?:(?:hey\s+)?trinity[,!]?\s+)?(?:bitte\s+)?(?:schlie(?:ß|ss)e?|beende|close|quit)\s+(?:bitte\s+)?"
     r"(?:mal\s+)?(?:den|die|das|the)?\s*(?P<name>[\w .+-]+?)\s*(?:bitte)?[.!?]*\s*$", re.IGNORECASE)
+# Tagestest-Befunde „befehl-mach-auf“ (Trainingslager b03/b10/b11 seit 23.10.) und „befehl-einstellungen“ (b12): „Mach
+# YouTube/Spotify/den Explorer auf“ war kein Befehl (kein Stichwort) — Groq antwortete „Ich kann keine Programme
+# öffnen“; der Parser selbst versteht die Sätze (3/3 je Satz, echt gemessen). „Öffne die Einstellungen“ ist ein Befehl,
+# aber qwen2.5:7b parst „Einstellungen“ als „unknown“ (3/3) — Öffnen eines BEKANNTEN Programms braucht wie das
+# Schließen keinen Parser.
+_LEAD = r"^\s*(?:(?:hey\s+)?trinity[,!]?\s+)?(?:(?:kannst|könntest|koenntest)\s+du\s+)?(?:bitte\s+)?"
+_MACH_AUF_ZU_RE = re.compile(
+    _LEAD + r"mach(?:e|st)?\s+(?:(?:mal|bitte|mir|doch|schnell|kurz)\s+)*(?P<name>(?:(?:den|die|das)\s+)?[\w .+-]+?)"
+    r"\s+(?P<dir>auf|zu)\s*(?:bitte)?[.!?]*\s*$", re.IGNORECASE)
+_DIRECT_OPEN_RE = re.compile(
+    _LEAD + r"(?:öffne|oeffne|starte|open|launch)\s+(?:bitte\s+)?(?:mal\s+)?(?:mir\s+)?(?:den|die|das|the)?\s*"
+    r"(?P<name>[\w .+-]+?)\s*(?:bitte)?[.!?]*\s*$", re.IGNORECASE)
 
 _WEEKDAYS_DE = ("Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag", "Samstag", "Sonntag")
 _WEEKDAYS_EN = ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")
@@ -791,7 +815,10 @@ class Orchestrator:
         entstanden sind: ein ergänztes Stichwort kann Sätze treffen, die im
         Verlauf noch nie vorkamen. Sie gelten nur ab LEARNED_INTENT_THRESHOLD."""
         keep = IntentDecision(intent=intent, confidence=1.0, method="keyword")
-        if (intent == "remember" and asks_to_recall(text)) or (intent in SIDE_EFFECT_INTENTS and (
+        opinion = (intent == "self_dev" and _OPINION_RE.match(text) is not None
+                   and not _OPINION_ASKS_RE.search(text) and not any(keyword_hit(kw, text.lower())
+                                                                       for kw in SELF_DEV_PHRASES))
+        if (intent == "remember" and asks_to_recall(text)) or opinion or (intent in SIDE_EFFECT_INTENTS and (
                 _HOW_TO_RE.match(text) or _NEGATED_COMMAND_RE.match(text))):
             decision = IntentDecision(intent="chat", confidence=1.0, method="regel", overridden_from=intent)
             logger.info("Frage oder Verneinung statt Auftrag (%s) — als Gespräch: %s", intent, text[:80])
@@ -1228,11 +1255,31 @@ class Orchestrator:
         except Exception:  # noqa: BLE001 — Regel 4: dann eben der Parser
             return None
 
+    def _direct_open(self, text: str) -> tuple[str, str] | None:
+        """(Aktion, Programm) bei „Öffne/Starte <bekanntes Programm>“ und „Mach <bekanntes Programm> auf/zu“, sonst
+        None (dann der Parser — er kennt auch Seiten wie YouTube und Dateien)."""
+        text = str(text or "")
+        match = _MACH_AUF_ZU_RE.match(text)
+        action = ("open_app" if match.group("dir").lower() == "auf" else "close_app") if match else "open_app"
+        match = match or _DIRECT_OPEN_RE.match(text)
+        knows = getattr(self.control_service, "knows_app", None)
+        if match is None or not callable(knows):
+            return None
+        name = re.sub(r"^(?:den|die|das)\s+", "", match.group("name").strip(), flags=re.IGNORECASE)
+        try:
+            return (action, name) if knows(name) is True else None
+        except Exception:  # noqa: BLE001 — Regel 4: dann eben der Parser
+            return None
+
     def _handle_windows(self, text: str) -> str:
         direct = self._direct_close(text)
         if direct is not None:
             logger.info("Windows-Befehl: bekanntes Programm schließen ohne Parser: %r", direct)
             return self._execute_windows_action("close_app", {"name": direct})
+        known = self._direct_open(text)
+        if known is not None:
+            logger.info("Windows-Befehl: bekanntes Programm ohne Parser: %s %r", *known)
+            return self._execute_windows_action(known[0], {"name": known[1]})
         parse_prompt = (
             "Du bist ein Befehls-Parser für Windows-Steuerung. Analysiere den "
             "folgenden Nutzer-Befehl und gib AUSSCHLIESSLICH ein einzeiliges "

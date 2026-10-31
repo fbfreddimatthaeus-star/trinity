@@ -119,7 +119,12 @@
     "two_stage_word_threshold": 8,
     "reflex_enabled": true,
     "reflex_model": "qwen2.5:7b",
-    "followup_math": true
+    "followup_math": true,
+    "followup_reference": true,
+    "strip_fillers": true,
+    "spoken_max_words": 70,
+    "drop_invented_claims": true,
+    "live_data_honest": true
   },
   "vision": {
     "enabled": true,

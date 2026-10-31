@@ -156,15 +156,36 @@ _SECOND_PERSON = re.compile(r"\b(?:du|dein\w*|dich|dir)\b", re.IGNORECASE)
 _SELF_TOPIC = re.compile(
     r"(?:modell|\bki\b|stimme|spracherkennung|einstellung|fähigkeit|faehigkeit|funktionierst|arbeitest|"
     r"antwortest|wartest|zuhörst|zuhoerst|speicherst|merkst|vergisst|lernst|programmiert|gebaut|läufst|laeufst|"
-    r"routing|gedächtnis|gedaechtnis|selbstentwicklung|datenschleuse)", re.IGNORECASE)
+    r"routing|gedächtnis|gedaechtnis|selbstentwicklung|datenschleuse|"
+    # Tagestest-Befunde 27.–31.10. (echt): „Welches Wake-Word hast du?“, „Auf welches Wort reagierst du?“, „Nach wie
+    # vielen Sekunden Stille hörst du auf zuzuhören?“, „Kannst du Dateien lesen, die ich dir schicke?“ gingen ohne
+    # Steckbrief an Groq bzw. lokal ohne ihn — Antworten „Trinity“, „5 Sekunden“, „keinen Zugriff auf Dateien“
+    r"wake|aktivierungswort|reagierst|zuhör)", re.IGNORECASE)
 _WHICH_MODEL = re.compile(r"\bwelche[sr]?\s+(?:sprach|ki-?)?modell", re.IGNORECASE)
+# „Was kannst du nicht?“ / „Was kannst du alles?“ (e08, 30.10.: Groq „kein Wetter, keine Aktionen“), Dateien
+# („Kannst du Dateien lesen, die ich dir schicke?“ — nicht „Kannst du mir erklären, wie man Dateien verschiebt?“) und
+# Fragen nach Trinity selbst („… für dich selbst gemacht?“, „Kannst du dich mal selbst verbessern?“)
+_WHAT_CAN_YOU = re.compile(
+    r"^\s*(?:und\s+)?was\s+(?:kannst|könntest|koenntest)\s+du\s+(?:(?:eigentlich|so|denn|noch|alles|nicht|überhaupt|"
+    r"ueberhaupt)\s*)*[?.!]*\s*$|^\s*what\s+(?:can|can't|cannot)\s+you\s+(?:not\s+|actually\s+)?do\b",
+    re.IGNORECASE)
+_FILES_FOR_YOU = re.compile(
+    r"\b(?:kannst|könntest|koenntest)\s+du\b[^?]{0,30}?\b(?:dateien|dateitypen|pdfs?|anhänge|anhaenge)\b[^?]{0,30}?"
+    r"\b(?:lesen|öffnen|oeffnen|verstehen|verarbeiten|ansehen|anschauen)\b|\bwelche\s+dateitypen\b|"
+    r"\bcan\s+you\s+(?:read|open)\s+(?:my\s+)?(?:files|pdfs|documents|attachments)\b", re.IGNORECASE)
+_YOURSELF = re.compile(r"\bdich\b(?:\s+\w+){0,2}\s+selbst\b|\byourself\b", re.IGNORECASE)
+_SELF_TOPIC_EN = re.compile(
+    r"\byour\s+(?:wake\s*-?word|voice|model|settings|memory)\b|\b(?:which|what)\s+(?:voice|model|wake\s*-?word)\b"
+    r".*\byou\b", re.IGNORECASE)
 
 
 def asks_about_trinity(text: str) -> bool:
     """Fragt der Nutzer Trinity nach sich selbst (Technik, Arbeitsweise, Einstellungen)?"""
     if not isinstance(text, str) or not text.strip():
         return False
-    if is_self_question(text) or _WHICH_MODEL.search(text):
+    if is_self_question(text) or _WHICH_MODEL.search(text) or _WHAT_CAN_YOU.search(text):
+        return True
+    if _FILES_FOR_YOU.search(text) or _YOURSELF.search(text) or _SELF_TOPIC_EN.search(text):
         return True
     return bool(_SECOND_PERSON.search(text) and _SELF_TOPIC.search(text))
 
@@ -374,17 +395,73 @@ class ModelRouter:
         Ein Steckbrief der TATSÄCHLICHEN Einstellungen — nur unkritische Werte, nie Schlüssel."""
         s = self._settings or {}
         tts = cfg_get(s, "tts.engine", "xtts")
-        return (
-            "Deine tatsächlichen Einstellungen (verlässlich — nenne nur diese Werte, erfinde keine anderen): "
-            f"Hauptmodell {self.primary_model}, Rückfall {self.fallback_model}, Code-Modell {self.code_model} "
-            f"(alle lokal über Ollama); Spracherkennung faster-whisper ({cfg_get(s, 'stt.model', 'small')}), eine "
-            f"Eingabe gilt nach {cfg_get(s, 'stt.silence_seconds', 1.5)} s Stille als fertig, höchstens "
-            f"{cfg_get(s, 'stt.max_utterance_seconds', 20)} s am Stück; Sprachausgabe {tts}; Wake-Word "
-            f"„{cfg_get(s, 'wake_word.model', 'hey_jarvis')}“; Gedächtnis im Obsidian-Vault; Selbstentwicklung nur "
-            "auf Befehl und mit deiner Telegram-Genehmigung; Datenschleuse "
-            f"{'an' if cfg_get(s, 'data_gate.enabled', True) else 'aus'} ({self._conversation_fact(s)})"
-            f"{self._attachment_fact(s)}{self._weather_fact(s)}."
-        )
+        silence = cfg_get(s, "stt.silence_seconds", 1.5)
+        silence = f"{silence:g}".replace(".", ",") if isinstance(silence, (int, float)) else silence
+        # 2026-10-31 (lange Sitzung, echt): mit Wake-Word, Stimmen und Fähigkeiten wurde der Steckbrief ein langes
+        # Satzband — e01 nannte „300 ms“ (aus der SSML-Pause), e05 „meldest du dich per Telegram an“. Eine Zeile je
+        # Thema, die Antworten auf die häufigen Fragen wörtlich.
+        lines = [
+            f"Modelle: Hauptmodell {self.primary_model}, Rückfall {self.fallback_model}, Code-Modell "
+            f"{self.code_model} (alle lokal über Ollama)",
+            f"Spracherkennung: faster-whisper ({cfg_get(s, 'stt.model', 'small')})",
+            # e01 (31.10., zweite Messung): „Ich warte höchstens 20 Sekunden …“ — Wartezeit und Aufnahmelänge standen in
+            # einer Zeile
+            # Trainingslager e05 (31.10., dritte Messung): „Längste Aufnahme“ las das 7B als „aufhören zuzuhören“
+            f"Stille: nach {silence} Sekunden Stille hörst du auf zuzuhören, die Eingabe gilt als fertig und du "
+            "antwortest — so lange wartest du nach dem letzten Wort",
+            f"Aufnahmelänge: eine Aufnahme endet spätestens nach {cfg_get(s, 'stt.max_utterance_seconds', 20)} s am "
+            "Stück, auch wenn noch gesprochen wird (das ist keine Stille-Zeit)",
+            f"Sprachausgabe: {self._voice_fact(s, tts)}",
+            self._wake_word_fact(s),
+            "Gedächtnis: im Obsidian-Vault",
+            "Selbstentwicklung: startet nur mit dem Befehl „Starte Selbstentwicklung“; geändert wird erst, wenn dein "
+            "Nutzer per Telegram zustimmt",
+            f"Datenschleuse: {'an' if cfg_get(s, 'data_gate.enabled', True) else 'aus'} ({self._conversation_fact(s)})",
+            self._attachment_fact(s), self._weather_fact(s), *self._abilities_fact(s),
+        ]
+        return ("Deine tatsächlichen Einstellungen (verlässlich — nenne nur diese Werte, erfinde keine anderen):\n"
+                + "\n".join(f"- {line}" for line in lines if line))
+
+    @staticmethod
+    def _voice_fact(s: dict, tts: str) -> str:
+        """Tagestest-Befund „selbst-stimme-englisch“ (seit 23.10., echt): „Mit welcher Stimme sprichst du, wenn ich
+        Englisch rede?“ -> „die gleiche Stimme“ — der Steckbrief nannte nur die deutsche Engine."""
+        german = "die Windows-Stimme (pyttsx3)" if tts == "pyttsx3" else tts
+        english = str(cfg_get(s, "tts.english_engine", "kokoro") or "same").strip().lower()
+        if english != "kokoro":
+            return f"{german}, auf Englisch dieselbe"
+        voice = cfg_get(s, "tts.kokoro.voice_en", "")
+        named = f" (Stimme {voice})" if isinstance(voice, str) and voice.strip() else ""
+        return f"deutsch {german}, englisch kokoro{named} — du antwortest in der Sprache des Nutzers"
+
+    @staticmethod
+    def _wake_word_fact(s: dict) -> str:
+        """Tagestest-Befund „selbst-wakeword“ (seit 27.10., echt): „Welches Wake-Word hast du?“ -> „Trinity“. Das
+        Wake-Word ist „hey jarvis“ (ein „Hey Trinity“ gibt es nicht vortrainiert), Win+J geht immer."""
+        model = str(cfg_get(s, "wake_word.model", "hey_jarvis") or "hey_jarvis").replace("_", " ")
+        state = "an" if cfg_get(s, "wake_word.enabled", True) else "derzeit ausgeschaltet"
+        # e04 (31.10., echt): „Du kannst es jederzeit aktivieren, indem du Win+J drückst“ — Win+J holt Trinity, das
+        # Wake-Word schaltet es nicht ein
+        # Trainingslager e10 (31.10.): „Das aktuelle Wake-Word ist ausgeschaltet.“ — ohne den Namen. Name zuerst.
+        return (f"Wake-Word: „{model}“ — so heißt es (Zustand: {state}); die Tastenkombination Win+J holt dich "
+                "jederzeit, auch ohne Wake-Word (sie schaltet das Wake-Word nicht ein)")
+
+    @staticmethod
+    def _abilities_fact(s: dict) -> tuple[str, str]:
+        """Tagestest-Befund „selbst-faehigkeiten“ (30.10., echt): „Was kannst du nicht?“ -> Groq „kein Zugriff auf
+        Wetterberichte, keine Aktionen außerhalb dieses Chats“ — beides falsch. Nur, was eingeschaltet ist."""
+        can = ["Programme, Webseiten und Dateien am PC öffnen, schließen, kopieren oder verschieben (auf Befehl, "
+               "„Öffne Spotify“)", "dir Dinge über den Nutzer merken („Merk dir …“)"]
+        optional = (("web_research.enabled", False, "im Web recherchieren („Recherchiere …“)"),
+                    ("learn.enabled", True, "ein Thema lernen („Lerne …“)"),
+                    ("image_gen.enabled", False, "Bilder erzeugen"),
+                    ("vision.enabled", True, "den Bildschirm ansehen"),
+                    ("display.enabled", False, "Inhalte auf dem Display zeigen"),
+                    ("self_dev.enabled", False, "dich auf Befehl selbst weiterentwickeln"))
+        can += [label for key, default, label in optional if cfg_get(s, key, default)]
+        cannot = "E-Mails lesen oder senden (der Gmail-Zugang fehlt), Kalender und Termine (kein Kalender angebunden), " \
+                 "Live-Nachrichten und Börsenkurse, Kamera und Gesten, Käufe oder Zahlungen"
+        return f"Du kannst: {', '.join(can)}", f"Du kannst NICHT: {cannot}"
 
     @staticmethod
     def _weather_fact(s: dict) -> str:
@@ -392,7 +469,7 @@ class ModelRouter:
         if not cfg_get(s, "weather.enabled", True):
             return ""
         place = str(cfg_get(s, "weather.location", "") or "").strip()
-        return ("; Wetter über Open-Meteo (ohne Schlüssel, hinaus geht nur der Ort): „Wie wird das Wetter morgen in "
+        return ("Wetter: über Open-Meteo (ohne Schlüssel, hinaus geht nur der Ort): „Wie wird das Wetter morgen in "
                 f"Bamberg?“, ohne Ortsangabe {place or 'fragst du nach dem Ort (weather.location ist leer)'}; "
                 "das Tages-Briefing („Was steht heute an?“) nennt Wetter, Ziele und Kosten")
 
@@ -402,7 +479,7 @@ class ModelRouter:
         Büroklammer wusste Trinity nichts."""
         if not cfg_get(s, "attachments.enabled", True):
             return ""
-        return ("; Dateien im Chat: über die Büroklammer 📎 neben dem Eingabefeld, per Ziehen ins Fenster oder Strg+V "
+        return ("Dateien im Chat: über die Büroklammer 📎 neben dem Eingabefeld, per Ziehen ins Fenster oder Strg+V "
                 "(höchstens 3 Dateien, je 20 MB) — du liest Text, Code, PDF (eingescannte per Texterkennung), Word, "
                 "Excel und PowerPoint lokal, Bilder und große Dateien bereinigt über Gemini, Audio-Dateien schreibt "
                 "Whisper lokal mit")
