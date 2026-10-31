@@ -232,7 +232,7 @@ def test_quick_answer_sends_general_questions_with_the_task_status_to_groq(clean
     assert presence.quick_answer("Wie weit ist der Mond weg?") is None       # nichts läuft -> normaler Weg
     _, gate = run_task(manager)
     cleanup.append(gate)
-    answer = presence.quick_answer("Wie weit ist der Mond weg?", "complex")
+    answer = presence.quick_answer("Wie weit ist der Mond weg?", "chat")
     assert answer == {"text": "Der Mond ist etwa 384.400 km entfernt.", "source": "cloud-groq", "fast": True,
                       "presence": True}
     call = cloud.calls[-1]
@@ -439,3 +439,54 @@ def test_status_constants_for_the_hud():
     task_id = manager.start_thread_task("research", lambda _tid: "ok", "Recherche")
     manager.wait(task_id, 5)
     assert manager.snapshot()[0]["status"] == COMPLETED
+
+
+# ----------------------------------------------------------------------
+# Sicherheitsprüfung 2026-10-31: was vom Aufgabenstand zu Groq darf
+# ----------------------------------------------------------------------
+def test_personal_tasks_appear_only_generically_in_the_note_for_groq(cleanup):
+    cloud = FakeCloud()
+    manager, presence = make(cloud=cloud, settings_fn=lambda: FAST_ON, personal_fn=lambda *a, **k: False)
+    gates = [threading.Event() for _ in range(3)]
+    cleanup.extend(gates)
+    manager.start_thread_task("research", lambda _tid: gates[0].wait(10), "Recherche: wann mein Arzttermin ist",
+                              origin_text="Recherchiere im Web, wann mein Arzttermin ist",
+                              meta={"subject": "wann mein Arzttermin ist"})
+    manager.start_thread_task("file_analysis", lambda _tid: gates[1].wait(10), "Datei-Analyse: Steuer_2026.pdf",
+                              meta={"subject": "Steuer_2026.pdf"})
+    learn_id = manager.start_thread_task("learn", lambda _tid: gates[2].wait(10), "Lernen: Vulkane",
+                                         meta={"subject": "Vulkane"})
+    manager.set_progress(learn_id, 0.3, "Unterthema 2 von 5: Magma")
+    assert presence.quick_answer("Wie hoch ist der Mount Everest?", "chat") is not None
+    note = cloud.calls[-1]["messages"][0]["content"]
+    assert "Arzttermin" not in note and "Steuer_2026" not in note
+    assert "Ich recherchiere gerade etwas" in note and "Ich lese gerade eine Datei" in note
+    assert "Ich lerne gerade Vulkane — Unterthema 2 von 5: Magma" in note          # nichts Persönliches: bleibt
+    assert "Arzttermin" in presence.status_sentence()                            # lokal sieht der Nutzer alles
+
+
+def test_decisions_stay_local_even_while_working(cleanup):
+    cloud = FakeCloud()
+    manager, presence = make(cloud=cloud, settings_fn=lambda: FAST_ON, personal_fn=lambda *a, **k: False)
+    _, gate = run_task(manager)
+    cleanup.append(gate)
+    for task_type in ("decision", "complex", "code"):
+        assert presence.quick_answer("Ist Rust oder Go die bessere Sprache für Webserver?", task_type) is None
+    assert cloud.calls == []
+
+
+def test_milestones_of_self_development_files_and_personal_messages_are_never_phrased_by_groq(cleanup):
+    cloud = FakeCloud(text="Ein Satz von Groq.")
+    manager, presence = make({"presence": {"phrase_with_groq": True}}, cloud=cloud, settings_fn=lambda: FAST_ON)
+    gate = threading.Event()
+    cleanup.append(gate)
+    self_dev = manager.start_thread_task("self_develop", lambda _tid: gate.wait(10), "Selbstentwicklung")
+    manager.add_update(self_dev, "Vorschlag gefunden: wiederholte Frage nach meinem Kontostand", milestone=True)
+    learn = manager.start_thread_task("learn", lambda _tid: gate.wait(10), "Lernen: Vulkane", meta={"subject": "Vulkane"})
+    manager.add_update(learn, "Unterthema 1 fertig: mein Urlaub auf Island", milestone=True)
+    for status, update in manager.pending_milestones():
+        assert presence.milestone_sentence(status, update).startswith("Kurzer Zwischenstand")
+    assert cloud.calls == []
+    manager.add_update(learn, "Unterthema 2 fertig: Magma", milestone=True)
+    status, update = [p for p in manager.pending_milestones() if p[1].message.endswith("Magma")][0]
+    assert presence.milestone_sentence(status, update) == "Ein Satz von Groq."    # allgemein: darf

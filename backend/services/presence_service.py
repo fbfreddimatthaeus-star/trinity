@@ -233,6 +233,53 @@ def target_types(text: str) -> set[str]:
     return {name for match in _TARGET_RE.finditer(text or "") for name, value in match.groupdict().items() if value}
 
 
+# ----------------------------------------------------------------------
+# Was vom Aufgabenstand zu Groq darf (Sicherheitsprüfung 2026-10-31): Themen, Schritte und Meldungen stammen aus
+# Sätzen des Nutzers („Recherchiere, wann mein Arzttermin ist“) oder aus seinen Dateien und Gesprächen. Hinaus geht
+# ein Thema nur, wenn Auftrag, Thema und Schritt die Persönlich-Prüfung des Schnellwegs bestehen; Dateien,
+# Selbstentwicklung (Vorschläge aus den Gesprächen) und Trainingslager nur allgemein.
+# ----------------------------------------------------------------------
+GENERIC_ONLY_TYPES = frozenset({"file_analysis", "self_develop", "challenge"})
+_GENERIC_DE = {
+    "learn": "Ich lerne gerade ein Thema", "research": "Ich recherchiere gerade etwas",
+    "codegen": "Ich schreibe gerade Code", "self_develop": "Ich arbeite an meiner Selbstentwicklung",
+    "challenge": "Ich bin im Trainingslager", "deep": "Ich denke gerade gründlich über eine Frage nach",
+    "image_gen": "Ich male gerade ein Bild", "vision": "Ich schaue mir deinen Bildschirm an",
+    "file_analysis": "Ich lese gerade eine Datei", "projection": "Ich bereite gerade die Anzeige vor",
+    "indexing": "Ich indexiere gerade meinen Code",
+}
+_GENERIC_EN = {
+    "learn": "I'm learning a topic", "research": "I'm researching something", "codegen": "I'm writing code",
+    "self_develop": "I'm working on my self-development", "challenge": "I'm in the training camp",
+    "deep": "I'm thinking hard about a question", "image_gen": "I'm drawing an image",
+    "vision": "I'm looking at your screen", "file_analysis": "I'm reading a file",
+    "projection": "I'm preparing the display", "indexing": "I'm indexing my code",
+}
+
+
+def cloud_safe(*texts: str) -> bool:
+    """Nichts davon ist persönlich, ein Gespräch über Trinity oder eine Anschlussfrage (specialists.fast_local_reason)."""
+    from backend.services.specialists import fast_local_reason
+
+    return all(not str(text or "").strip() or fast_local_reason(str(text)) is None for text in texts)
+
+
+def cloud_status_line(status: TaskStatus, english: bool = False, now: datetime | None = None) -> str:
+    """Wie status_line, aber für draußen: Thema und Schritt nur, wenn sie nichts Persönliches enthalten."""
+    if status.task_type not in GENERIC_ONLY_TYPES and cloud_safe(status.origin_text, subject_of(status),
+                                                                  status.current_step):
+        return status_line(status, english, now)
+    table = _GENERIC_EN if english else _GENERIC_DE
+    line = table.get(status.task_type) or ("I'm working on something" if english else "Ich arbeite gerade an etwas")
+    if status.status == PAUSED:
+        line += " (paused)" if english else " (pausiert)"
+    else:
+        eta = eta_phrase(status, english, now)
+        if eta:
+            line += f", {eta}"
+    return line + "."
+
+
 class PresenceService:
     """Immer da, nie blockiert. Siehe Modul-Docstring."""
 
@@ -302,9 +349,10 @@ class PresenceService:
                 "es passt. Sag nie, dass du beschäftigt bist; halte dich eher kurz.")
 
     def _status_note(self, english: bool) -> str:
-        """Der Stand für Groq — vor der Frage, ohne Gedächtnis (Datenschleuse)."""
+        """Der Stand für Groq — vor der Frage, ohne Gedächtnis (Datenschleuse) und ohne persönliche Themen
+        (cloud_status_line)."""
         running = self.tasks.get_all_running(exclude_current=True)
-        listing = "; ".join(status_line(t, english).rstrip(".") for t in running)
+        listing = "; ".join(cloud_status_line(t, english).rstrip(".") for t in running)
         if english:
             return (f"(Background info just for you: you are working on this in parallel right now: {listing}. "
                     "Mention it only if the question is about it. Never say you are busy.)\n\n")
@@ -384,8 +432,11 @@ class PresenceService:
         Schnellweg (specialists.fast_local_reason) plus Jev. None -> der lokale Weg."""
         if not self.active() or self.cloud is None:
             return None
-        from backend.services.specialists import SpecialistRouter, fast_local_reason
+        from backend.services.specialists import FAST_TASK_TYPES, SpecialistRouter, fast_local_reason
 
+        # dieselben Aufgabenarten wie der Schnellweg — Entscheidungen bleiben bei llama3.1:8b (CLAUDE.md-Routing)
+        if task_type not in FAST_TASK_TYPES:
+            return None
         reason = fast_local_reason(text)
         if reason not in (None, "pronomen"):
             return None
@@ -468,13 +519,14 @@ class PresenceService:
         except Exception as exc:  # noqa: BLE001 — Regel 4
             logger.debug("Presence-Ansage fehlgeschlagen: %s", exc)
 
-    def _phrase(self, facts: str, fallback: str, english: bool, personal_hint: str = "") -> str:
-        """Groq formuliert aus den Stichpunkten einen natürlichen Satz — nur ohne Persönliches, sonst die Vorlage."""
+    def _phrase(self, facts: str, fallback: str, english: bool, checked: tuple[str, ...] = ()) -> str:
+        """Groq formuliert aus den Stichpunkten einen natürlichen Satz — nur wenn alles, was hinausginge (`checked`:
+        Auftrag, Aufgabe, Meldung), nichts Persönliches enthält; sonst die Vorlage."""
         if not self.config["phrase_with_groq"] or self.cloud is None:
             return fallback
-        from backend.services.specialists import SpecialistRouter, fast_local_reason
+        from backend.services.specialists import SpecialistRouter
 
-        if personal_hint and fast_local_reason(personal_hint) not in (None, "pronomen", "lang"):
+        if not cloud_safe(*checked):
             return fallback
         try:
             settings = self.settings_fn() if self.settings_fn else {}
@@ -502,8 +554,11 @@ class PresenceService:
             fallback = f"Kurzer Zwischenstand: {label[0].lower() + label[1:]} — {update.message}" + (
                 f", {eta}" if eta else "")
         fallback = fallback.rstrip(" .") + "."
+        if status.task_type in GENERIC_ONLY_TYPES:
+            return fallback               # Vorschläge der Selbstentwicklung, Dateinamen: nie über Groq
         facts = f"- Aufgabe: {status.description}\n- Neu: {update.message}" + (f"\n- Restzeit: {eta}" if eta else "")
-        return self._phrase(facts, fallback, english, personal_hint=status.origin_text or status.description)
+        return self._phrase(facts, fallback, english,
+                            checked=(status.origin_text, status.description, subject_of(status), update.message))
 
     def check_and_announce_milestones(self) -> int:
         """APScheduler, alle `presence.milestone_check_seconds`: unerzählte Meilensteine — je Aufgabe nur der
