@@ -139,12 +139,48 @@ NEUTRAL_WORKER_CONTEXT = "Du bist Trinity, ein kluger, direkter Freund."
 _REVISION_PREAMBLE_RE = re.compile(
     r"\A.{0,600}?\bhier\s+(?:ist|kommt|folgt)\s+(?:die|meine|eine)\s+(?:\w+\s+){0,4}?antwort\b[^\n]*\n"
     r"(?:\s*(?:-{3,}|\*{3,}|_{3,})\s*\n)?", re.IGNORECASE | re.DOTALL)
+# 2026-10-31 (echt, Miete/Kauf): „Das Entscheidungsframework für Miete oder Kauf ist gut aufgebaut, aber wir sollten
+# ein paar Kritiken und Verbesserungen hinzufügen, um eine vollständigere und direktere Antwort zu geben: …“ — ein
+# Prüfer-Kommentar ohne „Hier ist …“. Vorspann = der erste Abschnitt (Zeile, bis zum ersten Doppelpunkt oder erster
+# Satz) spricht über die Überarbeitung (Kritik, Verbesserung, korrigiert …) UND über die eigene Antwort bzw. den
+# Plan. Wörter, die schon in der Frage stehen („Was sind Kritikpunkte am …?“), zählen nicht.
+_META_PROCESS_RE = re.compile(
+    r"\b(?:kritik(?!er)\w*|prüfer\w*|feedback|überarbeit\w*|korrigier\w*|verbesserung\w*|verbessert\w*|"
+    r"critique\w*|revis\w*|improve\w*)", re.IGNORECASE)
+_META_SELF_RE = re.compile(
+    r"(?:\b(?:antwort|fassung|version|entwurf|plan|answer|draft)\b|framework\b|\bwir\s+sollten\b|"
+    r"\b(?:hinzufügen|ergänzen|einarbeiten|eingearbeitet|ergänzt)\b)", re.IGNORECASE)
+_LEADING_SEGMENT_RES = (                       # kürzester zuerst, damit nie Inhalt mit abgeschnitten wird
+    re.compile(r"\A[^\n]{1,600}?:\s+"),       # bis zum ersten Doppelpunkt
+    re.compile(r"\A[^\n]{1,600}?[.!?]\s+"),   # erster Satz
+    re.compile(r"\A[^\n]{1,600}\n"),          # erste Zeile
+)
+_SEPARATOR_RE = re.compile(r"\A(?:-{3,}|\*{3,}|_{3,})[ \t]*(?:\n|\Z)")
+MIN_ANSWER_AFTER_PREAMBLE = 40
 
 
-def strip_revision_preamble(answer: str) -> str:
-    """Den Vorspann einer Überarbeitung („Hier ist die korrigierte Antwort:“, Trennstrich) entfernen."""
-    cleaned = _REVISION_PREAMBLE_RE.sub("", str(answer or ""), count=1).strip()
-    return cleaned or str(answer or "").strip()
+def _is_meta_comment(segment: str, question: str) -> bool:
+    asked = (question or "").lower()
+
+    def unasked(pattern: re.Pattern) -> bool:
+        return any(m.group(0).lower()[:6] not in asked for m in pattern.finditer(segment))
+
+    return unasked(_META_PROCESS_RE) and unasked(_META_SELF_RE)
+
+
+def strip_revision_preamble(answer: str, question: str = "") -> str:
+    """Den Vorspann einer Überarbeitung („Hier ist die korrigierte Antwort:“, Trennstrich) bzw. einen
+    Prüfer-Kommentar am Anfang („… ist gut aufgebaut, aber wir sollten Verbesserungen hinzufügen:“) entfernen."""
+    original = str(answer or "").strip()
+    cleaned = _REVISION_PREAMBLE_RE.sub("", original, count=1).strip() or original
+    for pattern in _LEADING_SEGMENT_RES:
+        match = pattern.match(cleaned)
+        if match is None:
+            continue
+        rest = _SEPARATOR_RE.sub("", cleaned[match.end():].strip(), count=1).strip()
+        if len(rest) >= MIN_ANSWER_AFTER_PREAMBLE and _is_meta_comment(match.group(0), question):
+            return rest
+    return cleaned
 
 
 def _has_numbers(text: str) -> bool:
@@ -546,10 +582,11 @@ class FuguCoordinator:
                     + "\n- ".join(issues or ["Antwort ist noch nicht gut genug."])
                     + "\n\nÜberarbeite die Antwort so, dass alle Kritikpunkte behoben sind. Gib NUR die neue, "
                     "vollständige Antwort auf Deutsch aus — ohne die alte Fassung zu wiederholen und ohne Hinweis "
-                    "darauf, dass sie überarbeitet wurde."
+                    "darauf, dass sie überarbeitet wurde. Beginne direkt mit dem Inhalt: keine Bewertung der alten "
+                    "Antwort oder des Plans, kein Wort über die Kritik."
                 )
                 answer, source = self._ask_role(worker_model, system, revise, task_type)
-                answer = strip_revision_preamble(answer)
+                answer = strip_revision_preamble(answer, question)
             if not answer:
                 break
             step = {"round": rounds, "answer": answer[:TRACE_CHARS], "source": source}

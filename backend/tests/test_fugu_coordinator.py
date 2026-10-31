@@ -465,3 +465,47 @@ def test_a_revision_loses_its_preamble():
     plain = "Mieten ist flexibler. Hier ist die Antwort auf die Frage nach dem Zins: 3 %."
     assert strip_revision_preamble(plain) == plain                          # ohne Zeilenumbruch danach kein Vorspann
     assert strip_revision_preamble("Hier ist die Antwort:\n") == "Hier ist die Antwort:"   # nie leer
+
+
+def test_a_revision_loses_a_reviewer_comment():
+    """2026-10-31 (echt, Miete/Kauf): die Überarbeitung begann mit einer Bewertung der alten Fassung."""
+    from backend.agents.fugu_coordinator import strip_revision_preamble
+
+    body = "- **Finanzielle Analyse:** Vergleiche Miete samt Nebenkosten mit Rate und Zinsen."
+    comment = ("Das Entscheidungsframework für Miete oder Kauf ist gut aufgebaut, aber wir sollten ein paar Kritiken "
+               "und Verbesserungen hinzufügen, um eine vollständigere und direktere Antwort zu geben:")
+    question = "Soll ich mieten oder kaufen? Denk gründlich nach."
+    assert strip_revision_preamble(f"{comment}\n\n{body}", question) == body
+    assert strip_revision_preamble(f"{comment} {body}", question) == body               # in derselben Zeile
+    assert strip_revision_preamble(f"{comment}\n---\n{body}", question) == body         # mit Trennstrich
+    revised = "Ich habe die Kritikpunkte eingearbeitet. Mieten ist in Großstädten meist günstiger als Kaufen."
+    assert strip_revision_preamble(revised, question) == "Mieten ist in Großstädten meist günstiger als Kaufen."
+
+
+def test_real_answers_keep_their_first_sentence():
+    from backend.agents.fugu_coordinator import strip_revision_preamble
+
+    critics = "Kritiker sagen, die Antwort der Regierung kam zu spät. Die Reform startete erst 2024 und wirkt kaum."
+    assert strip_revision_preamble(critics, "Wie lief die Rentenreform?") == critics
+    asked = "Kritikpunkte an der Antwort der Bank: Die Zinsen sind hoch, die Laufzeit ist zu kurz und starr."
+    assert strip_revision_preamble(asked, "Welche Kritikpunkte gibt es an der Antwort der Bank?") == asked
+    plan = "Ein verbesserter Plan für dein Budget: Lege jeden Monat zuerst 15 % zur Seite und dann den Rest."
+    assert strip_revision_preamble(plan, "Mach mir einen besseren Plan für mein Budget.") == plan
+    short = "Die bisherige Antwort war zu kritisch formuliert: Ja."                       # Rest zu kurz
+    assert strip_revision_preamble(short, "Ja oder nein?") == short
+
+
+def test_the_revision_drops_the_reviewer_comment_and_is_told_not_to_write_one():
+    def answers(model, system, prompt, kwargs):
+        if "THINKER" in system:
+            return "Plan"
+        if "VERIFIER" in system:
+            return verdict(2, True, ["Zu kurz"]) if prompt.count("Kaufen lohnt sich.") else verdict(4.8)
+        if "Kritik des Prüfers" in prompt:
+            return ("Die bisherige Antwort ist gut aufgebaut, aber wir sollten Verbesserungen hinzufügen:\n"
+                    "Kaufen lohnt sich erst nach etwa zehn Jahren am selben Ort.")
+        return "Kaufen lohnt sich."
+    coordinator, calls = make_coordinator(answers)
+    result = coordinator.run_ensemble("Soll ich mieten oder kaufen?", task_type="default")
+    assert result["answer"] == "Kaufen lohnt sich erst nach etwa zehn Jahren am selben Ort." and result["rounds"] == 2
+    assert "keine Bewertung der alten Antwort" in calls[3][2]
