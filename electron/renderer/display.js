@@ -15,6 +15,21 @@
   const builderList = document.getElementById("builder-list");
   const stageWrap = document.getElementById("stage-wrap");
   const stageContent = document.getElementById("stage-content");
+  const displayTasks = document.getElementById("display-tasks");
+
+  // 2026-10-31: Hintergrund-Aufgaben in der Ecke unten rechts (Kosten + Jobs), je eine Textzeile
+  // "🎓 Lernen: Quantencomputing ████████░░ 4/6 · ~12 min" — nur laufende/pausierte, höchstens drei
+  function renderDisplayTasks(tasks) {
+    if (!displayTasks || !window.TrinityTaskBar) return;
+    while (displayTasks.firstChild) displayTasks.removeChild(displayTasks.firstChild);
+    const active = (Array.isArray(tasks) ? tasks : []).filter((t) => t && (t.status === "running" || t.status === "paused"));
+    for (const task of active.slice(0, 3)) {
+      const row = document.createElement("div");
+      row.className = "job-line";
+      row.textContent = window.TrinityTaskBar.line(task);
+      displayTasks.appendChild(row);
+    }
+  }
 
   const orb = window.TrinityOrb(orbCanvas);
   let ws = null;
@@ -288,6 +303,8 @@
         orbText.textContent = data.message || "";
       } else if (data.type === "stage") {
         handleStage(data);
+      } else if (data.type === "task_update") {
+        renderDisplayTasks(data.tasks);
       }
     };
   }

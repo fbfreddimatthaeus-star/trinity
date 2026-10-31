@@ -330,3 +330,32 @@ def test_the_fake_screenshot_replaces_the_real_desktop(tmp_path, monkeypatch):
     assert s2_backend.install_fake_screenshot(str(tmp_path / "fehlt.png")) is False
     assert s2_backend.install_fake_screenshot(str(image)) is True
     assert ImageGrab.grab(bbox=(0, 0, 5, 5)).size == (40, 20)
+
+
+def test_ask_waits_for_a_result_handed_to_the_background():
+    """Presence-Schicht (2026-10-31): „dauert einen Moment“ trägt eine task_id, das Ergebnis kommt später mit
+    `task_final` — die Antwort des Schritts enthält beides, idle dazwischen beendet den Schritt nicht."""
+    import websockets
+
+    async def server(ws):
+        await ws.recv()
+        await ws.send(json.dumps({"type": "message", "role": "trinity", "text": "Ich recherchiere — dauert einen Moment.",
+                                  "task_id": "t1", "task_type": "research"}))
+        await ws.send(json.dumps({"type": "state", "state": "idle"}))
+        await ws.send(json.dumps({"type": "task_update", "tasks": []}))
+        await ws.send(json.dumps({"type": "message", "role": "trinity", "text": "Kurzer Zwischenstand …",
+                                  "task_id": "t9", "task_type": "learn", "proactive": True}))
+        await asyncio.sleep(1.5)
+        await ws.send(json.dumps({"type": "message", "role": "trinity", "text": "Eröffnet 1889.", "task_id": "t1",
+                                  "task_type": "research", "task_final": True}))
+        await ws.send(json.dumps({"type": "state", "state": "idle"}))
+        await asyncio.sleep(0.3)
+
+    async def main():
+        async with websockets.serve(server, "127.0.0.1", 0) as srv:
+            return await ls.ask(srv.sockets[0].getsockname()[1], "Recherchiere im Web den Eiffelturm.", timeout=10)
+
+    result = asyncio.run(main())
+    assert result["answer"].splitlines() == ["Ich recherchiere — dauert einen Moment.", "Kurzer Zwischenstand …",
+                                             "Eröffnet 1889."]
+    assert result["seconds"] >= 1.5 and result["events"] == ["background_task"]

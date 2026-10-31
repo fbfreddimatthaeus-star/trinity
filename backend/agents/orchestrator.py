@@ -712,6 +712,13 @@ def dependency_graph_from_text(text: str, with_code: bool = False) -> dict | Non
     return {"edges": edges} if len(edges) >= 2 else None
 
 
+# Presence Layer + Worker Layer (2026-10-31): diese Intents laufen als Hintergrund-Aufgabe (presence.background_intents)
+BACKGROUND_TASK_TYPES = {"research": "research", "code": "codegen", "image_gen": "image_gen", "vision": "vision",
+                         "project": "projection"}
+BACKGROUND_LABELS = {"research": "Recherche", "codegen": "Code", "image_gen": "Bild", "vision": "Bildschirm",
+                     "projection": "Projektion"}
+
+
 def short_title(text: str, limit: int = 70) -> str:
     """Erste Zeile ohne Satzzeichen am Ende, an einer Wortgrenze gekürzt (Live-Test: „… und gi“)."""
     line = re.sub(r"[?!.\s]+$", "", str(text or "").strip().splitlines()[0] if str(text or "").strip() else "")
@@ -1064,23 +1071,8 @@ class Orchestrator:
     _REAL_BROWSER_PHRASES = ("nutze meinen echten browser", "mit meinem echten browser", "nutze meinen browser")
     _VIDEO_TRIGGER_WORDS = ("video", "youtube")
 
-    def handle_research(self, text: str) -> dict:
-        """Auftrag Feature 5. `mode='real'` NUR wenn die Freigabe-Phrase im
-        SELBEN Nutzertext steht (Auftrag: "einmalige Freigabe, kein
-        gespeicherter Zustand") — wird hier bei jedem Aufruf neu geprüft,
-        nirgends persistiert. Video-Anfragen mit einer erkennbaren URL im
-        Text gehen an youtube_research(), alles andere an research().
-
-        Immer ein dict mit 'chat'/'speech' (wie handle_code/handle_image_gen) —
-        kein Absturz, wenn web_research_agent fehlt oder deaktiviert ist
-        (Regel 4/9/10)."""
-        if self.web_research_agent is None:
-            msg = "Web-Recherche ist auf dieser Instanz nicht eingerichtet."
-            return {"chat": msg, "speech": msg}
-
+    def _research_topic(self, text: str) -> str:
         lowered = text.lower()
-        mode = "real" if any(phrase in lowered for phrase in self._REAL_BROWSER_PHRASES) else "virtual"
-
         topic = text
         for kw in INTENT_KEYWORDS["research"]:
             idx = lowered.find(kw)
@@ -1091,6 +1083,26 @@ class Orchestrator:
             topic = text
         for phrase in self._REAL_BROWSER_PHRASES:
             topic = re.sub(re.escape(phrase), "", topic, flags=re.IGNORECASE).strip(" ,:.")
+        return topic
+
+    def handle_research(self, text: str, progress=None) -> dict:
+        """Auftrag Feature 5. `mode='real'` NUR wenn die Freigabe-Phrase im
+        SELBEN Nutzertext steht (Auftrag: "einmalige Freigabe, kein
+        gespeicherter Zustand") — wird hier bei jedem Aufruf neu geprüft,
+        nirgends persistiert. Video-Anfragen mit einer erkennbaren URL im
+        Text gehen an youtube_research(), alles andere an research().
+
+        Immer ein dict mit 'chat'/'speech' (wie handle_code/handle_image_gen) —
+        kein Absturz, wenn web_research_agent fehlt oder deaktiviert ist
+        (Regel 4/9/10). `progress(step, anteil)` (2026-10-31): Zwischenstand für den TaskManager, wenn die
+        Recherche als Hintergrund-Aufgabe läuft."""
+        if self.web_research_agent is None:
+            msg = "Web-Recherche ist auf dieser Instanz nicht eingerichtet."
+            return {"chat": msg, "speech": msg}
+
+        lowered = text.lower()
+        mode = "real" if any(phrase in lowered for phrase in self._REAL_BROWSER_PHRASES) else "virtual"
+        topic = self._research_topic(text)
 
         try:
             if any(word in lowered for word in self._VIDEO_TRIGGER_WORDS):
@@ -1098,11 +1110,55 @@ class Orchestrator:
                 if url:
                     result = self.web_research_agent.youtube_research(url, question=topic or url)
                     return {"chat": result, "speech": "Ich hab mir das Video angeschaut — schau in den Vault."}
-            result = self.web_research_agent.research(topic, mode=mode)
+            if progress is not None:
+                result = self.web_research_agent.research(topic, mode=mode, progress=progress)
+            else:
+                result = self.web_research_agent.research(topic, mode=mode)
         except Exception as exc:  # noqa: BLE001 — Regel 4: eine Recherche darf Trinity nie zum Absturz bringen
             logger.error("Web-Recherche fehlgeschlagen: %s", exc)
             return {"chat": "Dabei ist etwas schiefgegangen.", "speech": "Dabei ist etwas schiefgegangen."}
         return {"chat": result, "speech": "Ich hab dazu recherchiert — schau in den Vault."}
+
+    # ------------------------------------------------------------------
+    # Presence Layer + Worker Layer (2026-10-31, Nutzer-Auftrag)
+    # ------------------------------------------------------------------
+    def background_job(self, text: str, intent: str, enabled_intents) -> dict | None:
+        """Soll dieser Auftrag als Hintergrund-Aufgabe laufen (TaskManager)? Dann {task_type, description,
+        subject, pausable} — sonst None (der Zug erledigt ihn wie bisher selbst). Nur was spürbar dauert:
+        Recherche, Code, Bild, Bildschirm-Analyse, Projektion. Ist der Dienst aus, antwortet der Handler sofort
+        mit einer Absage — dafür braucht es keine Aufgabe."""
+        task_type = BACKGROUND_TASK_TYPES.get(intent)
+        if task_type is None or intent not in enabled_intents:
+            return None
+        if intent == "research":
+            agent = self.web_research_agent
+            if agent is None or not getattr(agent, "enabled", False):
+                return None
+            subject = self._research_topic(text)
+        elif intent == "image_gen":
+            if self.image_gen_service is None or not getattr(self.image_gen_service, "enabled", False):
+                return None
+            subject = text
+            for kw in INTENT_KEYWORDS["image_gen"]:
+                idx = text.lower().find(kw)
+                if idx != -1:
+                    subject = text[idx + len(kw):].strip(" ,:.") or text
+                    break
+        elif intent == "vision":
+            if self.vision_service is None or not getattr(self.vision_service, "enabled", False):
+                return None
+            subject = ""
+        elif intent == "project":
+            if self.projection_service is None or not getattr(self.projection_service, "enabled", False):
+                return None
+            command = parse_projection_command(text) or {}
+            subject = str(command.get("subject") or command.get("query") or command.get("url") or "").strip()
+        else:
+            subject = text
+        subject = short_title(re.sub(r"\s+", " ", subject or "").strip(), 60) if subject else ""
+        return {"task_type": task_type, "subject": subject, "pausable": intent == "research",
+                "description": f"{BACKGROUND_LABELS.get(task_type, task_type)}: {subject}" if subject
+                else BACKGROUND_LABELS.get(task_type, task_type)}
 
     # ------------------------------------------------------------------
     # Learn Mode (2026-09-23)

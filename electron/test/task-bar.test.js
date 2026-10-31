@@ -1,0 +1,170 @@
+"use strict";
+
+// Aufgaben-Leiste (2026-10-31, Presence Layer + Worker Layer): Formatierung in Node, das Bauen der Zeilen und der
+// Details mit einem kleinen Schein-DOM, die Verdrahtung in app.js/index.html/display.* statisch.
+
+const { describe, it } = require("node:test");
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const path = require("node:path");
+
+const ROOT = path.join(__dirname, "..");
+const TaskBar = require(path.join(ROOT, "renderer", "task-bar.js"));
+const read = (name) => fs.readFileSync(path.join(ROOT, "renderer", name), "utf-8");
+const taskBarSrc = read("task-bar.js");
+const appSrc = read("app.js");
+const htmlSrc = read("index.html");
+const displaySrc = read("display.js");
+const displayHtml = read("display.html");
+
+const NOW = Date.parse("2026-10-31T10:00:00");
+const LEARN = {
+  task_id: "abc123", task_type: "learn", description: "Lernen: Quantencomputing", status: "running",
+  progress: 0.8, current_step: "Unterthema 4 von 6: Quantenverschränkung", started_at: "2026-10-31T09:45:00",
+  estimated_completion: "2026-10-31T10:12:00", cancellable: true, pausable: true,
+  updates: [{ message: "Unterthema 3 von 6 fertig: Qubits", milestone: true, at: "2026-10-31T09:58:00" },
+    { message: "Pausiert.", milestone: false, at: "2026-10-31T09:59:00" }],
+};
+
+// --- kleines Schein-DOM: genug für createElement/appendChild/textContent/Events ---
+function fakeDocument() {
+  const doc = {
+    createElement(tag) {
+      const node = {
+        tagName: tag.toUpperCase(), children: [], className: "", textContent: "", style: {}, dataset: {},
+        attributes: {}, hidden: false, listeners: {}, ownerDocument: doc, type: "", title: "",
+        appendChild(child) { this.children.push(child); return child; },
+        removeChild(child) { this.children = this.children.filter((c) => c !== child); },
+        get firstChild() { return this.children[0] || null; },
+        get childElementCount() { return this.children.length; },
+        setAttribute(name, value) { this.attributes[name] = String(value); },
+        addEventListener(name, fn) { this.listeners[name] = fn; },
+        click() { this.listeners.click && this.listeners.click(); },
+        classList: {
+          set: new Set(),
+          add(name) { this.set.add(name); },
+          remove(name) { this.set.delete(name); },
+          contains(name) { return this.set.has(name); },
+        },
+      };
+      return node;
+    },
+  };
+  return doc;
+}
+
+function texts(node) {
+  return [node.textContent, ...node.children.flatMap(texts)].filter(Boolean);
+}
+
+describe("Aufgaben-Leiste — Formatierung", () => {
+  it("Zeile wie im Auftrag: Icon, Aufgabe, Balken, Schritt, Restzeit", () => {
+    assert.equal(TaskBar.line(LEARN, NOW), "🎓 Lernen: Quantencomputing ████████░░ 4/6 · ~12 min");
+  });
+
+  it("Balken, Restzeit und Kurzform des Schritts", () => {
+    assert.equal(TaskBar.bar(0), "░░░░░░░░░░");
+    assert.equal(TaskBar.bar(1), "██████████");
+    assert.equal(TaskBar.bar(0.67), "███████░░░");
+    assert.equal(TaskBar.bar(null), null);                       // unbestimmt
+    assert.equal(TaskBar.etaLabel("2026-10-31T10:00:30", NOW), "<1 min");
+    assert.equal(TaskBar.etaLabel("2026-10-31T09:00:00", NOW), "");
+    assert.equal(TaskBar.etaLabel(null, NOW), "");
+    assert.equal(TaskBar.stepShort("Sub-Thema 3 of 6: x"), "3/6");
+    assert.equal(TaskBar.stepShort("Suche Quellen (Wikipedia/DuckDuckGo)"), "Suche Quellen (Wikipedia/DuckDuckGo)");
+  });
+
+  it("pausiert, fertig, unbekannte Typen", () => {
+    assert.equal(TaskBar.format({ ...LEARN, status: "paused" }, NOW).time, "pausiert");
+    const done = TaskBar.format({ ...LEARN, status: "completed", progress: 1 }, NOW);
+    assert.equal(done.time, "fertig");
+    assert.equal(done.active, false);
+    assert.equal(TaskBar.format({ task_type: "neu", description: "X" }, NOW).icon, "⚙️");
+    assert.equal(TaskBar.format(null), null);
+    assert.equal(TaskBar.line({ task_type: "codegen", description: "Code: Primzahl", progress: null,
+      current_step: "Schreibe Code" }, NOW), "💻 Code: Primzahl Schreibe Code");
+  });
+});
+
+describe("Aufgaben-Leiste — Zeilen und Details", () => {
+  it("baut je Aufgabe eine Zeile, blendet ein, Klick öffnet die Details", () => {
+    const doc = fakeDocument();
+    const bar = doc.createElement("div");
+    bar.hidden = true;
+    const opened = [];
+    TaskBar.render(bar, [LEARN, { ...LEARN, task_id: "b", task_type: "research", description: "Recherche: Mond",
+      progress: null }], { onOpen: (id) => opened.push(id) }, NOW);
+    assert.equal(bar.hidden, false);
+    assert.equal(bar.children.length, 2);
+    assert.equal(bar.children[0].tagName, "BUTTON");
+    assert.deepEqual(texts(bar.children[0]), ["🎓", "Lernen: Quantencomputing", "4/6", "~12 min"]);
+    assert.equal(bar.children[0].children[2].children[0].style.width, "80%");
+    assert.match(bar.children[1].children[2].children[0].className, /indeterminate/);
+    bar.children[1].click();
+    assert.deepEqual(opened, ["b"]);
+  });
+
+  it("ohne Aufgaben ist die Leiste leer und blendet aus", () => {
+    const doc = fakeDocument();
+    const bar = doc.createElement("div");
+    bar.classList.add("visible");
+    TaskBar.render(bar, [], {}, NOW);
+    assert.equal(bar.children.length, 0);
+    assert.equal(bar.classList.contains("visible"), false);
+  });
+
+  it("Details: Meldungen (neueste oben), Fortschritt, Abbrechen und Pause", () => {
+    const doc = fakeDocument();
+    const panel = doc.createElement("section");
+    const calls = [];
+    TaskBar.renderDetails(panel, LEARN, {
+      onCancel: (id) => calls.push(["cancel", id]), onPause: (id) => calls.push(["pause", id]),
+      onClose: () => calls.push(["close"]),
+    }, NOW);
+    const all = texts(panel);
+    assert.ok(all.includes("🎓 Lernen: Quantencomputing"));
+    assert.ok(all.includes("läuft · 80 % · seit 09:45 · noch etwa 12 min"));
+    assert.ok(all.includes("Unterthema 4 von 6: Quantenverschränkung"));
+    const log = panel.children.find((c) => c.className === "td-updates");
+    assert.deepEqual(log.children.map((li) => texts(li).join(" ")), ["09:59 Pausiert.", "09:58 Unterthema 3 von 6 fertig: Qubits"]);
+    assert.match(log.children[1].className, /milestone/);
+    const actions = panel.children.find((c) => c.className === "td-actions");
+    assert.deepEqual(actions.children.map((b) => b.textContent), ["Pause", "Abbrechen"]);
+    actions.children[0].click();
+    actions.children[1].click();
+    panel.children[0].children[1].click();
+    assert.deepEqual(calls, [["pause", "abc123"], ["cancel", "abc123"], ["close"]]);
+  });
+
+  it("pausierte Aufgabe bietet Weiter; nicht abbrechbare keinen Abbrechen-Knopf", () => {
+    const doc = fakeDocument();
+    const panel = doc.createElement("section");
+    TaskBar.renderDetails(panel, { ...LEARN, status: "paused", cancellable: false }, {}, NOW);
+    const actions = panel.children.find((c) => c.className === "td-actions");
+    assert.deepEqual(actions.children.map((b) => b.textContent), ["Weiter"]);
+  });
+});
+
+describe("Aufgaben-Leiste — Verdrahtung und Sicherheit", () => {
+  it("kein innerHTML, nur textContent", () => {
+    assert.doesNotMatch(taskBarSrc, /\.(?:innerHTML|outerHTML)|insertAdjacentHTML/);
+  });
+
+  it("HUD: Leiste unter der Waveform, Skript vor app.js, task_update und die drei Steuerbefehle", () => {
+    const bar = htmlSrc.indexOf('id="task-bar"');
+    assert.ok(bar > htmlSrc.indexOf('id="hud-top"') && bar < htmlSrc.indexOf('class="orbit-wrap"'));
+    assert.ok(htmlSrc.indexOf('src="task-bar.js"') < htmlSrc.indexOf('src="app.js"'));
+    assert.match(htmlSrc, /<section id="task-details" role="dialog"/);
+    assert.match(appSrc, /data\.type === "task_update"/);
+    for (const type of ["task_cancel", "task_pause", "task_resume"]) {
+      assert.match(appSrc, new RegExp(`type: "${type}"`));
+    }
+  });
+
+  it("Display: Aufgaben in der Ecke unten rechts", () => {
+    assert.match(displayHtml, /id="display-tasks"/);
+    assert.ok(displayHtml.indexOf('src="task-bar.js"') < displayHtml.indexOf('src="display.js"'));
+    assert.match(displaySrc, /data\.type === "task_update"/);
+    assert.match(displaySrc, /TrinityTaskBar\.line\(task\)/);
+  });
+});

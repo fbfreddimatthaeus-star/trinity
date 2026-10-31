@@ -2,6 +2,8 @@
 
 > Claude Code: Lies diese Datei + CLAUDE.md + TRINITY_Zieldatei.md am Anfang jeder Session. Fasse in 3 Sätzen zusammen was fertig ist, was offen ist, und womit du weitermachst. Dann arbeite ohne weitere Bestätigung.
 >
+> **Stand 2026-10-31:** **Presence Layer + Worker Layer** gebaut (Abschnitt ganz unten): Lange Arbeit (Lernen, Recherche, Code, Bild, Bildschirm, Projektion, gründliches Nachdenken, Selbstentwicklung, Trainingslager, Datei-Analyse, Codebase-Index) läuft als Aufgabe im neuen TaskManager; Trinity bleibt währenddessen ansprechbar, kennt den Stand („Wie weit bist du?“), nimmt „Stopp“/„Pause“/„Weiter“ an, erzählt Meilensteine und liefert Ergebnisse nach. HUD: Aufgaben-Leiste unter der Waveform mit Details (Abbrechen/Pause/Weiter), Display: Zeilen unten rechts. Live im echten HUD geprüft: drei Fragen während einer Lern-Session in 0,3–0,8 s beantwortet.
+>
 > **Stand 2026-10-29 (spät):** **Builder Projection System** gebaut (Abschnitt ganz unten): Trinity projiziert Bilder, 3D-Modelle, Skizzen, Statistiken, Karten, Code-Graphen, Webseiten-Screenshots, Dokumente und Videos aufs Display — auf Befehl („zeig mir ein Bild vom …“, „Statistik über …“, „zeig Paris auf der Karte“) und automatisch nach Antworten mit Zahlen, Abhängigkeiten oder viel Text; Klick auf einen Builder-Knoten zeigt ihn rechts. Live im echten Display-Fenster geprüft (alle Viewer, 0 Konsolenfehler); live und in den Tests 9 Fehler gefunden und behoben.
 >
 > **Stand 2026-10-29 (abends):** Deine Entscheidungen umgesetzt (Erklärfragen über Groq, Groq prüft „Denk gründlich nach“, Wetter über Open-Meteo, Briefing ohne Gmail), danach ~2,5 h weitere Tests: lange Sitzung 120/130, ungesehene Fragen fehlerfrei, 20/20 persönliche Fragen lokal, Lecktest 0, Neuinstallation und Supervisor ok (Abschnitt ganz unten).
@@ -4565,3 +4567,74 @@ Trainingslager: der Punkt weniger ist e01 — Trinity kann seit gestern das Wett
 **Tests:** Backend 2552 grün (+31), Electron 310, Scan 0 Funde, Schlüssel-Suche ohne neue Treffer. Echte Daten laut Prüfsummen unverändert, keine Modelle geladen.
 
 **Nächster Schritt:** Tagestest am 31.10. — `rechenkette`, `datei-als-nutzerinfo` und der Rest von `empfehlung-erfunden`; m06/m19/t1030-13 in der vollen Sitzung bestätigen.
+
+---
+
+## 2026-10-31 — Presence Layer + Worker Layer (Nutzer-Auftrag)
+
+Trinity soll sich wie eine KI anfühlen, die gleichzeitig arbeitet und redet: keine Unterbrechung, kein „Ich bin gerade beschäftigt“.
+
+**Gebaut**
+- **`backend/services/task_manager.py`** (neu, Worker-Schicht): `start_task()` (Coroutine, auch als Fabrik `lambda task_id: …`) und `start_thread_task()` (blockierende Worker) geben sofort die task_id zurück. Dazu `pause_task`/`resume_task`/`cancel_task`, `get_status`, `get_all_running`, `add_update(…, milestone=True)`, `set_progress`, `snapshot()` für das HUD und `track()` für Arbeit im eigenen Zug. Pause und Abbruch sind kooperativ: `checkpoint()` bzw. `await acheckpoint()` zwischen zwei Schritten. `TaskCancelled` ist eine BaseException wie `asyncio.CancelledError`, damit kein `except Exception` (Regel 4) einen Abbruch verschluckt. Start, Ende und Meilensteine stehen als `task` in `logs/interactions.json` (Regel 3).
+- **`backend/services/presence_service.py`** (neu, Presence-Schicht):
+  - Stand-Sätze („Ich lerne gerade Quantencomputing — Unterthema 4 von 6: …, noch etwa 12 Minuten.“).
+  - Steuerbefehle „Stopp/Abbrechen/Hör auf“, „Pause“, „Weiter“, „Wie weit bist du?/Was machst du gerade?“, deutsch und englisch, auch mit Ziel („Brich das Lernen ab“). Sie greifen nur, solange etwas läuft, und nur, wenn der Satz nur aus Befehls-, Füll- und Aufgabenwörtern besteht — „Beende Spotify“ und „Pause die Musik“ bleiben, was sie waren.
+  - `quick_answer()`: allgemeine Fragen gehen während der Arbeit zu Groq, mit dem Stand der Aufgaben vor der Frage (3 s Timeout, danach lokal).
+  - `context_block()` für den lokalen Prompt.
+  - `check_and_announce_milestones()`: APScheduler alle 5 s. Groq formuliert einen Satz, sonst die Vorlage. Nie während eines Zugs, gesprochen höchstens einer alle 90 s, im HUD jeder.
+  - `on_task_completed()`: Chat, Stimme, Projektion und Telegram ab 2 min Laufzeit. Hat der Nutzer inzwischen anderes gefragt: „Übrigens, Recherche (…) ist fertig: …“.
+  - `handle_message()` als asynchrone Schnittstelle wie im Auftrag.
+- **Orchestrator:** `background_job()` entscheidet, was als Aufgabe läuft (Recherche, Code, Bild, Bildschirm, Projektion; `presence.background_intents`). Die Recherche meldet ihren Stand (`WebResearchAgent.research(progress=…)`: Quellen suchen, n Quellen gefunden, zusammenfassen, speichern).
+- **TrinityCore:**
+  - `process_turn` nimmt zuerst Steuerbefehle an. Danach `_maybe_delegate`: Aufgabe starten, 1,5 s warten (`presence.inline_wait_seconds`). Ist sie bis dahin fertig, kommt die Antwort wie bisher in einem Stück. Sonst sagt Trinity „Ich recherchiere „…“ — dauert einen Moment. Frag mich ruhig solange was anderes.“ (Nachricht mit `task_id`), und das Ergebnis kommt später mit derselben `task_id` und `task_final`.
+  - Dashboard-Chat und Trinity Connect haben keinen Rückkanal für spätere Nachrichten und warten deshalb bis zu 300 s.
+  - Gespräche während der Arbeit: zuerst `presence.quick_answer`, lokal mit dem Stand im Prompt.
+  - `is_idle()` ist falsch, solange eine Aufgabe läuft.
+  - WS `task_cancel`/`task_pause`/`task_resume`/`tasks_get`, `task_update` alle 2 s plus sofort bei Start/Ende/Pause. Bei `hud_ready` kommt der aktuelle Stand.
+- **Worker angemeldet:**
+  - Lernen: Fortschritt je Unterthema, Meilenstein je fertigem Unterthema, Pause zwischen Unterthemen (die Pausenzeit hängt hinten dran), Abbruch über die Leiste wie „brich das Lernen ab“. Ein zweites Thema wird vorgemerkt statt abgelehnt.
+  - Gründlich nachdenken: Phase als Schritt, Abbruch zwischen den Rollen.
+  - Selbstentwicklung: Stufen Analyse → Vorschlag (Meilenstein) → Arbeitszweig → Code → Prüfung → Tests → Trainingslager → Freigabe-Anfrage. Pause und Abbruch dazwischen; ein Abbruch verwirft den Worktree, der Vorschlag bekommt den Status `cancelled`.
+  - Trainingslager: sichtbar, nicht abbrechbar, weil es ein eigener Prozess ist.
+  - Datei-Analyse und Codebase-Index: sichtbar.
+- **HUD:** `electron/renderer/task-bar.js` (neu). Die Aufgaben-Leiste liegt direkt unter der (versteckten) Waveform oben in der Bühne, ist unsichtbar ohne Aufgabe und blendet sanft ein. Zeile: Icon, Aufgabe, Fortschrittsbalken (unbestimmt als Lauflicht), Schritt (4/6), Restzeit. Neueste oben. Ein Klick öffnet die Details mit allen Meldungen, Fortschritt sowie Abbrechen/Pause/Weiter. **Display:** Zeilen wie „🎓 Lernen: Quantencomputing ████████░░ 4/6 · ~12 min“ in der Ecke unten rechts.
+- **Werkzeuge:** `long_session.ask` und `s2.ask` warten auf das Ergebnis einer übergebenen Aufgabe (`task_final`), sonst landete es beim nächsten Schritt. Die Prüfkriterien sind unverändert.
+- **Einstellungen** (`settings.example.json`, Regel 9): Block `presence` (`enabled`, `background_intents`, `inline_wait_seconds`, `sync_wait_seconds`, `groq_timeout_seconds`, `speak_milestones`, `milestone_check_seconds`, `milestone_min_gap_seconds`, `phrase_with_groq`, `telegram_after_seconds`, `update_interval_seconds`). In deiner `settings.json` steht der Block nicht — es gelten die Standardwerte. `presence.enabled: false` stellt das alte Verhalten wieder her.
+
+**Abweichungen vom Auftrag (bewusst)**
+- **Groq-Modell:** `openai/gpt-oss-120b` (Rolle `specialists.roles.fast`) statt `llama-3.3-70b-versatile`, das Groq nicht mehr anbietet (deine Entscheidung vom 22.10.).
+- **Nicht jede Nachricht geht an Groq.** Ohne laufende Aufgabe bleibt das Routing wie bisher, also so, wie es Linie S und der Tagestest messen. Mit Aufgabe gehen allgemeine Fragen zuerst zu Groq. Persönliches, Anschlussfragen, Fragen über Trinity und lange Nachrichten bleiben lokal mit Gedächtnis (Regel 11). Die Datenschleuse ersetzt jeden fremden System-Prompt; der Stand der Aufgaben geht deshalb als Vorspann in der Nutzernachricht mit, ohne Gedächtnis.
+- **Kurz warten statt sofort übergeben:** Ergebnisse unter 1,5 s kommen wie bisher als eine Antwort, ohne „dauert einen Moment“ davor.
+- **Kein zweiter Einstieg `Orchestrator.handle_input`:** Die Entscheidung liegt im Orchestrator (`background_job`), der Einstieg bleibt `TrinityCore.process_turn` für Voice Loop, HUD, Dashboard und Connect. Ein paralleler async-Einstieg hätte Intent-Prüfung, Jev, Datei-Weg, Logging und Sprachausgabe verdoppelt.
+- **Pause und Abbruch sind kooperativ:**
+  - Lernen pausiert zwischen Unterthemen; ein laufender Modellaufruf endet erst.
+  - Code, Bild und Bildschirm: ein Abbruch verwirft das Ergebnis, Pause gibt es nicht.
+  - Trainingslager: weder Pause noch Abbruch.
+- **„Stopp“** direkt nach einer Unterbrechung beim Sprechen meint das Reden: Trinity schweigt, die Aufgabe läuft weiter.
+- **`display.js` aus dem Auftrag:** Das HUD ist `index.html`/`app.js`, dort sitzt die Leiste. Das Ambient Display (`display.js`) zeigt die Aufgaben zusätzlich.
+
+**Live-Test** (Sandkasten-Backend + echtes HUD über CDP, Screenshots)
+
+| Schritt | Ergebnis |
+|---|---|
+| „Lerne in 2 Minuten alles über Photosynthese.“ | Antwort sofort, Leiste blendet ein (🎓 Lernen: Photosynthese · ~2 min) |
+| währenddessen „Wie viele Beine hat eine Spinne?“, „Was ist die Hauptstadt von Australien?“, „Wie weit bist du?“ | Antworten nach 0,5 / 0,3 / 0,3 s (Groq bzw. Stand), Lernen lief weiter |
+| Klick auf die Zeile | Details: „läuft · 2 % · seit 07:06 · noch etwa 2 min“, Pause + Abbrechen |
+| „Recherchiere im Web, wann der Eiffelturm eröffnet wurde.“ | nach 1,8 s „dauert einen Moment“, zweite Zeile in der Leiste mit „Suche Quellen“; ~7 s später das Ergebnis (1889) |
+| Meilensteine | drei Sätze von Groq („Ich habe das Unterthema 1 von 3 … fertig, noch etwa 1 Minute Restzeit.“), der erste gesprochen |
+| Ende | Skill-Karte, Zeile „fertig“, 12 s später ist die Leiste weg; Konsole 0 Fehler |
+| „Pause“ / „Wie weit bist du?“ / „Weiter“ / „Stopp“ (neue Session) | pausiert (Zeile gedimmt) / „… (pausiert).“ / läuft weiter / abgebrochen |
+
+**Dabei gefunden und behoben**
+- **Ohne Voice Loop blieb Trinity nach jeder Ansage auf „speaking“** (gab es schon vorher, z. B. nach „Lernen fertig“). Das HUD zeigte dauerhaft SPEAKING, und die Presence-Schicht hielt Trinity für beschäftigt — im ersten Live-Lauf wurde deshalb kein einziger Meilenstein angesagt. `say_when_idle` setzt den Zustand jetzt nach dem Sprechen zurück (`_speak_now`).
+- Der Abschluss-Log einer Aufgabe stürzte ab (`status=` doppelt vergeben) — im Unit-Test gefunden, vor dem ersten Live-Lauf.
+- Die Mindestpause zwischen Meilenstein-Ansagen begann bei 0. `time.monotonic()` zählt unter Windows ab Systemstart, kurz nach dem Hochfahren wäre die erste Ansage verschluckt worden.
+- Die Zeilen der Leiste waren halbtransparent, und die Beschriftungen des Sternensystems schienen durch — jetzt deckend.
+- `broadcast()` nach dem Schließen des Event-Loops hinterließ eine nie ausgeführte Coroutine (Warnung im Test).
+
+**Zur Info / braucht dein OK**
+- CLAUDE.md nennt `task_manager.py`, `presence_service.py` und `task-bar.js` in der Ordnerliste noch nicht (die Datei ändere ich nicht ohne dich).
+- **Gemini hat im Live-Test jede Lern-Anfrage mit Timeout beantwortet** (5 von 5, je ~25 s, danach lokal). Das Lernen funktioniert, braucht aber länger. Ursache noch offen (Gemini langsam oder Tageslimit) — wird im Gesamttest weiter beobachtet.
+- Die Messwerkzeuge (`long_session.py`, `s2.py`) warten jetzt auf Ergebnisse aus dem Hintergrund. Fragen und Kriterien sind unverändert.
+
+**Tests:** neu `test_task_manager.py` (21), `test_presence_service.py` (38), `test_main_presence.py` (23, darunter der Auftrags-Test: Lern-Aufgabe 10 s, drei Fragen über einen echten WebSocket, alle drei Antworten kommen, während die Aufgabe läuft, dazu `task_update`, Meilenstein und Abschluss), `test_long_session.py` (+1), Electron `task-bar.test.js` (10). Backend **2635 grün**, Electron **320 grün**. Echte Daten laut Prüfsummen unverändert, der Sandkasten samt Schlüssel-Kopie ist gelöscht.

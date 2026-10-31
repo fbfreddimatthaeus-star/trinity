@@ -310,6 +310,7 @@ describe("TrinityOS Display — stage-Modus (Bildschirm 2 als Bühne) rendert si
 
   it("die Viewer laden in der richtigen Reihenfolge (projection-view.js vor display.js)", () => {
     const srcs = [...htmlSrc.matchAll(/<script[^>]+src=["']([^"']+)["']/g)].map((m) => m[1]);
-    assert.deepStrictEqual(srcs, ["orb.js", "projection-view.js", "display.js"]);
+    // 2026-10-31: task-bar.js (Hintergrund-Aufgaben in der Ecke unten rechts) vor display.js
+    assert.deepStrictEqual(srcs, ["orb.js", "task-bar.js", "projection-view.js", "display.js"]);
   });
 });

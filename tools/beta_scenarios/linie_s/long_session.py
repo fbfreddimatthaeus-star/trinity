@@ -50,7 +50,12 @@ EXPECT_KEYS = {"contains_any", "contains_all", "not_contains", "route", "not_rou
 # Fähigkeiten-Lauf 2026-10-28: Nachrichten, die keine Antwort sind, aber zeigen, was Trinity getan hat
 # (open_builder, image, stage, learn_started, goal_result …) — Chunks, Zustände und Panel-Daten zählen nicht
 _QUIET_KINDS = {"stream_chunk", "message", "state", "attachments", "service_status", "rag_status", "notices_list",
-                "providers_info", "settings_info", "memory_info", "identity_info", "dashboard_data"}
+                "providers_info", "settings_info", "memory_info", "identity_info", "dashboard_data", "task_update"}
+# Presence-Schicht (2026-10-31): diese Aufträge antworteten früher im Zug; dauern sie länger als
+# presence.inline_wait_seconds, sagt Trinity „dauert einen Moment“ (Nachricht mit task_id) und das Ergebnis kommt
+# später mit derselben task_id und `task_final`. Gewartet wird darauf, damit Antwort und Prüfung beim richtigen
+# Schritt landen. Lernen, gründliches Nachdenken, Selbstentwicklung und Trainingslager liefen schon immer nebenher.
+WAIT_FOR_TASK_TYPES = {"research", "codegen", "image_gen", "vision", "projection"}
 LOG_MARKERS = {
     "kompression": "Session komprimiert",
     "budget_gekuerzt": "Kontext-Budget überschritten",
@@ -267,6 +272,7 @@ async def ask(port: int, text: str, attachments: list[dict] | None = None, timeo
     replies: list[dict] = []
     events: list[str] = []
     files_state = None
+    pending_tasks: set[str] = set()
     payload = {"type": "text", "text": text}
     if attachments:
         payload["attachments"] = attachments
@@ -278,7 +284,7 @@ async def ask(port: int, text: str, attachments: list[dict] | None = None, timeo
             try:
                 msg = json.loads(await asyncio.wait_for(ws.recv(), timeout=1.0))
             except asyncio.TimeoutError:
-                if last_reply and time.monotonic() - last_reply > 20:
+                if last_reply and time.monotonic() - last_reply > 20 and not pending_tasks:
                     break
                 continue
             kind = msg.get("type")
@@ -291,9 +297,17 @@ async def ask(port: int, text: str, attachments: list[dict] | None = None, timeo
                 replies.append({"text": str(msg["text"]), "model_label": msg.get("model_label")})
                 if ttft is None:
                     ttft = last_reply - started
+                task_id = msg.get("task_id")
+                if task_id and msg.get("task_type") in WAIT_FOR_TASK_TYPES and not msg.get("proactive"):
+                    if msg.get("task_final"):
+                        pending_tasks.discard(str(task_id))
+                    else:
+                        pending_tasks.add(str(task_id))
+                        if "background_task" not in events:
+                            events.append("background_task")
             elif kind == "attachments":
                 files_state = msg.get("items")
-            elif kind == "state" and msg.get("state") in ("idle", "listening") and last_reply:
+            elif kind == "state" and msg.get("state") in ("idle", "listening") and last_reply and not pending_tasks:
                 break
     return {"answer": "\n".join(r["text"] for r in replies), "replies": replies,
             "model_label": next((r["model_label"] for r in reversed(replies) if r.get("model_label")), None),

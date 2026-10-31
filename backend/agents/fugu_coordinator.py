@@ -47,8 +47,12 @@ from backend.services.config import get as cfg_get
 from backend.services.data_gate import register_safe_system_prompt
 from backend.services.decisions import QualityScore, parse_decision, strip_think
 from backend.services.fugu_router import arm_from_source
+from backend.services.task_manager import TaskCancelled, current_task_id
 
 logger = logging.getLogger("trinity.fugu_coordinator")
+# Aufgaben-Leiste (2026-10-31): Phase -> (Schritt, Anteil)
+PHASE_STEPS = {"thinker": ("Plane die Antwort", 0.15), "worker": ("Ein zweites Modell antwortet", 0.45),
+               "verifier": ("Prüfer bewertet die Antwort", 0.75), "colibri": ("Frage das große Modell", None)}
 
 
 class BackgroundCancelled(Exception):
@@ -199,6 +203,7 @@ class FuguCoordinator:
         # Fähigkeiten-Test 2026-10-28 (echt): ein zweiter Auftrag während eines Jobs wurde abgewiesen („danach gern“) —
         # der Nutzer musste ihn neu stellen. Jetzt wird EINER vorgemerkt und startet, sobald der laufende fertig ist.
         self.pending: dict | None = None
+        self.task_manager = None             # 2026-10-31: TrinityCore setzt ihn (Presence-Schicht an)
         self.last_result: dict | None = None
         self._bg_done: dict[str, int] = {}
         self._bg_evaluated: set[str] = set()
@@ -248,7 +253,14 @@ class FuguCoordinator:
             self.job = {"id": uuid.uuid4().hex[:10], "mode": mode, "question": question, "phase": "start",
                         "started_at": _now_iso()}
             job = dict(self.job)
-        threading.Thread(target=self._run_job, args=(job,), daemon=True, name=f"fugu-{job['id']}").start()
+        manager = self.task_manager
+        if manager is not None:
+            # 2026-10-31: als Aufgabe im TaskManager — Stand in der Aufgaben-Leiste, Abbruch zwischen den Rollen
+            manager.start_thread_task("deep", lambda _tid: self._run_job(job),
+                                      f"Nachdenken: {question[:80]}", announce=False, pausable=False,
+                                      meta={"subject": question[:80]})
+        else:
+            threading.Thread(target=self._run_job, args=(job,), daemon=True, name=f"fugu-{job['id']}").start()
         if mode == "colibri":
             msg = ("Ich frage das große Modell (GLM-5.2 über Colibri). Das dauert lange — ich melde mich, "
                    "sobald die Antwort da ist.")
@@ -261,6 +273,11 @@ class FuguCoordinator:
         with self._lock:
             if self.job is not None and self.job.get("id") == job["id"]:
                 self.job.update({"phase": phase, **extra})
+        manager = self.task_manager
+        if manager is not None and current_task_id() is not None:
+            label, fraction = PHASE_STEPS.get(phase, (phase, None))
+            manager.set_progress(None, fraction, label)
+            manager.checkpoint()                      # Abbruch durch den Nutzer -> TaskCancelled
         self._broadcast({"type": "fugu_progress", "id": job["id"], "mode": job["mode"], "phase": phase,
                          "question": job["question"][:200], **extra})
 
@@ -278,6 +295,8 @@ class FuguCoordinator:
                 result = self.run_colibri(job["question"], on_phase=lambda p, **e: self._set_phase(job, p, **e))
             else:
                 result = self.run_ensemble(job["question"], on_phase=lambda p, **e: self._set_phase(job, p, **e))
+        except TaskCancelled:
+            result = {"ok": False, "answer": "", "cancelled": True}
         except Exception as exc:  # noqa: BLE001 — Regel 4: ein Job darf Trinity nie mitreißen
             logger.error("Fugu-Job fehlgeschlagen: %s", exc)
             result = {"ok": False, "answer": "", "error": str(exc)[:200]}
@@ -294,6 +313,13 @@ class FuguCoordinator:
 
     def _finish(self, job: dict, result: dict) -> None:
         question = job["question"]
+        if result.get("cancelled"):
+            # „Stopp“ während des Nachdenkens (2026-10-31): die Presence-Schicht hat den Abbruch schon bestätigt
+            self.last_result = {"id": job["id"], "mode": job["mode"], "question": question[:200], "ok": False,
+                                "cancelled": True, "finished_at": _now_iso()}
+            self._broadcast({"type": "fugu_result", **self.last_result})
+            self_optimize.log_event("fugu_cancelled", job_id=job["id"], question=question[:200])
+            return
         if result.get("ok"):
             answer = result["answer"]
             score = result.get("score")

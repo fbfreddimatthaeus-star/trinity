@@ -270,6 +270,45 @@
     bubble.appendChild(wrap);
   }
 
+  // --------------------------------------------------------------
+  // 2026-10-31 (Presence Layer + Worker Layer) — Aufgaben-Leiste unter der Waveform: `task_update` vom Backend
+  // (alle 2 s, solange etwas läuft), Klick auf eine Zeile öffnet die Details mit Abbrechen/Pause/Weiter (WS
+  // task_cancel / task_pause / task_resume). Rendering in task-bar.js.
+  // --------------------------------------------------------------
+  const taskBar = document.getElementById("task-bar");
+  const taskDetails = document.getElementById("task-details");
+  let currentTasks = [];
+  let openTaskId = null;
+  const taskHandlers = {
+    onOpen: (taskId) => {
+      openTaskId = taskId;
+      renderTaskDetails();
+    },
+    onClose: () => {
+      openTaskId = null;
+      if (taskDetails) taskDetails.hidden = true;
+    },
+    onCancel: (taskId) => send({ type: "task_cancel", task_id: taskId }),
+    onPause: (taskId) => send({ type: "task_pause", task_id: taskId }),
+    onResume: (taskId) => send({ type: "task_resume", task_id: taskId }),
+  };
+
+  function renderTaskDetails() {
+    if (!taskDetails || !openTaskId) return;
+    const task = currentTasks.find((t) => t.task_id === openTaskId);
+    if (!task) {
+      taskHandlers.onClose();
+      return;
+    }
+    window.TrinityTaskBar?.renderDetails(taskDetails, task, taskHandlers);
+  }
+
+  function renderTasks(tasks) {
+    currentTasks = Array.isArray(tasks) ? tasks : [];
+    window.TrinityTaskBar?.render(taskBar, currentTasks, taskHandlers);
+    renderTaskDetails();
+  }
+
   function handleMessage(data) {
     if (data.role === "trinity" && data.stream_id && activeStreams.has(data.stream_id)) {
       const el = activeStreams.get(data.stream_id);
@@ -657,6 +696,8 @@
       } else if (data.type === "attachments") {
         activeFiles = Array.isArray(data.items) ? data.items : [];
         renderAttachBar();
+      } else if (data.type === "task_update") {
+        renderTasks(data.tasks);
       }
     };
   }

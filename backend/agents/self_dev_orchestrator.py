@@ -48,6 +48,7 @@ from pathlib import Path
 from backend.services import challenge_service, change_check, self_optimize
 from backend.services.config import get as cfg_get
 from backend.services.git_workspace_service import WORKTREES_DIR
+from backend.services.task_manager import TaskCancelled
 
 logger = logging.getLogger("trinity.self_dev_orchestrator")
 
@@ -98,6 +99,9 @@ class SelfDevOrchestrator:
         self.git_workspace = git_workspace_service
         self.broadcast = broadcast_fn
         self.restart = restart_fn
+        # 2026-10-31: TrinityCore setzt hier den Zwischenstand für den TaskManager (stage_fn(label, anteil)); läuft
+        # die Pipeline als Aufgabe, darf stage_fn zwischen zwei Schritten TaskCancelled werfen (Nutzer bricht ab)
+        self.stage_fn = None
 
         self._worker_lock = threading.Lock()
         self._recover_on_startup()
@@ -136,10 +140,30 @@ class SelfDevOrchestrator:
         Hintergrund-Thread — blockiert den Aufrufer nie."""
         threading.Thread(target=self._advance_to_proof_locked, args=(suggestion_id,), daemon=True).start()
 
+    def run_pipeline_now(self, suggestion_id: str) -> None:
+        """Wie advance_to_proof(), aber im aufrufenden Thread (Aufgabe im TaskManager, 2026-10-31) — ein Abbruch
+        durch den Nutzer (TaskCancelled) verwirft den Worktree und geht nach oben durch."""
+        self._advance_to_proof_locked(suggestion_id)
+
+    def _stage(self, label: str, fraction: float) -> None:
+        if self.stage_fn is None:
+            return
+        try:
+            self.stage_fn(label, fraction)
+        except TaskCancelled:
+            raise
+        except Exception as exc:  # noqa: BLE001 — eine Anzeige darf die Pipeline nie stören
+            logger.debug("Zwischenstand der Selbstentwicklung nicht gemeldet: %s", exc)
+
     def _advance_to_proof_locked(self, suggestion_id: str) -> None:
         with self._worker_lock:
             try:
                 self._run_pipeline(suggestion_id)
+            except TaskCancelled:
+                logger.info("Selbstentwicklungs-Vorschlag %s vom Nutzer abgebrochen", suggestion_id)
+                self.git_workspace.discard_worktree(suggestion_id)
+                self_optimize.update_suggestion(suggestion_id, status="cancelled", error="vom Nutzer abgebrochen")
+                raise
             except Exception as exc:  # noqa: BLE001 — Regel 4/5: nie crashen
                 logger.error("Selbstentwicklungs-Pipeline für %s abgestürzt: %s", suggestion_id, exc)
                 self.git_workspace.discard_worktree(suggestion_id)
@@ -150,12 +174,14 @@ class SelfDevOrchestrator:
         if suggestion is None:
             return
 
+        self._stage("Lege einen Arbeitszweig an", 0.2)
         base_sha = self.git_workspace.snapshot_live_state()
         ok, worktree_path = self.git_workspace.create_worktree(suggestion_id, base_sha)
         if not ok:
             self_optimize.update_suggestion(suggestion_id, status="infra_failed", error=worktree_path)
             return
 
+        self._stage("Schreibe den Code für den Vorschlag", 0.3)
         self_optimize.update_suggestion(suggestion_id, status="codegen_running")
         patch_text = self._generate_applicable_patch(suggestion, worktree_path)
         if patch_text is None:
@@ -165,6 +191,7 @@ class SelfDevOrchestrator:
                        if reasons else "kein anwendbarer Patch nach 2 Versuchen")
             return
 
+        self._stage("Prüfe den Code", 0.5)
         self_optimize.update_suggestion(suggestion_id, status="testing")
         # Zieldatei 4.9 (2026-10-22): ein Vorschlag darf bis zu drei Dateien ändern; der Kanarienvogel-Modus gilt
         # nur für genau seine eine Wegwerf-Datei
@@ -188,6 +215,7 @@ class SelfDevOrchestrator:
                 self._fail(suggestion_id, "test_failed", f"Rauchtest nicht bestanden: {problems}")
                 return
             suggestion = {**suggestion, "probe": probe}
+        self._stage("Tests laufen", 0.6)
         self._free_model_memory()
         test_entry = self.self_test.run_all(suggestion_id, worktree_path)
         self_optimize.update_suggestion(suggestion_id, test=test_entry)
@@ -198,6 +226,7 @@ class SelfDevOrchestrator:
         if not canary:
             # 2026-10-25 (Linie S, „≥ 8/10 mit echter Wirkung“): entstand der Vorschlag aus einer Herausforderung,
             # muss er sie im Worktree bestehen — vorher zeigte das erst die Wirkungsprüfung nach dem Deploy.
+            self._stage("Trainingslager im Arbeitszweig", 0.8)
             precheck = self._challenge_precheck(suggestion, worktree_path)
             if precheck is not None:
                 self_optimize.update_suggestion(suggestion_id, challenge_precheck=precheck)
@@ -215,6 +244,7 @@ class SelfDevOrchestrator:
             self._deploy(suggestion_id, worktree_path, suggestion, auto_approved=True)
             return
 
+        self._stage("Frage dich per Telegram nach der Freigabe", 0.95)
         self._request_approval(suggestion_id, worktree_path, suggestion, test_entry)
 
     def _generate_applicable_patch(self, suggestion: dict, worktree_path: str) -> str | None:

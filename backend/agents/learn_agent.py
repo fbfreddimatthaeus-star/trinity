@@ -67,6 +67,7 @@ _EXTRACT_SYSTEM = register_safe_system_prompt("Du wertest Recherche-Quellen sorg
 _SUMMARY_SYSTEM = register_safe_system_prompt("Du fasst Recherche-Ergebnisse präzise und lernfreundlich zusammen.")
 from backend.services.config import get as cfg_get
 from backend.services.memory_service import _slugify
+from backend.services.task_manager import TaskCancelled
 from backend.services.web_search_service import WebSearchService
 
 logger = logging.getLogger("trinity.learn_agent")
@@ -437,6 +438,8 @@ class LearnSession:
     notes: list[str] = field(default_factory=list)
     task: asyncio.Task | None = None
     finished_at: float | None = None
+    task_id: str = ""                 # 2026-10-31: Aufgabe im TaskManager (Presence-Schicht)
+    paused_seconds: float = 0.0       # so lange war die Session pausiert — verschiebt Recherche-Ende und Deadline
 
     @property
     def total_seconds(self) -> float:
@@ -509,6 +512,11 @@ class LearnAgent:
         self._lock = threading.Lock()
         self.session: LearnSession | None = None
         self.last_result: dict | None = None
+        # 2026-10-31 (Presence-Schicht): TrinityCore setzt den TaskManager — dann ist jede Session eine Aufgabe
+        # (Fortschritt, Meilenstein je Unterthema, Pause/Abbruch über die Aufgaben-Leiste oder „Pause“/„Stopp“), und
+        # ein zweites Thema wartet, statt abgelehnt zu werden („kommt direkt danach dran“)
+        self.task_manager = None
+        self.pending: tuple[str, float | None, str] | None = None
         self._pinned: set[str] = set()
         self._pinned_loaded = False                  # "pinned" aus den meta.json schon gelesen?
         self._skills_cache: tuple[float, list[dict]] = (0.0, [])
@@ -801,6 +809,43 @@ class LearnAgent:
 
     def _broadcast_progress(self, session: LearnSession) -> None:
         self._broadcast({"type": "learn_progress", **session.to_public()})
+        self._report_task(session)
+
+    def _report_task(self, session: LearnSession) -> None:
+        """Stand der Session für den TaskManager (Aufgaben-Leiste, „Wie weit bist du?“)."""
+        manager = self.task_manager
+        if manager is None or not session.task_id:
+            return
+        try:
+            done = sum(1 for s in session.subtopics if s["status"] in FINISHED_SUBTOPIC_STATES)
+            total = len(session.subtopics)
+            if session.status == "planning":
+                step = "Lernplan wird erstellt"
+            elif session.status == "researching" and total:
+                current = min(total, done + 1)
+                step = f"Unterthema {current} von {total}" + (f": {session.current}" if session.current else "")
+            elif session.status == "synthesizing":
+                step = "Fasse alles zusammen"
+            elif session.status == "saving":
+                step = "Speichere den Skill"
+            else:
+                step = session.phase_label
+            deadline = datetime.fromtimestamp(session.started_at + session.total_seconds + session.paused_seconds)
+            manager.set_progress(session.task_id, session.progress(), step, estimated_completion=deadline)
+        except Exception as exc:  # noqa: BLE001 — eine Anzeige darf das Lernen nie stoppen
+            logger.debug("Lern-Fortschritt nicht an den TaskManager gemeldet: %s", exc)
+
+    async def _pause_point(self, session: LearnSession) -> None:
+        """Zwischen zwei Unterthemen: während einer Pause warten (die Zeit hängt die Session hinten an), nach einem
+        Abbruch über die Aufgaben-Leiste endet die Session wie mit „brich das Lernen ab“."""
+        manager = self.task_manager
+        if manager is None or not session.task_id:
+            return
+        waited = await manager.acheckpoint(session.task_id)
+        if waited:
+            session.paused_seconds += waited
+            session.deadline_mono += waited
+            logger.info("Lern-Session '%s' war %.0f s pausiert — Zeit hängt hinten dran", session.topic, waited)
 
     # ------------------------------------------------------------------
     # Session starten / abbrechen
@@ -825,6 +870,14 @@ class LearnAgent:
             current = self.session
             if current is not None and current.status in ACTIVE_STATES:
                 rest = duration_label(max(1.0, current.remaining_seconds() / 60))
+                if self.task_manager is not None and self.pending is None:
+                    self.pending = (topic, duration_minutes, depth)
+                    return {
+                        "ok": True, "queued": True,
+                        "message": f"Ich lerne gerade schon {current.topic} (noch etwa {rest}). „{topic}“ habe ich "
+                                   "mir vorgemerkt — das kommt direkt danach dran.",
+                        "session": current.to_public(),
+                    }
                 return {
                     "ok": False,
                     "message": f"Ich lerne gerade schon {current.topic} (noch etwa {rest}). "
@@ -845,7 +898,14 @@ class LearnAgent:
         loop = asyncio.get_running_loop()
         if self._loop is None:
             self._loop = loop
-        session.task = loop.create_task(self._run_session(session))
+        manager = self.task_manager
+        if manager is not None:
+            session.task_id = manager.start_task(
+                "learn", self._run_session(session), f"Lernen: {topic}", announce=False, on_cancel=self.cancel_session,
+                meta={"subject": topic}, estimated_seconds=minutes * 60.0)
+            session.task = manager.asyncio_task(session.task_id)
+        if session.task is None:
+            session.task = loop.create_task(self._run_session(session))
         loop.run_in_executor(None, self._send_telegram, f"🎓 Lern-Session gestartet: {topic} | Dauer: {int(round(minutes))}min")
         self._broadcast_progress(session)
         return {
@@ -873,12 +933,12 @@ class LearnAgent:
     # ------------------------------------------------------------------
     # Hauptablauf
     # ------------------------------------------------------------------
-    async def _run_session(self, session: LearnSession) -> None:
+    async def _run_session(self, session: LearnSession) -> dict:
         cancelled = False
         try:
             await self._plan(session)
             await self._research_all(session)
-        except asyncio.CancelledError:
+        except (asyncio.CancelledError, TaskCancelled):
             cancelled = True
             task = asyncio.current_task()
             if task is not None and task.cancelling():
@@ -905,6 +965,32 @@ class LearnAgent:
             if session.status in ACTIVE_STATES:
                 session.status = "failed"
             self._broadcast_progress(session)
+        self._start_pending()
+        if session.status == "cancelled":
+            return {"task_status": "cancelled", "topic": session.topic}
+        if session.status == "failed":
+            return {"task_status": "failed", "topic": session.topic, "error": "; ".join(session.notes)[:200]}
+        return {"status": session.status, "topic": session.topic}
+
+    def _start_pending(self) -> None:
+        """Ein vorgemerktes Thema startet direkt nach der laufenden Session (und sagt das)."""
+        pending, self.pending = self.pending, None
+        if pending is None:
+            return
+        topic, minutes, depth = pending
+
+        async def start() -> None:
+            result = await self.start_learning_session(topic, minutes, depth)
+            if self.speak_fn is not None and result.get("message"):
+                try:
+                    self.speak_fn(result["message"])
+                except Exception as exc:  # noqa: BLE001
+                    logger.debug("Ansage der vorgemerkten Lern-Session fehlgeschlagen: %s", exc)
+
+        try:
+            asyncio.get_running_loop().create_task(start())
+        except RuntimeError as exc:  # kein Loop mehr (Herunterfahren) — dann eben nicht
+            logger.debug("Vorgemerkte Lern-Session nicht gestartet: %s", exc)
 
     def _subtopic_count(self, session: LearnSession) -> int:
         # Tiefe gibt die Obergrenze vor, die Zeit die tatsächliche Anzahl (mind. 3):
@@ -988,12 +1074,15 @@ class LearnAgent:
 
     async def _research_all(self, session: LearnSession) -> None:
         session.status, session.phase_label = "researching", "Recherche läuft"
-        research_deadline = session.started_mono + session.total_seconds * RESEARCH_SHARE
         for index, sub in enumerate(session.subtopics):
+            if not session.cancel_requested:
+                await self._pause_point(session)          # 2026-10-31: Pause zwischen zwei Unterthemen
             if session.cancel_requested:
                 for rest in session.subtopics[index:]:
                     rest["status"], rest["note"] = "incomplete", "abgebrochen"
                 raise asyncio.CancelledError()
+            # eine Pause verschiebt das Ende der Recherche-Zeit (paused_seconds)
+            research_deadline = session.started_mono + session.total_seconds * RESEARCH_SHARE + session.paused_seconds
             remaining = research_deadline - time.monotonic()
             left = len(session.subtopics) - index
             if remaining < MIN_SUBTOPIC_SECONDS:
@@ -1031,6 +1120,11 @@ class LearnAgent:
                 sub["note"] = result["note"]
             session.results[sub["name"]] = result
             self._broadcast_progress(session)
+            if self.task_manager is not None and session.task_id:
+                done = sum(1 for s in session.subtopics if s["status"] in FINISHED_SUBTOPIC_STATES)
+                self.task_manager.add_update(
+                    session.task_id, f"Unterthema {done} von {len(session.subtopics)} fertig: {sub['name']}",
+                    milestone=True)
         session.current = ""
 
     async def _research_subtopic(

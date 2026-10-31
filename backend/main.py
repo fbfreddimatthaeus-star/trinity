@@ -65,6 +65,7 @@ from backend.services.local_llm_service import LocalLLMError, LocalLLMService, m
 from backend.services.logger import setup_logging
 from backend.services.memory_service import MemoryService
 from backend.services.model_router import ModelRouter, interactive_turn
+from backend.services.presence_service import PresenceService
 from backend.services.proactive_agent import ProactiveAgent
 from backend.services.projection_service import ProjectionService
 from backend.services.projection_service import problem_text as projection_problem
@@ -79,6 +80,7 @@ from backend.services.specialists import (
     fast_local_reason,
 )
 from backend.services.stt_service import STTService, list_input_devices, probe_input_device
+from backend.services.task_manager import CANCELLED, COMPLETED, FAILED, TaskCancelled, TaskManager
 from backend.services.telegram_service import TelegramService
 from backend.services.trinity_connect import TrinityConnectService
 from backend.services.tts_service import TTSService
@@ -501,6 +503,22 @@ class TrinityCore:
             decision_engine=self.decision_engine, goal_agent=self.goal_agent, fugu_coordinator=self.fugu,
             weather_service=self.weather, projection_service=self.projection, sketch_service=self.sketch,
         )
+        # 2026-10-31 (Nutzer-Auftrag „Presence Layer + Worker Layer“): lange Arbeit läuft als Aufgabe im
+        # TaskManager, die Presence-Schicht spricht währenddessen weiter mit dem Nutzer (siehe process_turn,
+        # _maybe_delegate, presence_service.py). Lernen und gründliches Nachdenken melden sich dort selbst an.
+        self.task_manager = TaskManager(settings)
+        self._turn_counter = 0
+        self._last_interrupted_at = 0.0
+        self.presence = PresenceService(
+            settings, self.task_manager, cloud=self.cloud, settings_fn=load_settings,
+            personal_fn=self._personal_by_jev, local_answer_fn=self._local_answer, speak_fn=self.say_when_idle,
+            broadcast_fn=self.broadcast, deliver_fn=self._deliver_background_result, telegram=self.telegram,
+            is_busy_fn=self._presence_busy, turn_count_fn=lambda: self._turn_counter,
+        )
+        self.task_manager.add_listener(self._on_task_event)
+        if self.presence.enabled:
+            self.learn_agent.task_manager = self.task_manager
+            self.fugu.task_manager = self.task_manager
         # 2026-09-23 — Trinity Connect (Aufgabe 3): Geräte/Apps auf Port 8766.
         # Hier nur konstruiert; Server-Start + Master-Token in main_async().
         self.connect = TrinityConnectService(settings, on_message=self.handle_connect_message, broadcast_fn=self.broadcast)
@@ -526,6 +544,9 @@ class TrinityCore:
             settings, self.router, self.telegram, self.code_gen, self.self_test,
             self.git_workspace, self.broadcast, self.request_restart, challenge=self.challenge,
         )
+        # Zwischenstand der Pipeline (Codegen, Tests, Genehmigung) für den TaskManager; zwischen zwei Schritten darf
+        # der Nutzer pausieren oder abbrechen (presence_service: „Stopp die Selbstentwicklung“)
+        self.self_dev.stage_fn = self._self_dev_stage
         self.wake_word = WakeWordService(settings, on_wake=self._on_manual_wake)
 
         # Phase 7.3 — Game Modus: siehe _enter_game_mode()/_exit_game_mode()
@@ -668,11 +689,13 @@ class TrinityCore:
 
     def broadcast(self, message: dict) -> None:
         """Thread-sichere Broadcast-Methode — vom Voice-Loop-Thread aufrufbar."""
-        if self._event_loop is None:
+        if self._event_loop is None or self._event_loop.is_closed():
             return
+        coroutine = self._broadcast_async(message)
         try:
-            asyncio.run_coroutine_threadsafe(self._broadcast_async(message), self._event_loop)
+            asyncio.run_coroutine_threadsafe(coroutine, self._event_loop)
         except RuntimeError as exc:
+            coroutine.close()      # sonst „coroutine … was never awaited“ (Ansage eines Workers nach dem Herunterfahren)
             logger.debug("Broadcast übersprungen (Event-Loop nicht bereit): %s", exc)
 
     async def _send_display_async(self, message: dict) -> None:
@@ -1161,8 +1184,13 @@ class TrinityCore:
         if isinstance(skill_block, str) and skill_block:
             system_prompt = f"{system_prompt}\n\n{skill_block}"
         system_prompt += VOICE_STYLE_INSTRUCTION + honesty_instruction() + STYLE_REMINDER
-        if self._reply_language(text) == language.ENGLISH:
+        english = self._reply_language(text) == language.ENGLISH
+        if english:
             system_prompt += language.ENGLISH_REPLY_INSTRUCTION      # 2026-10-22: "ich rede auf Englisch"
+        presence = getattr(self, "presence", None)
+        if presence is not None:
+            # 2026-10-31: läuft etwas im Hintergrund, kennt Trinity den Stand (sonst leer)
+            system_prompt += presence.context_block(english)
 
         kwargs = {"task_type": task_type}
         if on_chunk is not None:
@@ -1176,7 +1204,16 @@ class TrinityCore:
         Gespräch betrifft, bleibt lokal (specialists.fast_local_reason) — Groq sieht weder Gedächtnis noch Verlauf.
         Durch die Datenschleuse (task_type "chat": fester Trinity-Prompt mit Datum, keine Schlüssel, Pseudonyme).
         Kein Streaming — Groq ist schnell, und bei einem Fehler stünden sonst halbe Sätze im HUD. Jeder Fehler,
-        jede leere Antwort -> None -> der lokale Weg wie bisher (Regel 4)."""
+        jede leere Antwort -> None -> der lokale Weg wie bisher (Regel 4).
+
+        2026-10-31 (Presence-Schicht): läuft etwas im Hintergrund, versucht es zuerst presence.quick_answer — Groq
+        mit dem Stand der Aufgaben vor der Frage, für jeden task_type und mit kurzem Timeout (das lokale Modell ist
+        dann oft belegt). Persönliches bleibt auch dort lokal."""
+        presence = getattr(self, "presence", None)
+        if presence is not None and presence.active():
+            quick = presence.quick_answer(text, task_type)
+            if quick is not None:
+                return quick
         reason = fast_local_reason(text)
         if task_type not in FAST_TASK_TYPES or reason not in (None, "pronomen"):
             return None
@@ -1280,6 +1317,7 @@ class TrinityCore:
             # Testplan 2026-09-27: eine Unterbrechung war bisher nur an der Dauer von "speaking" zu
             # erkennen (CLAUDE.md: alle State-Übergänge ins Log) — speak() liefert False auch bei einem Fehler.
             logger.info("Beim Sprechen unterbrochen — höre wieder zu")
+            self._last_interrupted_at = time.monotonic()   # „Stopp“ gleich danach meint das Reden (presence_service)
             self_optimize.log_event("tts_interrupted", chars=len(text))
         self.broadcast({"type": "tts_done", "interrupted": not completed})
         return completed
@@ -1564,6 +1602,7 @@ class TrinityCore:
         _run_attachment_turn jede Chat-Frage mit ihr; Befehle laufen wie immer.
         """
         self._windows_fallback_text = None
+        self._turn_counter += 1
         if attachments:
             result = self._process_file_turn(text, attachments, speak)
             self._after_turn(text, "file", result, source="file", attachments=attachments)
@@ -1575,6 +1614,11 @@ class TrinityCore:
         self._conversation_language = turn_language
         self.tts.turn_language = turn_language
         self.orchestrator.turn_language = turn_language
+        # 2026-10-31 (Presence-Schicht): „Stopp“, „Pause“, „Weiter“, „Wie weit bist du?“ — nur solange Aufgaben
+        # im Hintergrund laufen; sonst nimmt jeder Satz den Weg wie bisher
+        control = self._task_control(text, turn_language)
+        if control is not None:
+            return self._finish_control_turn(text, control, speak)
         intent = classify_intent(text)
         if intent != "chat":
             # Jev (2026-09-25): bei LANGEN Nachrichten prüft die DecisionEngine mit
@@ -1590,7 +1634,12 @@ class TrinityCore:
 
         outcome = None
         if intent != "chat":
-            outcome = self._handle_orchestrated_intent(text, intent)
+            # 2026-10-31: was spürbar dauert (Recherche, Code, Bild, Bildschirm, Projektion), läuft als Aufgabe im
+            # TaskManager — kommt das Ergebnis schnell, steht es wie bisher in dieser Antwort, sonst sagt Trinity
+            # „dauert einen Moment“ und ist sofort wieder ansprechbar (_maybe_delegate)
+            outcome = self._maybe_delegate(text, intent, speak)
+            if outcome is None:
+                outcome = self._handle_orchestrated_intent(text, intent)
             if intent == "windows" and outcome.get("chat") in WINDOWS_NO_TARGET_REPLIES:
                 # Live-Test 2026-10-27 (echt): „Zeig mir ein Beispiel.“, „Kopiere nicht einfach Antworten …“ — das
                 # Stichwort traf, aber der Satz nennt kein Programm, keine Seite, keine Datei. Kein Befehl, sondern ein
@@ -1615,10 +1664,16 @@ class TrinityCore:
 
         if intent != "chat":
             chat_reply, speech_reply = outcome["chat"], outcome["speech"]
-            self_optimize.log_interaction(text, chat_reply, intent=intent, source="orchestrator")
+            # Übergabe an den Hintergrund: die Nachricht trägt die task_id, das Ergebnis kommt später mit derselben
+            task_fields = {key: outcome[key] for key in ("task_id", "task_type") if outcome.get(key)}
+            if task_fields:
+                self_optimize.log_interaction(text, chat_reply, intent=intent, source="orchestrator",
+                                              meta={"task_id": task_fields["task_id"], "background": True})
+            else:
+                self_optimize.log_interaction(text, chat_reply, intent=intent, source="orchestrator")
             self.memory.log_message("user", text)
             self.memory.log_message("trinity", chat_reply)
-            self.broadcast({"type": "message", "role": "trinity", "text": chat_reply})
+            self.broadcast({"type": "message", "role": "trinity", "text": chat_reply, **task_fields})
             if intent == "builder":
                 # Zieldatei Block 8 (KERN) "öffne/schließe Builder" — der
                 # Orchestrator kennt Electron nicht, dieser Broadcast schaltet
@@ -1630,35 +1685,14 @@ class TrinityCore:
                 # 2026-09-08) — dies ist jetzt der einzige Weg (neben dem
                 # rohen WS `type:'trigger_self_dev'`), einen Selbstent-
                 # wicklungs-Zyklus auszulösen. Nicht-blockierend, identisch
-                # zum WS-Pfad, siehe trigger_self_dev_cycle().
-                threading.Thread(target=self.trigger_self_dev_cycle, daemon=True).start()
+                # zum WS-Pfad, siehe trigger_self_dev_cycle(). Seit 2026-10-31 als Aufgabe im TaskManager.
+                self._start_self_dev_task()
             if intent == "challenge":
                 # 2026-10-23: Trainingslager — dauert Minuten, läuft wie die Selbstentwicklung im Hintergrund
-                threading.Thread(target=self.trigger_challenge_cycle, daemon=True).start()
-            if intent == "image_gen" and outcome.get("image") is not None:
-                # Langzeit-Ziel "Bild-Generierung" — eigener Broadcast-Typ
-                # statt das Bild in den Text zu quetschen (app.js rendert
-                # ausschließlich textContent, siehe Sicherheits-Tests für
-                # index.html/shell.html/display.html). Seit 2026-10-29 zusätzlich
-                # als Projektion aufs Display (Builder Projection System, ersetzt
-                # den früheren `stage`-Broadcast) — ohne Display folgenlos.
-                image = outcome["image"]
-                self.broadcast({
-                    "type": "image", "role": "trinity",
-                    "data_url": image.data_url, "prompt": image.prompt,
-                })
-                shown = self.projection.project("image", getattr(image, "path", None) or image.data_url,
-                                                title=image.prompt, caption="lokal generiert", origin="image_gen")
-                self.orchestrator.remember_image(shown["data"] if shown else image.data_url)
-            if intent == "stage" and outcome.get("stage") is not None:
-                # Langzeit-Ziel Ambient Display, Modus "stage" (siehe
-                # orchestrator.py handle_stage()) — URL/Vault-Notiz statt
-                # eines generierten Bildes (das läuft über den image_gen-Fall
-                # oben). Folgenlos, falls keine Display läuft (kein
-                # verbundener Client hört auf `type:'stage'`).
-                self.broadcast({"type": "stage", **outcome["stage"]})
+                self._start_challenge_task()
+            self._apply_outcome_effects(intent, outcome)
             completed = self._speak_with_interrupt(speech_reply, speak=speak)
-            result = {"reply": chat_reply, "source": "orchestrator", "interrupted": not completed}
+            result = {"reply": chat_reply, "source": "orchestrator", "interrupted": not completed, **task_fields}
         elif self._attachments.active and self._turn_uses_the_file(text):
             result = self._run_attachment_turn(text, speak)
         elif self._should_two_stage(text, intent) and text != self._windows_fallback_text:
@@ -1692,7 +1726,7 @@ class TrinityCore:
     # Befehle mit eigener Rückmeldung — dort gibt es nichts nachzuzeigen (project/stage/image_gen projizieren selbst)
     AUTO_PROJECT_SKIP_INTENTS = frozenset({
         "project", "stage", "image_gen", "builder", "windows", "self_dev", "challenge", "remember", "goal", "learn",
-        "deep",
+        "deep", "task_control",
     })
     _IMAGE_NAME_RE = re.compile(r"\.(?:png|jpe?g|webp|gif)$", re.IGNORECASE)
 
@@ -1701,6 +1735,8 @@ class TrinityCore:
         """Merkt die Antwort für „zeig das auf dem Bildschirm“ und startet die automatische Projektion
         (Orchestrator._auto_project) in einem eigenen Thread — der Voice Loop wartet nie darauf. Ohne verbundenes
         Display, mit `projection.auto: false` oder bei Befehlen passiert nichts."""
+        if (result or {}).get("task_id"):
+            return       # „dauert einen Moment“ — gemerkt und projiziert wird das Ergebnis, wenn es kommt (2026-10-31)
         reply = str((result or {}).get("reply") or "")
         orchestrator = self.orchestrator
         if intent not in ("project", "stage") and callable(getattr(orchestrator, "remember_answer", None)):
@@ -1730,6 +1766,200 @@ class TrinityCore:
                 logger.debug("Automatische Projektion übersprungen: %s", exc)
 
         threading.Thread(target=run, name="projection-auto", daemon=True).start()
+
+    def _apply_outcome_effects(self, intent: str, outcome: dict) -> None:
+        """Was ein Befehl außer Text noch zeigt (Bild, Bühne) — im Zug und bei der Zustellung eines Ergebnisses aus
+        dem Hintergrund gleich."""
+        if intent == "image_gen" and outcome.get("image") is not None:
+            # Langzeit-Ziel "Bild-Generierung" — eigener Broadcast-Typ
+            # statt das Bild in den Text zu quetschen (app.js rendert
+            # ausschließlich textContent, siehe Sicherheits-Tests für
+            # index.html/shell.html/display.html). Seit 2026-10-29 zusätzlich
+            # als Projektion aufs Display (Builder Projection System, ersetzt
+            # den früheren `stage`-Broadcast) — ohne Display folgenlos.
+            image = outcome["image"]
+            self.broadcast({
+                "type": "image", "role": "trinity",
+                "data_url": image.data_url, "prompt": image.prompt,
+            })
+            shown = self.projection.project("image", getattr(image, "path", None) or image.data_url,
+                                            title=image.prompt, caption="lokal generiert", origin="image_gen")
+            self.orchestrator.remember_image(shown["data"] if shown else image.data_url)
+        if intent == "stage" and outcome.get("stage") is not None:
+            # Langzeit-Ziel Ambient Display, Modus "stage" (siehe
+            # orchestrator.py handle_stage()) — URL/Vault-Notiz statt
+            # eines generierten Bildes (das läuft über den image_gen-Fall
+            # oben). Folgenlos, falls keine Display läuft (kein
+            # verbundener Client hört auf `type:'stage'`).
+            self.broadcast({"type": "stage", **outcome["stage"]})
+
+    # ------------------------------------------------------------------
+    # Presence Layer + Worker Layer (2026-10-31, Nutzer-Auftrag)
+    # ------------------------------------------------------------------
+    _BACKGROUND_STEPS = {"codegen": "Schreibe Code", "image_gen": "Male das Bild", "vision": "Schaue auf den Bildschirm",
+                         "projection": "Bereite die Anzeige vor", "research": "Recherche startet"}
+
+    def _presence_busy(self) -> bool:
+        """Läuft gerade ein Zug (oder steht eine Ansage an)? Dann erzählt die Presence-Schicht noch nichts."""
+        return self.state in ("thinking", "speaking") or self._text_turns > 0 or self._has_pending_speech()
+
+    def _task_update_message(self) -> dict:
+        return {"type": "task_update", "tasks": self.task_manager.snapshot()}
+
+    def _on_task_event(self, event: str, status) -> None:
+        # Start/Ende/Pause sofort ans HUD, Fortschritt im 2-s-Takt (_task_update_loop)
+        if event in ("started", "finished", "paused", "resumed"):
+            self.broadcast(self._task_update_message())
+
+    def _task_control(self, text: str, turn_language: str) -> dict | None:
+        presence = getattr(self, "presence", None)
+        if presence is None or not presence.enabled:
+            return None
+        just_interrupted = time.monotonic() - self._last_interrupted_at < 4.0
+        try:
+            return presence.control_command(text, english=turn_language == language.ENGLISH,
+                                            just_interrupted=just_interrupted)
+        except Exception as exc:  # noqa: BLE001 — Regel 4: im Zweifel der normale Weg
+            logger.warning("Steuerbefehl für Hintergrund-Aufgaben nicht ausgewertet: %s", exc)
+            return None
+
+    def _finish_control_turn(self, text: str, control: dict, speak: bool) -> dict:
+        reply = control["text"]
+        self_optimize.log_interaction(text, reply, intent="task_control", source="presence",
+                                      meta={"action": control["action"], "task_ids": control.get("task_ids", [])})
+        self.memory.log_message("user", text)
+        self.memory.log_message("trinity", reply)
+        self.broadcast({"type": "message", "role": "trinity", "text": reply})
+        self.broadcast(self._task_update_message())
+        # „Stopp“ gleich nach einer Unterbrechung: Trinity schweigt, statt erneut zu reden
+        completed = self._speak_with_interrupt(reply, speak=speak) if control["action"] != "silence" else True
+        result = {"reply": reply, "source": "presence", "interrupted": not completed}
+        self.last_source = "presence"
+        self._after_turn(text, "task_control", result)
+        return result
+
+    def _maybe_delegate(self, text: str, intent: str, speak: bool) -> dict | None:
+        """Startet den Auftrag als Hintergrund-Aufgabe und wartet kurz (`presence.inline_wait_seconds`). Ist er bis
+        dahin fertig, kommt das Ergebnis wie bisher als Antwort dieses Zugs; sonst übernimmt die Presence-Schicht
+        (Antwort: „dauert einen Moment …“, das Ergebnis kommt später mit derselben task_id). Ohne Stimme
+        (Dashboard, Trinity Connect — dort gibt es keinen Weg für eine spätere Nachricht) wartet der Zug bis
+        `presence.sync_wait_seconds`. None: kein Hintergrund-Auftrag."""
+        presence = getattr(self, "presence", None)
+        if presence is None or not presence.enabled:
+            return None
+        try:
+            job = self.orchestrator.background_job(text, intent, presence.background_intents)
+        except Exception as exc:  # noqa: BLE001 — Regel 4: dann im Zug wie bisher
+            logger.debug("Hintergrund-Prüfung für %s fehlgeschlagen: %s", intent, exc)
+            return None
+        if job is None:
+            return None
+        turn_language = self.orchestrator.turn_language or language.GERMAN
+        task_id = self.task_manager.start_thread_task(
+            job["task_type"], lambda tid: self._run_background_intent(tid, text, intent), job["description"],
+            announce=False, pausable=bool(job.get("pausable")), language=turn_language, origin_text=text,
+            meta={"intent": intent, "subject": job.get("subject", ""), "turn": self._turn_counter},
+        )
+        wait = presence.inline_wait_seconds if speak else presence.sync_wait_seconds
+        finished = self.task_manager.wait(task_id, wait)
+        if finished is not None or not self.task_manager.handoff(task_id):
+            return self._outcome_from_status(self.task_manager.get_status(task_id))
+        logger.info("Auftrag läuft im Hintergrund weiter (%s, %s): %r", job["task_type"], task_id, text[:80])
+        ack = presence.ack_text(job["task_type"], job.get("subject", ""), english=turn_language == language.ENGLISH)
+        return {"chat": ack, "speech": ack, "action": None, "image": None, "stage": None,
+                "task_id": task_id, "task_type": job["task_type"]}
+
+    def _run_background_intent(self, task_id: str, text: str, intent: str) -> dict:
+        """Der Worker einer übergebenen Aufgabe: derselbe Handler wie im Zug, die Recherche mit Zwischenstand
+        (dort sind auch Pause und Abbruch möglich). Gesprochen wird hier nie — das macht die Presence-Schicht."""
+        manager = self.task_manager
+        status = manager.get_status(task_id)
+        task_type = status.task_type if status is not None else intent
+        if intent == "research":
+            def progress(step: str, fraction: float | None = None) -> None:
+                manager.set_progress(task_id, fraction, step)
+                manager.checkpoint(task_id)
+
+            manager.set_progress(task_id, 0.05, self._BACKGROUND_STEPS["research"])
+            try:
+                with interactive_turn():
+                    raw = self.orchestrator.handle_research(text, progress=progress)
+            except TaskCancelled:
+                raise
+            except Exception as exc:  # noqa: BLE001 — Regel 4
+                logger.error("Recherche im Hintergrund fehlgeschlagen: %s", exc)
+                raw = "Dabei ist etwas schiefgegangen."
+            if isinstance(raw, dict):
+                chat, speech = str(raw.get("chat") or ""), str(raw.get("speech") or raw.get("chat") or "")
+            else:
+                chat = speech = str(raw or "")
+            return {"chat": chat, "speech": speech, "action": None, "image": None, "stage": None}
+        manager.set_progress(task_id, current_step=self._BACKGROUND_STEPS.get(task_type, "Arbeite"), indeterminate=True)
+        return self._handle_orchestrated_intent(text, intent)
+
+    @staticmethod
+    def _outcome_from_status(status) -> dict:
+        if status is not None and status.status == COMPLETED and isinstance(status.result, dict):
+            result = status.result
+            return {"chat": str(result.get("chat") or ""), "speech": str(result.get("speech") or result.get("chat") or ""),
+                    "action": result.get("action"), "image": result.get("image"), "stage": result.get("stage")}
+        message = "Okay, abgebrochen." if status is not None and status.status == CANCELLED else \
+            "Dabei ist etwas schiefgegangen."
+        return {"chat": message, "speech": message, "action": None, "image": None, "stage": None}
+
+    def _deliver_background_result(self, status) -> str:
+        """Die Presence-Schicht stellt ein Ergebnis aus dem Hintergrund zu: Chat (mit task_id, `task_final`),
+        Bild/Bühne, Gedächtnis, interactions.json (Regel 3), automatische Projektion. Gibt den Satz zum Sprechen
+        zurück — sprechen tut die Presence-Schicht (über say_when_idle, nie ins offene Mikrofon)."""
+        outcome = status.result if isinstance(status.result, dict) else {"chat": str(status.result or "")}
+        chat = str(outcome.get("chat") or "")
+        speech = str(outcome.get("speech") or chat)
+        intent = str(status.meta.get("intent") or status.task_type)
+        self_optimize.log_interaction(status.origin_text, chat, intent=intent, source="orchestrator",
+                                      meta={"task_id": status.task_id, "background": True,
+                                            "seconds": round(status.seconds(), 1), "status": status.status})
+        self.memory.log_message("trinity", chat)
+        self.broadcast({"type": "message", "role": "trinity", "text": chat, "task_id": status.task_id,
+                        "task_type": status.task_type, "task_final": True})
+        if status.status == COMPLETED:
+            try:
+                self._apply_outcome_effects(intent, outcome)
+            except Exception as exc:  # noqa: BLE001 — Regel 4: der Text ist schon da
+                logger.warning("Bild/Bühne zum Ergebnis nicht gezeigt: %s", exc)
+            self._after_turn(status.origin_text, intent, {"reply": chat})
+        return speech
+
+    def _self_dev_stage(self, label: str, fraction: float | None = None) -> None:
+        """Zwischenstand der Selbstentwicklung — nur innerhalb einer Aufgabe; dort auch Pause/Abbruch."""
+        from backend.services.task_manager import current_task_id
+
+        task_id = current_task_id()
+        if task_id is None:
+            return
+        self.task_manager.set_progress(task_id, fraction, label)
+        self.task_manager.add_update(task_id, label)
+        self.task_manager.checkpoint(task_id)
+
+    def _start_self_dev_task(self) -> None:
+        presence = getattr(self, "presence", None)
+        if presence is None or not presence.enabled:
+            threading.Thread(target=self.trigger_self_dev_cycle, daemon=True).start()
+            return
+        self.task_manager.start_thread_task(
+            "self_develop", lambda tid: self.trigger_self_dev_cycle(wait=True), "Selbstentwicklung",
+            announce=False, pausable=True, meta={"subject": ""},
+        )
+
+    def _start_challenge_task(self) -> None:
+        presence = getattr(self, "presence", None)
+        if presence is None or not presence.enabled:
+            threading.Thread(target=self.trigger_challenge_cycle, daemon=True).start()
+            return
+        # Der Lauf ist ein eigener Prozess im Sandkasten — mittendrin anhalten geht nicht
+        self.task_manager.start_thread_task(
+            "challenge", lambda tid: self.trigger_challenge_cycle(), "Trainingslager", announce=False,
+            cancellable=False, pausable=False, meta={"subject": ""},
+        )
 
     def _handle_projection_control(self, msg_type: str, projection_id: str) -> None:
         if msg_type == "projection_next":
@@ -1794,6 +2024,15 @@ class TrinityCore:
         self.broadcast({"type": "attachments", "items": self._attachments.summary()})
 
     def _process_file_turn(self, text: str, attachments: list, speak: bool) -> dict:
+        """2026-10-31: das Lesen und Beantworten steht als Aufgabe „Datei-Analyse“ in der Aufgaben-Leiste (läuft
+        weiter in diesem Zug — eine getippte Nachricht hat ihren eigenen Thread, der Voice Loop wartet nie darauf)."""
+        names = ", ".join(file_attachments.safe_name(item.get("name")) for item in attachments
+                          if isinstance(item, dict))[:80]
+        with self.task_manager.track("file_analysis", f"Datei-Analyse: {names}" if names else "Datei-Analyse",
+                                     origin_text=text, meta={"subject": names}):
+            return self._read_and_answer_files(text, attachments, speak)
+
+    def _read_and_answer_files(self, text: str, attachments: list, speak: bool) -> dict:
         """Eine Nachricht MIT Datei ist eine Frage zur Datei: kein Stichwort im getippten Text (und erst recht
         keins IN der Datei — „Öffne …“, „Merk dir …“) löst einen Befehl aus. Ohne getippten Text fasst Trinity
         die Datei zusammen. In Chat, Sitzung und Logs steht nur der Platzhalter („📎 name (12 KB)“)."""
@@ -2194,7 +2433,18 @@ class TrinityCore:
         if self._loop_running:
             self._pending_speech.put(text)
         else:
-            threading.Thread(target=self._speak_with_interrupt, args=(text,), daemon=True).start()
+            threading.Thread(target=self._speak_now, args=(text,), daemon=True).start()
+
+    def _speak_now(self, text: str) -> None:
+        """Ohne Voice Loop: sprechen und danach den Zustand zurücksetzen. Live-Test 2026-10-31 (echt): vorher blieb
+        Trinity nach jeder Ansage (Lernen fertig, Recherche fertig) auf „speaking“ stehen — das HUD zeigte SPEAKING,
+        und die Presence-Schicht hielt Trinity für beschäftigt und sagte nie wieder einen Meilenstein an."""
+        try:
+            self._speak_with_interrupt(text)
+        finally:
+            with self._text_turns_lock:
+                busy = self._text_turns > 0
+            self._set_state("thinking" if busy else "listening" if self._loop_running else "idle")
 
     def _speak_pending(self) -> None:
         while True:
@@ -2365,6 +2615,19 @@ class TrinityCore:
             # + "Relevant Now" sofort beim Verbinden, nicht erst nach der ersten
             # Nachricht — sonst steht das HUD kurz leer da.
             await self._send_dashboard_data(ws)
+            # 2026-10-31: laufende Hintergrund-Aufgaben sofort in die Aufgaben-Leiste
+            if self.task_manager.snapshot():
+                await self._reply(ws, self._task_update_message())
+        elif msg_type in ("task_cancel", "task_pause", "task_resume"):
+            # Aufgaben-Leiste im HUD (Details-Fenster): Abbrechen / Pause / Weiter
+            task_id = str(data.get("task_id") or "")[:40]
+            action = {"task_cancel": self.task_manager.cancel_task, "task_pause": self.task_manager.pause_task,
+                      "task_resume": self.task_manager.resume_task}[msg_type]
+            ok = bool(task_id) and await self._in_executor(action, task_id)
+            await self._reply(ws, {"type": "task_control_result", "action": msg_type, "task_id": task_id, "ok": ok})
+            self.broadcast(self._task_update_message())
+        elif msg_type == "tasks_get":
+            await self._reply(ws, self._task_update_message())
         elif msg_type == "get_dashboard_data":
             # Manuelles Neuladen (z.B. Rückkehr aus dem Build-Modus in Core) —
             # gleiche Daten wie beim initialen hud_ready-Snapshot.
@@ -2857,6 +3120,9 @@ class TrinityCore:
             return False
         if getattr(self.fugu, "job", None) is not None:
             return False
+        manager = getattr(self, "task_manager", None)
+        if manager is not None and manager.has_running():
+            return False                 # 2026-10-31: jede Hintergrund-Aufgabe hat Vorrang vor Leerlauf-Arbeit
         if min_idle_minutes > 0:
             last = self_optimize.get_last_interaction_time()
             if last is not None and (datetime.now(timezone.utc) - last).total_seconds() < min_idle_minutes * 60:
@@ -3074,7 +3340,7 @@ class TrinityCore:
             self._speak_with_interrupt(message)
         self._set_state("idle" if not self._loop_running else "listening")
 
-    def trigger_self_dev_cycle(self) -> None:
+    def trigger_self_dev_cycle(self, wait: bool = False) -> None:
         """Zieldatei Block 5 — der EINZIGE Weg, einen Selbstentwicklungs-
         Zyklus auszulösen (Nutzer-Anweisung 2026-09-08: kein automatischer
         03:30-Job mehr, ausschließlich auf Befehl). Gemeinsame Implementierung
@@ -3088,7 +3354,12 @@ class TrinityCore:
         2. Bei self_dev.enabled=true zusätzlich `generate_structured_
            suggestion()` + `advance_to_proof()` — die vollständige Block-5-
            Pipeline bis zur Telegram-Genehmigungsanfrage.
-        Nie ein Absturz (Regel 4/5)."""
+        Nie ein Absturz (Regel 4/5).
+
+        `wait=True` (2026-10-31, Aufgabe im TaskManager): die Pipeline läuft in DIESEM Thread statt in einem
+        eigenen — so zeigt die Aufgabe ihren Stand bis zur Genehmigungsanfrage und kann dazwischen pausieren oder
+        abgebrochen werden (TaskCancelled geht nach oben durch)."""
+        self._self_dev_stage("Analyse der letzten Gespräche", 0.05)
         try:
             self_optimize.run_nightly_analysis(model_router=self.router)
         except Exception as exc:  # noqa: BLE001
@@ -3099,6 +3370,7 @@ class TrinityCore:
             self._report_to_user(user_messages.SELF_DEV_DISABLED)    # die Zusage „ich melde mich“ einlösen
             return
         try:
+            self._self_dev_stage("Suche einen belegten Verbesserungsvorschlag", 0.1)
             # C1 (2026-09-26): wiederholte, nur als Chat beantwortete Anfragen zuerst — ein neuer
             # Intent für etwas, das der Nutzer nachweislich oft will, geht einer allgemeinen Idee vor.
             suggestion = self_optimize.generate_new_intent_suggestion(self.router, decisions=self.decision_engine)
@@ -3106,11 +3378,21 @@ class TrinityCore:
                 suggestion = self_optimize.generate_structured_suggestion(model_router=self.router,
                                                                           planner=self._self_dev_planner)
             if suggestion is not None:
-                self.self_dev.advance_to_proof(suggestion["id"])
+                idea = str(suggestion.get("description") or suggestion.get("suggestion") or "").strip()[:140]
+                from backend.services.task_manager import current_task_id
+
+                if idea and current_task_id() is not None:
+                    self.task_manager.add_update(current_task_id(), f"Vorschlag gefunden: {idea}", milestone=True)
+                if wait:
+                    self.self_dev.run_pipeline_now(suggestion["id"])
+                else:
+                    self.self_dev.advance_to_proof(suggestion["id"])
             else:
                 logger.info("trigger_self_dev_cycle: kein Vorschlag erzeugt (kein belegtes Problem oder keine brauchbare Idee)")
                 # 2026-10-23: vorher endete das still — der Nutzer wartete auf eine Meldung, die nie kam
                 self._report_to_user(user_messages.SELF_DEV_NOTHING_FOUND)
+        except TaskCancelled:
+            raise
         except Exception as exc:  # noqa: BLE001 — Regel 4: nie crashen
             logger.error("Selbstentwicklungs-Vorschlag konnte nicht erzeugt werden: %s", exc)
 
@@ -3127,16 +3409,25 @@ class TrinityCore:
         ein Lauf im Sandkasten (ChallengeService, eigener Prozess), Bericht per Telegram und HUD; bei Schwächen im
         offenen Satz danach die Selbstentwicklung — deren Belege enthalten die Fehlschläge (logs/challenges.json),
         der Vorschlag kommt wie immer zur Genehmigung per Telegram."""
+        from backend.services.task_manager import current_task_id
+
         if not self.challenge.enabled:
             self._report_to_user(user_messages.CHALLENGE_DISABLED)
             return
+        in_task = current_task_id() is not None
+        if in_task:
+            self.task_manager.set_progress(None, current_step="Lauf im Sandkasten", indeterminate=True)
         summary = self.challenge.run()
         if summary is None:
             self._report_to_user(user_messages.CHALLENGE_NOT_RUN)
             return
-        self._report_to_user(describe_challenge_run(summary))
+        report = describe_challenge_run(summary)
+        if in_task:
+            self.task_manager.add_update(None, report[:280], milestone=False)
+        self._report_to_user(report)
         if summary.get("failed") and self.self_dev.enabled:
-            self.trigger_self_dev_cycle()
+            # in einer Aufgabe läuft die Pipeline hier weiter (ihr Stand erscheint unter dem Trainingslager)
+            self.trigger_self_dev_cycle(wait=True) if in_task else self.trigger_self_dev_cycle()
 
     def recheck_challenge_effects(self) -> int:
         """Wirkungsprüfung nach dem Deploy (2026-10-23): ein übernommener Vorschlag, dessen Anlass eine
@@ -3360,6 +3651,42 @@ def _start_cost_report_scheduler(core: TrinityCore) -> None:
     logger.info("Wöchentlicher Kosten-Report geplant: freitags 18:00 Uhr")
 
 
+def _start_presence_scheduler(core: TrinityCore):
+    """2026-10-31 (Nutzer-Auftrag): alle `presence.milestone_check_seconds` (5 s) prüft die Presence-Schicht, ob
+    eine Hintergrund-Aufgabe einen Meilenstein erreicht hat, und erzählt davon (HUD + Stimme, nie mitten in einem
+    Zug). Der Job läuft im Thread-Pool des Event-Loops (AsyncIOScheduler mit einer normalen Funktion) — ein
+    Groq-Aufruf darin blockiert weder WebSocket noch Voice Loop. Höchstens eine Ausführung gleichzeitig."""
+    if not core.presence.enabled:
+        return None
+    from apscheduler.schedulers.asyncio import AsyncIOScheduler
+    from apscheduler.triggers.interval import IntervalTrigger
+
+    seconds = max(1.0, float(core.presence.config["milestone_check_seconds"]))
+    scheduler = AsyncIOScheduler()
+    scheduler.add_job(core.presence.check_and_announce_milestones, IntervalTrigger(seconds=seconds),
+                      id="presence_milestones", max_instances=1, coalesce=True)
+    scheduler.start()
+    logger.info("Presence-Schicht: Meilensteine alle %.0f s", seconds)
+    return scheduler
+
+
+async def _task_update_loop(core: TrinityCore) -> None:
+    """`task_update` fürs HUD (Aufgaben-Leiste) und das Display: alle `presence.update_interval_seconds` (2 s),
+    solange etwas läuft oder gerade fertig wurde — danach einmal die leere Liste, dann Ruhe. Start, Ende und
+    Pause kommen zusätzlich sofort (TrinityCore._on_task_event)."""
+    interval = max(0.5, float(core.presence.config["update_interval_seconds"]))
+    shown = False
+    while True:
+        try:
+            tasks = core.task_manager.snapshot()
+            if tasks or shown:
+                core.broadcast({"type": "task_update", "tasks": tasks})
+            shown = bool(tasks)
+        except Exception as exc:  # noqa: BLE001 — Regel 4
+            logger.debug("task_update übersprungen: %s", exc)
+        await asyncio.sleep(interval)
+
+
 async def _compress_idle_loop(core: TrinityCore) -> None:
     """Startet die vorgemerkte Kompression von HEUTE.md in einer Ruhepause (siehe TrinityCore._compress_later)."""
     while True:
@@ -3495,8 +3822,14 @@ async def _rag_startup(core: TrinityCore) -> None:
     Broadcastet `rag_status` (Auftrag), rein additiv, Regel 4: ein
     Fehlschlag deaktiviert nur RAG, nie den Rest von Trinity."""
     loop = asyncio.get_running_loop()
+
+    def index() -> dict:
+        # 2026-10-31: als Aufgabe sichtbar (Aufgaben-Leiste), ohne Ansage
+        with core.task_manager.track("indexing", "Codebase-Index"):
+            return core.codebase_rag.index_codebase()
+
     try:
-        stats = await loop.run_in_executor(None, core.codebase_rag.index_codebase)
+        stats = await loop.run_in_executor(None, index)
     except Exception as exc:  # noqa: BLE001
         logger.warning("RAG-Indexierung übersprungen: %s", exc)
         stats = {"indexed": False, "chunks": 0, "files": 0}
@@ -3589,6 +3922,7 @@ async def main_async() -> None:
     loop = asyncio.get_running_loop()
     core.bind_event_loop(loop)
     core.learn_agent.bind_loop(loop)  # Lern-Sessions laufen auf diesem Event-Loop
+    core.task_manager.bind_loop(loop)  # 2026-10-31: Hintergrund-Aufgaben (Coroutinen) ebenso
 
     async def handler(websocket):
         await _ws_handler(core, websocket)
@@ -3618,6 +3952,8 @@ async def main_async() -> None:
     asyncio.create_task(_rag_learning_loop(core))
     asyncio.create_task(_goal_engine_loop(core))
     asyncio.create_task(_fugu_loop(core))
+    if core.presence.enabled:
+        asyncio.create_task(_task_update_loop(core))
 
     # Telegram-Polling startet immer beim Backend-Start, unabhängig von
     # self_dev.enabled (Nutzer-Anweisung 2026-09-07): start_polling() ist
@@ -3636,6 +3972,7 @@ async def main_async() -> None:
     # Wochen-Kosten-Report (Zieldatei 9.4) — siehe _start_cost_report_
     # scheduler()-Docstring für die Abgrenzung.
     _start_cost_report_scheduler(core)
+    _start_presence_scheduler(core)
 
     dashboard_zeroconf = await _start_dashboard_server(core, settings)
     await _start_trinity_connect(core)

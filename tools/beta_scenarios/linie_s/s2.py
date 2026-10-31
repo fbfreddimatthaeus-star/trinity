@@ -303,6 +303,7 @@ async def ask(port: int, text: str, timeout: float = 240) -> dict:
     started = time.monotonic()
     ttft = None
     replies: list[str] = []
+    pending_tasks: set[str] = set()      # Presence-Schicht (2026-10-31): Ergebnis kommt später mit task_final
     async with websockets.connect(f"ws://127.0.0.1:{port}", open_timeout=15, max_size=None) as ws:
         await ws.send(json.dumps({"type": "text", "text": text}))
         deadline = started + timeout
@@ -312,7 +313,7 @@ async def ask(port: int, text: str, timeout: float = 240) -> dict:
             try:
                 msg = json.loads(await asyncio.wait_for(ws.recv(), timeout=wait))
             except asyncio.TimeoutError:
-                if got_reply_at and time.monotonic() - got_reply_at > 2.5:
+                if got_reply_at and time.monotonic() - got_reply_at > 2.5 and not pending_tasks:
                     break
                 continue
             kind = msg.get("type")
@@ -323,7 +324,12 @@ async def ask(port: int, text: str, timeout: float = 240) -> dict:
                 got_reply_at = time.monotonic()
                 if ttft is None:
                     ttft = got_reply_at - started
-            if kind == "state" and msg.get("state") in ("idle", "listening") and got_reply_at:
+                if msg.get("task_id") and not msg.get("proactive"):
+                    from tools.beta_scenarios.linie_s.long_session import WAIT_FOR_TASK_TYPES
+
+                    if msg.get("task_type") in WAIT_FOR_TASK_TYPES:
+                        (pending_tasks.discard if msg.get("task_final") else pending_tasks.add)(str(msg["task_id"]))
+            if kind == "state" and msg.get("state") in ("idle", "listening") and got_reply_at and not pending_tasks:
                 break
     seconds = time.monotonic() - started
     return {"answer": "\n".join(replies), "ttft": round(ttft, 2) if ttft else None, "seconds": round(seconds, 2)}

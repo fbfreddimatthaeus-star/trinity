@@ -82,6 +82,8 @@
     opacity: 0.65;
     letter-spacing: 0.5px;
   }
+  #display-tasks { display: flex; flex-direction: column; align-items: flex-end; gap: 2px; margin-top: 4px; }
+  #display-tasks .job-line { font-family: "IBM Plex Mono", Consolas, monospace; opacity: 0.85; white-space: nowrap; }
   #corner-br .cost {
     font-family: "Orbitron", "Segoe UI", sans-serif;
     font-size: clamp(18px, 2.4vh, 26px);
@@ -333,6 +335,8 @@
     <div class="cost" id="cost-today">-- $ heute</div>
     <div class="job-line" id="escalations-today">Eskalationen heute: --</div>
     <div class="job-line">Nächster Job: Kosten-Report Fr 18:00</div>
+    <!-- 2026-10-31: laufende Hintergrund-Aufgaben (task_update, task-bar.js) -->
+    <div id="display-tasks"></div>
   </div>
 
   <div id="builder-wrap" data-interactive hidden>
@@ -358,6 +362,7 @@
   </div>
 
   <script src="orb.js"></script>
+  <script src="task-bar.js"></script>
   <script src="projection-view.js"></script>
   <script src="display.js"></script>
 </body>

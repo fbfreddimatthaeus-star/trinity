@@ -154,6 +154,19 @@
   "proactive": {
     "enabled": true
   },
+  "presence": {
+    "enabled": true,
+    "background_intents": ["research", "code", "image_gen", "vision", "project"],
+    "inline_wait_seconds": 1.5,
+    "sync_wait_seconds": 300,
+    "groq_timeout_seconds": 3.0,
+    "speak_milestones": true,
+    "milestone_check_seconds": 5,
+    "milestone_min_gap_seconds": 90,
+    "phrase_with_groq": true,
+    "telegram_after_seconds": 120,
+    "update_interval_seconds": 2
+  },
   "jev": {
     "enabled": true,
     "decision_model": "",

@@ -155,11 +155,12 @@ class WebResearchAgent:
         return results
 
     # ------------------------------------------------------------------
-    def research(self, topic: str, mode: str = "virtual") -> str:
+    def research(self, topic: str, mode: str = "virtual", progress=None) -> str:
         """Auftrag Feature 4, Ablauf 1-5. Gibt IMMER eine kurze, für den
         Chat/die Sprachausgabe geeignete Zusammenfassung zurück — die
         vollständigen Funde landen im Vault (save_to_vault()), nicht in der
-        Rückgabe hier."""
+        Rückgabe hier. `progress(step, anteil)` (2026-10-31): Zwischenstand, wenn die Recherche als
+        Hintergrund-Aufgabe läuft (TaskManager) — dort darf er auch pausieren oder abbrechen."""
         if not self.enabled:
             return "Web-Recherche ist auf dieser Instanz nicht eingerichtet (web_research.enabled)."
         if not topic or not topic.strip():
@@ -167,15 +168,21 @@ class WebResearchAgent:
         topic = topic.strip()
         if mode == "real":
             return self._research_real(topic)
-        return self._research_virtual(topic)
+        return self._research_virtual(topic, progress)
 
-    def _research_text_sources(self, topic: str) -> str | None:
+    @staticmethod
+    def _step(progress, label: str, fraction: float) -> None:
+        if progress is not None:
+            progress(label, fraction)
+
+    def _research_text_sources(self, topic: str, progress=None) -> str | None:
         """Wikipedia/DuckDuckGo als Text — Antwort samt Vault-Notiz, oder None (dann der Google-Weg)."""
         if self.web_search is None:
             return None
         query, core = search_terms(topic)
         if not query:
             return None
+        self._step(progress, "Suche Quellen (Wikipedia/DuckDuckGo)", 0.1)
         try:
             sources = self.web_search.gather(query, max_sources=self.max_links,
                                              deadline=time.monotonic() + TEXT_SEARCH_SECONDS)
@@ -187,22 +194,25 @@ class WebResearchAgent:
             logger.info("Text-Recherche ohne passende Quelle für %r (Suche %r) — versuche Google", topic, query)
             return None
         raw = "\n\n".join(f"## {s['title']} ({s['url']})\n{str(s['text'])[:SOURCE_CHARS]}" for s in sources)
+        self._step(progress, f"{len(sources)} Quelle{'n' if len(sources) != 1 else ''} gefunden — fasse zusammen", 0.5)
         summary = self._summarize(topic, raw)
         urls = [s["url"] for s in sources]
+        self._step(progress, "Speichere im Vault", 0.9)
         saved_path = self.save_to_vault(topic, f"## Zusammenfassung\n{summary}\n\n## Quellen im Detail\n{raw}",
                                         source_urls=urls)
         logger.info("Text-Recherche zu %r: %d Quellen (%s)", topic, len(sources), ", ".join(urls))
         reply = f'Recherche zu "{topic}": {summary}'
         return reply + (f" (gespeichert unter {saved_path})" if saved_path else "")
 
-    def _research_virtual(self, topic: str) -> str:
-        answer = self._research_text_sources(topic)
+    def _research_virtual(self, topic: str, progress=None) -> str:
+        answer = self._research_text_sources(topic, progress)
         if answer:
             return answer
         if self.vision_service is None or not self.vision_service.enabled:
             return "Recherche geht gerade nicht — Bild-Analyse (vision.enabled) ist nicht eingerichtet."
         browser = WebBrowserService(headless=True)
         try:
+            self._step(progress, "Suche im Browser", 0.2)
             links = self._search_links(browser, topic)
             if not links:
                 if _looks_blocked(browser.get_text()):
@@ -214,7 +224,8 @@ class WebResearchAgent:
                 return "Ich konnte dazu keine brauchbaren Suchergebnisse finden."
 
             findings: list[str] = []
-            for url in links:
+            for index, url in enumerate(links, start=1):
+                self._step(progress, f"Lese Seite {index} von {len(links)}", 0.2 + 0.5 * index / max(1, len(links)))
                 if not browser.navigate(url):
                     continue
                 screenshot = browser.screenshot()
