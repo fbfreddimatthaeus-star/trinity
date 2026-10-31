@@ -77,9 +77,10 @@ def final_tasks(folder: Path | None = None, final_set: str = "final") -> list[di
 S2_FINAL_SET = "s2_final"
 
 
-def s2_final_questions(folder: Path | None = None) -> Path | None:
-    """Der ungesehene S2-Satz (2026-10-25) — <Privatordner>/s2_final/questions.json, None wenn er fehlt."""
-    path = (folder or private_dir()) / S2_FINAL_SET / "questions.json"
+def s2_final_questions(folder: Path | None = None, s2_set: str = S2_FINAL_SET) -> Path | None:
+    """Der ungesehene S2-Satz (2026-10-25) — <Privatordner>/s2_final/questions.json, None wenn er fehlt. `s2_set`:
+    weitere Sätze (s2_final2 vom 2026-10-31 …), je Kandidat ebenfalls nur einmal."""
+    path = (folder or private_dir()) / s2_set / "questions.json"
     return path if path.is_file() else None
 
 

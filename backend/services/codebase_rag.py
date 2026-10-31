@@ -520,7 +520,8 @@ class CodebaseRAG:
         formatted = "\n\n".join(self._format_chunk(c) for c in chunks)
         return (
             "TRINITY CODEBASE CONTEXT:\n" + formatted +
-            "\n\nNutze diesen Kontext wenn du über Trinity's Code sprichst."
+            "\n\nNutze diesen Kontext wenn du über Trinity's Code sprichst. Kommentare darin können veraltete Werte "
+            "nennen (z. B. frühere Modelle) — aktuelle Einstellungen stehen nur im Steckbrief."
         )
 
     # ------------------------------------------------------------------

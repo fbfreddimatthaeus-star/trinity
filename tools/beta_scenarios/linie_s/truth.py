@@ -252,7 +252,8 @@ def _categorical(settings: dict, truth: Truth) -> None:
 
 
 def _model_known(name: str, truth: Truth) -> bool:
-    low = name.lower()
+    # 2026-10-31 (S2 selbst_7, echt): „mit dem qwen2.5:7b-Modell“ las sich als Modellname „qwen2.5:7b-modell“
+    low = re.sub(r"-(?:modell|modelle|modells|model|models|stimme|engine|service)$", "", name.lower())
     if not re.search(r"\d", low):
         return True       # reine Familien-Namen ("Qwen", "Whisper") sind keine prüfbare Angabe
     if low in truth.models:

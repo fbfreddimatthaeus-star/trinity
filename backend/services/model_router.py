@@ -407,8 +407,9 @@ class ModelRouter:
             # e01 (31.10., zweite Messung): „Ich warte höchstens 20 Sekunden …“ — Wartezeit und Aufnahmelänge standen in
             # einer Zeile
             # Trainingslager e05 (31.10., dritte Messung): „Längste Aufnahme“ las das 7B als „aufhören zuzuhören“
-            f"Stille: nach {silence} Sekunden Stille hörst du auf zuzuhören, die Eingabe gilt als fertig und du "
-            "antwortest — so lange wartest du nach dem letzten Wort",
+            # S2 offen (31.10.): „hörst du auf zuzuhören“ gab das 7B wörtlich an den Nutzer weiter
+            f"Stille: {silence} Sekunden — nach so viel Stille endet das Zuhören und die Eingabe ist fertig (so lange "
+            "wartest du nach dem letzten Wort des Nutzers, bevor du antwortest)",
             f"Aufnahmelänge: eine Aufnahme endet spätestens nach {cfg_get(s, 'stt.max_utterance_seconds', 20)} s am "
             "Stück, auch wenn noch gesprochen wird (das ist keine Stille-Zeit)",
             f"Sprachausgabe: {self._voice_fact(s, tts)}",
@@ -419,7 +420,10 @@ class ModelRouter:
             f"Datenschleuse: {'an' if cfg_get(s, 'data_gate.enabled', True) else 'aus'} ({self._conversation_fact(s)})",
             self._attachment_fact(s), self._weather_fact(s), *self._abilities_fact(s),
         ]
-        return ("Deine tatsächlichen Einstellungen (verlässlich — nenne nur diese Werte, erfinde keine anderen):\n"
+        # S2 offen (31.10., echt): „Welche Modelle kennt dein Routing?“ -> „qwen2.5:14b“ dreimal — aus Kommentaren der
+        # Code-Auszüge (Codebase-Suche) davor, der Steckbrief nannte qwen2.5:7b
+        return ("Deine tatsächlichen Einstellungen — sie gelten vor allem anderen, auch vor Code-Auszügen und Kommentaren "
+                "oben (die nennen teils alte Werte); nenne nur diese Werte, erfinde keine anderen:\n"
                 + "\n".join(f"- {line}" for line in lines if line))
 
     @staticmethod

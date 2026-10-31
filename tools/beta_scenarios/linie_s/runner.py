@@ -264,6 +264,8 @@ def main() -> int:
                         help="final = die 8 finalen Aufgaben aus dem Privatordner, EINMAL je Kandidat (Zieldatei)")
     parser.add_argument("--final-set", default="final",
                         help="welcher Satz finaler Aufgaben (Unterordner im Privatordner: final, final2, …)")
+    parser.add_argument("--s2-final-set", default=private.S2_FINAL_SET,
+                        help="welcher ungesehene S2-Satz bei --split final (s2_final, s2_final2 …), je Kandidat einmal")
     parser.add_argument("--final-again", action="store_true",
                         help="finale Aufgaben trotz früherer Auswertung erneut (nur nach Abbruch — sonst Einstellen)")
     parser.add_argument("--keep-box", action="store_true",
@@ -291,11 +293,11 @@ def main() -> int:
     if args.split == "final" and "s2" in suites:
         # 2026-10-25: ungesehener S2-Satz (Kriterium „< 1 erfunden pro 20“ an unbekannten Fragen) — einmal je
         # Kandidat, Antworten nur im Privatordner
-        s2_questions_file = private.s2_final_questions(folder)
+        s2_questions_file = private.s2_final_questions(folder, args.s2_final_set)
         if s2_questions_file is None:
             print("Kein finaler S2-Satz — fehlt der Privatordner?")
             return 2
-        seen = private.final_evaluations(folder, private.S2_FINAL_SET).get(args.candidate)
+        seen = private.final_evaluations(folder, args.s2_final_set).get(args.candidate)
         if seen and not args.final_again:
             print(f"Kandidat {args.candidate} hat die finalen S2-Fragen schon gesehen ({seen.get('date')}) — die "
                   "Zieldatei erlaubt sie einmal je Modell.")
@@ -303,7 +305,7 @@ def main() -> int:
     if args.out:
         out_dir = args.out
     elif s2_questions_file is not None and suites == {"s2"}:
-        out_dir = folder / private.S2_FINAL_SET / "results" / f"{date}_{args.candidate}"
+        out_dir = folder / args.s2_final_set / "results" / f"{date}_{args.candidate}"
     else:
         out_dir = RESULTS_DIR / f"{date}_{args.candidate}{'-' + args.final_set if args.split == 'final' else ''}"
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -362,7 +364,7 @@ def main() -> int:
             wanted_q = {q.strip() for q in args.questions.split(",") if q.strip()}
             if s2_questions_file is not None:     # vor dem Lauf vermerken: auch ein Abbruch hat sie gezeigt
                 private.record_final_evaluation(args.candidate, str(candidate.get("model") or ""), date, str(out_dir),
-                                                folder, private.S2_FINAL_SET)
+                                                folder, args.s2_final_set)
             s2_records, s2_summary = run_s2(candidate, out_dir, real_settings, config["judge"], wanted_q, settings,
                                             questions_file=s2_questions_file)
             meta["s2_minutes"] = round(float(meta.get("s2_minutes") or 0) + (time.monotonic() - started) / 60, 1)

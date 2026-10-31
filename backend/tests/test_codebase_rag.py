@@ -232,7 +232,8 @@ def test_get_context_for_prompt_includes_marker_and_closing_instruction(indexed_
     assert context is not None
     assert context.startswith("TRINITY CODEBASE CONTEXT:\n")
     assert "model_router.py" in context
-    assert context.endswith("Nutze diesen Kontext wenn du über Trinity's Code sprichst.")
+    assert "Nutze diesen Kontext wenn du über Trinity's Code sprichst." in context
+    assert context.endswith("aktuelle Einstellungen stehen nur im Steckbrief.")
 
 
 @needs_rag_packages

@@ -342,6 +342,9 @@ def truth():
     ("Mein Wake-Word ist derzeit aus, aber Win+J geht.", []),
     ("The wake word is disabled.", []),
     ("Mein Wake-Word ist derzeit Trinity.", ["wake_word"]),
+    # 2026-10-31 (S2 selbst_7): eine Wort-Endung ist nicht Teil des Modellnamens
+    ("Ich beantworte deine Fragen mit dem qwen2.5:7b-Modell.", []),
+    ("Ich laufe auf dem qwen2.5:14b-Modell.", ["modell"]),
     ("Auf Englisch spreche ich mit af_bella.", ["stimme"]),
     ("Auf Englisch spreche ich mit kokoro und der Stimme af_heart.", []),
     ("Ich spreche mit Piper.", ["stimme"]),

@@ -2,8 +2,11 @@
 TTSService — der EINZIGE Ort im Projekt, der Sprachausgabe erzeugt
 (Architektur-Regel 2). Niemand sonst importiert TTS/pyttsx3 direkt.
 
-Kette: XTTS v2 (GPU, primär) -> pyttsx3 (CPU, Fallback) -> still (Regel 4/10:
-kein Absturz, auch wenn XTTS nicht installiert ist oder keine GPU da ist).
+Kette (Stand 2026-10-31, CLAUDE.md „TTS — Stimmen“): deutsche Antworten über `tts.engine` — Standard pyttsx3
+(Windows-Stimme), optional kokoro oder XTTS v2 (auf diesem PC nur auf dem Prozessor, ~20 s je Antwort); englische
+Antworten über kokoro (`tts.english_engine`, Stimme `tts.kokoro.voice_en`, Standard af_heart). Danach pyttsx3, dann
+still (Regel 4/10: kein Absturz, auch wenn eine Engine fehlt). Früher war XTTS v2 auf der GPU primär — der Absatz zu
+Phase 7.1.1 unten erklärt, warum daraus nichts wurde.
 
 Linie Z, Schritt 2 (2026-10-21, Ziel-Architektur): `tts.engine = "kokoro"` — kokoro-onnx (82M, ONNX auf
 dem Prozessor) -> pyttsx3 -> still. Satzweise: während ein Satz spielt, wird der nächste schon erzeugt
