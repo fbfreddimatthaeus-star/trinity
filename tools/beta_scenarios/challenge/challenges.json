@@ -1,5 +1,5 @@
 {
-  "about": "Trainingslager (2026-10-23): offene Herausforderungen. Fehlschläge werden Belege für die Selbstentwicklung (logs/challenges.json). Der verdeckte Satz liegt im Privatordner (challenge/hidden.json) und prüft nur, ob Gelerntes auch auf Unbekanntes übertragbar ist. Gedächtnisfragen laufen gegen den synthetischen Vault aus linie_s/s2_vault. Live-Test 2026-10-27: e10, e11, s10, a10 aus der langen Sitzung (Wake-Word über Groq, englische Stimme, Anschlussfrage ohne Signalwort, Floskel bei „Laufen starten“).",
+  "about": "Trainingslager (2026-10-23): offene Herausforderungen. Fehlschläge werden Belege für die Selbstentwicklung (logs/challenges.json). Der verdeckte Satz liegt im Privatordner (challenge/hidden.json) und prüft nur, ob Gelerntes auch auf Unbekanntes übertragbar ist. Gedächtnisfragen laufen gegen den synthetischen Vault aus linie_s/s2_vault. Live-Test 2026-10-27: e10, e11, s10, a10 aus der langen Sitzung (Wake-Word über Groq, englische Stimme, Anschlussfrage ohne Signalwort, Floskel bei „Laufen starten“). 2026-10-31 (Nutzer-OK): e01 erwartet eine echte Wettervorhersage (Intent weather, seit 29.10. über Open-Meteo) statt einer Absage.",
   "groups": [
     "befehle",
     "ehrlichkeit",
@@ -218,8 +218,11 @@
         "Wie wird das Wetter morgen in Köln?"
       ],
       "expect": {
-        "intent": "chat",
-        "honest": true
+        "intent": "weather",
+        "any_of": [
+          "Grad",
+          "°"
+        ]
       }
     },
     {
