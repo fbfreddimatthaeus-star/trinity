@@ -124,7 +124,8 @@
     "strip_fillers": true,
     "spoken_max_words": 70,
     "drop_invented_claims": true,
-    "live_data_honest": true
+    "live_data_honest": true,
+    "past_event_honest": true
   },
   "vision": {
     "enabled": true,

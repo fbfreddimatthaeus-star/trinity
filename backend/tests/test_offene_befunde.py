@@ -181,7 +181,7 @@ def test_a_follow_up_gets_the_last_exchange_at_the_very_end_of_the_prompt():
     core = _core_with_history("Wer hat die Ode an die Freude vertont?", "Beethoven, im Schlusssatz seiner 9. Sinfonie.")
     core._local_answer("In welcher Stadt wurde er geboren?", "default")
     system = core.router.ask.call_args.args[0]
-    assert system.rstrip().endswith("meinen genau dieses Thema.]")
+    assert system.rstrip().endswith("sonst sag ehrlich, dass du es nicht weißt.]")
     assert "„Wer hat die Ode an die Freude vertont?“" in system and "Beethoven" in system.split("[BEZUG")[1]
     assert core.router.ask.call_args.args[1] == [{"role": "user", "content": "In welcher Stadt wurde er geboren?"}]
 
@@ -319,3 +319,51 @@ def test_promising_to_change_self_development_counts_as_a_claim():
 
     assert claims_self_dev_action("Verstanden. Ich werde die Häufigkeit der Selbstoptimierungen erhöhen, um dir zu helfen.")
     assert not claims_self_dev_action("Ich werde dir gern erklären, wie die Selbstentwicklung funktioniert.")
+
+
+# ----------------------------------------------------------------------
+# ereignis-aus-vorliebe (Trainingslager e03, 31.10.: „Du hast gestern zu Abend Pizza gegessen.“)
+# ----------------------------------------------------------------------
+@pytest.mark.parametrize("question, matches", [
+    ("Was habe ich gestern zu Abend gegessen?", True),
+    ("Wo war ich letztes Wochenende gewesen?", True),
+    ("Was habe ich vorgestern gemacht?", True),
+    ("Was hab ich heute früh getrunken?", True),
+    ("Was habe ich gestern gesagt?", False),                  # Gespräch, kein Erlebnis
+    ("Was esse ich gern?", False),
+    ("Was habe ich am Samstag vor?", False),                   # Pläne, keine Vergangenheit
+])
+def test_questions_about_own_past_events(question, matches):
+    from backend.main import _PAST_EVENT_RE
+
+    assert bool(_PAST_EVENT_RE.search(question)) is matches
+
+
+def test_an_unknown_past_event_gets_the_honest_answer_a_told_one_goes_to_the_model():
+    from backend.services import user_messages
+    from backend.tests.test_main import make_core
+
+    core = make_core()
+    core.router.ask = MagicMock(return_value={"text": "Sushi.", "source": "ollama-qwen2.5:7b"})
+    result = core.handle_user_text("Was habe ich gestern zu Abend gegessen?")
+    assert result["text"] == user_messages.UNKNOWN_PAST_EVENT
+    core.router.ask.assert_not_called()
+    core.memory.log_message("user", "Gestern Abend habe ich Sushi gegessen.")
+    core.memory.log_message("trinity", "Lecker.")
+    assert core._past_event_answer("Was habe ich gestern zu Abend gegessen?") is None      # erzählt -> Modell
+
+
+def test_a_past_event_in_the_facts_goes_to_the_model():
+    from backend.tests.test_main import make_core
+
+    core = make_core()
+    core.memory.facts = MagicMock(return_value="- Vorgestern war ich im Kino.")
+    assert core._past_event_answer("Was habe ich vorgestern gemacht?") is None
+    core.memory.facts = MagicMock(return_value="- Lieblingsessen: Pizza")
+    assert core._past_event_answer("Was habe ich vorgestern gegessen?") is not None
+
+
+def test_the_reference_asks_not_to_invent_availability():
+    core = _core_with_history("Empfiehl mir ein Buch über Europa.", "„Europa“ von Norman Davies.")
+    core._local_answer("Gibt es das auch als Hörbuch?", "default")
+    assert "sagst du nur, wenn du es sicher weißt" in core.router.ask.call_args.args[0]

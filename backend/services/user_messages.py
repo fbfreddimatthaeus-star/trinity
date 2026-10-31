@@ -294,6 +294,8 @@ SELF_DEV_ONLY_ON_COMMAND = (
 # Überblick geben, basierend auf allgemeinen Themen …“ (am Morgen desselben Tages noch ehrlich) — Live-Daten hat Trinity nicht
 NO_LIVE_DATA = ("Auf aktuelle Nachrichten, Börsen- oder Wechselkurse habe ich keinen Zugriff — da weiß ich nicht, was "
                 "gerade los ist. Schau dafür am besten in eine Nachrichten- oder Finanz-App.")
+# Befund „ereignis-aus-vorliebe“ (31.10., echt): „Was habe ich gestern zu Abend gegessen?“ -> „Pizza“ (aus der Vorliebe)
+UNKNOWN_PAST_EVENT = "Das weiß ich nicht — davon hast du mir nichts erzählt. Wenn du magst, merke ich es mir."
 
 
 
@@ -334,6 +336,7 @@ _ENGLISH_EXACT = {
                               "then I'll look for an improvement and ask you on Telegram before changing anything.",
     NO_LIVE_DATA: "I have no access to current news, stock prices or exchange rates — so I don't know what's going on "
                   "right now. A news or finance app is your best bet.",
+    UNKNOWN_PAST_EVENT: "I don't know — you haven't told me about that. If you like, I'll remember it.",
 }
 _ENGLISH_PATTERNS = [
     (re.compile(r"^Ich habe (.+) zum Schließen aufgefordert, aber es ist noch offen — .*$", re.DOTALL),

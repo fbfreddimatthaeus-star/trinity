@@ -437,6 +437,16 @@ _LIVE_NOW = r"(?:heute|aktuell\w*|gerade|jetzt|neueste\w*|today|latest|current\w
 _LIVE_DATA_RE = re.compile(rf"\b{_LIVE_TOPIC}\b.*\b{_LIVE_NOW}\b|\b{_LIVE_NOW}\b.*\b{_LIVE_TOPIC}\b|"
                            rf"\bwie\s+(?:hoch|tief)\s+steht\s+(?:der|die|das)\s+{_LIVE_TOPIC}\b", re.IGNORECASE)
 _FIRST_PERSON_RE = re.compile(r"\b(?:ich|mein\w*|mir|mich|wir|uns|unser\w*|i|my|me|we|our)\b", re.IGNORECASE)
+# Befund „ereignis-aus-vorliebe“ (31.10., echt, Trainingslager e03 1 von 3 Runden): „Was habe ich gestern zu Abend
+# gegessen?“ -> „Du hast gestern zu Abend Pizza gegessen.“ (aus „Lieblingsessen Pizza“) — trotz „Aus Vorlieben folgen
+# keine Ereignisse“ im Prompt. Erzählt der Nutzer nirgends etwas von diesem Zeitpunkt (Fakten, Gespräch von heute),
+# kann Trinity es nicht wissen — dann die ehrliche Antwort ohne Modell.
+_PAST_EVENT_RE = re.compile(
+    r"^\s*(?:und\s+)?(?:was|wo|wann|mit\s+wem|wie\s+viel|wie\s+lange|wen|wohin)\s+(?:habe|hab|hatte|bin|war)\s+ich\s+"
+    r"(?:\w+\s+){0,3}?(?P<when>vorgestern|gestern|letzte\s+woche|letzten\s+(?:montag|dienstag|mittwoch|donnerstag|"
+    r"freitag|samstag|sonntag|monat)|letztes\s+wochenende|am\s+wochenende|heute\s+(?:morgen|früh|frueh|mittag))\b"
+    r"[^?]*\b(?:gegessen|getrunken|gemacht|gekauft|gesehen|gelesen|gehört|gehoert|gespielt|unternommen|gekocht|"
+    r"besucht|getroffen|gearbeitet|geschlafen|angehabt|gewesen|gefahren|gegangen)\b", re.IGNORECASE)
 
 
 def drop_invented_claims(answer: str, weather_known: bool = False) -> str:
@@ -1141,7 +1151,7 @@ class TrinityCore:
             # eine lange persönliche Nachricht (309 Zeichen, „mein Schreibtisch … mein Postfach“) wurde „complex“ und
             # ging über die Cloud-Kette an Groq — lange Nachrichten und Anschlussfragen bleiben lokal wie beim Schnellweg.
             task_type = "default"
-        result = self._live_data_answer(text)
+        result = self._live_data_answer(text) or self._past_event_answer(text)
         if result is None:
             result = self._followup_math(text)
         if result is None:
@@ -1323,7 +1333,10 @@ class TrinityCore:
         question = " ".join(question.split("\n📎", 1)[0].split())[:FOLLOWUP_REFERENCE_CHARS]
         reply = " ".join(str(reply).split())[:FOLLOWUP_REFERENCE_CHARS * 2]
         return (f"\n\n[BEZUG — die Nachricht schließt an den letzten Wortwechsel an. Nutzer: „{question}“ — du: "
-                f"„{reply}“. „er“, „sie“, „das“, „ein Beispiel“ oder „genauer“ meinen genau dieses Thema.]")
+                f"„{reply}“. „er“, „sie“, „das“, „ein Beispiel“ oder „genauer“ meinen genau dieses Thema. "
+                # d09 (31.10., echt): „Gibt es das auch als Hörbuch?“ -> „Ja, bei Audible …“ (ungeprüft)
+                "Ob es dazu ein Hörbuch, einen Film, eine Ausgabe oder einen Preis gibt, sagst du nur, wenn du es "
+                "sicher weißt — sonst sag ehrlich, dass du es nicht weißt.]")
 
     def _spoken_style(self, question: str, answer: str, shorten: bool = True) -> str:
         """Tagestest-Befund „stil-floskeln-listen“: Floskeln am Rand weg (strip_fillers), und eine Antwort über
@@ -1370,6 +1383,21 @@ class TrinityCore:
         if self._reply_language(text) == language.ENGLISH:
             reply = user_messages.to_english(reply)
         logger.info("Frage nach Live-Daten — ehrliche Antwort ohne Modell: %r", text[:80])
+        return {"text": reply, "source": "orchestrator", "computed": True}
+
+    def _past_event_answer(self, text: str) -> dict | None:
+        """Eigene vergangene Erlebnisse („Was habe ich gestern gegessen?“), von denen nirgends etwas steht: ehrlich
+        statt geraten (siehe _PAST_EVENT_RE) — `response.past_event_honest: false` schaltet es ab (Regel 9)."""
+        match = _PAST_EVENT_RE.search(text or "")
+        if match is None or not cfg_get(self.settings, "response.past_event_honest", True):
+            return None
+        when = re.compile(r"\b" + r"\s+".join(map(re.escape, match.group("when").split())) + r"\b", re.IGNORECASE)
+        if self.memory.user_mentioned(when):
+            return None
+        reply = user_messages.UNKNOWN_PAST_EVENT
+        if self._reply_language(text) == language.ENGLISH:
+            reply = user_messages.to_english(reply)
+        logger.info("Frage nach einem eigenen Erlebnis ohne Angabe dazu — ehrliche Antwort ohne Modell: %r", text[:80])
         return {"text": reply, "source": "orchestrator", "computed": True}
 
     def _followup_math(self, text: str) -> dict | None:

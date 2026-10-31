@@ -508,6 +508,21 @@ class MemoryService:
             messages = self._parse_heute(self._ensure_today())[1]
         return messages[-1]["text"] if messages and messages[-1]["role"] == "trinity" else ""
 
+    def user_mentioned(self, pattern: re.Pattern) -> bool:
+        """Trifft `pattern` die Fakten, die Zusammenfassung von heute oder eine Nutzer-Nachricht von heute (samt dem
+        schon komprimierten Verlauf)? Im Zweifel (Lesefehler) True — dann antwortet das Modell wie bisher."""
+        try:
+            if pattern.search(self.facts() or ""):
+                return True
+            with self._session_lock:
+                summary, messages = self._parse_heute(self._ensure_today())
+            if pattern.search(summary or ""):
+                return True
+            return any(m["role"] == "user" and pattern.search(m["text"])
+                       for m in [*self._transcript_messages(), *messages])
+        except Exception:  # noqa: BLE001 — Regel 4
+            return True
+
     def last_exchange(self) -> tuple[str, str]:
         """(Frage, Antwort) des letzten Wortwechsels, wenn der heutige Verlauf mit Trinitys Antwort endet — sonst
         ("", ""). Der Bezug für Anschlussfragen (Tagestest-Befund „anschluss-ohne-signalwort“, 2026-10-31)."""
