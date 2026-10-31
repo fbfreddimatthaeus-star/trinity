@@ -28,7 +28,7 @@ from pathlib import Path
 from backend.agents.fugu_coordinator import FuguCoordinator
 from backend.agents.goal_agent import GoalAgent
 from backend.agents.learn_agent import LearnAgent
-from backend.agents.orchestrator import WINDOWS_NO_TARGET, claims_pc_action
+from backend.agents.orchestrator import CODE_SYSTEM_PROMPT, WINDOWS_NO_TARGET, claims_pc_action
 from backend.agents.orchestrator import (
     Orchestrator, claims_self_dev_action, classify_intent, classify_task_type, is_english_command,
 )
@@ -1563,6 +1563,8 @@ class TrinityCore:
                 logger.error("Orchestrator-Handler für Intent '%s' fehlgeschlagen: %s", intent, exc)
                 text_reply = "Dabei ist etwas schiefgegangen."
 
+        if intent == "code" and isinstance(text_reply, dict) and _foreign_run(str(text_reply.get("chat") or "")):
+            text_reply = {**text_reply, "chat": self._code_without_foreign_script(text, str(text_reply["chat"]))}
         if isinstance(text_reply, dict):
             return {
                 "chat": text_reply.get("chat", ""),
@@ -1572,6 +1574,27 @@ class TrinityCore:
                 "stage": text_reply.get("stage"),
             }
         return {"chat": text_reply, "speech": text_reply, "action": None, "image": None, "stage": None}
+
+    def _code_without_foreign_script(self, text: str, chat: str) -> str:
+        """Fähigkeiten-Lauf 2026-10-31 (echt, c02): „Dieser Code berechnet … Hier ist eine详细的解释已省略…“ — qwen2.5:7b
+        wechselte in der Code-Erklärung ins Chinesische; die Kürzung galt bisher nur im Gesprächsweg. Wie dort: bis
+        zum letzten ganzen Satz davor; bleibt nichts, ein zweiter Versuch mit dem Rückfallmodell (llm_routing.
+        decision), sonst die ehrliche Meldung."""
+        cut = _cut_foreign_script(text, chat)
+        if cut:
+            logger.info("Code-Antwort wechselte ins Chinesische — gekürzt: %r", chat[len(cut):][:80])
+            return cut
+        try:
+            with interactive_turn():
+                retry = self.router.ask(CODE_SYSTEM_PROMPT, [{"role": "user", "content": text}], task_type="decision")
+            again = str((retry or {}).get("text") or "").strip()
+        except Exception as exc:  # noqa: BLE001 — Regel 4
+            logger.info("Zweiter Versuch für die Code-Antwort fehlgeschlagen: %s", exc)
+            again = ""
+        if again and (retry or {}).get("source") != "fallback" and _cut_foreign_script(text, again) == again:
+            return again
+        reply = user_messages.FOREIGN_SCRIPT_ANSWER
+        return user_messages.to_english(reply) if self._reply_language(text) == language.ENGLISH else reply
 
     def process_turn(self, text: str, speak: bool = True, attachments: list | None = None) -> dict:
         """

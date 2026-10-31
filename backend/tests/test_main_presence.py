@@ -459,3 +459,71 @@ def test_an_announcement_without_voice_loop_returns_to_idle():
     core.say_when_idle("Die Recherche ist fertig.")
     assert wait_for(lambda: core._speak_with_interrupt.called and core.state == "idle")
     assert core.presence._busy() is False
+
+
+# ----------------------------------------------------------------------
+# Fähigkeiten-Lauf 2026-10-31: Code-Antworten im Chinesischen, gründliches Nachdenken als Aufgabe
+# ----------------------------------------------------------------------
+def test_code_answers_that_switch_to_chinese_are_cut_like_chat_answers():
+    core = make_core()
+    core.orchestrator.handle_code = MagicMock(return_value={
+        "chat": "Dieser Code berechnet die Summe von 1 bis 10. Hier ist eine详细的解释已省略，直接用简化版：", "speech": "x"})
+    result = core.process_turn("Erkläre diesen Code: print(sum(range(1, 11)))")
+    assert result["reply"] == "Dieser Code berechnet die Summe von 1 bis 10."
+
+
+def test_code_answer_entirely_in_chinese_gets_a_second_try():
+    core = make_core()
+    core.orchestrator.handle_code = MagicMock(return_value={"chat": "这个代码打印五十五。", "speech": "x"})
+    core.router.ask = MagicMock(return_value={"text": "Er gibt 55 aus.", "source": "ollama-llama3.1:8b"})
+    assert core.process_turn("Erkläre diesen Code: print(sum(range(1, 11)))")["reply"] == "Er gibt 55 aus."
+    assert core.router.ask.call_args.kwargs["task_type"] == "decision"
+
+
+def test_deep_thinking_runs_as_a_task_and_reports_its_phases():
+    core = make_core()
+    core.broadcast = MagicMock()
+    fugu = core.fugu
+    fugu.enabled = True
+    fugu.speak_fn = MagicMock()
+    fugu.broadcast_fn = core.broadcast             # beim Aufbau gemerkt
+    phases = []
+
+    def ensemble(question, on_phase=None, **_kw):
+        for phase in ("thinker", "worker", "verifier"):
+            on_phase(phase)
+            phases.append(core.task_manager.get_all_running()[0].current_step)
+        return {"ok": True, "answer": "Kaufen lohnt sich ab etwa zehn Jahren.", "score": 4.0, "duration_s": 3}
+
+    fugu.run_ensemble = ensemble
+    reply = fugu.start_threadsafe({"mode": "ensemble", "question": "Mieten oder kaufen?"})
+    assert "gründlich" in reply["chat"]
+    assert wait_for(lambda: fugu.job is None and core.task_manager.recently_finished())
+    task = core.task_manager.recently_finished()[0]
+    assert task.task_type == "deep" and task.status == COMPLETED and task.description == "Nachdenken: Mieten oder kaufen?"
+    assert phases == ["Plane die Antwort", "Ein zweites Modell antwortet", "Prüfer bewertet die Antwort"]
+    texts = [c.args[0].get("text") for c in core.broadcast.call_args_list if c.args[0].get("type") == "message"]
+    assert texts == ["Gründlich durchdacht (Note 4.0/5): Kaufen lohnt sich ab etwa zehn Jahren."]
+
+
+def test_deep_thinking_can_be_stopped_between_roles():
+    core = make_core()
+    fugu = core.fugu
+    fugu.enabled = True
+    fugu.speak_fn = MagicMock()
+    started = threading.Event()
+
+    def ensemble(question, on_phase=None, **_kw):
+        on_phase("thinker")
+        started.set()
+        time.sleep(0.3)
+        on_phase("worker")                          # hier greift der Abbruch
+        raise AssertionError("nie erreicht")
+
+    fugu.run_ensemble = ensemble
+    fugu.start_threadsafe({"mode": "ensemble", "question": "Mieten oder kaufen?"})
+    assert started.wait(5)
+    assert core.process_turn("Stopp das Nachdenken")["reply"] == "Okay, Gründlich nachdenken habe ich abgebrochen."
+    assert wait_for(lambda: fugu.job is None)
+    assert fugu.last_result["cancelled"] is True
+    fugu.speak_fn.assert_not_called()

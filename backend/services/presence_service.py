@@ -415,7 +415,8 @@ class PresenceService:
                 return {"text": (f"{label} can't be stopped midway — it's done soon." if english
                                  else f"{label} lässt sich nicht mittendrin abbrechen — das ist bald fertig."),
                         "action": "cancel_refused", "task_ids": [task.task_id]}
-            others = [t for t in running if t.task_id != task.task_id]
+            # der Codebase-Index ist Trinitys eigene Hausarbeit — „… läuft weiter“ wäre dazu nur Rauschen (Live 2026-10-31)
+            others = [t for t in running if t.task_id != task.task_id and t.task_type != "indexing"]
             text = (f"Okay, I stopped {label}." if english else f"Okay, {label} habe ich abgebrochen.")
             if others:
                 other = type_label(others[0].task_type, english)

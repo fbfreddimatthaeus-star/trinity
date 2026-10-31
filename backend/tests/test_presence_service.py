@@ -490,3 +490,16 @@ def test_milestones_of_self_development_files_and_personal_messages_are_never_ph
     manager.add_update(learn, "Unterthema 2 fertig: Magma", milestone=True)
     status, update = [p for p in manager.pending_milestones() if p[1].message.endswith("Magma")][0]
     assert presence.milestone_sentence(status, update) == "Ein Satz von Groq."    # allgemein: darf
+
+
+def test_stop_does_not_mention_the_codebase_index(cleanup):
+    manager, presence = make()
+    with manager.track("indexing", "Codebase-Index"):
+        pass
+    gate = threading.Event()
+    cleanup.append(gate)
+    indexing = manager.start_thread_task("indexing", lambda _tid: gate.wait(10), "Codebase-Index", cancellable=False)
+    _learn, learn_gate = run_task(manager)
+    cleanup.append(learn_gate)
+    assert presence.control_command("Stopp")["text"] == "Okay, Lernen habe ich abgebrochen."
+    assert manager.get_status(indexing).active

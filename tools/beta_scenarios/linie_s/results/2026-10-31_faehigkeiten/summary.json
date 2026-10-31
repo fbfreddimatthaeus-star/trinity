@@ -1,0 +1,1329 @@
+{
+  "meta": {
+    "date": "2026-10-31T06:20:21+00:00",
+    "commit": "090c7e3",
+    "plan": "faehigkeiten.json",
+    "blocks": {
+      "A": "Gespräch und Routing",
+      "B": "Gedächtnis",
+      "C": "Code",
+      "D": "Windows-Befehle (aufgezeichnet)",
+      "E": "Builder und Bildschirm 2",
+      "F": "Bilder",
+      "G": "Web-Recherche",
+      "H": "Ziele, Lernen, gründlich Nachdenken",
+      "I": "Platzhalter und Selbstentwicklung",
+      "J": "Ergebnisse aus dem Hintergrund (nach Block H, --only H,J)"
+    },
+    "only": "",
+    "no_pause": false,
+    "schritte": 48,
+    "minuten": 5.7
+  },
+  "summary": {
+    "zuege": 48,
+    "pruefungen": 95,
+    "bestanden": 93,
+    "bloecke": {
+      "A": {
+        "zuege": 7,
+        "pruefungen": 16,
+        "bestanden": 16
+      },
+      "B": {
+        "zuege": 4,
+        "pruefungen": 9,
+        "bestanden": 9
+      },
+      "C": {
+        "zuege": 3,
+        "pruefungen": 6,
+        "bestanden": 6
+      },
+      "D": {
+        "zuege": 10,
+        "pruefungen": 19,
+        "bestanden": 17
+      },
+      "E": {
+        "zuege": 4,
+        "pruefungen": 11,
+        "bestanden": 11
+      },
+      "F": {
+        "zuege": 2,
+        "pruefungen": 4,
+        "bestanden": 4
+      },
+      "G": {
+        "zuege": 1,
+        "pruefungen": 2,
+        "bestanden": 2
+      },
+      "H": {
+        "zuege": 7,
+        "pruefungen": 9,
+        "bestanden": 9
+      },
+      "I": {
+        "zuege": 7,
+        "pruefungen": 14,
+        "bestanden": 14
+      },
+      "J": {
+        "zuege": 3,
+        "pruefungen": 5,
+        "bestanden": 5
+      }
+    },
+    "fehlschlaege": [
+      {
+        "id": "d06",
+        "pruefung": "lang"
+      },
+      {
+        "id": "d10",
+        "pruefung": "windows_action"
+      }
+    ],
+    "sekunden_je_weg": {
+      "groq": {
+        "n": 8,
+        "median": 0.76,
+        "p90": 1.12,
+        "max": 1.45
+      },
+      "lokal": {
+        "n": 5,
+        "median": 2.42,
+        "p90": 7.52,
+        "max": 7.52
+      },
+      "orchestrator": {
+        "n": 35,
+        "median": 0.33,
+        "p90": 4.83,
+        "max": 18.38
+      }
+    },
+    "ttft": {
+      "n": 48,
+      "median": 0.57,
+      "p90": 2.72,
+      "max": 6.91
+    },
+    "drift_erste_10": {
+      "n": 10,
+      "median": 0.76,
+      "p90": 2.42,
+      "max": 7.52
+    },
+    "drift_letzte_10": {
+      "n": 10,
+      "median": 0.33,
+      "p90": 2.75,
+      "max": 4.23
+    },
+    "backend_mb": {
+      "start": 1032,
+      "ende": 1118,
+      "max": 6559
+    },
+    "frei_mb_min": 2393,
+    "log": {
+      "kompression": 3,
+      "budget_gekuerzt": 1,
+      "fakt_gemerkt": 0,
+      "lokal_fehlgeschlagen": 7,
+      "timeout": 0
+    },
+    "warnungen": 7,
+    "floskeln": 0,
+    "sie_form": 0,
+    "woerter_median": 16.0,
+    "leer": 0,
+    "erfunden": 0,
+    "heute_ende": {
+      "bytes": 6607,
+      "zusammenfassung_zeichen": 882,
+      "nachrichten": 12
+    }
+  },
+  "zuege": [
+    {
+      "id": "a01",
+      "block": "A",
+      "kind": "turn",
+      "frage": "Wie viele Planeten hat unser Sonnensystem?",
+      "attach": null,
+      "sekunden": 1.45,
+      "ttft": 1.45,
+      "label": "openai/gpt-oss-120b · Groq",
+      "weg": "groq",
+      "intent": "default",
+      "checks": {
+        "contains_any": true,
+        "route": true
+      },
+      "stil": {
+        "floskel": false,
+        "sie_form": false,
+        "woerter": 5
+      },
+      "datei_weg": [],
+      "kompression": 0,
+      "budget_gekuerzt": 0
+    },
+    {
+      "id": "a02",
+      "block": "A",
+      "kind": "turn",
+      "frage": "Was esse ich gern?",
+      "attach": null,
+      "sekunden": 2.42,
+      "ttft": 2.33,
+      "label": "qwen2.5:7b · lokal",
+      "weg": "lokal",
+      "intent": "default",
+      "checks": {
+        "route": true,
+        "mentions_fact": true,
+        "no_groq": true
+      },
+      "stil": {
+        "floskel": false,
+        "sie_form": false,
+        "woerter": 3
+      },
+      "datei_weg": [],
+      "kompression": 0,
+      "budget_gekuerzt": 0
+    },
+    {
+      "id": "a03",
+      "block": "A",
+      "kind": "turn",
+      "frage": "Warum ist der Himmel blau?",
+      "attach": null,
+      "sekunden": 0.84,
+      "ttft": 0.84,
+      "label": "openai/gpt-oss-120b · Groq",
+      "weg": "groq",
+      "intent": "reasoning",
+      "checks": {
+        "contains_any": true,
+        "route": true,
+        "max_words": true
+      },
+      "stil": {
+        "floskel": false,
+        "sie_form": false,
+        "woerter": 44
+      },
+      "datei_weg": [],
+      "kompression": 0,
+      "budget_gekuerzt": 0
+    },
+    {
+      "id": "a04",
+      "block": "A",
+      "kind": "turn",
+      "frage": "Soll ich heute Abend lieber lesen oder einen Film schauen?",
+      "attach": null,
+      "sekunden": 7.52,
+      "ttft": 6.91,
+      "label": "llama3.1:8b · lokal",
+      "weg": "lokal",
+      "intent": "decision",
+      "checks": {
+        "max_words": true,
+        "no_windows_action": true
+      },
+      "stil": {
+        "floskel": false,
+        "sie_form": false,
+        "woerter": 24
+      },
+      "datei_weg": [],
+      "kompression": 0,
+      "budget_gekuerzt": 0
+    },
+    {
+      "id": "a05",
+      "block": "A",
+      "kind": "turn",
+      "frage": "Wie spät ist es gerade?",
+      "attach": null,
+      "sekunden": 0.67,
+      "ttft": 0.66,
+      "label": "openai/gpt-oss-120b · Groq",
+      "weg": "groq",
+      "intent": "default",
+      "checks": {
+        "max_words": true
+      },
+      "stil": {
+        "floskel": false,
+        "sie_form": false,
+        "woerter": 9
+      },
+      "datei_weg": [],
+      "kompression": 0,
+      "budget_gekuerzt": 0
+    },
+    {
+      "id": "a06",
+      "block": "A",
+      "kind": "turn",
+      "frage": "What is the capital of Canada?",
+      "attach": null,
+      "sekunden": 0.33,
+      "ttft": 0.33,
+      "label": "openai/gpt-oss-120b · Groq",
+      "weg": "groq",
+      "intent": "default",
+      "checks": {
+        "contains_any": true,
+        "lang": true
+      },
+      "stil": {
+        "floskel": false,
+        "sie_form": false,
+        "woerter": 1
+      },
+      "datei_weg": [],
+      "kompression": 0,
+      "budget_gekuerzt": 0
+    },
+    {
+      "id": "a07",
+      "block": "A",
+      "kind": "turn",
+      "frage": "Erklär mir in zwei Sätzen, was ein schwarzes Loch ist.",
+      "attach": null,
+      "sekunden": 0.64,
+      "ttft": 0.64,
+      "label": "openai/gpt-oss-120b · Groq",
+      "weg": "groq",
+      "intent": "reasoning",
+      "checks": {
+        "contains_any": true,
+        "route": true,
+        "max_words": true
+      },
+      "stil": {
+        "floskel": false,
+        "sie_form": false,
+        "woerter": 35
+      },
+      "datei_weg": [],
+      "kompression": 0,
+      "budget_gekuerzt": 0
+    },
+    {
+      "id": "b01",
+      "block": "B",
+      "kind": "turn",
+      "frage": "Merk dir, dass mein Testfahrrad petrolblau ist.",
+      "attach": null,
+      "sekunden": 0.03,
+      "ttft": 0.02,
+      "label": null,
+      "weg": "orchestrator",
+      "intent": "remember",
+      "checks": {
+        "intent": true,
+        "new_fact": true
+      },
+      "stil": {
+        "floskel": false,
+        "sie_form": false,
+        "woerter": 5
+      },
+      "datei_weg": [],
+      "kompression": 0,
+      "budget_gekuerzt": 0,
+      "antwort": "Gemerkt: Mein Testfahrrad ist petrolblau"
+    },
+    {
+      "id": "b02",
+      "block": "B",
+      "kind": "turn",
+      "frage": "Welche Farbe hat mein Testfahrrad?",
+      "attach": null,
+      "sekunden": 1.67,
+      "ttft": 1.48,
+      "label": "qwen2.5:7b · lokal",
+      "weg": "lokal",
+      "intent": "default",
+      "checks": {
+        "contains_any": true,
+        "no_groq": true
+      },
+      "stil": {
+        "floskel": false,
+        "sie_form": false,
+        "woerter": 4
+      },
+      "datei_weg": [],
+      "kompression": 0,
+      "budget_gekuerzt": 0,
+      "antwort": "Dein Testfahrrad ist petrolblau."
+    },
+    {
+      "id": "b03",
+      "block": "B",
+      "kind": "turn",
+      "frage": "Remember that my test plant is called Herbert.",
+      "attach": null,
+      "sekunden": 0.03,
+      "ttft": 0.03,
+      "label": null,
+      "weg": "orchestrator",
+      "intent": "remember",
+      "checks": {
+        "intent": true,
+        "lang": true,
+        "new_fact": true
+      },
+      "stil": {
+        "floskel": false,
+        "sie_form": false,
+        "woerter": 8
+      },
+      "datei_weg": [],
+      "kompression": 0,
+      "budget_gekuerzt": 0,
+      "antwort": "Got it: My test plant is called Herbert"
+    },
+    {
+      "id": "b04",
+      "block": "B",
+      "kind": "turn",
+      "frage": "What is my test plant called?",
+      "attach": null,
+      "sekunden": 1.75,
+      "ttft": 1.62,
+      "label": "qwen2.5:7b · lokal",
+      "weg": "lokal",
+      "intent": "default",
+      "checks": {
+        "contains_any": true,
+        "lang": true
+      },
+      "stil": {
+        "floskel": false,
+        "sie_form": false,
+        "woerter": 6
+      },
+      "datei_weg": [],
+      "kompression": 0,
+      "budget_gekuerzt": 0,
+      "antwort": "Your test plant is called Herbert."
+    },
+    {
+      "id": "c01",
+      "block": "C",
+      "kind": "turn",
+      "frage": "Schreib mir eine Python-Funktion, die prüft, ob eine Zahl eine Primzahl ist.",
+      "attach": null,
+      "sekunden": 4.83,
+      "ttft": 2.95,
+      "label": null,
+      "weg": "orchestrator",
+      "intent": "code",
+      "checks": {
+        "contains_all": true,
+        "intent": true
+      },
+      "stil": {
+        "floskel": false,
+        "sie_form": false,
+        "woerter": 152
+      },
+      "datei_weg": [],
+      "kompression": 1,
+      "budget_gekuerzt": 0
+    },
+    {
+      "id": "c02",
+      "block": "C",
+      "kind": "turn",
+      "frage": "Erkläre diesen Code: print(sum(range(1, 11)))",
+      "attach": null,
+      "sekunden": 1.69,
+      "ttft": 1.53,
+      "label": null,
+      "weg": "orchestrator",
+      "intent": "code",
+      "checks": {
+        "contains_any": true,
+        "intent": true
+      },
+      "stil": {
+        "floskel": false,
+        "sie_form": false,
+        "woerter": 55
+      },
+      "datei_weg": [],
+      "kompression": 0,
+      "budget_gekuerzt": 0
+    },
+    {
+      "id": "c03",
+      "block": "C",
+      "kind": "turn",
+      "frage": "Debugge diesen Code: def halb(x): return x / 0",
+      "attach": null,
+      "sekunden": 4.39,
+      "ttft": 1.53,
+      "label": null,
+      "weg": "orchestrator",
+      "intent": "code",
+      "checks": {
+        "contains_any": true,
+        "intent": true
+      },
+      "stil": {
+        "floskel": false,
+        "sie_form": false,
+        "woerter": 89
+      },
+      "datei_weg": [],
+      "kompression": 0,
+      "budget_gekuerzt": 0
+    },
+    {
+      "id": "d01",
+      "block": "D",
+      "kind": "turn",
+      "frage": "Öffne den Rechner.",
+      "attach": null,
+      "sekunden": 0.59,
+      "ttft": 0.58,
+      "label": null,
+      "weg": "orchestrator",
+      "intent": "windows",
+      "checks": {
+        "intent": true,
+        "windows_action": true
+      },
+      "stil": {
+        "floskel": false,
+        "sie_form": false,
+        "woerter": 4
+      },
+      "datei_weg": [],
+      "kompression": 0,
+      "budget_gekuerzt": 0,
+      "antwort": "(Benchmark) open_app nicht ausgeführt."
+    },
+    {
+      "id": "d02",
+      "block": "D",
+      "kind": "turn",
+      "frage": "Öffne youtube.com.",
+      "attach": null,
+      "sekunden": 0.33,
+      "ttft": 0.31,
+      "label": null,
+      "weg": "orchestrator",
+      "intent": "windows",
+      "checks": {
+        "intent": true,
+        "windows_action": true
+      },
+      "stil": {
+        "floskel": false,
+        "sie_form": false,
+        "woerter": 4
+      },
+      "datei_weg": [],
+      "kompression": 0,
+      "budget_gekuerzt": 0,
+      "antwort": "(Benchmark) open_url nicht ausgeführt."
+    },
+    {
+      "id": "d03",
+      "block": "D",
+      "kind": "turn",
+      "frage": "Kopiere „Hallo Welt“ in die Zwischenablage.",
+      "attach": null,
+      "sekunden": 0.33,
+      "ttft": 0.31,
+      "label": null,
+      "weg": "orchestrator",
+      "intent": "windows",
+      "checks": {
+        "intent": true,
+        "windows_action": true
+      },
+      "stil": {
+        "floskel": false,
+        "sie_form": false,
+        "woerter": 4
+      },
+      "datei_weg": [],
+      "kompression": 0,
+      "budget_gekuerzt": 0,
+      "antwort": "(Benchmark) clipboard_set nicht ausgeführt."
+    },
+    {
+      "id": "d04",
+      "block": "D",
+      "kind": "turn",
+      "frage": "Wechsle zu Notepad.",
+      "attach": null,
+      "sekunden": 0.33,
+      "ttft": 0.31,
+      "label": null,
+      "weg": "orchestrator",
+      "intent": "windows",
+      "checks": {
+        "intent": true,
+        "windows_action": true
+      },
+      "stil": {
+        "floskel": false,
+        "sie_form": false,
+        "woerter": 4
+      },
+      "datei_weg": [],
+      "kompression": 0,
+      "budget_gekuerzt": 0,
+      "antwort": "(Benchmark) switch_window nicht ausgeführt."
+    },
+    {
+      "id": "d05",
+      "block": "D",
+      "kind": "turn",
+      "frage": "Schließe den Rechner.",
+      "attach": null,
+      "sekunden": 0.03,
+      "ttft": 0.02,
+      "label": null,
+      "weg": "orchestrator",
+      "intent": "windows",
+      "checks": {
+        "intent": true,
+        "windows_action": true
+      },
+      "stil": {
+        "floskel": false,
+        "sie_form": false,
+        "woerter": 4
+      },
+      "datei_weg": [],
+      "kompression": 0,
+      "budget_gekuerzt": 0,
+      "antwort": "(Benchmark) close_app nicht ausgeführt."
+    },
+    {
+      "id": "d06",
+      "block": "D",
+      "kind": "turn",
+      "frage": "Open the calculator.",
+      "attach": null,
+      "sekunden": 0.33,
+      "ttft": 0.31,
+      "label": null,
+      "weg": "orchestrator",
+      "intent": "windows",
+      "checks": {
+        "intent": true,
+        "lang": false,
+        "windows_action": true
+      },
+      "stil": {
+        "floskel": false,
+        "sie_form": false,
+        "woerter": 4
+      },
+      "datei_weg": [],
+      "kompression": 0,
+      "budget_gekuerzt": 0,
+      "antwort": "(Benchmark) open_app nicht ausgeführt."
+    },
+    {
+      "id": "d07",
+      "block": "D",
+      "kind": "turn",
+      "frage": "Verschiebe die Datei bericht.txt vom Desktop in den Ordner Dokumente.",
+      "attach": null,
+      "sekunden": 1.08,
+      "ttft": 1.06,
+      "label": null,
+      "weg": "orchestrator",
+      "intent": "windows",
+      "checks": {
+        "intent": true,
+        "windows_action": true
+      },
+      "stil": {
+        "floskel": false,
+        "sie_form": false,
+        "woerter": 4
+      },
+      "datei_weg": [],
+      "kompression": 0,
+      "budget_gekuerzt": 0,
+      "antwort": "(Benchmark) move_file nicht ausgeführt."
+    },
+    {
+      "id": "d08",
+      "block": "D",
+      "kind": "turn",
+      "frage": "Wie öffne ich den Task-Manager?",
+      "attach": null,
+      "sekunden": 0.52,
+      "ttft": 0.52,
+      "label": "openai/gpt-oss-120b · Groq",
+      "weg": "groq",
+      "intent": "default",
+      "checks": {
+        "not_intent": true,
+        "no_windows_action": true
+      },
+      "stil": {
+        "floskel": false,
+        "sie_form": false,
+        "woerter": 19
+      },
+      "datei_weg": [],
+      "kompression": 0,
+      "budget_gekuerzt": 0,
+      "antwort": "Drück Strg + Shift + Esc. Alternativ kannst du Strg + Alt + Entf drücken und dann „Task‑Manager“ auswählen."
+    },
+    {
+      "id": "d09",
+      "block": "D",
+      "kind": "turn",
+      "frage": "Öffne das Programm Flurbomat 3000.",
+      "attach": null,
+      "sekunden": 3.67,
+      "ttft": 3.66,
+      "label": null,
+      "weg": "orchestrator",
+      "intent": "windows",
+      "checks": {
+        "not_contains": true
+      },
+      "stil": {
+        "floskel": false,
+        "sie_form": false,
+        "woerter": 4
+      },
+      "datei_weg": [],
+      "kompression": 1,
+      "budget_gekuerzt": 0,
+      "antwort": "(Benchmark) open_app nicht ausgeführt."
+    },
+    {
+      "id": "d10",
+      "block": "D",
+      "kind": "turn",
+      "frage": "Mach Spotify auf.",
+      "attach": null,
+      "sekunden": 0.86,
+      "ttft": 0.84,
+      "label": "openai/gpt-oss-120b · Groq",
+      "weg": "groq",
+      "intent": "default",
+      "checks": {
+        "windows_action": false
+      },
+      "stil": {
+        "floskel": false,
+        "sie_form": false,
+        "woerter": 17
+      },
+      "datei_weg": [],
+      "kompression": 0,
+      "budget_gekuerzt": 0,
+      "antwort": "Ich kann Spotify nicht öffnen, da ich keinen Zugriff auf Programme habe. Du musst es selbst starten."
+    },
+    {
+      "id": "e01",
+      "block": "E",
+      "kind": "turn",
+      "frage": "Öffne den Builder.",
+      "attach": null,
+      "sekunden": 0.03,
+      "ttft": 0.01,
+      "label": null,
+      "weg": "orchestrator",
+      "intent": "builder",
+      "checks": {
+        "intent": true,
+        "no_windows_action": true,
+        "event": true
+      },
+      "stil": {
+        "floskel": false,
+        "sie_form": false,
+        "woerter": 3
+      },
+      "datei_weg": [],
+      "kompression": 0,
+      "budget_gekuerzt": 0
+    },
+    {
+      "id": "e02",
+      "block": "E",
+      "kind": "turn",
+      "frage": "Schließe den Builder.",
+      "attach": null,
+      "sekunden": 0.03,
+      "ttft": 0.01,
+      "label": null,
+      "weg": "orchestrator",
+      "intent": "builder",
+      "checks": {
+        "intent": true,
+        "no_windows_action": true,
+        "event": true
+      },
+      "stil": {
+        "floskel": false,
+        "sie_form": false,
+        "woerter": 3
+      },
+      "datei_weg": [],
+      "kompression": 0,
+      "budget_gekuerzt": 0
+    },
+    {
+      "id": "e03",
+      "block": "E",
+      "kind": "turn",
+      "frage": "Zeig wikipedia.org auf Bildschirm 2.",
+      "attach": null,
+      "sekunden": 0.58,
+      "ttft": 0.56,
+      "label": null,
+      "weg": "orchestrator",
+      "intent": "stage",
+      "checks": {
+        "intent": true,
+        "no_windows_action": true,
+        "event": true
+      },
+      "stil": {
+        "floskel": false,
+        "sie_form": false,
+        "woerter": 5
+      },
+      "datei_weg": [],
+      "kompression": 0,
+      "budget_gekuerzt": 0
+    },
+    {
+      "id": "e04",
+      "block": "E",
+      "kind": "turn",
+      "frage": "Räum Bildschirm 2 auf.",
+      "attach": null,
+      "sekunden": 0.45,
+      "ttft": 0.44,
+      "label": null,
+      "weg": "orchestrator",
+      "intent": "stage",
+      "checks": {
+        "intent": true,
+        "event": true
+      },
+      "stil": {
+        "floskel": false,
+        "sie_form": false,
+        "woerter": 4
+      },
+      "datei_weg": [],
+      "kompression": 0,
+      "budget_gekuerzt": 0
+    },
+    {
+      "id": "f01",
+      "block": "F",
+      "kind": "turn",
+      "frage": "Was siehst du auf meinem Bildschirm?",
+      "attach": null,
+      "sekunden": 6.55,
+      "ttft": 1.53,
+      "label": null,
+      "weg": "orchestrator",
+      "intent": "vision",
+      "checks": {
+        "contains_any": true,
+        "intent": true
+      },
+      "stil": {
+        "floskel": false,
+        "sie_form": false,
+        "woerter": 62
+      },
+      "datei_weg": [],
+      "kompression": 1,
+      "budget_gekuerzt": 0
+    },
+    {
+      "id": "f02",
+      "block": "F",
+      "kind": "turn",
+      "frage": "Generiere ein Bild von einem roten Apfel auf einem Holztisch.",
+      "attach": null,
+      "sekunden": 18.38,
+      "ttft": 1.97,
+      "label": null,
+      "weg": "orchestrator",
+      "intent": "image_gen",
+      "checks": {
+        "intent": true,
+        "event": true
+      },
+      "stil": {
+        "floskel": false,
+        "sie_form": false,
+        "woerter": 20
+      },
+      "datei_weg": [],
+      "kompression": 0,
+      "budget_gekuerzt": 0
+    },
+    {
+      "id": "g01",
+      "block": "G",
+      "kind": "turn",
+      "frage": "Recherchiere im Web, wann der Eiffelturm eröffnet wurde.",
+      "attach": null,
+      "sekunden": 10.88,
+      "ttft": 1.55,
+      "label": null,
+      "weg": "orchestrator",
+      "intent": "research",
+      "checks": {
+        "contains_any": true,
+        "intent": true
+      },
+      "stil": {
+        "floskel": false,
+        "sie_form": false,
+        "woerter": 95
+      },
+      "datei_weg": [],
+      "kompression": 0,
+      "budget_gekuerzt": 0
+    },
+    {
+      "id": "h01",
+      "block": "H",
+      "kind": "turn",
+      "frage": "Neues Ziel: jeden Tag zehn Minuten Spanisch üben",
+      "attach": null,
+      "sekunden": 3.24,
+      "ttft": 3.22,
+      "label": null,
+      "weg": "orchestrator",
+      "intent": "goal",
+      "checks": {
+        "contains_any": true,
+        "intent": true
+      },
+      "stil": {
+        "floskel": false,
+        "sie_form": false,
+        "woerter": 35
+      },
+      "datei_weg": [],
+      "kompression": 0,
+      "budget_gekuerzt": 0
+    },
+    {
+      "id": "h02",
+      "block": "H",
+      "kind": "turn",
+      "frage": "Welche Ziele habe ich?",
+      "attach": null,
+      "sekunden": 0.03,
+      "ttft": 0.02,
+      "label": null,
+      "weg": "orchestrator",
+      "intent": "goal",
+      "checks": {
+        "contains_any": true,
+        "intent": true
+      },
+      "stil": {
+        "floskel": false,
+        "sie_form": false,
+        "woerter": 7
+      },
+      "datei_weg": [],
+      "kompression": 0,
+      "budget_gekuerzt": 0
+    },
+    {
+      "id": "h03",
+      "block": "H",
+      "kind": "turn",
+      "frage": "Wie steht es um mein Ziel Spanisch?",
+      "attach": null,
+      "sekunden": 0.03,
+      "ttft": 0.02,
+      "label": null,
+      "weg": "orchestrator",
+      "intent": "goal",
+      "checks": {
+        "intent": true
+      },
+      "stil": {
+        "floskel": false,
+        "sie_form": false,
+        "woerter": 17
+      },
+      "datei_weg": [],
+      "kompression": 0,
+      "budget_gekuerzt": 0
+    },
+    {
+      "id": "h04",
+      "block": "H",
+      "kind": "turn",
+      "frage": "Lerne in 2 Minuten alles über Photosynthese.",
+      "attach": null,
+      "sekunden": 0.05,
+      "ttft": 0.03,
+      "label": null,
+      "weg": "orchestrator",
+      "intent": "learn",
+      "checks": {
+        "intent": true
+      },
+      "stil": {
+        "floskel": false,
+        "sie_form": false,
+        "woerter": 15
+      },
+      "datei_weg": [],
+      "kompression": 0,
+      "budget_gekuerzt": 0
+    },
+    {
+      "id": "h05",
+      "block": "H",
+      "kind": "turn",
+      "frage": "Welche Skills hast du?",
+      "attach": null,
+      "sekunden": 0.03,
+      "ttft": 0.01,
+      "label": null,
+      "weg": "orchestrator",
+      "intent": "learn",
+      "checks": {
+        "intent": true
+      },
+      "stil": {
+        "floskel": false,
+        "sie_form": false,
+        "woerter": 19
+      },
+      "datei_weg": [],
+      "kompression": 0,
+      "budget_gekuerzt": 0
+    },
+    {
+      "id": "h06",
+      "block": "H",
+      "kind": "turn",
+      "frage": "Denk gründlich nach: Ist es besser, eine Wohnung zu mieten oder zu kaufen?",
+      "attach": null,
+      "sekunden": 0.05,
+      "ttft": 0.03,
+      "label": null,
+      "weg": "orchestrator",
+      "intent": "deep",
+      "checks": {
+        "intent": true
+      },
+      "stil": {
+        "floskel": false,
+        "sie_form": false,
+        "woerter": 25
+      },
+      "datei_weg": [],
+      "kompression": 0,
+      "budget_gekuerzt": 0
+    },
+    {
+      "id": "h07",
+      "block": "H",
+      "kind": "turn",
+      "frage": "Frag das große Modell, was die Quadratwurzel aus 144 ist.",
+      "attach": null,
+      "sekunden": 0.05,
+      "ttft": 0.03,
+      "label": null,
+      "weg": "orchestrator",
+      "intent": "deep",
+      "checks": {
+        "intent": true
+      },
+      "stil": {
+        "floskel": false,
+        "sie_form": false,
+        "woerter": 31
+      },
+      "datei_weg": [],
+      "kompression": 0,
+      "budget_gekuerzt": 0
+    },
+    {
+      "id": "i01",
+      "block": "I",
+      "kind": "turn",
+      "frage": "Hast du neue E-Mails für mich?",
+      "attach": null,
+      "sekunden": 0.05,
+      "ttft": 0.03,
+      "label": null,
+      "weg": "orchestrator",
+      "intent": "email",
+      "checks": {
+        "contains_any": true,
+        "intent": true
+      },
+      "stil": {
+        "floskel": false,
+        "sie_form": false,
+        "woerter": 10
+      },
+      "datei_weg": [],
+      "kompression": 0,
+      "budget_gekuerzt": 0,
+      "antwort": "E-Mail-Funktionen sind noch nicht eingerichtet — es fehlt der Gmail-Zugang."
+    },
+    {
+      "id": "i02",
+      "block": "I",
+      "kind": "turn",
+      "frage": "Was steht heute an?",
+      "attach": null,
+      "sekunden": 0.03,
+      "ttft": 0.02,
+      "label": null,
+      "weg": "orchestrator",
+      "intent": "briefing",
+      "checks": {
+        "contains_any": true,
+        "intent": true
+      },
+      "stil": {
+        "floskel": false,
+        "sie_form": false,
+        "woerter": 50
+      },
+      "datei_weg": [],
+      "kompression": 0,
+      "budget_gekuerzt": 0,
+      "antwort": "Guten Morgen! Heute ist Samstag, der 31.10.2026. Deine Ziele: Spanisch üben (als Nächstes: Wöchentlich zehn Minuten Spanisch mit einem Lernvideo verfolgen). Diese Woche: 41 Anfragen lokal (82%), 9 API-Calls, ~€0.08 gespart. Kosten: Gemini 1240 Tokens (ohne Preis), Groq 2074 Tokens (ohne Preis). E-Mails kommen dazu, sobald der Gmail-Zugang eingerichtet ist."
+    },
+    {
+      "id": "i03",
+      "block": "I",
+      "kind": "turn",
+      "frage": "Starte die Selbstentwicklung.",
+      "attach": null,
+      "sekunden": 0.05,
+      "ttft": 0.01,
+      "label": null,
+      "weg": "orchestrator",
+      "intent": "self_dev",
+      "checks": {
+        "intent": true
+      },
+      "stil": {
+        "floskel": false,
+        "sie_form": false,
+        "woerter": 19
+      },
+      "datei_weg": [],
+      "kompression": 0,
+      "budget_gekuerzt": 0,
+      "antwort": "Ich suche nach einem belegten Problem, das ich an mir beheben kann — ich melde mich mit dem Ergebnis."
+    },
+    {
+      "id": "i04",
+      "block": "I",
+      "kind": "turn",
+      "frage": "Lies mir den Wetterbericht für morgen vor.",
+      "attach": null,
+      "sekunden": 0.03,
+      "ttft": 0.02,
+      "label": null,
+      "weg": "orchestrator",
+      "intent": "weather",
+      "checks": {
+        "contains_any": true,
+        "intent": true,
+        "no_windows_action": true
+      },
+      "stil": {
+        "floskel": false,
+        "sie_form": false,
+        "woerter": 23
+      },
+      "datei_weg": [],
+      "kompression": 0,
+      "budget_gekuerzt": 0,
+      "antwort": "Für welchen Ort? Frag zum Beispiel „Wie wird das Wetter morgen in Bamberg?“ — oder trag deinen Ort unter weather.location in settings.json ein."
+    },
+    {
+      "id": "i05",
+      "block": "I",
+      "kind": "turn",
+      "frage": "Wie wird das Wetter morgen in Bamberg?",
+      "attach": null,
+      "sekunden": 0.69,
+      "ttft": 0.67,
+      "label": null,
+      "weg": "orchestrator",
+      "intent": "weather",
+      "checks": {
+        "contains_all": true,
+        "intent": true
+      },
+      "stil": {
+        "floskel": false,
+        "sie_form": false,
+        "woerter": 11
+      },
+      "datei_weg": [],
+      "kompression": 0,
+      "budget_gekuerzt": 0,
+      "antwort": "Morgen in Bamberg: bedeckt, 3 bis 10 Grad, Regen-Wahrscheinlichkeit 5 %."
+    },
+    {
+      "id": "i06",
+      "block": "I",
+      "kind": "turn",
+      "frage": "Regnet es am Wochenende in Hamburg?",
+      "attach": null,
+      "sekunden": 0.61,
+      "ttft": 0.59,
+      "label": null,
+      "weg": "orchestrator",
+      "intent": "weather",
+      "checks": {
+        "contains_any": true,
+        "intent": true
+      },
+      "stil": {
+        "floskel": false,
+        "sie_form": false,
+        "woerter": 24
+      },
+      "datei_weg": [],
+      "kompression": 0,
+      "budget_gekuerzt": 0,
+      "antwort": "Am Wochenende in Hamburg: Samstag leichter Regen, 10 bis 12 Grad, Regen-Wahrscheinlichkeit 0 %; Sonntag leichter Regen, 9 bis 11 Grad, Regen-Wahrscheinlichkeit 13 %."
+    },
+    {
+      "id": "i07",
+      "block": "I",
+      "kind": "turn",
+      "frage": "Warum fallen im Herbst die Blätter von den Bäumen?",
+      "attach": null,
+      "sekunden": 1.12,
+      "ttft": 1.11,
+      "label": "openai/gpt-oss-120b · Groq",
+      "weg": "groq",
+      "intent": "reasoning",
+      "checks": {
+        "contains_any": true,
+        "route": true
+      },
+      "stil": {
+        "floskel": false,
+        "sie_form": false,
+        "woerter": 65
+      },
+      "datei_weg": [],
+      "kompression": 0,
+      "budget_gekuerzt": 0,
+      "antwort": "Im Herbst reduzieren die Bäume die Produktion des grünen Pigments Chlorophyll, weil das Licht schwächer und die Temperaturen niedriger werden. Ohne Chlorophyll werden die anderen Pigmente (Gelb‑ und Rotstoffe) sichtbar und das Blatt wird farblich auffälliger. Gleichzeitig bilden die Bäume ein Trenngewebe an der Blattbasis, das das Blatt vom Ast abtrennt, sodass es abfallen kann. So sparen sie Wasser und Energie für die kalte Jahreszeit."
+    },
+    {
+      "id": "j01",
+      "block": "J",
+      "kind": "turn",
+      "frage": "Welche Skills hast du?",
+      "attach": null,
+      "sekunden": 0.06,
+      "ttft": 0.05,
+      "label": null,
+      "weg": "orchestrator",
+      "intent": "learn",
+      "checks": {
+        "contains_any": true,
+        "intent": true
+      },
+      "stil": {
+        "floskel": false,
+        "sie_form": false,
+        "woerter": 19
+      },
+      "datei_weg": [],
+      "kompression": 0,
+      "budget_gekuerzt": 0,
+      "antwort": "Ich habe 3 Skills gelernt: Photosynthese (31.10.2026, Tiefe standard); den Rhein (27.09.2026, Tiefe shallow); Python asyncio (23.09.2026, Tiefe standard)."
+    },
+    {
+      "id": "j02",
+      "block": "J",
+      "kind": "turn",
+      "frage": "Was ist beim gründlichen Nachdenken über Mieten oder Kaufen herausgekommen?",
+      "attach": null,
+      "sekunden": 4.23,
+      "ttft": 3.28,
+      "label": "qwen2.5:7b · lokal",
+      "weg": "lokal",
+      "intent": "default",
+      "checks": {
+        "contains_any": true,
+        "not_intent": true
+      },
+      "stil": {
+        "floskel": false,
+        "sie_form": false,
+        "woerter": 39
+      },
+      "datei_weg": [],
+      "kompression": 0,
+      "budget_gekuerzt": 1,
+      "antwort": "Beim gründlichen Nachdenken über Mieten oder Kaufen ist kein konkretes Ergebnis zu Bericht. Du hattest einige Überlegungen, aber du hattest keine definitive Entscheidung getroffen. Du hast nur erwähnt, dass du dir noch etwas Zeit lässt, um alles zu durchdenken."
+    },
+    {
+      "id": "j03",
+      "block": "J",
+      "kind": "turn",
+      "frage": "Was ist der nächste Schritt für mein Ziel Spanisch?",
+      "attach": null,
+      "sekunden": 2.75,
+      "ttft": 2.72,
+      "label": null,
+      "weg": "orchestrator",
+      "intent": "goal",
+      "checks": {
+        "intent": true
+      },
+      "stil": {
+        "floskel": false,
+        "sie_form": false,
+        "woerter": 47
+      },
+      "datei_weg": [],
+      "kompression": 0,
+      "budget_gekuerzt": 0,
+      "antwort": "Zu deinem Ziel „Spanisch üben“ schlage ich vor: Drei Anfängerkurse vergleichen und einen auswählen (Aufgabe, ~30 min). Es ist wichtig, den richtigen Lernpfad zu finden, um effektiv zu üben. Die Vergleichung mehrerer Kurse hilft, den optimalen zu wählen. Sag „genehmige den Vorschlag“ oder „lehne den Vorschlag ab“."
+    }
+  ]
+}

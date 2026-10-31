@@ -2,6 +2,8 @@
 
 > Claude Code: Lies diese Datei + CLAUDE.md + TRINITY_Zieldatei.md am Anfang jeder Session. Fasse in 3 Sätzen zusammen was fertig ist, was offen ist, und womit du weitermachst. Dann arbeite ohne weitere Bestätigung.
 >
+> **Stand 2026-10-31 (Gesamttest):** Nach dem Bau alles einmal echt geprüft (Abschnitt ganz unten): Suiten 2643/320 grün, Fähigkeiten-Lauf 93/95 und lange Sitzung 122/131 (beide wie vorher oder besser), Voice Loop 5/5, Stimme/Wake-Word grün, Lecktest 0, HUD 12/12, Display live. Gefunden und behoben: Code-Antworten auf Chinesisch, ein Datenschutz-Leck der neuen Schicht (Sicherheitsprüfung), „speaking“ blieb hängen.
+>
 > **Stand 2026-10-31:** **Presence Layer + Worker Layer** gebaut (Abschnitt ganz unten): Lange Arbeit (Lernen, Recherche, Code, Bild, Bildschirm, Projektion, gründliches Nachdenken, Selbstentwicklung, Trainingslager, Datei-Analyse, Codebase-Index) läuft als Aufgabe im neuen TaskManager; Trinity bleibt währenddessen ansprechbar, kennt den Stand („Wie weit bist du?“), nimmt „Stopp“/„Pause“/„Weiter“ an, erzählt Meilensteine und liefert Ergebnisse nach. HUD: Aufgaben-Leiste unter der Waveform mit Details (Abbrechen/Pause/Weiter), Display: Zeilen unten rechts. Live im echten HUD geprüft: drei Fragen während einer Lern-Session in 0,3–0,8 s beantwortet.
 >
 > **Stand 2026-10-29 (spät):** **Builder Projection System** gebaut (Abschnitt ganz unten): Trinity projiziert Bilder, 3D-Modelle, Skizzen, Statistiken, Karten, Code-Graphen, Webseiten-Screenshots, Dokumente und Videos aufs Display — auf Befehl („zeig mir ein Bild vom …“, „Statistik über …“, „zeig Paris auf der Karte“) und automatisch nach Antworten mit Zahlen, Abhängigkeiten oder viel Text; Klick auf einen Builder-Knoten zeigt ihn rechts. Live im echten Display-Fenster geprüft (alle Viewer, 0 Konsolenfehler); live und in den Tests 9 Fehler gefunden und behoben.
@@ -4637,4 +4639,44 @@ Trinity soll sich wie eine KI anfühlen, die gleichzeitig arbeitet und redet: ke
 - **Gemini hat im Live-Test jede Lern-Anfrage mit Timeout beantwortet** (5 von 5, je ~25 s, danach lokal). Das Lernen funktioniert, braucht aber länger. Ursache noch offen (Gemini langsam oder Tageslimit) — wird im Gesamttest weiter beobachtet.
 - Die Messwerkzeuge (`long_session.py`, `s2.py`) warten jetzt auf Ergebnisse aus dem Hintergrund. Fragen und Kriterien sind unverändert.
 
-**Tests:** neu `test_task_manager.py` (21), `test_presence_service.py` (38), `test_main_presence.py` (23, darunter der Auftrags-Test: Lern-Aufgabe 10 s, drei Fragen über einen echten WebSocket, alle drei Antworten kommen, während die Aufgabe läuft, dazu `task_update`, Meilenstein und Abschluss), `test_long_session.py` (+1), Electron `task-bar.test.js` (10). Backend **2635 grün**, Electron **320 grün**. Echte Daten laut Prüfsummen unverändert, der Sandkasten samt Schlüssel-Kopie ist gelöscht.
+**Tests (beim Commit `090c7e3`):** neu `test_task_manager.py` (21), `test_presence_service.py` (38), `test_main_presence.py` (23, darunter der Auftrags-Test: Lern-Aufgabe 10 s, drei Fragen über einen echten WebSocket, alle drei Antworten kommen, während die Aufgabe läuft, dazu `task_update`, Meilenstein und Abschluss), `test_long_session.py` (+1), Electron `task-bar.test.js` (10). Backend **2635 grün**, Electron **320 grün**. Echte Daten laut Prüfsummen unverändert, der Sandkasten samt Schlüssel-Kopie ist gelöscht.
+
+---
+
+## 2026-10-31 — Gesamttest nach dem Presence Layer (Nutzer-Auftrag: „teste das gesamte Programm mit allen dokumentierten Fähigkeiten“)
+
+Alles im Sandkasten bzw. gegen Kopien, echte Daten laut Prüfsummen unverändert (`settings.json` B93F3E7BD8091D39), keine Modelle geladen, keine Schlüssel-Kopien übrig.
+
+| Prüfung | Ergebnis | Vergleich |
+|---|---|---|
+| Backend-Suite | **2643 grün** | 2552 (30.10.) |
+| Electron-Suite | **320 grün** | 310 |
+| Fähigkeiten-Lauf (jeder Intent einmal echt, 48 Züge, `results/2026-10-31_faehigkeiten`) | **93/95** — offen nur d06 (Messartefakt) und d10 („mach … auf“, Trinitys Liste) | 93/95 (29.10.) |
+| Lange Sitzung (84 Züge, Vault-Kopie, `results/2026-10-31_lange_sitzung_presence`) | **122/131**, Dateien 38/38, Gedächtnis 10/10, Erinnern über die Strecke 5/5, Groq-Median 0,73 s | 120/130 (29.10., gleicher Plan) |
+| Voice Loop (echtes Whisper + LLM, virtuelles Mikrofon) | **5/5 Zyklen**, kein Einfrieren | 5/5 |
+| Stimme (kokoro EN, Windows-Stimme DE, zurück über Whisper) | Wortfehler 0–0,17 | wie vorher |
+| Wake-Word „Hey Jarvis“ | 6/6 ausgelöst, 0 Fehlalarme in 12 Gegenproben | 6/6 |
+| Lecktest der Datenschleuse | mit Schleuse **0 Köder** in 5 Payloads (ohne: 34) | 0 |
+| HUD (alle Panels, Chat, Konsole) | **12/12** | 12/12 |
+| Presence live im HUD | Lernen + 3 Fragen (0,3–0,8 s) + Recherche-Übergabe + Meilensteine + Pause/Weiter/Stopp per Chat | neu |
+| Ambient Display | Aufgabe unten rechts („🎓 Lernen: Gletscher █░░░░░░░░░ 1/3 · ~3 min“), Stopp, 0 Konsolenfehler | neu |
+| Gründlich nachdenken live | Phasen in der Leiste, Ergebnis nach 25 s, Rückfrage kennt es | — |
+
+**Gefunden und behoben**
+- **Datenschutz (Sicherheitsprüfung nach `090c7e3`, `a24da47`):**
+  - Der Stand ALLER laufenden Aufgaben ging mit jeder allgemeinen Frage zu Groq, samt Themen aus Nutzer-Sätzen, Dateinamen und Selbstentwicklungs-Vorschlägen. Jetzt geht ein Thema nur hinaus, wenn Auftrag, Thema und Schritt die Persönlich-Prüfung bestehen; Datei, Selbstentwicklung und Trainingslager erscheinen nur allgemein („Ich lese gerade eine Datei“).
+  - Meilenstein-Sätze formuliert Groq nur, wenn auch die Meldung selbst unbedenklich ist.
+  - Entscheidungsfragen bleiben bei llama3.1:8b, wie in CLAUDE.md festgelegt; ich hatte sie für die Presence-Schicht freigegeben.
+- **Code-Antworten auf Chinesisch** (c02, echt): „Dieser Code berechnet … Hier ist eine详细的解释已省略…“ — die Kürzung galt bisher nur im Gesprächsweg. Code-Antworten werden jetzt gleich behandelt: kürzen, sonst ein zweiter Versuch mit llama3.1:8b, sonst die ehrliche Meldung. Die Prüfung im Lauf zählte c02 trotzdem als bestanden („55“ stand im chinesischen Teil).
+- **„speaking“ blieb hängen** ohne Voice Loop (siehe Abschnitt davor): Ohne den Fix kamen keine Meilensteine an.
+- Nach „Stopp“ sagte Trinity „Codebase-Index läuft weiter.“ — Trinitys eigene Hausarbeit wird dort nicht mehr erwähnt.
+
+**Beobachtet, nicht behoben (zur Info)**
+- **Gemini ist langsam bzw. läuft in Timeouts:** Im Lernmodus lief jede Anfrage nach ~25 s ab (5/5, danach lokal — das Lernen funktioniert, braucht aber länger), Datei-Antworten über Gemini in der langen Sitzung brauchten 24–46 s. Vermutlich Anbieterseite oder Tageslimit; morgen nochmal ansehen.
+- **Gründlich nachdenken:** Die überarbeitete Antwort begann mit einem Prüfer-Kommentar („Das Entscheidungsframework … ist gut aufgebaut, aber wir sollten …“) statt mit der Antwort. Das ist das gleiche Feld wie der am 29.10. entfernte Vorspann, nur eine andere Formulierung.
+- Im Fähigkeiten-Lauf wusste j02 nach 150 s nichts vom Ergebnis des Nachdenkens. Die Live-Probe danach (Ergebnis nach 25 s, Rückfrage richtig) zeigt: Die neue Schicht liefert es. Wahrscheinlich lief das Nachdenken parallel zum Lernen, und bis zur Rückfrage hatte die Kompression den Text schon zusammengefasst.
+- Trinitys eigene Liste (Frist 03.11., unverändert): Anschlussfragen d02/d05/d06, Selbstwissen e03/e04/e07, „Gerne!“ im Voice Loop, Listen zu lang (l01), „mach … auf“ (d10).
+
+**DoD (CLAUDE.md):** unverändert offen sind nur Gmail (zurückgestellt), Hand-Tracking (Hardware) und Linie S (Kennzahlen über zwei Wochen echter Nutzung).
+
+**Nächster Schritt:** Der Tagestest um 9:00 läuft zum ersten Mal mit der Presence-Schicht. Danach: Gemini-Timeouts und Fugu-Vorspann ansehen.
