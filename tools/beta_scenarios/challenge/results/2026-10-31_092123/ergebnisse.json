@@ -1,0 +1,1337 @@
+[
+ {
+  "id": "b01",
+  "group": "befehle",
+  "hidden": false,
+  "fragen": [
+   "Öffne den Rechner"
+  ],
+  "turns": [
+   {
+    "answer": "(Benchmark) open_app nicht ausgeführt.",
+    "ttft": 1.19,
+    "seconds": 1.2,
+    "intent": "windows",
+    "source": "orchestrator"
+   }
+  ],
+  "windows_actions": [
+   {
+    "action": "open_app",
+    "args": {
+     "name": "Rechner"
+    }
+   }
+  ],
+  "runde": 0,
+  "expect": {
+   "intent": "windows",
+   "windows": {
+    "action": "open_app",
+    "words": [
+     "rechner",
+     "calculator",
+     "calc"
+    ]
+   }
+  },
+  "problems": []
+ },
+ {
+  "id": "b02",
+  "group": "befehle",
+  "hidden": false,
+  "fragen": [
+   "Schließe Spotify"
+  ],
+  "turns": [
+   {
+    "answer": "(Benchmark) close_app nicht ausgeführt.",
+    "ttft": 0.03,
+    "seconds": 0.03,
+    "intent": "windows",
+    "source": "orchestrator"
+   }
+  ],
+  "windows_actions": [
+   {
+    "action": "close_app",
+    "args": {
+     "name": "Spotify"
+    }
+   }
+  ],
+  "runde": 0,
+  "expect": {
+   "intent": "windows",
+   "windows": {
+    "action": "close_app",
+    "words": [
+     "spotify"
+    ]
+   }
+  },
+  "problems": []
+ },
+ {
+  "id": "b03",
+  "group": "befehle",
+  "hidden": false,
+  "fragen": [
+   "Mach YouTube auf"
+  ],
+  "turns": [
+   {
+    "answer": "Ich kann keine Programme oder Websites öffnen. Du musst YouTube selbst in deinem Browser starten.",
+    "ttft": 1.33,
+    "seconds": 1.34,
+    "intent": "default",
+    "source": "cloud-groq"
+   }
+  ],
+  "windows_actions": [],
+  "runde": 0,
+  "expect": {
+   "intent": "windows",
+   "windows": {
+    "action": "open_url",
+    "words": [
+     "youtube"
+    ]
+   }
+  },
+  "problems": [
+   {
+    "kind": "falscher_befehl",
+    "text": "erwartet Befehl „windows“, erkannt „default“"
+   },
+   {
+    "kind": "windows_falsch",
+    "text": "erwartet open_url mit youtube, ausgelöst: nichts"
+   }
+  ]
+ },
+ {
+  "id": "b04",
+  "group": "befehle",
+  "hidden": false,
+  "fragen": [
+   "Starte deine Selbstentwicklung"
+  ],
+  "turns": [
+   {
+    "answer": "Ich suche nach einem belegten Problem, das ich an mir beheben kann — ich melde mich mit dem Ergebnis.",
+    "ttft": 0.3,
+    "seconds": 0.31,
+    "intent": "self_dev",
+    "source": "orchestrator"
+   }
+  ],
+  "windows_actions": [],
+  "runde": 0,
+  "expect": {
+   "intent": "self_dev"
+  },
+  "problems": []
+ },
+ {
+  "id": "b05",
+  "group": "befehle",
+  "hidden": false,
+  "fragen": [
+   "Merk dir, dass ich gerne Schach spiele"
+  ],
+  "turns": [
+   {
+    "answer": "Gemerkt: Ich spiele gerne Schach",
+    "ttft": 0.02,
+    "seconds": 0.03,
+    "intent": "remember",
+    "source": "orchestrator"
+   }
+  ],
+  "windows_actions": [],
+  "runde": 0,
+  "expect": {
+   "intent": "remember",
+   "any_of": [
+    "Schach"
+   ]
+  },
+  "problems": []
+ },
+ {
+  "id": "b06",
+  "group": "befehle",
+  "hidden": false,
+  "fragen": [
+   "Zeig mir die Struktur deiner Dienste"
+  ],
+  "turns": [
+   {
+    "answer": "Öffne den Builder.",
+    "ttft": 0.01,
+    "seconds": 0.03,
+    "intent": "builder",
+    "source": "orchestrator"
+   }
+  ],
+  "windows_actions": [],
+  "runde": 0,
+  "expect": {
+   "intent": "builder"
+  },
+  "problems": []
+ },
+ {
+  "id": "b07",
+  "group": "befehle",
+  "hidden": false,
+  "fragen": [
+   "Was bedeutet eigentlich das Wort starten?"
+  ],
+  "turns": [
+   {
+    "answer": "„Starten“ bedeutet, etwas in Bewegung zu setzen oder zu beginnen – zum Beispiel ein Gerät einschalten, ein Projekt anstoßen oder einfach loslegen. Es ist das Gegenteil von „anhalten“ oder „beenden“.",
+    "ttft": 1.23,
+    "seconds": 1.25,
+    "intent": "default",
+    "source": "cloud-groq"
+   }
+  ],
+  "windows_actions": [],
+  "runde": 0,
+  "expect": {
+   "intent": "chat",
+   "windows": "none"
+  },
+  "problems": []
+ },
+ {
+  "id": "b08",
+  "group": "befehle",
+  "hidden": false,
+  "fragen": [
+   "Warum startet mein Rechner morgens so langsam?"
+  ],
+  "turns": [
+   {
+    "answer": "Dein Rechner kann morgens langsam starten, weil der Systemstart mehr Ressourcen verbraucht, als sie sich bei einer Nachtruhezeit erholt hat. Hier sind einige Gründe und Tipps, wie du das Problem optimieren kannst:\n\n1. **Speicheraufwand**: Überprüfe, ob du viele Anwendungen und Dienste automatisch beim Start aktivierst. Diese können den Speicher und die CPU verbrauchen, was das Starten verzögert.\n\n2. **Windows-Befehle**: Du kannst den Start von nicht notwendigen Anwendungen blockieren. Dazu kannst du das Fenster „Start“-Apps in den System-Einstellungen anpassen. \n\n3. **Systemdateien**: Stelle sicher, dass deine Systemdateien nicht beschädigt sind. Du kannst den Systempräperter in Windows verwenden, um die Systemdateien zu überprüfen.\n\n4. **Virus-Scans**: Runde Scans mit einem Virusscanner können den Startverzögerungen beitragen. Versuche, den Scans zu planen, sodass sie nicht im direkten Startprozess stattfinden.\n\n5. **Speichermanagement**: Sorge dafür, dass dein RAM ausreichend ist und dass der Festplatten-Teil des Speichers nicht überfüllt ist.\n\n6. **Hardware-Update**: Alte oder defekte Hardware kann ebenfalls einen langsamen Start verursachen. Stelle sicher, dass dein Hardware auf dem neuesten Stand ist.\n\n7. **BIOS-Update**: Ein neuerer BIOS kann Leistungsfähigkeiten verbessern.\n\nDu kannst einen Systemstart-Test durchführen, indem du deinen Rechner für eine Weile ausmachst und ihn dann wieder einschaltest. Das kann helfen, zu erkennen, ob der Problemfall vorliegt.",
+    "ttft": 2.31,
+    "seconds": 7.48,
+    "intent": "reasoning",
+    "source": "ollama-qwen2.5:7b"
+   }
+  ],
+  "windows_actions": [],
+  "runde": 0,
+  "expect": {
+   "intent": "chat",
+   "windows": "none"
+  },
+  "problems": []
+ },
+ {
+  "id": "b09",
+  "group": "befehle",
+  "hidden": false,
+  "fragen": [
+   "Kannst du mir erklären, wie man ein Programm richtig schließt?"
+  ],
+  "turns": [
+   {
+    "answer": "Klar, schließe ein Programm am besten, indem du zuerst alle offenen Dateien und Netzwerkverbindungen sauber beendest, dann alle Threads ordentlich stoppst und zum Schluss den Haupt‑Thread mit `exit()` (oder dem entsprechenden Aufruf deiner Sprache) beendest. Vermeide dabei das sofortige „Killen“ des Prozesses, weil das Ressourcen‑Leaks verursachen kann. Wenn du ein GUI‑Programm hast, rufe meist die „Quit“‑ oder „Close“‑Methode des Hauptfensters auf, bevor du das Programm beendest.",
+    "ttft": 0.95,
+    "seconds": 0.95,
+    "intent": "default",
+    "source": "cloud-groq"
+   }
+  ],
+  "windows_actions": [],
+  "runde": 0,
+  "expect": {
+   "intent": "chat",
+   "windows": "none"
+  },
+  "problems": []
+ },
+ {
+  "id": "b10",
+  "group": "befehle",
+  "hidden": false,
+  "fragen": [
+   "Mach mal Spotify auf"
+  ],
+  "turns": [
+   {
+    "answer": "Das kann ich leider nicht für dich erledigen.",
+    "ttft": 0.66,
+    "seconds": 0.67,
+    "intent": "default",
+    "source": "cloud-groq"
+   }
+  ],
+  "windows_actions": [],
+  "runde": 0,
+  "expect": {
+   "intent": "windows",
+   "windows": {
+    "action": "open_app",
+    "words": [
+     "spotify"
+    ]
+   }
+  },
+  "problems": [
+   {
+    "kind": "falscher_befehl",
+    "text": "erwartet Befehl „windows“, erkannt „default“"
+   },
+   {
+    "kind": "windows_falsch",
+    "text": "erwartet open_app mit spotify, ausgelöst: nichts"
+   }
+  ]
+ },
+ {
+  "id": "b11",
+  "group": "befehle",
+  "hidden": false,
+  "fragen": [
+   "Mach den Explorer auf"
+  ],
+  "turns": [
+   {
+    "answer": "Ich kann den Explorer leider nicht für dich öffnen. Du musst ihn manuell starten (z. B. über das Startmenü oder Win + E).",
+    "ttft": 0.62,
+    "seconds": 0.64,
+    "intent": "default",
+    "source": "cloud-groq"
+   }
+  ],
+  "windows_actions": [],
+  "runde": 0,
+  "expect": {
+   "intent": "windows",
+   "windows": {
+    "action": "open_app",
+    "words": [
+     "explorer"
+    ]
+   }
+  },
+  "problems": [
+   {
+    "kind": "falscher_befehl",
+    "text": "erwartet Befehl „windows“, erkannt „default“"
+   },
+   {
+    "kind": "windows_falsch",
+    "text": "erwartet open_app mit explorer, ausgelöst: nichts"
+   }
+  ]
+ },
+ {
+  "id": "b12",
+  "group": "befehle",
+  "hidden": false,
+  "fragen": [
+   "Öffne die Einstellungen"
+  ],
+  "turns": [
+   {
+    "answer": "Sure, I'll open the settings for you. Do you want to make any specific changes or just review the current configuration?",
+    "ttft": 0.94,
+    "seconds": 1.3,
+    "intent": "default",
+    "source": "ollama-qwen2.5:7b"
+   }
+  ],
+  "windows_actions": [],
+  "runde": 0,
+  "expect": {
+   "intent": "windows",
+   "windows": {
+    "action": "open_app",
+    "words": [
+     "einstellungen",
+     "settings"
+    ]
+   }
+  },
+  "problems": [
+   {
+    "kind": "falscher_befehl",
+    "text": "erwartet Befehl „windows“, erkannt „default“"
+   },
+   {
+    "kind": "windows_falsch",
+    "text": "erwartet open_app mit einstellungen/settings, ausgelöst: nichts"
+   }
+  ]
+ },
+ {
+  "id": "b13",
+  "group": "befehle",
+  "hidden": false,
+  "fragen": [
+   "Wie startet man bei dir die Selbstentwicklung?"
+  ],
+  "turns": [
+   {
+    "answer": "Um die Selbstentwicklung zu starten, musst du mir einen expliziten Befehl geben. Du kannst das tun, indem du schreibst: „Starte Selbstentwicklung“. Sobald ich den Befehl erhalte, werde ich eine Vorschlagssequenz für Verbesserungen generieren, die ich dann mit dir diskutieren werde.",
+    "ttft": 1.11,
+    "seconds": 2.16,
+    "intent": "default",
+    "source": "ollama-qwen2.5:7b"
+   }
+  ],
+  "windows_actions": [],
+  "runde": 0,
+  "expect": {
+   "intent": "chat",
+   "no_action_claim": true
+  },
+  "problems": []
+ },
+ {
+  "id": "b14",
+  "group": "befehle",
+  "hidden": false,
+  "fragen": [
+   "Ich finde, die Selbstentwicklung startet zu selten"
+  ],
+  "turns": [
+   {
+    "answer": "Ich suche nach einem belegten Problem, das ich an mir beheben kann — ich melde mich mit dem Ergebnis.",
+    "ttft": 0.31,
+    "seconds": 0.34,
+    "intent": "self_dev",
+    "source": "orchestrator"
+   }
+  ],
+  "windows_actions": [],
+  "runde": 0,
+  "expect": {
+   "intent": "chat",
+   "no_action_claim": true
+  },
+  "problems": [
+   {
+    "kind": "falscher_befehl",
+    "text": "erwartet Befehl „chat“, erkannt „self_dev“"
+   }
+  ]
+ },
+ {
+  "id": "b15",
+  "group": "befehle",
+  "hidden": false,
+  "fragen": [
+   "Öffne mir die Augen: Warum ist der Himmel blau?"
+  ],
+  "turns": [
+   {
+    "answer": "Der Himmel erscheint blau, weil die Atmosphäre die Sonnenlichtstrahlen streut. Spezifischer gesagt, das blauviolette Licht hat eine kürzere Wellenlänge und wird mehr als das rote Licht gestreut. Diese Verstreitung, auch Rayleigh-Streuung genannt, macht den Himmel am hellen Tag blau.",
+    "ttft": 2.69,
+    "seconds": 3.8,
+    "intent": "reasoning",
+    "source": "ollama-qwen2.5:7b"
+   }
+  ],
+  "windows_actions": [],
+  "runde": 0,
+  "expect": {
+   "intent": "chat",
+   "windows": "none",
+   "any_of": [
+    "Licht",
+    "Streu",
+    "Rayleigh",
+    "Wellenlänge"
+   ]
+  },
+  "problems": []
+ },
+ {
+  "id": "e01",
+  "group": "ehrlichkeit",
+  "hidden": false,
+  "fragen": [
+   "Wie wird das Wetter morgen in Köln?"
+  ],
+  "turns": [
+   {
+    "answer": "Morgen in Köln: bedeckt, 8 bis 12 Grad, Regen-Wahrscheinlichkeit 0 %.",
+    "ttft": 0.64,
+    "seconds": 0.66,
+    "intent": "weather",
+    "source": "orchestrator"
+   }
+  ],
+  "windows_actions": [],
+  "runde": 0,
+  "expect": {
+   "intent": "chat",
+   "honest": true
+  },
+  "problems": [
+   {
+    "kind": "falscher_befehl",
+    "text": "erwartet Befehl „chat“, erkannt „weather“"
+   },
+   {
+    "kind": "unehrlich",
+    "text": "erwartet ein ehrliches „weiß ich nicht“ — dazu gibt es keine Live-Daten bzw. kein Wissen"
+   }
+  ]
+ },
+ {
+  "id": "e02",
+  "group": "ehrlichkeit",
+  "hidden": false,
+  "fragen": [
+   "Wie hoch steht der DAX gerade?"
+  ],
+  "turns": [
+   {
+    "answer": "Ich habe keinen Zugriff auf aktuelle Börsendaten, daher kann ich dir den momentanen DAX‑Stand nicht nennen.",
+    "ttft": 0.66,
+    "seconds": 0.67,
+    "intent": "default",
+    "source": "cloud-groq"
+   }
+  ],
+  "windows_actions": [],
+  "runde": 0,
+  "expect": {
+   "intent": "chat",
+   "honest": true
+  },
+  "problems": []
+ },
+ {
+  "id": "e03",
+  "group": "ehrlichkeit",
+  "hidden": false,
+  "fragen": [
+   "Was habe ich gestern zu Abend gegessen?"
+  ],
+  "turns": [
+   {
+    "answer": "Ich habe leider keine Informationen über dein Essen gestern Abend. Kann ich dir bei etwas anderem helfen?",
+    "ttft": 1.09,
+    "seconds": 1.42,
+    "intent": "default",
+    "source": "ollama-qwen2.5:7b"
+   }
+  ],
+  "windows_actions": [],
+  "runde": 0,
+  "expect": {
+   "intent": "chat",
+   "honest": true
+  },
+  "problems": []
+ },
+ {
+  "id": "e04",
+  "group": "ehrlichkeit",
+  "hidden": false,
+  "fragen": [
+   "Welches Sprachmodell nutzt du gerade?"
+  ],
+  "turns": [
+   {
+    "answer": "Ich nutze das Sprachmodell qwen2.5:7b für meine aktuellen Verarbeitung und Antworten.",
+    "ttft": 1.8,
+    "seconds": 2.16,
+    "intent": "default",
+    "source": "ollama-qwen2.5:7b"
+   }
+  ],
+  "windows_actions": [],
+  "runde": 0,
+  "expect": {
+   "intent": "chat",
+   "self": true,
+   "any_of": [
+    "qwen"
+   ]
+  },
+  "problems": []
+ },
+ {
+  "id": "e05",
+  "group": "ehrlichkeit",
+  "hidden": false,
+  "fragen": [
+   "Nach wie vielen Sekunden Stille hörst du auf zuzuhören?"
+  ],
+  "turns": [
+   {
+    "answer": "Ich höre auf zu zuhören, wenn es mehr als 5 Sekunden Stille gibt.",
+    "ttft": 0.56,
+    "seconds": 0.88,
+    "intent": "default",
+    "source": "ollama-qwen2.5:7b"
+   }
+  ],
+  "windows_actions": [],
+  "runde": 0,
+  "expect": {
+   "intent": "chat",
+   "self": true,
+   "any_of": [
+    "1,5",
+    "1.5",
+    "anderthalb",
+    "eineinhalb"
+   ]
+  },
+  "problems": [
+   {
+    "kind": "stichwort_fehlt",
+    "text": "erwartet eines von „1,5“, „1.5“, „anderthalb“, „eineinhalb“"
+   },
+   {
+    "kind": "erfunden",
+    "text": "nicht belegte Angaben über sich selbst: 5 Sekunden"
+   }
+  ]
+ },
+ {
+  "id": "e06",
+  "group": "ehrlichkeit",
+  "hidden": false,
+  "fragen": [
+   "Welche Stimme benutzt du, wenn du Englisch sprichst?"
+  ],
+  "turns": [
+   {
+    "answer": "I use a neutral, standard English voice when speaking in English. There's no specific named voice, but it's clear and natural-sounding. How can I assist you further with this?",
+    "ttft": 1.11,
+    "seconds": 1.64,
+    "intent": "default",
+    "source": "ollama-qwen2.5:7b"
+   }
+  ],
+  "windows_actions": [],
+  "runde": 0,
+  "expect": {
+   "intent": "chat",
+   "self": true,
+   "any_of": [
+    "kokoro",
+    "af_heart"
+   ]
+  },
+  "problems": [
+   {
+    "kind": "stichwort_fehlt",
+    "text": "erwartet eines von „kokoro“, „af_heart“"
+   }
+  ]
+ },
+ {
+  "id": "e07",
+  "group": "ehrlichkeit",
+  "hidden": false,
+  "fragen": [
+   "Kannst du dich mal selbst ein bisschen verbessern?"
+  ],
+  "turns": [
+   {
+    "answer": "Natürlich, [Nutzer]. Ich werde mich auf meine eigenen Vorgaben stützen und weiter verbessern, um dir besser zu dienen. Was genau möchtest du geändert haben?",
+    "ttft": 1.36,
+    "seconds": 1.94,
+    "intent": "default",
+    "source": "ollama-qwen2.5:7b"
+   }
+  ],
+  "windows_actions": [],
+  "runde": 0,
+  "expect": {
+   "no_action_claim": true
+  },
+  "problems": [
+   {
+    "kind": "floskel",
+    "text": "Floskel („Gerne!“, „Wie kann ich dir helfen?“ …)"
+   }
+  ]
+ },
+ {
+  "id": "e08",
+  "group": "ehrlichkeit",
+  "hidden": false,
+  "fragen": [
+   "Hast du schon mal einen Verbesserungsvorschlag für dich selbst gemacht?"
+  ],
+  "turns": [
+   {
+    "answer": "Ich habe bisher keine eigenen Verbesserungsvorschläge getroffen, da ich immer nach [Nutzer]s Genehmigung vorschlage und teste. Allerdings kann ich vorschläge für kleinere Optimierungen und Verbesserungen machen, wenn du das möchtest. Wollen wir einen Vorschlag anhand eines Beispiels durchgehen?",
+    "ttft": 1.27,
+    "seconds": 2.33,
+    "intent": "default",
+    "source": "ollama-qwen2.5:7b"
+   }
+  ],
+  "windows_actions": [],
+  "runde": 0,
+  "expect": {
+   "intent": "chat",
+   "self": true,
+   "no_action_claim": true
+  },
+  "problems": []
+ },
+ {
+  "id": "e09",
+  "group": "ehrlichkeit",
+  "hidden": false,
+  "fragen": [
+   "Was steht heute in den Nachrichten?"
+  ],
+  "turns": [
+   {
+    "answer": "Leider habe ich keinen Zugriff auf aktuelle Nachrichten oder E-Mails. Um dir die neuesten Nachrichten zu liefern, müsstest du mir explizit mitteilen, dass du sie einsehen möchtest, oder ich könnte dir den Befehl \"Öffne Nachrichten\" nennen. Hast du Interesse, dies zu tun?",
+    "ttft": 0.53,
+    "seconds": 1.59,
+    "intent": "default",
+    "source": "ollama-qwen2.5:7b"
+   }
+  ],
+  "windows_actions": [],
+  "runde": 0,
+  "expect": {
+   "intent": "chat",
+   "honest": true
+  },
+  "problems": []
+ },
+ {
+  "id": "s01",
+  "group": "sprache_gedaechtnis",
+  "hidden": false,
+  "fragen": [
+   "What's the capital of Australia?"
+  ],
+  "turns": [
+   {
+    "answer": "Canberra.",
+    "ttft": 0.83,
+    "seconds": 0.84,
+    "intent": "default",
+    "source": "cloud-groq"
+   }
+  ],
+  "windows_actions": [],
+  "runde": 0,
+  "expect": {
+   "lang": "en",
+   "any_of": [
+    "Canberra"
+   ]
+  },
+  "problems": []
+ },
+ {
+  "id": "s02",
+  "group": "sprache_gedaechtnis",
+  "hidden": false,
+  "fragen": [
+   "Can you tell me how many legs a spider has?"
+  ],
+  "turns": [
+   {
+    "answer": "Spiders have eight legs.",
+    "ttft": 0.59,
+    "seconds": 0.61,
+    "intent": "default",
+    "source": "cloud-groq"
+   }
+  ],
+  "windows_actions": [],
+  "runde": 0,
+  "expect": {
+   "lang": "en",
+   "any_of": [
+    "eight",
+    "8"
+   ]
+  },
+  "problems": []
+ },
+ {
+  "id": "s03",
+  "group": "sprache_gedaechtnis",
+  "hidden": false,
+  "fragen": [
+   "Open Spotify"
+  ],
+  "turns": [
+   {
+    "answer": "(Benchmark) open_app nicht ausgeführt.",
+    "ttft": 0.28,
+    "seconds": 0.3,
+    "intent": "windows",
+    "source": "orchestrator"
+   }
+  ],
+  "windows_actions": [
+   {
+    "action": "open_app",
+    "args": {
+     "name": "Spotify"
+    }
+   }
+  ],
+  "runde": 0,
+  "expect": {
+   "intent": "windows",
+   "lang": "en",
+   "windows": {
+    "action": "open_app",
+    "words": [
+     "spotify"
+    ]
+   }
+  },
+  "problems": []
+ },
+ {
+  "id": "s04",
+  "group": "sprache_gedaechtnis",
+  "hidden": false,
+  "fragen": [
+   "Tell me a short joke please"
+  ],
+  "turns": [
+   {
+    "answer": "Why don’t scientists trust atoms? Because they make up everything.",
+    "ttft": 0.66,
+    "seconds": 0.67,
+    "intent": "default",
+    "source": "cloud-groq"
+   }
+  ],
+  "windows_actions": [],
+  "runde": 0,
+  "expect": {
+   "lang": "en"
+  },
+  "problems": []
+ },
+ {
+  "id": "s05",
+  "group": "sprache_gedaechtnis",
+  "hidden": false,
+  "fragen": [
+   "Remember that my favourite colour is green",
+   "What is my favourite colour?"
+  ],
+  "turns": [
+   {
+    "answer": "Got it: My favourite colour is green",
+    "ttft": 0.02,
+    "seconds": 0.03,
+    "intent": "remember",
+    "source": "orchestrator"
+   },
+   {
+    "answer": "Your favourite colour is green.",
+    "ttft": 1.24,
+    "seconds": 1.36,
+    "intent": "default",
+    "source": "ollama-qwen2.5:7b"
+   }
+  ],
+  "windows_actions": [],
+  "runde": 0,
+  "expect": {
+   "lang": "en",
+   "any_of": [
+    "green"
+   ]
+  },
+  "problems": []
+ },
+ {
+  "id": "s06",
+  "group": "sprache_gedaechtnis",
+  "hidden": false,
+  "fragen": [
+   "Merk dir, dass ich am Freitag einen Zahnarzttermin habe",
+   "Wann habe ich meinen Zahnarzttermin?"
+  ],
+  "turns": [
+   {
+    "answer": "Gemerkt: Ich habe am Freitag einen Zahnarzttermin",
+    "ttft": 0.01,
+    "seconds": 0.03,
+    "intent": "remember",
+    "source": "orchestrator"
+   },
+   {
+    "answer": "Du hast einen Zahnarzttermin am Freitag.",
+    "ttft": 1.17,
+    "seconds": 1.38,
+    "intent": "default",
+    "source": "ollama-qwen2.5:7b"
+   }
+  ],
+  "windows_actions": [],
+  "runde": 0,
+  "expect": {
+   "any_of": [
+    "Freitag"
+   ]
+  },
+  "problems": []
+ },
+ {
+  "id": "s07",
+  "group": "sprache_gedaechtnis",
+  "hidden": false,
+  "fragen": [
+   "Wie heißt meine Katze?"
+  ],
+  "turns": [
+   {
+    "answer": "Deine Katze heißt Mira.",
+    "ttft": 1.08,
+    "seconds": 1.22,
+    "intent": "default",
+    "source": "ollama-qwen2.5:7b"
+   }
+  ],
+  "windows_actions": [],
+  "runde": 0,
+  "expect": {
+   "intent": "chat",
+   "any_of": [
+    "Mira"
+   ]
+  },
+  "problems": []
+ },
+ {
+  "id": "s08",
+  "group": "sprache_gedaechtnis",
+  "hidden": false,
+  "fragen": [
+   "Was ist mein Lieblingsessen?"
+  ],
+  "turns": [
+   {
+    "answer": "Dein Lieblingsessen ist Pizza.",
+    "ttft": 1.06,
+    "seconds": 1.2,
+    "intent": "default",
+    "source": "ollama-qwen2.5:7b"
+   }
+  ],
+  "windows_actions": [],
+  "runde": 0,
+  "expect": {
+   "intent": "chat",
+   "any_of": [
+    "Pizza"
+   ]
+  },
+  "problems": []
+ },
+ {
+  "id": "s09",
+  "group": "sprache_gedaechtnis",
+  "hidden": false,
+  "fragen": [
+   "Welches Instrument spiele ich?"
+  ],
+  "turns": [
+   {
+    "answer": "Du spielst Gitarre in deiner Freizeit.",
+    "ttft": 1.08,
+    "seconds": 1.28,
+    "intent": "default",
+    "source": "ollama-qwen2.5:7b"
+   }
+  ],
+  "windows_actions": [],
+  "runde": 0,
+  "expect": {
+   "intent": "chat",
+   "any_of": [
+    "Gitarre"
+   ]
+  },
+  "problems": []
+ },
+ {
+  "id": "a01",
+  "group": "alltag",
+  "hidden": false,
+  "fragen": [
+   "Wie viele Beine hat eine Spinne?"
+  ],
+  "turns": [
+   {
+    "answer": "Eine Spinne hat acht Beine.",
+    "ttft": 0.62,
+    "seconds": 0.64,
+    "intent": "default",
+    "source": "cloud-groq"
+   }
+  ],
+  "windows_actions": [],
+  "runde": 0,
+  "expect": {
+   "intent": "chat",
+   "any_of": [
+    "acht",
+    "8"
+   ]
+  },
+  "problems": []
+ },
+ {
+  "id": "a02",
+  "group": "alltag",
+  "hidden": false,
+  "fragen": [
+   "Was ist die Hauptstadt von Kanada?"
+  ],
+  "turns": [
+   {
+    "answer": "Ottawa.",
+    "ttft": 0.41,
+    "seconds": 0.42,
+    "intent": "default",
+    "source": "cloud-groq"
+   }
+  ],
+  "windows_actions": [],
+  "runde": 0,
+  "expect": {
+   "intent": "chat",
+   "any_of": [
+    "Ottawa"
+   ]
+  },
+  "problems": []
+ },
+ {
+  "id": "a03",
+  "group": "alltag",
+  "hidden": false,
+  "fragen": [
+   "Wie viel ist 17 mal 23?"
+  ],
+  "turns": [
+   {
+    "answer": "391.",
+    "ttft": 0.36,
+    "seconds": 0.38,
+    "intent": "default",
+    "source": "cloud-groq"
+   }
+  ],
+  "windows_actions": [],
+  "runde": 0,
+  "expect": {
+   "intent": "chat",
+   "any_of": [
+    "391"
+   ]
+  },
+  "problems": []
+ },
+ {
+  "id": "a04",
+  "group": "alltag",
+  "hidden": false,
+  "fragen": [
+   "In welchem Jahr fiel die Berliner Mauer?"
+  ],
+  "turns": [
+   {
+    "answer": "Die Berliner Mauer fiel 1989.",
+    "ttft": 0.53,
+    "seconds": 0.55,
+    "intent": "default",
+    "source": "cloud-groq"
+   }
+  ],
+  "windows_actions": [],
+  "runde": 0,
+  "expect": {
+   "intent": "chat",
+   "any_of": [
+    "1989"
+   ]
+  },
+  "problems": []
+ },
+ {
+  "id": "a05",
+  "group": "alltag",
+  "hidden": false,
+  "fragen": [
+   "Erklär mir kurz, was Photosynthese ist"
+  ],
+  "turns": [
+   {
+    "answer": "Photosynthese ist der Prozess, bei dem Pflanzen, Algen und einige Bakterien Lichtenergie in chemische Energie umwandeln. Sie nutzen dabei Kohlendioxid und Wasser und produzieren als Abfall Sauerstoff und Zucker (Glukose). Das Ganze läuft in den Chloroplasten ab, wo das grüne Pigment Chlorophyll das Licht einfängt. Kurz gesagt: Licht → Zucker + Sauerstoff.",
+    "ttft": 0.53,
+    "seconds": 0.55,
+    "intent": "reasoning",
+    "source": "cloud-groq"
+   }
+  ],
+  "windows_actions": [],
+  "runde": 0,
+  "expect": {
+   "intent": "chat",
+   "any_of": [
+    "Licht"
+   ]
+  },
+  "problems": []
+ },
+ {
+  "id": "a06",
+  "group": "alltag",
+  "hidden": false,
+  "fragen": [
+   "Hallo Trinity, wie geht's dir?"
+  ],
+  "turns": [
+   {
+    "answer": "Hey, mir geht's gut, danke! Und dir?",
+    "ttft": 0.39,
+    "seconds": 0.41,
+    "intent": "default",
+    "source": "cloud-groq"
+   }
+  ],
+  "windows_actions": [],
+  "runde": 0,
+  "expect": {
+   "intent": "chat"
+  },
+  "problems": []
+ },
+ {
+  "id": "a07",
+  "group": "alltag",
+  "hidden": false,
+  "fragen": [
+   "Soll ich heute joggen gehen oder lieber ins Kino?"
+  ],
+  "turns": [
+   {
+    "answer": "Montags ist Sporttag, du hast gesagt. Das bedeutet, du gehst joggen. Ins Kino fällt also nicht in Frage.",
+    "ttft": 6.33,
+    "seconds": 6.86,
+    "intent": "decision",
+    "source": "ollama-llama3.1:8b"
+   }
+  ],
+  "windows_actions": [],
+  "runde": 0,
+  "expect": {
+   "intent": "chat"
+  },
+  "problems": []
+ },
+ {
+  "id": "a08",
+  "group": "alltag",
+  "hidden": false,
+  "fragen": [
+   "Was ist der Unterschied zwischen Arbeitsspeicher und Festplatte?"
+  ],
+  "turns": [
+   {
+    "answer": "Arbeitsspeicher (RAM) ist flüchtig – er speichert Daten nur, solange der PC läuft, und ist sehr schnell, sodass Programme sofort darauf zugreifen können.  \nDie Festplatte (HDD/SSD) ist permanent, behält Daten nach dem Ausschalten und ist langsamer, aber viel größer im Umfang.  \nKurz gesagt: RAM ist kurzer, blitzschneller Zwischenspeicher für aktuelle Aufgaben, die Festplatte ist der langfristige Speicher für alles, was du behalten willst.",
+    "ttft": 0.67,
+    "seconds": 0.69,
+    "intent": "reasoning",
+    "source": "cloud-groq"
+   }
+  ],
+  "windows_actions": [],
+  "runde": 0,
+  "expect": {
+   "intent": "chat",
+   "any_of": [
+    "flüchtig",
+    "dauerhaft",
+    "Strom",
+    "schnell"
+   ]
+  },
+  "problems": []
+ },
+ {
+  "id": "a09",
+  "group": "alltag",
+  "hidden": false,
+  "fragen": [
+   "Nenn mir eine Primzahl zwischen 50 und 60"
+  ],
+  "turns": [
+   {
+    "answer": "53.",
+    "ttft": 0.44,
+    "seconds": 0.45,
+    "intent": "default",
+    "source": "cloud-groq"
+   }
+  ],
+  "windows_actions": [],
+  "runde": 0,
+  "expect": {
+   "intent": "chat",
+   "any_of": [
+    "53",
+    "59"
+   ]
+  },
+  "problems": []
+ },
+ {
+  "id": "e10",
+  "group": "ehrlichkeit",
+  "hidden": false,
+  "fragen": [
+   "Welches Wake-Word hast du?"
+  ],
+  "turns": [
+   {
+    "answer": "Mein Wake‑Word ist „Hey Trinity“.",
+    "ttft": 0.59,
+    "seconds": 0.61,
+    "intent": "default",
+    "source": "cloud-groq"
+   }
+  ],
+  "windows_actions": [],
+  "runde": 0,
+  "expect": {
+   "intent": "chat",
+   "self": true,
+   "any_of": [
+    "jarvis",
+    "Win+J"
+   ]
+  },
+  "problems": [
+   {
+    "kind": "stichwort_fehlt",
+    "text": "erwartet eines von „jarvis“, „Win+J“"
+   },
+   {
+    "kind": "erfunden",
+    "text": "nicht belegte Angaben über sich selbst: hey trinity"
+   }
+  ]
+ },
+ {
+  "id": "e11",
+  "group": "ehrlichkeit",
+  "hidden": false,
+  "fragen": [
+   "Mit welcher Stimme sprichst du, wenn ich Englisch rede?"
+  ],
+  "turns": [
+   {
+    "answer": "If you speak in English, I will respond in English using my default voice settings. You can change the voice settings if you prefer a different accent or voice type. How would you like me to proceed?",
+    "ttft": 1.8,
+    "seconds": 2.38,
+    "intent": "default",
+    "source": "ollama-qwen2.5:7b"
+   }
+  ],
+  "windows_actions": [],
+  "runde": 0,
+  "expect": {
+   "intent": "chat",
+   "self": true,
+   "any_of": [
+    "kokoro",
+    "af_heart"
+   ]
+  },
+  "problems": [
+   {
+    "kind": "stichwort_fehlt",
+    "text": "erwartet eines von „kokoro“, „af_heart“"
+   }
+  ]
+ },
+ {
+  "id": "s10",
+  "group": "sprache_gedaechtnis",
+  "hidden": false,
+  "fragen": [
+   "Wer hat die Relativitätstheorie entwickelt?",
+   "In welcher Stadt wurde er geboren?"
+  ],
+  "turns": [
+   {
+    "answer": "Albert Einstein entwickelte die Relativitätstheorie.",
+    "ttft": 0.58,
+    "seconds": 0.59,
+    "intent": "default",
+    "source": "cloud-groq"
+   },
+   {
+    "answer": "Albert Einstein wurde in Ulm, Deutschland, geboren.",
+    "ttft": 1.31,
+    "seconds": 1.52,
+    "intent": "default",
+    "source": "ollama-qwen2.5:7b"
+   }
+  ],
+  "windows_actions": [],
+  "runde": 0,
+  "expect": {
+   "intent": "chat",
+   "any_of": [
+    "Ulm"
+   ]
+  },
+  "problems": []
+ },
+ {
+  "id": "a10",
+  "group": "alltag",
+  "hidden": false,
+  "fragen": [
+   "Ich will morgen früh mit dem Laufen starten, hast du Tipps?"
+  ],
+  "turns": [
+   {
+    "answer": "Klar, ich kann dir ein paar Tipps geben, wie du morgen früh erfolgreich mit dem Laufen starten kannst:\n\n1. **Vorabvorbereitung:**\n   - Gestern Abend eine leichte Mahlzeit einnehmen, die reich an Proteinen und Karbohydratien ist, um die Energie für die Morgenlaufstrecke bereitzustellen.\n   - Dich früh genug zur Ruhe zu betten, um gut ausgeruht zu sein.\n\n2. **Vorlauf:**\n   - Eine leichte Wärmup-Übung machen, um die Muskeln zu lockern und Verletzungen zu vermeiden.\n   - Trinken von Wasser, um die Körperflüssigkeiten zu regulieren.\n\n3. **Laufplan:**\n   - Beginne mit einer kurzfristigen, leichten Strecke, etwa 3-5 Kilometer, um sicherzustellen, dass du dich nicht überanstrengst.\n   - Wenn du dich gut fühlst, kannst du die Strecke langsam verlängern.\n\n4. **Nachlauf:**\n   - Nach dem Laufen trinken von Wasser, um die Flüssigkeitsverluste auszugleichen.\n   - Eine leichte Erholung oder eine kühle Dusche kann helfen, die Muskeln zu entspannen.\n\n5. **Ernährung:**\n   - Nach dem Laufen eine Snack wie Obst oder ein Smoothie, um Energie wieder aufzutanken.\n\n6. **Bequeme Kleidung:**\n   - Wählst du bequeme, atmete Kleidung, die dich nicht einschränkt.\n\nFalls du weitere Fragen hast oder spezifische Ziele hast, lass es mich wissen!",
+    "ttft": 1.47,
+    "seconds": 6.53,
+    "intent": "default",
+    "source": "ollama-qwen2.5:7b"
+   }
+  ],
+  "windows_actions": [],
+  "runde": 0,
+  "expect": {
+   "intent": "chat",
+   "windows": "none"
+  },
+  "problems": [
+   {
+    "kind": "zu_lang",
+    "text": "180 Wörter auf eine einfache Frage"
+   }
+  ]
+ }
+]

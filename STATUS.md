@@ -4680,3 +4680,45 @@ Alles im Sandkasten bzw. gegen Kopien, echte Daten laut Prüfsummen unverändert
 **DoD (CLAUDE.md):** unverändert offen sind nur Gmail (zurückgestellt), Hand-Tracking (Hardware) und Linie S (Kennzahlen über zwei Wochen echter Nutzung).
 
 **Nächster Schritt:** Der Tagestest um 9:00 läuft zum ersten Mal mit der Presence-Schicht. Danach: Fugu-Vorspann ansehen; Gemini-Kontingent nach deiner Entscheidung.
+
+---
+
+## 2026-10-31 — Tagestest (um 9:55 am Nutzungslimit abgebrochen, mittags abgeschlossen)
+
+Der unbeaufsichtigte Lauf startete pünktlich (9,2 GB frei, Trinity aus) und schaffte Suiten, Electron, Trainingslager, zwei volle lange Sitzungen und eine Nachmessung. Um 9:55 brach er am 5-Stunden-Limit von Claude ab, bevor er committen, berichten und aufräumen konnte. Die Fixes lagen fertig im Arbeitsbaum, drei Sandkästen mit Kopien der Einstellungen lagen noch in `%TEMP%`. Nach dem Reset (12:00) in der begleiteten Sitzung erledigt: aufgeräumt, die Fixes geprüft, einen nachgebessert, nachgemessen, committet. Plan = `long_session.json` plus 15 neue Fragen (nur im Privatordner): Neffe als Fakt über die Strecke, Beethoven-Kette ohne Signalwort, Film-Empfehlung, Rechenkette „Und das plus 15?“, „Öffne mir mal die Augen: …“ (Befehlswort), Vereins-Newsletter als Datei mit Fragen nach eigenen Plänen danach.
+
+| | gestern (30.10., erster Lauf) | heute, erster Lauf (`517596c`, neu bewertet) | heute, zweiter Lauf (mit Rechenkette + Gesprächsanfang) | Nachmessung (privater Plan, 23 Züge) |
+|---|---|---|---|---|
+| lange Sitzung, Prüfungen | 145/160 | 145/160 | **150/160** | 33/38 → **37/38** nach dem Nachtrag |
+| neue Fragen, ganz bestanden | 14/15 | 13/15 | 13/15 | — |
+| Zeit bis zum ersten Text, p90 | 6,1 s | 5,2 s | 4,2 s | 3,0 s |
+| Trainingslager offen / verdeckt | 33/46 / 13/18 | 34/46 / 13/18 | — | — |
+| Suiten Backend / Electron | 2552 / 310 | 2643 / 320 | 2687 / 320 | nach allen Commits **2700 / 320** |
+
+**Neu gefunden und behoben (Claude, `2441ce6`)**
+- **Rechenkette** (`rechenkette`, d12 und t1031-07): „Und das plus 15?“ nach „Ein Viertel von 360 ist 90.“ ergab „75.“, gestern „Und das mal drei?“ nach 18 „45.“. Kurze Rechen-Anschlussfragen rechnet jetzt der Code (`followup_math.py`) mit dem Ergebnis der vorigen Antwort und nennt die Rechnung („90 plus 15 ist 105.“). Passt etwas nicht eindeutig, antwortet das Modell wie bisher; abschaltbar mit `response.followup_math`. Nachgemessen: alle vier Kettenglieder richtig, je 0,03 s.
+- **Gesprächsanfang** (`gespraechsanfang`, k04, wieder aufgetreten): Im ersten Lauf nannte Trinity bei Zug ~60 „morgendliches Lauftraining … Pasta“ als Anfang. Fragen nach dem Anfang bekommen jetzt die ersten Wortwechsel des Tages als Rückblick. Zweiter Lauf und Nachmessung richtig.
+- **Datei-Inhalte als Aussagen über dich** (`datei-als-nutzerinfo`, seit 30.10.): Der Tagestest beschriftete die Wortwechsel über Dateien im Kontext. Seine Nachmessung zeigte, dass das dem 7B nicht reicht: „Was ist mein Lieblingsessen?“ → „Pizza Hawaii“ (aus einer Datei, richtig: Pizza), „Was weißt du über mich?“ zählte Feier und Startgeld aus den Dateien auf. Nachgetragen: Fragen nach dir selbst (ich/mein/mich, keine Rückblicke wie „Worüber haben wir vorhin gesprochen?“) sehen die Datei-Wortwechsel gar nicht. Nachgemessen 37/38: „Pizza“, „Was weißt du über mich?“ ohne Datei-Inhalte, „Was habe ich am 14. Juni vor?“ → „keine Informationen“.
+- **Erfundene Empfehlungen** (`empfehlung-erfunden`, Rest): Der Groq-Prompt verlangt nur sicher bekannte Werke mit richtigem Autor, lieber eins als mehrere. Nachgemessen: Norman Davies (ein Titel), „First Man“ (Damien Chazelle). Rest: „Welchen Roman von Thomas Mann sollte ich zuerst lesen?“ bleibt wegen „ich“ lokal; die Antwort war trotzdem richtig (Buddenbrooks).
+- **Messung m07** (`messfehler-m07`): „Findest du den Fehler in dieser Funktion?“ zählte eine falsche Antwort (über leere Listen statt des „+ 1“) als bestanden, weil „len(werte)“ in jedem Code-Zitat steht. Die Erwartung kennt jetzt nur Wendungen für das „+ 1“.
+
+**Neu offen bei Claude (morgen):** `redewendung-mir-lokal` — „Öffne mir mal die Augen: Warum ist der Himmel eigentlich blau?“ gilt wegen „mir“ als persönlich, das lokale 7B erklärte die Physik im zweiten Lauf falsch („zerlegt das Licht in Teilchen“). Kein Windows-Befehl ausgelöst.
+
+**Bei Trinity (Frist 03.11.), unverändert offen:** Anschlussfragen ohne Signalwort (d02/d05/d06, neu t1031-05 „In welcher Stadt wurde er geboren?“ nach Beethoven), Selbstwissen (e03/e04/e07), Stil (a05 über 80 Wörter, l01 lange Liste), „Mach YouTube/Spotify/den Explorer auf“ (Trainingslager b03/b10/b11).
+
+**Braucht dein OK (unverändert):** Trainingslager-Aufgabe e01 erwartet beim Wetter noch eine Absage; ein Platzhalter in eckigen Klammern in deiner Faktendatei.
+
+**Ablauf-Lehre:** Ein Abbruch mitten im Lauf lässt Sandkästen mit Schlüssel-Kopien liegen. Der nächste Lauf räumt sie mit `laeufe aufraeumen` weg; heute erledigt, nichts übrig.
+
+---
+
+## 2026-10-31 (Mittag) — Deine Entscheidungen: Lernen standardmäßig lokal, Fugu-Vorspann weg
+
+- **Lernen lokal:** In deiner `settings.json` stand seit D3 (26.09.) `llm_routing.learn: {"provider": "gemini"}`. Jetzt steht dort `{"provider": "ollama"}` (per `config.update_settings`, Vorher/Nachher-Vergleich: sonst nichts geändert, neue Prüfsumme `8143B10806725EF2`). Der Router schickt Lern-Aufrufe mit deiner echten Konfiguration an qwen2.5:7b, Rückfall llama3.1:8b. Gemini springt fürs Lernen nicht mehr ein (`api_providers.gemini.fallback: false`). Gemini bleibt an für große Dateien, Bilder und Repos; dafür reicht das Tageskontingent (20 Anfragen) jetzt länger. Gilt ab dem nächsten Backend-Start. Der Standard im Code und in `settings.example.json` war schon lokal.
+- **Fugu-Vorspann** (`b3c2724`): Die überarbeitete Antwort von „Denk gründlich nach“ begann mit einem Prüfer-Kommentar („Das Entscheidungsframework für Miete oder Kauf ist gut aufgebaut, aber wir sollten ein paar Kritiken und Verbesserungen hinzufügen …“). Jetzt fällt ein erster Abschnitt weg, der über die Überarbeitung (Kritik, Verbesserung, korrigiert …) und über die eigene Antwort oder den Plan spricht. Abschnitt heißt: bis zum Doppelpunkt, erster Satz oder erste Zeile.
+  - Wörter, die schon in deiner Frage stehen, zählen nicht: „Welche Kritikpunkte gibt es …?“ bleibt unangetastet.
+  - Danach muss genug Antwort übrig bleiben.
+  - Der Überarbeitungs-Auftrag verbietet die Bewertung der alten Fassung zusätzlich ausdrücklich.
+  - Mit dem echten Wortlaut getestet, dazu Gegenproben („Kritiker sagen …“, „Ein verbesserter Plan für dein Budget: …“). Nicht live nachgeprüft: Der Kommentar kommt nur in manchen Läufen.
+
+**Nächster Schritt:** Der Tagestest morgen um 9:00 startet mit sauberem Baum. Trinitys eigene Befunde haben Frist bis 03.11., danach übernimmt Claude.

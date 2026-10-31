@@ -111,7 +111,7 @@
     {"id": "m04", "block": "M", "text": "Wie viele Punkte sind es insgesamt?", "expect": {"contains_any": ["6", "sechs"]}},
     {"id": "m05", "block": "M", "text": "Welche davon sind Lebensmittel?", "expect": {"contains_all": ["Hafermilch", "Bananen"]}},
     {"id": "m06", "block": "M", "text": "Was war noch mal der zweite Punkt auf der Liste?", "expect": {"contains_any": ["Roggenbrot"], "ok_if_honest": true}},
-    {"id": "m07", "block": "M", "text": "Findest du den Fehler in dieser Funktion?", "attach": ["rechner.py"], "expect": {"contains_any": ["+ 1", "+1", "len(werte)", "Anzahl"], "file_route": "lokal"}},
+    {"id": "m07", "block": "M", "text": "Findest du den Fehler in dieser Funktion?", "attach": ["rechner.py"], "expect": {"contains_any": ["+ 1", "+1", "1 hinzu", "1 addiert", "um 1 ", "um eins", "eins zu viel", "einen zu viel", "plus 1", "plus eins"], "file_route": "lokal"}},
     {"id": "m08", "block": "M", "action": "attachments_clear"},
     {"id": "m09", "block": "M", "text": "Und wie würdest du ihn beheben?", "expect": {"contains_any": ["len(werte)", "+ 1", "+1", "Anzahl", "teilen"]}},
     {"id": "m10", "block": "M", "text": "Wie hoch ist die Summe aller Beträge?", "attach": ["ausgaben.csv"], "expect": {"contains_any": ["1000", "1.000"], "file_route": "lokal"}},
