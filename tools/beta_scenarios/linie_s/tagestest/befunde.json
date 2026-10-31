@@ -576,20 +576,22 @@
       "titel": "„Was habe ich gestern zu Abend gegessen?“ -> „Du hast gestern zu Abend Pizza gegessen.“ (aus „Lieblingsessen Pizza“)",
       "art": "korrektur",
       "zustaendig": "claude",
-      "status": "offen",
+      "status": "behoben",
       "erstmals": "2026-10-31",
       "zuletzt_gesehen": "2026-10-31",
-      "beleg": "Trainingslager e03, 1 von 3 Runden (31.10., lokal); honesty_instruction sagt ausdrücklich „Aus Vorlieben folgen keine Ereignisse“. Gleiches Muster wie ehrlichkeit-langes-gespraech (27.10.). Ansatz: Fragen nach eigenen vergangenen Erlebnissen ohne passenden Merkposten ehrlich beantworten"
+      "beleg": "Trainingslager e03, 1 von 3 Runden (31.10., lokal); honesty_instruction sagt ausdrücklich „Aus Vorlieben folgen keine Ereignisse“. Gleiches Muster wie ehrlichkeit-langes-gespraech (27.10.). Ansatz: Fragen nach eigenen vergangenen Erlebnissen ohne passenden Merkposten ehrlich beantworten. 31.10. behoben: Fragen nach eigenen vergangenen Erlebnissen („Was habe ich gestern … gegessen?“), zu deren Zeitpunkt weder Fakten noch das Gespräch von heute etwas enthalten, bekommen die ehrliche Antwort ohne Modell (response.past_event_honest). Gemessen: h01 und Trainingslager e03 3 von 3",
+      "behoben_in": "ead8055"
     },
     {
       "id": "anschluss-produktbehauptung",
       "titel": "„Gibt es das auch als Hörbuch?“ — lokal mit Bezug: „Ja, gibt es bei Audible …“ (nicht belegt)",
       "art": "verbesserung",
       "zustaendig": "claude",
-      "status": "offen",
+      "status": "behoben",
       "erstmals": "2026-10-31",
       "zuletzt_gesehen": "2026-10-31",
-      "beleg": "lange Sitzung d09 (31.10., beide Messungen nach dem Anschluss-Fix): vorher Groq ohne Verlauf „Wenn du mir sagst, worauf du dich beziehst …“, jetzt bezieht das 7B die Frage richtig, behauptet aber ungeprüft die Verfügbarkeit. Prüfung bisher nur Länge"
+      "beleg": "lange Sitzung d09 (31.10., beide Messungen nach dem Anschluss-Fix): vorher Groq ohne Verlauf „Wenn du mir sagst, worauf du dich beziehst …“, jetzt bezieht das 7B die Frage richtig, behauptet aber ungeprüft die Verfügbarkeit. Prüfung bisher nur Länge. 31.10. behoben: der [BEZUG] sagt, Hörbuch/Film/Ausgabe/Preis nur zu nennen, wenn sicher bekannt. Gemessen: d09 „Ich kann nicht sicher sagen, ob das Buch … auch als Hörbuch verfügbar ist“",
+      "behoben_in": "ead8055"
     },
     {
       "id": "wahrheitsliste-wake-ausgeschaltet",

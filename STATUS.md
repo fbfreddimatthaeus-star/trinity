@@ -4765,9 +4765,11 @@ Nutzer: „kannst du den tagestest abschalten und die noch offenen sachen weiter
 - Alles einzeln abschaltbar unter `response.*` (`followup_reference`, `strip_fillers`, `spoken_max_words`, `drop_invented_claims`, `live_data_honest`).
 - **Messung:** d06 kannte „Baum“, nicht „Eukalyptusbäumchen“. `--rescore` baute die Wahrheitsliste nur aus der Beispieldatei: „über Gemini“ (e07) galt als erfunden, im Lauf selbst nicht.
 
+**Danach auch behoben (`ead8055`)**
+- `ereignis-aus-vorliebe`: „Was habe ich gestern zu Abend gegessen?“ ergab einmal „Pizza“ (aus „Lieblingsessen Pizza“). Steht nirgends etwas von diesem Zeitpunkt (Fakten, Gespräch von heute), antwortet Trinity jetzt ohne Modell ehrlich: „Das weiß ich nicht — davon hast du mir nichts erzählt.“ Gemessen: h01 und Trainingslager e03 3 von 3.
+- `anschluss-produktbehauptung`: „Gibt es das auch als Hörbuch?“ wird richtig bezogen, das 7B behauptete aber ungeprüft „ja, bei Audible“. Jetzt: „Ich kann nicht sicher sagen, ob …“ (Blöcke C/D/H 32/32).
+
 **Noch offen**
-- `ereignis-aus-vorliebe`: „Was habe ich gestern zu Abend gegessen?“ → „Pizza“ (aus „Lieblingsessen Pizza“), 1 von 3 Runden, lokal.
-- `anschluss-produktbehauptung`: „Gibt es das auch als Hörbuch?“ wird jetzt richtig bezogen, das 7B behauptet aber ungeprüft „ja, bei Audible“.
 - **Braucht dein OK:**
   - Die Wahrheitsliste (`truth.py`, Benchmark-Maßstab) liest „Das Wake-Word ist ausgeschaltet“ als erfundenen Namen „ausgeschaltet“.
   - In deiner Faktendatei stehen zwei weitere Platzhalter: „Strategie: [Eintragen]“ (Trading) und „[Weitere Infos]“.
@@ -4776,4 +4778,4 @@ Nutzer: „kannst du den tagestest abschalten und die noch offenen sachen weiter
 - In der vollen langen Sitzung fiel der freie Speicher einmal auf 168 MB (Whisper + beide Modelle), es lief aber durch.
 - Meine Parser-Probe lief außerhalb des Sandkastens und schrieb 18 Einträge (lokal, 0 $) in die echte `logs/tokens.json`. Ich habe sie entfernt; die Datei ist byte-gleich mit 9:00 (Prüfsumme).
 
-**Nächster Schritt:** Die zwei offenen Befunde oben; dafür brauche ich keine Entscheidung von dir.
+**Nächster Schritt:** Bei Claude ist nichts mehr offen. Es fehlen nur deine zwei OKs oben (Wahrheitsliste, Platzhalter in der Faktendatei) sowie laut DoD Gmail, Hand-Tracking und Linie S. Suiten 2795 / 320 grün.
