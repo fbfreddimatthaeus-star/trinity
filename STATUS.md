@@ -4672,11 +4672,11 @@ Alles im Sandkasten bzw. gegen Kopien, echte Daten laut Prüfsummen unverändert
 - Nach „Stopp“ sagte Trinity „Codebase-Index läuft weiter.“ — Trinitys eigene Hausarbeit wird dort nicht mehr erwähnt.
 
 **Beobachtet, nicht behoben (zur Info)**
-- **Gemini ist langsam bzw. läuft in Timeouts:** Im Lernmodus lief jede Anfrage nach ~25 s ab (5/5, danach lokal — das Lernen funktioniert, braucht aber länger), Datei-Antworten über Gemini in der langen Sitzung brauchten 24–46 s. Vermutlich Anbieterseite oder Tageslimit; morgen nochmal ansehen.
+- **Gemini: Tageskontingent aufgebraucht (Ursache geklärt).** Im Lernmodus lief jede Anfrage nach ~25 s ab (5/5, danach lokal), Datei-Antworten über Gemini brauchten 24–46 s. Eine Probe im Sandkasten zeigte danach HTTP 429: Für `gemini-flash-latest` (derzeit gemini-3.8-flash) erlaubt der Gratis-Tarif nur **20 Anfragen pro Tag**. Eine Lern-Session braucht davon ~5 (Plan, je Unterthema, Zusammenfassung), jede größere Datei-Frage eine. Trinity reagiert richtig: Gemini pausiert bis zum Reset (4.4), es antwortet lokal. **Deine Entscheidung:** ein Gemini-Modell mit größerem Gratis-Kontingent für den Lernmodus (z. B. eine Flash-Lite-Variante), Lernen standardmäßig lokal, oder so lassen.
 - **Gründlich nachdenken:** Die überarbeitete Antwort begann mit einem Prüfer-Kommentar („Das Entscheidungsframework … ist gut aufgebaut, aber wir sollten …“) statt mit der Antwort. Das ist das gleiche Feld wie der am 29.10. entfernte Vorspann, nur eine andere Formulierung.
 - Im Fähigkeiten-Lauf wusste j02 nach 150 s nichts vom Ergebnis des Nachdenkens. Die Live-Probe danach (Ergebnis nach 25 s, Rückfrage richtig) zeigt: Die neue Schicht liefert es. Wahrscheinlich lief das Nachdenken parallel zum Lernen, und bis zur Rückfrage hatte die Kompression den Text schon zusammengefasst.
 - Trinitys eigene Liste (Frist 03.11., unverändert): Anschlussfragen d02/d05/d06, Selbstwissen e03/e04/e07, „Gerne!“ im Voice Loop, Listen zu lang (l01), „mach … auf“ (d10).
 
 **DoD (CLAUDE.md):** unverändert offen sind nur Gmail (zurückgestellt), Hand-Tracking (Hardware) und Linie S (Kennzahlen über zwei Wochen echter Nutzung).
 
-**Nächster Schritt:** Der Tagestest um 9:00 läuft zum ersten Mal mit der Presence-Schicht. Danach: Gemini-Timeouts und Fugu-Vorspann ansehen.
+**Nächster Schritt:** Der Tagestest um 9:00 läuft zum ersten Mal mit der Presence-Schicht. Danach: Fugu-Vorspann ansehen; Gemini-Kontingent nach deiner Entscheidung.
