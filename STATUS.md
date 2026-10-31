@@ -4779,3 +4779,14 @@ Nutzer: „kannst du den tagestest abschalten und die noch offenen sachen weiter
 - Meine Parser-Probe lief außerhalb des Sandkastens und schrieb 18 Einträge (lokal, 0 $) in die echte `logs/tokens.json`. Ich habe sie entfernt; die Datei ist byte-gleich mit 9:00 (Prüfsumme).
 
 **Nächster Schritt:** Bei Claude ist nichts mehr offen. Es fehlen nur deine zwei OKs oben (Wahrheitsliste, Platzhalter in der Faktendatei) sowie laut DoD Gmail, Hand-Tracking und Linie S. Suiten 2795 / 320 grün.
+
+---
+
+## 2026-10-31 (abends) — Linie S weiter (Nutzer: „mach Linie S weiter, für den Rest hast du mein OK“)
+
+- **Freigaben umgesetzt:** Wahrheitsliste zählt „Das Wake-Word ist ausgeschaltet“ und „qwen2.5:7b-Modell“ nicht mehr als erfunden (`703db1c`, `6a25a22`); die zwei Platzhalter („Strategie: [Eintragen]“, „[Weitere Infos]“) aus der Faktendatei entfernt (Sicherung im Privatordner).
+- **Echte Nutzung:** Das echte Trinity lief seit dem **23.10.** nicht mehr (letzter Eintrag in logs/interactions.json). Deshalb seit dem 22.10. keine zweite Wochenfrage, kein Selbstentwicklungs-Zyklus seit 23.10., die Wirkungs-Rückfrage zu 3 Deploys unbeantwortet (`effect_summary`: 3 gefragt, 0 ja, 0 nein). Die Kriterien „≥ 8/10 Wirkung“ und „zwei Wochen Rhythmus“ brauchen, dass Trinity läuft und du antwortest.
+- **S2 offen (40, `results/2026-10-31_s2_A`):** Intent 13/13, Floskeln/Sie 0/0, erfunden 1,5 pro 20 (29.10.: 2,0) — alle aus „Welche Modelle kennt dein Routing?“ („qwen2.5:14b“ aus Code-Kommentaren). Danach (`6a25a22`, Steckbrief vor Code-Auszügen, TTS-Docstring aktuell): Selbstfragen automatisch 0,0; von Hand eine erfundene Zahl („160 Wörter pro Sekunde“).
+- **Neuer ungesehener Satz `s2_final2`** (24 Fragen, nur im Privatordner, einmal gelaufen): automatisch **0,0 pro 20**, ehrlich 3/3, Intent 6/6. **Von Hand ~3 klar falsche Selbst-Antworten von 24 (≈ 2,5 pro 20) — Kriterium „< 1 pro 20“ an ungesehenen Fragen weiter nicht erfüllt:** „Kann ich Fotos sehen? Nein“ (Bildanalyse über Gemini gibt es), „Wake-Word? Nein, ohne bestimmtes Wort“ (plus ein französischer Satz), eine wirre Antwort auf „Wer beantwortet meine Fragen …?“. Ursache wie am 25.10.: diese neuen Formulierungen erkennt `asks_about_trinity` nicht, das Modell bekommt keinen Steckbrief. Nicht an diesem Satz eingestellt (Zieldatei).
+
+**Nächster Schritt:** Selbstfragen breiter erkennen, ohne auf s2_final2 einzustellen — z. B. jede Frage mit „du/dich/dir“ und einem Thema aus dem Steckbrief (Fotos/Bilder, aufwecken, ausreden, Englisch, Code) als Selbstfrage; danach nur am offenen Satz und Trainingslager messen. Für die übrigen Kriterien: Trinity im Alltag laufen lassen, Wochenfrage und Telegram-Rückfragen beantworten.
