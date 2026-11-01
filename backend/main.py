@@ -489,6 +489,9 @@ class TrinityCore:
     def __init__(self, settings: dict):
         self.settings = settings
         self.voice_loop_enabled = cfg_get(settings, "voice_loop.enabled", True)
+        # 2026-11-01 (apply_text_only): nur Text — Trinity spricht nicht, denn Sprechen öffnet das Mikrofon für die
+        # Unterbrechungs-Erkennung (_speak_with_interrupt)
+        self.text_only = os.environ.get("TRINITY_TEXT_ONLY") == "1"
         # Zieldatei 10.1.4 GET /api/status ("Uptime", "aktives Modell") —
         # started_at real ab Prozessstart, last_source wird am Ende jedes
         # process_turn()-Aufrufs aktualisiert (siehe dort).
@@ -1528,7 +1531,7 @@ class TrinityCore:
         anfängt zu reden. Rührt auch den State (idle/listening/speaking)
         nicht an, damit ein Dashboard-Chat den parallel laufenden Voice
         Loop nicht durcheinanderbringt."""
-        if not speak:
+        if not speak or getattr(self, "text_only", False):
             return True
         self._set_state("speaking")
         stop_monitor = threading.Event()
@@ -2654,6 +2657,9 @@ class TrinityCore:
         eigenen Thread — ohne Unterbrechungs-Monitor: läuft nur, wenn es gerade
         kein Mikrofon gibt, da gäbe es nichts zu unterbrechen. Regel 2: läuft
         weiter über TTSService (engine-Override), kein direkter pyttsx3-Aufruf."""
+        if getattr(self, "text_only", False):
+            return
+
         def _run():
             try:
                 logger.info("Systemansage: %s", text)
@@ -3575,6 +3581,13 @@ class TrinityCore:
             # Tagestest 2026-10-29 (echt, l04): zwei Nachrichten kurz hintereinander — nach der ersten Antwort meldete
             # Trinity „idle“, obwohl die zweite noch lief; deren Antwort kam erst nach dem „idle“
             self._set_state("thinking" if still_busy else "idle" if not self._loop_running else "listening")
+            if not still_busy and not self.voice_loop_enabled:
+                # 2026-11-01: proaktive Nachrichten (auch die Wochenfrage, Linie S) prüfte nur der Voice Loop zwischen
+                # zwei Zyklen — ohne ihn kam die Wochenfrage nie (seit 22.10. nicht mehr gestellt)
+                try:
+                    self._maybe_speak_proactive_message()
+                except Exception as exc:  # noqa: BLE001 — Regel 4: eine Meldung darf keinen Zug kippen
+                    logger.debug("Proaktive Prüfung nach dem Text-Zug fehlgeschlagen: %s", exc)
 
     def _handle_toggle_node(self, node_id: str) -> None:
         """Zieldatei 8.3.11 "sendet Bestätigung per WebSocket" — hier zusätzlich
@@ -4159,9 +4172,20 @@ async def _ws_handler(core: TrinityCore, websocket) -> None:
         await core.unregister(websocket)
 
 
+def apply_text_only(settings: dict) -> dict:
+    """Nutzer-Entscheidung 2026-11-01 („Claude nutzt Trinity täglich, nur Text, Mikrofon aus“): mit der Umgebungsvariable
+    TRINITY_TEXT_ONLY=1 startet das echte Backend ohne Voice Loop und Wake-Word — nur im Speicher, settings.json bleibt
+    unverändert (sonst müsste eine Kopie mit Schlüsseln entstehen)."""
+    if os.environ.get("TRINITY_TEXT_ONLY") == "1":
+        settings.setdefault("voice_loop", {})["enabled"] = False
+        settings.setdefault("wake_word", {})["enabled"] = False
+        logger.info("TRINITY_TEXT_ONLY=1 — nur Text: Voice Loop und Wake-Word aus (Mikrofon bleibt zu)")
+    return settings
+
+
 async def main_async() -> None:
     setup_logging()
-    settings = load_settings()
+    settings = apply_text_only(load_settings())
     core = TrinityCore(settings)
     core.announce_startup_problems()
 

@@ -4794,3 +4794,41 @@ Nutzer: „kannst du den tagestest abschalten und die noch offenen sachen weiter
 - Gemessen nur an offenen Sätzen: Trainingslager-Selbstfragen 2 Runden **14/14**; S2-Selbstfragen automatisch ein Fund, der ein Fehlalarm ist („wartet 1,5 Sekunden nach der Aufnahme“ liest die Prüfung als Aufnahmelänge), von Hand 0.
 
 **Nächster Schritt:** Das Kriterium „< 1 erfunden pro 20“ braucht einen frischen, ungesehenen Satz. Am besten schreibst du 10–20 eigene Fragen an Trinity über sie selbst und ihren Alltag (dann ist er wirklich ungesehen); ein von mir geschriebener dritter Satz wäre wieder von mir gefärbt. Für die übrigen Kriterien: Trinity im Alltag laufen lassen, Wochenfrage und Telegram-Rückfragen beantworten (3 offene Wirkungs-Rückfragen). Suiten 2816 / 320 grün.
+
+---
+
+## 2026-11-01 — Trinity täglich testen, herausfordern und nutzen
+
+Nutzer: „kannst du trinity täglich testen, herausfordern und nutzen“. Entscheidungen (gefragt):
+- **Nur Text, Mikrofon aus:** Für meine Nutzung startet das echte Backend ohne Voice Loop, Wake-Word und Sprachausgabe. Sprechen öffnet das Mikrofon für die Unterbrechungs-Erkennung, deshalb bleibt Trinity dabei stumm.
+- **Echt, aber nichts über dich:** echte Logs und echter Vault, aber nur Fragen und Befehle, nie „Merk dir …“.
+- **Wochenfrage:** Ich darf zusagen, genehmigen tust immer du per Telegram.
+- **Trinitys 7-Tage-Vorrang gilt wieder.**
+
+**Gebaut**
+- `TRINITY_TEXT_ONLY=1` (`backend/main.py`, `apply_text_only`): Voice Loop und Wake-Word aus, nur im Speicher; `settings.json` bleibt unverändert, es entsteht keine Kopie mit Schlüsseln.
+- **Wochenfrage auch ohne Voice Loop:** Proaktive Nachrichten prüfte bisher nur der Voice Loop zwischen zwei Zyklen. Ohne ihn kam die Wochenfrage nie (seit 22.10. nicht gestellt). Jetzt kommt sie nach einem Text-Zug.
+- **`tagestest/nutzen.py`** (`laeufe start nutzen --plan …`):
+  - Läuft schon ein Trinity, startet es nichts.
+  - Es startet das echte Backend nur mit Text (`nutzen_backend`, nur diesen Prozess räumt `laeufe aufraeumen` weg).
+  - Es führt den Gesprächsplan aus dem Privatordner und sagt auf die Wochenfrage „Starte Selbstentwicklung“.
+  - Es wartet, bis Hintergrund-Aufgaben fertig sind.
+  - `settings.json` muss unverändert bleiben (Prüfsumme). Ändert sich die Faktendatei, setzt es sie zurück und meldet das.
+  - Protokoll und Bericht liegen nur im Privatordner.
+- **`auftrag.md`:** Täglich ein Nutzungsplan (8–15 Züge, ohne Windows-Befehle, Bilder, Dateien, „Lerne“, „Merk dir“); montags und donnerstags zuerst „Fordere dich heraus“. An diesen Tagen entfällt das separate Trainingslager.
+
+**Erster echter Lauf heute (14:44, 11 Züge)**
+- Gut: Wochenfrage kam und wurde zugesagt, Anschlussfrage richtig (Edison → 1879), Wake-Word „hey jarvis“ samt Zustand, echtes Wetter für Hamburg, ehrliche Antwort zu Nachrichten, „Was kannst du nicht?“ stimmt. `settings.json` und Faktendatei unverändert.
+- **Fehler im Werkzeug, behoben:** „Fordere dich heraus“ und „Starte Selbstentwicklung“ antworten sofort und arbeiten im Hintergrund weiter. Das Werkzeug ging zum nächsten Zug und beendete am Ende das Backend, also mitten im Trainingslager und im Zyklus.
+  - Aufgeräumt: zwei Trainingslager-Sandkästen mit Schlüssel-Kopien gelöscht, keine Prozesse übrig, kein Worktree.
+  - Ein unbrauchbarer Vorschlag aus dem abgebrochenen Zyklus („Rückmeldungen genauer strukturieren“, gestützt auf meine 2 Nachrichten) entfernt; `memory/optimize_queue.json` ist byte-gleich mit vor dem Lauf, eine Sicherung liegt im Privatordner.
+  - Jetzt wartet das Werkzeug nach jedem Zug, bis keine Aufgabe mehr läuft (WS `tasks_get`), und sammelt Trinitys Ergebnis-Meldungen ein.
+- Nicht nachgeholt: Für einen zweiten echten Lauf mit Trainingslager und Selbstentwicklung waren nur 0,8 GB frei (WSL, Browser, eine zweite Claude-Sitzung). Er läuft morgen im Tagestest.
+- Stil (bei Trinity, 7 Tage): „Gerne geschehen!“ am Antwortanfang rutscht durch die Floskel-Bereinigung (sie kennt „Gerne!“, „Gerne,“).
+- Weil die Nutzung echt ist, steht mein Gespräch von heute in deinem Sitzungsprotokoll (Vault `Sessions/HEUTE.md`). Fragst du Trinity heute „Worüber haben wir gesprochen?“, kennt sie es.
+
+**Braucht dich (einmal):** Die geplante Aufgabe „Trinity Tagestest“ ist noch deaktiviert; das Einschalten hat meine Rechteprüfung abgelehnt. In einer PowerShell als Administrator: `Enable-ScheduledTask -TaskName "Trinity Tagestest"`.
+
+Suiten 2826 / 320 grün.
+
+**Nächster Schritt:** Der Tagestest morgen 9:00 (Montag: mit „Fordere dich heraus“) — erster vollständiger Lauf mit echter Nutzung; danach den Nutzungsbericht und eine eventuelle Genehmigungsanfrage in Telegram ansehen.

@@ -1,5 +1,5 @@
 {
-  "about": "Befundliste des Tagestests (Nutzer-Auftrag 2026-10-27). Jeder Befund: id, titel, art (korrektur|ergaenzung|verbesserung), zustaendig (claude|trinity|nutzer), status (offen|behoben|braucht_ok|verworfen), erstmals, zuletzt_gesehen, beleg, trinity_bis (nur zustaendig=trinity: bis dahin hat Trinity Vorrang, danach übernimmt Claude — Nutzer-Entscheidung 2026-10-27: 7 Tage), behoben_in (Commit). 2026-10-31: Tagestest abgeschaltet (Nutzer), Trinitys Vorrang entfällt — offene Befunde übernimmt Claude.",
+  "about": "Befundliste des Tagestests (Nutzer-Auftrag 2026-10-27). Jeder Befund: id, titel, art (korrektur|ergaenzung|verbesserung), zustaendig (claude|trinity|nutzer), status (offen|behoben|braucht_ok|verworfen), erstmals, zuletzt_gesehen, beleg, trinity_bis (nur zustaendig=trinity: bis dahin hat Trinity Vorrang, danach übernimmt Claude — Nutzer-Entscheidung 2026-10-27: 7 Tage), behoben_in (Commit). 2026-10-31: Tagestest abgeschaltet (Nutzer), Trinitys Vorrang entfällt — offene Befunde übernimmt Claude. 2026-11-01: Tagestest wieder an, dazu tägliches Nutzen und Herausfordern (Nutzer); Trinitys 7-Tage-Vorrang gilt wieder für neue Befunde.",
   "befunde": [
     {
       "id": "selbst-wakeword",

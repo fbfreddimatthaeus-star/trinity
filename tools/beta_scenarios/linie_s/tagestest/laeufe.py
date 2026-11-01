@@ -31,7 +31,10 @@ from pathlib import Path
 PROJECT_ROOT = Path(__file__).resolve().parents[4]
 PYTHON = PROJECT_ROOT / "venv" / "Scripts" / "python.exe"
 BOXES = ("trinity-live-session", "trinity-challenge", "trinity-ui-check", "trinity-linie-s", "trinity-suggest-bench")
-LEFTOVER_MARKERS = ("s2_backend", "linie_s.long_session", "challenge.run", "sandbox.py run")
+# 2026-11-01: „nutzen_backend“ ist das echte Backend im Textbetrieb (tagestest.nutzen) — ein normal gestartetes Trinity
+# heißt anders und wird nie beendet
+LEFTOVER_MARKERS = ("s2_backend", "linie_s.long_session", "challenge.run", "sandbox.py run", "nutzen_backend",
+                    "tagestest.nutzen ")
 
 
 def private_day() -> Path:
@@ -55,6 +58,8 @@ def commands(plan: str | None = None, day: Path | None = None) -> dict[str, list
         "electron": ["npm.cmd", "test"],
         "lange-sitzung": lange,
         "trainingslager": [py, "-u", "-m", "tools.beta_scenarios.challenge.run", "--set", "all", "--no-evidence"],
+        # 2026-11-01 (Nutzer: „Trinity täglich testen, herausfordern und nutzen“): das echte Trinity, nur Text
+        "nutzen": [py, "-u", "-m", "tools.beta_scenarios.linie_s.tagestest.nutzen", "--plan", plan or ""],
     }
 
 
@@ -63,6 +68,8 @@ def state_file(day: Path) -> Path:
 
 
 def start(name: str, plan: str | None = None) -> dict:
+    if name == "nutzen" and not plan:
+        return {"fehler": "nutzen braucht --plan (Gesprächsplan im Privatordner)"}
     day = private_day()
     current = status()
     if current.get("laeuft"):
@@ -190,7 +197,7 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = parser.add_subparsers(dest="cmd", required=True)
     s = sub.add_parser("start")
-    s.add_argument("lauf", choices=("suiten", "electron", "lange-sitzung", "trainingslager"))
+    s.add_argument("lauf", choices=("suiten", "electron", "lange-sitzung", "trainingslager", "nutzen"))
     s.add_argument("--plan")
     w = sub.add_parser("warten")
     w.add_argument("--max", type=int, default=540)

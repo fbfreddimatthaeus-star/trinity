@@ -112,7 +112,7 @@ from tools.beta_scenarios.linie_s.tagestest import laeufe  # noqa: E402
 
 def test_runs_are_fixed_commands_from_the_project(tmp_path):
     cmds = laeufe.commands(plan=str(tmp_path / "plan.json"))
-    assert set(cmds) == {"suiten", "electron", "lange-sitzung", "trainingslager"}
+    assert set(cmds) == {"suiten", "electron", "lange-sitzung", "trainingslager", "nutzen"}   # nutzen: 2026-11-01
     assert cmds["trainingslager"][-1] == "--no-evidence" and "--set" in cmds["trainingslager"]
     assert cmds["lange-sitzung"][-2:] == ["--plan", str(tmp_path / "plan.json")]
     assert all(Path(c[0]).name in ("python.exe", "npm.cmd") for c in cmds.values())
