@@ -166,6 +166,8 @@ _SELF_TOPIC = re.compile(
     # fragt (Modell, Zuhören/Stille, Stimme, Wake-Word, Selbstentwicklung, wohin Fragen gehen)
     r"steckt\s+(?:\w+\s+){0,2}in\s+dir|basierst|ausgeredet|ausreden|fertig\s+(?:geredet|gesprochen)|"
     r"zu\s+ende\s+(?:geredet|gesprochen)|klingst|sprichst|redest|akzent|aufweck|weckwort|anspringst|"
+    # Grenztest 2026-11-02 (echt): „Wie weckt man dich auf?“ ging an Groq („indem du mir schreibst“)
+    r"\bweck(?:e|st|t|en)?\b|\baktivier\w*|"
     r"deinen?\s+(?:eigenen\s+)?(?:code|quellcode)|programmierst|umschreib|groq|(?:in|über|ueber)\s+die\s+cloud|"
     r"beantwortet\s+(?:meine|die)\s+fragen|wer\s+antwortet)", re.IGNORECASE)
 _WHICH_MODEL = re.compile(r"\bwelche[sr]?\s+(?:sprach|ki-?)?modell", re.IGNORECASE)

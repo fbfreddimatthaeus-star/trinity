@@ -215,7 +215,12 @@ INTENT_KEYWORDS: dict[str, list[str]] = {
     # und "research" („Recherchiere im Web nach Wetter in Berlin“), vor "windows" („Zeig mir das Wetter“)
     "weather": ["wetter", "regnet es", "wird es regnen", "schneit es", "wie warm wird", "wie kalt wird",
                 "wie warm ist es draußen", "wie kalt ist es draußen", "brauch+einen schirm", "regenschirm",
-                "weather", "forecast", "is it raining", "will it rain", "umbrella"],
+                "weather", "forecast", "is it raining", "will it rain", "umbrella",
+                # Grenztest 2026-11-02 (echt): „Brauche ich morgen in Bamberg eine Jacke?“ blieb Gespräch („keine
+                # Live-Daten“). Kleidung nur zusammen mit einem Tag — „Ich brauche eine neue Jacke“ bleibt Gespräch.
+                *(f"{verb}+{thing}+{day}" for verb in ("brauch", "anzieh", "mitnehm")
+                  for thing in ("jacke", "mütze", "muetze", "sonnencreme", "handschuhe", "schal")
+                  for day in ("heute", "morgen", "wochenende", "samstag", "sonntag", "abend"))],
     # Langzeit-Ziel Ambient Display, Modus "stage" — MUSS vor "windows"
     # geprüft werden (siehe infos/TRINITY_DISPLAY_SPEC.md §8: "geprüft VOR
     # windows, sonst greift 'zeig/öffne' als App-Befehl") — "zeig mir X auf
@@ -448,7 +453,7 @@ def classify_intent(text: str) -> str:
             continue
         if any(keyword_hit(kw, lowered) for kw in keywords):
             return intent
-    if _MACH_AUF_ZU_RE.match(text):                 # „Mach YouTube auf“ — nach allen Stichwörtern („Mach den Builder auf“)
+    if _MACH_AUF_ZU_RE.match(text) or _KANNST_DU_OPEN_RE.match(text):   # „Mach YouTube auf“, „Kannst du … aufmachen?“
         return "windows"
     for pattern, intent in ENGLISH_COMMANDS:
         if pattern.match(lowered.strip()):
@@ -549,6 +554,13 @@ _LEAD = r"^\s*(?:(?:hey\s+)?trinity[,!]?\s+)?(?:(?:kannst|könntest|koenntest)\s
 _MACH_AUF_ZU_RE = re.compile(
     _LEAD + r"mach(?:e|st)?\s+(?:(?:mal|bitte|mir|doch|schnell|kurz)\s+)*(?P<name>(?:(?:den|die|das)\s+)?[\w .+-]+?)"
     r"\s+(?P<dir>auf|zu)\s*(?:bitte)?[.!?]*\s*$", re.IGNORECASE)
+# Grenztest 2026-11-02 (echt): „Kannst du mir den Explorer aufmachen?“ ging als Frage an Groq — die Frageform von
+# „Mach X auf“. Nur mit „kannst/könntest/würdest du“ vorne und dem Verb ganz am Ende („… erklären, wie ich … aufmache“
+# und „wann der Laden aufmacht“ bleiben Fragen).
+_KANNST_DU_OPEN_RE = re.compile(
+    r"^\s*(?:(?:hey\s+)?trinity[,!]?\s+)?(?:kannst|könntest|koenntest|würdest|wuerdest)\s+du\s+"
+    r"(?:(?:mir|mal|bitte|doch|schnell|kurz)\s+)*(?P<name>(?:(?:den|die|das)\s+)?[\w .+-]+?)\s+"
+    r"(?:auf\s?machen|starten)\s*(?:bitte)?[.!?]*\s*$", re.IGNORECASE)
 _DIRECT_OPEN_RE = re.compile(
     _LEAD + r"(?:öffne|oeffne|starte|open|launch)\s+(?:bitte\s+)?(?:mal\s+)?(?:mir\s+)?(?:den|die|das|the)?\s*"
     r"(?P<name>[\w .+-]+?)\s*(?:bitte)?[.!?]*\s*$", re.IGNORECASE)
@@ -1261,7 +1273,7 @@ class Orchestrator:
         text = str(text or "")
         match = _MACH_AUF_ZU_RE.match(text)
         action = ("open_app" if match.group("dir").lower() == "auf" else "close_app") if match else "open_app"
-        match = match or _DIRECT_OPEN_RE.match(text)
+        match = match or _DIRECT_OPEN_RE.match(text) or _KANNST_DU_OPEN_RE.match(text)
         knows = getattr(self.control_service, "knows_app", None)
         if match is None or not callable(knows):
             return None

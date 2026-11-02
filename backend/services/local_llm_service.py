@@ -122,6 +122,22 @@ class LocalLLMService:
         # (code, **details), damit Warnungen wie "RAM knapp" als verständliche
         # Chat-Meldung beim Nutzer ankommen. Fehlt er, passiert nichts.
         self.on_event = None
+        # Grenztest 2026-11-02 (echt): der Ollama-Server hing nach dem Hochfahren, jeder Zug wartete ~10 s auf
+        # Verbindungsfehler (zwei Modelle, je /api/ps und /api/chat), bevor die Cloud antwortete. Nach einem
+        # „nicht erreichbar“ werden weitere Aufrufe so lange sofort übersprungen; ein erfolgreicher Health-Check
+        # (läuft im Hintergrund) hebt das auf. 0 = jedes Mal neu versuchen.
+        self.unreachable_skip = max(0.0, float(cfg_get(settings, "local_llm.unreachable_skip_seconds", 15) or 0))
+        self._unreachable_until = 0.0
+
+    def _mark_reachable(self, reachable: bool) -> None:
+        self._unreachable_until = (time.monotonic() + self.unreachable_skip) if (
+            not reachable and self.unreachable_skip > 0) else 0.0
+
+    def _request_error(self, model: str, exc: requests.RequestException) -> LocalLLMError:
+        kind = _classify_request_error(exc)
+        if kind == "unreachable":
+            self._mark_reachable(False)
+        return LocalLLMError(f"Ollama-Fehler ({model}): {exc}", kind=kind)
 
     def _emit(self, code: str, **details) -> None:
         callback = self.on_event
@@ -137,6 +153,8 @@ class LocalLLMService:
             return False
         try:
             r = requests.get(f"{self.base_url}/api/tags", timeout=3)
+            if r.ok:
+                self._mark_reachable(True)
             return r.ok
         except requests.RequestException:
             return False
@@ -151,6 +169,7 @@ class LocalLLMService:
             if not r.ok:
                 return {"enabled": True, "reachable": False, "models": []}
             models = [m.get("name", "") for m in r.json().get("models", []) if m.get("name")]
+            self._mark_reachable(True)
             return {"enabled": True, "reachable": True, "models": models}
         except (requests.RequestException, ValueError):
             return {"enabled": True, "reachable": False, "models": []}
@@ -390,6 +409,8 @@ class LocalLLMService:
         self._tls.usage = None  # keine Zahlen eines früheren Aufrufs an einer gescheiterten Antwort
         if not self.enabled:
             raise LocalLLMError("local_llm.enabled=false", kind="disabled")
+        if self._unreachable_until and time.monotonic() < self._unreachable_until:
+            raise LocalLLMError(f"Ollama gerade nicht erreichbar — {model} übersprungen", kind="unreachable")
 
         self._guard_before_load(model)
 
@@ -426,7 +447,7 @@ class LocalLLMService:
                 self._log_tokens(model, data, task_type)
                 return text
             except requests.RequestException as exc:
-                raise LocalLLMError(f"Ollama-Fehler ({model}): {exc}", kind=_classify_request_error(exc)) from exc
+                raise self._request_error(model, exc) from exc
 
         try:
             r = requests.post(
@@ -465,7 +486,7 @@ class LocalLLMService:
                 self._log_tokens(model, final_line, task_type)
             return text
         except requests.RequestException as exc:
-            raise LocalLLMError(f"Ollama-Fehler ({model}): {exc}", kind=_classify_request_error(exc)) from exc
+            raise self._request_error(model, exc) from exc
 
     def first_token_distribution(
         self,
@@ -505,7 +526,7 @@ class LocalLLMService:
             r.raise_for_status()
             data = r.json()
         except requests.RequestException as exc:
-            raise LocalLLMError(f"Ollama-Fehler ({model}): {exc}", kind=_classify_request_error(exc)) from exc
+            raise self._request_error(model, exc) from exc
         except ValueError as exc:
             raise LocalLLMError(f"Ollama-Antwort ({model}) ist kein JSON") from exc
         entries = data.get("logprobs") or []

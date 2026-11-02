@@ -25,7 +25,7 @@ from collections import deque
 from datetime import datetime, timezone
 from pathlib import Path
 
-from backend.agents.fugu_coordinator import FuguCoordinator
+from backend.agents.fugu_coordinator import FuguCoordinator, parse_deep_result_query
 from backend.agents.goal_agent import GoalAgent
 from backend.agents.learn_agent import LearnAgent
 from backend.agents.orchestrator import CODE_SYSTEM_PROMPT, WINDOWS_NO_TARGET, claims_pc_action
@@ -135,6 +135,19 @@ def _foreign_run(answer: str):
             continue
         return match
     return None
+
+
+# Grenztest 2026-11-02 (echt, s04): „Nein, ich verarbeitе und speichеre …“ — qwen2.5:7b schrieb kyrillische е mitten in
+# deutsche Wörter, die Stimme hätte sie falsch vorgelesen. In Wörtern mit lateinischen UND kyrillischen Buchstaben
+# werden die kyrillischen Doppelgänger lateinisch; reine russische Wörter bleiben.
+_HOMOGLYPHS = str.maketrans("аеорсухіјѕАВЕКМНОРСТХІЈЅ", "aeopcyxijsABEKMHOPCTXIJS")
+_MIXED_WORD_RE = re.compile(r"\w*(?:[A-Za-zÄÖÜäöüß][\u0400-\u04FF]|[\u0400-\u04FF][A-Za-zÄÖÜäöüß])\w*")
+
+
+def _fix_homoglyphs(answer: str) -> str:
+    if not answer or not re.search(r"[\u0400-\u04FF]", answer):
+        return answer
+    return _MIXED_WORD_RE.sub(lambda m: m.group(0).translate(_HOMOGLYPHS), answer)
 
 
 def _cut_foreign_script(question: str, answer: str) -> str:
@@ -380,7 +393,11 @@ _CLOSER_FILLER_RE = re.compile(
     r"behilflich sein)|(?:Wenn|Falls) du (?:noch |weitere |mehr |andere )*(?:Fragen|Hilfe|Unterstützung)[^.!?]*|Ich hoffe,?"
     r" (?:das|dies|es|diese \w+) hilft[^.!?]*|Lass (?:es )?mich wissen[^.!?]*|How (?:else )?can I "
     r"(?:help|assist) you[^.!?]*|Let me know if[^.!?]*|I hope (?:this|that) helps[^.!?]*|Is there anything else[^.!?]*|"
-    r"Feel free to[^.!?]*)\s*[.!?]*\s*$", re.IGNORECASE)
+    r"Feel free to[^.!?]*|"
+    # Grenztest 2026-11-02 (echt, a09): „You're welcome! If you have any other questions or need further assistance,“ —
+    # „feel free to ask!“ fiel weg, der englische Anfang blieb als halber Satz stehen
+    r"(?:If|In case|Should) you (?:have|need|ever need) (?:any )?(?:other |more |further |additional )*"
+    r"(?:questions|help|assistance)[^.!?]*)\s*[.!?]*\s*$", re.IGNORECASE)
 
 
 def strip_fillers(answer: str) -> str:
@@ -1158,6 +1175,8 @@ class TrinityCore:
         if result is None:
             result = self._followup_math(text)
         if result is None:
+            result = self._deep_result_answer(text)
+        if result is None:
             result = self._fast_answer(text, task_type)
         if result is None:
             result = self._local_answer(text, task_type, on_chunk)
@@ -1188,6 +1207,9 @@ class TrinityCore:
             # Tagestest Tag 0 (2026-10-27, echt): „Fakt: Ich kenne deine vergangenen Mahlzeiten nicht …“ — das Modell
             # übernahm die Kontext-Überschrift [FAKTEN …] als Vorspann, und die Stimme las ihn vor
             result = {**result, "text": _FACT_PREFIX_RE.sub("", result["text"], count=1)}
+        if result.get("source") != "fallback" and _fix_homoglyphs(str(result.get("text") or "")) != result.get("text"):
+            logger.info("Kyrillische Doppelgänger in lateinischen Wörtern ersetzt: %r", str(result["text"])[:80])
+            result = {**result, "text": _fix_homoglyphs(str(result["text"]))}
         if result.get("source") != "fallback":
             unleaked = _cut_prompt_leak(str(result.get("text") or ""))
             if unleaked != result.get("text"):
@@ -1401,6 +1423,23 @@ class TrinityCore:
         if self._reply_language(text) == language.ENGLISH:
             reply = user_messages.to_english(reply)
         logger.info("Frage nach einem eigenen Erlebnis ohne Angabe dazu — ehrliche Antwort ohne Modell: %r", text[:80])
+        return {"text": reply, "source": "orchestrator", "computed": True}
+
+    def _deep_result_answer(self, text: str) -> dict | None:
+        """Grenztest 2026-11-02 (echt): „Was ist beim gründlichen Nachdenken … herausgekommen?“ zehn Züge später ->
+        „keine spezifischen Ergebnisse“ (die Antwort stand nicht mehr in den letzten 8 Nachrichten). Der Code antwortet
+        aus dem letzten Ergebnis (FuguCoordinator.result_reply). `fugu.result_followup: false` schaltet es ab (Regel 9)."""
+        if not cfg_get(self.settings, "fugu.result_followup", True):
+            return None
+        coordinator = getattr(self, "fugu", None)
+        if coordinator is None or not parse_deep_result_query(text):
+            return None
+        try:
+            reply = coordinator.result_reply(english=self._reply_language(text) == language.ENGLISH)
+        except Exception as exc:  # noqa: BLE001 — Regel 4: dann antwortet das Modell
+            logger.debug("Ergebnis des Nachdenkens nicht im Code beantwortet: %s", exc)
+            return None
+        logger.info("Frage nach dem Ergebnis des gründlichen Nachdenkens im Code beantwortet: %r", text[:80])
         return {"text": reply, "source": "orchestrator", "computed": True}
 
     def _followup_math(self, text: str) -> dict | None:

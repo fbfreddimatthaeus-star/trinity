@@ -32,7 +32,11 @@ _DE_WORDS = frozenset(
     # 2026-10-29 (echt): „Was steht heute an?“ nach einem englischen Zug blieb englisch — „was“ und „an“ gibt es
     # auch im Englischen, „steht“ fehlte. Eindeutig deutsche Verben und Füllwörter:
     "steht geht kommt macht heißt weiß wird werden habe hast haben soll muss gerade jetzt mal denn doch hier "
-    "wieso weshalb worüber eigentlich gut viel hallo geht's gibt's".split())
+    "wieso weshalb worüber eigentlich gut viel hallo geht's gibt's "
+    # Grenztest 2026-11-02 (echt): „Welches Datum ist in 100 Tagen?“ nach einem englischen Gespräch bekam eine englische
+    # Antwort — nur „ist“ zählte. Fragewörter und Zeitwörter, die es im Englischen nicht gibt:
+    "welches welchen welchem wieviel wieviele viele vielen tage tagen woche wochen monat monate jahre datum "
+    "es sich nach bis".split())
 # ein einzelnes „Danke!“ ist klar deutsch (zählt doppelt, wie ein Umlaut)
 _STRONG_DE_WORDS = frozenset({"danke"})
 _WORD_RE = re.compile(r"[a-zäöüß']+")

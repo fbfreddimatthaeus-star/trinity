@@ -806,3 +806,57 @@ def test_an_untriggered_cancel_returns_the_full_answer():
     resp.iter_lines.return_value = _stream_lines({"message": {"content": "Fertig."}, "done": True})
     with patch("backend.services.local_llm_service.requests.post", return_value=resp):
         assert svc.ask("m", "s", [{"role": "user", "content": "x"}], cancel=lambda: False) == "Fertig."
+
+
+# Grenztest 2026-11-02 (echt): der Ollama-Server hing nach dem Hochfahren — jeder Zug wartete ~10 s auf
+# Verbindungsfehler (qwen und llama, je /api/ps und /api/chat), bevor Groq antwortete. Nach einem „nicht erreichbar“
+# überspringt der Dienst weitere Versuche für local_llm.unreachable_skip_seconds sofort; ein erfolgreicher
+# Health-Check hebt die Sperre auf.
+def test_unreachable_ollama_is_skipped_immediately_for_the_next_calls():
+    svc = make_service(unreachable_skip_seconds=15)
+    msgs = [{"role": "user", "content": "hi"}]
+    with patch("backend.services.local_llm_service.requests.post", side_effect=requests.ConnectionError("down")) as post, \
+            patch("backend.services.local_llm_service.requests.get", side_effect=requests.ConnectionError("down")):
+        with pytest.raises(LocalLLMError) as first:
+            svc.ask("qwen2.5:7b", "system", msgs)
+        assert first.value.kind == "unreachable"
+        with pytest.raises(LocalLLMError) as second:
+            svc.ask("llama3.1:8b", "system", msgs)
+        assert second.value.kind == "unreachable"
+        assert post.call_count == 1          # der zweite Aufruf ging gar nicht mehr hinaus
+
+
+def test_unreachable_skip_ends_after_the_window_and_after_a_good_health_check():
+    svc = make_service(unreachable_skip_seconds=15)
+    msgs = [{"role": "user", "content": "hi"}]
+    ok = MagicMock(ok=True, status_code=200)
+    ok.json.return_value = {"message": {"content": "Hallo"}, "models": [{"name": "qwen2.5:7b"}]}
+    with patch("backend.services.local_llm_service.requests.post", side_effect=requests.ConnectionError("down")), \
+            patch("backend.services.local_llm_service.requests.get", side_effect=requests.ConnectionError("down")):
+        with pytest.raises(LocalLLMError):
+            svc.ask("qwen2.5:7b", "system", msgs)
+    with patch("backend.services.local_llm_service.requests.get", return_value=ok):
+        assert svc.health()["reachable"] is True
+    with patch("backend.services.local_llm_service.requests.post", return_value=ok), \
+            patch("backend.services.local_llm_service.requests.get", return_value=ok):
+        assert svc.ask("qwen2.5:7b", "system", msgs) == "Hallo"
+    # Fenster abgelaufen: wieder ein echter Versuch
+    with patch("backend.services.local_llm_service.requests.post", side_effect=requests.ConnectionError("down")), \
+            patch("backend.services.local_llm_service.requests.get", side_effect=requests.ConnectionError("down")):
+        with pytest.raises(LocalLLMError):
+            svc.ask("qwen2.5:7b", "system", msgs)
+    svc._unreachable_until = 0.0
+    with patch("backend.services.local_llm_service.requests.post", return_value=ok) as post, \
+            patch("backend.services.local_llm_service.requests.get", return_value=ok):
+        assert svc.ask("qwen2.5:7b", "system", msgs) == "Hallo" and post.call_count == 1
+
+
+def test_unreachable_skip_can_be_switched_off():
+    svc = make_service(unreachable_skip_seconds=0)
+    msgs = [{"role": "user", "content": "hi"}]
+    with patch("backend.services.local_llm_service.requests.post", side_effect=requests.ConnectionError("down")) as post, \
+            patch("backend.services.local_llm_service.requests.get", side_effect=requests.ConnectionError("down")):
+        for _ in range(2):
+            with pytest.raises(LocalLLMError):
+                svc.ask("qwen2.5:7b", "system", msgs)
+        assert post.call_count == 2

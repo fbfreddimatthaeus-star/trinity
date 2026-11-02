@@ -536,17 +536,67 @@ def table_stats(att: Attachment) -> str:
             continue
         header, body = rows[0], rows[1:]
         width = max(len(row) for row in rows)
+        # Grenztest 2026-11-02 (echt): „Technik hat im März am meisten ausgegeben“ (richtig: Vertrieb) und eine falsche
+        # Quartalssumme einer Zeile — Höchst-/Tiefstwert je Spalte und Zeilensummen rechnet jetzt auch der Code, wenn die
+        # erste Spalte die Zeilen benennt
+        first = [row[0].strip() for row in body if row and row[0].strip()]
+        labelled = bool(first) and sum(_number(cell) is None for cell in first) >= 0.8 * len(first)
+        numeric: list[tuple[int, int]] = []          # (Spalte, Nachkommastellen)
         for column in range(width):
             cells = [row[column].strip() for row in body if column < len(row) and row[column].strip()]
             numbers = [n for n in (_number(cell) for cell in cells) if n is not None]
-            if len(numbers) < 2 or len(numbers) < 0.8 * len(cells):
+            if len(numbers) < 2 or len(numbers) < 0.8 * len(cells) or (labelled and column == 0):
                 continue
             decimals = max(d for _, d in numbers)
+            numeric.append((column, decimals))
             total = sum(v for v, _ in numbers)
             name = header[column].strip() if column < len(header) and header[column].strip() else f"Spalte {column + 1}"
             lines.append(f"{title} — „{name}“: Summe {_format_number(total, decimals)}, {len(numbers)} Werte, "
                          f"Mittelwert {_format_number(total / len(numbers), max(decimals, 2))}")
+            if labelled:
+                valued = [(n[0], row[0].strip()) for row in body if column < len(row)
+                          for n in [_number(row[column].strip())] if n is not None and row[0].strip()]
+                if len(valued) >= 2:
+                    high, low = max(valued), min(valued)
+                    lines.append(f"{title} — „{name}“: höchster Wert {_format_number(high[0], decimals)} ({high[1]}), "
+                                 f"niedrigster {_format_number(low[0], decimals)} ({low[1]})")
+        # Grenztest 2026-11-02 (echt, g01): „insgesamt 64,20 Euro für Lebensmittel“ — richtig 187,40 (drei Zeilen). Hat
+        # eine Textspalte wiederkehrende Werte (Kategorie, Person, Monat …), rechnet der Code die Summen je Wert.
+        for group in range(width):
+            values = [row[group].strip() for row in body if group < len(row) and row[group].strip()]
+            distinct = list(dict.fromkeys(values))
+            if (not values or any(_number(v) is not None for v in values) or not 2 <= len(distinct) <= TABLE_GROUP_MAX
+                    or len(distinct) >= len(values) or len(body) > TABLE_GROUP_MAX_ROWS):
+                continue
+            group_name = header[group].strip() if group < len(header) and header[group].strip() else f"Spalte {group + 1}"
+            for column, decimals in numeric:
+                if column == group:
+                    continue
+                sums: dict[str, list[float]] = {}
+                for row in body:
+                    if group < len(row) and column < len(row):
+                        number = _number(row[column].strip())
+                        if number is not None and row[group].strip():
+                            sums.setdefault(row[group].strip(), []).append(number[0])
+                if len(sums) < 2:
+                    continue
+                name = header[column].strip() if column < len(header) and header[column].strip() else f"Spalte {column + 1}"
+                parts = [f"{key} {_format_number(sum(nums), decimals)} ({len(nums)}×)" for key, nums in sums.items()]
+                lines.append(f"{title} — „{name}“ je „{group_name}“: " + "; ".join(parts))
+        if labelled and len(numeric) >= 2 and len(body) <= TABLE_ROW_SUM_MAX_ROWS:
+            decimals = max(d for _, d in numeric)
+            for row in body:
+                values = [n[0] for column, _ in numeric if column < len(row)
+                          for n in [_number(row[column].strip())] if n is not None]
+                if row and row[0].strip() and len(values) >= 2:
+                    lines.append(f"{title} — Zeile „{row[0].strip()}“: Summe {_format_number(sum(values), decimals)} "
+                                 f"über {len(values)} Spalten")
     return ("[Vom Code berechnet]\n" + "\n".join(lines)) if lines else ""
+
+
+TABLE_ROW_SUM_MAX_ROWS = 30
+TABLE_GROUP_MAX = 12
+TABLE_GROUP_MAX_ROWS = 500
 
 
 def context_block(attachments: list[Attachment], question: str, max_chars: int) -> tuple[str, bool]:

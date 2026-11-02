@@ -151,6 +151,14 @@ SHORT_REFERENT_MAX_WORDS = 5
 # beziehst …“), „In welcher Stadt wurde er geboren?“ (t1031-05, 6 Wörter) blieb ohne Bezug. Kurze Bitten um mehr zum
 # Vorigen, ein alleinstehendes „das“ („das auch“, „das?“) und Personen-Fürwörter in kurzen Fragen zeigen zurück.
 CONTEXT_REQUEST_MAX_WORDS = 6
+# Grenztest 2026-11-02 (echt): „Kannst du das nochmal auf Deutsch sagen?“ (7 Wörter) ging an Groq, das die vorige
+# Antwort nicht kennt und seinen eigenen System-Prompt aufsagte. Wiederholen/Übersetzen der eigenen Antwort ist immer
+# eine Anschlussfrage — bis REPEAT_MAX_WORDS, wenn sie sich auf das Gesagte bezieht.
+REPEAT_MAX_WORDS = 12
+_REPEAT_RE = re.compile(r"\b(?:noch\s*(?:ein)?mal|wiederhol\w*|übersetz\w*|uebersetz\w*|translate|repeat|again)\b",
+                        re.IGNORECASE)
+_SAID_RE = re.compile(r"\b(?:das|dies\w*|it|that|(?:deine|die|your)\s+(?:letzte\s+|last\s+)?(?:antwort|answer)|"
+                      r"was\s+du\s+(?:gerade|eben|vorhin)\s+gesagt|what\s+you\s+(?:just\s+)?said)\b", re.IGNORECASE)
 _CONTEXT_REQUEST_RE = re.compile(
     r"\b(?:beispiel\w*|genauer|ausführlicher|ausfuehrlicher|einfacher|anschaulicher|mehr\s+dazu|"
     r"noch\s*mal|nochmal|example|more\s+detail|in\s+more\s+detail|simpler)\b", re.IGNORECASE)
@@ -178,6 +186,9 @@ def fast_local_reason(text: str) -> str | None:
     if _MEMORY_RE.search(t):
         return "gedaechtnis"
     if _FOLLOWUP_RE.match(t):
+        return "anschluss"
+    if len(t.split()) <= REPEAT_MAX_WORDS and _REPEAT_RE.search(t) and _SAID_RE.search(t) and not re.search(
+            r"[\"'‚‘„“»«]", t):        # „Übersetze 'good morning' …“ bringt den Text selbst mit
         return "anschluss"
     if _WHY_RE.match(t) and (len(t.split()) <= WHY_FOLLOWUP_MAX_WORDS or _REFERENT_RE.search(t)):
         return "anschluss"

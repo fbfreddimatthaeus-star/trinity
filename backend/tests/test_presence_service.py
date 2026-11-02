@@ -503,3 +503,37 @@ def test_stop_does_not_mention_the_codebase_index(cleanup):
     cleanup.append(learn_gate)
     assert presence.control_command("Stopp")["text"] == "Okay, Lernen habe ich abgebrochen."
     assert manager.get_status(indexing).active
+
+
+# Grenztest 2026-11-02 (echt, t05): nach „Stopp das Lernen.“ fragte der Nutzer „Läuft gerade noch eine Aufgabe?“ —
+# ohne laufende Aufgabe gab die Schicht keine Auskunft, Groq antwortete „Ich kann das gerade nicht prüfen“.
+@pytest.mark.parametrize("text", ["Läuft gerade noch eine Aufgabe?", "Läuft noch was im Hintergrund?",
+                                  "Arbeitest du gerade an etwas?", "Bist du gerade beschäftigt?",
+                                  "Is anything running?"])
+def test_any_task_question_is_answered_even_when_nothing_runs(text):
+    _, presence = make()
+    result = presence.control_command(text, english=text.startswith("Is"))
+    assert result is not None and result["action"] == "status"
+    assert "nichts" in result["text"] or "Nothing" in result["text"]
+
+
+def test_any_task_question_lists_running_tasks(cleanup):
+    manager, presence = make()
+    _, gate = run_task(manager)
+    cleanup.append(gate)
+    result = presence.control_command("Läuft gerade noch eine Aufgabe?")
+    assert result["action"] == "status" and "Quantencomputing" in result["text"]
+
+
+@pytest.mark.parametrize("text", ["Wie weit bist du?", "Läuft der Film noch im Kino?", "Stopp"])
+def test_other_sentences_without_tasks_keep_their_way(text):
+    _, presence = make()
+    assert presence.control_command(text) is None
+
+
+@pytest.mark.parametrize("text", ["Läuft bei dir gerade noch etwas?", "Ist gerade irgendwas am Laufen?",
+                                  "Läuft noch irgendwas?", "Machst du gerade noch was im Hintergrund?"])
+def test_more_ways_to_ask_whether_anything_runs(text):
+    _, presence = make()
+    result = presence.control_command(text)
+    assert result is not None and result["action"] == "status"

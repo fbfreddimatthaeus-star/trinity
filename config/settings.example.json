@@ -32,6 +32,7 @@
     "self_dev_timeout_seconds": 180,
     "num_ctx": 16384,
     "use_mmap": false,
+    "unreachable_skip_seconds": 15,
     "keep_alive": "30m"
   },
   "llm_routing": {

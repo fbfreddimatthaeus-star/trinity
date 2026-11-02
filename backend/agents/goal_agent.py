@@ -46,6 +46,7 @@ from __future__ import annotations
 
 import json
 import logging
+import os
 import re
 import shutil
 import threading
@@ -177,6 +178,27 @@ def _norm(text: str) -> str:
 
 def _words(text: str) -> set[str]:
     return {w for w in _norm(text).split() if len(w) > 2}
+
+
+# Grenztest 2026-11-02 (echt): „Lösche mein Ziel mit den Büchern.“ -> „Ein Ziel „mit den Büchern“ finde ich nicht.“ —
+# „mit/den“ zählten mit, „Büchern“ traf „Bücher“ nicht. Füllwörter fallen weg, Wortformen über den Wortanfang.
+_FILLER_WORDS = {"mit", "den", "dem", "der", "die", "das", "des", "von", "vom", "zum", "zur", "über", "ueber", "für",
+                 "fuer", "mein", "meine", "meinem", "meinen", "meiner", "ziel", "ziele", "zielen", "thema", "the", "and",
+                 "with", "about", "goal", "und", "bis"}
+
+
+def _same_word(a: str, b: str) -> bool:
+    if a == b:
+        return True
+    shorter = min(len(a), len(b))
+    if shorter < 4:
+        return False
+    common = len(os.path.commonprefix([a, b]))
+    return common >= 4 and common >= 0.6 * shorter          # „Museen“ ~ „Museum“, „Büchern“ ~ „Bücher“
+
+
+def _content_words(text: str) -> set[str]:
+    return {w for w in _words(text) if w not in _FILLER_WORDS}
 
 
 _CHECK_RE = re.compile(r"^\s*[-*]\s+\[(?P<mark>[ xX])\]\s+(?P<title>.+?)\s*$")
@@ -409,13 +431,14 @@ class GoalAgent:
         for goal in goals:
             if goal["slug"] == slug or _norm(goal["title"]) == _norm(query):
                 return goal
-        wanted = _words(query)
+        wanted = _content_words(query) or _words(query)
         best, best_score = None, 0.0
         for goal in goals:
-            words = _words(goal["title"])
+            words = _content_words(goal["title"]) or _words(goal["title"])
             if not words or not wanted:
                 continue
-            score = len(words & wanted) / min(len(words), len(wanted))
+            hits = sum(1 for w in wanted if any(_same_word(w, t) for t in words))
+            score = hits / min(len(words), len(wanted))
             if goal.get("status") in ("active", "paused"):
                 score += 0.01
             if score > best_score:

@@ -139,6 +139,18 @@ _STATUS_RE = re.compile(
     r"wie\s+läuft(?:'s|\s+es)|wie\s+lange\s+(?:dauert|brauchst)\s+(?:es|das|du)\s+noch|bist\s+du\s+(?:bald|schon)\s+fertig|"
     r"how\s+far\s+along\s+are\s+you|what\s+are\s+you\s+(?:doing|working\s+on)|how(?:'s|\s+is)\s+it\s+going|"
     r"how\s+much\s+longer|are\s+you\s+done\s+yet|what(?:'s|\s+is)\s+running)" + _ANY_TARGET + _TAIL, re.IGNORECASE)
+# Grenztest 2026-11-02 (echt, t05): „Läuft gerade noch eine Aufgabe?“ nach einem Stopp — ohne laufende Aufgabe gab die
+# Schicht keine Auskunft, Groq antwortete „Ich kann das gerade nicht prüfen“. Ja/Nein-Fragen nach Arbeit im Hintergrund
+# beantwortet die Schicht immer (auch „nichts läuft“).
+_ANY_TASK_RE = re.compile(
+    _LEAD + r"(?:(?:läuft|laeuft)\s+(?:(?:bei\s+dir|gerade|grad|jetzt|noch|denn|momentan)\s+)*"
+    r"(?:eine?|irgendeine?|etwas|was|irgendwas|irgendetwas)\s*(?:aufgabe|auftrag|job|task)?(?:\s+im\s+hintergrund)?|"
+    r"ist\s+(?:(?:bei\s+dir|gerade|grad|noch|momentan)\s+)*(?:irgend)?(?:etwas|was)\s+am\s+laufen|"
+    r"machst\s+du\s+(?:(?:gerade|grad|noch|momentan)\s+)*(?:irgend)?(?:etwas|was)\s+im\s+hintergrund|"
+    r"arbeitest\s+du\s+(?:(?:gerade|grad|noch|momentan)\s+)*an\s+(?:etwas|was|einer\s+aufgabe)|"
+    r"bist\s+du\s+(?:(?:gerade|grad|noch|momentan)\s+)*(?:beschäftigt|beschaeftigt)|"
+    r"(?:is\s+)?anything\s+(?:still\s+)?running|are\s+you\s+(?:still\s+)?(?:busy|working\s+on\s+something))"
+    + _TAIL, re.IGNORECASE)
 CONTROL_MAX_WORDS = 9
 # Ein Stopp-/Pause-/Weiter-Befehl besteht nur aus diesen Wörtern und Aufgaben-Wörtern — „Beende Spotify“ und
 # „Pause die Musik“ bleiben Windows-Befehle bzw. Gespräche, auch wenn gerade etwas im Hintergrund läuft
@@ -371,6 +383,9 @@ class PresenceService:
         if not cleaned or len(cleaned.split()) > CONTROL_MAX_WORDS:
             return None
         running = self.tasks.get_all_running(exclude_current=True)
+        if _ANY_TASK_RE.match(cleaned):
+            return {"text": self.status_sentence(english), "action": "status",
+                    "task_ids": [t.task_id for t in running]}
         if not running:
             return None
         wanted = target_types(cleaned)

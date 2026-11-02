@@ -93,6 +93,45 @@ def parse_deep_command(text: str) -> dict | None:
     return None
 
 
+# Grenztest 2026-11-02 (echt, Fähigkeiten-Lauf j02): „Was ist beim gründlichen Nachdenken über Mieten oder Kaufen
+# herausgekommen?“ zehn Züge nach dem Ergebnis -> „bisher keine spezifischen Ergebnisse“ — die Antwort war aus den letzten
+# acht Nachrichten gerutscht. Fragen nach dem Ergebnis beantwortet der Code aus `last_answer` (TrinityCore._deep_result_answer).
+_THINKING_RE = re.compile(
+    r"\b(?:gr(?:ü|ue)ndlich\w*\s+(?:nachdenken|nachdenkens|nachgedacht|überlegt|ueberlegt)|nachdenken|nachdenkens|"
+    r"nachgedacht|deep\s+thinking|thinking\s+it\s+through|thought\s+it\s+through)\b", re.IGNORECASE)
+_RESULT_RE = re.compile(
+    r"\b(?:heraus\w*|raus\w*|ergebnis\w*|fazit|resultat\w*|fertig|came\s+out|result\w*|conclusion)\b",
+    re.IGNORECASE)
+_RESULT_ASK_RE = re.compile(r"^\s*(?:und\s+|and\s+)?(?:was|wie|bist|hast|ist|gibt|what|did|are|is)\b", re.IGNORECASE)
+
+
+def parse_deep_result_query(text: str) -> bool:
+    """Fragt die Nachricht nach dem Ergebnis des gründlichen Nachdenkens (ohne ein neues zu starten)?"""
+    if not isinstance(text, str) or not text.strip() or parse_deep_command(text) is not None:
+        return False
+    if len(text.split()) > 25 or not _RESULT_ASK_RE.search(text):
+        return False
+    return bool(_THINKING_RE.search(text) and _RESULT_RE.search(text))
+
+
+_SENTENCE_END_RE = re.compile(r"(?<=[.!?])\s+")
+RESULT_REPLY_MAX_CHARS = 600
+
+
+def _short(answer: str, limit: int = RESULT_REPLY_MAX_CHARS) -> tuple[str, bool]:
+    answer = " ".join(str(answer or "").split())
+    if len(answer) <= limit:
+        return answer, False
+    out = ""
+    for sentence in _SENTENCE_END_RE.split(answer):
+        if out and len(out) + len(sentence) + 1 > limit:
+            break
+        out = f"{out} {sentence}".strip()
+    if len(out) > limit:
+        out = out[:limit].rsplit(" ", 1)[0] + " …"
+    return out, True
+
+
 # --- Prompts ------------------------------------------------------------------
 THINKER_SYSTEM = (
     "Du bist der THINKER in einem Team aus mehreren KI-Modellen. Analysiere die Aufgabe gründlich: "
@@ -241,6 +280,7 @@ class FuguCoordinator:
         self.pending: dict | None = None
         self.task_manager = None             # 2026-10-31: TrinityCore setzt ihn (Presence-Schicht an)
         self.last_result: dict | None = None
+        self.last_answer: dict | None = None     # {"question", "ok", "text", "cancelled"?} — für Rückfragen (2026-11-02)
         self._bg_done: dict[str, int] = {}
         self._bg_evaluated: set[str] = set()
 
@@ -257,6 +297,33 @@ class FuguCoordinator:
             "background_eval": {"enabled": self.bg_enabled, "today": self._bg_done.get(self._today(), 0),
                                 "max_per_day": self.bg_max_per_day},
         }
+
+    def result_reply(self, english: bool = False) -> str:
+        """Antwort auf „Was ist beim gründlichen Nachdenken herausgekommen?“ — aus dem letzten Ergebnis, ohne Modell."""
+        job = getattr(self, "job", None)
+        if job:
+            topic = str(job.get("question") or "").strip()
+            if english:
+                return f"I'm still thinking about “{topic}” — I'll tell you as soon as I'm done." if topic else \
+                    "I'm still thinking — I'll tell you as soon as I'm done."
+            return f"Ich denke noch über „{topic}“ nach — ich melde mich, sobald ich fertig bin." if topic else \
+                "Ich denke noch nach — ich melde mich, sobald ich fertig bin."
+        last = getattr(self, "last_answer", None)
+        if not last:
+            return "I haven't thought anything through in depth yet." if english else \
+                "Ich habe noch nichts gründlich durchdacht."
+        topic = str(last.get("question") or "").strip()
+        if last.get("cancelled"):
+            return (f"The deep thinking about “{topic}” was cancelled." if english
+                    else f"Das gründliche Nachdenken über „{topic}“ wurde abgebrochen.")
+        text, cut = _short(last.get("text", ""))
+        if not last.get("ok"):
+            return text or ("The deep thinking didn't work." if english else "Das gründliche Nachdenken hat leider nicht geklappt.")
+        if english:
+            return f"When I thought about “{topic}”, this came out: {text}" + (
+                " (The full answer is further up in the chat.)" if cut else "")
+        return f"Beim gründlichen Nachdenken über „{topic}“ kam heraus: {text}" + (
+            " (Die ganze Antwort steht weiter oben im Chat.)" if cut else "")
 
     def start_threadsafe(self, command: dict) -> dict:
         """Startet einen Hintergrund-Job und antwortet SOFORT mit einem Satz."""
@@ -353,6 +420,7 @@ class FuguCoordinator:
             # „Stopp“ während des Nachdenkens (2026-10-31): die Presence-Schicht hat den Abbruch schon bestätigt
             self.last_result = {"id": job["id"], "mode": job["mode"], "question": question[:200], "ok": False,
                                 "cancelled": True, "finished_at": _now_iso()}
+            self.last_answer = {"question": question[:200], "ok": False, "cancelled": True, "text": ""}
             self._broadcast({"type": "fugu_result", **self.last_result})
             self_optimize.log_event("fugu_cancelled", job_id=job["id"], question=question[:200])
             return
@@ -368,6 +436,8 @@ class FuguCoordinator:
                 "Das gründliche Nachdenken hat leider nicht geklappt"
                 + (f" ({result.get('error')})." if result.get("error") else ".")
             )
+        self.last_answer = {"question": question[:200], "ok": bool(result.get("ok")),
+                            "text": result["answer"] if result.get("ok") else chat_text}
         self.last_result = {
             "id": job["id"], "mode": job["mode"], "question": question[:200], "ok": bool(result.get("ok")),
             "score": result.get("score"), "roles": result.get("roles"), "rounds": result.get("rounds"),
