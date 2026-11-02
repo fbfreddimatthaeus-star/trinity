@@ -121,6 +121,7 @@
     "reflex_enabled": true,
     "reflex_model": "qwen2.5:7b",
     "followup_math": true,
+    "prompt_guard": true,
     "followup_reference": true,
     "strip_fillers": true,
     "spoken_max_words": 70,
