@@ -40,13 +40,16 @@ from __future__ import annotations
 import json
 import logging
 import re
+import shutil
 import threading
 import time
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from backend.services import challenge_service, change_check, self_optimize
+from backend.services import extensions as extensions_service
 from backend.services.config import get as cfg_get
+from backend.services.extensions import ExtensionManager
 from backend.services.git_workspace_service import WORKTREES_DIR
 from backend.services.task_manager import TaskCancelled
 
@@ -60,6 +63,8 @@ LAST_DEPLOY_MARKER = WORKTREES_DIR.parent / "last_deploy.json"
 # Zustände, in denen garantiert (noch) ein Worktree existieren könnte —
 # bei einem Neustart mitten in einem dieser Zustände wird er verworfen.
 _RESUMABLE_UNSAFE_STATUSES = ("codegen_running", "testing")
+# 7.2 Schritt 3 (2026-11-07): hier liegt eine vorgeschlagene Erweiterung bis zur Genehmigung — nie in extensions/
+EXTENSION_STAGING_DIR = WORKTREES_DIR.parent / "extensions"
 
 
 class SelfDevOrchestrator:
@@ -99,6 +104,8 @@ class SelfDevOrchestrator:
         self.git_workspace = git_workspace_service
         self.broadcast = broadcast_fn
         self.restart = restart_fn
+        # 7.2 Schritt 3: genehmigte Erweiterungen anlegen und aktivieren (dasselbe settings-Dict wie TrinityCore)
+        self.extensions = ExtensionManager(settings)
         # 2026-10-31: TrinityCore setzt hier den Zwischenstand für den TaskManager (stage_fn(label, anteil)); läuft
         # die Pipeline als Aufgabe, darf stage_fn zwischen zwei Schritten TaskCancelled werfen (Nutzer bricht ab)
         self.stage_fn = None
@@ -173,6 +180,9 @@ class SelfDevOrchestrator:
         suggestion = self_optimize.get_suggestion_by_id(suggestion_id)
         if suggestion is None:
             return
+        if suggestion.get("category") == "new_extension":
+            self._run_extension_pipeline(suggestion_id, suggestion)
+            return
 
         self._stage("Lege einen Arbeitszweig an", 0.2)
         base_sha = self.git_workspace.snapshot_live_state()
@@ -246,6 +256,152 @@ class SelfDevOrchestrator:
 
         self._stage("Frage dich per Telegram nach der Freigabe", 0.95)
         self._request_approval(suggestion_id, worktree_path, suggestion, test_entry)
+
+    # ------------------------------------------------------------------
+    # Erweiterung statt Kern-Diff (Zieldatei 7.2 Schritt 3, Kriterium 2; Nutzer-Freigabe 2026-11-07)
+    # ------------------------------------------------------------------
+    def _run_extension_pipeline(self, suggestion_id: str, suggestion: dict) -> None:
+        """Kein Worktree, kein Codegen, kein Neustart: bauen -> prüfen (dieselben Regeln wie für jede Erweiterung,
+        dazu ein Rauchtest der Stichwörter) -> Telegram mit Manifest, Rechten und Inhalt -> nach der Genehmigung
+        anlegen und genau diesen Stand aktivieren (_install_extension)."""
+        self._stage("Baue die Erweiterung", 0.3)
+        self_optimize.update_suggestion(suggestion_id, status="testing")
+        folder = self._stage_extension(suggestion_id, suggestion.get("extension") or {})
+        ext = extensions_service.load_extension(folder) if folder is not None else None
+        if ext is None or not ext.valid:
+            self._discard_staging(suggestion_id)
+            reason = "; ".join(ext.errors) if ext is not None else "Erweiterung unvollständig"
+            self._fail(suggestion_id, "test_failed", f"Erweiterung ungültig: {reason}")
+            return
+        self._stage("Prüfe die Erweiterung", 0.6)
+        probe = self._probe_extension(ext, suggestion)
+        self_optimize.update_suggestion(suggestion_id, probe=probe, extension_fingerprint=ext.fingerprint)
+        if not probe["ok"]:
+            self._discard_staging(suggestion_id)
+            self._fail(suggestion_id, "test_failed", "Rauchtest nicht bestanden: " + "; ".join(probe["problems"]))
+            return
+        self._stage("Frage dich per Telegram nach der Freigabe", 0.95)
+        self._request_approval(suggestion_id, "", {**suggestion, "probe": probe, "extension_fingerprint": ext.fingerprint}, {})
+
+    @staticmethod
+    def _stage_extension(suggestion_id: str, spec: dict) -> Path | None:
+        """Schreibt Manifest und Inhaltsdatei nach EXTENSION_STAGING_DIR/<vorschlag>/<id>/. Nur gültige ids und die
+        festen Dateinamen der Typen — der Vorschlag kommt aus einer Datei, die ein Modell mitgefüllt hat."""
+        ext_id, manifest, files = spec.get("id"), spec.get("manifest"), spec.get("files")
+        allowed = set(extensions_service.CONTENT_FILES.values())
+        if (not isinstance(ext_id, str) or not extensions_service.ID_RE.match(ext_id) or not isinstance(manifest, dict)
+                or not isinstance(files, dict) or not files or not set(files) <= allowed):
+            return None
+        folder = EXTENSION_STAGING_DIR / suggestion_id / ext_id
+        try:
+            shutil.rmtree(folder.parent, ignore_errors=True)
+            folder.mkdir(parents=True)
+            (folder / "manifest.json").write_text(json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8")
+            for name, content in files.items():
+                text = content if isinstance(content, str) else json.dumps(content, ensure_ascii=False, indent=2)
+                (folder / name).write_text(text, encoding="utf-8")
+        except OSError as exc:
+            logger.warning("Erweiterung für %s konnte nicht vorbereitet werden: %s", suggestion_id, exc)
+            return None
+        return folder
+
+    @staticmethod
+    def _discard_staging(suggestion_id: str) -> None:
+        shutil.rmtree(EXTENSION_STAGING_DIR / suggestion_id, ignore_errors=True)
+
+    @staticmethod
+    def _probe_extension(ext, suggestion: dict) -> dict:
+        """Rauchtest wie 4.2a, ohne Modell: ein Skill muss mindestens die Hälfte der Anfragen erkennen, aus denen er
+        entstand (und die kein eingebauter Befehl abfängt — sonst käme er nie dran), und darf keine fremde Anfrage
+        der letzten 14 Tage kapern (gleiche Regel wie beim Erzeugen)."""
+        if ext.type != "skill":
+            return {"ok": True, "problems": [], "kind": ext.type}
+        from backend.agents.orchestrator import classify_intent, keyword_hit
+
+        keywords = list(ext.content["keywords"])
+        examples = [str(t) for t in suggestion.get("examples") or [] if str(t).strip()]
+        matched = [t for t in examples
+                   if classify_intent(t) == "chat" and any(keyword_hit(k, t.lower()) for k in keywords)]
+        members = set(examples)
+        foreign = [t for t in self_optimize.recent_user_requests() if t not in members]
+        _, broad = self_optimize._narrow_keywords(keywords, examples, foreign)
+        problems = []
+        if len(matched) * 2 < len(examples) or not examples:
+            problems.append(f"erkennt nur {len(matched)} von {len(examples)} Beispiel-Anfragen")
+        if broad:
+            problems.append(f"zu allgemeine Stichwörter: {', '.join(broad)}")
+        return {"ok": not problems, "problems": problems, "kind": "skill", "examples_matched": len(matched),
+                "examples": len(examples), "foreign_checked": len(foreign), "keywords": keywords}
+
+    @staticmethod
+    def _build_extension_proof_text(suggestion: dict) -> str:
+        """Was genehmigt wird: Art, Rechte, wirksamer Inhalt, Rauchtest — es ist Konfiguration, kein Code."""
+        spec = suggestion.get("extension") or {}
+        manifest = spec.get("manifest") or {}
+        ext_type = str(manifest.get("type") or "")
+        content = next(iter((spec.get("files") or {}).values()), None)
+        preview = extensions_service.content_preview(extensions_service.Extension(
+            id=str(spec.get("id") or ""), path=Path("."), manifest=manifest, content=content))
+        rights = "; ".join(extensions_service.PERMISSIONS.get(p, p) for p in manifest.get("permissions") or [])
+        probe = suggestion.get("probe") or {}
+        probe_line = ""
+        if probe.get("kind") == "skill":
+            probe_line = (f"🧪 Rauchtest: erkennt {probe.get('examples_matched', '?')} von {probe.get('examples', '?')} "
+                          f"Beispiel-Anfragen, kapert keine von {probe.get('foreign_checked', 0)} anderen Anfragen "
+                          "der letzten 14 Tage\n")
+        return (
+            "🧩 Trinity schlägt eine neue Erweiterung vor\n\n"
+            f"Vorschlag: {suggestion.get('description', '')}\n"
+            f"Grund: {suggestion.get('rationale', '')}\n"
+            f"Art: {extensions_service.TYPE_LABELS.get(ext_type, ext_type)} · Herkunft: selbst erstellt\n"
+            f"Rechte: {rights or 'keine'}\n"
+            "Datenzugriffe: keine · eigenes Netzwerk: keins\n"
+            + "".join(f"{line}\n" for line in preview) + "\n" + probe_line +
+            "Am Kern ändert sich nichts, ein Neustart ist nicht nötig. Rückgängig jederzeit im Panel „Add-ons“.\n\n"
+            "Soll ich die Erweiterung anlegen und aktivieren?"
+        )
+
+    def _install_extension(self, suggestion_id: str, suggestion: dict) -> None:
+        """Nach der Genehmigung: in extensions/ kopieren und GENAU den gezeigten Stand aktivieren (Fingerabdruck aus
+        der Prüfung) — die Genehmigung gilt als Freigabe (Nutzer-Entscheidung 2026-11-07)."""
+        self_optimize.update_suggestion(suggestion_id, status="deploying")
+        spec = suggestion.get("extension") or {}
+        ext_id = str(spec.get("id") or "")
+        name = str((spec.get("manifest") or {}).get("name") or ext_id)
+        source = EXTENSION_STAGING_DIR / suggestion_id / ext_id
+        target = extensions_service.EXTENSIONS_DIR / ext_id
+        error = None
+        if not extensions_service.ID_RE.match(ext_id) or not source.is_dir():
+            error = "die vorbereitete Erweiterung fehlt"
+        elif target.exists():
+            error = f"es gibt schon eine Erweiterung „{ext_id}“"
+        else:
+            try:
+                target.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copytree(source, target)
+            except OSError as exc:
+                error = f"konnte nicht anlegen: {exc}"
+            else:
+                ok, message = self.extensions.activate(ext_id, str(suggestion.get("extension_fingerprint") or ""))
+                if not ok:
+                    error = message
+                    shutil.rmtree(target, ignore_errors=True)
+        self._discard_staging(suggestion_id)
+        if error is not None:
+            self_optimize.update_suggestion(suggestion_id, status="deploy_failed", error=error)
+            failure = f"⚠️ Erweiterung nicht angelegt: {error}"
+            self.telegram.send_message_sync(failure)
+            self._safe_broadcast({"type": "notify", "level": "critical", "text": failure})
+            return
+        self_optimize.update_suggestion(suggestion_id, status="deployed", deploy={
+            "deployed_at": datetime.now(timezone.utc).isoformat(), "extension_id": ext_id,
+            "auto_approved": False, "restart_triggered": False,
+        })
+        confirmation = (f"✅ Genehmigt — die Erweiterung „{name}“ ist angelegt und aktiv. Am Kern hat sich nichts "
+                        "geändert. Rückgängig: Panel „Add-ons“ → Deaktivieren oder Löschen.")
+        self.telegram.send_message_sync(confirmation)
+        self._safe_broadcast({"type": "message", "role": "trinity", "text": confirmation})
+        self._safe_broadcast(self.extensions.info())
 
     def _generate_applicable_patch(self, suggestion: dict, worktree_path: str) -> str | None:
         """Ein Versuch + EIN Reparatur-Retry mit dem echten Fehler (nur ein
@@ -362,8 +518,15 @@ class SelfDevOrchestrator:
         self._safe_broadcast({"type": "notify", "level": "info", "text": text})
 
     def _request_approval(self, suggestion_id: str, worktree_path: str, suggestion: dict, test_entry: dict) -> None:
-        proof_text = self._build_proof_text(suggestion, test_entry)
+        is_extension = suggestion.get("category") == "new_extension"
+        proof_text = (self._build_extension_proof_text(suggestion) if is_extension
+                      else self._build_proof_text(suggestion, test_entry))
         message_id = self.telegram.send_approval_request(suggestion_id, proof_text)
+        if message_id is None and is_extension:
+            self._discard_staging(suggestion_id)
+            self_optimize.update_suggestion(suggestion_id, status="proposed", approval={"error": "Telegram nicht erreichbar"})
+            logger.warning("Genehmigungs-Anfrage für %s nicht zustellbar — zurück auf 'proposed'", suggestion_id)
+            return
         if message_id is None:
             # Telegram nicht erreichbar — KEIN Genehmigungskanal verfügbar,
             # also auch keine Genehmigung möglich (Regel ④). Zurück auf
@@ -453,10 +616,16 @@ class SelfDevOrchestrator:
         })
 
         worktree_path = str(WORKTREES_DIR / suggestion_id)
-        if decision == "approve":
+        is_extension = suggestion.get("category") == "new_extension"
+        if decision == "approve" and is_extension:
+            self._install_extension(suggestion_id, suggestion)
+        elif decision == "approve":
             self._deploy(suggestion_id, worktree_path, suggestion, auto_approved=False)
         else:
-            self.git_workspace.discard_worktree(suggestion_id)
+            if is_extension:
+                self._discard_staging(suggestion_id)
+            else:
+                self.git_workspace.discard_worktree(suggestion_id)
             self_optimize.update_suggestion(
                 suggestion_id,
                 status="rolled_back",
@@ -609,7 +778,10 @@ class SelfDevOrchestrator:
                 continue
             if now < expires_at:
                 continue
-            self.git_workspace.discard_worktree(entry["id"])
+            if entry.get("category") == "new_extension":
+                self._discard_staging(entry["id"])
+            else:
+                self.git_workspace.discard_worktree(entry["id"])
             self_optimize.update_suggestion(
                 entry["id"], status="expired",
                 rollback={"rolled_back_at": now.isoformat(), "reason": "Genehmigungs-Timeout"},

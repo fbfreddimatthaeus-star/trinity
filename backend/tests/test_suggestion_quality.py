@@ -388,7 +388,7 @@ def test_a_self_dev_cycle_without_evidence_says_so_instead_of_staying_silent(mon
     core.telegram = MagicMock()
     core.notify = MagicMock()
     monkeypatch.setattr(self_optimize, "run_nightly_analysis", lambda model_router=None: None)
-    monkeypatch.setattr(self_optimize, "generate_new_intent_suggestion", lambda *a, **k: None)
+    monkeypatch.setattr(self_optimize, "generate_new_skill_suggestion", lambda *a, **k: None)
     monkeypatch.setattr(self_optimize, "generate_structured_suggestion", lambda *a, **k: None)
     core.trigger_self_dev_cycle()
     text = core.telegram.send_message_sync.call_args.args[0]
@@ -403,7 +403,7 @@ def test_the_cycle_hands_the_planner_to_the_generator(monkeypatch):
     core = make_core()
     core.self_dev = MagicMock(enabled=True)
     monkeypatch.setattr(self_optimize, "run_nightly_analysis", lambda model_router=None: None)
-    monkeypatch.setattr(self_optimize, "generate_new_intent_suggestion", lambda *a, **k: None)
+    monkeypatch.setattr(self_optimize, "generate_new_skill_suggestion", lambda *a, **k: None)
     generic = MagicMock(return_value={"id": "sd-1"})
     monkeypatch.setattr(self_optimize, "generate_structured_suggestion", generic)
     core.trigger_self_dev_cycle()

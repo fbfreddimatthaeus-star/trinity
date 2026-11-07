@@ -25,6 +25,7 @@ import json
 import logging
 import re
 import secrets
+import tempfile
 import threading
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -1341,6 +1342,17 @@ def learned_intent_examples(intent_name: str) -> list[str]:
     return []
 
 
+def _narrow_keywords(keywords: list[str], examples: list[str], others: list[str] | None) -> tuple[list[str], list[str]]:
+    """Zu allgemein ist ein Stichwort nur, wenn es eine FREMDE Anfrage trifft — eine, die mit der Gruppe nichts außer
+    diesem Stichwort teilt („Ich wandere am Rhein“ vs. „rhein“). Eine knapp nicht gruppierte Schwester-Frage („Wie ist
+    der Rheinpegel in Köln?“ teilt „köln“) zählt nicht. Gibt (übrige, zu allgemeine) zurück."""
+    group_words = _request_words(" ".join(examples))
+    broad = [k for k in keywords if any(
+        _keyword_matches(k, other) and not ((_request_words(other) & group_words) - _request_words(k.replace("+", " ")))
+        for other in others or [])]
+    return [k for k in keywords if k not in broad], broad
+
+
 def _describe_new_intent(model_router, group: dict[str, Any], others: list[str] | None = None) -> dict[str, Any] | None:
     """Das Modell entscheidet, ob sich ein eigener Befehl lohnt, und beschreibt ihn.
     Grüße, Smalltalk und Wissensfragen beantwortet der Chat ohnehin gut — kein Intent.
@@ -1389,14 +1401,7 @@ def _describe_new_intent(model_router, group: dict[str, Any], others: list[str] 
         behavior = str(idea.get("behavior") or "").strip()
         if not name or not behavior:
             return None
-        # Zu allgemein ist ein Stichwort nur, wenn es eine FREMDE Anfrage trifft — eine, die mit der
-        # Gruppe nichts außer diesem Stichwort teilt („Ich wandere am Rhein“ vs. „rhein“). Eine knapp
-        # nicht gruppierte Schwester-Frage („Wie ist der Rheinpegel in Köln?“ teilt „köln“) zählt nicht.
-        group_words = _request_words(" ".join(examples))
-        broad = [k for k in keywords if any(
-            _keyword_matches(k, other) and not ((_request_words(other) & group_words) - _request_words(k.replace("+", " ")))
-            for other in others or [])]
-        keywords = [k for k in keywords if k not in broad]
+        keywords, broad = _narrow_keywords(keywords, examples, others)
         hits = _keyword_coverage(keywords, examples)
         if keywords and hits * 2 >= len(examples):
             return {"name": name, "keywords": keywords, "behavior": behavior}
@@ -1418,31 +1423,13 @@ def generate_new_intent_suggestion(model_router, decisions=None, now: datetime |
     if model_router is None:
         return None
     now = now or datetime.now(timezone.utc)
-    cutoff = now - timedelta(days=NEW_INTENT_LOOKBACK_DAYS)
-    recent = []
-    for entry in _read_interactions():
-        try:
-            if entry.get("type") == "interaction" and datetime.fromisoformat(entry["timestamp"]) >= cutoff:
-                recent.append(entry)
-        except (KeyError, TypeError, ValueError):
-            continue
-    groups = find_repeated_requests(recent, decisions)
-    if not groups:
-        return None
     valid, reason = validate_target_files([NEW_INTENT_TARGET])
     if not valid:
         logger.warning("Neuer-Intent-Vorschlag: Ziel %s nicht zulässig (%s)", NEW_INTENT_TARGET, reason)
         return None
-    known = [_request_words(" ".join(e.get("examples") or [])) for e in _read_optimize_queue() if e.get("category") == "new_intent"]
-    for group in groups:
-        words = _request_words(" ".join(group["examples"]))
-        if any(_overlap(words, old) >= 0.5 for old in known):
-            continue
-        members = set(group["examples"])
-        others = [str(e.get("user_text") or "") for e in recent if str(e.get("user_text") or "").strip() not in members]
+    for group, others in _new_request_groups(decisions, now):
         idea = _describe_new_intent(model_router, group, others)
         if idea is None:
-            known.append(words)
             continue
         first = group["examples"][0]
         description = (
@@ -1474,14 +1461,196 @@ def generate_new_intent_suggestion(model_router, decisions=None, now: datetime |
             "status": "proposed",
             "mentioned": False,
         }
-        queue = _read_optimize_queue()
-        queue.append(entry)
-        try:
-            OPTIMIZE_QUEUE_PATH.parent.mkdir(parents=True, exist_ok=True)
-            OPTIMIZE_QUEUE_PATH.write_text(json.dumps(queue, ensure_ascii=False, indent=2), encoding="utf-8")
-        except OSError as exc:
-            logger.warning("Konnte Neuer-Intent-Vorschlag nicht schreiben: %s", exc)
+        if not _queue_suggestion(entry):
             return None
         logger.info("Neuer-Intent-Vorschlag %s: „%s“ (%d Wiederholungen)", entry["id"], idea["name"], group["count"])
+        return entry
+    return None
+
+
+def _new_request_groups(decisions, now: datetime):
+    """Gruppen wiederholter, nur als Chat beantworteter Anfragen der letzten 14 Tage (größte zuerst), die noch nie
+    vorgeschlagen wurden — je mit den übrigen Anfragen des Nutzers (für die Prüfung „zu allgemein“). Eine Gruppe wird
+    nur EINMAL vorgeschlagen, auch nach Ablehnung, ob als Intent oder als Skill-Erweiterung."""
+    cutoff = now - timedelta(days=NEW_INTENT_LOOKBACK_DAYS)
+    recent = []
+    for entry in _read_interactions():
+        try:
+            if entry.get("type") == "interaction" and datetime.fromisoformat(entry["timestamp"]) >= cutoff:
+                recent.append(entry)
+        except (KeyError, TypeError, ValueError):
+            continue
+    groups = find_repeated_requests(recent, decisions)
+    if not groups:
+        return
+    known = [_request_words(" ".join(e.get("examples") or [])) for e in _read_optimize_queue()
+             if e.get("category") in ("new_intent", "new_extension")]
+    for group in groups:
+        words = _request_words(" ".join(group["examples"]))
+        if any(_overlap(words, old) >= 0.5 for old in known):
+            continue
+        known.append(words)
+        members = set(group["examples"])
+        yield group, [str(e.get("user_text") or "") for e in recent
+                      if str(e.get("user_text") or "").strip() not in members]
+
+
+def _queue_suggestion(entry: dict[str, Any]) -> bool:
+    queue = _read_optimize_queue()
+    queue.append(entry)
+    try:
+        OPTIMIZE_QUEUE_PATH.parent.mkdir(parents=True, exist_ok=True)
+        OPTIMIZE_QUEUE_PATH.write_text(json.dumps(queue, ensure_ascii=False, indent=2), encoding="utf-8")
+    except OSError as exc:
+        logger.warning("Konnte Vorschlag %s nicht schreiben: %s", entry.get("id"), exc)
+        return False
+    return True
+
+
+# ---------------------------------------------------------------------------
+# Zieldatei 7.2 Schritt 3 (2026-11-07, Nutzer-Freigabe): neue Befehle als Skill-Erweiterung statt als Code in
+# orchestrator.py — die Selbstentwicklung ändert dafür den Kern nicht mehr (Kriterium 2). Fehlerbehebungen am Kern
+# bleiben Kern-Diff, bis es den Entwicklermodus gibt (Nutzer-Entscheidung 2026-11-07).
+# ---------------------------------------------------------------------------
+NEW_SKILL_KINDS = ("research", "weather", "prompt", "answer")
+_NEW_SKILL_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "worth_it": {"type": "boolean"},
+        "skill_name": {"type": "string"},
+        "keywords": {"type": "array", "items": {"type": "string"}},
+        "kind": {"type": "string", "enum": list(NEW_SKILL_KINDS)},
+        "text": {"type": "string"},
+        "description": {"type": "string"},
+    },
+    "required": ["worth_it", "skill_name", "keywords", "kind", "text", "description"],
+}
+
+
+def skill_extension(name: str, keywords: list[str], kind: str, text: str, description: str) -> dict[str, Any] | None:
+    """Manifest + skill.json aus einer Idee; None, wenn extensions.load_extension sie ablehnt (dieselben Regeln wie
+    für jede andere Erweiterung, z.B. nur lesende Dienste, genau die nötigen Rechte)."""
+    from backend.services import extensions
+
+    slug = re.sub(r"[^a-z0-9]+", "-", name.lower().translate(str.maketrans("äöüß", "aous"))).strip("-")[:40]
+    ext_id = f"skill-{slug}" if slug else "skill-neu"
+    text = str(text or "").strip()
+    content: dict[str, Any] = {"keywords": keywords}
+    if kind in extensions.SKILL_ACTIONS:
+        content.update(action=kind, query=text if "{text}" in text else (f"{text}: {{text}}" if text else "{text}"))
+    elif kind == "prompt":
+        content["prompt"] = text if "{text}" in text else f"{text}\n\nAnfrage: {{text}}"
+    else:
+        content["answer"] = text
+    manifest = {
+        "id": ext_id, "name": name.strip()[:80] or ext_id, "version": "1.0.0", "origin": "self", "type": "skill",
+        "description": description.strip()[:300] or name, "data_access": [], "network": [], "depends": [],
+        "permissions": sorted(extensions._needed_permissions("skill", content)),
+    }
+    with tempfile.TemporaryDirectory(prefix="trinity-skill-") as tmp:
+        folder = Path(tmp) / ext_id
+        folder.mkdir()
+        (folder / "manifest.json").write_text(json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8")
+        (folder / "skill.json").write_text(json.dumps(content, ensure_ascii=False, indent=2), encoding="utf-8")
+        checked = extensions.load_extension(folder)
+    if not checked.valid:
+        logger.info("Skill-Idee %s abgelehnt: %s", ext_id, "; ".join(checked.errors))
+        return None
+    return {"id": ext_id, "manifest": manifest, "files": {"skill.json": content}}
+
+
+def _describe_new_skill(model_router, group: dict[str, Any], others: list[str] | None = None) -> dict[str, Any] | None:
+    """Wie _describe_new_intent, aber das Ergebnis ist eine Skill-Erweiterung aus festen Bausteinen (kein Code):
+    vorhandene Recherche, vorhandener Wetterdienst, Vorlage fürs lokale Modell oder feste Antwort."""
+    examples = group["examples"][:10]
+    listing = "\n".join(f"- {text}" for text in examples)
+    prompt = (
+        f"Diese Anfrage kam in den letzten {NEW_INTENT_LOOKBACK_DAYS} Tagen {group['count']}-mal, und Trinity "
+        f"hat sie jedes Mal nur als allgemeinen Chat beantwortet:\n{listing}\n\n"
+        "Lohnt sich ein eigener Skill mit fester Erkennung? Ja nur, wenn eine feste Handlung klar besser wäre als "
+        "eine Chat-Antwort. Grüße, Smalltalk, Dank und allgemeine Wissensfragen: nein.\n"
+        "Ein Skill kann genau eins (kind):\n"
+        "- research: aktuelle Informationen über Trinitys Web-Recherche holen; text = Suchanfrage mit {text} an der "
+        "Stelle der Nutzer-Nachricht, z.B. „Aktueller Pegel des Rheins bei Köln: {text}“\n"
+        "- weather: Trinitys Wetterdienst fragen; text = „{text}“ oder mit festem Ort „Wetter in Kassel: {text}“\n"
+        "- prompt: das lokale Sprachmodell mit einer festen Anleitung antworten lassen; text = Anleitung mit {text}\n"
+        "- answer: immer dieselbe feste Auskunft; text = genau diese Antwort (nur, wenn sie sich nie ändert)\n"
+        "Keine anderen Datenquellen, keine PC-Steuerung.\n"
+        "Antworte nur mit JSON: worth_it (true/false), skill_name (kurzer deutscher Name), keywords (2-6 Wörter oder "
+        "Wortgruppen in Kleinbuchstaben, die WÖRTLICH in möglichst vielen der Anfragen oben vorkommen — keine "
+        "allgemeinen Wörter wie Ortsnamen allein; müssen zwei Wörter an beliebiger Stelle zusammen vorkommen, "
+        "verbinde sie mit +, z.B. „rhein+pegel“), kind, text, description (1 Satz: was der Skill tut)."
+    )
+    for attempt in range(2):
+        try:
+            result = model_router.ask(
+                "Du prüfst für einen Sprachassistenten, ob wiederkehrende Anfragen einen eigenen Skill brauchen. "
+                "Du antwortest ausschließlich mit JSON.",
+                [{"role": "user", "content": prompt}], task_type="default", response_format=_NEW_SKILL_SCHEMA,
+            )
+        except Exception as exc:  # noqa: BLE001 — Regel 5: nie crashen
+            logger.warning("Neuer-Skill-Prüfung fehlgeschlagen: %s", exc)
+            return None
+        raw = str((result or {}).get("text") or "").strip()
+        fence = _JSON_FENCE_RE.search(raw)
+        try:
+            idea = json.loads(fence.group(1).strip() if fence else raw)
+        except json.JSONDecodeError:
+            logger.info("Neuer-Skill-Prüfung: kein gültiges JSON: %r", raw[:200])
+            return None
+        if not isinstance(idea, dict) or idea.get("worth_it") is not True or idea.get("kind") not in NEW_SKILL_KINDS:
+            return None
+        name, text = str(idea.get("skill_name") or "").strip(), str(idea.get("text") or "").strip()
+        if not name or (idea["kind"] in ("prompt", "answer") and not text):
+            return None
+        keywords, broad = _narrow_keywords(_usable_keywords(idea.get("keywords")), examples, others)
+        hits = _keyword_coverage(keywords, examples)
+        if keywords and hits * 2 >= len(examples):
+            extension = skill_extension(name, keywords, idea["kind"], text, str(idea.get("description") or ""))
+            return None if extension is None else {"extension": extension, "keywords": keywords,
+                                                    "description": str(idea.get("description") or name).strip()}
+        logger.info("Neuer Skill %s: Stichwörter %s treffen %d von %d Anfragen (zu allgemein: %s)",
+                    name, keywords, hits, len(examples), broad)
+        if attempt == 0:
+            prompt += (f"\n\nDeine Stichwörter {keywords} treffen nur {hits} von {len(examples)} Anfragen. Wähle "
+                       "Wörter oder Wortgruppen, die wörtlich (klein geschrieben) in den Anfragen stehen.")
+            if broad:
+                prompt += f" Zu allgemein, weil sie auch in ganz anderen Anfragen vorkommen: {broad}."
+    return None
+
+
+def generate_new_skill_suggestion(model_router, decisions=None, now: datetime | None = None) -> dict[str, Any] | None:
+    """Die größte Gruppe wiederholter, nur als Chat beantworteter Anfragen (≥ 5 in 14 Tagen) als Vorschlag für eine
+    Skill-Erweiterung (category new_extension) — die Pipeline (SelfDevOrchestrator) prüft sie, fragt per Telegram und
+    legt sie erst nach der Genehmigung an. None, wenn nichts ansteht — nie eine Exception."""
+    if model_router is None:
+        return None
+    now = now or datetime.now(timezone.utc)
+    for group, others in _new_request_groups(decisions, now):
+        idea = _describe_new_skill(model_router, group, others)
+        if idea is None:
+            continue
+        extension = idea["extension"]
+        description = f"Neue Skill-Erweiterung „{extension['manifest']['name']}“: {idea['description']}"
+        entry = {
+            "id": _new_suggestion_id(),
+            "created_at": now.isoformat(),
+            "timestamp": now.isoformat(),
+            "based_on_interactions": group["count"],
+            "suggestion": description,
+            "description": description,
+            "rationale": (f"{group['count']}-mal in {NEW_INTENT_LOOKBACK_DAYS} Tagen ohne passenden Befehl gefragt, "
+                          f"z.B. „{group['examples'][0]}“ — bisher nur als allgemeiner Chat beantwortet."),
+            "target_files": [],
+            "category": "new_extension",
+            "extension": extension,
+            "keywords": idea["keywords"],
+            "examples": group["examples"][:10],
+            "status": "proposed",
+            "mentioned": False,
+        }
+        if not _queue_suggestion(entry):
+            return None
+        logger.info("Skill-Vorschlag %s: „%s“ (%d Wiederholungen)", entry["id"], extension["id"], group["count"])
         return entry
     return None

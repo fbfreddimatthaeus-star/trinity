@@ -2430,8 +2430,9 @@ def test_self_dev_cycle_prefers_a_new_intent_for_repeated_requests(monkeypatch):
     monkeypatch.setattr(self_optimize, "run_nightly_analysis", lambda model_router=None: None)
     generic = MagicMock(return_value={"id": "sd-allgemein"})
     monkeypatch.setattr(self_optimize, "generate_structured_suggestion", generic)
+    # seit 2026-11-07 (Zieldatei 7.2 Schritt 3): als Skill-Erweiterung statt als Intent im Kern
     new_intent = MagicMock(return_value={"id": "sd-intent"})
-    monkeypatch.setattr(self_optimize, "generate_new_intent_suggestion", new_intent)
+    monkeypatch.setattr(self_optimize, "generate_new_skill_suggestion", new_intent)
     core.trigger_self_dev_cycle()
     new_intent.assert_called_once_with(core.router, decisions=core.decision_engine)
     generic.assert_not_called()

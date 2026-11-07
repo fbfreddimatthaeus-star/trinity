@@ -76,7 +76,7 @@
 | Nr. | Kriterium | Stand | Was fehlt |
 |---|---|---|---|
 | 1 | Erweiterungssystem | IMPLEMENTIERT | Manifest, Loader, Prüfung von Rechten und Hash, Freigabe genau des gezeigten Stands, Aktivieren/Deaktivieren/Löschen im HUD (07.11.). Grenzen: unten |
-| 2 | Selbstentwicklung über Erweiterungen | GEPLANT | jetzt möglich (7.2 Schritt 3) |
+| 2 | Selbstentwicklung über Erweiterungen | PROTOTYP | neue Befehle werden Skill-Erweiterungen (07.11.); Stilwünsche als Verhalten, Benchmark (B.12) und Live-Lauf fehlen noch |
 | 3 | Key-Slots | PROTOTYP | Slots + Test-Knopf im Models-Panel. Fehlt: Speicher (heute Klartext in `settings.json`, kein Credential Manager/DPAPI, `keyring` nicht installiert) und Migration. Schreiber: Models-Panel, Setup. Leser: `config.py`, `settings-io.js`, Display. Kopien: Sandkästen in `%TEMP%\trinity-*`, Sicherung im Privatordner |
 | 4 | Modellauswahl | PROTOTYP | `llm_routing` je Aufgabe, Modelllisten nur für Gemini/Groq/OpenRouter live geprüft |
 | 5 | Datenschleuse | IMPLEMENTIERT | — |
@@ -243,3 +243,23 @@
   - Ein eingebauter Befehl geht weiter vor: „Regenschirm“ ist schon Wetter.
 - **Tests:** Backend 2971 grün, Electron 322.
 - **Nächster Schritt:** 3b. Die Selbstentwicklung legt neue Befehle als Skill-Erweiterung an statt als Code in `orchestrator.py`.
+
+
+### 2026-11-07 — Selbstentwicklung legt neue Befehle als Skill-Erweiterung an (7.2 Schritt 3, Teil b)
+
+- **Zwei weitere Security-Befunde behoben:**
+  - Skill-Vorlagen dürfen keine URL, keine Browser-Freigabe und keine Video-Auslöser enthalten (`c8deb1f`). `handle_research` entscheidet am Text darüber.
+  - Vorlagen mit Steuerzeichen werden abgelehnt, und geprüft wird derselbe Wert, der gespeichert wird (`3c4c053`).
+- **Vorschlag:** `self_optimize.generate_new_skill_suggestion` ersetzt im Zyklus `generate_new_intent_suggestion`. Erkennung wiederholter Anfragen und Stichwort-Prüfung sind dieselben; Gruppensuche und Prüfung „zu allgemein“ teilen sich beide Wege.
+  - Das Modell wählt eine Art: Recherche, Wetter, Vorlage fürs lokale Modell oder feste Antwort.
+  - `skill_extension` baut daraus Manifest und `skill.json` mit genau den nötigen Rechten und prüft sie mit `load_extension`.
+  - In der Queue landet `category: new_extension` ohne `target_files`.
+- **Pipeline** (`SelfDevOrchestrator._run_extension_pipeline`), ohne Worktree, Codegen und Neustart:
+  - Die Erweiterung wird in `.selfdev/extensions/<vorschlag>/` vorbereitet, geprüft und dem Rauchtest unterzogen. Sie muss die Hälfte der Ursprungs-Anfragen erkennen, die kein eingebauter Befehl abfängt, und darf keine fremde Anfrage der letzten 14 Tage kapern.
+  - Danach kommt die Telegram-Nachricht mit Art, Rechten, Inhalt und Rauchtest.
+  - Genehmigen: Die Erweiterung wird nach `extensions/` kopiert, und genau der geprüfte Fingerabdruck wird aktiviert. Eine vorhandene gleichnamige Erweiterung wird nie überschrieben.
+  - Ablehnen oder Ablauf: Die Vorbereitung wird gelöscht. Die Wirkungs-Rückfrage nach 24 h gilt auch für Erweiterungen.
+  - Ein manipulierter Queue-Eintrag (`id: ../../config`) schreibt nichts außerhalb der Vorbereitung.
+- **Kern-Diffs** (Fehlerbehebungen, `generate_structured_suggestion`) laufen wie bisher (deine Entscheidung).
+- **Tests:** neu `test_self_dev_extension.py` (8). Backend 2984 grün, Electron 322.
+- **Nächster Schritt:** 3c, Stilkorrekturen werden Verhaltens-Erweiterungen. Danach 3d, Benchmark-Aufgaben (B.12) und ein echter Lauf im Sandkasten.

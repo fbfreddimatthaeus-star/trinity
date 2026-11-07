@@ -40,6 +40,7 @@ from pathlib import Path
 import pytest
 
 from backend import run_supervised
+from backend.agents import self_dev_orchestrator
 from backend.services import (
     budget_guard,
     builder_service,
@@ -77,6 +78,7 @@ _REDIRECTED_FILES = (
     (diagnostics_service, "OUTPUT_DIR", "diagnose"),              # 2026-09-26 (B4): Diagnose-Pakete
     (diagnostics_service, "LOG_DIR", "logs"),                     # ... und die Logs, die hineinkommen
     (extensions, "EXTENSIONS_DIR", "extensions"),                 # 2026-11-07: Erweiterungen (Zieldatei 5)
+    (self_dev_orchestrator, "EXTENSION_STAGING_DIR", "extension-staging"),  # ... und vorgeschlagene, bis zur Genehmigung
 )
 
 

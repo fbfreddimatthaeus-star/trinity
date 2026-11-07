@@ -3775,8 +3775,9 @@ class TrinityCore:
         try:
             self._self_dev_stage("Suche einen belegten Verbesserungsvorschlag", 0.1)
             # C1 (2026-09-26): wiederholte, nur als Chat beantwortete Anfragen zuerst — ein neuer
-            # Intent für etwas, das der Nutzer nachweislich oft will, geht einer allgemeinen Idee vor.
-            suggestion = self_optimize.generate_new_intent_suggestion(self.router, decisions=self.decision_engine)
+            # Befehl für etwas, das der Nutzer nachweislich oft will, geht einer allgemeinen Idee vor.
+            # Seit 2026-11-07 (Zieldatei 7.2 Schritt 3, Nutzer-Freigabe) als Skill-Erweiterung statt als Code im Kern.
+            suggestion = self_optimize.generate_new_skill_suggestion(self.router, decisions=self.decision_engine)
             if suggestion is None:
                 suggestion = self_optimize.generate_structured_suggestion(model_router=self.router,
                                                                           planner=self._self_dev_planner)
