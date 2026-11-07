@@ -24,10 +24,18 @@ PYTHON_SKIP = shutil.ignore_patterns("__pycache__", "*.pyc", "site-packages", "t
 CACHE_SKIP = shutil.ignore_patterns("__pycache__", "*.pyc")
 
 
+def _long(path: Path) -> str:
+    """Windows: Präfix für lange Pfade — tiefe Paketordner (z.B. torch-Lizenzen) sprengen unter einem längeren Zielpfad
+    sonst die 260-Zeichen-Grenze (WinError 206, beim Probelauf 2026-11-07 gefunden)."""
+    text = str(path)
+    prefix = "\\\\?\\"
+    return prefix + text if sys.platform == "win32" and not text.startswith(prefix) else text
+
+
 def _git_archive(target: Path) -> None:
     data = subprocess.run(["git", "archive", "--format=zip", "HEAD"], cwd=ROOT, capture_output=True, check=True).stdout
     with zipfile.ZipFile(io.BytesIO(data)) as archive:
-        archive.extractall(target)
+        archive.extractall(_long(target))
 
 
 def _whisper_model(target: Path) -> Path | None:
@@ -44,7 +52,7 @@ def _copy_whisper(model: Path, target: Path) -> None:
     dest = target / ".hf_cache" / "hub" / model.name
     for part in ("refs", "snapshots"):
         if (model / part).is_dir():
-            shutil.copytree(model / part, dest / part)
+            shutil.copytree(model / part, _long(dest / part))
 
 
 def _write_settings(target: Path) -> None:
@@ -68,13 +76,13 @@ def build(target: Path, log=print) -> None:
     log("1/5 Programm (nur Dateien aus Git) ...")
     _git_archive(target)
     log("2/5 Python " + sys.version.split()[0] + " ...")
-    shutil.copytree(sys.base_prefix, target / "python", ignore=PYTHON_SKIP)
-    shutil.copytree(venv_packages, target / "python" / "Lib" / "site-packages", ignore=CACHE_SKIP)
+    shutil.copytree(sys.base_prefix, _long(target / "python"), ignore=PYTHON_SKIP)
+    shutil.copytree(venv_packages, _long(target / "python" / "Lib" / "site-packages"), ignore=CACHE_SKIP)
     log("3/5 Oberfläche (Electron) ...")
-    shutil.copytree(electron_modules, target / "electron" / "node_modules")
+    shutil.copytree(electron_modules, _long(target / "electron" / "node_modules"))
     log("4/5 Sprachmodelle ...")
     if (ROOT / ".tts_models").is_dir():
-        shutil.copytree(ROOT / ".tts_models", target / ".tts_models")
+        shutil.copytree(ROOT / ".tts_models", _long(target / ".tts_models"))
     model = _whisper_model(target)
     if model is not None:
         _copy_whisper(model, target)

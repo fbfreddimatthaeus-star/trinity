@@ -59,6 +59,19 @@ def test_locked_store_keeps_the_reference_instead_of_deleting_the_key(store):
     assert keystore.unlock(PHRASE) and locked.get("Trinity/api_providers.groq.api_key") == "gsk_geheim_123"
 
 
+def test_locked_store_never_writes_a_new_secret_in_plaintext(store):
+    """Security-Review 2026-11-07: gesperrt (Passphrase übersprungen oder noch kein Speicher) darf kein neues Geheimnis
+    — etwa ein frisch erzeugtes Connect-Token — im Klartext auf dem Stick landen."""
+    fresh = {"trinity_connect_master_token": "neu-erzeugt-123", "telegram": {"bot_token": "1:AAvonhand"}}
+    data, stored = keystore.extract(fresh, persist=True, on_disk={"telegram": {"bot_token": "1:AAvonhand"}})
+    assert stored == 0 and data["trinity_connect_master_token"] == ""
+    assert data["telegram"]["bot_token"] == "1:AAvonhand"          # stand schon so in der Datei: nicht verlieren
+
+    keystore._unresolved.add("trinity_connect_master_token")         # gesperrt gelesener Verweis + neues Token
+    data, _ = keystore.extract(fresh, persist=True, on_disk={})
+    assert data["trinity_connect_master_token"] == keystore.REF
+
+
 def test_start_asks_up_to_three_times_and_empty_means_without_keys(store, capsys):
     assert keystore.ask_passphrase(ask=lambda _: pytest.fail("ohne Speicher keine Frage")) == ""
     store.unlock(PHRASE)
@@ -151,6 +164,20 @@ def test_make_portable_refuses_unsafe_targets(tmp_path):
     with pytest.raises(SystemExit, match="im Trinity-Ordner"):
         make_portable.build(ROOT / "portable-test", log=lambda _: None)
     assert not (ROOT / "portable-test").exists()
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="nur unter Windows")
+def test_make_portable_copies_beyond_the_260_character_limit(tmp_path):
+    """Probelauf 2026-11-07: tiefe Paketordner unter einem längeren Zielpfad scheiterten mit WinError 206."""
+    assert make_portable._long(Path(r"C:\ziel")) == "\\\\?\\C:\\ziel"
+    assert make_portable._long(Path("\\\\?\\C:\\ziel")) == "\\\\?\\C:\\ziel"
+    deep = tmp_path / "quelle" / ("a" * 35) / ("b" * 35) / ("c" * 35)
+    deep.mkdir(parents=True)
+    (deep / "datei.txt").write_text("x", encoding="utf-8")
+    make_portable.shutil.copytree(tmp_path / "quelle", make_portable._long(tmp_path / ("z" * 80) / "kopie"))
+    copied = tmp_path / ("z" * 80) / "kopie" / deep.relative_to(tmp_path / "quelle") / "datei.txt"
+    assert len(str(copied)) > 260 and Path(make_portable._long(copied)).read_text(encoding="utf-8") == "x"
+    make_portable.shutil.rmtree(make_portable._long(tmp_path / ("z" * 80)))      # tmp_path-Aufräumen kennt das Präfix nicht
 
 
 def test_make_portable_settings_use_the_instance_vault_and_carry_no_secret(tmp_path):

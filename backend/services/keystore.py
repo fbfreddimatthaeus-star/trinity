@@ -296,14 +296,16 @@ def resolve(settings: dict[str, Any]) -> dict[str, Any]:
     return settings
 
 
-def extract(settings: dict[str, Any], persist: bool) -> tuple[dict[str, Any], int]:
+def extract(settings: dict[str, Any], persist: bool, on_disk: dict | None = None) -> tuple[dict[str, Any], int]:
     """Kopie fürs Schreiben in settings.json: Geheimnisse wandern in den Speicher (nur mit persist=True, also für die
     echte Datei), stattdessen steht REF da. Erst schreiben, zurücklesen, vergleichen — dann ersetzen. Ein geleerter Slot
-    löscht auch den Speicher-Eintrag. Gibt (Kopie, Zahl neu gespeicherter Geheimnisse) zurück."""
+    löscht auch den Speicher-Eintrag. Gibt (Kopie, Zahl neu gespeicherter Geheimnisse) zurück.
+    `on_disk`: der bisherige Dateiinhalt — ein gesperrter Portable-Speicher lässt nur schon vorhandenen Klartext stehen."""
     out = copy.deepcopy(settings)
     if not persist or _backend is None:
         return out, 0
     stored = 0
+    portable_store = isinstance(_backend, PassphraseStore)
     for path in secret_paths(out):
         value = _get(out, path)
         if _is_secret(value):
@@ -311,6 +313,13 @@ def extract(settings: dict[str, Any], persist: bool) -> tuple[dict[str, Any], in
             if _backend.set(name, value) and _backend.get(name) == value:
                 _set(out, path, REF)
                 stored += 1
+            elif portable_store and path in _unresolved:
+                _set(out, path, REF)         # Security-Review 2026-11-07: gesperrt — der gespeicherte Schlüssel gilt
+            elif portable_store and _get(on_disk or {}, path) != value:
+                # Security-Review 2026-11-07: nie ein NEUES Geheimnis im Klartext auf den Stick (z.B. Connect-Token)
+                _set(out, path, "")
+                logger.warning("Portable-Schlüsselspeicher gesperrt — %s wird nicht im Klartext gespeichert "
+                               "(Schlüssel über portable-keys.bat)", path)
             else:
                 logger.error("Schlüssel %s konnte nicht sicher gespeichert werden — bleibt vorerst in settings.json",
                              path)

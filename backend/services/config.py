@@ -139,7 +139,12 @@ def save_settings(settings: dict[str, Any]) -> bool:
                 logger.warning("Ungültige settings.json wird ersetzt — Kopie liegt unter %s", keep.name)
             # 2026-11-07 (Zieldatei 4.4): Geheimnisse gehen in die Windows-Anmeldeinformationsverwaltung, in der
             # Datei steht nur der Verweis — erst gespeichert und zurückgelesen, dann ersetzt
-            data, stored = keystore.extract(settings, persist=_is_real_settings_file())
+            try:
+                on_disk = _load_json(SETTINGS_PATH) if SETTINGS_PATH.exists() else {}
+            except (json.JSONDecodeError, OSError):
+                on_disk = {}
+            data, stored = keystore.extract(settings, persist=_is_real_settings_file(),
+                                            on_disk=on_disk if isinstance(on_disk, dict) else {})
             data = _portable_paths(data, portable.relative_if_inside)
             if stored:
                 logger.info("%d Schlüssel in die Windows-Anmeldeinformationsverwaltung übernommen", stored)
