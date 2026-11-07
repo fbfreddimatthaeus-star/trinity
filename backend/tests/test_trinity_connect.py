@@ -41,18 +41,19 @@ def hud_types(hud):
 # ---------------------------------------------------------------------------
 # Master-Token & Persistenz
 # ---------------------------------------------------------------------------
-def test_master_token_is_generated_once_and_stored_in_settings_and_devices_file():
+def test_master_token_is_generated_once_and_stored_only_in_settings():
     service, master, *_ = make_service()
     assert len(master) >= 32
     assert json.loads(Path(config.SETTINGS_PATH).read_text(encoding="utf-8"))["trinity_connect_master_token"] == master
-    assert json.loads(Path(trinity_connect.DEVICES_PATH).read_text(encoding="utf-8"))["master_token"] == master
+    # seit 2026-11-07 (Zieldatei 4.4) keine Klartext-Kopie mehr in der Gerätedatei
+    assert json.loads(Path(trinity_connect.DEVICES_PATH).read_text(encoding="utf-8"))["master_token"] == ""
     assert service.ensure_master_token() == master
 
 
 def test_existing_settings_token_wins_and_is_never_overwritten():
     service = TrinityConnectService({"trinity_connect_master_token": "mein-eigenes-token-123"})
     assert service.ensure_master_token() == "mein-eigenes-token-123"
-    assert json.loads(Path(trinity_connect.DEVICES_PATH).read_text(encoding="utf-8"))["master_token"] == "mein-eigenes-token-123"
+    assert json.loads(Path(trinity_connect.DEVICES_PATH).read_text(encoding="utf-8"))["master_token"] == ""
 
 
 def test_device_file_stores_only_a_hash_of_the_device_token():

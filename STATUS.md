@@ -28,7 +28,7 @@
   - Backend: `venv\Scripts\python.exe -m pytest backend/tests` (07.11.: 2925 passed, 1 skipped).
   - Electron: `cd electron && npm test` (320).
   - Dann `tools/beta_scenarios/scan_files.py`, ohne Pipe vor `&&`.
-  - Prüfsumme der echten `config/settings.json` vorher und nachher gleich. Referenz: SHA-256-Anfang `8143B10806725EF2`.
+  - Prüfsumme der echten `config/settings.json` vorher und nachher gleich. Referenz seit der Schlüssel-Migration am 07.11.: SHA-256-Anfang `5BFA764218E5D113`.
 - **Prüfwerkzeuge** unter `tools/beta_scenarios/` (README dort):
   - Sandkasten, Voice-Loop-Check, Stimm-Check und lange Sitzung (`linie_s/long_session.py`, Fähigkeiten-Plan `linie_s/faehigkeiten.json`, immer mit `--repo-out`).
   - Tagestest-Werkzeuge in `linie_s/tagestest/`, Trainingslager in `challenge/`.
@@ -77,7 +77,7 @@
 |---|---|---|---|
 | 1 | Erweiterungssystem | IMPLEMENTIERT | Manifest, Loader, Prüfung von Rechten und Hash, Freigabe genau des gezeigten Stands, Aktivieren/Deaktivieren/Löschen im HUD (07.11.). Grenzen: unten |
 | 2 | Selbstentwicklung über Erweiterungen | IMPLEMENTIERT | neue Befehle werden Skill-, Stilkorrekturen Verhaltens-Erweiterungen; Prüfung, Telegram-Freigabe, Rollback im Panel; echter Zyklus im Sandkasten bestanden (07.11.). Fehlerbehebungen am Kern bleiben Kern-Diff bis zum Entwicklermodus (deine Entscheidung) |
-| 3 | Key-Slots | PROTOTYP | Slots + Test-Knopf im Models-Panel. Fehlt: Speicher (heute Klartext in `settings.json`, kein Credential Manager/DPAPI, `keyring` nicht installiert) und Migration. Schreiber: Models-Panel, Setup. Leser: `config.py`, `settings-io.js`, Display. Kopien: Sandkästen in `%TEMP%\trinity-*`, Sicherung im Privatordner |
+| 3 | Key-Slots | IMPLEMENTIERT (installierte Instanz) | Slots + Test-Knopf im Models-Panel; Schlüssel in der Windows-Anmeldeinformationsverwaltung (`Trinity/…`), in `settings.json` nur `@keystore`; Migration beim Start (07.11.). Fehlt: verschlüsselter Speicher mit Passphrase für Portable (Kriterium 10) |
 | 4 | Modellauswahl | PROTOTYP | `llm_routing` je Aufgabe, Modelllisten nur für Gemini/Groq/OpenRouter live geprüft |
 | 5 | Datenschleuse | IMPLEMENTIERT | — |
 | 6 | Hardware-Erkennung, Setup | PROTOTYP | Setup hat 4 Schritte (Claude-Key optional, Mikrofon, Vault, Stimme). Fehlt: GPU/RAM-Erkennung, Modellempfehlung, Wahl des Betriebsmodells, Gemini-/OpenRouter-/Groq-Keys im Setup |
@@ -322,3 +322,25 @@
 - **Beobachtet, nicht geändert:** Die Gruppierung wiederholter Anfragen ist streng. Jev wertete „Was macht der Goldpreis gerade?“ nicht als dieselbe Anfrage wie „Wie hoch ist der Goldpreis heute?“.
 - **Sicherheits-Review** von `7f536d7` fiel aus (API 429). Von Hand nachgeprüft, kein Befund: nur Prompt-Text, Schema-Reihenfolge und Filter-Regex; jede Modellausgabe geht weiter durch `load_extension`.
 - **Nächster Schritt:** 7.2 Schritt 4 (Key-Slots).
+
+
+### 2026-11-07 (abends) — Schlüssel geschützt gespeichert und migriert (7.2 Schritt 4a, Zieldatei 4.4, Kriterium 3)
+
+- **Deine Entscheidungen:** Windows-Anmeldeinformationsverwaltung ohne neues Paket, alle Geheimnisse, die alte Sicherung löschen. Den alten Claude-Schlüssel aus der Kopie entfernen.
+- **`backend/services/keystore.py`:** eigene ctypes-Anbindung (`CredWriteW/CredReadW/CredDeleteW`), Einträge „Trinity/<Pfad>“.
+  - `config.load_settings` löst `@keystore` auf, `config.save_settings` nimmt Geheimnisse heraus: erst speichern, zurücklesen, vergleichen, dann ersetzen.
+  - Ein geleerter Slot löscht den Eintrag. Der Supervisor löst für den Telegram-Alarm ebenfalls auf.
+  - In den echten Speicher schreibt nur, wer die echte Datei schreibt. Tests (Attrappe in `conftest`) und Sandkästen (`TRINITY_SETTINGS_PATH`) fassen ihn nie an.
+- **Electron (`secret-store.js`):** Models-Panel und Setup schicken Schlüssel per stdin an `python -m backend.services.keystore set <pfad>`. Scheitert das, wird nichts gespeichert (Fehler statt Klartext).
+- **Trinity Connect:** Die Gerätedatei hielt eine Klartext-Kopie des Master-Tokens; die fällt weg.
+- **Echte Migration** (Trinity lief nicht): 5 Geheimnisse übernommen (Telegram, Connect, Groq, Gemini, OpenRouter). Alle Werte lösen sich identisch auf, sonst ist die Datei unverändert. Neue Prüfsumme `5BFA764218E5D113`.
+- **Klartext-Kopien bereinigt:**
+  - `connected_devices.json`: Token geleert.
+  - `settings.json.bak`: Schlüssel durch den Verweis ersetzt.
+  - Ein alter Claude-Schlüssel (`sk-ant-api…`) aus dieser Kopie entfernt.
+  - Die Privat-Sicherung gelöscht.
+  - Suche nach allen 5 echten Werten in config, Privatordner, %TEMP%, logs, memory, .selfdev, outputs, tools und infos: 0 Dateien.
+- **Für dich:** Den alten Claude-Schlüssel in der Anthropic-Konsole widerrufen, falls er noch gilt. Die Einträge siehst du unter Systemsteuerung → Anmeldeinformationsverwaltung → Windows-Anmeldeinformationen → „Trinity/…“.
+- **Grenzen:** Sandkästen lesen aus dem echten Speicher und speichern in ihrer Temp-Datei wie bisher im Klartext, gelöscht nach dem Lauf. Portable braucht einen eigenen, verschlüsselten Speicher mit Passphrase (Kriterium 10, später).
+- **Tests:** neu `test_keystore.py` (12, davon ein echter Rundlauf mit Wegwerf-Eintrag) und `secret-store.test.js` (7). Backend 3010, Electron 329.
+- **Nächster Schritt:** 7.2 Schritt 4, Rest. Modellauswahl je Aufgabenklasse mit Verfügbarkeitsprüfung (Kriterium 4) und Abgleich der Datenschleuse mit 4.5 (Kriterium 5).
