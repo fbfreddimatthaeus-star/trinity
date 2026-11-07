@@ -3287,7 +3287,9 @@ class TrinityCore:
             options = [{"provider": "ollama", "model": m, "label": f"{m} · lokal", "available": True, "reason": ""}
                        for m in installed]
             for p in providers:
-                if not p.get("key_set"):
+                if p.get("local_mode"):
+                    reason = "Betriebsmodell Lokal (in der Einrichtung änderbar)"
+                elif not p.get("key_set"):
                     reason = "kein Key"
                 elif not p.get("enabled"):
                     reason = "ausgeschaltet"

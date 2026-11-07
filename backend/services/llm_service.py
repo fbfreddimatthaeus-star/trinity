@@ -73,6 +73,11 @@ class LLMService:
         self.data_gate = DataGate(settings)
         self._client = None
         self._configured = not is_placeholder_key(self.api_key)
+        # Zieldatei 1.1 (Security-Review 2026-11-07): Betriebsmodell „Lokal“ heißt keine Inhalte an externe Anbieter —
+        # auch nicht über den klassischen Claude-Pfad, selbst wenn ein Key gespeichert ist
+        if self._configured and cfg_get(settings, "setup.operating_mode") == "local":
+            logger.info("Betriebsmodell Lokal — Claude-Pfad ist aus, obwohl ein Key gespeichert ist")
+            self._configured = False
         # Beta 1.3/2.3: warum der letzte Aufruf KEINE Claude-Antwort lieferte
         # (None = letzter Aufruf war erfolgreich): not_configured | budget |
         # auth | rate_limit | connection | error. Der ModelRouter liest das

@@ -65,3 +65,21 @@ def test_a_missing_local_model_and_claude_without_key_are_flagged():
     choices = _choices(core)
     assert not choices["decision"]["available"] and "nicht installiert" in choices["decision"]["note"]
     assert "ohne Key" in choices["research"]["note"]
+
+
+def test_operating_mode_local_blocks_every_external_path():
+    """Security-Review 2026-11-07: „Lokal“ heißt auch kein Claude-Pfad, selbst mit gespeichertem Key."""
+    from backend.services.cloud_llm_service import CloudLLMService
+    from backend.services.llm_service import LLMService
+
+    local = {"setup": {"operating_mode": "local"}, "anthropic": {"api_key": "sk-ant-api03-" + "x" * 40},
+             "api_providers": {"groq": {"api_key": "gsk-geheim-123456789", "enabled": True}}}
+    assert LLMService(local).configured is False
+    cloud = CloudLLMService(local)
+    assert cloud.provider_config("groq")["enabled"] is False and "groq" not in cloud.usable_providers()
+    core = make_core(**{k: v for k, v in local.items() if k != "anthropic"})
+    core.health["models"] = ["qwen2.5:7b"]
+    choices = {c["task"]: c for c in ask(core, {"type": "providers_get"})[0]["task_routing"]}
+    groq = next(o for o in choices["default"]["options"] if o["provider"] == "groq")
+    assert not groq["available"] and "Betriebsmodell Lokal" in groq["reason"]
+    assert CloudLLMService({**local, "setup": {"operating_mode": "mixed"}}).provider_config("groq")["enabled"] is True

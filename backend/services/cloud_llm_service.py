@@ -394,9 +394,13 @@ class CloudLLMService:
         default_model = current_model(provider, default_model)
         # Eigener Eintrag gewinnt, auch leer ("" = ohne reasoning_effort).
         effort = raw["reasoning_effort"] if "reasoning_effort" in raw else PROVIDERS[provider].get("reasoning_effort", "")
+        # Zieldatei 1.1 (Security-Review 2026-11-07): Betriebsmodell „Lokal“ schaltet jeden Anbieter ab — auch wenn ein
+        # Schalter im Models-Panel ihn später wieder einschaltet; zurück geht es nur über eine neue Wahl im Setup
+        strict_local = cfg_get(getattr(self, "_settings", {}) or {}, "setup.operating_mode") == "local"
         return {
             "api_key": str(raw.get("api_key") or "").strip(),
-            "enabled": bool(raw.get("enabled", False)),
+            "enabled": bool(raw.get("enabled", False)) and not strict_local,
+            "local_mode": strict_local,
             "default_model": default_model,
             "reasoning_effort": str(effort or "").strip(),
             # D3 (2026-09-26): false = dieser Provider springt NIE als allgemeiner Cloud-Rückfall
@@ -451,6 +455,7 @@ class CloudLLMService:
                 "name": name,
                 "label": PROVIDERS[name]["label"],
                 "enabled": config["enabled"],
+                "local_mode": config["local_mode"],
                 "key_set": bool(key),
                 "key_hint": _key_hint(own_key),
                 "key_from_legacy": bool(key) and not own_key,
