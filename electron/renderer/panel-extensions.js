@@ -1,0 +1,139 @@
+"use strict";
+
+// Erweiterungen-Panel (2026-11-07, Zieldatei v5.2 Abschnitt 5, 1.0-Kriterium 1).
+//
+// - Liste aller Erweiterungen aus extensions/<id>/ (WS `extensions_get` -> `extensions_info`):
+//   Name, Typ, Version, Herkunft, Status (aktiv / aus / geändert / ungültig).
+// - Vor dem Aktivieren sieht der Nutzer Beschreibung, Rechte, Daten- und Netzwerkzugriffe und Abhängigkeiten
+//   (Regel ④); „Ja, aktivieren“ schickt den gezeigten Fingerabdruck mit — das Backend aktiviert nur genau diesen
+//   Stand (`extension_activate`). Dazu Deaktivieren und Löschen (Papierkorb).
+// - Die Farben einer aktiven Aussehen-Erweiterung wendet dieses Skript an, auch wenn das Panel zu ist
+//   (`theme_vars`, nur erlaubte Variablen und Hex-Farben — das Backend prüft dasselbe).
+(() => {
+  const P = window.TrinityPanels;
+  if (!P) return;
+  const { h, clear } = P;
+
+  const THEME_VARS = ["--bg", "--surface", "--surface-2", "--border", "--text", "--text-muted", "--accent", "--active"];
+  const HEX_COLOR = /^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$/;
+  const STATUS = {
+    active: ["aktiv", "on"],
+    off: ["aus", "off"],
+    changed: ["geändert — neu freigeben", "warn"],
+    missing_dependency: ["wartet auf Abhängigkeit", "warn"],
+    invalid: ["ungültig", "err"],
+  };
+
+  let refs = null;
+  let last = null;
+  let confirming = null; // { id, action }
+
+  function applyTheme(vars) {
+    // die Farbvariablen hängen an #panel (index.html), nicht an :root — dort überschreiben
+    const root = document.getElementById("panel") || document.documentElement;
+    for (const name of THEME_VARS) {
+      const value = vars && vars[name];
+      if (typeof value === "string" && HEX_COLOR.test(value)) root.style.setProperty(name, value);
+      else root.style.removeProperty(name);
+    }
+  }
+
+  function line(label, values) {
+    const text = values && values.length ? values.join(", ") : "keine";
+    return h("div", { class: "sp-muted sp-small" }, [`${label}: `, h("span", { text })]);
+  }
+
+  function card(item, ctx) {
+    const [statusText, statusKind] = STATUS[item.status] || [item.status, ""];
+    const body = [
+      h("div", { class: "sp-row between" }, [
+        h("div", { class: "sp-card-title sp-grow", text: `${item.name} ${item.version}` }),
+        P.badge(item.type_label, "cyan"),
+        P.badge(statusText, statusKind),
+      ]),
+      h("div", { class: "sp-small", text: item.description }),
+      line("Herkunft", [item.origin]),
+      line("Rechte", (item.permissions || []).map((p) => p.text)),
+      line("Datenzugriffe", item.data_access),
+      line("Netzwerk", item.network),
+      item.depends && item.depends.length ? line("Braucht", item.depends) : null,
+    ];
+    if (item.errors && item.errors.length) {
+      body.push(h("ul", { class: "sp-list sp-small" }, item.errors.map((e) => h("li", { class: "sp-status err", text: `• ${e}` }))));
+    }
+
+    const buttons = [];
+    if (confirming && confirming.id === item.id) {
+      const question = confirming.action === "activate"
+        ? `„${item.name}“ mit diesen Rechten aktivieren?`
+        : `„${item.name}“ in den Papierkorb verschieben?`;
+      body.push(h("div", { class: "sp-status", text: question }));
+      buttons.push(h("button", {
+        class: confirming.action === "activate" ? "sp-btn primary" : "sp-btn danger", type: "button",
+        text: confirming.action === "activate" ? "Ja, aktivieren" : "Ja, löschen",
+        on: { click: () => {
+          const msg = confirming.action === "activate"
+            ? { type: "extension_activate", id: item.id, fingerprint: item.fingerprint }
+            : { type: "extension_delete", id: item.id };
+          confirming = null;
+          ctx.send(msg);
+        } },
+      }));
+      buttons.push(h("button", { class: "sp-btn", type: "button", text: "Abbrechen", on: { click: () => { confirming = null; render(ctx); } } }));
+    } else {
+      if (item.status === "active") {
+        buttons.push(h("button", { class: "sp-btn", type: "button", text: "Deaktivieren", on: { click: () => ctx.send({ type: "extension_deactivate", id: item.id }) } }));
+      } else if (item.status !== "invalid") {
+        buttons.push(h("button", { class: "sp-btn primary", type: "button", text: "Aktivieren …", on: { click: () => { confirming = { id: item.id, action: "activate" }; render(ctx); } } }));
+      }
+      buttons.push(h("button", { class: "sp-btn danger", type: "button", text: "Löschen …", on: { click: () => { confirming = { id: item.id, action: "delete" }; render(ctx); } } }));
+    }
+    body.push(h("div", { class: "sp-row" }, buttons));
+    return h("div", { class: "sp-card" }, body);
+  }
+
+  function render(ctx) {
+    if (!refs || !last) return;
+    clear(refs.list);
+    if (!last.enabled) {
+      refs.list.appendChild(h("div", { class: "sp-empty", text: "Erweiterungen sind abgeschaltet (Settings → Erweiterungen)." }));
+      return;
+    }
+    if (!last.items.length) {
+      refs.list.appendChild(h("div", { class: "sp-empty", text: "Noch keine Erweiterungen." }));
+    }
+    for (const item of last.items) refs.list.appendChild(card(item, ctx));
+    refs.folder.textContent = `Ordner: ${last.folder} — je Erweiterung ein Unterordner mit manifest.json.`;
+  }
+
+  P.register("extensions", {
+    title: "Erweiterungen",
+    subtitle: "Aussehen, Verhalten, Skills",
+    messages: ["extensions_info", "extension_result"],
+    onConnected(ctx) {
+      ctx.send({ type: "extensions_get" });
+    },
+    open(ctx) {
+      refs = { list: h("div", { class: "sp-list" }), status: h("div", { class: "sp-status" }), folder: h("div", { class: "sp-muted sp-small" }) };
+      ctx.body.appendChild(P.section("Installiert", [refs.status, refs.list]));
+      ctx.body.appendChild(P.section("Hinweis", [
+        h("div", { class: "sp-muted sp-small", text: "Erweiterungen ändern nur Farben, einen Stil-Hinweis für lokale Antworten oder antworten auf Stichwörter. Eigener Code, Netz- und Datenzugriffe sind nicht möglich. Geänderte Erweiterungen sind aus, bis du sie neu freigibst." }),
+        refs.folder,
+      ]));
+      ctx.send({ type: "extensions_get" });
+    },
+    close() {
+      refs = null;
+      confirming = null;
+    },
+    onMessage(data, ctx) {
+      if (data.type === "extensions_info") {
+        last = { enabled: !!data.enabled, items: Array.isArray(data.items) ? data.items : [], folder: String(data.folder || "") };
+        applyTheme(data.theme_vars || {});
+        render(ctx);
+      } else if (data.type === "extension_result" && refs) {
+        P.status(refs.status, data.message || "", data.ok ? "ok" : "err");
+      }
+    },
+  });
+})();

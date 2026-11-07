@@ -12,7 +12,8 @@
   - Fähigkeiten-Lauf 94/95, Voice Loop 5/5, Lecktest 0 Treffer, HUD 12/12.
   - Stimme: Deutsch 0 % Wortfehler; Wake-Word 6/6 ohne Fehlalarm.
 - **Echte Nutzung ruht seit 01.11.** Der Tagestest ist deaktiviert.
-- **Nächster Schritt:** 7.2 Schritt 2, die Erweiterungsschnittstelle. Freigegebener Umfang: Rahmen und alle drei deklarativen Typen (siehe Verlauf vom 07.11.). B.6.3 ist erledigt.
+- **Erweiterungsschnittstelle steht** (7.2 Schritt 2, 1.0-Kriterium 1, 07.11.). Sie ist im echten HUD geprüft (Verlauf).
+- **Nächster Schritt:** 7.2 Schritt 3. Benchmark um Erweiterungsaufgaben ergänzen (Anhang B.12), dann die Selbstentwicklung auf Erweiterungen umstellen (Zieldatei 6.1, Kriterium 2).
 
 ## Umgebung (dieser PC)
 
@@ -56,6 +57,7 @@
 | Schutz | IMPLEMENTIERT | Prompt-Sperre, Budget-Guard, Memory-Guard, Supervisor mit Crash-Loop-Revert, Game Mode |
 | Proaktiv | IMPLEMENTIERT, aus | `proactive.enabled: false`; die Wochenfrage kommt trotzdem, auch ohne Voice Loop |
 | E-Mail | PROTOTYP | Platzhalter, Gmail zurückgestellt |
+| Erweiterungen | IMPLEMENTIERT | `backend/services/extensions.py`, HUD-Panel „Add-ons“ (`panel-extensions.js`); Aussehen, Verhalten, Skill ohne Code; Ordner `extensions/` (nicht in Git) |
 
 **Routing (deine Instanz, `routing_mode: hybrid`):**
 - Lokal: `qwen2.5:7b`, Rückfall `llama3.1:8b`. Dort laufen auch Code im Chat und Lernen.
@@ -73,8 +75,8 @@
 
 | Nr. | Kriterium | Stand | Was fehlt |
 |---|---|---|---|
-| 1 | Erweiterungssystem | GEPLANT | alles (kein `extensions/`, Manifest, Loader) |
-| 2 | Selbstentwicklung über Erweiterungen | GEPLANT | braucht 1 |
+| 1 | Erweiterungssystem | IMPLEMENTIERT | Manifest, Loader, Prüfung von Rechten und Hash, Freigabe genau des gezeigten Stands, Aktivieren/Deaktivieren/Löschen im HUD (07.11.). Grenzen: unten |
+| 2 | Selbstentwicklung über Erweiterungen | GEPLANT | jetzt möglich (7.2 Schritt 3) |
 | 3 | Key-Slots | PROTOTYP | Slots + Test-Knopf im Models-Panel. Fehlt: Speicher (heute Klartext in `settings.json`, kein Credential Manager/DPAPI, `keyring` nicht installiert) und Migration. Schreiber: Models-Panel, Setup. Leser: `config.py`, `settings-io.js`, Display. Kopien: Sandkästen in `%TEMP%\trinity-*`, Sicherung im Privatordner |
 | 4 | Modellauswahl | PROTOTYP | `llm_routing` je Aufgabe, Modelllisten nur für Gemini/Groq/OpenRouter live geprüft |
 | 5 | Datenschleuse | IMPLEMENTIERT | — |
@@ -149,6 +151,13 @@
 - Lange Prompts liest das Modell überproportional langsam ein. Die Selbstentwicklung ändert nur `backend/`, höchstens 3 Dateien.
 - WebAuthn und PWA brauchen einen Secure Context; über die LAN-IP gibt es nur die PIN.
 - Bildgenerierung läuft ohne Sicherheitsfilter (für eine lokale Ein-Nutzer-Instanz akzeptiert).
+- Erweiterungen, Stand 07.11.:
+  - Das Verhaltensprofil gilt nur für lokale Antworten. Groq bekommt den festen Prompt der Schleuse.
+  - Skills greifen nur, wenn kein eingebauter Befehl trifft.
+  - Es ist je nur ein Aussehen und ein Verhalten aktiv.
+  - Farben wirken nur im HUD, nicht in Display und Shell.
+  - Ändert jemand `settings.json` von Hand, gilt das erst nach einem Neustart.
+  - `extensions.py` gehört zur Berechtigungsprüfung, steht aber wie die anderen sechs Dateien noch nicht auf der Schutzliste (E3, später).
 
 ## Offen
 
@@ -156,8 +165,8 @@
 - Linie S: Trinity echt nutzen, die Wochenfrage und die drei offenen Wirkungs-Rückfragen in Telegram beantworten.
 - Tagestest wieder an? In einer PowerShell als Administrator: `Enable-ScheduledTask -TaskName "Trinity Tagestest"`.
 **Claude:**
-1. 7.2 Schritt 2: Erweiterungsschnittstelle (Hooks, Manifest, Loader, Berechtigungsprüfung, Aktivieren/Deaktivieren/Löschen in der Oberfläche).
-2. Danach 7.2 Schritte 3–7.
+1. 7.2 Schritt 3: Benchmark um Erweiterungsaufgaben ergänzen (B.12), dann die Selbstentwicklung umstellen. Trinity erzeugt dann eine Erweiterung statt eines Kern-Diffs; Tests, Manifest-Prüfung, Freigabe und Rollback gehören dazu.
+2. Danach 7.2 Schritte 4–7.
 
 ## Verlauf
 
@@ -190,3 +199,32 @@
   - Ein Test belegt: Groq bekommt den Gesprächstext, aber keine Gedächtnis-Inhalte und keinen Schlüssel.
 - **Tests:** Lecktest MIT Schleuse 0 Treffer (geheim 0, vertraulich 0, persönlich 0), OHNE 46; Backend 2929 grün; Electron 320; `settings.json` unverändert.
 - **Nächster Schritt:** Erweiterungsschnittstelle.
+
+### 2026-11-07 — Erweiterungsschnittstelle (Zieldatei 7.2 Schritt 2, 1.0-Kriterium 1)
+
+- **`backend/services/extensions.py`:** Ordner `extensions/<id>/` mit `manifest.json` und einer Inhaltsdatei je Typ.
+  - Typen: `theme.json`, `profile.md`, `skill.json`.
+  - Prüfungen:
+    - Die id muss gleich dem Ordnernamen sein; Version und Herkunft werden geprüft.
+    - Rechte nur aus fester Liste und genau die benötigten (Least Privilege). `data_access` und `network` müssen leer sein.
+    - Optional SHA-256 je Datei im Manifest. Keine Symlinks, Dateien höchstens 20 KB.
+  - Farben: nur Hex-Werte und erlaubte Variablen. Profil: höchstens 600 Zeichen, die Prompt-Sperre lehnt „Ignoriere alle Anweisungen …“ ab. Skill: Stichwörter mit fester Antwort oder Vorlage mit `{text}`.
+- **Freigabe:** `settings.json` `extensions.active` speichert je Erweiterung den Fingerabdruck über Manifest und Inhalt, den das HUD gezeigt hat. Ist der Stand anders, bleibt sie aus („geändert — neu freigeben“). Die Platte wird bei jedem Zugriff neu gelesen.
+  - Je nur eine Aussehen- und eine Verhalten-Erweiterung ist aktiv; Aktivieren schaltet die andere ab.
+  - Abhängigkeiten müssen aktiv sein, Löschen geht nur ohne aktive Abhängige und verschiebt nach `extensions/.trash/`.
+  - `extensions.enabled` ist ein Live-Schalter im Settings-Panel.
+- **Hooks in `main.py`:**
+  - Das Profil kommt als `[PROFIL]`-Block in den lokalen Systemprompt, nach identity und Fakten, mit Vorrang-Hinweis.
+  - Ein Skill greift nur, wenn kein eingebauter Befehl trifft. Eine Vorlage geht nur an das lokale Modell (`local_only=True`).
+  - WS: `extensions_get`, `extension_activate`, `extension_deactivate`, `extension_delete`; jede Aktion wird geloggt.
+- **HUD:** Panel „Add-ons“ (`panel-extensions.js`) zeigt Beschreibung, Herkunft, Rechte, Daten-/Netzzugriffe, Abhängigkeiten und Fehlergründe. „Aktivieren …“ führt zu „Ja, aktivieren“, das den gezeigten Fingerabdruck mitschickt; „Löschen …“ führt zu „Ja, löschen“. Farben gelten ab Verbindung, auch bei geschlossenem Panel.
+- **Sonst:** `extensions/` steht in `.gitignore` (Nutzerdaten, Kriterium 7). `settings.example.json` hat `extensions`. Der Sandkasten biegt `extensions/` mit um. README-Abschnitt mit Beispiel.
+- **Live im echten HUD** (Sandkasten, CDP, 5 Test-Erweiterungen):
+  - Liste, Fehlergrund und Rechte vor dem Aktivieren: ok.
+  - Theme färbt um und ist nach dem Neuladen sofort wieder da; Deaktivieren stellt Orange wieder her.
+  - Skill „Kaffeepause“ antwortet fest. Die Reim-Vorlage antwortet lokal, inhaltlich schwach („Gras“ auf „Haus“): das ist das 7B, nicht die Schnittstelle.
+  - Profil „Pirat“: „Ahoi! …“. „Wie spät ist es?“ bleibt der eingebaute Befehl.
+  - Löschen landet im Papierkorb. 0 Konsolenfehler.
+- **Gefundener Fehler (live, behoben):** Die Farben wurden auf `<html>` gesetzt, die Variablen hängen aber an `#panel`. Der Messwert war grün, sichtbar änderte sich nichts. Jetzt setzt das Panel sie auf `#panel`; ein Test hält das fest.
+- **Tests:** neu `test_extensions.py` (Dienst, 17 Ablehnungsgründe) und `test_main_extensions.py` (WS, echter Zug, Profil im Prompt, Live-Schalter); Electron-Panel-Tests erweitert. Backend 2965 grün (vorher 2929), Electron 322; `settings.json` unverändert.
+- **Nächster Schritt:** 7.2 Schritt 3, zuerst Benchmark-Aufgaben für Erweiterungen (B.12).

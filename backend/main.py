@@ -33,7 +33,7 @@ from backend.agents.goal_agent import GoalAgent
 from backend.agents.learn_agent import LearnAgent
 from backend.agents.orchestrator import CODE_SYSTEM_PROMPT, WINDOWS_NO_TARGET, claims_pc_action
 from backend.agents.orchestrator import (
-    Orchestrator, claims_self_dev_action, classify_intent, classify_task_type, is_english_command,
+    Orchestrator, claims_self_dev_action, classify_intent, classify_task_type, is_english_command, keyword_hit,
 )
 from backend.agents.self_dev_orchestrator import SelfDevOrchestrator
 from backend.agents.web_research_agent import WebResearchAgent
@@ -58,6 +58,7 @@ from backend.services.config import get as cfg_get
 from backend.services.config import load_settings, settings_file_is_invalid, update_settings
 from backend.services.control_service import ControlService
 from backend.services.decisions import DecisionEngine, RoutingDecision
+from backend.services.extensions import ExtensionManager
 from backend.services.fugu_router import FuguRouter
 from backend.services.game_mode_service import GameModeService
 from backend.services.git_workspace_service import GitWorkspaceService
@@ -245,6 +246,7 @@ PANEL_SETTINGS: dict[str, tuple] = {
     "goal_engine.enabled": (bool, True, True),
     "fugu.ensemble.enabled": (bool, True, True),
     "fugu.background_eval.enabled": (bool, True, False),
+    "extensions.enabled": (bool, True, True),          # 2026-11-07: Erweiterungssystem (Zieldatei 5)
 }
 
 # Aufgabe 1 — WS-Nachrichten der Panels in der linken Leiste -> Handler-Methode.
@@ -285,6 +287,11 @@ PANEL_WS_HANDLERS = {
     # 2026-09-26 (B4) — Diagnose-Paket für Tester (Settings-Panel)
     "diagnostics_create": "_ws_diagnostics_create",
     "diagnostics_open": "_ws_diagnostics_open",
+    # 2026-11-07 — Erweiterungen (Zieldatei 5, 1.0-Kriterium 1)
+    "extensions_get": "_ws_extensions_get",
+    "extension_activate": "_ws_extension_activate",
+    "extension_deactivate": "_ws_extension_deactivate",
+    "extension_delete": "_ws_extension_delete",
 }
 
 # Nur Fallback, falls der Obsidian-Vault (noch) nicht erreichbar ist (Regel 10)
@@ -601,6 +608,8 @@ class TrinityCore:
             speak_fn=self.say_when_idle, broadcast_fn=self.broadcast,
         )
         self.router.learn_agent = self.learn_agent
+        # 2026-11-07 — Erweiterungssystem (Zieldatei 5): deklarative Erweiterungen aus extensions/, ohne fremden Code
+        self.extensions = ExtensionManager(settings)
         # 2026-09-25 — Goal Engine (Ziele im Vault, Vorschläge zur Genehmigung) und
         # Fugu-Koordinator (Thinker/Worker/Verifier, "frag das große Modell").
         self.goal_agent = GoalAgent(
@@ -1329,6 +1338,9 @@ class TrinityCore:
         skill_block = self.router.skill_context_for(text)
         if isinstance(skill_block, str) and skill_block:
             system_prompt = f"{system_prompt}\n\n{skill_block}"
+        profile = self._extension_profile()
+        if profile:
+            system_prompt = f"{system_prompt}\n\n{profile}"       # 2026-11-07: Verhaltens-Erweiterung, nie statt identity
         system_prompt += VOICE_STYLE_INSTRUCTION + honesty_instruction() + STYLE_REMINDER
         english = self._reply_language(text) == language.ENGLISH
         if english:
@@ -1963,6 +1975,12 @@ class TrinityCore:
                 intent, outcome = "chat", None
                 # über den Text, nicht thread-lokal: Stufe 2 der Zwei-Stufen-Antwort läuft in einem eigenen Thread
                 self._windows_fallback_text = text
+
+        if intent == "chat" and text != self._windows_fallback_text:
+            # 2026-11-07: Skill-Erweiterung (Zieldatei 5.2, Typ 3) — nur, wenn kein eingebauter Befehl traf
+            skill_outcome = self._extension_skill(text)
+            if skill_outcome is not None:
+                intent, outcome = "extension", skill_outcome
 
         if intent == "chat":
             # Zieldatei Block 2 (KERN): automatische Fakt-Extraktion, getrennt
@@ -3110,6 +3128,7 @@ class TrinityCore:
             "goal_engine.enabled": (self.goal_agent, "enabled"),
             "fugu.ensemble.enabled": (self.fugu, "enabled"),
             "fugu.background_eval.enabled": (self.fugu, "bg_enabled"),
+            "extensions.enabled": (self.extensions, "enabled"),
         }
         target = targets.get(key)
         if target is not None:
@@ -3325,6 +3344,51 @@ class TrinityCore:
         deleted = await self._in_executor(self.learn_agent.delete_skill, slug) if isinstance(slug, str) else None
         await self._reply(ws, {"type": "skill_deleted", "slug": slug, "ok": deleted is not None})
         await self._reply(ws, await self._skills_info())
+
+    # --- Erweiterungen (2026-11-07, Zieldatei 5 / 1.0-Kriterium 1) --------
+    def _extension_profile(self) -> str:
+        try:
+            return self.extensions.profile_block()
+        except Exception as exc:  # noqa: BLE001 — Regel 4: eine kaputte Erweiterung darf keine Antwort kippen
+            logger.warning("Verhaltens-Erweiterung nicht lesbar: %s", exc)
+            return ""
+
+    def _extension_skill(self, text: str) -> dict | None:
+        """Aktive Skill-Erweiterung, deren Stichwort trifft -> Orchestrator-Ergebnis {chat, speech}, sonst None."""
+        try:
+            ext = self.extensions.match_skill(text, keyword_hit)
+            if ext is None:
+                return None
+            reply = self.extensions.skill_reply(ext, text, self.router)
+        except Exception as exc:  # noqa: BLE001 — Regel 4: im Zweifel normales Gespräch
+            logger.warning("Skill-Erweiterung fehlgeschlagen: %s", exc)
+            return None
+        self_optimize.log_event("extension_skill", id=ext.id, source=reply["source"])
+        return {"chat": reply["text"], "speech": reply["text"]}
+
+    async def _ws_extensions_get(self, ws, data) -> None:  # noqa: ARG002
+        await self._reply(ws, await self._in_executor(self.extensions.info))
+
+    async def _extension_action(self, ws, action: str, data: dict) -> None:
+        ext_id = data.get("id") if isinstance(data.get("id"), str) else ""
+        if action == "activate":
+            fingerprint = data.get("fingerprint") if isinstance(data.get("fingerprint"), str) else ""
+            ok, message = await self._in_executor(self.extensions.activate, ext_id, fingerprint)
+        else:
+            ok, message = await self._in_executor(getattr(self.extensions, action), ext_id)
+        self_optimize.log_event("extension", action=action, id=ext_id[:48], ok=ok)
+        await self._reply(ws, {"type": "extension_result", "action": action, "id": ext_id, "ok": ok,
+                               "message": message})
+        self.broadcast(await self._in_executor(self.extensions.info))     # Farben wirken in jedem HUD-Fenster
+
+    async def _ws_extension_activate(self, ws, data) -> None:
+        await self._extension_action(ws, "activate", data)
+
+    async def _ws_extension_deactivate(self, ws, data) -> None:
+        await self._extension_action(ws, "deactivate", data)
+
+    async def _ws_extension_delete(self, ws, data) -> None:
+        await self._extension_action(ws, "delete", data)
 
     async def _ws_learn_start(self, ws, data) -> None:
         topic = data.get("topic") if isinstance(data.get("topic"), str) else ""

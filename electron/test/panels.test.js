@@ -16,7 +16,7 @@ const html = read("renderer/index.html");
 const app = read("renderer/app.js");
 const preload = read("preload.js");
 const mainJs = read("main.js");
-const PANEL_FILES = ["renderer/panels.js", "renderer/panel-models.js", "renderer/panel-connect.js", "renderer/panel-skills.js", "renderer/panel-goals.js"];
+const PANEL_FILES = ["renderer/panels.js", "renderer/panel-models.js", "renderer/panel-connect.js", "renderer/panel-skills.js", "renderer/panel-goals.js", "renderer/panel-extensions.js"];
 const panelSources = Object.fromEntries(PANEL_FILES.map((f) => [f, read(f)]));
 const allPanels = Object.values(panelSources).join("\n");
 
@@ -28,13 +28,13 @@ function railButtons() {
 describe("index.html — jeder Rail-Button öffnet ein Panel", () => {
   it("alle Buttons der linken Leiste haben data-panel (kein toter Knopf mehr)", () => {
     const buttons = railButtons();
-    assert.equal(buttons.length, 9, "Identity, Settings, Memory, Skills, Ziele, Connections, Models, Privacy, Meldungen");
+    assert.equal(buttons.length, 10, "Identity, Settings, Memory, Skills, Ziele, Connections, Models, Add-ons, Privacy, Meldungen");
     for (const b of buttons) assert.match(b, /data-panel="[a-z]+"/, b);
   });
 
   it("die Panel-IDs sind genau die registrierten Panels", () => {
     const ids = railButtons().map((b) => b.match(/data-panel="([a-z]+)"/)[1]).sort();
-    assert.deepEqual(ids, ["connect", "goals", "identity", "memory", "models", "notices", "privacy", "settings", "skills"]);
+    assert.deepEqual(ids, ["connect", "extensions", "goals", "identity", "memory", "models", "notices", "privacy", "settings", "skills"]);
     for (const id of ids) {
       assert.match(allPanels, new RegExp(`register\\(\\s*"${id}"`), `Panel ${id} ist nicht registriert`);
     }
@@ -55,7 +55,7 @@ describe("index.html — jeder Rail-Button öffnet ein Panel", () => {
   it("lädt die Panel-Skripte nach star-system.js und vor app.js", () => {
     const at = (src) => html.indexOf(`src="${src}"`);
     assert.ok(at("star-system.js") < at("panels.js"));
-    for (const f of ["panel-models.js", "panel-connect.js", "panel-skills.js", "panel-goals.js"]) {
+    for (const f of ["panel-models.js", "panel-connect.js", "panel-skills.js", "panel-goals.js", "panel-extensions.js"]) {
       assert.ok(at("panels.js") < at(f) && at(f) < at("app.js"), f);
     }
   });
@@ -78,7 +78,7 @@ describe("Panels — Sicherheits- und Stil-Disziplin", () => {
 
   it("jeder in panel-*.js benutzte P.<helfer> wird von panels.js exportiert", () => {
     const exported = panelSources["renderer/panels.js"].match(/window\.TrinityPanels = \{([^}]+)\}/)[1].split(",").map((s) => s.trim());
-    for (const file of ["renderer/panel-models.js", "renderer/panel-connect.js", "renderer/panel-skills.js", "renderer/panel-goals.js"]) {
+    for (const file of ["renderer/panel-models.js", "renderer/panel-connect.js", "renderer/panel-skills.js", "renderer/panel-goals.js", "renderer/panel-extensions.js"]) {
       const used = new Set([...panelSources[file].matchAll(/\bP\.([a-zA-Z]+)\b/g)].map((m) => m[1]));
       for (const name of used) assert.ok(exported.includes(name), `${file} nutzt P.${name}, panels.js exportiert es nicht`);
     }
@@ -152,5 +152,20 @@ describe("Models/Connect/Skills — IPC und Inhalte", () => {
     assert.match(src, /class: "sp-progress"/);
     assert.match(src, /🎓 Skill erworben/);
     for (const action of ["skill_details", "skill_activate", "skill_delete"]) assert.match(src, new RegExp(`type: "${action}"`));
+  });
+
+  it("Erweiterungen-Panel: Rechte vor dem Aktivieren, Fingerabdruck mitschicken, Farben nur als Hex (2026-11-07)", () => {
+    const src = panelSources["renderer/panel-extensions.js"];
+    assert.match(src, /line\("Rechte"/);
+    assert.match(src, /line\("Datenzugriffe"/);
+    assert.match(src, /line\("Netzwerk"/);
+    assert.match(src, /text: confirming\.action === "activate" \? "Ja, aktivieren"/);
+    assert.match(src, /type: "extension_activate", id: item\.id, fingerprint: item\.fingerprint/);
+    for (const action of ["extensions_get", "extension_deactivate", "extension_delete"]) assert.match(src, new RegExp(`type: "${action}"`));
+    assert.match(src, /HEX_COLOR\.test\(value\)\) root\.style\.setProperty\(name, value\)/);
+    // Live-Prüfung 2026-11-07: die Variablen stehen auf #panel — auf <html> gesetzt änderte sich nichts sichtbar
+    assert.match(html, /#panel\{\s*--bg:/);
+    assert.match(src, /const root = document\.getElementById\("panel"\)/);
+    assert.match(src, /onConnected\(ctx\) \{\s*ctx\.send\(\{ type: "extensions_get" \}\)/);
   });
 });

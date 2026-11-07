@@ -46,6 +46,7 @@ from backend.services import (
     colibri_service,
     config,
     diagnostics_service,
+    extensions,
     fugu_router,
     proactive_agent,
     self_optimize,
@@ -75,6 +76,7 @@ _REDIRECTED_FILES = (
     (colibri_service, "LOG_PATH", "colibri.log"),                 # 2026-09-25: Ausgabe von coli serve
     (diagnostics_service, "OUTPUT_DIR", "diagnose"),              # 2026-09-26 (B4): Diagnose-Pakete
     (diagnostics_service, "LOG_DIR", "logs"),                     # ... und die Logs, die hineinkommen
+    (extensions, "EXTENSIONS_DIR", "extensions"),                 # 2026-11-07: Erweiterungen (Zieldatei 5)
 )
 
 

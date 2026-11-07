@@ -62,3 +62,5 @@ Desktop.ini
 .vscode/
 *.swp
 .aider*
+# Erweiterungen sind Nutzerdaten wie der Vault (Zieldatei 7.1 Kriterium 7: Updates ueberschreiben sie nicht)
+extensions/

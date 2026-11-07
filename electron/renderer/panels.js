@@ -291,6 +291,7 @@
       "goal_engine.enabled": ["Ziele", "Langzeit-Ziele mit Teilzielen und Vorschlägen."],
       "fugu.ensemble.enabled": ["Gründlich nachdenken", "„Denk gründlich nach“: mehrere Modelle planen, antworten, prüfen."],
       "fugu.background_eval.enabled": ["Modellvergleich im Hintergrund", "Vergleicht Modelle in Ruhepausen und lernt daraus das Routing."],
+      "extensions.enabled": ["Erweiterungen", "Aussehen, Verhalten und Skills aus extensions/ (Panel „Add-ons“)."],
     };
     let settingsRefs = null;
     register("settings", {

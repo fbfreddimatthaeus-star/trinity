@@ -102,6 +102,23 @@ Führe die Datei per **Doppelklick** aus, oder tippe `.\install.bat` (mit Punkt 
 - **Dashboard:** Im Browser unter [http://localhost:8090](http://localhost:8090) siehst du Status und kannst mit Trinity schreiben — standardmäßig nur an diesem PC.
 - **Langzeit-Ziele:** „Neues Ziel: in einem Jahr einen Halbmarathon laufen“ — Trinity zerlegt das Ziel in Teilziele, prüft es regelmäßig im Hintergrund und schlägt dir jeweils **einen** konkreten nächsten Schritt vor (Recherche, Lernen, Notiz oder Aufgabe). Umgesetzt wird nur, was du genehmigst — im Ziele-Panel (linke Leiste), per Telegram-Knopf oder mit „genehmige den Vorschlag“. Die Ziele liegen im Obsidian-Vault unter `Ziele\`; Teilziele kannst du dort auch direkt abhaken. Findet eine Recherche keine passende Quelle, steht in der Notiz offen „Keine Quellen gefunden — nur Einschätzung“ statt erfundener Belege.
 - **Gründlich nachdenken:** „Denk gründlich nach: Wärmepumpe oder Pellets?“ — mehrere Modelle arbeiten zusammen (eins plant, eins antwortet, eins prüft). Das dauert ein, zwei Minuten; Trinity meldet sich mit dem Ergebnis. Die angezeigte Note vergibt das prüfende Modell — sie senkt das Fehlerrisiko, ist aber keine Garantie. Stehen Zahlen in der Frage, rechnet ein zweiter Prüfdurchgang jede Zahl der Antwort nach und schickt sie bei einem Fehler zur Überarbeitung (abschaltbar mit `fugu.ensemble.number_check: false`); bei wichtigen Rechnungen trotzdem selbst nachrechnen.
+- **Erweiterungen (Panel „Add-ons“ in der linken Leiste):** Kleine Ergänzungen ohne eigenen Code, je ein Ordner unter `extensions\<id>\` mit einer `manifest.json`.
+  - Drei Arten: **Aussehen** (`theme.json`, Farben der Oberfläche), **Verhalten** (`profile.md`, ein kurzer Stil-Hinweis für lokale Antworten, höchstens 600 Zeichen) und **Skill** (`skill.json`, Stichwörter plus feste Antwort oder Vorlage für das lokale Modell).
+  - Vor dem Aktivieren zeigt das Panel Beschreibung, Herkunft und Rechte. Netz- und Datenzugriffe gibt es nicht.
+  - Ändert sich eine Erweiterung, ist sie aus, bis du sie neu freigibst. Löschen verschiebt sie nach `extensions\.trash\`.
+  - Eingebaute Befehle gehen immer vor. Abschalten: `extensions.enabled: false` oder der Schalter im Settings-Panel.
+
+  Beispiel für einen Skill (`extensions\kaffee\manifest.json` plus `skill.json`):
+
+  ```json
+  {"id": "kaffee", "name": "Kaffeepause", "version": "1.0.0", "origin": "self", "type": "skill",
+   "description": "Erinnert an die Pause", "permissions": ["intent.keywords"], "data_access": [], "network": [], "depends": []}
+  ```
+  ```json
+  {"keywords": ["kaffeepause"], "answer": "Zeit für einen Kaffee — fünf Minuten weg vom Bildschirm."}
+  ```
+
+  Mit `"prompt": "… {text} …"` statt `"answer"` antwortet das lokale Modell mit der Vorlage. Dafür braucht der Skill zusätzlich das Recht `"model.local"`.
 - **Trinity lernt, welches Modell wofür am besten ist:** Unter jeder Antwort kannst du mit 👍/👎 bewerten. Daraus (und aus Korrekturen wie „nein, das stimmt nicht“) lernt ein kleiner Router, welches Modell welche Art Frage am besten beantwortet. Er beobachtet zunächst nur („Schatten“-Modus); im Models-Panel siehst du, was er gelernt hat, und kannst ihn aktiv schalten.
 
 ## Was noch nicht geht

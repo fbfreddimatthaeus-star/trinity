@@ -298,6 +298,10 @@
   "shortcuts": {
     "builder": "Super+B"
   },
+  "extensions": {
+    "enabled": true,
+    "active": []
+  },
   "self_dev": {
     "enabled": false,
     "canary_mode": false,
