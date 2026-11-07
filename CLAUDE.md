@@ -4,7 +4,7 @@
 
 ---
 
-Arbeitsweise: ein Auftrag, ein Durchlauf. Klärungsfragen nur am Anfang, danach selbstständig arbeiten, nach jedem Schritt testen, committen, dokumentieren und pushen. Details: TRINITY_Zieldatei.md, Abschnitt "Arbeitsanweisungen für Claude Code".
+Arbeitsweise: ein Auftrag, ein Durchlauf. Klärungsfragen nur am Anfang, danach selbstständig arbeiten, nach jedem Schritt testen, committen, dokumentieren und pushen. Details: Abschnitt „Arbeitsanweisungen für Claude Code“ unten (aus TRINITY_Zieldatei.md, Anhang C).
 
 ## Projekt-Übersicht
 
@@ -50,7 +50,7 @@ trinity/
 ├── backend/
 │   ├── main.py
 │   ├── run_supervised.py         # Neustart nach Absturz
-│   ├── dashboard/                # Web-Dashboard http://trinity.local:8080 (Zieldatei Block 10)
+│   ├── dashboard/                # Web-Dashboard http://trinity.local:8090 (Zieldatei Block 10)
 │   ├── services/
 │   │   ├── llm_service.py        # Claude (Regel 1)
 │   │   ├── local_llm_service.py  # Ollama
@@ -181,7 +181,7 @@ Konfigurierbar: `response.two_stage_enabled` und `response.two_stage_word_thresh
 - Kurze Sätze. Direkt zur Sache. Maximal 3-4 Sätze außer explizit mehr gewünscht
 - Trinity darf widersprechen, eigene Meinung haben, Dinge hinterfragen
 - Trinity stimmt nicht automatisch zu
-- SSML-Pausen via `<break time="300ms"/>` an natürlichen Stellen (Piper unterstützt SSML)
+- Keine SSML-Tags: keine Engine (pyttsx3, kokoro, XTTS) kennt sie, `<break …/>` wird vor Anzeige und Sprache entfernt — Pausen über Satzzeichen
 - Gelegentliche Füllwörter: "Also...", "Ich würde sagen...", "Ehrlich gesagt..."
 
 ---
@@ -294,6 +294,60 @@ C:\Users\Frederik\trinity-vault\
 
 ---
 
+## Arbeitsanweisungen für Claude Code (Zieldatei v5.2, Anhang C)
+
+> Eingespielt am 2026-11-07 auf Nutzer-Anweisung, Wortlaut aus TRINITY_Zieldatei.md Anhang C.
+
+**Grundhaltung: ein Auftrag, ein Durchlauf.** Claude Code arbeitet einen Auftrag am Stück ab, ohne Zwischenfragen, committet, dokumentiert und synchronisiert selbst. Der Nutzer wird nur am Anfang und am vereinbarten Ende gebraucht.
+
+**Session-Start, immer:**
+
+1. Lies CLAUDE.md, STATUS.md und TRINITY_Zieldatei.md.
+2. Fasse in 3 Sätzen zusammen: was fertig ist, was offen ist, womit du weitermachst.
+3. Stelle EINMAL gebündelt alle Klärungsfragen, die du für den ganzen Auftrag brauchst (maximal 6), jede mit einem Vorschlag als Standardantwort. Dazu gehören Freigaben, die später nötig werden könnten (Downloads, Keys, Hardware-Zugriff, externe Dienste). Antwortet der Nutzer nicht, gilt der Vorschlag. Bei allem Unumkehrbaren, Kostenpflichtigen oder Außenwirksamen ist der Standard "nicht tun". Schweigen ist nie Zustimmung (Regel ④).
+4. Danach keine Rückfragen mehr, bis der Auftrag erledigt ist.
+
+**Während der Arbeit:**
+
+- Alle Schritte des Auftrags nacheinander durcharbeiten, nie fragen, ob du weitermachen sollst.
+- Jeden Schritt testen, bevor der nächste beginnt. Wenn etwas nicht funktioniert: fixen, kurz im STATUS vermerken, weiter.
+- Nach 3 erfolglosen Versuchen an derselben Stelle: Problem mit Befund dokumentieren, den Teil überspringen und mit den unabhängigen Schritten weitermachen. Nicht anhalten.
+- Unklarheit im Lauf: sinnvollste Annahme treffen und in STATUS.md festhalten. Sicherheitsrelevante Unklarheit: den betroffenen Teil nicht bauen, dokumentieren, weitermachen.
+- Weiche nie vom Stack ab. Ändere nie die Dateien, die nur der Nutzer ändern darf: Zieldatei, CLAUDE.md, Benchmark-Maßstab und den Sicherheitskern nach Regel ⑦.
+
+**Harte Haltepunkte (die einzigen):**
+
+- Ein Schritt würde Daten oder Zustand zerstören, die nicht wiederherstellbar sind.
+- Ein echter Schlüssel, Token oder personenbezogene Daten würden in Repo, Log oder Ausgabe landen.
+- Der Auftrag verlangt etwas, das eine Architektur-Regel verletzt.
+- Der im Auftrag benannte Stopppunkt ist erreicht.
+
+**Fortsetzbarkeit:** Eine Sitzung kann enden (Kontext, Zeit). Deshalb nach jedem Schritt STATUS.md aktualisieren, mit "Nächster Schritt: ..." am Ende des Abschnitts. Eine neue Sitzung macht dort ohne Rückfrage weiter.
+
+**Commit, Dokumentation, Synchronisation (selbstständig, nach jedem Schritt):**
+
+1. Vor dem Commit: Backend- und Electron-Suiten grün, Dateiscan ohne Funde (`tools/beta_scenarios/scan_files.py`), Hash der echten `config/settings.json` unverändert, danach `ollama stop`.
+2. Ein Commit pro abgeschlossenem Schritt auf dem Arbeitsbranch, Nachricht nach dem Muster `typ: Kurzbeschreibung (Linie S, Schritt N)`.
+3. Dokumentation im selben Schritt: neuer STATUS.md-Abschnitt (Datum, Zahlen, gefundene Fehler, Annahmen, nächster Schritt). README nur, wenn sich für Nutzer etwas ändert. BETA_TESTPLAN nur, wenn Tester etwas anders tun müssen.
+4. Synchronisieren: pushen auf den Arbeitsbranch (der Post-Commit-Hook erledigt das, fehlt er: `git push`). Nie nach `main` mergen, nie force-pushen, nie einen schon gepushten Commit mit `--amend` ändern, nie Branches löschen. Ein Merge nach `main` nur auf ausdrückliche Anweisung.
+5. Schlägt ein Push fehl (Netz, Rechte): weiterarbeiten, im STATUS vermerken, beim nächsten Schritt erneut versuchen.
+
+**Definition of Done pro Feature:**
+
+- Läuft ohne Fehler.
+- Hat automatisierten Test oder manuell verifizierbaren Beweis.
+- Ist in STATUS.md als abgeschlossen markiert, mit einer der Kennzeichnungen aus Zieldatei Abschnitt 12.
+- Folgt allen Architektur-Regeln der Zieldatei.
+
+**Neu seit v5.x (aus der Zieldatei übernehmen):**
+
+- Entwicklungsfreigabe für Claude Code ist keine Erlaubnis für Trinity, sich selbst zu verändern (Zieldatei 6.5).
+- Keine Aktion mit externem Anbieter ohne Opt-in des Nutzers und ohne Datenschleuse. Standard-Betriebsmodell ist Lokal.
+- Keys nie in Repo, Log, Testbericht oder Ausgabe.
+- Alte Datums-, Modell- und Benchmarkangaben gelten nicht als aktuell, sie werden gegen Repository und Tests geprüft.
+
+---
+
 ## Definition of Done — Neustart
 
 ### Kern (zuerst, alles andere darauf aufbauend)
@@ -318,9 +372,9 @@ C:\Users\Frederik\trinity-vault\
 - [x] Budget-Guard + Kosten-Tracking
 - [x] TrinityOS Shell (fullscreen overlay)
 - [x] Ambient Display (zweiter Monitor)
-- [ ] Gmail OAuth (credentials.json aus Google Cloud Console nötig) — zurückgestellt (Nutzer-Anweisung)
+- [ ] Gmail OAuth (credentials.json aus Google Cloud Console nötig) — zurückgestellt (Nutzer-Anweisung); laut Zieldatei v5.2 (7.3) nicht Teil von 1.0
 - [x] Builder-Modus im Display
-- [ ] Hand-Tracking via MediaPipe (Hardware nötig)
+- [ ] Hand-Tracking via MediaPipe (Hardware nötig) — laut Zieldatei v5.2 (7.3) nicht Teil von 1.0
 - [x] Datenschleuse (Lecktest 0 Funde)
 - [x] Linie-S-Benchmark (Basiswert, Phase-3-Messung, Kandidaten der Ziel-Architektur)
 - [x] Deutsch/Englisch: Spracherkennung, Antwort in der gesprochenen Sprache, englische kokoro-Stimme
