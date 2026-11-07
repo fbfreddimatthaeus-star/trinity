@@ -310,7 +310,9 @@ def extract(settings: dict[str, Any], persist: bool, on_disk: dict | None = None
         value = _get(out, path)
         if _is_secret(value):
             name = target(path)
-            if _backend.set(name, value) and _backend.get(name) == value:
+            if _backend.get(name) == value:
+                _set(out, path, REF)             # schon so gespeichert: nicht bei jedem Speichern neu schreiben
+            elif _backend.set(name, value) and _backend.get(name) == value:
                 _set(out, path, REF)
                 stored += 1
             elif portable_store and path in _unresolved:

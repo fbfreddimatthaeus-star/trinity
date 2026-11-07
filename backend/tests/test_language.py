@@ -83,6 +83,8 @@ def test_two_stage_quick_reply_also_follows_the_language():
     assert core.router.ask.call_args.args[0].endswith(language.ENGLISH_REPLY_INSTRUCTION)
     core._generate_quick_reply("Wie spät ist es gerade, und was soll ich als Nächstes tun?")
     assert core.router.ask.call_args.args[0] == core._QUICK_REPLY_SYSTEM_PROMPT
+    # Probelauf 2026-11-07: Stufe 1 hat keinen Vault-Kontext und stellte sich sonst als „Qwen“ vor
+    assert core._QUICK_REPLY_SYSTEM_PROMPT.startswith("Du bist Trinity")
 
 
 def test_short_answers_take_the_language_of_the_conversation():

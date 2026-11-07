@@ -1681,6 +1681,9 @@ class TrinityCore:
         return True
 
     _QUICK_REPLY_SYSTEM_PROMPT = (
+        # 2026-11-07 (Probelauf Portable, frische Instanz mit Two-Stage): ohne diesen Satz stellte sich Stufe 1 als
+        # „Ich heiße Qwen.“ vor — sie läuft bewusst ohne Vault-Kontext, also auch ohne identity.md
+        "Du bist Trinity, ein persönlicher KI-Assistent — nie Qwen, Llama oder ein anderes Modell. "
         "Antworte in GENAU EINEM sehr kurzen Satz, kein 'Gerne'/'Natürlich'/"
         "'Selbstverständlich'. Das ist nur eine kurze Sofort-Reaktion — eine "
         "ausführlichere Antwort folgt direkt danach, wiederhole dich später nicht."
@@ -4467,9 +4470,10 @@ async def main_async() -> None:
     core = TrinityCore(settings)
     core.announce_startup_problems()
     if migrated:
-        core.notify(f"{migrated} Schlüssel aus config/settings.json liegen jetzt geschützt in der Windows-"
-                    "Anmeldeinformationsverwaltung (Einträge „Trinity/…“); in der Datei steht nur noch ein Verweis.",
-                    level="info")
+        where = ("verschlüsselt in config/keys.enc" if isinstance(keystore._backend, keystore.PassphraseStore)
+                 else "geschützt in der Windows-Anmeldeinformationsverwaltung (Einträge „Trinity/…“)")
+        core.notify(f"{migrated} Schlüssel aus config/settings.json liegen jetzt {where}; in der Datei steht nur noch "
+                    "ein Verweis.", level="info")
 
     import websockets
 

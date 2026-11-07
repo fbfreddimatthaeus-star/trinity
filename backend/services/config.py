@@ -147,7 +147,8 @@ def save_settings(settings: dict[str, Any]) -> bool:
                                             on_disk=on_disk if isinstance(on_disk, dict) else {})
             data = _portable_paths(data, portable.relative_if_inside)
             if stored:
-                logger.info("%d Schlüssel in die Windows-Anmeldeinformationsverwaltung übernommen", stored)
+                logger.info("%d Schlüssel in den geschützten Speicher übernommen (%s)", stored,
+                            "config/keys.enc" if portable.is_portable() else "Windows-Anmeldeinformationsverwaltung")
             temp.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
             os.replace(temp, SETTINGS_PATH)
             return True

@@ -15,7 +15,8 @@
 - **Erweiterungsschnittstelle steht** (7.2 Schritt 2, Kriterium 1), und die **Selbstentwicklung legt neue Befehle und Stilwünsche als Erweiterung an** (7.2 Schritt 3, Kriterium 2). Beides ist am 07.11. echt geprüft (Verlauf).
 - **7.2 Schritt 4 abgeschlossen** (Kriterien 3–5): Schlüssel geschützt und migriert, Modell je Aufgabe im Panel, Datenschleuse mit Lecktest je Datenklasse.
 - **7.2 Schritt 5 abgeschlossen** (Kriterien 6–8): Hardware-Erkennung, Setup mit Betriebsmodell, `uninstall.bat`/`update.bat`, Einstellungen ohne Datei.
-- **Nächster Schritt:** 7.2 Schritt 6, Junior-Modus und Portable (Kriterien 9 und 10). Der Junior-Modus ist von dir zurückgestellt, deshalb kommen vorher Fragen an dich.
+- **7.2 Schritt 6:** Portable fertig (Kriterium 10): eigenes Python und Electron im Ordner, Schlüssel verschlüsselt mit Passphrase, Probe-Build 33/33. Der Junior-Modus bleibt auf deinen Wunsch zurückgestellt.
+- **Nächster Schritt:** 7.2 Schritt 7: rechtliche Prüfung, Qualitätssicherung und Test auf fremdem Gerät (Kriterien 11 und 12). Das braucht überwiegend dich; vorher kommen Fragen.
 
 ## Umgebung (dieser PC)
 
@@ -27,8 +28,8 @@
 - **Arbeitsspeicher 16 GB:** schwere Läufe nacheinander, keine Modelle über 14B, kein RAM-Ausbau. Vor schweren Läufen prüfen, ob ein Spiel läuft.
 - **Git:** Arbeitsbranch `feature/3d-builder-xtts-standardstimme`. Der Post-Commit-Hook pusht jeden Commit. Nie `--amend` auf gepushte Commits, nie nach `main`.
 - **Vor jedem Commit** (Anhang C):
-  - Backend: `venv\Scripts\python.exe -m pytest backend/tests` (07.11.: 2925 passed, 1 skipped).
-  - Electron: `cd electron && npm test` (320).
+  - Backend: `venv\Scripts\python.exe -m pytest backend/tests` (07.11.: 3057 passed).
+  - Electron: `cd electron && npm test` (343).
   - Dann `tools/beta_scenarios/scan_files.py`, ohne Pipe vor `&&`.
   - Prüfsumme der echten `config/settings.json` vorher und nachher gleich. Referenz seit der Schlüssel-Migration am 07.11.: SHA-256-Anfang `5BFA764218E5D113`.
 - **Prüfwerkzeuge** unter `tools/beta_scenarios/` (README dort):
@@ -86,7 +87,7 @@
 | 7 | Installation, Updates | IMPLEMENTIERT | `install.bat`, `uninstall.bat` (Nutzerdaten nur auf ausdrückliche Wahl, `/dry`), `update.bat` (Git, nur fast-forward, Abbruch bei eigenen Änderungen) (07.11.). Fehlt: Test auf fremdem PC (Kriterium 12) |
 | 8 | Einstellungen ohne `settings.json` | IMPLEMENTIERT | Setup und Panels decken die normale Nutzung ab: Schlüssel, Modell je Aufgabe, Betriebsmodell, Mikrofon, Vault, Stimme, Schalter, Wohnort, Browser, Telegram (07.11.). Nur für Fortgeschrittene noch per Datei: Budget bezahlter APIs, Colibri, Dateigrenzen, Schleusen-Feinheiten |
 | 9 | Junior-Modus | ZURÜCKGESTELLT | Regeln laut 8.4 entschieden (E1), kein Code |
-| 10 | Portable | GEPLANT | nur `TRINITY_SETTINGS_PATH` und `vault_path` umstellbar |
+| 10 | Portable | IMPLEMENTIERT | `make_portable.bat` baut den Ordner (nur Git-Dateien, eigenes Python, Electron, Sprachmodelle); `start-portable.bat` ohne Installation; Schlüssel in `config\keys.enc` (scrypt + Fernet), Passphrase bei jedem Start; Vault relativ. Auf fremdem Gerät noch nicht getestet (Kriterium 12) |
 | 11 | Schutz und Recht | GEPLANT | keine Lizenz-/Datenschutzdatei |
 | 12 | Qualität | offen | Linie S (unten), BETA_TESTPLAN auf fremdem Gerät |
 
@@ -138,8 +139,9 @@
   - E2: Die automatische Zählung ist maßgeblich (Zieldatei 9.2).
   - E3: Die Schutzliste der Selbstentwicklung wird erst erweitert, wenn das Produkt fertig ist. Bis dahin sind diese sechs Dateien nicht hart gesperrt: `cloud_llm_service.py`, `llm_service.py`, `repo_context.py`, `prompt_guard.py`, `dashboard/auth.py`, `trinity_connect.py`.
   - E4: Veraltete Modell- und Anbieternamen in der Zieldatei korrigiert. STATUS.md auf den Überblick gekürzt.
+  - Junior-Modus bleibt zurückgestellt. Portable mit eigenem Python und Electron im Ordner; die Passphrase wird bei jedem Start abgefragt.
 - **Zurückgestellt:**
-  - Funktionen: Gmail, Junior-Modus (Code), Alpaca, Distributed, Portable, Hand/Eye-Tracking.
+  - Funktionen: Gmail, Junior-Modus (Code), Alpaca, Distributed, Hand/Eye-Tracking.
   - Tests: WebAuthn-Fingerabdruck, Telegram-Whitelist mit fremdem Account, fremder PC, Claude live.
   - Technik: XTTS auf der GPU, q8_0-KV-Cache (Vorschlag nein), Code in der Telegram-Nachricht (nein).
 
@@ -167,8 +169,8 @@
 - Linie S: Trinity echt nutzen, die Wochenfrage und die drei offenen Wirkungs-Rückfragen in Telegram beantworten.
 - Tagestest wieder an? In einer PowerShell als Administrator: `Enable-ScheduledTask -TaskName "Trinity Tagestest"`.
 **Claude:**
-1. 7.2 Schritt 6: Junior-Modus (zurückgestellt — erst fragen) und Portable mit verschlüsseltem Schlüsselspeicher (Passphrase, 4.4).
-2. Danach 7.2 Schritte 6–7.
+1. 7.2 Schritt 7: rechtliche Prüfung (Lizenz, Datenschutz, Jugendschutz), Qualitätssicherung, BETA_TESTPLAN auf fremdem Gerät (Kriterien 11 und 12).
+2. Junior-Modus erst nach deiner Freigabe.
 
 ## Verlauf
 
@@ -396,3 +398,28 @@
 - **Live im HUD (Sandkasten):** Wohnort gespeichert und in der Datei. Ein kaputter Telegram-Token wird verständlich abgelehnt, 0 Konsolenfehler; der Sandkasten ist gelöscht.
 - **Tests:** Backend 3035, Electron 341.
 - **Nächster Schritt:** 7.2 Schritt 6 (Junior-Modus, Portable). Vorher kommen Fragen an dich.
+
+
+### 2026-11-07 (Nacht) — Portable-Instanz (7.2 Schritt 6, Kriterium 10)
+
+- **Deine Entscheidungen:** Junior-Modus bleibt zurückgestellt. Portable mit eigenem Python und Electron. Passphrase bei jedem Start.
+- **Schlüsselspeicher** (`bccd1a6`):
+  - `config\keys.enc`, scrypt (Salz in der Datei) und Fernet aus `cryptography`, jetzt ausdrücklich in `requirements.txt`.
+  - Die Passphrase wird nie gespeichert. Der Supervisor fragt einmal (3 Versuche, leer = ohne Cloud-Schlüssel) und gibt sie über stdin an jedes Backend, also auch nach einem Absturz ohne neue Eingabe. Nie über Umgebung oder Argumente.
+  - Gesperrt gelesene Verweise bleiben `@keystore`.
+  - Eintragen nur über `portable-keys.bat` (Groq, Gemini, OpenRouter, Telegram), Eingaben unsichtbar. Die Oberfläche lehnt Schlüssel in einer Portable-Instanz ab.
+- **Pfade:** Der Vault steht relativ zum Instanzordner in der Datei und absolut im Programm (Backend und Electron). Ein wechselnder Laufwerksbuchstabe stört nicht.
+- **Bauen und Starten:**
+  - `make_portable.bat <Ziel>` kopiert nur Dateien aus Git (`git archive HEAD`), dazu das Python dieses PCs mit den venv-Paketen, Electron, `.tts_models` und das eingestellte Whisper-Modell (ohne Symlinks).
+  - Neu angelegt werden `settings.json` aus dem Beispiel mit Vault `vault` und `portable.flag`. Ollama muss auf dem Ziel-PC installiert sein.
+  - `start-portable.bat` startet ohne npm und ohne Installation; `start-trinity-backend.bat` erkennt `portable.flag`.
+- **Security-Review** (`f076734`): Bei gesperrtem Speicher landete ein neu erzeugtes Geheimnis (Connect-Token) im Klartext in `settings.json`. Jetzt wird es leer gespeichert; schon vorhandener Klartext bleibt, damit nichts verloren geht.
+- **Probe-Build** im Wegwerf-Ordner, danach gelöscht:
+  - Erster Lauf scheiterte an der 260-Zeichen-Grenze (tiefe torch-Ordner unter langem Zielpfad); jetzt mit `\\?\`-Präfix.
+  - Zweiter Lauf: 195 s, etwa 4 GB. Rauchtest 33/33: Inhalt ohne Nutzerdaten, die 5 echten Schlüssel 0-mal in der Instanz, Python aus dem Ordner, `portable-set` schreibt nur den Verweis, Backend startet mit Passphrase über stdin, Chat-Antwort, Vault im Ordner angelegt, Connect-Token geschützt, Oberfläche öffnet die Einrichtung.
+- **Gefunden und behoben:**
+  - Mit den Beispiel-Einstellungen (zweistufig an) stellte sich der Sofortsatz als „Ich heiße Qwen.“ vor; er läuft ohne Vault-Kontext. Jetzt steht die Identität im Sofort-Prompt; live geprüft: „Ich heiße Trinity.“ Betrifft jede neue Installation, nicht deine (zweistufig aus).
+  - Jedes Speichern schrieb alle Schlüssel neu und meldete „N Schlüssel übernommen“; jetzt nur bei Änderung.
+- **Grenzen:** Eine Portable-Instanz entfernt man durch Löschen des Ordners (`uninstall.bat` ist für die installierte Instanz). `update.bat` braucht Git und geht dort nicht. Auf einem fremden Gerät ist noch nicht getestet (Schritt 7).
+- **Tests:** Backend 3057, Electron 343.
+- **Nächster Schritt:** 7.2 Schritt 7 (Kriterien 11 und 12). Vorher kommen Fragen an dich.
