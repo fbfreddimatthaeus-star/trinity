@@ -1,0 +1,24 @@
+{
+  "candidate": "A",
+  "label": "qwen2.5:7b lokal (Referenz)",
+  "model": {
+    "provider": "ollama",
+    "model": "qwen2.5:7b",
+    "date": "2026-11-07T15:34:29+00:00",
+    "ollama_version": "0.40.15",
+    "digest": "Q4_K_M",
+    "temperature": "Ollama-Standard (nicht gesetzt)"
+  },
+  "commit": "7f536d7e3863c4fa76d3e11eb5c9473eac0b6f86",
+  "fixed_commit": "91d826fce064fc1f588bee269898b340ff39c8ba",
+  "date": "2026-11-07T15:34:29+00:00",
+  "private_available": true,
+  "runs": 3,
+  "with_tests": true,
+  "judge": "llama3.1:8b",
+  "suite": [
+    "ext"
+  ],
+  "split": "tune",
+  "ext_minutes": 0.8
+}

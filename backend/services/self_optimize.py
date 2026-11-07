@@ -1279,6 +1279,12 @@ def find_repeated_requests(
     return sorted(found, key=lambda g: -g["count"])
 
 
+# Echter Zyklus 2026-11-07 (Sandkasten): das 7B wählte „aktuell“ als einzelnes Stichwort — es hätte jede Frage nach
+# „aktuell …“ gekapert, die Prüfung „zu allgemein“ sah nur vier andere Anfragen. Allein nie ein Stichwort.
+_GENERIC_KEYWORDS = {"aktuell", "aktuelle", "aktuellen", "aktueller", "momentan", "derzeit", "neueste", "neuesten",
+                     "bitte", "heute", "morgen", "gerade", "wieder", "immer", "eigentlich"}
+
+
 def _usable_keywords(raw_keywords) -> list[str]:
     """Kleinbuchstaben, ohne Rand-Leerzeichen; Einzelwörter erst ab 5 Buchstaben. Real gemessen
     (C2, 2026-09-26): „ köln“ als Stichwort hätte jeden Satz mit „Köln“ zum Pegel-Befehl gemacht.
@@ -1294,7 +1300,8 @@ def _usable_keywords(raw_keywords) -> list[str]:
                 keywords.append("+".join(parts))
                 continue
             keyword = parts[0] if parts else ""
-        if keyword and (" " in keyword or len(keyword) >= 5) and keyword not in _REQUEST_STOPWORDS:
+        if (keyword and (" " in keyword or len(keyword) >= 5) and keyword not in _REQUEST_STOPWORDS
+                and keyword not in _GENERIC_KEYWORDS):
             keywords.append(keyword)
     return list(dict.fromkeys(keywords))[:6]
 
@@ -1561,10 +1568,27 @@ def skill_extension(name: str, keywords: list[str], kind: str, text: str, descri
     return {"id": ext_id, "manifest": manifest, "files": {"skill.json": content}}
 
 
+# Benchmark B.12 (07.11., Nachmessung 13/24): trotz „none“ im Schema schlug das 7B für Grüße und Wissensfragen Skills
+# vor. Eindeutige Fälle entscheidet jetzt der Code, ohne Modell (Zieldatei 6.1: Grüße, Smalltalk, Wissensfragen: nein).
+_NO_SKILL_RE = re.compile(
+    r"^\W*(?:hallo|hi|hey|moin|servus|guten\s+(?:morgen|tag|abend)|gute\s+nacht|danke|vielen\s+dank|tschüss)\b"
+    r"|^\W*(?:wer\s+(?:war|ist|waren|sind)|was\s+weißt\s+du\s+(?:über|von)|erzähl\s+mir\s+(?:etwas|was|mehr)\s+(?:über|von)"
+    r"|wann\s+(?:lebte|lebten|war|wurde|starb))\b",
+    re.IGNORECASE)
+
+
+def _obviously_no_skill(examples: list[str]) -> bool:
+    """Mindestens die Hälfte der Anfragen ist ein Gruß/Dank oder eine allgemeine Wissensfrage — dafür nie ein Skill."""
+    return sum(1 for text in examples if _NO_SKILL_RE.search(text)) * 2 >= len(examples) > 0
+
+
 def _describe_new_skill(model_router, group: dict[str, Any], others: list[str] | None = None) -> dict[str, Any] | None:
     """Wie _describe_new_intent, aber das Ergebnis ist eine Skill-Erweiterung aus festen Bausteinen (kein Code):
     vorhandene Recherche, vorhandener Wetterdienst, Vorlage fürs lokale Modell oder feste Antwort."""
     examples = group["examples"][:10]
+    if _obviously_no_skill(examples):
+        logger.info("Kein Skill für Grüße/Wissensfragen: %s", examples[0])
+        return None
     listing = "\n".join(f"- {text}" for text in examples)
     prompt = (
         f"Diese Anfrage kam in den letzten {NEW_INTENT_LOOKBACK_DAYS} Tagen {group['count']}-mal, und Trinity "

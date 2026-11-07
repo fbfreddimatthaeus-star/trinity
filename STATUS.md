@@ -12,8 +12,8 @@
   - Fähigkeiten-Lauf 94/95, Voice Loop 5/5, Lecktest 0 Treffer, HUD 12/12.
   - Stimme: Deutsch 0 % Wortfehler; Wake-Word 6/6 ohne Fehlalarm.
 - **Echte Nutzung ruht seit 01.11.** Der Tagestest ist deaktiviert.
-- **Erweiterungsschnittstelle steht** (7.2 Schritt 2, 1.0-Kriterium 1, 07.11.). Sie ist im echten HUD geprüft (Verlauf).
-- **Nächster Schritt:** 7.2 Schritt 3. Benchmark um Erweiterungsaufgaben ergänzen (Anhang B.12), dann die Selbstentwicklung auf Erweiterungen umstellen (Zieldatei 6.1, Kriterium 2).
+- **Erweiterungsschnittstelle steht** (7.2 Schritt 2, Kriterium 1), und die **Selbstentwicklung legt neue Befehle und Stilwünsche als Erweiterung an** (7.2 Schritt 3, Kriterium 2). Beides ist am 07.11. echt geprüft (Verlauf).
+- **Nächster Schritt:** 7.2 Schritt 4. Key-Slots mit geschütztem Speicher und Migration aus `settings.json` (Kriterium 3), dann Modellauswahl (4) und vollständige Datenschleuse (5).
 
 ## Umgebung (dieser PC)
 
@@ -76,7 +76,7 @@
 | Nr. | Kriterium | Stand | Was fehlt |
 |---|---|---|---|
 | 1 | Erweiterungssystem | IMPLEMENTIERT | Manifest, Loader, Prüfung von Rechten und Hash, Freigabe genau des gezeigten Stands, Aktivieren/Deaktivieren/Löschen im HUD (07.11.). Grenzen: unten |
-| 2 | Selbstentwicklung über Erweiterungen | PROTOTYP | neue Befehle werden Skill-, Stilkorrekturen Verhaltens-Erweiterungen (07.11.); Benchmark (B.12) und echter Lauf fehlen noch |
+| 2 | Selbstentwicklung über Erweiterungen | IMPLEMENTIERT | neue Befehle werden Skill-, Stilkorrekturen Verhaltens-Erweiterungen; Prüfung, Telegram-Freigabe, Rollback im Panel; echter Zyklus im Sandkasten bestanden (07.11.). Fehlerbehebungen am Kern bleiben Kern-Diff bis zum Entwicklermodus (deine Entscheidung) |
 | 3 | Key-Slots | PROTOTYP | Slots + Test-Knopf im Models-Panel. Fehlt: Speicher (heute Klartext in `settings.json`, kein Credential Manager/DPAPI, `keyring` nicht installiert) und Migration. Schreiber: Models-Panel, Setup. Leser: `config.py`, `settings-io.js`, Display. Kopien: Sandkästen in `%TEMP%\trinity-*`, Sicherung im Privatordner |
 | 4 | Modellauswahl | PROTOTYP | `llm_routing` je Aufgabe, Modelllisten nur für Gemini/Groq/OpenRouter live geprüft |
 | 5 | Datenschleuse | IMPLEMENTIERT | — |
@@ -165,8 +165,8 @@
 - Linie S: Trinity echt nutzen, die Wochenfrage und die drei offenen Wirkungs-Rückfragen in Telegram beantworten.
 - Tagestest wieder an? In einer PowerShell als Administrator: `Enable-ScheduledTask -TaskName "Trinity Tagestest"`.
 **Claude:**
-1. 7.2 Schritt 3: Benchmark um Erweiterungsaufgaben ergänzen (B.12), dann die Selbstentwicklung umstellen. Trinity erzeugt dann eine Erweiterung statt eines Kern-Diffs; Tests, Manifest-Prüfung, Freigabe und Rollback gehören dazu.
-2. Danach 7.2 Schritte 4–7.
+1. 7.2 Schritt 4: Key-Slots (Windows Credential Manager bzw. DPAPI, Migration aus `settings.json` inkl. Sandkasten-Kopien und Sicherung im Privatordner), Modellauswahl, vollständige Datenschleuse.
+2. Danach 7.2 Schritte 5–7.
 
 ## Verlauf
 
@@ -302,3 +302,23 @@
 - **Skill-Prompt:** Das Modell klassifiziert zuerst (`kind` steht vorn im Schema, `none` = kein Skill). Dazu ein Entscheidungsleitfaden (aktueller Wert / Wetter / Sprach-Aufgabe / Gruß und Wissensfrage = none) und der Hinweis auf den Wortstamm. Die Beispiele im Prompt stammen absichtlich nicht aus den Aufgaben.
 - **Tests:** Backend 2996 + der korrigierte Test grün (volle Suite vor der letzten Test-Korrektur gelaufen).
 - **Nächster Schritt:** Kandidat A auf den offenen Aufgaben nachmessen: `runner.py --candidate A --suite ext --runs 3 --out tools/beta_scenarios/linie_s/results/<datum>_A-ext2`, Basiswert 9/24. Danach die finalen einmal: `--split final --suite ext --runs 1`. Dann ein echter Zyklus im Sandkasten und STATUS (Kriterium 2).
+
+
+### 2026-11-07 (abends) — Nachmessung, finale Aufgaben, echter Zyklus (7.2 Schritt 3 abgeschlossen)
+
+- **Erweiterungs-Aufgaben Kandidat A, offen, je 3 Läufe:** Basiswert 9/24, dann 13/24 (`A-ext2`), dann **18/24 (75 %)** (`A-ext3`).
+  - 3 der Punkte stammen aus der Korrektur am Messinstrument (Faktenkorrekturen).
+  - Der neue Prompt (`kind` zuerst) brachte allein fast nichts.
+  - Gewirkt hat die Regel ohne Modell: Gruß/Dank oder Wissensfrage („Wer war …“, „Was weißt du über …“) in mindestens der Hälfte der Anfragen ergibt keinen Skill. Grüße und Wissensfragen jetzt 6/6.
+  - Offen: Gassi 0/3 (das 7B wählt „Vorlage“ statt Wetter), Reime und Bitcoin schwanken.
+- **Finale Aufgaben, einmal, 3 Läufe: 11/12 (92 %)**. Das Befinden („Wie geht es dir“) lehnte das Modell ohne Regel ab.
+  - Den verdeckten Satz habe ich selbst geschrieben, das färbt das Ergebnis wie bei S2.
+  - Eine Befinden-Regel habe ich bewusst nicht gebaut, weil sie den verdeckten Satz getroffen hätte.
+  - Die Ergebnisse liegen nur im Privatordner (`ext_final/results/`); der Runner legt sie künftig selbst dort ab.
+- **Echter Zyklus im Sandkasten** (echtes qwen2.5:7b mit Jev, Telegram als Aufzeichnung): 5× „Goldpreis“ ergab einen Recherche-Skill mit genau den nötigen Rechten. Rauchtest 5/5 ohne fremde Anfrage, Telegram-Nachricht mit Rechten und Inhalt.
+  - Nach der Genehmigung war der Skill angelegt und aktiv, ohne Neustart. „Goldpreis heute bitte“ ging als Recherche an den eingebauten Befehl.
+  - Der Sandkasten (mit Schlüssel-Kopie) ist gelöscht.
+- **Dabei gefunden und behoben:** Das Modell wählte „aktuell“ als einzelnes Stichwort. Allgemeine Wörter wie aktuell, momentan, derzeit und neueste gelten nur noch in einer Wortgruppe. Das kam nach Messrunde 3; die Zahlen oben sind davor gemessen.
+- **Beobachtet, nicht geändert:** Die Gruppierung wiederholter Anfragen ist streng. Jev wertete „Was macht der Goldpreis gerade?“ nicht als dieselbe Anfrage wie „Wie hoch ist der Goldpreis heute?“.
+- **Sicherheits-Review** von `7f536d7` fiel aus (API 429). Von Hand nachgeprüft, kein Befund: nur Prompt-Text, Schema-Reihenfolge und Filter-Regex; jede Modellausgabe geht weiter durch `load_extension`.
+- **Nächster Schritt:** 7.2 Schritt 4 (Key-Slots).

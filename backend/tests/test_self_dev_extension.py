@@ -188,3 +188,21 @@ def test_behavior_suggestion_says_what_it_replaces_and_switches_on_approval():
     assert "Profiltext: Antworte kurz" in proof and "Ersetzt die aktive Erweiterung: Test alt-profil" in proof
     orch.handle_decision(entry["id"], "approve")
     assert [e.id for e in orch.extensions.active()] == [entry["extension"]["id"]]
+
+
+def test_greetings_and_general_knowledge_never_become_a_skill_without_asking_the_model():
+    router = _skill_router()
+    for examples in (["Guten Morgen Trinity", "Guten Morgen!", "Hallo, guten Morgen", "Danke dir", "Morgen!"],
+                     ["Wer war Napoleon?", "Was weißt du über Napoleon?", "Erzähl mir etwas über Napoleon",
+                      "Wann lebte Napoleon?", "Napoleon, wer war das?"]):
+        assert self_optimize._describe_new_skill(router, {"examples": examples, "count": 5}) is None
+    router.ask.assert_not_called()
+    # Synonyme, Preise, Reime sind keine Wissensfragen in diesem Sinn
+    assert not self_optimize._obviously_no_skill(["Was ist ein Synonym für müde?", "Goldpreis aktuell?",
+                                                   "Was reimt sich auf Haus?", "Anderes Wort für groß"])
+
+
+def test_generic_words_are_never_a_keyword_on_their_own():
+    """Echter Zyklus 2026-11-07: „aktuell“ allein hätte jede Frage nach „aktuell …“ gekapert."""
+    assert self_optimize._usable_keywords(["goldpreis", "aktuell", "gold+aktuell", "momentan"]) == [
+        "goldpreis", "gold+aktuell"]

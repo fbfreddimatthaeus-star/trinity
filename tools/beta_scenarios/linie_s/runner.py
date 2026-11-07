@@ -307,6 +307,9 @@ def main() -> int:
         out_dir = args.out
     elif s2_questions_file is not None and suites == {"s2"}:
         out_dir = folder / args.s2_final_set / "results" / f"{date}_{args.candidate}"
+    elif args.split == "final" and suites == {"ext"}:
+        # 2026-11-07: Ergebnisse verraten Themen und Stichwörter des verdeckten Satzes — nur im Privatordner
+        out_dir = folder / ext_bench.FINAL_SET / "results" / f"{date}_{args.candidate}"
     else:
         out_dir = RESULTS_DIR / f"{date}_{args.candidate}{'-' + args.final_set if args.split == 'final' else ''}"
     out_dir.mkdir(parents=True, exist_ok=True)
