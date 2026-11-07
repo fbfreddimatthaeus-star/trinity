@@ -388,7 +388,7 @@
 ### 2026-11-07 (Nacht) — Einstellungen ohne settings.json (7.2 Schritt 5d, Kriterium 8)
 
 - **Bestandsaufnahme:** Für normale Nutzung schickte die Doku noch in die Datei: Wohnort fürs Wetter (sonst fragt Trinity jedes Mal), Browser, Telegram-Einrichtung (Token, Nutzer-ID) sowie die Anzeige-Schalter (die gab es schon im Panel).
-- **Settings-Panel:** Textwerte „Wohnort fürs Wetter“ und „Browser“. Das Backend prüft sie nach fester Regel (keine Steuer- oder Sonderzeichen, Längengrenze), und sie wirken sofort.
+- **Settings-Panel:** „Wohnort fürs Wetter“ als Textwert mit fester Prüfung; „Browser“ nur als Auswahl (automatisch/chrome/brave/edge). Beides wirkt sofort. Security-Review: Ein freier Pfad über WebSocket wäre später als Programm gestartet worden, ein eigener Pfad bleibt deshalb in der Datei.
 - **Connections-Panel:** Telegram einrichten mit Bot-Token und Nutzer-ID.
   - Der Token geht per IPC (`save-telegram-settings`) über `settings-io` in den geschützten Speicher, nie über WebSocket. Er wird geprüft (Format von @BotFather) und wirkt nach einem Neustart.
 - **Bleibt bewusst in der Datei** (Fortgeschrittene): Budget bezahlter APIs, Colibri, Dateigrenzen, Schleusen-Feinheiten, Such-URL.

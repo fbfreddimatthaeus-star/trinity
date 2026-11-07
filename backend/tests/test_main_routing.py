@@ -89,7 +89,10 @@ def test_operating_mode_local_blocks_every_external_path():
 def test_text_settings_are_validated_saved_and_applied_live():
     core = make_core()
     info = {s["key"]: s for s in ask(core, {"type": "settings_get"})[0]["settings"]}
-    assert info["weather.location"]["kind"] == "text" and info["apps.browser"]["kind"] == "text"
+    assert info["weather.location"]["kind"] == "text"
+    # Security-Review 2026-11-07: der Browser nur aus fester Auswahl, nie ein Pfad über WebSocket
+    assert info["apps.browser"]["kind"] == "choice" and info["apps.browser"]["options"] == ["", "chrome", "brave", "edge"]
+    assert ask(core, {"type": "settings_update", "key": "apps.browser", "value": r"C:\Windows\System32\calc.exe"})[0]["ok"] is False
     saved = ask(core, {"type": "settings_update", "key": "weather.location", "value": "  Kassel  "})[0]
     assert saved["ok"] is True and core.weather.location == "Kassel"
     assert ask(core, {"type": "settings_update", "key": "apps.browser", "value": "brave"})[0]["ok"] is True

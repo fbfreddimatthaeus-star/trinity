@@ -293,7 +293,7 @@
       "fugu.background_eval.enabled": ["Modellvergleich im Hintergrund", "Vergleicht Modelle in Ruhepausen und lernt daraus das Routing."],
       "extensions.enabled": ["Erweiterungen", "Aussehen, Verhalten und Skills aus extensions/ (Panel „Add-ons“)."],
       "weather.location": ["Wohnort fürs Wetter", "Für „Wie wird das Wetter?“ und das Briefing. Leer = Trinity fragt nach."],
-      "apps.browser": ["Browser", "Name (chrome, brave, edge) oder voller Pfad zur .exe. Leer = Chrome, sonst Brave, sonst Edge."],
+      "apps.browser": ["Browser", "Für „Öffne den Browser“. Automatisch = Chrome, sonst Brave, sonst Edge."],
     };
     let settingsRefs = null;
     register("settings", {
@@ -366,7 +366,7 @@
             control = h("div", { class: "sp-row" }, [input, saveBtn]);
           } else if (Array.isArray(item.options)) {
             control = h("select", { class: "sp-select", attrs: { "aria-label": label } },
-              item.options.map((opt) => h("option", { value: opt, text: opt })));
+              item.options.map((opt) => h("option", { value: opt, text: opt || "automatisch" })));
             control.value = item.value;
             control.addEventListener("change", () => ctx.send({ type: "settings_update", key: item.key, value: control.value }));
           } else {

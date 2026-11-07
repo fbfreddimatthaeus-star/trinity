@@ -249,7 +249,9 @@ PANEL_SETTINGS: dict[str, tuple] = {
     "extensions.enabled": (bool, True, True),          # 2026-11-07: Erweiterungssystem (Zieldatei 5)
     # 2026-11-07 (Zieldatei 7.1 Kriterium 8): Textwerte, die normale Nutzung braucht — nie Schlüssel (die gehen per IPC)
     "weather.location": (re.compile(r'[^\x00-\x1f<>"|?*]{0,80}'), True, ""),
-    "apps.browser": (re.compile(r'[^\x00-\x1f<>"|?*]{0,260}'), True, ""),
+    # Security-Review 2026-11-07: kein freier Pfad über WebSocket — Trinity startet den Eintrag später als Programm.
+    # Ein eigener Pfad bleibt eine Sache für Fortgeschrittene in settings.json; "" = Chrome, sonst Brave, sonst Edge.
+    "apps.browser": (("", "chrome", "brave", "edge"), True, ""),
 }
 
 # Aufgabe 1 — WS-Nachrichten der Panels in der linken Leiste -> Handler-Methode.
