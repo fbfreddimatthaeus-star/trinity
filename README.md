@@ -119,6 +119,7 @@ Führe die Datei per **Doppelklick** aus, oder tippe `.\install.bat` (mit Punkt 
   ```
 
   Mit `"prompt": "… {text} …"` statt `"answer"` antwortet das lokale Modell mit der Vorlage. Dafür braucht der Skill zusätzlich das Recht `"model.local"`.
+  Mit `"action": "research"` oder `"action": "weather"` (optional `"query": "… {text} …"`) nutzt ein Skill Trinitys Recherche oder Wetterdienst. Das braucht das Recht `"service.research"` bzw. `"service.weather"`. Nach außen geht dann nur die Suchfrage bzw. der Ort.
 - **Trinity lernt, welches Modell wofür am besten ist:** Unter jeder Antwort kannst du mit 👍/👎 bewerten. Daraus (und aus Korrekturen wie „nein, das stimmt nicht“) lernt ein kleiner Router, welches Modell welche Art Frage am besten beantwortet. Er beobachtet zunächst nur („Schatten“-Modus); im Models-Panel siehst du, was er gelernt hat, und kannst ihn aktiv schalten.
 
 ## Was noch nicht geht

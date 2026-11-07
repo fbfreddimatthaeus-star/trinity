@@ -53,6 +53,21 @@ def test_skill_answers_in_a_real_turn_without_a_model(ext_dir):
     assert result["reply"] == "Zeit für einen Kaffee." and result["source"] == "orchestrator"
 
 
+def test_skill_with_service_action_runs_the_builtin_handler(ext_dir):
+    from unittest.mock import MagicMock
+    # „Regenschirm“ erkennt classify_intent schon selbst als Wetter — der Skill braucht ein eigenes Wort
+    write_ext(ext_dir, "gassi", "skill", {"keywords": ["gassi"], "action": "weather",
+                                          "query": "Wetter heute: {text}"},
+              permissions=["intent.keywords", "service.weather"])
+    core = make_core()
+    fingerprint = _info(core)["items"][0]["fingerprint"]
+    ask(core, {"type": "extension_activate", "id": "gassi", "fingerprint": fingerprint})
+    core.orchestrator.handle_weather = MagicMock(return_value="Heute bleibt es in Kassel trocken.")
+    result = core.process_turn("Kann ich mit dem Hund Gassi gehen?", speak=False)
+    core.orchestrator.handle_weather.assert_called_once_with("Wetter heute: Kann ich mit dem Hund Gassi gehen?")
+    assert result["reply"] == "Heute bleibt es in Kassel trocken."
+
+
 def test_builtin_commands_win_over_skill_keywords(ext_dir):
     write_ext(ext_dir, "builder-wort", "skill", {"keywords": ["builder"], "answer": "Skill statt Builder"})
     core = make_core()

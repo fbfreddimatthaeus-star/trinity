@@ -220,6 +220,41 @@ def test_skill_template_without_model_says_so_honestly(ext_dir):
     assert reply["source"] == "fallback" and "nicht antworten" in reply["text"]
 
 
+def test_skill_actions_use_existing_read_only_services_with_their_own_permission(ext_dir):
+    """Nutzer-Freigabe 2026-11-07: Skills dürfen Recherche und Wetter nutzen, keine Windows-Aktionen."""
+    write_ext(ext_dir, "pegel", "skill", {"keywords": ["rhein+pegel"], "action": "research",
+                                          "query": "Aktueller Pegel des Rheins: {text}"},
+              permissions=["intent.keywords", "service.research"])
+    write_ext(ext_dir, "regen", "skill", {"keywords": ["regenschirm"], "action": "weather"},
+              permissions=["intent.keywords", "service.weather"])
+    mgr = manager()
+    activate(mgr, "pegel")
+    activate(mgr, "regen")
+    pegel = mgr.match_skill("Wie hoch ist der Pegel am Rhein?", keyword_hit)
+    assert ExtensionManager.skill_route(pegel, "Wie hoch ist der Pegel am Rhein?") == (
+        "research", "Aktueller Pegel des Rheins: Wie hoch ist der Pegel am Rhein?")
+    regen = mgr.match_skill("Brauche ich morgen einen Regenschirm?", keyword_hit)
+    assert ExtensionManager.skill_route(regen, "Brauche ich morgen einen Regenschirm?") == (
+        "weather", "Brauche ich morgen einen Regenschirm?")
+    item = next(i for i in mgr.info()["items"] if i["id"] == "pegel")
+    assert "Dienst: Recherche — Anfrage: Aktueller Pegel des Rheins: {text}" in item["content"]
+    assert ExtensionManager.skill_route(mgr.match_skill("x", keyword_hit) or pegel, "y")[0] == "research"
+
+
+@pytest.mark.parametrize("content, permissions, reason", [
+    ({"keywords": ["notepad"], "action": "windows"}, ["intent.keywords"], "nur lesende Dienste"),
+    ({"keywords": ["regenschirm"], "action": "weather"}, ["intent.keywords"], "fehlende Berechtigungen"),
+    ({"keywords": ["regenschirm"], "action": "weather", "query": "ohne Platzhalter"},
+     ["intent.keywords", "service.weather"], "{text}"),
+    ({"keywords": ["regenschirm"], "action": "weather", "answer": "x"},
+     ["intent.keywords", "service.weather"], "genau eins"),
+])
+def test_invalid_skill_actions_are_rejected(ext_dir, content, permissions, reason):
+    write_ext(ext_dir, "kaputt", "skill", content, permissions=permissions)
+    ext = load_extension(ext_dir / "kaputt")
+    assert not ext.valid and any(reason in e for e in ext.errors), ext.errors
+
+
 def test_missing_folder_and_broken_manifest_never_raise(ext_dir, monkeypatch):
     monkeypatch.setattr(extensions, "EXTENSIONS_DIR", ext_dir / "fehlt")
     assert manager().info()["items"] == []

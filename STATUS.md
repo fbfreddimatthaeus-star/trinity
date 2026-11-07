@@ -228,3 +228,18 @@
 - **Gefundener Fehler (live, behoben):** Die Farben wurden auf `<html>` gesetzt, die Variablen hängen aber an `#panel`. Der Messwert war grün, sichtbar änderte sich nichts. Jetzt setzt das Panel sie auf `#panel`; ein Test hält das fest.
 - **Tests:** neu `test_extensions.py` (Dienst, 17 Ablehnungsgründe) und `test_main_extensions.py` (WS, echter Zug, Profil im Prompt, Live-Schalter); Electron-Panel-Tests erweitert. Backend 2965 grün (vorher 2929), Electron 322; `settings.json` unverändert.
 - **Nächster Schritt:** 7.2 Schritt 3, zuerst Benchmark-Aufgaben für Erweiterungen (B.12).
+
+
+### 2026-11-07 — Sicherheitsfix und Skills mit Diensten (7.2 Schritt 3, Teil a)
+
+- **Security-Review (automatisch, `981ad23`):** Das Panel zeigte vor dem Aktivieren nur Manifest und Rechte, nicht den Inhalt. Ein Profil wirkt aber im Systemprompt. Jetzt zeigt es den wirksamen Inhalt: Profiltext, Skill-Antwort oder -Vorlage, Farben.
+- **Deine Freigaben für Schritt 3:**
+  - Die Schnittstelle ist freigegeben.
+  - Neue Befehle werden Skill-, Stilwünsche Verhaltens-Erweiterungen; Fehlerbehebungen am Kern bleiben Kern-Diff bis zum Entwicklermodus.
+  - Nach der Telegram-Genehmigung wird die Erweiterung angelegt und aktiviert.
+  - Skills dürfen nur lesende Dienste nutzen.
+- **Skills mit Diensten:** `skill.json` kann `"action": "research" | "weather"` mit optionaler `"query": "… {text} …"` haben. Dazu gehört das eigene Recht `service.research` bzw. `service.weather`. Windows-Aktionen werden abgelehnt.
+  - Ein solcher Skill ruft den eingebauten Befehl mit der Anfrage auf und läuft damit auch durch die Datenschleuse. Recherche läuft als Hintergrund-Aufgabe.
+  - Ein eingebauter Befehl geht weiter vor: „Regenschirm“ ist schon Wetter.
+- **Tests:** Backend 2971 grün, Electron 322.
+- **Nächster Schritt:** 3b. Die Selbstentwicklung legt neue Befehle als Skill-Erweiterung an statt als Code in `orchestrator.py`.

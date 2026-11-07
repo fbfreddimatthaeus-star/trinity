@@ -1979,7 +1979,11 @@ class TrinityCore:
         if intent == "chat" and text != self._windows_fallback_text:
             # 2026-11-07: Skill-Erweiterung (Zieldatei 5.2, Typ 3) — nur, wenn kein eingebauter Befehl traf
             skill_outcome = self._extension_skill(text)
-            if skill_outcome is not None:
+            if skill_outcome is not None and "route" in skill_outcome:
+                intent, routed_text = skill_outcome["route"]
+                outcome = (self._maybe_delegate(routed_text, intent, speak)
+                           or self._handle_orchestrated_intent(routed_text, intent))
+            elif skill_outcome is not None:
                 intent, outcome = "extension", skill_outcome
 
         if intent == "chat":
@@ -3359,6 +3363,10 @@ class TrinityCore:
             ext = self.extensions.match_skill(text, keyword_hit)
             if ext is None:
                 return None
+            route = self.extensions.skill_route(ext, text)
+            if route is not None:      # vorhandener lesender Dienst (Recherche, Wetter) — läuft wie der Befehl selbst
+                self_optimize.log_event("extension_skill", id=ext.id, source=f"route-{route[0]}")
+                return {"route": route}
             reply = self.extensions.skill_reply(ext, text, self.router)
         except Exception as exc:  # noqa: BLE001 — Regel 4: im Zweifel normales Gespräch
             logger.warning("Skill-Erweiterung fehlgeschlagen: %s", exc)

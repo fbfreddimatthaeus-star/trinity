@@ -5,6 +5,8 @@ Jede Erweiterung ist ein Ordner `extensions/<id>/` mit `manifest.json` und genau
     theme     theme.json   {"vars": {"--accent": "#00d4ff", …}}       HUD-Farben (nur THEME_VARS, nur Hex-Farben)
     behavior  profile.md   kurzer Profil-Block im Systemprompt lokaler Antworten — nie statt identity.md
     skill     skill.json   {"keywords": [...], "answer": "…"}  oder  {"keywords": [...], "prompt": "… {text} …"}
+                           oder {"keywords": [...], "action": "research" | "weather", "query": "… {text} …"}
+                           (Aktion = vorhandener lesender Trinity-Dienst, eigenes Recht service.*, Nutzer-OK 2026-11-07)
 
 Manifest (5.3): id, name, version, origin (self | marketplace), type, description, permissions, data_access, network,
 depends, optional files {dateiname: sha256}. Berechtigungen nur aus PERMISSIONS, und zwar genau die, die der Inhalt
@@ -43,7 +45,16 @@ PERMISSIONS = {
     "prompt.profile": "fügt lokalen Antworten eine Stilvorgabe hinzu",
     "intent.keywords": "reagiert auf bestimmte Stichwörter im Chat",
     "model.local": "lässt das lokale Modell mit einer Vorlage antworten (nichts verlässt den PC)",
+    # 2026-11-07 (Nutzer-Freigabe: nur lesende Dienste) — der Skill ruft Trinitys vorhandenen Befehl auf
+    "service.research": "nutzt Trinitys Web-Recherche (nur die Suchfrage geht hinaus, durch die Datenschleuse)",
+    "service.weather": "nutzt Trinitys Wetterdienst (nur der Ort geht hinaus)",
 }
+# Skill-Aktion -> (eingebauter Intent, nötiges Recht, Anzeige). Nur lesende Dienste, keine Windows-Aktionen.
+SKILL_ACTIONS = {
+    "research": ("research", "service.research", "Recherche"),
+    "weather": ("weather", "service.weather", "Wetter"),
+}
+SKILL_QUERY_MAX_CHARS = 300
 ORIGINS = {"self": "selbst erstellt", "marketplace": "Marketplace"}
 THEME_VARS = ("--bg", "--surface", "--surface-2", "--border", "--text", "--text-muted", "--accent", "--active")
 
@@ -104,7 +115,12 @@ def _needed_permissions(ext_type: str, content) -> set[str]:
     if ext_type == "behavior":
         return {"prompt.profile"}
     if ext_type == "skill":
-        return {"intent.keywords"} | ({"model.local"} if isinstance(content, dict) and "prompt" in content else set())
+        needed = {"intent.keywords"}
+        if isinstance(content, dict) and "prompt" in content:
+            needed.add("model.local")
+        if isinstance(content, dict) and content.get("action") in SKILL_ACTIONS:
+            needed.add(SKILL_ACTIONS[content["action"]][1])
+        return needed
     return set()
 
 
@@ -157,10 +173,24 @@ def _check_skill(raw: bytes, errors: list[str]):
             or not all(isinstance(k, str) and 2 <= len(k.strip()) <= 60 for k in keywords)):
         errors.append(f"skill.json braucht 1 bis {SKILL_MAX_KEYWORDS} Stichwörter (je 2 bis 60 Zeichen)")
         return None
-    has_answer, has_prompt = "answer" in data, "prompt" in data
-    if has_answer == has_prompt:
-        errors.append("skill.json braucht genau eins von „answer“ (feste Antwort) oder „prompt“ (Vorlage)")
+    kinds = [k for k in ("answer", "prompt", "action") if k in data]
+    if len(kinds) != 1:
+        errors.append("skill.json braucht genau eins von „answer“ (feste Antwort), „prompt“ (Vorlage) "
+                      "oder „action“ (vorhandener Dienst)")
         return None
+    skill = {"keywords": [k.strip().lower() for k in keywords]}
+    if kinds == ["action"]:
+        action, query = data["action"], data.get("query", "{text}")
+        if action not in SKILL_ACTIONS:
+            errors.append(f"„action“ muss eins von {', '.join(SKILL_ACTIONS)} sein (nur lesende Dienste)")
+            return None
+        if not isinstance(query, str) or "{text}" not in query or len(query) > SKILL_QUERY_MAX_CHARS:
+            errors.append(f"„query“ muss {{text}} enthalten und höchstens {SKILL_QUERY_MAX_CHARS} Zeichen haben")
+            return None
+        skill.update(action=action, query=_CONTROL_RE.sub("", query.strip()))
+        return skill
+    has_answer = kinds == ["answer"]
+    has_prompt = not has_answer
     value = data["answer"] if has_answer else data["prompt"]
     limit = SKILL_ANSWER_MAX_CHARS if has_answer else SKILL_PROMPT_MAX_CHARS
     if not isinstance(value, str) or not value.strip() or len(value) > limit:
@@ -169,7 +199,6 @@ def _check_skill(raw: bytes, errors: list[str]):
     if has_prompt and "{text}" not in value:
         errors.append("„prompt“ muss {text} enthalten (dort steht die Nachricht des Nutzers)")
         return None
-    skill = {"keywords": [k.strip().lower() for k in keywords]}
     skill["answer" if has_answer else "prompt"] = _CONTROL_RE.sub("", value.strip())
     return skill
 
@@ -277,6 +306,8 @@ def content_preview(ext: Extension) -> list[str]:
     lines = [f"Stichwörter: {', '.join(content['keywords'])}"]
     if "answer" in content:
         lines.append(f"Feste Antwort: {content['answer']}")
+    elif "action" in content:
+        lines.append(f"Dienst: {SKILL_ACTIONS[content['action']][2]} — Anfrage: {content['query']}")
     else:
         lines.append(f"Vorlage fürs lokale Modell: {content['prompt']}")
     return lines
@@ -343,6 +374,15 @@ class ExtensionManager:
             if ext.type == "skill" and any(keyword_hit(k, lowered) for k in ext.content["keywords"]):
                 return ext
         return None
+
+    @staticmethod
+    def skill_route(ext: Extension, text: str) -> tuple[str, str] | None:
+        """Skill mit Dienst-Aktion -> (eingebauter Intent, Text für dessen Handler); sonst None. Der Handler läuft
+        wie ein normaler Befehl, also auch durch die Datenschleuse."""
+        action = ext.content.get("action") if isinstance(ext.content, dict) else None
+        if action not in SKILL_ACTIONS:
+            return None
+        return SKILL_ACTIONS[action][0], ext.content["query"].replace("{text}", str(text))
 
     @staticmethod
     def skill_reply(ext: Extension, text: str, router) -> dict:
