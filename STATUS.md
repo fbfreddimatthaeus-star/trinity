@@ -14,7 +14,8 @@
 - **Echte Nutzung ruht seit 01.11.** Der Tagestest ist deaktiviert.
 - **Erweiterungsschnittstelle steht** (7.2 Schritt 2, Kriterium 1), und die **Selbstentwicklung legt neue Befehle und Stilwünsche als Erweiterung an** (7.2 Schritt 3, Kriterium 2). Beides ist am 07.11. echt geprüft (Verlauf).
 - **7.2 Schritt 4 abgeschlossen** (Kriterien 3–5): Schlüssel geschützt und migriert, Modell je Aufgabe im Panel, Datenschleuse mit Lecktest je Datenklasse.
-- **Nächster Schritt:** 7.2 Schritt 5 (Hardware-Erkennung, Setup, Installation und Updates, Einstellungsoberfläche). Vorher kommen gebündelte Fragen an dich.
+- **7.2 Schritt 5 zu drei Vierteln:** Hardware-Erkennung, Setup mit Betriebsmodell, `uninstall.bat` und `update.bat` sind fertig.
+- **Nächster Schritt:** 5d, Einstellungen ohne Datei-Bearbeitung (Kriterium 8).
 
 ## Umgebung (dieser PC)
 
@@ -81,8 +82,8 @@
 | 3 | Key-Slots | IMPLEMENTIERT (installierte Instanz) | Slots + Test-Knopf im Models-Panel; Schlüssel in der Windows-Anmeldeinformationsverwaltung (`Trinity/…`), in `settings.json` nur `@keystore`; Migration beim Start (07.11.). Fehlt: verschlüsselter Speicher mit Passphrase für Portable (Kriterium 10) |
 | 4 | Modellauswahl | IMPLEMENTIERT | Models-Panel „Modell je Aufgabe“: 8 Aufgabenklassen, installierte lokale Modelle und Cloud-Anbieter; gesperrt mit Grund (kein Key, aus, Paket fehlt, Datenschleuse); wirkt sofort (07.11.) |
 | 5 | Datenschleuse | IMPLEMENTIERT | — |
-| 6 | Hardware-Erkennung, Setup | PROTOTYP | Setup hat 4 Schritte (Claude-Key optional, Mikrofon, Vault, Stimme). Fehlt: GPU/RAM-Erkennung, Modellempfehlung, Wahl des Betriebsmodells, Gemini-/OpenRouter-/Groq-Keys im Setup |
-| 7 | Installation, Updates | PROTOTYP | `install.bat`/`diagnose.bat` da; Deinstallation und Update-Weg fehlen |
+| 6 | Hardware-Erkennung, Setup | IMPLEMENTIERT | Setup: Hardware (GPU-Speicher aus der Registry, RAM), Empfehlung, Laden empfohlener Modelle auf Knopfdruck, Betriebsmodell (Standard Lokal), Schlüssel für Groq/Gemini/OpenRouter/Claude; „Lokal“ sperrt jeden externen Weg (07.11.) |
+| 7 | Installation, Updates | IMPLEMENTIERT | `install.bat`, `uninstall.bat` (Nutzerdaten nur auf ausdrückliche Wahl, `/dry`), `update.bat` (Git, nur fast-forward, Abbruch bei eigenen Änderungen) (07.11.). Fehlt: Test auf fremdem PC (Kriterium 12) |
 | 8 | Einstellungen ohne `settings.json` | PROTOTYP | vieles nur über die Datei |
 | 9 | Junior-Modus | ZURÜCKGESTELLT | Regeln laut 8.4 entschieden (E1), kein Code |
 | 10 | Portable | GEPLANT | nur `TRINITY_SETTINGS_PATH` und `vault_path` umstellbar |
@@ -166,7 +167,7 @@
 - Linie S: Trinity echt nutzen, die Wochenfrage und die drei offenen Wirkungs-Rückfragen in Telegram beantworten.
 - Tagestest wieder an? In einer PowerShell als Administrator: `Enable-ScheduledTask -TaskName "Trinity Tagestest"`.
 **Claude:**
-1. 7.2 Schritt 5: Hardware-Erkennung, Setup, Installation/Updates, Einstellungsoberfläche (Kriterien 6–8).
+1. 7.2 Schritt 5d: Einstellungen ohne Datei-Bearbeitung (Kriterium 8) — Bestandsaufnahme, was nur über settings.json geht.
 2. Danach 7.2 Schritte 6–7.
 
 ## Verlauf
@@ -359,3 +360,26 @@
 - **Grenze:** Ein Sandkasten speichert die aufgelösten Schlüssel im Klartext in seine Temp-Datei, wie vor der Migration. Deshalb immer löschen (`runner.py` macht das selbst).
 - **Tests:** neu `test_main_routing.py` (4). Backend 3014 grün, Electron 330.
 - **Nächster Schritt:** 7.2 Schritt 5. Vorher kommen gebündelte Fragen an dich.
+
+
+### 2026-11-07 (Nacht) — Hardware, Setup, Deinstallation, Update (7.2 Schritt 5a–c, Kriterien 6 und 7)
+
+- **Deine Entscheidungen:** bei `.bat` bleiben plus Deinstallation, Updates über Git mit Schutz, Setup mit Hardware, Betriebsmodell und Keys, Modell-Downloads nur auf Knopfdruck.
+- **5a `hardware.py`** (`25a404e`):
+  - Erkennung: GPU-Speicher aus der Registry (WMI deckelt bei 4 GB), RAM über `GlobalMemoryStatusEx`.
+  - Empfehlung: ab 12 GB beide lokalen Modelle; ab 6 GB eins; darunter das kleine Modell und Gemischt; sonst API.
+  - `ollama pull` nur für empfohlene Modelle, einer gleichzeitig, mit Fortschritt (WS `hardware_get`, `model_pull`).
+- **5b Setup** (`2cb2f50`):
+  - Erster Schritt „Hardware & Betriebsmodell“: erkannte Hardware, Empfehlung, „Laden“-Knöpfe.
+  - Vorgewählt ist Lokal, bei einer laufenden Instanz der tatsächliche Betrieb (`hybrid` gilt als Gemischt).
+  - Key-Schritt für Groq, Gemini, OpenRouter und Claude, gespeichert über den geschützten Speicher.
+  - Lokal schaltet Cloud-Anbieter und Spezialisten aus, Gemischt/Cloud nur Anbieter mit Schlüssel.
+  - Live im Setup-Fenster geprüft: RX 6800 XT 16 GB, 15,9 GB RAM, beide Modelle installiert, 0 Konsolenfehler.
+- **Security-Review (`7512672`):** „Lokal“ sperrte den klassischen Claude-Pfad nicht. Jetzt gelten `LLMService` und `CloudLLMService` bei `setup.operating_mode=local` als nicht eingerichtet. Das Models-Panel nennt den Grund.
+- **5c** (`d6a01d6`):
+  - `uninstall.bat` fragt einzeln, Vorgabe Nein, nach Schlüsseln (`keystore purge`), Einstellungen, Erweiterungen, Logs/Daten und Vault. `/dry` zeigt nur an; läuft Trinity, bricht es ab.
+  - `update.bat` holt per `git fetch` und `pull --ff-only`. Abbruch mit Liste bei lokalen Änderungen oder eigenen Commits (6.4). Abhängigkeiten nur bei geänderten Listen.
+  - Echter Deinstallations-Lauf im Wegwerf-Ordner getestet. `update.bat /check` am echten Repo brach wie gewollt wegen nicht committeter Dateien ab.
+- **Gefunden und behoben:** ein Syntaxfehler in `uninstall.bat` (Klammern im Fragetext schlossen den `if`-Block). Außerdem ein reihenfolgeabhängiger Test: Die Sitzungs-Kompression im geteilten Test-Vault rief das Modell.
+- **Tests:** Backend 3034, Electron 338.
+- **Nächster Schritt:** 5d, Einstellungen ohne Datei-Bearbeitung (Kriterium 8).
