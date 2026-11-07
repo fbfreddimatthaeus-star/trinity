@@ -67,4 +67,39 @@ describe("secret-store — Schlüssel nie in settings.json", () => {
     assert.match(src, /safePatch = secretStore\.protectSecrets\(patch\)/);
     assert.match(src, /deepMerge\(loadForUpdate\(\), safePatch\)/);
   });
+
+  it("Portable-Instanz: Schlüssel nur über portable-keys.bat, die Oberfläche speichert keinen", () => {
+    const { calls, run } = recorder();
+    assert.throws(
+      () => protectSecrets({ api_providers: { groq: { api_key: "gsk_x" } } }, { run, sandbox: false, portable: true }),
+      /portable-keys\.bat/
+    );
+    assert.equal(calls.length, 0);
+    const out = protectSecrets({ setup: { operating_mode: "local" } }, { run, sandbox: false, portable: true });
+    assert.deepEqual(out, { setup: { operating_mode: "local" } }, "ohne Schlüssel im Patch geht alles durch");
+  });
+
+  it("Portable-Instanz: der Vault-Pfad steht relativ in der Datei und absolut im Programm", () => {
+    const os = require("node:os");
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "trinity-portable-"));
+    const file = path.join(dir, "settings.json");
+    const saved = { settings: process.env.TRINITY_SETTINGS_PATH, portable: process.env.TRINITY_PORTABLE };
+    process.env.TRINITY_SETTINGS_PATH = file;
+    process.env.TRINITY_PORTABLE = "1";
+    try {
+      const io = require("../settings-io");
+      fs.writeFileSync(file, JSON.stringify({ memory: { vault_path: "vault" } }), "utf-8");
+      assert.equal(io.loadSettings().memory.vault_path, path.join(io.PROJECT_ROOT, "vault"));
+      io.updateSettings({ memory: { vault_path: path.join(io.PROJECT_ROOT, "vault") } });
+      assert.equal(JSON.parse(fs.readFileSync(file, "utf-8")).memory.vault_path, "vault");
+      io.updateSettings({ memory: { vault_path: "D:\anderswo\vault" } });
+      assert.equal(JSON.parse(fs.readFileSync(file, "utf-8")).memory.vault_path, "D:\anderswo\vault");
+    } finally {
+      for (const [key, value] of [["TRINITY_SETTINGS_PATH", saved.settings], ["TRINITY_PORTABLE", saved.portable]]) {
+        if (value === undefined) delete process.env[key];
+        else process.env[key] = value;
+      }
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
 });

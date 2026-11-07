@@ -19,7 +19,7 @@ import pytest
 
 ROOT = Path(__file__).resolve().parents[2]
 BATCH_FILES = ("install.bat", "start-trinity.bat", "start-trinity-backend.bat", "diagnose.bat", "uninstall.bat",
-               "update.bat")
+               "update.bat", "make_portable.bat", "start-portable.bat", "portable-keys.bat")
 
 
 @pytest.mark.parametrize("name", BATCH_FILES)

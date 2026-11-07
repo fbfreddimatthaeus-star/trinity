@@ -73,6 +73,9 @@ pyautogui>=0.9.54
 openai>=1.40
 mistralai>=1.0
 
+# Portable-Instanz (2026-11-07): verschlüsselter Schlüsselspeicher config/keys.enc (scrypt + Fernet).
+cryptography>=42
+
 # Telegram — bewusst kein "python-telegram-bot"-Paket: TelegramService
 # sendet UND empfängt (Long-Poll, siehe start_polling()), aber ein
 # einfacher requests-basierter Thread reicht dafür aus.

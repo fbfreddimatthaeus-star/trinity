@@ -49,10 +49,24 @@ function readJsonFile(file) {
 }
 
 // Wie bisher in main.js: settings.json, sonst das Example; nie eine Exception.
+// Portable (2026-11-07, wie backend/services/config.py): der Vault-Pfad steht relativ zum Instanzordner in der Datei —
+// der Laufwerksbuchstabe eines Sticks wechselt —, im Programm ist er absolut.
+function portableVault(settings, toFile) {
+  const vault = settings && settings.memory && settings.memory.vault_path;
+  if (!secretStore.isPortable() || typeof vault !== "string" || !vault.trim()) return settings;
+  if (!toFile) {
+    if (!path.win32.isAbsolute(vault)) settings.memory.vault_path = path.join(PROJECT_ROOT, vault);
+    return settings;
+  }
+  const rel = path.relative(PROJECT_ROOT, vault);
+  if (path.win32.isAbsolute(vault) && rel && !rel.startsWith("..") && !path.isAbsolute(rel)) settings.memory.vault_path = rel;
+  return settings;
+}
+
 function loadSettings() {
   const target = fs.existsSync(settingsPath()) ? settingsPath() : examplePath();
   try {
-    return readJsonFile(target);
+    return portableVault(readJsonFile(target), false);
   } catch (err) {
     console.error("settings.json/example konnte nicht gelesen werden:", err);
     return {};
@@ -115,7 +129,7 @@ function updateSettings(patch) {
   } catch (err) {
     throw new SettingsError(err.message);
   }
-  const merged = deepMerge(loadForUpdate(), safePatch);
+  const merged = portableVault(deepMerge(loadForUpdate(), safePatch), true);
   const file = settingsPath();
   fs.mkdirSync(path.dirname(file), { recursive: true });
   if (fs.existsSync(file)) {

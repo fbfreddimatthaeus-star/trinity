@@ -242,6 +242,31 @@ def _is_deploy_related(last_deploy: dict | None) -> bool:
     return (_now() - deployed_at_epoch) < DEPLOY_RELEVANCE_WINDOW_SECONDS
 
 
+def _portable_passphrase() -> str | None:
+    """Portable (2026-11-07): Passphrase EINMAL hier abfragen — ein Neustart nach Absturz soll nicht auf eine Eingabe
+    warten. None = keine Portable-Instanz; "" = ohne Schlüssel."""
+    from backend.services import keystore
+
+    if not isinstance(keystore._backend, keystore.PassphraseStore):
+        return None
+    return keystore.ask_passphrase()
+
+
+def _run_backend(env: dict, passphrase: str | None) -> int:
+    command = [sys.executable, "-m", "backend.main"]
+    if passphrase is None:
+        return subprocess.call(command, cwd=str(PROJECT_ROOT), env=env)
+    # über stdin, nie über Umgebung oder Argumente (die sähen andere Prozesse)
+    child = subprocess.Popen(command, cwd=str(PROJECT_ROOT), env={**env, "TRINITY_PASSPHRASE_STDIN": "1"},
+                             stdin=subprocess.PIPE, text=True, encoding="utf-8")
+    try:
+        child.stdin.write(passphrase + "\n")
+        child.stdin.close()
+    except OSError:
+        pass
+    return child.wait()
+
+
 def main() -> int:
     """Gibt 0 zurück wenn sauber beendet, 1 wenn der Supervisor nach zu
     vielen Abstürzen in Folge aufgegeben hat."""
@@ -267,10 +292,13 @@ def main() -> int:
     # damit dieser Prozess (run_supervised.py) unangetastet bleibt.
     env = os.environ.copy()
     env["PYTHONUNBUFFERED"] = "1"
+    passphrase = _portable_passphrase()
+    if passphrase is not None:
+        settings = _read_settings()                  # jetzt mit Telegram-Token für den Alarm
 
     while True:
         start = _now()
-        code = subprocess.call([sys.executable, "-m", "backend.main"], cwd=str(PROJECT_ROOT), env=env)
+        code = _run_backend(env, passphrase)
         runtime = _now() - start
         _log(f"backend.main beendet mit Exit-Code {code} nach {runtime:.1f}s")
 

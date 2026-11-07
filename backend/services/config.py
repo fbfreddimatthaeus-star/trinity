@@ -15,7 +15,7 @@ import time
 from pathlib import Path
 from typing import Any
 
-from backend.services import keystore
+from backend.services import keystore, portable
 
 logger = logging.getLogger("trinity.config")
 
@@ -59,11 +59,29 @@ def _is_real_settings_file() -> bool:
         return False
 
 
+# Portable (Zieldatei 7.1 Kriterium 10): diese Pfade stehen in der Datei relativ zum Instanzordner, weil der
+# Laufwerksbuchstabe eines Sticks von PC zu PC wechselt; im Programm sind sie immer absolut.
+PORTABLE_PATHS = ("memory.vault_path",)
+
+
+def _portable_paths(settings: dict[str, Any], convert) -> dict[str, Any]:
+    if not portable.is_portable() or not _is_real_settings_file():
+        return settings
+    for dotted in PORTABLE_PATHS:
+        *parents, last = dotted.split(".")
+        node: Any = settings
+        for part in parents:
+            node = node.get(part) if isinstance(node, dict) else None
+        if isinstance(node, dict) and isinstance(node.get(last), str) and node[last].strip():
+            node[last] = convert(node[last])
+    return settings
+
+
 def load_settings() -> dict[str, Any]:
     if SETTINGS_PATH.exists():
         try:
             # 2026-11-07 (Zieldatei 4.4): Verweise „@keystore“ werden durch die geschützten Werte ersetzt
-            return keystore.resolve(_load_json(SETTINGS_PATH))
+            return _portable_paths(keystore.resolve(_load_json(SETTINGS_PATH)), portable.absolute)
         except (json.JSONDecodeError, OSError) as exc:
             logger.error("config/settings.json ungültig (%s) — falle auf example zurück", exc)
     if SETTINGS_EXAMPLE_PATH.exists():
@@ -122,6 +140,7 @@ def save_settings(settings: dict[str, Any]) -> bool:
             # 2026-11-07 (Zieldatei 4.4): Geheimnisse gehen in die Windows-Anmeldeinformationsverwaltung, in der
             # Datei steht nur der Verweis — erst gespeichert und zurückgelesen, dann ersetzt
             data, stored = keystore.extract(settings, persist=_is_real_settings_file())
+            data = _portable_paths(data, portable.relative_if_inside)
             if stored:
                 logger.info("%d Schlüssel in die Windows-Anmeldeinformationsverwaltung übernommen", stored)
             temp.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")

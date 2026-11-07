@@ -49,7 +49,7 @@ from backend.services.cloud_llm_service import CloudLLMService
 from backend.services.code_gen_service import CodeGenService
 from backend.services.codebase_learner import CodebaseLearner
 from backend.services.codebase_rag import CodebaseRAG
-from backend.services import user_messages
+from backend.services import keystore, user_messages
 from backend.services import attachments as file_attachments
 from backend.services.colibri_service import ColibriService
 from backend.services.config import DEFAULT_PRIMARY_MODEL
@@ -4456,6 +4456,11 @@ def apply_text_only(settings: dict) -> dict:
 
 async def main_async() -> None:
     setup_logging()
+    # Portable (2026-11-07): verschlüsselter Schlüsselspeicher — Passphrase vom Supervisor über stdin, sonst Konsole
+    if os.environ.pop("TRINITY_PASSPHRASE_STDIN", None) == "1":
+        keystore.unlock_from_stdin()
+    else:
+        keystore.ask_passphrase()
     # Zieldatei 4.4 (2026-11-07): Klartext-Schlüssel aus settings.json in die Windows-Anmeldeinformationsverwaltung
     migrated = migrate_secrets()
     settings = apply_text_only(load_settings())

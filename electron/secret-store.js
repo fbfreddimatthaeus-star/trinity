@@ -24,6 +24,12 @@ function pythonExe() {
   return path.join(PROJECT_ROOT, "venv", "Scripts", "python.exe");
 }
 
+// Portable-Instanz (make_portable.bat): Schlüssel liegen verschlüsselt mit Passphrase in config\keys.enc. Die Oberfläche
+// kennt die Passphrase nicht — eingetragen wird nur über portable-keys.bat.
+function isPortable() {
+  return process.env.TRINITY_PORTABLE === "1" || fs.existsSync(path.join(PROJECT_ROOT, "portable.flag"));
+}
+
 // Ein Geheimnis speichern (leer = Eintrag löschen). true nur, wenn der Helfer "ok" meldet.
 function runHelper(secretPath, value) {
   const exe = pythonExe();
@@ -61,12 +67,21 @@ function getAt(patch, dotted) {
 
 // Gibt eine Kopie des Patches zurück, in der jeder Schlüssel durch REF ersetzt ist (leerer Schlüssel bleibt leer und
 // löscht den Eintrag). Wirft SecretStoreError, wenn ein Schlüssel nicht gespeichert werden konnte.
-function protectSecrets(patch, { run = runHelper, sandbox = Boolean(process.env.TRINITY_SETTINGS_PATH) } = {}) {
+function protectSecrets(
+  patch,
+  { run = runHelper, sandbox = Boolean(process.env.TRINITY_SETTINGS_PATH), portable = isPortable() } = {}
+) {
   const copy = JSON.parse(JSON.stringify(patch));
   if (sandbox) return copy;
   for (const secretPath of secretPathsInPatch(copy)) {
     const value = getAt(copy, secretPath);
     if (value === REF) continue;
+    if (portable) {
+      throw new SecretStoreError(
+        "Portable-Instanz: Schlüssel bitte mit portable-keys.bat im Instanzordner eintragen (verschlüsselt mit deiner " +
+          "Passphrase) — es wurde nichts geändert."
+      );
+    }
     if (!run(secretPath, value)) {
       throw new SecretStoreError(
         "Der Schlüssel konnte nicht geschützt gespeichert werden (Windows-Anmeldeinformationsverwaltung) — es wurde " +
@@ -78,4 +93,4 @@ function protectSecrets(patch, { run = runHelper, sandbox = Boolean(process.env.
   return copy;
 }
 
-module.exports = { REF, SecretStoreError, protectSecrets, secretPathsInPatch, pythonExe };
+module.exports = { REF, SecretStoreError, protectSecrets, secretPathsInPatch, pythonExe, isPortable };

@@ -20,6 +20,11 @@ config/connected_devices.json.*.tmp
 # B7 (2026-09-26): WebSocket-Token, bei jedem Backend-Start neu (backend/main.py write_ws_token)
 config/ws_token
 config/ws_token.tmp
+# Portable-Instanz (2026-11-07, make_portable.bat): verschlüsselter Schlüsselspeicher, Kennung, Whisper-Modelle
+config/keys.enc
+config/keys.enc.tmp
+portable.flag
+.hf_cache/
 
 # Logs & runtime state
 logs/*.json

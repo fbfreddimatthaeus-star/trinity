@@ -63,6 +63,21 @@ Zum Beenden: „Beenden“ im Infobereich-Menü wählen und das Fenster **Trinit
   - `uninstall.bat /dry` zeigt vorher, was passieren würde.
   - Python, Node.js, Ollama und die Ollama-Modelle bleiben installiert.
 
+## Portable (USB-Stick, Mini-PC)
+
+- **Bauen:** auf deinem installierten Trinity `make_portable.bat E:\trinity-portable` ausführen. Der Zielordner muss neu oder leer sein.
+  - Mit dabei: das Programm, ein eigenes Python mit allen Paketen, die Oberfläche und die Sprachmodelle. Insgesamt sind das etwa 4 GB.
+  - Nie mit dabei: deine `settings.json`, Logs, dein Gedächtnis, dein Vault und deine Schlüssel. Die Instanz bekommt einen eigenen, leeren Vault im Unterordner `vault`.
+- **Starten:** auf dem Ziel-PC `start-portable.bat` im Ordner ausführen. Eine Installation ist nicht nötig. Für das lokale Sprachmodell muss dort Ollama installiert sein.
+- **Schlüssel:** mit `portable-keys.bat` eintragen.
+  - Sie liegen verschlüsselt in `config\keys.enc`.
+  - Beim ersten Mal legst du eine Passphrase fest. Trinity speichert sie nie.
+  - Beim Start fragt das Fenster „Trinity Backend“ danach. Leer lassen startet ohne Cloud-Schlüssel.
+  - Die Oberfläche nimmt in einer Portable-Instanz keine Schlüssel an.
+  - Cloud-Schlüssel wirken nur im Betriebsmodell Gemischt oder Cloud (Einrichtung).
+- **Pfade:** liegt der Vault im Instanzordner, steht er relativ in `settings.json`. Ein wechselnder Laufwerksbuchstabe stört dann nicht.
+- **Entfernen:** den Ordner löschen.
+
 ## Häufige Probleme
 
 **Etwas klappt nicht und du willst es melden?** Erstelle ein **Diagnose-Paket**: im Trinity-Fenster links **Settings → Diagnose-Paket erstellen**, oder — wenn Trinity gar nicht startet — Doppelklick auf `diagnose.bat`. Es entsteht eine ZIP-Datei unter `outputs\diagnose\` mit den letzten Log-Zeilen, den Versionen und deinen Einstellungen **ohne** API-Keys, Tokens, PIN und Telegram-IDs; dein Gesprächsverlauf und deine Notizen sind nicht dabei. Diese eine Datei reicht (du kannst sie vorher selbst öffnen).
