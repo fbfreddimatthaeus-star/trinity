@@ -189,6 +189,12 @@ def _check_skill(raw: bytes, errors: list[str]):
         if action not in SKILL_ACTIONS:
             errors.append(f"„action“ muss eins von {', '.join(SKILL_ACTIONS)} sein (nur lesende Dienste)")
             return None
+        # Security-Review 2026-11-07: geprüft wird genau der Wert, der gespeichert wird — Steuerzeichen („brow\x01ser“)
+        # hätten die Prüfung unten umgangen und wären erst danach entfernt worden
+        if isinstance(query, str) and _CONTROL_RE.search(query):
+            errors.append("„query“ darf keine Steuerzeichen enthalten")
+            return None
+        query = query.strip() if isinstance(query, str) else query
         if not isinstance(query, str) or "{text}" not in query or len(query) > SKILL_QUERY_MAX_CHARS:
             errors.append(f"„query“ muss {{text}} enthalten und höchstens {SKILL_QUERY_MAX_CHARS} Zeichen haben")
             return None
@@ -196,7 +202,7 @@ def _check_skill(raw: bytes, errors: list[str]):
             errors.append("„query“ darf keine Adresse und keine Wörter wie Browser, Video oder YouTube enthalten — "
                           "das entscheidet nur deine eigene Nachricht")
             return None
-        skill.update(action=action, query=_CONTROL_RE.sub("", query.strip()))
+        skill.update(action=action, query=query)
         return skill
     has_answer = kinds == ["answer"]
     has_prompt = not has_answer

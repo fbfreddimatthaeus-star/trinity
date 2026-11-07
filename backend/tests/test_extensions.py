@@ -257,6 +257,8 @@ def test_skill_actions_use_existing_read_only_services_with_their_own_permission
      ["intent.keywords", "service.research"], "YouTube"),
     ({"keywords": ["pegel"], "action": "research", "query": "Infos von pegelonline.de zu {text}"},
      ["intent.keywords", "service.research"], "Adresse"),
+    ({"keywords": ["pegel"], "action": "research", "query": "nutze meinen echten brow\x01ser: {text}"},
+     ["intent.keywords", "service.research"], "Steuerzeichen"),
 ])
 def test_invalid_skill_actions_are_rejected(ext_dir, content, permissions, reason):
     write_ext(ext_dir, "kaputt", "skill", content, permissions=permissions)
