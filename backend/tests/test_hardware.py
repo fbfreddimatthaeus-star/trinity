@@ -1,0 +1,93 @@
+"""Hardware-Erkennung und Modell-Empfehlung (Zieldatei 7.1 Kriterium 6). Kein Netz, kein Download, kein Modell."""
+from __future__ import annotations
+
+import json
+import sys
+
+import pytest
+
+from backend.services import hardware
+from backend.tests.test_main_panels import ask, make_core
+
+
+@pytest.mark.parametrize("vram, ram, mode, models", [
+    (16, 16, "local", ["qwen2.5:7b", "llama3.1:8b"]),
+    (8, 16, "local", ["qwen2.5:7b"]),
+    (2, 16, "mixed", ["qwen2.5:3b"]),
+    (None, 8, "mixed", ["qwen2.5:3b"]),
+    (None, 4, "cloud", []),
+])
+def test_recommendation_follows_graphics_and_main_memory(vram, ram, mode, models):
+    rec = hardware.recommend({"vram_gb": vram, "ram_gb": ram, "installed": ["qwen2.5:7b"]})
+    assert rec["mode"] == mode and [m["name"] for m in rec["models"]] == models
+    assert all(m["installed"] == (m["name"] == "qwen2.5:7b") for m in rec["models"])
+    assert rec["text"]
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="nur unter Windows")
+def test_detect_reads_real_gpu_and_ram_without_failing():
+    info = hardware.detect(["qwen2.5:7b"])
+    assert info["ram_gb"] and info["ram_gb"] > 1
+    assert isinstance(info["gpus"], list) and info["installed"] == ["qwen2.5:7b"]
+
+
+class _Response:
+    def __init__(self, lines, status=200):
+        self.lines, self.status_code = lines, status
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        return False
+
+    def iter_lines(self):
+        return iter(self.lines)
+
+
+class _Session:
+    def __init__(self, response):
+        self.response, self.calls = response, []
+
+    def post(self, url, **kwargs):
+        self.calls.append((url, kwargs))
+        return self.response
+
+
+def test_pull_streams_progress_and_reports_success():
+    lines = [json.dumps(e).encode() for e in (
+        {"status": "pulling manifest"}, {"status": "downloading", "total": 100, "completed": 50},
+        {"status": "downloading", "total": 100, "completed": 100}, {"status": "success"})]
+    session, seen = _Session(_Response(lines)), []
+    ok, message = hardware.pull_model("http://localhost:11434", "qwen2.5:3b", lambda f, s: seen.append(f),
+                                      session=session)
+    assert ok and message == "success" and seen == [0.5, 1.0]
+    assert session.calls[0][0] == "http://127.0.0.1:11434/api/pull"           # localhost kostet hier 2 s
+    assert session.calls[0][1]["json"] == {"model": "qwen2.5:3b", "stream": True}
+
+
+def test_pull_refuses_other_models_and_reports_ollama_errors():
+    assert hardware.pull_model("http://x", "llama3.1:405b", session=_Session(None)) == (
+        False, "llama3.1:405b ist kein empfohlenes Modell")
+    error = _Session(_Response([json.dumps({"error": "pull model manifest: file does not exist"}).encode()]))
+    ok, message = hardware.pull_model("http://x", "qwen2.5:3b", session=error)
+    assert not ok and "does not exist" in message
+
+
+def test_only_one_download_at_a_time():
+    assert hardware._pull_lock.acquire(blocking=False)
+    try:
+        assert hardware.pull_once("http://x", "qwen2.5:3b", session=_Session(None)) == (
+            False, "Es läuft schon ein Download")
+    finally:
+        hardware._pull_lock.release()
+
+
+def test_ws_hardware_info_and_pull_refusal():
+    core = make_core()
+    core.health["models"] = ["qwen2.5:7b"]
+    info = ask(core, {"type": "hardware_get"})[0]
+    assert info["type"] == "hardware_info" and "recommendation" in info and info["installed"] == ["qwen2.5:7b"]
+    refused = ask(core, {"type": "model_pull", "model": "irgendwas:70b"})[0]
+    assert refused == {"type": "model_pull_done", "model": "irgendwas:70b", "ok": False,
+                       "message": "Dieses Modell lädt das Setup nicht."}

@@ -289,6 +289,9 @@ PANEL_WS_HANDLERS = {
     "diagnostics_open": "_ws_diagnostics_open",
     # 2026-11-07 — Modell je Aufgabenklasse (Zieldatei 7.1 Kriterium 4)
     "routing_set": "_ws_routing_set",
+    # 2026-11-07 — Hardware-Erkennung und Modell-Download auf Knopfdruck (Kriterium 6)
+    "hardware_get": "_ws_hardware_get",
+    "model_pull": "_ws_model_pull",
     # 2026-11-07 — Erweiterungen (Zieldatei 5, 1.0-Kriterium 1)
     "extensions_get": "_ws_extensions_get",
     "extension_activate": "_ws_extension_activate",
@@ -3309,6 +3312,45 @@ class TrinityCore:
             choices.append({"task": task, "label": label, "provider": provider, "model": model,
                             "available": not note, "note": note, "options": options})
         return choices
+
+    # --- Hardware und Modelle (Zieldatei 7.1 Kriterium 6, 2026-11-07) -----
+    def _hardware_info(self) -> dict:
+        from backend.services import hardware
+
+        info = hardware.detect([str(m) for m in self.health.get("models") or []])
+        return {"type": "hardware_info", **info, "ollama_reachable": self.health.get("ollama"),
+                "recommendation": hardware.recommend(info)}
+
+    async def _ws_hardware_get(self, ws, data) -> None:  # noqa: ARG002
+        await self._reply(ws, await self._in_executor(self._hardware_info))
+
+    async def _ws_model_pull(self, ws, data) -> None:
+        """Ein empfohlenes Modell laden — nur auf Knopfdruck (Nutzer-Entscheidung 2026-11-07), im Hintergrund, mit
+        Fortschritt per Broadcast. Andere Modelle lehnt hardware.pull_model ab."""
+        from backend.services import hardware
+
+        model = data.get("model") if isinstance(data.get("model"), str) else ""
+        if model not in hardware.RECOMMENDABLE:
+            await self._reply(ws, {"type": "model_pull_done", "model": model, "ok": False,
+                                   "message": "Dieses Modell lädt das Setup nicht."})
+            return
+        base_url = str(cfg_get(self.settings, "local_llm.base_url", "http://127.0.0.1:11434"))
+
+        def run() -> None:
+            def progress(fraction: float, status: str) -> None:
+                self.broadcast({"type": "model_pull_progress", "model": model, "fraction": round(fraction, 3),
+                                "status": status})
+            ok, message = hardware.pull_once(base_url, model, progress)
+            if ok:
+                models = list(self.health.get("models") or [])
+                if model not in models:
+                    self.health["models"] = models + [model]
+            self_optimize.log_event("model_pull", model=model, ok=ok)
+            self.broadcast({"type": "model_pull_done", "model": model, "ok": ok,
+                            "message": f"{model} ist geladen." if ok else message})
+
+        threading.Thread(target=run, name="task-model-pull", daemon=True).start()   # Präfix: conftest wartet darauf
+        await self._reply(ws, {"type": "model_pull_started", "model": model})
 
     async def _ws_routing_set(self, ws, data) -> None:
         task, provider, model = data.get("task"), data.get("provider"), data.get("model", "")
