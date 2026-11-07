@@ -264,6 +264,24 @@ def load_extension(folder: Path) -> Extension:
     return ext
 
 
+def content_preview(ext: Extension) -> list[str]:
+    """Der wirksame Inhalt in Klartext — der Nutzer sieht vor dem Aktivieren, WAS die Erweiterung tut, nicht nur
+    ihre Rechte (Security-Review 2026-11-07: ein Profil wirkt im Systemprompt)."""
+    content = ext.content
+    if not ext.valid or content is None:
+        return []
+    if ext.type == "theme":
+        return [f"{name}: {value}" for name, value in content.items()]
+    if ext.type == "behavior":
+        return [f"Profiltext: {content}"]
+    lines = [f"Stichwörter: {', '.join(content['keywords'])}"]
+    if "answer" in content:
+        lines.append(f"Feste Antwort: {content['answer']}")
+    else:
+        lines.append(f"Vorlage fürs lokale Modell: {content['prompt']}")
+    return lines
+
+
 class ExtensionManager:
     """Liest `EXTENSIONS_DIR` bei jedem Aufruf neu; Freigaben stehen in settings.json (`extensions.active`)."""
 
@@ -435,7 +453,7 @@ class ExtensionManager:
                 "data_access": [], "network": [],
                 "depends": [d for d in m.get("depends") or [] if isinstance(d, str)],
                 "status": self._status(ext, approved, by_id), "errors": list(ext.errors),
-                "fingerprint": ext.fingerprint,
+                "fingerprint": ext.fingerprint, "content": content_preview(ext),
             })
         return {"type": "extensions_info", "enabled": self.enabled, "items": items,
                 "theme_vars": self.theme_vars() if self.enabled else {}, "folder": str(EXTENSIONS_DIR)}

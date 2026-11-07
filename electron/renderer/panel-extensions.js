@@ -57,6 +57,8 @@
       line("Datenzugriffe", item.data_access),
       line("Netzwerk", item.network),
       item.depends && item.depends.length ? line("Braucht", item.depends) : null,
+      // Security-Review 2026-11-07: vor dem Aktivieren den wirksamen Inhalt zeigen, nicht nur die Rechte
+      item.content && item.content.length ? h("div", { class: "sp-pre", text: item.content.join("\n") }) : null,
     ];
     if (item.errors && item.errors.length) {
       body.push(h("ul", { class: "sp-list sp-small" }, item.errors.map((e) => h("li", { class: "sp-status err", text: `• ${e}` }))));

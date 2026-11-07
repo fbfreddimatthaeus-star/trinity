@@ -56,6 +56,11 @@ def test_valid_extensions_load_and_start_switched_off(ext_dir):
     assert [(i["id"], i["status"]) for i in info["items"]] == [("blau", "off"), ("foermlich", "off"), ("kaffee", "off")]
     assert info["theme_vars"] == {} and all(not i["errors"] for i in info["items"])
     assert info["items"][0]["permissions"] == [{"name": "ui.theme", "text": extensions.PERMISSIONS["ui.theme"]}]
+    # vor dem Aktivieren sichtbar: der wirksame Inhalt, nicht nur die Rechte (Security-Review 2026-11-07)
+    contents = {i["id"]: i["content"] for i in info["items"]}
+    assert contents["blau"] == ["--accent: #00d4ff", "--bg: #050a0e"]
+    assert contents["foermlich"] == ["Profiltext: Antworte etwas förmlicher und nenne Quellen, wenn du welche hast."]
+    assert contents["kaffee"] == ["Stichwörter: kaffeepause", "Feste Antwort: Zeit für einen Kaffee."]
 
 
 def test_activation_needs_exactly_the_shown_fingerprint_and_is_saved(ext_dir):

@@ -159,6 +159,7 @@ describe("Models/Connect/Skills — IPC und Inhalte", () => {
     assert.match(src, /line\("Rechte"/);
     assert.match(src, /line\("Datenzugriffe"/);
     assert.match(src, /line\("Netzwerk"/);
+    assert.match(src, /text: item\.content\.join\("\\n"\)/);           // Inhalt vor dem Aktivieren sichtbar
     assert.match(src, /text: confirming\.action === "activate" \? "Ja, aktivieren"/);
     assert.match(src, /type: "extension_activate", id: item\.id, fingerprint: item\.fingerprint/);
     for (const action of ["extensions_get", "extension_deactivate", "extension_delete"]) assert.match(src, new RegExp(`type: "${action}"`));
