@@ -14,8 +14,8 @@
 - **Echte Nutzung ruht seit 01.11.** Der Tagestest ist deaktiviert.
 - **Erweiterungsschnittstelle steht** (7.2 Schritt 2, Kriterium 1), und die **Selbstentwicklung legt neue Befehle und Stilwünsche als Erweiterung an** (7.2 Schritt 3, Kriterium 2). Beides ist am 07.11. echt geprüft (Verlauf).
 - **7.2 Schritt 4 abgeschlossen** (Kriterien 3–5): Schlüssel geschützt und migriert, Modell je Aufgabe im Panel, Datenschleuse mit Lecktest je Datenklasse.
-- **7.2 Schritt 5 zu drei Vierteln:** Hardware-Erkennung, Setup mit Betriebsmodell, `uninstall.bat` und `update.bat` sind fertig.
-- **Nächster Schritt:** 5d, Einstellungen ohne Datei-Bearbeitung (Kriterium 8).
+- **7.2 Schritt 5 abgeschlossen** (Kriterien 6–8): Hardware-Erkennung, Setup mit Betriebsmodell, `uninstall.bat`/`update.bat`, Einstellungen ohne Datei.
+- **Nächster Schritt:** 7.2 Schritt 6, Junior-Modus und Portable (Kriterien 9 und 10). Der Junior-Modus ist von dir zurückgestellt, deshalb kommen vorher Fragen an dich.
 
 ## Umgebung (dieser PC)
 
@@ -84,7 +84,7 @@
 | 5 | Datenschleuse | IMPLEMENTIERT | — |
 | 6 | Hardware-Erkennung, Setup | IMPLEMENTIERT | Setup: Hardware (GPU-Speicher aus der Registry, RAM), Empfehlung, Laden empfohlener Modelle auf Knopfdruck, Betriebsmodell (Standard Lokal), Schlüssel für Groq/Gemini/OpenRouter/Claude; „Lokal“ sperrt jeden externen Weg (07.11.) |
 | 7 | Installation, Updates | IMPLEMENTIERT | `install.bat`, `uninstall.bat` (Nutzerdaten nur auf ausdrückliche Wahl, `/dry`), `update.bat` (Git, nur fast-forward, Abbruch bei eigenen Änderungen) (07.11.). Fehlt: Test auf fremdem PC (Kriterium 12) |
-| 8 | Einstellungen ohne `settings.json` | PROTOTYP | vieles nur über die Datei |
+| 8 | Einstellungen ohne `settings.json` | IMPLEMENTIERT | Setup und Panels decken die normale Nutzung ab: Schlüssel, Modell je Aufgabe, Betriebsmodell, Mikrofon, Vault, Stimme, Schalter, Wohnort, Browser, Telegram (07.11.). Nur für Fortgeschrittene noch per Datei: Budget bezahlter APIs, Colibri, Dateigrenzen, Schleusen-Feinheiten |
 | 9 | Junior-Modus | ZURÜCKGESTELLT | Regeln laut 8.4 entschieden (E1), kein Code |
 | 10 | Portable | GEPLANT | nur `TRINITY_SETTINGS_PATH` und `vault_path` umstellbar |
 | 11 | Schutz und Recht | GEPLANT | keine Lizenz-/Datenschutzdatei |
@@ -167,7 +167,7 @@
 - Linie S: Trinity echt nutzen, die Wochenfrage und die drei offenen Wirkungs-Rückfragen in Telegram beantworten.
 - Tagestest wieder an? In einer PowerShell als Administrator: `Enable-ScheduledTask -TaskName "Trinity Tagestest"`.
 **Claude:**
-1. 7.2 Schritt 5d: Einstellungen ohne Datei-Bearbeitung (Kriterium 8) — Bestandsaufnahme, was nur über settings.json geht.
+1. 7.2 Schritt 6: Junior-Modus (zurückgestellt — erst fragen) und Portable mit verschlüsseltem Schlüsselspeicher (Passphrase, 4.4).
 2. Danach 7.2 Schritte 6–7.
 
 ## Verlauf
@@ -383,3 +383,16 @@
 - **Gefunden und behoben:** ein Syntaxfehler in `uninstall.bat` (Klammern im Fragetext schlossen den `if`-Block). Außerdem ein reihenfolgeabhängiger Test: Die Sitzungs-Kompression im geteilten Test-Vault rief das Modell.
 - **Tests:** Backend 3034, Electron 338.
 - **Nächster Schritt:** 5d, Einstellungen ohne Datei-Bearbeitung (Kriterium 8).
+
+
+### 2026-11-07 (Nacht) — Einstellungen ohne settings.json (7.2 Schritt 5d, Kriterium 8)
+
+- **Bestandsaufnahme:** Für normale Nutzung schickte die Doku noch in die Datei: Wohnort fürs Wetter (sonst fragt Trinity jedes Mal), Browser, Telegram-Einrichtung (Token, Nutzer-ID) sowie die Anzeige-Schalter (die gab es schon im Panel).
+- **Settings-Panel:** Textwerte „Wohnort fürs Wetter“ und „Browser“. Das Backend prüft sie nach fester Regel (keine Steuer- oder Sonderzeichen, Längengrenze), und sie wirken sofort.
+- **Connections-Panel:** Telegram einrichten mit Bot-Token und Nutzer-ID.
+  - Der Token geht per IPC (`save-telegram-settings`) über `settings-io` in den geschützten Speicher, nie über WebSocket. Er wird geprüft (Format von @BotFather) und wirkt nach einem Neustart.
+- **Bleibt bewusst in der Datei** (Fortgeschrittene): Budget bezahlter APIs, Colibri, Dateigrenzen, Schleusen-Feinheiten, Such-URL.
+- **README:** Hinweise auf die Datei für Anzeige-Schalter und Browser zeigen jetzt auf das Panel.
+- **Live im HUD (Sandkasten):** Wohnort gespeichert und in der Datei. Ein kaputter Telegram-Token wird verständlich abgelehnt, 0 Konsolenfehler; der Sandkasten ist gelöscht.
+- **Tests:** Backend 3035, Electron 341.
+- **Nächster Schritt:** 7.2 Schritt 6 (Junior-Modus, Portable). Vorher kommen Fragen an dich.

@@ -292,6 +292,8 @@
       "fugu.ensemble.enabled": ["Gründlich nachdenken", "„Denk gründlich nach“: mehrere Modelle planen, antworten, prüfen."],
       "fugu.background_eval.enabled": ["Modellvergleich im Hintergrund", "Vergleicht Modelle in Ruhepausen und lernt daraus das Routing."],
       "extensions.enabled": ["Erweiterungen", "Aussehen, Verhalten und Skills aus extensions/ (Panel „Add-ons“)."],
+      "weather.location": ["Wohnort fürs Wetter", "Für „Wie wird das Wetter?“ und das Briefing. Leer = Trinity fragt nach."],
+      "apps.browser": ["Browser", "Name (chrome, brave, edge) oder voller Pfad zur .exe. Leer = Chrome, sonst Brave, sonst Edge."],
     };
     let settingsRefs = null;
     register("settings", {
@@ -356,7 +358,13 @@
         for (const item of data.settings || []) {
           const [label, desc] = SETTING_LABELS[item.key] || [item.key, ""];
           let control;
-          if (Array.isArray(item.options)) {
+          if (item.kind === "text") {
+            // 2026-11-07 (Kriterium 8): Textwerte statt settings.json — das Backend prüft sie nach fester Regel
+            const input = h("input", { class: "sp-input", type: "text", value: item.value || "", attrs: { "aria-label": label, maxlength: "260" } });
+            const saveBtn = h("button", { class: "sp-btn", type: "button", text: "Speichern",
+              on: { click: () => ctx.send({ type: "settings_update", key: item.key, value: input.value }) } });
+            control = h("div", { class: "sp-row" }, [input, saveBtn]);
+          } else if (Array.isArray(item.options)) {
             control = h("select", { class: "sp-select", attrs: { "aria-label": label } },
               item.options.map((opt) => h("option", { value: opt, text: opt })));
             control.value = item.value;

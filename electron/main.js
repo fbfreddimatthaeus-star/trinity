@@ -3,6 +3,7 @@ const path = require("path");
 
 const settingsIO = require("./settings-io");
 const { buildProviderPatch } = require("./provider-settings");
+const { buildTelegramPatch } = require("./telegram-settings");
 const setupWindow = require("./setup-window");
 const { wizardNeeded } = require("./setup-logic");
 
@@ -227,6 +228,19 @@ function registerHudIpc() {
   ipcMain.handle("save-provider-settings", (event, input) => {
     if (!isFromMainWindow(event)) return { ok: false, error: "Nicht erlaubt." };
     const built = buildProviderPatch(input);
+    if (!built.ok) return built;
+    try {
+      settingsIO.updateSettings(built.patch);
+      return { ok: true };
+    } catch (err) {
+      return { ok: false, error: err instanceof settingsIO.SettingsError ? err.message : "settings.json konnte nicht geschrieben werden." };
+    }
+  });
+
+  // 2026-11-07 (Kriterium 8): Telegram einrichten — Token nur per IPC, settings-io legt ihn geschützt ab
+  ipcMain.handle("save-telegram-settings", (event, input) => {
+    if (!isFromMainWindow(event)) return { ok: false, error: "Nicht erlaubt." };
+    const built = buildTelegramPatch(input);
     if (!built.ok) return built;
     try {
       settingsIO.updateSettings(built.patch);

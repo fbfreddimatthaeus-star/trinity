@@ -83,3 +83,19 @@ def test_operating_mode_local_blocks_every_external_path():
     groq = next(o for o in choices["default"]["options"] if o["provider"] == "groq")
     assert not groq["available"] and "Betriebsmodell Lokal" in groq["reason"]
     assert CloudLLMService({**local, "setup": {"operating_mode": "mixed"}}).provider_config("groq")["enabled"] is True
+
+
+# ---- 2026-11-07 (Kriterium 8): Wohnort und Browser ohne settings.json ----
+def test_text_settings_are_validated_saved_and_applied_live():
+    core = make_core()
+    info = {s["key"]: s for s in ask(core, {"type": "settings_get"})[0]["settings"]}
+    assert info["weather.location"]["kind"] == "text" and info["apps.browser"]["kind"] == "text"
+    saved = ask(core, {"type": "settings_update", "key": "weather.location", "value": "  Kassel  "})[0]
+    assert saved["ok"] is True and core.weather.location == "Kassel"
+    assert ask(core, {"type": "settings_update", "key": "apps.browser", "value": "brave"})[0]["ok"] is True
+    assert core.settings["apps"]["browser"] == "brave"
+    stored = json.loads(config.SETTINGS_PATH.read_text(encoding="utf-8"))
+    assert stored["weather"]["location"] == "Kassel" and stored["apps"]["browser"] == "brave"
+    for bad in ("Kassel<script>", "x" * 81, "Zeile\nzwei"):
+        assert ask(core, {"type": "settings_update", "key": "weather.location", "value": bad})[0]["ok"] is False
+    assert ask(core, {"type": "settings_update", "key": "weather.location", "value": 42})[0]["ok"] is False

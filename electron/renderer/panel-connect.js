@@ -111,8 +111,32 @@
     const dash = s.dashboard || {};
     refs.other.append(
       h("div", { class: "sp-row between" }, [h("span", { text: "Telegram-Bot" }), P.badge(tg.configured ? (tg.chat_id_known ? "verbunden" : "Chat-ID fehlt") : "nicht eingerichtet", tg.configured ? (tg.chat_id_known ? "on" : "warn") : "off")]),
-      h("div", { class: "sp-row between" }, [h("span", { text: `Dashboard (Port ${dash.port || "?"})` }), P.badge(dash.running ? "läuft" : "aus", dash.running ? "on" : "off")])
+      h("div", { class: "sp-row between" }, [h("span", { text: `Dashboard (Port ${dash.port || "?"})` }), P.badge(dash.running ? "läuft" : "aus", dash.running ? "on" : "off")]),
+      telegramSetup(ctx, tg)
     );
+  }
+
+  // 2026-11-07 (Zieldatei 7.1 Kriterium 8): Telegram ohne settings.json einrichten. Der Token geht per IPC
+  // (window.trinityAPI.saveTelegramSettings) in den geschützten Speicher — nie über WebSocket, nie angezeigt.
+  function telegramSetup(ctx, tg) {
+    const token = h("input", { class: "sp-input mono sp-grow", type: "password",
+      attrs: { "aria-label": "Telegram-Bot-Token", placeholder: tg.configured ? "Token gespeichert — leer lassen, um ihn zu behalten" : "Bot-Token von @BotFather", autocomplete: "off" } });
+    const userId = h("input", { class: "sp-input mono sp-grow", type: "text",
+      attrs: { "aria-label": "Telegram-Nutzer-ID", placeholder: "deine Nutzer-ID (nur Ziffern, z.B. über @userinfobot)" } });
+    const line = h("div", { class: "sp-status" });
+    const save = h("button", { class: "sp-btn primary", type: "button", text: "Telegram speichern", on: { click: async () => {
+      const patch = {};
+      if (token.value.trim()) patch.bot_token = token.value.trim();
+      if (userId.value.trim()) patch.allowed_user_id = userId.value.trim();
+      if (typeof ctx.api?.saveTelegramSettings !== "function") return P.status(line, "Speichern geht nur im Trinity-Fenster.", "err");
+      const result = await ctx.api.saveTelegramSettings(patch);
+      token.value = "";
+      P.status(line, result && result.ok ? "Gespeichert — wirkt nach einem Neustart von Trinity. Dann dem Bot einmal schreiben." : (result && result.error) || "Fehler.", result && result.ok ? "ok" : "err");
+    } } });
+    return h("div", { class: "sp-list" }, [
+      h("div", { class: "sp-muted sp-small", text: "Telegram einrichten (für Genehmigungen und Rückfragen): Bot bei @BotFather anlegen, Token und deine Nutzer-ID hier eintragen." }),
+      token, userId, h("div", { class: "sp-row" }, [save]), line,
+    ]);
   }
 
   P.register("connect", {

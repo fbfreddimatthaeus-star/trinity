@@ -247,6 +247,9 @@ PANEL_SETTINGS: dict[str, tuple] = {
     "fugu.ensemble.enabled": (bool, True, True),
     "fugu.background_eval.enabled": (bool, True, False),
     "extensions.enabled": (bool, True, True),          # 2026-11-07: Erweiterungssystem (Zieldatei 5)
+    # 2026-11-07 (Zieldatei 7.1 Kriterium 8): Textwerte, die normale Nutzung braucht — nie Schlüssel (die gehen per IPC)
+    "weather.location": (re.compile(r'[^\x00-\x1f<>"|?*]{0,80}'), True, ""),
+    "apps.browser": (re.compile(r'[^\x00-\x1f<>"|?*]{0,260}'), True, ""),
 }
 
 # Aufgabe 1 — WS-Nachrichten der Panels in der linken Leiste -> Handler-Methode.
@@ -3122,7 +3125,8 @@ class TrinityCore:
         current = await self._in_executor(load_settings)
         items = [
             {"key": key, "value": cfg_get(current, key, default),
-             "options": list(allowed) if isinstance(allowed, tuple) else None, "live": live}
+             "options": list(allowed) if isinstance(allowed, tuple) else None, "live": live,
+             "kind": "text" if isinstance(allowed, re.Pattern) else ("choice" if isinstance(allowed, tuple) else "bool")}
             for key, (allowed, live, default) in PANEL_SETTINGS.items()
         ]
         await self._reply(ws, {"type": "settings_info", "settings": items})
@@ -3149,13 +3153,22 @@ class TrinityCore:
         target = targets.get(key)
         if target is not None:
             setattr(target[0], target[1], value)
+        elif key == "weather.location":
+            self.weather.location = value
+        elif key == "apps.browser":
+            # ControlService liest apps.browser bei jedem „Öffne den Browser“ aus diesem Dict
+            self.settings.setdefault("apps", {})["browser"] = value
 
     async def _ws_settings_update(self, ws, data) -> None:
         key, value = data.get("key"), data.get("value")
         spec = PANEL_SETTINGS.get(key) if isinstance(key, str) else None
-        valid = spec is not None and (
-            isinstance(value, bool) if spec[0] is bool else (isinstance(value, str) and value in spec[0])
-        )
+        if spec is not None and isinstance(spec[0], re.Pattern) and isinstance(value, str):
+            value = value.strip()
+            valid = spec[0].fullmatch(value) is not None
+        else:
+            valid = spec is not None and (
+                isinstance(value, bool) if spec[0] is bool else (isinstance(value, str) and value in spec[0])
+            )
         if not valid:
             await self._reply(ws, {"type": "settings_saved", "key": key, "ok": False,
                                    "message": "Diese Einstellung kann hier nicht geändert werden."})
