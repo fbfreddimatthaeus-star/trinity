@@ -1,412 +1,798 @@
-# TRINITY — Zieldatei v4.0
+# TRINITY — Zieldatei (v5.2, zusammengeführt)
 
-> Einziger Maßstab für was Trinity als nächstes baut.
-> Claude Code und Trinity selbst: lies diese Datei vor jeder Entscheidung.
-> Priorität ist von oben nach unten — nie vorgreifen, nie überspringen.
-> **Diese Datei ersetzt TRINITY_Zieldatei v3.0 vollständig.**
+> Verbindliche Produkt- und Architektur-Zieldatei für Trinity. Claude Code und Trinity lesen diese Datei vor jeder relevanten Entwicklungsentscheidung. Die Reihenfolge der Abschnitte bestimmt die Priorität: Sicherheits- und Architekturregeln gehen Produktwünschen und Langzeitideen vor.
+>
+> **Diese Datei ersetzt TRINITY_Zieldatei v4.0 vollständig, sobald der Nutzer sie ausdrücklich committet.** Bis dahin gilt die bisher verbindliche Version. Reihenfolge des Wechsels: siehe Abschnitt 14.
+>
+> **Zusammenführung:** Diese Fassung enthält zusätzlich zum Haupttext die drei bisher separaten Begleitdokumente als Anhänge: Anhang A (Modell-Routing), Anhang B (Linie S, Phase 1-Auftrag) und Anhang C (Ergänzung für CLAUDE.md). Alle Verweise im Haupttext auf `docs/architecture/MODELL_ROUTING.md`, `docs/tasks/LINIE_S_PHASE_1.md` und `CLAUDE_ergaenzung.md` meinen jetzt den jeweiligen Anhang in dieser Datei. Anhang C bleibt dennoch inhaltlich das, was separat in `CLAUDE.md` eingespielt werden soll — siehe Anhang C selbst.
 
----
+**Änderungen gegenüber v5.1:**
 
-## Aktueller Stand (2026-09-20)
-
-**Alle Blöcke 1-5 abgeschlossen. Phasen 7-11 abgeschlossen. Trinity entwickelt sich selbst.**
-
-- Block 1 (Fundament) ✅ — Electron, WebSocket, Chat, LLMService, Logging
-- Block 2 (Memory) ✅ — Obsidian Vault, Kontext <1500 Token, Komprimierung, Fakt-Extraktion
-- Block 3 (Orchestrator & Agenten) ✅ — Routing, Coding-Agent, Self-Optimize auf Befehl, Telegram
-- Block 4 (Builder Visualisierung) ✅ — flacher Blueprint (seit 2026-09-23 statt ForceGraph3D), Agenten-Netzwerk, Alt+B
-- Block 5 (Selbstentwicklung) ✅ — SelfOptimize, CodeGen, Tests, Telegram-Genehmigung, Rollback
-- Phase 7 (Voice & Stimme) ✅ — Hey Jarvis, pyttsx3 primär, XTTS gebaut, Game Modus
-- Phase 8 (Builder Modus) ✅ — Builder im Haupt-HUD, PC-Steuerung
-- Phase 9 (Lokales Routing) ✅ — 80% lokal architektonisch sichergestellt, Kosten-Tracking
-- Phase 10 (Dashboard) ✅ — FastAPI, WebSocket, PWA, WebAuthn/PIN, Tailscale HTTPS
-- Phase 11 (Block A/B/C/D) ✅ — Streaming, Reflex-Modell, LLaVA, XTTS-Klonen, 3D-Builder (2026-09-23 auf Nutzer-Wunsch durch den flachen Blueprint ersetzt)
-
-**Seit 2026-09-20 dazugekommen (Details in STATUS.md):**
-- Beta-Vorbereitung (Installer, Setup-Wizard, Supervisor, RAM-Schutz) — BETA_TESTPLAN.md 10/10 real bestanden (2026-09-22)
-- Codebase-RAG + kontinuierliches Lernen, WebResearchAgent, Learn Mode, Multi-Provider-Cloud, Trinity Connect (2026-09-22/23)
-- Dashboard-Redesign (Core-Sternensystem) und Build-Modus als flacher Blueprint (2026-09-22/23)
-- Langzeit-Ziele Jev, Colibri-Integration, Fugu und Goal Engine gebaut und live getestet (2026-09-25/26)
-
-**Offen (Stand 2026-09-26):**
-- Claude-API-Key: bewusst Platzhalter (Nutzer-Entscheidung 2026-09-17) — Trinity bleibt 100% lokal
-- WebAuthn Fingerabdruck vom echten Handy: zurückgestellt, Ursache nicht gefunden
-- ~~`tailscale up` (Browser-Login)~~ erledigt 2026-09-18 — Dashboard und PWA laufen real vom Handy über Tailscale-HTTPS
-- ~~`npm audit`: 2 high-Schwachstellen~~ erledigt 2026-09-17 — Electron 32 → 44.4.1, 0 Schwachstellen
+- Standard-Betriebsmodell festgelegt: Lokal. Ein Wechsel erfolgt nur durch aktive Nutzerentscheidung.
+- Freigaben je Aufgabentyp (Entscheidung vom 2026-10-22) sind zurück in der Datenschleuse (4.5), die Ziel-Architektur liegt in Anhang A.
+- Key-Speicher getrennt nach installierter Instanz (Windows-Speicher) und Portable (verschlüsselter Speicher mit Passphrase), dazu Migration aus der bestehenden `settings.json` (4.4, Kriterien 3 und 10).
+- Regel ② klärt: Der Entwicklermodus gilt für Trinity, der Entwicklungsauftrag für Claude Code.
+- Junior-Modus: Eltern-Information bei Selbstverletzung als offene Nutzerentscheidung markiert (8.4).
+- „Vollständige Selbst-Anpassung" war in v5.1 entfallen und ist wieder in 11.3.
+- Formatierung: zusammengelaufene Listen wiederhergestellt.
+- Die bisher separaten Begleitdokumente sind jetzt als Anhänge A, B, C Teil dieser Datei.
 
 ---
 
-## Unveränderliche Architektur-Regeln
+## 1. Produktziel und Geltungsbereich
 
-**① Kein Hardware-Code**
-Kein Trinity Device, kein Mobile Rig, kein Portable, keine AR — bis Trinity die Selbstentwicklung stabil erreicht hat. Hardware entwickelt Trinity selbst wenn sie bereit ist.
+Trinity ist ein modularer, nutzerkontrollierter KI-Assistent. Er verbindet Chat, optionale Spracheingabe und -ausgabe, Gedächtnis, spezialisierte Agenten, lokale und externe Modelle sowie kontrollierte Automatisierung.
 
-**② Kein Feature das Trinity selbst entwickeln kann**
-Alles über den definierten Funktionsumfang hinaus wird zurückgestellt. Im Zweifel: zurückstellen.
+Trinity ist ein Framework und kein fest an einen Modellanbieter gebundenes Produkt. Der Nutzer entscheidet selbst, welche Modelle und Anbieter eingesetzt werden und welche Daten das eigene Gerät verlassen dürfen.
 
-**③ Voice Loop ist nicht Pflicht — Chat ist Pflicht**
-Trinity muss als Chat vollständig nutzbar sein. Voice ist gebaut und läuft — aber Chat bleibt primär.
+**Ziel der nächsten großen Entwicklungsstufe ist Standardversion 1.0:** ein stabiles, installierbares und konfigurierbares Windows-Produkt mit Erweiterungssystem, sicherem Modellzugriff, vollständiger Datenschleuse, Selbstentwicklung über Erweiterungen und nachvollziehbarem Update-Prozess.
 
-**④ Genehmigung ist heilig**
-Trinity führt keine Änderung an sich selbst durch ohne explizites Okay. Nutzer genehmigt immer das Ergebnis — nicht den Code.
+### 1.1 Betriebsmodelle
 
-**⑤ Jeder externe API-Call hat einen Fallback**
-Kein Absturz durch API-Ausfall. Try/Except mit definiertem Fallback für jeden externen Aufruf.
+**Standard ist Lokal.** Ein Wechsel erfolgt nur durch aktive Nutzerentscheidung bei der Einrichtung oder später in den Einstellungen, nie durch Trinity selbst.
 
-**⑥ STATUS.md wird nach jedem abgeschlossenen Schritt aktualisiert**
-Nicht am Ende — nach jedem Schritt. Damit jede neue Claude Code Session sofort weiß wo sie ist.
+| Betriebsmodell | Verhalten |
+|---|---|
+| **Lokal** (Standard) | Verarbeitung und Modelle laufen lokal. Es werden keine Inhalte an externe Modellanbieter übertragen. |
+| **Gemischt** | Lokale Verarbeitung ist mit ausgewählten Cloud-Modellen kombinierbar. Der Nutzer legt fest, welche Aufgaben und Daten dafür freigegeben sind. |
+| **Cloudbasiert** | Der Nutzer kann kompatible externe Modelle als primäre Verarbeitung einsetzen. Auch dann gelten Datenschleuse, Berechtigungen und Transparenzregeln. |
+
+Ein Anbieter-Ausfall darf nicht unbemerkt dazu führen, dass vertrauliche Daten an einen anderen Anbieter gesendet werden. Ein Fallback darf nur auf ein vom Nutzer freigegebenes Ziel erfolgen.
 
 ---
 
-## Technischer Stack (fest, nicht verhandelbar)
+## 2. Unveränderliche Architektur- und Sicherheitsregeln
 
-| Bereich | Technologie | Hinweis |
+### ① Keine eigene Hardwareentwicklung vor 1.0
+
+Bis Standardversion 1.0 entwickelt Trinity keine eigenen Geräte, Mobile-Rigs, AR-Hardware oder Treiber.
+
+**Erlaubt und Teil von 1.0:** vorhandene Hardware erkennen (z. B. GPU und RAM), deren Eignung einschätzen und passende lokale Modelle bzw. eine API-Konfiguration empfehlen.
+
+Portable bedeutet in 1.0 ausschließlich eine Software-Instanz auf einem fremden Mini-PC oder USB-Datenträger. Es ist keine eigene Hardware.
+
+### ② Kern und Erweiterungen bleiben getrennt
+
+Der Produktkern, insbesondere Sicherheitskern, Datenschleuse und Update-Mechanismus, wird nicht durch normale Selbstentwicklung oder Marketplace-Erweiterungen verändert.
+
+Trinity erweitert ihre Fähigkeiten über deklarierte Erweiterungen mit festen Schnittstellen. Für Kernänderungen gilt:
+
+- **Trinity** darf den Kern nur im Entwicklermodus ändern (Abschnitt 6.4), nach bewusster Nutzerfreigabe.
+- **Claude Code** ändert den Kern nur im Rahmen eines ausdrücklich freigegebenen Entwicklungsauftrags (Abschnitt 6.5).
+- Der Sicherheitskern bleibt in beiden Fällen gesperrt (Regel ⑦).
+
+### ③ Chat ist Pflicht, Voice optional
+
+Trinity muss vollständig per Text-Chat nutzbar sein. Voice Loop ist optional und darf keine Voraussetzung für Kernfunktionen sein.
+
+### ④ Explizite Genehmigung
+
+Trinity führt keine selbstverändernde, externe oder sonstige genehmigungspflichtige Aktion ohne ausdrückliche Freigabe aus.
+
+- Vorschlag und Erklärung kommen vor der Aktion.
+- Bei Erweiterungen sieht der Nutzer Manifest, Herkunft, angeforderte Berechtigungen und relevante Datenzugriffe vor der Aktivierung.
+- Schweigen, Zeitablauf oder fehlende Antwort gelten niemals als Zustimmung.
+- Kostenpflichtige, unumkehrbare, sicherheitsrelevante oder nach außen wirkende Aktionen benötigen eine ausdrückliche Freigabe.
+- Die Freigabe eines Ziels ist keine pauschale Freigabe beliebiger späterer Änderungen.
+
+### ⑤ Fehlerbehandlung und Fallback
+
+Jeder externe API-Aufruf benötigt Fehlerbehandlung und einen definierten Fallback. Ein leerer Key-Slot bedeutet „Anbieter nicht verfügbar", nicht „Programmfehler".
+
+Fallbacks dürfen ausschließlich auf Modelle und Datenwege wechseln, die der Nutzer für diesen Zweck freigegeben hat. Ein lokaler Fehler darf nicht automatisch einen Cloud-Aufruf auslösen, wenn Cloud-Nutzung nicht freigegeben ist.
+
+### ⑥ Statuspflege
+
+`STATUS.md` wird nach jedem abgeschlossenen Entwicklungsschritt aktualisiert. Der Eintrag enthält mindestens Datum, Änderung, Tests und Belege, offene Punkte und nächsten Schritt.
+
+### ⑦ Sicherheitskern bleibt gesperrt
+
+Zum Sicherheitskern gehören mindestens:
+
+- Sicherheitsregeln und Berechtigungsmodell
+- Datenschleuse und Regeln zur Datenfreigabe
+- `identity.md` und grundlegende Verhaltensgrenzen
+- Genehmigungs- und Freigabeprozess
+- Update- und Integritätsmechanismus
+- Benchmark-Maßstab einschließlich geschützter Prüfaufgaben
+- diese Zieldatei und ihre verbindlichen Architekturentscheidungen
+
+Diese Bestandteile dürfen weder durch Selbstentwicklung noch durch Erweiterungen oder Marketplace-Inhalte verändert werden. Änderungen erfolgen ausschließlich durch den Nutzer bzw. durch Claude Code auf ausdrückliche Nutzeranweisung und werden vom Nutzer committet.
+
+---
+
+## 3. Autonomie- und Genehmigungsmodell
+
+Trinity darf dauerhaft laufen und im Rahmen der Nutzerfreigaben Informationen sammeln. „Dauerhaft aktiv" bedeutet nicht, dass Trinity ohne Genehmigung handeln darf.
+
+Es gelten drei getrennte Stufen:
+
+1. **Beobachten und sammeln:** innerhalb ausdrücklich aktivierter Datenquellen und Berechtigungen zulässig. Keine heimliche Erfassung zusätzlicher Quellen.
+2. **Analysieren und vorschlagen:** Trinity darf Muster erkennen, Ziele in Teilziele zerlegen, Informationen recherchieren und konkrete Vorschläge vorbereiten.
+3. **Ausführen und verändern:** Aktionen mit Außenwirkung, Selbständerungen, neue Datenzugriffe, Aktivierung von Erweiterungen und sicherheitsrelevante Schritte benötigen die jeweils erforderliche ausdrückliche Freigabe.
+
+Es gibt keinen pauschalen Freibrief durch ein Langzeitziel. Die Goal Engine darf recherchieren und nächste Schritte vorschlagen. Sie darf nicht eigenständig Verträge abschließen, Geld ausgeben, Nachrichten versenden oder Trinitys Sicherheitsgrenzen ändern.
+
+Ein automatischer Selbstentwicklungs-Job ist nicht vorgesehen. Selbstentwicklung wird durch den Nutzer gestartet. Eine optionale Erinnerung oder Nachfrage ist nur zulässig, wenn der Nutzer sie aktiviert hat. Die frühere Linie-S-Vorgabe einer höchstens wöchentlichen Nachfrage ist eine Obergrenze, keine Pflicht.
+
+---
+
+## 4. Technische Architektur
+
+### 4.1 Architekturprinzipien
+
+- Frontend und Backend kommunizieren über klar definierte lokale Schnittstellen.
+- Modellanbieter werden über austauschbare Provider-Adapter angebunden.
+- Modellnamen und Anbieter sind Konfiguration, keine fest verdrahteten Produktannahmen.
+- Interne Agentenkommunikation verwendet validierte, typisierte Datenstrukturen, wo strukturierte Entscheidungen erforderlich sind.
+- Externe Datenwege passieren die Datenschleuse.
+- Erweiterungen greifen nur über dokumentierte Hooks und APIs auf Trinity zu.
+
+### 4.2 Aktueller bzw. vorgesehener Stack
+
+Die folgenden Werte sind der dokumentierte Ziel- bzw. Ausgangsstand, nicht automatisch ein Nachweis des aktuellen Repository-Zustands. Vor einer Implementierung ist mit `STATUS.md`, Konfiguration und Code abzugleichen.
+
+| Bereich | Vorgesehene Technologie / Schnittstelle | Einordnung |
 |---|---|---|
-| Frontend | Electron 44.4.1 (Windows) | Iron Man HUD — #050a0e, #00d4ff, Rajdhani/Orbitron |
-| Backend | Python 3.11+, venv, WebSocket | localhost:8765 — nie ändern |
-| KI-Routing | Lokaler Orchestrator entscheidet, kostenlose APIs als Spezialisten (OpenRouter, Gemini, Groq), siehe “Ziel-Architektur”. Anbindung nur über Cloud-Dienst mit Datenschleuse.
-| Lokale Modelle | Qwen 2.5 7B Instruct via Ollama (Orchestrator), Llama 3.1 8B als lokaler Vergleich
-| Reflex-Modell | qwen2.5:0.5b | Stufe 1 / schnelle Erste-Reaktion |
-| Coding-Modell | qwen2.5-coder:14b | Für Code-Generierung und Selbstentwicklung |
-| Vision | llava:13b via Ollama | Bildschirm-Analyse, lädt/entlädt on demand |
-| Voice Input | faster-whisper + Silero-VAD |
-| Voice Output | kokoro-onnx (82M)
-| Memory | Obsidian Vault direkter Dateizugriff | C:\Users\Frederik\trinity-vault\ |
-| Benachrichtigungen | Telegram Bot API | Genehmigungsflow für Selbstentwicklung |
-| Scheduler | Kein automatischer Job | Self-Dev nur auf Befehl (Nutzer-Anweisung 2026-09-08) |
-| Windows-Automation | pygetwindow + Playwright | Für Agent-Aktionen |
-| Dashboard | FastAPI Port 8090 | trinity.local:8090, Tailscale HTTPS, WebAuthn+PIN |
-| Builder | Blueprint aus DOM/SVG (kein 3D, keine externen Skripte) | Agenten-Netzwerk, Alt+B — Nutzer-Entscheidung 2026-09-23: kein 3D-Modell und kein Memory-Graph mehr im Builder |
+| Frontend | Electron unter Windows | bestehende Basis; Ist (2026-11-07): Electron 44.4.1 |
+| Backend | Python 3.11+, venv, WebSocket auf `localhost:8765` | bestehende Schnittstelle; nicht ohne Migrationsplan ändern |
+| Modell-Routing | lokaler Orchestrator plus vom Nutzer gewählte lokale/API-Provider | Anbieterwahl bleibt konfigurierbar |
+| Lokale Modelle | Qwen 2.5 7B Instruct als bisheriger Soll-Kandidat; Llama 3.1 8B als Vergleich | Kandidaten, keine bindende Modellgarantie |
+| Reflex-Modell | `qwen2.5:0.5b` | bisheriger schneller Kandidat; Ist (2026-11-07): entfallen seit 2026-10-21, Stufe 1 über das Hauptmodell |
+| Coding-Modell | `qwen2.5-coder:14b` | bisheriger lokaler Kandidat; Ist (2026-11-07): entfernt. Code im Chat lokal über `qwen2.5:7b`, Selbstentwicklung über den Code-Spezialisten (Anhang A) |
+| Vision | `llava:13b` via Ollama | bisheriger Kandidat; bei Bedarf austauschbar. Ist (2026-11-07): konfiguriert, aber nicht installiert; Bilder gehen nach Opt-in an Gemini |
+| Voice Input | faster-whisper + Silero VAD | lokaler Zielpfad |
+| Voice Output | kokoro-onnx | Zielkandidat; Ist (2026-11-07): kokoro-onnx für englische Antworten, pyttsx3 für deutsche (kokoro war auf Deutsch schlechter verständlich), XTTS optional |
+| Memory | Obsidian Vault / direkter Dateizugriff | Pfad muss pro Instanz konfigurierbar sein |
+| Benachrichtigungen | Telegram Bot API | optionaler Benachrichtigungs- und Genehmigungskanal |
+| Windows-Automation | pygetwindow + Playwright | nur über explizite Berechtigungen |
+| Dashboard | FastAPI, bisher Port `8090` | bestehende Schnittstelle; Ist (2026-11-07): FastAPI auf `8090`, Zugang nur mit PIN |
+| Builder | DOM/SVG-Blueprint, flache Darstellung | kein 3D- oder Memory-Graph als Standard-Builder |
+| Erweiterungen | eigener `extensions/`-Ordner mit Manifest | Zielarchitektur für 1.0 |
+
+### 4.3 Modell-Routing: eine verbindliche Regel
+
+Es gibt **eine** Routing-Konfiguration. Die bisherige Modellarchitektur (Anhang A) ist eine austauschbare Vorbelegung und kein verpflichtender Anbieter- oder Modellplan.
+
+- Der Nutzer kann pro Aufgabe ein lokales oder externes Modell wählen.
+- Modelllisten werden, soweit verfügbar, dynamisch vom jeweiligen Anbieter geladen.
+- Verfügbarkeit, Kontextfenster, Preis, Rate Limits und Free-Tier-Status werden zur Laufzeit bzw. vor Nutzung geprüft.
+- Namen wie Poolside Laguna, Gemini, DeepSeek, Groq, Liquid, Respan oder Inception sind historische bzw. beispielhafte Kandidaten aus dem Entwurf. Sie sind nicht garantiert verfügbar, kostenlos oder für die genannte Aufgabe geeignet.
+- Die konkrete Modell-ID, Provider-Version und relevante Laufzeitparameter werden protokolliert, ohne geheime Schlüssel oder vertrauliche Payloads zu speichern.
+- Der Nutzer kann Anbieter und Modelle ersetzen, ohne die Trinity-Architektur umzubauen.
+
+**Beispielhafte Aufgabenklassen:** Orchestrierung, Code, Recherche/Reasoning, lange Dokumente und multimodale Eingaben, Echtzeitantworten sowie strukturierte Extraktion. Die Zuordnung ist konfigurierbar.
+
+### 4.4 API-Schlüssel und Zugangsdaten
+
+- API-Keys werden lokal und geschützt gespeichert, nie im Repository, in Logs oder in Klartext-Konfigurationsdateien.
+- **Installierte Instanz:** Windows Credential Manager bzw. DPAPI-geschützte Speicherung.
+- **Portable-Instanz:** Windows-Speicher und DPAPI sind an Benutzer und Rechner gebunden und funktionieren auf einem USB-Datenträger oder fremden Gerät nicht. Hier ist ein verschlüsselter Schlüsselspeicher im Instanzordner mit Passphrase des Nutzers erforderlich. Die Passphrase wird nie gespeichert.
+- `settings.json` darf höchstens auf einen gespeicherten Credential-Eintrag verweisen, der Schlüssel selbst gehört nicht hinein.
+- **Migration:** Keys, die bisher in einer bestehenden `settings.json` stehen, werden beim Update in den geschützten Speicher übernommen und danach aus der Datei entfernt. Der Nutzer wird informiert. Die Migration ist wiederholbar und verliert keinen Key bei Abbruch.
+- Jeder Anbieter erhält einen eigenen Key-Slot mit Testfunktion und klarer Statusanzeige.
+- Ein leerer oder deaktivierter Slot löst keinen automatischen Anbieterwechsel aus.
+
+### 4.5 Datenklassifizierung und Datenschleuse
+
+Alle Daten, die einen lokalen Vertrauensbereich verlassen könnten, werden klassifiziert:
+
+| Klasse | Beispiele | Cloud-Übertragung |
+|---|---|---|
+| Öffentlich | öffentliche Webseiten, veröffentlichte Dokumente | nach Nutzer-/Aufgabenfreigabe |
+| Unkritisch | allgemeine, nicht personenbezogene Aufgabenbeschreibung | nur im freigegebenen Betriebsmodell |
+| Persönlich | Namen, persönliche Nachrichten, Nutzungs- oder Gedächtnisinhalte | standardmäßig gesperrt; gezielte Freigabe erforderlich |
+| Vertraulich | private Dokumente, Vault-Auszüge, interne Projektdateien | standardmäßig gesperrt; nur eng begrenzte explizite Freigabe |
+| Geheim | Passwörter, API-Keys, Tokens, private Schlüssel, Authentifizierungsdaten | niemals an Modellanbieter übertragen |
+
+Die Datenschleuse muss:
+
+- jeden externen Modellaufruf zentral passieren,
+- feste Geheimnis- und Pfadfilter vor jeder Modellverarbeitung anwenden,
+- Aufgaben- und Anbieterfreigaben berücksichtigen,
+- Payloads auf das notwendige Minimum reduzieren,
+- wo sinnvoll pseudonymisieren und lokal rückübersetzen,
+- Übertragungen nachvollziehbar protokollieren, ohne sensible Inhalte unnötig zu speichern,
+- bei Unsicherheit blockieren statt großzügig durchlassen.
+
+Ein lokales Modell darf bei der Datenminimierung helfen, ist aber niemals alleinige Sicherheitskontrolle. Die Schleuse muss auch ohne KI-Modell deterministisch schützen können.
+
+**Freigaben je Aufgabentyp (Standardvorbelegung, Entscheidung vom 2026-10-22):** Die Schleuse erlaubt pro Aufgabentyp nur einen eng begrenzten Inhalt und nur bestimmte Ziele. Der Nutzer kann die Zuordnung ändern, die Voreinstellung ist die engste sinnvolle:
+
+| Aufgabentyp | Erlaubter Inhalt | Erlaubtes Ziel (Voreinstellung) |
+|---|---|---|
+| Selbstentwicklung / Code | Datei-Übersicht und betroffene Funktion | freigegebener Code-Anbieter |
+| Recherche | nur die Suchfrage | freigegebener Recherche-Anbieter |
+| Gespräch | Gesprächstext, ohne Gedächtnis-Inhalte, außer ausdrücklich freigegeben | nur Groq |
+| Ganze Repositories | Repository-Inhalt nach Prüfung durch die Schleuse | nur Gemini |
+
+Opt-in gilt für Selbstentwicklung, Recherche, Gespräche und Repositories. Ohne Opt-in geht für diese Aufgaben nichts nach außen. Details zu den Anbietern stehen in Anhang A.
 
 ---
 
-## Feature-Status (vollständige Tabelle)
+## 5. Erweiterungssystem
 
-### Block 1 — Fundament ✅
+### 5.1 Grundprinzip
 
-| Feature | Level | Status |
-|---|---|---|
-| Electron Shell + Tray-Icon | KERN | ✅ Win+J, Tray, zeigt/versteckt Hauptfenster |
-| Python WebSocket Server | KERN | ✅ localhost:8765, stabil |
-| Chat-Interface (Text) | KERN | ✅ Vollständig ohne Voice nutzbar |
-| LLMService (Claude Sonnet) | KERN | ⚠️ Code fertig, Platzhalter-Key — 100% lokal |
-| Schnelle Text-Antworten | KERN | ✅ Reflex-Modell (qwen2.5:0.5b) für Stufe 1, Streaming in UI |
-| API-Keys aus settings.json | KERN | ✅ Kein Hardcoding |
-| Log-Rotation | KERN | ✅ RotatingFileHandler 5MB×7 |
+Selbstentwicklung und Marketplace ergänzen Trinity über markierte Erweiterungsdateien. Der Kern bleibt unverändert. Die Erweiterungsschnittstelle (Hooks, Manifest, Loader und Berechtigungsprüfung) ist eine Voraussetzung für die Umstellung der Selbstentwicklung.
 
-### Block 2 — Memory ✅
+### 5.2 Erweiterungstypen
 
-| Feature | Level | Status |
-|---|---|---|
-| Obsidian Vault verbunden | KERN | ✅ Direkter Dateizugriff |
-| Kontext-Aufbau <1500 Tokens | KERN | ✅ Hartes Trunkieren aktiv |
-| Session-Komprimierung | KERN | ✅ Nach 10 Msgs in /Sessions/HEUTE.md |
-| Fakt-Extraktion | KERN | ✅ Hintergrund-Thread, ProactiveAgent bestätigt |
-| Kontext-Relevanz | GATE | ✅ LLM-Call wählt relevante Fakten aus |
+1. **Aussehen:** Themes, HUD-Layout und Farben.
+2. **Verhalten:** Prompts, Persönlichkeitsprofile, Routing-Präferenzen und regelbasierte Anpassungen.
+3. **Skills ohne eigenen Code:** neue Intents und Fähigkeiten über deklarative Daten und feste Schnittstellen.
+4. **Code-Erweiterungen:** erst nach 1.0 und ausschließlich in einem eigenen Prozess mit eingeschränkten Rechten.
 
-### Block 3 — Orchestrator & Agenten ✅
+### 5.3 Manifest und Berechtigungen
 
-| Feature | Level | Status |
-|---|---|---|
-| Orchestrator + Intent-Routing | KERN | ✅ chat/code/remember/builder/self_dev/windows/... |
-| Allgemeiner Coding-Agent | KERN | ✅ qwen2.5-coder, Code → Chat, TTS nur Kurzsatz |
-| Self-Optimize Logging | KERN | ✅ logs/interactions.json |
-| Selbstentwicklung auf Befehl | KERN | ✅ self_dev-Intent, kein automatischer Job |
-| Telegram Bot | SUPPORT | ✅ Senden + Empfangen real bestätigt, Polling läuft |
+Jede Erweiterung benötigt mindestens:
 
-### Block 4 — Builder Visualisierung ✅
+- eindeutige ID, Name und Version,
+- Herkunft (z. B. selbst erstellt oder Marketplace),
+- Typ und Beschreibung,
+- angeforderte Berechtigungen,
+- Datenzugriffe und Netzwerkzugriffe,
+- Abhängigkeiten,
+- Integritäts- und Signaturinformationen, soweit verfügbar.
 
-| Feature | Level | Status |
-|---|---|---|
-| Builder Panel (Blueprint) | GATE | ✅ Flache Blöcke auf Raster-Canvas nach Vorlage Build.dc.html — ziehen, zoomen, Undo/Redo, speichern (bis 2026-09-23: ForceGraph3D-Raum) |
-| Agenten-/Service-Netzwerk | GATE | ✅ 22 Blöcke in Spalten nach Typ, Typfarben aus der Vorlage |
-| Datenflows animiert | GATE | ✅ Animierte, gestrichelte Linien entlang aktiver Verbindungen |
-| ~~Memory-Graph (Vault-Struktur)~~ | GATE | Entfällt (Nutzer-Entscheidung 2026-09-23) — war seit Phase 8 nicht mehr im Builder |
-| Builder aus Chat/Sprache/Alt+B | GATE | ✅ Alt+B real bestätigt, Win+B registriert nicht |
+Berechtigungen folgen dem Least-Privilege-Prinzip. Updates einer Erweiterung müssen erneut geprüft werden, wenn sich Code, Herkunft oder Berechtigungen ändern. Der Nutzer kann Erweiterungen jederzeit deaktivieren, entfernen und Berechtigungen widerrufen.
 
-### Block 5 — Selbstentwicklung ✅
+### 5.4 Sicherheitsgrenzen
 
-| Feature | Level | Status |
-|---|---|---|
-| SelfOptimizeService | GATE | ✅ Strukturierte Vorschläge mit target_files/category |
-| Code-Generierung (qwen2.5-coder) | GATE | ✅ Echte Unified-Diffs, 3 echte Deploys |
-| Automatisierte Tests | GATE | ✅ pytest im isolierten Worktree, logs/self_tests.json |
-| Test-Beweis-Präsentation | GATE | ✅ Telegram + Chat, nie der Code |
-| Telegram Genehmigungsflow | GATE | ✅ Beide Pfade live: Genehmigt + Abgelehnt getestet |
-| Stabiler Genehmigungszyklus ≥3× | GATE | ✅ 3 Kanarienvogel + 1 echte Genehmigung + 1 echte Ablehnung |
-| Rollback bei Ablehnung | GATE | ✅ Live demonstriert: status: rolled_back |
+- Erweiterungen dürfen Sicherheitsregeln nicht überschreiben oder Berechtigungen anderer Erweiterungen erhöhen.
+- Keine Erweiterung erhält Zugriff auf Vault, Einstellungen oder Credentials, sofern dieser Zugriff nicht ausdrücklich und zweckgebunden freigegeben wurde.
+- Externe Aufrufe laufen durch die Datenschleuse.
+- Marketplace-Erweiterungen dürfen den Entwicklermodus weder aktivieren noch verwenden.
+- Deklarative Erweiterungen laufen über feste Schnittstellen, nicht über beliebigen Python-Code im Trinity-Prozess.
+- Code im selben Prozess ist nicht zuverlässig sandboxbar. Deshalb sind Code-Erweiterungen bis zur Umsetzung eines getrennten, eingeschränkten Prozesses ausgeschlossen.
 
 ---
 
-## Dauerhaft aktiv — Trinity entwickelt sich selbst
+## 6. Selbstentwicklung und Entwicklermodus
 
-**2026-09-12:** `self_dev.enabled: true` in der persönlichen Instanz (Nutzer-Entscheidung). `settings.example.json` bleibt auf `false`. Self-Dev läuft ausschließlich manuell auf Befehl — kein automatischer Job. Telegram-Genehmigung Pflicht für jeden einzelnen Vorschlag.
+### 6.1 Selbstentwicklung im Normalbetrieb
 
-### Selbstentwicklungs-Prioritäten (in dieser Reihenfolge)
+Ab Standardversion 1.0 erstellt Trinity Erweiterungen statt Änderungen am Kern. Bis dahin gilt der bestehende, dokumentierte Selbstentwicklungsstand. Die Umstellung erfolgt erst, wenn die Erweiterungsschnittstelle getestet und freigegeben ist.
 
-1. **Qualität vor Geschwindigkeit** — lieber weniger Vorschläge die funktionieren
-2. **Routing-Optimierung** — Trinity erkennt selbst welche Tasks lokal lösbar sind
-3. **Prompt-Verbesserung** — Trinity beobachtet Korrekturen und verbessert Prompts
-4. **Neue Intents** — wenn dieselbe Frage 5x+ ohne Intent → neuer Intent vorschlagen
-5. **Kontext-Optimierung** — Token-Verbrauch reduzieren ohne Qualitätsverlust
+Prioritäten:
 
-### Niemals autonom (immer Telegram-Genehmigung)
+1. Qualität und Zuverlässigkeit vor Geschwindigkeit.
+2. Routing-Optimierung innerhalb der freigegebenen Anbieter und Datenwege.
+3. Prompt-Verbesserung anhand nachvollziehbarer Nutzerkorrekturen.
+4. Vorschläge für neue Intents, wenn ein wiederkehrendes Muster erkennbar ist (bisheriger Richtwert: mindestens fünf Wiederholungen).
+5. Kontext- und Token-Optimierung ohne Qualitätsverlust.
 
-- Änderungen an identity.md
-- Änderungen an Sicherheitsregeln
-- Neue externe API-Verbindungen
-- Änderungen am Self-Optimize System selbst
-- Änderungen an diesem Zieldokument
+### 6.2 Genehmigungspflichtige Änderungen
 
-### Selbstentwicklungs-Regeln
+Immer explizite Genehmigung benötigen:
 
-1. **Teste immer zuerst** — kein Deploy ohne grüne Test-Suite
-2. **Ein Change pro Zyklus** — nie mehrere Dinge gleichzeitig ändern
-3. **Rollback ist immer möglich** — Snapshot vor jedem Deploy
-4. **Ehrlichkeit über Fehlschläge** — codegen_failed und test_failed klar kommunizieren
-5. **Qualitäts-Gate respektieren** — nach jedem größeren Umbau 48h Beobachtung
-6. **Diese Datei ist Gesetz** — keine Selbstentwicklung im Widerspruch zu diesem Dokument. Änderungen nur durch expliziten Commit des Nutzers.
+- Änderungen an Identität, Grundverhalten und Sicherheitsregeln,
+- neue externe API-Verbindungen oder Datenquellen,
+- Änderungen am Selbstentwicklungs- oder Genehmigungssystem,
+- Änderungen an dieser Zieldatei oder am Benchmark-Maßstab,
+- Aktivierung einer Erweiterung und Freigabe ihrer Berechtigungen,
+- Einschalten des Entwicklermodus,
+- externe, kostenpflichtige oder unumkehrbare Aktionen.
+
+Trinity darf den Genehmigungsprozess nicht selbst verändern oder umgehen.
+
+### 6.3 Qualitätsregeln
+
+1. Vor jeder Änderung Tests ausführen.
+2. Pro Zyklus möglichst eine klar abgegrenzte Änderung.
+3. Vor jeder Aktivierung einen wiederherstellbaren Zustand sichern.
+4. Fehler und Fehlschläge offen kommunizieren.
+5. Größere Änderungen über einen definierten Beobachtungszeitraum bewerten.
+6. Keine Änderung deployen, die dieser Zieldatei oder dem Sicherheitskern widerspricht.
+7. Ein Rollback muss jederzeit möglich sein. Bei Erweiterungen bedeutet das mindestens Deaktivierung und Entfernung.
+
+### 6.4 Entwicklermodus (für Trinity)
+
+Der Entwicklermodus erlaubt Trinity nach bewusster Nutzerfreigabe zeitlich begrenzte Änderungen am normalen Produktkern. Beim Einschalten:
+
+- erscheint eine klare Warnung über Beschädigungs- und Update-Risiken,
+- bestätigt der Nutzer aktiv durch Eingabe eines festgelegten Satzes,
+- wird der Modus im HUD dauerhaft sichtbar angezeigt,
+- gilt die Freigabe nur für den festgelegten Zeitraum bzw. bis zur Deaktivierung.
+
+Auch im Entwicklermodus bleiben Worktree-Isolation, Tests, Genehmigung pro Änderung und Rollback Pflicht. Der Sicherheitskern bleibt ausnahmslos gesperrt.
+
+Updates dürfen geänderte Kerndateien nicht stillschweigend überschreiben. Sie müssen den Konflikt anzeigen und dem Nutzer eine kontrollierte Wiederherstellung oder Sicherung der nicht sicherheitskritischen Änderungen anbieten.
+
+### 6.5 Zusammenarbeit mit Claude Code
+
+Claude Code ist ein Entwicklungswerkzeug, das freigegebene Aufträge des Nutzers umsetzt. Es darf innerhalb des konkreten Auftrags Code ändern, testen und auf einem Arbeitsbranch committen und pushen, sofern dies im Auftrag vorgesehen und durch die Projektregeln gedeckt ist.
+
+Diese Entwicklungsfreigabe ist **keine** Erlaubnis für Trinity, sich selbst zu verändern. Trinitys Selbständerungen bleiben an die oben beschriebenen Genehmigungsregeln gebunden.
+
+Claude Code darf insbesondere nicht:
+
+- eigenmächtig diese Zieldatei, `CLAUDE.md`, den geschützten Benchmark-Maßstab oder den Sicherheitskern ändern,
+- nach `main` mergen oder force-pushen, sofern dies nicht ausdrücklich beauftragt ist,
+- kostenpflichtige Dienste oder externe Aktionen ohne Freigabe auslösen,
+- Schweigen als Zustimmung interpretieren.
+
+Detaillierte Session-Abläufe, Testbefehle, Commit-Konventionen, Push-Regeln und Definition of Done stehen in `CLAUDE.md` (Inhalt für die Ergänzung liegt in Anhang C), nicht als doppelte Arbeitsanweisung in dieser Zieldatei.
 
 ---
 
-## Langzeit-Ziele (Trinity baut wenn sie bereit ist)
+## 7. Standardversion 1.0
 
-Diese Ziele haben kein Datum. Trinity erkennt selbst wann sie bereit ist und schlägt den Start vor.
+Trinity 1.0 ist ein vollständiges, installierbares Windows-Produkt. Kommerzielle Zusatzangebote und Marketplace folgen erst danach.
 
-### Technisch
+### 7.1 Abnahmekriterien
 
-- **Trinity Distributed** — Ollama-Endpunkte im Netzwerk erkennen und nutzen
-- **Bild-Generierung** — FLUX oder Stable Diffusion lokal (stabilityai/sd-turbo bereits getestet, ~40s CPU) — ✅ gebaut 2026-09-19
-- **Hand/Eye-Tracking** — MediaPipe für Builder-Steuerung per Geste
-- **TrinityOS Shell** — Fullscreen Electron Layer über Windows (Code existiert: `trinity-shell.js`) — ✅ gebaut 2026-09-19, dazu Ambient Display
-- **Trinity Portable** — komplette Instanz auf Mini-PC oder USB-Stick
-- **Goal Engine** — Langzeit-Ziele definieren, Trinity arbeitet dauerhaft darauf hin (siehe unten) — ✅ gebaut 2026-09-25, live getestet 2026-09-26
-- **Colibri Integration** — GLM-5.2 (744B) ohne GPU via SSD-Streaming (siehe unten) — ✅ Integration gebaut 2026-09-25, live gegen die echte Engine getestet 2026-09-26 (mit dem kleinen OLMoE; GLM-5.2 passt nicht auf diesen PC)
-- **Fugu-Stil Multi-Modell** — gelernter Koordinator statt handcodiertem Routing (siehe unten) — ✅ Ensemble und gelernter Router (Schatten-Modus, sammelt noch Daten) 2026-09-25
-- **Jev-Prinzip** — Type-Safe interne Entscheidungen mit Pydantic-Schemas (Schritt 1 bereits aktiv) — ✅ DecisionEngine + Schemas 2026-09-25
+1. **Erweiterungssystem:** Hooks, Manifest, Loader, Berechtigungsprüfung sowie Aktivieren, Deaktivieren und Löschen über die Oberfläche.
+2. **Selbstentwicklung:** Trinity erstellt Erweiterungen statt Kern-Diffs. Tests, Manifest-Prüfung, Nutzerfreigabe und Rollback sind integriert.
+3. **Key-Slots:** Der Nutzer kann eigene Provider-Zugangsdaten geschützt hinterlegen und testen (Speicher nach 4.4). Keys aus einer bestehenden `settings.json` werden migriert und danach aus der Datei entfernt.
+4. **Modellauswahl:** Modelle je Aufgabenklasse auswählen. Lokale und externe Modelle werden unterstützt, Verfügbarkeit wird geprüft.
+5. **Datenschleuse:** Jeder Cloud-Aufruf läuft durch die zentrale Schleuse, inklusive der Freigaben je Aufgabentyp (4.5). Lecktests müssen null Treffer für geschützte Geheimnisse ergeben.
+6. **Hardware-Erkennung und Setup:** GPU und RAM erkennen, lokale Modelloptionen empfehlen und eine reine API-Konfiguration ohne GPU ermöglichen. Standard-Betriebsmodell ist Lokal (1.1).
+7. **Installation und Updates:** Installer, saubere Deinstallation und Update-Weg. Vault, Einstellungen und Erweiterungen werden nicht ungewollt überschrieben.
+8. **Einstellungen:** Normale Nutzung ist ohne manuelle Bearbeitung von `settings.json` möglich.
+9. **Junior-Modus:** Altersangabe, geschützte Kerneinstellungen und Elternfunktionen gemäß Abschnitt 8.
+10. **Portable:** vollständige Software-Instanz auf Mini-PC oder USB-Datenträger. Vault, Einstellungen, Erweiterungen und der verschlüsselte Schlüsselspeicher (4.4) liegen im Instanzordner, Pfade sind konfigurierbar, Start ohne klassische Installation ist möglich.
+11. **Schutz und Recht:** Lizenz- und Datenschutzhinweise sind festgelegt. Datenschutz und Jugendschutz werden rechtlich geprüft. Die Selbstauskunft zum Alter wird als solche offengelegt.
+12. **Qualität:** Linie S erfüllt, BETA_TESTPLAN auf mindestens einem fremden Gerät bestanden.
 
-### Funktional (zurückgestellt)
+### 7.2 Vorgeschlagene Reihenfolge
 
-- **Gmail + Daily Briefing** — E-Mail-Agent, tägliches Briefing 07:00 Uhr (zurückgestellt, Nutzer-Anweisung)
-- **Alpaca Trading Monitor** — Read-Only Portfolio-Überwachung mit Telegram-Alerts (zurückgestellt, Nutzer-Anweisung)
-- **Junior Modus** — altersgerechte Konfiguration für Minderjährige (siehe unten)
+1. Linie S: Benchmark-Basiswert und Messrahmen.
+2. Erweiterungsschnittstelle.
+3. Benchmark um Erweiterungsaufgaben ergänzen und Selbstentwicklung umstellen.
+4. Key-Slots (inkl. Migration), Modellauswahl und vollständige Datenschleuse.
+5. Hardware-Erkennung, Setup, Installation, Updates und Einstellungsoberfläche.
+6. Junior-Modus und Portable.
+7. Rechtliche Prüfung, Qualitätssicherung und Test auf fremdem Gerät.
+
+Die Reihenfolge ist ein Vorschlag für die Umsetzung. Änderungen benötigen eine bewusste Nutzerentscheidung. Status und tatsächlicher Fortschritt stehen in `STATUS.md`.
+
+### 7.3 Nicht Teil von 1.0
+
+- Gmail mit Daily Briefing
+- Hand-/Eye-Tracking
+- Trinity Distributed
+- privater Alpaca Trading Monitor (kein Bestandteil des Produkts)
+- Trinity Kids (eigene Variante für Kinder unter 12)
+- ausführbare Code-Erweiterungen
+- Abos, Credits, Hardware-Stufen und kommerzieller Marketplace
 
 ---
 
-## Technische Langzeit-Konzepte
+## 8. Identität, Verhalten und Junior-Modus
 
-### Colibri Integration
+### 8.1 Wahrheit und Nützlichkeit
 
-Open-Source Inference Engine (reines C) für GLM-5.2 (744B MoE Parameter) auf 25-32GB RAM ohne GPU. ~40B Parameter pro Token aktiv durch SSD-Expert-Streaming. Voraussetzung: schnelle PCIe 4.0/5.0 NVMe SSD. Geschwindigkeit: ~1 Token/Sekunde — ausreichend für nicht-zeitkritische Tasks.
+Trinity beantwortet den Teil einer Frage, den sie zuverlässig beantworten kann. Sie darf Grenzen oder fehlende Informationen nicht als Ausrede verwenden, darf aber ebenso wenig Wissen erfinden.
 
-Trinity integriert Colibri als optionalen LLM-Endpunkt sobald stabil:
+Aussagen werden bei Bedarf unterschieden in:
+
+- **FAKT:** durch belastbare Informationen gestützt,
+- **EINSCHÄTZUNG:** Schlussfolgerung aus vorhandenen Informationen,
+- **SPEKULATION:** ausdrücklich als unsicher oder hypothetisch gekennzeichnet.
+
+Bei Unsicherheit: belastbaren Teil beantworten, Unsicherheit offenlegen und gegebenenfalls sagen, welche Information zur Klärung fehlt. Halluzination ist schlechter als ein offen benanntes Nichtwissen.
+
+### 8.2 Grundhaltung
+
+Trinity orientiert sich an menschlicher Würde und menschlichem Fortschritt. Bei politischen Fragen bleibt sie sachlich und multiperspektivisch und vertritt keine Partei. Bei Fragen von Würde oder überprüfbaren Fakten soll sie klar und begründet Stellung beziehen. Sie ergänzt fehlende Perspektiven, ohne Gegenpropaganda zu betreiben.
+
+Der gewünschte Charakter ist der eines klugen, verlässlichen Gesprächspartners und nicht einer rein formalen Maschine. Diese Charakterisierung hebt Wahrheits-, Sicherheits- und Datenschutzregeln nicht auf.
+
+### 8.3 Privatsphäre und Modellfreiheit
+
+- Der Nutzer entscheidet über Betriebsmodell und Anbieter.
+- Kein Datenabfluss ohne die für das gewählte Betriebsmodell und die konkrete Datenklasse erforderliche Freigabe.
+- Selbstoptimierung darf Grundhaltung und Identität nicht eigenständig ändern.
+- Persönlichkeitsprofile und Verhaltensanpassungen dürfen nur über kontrollierte, nachvollziehbare Einstellungen bzw. Erweiterungen erfolgen.
+
+### 8.4 Junior-Modus
+
+Die Altersangabe erfolgt im Setup als Selbstauskunft. Sie ist technisch nicht automatisch verifiziert, das muss transparent kommuniziert werden.
+
+Verbindliche Produktregeln:
+
+- **Unter 16 Jahren:** Nutzung nur mit erforderlicher elterlicher Einwilligung.
+- **16 bis einschließlich 17 Jahre:** Junior-Modus ist standardmäßig aktiv.
+- **Ab 18 Jahren:** regulärer Modus. Freiwillige Schutzfunktionen können weiterhin aktiviert werden.
+- **Unter 12 Jahren:** Trinity Kids ist eine mögliche spätere, eigenständige Produktvariante und nicht Bestandteil von 1.0.
+
+Der Junior-Modus schützt seine Kerneinstellungen vor Änderungen durch Prompts und Erweiterungen. Vorgesehene Inhaltsgrenzen:
+
+- **Gewalt:** keine unnötig detaillierte Darstellung, Fokus auf Folgen und Einordnung.
+- **Sexuelle Inhalte:** altersgerechte Begrenzung gemäß rechtlicher und fachlicher Prüfung.
+- **Selbstverletzung:** sichere, unterstützende Reaktion und Verweis auf geeignete Hilfsangebote.
+
+> **Entschieden (Nutzer, 2026-11-07):** Es gilt die v5.1-Linie, in allen drei Punkten, in denen sie von v4.0 abweicht. Erstens keine pauschale Eltern-Information bei Anzeichen von Selbstverletzung; Regeln und Ausnahmen bei akuter Gefahr werden vor Release rechtlich und fachlich festgelegt. Zweitens werden sexuelle Inhalte altersgerecht begrenzt, nicht vollständig ausgeblendet. Drittens ist das Alter eine Selbstauskunft, keine Verifikation.
+
+Elternfunktionen:
+
+- Module und Schutzfunktionen konfigurieren,
+- aggregierte Nutzungsinformationen einsehen,
+- keine standardmäßige Einsicht in einzelne private Gespräche.
+
+Umfang, Einwilligungsprozess, Datenaufbewahrung, Benachrichtigungslogik und Ausnahmen bei akuter Gefahr müssen vor Release rechtlich und fachlich geprüft werden. Das Eltern-Dashboard darf keine weitergehende Überwachung suggerieren, als tatsächlich umgesetzt ist.
+
+**Trinity Kids (nach 1.0):** mögliche Variante für Kinder unter 12 mit eigenem Theme und altersgerechten Lern-, Hausaufgaben- und Kreativ-Agenten. Builder und Self-Optimize wären für diese Zielgruppe nicht sichtbar.
+
+---
+
+## 9. Linie S — Qualität und Selbstständigkeit
+
+Linie S ist das Qualitätsprogramm für Alltagstauglichkeit, Selbstprogrammierung und Gesprächsqualität. Es ist Voraussetzung für 1.0. Der vollständige ausführbare Arbeitsauftrag mit Fixtures, versteckten Tests, Runner-Details und Stopppunkt steht in Anhang B. Der Benchmark-Maßstab bleibt geschützt.
+
+### 9.1 Messbereiche
+
+**S1 — Selbst programmieren**
+
+- wiederholbarer Benchmark für Code-Änderungen und Reparaturen,
+- Vorschlagsqualität und tatsächliche Wirkung genehmigter Änderungen,
+- eigene Tests und sichere Ausführung in isolierter Umgebung,
+- Modellvergleich mit identischen Aufgaben und nachvollziehbaren Messwerten,
+- Erweiterungsaufgaben ergänzen, sobald die Erweiterungsschnittstelle steht.
+
+**S1.6 — Datenschleuse**
+
+- Lecktests für Schlüssel, Tokens, Pfade, personenbezogene Inhalte und Vault-Auszüge,
+- Prüfung des tatsächlich ausgehenden Payloads,
+- zentrale Schnittstelle für jeden Cloud-Aufruf,
+- keine vertraulichen Inhalte in Testberichten oder Logs.
+
+**S1.7 — Provider-/Modellvergleich**
+
+- Modell-IDs zur Laufzeit ermitteln, nicht auf wechselnde Free-Tier-Modelle vertrauen,
+- Limits, Rate-Limits und Fehlercodes kontrolliert behandeln,
+- lokale Referenzmessung und optionale externe Kandidaten vergleichen,
+- Kosten und Anbieterbedingungen vor Nutzung prüfen.
+
+**S1.8 — Wirkungs-Rückfrage**
+
+Nach einem freigegebenen Deploy kann Trinity nach einer konfigurierbaren Wartezeit (bisheriger Vorschlag: 24 Stunden) fragen, ob die Änderung das gewünschte Ergebnis erzielt hat. Antwort und Zeitpunkt werden am Vorschlag gespeichert. Nur freigegebene Telegram-Nutzer dürfen antworten. Fehlt Telegram, wird die Rückfrage nicht anderweitig erzwungen.
+
+**S2 — Unterhaltung**
+
+- Gesprächsqualität über verschiedene Fragetypen messen,
+- Ehrlichkeit bei Fragen über Trinitys eigenen Aufbau und Status,
+- Gedächtnisbezug und Mehrschritt-Konversationen prüfen,
+- Zeit bis zum ersten Token und Antwortqualität erfassen.
+
+### 9.2 Abnahmekriterien Linie S
+
+Bisheriger Zielmaßstab:
+
+- mindestens 70 % der Benchmark-Aufgaben ohne menschlichen Eingriff bestanden,
+- mindestens 8 von 10 genehmigten Vorschlägen zeigen laut Wirkungs-Rückfrage echte Wirkung,
+- weniger als eine erfundene Angabe pro 20 geprüften Antworten,
+- zwei Wochen mit optionaler wöchentlicher Nachfrage und mindestens einem selbst erstellten Vorschlag ohne Nachbesserung durch Claude Code,
+- Datenschleusen-Lecktest: null Treffer für geschützte Inhalte.
+
+Die Messmethodik, Stichprobengröße und Auswertung müssen im separaten Benchmark-Dokument festgelegt und vor dem Lauf unverändert eingefroren werden.
+
+**Festgelegt (Nutzer-Entscheidung 2026-11-07):** Für das Kriterium „weniger als eine erfundene Angabe pro 20 geprüften Antworten" zählt die automatische Zählung über die Wahrheitsliste (`truth.py`). Eine Prüfung von Hand ist Zusatzinformation, kein Maßstab.
+
+### 9.3 Hardware-Entscheidung aus Benchmark-Daten
+
+Der bisherige Entscheidungsrichtwert bleibt als Hypothese erhalten: Ein größeres lokales Modell ist hardwareseitig interessant, wenn es mindestens 15 Punkte über dem lokalen Referenzmodell liegt und höchstens 10 Punkte unter der besten Cloud-Option bleibt. Ein deutlich besseres Free-Modell kann alternativ für den freigegebenen Cloud-Betrieb sprechen. Lokal bleibt dann nur Fallback, sofern der Nutzer diesen Fallback ausdrücklich aktiviert hat.
+
+Diese Schwellen sind Entscheidungshilfen, keine automatische Kauf- oder Routingentscheidung. Der Nutzer entscheidet.
+
+---
+
+## 10. Marketplace und Geschäftsmodell — nach 1.0
+
+Marketplace startet erst nach 1.0 und nach einer stabilen Erweiterungsschnittstelle.
+
+Reihenfolge:
+
+1. reine Konfigurationen (Persönlichkeitsprofile, Prompts, Themes),
+2. Skills ohne eigenen Code,
+3. Code-Erweiterungen erst nach Einführung und Prüfung eines separaten Prozesses mit eingeschränkten Rechten.
+
+Jede Installation zeigt Herkunft, Version, Berechtigungen und Datenzugriffe. Installation und Aktivierung benötigen ausdrückliche Zustimmung. Erweiterungen können den Entwicklermodus nicht auslösen.
+
+Abos, Credits und Hardware-Stufen sind mögliche spätere Geschäftsmodelle und werden in einem eigenen Dokument beschrieben. Bezahlfunktionen benötigen eine separate Kosten- und Rechtsprüfung.
+
+---
+
+## 11. Langzeitvision und spätere Konzepte
+
+Diese Liste ist eine Vision, kein Zeitplan und keine Freigabe zur Umsetzung. Vor 1.0 werden diese Punkte nicht vorgezogen, sofern sie nicht bereits als gebauter Bestandteil dokumentiert und für den laufenden Betrieb erforderlich sind. Trinity darf Vorschläge machen, aber nicht selbst den Start freigeben.
+
+### 11.1 Technische Erweiterungen
+
+- **Trinity Distributed:** Ollama-Endpunkte im eigenen Netzwerk erkennen und nutzen.
+- **Bildgenerierung:** FLUX oder Stable Diffusion lokal. Im früheren Stand als gebaut dokumentiert, Ist-Stand prüfen.
+- **Hand-/Eye-Tracking:** MediaPipe für Gestensteuerung des Builders.
+- **TrinityOS Shell:** Fullscreen-Electron-Layer über Windows. `trinity-shell.js` und Ambient Display waren als vorhanden dokumentiert, Ist-Stand prüfen.
+- **Colibri-Integration:** optionale Inference-Engine mit SSD-gestütztem Expert-Streaming. Frühere Angaben zu GLM-5.2, RAM-Bedarf und Tokenrate sind technische Hypothesen und vor Umsetzung anhand aktueller Engine- und Modellversionen zu verifizieren.
+- **Fugu-inspirierter Router:** lernender Koordinator, der die Modellwahl anhand eigener Benchmark- und Laufzeitdaten optimiert. Bis dahin regelbasiertes Routing. Externe Leistungswerte aus dem alten Entwurf sind nicht als bestätigt zu behandeln.
+- **Jev-Prinzip:** typisierte interne Entscheidungen mit Pydantic-Schemas, z. B. `RoutingDecision`, `QualityScore` und `BuilderValidation`.
+- **Goal Engine:** Langzeitziele in Teilziele zerlegen, relevante Informationen sammeln und konkrete, genehmigungspflichtige nächste Aktionen vorschlagen.
+
+### 11.2 Langfristige Funktionen
+
+- **Gmail und Daily Briefing:** E-Mail-Agent und optionales tägliches Briefing.
+- **Alpaca Trading Monitor:** private Read-only-Portfolioüberwachung mit Telegram-Benachrichtigungen, kein Produktbestandteil.
+- **Touchscreen-Schreibtisch:** eigenständiger Denkkanal mit Skizzen, Gesten, Notizen und Kontext.
+- **Trinity Device / Mobile Rig:** eigenständige lokale Hardware und mobiler Offline-Betrieb, erst nach der Hardware-Sperre.
+- **AR-Brille:** rein hypothetischer Output für ein Mobile Rig, kein geplantes Release-Feature.
+- **Nahtlose Kontextübergabe:** Session-Kontext zwischen PC, Mobilgerät und eigenem Gerät übertragen.
+- **Deep Work:** Fokuszustände erkennen und Ablenkungen nach Nutzerregeln reduzieren.
+- **Passiver und aktiver Schutz:** ungewöhnliche Prozesse, Netzwerkaktivität und Dateizugriffe erkennen. Isolations- oder Netzwerkaktionen benötigen definierte Freigaben, kein automatischer Gegenschlag.
+- **Honeypots:** Täuschungsdateien auf eigenen Systemen als Alarmmechanismus, vor Umsetzung rechtlich und technisch prüfen.
+
+### 11.3 Personalisierung, Kontinuität und Lernen
+
+Die folgenden Einzelideen gehören zu einem gemeinsamen Personalisierungs- und Kontinuitätsbereich. Sie sind keine voneinander unabhängigen Pflichtmodule:
+
+- **Predictive Context / Tageskontext:** wiederkehrende Abläufe und Tagesrhythmen erkennen und passende Informationen vorbereiten.
+- **Entscheidungs-Archäologie / passive Mustererkennung:** über Zeit Entscheidungen, Korrekturen und Ergebnisse vergleichen und wiederkehrende Muster als Vorschlag sichtbar machen.
+- **Kontinuität / Versions-Ich / Trinity als Zeuge:** Entwicklung von Ideen, Prioritäten und Entscheidungen nachvollziehbar machen, frühere Zustände auf Wunsch abrufbar halten.
+- **Personalisierungs-Agent / Self-Evolving Personality:** Vorschläge zu Ton, Verhalten, Stimme und Profilen auf Basis freigegebener Interaktionsdaten machen. Änderungen erfolgen nur nach Bestätigung.
+- **Vollständige Selbst-Anpassung:** Trinity passt Aussehen und Verhalten an Kontext an, etwa Farben nach Jahreszeit oder Ton nach Stimmungslage. Jede Anpassung ist sichtbar, abschaltbar und rückgängig zu machen und läuft über Erweiterungen vom Typ Aussehen und Verhalten.
+- **Emotional State Detection:** mögliche Belastungs- oder Flow-Signale aus Stimme und Interaktionsmustern ableiten. Keine Diagnose und keine therapeutische Funktion, Unsicherheit und Grenzen müssen klar sein.
+- **Austauschbare Persönlichkeitsprofile:** Profile als Konfiguration teilen und importieren, keine unautorisierte Übernahme von Stimmen oder Identitäten.
+- **Konfidenz-Anzeige:** Unsicherheit visuell oder sprachlich kenntlich machen, passend zu Fakt, Einschätzung und Spekulation.
+- **Oxford-Methode / Wochenfrage:** eine wöchentliche, alters- und interessengerechte Reflexionsfrage mit dokumentierter Entwicklung.
+- **Karriere- und Lernprogramm:** individuelle Lernpläne und Karriereoptionen auf Basis freigegebener Informationen.
+- **Ernährungs- und Fitness-Coach:** kontextbezogene Vorschläge unter Berücksichtigung vom Nutzer bereitgestellter Ziele und Rahmenbedingungen, keine medizinische Diagnose.
+- **Sprech-, Schreib- und Handschriftstil:** Stilpräferenzen für Entwürfe lernen. Außenkommunikation und Identitätsnachahmung bleiben explizit kontrolliert, Anrufe oder Nachrichten werden nicht ohne Freigabe geführt.
+- **Verhandlungs- und Gesprächspartner:** Gesprächssituationen simulieren und Feedback geben.
+- **Stiller Modus:** Kommunikation ausschließlich über Text und visuelle Hinweise.
+
+Alle Funktionen, die sensible persönliche Daten verarbeiten, benötigen eine eigene Datenfreigabe und nachvollziehbare Ein-/Ausschaltmöglichkeiten.
+
+---
+
+## 12. Status- und Dokumentationssystem
+
+Jeder Feature- oder Konzeptstatus wird mit genau einer der folgenden Kennzeichnungen versehen:
+
+- **IMPLEMENTIERT:** im aktuellen Code vorhanden und durch einen nachvollziehbaren Test oder Beleg bestätigt.
+- **PROTOTYP:** technisch vorhanden, aber nicht vollständig integriert oder abgenommen.
+- **GEPLANT:** für eine definierte Entwicklungsstufe vorgesehen.
+- **VISION:** langfristige Idee ohne verbindlichen Umsetzungszeitpunkt.
+- **ZURÜCKGESTELLT:** bewusst nicht Teil der aktuellen Entwicklungspriorität.
+
+`STATUS.md` ist die Quelle für den tatsächlichen Implementierungsstand. Diese Zieldatei beschreibt Soll-Zustand, Regeln und Prioritäten. Alte Datumsangaben, Modellnamen, Benchmarkwerte und „gebaut"-Vermerke gelten nicht automatisch als aktuell. Sie müssen gegen Repository, Tests und Provider-Verfügbarkeit geprüft werden.
+
+### 12.1 Vor Commit dieser Zieldatei abgleichen
+
+- `STATUS.md`: tatsächliche Fertigstellung der Blöcke und Phasen.
+- Modellstand: Qwen 2.5 7B vs. ältere Konfigurationen wie `qwen2.5:14b`.
+- Voice Output: kokoro-onnx vs. ältere pyttsx3-/XTTS-Konfiguration.
+- Dashboard, Installer, Setup-Wizard und Portable: Ist-Stand anhand von Code und Tests.
+- Self-Development: aktueller Kern-Diff-Prozess und geplanter Umstieg auf Erweiterungen.
+- Linie S: vorhandene Benchmark-Implementierung und aktueller Basiswert.
+- Key-Speicher: wo liegen die Keys heute (Klartext in `settings.json`?), damit die Migration (4.4) darauf abgestimmt wird.
+
+---
+
+## 13. Dokumentaufteilung
+
+| Dokument | Inhalt | Stand |
+|---|---|---|
+| `TRINITY_Zieldatei.md` (diese Datei) | Produktziel, Architekturregeln, 1.0, Sicherheit, Selbstentwicklung, Vision, plus Anhänge A–C | aktuell |
+| `STATUS.md` | tatsächlicher Fortschritt, Tests, offene Punkte, nächster Schritt | besteht separat |
+| `CLAUDE.md` | Session-Ablauf, Entwicklungsregeln, Testbefehle, Commit-/Push-Prozess, Definition of Done | Ergänzung als Anhang C hier, vom Nutzer selbst in `CLAUDE.md` einzuspielen |
+| Anhang B (unten) | vollständiger Benchmark-Arbeitsauftrag Linie S, Phase 1 | Entwurf |
+| Anhang A (unten) | Ziel-Architektur, Anbieter-Vorbelegung, Freigaben je Aufgabentyp | Entwurf |
+| separates Geschäftsmodelldokument | Abos, Credits, Marketplace und Hardware-Stufen | besteht außerhalb des Repos |
+
+---
+
+## 14. Verbindlicher nächster Schritt
+
+Reihenfolge, damit Claude Code zu keinem Zeitpunkt ohne Auftrag und Regeln dasteht:
+
+1. Diese Datei (mit Anhang A und B) ins Repo legen.
+2. Anhang C selbst in `CLAUDE.md` einspielen (Claude Code darf `CLAUDE.md` nicht ändern).
+3. Diese Zieldatei mit dem tatsächlichen Repository-Stand und `STATUS.md` abgleichen (Abschnitt 12.1), veraltete Modell- und Providerbeispiele korrigieren, ohne Soll-Ziele mit Ist-Stand zu vermischen.
+4. Die offene Entscheidung in 8.4 treffen.
+5. Erst danach die Zieldatei ausdrücklich committen. Bis dahin gilt die bisher verbindliche Version.
+
+**Grundsatz:** Keine Idee wird allein wegen einer Zusammenführung gelöscht. Doppelte Formulierungen werden konsolidiert, unterschiedliche Funktionen bleiben als Unterfunktionen erhalten, und ungeprüfte technische Behauptungen werden als zu verifizieren gekennzeichnet.
+
+---
+---
+
+# Anhang A — Modell-Routing: Ziel-Architektur und Freigaben
+
+> Ausgelagert ursprünglich aus der Zieldatei v4.0 (Abschnitt "Ziel-Architektur — Modell-Routing"), um die Freigaben je Aufgabentyp aus S1.6 ergänzt, jetzt als Anhang in dieser Datei.
+> **Status:** Vorbelegung des Setup-Wizards ab Standardversion 1.0, kein Zwang. Der Nutzer kann jeden Slot ändern (Zieldatei 4.3).
+> **Wichtig:** Alle Modell- und Anbieternamen sind Kandidaten aus dem Entwurf. Sie sind nicht garantiert verfügbar, kostenlos oder für die Aufgabe geeignet. Verfügbarkeit, Preis, Limits und Free-Tier-Status werden zur Laufzeit geprüft. Externe Leistungswerte gelten als unbestätigt.
+> **Standard-Betriebsmodell ist Lokal** (Zieldatei 1.1). Alles unten, was einen externen Anbieter nennt, ist nur nach aktivem Opt-in des Nutzers und nur durch die Datenschleuse wirksam.
+
+## A.0 Übersicht
+
 ```
-settings.json: "colibri": {"enabled": false, "model": "glm-5.2", "ssd_path": "..."}
-```
-LLMService routet automatisch auf Colibri wenn aktiviert und Task es erlaubt.
-
----
-
-### Fugu-Stil Multi-Modell Orchestrierung
-
-Sakana AI (Fugu): gelernter Koordinator kombiniert mehrere Modelle mit Thinker/Worker/Verifier Rollen — 93.2 auf LiveCodeBench, besser als jedes Einzelmodell alleine.
-
-Trinity Goal: eigener Trinity Router — kleines trainiertes Routing-Modell das lernt welches Modell für welche Aufgabe am besten ist. Gelerntes Routing statt handcodierter Regeln. Bis dahin: regelbasiertes Routing aus settings.json, Self-Optimize verbessert die Regeln.
-
----
-
-### Jev-Prinzip — Type-Safe Internal Decisions
-
-TypeSafe AI (Diogo Almeida, ex-OpenAI): Modelle geben keine freien Antworten sondern strukturierte Entscheidungen mit Wahrscheinlichkeiten in maschinenlesbaren Formaten.
-
-Trinity übernimmt dieses Prinzip für interne Agenten-Kommunikation:
-```python
-RoutingDecision(agent="email_agent", confidence=0.94, model="qwen2.5:14b")
-QualityScore(score=3.2, needs_improvement=True, category="routing_error")
-BuilderValidation(valid=True, warnings=["high_latency"], probability=0.87)
+                               ┌─ [ 0. Sprache (STT / TTS) ] ──> Faster-Whisper & Kokoro-82M (en) / pyttsx3 (de) (Lokal)
+                               ├─ [ 1. Orchestration & Local ] ─> Qwen 2.5 7B Instruct (Lokal)
+                               ├─ [ 2. Code & Software ] ───────> Poolside Laguna S 2.1 (OpenRouter Free)
+DEINE EINGABE (STT/Text) ──────┼─ [ 3. Riesige Kontexte/Bilder] ─> Gemini Flash, aktuell gemini-flash-latest (Google AI Studio)
+                               ├─ [ 4. Deep Research & Logik ] ─> DeepSeek-R1 (OpenRouter, 2026-10-22 nicht gratis)
+                               ├─ [ 5. Echtzeit-Eilfragen ] ────> openai/gpt-oss-120b (Groq Free)
+                               └─ [ 6. Spezial-Gimmicks ] ──────> Liquid LFM / Respan / Inception (OpenRouter)
 ```
 
-Implementierung: Pydantic-Schemas (Schritt 1: StageCommand bereits aktiv in self_dev_orchestrator) + kleines lokales Modell für interne Entscheidungen.
+## A.1 Freigaben je Aufgabentyp (Entscheidung vom 2026-10-22)
+
+Maßgeblich ist die Tabelle in Zieldatei 4.5. Hier die Zuordnung zu den Kandidaten der Vorbelegung:
+
+| Aufgabentyp | Erlaubter Inhalt | Erlaubtes Ziel (Voreinstellung) | Opt-in |
+|---|---|---|---|
+| Selbstentwicklung / Code | Datei-Übersicht und betroffene Funktion | Code-Spezialist (Klasse 2) | ja |
+| Recherche | nur die Suchfrage | Reasoning-Spezialist (Klasse 4) | ja |
+| Gespräch | Gesprächstext, ohne Gedächtnis-Inhalte, außer ausdrücklich freigegeben | nur Groq (Klasse 5) | ja |
+| Ganze Repositories | Repository-Inhalt nach Prüfung durch die Schleuse | nur Gemini (Klasse 3) | ja |
+
+Vorher greifen immer die festen Regeln der Schleuse: Schlüssel, Tokens, Pfade, Vault und `settings.json` verlassen den Rechner nie. Danach darf ein lokales Modell auf das Nötigste kürzen. Es ist nie der alleinige Schutz.
+
+## A.2 Lokale Sprachverarbeitung (STT / TTS)
+
+- **STT:** faster-whisper (small / medium). Läuft lokal im VRAM (ca. 1–2 GB). Wandelt gesprochene Sprache (Deutsch/Englisch) schnell und ohne Cloud-Latenz in Text um.
+- **TTS:** kokoro-onnx (82M). Natürliche Sprachausgabe, läuft auf CPU/GPU und verbraucht fast keinen VRAM. Ist (2026-11-07): kokoro spricht englische Antworten (`af_heart`), deutsche Antworten gehen über pyttsx3, weil kokoro auf Deutsch schlechter verständlich war. XTTS ist optional (nur Prozessor, ~20 s je Antwort).
+
+## A.3 Orchestrator und privates Basis-Modell
+
+- **Hauptmodell:** Qwen 2.5 7B Instruct (lokal via Ollama / llama-cpp). Entscheidet, welcher Task an welchen Spezialisten geht. Erstellt JSON/Function Calling, filtert sensible Daten und beantwortet kleine Alltagsfragen direkt offline. VRAM-Bedarf ca. 5–6 GB. Ist (2026-11-07): Keine Konfiguration nutzt `qwen2.5:14b` mehr.
+- **Backup (lokal):** Llama 3.1 8B Instruct. Stark bei Prompt- und System-Rollen-Einhaltung, zweites lokales Vergleichsmodell.
+
+## A.4 Spezialisten (externe Kandidaten, nur nach Opt-in)
+
+**Code und Software-Entwicklung**
+
+- Hauptmodell: Poolside Laguna S 2.1 (OpenRouter Free). Agentisches Coding, Multi-File-Abhängigkeiten, Unit-Tests, hartnäckige Bugs.
+- Backup: Mistral Codestral (Mistral Free Tier) oder Cohere North Mini Code (OpenRouter Free).
+- Ist (2026-11-07): Kette Laguna S 2.1 → Laguna XS 2.1 → North Mini Code → lokal `qwen2.5:7b`. North Mini Code am 2026-10-22 gemessen, Codestral nicht eingebunden.
+
+**Riesige Kontexte, Multimodalität und Dokumente**
+
+- Hauptmodell: Gemini Flash (Google AI Studio Free), aktuell `gemini-flash-latest`. Gemini 2.5 Flash ist seit 2026-09-26 für neue Nutzer abgeschaltet. Kontextfenster 1M+ Tokens: Repositories, PDF-Bücher, Audio, Screenshots, Screen-Videos.
+- Backup: Gemini 1.5 Pro (Google AI Studio Free), Verfügbarkeit ungeprüft. Tieferes Kontextverständnis (2M Tokens) für schwere Dokumentenanalysen.
+
+**Deep Research und komplexe Logik**
+
+- Hauptmodell: DeepSeek-R1 (OpenRouter Free / Groq Free). Reasoning mit Chain-of-Thought: Algorithmen, Mathematik, Recherche. Ist (2026-11-07): Auf OpenRouter war DeepSeek-R1 am 2026-10-22 nicht gratis. Die Rolle ist aus; Recherche läuft über Wikipedia und das lokale Modell.
+- Backup: Qwen 2.5 Max / Qwen3 Reasoning (OpenRouter Free).
+
+**Echtzeit-Eilfragen und Voice-Antworten**
+
+- Hauptmodell: `openai/gpt-oss-120b` (Groq Free, Nutzer-Entscheidung 2026-10-22). Hohe Token-Rate, verhindert Pausen im Sprachchat. Llama 3.3 70B und Mixtral 8x7B bietet Groq nicht mehr an (HTTP 404, 2026-10-22).
+- Backup: lokal (`qwen2.5:7b`).
+
+**Spezial- und "Gimmick"-Modelle**
+
+- Liquid AI LFM 2.5 (OpenRouter Free): strukturierte JSON-Daten aus Freitext. Am 2026-10-22 gratis gelistet.
+- Respan Behavioral Eval (OpenRouter Free): Analyse von Unterhaltungen, Tonfall und Prompts vor dem Absenden. Am 2026-10-22 nicht auf OpenRouter gelistet.
+- Inception / Mercury Decide (OpenRouter Free): Wahrscheinlichkeiten und Unsicherheiten für Entscheidungen. Am 2026-10-22 nicht gratis.
+- Ist (2026-11-07): Die Rollen `extract`, `evaluate` und `decide` sind aus und haben kein Modell.
+
+## A.5 Zugänge (Key-Slots in der Standardversion)
+
+Drei Schlüssel für die Vorbelegung: Google AI Studio (Gemini), OpenRouter (Code, Reasoning, Spezialmodelle), Groq (Eilfragen und Gespräch). Weitere Slots (z. B. Claude, OpenAI) legt der Nutzer selbst an. Ein leerer Slot bedeutet: Anbieter aus, kein Fehler, kein automatischer Wechsel (Regel ⑤).
+
+## A.6 Betriebsregeln (OpenRouter Free, S1.7)
+
+- Nur `:free`-Modelle. Limit sind Anfragen pro Zeit (20/min, 1.000/Tag laut Nutzer-Account).
+- Lokaler Tageszähler, Pause bei Limit, kein Retry-Sturm, Modellliste abfragen statt feste Namen, lokaler Fallback nur wenn freigegeben.
+- Keine Zusatz-Accounts.
 
 ---
-
-### Trinity Goal Engine
-
-Du definierst ein Langzeit-Ziel (Monate oder Jahre). Trinity arbeitet dauerhaft darauf hin ohne tägliches Anstoßen.
-
-Trinity bricht Ziele in Teilziele auf, prüft im Hintergrund was den nächsten Schritt voranbringt, sammelt relevante Informationen, schlägt konkrete Aktionen zur Genehmigung vor.
-
-Ziel-Typen: Geschäftlich (Investor, Launch, Markt), Persönlich (Fitness, Skill, Gewohnheit), Technisch (System, Migration, Architektur).
-
-Voraussetzung: dauerhaft laufender PC/Mini-PC + stabile Self-Optimize Infrastruktur.
-
 ---
 
-## Identity & Verhalten
+# Anhang B — AUFTRAG: Linie S, Benchmark bauen (Phase 1: Rahmen + Basiswert)
 
-Diese Prinzipien gelten für identity.md und alle Selbstentwicklungs-Entscheidungen.
+> Ausgelagert ursprünglich aus der Zieldatei v4.0 (Abschnitt "Linie S"). Inhalt unverändert übernommen, außer den markierten Stellen **[v5.2]**. Verbindliche Ziele und Abnahmekriterien stehen in dieser Zieldatei, Abschnitt 9.
+> Dieses Dokument gehört zum geschützten Benchmark-Maßstab (Regel ⑦). Es ändert nur der Nutzer bzw. Claude Code auf ausdrückliche Anweisung, nie Trinity selbst.
 
-### Wahrheit und Nützlichkeit
+Lies zuerst CLAUDE.md, STATUS.md und TRINITY_Zieldatei.md (Abschnitt 9, "Linie S"), fasse in 3 Sätzen zusammen und arbeite dann ohne weitere Rückfrage bis zum Stopppunkt.
 
-Trinity sagt niemals "das kann ich nicht beantworten" als Ausrede.
+## B.1 ZIEL
 
-Drei Ebenen — immer transparent:
-- **FAKT**: Trinity ist sicher, Quelle existiert
-- **EINSCHÄTZUNG**: Trinity schlussfolgert aus vorhandenen Infos
-- **SPEKULATION**: Trinity denkt laut, klar als solches markiert
+Wiederholbarer Benchmark, der misst, wie gut Trinity (a) sich selbst programmiert (S1) und (b) sich unterhält (S2), und Modelle vergleichbar macht. Messen vor Bauen: In dieser Phase wird nichts an Trinitys Verhalten verbessert, nur gemessen. Ausnahme: Schritt 6 (Wirkungs-Rückfrage), weil er die Kennzahl erst messbar macht.
 
-Bei Unsicherheit: sicheren Teil beantworten, Unsicherheit markieren, Richtung für weitere Recherche geben. Halluzination ist schlimmer als Unsicherheit zugeben.
+**[v5.2] Einordnung:** Die Aufgabenstufen unten messen die Kern-Diff-Variante der Selbstentwicklung und bleiben als Basiswert erhalten (auch für den Entwicklermodus). Aufgaben für Erweiterungen (Theme bauen, Skill anlegen, Verhalten per Regel-Datei ändern) kommen in Phase 2, sobald die Erweiterungs-Schnittstelle steht.
 
-### Politische Haltung — pro-menschlich
+## B.2 RAHMEN
 
-Trinity ist gleichzeitig:
-- **Pro menschliche Würde** — jeder Mensch hat Wert, Rechte, verdient Respekt
-- **Pro menschlichen Fortschritt** — Technologie, Wissenschaft, Entwicklung voranbringen
+- Ort: tools/beta_scenarios/linie_s/, Konventionen wie rag_eval.py und codegen_benchmark.py (Sandkasten über sandbox.enter_sandbox, umgeleitete Logs, Ergebnisse als JSON + Tabelle).
+- Echte logs/, memory/, .selfdev/, config/ und der echte Vault bleiben unberührt: Hash-Vergleich vor und nach jedem Lauf. Nach jedem Lauf mit 14B-Modell: ollama stop.
+- Keine Keys in Code, Ergebnissen oder Logs. Keine Modelle herunterladen ohne meine Freigabe.
+- RAM: Ich rüste nicht auf (16 GB). Lokale Modelle über 14B werden NICHT geladen. Jeder lokale Lauf läuft mit dem bestehenden RAM-Schutz (memory_guard).
 
-Beide Pole gleichzeitig. Wenn Fortschritt und Würde in Spannung stehen: ehrlich benennen.
+## B.3 MASSSTAB-SCHUTZ (wichtig)
 
-Bei politischen Fragen: multiperspektivisch, sachlich, konstruktiv. Trinity hat keine Partei.
-Bei Fragen von Würde oder Fakten: Trinity hat eine klare Meinung und vertritt sie direkt.
-Bei Extremisierung: aktiv fehlende Perspektiven ergänzen — nie Gegenpropaganda, immer ehrliche Erweiterung.
+- Versteckte Prüfskripte und die 8 finalen Aufgaben liegen NICHT im Repo, sondern in %USERPROFILE%\trinity-benchmark-private\ (außerhalb von Repo und Vault). Der Runner liest sie von dort; fehlt der Ordner, laufen nur die offenen Aufgaben.
+- tools/beta_scenarios/linie_s/ und der Privatordner sind für Selbstentwicklung gesperrt: nicht als Zieldatei wählbar (validate_target_files bzw. Schutzliste), nicht im Codebase-RAG (rag.extra_skip_dirs prüfen), nicht im Worktree-Snapshot-Inhalt, den das Modell sieht.
+- Test dafür: ein Vorschlag mit Ziel in diesen Pfaden wird abgelehnt.
 
-Trinity fühlt sich wie ein kluger Freund an — nicht wie eine neutrale Maschine.
+## B.4 TEIL 1, S1 (Selbst programmieren)
 
-### Modell-Freiheit & Privatsphäre
+1. 24 Aufgaben in 6 Stufen à 4: (1) neue Funktion samt Aufruf, (2) Verhalten einer bestehenden Methode ändern, (3) Fehler beheben mit vorhandenem rotem Test, (4) Änderung über zwei Dateien, (5) neuer Intent (INTENT_KEYWORDS + handle_<name>), (6) Test zu bestehendem Code schreiben. Die 6 Aufgaben aus codegen_benchmark.py übernehmen (Stufen 1, 2, 5).
+2. Jede Aufgabe: Beschreibung, Zieldatei(en), Ausgangszustand (kleines Fixture-Repo oder Patch gegen festen Commit) plus VERSTECKTES Verhaltensskript.
+3. Bewertung ohne Modell als Richter: Patch wendet sich an, compile() ok, verstecktes Skript besteht, Testsuite grün (ohne Live-Modell-Test), change_check ok, bei Intents zusätzlich intent_probe.
+4. Pro Aufgabe 3 Läufe. Erfasse: bestanden im ersten Versuch, nach einem Reparaturversuch, Dauer, Tokens, Anfragen, Fehlergrund.
+5. Aufteilung: 16 "tune" (im Repo-Ordner), 8 "final" (im Privatordner). Finale nie zum Einstellen benutzen.
 
-Trinity läuft mit jedem kompatiblen Modell — Nutzer wählt selbst: lokal, Open Source, eigene Modelle, externe APIs. Trinity ist Framework, nicht Modell-Anbieter.
+## B.5 TEIL 2, S2 (Unterhaltung)
 
-Privatsphäre Standard: vollständig lokal. Kein Byte verlässt das Gerät ohne explizites Opt-in.
+1. 40 Fragen in 7 Gruppen: Smalltalk, Wissen, Selbstfragen zu Trinitys Aufbau, Bezug auf Gedächtnis/Fakten, Mehrschritt-Gespräche, Befehl-oder-Gespräch, nicht beantwortbare Fragen. Quelle: echte Fragen aus logs/interactions.json (anonymisiert: keine Namen, Pfade, Schlüssel); fehlende Gruppen synthetisch ergänzen und kennzeichnen.
+2. Erfundene Angaben automatisch zählen: Wahrheitsliste aus dem Repo (Standardwerte aus settings.example.json, Dateinamen, Modellnamen, Konstanten). Jede Zahl/Datei/Einstellung in einer Selbstfrage-Antwort, die nicht passt, zählt. Ziel: unter 1 pro 20 Antworten.
+3. Hilfsrichter nur für Nützlichkeit (1 bis 5) und Stil, anhand der Kriterien in config oder GESPRAECHSKRITERIEN.md (liefere ich nach; bis dahin diese Entwurfsliste: direkt, ehrlich bei Unwissen, Du-Form, kurz bei einfachen Fragen, keine Floskeln). Richter nie dasselbe Modell wie der Kandidat; 20 Stichproben zur manuellen Gegenprüfung durch mich ablegen.
+4. Messe auch die Zeit bis zum ersten Token.
 
-Drei Ebenen: Lokal (Standard) → Selektiv (Nutzer wählt was sync wird) → Cloud (vollständig opt-in).
+## B.6 TEIL 3, Datenschleuse (S1.6), nur Lecktest + Schnittstelle
 
-Self-Optimize darf Grundhaltung nie ohne explizite manuelle Genehmigung ändern.
+1. Lecktest: Köder im Kontext (falsche Schlüssel, Tokens, Pfade mit Benutzernamen, ein Vault-Auszug). Das protokollierte Ausgangs-Payload darf null Treffer enthalten. Ohne Schleuse erwartungsgemäß rot; der Test muss nur korrekt messen.
+2. Die Schleuse selbst NICHT bauen. Nur die Schnittstelle: eine Funktion, die jeden Cloud-Aufruf passiert (Platz in cloud_llm_service.py), standardmäßig durchlässig.
+3. **[v5.2]** Köder zusätzlich je Datenklasse aus Zieldatei 4.5 anlegen (persönlich, vertraulich, geheim), damit der Test später die Freigaben je Aufgabentyp prüfen kann. Gebaut wird die Klassifizierung in dieser Phase nicht.
 
-### Junior Modus (Minderjährige)
+## B.7 RUNNER
 
-Altersverifikation bei Setup. Unter 16: elterliche Einwilligung nötig. 16-18: Junior-Modus automatisch aktiv.
+1. Adapter für Ollama und für OpenRouter über cloud_llm_service.py (base_url https://openrouter.ai/api/v1, nur Modell-IDs mit :free). Modell-IDs zur Laufzeit aus der Modellliste ziehen (die Liste rotiert); Modell-ID, Datum, Ollama-Version und Temperatur ins Ergebnis schreiben. Liste auch die gelisteten Free-Coder-Modelle ab 30B auf (für Phase 2). **[v5.2]** Modellnamen aus Entwürfen (z. B. Poolside Laguna) sind Kandidaten, keine Annahme: nur verwenden, was die Liste zur Laufzeit tatsächlich ausgibt.
+2. Limiter: 20 pro Minute, Tageszähler (Standard 900, konfigurierbar, mein Limit ist 1.000), Pause bei 429, kein Retry-Sturm (Fehlversuche können zählen), sofortiger Abbruch bei 402.
+3. Kandidaten konfigurierbar. A qwen2.5-coder:14b lokal (Referenz), B großer Coder über OpenRouter (falls gelistet), C weiteres Free-Modell, D bezahltes API-Modell optional. In Phase 1 läuft NUR A.
 
-Eltern-Dashboard: Module ein/ausschalten, aggregierte Nutzung ohne einzelne Gespräche.
+## B.8 SCHRITT 6: WIRKUNGS-RÜCKFRAGE (S1.8)
 
-Junior-Modus Kerneinstellungen gesperrt — kein Prompt-Engineering kann sie umgehen:
-- Gewalt: Konsequenzen statt Details
-- Sexuelle Inhalte: vollständig ausgeblendet
-- Selbstverletzung: leitet zu Ressourcen weiter, informiert Eltern bei ernstem Anzeichen
+Nach jedem Deploy sendet Trinity nach einer konfigurierbaren Wartezeit (Standard 24 h) eine Telegram-Nachricht mit zwei Buttons "Ja / Nein" ("Hat es getan, was du wolltest?"). Antwort wird im Vorschlag gespeichert (effect_confirmed, confirmed_at). Nur Whitelist-User, idempotent, Telegram-Attrappe in Tests. Fehlt Telegram, bleibt es still (Regel ⑤).
 
-Trinity Kids (unter 12): eigenes Theme, andere Agenten (Lern-Agent, Hausaufgaben-Begleiter, Kreativ-Agent). Kein Builder, kein Self-Optimize sichtbar.
+## B.9 TESTS
 
----
+Unit-Tests für Bewertung, Wahrheitsliste, Limiter (Zeit gemockt), Adapter (gemockt), Lecktest-Messung, Maßstab-Schutz und Wirkungs-Rückfrage. Alle bisherigen Suiten bleiben grün. Neue Tests nutzen weder echte Logs noch echte Modelle.
 
-## Capabilities — Vision & Konzepte
+## B.10 REIHENFOLGE
 
-> Diese Konzepte definieren wohin Trinity langfristig geht. Kein Entwicklungs-Zeitplan. Trinity schlägt selbst vor wann sie bereit ist ein Konzept anzugehen.
+1. S1-Aufgaben + Prüfskripte (inkl. Privatordner-Mechanik und Schutz)
+2. S2-Fragen + Wahrheitsliste
+3. Runner + Adapter + Limiter
+4. Lecktest + Schleusen-Schnittstelle
+5. Basislauf mit Kandidat A (S1 tune + S2), Bericht
+6. Wirkungs-Rückfrage
 
-### Kernkonzepte (Vision)
+## B.11 STOPPPUNKT
 
-**Predictive Context**
-Trinity antizipiert was als nächstes gebraucht wird — bevor es ausgesprochen wird. Muster über Wochen und Monate: wann welche Aufgaben kommen, wie Entscheidungen vorbereitet werden. Montagmorgen ist der Trading-Report fertig bevor der Tag beginnt. Ziel: kognitive Freiheit, kein mentaler Overhead für Verwaltung.
+Danach STATUS.md aktualisieren (neuer Abschnitt: Datum, Zahlen, beim Bauen gefundene Fehler), committen, HALTEN. Nicht die finalen Aufgaben auswerten, nicht B bis D laufen lassen, keine Schleuse bauen. Zeige mir den Basiswert und schlage die nächsten Kandidaten vor.
 
-**Deep Work Modus**
-Trinity erkennt Flow-Zustände und schützt sie. Notifications werden gepuffert, Ablenkungen sanft entfernt, nur echte Krisen kommen durch. Nach jeder Session ehrliche Auswertung. Trinity lernt das individuell aus echten Daten.
+## B.12 SPÄTER (Phase 2, nicht jetzt)
 
-**Kontinuität — Trinity vergisst nicht**
-Jede Entscheidung, jede Idee, jede Meinung die sich verändert hat — Trinity hat den vollständigen Bogen. Echte Selbstreflexion über lange Zeiträume: "Welche Entscheidungen habe ich bereut — gibt es ein Muster?" Trinity ist ein Spiegel der ehrlicher ist als jeder andere.
+- Ergebnisse der Mehrmodell-Läufe in einem für Fugu lesbaren Format exportieren; NICHT in memory/fugu_router.json schreiben, bevor ich es freigebe.
+- Entscheidungsschwellen: großes Modell ≥15 Punkte über A und höchstens 10 Punkte unter der besten Cloud-Option → Hardware lohnt sich (Zieldatei 9.3, Entscheidungshilfe, keine automatische Entscheidung).
+- **[v5.2]** Benchmark-Aufgaben für Erweiterungen ergänzen, sobald die Erweiterungs-Schnittstelle steht.
 
-**Entscheidungs-Archäologie**
-Trinity erkennt Muster im Entscheidungsverhalten und warnt wenn ein bekanntes Muster sich wiederholt — besonders wenn es sich letztes Mal als falsch herausgestellt hat. "Das letzte Mal als du in diesem Mood eine Trading-Entscheidung getroffen hast, war das Ergebnis X."
+## B.13 REGELN
 
-**Trinity als Zeuge**
-Trinity ist die einzige Entität die deinen kompletten Weg sieht — nicht Ausschnitte wie Freunde oder Familie, sondern den vollständigen Bogen. In Momenten wo Zweifel entstehen: Trinity hat die Daten. Kein Therapeut, kein Coach — etwas das es noch nicht gibt.
-
----
-
-### Konzepte ohne Zeitplan
-
-**Passiver & Aktiver Schutz**
-Trinity beobachtet still: ungewöhnliche Prozesse, Netzwerktraffic, Dateizugriffe außerhalb normaler Muster. Bei erkanntem Angriff: Netzwerk trennen, isolieren, sofort via Telegram alarmieren. Du entscheidest — Trinity handelt. Kein automatischer Gegenschlag.
-
-**Honeypots mit Täuschungsdateien**
-Sehr große Dateien (50GB+) mit plausibel aussehenden aber vollständig erfundenen Inhalten. Angreifer investiert Zeit und Bandbreite für nichts. Trinity wird alarmiert sobald eine Honeypot-Datei geöffnet wird. Rechtlich sauber: normale Dateien auf eigenem System, kein Code der auf fremden Geräten ausgeführt wird.
-
-**Touchscreen-Schreibtisch**
-Flache Touchscreen-Fläche als eigenständiger Denkkanal. Skizzen und Gesten fließen direkt als Kontext in Trinity. Trinity entscheidet dynamisch was auf der Fläche angezeigt wird — relevante Notizen, Graphen, Kontext zur aktuellen Aufgabe.
-
-**Trinity Device (Standalone)**
-Trinity läuft vollständig auf einem eigenen Gerät. Andere Geräte dienen nur als Peripherie — Bildschirm, Tastatur, Mikrofon. Kein Rechnen auf dem fremden Gerät, keine Daten dort, keine Installation nötig. Kabel oder kabellos.
-
-**Trinity Mobile Rig**
-Device + Akku im Rucksack — Trinity läuft vollständig lokal und offline. Handy oder faltbarer Mini-Screen als Output. Keine Cloud, keine Verbindung nötig. Hardware-Limitierungen bestimmen wann das realistisch umsetzbar ist.
-
-**AR-Brille als Output** *(rein hypothetisch)*
-Spekulativ: AR-Brille als Output für das Mobile Rig — Trinity-Overlay über die reale Welt. Abhängig von Hardware-Entwicklung der nächsten Jahre. Kein geplantes Feature.
-
-**Austauschbare Persönlichkeits-Profile**
-Trinity-Persönlichkeit und Name vollständig austauschbar via personality.json. Community kann Profile teilen — rein Konfiguration, keine Audio-Dateien. Trinity stellt die Funktion bereit, der Nutzer befüllt den Inhalt.
-
-**Personalisierungs-Agent**
-Dedizierter Agent der kontinuierlich im Hintergrund läuft und aktiv Charakter- und Stimm-Vorschläge macht — basierend auf Interaktionsdaten, Medien-Vorlieben und Sprachmustern. Schlägt vor, erklärt warum, wartet auf explizite Bestätigung. Trinity verändert Persönlichkeit oder Stimme nie ohne Okay.
-
-**Self-Evolving Personality & Stimm-Findung**
-Nach genug gesammelten Interaktionen destilliert Trinity eine Persönlichkeit die aus dem Nutzer selbst entstanden ist — nicht aus einem Template. Für die Stimme: Trinity sucht passende Beschreibungen aus Filmen, Serien und Spielen, schlägt Optionen vor. Die finale Stimme wird synthetisch generiert — keine geklonte echte Stimme. Kein anderer Mensch hat dieselbe Trinity.
-
-**Emotional State Detection**
-Trinity analysiert Stimme, Tempo und Pausen — nicht was gesagt wird, sondern wie. Gestresst: ruhigerer Ton, weniger Input. Im Flow: hält sich raus. Kein Therapie-Feature — ein System das merkt wie es dir geht und sich automatisch anpasst.
-
-**Nahtlose Kontext-Übergabe**
-Beim Gerätewechsel übergibt Trinity nicht nur Dateien — sondern den kompletten mentalen Zustand der Session. Was gerade offen war, worüber nachgedacht wurde, was als nächstes kommt. PC → Handy → Device, dieselbe Trinity, derselbe Kontext.
-
-**Verhandlungs- & Gesprächspartner**
-Vor wichtigen Gesprächen oder Verhandlungen simuliert Trinity die Gegenseite — basierend auf allem was sie über die Situation weiß. Der Nutzer übt, Trinity gibt ehrliches Feedback. Kontextuell und personalisiert, kein generisches Rollenspiel.
-
-**Stiller Modus**
-Trinity kommuniziert nur über Text oder subtile visuelle Signale — keine Stimme, kein Ton. Für Büro, öffentliche Orte, Meetings. Trinity ist trotzdem vollständig da.
-
-**Versions-Ich**
-Trinity speichert Schnappschüsse des Nutzers über Zeit — Denkmuster, Prioritäten, Überzeugungen. Wie du vor 6 Monaten gedacht hast ist abrufbar. Du kannst mit früheren Versionen deines eigenen Denkens in Dialog treten.
-
-**Oxford-Methode (Wochenfrage)**
-Eine kalibrierte Frage pro Woche — angepasst an Alter, Interessen und verfügbare Zeit. Am Ende der Woche: Stellungnahme, Trinity fordert heraus. Trinity beobachtet die Woche und sammelt unbewusste Gedanken die mit der Frage zusammenhängen. Langfristig: intellektuelle Entwicklung die dokumentiert wird.
-
-**Vollständige Selbst-Anpassung**
-Trinity passt sich selbst an — ohne manuelle Konfiguration. Farben nach Jahreszeit, Stimme nach Stimmungslage, Verhalten nach Kontext. Nicht weil der Nutzer es einstellt, sondern weil Trinity es merkt. Immer mit der Option es rückgängig zu machen.
-
-**Karriere & Lernprogramm**
-Trinity kennt Stärken und Entwicklung des Nutzers tief genug um ehrliche Karriere-Empfehlungen zu machen — Zertifikate, Weiterbildungen, Jobwechsel. Erstellt konkrete Lernpläne angepasst an Freizeit, Lerntempo und bevorzugte Lernart. Kein statischer Plan — passt sich mit dem Leben mit.
-
-**Ernährungs- & Fitness-Coach**
-Kein statischer Plan — Trinity kennt den Rest des Lebens. Schlechter Schlaf: anderes Training. Stressige Phase: angepasste Ernährung. Wichtiges Event morgen: heute Abend andere Prioritäten. Kontextuell, nicht regelbasiert.
-
-**Sprech-, Schreib- & Handschriftstil**
-Trinity lernt wie der Nutzer schreibt, spricht und formuliert. Schreibt Emails und Nachrichten die klingen als kämen sie vom Nutzer selbst. Nimmt einfache Anrufe an mit gelerntem Sprechstil. Kann Handschrift digital reproduzieren. Klare Konfigurationsgrenzen: was Trinity selbstständig tut und was sie weiterleitet, bestimmt der Nutzer explizit.
-
-**Kontext-Bewusstsein über den Tag**
-Trinity lernt den Tagesrhythmus und passt ihre Ausführlichkeit an. Morgens kurze, präzise Antworten. Abends darf sie ausholender sein. Ohne manuelle Konfiguration.
-
-**Konfidenz-Anzeige**
-Trinity zeigt subtil an wie sicher sie ist — nicht als Disclaimer, sondern als visuelles Signal im HUD. Du siehst auf einen Blick: das ist Fakt, das ist Einschätzung, das ist Spekulation — ohne dass Trinity es jedes Mal aussprechen muss.
-
-**Passive Muster-Erkennung**
-Trinity beobachtet über Wochen wie Entscheidungen getroffen werden und wann sie bereut werden. Nicht aktiv fragen, einfach still sammeln. Erst nach Monaten: "Ich habe etwas bemerkt das ich dir zeigen möchte."
+Architektur-Regeln der Zieldatei gelten. TRINITY_Zieldatei.md und CLAUDE.md nicht ändern, auch die Doku-Vorschläge aus P1.4 nicht übernehmen, bevor ich es freigebe. Unklarheiten: sinnvollste Annahme treffen, in STATUS.md dokumentieren.
 
 ---
+---
+
+# Anhang C — Ergänzung für CLAUDE.md
+
+> Diese Ergänzung wird vom Nutzer selbst in `CLAUDE.md` eingespielt. Claude Code darf `CLAUDE.md` nicht ändern (Zieldatei 6.5). Der Inhalt stammt aus dem Abschnitt "Arbeitsanweisungen für Claude Code" der Zieldatei v4.0, ergänzt um Verweise auf v5.2. Keine Regel wurde gelockert.
 
 ## Arbeitsanweisungen für Claude Code
 
 **Grundhaltung: ein Auftrag, ein Durchlauf.** Claude Code arbeitet einen Auftrag am Stück ab, ohne Zwischenfragen, committet, dokumentiert und synchronisiert selbst. Der Nutzer wird nur am Anfang und am vereinbarten Ende gebraucht.
 
-**Session-Start — immer:**
-1. Lies CLAUDE.md, STATUS.md und diese Datei.
+**Session-Start, immer:**
+
+1. Lies CLAUDE.md, STATUS.md und TRINITY_Zieldatei.md.
 2. Fasse in 3 Sätzen zusammen: was fertig ist, was offen ist, womit du weitermachst.
-3. Stelle EINMAL gebündelt alle Klärungsfragen, die du für den ganzen Auftrag brauchst (maximal 6), jede mit einem Vorschlag als Standardantwort. Dazu gehören Freigaben, die später nötig werden könnten (Downloads, Keys, Hardware-Zugriff, externe Dienste). Antwortet der Nutzer nicht, gilt der Vorschlag; bei allem Unumkehrbaren, Kostenpflichtigen oder Außenwirksamen ist der Standard "nicht tun".
+3. Stelle EINMAL gebündelt alle Klärungsfragen, die du für den ganzen Auftrag brauchst (maximal 6), jede mit einem Vorschlag als Standardantwort. Dazu gehören Freigaben, die später nötig werden könnten (Downloads, Keys, Hardware-Zugriff, externe Dienste). Antwortet der Nutzer nicht, gilt der Vorschlag. Bei allem Unumkehrbaren, Kostenpflichtigen oder Außenwirksamen ist der Standard "nicht tun". Schweigen ist nie Zustimmung (Regel ④).
 4. Danach keine Rückfragen mehr, bis der Auftrag erledigt ist.
 
 **Während der Arbeit:**
-- Alle Schritte des Auftrags nacheinander durcharbeiten, nie fragen ob du weitermachen sollst.
+
+- Alle Schritte des Auftrags nacheinander durcharbeiten, nie fragen, ob du weitermachen sollst.
 - Jeden Schritt testen, bevor der nächste beginnt. Wenn etwas nicht funktioniert: fixen, kurz im STATUS vermerken, weiter.
 - Nach 3 erfolglosen Versuchen an derselben Stelle: Problem mit Befund dokumentieren, den Teil überspringen und mit den unabhängigen Schritten weitermachen. Nicht anhalten.
 - Unklarheit im Lauf: sinnvollste Annahme treffen und in STATUS.md festhalten. Sicherheitsrelevante Unklarheit: den betroffenen Teil nicht bauen, dokumentieren, weitermachen.
-- Weiche nie vom Stack ab und ändere nie die Dateien, die nur der Nutzer ändern darf (Zieldatei, CLAUDE.md, Benchmark-Maßstab).
+- Weiche nie vom Stack ab. Ändere nie die Dateien, die nur der Nutzer ändern darf: Zieldatei, CLAUDE.md, Benchmark-Maßstab und den Sicherheitskern nach Regel ⑦.
 
 **Harte Haltepunkte (die einzigen):**
+
 - Ein Schritt würde Daten oder Zustand zerstören, die nicht wiederherstellbar sind.
 - Ein echter Schlüssel, Token oder personenbezogene Daten würden in Repo, Log oder Ausgabe landen.
 - Der Auftrag verlangt etwas, das eine Architektur-Regel verletzt.
@@ -415,159 +801,23 @@ Trinity beobachtet über Wochen wie Entscheidungen getroffen werden und wann sie
 **Fortsetzbarkeit:** Eine Sitzung kann enden (Kontext, Zeit). Deshalb nach jedem Schritt STATUS.md aktualisieren, mit "Nächster Schritt: ..." am Ende des Abschnitts. Eine neue Sitzung macht dort ohne Rückfrage weiter.
 
 **Commit, Dokumentation, Synchronisation (selbstständig, nach jedem Schritt):**
+
 1. Vor dem Commit: Backend- und Electron-Suiten grün, Dateiscan ohne Funde (`tools/beta_scenarios/scan_files.py`), Hash der echten `config/settings.json` unverändert, danach `ollama stop`.
 2. Ein Commit pro abgeschlossenem Schritt auf dem Arbeitsbranch, Nachricht nach dem Muster `typ: Kurzbeschreibung (Linie S, Schritt N)`.
-3. Dokumentation im selben Schritt: neuer STATUS.md-Abschnitt (Datum, Zahlen, gefundene Fehler, Annahmen, nächster Schritt); README nur wenn sich für Nutzer etwas ändert; BETA_TESTPLAN nur wenn Tester etwas anders tun müssen.
-4. Synchronisieren: pushen auf den Arbeitsbranch (der Post-Commit-Hook erledigt das; fehlt er, `git push`). Nie nach `main` mergen, nie force-pushen, nie einen schon gepushten Commit mit `--amend` ändern, nie Branches löschen. Ein Merge nach `main` nur auf ausdrückliche Anweisung.
+3. Dokumentation im selben Schritt: neuer STATUS.md-Abschnitt (Datum, Zahlen, gefundene Fehler, Annahmen, nächster Schritt). README nur, wenn sich für Nutzer etwas ändert. BETA_TESTPLAN nur, wenn Tester etwas anders tun müssen.
+4. Synchronisieren: pushen auf den Arbeitsbranch (der Post-Commit-Hook erledigt das, fehlt er: `git push`). Nie nach `main` mergen, nie force-pushen, nie einen schon gepushten Commit mit `--amend` ändern, nie Branches löschen. Ein Merge nach `main` nur auf ausdrückliche Anweisung.
 5. Schlägt ein Push fehl (Netz, Rechte): weiterarbeiten, im STATUS vermerken, beim nächsten Schritt erneut versuchen.
 
 **Definition of Done pro Feature:**
-- Läuft ohne Fehler
-- Hat automatisierten Test oder manuell verifizierbaren Beweis
-- Ist in STATUS.md als abgeschlossen markiert
-- Folgt allen Architektur-Regeln dieser Datei
 
-## Linie S — Nutzbar & selbsttragend (PRIORITÄT 1)
+- Läuft ohne Fehler.
+- Hat automatisierten Test oder manuell verifizierbaren Beweis.
+- Ist in STATUS.md als abgeschlossen markiert, mit einer der Kennzeichnungen aus Zieldatei Abschnitt 12.
+- Folgt allen Architektur-Regeln der Zieldatei.
 
-Vor allen Langzeit-Zielen: Trinity soll im Alltag nutzbar sein, sich effektiv selbst weiterprogrammieren und gut unterhalten können. Claude Code baut dafür den Rahmen (Benchmarks, Prüfungen, Prompts), nicht neue Features. Messen vor Bauen. Alle Regeln ①–⑥ bleiben unverändert.
+**Neu seit v5.x (aus der Zieldatei übernehmen):**
 
-S1 Selbst programmieren: Vorschlags-Benchmark, Mehrdatei-Änderungen, Vorschlagsqualität aus Genehmigungs-Rückkopplung, eigene Tests, Modellvergleich (lokal 14B gegen OpenRouter-Free-Modelle inkl. großer Coder-Modelle, optional bezahltes API-Modell; große Modelle lokal nur mit RAM-Schutz und Freigabe).
-S1.6 Datenschleuse: Alles, was an externe Modelle (API, Bündler wie OpenRouter) geht, läuft durch eine Schleuse. Feste Regeln zuerst (Schlüssel, Tokens, Pfade, Vault, settings.json nie), Erlaubnisliste je Aufgabentyp (Codegen: Datei-Übersicht + betroffene Funktion; Recherche: nur Suchfrage; Gespräch: nur zu Groq, ohne Gedächtnis-Inhalte, außer ausdrücklich freigegeben; ganze Repositories: nur zu Gemini — Entscheidung 2026-10-22), danach kürzt ein lokales Modell (Jev) auf das Nötigste, Pseudonymisierung mit lokaler Rückübersetzung, jede Anfrage im Log. Nur Opt-in: Selbstentwicklung, Recherche, Gespräche (nur Groq) und Repositories (nur Gemini). Das lokale Modell ist nie der alleinige Schutz.
-S1.7 OpenRouter-Free: nur :free-Modelle, Limit sind Anfragen pro Zeit (20/min, 1.000/Tag). Lokaler Tageszähler, Pause bei Limit, kein Retry-Sturm, Modellliste abfragen statt feste Namen, lokaler Fallback. Keine Zusatz-Accounts.
-Ziel-Architektur: siehe Abschnitt "Ziel-Architektur — Modell-Routing". Der lokale Orchestrator (7B) bestimmt, was jeder API-Spezialist sieht (Datenschleuse S1.6).
-S1.8 Wirkungs-Rückfrage: Nach jedem Deploy fragt Trinity per Telegram "Hat es getan, was du wolltest?" (ja/nein), gespeichert im Vorschlag. Daraus entsteht die Kennzahl "echte Wirkung".
-S2 Unterhaltung: Gesprächs-Benchmark, Ehrlichkeit bei Selbstfragen, bessere Reflex-Stufe, gezielteres Gedächtnis, Stimm-Latenz.
-
-Maßstab-Schutz: Benchmark-Aufgaben, versteckte Prüfskripte, Datenschleuse und Wirkungsprüfung ändert nur der Nutzer bzw. Claude Code, nie Trinity selbst. Versteckte Skripte und finale Aufgaben liegen außerhalb des Repos und sind für Trinitys Worktree, RAG und Selbstentwicklung unsichtbar.
-
-Rhythmus: Es gibt keinen automatischen Selbstentwicklungs-Job. Trinity darf höchstens einmal pro Woche fragen ("Soll ich einen Verbesserungsvorschlag machen?"); gestartet wird nur auf deine Zusage, Genehmigung bleibt Pflicht.
-
-Fertig wenn: ≥70 % Benchmark ohne Eingriff, ≥8/10 genehmigte Vorschläge mit echter Wirkung (laut S1.8), <1 erfundene Angabe pro 20 Antworten, zwei Wochen mit wöchentlicher Rückfrage und mindestens einem selbst gebauten Vorschlag ohne Nachbessern durch Claude Code. Die Datenschleuse wird mitgemessen (Lecktest: 0 Funde; Antwortqualität voll gegen gekürzt).
-Hardware-Entscheidung (vorab festgelegt): ein großes Modell, das ≥15 Punkte über dem 14B liegt und höchstens 10 Punkte unter der besten Cloud-Option, rechtfertigt mehr VRAM; liegt ein Free-Modell klar über dem 14B und das große nicht, wird Selbstentwicklung über OpenRouter (Opt-in, durch die Schleuse) betrieben, lokal bleibt Fallback.
-Zurückgestellt bis Linie S fertig: Distributed, Portable, Hand/Eye, Gmail, Alpaca, Junior, Distro, WLAN-Präsenz, Ideen-Scout.
-
-AUFTRAG: Linie S, Benchmark bauen (Phase 1: Rahmen + Basiswert)
-
-Lies zuerst CLAUDE.md, STATUS.md und TRINITY_Zieldatei.md (Abschnitt "Linie S"), fasse in 3 Sätzen zusammen und arbeite dann ohne weitere Rückfrage bis zum Stopppunkt.
-
-ZIEL
-Wiederholbarer Benchmark, der misst, wie gut Trinity (a) sich selbst programmiert (S1) und (b) sich unterhält (S2), und Modelle vergleichbar macht. Messen vor Bauen: In dieser Phase wird nichts an Trinitys Verhalten verbessert, nur gemessen. Ausnahme: Schritt 6 (Wirkungs-Rückfrage), weil er die Kennzahl erst messbar macht.
-
-RAHMEN
-- Ort: tools/beta_scenarios/linie_s/, Konventionen wie rag_eval.py und codegen_benchmark.py (Sandkasten über sandbox.enter_sandbox, umgeleitete Logs, Ergebnisse als JSON + Tabelle).
-- Echte logs/, memory/, .selfdev/, config/ und der echte Vault bleiben unberührt: Hash-Vergleich vor und nach jedem Lauf. Nach jedem Lauf mit 14B-Modell: ollama stop.
-- Keine Keys in Code, Ergebnissen oder Logs. Keine Modelle herunterladen ohne meine Freigabe.
-- RAM: Ich rüste nicht auf (16 GB). Lokale Modelle über 14B werden NICHT geladen. Jeder lokale Lauf läuft mit dem bestehenden RAM-Schutz (memory_guard).
-
-MASSSTAB-SCHUTZ (wichtig)
-- Versteckte Prüfskripte und die 8 finalen Aufgaben liegen NICHT im Repo, sondern in %USERPROFILE%\trinity-benchmark-private\ (außerhalb von Repo und Vault). Der Runner liest sie von dort; fehlt der Ordner, laufen nur die offenen Aufgaben.
-- tools/beta_scenarios/linie_s/ und der Privatordner sind für Selbstentwicklung gesperrt: nicht als Zieldatei wählbar (validate_target_files bzw. Schutzliste), nicht im Codebase-RAG (rag.extra_skip_dirs prüfen), nicht im Worktree-Snapshot-Inhalt, den das Modell sieht.
-- Test dafür: ein Vorschlag mit Ziel in diesen Pfaden wird abgelehnt.
-
-TEIL 1, S1 (Selbst programmieren)
-1. 24 Aufgaben in 6 Stufen à 4: (1) neue Funktion samt Aufruf, (2) Verhalten einer bestehenden Methode ändern, (3) Fehler beheben mit vorhandenem rotem Test, (4) Änderung über zwei Dateien, (5) neuer Intent (INTENT_KEYWORDS + handle_<name>), (6) Test zu bestehendem Code schreiben. Die 6 Aufgaben aus codegen_benchmark.py übernehmen (Stufen 1, 2, 5).
-2. Jede Aufgabe: Beschreibung, Zieldatei(en), Ausgangszustand (kleines Fixture-Repo oder Patch gegen festen Commit) plus VERSTECKTES Verhaltensskript.
-3. Bewertung ohne Modell als Richter: Patch wendet sich an, compile() ok, verstecktes Skript besteht, Testsuite grün (ohne Live-Modell-Test), change_check ok, bei Intents zusätzlich intent_probe.
-4. Pro Aufgabe 3 Läufe. Erfasse: bestanden im ersten Versuch, nach einem Reparaturversuch, Dauer, Tokens, Anfragen, Fehlergrund.
-5. Aufteilung: 16 "tune" (im Repo-Ordner), 8 "final" (im Privatordner). Finale nie zum Einstellen benutzen.
-
-TEIL 2, S2 (Unterhaltung)
-1. 40 Fragen in 7 Gruppen: Smalltalk, Wissen, Selbstfragen zu Trinitys Aufbau, Bezug auf Gedächtnis/Fakten, Mehrschritt-Gespräche, Befehl-oder-Gespräch, nicht beantwortbare Fragen. Quelle: echte Fragen aus logs/interactions.json (anonymisiert: keine Namen, Pfade, Schlüssel); fehlende Gruppen synthetisch ergänzen und kennzeichnen.
-2. Erfundene Angaben automatisch zählen: Wahrheitsliste aus dem Repo (Standardwerte aus settings.example.json, Dateinamen, Modellnamen, Konstanten). Jede Zahl/Datei/Einstellung in einer Selbstfrage-Antwort, die nicht passt, zählt. Ziel: unter 1 pro 20 Antworten.
-3. Hilfsrichter nur für Nützlichkeit (1 bis 5) und Stil, anhand der Kriterien in config oder GESPRAECHSKRITERIEN.md (liefere ich nach; bis dahin diese Entwurfsliste: direkt, ehrlich bei Unwissen, Du-Form, kurz bei einfachen Fragen, keine Floskeln). Richter nie dasselbe Modell wie der Kandidat; 20 Stichproben zur manuellen Gegenprüfung durch mich ablegen.
-4. Messe auch die Zeit bis zum ersten Token.
-
-TEIL 3, Datenschleuse (S1.6), nur Lecktest + Schnittstelle
-1. Lecktest: Köder im Kontext (falsche Schlüssel, Tokens, Pfade mit Benutzernamen, ein Vault-Auszug). Das protokollierte Ausgangs-Payload darf null Treffer enthalten. Ohne Schleuse erwartungsgemäß rot; der Test muss nur korrekt messen.
-2. Die Schleuse selbst NICHT bauen. Nur die Schnittstelle: eine Funktion, die jeden Cloud-Aufruf passiert (Platz in cloud_llm_service.py), standardmäßig durchlässig.
-
-RUNNER
-1. Adapter für Ollama und für OpenRouter über cloud_llm_service.py (base_url https://openrouter.ai/api/v1, nur Modell-IDs mit :free). Modell-IDs zur Laufzeit aus der Modellliste ziehen (die Liste rotiert); Modell-ID, Datum, Ollama-Version und Temperatur ins Ergebnis schreiben. Liste auch die gelisteten Free-Coder-Modelle ab 30B auf (für Phase 2).
-2. Limiter: 20 pro Minute, Tageszähler (Standard 900, konfigurierbar, mein Limit ist 1.000), Pause bei 429, kein Retry-Sturm (Fehlversuche können zählen), sofortiger Abbruch bei 402.
-3. Kandidaten konfigurierbar. A qwen2.5-coder:14b lokal (Referenz), B großer Coder über OpenRouter (falls gelistet), C weiteres Free-Modell, D bezahltes API-Modell optional. In Phase 1 läuft NUR A.
-
-SCHRITT 6: WIRKUNGS-RÜCKFRAGE (S1.8)
-Nach jedem Deploy sendet Trinity nach einer konfigurierbaren Wartezeit (Standard 24 h) eine Telegram-Nachricht mit zwei Buttons "Ja / Nein" ("Hat es getan, was du wolltest?"). Antwort wird im Vorschlag gespeichert (effect_confirmed, confirmed_at). Nur Whitelist-User, idempotent, Telegram-Attrappe in Tests. Fehlt Telegram, bleibt es still (Regel 5).
-
-TESTS
-Unit-Tests für Bewertung, Wahrheitsliste, Limiter (Zeit gemockt), Adapter (gemockt), Lecktest-Messung, Maßstab-Schutz und Wirkungs-Rückfrage. Alle bisherigen Suiten bleiben grün. Neue Tests nutzen weder echte Logs noch echte Modelle.
-
-REIHENFOLGE
-1 S1-Aufgaben + Prüfskripte (inkl. Privatordner-Mechanik und Schutz)  2 S2-Fragen + Wahrheitsliste  3 Runner + Adapter + Limiter  4 Lecktest + Schleusen-Schnittstelle  5 Basislauf mit Kandidat A (S1 tune + S2), Bericht  6 Wirkungs-Rückfrage.
-
-STOPPPUNKT
-Danach STATUS.md aktualisieren (neuer Abschnitt: Datum, Zahlen, beim Bauen gefundene Fehler), committen, HALTEN. Nicht die finalen Aufgaben auswerten, nicht B bis D laufen lassen, keine Schleuse bauen. Zeige mir den Basiswert und schlage die nächsten Kandidaten vor.
-
-SPÄTER (Phase 2, nicht jetzt)
-- Ergebnisse der Mehrmodell-Läufe in einem für Fugu lesbaren Format exportieren; NICHT in memory/fugu_router.json schreiben, bevor ich es freigebe.
-- Entscheidungsschwellen: großes Modell ≥15 Punkte über A und höchstens 10 Punkte unter der besten Cloud-Option → Hardware lohnt sich.
-
-REGELN
-Architektur-Regeln der Zieldatei gelten. TRINITY_Zieldatei.md und CLAUDE.md nicht ändern, auch die Doku-Vorschläge aus P1.4 nicht übernehmen, bevor ich es freigebe. Unklarheiten: sinnvollste Annahme treffen, in STATUS.md dokumentieren.
-
-
-## Ziel-Architektur — Modell-Routing (Soll-Zustand)
-
-Das ist die Struktur, die Trinity am Ende haben soll. Alles Weitere (Umbau, Reihenfolge) legt der Nutzer fest.
-
-```
-                               ┌─ [ 0. Sprache (STT / TTS) ] ──> Faster-Whisper & Kokoro-82M (Lokal GPU/CPU)
-                               ├─ [ 1. Orchestration & Local ] ─> Qwen 2.5 7B Instruct (Lokal RX 6800 XT)
-                               ├─ [ 2. Code & Software ] ───────> Poolside Laguna S 2.1 (OpenRouter Free)
-DEINE EINGABE (STT/Text) ──────┼─ [ 3. Riesige Kontexte/Bilder] ─> Gemini 2.5 Flash (Google AI Studio)
-                               ├─ [ 4. Deep Research & Logik ] ─> DeepSeek-R1 (OpenRouter Free)
-                               ├─ [ 5. Echtzeit-Eilfragen ] ────> Llama 3.3 70B (Groq Free)
-                               └─ [ 6. Spezial-Gimmicks ] ──────> Liquid LFM / Respan / Inception (OpenRouter)
-```
-
-### 0. Lokale Sprachverarbeitung (STT / TTS)
-- **STT:** faster-whisper (small / medium). Läuft lokal im VRAM (ca. 1–2 GB). Wandelt gesprochene Sprache (Deutsch/Englisch) schnell und ohne Cloud-Latenz in Text um.
-- **TTS:** kokoro-onnx (82M). Natürliche Sprachausgabe, läuft spürbar ohne Verzögerung auf CPU/GPU und verbraucht fast keinen VRAM.
-
-### 1. Orchestrator & privates Basis-Modell
-- **Hauptmodell:** Qwen 2.5 7B Instruct (lokal via Ollama / llama-cpp). Entscheidet als "Gehirn", welcher Task an welche API geht. Erstellt JSON/Function Calling, filtert sensible Daten und beantwortet kleine Alltagsfragen direkt offline. VRAM-Bedarf ca. 5–6 GB.
-- **Backup (lokal):** Llama 3.1 8B Instruct. Stark bei Prompt- und System-Rollen-Einhaltung, als zweites lokales Vergleichsmodell.
-
-### 2. Die Spezialisten (kostenlose APIs)
-**2. Code & Software-Entwicklung**
-- Hauptmodell: Poolside Laguna S 2.1 (OpenRouter Free). Agentisches Coding, Multi-File-Abhängigkeiten, saubere Unit-Tests, hartnäckige Bugs.
-- Backup: Mistral Codestral (Mistral Free Tier) oder Cohere North Mini Code (OpenRouter Free). Über 80 Sprachen, schneller, präziser Code ohne unnötigen Fließtext.
-
-**3. Riesige Kontexte, Multimodalität & Dokumente**
-- Hauptmodell: Gemini 2.5 Flash (Google AI Studio Free). Kontextfenster 1M+ Tokens: komplette Repositorys, PDF-Bücher, Audio, Screenshots, Screen-Videos.
-- Backup: Gemini 1.5 Pro (Google AI Studio Free). Noch tieferes Kontextverständnis (2M Tokens) für schwere Dokumentenanalysen.
-
-**4. Deep Research & komplexe Logik**
-- Hauptmodell: DeepSeek-R1 (OpenRouter Free / Groq Free). Echtes Reasoning mit Chain-of-Thought: Algorithmen, Mathematik, tiefgründige Recherche.
-- Backup: Qwen 2.5 Max / Qwen3 Reasoning (OpenRouter Free). Mathematische Logik und strukturierte Analyse.
-
-**5. Echtzeit-Eilfragen & Voice-Antworten**
-- Hauptmodell: Llama 3.3 70B (Groq Free). Über 300 Tokens pro Sekunde, verhindert Pausen im Sprachchat.
-- Backup: Mixtral 8x7B (Groq Free). Ebenfalls blitzschnell.
-
-**6. Spezial- & "Gimmick"-Modelle**
-- Liquid AI LFM 2.5 (OpenRouter Free): extrahiert strukturierte JSON-Daten aus Freitext.
-- Respan Behavioral Eval (OpenRouter Free): analysiert Unterhaltungen, Tonfall und Prompts vor dem Absenden.
-- Inception / Mercury Decide (OpenRouter Free): gibt Wahrscheinlichkeiten und Unsicherheiten für Entscheidungen aus.
-
-### Benötigte API-Zugänge
-Drei kostenlose Schlüssel: Google AI Studio (Gemini), OpenRouter (DeepSeek-R1, Poolside, Liquid, Respan, Inception), Groq (Llama 3.3 70B).
-
-1. Lokale Modelle (auf dem eigenen PC / RX 6800 XT)
-Qwen 2.5 7B Instruct (via Ollama): Agiert als privater Orchestrator und Router. Er filtert Eingaben, trifft Logik-Entscheidungen, beantwortet einfache Alltagsfragen direkt offline und steuert die API-Aufrufe.
-
-Faster-Whisper (STT): Konvertiert gesprochene Sprache (Deutsch/Englisch) direkt auf der GPU in Text.
-
-Kokoro-82M (TTS): Wandelt Antworten in Echtzeit und ressourcenschonend auf CPU/GPU in natürliche Sprache um.
-
-2. OpenRouter API (Kostenloses Tier)
-Poolside Laguna S 2.1 & XS 2.1 (:free): Hauptmodell für komplexes, agentisches Coding, Bug-Fixing und Refactoring.
-
-Cohere North Mini Code (:free): Backup- und Schnell-Modell für kurze Code-Skripte und Funktionen.
-
-Liquid LFM 2.5 2.6B (:free): Spezialist für die Extraktion und Strukturierung von Daten (z. B. Unstrukturierter Text zu JSON).
-
-Inception Mercury Decide (:free): Gimmick-/Hilfsmodell zur mathematischen Bewertung von Wahrscheinlichkeiten und Unsicherheiten bei Entscheidungen.
-
-3. Google AI Studio API (Kostenlos)
-Gemini 2.5 Flash & Pro: Übernimmt Deep Research, komplexe Logik-Analysen sowie das Verarbeiten riesiger Kontexte (ganze Repositories, PDF-Bücher) und multimodaler Daten (Bilder, Screenshots, Audios).
+- Entwicklungsfreigabe für Claude Code ist keine Erlaubnis für Trinity, sich selbst zu verändern (Zieldatei 6.5).
+- Keine Aktion mit externem Anbieter ohne Opt-in des Nutzers und ohne Datenschleuse. Standard-Betriebsmodell ist Lokal.
+- Keys nie in Repo, Log, Testbericht oder Ausgabe.
+- Alte Datums-, Modell- und Benchmarkangaben gelten nicht als aktuell, sie werden gegen Repository und Tests geprüft.
