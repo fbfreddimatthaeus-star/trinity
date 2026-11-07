@@ -7,12 +7,12 @@
 ## Stand 2026-11-07
 
 - **Fertig:** Kern und Erweiterungen aus der CLAUDE.md-Definition of Done laufen und sind getestet. Offen sind dort nur Gmail (zurückgestellt), Hand-Tracking (Hardware) und Linie S.
-- **Zieldatei v5.2:** Sie ist mit Repo und STATUS abgeglichen. Deine Entscheidungen E1, E2 und E4 sind eingetragen. Sie liegt unkommittet im Arbeitsbaum und wartet auf deinen Commit (Abschnitt 14, Schritt 5). Anhang C ist noch nicht in `CLAUDE.md` eingespielt (Schritt 2).
+- **Zieldatei v5.2 ist verbindlich** (Commit `8412c0e` auf deine Anweisung). Sie enthält deine Entscheidungen E1, E2 und E4. Anhang C steht seit `03aab9b` in `CLAUDE.md`.
 - **Letzte Gesamtmessung** (Grenztest 02.11.):
   - Fähigkeiten-Lauf 94/95, Voice Loop 5/5, Lecktest 0 Treffer, HUD 12/12.
   - Stimme: Deutsch 0 % Wortfehler; Wake-Word 6/6 ohne Fehlalarm.
 - **Echte Nutzung ruht seit 01.11.** Der Tagestest ist deaktiviert.
-- **Nächster Schritt:** nach deinem Commit der v5.2 → B.6.3 (Lecktest-Köder je Datenklasse), danach 7.2 Schritt 2 (Erweiterungsschnittstelle).
+- **Nächster Schritt:** 7.2 Schritt 2, die Erweiterungsschnittstelle. Freigegebener Umfang: Rahmen und alle drei deklarativen Typen (siehe Verlauf vom 07.11.). B.6.3 ist erledigt.
 
 ## Umgebung (dieser PC)
 
@@ -99,7 +99,7 @@
 - **Kandidaten** (`linie_s/candidates.json`): A `qwen2.5:7b` (deine Entscheidung 21.10.), B Laguna S 2.1, C North Mini Code (OpenRouter Free), D bezahlt (optional, nie gelaufen). Richter: `llama3.1:8b`.
 - **Verbraucht:** Die finalen S1-Aufgaben sind für A, B und C je einmal gelaufen, die ungesehenen S2-Sätze für A. Ein neuer ungesehener Satz sollte von dir kommen.
 - **Messrauschen:** S1 schwankt bei gleichen Prompts um ±2–3 von 48 Läufen.
-- **Offen nach dem Commit der v5.2:** B.6.3 (Köder je Datenklasse). `leak_test.py` hat Schlüssel/Tokens, einen Pfad mit Benutzernamen und einen Vault-Auszug, aber ohne Zuordnung zu persönlich/vertraulich/geheim.
+- **Lecktest je Datenklasse (B.6.3, erledigt 07.11.):** `leak_test.py` ordnet jedem Köder eine Klasse zu (`BAIT_CLASSES`: geheim, vertraulich, persönlich) und zählt die Treffer je Klasse und je Weg (`anbieter/task_type`). Gemessen wird auch der erlaubte Gesprächsweg zu Groq. Ohne Schleuse 46 Treffer in 9 Payloads, mit Schleuse 0 in 6 Payloads (3 geblockt). Die Freigaben je Aufgabentyp prüft der Test noch nicht; dafür ist die Matrix die Grundlage.
 
 ## Gültige Nutzer-Entscheidungen
 
@@ -153,19 +153,11 @@
 ## Offen
 
 **Braucht dich:**
-- Die Zieldatei v5.2 committen (Abschnitt 14, Schritt 5) und Anhang C in `CLAUDE.md` einspielen (Schritt 2).
-- Kleinigkeiten in `CLAUDE.md` (deine Datei):
-  - Die Ordnerliste nennt Port 8080 statt 8090.
-  - Die Definition of Done führt Gmail und Hand-Tracking; laut v5.2 (7.3) gehören beide nicht zu 1.0.
-  - Der Hinweis „Piper unterstützt SSML“ ist veraltet.
 - Linie S: Trinity echt nutzen, die Wochenfrage und die drei offenen Wirkungs-Rückfragen in Telegram beantworten.
 - Tagestest wieder an? In einer PowerShell als Administrator: `Enable-ScheduledTask -TaskName "Trinity Tagestest"`.
-- Ollama-Server neu starten: Er hing am 07.11., nur die Tray-App lief.
-
-**Claude, nach dem Commit der v5.2:**
-1. B.6.3: Lecktest-Köder je Datenklasse (persönlich, vertraulich, geheim).
-2. 7.2 Schritt 2: Erweiterungsschnittstelle (Hooks, Manifest, Loader, Berechtigungsprüfung, Aktivieren/Deaktivieren/Löschen in der Oberfläche).
-3. Danach 7.2 Schritte 3–7.
+**Claude:**
+1. 7.2 Schritt 2: Erweiterungsschnittstelle (Hooks, Manifest, Loader, Berechtigungsprüfung, Aktivieren/Deaktivieren/Löschen in der Oberfläche).
+2. Danach 7.2 Schritte 3–7.
 
 ## Verlauf
 
@@ -180,3 +172,21 @@
 - **STATUS.md** auf diesen Überblick gekürzt (Nutzer-Anweisung).
 - **Tests:** Backend 2925 passed, 1 skipped (Ollama-Server lief nicht); Electron 320/320; `scan_files.py` 0 Funde; Prüfsumme der `settings.json` unverändert.
 - **Nächster Schritt:** dein Commit der v5.2, danach B.6.3.
+
+### 2026-11-07 — Freigaben, Zieldatei und CLAUDE.md committet, Lecktest je Datenklasse (B.6.3)
+
+- **Deine Freigaben (gebündelt gefragt):**
+  - Ich committe die Zieldatei (`8412c0e`).
+  - Anhang C kommt in `CLAUDE.md`, dazu drei Korrekturen: Port 8090, SSML-Hinweis, Gmail und Hand-Tracking sind nicht Teil von 1.0 (`03aab9b`).
+  - Ollama-Server neu starten; erledigt, er lief mit Vulkan wieder an.
+  - Erweiterungsschnittstelle: Rahmen und alle drei deklarativen Typen.
+    - `extensions/<id>/manifest.json` liegt nicht in Git.
+    - Loader, Hash- und Berechtigungsprüfung aus fester Liste; an/aus in `settings.json`.
+    - Hooks: Aussehen über HUD-Farbvariablen; Verhalten über einen Profil-Block im Systemprompt, nie statt `identity.md`; Skill über Stichwörter mit fester Antwort oder Prompt-Vorlage an das lokale Modell.
+    - HUD-Panel mit Manifest und Rechten vor dem Aktivieren.
+- **B.6.3:**
+  - `leak_test.py` hat jetzt `BAIT_CLASSES` und zwei neue persönliche Köder (Name und Gedächtnis-Fakt, im Vault und im Systemprompt).
+  - Neu sind auch der Groq-Gesprächsweg sowie `by_class` und `by_route` im Ergebnis.
+  - Ein Test belegt: Groq bekommt den Gesprächstext, aber keine Gedächtnis-Inhalte und keinen Schlüssel.
+- **Tests:** Lecktest MIT Schleuse 0 Treffer (geheim 0, vertraulich 0, persönlich 0), OHNE 46; Backend 2929 grün; Electron 320; `settings.json` unverändert.
+- **Nächster Schritt:** Erweiterungsschnittstelle.
