@@ -45,7 +45,7 @@ def test_repeated_requests_become_a_skill_suggestion_not_a_core_diff():
     assert entry["category"] == "new_extension" and entry["target_files"] == [] and entry["status"] == "proposed"
     assert entry["extension"]["files"]["skill.json"]["action"] == "research"
     assert entry["keywords"] == ["pegel"] and entry["examples"] == PEGEL
-    assert router.ask.call_args.kwargs["response_format"]["required"][:3] == ["worth_it", "skill_name", "keywords"]
+    assert router.ask.call_args.kwargs["response_format"]["required"][:3] == ["kind", "skill_name", "keywords"]
     assert self_optimize.generate_new_skill_suggestion(router) is None            # nie zweimal dieselbe Gruppe
     assert self_optimize.generate_new_skill_suggestion(_skill_router(worth_it=False)) is None
 

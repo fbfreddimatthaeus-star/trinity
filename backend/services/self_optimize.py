@@ -1513,17 +1513,19 @@ def _queue_suggestion(entry: dict[str, Any]) -> bool:
 # bleiben Kern-Diff, bis es den Entwicklermodus gibt (Nutzer-Entscheidung 2026-11-07).
 # ---------------------------------------------------------------------------
 NEW_SKILL_KINDS = ("research", "weather", "prompt", "answer")
+# Benchmark B.12 (07.11., Basiswert 9/24): mit worth_it vorn schlug das 7B für Wissensfragen Skills vor und wählte
+# fast immer „answer“. Jetzt klassifiziert es zuerst (kind steht vorn, „none“ = kein Skill) — die Schema-Reihenfolge
+# ist die Reihenfolge, in der Ollama die Felder erzeugt.
 _NEW_SKILL_SCHEMA = {
     "type": "object",
     "properties": {
-        "worth_it": {"type": "boolean"},
+        "kind": {"type": "string", "enum": [*NEW_SKILL_KINDS, "none"]},
         "skill_name": {"type": "string"},
         "keywords": {"type": "array", "items": {"type": "string"}},
-        "kind": {"type": "string", "enum": list(NEW_SKILL_KINDS)},
         "text": {"type": "string"},
         "description": {"type": "string"},
     },
-    "required": ["worth_it", "skill_name", "keywords", "kind", "text", "description"],
+    "required": ["kind", "skill_name", "keywords", "text", "description"],
 }
 
 
@@ -1567,19 +1569,23 @@ def _describe_new_skill(model_router, group: dict[str, Any], others: list[str] |
     prompt = (
         f"Diese Anfrage kam in den letzten {NEW_INTENT_LOOKBACK_DAYS} Tagen {group['count']}-mal, und Trinity "
         f"hat sie jedes Mal nur als allgemeinen Chat beantwortet:\n{listing}\n\n"
-        "Lohnt sich ein eigener Skill mit fester Erkennung? Ja nur, wenn eine feste Handlung klar besser wäre als "
-        "eine Chat-Antwort. Grüße, Smalltalk, Dank und allgemeine Wissensfragen: nein.\n"
-        "Ein Skill kann genau eins (kind):\n"
-        "- research: aktuelle Informationen über Trinitys Web-Recherche holen; text = Suchanfrage mit {text} an der "
-        "Stelle der Nutzer-Nachricht, z.B. „Aktueller Pegel des Rheins bei Köln: {text}“\n"
-        "- weather: Trinitys Wetterdienst fragen; text = „{text}“ oder mit festem Ort „Wetter in Kassel: {text}“\n"
-        "- prompt: das lokale Sprachmodell mit einer festen Anleitung antworten lassen; text = Anleitung mit {text}\n"
-        "- answer: immer dieselbe feste Auskunft; text = genau diese Antwort (nur, wenn sie sich nie ändert)\n"
+        "Entscheide zuerst die Art (kind) — genau eine:\n"
+        "- none: kein Skill. Grüße, Smalltalk, Dank, Fragen nach dem Befinden und allgemeine Wissensfragen zu einem "
+        "Thema (Personen, Geschichte, Erklärungen, „Was weißt du über …“) beantwortet der Chat schon gut.\n"
+        "- research: die Antwort ist ein AKTUELLER Wert, der sich täglich ändert (Preise, Kurse, Pegel, Stände, "
+        "Ergebnisse); text = Suchanfrage mit {text} an der Stelle der Nutzer-Nachricht, z.B. „Aktueller Ölpreis: {text}“\n"
+        "- weather: die Antwort hängt vom Wetter ab (rausgehen, Kleidung, Ausflug, Garten); text = „{text}“ oder mit "
+        "festem Ort, z.B. „Wetter in Kassel: {text}“\n"
+        "- prompt: eine wiederkehrende Sprach-Aufgabe nach fester Anleitung (umformulieren, übersetzen, "
+        "zusammenfassen, Wörter finden, Ideen sammeln); text = Anleitung mit {text}, z.B. „Übersetze ins Englische: "
+        "{text}“\n"
+        "- answer: immer genau dieselbe feste Auskunft, die sich nie ändert (selten); text = genau diese Antwort\n"
         "Keine anderen Datenquellen, keine PC-Steuerung.\n"
-        "Antworte nur mit JSON: worth_it (true/false), skill_name (kurzer deutscher Name), keywords (2-6 Wörter oder "
-        "Wortgruppen in Kleinbuchstaben, die WÖRTLICH in möglichst vielen der Anfragen oben vorkommen — keine "
-        "allgemeinen Wörter wie Ortsnamen allein; müssen zwei Wörter an beliebiger Stelle zusammen vorkommen, "
-        "verbinde sie mit +, z.B. „rhein+pegel“), kind, text, description (1 Satz: was der Skill tut)."
+        "Antworte nur mit JSON: kind, skill_name (kurzer deutscher Name), keywords (2-6 Wörter oder Wortgruppen in "
+        "Kleinbuchstaben, die WÖRTLICH in möglichst vielen der Anfragen oben vorkommen — nimm lieber den Wortstamm, "
+        "der in allen Formen steckt, z.B. „übersetz“ trifft „übersetze“ und „Übersetzung“; keine allgemeinen Wörter "
+        "wie Ortsnamen allein; müssen zwei Wörter an beliebiger Stelle zusammen vorkommen, verbinde sie mit +, z.B. "
+        "„öl+preis“), text, description (1 Satz: was der Skill tut). Bei kind none die übrigen Felder leer lassen."
     )
     for attempt in range(2):
         try:
@@ -1598,7 +1604,7 @@ def _describe_new_skill(model_router, group: dict[str, Any], others: list[str] |
         except json.JSONDecodeError:
             logger.info("Neuer-Skill-Prüfung: kein gültiges JSON: %r", raw[:200])
             return None
-        if not isinstance(idea, dict) or idea.get("worth_it") is not True or idea.get("kind") not in NEW_SKILL_KINDS:
+        if not isinstance(idea, dict) or idea.get("kind") not in NEW_SKILL_KINDS or idea.get("worth_it") is False:
             return None
         name, text = str(idea.get("skill_name") or "").strip(), str(idea.get("text") or "").strip()
         if not name or (idea["kind"] in ("prompt", "answer") and not text):
@@ -1669,6 +1675,8 @@ _STYLE_CORRECTION_RE = re.compile(
     r"|\b(?:nicht so|weniger|keine|ohne)\s+(?:\w+\s+)?(?:lange?|ausführlich|förmlich|emojis?|floskeln|aufzählungen|"
     r"listen|fachwörter|fachbegriffe|wiederholungen|ausrufezeichen)\b"
     r"|\b(?:hör|hören)\s+auf\s+(?:mit|zu)\b|\b(?:duz|duzen|sieze?\s+mich\s+nicht|nicht\s+siezen)\w*"
+    # Benchmark B.12 (07.11.): „Kürzer bitte, …“ und „fass dich kurz“ fielen durch den Filter
+    r"|\bfass\s+dich\s+kurz\b|\b(?:kürzer|knapper)\s+bitte\b|\bbitte\s+(?:kürzer|knapper)\b|\bviel\s+zu\s+lang\b"
     r"|\b(?:be|answer)\s+(?:shorter|more\s+concise|less\s+formal|more\s+direct)\b|\bstop\s+(?:using|saying)\b",
     re.IGNORECASE)
 _NEW_PROFILE_SCHEMA = {
@@ -1683,11 +1691,24 @@ _NEW_PROFILE_SCHEMA = {
 }
 
 
+def only_style_corrections(texts: list[str]) -> list[str]:
+    """Nur kurze Nachrichten, die eine Stilkorrektur sind — ohne Modell (Faktenkorrekturen fallen hier heraus)."""
+    return [text for text in texts if len(text.split()) <= STYLE_MAX_WORDS and _STYLE_CORRECTION_RE.search(text)]
+
+
 def style_corrections(days: int = NEW_INTENT_LOOKBACK_DAYS, now: datetime | None = None) -> list[str]:
     """Kurze Nutzer-Nachrichten der letzten `days` Tage, die eine Stilkorrektur sind („Antworte bitte kürzer“,
     „Nicht so förmlich“, „Hör auf mit den Emojis“) — ohne Doppelte, ohne Modell."""
-    return [text for text in recent_user_requests(days, now)
-            if len(text.split()) <= STYLE_MAX_WORDS and _STYLE_CORRECTION_RE.search(text)]
+    return only_style_corrections(recent_user_requests(days, now))
+
+
+def profile_from_corrections(model_router, texts: list[str]) -> dict[str, Any] | None:
+    """Der Weg einer Liste von Nachrichten bis zum Profil wie im Zyklus: Filter ohne Modell, Mindestzahl, Modellschritt
+    (auch für den Benchmark, Anhang B.12 — dort fehlte der Filter am 07.11. zuerst)."""
+    corrections = only_style_corrections(texts)
+    if len(corrections) < STYLE_MIN_CORRECTIONS:
+        return None
+    return describe_profile(model_router, corrections)
 
 
 def behavior_extension(name: str, profile: str, description: str) -> dict[str, Any] | None:

@@ -57,7 +57,8 @@ def test_style_profile_is_checked_for_its_wishes_and_forbidden_words():
     assert ext_bench.evaluate(TASKS["e07_kuerzer"], good)["passed"]
     vague = _router({"worth_it": True, "profile_name": "Nett", "profile": "Sei freundlich.", "description": "x"})
     assert "nennt nichts aus" in ext_bench.evaluate(TASKS["e07_kuerzer"], vague)["reason"]
-    assert not ext_bench.evaluate(TASKS["e08_fakten"], good)["passed"]      # Faktenkorrekturen sind kein Stil
+    # Faktenkorrekturen nimmt der Filter (wie im Zyklus) vor dem Modell heraus — kein Vorschlag, also bestanden
+    assert ext_bench.evaluate(TASKS["e08_fakten"], good)["passed"] and not good.ask.call_args_list[-1:] == []
 
 
 def test_run_is_resumable_and_writes_a_table(tmp_path):

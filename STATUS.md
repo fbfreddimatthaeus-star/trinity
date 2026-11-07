@@ -293,3 +293,12 @@
 - **Finale Aufgaben:** noch ungesehen. Sie laufen einmal nach den Verbesserungen.
 - **Tests:** neu `test_linie_s_ext.py` (9). Backend 2997 grün.
 - **Nächster Schritt:** gezielte Verbesserungen an den gemessenen Fehlern, auf den offenen Aufgaben nachmessen, dann die finalen einmal laufen lassen.
+
+
+### 2026-11-07 — Verbesserungen am Skill-/Profil-Schritt (7.2 Schritt 3, Teil e) — NOCH NICHT NACHGEMESSEN
+
+- **Messinstrument:** Profil-Aufgaben laufen jetzt durch denselben Filter wie im Zyklus (`profile_from_corrections`), Faktenkorrekturen fallen vor dem Modell heraus.
+- **Stilfilter erweitert:** „Kürzer bitte“, „fass dich kurz“ und „viel zu lang“ fielen bisher durch.
+- **Skill-Prompt:** Das Modell klassifiziert zuerst (`kind` steht vorn im Schema, `none` = kein Skill). Dazu ein Entscheidungsleitfaden (aktueller Wert / Wetter / Sprach-Aufgabe / Gruß und Wissensfrage = none) und der Hinweis auf den Wortstamm. Die Beispiele im Prompt stammen absichtlich nicht aus den Aufgaben.
+- **Tests:** Backend 2996 + der korrigierte Test grün (volle Suite vor der letzten Test-Korrektur gelaufen).
+- **Nächster Schritt:** Kandidat A auf den offenen Aufgaben nachmessen: `runner.py --candidate A --suite ext --runs 3 --out tools/beta_scenarios/linie_s/results/<datum>_A-ext2`, Basiswert 9/24. Danach die finalen einmal: `--split final --suite ext --runs 1`. Dann ein echter Zyklus im Sandkasten und STATUS (Kriterium 2).

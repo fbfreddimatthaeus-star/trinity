@@ -3,7 +3,7 @@
 Misst den Modellschritt der Selbstentwicklung auf Erweiterungen (7.2 Schritt 3) — genau die Funktionen, die der
 echte Zyklus benutzt:
     skill  wiederholte Anfragen -> Skill-Erweiterung   (self_optimize._describe_new_skill)
-    style  Stilkorrekturen      -> Verhaltens-Profil   (self_optimize.describe_profile)
+    style  Stilkorrekturen      -> Verhaltens-Profil   (self_optimize.profile_from_corrections: Filter + Modell)
 Bewertung ohne Modell-Richter:
     skill  Vorschlag ja/nein wie erwartet; Art (kind) passt; die Stichwörter erkennen mindestens 2/3 der ungesehenen
            Umformulierungen (positive) und keinen Gegensatz (negative); gültig nach extensions.load_extension
@@ -72,7 +72,8 @@ def evaluate(task: dict, router) -> dict:
             group = {"examples": task["requests"], "count": len(task["requests"])}
             idea = self_optimize._describe_new_skill(router, group, task.get("others") or [])
         else:
-            idea = self_optimize.describe_profile(router, task["corrections"])
+            # wie im Zyklus: erst der Filter ohne Modell, dann der Modellschritt (Messfehler vom 07.11. behoben)
+            idea = self_optimize.profile_from_corrections(router, task["corrections"])
     except Exception as exc:  # noqa: BLE001
         return {"passed": False, "reason": f"Fehler: {exc}"[:200], "detail": detail,
                 "seconds": round(time.monotonic() - started, 1)}
