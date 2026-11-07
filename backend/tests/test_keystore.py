@@ -121,3 +121,11 @@ def test_real_windows_credentials_round_trip_with_a_throwaway_entry():
     finally:
         assert real.delete(name)
     assert real.get(name) is None and real.delete(name)                     # zweimal löschen ist kein Fehler
+
+
+def test_purge_removes_every_trinity_entry_and_nothing_else(_fake_credentials):
+    keystore.extract(SETTINGS, persist=True)
+    _fake_credentials.data["Fremd/eintrag"] = "bleibt"
+    assert keystore.purge({"api_providers": {"eigener": {}}}) == 3
+    assert _fake_credentials.data == {"Fremd/eintrag": "bleibt"}
+    assert keystore.purge() == 0                                              # zweimal ist kein Fehler

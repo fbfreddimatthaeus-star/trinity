@@ -52,6 +52,17 @@ Außerdem hilfreich: ca. **10 GB freier Arbeitsspeicher** für das Standard-Mode
 
 Zum Beenden: „Beenden“ im Infobereich-Menü wählen und das Fenster **Trinity Backend** schließen.
 
+## Aktualisieren und Deinstallieren
+
+- **Aktualisieren:** Trinity beenden und `update.bat` starten. Mit `update.bat /check` siehst du nur, ob es etwas Neues gibt.
+  - Dein Gedächtnis, `config\settings.json`, die geschützten Schlüssel und deine Erweiterungen bleiben unberührt.
+  - Wurde am Programm selbst etwas geändert (von Hand oder durch Trinitys Selbstentwicklung), bricht das Update ab und zeigt die Dateien. Nichts wird still überschrieben.
+- **Deinstallieren:** Trinity beenden und `uninstall.bat` starten.
+  - Es entfernt die Programmteile (Python-Umgebung, Oberfläche, Sprachmodelle).
+  - Einstellungen, Schlüssel, Erweiterungen, Logs und den Gedächtnis-Ordner löscht es nur, wenn du es einzeln mit „j“ bestätigst.
+  - `uninstall.bat /dry` zeigt vorher, was passieren würde.
+  - Python, Node.js, Ollama und die Ollama-Modelle bleiben installiert.
+
 ## Häufige Probleme
 
 **Etwas klappt nicht und du willst es melden?** Erstelle ein **Diagnose-Paket**: im Trinity-Fenster links **Settings → Diagnose-Paket erstellen**, oder — wenn Trinity gar nicht startet — Doppelklick auf `diagnose.bat`. Es entsteht eine ZIP-Datei unter `outputs\diagnose\` mit den letzten Log-Zeilen, den Versionen und deinen Einstellungen **ohne** API-Keys, Tokens, PIN und Telegram-IDs; dein Gesprächsverlauf und deine Notizen sind nicht dabei. Diese eine Datei reicht (du kannst sie vorher selbst öffnen).

@@ -307,6 +307,9 @@ def test_the_core_answers_live_data_questions_without_a_model():
 
     core = make_core()
     core.router.ask = MagicMock()
+    # die Sitzungs-Kompression (Hintergrund) ruft das Modell, sobald der geteilte Test-Vault 10 Nachrichten hat
+    # (2026-11-07 je nach Testreihenfolge) - hier geht es nur um die Antwort auf die Live-Daten-Frage
+    core._compress_later = MagicMock()
     result = core.handle_user_text("Was steht heute in den Nachrichten?")
     assert result["text"] == user_messages.NO_LIVE_DATA and "weiß ich nicht" in result["text"]
     core.router.ask.assert_not_called()

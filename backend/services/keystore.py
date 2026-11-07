@@ -185,10 +185,31 @@ def store(path: str, value: str) -> bool:
     return _backend.set(target(path), value.strip()) and _backend.get(target(path)) == value.strip()
 
 
+KNOWN_PROVIDERS = ("openai", "groq", "mistral", "perplexity", "anthropic", "cohere", "together_ai", "gemini", "openrouter")
+
+
+def purge(settings: dict[str, Any] | None = None) -> int:
+    """Deinstallation (uninstall.bat, nur auf ausdrückliche Wahl): alle Trinity-Einträge löschen. Gibt die Zahl
+    gelöschter Einträge zurück."""
+    if _backend is None:
+        return 0
+    providers = set(KNOWN_PROVIDERS) | set((settings or {}).get("api_providers") or {})
+    paths = [*FIXED_SECRET_PATHS, *(f"api_providers.{name}.api_key" for name in sorted(providers))]
+    removed = 0
+    for path in paths:
+        if _backend.get(target(path)) is not None and _backend.delete(target(path)):
+            removed += 1
+    return removed
+
+
 def main(argv: list[str]) -> int:
-    """`set <pfad>`: Geheimnis von stdin lesen und speichern (nie als Argument — das stünde in der Prozessliste)."""
+    """`set <pfad>`: Geheimnis von stdin lesen und speichern (nie als Argument — das stünde in der Prozessliste).
+    `purge`: alle Trinity-Einträge löschen (Deinstallation)."""
+    if argv == ["purge"]:
+        print(f"{purge()} Einträge gelöscht")
+        return 0
     if len(argv) != 2 or argv[0] != "set":
-        print("Aufruf: python -m backend.services.keystore set <pfad>  (Geheimnis über stdin)", file=sys.stderr)
+        print("Aufruf: python -m backend.services.keystore set <pfad>  (Geheimnis über stdin) | purge", file=sys.stderr)
         return 2
     ok = store(argv[1], sys.stdin.read())
     print("ok" if ok else "fehler")
