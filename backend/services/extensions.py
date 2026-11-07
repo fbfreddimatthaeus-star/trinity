@@ -55,6 +55,11 @@ SKILL_ACTIONS = {
     "weather": ("weather", "service.weather", "Wetter"),
 }
 SKILL_QUERY_MAX_CHARS = 300
+# Security-Review 2026-11-07: Orchestrator.handle_research entscheidet am Text über echten Browser (Freigabe-Phrase),
+# URL-Navigation und Video-Auswertung. Die Vorlage ist der Teil, den die Erweiterung bestimmt — sie darf nichts davon
+# enthalten; so kommen Freigabe, URL und Video nur aus dem eigenen Text des Nutzers.
+_UNSAFE_QUERY_RE = re.compile(r"https?://|\bwww\.|\.(?:de|com|org|net|io|eu|info|tv)\b|browser|video|youtube",
+                              re.IGNORECASE)
 ORIGINS = {"self": "selbst erstellt", "marketplace": "Marketplace"}
 THEME_VARS = ("--bg", "--surface", "--surface-2", "--border", "--text", "--text-muted", "--accent", "--active")
 
@@ -186,6 +191,10 @@ def _check_skill(raw: bytes, errors: list[str]):
             return None
         if not isinstance(query, str) or "{text}" not in query or len(query) > SKILL_QUERY_MAX_CHARS:
             errors.append(f"„query“ muss {{text}} enthalten und höchstens {SKILL_QUERY_MAX_CHARS} Zeichen haben")
+            return None
+        if _UNSAFE_QUERY_RE.search(query.replace("{text}", "")):
+            errors.append("„query“ darf keine Adresse und keine Wörter wie Browser, Video oder YouTube enthalten — "
+                          "das entscheidet nur deine eigene Nachricht")
             return None
         skill.update(action=action, query=_CONTROL_RE.sub("", query.strip()))
         return skill
