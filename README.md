@@ -34,11 +34,15 @@ Außerdem hilfreich: ca. **10 GB freier Arbeitsspeicher** für das Standard-Mode
 1. **Doppelklick auf `start-trinity.bat`.** Es öffnen sich zwei Fenster:
    - **Trinity Backend** — läuft im Hintergrund. Bitte offen lassen (hier siehst du Fehlermeldungen).
    - **Trinity Oberfläche** — startet Trinitys Fenster. Solange Trinity noch hochfährt (auf einem schnellen PC wenige Sekunden, beim allerersten Start und auf langsameren Rechnern gern eine halbe Minute), zeigt es eine leuchtende Kugel und „Trinity startet...“. Sobald die Verbindung steht, verschwindet der Ladebildschirm von selbst.
-2. Beim allerersten Start erscheint der **Einrichtungsassistent** mit vier kurzen Schritten:
-   1. **Claude API Key** — *optional*. Ohne Key läuft Trinity nur lokal. Mit Key kann Trinity zusätzlich auf Claude ausweichen (z. B. wenn Ollama nicht läuft). Den Key bekommst du unter [console.anthropic.com](https://console.anthropic.com/settings/keys).
-   2. **Mikrofon** — wähle dein Mikrofon (im Zweifel „Standard“).
-   3. **Gedächtnis-Ordner** — hier speichert Trinity, was sie über dich lernt (Vorschlag: `C:\trinity-vault`).
-   4. **Sprachausgabe** — Windows-Stimme (schnell) oder XTTS (natürlicher, aber langsam ohne Grafikkarte).
+2. Beim allerersten Start erscheint der **Einrichtungsassistent** mit fünf kurzen Schritten:
+   1. **Hardware & Betriebsmodell** — Trinity erkennt Grafikkarte und Arbeitsspeicher und empfiehlt passende lokale Modelle. Fehlt eins, lädst du es mit „Laden“ (nur auf Knopfdruck, Ollama muss laufen). Danach wählst du das Betriebsmodell:
+      - **Lokal** (Standard, vorgewählt): alles bleibt auf dem PC.
+      - **Gemischt**: zusätzlich Cloud-Anbieter mit deinem Schlüssel, durch die Datenschleuse.
+      - **Cloudbasiert**: für PCs ohne passende Grafikkarte.
+   2. **Cloud-Schlüssel** — *optional*, nur für Gemischt/Cloudbasiert: Groq, Gemini, OpenRouter, Claude. Die Schlüssel liegen danach geschützt in der Windows-Anmeldeinformationsverwaltung („Trinity/…“), nie im Klartext in einer Datei.
+   3. **Mikrofon** — wähle dein Mikrofon (im Zweifel „Standard“).
+   4. **Gedächtnis-Ordner** — hier speichert Trinity, was sie über dich lernt (Vorschlag: `C:\trinity-vault`).
+   5. **Sprachausgabe** — Windows-Stimme (schnell) oder XTTS (natürlicher, aber langsam ohne Grafikkarte).
 3. Nach „Fertig“ startet Trinity kurz neu und öffnet ihr Fenster. Ab dann: einfach reden oder unten im Fenster tippen.
 4. **Trinity begrüßt dich — einmalig.** Sie sagt kurz „Hey, ich bin Trinity …“ und zeigt im Chat eine Übersicht: **Voice, Builder, Dashboard, Vision** — jeweils mit grünem Punkt (läuft) oder grauem Punkt (läuft nicht) und einer kurzen Erklärung, warum. Ein grauer Punkt ist kein Fehler, sondern nur ehrlich: zum Beispiel „Vision — LLaVA nicht installiert“. Die Begrüßung kommt nur beim ersten Start und wird danach nicht wiederholt.
 

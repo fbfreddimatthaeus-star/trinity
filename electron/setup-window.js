@@ -87,7 +87,9 @@ function registerIpc() {
 
   ipcMain.handle("setup-save", (event, answers) => {
     if (!isFromWizard(event) || !session) return { ok: false, error: "Nicht erlaubt." };
-    const { patch, errors, ok } = logic.buildPatch(answers, { markCompleted: session.markCompleted });
+    const { patch, errors, ok } = logic.buildPatch(answers, {
+      markCompleted: session.markCompleted, settings: settingsIO.loadSettings(),
+    });
     if (!ok) return { ok: false, errors };
     if (patch.memory) {
       const writable = logic.checkVaultWritable(patch.memory.vault_path);

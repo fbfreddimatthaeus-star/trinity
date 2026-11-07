@@ -29,9 +29,9 @@ const everythingExists = { exists: () => true };
 
 // ---------------------------------------------------------------------------
 describe("Wizard-Trigger: nur einmal, nur was noch fehlt", () => {
-  it("frische Installation (Example-Werte) zeigt den Wizard mit allen vier Schritten", () => {
+  it("frische Installation (Example-Werte) zeigt den Wizard mit allen fünf Schritten", () => {
     assert.equal(logic.wizardNeeded(FRESH, nothingExists), true);
-    assert.deepEqual(logic.stepsNeeded(FRESH, nothingExists), ["api_key", "microphone", "vault", "tts"]);
+    assert.deepEqual(logic.stepsNeeded(FRESH, nothingExists), ["hardware", "api_key", "microphone", "vault", "tts"]);
   });
 
   it("setup.completed=true unterdrückt den Wizard immer — auch mit Platzhalter-Key (Nutzer-Instanz)", () => {
@@ -45,6 +45,7 @@ describe("Wizard-Trigger: nur einmal, nur was noch fehlt", () => {
       stt: { input_device: "Mikrofon (Headset)" },
       memory: { vault_path: "C:\\mein-vault" },
       tts: { engine: "xtts" },
+      setup: { operating_mode: "local" },
     };
     assert.deepEqual(logic.stepsNeeded(settings, everythingExists), []);
     assert.equal(logic.wizardNeeded(settings, everythingExists), false);
@@ -56,6 +57,7 @@ describe("Wizard-Trigger: nur einmal, nur was noch fehlt", () => {
       stt: { input_device: null },
       memory: { vault_path: "C:\\vorhanden" },
       tts: { engine: "pyttsx3" },
+      setup: { operating_mode: "mixed" },
     };
     assert.deepEqual(logic.stepsNeeded(settings, everythingExists), ["microphone", "tts"]);
   });
@@ -67,7 +69,7 @@ describe("Wizard-Trigger: nur einmal, nur was noch fehlt", () => {
     for (const variant of ["C:\\trinity-vault", "c:\\TRINITY-VAULT\\", "C:/trinity-vault"]) {
       const settings = {
         anthropic: { api_key: "sk-ant-api03-echterkey123" }, stt: { input_device: "Mic" },
-        memory: { vault_path: variant }, tts: { engine: "xtts" },
+        memory: { vault_path: variant }, tts: { engine: "xtts" }, setup: { operating_mode: "local" },
       };
       assert.deepEqual(logic.stepsNeeded(settings, everythingExists), ["vault"], variant);
     }
@@ -76,7 +78,7 @@ describe("Wizard-Trigger: nur einmal, nur was noch fehlt", () => {
   it("ein selbst gewählter, vorhandener Vault-Ordner wird übersprungen", () => {
     const settings = {
       anthropic: { api_key: "sk-ant-api03-echterkey123" }, stt: { input_device: "Mic" },
-      memory: { vault_path: "D:\\Meine Notizen\\trinity" }, tts: { engine: "xtts" },
+      memory: { vault_path: "D:\\Meine Notizen\\trinity" }, tts: { engine: "xtts" }, setup: { operating_mode: "cloud" },
     };
     assert.deepEqual(logic.stepsNeeded(settings, everythingExists), []);
   });
@@ -130,7 +132,10 @@ describe("API-Key: Platzhalter, Format, Vorbelegung", () => {
 
   it("currentValues liefert sinnvolle Vorgaben (Standard-Vault, pyttsx3, Standard-Mikrofon)", () => {
     const values = logic.currentValues({});
-    assert.deepEqual(values, { hasKey: false, microphone: null, vaultPath: "C:\\trinity-vault", ttsEngine: "pyttsx3" });
+    assert.deepEqual(values, {
+      hasKey: false, providerKeys: { groq: false, gemini: false, openrouter: false }, operatingMode: "local",
+      microphone: null, vaultPath: "C:\\trinity-vault", ttsEngine: "pyttsx3",
+    });
   });
 });
 
@@ -454,7 +459,7 @@ describe("Setup-Renderer: CSP und sichere DOM-Nutzung", () => {
   });
 
   it("nennt die vier Schritte aus dem Auftrag: Key, Mikrofon, Vault (Standard C:\\trinity-vault), Sprachausgabe", () => {
-    for (const step of ["api_key", "microphone", "vault", "tts"]) assert.match(html, new RegExp(`data-step="${step}"`));
+    for (const step of ["hardware", "api_key", "microphone", "vault", "tts"]) assert.match(html, new RegExp(`data-step="${step}"`));
     assert.equal(logic.DEFAULT_VAULT_PATH, "C:\\trinity-vault");
     assert.match(html, /Windows-Stimme/);
     assert.match(html, /XTTS/);
@@ -497,5 +502,75 @@ describe("main.js: Wizard-Ablauf beim Start", () => {
   it("bleibt frei von Prozess-Import und Datei-Schreibzugriff (Logik liegt in eigenen Modulen)", () => {
     assert.ok(!/child_process/.test(main));
     assert.ok(!/writeFileSync/.test(main));
+  });
+});
+
+// ---------------------------------------------------------------------------
+// 2026-11-07 (Zieldatei 7.1 Kriterium 6): Hardware, Betriebsmodell, Schlüssel der Cloud-Anbieter
+describe("Betriebsmodell und Cloud-Schlüssel", () => {
+  it("ohne gewähltes Betriebsmodell kommt der Hardware-Schritt; ein gewähltes überspringt ihn", () => {
+    assert.ok(logic.stepsNeeded(FRESH, nothingExists).includes("hardware"));
+    assert.ok(!logic.stepsNeeded({ ...FRESH, setup: { operating_mode: "mixed" } }, nothingExists).includes("hardware"));
+  });
+
+  it("ein geschützter Schlüssel (@keystore) zählt als gesetzt — der Wert erreicht den Renderer nie", () => {
+    const settings = { api_providers: { groq: { api_key: "@keystore" } } };
+    assert.equal(logic.hasAnyCloudKey(settings), true);
+    assert.deepEqual(logic.currentValues(settings).providerKeys, { groq: true, gemini: false, openrouter: false });
+    assert.ok(!logic.stepsNeeded(settings, nothingExists).includes("api_key"));
+  });
+
+  it("Lokal schaltet jeden Cloud-Anbieter und die Spezialisten aus (Zieldatei 1.1)", () => {
+    const settings = { api_providers: { groq: { api_key: "@keystore", enabled: true } } };
+    const { patch, ok } = logic.buildPatch({ operatingMode: "local" }, { settings });
+    assert.ok(ok);
+    assert.equal(patch.routing_mode, "local_first");
+    assert.equal(patch.specialists.enabled, false);
+    assert.equal(patch.api_providers.groq.enabled, false);
+    assert.equal(patch.api_providers.openai.enabled, false);
+    assert.equal(patch.setup.operating_mode, "local");
+    assert.equal(patch.setup.completed, true);
+  });
+
+  it("Gemischt schaltet nur Anbieter mit Schlüssel ein — neue und schon gespeicherte", () => {
+    const settings = { api_providers: { gemini: { api_key: "@keystore" } } };
+    const { patch, ok } = logic.buildPatch({ operatingMode: "mixed", keys: { groq: "gsk_abcdefghijkl" } }, { settings });
+    assert.ok(ok);
+    assert.equal(patch.routing_mode, "hybrid");
+    assert.deepEqual(patch.api_providers.groq, { api_key: "gsk_abcdefghijkl", enabled: true });
+    assert.deepEqual(patch.api_providers.gemini, { enabled: true });
+    assert.equal(patch.api_providers.openai, undefined);
+  });
+
+  it("nur Schlüssel nachgetragen: im Gemischt-Betrieb ist der neue Anbieter gleich an", () => {
+    const { patch } = logic.buildPatch({ keys: { openrouter: "sk-or-v1-abcdefghij" } },
+      { settings: { setup: { operating_mode: "mixed" } } });
+    assert.deepEqual(patch.api_providers.openrouter, { api_key: "sk-or-v1-abcdefghij", enabled: true });
+  });
+
+  it("kaputte Schlüssel und unbekannte Betriebsmodelle werden abgelehnt", () => {
+    assert.equal(logic.buildPatch({ keys: { groq: "gsk mit leerzeichen" } }).ok, false);
+    assert.equal(logic.buildPatch({ keys: { groq: "kurz" } }).ok, false);
+    assert.equal(logic.buildPatch({ operatingMode: "turbo" }).ok, false);
+  });
+
+  it("der Hardware-Schritt: Lokal vorgewählt, Laden nur auf Knopfdruck, alles per textContent", () => {
+    const html = read("renderer", "setup.html");
+    const js = read("renderer", "setup.js");
+    assert.match(html, /<input type="radio" name="opmode" value="local" checked \/>/);
+    assert.match(js, /type: "hardware_get"/);
+    assert.match(js, /type: "model_pull", model: model\.name/);
+    assert.match(js, /button\.addEventListener\("click"/);
+    assert.ok(!/\.innerHTML\s*=/.test(js));
+    assert.match(read("setup-window.js"), /settings: settingsIO\.loadSettings\(\)/);
+  });
+});
+
+describe("Betriebsmodell: Vorwahl folgt dem tatsächlichen Betrieb", () => {
+  it("ohne gespeicherte Wahl: hybrid -> Gemischt, cloud_first -> Cloud, sonst Lokal", () => {
+    assert.equal(logic.currentValues({ routing_mode: "hybrid" }).operatingMode, "mixed");
+    assert.equal(logic.currentValues({ routing_mode: "cloud_first" }).operatingMode, "cloud");
+    assert.equal(logic.currentValues({ routing_mode: "local_first" }).operatingMode, "local");
+    assert.equal(logic.currentValues({ routing_mode: "hybrid", setup: { operating_mode: "local" } }).operatingMode, "local");
   });
 });

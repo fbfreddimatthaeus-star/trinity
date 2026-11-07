@@ -118,15 +118,49 @@
   </header>
 
   <main>
+    <!-- 2026-11-07 (Zieldatei 7.1 Kriterium 6): Hardware erkennen, Modelle empfehlen, Betriebsmodell wählen.
+         Inhalt der Hardware-Zeilen baut setup.js per DOM (textContent), nie per innerHTML. -->
+    <section class="step" data-step="hardware" hidden>
+      <div class="count"></div>
+      <h1>Hardware &amp; Betriebsmodell</h1>
+      <p id="hw-info">Erkenne Grafikkarte und Arbeitsspeicher …</p>
+      <p id="hw-rec" class="hint"></p>
+      <div id="hw-models"></div>
+      <div class="status" id="hw-status" aria-live="polite"></div>
+      <label>Betriebsmodell</label>
+      <label class="choice selected" id="mode-local">
+        <input type="radio" name="opmode" value="local" checked />
+        <span class="title">Lokal (Standard)</span>
+        <span class="desc">Alles bleibt auf diesem PC. Keine Inhalte an externe Modellanbieter.</span>
+      </label>
+      <label class="choice" id="mode-mixed">
+        <input type="radio" name="opmode" value="mixed" />
+        <span class="title">Gemischt</span>
+        <span class="desc">Lokal, dazu Cloud-Anbieter mit deinem Schlüssel für freigegebene Aufgaben (z.B. kurze Wissensfragen) — alles durch die Datenschleuse, Persönliches bleibt lokal.</span>
+      </label>
+      <label class="choice" id="mode-cloud">
+        <input type="radio" name="opmode" value="cloud" />
+        <span class="title">Cloudbasiert</span>
+        <span class="desc">Für PCs ohne passende Grafikkarte: Cloud-Anbieter zuerst. Auch dann gelten Datenschleuse und Freigaben.</span>
+      </label>
+      <p class="hint" id="mode-hint">Du kannst das später jederzeit ändern (Einrichtung öffnen oder Models-Panel).</p>
+    </section>
+
     <section class="step" data-step="api_key" hidden>
       <div class="count"></div>
-      <h1>Claude API Key <span style="opacity:.6">(optional)</span></h1>
-      <p>Trinity läuft standardmäßig komplett lokal über Ollama. Mit einem Anthropic API Key kann Trinity zusätzlich auf Claude ausweichen — zum Beispiel, wenn Ollama nicht läuft. Der Key bleibt nur auf diesem PC.</p>
-      <label for="api-key">API Key</label>
+      <h1>Cloud-Schlüssel <span style="opacity:.6">(optional)</span></h1>
+      <p>Nur für „Gemischt“ oder „Cloudbasiert“ nötig. Die Schlüssel liegen danach geschützt in der Windows-Anmeldeinformationsverwaltung, nie im Klartext in einer Datei.</p>
+      <label for="key-groq">Groq (kurze Fragen, schnell)</label>
+      <input id="key-groq" type="password" autocomplete="off" spellcheck="false" placeholder="gsk_…" />
+      <label for="key-gemini">Google Gemini (Bilder, große Dateien)</label>
+      <input id="key-gemini" type="password" autocomplete="off" spellcheck="false" placeholder="AIza…" />
+      <label for="key-openrouter">OpenRouter (Code der Selbstentwicklung, nur Gratis-Modelle)</label>
+      <input id="key-openrouter" type="password" autocomplete="off" spellcheck="false" placeholder="sk-or-…" />
+      <label for="api-key">Claude / Anthropic (optional)</label>
       <input id="api-key" type="password" autocomplete="off" spellcheck="false" placeholder="sk-ant-…" />
       <p class="hint" style="margin-top:8px"><button class="link" id="key-help" type="button">Wo bekomme ich einen Key?</button></p>
       <div class="status" id="key-status" aria-live="polite"></div>
-      <p class="hint">Kein Key? Kein Problem — „Ohne Key fortfahren“ nutzt nur das lokale Modell.</p>
+      <p class="hint">Kein Schlüssel? Kein Problem — „Ohne Key fortfahren“ nutzt nur die lokalen Modelle. Ein schon gespeicherter Schlüssel bleibt, wenn das Feld leer ist.</p>
       <button class="btn ghost" id="skip-key" type="button">Ohne Key fortfahren</button>
     </section>
 

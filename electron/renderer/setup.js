@@ -107,6 +107,70 @@
     }
   }
 
+  // ------------------------------------------- Hardware (2026-11-07, Kriterium 6)
+  const MODE_LABELS = { local: "Lokal", mixed: "Gemischt", cloud: "Cloudbasiert" };
+  const modelRows = new Map(); // Modellname -> { status, button }
+
+  function applyHardware(info) {
+    const gpu = (info.gpus || []).filter((g) => g.vram_gb).sort((a, b) => b.vram_gb - a.vram_gb)[0];
+    const gpuText = gpu ? `Grafikkarte: ${gpu.name} (${gpu.vram_gb} GB)` : "Keine passende Grafikkarte erkannt";
+    $("hw-info").textContent = `${gpuText} · Arbeitsspeicher: ${info.ram_gb ? `${info.ram_gb} GB` : "unbekannt"}`;
+    const rec = info.recommendation || {};
+    $("hw-rec").textContent = `${rec.text || ""} Empfohlenes Betriebsmodell: ${MODE_LABELS[rec.mode] || "Lokal"}.`;
+    const list = $("hw-models");
+    while (list.firstChild) list.removeChild(list.firstChild);
+    modelRows.clear();
+    for (const model of rec.models || []) {
+      const row = document.createElement("div");
+      row.className = "row";
+      row.style.alignItems = "center";
+      row.style.margin = "6px 0";
+      const text = document.createElement("span");
+      text.style.flex = "1";
+      text.textContent = `${model.name} — ${model.why} (${model.size_gb} GB)`;
+      const status = document.createElement("span");
+      status.className = "status";
+      status.style.margin = "0 8px";
+      row.append(text, status);
+      let button = null;
+      if (model.installed) {
+        setStatus(status, "installiert", "ok");
+      } else {
+        button = document.createElement("button");
+        button.className = "btn ghost";
+        button.type = "button";
+        button.textContent = "Laden";
+        button.disabled = info.ollama_reachable === false;
+        button.title = button.disabled ? "Ollama läuft nicht — erst Ollama starten." : `${model.size_gb} GB herunterladen`;
+        button.addEventListener("click", () => {
+          button.disabled = true;
+          setStatus(status, "startet …", "", true);
+          ws.send(JSON.stringify({ type: "model_pull", model: model.name }));
+        });
+        row.append(button);
+      }
+      modelRows.set(model.name, { status, button });
+      list.append(row);
+    }
+    if (info.ollama_reachable === false && (rec.models || []).some((m) => !m.installed)) {
+      setStatus($("hw-status"), "Ollama läuft gerade nicht — Modelle lassen sich laden, sobald es läuft.", "warn");
+    }
+  }
+
+  function applyPull(data) {
+    const row = modelRows.get(data.model);
+    if (!row) return;
+    if (data.type === "model_pull_progress") {
+      setStatus(row.status, `${Math.round((data.fraction || 0) * 100)} %`, "", true);
+    } else if (data.ok) {
+      setStatus(row.status, "installiert", "ok");
+      if (row.button) row.button.remove();
+    } else {
+      setStatus(row.status, data.message || "Fehler", "error");
+      if (row.button) row.button.disabled = false;
+    }
+  }
+
   // Verbindung zum Backend: wird bis zum Erfolg alle 2s neu versucht (das
   // Backend startet oft erst, wenn der Wizard schon offen ist).
   // B7 (2026-09-26): Token des Backends an die Adresse hängen (backend/main.py make_ws_token_check).
@@ -127,11 +191,16 @@
       setTimeout(connect, 2000);
       return;
     }
-    ws.onopen = () => ws.send(JSON.stringify({ type: "get_setup_info" }));
+    ws.onopen = () => {
+      ws.send(JSON.stringify({ type: "get_setup_info" }));
+      ws.send(JSON.stringify({ type: "hardware_get" }));
+    };
     ws.onmessage = (event) => {
       try {
         const data = JSON.parse(event.data);
         if (data.type === "setup_info") applySetupInfo(data);
+        else if (data.type === "hardware_info") applyHardware(data);
+        else if (data.type === "model_pull_progress" || data.type === "model_pull_done") applyPull(data);
       } catch (err) {
         /* ignorieren */
       }
@@ -143,6 +212,12 @@
   // -------------------------------------------------------- Schritt prüfen
   async function validateKeyStep() {
     const status = $("key-status");
+    // 2026-11-07: Schlüssel der Cloud-Anbieter — leer heißt „unverändert lassen“; geprüft wird im Main-Prozess
+    answers.keys = {};
+    for (const provider of ["groq", "gemini", "openrouter"]) {
+      const value = $(`key-${provider}`).value.trim();
+      if (value) answers.keys[provider] = value;
+    }
     const key = $("api-key").value.trim();
     if (!key) {
       answers.apiKey = ""; // leer = übersprungen (Key bleibt wie er war)
@@ -185,6 +260,9 @@
 
   async function validateCurrentStep() {
     switch (currentStep()) {
+      case "hardware":
+        answers.operatingMode = document.querySelector('input[name="opmode"]:checked').value;
+        return true;
       case "api_key":
         return validateKeyStep();
       case "microphone":
@@ -269,6 +347,20 @@
     if (state.values.hasKey) {
       $("api-key").placeholder = "Ein Key ist bereits gespeichert — leer lassen, um ihn zu behalten";
     }
+    for (const [provider, has] of Object.entries(state.values.providerKeys || {})) {
+      if (has) $(`key-${provider}`).placeholder = "gespeichert — leer lassen, um ihn zu behalten";
+    }
+    // Zieldatei 1.1: vorgewählt ist das gespeicherte Betriebsmodell, sonst Lokal — nie die Empfehlung
+    const mode = state.values.operatingMode || "local";
+    const modeRadio = document.querySelector(`input[name="opmode"][value="${mode}"]`);
+    if (modeRadio) modeRadio.checked = true;
+    const markMode = () => {
+      for (const m of ["local", "mixed", "cloud"]) {
+        $(`mode-${m}`).classList.toggle("selected", document.querySelector(`input[name="opmode"][value="${m}"]`).checked);
+      }
+    };
+    document.querySelectorAll('input[name="opmode"]').forEach((radio) => radio.addEventListener("change", markMode));
+    markMode();
     if (state.values.ttsEngine === "xtts") {
       document.querySelector('input[value="xtts"]').checked = true;
       $("tts-xtts").classList.add("selected");
@@ -279,6 +371,7 @@
     $("key-help").addEventListener("click", () => window.setupAPI.openExternal("https://console.anthropic.com/settings/keys"));
     $("skip-key").addEventListener("click", () => {
       $("api-key").value = "";
+      for (const provider of ["groq", "gemini", "openrouter"]) $(`key-${provider}`).value = "";
       unknownKeyPending = false;
       setStatus($("key-status"), "", "");
       onNext();

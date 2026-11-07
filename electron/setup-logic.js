@@ -14,9 +14,16 @@ const fs = require("fs");
 const path = require("path");
 
 const DEFAULT_VAULT_PATH = "C:\\trinity-vault";
-const ALL_STEPS = ["api_key", "microphone", "vault", "tts"];
+// 2026-11-07 (Zieldatei 7.1 Kriterium 6): erst Hardware & Betriebsmodell, dann die Schlüssel der Cloud-Anbieter
+const ALL_STEPS = ["hardware", "api_key", "microphone", "vault", "tts"];
 const TTS_ENGINES = ["pyttsx3", "xtts"];
 const KEY_PATTERN = /^sk-ant-[A-Za-z0-9_-]{10,}$/;
+// Zieldatei 1.1: Standard ist Lokal; ein Wechsel nur durch aktive Wahl des Nutzers
+const OPERATING_MODES = ["local", "mixed", "cloud"];
+const ROUTING_FOR_MODE = { local: "local_first", mixed: "hybrid", cloud: "cloud_first" };
+// Key-Felder im Setup (Vorbelegung der Ziel-Architektur, Anhang A.5); Claude bleibt das eigene Feld apiKey
+const SETUP_KEY_PROVIDERS = ["groq", "gemini", "openrouter"];
+const ALL_PROVIDERS = ["openai", "groq", "mistral", "perplexity", "anthropic", "cohere", "together_ai", "gemini", "openrouter"];
 const ILLEGAL_PATH_CHARS = /[<>"|?*\x00-\x1f]/;
 const PROTECTED_DIRS = ["c:\\windows", "c:\\program files", "c:\\program files (x86)"];
 
@@ -29,6 +36,16 @@ function isPlaceholderKey(key) {
 
 function hasRealApiKey(settings) {
   return !isPlaceholderKey(settings && settings.anthropic && settings.anthropic.api_key);
+}
+
+// Hat der Anbieter schon einen Schlüssel? "@keystore" (geschützter Speicher) zählt als gesetzt — nie der Wert selbst.
+function providerHasKey(settings, provider) {
+  const entry = settings && settings.api_providers && settings.api_providers[provider];
+  return !isPlaceholderKey(entry && entry.api_key);
+}
+
+function hasAnyCloudKey(settings) {
+  return hasRealApiKey(settings) || ALL_PROVIDERS.some((p) => providerHasKey(settings, p));
 }
 
 function looksLikeAnthropicKey(key) {
@@ -45,7 +62,9 @@ function normalizeWinPath(value) {
 // ausgelieferter Standardwert.
 function stepsNeeded(settings, { exists = fs.existsSync } = {}) {
   const steps = [];
-  if (!hasRealApiKey(settings)) steps.push("api_key");
+  const mode = settings && settings.setup && settings.setup.operating_mode;
+  if (!OPERATING_MODES.includes(mode)) steps.push("hardware");
+  if (!hasAnyCloudKey(settings)) steps.push("api_key");
   const device = settings && settings.stt && settings.stt.input_device;
   if (!device || !String(device).trim()) steps.push("microphone");
   const vault = settings && settings.memory && settings.memory.vault_path;
@@ -81,8 +100,14 @@ function currentValues(settings) {
   const memory = (settings && settings.memory) || {};
   const stt = (settings && settings.stt) || {};
   const tts = (settings && settings.tts) || {};
+  const setup = (settings && settings.setup) || {};
   return {
     hasKey: hasRealApiKey(settings),
+    providerKeys: Object.fromEntries(SETUP_KEY_PROVIDERS.map((p) => [p, providerHasKey(settings, p)])),
+    // ohne gespeicherte Wahl: der tatsächliche Betrieb (routing_mode) — „Einrichtung öffnen“ darf eine laufende
+    // Gemischt-Instanz nicht still auf Lokal zurückstellen; eine neue Installation (local_first) bleibt Lokal
+    operatingMode: OPERATING_MODES.includes(setup.operating_mode) ? setup.operating_mode
+      : ({ hybrid: "mixed", cloud_first: "cloud" }[settings && settings.routing_mode] || "local"),
     microphone: stt.input_device ? String(stt.input_device) : null,
     vaultPath: memory.vault_path ? String(memory.vault_path) : DEFAULT_VAULT_PATH,
     ttsEngine: TTS_ENGINES.includes(tts.engine) ? tts.engine : "pyttsx3",
@@ -133,7 +158,7 @@ function checkVaultWritable(dir, fsApi = fs) {
 
 // Antworten des Wizards -> Patch für settings.json. Whitelist: NUR diese
 // Felder können den Wizard verlassen, alles andere im Aufruf wird ignoriert.
-function buildPatch(answers, { markCompleted = true } = {}) {
+function buildPatch(answers, { markCompleted = true, settings = {} } = {}) {
   const input = answers || {};
   const patch = {};
   const errors = {};
@@ -143,6 +168,45 @@ function buildPatch(answers, { markCompleted = true } = {}) {
       patch.anthropic = { api_key: input.apiKey.trim() };
     } else {
       errors.apiKey = "Das sieht nicht wie ein Anthropic API Key aus (sollte mit sk-ant- beginnen).";
+    }
+  }
+  // Schlüssel der Cloud-Anbieter (2026-11-07): settings-io legt sie geschützt ab (secret-store.js), nie im Klartext
+  const keys = input.keys && typeof input.keys === "object" ? input.keys : {};
+  const newKeys = [];
+  for (const provider of SETUP_KEY_PROVIDERS) {
+    const raw = typeof keys[provider] === "string" ? keys[provider].trim() : "";
+    if (!raw) continue;
+    if (raw.length < 10 || raw.length > 400 || /[\s\u0000-\u001f\u007f]/.test(raw)) {
+      errors.apiKey = `Der Schlüssel für ${provider} sieht nicht richtig aus (Leerzeichen oder zu kurz?).`;
+      continue;
+    }
+    patch.api_providers = patch.api_providers || {};
+    patch.api_providers[provider] = { api_key: raw };
+    newKeys.push(provider);
+  }
+  // Betriebsmodell (Zieldatei 1.1): Lokal schaltet jeden Cloud-Anbieter und die Spezialisten aus; Gemischt und
+  // Cloud schalten nur Anbieter mit Schlüssel ein — gesendet wird trotzdem nur, was die Datenschleuse erlaubt.
+  if (input.operatingMode !== undefined) {
+    if (!OPERATING_MODES.includes(input.operatingMode)) {
+      errors.operatingMode = "Unbekanntes Betriebsmodell.";
+    } else {
+      const mode = input.operatingMode;
+      patch.setup = { operating_mode: mode };
+      patch.routing_mode = ROUTING_FOR_MODE[mode];
+      patch.specialists = { enabled: mode !== "local" };
+      patch.api_providers = patch.api_providers || {};
+      for (const provider of ALL_PROVIDERS) {
+        const keyed = newKeys.includes(provider) || providerHasKey(settings, provider);
+        if (mode === "local" || keyed) {
+          patch.api_providers[provider] = { ...(patch.api_providers[provider] || {}), enabled: mode !== "local" };
+        }
+      }
+    }
+  } else {
+    // nur Schlüssel nachgetragen: im gewählten Gemischt/Cloud-Betrieb ist der neue Anbieter gleich eingeschaltet
+    const current = settings && settings.setup && settings.setup.operating_mode;
+    if (current === "mixed" || current === "cloud") {
+      for (const provider of newKeys) patch.api_providers[provider].enabled = true;
     }
   }
   if (Object.prototype.hasOwnProperty.call(input, "microphone")) {
@@ -160,7 +224,7 @@ function buildPatch(answers, { markCompleted = true } = {}) {
   }
 
   const ok = Object.keys(errors).length === 0;
-  if (ok && markCompleted) patch.setup = { completed: true };
+  if (ok && markCompleted) patch.setup = { ...(patch.setup || {}), completed: true };
   return { patch, errors, ok };
 }
 
@@ -168,8 +232,12 @@ module.exports = {
   DEFAULT_VAULT_PATH,
   ALL_STEPS,
   TTS_ENGINES,
+  OPERATING_MODES,
+  SETUP_KEY_PROVIDERS,
   isPlaceholderKey,
   hasRealApiKey,
+  providerHasKey,
+  hasAnyCloudKey,
   looksLikeAnthropicKey,
   stepsNeeded,
   wizardNeeded,
