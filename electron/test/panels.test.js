@@ -135,6 +135,15 @@ describe("Models/Connect/Skills — IPC und Inhalte", () => {
     assert.match(src, /else if \(p\.key_set && p\.sdk_available\) ctx\.send\(\{ type: "provider_models"/);
   });
 
+  it("Models-Panel: Modell je Aufgabe mit gesperrten Zielen samt Grund (Kriterium 4, 2026-11-07)", () => {
+    const src = panelSources["renderer/panel-models.js"];
+    assert.match(src, /P\.section\("Modell je Aufgabe"/);
+    assert.match(src, /opt\.disabled = !o\.available/);
+    assert.match(src, /type: "routing_set", task: c\.task, provider, model/);
+    assert.match(src, /"routing_saved"/);
+    assert.ok(!/nur in config\/settings\.json gespeichert/.test(src), "alter Hinweis zum Klartext-Speicher ist weg");
+  });
+
   it("Connect-Panel: Kopieren per IPC, Geräte entfernen, Live-Feed", () => {
     const src = panelSources["renderer/panel-connect.js"];
     assert.match(preload, /copyToClipboard: \(text\) => ipcRenderer\.invoke\("copy-to-clipboard", text\)/);

@@ -1,0 +1,67 @@
+"""Modell je Aufgabenklasse im Models-Panel (Zieldatei 7.1 Kriterium 4, 2026-11-07): wählbar sind installierte
+lokale Modelle und Cloud-Anbieter mit Key, soweit die Datenschleuse den Weg für die Aufgabe erlaubt."""
+from __future__ import annotations
+
+import json
+
+from backend.services import config
+from backend.tests.test_main_panels import ask, make_core
+
+
+def _core():
+    core = make_core(api_providers={
+        "groq": {"api_key": "gsk-geheim-123456789", "enabled": True},
+        "gemini": {"api_key": "AIza-geheim-123456789", "enabled": True, "default_model": "gemini-flash-latest"},
+    })
+    core.health["models"] = ["qwen2.5:7b", "llama3.1:8b"]
+    core.cloud.sdk_available = lambda name: True            # Pakete sind hier egal — es geht um Key und Schleuse
+    return core
+
+
+def _choices(core):
+    info = ask(core, {"type": "providers_get"})[0]
+    return {c["task"]: c for c in info["task_routing"]}
+
+
+def _option(choice, provider, model=None):
+    return next(o for o in choice["options"] if o["provider"] == provider and (model is None or o["model"] == model))
+
+
+def test_every_task_class_lists_local_models_and_cloud_with_reasons():
+    choices = _choices(_core())
+    assert list(choices) == ["default", "quick", "reasoning", "decision", "code", "learn", "goal_planning", "research"]
+    default = choices["default"]
+    assert _option(default, "ollama", "llama3.1:8b")["available"]
+    assert _option(default, "groq")["available"]                                # Gespräch -> Groq erlaubt (4.5)
+    gemini = _option(default, "gemini")
+    assert not gemini["available"] and "Gespräche" in gemini["reason"]          # Schleuse sperrt Gespräche zu Gemini
+    assert _option(choices["code"], "gemini")["available"]                      # Code darf zum Code-Anbieter
+    assert _option(default, "openai")["reason"] == "kein Key"
+    assert "geheim" not in json.dumps(choices)                                  # nie ein Schlüssel im Panel
+
+
+def test_choosing_an_available_model_is_saved_and_used_at_once():
+    core = _core()
+    reply = ask(core, {"type": "routing_set", "task": "reasoning", "provider": "ollama", "model": "llama3.1:8b"})
+    assert reply[0]["type"] == "routing_saved" and reply[0]["ok"] is True
+    saved = json.loads(config.SETTINGS_PATH.read_text(encoding="utf-8"))
+    assert saved["llm_routing"]["reasoning"] == {"provider": "ollama", "model": "llama3.1:8b"}
+    assert core.router._routing_entry("reasoning") == ("llama3.1:8b", "ollama")
+    assert reply[1]["type"] == "providers_info"
+
+
+def test_a_blocked_or_unknown_target_is_refused():
+    core = _core()
+    blocked = ask(core, {"type": "routing_set", "task": "default", "provider": "gemini", "model": "gemini-flash-latest"})[0]
+    assert blocked["ok"] is False and "Gespräche" in blocked["message"]
+    assert ask(core, {"type": "routing_set", "task": "default", "provider": "ollama", "model": "gibtsnicht:1b"})[0]["ok"] is False
+    assert ask(core, {"type": "routing_set", "task": "kaputt", "provider": "ollama", "model": "qwen2.5:7b"})[0]["ok"] is False
+
+
+def test_a_missing_local_model_and_claude_without_key_are_flagged():
+    core = _core()
+    core.router.routing["decision"] = "mistral:7b"
+    core.router.routing["research"] = "claude"
+    choices = _choices(core)
+    assert not choices["decision"]["available"] and "nicht installiert" in choices["decision"]["note"]
+    assert "ohne Key" in choices["research"]["note"]

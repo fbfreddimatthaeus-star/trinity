@@ -76,6 +76,39 @@
     return line;
   }
 
+  // Eine Aufgabenklasse: Auswahl aus installierten lokalen Modellen und Cloud-Anbietern. Nicht verfügbare Ziele
+  // (kein Key, aus, von der Datenschleuse gesperrt) stehen ausgegraut mit Grund da — das Backend prüft dasselbe.
+  function taskRow(ctx, c) {
+    const select = h("select", { class: "sp-select sp-grow", attrs: { "aria-label": `Modell für ${c.label}` } });
+    let found = false;
+    for (const o of c.options || []) {
+      const opt = h("option", { value: JSON.stringify([o.provider, o.model]), text: o.available ? o.label : `${o.label} — ${o.reason}` });
+      opt.disabled = !o.available;
+      if (o.provider === c.provider && (o.model === c.model || c.provider !== "ollama")) {
+        opt.selected = true;
+        found = true;
+      }
+      select.appendChild(opt);
+    }
+    if (!found) {
+      select.insertBefore(h("option", { value: "", text: `${c.provider} ${c.model || ""} (nicht wählbar)`.trim() }), select.firstChild);
+      select.value = "";
+    }
+    const status = statusLine(`_task_${c.task}`);
+    select.addEventListener("change", () => {
+      if (!select.value) return;
+      const [provider, model] = JSON.parse(select.value);
+      note(`_task_${c.task}`, "Speichere …", "");
+      ctx.send({ type: "routing_set", task: c.task, provider, model });
+    });
+    return h("div", { class: "sp-card" }, [
+      h("div", { class: "sp-row between" }, [h("span", { class: "sp-card-title", text: c.label }), c.available ? null : P.badge("prüfen", "warn")]),
+      select,
+      c.note ? h("div", { class: "sp-muted sp-small", text: c.note }) : null,
+      status,
+    ]);
+  }
+
   function render(ctx) {
     if (!refs || !lastInfo) return;
     const info = lastInfo;
@@ -93,6 +126,10 @@
       on: { click: () => save(ctx, { routing_mode: select.value }, "_mode") },
     });
     refs.mode.append(h("div", { class: "sp-row" }, [select, saveMode]), desc, modeStatus);
+
+    // --- Modell je Aufgabe (Zieldatei 7.1 Kriterium 4, 2026-11-07) ---
+    clear(refs.tasks);
+    for (const c of info.task_routing || []) refs.tasks.appendChild(taskRow(ctx, c));
 
     // --- Lokal ---
     clear(refs.local);
@@ -298,18 +335,23 @@
   P.register("models", {
     title: "Models",
     subtitle: "Lokale Modelle, Cloud-Provider und Routing",
-    messages: ["providers_info", "provider_test_result", "provider_models_result", "fugu_info", "fugu_mode_saved", "colibri_test_result", "fugu_progress", "fugu_result"],
+    messages: ["providers_info", "provider_test_result", "provider_models_result", "fugu_info", "fugu_mode_saved", "colibri_test_result", "fugu_progress", "fugu_result", "routing_saved"],
     open(ctx) {
       const mode = h("div", { class: "sp-list" });
       const local = h("div", { class: "sp-list" });
       const providers = h("div", { class: "sp-list" }, [h("div", { class: "sp-empty", text: "Lade Provider …" })]);
       const fugu = h("div", { class: "sp-list" });
-      refs = { mode, local, providers, fugu };
+      const tasks = h("div", { class: "sp-list" });
+      refs = { mode, tasks, local, providers, fugu };
       ctx.body.append(
         P.section("Routing-Modus", [mode]),
+        P.section("Modell je Aufgabe", [
+          h("div", { class: "sp-muted sp-small", text: "Lokal bleibt alles auf dem PC. Cloud-Anbieter nur mit Key und nur, wenn die Datenschleuse den Weg für diese Aufgabe erlaubt." }),
+          tasks,
+        ]),
         P.section("Lokal (Ollama)", [local]),
         P.section("Cloud-Provider", [
-          h("div", { class: "sp-muted sp-small", text: "Keys werden nur in config/settings.json gespeichert (nicht in Git) und nie angezeigt." }),
+          h("div", { class: "sp-muted sp-small", text: "Keys liegen geschützt in der Windows-Anmeldeinformationsverwaltung (nie in Git, nie im Klartext in settings.json) und werden nie angezeigt." }),
           providers,
         ]),
         P.section("Fugu · Jev · Colibri", [fugu])
@@ -328,6 +370,10 @@
         lastInfo = data;
         modelLists.clear();   // nach Speichern/Neuladen: Key oder Modell kann sich geändert haben
         if (ctx.isOpen("models")) render(ctx);
+        return;
+      }
+      if (data.type === "routing_saved") {
+        note(`_task_${data.task}`, data.message || (data.ok ? "Gespeichert." : "Nicht gespeichert."), data.ok ? "ok" : "err");
         return;
       }
       if (data.type === "provider_models_result") {

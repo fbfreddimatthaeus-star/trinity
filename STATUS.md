@@ -13,7 +13,8 @@
   - Stimme: Deutsch 0 % Wortfehler; Wake-Word 6/6 ohne Fehlalarm.
 - **Echte Nutzung ruht seit 01.11.** Der Tagestest ist deaktiviert.
 - **Erweiterungsschnittstelle steht** (7.2 Schritt 2, Kriterium 1), und die **Selbstentwicklung legt neue Befehle und Stilwünsche als Erweiterung an** (7.2 Schritt 3, Kriterium 2). Beides ist am 07.11. echt geprüft (Verlauf).
-- **Nächster Schritt:** 7.2 Schritt 4. Key-Slots mit geschütztem Speicher und Migration aus `settings.json` (Kriterium 3), dann Modellauswahl (4) und vollständige Datenschleuse (5).
+- **7.2 Schritt 4 abgeschlossen** (Kriterien 3–5): Schlüssel geschützt und migriert, Modell je Aufgabe im Panel, Datenschleuse mit Lecktest je Datenklasse.
+- **Nächster Schritt:** 7.2 Schritt 5 (Hardware-Erkennung, Setup, Installation und Updates, Einstellungsoberfläche). Vorher kommen gebündelte Fragen an dich.
 
 ## Umgebung (dieser PC)
 
@@ -78,7 +79,7 @@
 | 1 | Erweiterungssystem | IMPLEMENTIERT | Manifest, Loader, Prüfung von Rechten und Hash, Freigabe genau des gezeigten Stands, Aktivieren/Deaktivieren/Löschen im HUD (07.11.). Grenzen: unten |
 | 2 | Selbstentwicklung über Erweiterungen | IMPLEMENTIERT | neue Befehle werden Skill-, Stilkorrekturen Verhaltens-Erweiterungen; Prüfung, Telegram-Freigabe, Rollback im Panel; echter Zyklus im Sandkasten bestanden (07.11.). Fehlerbehebungen am Kern bleiben Kern-Diff bis zum Entwicklermodus (deine Entscheidung) |
 | 3 | Key-Slots | IMPLEMENTIERT (installierte Instanz) | Slots + Test-Knopf im Models-Panel; Schlüssel in der Windows-Anmeldeinformationsverwaltung (`Trinity/…`), in `settings.json` nur `@keystore`; Migration beim Start (07.11.). Fehlt: verschlüsselter Speicher mit Passphrase für Portable (Kriterium 10) |
-| 4 | Modellauswahl | PROTOTYP | `llm_routing` je Aufgabe, Modelllisten nur für Gemini/Groq/OpenRouter live geprüft |
+| 4 | Modellauswahl | IMPLEMENTIERT | Models-Panel „Modell je Aufgabe“: 8 Aufgabenklassen, installierte lokale Modelle und Cloud-Anbieter; gesperrt mit Grund (kein Key, aus, Paket fehlt, Datenschleuse); wirkt sofort (07.11.) |
 | 5 | Datenschleuse | IMPLEMENTIERT | — |
 | 6 | Hardware-Erkennung, Setup | PROTOTYP | Setup hat 4 Schritte (Claude-Key optional, Mikrofon, Vault, Stimme). Fehlt: GPU/RAM-Erkennung, Modellempfehlung, Wahl des Betriebsmodells, Gemini-/OpenRouter-/Groq-Keys im Setup |
 | 7 | Installation, Updates | PROTOTYP | `install.bat`/`diagnose.bat` da; Deinstallation und Update-Weg fehlen |
@@ -165,8 +166,8 @@
 - Linie S: Trinity echt nutzen, die Wochenfrage und die drei offenen Wirkungs-Rückfragen in Telegram beantworten.
 - Tagestest wieder an? In einer PowerShell als Administrator: `Enable-ScheduledTask -TaskName "Trinity Tagestest"`.
 **Claude:**
-1. 7.2 Schritt 4: Key-Slots (Windows Credential Manager bzw. DPAPI, Migration aus `settings.json` inkl. Sandkasten-Kopien und Sicherung im Privatordner), Modellauswahl, vollständige Datenschleuse.
-2. Danach 7.2 Schritte 5–7.
+1. 7.2 Schritt 5: Hardware-Erkennung, Setup, Installation/Updates, Einstellungsoberfläche (Kriterien 6–8).
+2. Danach 7.2 Schritte 6–7.
 
 ## Verlauf
 
@@ -344,3 +345,17 @@
 - **Grenzen:** Sandkästen lesen aus dem echten Speicher und speichern in ihrer Temp-Datei wie bisher im Klartext, gelöscht nach dem Lauf. Portable braucht einen eigenen, verschlüsselten Speicher mit Passphrase (Kriterium 10, später).
 - **Tests:** neu `test_keystore.py` (12, davon ein echter Rundlauf mit Wegwerf-Eintrag) und `secret-store.test.js` (7). Backend 3010, Electron 329.
 - **Nächster Schritt:** 7.2 Schritt 4, Rest. Modellauswahl je Aufgabenklasse mit Verfügbarkeitsprüfung (Kriterium 4) und Abgleich der Datenschleuse mit 4.5 (Kriterium 5).
+
+
+### 2026-11-07 (spät) — Modell je Aufgabe im Models-Panel (7.2 Schritt 4, Kriterium 4)
+
+- **Backend (`_routing_choices`, WS `routing_set`):** je Aufgabenklasse die Ziele.
+  - Klassen: Gespräch, kurze Fragen, Erklären, Entscheidungen, Code, Lernen, Ziele, Recherche.
+  - Ziele: installierte Ollama-Modelle und Cloud-Anbieter. Gesperrt mit Grund: kein Key, ausgeschaltet, Paket fehlt oder `DataGate.blocked_reason` (z.B. Gespräche nur zu Groq).
+  - Gespeichert wird nur ein verfügbares Ziel, als `llm_routing.<klasse> = {provider, model}`; es wirkt sofort.
+  - Ein nicht installiertes Modell oder „claude“ ohne Key steht als Hinweis an der Karte.
+- **Panel:** Abschnitt „Modell je Aufgabe“ mit Auswahlfeld je Klasse und Statuszeile. Der Hinweis zum Speicher der Keys ist aktualisiert.
+- **Live im HUD (Sandkasten):** 8 Karten, gesperrte Ziele mit Grund, Claude-Hinweis bei Recherche. Umstellen auf llama3.1:8b gespeichert und angezeigt, 0 Konsolenfehler. Der Sandkasten ist gelöscht.
+- **Grenze:** Ein Sandkasten speichert die aufgelösten Schlüssel im Klartext in seine Temp-Datei, wie vor der Migration. Deshalb immer löschen (`runner.py` macht das selbst).
+- **Tests:** neu `test_main_routing.py` (4). Backend 3014 grün, Electron 330.
+- **Nächster Schritt:** 7.2 Schritt 5. Vorher kommen gebündelte Fragen an dich.

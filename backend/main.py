@@ -287,12 +287,21 @@ PANEL_WS_HANDLERS = {
     # 2026-09-26 (B4) — Diagnose-Paket für Tester (Settings-Panel)
     "diagnostics_create": "_ws_diagnostics_create",
     "diagnostics_open": "_ws_diagnostics_open",
+    # 2026-11-07 — Modell je Aufgabenklasse (Zieldatei 7.1 Kriterium 4)
+    "routing_set": "_ws_routing_set",
     # 2026-11-07 — Erweiterungen (Zieldatei 5, 1.0-Kriterium 1)
     "extensions_get": "_ws_extensions_get",
     "extension_activate": "_ws_extension_activate",
     "extension_deactivate": "_ws_extension_deactivate",
     "extension_delete": "_ws_extension_delete",
 }
+
+# Zieldatei 7.1 Kriterium 4 (2026-11-07): diese Aufgabenklassen wählt der Nutzer im Models-Panel (llm_routing)
+ROUTING_CLASSES = (
+    ("default", "Gespräch und Alltag"), ("quick", "Kurze Fragen"), ("reasoning", "Erklären und Warum-Fragen"),
+    ("decision", "Entscheidungen"), ("code", "Code im Chat"), ("learn", "Lernen"), ("goal_planning", "Ziele planen"),
+    ("research", "Recherche zusammenfassen"),
+)
 
 # Nur Fallback, falls der Obsidian-Vault (noch) nicht erreichbar ist (Regel 10)
 # — im Normalfall liefert MemoryService.get_context() identity.md + Fakten +
@@ -3257,7 +3266,67 @@ class TrinityCore:
                 "code": self.router.code_model,
             },
             "llm_routing": {k: v for k, v in self.router.routing.items() if isinstance(v, (str, dict))},
+            "task_routing": self._routing_choices(),
         }
+
+    def _routing_choices(self) -> list[dict]:
+        """Zieldatei 7.1 Kriterium 4: je Aufgabenklasse die wählbaren Modelle — installierte lokale und Cloud-Anbieter.
+        Nicht verfügbar (mit Grund): kein Key, ausgeschaltet, oder die Datenschleuse sperrt den Weg für diese Aufgabe
+        (z.B. Gespräche nur zu Groq, Zieldatei 4.5). Prüft Verfügbarkeit, nicht Qualität."""
+        from backend.services.data_gate import DataGate
+
+        gate = DataGate(self.settings)
+        installed = [str(m) for m in self.health.get("models") or [] if str(m).strip()]
+        providers = [p for p in self.cloud.status() if isinstance(p, dict) and p.get("name")]
+        choices = []
+        for task, label in ROUTING_CLASSES:
+            model, provider = self.router._routing_entry(task)
+            options = [{"provider": "ollama", "model": m, "label": f"{m} · lokal", "available": True, "reason": ""}
+                       for m in installed]
+            for p in providers:
+                if not p.get("key_set"):
+                    reason = "kein Key"
+                elif not p.get("enabled"):
+                    reason = "ausgeschaltet"
+                elif not p.get("sdk_available"):
+                    reason = "Python-Paket fehlt"
+                else:
+                    reason = gate.blocked_reason(p["name"], task) or ""
+                default_model = str(p.get("default_model") or "")
+                options.append({"provider": p["name"], "model": default_model, "available": not reason, "reason": reason,
+                                "label": f"{p.get('label') or p['name']} · {default_model or 'Standard'} · API"})
+            current = next((o for o in options if o["provider"] == provider
+                            and (o["model"] == model or provider != "ollama")), None)
+            note = ""
+            if provider == "ollama" and model not in installed:
+                note = f"{model} ist nicht installiert — Trinity nimmt dann das Rückfallmodell"
+            elif current is not None and not current["available"]:
+                note = f"{current['label']}: {current['reason']}"
+            elif current is None and provider == "claude":
+                note = "Claude ist eingetragen, aber ohne Key — Trinity antwortet hier lokal"
+            elif current is None:
+                note = f"{provider} {model}".strip() + " ist kein wählbares Ziel"
+            choices.append({"task": task, "label": label, "provider": provider, "model": model,
+                            "available": not note, "note": note, "options": options})
+        return choices
+
+    async def _ws_routing_set(self, ws, data) -> None:
+        task, provider, model = data.get("task"), data.get("provider"), data.get("model", "")
+        choice = next((c for c in await self._in_executor(self._routing_choices) if c["task"] == task), None)
+        option = next((o for o in (choice or {}).get("options", [])
+                       if o["provider"] == provider and o["model"] == model), None)
+        if option is None or not option["available"]:
+            reason = (option or {}).get("reason") or "unbekannte Aufgabe oder unbekanntes Modell"
+            await self._reply(ws, {"type": "routing_saved", "task": task, "ok": False,
+                                   "message": f"Nicht gespeichert: {reason}."})
+            return
+        ok = await self._in_executor(update_settings, {"llm_routing": {task: {"provider": provider, "model": model}}})
+        if ok:
+            await self._in_executor(self.reload_provider_settings)
+        self_optimize.log_event("routing_changed", task=task, provider=provider, model=model, ok=bool(ok))
+        await self._reply(ws, {"type": "routing_saved", "task": task, "ok": bool(ok),
+                               "message": f"{choice['label']}: {option['label']}" if ok else "Speichern fehlgeschlagen."})
+        await self._reply(ws, {"type": "providers_info", **await self._in_executor(self._providers_info)})
 
     async def _ws_providers_get(self, ws, data) -> None:
         await self._reply(ws, {"type": "providers_info", **await self._in_executor(self._providers_info)})
