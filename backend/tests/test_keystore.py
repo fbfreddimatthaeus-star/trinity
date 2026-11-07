@@ -1,0 +1,123 @@
+"""Geschützter Schlüsselspeicher (Zieldatei 4.4, Kriterium 3; Nutzer-Entscheidung 2026-11-07). Alle Tests nutzen die
+Attrappe aus conftest — außer dem einen Rundlauf gegen die echte Windows-Anmeldeinformationsverwaltung mit einem
+eigenen Test-Eintrag, der danach gelöscht wird."""
+from __future__ import annotations
+
+import json
+import sys
+import uuid
+
+import pytest
+
+from backend import run_supervised
+from backend.services import config, keystore
+from backend.tests.conftest import FakeCredentials
+
+SETTINGS = {
+    "anthropic": {"api_key": ""},
+    "telegram": {"bot_token": "123456:AAgeheim", "chat_id": "42"},
+    "trinity_connect_master_token": "connect-geheim",
+    "api_providers": {"groq": {"api_key": "gsk_geheim", "enabled": True}, "openai": {"api_key": "", "enabled": False}},
+    "ui": {"show_model_label": True},
+}
+
+
+def test_extract_moves_every_secret_out_and_resolve_brings_it_back(_fake_credentials):
+    data, stored = keystore.extract(SETTINGS, persist=True)
+    assert stored == 3
+    assert data["telegram"]["bot_token"] == keystore.REF and data["telegram"]["chat_id"] == "42"
+    assert data["trinity_connect_master_token"] == keystore.REF
+    assert data["api_providers"]["groq"]["api_key"] == keystore.REF
+    assert data["api_providers"]["openai"]["api_key"] == ""                     # leerer Slot bleibt leer
+    assert "geheim" not in json.dumps(data)
+    assert _fake_credentials.data["Trinity/api_providers.groq.api_key"] == "gsk_geheim"
+    assert keystore.resolve(data) == SETTINGS                                  # in place und vollständig
+    assert SETTINGS["telegram"]["bot_token"] == "123456:AAgeheim"              # Original unberührt
+
+
+def test_tests_and_sandboxes_never_write_the_store(_fake_credentials):
+    data, stored = keystore.extract(SETTINGS, persist=False)
+    assert stored == 0 and data == SETTINGS and _fake_credentials.data == {}
+
+
+def test_a_secret_is_only_replaced_after_it_was_read_back(monkeypatch):
+    class Lossy(FakeCredentials):
+        def get(self, target):
+            return None                                     # schreiben „klappt“, zurücklesen nicht
+    monkeypatch.setattr(keystore, "_backend", Lossy())
+    data, stored = keystore.extract(SETTINGS, persist=True)
+    assert stored == 0 and data["api_providers"]["groq"]["api_key"] == "gsk_geheim"   # nichts verloren
+
+
+def test_missing_entry_leaves_an_empty_slot_and_emptied_slot_deletes_the_entry(_fake_credentials):
+    assert keystore.resolve({"api_providers": {"groq": {"api_key": keystore.REF}}})["api_providers"]["groq"][
+        "api_key"] == ""
+    _fake_credentials.data["Trinity/api_providers.groq.api_key"] = "alt"
+    keystore.extract({"api_providers": {"groq": {"api_key": ""}}}, persist=True)
+    assert "Trinity/api_providers.groq.api_key" not in _fake_credentials.data
+
+
+def test_placeholders_stay_in_the_file():
+    data, stored = keystore.extract({"anthropic": {"api_key": "sk-ant-DEIN-KEY"}}, persist=True)
+    assert stored == 0 and data["anthropic"]["api_key"] == "sk-ant-DEIN-KEY"
+
+
+def test_store_accepts_only_known_secret_paths(_fake_credentials):
+    assert keystore.store("api_providers.gemini.api_key", " AIza-geheim \n")
+    assert _fake_credentials.data["Trinity/api_providers.gemini.api_key"] == "AIza-geheim"
+    assert not keystore.store("memory.vault_path", "x") and not keystore.store("api_providers.x.y.api_key", "x")
+    assert keystore.store("api_providers.gemini.api_key", "")                  # leeren = löschen
+    assert "Trinity/api_providers.gemini.api_key" not in _fake_credentials.data
+
+
+@pytest.fixture
+def real_file(tmp_path, monkeypatch):
+    """config schreibt „die echte“ Datei — hier eine Wegwerf-Datei, der Speicher ist die Attrappe."""
+    path = tmp_path / "settings.json"
+    monkeypatch.setattr(config, "SETTINGS_PATH", path)
+    monkeypatch.setattr(config, "_is_real_settings_file", lambda: True)
+    return path
+
+
+def test_config_save_and_load_round_trip_without_plaintext(real_file):
+    assert config.save_settings(SETTINGS)
+    assert "geheim" not in real_file.read_text(encoding="utf-8")
+    assert config.load_settings() == SETTINGS
+    assert config.update_settings({"ui": {"show_model_label": False}})
+    assert "geheim" not in real_file.read_text(encoding="utf-8")
+    assert config.load_settings()["api_providers"]["groq"]["api_key"] == "gsk_geheim"
+
+
+def test_migration_moves_plaintext_once_and_reports_it(real_file):
+    real_file.write_text(json.dumps(SETTINGS), encoding="utf-8")
+    assert config.migrate_secrets() == 3
+    assert "geheim" not in real_file.read_text(encoding="utf-8")
+    assert config.migrate_secrets() == 0                                      # wiederholbar, nichts mehr zu tun
+    assert config.load_settings()["telegram"]["bot_token"] == "123456:AAgeheim"
+
+
+def test_migration_never_touches_a_sandbox_file(tmp_path, monkeypatch, _fake_credentials):
+    path = tmp_path / "settings.json"
+    path.write_text(json.dumps(SETTINGS), encoding="utf-8")
+    monkeypatch.setattr(config, "SETTINGS_PATH", path)
+    assert config.migrate_secrets() == 0 and _fake_credentials.data == {}
+    assert "gsk_geheim" in path.read_text(encoding="utf-8")
+
+
+def test_supervisor_reads_the_telegram_token_from_the_store(tmp_path, monkeypatch, _fake_credentials):
+    _fake_credentials.data["Trinity/telegram.bot_token"] = "123456:AAgeheim"
+    path = tmp_path / "settings.json"
+    path.write_text(json.dumps({"telegram": {"bot_token": keystore.REF}}), encoding="utf-8")
+    monkeypatch.setattr(run_supervised, "SETTINGS_PATH", path)
+    assert run_supervised._read_settings()["telegram"]["bot_token"] == "123456:AAgeheim"
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="nur unter Windows")
+def test_real_windows_credentials_round_trip_with_a_throwaway_entry():
+    real = keystore._WindowsCredentials()
+    name = f"Trinity-test/{uuid.uuid4().hex}"
+    try:
+        assert real.set(name, "wert-äöü") and real.get(name) == "wert-äöü"
+    finally:
+        assert real.delete(name)
+    assert real.get(name) is None and real.delete(name)                     # zweimal löschen ist kein Fehler

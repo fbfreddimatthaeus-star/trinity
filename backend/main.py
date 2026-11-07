@@ -55,7 +55,7 @@ from backend.services.colibri_service import ColibriService
 from backend.services.config import DEFAULT_PRIMARY_MODEL
 from backend.services.data_gate import local_query_shortener
 from backend.services.config import get as cfg_get
-from backend.services.config import load_settings, settings_file_is_invalid, update_settings
+from backend.services.config import load_settings, migrate_secrets, settings_file_is_invalid, update_settings
 from backend.services.control_service import ControlService
 from backend.services.decisions import DecisionEngine, RoutingDecision
 from backend.services.extensions import ExtensionManager
@@ -4328,9 +4328,15 @@ def apply_text_only(settings: dict) -> dict:
 
 async def main_async() -> None:
     setup_logging()
+    # Zieldatei 4.4 (2026-11-07): Klartext-Schlüssel aus settings.json in die Windows-Anmeldeinformationsverwaltung
+    migrated = migrate_secrets()
     settings = apply_text_only(load_settings())
     core = TrinityCore(settings)
     core.announce_startup_problems()
+    if migrated:
+        core.notify(f"{migrated} Schlüssel aus config/settings.json liegen jetzt geschützt in der Windows-"
+                    "Anmeldeinformationsverwaltung (Einträge „Trinity/…“); in der Datei steht nur noch ein Verweis.",
+                    level="info")
 
     import websockets
 

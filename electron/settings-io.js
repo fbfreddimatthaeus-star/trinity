@@ -18,6 +18,7 @@
 
 const fs = require("fs");
 const path = require("path");
+const secretStore = require("./secret-store");
 
 const PROJECT_ROOT = path.join(__dirname, "..");
 
@@ -107,7 +108,14 @@ function loadForUpdate() {
 }
 
 function updateSettings(patch) {
-  const merged = deepMerge(loadForUpdate(), patch);
+  // 2026-11-07 (Zieldatei 4.4): Schlüssel gehen in die Windows-Anmeldeinformationsverwaltung, nie in die Datei
+  let safePatch;
+  try {
+    safePatch = secretStore.protectSecrets(patch);
+  } catch (err) {
+    throw new SettingsError(err.message);
+  }
+  const merged = deepMerge(loadForUpdate(), safePatch);
   const file = settingsPath();
   fs.mkdirSync(path.dirname(file), { recursive: true });
   if (fs.existsSync(file)) {

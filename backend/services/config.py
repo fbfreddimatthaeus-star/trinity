@@ -15,6 +15,8 @@ import time
 from pathlib import Path
 from typing import Any
 
+from backend.services import keystore
+
 logger = logging.getLogger("trinity.config")
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
@@ -46,10 +48,22 @@ def _load_json(path: Path) -> dict[str, Any]:
         return json.load(f)
 
 
+def _is_real_settings_file() -> bool:
+    """Nur wer die echte config/settings.json schreibt, darf in die Windows-Anmeldeinformationsverwaltung schreiben —
+    Tests und Sandkästen (TRINITY_SETTINGS_PATH, umgebogener SETTINGS_PATH) nie."""
+    if os.environ.get("TRINITY_SETTINGS_PATH"):
+        return False
+    try:
+        return SETTINGS_PATH.resolve() == (PROJECT_ROOT / "config" / "settings.json").resolve()
+    except OSError:
+        return False
+
+
 def load_settings() -> dict[str, Any]:
     if SETTINGS_PATH.exists():
         try:
-            return _load_json(SETTINGS_PATH)
+            # 2026-11-07 (Zieldatei 4.4): Verweise „@keystore“ werden durch die geschützten Werte ersetzt
+            return keystore.resolve(_load_json(SETTINGS_PATH))
         except (json.JSONDecodeError, OSError) as exc:
             logger.error("config/settings.json ungültig (%s) — falle auf example zurück", exc)
     if SETTINGS_EXAMPLE_PATH.exists():
@@ -105,7 +119,12 @@ def save_settings(settings: dict[str, Any]) -> bool:
                 keep = SETTINGS_PATH.with_name(f"{SETTINGS_PATH.name}.invalid-{time.strftime('%Y%m%d-%H%M%S')}")
                 keep.write_bytes(SETTINGS_PATH.read_bytes())
                 logger.warning("Ungültige settings.json wird ersetzt — Kopie liegt unter %s", keep.name)
-            temp.write_text(json.dumps(settings, ensure_ascii=False, indent=2), encoding="utf-8")
+            # 2026-11-07 (Zieldatei 4.4): Geheimnisse gehen in die Windows-Anmeldeinformationsverwaltung, in der
+            # Datei steht nur der Verweis — erst gespeichert und zurückgelesen, dann ersetzt
+            data, stored = keystore.extract(settings, persist=_is_real_settings_file())
+            if stored:
+                logger.info("%d Schlüssel in die Windows-Anmeldeinformationsverwaltung übernommen", stored)
+            temp.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
             os.replace(temp, SETTINGS_PATH)
             return True
         except OSError as exc:
@@ -115,6 +134,27 @@ def save_settings(settings: dict[str, Any]) -> bool:
             except OSError:
                 pass
             return False
+
+
+def migrate_secrets() -> int:
+    """Zieldatei 4.4: Klartext-Schlüssel aus der echten settings.json in den geschützten Speicher übernehmen.
+    Wiederholbar; ein Abbruch verliert nichts (keystore.extract). Gibt die Zahl übernommener Schlüssel zurück."""
+    with _SETTINGS_LOCK:
+        if not _is_real_settings_file() or not keystore.available() or _existing_file_is_invalid() \
+                or not SETTINGS_PATH.exists():
+            return 0
+        try:
+            raw = _load_json(SETTINGS_PATH)
+        except (json.JSONDecodeError, OSError):
+            return 0
+        found = keystore.plaintext_paths(raw)
+        if not found:
+            return 0
+        before = len(found)
+        if not save_settings(keystore.resolve(raw)):
+            return 0
+        left = keystore.plaintext_paths(_load_json(SETTINGS_PATH))
+        return before - len(left)
 
 
 def _deep_merge(base: dict[str, Any], patch: dict[str, Any]) -> dict[str, Any]:

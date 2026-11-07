@@ -117,9 +117,15 @@ def _setup_file_logging() -> None:
 
 def _read_settings() -> dict:
     try:
-        return json.loads(SETTINGS_PATH.read_text(encoding="utf-8-sig"))  # BOM-tolerant wie config.py
+        data = json.loads(SETTINGS_PATH.read_text(encoding="utf-8-sig"))  # BOM-tolerant wie config.py
     except (OSError, ValueError):
         return {}
+    try:
+        from backend.services import keystore      # 2026-11-07: Telegram-Token für den Alarm steht im Speicher
+
+        return keystore.resolve(data) if isinstance(data, dict) else {}
+    except Exception:  # noqa: BLE001 — der Supervisor darf nie an einem Zusatz scheitern
+        return data if isinstance(data, dict) else {}
 
 
 def _supervisor_config(settings: dict) -> dict:

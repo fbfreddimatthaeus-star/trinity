@@ -48,6 +48,7 @@ from backend.services import (
     config,
     diagnostics_service,
     extensions,
+    keystore,
     fugu_router,
     proactive_agent,
     self_optimize,
@@ -180,3 +181,30 @@ def builtin_intents_only(monkeypatch):
              if name in orchestrator.BUILTIN_INTENTS}
     monkeypatch.setattr(orchestrator, "INTENT_KEYWORDS", table)
     return table
+
+
+class FakeCredentials:
+    """Attrappe der Windows-Anmeldeinformationsverwaltung (2026-11-07, Zieldatei 4.4)."""
+
+    def __init__(self):
+        self.data: dict[str, str] = {}
+
+    def set(self, target: str, value: str) -> bool:
+        self.data[target] = value
+        return True
+
+    def get(self, target: str):
+        return self.data.get(target)
+
+    def delete(self, target: str) -> bool:
+        self.data.pop(target, None)
+        return True
+
+
+@pytest.fixture(autouse=True)
+def _fake_credentials(monkeypatch):
+    """Kein Test liest oder schreibt die ECHTE Windows-Anmeldeinformationsverwaltung — dort liegen die Schlüssel des
+    Nutzers (keystore.py). Tests, die den Speicher brauchen, holen sich die Attrappe über keystore._backend."""
+    fake = FakeCredentials()
+    monkeypatch.setattr(keystore, "_backend", fake)
+    return fake
