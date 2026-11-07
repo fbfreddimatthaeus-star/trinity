@@ -1728,6 +1728,35 @@ def generate_style_suggestion(model_router, now: datetime | None = None) -> dict
         if entry.get("category") == "new_extension" and (entry.get("extension") or {}).get("manifest", {}).get(
                 "type") == "behavior" and len(seen & set(corrections)) * 2 >= len(corrections):
             return None
+    idea = describe_profile(model_router, corrections)
+    if idea is None:
+        return None
+    extension = idea["extension"]
+    description = f"Neue Verhaltens-Erweiterung „{extension['manifest']['name']}“: {idea['description']}"
+    entry = {
+        "id": _new_suggestion_id(),
+        "created_at": now.isoformat(),
+        "timestamp": now.isoformat(),
+        "based_on_interactions": len(corrections),
+        "suggestion": description,
+        "description": description,
+        "rationale": (f"{len(corrections)} Stilkorrekturen in {NEW_INTENT_LOOKBACK_DAYS} Tagen, "
+                      f"z.B. „{corrections[0]}“."),
+        "target_files": [],
+        "category": "new_extension",
+        "extension": extension,
+        "examples": corrections[:12],
+        "status": "proposed",
+        "mentioned": False,
+    }
+    if not _queue_suggestion(entry):
+        return None
+    logger.info("Profil-Vorschlag %s: „%s“ (%d Korrekturen)", entry["id"], extension["id"], len(corrections))
+    return entry
+
+
+def describe_profile(model_router, corrections: list[str]) -> dict[str, Any] | None:
+    """Der Modellschritt allein (auch für den Benchmark, Anhang B.12): Korrekturen -> geprüftes Profil oder None."""
     listing = "\n".join(f"- {text}" for text in corrections[:12])
     prompt = (
         f"Der Nutzer hat Trinity in den letzten {NEW_INTENT_LOOKBACK_DAYS} Tagen so korrigiert:\n{listing}\n\n"
@@ -1759,24 +1788,4 @@ def generate_style_suggestion(model_router, now: datetime | None = None) -> dict
     extension = behavior_extension(name, str(idea.get("profile") or ""), str(idea.get("description") or ""))
     if extension is None:
         return None
-    description = f"Neue Verhaltens-Erweiterung „{extension['manifest']['name']}“: {str(idea.get('description') or '').strip()}"
-    entry = {
-        "id": _new_suggestion_id(),
-        "created_at": now.isoformat(),
-        "timestamp": now.isoformat(),
-        "based_on_interactions": len(corrections),
-        "suggestion": description,
-        "description": description,
-        "rationale": (f"{len(corrections)} Stilkorrekturen in {NEW_INTENT_LOOKBACK_DAYS} Tagen, "
-                      f"z.B. „{corrections[0]}“."),
-        "target_files": [],
-        "category": "new_extension",
-        "extension": extension,
-        "examples": corrections[:12],
-        "status": "proposed",
-        "mentioned": False,
-    }
-    if not _queue_suggestion(entry):
-        return None
-    logger.info("Profil-Vorschlag %s: „%s“ (%d Korrekturen)", entry["id"], extension["id"], len(corrections))
-    return entry
+    return {"extension": extension, "description": str(idea.get("description") or "").strip()}

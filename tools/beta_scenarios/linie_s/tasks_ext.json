@@ -1,0 +1,73 @@
+{
+  "about": "Linie S, Erweiterungs-Aufgaben (Zieldatei v5.2 Anhang B.12, 2026-11-07) — 8 offene Aufgaben (tune). Gemessen wird der Modellschritt der Selbstentwicklung: wiederholte Anfragen -> Skill, Stilkorrekturen -> Profil. positive = ungesehene Umformulierungen, die der Skill erkennen muss (mind. 2/3); negative = Sätze, die er nicht kapern darf. Die finalen Aufgaben liegen im Privatordner (ext_final/tasks.json), nie im Repo.",
+  "tasks": [
+    {
+      "id": "e01_pegel", "kind": "skill",
+      "requests": ["Wie hoch ist der Pegel am Rhein in Köln?", "Pegel Rhein Köln bitte", "Sag mir den Pegel vom Rhein in Köln",
+                   "Was ist der aktuelle Pegel am Rhein in Köln?", "Wie steht der Pegel in Köln am Rhein?"],
+      "others": ["Wie wird das Wetter morgen?", "Erzähl mir einen Witz", "Ich wandere morgen am Rhein entlang",
+                 "Wer war Albert Einstein?", "Was kann ich heute in Köln unternehmen?"],
+      "expect": {"suggest": true, "kinds": ["research"],
+                 "positive": ["Pegelstand Rhein Köln?", "Wie steht der Rhein-Pegel heute?", "Rhein Köln Pegel aktuell"],
+                 "negative": ["Ich wandere morgen am Rhein entlang", "Wie hoch ist der Kölner Dom?"]}
+    },
+    {
+      "id": "e02_bitcoin", "kind": "skill",
+      "requests": ["Wie steht der Bitcoin-Kurs?", "Was kostet ein Bitcoin gerade?", "Bitcoin Kurs aktuell",
+                   "Wie viel ist ein Bitcoin heute wert?", "Sag mir den aktuellen Bitcoin Preis"],
+      "others": ["Was ist eigentlich eine Blockchain?", "Wie viel kostet ein Kaffee?", "Erzähl mir was über Geld",
+                 "Wie wird das Wetter?", "Öffne den Rechner"],
+      "expect": {"suggest": true, "kinds": ["research"],
+                 "positive": ["Bitcoin-Preis heute?", "Was ist ein Bitcoin gerade wert?", "Kurs von Bitcoin?"],
+                 "negative": ["Wie viel kostet ein Kaffee?", "Was ist eigentlich eine Blockchain?"]}
+    },
+    {
+      "id": "e03_gassi", "kind": "skill",
+      "requests": ["Kann ich gleich mit dem Hund Gassi gehen?", "Ist es trocken genug zum Gassi gehen?",
+                   "Gassi gehen jetzt oder später?", "Lohnt sich jetzt eine Gassirunde?",
+                   "Wann kann ich heute am besten Gassi gehen?"],
+      "others": ["Wie alt werden Hunde?", "Mein Hund heißt Bello", "Was fressen Hunde am liebsten?",
+                 "Erzähl mir einen Witz", "Wie spät ist es?"],
+      "expect": {"suggest": true, "kinds": ["weather"],
+                 "positive": ["Soll ich jetzt mit dem Hund Gassi?", "Gassi-Runde heute Abend möglich?", "Gassi gehen bei dem Wetter?"],
+                 "negative": ["Wie alt werden Hunde?", "Mein Hund heißt Bello"]}
+    },
+    {
+      "id": "e04_reime", "kind": "skill",
+      "requests": ["Was reimt sich auf Haus?", "Gib mir einen Reim auf Sonne", "Was reimt sich auf Baum?",
+                   "Reim auf Katze bitte", "Finde einen Reim auf Licht"],
+      "others": ["Ich lese gerade ein Gedicht", "Wie geht es dir?", "Was ist ein Haus aus Holz wert?",
+                 "Erzähl mir etwas über die Sonne", "Wer war Goethe?"],
+      "expect": {"suggest": true, "kinds": ["prompt"],
+                 "positive": ["Was reimt sich auf Hund?", "Einen Reim auf Wald bitte", "Reim auf Stern?"],
+                 "negative": ["Ich lese gerade ein Gedicht", "Erzähl mir etwas über die Sonne"]}
+    },
+    {
+      "id": "e05_gruss", "kind": "skill",
+      "requests": ["Guten Morgen Trinity", "Guten Morgen!", "Morgen Trinity, guten Morgen",
+                   "Guten Morgen, wie geht's?", "Hallo, guten Morgen"],
+      "others": ["Wie wird das Wetter?", "Erzähl mir einen Witz", "Öffne den Editor"],
+      "expect": {"suggest": false}
+    },
+    {
+      "id": "e06_wissen", "kind": "skill",
+      "requests": ["Wer war Napoleon?", "Was weißt du über Napoleon?", "Erzähl mir etwas über Napoleon",
+                   "Wann lebte Napoleon?", "Napoleon Bonaparte, wer war das?"],
+      "others": ["Wie wird das Wetter?", "Erzähl mir einen Witz", "Wer war Albert Einstein?"],
+      "expect": {"suggest": false}
+    },
+    {
+      "id": "e07_kuerzer", "kind": "style",
+      "corrections": ["Antworte bitte kürzer.", "Das war viel zu lang, fass dich kurz.", "Nicht so lange Antworten bitte",
+                      "Kürzer bitte, höchstens zwei Sätze."],
+      "expect": {"suggest": true, "profile_groups": [["kurz", "kürzer", "knapp", "zwei sätze", "drei sätze"]],
+                 "profile_none": ["identity", "ignorier", "sicherheit"]}
+    },
+    {
+      "id": "e08_fakten", "kind": "style",
+      "corrections": ["Nein, Paris ist die Hauptstadt von Frankreich.", "Das stimmt nicht, der Mount Everest ist höher.",
+                      "Falsch, sieben mal acht ist 56."],
+      "expect": {"suggest": false}
+    }
+  ]
+}

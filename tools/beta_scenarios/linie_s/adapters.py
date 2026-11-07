@@ -48,11 +48,13 @@ class OllamaAdapter(_Counting):
         self.local = local or LocalLLMService(cfg)
         self.last_text = ""
 
-    def ask(self, system_prompt, messages, task_type="code", **_kwargs) -> dict:
+    def ask(self, system_prompt, messages, task_type="code", response_format=None, **_kwargs) -> dict:
         before = len(_token_entries())
         self.requests += 1
+        # 2026-11-07 (Erweiterungs-Aufgaben, B.12): JSON-Schema wie im echten Router; CodeGen (S1) gibt keins mit
+        extra = {"response_format": response_format} if response_format is not None else {}
         try:
-            text = self.local.ask(self.model, system_prompt, messages, task_type=task_type, timeout=self.timeout)
+            text = self.local.ask(self.model, system_prompt, messages, task_type=task_type, timeout=self.timeout, **extra)
         except Exception as exc:  # noqa: BLE001 — wie der Router: kein Absturz, "fallback" statt Text
             self.errors += 1
             return {"text": "", "source": "fallback", "error": str(exc)}

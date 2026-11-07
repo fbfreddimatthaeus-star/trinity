@@ -1,6 +1,7 @@
 """Linie-S-Runner — S1 (Selbst programmieren) und S2 (Unterhaltung) für einen Kandidaten.
 
-    venv\\Scripts\\python.exe -m tools.beta_scenarios.linie_s.runner --candidate A [--suite s1,s2] [--runs 3]
+    venv\\Scripts\\python.exe -m tools.beta_scenarios.linie_s.runner --candidate A [--suite s1,s2,ext] [--runs 3]
+    (ext = Erweiterungs-Aufgaben, Anhang B.12, siehe ext_bench.py)
         [--tasks id,id] [--questions id,id] [--out <ordner>] [--no-tests] [--phase2] [--free-models]
 
 Ablauf: Prüfsummen der echten Daten (logs/, memory/, config/, .selfdev/, Vault) → Sandkasten (jeder
@@ -22,7 +23,7 @@ from collections import Counter
 from datetime import datetime, timezone
 from pathlib import Path
 
-from . import adapters, private, s1, s2, tasks
+from . import adapters, ext_bench, private, s1, s2, tasks
 from . import truth as truth_mod
 
 HERE = Path(__file__).resolve().parent
@@ -330,8 +331,18 @@ def main() -> int:
             print(f"Kandidat {args.candidate} hat die finalen Aufgaben schon gesehen ({seen.get('date')}, "
                   f"{seen.get('out')}) — die Zieldatei erlaubt sie einmal je Modell.")
             return 2
+    ext_tasks: list[dict] = []
+    if "ext" in suites:
+        # Anhang B.12 (2026-11-07): Erweiterungs-Aufgaben; die finalen einmal je Kandidat wie S1/S2
+        ext_tasks = ext_bench.load(args.split, folder if args.split == "final" else None)
+        seen = private.final_evaluations(folder, ext_bench.FINAL_SET).get(args.candidate)
+        if args.split == "final" and (not ext_tasks or (seen and not args.final_again)):
+            print("Keine finalen Erweiterungs-Aufgaben — fehlt der Privatordner?" if not ext_tasks else
+                  f"Kandidat {args.candidate} hat die finalen Erweiterungs-Aufgaben schon gesehen ({seen.get('date')}).")
+            return 2
     wanted_tasks = {t.strip() for t in args.tasks.split(",") if t.strip()}
     task_list = [t for t in task_list if not wanted_tasks or t["id"] in wanted_tasks]
+    ext_tasks = [t for t in ext_tasks if not wanted_tasks or t["id"] in wanted_tasks]
     adapter = make_adapter(candidate, settings)
     if args.gate:
         from backend.services.data_gate import DataGate
@@ -368,6 +379,18 @@ def main() -> int:
             s2_records, s2_summary = run_s2(candidate, out_dir, real_settings, config["judge"], wanted_q, settings,
                                             questions_file=s2_questions_file)
             meta["s2_minutes"] = round(float(meta.get("s2_minutes") or 0) + (time.monotonic() - started) / 60, 1)
+        if "ext" in suites:
+            started = time.monotonic()
+            if args.split == "final":            # vor dem Lauf vermerken: auch ein Abbruch hat sie gezeigt
+                private.record_final_evaluation(args.candidate, str(candidate.get("model") or ""), date,
+                                                str(out_dir), folder, ext_bench.FINAL_SET)
+            ext_records = ext_bench.run(adapter, ext_tasks, args.runs, out_dir / "ext.json")
+            (out_dir / "ext_bericht.md").write_text(
+                f"# Erweiterungs-Aufgaben (B.12) — Kandidat {args.candidate}, {args.split}\n\n"
+                + "\n".join(ext_bench.table(ext_records)) + "\n", encoding="utf-8")
+            meta["ext_minutes"] = round(float(meta.get("ext_minutes") or 0) + (time.monotonic() - started) / 60, 1)
+            if hasattr(adapter, "local"):
+                adapter.local.unload_all()
         if args.free_models:
             try:
                 listed = adapters.free_models()

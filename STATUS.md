@@ -275,3 +275,21 @@
 - Reihenfolge im Zyklus: neuer Skill, dann Profil, dann Kern-Diff.
 - **Tests:** `test_self_dev_extension.py` jetzt 12. Backend 2988 grün.
 - **Nächster Schritt:** 3d, Benchmark-Aufgaben für Erweiterungen (B.12), dann ein echter Lauf im Sandkasten.
+
+
+### 2026-11-07 — Benchmark-Aufgaben für Erweiterungen, Basiswert (Anhang B.12, 7.2 Schritt 3, Teil d)
+
+- **Neu:** `linie_s/ext_bench.py`, `tasks_ext.json` (8 offene Aufgaben) und 4 finale im Privatordner (`ext_final/tasks.json`). Aufruf: `runner.py --suite ext`; die finalen Aufgaben einmal je Kandidat mit `--split final`.
+  - Gemessen wird der Modellschritt, den der Zyklus nutzt: wiederholte Anfragen werden zum Skill (`_describe_new_skill`), Korrekturen zum Profil (`describe_profile`).
+  - Bewertet wird ohne Modell-Richter: Vorschlag ja/nein, Art, ungesehene Umformulierungen (mind. 2/3), keine Gegenbeispiele, beim Profil die Pflichtwörter.
+  - Der Ollama-Adapter reicht jetzt das JSON-Schema durch wie der echte Router. CodeGen gibt keins mit, S1 bleibt also gleich.
+- **Basiswert Kandidat A (qwen2.5:7b), offen, 3 Läufe: 9/24 (38 %)** (`results/2026-11-07_A-ext`).
+  - Profil „kürzer“ 3/3; Pegel, Bitcoin und Gruß je 2/3.
+  - Gassi (Wetter) und Reime (Vorlage) 0/3: Das 7B wählt fast immer „feste Antwort“.
+  - Wissensfragen 0/3: Es schlägt einen Skill vor, obwohl keiner nötig ist.
+  - Faktenkorrekturen 0/3: Fehler im Messinstrument, siehe unten. Echte Daten unverändert.
+- **Fehler im Messinstrument:** Im echten Ablauf filtert `style_corrections()` Faktenkorrekturen ohne Modell heraus. Der Benchmark rief den Modellschritt direkt auf und zählte so etwas, das im Betrieb nie passiert. Behoben im nächsten Schritt, ausgewiesen.
+- **B/C (OpenRouter) laufen diese Aufgaben nicht:** Es sind Gesprächsinhalte, und die dürfen nur zu Groq (Zieldatei 4.5).
+- **Finale Aufgaben:** noch ungesehen. Sie laufen einmal nach den Verbesserungen.
+- **Tests:** neu `test_linie_s_ext.py` (9). Backend 2997 grün.
+- **Nächster Schritt:** gezielte Verbesserungen an den gemessenen Fehlern, auf den offenen Aufgaben nachmessen, dann die finalen einmal laufen lassen.
