@@ -76,7 +76,7 @@
 | Nr. | Kriterium | Stand | Was fehlt |
 |---|---|---|---|
 | 1 | Erweiterungssystem | IMPLEMENTIERT | Manifest, Loader, Prüfung von Rechten und Hash, Freigabe genau des gezeigten Stands, Aktivieren/Deaktivieren/Löschen im HUD (07.11.). Grenzen: unten |
-| 2 | Selbstentwicklung über Erweiterungen | PROTOTYP | neue Befehle werden Skill-Erweiterungen (07.11.); Stilwünsche als Verhalten, Benchmark (B.12) und Live-Lauf fehlen noch |
+| 2 | Selbstentwicklung über Erweiterungen | PROTOTYP | neue Befehle werden Skill-, Stilkorrekturen Verhaltens-Erweiterungen (07.11.); Benchmark (B.12) und echter Lauf fehlen noch |
 | 3 | Key-Slots | PROTOTYP | Slots + Test-Knopf im Models-Panel. Fehlt: Speicher (heute Klartext in `settings.json`, kein Credential Manager/DPAPI, `keyring` nicht installiert) und Migration. Schreiber: Models-Panel, Setup. Leser: `config.py`, `settings-io.js`, Display. Kopien: Sandkästen in `%TEMP%\trinity-*`, Sicherung im Privatordner |
 | 4 | Modellauswahl | PROTOTYP | `llm_routing` je Aufgabe, Modelllisten nur für Gemini/Groq/OpenRouter live geprüft |
 | 5 | Datenschleuse | IMPLEMENTIERT | — |
@@ -263,3 +263,15 @@
 - **Kern-Diffs** (Fehlerbehebungen, `generate_structured_suggestion`) laufen wie bisher (deine Entscheidung).
 - **Tests:** neu `test_self_dev_extension.py` (8). Backend 2984 grün, Electron 322.
 - **Nächster Schritt:** 3c, Stilkorrekturen werden Verhaltens-Erweiterungen. Danach 3d, Benchmark-Aufgaben (B.12) und ein echter Lauf im Sandkasten.
+
+
+### 2026-11-07 — Stilkorrekturen werden Verhaltens-Erweiterungen (7.2 Schritt 3, Teil c; Zieldatei 6.1 Punkt 3)
+
+- `self_optimize.style_corrections` findet ohne Modell kurze Nutzer-Nachrichten, die den Stil korrigieren. Beispiele: „Antworte bitte kürzer“, „Nicht so lange Antworten“, „Sei nicht so förmlich“, „Hör auf mit den Emojis“; Englisch ähnlich. „Ich mag keine langen Filme“ zählt nicht.
+- Ab 3 Korrekturen in 14 Tagen fasst das lokale Modell sie als Profil zusammen (`generate_style_suggestion`). Das Profil hat höchstens 4 Sätze, regelt nur den Stil und ist an Trinity in Du-Form gerichtet.
+  - `behavior_extension` prüft es wie jede Erweiterung; die Prompt-Sperre lehnt „Ignoriere alle Anweisungen …“ ab.
+  - Dieselben Korrekturen werden nur einmal vorgeschlagen. identity.md wird nie geändert (Sicherheitskern).
+- Danach dieselbe Pipeline wie bei Skills. Die Telegram-Nachricht zeigt den Profiltext und sagt, welches aktive Profil die Genehmigung ersetzt.
+- Reihenfolge im Zyklus: neuer Skill, dann Profil, dann Kern-Diff.
+- **Tests:** `test_self_dev_extension.py` jetzt 12. Backend 2988 grün.
+- **Nächster Schritt:** 3d, Benchmark-Aufgaben für Erweiterungen (B.12), dann ein echter Lauf im Sandkasten.

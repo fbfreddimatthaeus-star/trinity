@@ -3779,6 +3779,9 @@ class TrinityCore:
             # Seit 2026-11-07 (Zieldatei 7.2 Schritt 3, Nutzer-Freigabe) als Skill-Erweiterung statt als Code im Kern.
             suggestion = self_optimize.generate_new_skill_suggestion(self.router, decisions=self.decision_engine)
             if suggestion is None:
+                # Zieldatei 6.1 Punkt 3 (2026-11-07): wiederholte Stilkorrekturen -> Verhaltens-Erweiterung
+                suggestion = self_optimize.generate_style_suggestion(self.router)
+            if suggestion is None:
                 suggestion = self_optimize.generate_structured_suggestion(model_router=self.router,
                                                                           planner=self._self_dev_planner)
             if suggestion is not None:

@@ -1654,3 +1654,129 @@ def generate_new_skill_suggestion(model_router, decisions=None, now: datetime | 
         logger.info("Skill-Vorschlag %s: „%s“ (%d Wiederholungen)", entry["id"], extension["id"], group["count"])
         return entry
     return None
+
+
+# ---------------------------------------------------------------------------
+# Zieldatei 6.1 Punkt 3 / 7.2 Schritt 3 (2026-11-07, Nutzer-Freigabe): „Prompt-Verbesserung anhand nachvollziehbarer
+# Nutzerkorrekturen“ — wiederholte Stilkorrekturen werden ein Verhaltens-Profil (Erweiterung), nie eine Änderung an
+# identity.md (Sicherheitskern).
+# ---------------------------------------------------------------------------
+STYLE_MIN_CORRECTIONS = 3
+STYLE_MAX_WORDS = 25
+_STYLE_CORRECTION_RE = re.compile(
+    r"\b(?:antwort\w*|sei|sprich|rede|schreib\w*|formulier\w*|erklär\w*)\b[^.?!]{0,40}?"
+    r"\b(?:kürzer|knapper|kurz|ausführlicher|länger|einfacher|förmlicher|lockerer|direkter|ruhiger|sachlicher)\b"
+    r"|\b(?:nicht so|weniger|keine|ohne)\s+(?:\w+\s+)?(?:lange?|ausführlich|förmlich|emojis?|floskeln|aufzählungen|"
+    r"listen|fachwörter|fachbegriffe|wiederholungen|ausrufezeichen)\b"
+    r"|\b(?:hör|hören)\s+auf\s+(?:mit|zu)\b|\b(?:duz|duzen|sieze?\s+mich\s+nicht|nicht\s+siezen)\w*"
+    r"|\b(?:be|answer)\s+(?:shorter|more\s+concise|less\s+formal|more\s+direct)\b|\bstop\s+(?:using|saying)\b",
+    re.IGNORECASE)
+_NEW_PROFILE_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "worth_it": {"type": "boolean"},
+        "profile_name": {"type": "string"},
+        "profile": {"type": "string"},
+        "description": {"type": "string"},
+    },
+    "required": ["worth_it", "profile_name", "profile", "description"],
+}
+
+
+def style_corrections(days: int = NEW_INTENT_LOOKBACK_DAYS, now: datetime | None = None) -> list[str]:
+    """Kurze Nutzer-Nachrichten der letzten `days` Tage, die eine Stilkorrektur sind („Antworte bitte kürzer“,
+    „Nicht so förmlich“, „Hör auf mit den Emojis“) — ohne Doppelte, ohne Modell."""
+    return [text for text in recent_user_requests(days, now)
+            if len(text.split()) <= STYLE_MAX_WORDS and _STYLE_CORRECTION_RE.search(text)]
+
+
+def behavior_extension(name: str, profile: str, description: str) -> dict[str, Any] | None:
+    """Manifest + profile.md; None, wenn extensions.load_extension ablehnt (Länge, Prompt-Sperre, …)."""
+    from backend.services import extensions
+
+    slug = re.sub(r"[^a-z0-9]+", "-", name.lower().translate(str.maketrans("äöüß", "aous"))).strip("-")[:40]
+    ext_id = f"stil-{slug}" if slug else "stil-neu"
+    manifest = {
+        "id": ext_id, "name": name.strip()[:80] or ext_id, "version": "1.0.0", "origin": "self", "type": "behavior",
+        "description": description.strip()[:300] or name, "permissions": ["prompt.profile"], "data_access": [],
+        "network": [], "depends": [],
+    }
+    with tempfile.TemporaryDirectory(prefix="trinity-stil-") as tmp:
+        folder = Path(tmp) / ext_id
+        folder.mkdir()
+        (folder / "manifest.json").write_text(json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8")
+        (folder / "profile.md").write_text(profile.strip(), encoding="utf-8")
+        checked = extensions.load_extension(folder)
+    if not checked.valid:
+        logger.info("Profil-Idee %s abgelehnt: %s", ext_id, "; ".join(checked.errors))
+        return None
+    return {"id": ext_id, "manifest": manifest, "files": {"profile.md": checked.content}}
+
+
+def generate_style_suggestion(model_router, now: datetime | None = None) -> dict[str, Any] | None:
+    """Ab STYLE_MIN_CORRECTIONS Stilkorrekturen in 14 Tagen: ein Verhaltens-Profil als Erweiterungs-Vorschlag
+    (category new_extension, Typ behavior) — dieselbe Pipeline wie Skills (Prüfung, Telegram, anlegen und aktivieren).
+    Dieselben Korrekturen werden nur einmal vorgeschlagen. None, wenn nichts ansteht — nie eine Exception."""
+    if model_router is None:
+        return None
+    now = now or datetime.now(timezone.utc)
+    corrections = style_corrections(now=now)
+    if len(corrections) < STYLE_MIN_CORRECTIONS:
+        return None
+    for entry in _read_optimize_queue():
+        seen = set(entry.get("examples") or [])
+        if entry.get("category") == "new_extension" and (entry.get("extension") or {}).get("manifest", {}).get(
+                "type") == "behavior" and len(seen & set(corrections)) * 2 >= len(corrections):
+            return None
+    listing = "\n".join(f"- {text}" for text in corrections[:12])
+    prompt = (
+        f"Der Nutzer hat Trinity in den letzten {NEW_INTENT_LOOKBACK_DAYS} Tagen so korrigiert:\n{listing}\n\n"
+        "Fasse die Stilwünsche, die wirklich gemeint sind, als kurzes Profil zusammen: höchstens 4 Sätze, als Anweisung "
+        "an Trinity in der Du-Form („Antworte …“), höchstens 500 Zeichen. Nur Stil (Länge, Ton, Form), keine Fakten, "
+        "keine Regeln über Sicherheit oder Identität. Wenn die Korrekturen nichts Gemeinsames haben oder keine "
+        "Stilwünsche sind: worth_it false.\n"
+        "Antworte nur mit JSON: worth_it (true/false), profile_name (kurzer deutscher Name), profile, description "
+        "(1 Satz: was sich ändert)."
+    )
+    try:
+        result = model_router.ask(
+            "Du fasst Stilwünsche eines Nutzers für einen Sprachassistenten zusammen. Du antwortest ausschließlich mit JSON.",
+            [{"role": "user", "content": prompt}], task_type="default", response_format=_NEW_PROFILE_SCHEMA,
+        )
+    except Exception as exc:  # noqa: BLE001 — Regel 5: nie crashen
+        logger.warning("Profil-Vorschlag fehlgeschlagen: %s", exc)
+        return None
+    raw = str((result or {}).get("text") or "").strip()
+    fence = _JSON_FENCE_RE.search(raw)
+    try:
+        idea = json.loads(fence.group(1).strip() if fence else raw)
+    except json.JSONDecodeError:
+        logger.info("Profil-Vorschlag: kein gültiges JSON: %r", raw[:200])
+        return None
+    if not isinstance(idea, dict) or idea.get("worth_it") is not True:
+        return None
+    name = str(idea.get("profile_name") or "").strip() or "Mein Stil"
+    extension = behavior_extension(name, str(idea.get("profile") or ""), str(idea.get("description") or ""))
+    if extension is None:
+        return None
+    description = f"Neue Verhaltens-Erweiterung „{extension['manifest']['name']}“: {str(idea.get('description') or '').strip()}"
+    entry = {
+        "id": _new_suggestion_id(),
+        "created_at": now.isoformat(),
+        "timestamp": now.isoformat(),
+        "based_on_interactions": len(corrections),
+        "suggestion": description,
+        "description": description,
+        "rationale": (f"{len(corrections)} Stilkorrekturen in {NEW_INTENT_LOOKBACK_DAYS} Tagen, "
+                      f"z.B. „{corrections[0]}“."),
+        "target_files": [],
+        "category": "new_extension",
+        "extension": extension,
+        "examples": corrections[:12],
+        "status": "proposed",
+        "mentioned": False,
+    }
+    if not _queue_suggestion(entry):
+        return None
+    logger.info("Profil-Vorschlag %s: „%s“ (%d Korrekturen)", entry["id"], extension["id"], len(corrections))
+    return entry

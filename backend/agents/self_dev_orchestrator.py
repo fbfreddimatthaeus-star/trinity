@@ -280,8 +280,12 @@ class SelfDevOrchestrator:
             self._discard_staging(suggestion_id)
             self._fail(suggestion_id, "test_failed", "Rauchtest nicht bestanden: " + "; ".join(probe["problems"]))
             return
+        # Aussehen/Verhalten gibt es je nur einmal aktiv — die Nachricht sagt, was die Genehmigung ausschaltet
+        replaces = [e.name for e in self.extensions.active()
+                    if e.type == ext.type and ext.type in extensions_service.EXCLUSIVE_TYPES and e.id != ext.id]
         self._stage("Frage dich per Telegram nach der Freigabe", 0.95)
-        self._request_approval(suggestion_id, "", {**suggestion, "probe": probe, "extension_fingerprint": ext.fingerprint}, {})
+        self._request_approval(suggestion_id, "", {**suggestion, "probe": probe, "extension_fingerprint": ext.fingerprint,
+                                                   "replaces": replaces}, {})
 
     @staticmethod
     def _stage_extension(suggestion_id: str, spec: dict) -> Path | None:
@@ -349,6 +353,11 @@ class SelfDevOrchestrator:
             probe_line = (f"🧪 Rauchtest: erkennt {probe.get('examples_matched', '?')} von {probe.get('examples', '?')} "
                           f"Beispiel-Anfragen, kapert keine von {probe.get('foreign_checked', 0)} anderen Anfragen "
                           "der letzten 14 Tage\n")
+        elif probe.get("kind") == "behavior":
+            probe_line = (f"🧪 Prüfung: Profil gültig (höchstens {extensions_service.PROFILE_MAX_CHARS} Zeichen, "
+                          "hebt keine Regeln auf); gilt nur für lokale Antworten, identity.md bleibt unverändert\n")
+        if suggestion.get("replaces"):
+            probe_line += f"↔️ Ersetzt die aktive Erweiterung: {', '.join(suggestion['replaces'])}\n"
         return (
             "🧩 Trinity schlägt eine neue Erweiterung vor\n\n"
             f"Vorschlag: {suggestion.get('description', '')}\n"
