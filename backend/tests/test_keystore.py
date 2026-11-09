@@ -129,3 +129,16 @@ def test_purge_removes_every_trinity_entry_and_nothing_else(_fake_credentials):
     assert keystore.purge({"api_providers": {"eigener": {}}}) == 3
     assert _fake_credentials.data == {"Fremd/eintrag": "bleibt"}
     assert keystore.purge() == 0                                              # zweimal ist kein Fehler
+
+def test_connect_example_reads_the_protected_master_token(_fake_credentials, tmp_path, monkeypatch):
+    """2026-11-09: In settings.json steht seit der Migration nur "@keystore" — das Beispiel schickte diesen Text als
+    Master-Token, und das Koppeln scheiterte."""
+    import connect_example
+
+    (tmp_path / "config").mkdir()
+    (tmp_path / "config" / "settings.json").write_text(json.dumps({"trinity_connect_master_token": "@keystore"}),
+                                                       encoding="utf-8")
+    monkeypatch.setattr(connect_example, "PROJECT_ROOT", tmp_path)
+    monkeypatch.delenv("TRINITY_MASTER_TOKEN", raising=False)
+    _fake_credentials.data[keystore.target("trinity_connect_master_token")] = "echter-token-123"
+    assert connect_example.find_master_token(None) == "echter-token-123"

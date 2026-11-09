@@ -44,8 +44,8 @@ describe("Builder-Modus — kein eigenes BrowserWindow mehr (Zieldatei 8.1.1)", 
     assert.ok(!fs.existsSync(path.join(ROOT, "renderer", "builder3d.js")));
   });
 
-  it("registriert Win+B (Super+B) und schickt ein toggle-builder-Signal statt ein Fenster zu öffnen", () => {
-    assert.ok(has(mainSrc, /["']Super\+B["']/), "Super+B (Win+B) sollte weiterhin der Standard-Shortcut sein");
+  it("registriert Alt+B als Standard (Win+B gehört der Windows-Taskleiste) und schickt ein toggle-builder-Signal", () => {
+    assert.ok(has(mainSrc, /settings\.shortcuts\.builder\)\s*\|\|\s*["']Alt\+B["']/), "Alt+B sollte der Standard-Shortcut sein");
     assert.ok(has(mainSrc, /webContents\.send\(\s*["']toggle-builder["']/));
   });
 

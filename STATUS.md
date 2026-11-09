@@ -17,7 +17,8 @@
 - **7.2 Schritt 5 abgeschlossen** (Kriterien 6–8): Hardware-Erkennung, Setup mit Betriebsmodell, `uninstall.bat`/`update.bat`, Einstellungen ohne Datei.
 - **7.2 Schritt 6:** Portable fertig (Kriterium 10): eigenes Python und Electron im Ordner, Schlüssel verschlüsselt mit Passphrase, Probe-Build 33/33. Der Junior-Modus bleibt auf deinen Wunsch zurückgestellt.
 - **7.2 Schritt 7a (09.11.):** Datenschutz-Entwurf und Lizenzliste angelegt; HUD und Dashboard laden nichts mehr von außen; Stimmaufnahme aus Git genommen. Rechtlich geprüft ist nichts, das braucht einen Menschen.
-- **Nächster Schritt:** 7.2 Schritt 7b: BETA_TESTPLAN auf den heutigen Stand bringen und im Sandkasten probelaufen (Kriterium 12).
+- **7.2 Schritt 7b (09.11.):** BETA_TESTPLAN neu (13 Fälle, Texte gegen den Code geprüft) und in einer frischen Installation probegelaufen; fünf Fehler gefunden und behoben.
+- **Nächster Schritt:** Was für Kriterium 11 und 12 noch fehlt, braucht dich: Lizenz, rechtliche Prüfung, Test auf einem fremden Gerät, echte Nutzung für Linie S (siehe „Offen“).
 
 ## Umgebung (dieser PC)
 
@@ -29,7 +30,7 @@
 - **Arbeitsspeicher 16 GB:** schwere Läufe nacheinander, keine Modelle über 14B, kein RAM-Ausbau. Vor schweren Läufen prüfen, ob ein Spiel läuft.
 - **Git:** Arbeitsbranch `feature/3d-builder-xtts-standardstimme`. Der Post-Commit-Hook pusht jeden Commit. Nie `--amend` auf gepushte Commits, nie nach `main`.
 - **Vor jedem Commit** (Anhang C):
-  - Backend: `venv\Scripts\python.exe -m pytest backend/tests` (07.11.: 3057 passed).
+  - Backend: `venv\Scripts\python.exe -m pytest backend/tests` (09.11.: 3060 passed).
   - Electron: `cd electron && npm test` (343).
   - Dann `tools/beta_scenarios/scan_files.py`, ohne Pipe vor `&&`.
   - Prüfsumme der echten `config/settings.json` vorher und nachher gleich. Referenz seit der Schlüssel-Migration am 07.11.: SHA-256-Anfang `5BFA764218E5D113`.
@@ -86,11 +87,11 @@
 | 5 | Datenschleuse | IMPLEMENTIERT | — |
 | 6 | Hardware-Erkennung, Setup | IMPLEMENTIERT | Setup: Hardware (GPU-Speicher aus der Registry, RAM), Empfehlung, Laden empfohlener Modelle auf Knopfdruck, Betriebsmodell (Standard Lokal), Schlüssel für Groq/Gemini/OpenRouter/Claude; „Lokal“ sperrt jeden externen Weg (07.11.) |
 | 7 | Installation, Updates | IMPLEMENTIERT | `install.bat`, `uninstall.bat` (Nutzerdaten nur auf ausdrückliche Wahl, `/dry`), `update.bat` (Git, nur fast-forward, Abbruch bei eigenen Änderungen) (07.11.). Fehlt: Test auf fremdem PC (Kriterium 12) |
-| 8 | Einstellungen ohne `settings.json` | IMPLEMENTIERT | Setup und Panels decken die normale Nutzung ab: Schlüssel, Modell je Aufgabe, Betriebsmodell, Mikrofon, Vault, Stimme, Schalter, Wohnort, Browser, Telegram (07.11.). Nur für Fortgeschrittene noch per Datei: Budget bezahlter APIs, Colibri, Dateigrenzen, Schleusen-Feinheiten |
+| 8 | Einstellungen ohne `settings.json` | IMPLEMENTIERT | Setup und Panels decken die normale Nutzung ab: Schlüssel, Modell je Aufgabe, Betriebsmodell, Mikrofon, Vault, Stimme, Schalter, Wohnort, Browser, Telegram (07.11.). Nur für Fortgeschrittene noch per Datei: Budget bezahlter APIs, Colibri, Dateigrenzen, Schleusen-Feinheiten; bewusst per Datei, weil Teil des Freigabeprozesses (Regel ⑦): Selbstentwicklung und Trainingslager an/aus |
 | 9 | Junior-Modus | ZURÜCKGESTELLT | Regeln laut 8.4 entschieden (E1), kein Code |
 | 10 | Portable | IMPLEMENTIERT | `make_portable.bat` baut den Ordner (nur Git-Dateien, eigenes Python, Electron, Sprachmodelle); `start-portable.bat` ohne Installation; Schlüssel in `config\keys.enc` (scrypt + Fernet), Passphrase bei jedem Start; Vault relativ. Auf fremdem Gerät noch nicht getestet (Kriterium 12) |
 | 11 | Schutz und Recht | PROTOTYP | `DATENSCHUTZ.md` (Entwurf, nicht rechtlich geprüft, mit 15 offenen Rechtsfragen) und `THIRD_PARTY_NOTICES.md` (09.11.). Fehlt: Lizenz für Trinity (deine Entscheidung), rechtliche Prüfung, Altersabfrage im Setup (hängt an der Altersregel) |
-| 12 | Qualität | offen | Linie S (unten), BETA_TESTPLAN auf fremdem Gerät |
+| 12 | Qualität | offen | BETA_TESTPLAN aktuell und auf diesem PC in einer frischen Installation probegelaufen (09.11.); fehlt: Durchlauf auf einem fremden Gerät, Linie S (unten) |
 
 ## Linie S (Zieldatei 9.2)
 
@@ -156,6 +157,8 @@
 - Lange Prompts liest das Modell überproportional langsam ein. Die Selbstentwicklung ändert nur `backend/`, höchstens 3 Dateien.
 - WebAuthn und PWA brauchen einen Secure Context; über die LAN-IP gibt es nur die PIN.
 - Bildgenerierung läuft ohne Sicherheitsfilter (für eine lokale Ein-Nutzer-Instanz akzeptiert).
+- Alle Installationen eines Windows-Benutzers teilen sich die Einträge `Trinity/…` in der Anmeldeinformationsverwaltung. Eine zweite Installation überschreibt Schlüssel und Connect-Token der ersten, und `uninstall.bat` mit „Schlüssel löschen“ trifft beide. Vorschlag: Namen je Installation (Kennung in `settings.json`), mit Umzug deiner Einträge; das braucht deine Freigabe.
+- Die Ollama-App startet ihren Server auf diesem PC oft nicht (Tray-App läuft, `server.log` bleibt leer). `ollama serve` von Hand läuft sofort mit Vulkan.
 - Erweiterungen, Stand 07.11.:
   - Das Verhaltensprofil gilt nur für lokale Antworten. Groq bekommt den festen Prompt der Schleuse.
   - Skills greifen nur, wenn kein eingebauter Befehl trifft.
@@ -168,11 +171,13 @@
 
 **Braucht dich:**
 - Lizenz für Trinity festlegen und die Rechtsfragen am Ende von `DATENSCHUTZ.md` prüfen lassen. Am dringendsten für einen Verkauf: die nicht kommerziellen Modelle (openWakeWord, XTTS v2).
-- Die Stimmaufnahme `electron/assets/voices/reference.wav` liegt seit 19.09. in der Git-Historie. Wessen Stimme ist das, und ist das Repository öffentlich?
+- Die Stimmaufnahme `electron/assets/voices/reference.wav` liegt seit 19.09. in der Git-Historie (das Repository ist privat: anonym 404). Wessen Stimme ist das?
+- BETA_TESTPLAN auf einem fremden Gerät durchspielen lassen (Kriterium 12). Am einfachsten auf einem PC ohne andere Trinity-Installation.
+- Bitte von Hand löschen: `C:\trinity-vault` (nur mein Testgespräch vom 09.11.; das Löschen hat die Sicherheitsprüfung von Claude Code blockiert) und danach `C:\trinity-vault.alt-2026-09-22` wieder in `C:\trinity-vault` umbenennen, falls du den alten Test-Vault behalten willst. Der leere Ordner `C:\trinity-fresh-test` kann auch weg.
 - Linie S: Trinity echt nutzen, die Wochenfrage und die drei offenen Wirkungs-Rückfragen in Telegram beantworten.
 - Tagestest wieder an? In einer PowerShell als Administrator: `Enable-ScheduledTask -TaskName "Trinity Tagestest"`.
 **Claude:**
-1. 7.2 Schritt 7b: BETA_TESTPLAN aktualisieren und im Sandkasten probelaufen; danach braucht der Test auf einem fremden Gerät dich (Kriterium 12).
+1. Nichts Eigenständiges mehr in 7.2. Auf Freigabe: getrennte Schlüsselnamen je Installation, nicht kommerzielle Teile ersetzen, Aufbewahrungsdauer für `logs/interactions.json`.
 2. Junior-Modus erst nach deiner Freigabe.
 
 ## Verlauf
@@ -444,3 +449,26 @@
 - **Offen gefunden, nicht geändert:** `logs/interactions.json` wächst ohne Grenze (jetzt 0,97 MB) und wird bei jedem Eintrag ganz neu geschrieben. Die Aufbewahrungsdauer ist eine Rechtsfrage (Nr. 4), deshalb nicht eigenmächtig gekürzt. `install.bat` lädt die kokoro-Stimme nicht; eine frische Installation spricht Englisch deshalb mit der Windows-Stimme.
 - **Tests:** Backend 3057 passed, 1 skipped (Ollama-Server aus); Electron 343; `settings.json` unverändert.
 - **Nächster Schritt:** 7.2 Schritt 7b: BETA_TESTPLAN auf den heutigen Stand bringen und im Sandkasten probelaufen.
+
+
+### 2026-11-09 — BETA_TESTPLAN neu und probegelaufen (7.2 Schritt 7b, Kriterium 12)
+
+- **Plan:** Der alte Stand stammte aus dem September (Claude-Key im ersten Schritt, `qwen2.5:14b`, Win+B, Schlüssel per Notepad in `settings.json`). Neu sind 13 Fälle: Installation, Assistent mit Hardware und Betriebsmodell, falscher Schlüssel (Assistent und Models-Panel, kein Klartext in der Datei), Ollama-Ausfall, Absturz, Mikrofon, Gespräch, Builder, Dashboard, Einstellungen ohne Datei, Code-Wissen, Deinstallation, Portable. Tester schicken das Diagnose-Paket statt Logs.
+- **Probelauf** in einer frischen Kopie (`fresh_copy.py`, echtes `install.bat`, eigener Vault), Oberfläche über CDP, Mikrofon und Sprache aus:
+  - Installation 279 s ohne `[FEHLER]`; Assistent 5/5 Schritte; Begrüßung mit Übersicht.
+  - Gespräch zweistufig mit Modellzeile; der Sofortsatz sagt „Ich bin Trinity“. Inhaltlich holprig (Kühlschrank: „verdampern“): das 7B, bekannte Grenze.
+  - Builder 26 Blöcke und „Gespeichert gerade eben“. Dashboard nur auf `127.0.0.1:8090`, Schriften lokal.
+  - Settings-Panel: Wohnort gespeichert, Wetter für Berlin richtig. Absturz: Neustart nach ~4 s, HUD wieder verbunden. Ollama-Ausfall: Meldung nach 24 s, Erholung nach 41 s ohne Neustart.
+  - `uninstall.bat /dry` zeigt alles. Falscher Groq-Schlüssel: „Groq hat den API-Key abgelehnt — bitte im Models-Panel prüfen.“
+- **Gefunden und behoben:**
+  - Die Begrüßung nannte für den Builder „Win+B“. Windows belegt Win+B selbst, Electron wich still auf Alt+B aus. Jetzt ist Alt+B der Standard (Beispiel, `main.js`, Backend, Tooltip, README); ein eigener Eintrag gilt weiter.
+  - Bei gestopptem Ollama kam auf „Hallo“ zusätzlich „Kein API Key hinterlegt. Bitte im Setup eingeben.“, obwohl Lokal gewählt und der Ausfall schon gemeldet war. Der Hinweis entfällt jetzt in beiden Fällen.
+  - Der Setup-Schritt „Sprachausgabe“ verwies für den Browser auf `settings.json`; jetzt aufs Settings-Panel.
+  - `connect_example.py` las seit der Schlüssel-Migration `@keystore` als Master-Token und konnte nicht koppeln; jetzt löst es den Verweis über den Schlüsselspeicher auf.
+  - `uninstall.bat` sagt vor der Schlüsselfrage, dass die Einträge für alle Installationen gelten.
+- **Gefunden, nicht gebaut (braucht dich):** Alle Installationen teilen sich `Trinity/…`. Die Testkopie hat beim ersten Speichern ihren neuen Connect-Token unter `Trinity/trinity_connect_master_token` abgelegt und damit deinen überschrieben. Folgen: keine spürbaren, Trinity Connect ist bei dir aus, gekoppelte Geräte haben eigene Tokens. Der Fix hieße, deine echten Einträge umzuziehen; deshalb nur als Vorschlag unter „Bekannte Grenzen“.
+- **Lizenzen nachgetragen:** `qwen2.5:3b`, die Empfehlung des Setups ohne Grafikkarte, steht unter der Qwen Research License (nicht kommerziell).
+- **Umgebung:** Ollama-Server hing (Tray-App ohne Server); `ollama serve` von Hand gestartet, läuft. Die PATH-Variable dieser Claude-Sitzung enthält kaputte Einträge (`C:"`), deshalb fand `install.bat` hier zuerst kein Python; dein System-PATH ist sauber.
+- **Selbstentwicklung und Trainingslager an/aus** bleiben bewusst Datei-Sache (Freigabeprozess, Regel ⑦); in Kriterium 8 vermerkt.
+- **Tests:** Backend 3060 passed; Electron 343; `settings.json` unverändert.
+- **Nächster Schritt:** Kriterien 11 und 12 brauchen jetzt dich (Lizenz, Rechtsprüfung, fremdes Gerät, echte Nutzung). Bis dahin wartet Claude auf einen neuen Auftrag.

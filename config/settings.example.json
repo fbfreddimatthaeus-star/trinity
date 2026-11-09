@@ -296,7 +296,7 @@
     "enabled": true
   },
   "shortcuts": {
-    "builder": "Super+B"
+    "builder": "Alt+B"
   },
   "extensions": {
     "enabled": true,

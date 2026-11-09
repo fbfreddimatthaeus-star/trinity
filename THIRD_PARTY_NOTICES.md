@@ -25,6 +25,7 @@ Die Lizenztexte der Python-Pakete liegen in deren `*.dist-info`-Ordnern, die von
 | Modell | Wofür | Lizenz | Hinweis |
 |---|---|---|---|
 | Qwen 2.5 7B Instruct (`qwen2.5:7b`) | Orchestrator | Apache-2.0 | — |
+| Qwen 2.5 3B Instruct (`qwen2.5:3b`) | Empfehlung des Setups ohne passende Grafikkarte | **Qwen Research License** | ⚠ nur nicht kommerziell (Forschung und Erprobung) |
 | Llama 3.1 8B (`llama3.1:8b`) | Rückfall | Llama 3.1 Community License | ⚠ Namensnennung „Built with Llama“, Nutzungsrichtlinie (AUP), Grenze 700 Mio. monatliche Nutzer |
 | faster-whisper `medium` (Systran, aus OpenAI Whisper) | Spracherkennung | MIT | — |
 | Silero VAD (in faster-whisper enthalten) | Spracherkennung | MIT | — |
@@ -60,7 +61,7 @@ Das Display lädt diese Bibliotheken nur, wenn etwas projiziert wird, mit fester
 
 ## Auffälligkeiten für die Rechtsprüfung
 
-1. **Nicht kommerzielle Modelle.** Die openWakeWord-Modelle (CC BY-NC-SA 4.0) liegen im Paket `openwakeword` und damit in jeder Portable-Instanz; `install.bat` installiert das Paket, und `settings.example.json` schaltet das Wake-Word ein. XTTS v2 (CPML) wird nur geladen, wenn der Nutzer XTTS wählt. Für einen Verkauf müssen beide raus oder ersetzt werden, etwa durch ein selbst trainiertes Wake-Word-Modell mit lizenzklaren Trainingsdaten.
+1. **Nicht kommerzielle Modelle.** Die openWakeWord-Modelle (CC BY-NC-SA 4.0) liegen im Paket `openwakeword` und damit in jeder Portable-Instanz; `install.bat` installiert das Paket, und `settings.example.json` schaltet das Wake-Word ein. XTTS v2 (CPML) wird nur geladen, wenn der Nutzer XTTS wählt; das Setup bietet es aber im Schritt „Sprachausgabe“ an. `qwen2.5:3b` (Qwen Research License) empfiehlt das Setup für PCs ohne passende Grafikkarte (`backend/services/hardware.py`). Für einen Verkauf müssen alle drei raus oder ersetzt werden, etwa durch ein selbst trainiertes Wake-Word-Modell mit lizenzklaren Trainingsdaten und ein kleines Modell unter Apache-2.0 (z. B. `qwen2.5:1.5b`; vorher dessen Lizenz prüfen).
 2. **sd-turbo:** kommerzielle Nutzung nur unter der Umsatzschwelle und mit Registrierung.
 3. **GPL-3.0 in der Portable-Instanz:** espeak-ng (als DLL), phonemizer, PyMsgBox und MouseInfo (die beiden letzten über `pyautogui`). Zu klären ist, ob die Mitlieferung neben einem nicht freien Trinity zulässig ist und was dann beiliegen muss (Lizenztext, Quellcode-Angebot).
 4. **LGPL (zeroconf, soxr, num2words) und MPL-2.0 (certifi, coqui-tts, orjson, pyttsx3, tqdm):** unverändert genutzt; Lizenztexte und Quellort beilegen.

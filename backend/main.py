@@ -1607,7 +1607,11 @@ class TrinityCore:
             if not isinstance(failure, dict):
                 return result
             explanation = user_messages.no_answer_possible(failure, self.has_claude())
-            if failure.get("claude") == "not_configured" and failure.get("local"):
+            # 2026-11-09 (BETA_TESTPLAN-Probelauf): nicht, wenn der Ollama-Ausfall schon gemeldet ist (die Erklärung
+            # nennt den Key ohnehin) oder im Betriebsmodell Lokal — dort widerspräche „Key eingeben“ der Wahl des Nutzers
+            if failure.get("claude") == "not_configured" and failure.get("local") \
+                    and "ollama_down" not in self._active_notices \
+                    and cfg_get(self.settings, "setup.operating_mode", "") != "local":
                 self.notice(
                     "api_key_missing", user_messages.API_KEY_MISSING, level="warning",
                     action=user_messages.ACTION_OPEN_SETUP, min_interval=1800,
@@ -2882,7 +2886,7 @@ class TrinityCore:
             mic_ok=bool(mic_ok),
             voice_loop=self.voice_loop_enabled,
             builder_enabled=bool(cfg_get(self.settings, "builder.enabled", True)),
-            builder_shortcut=str(cfg_get(self.settings, "shortcuts.builder", "Super+B")),
+            builder_shortcut=str(cfg_get(self.settings, "shortcuts.builder", "Alt+B")),
             dashboard_enabled=bool(cfg_get(self.settings, "dashboard.enabled", True)),
             dashboard_running=self.dashboard_running,
             dashboard_port=int(self.dashboard_port),

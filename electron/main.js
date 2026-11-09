@@ -118,16 +118,19 @@ function createTray() {
   });
 }
 
+// 2026-11-09 (BETA_TESTPLAN-Probelauf): Standard ist Alt+B. Win+B ("Super+B") belegt Windows selbst
+// (Fokus auf den Infobereich), die Registrierung scheiterte auf jedem getesteten PC, und die Begrüßung
+// nannte trotzdem Win+B.
 // Block B3: `shortcuts.builder` in settings.json überschreibt den Standard
-// "Super+B" (Win+B) — z.B. auf "Alt+B", falls Win+B auf einer bestimmten
-// Maschine dauerhaft von etwas anderem belegt ist. Schlägt die konfigurierte
+// (früher "Super+B"), falls Alt+B auf einer bestimmten Maschine dauerhaft
+// von etwas anderem belegt ist. Schlägt die konfigurierte
 // (oder Standard-) Kombination bei der Registrierung fehl, versucht Trinity
 // automatisch "Alt+B" als Ausweiche (weniger Konfliktpotenzial mit vom OS
 // selbst reservierten Win-Kombinationen) — nur wenn das nicht bereits die
 // konfigurierte Kombination war.
 function configuredBuilderShortcut() {
   const settings = loadSettings();
-  return (settings.shortcuts && settings.shortcuts.builder) || "Super+B";
+  return (settings.shortcuts && settings.shortcuts.builder) || "Alt+B";
 }
 
 function toggleBuilderViaHotkey() {

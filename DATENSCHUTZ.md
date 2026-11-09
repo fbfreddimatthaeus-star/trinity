@@ -97,7 +97,7 @@ Trinity fragt das Alter heute nicht ab. Geplant ist eine **Selbstauskunft**: Tri
 
 **Lizenzen** (Details in `THIRD_PARTY_NOTICES.md`)
 10. Unter welcher Lizenz erscheint Trinity?
-11. Nicht kommerzielle Modelle (openWakeWord, XTTS v2) und sd-turbo: entfernen, ersetzen oder lizenzieren?
+11. Nicht kommerzielle Modelle (openWakeWord, XTTS v2, `qwen2.5:3b`) und sd-turbo: entfernen, ersetzen oder lizenzieren?
 12. GPL-3.0-Bestandteile in der Portable-Instanz (espeak-ng, phonemizer, PyMsgBox, MouseInfo) neben einem nicht freien Trinity.
 13. Die Stimmaufnahme in der Git-Historie (`electron/assets/voices/reference.wav`): wessen Stimme, liegt eine Einwilligung vor, war das Repository öffentlich?
 

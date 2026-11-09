@@ -1016,6 +1016,20 @@ def test_explain_fallback_without_key_names_ollama_and_links_the_setup():
     assert notice["action"] == "open_setup"
 
 
+def test_explain_fallback_skips_the_key_hint_when_ollama_down_is_shown_or_mode_is_local():
+    """2026-11-09 (Probelauf frische Installation): auf „Hallo“ bei gestopptem Ollama kamen zwei Meldungen, eine davon
+    „Kein API Key hinterlegt. Bitte im Setup eingeben.“ — obwohl Lokal gewählt war und der Ausfall schon gemeldet."""
+    for active, settings in (({"ollama_down"}, {}), (set(), {"setup": {"operating_mode": "local"}})):
+        core = make_spy_core(has_claude=False)
+        core.settings = settings
+        core._active_notices = {code: {} for code in active}
+        core.router = MagicMock()
+        core.router.last_failure.return_value = {"local": ["unreachable", "unreachable"], "claude": "not_configured"}
+        result = core._explain_fallback(fallback_result())
+        assert "Ollama" in result["text"]                       # die Erklärung bleibt
+        assert not [m for m in sent(core) if m.get("code") == "api_key_missing"]
+
+
 def test_explain_fallback_with_key_does_not_nag_about_the_key():
     core = make_spy_core(has_claude=True)
     core.router = MagicMock()
@@ -1517,6 +1531,10 @@ def test_capabilities_reflect_the_real_state(monkeypatch):
     assert caps["builder"]["detail"] == "aktiv (Win+B)"
     assert caps["dashboard"]["detail"] == "aktiv (localhost:8090)"
     assert caps["vision"] == {"id": "vision", "label": "Vision", "active": False, "detail": "LLaVA nicht installiert"}
+    # 2026-11-09: ohne Eintrag nennt die Begrüßung Alt+B — Win+B belegt Windows, Electron weicht ohnehin auf Alt+B aus
+    core.settings = {"builder": {"enabled": True}}
+    caps = {c["id"]: c for c in core._collect_capabilities()}
+    assert caps["builder"]["detail"] == "aktiv (Alt+B)"
 
 
 def test_capabilities_show_grey_dots_with_reasons():
