@@ -72,6 +72,10 @@
     position: relative;
   }
   #panel.side-l-compact{--side-l:56px;}
+  /* Anhang D.6 Stufe 2: Breite der rechten Spalte aus der Layout-Erweiterung — VOR den Breakpoints, damit ein
+     kleines Fenster (side-r-compact) weiter Vorrang hat */
+  #panel.layout-right-narrow{--side-r:248px;}
+  #panel.layout-right-wide{--side-r:380px;}
   .sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;}
   .meta{font:400 10.5px/14px var(--font-mono);letter-spacing:.08em;text-transform:uppercase;color:var(--text-meta);}
   button{font-family:inherit;}
@@ -635,6 +639,17 @@
   border-radius: 6px; padding: 4px 10px; font: inherit; cursor: pointer; }
 .tour-bar .tour-skip:hover, .tour-bar .tour-skip:focus-visible { color: var(--text); border-color: var(--accent); }
 .tour-highlight { outline: 2px solid var(--accent); outline-offset: 4px; border-radius: 10px; }
+/* Anhang D.6 Stufe 2: Layout-Erweiterung an festen Stellen (layout.js setzt nur diese Klassen) */
+#panel.layout-no-right{--side-r:0px;}
+#panel.layout-no-right .rail-right{display:none !important;}
+#panel.layout-no-right #builder-layout{grid-template-columns:220px minmax(0,1fr);}
+.rr-sec.layout-hidden{display:none !important;}
+#panel.layout-dense{font-size:13px;line-height:19px;}
+#panel.layout-dense .rr-sec{padding:2px 16px 8px;}
+#panel.layout-dense .rr-h{height:30px;}
+#panel.layout-dense .rr-body{gap:5px;}
+#panel.layout-dense .rail-btn{padding-top:4px;padding-bottom:4px;}
+#panel.layout-font-system{--font-sans:'Segoe UI',system-ui,sans-serif;}
 </style>
 </head>
 <body>
@@ -924,6 +939,7 @@
   <script src="panel-extensions.js"></script>
   <script src="panel-discover.js"></script>
   <script src="appearance.js"></script>
+  <script src="layout.js"></script>
   <script src="hud-layout.js"></script>
   <script src="core.js"></script>
   <script src="app.js"></script>

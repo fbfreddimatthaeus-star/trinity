@@ -49,7 +49,8 @@ from backend.services.cloud_llm_service import CloudLLMService
 from backend.services.code_gen_service import CodeGenService
 from backend.services.codebase_learner import CodebaseLearner
 from backend.services.codebase_rag import CodebaseRAG
-from backend.services import discover, front_door, keystore, ollama_repair, piper_voices, setup_profile, tour, user_messages
+from backend.services import (discover, front_door, keystore, layout_profile, ollama_repair, piper_voices, setup_profile,
+                              tour, user_messages)
 from backend.services import attachments as file_attachments
 from backend.services.colibri_service import ColibriService
 from backend.services.config import DEFAULT_PRIMARY_MODEL
@@ -233,6 +234,15 @@ PANEL_SETTINGS: dict[str, tuple] = {
     "wake_word.enabled": (bool, False, True),
     "proactive.enabled": (bool, True, True),
     "response.two_stage_enabled": (bool, True, False),
+    # Anhang D.6 Stufe 2 (D.10 Schritt 5): Layout an festen Stellen, live — wird zur Erweiterung „einstellung-layout“
+    "layout.right_column": (bool, True, True),
+    "layout.right_width": (("schmal", "normal", "breit"), True, "normal"),
+    "layout.density": (("normal", "kompakt"), True, "normal"),
+    "layout.font": (("geist", "system"), True, "geist"),
+    "layout.show_relevant": (bool, True, True),
+    "layout.show_activity": (bool, True, True),
+    "layout.show_memory": (bool, True, True),
+    "layout.show_models": (bool, True, True),
     "llm.streaming_enabled": (bool, True, False),
     "tts.engine": (("piper", "pyttsx3", "xtts"), True, "piper"),
     # Anhang D.7: Tempo und Tonhöhe der Stimme, live
@@ -3320,6 +3330,10 @@ class TrinityCore:
             setattr(target[0], target[1], value)
         elif key in ("tts.rate", "tts.pitch"):
             setattr(self.tts, key.split(".")[1], value)
+        elif key.startswith("layout."):
+            self.settings.setdefault("layout", {})[key.split(".", 1)[1]] = value
+            if layout_profile.apply(self.settings, self.extensions):
+                self.broadcast(self.extensions.info())        # jedes HUD-Fenster ordnet sich sofort neu an
         elif key == "weather.location":
             self.weather.location = value
         elif key == "apps.browser":

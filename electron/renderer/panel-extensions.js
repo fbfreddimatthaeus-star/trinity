@@ -132,6 +132,7 @@
       if (data.type === "extensions_info") {
         last = { enabled: !!data.enabled, items: Array.isArray(data.items) ? data.items : [], folder: String(data.folder || "") };
         applyTheme(data.theme_vars || {});
+        window.TrinityLayout?.apply(document, data.layout || {});    // D.6 Stufe 2: Layout an festen Stellen
         render(ctx);
       } else if (data.type === "extension_result" && refs) {
         P.status(refs.status, data.message || "", data.ok ? "ok" : "err");

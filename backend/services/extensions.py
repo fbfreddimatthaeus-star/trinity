@@ -4,6 +4,8 @@ Jede Erweiterung ist ein Ordner `extensions/<id>/` mit `manifest.json` und genau
 
     theme     theme.json   {"vars": {"--accent": "#00d4ff", …}}       HUD-Farben (nur THEME_VARS, nur Hex-Farben)
     behavior  profile.md   kurzer Profil-Block im Systemprompt lokaler Antworten — nie statt identity.md
+    layout    layout.json  {"right_column": true, "right_width": "breit", "hide_sections": ["activity"], …}
+                           Anordnung des HUD an festen Stellen (Anhang D.6 Stufe 2, Nutzer-Entscheidung 2026-11-09)
     skill     skill.json   {"keywords": [...], "answer": "…"}  oder  {"keywords": [...], "prompt": "… {text} …"}
                            oder {"keywords": [...], "action": "research" | "weather", "query": "… {text} …"}
                            (Aktion = vorhandener lesender Trinity-Dienst, eigenes Recht service.*, Nutzer-OK 2026-11-07)
@@ -37,11 +39,12 @@ PROJECT_ROOT = Path(__file__).resolve().parents[2]
 EXTENSIONS_DIR = PROJECT_ROOT / "extensions"
 TRASH_DIRNAME = ".trash"
 
-CONTENT_FILES = {"theme": "theme.json", "behavior": "profile.md", "skill": "skill.json"}
-TYPE_LABELS = {"theme": "Aussehen", "behavior": "Verhalten", "skill": "Skill"}
-EXCLUSIVE_TYPES = frozenset({"theme", "behavior"})   # je nur eine aktiv — Aktivieren schaltet die andere ab
+CONTENT_FILES = {"theme": "theme.json", "behavior": "profile.md", "skill": "skill.json", "layout": "layout.json"}
+TYPE_LABELS = {"theme": "Aussehen", "behavior": "Verhalten", "skill": "Skill", "layout": "Layout"}
+EXCLUSIVE_TYPES = frozenset({"theme", "behavior", "layout"})   # je nur eine aktiv — Aktivieren schaltet die andere ab
 PERMISSIONS = {
     "ui.theme": "ändert die Farben der Oberfläche",
+    "ui.layout": "ordnet die Oberfläche an festen Stellen an (Spalten, Abschnitte, Dichte, Schrift)",
     "prompt.profile": "fügt lokalen Antworten eine Stilvorgabe hinzu",
     "intent.keywords": "reagiert auf bestimmte Stichwörter im Chat",
     "model.local": "lässt das lokale Modell mit einer Vorlage antworten (nichts verlässt den PC)",
@@ -62,6 +65,10 @@ _UNSAFE_QUERY_RE = re.compile(r"https?://|\bwww\.|\.(?:de|com|org|net|io|eu|info
                               re.IGNORECASE)
 ORIGINS = {"self": "selbst erstellt", "marketplace": "Marketplace"}
 THEME_VARS = ("--bg", "--surface", "--surface-2", "--border", "--text", "--text-muted", "--accent", "--active")
+# Layout (D.6 Stufe 2): nur diese Schlüssel und Werte — das HUD setzt daraus feste CSS-Klassen, nie freies CSS
+LAYOUT_OPTIONS = {"right_width": ("schmal", "normal", "breit"), "density": ("normal", "kompakt"),
+                  "font": ("geist", "system")}
+LAYOUT_SECTIONS = ("relevant", "activity", "memory", "models")
 
 ID_RE = re.compile(r"^[a-z0-9][a-z0-9-]{1,47}$")
 VERSION_RE = re.compile(r"^\d{1,4}(?:\.\d{1,4}){0,2}$")
@@ -119,6 +126,8 @@ def _needed_permissions(ext_type: str, content) -> set[str]:
         return {"ui.theme"}
     if ext_type == "behavior":
         return {"prompt.profile"}
+    if ext_type == "layout":
+        return {"ui.layout"}
     if ext_type == "skill":
         needed = {"intent.keywords"}
         if isinstance(content, dict) and "prompt" in content:
@@ -145,6 +154,36 @@ def _check_theme(raw: bytes, errors: list[str]):
         elif not isinstance(value, str) or not HEX_COLOR_RE.match(value):
             errors.append(f"{name}: nur Hex-Farben wie #00d4ff sind erlaubt")
     return dict(variables)
+
+
+def _check_layout(raw: bytes, errors: list[str]):
+    try:
+        data = json.loads(raw.decode("utf-8"))
+    except (UnicodeDecodeError, json.JSONDecodeError):
+        errors.append("layout.json ist kein gültiges JSON")
+        return None
+    if not isinstance(data, dict) or not data:
+        errors.append("layout.json braucht mindestens eine Einstellung")
+        return None
+    clean: dict = {}
+    for key, value in data.items():
+        if key == "right_column":
+            if not isinstance(value, bool):
+                errors.append("right_column: nur true oder false")
+            clean[key] = value
+        elif key == "hide_sections":
+            if not isinstance(value, list) or any(v not in LAYOUT_SECTIONS for v in value):
+                errors.append(f"hide_sections: nur {', '.join(LAYOUT_SECTIONS)}")
+            else:
+                clean[key] = sorted(set(value))
+        elif key in LAYOUT_OPTIONS:
+            if value not in LAYOUT_OPTIONS[key]:
+                errors.append(f"{key}: nur {', '.join(LAYOUT_OPTIONS[key])}")
+            clean[key] = value
+        else:
+            errors.append(f"Layout-Einstellung {key} gibt es nicht (erlaubt: right_column, right_width, hide_sections, "
+                          "density, font)")
+    return clean
 
 
 def _check_profile(raw: bytes, errors: list[str]):
@@ -218,7 +257,7 @@ def _check_skill(raw: bytes, errors: list[str]):
     return skill
 
 
-_CONTENT_CHECKS = {"theme": _check_theme, "behavior": _check_profile, "skill": _check_skill}
+_CONTENT_CHECKS = {"theme": _check_theme, "behavior": _check_profile, "skill": _check_skill, "layout": _check_layout}
 
 
 def load_extension(folder: Path) -> Extension:
@@ -318,6 +357,8 @@ def content_preview(ext: Extension) -> list[str]:
         return [f"{name}: {value}" for name, value in content.items()]
     if ext.type == "behavior":
         return [f"Profiltext: {content}"]
+    if ext.type == "layout":
+        return [f"{key}: {', '.join(value) if isinstance(value, list) else value}" for key, value in content.items()]
     lines = [f"Stichwörter: {', '.join(content['keywords'])}"]
     if "answer" in content:
         lines.append(f"Feste Antwort: {content['answer']}")
@@ -372,6 +413,10 @@ class ExtensionManager:
     def theme_vars(self) -> dict[str, str]:
         theme = next((e for e in self.active() if e.type == "theme"), None)
         return dict(theme.content) if theme else {}
+
+    def layout(self) -> dict:
+        found = next((e for e in self.active() if e.type == "layout"), None)
+        return dict(found.content) if found else {}
 
     def profile_block(self) -> str:
         profile = next((e for e in self.active() if e.type == "behavior"), None)
@@ -511,4 +556,5 @@ class ExtensionManager:
                 "fingerprint": ext.fingerprint, "content": content_preview(ext),
             })
         return {"type": "extensions_info", "enabled": self.enabled, "items": items,
-                "theme_vars": self.theme_vars() if self.enabled else {}, "folder": str(EXTENSIONS_DIR)}
+                "theme_vars": self.theme_vars() if self.enabled else {},
+                "layout": self.layout() if self.enabled else {}, "folder": str(EXTENSIONS_DIR)}

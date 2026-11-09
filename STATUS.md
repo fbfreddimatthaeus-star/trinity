@@ -691,3 +691,15 @@ Zwei frische Sandkästen mit `settings.example.json` (wie eine Neuinstallation),
 - Zeile „Voice Out“ unter Stack lautet jetzt: „Piper (sherpa-onnx 1.x, Kerstin) für Deutsch, kokoro für Englisch, Windows-Stimme als Rückfall.“ Sonst nichts an CLAUDE.md geändert.
 - **Offen bei dir:** Abschnitt „TTS — Stimmen“ in CLAUDE.md sagt noch „Deutsche Antworten: `tts.engine` — Standard pyttsx3“. Vorschlag: „Standard `piper` (Stimme `tts.piper.voice`, Kerstin; Thorsten wählbar), Rückfall pyttsx3 (Windows-Stimme).“
 - **Nächster Schritt:** D.10 Schritt 5 Layout an festen Stellen.
+
+
+### 2026-11-09 — Layout an festen Stellen (Anhang D.10 Schritt 5, D.6 Stufe 2)
+
+- **Neuer Erweiterungstyp „layout“** (`layout.json`, Recht `ui.layout`, je nur eins aktiv): rechte Spalte an/aus, Breite schmal/normal/breit, Abschnitte Relevant now / Activity / Memory / Models ausblenden, Dichte normal/kompakt, Schrift Geist/Windows-Schrift. Nur diese Schlüssel und Werte; alles andere lehnt die Prüfung ab (kein CSS, keine Pixel, keine freie Anordnung — deine Entscheidung).
+- **Bedienung:** Panel Settings, acht neue Einträge unter `layout.*`, live. Die Wahl wird wie das Verhalten aus der Einrichtung zur Erweiterung „Layout aus den Einstellungen“ (`einstellung-layout`), sichtbar und abschaltbar unter Add-ons. Fremde Layout-Erweiterungen brauchen wie jede andere die Freigabe des genauen Stands.
+- **HUD:** `renderer/layout.js` setzt nur feste Klassen am Hauptbereich; ein kleines Fenster (Breakpoint) überstimmt die gewählte Breite weiter.
+- **Live im Sandkasten:** Breite 304 → 380 px, Activity weg, kompakt, rechte Spalte aus (0 px) und wieder an, jeweils sofort; 0 Konsolenfehler.
+- **Tests:** neu `backend/tests/test_layout.py` (3) und `electron/test/layout.test.js` (3). Backend 3126 passed; Electron 429; `settings.json` unverändert.
+- **D.10 ist damit bis Schritt 5 umgesetzt;** Schritt 6 (Cloud-Stimme, eigene Stimme) erst nach 1.0. Offen bei dir: Fachwörter (Vorschläge unten), D.9.2, die TTS-Zeile in CLAUDE.md.
+- **Fachwörter — Vorschläge für später (deine Entscheidung):** Betriebsmodell → „Wo Trinity denkt“ (Nur auf diesem PC / PC und Cloud / Vor allem Cloud); Datenschleuse → „Datenschutz-Filter“; Cloud-Anbieter → „Online-Dienste“; Vault / Gedächtnis-Ordner → „Notizbuch“; Hauptmodell / Rückfallmodell → „Sprachmodell“ / „Ersatzmodell“ (Namen wie qwen2.5:7b nur klein darunter); Ollama → „Modell-Dienst“; Backend → „Trinity-Dienst“; Piper / XTTS / kokoro → „Natürliche Stimme“ / „Sehr natürliche Stimme (langsam)“ / „Englische Stimme“; Shell → „Bildschirm-Overlay“; Display → „Zweiter Bildschirm“; Connections → „Verbindungen“; Add-ons → „Erweiterungen“; Builder → „Bauplan“; Schlüssel/Key → „Zugangsschlüssel“; „Code der Selbstentwicklung“ → „wenn Trinity sich selbst verbessert“; Kopfzeile „OLLAMA · VAULT · BACKEND verbunden“ → ein Punkt „Alles bereit“ mit Details beim Draufzeigen; THIRD_PARTY_NOTICES.md → „Lizenzen der mitgelieferten Teile“ (Knopf statt Dateiname).
+- **Nächster Schritt:** keiner offen aus D.10 bis 1.0; als Nächstes die Fachwörter, sobald du entschieden hast.

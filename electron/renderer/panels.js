@@ -276,6 +276,7 @@
       titanium: "Titanium Copper", graphit: "Graphit Salbei", nacht: "Mitternacht Indigo", glut: "Glut",
       normal: "Normal", large: "Groß", high: "Hoch",
       langsam: "Langsam", schnell: "Schnell", tief: "Tief", hoch: "Hoch",
+      schmal: "Schmal", breit: "Breit", kompakt: "Kompakt", geist: "Geist (Standard)", system: "Windows-Schrift",
     };
     const SETTING_LABELS = {
       "voice_loop.enabled": ["Dauer-Gesprächsmodus", "Trinity hört dauerhaft zu (Voice Loop)."],
@@ -286,6 +287,14 @@
       "tts.engine": ["Stimme Deutsch (TTS)", "pyttsx3 = Windows-Stimme, schnell · XTTS = natürlicher, auf CPU langsam. Englisch spricht kokoro."],
       "tts.rate": ["Sprechtempo", "Langsam, normal oder schnell — für beide Stimmen."],
       "tts.pitch": ["Tonhöhe", "Tief, normal oder hoch — nur die Windows-Stimme."],
+      "layout.right_column": ["Rechte Spalte", "Zeigt System, Activity, Memory und Models rechts."],
+      "layout.right_width": ["Breite rechte Spalte", "Schmal, normal oder breit."],
+      "layout.density": ["Dichte", "Kompakt rückt Zeilen und Abstände enger zusammen."],
+      "layout.font": ["Schrift", "Geist (wie im Entwurf) oder die Windows-Schrift."],
+      "layout.show_relevant": ["Abschnitt „Relevant now“", "Rechts ein- oder ausblenden."],
+      "layout.show_activity": ["Abschnitt „Activity“", "Rechts ein- oder ausblenden."],
+      "layout.show_memory": ["Abschnitt „Memory“", "Rechts ein- oder ausblenden."],
+      "layout.show_models": ["Abschnitt „Models“", "Rechts ein- oder ausblenden."],
       "vision.enabled": ["Bild-Analyse", "Bildschirm und Bilder auswerten — lokal (LLaVA), sonst bereinigt über Gemini."],
       "image_gen.enabled": ["Bild-Generierung", "Lokale Bilderzeugung."],
       "web_research.enabled": ["Web-Recherche", "Wikipedia und DuckDuckGo, sonst ein Headless-Browser."],
