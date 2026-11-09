@@ -77,8 +77,10 @@ def test_the_measurement_sets_use_only_known_classes():
 
 
 # ---- D.10 Schritt 3c: Vordertür an den Antworten ----
-def _wired_core(chain_entries=None, behavior=None):
+def _wired_core(monkeypatch, chain_entries=None, behavior=None):
     from unittest.mock import MagicMock
+
+    import backend.main as main_module
 
     from backend.services.decisions import Choice
     from backend.tests.test_main_routing import _core
@@ -94,6 +96,8 @@ def _wired_core(chain_entries=None, behavior=None):
 
     core.decision_engine = MagicMock(enabled=True)
     core.decision_engine.choose.side_effect = choose
+    core.settings["specialists"] = {"enabled": True, "roles": {"fast": {"enabled": True}}}   # Opt-in des Nutzers
+    monkeypatch.setattr(main_module, "load_settings", lambda: core.settings)           # statt der Datei
     if chain_entries is not None:
         core.settings["front_door"] = {"chains": {"wissen": chain_entries}}
     if behavior is not None:
@@ -103,9 +107,9 @@ def _wired_core(chain_entries=None, behavior=None):
     return core
 
 
-def test_knowledge_questions_follow_the_chain_and_carry_the_style():
+def test_knowledge_questions_follow_the_chain_and_carry_the_style(monkeypatch):
     behavior = {"address": "sie", "tone": "sachlich", "length": "kurz", "humor": False, "name": "Ana"}
-    core = _wired_core(behavior=behavior)
+    core = _wired_core(monkeypatch, behavior=behavior)
     result = core.handle_user_text("Was ist die Hauptstadt von Australien?", task_type="default")
     assert result["text"] == "Groq" and result["source"] == "cloud-groq" and result["klass"] == "wissen"
     sent = core.cloud.call_sync.call_args.args[2][0]["content"]
@@ -113,14 +117,14 @@ def test_knowledge_questions_follow_the_chain_and_carry_the_style():
     assert core.cloud.call_sync.call_args.kwargs["task_type"] == "chat"      # weiter durch die Schleuse
 
 
-def test_a_local_first_chain_keeps_the_answer_local():
-    core = _wired_core([{"provider": "ollama", "model": "qwen2.5:7b"}, {"provider": "groq", "model": "openai/gpt-oss-120b"}])
+def test_a_local_first_chain_keeps_the_answer_local(monkeypatch):
+    core = _wired_core(monkeypatch, [{"provider": "ollama", "model": "qwen2.5:7b"}, {"provider": "groq", "model": "openai/gpt-oss-120b"}])
     assert core.handle_user_text("Was ist die Hauptstadt von Australien?", task_type="default")["text"] == "lokal"
     core.cloud.call_sync.assert_not_called()
 
 
-def test_failure_falls_back_along_the_chain_and_personal_or_other_classes_stay_local():
-    core = _wired_core()
+def test_failure_falls_back_along_the_chain_and_personal_or_other_classes_stay_local(monkeypatch):
+    core = _wired_core(monkeypatch)
     core.cloud.call_sync.side_effect = RuntimeError("HTTP 429")
     assert core.handle_user_text("Was ist die Hauptstadt von Australien?", task_type="default")["text"] == "lokal"
     core.cloud.call_sync.reset_mock(side_effect=True)
@@ -129,3 +133,17 @@ def test_failure_falls_back_along_the_chain_and_personal_or_other_classes_stay_l
                  "Wann ist mein Zahnarzttermin?"):               # persönlich
         assert core.handle_user_text(text, task_type="default")["text"] == "lokal", text
     core.cloud.call_sync.assert_not_called()
+
+
+
+def test_nothing_leaves_without_opt_in_or_with_the_data_gate_off(monkeypatch):
+    """Sicherheitsprüfung 2026-11-09: die Kette bestimmt die Reihenfolge, nie die Erlaubnis."""
+    import backend.main as main_module
+
+    for extra in ({"specialists": {"enabled": False}}, {"specialists": {"enabled": True, "roles": {"fast": {"enabled": False}}}},
+                  {"data_gate": {"enabled": False}}):
+        core = _wired_core(monkeypatch)
+        settings = {**core.settings, **extra}
+        monkeypatch.setattr(main_module, "load_settings", lambda s=settings: s)
+        assert core.handle_user_text("Was ist die Hauptstadt von Australien?", task_type="default")["text"] == "lokal", extra
+        core.cloud.call_sync.assert_not_called()

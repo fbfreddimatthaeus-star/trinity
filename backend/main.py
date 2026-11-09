@@ -81,6 +81,7 @@ from backend.services.specialists import (
     FAST_TASK_TYPES,
     CodeSpecialistRouter,
     SpecialistRouter,
+    data_gate_active,
     fast_local_reason,
 )
 from backend.services.stt_service import STTService, list_input_devices, probe_input_device
@@ -1588,9 +1589,15 @@ class TrinityCore:
         """Anhang D.2/D.10 Schritt 3c: die Vordertür bestimmt die Klasse (Weiche), die Hierarchie die Ziele — der
         Reihe nach bis zum ersten lokalen Modell (ab dort antwortet Trinity selbst). Nur Wissen, Denken und Code dürfen
         hinaus, Persönliches (private) nie. `front_door.enabled: false` = der alte Groq-Direktweg (Regel 9)."""
-        if not cfg_get(self.settings, "front_door.enabled", True):
+        if not cfg_get(settings, "front_door.enabled", True):
             provider, model = SpecialistRouter(settings, cloud=self.cloud).target("fast")
             return ([(provider, model)] if provider else []), None
+        # Opt-in und Schleuse wie beim alten Weg (Sicherheitsprüfung 2026-11-09): Gespräche gehen nur hinaus, wenn
+        # Spezialisten und die Gesprächsrolle „fast“ eingeschaltet sind und die Datenschleuse läuft — die Kette
+        # bestimmt nur noch die Reihenfolge, nie die Erlaubnis
+        if not (cfg_get(settings, "specialists.enabled", False) and cfg_get(settings, "specialists.roles.fast.enabled", False)
+                and data_gate_active(settings)):
+            return [], None
         decision = front_door.decide(text, jev=getattr(self, "decision_engine", None))
         self.last_front_door = decision
         logger.info("Vordertür: %s (%s, %s)", decision.klass, decision.by, decision.reason)
