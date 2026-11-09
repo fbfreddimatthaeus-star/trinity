@@ -12,10 +12,10 @@
 <!-- Electron lädt Rajdhani/Orbitron nicht wirklich (kein @font-face dort,
      fällt still auf Segoe UI zurück) — hier über Google Fonts echt geladen,
      da ein Browser-Dashboard das (anders als die Electron-App) ohne
-     Bundling einfach nachladen kann. Gleiche Farben/Namen wie CLAUDE.md. -->
-<link rel="preconnect" href="https://fonts.googleapis.com" />
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-<link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@500;700&family=Rajdhani:wght@400;500;600;700&display=swap" rel="stylesheet" />
+     Bundling einfach nachladen kann. Gleiche Farben/Namen wie CLAUDE.md.
+     2026-11-09 (Zieldatei 7.1 Kriterium 11): nicht mehr von Google Fonts (gab die
+     IP jedes Aufrufers an Google), sondern aus static/fonts/ (OFL, Lizenztexte dort). -->
+<link href="/fonts/fonts.css" rel="stylesheet" />
 <style>
   * { box-sizing: border-box; margin: 0; padding: 0; }
   html, body {

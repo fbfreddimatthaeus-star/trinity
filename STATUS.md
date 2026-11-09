@@ -4,7 +4,7 @@
 >
 > **Seit 2026-11-07 ist diese Datei ein Überblick über den aktuellen Stand** (Nutzer-Anweisung). Die ausführliche Historie vom 07.09. bis 07.11. (4.900 Zeilen, mit allen Messungen und Befunden) steht in Git: `git show 4a3882a:STATUS.md`. Neue Einträge kommen kurz unter „Verlauf“: Datum, Änderung, Tests, offen, nächster Schritt. Überholtes fliegt raus, statt sich zu stapeln.
 
-## Stand 2026-11-07
+## Stand 2026-11-09
 
 - **Fertig:** Kern und Erweiterungen aus der CLAUDE.md-Definition of Done laufen und sind getestet. Offen sind dort nur Gmail (zurückgestellt), Hand-Tracking (Hardware) und Linie S.
 - **Zieldatei v5.2 ist verbindlich** (Commit `8412c0e` auf deine Anweisung). Sie enthält deine Entscheidungen E1, E2 und E4. Anhang C steht seit `03aab9b` in `CLAUDE.md`.
@@ -16,7 +16,8 @@
 - **7.2 Schritt 4 abgeschlossen** (Kriterien 3–5): Schlüssel geschützt und migriert, Modell je Aufgabe im Panel, Datenschleuse mit Lecktest je Datenklasse.
 - **7.2 Schritt 5 abgeschlossen** (Kriterien 6–8): Hardware-Erkennung, Setup mit Betriebsmodell, `uninstall.bat`/`update.bat`, Einstellungen ohne Datei.
 - **7.2 Schritt 6:** Portable fertig (Kriterium 10): eigenes Python und Electron im Ordner, Schlüssel verschlüsselt mit Passphrase, Probe-Build 33/33. Der Junior-Modus bleibt auf deinen Wunsch zurückgestellt.
-- **Nächster Schritt:** 7.2 Schritt 7: rechtliche Prüfung, Qualitätssicherung und Test auf fremdem Gerät (Kriterien 11 und 12). Das braucht überwiegend dich; vorher kommen Fragen.
+- **7.2 Schritt 7a (09.11.):** Datenschutz-Entwurf und Lizenzliste angelegt; HUD und Dashboard laden nichts mehr von außen; Stimmaufnahme aus Git genommen. Rechtlich geprüft ist nichts, das braucht einen Menschen.
+- **Nächster Schritt:** 7.2 Schritt 7b: BETA_TESTPLAN auf den heutigen Stand bringen und im Sandkasten probelaufen (Kriterium 12).
 
 ## Umgebung (dieser PC)
 
@@ -88,7 +89,7 @@
 | 8 | Einstellungen ohne `settings.json` | IMPLEMENTIERT | Setup und Panels decken die normale Nutzung ab: Schlüssel, Modell je Aufgabe, Betriebsmodell, Mikrofon, Vault, Stimme, Schalter, Wohnort, Browser, Telegram (07.11.). Nur für Fortgeschrittene noch per Datei: Budget bezahlter APIs, Colibri, Dateigrenzen, Schleusen-Feinheiten |
 | 9 | Junior-Modus | ZURÜCKGESTELLT | Regeln laut 8.4 entschieden (E1), kein Code |
 | 10 | Portable | IMPLEMENTIERT | `make_portable.bat` baut den Ordner (nur Git-Dateien, eigenes Python, Electron, Sprachmodelle); `start-portable.bat` ohne Installation; Schlüssel in `config\keys.enc` (scrypt + Fernet), Passphrase bei jedem Start; Vault relativ. Auf fremdem Gerät noch nicht getestet (Kriterium 12) |
-| 11 | Schutz und Recht | GEPLANT | keine Lizenz-/Datenschutzdatei |
+| 11 | Schutz und Recht | PROTOTYP | `DATENSCHUTZ.md` (Entwurf, nicht rechtlich geprüft, mit 15 offenen Rechtsfragen) und `THIRD_PARTY_NOTICES.md` (09.11.). Fehlt: Lizenz für Trinity (deine Entscheidung), rechtliche Prüfung, Altersabfrage im Setup (hängt an der Altersregel) |
 | 12 | Qualität | offen | Linie S (unten), BETA_TESTPLAN auf fremdem Gerät |
 
 ## Linie S (Zieldatei 9.2)
@@ -166,10 +167,12 @@
 ## Offen
 
 **Braucht dich:**
+- Lizenz für Trinity festlegen und die Rechtsfragen am Ende von `DATENSCHUTZ.md` prüfen lassen. Am dringendsten für einen Verkauf: die nicht kommerziellen Modelle (openWakeWord, XTTS v2).
+- Die Stimmaufnahme `electron/assets/voices/reference.wav` liegt seit 19.09. in der Git-Historie. Wessen Stimme ist das, und ist das Repository öffentlich?
 - Linie S: Trinity echt nutzen, die Wochenfrage und die drei offenen Wirkungs-Rückfragen in Telegram beantworten.
 - Tagestest wieder an? In einer PowerShell als Administrator: `Enable-ScheduledTask -TaskName "Trinity Tagestest"`.
 **Claude:**
-1. 7.2 Schritt 7: rechtliche Prüfung (Lizenz, Datenschutz, Jugendschutz), Qualitätssicherung, BETA_TESTPLAN auf fremdem Gerät (Kriterien 11 und 12).
+1. 7.2 Schritt 7b: BETA_TESTPLAN aktualisieren und im Sandkasten probelaufen; danach braucht der Test auf einem fremden Gerät dich (Kriterium 12).
 2. Junior-Modus erst nach deiner Freigabe.
 
 ## Verlauf
@@ -423,3 +426,21 @@
 - **Grenzen:** Eine Portable-Instanz entfernt man durch Löschen des Ordners (`uninstall.bat` ist für die installierte Instanz). `update.bat` braucht Git und geht dort nicht. Auf einem fremden Gerät ist noch nicht getestet (Schritt 7).
 - **Tests:** Backend 3057, Electron 343.
 - **Nächster Schritt:** 7.2 Schritt 7 (Kriterien 11 und 12). Vorher kommen Fragen an dich.
+
+
+### 2026-11-09 — Datenschutz, Lizenzen, nichts mehr von außen (7.2 Schritt 7a, Kriterium 11)
+
+- **Annahme:** Die gebündelte Fragerunde hast du abgelehnt („arbeite dich Schritt für Schritt durch“). Deshalb gelten die sicheren Standards: keine Lizenz gewählt, nur Entwürfe, nichts Außenwirksames.
+- **Anhang D** der Zieldatei (Verkaufsprodukt) ist als Entwurf markiert und nicht committet. Ich setze davon nichts um und committe die Zieldatei nicht.
+- **Gefunden und behoben:**
+  - Das HUD lud bei jedem Start drei Schriften von `cdn.jsdelivr.net`, auch im Betriebsmodell Lokal. Damit ging die IP ungefragt an einen Dritten. Jetzt liegen sie unter `electron/renderer/fonts/` (OFL); die CSP erlaubt nur noch `'self'`. Live geprüft in Electron: alle drei Schriften geladen, 0 Anfragen nach außen.
+  - Das Dashboard lud Google Fonts (IP jedes Aufrufers an Google). Jetzt aus `static/fonts/`. Der Service-Worker-Cache heißt `v3`, damit die alte Seite nicht aus dem Cache kommt.
+  - `electron/assets/voices/reference.wav` und die 153-s-Fassung, eine echte Stimmaufnahme, lagen in Git und damit in jeder Portable-Instanz. Sie sind jetzt aus dem Index genommen und ignoriert. Die Dateien liegen unverändert auf diesem PC, XTTS findet sie weiter. In der Git-Historie bleiben sie (kein Umschreiben).
+- **`THIRD_PARTY_NOTICES.md`:** alle 204 Pakete der venv nach Lizenz, dazu Modelle, Schriften und Display-Bibliotheken. Auffällig:
+  - Nicht kommerziell: die openWakeWord-Modelle (CC BY-NC-SA 4.0, in jeder Portable-Instanz, Wake-Word im Beispiel an) und XTTS v2 (CPML).
+  - sd-turbo: kommerziell nur unter 1 Mio. $ Umsatz und mit Registrierung.
+  - GPL-3.0: espeak-ng (DLL über kokoro-onnx), phonemizer, PyMsgBox und MouseInfo (über pyautogui).
+- **`DATENSCHUTZ.md` (Entwurf):** was lokal liegt, was wann an wen geht (Anbieter, Telegram, Open-Meteo, Recherche, Display, Downloads), Kontrolle und Löschen, Hinweis zur Selbstauskunft beim Alter, 15 offene Rechtsfragen. Geprüft am Code: keine Telemetrie (die Vektor-Datenbank chromadb 1.5.9 sendet nichts), keine Tonaufnahmen auf der Platte, Dashboard im Standard nur auf `127.0.0.1`.
+- **Offen gefunden, nicht geändert:** `logs/interactions.json` wächst ohne Grenze (jetzt 0,97 MB) und wird bei jedem Eintrag ganz neu geschrieben. Die Aufbewahrungsdauer ist eine Rechtsfrage (Nr. 4), deshalb nicht eigenmächtig gekürzt. `install.bat` lädt die kokoro-Stimme nicht; eine frische Installation spricht Englisch deshalb mit der Windows-Stimme.
+- **Tests:** Backend 3057 passed, 1 skipped (Ollama-Server aus); Electron 343; `settings.json` unverändert.
+- **Nächster Schritt:** 7.2 Schritt 7b: BETA_TESTPLAN auf den heutigen Stand bringen und im Sandkasten probelaufen.

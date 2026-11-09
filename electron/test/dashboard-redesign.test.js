@@ -32,21 +32,22 @@ describe("main.js — Core ist die neue Standardfenstergröße (Nutzerentscheidu
   });
 });
 
-describe("index.html — CSP: Fonts kommen vom selben, bereits erlaubten jsdelivr-Host", () => {
+describe("index.html — CSP: Fonts liegen lokal, das HUD lädt nichts von außen (2026-11-09, Kriterium 11)", () => {
   function cspContent() {
     const m = htmlSrc.match(/<meta[^>]+http-equiv=["']Content-Security-Policy["'][^>]*content=(["'])((?:(?!\1)[\s\S])+)\1/i);
     assert.ok(m, "keine CSP <meta> gefunden");
     return m[2];
   }
 
-  it("style-src und font-src erlauben genau 'self' + den einen jsdelivr-Host, sonst nichts", () => {
+  it("style-src und font-src erlauben nur 'self' — kein CDN, das bei jedem Start die IP bekäme", () => {
     const csp = cspContent();
     const styleSrc = csp.match(/style-src\s+([^;]+);/);
     const fontSrc = csp.match(/font-src\s+([^;]+);/);
     assert.ok(styleSrc, "kein style-src in der CSP");
     assert.ok(fontSrc, "kein font-src in der CSP");
-    assert.deepEqual(new Set(styleSrc[1].trim().split(/\s+/)), new Set(["'self'", "'unsafe-inline'", "https://cdn.jsdelivr.net"]));
-    assert.deepEqual(new Set(fontSrc[1].trim().split(/\s+/)), new Set(["'self'", "https://cdn.jsdelivr.net"]));
+    assert.deepEqual(new Set(styleSrc[1].trim().split(/\s+/)), new Set(["'self'", "'unsafe-inline'"]));
+    assert.deepEqual(new Set(fontSrc[1].trim().split(/\s+/)), new Set(["'self'"]));
+    assert.ok(!/https?:\/\//.test(csp.replace(/ws:\/\/localhost:8765/, "")), "keine externe Herkunft in der CSP");
   });
 
   it("KEINE Google-Fonts-Domain (fonts.googleapis.com/fonts.gstatic.com) wird als neue Herkunft vertraut", () => {
@@ -60,15 +61,26 @@ describe("index.html — CSP: Fonts kommen vom selben, bereits erlaubten jsdeliv
     assert.ok(hrefs.every((h) => !/fonts\.googleapis\.com|fonts\.gstatic\.com/.test(h)));
   });
 
-  it("die drei Font-<link>-Tags kommen alle vom selben jsdelivr-Host wie die Skripte", () => {
+  it("die Schriften kommen aus renderer/fonts/: jede Datei existiert, Lizenztext liegt daneben", () => {
     const links = [...htmlSrc.matchAll(/<link[^>]+rel=["']stylesheet["'][^>]+href=["']([^"']+)["']/g)].map((m) => m[1]);
-    assert.equal(links.length, 3, "erwartet genau 3 Font-Stylesheet-Links (Space Grotesk, IBM Plex Sans, IBM Plex Mono)");
-    for (const href of links) {
-      assert.match(href, /^https:\/\/cdn\.jsdelivr\.net\/npm\/@fontsource\//);
+    assert.deepEqual(links, ["fonts/fonts.css"]);
+    const fontsDir = path.join(ROOT, "renderer", "fonts");
+    const css = fs.readFileSync(path.join(fontsDir, "fonts.css"), "utf-8");
+    const urls = [...css.matchAll(/url\(([^)]+)\)/g)].map((m) => m[1]);
+    assert.ok(urls.length >= 6, "erwartet latin + latin-ext je Familie");
+    for (const u of urls) {
+      assert.match(u, /^\.\/[a-z0-9-]+\.woff2$/, `nur lokale Dateien: ${u}`);
+      assert.ok(fs.existsSync(path.join(fontsDir, u)), `fehlt: ${u}`);
+    }
+    for (const family of ["Space Grotesk", "IBM Plex Sans", "IBM Plex Mono"]) {
+      assert.ok(css.includes(`font-family: '${family}'`), family);
+    }
+    for (const name of ["space-grotesk", "ibm-plex-sans", "ibm-plex-mono"]) {
+      assert.match(fs.readFileSync(path.join(fontsDir, `OFL-${name}.txt`), "utf-8"), /Open Font License/);
     }
   });
 
-  it("script-src ist nur 'self' — jsdelivr bleibt allein für Fonts (seit 2026-09-23 keine 3D-Skripte mehr)", () => {
+  it("script-src ist nur 'self' (seit 2026-09-23 keine 3D-Skripte mehr)", () => {
     const csp = cspContent();
     const scriptSrc = csp.match(/script-src\s+([^;]+);/);
     assert.deepEqual(scriptSrc[1].trim().split(/\s+/), ["'self'"]);

@@ -453,6 +453,28 @@ def test_the_dashboard_page_sends_the_session_everywhere():
     assert 'CACHE_NAME = "trinity-shell-v1"' not in worker      # neue app.js kommt beim nächsten Laden an
 
 
+def test_the_dashboard_loads_nothing_from_outside():
+    """2026-11-09 (Zieldatei 7.1 Kriterium 11): Google Fonts gab die IP jedes Aufrufers an Google. Die Schriften liegen
+    jetzt in static/fonts/ und werden ohne Anmeldung ausgeliefert (die Anmeldeseite braucht sie)."""
+    import re
+
+    from backend.dashboard.server import STATIC_DIR
+
+    page = (STATIC_DIR / "index.html").read_text(encoding="utf-8")
+    assert not re.findall(r'(?:href|src)="https?://', page)
+    worker = (STATIC_DIR / "service-worker.js").read_text(encoding="utf-8")
+    assert 'CACHE_NAME = "trinity-shell-v3"' in worker          # alte Seite mit Google-Link fliegt aus dem Cache
+    css = (STATIC_DIR / "fonts" / "fonts.css").read_text(encoding="utf-8")
+    files = re.findall(r"url\(\./([a-z0-9-]+\.woff2)\)", css)
+    assert len(files) == 10 and "https://" not in css
+    tc = TestClient(create_app(make_core(dashboard={"auth": {"enabled": True}})))
+    assert tc.get("/fonts/fonts.css").status_code == 200
+    font = tc.get(f"/fonts/{files[0]}")
+    assert font.status_code == 200 and font.content[:4] == b"wOF2"
+    for family in ("orbitron", "rajdhani"):
+        assert "Open Font License" in (STATIC_DIR / "fonts" / f"OFL-{family}.txt").read_text(encoding="utf-8")
+
+
 def test_an_open_status_websocket_closes_once_the_session_ends(monkeypatch):
     """Sicherheitsprüfung 2026-10-28: nach Abmelden oder Ablauf der Sitzung darf ein offener Status-WebSocket keine
     Snapshots mehr senden."""

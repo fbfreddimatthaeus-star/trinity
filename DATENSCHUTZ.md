@@ -1,0 +1,106 @@
+# Trinity — Datenschutzhinweis (Entwurf)
+
+> **ENTWURF, nicht rechtlich geprüft** (Stand 2026-11-09, Zieldatei 7.1 Kriterium 11). Er beschreibt, was der Code heute tut, und ist die Grundlage für die rechtliche Prüfung. Vor einer Weitergabe an Dritte müssen die offenen Fragen am Ende geklärt sein.
+
+## Kurz
+
+Trinity läuft auf deinem PC. Gespräche, Gedächtnis, Einstellungen und Protokolle liegen in Dateien auf diesem PC. Im Betriebsmodell **Lokal** (Standard) gehen keine Inhalte an KI-Anbieter. Erst wenn du im Setup oder in den Einstellungen **Gemischt** oder **Cloudbasiert** wählst und einen eigenen Schlüssel einträgst, gehen ausgewählte Inhalte an den jeweiligen Anbieter, und zwar immer durch die Datenschleuse.
+
+Der Hersteller von Trinity bekommt keine Daten. Trinity hat keine Telemetrie, keine Konten und keinen eigenen Server.
+
+## Was auf deinem PC gespeichert wird
+
+| Daten | Ort | Wie lange |
+|---|---|---|
+| Einstellungen | `config/settings.json` | bis du sie änderst |
+| Schlüssel für Cloud-Anbieter und Telegram | Windows-Anmeldeinformationsverwaltung (`Trinity/…`); Portable: `config/keys.enc`, verschlüsselt mit deiner Passphrase. In `settings.json` steht nur ein Verweis | bis du sie löschst |
+| Gedächtnis: Steckbrief, Fakten über dich, Sitzungen, Projekte | Vault-Ordner (Markdown-Dateien) | bis du sie löschst; Trinity merkt sich Fakten aus Gesprächen automatisch |
+| Gesprächsprotokoll: jede Eingabe, jede Antwort, Zustandswechsel | `logs/interactions.json` | **unbegrenzt** (siehe offene Fragen) |
+| Technisches Protokoll | `logs/trinity.log`, `logs/supervisor.log` | rollierend, höchstens 5 MB × 7 Dateien |
+| Token- und Kostenzählung | `logs/tokens.json`, `logs/budget_state.json` | unbegrenzt |
+| Erweiterungen | `extensions/` | bis du sie löschst |
+| Code-Index (optional) | im Vault (`rag_index`) | bis du ihn löschst |
+
+Nicht gespeichert werden: Tonaufnahmen des Mikrofons (sie werden im Arbeitsspeicher erkannt und verworfen) und der Inhalt angehängter Dateien (im Protokoll steht nur ein Platzhalter).
+
+Löschen: `uninstall.bat` entfernt Trinity und auf ausdrückliche Wahl auch Vault, Einstellungen und Protokolle. Eine Portable-Instanz löschst du mit ihrem Ordner. Schlüssel in der Windows-Anmeldeinformationsverwaltung entfernt `uninstall.bat` ebenfalls nur auf ausdrückliche Wahl.
+
+## Was nur auf diesem PC verarbeitet wird
+
+- Spracherkennung (faster-whisper) und Sprachausgabe (Windows-Stimme, kokoro, optional XTTS).
+- Die lokalen Sprachmodelle in Ollama (`qwen2.5:7b`, `llama3.1:8b`).
+- Wake-Word-Erkennung (wenn eingeschaltet): Das Mikrofon hört dauerhaft mit, die Erkennung läuft lokal.
+- Bilder erzeugen (sd-turbo) und der Code-Index.
+
+## Was den PC verlässt, und wann
+
+### KI-Anbieter (nur Gemischt oder Cloudbasiert, nur mit deinem Schlüssel)
+
+Jeder Aufruf läuft durch die Datenschleuse (`backend/services/data_gate.py`). Sie entfernt Schlüssel und Einstellungen immer und lässt je Aufgabentyp nur freigegebene Inhalte durch.
+
+| Anbieter | Was | Wann |
+|---|---|---|
+| Groq | der Text kurzer Wissens- und Erklärfragen, ohne Gedächtnis-Inhalte; die Prüfung bei „Denk gründlich nach“ | wenn freigeschaltet; Persönliches, Fragen über dich und Anschlussfragen bleiben lokal |
+| Google Gemini | Bilder und Screenshots zur Analyse, große Dateien, ganze Code-Repositories | wenn du ein Bild, eine große Datei oder ein Repository schickst |
+| OpenRouter | bereinigter Code-Kontext der Selbstentwicklung | wenn du Trinity eine Änderung an sich selbst aufträgst |
+| Anthropic (Claude) | Gesprächstext bei komplexen Fragen und Recherche | nur wenn ein Claude-Schlüssel eingetragen ist und die Schleuse es erlaubt |
+
+Die Anbieter verarbeiten die Daten nach ihren eigenen Bedingungen; du schließt den Vertrag mit ihnen über deinen Schlüssel selbst. Kostenlose Stufen können Eingaben zum Training verwenden (je Anbieter prüfen).
+
+### Andere Dienste
+
+| Dienst | Was | Wann |
+|---|---|---|
+| Telegram | Benachrichtigungen, Genehmigungsanfragen der Selbstentwicklung, deine Antworten an den Bot | nur wenn du einen Bot einrichtest |
+| Open-Meteo | dein eingestellter Wohnort bzw. dessen Koordinaten | bei Wetterfragen und im Briefing |
+| Wikipedia, DuckDuckGo, Stack Exchange, arXiv, besuchte Webseiten | Suchbegriffe, Seitenaufrufe | bei Recherche; die eigenständige Web-Recherche ist im Standard aus |
+| cdnjs, jsDelivr, OpenStreetMap, Stadia Maps, Wikimedia, Sketchfab | technische Abrufe (deine IP-Adresse) | nur wenn das Display eine Karte, Statistik, ein 3D-Modell oder Dokument zeigt |
+| Hugging Face | Download von Modellen (deine IP-Adresse) | beim ersten Start (Spracherkennung) und bei der ersten Nutzung optionaler Funktionen |
+| Ollama-Bibliothek | Download lokaler Modelle | nur auf Knopfdruck im Setup |
+| GitHub | Abruf des Updates | nur wenn du `update.bat` startest |
+
+HUD und Dashboard laden seit dem 09.11. nichts mehr von außen; die Schriften liegen im Programmordner.
+
+### Dashboard
+
+Das Web-Dashboard (Port 8090) ist im Standard nur auf diesem PC erreichbar (`127.0.0.1`). Gibst du es im Netzwerk frei, schützt es eine PIN. Über einen Tailscale-Zugang ist es von deinen eigenen Geräten erreichbar.
+
+## Deine Kontrolle
+
+- Betriebsmodell im Setup und in den Einstellungen; „Lokal“ sperrt jeden Weg zu KI-Anbietern.
+- Jeder Anbieter und jede Funktion ist einzeln abschaltbar.
+- Das Gedächtnis sind lesbare Dateien; du kannst jede Notiz ansehen, ändern oder löschen.
+- Trinity ändert das Betriebsmodell nie selbst und sendet keine E-Mail ohne Bestätigung.
+
+## Alter
+
+Trinity fragt das Alter heute nicht ab. Geplant ist eine **Selbstauskunft**: Trinity kann das Alter nicht überprüfen, und das Setup wird das offen sagen (Zieldatei 8.4). Ob es eine reine Bestätigung „mindestens 18“ wird oder ein Junior-Modus, ist noch nicht entschieden.
+
+---
+
+## Offene Fragen für die rechtliche Prüfung
+
+**Rollen und Grundlagen**
+1. Ist der Hersteller bei einer rein lokalen Software ohne eigenen Server überhaupt Verantwortlicher im Sinne der DSGVO, oder nur der Nutzer selbst (Haushaltsausnahme)? Was ändert sich, wenn Trinity verkauft wird?
+2. Wer ist Verantwortlicher bei Cloud-Anbietern, wenn der Nutzer den eigenen Schlüssel einträgt? Muss Trinity auf die Datenschutzbedingungen von Groq, Google, OpenRouter, Anthropic und Telegram verlinken oder mehr tun?
+3. Groq, OpenRouter und Anthropic sitzen in den USA: genügt der Hinweis im Setup, oder braucht es mehr (Drittlandübermittlung)?
+
+**Speicherung**
+4. Das Gesprächsprotokoll `logs/interactions.json` wächst ohne Grenze. Welche Aufbewahrungsdauer ist angemessen (Speicherbegrenzung)? Vorschlag: einstellbar, Standard z. B. 90 Tage.
+5. Trinity merkt sich Fakten aus Gesprächen automatisch im Vault. Reicht der Hinweis im Setup, oder muss das eigens eingeschaltet werden? Wie wird mit besonderen Kategorien (Gesundheit, Religion, …) umgegangen, die im Gespräch fallen?
+6. Dauerhaft mithörendes Mikrofon (Wake-Word, Voice Loop): Welche Hinweise braucht es für andere Personen im Raum?
+
+**Jugendschutz und Alter (Zieldatei 8.4)**
+7. Reicht eine Selbstauskunft „mindestens 18“ für 1.0, oder ist für 16- bis 17-Jährige der Junior-Modus Pflicht? Wie ist die elterliche Einwilligung unter 16 umzusetzen?
+8. Inhaltsgrenzen (Gewalt, Sexualität, Selbstverletzung) bei lokalen Modellen ohne Filter des Anbieters, und Verhalten bei akuter Gefahr.
+9. Bilder erzeugen läuft ohne Sicherheitsfilter. Ist das für ein verkauftes Produkt zulässig?
+
+**Lizenzen** (Details in `THIRD_PARTY_NOTICES.md`)
+10. Unter welcher Lizenz erscheint Trinity?
+11. Nicht kommerzielle Modelle (openWakeWord, XTTS v2) und sd-turbo: entfernen, ersetzen oder lizenzieren?
+12. GPL-3.0-Bestandteile in der Portable-Instanz (espeak-ng, phonemizer, PyMsgBox, MouseInfo) neben einem nicht freien Trinity.
+13. Die Stimmaufnahme in der Git-Historie (`electron/assets/voices/reference.wav`): wessen Stimme, liegt eine Einwilligung vor, war das Repository öffentlich?
+
+**Weiteres**
+14. KI-Verordnung (EU AI Act): Transparenzpflichten für einen Assistenten, der mit Menschen spricht und Bilder erzeugt (Kennzeichnung erzeugter Inhalte).
+15. Haftung für Handlungen am PC (Apps öffnen, Maus und Tastatur nach Freigabe, Selbstentwicklung mit Genehmigung).

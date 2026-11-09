@@ -69,3 +69,5 @@ Desktop.ini
 .aider*
 # Erweiterungen sind Nutzerdaten wie der Vault (Zieldatei 7.1 Kriterium 7: Updates ueberschreiben sie nicht)
 extensions/
+# Stimmaufnahmen fuer das XTTS-Klonen sind Nutzerdaten (eine echte Stimme, 2026-11-09): nicht in Git, nicht in Portable
+electron/assets/voices/*.wav

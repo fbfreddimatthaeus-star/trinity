@@ -159,6 +159,12 @@ Führe die Datei per **Doppelklick** aus, oder tippe `.\install.bat` (mit Punkt 
 - **E-Mail (Gmail) und Tagesbriefing:** noch nicht eingerichtet.
 - Trinity läuft nur unter **Windows**.
 
+## Datenschutz und Lizenzen
+
+- **`DATENSCHUTZ.md`** sagt, welche Daten auf deinem PC liegen und was wann an wen geht. Es ist ein Entwurf, noch nicht rechtlich geprüft.
+- **`THIRD_PARTY_NOTICES.md`** listet die Lizenzen aller mitgelieferten Pakete, Modelle und Schriften.
+- Die Lizenz von Trinity selbst ist noch nicht festgelegt.
+
 ## Für Fortgeschrittene
 
 Manueller Start (zwei getrennte Eingabeaufforderungen im Trinity-Ordner):

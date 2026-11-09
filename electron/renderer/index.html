@@ -14,11 +14,14 @@
      vertrauten jsdelivr-Host (@fontsource-Pakete), keine zusätzliche
      Drittanbieter-Domain im Vertrauensmodell. Fehlt die Internetverbindung,
      fallen alle drei Font-Stacks unten auf System-Schriften zurück (Regel
-     4/10) — kein Absturz, nur eine andere Schriftart. -->
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net; font-src 'self' https://cdn.jsdelivr.net; img-src 'self' data:; connect-src ws://localhost:8765;" />
-<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/space-grotesk@5.0.18/index.css" />
-<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/ibm-plex-sans@5.0.19/index.css" />
-<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/ibm-plex-mono@5.0.15/index.css" />
+     4/10) — kein Absturz, nur eine andere Schriftart.
+
+     2026-11-09 (Zieldatei 7.1 Kriterium 11): die Schriften liegen jetzt in
+     renderer/fonts/ (OFL, Lizenztexte dort). Der CDN-Abruf bei jedem Start gab
+     die IP ungefragt an Dritte, auch im Betriebsmodell Lokal; das HUD lädt
+     nichts mehr von außen. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data:; connect-src ws://localhost:8765;" />
+<link rel="stylesheet" href="fonts/fonts.css" />
 <title>Trinity</title>
 <style>
   * { box-sizing: border-box; margin: 0; padding: 0; }

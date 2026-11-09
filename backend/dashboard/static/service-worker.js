@@ -7,7 +7,8 @@
 
 // v2 (2026-10-28): app.js schickt die Sitzung jetzt auch für Verlauf und WebSocket — neuer Name, damit der alte
 // Cache samt alter app.js beim nächsten Start verworfen wird
-const CACHE_NAME = "trinity-shell-v2";
+// v3 (2026-11-09): Schriften lokal statt Google Fonts — die alte Seite mit dem Google-Link soll nicht aus dem Cache kommen
+const CACHE_NAME = "trinity-shell-v3";
 const SHELL_FILES = ["/", "/app.js", "/manifest.json", "/icon-192.png", "/icon-512.png"];
 
 self.addEventListener("install", (event) => {
