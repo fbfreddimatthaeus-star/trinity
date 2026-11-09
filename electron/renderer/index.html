@@ -622,6 +622,19 @@
     #panel *, #panel *::before, #panel *::after{transition-duration:120ms !important;transition-delay:0ms !important;
       animation-duration:1ms !important;animation-iteration-count:1 !important;}
   }
+
+/* Anhang D.8: Kurztour — Untertitel-Leiste über dem Eingabefeld, Hervorhebung der gemeinten Stelle */
+.tour-bar { position: fixed; left: 50%; bottom: 96px; transform: translateX(-50%); z-index: 50; display: flex;
+  align-items: center; gap: 12px; max-width: min(720px, calc(100vw - 32px)); padding: 10px 14px;
+  background: var(--elevated, #29251F); border: 1px solid var(--border); border-radius: 10px; color: var(--text);
+  font-size: 14px; line-height: 1.45; box-shadow: 0 8px 24px rgba(0,0,0,.35); }
+.tour-bar .tour-count { font-family: var(--font-mono, monospace); color: var(--text-muted); font-size: 12px; flex: none; }
+.tour-bar .tour-text { flex: 1; }
+.tour-bar.waiting .tour-count { color: var(--accent); }
+.tour-bar .tour-skip { flex: none; background: transparent; color: var(--text-muted); border: 1px solid var(--border);
+  border-radius: 6px; padding: 4px 10px; font: inherit; cursor: pointer; }
+.tour-bar .tour-skip:hover, .tour-bar .tour-skip:focus-visible { color: var(--text); border-color: var(--accent); }
+.tour-highlight { outline: 2px solid var(--accent); outline-offset: 4px; border-radius: 10px; }
 </style>
 </head>
 <body>
@@ -897,6 +910,7 @@
   <script src="attachments.js"></script>
   <script src="connection-state.js"></script>
   <script src="onboarding-view.js"></script>
+  <script src="tour-view.js"></script>
   <script src="builder-view.js"></script>
   <script src="panels.js"></script>
   <script src="panel-models.js"></script>

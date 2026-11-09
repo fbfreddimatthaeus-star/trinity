@@ -215,6 +215,15 @@ def _never_restart_the_real_ollama(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def _no_tour_in_background(monkeypatch):
+    """Anhang D.8: die Kurztour läuft in einem eigenen Thread und speichert am Ende tour.completed — in Tests nie
+    nebenher (sie könnte nach dem Test die echte settings.json treffen). Tests rufen _run_tour direkt auf."""
+    from backend import main
+
+    monkeypatch.setattr(main.TrinityCore, "start_tour", lambda self: False)
+
+
+@pytest.fixture(autouse=True)
 def _fake_credentials(monkeypatch):
     """Kein Test liest oder schreibt die ECHTE Windows-Anmeldeinformationsverwaltung — dort liegen die Schlüssel des
     Nutzers (keystore.py). Tests, die den Speicher brauchen, holen sich die Attrappe über keystore._backend."""

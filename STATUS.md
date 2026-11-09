@@ -635,3 +635,14 @@
 - **Nicht gemessen:** der Spezialistenweg (< 6 s). In diesem Windows-Konto liegen die Schlüssel für Groq und Gemini nicht in der Anmeldeinformationsverwaltung (das Backend meldet „Slot bleibt leer“), deshalb antwortete auch bei Wissensfragen das lokale Modell. Messen kannst du das mit demselben Befehl in deinem Konto: `venv\Scripts\python.exe -m tools.beta_scenarios.linie_s.zeitbudget --box <ordner>`.
 - **D.10 Schritt 3 ist damit umgesetzt** (3a Weiche + Messung bestanden, 3b Hierarchie, 3c Vordertür an den Antworten mit Opt-in, 3d Zeitbudget lokal bestätigt). Offen: Spezialisten-Zeit in deinem Konto, Live-Probe einer echten Groq-Antwort über die Kette.
 - **Nächster Schritt:** D.10 Schritt 4 — Kurztour (Ablauf nach deinem Okay: Vorstellung, du sprichst, echte kleine Aufgabe, Unterbrechen, „Entdecken“; etwa 100 s, Untertitel, „Überspringen“) und „Entdecken“-Kacheln.
+
+
+### 2026-11-09 — Kurztour nach dem Setup (Anhang D.10 Schritt 4a, D.8)
+
+- **Ablauf** (deine Freigabe): Vorstellung mit Blick auf den Core → du sprichst oder tippst selbst etwas → echte Aufgabe „Öffne den Rechner“ (läuft nur auf dem PC) → Hinweis aufs Unterbrechen → Hinweis auf „Entdecken“. Gesprochene Zeit etwa 75 s, dazu deine beiden Züge; die Mitmach-Schritte warten auf dich (höchstens etwa 40 s).
+- **Texte fest als Daten** (`backend/services/tour.py`), du- und Sie-Fassung nach der Anrede aus dem Setup; ohne Mikrofon heißt es „Tipp unten etwas ein … Sprechen geht, sobald ein Mikrofon angeschlossen ist“. Das Modell antwortet nur auf deine Züge, wie sonst auch.
+- **HUD:** Leiste über dem Eingabefeld mit „x/5“, Untertitel und „Überspringen“ (immer sichtbar); die gemeinte Stelle (Core, Eingabefeld, Mikrofon) bekommt einen Kupferrahmen. Gesprochen wird über `say_when_idle`, also nie in ein offenes Mikrofon.
+- **Wann:** einmal, direkt nach der ersten Begrüßung; danach `tour.completed`. Abschaltbar mit `tour.enabled: false` (Regel 9). Erneut starten lässt sie sich per Nachricht `tour_start` (die Kachel dafür kommt mit „Entdecken“ in 4b).
+- **Nicht live geprüft:** der Durchlauf im Fenster (er spricht hörbar, im Sandkasten wollte ich auf deinem PC nichts abspielen); Ablauf, Warten, Überspringen und Anzeige sind per Test abgedeckt. Testplan Fall 2 beschreibt die Probe.
+- **Tests:** neu `backend/tests/test_tour.py` (4) und `electron/test/tour.test.js` (2). In Backend-Tests startet die Tour nie im Hintergrund (Schutz in `conftest.py`, sie würde sonst nach dem Test `settings.json` schreiben). Backend 3118 passed; Electron 423; `settings.json` unverändert.
+- **Nächster Schritt:** 4b — „Entdecken“-Kacheln im HUD (Kurztour wiederholen, Hintergrund-Aufgaben, Builder, Display, Add-ons, Recherche, Datenschleuse, Selbstentwicklung als Teaser), jede mit kurzer geführter Demo nur auf Wunsch und „geht, sobald du …“, wenn etwas fehlt.

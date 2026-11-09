@@ -49,7 +49,7 @@ from backend.services.cloud_llm_service import CloudLLMService
 from backend.services.code_gen_service import CodeGenService
 from backend.services.codebase_learner import CodebaseLearner
 from backend.services.codebase_rag import CodebaseRAG
-from backend.services import front_door, keystore, ollama_repair, piper_voices, setup_profile, user_messages
+from backend.services import front_door, keystore, ollama_repair, piper_voices, setup_profile, tour, user_messages
 from backend.services import attachments as file_attachments
 from backend.services.colibri_service import ColibriService
 from backend.services.config import DEFAULT_PRIMARY_MODEL
@@ -790,6 +790,12 @@ class TrinityCore:
         # (`onboarding.completed`), nicht aus dem Speicher — überlebt Neustarts.
         self._onboarding_done = bool(cfg_get(settings, "onboarding.completed", False))
         self._onboarding_lock = threading.Lock()
+        # Anhang D.8: Kurztour — läuft höchstens einmal gleichzeitig, wartet auf Züge des Nutzers
+        self._tour_lock = threading.Lock()
+        self._tour_running = False
+        self._tour_wait: str | None = None
+        self._tour_event = threading.Event()
+        self._tour_cancel = threading.Event()
         # Ob das Dashboard tatsächlich gebunden werden konnte (für die
         # Fähigkeiten-Übersicht) — main_async()/_start_dashboard_server setzen es.
         self.dashboard_running = False
@@ -2163,6 +2169,8 @@ class TrinityCore:
         """Merkt die Antwort für „zeig das auf dem Bildschirm“ und startet die automatische Projektion
         (Orchestrator._auto_project) in einem eigenen Thread — der Voice Loop wartet nie darauf. Ohne verbundenes
         Display, mit `projection.auto: false` oder bei Befehlen passiert nichts."""
+        if self._tour_wait and tour.matches(self._tour_wait, intent):
+            self._tour_event.set()       # Kurztour: der Nutzer hat den verlangten Zug gemacht
         if (result or {}).get("task_id"):
             return       # „dauert einen Moment“ — gemerkt und projiziert wird das Ergebnis, wenn es kommt (2026-10-31)
         reply = str((result or {}).get("reply") or "")
@@ -3139,6 +3147,10 @@ class TrinityCore:
             await self._send_setup_info(ws)
         elif msg_type == "tts_preview":
             self._tts_preview(data)
+        elif msg_type == "tour_start":
+            self.start_tour()
+        elif msg_type == "tour_skip":
+            self.skip_tour()
         elif msg_type == "piper_voice_get":
             self._piper_voice_get(data.get("voice"))
         elif msg_type == "mic_test":
@@ -3943,6 +3955,55 @@ class TrinityCore:
         self.say_when_idle(user_messages.ONBOARDING_GREETING)
         if not update_settings({"onboarding": {"completed": True}}):
             logger.warning("onboarding.completed konnte nicht gespeichert werden — Begrüßung erscheint beim nächsten Start erneut")
+        if cfg_get(self.settings, "tour.enabled", True) and not cfg_get(self.settings, "tour.completed", False):
+            self.start_tour()          # Anhang D.8: Kurztour direkt nach dem Setup
+
+    # --- Kurztour (Anhang D.8, D.10 Schritt 4a) ------------------------------
+    def start_tour(self) -> bool:
+        with self._tour_lock:
+            if self._tour_running:
+                return False
+            self._tour_running = True
+        self._tour_cancel.clear()
+        threading.Thread(target=self._run_tour, name="task-tour", daemon=True).start()
+        return True
+
+    def skip_tour(self) -> None:
+        self._tour_cancel.set()
+        self._tour_event.set()
+
+    def _run_tour(self) -> None:
+        """Feste Schritte aus tour.py: Untertitel + Hervorhebung ans HUD, Text gesprochen (nie in ein offenes Mikrofon),
+        bei Mitmach-Schritten warten auf den Zug des Nutzers (mit Zeitlimit). Danach gilt die Tour als gesehen."""
+        skipped = False
+        try:
+            behavior = cfg_get(self.settings, "setup.behavior", {}) or {}
+            items = tour.steps(behavior.get("address", "du") if isinstance(behavior, dict) else "du",
+                               microphone=getattr(self.stt, "input_available", True) is not False)
+            for index, step in enumerate(items):
+                if self._tour_cancel.is_set():
+                    break
+                self.broadcast({"type": "tour_step", "index": index, "total": len(items), "id": step["id"],
+                                "text": step["text"], "highlight": step["highlight"], "waits": bool(step["wait"])})
+                self.say_when_idle(step["text"])
+                if step["wait"]:
+                    self._tour_event.clear()
+                    self._tour_wait = step["wait"]
+                    self._tour_event.wait(step["seconds"] + step["timeout"])
+                    self._tour_wait = None
+                else:
+                    self._tour_cancel.wait(step["seconds"])
+            skipped = self._tour_cancel.is_set()
+        except Exception as exc:  # noqa: BLE001 — Regel 4: eine kaputte Tour hält Trinity nie auf
+            logger.warning("Kurztour abgebrochen: %s", exc)
+            skipped = True
+        finally:
+            self._tour_wait = None
+            with self._tour_lock:
+                self._tour_running = False
+            self.broadcast({"type": "tour_end", "skipped": skipped})
+            self_optimize.log_event("tour", skipped=skipped)
+            update_settings({"tour": {"completed": True}})
 
     async def _send_dashboard_data(self, ws) -> None:
         """Dashboard-Redesign (2026-09-22): Core-Ansicht des HUD (Sternensystem

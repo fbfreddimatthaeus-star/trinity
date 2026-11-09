@@ -104,8 +104,9 @@ Es geht nicht darum, dass alles klappt, sondern dass wir erfahren, **wo es hakt*
 - Eine **Begrüßung**, gesprochen und im Chat: *„Hey, ich bin Trinity. Du kannst mich mit Win+J aktivieren oder einfach sprechen wenn das Mikrofon aktiv ist.“*
 - Darunter vier Zeilen: **Voice, Builder** (aktiv, Alt+B), **Dashboard** (aktiv, localhost:8090) und **Vision**, jeweils mit grünem Punkt (läuft) oder grauem Punkt (läuft nicht, mit Grund, z. B. „LLaVA nicht installiert“). Ein grauer Punkt ist kein Fehler.
 - Zum Schluss: *„Sag mir einfach was du brauchst.“*
+- Danach die **Kurztour** (gut eineinhalb Minuten, gesprochen): über dem Eingabefeld eine Leiste „1/5 …“ mit Untertitel und **„Überspringen“**. Bei „Jetzt Sie. Sagen Sie einfach etwas …“ sag oder tippe etwas — es geht erst weiter, wenn du es getan hast (oder nach etwa 40 Sekunden). Bei „Sagen Sie „Öffne den Rechner““ öffnet sich nach deinem Satz der Windows-Rechner. Die Stelle, um die es geht (Mitte, Eingabefeld, Mikrofon), ist kupferfarben umrandet. Am Ende verschwindet die Leiste. Probier bei einem zweiten Durchgang (frische Installation) auch „Überspringen“: die Leiste ist sofort weg, Trinity spricht nicht weiter.
 - Rechts unter **„Memory“** die Zeile **„Fakt gemerkt — Der Nutzer heißt …“** mit deinem Namen. Auf „Wie heiße ich?“ nennt Trinity deinen Namen und siezt dich.
-- Beim **zweiten Start**: **kein** Assistent und **keine** Begrüßung mehr.
+- Beim **zweiten Start**: **kein** Assistent, **keine** Begrüßung und **keine** Kurztour mehr.
 
 **Bestanden, wenn**
 - alle sieben Schritte ohne Fehlermeldung durchlaufen,

@@ -41,6 +41,9 @@
 
   let ws = null;
 
+  // Anhang D.8: Kurztour — „Überspringen“ beendet sie im Backend und sofort in der Anzeige
+  const tourView = window.TrinityTour?.create(document, { onSkip: () => send({ type: "tour_skip" }) });
+
   function send(obj) {
     if (ws && ws.readyState === WebSocket.OPEN) {
       ws.send(JSON.stringify(obj));
@@ -733,6 +736,10 @@
         removeNotice(data.code);
       } else if (data.type === "onboarding") {
         appendOnboarding(data);
+      } else if (data.type === "tour_step") {
+        tourView?.step(data);
+      } else if (data.type === "tour_end") {
+        tourView?.end();
       } else if (data.type === "dashboard_data") {
         renderDashboardData(data);
       } else if (data.type === "attachments") {
