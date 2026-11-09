@@ -84,26 +84,31 @@ Es geht nicht darum, dass alles klappt, sondern dass wir erfahren, **wo es hakt*
 
 **Ziel:** Die Ersteinrichtung ist verständlich, und Trinity begrüßt dich **genau einmal**.
 
-**Schritte** (der Assistent „TRINITY · EINRICHTUNG“ öffnet sich beim allerersten Start von selbst)
-1. **Schritt 1 „Hardware & Betriebsmodell“:** Lies, was Trinity über deinen PC sagt. Fehlt bei einem empfohlenen Modell „installiert“, klicke auf **„… GB herunterladen“** und warte. Lass das Betriebsmodell auf **„Lokal (Standard)“** und klicke „Weiter“.
-2. **Schritt 2 „Cloud-Schlüssel (optional)“:** Klicke **„Ohne Key fortfahren“**.
-3. **Schritt 3 „Mikrofon“:** Wähle dein Mikrofon (im Zweifel „Standard-Mikrofon (Windows)“) → „Weiter“.
-4. **Schritt 4 „Gedächtnis-Ordner“:** Übernimm den Vorschlag `C:\trinity-vault` → „Weiter“.
-5. **Schritt 5 „Sprachausgabe“:** „Windows-Stimme (Standard)“ lassen → **„Fertig“**.
-6. Warte, bis das Trinity-Fenster mit dem Chat da ist.
-7. Schließe alles (Infobereich-Symbol → Rechtsklick → „Beenden“, Fenster „Trinity Backend“ schließen) und starte **erneut** mit `start-trinity.bat`.
+**Schritte** (der Assistent „TRINITY · EINRICHTUNG“ öffnet sich beim allerersten Start von selbst; oben steht „Schritt 1 von 7“)
+1. **Schritt 1 „Willkommen bei Trinity“:** Lies die kurzen Abschnitte. Klicke **„Weiter“ ohne** Häkchen — es muss ein Hinweis erscheinen und der Schritt bleiben. Klicke **„Datenschutzhinweis öffnen“** (die Datei `DATENSCHUTZ.md` öffnet sich), setze dann das Häkchen **„Ich bin mindestens 18 Jahre alt.“** → „Weiter“.
+2. **Schritt 2 „Hardware & Betriebsmodell“:** Lies, was Trinity über deinen PC sagt. Fehlt bei einem empfohlenen Modell „installiert“, klicke auf **„… GB herunterladen“** und warte. Lass das Betriebsmodell auf **„Lokal (Standard)“** und klicke „Weiter“.
+3. **Schritt 3 „Wie soll Trinity mit dir reden?“:** Wähle **„Sie“**, **„Sachlich“**, **„Kurz“**, **„Humor aus“** und trage bei „Dein Name“ einen Vornamen ein → „Weiter“.
+4. **Schritt 4 „Aussehen“:** Klicke auf **„Graphit Salbei“** — das Fenster färbt sich sofort grünlich. Klicke wieder auf **„Titanium Copper“** → „Weiter“.
+5. **Schritt 5 „Mikrofon“:** Wähle dein Mikrofon (im Zweifel „Standard-Mikrofon (Windows)“) → „Weiter“.
+6. **Schritt 6 „Sprachausgabe“:** „Windows-Stimme (Standard)“ lassen → „Weiter“.
+7. **Schritt 7 „Cloud-Schlüssel (optional)“:** Klicke **„Ohne Key fortfahren“**.
+8. Warte, bis das Trinity-Fenster mit dem Chat da ist. Frag: *„Wie heiße ich?“*
+9. Schließe alles (Infobereich-Symbol → Rechtsklick → „Beenden“, Fenster „Trinity Backend“ schließen) und starte **erneut** mit `start-trinity.bat`.
 
 **Das solltest du sehen und hören**
-- In Schritt 1 deine Grafikkarte und deinen Arbeitsspeicher, eine Empfehlung (z. B. „Deine Grafikkarte trägt beide lokalen Modelle gleichzeitig …“) und die Modelle `qwen2.5:7b` und `llama3.1:8b`. Läuft Ollama nicht, steht dort „Ollama läuft gerade nicht — Modelle lassen sich laden, sobald es läuft.“
-- In Schritt 4 nach „Weiter“ kurz „Ordner ist bereit.“, nach „Fertig“ „Gespeichert. Trinity startet neu…“.
+- In Schritt 1 den Satz „Das ist eine Selbstauskunft — Trinity prüft das Alter nicht.“
+- In Schritt 2 deine Grafikkarte und deinen Arbeitsspeicher, eine Empfehlung (z. B. „Deine Grafikkarte trägt beide lokalen Modelle gleichzeitig …“) und die Modelle `qwen2.5:7b` und `llama3.1:8b`. Läuft Ollama nicht, steht dort „Ollama läuft gerade nicht — Modelle lassen sich laden, sobald es läuft.“
+- Nach „Ohne Key fortfahren“ kurz „Gespeichert. Trinity startet neu…“.
 - Eine **Begrüßung**, gesprochen und im Chat: *„Hey, ich bin Trinity. Du kannst mich mit Win+J aktivieren oder einfach sprechen wenn das Mikrofon aktiv ist.“*
 - Darunter vier Zeilen: **Voice, Builder** (aktiv, Alt+B), **Dashboard** (aktiv, localhost:8090) und **Vision**, jeweils mit grünem Punkt (läuft) oder grauem Punkt (läuft nicht, mit Grund, z. B. „LLaVA nicht installiert“). Ein grauer Punkt ist kein Fehler.
 - Zum Schluss: *„Sag mir einfach was du brauchst.“*
+- Rechts unter **„Memory“** die Zeile **„Fakt gemerkt — Der Nutzer heißt …“** mit deinem Namen. Auf „Wie heiße ich?“ nennt Trinity deinen Namen und siezt dich.
 - Beim **zweiten Start**: **kein** Assistent und **keine** Begrüßung mehr.
 
 **Bestanden, wenn**
-- alle fünf Schritte ohne Fehlermeldung durchlaufen,
-- der Ordner `C:\trinity-vault` existiert und darin eine Datei `identity.md`,
+- alle sieben Schritte ohne Fehlermeldung durchlaufen,
+- der Ordner `C:\trinity-vault` existiert und darin eine Datei `identity.md` (Trinity legt ihn selbst an, einen eigenen Schritt dafür gibt es nicht mehr),
+- Trinity dich mit Namen kennt und siezt,
 - die Begrüßung erscheint und gesprochen wird, aber nur beim ersten Mal.
 
 **Zusatz:** Infobereich-Symbol → Rechtsklick → **„Einrichtung öffnen…“** öffnet den Assistenten erneut.
@@ -116,9 +121,10 @@ Es geht nicht darum, dass alles klappt, sondern dass wir erfahren, **wo es hakt*
 
 **Teil A — im Assistenten**
 1. Infobereich-Symbol → Rechtsklick → **„Einrichtung öffnen…“**, bis Schritt „Cloud-Schlüssel“.
-2. Trage unter „Claude / Anthropic“ `sk-ant-falscher-key-123` ein und klicke „Weiter“.
+2. Trage unter „Groq“ `gsk_falscherkey1234567890` ein und klicke daneben auf **„Testen“**.
+3. Trage unter „Claude / Anthropic“ `sk-ant-falscher-key-123` ein und klicke „Weiter“.
 
-**Das solltest du sehen (Teil A):** erst „Prüfe Key bei Anthropic…“, dann in Rot **„Der Key wird von Anthropic nicht akzeptiert. Bitte prüfe ihn.“** Lösche den Eintrag und klicke „Ohne Key fortfahren“. *(Ohne Internet steht dort stattdessen, dass der Key nicht geprüft werden konnte, mit einem Knopf „Trotzdem speichern“.)*
+**Das solltest du sehen (Teil A):** nach „Testen“ in Rot **„Groq lehnt den Schlüssel ab. Bitte prüfe ihn.“** Nach „Weiter“ erst „Prüfe Key bei Anthropic…“, dann in Rot **„Der Key wird von Anthropic nicht akzeptiert. Bitte prüfe ihn.“** Klicke „Ohne Key fortfahren“ (leert die Felder) und im letzten Schritt „Gedächtnis-Ordner“ auf „Fertig“. *(Ohne Internet steht dort stattdessen, dass der Schlüssel nicht geprüft werden konnte; beim Anthropic-Key mit einem Knopf „Trotzdem speichern“.)*
 
 **Teil B — im Models-Panel**
 1. Im Trinity-Fenster links auf **„Models“**. Suche den Abschnitt für **Groq**.

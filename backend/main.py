@@ -49,7 +49,7 @@ from backend.services.cloud_llm_service import CloudLLMService
 from backend.services.code_gen_service import CodeGenService
 from backend.services.codebase_learner import CodebaseLearner
 from backend.services.codebase_rag import CodebaseRAG
-from backend.services import keystore, user_messages
+from backend.services import keystore, setup_profile, user_messages
 from backend.services import attachments as file_attachments
 from backend.services.colibri_service import ColibriService
 from backend.services.config import DEFAULT_PRIMARY_MODEL
@@ -252,6 +252,12 @@ PANEL_SETTINGS: dict[str, tuple] = {
     # Security-Review 2026-11-07: kein freier Pfad über WebSocket — Trinity startet den Eintrag später als Programm.
     # Ein eigener Pfad bleibt eine Sache für Fortgeschrittene in settings.json; "" = Chrome, sonst Brave, sonst Edge.
     "apps.browser": (("", "chrome", "brave", "edge"), True, ""),
+    # 2026-11-09 (Anhang D.6, Aussehen Stufe 1): wirkt sofort in HUD, Display und Shell (electron/appearance-main.js
+    # beobachtet settings.json); die Werte prüft auch electron/renderer/appearance.js
+    "appearance.preset": (("titanium", "graphit", "nacht", "glut"), True, "titanium"),
+    "appearance.accent": (re.compile(r"(?:#[0-9a-fA-F]{6})?"), True, ""),
+    "appearance.font_scale": (("normal", "large"), True, "normal"),
+    "appearance.contrast": (("normal", "high"), True, "normal"),
 }
 
 # Aufgabe 1 — WS-Nachrichten der Panels in der linken Leiste -> Handler-Methode.
@@ -4479,6 +4485,13 @@ async def main_async() -> None:
     settings = apply_text_only(load_settings())
     core = TrinityCore(settings)
     core.announce_startup_problems()
+    # Anhang D.5 (2026-11-09): Verhalten aus dem Einrichtungsassistenten wird zur aktiven Verhaltens-Erweiterung
+    try:
+        applied = setup_profile.apply(core.settings, core.extensions, core.memory)
+        if applied:
+            logger.info("Verhalten aus der Einrichtung übernommen: %s", applied)
+    except Exception as exc:  # noqa: BLE001 — Regel 4: das Verhalten darf den Start nie verhindern
+        logger.warning("Verhalten aus der Einrichtung nicht übernommen: %s", exc)
     if migrated:
         where = ("verschlüsselt in config/keys.enc" if isinstance(keystore._backend, keystore.PassphraseStore)
                  else "geschützt in der Windows-Anmeldeinformationsverwaltung (Einträge „Trinity/…“)")

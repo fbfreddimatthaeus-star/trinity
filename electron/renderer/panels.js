@@ -271,6 +271,11 @@
     // ================================================================
     // Settings — whitelisted Schalter aus settings.json (WS settings_*)
     // ================================================================
+    // lesbare Namen der Auswahlwerte (Anhang D.6: Voreinstellungen, Schriftgröße, Kontrast)
+    const OPTION_LABELS = {
+      titanium: "Titanium Copper", graphit: "Graphit Salbei", nacht: "Mitternacht Indigo", glut: "Glut",
+      normal: "Normal", large: "Groß", high: "Hoch",
+    };
     const SETTING_LABELS = {
       "voice_loop.enabled": ["Dauer-Gesprächsmodus", "Trinity hört dauerhaft zu (Voice Loop)."],
       "wake_word.enabled": ["Wake-Word „Hey Jarvis“", "Gesprochener Einstieg zusätzlich zu Win+J."],
@@ -294,6 +299,11 @@
       "extensions.enabled": ["Erweiterungen", "Aussehen, Verhalten und Skills aus extensions/ (Panel „Add-ons“)."],
       "weather.location": ["Wohnort fürs Wetter", "Für „Wie wird das Wetter?“ und das Briefing. Leer = Trinity fragt nach."],
       "apps.browser": ["Browser", "Für „Öffne den Browser“. Automatisch = Chrome, sonst Brave, sonst Edge."],
+      // 2026-11-09 (Anhang D.6): Aussehen, wirkt sofort in HUD, Display und Shell
+      "appearance.preset": ["Aussehen", "Voreinstellung der Farben."],
+      "appearance.accent": ["Akzentfarbe", "Eigene Farbe als #RRGGBB, leer = Farbe der Voreinstellung."],
+      "appearance.font_scale": ["Schriftgröße", "Normal oder groß (in allen Fenstern)."],
+      "appearance.contrast": ["Kontrast", "Hoch macht Zweittexte und Linien heller."],
     };
     let settingsRefs = null;
     register("settings", {
@@ -366,7 +376,7 @@
             control = h("div", { class: "sp-row" }, [input, saveBtn]);
           } else if (Array.isArray(item.options)) {
             control = h("select", { class: "sp-select", attrs: { "aria-label": label } },
-              item.options.map((opt) => h("option", { value: opt, text: opt || "automatisch" })));
+              item.options.map((opt) => h("option", { value: opt, text: OPTION_LABELS[opt] || opt || "automatisch" })));
             control.value = item.value;
             control.addEventListener("change", () => ctx.send({ type: "settings_update", key: item.key, value: control.value }));
           } else {

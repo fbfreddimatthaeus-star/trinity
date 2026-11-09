@@ -18,11 +18,16 @@ const path = require("path");
 const settingsIO = require("./settings-io");
 const logic = require("./setup-logic");
 const { checkAnthropicKey } = require("./anthropic-check");
+const { checkProviderKey, PROVIDERS } = require("./provider-check");
 
 const EXTERNAL_ALLOWLIST = [
   /^https:\/\/console\.anthropic\.com\//,
   /^https:\/\/docs\.anthropic\.com\//,
   /^https:\/\/ollama\.com\//,
+  // Anhang D.4 Schritt 6: „Schlüssel holen“ je Anbieter
+  /^https:\/\/console\.groq\.com\//,
+  /^https:\/\/aistudio\.google\.com\//,
+  /^https:\/\/openrouter\.ai\//,
 ];
 
 let win = null;
@@ -58,6 +63,20 @@ function registerIpc() {
       return { status: "invalid", message: "Das sieht nicht wie ein Anthropic API Key aus (sollte mit sk-ant- beginnen)." };
     }
     return checkAnthropicKey(key);
+  });
+
+  // Anhang D.4 Schritt 6: Test-Knopf je Schlüssel, vor dem Speichern
+  ipcMain.handle("setup-test-key", async (event, provider, key) => {
+    if (!isFromWizard(event)) return { status: "unknown", message: "Nicht erlaubt." };
+    if (!Object.prototype.hasOwnProperty.call(PROVIDERS, provider)) return { status: "invalid", message: "Unbekannter Anbieter." };
+    return checkProviderKey(provider, key);
+  });
+
+  // Anhang D.4 Schritt 1: der Datenschutzhinweis öffnet sich im Standardprogramm — genau diese eine Datei
+  ipcMain.handle("setup-open-privacy", async (event) => {
+    if (!isFromWizard(event)) return false;
+    const file = path.join(settingsIO.PROJECT_ROOT, "DATENSCHUTZ.md");
+    return (await shell.openPath(file)) === "";
   });
 
   ipcMain.handle("setup-check-vault", (event, input) => {

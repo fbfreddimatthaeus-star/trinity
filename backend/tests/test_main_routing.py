@@ -102,3 +102,19 @@ def test_text_settings_are_validated_saved_and_applied_live():
     for bad in ("Kassel<script>", "x" * 81, "Zeile\nzwei"):
         assert ask(core, {"type": "settings_update", "key": "weather.location", "value": bad})[0]["ok"] is False
     assert ask(core, {"type": "settings_update", "key": "weather.location", "value": 42})[0]["ok"] is False
+
+
+# ---- 2026-11-09 (Anhang D.6): Aussehen im Settings-Panel ----
+def test_appearance_settings_are_choices_or_a_checked_color():
+    core = make_core()
+    info = {s["key"]: s for s in ask(core, {"type": "settings_get"})[0]["settings"]}
+    assert info["appearance.preset"]["options"] == ["titanium", "graphit", "nacht", "glut"]
+    assert info["appearance.accent"]["kind"] == "text"
+    assert info["appearance.font_scale"]["options"] == ["normal", "large"]
+    assert info["appearance.contrast"]["options"] == ["normal", "high"]
+    assert ask(core, {"type": "settings_update", "key": "appearance.preset", "value": "glut"})[0]["ok"] is True
+    assert ask(core, {"type": "settings_update", "key": "appearance.accent", "value": "#AABBCC"})[0]["ok"] is True
+    assert ask(core, {"type": "settings_update", "key": "appearance.accent", "value": ""})[0]["ok"] is True
+    for bad in ("red", "#abc", "#AABBCC;}body{", "url(x)"):
+        assert ask(core, {"type": "settings_update", "key": "appearance.accent", "value": bad})[0]["ok"] is False
+    assert ask(core, {"type": "settings_update", "key": "appearance.preset", "value": "neon"})[0]["ok"] is False

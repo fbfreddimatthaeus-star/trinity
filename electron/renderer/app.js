@@ -48,6 +48,11 @@
   }
   window.TrinityBuilder?.setSender(send);
 
+  // Anhang D.6 (2026-11-09): Voreinstellung, Akzentfarbe, Schriftgröße und Kontrast aus settings.json, live
+  const applyAppearance = (value) => window.TrinityAppearance?.apply(document, value, "#panel");
+  window.trinityAPI?.getAppearance?.().then(applyAppearance).catch(() => {});
+  window.trinityAPI?.onAppearance?.(applyAppearance);
+
   // 2026-11-09 (Titanium Copper): Darstellung — Uhr, Ambient/Interaction, Chat-Zustände, Sidebars (hud-layout.js)
   const hud = window.TrinityHud?.create(document, {
     window,

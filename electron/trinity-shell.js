@@ -11,6 +11,7 @@ const { app, BrowserWindow, screen, ipcMain, Menu } = require("electron");
 const path = require("path");
 const fs = require("fs");
 const { readWsToken } = require("./settings-io");
+const appearanceMain = require("./appearance-main"); // Anhang D.6: Aussehen wie im HUD
 
 function loadSettings() {
   const settingsPath = path.join(__dirname, "..", "config", "settings.json");
@@ -103,6 +104,7 @@ function applyAutostart(settings) {
 }
 
 app.whenReady().then(() => {
+  appearanceMain.register();
   const settings = loadSettings();
 
   if (!settings.shell_enabled) {

@@ -15,7 +15,16 @@ const path = require("path");
 
 const DEFAULT_VAULT_PATH = "C:\\trinity-vault";
 // 2026-11-07 (Zieldatei 7.1 Kriterium 6): erst Hardware & Betriebsmodell, dann die Schlüssel der Cloud-Anbieter
-const ALL_STEPS = ["hardware", "api_key", "microphone", "vault", "tts"];
+const Appearance = require("./renderer/appearance");
+
+// Reihenfolge nach Zieldatei Anhang D.4 (2026-11-09): Willkommen (Datenschutz, Lizenz, „mindestens 18“), Hardware und
+// Betriebsmodell, Verhalten, Aussehen, Mikrofon und Stimme, Schlüssel. Der Gedächtnis-Ordner steht nicht in D.4 — im
+// Erststart reicht der Standard (das Backend legt ihn an), „Einrichtung öffnen“ zeigt ihn weiter.
+const ALL_STEPS = ["welcome", "hardware", "behavior", "appearance", "microphone", "tts", "api_key", "vault"];
+const TERMS_VERSION = "2026-11-09";   // Stand von Datenschutz-Entwurf und Lizenzhinweis, die das Setup zeigt
+// Verhalten beim Einstieg (D.5): nur Auswahlfelder, dazu optional ein Name
+const BEHAVIOR_OPTIONS = { address: ["du", "sie"], tone: ["locker", "sachlich"], length: ["kurz", "ausfuehrlich"] };
+const NAME_PATTERN = /^[A-Za-zÀ-ÖØ-öø-ÿ][A-Za-zÀ-ÖØ-öø-ÿ' .-]{0,39}$/;
 const TTS_ENGINES = ["pyttsx3", "xtts"];
 const KEY_PATTERN = /^sk-ant-[A-Za-z0-9_-]{10,}$/;
 // Zieldatei 1.1: Standard ist Lokal; ein Wechsel nur durch aktive Wahl des Nutzers
@@ -52,33 +61,34 @@ function looksLikeAnthropicKey(key) {
   return KEY_PATTERN.test(String(key === undefined || key === null ? "" : key).trim());
 }
 
-function normalizeWinPath(value) {
-  return path.win32.normalize(String(value)).replace(/[\\/]+$/, "").toLowerCase();
-}
 
 // Welche Schritte hat der Nutzer noch nicht selbst festgelegt? Einheitliche
 // Regel: übersprungen wird nur, was der Nutzer ERKENNBAR selbst angepasst hat
 // (echter Key, gewähltes Mikrofon, XTTS, eigener Vault-Ordner) — nie ein
 // ausgelieferter Standardwert.
-function stepsNeeded(settings, { exists = fs.existsSync } = {}) {
+function validBehavior(value) {
+  const v = value && typeof value === "object" ? value : null;
+  return Boolean(v) && Object.entries(BEHAVIOR_OPTIONS).every(([key, options]) => options.includes(v[key]))
+    && typeof v.humor === "boolean";
+}
+
+// Welche Schritte hat der Nutzer noch nicht selbst festgelegt? Einheitliche Regel: übersprungen wird nur, was der
+// Nutzer ERKENNBAR selbst angepasst hat (bestätigt, echter Key, gewähltes Mikrofon, XTTS, Verhalten, Aussehen) — nie
+// ein ausgelieferter Standardwert. Der Gedächtnis-Ordner gehört seit D.4 nicht mehr zum Erststart.
+function stepsNeeded(settings, _opts = {}) {
+  const setup = (settings && settings.setup) || {};
   const steps = [];
-  const mode = settings && settings.setup && settings.setup.operating_mode;
-  if (!OPERATING_MODES.includes(mode)) steps.push("hardware");
-  if (!hasAnyCloudKey(settings)) steps.push("api_key");
+  if (setup.age_confirmed !== true) steps.push("welcome");
+  if (!OPERATING_MODES.includes(setup.operating_mode)) steps.push("hardware");
+  if (!validBehavior(setup.behavior)) steps.push("behavior");
+  if (!(settings && settings.appearance && typeof settings.appearance.preset === "string")) steps.push("appearance");
   const device = settings && settings.stt && settings.stt.input_device;
   if (!device || !String(device).trim()) steps.push("microphone");
-  const vault = settings && settings.memory && settings.memory.vault_path;
-  // Der Standardpfad zählt NIE als gewählt, auch wenn er existiert: das Backend
-  // startet vor der Oberfläche und legt ihn beim allerersten Start selbst an
-  // (memory.auto_create_vault) — "existiert" wäre sonst auf jedem frischen PC
-  // wahr und der Vault-Schritt würde für alle Tester übersprungen (real beim
-  // Frisch-Installations-Test gefunden).
-  const chosenVault = Boolean(vault) && normalizeWinPath(vault) !== normalizeWinPath(DEFAULT_VAULT_PATH) && exists(vault);
-  if (!chosenVault) steps.push("vault");
-  // "pyttsx3" ist der ausgelieferte Standard und von einer bewussten Wahl
-  // nicht zu unterscheiden — nur "xtts" gilt als schon festgelegt.
+  // "pyttsx3" ist der ausgelieferte Standard und von einer bewussten Wahl nicht zu unterscheiden — nur "xtts" gilt als
+  // schon festgelegt.
   const engine = settings && settings.tts && settings.tts.engine;
   if (engine !== "xtts") steps.push("tts");
+  if (!hasAnyCloudKey(settings)) steps.push("api_key");
   return steps;
 }
 
@@ -87,7 +97,7 @@ function wizardNeeded(settings, opts) {
   return stepsNeeded(settings, opts).length > 0;
 }
 
-// mode: "first-run" (nur fehlende Schritte), "all" (alle vier, z.B. "Einrichtung
+// mode: "first-run" (nur fehlende Schritte), "all" (alle, z.B. "Einrichtung
 // erneut öffnen"), oder ein einzelner Schritt (z.B. "api_key" vom Link im Chat).
 function stepsForMode(settings, mode, opts) {
   if (mode === "all") return [...ALL_STEPS];
@@ -111,6 +121,11 @@ function currentValues(settings) {
     microphone: stt.input_device ? String(stt.input_device) : null,
     vaultPath: memory.vault_path ? String(memory.vault_path) : DEFAULT_VAULT_PATH,
     ttsEngine: TTS_ENGINES.includes(tts.engine) ? tts.engine : "pyttsx3",
+    ageConfirmed: setup.age_confirmed === true,
+    behavior: validBehavior(setup.behavior)
+      ? { ...setup.behavior, name: typeof setup.behavior.name === "string" ? setup.behavior.name : "" }
+      : { address: "du", tone: "locker", length: "kurz", humor: true, name: "" },
+    appearance: Appearance.sanitize(settings && settings.appearance),
   };
 }
 
@@ -191,7 +206,7 @@ function buildPatch(answers, { markCompleted = true, settings = {} } = {}) {
       errors.operatingMode = "Unbekanntes Betriebsmodell.";
     } else {
       const mode = input.operatingMode;
-      patch.setup = { operating_mode: mode };
+      patch.setup = { ...(patch.setup || {}), operating_mode: mode };
       patch.routing_mode = ROUTING_FOR_MODE[mode];
       patch.specialists = { enabled: mode !== "local" };
       patch.api_providers = patch.api_providers || {};
@@ -218,6 +233,22 @@ function buildPatch(answers, { markCompleted = true, settings = {} } = {}) {
     if (checked.ok) patch.memory = { vault_path: checked.normalized };
     else errors.vaultPath = checked.error;
   }
+  // Willkommen (D.4 Schritt 1): Datenschutz und Lizenz gesehen, Selbstauskunft „mindestens 18“
+  if (input.ageConfirmed !== undefined) {
+    if (input.ageConfirmed === true) patch.setup = { ...(patch.setup || {}), age_confirmed: true, terms_version: TERMS_VERSION };
+    else errors.ageConfirmed = "Bitte bestätige, dass du mindestens 18 Jahre alt bist.";
+  }
+  // Verhalten (D.5): nur die festen Auswahlwerte; der Name ist optional und streng geprüft (wird ein Gedächtnis-Fakt)
+  if (input.behavior !== undefined) {
+    const b = input.behavior && typeof input.behavior === "object" ? input.behavior : {};
+    const name = typeof b.name === "string" ? b.name.trim() : "";
+    const behavior = { address: b.address, tone: b.tone, length: b.length, humor: b.humor === true || b.humor === false ? b.humor : null };
+    if (!validBehavior(behavior)) errors.behavior = "Bitte wähle Anrede, Ton, Länge und Humor.";
+    else if (name && !NAME_PATTERN.test(name)) errors.behavior = "Der Name darf nur Buchstaben, Leerzeichen, Punkt, Apostroph und Bindestrich enthalten (höchstens 40 Zeichen).";
+    else patch.setup = { ...(patch.setup || {}), behavior: { ...behavior, name } };
+  }
+  // Aussehen (D.6 Stufe 1): Voreinstellung, Akzentfarbe, Schriftgröße, Kontrast — unbekannte Werte werden Standard
+  if (input.appearance !== undefined) patch.appearance = Appearance.sanitize(input.appearance);
   if (input.ttsEngine !== undefined) {
     if (TTS_ENGINES.includes(input.ttsEngine)) patch.tts = { engine: input.ttsEngine };
     else errors.ttsEngine = "Unbekannte Sprachausgabe.";
@@ -231,6 +262,9 @@ function buildPatch(answers, { markCompleted = true, settings = {} } = {}) {
 module.exports = {
   DEFAULT_VAULT_PATH,
   ALL_STEPS,
+  TERMS_VERSION,
+  BEHAVIOR_OPTIONS,
+  validBehavior,
   TTS_ENGINES,
   OPERATING_MODES,
   SETUP_KEY_PROVIDERS,

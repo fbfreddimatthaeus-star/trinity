@@ -33,6 +33,10 @@
 
   // 2026-11-09 (Titanium Copper): derselbe Linien-Core wie im HUD (core.js) statt des Orbs
   const orb = window.TrinityCore.create(orbCanvas);
+  // Anhang D.6: Aussehen wie im HUD (Voreinstellung, Akzent, Schriftgröße, Kontrast), live
+  const applyAppearance = (value) => window.TrinityAppearance?.apply(document, value, ":root");
+  window.trinityDisplayAPI?.getAppearance?.().then(applyAppearance).catch(() => {});
+  window.trinityDisplayAPI?.onAppearance?.(applyAppearance);
   let ws = null;
   let currentState = "idle";
   let mode = "ambient"; // ambient | builder | stage

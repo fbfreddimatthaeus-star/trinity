@@ -20,6 +20,26 @@
   let ws = null;
   let setupInfoReceived = false;
   let unknownKeyPending = false; // Key war nicht prüfbar -> zweiter Klick speichert trotzdem
+  // Anhang D.5/D.6 (2026-11-09): Name wie in setup-logic.js geprüft, Aussehen mit Live-Vorschau
+  const NAME_RE = /^[A-Za-zÀ-ÖØ-öø-ÿ][A-Za-zÀ-ÖØ-öø-ÿ' .-]{0,39}$/;
+  const KEY_LINKS = {
+    groq: "https://console.groq.com/keys",
+    gemini: "https://aistudio.google.com/app/apikey",
+    openrouter: "https://openrouter.ai/settings/keys",
+  };
+  const Appearance = window.TrinityAppearance;
+  let appearance = Appearance ? Appearance.sanitize({}) : null;
+  const radioValue = (name) => (document.querySelector(`input[name="${name}"]:checked`) || {}).value;
+  function setRadio(name, value) {
+    const radio = document.querySelector(`input[name="${name}"][value="${value}"]`);
+    if (radio) radio.checked = true;
+    markSegments();
+  }
+  function markSegments() {
+    document.querySelectorAll(".seg .choice").forEach((label) => {
+      label.classList.toggle("selected", Boolean(label.querySelector("input:checked")));
+    });
+  }
 
   // ------------------------------------------------------------------ Helfer
   function setStatus(el, text, kind, withSpinner) {
@@ -68,7 +88,7 @@
     const last = index === state.steps.length - 1;
     nextBtn.textContent = unknownKeyPending && step === "api_key" ? "Trotzdem speichern" : last ? "Fertig" : "Weiter";
     renderDots();
-    const focusTarget = { api_key: "api-key", microphone: "mic-select", vault: "vault-path" }[step];
+    const focusTarget = { welcome: "age-confirm", api_key: "key-groq", microphone: "mic-select", vault: "vault-path" }[step];
     if (focusTarget) $(focusTarget).focus();
   }
 
@@ -258,8 +278,80 @@
     return true;
   }
 
+  // --------------------------------------------- Aussehen (Anhang D.6, Stufe 1)
+  function renderAppearance() {
+    if (!Appearance) return;
+    Appearance.apply(document, appearance, ":root");           // Vorschau im Setup selbst
+    document.querySelectorAll(".preset").forEach((card) => card.setAttribute("aria-checked", String(card.dataset.preset === appearance.preset)));
+    const accent = appearance.accent || Appearance.PRESETS[appearance.preset].accent;
+    $("accent-color").value = accent.toLowerCase();
+    $("accent-value").textContent = appearance.accent ? `${accent} (eigene Farbe)` : `${accent} (Voreinstellung)`;
+    setRadio("fontscale", appearance.font_scale);
+    setRadio("contrast", appearance.contrast);
+  }
+
+  function buildPresets() {
+    if (!Appearance) return;
+    const grid = $("preset-grid");
+    grid.textContent = "";
+    for (const [id, preset] of Object.entries(Appearance.PRESETS)) {
+      const card = document.createElement("button");
+      card.type = "button";
+      card.className = "preset";
+      card.dataset.preset = id;
+      card.setAttribute("role", "radio");
+      const swatches = document.createElement("span");
+      swatches.className = "swatches";
+      for (const color of [preset.bg, preset.surface2, preset.border, preset.accent]) {
+        const swatch = document.createElement("i");
+        swatch.style.background = color;
+        swatches.appendChild(swatch);
+      }
+      const label = document.createElement("span");
+      label.textContent = preset.label;
+      card.append(swatches, label);
+      card.addEventListener("click", () => {
+        appearance = Appearance.sanitize({ ...appearance, preset: id, accent: "" });
+        renderAppearance();
+      });
+      grid.appendChild(card);
+    }
+  }
+
+  async function testKey(provider) {
+    const status = $(`key-status-${provider}`);
+    const value = $(`key-${provider}`).value.trim();
+    if (!value) {
+      setStatus(status, "Erst einen Schlüssel eintragen.", "warn");
+      return;
+    }
+    setStatus(status, "Teste …", "", true);
+    const result = await window.setupAPI.testKey(provider, value);
+    setStatus(status, result.message, result.status === "valid" ? "ok" : result.status === "invalid" ? "error" : "warn");
+  }
+
   async function validateCurrentStep() {
     switch (currentStep()) {
+      case "welcome":
+        if (!$("age-confirm").checked) {
+          setStatus($("welcome-status"), "Bitte bestätige, dass du mindestens 18 Jahre alt bist.", "error");
+          return false;
+        }
+        answers.ageConfirmed = true;
+        return true;
+      case "behavior": {
+        const name = $("user-name").value.trim();
+        if (name && !NAME_RE.test(name)) {
+          setStatus($("behavior-status"), "Der Name darf nur Buchstaben, Leerzeichen, Punkt, Apostroph und Bindestrich enthalten.", "error");
+          return false;
+        }
+        answers.behavior = { address: radioValue("addr"), tone: radioValue("tone"), length: radioValue("length"),
+          humor: radioValue("humor") === "an", name };
+        return true;
+      }
+      case "appearance":
+        if (appearance) answers.appearance = { ...appearance };
+        return true;
       case "hardware":
         answers.operatingMode = document.querySelector('input[name="opmode"]:checked').value;
         return true;
@@ -300,7 +392,7 @@
     if (!result.ok) {
       const errors = result.errors || {};
       const message = result.error || Object.values(errors)[0] || "Die Einstellungen konnten nicht gespeichert werden.";
-      const stepForError = errors.apiKey ? "api_key" : errors.vaultPath ? "vault" : null;
+      const stepForError = errors.ageConfirmed ? "welcome" : errors.behavior ? "behavior" : errors.apiKey ? "api_key" : errors.vaultPath ? "vault" : null;
       if (stepForError && state.steps.includes(stepForError)) {
         index = state.steps.indexOf(stepForError);
         renderStep();
@@ -344,6 +436,34 @@
       return;
     }
     $("vault-path").value = state.values.vaultPath || state.defaultVaultPath;
+    // Anhang D.4–D.6: Willkommen, Verhalten und Aussehen vorbelegen (beim erneuten Öffnen die gespeicherte Wahl)
+    $("age-confirm").checked = Boolean(state.values.ageConfirmed);
+    const behavior = state.values.behavior || {};
+    setRadio("addr", behavior.address || "du");
+    setRadio("tone", behavior.tone || "locker");
+    setRadio("length", behavior.length || "kurz");
+    setRadio("humor", behavior.humor === false ? "aus" : "an");
+    $("user-name").value = behavior.name || "";
+    if (Appearance) appearance = Appearance.sanitize(state.values.appearance);
+    buildPresets();
+    renderAppearance();
+    document.querySelectorAll(".seg input").forEach((radio) => radio.addEventListener("change", markSegments));
+    $("accent-color").addEventListener("input", () => {
+      appearance = Appearance.sanitize({ ...appearance, accent: $("accent-color").value });
+      renderAppearance();
+    });
+    $("accent-reset").addEventListener("click", () => {
+      appearance = Appearance.sanitize({ ...appearance, accent: "" });
+      renderAppearance();
+    });
+    document.querySelectorAll('input[name="fontscale"], input[name="contrast"]').forEach((radio) => radio.addEventListener("change", () => {
+      appearance = Appearance.sanitize({ ...appearance, font_scale: radioValue("fontscale"), contrast: radioValue("contrast") });
+      renderAppearance();
+    }));
+    $("privacy-open").addEventListener("click", () => window.setupAPI.openPrivacy());
+    $("age-confirm").addEventListener("change", () => setStatus($("welcome-status"), "", ""));
+    document.querySelectorAll(".key-test").forEach((button) => button.addEventListener("click", () => testKey(button.dataset.provider)));
+    document.querySelectorAll(".key-link").forEach((button) => button.addEventListener("click", () => window.setupAPI.openExternal(KEY_LINKS[button.dataset.provider])));
     if (state.values.hasKey) {
       $("api-key").placeholder = "Ein Key ist bereits gespeichert — leer lassen, um ihn zu behalten";
     }
@@ -371,7 +491,10 @@
     $("key-help").addEventListener("click", () => window.setupAPI.openExternal("https://console.anthropic.com/settings/keys"));
     $("skip-key").addEventListener("click", () => {
       $("api-key").value = "";
-      for (const provider of ["groq", "gemini", "openrouter"]) $(`key-${provider}`).value = "";
+      for (const provider of ["groq", "gemini", "openrouter"]) {
+        $(`key-${provider}`).value = "";
+        setStatus($(`key-status-${provider}`), "", "");
+      }
       unknownKeyPending = false;
       setStatus($("key-status"), "", "");
       onNext();

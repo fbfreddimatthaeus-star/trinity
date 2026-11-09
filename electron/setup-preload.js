@@ -12,4 +12,7 @@ contextBridge.exposeInMainWorld("setupAPI", {
   save: (answers) => ipcRenderer.invoke("setup-save", answers),
   finish: () => ipcRenderer.send("setup-finish"),
   getWsToken: () => ipcRenderer.invoke("get-ws-token"), // B7 (2026-09-26)
+  getAppearance: () => ipcRenderer.invoke("get-appearance"),
+  openPrivacy: () => ipcRenderer.invoke("setup-open-privacy"),
+  testKey: (provider, key) => ipcRenderer.invoke("setup-test-key", provider, key),
 });

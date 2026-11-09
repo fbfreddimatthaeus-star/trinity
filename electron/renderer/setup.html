@@ -106,6 +106,26 @@
   .choice .title { color: var(--text); }
   .choice .desc { display: block; margin-top: 3px; margin-left: 24px; font-size: 12px; line-height: 17px; color: var(--text-muted); }
 
+  /* Anhang D.5/D.6: Auswahl als Segmente, Voreinstellungen als Karten mit Farbmustern */
+  .seg { display: flex; gap: 6px; }
+  .seg .choice { flex: 1; margin: 0; padding: 8px 12px; text-align: center; position: relative; }
+  .seg .choice input { position: absolute; opacity: 0; pointer-events: none; }
+  .seg .choice:focus-within { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .preset-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; }
+  .preset { display: flex; flex-direction: column; gap: 8px; padding: 10px 12px; border: 1px solid var(--line-card); border-radius: 10px; cursor: pointer;
+    background: transparent; color: var(--text); font: 400 13px/18px var(--font-sans); text-align: left; transition: border-color 180ms var(--ease); }
+  .preset:hover { border-color: var(--border); }
+  .preset[aria-checked="true"] { border-color: var(--accent); background: var(--surface-2); }
+  .preset:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .swatches { display: flex; gap: 4px; }
+  .swatches i { width: 18px; height: 18px; border-radius: 5px; border: 1px solid rgba(255,255,255,.08); }
+  .accent-row { align-items: center; }
+  .accent-row input[type="color"] { width: 44px; height: 32px; padding: 0; border: 1px solid var(--line-card); border-radius: 6px; background: none; flex: none; }
+  .accent-row .hint { flex: 1; margin: 0; font-family: var(--font-mono); }
+  .key-meta { display: flex; gap: 12px; align-items: baseline; margin-top: 4px; }
+  .key-meta .status { margin-top: 0; min-height: 0; font-size: 12px; }
+  .row .key-test { flex: none; padding: 8px 12px; }
+
   footer {
     flex-shrink: 0; display: flex; gap: 10px; justify-content: flex-end; align-items: center;
     padding: 14px 32px 18px; border-top: 1px solid var(--line);
@@ -125,6 +145,24 @@
   <main>
     <!-- 2026-11-07 (Zieldatei 7.1 Kriterium 6): Hardware erkennen, Modelle empfehlen, Betriebsmodell wählen.
          Inhalt der Hardware-Zeilen baut setup.js per DOM (textContent), nie per innerHTML. -->
+    <!-- 2026-11-09 (Zieldatei Anhang D.4 Schritt 1): Datenschutz, Lizenz, Selbstauskunft „mindestens 18“. Der
+         Inhalt kommt aus dem Rechtsteil (DATENSCHUTZ.md, THIRD_PARTY_NOTICES.md) — hier nur der Platz dafür. -->
+    <section class="step" data-step="welcome" hidden>
+      <div class="count"></div>
+      <h1>Willkommen bei Trinity</h1>
+      <p>Trinity läuft auf deinem PC. Gespräche, Gedächtnis und Einstellungen bleiben hier, solange du nichts anderes wählst.</p>
+      <label>Datenschutz</label>
+      <p class="hint">Was Trinity speichert und was wann nach außen geht, steht im Datenschutzhinweis. Er ist ein Entwurf und noch nicht rechtlich geprüft. <button class="link" id="privacy-open" type="button">Datenschutzhinweis öffnen</button></p>
+      <label>Lizenz</label>
+      <p class="hint">Die Lizenz für Trinity wird vor der Veröffentlichung festgelegt; bis dahin gilt: alle Rechte vorbehalten. Die Lizenzen der mitgelieferten Teile stehen in THIRD_PARTY_NOTICES.md im Trinity-Ordner.</p>
+      <label class="choice" id="age-choice">
+        <input type="checkbox" id="age-confirm" />
+        <span class="title">Ich bin mindestens 18 Jahre alt.</span>
+        <span class="desc">Das ist eine Selbstauskunft — Trinity prüft das Alter nicht.</span>
+      </label>
+      <div class="status" id="welcome-status" aria-live="polite"></div>
+    </section>
+
     <section class="step" data-step="hardware" hidden>
       <div class="count"></div>
       <h1>Hardware &amp; Betriebsmodell</h1>
@@ -151,21 +189,81 @@
       <p class="hint" id="mode-hint">Du kannst das später jederzeit ändern (Einrichtung öffnen oder Models-Panel).</p>
     </section>
 
+    <!-- Anhang D.5: Verhalten beim Einstieg — nur Auswahlfelder, kein Freitext außer dem Namen. Daraus entsteht eine
+         Verhaltens-Erweiterung (Prompt-Sperre und Prüfung wie bei jeder Erweiterung), änderbar im Panel „Add-ons“. -->
+    <section class="step" data-step="behavior" hidden>
+      <div class="count"></div>
+      <h1>Wie soll Trinity mit dir reden?</h1>
+      <p class="hint">Du kannst das später im Panel „Add-ons“ ändern oder ausschalten.</p>
+      <label>Anrede</label>
+      <div class="seg" role="radiogroup" aria-label="Anrede">
+        <label class="choice selected"><input type="radio" name="addr" value="du" checked /><span class="title">Du</span></label>
+        <label class="choice"><input type="radio" name="addr" value="sie" /><span class="title">Sie</span></label>
+      </div>
+      <label>Ton</label>
+      <div class="seg" role="radiogroup" aria-label="Ton">
+        <label class="choice selected"><input type="radio" name="tone" value="locker" checked /><span class="title">Locker</span></label>
+        <label class="choice"><input type="radio" name="tone" value="sachlich" /><span class="title">Sachlich</span></label>
+      </div>
+      <label>Antwortlänge</label>
+      <div class="seg" role="radiogroup" aria-label="Antwortlänge">
+        <label class="choice selected"><input type="radio" name="length" value="kurz" checked /><span class="title">Kurz</span></label>
+        <label class="choice"><input type="radio" name="length" value="ausfuehrlich" /><span class="title">Ausführlich</span></label>
+      </div>
+      <label>Humor</label>
+      <div class="seg" role="radiogroup" aria-label="Humor">
+        <label class="choice selected"><input type="radio" name="humor" value="an" checked /><span class="title">Humor an</span></label>
+        <label class="choice"><input type="radio" name="humor" value="aus" /><span class="title">Humor aus</span></label>
+      </div>
+      <label for="user-name">Dein Name (optional)</label>
+      <input id="user-name" type="text" maxlength="40" autocomplete="off" spellcheck="false" placeholder="z. B. Alex" />
+      <p class="hint">Trinity merkt sich den Namen als Notiz in deinem Gedächtnis-Ordner, nur auf diesem PC.</p>
+      <div class="status" id="behavior-status" aria-live="polite"></div>
+    </section>
+
+    <!-- Anhang D.6 Stufe 1: feste Voreinstellungen und Farbwähler; gilt auch für Display und Shell. Vorschau live hier. -->
+    <section class="step" data-step="appearance" hidden>
+      <div class="count"></div>
+      <h1>Aussehen</h1>
+      <p class="hint">Die Farben gelten auch für das Display auf dem zweiten Bildschirm und die Shell. Später unter „Settings“ änderbar.</p>
+      <label>Voreinstellung</label>
+      <div class="preset-grid" id="preset-grid" role="radiogroup" aria-label="Voreinstellung"></div>
+      <label for="accent-color">Akzentfarbe</label>
+      <div class="row accent-row">
+        <input id="accent-color" type="color" value="#c68d61" />
+        <span class="hint" id="accent-value"></span>
+        <button class="btn ghost" id="accent-reset" type="button">Farbe der Voreinstellung</button>
+      </div>
+      <label>Schriftgröße</label>
+      <div class="seg" role="radiogroup" aria-label="Schriftgröße">
+        <label class="choice selected"><input type="radio" name="fontscale" value="normal" checked /><span class="title">Normal</span></label>
+        <label class="choice"><input type="radio" name="fontscale" value="large" /><span class="title">Groß</span></label>
+      </div>
+      <label>Kontrast</label>
+      <div class="seg" role="radiogroup" aria-label="Kontrast">
+        <label class="choice selected"><input type="radio" name="contrast" value="normal" checked /><span class="title">Normal</span></label>
+        <label class="choice"><input type="radio" name="contrast" value="high" /><span class="title">Hoch</span></label>
+      </div>
+    </section>
+
     <section class="step" data-step="api_key" hidden>
       <div class="count"></div>
       <h1>Cloud-Schlüssel <span style="opacity:.6">(optional)</span></h1>
       <p>Nur für „Gemischt“ oder „Cloudbasiert“ nötig. Die Schlüssel liegen danach geschützt in der Windows-Anmeldeinformationsverwaltung, nie im Klartext in einer Datei.</p>
-      <label for="key-groq">Groq (kurze Fragen, schnell)</label>
-      <input id="key-groq" type="password" autocomplete="off" spellcheck="false" placeholder="gsk_…" />
-      <label for="key-gemini">Google Gemini (Bilder, große Dateien)</label>
-      <input id="key-gemini" type="password" autocomplete="off" spellcheck="false" placeholder="AIza…" />
-      <label for="key-openrouter">OpenRouter (Code der Selbstentwicklung, nur Gratis-Modelle)</label>
-      <input id="key-openrouter" type="password" autocomplete="off" spellcheck="false" placeholder="sk-or-…" />
+      <label for="key-groq">Groq — kurze Wissens- und Erklärfragen, sehr schnell</label>
+      <div class="row"><input id="key-groq" type="password" autocomplete="off" spellcheck="false" placeholder="gsk_…" /><button class="btn ghost key-test" type="button" data-provider="groq">Testen</button></div>
+      <div class="key-meta"><button class="link key-link" type="button" data-provider="groq">Schlüssel bei Groq holen</button><span class="status" id="key-status-groq" aria-live="polite"></span></div>
+      <label for="key-gemini">Google Gemini — Bilder und große Dateien</label>
+      <div class="row"><input id="key-gemini" type="password" autocomplete="off" spellcheck="false" placeholder="AIza…" /><button class="btn ghost key-test" type="button" data-provider="gemini">Testen</button></div>
+      <div class="key-meta"><button class="link key-link" type="button" data-provider="gemini">Schlüssel bei Google AI Studio holen</button><span class="status" id="key-status-gemini" aria-live="polite"></span></div>
+      <label for="key-openrouter">OpenRouter — Code der Selbstentwicklung, nur Gratis-Modelle</label>
+      <div class="row"><input id="key-openrouter" type="password" autocomplete="off" spellcheck="false" placeholder="sk-or-…" /><button class="btn ghost key-test" type="button" data-provider="openrouter">Testen</button></div>
+      <div class="key-meta"><button class="link key-link" type="button" data-provider="openrouter">Schlüssel bei OpenRouter holen</button><span class="status" id="key-status-openrouter" aria-live="polite"></span></div>
       <label for="api-key">Claude / Anthropic (optional)</label>
       <input id="api-key" type="password" autocomplete="off" spellcheck="false" placeholder="sk-ant-…" />
       <p class="hint" style="margin-top:8px"><button class="link" id="key-help" type="button">Wo bekomme ich einen Key?</button></p>
       <div class="status" id="key-status" aria-live="polite"></div>
-      <p class="hint">Kein Schlüssel? Kein Problem — „Ohne Key fortfahren“ nutzt nur die lokalen Modelle. Ein schon gespeicherter Schlüssel bleibt, wenn das Feld leer ist.</p>
+      <p class="hint">Alle Schlüssel sind freiwillig. Ohne Schlüssel nutzt Trinity nur die lokalen Modelle. Ein schon gespeicherter Schlüssel bleibt, wenn das Feld leer ist. Telegram richtest du später im Panel „Connections“ ein.</p>
       <button class="btn ghost" id="skip-key" type="button">Ohne Key fortfahren</button>
     </section>
 
@@ -219,6 +317,7 @@
     <button class="btn" id="next-btn" type="button">Weiter</button>
   </footer>
 </div>
+<script src="appearance.js"></script>
 <script src="setup.js"></script>
 </body>
 </html>

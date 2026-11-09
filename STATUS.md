@@ -20,7 +20,8 @@
 - **7.2 Schritt 7b (09.11.):** BETA_TESTPLAN neu (13 Fälle, Texte gegen den Code geprüft) und in einer frischen Installation probegelaufen; fünf Fehler gefunden und behoben.
 - **HUD-Redesign „Titanium Copper“ (dein PDF vom 09.11.):** fertig, alle fünf Stufen, alle Fenster (HUD, Setup, Ladebild, Display, Shell, Dashboard).
 - **Anhang D (Verkaufsprodukt) ist verbindlich** (Commit 09.11. auf deine Anweisung, mit Abgleich von 4.5, A.1 und 7.3).
-- **Nächster Schritt:** Anhang D, Reihenfolge D.10: zuerst Verhalten und Aussehen im Setup (D.4–D.6), dazu D.9.3 (hängender Ollama-Server).
+- **Anhang D.10 Schritt 1 (09.11.):** Setup in der Reihenfolge D.4 mit Willkommen (Selbstauskunft 18+), Verhalten (wird Verhaltens-Erweiterung, Name wird Fakt) und Aussehen (vier Voreinstellungen, Akzent, Schriftgröße, Kontrast, live in allen Fenstern); Test-Knopf je Schlüssel.
+- **Nächster Schritt:** D.9.3 (hängender Ollama-Server erkennen und neu starten) und „Ollama installieren“ im Setup, danach D.10 Schritt 2 (Stimme lokal, Engine-Vergleich).
 
 ## Umgebung (dieser PC)
 
@@ -537,3 +538,16 @@
 - **Tests:** neue Prüfungen in `hud-layout.test.js` für alle drei Fenster. Backend 3060 passed; Electron 396; `settings.json` unverändert.
 - **Offen beim Design:** eigene Fensterknöpfe (deine Antwort: Rahmen bleibt), GPU-Anzeige (keine Datenquelle), Moodboard/Inspector-Funktionen des PDF-Builders (Gruppieren, Verbinden, Vergleichen) — das PDF zeigt dort Funktionen, die Trinity noch nicht hat; ich habe nur das Aussehen übernommen.
 - **Nächster Schritt:** keiner ohne dich.
+
+### 2026-11-09 — Setup nach Anhang D: Willkommen, Verhalten, Aussehen, Schlüssel-Test (D.10 Schritt 1)
+
+- **Reihenfolge (D.4):** Willkommen → Hardware/Betriebsmodell → Verhalten → Aussehen → Mikrofon → Sprachausgabe → Schlüssel. Der Gedächtnis-Ordner ist nicht mehr im Erststart (Trinity legt `C:	rinity-vault` selbst an), bleibt aber unter „Einrichtung öffnen…“.
+- **Willkommen:** kurzer Datenschutz- und Lizenzhinweis, Knopf öffnet `DATENSCHUTZ.md`, Häkchen „Ich bin mindestens 18 Jahre alt.“ als Selbstauskunft gekennzeichnet (deine Entscheidung). Gespeichert: `setup.age_confirmed` und `setup.terms_version` (Stand des Hinweises, 2026-11-09).
+- **Verhalten (D.5):** Anrede du/Sie, Ton locker/sachlich, Länge kurz/ausführlich, Humor an/aus, optional Vorname. Nur feste Werte, der Name streng geprüft (Buchstaben, Bindestrich, max. 40). Beim Backend-Start wird daraus die Verhaltens-Erweiterung `einrichtung-verhalten` (feste Sätze, Recht nur `prompt.profile`, kein Netz) und aktiviert; ein anderes aktives Verhalten wird dabei abgeschaltet. Der Name kommt einmal als Fakt ins Gedächtnis. Gleiche Auswahl beim nächsten Start: nichts passiert, auch keine Wieder-Aktivierung, falls du sie abgeschaltet hast.
+- **Aussehen (D.6, Stufe 1):** Voreinstellungen Titanium Copper (Standard), Graphit Salbei, Mitternacht Indigo, Glut; eigene Akzentfarbe (nur `#RRGGBB`), Schriftgröße normal/groß (Zoom 1,125), Kontrast normal/hoch. Vorschau live im Setup; HUD, Display und Shell übernehmen Änderungen an `settings.json` ohne Neustart (der Main-Prozess beobachtet die Datei und schickt den Wert an alle Fenster). Auch im Panel änderbar (`appearance.*`).
+- **Schlüssel (D.4 Schritt 6):** je Anbieter (Groq, Gemini, OpenRouter) „Testen“ und „Schlüssel holen“. Der Test fragt nur den Host des Anbieters, prüft Format vorher, unterscheidet gültig / abgelehnt / nicht prüfbar.
+- **Live im Sandkasten:** kompletter Durchlauf mit Sie/sachlich/ausführlich/Humor aus/„Alex“ und Graphit Salbei + hoher Kontrast. Ergebnis: Werte gespeichert, Erweiterung angelegt und aktiv, Fakt „Der Nutzer heißt Alex.“ im Vault und rechts unter „Memory“, HUD in Salbei-Grün; falscher Groq-Schlüssel zeigt „Groq lehnt den Schlüssel ab. Bitte prüfe ihn.“; 0 Konsolenfehler.
+- **Befund:** Nach „Fertig“ beendet sich das Backend für den Neustart (Exit 75); ohne `run_supervised.py` (nur im Sandkasten) muss man es von Hand starten. Mit `start-trinity.bat` passiert das automatisch.
+- **Testplan:** Fall 2 auf sieben Schritte umgeschrieben (mit Name-Probe „Wie heiße ich?“), Fall 3 nutzt den Test-Knopf.
+- **Tests:** neu `electron/test/anhang-d-setup.test.js` und `backend/tests/test_setup_profile.py`, Anpassungen in Setup-, Shell- und Display-Tests. Backend 3066 passed; Electron 411; Dateiscan 0 Funde; `settings.json` unverändert.
+- **Nächster Schritt:** D.9.3 und „Ollama installieren“ im Setup.

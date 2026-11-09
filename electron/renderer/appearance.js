@@ -1,0 +1,87 @@
+// Aussehen, Stufe 1 (Zieldatei Anhang D.6, 2026-11-09): vier feste Voreinstellungen, eigene Akzentfarbe, Schriftgröße
+// und Kontrast. Eine Quelle für alle Fenster — HUD (#panel), Display, Shell und Setup (:root). Die Werte kommen aus
+// settings.json (`appearance`), der Main-Prozess verteilt Änderungen live (appearance-main.js).
+// Aussehen-Erweiterungen (Add-ons) setzen ihre Variablen inline und gewinnen damit weiter gegen diese Grundwerte.
+(function (root, factory) {
+  const api = factory();
+  if (typeof module === "object" && module.exports) module.exports = api;
+  else root.TrinityAppearance = api;
+})(typeof self !== "undefined" ? self : this, function () {
+  const PRESETS = {
+    titanium: { label: "Titanium Copper", bg: "#10100F", surface: "#191816", surface2: "#211F1B", elevated: "#29251F", border: "#39332C",
+      line: "#221F1B", lineCard: "#2B2723", accent: "#C68D61" },
+    graphit: { label: "Graphit Salbei", bg: "#0F1011", surface: "#17191A", surface2: "#1F2224", elevated: "#272B2D", border: "#343A3D",
+      line: "#1E2224", lineCard: "#292E30", accent: "#8FB39A" },
+    nacht: { label: "Mitternacht Indigo", bg: "#0E0F14", surface: "#16171E", surface2: "#1E2029", elevated: "#262833", border: "#343747",
+      line: "#1C1E27", lineCard: "#272A36", accent: "#8C93D9" },
+    glut: { label: "Glut", bg: "#110F0E", surface: "#1A1716", surface2: "#231E1C", elevated: "#2C2522", border: "#3D332E",
+      line: "#221D1B", lineCard: "#2E2724", accent: "#D9785A" },
+  };
+  const TEXT = {
+    normal: { text: "#ECE8E1", muted: "#A49D93", meta: "#8E887F", faint: "#716D66" },
+    high: { text: "#F6F3EE", muted: "#C9C2B8", meta: "#B3ACA2", faint: "#948E86" },   // hoher Kontrast: alles ≥ 7:1
+  };
+  const FONT_SCALE = { normal: 1, large: 1.125 };
+  const DEFAULTS = { preset: "titanium", accent: "", font_scale: "normal", contrast: "normal" };
+  const HEX = /^#[0-9a-fA-F]{6}$/;
+
+  function sanitize(value) {
+    const v = value && typeof value === "object" ? value : {};
+    return {
+      preset: Object.prototype.hasOwnProperty.call(PRESETS, v.preset) ? v.preset : DEFAULTS.preset,
+      accent: typeof v.accent === "string" && HEX.test(v.accent) ? v.accent.toUpperCase() : "",
+      font_scale: Object.prototype.hasOwnProperty.call(FONT_SCALE, v.font_scale) ? v.font_scale : DEFAULTS.font_scale,
+      contrast: Object.prototype.hasOwnProperty.call(TEXT, v.contrast) ? v.contrast : DEFAULTS.contrast,
+    };
+  }
+
+  // Kupfer-Highlight: die Akzentfarbe ein Fünftel Richtung Weiß
+  function lighten(hex, amount = 0.2) {
+    const n = parseInt(hex.slice(1), 16);
+    const mix = (c) => Math.round(c + (255 - c) * amount);
+    const r = mix((n >> 16) & 255), g = mix((n >> 8) & 255), b = mix(n & 255);
+    return `#${((1 << 24) | (r << 16) | (g << 8) | b).toString(16).slice(1).toUpperCase()}`;
+  }
+
+  function varsFor(value) {
+    const a = sanitize(value);
+    const p = PRESETS[a.preset];
+    const t = TEXT[a.contrast];
+    const accent = a.accent || p.accent;
+    const lines = a.contrast === "high"
+      ? { line: lighten(p.line, 0.06), lineCard: lighten(p.lineCard, 0.08), border: lighten(p.border, 0.1) }
+      : { line: p.line, lineCard: p.lineCard, border: p.border };
+    return {
+      "--bg": p.bg, "--surface": p.surface, "--surface-2": p.surface2, "--elevated": p.elevated, "--border": lines.border,
+      "--line": lines.line, "--line-card": lines.lineCard,
+      "--text": t.text, "--text-muted": t.muted, "--text-meta": t.meta, "--text-faint": t.faint,
+      "--accent": accent, "--accent-hi": lighten(accent), "--active": accent,
+    };
+  }
+
+  function cssRule(value, selector) {
+    const vars = varsFor(value);
+    return `${selector}{${Object.entries(vars).map(([k, v]) => `${k}:${v};`).join("")}}`;
+  }
+
+  function zoomFor(value) {
+    return FONT_SCALE[sanitize(value).font_scale];
+  }
+
+  // Grundwerte als eigene <style>-Regel (gleiche Spezifität wie das Stylesheet, später im Dokument -> gewinnt);
+  // Inline-Variablen einer Aussehen-Erweiterung bleiben stärker. Schriftgröße über zoom des Dokuments.
+  function apply(doc, value, selector = ":root") {
+    if (!doc || !doc.head) return;
+    let style = doc.getElementById("trinity-appearance");
+    if (!style) {
+      style = doc.createElement("style");
+      style.id = "trinity-appearance";
+      doc.head.appendChild(style);
+    }
+    style.textContent = cssRule(value, selector);
+    const zoom = zoomFor(value);
+    doc.documentElement.style.zoom = zoom === 1 ? "" : String(zoom);
+  }
+
+  return { PRESETS, DEFAULTS, sanitize, varsFor, cssRule, zoomFor, apply, lighten };
+});

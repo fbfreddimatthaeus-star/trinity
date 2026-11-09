@@ -28,10 +28,27 @@ const nothingExists = { exists: () => false };
 const everythingExists = { exists: () => true };
 
 // ---------------------------------------------------------------------------
-describe("Wizard-Trigger: nur einmal, nur was noch fehlt", () => {
-  it("frische Installation (Example-Werte) zeigt den Wizard mit allen fünf Schritten", () => {
+describe("Wizard-Trigger: nur einmal, nur was noch fehlt (Reihenfolge nach Anhang D.4)", () => {
+  // alles schon selbst festgelegt
+  const DONE = {
+    anthropic: { api_key: "sk-ant-api03-echterkey123" },
+    stt: { input_device: "Mikrofon (Headset)" },
+    memory: { vault_path: "C:\\trinity-vault" },
+    tts: { engine: "xtts" },
+    appearance: { preset: "titanium" },
+    setup: { operating_mode: "local", age_confirmed: true,
+      behavior: { address: "du", tone: "locker", length: "kurz", humor: true, name: "" } },
+  };
+
+  it("frische Installation zeigt Willkommen, Hardware, Verhalten, Aussehen, Mikrofon, Stimme, Schlüssel", () => {
     assert.equal(logic.wizardNeeded(FRESH, nothingExists), true);
-    assert.deepEqual(logic.stepsNeeded(FRESH, nothingExists), ["hardware", "api_key", "microphone", "vault", "tts"]);
+    assert.deepEqual(logic.stepsNeeded(FRESH, nothingExists),
+      ["welcome", "hardware", "behavior", "appearance", "microphone", "tts", "api_key"]);
+  });
+
+  it("der Gedächtnis-Ordner gehört nicht zum Erststart (D.4), „Einrichtung öffnen“ zeigt ihn weiter", () => {
+    assert.ok(!logic.stepsNeeded(FRESH, nothingExists).includes("vault"));
+    assert.ok(logic.stepsForMode(DONE, "all").includes("vault"));
   });
 
   it("setup.completed=true unterdrückt den Wizard immer — auch mit Platzhalter-Key (Nutzer-Instanz)", () => {
@@ -40,54 +57,22 @@ describe("Wizard-Trigger: nur einmal, nur was noch fehlt", () => {
   });
 
   it("bereits gesetzte Felder werden übersprungen", () => {
-    const settings = {
-      anthropic: { api_key: "sk-ant-api03-echterkey123" },
-      stt: { input_device: "Mikrofon (Headset)" },
-      memory: { vault_path: "C:\\mein-vault" },
-      tts: { engine: "xtts" },
-      setup: { operating_mode: "local" },
-    };
-    assert.deepEqual(logic.stepsNeeded(settings, everythingExists), []);
-    assert.equal(logic.wizardNeeded(settings, everythingExists), false);
+    assert.deepEqual(logic.stepsNeeded(DONE), []);
+    assert.equal(logic.wizardNeeded(DONE), false);
   });
 
-  it("überspringt einzeln: vorhandener Vault-Ordner, gesetzter Key, gewähltes Mikrofon", () => {
-    const settings = {
-      anthropic: { api_key: "sk-ant-api03-echterkey123" },
-      stt: { input_device: null },
-      memory: { vault_path: "C:\\vorhanden" },
-      tts: { engine: "pyttsx3" },
-      setup: { operating_mode: "mixed" },
-    };
-    assert.deepEqual(logic.stepsNeeded(settings, everythingExists), ["microphone", "tts"]);
+  it("überspringt einzeln: bestätigtes Alter, gewähltes Verhalten und Aussehen, Key, Mikrofon", () => {
+    const settings = { ...DONE, stt: { input_device: null }, tts: { engine: "pyttsx3" } };
+    assert.deepEqual(logic.stepsNeeded(settings), ["microphone", "tts"]);
+    assert.deepEqual(logic.stepsNeeded({ ...DONE, setup: { ...DONE.setup, age_confirmed: false } }), ["welcome"]);
+    assert.deepEqual(logic.stepsNeeded({ ...DONE, appearance: {} }), ["appearance"]);
   });
 
-  it("der ausgelieferte Standard-Vault zählt NIE als gewählt — auch wenn das Backend ihn schon angelegt hat", () => {
-    // Real gefunden (Frisch-Installation): start-trinity.bat startet das Backend
-    // vor der Oberfläche, MemoryService legt C:\trinity-vault sofort an, der
-    // Wizard sah "existiert" und übersprang den Vault-Schritt für alle Tester.
-    for (const variant of ["C:\\trinity-vault", "c:\\TRINITY-VAULT\\", "C:/trinity-vault"]) {
-      const settings = {
-        anthropic: { api_key: "sk-ant-api03-echterkey123" }, stt: { input_device: "Mic" },
-        memory: { vault_path: variant }, tts: { engine: "xtts" }, setup: { operating_mode: "local" },
-      };
-      assert.deepEqual(logic.stepsNeeded(settings, everythingExists), ["vault"], variant);
+  it("ein unvollständiges oder erfundenes Verhalten gilt nicht als gewählt", () => {
+    for (const behavior of [{}, { address: "du" }, { address: "ihr", tone: "locker", length: "kurz", humor: true },
+      { address: "du", tone: "locker", length: "kurz", humor: "ja" }]) {
+      assert.deepEqual(logic.stepsNeeded({ ...DONE, setup: { ...DONE.setup, behavior } }), ["behavior"], JSON.stringify(behavior));
     }
-  });
-
-  it("ein selbst gewählter, vorhandener Vault-Ordner wird übersprungen", () => {
-    const settings = {
-      anthropic: { api_key: "sk-ant-api03-echterkey123" }, stt: { input_device: "Mic" },
-      memory: { vault_path: "D:\\Meine Notizen\\trinity" }, tts: { engine: "xtts" }, setup: { operating_mode: "cloud" },
-    };
-    assert.deepEqual(logic.stepsNeeded(settings, everythingExists), []);
-  });
-
-  it("ein Vault-Pfad, der auf dieser Maschine nicht existiert, gilt NICHT als gesetzt", () => {
-    // Real gefunden: settings.example.json enthielt den Entwickler-Pfad
-    // C:\Users\Frederik\trinity-vault — der Wizard hätte ihn übersprungen.
-    const settings = { ...FRESH, memory: { vault_path: "C:\\Users\\Frederik\\trinity-vault" } };
-    assert.ok(logic.stepsNeeded(settings, nothingExists).includes("vault"));
   });
 
   it("leere/fehlende Settings brechen nichts (Regel 4/10)", () => {
@@ -130,11 +115,13 @@ describe("API-Key: Platzhalter, Format, Vorbelegung", () => {
     assert.ok(!JSON.stringify(values).includes("GEHEIM"));
   });
 
-  it("currentValues liefert sinnvolle Vorgaben (Standard-Vault, pyttsx3, Standard-Mikrofon)", () => {
+  it("currentValues liefert sinnvolle Vorgaben (Standard-Vault, pyttsx3, Standard-Mikrofon, Du/locker, Titanium)", () => {
     const values = logic.currentValues({});
     assert.deepEqual(values, {
       hasKey: false, providerKeys: { groq: false, gemini: false, openrouter: false }, operatingMode: "local",
-      microphone: null, vaultPath: "C:\\trinity-vault", ttsEngine: "pyttsx3",
+      microphone: null, vaultPath: "C:\\trinity-vault", ttsEngine: "pyttsx3", ageConfirmed: false,
+      behavior: { address: "du", tone: "locker", length: "kurz", humor: true, name: "" },
+      appearance: { preset: "titanium", accent: "", font_scale: "normal", contrast: "normal" },
     });
   });
 });
@@ -387,8 +374,8 @@ describe("Setup-Fenster: gehärtet (statische Prüfung)", () => {
   it("jeder IPC-Handler prüft, dass der Aufruf aus dem Wizard-Fenster kommt", () => {
     const handlers = [...src.matchAll(/ipcMain\.(?:handle|on)\(\s*["'](setup-[a-z-]+)["']/g)].map((m) => m[1]);
     assert.deepEqual(handlers.sort(), [
-      "setup-check-vault", "setup-finish", "setup-get-state", "setup-open-external",
-      "setup-pick-vault-dir", "setup-save", "setup-validate-key",
+      "setup-check-vault", "setup-finish", "setup-get-state", "setup-open-external", "setup-open-privacy",
+      "setup-pick-vault-dir", "setup-save", "setup-test-key", "setup-validate-key",
     ]);
     assert.equal((src.match(/isFromWizard\(event\)/g) || []).length >= handlers.length, true);
   });
@@ -420,7 +407,9 @@ describe("Setup-Fenster: gehärtet (statische Prüfung)", () => {
     const preload = read("setup-preload.js");
     const exposed = [...preload.matchAll(/^\s{2}([a-zA-Z]+):\s*\(/gm)].map((m) => m[1]).sort();
     // B7 (2026-09-26): getWsToken liest nur den WebSocket-Token (Handler in main.js).
-    assert.deepEqual(exposed, ["checkVault", "finish", "getState", "getWsToken", "openExternal", "pickVaultDir", "save", "validateKey"]);
+    // 2026-11-09 (Anhang D.4/D.6): Aussehen lesen, Datenschutzhinweis öffnen, Schlüssel testen
+    assert.deepEqual(exposed, ["checkVault", "finish", "getAppearance", "getState", "getWsToken", "openExternal", "openPrivacy",
+      "pickVaultDir", "save", "testKey", "validateKey"]);
     assert.ok(!/exposeInMainWorld\([^)]*ipcRenderer\s*\)/.test(preload));
   });
 });

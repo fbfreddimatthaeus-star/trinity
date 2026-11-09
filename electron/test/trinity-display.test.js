@@ -17,7 +17,9 @@ const fs = require("node:fs");
 const path = require("node:path");
 
 const ROOT = path.join(__dirname, "..");
-const mainSrc = fs.readFileSync(path.join(ROOT, "trinity-display.js"), "utf-8");
+// + appearance-main.js (Anhang D.6, 2026-11-09): get-appearance/appearance für alle Fenster
+const mainSrc = fs.readFileSync(path.join(ROOT, "trinity-display.js"), "utf-8")
+  + fs.readFileSync(path.join(ROOT, "appearance-main.js"), "utf-8");
 const preloadSrc = fs.readFileSync(path.join(ROOT, "display-preload.js"), "utf-8");
 const monitorUtilsSrc = fs.readFileSync(path.join(ROOT, "monitor-utils.js"), "utf-8");
 const rendererSrc = fs.readFileSync(path.join(ROOT, "renderer", "display.js"), "utf-8");
@@ -27,7 +29,7 @@ const projectionSrc = fs.readFileSync(path.join(ROOT, "renderer", "projection-vi
 const builderViewSrc = fs.readFileSync(path.join(ROOT, "renderer", "builder-view.js"), "utf-8");
 
 // get-ws-token: B7 (2026-09-26); display-set-interactive: Builder Projection System (2026-10-29)
-const KNOWN_CHANNELS = ["display-stats", "get-ws-token", "display-set-interactive"];
+const KNOWN_CHANNELS = ["display-stats", "get-ws-token", "display-set-interactive", "get-appearance", "appearance"];
 
 function has(source, pattern) {
   return pattern.test(source);
@@ -108,10 +110,10 @@ describe("TrinityOS Display — Preload exponiert nur eine minimale, feste API",
     assert.ok(!has(preloadSrc, /window\.\w+\s*=/));
   });
 
-  it("exponiert exakt getStats, getWsToken und setInteractive — nichts Zusätzliches unbemerkt", () => {
+  it("exponiert exakt getStats, getWsToken, setInteractive und das Aussehen — nichts Zusätzliches unbemerkt", () => {
     const body = exposeMatch[1];
     const keys = [...body.matchAll(/(^|\n)\s*(\w+)\s*:/g)].map((m) => m[2]);
-    assert.deepStrictEqual(keys, ["getStats", "getWsToken", "setInteractive"]);
+    assert.deepStrictEqual(keys, ["getStats", "getWsToken", "getAppearance", "onAppearance", "setInteractive"]);
     // nur ein echtes Boolean geht an den Main-Prozess
     assert.match(preloadSrc, /setInteractive:\s*\(interactive\)\s*=>\s*ipcRenderer\.send\(\s*["']display-set-interactive["']\s*,\s*interactive === true\s*\)/);
   });
@@ -311,6 +313,6 @@ describe("TrinityOS Display — stage-Modus (Bildschirm 2 als Bühne) rendert si
   it("die Viewer laden in der richtigen Reihenfolge (projection-view.js vor display.js)", () => {
     const srcs = [...htmlSrc.matchAll(/<script[^>]+src=["']([^"']+)["']/g)].map((m) => m[1]);
     // 2026-10-31: task-bar.js (Hintergrund-Aufgaben in der Ecke unten rechts) vor display.js
-    assert.deepStrictEqual(srcs, ["core.js", "task-bar.js", "projection-view.js", "display.js"]);
+    assert.deepStrictEqual(srcs, ["appearance.js", "core.js", "task-bar.js", "projection-view.js", "display.js"]);
   });
 });

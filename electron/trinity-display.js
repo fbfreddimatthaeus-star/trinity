@@ -13,6 +13,7 @@ const path = require("path");
 const fs = require("fs");
 const { resolveDisplay } = require("./monitor-utils");
 const { readWsToken } = require("./settings-io");
+const appearanceMain = require("./appearance-main"); // Anhang D.6: Aussehen wie im HUD
 
 function loadSettings() {
   const settingsPath = path.join(__dirname, "..", "config", "settings.json");
@@ -125,6 +126,7 @@ process.on("SIGINT", shutdown);
 process.on("SIGTERM", shutdown);
 
 app.whenReady().then(() => {
+  appearanceMain.register();
   const settings = loadSettings();
 
   if (!(settings.display && settings.display.enabled)) {

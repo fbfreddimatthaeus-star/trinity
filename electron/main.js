@@ -6,6 +6,7 @@ const settingsIO = require("./settings-io");
 const { buildProviderPatch } = require("./provider-settings");
 const { buildTelegramPatch } = require("./telegram-settings");
 const setupWindow = require("./setup-window");
+const appearanceMain = require("./appearance-main"); // Anhang D.6: Aussehen live an alle Fenster
 const { wizardNeeded } = require("./setup-logic");
 
 let mainWindow = null;
@@ -279,6 +280,7 @@ app.whenReady().then(async () => {
   registerBuilderResizeHandlers();
   registerHudIpc();
   setupWindow.registerIpc();
+  appearanceMain.register();
 
   // Beta 1.2: beim ersten Start (setup.completed fehlt UND noch nicht alles
   // selbst festgelegt) erscheint der Wizard VOR dem HUD; `--setup` erzwingt

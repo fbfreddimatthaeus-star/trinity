@@ -12,6 +12,10 @@
   // 2026-11-09 (Titanium Copper): der Linien-Core zeigt den Zustand, darunter der Zustand auf Deutsch
   const core = window.TrinityCore ? window.TrinityCore.create(document.getElementById("shell-core")) : null;
   const shellState = document.getElementById("shell-state");
+  // Anhang D.6: Aussehen wie im HUD, live
+  const applyAppearance = (value) => window.TrinityAppearance?.apply(document, value, ":root");
+  window.trinityShellAPI?.getAppearance?.().then(applyAppearance).catch(() => {});
+  window.trinityShellAPI?.onAppearance?.(applyAppearance);
   const STATE_TEXT = { idle: "Bereit", listening: "Hört zu", thinking: "Denkt nach", speaking: "Spricht" };
   let ws = null;
 
