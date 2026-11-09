@@ -42,7 +42,8 @@
         end();
       });
       bar.append(count, text, skip);
-      doc.body.appendChild(bar);
+      // in #panel: dort hängen die Farb-Variablen (Rundgang 2026-11-09: an body war die Leiste kaum lesbar)
+      (doc.getElementById("panel") || doc.body).appendChild(bar);
       return bar;
     }
 

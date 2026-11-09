@@ -152,6 +152,7 @@
   - HUD nach deinem PDF „Trinity · HUD Redesign“ (Titanium Copper), alle Fenster, in Stufen. Die rahmenlose Fensterform bleibt (keine eigenen Fensterknöpfe).
   - Getrennte Schlüsselnamen je Installation: später. Lizenz- und Rechtsfragen kannst du noch nicht beantworten.
   - Piper wird Standard für deutsche Antworten, die Windows-Stimme bleibt Rückfall (Stack-Änderung: die Zeile „Voice Out“ in CLAUDE.md passt du an). Weichen-Messung: Claude Code entwirft offenen und verdeckten Teil (der verdeckte ist damit Claude bekannt). Kurztour nach Vorschlag: Vorstellung, Nutzer spricht, echte kleine Aufgabe, Unterbrechen, „Entdecken“, etwa 100 s.
+  - Nach D.10 Schritt 4: zuerst der Rundgang D.9.1, dann Layout. Layout zuerst nur an fest vorgegebenen Stellen (Spalten/Abschnitte an/aus, Breite, Dichte, Schrift), frei anordnen vielleicht später. Live-Prüfungen im Sandkasten dürfen hörbar sprechen und das Mikrofon öffnen (du bist dabei nicht am PC).
 - **Zurückgestellt:**
   - Funktionen: Gmail, Junior-Modus (Code), Alpaca, Distributed, Hand/Eye-Tracking.
   - Tests: WebAuthn-Fingerabdruck, Telegram-Whitelist mit fremdem Account, fremder PC, Claude live.
@@ -657,4 +658,28 @@
 - **Nicht live geprüft:** Durchlauf im Fenster (spricht hörbar); Aufbau, Nachrichten und Texte per Test.
 - **Tests:** 4 neue in `test_tour.py`, 2 in `tour.test.js`, `panels.test.js` kennt das neue Panel. Backend 3122 passed; Electron 426; `settings.json` unverändert.
 - **D.10 Schritt 4 damit umgesetzt.** Offen aus D.10: Schritt 5 Layout (Aussehen Stufe 2: neuer Inhaltstyp „Layout“, HUD-Umbau auf konfigurierbare Anordnung), Schritt 6 erst nach 1.0. Außerdem D.9 (Konsumenten-Rundgang).
-- **Nächster Schritt:** D.10 Schritt 5 (Layout) oder D.9.1 (Rundgang einer frischen Installation, priorisierte Liste) — Vorschlag: zuerst D.9.1, weil es alle bisherigen Schritte zusammen prüft.
+- **Nächster Schritt:** D.9.1 Rundgang einer frischen Installation im Sandkasten (deine Wahl), danach D.10 Schritt 5 Layout an festen Stellen.
+
+
+### 2026-11-09 — Rundgang einer frischen Installation (Anhang D.9.1)
+
+Zwei frische Sandkästen mit `settings.example.json` (wie eine Neuinstallation), Backend mit Neustart-Schleife wie `run_supervised.py`, Windows-Aktionen nur aufgezeichnet, Sprache im Sandkasten stumm (das Werkzeug schaltet sie ab; Piper habe ich getrennt hörbar geprüft: 6,3 s für den Probesatz). Jeder Bildschirm per Bildschirmfoto und Text geprüft; 0 Konsolenfehler.
+
+**P1 — gefunden und behoben (live nachgeprüft):**
+1. **Begrüßung und Kurztour gingen nach der Einrichtung verloren.** Nach „Fertig“ verbindet sich das HUD sofort, noch mit dem alten Backend, das gerade neu startet; das schickte Begrüßung und Tour, speicherte „erledigt“ und endete. Jetzt begrüßt ein Prozess mit anstehendem Neustart nicht. Gegenprobe: Begrüßung nach 4 s, Tour 5/5 Schritte mit den richtigen Hervorhebungen, Mitmach-Schritte reagieren auf getippte Sätze.
+2. **Neuinstallationen antworteten doppelt und teils falsch.** Die Beispiel-Einstellungen hatten die zweistufige Antwort an (gegen D.11); auf „Wie spät ist es?“ kam zuerst „Es istzeit 14:56.“ (ohne Kontext erfunden), dann „Es ist 22:07 Uhr.“. Standard jetzt aus (Beispiel, Code, Panel); deine echte Einstellung war schon aus.
+3. **Tour-Leiste kaum lesbar und über dem Chat.** Sie hing außerhalb des Bereichs mit den Farben; jetzt im HUD-Bereich, oben über der Bühne. Der Text „Überspringen … unten rechts“ stimmte danach nicht mehr und heißt jetzt „Mit „Überspringen“ beendest du die Tour jederzeit.“
+
+**P2 — offen, Vorschlag zur Behebung:**
+4. Fachwörter im Setup: „Betriebsmodell“, „Cloud-Anbieter“, „Datenschleuse“, Modellnamen mit „Hauptmodell / Rückfallmodell und zweite Meinung“, „XTTS“, „Piper“, „Shell“, „Code der Selbstentwicklung, nur Gratis-Modelle“, Panel „Connections“ (englisch), Dateiname `THIRD_PARTY_NOTICES.md`.
+5. HUD-Kopfzeile „OLLAMA qwen2.5:7b · VAULT verbunden · BACKEND VERBUNDEN · MIKROFON KALIBRIEREN“ und rechts „Vault verbunden“ mit langem Pfad: technisch.
+6. Begrüßung: „DASHBOARD deaktiviert“, „VISION LLaVA nicht installiert“ — Fachwort und keine nächste Handlung (D.9.3 verlangt sie).
+7. In der ersten Minute steht oben ein Fortschrittsbalken „Codebase-Index“ — für Nutzer unverständlich.
+8. „Recherche“ ist in Neuinstallationen aus; die Kachel sagt „Geht, sobald … in den Einstellungen eingeschaltet“, aber nicht wo (Settings → Web-Recherche).
+
+**P3:**
+9. Feste Meldungen (z. B. Mikrofon-Test „Sprich etwas lauter“) duzen auch bei „Sie“.
+10. Wartezeiten: Setup-Schritte sofort, Hardware-Erkennung ~2 s, Mikrofon-Test 10 s bei Stille, Tour stumm 40 s (hörbar etwa 75 s plus deine Züge). Tote Enden und Fehlermeldungen: keine aufgetreten.
+
+- **Tests:** Regressionstest für Punkt 1 in `test_tour.py`; Punkt 2 und 3 durch angepasste Standardwerte und Tour-Tests. Backend 3123 passed; Electron 426; `settings.json` unverändert.
+- **Nächster Schritt:** P2-Punkte 6–8 (kurze Textänderungen mit nächster Handlung), dann 4–5 (Fachwörter, braucht ein paar Formulierungsentscheidungen), danach D.10 Schritt 5 Layout an festen Stellen. D.9.2 (eine Person ohne Technikhintergrund, 20 Minuten) bleibt bei dir.

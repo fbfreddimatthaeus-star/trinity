@@ -232,7 +232,7 @@ PANEL_SETTINGS: dict[str, tuple] = {
     "voice_loop.enabled": (bool, False, True),
     "wake_word.enabled": (bool, False, True),
     "proactive.enabled": (bool, True, True),
-    "response.two_stage_enabled": (bool, True, True),
+    "response.two_stage_enabled": (bool, True, False),
     "llm.streaming_enabled": (bool, True, False),
     "tts.engine": (("piper", "pyttsx3", "xtts"), True, "piper"),
     # Anhang D.7: Tempo und Tonhöhe der Stimme, live
@@ -743,7 +743,7 @@ class TrinityCore:
         self.graph_state_active = False
         self._graph_wake = asyncio.Event()
 
-        self.two_stage_enabled = cfg_get(settings, "response.two_stage_enabled", True)
+        self.two_stage_enabled = cfg_get(settings, "response.two_stage_enabled", False)   # D.11: bleibt aus
         self.two_stage_word_threshold = cfg_get(settings, "response.two_stage_word_threshold", 8)
 
         # Block A1 — Token-Streaming in die UI. Code-Default bewusst False
@@ -1188,6 +1188,9 @@ class TrinityCore:
         sich ohnehin automatisch alle 2s neu (kein Code-Change nötig).
         """
         logger.info("Kontrollierter Neustart angefordert: %s", reason)
+        # Rundgang D.9.1 (2026-11-09): nach „Fertig“ im Setup verbindet sich das HUD noch mit DIESEM Prozess —
+        # Begrüßung und Kurztour gehören dem neuen (siehe _send_onboarding)
+        self._restart_pending = True
         try:
             self.notify(
                 notify_text or "Trinity deployt eine genehmigte Änderung und startet kurz neu…", level="info"
@@ -3936,6 +3939,8 @@ class TrinityCore:
         erfolgreichem Senden wird `onboarding.completed` gespeichert — ein
         gescheiterter Versuch (HUD sofort wieder zu) wiederholt sich beim
         nächsten Start."""
+        if getattr(self, "_restart_pending", False):
+            return   # dieser Prozess endet gleich — sonst wären Begrüßung und Tour weg und als erledigt gespeichert
         with self._onboarding_lock:
             if self._onboarding_done:
                 return

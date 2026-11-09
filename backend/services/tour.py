@@ -10,9 +10,9 @@ from __future__ import annotations
 STEPS: list[dict] = [
     {"id": "hallo", "highlight": "core", "wait": None,
      "du": "Kurze Tour, gut eineinhalb Minuten. Das hier in der Mitte bin ich: Die Linien zeigen, ob ich zuhöre, "
-           "nachdenke oder spreche. Überspringen geht jederzeit unten rechts.",
+           "nachdenke oder spreche. Mit „Überspringen“ beendest du die Tour jederzeit.",
      "sie": "Eine kurze Tour, gut eineinhalb Minuten. Das hier in der Mitte bin ich: Die Linien zeigen, ob ich zuhöre, "
-            "nachdenke oder spreche. Überspringen können Sie jederzeit unten rechts."},
+            "nachdenke oder spreche. Mit „Überspringen“ beenden Sie die Tour jederzeit."},
     {"id": "sprechen", "highlight": "composer", "wait": "turn", "timeout": 40,
      "du": "Jetzt du. Sag einfach etwas, zum Beispiel: Wie spät ist es? Tippen unten geht genauso.",
      "sie": "Jetzt Sie. Sagen Sie einfach etwas, zum Beispiel: Wie spät ist es? Tippen unten geht genauso.",

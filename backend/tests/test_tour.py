@@ -132,3 +132,21 @@ def test_discover_messages_reach_the_backend(monkeypatch):
     monkeypatch.setattr(core, "_start_steps", lambda items: True)
     assert ask(core, {"type": "discover_start", "id": "builder"})[0] == {"type": "discover_started", "id": "builder", "ok": True}
     assert ask(core, {"type": "discover_start", "id": 5})[0]["ok"] is False
+
+
+def test_no_greeting_or_tour_from_a_process_that_is_about_to_restart(monkeypatch):
+    """Rundgang D.9.1 (2026-11-09, echt im Sandkasten): nach „Fertig“ verband sich das HUD noch mit dem alten Backend —
+    Begrüßung und Tour liefen dort, „erledigt“ wurde gespeichert, dann endete der Prozess; der Nutzer sah beides nie."""
+    import asyncio
+
+    from backend import main as main_module
+
+    saved = []
+    monkeypatch.setattr(main_module, "update_settings", lambda patch: saved.append(patch) or True)
+    core = make_core(onboarding={"completed": False})
+    core._onboarding_done = False
+    core._restart_pending = True
+    ws = MagicMock()
+    asyncio.run(core._send_onboarding(ws))
+    ws.send.assert_not_called()
+    assert saved == [] and core._onboarding_done is False
