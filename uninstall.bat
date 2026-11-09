@@ -55,6 +55,8 @@ if "%DRY%"=="0" (
     )
 )
 
+echo  Hinweis: Die Eintraege "Trinity/..." gelten fuer ALLE Trinity-Installationen dieses Windows-Benutzers.
+echo  Gibt es noch eine zweite Installation, dort danach die Schluessel neu eintragen.
 call :ask KEYS "Geschuetzte Schluessel in der Windows-Anmeldeinformationsverwaltung - Eintraege Trinity/... - loeschen?"
 if "!KEYS!"=="1" (
     if "%DRY%"=="1" (
