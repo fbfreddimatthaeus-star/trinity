@@ -44,10 +44,16 @@
 
   // Modell-Knoten aus graph_state: lokale immer, Cloud-Modelle nur, wenn sie gerade arbeiten
   function modelLines(nodes) {
-    return (Array.isArray(nodes) ? nodes : [])
-      .filter((n) => n && n.type === "model" && (String(n.meta || "").startsWith("lokal") || n.state === "active"))
-      .map((n) => ({ name: String(n.label || n.id), state: n.state === "active" ? "aktiv" : n.state === "error" ? "Fehler" : "idle",
-        primary: String(n.meta || "").includes("standard") }));
+    const byName = new Map();   // ein Modell in zwei Rollen (Haupt- und Code-Modell) nur einmal zeigen
+    for (const n of Array.isArray(nodes) ? nodes : []) {
+      if (!n || n.type !== "model" || !(String(n.meta || "").startsWith("lokal") || n.state === "active")) continue;
+      const line = { name: String(n.label || n.id), state: n.state === "active" ? "aktiv" : n.state === "error" ? "Fehler" : "idle",
+        primary: String(n.meta || "").includes("standard") };
+      const seen = byName.get(line.name);
+      if (!seen) byName.set(line.name, line);
+      else seen.primary = seen.primary || line.primary;
+    }
+    return [...byName.values()];
   }
 
   // Anteil lokaler Antworten aus den Modellzeilen („qwen2.5:7b · lokal“)
@@ -242,8 +248,9 @@
         const key = `${t.task_id}:${t.status}`;
         if (seenTasks.has(key)) continue;
         seenTasks.add(key);
-        if (t.status === "completed") addActivity(`${t.label || "Aufgabe"} fertig`);
-        else if (t.status === "failed") addActivity(`${t.label || "Aufgabe"} fehlgeschlagen`);
+        const name = t.description || t.type_label || "Aufgabe";
+        if (t.status === "completed") addActivity(`${name} fertig`);
+        else if (t.status === "failed") addActivity(`${name} fehlgeschlagen`);
       }
     }
     function setNoticeCount(count) {

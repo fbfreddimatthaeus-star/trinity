@@ -14,7 +14,7 @@ const ROOT = path.join(__dirname, "..");
 const htmlSrc = fs.readFileSync(path.join(ROOT, "renderer", "index.html"), "utf-8");
 const appSrc = fs.readFileSync(path.join(ROOT, "renderer", "app.js"), "utf-8");
 const mainSrc = fs.readFileSync(path.join(ROOT, "main.js"), "utf-8");
-const starSystemSrc = fs.readFileSync(path.join(ROOT, "renderer", "star-system.js"), "utf-8");
+const coreSrc = fs.readFileSync(path.join(ROOT, "renderer", "core.js"), "utf-8");
 
 function has(source, pattern) {
   return pattern.test(source);
@@ -116,17 +116,18 @@ describe("index.html — persistente Top-Bar bleibt in Core UND Build sichtbar",
   });
 });
 
-describe("index.html — Sternensystem-Stage enthält alle für star-system.js nötigen Anker", () => {
-  it("hat #star-system (rotierender Container) und #stage-caption", () => {
-    assert.match(htmlSrc, /<div class="system" id="star-system">/);
-    assert.match(htmlSrc, /id="stage-caption"/);
+describe("index.html — Stage mit dem Linien-Core (2026-11-09, ersetzt das Sternensystem)", () => {
+  it("hat #core-canvas als eigene Ebene hinter dem Inhalt, kein Sternensystem mehr", () => {
+    assert.match(htmlSrc, /<div class="core-wrap" id="core-wrap" aria-hidden="true"><canvas id="core-canvas"><\/canvas><\/div>/);
+    assert.ok(!/id="star-system"/.test(htmlSrc));
+    assert.ok(!fs.existsSync(path.join(ROOT, "renderer", "star-system.js")));
   });
 
-  it("lädt star-system.js nach builder-view.js und vor app.js", () => {
+  it("lädt core.js nach builder-view.js und vor app.js", () => {
     const builderView = htmlSrc.indexOf('src="builder-view.js"');
-    const starSystem = htmlSrc.indexOf('src="star-system.js"');
+    const core = htmlSrc.indexOf('src="core.js"');
     const app = htmlSrc.indexOf('src="app.js"');
-    assert.ok(builderView > 0 && builderView < starSystem && starSystem < app);
+    assert.ok(builderView > 0 && builderView < core && core < app);
   });
 
   it("das rechte Rail hat #rn-list für die 'Relevant Now'-Karten", () => {
@@ -134,33 +135,20 @@ describe("index.html — Sternensystem-Stage enthält alle für star-system.js n
   });
 });
 
-describe("star-system.js — reiner DOM-Renderer, keine riskanten Patterns", () => {
-  it("exponiert window.TrinityStarSystem.render", () => {
-    assert.match(starSystemSrc, /window\.TrinityStarSystem\s*=/);
-    assert.match(starSystemSrc, /render\s*\(/);
-  });
-
-  it("ruft nie eval/Function/document.write auf und setzt nie .innerHTML mit Inhalt", () => {
-    assert.ok(!has(starSystemSrc, /\beval\s*\(/));
-    assert.ok(!has(starSystemSrc, /new\s+Function\s*\(/));
-    assert.ok(!has(starSystemSrc, /document\.write\s*\(/));
-    assert.ok(!has(starSystemSrc, /\.innerHTML\s*=/));
-  });
-
-  it("nutzt title-Attribute (Tooltip) für den vollen Pfad je Satellit/Hub", () => {
-    assert.match(starSystemSrc, /\.title\s*=\s*n\.path/);
-  });
-
-  it("bekannte Mockup-Positionen sind deterministisch, unbekannte Dateien bekommen eine Ausweichposition statt zu fehlen", () => {
-    assert.match(starSystemSrc, /KNOWN_POSITIONS/);
-    assert.match(starSystemSrc, /function\s+fallbackPosition/);
+describe("core.js — Canvas-Zeichnung ohne riskante Patterns", () => {
+  it("ruft nie eval/Function/document.write auf und setzt nie .innerHTML", () => {
+    assert.ok(!has(coreSrc, /\beval\s*\(/));
+    assert.ok(!has(coreSrc, /new\s+Function\s*\(/));
+    assert.ok(!has(coreSrc, /document\.write\s*\(/));
+    assert.ok(!has(coreSrc, /\.innerHTML\s*=/));
   });
 });
 
 describe("app.js — Dashboard-Daten (WS `dashboard_data`) und Meldungen-Badge", () => {
-  it("reagiert auf den WS-Typ dashboard_data und rendert Sternensystem + Relevant Now", () => {
+  it("reagiert auf den WS-Typ dashboard_data: Relevant Now und Core-Signale (Vorschlag, neuer Fakt)", () => {
     assert.match(appSrc, /data\.type\s*===\s*["']dashboard_data["']/);
-    assert.match(appSrc, /TrinityStarSystem\?\.render\(/);
+    assert.match(appSrc, /core\?\.setProposal\(/);
+    assert.match(appSrc, /core\?\.pulse\("memory"\)/);
     assert.match(appSrc, /function\s+renderRelevantNow/);
   });
 

@@ -56,9 +56,9 @@ describe("index.html — jeder Rail-Button öffnet ein Panel", () => {
     assert.match(html, /#side-panel\{[^}]*-webkit-app-region:no-drag/);
   });
 
-  it("lädt die Panel-Skripte nach star-system.js und vor app.js", () => {
+  it("lädt die Panel-Skripte nach builder-view.js und vor app.js", () => {
     const at = (src) => html.indexOf(`src="${src}"`);
-    assert.ok(at("star-system.js") < at("panels.js"));
+    assert.ok(at("builder-view.js") < at("panels.js"));
     for (const f of ["panel-models.js", "panel-connect.js", "panel-skills.js", "panel-goals.js", "panel-extensions.js"]) {
       assert.ok(at("panels.js") < at(f) && at(f) < at("app.js"), f);
     }

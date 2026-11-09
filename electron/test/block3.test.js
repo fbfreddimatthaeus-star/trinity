@@ -106,16 +106,13 @@ describe("Ladebildschirm (3.1)", () => {
     assert.match(screen[1], /<button[^>]*id="loading-action"[^>]*hidden/);
   });
 
-  it("der Orb ist der aus dem Ambient Display und läuft im Ruhezustand (idle)", () => {
-    assert.ok(htmlSrc.indexOf('src="orb.js"') > 0 && htmlSrc.indexOf('src="orb.js"') < htmlSrc.indexOf('src="app.js"'));
-    assert.match(appSrc, /window\.TrinityOrb\(document\.getElementById\("loading-orb"\)\)/);
-    assert.match(orbSrc, /let stateName = "idle"/);   // Standardzustand des Orbs
-    assert.ok(!/loadingOrb\??\.setState/.test(appSrc), "der Ladebildschirm-Orb bleibt bewusst im Standardzustand idle");
+  it("das Ladebild zeigt den Linien-Core im Ruhezustand (2026-11-09, vorher der Orb)", () => {
+    assert.ok(htmlSrc.indexOf('src="core.js"') > 0 && htmlSrc.indexOf('src="core.js"') < htmlSrc.indexOf('src="app.js"'));
+    assert.match(appSrc, /window\.TrinityCore\.create\(document\.getElementById\("loading-orb"\)\)/);
+    assert.ok(!/loadingOrb\??\.setState/.test(appSrc), "der Core im Ladebild bleibt bewusst im Ruhezustand");
   });
 
-  it("orb.js kann angehalten werden, damit der Orb nach dem Start keine Rechenzeit mehr braucht", () => {
-    assert.match(orbSrc, /if \(running\) requestAnimationFrame\(frame\)/);
-    assert.match(orbSrc, /stop\(\)\s*\{\s*running = false;/);
+  it("der Core im Ladebild wird angehalten, sobald die Verbindung steht (keine Rechenzeit mehr)", () => {
     assert.match(appSrc, /loadingOrb\?\.stop\?\.\(\)/);
   });
 

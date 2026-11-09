@@ -18,8 +18,8 @@
 - **7.2 Schritt 6:** Portable fertig (Kriterium 10): eigenes Python und Electron im Ordner, Schlüssel verschlüsselt mit Passphrase, Probe-Build 33/33. Der Junior-Modus bleibt auf deinen Wunsch zurückgestellt.
 - **7.2 Schritt 7a (09.11.):** Datenschutz-Entwurf und Lizenzliste angelegt; HUD und Dashboard laden nichts mehr von außen; Stimmaufnahme aus Git genommen. Rechtlich geprüft ist nichts, das braucht einen Menschen.
 - **7.2 Schritt 7b (09.11.):** BETA_TESTPLAN neu (13 Fälle, Texte gegen den Code geprüft) und in einer frischen Installation probegelaufen; fünf Fehler gefunden und behoben.
-- **HUD-Redesign „Titanium Copper“ (dein PDF vom 09.11.):** Stufe 1+2 fertig (Farben, Geist, Layout, Chat-Zustände, Setup). Offen: Stufe 3 Linien-Core, Stufe 4 Motion und Breakpoints, Stufe 5 Display, Shell und Dashboard.
-- **Nächster Schritt:** HUD Stufe 3, der Linien-Core mit echten Zuständen ersetzt das Sternensystem.
+- **HUD-Redesign „Titanium Copper“ (dein PDF vom 09.11.):** Stufe 1–3 fertig (Farben, Geist, Layout, Chat-Zustände, Setup, Linien-Core). Offen: Stufe 4 Motion, Fenster und Breakpoints, Stufe 5 Display, Shell und Dashboard.
+- **Nächster Schritt:** HUD Stufe 4, Motion, Fensterzustand und Breakpoints.
 
 ## Umgebung (dieser PC)
 
@@ -32,7 +32,7 @@
 - **Git:** Arbeitsbranch `feature/3d-builder-xtts-standardstimme`. Der Post-Commit-Hook pusht jeden Commit. Nie `--amend` auf gepushte Commits, nie nach `main`.
 - **Vor jedem Commit** (Anhang C):
   - Backend: `venv\Scripts\python.exe -m pytest backend/tests` (09.11.: 3060 passed).
-  - Electron: `cd electron && npm test` (371).
+  - Electron: `cd electron && npm test` (379).
   - Dann `tools/beta_scenarios/scan_files.py`, ohne Pipe vor `&&`.
   - Prüfsumme der echten `config/settings.json` vorher und nachher gleich. Referenz seit der Schlüssel-Migration am 07.11.: SHA-256-Anfang `5BFA764218E5D113`.
 - **Prüfwerkzeuge** unter `tools/beta_scenarios/` (README dort):
@@ -497,3 +497,14 @@
 - **Noch nicht:** Das Sternensystem steht bis Stufe 3 weiter in der Stage. Display, Shell und Projektion folgen in Stufe 5. „Modell“ und „Lokal %“ unter „Unterhaltung“ brauchen „Modell unter Antworten“ (bei dir aus); sonst steht dort das Hauptmodell.
 - **Tests:** Backend 3060 passed; Electron 371; `settings.json` unverändert.
 - **Nächster Schritt:** Stufe 3, Linien-Core.
+
+
+### 2026-11-09 — HUD Stufe 3: Linien-Core statt Sternensystem
+
+- **`electron/renderer/core.js`** (PDF Seiten 6 und 10): Sattel-Ring als Hauptstrang, Echo, geneigter Innenring, feine Verbindungen, weiße und zwei kupferne Knoten, Zentrum, Achse, Bodenring, Sternenstaub. Beim Drehen (90 s je Umdrehung) wechselt die Form zwischen „S“, „8“ und „A“. Keine Glows; Tiefe über Linienstärke und Deckkraft.
+- **Zustände an echten Signalen:** Ruhe 15 fps; Hört zu 30 fps (Bodenring Kupfer, Struktur rückt näher); Denkt nach 30 fps (drei Kupferimpulse, schnellere Drehung); Spricht 30 fps (atmet, Zentrum und Achse Kupfer); Dienst-Meldung „ok“ (Paket zum Zentrum), neuer Fakt (Welle), wartender Vorschlag der Selbstentwicklung (gestrichelter Knoten) je 24 fps. Ein Mikrofonpegel kommt heute nicht im HUD an; der Ring folgt ihm, sobald es ein Signal gibt.
+- **Leerlauf:** Bild nur im Takt der Zielframerate, 8 fps ohne Fokus oder nach 5 min Ruhe, 0 bei verdecktem Fenster, Pixel Ratio 1–1,5; Reduced Motion: ein Standbild je Zustandswechsel. Im Chat gleitet der Core nach rechts oben (0,84, 36 %). Das Ladebild nutzt denselben Core statt des Orbs.
+- **Entfernt:** `star-system.js` und sein CSS. Das Backend schickt `project_map` weiter (das Display nutzt es noch, Stufe 5 prüft das).
+- **Live im Sandkasten:** Ambient in zwei Drehwinkeln, Denkt-nach-Zustand erwischt, Chat mit verschobenem Core; 0 Konsolenfehler. Doppelte Modelle in der rechten Sidebar zusammengefasst, Aufgaben heißen jetzt wie in der Aufgaben-Leiste.
+- **Tests:** neu `electron/test/core.test.js` (Framerate-Tabelle, Geometrie, Zeichnen mit Attrappe). Backend 3060 passed; Electron 379; `settings.json` unverändert.
+- **Nächster Schritt:** Stufe 4.

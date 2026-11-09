@@ -30,6 +30,7 @@
   function applyState(state) {
     waveform.setState(state);
     hud?.onState(state);
+    core?.setState(state);
     if (voicePill) {
       voicePill.classList.remove("state-idle", "state-listening", "state-thinking", "state-speaking");
       voicePill.classList.add(`state-${["idle", "listening", "thinking", "speaking"].includes(state) ? state : "idle"}`);
@@ -51,6 +52,8 @@
     storage: (() => { try { return window.localStorage; } catch (_e) { return null; } })(),
     onMic: () => send({ type: "wake" }), // wie Win+J: eine Aufnahme starten
   });
+  // Linien-Core der Stage (core.js): reagiert nur auf echte Signale — state, Meldungen, Vorschläge, neue Fakten
+  const core = window.TrinityCore?.create(document.getElementById("core-canvas"));
 
   // 2026-09-23 (Aufgabe 1-4): Seiten-Panels der linken Leiste (panels.js +
   // panel-models/-connect/-skills.js). Jede WS-Nachricht geht zusätzlich an
@@ -144,6 +147,7 @@
     transcript.appendChild(el);
     transcript.scrollTop = transcript.scrollHeight;
     hud?.onNotice(data);
+    if (level === "ok") core?.pulse("service"); // z.B. „Ollama ist wieder erreichbar“: ein Paket wandert zum Zentrum
   }
 
   // --------------------------------------------------------------
@@ -492,7 +496,7 @@
   document.getElementById("mode-core-btn")?.addEventListener("click", closeBuilderMode);
 
   // --------------------------------------------------------------
-  // Dashboard-Redesign (2026-09-22) — Sternensystem (star-system.js) +
+  // Dashboard-Redesign (2026-09-22; Sternensystem seit 2026-11-09 durch den Linien-Core ersetzt) —
   // "Relevant Now"-Karten aus echten Backend-Daten (WS `dashboard_data`,
   // siehe backend/main.py _send_dashboard_data()). Kommt einmal beim
   // Verbinden (hud_ready) und auf Anfrage (aktuell ungenutzt, aber der
@@ -541,11 +545,16 @@
     }
   }
 
-  const starSystemEl = document.getElementById("star-system");
-  const stageCaptionEl = document.getElementById("stage-caption");
+  let lastMemoryCard = null;
   function renderDashboardData(data) {
-    window.TrinityStarSystem?.render(starSystemEl, stageCaptionEl, data.project_map);
     renderRelevantNow(hud ? hud.onDashboardData(data) : data.relevant_now);
+    const cards = Array.isArray(data.relevant_now) ? data.relevant_now : [];
+    // Core: gestrichelter Knoten, solange ein Vorschlag der Selbstentwicklung wartet; Welle bei einem neuen Fakt
+    core?.setProposal(cards.some((c) => c && c.tag === "Self-Dev" && c.title === "Vorschlag wartet"));
+    const memory = cards.find((c) => c && c.tag === "Memory");
+    const memoryKey = memory ? `${memory.title}|${memory.desc}` : null;
+    if (memoryKey && lastMemoryCard !== null && memoryKey !== lastMemoryCard) core?.pulse("memory");
+    lastMemoryCard = memoryKey;
   }
 
   // Cleanup 2026-09-12 (STATUS.md Phase 8 "Offen"): Button blieb bisher
@@ -573,7 +582,7 @@
   // zum ersten Mal steht. Danach nie wieder (spätere Aussetzer zeigen weiter das Banner über dem Chat, den
   // man dabei weiter sieht). Bleibt die Verbindung aus, ersetzt der Timeout-Text samt Neustart-Knopf den
   // Titel — der Ladebildschirm darf den Weg zum Neustart nie verdecken.
-  const loadingOrb = typeof window.TrinityOrb === "function" ? window.TrinityOrb(document.getElementById("loading-orb")) : null;
+  const loadingOrb = window.TrinityCore ? window.TrinityCore.create(document.getElementById("loading-orb")) : null;
   let everConnected = false;
   let loadingGone = false;
 

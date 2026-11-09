@@ -152,7 +152,7 @@ describe("Aufgaben-Leiste — Verdrahtung und Sicherheit", () => {
 
   it("HUD: Leiste unter der Waveform, Skript vor app.js, task_update und die drei Steuerbefehle", () => {
     const bar = htmlSrc.indexOf('id="task-bar"');
-    assert.ok(bar > htmlSrc.indexOf('id="hud-top"') && bar < htmlSrc.indexOf('class="orbit-wrap"'));
+    assert.ok(bar > htmlSrc.indexOf('id="hud-top"') && bar < htmlSrc.indexOf('class="core-wrap"'));
     assert.ok(htmlSrc.indexOf('src="task-bar.js"') < htmlSrc.indexOf('src="app.js"'));
     assert.match(htmlSrc, /<section id="task-details" role="dialog"/);
     assert.match(appSrc, /data\.type === "task_update"/);

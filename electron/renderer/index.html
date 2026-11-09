@@ -322,44 +322,19 @@
   .stage::before,.stage::after{content:"";position:absolute;width:12px;height:12px;pointer-events:none;z-index:0;}
   .stage::before{left:22px;top:22px;border-left:1px solid var(--border);border-top:1px solid var(--border);}
   .stage::after{right:22px;bottom:22px;border-right:1px solid var(--border);border-bottom:1px solid var(--border);}
-  .orbit-wrap,.chat-bar-row{position:relative;z-index:1;}
+  .chat-bar-row{position:relative;z-index:1;}
   .stars{display:none;}
   #hud-top{position:absolute;width:0;height:0;overflow:hidden;pointer-events:none;}
 
-  /* ---------- Sternensystem (wird in Stufe 3 durch den Linien-Core ersetzt) ---------- */
-  .orbit-wrap{flex:1;position:relative;display:flex;align-items:center;justify-content:center;flex-direction:column;min-height:0;
+  /* ---------- Core (core.js, PDF Seiten 4, 6, 10): eigene Ebene hinter dem Inhalt. Ambient: zentriert, 1,0.
+     Interaction: gleitet nach rechts oben, 0,84, Deckkraft 36 % (motion.core 400 ms). Nie ganz weg. ---------- */
+  .core-wrap{position:absolute;inset:0;z-index:0;pointer-events:none;transform-origin:50% 46%;
     transition:opacity var(--t-core) var(--ease), transform var(--t-core) var(--ease);}
-  .orbit-stage{position:relative;width:min(700px, 92%);height:min(690px, 100%);}
-  .system{position:absolute;left:50%;top:50%;width:680px;height:680px;margin:-340px 0 0 -340px;animation:spin2d var(--orbit) linear infinite;}
-  @keyframes spin2d{from{transform:rotate(0deg);}to{transform:rotate(360deg);}}
-  .ring{position:absolute;border-radius:50%;border:1px solid rgba(236,232,225,.07);}
-  .ring.planet{border:1px dashed rgba(236,232,225,.12);}
-  .ln{position:absolute;height:1px;margin-top:-.5px;transform-origin:0 50%;}
-  .ln.c{background:linear-gradient(90deg,rgba(236,232,225,.5),rgba(236,232,225,.14));}
-  .ln.a{background:linear-gradient(90deg,var(--accent-line),transparent);}
-  .ln.hub{height:1px;background:linear-gradient(90deg,rgba(236,232,225,.7),var(--accent-line));}
-  .ln.x{background:rgba(236,232,225,.16);}
-  .dust{position:absolute;border-radius:50%;transform:translate(-50%,-50%);}
-  .dust.dc{background:rgba(236,232,225,.8);}
-  .dust.da{background:var(--accent);}
-  .dust.mote{background:rgba(236,232,225,.4);}
-  .moon-orbit{position:absolute;border-radius:50%;border:1px dashed var(--accent-line);animation:spin2d 26s linear infinite;}
-  .moon-orbit.core{border-color:rgba(236,232,225,.14);animation-duration:34s;animation-direction:reverse;}
-  .moon{position:absolute;top:-3px;left:50%;margin-left:-3px;width:6px;height:6px;border-radius:50%;background:var(--accent);}
-  .st{position:absolute;border-radius:50%;transform:translate(-50%,-50%);}
-  .st.hub-c{width:12px;height:12px;background:var(--text);box-shadow:0 0 0 6px rgba(236,232,225,.06);}
-  .st.hub-a{width:10px;height:10px;background:var(--accent);box-shadow:0 0 0 6px var(--accent-soft);}
-  .st.sat-c{width:6px;height:6px;background:var(--text);}
-  .st.sat-a{width:6px;height:6px;background:var(--accent);}
-  .pin{position:absolute;width:0;height:0;}
-  .upright{position:absolute;left:0;top:0;width:0;height:0;animation:spin2d var(--orbit) linear infinite reverse;}
-  .lbl{position:absolute;left:0;bottom:10px;transform:translateX(-50%);white-space:nowrap;font:400 10.5px/1 var(--font-mono);color:var(--text-muted);}
-  .lbl.sat-a{color:var(--accent-hi);}
-  .lbl.hub-c{bottom:16px;font:500 13px/1 var(--font-sans);letter-spacing:.2em;text-transform:uppercase;color:var(--text);}
-  .lbl.hub-a{bottom:14px;font:500 12px/1 var(--font-sans);letter-spacing:.2em;text-transform:uppercase;color:var(--accent-hi);}
-  .stage-caption{margin-top:2px;flex-shrink:0;text-align:center;}
+  #core-canvas{position:absolute;inset:0;width:100%;height:100%;display:block;}
+  #panel.chat-open .core-wrap{opacity:.36;transform:translate(22%,-10%) scale(.84);}
+  .stage-spacer{flex:1;min-height:0;}
   @media (prefers-reduced-motion: reduce){
-    .system,.upright,.moon-orbit{animation-play-state:paused;}
+    .core-wrap{transition:opacity 120ms linear;}
     .voice-pill.state-listening .voice-bars i{animation:none;height:6px;}
   }
 
@@ -369,7 +344,6 @@
     display:flex;flex-direction:column;gap:18px;width:min(720px,100%);margin:0 auto;padding:0 4px;
     opacity:0;transition:max-height var(--t-expand) var(--ease), opacity var(--t-expand) var(--ease), margin var(--t-expand) var(--ease);}
   #panel.chat-open #transcript{max-height:72%;opacity:1;margin:0 auto 16px;}
-  #panel.chat-open .orbit-wrap{opacity:.36;}
   .chat-head{display:none;align-items:center;gap:12px;width:min(720px,100%);margin:0 auto 12px;position:relative;z-index:2;}
   #panel.chat-open .chat-head{display:flex;}
   .chat-head .meta{flex:1;}
@@ -759,12 +733,8 @@
         <div id="task-bar" role="status" aria-live="polite" aria-label="Hintergrund-Aufgaben" hidden></div>
         <section id="task-details" role="dialog" aria-label="Details zur Aufgabe" hidden></section>
 
-        <div class="orbit-wrap">
-          <div class="orbit-stage" id="orbit-stage">
-            <div class="system" id="star-system"></div>
-          </div>
-          <div class="stage-caption meta" id="stage-caption">Gehirn · Hand · Stimme</div>
-        </div>
+        <div class="core-wrap" id="core-wrap" aria-hidden="true"><canvas id="core-canvas"></canvas></div>
+        <div class="stage-spacer"></div>
 
         <div class="chat-head" id="chat-head">
           <span class="meta" id="chat-head-label">Unterhaltung</span>
@@ -893,14 +863,12 @@
   </div>
 
   <script src="waveform.js"></script>
-  <script src="orb.js"></script>
   <script src="answer-meta.js"></script>
   <script src="task-bar.js"></script>
   <script src="attachments.js"></script>
   <script src="connection-state.js"></script>
   <script src="onboarding-view.js"></script>
   <script src="builder-view.js"></script>
-  <script src="star-system.js"></script>
   <script src="panels.js"></script>
   <script src="panel-models.js"></script>
   <script src="panel-connect.js"></script>
@@ -908,6 +876,7 @@
   <script src="panel-goals.js"></script>
   <script src="panel-extensions.js"></script>
   <script src="hud-layout.js"></script>
+  <script src="core.js"></script>
   <script src="app.js"></script>
 </body>
 </html>
