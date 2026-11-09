@@ -19,7 +19,8 @@
 - **7.2 Schritt 7a (09.11.):** Datenschutz-Entwurf und Lizenzliste angelegt; HUD und Dashboard laden nichts mehr von außen; Stimmaufnahme aus Git genommen. Rechtlich geprüft ist nichts, das braucht einen Menschen.
 - **7.2 Schritt 7b (09.11.):** BETA_TESTPLAN neu (13 Fälle, Texte gegen den Code geprüft) und in einer frischen Installation probegelaufen; fünf Fehler gefunden und behoben.
 - **HUD-Redesign „Titanium Copper“ (dein PDF vom 09.11.):** fertig, alle fünf Stufen, alle Fenster (HUD, Setup, Ladebild, Display, Shell, Dashboard).
-- **Nächster Schritt:** Was in 7.1/7.2 noch offen ist, braucht dich (siehe „Offen“). Claude wartet auf einen neuen Auftrag.
+- **Anhang D (Verkaufsprodukt) ist verbindlich** (Commit 09.11. auf deine Anweisung, mit Abgleich von 4.5, A.1 und 7.3).
+- **Nächster Schritt:** Anhang D, Reihenfolge D.10: zuerst Verhalten und Aussehen im Setup (D.4–D.6), dazu D.9.3 (hängender Ollama-Server).
 
 ## Umgebung (dieser PC)
 
@@ -144,6 +145,7 @@
   - E4: Veraltete Modell- und Anbieternamen in der Zieldatei korrigiert. STATUS.md auf den Überblick gekürzt.
   - Junior-Modus bleibt zurückgestellt. Portable mit eigenem Python und Electron im Ordner; die Passphrase wird bei jedem Start abgefragt.
 - **09.11.:**
+  - Anhang D committen und 4.5/A.1/7.3 angleichen. Altersangabe für 1.0: Selbstauskunft „mindestens 18“, Junior bleibt zurückgestellt. Weichen-Messung: 90 %, zweistufig bleibt aus. Ollama: Setup installiert auf Knopfdruck. Offen: Startsprache (Annahme Deutsch zuerst), Verkaufsmodell.
   - HUD nach deinem PDF „Trinity · HUD Redesign“ (Titanium Copper), alle Fenster, in Stufen. Die rahmenlose Fensterform bleibt (keine eigenen Fensterknöpfe).
   - Getrennte Schlüsselnamen je Installation: später. Lizenz- und Rechtsfragen kannst du noch nicht beantworten.
 - **Zurückgestellt:**
