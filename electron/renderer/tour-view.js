@@ -10,7 +10,8 @@
   // hier wird nur angezeigt: Schritt x/y, Untertitel, „Überspringen“ immer sichtbar, und die Stelle im HUD, um die
   // es geht, wird hervorgehoben (zeigen statt erzählen — auslösen tut der Nutzer selbst).
   // DOM nur über createElement/textContent, nie innerHTML.
-  const TARGETS = { core: "core-wrap", composer: "composer", mic: "mic-btn", discover: "discover-btn" };
+  const TARGETS = { core: "core-wrap", composer: "composer", mic: "mic-btn", discover: "discover-btn",
+    activity: "rr-activity", builder: "builder-link", addons: "addons-btn", models: "models-btn" };
 
   function create(doc, opts = {}) {
     let bar = null;

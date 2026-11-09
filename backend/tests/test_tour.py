@@ -78,3 +78,57 @@ def test_skipping_ends_the_tour_at_once(monkeypatch):
     assert not runner.is_alive()
     assert core.broadcast.call_args_list[-1].args[0] == {"type": "tour_end", "skipped": True}
     assert core.say_when_idle.call_count == 2                     # „Ende.“ wird nicht mehr gesprochen
+
+
+# ---- „Entdecken“ (D.10 Schritt 4b) ----
+def test_tiles_say_what_is_missing_instead_of_promising():
+    from backend.services import discover
+
+    tiles = {t["id"]: t for t in discover.tiles({"display": {"enabled": False}, "web_research": {"enabled": False}})}
+    assert list(tiles) == ["kurztour", "aufgaben", "builder", "display", "addons", "recherche", "schleuse", "selbst"]
+    assert not tiles["display"]["available"] and tiles["display"]["missing"].startswith("Geht, sobald")
+    assert not tiles["recherche"]["available"]
+    assert tiles["selbst"]["demo"] is False                                    # nur Teaser
+    assert discover.demo_steps("display", {"display": {"enabled": False}}) is None
+    assert discover.demo_steps("selbst", {}) is None and discover.demo_steps("gibt-es-nicht", {}) is None
+    sie = discover.tiles({"setup": {"behavior": {"address": "sie"}}})
+    assert "Sie" in next(t for t in sie if t["id"] == "addons")["text"]
+
+
+def test_the_gate_station_tells_the_truth_from_the_settings():
+    from backend.services import discover
+
+    local = discover.demo_steps("schleuse", {"setup": {"operating_mode": "local"}})[0]["text"]
+    assert local.startswith("Gerade geht nichts nach draußen")
+    mixed = {"setup": {"operating_mode": "mixed"}, "specialists": {"enabled": True, "roles": {"fast": {"enabled": True}}}}
+    assert "Platzhalter" in discover.demo_steps("schleuse", mixed)[0]["text"]
+    no_opt_in = {"setup": {"operating_mode": "mixed"}}
+    assert discover.demo_steps("schleuse", no_opt_in)[0]["text"].startswith("Gerade geht nichts")
+
+
+def test_a_demo_uses_the_tour_bar_but_never_marks_the_tour_as_seen(monkeypatch):
+    from backend import main as main_module
+
+    saved = []
+    monkeypatch.setattr(main_module, "update_settings", lambda patch: saved.append(patch) or True)
+    core = make_core()
+    core.broadcast = MagicMock()
+    core.say_when_idle = MagicMock()
+    started = []
+    monkeypatch.setattr(core, "_start_steps", lambda items: started.append(items) or True)
+    assert core.start_demo("addons") is True and started[0][0]["highlight"] == "addons"
+    assert core.start_demo("selbst") is False
+    core._run_steps([{"id": "x", "text": "Hallo.", "highlight": "addons", "wait": None, "timeout": 0, "seconds": 0.01}], False)
+    assert core.broadcast.call_args_list[-1].args[0] == {"type": "tour_end", "skipped": False}
+    assert saved == []
+
+
+def test_discover_messages_reach_the_backend(monkeypatch):
+    from backend.tests.test_main_panels import ask
+
+    core = make_core()
+    info = ask(core, {"type": "discover_get"})[0]
+    assert info["type"] == "discover_info" and len(info["tiles"]) == 8
+    monkeypatch.setattr(core, "_start_steps", lambda items: True)
+    assert ask(core, {"type": "discover_start", "id": "builder"})[0] == {"type": "discover_started", "id": "builder", "ok": True}
+    assert ask(core, {"type": "discover_start", "id": 5})[0]["ok"] is False

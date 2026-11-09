@@ -116,6 +116,8 @@ Es geht nicht darum, dass alles klappt, sondern dass wir erfahren, **wo es hakt*
 
 **Zusatz:** Infobereich-Symbol → Rechtsklick → **„Einrichtung öffnen…“** öffnet den Assistenten erneut.
 
+**Zusatz „Entdecken“:** Links in der Leiste **„Entdecken“** öffnen. Du siehst acht Kacheln. „Zweiter Bildschirm“ zeigt ohne zweiten Monitor „Geht, sobald …“ und keinen Knopf; „Selbstentwicklung“ ist nur ein Hinweis. Klicke bei **„Datenschleuse“** auf „Zeig's mir“: Trinity sagt, was gerade nach draußen geht (bei „Lokal“: nichts), und das Models-Symbol links ist umrandet. Bei **„Add-ons“** ist das Add-ons-Symbol umrandet. **„Kurztour“ → „Starten“** spielt die Tour noch einmal ab.
+
 ---
 
 ## Fall 3 — Falscher Schlüssel

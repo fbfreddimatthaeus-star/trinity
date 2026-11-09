@@ -62,3 +62,21 @@ describe("tour-view.js", () => {
     assert.match(app, /onSkip: \(\) => send\(\{ type: "tour_skip" \}\)/);
   });
 });
+
+describe("Entdecken (D.10 Schritt 4b)", () => {
+  it("Rail-Knopf, Panel und Ziele der Hervorhebung sind da", () => {
+    const html = read("renderer", "index.html");
+    assert.match(html, /data-panel="discover" aria-pressed="false" id="discover-btn"/);
+    assert.match(html, /<script src="panel-discover\.js"><\/script>/);
+    for (const id of ["models-btn", "addons-btn", "rr-activity", "builder-link", "composer", "mic-btn", "core-wrap"]) {
+      assert.match(html, new RegExp(`id="${id}"`), id);
+    }
+    for (const id of Object.values(T.TARGETS)) assert.match(html, new RegExp(`id="${id}"`), id);
+  });
+  it("eine Demo startet nur auf Klick und nur bei verfügbaren Kacheln", () => {
+    const js = read("renderer", "panel-discover.js");
+    assert.match(js, /const action = t\.available && t\.demo/);
+    assert.match(js, /ctx\.send\(\{ type: "discover_start", id: t\.id \}\)/);
+    assert.ok(!/innerHTML/.test(js));
+  });
+});

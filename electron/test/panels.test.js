@@ -16,7 +16,7 @@ const html = read("renderer/index.html");
 const app = read("renderer/app.js");
 const preload = read("preload.js");
 const mainJs = read("main.js");
-const PANEL_FILES = ["renderer/panels.js", "renderer/panel-models.js", "renderer/panel-connect.js", "renderer/panel-skills.js", "renderer/panel-goals.js", "renderer/panel-extensions.js"];
+const PANEL_FILES = ["renderer/panels.js", "renderer/panel-models.js", "renderer/panel-connect.js", "renderer/panel-skills.js", "renderer/panel-goals.js", "renderer/panel-extensions.js", "renderer/panel-discover.js"];
 const panelSources = Object.fromEntries(PANEL_FILES.map((f) => [f, read(f)]));
 const allPanels = Object.values(panelSources).join("\n");
 
@@ -30,13 +30,13 @@ function railButtons() {
 describe("index.html — jeder Rail-Button öffnet ein Panel", () => {
   it("alle Buttons der linken Leiste haben data-panel (kein toter Knopf mehr)", () => {
     const buttons = railButtons();
-    assert.equal(buttons.length, 10, "Identity, Settings, Memory, Skills, Ziele, Connections, Models, Add-ons, Privacy, Meldungen");
+    assert.equal(buttons.length, 11, "Identity, Settings, Memory, Entdecken, Skills, Ziele, Connections, Models, Add-ons, Privacy, Meldungen");
     for (const b of buttons) assert.match(b, /data-panel="[a-z]+"/, b);
   });
 
   it("die Panel-IDs sind genau die registrierten Panels", () => {
     const ids = railButtons().map((b) => b.match(/data-panel="([a-z]+)"/)[1]).sort();
-    assert.deepEqual(ids, ["connect", "extensions", "goals", "identity", "memory", "models", "notices", "privacy", "settings", "skills"]);
+    assert.deepEqual(ids, ["connect", "discover", "extensions", "goals", "identity", "memory", "models", "notices", "privacy", "settings", "skills"]);
     for (const id of ids) {
       assert.match(allPanels, new RegExp(`register\\(\\s*"${id}"`), `Panel ${id} ist nicht registriert`);
     }

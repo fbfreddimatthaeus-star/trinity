@@ -49,7 +49,7 @@ from backend.services.cloud_llm_service import CloudLLMService
 from backend.services.code_gen_service import CodeGenService
 from backend.services.codebase_learner import CodebaseLearner
 from backend.services.codebase_rag import CodebaseRAG
-from backend.services import front_door, keystore, ollama_repair, piper_voices, setup_profile, tour, user_messages
+from backend.services import discover, front_door, keystore, ollama_repair, piper_voices, setup_profile, tour, user_messages
 from backend.services import attachments as file_attachments
 from backend.services.colibri_service import ColibriService
 from backend.services.config import DEFAULT_PRIMARY_MODEL
@@ -309,6 +309,8 @@ PANEL_WS_HANDLERS = {
     "hardware_get": "_ws_hardware_get",
     "model_pull": "_ws_model_pull",
     "chain_set": "_ws_chain_set",
+    "discover_get": "_ws_discover_get",
+    "discover_start": "_ws_discover_start",
     "ollama_install": "_ws_ollama_install",
     # 2026-11-07 — Erweiterungen (Zieldatei 5, 1.0-Kriterium 1)
     "extensions_get": "_ws_extensions_get",
@@ -3960,12 +3962,30 @@ class TrinityCore:
 
     # --- Kurztour (Anhang D.8, D.10 Schritt 4a) ------------------------------
     def start_tour(self) -> bool:
+        return self._start_steps(None)
+
+    async def _ws_discover_get(self, ws, data) -> None:  # noqa: ARG002
+        await self._reply(ws, {"type": "discover_info", "tiles": discover.tiles(self.settings)})
+
+    async def _ws_discover_start(self, ws, data) -> None:
+        tile_id = data.get("id") if isinstance(data.get("id"), str) else ""
+        await self._reply(ws, {"type": "discover_started", "id": tile_id, "ok": bool(self.start_demo(tile_id))})
+
+    def start_demo(self, tile_id) -> bool:
+        """Anhang D.8 „Entdecken“: eine Kachel führt kurz vor — nur auf Klick des Nutzers, dieselbe Leiste wie die Tour."""
+        if tile_id == "kurztour":
+            return self.start_tour()
+        items = discover.demo_steps(str(tile_id or ""), self.settings)
+        return bool(items) and self._start_steps(items)
+
+    def _start_steps(self, items: list[dict] | None) -> bool:
         with self._tour_lock:
             if self._tour_running:
                 return False
             self._tour_running = True
         self._tour_cancel.clear()
-        threading.Thread(target=self._run_tour, name="task-tour", daemon=True).start()
+        target, args = (self._run_tour, ()) if items is None else (self._run_steps, (items, False))
+        threading.Thread(target=target, args=args, name="task-tour", daemon=True).start()
         return True
 
     def skip_tour(self) -> None:
@@ -3973,13 +3993,21 @@ class TrinityCore:
         self._tour_event.set()
 
     def _run_tour(self) -> None:
-        """Feste Schritte aus tour.py: Untertitel + Hervorhebung ans HUD, Text gesprochen (nie in ein offenes Mikrofon),
-        bei Mitmach-Schritten warten auf den Zug des Nutzers (mit Zeitlimit). Danach gilt die Tour als gesehen."""
-        skipped = False
+        """Feste Schritte aus tour.py — danach gilt die Tour als gesehen (tour.completed)."""
         try:
             behavior = cfg_get(self.settings, "setup.behavior", {}) or {}
             items = tour.steps(behavior.get("address", "du") if isinstance(behavior, dict) else "du",
                                microphone=getattr(self.stt, "input_available", True) is not False)
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("Kurztour nicht vorbereitet: %s", exc)
+            items = []
+        self._run_steps(items, True)
+
+    def _run_steps(self, items: list[dict], mark_tour: bool) -> None:
+        """Untertitel + Hervorhebung ans HUD, Text gesprochen (nie in ein offenes Mikrofon), bei Mitmach-Schritten
+        warten auf den Zug des Nutzers (mit Zeitlimit). Überspringen beendet sofort."""
+        skipped = False
+        try:
             for index, step in enumerate(items):
                 if self._tour_cancel.is_set():
                     break
@@ -4002,8 +4030,9 @@ class TrinityCore:
             with self._tour_lock:
                 self._tour_running = False
             self.broadcast({"type": "tour_end", "skipped": skipped})
-            self_optimize.log_event("tour", skipped=skipped)
-            update_settings({"tour": {"completed": True}})
+            if mark_tour:
+                self_optimize.log_event("tour", skipped=skipped)
+                update_settings({"tour": {"completed": True}})
 
     async def _send_dashboard_data(self, ws) -> None:
         """Dashboard-Redesign (2026-09-22): Core-Ansicht des HUD (Sternensystem

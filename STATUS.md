@@ -646,3 +646,15 @@
 - **Nicht live geprüft:** der Durchlauf im Fenster (er spricht hörbar, im Sandkasten wollte ich auf deinem PC nichts abspielen); Ablauf, Warten, Überspringen und Anzeige sind per Test abgedeckt. Testplan Fall 2 beschreibt die Probe.
 - **Tests:** neu `backend/tests/test_tour.py` (4) und `electron/test/tour.test.js` (2). In Backend-Tests startet die Tour nie im Hintergrund (Schutz in `conftest.py`, sie würde sonst nach dem Test `settings.json` schreiben). Backend 3118 passed; Electron 423; `settings.json` unverändert.
 - **Nächster Schritt:** 4b — „Entdecken“-Kacheln im HUD (Kurztour wiederholen, Hintergrund-Aufgaben, Builder, Display, Add-ons, Recherche, Datenschleuse, Selbstentwicklung als Teaser), jede mit kurzer geführter Demo nur auf Wunsch und „geht, sobald du …“, wenn etwas fehlt.
+
+
+### 2026-11-09 — „Entdecken“ im HUD (Anhang D.10 Schritt 4b, D.8)
+
+- **Kacheln** (`backend/services/discover.py`, Panel `panel-discover.js`, neuer Knopf „Entdecken“ links): Kurztour (wiederholen), Hintergrund-Aufgaben, Builder, Zweiter Bildschirm, Add-ons, Recherche, Datenschleuse, Selbstentwicklung (nur Teaser). Texte fest, du/Sie wie im Setup.
+- **Nur auf Wunsch:** eine Demo startet erst mit „Zeig's mir“ (Regel ④) und nutzt die Untertitel-Leiste der Kurztour; die gemeinte Stelle wird umrandet (Eingabefeld, Activity rechts, Build oben, Add-ons, Models). Mitmach-Schritte warten auf deinen Satz („Lerne in fünf Minuten etwas über Bienen“, „Zeig eine Karte von Wien auf dem Display“, „Recherchiere im Web nach …“).
+- **Nur, was hier geht:** ohne eingeschaltetes Display bzw. ohne Web-Recherche steht „Geht, sobald …“ statt eines Knopfes.
+- **Datenschleuse als Station:** der Text kommt aus den echten Einstellungen — bei „Lokal“, ohne Opt-in oder mit abgeschalteter Schleuse „Gerade geht nichts nach draußen“, sonst was hinausdarf (Wissen, Rechnen, Code ohne Persönliches, nur zu freigegebenen Anbietern; Namen werden Platzhalter).
+- **Nicht live geprüft:** Durchlauf im Fenster (spricht hörbar); Aufbau, Nachrichten und Texte per Test.
+- **Tests:** 4 neue in `test_tour.py`, 2 in `tour.test.js`, `panels.test.js` kennt das neue Panel. Backend 3122 passed; Electron 426; `settings.json` unverändert.
+- **D.10 Schritt 4 damit umgesetzt.** Offen aus D.10: Schritt 5 Layout (Aussehen Stufe 2: neuer Inhaltstyp „Layout“, HUD-Umbau auf konfigurierbare Anordnung), Schritt 6 erst nach 1.0. Außerdem D.9 (Konsumenten-Rundgang).
+- **Nächster Schritt:** D.10 Schritt 5 (Layout) oder D.9.1 (Rundgang einer frischen Installation, priorisierte Liste) — Vorschlag: zuerst D.9.1, weil es alle bisherigen Schritte zusammen prüft.
