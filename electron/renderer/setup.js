@@ -115,9 +115,53 @@
     }
   }
 
+  // Anhang D.7: Stimme — nur die deutschen Windows-Stimmen, die es auf diesem PC wirklich gibt
+  function fillVoices(voices) {
+    const select = $("voice-de");
+    const wanted = (state.values.voice && state.values.voice.voiceDe) || select.value;
+    while (select.options.length > 1) select.remove(1);
+    for (const voice of voices) {
+      if (voice.lang !== "de" || typeof voice.id !== "string") continue;
+      const gender = { female: "weiblich", male: "männlich" }[voice.gender];
+      select.add(new Option(`${String(voice.name).replace(/ Desktop$/, "")}${gender ? ` (${gender})` : ""}`, voice.id));
+    }
+    select.value = [...select.options].some((o) => o.value === wanted) ? wanted : "";
+  }
+
+  function voiceChoice() {
+    return { voiceDe: $("voice-de").value, voiceEn: radioValue("voice_en") || "af_heart",
+      rate: radioValue("rate") || "normal", pitch: radioValue("pitch") || "normal" };
+  }
+
+  function previewVoice(lang) {
+    if (!ws || ws.readyState !== WebSocket.OPEN) {
+      setStatus($("tts-status"), "Trinity Backend startet noch… bitte gleich noch einmal.", "warn");
+      return;
+    }
+    const v = voiceChoice();
+    ws.send(JSON.stringify({ type: "tts_preview", lang, voice_de: v.voiceDe, voice_en: v.voiceEn, rate: v.rate, pitch: v.pitch }));
+    setStatus($("tts-status"), "Trinity spricht gleich die Probe…", "");
+  }
+
+  function testMicrophone() {
+    if (!ws || ws.readyState !== WebSocket.OPEN) {
+      setStatus($("mic-status"), "Trinity Backend startet noch… bitte gleich noch einmal.", "warn");
+      return;
+    }
+    $("mic-test").disabled = true;
+    setStatus($("mic-status"), "Ich höre zu — sprich jetzt einen Satz.", "", true);
+    ws.send(JSON.stringify({ type: "mic_test", device: $("mic-select").value || "" }));
+  }
+
+  function applyMicTest(data) {
+    $("mic-test").disabled = false;
+    setStatus($("mic-status"), data.message || "", data.ok ? "ok" : "warn");
+  }
+
   function applySetupInfo(info) {
     setupInfoReceived = true;
     fillMicrophones(Array.isArray(info.audio_devices) ? info.audio_devices : []);
+    fillVoices(Array.isArray(info.windows_voices) ? info.windows_voices : []);
     const xtts = $("tts-xtts");
     const radio = xtts.querySelector("input");
     if (info.xtts_available === false) {
@@ -260,6 +304,7 @@
         else if (data.type === "hardware_info") applyHardware(data);
         else if (data.type === "model_pull_progress" || data.type === "model_pull_done") applyPull(data);
         else if (data.type === "ollama_install_progress" || data.type === "ollama_install_done") applyOllamaInstall(data);
+        else if (data.type === "mic_test_result") applyMicTest(data);
       } catch (err) {
         /* ignorieren */
       }
@@ -403,6 +448,7 @@
         return validateVaultStep();
       case "tts":
         answers.ttsEngine = document.querySelector('input[name="tts"]:checked').value;
+        answers.voice = voiceChoice();
         return true;
       default:
         return true;
@@ -525,10 +571,17 @@
       $("tts-xtts").classList.add("selected");
       $("tts-pyttsx3").classList.remove("selected");
     }
+    const voice = state.values.voice || {};
+    setRadio("voice_en", voice.voiceEn || "af_heart");
+    setRadio("rate", voice.rate || "normal");
+    setRadio("pitch", voice.pitch || "normal");
     setStatus($("mic-status"), "Trinity Backend startet noch… bitte warte kurz.", "", true);
 
     $("key-help").addEventListener("click", () => window.setupAPI.openExternal("https://console.anthropic.com/settings/keys"));
     $("ollama-install-btn").addEventListener("click", installOllama);
+    $("preview-de").addEventListener("click", () => previewVoice("de"));
+    $("preview-en").addEventListener("click", () => previewVoice("en"));
+    $("mic-test").addEventListener("click", testMicrophone);
     $("skip-key").addEventListener("click", () => {
       $("api-key").value = "";
       for (const provider of ["groq", "gemini", "openrouter"]) {

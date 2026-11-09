@@ -110,6 +110,56 @@ KOKORO_DEFAULT_VOICE = ".tts_models/kokoro-thorsten/thorsten.npy"
 KOKORO_DEFAULT_VOICE_EN = "af_heart"     # beste englische Stimme der kokoro-v1.0-Liste (Note A)
 _SENTENCE_END_RE = re.compile(r"(?<=[.!?…])\s+(?=\S)")
 
+# Anhang D.7 (2026-11-09): Stimme im Setup — Tempo und Tonhöhe als feste Stufen. Die Tonhöhe kann nur die
+# Windows-Stimme (SAPI-XML im Worker), kokoro bekommt nur das Tempo. Englisch: weibliche oder männliche kokoro-Stimme.
+RATES = {"langsam": -2, "normal": 0, "schnell": 2}
+KOKORO_SPEED = {"langsam": 0.9, "normal": 1.0, "schnell": 1.15}
+PITCHES = {"tief": -5, "normal": 0, "hoch": 5}
+ENGLISH_VOICES = {"af_heart": "weiblich", "am_michael": "männlich"}
+SAPI_TOKENS = r"SOFTWARE\Microsoft\Speech\Voices\Tokens"
+
+
+def list_windows_voices() -> list[dict]:
+    """Die Windows-Desktop-Stimmen (SAPI5) aus der Registry — nur diese kann der Worker sprechen. Kein COM, kein Ton."""
+    try:
+        import winreg
+    except ImportError:
+        return []
+    voices: list[dict] = []
+    for root in (winreg.HKEY_LOCAL_MACHINE, winreg.HKEY_CURRENT_USER):
+        try:
+            key = winreg.OpenKey(root, SAPI_TOKENS)
+        except OSError:
+            continue
+        with key:
+            index = 0
+            while True:
+                try:
+                    token = winreg.EnumKey(key, index)
+                except OSError:
+                    break
+                index += 1
+                try:
+                    with winreg.OpenKey(key, token + r"\Attributes") as attrs:
+                        values = {}
+                        for name in ("Name", "Language", "Gender"):
+                            try:
+                                values[name] = str(winreg.QueryValueEx(attrs, name)[0])
+                            except OSError:
+                                values[name] = ""
+                except OSError:
+                    continue
+                try:
+                    lcid = int(values["Language"].split(";")[0], 16)
+                except ValueError:
+                    lcid = 0
+                if any(v["id"] == token for v in voices):
+                    continue
+                voices.append({"id": token, "name": values["Name"] or token,
+                               "lang": {0x07: "de", 0x09: "en"}.get(lcid & 0x3FF, ""),
+                               "gender": values["Gender"].lower()})
+    return voices
+
 
 def _split_sentences(text: str, max_chars: int = 400) -> list[str]:
     """Sätze für die satzweise Ausgabe; sehr lange Sätze an Kommas geteilt (kokoro liest höchstens
@@ -191,6 +241,7 @@ class TTSService:
             self.kokoro_speed = float(cfg_get(settings, "tts.kokoro.speed", 1.0))
         except (TypeError, ValueError):
             self.kokoro_speed = 1.0
+        self.apply_voice(cfg_get(settings, "tts", {}) or {})
         self._kokoro = None
         self._kokoro_style = None
         self._kokoro_lock = threading.Lock()
@@ -217,6 +268,20 @@ class TTSService:
                 self._pronunciation_map.items(), key=lambda kv: -len(kv[0])
             )
         ]
+
+    def apply_voice(self, tts: dict) -> None:
+        """Anhang D.7: Stimme, Tempo, Tonhöhe — beim Start aus settings.json und live für „Probe sprechen“.
+        Unbekannte Werte werden zum Standard, die Stimme nur als SAPI-Token-Name (kein Pfad, kein XML)."""
+        voice = str(tts.get("voice_de") or "")
+        self.voice_de = voice if re.fullmatch(r"[A-Za-z0-9_.\-]{1,80}", voice) else ""
+        self.rate = tts.get("rate") if tts.get("rate") in RATES else "normal"
+        self.pitch = tts.get("pitch") if tts.get("pitch") in PITCHES else "normal"
+        voice_en = (tts.get("kokoro") or {}).get("voice_en") if isinstance(tts.get("kokoro"), dict) else None
+        if voice_en in ENGLISH_VOICES:
+            self.kokoro_voice_en = voice_en
+
+    def _sapi_params(self) -> dict:
+        return {"voice": self.voice_de, "rate": RATES[self.rate], "pitch": PITCHES[self.pitch]}
 
     def _apply_pronunciation_map(self, text: str) -> str:
         for pattern, replacement in self._pronunciation_patterns:
@@ -269,10 +334,11 @@ class TTSService:
 
     def _kokoro_synth(self, sentence: str, english: bool = False):
         if english:
-            return self._kokoro.create(sentence, voice=self.kokoro_voice_en, speed=self.kokoro_speed,
+            return self._kokoro.create(sentence, voice=self.kokoro_voice_en, speed=self.kokoro_speed * KOKORO_SPEED[self.rate],
                                        lang=self.kokoro_lang_en)
         voice = self._kokoro_style if self._kokoro_style is not None else self.kokoro_voice
-        return self._kokoro.create(sentence, voice=voice, speed=self.kokoro_speed, lang=self.kokoro_lang)
+        return self._kokoro.create(sentence, voice=voice, speed=self.kokoro_speed * KOKORO_SPEED[self.rate],
+                                   lang=self.kokoro_lang)
 
     def _speak_kokoro(self, text: str, interrupt_event: threading.Event | None, english: bool = False) -> bool:
         if not self._ensure_kokoro_loaded():
@@ -495,7 +561,7 @@ class TTSService:
 
         worker_path = Path(__file__).with_name("_pyttsx3_worker.py")
         proc = subprocess.Popen(
-            [sys.executable, str(worker_path)],
+            [sys.executable, str(worker_path), json.dumps(self._sapi_params())],
             stdin=subprocess.PIPE,
             stdout=subprocess.DEVNULL,
             stderr=subprocess.PIPE,

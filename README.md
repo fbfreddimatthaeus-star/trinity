@@ -42,8 +42,8 @@ Außerdem hilfreich: ca. **10 GB freier Arbeitsspeicher** für das Standard-Mode
       - **Cloudbasiert**: für PCs ohne passende Grafikkarte.
    3. **Wie soll Trinity mit dir reden?** — du oder Sie, locker oder sachlich, kurz oder ausführlich, Humor an oder aus, optional dein Vorname. Trinity merkt sich das als Verhaltens-Erweiterung (später im Panel „Add-ons“ änderbar).
    4. **Aussehen** — vier Farbvoreinstellungen, eigene Akzentfarbe, Schriftgröße und Kontrast. Gilt für alle Trinity-Fenster, auch Display und Shell.
-   5. **Mikrofon** — wähle dein Mikrofon (im Zweifel „Standard“).
-   6. **Sprachausgabe** — Windows-Stimme (schnell) oder XTTS (natürlicher, aber langsam ohne Grafikkarte).
+   5. **Mikrofon** — wähle dein Mikrofon (im Zweifel „Standard“) und prüfe es mit „Mikrofon testen“: Trinity schreibt auf, was sie verstanden hat.
+   6. **Sprachausgabe** — Windows-Stimme (schnell) oder XTTS (natürlicher, aber langsam ohne Grafikkarte). Dazu die deutsche Windows-Stimme, eine weibliche oder männliche Stimme für englische Antworten, Tempo und Tonhöhe; „Probe sprechen“ spielt sie vor. Tempo und Tonhöhe kannst du später auch im Panel „Settings“ ändern.
    7. **Cloud-Schlüssel** — *optional*, nur für Gemischt/Cloudbasiert: Groq, Gemini, OpenRouter, Claude. Je Schlüssel gibt es „Testen“ und einen Link zum Besorgen. Die Schlüssel liegen danach geschützt in der Windows-Anmeldeinformationsverwaltung („Trinity/…“), nie im Klartext in einer Datei.
 
    Den Gedächtnis-Ordner (`C:	rinity-vault`, dort speichert Trinity, was sie über dich lernt) legt Trinity selbst an. Ändern kannst du ihn über „Einrichtung öffnen…“.

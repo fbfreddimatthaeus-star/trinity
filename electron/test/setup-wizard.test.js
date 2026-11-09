@@ -120,6 +120,7 @@ describe("API-Key: Platzhalter, Format, Vorbelegung", () => {
     assert.deepEqual(values, {
       hasKey: false, providerKeys: { groq: false, gemini: false, openrouter: false }, operatingMode: "local",
       microphone: null, vaultPath: "C:\\trinity-vault", ttsEngine: "pyttsx3", ageConfirmed: false,
+      voice: { voiceDe: "", rate: "normal", pitch: "normal", voiceEn: "af_heart" },
       behavior: { address: "du", tone: "locker", length: "kurz", humor: true, name: "" },
       appearance: { preset: "titanium", accent: "", font_scale: "normal", contrast: "normal" },
     });

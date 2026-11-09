@@ -275,6 +275,7 @@
     const OPTION_LABELS = {
       titanium: "Titanium Copper", graphit: "Graphit Salbei", nacht: "Mitternacht Indigo", glut: "Glut",
       normal: "Normal", large: "Groß", high: "Hoch",
+      langsam: "Langsam", schnell: "Schnell", tief: "Tief", hoch: "Hoch",
     };
     const SETTING_LABELS = {
       "voice_loop.enabled": ["Dauer-Gesprächsmodus", "Trinity hört dauerhaft zu (Voice Loop)."],
@@ -283,6 +284,8 @@
       "response.two_stage_enabled": ["Zweistufige Antworten", "Erst ein Satz sofort, dann die volle Antwort."],
       "llm.streaming_enabled": ["Token-Streaming", "Antworten erscheinen Wort für Wort."],
       "tts.engine": ["Stimme Deutsch (TTS)", "pyttsx3 = Windows-Stimme, schnell · XTTS = natürlicher, auf CPU langsam. Englisch spricht kokoro."],
+      "tts.rate": ["Sprechtempo", "Langsam, normal oder schnell — für beide Stimmen."],
+      "tts.pitch": ["Tonhöhe", "Tief, normal oder hoch — nur die Windows-Stimme."],
       "vision.enabled": ["Bild-Analyse", "Bildschirm und Bilder auswerten — lokal (LLaVA), sonst bereinigt über Gemini."],
       "image_gen.enabled": ["Bild-Generierung", "Lokale Bilderzeugung."],
       "web_research.enabled": ["Web-Recherche", "Wikipedia und DuckDuckGo, sonst ein Headless-Browser."],

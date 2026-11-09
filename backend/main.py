@@ -87,6 +87,7 @@ from backend.services.stt_service import STTService, list_input_devices, probe_i
 from backend.services.task_manager import CANCELLED, COMPLETED, FAILED, TaskCancelled, TaskManager
 from backend.services.telegram_service import TelegramService
 from backend.services.trinity_connect import TrinityConnectService
+from backend.services import tts_service
 from backend.services.tts_service import TTSService
 from backend.services.vision_service import VisionService
 from backend.services.wake_word import WakeWordService
@@ -233,6 +234,9 @@ PANEL_SETTINGS: dict[str, tuple] = {
     "response.two_stage_enabled": (bool, True, True),
     "llm.streaming_enabled": (bool, True, False),
     "tts.engine": (("pyttsx3", "xtts"), True, "xtts"),
+    # Anhang D.7: Tempo und Tonhöhe der Stimme, live
+    "tts.rate": (("langsam", "normal", "schnell"), True, "normal"),
+    "tts.pitch": (("tief", "normal", "hoch"), True, "normal"),
     "vision.enabled": (bool, True, False),
     "image_gen.enabled": (bool, True, False),
     "web_research.enabled": (bool, True, False),
@@ -788,6 +792,9 @@ class TrinityCore:
         self._heard_speech = False
         self._wake_hint_shown = False
         self._calibration_lock = threading.Lock()  # nie zwei Messungen gleichzeitig
+        # Anhang D.7: Mikrofon-Test im Setup — solange er läuft, hört der Voice Loop nicht mit
+        self._mic_test_lock = threading.Lock()
+        self._voice_test_active = threading.Event()
         # Beta 3.2/3.3: Modell-Label und Token-Zahl unter Trinitys Antworten. Code-Default AUS
         # (bestehende Instanzen ändern sich nicht), settings.example.json setzt beides auf true.
         self.show_model_label = bool(cfg_get(settings, "ui.show_model_label", False))
@@ -2728,6 +2735,9 @@ class TrinityCore:
             logger.info("Voice Loop gestartet — Endlosschleife listening -> thinking -> speaking -> ...")
             while True:
                 try:
+                    if self._voice_test_active.is_set():   # Anhang D.7: Mikrofon-Test im Setup läuft
+                        time.sleep(0.2)
+                        continue
                     if self._game_mode_active.is_set():
                         # Phase 7.3: Game Modus pausiert den Dauer-Loop (kein
                         # STT/LLM/TTS-Overhead während gespielt wird) — nur
@@ -2802,7 +2812,7 @@ class TrinityCore:
         Meldung erst nach bis zu 30s Stille (stt.no_speech_timeout_seconds)."""
         if "no_microphone" in self._active_notices:
             self._microphone_recovered_if_needed()
-        return self._has_pending_speech()
+        return self._has_pending_speech() or self._voice_test_active.is_set()
 
     def say_when_idle(self, text: str) -> None:
         """Spricht `text`, ohne in ein offenes Mikrofon hinein zu reden: läuft
@@ -2846,6 +2856,45 @@ class TrinityCore:
             "wake_hint", user_messages.WAKE_WORD_HINT, level="info",
             action=user_messages.ACTION_CALIBRATE_MIC, min_interval=0,
         )
+
+    PREVIEW_TEXT = {"de": "Hallo, ich bin Trinity. So klinge ich mit diesen Einstellungen.",
+                    "en": "Hi, I am Trinity. This is how I sound in English."}
+
+    def _tts_preview(self, data: dict) -> None:
+        """Anhang D.7 „Probe sprechen“: die Auswahl gilt sofort (bis zum Neustart, gespeichert wird erst mit „Fertig“),
+        gesprochen wird ein fester Satz — über say_when_idle, also nie in ein offenes Mikrofon hinein."""
+        voice_en = data.get("voice_en")
+        self.tts.apply_voice({"voice_de": data.get("voice_de"), "rate": data.get("rate"), "pitch": data.get("pitch"),
+                              "kokoro": {"voice_en": voice_en} if isinstance(voice_en, str) else {}})
+        self.say_when_idle(self.PREVIEW_TEXT["en" if data.get("lang") == "en" else "de"])
+
+    def _mic_test(self, device: str | None) -> None:
+        """Anhang D.7 Mikrofon-Test („Sprich einen Satz“) mit dem im Setup gewählten Gerät. Der Voice Loop pausiert
+        so lange, damit Trinity den Testsatz nicht als Frage beantwortet. Ergebnis per Broadcast."""
+        if not self._mic_test_lock.acquire(blocking=False):
+            return
+        self._voice_test_active.set()
+        previous = self.stt.input_device_name
+        result = {"type": "mic_test_result", "ok": False, "text": ""}
+        try:
+            if device is not None:
+                self.stt.input_device_name = device or None
+            deadline = time.monotonic() + 10
+            audio = self.stt.record_until_silence(abort_check=lambda: time.monotonic() > deadline)
+            text = self.stt.transcribe(audio).strip() if getattr(audio, "size", 0) else ""
+            if text:
+                result.update(ok=True, text=text, message=f"Verstanden: „{text}“")
+            else:
+                result["message"] = ("Ich habe nichts verstanden. Ist das richtige Mikrofon gewählt und nicht "
+                                     "stummgeschaltet? Sprich etwas lauter oder näher am Mikrofon.")
+        except Exception as exc:  # noqa: BLE001 — Regel 4/10
+            logger.warning("Mikrofon-Test fehlgeschlagen: %s", exc)
+            result["message"] = "Das Mikrofon ließ sich nicht öffnen. Wähle ein anderes oder prüfe den Anschluss."
+        finally:
+            self.stt.input_device_name = previous
+            self._voice_test_active.clear()
+            self._mic_test_lock.release()
+        self.broadcast(result)
 
     def _calibrate_microphone(self) -> None:
         """2.2 "Mikrofon kalibrieren": 5s Umgebungsgeräusche messen, die
@@ -3019,6 +3068,12 @@ class TrinityCore:
             threading.Thread(target=self._calibrate_microphone, daemon=True).start()
         elif msg_type == "get_setup_info":
             await self._send_setup_info(ws)
+        elif msg_type == "tts_preview":
+            self._tts_preview(data)
+        elif msg_type == "mic_test":
+            device = data.get("device")
+            threading.Thread(target=self._mic_test, args=(device if isinstance(device, str) else None,),
+                             name="task-mic-test", daemon=True).start()
         elif msg_type == "restart_backend":
             # Der Setup-Wizard schreibt settings.json (electron/setup-*.js) und
             # bittet dann um einen Neustart, damit Mikrofon/Vault/Key wirken.
@@ -3175,6 +3230,8 @@ class TrinityCore:
         target = targets.get(key)
         if target is not None:
             setattr(target[0], target[1], value)
+        elif key in ("tts.rate", "tts.pitch"):
+            setattr(self.tts, key.split(".")[1], value)
         elif key == "weather.location":
             self.weather.location = value
         elif key == "apps.browser":
@@ -3864,10 +3921,14 @@ class TrinityCore:
         installiert ist."""
         loop = asyncio.get_running_loop()
         devices = await loop.run_in_executor(None, list_input_devices)
+        voices = await loop.run_in_executor(None, tts_service.list_windows_voices)
         info = {
             "type": "setup_info",
             "audio_devices": devices,
             "xtts_available": importlib.util.find_spec("TTS") is not None,
+            # Anhang D.7: Stimmen für den Schritt Sprachausgabe
+            "windows_voices": voices,
+            "english_voices": [{"id": k, "label": v} for k, v in tts_service.ENGLISH_VOICES.items()],
         }
         try:
             await ws.send(json.dumps(info))

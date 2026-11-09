@@ -26,6 +26,11 @@ const TERMS_VERSION = "2026-11-09";   // Stand von Datenschutz-Entwurf und Lizen
 const BEHAVIOR_OPTIONS = { address: ["du", "sie"], tone: ["locker", "sachlich"], length: ["kurz", "ausfuehrlich"] };
 const NAME_PATTERN = /^[A-Za-zÀ-ÖØ-öø-ÿ][A-Za-zÀ-ÖØ-öø-ÿ' .-]{0,39}$/;
 const TTS_ENGINES = ["pyttsx3", "xtts"];
+// Anhang D.7: Stimme — feste Stufen (Backend: tts_service.RATES/PITCHES/ENGLISH_VOICES), Windows-Stimme als Token-Name
+const VOICE_RATES = ["langsam", "normal", "schnell"];
+const VOICE_PITCHES = ["tief", "normal", "hoch"];
+const ENGLISH_VOICES = ["af_heart", "am_michael"];
+const VOICE_TOKEN = /^[A-Za-z0-9_.-]{0,80}$/;
 const KEY_PATTERN = /^sk-ant-[A-Za-z0-9_-]{10,}$/;
 // Zieldatei 1.1: Standard ist Lokal; ein Wechsel nur durch aktive Wahl des Nutzers
 const OPERATING_MODES = ["local", "mixed", "cloud"];
@@ -121,6 +126,12 @@ function currentValues(settings) {
     microphone: stt.input_device ? String(stt.input_device) : null,
     vaultPath: memory.vault_path ? String(memory.vault_path) : DEFAULT_VAULT_PATH,
     ttsEngine: TTS_ENGINES.includes(tts.engine) ? tts.engine : "pyttsx3",
+    voice: {
+      voiceDe: typeof tts.voice_de === "string" && VOICE_TOKEN.test(tts.voice_de) ? tts.voice_de : "",
+      rate: VOICE_RATES.includes(tts.rate) ? tts.rate : "normal",
+      pitch: VOICE_PITCHES.includes(tts.pitch) ? tts.pitch : "normal",
+      voiceEn: ENGLISH_VOICES.includes(tts.kokoro && tts.kokoro.voice_en) ? tts.kokoro.voice_en : "af_heart",
+    },
     ageConfirmed: setup.age_confirmed === true,
     behavior: validBehavior(setup.behavior)
       ? { ...setup.behavior, name: typeof setup.behavior.name === "string" ? setup.behavior.name : "" }
@@ -252,6 +263,15 @@ function buildPatch(answers, { markCompleted = true, settings = {} } = {}) {
   if (input.ttsEngine !== undefined) {
     if (TTS_ENGINES.includes(input.ttsEngine)) patch.tts = { engine: input.ttsEngine };
     else errors.ttsEngine = "Unbekannte Sprachausgabe.";
+  }
+  if (input.voice !== undefined) {
+    const v = input.voice && typeof input.voice === "object" ? input.voice : {};
+    if (typeof v.voiceDe === "string" && VOICE_TOKEN.test(v.voiceDe) && VOICE_RATES.includes(v.rate)
+        && VOICE_PITCHES.includes(v.pitch) && ENGLISH_VOICES.includes(v.voiceEn)) {
+      patch.tts = { ...(patch.tts || {}), voice_de: v.voiceDe, rate: v.rate, pitch: v.pitch, kokoro: { voice_en: v.voiceEn } };
+    } else {
+      errors.voice = "Unbekannte Stimme, Tempo oder Tonhöhe.";
+    }
   }
 
   const ok = Object.keys(errors).length === 0;

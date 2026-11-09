@@ -166,3 +166,35 @@ describe("Ollama installieren auf Knopfdruck (D.11) und hängender Server (D.9.3
     assert.match(js, /data\.type === "ollama_install_progress" \|\| data\.type === "ollama_install_done"/);
   });
 });
+
+describe("Stimme lokal (D.7): Stimme, Tempo, Tonhöhe, Probe, Mikrofon-Test", () => {
+  const html = read("renderer", "setup.html");
+  const js = read("renderer", "setup.js");
+  it("buildPatch speichert nur feste Stufen und einen Token-Namen als Stimme", () => {
+    const { patch, ok } = logic.buildPatch({ ttsEngine: "pyttsx3",
+      voice: { voiceDe: "TTS_MS_DE-DE_HEDDA_11.0", voiceEn: "am_michael", rate: "schnell", pitch: "tief" } }, { markCompleted: false });
+    assert.equal(ok, true);
+    assert.deepEqual(patch.tts, { engine: "pyttsx3", voice_de: "TTS_MS_DE-DE_HEDDA_11.0", rate: "schnell", pitch: "tief",
+      kokoro: { voice_en: "am_michael" } });
+    for (const voice of [{ voiceDe: "<pitch/>", voiceEn: "af_heart", rate: "normal", pitch: "normal" },
+      { voiceDe: "", voiceEn: "bf_emma", rate: "normal", pitch: "normal" },
+      { voiceDe: "", voiceEn: "af_heart", rate: "turbo", pitch: "normal" }]) {
+      assert.ok(logic.buildPatch({ voice }).errors.voice, JSON.stringify(voice));
+    }
+  });
+  it("currentValues: Standard ist Windows-Standard, weiblich, normal, normal", () => {
+    assert.deepEqual(logic.currentValues({}).voice, { voiceDe: "", rate: "normal", pitch: "normal", voiceEn: "af_heart" });
+  });
+  it("der Schritt Sprachausgabe hat Stimme, Tempo, Tonhöhe und zwei Probe-Knöpfe; der Mikrofon-Schritt einen Test", () => {
+    const tts = html.match(/data-step="tts"[\s\S]*?<\/section>/)[0];
+    for (const id of ["voice-de", "preview-de", "preview-en"]) assert.match(tts, new RegExp(`id="${id}"`));
+    for (const name of ["voice_en", "rate", "pitch"]) assert.match(tts, new RegExp(`name="${name}"`));
+    assert.match(html.match(/data-step="microphone"[\s\S]*?<\/section>/)[0], /id="mic-test"/);
+  });
+  it("Probe und Mikrofon-Test gehen als feste Nachrichten ans Backend", () => {
+    assert.match(js, /type: "tts_preview", lang, voice_de: v\.voiceDe, voice_en: v\.voiceEn, rate: v\.rate, pitch: v\.pitch/);
+    assert.match(js, /type: "mic_test", device: \$\("mic-select"\)\.value \|\| ""/);
+    assert.match(js, /data\.type === "mic_test_result"/);
+    assert.match(js, /if \(voice\.lang !== "de"/);   // nur deutsche Windows-Stimmen in der Auswahl
+  });
+});

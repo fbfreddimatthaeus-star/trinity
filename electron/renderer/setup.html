@@ -280,6 +280,10 @@
       <p>Welches Mikrofon soll Trinity zum Zuhören nutzen?</p>
       <label for="mic-select">Mikrofon</label>
       <select id="mic-select"><option value="">Standard-Mikrofon (Windows)</option></select>
+      <div class="row" style="align-items:center;margin:6px 0">
+        <button class="btn ghost" id="mic-test" type="button">Mikrofon testen</button>
+        <span class="hint" style="margin:0">Klick, dann sprich einen Satz.</span>
+      </div>
       <div class="status" id="mic-status" aria-live="polite"></div>
       <p class="hint">Unsicher? „Standard“ passt in den meisten Fällen. Du kannst das später über das Trinity-Symbol im Infobereich („Einrichtung öffnen“) ändern.</p>
     </section>
@@ -311,6 +315,31 @@
         <span class="title">XTTS — natürlichere Stimme</span>
         <span class="desc" id="xtts-desc">Klingt deutlich natürlicher, ist aber ohne passende Grafikkarte langsam (mehrere Sekunden pro Satz) und lädt beim ersten Mal ca. 2 GB herunter.</span>
       </label>
+      <!-- Anhang D.7: Stimme lokal — Stimme, Tempo, Tonhöhe, „Probe sprechen“ -->
+      <label for="voice-de">Deutsche Stimme (Windows)</label>
+      <select id="voice-de"><option value="">Windows-Standard</option></select>
+      <label>Englische Stimme</label>
+      <div class="seg" role="radiogroup" aria-label="Englische Stimme">
+        <label class="choice selected"><input type="radio" name="voice_en" value="af_heart" checked /><span class="title">Weiblich</span></label>
+        <label class="choice"><input type="radio" name="voice_en" value="am_michael" /><span class="title">Männlich</span></label>
+      </div>
+      <label>Tempo</label>
+      <div class="seg" role="radiogroup" aria-label="Tempo">
+        <label class="choice"><input type="radio" name="rate" value="langsam" /><span class="title">Langsam</span></label>
+        <label class="choice selected"><input type="radio" name="rate" value="normal" checked /><span class="title">Normal</span></label>
+        <label class="choice"><input type="radio" name="rate" value="schnell" /><span class="title">Schnell</span></label>
+      </div>
+      <label>Tonhöhe</label>
+      <div class="seg" role="radiogroup" aria-label="Tonhöhe">
+        <label class="choice"><input type="radio" name="pitch" value="tief" /><span class="title">Tief</span></label>
+        <label class="choice selected"><input type="radio" name="pitch" value="normal" checked /><span class="title">Normal</span></label>
+        <label class="choice"><input type="radio" name="pitch" value="hoch" /><span class="title">Hoch</span></label>
+      </div>
+      <p class="hint">Die Tonhöhe gilt für die Windows-Stimme. Englische Antworten spricht Trinity mit einer eigenen Stimme (kokoro), dort wirkt nur das Tempo.</p>
+      <div class="row" style="margin:6px 0">
+        <button class="btn ghost" id="preview-de" type="button">Probe sprechen</button>
+        <button class="btn ghost" id="preview-en" type="button">Probe Englisch</button>
+      </div>
       <div class="status" id="tts-status" aria-live="polite"></div>
       <p class="hint" id="browser-hint">Gut zu wissen: Trinity öffnet Webseiten im Standard-Browser. Auf „Öffne den Browser“ startet sie Chrome, sonst Brave, sonst Edge. Einen anderen Browser wählst du später links unter „Settings“ → „Browser“.</p>
     </section>

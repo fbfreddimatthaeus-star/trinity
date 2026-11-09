@@ -22,7 +22,8 @@
 - **Anhang D (Verkaufsprodukt) ist verbindlich** (Commit 09.11. auf deine Anweisung, mit Abgleich von 4.5, A.1 und 7.3).
 - **Anhang D.10 Schritt 1 (09.11.):** Setup in der Reihenfolge D.4 mit Willkommen (Selbstauskunft 18+), Verhalten (wird Verhaltens-Erweiterung, Name wird Fakt) und Aussehen (vier Voreinstellungen, Akzent, Schriftgröße, Kontrast, live in allen Fenstern); Test-Knopf je Schlüssel.
 - **D.9.3 und D.11 Ollama (09.11.):** Trinity startet einen hängenden oder fehlenden Ollama-Server selbst neu; das Setup installiert Ollama auf Knopfdruck (offizieller Installer, nur mit gültiger Signatur von Ollama Inc.).
-- **Nächster Schritt:** D.10 Schritt 2 (Stimme lokal: Stimmlage, Tempo, Tonhöhe, „Probe sprechen“, Mikrofon-Test; Engine-Vergleich).
+- **D.10 Schritt 2 (09.11.):** Stimme lokal im Setup: deutsche Windows-Stimme, englische Stimme weiblich/männlich, Tempo, Tonhöhe, „Probe sprechen“, Mikrofon-Test. Engine-Vergleich mit Piper gemessen, Entscheidung bei dir (siehe Verlauf).
+- **Nächster Schritt:** D.10 Schritt 3 (Sekretär-Vordertür, Hierarchie-Panel, Weichen-Messung, Zeitbudget).
 
 ## Umgebung (dieser PC)
 
@@ -565,3 +566,17 @@
 - **Doku:** README „Erster Start“ auf die sieben Schritte aus D.10 Schritt 1 gebracht (war im letzten Commit vergessen) und die Ollama-Hilfe ergänzt; Testplan Fall 4 beschreibt den Neustart.
 - **Tests:** neu `backend/tests/test_ollama_repair.py` (11), dazu Tests in `test_main.py`, `test_hardware.py`, `test_user_messages.py`, `anhang-d-setup.test.js`. Kein Test darf echte Ollama-Prozesse anfassen (Schutz in `conftest.py`). Backend 3081 passed; Electron 413; `settings.json` unverändert.
 - **Nächster Schritt:** D.10 Schritt 2, Stimme lokal und Engine-Vergleich.
+
+
+### 2026-11-09 — Stimme lokal im Setup, Engine-Vergleich (Anhang D.10 Schritt 2, D.7)
+
+- **Setup, Schritt Sprachausgabe:** deutsche Windows-Stimme (nur die, die auf dem PC wirklich installiert sind), englische Stimme weiblich (`af_heart`) oder männlich (`am_michael`), Tempo langsam/normal/schnell, Tonhöhe tief/normal/hoch, Knöpfe „Probe sprechen“ und „Probe Englisch“. Die Probe gilt sofort (bis zum Neustart), gespeichert wird erst mit „Fertig“; gesprochen wird über `say_when_idle`, also nie in ein offenes Mikrofon. Tempo und Tonhöhe auch im Panel „Settings“, live.
+- **Tonhöhe:** pyttsx3 kann sie nicht (spricht ohne SAPI-XML). Der Worker spricht bei gesetzter Stimme/Tempo/Tonhöhe direkt über SAPI mit XML; der Text wird dafür maskiert, nichts aus einer Antwort wird zum Steuerbefehl. Ohne Einstellungen bleibt der alte pyttsx3-Weg. Gemessen am Grundton: tief ~156 Hz, normal ~182 Hz, hoch ~218 Hz. kokoro (Englisch) bekommt nur das Tempo.
+- **Mikrofon-Test (Schritt Mikrofon):** „Mikrofon testen“, dann einen Satz sprechen; Trinity zeigt „Verstanden: „…““ oder sagt, was zu prüfen ist. Der Voice Loop pausiert so lange (eine laufende Aufnahme bricht ab), damit Trinity den Testsatz nicht beantwortet. Das gewählte Gerät gilt nur für den Test.
+- **Messung Wortfehler** (faster-whisper wie im Fähigkeiten-Lauf, 5 Sätze je Stimme): Windows-Stimme Hedda normal, tief, hoch, langsam, schnell, schnell+tief: jeweils WER 0,018 (ein Wort in 55). kokoro Englisch: weiblich (`af_heart`) WER 0,033 normal/schnell, 0 langsam; männlich (`am_michael`) 0,058 in allen Tempi. Der häufigste „Fehler“ in beiden Sprachen ist „8“ statt „acht“ beim Aufschreiben, kein Aussprachefehler.
+- **Engine-Vergleich (D.7 Prüfauftrag), nur gemessen, nichts eingebaut:** Piper-Stimmen über sherpa-onnx in einem Wegwerf-venv, gleiche Sätze: thorsten (männlich, medium) WER 0,068 („sonnig und warm“ → „Sonic und warnen“), 0,46 s je Satz; kerstin (weiblich, low) WER 0,036, 0,1 s je Satz; Hedda zum Vergleich 0,018. Beim Wortfehler ist die Windows-Stimme also nicht schlechter; Piper klingt natürlicher, das ist aber Geschmack und nicht gemessen. Hörproben: `piper_wav/` und `voice_wer/` im Sitzungsordner (nicht im Repo). Lizenzen: Stimmen thorsten und kerstin CC0, sherpa-onnx Apache-2.0; die Aussprache (eSpeak NG) ist GPL-3.0, sherpa-onnx 2.x liefert sie deshalb nicht mehr mit, 1.x schon. Der Einbau wäre eine Stack-Änderung und braucht deine Entscheidung.
+- **Auf diesem PC:** als deutsche Desktop-Stimme gibt es nur Hedda (weiblich). Katja und Stefan sind nur als „OneCore“-Stimmen installiert, die SAPI5 nicht sieht. Eine männliche deutsche Stimme gibt es lokal derzeit nur über Piper (thorsten) oder XTTS.
+- **Live im Sandkasten:** Schritt Sprachausgabe zeigt „Microsoft Hedda (weiblich)“, Stufen vorbelegt, Auswahl klappt; Mikrofon-Schritt mit Test-Knopf; 0 Konsolenfehler. Probe und Mikrofon-Test habe ich live nicht ausgelöst (kein Ton, kein Mikrofon auf deinem PC), sie sind per Test abgedeckt.
+- **Befund:** Die parallel laufende Backend-Suite und Messung wurden wegen knappem Arbeitsspeicher beendet; danach einzeln wiederholt.
+- **Tests:** neu `backend/tests/test_tts_voice.py` (11), Erweiterungen in `anhang-d-setup.test.js`, `setup-wizard.test.js`, `test_main.py`. Backend 3092 passed; Electron 417; `settings.json` unverändert.
+- **Nächster Schritt:** D.10 Schritt 3.
