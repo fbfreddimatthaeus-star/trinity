@@ -14,13 +14,12 @@ window.TrinityOrb = function (canvas) {
   const baseRadius = Math.min(w, h) * 0.26;
   const TRANSITION_MS = 700;
 
-  // idle: gedämpft, Cyan-Schimmer | listening: aktiv, Cyan hell |
-  // thinking: schnelles inneres Glühen, Lila | speaking: rhythmisch, weiß-Cyan
+  // Titanium Copper (2026-11-09): Titan in Ruhe, Kupfer bei Aktivität, Ivory beim Sprechen — kein Cyan mehr
   const STATE_PARAMS = {
-    idle: { speed: 0.0006, amp: 0.05, glow: 16, inner: [0, 140, 168], outer: [0, 50, 70], alpha: 0.5 },
-    listening: { speed: 0.0015, amp: 0.16, glow: 34, inner: [0, 212, 255], outer: [0, 100, 140], alpha: 0.85 },
-    thinking: { speed: 0.0028, amp: 0.12, glow: 42, inner: [145, 132, 217], outer: [70, 55, 130], alpha: 0.9 },
-    speaking: { speed: 0.0022, amp: 0.2, glow: 46, inner: [255, 255, 255], outer: [0, 212, 255], alpha: 0.95 },
+    idle: { speed: 0.0006, amp: 0.05, glow: 12, inner: [120, 104, 88], outer: [40, 35, 30], alpha: 0.5 },
+    listening: { speed: 0.0015, amp: 0.16, glow: 26, inner: [198, 141, 97], outer: [92, 66, 46], alpha: 0.85 },
+    thinking: { speed: 0.0028, amp: 0.12, glow: 30, inner: [217, 167, 125], outer: [104, 76, 52], alpha: 0.9 },
+    speaking: { speed: 0.0022, amp: 0.2, glow: 34, inner: [236, 232, 225], outer: [198, 141, 97], alpha: 0.95 },
   };
 
   let stateName = "idle";

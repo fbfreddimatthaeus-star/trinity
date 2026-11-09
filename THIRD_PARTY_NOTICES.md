@@ -13,7 +13,7 @@ Die Lizenztexte der Python-Pakete liegen in deren `*.dist-info`-Ordnern, die von
 | Python 3.11 | vom Nutzer installiert | kopiert | PSF-2.0 |
 | Electron 44 mit Chromium | `npm install` | kopiert | MIT; Chromium: BSD-3-Clause und weitere (`LICENSES.chromium.html`) |
 | Python-Pakete (Liste unten) | `pip install` | kopiert (die ganze venv) | siehe unten |
-| Schriften Space Grotesk, IBM Plex Sans/Mono, Orbitron, Rajdhani | im Repository | kopiert | SIL Open Font License 1.1 (`OFL-*.txt` neben den Dateien) |
+| Schriften Geist und Geist Mono (Vercel) | im Repository | kopiert | SIL Open Font License 1.1 (`OFL-*.txt` neben den Dateien) |
 | Ollama | vom Nutzer installiert | nicht enthalten | MIT |
 | Sprachmodelle in Ollama (`qwen2.5:7b`, `llama3.1:8b`) | Knopf im Setup bzw. `ollama pull` | nicht enthalten | siehe Modelle |
 | Spracherkennung faster-whisper (Modell `medium` von Systran) | Download beim ersten Start (Hugging Face) | kopiert | MIT |

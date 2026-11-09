@@ -67,15 +67,15 @@ describe("index.html — CSP: Fonts liegen lokal, das HUD lädt nichts von auße
     const fontsDir = path.join(ROOT, "renderer", "fonts");
     const css = fs.readFileSync(path.join(fontsDir, "fonts.css"), "utf-8");
     const urls = [...css.matchAll(/url\(([^)]+)\)/g)].map((m) => m[1]);
-    assert.ok(urls.length >= 6, "erwartet latin + latin-ext je Familie");
+    assert.ok(urls.length >= 6, "erwartet Geist Sans und Geist Mono in 400 und 500");
     for (const u of urls) {
       assert.match(u, /^\.\/[a-z0-9-]+\.woff2$/, `nur lokale Dateien: ${u}`);
       assert.ok(fs.existsSync(path.join(fontsDir, u)), `fehlt: ${u}`);
     }
-    for (const family of ["Space Grotesk", "IBM Plex Sans", "IBM Plex Mono"]) {
+    for (const family of ["Geist Sans", "Geist Mono"]) {          // Titanium Copper (2026-11-09)
       assert.ok(css.includes(`font-family: '${family}'`), family);
     }
-    for (const name of ["space-grotesk", "ibm-plex-sans", "ibm-plex-mono"]) {
+    for (const name of ["geist-sans", "geist-mono"]) {
       assert.match(fs.readFileSync(path.join(fontsDir, `OFL-${name}.txt`), "utf-8"), /Open Font License/);
     }
   });

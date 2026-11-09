@@ -18,7 +18,8 @@
 - **7.2 Schritt 6:** Portable fertig (Kriterium 10): eigenes Python und Electron im Ordner, Schlüssel verschlüsselt mit Passphrase, Probe-Build 33/33. Der Junior-Modus bleibt auf deinen Wunsch zurückgestellt.
 - **7.2 Schritt 7a (09.11.):** Datenschutz-Entwurf und Lizenzliste angelegt; HUD und Dashboard laden nichts mehr von außen; Stimmaufnahme aus Git genommen. Rechtlich geprüft ist nichts, das braucht einen Menschen.
 - **7.2 Schritt 7b (09.11.):** BETA_TESTPLAN neu (13 Fälle, Texte gegen den Code geprüft) und in einer frischen Installation probegelaufen; fünf Fehler gefunden und behoben.
-- **Nächster Schritt:** Was für Kriterium 11 und 12 noch fehlt, braucht dich: Lizenz, rechtliche Prüfung, Test auf einem fremden Gerät, echte Nutzung für Linie S (siehe „Offen“).
+- **HUD-Redesign „Titanium Copper“ (dein PDF vom 09.11.):** Stufe 1+2 fertig (Farben, Geist, Layout, Chat-Zustände, Setup). Offen: Stufe 3 Linien-Core, Stufe 4 Motion und Breakpoints, Stufe 5 Display, Shell und Dashboard.
+- **Nächster Schritt:** HUD Stufe 3, der Linien-Core mit echten Zuständen ersetzt das Sternensystem.
 
 ## Umgebung (dieser PC)
 
@@ -31,7 +32,7 @@
 - **Git:** Arbeitsbranch `feature/3d-builder-xtts-standardstimme`. Der Post-Commit-Hook pusht jeden Commit. Nie `--amend` auf gepushte Commits, nie nach `main`.
 - **Vor jedem Commit** (Anhang C):
   - Backend: `venv\Scripts\python.exe -m pytest backend/tests` (09.11.: 3060 passed).
-  - Electron: `cd electron && npm test` (343).
+  - Electron: `cd electron && npm test` (371).
   - Dann `tools/beta_scenarios/scan_files.py`, ohne Pipe vor `&&`.
   - Prüfsumme der echten `config/settings.json` vorher und nachher gleich. Referenz seit der Schlüssel-Migration am 07.11.: SHA-256-Anfang `5BFA764218E5D113`.
 - **Prüfwerkzeuge** unter `tools/beta_scenarios/` (README dort):
@@ -142,6 +143,9 @@
   - E3: Die Schutzliste der Selbstentwicklung wird erst erweitert, wenn das Produkt fertig ist. Bis dahin sind diese sechs Dateien nicht hart gesperrt: `cloud_llm_service.py`, `llm_service.py`, `repo_context.py`, `prompt_guard.py`, `dashboard/auth.py`, `trinity_connect.py`.
   - E4: Veraltete Modell- und Anbieternamen in der Zieldatei korrigiert. STATUS.md auf den Überblick gekürzt.
   - Junior-Modus bleibt zurückgestellt. Portable mit eigenem Python und Electron im Ordner; die Passphrase wird bei jedem Start abgefragt.
+- **09.11.:**
+  - HUD nach deinem PDF „Trinity · HUD Redesign“ (Titanium Copper), alle Fenster, in Stufen. Die rahmenlose Fensterform bleibt (keine eigenen Fensterknöpfe).
+  - Getrennte Schlüsselnamen je Installation: später. Lizenz- und Rechtsfragen kannst du noch nicht beantworten.
 - **Zurückgestellt:**
   - Funktionen: Gmail, Junior-Modus (Code), Alpaca, Distributed, Hand/Eye-Tracking.
   - Tests: WebAuthn-Fingerabdruck, Telegram-Whitelist mit fremdem Account, fremder PC, Claude live.
@@ -173,11 +177,12 @@
 - Lizenz für Trinity festlegen und die Rechtsfragen am Ende von `DATENSCHUTZ.md` prüfen lassen. Am dringendsten für einen Verkauf: die nicht kommerziellen Modelle (openWakeWord, XTTS v2).
 - Die Stimmaufnahme `electron/assets/voices/reference.wav` liegt seit 19.09. in der Git-Historie (das Repository ist privat: anonym 404). Wessen Stimme ist das?
 - BETA_TESTPLAN auf einem fremden Gerät durchspielen lassen (Kriterium 12). Am einfachsten auf einem PC ohne andere Trinity-Installation.
-- Bitte von Hand löschen: `C:\trinity-vault` (nur mein Testgespräch vom 09.11.; das Löschen hat die Sicherheitsprüfung von Claude Code blockiert) und danach `C:\trinity-vault.alt-2026-09-22` wieder in `C:\trinity-vault` umbenennen, falls du den alten Test-Vault behalten willst. Der leere Ordner `C:\trinity-fresh-test` kann auch weg.
+- Bitte von Hand löschen (die Sicherheitsprüfung von Claude Code lässt es auch mit deiner Erlaubnis nicht zu): `C:\trinity-vault` (nur mein Testgespräch vom 09.11.), danach `C:\trinity-vault.alt-2026-09-22` in `C:\trinity-vault` umbenennen; der leere Ordner `C:\trinity-fresh-test` kann auch weg.
 - Linie S: Trinity echt nutzen, die Wochenfrage und die drei offenen Wirkungs-Rückfragen in Telegram beantworten.
 - Tagestest wieder an? In einer PowerShell als Administrator: `Enable-ScheduledTask -TaskName "Trinity Tagestest"`.
 **Claude:**
-1. Nichts Eigenständiges mehr in 7.2. Auf Freigabe: getrennte Schlüsselnamen je Installation, nicht kommerzielle Teile ersetzen, Aufbewahrungsdauer für `logs/interactions.json`.
+1. HUD Stufen 3–5 (Core, Motion/Breakpoints, Display/Shell/Dashboard).
+2. Danach auf Freigabe: getrennte Schlüsselnamen je Installation, nicht kommerzielle Teile ersetzen, Aufbewahrungsdauer für `logs/interactions.json`.
 2. Junior-Modus erst nach deiner Freigabe.
 
 ## Verlauf
@@ -472,3 +477,23 @@
 - **Selbstentwicklung und Trainingslager an/aus** bleiben bewusst Datei-Sache (Freigabeprozess, Regel ⑦); in Kriterium 8 vermerkt.
 - **Tests:** Backend 3060 passed; Electron 343; `settings.json` unverändert.
 - **Nächster Schritt:** Kriterien 11 und 12 brauchen jetzt dich (Lizenz, Rechtsprüfung, fremdes Gerät, echte Nutzung). Bis dahin wartet Claude auf einen neuen Auftrag.
+
+
+### 2026-11-09 — HUD „Titanium Copper“, Stufe 1+2: Farben, Schrift, Layout (dein PDF)
+
+- **Auftrag:** HUD nach deinem PDF umbauen, das blau-schwarze Design ablösen. Deine Antworten: alles in Stufen, alle Fenster komplett, Fensterform bleibt. Stufe 1 und 2 laufen in einem Commit, weil Farben und Layout dieselben CSS-Regeln betreffen.
+- **Designsystem** (PDF Seite 5) in `electron/renderer/index.html`:
+  - Flächen `#10100F`/`#191816`/`#211F1B`/`#29251F`, Linien `#221F1B`/`#2B2723`/`#39332C`, Text `#ECE8E1`/`#A49D93`/`#8E887F`/`#716D66`, Kupfer `#C68D61`/`#D9A77D`.
+  - Geist und Geist Mono lokal (OFL, ersetzen Space Grotesk, IBM Plex, Orbitron, Rajdhani; auch im Dashboard), 4-px-Raster, Radien 6/10/14, Motion-Tokens. Keine Glows, kein Cyan mehr.
+  - Die Variablennamen für Aussehen-Erweiterungen (`--bg` … `--active`) bleiben.
+- **Layout** (Seiten 1–3, 11):
+  - Topbar 44 px: Marke, Stage/Build, Sprachzustand auf Deutsch (Bereit, Hört zu, Denkt nach, Spricht), Moduslabel (Ambient, Interaction, Builder · Canvas), Ollama-Modell, Vault, Backend, Uhr.
+  - Linke Sidebar 184 px mit Gruppen System/Workspace, Kompakt-Schalter (56 px, gemerkt), Fußzeile mit Betriebsmodell. Aktiver Eintrag Ivory mit Kupferpunkt.
+  - Rechte Sidebar 304 px „System“ bzw. „Kontext dieser Unterhaltung“: Relevant now, Unterhaltung, Activity, Memory, Models, Self-Development, Notifications. Nur echte Daten (`dashboard_data`, Meldungen, Aufgaben, `graph_state`); ohne Quelle bleibt ein Abschnitt weg, eine GPU-Anzeige gibt es deshalb nicht.
+  - Chat: Eingabe 600 px als mitwachsendes Textfeld (Enter sendet, Shift+Enter neue Zeile), Kupfer-Senden, Mikrofon-Knopf (wie Win+J); Verlauf höchstens 72 % der Stage, Lesespalte 720 px; Esc klappt ein und lässt „Unterhaltung fortsetzen“ stehen, nach 90 s ohne Eingabe zurück in Ambient; Ctrl+Space fokussiert die Eingabe.
+  - Builder: Punktraster, Bibliothek links, Inspector 304 px rechts. Setup-Assistent im selben Stil.
+- **Neu:** `electron/renderer/hud-layout.js` (Darstellung), Test `electron/test/hud-layout.test.js` (Tokens, Maße, Hilfsfunktionen). Das Backend schickt das Betriebsmodell in `dashboard_data` und bei `hud_ready` sofort einen `graph_state` (vorher bis zu 60 s Wartezeit).
+- **Live im Sandkasten (CDP):** Ambient, Panel, Chat mit Antwort, Esc und Fortsetzen, kompakte Sidebar, Builder; 0 Konsolenfehler; Geist lädt (400/500).
+- **Noch nicht:** Das Sternensystem steht bis Stufe 3 weiter in der Stage. Display, Shell und Projektion folgen in Stufe 5. „Modell“ und „Lokal %“ unter „Unterhaltung“ brauchen „Modell unter Antworten“ (bei dir aus); sonst steht dort das Hauptmodell.
+- **Tests:** Backend 3060 passed; Electron 371; `settings.json` unverändert.
+- **Nächster Schritt:** Stufe 3, Linien-Core.

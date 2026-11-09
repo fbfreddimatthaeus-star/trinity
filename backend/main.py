@@ -2985,6 +2985,10 @@ class TrinityCore:
             # + "Relevant Now" sofort beim Verbinden, nicht erst nach der ersten
             # Nachricht — sonst steht das HUD kurz leer da.
             await self._send_dashboard_data(ws)
+            # 2026-11-09 (HUD Titanium Copper): Modelle der rechten Sidebar sofort, nicht erst nach bis zu 60 s
+            graph_wake = getattr(self, "_graph_wake", None)
+            if graph_wake is not None:
+                graph_wake.set()
             # 2026-10-31: laufende Hintergrund-Aufgaben sofort in die Aufgaben-Leiste
             if self.task_manager.snapshot():
                 await self._reply(ws, self._task_update_message())
@@ -3730,6 +3734,8 @@ class TrinityCore:
                 "type": "dashboard_data",
                 "project_map": project_map,
                 "relevant_now": relevant_now,
+                # 2026-11-09 (HUD Titanium Copper): Fußzeile der linken Sidebar zeigt das Betriebsmodell
+                "operating_mode": str(cfg_get(self.settings, "setup.operating_mode", "local") or "local"),
             }))
         except Exception as exc:  # noqa: BLE001 — Client weg, nichts zu tun
             logger.debug("Dashboard-Daten an Client fehlgeschlagen: %s", exc)

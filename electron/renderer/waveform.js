@@ -7,9 +7,9 @@ window.TrinityWaveform = function attachWaveform(canvas, stateLabelEl) {
   let currentState = "idle";
 
   const STATE_STYLE = {
-    idle: { color: "#00d4ff", amp: 0.15, speed: 0.02 },
-    listening: { color: "#00d4ff", amp: 0.9, speed: 0.08 },
-    thinking: { color: "#00d4ff", amp: 0.5, speed: 0.15, pulse: true },
+    idle: { color: "#C68D61", amp: 0.15, speed: 0.02 },
+    listening: { color: "#C68D61", amp: 0.9, speed: 0.08 },
+    thinking: { color: "#C68D61", amp: 0.5, speed: 0.15, pulse: true },
     speaking: { color: "#f5fdff", amp: 0.75, speed: 0.12 },
   };
 

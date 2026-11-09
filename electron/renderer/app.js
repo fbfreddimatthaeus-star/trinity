@@ -29,6 +29,7 @@
   const voicePill = document.getElementById("voice-pill");
   function applyState(state) {
     waveform.setState(state);
+    hud?.onState(state);
     if (voicePill) {
       voicePill.classList.remove("state-idle", "state-listening", "state-thinking", "state-speaking");
       voicePill.classList.add(`state-${["idle", "listening", "thinking", "speaking"].includes(state) ? state : "idle"}`);
@@ -44,6 +45,12 @@
     }
   }
   window.TrinityBuilder?.setSender(send);
+
+  // 2026-11-09 (Titanium Copper): Darstellung — Uhr, Ambient/Interaction, Chat-Zustände, Sidebars (hud-layout.js)
+  const hud = window.TrinityHud?.create(document, {
+    storage: (() => { try { return window.localStorage; } catch (_e) { return null; } })(),
+    onMic: () => send({ type: "wake" }), // wie Win+J: eine Aufnahme starten
+  });
 
   // 2026-09-23 (Aufgabe 1-4): Seiten-Panels der linken Leiste (panels.js +
   // panel-models/-connect/-skills.js). Jede WS-Nachricht geht zusätzlich an
@@ -100,6 +107,7 @@
     const count = activeNoticeCodes.size;
     meldungenBadge.textContent = String(count);
     meldungenBadge.hidden = count === 0;
+    hud?.setNoticeCount(count);
   }
 
   function removeNotice(code) {
@@ -135,6 +143,7 @@
     }
     transcript.appendChild(el);
     transcript.scrollTop = transcript.scrollHeight;
+    hud?.onNotice(data);
   }
 
   // --------------------------------------------------------------
@@ -151,6 +160,7 @@
     transcript.querySelectorAll(".msg.onboarding").forEach((old) => old.remove());
     transcript.appendChild(bubble);
     transcript.scrollTop = transcript.scrollHeight;
+    hud?.openChat();
   }
 
   // Beta 2.2 — "Mikrofon kalibrieren": das Backend misst 5 Sekunden lang die
@@ -230,6 +240,7 @@
     }
     transcript.appendChild(wrap);
     transcript.scrollTop = transcript.scrollHeight;
+    hud?.openChat();
   }
 
   // Beta 3.2/3.3 — kleine Zeile unter Trinitys Antwort: "qwen2.5:14b · lokal · ~240 Tokens".
@@ -310,6 +321,7 @@
   }
 
   function handleMessage(data) {
+    hud?.onMessage(data);
     if (data.role === "trinity" && data.stream_id && activeStreams.has(data.stream_id)) {
       const el = activeStreams.get(data.stream_id);
       el.textContent = data.text; // autoritative Endfassung, ersetzt evtl. verlorene/doppelte Deltas
@@ -372,6 +384,7 @@
       });
     }
     attachBar.hidden = attachBar.childElementCount === 0;
+    hud?.fitInput();
   }
 
   function addFiles(fileList) {
@@ -417,6 +430,7 @@
       if (!text) return;
       send({ type: "text", text });
       textInput.value = "";
+      hud?.fitInput();
       return;
     }
     if (!ws || ws.readyState !== WebSocket.OPEN) {
@@ -437,8 +451,12 @@
     }
   }
   sendBtn.addEventListener("click", sendText);
+  // Enter sendet, Shift+Enter macht eine neue Zeile (die Eingabe ist ein mitwachsendes Textfeld)
   textInput.addEventListener("keydown", (e) => {
-    if (e.key === "Enter") sendText();
+    if (e.key === "Enter" && !e.shiftKey && !e.isComposing) {
+      e.preventDefault();
+      sendText();
+    }
   });
 
   // --------------------------------------------------------------
@@ -454,12 +472,14 @@
     if (window.TrinityBuilder?.isOpen()) return;
     window.trinityAPI?.resizeForBuilder();
     window.TrinityBuilder?.show();
+    hud?.setBuilderActive(true);
     send({ type: "builder_mode", active: true });
   }
 
   function closeBuilderMode() {
     if (!window.TrinityBuilder?.isOpen()) return;
     window.TrinityBuilder?.hide();
+    hud?.setBuilderActive(false);
     window.trinityAPI?.resizeForChat();
     send({ type: "builder_mode", active: false });
   }
@@ -525,7 +545,7 @@
   const stageCaptionEl = document.getElementById("stage-caption");
   function renderDashboardData(data) {
     window.TrinityStarSystem?.render(starSystemEl, stageCaptionEl, data.project_map);
-    renderRelevantNow(data.relevant_now);
+    renderRelevantNow(hud ? hud.onDashboardData(data) : data.relevant_now);
   }
 
   // Cleanup 2026-09-12 (STATUS.md Phase 8 "Offen"): Button blieb bisher
@@ -683,6 +703,7 @@
         window.TrinityBuilder?.handleSaved(data);
       } else if (data.type === "graph_state") {
         window.TrinityBuilder?.handleGraphState(data);
+        hud?.onGraphState(data);
       } else if (data.type === "image") {
         appendImageMessage(data.data_url, data.prompt);
       } else if (data.type === "system_notice") {
@@ -698,6 +719,7 @@
         renderAttachBar();
       } else if (data.type === "task_update") {
         renderTasks(data.tasks);
+        hud?.onTasks(data.tasks);
       }
     };
   }

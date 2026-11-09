@@ -218,7 +218,7 @@ Es geht nicht darum, dass alles klappt, sondern dass wir erfahren, **wo es hakt*
 4. **Unterbrechen:** Rede los, während Trinity spricht.
 
 **Das solltest du sehen und hören**
-- Der Status wechselt: **LISTENING → THINKING → SPEAKING → wieder LISTENING/IDLE**.
+- Oben in der Leiste wechselt der Zustand: **Hört zu → Denkt nach → Spricht → wieder Hört zu/Bereit**.
 - Erst eine **kurze erste Antwort** (ein Satz), dann die **ausführlichere**; beide gesprochen und im Chat. Trinity stellt sich als **Trinity** vor, nicht als Qwen oder Llama.
 - **Unter jeder Antwort eine kleine graue Zeile**, z. B. **`qwen2.5:7b · lokal · ~13 Tokens`**.
 - Trinity antwortet direkt, ohne „Gerne!“ oder „Natürlich!“, meist in höchstens 3–4 Sätzen.
@@ -236,7 +236,7 @@ Es geht nicht darum, dass alles klappt, sondern dass wir erfahren, **wo es hakt*
 **Schritte**
 1. Drücke **Alt+B** oder klicke oben auf den Tab **„Build“**.
 2. Klicke einen Block an, ziehe ihn an eine andere Stelle, zoome mit dem Mausrad, ziehe die leere Fläche. Probiere in der Werkzeugleiste „Rückgängig“ und „Speichern“.
-3. Drücke **Alt+B** erneut oder klicke oben auf **„Core“**.
+3. Drücke **Alt+B** erneut oder klicke oben auf **„Stage“**.
 
 **Das solltest du sehen:** eine gerasterte Fläche mit Blöcken in Spalten (Agenten, Services, Modelle, Speicher), verbunden durch Linien; aktive Verbindungen laufen gestrichelt. Rechts die Eigenschaften des angeklickten Blocks. Nach „Speichern“ steht unten **„Gespeichert gerade eben“**, und ein verschobener Block bleibt nach einem Neustart an seinem Platz.
 

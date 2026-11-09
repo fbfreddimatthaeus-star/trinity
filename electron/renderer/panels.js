@@ -4,7 +4,7 @@
 //
 // Jeder Rail-Button mit `data-panel="<id>"` öffnet das gleichnamige Panel in
 // #side-panel; ein zweiter Klick (oder ✕/Escape) schließt es. Der Button des
-// offenen Panels bekommt `.active` (Cyan-Glow #00d4ff) und aria-pressed.
+// offenen Panels bekommt `.active` (Ivory + Kupferpunkt, Titanium Copper) und aria-pressed.
 //
 // Panels registrieren sich über TrinityPanels.register(id, def):
 //   def.title / def.subtitle   Kopfzeile

@@ -466,12 +466,12 @@ def test_the_dashboard_loads_nothing_from_outside():
     assert 'CACHE_NAME = "trinity-shell-v3"' in worker          # alte Seite mit Google-Link fliegt aus dem Cache
     css = (STATIC_DIR / "fonts" / "fonts.css").read_text(encoding="utf-8")
     files = re.findall(r"url\(\./([a-z0-9-]+\.woff2)\)", css)
-    assert len(files) == 10 and "https://" not in css
+    assert len(files) == 6 and "https://" not in css         # Geist Sans + Geist Mono (Titanium Copper, 2026-11-09)
     tc = TestClient(create_app(make_core(dashboard={"auth": {"enabled": True}})))
     assert tc.get("/fonts/fonts.css").status_code == 200
     font = tc.get(f"/fonts/{files[0]}")
     assert font.status_code == 200 and font.content[:4] == b"wOF2"
-    for family in ("orbitron", "rajdhani"):
+    for family in ("geist-sans", "geist-mono"):
         assert "Open Font License" in (STATIC_DIR / "fonts" / f"OFL-{family}.txt").read_text(encoding="utf-8")
 
 

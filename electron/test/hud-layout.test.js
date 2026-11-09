@@ -1,0 +1,144 @@
+"use strict";
+
+// HUD „Titanium Copper“ (2026-11-09, Nutzer-Auftrag: PDF „Trinity · HUD Redesign“): Design-Tokens, Layout-Maße,
+// Chat-Zustände und die reinen Hilfsfunktionen der rechten Sidebar (nur echte Daten).
+
+const { describe, it } = require("node:test");
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const path = require("node:path");
+
+const ROOT = path.join(__dirname, "..");
+const html = fs.readFileSync(path.join(ROOT, "renderer", "index.html"), "utf-8");
+const setupHtml = fs.readFileSync(path.join(ROOT, "renderer", "setup.html"), "utf-8");
+const appSrc = fs.readFileSync(path.join(ROOT, "renderer", "app.js"), "utf-8");
+const Hud = require(path.join(ROOT, "renderer", "hud-layout.js"));
+const withoutComments = (src) => src.replace(/<!--[\s\S]*?-->/g, "").replace(/\/\*[\s\S]*?\*\//g, "");
+
+describe("Design-Tokens aus dem PDF (Seite 5)", () => {
+  const tokens = {
+    "--bg": "#10100F", "--surface": "#191816", "--surface-2": "#211F1B", "--elevated": "#29251F", "--border": "#39332C",
+    "--text": "#ECE8E1", "--text-muted": "#A49D93", "--text-meta": "#8E887F", "--text-faint": "#716D66",
+    "--accent": "#C68D61", "--accent-hi": "#D9A77D",
+  };
+  for (const [name, value] of Object.entries(tokens)) {
+    it(`${name} = ${value}`, () => assert.match(html, new RegExp(`${name}:${value};`)));
+  }
+
+  it("Geist und Geist Mono, Topbar 44 px, Sidebars 184/304 px, kompakt 56 px", () => {
+    assert.match(html, /--font-sans:'Geist Sans'/);
+    assert.match(html, /--font-mono:'Geist Mono'/);
+    assert.match(html, /--topbar:44px; --side-l:184px; --side-r:304px;/);
+    assert.match(html, /#panel\.side-l-compact\{--side-l:56px;\}/);
+  });
+
+  it("Motion-Tokens und Kurven (Seite 4)", () => {
+    assert.match(html, /--ease:cubic-bezier\(\.2,0,0,1\); --ease-enter:cubic-bezier\(\.05,\.7,\.1,1\); --ease-exit:cubic-bezier\(\.3,0,\.8,\.15\)/);
+    assert.match(html, /--t-hover:180ms; --t-ui:220ms; --t-expand:280ms; --t-stage:360ms; --t-core:400ms;/);
+  });
+
+  it("kein Cyan, kein Iron-Man-Blau, keine alten Schriften mehr — HUD und Setup", () => {
+    for (const src of [html, setupHtml]) {
+      const code = withoutComments(src);
+      assert.ok(!/#00d4ff|0,\s*212,\s*255|#050a0e/i.test(code), "Cyan/Blau gefunden");
+      assert.ok(!/Orbitron|Rajdhani|IBM Plex|Space Grotesk/.test(code), "alte Schrift gefunden");
+    }
+  });
+
+  it("das Setup lädt die lokalen Schriften (font-src 'self') und nutzt dieselben Tokens", () => {
+    assert.match(setupHtml, /font-src 'self'/);
+    assert.match(setupHtml, /<link rel="stylesheet" href="fonts\/fonts\.css" \/>/);
+    assert.match(setupHtml, /--accent:#C68D61;/);
+  });
+});
+
+describe("Layout (Seiten 1–3, 11)", () => {
+  it("Topbar: Stage/Build, Sprachzustand, Modus, Systemstatus, Uhr", () => {
+    for (const id of ["mode-core-btn", "builder-link", "voice-pill", "state-label", "mode-label", "stat-model", "stat-vault", "conn", "tb-clock", "calibrate-btn"]) {
+      assert.match(html, new RegExp(`id="${id}"`), id);
+    }
+    assert.match(html, /id="mode-core-btn" type="button">Stage</);
+  });
+
+  it("linke Sidebar mit den Gruppen System und Workspace, Kompakt-Schalter und Fußzeile", () => {
+    assert.match(html, /<div class="rail-group meta">System<\/div>/);
+    assert.match(html, /<div class="rail-group meta">Workspace<\/div>/);
+    assert.match(html, /id="rail-compact-btn"/);
+    assert.match(html, /id="user-name"/);
+  });
+
+  it("rechte Sidebar: Relevant now, Unterhaltung, Activity, Memory, Models, Self-Development, Notifications", () => {
+    for (const sec of ["relevant", "conversation", "activity", "memory", "models", "selfdev"]) {
+      assert.match(html, new RegExp(`class="rr-sec" data-sec="${sec}"`), sec);
+    }
+    assert.match(html, /id="rn-list"/);
+    assert.match(html, /id="rr-notices"/);
+  });
+
+  it("Chat: Verlauf höchstens 72 % der Stage, Lesespalte bis 720 px, Eingabe 600 px, Esc klappt ein", () => {
+    assert.match(html, /#panel\.chat-open #transcript\{max-height:72%/);
+    assert.match(html, /#transcript\{[^}]*width:min\(720px,100%\)/);
+    assert.match(html, /\.chat-bar\{width:600px/);
+    assert.match(html, /<textarea id="text-input" rows="1"/);
+    assert.match(html, /id="chat-collapse"[^>]*>Verlauf einklappen <kbd>Esc<\/kbd>/);
+  });
+
+  it("gefülltes Kupfer genau für die Primäraktion (Senden)", () => {
+    assert.match(html, /#send-btn\{[^}]*background:var\(--accent\)/);
+  });
+
+  it("hud-layout.js lädt vor app.js, app.js reicht die Ereignisse durch", () => {
+    assert.ok(html.indexOf('src="hud-layout.js"') < html.indexOf('src="app.js"'));
+    for (const hook of ["hud?.onState(state)", "hud?.onMessage(data)", "hud?.onNotice(data)", "hud?.onGraphState(data)", "hud?.onTasks(data.tasks)", "hud?.setNoticeCount(count)"]) {
+      assert.ok(appSrc.includes(hook), hook);
+    }
+  });
+
+  it("Enter sendet, Shift+Enter macht eine neue Zeile", () => {
+    assert.match(appSrc, /if \(e\.key === "Enter" && !e\.shiftKey && !e\.isComposing\)/);
+  });
+});
+
+describe("hud-layout.js — reine Hilfsfunktionen", () => {
+  it("Sprachzustand auf Deutsch", () => {
+    assert.equal(Hud.stateText("listening"), "Hört zu");
+    assert.equal(Hud.stateText("speaking"), "Spricht");
+    assert.equal(Hud.stateText("irgendwas"), "Bereit");
+  });
+
+  it("Uhrzeit HH:MM", () => {
+    assert.equal(Hud.formatClock(new Date(2026, 10, 9, 7, 5)), "07:05");
+  });
+
+  it("Karten landen in ihrem Abschnitt, Unbekanntes unter Relevant now", () => {
+    const parts = Hud.splitCards([{ tag: "Vault" }, { tag: "Memory" }, { tag: "Models" }, { tag: "Self-Dev" }, { tag: "Neu" }, null]);
+    assert.equal(parts.relevant.length, 2);
+    assert.equal(parts.memory.length, 1);
+    assert.equal(parts.models.length, 1);
+    assert.equal(parts.selfdev.length, 1);
+    assert.deepEqual(Hud.splitCards(undefined), { relevant: [], memory: [], models: [], selfdev: [] });
+  });
+
+  it("Modelle aus graph_state: lokale immer, Cloud nur wenn aktiv", () => {
+    const lines = Hud.modelLines([
+      { type: "model", label: "qwen2.5:7b", meta: "lokal · standard", state: "active" },
+      { type: "model", label: "llama3.1:8b", meta: "lokal · fallback", state: "idle" },
+      { type: "model", label: "Claude", meta: "cloud", state: "idle" },
+      { type: "service", label: "STT", meta: "lokal", state: "active" },
+    ]);
+    assert.deepEqual(lines, [
+      { name: "qwen2.5:7b", state: "aktiv", primary: true },
+      { name: "llama3.1:8b", state: "idle", primary: false },
+    ]);
+  });
+
+  it("Anteil lokaler Antworten", () => {
+    assert.equal(Hud.localShare([]), null);
+    assert.equal(Hud.localShare(["qwen2.5:7b · lokal", "openai/gpt-oss-120b · Groq", "llama3.1:8b · lokal", "qwen2.5:7b · lokal"]), 75);
+  });
+
+  it("Betriebsmodell als Text", () => {
+    assert.equal(Hud.modeText("mixed"), "Gemischt");
+    assert.equal(Hud.modeText(undefined), "Lokal");
+  });
+});

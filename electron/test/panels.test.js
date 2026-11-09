@@ -21,8 +21,10 @@ const panelSources = Object.fromEntries(PANEL_FILES.map((f) => [f, read(f)]));
 const allPanels = Object.values(panelSources).join("\n");
 
 function railButtons() {
-  const rail = html.slice(html.indexOf('<aside class="rail">'), html.indexOf("</aside>"));
-  return [...rail.matchAll(/<button[^>]*class="rail-btn[^"]*"[^>]*>/g)].map((m) => m[0]);
+  const start = html.indexOf('<aside class="rail" id="rail-left">');
+  const rail = html.slice(start, html.indexOf("</aside>", start));
+  // der Kompakt-Schalter unten ist ein Knopf der Sidebar selbst, kein Panel
+  return [...rail.matchAll(/<button[^>]*class="rail-btn[^"]*"[^>]*>/g)].map((m) => m[0]).filter((b) => !/id="rail-compact-btn"/.test(b));
 }
 
 describe("index.html — jeder Rail-Button öffnet ein Panel", () => {
@@ -40,10 +42,12 @@ describe("index.html — jeder Rail-Button öffnet ein Panel", () => {
     }
   });
 
-  it("der aktive Button leuchtet cyan (#00d4ff) und hat aria-pressed", () => {
-    assert.match(html, /--active:#00d4ff/);
-    assert.match(html, /\.rail-btn\.active\{[^}]*color:var\(--active\)/);
-    assert.match(html, /\.rail-btn\.active\{[^}]*box-shadow:[^}]*rgba\(0,212,255/);
+  it("der aktive Eintrag ist Ivory mit Kupferpunkt, ohne Glow (Titanium Copper, 2026-11-09), und hat aria-pressed", () => {
+    assert.match(html, /--active:#C68D61/);
+    assert.match(html, /\.rail-btn\.active\{[^}]*color:var\(--text\)/);
+    assert.match(html, /\.rail-btn\.active::after\{[^}]*background:var\(--accent\)/);
+    assert.ok(!/\.rail-btn\.active\{[^}]*box-shadow/.test(html), "kein Glow");
+    assert.ok(!/#00d4ff|0,\s*212,\s*255/i.test(html.replace(/<!--[\s\S]*?-->/g, "")), "kein Cyan mehr im HUD");
     assert.match(panelSources["renderer/panels.js"], /classList\.toggle\("active", active\)/);
     assert.match(panelSources["renderer/panels.js"], /setAttribute\("aria-pressed"/);
   });

@@ -20,7 +20,7 @@ const backend = fs.readFileSync(path.join(ROOT, "..", "backend", "main.py"), "ut
 
 describe("Ziele-Panel", () => {
   it("Rail-Button 'Ziele' mit Punkt für offene Vorschläge", () => {
-    assert.match(html, /<button class="rail-btn" type="button" data-panel="goals" aria-pressed="false" id="goals-btn">/);
+    assert.match(html, /<button class="rail-btn" type="button" data-panel="goals" aria-pressed="false" id="goals-btn"[^>]*>/);
     assert.match(html, /<span class="rail-dot" id="goals-pending-dot" hidden><\/span>/);
     assert.match(goals, /getElementById\("goals-pending-dot"\)/);
   });

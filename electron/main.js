@@ -55,7 +55,7 @@ function createWindow() {
     resizable: true,
     alwaysOnTop: false,
     skipTaskbar: false,
-    backgroundColor: "#050a0e",
+    backgroundColor: "#10100F", // Titanium Copper (2026-11-09): kein blaues Aufblitzen beim Laden
     webPreferences: {
       preload: path.join(__dirname, "preload.js"),
       contextIsolation: true,
