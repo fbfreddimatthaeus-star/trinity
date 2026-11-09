@@ -307,6 +307,7 @@ PANEL_WS_HANDLERS = {
     # 2026-11-07 — Hardware-Erkennung und Modell-Download auf Knopfdruck (Kriterium 6)
     "hardware_get": "_ws_hardware_get",
     "model_pull": "_ws_model_pull",
+    "chain_set": "_ws_chain_set",
     "ollama_install": "_ws_ollama_install",
     # 2026-11-07 — Erweiterungen (Zieldatei 5, 1.0-Kriterium 1)
     "extensions_get": "_ws_extensions_get",
@@ -316,6 +317,12 @@ PANEL_WS_HANDLERS = {
 }
 
 # Zieldatei 7.1 Kriterium 4 (2026-11-07): diese Aufgabenklassen wählt der Nutzer im Models-Panel (llm_routing)
+# Anhang D.2/D.10 Schritt 3b: Klassen der Sekretär-Vordertür mit Kette (eingebaut braucht kein Modell) und dem
+# task_type, nach dem die Datenschleuse entscheidet — Code im Gespräch ist Gespräch, lange Dokumente „document“
+FRONT_DOOR_CHAINS = [("lokal", "Gespräch und Persönliches", "chat"), ("wissen", "Wissensfragen", "chat"),
+                     ("denken", "Rechnen und Logik", "chat"), ("code", "Code im Gespräch", "chat"),
+                     ("gross", "Lange Dokumente", "document")]
+
 ROUTING_CLASSES = (
     ("default", "Gespräch und Alltag"), ("quick", "Kurze Fragen"), ("reasoning", "Erklären und Warum-Fragen"),
     ("decision", "Entscheidungen"), ("code", "Code im Chat"), ("learn", "Lernen"), ("goal_planning", "Ziele planen"),
@@ -3382,36 +3389,19 @@ class TrinityCore:
             },
             "llm_routing": {k: v for k, v in self.router.routing.items() if isinstance(v, (str, dict))},
             "task_routing": self._routing_choices(),
+            "chains": self._chain_choices(),
         }
 
     def _routing_choices(self) -> list[dict]:
         """Zieldatei 7.1 Kriterium 4: je Aufgabenklasse die wählbaren Modelle — installierte lokale und Cloud-Anbieter.
         Nicht verfügbar (mit Grund): kein Key, ausgeschaltet, oder die Datenschleuse sperrt den Weg für diese Aufgabe
         (z.B. Gespräche nur zu Groq, Zieldatei 4.5). Prüft Verfügbarkeit, nicht Qualität."""
-        from backend.services.data_gate import DataGate
-
-        gate = DataGate(self.settings)
         installed = [str(m) for m in self.health.get("models") or [] if str(m).strip()]
-        providers = [p for p in self.cloud.status() if isinstance(p, dict) and p.get("name")]
+        option_lists = self._target_options()
         choices = []
         for task, label in ROUTING_CLASSES:
             model, provider = self.router._routing_entry(task)
-            options = [{"provider": "ollama", "model": m, "label": f"{m} · lokal", "available": True, "reason": ""}
-                       for m in installed]
-            for p in providers:
-                if p.get("local_mode"):
-                    reason = "Betriebsmodell Lokal (in der Einrichtung änderbar)"
-                elif not p.get("key_set"):
-                    reason = "kein Key"
-                elif not p.get("enabled"):
-                    reason = "ausgeschaltet"
-                elif not p.get("sdk_available"):
-                    reason = "Python-Paket fehlt"
-                else:
-                    reason = gate.blocked_reason(p["name"], task) or ""
-                default_model = str(p.get("default_model") or "")
-                options.append({"provider": p["name"], "model": default_model, "available": not reason, "reason": reason,
-                                "label": f"{p.get('label') or p['name']} · {default_model or 'Standard'} · API"})
+            options = option_lists(task)
             current = next((o for o in options if o["provider"] == provider
                             and (o["model"] == model or provider != "ollama")), None)
             note = ""
@@ -3426,6 +3416,99 @@ class TrinityCore:
             choices.append({"task": task, "label": label, "provider": provider, "model": model,
                             "available": not note, "note": note, "options": options})
         return choices
+
+    def _target_options(self):
+        """Wählbare Ziele je task_type der Datenschleuse: installierte lokale Modelle und Cloud-Anbieter, gesperrte mit
+        Grund. Gibt eine Funktion task_type -> Optionen zurück (Anbieterstatus wird nur einmal abgefragt)."""
+        from backend.services.data_gate import DataGate
+
+        gate = DataGate(self.settings)
+        installed = [str(m) for m in self.health.get("models") or [] if str(m).strip()]
+        providers = [p for p in self.cloud.status() if isinstance(p, dict) and p.get("name")]
+
+        def options(task: str) -> list[dict]:
+            found = [{"provider": "ollama", "model": m, "label": f"{m} · lokal", "available": True, "reason": ""}
+                     for m in installed]
+            for p in providers:
+                if p.get("local_mode"):
+                    reason = "Betriebsmodell Lokal (in der Einrichtung änderbar)"
+                elif not p.get("key_set"):
+                    reason = "kein Key"
+                elif not p.get("enabled"):
+                    reason = "ausgeschaltet"
+                elif not p.get("sdk_available"):
+                    reason = "Python-Paket fehlt"
+                else:
+                    reason = gate.blocked_reason(p["name"], task) or ""
+                default_model = str(p.get("default_model") or "")
+                found.append({"provider": p["name"], "model": default_model, "available": not reason, "reason": reason,
+                              "label": f"{p.get('label') or p['name']} · {default_model or 'Standard'} · API"})
+            return found
+
+        return options
+
+    # --- Hierarchie der Sekretär-Vordertür (Anhang D.2, D.10 Schritt 3b) ---------
+    def _chain_choices(self) -> list[dict]:
+        """Je Weichen-Klasse eine geordnete Kette von Zielen (`front_door.chains`). Ohne eigene Kette die
+        Voreinstellung nach Keys und Betriebsmodell: Wissensfragen zuerst Groq, wenn erlaubt, sonst lokal.
+        Gesperrte Ziele bleiben sichtbar, aber ausgegraut; „lokal“ verlässt den PC nie."""
+        option_lists = self._target_options()
+        saved = cfg_get(self.settings, "front_door.chains", {}) or {}
+        primary = {"provider": "ollama", "model": self.router.primary_model}
+        result = []
+        for klass, label, gate_task in FRONT_DOOR_CHAINS:
+            options = option_lists(gate_task)
+            if klass == "lokal":
+                options = [o if o["provider"] == "ollama" else {
+                    **o, "available": False, "reason": "Gespräch und Persönliches bleiben auf dem PC"} for o in options]
+            usable = {(o["provider"], o["model"]) for o in options if o["available"]}
+            chain = saved.get(klass) if isinstance(saved, dict) else None
+            if not isinstance(chain, list) or not chain:
+                groq = next((o for o in options if o["provider"] == "groq" and o["available"]), None)
+                chain = ([{"provider": "groq", "model": groq["model"]}] if klass == "wissen" and groq else []) + [primary]
+            entries = []
+            for entry in chain:
+                if not isinstance(entry, dict):
+                    continue
+                key = (str(entry.get("provider") or ""), str(entry.get("model") or ""))
+                option = next((o for o in options if (o["provider"], o["model"]) == key), None)
+                entries.append({"provider": key[0], "model": key[1],
+                                "label": option["label"] if option else f"{key[0]} {key[1]}".strip(),
+                                "available": key in usable,
+                                "reason": "" if key in usable else (option or {}).get("reason") or "nicht verfügbar"})
+            result.append({"klass": klass, "label": label, "chain": entries, "options": options})
+        return result
+
+    async def _ws_chain_set(self, ws, data) -> None:
+        klass, chain = data.get("klass"), data.get("chain")
+        choice = next((c for c in await self._in_executor(self._chain_choices) if c["klass"] == klass), None)
+        allowed = {(o["provider"], o["model"]) for o in (choice or {}).get("options", []) if o["available"]}
+        entries = []
+        if isinstance(chain, list):
+            entries = [(str(e.get("provider") or ""), str(e.get("model") or "")) for e in chain if isinstance(e, dict)]
+        if choice is None:
+            problem = "unbekannte Klasse"
+        elif not entries:
+            problem = "die Kette ist leer"
+        elif len(set(entries)) != len(entries):
+            problem = "ein Ziel ist doppelt"
+        elif any(e not in allowed for e in entries):
+            problem = "ein Ziel ist gesperrt oder unbekannt"
+        else:
+            problem = ""
+        if problem:
+            await self._reply(ws, {"type": "chain_saved", "klass": klass, "ok": False,
+                                   "message": f"Nicht gespeichert: {problem}."})
+            return
+        value = [{"provider": p, "model": m} for p, m in entries]
+        ok = await self._in_executor(update_settings, {"front_door": {"chains": {klass: value}}})
+        if ok:
+            self.settings.setdefault("front_door", {}).setdefault("chains", {})[klass] = value
+        self_optimize.log_event("chain_changed", klass=klass, chain=value, ok=bool(ok))
+        message = f"{choice['label']}: " + " → ".join(f"{p} {m}".strip() for p, m in entries)
+        await self._reply(ws, {"type": "chain_saved", "klass": klass, "ok": bool(ok),
+                               "message": message if ok else "Speichern fehlgeschlagen."})
+        await self._reply(ws, {"type": "providers_info", **await self._in_executor(self._providers_info)})
 
     # --- Hardware und Modelle (Zieldatei 7.1 Kriterium 6, 2026-11-07) -----
     def _hardware_info(self) -> dict:

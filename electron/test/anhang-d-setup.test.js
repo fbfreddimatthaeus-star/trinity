@@ -218,3 +218,17 @@ describe("Piper als Standardstimme (Nutzer-Entscheidung 2026-11-09)", () => {
     assert.match(js, /piper_voice: v\.piperVoice, engine: radioValue\("tts"\)/);
   });
 });
+
+describe("Hierarchie der Vordertür im Models-Panel (D.2, D.10 Schritt 3b)", () => {
+  const js = read("renderer", "panel-models.js");
+  it("eigener Abschnitt, Ketten aus providers_info, Speichern als chain_set", () => {
+    assert.match(js, /P\.section\("Hierarchie \(Sekretär\)"/);
+    assert.match(js, /for \(const c of info\.chains \|\| \[\]\) refs\.chains\.appendChild\(chainRow\(ctx, c\)\)/);
+    assert.match(js, /ctx\.send\(\{ type: "chain_set", klass: c\.klass, chain: chain\.map\(\(\{ provider, model \}\) => \(\{ provider, model \}\)\) \}\)/);
+    assert.match(js, /"routing_saved", "chain_saved"\]/);
+  });
+  it("gesperrte Ziele sind nicht wählbar und zeigen ihren Grund", () => {
+    assert.match(js, /opt\.disabled = !o\.available;\s+add\.appendChild\(opt\);/);
+    assert.match(js, /e\.available === false \? ` — \$\{e\.reason \|\| "gesperrt"\}`/);
+  });
+});

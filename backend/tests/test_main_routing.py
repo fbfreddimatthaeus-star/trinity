@@ -118,3 +118,41 @@ def test_appearance_settings_are_choices_or_a_checked_color():
     for bad in ("red", "#abc", "#AABBCC;}body{", "url(x)"):
         assert ask(core, {"type": "settings_update", "key": "appearance.accent", "value": bad})[0]["ok"] is False
     assert ask(core, {"type": "settings_update", "key": "appearance.preset", "value": "neon"})[0]["ok"] is False
+
+
+# ---- Hierarchie der Sekretär-Vordertür (Anhang D.2, D.10 Schritt 3b) ----
+def _chains(core):
+    return {c["klass"]: c for c in ask(core, {"type": "providers_get"})[0]["chains"]}
+
+
+def test_default_chains_follow_keys_and_keep_personal_local():
+    core = _core()
+    chains = _chains(core)
+    assert list(chains) == ["lokal", "wissen", "denken", "code", "gross"]
+    assert [e["provider"] for e in chains["wissen"]["chain"]] == ["groq", "ollama"]   # Groq erlaubt -> zuerst
+    assert [e["provider"] for e in chains["denken"]["chain"]] == ["ollama"]
+    assert all(not o["available"] for o in chains["lokal"]["options"] if o["provider"] != "ollama")
+    gemini = _option(chains["gross"], "gemini")
+    assert gemini["available"] or "Dateien" in gemini["reason"]                      # Dokumente nach der Schleuse
+    assert not _option(chains["wissen"], "gemini")["available"]                       # Gespräche nie zu Gemini
+
+
+def test_chain_set_saves_only_allowed_unique_targets(monkeypatch):
+    core = _core()
+    saved = {}
+    monkeypatch.setattr("backend.main.update_settings", lambda patch: saved.update(patch) or True)
+    bad = [
+        {"klass": "lokal", "chain": [{"provider": "groq", "model": _option(_chains(core)["lokal"], "groq")["model"]}]},
+        {"klass": "wissen", "chain": []},
+        {"klass": "wissen", "chain": [{"provider": "ollama", "model": "qwen2.5:7b"}] * 2},
+        {"klass": "unbekannt", "chain": [{"provider": "ollama", "model": "qwen2.5:7b"}]},
+    ]
+    for payload in bad:
+        reply = ask(core, {"type": "chain_set", **payload})[0]
+        assert reply["type"] == "chain_saved" and reply["ok"] is False, payload
+    assert saved == {}
+    good = [{"provider": "ollama", "model": "llama3.1:8b"}, {"provider": "ollama", "model": "qwen2.5:7b"}]
+    reply = ask(core, {"type": "chain_set", "klass": "denken", "chain": good})[0]
+    assert reply["ok"] is True and "llama3.1:8b" in reply["message"]
+    assert saved == {"front_door": {"chains": {"denken": good}}}
+    assert [e["model"] for e in _chains(core)["denken"]["chain"]] == ["llama3.1:8b", "qwen2.5:7b"]

@@ -603,3 +603,15 @@
 - **Befund und Fix:** „Was ist der Unterschied zwischen Wetter und Klima?“ lief in den Wetterbericht. Wissensfragen über Wetter (Unterschied, Definition, wie entsteht) sind jetzt Gespräch, „Wie wird das Wetter morgen?“ bleibt Wetter.
 - **Tests:** neu `backend/tests/test_front_door.py` (11). Backend 3108 passed; Electron 419; `settings.json` unverändert.
 - **Nächster Schritt:** 3b Hierarchie (je Klasse eine Kette im Models-Panel).
+
+
+### 2026-11-09 — Hierarchie der Vordertür im Models-Panel (Anhang D.10 Schritt 3b)
+
+- **Ketten:** Je Klasse der Weiche (Gespräch und Persönliches, Wissensfragen, Rechnen und Logik, Code im Gespräch, lange Dokumente) eine geordnete Liste von Zielen in `front_door.chains`. Im Panel „Models“ neuer Abschnitt „Hierarchie (Sekretär)“: Ziele hinzufügen, mit ↑/↓ umsortieren, entfernen, speichern.
+- **Freigabe:** Wählbar ist nur, was Key, Betriebsmodell und Datenschleuse erlauben; gesperrte Ziele stehen ausgegraut mit Grund in der Auswahl. „Gespräch und Persönliches“ kann nur lokale Modelle enthalten. Das Backend prüft beim Speichern noch einmal: keine leere Kette, keine doppelten, keine gesperrten Ziele.
+- **Voreinstellung** (ohne eigene Kette, D.2 „im Setup nur eine Voreinstellung nach Hardware und Keys“): Wissensfragen zuerst Groq, wenn erlaubt, dann das lokale Hauptmodell; alle anderen Klassen nur lokal.
+- **Noch nicht aktiv:** Die Antworten nutzen die Ketten erst ab 3c.
+- **Aufgeräumt:** Die Liste der wählbaren Ziele (`_target_options`) teilen sich jetzt „Modell je Aufgabe“ und die Hierarchie.
+- **Nicht live geprüft:** das Panel im laufenden Fenster (nur Tests der Nachrichten und des Aufbaus).
+- **Tests:** 2 neue in `test_main_routing.py` (Voreinstellung und Sperren, Speichern nur erlaubter Ziele), 2 in `anhang-d-setup.test.js`. Backend 3110 passed; Electron 421; `settings.json` unverändert.
+- **Nächster Schritt:** 3c — Vordertür an die Antworten anschließen: Klasse aus der Weiche, Ziel aus der Kette, Rückfall auf das nächste freigegebene Ziel, Persönliches (`private`) bleibt lokal, Stilvorgabe geht mit; ersetzt den Groq-Direktweg.

@@ -109,6 +109,62 @@
     ]);
   }
 
+  // Anhang D.2 / D.10 Schritt 3b: je Klasse der Vordertür eine geordnete Kette; gesperrte Ziele ausgegraut mit Grund
+  function chainRow(ctx, c) {
+    const chain = (c.chain || []).map((e) => ({ ...e }));
+    const list = h("div", { class: "sp-list" });
+    const add = h("select", { class: "sp-select sp-grow", attrs: { "aria-label": `Ziel hinzufügen: ${c.label}` } });
+    const status = statusLine(`_chain_${c.klass}`);
+    const move = (i, step) => {
+      const j = i + step;
+      if (j < 0 || j >= chain.length) return;
+      [chain[i], chain[j]] = [chain[j], chain[i]];
+      draw();
+    };
+    function draw() {
+      clear(list);
+      chain.forEach((e, i) => {
+        const text = `${i + 1}. ${e.label || `${e.provider} ${e.model}`}${e.available === false ? ` — ${e.reason || "gesperrt"}` : ""}`;
+        list.appendChild(h("div", { class: "sp-row" }, [
+          h("span", { class: e.available === false ? "sp-grow sp-muted" : "sp-grow", text }),
+          h("button", { class: "sp-btn", type: "button", text: "↑", attrs: { "aria-label": "nach oben" }, on: { click: () => move(i, -1) } }),
+          h("button", { class: "sp-btn", type: "button", text: "↓", attrs: { "aria-label": "nach unten" }, on: { click: () => move(i, 1) } }),
+          h("button", { class: "sp-btn", type: "button", text: "✕", attrs: { "aria-label": "entfernen" },
+            on: { click: () => { chain.splice(i, 1); draw(); } } }),
+        ]));
+      });
+      clear(add);
+      add.appendChild(h("option", { value: "", text: "Ziel hinzufügen …" }));
+      for (const o of c.options || []) {
+        if (chain.some((e) => e.provider === o.provider && e.model === o.model)) continue;
+        const opt = h("option", { value: JSON.stringify([o.provider, o.model]), text: o.available ? o.label : `${o.label} — ${o.reason}` });
+        opt.disabled = !o.available;
+        add.appendChild(opt);
+      }
+    }
+    add.addEventListener("change", () => {
+      if (!add.value) return;
+      const [provider, model] = JSON.parse(add.value);
+      const o = (c.options || []).find((x) => x.provider === provider && x.model === model) || {};
+      chain.push({ provider, model, label: o.label, available: true });
+      draw();
+    });
+    const saveBtn = h("button", {
+      class: "sp-btn primary", type: "button", text: "Speichern",
+      on: { click: () => {
+        note(`_chain_${c.klass}`, "Speichere …", "");
+        ctx.send({ type: "chain_set", klass: c.klass, chain: chain.map(({ provider, model }) => ({ provider, model })) });
+      } },
+    });
+    draw();
+    return h("div", { class: "sp-card" }, [
+      h("span", { class: "sp-card-title", text: c.label }),
+      list,
+      h("div", { class: "sp-row" }, [add, saveBtn]),
+      status,
+    ]);
+  }
+
   function render(ctx) {
     if (!refs || !lastInfo) return;
     const info = lastInfo;
@@ -130,6 +186,10 @@
     // --- Modell je Aufgabe (Zieldatei 7.1 Kriterium 4, 2026-11-07) ---
     clear(refs.tasks);
     for (const c of info.task_routing || []) refs.tasks.appendChild(taskRow(ctx, c));
+
+    // --- Hierarchie der Vordertür (Anhang D.2, D.10 Schritt 3b) ---
+    clear(refs.chains);
+    for (const c of info.chains || []) refs.chains.appendChild(chainRow(ctx, c));
 
     // --- Lokal ---
     clear(refs.local);
@@ -335,19 +395,24 @@
   P.register("models", {
     title: "Models",
     subtitle: "Lokale Modelle, Cloud-Provider und Routing",
-    messages: ["providers_info", "provider_test_result", "provider_models_result", "fugu_info", "fugu_mode_saved", "colibri_test_result", "fugu_progress", "fugu_result", "routing_saved"],
+    messages: ["providers_info", "provider_test_result", "provider_models_result", "fugu_info", "fugu_mode_saved", "colibri_test_result", "fugu_progress", "fugu_result", "routing_saved", "chain_saved"],
     open(ctx) {
       const mode = h("div", { class: "sp-list" });
       const local = h("div", { class: "sp-list" });
       const providers = h("div", { class: "sp-list" }, [h("div", { class: "sp-empty", text: "Lade Provider …" })]);
       const fugu = h("div", { class: "sp-list" });
       const tasks = h("div", { class: "sp-list" });
-      refs = { mode, tasks, local, providers, fugu };
+      const chains = h("div", { class: "sp-list" });
+      refs = { mode, tasks, chains, local, providers, fugu };
       ctx.body.append(
         P.section("Routing-Modus", [mode]),
         P.section("Modell je Aufgabe", [
           h("div", { class: "sp-muted sp-small", text: "Lokal bleibt alles auf dem PC. Cloud-Anbieter nur mit Key und nur, wenn die Datenschleuse den Weg für diese Aufgabe erlaubt." }),
           tasks,
+        ]),
+        P.section("Hierarchie (Sekretär)", [
+          h("div", { class: "sp-muted sp-small", text: "Wer eine Aufgabe bekommt, der Reihe nach: fällt das erste Ziel aus, übernimmt das nächste. Nur freigegebene Ziele; Gespräch und Persönliches bleiben immer auf dem PC." }),
+          chains,
         ]),
         P.section("Lokal (Ollama)", [local]),
         P.section("Cloud-Provider", [
@@ -370,6 +435,10 @@
         lastInfo = data;
         modelLists.clear();   // nach Speichern/Neuladen: Key oder Modell kann sich geändert haben
         if (ctx.isOpen("models")) render(ctx);
+        return;
+      }
+      if (data.type === "chain_saved") {
+        note(`_chain_${data.klass}`, data.message || (data.ok ? "Gespeichert." : "Nicht gespeichert."), data.ok ? "ok" : "err");
         return;
       }
       if (data.type === "routing_saved") {
