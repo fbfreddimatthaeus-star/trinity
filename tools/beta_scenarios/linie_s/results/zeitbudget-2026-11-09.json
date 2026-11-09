@@ -1,0 +1,108 @@
+{
+ "zeilen": [
+  {
+   "klasse": "lokal",
+   "frage": "Hallo, wie geht's dir heute?",
+   "rueckmeldung": 0.0,
+   "erstes_wort": 0.39,
+   "fertig": 0.61,
+   "quelle": "ollama-qwen2.5:7b",
+   "antwort": "Hallo! Heute ist ein guter Tag. Wie geht es dir?"
+  },
+  {
+   "klasse": "lokal",
+   "frage": "Erzähl mir einen Witz",
+   "rueckmeldung": 0.0,
+   "erstes_wort": 0.56,
+   "fertig": 1.09,
+   "quelle": "ollama-qwen2.5:7b",
+   "antwort": "Warum hat die Kugel nicht gewollt, dass man sie in den Kühlschrank stellt? Weil "
+  },
+  {
+   "klasse": "lokal",
+   "frage": "Was hältst du von Katzen?",
+   "rueckmeldung": 0.0,
+   "erstes_wort": 1.27,
+   "fertig": 1.99,
+   "quelle": "ollama-qwen2.5:7b",
+   "antwort": "Ich denke, Katzen sind wunderbare Haustiere. Sie sind intelligent und können seh"
+  },
+  {
+   "klasse": "wissen",
+   "frage": "Was ist die Hauptstadt von Australien?",
+   "rueckmeldung": 0.0,
+   "erstes_wort": 3.23,
+   "fertig": 3.38,
+   "quelle": "ollama-qwen2.5:7b",
+   "antwort": "Die Hauptstadt von Australien ist Canberra."
+  },
+  {
+   "klasse": "wissen",
+   "frage": "Warum ist der Himmel blau?",
+   "rueckmeldung": 0.0,
+   "erstes_wort": 0.42,
+   "fertig": 3.88,
+   "quelle": "ollama-qwen2.5:7b",
+   "antwort": "Der Himmel erscheint blau, weil das sichtbare Licht mit kürzeren Wellenlängen wi"
+  },
+  {
+   "klasse": "wissen",
+   "frage": "Wer hat Faust geschrieben?",
+   "rueckmeldung": 0.02,
+   "erstes_wort": 0.42,
+   "fertig": 0.83,
+   "quelle": "ollama-qwen2.5:7b",
+   "antwort": "Faust wurde von Johann Wolfgang von Goethe geschrieben. Er schuf diese berühmte "
+  },
+  {
+   "klasse": "denken",
+   "frage": "Was ist 17 mal 23?",
+   "rueckmeldung": 0.0,
+   "erstes_wort": 0.38,
+   "fertig": 0.58,
+   "quelle": "ollama-qwen2.5:7b",
+   "antwort": "17 mal 23 ist 391."
+  },
+  {
+   "klasse": "denken",
+   "frage": "Wie viel sind 15 Prozent von 240 Euro?",
+   "rueckmeldung": 0.0,
+   "erstes_wort": 0.41,
+   "fertig": 0.62,
+   "quelle": "ollama-qwen2.5:7b",
+   "antwort": "15% von 240 Euro sind 36 Euro."
+  },
+  {
+   "klasse": "code",
+   "frage": "Was macht eine for-Schleife in Python?",
+   "rueckmeldung": 0.0,
+   "erstes_wort": 0.38,
+   "fertig": 2.58,
+   "quelle": "ollama-qwen2.5:7b",
+   "antwort": "Eine `for-Schleife` in Python wird verwendet, um eine Anweisung oder eine Reihe "
+  }
+ ],
+ "zusammenfassung": {
+  "rueckmeldung": {
+   "median": 0.0,
+   "max": 0.02,
+   "ziel": 1.0,
+   "im_ziel": 9,
+   "anzahl": 9
+  },
+  "lokal": {
+   "median": 0.4,
+   "max": 1.27,
+   "ziel": 3.0,
+   "im_ziel": 6,
+   "anzahl": 6
+  },
+  "spezialist": {
+   "median": 0.42,
+   "max": 3.23,
+   "ziel": 6.0,
+   "im_ziel": 3,
+   "anzahl": 3
+  }
+ }
+}
