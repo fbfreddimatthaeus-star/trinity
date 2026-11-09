@@ -25,11 +25,12 @@ const TERMS_VERSION = "2026-11-09";   // Stand von Datenschutz-Entwurf und Lizen
 // Verhalten beim Einstieg (D.5): nur Auswahlfelder, dazu optional ein Name
 const BEHAVIOR_OPTIONS = { address: ["du", "sie"], tone: ["locker", "sachlich"], length: ["kurz", "ausfuehrlich"] };
 const NAME_PATTERN = /^[A-Za-zÀ-ÖØ-öø-ÿ][A-Za-zÀ-ÖØ-öø-ÿ' .-]{0,39}$/;
-const TTS_ENGINES = ["pyttsx3", "xtts"];
+const TTS_ENGINES = ["piper", "pyttsx3", "xtts"];   // Piper ist Standard (Nutzer-Entscheidung 2026-11-09)
 // Anhang D.7: Stimme — feste Stufen (Backend: tts_service.RATES/PITCHES/ENGLISH_VOICES), Windows-Stimme als Token-Name
 const VOICE_RATES = ["langsam", "normal", "schnell"];
 const VOICE_PITCHES = ["tief", "normal", "hoch"];
 const ENGLISH_VOICES = ["af_heart", "am_michael"];
+const PIPER_VOICES = ["de_DE-kerstin-low", "de_DE-thorsten-medium"];
 const VOICE_TOKEN = /^[A-Za-z0-9_.-]{0,80}$/;
 const KEY_PATTERN = /^sk-ant-[A-Za-z0-9_-]{10,}$/;
 // Zieldatei 1.1: Standard ist Lokal; ein Wechsel nur durch aktive Wahl des Nutzers
@@ -125,12 +126,13 @@ function currentValues(settings) {
       : ({ hybrid: "mixed", cloud_first: "cloud" }[settings && settings.routing_mode] || "local"),
     microphone: stt.input_device ? String(stt.input_device) : null,
     vaultPath: memory.vault_path ? String(memory.vault_path) : DEFAULT_VAULT_PATH,
-    ttsEngine: TTS_ENGINES.includes(tts.engine) ? tts.engine : "pyttsx3",
+    ttsEngine: TTS_ENGINES.includes(tts.engine) ? tts.engine : "piper",
     voice: {
       voiceDe: typeof tts.voice_de === "string" && VOICE_TOKEN.test(tts.voice_de) ? tts.voice_de : "",
       rate: VOICE_RATES.includes(tts.rate) ? tts.rate : "normal",
       pitch: VOICE_PITCHES.includes(tts.pitch) ? tts.pitch : "normal",
       voiceEn: ENGLISH_VOICES.includes(tts.kokoro && tts.kokoro.voice_en) ? tts.kokoro.voice_en : "af_heart",
+      piperVoice: PIPER_VOICES.includes(tts.piper && tts.piper.voice) ? tts.piper.voice : PIPER_VOICES[0],
     },
     ageConfirmed: setup.age_confirmed === true,
     behavior: validBehavior(setup.behavior)
@@ -267,8 +269,9 @@ function buildPatch(answers, { markCompleted = true, settings = {} } = {}) {
   if (input.voice !== undefined) {
     const v = input.voice && typeof input.voice === "object" ? input.voice : {};
     if (typeof v.voiceDe === "string" && VOICE_TOKEN.test(v.voiceDe) && VOICE_RATES.includes(v.rate)
-        && VOICE_PITCHES.includes(v.pitch) && ENGLISH_VOICES.includes(v.voiceEn)) {
-      patch.tts = { ...(patch.tts || {}), voice_de: v.voiceDe, rate: v.rate, pitch: v.pitch, kokoro: { voice_en: v.voiceEn } };
+        && VOICE_PITCHES.includes(v.pitch) && ENGLISH_VOICES.includes(v.voiceEn) && PIPER_VOICES.includes(v.piperVoice)) {
+      patch.tts = { ...(patch.tts || {}), voice_de: v.voiceDe, rate: v.rate, pitch: v.pitch, kokoro: { voice_en: v.voiceEn },
+        piper: { voice: v.piperVoice } };
     } else {
       errors.voice = "Unbekannte Stimme, Tempo oder Tonhöhe.";
     }

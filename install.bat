@@ -189,6 +189,14 @@ if "%OPTIONAL%"=="yes" (
     echo  - Optionale Pakete uebersprungen ^(nachholen mit install.bat /full^).
 )
 
+rem Anhang D.7: deutsche Standardstimme (Piper, ca. 67 MB, Hash-geprueft). Schlaegt das fehl,
+rem spricht Trinity mit der Windows-Stimme - im Setup laesst sich die Stimme spaeter laden.
+echo  - Lade deutsche Stimme ^(Piper Kerstin, ca. 67 MB^) ...
+"venv\Scripts\python.exe" -m backend.services.piper_voices de_DE-kerstin-low
+if errorlevel 1 (
+    echo    [HINWEIS] Die Stimme konnte nicht geladen werden - Trinity spricht solange mit der Windows-Stimme.
+)
+
 rem Optional: gesprochenes Wake-Word "Hey Jarvis". Schlaegt die Installation fehl,
 rem bleibt Win+J als Einstieg - deshalb nur eine Warnung, kein Abbruch.
 echo  - Installiere optionales Wake-Word-Paket ...

@@ -174,3 +174,78 @@ def test_setup_info_lists_the_voices(monkeypatch):
     assert sent[0]["windows_voices"][0]["id"] == "TTS_X"
     assert [v["id"] for v in sent[0]["english_voices"]] == ["af_heart", "am_michael"]
     assert threading.active_count() >= 1
+
+
+# ---- Piper als Standard für Deutsch (Nutzer-Entscheidung 2026-11-09) ----
+def test_piper_is_the_default_and_falls_back_to_the_windows_voice():
+    svc = TTSService({})
+    assert svc.engine == "piper" and svc.piper_voice == "de_DE-kerstin-low"
+    svc._speak_piper = MagicMock(side_effect=RuntimeError("Stimme fehlt"))
+    svc._speak_pyttsx3 = MagicMock(return_value=True)
+    assert svc.speak("Hallo, wie geht es dir?") is True
+    svc._speak_piper.assert_called_once()
+    svc._speak_pyttsx3.assert_called_once()
+
+
+def test_piper_voice_choice_and_tempo():
+    svc = TTSService({"tts": {"engine": "piper", "rate": "langsam", "piper": {"voice": "de_DE-thorsten-medium"}}})
+    assert svc.piper_voice == "de_DE-thorsten-medium"
+    svc._piper = MagicMock()
+    svc._piper.generate.return_value = types.SimpleNamespace(samples=[0.1, 0.2], sample_rate=22050)
+    samples, rate = svc._piper_synth("Hallo.")
+    assert rate == 22050 and samples.dtype == np.float32
+    assert svc._piper.generate.call_args.kwargs["speed"] == pytest.approx(0.9)
+    svc.apply_voice({"piper": {"voice": "..\\boese"}})   # nur die beiden festen Stimmen
+    assert svc.piper_voice == "de_DE-thorsten-medium"
+
+
+def test_missing_piper_voice_is_not_loaded(monkeypatch):
+    from backend.services import piper_voices
+
+    monkeypatch.setattr(piper_voices, "installed", lambda voice: False)
+    assert TTSService({})._ensure_piper_loaded() is False
+
+
+def test_piper_download_checks_the_hash_and_extracts_only_into_its_folder(monkeypatch, tmp_path):
+    import io
+    import tarfile
+
+    from backend.services import piper_voices
+
+    monkeypatch.setattr(piper_voices, "MODEL_DIR", tmp_path)
+    buffer = io.BytesIO()
+    with tarfile.open(fileobj=buffer, mode="w:bz2") as tar:
+        for name, data in (("vits-piper-de_DE-kerstin-low/de_DE-kerstin-low.onnx", b"m"),
+                           ("vits-piper-de_DE-kerstin-low/tokens.txt", b"t"),
+                           ("vits-piper-de_DE-kerstin-low/espeak-ng-data/de_dict", b"d"),
+                           ("vits-piper-de_DE-kerstin-low/../../ausbruch.txt", b"x")):
+            info = tarfile.TarInfo(name)
+            info.size = len(data)
+            tar.addfile(info, io.BytesIO(data))
+    body = buffer.getvalue()
+
+    class Response:
+        headers = {"content-length": str(len(body))}
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *exc):
+            return False
+
+        def raise_for_status(self):
+            pass
+
+        def iter_content(self, chunk_size):
+            yield body
+
+    # falscher Hash: verworfen, nichts entpackt
+    ok, message = piper_voices.download("de_DE-kerstin-low", get=lambda *a, **k: Response())
+    assert not ok and "beschädigt" in message and not (tmp_path / "de_DE-kerstin-low").exists()
+    # richtiger Hash, aber ein Eintrag will aus dem Ordner: abgelehnt
+    import hashlib
+    monkeypatch.setitem(piper_voices.VOICES["de_DE-kerstin-low"], "sha256", hashlib.sha256(body).hexdigest())
+    ok, _ = piper_voices.download("de_DE-kerstin-low", get=lambda *a, **k: Response())
+    assert not ok and not (tmp_path.parent / "ausbruch.txt").exists()
+    assert not list(tmp_path.glob("*.part"))
+    assert piper_voices.download("gibt-es-nicht")[0] is False

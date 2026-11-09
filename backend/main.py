@@ -49,7 +49,7 @@ from backend.services.cloud_llm_service import CloudLLMService
 from backend.services.code_gen_service import CodeGenService
 from backend.services.codebase_learner import CodebaseLearner
 from backend.services.codebase_rag import CodebaseRAG
-from backend.services import keystore, ollama_repair, setup_profile, user_messages
+from backend.services import keystore, ollama_repair, piper_voices, setup_profile, user_messages
 from backend.services import attachments as file_attachments
 from backend.services.colibri_service import ColibriService
 from backend.services.config import DEFAULT_PRIMARY_MODEL
@@ -233,7 +233,7 @@ PANEL_SETTINGS: dict[str, tuple] = {
     "proactive.enabled": (bool, True, True),
     "response.two_stage_enabled": (bool, True, True),
     "llm.streaming_enabled": (bool, True, False),
-    "tts.engine": (("pyttsx3", "xtts"), True, "xtts"),
+    "tts.engine": (("piper", "pyttsx3", "xtts"), True, "piper"),
     # Anhang D.7: Tempo und Tonhöhe der Stimme, live
     "tts.rate": (("langsam", "normal", "schnell"), True, "normal"),
     "tts.pitch": (("tief", "normal", "hoch"), True, "normal"),
@@ -2864,9 +2864,27 @@ class TrinityCore:
         """Anhang D.7 „Probe sprechen“: die Auswahl gilt sofort (bis zum Neustart, gespeichert wird erst mit „Fertig“),
         gesprochen wird ein fester Satz — über say_when_idle, also nie in ein offenes Mikrofon hinein."""
         voice_en = data.get("voice_en")
+        piper_voice = data.get("piper_voice")
         self.tts.apply_voice({"voice_de": data.get("voice_de"), "rate": data.get("rate"), "pitch": data.get("pitch"),
-                              "kokoro": {"voice_en": voice_en} if isinstance(voice_en, str) else {}})
+                              "kokoro": {"voice_en": voice_en} if isinstance(voice_en, str) else {},
+                              "piper": {"voice": piper_voice} if isinstance(piper_voice, str) else {}})
+        if data.get("engine") in ("piper", "pyttsx3"):
+            self.tts.engine = data["engine"]
         self.say_when_idle(self.PREVIEW_TEXT["en" if data.get("lang") == "en" else "de"])
+
+    def _piper_voice_get(self, voice) -> None:
+        """Anhang D.7: eine Piper-Stimme auf Knopfdruck laden (Setup), Fortschritt und Ergebnis per Broadcast."""
+        if voice not in piper_voices.VOICES:
+            self.broadcast({"type": "piper_voice_done", "voice": voice if isinstance(voice, str) else "", "ok": False,
+                            "message": "Diese Stimme kennt Trinity nicht."})
+            return
+
+        def run() -> None:
+            ok, message = piper_voices.download(voice, lambda fraction: self.broadcast(
+                {"type": "piper_voice_progress", "voice": voice, "fraction": round(fraction, 2)}))
+            self.broadcast({"type": "piper_voice_done", "voice": voice, "ok": ok, "message": message})
+
+        threading.Thread(target=run, name="task-piper-voice", daemon=True).start()
 
     def _mic_test(self, device: str | None) -> None:
         """Anhang D.7 Mikrofon-Test („Sprich einen Satz“) mit dem im Setup gewählten Gerät. Der Voice Loop pausiert
@@ -3070,6 +3088,8 @@ class TrinityCore:
             await self._send_setup_info(ws)
         elif msg_type == "tts_preview":
             self._tts_preview(data)
+        elif msg_type == "piper_voice_get":
+            self._piper_voice_get(data.get("voice"))
         elif msg_type == "mic_test":
             device = data.get("device")
             threading.Thread(target=self._mic_test, args=(device if isinstance(device, str) else None,),
@@ -3929,6 +3949,7 @@ class TrinityCore:
             # Anhang D.7: Stimmen für den Schritt Sprachausgabe
             "windows_voices": voices,
             "english_voices": [{"id": k, "label": v} for k, v in tts_service.ENGLISH_VOICES.items()],
+            "piper_voices": await loop.run_in_executor(None, piper_voices.catalog),
         }
         try:
             await ws.send(json.dumps(info))

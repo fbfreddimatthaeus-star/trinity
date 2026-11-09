@@ -67,7 +67,7 @@ def test_settings_get_lists_only_whitelisted_keys():
     assert reply["type"] == "settings_info"
     assert [s["key"] for s in reply["settings"]] == list(PANEL_SETTINGS)
     engine = next(s for s in reply["settings"] if s["key"] == "tts.engine")
-    assert engine["options"] == ["pyttsx3", "xtts"]
+    assert engine["options"] == ["piper", "pyttsx3", "xtts"]   # Piper seit 2026-11-09
 
 
 def test_settings_update_writes_settings_json_and_applies_live():

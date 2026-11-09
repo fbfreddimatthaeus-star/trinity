@@ -16,6 +16,9 @@ requests>=2.31.0
 
 # TTS — Standardstimme (Windows-Sprachausgabe). XTTS v2 ist optional.
 pyttsx3>=2.90
+# Piper-Stimmen für Deutsch (Anhang D.7, Nutzer-Entscheidung 2026-11-09: Standard). 2.x enthält keine
+# eSpeak-Aussprache mehr und kann Piper-Stimmen deshalb nicht sprechen — bei 1.x bleiben.
+sherpa-onnx>=1.12,<2
 
 # STT — faster-whisper bringt seinen eigenen Silero-VAD (ONNX, vad_filter=True)
 # mit, dafür ist kein PyTorch nötig.

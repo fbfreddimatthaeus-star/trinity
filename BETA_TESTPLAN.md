@@ -90,7 +90,7 @@ Es geht nicht darum, dass alles klappt, sondern dass wir erfahren, **wo es hakt*
 3. **Schritt 3 „Wie soll Trinity mit dir reden?“:** Wähle **„Sie“**, **„Sachlich“**, **„Kurz“**, **„Humor aus“** und trage bei „Dein Name“ einen Vornamen ein → „Weiter“.
 4. **Schritt 4 „Aussehen“:** Klicke auf **„Graphit Salbei“** — das Fenster färbt sich sofort grünlich. Klicke wieder auf **„Titanium Copper“** → „Weiter“.
 5. **Schritt 5 „Mikrofon“:** Wähle dein Mikrofon (im Zweifel „Standard-Mikrofon (Windows)“). Klicke **„Mikrofon testen“** und sag einen Satz, z. B. „Heute ist ein schöner Tag.“ → „Weiter“.
-6. **Schritt 6 „Sprachausgabe“:** „Windows-Stimme (Standard)“ lassen. Stelle **Tempo „Schnell“** und **Tonhöhe „Tief“** ein und klicke **„Probe sprechen“**, danach **„Probe Englisch“** mit „Männlich“. Stell danach alles wieder auf „Normal“ und „Weiblich“ → „Weiter“.
+6. **Schritt 6 „Sprachausgabe“:** „Natürliche Stimme (Piper, Standard)“ lassen, Stimme „Kerstin (weiblich)“. Klicke **„Probe sprechen“**. Wähle „Thorsten (männlich)“ → **„Stimme laden“** (ca. 67 MB) → „Probe sprechen“. Wähle dann „Windows-Stimme“, **Tempo „Schnell“**, **Tonhöhe „Tief“** → „Probe sprechen“, danach **„Probe Englisch“** mit „Männlich“. Stell zum Schluss wieder Piper, Kerstin, „Normal“ und „Weiblich“ ein → „Weiter“.
 7. **Schritt 7 „Cloud-Schlüssel (optional)“:** Klicke **„Ohne Key fortfahren“**.
 8. Warte, bis das Trinity-Fenster mit dem Chat da ist. Frag: *„Wie heiße ich?“*
 9. Schließe alles (Infobereich-Symbol → Rechtsklick → „Beenden“, Fenster „Trinity Backend“ schließen) und starte **erneut** mit `start-trinity.bat`.
@@ -98,7 +98,7 @@ Es geht nicht darum, dass alles klappt, sondern dass wir erfahren, **wo es hakt*
 **Das solltest du sehen und hören**
 - In Schritt 1 den Satz „Das ist eine Selbstauskunft — Trinity prüft das Alter nicht.“
 - In Schritt 5 nach dem Satz: **„Verstanden: „…““** mit deinem Satz (kleine Abweichungen sind in Ordnung). Bei Stille: „Ich habe nichts verstanden. Ist das richtige Mikrofon gewählt …“. Trinity antwortet dabei **nicht** auf deinen Testsatz.
-- In Schritt 6 spricht Trinity „Hallo, ich bin Trinity. So klinge ich mit diesen Einstellungen.“ hörbar schneller und tiefer, die englische Probe mit einer Männerstimme.
+- In Schritt 6 spricht Trinity „Hallo, ich bin Trinity. So klinge ich mit diesen Einstellungen.“ — mit Kerstin, dann mit Thorsten (nach „Thorsten (männlich) ist geladen.“), dann mit der Windows-Stimme hörbar schneller und tiefer; die englische Probe mit einer Männerstimme.
 - In Schritt 2 deine Grafikkarte und deinen Arbeitsspeicher, eine Empfehlung (z. B. „Deine Grafikkarte trägt beide lokalen Modelle gleichzeitig …“) und die Modelle `qwen2.5:7b` und `llama3.1:8b`. Läuft Ollama nicht, steht dort „Ollama läuft gerade nicht — Modelle lassen sich laden, sobald es läuft.“
 - Nach „Ohne Key fortfahren“ kurz „Gespeichert. Trinity startet neu…“.
 - Eine **Begrüßung**, gesprochen und im Chat: *„Hey, ich bin Trinity. Du kannst mich mit Win+J aktivieren oder einfach sprechen wenn das Mikrofon aktiv ist.“*

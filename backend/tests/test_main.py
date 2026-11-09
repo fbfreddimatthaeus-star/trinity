@@ -1342,12 +1342,14 @@ def test_get_setup_info_returns_microphones_and_xtts_availability(monkeypatch):
     monkeypatch.setattr(main_module, "list_input_devices", lambda: devices)
     monkeypatch.setattr(main_module.importlib.util, "find_spec", lambda name: object() if name == "TTS" else None)
     monkeypatch.setattr(main_module.tts_service, "list_windows_voices", lambda: [])  # Anhang D.7, eigener Test
+    monkeypatch.setattr(main_module.piper_voices, "catalog", lambda: [])
 
     ws = ws_message(core, {"type": "get_setup_info"})
 
     reply = json.loads(ws.send.call_args.args[0])
     assert reply == {"type": "setup_info", "audio_devices": devices, "xtts_available": True, "windows_voices": [],
-                     "english_voices": [{"id": "af_heart", "label": "weiblich"}, {"id": "am_michael", "label": "männlich"}]}
+                     "english_voices": [{"id": "af_heart", "label": "weiblich"}, {"id": "am_michael", "label": "männlich"}],
+                     "piper_voices": []}
 
 
 def test_get_setup_info_reports_missing_xtts(monkeypatch):

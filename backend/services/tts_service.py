@@ -41,7 +41,7 @@ import threading
 import time
 from pathlib import Path
 
-from backend.services import language
+from backend.services import language, piper_voices
 from backend.services.config import get as cfg_get
 
 logger = logging.getLogger("trinity.tts_service")
@@ -206,7 +206,7 @@ class TTSService:
     def __init__(self, settings: dict, local_llm_service=None):
         # "xtts" (Standard, Produktion) oder "pyttsx3" (schnelles Testen ohne
         # ~2GB-Modell-Ladezeit) — vorher totes Feld, hier erstmals ausgelesen.
-        self.engine = cfg_get(settings, "tts.engine", "xtts")
+        self.engine = cfg_get(settings, "tts.engine", "piper")   # Anhang D.7: Piper ist Standard (09.11.)
         self.language = cfg_get(settings, "tts.language", "de")
         self.speaker = cfg_get(settings, "tts.speaker", "Ana Florence")
         self.speaker_wav = cfg_get(settings, "tts.speaker_wav", None)
@@ -241,6 +241,11 @@ class TTSService:
             self.kokoro_speed = float(cfg_get(settings, "tts.kokoro.speed", 1.0))
         except (TypeError, ValueError):
             self.kokoro_speed = 1.0
+        # Anhang D.7 (Nutzer-Entscheidung 2026-11-09): Piper ist Standard für Deutsch, Windows-Stimme der Rückfall
+        self.piper_voice = piper_voices.DEFAULT_VOICE
+        self._piper = None
+        self._piper_loaded_voice = None
+        self._piper_lock = threading.Lock()
         self.apply_voice(cfg_get(settings, "tts", {}) or {})
         self._kokoro = None
         self._kokoro_style = None
@@ -279,6 +284,9 @@ class TTSService:
         voice_en = (tts.get("kokoro") or {}).get("voice_en") if isinstance(tts.get("kokoro"), dict) else None
         if voice_en in ENGLISH_VOICES:
             self.kokoro_voice_en = voice_en
+        piper_voice = (tts.get("piper") or {}).get("voice") if isinstance(tts.get("piper"), dict) else None
+        if piper_voice in piper_voices.VOICES:
+            self.piper_voice = piper_voice
 
     def _sapi_params(self) -> dict:
         return {"voice": self.voice_de, "rate": RATES[self.rate], "pitch": PITCHES[self.pitch]}
@@ -343,6 +351,55 @@ class TTSService:
     def _speak_kokoro(self, text: str, interrupt_event: threading.Event | None, english: bool = False) -> bool:
         if not self._ensure_kokoro_loaded():
             raise RuntimeError("kokoro nicht verfügbar")
+        return self._speak_sentences(text, interrupt_event, lambda sentence: self._kokoro_synth(sentence, english),
+                                     "kokoro")
+
+    # ------------------------------------------------------------------
+    # Piper (sherpa-onnx), Anhang D.7
+    # ------------------------------------------------------------------
+    def _ensure_piper_loaded(self) -> bool:
+        if self._piper is not None and self._piper_loaded_voice == self.piper_voice:
+            return True
+        with self._piper_lock:
+            voice = self.piper_voice
+            if self._piper is not None and self._piper_loaded_voice == voice:
+                return True
+            if not piper_voices.installed(voice):
+                logger.warning("Piper: Stimme %s fehlt (.tts_models/piper) — Rückfall Windows-Stimme", voice)
+                return False
+            try:
+                import sherpa_onnx
+
+                paths = piper_voices.files(voice)
+                config = sherpa_onnx.OfflineTtsConfig(model=sherpa_onnx.OfflineTtsModelConfig(
+                    vits=sherpa_onnx.OfflineTtsVitsModelConfig(model=str(paths["model"]), tokens=str(paths["tokens"]),
+                                                               data_dir=str(paths["data_dir"])),
+                    num_threads=2, provider="cpu"))
+                self._piper = sherpa_onnx.OfflineTts(config)
+                self._piper_loaded_voice = voice
+                logger.info("Piper: Stimme %s geladen", voice)
+                return True
+            except Exception as exc:  # noqa: BLE001 — Regel 4: Rückfall Windows-Stimme
+                logger.warning("Piper nicht ladbar (%s) — Rückfall Windows-Stimme", exc)
+                self._piper = None
+                return False
+
+    def _piper_synth(self, sentence: str):
+        import numpy as np
+
+        audio = self._piper.generate(sentence, sid=0, speed=KOKORO_SPEED[self.rate])
+        samples = np.asarray(audio.samples, dtype="float32")
+        if samples.size == 0:
+            raise RuntimeError("Piper lieferte keinen Ton")
+        return samples, audio.sample_rate
+
+    def _speak_piper(self, text: str, interrupt_event: threading.Event | None) -> bool:
+        if not self._ensure_piper_loaded():
+            raise RuntimeError("Piper nicht verfügbar")
+        return self._speak_sentences(text, interrupt_event, self._piper_synth, "piper")
+
+    def _speak_sentences(self, text: str, interrupt_event: threading.Event | None, synth, label: str) -> bool:
+        """Satzweise erzeugen und abspielen (erster Ton nach dem ersten Satz), jederzeit unterbrechbar."""
         import queue
 
         sentences = _split_sentences(text)
@@ -354,13 +411,13 @@ class TTSService:
                 for sentence in sentences:
                     if interrupt_event is not None and interrupt_event.is_set():
                         break
-                    chunks.put(self._kokoro_synth(sentence, english))
+                    chunks.put(synth(sentence))
             except Exception as exc:  # noqa: BLE001 — wird unten weitergereicht
                 failure.append(exc)
             finally:
                 chunks.put(None)
 
-        threading.Thread(target=produce, name="tts-kokoro", daemon=True).start()
+        threading.Thread(target=produce, name=f"tts-{label}", daemon=True).start()
         played = 0
         while True:
             item = chunks.get()
@@ -371,9 +428,9 @@ class TTSService:
                 return False
             played += 1
         if failure and played == 0:
-            raise RuntimeError(f"kokoro-Synthese fehlgeschlagen: {failure[0]}")
+            raise RuntimeError(f"{label}-Synthese fehlgeschlagen: {failure[0]}")
         if failure:
-            logger.warning("kokoro brach nach %d Sätzen ab: %s", played, failure[0])
+            logger.warning("%s brach nach %d Sätzen ab: %s", label, played, failure[0])
         return not (interrupt_event is not None and interrupt_event.is_set())
 
     # ------------------------------------------------------------------
@@ -617,6 +674,17 @@ class TTSService:
             except Exception as exc:  # noqa: BLE001 — Regel 4: weiter mit der normalen Kette
                 logger.warning("kokoro (Englisch) fehlgeschlagen (%s) — weiter mit %s", exc, self.engine)
         text = self._apply_pronunciation_map(text)
+
+        if (engine or self.engine) == "piper":
+            try:
+                return self._speak_piper(text, interrupt_event)
+            except Exception as exc:  # noqa: BLE001
+                logger.warning("Piper-Wiedergabe fehlgeschlagen (%s) — Rückfall Windows-Stimme", exc)
+            try:
+                return self._speak_pyttsx3(text, interrupt_event)
+            except Exception as exc:  # noqa: BLE001
+                logger.error("Auch pyttsx3-Rückfall fehlgeschlagen — Trinity bleibt stumm: %s", exc)
+                return False
 
         if (engine or self.engine) == "kokoro":
             try:

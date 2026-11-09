@@ -22,7 +22,7 @@
 - **Anhang D (Verkaufsprodukt) ist verbindlich** (Commit 09.11. auf deine Anweisung, mit Abgleich von 4.5, A.1 und 7.3).
 - **Anhang D.10 Schritt 1 (09.11.):** Setup in der Reihenfolge D.4 mit Willkommen (Selbstauskunft 18+), Verhalten (wird Verhaltens-Erweiterung, Name wird Fakt) und Aussehen (vier Voreinstellungen, Akzent, Schriftgröße, Kontrast, live in allen Fenstern); Test-Knopf je Schlüssel.
 - **D.9.3 und D.11 Ollama (09.11.):** Trinity startet einen hängenden oder fehlenden Ollama-Server selbst neu; das Setup installiert Ollama auf Knopfdruck (offizieller Installer, nur mit gültiger Signatur von Ollama Inc.).
-- **D.10 Schritt 2 (09.11.):** Stimme lokal im Setup: deutsche Windows-Stimme, englische Stimme weiblich/männlich, Tempo, Tonhöhe, „Probe sprechen“, Mikrofon-Test. Engine-Vergleich mit Piper gemessen, Entscheidung bei dir (siehe Verlauf).
+- **D.10 Schritt 2 (09.11.):** Stimme lokal im Setup: deutsche Windows-Stimme, englische Stimme weiblich/männlich, Tempo, Tonhöhe, „Probe sprechen“, Mikrofon-Test. Nach dem Vergleich ist Piper (Kerstin) die deutsche Standardstimme, die Windows-Stimme Rückfall (deine Entscheidung).
 - **Nächster Schritt:** D.10 Schritt 3 (Sekretär-Vordertür, Hierarchie-Panel, Weichen-Messung, Zeitbudget).
 
 ## Umgebung (dieser PC)
@@ -151,6 +151,7 @@
   - Anhang D committen und 4.5/A.1/7.3 angleichen. Altersangabe für 1.0: Selbstauskunft „mindestens 18“, Junior bleibt zurückgestellt. Weichen-Messung: 90 %, zweistufig bleibt aus. Ollama: Setup installiert auf Knopfdruck. Offen: Startsprache (Annahme Deutsch zuerst), Verkaufsmodell.
   - HUD nach deinem PDF „Trinity · HUD Redesign“ (Titanium Copper), alle Fenster, in Stufen. Die rahmenlose Fensterform bleibt (keine eigenen Fensterknöpfe).
   - Getrennte Schlüsselnamen je Installation: später. Lizenz- und Rechtsfragen kannst du noch nicht beantworten.
+  - Piper wird Standard für deutsche Antworten, die Windows-Stimme bleibt Rückfall (Stack-Änderung: die Zeile „Voice Out“ in CLAUDE.md passt du an). Weichen-Messung: Claude Code entwirft offenen und verdeckten Teil (der verdeckte ist damit Claude bekannt). Kurztour nach Vorschlag: Vorstellung, Nutzer spricht, echte kleine Aufgabe, Unterbrechen, „Entdecken“, etwa 100 s.
 - **Zurückgestellt:**
   - Funktionen: Gmail, Junior-Modus (Code), Alpaca, Distributed, Hand/Eye-Tracking.
   - Tests: WebAuthn-Fingerabdruck, Telegram-Whitelist mit fremdem Account, fremder PC, Claude live.
@@ -580,3 +581,15 @@
 - **Befund:** Die parallel laufende Backend-Suite und Messung wurden wegen knappem Arbeitsspeicher beendet; danach einzeln wiederholt.
 - **Tests:** neu `backend/tests/test_tts_voice.py` (11), Erweiterungen in `anhang-d-setup.test.js`, `setup-wizard.test.js`, `test_main.py`. Backend 3092 passed; Electron 417; `settings.json` unverändert.
 - **Nächster Schritt:** D.10 Schritt 3.
+
+### 2026-11-09 — Piper wird deutsche Standardstimme (deine Entscheidung nach dem Vergleich)
+
+- **Eingebaut:** Engine `piper` über sherpa-onnx 1.x (Apache-2.0, `<2` festgelegt: 2.x kann ohne eSpeak keine Piper-Stimmen sprechen). Stimmen Kerstin (weiblich, Standard) und Thorsten (männlich) aus den sherpa-onnx-Releases, je ca. 67 MB, gegen festen SHA-256 geprüft und nur in `.tts_models/piper/<stimme>/` entpackt (Pfade, die hinaus wollen, werden abgelehnt). Rückfall: Windows-Stimme, dann still.
+- **Laden:** `install.bat` lädt Kerstin (`python -m backend.services.piper_voices`), Thorsten auf Knopfdruck im Setup („Stimme laden“, mit Fortschritt). Fehlt die Stimme, spricht Trinity mit der Windows-Stimme. Die Portable-Instanz kopiert `.tts_models` mit.
+- **Setup:** „Natürliche Stimme (Piper, Standard)“ vorgewählt, Windows-Stimme und XTTS wählbar; Stimmenwahl Piper, Probe mit der gewählten Engine. Tempo wirkt auch bei Piper, Tonhöhe nur bei der Windows-Stimme. Panel: `tts.engine` kennt `piper`.
+- **Standard für neue Installationen:** `tts.engine: "piper"` in `settings.example.json` und in `TTSService`. Deine echte `settings.json` habe ich nicht angefasst (dort steht weiter deine Engine); umstellen kannst du im Panel oder über „Einrichtung öffnen…“.
+- **Geprüft:** kokoro und Piper laufen im selben Prozess (getrennte onnxruntime-Kopien, kein Konflikt), Kerstin ~0,1 s, Thorsten ~0,5 s je Satz auf dem Prozessor (Messung oben).
+- **Lizenz:** THIRD_PARTY_NOTICES ergänzt (Stimmen CC0, sherpa-onnx Apache-2.0 mit fest eingebautem eSpeak NG GPL-3.0 — gehört zu den offenen Rechtsfragen, wie schon espeak-ng bei kokoro).
+- **Braucht dich:** In `CLAUDE.md` steht unter Stack „Voice Out: … deutsche vorerst pyttsx3“. Das darf nur du ändern, Vorschlag: „Voice Out: Piper (sherpa-onnx 1.x, Stimme Kerstin) für Deutsch, kokoro-onnx (`af_heart`) für Englisch, Windows-Stimme (pyttsx3/SAPI) als Rückfall.“
+- **Tests:** 4 neue in `test_tts_voice.py` (Standard und Rückfall, Stimmwahl und Tempo, fehlende Stimme, Download mit Hash und Pfadschutz), Electron-Tests angepasst. `test_live_fixes.py`: „Ich spreche mit Piper.“ gilt jetzt als wahr (die Wahrheitsliste liest die Standard-Einstellungen), als fremde Engine prüft der Test ElevenLabs; die Wahrheitsliste selbst (Linie S) ist unverändert. Backend 3097 passed; Electron 419; `settings.json` unverändert.
+- **Nächster Schritt:** D.10 Schritt 3 (Sekretär-Vordertür, Hierarchie-Panel, Weichen-Messung mit von mir entworfenem offenem und verdecktem Teil, Zeitbudget).

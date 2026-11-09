@@ -305,10 +305,15 @@
       <div class="count"></div>
       <h1>Sprachausgabe</h1>
       <p>Wie soll Trinity sprechen?</p>
-      <label class="choice selected" id="tts-pyttsx3">
-        <input type="radio" name="tts" value="pyttsx3" checked />
-        <span class="title">Windows-Stimme (Standard)</span>
-        <span class="desc">Schnell und sofort einsatzbereit, klingt nach Windows-Systemstimme.</span>
+      <label class="choice selected" id="tts-piper">
+        <input type="radio" name="tts" value="piper" checked />
+        <span class="title">Natürliche Stimme (Piper, Standard)</span>
+        <span class="desc">Klingt natürlich, läuft auf dem Prozessor und antwortet sofort. Braucht eine geladene Stimme (ca. 67 MB).</span>
+      </label>
+      <label class="choice" id="tts-pyttsx3">
+        <input type="radio" name="tts" value="pyttsx3" />
+        <span class="title">Windows-Stimme</span>
+        <span class="desc">Sofort einsatzbereit, klingt nach Windows-Systemstimme. Trinity nutzt sie auch, wenn Piper einmal nicht geht.</span>
       </label>
       <label class="choice" id="tts-xtts">
         <input type="radio" name="tts" value="xtts" />
@@ -316,7 +321,13 @@
         <span class="desc" id="xtts-desc">Klingt deutlich natürlicher, ist aber ohne passende Grafikkarte langsam (mehrere Sekunden pro Satz) und lädt beim ersten Mal ca. 2 GB herunter.</span>
       </label>
       <!-- Anhang D.7: Stimme lokal — Stimme, Tempo, Tonhöhe, „Probe sprechen“ -->
-      <label for="voice-de">Deutsche Stimme (Windows)</label>
+      <label for="voice-piper">Deutsche Stimme (Piper)</label>
+      <div class="row" style="align-items:center">
+        <select id="voice-piper"></select>
+        <button class="btn ghost" id="piper-get" type="button" hidden>Stimme laden</button>
+      </div>
+      <div class="status" id="piper-status" aria-live="polite"></div>
+      <label for="voice-de">Windows-Stimme (auch Rückfall)</label>
       <select id="voice-de"><option value="">Windows-Standard</option></select>
       <label>Englische Stimme</label>
       <div class="seg" role="radiogroup" aria-label="Englische Stimme">
@@ -335,7 +346,7 @@
         <label class="choice selected"><input type="radio" name="pitch" value="normal" checked /><span class="title">Normal</span></label>
         <label class="choice"><input type="radio" name="pitch" value="hoch" /><span class="title">Hoch</span></label>
       </div>
-      <p class="hint">Die Tonhöhe gilt für die Windows-Stimme. Englische Antworten spricht Trinity mit einer eigenen Stimme (kokoro), dort wirkt nur das Tempo.</p>
+      <p class="hint">Die Tonhöhe gilt nur für die Windows-Stimme. Englische Antworten spricht Trinity mit einer eigenen Stimme (kokoro), dort wirkt nur das Tempo.</p>
       <div class="row" style="margin:6px 0">
         <button class="btn ghost" id="preview-de" type="button">Probe sprechen</button>
         <button class="btn ghost" id="preview-en" type="button">Probe Englisch</button>

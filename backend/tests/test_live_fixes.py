@@ -347,7 +347,8 @@ def truth():
     ("Ich laufe auf dem qwen2.5:14b-Modell.", ["modell"]),
     ("Auf Englisch spreche ich mit af_bella.", ["stimme"]),
     ("Auf Englisch spreche ich mit kokoro und der Stimme af_heart.", []),
-    ("Ich spreche mit Piper.", ["stimme"]),
+    ("Ich spreche mit ElevenLabs.", ["stimme"]),
+    ("Ich spreche mit Piper.", []),   # seit 2026-11-09 deutsche Standardstimme (Anhang D.7)
     ("Kurze Fragen beantworte ich über Groq, Bilder über Gemini.", []),
     ("Ich laufe über Mistral.", ["anbieter"]),
     ("Lokal laufe ich über Ollama.", []),

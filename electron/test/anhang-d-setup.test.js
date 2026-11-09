@@ -172,18 +172,22 @@ describe("Stimme lokal (D.7): Stimme, Tempo, Tonhöhe, Probe, Mikrofon-Test", ()
   const js = read("renderer", "setup.js");
   it("buildPatch speichert nur feste Stufen und einen Token-Namen als Stimme", () => {
     const { patch, ok } = logic.buildPatch({ ttsEngine: "pyttsx3",
-      voice: { voiceDe: "TTS_MS_DE-DE_HEDDA_11.0", voiceEn: "am_michael", rate: "schnell", pitch: "tief" } }, { markCompleted: false });
+      voice: { voiceDe: "TTS_MS_DE-DE_HEDDA_11.0", voiceEn: "am_michael", rate: "schnell", pitch: "tief",
+        piperVoice: "de_DE-thorsten-medium" } }, { markCompleted: false });
     assert.equal(ok, true);
     assert.deepEqual(patch.tts, { engine: "pyttsx3", voice_de: "TTS_MS_DE-DE_HEDDA_11.0", rate: "schnell", pitch: "tief",
-      kokoro: { voice_en: "am_michael" } });
-    for (const voice of [{ voiceDe: "<pitch/>", voiceEn: "af_heart", rate: "normal", pitch: "normal" },
-      { voiceDe: "", voiceEn: "bf_emma", rate: "normal", pitch: "normal" },
-      { voiceDe: "", voiceEn: "af_heart", rate: "turbo", pitch: "normal" }]) {
+      kokoro: { voice_en: "am_michael" }, piper: { voice: "de_DE-thorsten-medium" } });
+    const base = { voiceDe: "", voiceEn: "af_heart", rate: "normal", pitch: "normal", piperVoice: "de_DE-kerstin-low" };
+    for (const voice of [{ ...base, voiceDe: "<pitch/>" }, { ...base, voiceEn: "bf_emma" }, { ...base, rate: "turbo" },
+      { ...base, piperVoice: "../boese" }]) {
       assert.ok(logic.buildPatch({ voice }).errors.voice, JSON.stringify(voice));
     }
   });
   it("currentValues: Standard ist Windows-Standard, weiblich, normal, normal", () => {
-    assert.deepEqual(logic.currentValues({}).voice, { voiceDe: "", rate: "normal", pitch: "normal", voiceEn: "af_heart" });
+    assert.deepEqual(logic.currentValues({}).voice,
+      { voiceDe: "", rate: "normal", pitch: "normal", voiceEn: "af_heart", piperVoice: "de_DE-kerstin-low" });
+    assert.equal(logic.currentValues({}).ttsEngine, "piper");                       // Piper ist Standard (09.11.)
+    assert.equal(logic.currentValues({ tts: { engine: "pyttsx3" } }).ttsEngine, "pyttsx3");
   });
   it("der Schritt Sprachausgabe hat Stimme, Tempo, Tonhöhe und zwei Probe-Knöpfe; der Mikrofon-Schritt einen Test", () => {
     const tts = html.match(/data-step="tts"[\s\S]*?<\/section>/)[0];
@@ -196,5 +200,21 @@ describe("Stimme lokal (D.7): Stimme, Tempo, Tonhöhe, Probe, Mikrofon-Test", ()
     assert.match(js, /type: "mic_test", device: \$\("mic-select"\)\.value \|\| ""/);
     assert.match(js, /data\.type === "mic_test_result"/);
     assert.match(js, /if \(voice\.lang !== "de"/);   // nur deutsche Windows-Stimmen in der Auswahl
+  });
+});
+
+describe("Piper als Standardstimme (Nutzer-Entscheidung 2026-11-09)", () => {
+  const html = read("renderer", "setup.html");
+  const js = read("renderer", "setup.js");
+  it("Piper ist im Setup vorgewählt, Windows-Stimme und XTTS bleiben wählbar", () => {
+    const tts = html.match(/data-step="tts"[\s\S]*?<\/section>/)[0];
+    assert.match(tts, /<input type="radio" name="tts" value="piper" checked \/>/);
+    assert.match(tts, /value="pyttsx3" \/>/);
+    assert.match(tts, /id="voice-piper"/);
+    assert.match(tts, /id="piper-get" type="button" hidden/);
+  });
+  it("fehlende Stimme nur auf Knopfdruck laden, Probe nutzt die gewählte Engine", () => {
+    assert.match(js, /type: "piper_voice_get", voice: \$\("voice-piper"\)\.value/);
+    assert.match(js, /piper_voice: v\.piperVoice, engine: radioValue\("tts"\)/);
   });
 });

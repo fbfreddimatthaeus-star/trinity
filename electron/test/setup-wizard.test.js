@@ -119,8 +119,8 @@ describe("API-Key: Platzhalter, Format, Vorbelegung", () => {
     const values = logic.currentValues({});
     assert.deepEqual(values, {
       hasKey: false, providerKeys: { groq: false, gemini: false, openrouter: false }, operatingMode: "local",
-      microphone: null, vaultPath: "C:\\trinity-vault", ttsEngine: "pyttsx3", ageConfirmed: false,
-      voice: { voiceDe: "", rate: "normal", pitch: "normal", voiceEn: "af_heart" },
+      microphone: null, vaultPath: "C:\\trinity-vault", ttsEngine: "piper", ageConfirmed: false,
+      voice: { voiceDe: "", rate: "normal", pitch: "normal", voiceEn: "af_heart", piperVoice: "de_DE-kerstin-low" },
       behavior: { address: "du", tone: "locker", length: "kurz", humor: true, name: "" },
       appearance: { preset: "titanium", accent: "", font_scale: "normal", contrast: "normal" },
     });

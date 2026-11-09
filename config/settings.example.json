@@ -60,7 +60,7 @@
     "prices": {}
   },
   "tts": {
-    "engine": "pyttsx3",
+    "engine": "piper",
     "english_engine": "kokoro",
     "language": "de",
     "speaker": "Ana Florence",
@@ -74,6 +74,9 @@
       "voice_en": "af_heart",
       "lang_en": "en-us",
       "speed": 1.0
+    },
+    "piper": {
+      "voice": "de_DE-kerstin-low"
     }
   },
   "stt": {

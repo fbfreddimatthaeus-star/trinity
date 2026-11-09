@@ -18,6 +18,7 @@ Die Lizenztexte der Python-Pakete liegen in deren `*.dist-info`-Ordnern, die von
 | Sprachmodelle in Ollama (`qwen2.5:7b`, `llama3.1:8b`) | Knopf im Setup bzw. `ollama pull` | nicht enthalten | siehe Modelle |
 | Spracherkennung faster-whisper (Modell `medium` von Systran) | Download beim ersten Start (Hugging Face) | kopiert | MIT |
 | kokoro-Stimme (`.tts_models/kokoro/`) | nicht von `install.bat` geladen | kopiert | Apache-2.0 |
+| Piper-Stimmen (`.tts_models/piper/`, aus den Releases von k2-fsa/sherpa-onnx) | `install.bat` lädt Kerstin, weitere auf Knopfdruck im Setup (SHA-256 geprüft) | kopiert | Stimmen CC0, darin eSpeak-NG-Daten (GPL-3.0) |
 | Bibliotheken des Displays (nur bei Projektionen) | vom CDN, wenn etwas projiziert wird | ebenso | siehe Display |
 
 ## Modelle
@@ -32,6 +33,8 @@ Die Lizenztexte der Python-Pakete liegen in deren `*.dist-info`-Ordnern, die von
 | Kokoro-82M v1.0 (hexgrad), `voices-v1.0.bin` | englische Stimme | Apache-2.0 | — |
 | Thorsten-Voice/Kokoro, Stil-Datei `thorsten.npy` | deutsche kokoro-Stimme (optional) | Apache-2.0, Daten CC0 | — |
 | espeak-ng (`espeak-ng.dll` im Paket `espeakng-loader`, von kokoro-onnx benötigt) | Aussprache für kokoro | GPL-3.0-or-later | ⚠ siehe Auffälligkeiten |
+| Piper-Stimmen `de_DE-kerstin-low` (Datensatz rhasspy/dataset-voice-kerstin) und `de_DE-thorsten-medium` (Thorsten-Voice) | deutsche Standardstimme (Anhang D.7, seit 09.11.) | CC0 | — |
+| sherpa-onnx 1.x (`sherpa-onnx`, `sherpa-onnx-core`) | spricht die Piper-Stimmen | Apache-2.0; enthält eSpeak NG fest eingebaut (GPL-3.0-or-later) | ⚠ siehe Auffälligkeiten; 2.x ohne eSpeak kann Piper nicht sprechen |
 | openWakeWord-Modelle (`hey_jarvis` und weitere, im Paket `openwakeword`) | Wake-Word | **CC BY-NC-SA 4.0** | ⚠ nicht kommerziell; die Bibliothek selbst ist Apache-2.0 |
 | XTTS v2 (Coqui) | Stimm-Klonen (optional, `tts.engine: "xtts"`) | **Coqui Public Model License 1.0** | ⚠ nur nicht kommerziell, auch für die erzeugten Aufnahmen; Coqui gibt es nicht mehr |
 | sd-turbo (Stability AI) | Bilder erzeugen (optional) | Stability AI Community License | ⚠ kommerziell nur unter 1 Mio. US-$ Jahresumsatz und mit Registrierung bei Stability AI |
@@ -63,7 +66,7 @@ Das Display lädt diese Bibliotheken nur, wenn etwas projiziert wird, mit fester
 
 1. **Nicht kommerzielle Modelle.** Die openWakeWord-Modelle (CC BY-NC-SA 4.0) liegen im Paket `openwakeword` und damit in jeder Portable-Instanz; `install.bat` installiert das Paket, und `settings.example.json` schaltet das Wake-Word ein. XTTS v2 (CPML) wird nur geladen, wenn der Nutzer XTTS wählt; das Setup bietet es aber im Schritt „Sprachausgabe“ an. `qwen2.5:3b` (Qwen Research License) empfiehlt das Setup für PCs ohne passende Grafikkarte (`backend/services/hardware.py`). Für einen Verkauf müssen alle drei raus oder ersetzt werden, etwa durch ein selbst trainiertes Wake-Word-Modell mit lizenzklaren Trainingsdaten und ein kleines Modell unter Apache-2.0 (z. B. `qwen2.5:1.5b`; vorher dessen Lizenz prüfen).
 2. **sd-turbo:** kommerzielle Nutzung nur unter der Umsatzschwelle und mit Registrierung.
-3. **GPL-3.0 in der Portable-Instanz:** espeak-ng (als DLL), phonemizer, PyMsgBox und MouseInfo (die beiden letzten über `pyautogui`). Zu klären ist, ob die Mitlieferung neben einem nicht freien Trinity zulässig ist und was dann beiliegen muss (Lizenztext, Quellcode-Angebot).
+3. **GPL-3.0 in der Portable-Instanz:** espeak-ng (als DLL und fest eingebaut in sherpa-onnx 1.x für die Piper-Standardstimme), phonemizer, PyMsgBox und MouseInfo (die beiden letzten über `pyautogui`). Zu klären ist, ob die Mitlieferung neben einem nicht freien Trinity zulässig ist und was dann beiliegen muss (Lizenztext, Quellcode-Angebot).
 4. **LGPL (zeroconf, soxr, num2words) und MPL-2.0 (certifi, coqui-tts, orjson, pyttsx3, tqdm):** unverändert genutzt; Lizenztexte und Quellort beilegen.
 5. **Llama 3.1:** Namensnennung und Nutzungsrichtlinie gelten, sobald Trinity das Modell vorschlägt oder auf Knopfdruck lädt.
 6. **Stimmaufnahme:** `electron/assets/voices/reference.wav` (und eine 153-s-Fassung) lagen seit dem 19.09. in Git. Seit dem 09.11. sind sie Nutzerdaten und nicht mehr im Repository. In der Git-Historie bleiben sie; wessen Stimme das ist und ob die Historie öffentlich war, muss der Nutzer klären.

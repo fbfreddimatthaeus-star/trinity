@@ -130,7 +130,53 @@
 
   function voiceChoice() {
     return { voiceDe: $("voice-de").value, voiceEn: radioValue("voice_en") || "af_heart",
-      rate: radioValue("rate") || "normal", pitch: radioValue("pitch") || "normal" };
+      rate: radioValue("rate") || "normal", pitch: radioValue("pitch") || "normal",
+      piperVoice: $("voice-piper").value || "de_DE-kerstin-low" };
+  }
+
+  function markEngines() {
+    for (const engine of ["piper", "pyttsx3", "xtts"]) {
+      $(`tts-${engine}`).classList.toggle("selected", radioValue("tts") === engine);
+    }
+  }
+
+  // Anhang D.7: Piper-Stimmen — installierte sofort nutzbar, fehlende auf Knopfdruck laden (ca. 67 MB)
+  const piperInstalled = new Map();
+  function fillPiper(voices) {
+    const select = $("voice-piper");
+    const wanted = (state.values.voice && state.values.voice.piperVoice) || select.value;
+    while (select.options.length) select.remove(0);
+    for (const voice of voices) {
+      if (typeof voice.id !== "string") continue;
+      piperInstalled.set(voice.id, voice.installed === true);
+      select.add(new Option(`${voice.label}${voice.installed ? "" : ` — noch laden (${voice.size_mb} MB)`}`, voice.id));
+    }
+    if ([...select.options].some((o) => o.value === wanted)) select.value = wanted;
+    markPiper();
+  }
+  function markPiper() {
+    const missing = Boolean($("voice-piper").value) && piperInstalled.get($("voice-piper").value) === false;
+    $("piper-get").hidden = !missing;
+  }
+  function getPiperVoice() {
+    if (!ws || ws.readyState !== WebSocket.OPEN) return;
+    $("piper-get").disabled = true;
+    setStatus($("piper-status"), "Lade Stimme …", "", true);
+    ws.send(JSON.stringify({ type: "piper_voice_get", voice: $("voice-piper").value }));
+  }
+  function applyPiperVoice(data) {
+    if (data.type === "piper_voice_progress") {
+      setStatus($("piper-status"), `Lade Stimme … ${Math.round((data.fraction || 0) * 100)} %`, "", true);
+      return;
+    }
+    $("piper-get").disabled = false;
+    setStatus($("piper-status"), data.message || "", data.ok ? "ok" : "error");
+    if (data.ok) {
+      piperInstalled.set(data.voice, true);
+      const option = [...$("voice-piper").options].find((o) => o.value === data.voice);
+      if (option) option.text = option.text.replace(/ — noch laden \(\d+ MB\)$/, "");
+      markPiper();
+    }
   }
 
   function previewVoice(lang) {
@@ -139,7 +185,8 @@
       return;
     }
     const v = voiceChoice();
-    ws.send(JSON.stringify({ type: "tts_preview", lang, voice_de: v.voiceDe, voice_en: v.voiceEn, rate: v.rate, pitch: v.pitch }));
+    ws.send(JSON.stringify({ type: "tts_preview", lang, voice_de: v.voiceDe, voice_en: v.voiceEn, rate: v.rate, pitch: v.pitch,
+      piper_voice: v.piperVoice, engine: radioValue("tts") }));
     setStatus($("tts-status"), "Trinity spricht gleich die Probe…", "");
   }
 
@@ -162,6 +209,7 @@
     setupInfoReceived = true;
     fillMicrophones(Array.isArray(info.audio_devices) ? info.audio_devices : []);
     fillVoices(Array.isArray(info.windows_voices) ? info.windows_voices : []);
+    fillPiper(Array.isArray(info.piper_voices) ? info.piper_voices : []);
     const xtts = $("tts-xtts");
     const radio = xtts.querySelector("input");
     if (info.xtts_available === false) {
@@ -305,6 +353,7 @@
         else if (data.type === "model_pull_progress" || data.type === "model_pull_done") applyPull(data);
         else if (data.type === "ollama_install_progress" || data.type === "ollama_install_done") applyOllamaInstall(data);
         else if (data.type === "mic_test_result") applyMicTest(data);
+        else if (data.type === "piper_voice_progress" || data.type === "piper_voice_done") applyPiperVoice(data);
       } catch (err) {
         /* ignorieren */
       }
@@ -566,11 +615,9 @@
     };
     document.querySelectorAll('input[name="opmode"]').forEach((radio) => radio.addEventListener("change", markMode));
     markMode();
-    if (state.values.ttsEngine === "xtts") {
-      document.querySelector('input[value="xtts"]').checked = true;
-      $("tts-xtts").classList.add("selected");
-      $("tts-pyttsx3").classList.remove("selected");
-    }
+    const engineRadio = document.querySelector(`input[name="tts"][value="${state.values.ttsEngine}"]`);
+    if (engineRadio) engineRadio.checked = true;
+    markEngines();
     const voice = state.values.voice || {};
     setRadio("voice_en", voice.voiceEn || "af_heart");
     setRadio("rate", voice.rate || "normal");
@@ -600,12 +647,9 @@
       const picked = await window.setupAPI.pickVaultDir($("vault-path").value);
       if (picked) $("vault-path").value = picked;
     });
-    document.querySelectorAll('input[name="tts"]').forEach((radio) => {
-      radio.addEventListener("change", () => {
-        $("tts-pyttsx3").classList.toggle("selected", radio.value === "pyttsx3" && radio.checked);
-        $("tts-xtts").classList.toggle("selected", radio.value === "xtts" && radio.checked);
-      });
-    });
+    document.querySelectorAll('input[name="tts"]').forEach((radio) => radio.addEventListener("change", markEngines));
+    $("voice-piper").addEventListener("change", markPiper);
+    $("piper-get").addEventListener("click", getPiperVoice);
     nextBtn.addEventListener("click", onNext);
     backBtn.addEventListener("click", () => {
       if (index > 0) {
