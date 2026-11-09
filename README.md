@@ -33,7 +33,7 @@ Außerdem hilfreich: ca. **10 GB freier Arbeitsspeicher** für das Standard-Mode
 
 1. **Doppelklick auf `start-trinity.bat`.** Es öffnen sich zwei Fenster:
    - **Trinity Backend** — läuft im Hintergrund. Bitte offen lassen (hier siehst du Fehlermeldungen).
-   - **Trinity Oberfläche** — startet Trinitys Fenster. Solange Trinity noch hochfährt (auf einem schnellen PC wenige Sekunden, beim allerersten Start und auf langsameren Rechnern gern eine halbe Minute), zeigt es eine leuchtende Kugel und „Trinity startet...“. Sobald die Verbindung steht, verschwindet der Ladebildschirm von selbst.
+   - **Trinity Oberfläche** — startet Trinitys Fenster. Solange Trinity noch hochfährt (auf einem schnellen PC wenige Sekunden, beim allerersten Start und auf langsameren Rechnern gern eine halbe Minute), zeigt es den Trinity-Core (eine feine Linien-Struktur) und „Trinity startet...“. Sobald die Verbindung steht, verschwindet der Ladebildschirm von selbst.
 2. Beim allerersten Start erscheint der **Einrichtungsassistent** mit fünf kurzen Schritten:
    1. **Hardware & Betriebsmodell** — Trinity erkennt Grafikkarte und Arbeitsspeicher und empfiehlt passende lokale Modelle. Fehlt eins, lädst du es mit „Laden“ (nur auf Knopfdruck, Ollama muss laufen). Danach wählst du das Betriebsmodell:
       - **Lokal** (Standard, vorgewählt): alles bleibt auf dem PC.

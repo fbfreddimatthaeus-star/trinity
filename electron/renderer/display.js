@@ -31,7 +31,8 @@
     }
   }
 
-  const orb = window.TrinityOrb(orbCanvas);
+  // 2026-11-09 (Titanium Copper): derselbe Linien-Core wie im HUD (core.js) statt des Orbs
+  const orb = window.TrinityCore.create(orbCanvas);
   let ws = null;
   let currentState = "idle";
   let mode = "ambient"; // ambient | builder | stage

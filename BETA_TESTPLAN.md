@@ -52,7 +52,7 @@ Es geht nicht darum, dass alles klappt, sondern dass wir erfahren, **wo es hakt*
 
 > **Gute Reihenfolge:** 1 → 2 → 7 (damit Trinity einmal richtig läuft), dann 8, 9, 10 und 11, danach die Störungs-Fälle 3, 4, 5, 6 und zum Schluss 12.
 
-> **Zwei Fenster, nicht verwechseln:** Beim Start öffnen sich das schwarze Fenster **„Trinity Backend“** (läuft im Hintergrund, bitte offen lassen; dort stehen Meldungen) und das eigentliche **Trinity-Fenster** (dunkel, mit Kugel und Chat).
+> **Zwei Fenster, nicht verwechseln:** Beim Start öffnen sich das schwarze Fenster **„Trinity Backend“** (läuft im Hintergrund, bitte offen lassen; dort stehen Meldungen) und das eigentliche **Trinity-Fenster** (dunkel mit Kupfer-Akzenten, in der Mitte eine feine Linien-Struktur, unten die Eingabe).
 
 ---
 

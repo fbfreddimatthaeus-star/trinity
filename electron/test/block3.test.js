@@ -14,7 +14,6 @@ const ROOT = path.join(__dirname, "..");
 const { format } = require(path.join(ROOT, "renderer", "answer-meta.js"));
 const appSrc = fs.readFileSync(path.join(ROOT, "renderer", "app.js"), "utf-8");
 const htmlSrc = fs.readFileSync(path.join(ROOT, "renderer", "index.html"), "utf-8");
-const orbSrc = fs.readFileSync(path.join(ROOT, "renderer", "orb.js"), "utf-8");
 const metaSrc = fs.readFileSync(path.join(ROOT, "renderer", "answer-meta.js"), "utf-8");
 
 describe("Beschriftung unter der Antwort — Formatierung", () => {

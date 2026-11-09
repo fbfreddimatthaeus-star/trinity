@@ -18,8 +18,8 @@
 - **7.2 Schritt 6:** Portable fertig (Kriterium 10): eigenes Python und Electron im Ordner, Schlüssel verschlüsselt mit Passphrase, Probe-Build 33/33. Der Junior-Modus bleibt auf deinen Wunsch zurückgestellt.
 - **7.2 Schritt 7a (09.11.):** Datenschutz-Entwurf und Lizenzliste angelegt; HUD und Dashboard laden nichts mehr von außen; Stimmaufnahme aus Git genommen. Rechtlich geprüft ist nichts, das braucht einen Menschen.
 - **7.2 Schritt 7b (09.11.):** BETA_TESTPLAN neu (13 Fälle, Texte gegen den Code geprüft) und in einer frischen Installation probegelaufen; fünf Fehler gefunden und behoben.
-- **HUD-Redesign „Titanium Copper“ (dein PDF vom 09.11.):** Stufe 1–4 fertig (Farben, Geist, Layout, Chat-Zustände, Setup, Linien-Core, Fensterzustand, Breakpoints, Reduced Motion). Offen: Stufe 5 Display, Shell und Dashboard.
-- **Nächster Schritt:** HUD Stufe 5, Display, Shell und Dashboard im neuen Design.
+- **HUD-Redesign „Titanium Copper“ (dein PDF vom 09.11.):** fertig, alle fünf Stufen, alle Fenster (HUD, Setup, Ladebild, Display, Shell, Dashboard).
+- **Nächster Schritt:** Was in 7.1/7.2 noch offen ist, braucht dich (siehe „Offen“). Claude wartet auf einen neuen Auftrag.
 
 ## Umgebung (dieser PC)
 
@@ -32,7 +32,7 @@
 - **Git:** Arbeitsbranch `feature/3d-builder-xtts-standardstimme`. Der Post-Commit-Hook pusht jeden Commit. Nie `--amend` auf gepushte Commits, nie nach `main`.
 - **Vor jedem Commit** (Anhang C):
   - Backend: `venv\Scripts\python.exe -m pytest backend/tests` (09.11.: 3060 passed).
-  - Electron: `cd electron && npm test` (391).
+  - Electron: `cd electron && npm test` (396).
   - Dann `tools/beta_scenarios/scan_files.py`, ohne Pipe vor `&&`.
   - Prüfsumme der echten `config/settings.json` vorher und nachher gleich. Referenz seit der Schlüssel-Migration am 07.11.: SHA-256-Anfang `5BFA764218E5D113`.
 - **Prüfwerkzeuge** unter `tools/beta_scenarios/` (README dort):
@@ -174,6 +174,7 @@
 ## Offen
 
 **Braucht dich:**
+- `CLAUDE.md` beschreibt noch das alte Design (Stack: „Iron Man HUD Design (#050a0e, #00d4ff, Rajdhani/Orbitron)“, Ambient Display: „#161826 … #9184d9“, Shell: „#050a0e“). Nur du darfst `CLAUDE.md` ändern; Vorschlag: „Designsystem Titanium Copper (#10100F, Kupfer #C68D61, Geist/Geist Mono), siehe PDF HUD-Redesign“.
 - Lizenz für Trinity festlegen und die Rechtsfragen am Ende von `DATENSCHUTZ.md` prüfen lassen. Am dringendsten für einen Verkauf: die nicht kommerziellen Modelle (openWakeWord, XTTS v2).
 - Die Stimmaufnahme `electron/assets/voices/reference.wav` liegt seit 19.09. in der Git-Historie (das Repository ist privat: anonym 404). Wessen Stimme ist das?
 - BETA_TESTPLAN auf einem fremden Gerät durchspielen lassen (Kriterium 12). Am einfachsten auf einem PC ohne andere Trinity-Installation.
@@ -181,8 +182,7 @@
 - Linie S: Trinity echt nutzen, die Wochenfrage und die drei offenen Wirkungs-Rückfragen in Telegram beantworten.
 - Tagestest wieder an? In einer PowerShell als Administrator: `Enable-ScheduledTask -TaskName "Trinity Tagestest"`.
 **Claude:**
-1. HUD Stufen 3–5 (Core, Motion/Breakpoints, Display/Shell/Dashboard).
-2. Danach auf Freigabe: getrennte Schlüsselnamen je Installation, nicht kommerzielle Teile ersetzen, Aufbewahrungsdauer für `logs/interactions.json`.
+1. Nichts Eigenständiges mehr. Auf Freigabe: getrennte Schlüsselnamen je Installation (deine Antwort: später), nicht kommerzielle Teile ersetzen, Aufbewahrungsdauer für `logs/interactions.json`.
 2. Junior-Modus erst nach deiner Freigabe.
 
 ## Verlauf
@@ -522,3 +522,16 @@
 - **Fokus:** geprüft, Trinity holt sich den Fokus nur auf Klick oder Tastenkürzel (PDF: „nie ungefragt“).
 - **Tests:** neu `electron/test/window-state.test.js`, Erweiterungen in `hud-layout.test.js` und `core.test.js`. Backend 3060 passed; Electron 391; `settings.json` unverändert.
 - **Nächster Schritt:** Stufe 5.
+
+
+### 2026-11-09 — HUD Stufe 5: Display, Shell und Dashboard im neuen Design
+
+- **Display (2. Monitor):** Tokens und Geist wie im HUD (Schriften lokal, `font-src 'self'`), der Linien-Core statt des Orbs, Ecken als Mono-Metadaten, Struktur-Liste und Warteschlange im Kartenstil, Projektionen mit Titan-Rahmen. Diagramme (Vega) mit Kupfer zuerst, warmes 3D-Licht, Kartenbeschriftung in Kupfer.
+- **Shell:** Core in der Mitte mit Zustand auf Deutsch, Uhr in Geist, leise Benachrichtigungen mit Kupfer- bzw. Fehlerpunkt; die Waveform zählt nur noch unsichtbar den Zustand.
+- **Dashboard (Web):** Titanium Copper, Kupfer nur für Senden und Sperr-Knopf, `theme-color` und Manifest `#10100F`. Live konnte ich es hier nicht abbilden (der Probe-Start endete mit Exit 127 ohne Ausgabe); geprüft per Test (Tokens, keine alten Farben/Schriften) und `test_dashboard_server`.
+- **Entfernt:** `orb.js` (Display und Ladebild nutzen `core.js`).
+- **Live:** Display und Shell unsichtbar in Electron geladen: Geist lädt, 0 Anfragen nach außen, 0 Konsolenfehler, Screenshots stimmen mit dem PDF-Stil überein.
+- **Doku:** README und Testplan beschreiben das Ladebild und das Fenster nicht mehr als „leuchtende Kugel“.
+- **Tests:** neue Prüfungen in `hud-layout.test.js` für alle drei Fenster. Backend 3060 passed; Electron 396; `settings.json` unverändert.
+- **Offen beim Design:** eigene Fensterknöpfe (deine Antwort: Rahmen bleibt), GPU-Anzeige (keine Datenquelle), Moodboard/Inspector-Funktionen des PDF-Builders (Gruppieren, Verbinden, Vergleichen) — das PDF zeigt dort Funktionen, die Trinity noch nicht hat; ich habe nur das Aussehen übernommen.
+- **Nächster Schritt:** keiner ohne dich.

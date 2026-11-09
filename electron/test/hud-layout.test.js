@@ -169,3 +169,38 @@ describe("Stufe 4 — Breakpoints, Builder-Dock, reduzierte Bewegung (PDF Seiten
     assert.match(html, /@media \(prefers-reduced-motion: reduce\)\{\s*#panel \*, #panel \*::before, #panel \*::after\{transition-duration:120ms !important;/);
   });
 });
+
+describe("Stufe 5 — Display, Shell und Dashboard im selben Design", () => {
+  const read = (rel) => fs.readFileSync(path.join(ROOT, ...rel.split("/")), "utf-8");
+  const windows = {
+    display: read("renderer/display.html"),
+    shell: read("renderer/shell.html"),
+    dashboard: fs.readFileSync(path.join(ROOT, "..", "backend", "dashboard", "static", "index.html"), "utf-8"),
+  };
+  for (const [name, src] of Object.entries(windows)) {
+    it(`${name}: Titanium-Copper-Tokens, Geist, kein Cyan/Lila, keine alten Schriften`, () => {
+      assert.match(src, /--accent:#C68D61;/);
+      assert.match(src, /Geist Sans/);
+      const code = withoutComments(src);
+      assert.ok(!/#00d4ff|0,\s*212,\s*255|#050a0e|#9184d9|#161826/i.test(code), "alte Farbe gefunden");
+      assert.ok(!/Orbitron|Rajdhani|IBM Plex|Space Grotesk/.test(code), "alte Schrift gefunden");
+    });
+  }
+
+  it("Display und Shell zeigen den Linien-Core und laden die Schriften lokal", () => {
+    for (const src of [windows.display, windows.shell]) {
+      assert.match(src, /<script src="core\.js"><\/script>/);
+      assert.match(src, /font-src 'self'/);
+      assert.match(src, /<link rel="stylesheet" href="fonts\/fonts\.css" \/>/);
+    }
+    assert.match(read("renderer/display.js"), /window\.TrinityCore\.create\(orbCanvas\)/);
+    assert.match(read("renderer/shell.js"), /core\?\.setState\(data\.state\)/);
+    assert.ok(!fs.existsSync(path.join(ROOT, "renderer", "orb.js")), "orb.js ist ersetzt");
+  });
+
+  it("Diagramme im Display: Kupfer zuerst, keine blauen Achsen", () => {
+    const pv = read("renderer/projection-view.js");
+    assert.match(pv, /range: \{ category: \["#C68D61"/);
+    assert.ok(!/#00d4ff|#a0c8e0|0xa0c8e0/i.test(pv));
+  });
+});

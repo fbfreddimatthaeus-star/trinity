@@ -21,7 +21,7 @@ const mainSrc = fs.readFileSync(path.join(ROOT, "trinity-display.js"), "utf-8");
 const preloadSrc = fs.readFileSync(path.join(ROOT, "display-preload.js"), "utf-8");
 const monitorUtilsSrc = fs.readFileSync(path.join(ROOT, "monitor-utils.js"), "utf-8");
 const rendererSrc = fs.readFileSync(path.join(ROOT, "renderer", "display.js"), "utf-8");
-const orbSrc = fs.readFileSync(path.join(ROOT, "renderer", "orb.js"), "utf-8");
+const coreSrc = fs.readFileSync(path.join(ROOT, "renderer", "core.js"), "utf-8"); // 2026-11-09: Linien-Core statt Orb
 const htmlSrc = fs.readFileSync(path.join(ROOT, "renderer", "display.html"), "utf-8");
 const projectionSrc = fs.readFileSync(path.join(ROOT, "renderer", "projection-view.js"), "utf-8");
 const builderViewSrc = fs.readFileSync(path.join(ROOT, "renderer", "builder-view.js"), "utf-8");
@@ -154,14 +154,14 @@ describe("TrinityOS Display — IPC-Vertrag zwischen Main- und Preload-Prozess s
   });
 });
 
-describe("TrinityOS Display — Renderer (display.js, orb.js) vermeidet riskante DOM-/JS-Patterns", () => {
+describe("TrinityOS Display — Renderer (display.js, core.js) vermeidet riskante DOM-/JS-Patterns", () => {
   it("nutzt nirgends innerHTML (nur textContent für Backend-Text)", () => {
     assert.ok(!has(rendererSrc, /\.innerHTML\s*=/), "display.js darf keine innerHTML-Zuweisung enthalten");
     assert.ok(has(rendererSrc, /\.textContent\s*=/), "erwartete mindestens eine textContent-Zuweisung");
   });
 
-  it("ruft nie eval/Function/document.write auf (display.js + orb.js)", () => {
-    for (const src of [rendererSrc, orbSrc]) {
+  it("ruft nie eval/Function/document.write auf (display.js + core.js)", () => {
+    for (const src of [rendererSrc, coreSrc]) {
       assert.ok(!has(src, /\beval\s*\(/));
       assert.ok(!has(src, /new\s+Function\s*\(/));
       assert.ok(!has(src, /document\.write\s*\(/));
@@ -311,6 +311,6 @@ describe("TrinityOS Display — stage-Modus (Bildschirm 2 als Bühne) rendert si
   it("die Viewer laden in der richtigen Reihenfolge (projection-view.js vor display.js)", () => {
     const srcs = [...htmlSrc.matchAll(/<script[^>]+src=["']([^"']+)["']/g)].map((m) => m[1]);
     // 2026-10-31: task-bar.js (Hintergrund-Aufgaben in der Ecke unten rechts) vor display.js
-    assert.deepStrictEqual(srcs, ["orb.js", "task-bar.js", "projection-view.js", "display.js"]);
+    assert.deepStrictEqual(srcs, ["core.js", "task-bar.js", "projection-view.js", "display.js"]);
   });
 });
