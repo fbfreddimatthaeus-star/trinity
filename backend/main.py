@@ -4722,7 +4722,7 @@ async def _rag_startup(core: TrinityCore) -> None:
 
     def index() -> dict:
         # 2026-10-31: als Aufgabe sichtbar (Aufgaben-Leiste), ohne Ansage
-        with core.task_manager.track("indexing", "Codebase-Index"):
+        with core.task_manager.track("indexing", "Eigenen Aufbau einlesen"):
             return core.codebase_rag.index_codebase()
 
     try:

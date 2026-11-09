@@ -47,7 +47,7 @@ TASK_TYPES: dict[str, tuple[str, str, str]] = {
     "vision": ("👁️", "Bildschirm", "Screen"),
     "file_analysis": ("📄", "Datei-Analyse", "File analysis"),
     "projection": ("🖥️", "Projektion", "Projection"),
-    "indexing": ("🗂️", "Codebase-Index", "Codebase index"),
+    "indexing": ("🗂️", "Eigenen Aufbau einlesen", "Reading my own code"),
 }
 MAX_UPDATES = 40            # je Aufgabe — ältere Meldungen fallen raus
 MAX_FINISHED = 30           # erledigte Aufgaben, die für Rückfragen/Details im Speicher bleiben

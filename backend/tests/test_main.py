@@ -1576,7 +1576,8 @@ def test_capabilities_reflect_the_real_state(monkeypatch):
     assert caps["voice"] == {"id": "voice", "label": "Voice", "active": True, "detail": "aktiv"}
     assert caps["builder"]["detail"] == "aktiv (Win+B)"
     assert caps["dashboard"]["detail"] == "aktiv (localhost:8090)"
-    assert caps["vision"] == {"id": "vision", "label": "Vision", "active": False, "detail": "LLaVA nicht installiert"}
+    assert caps["vision"] == {"id": "vision", "label": "Vision", "active": False,
+                              "detail": "braucht noch das Bildmodell „llava:13b“ — laden mit „ollama pull llava:13b“"}
     # 2026-11-09: ohne Eintrag nennt die Begrüßung Alt+B — Win+B belegt Windows, Electron weicht ohnehin auf Alt+B aus
     core.settings = {"builder": {"enabled": True}}
     caps = {c["id"]: c for c in core._collect_capabilities()}

@@ -190,19 +190,20 @@ def capabilities(
     else:
         builder = {"active": False, "detail": "deaktiviert"}
 
+    # Rundgang D.9.1 (2026-11-09): sagen, was es ist und was zu tun ist, statt nur „deaktiviert“
     if not dashboard_enabled:
-        dashboard = {"active": False, "detail": "deaktiviert"}
+        dashboard = {"active": False, "detail": "aus — nur nötig für den Zugriff vom Handy"}
     elif dashboard_running:
         dashboard = {"active": True, "detail": f"aktiv (localhost:{dashboard_port})"}
     else:
         dashboard = {"active": False, "detail": f"nicht gestartet — Port {dashboard_port} evtl. belegt"}
 
     if not vision_enabled:
-        vision = {"active": False, "detail": "deaktiviert"}
+        vision = {"active": False, "detail": "aus — einschalten im Panel Settings unter „Bild-Analyse“"}
     elif ollama_up is False:
         vision = {"active": False, "detail": "Ollama nicht erreichbar"}
     elif ollama_up and not model_installed(vision_model, installed_models):
-        vision = {"active": False, "detail": "LLaVA nicht installiert"}
+        vision = {"active": False, "detail": f"braucht noch das Bildmodell „{vision_model}“ — laden mit „ollama pull {vision_model}“"}
     else:
         vision = {"active": True, "detail": "aktiv"}
 

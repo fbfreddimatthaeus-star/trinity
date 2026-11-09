@@ -42,7 +42,7 @@ TILES: list[dict] = [
                 "sie": "Links unter Add-ons stehen Verhalten und Skills. Ihr Stil aus der Einrichtung ist schon als "
                        "Verhalten dabei, dort können Sie ihn abschalten."}]},
     {"id": "recherche", "title": "Recherche", "requires": "web_research",
-     "missing": "Geht, sobald die Web-Recherche in den Einstellungen eingeschaltet ist.",
+     "missing": "Geht, sobald die Web-Recherche eingeschaltet ist: Panel Settings → „Web-Recherche“.",
      "du": "Ich suche im Netz und fasse zusammen.", "sie": "Ich suche im Netz und fasse zusammen.",
      "steps": [{"highlight": "composer", "wait": "intent:research", "timeout": 40,
                 "du": "Sag: Recherchiere im Web nach den Öffnungszeiten vom Hallenbad. Die Suchfrage geht ohne deine "
