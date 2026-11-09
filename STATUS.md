@@ -684,3 +684,10 @@ Zwei frische Sandkästen mit `settings.example.json` (wie eine Neuinstallation),
 - **Tests:** Regressionstest für Punkt 1 in `test_tour.py`; Punkt 2 und 3 durch angepasste Standardwerte und Tour-Tests. Backend 3123 passed; Electron 426; `settings.json` unverändert.
 - **Nachtrag P2 6–8 (behoben):** Begrüßung nennt jetzt Grund und nächsten Schritt („Dashboard — aus, nur nötig für den Zugriff vom Handy“, „Vision — aus, einschalten im Panel Settings unter „Bild-Analyse““ bzw. „braucht noch das Bildmodell „llava:13b“ — laden mit „ollama pull llava:13b““; laden über die Oberfläche gibt es dafür noch nicht). Der Balken der ersten Minute heißt „Eigenen Aufbau einlesen“. Die Recherche-Kachel sagt, wo man einschaltet (Panel Settings → „Web-Recherche“).
 - **Nächster Schritt:** P2 4–5 (Fachwörter in Setup und Kopfzeile — braucht Formulierungsentscheidungen von dir, z. B. ob „Betriebsmodell“ zu „Wo Trinity rechnet“ wird), danach D.10 Schritt 5 Layout an festen Stellen. D.9.2 (eine Person ohne Technikhintergrund, 20 Minuten) bleibt bei dir.
+
+
+### 2026-11-09 — CLAUDE.md: Stimme (auf deine Anweisung)
+
+- Zeile „Voice Out“ unter Stack lautet jetzt: „Piper (sherpa-onnx 1.x, Kerstin) für Deutsch, kokoro für Englisch, Windows-Stimme als Rückfall.“ Sonst nichts an CLAUDE.md geändert.
+- **Offen bei dir:** Abschnitt „TTS — Stimmen“ in CLAUDE.md sagt noch „Deutsche Antworten: `tts.engine` — Standard pyttsx3“. Vorschlag: „Standard `piper` (Stimme `tts.piper.voice`, Kerstin; Thorsten wählbar), Rückfall pyttsx3 (Windows-Stimme).“
+- **Nächster Schritt:** D.10 Schritt 5 Layout an festen Stellen.

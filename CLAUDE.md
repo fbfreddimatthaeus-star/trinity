@@ -19,7 +19,7 @@ Persönlicher KI-Assistent als Windows Desktop-App. Electron Frontend + Python B
 - **KI:** Lokaler Orchestrator entscheidet, kostenlose APIs als Spezialisten (OpenRouter, Gemini, Groq), siehe “Ziel-Architektur”. Anbindung nur über Cloud-Dienst mit Datenschleuse.
 - **Lokales LLM (primär):** Qwen 2.5 7B Instruct via Ollama (Orchestrator)
 - **Lokales LLM (Fallback 1):** Llama 3.1 8B als lokaler Vergleich.
-- **Voice Out:** kokoro-onnx (82M) — englische Antworten mit kokoro (`af_heart`), deutsche vorerst pyttsx3 (Windows-Stimme, siehe „TTS“).
+- **Voice Out:** Piper (sherpa-onnx 1.x, Kerstin) für Deutsch, kokoro für Englisch, Windows-Stimme als Rückfall.
 - **Voice In:** faster-whisper lokal — NUR über STTService. Silero-VAD aktiv gegen Halluzinationen. Deutsch/Englisch automatisch erkannt (`stt.language: auto`), Trinity antwortet in der gesprochenen Sprache
 - **Wake-Word:** openwakeword "hey_jarvis" (kein vortrainiertes "Hey Trinity" verfügbar — Win+J als zuverlässiger Alternativweg)
 - **Gedächtnis:** Obsidian Vault (direkter Dateizugriff, kein MCP-Prozess nötig)
