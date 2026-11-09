@@ -142,3 +142,30 @@ describe("hud-layout.js — reine Hilfsfunktionen", () => {
     assert.equal(Hud.modeText(undefined), "Lokal");
   });
 });
+
+describe("Stufe 4 — Breakpoints, Builder-Dock, reduzierte Bewegung (PDF Seiten 4 und 12)", () => {
+  it("Breakpoints nach Fensterbreite in DIP", () => {
+    assert.deepEqual(Hud.breakpoint(1920), { leftCompact: false, rightCompact: false });
+    assert.deepEqual(Hud.breakpoint(1440), { leftCompact: true, rightCompact: false });
+    assert.deepEqual(Hud.breakpoint(1100), { leftCompact: true, rightCompact: true });
+    assert.deepEqual(Hud.breakpoint(900), { leftCompact: true, rightCompact: true });
+  });
+
+  it("rechts kompakt 48 px, Overlay mit 304 px, Umschalter in der Kopfzeile", () => {
+    assert.match(html, /#panel\.side-r-compact\{--side-r:48px;\}/);
+    assert.match(html, /#panel\.side-r-compact\.rr-open \.rail-right\{position:absolute;right:0;top:0;bottom:0;width:304px;/);
+    assert.match(html, /id="rr-toggle"/);
+  });
+
+  it("im Builder dockt ein statischer Core unten links (130 px), der große pausiert", () => {
+    assert.match(html, /<canvas id="builder-core" aria-hidden="true"><\/canvas>/);
+    assert.match(html, /#builder-core\{position:absolute;left:28px;bottom:22px;width:130px;height:130px;/);
+    assert.match(appSrc, /TrinityCore\?\.create\(document\.getElementById\("builder-core"\), \{ static: true \}\)/);
+    assert.match(appSrc, /core\?\.setPaused\(true\)/);
+    assert.match(appSrc, /core\?\.setPaused\(false\)/);
+  });
+
+  it("reduzierte Bewegung: Überblendung 120 ms, keine Dauer-Animation", () => {
+    assert.match(html, /@media \(prefers-reduced-motion: reduce\)\{\s*#panel \*, #panel \*::before, #panel \*::after\{transition-duration:120ms !important;/);
+  });
+});

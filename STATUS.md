@@ -18,8 +18,8 @@
 - **7.2 Schritt 6:** Portable fertig (Kriterium 10): eigenes Python und Electron im Ordner, Schlüssel verschlüsselt mit Passphrase, Probe-Build 33/33. Der Junior-Modus bleibt auf deinen Wunsch zurückgestellt.
 - **7.2 Schritt 7a (09.11.):** Datenschutz-Entwurf und Lizenzliste angelegt; HUD und Dashboard laden nichts mehr von außen; Stimmaufnahme aus Git genommen. Rechtlich geprüft ist nichts, das braucht einen Menschen.
 - **7.2 Schritt 7b (09.11.):** BETA_TESTPLAN neu (13 Fälle, Texte gegen den Code geprüft) und in einer frischen Installation probegelaufen; fünf Fehler gefunden und behoben.
-- **HUD-Redesign „Titanium Copper“ (dein PDF vom 09.11.):** Stufe 1–3 fertig (Farben, Geist, Layout, Chat-Zustände, Setup, Linien-Core). Offen: Stufe 4 Motion, Fenster und Breakpoints, Stufe 5 Display, Shell und Dashboard.
-- **Nächster Schritt:** HUD Stufe 4, Motion, Fensterzustand und Breakpoints.
+- **HUD-Redesign „Titanium Copper“ (dein PDF vom 09.11.):** Stufe 1–4 fertig (Farben, Geist, Layout, Chat-Zustände, Setup, Linien-Core, Fensterzustand, Breakpoints, Reduced Motion). Offen: Stufe 5 Display, Shell und Dashboard.
+- **Nächster Schritt:** HUD Stufe 5, Display, Shell und Dashboard im neuen Design.
 
 ## Umgebung (dieser PC)
 
@@ -32,7 +32,7 @@
 - **Git:** Arbeitsbranch `feature/3d-builder-xtts-standardstimme`. Der Post-Commit-Hook pusht jeden Commit. Nie `--amend` auf gepushte Commits, nie nach `main`.
 - **Vor jedem Commit** (Anhang C):
   - Backend: `venv\Scripts\python.exe -m pytest backend/tests` (09.11.: 3060 passed).
-  - Electron: `cd electron && npm test` (379).
+  - Electron: `cd electron && npm test` (391).
   - Dann `tools/beta_scenarios/scan_files.py`, ohne Pipe vor `&&`.
   - Prüfsumme der echten `config/settings.json` vorher und nachher gleich. Referenz seit der Schlüssel-Migration am 07.11.: SHA-256-Anfang `5BFA764218E5D113`.
 - **Prüfwerkzeuge** unter `tools/beta_scenarios/` (README dort):
@@ -508,3 +508,17 @@
 - **Live im Sandkasten:** Ambient in zwei Drehwinkeln, Denkt-nach-Zustand erwischt, Chat mit verschobenem Core; 0 Konsolenfehler. Doppelte Modelle in der rechten Sidebar zusammengefasst, Aufgaben heißen jetzt wie in der Aufgaben-Leiste.
 - **Tests:** neu `electron/test/core.test.js` (Framerate-Tabelle, Geometrie, Zeichnen mit Attrappe). Backend 3060 passed; Electron 379; `settings.json` unverändert.
 - **Nächster Schritt:** Stufe 4.
+
+
+### 2026-11-09 — HUD Stufe 4: Fensterzustand, Breakpoints, Builder-Dock, Reduced Motion
+
+- **Fensterzustand** (PDF Seite 12, neu `electron/window-state.js`): Größe, Position, Monitor und Maximierung kommen beim Start wieder (`userData/window-state.json`, atomar geschrieben). Fehlt der Monitor, öffnet das Fenster zentriert auf dem Hauptbildschirm, nie größer als dessen Arbeitsfläche; die Topbar muss greifbar sein. Mindestgröße 960 × 600.
+- **Gefunden und behoben:** Jeder Wechsel Stage/Build setzte das Fenster hart auf 1440 × 900 zurück (`setSize`). Die Handler bleiben (Prüfung `builder.enabled`), ändern die Größe aber nicht mehr.
+- **Breakpoints** (Fensterbreite in DIP): ab 1600 beide Sidebars voll; 1280–1599 links kompakt (56 px); darunter auch rechts kompakt (48 px) mit Umschalter, die rechte öffnet sich als Overlay (304 px) und schließt mit Esc. Der Kompakt-Schalter links gilt zusätzlich. Im schmalen Builder entfällt die Bibliothek.
+- **Builder-Dock** (Seite 4, Zustand C): Im Builder dockt ein kleiner, statischer Core unten links (130 px, ein Bild je Zustandswechsel); der große Core pausiert dort.
+- **Reduced Motion** (Windows „Animationseffekte“ aus): alle Übergänge 120 ms Überblendung, keine Dauer-Animation, Core als Standbild.
+- **Core:** reagiert jetzt sofort mit einem Bild auf jeden Zustandswechsel statt erst im nächsten Takt.
+- **Live im Sandkasten:** 1920/1440/1100 px mit den richtigen Klassen, Overlay auf und mit Esc zu, Builder mit Dock-Core; 0 Konsolenfehler.
+- **Fokus:** geprüft, Trinity holt sich den Fokus nur auf Klick oder Tastenkürzel (PDF: „nie ungefragt“).
+- **Tests:** neu `electron/test/window-state.test.js`, Erweiterungen in `hud-layout.test.js` und `core.test.js`. Backend 3060 passed; Electron 391; `settings.json` unverändert.
+- **Nächster Schritt:** Stufe 5.

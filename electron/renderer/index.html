@@ -597,6 +597,31 @@
   .state-dot{width:6px;height:6px;border-radius:50%;background:var(--text-faint);display:inline-block;}
   .state-dot.active{background:var(--accent);}
   .state-dot.error{background:var(--danger);}
+  /* Builder-Dock (PDF Seite 4, Zustand C): der Core dockt unten links an, 130 px, statisch */
+  #builder-core{position:absolute;left:28px;bottom:22px;width:130px;height:130px;pointer-events:none;z-index:3;}
+
+  /* ============================================================
+     BREAKPOINTS (PDF Seite 12, Fensterbreite in DIP; hud-layout.js setzt die Klassen):
+     ab 1600 beide Sidebars voll · 1280–1599 links kompakt · unter 1280 auch rechts kompakt (48 px),
+     die rechte öffnet sich bei Bedarf als Overlay mit 304 px und schließt mit Esc.
+     ============================================================ */
+  #panel.side-r-compact{--side-r:48px;}
+  .rr-toggle{display:none;}
+  #panel.side-r-compact .rr-toggle{display:flex;}
+  #panel.side-r-compact:not(.rr-open) .rail-right > :not(.rr-head){display:none;}
+  #panel.side-r-compact:not(.rr-open) .rr-head{padding:0;justify-content:center;}
+  #panel.side-r-compact:not(.rr-open) .rr-head .panel-title{display:none;}
+  #panel.side-r-compact.rr-open .rail-right{position:absolute;right:0;top:0;bottom:0;width:304px;z-index:7;
+    background:color-mix(in srgb, var(--elevated) 96%, transparent);backdrop-filter:blur(16px);box-shadow:-16px 0 36px rgba(0,0,0,.38);}
+  #panel.side-r-compact #builder-layout{grid-template-columns:minmax(0,1fr) 304px;}
+  #panel.side-r-compact #builder-sidebar{display:none;}
+
+  /* Reduzierte Bewegung (Windows „Animationseffekte“ aus): Zustandswechsel nur als kurze Überblendung (120 ms),
+     keine Staffelung, keine Dauer-Animation; der Core zeigt ein Standbild (core.js). */
+  @media (prefers-reduced-motion: reduce){
+    #panel *, #panel *::before, #panel *::after{transition-duration:120ms !important;transition-delay:0ms !important;
+      animation-duration:1ms !important;animation-iteration-count:1 !important;}
+  }
 </style>
 </head>
 <body>
@@ -769,6 +794,9 @@
       <aside class="rail rail-right" id="rail-right">
         <div class="rr-head">
           <span class="panel-title" id="rr-title">System</span>
+          <button class="rr-toggle" id="rr-toggle" type="button" aria-label="Seitenleiste öffnen oder schließen" aria-expanded="false" title="Seitenleiste">
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.4"><rect x="4" y="5" width="16" height="14" rx="2"></rect><path d="M14.5 5v14"></path></svg>
+          </button>
         </div>
         <section class="rr-sec" data-sec="relevant">
           <button class="rr-h" type="button"><span class="meta">Relevant now</span><span class="rr-count" id="rr-count-relevant"></span></button>
@@ -806,6 +834,7 @@
       <div id="builder-layout">
         <aside id="builder-sidebar" aria-label="Bibliothek"></aside>
         <main class="build-stage">
+          <canvas id="builder-core" aria-hidden="true"></canvas>
           <div class="build-canvas" id="builder-canvas">
             <div class="ruler" id="builder-ruler" aria-hidden="true"></div>
             <div id="builder-network" role="application" aria-label="Blueprint: Trinitys Bausteine und Verbindungen">

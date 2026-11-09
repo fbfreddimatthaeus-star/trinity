@@ -86,8 +86,10 @@
     let stopped = false;
     let focused = !doc || !doc.hasFocus || doc.hasFocus();
     let mix = { active: 0, speak: 0, think: 0, listen: 0 };   // weiche Übergänge (400 ms)
-    const reduced = () => Boolean(win && win.matchMedia && win.matchMedia("(prefers-reduced-motion: reduce)").matches);
-    const hidden = () => Boolean(doc && doc.hidden);
+    let paused = false;            // z.B. im Builder, wo der große Core nicht zu sehen ist
+    // opts.static: kleiner Core (Builder-Dock, PDF Seite 4 „statisch“) — wie reduzierte Bewegung ein Bild je Wechsel
+    const reduced = () => Boolean(opts.static) || Boolean(win && win.matchMedia && win.matchMedia("(prefers-reduced-motion: reduce)").matches);
+    const hidden = () => paused || Boolean(doc && doc.hidden);
 
     function budget() {
       return frameBudget({ state, event: event && event.until > now() ? event.kind : null, hidden: hidden(), focused,
@@ -231,7 +233,8 @@
       if (stopped) return;
       lastActivity = now();
       if (reduced()) { draw(now()); return; }        // reduzierte Bewegung: ein Einzelbild je Zustandswechsel
-      if (!timer) { lastFrame = now(); schedule(budget().fps || 0); if (!timer && !hidden()) draw(now()); }
+      if (!hidden()) draw(now());                    // sofort sichtbar reagieren, nicht erst im nächsten Takt
+      if (!timer) { lastFrame = now(); schedule(budget().fps || 0); }
     }
 
     if (doc) doc.addEventListener("visibilitychange", () => { if (!hidden()) kick(); });
@@ -258,6 +261,10 @@
       },
       setProposal(on) { const v = Boolean(on); if (v !== proposal) { proposal = v; kick(); } },
       setLevel(v) { level = Math.max(0, Math.min(1, Number(v) || 0)); },
+      setPaused(on) {
+        paused = Boolean(on);
+        if (paused) { if (timer) clearTimeout(timer); timer = null; } else kick();
+      },
       stop() { stopped = true; if (timer) clearTimeout(timer); timer = null; },
       redraw() { draw(now()); },
     };

@@ -67,6 +67,11 @@
     return MODE_TEXT[mode] || MODE_TEXT.local;
   }
 
+  // Breakpoints nach Fensterbreite in DIP (PDF Seite 12)
+  function breakpoint(width) {
+    return { leftCompact: width < 1600, rightCompact: width < 1280 };
+  }
+
   // ------------------------------------------------------------------ DOM
   function create(doc, opts = {}) {
     const $ = (id) => doc.getElementById(id);
@@ -109,15 +114,36 @@
       $("composer")?.classList.toggle("listening", state === "listening");
     }
 
-    // --- linke Sidebar kompakt
+    // --- Breakpoints (PDF Seite 12): links kompakt unter 1600 DIP oder auf Wunsch, rechts kompakt unter 1280 DIP
     const compactBtn = $("rail-compact-btn");
-    function setCompact(on) {
-      panel?.classList.toggle("side-l-compact", on);
-      compactBtn?.setAttribute("aria-pressed", String(on));
-      store.set("trinity.hud.compact", on ? "1" : "0");
+    const rrToggle = $("rr-toggle");
+    let userCompact = store.get("trinity.hud.compact") === "1";
+    function applyLayout() {
+      const width = (opts.window && opts.window.innerWidth) || 1600;
+      const layout = breakpoint(width);
+      const leftCompact = userCompact || layout.leftCompact;
+      panel?.classList.toggle("side-l-compact", leftCompact);
+      compactBtn?.setAttribute("aria-pressed", String(leftCompact));
+      panel?.classList.toggle("side-r-compact", layout.rightCompact);
+      if (!layout.rightCompact) setRightOpen(false);
     }
-    if (store.get("trinity.hud.compact") === "1") setCompact(true);
-    compactBtn?.addEventListener("click", () => setCompact(!panel.classList.contains("side-l-compact")));
+    function setRightOpen(on) {
+      panel?.classList.toggle("rr-open", on);
+      rrToggle?.setAttribute("aria-expanded", String(on));
+    }
+    compactBtn?.addEventListener("click", () => {
+      userCompact = !userCompact;
+      store.set("trinity.hud.compact", userCompact ? "1" : "0");
+      applyLayout();
+    });
+    rrToggle?.addEventListener("click", () => setRightOpen(!panel.classList.contains("rr-open")));
+    let resizeQueued = false;
+    opts.window?.addEventListener?.("resize", () => {
+      if (resizeQueued) return;
+      resizeQueued = true;
+      (opts.window.requestAnimationFrame || setTimeout)(() => { resizeQueued = false; applyLayout(); });
+    });
+    applyLayout();
 
     // --- rechte Sidebar: Abschnitte ein-/ausklappen (gemerkt)
     doc.querySelectorAll(".rr-sec").forEach((sec) => {
@@ -170,7 +196,8 @@
     $("chat-collapse")?.addEventListener("click", closeChat);
     resume?.addEventListener("click", openChat);
     doc.addEventListener("keydown", (e) => {
-      if (e.key === "Escape" && chatOpen && !doc.querySelector("#side-panel.open")) closeChat();
+      if (e.key === "Escape" && panel?.classList.contains("rr-open")) setRightOpen(false);
+      else if (e.key === "Escape" && chatOpen && !doc.querySelector("#side-panel.open")) closeChat();
       // Ctrl+Space fokussiert die Eingabe (nur im Fenster — kein globales Kürzel, PDF Seite 12)
       if (e.key === " " && e.ctrlKey) {
         e.preventDefault();
@@ -330,5 +357,5 @@
       openChat, closeChat, fitInput, isChatOpen: () => chatOpen, stop: () => { clearInterval(clockTimer); clearTimeout(idleTimer); } };
   }
 
-  return { create, stateText, formatClock, splitCards, modelLines, localShare, modeText };
+  return { create, stateText, formatClock, splitCards, modelLines, localShare, modeText, breakpoint };
 });

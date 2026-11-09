@@ -99,3 +99,20 @@ describe("create — zeichnet und folgt den Zuständen", () => {
     core.stop();
   });
 });
+
+describe("setPaused — im Builder zeichnet der große Core nicht", () => {
+  it("pausiert: kein Bild bei Zustandswechsel; fortgesetzt: wieder Bilder", () => {
+    const { canvas, calls } = fakeCanvas();
+    const core = Core.create(canvas, env());
+    try {
+      core.setPaused(true);
+      const before = calls.clear;
+      core.setState("thinking");
+      assert.equal(calls.clear, before);
+      core.setPaused(false);
+      assert.ok(calls.clear > before);
+    } finally {
+      core.stop();   // sonst hielte die Bildschleife den Testlauf offen
+    }
+  });
+});

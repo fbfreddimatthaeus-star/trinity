@@ -31,6 +31,7 @@
     waveform.setState(state);
     hud?.onState(state);
     core?.setState(state);
+    builderCore?.setState(state);
     if (voicePill) {
       voicePill.classList.remove("state-idle", "state-listening", "state-thinking", "state-speaking");
       voicePill.classList.add(`state-${["idle", "listening", "thinking", "speaking"].includes(state) ? state : "idle"}`);
@@ -49,11 +50,14 @@
 
   // 2026-11-09 (Titanium Copper): Darstellung — Uhr, Ambient/Interaction, Chat-Zustände, Sidebars (hud-layout.js)
   const hud = window.TrinityHud?.create(document, {
+    window,
     storage: (() => { try { return window.localStorage; } catch (_e) { return null; } })(),
     onMic: () => send({ type: "wake" }), // wie Win+J: eine Aufnahme starten
   });
   // Linien-Core der Stage (core.js): reagiert nur auf echte Signale — state, Meldungen, Vorschläge, neue Fakten
   const core = window.TrinityCore?.create(document.getElementById("core-canvas"));
+  // im Builder dockt ein kleiner, ruhender Core unten links an (PDF Seite 4, Zustand C); der große pausiert dort
+  const builderCore = window.TrinityCore?.create(document.getElementById("builder-core"), { static: true });
 
   // 2026-09-23 (Aufgabe 1-4): Seiten-Panels der linken Leiste (panels.js +
   // panel-models/-connect/-skills.js). Jede WS-Nachricht geht zusätzlich an
@@ -477,6 +481,8 @@
     window.trinityAPI?.resizeForBuilder();
     window.TrinityBuilder?.show();
     hud?.setBuilderActive(true);
+    core?.setPaused(true);
+    setTimeout(() => builderCore?.redraw(), 60); // erst sichtbar hat die Canvas ihre Größe
     send({ type: "builder_mode", active: true });
   }
 
@@ -484,6 +490,7 @@
     if (!window.TrinityBuilder?.isOpen()) return;
     window.TrinityBuilder?.hide();
     hud?.setBuilderActive(false);
+    core?.setPaused(false);
     window.trinityAPI?.resizeForChat();
     send({ type: "builder_mode", active: false });
   }

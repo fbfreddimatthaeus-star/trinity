@@ -1,4 +1,5 @@
-const { app, BrowserWindow, Tray, Menu, globalShortcut, nativeImage, ipcMain, clipboard } = require("electron");
+const { app, BrowserWindow, Tray, Menu, globalShortcut, nativeImage, ipcMain, clipboard, screen } = require("electron");
+const windowState = require("./window-state");
 const path = require("path");
 
 const settingsIO = require("./settings-io");
@@ -42,9 +43,17 @@ function builderEnabled() {
 }
 
 function createWindow() {
+  // 2026-11-09 (HUD Titanium Copper, PDF Seite 12): Größe, Position, Monitor und Maximierung kommen vom letzten Mal;
+  // fehlt der Monitor, öffnet das Fenster sichtbar auf dem Hauptbildschirm.
+  const stateFile = path.join(app.getPath("userData"), "window-state.json");
+  const bounds = windowState.restore(windowState.load(stateFile), screen.getAllDisplays(), screen.getPrimaryDisplay(), CHAT_SIZE);
   mainWindow = new BrowserWindow({
-    width: CHAT_SIZE.width,
-    height: CHAT_SIZE.height,
+    x: bounds.x,
+    y: bounds.y,
+    width: bounds.width,
+    height: bounds.height,
+    minWidth: windowState.MIN.width,
+    minHeight: windowState.MIN.height,
     frame: false,
     // Richtiges App-Fenster statt Overlay (Nutzerwunsch): kein
     // transparent/alwaysOnTop mehr, dafür resizable — verhält sich wie ein
@@ -63,6 +72,8 @@ function createWindow() {
     },
   });
 
+  if (bounds.maximized) mainWindow.maximize();
+  windowState.track(mainWindow, stateFile);
   mainWindow.loadFile(path.join(__dirname, "renderer", "index.html"));
   // 2026-10-27 (Dateien im Chat): eine Datei, die neben die Ablagefläche fällt, darf das HUD nie
   // durch die Datei ersetzen — das Fenster bleibt immer auf index.html (app.js nimmt Drops selbst an).
@@ -188,13 +199,13 @@ function registerBuilderResizeHandlers() {
   // "öffne den Builder" trotz deaktiviertem Feature ausgelöst wird, siehe
   // backend/agents/orchestrator.py — der Intent kennt settings.json nicht,
   // diese Prüfung hier ist die tatsächliche Durchsetzung).
+  // 2026-11-09: beide Modi teilen sich die gemerkte Fenstergröße — kein setSize() mehr, das hätte die vom Nutzer
+  // gewählte Größe bei jedem Wechsel auf CHAT_SIZE/BUILDER_SIZE zurückgesetzt. Die Prüfung builder.enabled bleibt.
   ipcMain.on("resize-for-builder", () => {
     if (!mainWindow || !builderEnabled()) return;
-    mainWindow.setSize(BUILDER_SIZE.width, BUILDER_SIZE.height);
   });
   ipcMain.on("resize-for-chat", () => {
     if (!mainWindow) return;
-    mainWindow.setSize(CHAT_SIZE.width, CHAT_SIZE.height);
   });
 
   // Cleanup 2026-09-12 (STATUS.md Phase 8 "Offen"): lässt app.js den

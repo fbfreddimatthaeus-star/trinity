@@ -60,10 +60,11 @@ describe("Builder-Modus — kein eigenes BrowserWindow mehr (Zieldatei 8.1.1)", 
     assert.ok(has(mainSrc, /settings\.builder\s*&&\s*settings\.builder\.enabled/));
   });
 
-  it("registriert IPC-Handler für Fenstergrößenwechsel statt eines zweiten Fensters", () => {
+  it("ein Fenster für beide Modi; die gemerkte Größe bleibt beim Wechsel (2026-11-09, kein setSize mehr)", () => {
     assert.ok(has(mainSrc, /ipcMain\.on\(\s*["']resize-for-builder["']/));
     assert.ok(has(mainSrc, /ipcMain\.on\(\s*["']resize-for-chat["']/));
-    assert.ok(has(mainSrc, /setSize\(/));
+    assert.ok(!has(mainSrc, /mainWindow\.setSize\(/));
+    assert.ok(has(mainSrc, /windowState\.track\(mainWindow, stateFile\)/));
   });
 
   it("beantwortet get-builder-enabled mit dem echten builder.enabled-Wert (Cleanup 2026-09-12)", () => {
