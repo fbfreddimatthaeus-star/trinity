@@ -131,6 +131,7 @@ def test_short_general_questions_go_to_groq_first_and_fall_back_locally(monkeypa
     from backend.tests.test_main import make_core
 
     core = make_core()
+    core.settings["front_door"] = {"enabled": False}   # der alte Direktweg (Regel 9), Vordertür: test_front_door
     core.router.ask = MagicMock(return_value={"text": "lokal", "source": "ollama-qwen2.5:7b"})
     core.cloud.call_sync = MagicMock(return_value={"text": "Acht.", "provider": "groq"})
     monkeypatch.setattr(main_module.SpecialistRouter, "target", lambda self, role: ("groq", "openai/gpt-oss-120b"))
@@ -170,6 +171,7 @@ def test_jev_keeps_personal_questions_without_pronouns_local(monkeypatch):
     from backend.tests.test_main import make_core
 
     core = make_core()
+    core.settings["front_door"] = {"enabled": False}   # der alte Direktweg (Regel 9), Vordertür: test_front_door
     core.router.ask = MagicMock(return_value={"text": "lokal", "source": "ollama-qwen2.5:7b"})
     core.cloud.call_sync = MagicMock(return_value={"text": "Groq", "provider": "groq"})
     monkeypatch.setattr(main_module.SpecialistRouter, "target", lambda self, role: ("groq", "openai/gpt-oss-120b"))
@@ -196,6 +198,7 @@ def test_a_question_with_only_a_pronoun_goes_to_groq_only_when_jev_says_general(
     from backend.tests.test_main import make_core
 
     core = make_core()
+    core.settings["front_door"] = {"enabled": False}   # der alte Direktweg (Regel 9), Vordertür: test_front_door
     core.router.ask = MagicMock(return_value={"text": "lokal", "source": "ollama-qwen2.5:7b"})
     core.cloud.call_sync = MagicMock(return_value={"text": "Groq", "provider": "groq"})
     monkeypatch.setattr(main_module.SpecialistRouter, "target", lambda self, role: ("groq", "openai/gpt-oss-120b"))

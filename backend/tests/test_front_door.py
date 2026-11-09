@@ -74,3 +74,58 @@ def test_the_measurement_sets_use_only_known_classes():
                        / "weiche_offen.json").read_text(encoding="utf-8"))
     assert len(data["anfragen"]) >= 50
     assert {item["soll"] for item in data["anfragen"]} == set(front_door.CLASSES)
+
+
+# ---- D.10 Schritt 3c: Vordertür an den Antworten ----
+def _wired_core(chain_entries=None, behavior=None):
+    from unittest.mock import MagicMock
+
+    from backend.services.decisions import Choice
+    from backend.tests.test_main_routing import _core
+
+    core = _core()
+    core.router.ask = MagicMock(return_value={"text": "lokal", "source": "ollama-qwen2.5:7b"})
+    core.cloud.call_sync = MagicMock(return_value={"text": "Groq", "provider": "groq"})
+
+    def choose(question, options, context="", timeout=None):
+        if "lokal" in options:                     # Weiche: Klasse
+            return Choice(option="wissen", confidence=0.9, probabilities={"wissen": 0.9}, method="logprobs")
+        return Choice(option="allgemein", confidence=0.9, probabilities={"allgemein": 0.9}, method="logprobs")
+
+    core.decision_engine = MagicMock(enabled=True)
+    core.decision_engine.choose.side_effect = choose
+    if chain_entries is not None:
+        core.settings["front_door"] = {"chains": {"wissen": chain_entries}}
+    if behavior is not None:
+        from backend.services import setup_profile
+        core.settings["setup"] = {"behavior": behavior}
+        core.settings["extensions"] = {"enabled": True, "active": [{"id": setup_profile.EXT_ID}]}
+    return core
+
+
+def test_knowledge_questions_follow_the_chain_and_carry_the_style():
+    behavior = {"address": "sie", "tone": "sachlich", "length": "kurz", "humor": False, "name": "Ana"}
+    core = _wired_core(behavior=behavior)
+    result = core.handle_user_text("Was ist die Hauptstadt von Australien?", task_type="default")
+    assert result["text"] == "Groq" and result["source"] == "cloud-groq" and result["klass"] == "wissen"
+    sent = core.cloud.call_sync.call_args.args[2][0]["content"]
+    assert sent.endswith("Was ist die Hauptstadt von Australien?") and "„Sie“" in sent and "Ana" not in sent
+    assert core.cloud.call_sync.call_args.kwargs["task_type"] == "chat"      # weiter durch die Schleuse
+
+
+def test_a_local_first_chain_keeps_the_answer_local():
+    core = _wired_core([{"provider": "ollama", "model": "qwen2.5:7b"}, {"provider": "groq", "model": "openai/gpt-oss-120b"}])
+    assert core.handle_user_text("Was ist die Hauptstadt von Australien?", task_type="default")["text"] == "lokal"
+    core.cloud.call_sync.assert_not_called()
+
+
+def test_failure_falls_back_along_the_chain_and_personal_or_other_classes_stay_local():
+    core = _wired_core()
+    core.cloud.call_sync.side_effect = RuntimeError("HTTP 429")
+    assert core.handle_user_text("Was ist die Hauptstadt von Australien?", task_type="default")["text"] == "lokal"
+    core.cloud.call_sync.reset_mock(side_effect=True)
+    for text in ("Was ist 17 mal 23?",                          # denken: Voreinstellung nur lokal
+                 "Erzähl mir einen Witz",                        # Gespräch
+                 "Wann ist mein Zahnarzttermin?"):               # persönlich
+        assert core.handle_user_text(text, task_type="default")["text"] == "lokal", text
+    core.cloud.call_sync.assert_not_called()

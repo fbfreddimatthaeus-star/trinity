@@ -615,3 +615,14 @@
 - **Nicht live geprüft:** das Panel im laufenden Fenster (nur Tests der Nachrichten und des Aufbaus).
 - **Tests:** 2 neue in `test_main_routing.py` (Voreinstellung und Sperren, Speichern nur erlaubter Ziele), 2 in `anhang-d-setup.test.js`. Backend 3110 passed; Electron 421; `settings.json` unverändert.
 - **Nächster Schritt:** 3c — Vordertür an die Antworten anschließen: Klasse aus der Weiche, Ziel aus der Kette, Rückfall auf das nächste freigegebene Ziel, Persönliches (`private`) bleibt lokal, Stilvorgabe geht mit; ersetzt den Groq-Direktweg.
+
+
+### 2026-11-09 — Vordertür an den Antworten, Groq-Direktweg abgelöst (Anhang D.10 Schritt 3c)
+
+- **Ablauf je Anfrage:** Die bisherigen Datenschutz-Regeln laufen zuerst unverändert (`fast_local_reason`, Jev-Prüfung „könnte ein Fremder das beantworten?“). Dann bestimmt die Weiche die Klasse; nur Wissen, Denken und Code dürfen hinaus, Persönliches (`private`) nie. Die Ziele kommen aus der Hierarchie, der Reihe nach bis zum ersten lokalen Modell; schlägt ein Ziel fehl, kommt das nächste, zuletzt antwortet Trinity lokal.
+- **Stilvorgabe:** geht „im Auftrag“ mit (vor der Frage), nur die festen Sätze aus dem Setup (Anrede, Ton, Länge, Humor), nie der Name und nie andere Verhaltens-Erweiterungen. Ein eigener System-Prompt würde von der Datenschleuse ohnehin durch den neutralen ersetzt. Damit gilt das Verhaltensprofil jetzt auch für Cloud-Antworten (behebt die Grenze „Profil nur lokal“).
+- **Verhalten mit der Voreinstellung:** wie bisher gehen Wissensfragen zuerst zu Groq, wenn Key, Betriebsmodell und Schleuse es erlauben; Rechnen/Logik und Code bleiben lokal, bis du ihre Kette änderst. Neu: im Betriebsmodell „Lokal“ geht auch keine Wissensfrage mehr hinaus, und der Schalter `specialists.roles.fast` spielt für das Gespräch keine Rolle mehr (die Kette entscheidet).
+- **Abschaltbar:** `front_door.enabled: false` stellt den alten Groq-Direktweg wieder her (Regel 9). Die drei alten Tests prüfen jetzt genau diesen Weg.
+- **Nicht live geprüft:** eine echte Anfrage an Groq über die neue Kette (nur Tests mit nachgebildetem Anbieter).
+- **Tests:** 3 neue in `test_front_door.py` (Kette mit Stil, lokale Kette, Rückfall und lokale Klassen). Backend 3113 passed; Electron 421; `settings.json` unverändert.
+- **Nächster Schritt:** 3d — Zeitbudget messen (D.3).

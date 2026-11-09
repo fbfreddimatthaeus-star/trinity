@@ -49,7 +49,7 @@ from backend.services.cloud_llm_service import CloudLLMService
 from backend.services.code_gen_service import CodeGenService
 from backend.services.codebase_learner import CodebaseLearner
 from backend.services.codebase_rag import CodebaseRAG
-from backend.services import keystore, ollama_repair, piper_voices, setup_profile, user_messages
+from backend.services import front_door, keystore, ollama_repair, piper_voices, setup_profile, user_messages
 from backend.services import attachments as file_attachments
 from backend.services.colibri_service import ColibriService
 from backend.services.config import DEFAULT_PRIMARY_MODEL
@@ -1563,20 +1563,57 @@ class TrinityCore:
             return None
         try:
             settings = load_settings()
-            provider, model = SpecialistRouter(settings, cloud=self.cloud).target("fast")
+            targets, klass = self._cloud_targets(text, settings)
             # „pronomen“ (Fähigkeiten-Test 2026-10-28): nur ein „Wie … ich“/„unser“ — Groq nur, wenn Jev ausdrücklich
             # „allgemein“ sagt; schweigt er oder ist er aus, bleibt es lokal wie vorher
-            if provider is None or self._personal_by_jev(text, settings, require_general=reason == "pronomen"):
+            if not targets or self._personal_by_jev(text, settings, require_general=reason == "pronomen"):
                 return None
-            reply = self.cloud.call_sync(provider, model, [{"role": "user", "content": text}], system_prompt="",
-                                         max_tokens=2048, timeout=20, task_type="chat")
         except Exception as exc:  # noqa: BLE001 — Regel 4: lokal antwortet
-            logger.info("Schnelle Antwort über Groq fehlgeschlagen (%s) — lokal", exc)
+            logger.info("Vordertür/Spezialist nicht bestimmbar (%s) — lokal", exc)
             return None
-        answer = str(reply.get("text") or "").strip()
-        if not answer:
-            return None
-        return {"text": answer, "source": f"cloud-{provider}", "fast": True}
+        content = self._with_style(text) if klass else text
+        for provider, model in targets:
+            try:
+                reply = self.cloud.call_sync(provider, model, [{"role": "user", "content": content}], system_prompt="",
+                                             max_tokens=2048, timeout=20, task_type="chat")
+            except Exception as exc:  # noqa: BLE001 — Regel 4: nächstes Ziel der Kette, zuletzt lokal
+                logger.info("Antwort über %s fehlgeschlagen (%s) — nächstes Ziel", provider, exc)
+                continue
+            answer = str(reply.get("text") or "").strip()
+            if answer:
+                return {"text": answer, "source": f"cloud-{provider}", "fast": True, **({"klass": klass} if klass else {})}
+        return None
+
+    def _cloud_targets(self, text: str, settings: dict) -> tuple[list[tuple[str, str]], str | None]:
+        """Anhang D.2/D.10 Schritt 3c: die Vordertür bestimmt die Klasse (Weiche), die Hierarchie die Ziele — der
+        Reihe nach bis zum ersten lokalen Modell (ab dort antwortet Trinity selbst). Nur Wissen, Denken und Code dürfen
+        hinaus, Persönliches (private) nie. `front_door.enabled: false` = der alte Groq-Direktweg (Regel 9)."""
+        if not cfg_get(self.settings, "front_door.enabled", True):
+            provider, model = SpecialistRouter(settings, cloud=self.cloud).target("fast")
+            return ([(provider, model)] if provider else []), None
+        decision = front_door.decide(text, jev=getattr(self, "decision_engine", None))
+        self.last_front_door = decision
+        logger.info("Vordertür: %s (%s, %s)", decision.klass, decision.by, decision.reason)
+        if decision.private or decision.klass not in ("wissen", "denken", "code"):
+            return [], decision.klass
+        chain = next((c["chain"] for c in self._chain_choices() if c["klass"] == decision.klass), [])
+        targets = []
+        for entry in chain:
+            if entry["provider"] == "ollama":
+                break
+            if entry["available"]:
+                targets.append((entry["provider"], entry["model"]))
+        return targets, decision.klass
+
+    def _with_style(self, text: str) -> str:
+        """D.2 „Rückgabe“: die Stilvorgabe geht im Auftrag mit — nur die festen Sätze aus dem Setup (Anrede, Ton, Länge,
+        Humor), nie andere Verhaltens-Erweiterungen (die könnten Persönliches enthalten)."""
+        active = cfg_get(self.settings, "extensions.active", []) or []
+        behavior = cfg_get(self.settings, "setup.behavior", None)
+        if not any(isinstance(e, dict) and e.get("id") == setup_profile.EXT_ID for e in active) \
+                or not setup_profile.valid(behavior):
+            return text
+        return f"{setup_profile.profile_text(behavior)}\n\n{text}"
 
     def _personal_by_jev(self, text: str, settings: dict, require_general: bool = False) -> bool:
         """Ziel-Architektur: der lokale Orchestrator entscheidet, was ein Spezialist sieht. Die festen Regeln
