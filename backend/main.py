@@ -49,7 +49,7 @@ from backend.services.cloud_llm_service import CloudLLMService
 from backend.services.code_gen_service import CodeGenService
 from backend.services.codebase_learner import CodebaseLearner
 from backend.services.codebase_rag import CodebaseRAG
-from backend.services import keystore, setup_profile, user_messages
+from backend.services import keystore, ollama_repair, setup_profile, user_messages
 from backend.services import attachments as file_attachments
 from backend.services.colibri_service import ColibriService
 from backend.services.config import DEFAULT_PRIMARY_MODEL
@@ -303,6 +303,7 @@ PANEL_WS_HANDLERS = {
     # 2026-11-07 — Hardware-Erkennung und Modell-Download auf Knopfdruck (Kriterium 6)
     "hardware_get": "_ws_hardware_get",
     "model_pull": "_ws_model_pull",
+    "ollama_install": "_ws_ollama_install",
     # 2026-11-07 — Erweiterungen (Zieldatei 5, 1.0-Kriterium 1)
     "extensions_get": "_ws_extensions_get",
     "extension_activate": "_ws_extension_activate",
@@ -552,6 +553,8 @@ class TrinityCore:
         self.budget_guard = BudgetGuard(settings, telegram_service=self.telegram)
         self.llm = LLMService(settings, budget_guard=self.budget_guard)
         self.local = LocalLLMService(settings)
+        self.ollama_repair = ollama_repair.OllamaRepair(settings)  # Anhang D.9.3: hängenden Server neu starten
+        self._ollama_installing = False
         # Phase 11 — Codebase-RAG ("Trinity kennt sich selbst") + kontinuierliches
         # Lernen aus echten Coding-Interaktionen. Billig zu konstruieren (kein
         # Netzwerk-/Modell-Ladevorgang hier, siehe codebase_rag.py._ensure_deps) —
@@ -1106,7 +1109,7 @@ class TrinityCore:
             if "ollama_down" not in self._active_notices:
                 logger.warning("Ollama nicht erreichbar (%s) — lokale Modelle deaktiviert", self.local.base_url)
                 self.notice(
-                    "ollama_down", user_messages.ollama_down(self.has_claude()),
+                    "ollama_down", user_messages.ollama_down(self.has_claude(), self.ollama_repair.installed()),
                     level="warning", sticky=True, min_interval=0,
                 )
             return
@@ -3353,7 +3356,7 @@ class TrinityCore:
 
         info = hardware.detect([str(m) for m in self.health.get("models") or []])
         return {"type": "hardware_info", **info, "ollama_reachable": self.health.get("ollama"),
-                "recommendation": hardware.recommend(info)}
+                "ollama_installed": self.ollama_repair.installed(), "recommendation": hardware.recommend(info)}
 
     async def _ws_hardware_get(self, ws, data) -> None:  # noqa: ARG002
         await self._reply(ws, await self._in_executor(self._hardware_info))
@@ -3385,6 +3388,26 @@ class TrinityCore:
 
         threading.Thread(target=run, name="task-model-pull", daemon=True).start()   # Präfix: conftest wartet darauf
         await self._reply(ws, {"type": "model_pull_started", "model": model})
+
+    async def _ws_ollama_install(self, ws, data) -> None:  # noqa: ARG002
+        """Anhang D.11: Setup-Knopf „Ollama installieren“ (Bestätigung im Setup). Offizieller Installer, nur mit
+        gültiger Signatur von Ollama Inc. gestartet; Fortschritt per Broadcast wie beim Modell-Laden."""
+        if self._ollama_installing:
+            await self._reply(ws, {"type": "ollama_install_started"})
+            return
+        self._ollama_installing = True
+
+        def run() -> None:
+            try:
+                ok, message = ollama_repair.install(
+                    lambda fraction: self.broadcast({"type": "ollama_install_progress", "fraction": round(fraction, 2)}))
+            finally:
+                self._ollama_installing = False
+            self_optimize.log_event("ollama_install", ok=ok)
+            self.broadcast({"type": "ollama_install_done", "ok": ok, "message": message})
+
+        threading.Thread(target=run, name="task-ollama-install", daemon=True).start()
+        await self._reply(ws, {"type": "ollama_install_started"})
 
     async def _ws_routing_set(self, ws, data) -> None:
         task, provider, model = data.get("task"), data.get("provider"), data.get("model", "")
@@ -4304,15 +4327,31 @@ async def _ollama_monitor_loop(core: TrinityCore, interval_seconds: float = 60.0
     Ollama später, verschwindet die Warnung von selbst (kein Neustart nötig).
     Der blockierende HTTP-Request läuft im Executor, damit der Event-Loop
     (Voice Loop/WebSocket) nie stockt. Regel 4: ein fehlgeschlagener Zyklus
-    überspringt nur diesen Durchlauf."""
+    überspringt nur diesen Durchlauf.
+
+    Anhang D.9.3 (2026-11-09): Nach dem ersten Ausfall wird nach spätestens 15 s erneut geprüft; ist Ollama dann
+    immer noch stumm, startet `core.ollama_repair` den Server neu (mit kurzer Meldung) und prüft gleich danach."""
     loop = asyncio.get_running_loop()
+    down_in_a_row = 0
     while True:
+        delay = interval_seconds
         try:
             health = await loop.run_in_executor(None, core.local.health)
             core.apply_ollama_health(health)
+            down = bool(health.get("enabled")) and not health.get("reachable")
+            down_in_a_row = down_in_a_row + 1 if down else 0
+            repair = getattr(core, "ollama_repair", None)
+            if down_in_a_row >= 2 and repair is not None and repair.due():
+                core.notice("ollama_restart", user_messages.OLLAMA_RESTARTING, level="info", sticky=True, min_interval=0)
+                if await loop.run_in_executor(None, repair.restart, core.local.is_reachable):
+                    core.apply_ollama_health(await loop.run_in_executor(None, core.local.health))
+                    down_in_a_row = 0
+                core.clear_notice("ollama_restart")
+            elif down:
+                delay = min(interval_seconds, 15.0)
         except Exception as exc:  # noqa: BLE001
             logger.debug("Ollama-Check übersprungen: %s", exc)
-        await asyncio.sleep(interval_seconds)
+        await asyncio.sleep(delay)
 
 
 async def _game_mode_loop(core: TrinityCore) -> None:

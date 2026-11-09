@@ -38,8 +38,15 @@ API_KEY_MISSING = "Kein API Key hinterlegt. Bitte im Setup eingeben."
 API_KEY_INVALID = "Der API Key wird von Anthropic nicht akzeptiert. Bitte prüfe ihn im Setup."
 
 
-def ollama_down(has_claude: bool) -> str:
-    """1.4 — Meldung beim Start bzw. wenn Ollama im Hintergrund-Check ausfällt."""
+OLLAMA_RESTARTING = "Ollama antwortet nicht — ich starte es neu. Einen Moment."
+
+
+def ollama_down(has_claude: bool, installed: bool = True) -> str:
+    """1.4 — Meldung beim Start bzw. wenn Ollama im Hintergrund-Check ausfällt.
+    Anhang D.9.3: ohne installiertes Ollama nennt sie den Weg zum Installieren."""
+    if not installed:
+        return ("Ollama ist nicht installiert — lokale Modelle sind aus. Installieren: Infobereich-Symbol → "
+                "„Einrichtung öffnen…“ → Schritt Hardware → „Ollama installieren“.")
     if has_claude:
         return "Ollama nicht erreichbar — lokale Modelle deaktiviert, nutze Claude API als Fallback"
     return (

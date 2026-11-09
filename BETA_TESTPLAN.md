@@ -140,22 +140,23 @@ Es geht nicht darum, dass alles klappt, sondern dass wir erfahren, **wo es hakt*
 
 ## Fall 4 — Ollama nicht erreichbar
 
-**Ziel:** Fällt das lokale KI-Modell aus, erklärt Trinity das und erholt sich von selbst.
+**Ziel:** Fällt das lokale KI-Modell aus, erklärt Trinity das und bringt es von selbst wieder in Gang.
 
 **Schritte**
 1. Trinity läuft, Ollama läuft. Stelle eine Frage; es kommt eine Antwort.
 2. **Beende Ollama:** Lama-Symbol im Infobereich → Rechtsklick → **„Quit Ollama“**.
-3. Warte **bis zu einer Minute** (Trinity prüft jede Minute).
-4. Schreibe „Hallo“ in den Chat.
-5. **Starte Ollama wieder** (Startmenü → Ollama). Warte bis zu einer Minute.
-6. Stelle noch eine Frage.
+3. Schreibe gleich danach „Hallo“ in den Chat.
+4. Warte **bis zu anderthalb Minuten** (Trinity prüft jede Minute, nach einem Ausfall schon nach 15 Sekunden).
+5. Stelle noch eine Frage.
 
 **Das solltest du sehen**
-- Nach spätestens ca. einer Minute im Chat: **„Ollama nicht erreichbar — lokale Modelle deaktiviert, und es ist kein API Key hinterlegt. Bitte Ollama starten oder im Setup einen Key eingeben.“**
 - Auf „Hallo“ genau **eine** Antwort: **„Ollama läuft nicht und es ist kein API Key hinterlegt — ich kann gerade nicht antworten. Bitte Ollama starten oder im Setup einen Key eingeben.“**
-- Nach dem Start von Ollama: **„Ollama ist wieder erreichbar — lokale Modelle sind aktiv.“**, und die nächste Frage klappt **ohne** Neustart von Trinity.
+- Im Chat nacheinander: **„Ollama nicht erreichbar — lokale Modelle deaktiviert, …“**, dann **„Ollama antwortet nicht — ich starte es neu. Einen Moment.“**, dann **„Ollama ist wieder erreichbar — lokale Modelle sind aktiv.“**
+- Die nächste Frage klappt **ohne** dass du Ollama oder Trinity neu startest. Das Lama-Symbol bleibt weg: Trinity startet nur den Ollama-Dienst, nicht die App.
 
-**Bestanden, wenn** keine Fehlermeldung mit Codes oder Stacktraces erscheint, Trinity nicht abstürzt und sich von selbst erholt, sobald Ollama wieder läuft.
+**Bestanden, wenn** keine Fehlermeldung mit Codes oder Stacktraces erscheint, Trinity nicht abstürzt und Ollama von selbst wieder läuft.
+
+**Zusatz (für Fortgeschrittene):** Mit `"auto_restart": false` unter `"local_llm"` in `config\settings.json` startet Trinity Ollama nicht selbst; dann bleibt die Meldung, bis du Ollama über das Startmenü startest, und verschwindet danach von selbst.
 
 **Zusatz (optional):** Fehlt ein Modell (`ollama list` zeigt `qwen2.5:7b` nicht), lautet die Meldung: **„Modell qwen2.5:7b nicht gefunden. Bitte `ollama pull qwen2.5:7b` ausführen.“**
 

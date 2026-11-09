@@ -91,3 +91,33 @@ def test_ws_hardware_info_and_pull_refusal():
     refused = ask(core, {"type": "model_pull", "model": "irgendwas:70b"})[0]
     assert refused == {"type": "model_pull_done", "model": "irgendwas:70b", "ok": False,
                        "message": "Dieses Modell lädt das Setup nicht."}
+
+
+def test_ws_ollama_install_reports_progress_and_result(monkeypatch):
+    """Anhang D.11: der Setup-Knopf startet die Installation im Hintergrund, Ergebnis per Broadcast."""
+    import threading
+    from unittest.mock import MagicMock
+
+    from backend.services import ollama_repair
+
+    done = threading.Event()
+
+    def fake_install(progress):
+        progress(0.5)
+        done.set()
+        return True, "Der Ollama-Installer läuft."
+
+    monkeypatch.setattr(ollama_repair, "install", fake_install)
+    monkeypatch.setattr(ollama_repair, "find_exe", lambda: None)
+    core = make_core()
+    core.broadcast = MagicMock()
+    assert ask(core, {"type": "hardware_get"})[0]["ollama_installed"] is False
+    assert ask(core, {"type": "ollama_install"})[0] == {"type": "ollama_install_started"}
+    assert done.wait(5)
+    for thread in threading.enumerate():
+        if thread.name == "task-ollama-install":
+            thread.join(5)
+    sent = [c.args[0] for c in core.broadcast.call_args_list]
+    assert {"type": "ollama_install_progress", "fraction": 0.5} in sent
+    assert {"type": "ollama_install_done", "ok": True, "message": "Der Ollama-Installer läuft."} in sent
+    assert core._ollama_installing is False

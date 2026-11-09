@@ -21,7 +21,8 @@
 - **HUD-Redesign „Titanium Copper“ (dein PDF vom 09.11.):** fertig, alle fünf Stufen, alle Fenster (HUD, Setup, Ladebild, Display, Shell, Dashboard).
 - **Anhang D (Verkaufsprodukt) ist verbindlich** (Commit 09.11. auf deine Anweisung, mit Abgleich von 4.5, A.1 und 7.3).
 - **Anhang D.10 Schritt 1 (09.11.):** Setup in der Reihenfolge D.4 mit Willkommen (Selbstauskunft 18+), Verhalten (wird Verhaltens-Erweiterung, Name wird Fakt) und Aussehen (vier Voreinstellungen, Akzent, Schriftgröße, Kontrast, live in allen Fenstern); Test-Knopf je Schlüssel.
-- **Nächster Schritt:** D.9.3 (hängender Ollama-Server erkennen und neu starten) und „Ollama installieren“ im Setup, danach D.10 Schritt 2 (Stimme lokal, Engine-Vergleich).
+- **D.9.3 und D.11 Ollama (09.11.):** Trinity startet einen hängenden oder fehlenden Ollama-Server selbst neu; das Setup installiert Ollama auf Knopfdruck (offizieller Installer, nur mit gültiger Signatur von Ollama Inc.).
+- **Nächster Schritt:** D.10 Schritt 2 (Stimme lokal: Stimmlage, Tempo, Tonhöhe, „Probe sprechen“, Mikrofon-Test; Engine-Vergleich).
 
 ## Umgebung (dieser PC)
 
@@ -551,3 +552,16 @@
 - **Testplan:** Fall 2 auf sieben Schritte umgeschrieben (mit Name-Probe „Wie heiße ich?“), Fall 3 nutzt den Test-Knopf.
 - **Tests:** neu `electron/test/anhang-d-setup.test.js` und `backend/tests/test_setup_profile.py`, Anpassungen in Setup-, Shell- und Display-Tests. Backend 3066 passed; Electron 411; Dateiscan 0 Funde; `settings.json` unverändert.
 - **Nächster Schritt:** D.9.3 und „Ollama installieren“ im Setup.
+
+
+### 2026-11-09 — Ollama: hängenden Server neu starten, Installation auf Knopfdruck (Anhang D.9.3, D.11)
+
+- **Neustart (D.9.3):** Ist Ollama zweimal hintereinander nicht erreichbar (nach dem ersten Ausfall wird schon nach 15 s erneut geprüft), beendet Trinity einen hängenden `ollama serve`-Prozess und startet den Server ohne Fenster neu. Meldungen: „Ollama antwortet nicht — ich starte es neu. Einen Moment.“, danach „Ollama ist wieder erreichbar …“. Grenzen: nur ein lokales Ollama (localhost), höchstens drei Versuche je Sitzung, frühestens alle fünf Minuten; die Ollama-App und ein `ollama run` des Nutzers werden nie beendet. Abschaltbar mit `local_llm.auto_restart: false` (in `settings.example.json`).
+- **Live geprüft:** echter Neustart auf diesem PC: alter Server beendet, neuer in 3,7 s erreichbar, alle Modelle da, der neue Server läuft weiter, wenn Trinity endet.
+- **Installation (D.11):** Im Setup-Schritt Hardware erscheint „Ollama installieren (ca. 1,7 GB)“, wenn Ollama fehlt. Nach Bestätigung lädt das Backend den offiziellen Installer (`ollama.com/download/OllamaSetup.exe`, Umleitungen nur über ollama.com/GitHub), prüft die Authenticode-Signatur (gültig, Inhaber „CN=Ollama Inc.“) und startet ihn; sonst wird die Datei gelöscht. Fortschritt in Prozent; danach fragt das Setup alle 5 s nach, bis Ollama läuft, und bietet die Modelle an.
+- **Live im Sandkasten** (Backend ohne sichtbares Ollama): Knopf sichtbar, „Abbrechen“ sendet nichts, nach „OK“ läuft der echte Download („Lade Installer … 1 %“); abgebrochen und Teildatei gelöscht. Die Signaturprüfung ist am echten `ollama.exe` (gültig, Ollama Inc.) und an einer unsignierten Datei (leer) geprüft. Nicht geprüft: ein kompletter Download mit Installation (Ollama ist hier schon installiert). Nach der Probe Hinweis und Knopf untereinander gesetzt (vorher brach der Text dreizeilig um), danach nicht noch einmal live angesehen.
+- **Meldung ohne Ollama:** „Ollama ist nicht installiert — … „Einrichtung öffnen…“ → Schritt Hardware → „Ollama installieren“.“ (nennt die nächste Handlung, D.9.3).
+- **Annahme:** Wer Ollama absichtlich beendet, während Trinity läuft, bekommt es nach etwa 75 s zurück. Trinity braucht Ollama; wer das nicht will, schaltet `auto_restart` ab.
+- **Doku:** README „Erster Start“ auf die sieben Schritte aus D.10 Schritt 1 gebracht (war im letzten Commit vergessen) und die Ollama-Hilfe ergänzt; Testplan Fall 4 beschreibt den Neustart.
+- **Tests:** neu `backend/tests/test_ollama_repair.py` (11), dazu Tests in `test_main.py`, `test_hardware.py`, `test_user_messages.py`, `anhang-d-setup.test.js`. Kein Test darf echte Ollama-Prozesse anfassen (Schutz in `conftest.py`). Backend 3081 passed; Electron 413; `settings.json` unverändert.
+- **Nächster Schritt:** D.10 Schritt 2, Stimme lokal und Engine-Vergleich.

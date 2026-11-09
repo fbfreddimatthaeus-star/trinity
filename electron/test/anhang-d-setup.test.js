@@ -149,3 +149,20 @@ describe("setup.html — die neuen Schritte (D.4–D.6)", () => {
     assert.equal((html.match(/class="link key-link"/g) || []).length, 3);
   });
 });
+
+describe("Ollama installieren auf Knopfdruck (D.11) und hängender Server (D.9.3)", () => {
+  const html = read("renderer", "setup.html");
+  const js = read("renderer", "setup.js");
+  it("der Knopf steht im Hardware-Schritt und ist versteckt, bis das Backend „nicht installiert“ meldet", () => {
+    const hardware = html.match(/data-step="hardware"[\s\S]*?<\/section>/)[0];
+    assert.match(hardware, /id="ollama-install" hidden/);
+    assert.match(hardware, /id="ollama-install-btn"[^>]*>Ollama installieren \(ca\. 1,7 GB\)</);
+    assert.match(js, /\$\("ollama-install"\)\.hidden = info\.ollama_installed !== false;/);
+  });
+  it("gesendet wird erst nach Bestätigung, Fortschritt und Ergebnis kommen vom Backend", () => {
+    const body = js.slice(js.indexOf("function installOllama"), js.indexOf("function applyOllamaInstall"));
+    assert.ok(body.indexOf("window.confirm(") < body.indexOf('type: "ollama_install"'));
+    assert.match(body, /if \(!ok \|\| !ws/);
+    assert.match(js, /data\.type === "ollama_install_progress" \|\| data\.type === "ollama_install_done"/);
+  });
+});

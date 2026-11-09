@@ -953,6 +953,48 @@ def test_ollama_monitor_loop_survives_a_failing_check():
     assert core.health["ollama"] is True  # zweiter Durchlauf lief trotz Fehler im ersten
 
 
+def test_ollama_monitor_restarts_a_hanging_server_after_the_second_failure():
+    """Anhang D.9.3: zweimal hintereinander stumm -> Neustart mit kurzer Meldung, danach sofort neu prüfen."""
+    core = make_spy_core()
+    healths = iter([down(), down(), up(), up()])
+    core.local.health = MagicMock(side_effect=lambda: next(healths))
+    core.ollama_repair = MagicMock()
+    core.ollama_repair.due.return_value = True
+    core.ollama_repair.restart.return_value = True
+
+    async def run():
+        task = asyncio.create_task(main_module._ollama_monitor_loop(core, interval_seconds=0.05))
+        await asyncio.sleep(0.3)
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+
+    asyncio.run(run())
+    assert core.ollama_repair.restart.call_count == 1
+    codes = notice_codes(core)
+    assert codes.index("ollama_down") < codes.index("ollama_restart") < codes.index("ollama_back")
+    assert {"type": "system_notice_clear", "code": "ollama_restart"} in sent(core)
+    assert "ollama_restart" not in core._active_notices
+
+
+def test_ollama_monitor_does_not_restart_after_a_single_failure():
+    core = make_spy_core()
+    healths = iter([down(), up(), up()])
+    core.local.health = MagicMock(side_effect=lambda: next(healths))
+    core.ollama_repair = MagicMock()
+    core.ollama_repair.due.return_value = True
+
+    async def run():
+        task = asyncio.create_task(main_module._ollama_monitor_loop(core, interval_seconds=0.05))
+        await asyncio.sleep(0.2)
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+
+    asyncio.run(run())
+    core.ollama_repair.restart.assert_not_called()
+
+
 # ---- technische Ereignisse -> verständliche Meldungen (1.6, 1.3) ----
 def test_ram_low_event_forces_xtts_to_cpu_and_informs_the_user():
     core = make_spy_core()

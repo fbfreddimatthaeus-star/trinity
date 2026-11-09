@@ -169,6 +169,13 @@
       <p id="hw-info">Erkenne Grafikkarte und Arbeitsspeicher …</p>
       <p id="hw-rec" class="hint"></p>
       <div id="hw-models"></div>
+      <div id="ollama-install" hidden>
+        <p class="hint">Ollama fehlt — Trinity braucht es für die lokalen Modelle. Das Setup lädt den offiziellen Installer und startet ihn.</p>
+        <div class="row" style="align-items:center;margin:6px 0">
+          <button class="btn ghost" id="ollama-install-btn" type="button">Ollama installieren (ca. 1,7 GB)</button>
+          <span class="status" id="ollama-install-status" aria-live="polite"></span>
+        </div>
+      </div>
       <div class="status" id="hw-status" aria-live="polite"></div>
       <label>Betriebsmodell</label>
       <label class="choice selected" id="mode-local">

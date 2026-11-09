@@ -33,7 +33,8 @@
     "num_ctx": 16384,
     "use_mmap": false,
     "unreachable_skip_seconds": 15,
-    "keep_alive": "30m"
+    "keep_alive": "30m",
+    "auto_restart": true
   },
   "llm_routing": {
     "quick": "qwen2.5:7b",

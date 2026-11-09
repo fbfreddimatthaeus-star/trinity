@@ -34,15 +34,19 @@ Außerdem hilfreich: ca. **10 GB freier Arbeitsspeicher** für das Standard-Mode
 1. **Doppelklick auf `start-trinity.bat`.** Es öffnen sich zwei Fenster:
    - **Trinity Backend** — läuft im Hintergrund. Bitte offen lassen (hier siehst du Fehlermeldungen).
    - **Trinity Oberfläche** — startet Trinitys Fenster. Solange Trinity noch hochfährt (auf einem schnellen PC wenige Sekunden, beim allerersten Start und auf langsameren Rechnern gern eine halbe Minute), zeigt es den Trinity-Core (eine feine Linien-Struktur) und „Trinity startet...“. Sobald die Verbindung steht, verschwindet der Ladebildschirm von selbst.
-2. Beim allerersten Start erscheint der **Einrichtungsassistent** mit fünf kurzen Schritten:
-   1. **Hardware & Betriebsmodell** — Trinity erkennt Grafikkarte und Arbeitsspeicher und empfiehlt passende lokale Modelle. Fehlt eins, lädst du es mit „Laden“ (nur auf Knopfdruck, Ollama muss laufen). Danach wählst du das Betriebsmodell:
+2. Beim allerersten Start erscheint der **Einrichtungsassistent** mit sieben kurzen Schritten:
+   1. **Willkommen** — kurz, was Trinity speichert (Knopf zum Datenschutzhinweis), und das Häkchen „Ich bin mindestens 18 Jahre alt.“ (eine Selbstauskunft, Trinity prüft das Alter nicht).
+   2. **Hardware & Betriebsmodell** — Trinity erkennt Grafikkarte und Arbeitsspeicher und empfiehlt passende lokale Modelle. Fehlt eins, lädst du es mit „Laden“ (nur auf Knopfdruck, Ollama muss laufen). Fehlt Ollama ganz, lädt **„Ollama installieren“** den offiziellen Installer von ollama.com (ca. 1,7 GB, erst nach deiner Bestätigung) und startet ihn. Danach wählst du das Betriebsmodell:
       - **Lokal** (Standard, vorgewählt): alles bleibt auf dem PC.
       - **Gemischt**: zusätzlich Cloud-Anbieter mit deinem Schlüssel, durch die Datenschleuse.
       - **Cloudbasiert**: für PCs ohne passende Grafikkarte.
-   2. **Cloud-Schlüssel** — *optional*, nur für Gemischt/Cloudbasiert: Groq, Gemini, OpenRouter, Claude. Die Schlüssel liegen danach geschützt in der Windows-Anmeldeinformationsverwaltung („Trinity/…“), nie im Klartext in einer Datei.
-   3. **Mikrofon** — wähle dein Mikrofon (im Zweifel „Standard“).
-   4. **Gedächtnis-Ordner** — hier speichert Trinity, was sie über dich lernt (Vorschlag: `C:\trinity-vault`).
-   5. **Sprachausgabe** — Windows-Stimme (schnell) oder XTTS (natürlicher, aber langsam ohne Grafikkarte).
+   3. **Wie soll Trinity mit dir reden?** — du oder Sie, locker oder sachlich, kurz oder ausführlich, Humor an oder aus, optional dein Vorname. Trinity merkt sich das als Verhaltens-Erweiterung (später im Panel „Add-ons“ änderbar).
+   4. **Aussehen** — vier Farbvoreinstellungen, eigene Akzentfarbe, Schriftgröße und Kontrast. Gilt für alle Trinity-Fenster, auch Display und Shell.
+   5. **Mikrofon** — wähle dein Mikrofon (im Zweifel „Standard“).
+   6. **Sprachausgabe** — Windows-Stimme (schnell) oder XTTS (natürlicher, aber langsam ohne Grafikkarte).
+   7. **Cloud-Schlüssel** — *optional*, nur für Gemischt/Cloudbasiert: Groq, Gemini, OpenRouter, Claude. Je Schlüssel gibt es „Testen“ und einen Link zum Besorgen. Die Schlüssel liegen danach geschützt in der Windows-Anmeldeinformationsverwaltung („Trinity/…“), nie im Klartext in einer Datei.
+
+   Den Gedächtnis-Ordner (`C:	rinity-vault`, dort speichert Trinity, was sie über dich lernt) legt Trinity selbst an. Ändern kannst du ihn über „Einrichtung öffnen…“.
 3. Nach „Fertig“ startet Trinity kurz neu und öffnet ihr Fenster. Ab dann: einfach reden oder unten im Fenster tippen.
 4. **Trinity begrüßt dich — einmalig.** Sie sagt kurz „Hey, ich bin Trinity …“ und zeigt im Chat eine Übersicht: **Voice, Builder, Dashboard, Vision** — jeweils mit grünem Punkt (läuft) oder grauem Punkt (läuft nicht) und einer kurzen Erklärung, warum. Ein grauer Punkt ist kein Fehler, sondern nur ehrlich: zum Beispiel „Vision — LLaVA nicht installiert“. Die Begrüßung kommt nur beim ersten Start und wird danach nicht wiederholt.
 
@@ -95,7 +99,7 @@ Trinity schreibt „Kein Mikrofon erkannt“ in den Chat und sagt es zusätzlich
 Das KI-Modell fehlt noch. In der Eingabeaufforderung `ollama pull qwen2.5:14b` ausführen. Trinity bemerkt es von selbst, ein Neustart ist nicht nötig.
 
 **„Ollama nicht erreichbar“**
-Ollama ist nicht gestartet. Starte **Ollama** über das Startmenü. Sobald es läuft, meldet Trinity sich von selbst — ein Neustart ist nicht nötig. Solange nutzt Trinity Claude, *falls* du einen API Key eingegeben hast.
+Ollama ist nicht gestartet oder hängt. Trinity versucht dann selbst, Ollama neu zu starten (Meldung „Ich starte es neu“). Klappt das nicht, starte **Ollama** über das Startmenü. Sobald es läuft, meldet Trinity sich von selbst — ein Neustart ist nicht nötig. Ist Ollama gar nicht installiert, sagt Trinity das und verweist auf „Ollama installieren“ in der Einrichtung. Solange nutzt Trinity Claude, *falls* du einen API Key eingegeben hast.
 
 **„Das lokale Modell braucht länger als erwartet — ich wechsle auf Claude.“**
 Das lokale Modell hat nicht innerhalb von 40 Sekunden geantwortet. Trinity sagt dir, wie es weitergeht: Mit Claude API Key springt Claude ein, ohne Key steht dort „Claude ist nicht eingerichtet — bitte versuch es gleich nochmal“. Meist liegt es daran, dass das Modell gerade erst geladen wird (siehe nächster Punkt).

@@ -202,6 +202,19 @@ class FakeCredentials:
 
 
 @pytest.fixture(autouse=True)
+def _never_restart_the_real_ollama(monkeypatch):
+    """Anhang D.9.3: kein Test darf den echten Ollama-Server beenden oder einen neuen starten."""
+    from backend.services import ollama_repair
+
+    def refuse(*_args, **_kwargs):
+        raise AssertionError("Test wollte echte Ollama-Prozesse anfassen — ollama_repair im Test ersetzen")
+
+    monkeypatch.setattr(ollama_repair, "stop_processes", refuse)
+    monkeypatch.setattr(ollama_repair, "spawn", refuse)
+    monkeypatch.setattr(ollama_repair, "launch_installer", refuse)
+
+
+@pytest.fixture(autouse=True)
 def _fake_credentials(monkeypatch):
     """Kein Test liest oder schreibt die ECHTE Windows-Anmeldeinformationsverwaltung — dort liegen die Schlüssel des
     Nutzers (keystore.py). Tests, die den Speicher brauchen, holen sich die Attrappe über keystore._backend."""

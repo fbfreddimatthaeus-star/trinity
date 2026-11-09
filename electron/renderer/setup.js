@@ -175,6 +175,44 @@
     if (info.ollama_reachable === false && (rec.models || []).some((m) => !m.installed)) {
       setStatus($("hw-status"), "Ollama läuft gerade nicht — Modelle lassen sich laden, sobald es läuft.", "warn");
     }
+    // Anhang D.11: fehlt Ollama, installiert das Setup es auf Knopfdruck (nach Bestätigung)
+    $("ollama-install").hidden = info.ollama_installed !== false;
+    if (info.ollama_reachable === true) stopOllamaWatch();
+  }
+
+  let ollamaWatch = null;
+  function stopOllamaWatch() {
+    if (ollamaWatch) clearInterval(ollamaWatch);
+    ollamaWatch = null;
+  }
+
+  function installOllama() {
+    const ok = window.confirm("Trinity lädt jetzt den offiziellen Ollama-Installer von ollama.com (ca. 1,7 GB) "
+      + "und startet ihn. Der Installer hat eigene Schritte. Fortfahren?");
+    if (!ok || !ws || ws.readyState !== WebSocket.OPEN) return;
+    $("ollama-install-btn").disabled = true;
+    setStatus($("ollama-install-status"), "Lade Installer …", "", true);
+    ws.send(JSON.stringify({ type: "ollama_install" }));
+  }
+
+  function applyOllamaInstall(data) {
+    const status = $("ollama-install-status");
+    if (data.type === "ollama_install_progress") {
+      setStatus(status, `Lade Installer … ${Math.round((data.fraction || 0) * 100)} %`, "", true);
+      return;
+    }
+    if (data.type !== "ollama_install_done") return;
+    setStatus($("hw-status"), data.message || "", data.ok ? "ok" : "error");
+    setStatus(status, "", "");
+    $("ollama-install-btn").disabled = false;
+    if (data.ok && !ollamaWatch) {
+      // bis Ollama läuft alle 5 s neu fragen (höchstens 15 min), dann erscheinen die Modelle mit „Laden“
+      const until = Date.now() + 15 * 60 * 1000;
+      ollamaWatch = setInterval(() => {
+        if (Date.now() > until) stopOllamaWatch();
+        else if (ws && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: "hardware_get" }));
+      }, 5000);
+    }
   }
 
   function applyPull(data) {
@@ -221,6 +259,7 @@
         if (data.type === "setup_info") applySetupInfo(data);
         else if (data.type === "hardware_info") applyHardware(data);
         else if (data.type === "model_pull_progress" || data.type === "model_pull_done") applyPull(data);
+        else if (data.type === "ollama_install_progress" || data.type === "ollama_install_done") applyOllamaInstall(data);
       } catch (err) {
         /* ignorieren */
       }
@@ -489,6 +528,7 @@
     setStatus($("mic-status"), "Trinity Backend startet noch… bitte warte kurz.", "", true);
 
     $("key-help").addEventListener("click", () => window.setupAPI.openExternal("https://console.anthropic.com/settings/keys"));
+    $("ollama-install-btn").addEventListener("click", installOllama);
     $("skip-key").addEventListener("click", () => {
       $("api-key").value = "";
       for (const provider of ["groq", "gemini", "openrouter"]) {

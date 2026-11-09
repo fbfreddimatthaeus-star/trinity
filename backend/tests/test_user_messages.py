@@ -69,7 +69,7 @@ def test_no_technical_jargon_in_any_message():
     samples = [
         um.NO_MICROPHONE_CHAT, um.NO_MICROPHONE_SPOKEN, um.MICROPHONE_BACK, um.WAKE_WORD_HINT,
         um.API_KEY_MISSING, um.API_KEY_INVALID, um.ollama_back(), um.TTS_SLOW, um.BUDGET_EXHAUSTED,
-        um.model_missing("qwen2.5:14b"),
+        um.model_missing("qwen2.5:14b"), um.OLLAMA_RESTARTING, um.ollama_down(False, installed=False),
     ]
     for has_claude in (True, False):
         samples += [um.ollama_down(has_claude), um.local_unavailable(has_claude), um.ram_critical(1.5, has_claude)]
@@ -130,3 +130,10 @@ def test_close_app_message_without_a_name_still_reads_well():
     assert um.close_app_result("closed", "  ") == "Die App ist geschlossen."
     assert um.close_app_result("still_open", "").startswith("Ich habe die App zum Schließen aufgefordert")
     assert um.close_app_result("not_running", None) == "Die App läuft gerade nicht."
+
+
+def test_ollama_not_installed_names_the_way_to_install_it():
+    """Anhang D.9.3: Fehlermeldungen nennen die nächste Handlung."""
+    text = um.ollama_down(False, installed=False)
+    assert "nicht installiert" in text and "„Ollama installieren“" in text
+    assert um.ollama_down(True, installed=True) == um.ollama_down(True)
