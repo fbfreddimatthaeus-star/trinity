@@ -919,4 +919,8 @@ Gesucht wurden alle Adressen im Code, die nicht auf diesem PC liegen (Backend, E
   2. **Erste echte Zahlung** im Netz Base: nur mit deinem kleinen Guthaben und deinem „Ja“.
   3. **Karte:** deine eigene virtuelle Karte mit niedrigem Limit im Panel hinterlegen und einen Shop freigeben.
   4. **Rechtsprüfung** (Fragen 16–22) vor einem Verkauf.
+- **Befunde der automatischen Sicherheitsprüfung zur Karte (behoben):**
+  - (1) Die Kartendaten wurden in jedem Frame der Seite gefüllt, also auch in einem eingebetteten fremden iframe. Jetzt nur in Frames des freigegebenen Shops oder bekannter Zahlungsanbieter (Stripe, Adyen, Braintree, PayPal, Mollie, Checkout.com, Paymill, Unzer, Payone, Computop, auch Subdomains; ergänzbar über `wallet.card_frame_hosts`). Frames ohne prüfbare Herkunft (`about:blank`) werden nie gefüllt.
+  - (2) Ein Fehler nach dem Füllen wurde als „fehlgeschlagen“ gebucht und gab das Limit frei. Jetzt zählt er als „wird gesendet“, denn ob etwas abgeschickt wurde, zeigt die Bank-App.
+  - Tests ergänzt; Backend 3178 passed.
 - **Nächster Schritt:** keiner offen aus dem Wallet-Auftrag. Offen bei dir: die vier Haltepunkte oben, der Commit des Entwicklermodus samt `identity.md`-Vorlage, die vier Vorschläge der Bestandsaufnahme.

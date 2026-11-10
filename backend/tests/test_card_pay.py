@@ -65,13 +65,15 @@ def test_buy_command_is_parsed_and_needs_https_and_euro():
 
 
 class Element:
-    def __init__(self, log, name, tag="INPUT"):
-        self.log, self.name, self.tag = log, name, tag
+    def __init__(self, log, name, tag="INPUT", fail_click=False):
+        self.log, self.name, self.tag, self.fail_click = log, name, tag, fail_click
 
     def fill(self, value):
         self.log.append((self.name, value))
 
     def click(self):
+        if self.fail_click:
+            raise RuntimeError("Seite weg")
         self.log.append((self.name, "click"))
 
     def evaluate(self, _js):
@@ -79,13 +81,13 @@ class Element:
 
 
 class Frame:
-    def __init__(self, log, fields):
-        self.log, self.fields = log, fields
+    def __init__(self, log, fields, url="https://shop.example/pay", fail_click=False):
+        self.log, self.fields, self.url, self.fail_click = log, fields, url, fail_click
 
     def query_selector(self, selector):
         for key, name in self.fields.items():
             if key in selector:
-                return Element(self.log, name)
+                return Element(self.log, name, fail_click=self.fail_click)
         return None
 
 
@@ -93,22 +95,32 @@ def test_fields_are_filled_in_payment_iframes_and_nothing_is_sent_when_one_is_mi
     log = []
     page = MagicMock()
     page.frames = [Frame(log, {"submit": "pay-button"}),
-                   Frame(log, {'"cc-number"': "number", '"cc-exp"': "exp", '"cc-csc"': "cvc"})]  # iframe des Anbieters
+                   Frame(log, {'"cc-number"': "number", '"cc-exp"': "exp", '"cc-csc"': "cvc"},
+                         url="https://js.stripe.com/v3/elements-inner")]                       # iframe des Anbieters
     card = {"number": "4242424242424242", "exp_month": 3, "exp_year": 2030, "cvc": "123", "name": ""}
-    assert card_pay.fill_and_submit(page, card) is None
+    progress = {}
+    assert card_pay.fill_and_submit(page, card, "shop.example", progress=progress) is None
     assert log == [("number", "4242424242424242"), ("cvc", "123"), ("exp", "03/30"), ("pay-button", "click")]
+    assert progress == {"filled": True, "clicked": True}
     half = []
     page.frames = [Frame(half, {'"cc-number"': "number", "submit": "pay"})]
-    assert card_pay.fill_and_submit(page, card) == "Kartenfelder nicht gefunden" and half == []
+    assert card_pay.fill_and_submit(page, card, "shop.example") == "Kartenfelder nicht gefunden" and half == []
+    # Sicherheitsprüfung 2026-11-10: ein eingebettetes fremdes iframe bekommt nie eine Kartennummer
+    evil = []
+    page.frames = [Frame(evil, {"submit": "pay"}),
+                   Frame(evil, {'"cc-number"': "n", '"cc-exp"': "e", '"cc-csc"': "c"}, url="https://boese.example/x"),
+                   Frame(evil, {'"cc-number"': "n", '"cc-exp"': "e", '"cc-csc"': "c"}, url="about:blank")]
+    assert card_pay.fill_and_submit(page, card, "shop.example") == "Kartenfelder nicht gefunden" and evil == []
+    assert card_pay.fill_and_submit(page, card, "shop.example", extra_hosts=["boese.example"]) is None  # nur bewusst
 
 
 class Browser:
-    def __init__(self, landed_url, fields=True):
+    def __init__(self, landed_url, fields=True, fail_click=False):
         self.landed_url, self.log = landed_url, []
         self._page = MagicMock()
         self._page.url = landed_url
         self._page.frames = [Frame(self.log, {'"cc-number"': "number", '"cc-exp"': "exp", '"cc-csc"': "cvc",
-                                              "submit": "pay"} if fields else {})]
+                                              "submit": "pay"} if fields else {}, url=landed_url, fail_click=fail_click)]
         self.closed = False
 
     def navigate(self, url):
@@ -130,6 +142,10 @@ def test_executor_aborts_on_a_foreign_shop_and_otherwise_waits_for_the_bank(_fak
     assert result["pending"] is True and "Bank-App" in result["error"] and ("pay", "click") in good.log
     for bad in ({"checkout_url": "http://shop.example/pay"}, {"checkout_url": "https://anderer.example/pay"}, {}):
         assert card_pay.card_executor(ON, browser_factory=lambda: good)(entry, bad)["ok"] is False
+    # Sicherheitsprüfung 2026-11-10: Fehler nach dem Füllen zählt weiter als ausgegeben (nie „nichts passiert“)
+    broken = Browser("https://shop.example/pay", fail_click=True)
+    result = card_pay.card_executor(ON, browser_factory=lambda: broken, wait_s=0)(entry, {"checkout_url": "https://shop.example/pay"})
+    assert result["pending"] is True and "unterbrochen" in result["error"]
 
 
 def test_card_payment_asks_in_euro_and_a_prepared_purchase_never_counts(_fake_credentials):
@@ -193,7 +209,7 @@ def test_real_chromium_fills_a_checkout_page_and_submits_it():
         if not browser.navigate(f"http://127.0.0.1:{server.server_port}/pay"):
             pytest.skip(f"Chromium nicht startbar ({browser.last_error})")
         card = {"number": "4242424242424242", "exp_month": 3, "exp_year": 2030, "cvc": "123", "name": ""}
-        assert card_pay.fill_and_submit(browser._page, card) is None
+        assert card_pay.fill_and_submit(browser._page, card, "127.0.0.1") is None
         browser._page.wait_for_load_state()
     finally:
         browser.close()

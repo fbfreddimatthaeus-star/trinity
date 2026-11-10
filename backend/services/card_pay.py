@@ -42,6 +42,10 @@ SELECTORS = {
     "name": ['input[autocomplete="cc-name"]'],
 }
 SUBMIT = 'button[type="submit"], input[type="submit"]'
+# Sicherheitsprüfung 2026-11-10: Kartendaten nur in Frames des freigegebenen Shops oder dieser Zahlungsanbieter (auch
+# Subdomains); ergänzbar über wallet.card_frame_hosts. Ein eingebettetes fremdes iframe bekommt nie eine Kartennummer.
+PAYMENT_FRAME_HOSTS = ("stripe.com", "adyen.com", "braintreegateway.com", "paypal.com", "mollie.com", "checkout.com",
+                       "paymill.com", "unzer.com", "payone.com", "computop.com")
 _BUY_RE = re.compile(
     r"^\s*(?:bitte\s+)?(?:kaufe|bestelle|bezahle)\s+(?:mit\s+karte\s+)?(https?://\S+)\s+(?:für|fuer|zu)\s+"
     r"(\d{1,5}(?:[.,]\d{1,2})?)\s*(?:€|euro\b)(?:\s*[,:;–-]?\s*(?:zweck:?\s*|für\s+|fuer\s+)?(.{3,200}?))?\s*[.!]?\s*$",
@@ -135,9 +139,20 @@ def _find(frames, keys):
     return None, None
 
 
-def fill_and_submit(page, card: dict) -> str | None:
-    """Felder füllen und absenden. None = abgesendet; sonst warum nicht (dann ist NICHTS abgesendet)."""
-    frames = list(getattr(page, "frames", None) or [page])
+def _frame_allowed(frame, shop_host: str, extra_hosts=()) -> bool:
+    host = _host(str(getattr(frame, "url", "") or ""))
+    if not host:
+        return False                                   # about:blank/srcdoc: Herkunft nicht prüfbar — nicht füllen
+    if host == shop_host:
+        return True
+    return any(host == p or host.endswith("." + p) for p in (*PAYMENT_FRAME_HOSTS, *extra_hosts))
+
+
+def fill_and_submit(page, card: dict, shop_host: str, extra_hosts=(), progress: dict | None = None) -> str | None:
+    """Felder füllen und absenden. None = abgesendet; sonst warum nicht (dann ist NICHTS abgesendet).
+    `progress` hält fest, ob schon gefüllt bzw. geklickt wurde — ein Fehler danach zählt nicht als „nichts passiert“."""
+    progress = progress if progress is not None else {}
+    frames = [f for f in list(getattr(page, "frames", None) or [page]) if _frame_allowed(f, shop_host, extra_hosts)]
     number_frame, number = _find(frames, SELECTORS["number"])
     _, cvc = _find(frames, SELECTORS["cvc"])
     _, exp = _find(frames, SELECTORS["exp"])
@@ -145,6 +160,7 @@ def fill_and_submit(page, card: dict) -> str | None:
     _, year = _find(frames, SELECTORS["exp_year"])
     if number is None or cvc is None or (exp is None and (month is None or year is None)):
         return "Kartenfelder nicht gefunden"
+    progress["filled"] = True
     number.fill(card["number"])
     cvc.fill(card["cvc"])
     if exp is not None:
@@ -161,6 +177,7 @@ def fill_and_submit(page, card: dict) -> str | None:
     _, button = _find([number_frame, *[f for f in frames if f is not number_frame]], [SUBMIT])
     if button is None:
         return "Absende-Knopf nicht gefunden"
+    progress["clicked"] = True
     button.click()
     return None
 
@@ -190,13 +207,15 @@ def card_executor(settings: dict, browser_factory=None, wait_s: float = 60.0):
         if not card:
             return {"ok": False, "error": "keine Karte hinterlegt"}
         browser = (browser_factory or default_factory)()
+        progress: dict = {}
+        extra = [h for h in (cfg_get(settings, "wallet.card_frame_hosts", []) or []) if isinstance(h, str) and h.strip()]
         try:
             if not browser.navigate(url):
                 return {"ok": False, "error": "Shop nicht erreichbar"}
             page = browser._page
             if _host(page.url) != host:                   # weitergeleitet auf einen anderen Shop: nichts füllen
                 return {"ok": False, "error": f"Shop leitete auf {_host(page.url)} um — abgebrochen"}
-            problem = fill_and_submit(page, card)
+            problem = fill_and_submit(page, card, host, extra, progress)
             if problem:
                 return {"ok": False, "error": f"{problem} — bitte selbst bezahlen: {url}"}
             deadline = time.monotonic() + wait_s
@@ -206,6 +225,11 @@ def card_executor(settings: dict, browser_factory=None, wait_s: float = 60.0):
                     "error": "abgeschickt — bitte in deiner Bank-App bestätigen; ob es durchging, zeigen Shop und Bank-App"}
         except Exception as exc:  # noqa: BLE001 — Regel 4
             logger.warning("Kartenzahlung abgebrochen: %s", type(exc).__name__)
+            if progress.get("filled"):
+                # Sicherheitsprüfung 2026-11-10: nach dem Füllen kann schon etwas abgeschickt sein — zählt weiter als
+                # ausgegeben („sending“), nie als „nichts passiert“
+                return {"ok": False, "pending": True,
+                        "error": "Kartenzahlung unterbrochen — ob etwas abgeschickt wurde, zeigt deine Bank-App"}
             return {"ok": False, "error": "Kartenzahlung abgebrochen"}
         finally:
             try:
