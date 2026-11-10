@@ -77,7 +77,9 @@ from backend.agents.goal_agent import parse_goal_command
 from backend.agents.learn_agent import duration_label, parse_learn_command
 from backend.agents.web_research_agent import extract_url
 from backend.services import language, self_optimize, user_messages
+from backend.services.config import get as cfg_get
 from backend.services.data_gate import register_safe_system_prompt
+from backend.services.payments import parse_budget
 # Jev-Prinzip: StageCommand lebt seit 2026-09-25 im zentralen Entscheidungs-
 # Katalog (decisions.py) — hier weiter importierbar wie bisher.
 from backend.services.decisions import IntentDecision, StageCommand, WindowsCommand, parse_decision
@@ -812,6 +814,7 @@ class Orchestrator:
         # Funktion schlicht nicht (klare Ansage statt Absturz).
         self.decision_engine = decision_engine
         self.goal_agent = goal_agent
+        self.payments = None        # 2026-11-10 (Zieldatei 4.6): TrinityCore setzt den Zahlungsdienst (Ziel-Budget im Chat)
         self.fugu = fugu_coordinator
         self.weather_service = weather_service       # 2026-10-29: Open-Meteo
         # 2026-10-29: Builder Projection System (Display) — ohne die Dienste gibt es handle_project nicht
@@ -923,11 +926,30 @@ class Orchestrator:
             msg = "Die Goal Engine ist auf dieser Instanz nicht eingerichtet (goal_engine.enabled)."
             return {"chat": msg, "speech": msg}
         try:
-            return agent.handle_command(parse_goal_command(text) or {"action": "list"})
+            command = parse_goal_command(text) or {"action": "list"}
+            budget, rest = parse_budget(command.get("topic", "")) if command.get("action") == "create" else (None, "")
+            if budget is not None:
+                return self._goal_with_budget(agent, rest, budget)
+            return agent.handle_command(command)
         except Exception as exc:  # noqa: BLE001 — Regel 4
             logger.error("Goal-Befehl fehlgeschlagen: %s", exc)
             msg = "Bei deinen Zielen ist gerade etwas schiefgegangen."
             return {"chat": msg, "speech": msg}
+
+    def _goal_with_budget(self, agent, topic: str, budget) -> dict:
+        """Zieldatei 4.6: „Neues Ziel: …, du darfst dafür bis 10 € ausgeben“ — das Ziel entsteht sofort, das Budget erst
+        mit dem Knopf (HUD oder Telegram). Ein Satz im Chat allein gibt kein Geld frei (Regel ④)."""
+        result = agent.create_goal(topic)
+        msg = result.get("message", "")
+        goal = result.get("goal") or {}
+        if result.get("ok") and goal.get("slug"):
+            if self.payments is None or not cfg_get(self.payments.settings, "wallet.enabled", False):
+                msg += (f" Das Budget von {budget} € setze ich, sobald das Wallet an ist (Panel Wallet), dann im Panel "
+                        "Goals beim Ziel.")
+            else:
+                self.payments.offer_budget(goal["slug"], budget, goal.get("title", topic))
+                msg += f" Das Budget von {budget} € gilt erst, wenn du es bestätigst — die Knöpfe stehen im Chat."
+        return {"chat": msg, "speech": msg}
 
     # ------------------------------------------------------------------
     # Fugu / Colibri (2026-09-25)

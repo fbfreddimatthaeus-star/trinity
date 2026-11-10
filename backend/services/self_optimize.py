@@ -81,6 +81,7 @@ SELF_DEV_PROTECTED_PATHS = {
     "backend/services/wallet.py",                  # 4.6/⑦: Wallet-Schlüssel, Buchungen
     "backend/services/wallet_policy.py",           # 4.6/⑦: Zahlungsgrenzen und -freigabe
     "backend/services/keystore.py",                # 4.4/4.6: der Schlüsselspeicher selbst
+    "backend/services/payments.py",                # 4.6: Rückfrage, Ziel-Budget, Ausführen
     "backend/run_supervised.py",
     "config/settings.json",
     "config/settings.example.json",

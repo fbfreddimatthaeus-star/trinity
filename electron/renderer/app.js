@@ -109,6 +109,7 @@
     open_setup: { label: "Setup öffnen", run: () => window.trinityAPI?.openSetup("api_key") },
     calibrate_mic: { label: "Mikrofon kalibrieren", run: () => send({ type: "calibrate_mic" }) },
   };
+  const NOTICE_CHOICE_TYPES = ["payment_decide", "budget_decide"];
 
   // Dashboard-Redesign (2026-09-22) — "Meldungen"-Badge im linken Rail:
   // zählt echte, gerade aktive Systemmeldungen (nicht hart kodiert wie im
@@ -154,6 +155,19 @@
       button.type = "button";
       button.textContent = action.label;
       button.addEventListener("click", action.run);
+      el.appendChild(button);
+    }
+    // Zieldatei 4.6 (2026-11-10): Rückfrage zu einer Zahlung oder einem Budget — nur diese Typen, nur Ja/Nein
+    for (const choice of Array.isArray(data.choices) ? data.choices : []) {
+      if (!NOTICE_CHOICE_TYPES.includes(choice.type) || typeof choice.id !== "string") continue;
+      const button = document.createElement("button");
+      button.className = "action-btn";
+      button.type = "button";
+      button.textContent = choice.approve === true ? "Ja" : "Nein";
+      button.addEventListener("click", () => {
+        el.querySelectorAll("button").forEach((b) => { b.disabled = true; });
+        send({ type: choice.type, id: choice.id, approve: choice.approve === true });
+      });
       el.appendChild(button);
     }
     transcript.appendChild(el);

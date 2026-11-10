@@ -815,3 +815,24 @@ Gesucht wurden alle Adressen im Code, die nicht auf diesem PC liegen (Backend, E
 - **Tests:** neu `backend/tests/test_wallet.py` (10): Testvektor, Anlegen genau einmal, Schwärzen in Schleuse und Diagnose, Schutzliste, Kontostand samt totem Netz, Euro-Kurs, Policy-Matrix, persönliche Grenzen, Buchungen und Vault-Zeile. `conftest.py` leitet `wallet.LEDGER_PATH` um und bewacht die echte Datei. Backend 3145 passed; Electron 434; `settings.json` unverändert.
 - **Befund der automatischen Sicherheitsprüfung nach dem Commit (behoben):** `check_words` hätte sich beliebig oft aufrufen lassen. Damit wären die Wörter einzeln zu erraten gewesen, Stelle für Stelle (ein Orakel). Jetzt gibt es die Prüfung nur einmal direkt nach dem Anlegen, an zwei vom Server zufällig gewählten Stellen, mit höchstens drei Versuchen; danach ist sie zu. Test `test_the_word_check_is_no_oracle_three_tries_then_closed`. Backend 3146 passed.
 - **Nächster Schritt:** Plan-Schritt 3, Freigabe, Ziel-Budget und Meldung.
+
+
+### 2026-11-10 — Zahlungen: Rückfrage, Ziel-Budget, Meldung (Zieldatei 4.6, Plan-Schritt 3)
+
+- **`backend/services/payments.py`:** Ein Zahlungswunsch (Zweck, Betrag in USDC, Empfänger, Weg, optional Ziel) geht durch `wallet_policy.decide()`.
+  - **Fragen:** Hinweis im HUD mit „Ja“/„Nein“ und eine Telegram-Nachricht mit Knöpfen (`pay:approve|reject:<id>`). Ohne Antwort bis zum Ablauf (`wallet.approval_timeout_min`, 30 min) verfällt der Wunsch; ein spätes „Ja“ zahlt nicht mehr.
+  - **Budget:** Ohne Rückfrage wird nur aus einem Budget gezahlt, das du dem Ziel gegeben hast, und nur an freigegebene Empfänger. Bei „Ja“ prüft Trinity die Grenzen noch einmal.
+  - **Meldung:** Jede ausgeführte Zahlung meldet Trinity sofort per Telegram und im HUD und bucht sie in Ledger und Vault.
+  - **Schutz:** Ein Doppelklick zahlt nicht doppelt. Nach einem Neustart verfallen offene Wünsche, denn ihre Daten liegen nur im Speicher. „sending“ zählt weiter als ausgegeben.
+- **Telegram:** nur Antworten aus deinem eigenen Chat (`chat.id` gleich `telegram.chat_id`), ein fremder Chat wird ignoriert. Die Weiche in `main.py` fragt das Wallet zuerst, dann Goal Engine und Selbstentwicklung.
+- **Ziel-Budget:**
+  - Im Panel Goals je aktivem Ziel „Budget setzen“, mit Bestätigungsdialog; 0 entfernt es.
+  - Im Chat erkennt Trinity „Neues Ziel: …, du darfst dafür bis 10 € ausgeben“: Das Ziel entsteht sofort (ohne die Budget-Angabe im Titel), das Budget erst mit „Ja“ im HUD oder in Telegram. Ein Satz allein gibt kein Geld frei.
+  - Bei ausgeschaltetem Wallet sagt Trinity, wo es geht.
+  - Gespeichert wird in `wallet.budgets` (settings.json).
+- **HUD:** `system_notice` kann jetzt Knöpfe tragen (`choices`). `main.py` und `app.js` lassen nur `payment_decide` und `budget_decide` durch, nach dem Klick sind die Knöpfe gesperrt.
+- **Noch kein Zahlungsweg:** Ohne Weg wird nichts bezahlt („Dieser Zahlungsweg ist noch nicht eingebaut“). x402 und Überweisung kommen in Schritt 4.
+- **Schutzliste:** dazu `payments.py`.
+- **Live im Sandkasten** (Wallet an, Testnetz): Chat „Neues Ziel: einen Sprachkurs finden, du darfst dafür bis 10 € ausgeben“ → Ziel mit 4 Teilzielen und Hinweis „Budget 10 € für das Ziel „Sprachkurs finden“ freigeben?“ mit Ja/Nein → „Ja“ → `wallet.budgets` gespeichert, im Panel Goals „Budget 10 €, noch 10 €“. 0 Konsolenfehler.
+- **Tests:** neu `backend/tests/test_payments.py` (11) und `electron/test/wallet-ui.test.js` (2), angepasst `longterm-goals.test.js` und `test_wallet.py`. Backend 3157 passed; Electron 436; `settings.json` unverändert.
+- **Nächster Schritt:** Plan-Schritt 4, Krypto-Wege (x402, Überweisung, Chat-Befehl).

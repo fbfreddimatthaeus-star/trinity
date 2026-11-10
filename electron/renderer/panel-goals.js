@@ -24,6 +24,26 @@
   let refs = null;
   let goals = [];
   let vaultOk = true;
+  let wallet = { enabled: false, budgets: {} };   // Zieldatei 4.6: Budget je Ziel (wallet_budgets)
+
+  // Zieldatei 4.6 (2026-11-10): Budget je Ziel — daraus zahlt Trinity ohne Rückfrage, nur an freigegebene Empfänger und
+  // innerhalb der Grenzen. Setzen ist eine ausdrückliche Handlung des Nutzers (Regel ④); 0 entfernt das Budget.
+  function budgetRow(ctx, goal, send) {
+    const current = wallet.budgets[goal.slug];
+    if (!wallet.enabled) {
+      return h("div", { class: "sp-muted sp-small", text: "Budget: geht, sobald das Wallet an ist (Panel Wallet)." });
+    }
+    const input = h("input", { class: "sp-input", type: "number", attrs: { min: "0", max: "10000", step: "0.5",
+      "aria-label": `Budget für ${goal.title} in Euro`, placeholder: "€" } });
+    if (current) input.value = String(current.eur);
+    const save = h("button", { class: "sp-btn", type: "button", text: "Budget setzen", on: { click: () => {
+      const eur = input.value.trim() || "0";
+      if (Number(eur) > 0 && !window.confirm(`Trinity darf für „${goal.title}“ bis ${eur} € ohne Rückfrage ausgeben — nur an freigegebene Empfänger und innerhalb deiner Grenzen. Einverstanden?`)) return;
+      send({ type: "budget_set", goal: goal.slug, eur, title: goal.title }, "Speichere Budget …");
+    } } });
+    const info = current ? `Budget ${current.eur} €, noch ${current.left} €` : "Kein Budget: Trinity fragt vor jeder Zahlung.";
+    return h("div", { class: "sp-row" }, [h("span", { class: "sp-muted sp-small sp-grow", text: info }), input, save]);
+  }
   const pendingDot = () => document.getElementById("goals-pending-dot");
 
   function updateDot() {
@@ -116,6 +136,7 @@
       tasks.length ? h("div", { class: "sp-h" }, [h("span", { text: "Aufgaben" })]) : null,
       tasks.length ? h("div", { class: "sp-list" }, tasks) : null,
       recent.length ? h("ul", { class: "sp-list" }, recent) : null,
+      goal.status === "active" ? budgetRow(ctx, goal, send) : null,
       h("div", { class: "sp-row" }, actions),
       line,
     ]);
@@ -157,7 +178,7 @@
   P.register("goals", {
     title: "Ziele",
     subtitle: "Goal Engine: Trinity arbeitet dauerhaft auf deine Langzeit-Ziele hin",
-    messages: ["goals_info", "goal_result", "goal_proposal"],
+    messages: ["goals_info", "goal_result", "goal_proposal", "wallet_budgets", "budget_result"],
     open(ctx) {
       const text = h("input", { class: "sp-input sp-grow", type: "text", attrs: { placeholder: "Neues Ziel, z.B. bis Juni Spanisch B1 sprechen", "aria-label": "Neues Ziel", maxlength: "600" } });
       const type = h("select", { class: "sp-select", attrs: { "aria-label": "Art des Ziels" } }, TYPES.map(([v, l]) => h("option", { value: v, text: l })));
@@ -187,6 +208,7 @@
         P.section("Deine Ziele", [list])
       );
       ctx.send({ type: "goals_get" });
+      ctx.send({ type: "wallet_budgets_get" });
     },
     close() {
       refs = null;
@@ -213,6 +235,13 @@
         case "goal_proposal":
           ctx.appendToTranscript(proposalCard(ctx, data));
           if (open) ctx.send({ type: "goals_get" });
+          break;
+        case "wallet_budgets":
+          wallet = { enabled: !!data.enabled, budgets: data.budgets && typeof data.budgets === "object" ? data.budgets : {} };
+          if (open) renderList(ctx);
+          break;
+        case "budget_result":
+          if (refs && !data.ok) P.status(refs.formLine, data.message || "", "err");
           break;
         default:
           break;

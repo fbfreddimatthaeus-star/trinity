@@ -27,7 +27,7 @@ describe("Ziele-Panel", () => {
 
   it("registriert das Panel und hört auch geschlossen auf Vorschläge", () => {
     assert.match(goals, /P\.register\("goals", \{/);
-    assert.match(goals, /messages: \["goals_info", "goal_result", "goal_proposal"\]/);
+    assert.match(goals, /messages: \["goals_info", "goal_result", "goal_proposal"[,\]]/);
     assert.match(goals, /ctx\.appendToTranscript\(proposalCard\(ctx, data\)\)/);
   });
 

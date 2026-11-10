@@ -52,6 +52,7 @@ from backend.services.codebase_rag import CodebaseRAG
 from backend.services import (discover, front_door, keystore, layout_profile, ollama_repair, piper_voices, setup_profile,
                               tour, user_messages)
 from backend.services import attachments as file_attachments
+from backend.services import payments as payments_service
 from backend.services.colibri_service import ColibriService
 from backend.services.config import DEFAULT_PRIMARY_MODEL
 from backend.services.data_gate import local_query_shortener
@@ -327,6 +328,11 @@ PANEL_WS_HANDLERS = {
     "extension_activate": "_ws_extension_activate",
     "extension_deactivate": "_ws_extension_deactivate",
     "extension_delete": "_ws_extension_delete",
+    # 2026-11-10 — Wallet (Zieldatei 4.6): Antwort auf eine Rückfrage, Ziel-Budget
+    "payment_decide": "_ws_payment_decide",
+    "budget_decide": "_ws_budget_decide",
+    "budget_set": "_ws_budget_set",
+    "wallet_budgets_get": "_ws_wallet_budgets_get",
 }
 
 # Zieldatei 7.1 Kriterium 4 (2026-11-07): diese Aufgabenklassen wählt der Nutzer im Models-Panel (llm_routing)
@@ -739,6 +745,15 @@ class TrinityCore:
         # Zwischenstand der Pipeline (Codegen, Tests, Genehmigung) für den TaskManager; zwischen zwei Schritten darf
         # der Nutzer pausieren oder abbrechen (presence_service: „Stopp die Selbstentwicklung“)
         self.self_dev.stage_fn = self._self_dev_stage
+        # Zieldatei 4.6 (2026-11-10): Zahlungen — Rückfrage per Telegram/HUD, Ziel-Budget, Meldung. Die Wege (x402,
+        # Überweisung, Karte) hängen sich als executors an; ohne Weg wird nichts bezahlt.
+        self.payments = payments_service.Payments(settings, telegram=self.telegram, broadcast=self.broadcast,
+                                                  notice=self.notice, clear_notice=self.clear_notice)
+        try:
+            self.payments.recover_on_start()
+        except Exception as exc:  # noqa: BLE001 — Regel 4: Trinity startet auch ohne lesbare Buchungen
+            logger.warning("Wallet-Buchungen nach dem Start nicht geprüft: %s", exc)
+        self.orchestrator.payments = self.payments           # Ziel-Budget aus dem Chat („… bis 10 € ausgeben“)
         self.wake_word = WakeWordService(settings, on_wake=self._on_manual_wake)
 
         # Phase 7.3 — Game Modus: siehe _enter_game_mode()/_exit_game_mode()
@@ -1068,7 +1083,7 @@ class TrinityCore:
 
     def notice(
         self, code: str, text: str, level: str = "info", action: str | None = None,
-        sticky: bool = False, min_interval: float = 60.0,
+        sticky: bool = False, min_interval: float = 60.0, choices: list | None = None,
     ) -> bool:
         """Sichtbare Systemmeldung im Chat (`type: system_notice`, siehe
         electron/renderer/app.js). Getrennt vom Trinity-Chat-Text: kein
@@ -1087,6 +1102,10 @@ class TrinityCore:
             message = {"type": "system_notice", "code": code, "level": level, "text": text}
             if action:
                 message["action"] = action
+            if choices:
+                # 4.6: Knöpfe einer Rückfrage (Zahlung, Budget) — das HUD kennt nur diese Typen (app.js NOTICE_CHOICE_TYPES)
+                message["choices"] = [c for c in choices if isinstance(c, dict)
+                                       and c.get("type") in ("payment_decide", "budget_decide")]
             if sticky:
                 self._active_notices[code] = message
             self._recent_notices.append({**message, "timestamp": datetime.now(timezone.utc).isoformat()})
@@ -3822,6 +3841,32 @@ class TrinityCore:
     async def _ws_extensions_get(self, ws, data) -> None:  # noqa: ARG002
         await self._reply(ws, await self._in_executor(self.extensions.info))
 
+    # Zieldatei 4.6 (2026-11-10): Rückfragen und Budgets kommen nur aus einer Handlung des Nutzers im HUD
+    async def _ws_payment_decide(self, ws, data) -> None:
+        pay_id = data.get("id") if isinstance(data.get("id"), str) else ""
+        message = await self._in_executor(self.payments.decide, pay_id, data.get("approve") is True, "hud")
+        await self._reply(ws, {"type": "message", "role": "trinity", "text": message})
+
+    async def _ws_budget_decide(self, ws, data) -> None:
+        offer_id = data.get("id") if isinstance(data.get("id"), str) else ""
+        message = await self._in_executor(self.payments.decide_budget, offer_id, data.get("approve") is True, "hud")
+        await self._reply(ws, {"type": "message", "role": "trinity", "text": message})
+        await self._ws_wallet_budgets_get(ws, data)
+
+    async def _ws_budget_set(self, ws, data) -> None:
+        ok, message = await self._in_executor(self.payments.set_budget, str(data.get("goal") or ""),
+                                              data.get("eur"), str(data.get("title") or "")[:120], "hud")
+        await self._reply(ws, {"type": "budget_result", "ok": ok, "goal": data.get("goal"), "message": message})
+        await self._ws_wallet_budgets_get(ws, data)
+
+    async def _ws_wallet_budgets_get(self, ws, data) -> None:  # noqa: ARG002
+        def collect() -> dict:
+            budgets = {slug: {"eur": entry.get("eur"), "left": str(self.payments.budget_left(slug))}
+                       for slug, entry in self.payments.budgets().items() if isinstance(entry, dict)}
+            return {"type": "wallet_budgets", "enabled": bool(cfg_get(self.settings, "wallet.enabled", False)),
+                    "budgets": budgets}
+        await self._reply(ws, await self._in_executor(collect))
+
     async def _extension_action(self, ws, action: str, data: dict) -> None:
         ext_id = data.get("id") if isinstance(data.get("id"), str) else ""
         if action == "activate":
@@ -3973,6 +4018,11 @@ class TrinityCore:
     def _handle_telegram_update(self, update: dict) -> None:
         """Telegram-Weiche: Ziel-Vorschläge (goal:…) an die Goal Engine, alles
         andere wie bisher an den Selbstentwicklungs-Genehmigungsflow (sd:…)."""
+        try:
+            if self.payments.handle_telegram_update(update):      # 4.6: Zahlung/Budget (nur aus dem eigenen Chat)
+                return
+        except Exception as exc:  # noqa: BLE001 — Regel 4
+            logger.warning("Telegram-Update für das Wallet fehlgeschlagen: %s", exc)
         try:
             if self.goal_agent.handle_telegram_update(update):
                 return
@@ -4739,6 +4789,18 @@ async def _game_mode_loop(core: TrinityCore) -> None:
         await asyncio.sleep(core.game_mode.check_interval_seconds)
 
 
+async def _wallet_expiry_loop(core: TrinityCore) -> None:
+    """Zieldatei 4.6: eine Zahlungs-Rückfrage ohne Antwort verfällt — Schweigen ist nie Zustimmung (Regel ④)."""
+    loop = asyncio.get_running_loop()
+    while True:
+        if cfg_get(core.settings, "wallet.enabled", False):
+            try:
+                await loop.run_in_executor(None, core.payments.expire_stale)
+            except Exception as exc:  # noqa: BLE001 — Regel 4
+                logger.debug("Ablauf der Zahlungs-Rückfragen übersprungen: %s", exc)
+        await asyncio.sleep(60)
+
+
 async def _self_dev_expiry_loop(core: TrinityCore) -> None:
     """Zieldatei Block 5, Regel ⑤ auf den Genehmigungsflow angewendet:
     eine nie beantwortete Telegram-Anfrage darf nie ewig hängen bleiben.
@@ -4931,6 +4993,7 @@ async def main_async() -> None:
     asyncio.create_task(_graph_state_loop(core))
     asyncio.create_task(_game_mode_loop(core))
     asyncio.create_task(_self_dev_expiry_loop(core))
+    asyncio.create_task(_wallet_expiry_loop(core))
     asyncio.create_task(_rag_startup(core))
     asyncio.create_task(_rag_learning_loop(core))
     asyncio.create_task(_goal_engine_loop(core))
