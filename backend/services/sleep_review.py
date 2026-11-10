@@ -16,7 +16,7 @@ import json
 import logging
 import re
 import uuid
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timezone
 from pathlib import Path
 
 from backend.services import day_cycle, self_optimize
@@ -25,7 +25,6 @@ from backend.services.config import PROJECT_ROOT, get as cfg_get
 logger = logging.getLogger("trinity.sleep_review")
 
 BACKUP_DIR = PROJECT_ROOT / "memory" / "sleep_backups"
-CORPUS_DAYS = 7
 MAX_CORPUS_CHARS = 9000
 MIN_EVIDENCE_CHARS = 12
 _CORRECTION_RE = re.compile(r"(?i)^\s*(?:nein\b|falsch\b|das stimmt nicht|stimmt nicht|das ist nicht richtig|"
@@ -60,24 +59,14 @@ def _with_facts(text: str, facts: list[str]) -> str:
     return "\n".join(out).rstrip() + "\n"
 
 
-def _user_lines(text: str) -> list[str]:
-    """Nur was der Nutzer selbst gesagt hat (**User:**-Zeilen). Selbstprüfung 2026-11-11: Trinitys eigene Antworten
-    können Text von Webseiten enthalten (Recherche) — eine präparierte Seite dürfte sonst einen „Beleg“ liefern."""
-    return [line.split(":**", 1)[1].strip() for line in text.splitlines()
-            if line.startswith("**User:**") and line.split(":**", 1)[1].strip()]
-
-
-def _corpus(memory) -> str:
-    """Was der Nutzer in den letzten Tagen gesagt hat (Sitzung von heute, Archiv, Interaktions-Log) — nie Trinitys
-    eigene Antworten."""
-    parts = _user_lines(memory._read("Sessions/HEUTE.md"))
-    today = datetime.now().date()
-    for days in range(CORPUS_DAYS + 1):
-        parts.extend(_user_lines(memory._read(f"Sessions/{(today - timedelta(days=days)).isoformat()}.md")))
-    for entry in self_optimize._read_interactions()[-300:]:
-        if entry.get("type") == "interaction" and entry.get("user_text"):
-            parts.append(str(entry["user_text"]))
-    return "\n".join(p for p in parts if p)[-MAX_CORPUS_CHARS * 2:]
+def _corpus(memory) -> str:  # noqa: ARG001 — Signatur bleibt, das Gedächtnis wird bewusst NICHT gelesen
+    """Was der Nutzer selbst gesagt hat — nur aus dem strukturierten Interaktions-Log (`user_text`), nie aus dem
+    Markdown der Sitzungen. Sicherheitsprüfung 2026-11-11: Trinitys eigene Antworten können Text von Webseiten
+    enthalten; eine Zeile „**User:** …“ darin sähe im Markdown wie ein Satz des Nutzers aus und lieferte einen
+    gefälschten „Beleg“."""
+    parts = [str(e["user_text"]) for e in self_optimize._read_interactions()[-300:]
+             if e.get("type") == "interaction" and e.get("user_text")]
+    return "\n".join(parts)[-MAX_CORPUS_CHARS * 2:]
 
 
 def _ask_json(router, prompt: str) -> list:
