@@ -924,4 +924,17 @@ Gesucht wurden alle Adressen im Code, die nicht auf diesem PC liegen (Backend, E
   - (2) Ein Fehler nach dem Füllen wurde als „fehlgeschlagen“ gebucht und gab das Limit frei. Jetzt zählt er als „wird gesendet“, denn ob etwas abgeschickt wurde, zeigt die Bank-App.
   - (3) Ein fehlender Absende-Knopf fiel erst nach dem Füllen auf und wurde als „fehlgeschlagen“ gebucht. Jetzt sucht Trinity den Knopf vor dem Füllen, ohne Knopf kommt keine Kartennummer in die Seite. Bricht nach dem Füllen trotzdem etwas ab, zählt es als „wird gesendet“.
   - Tests ergänzt; Backend 3178 passed.
-- **Nächster Schritt:** keiner offen aus dem Wallet-Auftrag. Offen bei dir: die vier Haltepunkte oben, der Commit des Entwicklermodus samt `identity.md`-Vorlage, die vier Vorschläge der Bestandsaufnahme.
+
+
+### 2026-11-10 — Tageszyklus (arbeiten, Standby, schlafen): Zieldatei 11.6 (auf deine Anweisung committet)
+
+- **Dein Vorschlag:** drei Zustände. Im Schlaf prüft und korrigiert Trinity ihre Fakten und Erinnerungen und zieht vielleicht neue Schlüsse.
+- **Deine Entscheidungen:**
+  - Trinity korrigiert selbst, mit Sicherung und Rücknahme je Änderung.
+  - Sie schläft nachts (2–5 Uhr, nach 30 min Ruhe), sonst nach 3 h ohne Nutzung, höchstens einmal am Tag; dazu auf Befehl.
+  - Standby ist stromsparend, mit regelmäßiger Vollprüfung.
+  - Die Regeln kommen als 11.6 in die Zieldatei.
+- **Meine Leitplanken in 11.6:** Korrekturen nur mit wörtlichem Beleg aus gespeicherten Gesprächen (gegen Erfundenes des 7B), höchstens 5 je Nacht. Neue Schlüsse nur als „EINSCHÄTZUNG“ getrennt von den Fakten. Die Prüfung der eigenen Antworten wird ein Bericht, keine Selbstentwicklung. Nie angefasst werden `identity.md`, Sicherheitskern, Einstellungen, Code, Zahlungen und Nachrichten nach außen. Alles läuft lokal.
+- **Hinweis zu `CLAUDE.md`:** Dort steht „[FAKTEN] … nie komprimiert“. Das bleibt so; 11.6 erlaubt Korrekturen, kein Zusammenfassen.
+- **Nächster Schritt:** Zustände und Herzschlag, danach der Schlaf selbst.
+- **Nächster Schritt (Wallet):** keiner offen aus dem Wallet-Auftrag. Offen bei dir: die vier Haltepunkte oben, der Commit des Entwicklermodus samt `identity.md`-Vorlage, die vier Vorschläge der Bestandsaufnahme.

@@ -620,6 +620,21 @@ Eigene Oberflächen, mit denen Trinity externe Geräte erkennt, verwaltet und Au
 
 ---
 
+### 11.6 Tageszyklus: arbeiten, Standby, schlafen (Nutzer-Entscheidung 2026-11-10)
+
+Trinity kennt drei Zustände. Jede Eingabe (Chat, Stimme, HUD, Telegram) weckt sie sofort aus Standby oder Schlaf.
+
+- **Arbeiten:** der normale Betrieb.
+- **Standby (stromsparend, mit Herzschlag):** nach 15 Minuten ohne Nutzung und ohne laufende Aufgabe. Trinity entlädt die lokalen Modelle und pausiert Arbeit im Hintergrund (Modellvergleich, Codebase-Lernen). Ein Herzschlag prüft regelmäßig (Vorgabe alle 15 Minuten) einmal alles: Modell-Dienst, Gedächtnis-Ordner, Speicherplatz, Arbeitsspeicher, Schlüsselspeicher und die eingeschalteten Dienste. Ein Problem meldet sie einmal.
+- **Schlafen:** höchstens einmal am Tag. Im Nachtfenster (Vorgabe 2–5 Uhr) nach 30 Minuten ohne Nutzung, sonst nach 3 Stunden ohne Nutzung; nie während eines Spiels oder einer Aufgabe; jederzeit auf Befehl („Geh schlafen“). Im Schlaf arbeitet Trinity nur lokal, nichts geht nach außen:
+  1. Sie sichert die Fakten-Datei.
+  2. Sie prüft die Fakten: Doppeltes entfernen, Widersprüche und Veraltetes korrigieren. Eine Korrektur gilt nur mit einem wörtlichen Beleg aus den gespeicherten Gesprächen, höchstens 5 je Nacht. Trinity korrigiert selbst (Entscheidung des Nutzers); jede Änderung ist einzeln rücknehmbar. Das ist kein Zusammenfassen: Die Fakten werden weiter nie komprimiert.
+  3. Sie prüft ihre eigenen Antworten seit dem letzten Schlaf: wo der Nutzer korrigiert hat oder sie nicht antworten konnte. Daraus wird ein Bericht, keine Selbstentwicklung (die startet nur der Nutzer, Abschnitt 3).
+  4. Neue Schlüsse stehen nur als „EINSCHÄTZUNG“ (8.1) in einer eigenen Notiz, nie als Fakt, bis der Nutzer sie bestätigt.
+  5. Sie schreibt einen Schlafbericht in den Gedächtnis-Ordner und nennt ihn beim ersten Kontakt danach in einem Satz.
+- **Nie im Schlaf:** `identity.md`, Sicherheitskern (Regel ⑦), Einstellungen, Code, Zahlungen, Nachrichten nach außen.
+- Abschaltbar (`cycle.enabled`, `sleep.enabled`), Zeiten einstellbar.
+
 ## 12. Status- und Dokumentationssystem
 
 Jeder Feature- oder Konzeptstatus wird mit genau einer der folgenden Kennzeichnungen versehen:
