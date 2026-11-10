@@ -860,4 +860,5 @@ Gesucht wurden alle Adressen im Code, die nicht auf diesem PC liegen (Backend, E
   - Überweisung: genau `transfer(an, Betrag)`, von uns signiert; Quittung, Status 0 und unbestätigt.
   - Chat-Befehle und Intent, Verdrahtung in TrinityCore, Recherche mit 402.
   - Backend 3167 passed; Electron 436; `settings.json` unverändert.
+- **Befunde der automatischen Sicherheitsprüfung nach dem Commit (behoben):** (1) Die bezahlte Anfrage folgte Weiterleitungen. Damit hätte die signierte Zahlung an einen anderen Host gehen können, auch nach innen. Jetzt gibt es keine Weiterleitungen (3xx = abgelehnt), der Name muss auf eine öffentliche Adresse auflösen (`resolve_public_address`, gegen DNS-Rebinding), und die Antwort wird gedeckelt gelesen (512 KB). (2) Ein 402-Body nach v1 wurde ungedeckelt gelesen; jetzt höchstens 64 KB. Tests ergänzt; Backend 3167 passed.
 - **Nächster Schritt:** Plan-Schritt 5, Oberfläche (Panel Wallet, Setup-Schritt mit den 12 Wörtern, Display-Ecke).

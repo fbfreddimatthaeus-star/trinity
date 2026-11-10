@@ -31,6 +31,28 @@ logger = logging.getLogger("trinity.crypto_pay")
 
 CAIP2 = {"base": "eip155:8453", "base-sepolia": "eip155:84532"}
 MAX_BODY_CHARS = 20000
+MAX_OFFER_BYTES = 64 * 1024            # Sicherheitsprüfung 2026-11-10: ein 402-Body wird nie ungedeckelt gelesen
+MAX_PAID_BYTES = 512 * 1024
+
+
+def _capped_body(response, limit: int) -> bytes:
+    if hasattr(response, "iter_content"):
+        chunks, size = [], 0
+        for chunk in response.iter_content(chunk_size=8192):
+            chunks.append(chunk)
+            size += len(chunk)
+            if size >= limit:
+                break
+        return b"".join(chunks)[:limit]
+    return str(getattr(response, "text", "") or "").encode("utf-8")[:limit]
+
+
+def _public_target(url: str) -> bool:
+    """http(s), kein lokales Ziel — und der Name löst nur auf öffentliche Adressen auf (kein DNS-Rebinding)."""
+    from backend.services.web_browser_service import resolve_public_address
+
+    host = urllib.parse.urlparse(url).hostname or ""
+    return is_public_http_url(url) and resolve_public_address(host) is not None
 _ASKED: dict[str, float] = {}            # Host -> Zeitpunkt der letzten Rückfrage (kein Fragen-Schwall pro Recherche)
 _ASKED_LOCK = threading.Lock()
 ASK_AGAIN_AFTER_S = 3600
@@ -50,10 +72,10 @@ def parse_offer(response, settings: dict | None) -> dict | None:
     header = response.headers.get("PAYMENT-REQUIRED") if hasattr(response, "headers") else None
     required = _b64_json(header) if header else None
     version = 2
-    if required is None:                                   # v1: das Angebot steht im Body
+    if required is None:                                   # v1: das Angebot steht im Body (gedeckelt gelesen)
         try:
-            required = response.json()
-        except ValueError:
+            required = json.loads(_capped_body(response, MAX_OFFER_BYTES).decode("utf-8"))
+        except (ValueError, UnicodeDecodeError):
             return None
         version = 1
     if not isinstance(required, dict) or not isinstance(required.get("accepts"), list):
@@ -122,18 +144,24 @@ def x402_executor(settings: dict, get=requests.get):
     """Weg „x402“ für payments.Payments: signiert genau das Angebot aus dem Wunsch und holt die Antwort."""
     def run(entry: dict, details: dict) -> dict:
         offer, url = details.get("offer"), details.get("url")
-        if not offer or not url or not is_public_http_url(url):
+        if not offer or not url:
             return {"ok": False, "error": "Angebot fehlt (nach einem Neustart neu anfragen)"}
+        if not _public_target(url):
+            return {"ok": False, "error": "Ziel ist keine öffentliche Adresse"}
         name, value = payment_header(offer, sign_authorization(wallet._account(), settings, offer))
         try:
-            response = get(url, headers={name: value}, timeout=30)
+            # Sicherheitsprüfung 2026-11-10: keine Weiterleitung — sonst ginge die signierte Zahlung an einen anderen Host
+            response = get(url, headers={name: value}, timeout=30, allow_redirects=False, stream=True)
         except requests.RequestException as exc:
             return {"ok": False, "error": f"Dienst nicht erreichbar ({type(exc).__name__})"}
+        if 300 <= response.status_code < 400:
+            return {"ok": False, "error": "Dienst wollte weiterleiten — abgelehnt"}
         if response.status_code != 200:
             return {"ok": False, "error": f"Dienst lehnte ab (HTTP {response.status_code})"}
         receipt = _b64_json(response.headers.get("PAYMENT-RESPONSE") or response.headers.get("X-PAYMENT-RESPONSE") or "")
+        body = _capped_body(response, MAX_PAID_BYTES).decode(getattr(response, "encoding", None) or "utf-8", "replace")
         return {"ok": True, "tx": (receipt or {}).get("transaction"),
-                "result": {"url": url, "text": response.text[:MAX_BODY_CHARS]}}
+                "result": {"url": url, "text": body[:MAX_BODY_CHARS]}}
     return run
 
 

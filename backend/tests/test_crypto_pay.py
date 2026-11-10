@@ -29,12 +29,16 @@ REQUIREMENT = {"scheme": "exact", "network": "eip155:84532", "amount": "10000",
 def seeded(_fake_credentials, monkeypatch):
     _fake_credentials.data[keystore.target(wallet.SEED_NAME)] = TEST_WORDS
     monkeypatch.setattr(wallet, "usd_per_eur", lambda *a, **k: None)
+    from backend.services import web_browser_service           # Namensauflösung ohne Netz: nur der Test-Dienst ist öffentlich
+    monkeypatch.setattr(web_browser_service, "resolve_public_address",
+                        lambda host: "93.184.216.34" if host == "api.dienst.example" else None)
     crypto_pay._ASKED.clear()
 
 
 class Response:
     def __init__(self, status=402, headers=None, body=None, text=""):
-        self.status_code, self.headers, self._body, self.text, self.url = status, headers or {}, body, text, ""
+        self.status_code, self.headers, self._body, self.url = status, headers or {}, body, ""
+        self.text = text or (json.dumps(body) if body is not None else "")
 
     def json(self):
         if self._body is None:
@@ -78,6 +82,8 @@ def test_offer_only_counts_when_network_token_and_domain_match_exactly():
                                                         "network": "base-sepolia", "maxAmountRequired": "5000"}]})
     assert crypto_pay.parse_offer(v1, SEPOLIA)["version"] == 1
     assert crypto_pay.parse_offer(Response(body={"hallo": 1}), SEPOLIA) is None
+    huge = Response(text=json.dumps({"x402Version": 1, "accepts": [], "pad": "x" * 200_000}))
+    assert crypto_pay.parse_offer(huge, SEPOLIA) is None                                 # nur 64 KB gelesen
 
 
 def test_signature_is_eip3009_by_our_address_and_the_header_follows_the_spec():
@@ -97,7 +103,8 @@ def test_signature_is_eip3009_by_our_address_and_the_header_follows_the_spec():
 def test_paying_a_402_source_asks_first_then_signs_exactly_that_offer_and_delivers():
     seen = []
 
-    def service(url, headers, timeout):                  # nachgebildeter Dienst mit Facilitator-Prüfung
+    def service(url, headers, timeout, **kwargs):        # nachgebildeter Dienst mit Facilitator-Prüfung
+        assert kwargs == {"allow_redirects": False, "stream": True}
         paid = json.loads(base64.b64decode(headers["PAYMENT-SIGNATURE"]))
         seen.append(signer_of(paid["payload"]))
         receipt = base64.b64encode(json.dumps({"success": True, "transaction": "0x" + "ab" * 32}).encode()).decode()
@@ -117,10 +124,14 @@ def test_paying_a_402_source_asks_first_then_signs_exactly_that_offer_and_delive
 
 
 def test_a_rejecting_service_books_failed():
-    run = crypto_pay.x402_executor(SEPOLIA, get=lambda url, headers, timeout: Response(status=402))
+    run = crypto_pay.x402_executor(SEPOLIA, get=lambda url, headers, timeout, **kw: Response(status=402))
     offer = crypto_pay.parse_offer(required_v2(), SEPOLIA)
     assert run({}, {"offer": offer, "url": "https://api.dienst.example/d"})["ok"] is False
     assert run({}, {"offer": offer, "url": "http://127.0.0.1/intern"})["ok"] is False      # nie ins lokale Netz
+    assert run({}, {"offer": offer, "url": "https://rebind.example/x"})["ok"] is False     # Name zeigt nach innen
+    redirect = crypto_pay.x402_executor(SEPOLIA, get=lambda url, headers, timeout, **kw: Response(
+        status=302, headers={"Location": "https://anderer.example/"}))
+    assert "weiterleiten" in redirect({}, {"offer": offer, "url": "https://api.dienst.example/d"})["error"]
     assert run({}, {})["error"].startswith("Angebot fehlt")
 
 
