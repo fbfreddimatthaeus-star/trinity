@@ -137,3 +137,26 @@ def test_ollama_not_installed_names_the_way_to_install_it():
     text = um.ollama_down(False, installed=False)
     assert "nicht installiert" in text and "„Ollama installieren“" in text
     assert um.ollama_down(True, installed=True) == um.ollama_down(True)
+
+
+# „starte Selbstentwicklung“ in Anführungszeichen ist der Befehl, keine Anrede
+_DU = re.compile(r"\b(du|Du|dein\w*|Dein\w*|dich|dir)\b|(?<!„)\b(prüfe|starte|frag|sag|schau|schließe|versuch|Trage|Schau|Sag)\b(?!\s+ich)")
+
+
+def test_fixed_messages_have_a_sie_form_without_du_left():
+    """D.5 / Rundgang D.9.1 P3 (2026-11-10): wer im Setup „Sie“ wählt, wird auch in festen Meldungen gesiezt."""
+    texts = [um.NO_MICROPHONE_SPOKEN, um.API_KEY_INVALID, um.ONBOARDING_GREETING, um.ONBOARDING_CLOSING,
+             um.CLOSE_APP_UNAVAILABLE, um.BROWSER_NOT_FOUND, um.FOREIGN_SCRIPT_ANSWER, um.ANSWER_GARBLED,
+             um.SELF_DEV_ONLY_ON_COMMAND, um.NO_LIVE_DATA, um.UNKNOWN_PAST_EVENT,
+             um.close_app_result("still_open", "Word"), um.close_app_result("protected", "Explorer"),
+             um.no_answer_possible({"local": ["unreachable"], "claude": "unreachable"}, True),
+             um.no_answer_possible({"local": ["memory"]}, True), um.no_answer_possible({"local": ["timeout"]}, False),
+             "Ich hab dir Code geschrieben — schau ins Chat-Fenster.", "Zeig ich dir auf dem zweiten Bildschirm.",
+             "Das Display läuft gerade nicht — starte es mit start-trinity-display.bat, dann zeig ich's dir dort."]
+    texts += [t for t in vars(um).values() if isinstance(t, str) and "settings.json ist kein gültiges JSON" in t]
+    for text in texts:
+        assert _DU.search(text), text                      # die Liste enthält wirklich du-Texte
+        assert not _DU.search(um.to_sie(text)), um.to_sie(text)
+    assert um.to_sie(um.UNKNOWN_PAST_EVENT) == ("Das weiß ich nicht — davon haben Sie mir nichts erzählt. Wenn Sie mögen, "
+                                               "merke ich es mir.")
+    assert um.to_sie("Ich habe den Rechner geöffnet.") == "Ich habe den Rechner geöffnet."   # Unbekanntes bleibt

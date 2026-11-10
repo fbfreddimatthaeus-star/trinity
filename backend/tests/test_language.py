@@ -47,6 +47,46 @@ def test_english_turn_gets_the_english_instruction_german_stays_unchanged():
     assert chat_prompt("Open YouTube").endswith(language.ENGLISH_REPLY_INSTRUCTION)
 
 
+def test_sie_from_the_setup_is_not_overruled_by_the_closing_du_sentence():
+    """D.5 (2026-11-10): der feste Schluss-Satz sagte „nie mit „Sie““ und überstimmte das Profil „Sie“ aus dem Setup."""
+    from backend.main import STYLE_REMINDER, STYLE_REMINDER_SIE
+    from backend.services import setup_profile
+    from backend.tests.test_main import make_core
+
+    core = make_core()
+    core.router.ask = MagicMock(return_value={"text": "Antwort", "source": "ollama-qwen2.5:7b"})
+    core.settings["setup"] = {"behavior": {"address": "sie", "tone": "sachlich", "length": "kurz", "humor": False}}
+    core.settings["extensions"] = {"enabled": True, "active": [{"id": setup_profile.EXT_ID}]}
+    core.handle_user_text("Wie spät ist es?")
+    prompt = next(c.args[0] for c in core.router.ask.call_args_list if c.args[1][-1]["content"] == "Wie spät ist es?")
+    assert prompt.endswith(STYLE_REMINDER_SIE) and "nie mit „Sie“" not in prompt
+    # feste Meldungen: broadcast() siezt Chat-Text und Hinweise, nie die Nachricht des Nutzers
+    import asyncio
+    from backend import main as main_module
+    from backend.services import user_messages
+    sent = []
+
+    async def nothing():
+        return None
+
+    core._broadcast_async = lambda message: (sent.append(message), nothing())[1]
+    core._event_loop = asyncio.new_event_loop()
+    original = main_module.asyncio.run_coroutine_threadsafe
+    main_module.asyncio.run_coroutine_threadsafe = lambda coro, loop: coro.close()
+    try:
+        core.broadcast({"type": "system_notice", "code": "x", "text": user_messages.NO_MICROPHONE_SPOKEN})
+        core.broadcast({"type": "message", "role": "trinity", "text": user_messages.ONBOARDING_CLOSING})
+        core.broadcast({"type": "message", "role": "user", "text": "Sag mir einfach was du brauchst."})
+    finally:
+        main_module.asyncio.run_coroutine_threadsafe = original
+        core._event_loop.close()
+    assert [m["text"] for m in sent] == ["Kein Mikrofon gefunden. Bitte prüfen Sie Ihre Audio-Einstellungen.",
+                                         "Sagen Sie mir einfach, was Sie brauchen.", "Sag mir einfach was du brauchst."]
+    core.settings["extensions"]["active"] = []                 # Erweiterung aus -> wieder die du-Fassung
+    assert core._style_reminder() == STYLE_REMINDER
+    assert core._for_address(user_messages.ONBOARDING_CLOSING) == user_messages.ONBOARDING_CLOSING
+
+
 def test_english_commands_only_at_the_start_german_unchanged():
     from backend.agents.orchestrator import classify_intent
 

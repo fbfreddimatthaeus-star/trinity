@@ -438,6 +438,12 @@ STYLE_REMINDER = (
     " Sprich deinen Nutzer immer mit „du“ an, nie mit „Sie“. Keine Floskeln: kein „Gerne!“, „Natürlich!“ oder "
     "„Selbstverständlich“, und hör nicht mit „Wie kann ich dir helfen?“ auf."
 )
+# D.5 (2026-11-10): wer im Setup „Sie“ wählt, bekommt diese Fassung — sie gilt vor „du“ aus identity.md
+STYLE_REMINDER_SIE = (
+    " Sprich deinen Nutzer mit „Sie“ an, nie mit „du“ — so hat er es in der Einrichtung gewählt, das gilt vor jeder "
+    "anderen Angabe zur Anrede. Keine Floskeln: kein „Gerne!“, „Natürlich!“ oder „Selbstverständlich“, und hör nicht "
+    "mit „Wie kann ich Ihnen helfen?“ auf."
+)
 
 # Tagestest-Befund „stil-floskeln-listen“ (seit 22.10., jeden Tag, echt): trotz STYLE_REMINDER „Natürlich! Hier ist …“,
 # „Gerne, Lila-Falke …“, „… Wie kann ich dir helfen?“, „How can I assist you further?“, „Ich hoffe, das hilft!“. Am
@@ -886,6 +892,9 @@ class TrinityCore:
         """Thread-sichere Broadcast-Methode — vom Voice-Loop-Thread aufrufbar."""
         if self._event_loop is None or self._event_loop.is_closed():
             return
+        if message.get("type") in ("message", "system_notice") and message.get("role", "trinity") == "trinity" \
+                and isinstance(message.get("text"), str):
+            message = {**message, "text": self._for_address(message["text"])}
         coroutine = self._broadcast_async(message)
         try:
             asyncio.run_coroutine_threadsafe(coroutine, self._event_loop)
@@ -1403,7 +1412,7 @@ class TrinityCore:
         profile = self._extension_profile()
         if profile:
             system_prompt = f"{system_prompt}\n\n{profile}"       # 2026-11-07: Verhaltens-Erweiterung, nie statt identity
-        system_prompt += VOICE_STYLE_INSTRUCTION + honesty_instruction() + STYLE_REMINDER
+        system_prompt += VOICE_STYLE_INSTRUCTION + honesty_instruction() + self._style_reminder()
         english = self._reply_language(text) == language.ENGLISH
         if english:
             system_prompt += language.ENGLISH_REPLY_INSTRUCTION      # 2026-10-22: "ich rede auf Englisch"
@@ -1633,15 +1642,30 @@ class TrinityCore:
                 targets.append((entry["provider"], entry["model"]))
         return targets, decision.klass
 
-    def _with_style(self, text: str) -> str:
-        """D.2 „Rückgabe“: die Stilvorgabe geht im Auftrag mit — nur die festen Sätze aus dem Setup (Anrede, Ton, Länge,
-        Humor), nie andere Verhaltens-Erweiterungen (die könnten Persönliches enthalten)."""
+    def _setup_behavior(self) -> dict | None:
+        """Die Verhaltens-Wahl aus dem Setup, wenn ihre Erweiterung aktiv ist — sonst None."""
         active = cfg_get(self.settings, "extensions.active", []) or []
         behavior = cfg_get(self.settings, "setup.behavior", None)
         if not any(isinstance(e, dict) and e.get("id") == setup_profile.EXT_ID for e in active) \
                 or not setup_profile.valid(behavior):
-            return text
-        return f"{setup_profile.profile_text(behavior)}\n\n{text}"
+            return None
+        return behavior
+
+    def _with_style(self, text: str) -> str:
+        """D.2 „Rückgabe“: die Stilvorgabe geht im Auftrag mit — nur die festen Sätze aus dem Setup (Anrede, Ton, Länge,
+        Humor), nie andere Verhaltens-Erweiterungen (die könnten Persönliches enthalten)."""
+        behavior = self._setup_behavior()
+        return f"{setup_profile.profile_text(behavior)}\n\n{text}" if behavior else text
+
+    def _for_address(self, text: str) -> str:
+        """D.5: feste Meldungen in der Sie-Form, wenn im Setup „Sie“ gewählt ist (Tabelle in user_messages)."""
+        behavior = self._setup_behavior()
+        return user_messages.to_sie(text) if behavior and behavior.get("address") == "sie" else text
+
+    def _style_reminder(self) -> str:
+        """D.5: „Sie“ aus dem Setup gilt — der feste Schluss-Satz sagte sonst „nie mit „Sie““ und überstimmte das Profil."""
+        behavior = self._setup_behavior()
+        return STYLE_REMINDER_SIE if behavior and behavior.get("address") == "sie" else STYLE_REMINDER
 
     def _personal_by_jev(self, text: str, settings: dict, require_general: bool = False) -> bool:
         """Ziel-Architektur: der lokale Orchestrator entscheidet, was ein Spezialist sieht. Die festen Regeln
@@ -1724,7 +1748,7 @@ class TrinityCore:
         self._set_state("speaking")
         stop_monitor = threading.Event()
         interrupt_event = self.stt.monitor_for_interrupt(stop_monitor)
-        completed = self.tts.speak(text, interrupt_event=interrupt_event)
+        completed = self.tts.speak(self._for_address(text), interrupt_event=interrupt_event)
         stop_monitor.set()
         if not completed and interrupt_event is not None and interrupt_event.is_set():
             # Testplan 2026-09-27: eine Unterbrechung war bisher nur an der Dauer von "speaking" zu
@@ -2658,7 +2682,7 @@ class TrinityCore:
                                           skip_texts=frozenset(self._earlier_file_talk),
                                           file_texts=self._file_talk_texts())
         system_prompt = (context["combined"] or SYSTEM_PROMPT_DEFAULT) + "\n\n" + block
-        system_prompt += VOICE_STYLE_INSTRUCTION + honesty_instruction() + STYLE_REMINDER
+        system_prompt += VOICE_STYLE_INSTRUCTION + honesty_instruction() + self._style_reminder()
         english = self._reply_language(text) == language.ENGLISH
         if english:
             system_prompt += language.ENGLISH_REPLY_INSTRUCTION

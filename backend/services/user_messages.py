@@ -358,6 +358,35 @@ _ENGLISH_PATTERNS = [
 ]
 
 
+# D.5 / Rundgang D.9.1 P3 (2026-11-10): feste Meldungen in der Sie-Form, wenn im Setup „Sie“ gewählt ist. Wortgenaue
+# Tabelle wie bei to_english, keine automatische Umformung (deutsche Verbformen); Unbekanntes bleibt unverändert.
+# shortcut: deckt die festen Texte hier und im Orchestrator ab, nicht jeden Satz anderer Agenten — bei neuen du-Texten ergänzen.
+_SIE_PHRASES = (
+    ("Bitte prüfe deine", "Bitte prüfen Sie Ihre"), ("Bitte prüfe sie", "Bitte prüfen Sie sie"),
+    ("Bitte prüfe ihn", "Bitte prüfen Sie ihn"), ("Bitte prüfe den", "Bitte prüfen Sie den"),
+    ("Bitte versuch es", "Bitte versuchen Sie es"), ("Bitte schließe andere", "Bitte schließen Sie andere"),
+    ("Deine config/settings.json", "Ihre config/settings.json"), ("und starte Trinity neu", "und starten Sie Trinity neu"),
+    ("oder starte Ollama", "oder starten Sie Ollama"), ("Du kannst mich", "Sie können mich"),
+    ("Sag mir einfach was du brauchst", "Sagen Sie mir einfach, was Sie brauchen"),
+    ("das musst du manuell tun", "das müssen Sie manuell tun"), ("ob du speichern möchtest", "ob Sie speichern möchten"),
+    ("das überlasse ich dir", "das überlasse ich Ihnen"), ("Trage den Pfad", "Tragen Sie den Pfad"),
+    ("frag bitte noch einmal", "fragen Sie bitte noch einmal"),
+    ("nur auf deinen Befehl — sag", "nur auf Ihren Befehl — sagen Sie"), ("frage dich per Telegram", "frage Sie per Telegram"),
+    ("Schau dafür", "Schauen Sie dafür"), ("davon hast du mir", "davon haben Sie mir"), ("Wenn du magst", "Wenn Sie mögen"),
+    ("Bei deinen Zielen", "Bei Ihren Zielen"), ("Ich hab dir", "Ich habe Ihnen"), ("ich hab dir", "ich habe Ihnen"),
+    ("schau ins Chat-Fenster", "schauen Sie ins Chat-Fenster"), ("Zeig ich dir", "Zeige ich Ihnen"),
+    ("starte es mit start-trinity-display.bat, dann zeig ich's dir dort",
+     "starten Sie es mit start-trinity-display.bat, dann zeige ich es Ihnen dort"),
+)
+
+
+def to_sie(text: str) -> str:
+    """Sie-Fassung einer bekannten festen Meldung; Unbekanntes bleibt, wie es ist."""
+    for du, sie in _SIE_PHRASES:
+        text = text.replace(du, sie)
+    return text
+
+
 def to_english(text: str) -> str:
     """Englische Fassung einer bekannten Rückmeldung; Unbekanntes bleibt, wie es ist."""
     if text in _ENGLISH_EXACT:
