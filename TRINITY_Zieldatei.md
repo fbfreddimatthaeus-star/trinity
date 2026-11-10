@@ -142,7 +142,7 @@ Die folgenden Werte sind der dokumentierte Ziel- bzw. Ausgangsstand, nicht autom
 | Coding-Modell | `qwen2.5-coder:14b` | bisheriger lokaler Kandidat; Ist (2026-11-07): entfernt. Code im Chat lokal über `qwen2.5:7b`, Selbstentwicklung über den Code-Spezialisten (Anhang A) |
 | Vision | `llava:13b` via Ollama | bisheriger Kandidat; bei Bedarf austauschbar. Ist (2026-11-07): konfiguriert, aber nicht installiert; Bilder gehen nach Opt-in an Gemini |
 | Voice Input | faster-whisper + Silero VAD | lokaler Zielpfad |
-| Voice Output | kokoro-onnx | Zielkandidat; Ist (2026-11-07): kokoro-onnx für englische Antworten, pyttsx3 für deutsche (kokoro war auf Deutsch schlechter verständlich), XTTS optional |
+| Voice Output | kokoro-onnx | Zielkandidat; Ist (2026-11-07): kokoro-onnx für englische Antworten, pyttsx3 für deutsche (kokoro war auf Deutsch schlechter verständlich), XTTS optional. Ist (2026-11-10): Piper (sherpa-onnx 1.x, Kerstin) für Deutsch, Windows-Stimme Rückfall (Nutzer-Entscheidung 2026-11-09) |
 | Memory | Obsidian Vault / direkter Dateizugriff | Pfad muss pro Instanz konfigurierbar sein |
 | Benachrichtigungen | Telegram Bot API | optionaler Benachrichtigungs- und Genehmigungskanal |
 | Windows-Automation | pygetwindow + Playwright | nur über explizite Berechtigungen |
@@ -247,6 +247,18 @@ Berechtigungen folgen dem Least-Privilege-Prinzip. Updates einer Erweiterung mü
 - Marketplace-Erweiterungen dürfen den Entwicklermodus weder aktivieren noch verwenden.
 - Deklarative Erweiterungen laufen über feste Schnittstellen, nicht über beliebigen Python-Code im Trinity-Prozess.
 - Code im selben Prozess ist nicht zuverlässig sandboxbar. Deshalb sind Code-Erweiterungen bis zur Umsetzung eines getrennten, eingeschränkten Prozesses ausgeschlossen.
+
+### 5.5 Anbindung fremder Programme über Schnittstellen
+
+Claude Code bindet die Funktionen fremder Programme über deren Schnittstellen an Trinity an. Standard sind Anbindungen, keine Klone oder Kopien fremder Programme. Eine Anpassung für den Eigenbedarf ist nur unter den unten genannten Bedingungen möglich.
+
+- **Weg:** offizielle APIs, Plugins und Erweiterungen des jeweiligen Programms, Kommandozeilen- und Automatisierungsschnittstellen sowie, wo nichts anderes vorhanden ist, die Bildschirmsteuerung. Das fremde Programm selbst bleibt unverändert.
+- **Auf Trinity abgestimmt:** Jede Anbindung ist ein Adapter, der die Funktionen des Programms in Trinitys eigene Begriffe, Intents, Oberfläche und Berechtigungen übersetzt. Der Nutzer erlebt Trinity, nicht das Fremdprogramm.
+- **Einordnung:** Adapter laufen im Erweiterungssystem (5.2 bis 5.4). Sie haben ein Manifest, fordern Berechtigungen nur nach Least Privilege an, nutzen die Datenschleuse für externe Aufrufe und lassen sich jederzeit deaktivieren und entfernen.
+- **Verboten (auch für den Eigengebrauch):** Klonen geschlossener Programme, Patchen oder Verändern ihrer Binärdateien, Umgehen von Kopierschutz und Übernahme fremden Codes, fremder Grafiken oder fremden Designs ohne passende Lizenz.
+- **Anpassung für den Eigenbedarf (erlaubt):** Ist es einfacher, rechtlich zulässig und funktioniert es zuverlässig, darf Claude Code ein Fremdprogramm auch für den reinen Eigengebrauch des Nutzers anpassen, vorrangig quelloffene Programme nach ihrer Lizenz. Die Schnittstellen-Anbindung bleibt der Standardweg. Eine Anpassung wird nur gewählt, wenn sie nach Lizenz und Recht erlaubt ist, dokumentiert wird (Programm, Version, Lizenz, Änderung in `STATUS.md`) und der Nutzer sie genehmigt hat. Die Anpassung bleibt Eigengebrauch und wird nicht weitergegeben (siehe Auslieferung).
+- **Lizenzen:** Vor jeder Anbindung prüft Claude Code die Lizenz- und Nutzungsbedingungen des Programms und dokumentiert das Ergebnis in `STATUS.md`. Ist eine Anbindung nach den Bedingungen nicht erlaubt, wird sie nicht gebaut, sondern als Entscheidung an den Nutzer zurückgegeben.
+- **Auslieferung:** Solange Trinity nur eigengenutzt wird, bleibt das Fremdprogramm eine Abhängigkeit des Nutzers. Wird Trinity oder das Device ausgeliefert, wird kein Fremdprogramm mitgeliefert, ohne vorher Lizenz und Markenrechte geklärt zu haben.
 
 ---
 
@@ -544,6 +556,39 @@ Die folgenden Einzelideen gehören zu einem gemeinsamen Personalisierungs- und K
 - **Stiller Modus:** Kommunikation ausschließlich über Text und visuelle Hinweise.
 
 Alle Funktionen, die sensible persönliche Daten verarbeiten, benötigen eine eigene Datenfreigabe und nachvollziehbare Ein-/Ausschaltmöglichkeiten.
+
+### 11.4 Spielwelt, Bildschirm-Begleiter und Geräte-Display (Entwurf, in Entwicklung)
+
+Dieser Abschnitt sammelt Ideen, die der Nutzer noch gemeinsam mit Claude ausarbeitet. Er ist keine Freigabe zur Umsetzung und unterliegt weiter der Hardware-Sperre (Abschnitt 2) und der Reihenfolge in Abschnitt 14.
+
+- **Entfallen: transparentes Bildschirm-Fenster.** Das frühere Konzept eines transparenten, immer obenauf liegenden Fensters mit einem Bildschirm-Charakter, der über den Bildschirmrand läuft, ist nicht mehr aktuell. Alle Festlegungen, Notizen und Umsetzungsreste dazu können gelöscht werden. Es gilt keine Vorgabe dazu.
+- **Spielwelt (2D, Retro):** Eine Visualisierung von KI-Modellen, Agenten und Prozessen, die Zustände organisiert und anzeigt. Auch angeschlossene Geräte (11.5) mit ihren Modellen, Agenten und Prozessen lassen sich hier ansehen. Muss vollständig ohne KI funktionieren. Die Spielwelt ist eine reine Darstellungsschicht über den Zuständen, die Trinity ohnehin liefert, und ersetzt nicht den bestehenden Builder.
+- **Geräte-Display (Idee):** Liegt das Trinity Device vor, kann ein kleines Display angeschlossen werden, das eigenständige Trinity-Werkzeuge anzeigt, z. B. ein eigener Obsidian-Ansicht, Sprachausgabe (TTS) und Spracheingabe (STT). Abhängig von der Hardware-Sperre, daher ohne Umsetzungsdatum.
+
+### 11.5 Geräte- und Aufgabenverwaltung (Entwurf, in Entwicklung)
+
+Eigene Oberflächen, mit denen Trinity externe Geräte erkennt, verwaltet und Aufgaben zuordnet. Gehört zu Trinity Distributed (11.1) und ist vor Abschluss von Linie S und vor 1.0 nicht vorzuziehen. Es geht ausschließlich um vorhandene Geräte und Software, nicht um eigene Hardwareentwicklung (Regel ①).
+
+**A. Oberfläche für Rechen- und Servergeräte (Mini-PCs, Serverracks)**
+- Erkennung im eigenen Netz (z. B. mDNS wie `trinity.local`, Tailscale) nur auf Wunsch des Nutzers. Kein stilles Scannen.
+- Kopplung eines neuen Geräts nur mit ausdrücklicher Genehmigung (Regel ④), z. B. per Code oder QR.
+- Pro Gerät: Name, Online-Status, Auslastung (CPU, GPU, RAM, Speicher, Temperatur), verfügbare Modelle und Dienste.
+- Aufgabenzuordnung: Das Gerät erhält Rollen und Aufgabenklassen, z. B. Inferenz-Server, Code- und Test-Läufe, Bild- und Vision-Aufgaben, Backup und Speicher, Spracherkennung und -ausgabe. Zuordnung ist vom Nutzer änderbar und folgt der Modell-Routing-Regel (4.3).
+
+**B. Oberfläche für Nutzungsgeräte (Handys, Laptops)**
+- Eigene schlanke Ansicht je Gerätetyp, die Trinity als Ein- und Ausgabe nutzt (Chat, Sprache, Benachrichtigungen, Kontextübergabe).
+- Berechtigungen pro Gerät einzeln steuerbar (Mikrofon, Kamera, Standort, Dateizugriff), jederzeit widerrufbar.
+- Gerät aus der Ferne trennen oder sperren.
+
+**Vorschläge von Claude, zur Entscheidung durch den Nutzer**
+1. **Vertrauensstufen:** neu → vertraut → gesperrt. Ein neues Gerät erhält zuerst keine Aufgaben und keine Daten.
+2. **Datenklassen je Gerät:** Welche Datenklasse (4.5) ein Gerät sehen darf, legt der Nutzer pro Gerät fest. Die Datenschleuse gilt auch innerhalb des eigenen Netzes.
+3. **Probelauf vor Zuweisung:** Trinity testet ein Gerät mit einer harmlosen Beispielaufgabe und zeigt Dauer und Ergebnis, bevor die Zuordnung gilt.
+4. **Ausfall-Rückfall:** Fällt ein Gerät aus, geht die Aufgabe automatisch an das nächste freigegebene Ziel (Regel ⑤) und der Nutzer wird informiert.
+5. **Zeit- und Energieregeln:** z. B. rechenintensive Aufgaben nur nachts oder nur am Netzteil.
+6. **Builder bleibt frei (Entscheidung des Nutzers 2026-11-10):** Der Builder zeigt standardmäßig keine Geräte und bleibt unverändert. Geräte samt zugeordneten Modellen, Agenten und Prozessen sind nur auf Aufruf oder in der Spielwelt (11.4) einsehbar.
+7. **Eine Gesamtübersicht:** ein Bildschirm, der alle Geräte, ihre Rollen und ihren Zustand zeigt, mit Ein-Klick-Trennen.
+8. **Sichere Verbindung:** Nur authentifizierte, verschlüsselte Verbindungen (z. B. Tailscale), kein Zugriff von außen ohne Freigabe.
 
 ---
 

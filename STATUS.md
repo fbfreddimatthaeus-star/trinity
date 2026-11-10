@@ -703,3 +703,11 @@ Zwei frische Sandkästen mit `settings.example.json` (wie eine Neuinstallation),
 - **D.10 ist damit bis Schritt 5 umgesetzt;** Schritt 6 (Cloud-Stimme, eigene Stimme) erst nach 1.0. Offen bei dir: Fachwörter (Vorschläge unten), D.9.2, die TTS-Zeile in CLAUDE.md.
 - **Fachwörter — Vorschläge für später (deine Entscheidung):** Betriebsmodell → „Wo Trinity denkt“ (Nur auf diesem PC / PC und Cloud / Vor allem Cloud); Datenschleuse → „Datenschutz-Filter“; Cloud-Anbieter → „Online-Dienste“; Vault / Gedächtnis-Ordner → „Notizbuch“; Hauptmodell / Rückfallmodell → „Sprachmodell“ / „Ersatzmodell“ (Namen wie qwen2.5:7b nur klein darunter); Ollama → „Modell-Dienst“; Backend → „Trinity-Dienst“; Piper / XTTS / kokoro → „Natürliche Stimme“ / „Sehr natürliche Stimme (langsam)“ / „Englische Stimme“; Shell → „Bildschirm-Overlay“; Display → „Zweiter Bildschirm“; Connections → „Verbindungen“; Add-ons → „Erweiterungen“; Builder → „Bauplan“; Schlüssel/Key → „Zugangsschlüssel“; „Code der Selbstentwicklung“ → „wenn Trinity sich selbst verbessert“; Kopfzeile „OLLAMA · VAULT · BACKEND verbunden“ → ein Punkt „Alles bereit“ mit Details beim Draufzeigen; THIRD_PARTY_NOTICES.md → „Lizenzen der mitgelieferten Teile“ (Knopf statt Dateiname).
 - **Nächster Schritt:** keiner offen aus D.10 bis 1.0; als Nächstes die Fachwörter, sobald du entschieden hast.
+
+
+### 2026-11-10 — Zieldatei: deine Ergänzungen 5.5, 11.4, 11.5 committet (auf deine Anweisung)
+
+- **Committet** genau dein Stand (5.5 Fremdprogramme über Schnittstellen, 11.4 Spielwelt/Geräte-Display, 11.5 Geräte- und Aufgabenverwaltung), dazu nur in 4.2 der Ist-Vermerk „Piper (Kerstin) für Deutsch, Windows-Stimme Rückfall“.
+- **Abgleich (12.1):** 11.4 erlaubt, Reste des entfallenen Bildschirm-Begleiters zu löschen. Gesucht in Repo, Git-Verlauf, Vault und Claude-Memory: keine Reste (die TrinityOS Shell ist ein anderes Fenster und bleibt). 11.5 Nr. 6 „Builder bleibt frei“ stimmt mit dem Ist überein (der Builder zeigt keine Geräte). 5.5 ist eine Regel für künftige Anbindungen, es gibt noch keinen Auftrag für ein konkretes Programm.
+- **Tests:** Backend 3125 passed, 1 skipped (Ollama-Server lief nicht); `scan_files.py` 0 Funde; `settings.json` unverändert.
+- **Nächster Schritt:** D.2 „ohne lokales Modell“ — Zustimmung für Cloud als erste Stufe im Setup.
