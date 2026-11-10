@@ -79,6 +79,7 @@ from backend.agents.web_research_agent import extract_url
 from backend.services import language, self_optimize, user_messages
 from backend.services.config import get as cfg_get
 from backend.services.data_gate import register_safe_system_prompt
+from backend.services.card_pay import parse_buy_command
 from backend.services.crypto_pay import parse_wallet_command
 from backend.services.payments import parse_budget
 # Jev-Prinzip: StageCommand lebt seit 2026-09-25 im zentralen Entscheidungs-
@@ -455,7 +456,7 @@ def classify_intent(text: str) -> str:
     if parse_goal_command(text) is not None:
         return "goal"
     # Zieldatei 4.6 (2026-11-10): „Zahle 2 USDC an 0x… für …“, „Wie viel ist im Wallet?“ — feste Muster, kein Modell
-    if parse_wallet_command(text) is not None:
+    if parse_wallet_command(text) is not None or parse_buy_command(text) is not None:
         return "wallet"
     # Fugu/Colibri (2026-09-25): "denk gründlich nach", "frag das große Modell".
     if parse_deep_command(text) is not None:
@@ -957,7 +958,7 @@ class Orchestrator:
 
     def handle_wallet(self, text: str) -> dict:
         """Zieldatei 4.6: Überweisung läuft IMMER über die Rückfrage (kein Ziel, also kein Budget); Kontostand lesen."""
-        command = parse_wallet_command(text) or {}
+        command = parse_wallet_command(text) or parse_buy_command(text) or {}
         payments = self.payments
         if payments is None or not cfg_get(payments.settings, "wallet.enabled", False):
             msg = "Das Wallet ist aus. Einschalten kannst du es im Panel Wallet."
@@ -974,13 +975,42 @@ class Orchestrator:
                        f"({wallet.network(payments.settings)['label']}).")
             return {"chat": msg, "speech": msg}
         if not command.get("purpose"):
-            msg = "Wofür? Jede Zahlung braucht einen Zweck, zum Beispiel: „Zahle 2 USDC an 0x… für den Kurs“."
+            example = ("„Kaufe https://shop.de/kasse für 12,50 € für den Kurs“" if command.get("action") == "buy"
+                       else "„Zahle 2 USDC an 0x… für den Kurs“")
+            msg = f"Wofür? Jede Zahlung braucht einen Zweck, zum Beispiel: {example}."
             return {"chat": msg, "speech": msg}
+        if command.get("action") == "buy":
+            return self._buy(payments, command)
         entry = payments.request(purpose=command["purpose"], amount_usdc=command["amount"], recipient=command["to"],
                                  kind="transfer")
         msg = {"pending": "Ich frage dich vor der Überweisung — die Knöpfe stehen im Chat und in Telegram.",
                "refused": f"Nicht überwiesen: {entry.get('reason', '')}"}.get(entry.get("status"),
                                                                               entry.get("message", "Erledigt."))
+        return {"chat": msg, "speech": msg}
+
+    @staticmethod
+    def _buy(payments, command: dict) -> dict:
+        """Plan-Schritt 6: mit Karte nur auf freigegebenen Shops und nach Rückfrage; sonst ein vorbereiteter Kauf."""
+        import urllib.parse
+
+        from backend.services import card_pay
+
+        host = (urllib.parse.urlparse(command["url"]).hostname or "").lower()
+        amount = card_pay.eur(command["eur"])
+        if amount is None or not command["url"].startswith("https://"):
+            msg = "Für einen Kauf brauche ich eine https-Adresse der Zahlungsseite und einen Betrag in Euro."
+            return {"chat": msg, "speech": msg}
+        reason = card_pay.card_usable(payments.settings, host)
+        if reason:
+            payments.prepare_purchase(url=command["url"], amount_eur=amount, purpose=command["purpose"], recipient=host,
+                                      reason=reason)
+            msg = f"Ich habe den Kauf vorbereitet ({reason}) — den Link findest du im Chat, bezahlen musst du selbst."
+            return {"chat": msg, "speech": msg}
+        entry = payments.request(purpose=command["purpose"], amount_eur=amount, recipient=host, kind="card",
+                                 details={"checkout_url": command["url"]})
+        msg = {"pending": "Ich frage dich vor der Kartenzahlung — die Knöpfe stehen im Chat und in Telegram. Danach "
+                          "bestätigst du die Zahlung in deiner Bank-App.",
+               "refused": f"Nicht gekauft: {entry.get('reason', '')}"}.get(entry.get("status"), entry.get("message", "Erledigt."))
         return {"chat": msg, "speech": msg}
 
     # ------------------------------------------------------------------

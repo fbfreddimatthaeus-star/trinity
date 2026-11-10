@@ -15,10 +15,13 @@
   const { h, clear } = P;
 
   const STATUS_LABEL = { pending: "wartet auf dich", approved: "freigegeben", sending: "wird gesendet", paid: "bezahlt",
-    failed: "fehlgeschlagen", refused: "abgelehnt (Regel)", rejected: "von dir abgelehnt", expired: "abgelaufen" };
+    failed: "fehlgeschlagen", refused: "abgelehnt (Regel)", rejected: "von dir abgelehnt", expired: "abgelaufen",
+    prepared: "vorbereitet — bitte selbst bezahlen" };
   const LIMIT_LABEL = { per_payment_eur: "je Zahlung", per_day_eur: "am Tag", per_month_eur: "im Monat" };
   let refs = null;
   let info = null;
+  // Krypto in USDC, Karte in Euro (wie payments.amount_text)
+  const amountText = (r) => (r.kind === "card" ? `${r.amount_eur} € per Karte` : `${r.amount_usdc} USDC (≈ ${r.amount_eur} €)`);
   let fresh = null;          // { words, positions } — nur bis zur bestandenen Prüfung
 
   function wordsBox(ctx) {
@@ -107,9 +110,38 @@
         send({ allowlist: allow.value.split(/\r?\n/).map((s) => s.trim()).filter(Boolean) }) } }),
     ]));
 
+    // Plan-Schritt 6: eigene virtuelle Karte aus der Bank-App (dort das Limit setzen) — nur letzte 4 Ziffern sichtbar
+    const cardOn = (info.kinds || []).includes("card");
+    const cardItems = [h("div", { class: "sp-muted sp-small", text: "Für Shops ohne Krypto: lege in deiner Bank-App eine eigene virtuelle Karte mit niedrigem Limit an. Trinity setzt sie nur auf freigegebenen Shops und nach deiner Freigabe ein; bestätigen musst du in der Bank-App." })];
+    if (info.card) {
+      cardItems.push(
+        h("div", { class: "sp-row between" }, [
+          h("span", { text: `Karte •••• ${info.card.last4}, gültig bis ${info.card.exp}` }),
+          h("button", { class: "sp-btn danger", type: "button", text: "Karte entfernen", on: { click: () => {
+            if (window.confirm("Karte entfernen? Kartenzahlung wird ausgeschaltet.")) ctx.send({ type: "wallet_card_remove" });
+          } } }),
+        ]),
+        h("button", { class: `sp-btn ${cardOn ? "" : "primary"}`, type: "button", text: cardOn ? "Kartenzahlung ausschalten" : "Kartenzahlung erlauben",
+          on: { click: () => send({ kinds: cardOn ? (info.kinds || []).filter((k) => k !== "card") : [...(info.kinds || []), "card"] }) } }),
+      );
+    } else {
+      const field = (label, attrs) => h("input", { class: "sp-input", type: "text", attrs: { "aria-label": label, placeholder: label, autocomplete: "off", ...attrs } });
+      const number = field("Kartennummer", { inputmode: "numeric", maxlength: "23" });
+      const month = field("MM", { inputmode: "numeric", maxlength: "2" });
+      const year = field("JJ", { inputmode: "numeric", maxlength: "4" });
+      const cvc = field("CVC", { inputmode: "numeric", maxlength: "4" });
+      const name = field("Name auf der Karte", { maxlength: "60" });
+      cardItems.push(h("div", { class: "sp-row" }, [number]), h("div", { class: "sp-row" }, [month, year, cvc]), h("div", { class: "sp-row" }, [name]),
+        h("button", { class: "sp-btn", type: "button", text: "Karte hinterlegen", on: { click: () => {
+          ctx.send({ type: "wallet_card_set", number: number.value, exp_month: month.value, exp_year: year.value, cvc: cvc.value, name: name.value });
+          [number, month, year, cvc].forEach((el) => { el.value = ""; });          // nicht im Fenster stehen lassen
+        } } }));
+    }
+    refs.body.appendChild(P.section("Karte", cardItems));
+
     if ((info.pending || []).length) {
       refs.body.appendChild(P.section("Wartet auf dich", info.pending.map((p) => h("div", { class: "sp-card" }, [
-        h("div", { text: `${p.amount_usdc} USDC (≈ ${p.amount_eur} €) an ${p.recipient}` }),
+        h("div", { text: `${amountText(p)} an ${p.recipient}` }),
         h("div", { class: "sp-muted sp-small", text: p.purpose }),
         h("div", { class: "sp-row" }, [
           h("button", { class: "sp-btn primary", type: "button", text: "Zahlen", on: { click: () => ctx.send({ type: "payment_decide", id: p.id, approve: true }) } }),
@@ -118,7 +150,7 @@
       ]))));
     }
     const rows = (info.ledger || []).map((r) => h("li", { class: "sp-small", text:
-      `${String(r.at || "").slice(0, 16).replace("T", " ")} · ${r.amount_usdc} USDC · ${r.recipient} · ${r.purpose} · ${STATUS_LABEL[r.status] || r.status}${r.reason && r.status !== "paid" ? ` (${r.reason})` : ""}` }));
+      `${String(r.at || "").slice(0, 16).replace("T", " ")} · ${amountText(r)} · ${r.recipient} · ${r.purpose} · ${STATUS_LABEL[r.status] || r.status}${r.reason && r.status !== "paid" ? ` (${r.reason})` : ""}` }));
     refs.body.appendChild(P.section("Buchungen", [rows.length ? h("ul", { class: "sp-list" }, rows) : h("div", { class: "sp-empty", text: "Noch keine." })]));
   }
 

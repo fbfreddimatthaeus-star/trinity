@@ -52,7 +52,7 @@ from backend.services.codebase_rag import CodebaseRAG
 from backend.services import (discover, front_door, keystore, layout_profile, ollama_repair, piper_voices, setup_profile,
                               tour, user_messages)
 from backend.services import attachments as file_attachments
-from backend.services import crypto_pay, wallet_panel
+from backend.services import card_pay, crypto_pay, wallet_panel
 from backend.services import payments as payments_service
 from backend.services.colibri_service import ColibriService
 from backend.services.config import DEFAULT_PRIMARY_MODEL
@@ -338,6 +338,8 @@ PANEL_WS_HANDLERS = {
     "wallet_create": "_ws_wallet_create",
     "wallet_check": "_ws_wallet_check",
     "wallet_update": "_ws_wallet_update",
+    "wallet_card_set": "_ws_wallet_card_set",
+    "wallet_card_remove": "_ws_wallet_card_remove",
 }
 
 # Zieldatei 7.1 Kriterium 4 (2026-11-07): diese Aufgabenklassen wählt der Nutzer im Models-Panel (llm_routing)
@@ -761,7 +763,8 @@ class TrinityCore:
         self.orchestrator.payments = self.payments           # Ziel-Budget aus dem Chat („… bis 10 € ausgeben“)
         # Plan-Schritt 4: Krypto-Wege (x402 gaslos, Überweisung mit Gas) und kostenpflichtige Quellen der Recherche
         self.payments.executors.update({"x402": crypto_pay.x402_executor(settings),
-                                        "transfer": crypto_pay.transfer_executor(settings)})
+                                        "transfer": crypto_pay.transfer_executor(settings),
+                                        "card": card_pay.card_executor(settings)})       # Plan-Schritt 6
         self.web_research_agent.web_search.on_payment_required = self._paid_source_offer
         self.wake_word = WakeWordService(settings, on_wake=self._on_manual_wake)
 
@@ -3923,6 +3926,24 @@ class TrinityCore:
             message = "Konnte die Einstellung nicht speichern."
         await self._reply(ws, {"type": "wallet_result", "ok": bool(ok), "message": message})
         # ohne Kontostand: der kostet zwei Netzabfragen, das Panel behält den letzten (balance_skipped)
+        await self._reply(ws, await self._in_executor(wallet_panel.info, self.settings, self.payments, False))
+
+    # Plan-Schritt 6: Karte — die Daten kommen genau einmal vom HUD und gehen nie zurück (nur letzte 4 Ziffern)
+    async def _ws_wallet_card_set(self, ws, data) -> None:
+        ok, message = await self._in_executor(wallet_panel.set_card, data if isinstance(data, dict) else {})
+        if ok:
+            self_optimize.log_event("wallet_card", action="set")
+        await self._reply(ws, {"type": "wallet_result", "ok": ok, "message": message})
+        await self._reply(ws, await self._in_executor(wallet_panel.info, self.settings, self.payments, False))
+
+    async def _ws_wallet_card_remove(self, ws, data) -> None:  # noqa: ARG002
+        removed = await self._in_executor(card_pay.remove)
+        kinds = [k for k in (cfg_get(self.settings, "wallet.kinds", []) or []) if k != "card"]
+        if removed and await self._in_executor(update_settings, {"wallet": {"kinds": kinds}}):
+            self.settings.setdefault("wallet", {})["kinds"] = kinds
+        self_optimize.log_event("wallet_card", action="remove")
+        await self._reply(ws, {"type": "wallet_result", "ok": bool(removed),
+                               "message": "Karte entfernt, Kartenzahlung ist aus." if removed else "Konnte die Karte nicht entfernen."})
         await self._reply(ws, await self._in_executor(wallet_panel.info, self.settings, self.payments, False))
 
     async def _ws_wallet_budgets_get(self, ws, data) -> None:  # noqa: ARG002

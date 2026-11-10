@@ -884,3 +884,25 @@ Gesucht wurden alle Adressen im Code, die nicht auf diesem PC liegen (Backend, E
 - **Nicht gebaut:** QR-Code der Adresse. Dafür bräuchte es eine Bibliothek; „Adresse kopieren“ reicht für das Aufladen.
 - **Tests:** neu `backend/tests/test_wallet_panel.py` (3) und in `electron/test/wallet-ui.test.js` (3), angepasst `setup-wizard.test.js` (Wallet-Schritt), `panels.test.js` (12 Knöpfe), `test_wallet.py`. Backend 3170 passed; Electron 441; `settings.json` unverändert.
 - **Nächster Schritt:** Plan-Schritt 6, Stufe Karte.
+
+
+### 2026-11-10 — Stufe Karte (Zieldatei 4.6, Plan-Schritt 6)
+
+- **Weg:** Für Privatkunden in Deutschland gibt es keine Karten-API mit programmierbarem Limit. Deshalb nutzt Trinity deine eigene virtuelle Karte aus der Bank-App. Das Limit der Bank ist die harte Grenze, Trinitys Grenzen gelten zusätzlich.
+- **`backend/services/card_pay.py`:**
+  - **Prüfen:** Prüfziffer (Luhn), Ablaufdatum, CVC mit 3–4 Ziffern.
+  - **Speichern:** nur im Schlüsselspeicher (`Trinity/wallet.card`, `keystore.OWN_SECRETS`), nach außen nur die letzten 4 Ziffern. Die Nummer wird beim Laden bei der Datenschleuse angemeldet und dort geschwärzt. Entfernen geht (`secret_delete` nur für die Karte, nie für die Wörter).
+  - **Bezahlen:** Checkout über den Prüf-Proxy (nie ins Heimnetz). Nur `https`, nur der freigegebene Shop. Leitet die Seite auf einen anderen Shop um, wird nichts gefüllt.
+  - **Felder:** Fester Code füllt `autocomplete="cc-number"`, `cc-exp` bzw. Monat/Jahr, `cc-csc` und `cc-name`, auch in den iframes der Zahlungsanbieter, und klickt „Absenden“. Fehlt ein Feld, wird nichts abgeschickt. Kein Modell, kein Bildschirmfoto.
+  - **Ergebnis:** Danach bestätigst du in deiner Bank-App (SCA). Ob es durchging, weiß Trinity nicht sicher; die Buchung bleibt „wird gesendet“ und zählt als ausgegeben.
+- **Chat:** „Kaufe https://shop.de/kasse für 12,50 € für den Kurs“ (auch „bestelle“, „bezahle“) ist Intent `wallet`.
+  - **Mit Karte:** nur, wenn eine Karte hinterlegt ist, die Kartenzahlung erlaubt ist und der Shop auf der Freigabeliste steht — und immer mit Rückfrage.
+  - **Sonst:** ein vorbereiteter Kauf („Kauf vorbereitet (Grund): 12.50 € per Karte für … — bitte selbst bezahlen: Link“). Er wird gebucht und zählt nicht als ausgegeben.
+- **Beträge:** `payments` rechnet bei der Karte direkt in Euro (`amount_eur`) und zeigt „4.50 € per Karte“. Die Meldung „Gesendet, noch nicht bestätigt“ gilt jetzt allgemein, nicht nur für Überweisungen.
+- **Panel Wallet:** Abschnitt „Karte“: hinterlegen (Nummer, MM, JJ, CVC, Name; die Felder werden nach dem Senden geleert), „Karte entfernen“ (mit Rückfrage, schaltet die Kartenzahlung aus), „Kartenzahlung erlauben“ (geht nur mit hinterlegter Karte). Buchungen zeigen „vorbereitet — bitte selbst bezahlen“.
+- **Grenze (`shortcut:` in `card_pay.py`):** Ein Checkout über mehrere Seiten (Warenkorb → Adresse → Zahlung) ist nicht abgedeckt; die Adresse muss direkt die Zahlungsseite sein.
+- **Schutzliste:** dazu `card_pay.py`.
+- **Live im Sandkasten** (Speicher im Arbeitsspeicher, danach kein echter Eintrag für Wörter oder Karte): Wallet angelegt, Testkarte 4242… hinterlegt, im Panel „Karte •••• 4242“, die volle Nummer nirgends sichtbar. Kartenzahlung erlaubt (`kinds` mit `card`). „Kaufe https://shop.example/pay für 4 € für den Testkauf“ ergab „Kauf vorbereitet (der Shop shop.example steht nicht auf der Freigabeliste)“ mit Link. 0 Konsolenfehler.
+- **Nicht live geprüft:** eine echte Kartenzahlung in einem echten Shop. Das braucht deine Karte (Haltepunkt).
+- **Tests:** neu `backend/tests/test_card_pay.py` (8), darunter ein echter Chromium-Durchlauf: Eine lokale Test-Shopseite empfängt genau Nummer, Ablauf und CVC. Dazu Felder in einem Anbieter-iframe, nichts abgeschickt bei fehlendem Feld, Abbruch bei fremdem Shop, Rückfrage in Euro, vorbereiteter Kauf zählt nicht, Orchestrator. Electron: `wallet-ui.test.js` (+1). Backend 3178 passed; Electron 442; `settings.json` unverändert.
+- **Nächster Schritt:** Plan-Schritt 7, Recht und Doku (Rechtsfragen in DATENSCHUTZ.md, README, BETA_TESTPLAN).

@@ -84,6 +84,7 @@ SELF_DEV_PROTECTED_PATHS = {
     "backend/services/payments.py",                # 4.6: Rückfrage, Ziel-Budget, Ausführen
     "backend/services/crypto_pay.py",              # 4.6: x402 und Überweisung (signiert)
     "backend/services/wallet_panel.py",            # 4.6: was das HUD am Wallet ändern darf
+    "backend/services/card_pay.py",                # 4.6: Stufe Karte (Kartendaten, Checkout)
     "backend/run_supervised.py",
     "config/settings.json",
     "config/settings.example.json",

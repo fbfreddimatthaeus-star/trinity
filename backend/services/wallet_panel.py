@@ -10,7 +10,7 @@ from __future__ import annotations
 import re
 from decimal import Decimal
 
-from backend.services import wallet, wallet_policy
+from backend.services import card_pay, wallet, wallet_policy
 from backend.services.config import get as cfg_get
 
 HOST_RE = re.compile(r"^(?=.{4,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$")
@@ -44,6 +44,7 @@ def info(settings: dict, payments=None, with_balance: bool = True) -> dict:
         "pending": [r for r in rows if r["status"] == "pending"],
         "ledger": rows,
         "age_confirmed": bool(cfg_get(settings, "setup.age_confirmed", False)),
+        "card": card_pay.summary(),                # nur letzte 4 Ziffern und Ablauf (Plan-Schritt 6)
         "balance_skipped": not with_balance,      # nach einer Änderung: das Panel behält den letzten Kontostand
     }
 
@@ -67,6 +68,11 @@ def update(settings: dict, data: dict) -> tuple[dict | None, str]:
         patch["enabled"] = on
     if "locked" in data:
         patch["locked"] = data["locked"] is True
+    if "kinds" in data:
+        kinds = [k for k in (data["kinds"] if isinstance(data["kinds"], list) else []) if k in wallet_policy.KINDS]
+        if "card" in kinds and card_pay.summary() is None:
+            return None, "Erst eine Karte hinterlegen, dann Kartenzahlung erlauben."
+        patch["kinds"] = sorted(set(kinds), key=wallet_policy.KINDS.index)
     if "network" in data:
         if data["network"] not in wallet.NETWORKS:
             return None, "Unbekanntes Netz."
@@ -109,3 +115,14 @@ def display_summary(settings: dict) -> dict:
     return {"type": "wallet_summary", "enabled": True, "test": net["name"] != "base",
             "usdc": None if money is None else f"{money['usdc']:.2f}",
             "locked": bool(cfg_get(settings, "wallet.locked", False))}
+
+
+def set_card(data: dict) -> tuple[bool, str]:
+    """Plan-Schritt 6: Karte hinterlegen — geprüft (Prüfziffer, Ablauf, CVC), nur im Schlüsselspeicher, nie zurückgegeben."""
+    card, message = card_pay.validate(data.get("number"), data.get("exp_month"), data.get("exp_year"), data.get("cvc"),
+                                      data.get("name", ""))
+    if card is None:
+        return False, message
+    if not card_pay.store(card):
+        return False, "Die Karte ließ sich nicht sicher speichern."
+    return True, f"Karte •••• {card['number'][-4:]} hinterlegt. Das Limit stellst du in deiner Bank-App ein."

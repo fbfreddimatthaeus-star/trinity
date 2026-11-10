@@ -29,6 +29,15 @@ describe("Wallet im HUD", () => {
     assert.match(read("index.html"), /data-panel="wallet"/);
   });
 
+  it("Karte: nur letzte 4 Ziffern sichtbar, Eingaben werden nach dem Senden geleert, Entfernen mit Rückfrage", () => {
+    const panel = read("panel-wallet.js");
+    assert.match(panel, /Karte •••• \$\{info\.card\.last4\}/);
+    assert.match(panel, /type: "wallet_card_set", number: number\.value/);
+    assert.match(panel, /\[number, month, year, cvc\]\.forEach\(\(el\) => \{ el\.value = ""; \}\)/);
+    assert.match(panel, /window\.confirm\("Karte entfernen\?/);
+    assert.match(panel, /r\.kind === "card" \? `\$\{r\.amount_eur\} € per Karte`/);
+  });
+
   it("Setup-Schritt Wallet: optional, Wörter weg nach der Prüfung, einschalten erst danach", () => {
     const html = read("setup.html");
     const js = read("setup.js");

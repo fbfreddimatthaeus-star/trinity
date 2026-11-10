@@ -48,6 +48,13 @@ def parse_budget(text: str) -> tuple[Decimal | None, str]:
     return (amount if Decimal(0) < amount <= MAX_BUDGET_EUR else None), rest
 
 
+def amount_text(entry: dict) -> str:
+    """„0.10 USDC (≈ 0.09 €)“ bzw. bei der Karte „12.50 € per Karte“."""
+    if entry.get("kind") == "card":
+        return f"{entry.get('amount_eur')} € per Karte"
+    return f"{entry.get('amount_usdc')} USDC (≈ {entry.get('amount_eur')} €)"
+
+
 def _now() -> datetime:
     return datetime.now(timezone.utc)
 
@@ -133,14 +140,16 @@ class Payments:
         return self.set_budget(offer["goal_id"], offer["eur"], offer["title"], source=source)[1]
 
     # --- Zahlungswunsch ---------------------------------------------------------------------------------------------
-    def request(self, *, purpose: str, amount_usdc, recipient: str, kind: str, goal_id: str | None = None,
-                details: dict | None = None) -> dict:
-        """Gibt die Buchung zurück (status paid | pending | refused | failed). Nie eine Exception."""
+    def request(self, *, purpose: str, amount_usdc=None, recipient: str, kind: str, goal_id: str | None = None,
+                details: dict | None = None, amount_eur=None) -> dict:
+        """Gibt die Buchung zurück (status paid | pending | refused | failed). Nie eine Exception.
+        Krypto in USDC (`amount_usdc`), die Karte in Euro (`amount_eur`, Plan-Schritt 6)."""
         try:
-            amount = Decimal(str(amount_usdc))
+            amount = Decimal(str(amount_usdc)) if amount_eur is None else Decimal(0)
+            eur = (Decimal(str(amount_eur)).quantize(Decimal("0.01")) if amount_eur is not None
+                   else wallet.usdc_to_eur(amount, wallet.usd_per_eur()))
         except InvalidOperation:
-            amount = Decimal(0)
-        eur = wallet.usdc_to_eur(amount, wallet.usd_per_eur())
+            amount, eur = Decimal(0), Decimal(0)
         timeout = int(cfg_get(self.settings, "wallet.approval_timeout_min", 30) or 30)
         # Sicherheitsprüfung 2026-11-10 (TOCTOU): Prüfen und Buchen in EINEM Schritt — zwei gleichzeitige Wünsche
         # könnten sonst beide die Grenzen sehen, bevor einer gebucht ist. „approved“ zählt sofort als ausgegeben.
@@ -151,7 +160,7 @@ class Payments:
                                             today, month, self.budget_left(goal_id))
             entry = wallet.record({
                 "kind": kind, "purpose": str(purpose or "")[:300], "recipient": str(recipient or "")[:200],
-                "amount_usdc": str(amount), "amount_eur": str(eur), "goal_id": goal_id, "reason": decision.reason,
+                "amount_usdc": str(amount) if amount_eur is None else "", "amount_eur": str(eur), "goal_id": goal_id, "reason": decision.reason,
                 "status": {"pay": "approved", "ask": "pending", "refuse": "refused"}[decision.action],
                 "decided_by": "budget" if decision.action == "pay" else None,
                 "expires_at": (_now() + timedelta(minutes=max(1, timeout))).isoformat() if decision.action == "ask" else None,
@@ -159,7 +168,7 @@ class Payments:
             self._details[entry["id"]] = dict(details or {})
         self_optimize.log_event("wallet_request", id=entry["id"], kind=kind, eur=str(eur), action=decision.action)
         if decision.action == "refuse":
-            self._tell(f"Nicht gezahlt ({entry['amount_usdc']} USDC für „{entry['purpose']}“): {decision.reason}",
+            self._tell(f"Nicht gezahlt ({amount_text(entry)} für „{entry['purpose']}“): {decision.reason}",
                        level="warning", code=f"payment-{entry['id']}")
             self._finish_task(entry, None)
             return entry
@@ -168,6 +177,16 @@ class Payments:
                            [("✅ Zahlen", f"pay:approve:{entry['id']}"), ("❌ Nicht zahlen", f"pay:reject:{entry['id']}")])
             return entry
         return self._execute(entry, "budget")
+
+    def prepare_purchase(self, *, url: str, amount_eur, purpose: str, recipient: str, reason: str) -> dict:
+        """Plan-Schritt 6: ohne Karte, ohne Freigabe des Shops oder bei ausgeschalteter Kartenzahlung bereitet Trinity den
+        Kauf nur vor — der Nutzer bezahlt selbst. Zählt nicht als ausgegeben."""
+        entry = wallet.record({"kind": "card", "purpose": str(purpose)[:300], "recipient": str(recipient)[:200],
+                               "amount_usdc": "", "amount_eur": str(amount_eur), "status": "prepared",
+                               "reason": reason, "url": str(url)[:500]})
+        self._tell(f"Kauf vorbereitet ({reason}): {amount_text(entry)} für „{entry['purpose']}“ — bitte selbst bezahlen: "
+                   f"{entry['url']}", level="info", code=f"payment-{entry['id']}")
+        return entry
 
     def decide(self, payment_id: str, approve: bool, source: str) -> str:
         """Antwort des Nutzers (HUD oder Telegram). Idempotent: wirkt nur auf eine noch offene Rückfrage."""
@@ -214,7 +233,7 @@ class Payments:
                 with self._lock:
                     wallet.record({**entry, "status": "expired"})
                     self.clear_notice(f"payment-{entry['id']}")
-                self._tell(f"Keine Antwort — nicht gezahlt: „{entry.get('purpose')}“ ({entry.get('amount_usdc')} USDC).",
+                self._tell(f"Keine Antwort — nicht gezahlt: „{entry.get('purpose')}“ ({amount_text(entry)}).",
                            level="info", code=f"payment-expired-{entry['id']}")
                 self._finish_task(entry, None)
                 count += 1
@@ -241,14 +260,14 @@ class Payments:
             # gesendet, aber noch nicht bestätigt: zählt weiter als ausgegeben, nie als „fehlgeschlagen“
             entry = wallet.record({**entry, "status": "sending", "tx": result.get("tx"),
                                    "reason": str(result.get("error") or "")[:300]})
-            message = f"Überweisung gesendet, noch nicht bestätigt: {entry['reason']}"
+            message = f"Gesendet, noch nicht bestätigt: {entry['reason']}"
             self._tell(message, level="warning", code=f"payment-{entry['id']}")
             self._finish_task(entry, None)
             return {**entry, "message": message}
         if result.get("ok"):
             entry = wallet.record({**entry, "status": "paid", "tx": result.get("tx")})
             how = "aus dem Budget des Ziels" if entry.get("decided_by") == "budget" else "nach deiner Freigabe"
-            message = (f"Bezahlt {how}: {entry['amount_usdc']} USDC (≈ {entry['amount_eur']} €) an {entry['recipient']} "
+            message = (f"Bezahlt {how}: {amount_text(entry)} an {entry['recipient']} "
                        f"für „{entry['purpose']}“.")
             self._tell(message, level="ok", code=f"payment-done-{entry['id']}")
         else:
@@ -280,7 +299,7 @@ class Payments:
     @staticmethod
     def _ask_text(entry: dict) -> str:
         goal = f" (Ziel {entry['goal_id']})" if entry.get("goal_id") else ""
-        return (f"Zahlung freigeben? {entry['amount_usdc']} USDC (≈ {entry['amount_eur']} €) an {entry['recipient']} für "
+        return (f"Zahlung freigeben? {amount_text(entry)} an {entry['recipient']} für "
                 f"„{entry['purpose']}“{goal}. Ohne Antwort zahle ich nicht.")
 
     def _ask_both(self, code: str, text: str, hud_type: str, item_id: str, buttons: list[tuple[str, str]]) -> None:
