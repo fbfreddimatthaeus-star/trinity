@@ -78,6 +78,27 @@ def test_goal_budget_pays_without_asking_only_allowlisted_and_counts_down():
     assert len(calls) == 1
 
 
+def test_two_payments_at_the_same_time_cannot_both_slip_under_the_daily_limit():
+    """Sicherheitsprüfung 2026-11-10 (TOCTOU): Prüfen und Buchen sind ein Schritt, „approved“ zählt sofort."""
+    import threading
+    import time as _time
+
+    def slow(entry, details):
+        _time.sleep(0.2)                      # Fenster, in dem der zweite Wunsch früher durchgerutscht wäre
+        return {"ok": True}
+
+    pay, *_ = make({"budgets": {"g": {"eur": "100"}}, "limits": {"per_payment_eur": 5, "per_day_eur": 6,
+                                                                  "per_month_eur": 50}}, executor=slow)
+    results = []
+    threads = [threading.Thread(target=lambda: results.append(pay.request(
+        purpose="parallel", amount_usdc="4", recipient=SHOP, kind="x402", goal_id="g")["status"])) for _ in range(2)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    assert sorted(results) == ["paid", "refused"]
+
+
 def test_no_answer_means_no_payment_and_a_late_yes_does_not_pay():
     pay, _, notices, _, calls = make()
     entry = pay.request(purpose="Test", amount_usdc="1", recipient=SHOP, kind="x402")

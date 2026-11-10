@@ -230,12 +230,17 @@ def record(entry: dict) -> dict:
         return entry
 
 
+# Was als ausgegeben zählt: bezahlt, gerade gesendet oder freigegeben und noch nicht gesendet (Sicherheitsprüfung
+# 2026-11-10: sonst sähen zwei gleichzeitige Zahlungen beide noch Platz unter der Grenze)
+COUNTED = ("paid", "sending", "approved")
+
+
 def spent_eur(now: datetime | None = None) -> tuple[Decimal, Decimal]:
-    """(heute, dieser Monat) in Euro — gezählt wird, was bezahlt ist oder gerade bezahlt wird."""
+    """(heute, dieser Monat) in Euro — siehe COUNTED."""
     now = now or datetime.now(timezone.utc)
     today = month = Decimal(0)
     for row in ledger():
-        if row.get("status") not in ("paid", "sending"):
+        if row.get("status") not in COUNTED:
             continue
         try:
             at = datetime.fromisoformat(str(row.get("at")))

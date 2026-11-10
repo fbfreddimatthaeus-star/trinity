@@ -81,7 +81,7 @@ class Payments:
             return None
         used = Decimal(0)
         for row in wallet.ledger():
-            if row.get("goal_id") == goal_id and row.get("decided_by") == "budget" and row.get("status") in ("paid", "sending"):
+            if row.get("goal_id") == goal_id and row.get("decided_by") == "budget" and row.get("status") in wallet.COUNTED:
                 try:
                     used += Decimal(str(row.get("amount_eur", "0")))
                 except InvalidOperation:
@@ -141,19 +141,21 @@ class Payments:
         except InvalidOperation:
             amount = Decimal(0)
         eur = wallet.usdc_to_eur(amount, wallet.usd_per_eur())
-        today, month = wallet.spent_eur()
-        decision = wallet_policy.decide(self.settings, wallet_policy.Request(eur, kind, str(recipient or ""),
-                                                                             str(purpose or ""), goal_id),
-                                        today, month, self.budget_left(goal_id))
         timeout = int(cfg_get(self.settings, "wallet.approval_timeout_min", 30) or 30)
-        entry = wallet.record({
-            "kind": kind, "purpose": str(purpose or "")[:300], "recipient": str(recipient or "")[:200],
-            "amount_usdc": str(amount), "amount_eur": str(eur), "goal_id": goal_id, "reason": decision.reason,
-            "status": {"pay": "approved", "ask": "pending", "refuse": "refused"}[decision.action],
-            "decided_by": "budget" if decision.action == "pay" else None,
-            "expires_at": (_now() + timedelta(minutes=max(1, timeout))).isoformat() if decision.action == "ask" else None,
-        })
+        # Sicherheitsprüfung 2026-11-10 (TOCTOU): Prüfen und Buchen in EINEM Schritt — zwei gleichzeitige Wünsche
+        # könnten sonst beide die Grenzen sehen, bevor einer gebucht ist. „approved“ zählt sofort als ausgegeben.
         with self._lock:
+            today, month = wallet.spent_eur()
+            decision = wallet_policy.decide(self.settings, wallet_policy.Request(eur, kind, str(recipient or ""),
+                                                                                 str(purpose or ""), goal_id),
+                                            today, month, self.budget_left(goal_id))
+            entry = wallet.record({
+                "kind": kind, "purpose": str(purpose or "")[:300], "recipient": str(recipient or "")[:200],
+                "amount_usdc": str(amount), "amount_eur": str(eur), "goal_id": goal_id, "reason": decision.reason,
+                "status": {"pay": "approved", "ask": "pending", "refuse": "refused"}[decision.action],
+                "decided_by": "budget" if decision.action == "pay" else None,
+                "expires_at": (_now() + timedelta(minutes=max(1, timeout))).isoformat() if decision.action == "ask" else None,
+            })
             self._details[entry["id"]] = dict(details or {})
         self_optimize.log_event("wallet_request", id=entry["id"], kind=kind, eur=str(eur), action=decision.action)
         if decision.action == "refuse":
