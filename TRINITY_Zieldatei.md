@@ -74,6 +74,7 @@ Trinity führt keine selbstverändernde, externe oder sonstige genehmigungspflic
 - Schweigen, Zeitablauf oder fehlende Antwort gelten niemals als Zustimmung.
 - Kostenpflichtige, unumkehrbare, sicherheitsrelevante oder nach außen wirkende Aktionen benötigen eine ausdrückliche Freigabe.
 - Die Freigabe eines Ziels ist keine pauschale Freigabe beliebiger späterer Änderungen.
+- Ein Budget, das der Nutzer einem Ziel ausdrücklich gibt (Betrag, Ziel, Bestätigung), ist die Freigabe für Zahlungen innerhalb dieses Budgets für genau dieses Ziel (4.6). Jede solche Zahlung wird sofort gemeldet. Ohne Budget braucht jede Zahlung eine eigene Freigabe (Nutzer-Entscheidung 2026-11-10).
 
 ### ⑤ Fehlerbehandlung und Fallback
 
@@ -93,6 +94,7 @@ Zum Sicherheitskern gehören mindestens:
 - Datenschleuse und Regeln zur Datenfreigabe
 - `identity.md` und grundlegende Verhaltensgrenzen
 - Genehmigungs- und Freigabeprozess
+- Wallet-Schlüssel, Zahlungsgrenzen und Zahlungsfreigabe (4.6)
 - Update- und Integritätsmechanismus
 - Benchmark-Maßstab einschließlich geschützter Prüfaufgaben
 - diese Zieldatei und ihre verbindlichen Architekturentscheidungen
@@ -111,7 +113,7 @@ Es gelten drei getrennte Stufen:
 2. **Analysieren und vorschlagen:** Trinity darf Muster erkennen, Ziele in Teilziele zerlegen, Informationen recherchieren und konkrete Vorschläge vorbereiten.
 3. **Ausführen und verändern:** Aktionen mit Außenwirkung, Selbständerungen, neue Datenzugriffe, Aktivierung von Erweiterungen und sicherheitsrelevante Schritte benötigen die jeweils erforderliche ausdrückliche Freigabe.
 
-Es gibt keinen pauschalen Freibrief durch ein Langzeitziel. Die Goal Engine darf recherchieren und nächste Schritte vorschlagen. Sie darf nicht eigenständig Verträge abschließen, Geld ausgeben, Nachrichten versenden oder Trinitys Sicherheitsgrenzen ändern.
+Es gibt keinen pauschalen Freibrief durch ein Langzeitziel. Die Goal Engine darf recherchieren und nächste Schritte vorschlagen. Sie darf nicht eigenständig Verträge abschließen, Geld ausgeben, Nachrichten versenden oder Trinitys Sicherheitsgrenzen ändern. Ausnahme beim Geld: Zahlungen innerhalb eines Budgets, das der Nutzer dem Ziel ausdrücklich gegeben hat (Regel ④, 4.6).
 
 Ein automatischer Selbstentwicklungs-Job ist nicht vorgesehen. Selbstentwicklung wird durch den Nutzer gestartet. Eine optionale Erinnerung oder Nachfrage ist nur zulässig, wenn der Nutzer sie aktiviert hat. Die frühere Linie-S-Vorgabe einer höchstens wöchentlichen Nachfrage ist eine Obergrenze, keine Pflicht.
 
@@ -210,6 +212,21 @@ Opt-in gilt für Selbstentwicklung, Recherche, Gespräche und Repositories. Ohne
 
 **Abgleich mit Anhang D (Nutzer-Entscheidung 2026-11-09):** Der Direktweg „kurze Wissens- und Erklärfragen zu Groq“ (Entscheidungen vom 22.10. und 29.10.) wird durch die Sekretär-Vordertür ersetzt (D.2), sobald deren Weichen-Messung bestanden ist (Schwelle 90 %). Bis dahin gilt die Tabelle oben unverändert. Ein Aufgabentyp „Sprachausgabe“ (Cloud-Stimme) kommt erst nach 1.0 hinzu und nur nach Entscheidung des Nutzers (D.7); Persönliches, Gedächtnis und Vertrauliches werden immer lokal gesprochen.
 
+### 4.6 Wallet und Zahlungen (Nutzer-Entscheidung 2026-11-10)
+
+Trinity bekommt ein eigenes Wallet, um Aufgaben zu erledigen, die Geld kosten. Trinity verwaltet es selbst (Kontostand, Eingänge, Buchungen). Für das Ausgeben gelten diese Regeln:
+
+- **Selbst verwahrt:** Schlüssel und Wiederherstellungs-Wörter liegen nur im geschützten Schlüsselspeicher (4.4). Sie gehören zur Klasse „Geheim“ (4.5) und erreichen nie ein Modell, ein Log oder eine Ausgabe. Kein Fremddienst verwahrt das Geld. Die 12 Wiederherstellungs-Wörter zeigt Trinity beim Anlegen genau einmal an, der Nutzer sichert sie selbst.
+- **Das Modell schlägt nur vor:** Betrag, Empfänger und Zweck prüft fester Code gegen die Regeln unten, und nur dieser Code signiert. Kein Modell, keine Erweiterung und keine Selbstentwicklung kann eine Zahlung auslösen oder eine Regel ändern (Regel ⑦).
+- **Nur für Aufgaben:** Jede Zahlung gehört zu einer Aufgabe bzw. einem Ziel und nennt ihren Zweck.
+- **Rückfrage ist der Normalfall:** Vor jeder Zahlung fragt Trinity per Telegram oder im HUD. Ohne Antwort bis zum Ablauf wird nicht gezahlt.
+- **Ausnahme Ziel-Budget:** Gibt der Nutzer einem Ziel ausdrücklich ein Budget, zahlt Trinity innerhalb dieses Budgets für genau dieses Ziel ohne Rückfrage (Regel ④). Jede dieser Zahlungen meldet sie sofort.
+- **Grenzen:** je Zahlung, je Tag und je Monat, vom Nutzer einstellbar (Vorgabe 5 €, 20 €, 50 €). Sie gelten auch für Budget-Zahlungen. Dazu kommen eine Freigabeliste der Empfänger, eine Buchungsliste und ein Knopf „Wallet sperren“.
+- **Wege, Stufe 1:** USDC auf Base, für Dienste mit Bezahl-Schnittstelle (x402) und für Überweisungen an freigegebene Adressen. Aufladen macht der Nutzer selbst, Trinity kauft keine Kryptowährung.
+- **Wege, Stufe 2 (Karte):** Für Privatkunden in Deutschland gibt es keine Karten-API mit programmierbarem Limit (Recherche 2026-11-10). Deshalb nutzt Trinity eine eigene virtuelle Karte des Nutzers aus seiner Bank-App, mit dort gesetztem Limit. Sie wird nur auf freigegebenen Shops und nur nach Freigabe eingesetzt. Kartendaten füllt fester Code ein, ohne Modell und ohne Bildschirmfoto. Die Bestätigung der Bank (SCA) macht der Nutzer. Shops ohne Freigabe bekommen nur einen vorbereiteten Kauf (Link, Betrag, Zweck), bezahlt wird vom Nutzer.
+- **Standard:** aus. Einschalten nur durch den Nutzer und nur ab 18 (Selbstauskunft im Setup).
+- **Recht:** Vor dem Verkauf werden Wallet und Kartenweg rechtlich geprüft (Kriterium 13).
+
 ---
 
 ## 5. Erweiterungssystem
@@ -259,6 +276,16 @@ Claude Code bindet die Funktionen fremder Programme über deren Schnittstellen a
 - **Anpassung für den Eigenbedarf (erlaubt):** Ist es einfacher, rechtlich zulässig und funktioniert es zuverlässig, darf Claude Code ein Fremdprogramm auch für den reinen Eigengebrauch des Nutzers anpassen, vorrangig quelloffene Programme nach ihrer Lizenz. Die Schnittstellen-Anbindung bleibt der Standardweg. Eine Anpassung wird nur gewählt, wenn sie nach Lizenz und Recht erlaubt ist, dokumentiert wird (Programm, Version, Lizenz, Änderung in `STATUS.md`) und der Nutzer sie genehmigt hat. Die Anpassung bleibt Eigengebrauch und wird nicht weitergegeben (siehe Auslieferung).
 - **Lizenzen:** Vor jeder Anbindung prüft Claude Code die Lizenz- und Nutzungsbedingungen des Programms und dokumentiert das Ergebnis in `STATUS.md`. Ist eine Anbindung nach den Bedingungen nicht erlaubt, wird sie nicht gebaut, sondern als Entscheidung an den Nutzer zurückgegeben.
 - **Auslieferung:** Solange Trinity nur eigengenutzt wird, bleibt das Fremdprogramm eine Abhängigkeit des Nutzers. Wird Trinity oder das Device ausgeliefert, wird kein Fremdprogramm mitgeliefert, ohne vorher Lizenz und Markenrechte geklärt zu haben.
+
+### 5.6 Eigenbau vor Fremddienst (Nutzer-Entscheidung 2026-11-10)
+
+Was Claude Code selbst leisten oder programmieren kann, baut es selbst, statt einen externen Dienst zu nutzen. Bevor Claude Code einen externen Dienst anbindet oder nutzt, prüft es in dieser Reihenfolge:
+
+1. **Selbst bauen:** lokal, eigener Code oder quelloffene Bausteine mit passender Lizenz, ohne laufende Kosten. Kein Klon geschlossener Programme und keine Übernahme fremden Codes ohne Lizenz (5.5). Kryptografie und Sicherheitsverfahren werden nie selbst erfunden, sondern über geprüfte Bibliotheken umgesetzt.
+2. **Sonst anbinden:** Geht Eigenbau nicht zuverlässig, etwa bei Daten, die nur der Dienst hat (Wetter, Nachrichten, Blockchain-Zugang), oder bei Modellen, die lokal nicht laufen: Anbindung nach 5.5, durch die Datenschleuse und nur mit Opt-in des Nutzers.
+3. **Kostet es Geld:** nur über das Wallet mit Freigabe (4.6, Regel ④).
+
+Das Ergebnis jeder Prüfung (Dienst, gewählter Weg, Grund) kommt in `STATUS.md`. Bestehende Fremddienste werden einmal aufgelistet, jeweils mit Vorschlag „ersetzen“ oder „behalten“. Ersetzt wird nur, wenn der Nutzer zustimmt.
 
 ---
 
@@ -348,6 +375,7 @@ Trinity 1.0 ist ein vollständiges, installierbares Windows-Produkt. Kommerziell
 10. **Portable:** vollständige Software-Instanz auf Mini-PC oder USB-Datenträger. Vault, Einstellungen, Erweiterungen und der verschlüsselte Schlüsselspeicher (4.4) liegen im Instanzordner, Pfade sind konfigurierbar, Start ohne klassische Installation ist möglich.
 11. **Schutz und Recht:** Lizenz- und Datenschutzhinweise sind festgelegt. Datenschutz und Jugendschutz werden rechtlich geprüft. Die Selbstauskunft zum Alter wird als solche offengelegt.
 12. **Qualität:** Linie S erfüllt, BETA_TESTPLAN auf mindestens einem fremden Gerät bestanden.
+13. **Wallet (4.6):** eigenes Wallet mit Rückfrage, Ziel-Budget, einstellbaren Grenzen, Freigabeliste, Buchungen und Sperre; Stufe Karte. Wallet und Kartenweg sind vor dem Verkauf rechtlich geprüft: Verwahrung und MiCA, Haftung, Steuer, Verbraucherschutz, PSD2/SCA, Kartendaten.
 
 ### 7.2 Vorgeschlagene Reihenfolge
 
@@ -869,6 +897,7 @@ Architektur-Regeln der Zieldatei gelten. TRINITY_Zieldatei.md und CLAUDE.md nich
 
 - Entwicklungsfreigabe für Claude Code ist keine Erlaubnis für Trinity, sich selbst zu verändern (Zieldatei 6.5).
 - Keine Aktion mit externem Anbieter ohne Opt-in des Nutzers und ohne Datenschleuse. Standard-Betriebsmodell ist Lokal.
+- Eigenbau vor Fremddienst (5.6): Was Claude Code selbst bauen kann, baut es selbst; sonst Anbindung nach 5.5; Geld nur über das Wallet mit Freigabe (4.6). Jede Prüfung kommt in STATUS.md.
 - Keys nie in Repo, Log, Testbericht oder Ausgabe.
 - Alte Datums-, Modell- und Benchmarkangaben gelten nicht als aktuell, sie werden gegen Repository und Tests geprüft.
 
