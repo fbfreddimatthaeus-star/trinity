@@ -160,6 +160,10 @@ def fill_and_submit(page, card: dict, shop_host: str, extra_hosts=(), progress: 
     _, year = _find(frames, SELECTORS["exp_year"])
     if number is None or cvc is None or (exp is None and (month is None or year is None)):
         return "Kartenfelder nicht gefunden"
+    # Sicherheitsprüfung 2026-11-10: Knopf VOR dem Füllen suchen — fehlt er, kommt keine Kartennummer in die Seite
+    _, button = _find([number_frame, *[f for f in frames if f is not number_frame]], [SUBMIT])
+    if button is None:
+        return "Absende-Knopf nicht gefunden"
     progress["filled"] = True
     number.fill(card["number"])
     cvc.fill(card["cvc"])
@@ -174,9 +178,6 @@ def fill_and_submit(page, card: dict, shop_host: str, extra_hosts=(), progress: 
     _, name = _find(frames, SELECTORS["name"])
     if name is not None and card.get("name"):
         name.fill(card["name"])
-    _, button = _find([number_frame, *[f for f in frames if f is not number_frame]], [SUBMIT])
-    if button is None:
-        return "Absende-Knopf nicht gefunden"
     progress["clicked"] = True
     button.click()
     return None
@@ -216,6 +217,9 @@ def card_executor(settings: dict, browser_factory=None, wait_s: float = 60.0):
             if _host(page.url) != host:                   # weitergeleitet auf einen anderen Shop: nichts füllen
                 return {"ok": False, "error": f"Shop leitete auf {_host(page.url)} um — abgebrochen"}
             problem = fill_and_submit(page, card, host, extra, progress)
+            if problem and progress.get("filled"):        # Daten standen schon in der Seite: zählt weiter
+                return {"ok": False, "pending": True,
+                        "error": f"{problem} nach dem Füllen — ob etwas abgeschickt wurde, zeigt deine Bank-App"}
             if problem:
                 return {"ok": False, "error": f"{problem} — bitte selbst bezahlen: {url}"}
             deadline = time.monotonic() + wait_s

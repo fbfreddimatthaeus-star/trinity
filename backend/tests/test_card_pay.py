@@ -105,6 +105,12 @@ def test_fields_are_filled_in_payment_iframes_and_nothing_is_sent_when_one_is_mi
     half = []
     page.frames = [Frame(half, {'"cc-number"': "number", "submit": "pay"})]
     assert card_pay.fill_and_submit(page, card, "shop.example") == "Kartenfelder nicht gefunden" and half == []
+    # Sicherheitsprüfung 2026-11-10: ohne Absende-Knopf kommt keine Kartennummer in die Seite
+    no_button = []
+    page.frames = [Frame(no_button, {'"cc-number"': "n", '"cc-exp"': "e", '"cc-csc"': "c"})]
+    progress = {}
+    assert card_pay.fill_and_submit(page, card, "shop.example", progress=progress) == "Absende-Knopf nicht gefunden"
+    assert no_button == [] and progress == {}
     # Sicherheitsprüfung 2026-11-10: ein eingebettetes fremdes iframe bekommt nie eine Kartennummer
     evil = []
     page.frames = [Frame(evil, {"submit": "pay"}),
