@@ -116,7 +116,7 @@ describe("Models/Connect/Skills — IPC und Inhalte", () => {
   it("Keys werden per IPC gespeichert, nie per WebSocket", () => {
     assert.match(preload, /saveProviderSettings: \(patch\) => ipcRenderer\.invoke\("save-provider-settings", patch\)/);
     assert.match(mainJs, /ipcMain\.handle\("save-provider-settings"/);
-    assert.match(mainJs, /buildProviderPatch\(input\)/);
+    assert.match(mainJs, /buildProviderPatch\(input, settingsIO\.loadSettings\(\)\)/);
     assert.ok(!/api_key/.test(panelSources["renderer/panel-models.js"].match(/ctx\.send\([^)]*\)/g).join("")));
   });
 

@@ -111,6 +111,21 @@ function stepsForMode(settings, mode, opts) {
   return stepsNeeded(settings, opts);
 }
 
+// Anhang D.2: Cloud als erste Stufe nur nach ausdrücklicher Zustimmung, die den Anbieter nennt. Die Namen kommen aus
+// derselben Einstellung, nach der die Datenschleuse Gespräche hinauslässt (Voreinstellung nur Groq, Zieldatei 4.5).
+const PROVIDER_NAMES = { groq: "Groq", gemini: "Gemini", openrouter: "OpenRouter", anthropic: "Claude", openai: "OpenAI",
+  mistral: "Mistral", perplexity: "Perplexity", together_ai: "Together AI" };
+function cloudConsentText(settings) {
+  const gate = (settings && settings.data_gate) || {};
+  const list = Array.isArray(gate.conversation_providers) ? gate.conversation_providers : ["groq"];
+  const names = gate.allow_conversation === true ? "jeden eingeschalteten Cloud-Anbieter"
+    : list.filter((p) => typeof p === "string").map((p) => PROVIDER_NAMES[p] || p).join(", ")
+      || "keinen Anbieter (die Datenschleuse sperrt Gespräche)";
+  const memory = gate.conversation_memory === true ? " Auch Gedächtnis-Inhalte gehen mit."
+    : " Gedächtnis-Inhalte bleiben auf diesem PC, bekannte Namen werden durch Platzhalter ersetzt.";
+  return `Ich bin einverstanden: Alles, was ich schreibe, geht an ${names}.${memory}`;
+}
+
 // Nur was der Renderer zum Vorbelegen braucht — NIE der eigentliche Key.
 function currentValues(settings) {
   const memory = (settings && settings.memory) || {};
@@ -135,6 +150,8 @@ function currentValues(settings) {
       piperVoice: PIPER_VOICES.includes(tts.piper && tts.piper.voice) ? tts.piper.voice : PIPER_VOICES[0],
     },
     ageConfirmed: setup.age_confirmed === true,
+    cloudConsent: Boolean(setup.cloud_consent && setup.cloud_consent.text),
+    cloudConsentText: cloudConsentText(settings),
     behavior: validBehavior(setup.behavior)
       ? { ...setup.behavior, name: typeof setup.behavior.name === "string" ? setup.behavior.name : "" }
       : { address: "du", tone: "locker", length: "kurz", humor: true, name: "" },
@@ -220,6 +237,12 @@ function buildPatch(answers, { markCompleted = true, settings = {} } = {}) {
     } else {
       const mode = input.operatingMode;
       patch.setup = { ...(patch.setup || {}), operating_mode: mode };
+      // D.2: „Cloudbasiert“ nur mit der Zustimmung; gespeichert wird der genaue Text, dem der Nutzer zugestimmt hat
+      if (mode === "cloud" && input.cloudConsent !== true) {
+        errors.operatingMode = "Für „Cloudbasiert“ bitte zustimmen, dass alles, was du schreibst, an den Anbieter geht — oder Lokal/Gemischt wählen.";
+      }
+      patch.setup.cloud_consent = mode === "cloud" && input.cloudConsent === true
+        ? { text: cloudConsentText(settings), date: new Date().toISOString().slice(0, 10) } : null;
       patch.routing_mode = ROUTING_FOR_MODE[mode];
       patch.specialists = { enabled: mode !== "local" };
       patch.api_providers = patch.api_providers || {};
@@ -295,6 +318,7 @@ module.exports = {
   hasRealApiKey,
   providerHasKey,
   hasAnyCloudKey,
+  cloudConsentText,
   looksLikeAnthropicKey,
   stepsNeeded,
   wizardNeeded,

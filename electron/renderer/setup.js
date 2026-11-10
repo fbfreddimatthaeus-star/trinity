@@ -485,9 +485,17 @@
       case "appearance":
         if (appearance) answers.appearance = { ...appearance };
         return true;
-      case "hardware":
-        answers.operatingMode = document.querySelector('input[name="opmode"]:checked').value;
+      case "hardware": {
+        const mode = document.querySelector('input[name="opmode"]:checked').value;
+        if (mode === "cloud" && !$("cloud-consent").checked) {
+          setStatus($("mode-status"), "Für „Cloudbasiert“ bitte den Haken bei der Zustimmung setzen — oder Lokal/Gemischt wählen.", "error");
+          $("mode-status").scrollIntoView({ block: "nearest" });
+          return false;
+        }
+        answers.operatingMode = mode;
+        answers.cloudConsent = mode === "cloud";
         return true;
+      }
       case "api_key":
         return validateKeyStep();
       case "microphone":
@@ -526,7 +534,8 @@
     if (!result.ok) {
       const errors = result.errors || {};
       const message = result.error || Object.values(errors)[0] || "Die Einstellungen konnten nicht gespeichert werden.";
-      const stepForError = errors.ageConfirmed ? "welcome" : errors.behavior ? "behavior" : errors.apiKey ? "api_key" : errors.vaultPath ? "vault" : null;
+      const stepForError = errors.ageConfirmed ? "welcome" : errors.operatingMode ? "hardware" : errors.behavior ? "behavior"
+        : errors.apiKey ? "api_key" : errors.vaultPath ? "vault" : null;
       if (stepForError && state.steps.includes(stepForError)) {
         index = state.steps.indexOf(stepForError);
         renderStep();
@@ -608,12 +617,20 @@
     const mode = state.values.operatingMode || "local";
     const modeRadio = document.querySelector(`input[name="opmode"][value="${mode}"]`);
     if (modeRadio) modeRadio.checked = true;
+    $("cloud-consent-text").textContent = state.values.cloudConsentText || $("cloud-consent-text").textContent;
+    $("cloud-consent").checked = state.values.cloudConsent === true;
     const markMode = () => {
       for (const m of ["local", "mixed", "cloud"]) {
         $(`mode-${m}`).classList.toggle("selected", document.querySelector(`input[name="opmode"][value="${m}"]`).checked);
       }
+      $("cloud-consent-row").hidden = !document.querySelector('input[name="opmode"][value="cloud"]').checked;
+      $("cloud-consent-row").classList.toggle("selected", $("cloud-consent").checked);
+      setStatus($("mode-status"), "", "");
     };
     document.querySelectorAll('input[name="opmode"]').forEach((radio) => radio.addEventListener("change", markMode));
+    // die Zustimmung liegt unter dem sichtbaren Bereich — beim Wählen von „Cloudbasiert“ dorthin scrollen
+    $("mode-cloud").addEventListener("change", () => $("cloud-consent-row").scrollIntoView({ block: "nearest" }));
+    $("cloud-consent").addEventListener("change", markMode);
     markMode();
     const engineRadio = document.querySelector(`input[name="tts"][value="${state.values.ttsEngine}"]`);
     if (engineRadio) engineRadio.checked = true;

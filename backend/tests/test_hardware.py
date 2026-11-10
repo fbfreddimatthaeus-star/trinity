@@ -15,7 +15,7 @@ from backend.tests.test_main_panels import ask, make_core
     (8, 16, "local", ["qwen2.5:7b"]),
     (2, 16, "mixed", ["qwen2.5:3b"]),
     (None, 8, "mixed", ["qwen2.5:3b"]),
-    (None, 4, "cloud", []),
+    (None, 4, "mixed", []),   # Anhang D.2: ohne lokales Modell Gemischt empfehlen, nie Cloudbasiert
 ])
 def test_recommendation_follows_graphics_and_main_memory(vram, ram, mode, models):
     rec = hardware.recommend({"vram_gb": vram, "ram_gb": ram, "installed": ["qwen2.5:7b"]})

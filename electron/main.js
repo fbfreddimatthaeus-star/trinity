@@ -242,7 +242,7 @@ function registerHudIpc() {
   // schreibt atomar (mit .bak) und nie über eine beschädigte settings.json.
   ipcMain.handle("save-provider-settings", (event, input) => {
     if (!isFromMainWindow(event)) return { ok: false, error: "Nicht erlaubt." };
-    const built = buildProviderPatch(input);
+    const built = buildProviderPatch(input, settingsIO.loadSettings());
     if (!built.ok) return built;
     try {
       settingsIO.updateSettings(built.patch);

@@ -35,8 +35,23 @@ describe("provider-settings.js — buildProviderPatch", () => {
   });
 
   it("routing_mode allein ist erlaubt, unbekannte Modi nicht", () => {
-    assert.deepEqual(buildProviderPatch({ routing_mode: "hybrid" }).patch, { routing_mode: "hybrid" });
+    assert.deepEqual(buildProviderPatch({ routing_mode: "hybrid" }).patch,
+      { routing_mode: "hybrid", setup: { cloud_consent: null } });
     assert.equal(buildProviderPatch({ routing_mode: "yolo" }).ok, false);
+  });
+
+  it("Cloud zuerst nur mit Zustimmung; ohne kommt der Text mit dem Anbieter zurück (Anhang D.2)", () => {
+    const asked = buildProviderPatch({ routing_mode: "cloud_first" }, { data_gate: { conversation_providers: ["groq"] } });
+    assert.equal(asked.ok, false);
+    assert.equal(asked.needsConsent, true);
+    assert.match(asked.consentText, /Alles, was ich schreibe, geht an Groq\./);
+    const built = buildProviderPatch({ routing_mode: "cloud_first", cloud_consent: true });
+    assert.ok(built.ok);
+    assert.equal(built.patch.routing_mode, "cloud_first");
+    assert.match(built.patch.setup.cloud_consent.text, /geht an Groq/);
+    assert.equal(buildProviderPatch({ cloud_consent: true, provider: "groq", enabled: true }).patch.setup, undefined);
+    const panel = fs.readFileSync(path.join(__dirname, "..", "renderer", "panel-models.js"), "utf8");
+    assert.match(panel, /result\.needsConsent && window\.confirm\(/);
   });
 
   it("lehnt unbekannte Provider und fremde Felder ab (kein allgemeiner Schreibzugriff)", () => {

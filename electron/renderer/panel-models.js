@@ -380,6 +380,10 @@
     let result = null;
     try {
       result = await ctx.api.saveProviderSettings(patch);
+      // Anhang D.2: „Cloud zuerst“ nur nach ausdrücklicher Zustimmung — der Text nennt den Anbieter (aus der Schleuse)
+      if (result && result.needsConsent && window.confirm(`${result.consentText}\n\nCloud zuerst einschalten?`)) {
+        result = await ctx.api.saveProviderSettings({ ...patch, cloud_consent: true });
+      }
     } catch (err) {
       result = { ok: false, error: String(err && err.message ? err.message : err) };
     }

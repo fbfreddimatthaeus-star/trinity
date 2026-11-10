@@ -119,7 +119,9 @@ describe("API-Key: Platzhalter, Format, Vorbelegung", () => {
     const values = logic.currentValues({});
     assert.deepEqual(values, {
       hasKey: false, providerKeys: { groq: false, gemini: false, openrouter: false }, operatingMode: "local",
-      microphone: null, vaultPath: "C:\\trinity-vault", ttsEngine: "piper", ageConfirmed: false,
+      microphone: null, vaultPath: "C:\\trinity-vault", ttsEngine: "piper", ageConfirmed: false, cloudConsent: false,
+      cloudConsentText: "Ich bin einverstanden: Alles, was ich schreibe, geht an Groq. Gedächtnis-Inhalte bleiben auf "
+        + "diesem PC, bekannte Namen werden durch Platzhalter ersetzt.",
       voice: { voiceDe: "", rate: "normal", pitch: "normal", voiceEn: "af_heart", piperVoice: "de_DE-kerstin-low" },
       behavior: { address: "du", tone: "locker", length: "kurz", humor: true, name: "" },
       appearance: { preset: "titanium", accent: "", font_scale: "normal", contrast: "normal" },
@@ -536,6 +538,33 @@ describe("Betriebsmodell und Cloud-Schlüssel", () => {
     const { patch } = logic.buildPatch({ keys: { openrouter: "sk-or-v1-abcdefghij" } },
       { settings: { setup: { operating_mode: "mixed" } } });
     assert.deepEqual(patch.api_providers.openrouter, { api_key: "sk-or-v1-abcdefghij", enabled: true });
+  });
+
+  it("Cloudbasiert nur mit Zustimmung, die den Anbieter aus der Schleuse nennt (Anhang D.2)", () => {
+    const without = logic.buildPatch({ operatingMode: "cloud" });
+    assert.equal(without.ok, false);
+    assert.match(without.errors.operatingMode, /Cloudbasiert/);
+    const settings = { data_gate: { conversation_providers: ["groq", "openrouter"] } };
+    const { patch, ok } = logic.buildPatch({ operatingMode: "cloud", cloudConsent: true }, { settings });
+    assert.ok(ok);
+    assert.equal(patch.routing_mode, "cloud_first");
+    assert.match(patch.setup.cloud_consent.text, /geht an Groq, OpenRouter\. Gedächtnis-Inhalte bleiben/);
+    assert.match(patch.setup.cloud_consent.date, /^\d{4}-\d{2}-\d{2}$/);
+    // ein anderes Betriebsmodell nimmt die Zustimmung zurück
+    assert.equal(logic.buildPatch({ operatingMode: "mixed", cloudConsent: true }).patch.setup.cloud_consent, null);
+    assert.match(logic.cloudConsentText({ data_gate: { allow_conversation: true, conversation_memory: true } }),
+      /jeden eingeschalteten Cloud-Anbieter\. Auch Gedächtnis-Inhalte gehen mit\./);
+    assert.equal(logic.currentValues({ setup: { cloud_consent: { text: "x", date: "2026-11-10" } } }).cloudConsent, true);
+  });
+
+  it("der Hardware-Schritt verlangt den Haken für Cloudbasiert, der Text kommt aus der Logik", () => {
+    const html = read("renderer", "setup.html");
+    const js = read("renderer", "setup.js");
+    assert.match(html, /<label class="choice" id="cloud-consent-row" hidden>/);
+    assert.match(html, /\.choice\[hidden\] \{ display: none; \}/);
+    assert.match(js, /mode === "cloud" && !\$\("cloud-consent"\)\.checked/);
+    assert.match(js, /\$\("cloud-consent-text"\)\.textContent = state\.values\.cloudConsentText/);
+    assert.match(js, /errors\.operatingMode \? "hardware"/);
   });
 
   it("kaputte Schlüssel und unbekannte Betriebsmodelle werden abgelehnt", () => {

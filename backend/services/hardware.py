@@ -109,8 +109,11 @@ def recommend(info: dict[str, Any]) -> dict[str, Any]:
         text = ("Ohne passende Grafikkarte laufen lokale Modelle langsam auf dem Prozessor. Empfehlung: das kleine "
                 "Modell für Persönliches und Gemischt-Betrieb mit freigegebenen Cloud-Anbietern für den Rest.")
     else:
-        names, mode = [], "cloud"
-        text = "Für lokale Modelle reicht der Speicher nicht — empfohlen ist der API-Betrieb (Keys im nächsten Schritt)."
+        # Anhang D.2: ohne lokales Modell empfiehlt das Setup Gemischt; Cloud als erste Stufe nur mit Zustimmung
+        names, mode = [], "mixed"
+        text = ("Für lokale Modelle reicht der Speicher nicht — Trinity braucht Cloud-Anbieter (Schlüssel im nächsten "
+                "Schritt). „Cloudbasiert“ schickt alles, was du schreibst, an den Anbieter und geht nur mit deiner "
+                "ausdrücklichen Zustimmung.")
     models = [{"name": n, "size_gb": RECOMMENDABLE[n][0], "why": RECOMMENDABLE[n][1], "installed": n in installed}
               for n in names]
     return {"mode": mode, "text": text, "models": models}

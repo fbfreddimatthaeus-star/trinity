@@ -7,7 +7,8 @@
 //
 // Erlaubt sind NUR:
 //   api_providers.<bekannter Provider>.{api_key, enabled, default_model}
-//   routing_mode (local_first | cloud_first | hybrid)
+//   routing_mode (local_first | cloud_first | hybrid); cloud_first nur mit cloud_consent: true, dann
+//   setup.cloud_consent mit dem Zustimmungstext (Anhang D.2), bei den anderen Modi wird er gelöscht
 // Alles andere wird abgelehnt — der Renderer bekommt keinen allgemeinen
 // Schreibzugriff auf settings.json. Ein leeres api_key-Feld heißt "Key
 // unverändert lassen"; entfernt wird ein Key nur mit remove_key: true.
@@ -17,14 +18,15 @@ const PROVIDERS = ["openai", "groq", "mistral", "perplexity", "anthropic", "cohe
 const ROUTING_MODES = ["local_first", "cloud_first", "hybrid"];
 const MAX_KEY_LENGTH = 400;
 const MAX_MODEL_LENGTH = 200;
+const { cloudConsentText } = require("./setup-logic");
 
 function fail(error) {
   return { ok: false, error };
 }
 
-function buildProviderPatch(input) {
+function buildProviderPatch(input, settings = {}) {
   if (!input || typeof input !== "object" || Array.isArray(input)) return fail("Ungültige Eingabe.");
-  const allowed = new Set(["provider", "api_key", "remove_key", "enabled", "default_model", "routing_mode"]);
+  const allowed = new Set(["provider", "api_key", "remove_key", "enabled", "default_model", "routing_mode", "cloud_consent"]);
   for (const key of Object.keys(input)) {
     if (!allowed.has(key)) return fail(`Feld "${key}" darf hier nicht geändert werden.`);
   }
@@ -33,6 +35,13 @@ function buildProviderPatch(input) {
   if (input.routing_mode !== undefined) {
     if (!ROUTING_MODES.includes(input.routing_mode)) return fail("Unbekannter Routing-Modus.");
     patch.routing_mode = input.routing_mode;
+    // Anhang D.2 wie im Setup: Cloud als erste Stufe nur nach ausdrücklicher Zustimmung, gespeichert mit dem Text
+    const text = cloudConsentText(settings);
+    if (input.routing_mode === "cloud_first" && input.cloud_consent !== true) {
+      return { ok: false, needsConsent: true, consentText: text, error: "„Cloud zuerst“ braucht deine ausdrückliche Zustimmung." };
+    }
+    patch.setup = { cloud_consent: input.routing_mode === "cloud_first"
+      ? { text, date: new Date().toISOString().slice(0, 10) } : null };
   }
 
   const touchesProvider = ["api_key", "remove_key", "enabled", "default_model"].some((k) => input[k] !== undefined);
