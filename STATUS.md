@@ -761,3 +761,34 @@ Zwei frische Sandkästen mit `settings.example.json` (wie eine Neuinstallation),
 - **Recherche Karte:** Für Privatkunden in Deutschland gibt es keine Karten-API mit programmierbarem Limit. Stripe Issuing, Privacy.com, Ramp und Slash richten sich an Firmen oder an Kunden in den USA. Deshalb kommt deine eigene virtuelle Karte aus der Bank-App mit Limit zum Einsatz, die Bestätigung der Bank (SCA) bleibt bei dir.
 - **Tests:** Die Tests, die die Zieldatei lesen (`test_dashboard_host.py`, `test_tagestest.py`), sind grün (25); `scan_files.py` 0 Funde; `settings.json` unverändert. Code ist in diesem Schritt nicht geändert.
 - **Nächster Schritt:** Plan-Schritt 1, Bestandsaufnahme der externen Dienste (5.6).
+
+
+### 2026-11-10 — Bestandsaufnahme der externen Dienste (Zieldatei 5.6, Plan-Schritt 1)
+
+Gesucht wurden alle Adressen im Code, die nicht auf diesem PC liegen (Backend, Electron, Installer). Reine Links, die Trinity nur im Browser öffnet (YouTube, Netflix …), zählen nicht. Ersetzt ist nichts, die vier Vorschläge unten brauchen dein OK.
+
+| Dienst | Wofür | Was hinausgeht | Vorschlag |
+|---|---|---|---|
+| Groq | Wissensfragen über die Vordertür, Prüfer bei „Denk gründlich nach“ | Gesprächstext ohne Gedächtnis, Namen als Platzhalter (Opt-in) | behalten: der Eigenbau ist schon da (lokales Modell), Groq ist nur ein schnellerer Weg mit Opt-in |
+| Gemini | Bilder, große Dateien, ganze Repos | Bild, Datei oder Repo nach der Schleuse (Opt-in) | **teilweise ersetzen möglich:** Bild-Analyse lokal mit `llava:13b` (konfiguriert, nicht installiert, ca. 8 GB) |
+| OpenRouter (Free) | Code der Selbstentwicklung | Datei-Übersicht und betroffene Funktion (Opt-in) | behalten: lokal deutlich schwächer (S1 67 % gegen 92 %) |
+| Claude, OpenAI, Mistral, Perplexity, Together, Cohere | Anbieter-Adapter für Key-Slots | nur, wenn eingerichtet (bei dir: keiner) | behalten als Wahlmöglichkeit; Modelle dieser Größe kann man nicht selbst bauen |
+| ElevenLabs | alte Sprachausgabe | nichts (nicht genutzt, Free-Plan HTTP 402) | **ersetzen:** Code und Einstellung entfernen; Piper und kokoro laufen lokal |
+| Telegram | Genehmigungen, Wirkungs-Rückfrage, Alarm | Texte der Vorschläge und Meldungen | behalten; **Vorschlag:** Freigaben zusätzlich im eigenen Dashboard (8090, PIN), damit es auch ohne Telegram geht |
+| Open-Meteo | Wetter, Ortssuche | Ortsname bzw. Koordinaten | behalten: Wetterdaten hat nur der Dienst |
+| Wikipedia, Wikimedia | Recherche, Vorschaubilder | Suchbegriff | behalten: Inhalte |
+| DuckDuckGo (HTML) | Websuche | Suchbegriff | behalten: eine eigene Suchmaschine ist nicht sinnvoll |
+| StackExchange API | Code-Recherche | Suchbegriff | behalten |
+| Sketchfab | 3D-Modelle für den zweiten Bildschirm | Suchbegriff | behalten: Inhalte |
+| OpenStreetMap, Stadia Maps | Kartenkacheln im Display | Kartenausschnitt | behalten: Offline-Karten wären mehrere GB |
+| cdnjs, jsdelivr | three.js-Viewer für 3D-Modelle im Display | Abruf der Bibliothek (IP-Adresse) | **ersetzen:** die drei Dateien (MIT) im Repo mitliefern, dann lädt das Display nichts mehr von außen |
+| ollama.com, GitHub Releases | Ollama-Installer, Piper-Stimmen | einmaliger Download | behalten: Signatur bzw. SHA-256 geprüft |
+| Hugging Face | faster-whisper, sd-turbo, openWakeWord-Modelle | einmaliger Download | behalten |
+| python.org, nodejs.org, pip, npm | Installation | Downloads | behalten |
+| GitHub (`update.bat`) | Updates | `git fetch` | behalten |
+| Base-RPC (neu, Wallet) | Kontostand, Überweisungen | Wallet-Adresse, signierte Transaktion | behalten: ein eigener Base-Knoten wäre zu groß; die RPC-Adresse wird einstellbar |
+| EZB-Referenzkurse (neu, Wallet) | Euro-Wert für die Grenzen | nur der Abruf | behalten; fällt er aus, wird vorsichtig 1 USDC = 1 € gerechnet |
+
+- **Vier Vorschläge für dich:** (1) three.js mitliefern, (2) ElevenLabs entfernen, (3) lokale Bild-Analyse mit `llava:13b` anbieten (Download ca. 8 GB), (4) Freigaben zusätzlich im Dashboard.
+- **Tests:** nur Doku; `scan_files.py` 0 Funde; `settings.json` unverändert.
+- **Nächster Schritt:** Plan-Schritt 2, Wallet-Kern.
