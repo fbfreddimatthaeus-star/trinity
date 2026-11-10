@@ -792,3 +792,25 @@ Gesucht wurden alle Adressen im Code, die nicht auf diesem PC liegen (Backend, E
 - **Vier Vorschläge für dich:** (1) three.js mitliefern, (2) ElevenLabs entfernen, (3) lokale Bild-Analyse mit `llava:13b` anbieten (Download ca. 8 GB), (4) Freigaben zusätzlich im Dashboard.
 - **Tests:** nur Doku; `scan_files.py` 0 Funde; `settings.json` unverändert.
 - **Nächster Schritt:** Plan-Schritt 2, Wallet-Kern.
+
+
+### 2026-11-10 — Wallet-Kern (Zieldatei 4.6, Plan-Schritt 2)
+
+- **`backend/services/wallet.py`:**
+  - Legt das Wallet an (12 Wiederherstellungs-Wörter nach BIP-39, Adresse nach BIP-44 `m/44'/60'/0'/0/0`), liefert die Adresse und prüft die Wörter fürs Setup, ohne sie herauszugeben.
+  - Liest den Kontostand: USDC (`balanceOf`) und ETH für Gas über die öffentliche Base-Schnittstelle (`wallet.rpc_url` einstellbar, Testnetz `base-sepolia`).
+  - Rechnet in Euro mit dem EZB-Kurs (12 h zwischengespeichert, ohne Kurs vorsichtig 1 USDC = 1 €).
+  - Führt die Buchungen in `memory/wallet_ledger.json` (atomar, wird nie rotiert) und lesbar im Vault unter `Finanzen/Wallet.md`. Die Schleuse lässt Vault-Zeilen nie hinaus.
+- **Wörter nur im Speicher:** Sie liegen als eigener Eintrag `Trinity/wallet.seed` in der Windows-Anmeldeinformationsverwaltung bzw. in `keys.enc` der Portable-Instanz (`keystore.OWN_SECRETS`, `secret_get`/`secret_set`). Sie stehen nie in `settings.json`, auch nicht als Verweis, und kommen nie ins Einstellungs-Dict. `uninstall.bat` löscht sie bewusst nicht mit, denn sonst wäre das Geld weg.
+- **Schwärzen:** Wörter und Schlüssel meldet das Wallet beim Laden bei der Datenschleuse an (`data_gate.register_runtime_secret`). Ab dann schwärzen jede Schleuse und das Diagnose-Paket sie wortgenau. Dazu kommt ein Muster für `0x` mit 64 Hex-Zeichen; es trifft auch Transaktions-Hashes, lieber zu viel.
+- **`backend/services/wallet_policy.py`** entscheidet als reine Logik: bezahlen, fragen oder ablehnen.
+  - Ohne Rückfrage nur aus einem Ziel-Budget und nur an einen Empfänger der Freigabeliste.
+  - Die Grenzen je Zahlung, Tag und Monat (`wallet.limits.*`, Vorgabe 5/20/50 €) gelten immer, auch nach Rückfrage. Unsinnige Werte fallen auf die Vorgabe zurück.
+  - Abgelehnt wird bei: aus, gesperrt, Weg nicht freigegeben, Betrag ≤ 0, kein Zweck.
+  - Die Karte ist nicht freigegeben, bis du sie einschaltest.
+- **Einstellungen:** Block `wallet` in `settings.example.json` (`enabled: false`). Deine echte `settings.json` ist unverändert.
+- **Schutzliste der Selbstentwicklung:** neu `wallet.py`, `wallet_policy.py` und `keystore.py` (Regel ⑦ seit heute). Die sieben Dateien aus E3 bleiben, wie du entschieden hast.
+- **Abhängigkeit:** `eth-account` 0.13.7 (MIT) und seine Pakete, eingetragen in `requirements.txt` und `THIRD_PARTY_NOTICES.md`. Die HD-Ableitung nennt eth-account selbst „unaudited“. Der BIP-39-Testvektor („test … junk“ → `0xf39F…2266`) stimmt.
+- **Noch keine Zahlung möglich:** Signieren und Senden kommen in Schritt 4, Freigabe und Budget in Schritt 3.
+- **Tests:** neu `backend/tests/test_wallet.py` (10): Testvektor, Anlegen genau einmal, Schwärzen in Schleuse und Diagnose, Schutzliste, Kontostand samt totem Netz, Euro-Kurs, Policy-Matrix, persönliche Grenzen, Buchungen und Vault-Zeile. `conftest.py` leitet `wallet.LEDGER_PATH` um und bewacht die echte Datei. Backend 3145 passed; Electron 434; `settings.json` unverändert.
+- **Nächster Schritt:** Plan-Schritt 3, Freigabe, Ziel-Budget und Meldung.

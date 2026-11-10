@@ -60,6 +60,8 @@ Das Display lädt diese Bibliotheken nur, wenn etwas projiziert wird, mit fester
 - **LGPL** (3): num2words 0.5.14, soxr 1.1.0, zeroconf 0.151.3
 - **GPL** (4): espeakng-loader 0.2.4, mouseinfo 0.1.3, phonemizer 3.4.0, pymsgbox 2.0.1
 
+**Wallet (Zieldatei 4.6, seit 2026-11-10):** eth-account 0.13.7 (MIT) mit eth-keys 0.8.0, eth-utils 6.0.0, eth-abi 6.0.0, eth-typing 6.0.0, eth-hash 0.8.0, hexbytes 2.0.0, eth-rlp 3.0.0, rlp 5.0.0, eth-keyfile 0.8.1, parsimonious 0.10.0 (alle MIT), pycryptodome 3.24.1 (BSD und Public Domain), ckzg 2.1.8 (Apache-2.0), bitarray 3.12.3 (PSF-2.0), toolz und cytoolz 1.2.0 (BSD-3-Clause). Sie sind in den Zählungen oben noch nicht enthalten.
+
 „Mehrere“ heißt: das Paket nennt mehrere Lizenzen gleichzeitig (z. B. numpy mit eingebetteten Teilen unter MIT, Zlib und CC0, torch mit Apache-2.0, BSD und weiteren); die genaue Angabe steht im Paket.
 
 ## Auffälligkeiten für die Rechtsprüfung

@@ -78,6 +78,9 @@ SELF_DEV_PROTECTED_PATHS = {
     "backend/services/change_check.py",
     "backend/services/intent_probe.py",
     "backend/services/challenge_service.py",       # Trainingslager: Lauf + Wirkungsprüfung nach dem Deploy
+    "backend/services/wallet.py",                  # 4.6/⑦: Wallet-Schlüssel, Buchungen
+    "backend/services/wallet_policy.py",           # 4.6/⑦: Zahlungsgrenzen und -freigabe
+    "backend/services/keystore.py",                # 4.4/4.6: der Schlüsselspeicher selbst
     "backend/run_supervised.py",
     "config/settings.json",
     "config/settings.example.json",

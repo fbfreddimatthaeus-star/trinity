@@ -342,6 +342,24 @@ def store(path: str, value: str) -> bool:
     return _backend.set(target(path), value.strip()) and _backend.get(target(path)) == value.strip()
 
 
+# Zieldatei 4.6 (2026-11-10): Geheimnisse, die NIE in settings.json stehen, auch nicht als Verweis — sie kommen nie ins
+# Settings-Dict, das überall im Speicher liegt. Nur ihr eigener Dienst liest sie (wallet.py: Wiederherstellungs-Wörter).
+OWN_SECRETS = ("wallet.seed",)
+
+
+def secret_get(name: str) -> str | None:
+    if _backend is None or name not in OWN_SECRETS:
+        return None
+    return _backend.get(target(name))
+
+
+def secret_set(name: str, value: str) -> bool:
+    """Schreiben, zurücklesen, vergleichen — erst dann gilt es als gespeichert."""
+    if _backend is None or name not in OWN_SECRETS or not value.strip():
+        return False
+    return _backend.set(target(name), value.strip()) and _backend.get(target(name)) == value.strip()
+
+
 KNOWN_PROVIDERS = ("openai", "groq", "mistral", "perplexity", "anthropic", "cohere", "together_ai", "gemini", "openrouter")
 
 

@@ -56,6 +56,7 @@ from backend.services import (
     telegram_service,
     token_log,
     trinity_connect,
+    wallet,
 )
 
 # (Modul, Attribut, Dateiname im Wegwerf-Ordner)
@@ -80,6 +81,7 @@ _REDIRECTED_FILES = (
     (diagnostics_service, "LOG_DIR", "logs"),                     # ... und die Logs, die hineinkommen
     (extensions, "EXTENSIONS_DIR", "extensions"),                 # 2026-11-07: Erweiterungen (Zieldatei 5)
     (self_dev_orchestrator, "EXTENSION_STAGING_DIR", "extension-staging"),  # ... und vorgeschlagene, bis zur Genehmigung
+    (wallet, "LEDGER_PATH", "wallet_ledger.json"),                # 2026-11-10: Buchungen des Wallets (Zieldatei 4.6)
 )
 
 
@@ -87,7 +89,7 @@ PROJECT_ROOT = Path(__file__).resolve().parents[2]
 # Echte Daten, die ein Testlauf nie verlieren darf.
 _GUARDED_FILES = (
     "logs/interactions.json", "logs/tokens.json", "config/settings.json",
-    "memory/optimize_queue.json", "memory/builder_graph.json",
+    "memory/optimize_queue.json", "memory/builder_graph.json", "memory/wallet_ledger.json",
 )
 # Worker-Threads, die nach dem Rückgabewert einer Funktion noch schreiben.
 # 2026-10-31: "task-" (TaskManager-Worker) und "presence-" (Abschluss-Meldungen der Presence-Schicht) schreiben

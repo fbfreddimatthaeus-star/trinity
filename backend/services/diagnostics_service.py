@@ -78,6 +78,7 @@ _VALUE_PATTERNS: tuple[tuple[re.Pattern, str], ...] = (
     (re.compile(r"(?i)([?&](?:token|key|api_key|access_token)=)[^&\s\"']+"), r"\1" + REDACTED),
     (re.compile(r"(?i)(chat[_ ]?id\D{0,50}?)(-?\d{5,})"), r"\1" + REDACTED),  # "chat_id automatisch erkannt …: 123"
     (re.compile(r"(?i)\b[a-z0-9-]+\.[a-z0-9-]+\.ts\.net\b"), REDACTED + ".ts.net"),
+    (re.compile(r"\b0x[0-9a-fA-F]{64}\b"), "0x" + REDACTED),             # Zieldatei 4.6: Wallet-Schlüssel
 )
 
 
@@ -90,6 +91,10 @@ _USER_DIR = re.compile(  # Ordnernamen dürfen Leerzeichen enthalten ("Max Muste
 
 def redact_text(text: str) -> str:
     """Wertmuster + Benutzernamen in Pfaden schwärzen (für Logs und das fertige JSON)."""
+    from backend.services.data_gate import _RUNTIME_SECRETS     # 4.6: Wiederherstellungs-Wörter, wortgenau
+
+    for secret in sorted(_RUNTIME_SECRETS, key=len, reverse=True):
+        text = text.replace(secret, REDACTED)
     for pattern, replacement in _VALUE_PATTERNS:
         text = pattern.sub(replacement, text)
     text = _USER_DIR.sub(lambda m: m.group(1) + "%USERNAME%", text)

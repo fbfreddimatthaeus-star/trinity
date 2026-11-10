@@ -426,5 +426,19 @@
     "auto_restart": true,
     "max_restarts": 5,
     "restart_delay_seconds": 3
+  },
+  "wallet": {
+    "enabled": false,
+    "locked": false,
+    "network": "base",
+    "rpc_url": "",
+    "kinds": ["x402", "transfer"],
+    "limits": {
+      "per_payment_eur": 5,
+      "per_day_eur": 20,
+      "per_month_eur": 50
+    },
+    "allowlist": [],
+    "approval_timeout_min": 30
   }
 }

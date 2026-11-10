@@ -90,7 +90,16 @@ _SECRET_PATTERNS = [
     re.compile(r"\b\d{8,10}:AA[A-Za-z0-9_\-]{20,}"),                               # Telegram-Bot-Token
     re.compile(r"(?i)\bbearer\s+[A-Za-z0-9._\-]{20,}"),
     re.compile(r"(?i)[\"']?(?:api_?key|bot_token|access_token|secret|password|passwort|pin)[\"']?\s*[:=]\s*[\"'][^\"']{4,}[\"']"),
+    re.compile(r"\b0x[0-9a-fA-F]{64}\b"),         # 4.6: privater Wallet-Schlüssel (auch Transaktions-Hashes — lieber zu viel)
 ]
+# 4.6 (2026-11-10): Geheimnisse, die nicht in settings.json stehen (Wiederherstellungs-Wörter, Wallet-Schlüssel). Ihr
+# Dienst meldet sie hier an, sobald er sie lädt — ab dann schwärzt jede Schleuse sie wortgenau.
+_RUNTIME_SECRETS: set[str] = set()
+
+
+def register_runtime_secret(value: str) -> None:
+    if isinstance(value, str) and len(value.strip()) >= 8:
+        _RUNTIME_SECRETS.add(value.strip())
 _PATH_RE = re.compile(r"[A-Za-z]:[\\/]+(?:Users|Benutzer)[\\/]+[^\s\"'<>|,;)\]]+", re.IGNORECASE)
 _EMAIL_RE = re.compile(r"\b[\w.+\-]+@[\w\-]+\.[\w.\-]+\b")
 _PLACEHOLDER_RE = re.compile(r"<(NAME|PFAD|EMAIL)_(\d+)>")
@@ -276,7 +285,7 @@ class DataGate:
 
     # ------------------------------------------------------------------
     def _rules(self, text: str, counts: dict[str, int], vault: set[str]) -> str:
-        for secret in sorted(self.secrets, key=len, reverse=True):
+        for secret in sorted(self.secrets | _RUNTIME_SECRETS, key=len, reverse=True):
             if secret in text:
                 counts["schluessel"] = counts.get("schluessel", 0) + text.count(secret)
                 text = text.replace(secret, "[SCHLÜSSEL]")
