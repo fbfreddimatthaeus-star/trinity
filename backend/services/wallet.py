@@ -14,6 +14,7 @@ import hashlib
 import json
 import logging
 import re
+import secrets
 import threading
 import time
 import uuid
@@ -86,6 +87,8 @@ def create() -> tuple[str, list[str]]:
     register_runtime_secret(account.key.hex())
     if not keystore.secret_set(SEED_NAME, words):
         raise WalletError("Die Wiederherstellungs-Wörter ließen sich nicht sicher speichern — kein Wallet angelegt.")
+    _check.clear()
+    _check.update(positions=sorted(secrets.SystemRandom().sample(range(1, 13), CHECK_POSITIONS)), tries=0)
     logger.info("Wallet angelegt: %s", account.address)
     return account.address, words.split()
 
@@ -119,13 +122,29 @@ def address() -> str | None:
     return _address_cache[key]
 
 
-def check_words(answers: dict[int, str]) -> bool:
-    """Setup: hat der Nutzer die Wörter notiert? Prüft Positionen (1-basiert), ohne die Wörter herauszugeben."""
+# Sicherheitsprüfung 2026-11-10: eine frei aufrufbare Wort-Prüfung wäre ein Orakel (Wort für Wort erraten). Deshalb nur
+# EINMAL direkt nach create(), an zwei vom Server gewählten Stellen, höchstens drei Versuche — danach ist sie zu.
+CHECK_POSITIONS = 2
+CHECK_TRIES = 3
+_check: dict = {}
+
+
+def check_positions() -> list[int]:
+    """Die Stellen (1-basiert), die der Nutzer nach dem Anlegen abtippt — leer, wenn keine Prüfung offen ist."""
+    return list(_check.get("positions", []))
+
+
+def check_words(answers: dict[int, str]) -> bool | None:
+    """True = richtig (Prüfung erledigt), False = falsch (noch Versuche), None = keine Prüfung offen/verbraucht."""
+    if not _check:
+        return None
+    _check["tries"] += 1
     words = (keystore.secret_get(SEED_NAME) or "").split()
-    if len(words) != 12 or not answers:
-        return False
-    return all(isinstance(i, int) and 1 <= i <= 12 and str(w).strip().lower() == words[i - 1]
-               for i, w in answers.items())
+    ok = (len(words) == 12 and isinstance(answers, dict) and sorted(answers) == sorted(_check["positions"])
+          and all(str(answers[i]).strip().lower() == words[i - 1] for i in _check["positions"]))
+    if ok or _check["tries"] >= CHECK_TRIES:
+        _check.clear()
+    return True if ok else (False if _check else None)
 
 
 # --- Kontostand (JSON-RPC über die öffentliche Base-Schnittstelle, Zieldatei 5.6: Blockchain-Zugang) -------------

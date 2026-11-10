@@ -32,8 +32,20 @@ def test_create_returns_twelve_words_once_and_refuses_a_second_wallet(_fake_cred
     assert _fake_credentials.data[keystore.target(wallet.SEED_NAME)] == " ".join(words)
     with pytest.raises(wallet.WalletError):
         wallet.create()                                                      # würde das erste überschreiben
-    assert wallet.check_words({3: words[2], 11: words[10]})
-    assert not wallet.check_words({3: "falsch"})
+    a, b = wallet.check_positions()                                          # zwei vom Server gewählte Stellen
+    assert wallet.check_words({a: words[a - 1], b: words[b - 1]}) is True
+    assert wallet.check_words({a: words[a - 1], b: words[b - 1]}) is None   # erledigt: kein zweites Mal (kein Orakel)
+
+
+def test_the_word_check_is_no_oracle_three_tries_then_closed(_fake_credentials):
+    _, words = wallet.create()
+    a, b = wallet.check_positions()
+    other = next(i for i in range(1, 13) if i not in (a, b))
+    assert wallet.check_words({other: words[other - 1]}) is False            # nur die gewählten Stellen zählen
+    assert wallet.check_words({a: "falsch", b: words[b - 1]}) is False
+    assert wallet.check_words({a: "nein", b: "nein"}) is None               # dritter Fehlversuch: Prüfung ist zu
+    assert wallet.check_positions() == []
+    assert wallet.check_words({a: words[a - 1], b: words[b - 1]}) is None   # auch richtig hilft jetzt nicht mehr
 
 
 def test_seed_and_key_are_blacked_out_by_the_gate_and_the_diagnostics(seeded):
