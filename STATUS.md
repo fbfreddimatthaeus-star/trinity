@@ -153,6 +153,12 @@
   - Getrennte Schlüsselnamen je Installation: später. Lizenz- und Rechtsfragen kannst du noch nicht beantworten.
   - Piper wird Standard für deutsche Antworten, die Windows-Stimme bleibt Rückfall (Stack-Änderung: die Zeile „Voice Out“ in CLAUDE.md passt du an). Weichen-Messung: Claude Code entwirft offenen und verdeckten Teil (der verdeckte ist damit Claude bekannt). Kurztour nach Vorschlag: Vorstellung, Nutzer spricht, echte kleine Aufgabe, Unterbrechen, „Entdecken“, etwa 100 s.
   - Nach D.10 Schritt 4: zuerst der Rundgang D.9.1, dann Layout. Layout zuerst nur an fest vorgegebenen Stellen (Spalten/Abschnitte an/aus, Breite, Dichte, Schrift), frei anordnen vielleicht später. Live-Prüfungen im Sandkasten dürfen hörbar sprechen und das Mikrofon öffnen (du bist dabei nicht am PC).
+- **10.11.:**
+  - Zieldatei mit 5.5, 11.4, 11.5 committet (4.2 mit Ist-Vermerk Piper).
+  - Entwicklermodus: Claude baut, du committest (Regel ⑦). Junior-Modus bleibt zurückgestellt.
+  - Schutzliste (E3) noch nicht erweitern.
+  - `identity.md`: Anrede nach der Wahl in der Einrichtung, Standard du.
+  - Gemischt: Fällt das lokale Modell aus, antwortet weiter die Cloud, mit Hinweis zu jeder solchen Antwort.
 - **Zurückgestellt:**
   - Funktionen: Gmail, Junior-Modus (Code), Alpaca, Distributed, Hand/Eye-Tracking.
   - Tests: WebAuthn-Fingerabdruck, Telegram-Whitelist mit fremdem Account, fremder PC, Claude live.
@@ -736,3 +742,12 @@ Zwei frische Sandkästen mit `settings.example.json` (wie eine Neuinstallation),
 - **Braucht dich:** Die `identity.md`-Vorlage (`config/vault_template/identity.md`, Zeile 11) und dein Vault sagen „Ich spreche dich direkt mit „du“ an — nie „Sie““. `identity.md` gehört zum Sicherheitskern, deshalb habe ich sie nicht geändert. Vorschlag für die Vorlage: „Ich spreche dich so an, wie du es in der Einrichtung gewählt hast (Standard: du).“
 - **Tests:** neu `test_sie_from_the_setup_is_not_overruled_by_the_closing_du_sentence` (Prompt endet mit der Sie-Fassung, `broadcast` siezt Hinweise und Chat, nie den Nutzer) und `test_fixed_messages_have_a_sie_form_without_du_left` (alle bekannten du-Texte ohne Rest-du). Backend 3128 passed; Electron 432; `settings.json` unverändert.
 - **Nächster Schritt:** Entwicklermodus (Zieldatei 6.4), bleibt auf deine Anweisung uncommittet.
+
+
+### 2026-11-10 — Hinweis, wenn nach einem lokalen Ausfall die Cloud antwortet; Anrede in identity.md (deine Entscheidungen)
+
+- **Deine Entscheidungen:** Die Schutzliste (E3) wird noch nicht erweitert. `identity.md` wird geändert. Im Betriebsmodell Gemischt antwortet nach einem Ausfall des lokalen Modells weiter die Cloud, aber mit Hinweis.
+- **Hinweis:** Antwortet nach einem Fehler des lokalen Modells ein Cloud-Anbieter, steht zu jeder solchen Antwort im HUD: „Das lokale Modell hat nicht geantwortet — diese Antwort kam von Groq (ohne Gedächtnis-Inhalte, bekannte Namen als Platzhalter).“ Mit `data_gate.conversation_memory` heißt es „mit Gedächtnis-Inhalten“. Kein Hinweis, wenn die Cloud gewollt zuerst antwortet (Vordertür, „Cloud zuerst“) oder das lokale Modell bewusst aus ist. Nicht live geprüft: In diesem Windows-Konto fehlt der Groq-Schlüssel.
+- **`identity.md`:** In der Vorlage (`config/vault_template/identity.md`) und in deinem Vault steht jetzt „Ich spreche … so an, wie … in der Einrichtung gewählt … (Standard: du)“ statt „nie „Sie““. In deinen Einstellungen ist keine Anrede gewählt, für dich bleibt es beim Du. Die alte Vault-Datei liegt im Privatordner unter `backups/identity.md.2026-11-10`. Die Vorlage gehört zum Sicherheitskern und liegt uncommittet beim Entwicklermodus (dein Commit).
+- **Tests:** neu `test_a_cloud_answer_after_a_local_failure_always_gets_a_notice` (Hinweis bei jeder solchen Antwort, keiner bei gewollter Cloud, lokal aus oder Vordertür). Backend 3135 passed; Electron 434; `settings.json` unverändert.
+- **Nächster Schritt:** dein Commit (Entwicklermodus und `identity.md`-Vorlage).

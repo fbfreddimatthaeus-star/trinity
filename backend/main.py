@@ -1697,6 +1697,10 @@ class TrinityCore:
         nicht erreichbar war, sagt Trinity das einmal deutlich ("Lokales
         KI-Modell nicht verfügbar. Fallback auf Claude API aktiv."). Nicht
         doppelt, wenn der Hintergrund-Check den Ausfall schon gemeldet hat."""
+        source = str(result.get("source") or "")
+        if source.startswith("cloud-") and not result.get("fast"):
+            self._note_cloud_fallback(source.removeprefix("cloud-"))
+            return
         if result.get("source") != "claude" or "ollama_down" in self._active_notices:
             return
         try:
@@ -1707,6 +1711,20 @@ class TrinityCore:
                 )
         except Exception as exc:  # noqa: BLE001 — Regel 4: eine Meldung darf nie eine Antwort verhindern
             logger.debug("Lokal-Ausfall-Meldung fehlgeschlagen: %s", exc)
+
+    def _note_cloud_fallback(self, provider: str) -> None:
+        """Nutzer-Entscheidung 2026-11-10: fällt das lokale Modell aus, antwortet im Betriebsmodell Gemischt ein
+        Cloud-Anbieter, auch auf Persönliches (ohne Gedächtnis, Namen als Platzhalter). Das bleibt so, aber nie still:
+        zu jeder solchen Antwort ein Hinweis. Ohne lokalen Fehler (Cloud zuerst, lokal aus, Vordertür) kein Hinweis."""
+        try:
+            failure = self.router.last_failure()
+            local = [f for f in (failure.get("local") or []) if f != "disabled"] if isinstance(failure, dict) else []
+            if local:
+                memory = bool(cfg_get(self.settings, "data_gate.conversation_memory", False))
+                self.notice("cloud_fallback", user_messages.cloud_fallback(provider, memory), level="warning",
+                            min_interval=0)
+        except Exception as exc:  # noqa: BLE001 — Regel 4: eine Meldung darf nie eine Antwort verhindern
+            logger.debug("Hinweis zum Cloud-Rückfall fehlgeschlagen: %s", exc)
 
     def _explain_fallback(self, result: dict) -> dict:
         """Beta 1.3: hat KEIN Modell geantwortet, steht im Chat nicht mehr

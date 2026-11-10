@@ -1168,6 +1168,27 @@ def test_no_local_outage_message_in_other_situations(result, failure):
     assert sent(core) == []
 
 
+def test_a_cloud_answer_after_a_local_failure_always_gets_a_notice():
+    """Nutzer-Entscheidung 2026-11-10: Gemischt, das lokale Modell fällt aus -> der Cloud-Anbieter antwortet weiter
+    (auch auf Persönliches), aber zu jeder solchen Antwort kommt ein Hinweis."""
+    core = make_spy_core(has_claude=False)
+    core.router = MagicMock()
+    core.router.last_failure.return_value = {"local": ["unreachable"], "claude": None}
+    core._note_local_fallback({"text": "x", "source": "cloud-groq"})
+    core._note_local_fallback({"text": "y", "source": "cloud-groq"})
+    notices = [m for m in sent(core) if m["type"] == "system_notice"]
+    assert [n["code"] for n in notices] == ["cloud_fallback", "cloud_fallback"]      # jede solche Antwort
+    assert notices[0]["text"] == ("Das lokale Modell hat nicht geantwortet — diese Antwort kam von Groq "
+                                  "(ohne Gedächtnis-Inhalte, bekannte Namen als Platzhalter).")
+    core.broadcast.reset_mock()
+    for failure, result in (({"local": []}, {"text": "x", "source": "cloud-groq"}),            # Cloud zuerst gewollt
+                            ({"local": ["disabled"]}, {"text": "x", "source": "cloud-groq"}),  # lokal bewusst aus
+                            ({"local": ["unreachable"]}, {"text": "x", "source": "cloud-groq", "fast": True})):  # Vordertür
+        core.router.last_failure.return_value = failure
+        core._note_local_fallback(result)
+    assert sent(core) == []
+
+
 def test_local_outage_message_never_raises():
     core = make_spy_core(has_claude=True)
     core.router = MagicMock()

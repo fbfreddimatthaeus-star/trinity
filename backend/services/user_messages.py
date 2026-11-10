@@ -71,6 +71,17 @@ def local_unavailable(has_claude: bool) -> str:
     return "Lokales KI-Modell nicht verfügbar und kein API Key hinterlegt — ich kann gerade nicht antworten."
 
 
+_PROVIDER_NAMES = {"groq": "Groq", "openrouter": "OpenRouter", "gemini": "Gemini", "openai": "OpenAI",
+                   "mistral": "Mistral", "perplexity": "Perplexity", "together_ai": "Together AI", "cohere": "Cohere"}
+
+
+def cloud_fallback(provider: str, with_memory: bool) -> str:
+    """Nutzer-Entscheidung 2026-11-10: antwortet nach einem Ausfall des lokalen Modells ein Cloud-Anbieter (Gemischt),
+    geht das weiter — aber nie still."""
+    sent = "mit Gedächtnis-Inhalten" if with_memory else "ohne Gedächtnis-Inhalte, bekannte Namen als Platzhalter"
+    return f"Das lokale Modell hat nicht geantwortet — diese Antwort kam von {_PROVIDER_NAMES.get(provider, provider)} ({sent})."
+
+
 # --- Arbeitsspeicher (1.6) ---
 def ram_low(available_gb: float) -> str:
     return (
