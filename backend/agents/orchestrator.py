@@ -79,6 +79,7 @@ from backend.agents.web_research_agent import extract_url
 from backend.services import language, self_optimize, user_messages
 from backend.services.config import get as cfg_get
 from backend.services.data_gate import register_safe_system_prompt
+from backend.services.crypto_pay import parse_wallet_command
 from backend.services.payments import parse_budget
 # Jev-Prinzip: StageCommand lebt seit 2026-09-25 im zentralen Entscheidungs-
 # Katalog (decisions.py) — hier weiter importierbar wie bisher.
@@ -453,6 +454,9 @@ def classify_intent(text: str) -> str:
     # vor den Stichwörtern — "zeig mir meine Ziele" enthielte sonst "zeig mir".
     if parse_goal_command(text) is not None:
         return "goal"
+    # Zieldatei 4.6 (2026-11-10): „Zahle 2 USDC an 0x… für …“, „Wie viel ist im Wallet?“ — feste Muster, kein Modell
+    if parse_wallet_command(text) is not None:
+        return "wallet"
     # Fugu/Colibri (2026-09-25): "denk gründlich nach", "frag das große Modell".
     if parse_deep_command(text) is not None:
         return "deep"
@@ -949,6 +953,34 @@ class Orchestrator:
             else:
                 self.payments.offer_budget(goal["slug"], budget, goal.get("title", topic))
                 msg += f" Das Budget von {budget} € gilt erst, wenn du es bestätigst — die Knöpfe stehen im Chat."
+        return {"chat": msg, "speech": msg}
+
+    def handle_wallet(self, text: str) -> dict:
+        """Zieldatei 4.6: Überweisung läuft IMMER über die Rückfrage (kein Ziel, also kein Budget); Kontostand lesen."""
+        command = parse_wallet_command(text) or {}
+        payments = self.payments
+        if payments is None or not cfg_get(payments.settings, "wallet.enabled", False):
+            msg = "Das Wallet ist aus. Einschalten kannst du es im Panel Wallet."
+            return {"chat": msg, "speech": msg}
+        from backend.services import wallet
+        if command.get("action") == "balance":
+            address, money = wallet.address(), wallet.balances(payments.settings)
+            if address is None:
+                msg = "Es gibt noch kein Wallet — anlegen im Panel Wallet."
+            elif money is None:
+                msg = f"Den Kontostand kann ich gerade nicht abrufen (Netz). Adresse: {address}"
+            else:
+                msg = (f"Im Wallet sind {money['usdc']:.2f} USDC und {money['eth']:.5f} ETH für Gebühren "
+                       f"({wallet.network(payments.settings)['label']}).")
+            return {"chat": msg, "speech": msg}
+        if not command.get("purpose"):
+            msg = "Wofür? Jede Zahlung braucht einen Zweck, zum Beispiel: „Zahle 2 USDC an 0x… für den Kurs“."
+            return {"chat": msg, "speech": msg}
+        entry = payments.request(purpose=command["purpose"], amount_usdc=command["amount"], recipient=command["to"],
+                                 kind="transfer")
+        msg = {"pending": "Ich frage dich vor der Überweisung — die Knöpfe stehen im Chat und in Telegram.",
+               "refused": f"Nicht überwiesen: {entry.get('reason', '')}"}.get(entry.get("status"),
+                                                                              entry.get("message", "Erledigt."))
         return {"chat": msg, "speech": msg}
 
     # ------------------------------------------------------------------

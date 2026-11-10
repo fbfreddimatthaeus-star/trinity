@@ -52,6 +52,7 @@ from backend.services.codebase_rag import CodebaseRAG
 from backend.services import (discover, front_door, keystore, layout_profile, ollama_repair, piper_voices, setup_profile,
                               tour, user_messages)
 from backend.services import attachments as file_attachments
+from backend.services import crypto_pay
 from backend.services import payments as payments_service
 from backend.services.colibri_service import ColibriService
 from backend.services.config import DEFAULT_PRIMARY_MODEL
@@ -754,6 +755,10 @@ class TrinityCore:
         except Exception as exc:  # noqa: BLE001 — Regel 4: Trinity startet auch ohne lesbare Buchungen
             logger.warning("Wallet-Buchungen nach dem Start nicht geprüft: %s", exc)
         self.orchestrator.payments = self.payments           # Ziel-Budget aus dem Chat („… bis 10 € ausgeben“)
+        # Plan-Schritt 4: Krypto-Wege (x402 gaslos, Überweisung mit Gas) und kostenpflichtige Quellen der Recherche
+        self.payments.executors.update({"x402": crypto_pay.x402_executor(settings),
+                                        "transfer": crypto_pay.transfer_executor(settings)})
+        self.web_research_agent.web_search.on_payment_required = self._paid_source_offer
         self.wake_word = WakeWordService(settings, on_wake=self._on_manual_wake)
 
         # Phase 7.3 — Game Modus: siehe _enter_game_mode()/_exit_game_mode()
@@ -3858,6 +3863,22 @@ class TrinityCore:
                                               data.get("eur"), str(data.get("title") or "")[:120], "hud")
         await self._reply(ws, {"type": "budget_result", "ok": ok, "goal": data.get("goal"), "message": message})
         await self._ws_wallet_budgets_get(ws, data)
+
+    def _paid_source_offer(self, url: str, response) -> None:
+        """4.6: Die Recherche traf auf eine kostenpflichtige Quelle (HTTP 402, x402) — nur mit eingeschaltetem Wallet
+        wird daraus ein Zahlungswunsch (immer mit Rückfrage, kein Ziel). Nach dem Bezahlen kommt die Quelle in den Chat."""
+        if not cfg_get(self.settings, "wallet.enabled", False):
+            return
+
+        def delivered(entry: dict, result: dict | None) -> None:
+            if result and result.get("result"):
+                text = re.sub(r"<[^>]+>", " ", str(result["result"].get("text") or ""))
+                text = re.sub(r"\s+", " ", text).strip()[:600]
+                self.broadcast({"type": "message", "role": "trinity",
+                                "text": f"Bezahlte Quelle geholt ({url}): {text}"})
+
+        crypto_pay.offer_payment(self.payments, self.settings, url, response, "Bezahlte Quelle für die Recherche",
+                                 on_done=delivered)
 
     async def _ws_wallet_budgets_get(self, ws, data) -> None:  # noqa: ARG002
         def collect() -> dict:

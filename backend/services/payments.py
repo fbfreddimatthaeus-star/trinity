@@ -237,6 +237,14 @@ class Payments:
         except Exception as exc:  # noqa: BLE001 — Regel 4: ein Fehler beim Senden darf nichts anderes kippen
             logger.warning("Zahlung %s fehlgeschlagen: %s", entry["id"], type(exc).__name__)
             result = {"ok": False, "error": "Senden fehlgeschlagen"}
+        if result.get("pending"):
+            # gesendet, aber noch nicht bestätigt: zählt weiter als ausgegeben, nie als „fehlgeschlagen“
+            entry = wallet.record({**entry, "status": "sending", "tx": result.get("tx"),
+                                   "reason": str(result.get("error") or "")[:300]})
+            message = f"Überweisung gesendet, noch nicht bestätigt: {entry['reason']}"
+            self._tell(message, level="warning", code=f"payment-{entry['id']}")
+            self._finish_task(entry, None)
+            return {**entry, "message": message}
         if result.get("ok"):
             entry = wallet.record({**entry, "status": "paid", "tx": result.get("tx")})
             how = "aus dem Budget des Ziels" if entry.get("decided_by") == "budget" else "nach deiner Freigabe"

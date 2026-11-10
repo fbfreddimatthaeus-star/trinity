@@ -169,6 +169,7 @@ class WebSearchService:
         self._session.headers.update({"User-Agent": self.user_agent, "Accept-Language": "de,en;q=0.8"})
         # Einmal als Bot erkannt (Captcha-Seite) -> für diese Instanz nicht erneut versuchen.
         self.ddg_blocked = False
+        self.on_payment_required = None   # 4.6: Rückruf (url, response) bei HTTP 402 — setzt TrinityCore, wenn es ein Wallet gibt
 
     # ------------------------------------------------------------------
     def _timeout(self, deadline: float | None) -> float:
@@ -317,6 +318,14 @@ class WebSearchService:
             return "", ""
         try:
             with self._session.get(url, timeout=self._timeout(deadline), stream=True, allow_redirects=True) as r:
+                if r.status_code == 402 and self.on_payment_required is not None and is_public_http_url(r.url):
+                    # Zieldatei 4.6: kostenpflichtige Quelle (x402) — wird ein Zahlungswunsch mit Rückfrage, die
+                    # Recherche läuft ohne sie weiter; nach dem Bezahlen kommt die Quelle über den Rückruf
+                    try:
+                        self.on_payment_required(r.url, r)
+                    except Exception as exc:  # noqa: BLE001 — Regel 4
+                        logger.debug("Zahlungswunsch für %s nicht gestellt: %s", url, exc)
+                    return "", ""
                 r.raise_for_status()
                 if not is_public_http_url(r.url):
                     return "", ""

@@ -838,3 +838,26 @@ Gesucht wurden alle Adressen im Code, die nicht auf diesem PC liegen (Backend, E
 - **Befund der automatischen Sicherheitsprüfung nach dem Commit (behoben):** Zwei gleichzeitige Zahlungswünsche hätten beide die Grenzen prüfen können, bevor einer gebucht war (TOCTOU), und damit gemeinsam das Tageslimit oder das Ziel-Budget überschritten. Jetzt laufen Prüfen und Buchen in einem Schritt unter einer Sperre, und „approved“ zählt sofort als ausgegeben (`wallet.COUNTED`). Test `test_two_payments_at_the_same_time_cannot_both_slip_under_the_daily_limit`. Backend 3158 passed.
 - **Arbeitsweise, Befund:** Ein Prüflauf des Commit-Stands über `git stash --keep-index` endete in einem Konflikt beim Zurückholen. Ich habe den Stand exakt aus dem Stash wiederhergestellt (Index aus `stash@{0}^2`, Arbeitsbaum über `git restore --source`; danach kein Unterschied zum Stash) und erst dann committet. Diesen Weg nutze ich nicht mehr.
 - **Nächster Schritt:** Plan-Schritt 4, Krypto-Wege (x402, Überweisung, Chat-Befehl).
+
+
+### 2026-11-10 — Krypto-Wege: x402 und USDC-Überweisung (Zieldatei 4.6, Plan-Schritt 4)
+
+- **`backend/services/crypto_pay.py`, selbst gebaut auf eth-account (Zieldatei 5.6):**
+  - **x402 nach Spezifikation v2** (`coinbase/x402`, `specs/x402-specification-v2.md`): Das Angebot steht im Kopf `PAYMENT-REQUIRED` (base64-JSON mit `accepts`). Trinity signiert eine gaslose USDC-Zahlung nach EIP-3009 (`TransferWithAuthorization`, EIP-712, `validAfter` jetzt − 60 s, `validBefore` jetzt + `maxTimeoutSeconds`, Nonce mit 32 Zufallsbytes) und schickt sie als `PAYMENT-SIGNATURE`. Die Quittung aus `PAYMENT-RESPONSE` kommt in die Buchung. v1 (`X-PAYMENT`, Angebot im Body) gibt es als Rückfall.
+  - **Das Angebot ist nicht vertrauenswürdig:** Es gilt nur mit Schema `exact`, genau dem eingestellten Netz (`eip155:8453` bzw. `eip155:84532`), genau der USDC-Adresse des Netzes und genau dessen EIP-712-Domain, mit Betrag > 0 und gültiger Empfänger-Adresse. Sonst wird nichts gezahlt. Nie ins lokale Netz.
+  - **Überweisung:** ERC-20 `transfer` (EIP-1559, Gas aus `eth_estimateGas` + 20 %), danach wartet Trinity bis zu 90 s auf die Quittung. Ist sie nicht bestätigt, bleibt die Buchung auf „sending“, zählt weiter als ausgegeben und nennt den Explorer-Link. Eine im Netz gescheiterte Überweisung (Status 0) wird als fehlgeschlagen gebucht.
+- **Einbau:**
+  - **Recherche:** Trifft `fetch_text` auf eine Seite mit HTTP 402 und das Wallet ist an, wird daraus ein Zahlungswunsch, immer mit Rückfrage (kein Ziel). Je Dienst wird höchstens einmal in der Stunde gefragt. Die Recherche läuft ohne die Quelle weiter. Nach dem „Ja“ kommen die ersten 600 Zeichen der bezahlten Quelle in den Chat.
+  - **Chat:** „Zahle 2,5 USDC an 0x… für …“ (auch „überweise“, „sende“) ist der neue Intent `wallet`, erkannt nach festen Mustern ohne Modell, und läuft immer über die Rückfrage. Ohne Zweck fragt Trinity „Wofür?“. Auf „Wie viel ist im Wallet?“ nennt Trinity USDC und ETH für Gas.
+- **Schutzliste:** dazu `crypto_pay.py`.
+- **Live geprüft, nur lesend:** Die echte Base- und Base-Sepolia-Schnittstelle antwortet, die Kettenkennungen stimmen (8453/84532), und die Token-Namen auf der Kette („USD Coin“ bzw. „USDC“) sind genau die EIP-712-Domains im Code.
+- **Nicht live geprüft:** eine echte Zahlung. Dafür braucht es Test-USDC auf Base Sepolia (Haltepunkt bei dir, siehe „Offen“).
+- **Tests:** neu `backend/tests/test_crypto_pay.py` (9):
+  - Angebot nur bei genau passendem Netz, Token und Domain; v1-Rückfall.
+  - Signatur von unserer Adresse, zurückgerechnet wie ein Facilitator; Kopfzeile nach Spezifikation.
+  - Ablauf mit nachgebildetem Dienst: erst nach „Ja“ signiert, kein Fragen-Schwall, Quelle wird nachgeliefert.
+  - Ablehnender Dienst und lokale Adressen.
+  - Überweisung: genau `transfer(an, Betrag)`, von uns signiert; Quittung, Status 0 und unbestätigt.
+  - Chat-Befehle und Intent, Verdrahtung in TrinityCore, Recherche mit 402.
+  - Backend 3167 passed; Electron 436; `settings.json` unverändert.
+- **Nächster Schritt:** Plan-Schritt 5, Oberfläche (Panel Wallet, Setup-Schritt mit den 12 Wörtern, Display-Ecke).
