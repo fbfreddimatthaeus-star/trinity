@@ -20,7 +20,7 @@ const Appearance = require("./renderer/appearance");
 // Reihenfolge nach Zieldatei Anhang D.4 (2026-11-09): Willkommen (Datenschutz, Lizenz, „mindestens 18“), Hardware und
 // Betriebsmodell, Verhalten, Aussehen, Mikrofon und Stimme, Schlüssel. Der Gedächtnis-Ordner steht nicht in D.4 — im
 // Erststart reicht der Standard (das Backend legt ihn an), „Einrichtung öffnen“ zeigt ihn weiter.
-const ALL_STEPS = ["welcome", "hardware", "behavior", "appearance", "microphone", "tts", "api_key", "vault"];
+const ALL_STEPS = ["welcome", "hardware", "behavior", "appearance", "microphone", "tts", "api_key", "vault", "wallet"];
 const TERMS_VERSION = "2026-11-09";   // Stand von Datenschutz-Entwurf und Lizenzhinweis, die das Setup zeigt
 // Verhalten beim Einstieg (D.5): nur Auswahlfelder, dazu optional ein Name
 const BEHAVIOR_OPTIONS = { address: ["du", "sie"], tone: ["locker", "sachlich"], length: ["kurz", "ausfuehrlich"] };
@@ -95,6 +95,9 @@ function stepsNeeded(settings, _opts = {}) {
   const engine = settings && settings.tts && settings.tts.engine;
   if (engine !== "xtts") steps.push("tts");
   if (!hasAnyCloudKey(settings)) steps.push("api_key");
+  // Zieldatei 4.6: Wallet einmal anbieten, nur bei einer frischen Installation (Betriebsmodell noch nie gewählt) — allein
+  // öffnet es den Assistenten nie; sonst über „Einrichtung öffnen“ oder das Panel Wallet
+  if (steps.includes("hardware") && setup.wallet_seen !== true) steps.push("wallet");
   return steps;
 }
 
@@ -282,6 +285,12 @@ function buildPatch(answers, { markCompleted = true, settings = {} } = {}) {
     if (!validBehavior(behavior)) errors.behavior = "Bitte wähle Anrede, Ton, Länge und Humor.";
     else if (name && !NAME_PATTERN.test(name)) errors.behavior = "Der Name darf nur Buchstaben, Leerzeichen, Punkt, Apostroph und Bindestrich enthalten (höchstens 40 Zeichen).";
     else patch.setup = { ...(patch.setup || {}), behavior: { ...behavior, name } };
+  }
+  // Wallet (Zieldatei 4.6): gesehen = nicht wieder anbieten; einschalten nur ab 18 (Selbstauskunft, gleicher Lauf zählt)
+  if (input.wallet !== undefined) {
+    patch.setup = { ...(patch.setup || {}), wallet_seen: true };
+    const adult = input.ageConfirmed === true || (settings && settings.setup && settings.setup.age_confirmed === true);
+    if (input.wallet && input.wallet.enabled === true && adult) patch.wallet = { enabled: true };
   }
   // Aussehen (D.6 Stufe 1): Voreinstellung, Akzentfarbe, Schriftgröße, Kontrast — unbekannte Werte werden Standard
   if (input.appearance !== undefined) patch.appearance = Appearance.sanitize(input.appearance);

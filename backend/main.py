@@ -52,7 +52,7 @@ from backend.services.codebase_rag import CodebaseRAG
 from backend.services import (discover, front_door, keystore, layout_profile, ollama_repair, piper_voices, setup_profile,
                               tour, user_messages)
 from backend.services import attachments as file_attachments
-from backend.services import crypto_pay
+from backend.services import crypto_pay, wallet_panel
 from backend.services import payments as payments_service
 from backend.services.colibri_service import ColibriService
 from backend.services.config import DEFAULT_PRIMARY_MODEL
@@ -334,6 +334,10 @@ PANEL_WS_HANDLERS = {
     "budget_decide": "_ws_budget_decide",
     "budget_set": "_ws_budget_set",
     "wallet_budgets_get": "_ws_wallet_budgets_get",
+    "wallet_get": "_ws_wallet_get",
+    "wallet_create": "_ws_wallet_create",
+    "wallet_check": "_ws_wallet_check",
+    "wallet_update": "_ws_wallet_update",
 }
 
 # Zieldatei 7.1 Kriterium 4 (2026-11-07): diese Aufgabenklassen wählt der Nutzer im Models-Panel (llm_routing)
@@ -3297,6 +3301,8 @@ class TrinityCore:
             self._display_clients.add(ws)
             for message in self.projection.snapshot_messages():
                 await self._reply(ws, message)
+            if cfg_get(self.settings, "wallet.enabled", False):          # 4.6: Finanz-Ecke gleich füllen
+                await self._reply(ws, await self._in_executor(wallet_panel.display_summary, self.settings))
         elif msg_type in ("projection_next", "projection_show", "projection_remove", "projection_clear"):
             await self._in_executor(self._handle_projection_control, msg_type, str(data.get("projection_id") or ""))
         elif msg_type == "projection_nodes":
@@ -3879,6 +3885,45 @@ class TrinityCore:
 
         crypto_pay.offer_payment(self.payments, self.settings, url, response, "Bezahlte Quelle für die Recherche",
                                  on_done=delivered)
+
+    # Plan-Schritt 5 (Zieldatei 4.6): Panel Wallet. Die 12 Wörter gehen genau einmal an GENAU das anfragende Fenster
+    # (_reply, nie broadcast), sie stehen in keinem Log und keinem Verlauf.
+    async def _ws_wallet_get(self, ws, data) -> None:  # noqa: ARG002
+        await self._reply(ws, await self._in_executor(wallet_panel.info, self.settings, self.payments))
+
+    async def _ws_wallet_create(self, ws, data) -> None:  # noqa: ARG002
+        from backend.services import wallet
+        try:
+            address, words = await self._in_executor(wallet.create)
+        except wallet.WalletError as exc:
+            await self._reply(ws, {"type": "wallet_result", "ok": False, "message": str(exc)})
+            return
+        self_optimize.log_event("wallet_created", address=address)
+        await self._reply(ws, {"type": "wallet_created", "address": address, "words": words,
+                               "positions": wallet.check_positions()})
+
+    async def _ws_wallet_check(self, ws, data) -> None:
+        from backend.services import wallet
+        raw = data.get("answers") if isinstance(data.get("answers"), dict) else {}
+        answers = {int(k): str(v) for k, v in raw.items() if str(k).isdigit()}
+        result = wallet.check_words(answers)
+        message = {True: "Richtig — die Wörter sind gesichert. Ich zeige sie nie wieder an.",
+                   False: "Das passt nicht. Schau noch einmal auf deinen Zettel.",
+                   None: "Die Prüfung ist vorbei. Ohne notierte Wörter lässt sich das Wallet nicht wiederherstellen."}[result]
+        await self._reply(ws, {"type": "wallet_check_result", "result": result, "message": message})
+
+    async def _ws_wallet_update(self, ws, data) -> None:
+        patch, message = wallet_panel.update(self.settings, data if isinstance(data, dict) else {})
+        ok = patch is not None and await self._in_executor(update_settings, patch)
+        if ok:
+            self.settings.setdefault("wallet", {}).update(patch["wallet"])
+            self_optimize.log_event("wallet_settings", keys=sorted(patch["wallet"]))
+            self.broadcast_display(await self._in_executor(wallet_panel.display_summary, self.settings))
+        elif patch is not None:
+            message = "Konnte die Einstellung nicht speichern."
+        await self._reply(ws, {"type": "wallet_result", "ok": bool(ok), "message": message})
+        # ohne Kontostand: der kostet zwei Netzabfragen, das Panel behält den letzten (balance_skipped)
+        await self._reply(ws, await self._in_executor(wallet_panel.info, self.settings, self.payments, False))
 
     async def _ws_wallet_budgets_get(self, ws, data) -> None:  # noqa: ARG002
         def collect() -> dict:
@@ -4813,12 +4858,19 @@ async def _game_mode_loop(core: TrinityCore) -> None:
 async def _wallet_expiry_loop(core: TrinityCore) -> None:
     """Zieldatei 4.6: eine Zahlungs-Rückfrage ohne Antwort verfällt — Schweigen ist nie Zustimmung (Regel ④)."""
     loop = asyncio.get_running_loop()
+    tick = 0
     while True:
         if cfg_get(core.settings, "wallet.enabled", False):
             try:
                 await loop.run_in_executor(None, core.payments.expire_stale)
             except Exception as exc:  # noqa: BLE001 — Regel 4
                 logger.debug("Ablauf der Zahlungs-Rückfragen übersprungen: %s", exc)
+            if tick % 5 == 0:          # Plan-Schritt 5: Kontostand für die Finanz-Ecke des Displays, alle 5 Minuten
+                try:
+                    core.broadcast_display(await loop.run_in_executor(None, wallet_panel.display_summary, core.settings))
+                except Exception as exc:  # noqa: BLE001 — Regel 4
+                    logger.debug("Wallet-Stand fürs Display übersprungen: %s", exc)
+        tick += 1
         await asyncio.sleep(60)
 
 

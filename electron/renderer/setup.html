@@ -309,6 +309,29 @@
       <p class="hint">Der Ordner wird angelegt, falls er noch nicht existiert.</p>
     </section>
 
+    <!-- Zieldatei 4.6 (Plan-Schritt 5): optional. Die 12 Wörter kommen genau einmal vom Backend und verschwinden, sobald
+         zwei Stellen richtig abgetippt sind; eingeschaltet wird nur nach bestandener Prüfung. -->
+    <section class="step" data-step="wallet" hidden>
+      <div class="count"></div>
+      <h1>Wallet (optional)</h1>
+      <p>Trinity kann ein eigenes Wallet bekommen (USDC auf Base), um Aufgaben zu erledigen, die Geld kosten. Vor jeder Zahlung fragt Trinity dich; ohne Rückfrage nur aus einem Budget, das du einem Ziel gibst. Grenzen: 5 € je Zahlung, 20 € am Tag, 50 € im Monat (änderbar). Aufladen machst du selbst.</p>
+      <p class="hint">Überspringen ist in Ordnung — anlegen kannst du es später im Panel „Wallet“.</p>
+      <button class="btn ghost" id="wallet-create" type="button">Wallet jetzt anlegen</button>
+      <div id="wallet-words" hidden>
+        <p class="hint" style="color:var(--danger)">Schreib diese 12 Wörter jetzt auf Papier. Trinity zeigt sie nur dieses eine Mal. Wer sie hat, hat das Geld.</p>
+        <ol id="wallet-word-list"></ol>
+        <p id="wallet-check-hint"></p>
+        <div class="row" id="wallet-check-row"></div>
+        <button class="btn ghost" id="wallet-check" type="button">Prüfen</button>
+      </div>
+      <label class="choice" id="wallet-enable-row" hidden>
+        <input type="checkbox" id="wallet-enable" />
+        <span class="title">Wallet einschalten</span>
+        <span class="desc">Ohne Haken bleibt es angelegt, aber aus; einschalten geht auch später im Panel „Wallet“.</span>
+      </label>
+      <div class="status" id="wallet-status" aria-live="polite"></div>
+    </section>
+
     <section class="step" data-step="tts" hidden>
       <div class="count"></div>
       <h1>Sprachausgabe</h1>

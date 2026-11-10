@@ -221,6 +221,21 @@
   }
 
   // Älterer WS-Typ `stage` (URL, Vault-Notiz, Bild) — läuft über dieselbe Bühne
+  // Zieldatei 4.6 (Plan-Schritt 5): Finanz-Ecke unten links — Stand des Wallets statt des Trading-Platzhalters,
+  // nur solange das Wallet an ist; ohne Adresse, nur Betrag (wallet_panel.display_summary)
+  function renderWallet(data) {
+    const title = document.getElementById("finance-title");
+    const line = document.getElementById("finance-line");
+    if (!title || !line) return;
+    if (!data || !data.enabled) {
+      title.textContent = "Trading";
+      line.textContent = "nicht integriert (Langzeit-Ziel)";
+      return;
+    }
+    title.textContent = data.test ? "Wallet · Testnetz" : "Wallet";
+    line.textContent = data.locked ? "gesperrt" : (data.usdc === null || data.usdc === undefined ? "Stand gerade nicht abrufbar" : `${data.usdc} USDC`);
+  }
+
   function handleStage(msg) {
     if (msg.action === "clear") {
       projection.clear();
@@ -310,6 +325,8 @@
         handleStage(data);
       } else if (data.type === "task_update") {
         renderDisplayTasks(data.tasks);
+      } else if (data.type === "wallet_summary") {
+        renderWallet(data);
       }
     };
   }

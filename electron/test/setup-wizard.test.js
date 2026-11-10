@@ -40,10 +40,24 @@ describe("Wizard-Trigger: nur einmal, nur was noch fehlt (Reihenfolge nach Anhan
       behavior: { address: "du", tone: "locker", length: "kurz", humor: true, name: "" } },
   };
 
-  it("frische Installation zeigt Willkommen, Hardware, Verhalten, Aussehen, Mikrofon, Stimme, Schlüssel", () => {
+  it("frische Installation zeigt Willkommen, Hardware, Verhalten, Aussehen, Mikrofon, Stimme, Schlüssel, Wallet", () => {
     assert.equal(logic.wizardNeeded(FRESH, nothingExists), true);
     assert.deepEqual(logic.stepsNeeded(FRESH, nothingExists),
-      ["welcome", "hardware", "behavior", "appearance", "microphone", "tts", "api_key"]);
+      ["welcome", "hardware", "behavior", "appearance", "microphone", "tts", "api_key", "wallet"]);
+  });
+
+  it("das Wallet (Zieldatei 4.6) wird nur frischen Installationen einmal angeboten, öffnet den Assistenten nie allein", () => {
+    assert.deepEqual(logic.stepsNeeded({ ...DONE, setup: { ...DONE.setup, age_confirmed: false } }), ["welcome"]);
+    assert.ok(!logic.stepsNeeded({ ...FRESH, setup: { ...FRESH.setup, wallet_seen: true } }, nothingExists).includes("wallet"));
+    const done = { setup: { age_confirmed: true, operating_mode: "local", behavior: { address: "du", tone: "locker", length: "kurz", humor: true } },
+      appearance: { preset: "titanium" }, stt: { input_device: "Mikro" }, tts: { engine: "xtts" },
+      api_providers: { groq: { api_key: "@keystore" } } };
+    assert.deepEqual(logic.stepsNeeded(done, nothingExists), []);                       // nur Wallet offen: kein Assistent
+    const { patch } = logic.buildPatch({ wallet: { enabled: true }, ageConfirmed: true });
+    assert.equal(patch.setup.wallet_seen, true);
+    assert.deepEqual(patch.wallet, { enabled: true });
+    assert.equal(logic.buildPatch({ wallet: { enabled: true } }).patch.wallet, undefined);   // ohne 18+ nicht an
+    assert.equal(logic.buildPatch({ wallet: { enabled: false }, ageConfirmed: true }).patch.wallet, undefined);
   });
 
   it("der Gedächtnis-Ordner gehört nicht zum Erststart (D.4), „Einrichtung öffnen“ zeigt ihn weiter", () => {

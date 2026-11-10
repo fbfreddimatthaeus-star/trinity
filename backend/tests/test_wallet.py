@@ -61,7 +61,8 @@ def test_seed_and_key_are_blacked_out_by_the_gate_and_the_diagnostics(seeded):
 
 def test_selfdev_can_never_change_the_wallet():
     for path in ("backend/services/wallet.py", "backend/services/wallet_policy.py", "backend/services/keystore.py",
-                 "backend/services/payments.py", "backend/services/crypto_pay.py"):
+                 "backend/services/payments.py", "backend/services/crypto_pay.py",
+                 "backend/services/wallet_panel.py"):
         assert path in self_optimize.SELF_DEV_PROTECTED_PATHS
 
 

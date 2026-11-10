@@ -333,6 +333,54 @@
     }
   }
 
+  // ------------------------------------------------- Wallet (Zieldatei 4.6, optional)
+  let walletPositions = [];
+  let walletChecked = false;
+  function applyWallet(data) {
+    if (data.type === "wallet_result") {
+      setStatus($("wallet-status"), data.message || "", data.ok ? "ok" : "error");
+      return;
+    }
+    if (data.type === "wallet_created") {
+      const list = $("wallet-word-list");
+      while (list.firstChild) list.removeChild(list.firstChild);
+      for (const word of data.words || []) {
+        const li = document.createElement("li");
+        li.textContent = word;
+        list.appendChild(li);
+      }
+      walletPositions = Array.isArray(data.positions) ? data.positions : [];
+      $("wallet-check-hint").textContent = `Zur Kontrolle: tippe Wort ${walletPositions.join(" und Wort ")} von deinem Zettel ab.`;
+      const row = $("wallet-check-row");
+      while (row.firstChild) row.removeChild(row.firstChild);
+      for (const pos of walletPositions) {
+        const input = document.createElement("input");
+        input.type = "text";
+        input.dataset.position = String(pos);
+        input.placeholder = `Wort ${pos}`;
+        input.setAttribute("autocomplete", "off");
+        input.setAttribute("aria-label", `Wort Nummer ${pos}`);
+        row.appendChild(input);
+      }
+      $("wallet-words").hidden = false;
+      $("wallet-create").hidden = true;
+      return;
+    }
+    // wallet_check_result: richtig oder Prüfung vorbei -> Wörter weg, nie wieder angezeigt
+    setStatus($("wallet-status"), data.message || "", data.result === true ? "ok" : "error");
+    if (data.result !== false) {
+      const list = $("wallet-word-list");
+      while (list.firstChild) list.removeChild(list.firstChild);
+      $("wallet-words").hidden = true;
+      walletChecked = data.result === true;
+      $("wallet-enable-row").hidden = !walletChecked;
+    }
+  }
+  function sendWallet(payload) {
+    if (ws && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(payload));
+    else setStatus($("wallet-status"), "Trinity Backend startet noch… bitte gleich noch einmal.", "error");
+  }
+
   async function connect() {
     const url = await wsUrl();
     try {
@@ -354,6 +402,7 @@
         else if (data.type === "ollama_install_progress" || data.type === "ollama_install_done") applyOllamaInstall(data);
         else if (data.type === "mic_test_result") applyMicTest(data);
         else if (data.type === "piper_voice_progress" || data.type === "piper_voice_done") applyPiperVoice(data);
+        else if (data.type === "wallet_created" || data.type === "wallet_check_result" || data.type === "wallet_result") applyWallet(data);
       } catch (err) {
         /* ignorieren */
       }
@@ -507,6 +556,13 @@
         answers.ttsEngine = document.querySelector('input[name="tts"]:checked').value;
         answers.voice = voiceChoice();
         return true;
+      case "wallet":
+        if (!$("wallet-words").hidden) {
+          setStatus($("wallet-status"), "Bitte erst die zwei Wörter prüfen — sonst sind sie nirgends gesichert.", "error");
+          return false;
+        }
+        answers.wallet = { enabled: walletChecked && $("wallet-enable").checked };
+        return true;
       default:
         return true;
     }
@@ -643,6 +699,14 @@
 
     $("key-help").addEventListener("click", () => window.setupAPI.openExternal("https://console.anthropic.com/settings/keys"));
     $("ollama-install-btn").addEventListener("click", installOllama);
+    $("wallet-create").addEventListener("click", () => {
+      if (window.confirm("Wallet anlegen? Du bekommst gleich 12 Wörter, die du auf Papier notieren musst.")) sendWallet({ type: "wallet_create" });
+    });
+    $("wallet-check").addEventListener("click", () => {
+      const answers = {};
+      document.querySelectorAll("#wallet-check-row input").forEach((input) => { answers[input.dataset.position] = input.value.trim().toLowerCase(); });
+      sendWallet({ type: "wallet_check", answers });
+    });
     $("preview-de").addEventListener("click", () => previewVoice("de"));
     $("preview-en").addEventListener("click", () => previewVoice("en"));
     $("mic-test").addEventListener("click", testMicrophone);

@@ -18,6 +18,35 @@ describe("Wallet im HUD", () => {
     assert.match(app, /b\.disabled = true/);                                  // kein Doppelklick
   });
 
+  it("das Panel Wallet zeigt die Wörter nur bis zur Prüfung, löst nie selbst Zahlungen aus", () => {
+    const panel = read("panel-wallet.js");
+    assert.match(panel, /P\.register\("wallet", \{/);
+    assert.match(panel, /close\(\) \{\s*refs = null;\s*fresh = null;/);                 // Wörter weg mit dem Panel
+    assert.match(panel, /if \(data\.result !== false\) \{ fresh = null; render\(ctx\); \}/);
+    assert.match(panel, /ctx\.send\(\{ type: "wallet_check", answers \}\)/);
+    assert.ok(!/type: "wallet_pay|type: "payment_request/.test(panel));                // keine Zahlung aus dem Panel
+    assert.ok(!/\.innerHTML\s*=/.test(panel));
+    assert.match(read("index.html"), /data-panel="wallet"/);
+  });
+
+  it("Setup-Schritt Wallet: optional, Wörter weg nach der Prüfung, einschalten erst danach", () => {
+    const html = read("setup.html");
+    const js = read("setup.js");
+    assert.match(html, /<section class="step" data-step="wallet" hidden>/);
+    assert.match(html, /<label class="choice" id="wallet-enable-row" hidden>/);
+    assert.match(js, /\$\("wallet-enable-row"\)\.hidden = !walletChecked;/);
+    assert.match(js, /answers\.wallet = \{ enabled: walletChecked && \$\("wallet-enable"\)\.checked \};/);
+    assert.match(js, /Bitte erst die zwei Wörter prüfen/);
+    assert.ok(!/\.innerHTML\s*=/.test(js));
+  });
+
+  it("die Finanz-Ecke des Displays zeigt den Stand nur bei eingeschaltetem Wallet, ohne Adresse", () => {
+    const display = read("display.js");
+    assert.match(display, /data\.type === "wallet_summary"/);
+    assert.match(display, /title\.textContent = "Trading";/);                          // aus: wie bisher
+    assert.ok(!/address/.test(display.slice(display.indexOf("function renderWallet"), display.indexOf("function handleStage"))));
+  });
+
   it("das Goals-Panel setzt ein Budget nur nach Bestätigung und zeigt den Rest", () => {
     const goals = read("panel-goals.js");
     assert.match(goals, /type: "budget_set", goal: goal\.slug, eur, title: goal\.title/);

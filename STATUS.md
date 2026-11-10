@@ -861,4 +861,26 @@ Gesucht wurden alle Adressen im Code, die nicht auf diesem PC liegen (Backend, E
   - Chat-Befehle und Intent, Verdrahtung in TrinityCore, Recherche mit 402.
   - Backend 3167 passed; Electron 436; `settings.json` unverändert.
 - **Befunde der automatischen Sicherheitsprüfung nach dem Commit (behoben):** (1) Die bezahlte Anfrage folgte Weiterleitungen. Damit hätte die signierte Zahlung an einen anderen Host gehen können, auch nach innen. Jetzt gibt es keine Weiterleitungen (3xx = abgelehnt), der Name muss auf eine öffentliche Adresse auflösen (`resolve_public_address`, gegen DNS-Rebinding), und die Antwort wird gedeckelt gelesen (512 KB). (2) Ein 402-Body nach v1 wurde ungedeckelt gelesen; jetzt höchstens 64 KB. Tests ergänzt; Backend 3167 passed.
+- **Noch ein Befund der automatischen Sicherheitsprüfung (behoben in `a05de13`):** Zwischen Namensprüfung und Verbindung hätte ein Name umgebogen werden können (DNS-Rebinding). Die bezahlte x402-Anfrage geht jetzt über den vorhandenen `PublicOnlyProxy`, der den Namen selbst auflöst und sich nur mit genau der geprüften öffentlichen Adresse verbindet. `trust_env` ist aus, damit Proxy-Variablen der Umgebung ihn nicht umgehen.
 - **Nächster Schritt:** Plan-Schritt 5, Oberfläche (Panel Wallet, Setup-Schritt mit den 12 Wörtern, Display-Ecke).
+
+
+### 2026-11-10 — Oberfläche des Wallets: Panel, Setup-Schritt, Display-Ecke (Zieldatei 4.6, Plan-Schritt 5)
+
+- **Panel „Wallet“** (neuer Knopf in der linken Leiste, `panel-wallet.js`):
+  - **Anlegen:** Die 12 Wörter erscheinen genau einmal, mit Warnung (auf Papier notieren). Zur Kontrolle tippst du zwei vom Backend gewählte Stellen ab. Danach und beim Schließen des Panels sind sie aus dem Fenster verschwunden.
+  - **Bedienung:** an/aus (nur mit Wallet und Selbstauskunft „mindestens 18“), „Wallet sperren“, Netz (Base / Base Sepolia, mit Rückfrage), Adresse kopieren, Kontostand (USDC, ≈ €, ETH für Gebühren), ausgegeben heute und im Monat.
+  - **Einstellungen:** Grenzen (je Zahlung ≤ Tag ≤ Monat, 0–10 000 €), Freigabeliste (Domains oder `0x`-Adressen, höchstens 50, ungültige Einträge werden abgelehnt).
+  - **Übersicht:** offene Rückfragen mit „Zahlen“/„Nicht zahlen“ und die letzten 20 Buchungen.
+  - **Grenze:** Zahlungen auslösen kann das Panel nicht.
+- **Backend** (`backend/services/wallet_panel.py`, WS `wallet_get`, `wallet_create`, `wallet_check`, `wallet_update`): Die Wörter gehen nur als Antwort an das anfragende Fenster, nie als Broadcast, in kein Log und in keinen Verlauf. Nach einer Änderung liefert das Backend den Stand ohne neue Netzabfrage, das Panel behält den letzten Kontostand.
+- **Setup:** neuer Schritt „Wallet (optional)“ am Ende, nur bei einer frischen Installation (Betriebsmodell noch nie gewählt). Allein öffnet er den Assistenten nie, sonst gibt es ihn über „Einrichtung öffnen“. „Weiter“ geht erst, wenn die Wörter geprüft sind. Einschalten ist erst nach der Prüfung möglich und nur ab 18. Gespeichert wird `setup.wallet_seen`.
+- **Display:** Die Finanz-Ecke unten links zeigt bei eingeschaltetem Wallet „Wallet · 12.50 USDC“ (bzw. „Testnetz“ oder „gesperrt“), ohne Adresse, sonst wie bisher „Trading“. Aktualisiert wird beim Verbinden und alle 5 Minuten.
+- **Schutzliste:** dazu `wallet_panel.py`.
+- **Live im Sandkasten,** mit einem Schlüsselspeicher nur im Arbeitsspeicher (sonst hätte die Probe einen echten Eintrag `Trinity/wallet.seed` in der Windows-Anmeldeinformationsverwaltung angelegt). Danach geprüft: kein echter Eintrag.
+  - **Setup** (frische Installation): Schritt 8 von 8, 12 Wörter. „Weiter“ ohne Prüfung bleibt stehen, nach der Prüfung sind 0 Wörter im Fenster, eingeschaltet, `wallet.enabled` und `wallet_seen` gespeichert.
+  - **Panel:** angelegt und geprüft, Grenze je Zahlung 3 € gespeichert, ein ungültiger Eintrag der Freigabeliste abgelehnt, ein gültiger gespeichert, gesperrt; die Anzeige wechselt sofort.
+  - 0 Konsolenfehler.
+- **Nicht gebaut:** QR-Code der Adresse. Dafür bräuchte es eine Bibliothek; „Adresse kopieren“ reicht für das Aufladen.
+- **Tests:** neu `backend/tests/test_wallet_panel.py` (3) und in `electron/test/wallet-ui.test.js` (3), angepasst `setup-wizard.test.js` (Wallet-Schritt), `panels.test.js` (12 Knöpfe), `test_wallet.py`. Backend 3170 passed; Electron 441; `settings.json` unverändert.
+- **Nächster Schritt:** Plan-Schritt 6, Stufe Karte.
