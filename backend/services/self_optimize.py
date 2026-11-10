@@ -85,6 +85,8 @@ SELF_DEV_PROTECTED_PATHS = {
     "backend/services/crypto_pay.py",              # 4.6: x402 und Überweisung (signiert)
     "backend/services/wallet_panel.py",            # 4.6: was das HUD am Wallet ändern darf
     "backend/services/card_pay.py",                # 4.6: Stufe Karte (Kartendaten, Checkout)
+    "backend/services/day_cycle.py",               # 11.6: wann Trinity schläft — nie von ihr selbst gelockert
+    "backend/services/sleep_review.py",            # 11.6: Belegprüfung der Korrekturen an den Fakten
     "backend/run_supervised.py",
     "config/settings.json",
     "config/settings.example.json",

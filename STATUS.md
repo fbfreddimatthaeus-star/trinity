@@ -937,4 +937,29 @@ Gesucht wurden alle Adressen im Code, die nicht auf diesem PC liegen (Backend, E
 - **Meine Leitplanken in 11.6:** Korrekturen nur mit wörtlichem Beleg aus gespeicherten Gesprächen (gegen Erfundenes des 7B), höchstens 5 je Nacht. Neue Schlüsse nur als „EINSCHÄTZUNG“ getrennt von den Fakten. Die Prüfung der eigenen Antworten wird ein Bericht, keine Selbstentwicklung. Nie angefasst werden `identity.md`, Sicherheitskern, Einstellungen, Code, Zahlungen und Nachrichten nach außen. Alles läuft lokal.
 - **Hinweis zu `CLAUDE.md`:** Dort steht „[FAKTEN] … nie komprimiert“. Das bleibt so; 11.6 erlaubt Korrekturen, kein Zusammenfassen.
 - **Nächster Schritt:** Zustände und Herzschlag, danach der Schlaf selbst.
+
+
+### 2026-11-10/11 — Tageszyklus gebaut: Standby mit Herzschlag, Schlaf mit belegten Korrekturen (Zieldatei 11.6)
+
+- **`backend/services/day_cycle.py`:**
+  - **Zustände:** arbeiten, Standby, schlafen.
+  - **Standby** nach 15 min Ruhe (ohne Turn, Spiel oder Aufgabe, über `quiet_for`): Trinity entlädt die lokalen Modelle (`unload_all`) und pausiert Modellvergleich (Fugu) und Codebase-Lernen (`background_idle`). Die Ziel-Prüfungen laufen weiter.
+  - **Herzschlag** alle 15 min im Standby und im Schlaf, eine Vollprüfung: Modell-Dienst, Gedächtnis-Ordner beschreibbar, ≥ 2 GB Speicherplatz, ≥ 1 GB Arbeitsspeicher, `settings.json` lesbar, Schlüsselspeicher, bei eingeschaltetem Wallet das Base-Netz. Jedes Problem wird einmal gemeldet, nach Erholung wieder.
+  - **Schlaf** höchstens einmal am Tag: im Fenster 02:00–05:00 nach 30 min Ruhe, sonst nach 3 h, oder auf Befehl. Danach geht Trinity in den Standby. Jede Eingabe weckt sie (`touch` in `handle_user_text` und `process_turn`) und bricht einen Schlaf zwischen zwei Schritten ab.
+  - **Bericht:** Beim ersten Kontakt danach ein Satz zum Schlafbericht.
+- **`backend/services/sleep_review.py`** (nur lokal, `local_only`):
+  - **Ablauf:** Sicherung der Fakten-Datei (`memory/sleep_backups/<Datum>/`), dann exakt Doppeltes entfernen (fester Code), dann korrigieren.
+  - **Korrigieren:** eine Frage je Fakt an das lokale Modell (nur für Fakten mit Wortbezug zu den Gesprächen der letzten 7 Tage, höchstens 20). Angenommen wird nur ein **Ersetzen** mit wörtlichem Beleg, der inhaltlich zum Fakt passt; auch der neue Fakt muss sich auf den Beleg stützen. Höchstens 5 je Nacht.
+  - **Eigene Fehler:** aus Widerspruch des Nutzers („nein“, „falsch“, „stimmt nicht“ …) und aus Antworten ohne Modell (fester Code).
+  - **Einschätzungen:** höchstens 3, in `Schlaf/Einschätzungen.md` mit „EINSCHÄTZUNG“, nie in den Fakten.
+  - **Bericht** in `Schlaf/<Datum>.md`. `undo` nimmt jede Korrektur einzeln zurück.
+- **Live-Befund mit qwen2.5:7b (korrigiert):** Mit einer nummerierten Liste verwechselte das Modell die Nummern. Es löschte „trinkt morgens Kaffee“ mit dem Beleg zum Jobwechsel und „Elektriker“ mit dem Beleg zum Tee; zum Schluss waren 3 von 4 Fakten weg. Die Prüfung „Beleg steht wörtlich da“ allein reichte nicht. Nach dem Umbau (eine Frage je Fakt, Beleg muss zum Fakt passen, nur Ersetzen) liefert dieselbe Probe genau: Doppeltes entfernt, „Kaffee“ → „trinkt morgens Tee statt Kaffee“, „Elektriker“ → „Lehrer an einer Berufsschule“, beide mit passendem Beleg. „Bamberg → Nürnberg“ hat sie verpasst — lieber eine Korrektur zu wenig als ein zerstörter Fakt.
+- **Chat:** „Geh schlafen“ (auch „Trinity, geh jetzt schlafen“, „Schlaf jetzt“) und „Was hast du im Schlaf gemacht?“ / „Schlafbericht“ (Intent `sleep`). „Ich gehe jetzt schlafen“ bleibt ein Gespräch.
+- **HUD:** neues Panel „Schlaf“ (Zustand, Herzschlag mit allen Prüfungen, „Jetzt schlafen“, Bericht der letzten Nacht mit „Rückgängig“ je Korrektur, eigene Fehler, Einschätzungen). In der Kopfzeile steht „Trinity Standby“ bzw. „schläft“, solange sie nicht arbeitet.
+- **Einstellungen:** `cycle.*` und `sleep.*` in `settings.example.json`. Ohne Eintrag gelten die Vorgaben, also auch auf deiner Instanz nach dem nächsten Start. Abschalten mit `cycle.enabled: false` bzw. `sleep.enabled: false`.
+- **Schutzliste:** dazu `day_cycle.py` und `sleep_review.py` — Trinity kann ihre eigenen Belegprüfungen nicht lockern.
+- **Live im Sandkasten:** Panel offen, „Geh schlafen“ im Chat → Schlaf mit dem echten Modell → Kopfzeile „Standby“. „Hallo“ weckt, die Kopfzeile verschwindet, Hinweis „Ich habe geschlafen: 0 Korrektur(en) … Bericht: Schlaf/2026-11-11.md …“. 0 Konsolenfehler. Echte Dateien unberührt (kein `memory/day_cycle.json`, kein `Schlaf/` in deinem Vault, `settings.json` gleich).
+- **Nicht live geprüft:** ein Schlaf in einer echten Nacht und der Herzschlag über Stunden.
+- **Tests:** neu `backend/tests/test_day_cycle.py` (11, darunter der Live-Befund als Regressionstest) und `electron/test/sleep-ui.test.js` (2), angepasst `test_main_longterm.py`, `panels.test.js` (13 Knöpfe), `conftest.py` (Zustand und Sicherungen umgeleitet, die echte Datei bewacht). Backend 3189 passed; Electron 445; `settings.json` unverändert.
+- **Nächster Schritt:** keiner offen aus dem Auftrag Tageszyklus.
 - **Nächster Schritt (Wallet):** keiner offen aus dem Wallet-Auftrag. Offen bei dir: die vier Haltepunkte oben, der Commit des Entwicklermodus samt `identity.md`-Vorlage, die vier Vorschläge der Bestandsaufnahme.

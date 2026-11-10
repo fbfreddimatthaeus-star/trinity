@@ -240,5 +240,5 @@ def test_background_loops_run_one_round_without_crashing(monkeypatch):
     asyncio.run(one_round(main_module._fugu_loop))
     core.goal_agent.run_due_reviews.assert_called_once()
     core.fugu_router.train.assert_called_once()
-    core.fugu.maybe_background_eval.assert_called_once_with(core.is_idle)
+    core.fugu.maybe_background_eval.assert_called_once_with(core.background_idle)   # 11.6: nicht im Standby
     core.colibri.maybe_stop_idle.assert_called_once()

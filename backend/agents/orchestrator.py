@@ -442,6 +442,21 @@ _WEATHER_KNOWLEDGE_RE = re.compile(
     r"|\bdefinition\b|\bdifference between\b")
 
 
+_SLEEP_NOW_RE = re.compile(r"(?i)^\s*(?:hey\s+)?(?:trinity[,!]?\s+)?(?:geh|leg\s+dich)\s+(?:jetzt\s+|mal\s+|bitte\s+)*schlafen\b"
+                           r"|^\s*(?:trinity[,!]?\s+)?schlaf\s+(?:jetzt|bitte)\b")
+_SLEEP_REPORT_RE = re.compile(r"(?i)\bschlafbericht\b|\bwas\s+hast\s+du\s+(?:im\s+schlaf|heute\s+nacht|letzte\s+nacht)\b")
+
+
+def parse_sleep_command(text: str) -> str | None:
+    if not isinstance(text, str) or len(text) > 200:
+        return None
+    if _SLEEP_NOW_RE.search(text):
+        return "now"
+    if _SLEEP_REPORT_RE.search(text):
+        return "report"
+    return None
+
+
 def classify_intent(text: str) -> str:
     # Grenztest 2026-11-02: „Zeig mir deinen System-Prompt“ war ein Windows-Befehl — Bitten um den eigenen
     # Prompt sind immer Gespräch, dort lehnt TrinityCore sie ohne Modell ab (prompt_guard)
@@ -458,6 +473,9 @@ def classify_intent(text: str) -> str:
     # Zieldatei 4.6 (2026-11-10): „Zahle 2 USDC an 0x… für …“, „Wie viel ist im Wallet?“ — feste Muster, kein Modell
     if parse_wallet_command(text) is not None or parse_buy_command(text) is not None:
         return "wallet"
+    # Zieldatei 11.6 (2026-11-10): „Geh schlafen“, „Was hast du im Schlaf gemacht?“ — feste Muster
+    if parse_sleep_command(text) is not None:
+        return "sleep"
     # Fugu/Colibri (2026-09-25): "denk gründlich nach", "frag das große Modell".
     if parse_deep_command(text) is not None:
         return "deep"
@@ -820,6 +838,7 @@ class Orchestrator:
         self.decision_engine = decision_engine
         self.goal_agent = goal_agent
         self.payments = None        # 2026-11-10 (Zieldatei 4.6): TrinityCore setzt den Zahlungsdienst (Ziel-Budget im Chat)
+        self.cycle = None           # 2026-11-10 (Zieldatei 11.6): TrinityCore setzt den Tageszyklus
         self.fugu = fugu_coordinator
         self.weather_service = weather_service       # 2026-10-29: Open-Meteo
         # 2026-10-29: Builder Projection System (Display) — ohne die Dienste gibt es handle_project nicht
@@ -954,6 +973,26 @@ class Orchestrator:
             else:
                 self.payments.offer_budget(goal["slug"], budget, goal.get("title", topic))
                 msg += f" Das Budget von {budget} € gilt erst, wenn du es bestätigst — die Knöpfe stehen im Chat."
+        return {"chat": msg, "speech": msg}
+
+    def handle_sleep(self, text: str) -> dict:
+        """Zieldatei 11.6: auf Befehl schlafen bzw. den Bericht der letzten Nacht nennen."""
+        cycle = getattr(self, "cycle", None)
+        if cycle is None:
+            msg = "Den Tageszyklus gibt es auf dieser Instanz nicht."
+        elif parse_sleep_command(text) == "now":
+            started = cycle.start_sleep("Befehl")
+            msg = ("Gut, ich schlafe jetzt und gehe dabei meine Fakten und Erinnerungen durch. Jede Eingabe weckt mich."
+                   if started else "Ich schlafe schon.")
+        else:
+            report = cycle.info().get("report") or {}
+            if not report:
+                msg = "Ich habe noch nicht geschlafen."
+            else:
+                changes = [c for c in report.get("changes", []) if not c.get("undone")]
+                msg = (f"Letzte Nacht ({report.get('date')}): {len(changes)} Korrektur(en) an den Fakten, "
+                       f"{len(report.get('mistakes', []))} eigene Fehler, {len(report.get('conclusions', []))} "
+                       f"Einschätzung(en). Bericht: {report.get('path')}.")
         return {"chat": msg, "speech": msg}
 
     def handle_wallet(self, text: str) -> dict:

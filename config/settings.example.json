@@ -440,5 +440,18 @@
     },
     "allowlist": [],
     "approval_timeout_min": 30
+  },
+  "cycle": {
+    "enabled": true,
+    "standby_after_min": 15,
+    "heartbeat_min": 15
+  },
+  "sleep": {
+    "enabled": true,
+    "window": "02:00-05:00",
+    "idle_min": 30,
+    "fallback_idle_hours": 3,
+    "max_changes": 5,
+    "conclusions": true
   }
 }

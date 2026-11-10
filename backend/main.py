@@ -52,7 +52,7 @@ from backend.services.codebase_rag import CodebaseRAG
 from backend.services import (discover, front_door, keystore, layout_profile, ollama_repair, piper_voices, setup_profile,
                               tour, user_messages)
 from backend.services import attachments as file_attachments
-from backend.services import card_pay, crypto_pay, wallet_panel
+from backend.services import card_pay, crypto_pay, day_cycle, sleep_review, wallet_panel
 from backend.services import payments as payments_service
 from backend.services.colibri_service import ColibriService
 from backend.services.config import DEFAULT_PRIMARY_MODEL
@@ -340,6 +340,10 @@ PANEL_WS_HANDLERS = {
     "wallet_update": "_ws_wallet_update",
     "wallet_card_set": "_ws_wallet_card_set",
     "wallet_card_remove": "_ws_wallet_card_remove",
+    # 2026-11-10 — Tageszyklus (Zieldatei 11.6)
+    "cycle_get": "_ws_cycle_get",
+    "sleep_now": "_ws_sleep_now",
+    "sleep_undo": "_ws_sleep_undo",
 }
 
 # Zieldatei 7.1 Kriterium 4 (2026-11-07): diese Aufgabenklassen wählt der Nutzer im Models-Panel (llm_routing)
@@ -766,6 +770,10 @@ class TrinityCore:
                                         "transfer": crypto_pay.transfer_executor(settings),
                                         "card": card_pay.card_executor(settings)})       # Plan-Schritt 6
         self.web_research_agent.web_search.on_payment_required = self._paid_source_offer
+        # Zieldatei 11.6 (2026-11-10): Tageszyklus — arbeiten, Standby mit Herzschlag, schlafen (nur lokal)
+        self.cycle = day_cycle.DayCycle(self, settings,
+                                        sleeper=lambda abort: sleep_review.run(self, self.settings, abort))
+        self.orchestrator.cycle = self.cycle
         self.wake_word = WakeWordService(settings, on_wake=self._on_manual_wake)
 
         # Phase 7.3 — Game Modus: siehe _enter_game_mode()/_exit_game_mode()
@@ -1277,6 +1285,7 @@ class TrinityCore:
         Generierung (über den Callback), nicht erst wenn diese Methode
         zurückkehrt — ein Aufrufer, der das Ergebnis danach verwirft (siehe
         `_make_stream_broadcaster` abandon_event), muss das selbst abfangen."""
+        self._wake_cycle()                                  # 11.6: jede Eingabe weckt aus Standby oder Schlaf
         if task_type in ("research", "complex") and fast_local_reason(text) in (
                 "persoenlich", "pronomen", "gedaechtnis", "trinity", "lang", "anschluss"):
             # S2 mit Groq (2026-10-22, echt): "Was weißt du über meine Hobbys?" gilt dem Stichwort nach als Recherche,
@@ -2119,6 +2128,7 @@ class TrinityCore:
             result = self._process_file_turn(text, attachments, speak)
             self._after_turn(text, "file", result, source="file", attachments=attachments)
             return result
+        self._wake_cycle()
         self.broadcast({"type": "message", "role": "user", "text": text})
         # Sprache dieses Gesprächs für Stimme und Rückmeldungen: kurze Antworten ("Eight legs.", "Spotify
         # geöffnet.") verraten ihre Sprache nicht bzw. kommen aus festen deutschen Texten
@@ -3946,6 +3956,21 @@ class TrinityCore:
                                "message": "Karte entfernt, Kartenzahlung ist aus." if removed else "Konnte die Karte nicht entfernen."})
         await self._reply(ws, await self._in_executor(wallet_panel.info, self.settings, self.payments, False))
 
+    # Zieldatei 11.6: Panel „Schlaf“ — Zustand, Herzschlag, Bericht der letzten Nacht, Rücknahme je Korrektur
+    async def _ws_cycle_get(self, ws, data) -> None:  # noqa: ARG002
+        await self._reply(ws, self.cycle.info())
+
+    async def _ws_sleep_now(self, ws, data) -> None:  # noqa: ARG002
+        started = self.cycle.start_sleep("Knopf")
+        await self._reply(ws, {"type": "sleep_result", "ok": started,
+                               "message": "Ich schlafe jetzt — jede Eingabe weckt mich." if started else "Ich schlafe schon."})
+
+    async def _ws_sleep_undo(self, ws, data) -> None:
+        change_id = data.get("id") if isinstance(data.get("id"), str) else ""
+        ok, message = await self._in_executor(sleep_review.undo, self.memory, change_id)
+        await self._reply(ws, {"type": "sleep_result", "ok": ok, "message": message})
+        await self._reply(ws, self.cycle.info())
+
     async def _ws_wallet_budgets_get(self, ws, data) -> None:  # noqa: ARG002
         def collect() -> dict:
             budgets = {slug: {"eur": entry.get("eur"), "left": str(self.payments.budget_left(slug))}
@@ -4081,6 +4106,23 @@ class TrinityCore:
         await self._reply(ws, {"type": "feedback_saved", "turn_id": turn_id, "rating": rating, "ok": valid})
 
     # --- Hintergrund-Hilfen (2026-09-25) ----------------------------------
+    def _wake_cycle(self) -> None:
+        cycle = getattr(self, "cycle", None)
+        if cycle is not None:
+            try:
+                cycle.touch()
+            except Exception as exc:  # noqa: BLE001 — Regel 4: Aufwecken darf nie eine Antwort verhindern
+                logger.debug("Tageszyklus nicht geweckt: %s", exc)
+
+    def quiet_for(self, minutes: float) -> bool:
+        """11.6: so lange nichts los (keine Eingabe, kein Turn, kein Spiel, keine Aufgabe)?"""
+        return self.is_idle(minutes)
+
+    def background_idle(self, min_idle_minutes: float = 0.0) -> bool:
+        """11.6: Modellvergleich und Codebase-Lernen nur beim Arbeiten — der Standby spart Strom."""
+        cycle = getattr(self, "cycle", None)
+        return (cycle is None or cycle.background_allowed()) and self.is_idle(min_idle_minutes)
+
     def is_idle(self, min_idle_minutes: float = 0.0) -> bool:
         """Darf Trinity jetzt im Hintergrund arbeiten (Ziel-Prüfung, Fugu-
         Vergleich)? Nicht im Game Modus, nicht während eines Turns, einer
@@ -4876,6 +4918,18 @@ async def _game_mode_loop(core: TrinityCore) -> None:
         await asyncio.sleep(core.game_mode.check_interval_seconds)
 
 
+async def _day_cycle_loop(core: TrinityCore) -> None:
+    """Zieldatei 11.6: jede Minute prüfen, ob Trinity in den Standby oder schlafen geht; Herzschlag im Standby."""
+    loop = asyncio.get_running_loop()
+    await asyncio.sleep(60)
+    while True:
+        try:
+            await loop.run_in_executor(None, core.cycle.tick)
+        except Exception as exc:  # noqa: BLE001 — Regel 4
+            logger.debug("Tageszyklus übersprungen: %s", exc)
+        await asyncio.sleep(60)
+
+
 async def _wallet_expiry_loop(core: TrinityCore) -> None:
     """Zieldatei 4.6: eine Zahlungs-Rückfrage ohne Antwort verfällt — Schweigen ist nie Zustimmung (Regel ④)."""
     loop = asyncio.get_running_loop()
@@ -4965,7 +5019,7 @@ async def _rag_learning_loop(core: TrinityCore) -> None:
     loop = asyncio.get_running_loop()
     while True:
         try:
-            if core.codebase_learner.due():
+            if core.codebase_learner.due() and core.cycle.background_allowed():   # 11.6: nicht im Standby
                 result = await loop.run_in_executor(None, core.codebase_learner.run_learning_cycle)
                 core.learning_status = result
                 core.broadcast({"type": "learning_status", **result})
@@ -5001,7 +5055,7 @@ async def _fugu_loop(core: TrinityCore, interval_seconds: float = 300.0, first_d
         try:
             if core.fugu_router.enabled and core.fugu_router.due():
                 await loop.run_in_executor(None, core.fugu_router.train)
-            await loop.run_in_executor(None, core.fugu.maybe_background_eval, core.is_idle)
+            await loop.run_in_executor(None, core.fugu.maybe_background_eval, core.background_idle)
             await loop.run_in_executor(None, core.colibri.maybe_stop_idle)
         except Exception as exc:  # noqa: BLE001
             logger.debug("Fugu-Hintergrundlauf übersprungen: %s", exc)
@@ -5088,6 +5142,7 @@ async def main_async() -> None:
     asyncio.create_task(_game_mode_loop(core))
     asyncio.create_task(_self_dev_expiry_loop(core))
     asyncio.create_task(_wallet_expiry_loop(core))
+    asyncio.create_task(_day_cycle_loop(core))
     asyncio.create_task(_rag_startup(core))
     asyncio.create_task(_rag_learning_loop(core))
     asyncio.create_task(_goal_engine_loop(core))
