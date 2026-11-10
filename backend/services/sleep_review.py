@@ -60,12 +60,20 @@ def _with_facts(text: str, facts: list[str]) -> str:
     return "\n".join(out).rstrip() + "\n"
 
 
+def _user_lines(text: str) -> list[str]:
+    """Nur was der Nutzer selbst gesagt hat (**User:**-Zeilen). Selbstprüfung 2026-11-11: Trinitys eigene Antworten
+    können Text von Webseiten enthalten (Recherche) — eine präparierte Seite dürfte sonst einen „Beleg“ liefern."""
+    return [line.split(":**", 1)[1].strip() for line in text.splitlines()
+            if line.startswith("**User:**") and line.split(":**", 1)[1].strip()]
+
+
 def _corpus(memory) -> str:
-    """Gespeicherte Gespräche der letzten Tage (Sitzung von heute und Archiv) + Nachrichten des Nutzers."""
-    parts = [memory._read("Sessions/HEUTE.md")]
+    """Was der Nutzer in den letzten Tagen gesagt hat (Sitzung von heute, Archiv, Interaktions-Log) — nie Trinitys
+    eigene Antworten."""
+    parts = _user_lines(memory._read("Sessions/HEUTE.md"))
     today = datetime.now().date()
     for days in range(CORPUS_DAYS + 1):
-        parts.append(memory._read(f"Sessions/{(today - timedelta(days=days)).isoformat()}.md"))
+        parts.extend(_user_lines(memory._read(f"Sessions/{(today - timedelta(days=days)).isoformat()}.md")))
     for entry in self_optimize._read_interactions()[-300:]:
         if entry.get("type") == "interaction" and entry.get("user_text"):
             parts.append(str(entry["user_text"]))

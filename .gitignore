@@ -34,6 +34,12 @@ memory/optimize_queue.json
 memory/builder_graph.json
 memory/fugu_router.json
 memory/self_dev_rhythm.json
+# 2026-11-10: Wallet-Buchungen (Zieldatei 4.6), Tageszyklus mit Schlafbericht und Sicherungen der Fakten (11.6) —
+# persönliche Daten, nie ins Repo
+memory/wallet_ledger.json
+memory/day_cycle.json
+memory/sleep_backups/
+memory/*.tmp
 memory/versions/*
 !memory/versions/.gitkeep
 outputs/*

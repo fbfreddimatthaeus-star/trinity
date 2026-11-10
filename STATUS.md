@@ -961,5 +961,10 @@ Gesucht wurden alle Adressen im Code, die nicht auf diesem PC liegen (Backend, E
 - **Live im Sandkasten:** Panel offen, „Geh schlafen“ im Chat → Schlaf mit dem echten Modell → Kopfzeile „Standby“. „Hallo“ weckt, die Kopfzeile verschwindet, Hinweis „Ich habe geschlafen: 0 Korrektur(en) … Bericht: Schlaf/2026-11-11.md …“. 0 Konsolenfehler. Echte Dateien unberührt (kein `memory/day_cycle.json`, kein `Schlaf/` in deinem Vault, `settings.json` gleich).
 - **Nicht live geprüft:** ein Schlaf in einer echten Nacht und der Herzschlag über Stunden.
 - **Tests:** neu `backend/tests/test_day_cycle.py` (11, darunter der Live-Befund als Regressionstest) und `electron/test/sleep-ui.test.js` (2), angepasst `test_main_longterm.py`, `panels.test.js` (13 Knöpfe), `conftest.py` (Zustand und Sicherungen umgeleitet, die echte Datei bewacht). Backend 3189 passed; Electron 445; `settings.json` unverändert.
+- **Selbstprüfung des Commits** (die automatische Sicherheitsprüfung brach mit HTTP 429 ab, Log: `C:\Users\Administrator\.claude\security\log.txt`):
+  - (1) **Persönliche Daten nicht in `.gitignore`:** `memory/wallet_ledger.json`, `memory/day_cycle.json` (Schlafbericht mit alten und neuen Fakten) und `memory/sleep_backups/` waren nicht ausgeschlossen. Ein `git add -A` hätte sie ins Repo gebracht. Committet war nichts davon, denn ich committe nur einzelne Dateien. Jetzt ausgeschlossen, dazu `memory/*.tmp`.
+  - (2) **Belege aus Trinitys eigenen Antworten:** Die können Text von Webseiten enthalten (Recherche). Eine präparierte Seite hätte so einen „Beleg“ liefern können, der einen Fakt umschreibt. Jetzt zählen nur Sätze des Nutzers (`**User:**`-Zeilen und das Interaktions-Log). Test `test_only_the_users_own_words_count_as_evidence`.
+  - **Hinweis:** Der Standby entlädt alle Modelle in Ollama, auch die anderer Programme (wie der Spielmodus).
+  - Backend 3190 passed.
 - **Nächster Schritt:** keiner offen aus dem Auftrag Tageszyklus.
 - **Nächster Schritt (Wallet):** keiner offen aus dem Wallet-Auftrag. Offen bei dir: die vier Haltepunkte oben, der Commit des Entwicklermodus samt `identity.md`-Vorlage, die vier Vorschläge der Bestandsaufnahme.
