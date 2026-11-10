@@ -19,7 +19,7 @@ Die Lizenztexte der Python-Pakete liegen in deren `*.dist-info`-Ordnern, die von
 | Spracherkennung faster-whisper (Modell `medium` von Systran) | Download beim ersten Start (Hugging Face) | kopiert | MIT |
 | kokoro-Stimme (`.tts_models/kokoro/`) | nicht von `install.bat` geladen | kopiert | Apache-2.0 |
 | Piper-Stimmen (`.tts_models/piper/`, aus den Releases von k2-fsa/sherpa-onnx) | `install.bat` lädt Kerstin, weitere auf Knopfdruck im Setup (SHA-256 geprüft) | kopiert | Stimmen CC0, darin eSpeak-NG-Daten (GPL-3.0) |
-| Bibliotheken des Displays (nur bei Projektionen) | vom CDN, wenn etwas projiziert wird | ebenso | siehe Display |
+| Bibliotheken des Displays (`electron/renderer/vendor/`) | im Repository (seit 11.11.) | kopiert | siehe Display, Lizenztext je Ordner in `LICENSE.txt` |
 
 ## Modelle
 
@@ -44,7 +44,7 @@ Die optionalen Modelle lädt Trinity erst, wenn die Funktion zum ersten Mal genu
 
 ## Display (nur bei Projektionen)
 
-Das Display lädt diese Bibliotheken nur, wenn etwas projiziert wird, mit fester Version und Integritäts-Hash von cdnjs bzw. jsDelivr: three.js r128 (MIT), Vega 5, Vega-Lite 5, vega-embed 6, vega-interpreter (BSD-3-Clause), Leaflet 1.9 (BSD-2-Clause), DOMPurify 3 (Apache-2.0 oder MPL-2.0), marked 12 (MIT), highlight.js 11 (BSD-3-Clause). Kartenkacheln kommen von OpenStreetMap (Daten ODbL, Namensnennung wird angezeigt) oder Stadia Maps.
+Diese Bibliotheken liegen seit 11.11. unverändert unter `electron/renderer/vendor/` (Eigenbau vor Fremddienst, Zieldatei 5.6), jeweils mit dem Lizenztext in `LICENSE.txt`. Das Display lädt sie nur, wenn etwas projiziert wird, und prüft dabei den Integritäts-Hash des Originals: three.js r128 mit GLTFLoader und OrbitControls (MIT), Vega 5.30, Vega-Lite 5.21, vega-embed 6.26, vega-interpreter 1.0.5 (BSD-3-Clause), Leaflet 1.9.4 mit seinen Bildern (BSD-2-Clause), DOMPurify 3.1.6 (Apache-2.0 oder MPL-2.0), marked 12.0.2 (MIT), highlight.js 11.9.0 mit dem Stil atom-one-dark (BSD-3-Clause). Aus dem Netz kommen nur noch die Kartenkacheln, von OpenStreetMap (Daten ODbL, Namensnennung wird angezeigt) oder Stadia Maps.
 
 ## Python-Pakete nach Lizenz
 

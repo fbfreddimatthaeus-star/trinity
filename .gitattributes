@@ -4,3 +4,7 @@
 # Rechners ab (Beta-Tester klonen mit unbekannter Git-Konfiguration).
 *.bat text eol=crlf
 *.cmd text eol=crlf
+
+# Mitgelieferte Display-Bibliotheken (Zieldatei 5.6): Bytes muessen dem SRI-Hash in
+# projection-view.js entsprechen, deshalb nie Zeilenenden umwandeln.
+electron/renderer/vendor/** binary

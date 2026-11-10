@@ -209,12 +209,15 @@ describe("TrinityOS Display — display.html lädt keine Remote-Ressourcen und t
     }
   });
 
-  it("script-src: nur lokal plus cdnjs/jsdelivr — nie unsafe-eval oder unsafe-inline", () => {
+  it("script-src/style-src: nur lokal (Bibliotheken mitgeliefert) — kein CDN, nie unsafe-eval", () => {
     const cspMatch = htmlSrc.match(
       /<meta[^>]+http-equiv=["']Content-Security-Policy["'][^>]*content=(["'])((?:(?!\1)[\s\S])+)\1/i
     );
     const scriptSrc = cspMatch[2].match(/script-src([^;]*)/)[1].trim().split(/\s+/);
-    assert.deepStrictEqual(scriptSrc, ["'self'", "https://cdnjs.cloudflare.com", "https://cdn.jsdelivr.net"]);
+    assert.deepStrictEqual(scriptSrc, ["'self'"]);
+    const styleSrc = cspMatch[2].match(/style-src([^;]*)/)[1].trim().split(/\s+/);
+    assert.deepStrictEqual(styleSrc, ["'self'", "'unsafe-inline'"]);
+    assert.ok(!/cdnjs|jsdelivr|unpkg/.test(cspMatch[2]), "kein CDN in der CSP (Eigenbau vor Fremddienst 5.6)");
     assert.ok(!/unsafe-eval/.test(cspMatch[2]), "unsafe-eval darf nie in der CSP stehen (Vega läuft mit Interpreter)");
     assert.match(cspMatch[2], /connect-src\s+ws:\/\/localhost:8765\s+blob:\s+data:;/, "WS weiter nur zu localhost");
   });
@@ -255,18 +258,28 @@ describe("TrinityOS Display — stage-Modus (Bildschirm 2 als Bühne) rendert si
     assert.match(projectionSrc, /closest\("a"\)\) event\.preventDefault\(\)/);
   });
 
-  it("lädt Viewer-Bibliotheken nur mit fester Version und SRI-Hash von cdnjs/jsdelivr", () => {
+  it("lädt Viewer-Bibliotheken nur mitgeliefert aus vendor/, jede mit stimmendem SRI-Hash", () => {
+    const crypto = require("node:crypto");
     const entries = [...projectionSrc.matchAll(/\{\s*(src|css):\s*"([^"]+)",\s*integrity:\s*"([^"]+)"\s*\}/g)];
-    assert.ok(entries.length >= 13, `erwartet alle Bibliotheken mit Hash, gefunden: ${entries.length}`);
-    for (const [, , url, hash] of entries) {
-      assert.match(url, /^https:\/\/(cdnjs\.cloudflare\.com\/ajax\/libs\/[\w.-]+\/r?\d[\w.]*\/|cdn\.jsdelivr\.net\/npm\/[\w.-]+@\d+\.\d+\.\d+\/)/,
-        `keine feste Version oder fremder Host: ${url}`);
-      assert.match(hash, /^sha384-[A-Za-z0-9+/]{64}$/, `kein gültiger SRI-Hash: ${url}`);
+    assert.ok(entries.length >= 14, `erwartet alle Bibliotheken mit Hash, gefunden: ${entries.length}`);
+    for (const [, , rel, hash] of entries) {
+      assert.match(rel, /^vendor\/[\w.-]+-r?\d[\w.]*\/[\w.-]+\.(js|css)$/, `nicht mitgeliefert oder ohne Version: ${rel}`);
+      // Bytes der Datei müssen dem Hash des Originals vom CDN entsprechen (sonst bricht der Browser ab) —
+      // .gitattributes hält vendor/ binär, ein Klon mit core.autocrlf würde sonst CRLF einsetzen.
+      const data = fs.readFileSync(path.join(ROOT, "renderer", rel));
+      assert.strictEqual(`sha384-${crypto.createHash("sha384").update(data).digest("base64")}`, hash, `Hash passt nicht: ${rel}`);
     }
-    const urls = projectionSrc.match(/https:\/\/(cdnjs|cdn\.jsdelivr)[^"]+/g) || [];
-    assert.strictEqual(urls.length, entries.length, "jede Bibliotheks-Adresse braucht einen Hash");
+    assert.ok(!/https:\/\/(cdnjs|cdn\.jsdelivr|unpkg)/.test(projectionSrc), "keine CDN-Adresse mehr im Viewer");
     assert.match(projectionSrc, /node\.integrity = entry\.integrity;/);
-    assert.match(projectionSrc, /node\.crossOrigin = "anonymous";/);
+    const attrs = fs.readFileSync(path.join(ROOT, "..", ".gitattributes"), "utf-8");
+    assert.match(attrs, /^electron\/renderer\/vendor\/\*\* binary$/m);
+    // Leaflet-Bilder (Marker, Ebenen) liegen neben der CSS, Lizenzen neben jeder Bibliothek
+    for (const name of ["marker-icon.png", "marker-icon-2x.png", "marker-shadow.png", "layers.png", "layers-2x.png"]) {
+      assert.ok(fs.existsSync(path.join(ROOT, "renderer", "vendor", "leaflet-1.9.4", "images", name)), name);
+    }
+    for (const dir of new Set(entries.map(([, , rel]) => rel.split("/")[1]))) {
+      assert.ok(fs.existsSync(path.join(ROOT, "renderer", "vendor", dir, "LICENSE.txt")), `Lizenz fehlt: ${dir}`);
+    }
   });
 
   it("Vega läuft mit dem Ausdrucks-Interpreter (kein eval, kein unsafe-eval nötig)", () => {

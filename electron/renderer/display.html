@@ -12,14 +12,15 @@
      frame-src '*' erlaubt das eigentliche Feature ("zeig mir <URL> auf
      Bildschirm 2" — ohne Wildcard könnte keine beliebige Nutzer-URL gezeigt
      werden). default-src bleibt 'none', jede Ausnahme einzeln benannt.
-     Builder Projection System (2026-10-29, Nutzer-Auftrag): script-src/
-     style-src zusätzlich cdnjs + jsdelivr für die Viewer-Bibliotheken
-     (Three.js, Vega, Leaflet, marked, DOMPurify, highlight.js) — nur mit fester
-     Version und Integritäts-Hash, geladen von projection-view.js; kein
-     'unsafe-eval' (Vega läuft mit dem Ausdrucks-Interpreter). img-src: die
+     Builder Projection System (2026-10-29, Nutzer-Auftrag): die Viewer-
+     Bibliotheken (Three.js, Vega, Leaflet, marked, DOMPurify, highlight.js)
+     liegen seit 2026-11-11 unter vendor/ (Eigenbau vor Fremddienst, Zieldatei
+     5.6) — script-src/style-src nur noch 'self', kein CDN mehr; geladen von
+     projection-view.js mit Integritäts-Hash; kein 'unsafe-eval' (Vega läuft
+     mit dem Ausdrucks-Interpreter). img-src: die
      Kartenkacheln (OSM, Stadia mit Schlüssel) und blob: (Texturen in GLB-
      Modellen); media-src für Videos; connect-src blob:/data: für GLTFLoader. -->
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' https://cdnjs.cloudflare.com https://cdn.jsdelivr.net; style-src 'self' 'unsafe-inline' https://cdnjs.cloudflare.com; font-src 'self'; img-src 'self' data: blob: https://tile.openstreetmap.org https://tiles.stadiamaps.com; media-src 'self' file: blob: https:; frame-src *; connect-src ws://localhost:8765 blob: data:;" />
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data: blob: https://tile.openstreetmap.org https://tiles.stadiamaps.com; media-src 'self' file: blob: https:; frame-src *; connect-src ws://localhost:8765 blob: data:;" />
 <link rel="stylesheet" href="fonts/fonts.css" />
 <title>TrinityOS Display</title>
 <style>

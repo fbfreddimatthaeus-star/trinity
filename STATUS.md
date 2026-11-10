@@ -781,7 +781,7 @@ Gesucht wurden alle Adressen im Code, die nicht auf diesem PC liegen (Backend, E
 | StackExchange API | Code-Recherche | Suchbegriff | behalten |
 | Sketchfab | 3D-Modelle für den zweiten Bildschirm | Suchbegriff | behalten: Inhalte |
 | OpenStreetMap, Stadia Maps | Kartenkacheln im Display | Kartenausschnitt | behalten: Offline-Karten wären mehrere GB |
-| cdnjs, jsdelivr | three.js-Viewer für 3D-Modelle im Display | Abruf der Bibliothek (IP-Adresse) | **ersetzen:** die drei Dateien (MIT) im Repo mitliefern, dann lädt das Display nichts mehr von außen |
+| cdnjs, jsdelivr | Viewer-Bibliotheken des Displays (3D, Statistik, Karte, Dokument) | Abruf der Bibliothek (IP-Adresse) | **ersetzt am 11.11.:** alle 12 Bibliotheken (nicht nur three.js) liegen im Repo, das Display lädt nichts mehr von dort |
 | ollama.com, GitHub Releases | Ollama-Installer, Piper-Stimmen | einmaliger Download | behalten: Signatur bzw. SHA-256 geprüft |
 | Hugging Face | faster-whisper, sd-turbo, openWakeWord-Modelle | einmaliger Download | behalten |
 | python.org, nodejs.org, pip, npm | Installation | Downloads | behalten |
@@ -969,3 +969,12 @@ Gesucht wurden alle Adressen im Code, die nicht auf diesem PC liegen (Backend, E
   - (3) **Befund der automatischen Sicherheitsprüfung zu (2), behoben:** Auch die `**User:**`-Zeilen im Markdown der Sitzungen sind nicht sicher. Eine mehrzeilige Antwort von Trinity, etwa mit Webseiten-Text, kann eine Zeile „**User:** …“ enthalten und sähe dann wie ein Satz des Nutzers aus; der Parser des Gedächtnisses (`_ENTRY_RE`) trennt genauso. Belege kommen jetzt nur noch aus dem strukturierten Interaktions-Log (`user_text`, die letzten 300 Eingaben), das Markdown wird für Belege nicht mehr gelesen. Grenze: Text, den Claude im Tagestest eintippt, steht ebenfalls als `user_text` im Log; der Tagestest ist aus. Backend 3190 passed.
 - **Nächster Schritt:** keiner offen aus dem Auftrag Tageszyklus.
 - **Nächster Schritt (Wallet):** keiner offen aus dem Wallet-Auftrag. Offen bei dir: die vier Haltepunkte oben, der Commit des Entwicklermodus samt `identity.md`-Vorlage, die vier Vorschläge der Bestandsaufnahme.
+
+### 2026-11-11 — Display lädt nichts mehr von CDNs (Vorschlag 1 der Bestandsaufnahme, Zieldatei 5.6)
+
+- **Dein OK:** „ja zu allen vier Vorschlägen“. Die Bestandsaufnahme sprach von „drei Dateien three.js“. Tatsächlich lud das Display 12 Bibliotheken von cdnjs und jsDelivr: three.js r128 mit GLTFLoader und OrbitControls, Vega, vega-interpreter, Vega-Lite, vega-embed, Leaflet (JS und CSS), DOMPurify, marked, highlight.js (JS und Stil). Alle liegen jetzt unter `electron/renderer/vendor/`, dazu die 5 Bilder von Leaflet und je Ordner `LICENSE.txt`.
+- **Herkunft geprüft:** Jede Datei wurde einmal vom CDN geladen und gegen den SRI-Hash geprüft, der schon in `projection-view.js` stand. Bei einer Abweichung wäre abgebrochen worden, alle 14 Einträge passten. Die Hashes bleiben im Code: Der Browser prüft sie weiter (live gegengeprüft, eine Datei mit falschem Hash wird auch unter `file://` blockiert).
+- **Geändert:** In `projection-view.js` zeigen die Einträge auf `vendor/…`, `crossOrigin` und `referrerPolicy` entfallen. In der CSP von `display.html` stehen `script-src`/`style-src` nur noch auf `'self'`, ohne cdnjs und jsDelivr. `.gitattributes` setzt `electron/renderer/vendor/** binary`, denn ein Klon mit `core.autocrlf` (wie hier) würde sonst CRLF einsetzen und jeden Hash brechen. `THIRD_PARTY_NOTICES.md` und `DATENSCHUTZ.md` angepasst. Aus dem Netz kommen im Display nur noch Kartenkacheln, Wikipedia-Bilder und Sketchfab-Einbettungen.
+- **Tests:** `trinity-display.test.js`: CSP ohne CDN; jede Bibliothek liegt in `vendor/`, ihre Bytes stimmen mit dem Hash überein, die `.gitattributes`-Regel steht, Leaflet-Bilder und Lizenzen sind vorhanden. Live in einem eigenen Electron-Fenster mit `display.html` (ohne Backend, ohne echte Einstellungen): Statistik, Karte, 3D-Modell (glTF) und Markdown erscheinen. Geladen wurden 13 Dateien aus `vendor/`, keine Anfrage an ein CDN, keine CSP- oder SRI-Fehler. Die Screenshots sind angesehen.
+- **Größe:** etwa 1,9 MB im Repo.
+- **Nächster Schritt:** Vorschlag 3, lokale Bild-Analyse mit `llava:13b`.

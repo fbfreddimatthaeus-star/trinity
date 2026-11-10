@@ -5,50 +5,51 @@
 // `stage`-Typ). Der alte Inhalt blendet in 200 ms aus, danach der neue in 400 ms ein.
 //
 // Sicherheit:
-// - Bibliotheken nur bei Bedarf, nur von cdnjs (jsdelivr für die drei Dateien, die cdnjs nicht hat), mit fester
-//   Version UND Integritäts-Hash (SRI) — stimmt der Hash nicht, führt der Browser die Datei nicht aus.
+// - Bibliotheken nur bei Bedarf, mitgeliefert unter vendor/ (2026-11-11, Eigenbau vor Fremddienst 5.6: das Display
+//   lädt nichts mehr von cdnjs/jsDelivr). Jede Datei mit Integritäts-Hash (SRI) des Originals vom CDN — stimmt der
+//   Hash nicht, führt der Browser die Datei nicht aus; electron/test/trinity-display.test.js prüft die Hashes.
 // - Markdown und SVG gehen nur durch DOMPurify ins DOM (RETURN_DOM_FRAGMENT), nie über innerHTML. Ohne DOMPurify
-//   (offline) zeigt das Display Markdown als reinen Text und SVG als <img> (dort laufen keine Skripte).
+//   (Datei fehlt) zeigt das Display Markdown als reinen Text und SVG als <img> (dort laufen keine Skripte).
 // - Vega läuft mit dem Ausdrucks-Interpreter (ast + expressionInterpreter) — kein eval, die CSP bleibt ohne
 //   'unsafe-eval'. Links in Markdown navigieren nie (das Display-Fenster bliebe sonst auf der fremden Seite).
 (() => {
   const LIBS = {
     three: [
-      { src: "https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js",
+      { src: "vendor/three-r128/three.min.js",
         integrity: "sha384-CI3ELBVUz9XQO+97x6nwMDPosPR5XvsxW2ua7N1Xeygeh1IxtgqtCkGfQY9WWdHu" },
-      { src: "https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/loaders/GLTFLoader.js",
+      { src: "vendor/three-r128/GLTFLoader.js",
         integrity: "sha384-fljlqkjWlmSFjkESkQvm77heIZpoWmXEOzlCA7kOpGUH+95Zk0yGfQieWM2q136E" },
-      { src: "https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js",
+      { src: "vendor/three-r128/OrbitControls.js",
         integrity: "sha384-wagZhIFgY4hD+7awjQjR4e2E294y6J2HSnd8eTNc15ZubTeQeVRZwhQJ+W6hnBsf" },
     ],
     vega: [
-      { src: "https://cdnjs.cloudflare.com/ajax/libs/vega/5.30.0/vega.min.js",
+      { src: "vendor/vega-5.30.0/vega.min.js",
         integrity: "sha384-em7CHpJd+SsMugVFf6TY7AKQcLWMcbPhD84hmNK8o6WFDkK+2uHSUQRVQV1/w827" },
-      { src: "https://cdn.jsdelivr.net/npm/vega-interpreter@1.0.5/build/vega-interpreter.min.js",
+      { src: "vendor/vega-interpreter-1.0.5/vega-interpreter.min.js",
         integrity: "sha384-9LanOUB60Mnbvh+fwRI/G5STHUPkO7uZitLePc1jEQdjQWSQy34Oc+TzpdvXTIh2" },
-      { src: "https://cdnjs.cloudflare.com/ajax/libs/vega-lite/5.21.0/vega-lite.min.js",
+      { src: "vendor/vega-lite-5.21.0/vega-lite.min.js",
         integrity: "sha384-GhkD6ks9/zgY1m5EFOUZWz/vMVMUFF/92DL61RZc+B42J8osL+jNufKv68bNHHZ2" },
-      { src: "https://cdnjs.cloudflare.com/ajax/libs/vega-embed/6.26.0/vega-embed.min.js",
+      { src: "vendor/vega-embed-6.26.0/vega-embed.min.js",
         integrity: "sha384-TqXb8su49m5OnEpKGO8m+VrgHesrUxyP22HgpXi4hnh1Hm43dXroiSYemNf5D8lv" },
     ],
     leaflet: [
-      { css: "https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css",
+      { css: "vendor/leaflet-1.9.4/leaflet.min.css",
         integrity: "sha384-c6Rcwz4e4CITMbu/NBmnNS8yN2sC3cUElMEMfP3vqqKFp7GOYaaBBCqmaWBjmkjb" },
-      { src: "https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js",
+      { src: "vendor/leaflet-1.9.4/leaflet.min.js",
         integrity: "sha384-NElt3Op+9NBMCYaef5HxeJmU4Xeard/Lku8ek6hoPTvYkQPh3zLIrJP7KiRocsxO" },
     ],
     purify: [
-      { src: "https://cdnjs.cloudflare.com/ajax/libs/dompurify/3.1.6/purify.min.js",
+      { src: "vendor/dompurify-3.1.6/purify.min.js",
         integrity: "sha384-+VfUPEb0PdtChMwmBcBmykRMDd+v6D/oFmB3rZM/puCMDYcIvF968OimRh4KQY9a" },
     ],
     markdown: [
-      { src: "https://cdnjs.cloudflare.com/ajax/libs/dompurify/3.1.6/purify.min.js",
+      { src: "vendor/dompurify-3.1.6/purify.min.js",
         integrity: "sha384-+VfUPEb0PdtChMwmBcBmykRMDd+v6D/oFmB3rZM/puCMDYcIvF968OimRh4KQY9a" },
-      { src: "https://cdnjs.cloudflare.com/ajax/libs/marked/12.0.2/marked.min.js",
+      { src: "vendor/marked-12.0.2/marked.min.js",
         integrity: "sha384-/TQbtLCAerC3jgaim+N78RZSDYV7ryeoBCVqTuzRrFec2akfBkHS7ACQ3PQhvMVi" },
-      { src: "https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/highlight.min.js",
+      { src: "vendor/highlight.js-11.9.0/highlight.min.js",
         integrity: "sha384-F/bZzf7p3Joyp5psL90p/p89AZJsndkSoGwRpXcZhleCWhd8SnRuoYo4d0yirjJp" },
-      { css: "https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/styles/atom-one-dark.min.css",
+      { css: "vendor/highlight.js-11.9.0/atom-one-dark.min.css",
         integrity: "sha384-oaMLBGEzBOJx3UHwac0cVndtX5fxGQIfnAeFZ35RTgqPcYlbprH9o9PUV/F8Le07" },
     ],
   };
@@ -109,12 +110,10 @@
         node.async = false;
       }
       node.integrity = entry.integrity;
-      node.crossOrigin = "anonymous";
-      node.referrerPolicy = "no-referrer";
       node.onload = () => resolve();
       node.onerror = () => {
         loaded.delete(key);
-        reject(new Error(`Bibliothek nicht geladen (offline?): ${key.split("/").pop()}`));
+        reject(new Error(`Bibliothek nicht geladen (Datei fehlt oder Hash falsch): ${key.split("/").pop()}`));
       };
       document.head.appendChild(node);
     });
