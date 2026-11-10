@@ -156,6 +156,11 @@ Führe die Datei per **Doppelklick** aus, oder tippe `.\install.bat` (mit Punkt 
   Mit `"prompt": "… {text} …"` statt `"answer"` antwortet das lokale Modell mit der Vorlage. Dafür braucht der Skill zusätzlich das Recht `"model.local"`.
   Mit `"action": "research"` oder `"action": "weather"` (optional `"query": "… {text} …"`) nutzt ein Skill Trinitys Recherche oder Wetterdienst. Das braucht das Recht `"service.research"` bzw. `"service.weather"`. Nach außen geht dann nur die Suchfrage bzw. der Ort.
 - **Trinity lernt, welches Modell wofür am besten ist:** Unter jeder Antwort kannst du mit 👍/👎 bewerten. Daraus (und aus Korrekturen wie „nein, das stimmt nicht“) lernt ein kleiner Router, welches Modell welche Art Frage am besten beantwortet. Er beobachtet zunächst nur („Schatten“-Modus); im Models-Panel siehst du, was er gelernt hat, und kannst ihn aktiv schalten.
+- **Eigenes Wallet für Aufgaben, die Geld kosten** (im Standard aus, nur ab 18): Links **„Wallet“** → „Wallet anlegen“. Die 12 Wiederherstellungs-Wörter erscheinen **nur einmal** — schreib sie auf Papier. Aufladen machst du selbst: USDC (Netz Base) an die angezeigte Adresse, für Überweisungen etwas ETH für Gebühren.
+  - **Vor jeder Zahlung fragt Trinity** (Hinweis mit „Ja“/„Nein“ im Chat und in Telegram). Ohne Antwort wird nicht gezahlt.
+  - **Ohne Rückfrage** nur aus einem **Budget**, das du einem Ziel gibst (Panel „Ziele“ → „Budget setzen“, oder im Chat „Neues Ziel: …, du darfst dafür bis 10 € ausgeben“ und dann bestätigen), nur an **freigegebene Empfänger** und innerhalb deiner **Grenzen** (Vorgabe 5 € je Zahlung, 20 € am Tag, 50 € im Monat, änderbar). Jede Zahlung meldet Trinity sofort.
+  - **Wege:** Dienste mit Bezahl-Schnittstelle (x402, z. B. bezahlte Quellen bei der Recherche), „Zahle 2 USDC an 0x… für …“, und mit deiner eigenen virtuellen Karte aus der Bank-App (Limit dort einstellen) „Kaufe https://shop.de/kasse für 12,50 € für …“ — nur auf freigegebenen Shops, die Bestätigung machst du in der Bank-App. Sonst bereitet Trinity den Kauf nur vor.
+  - **„Wallet sperren“** im Panel stoppt alle Zahlungen sofort.
 
 ## Was noch nicht geht
 

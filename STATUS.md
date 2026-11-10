@@ -906,3 +906,17 @@ Gesucht wurden alle Adressen im Code, die nicht auf diesem PC liegen (Backend, E
 - **Nicht live geprüft:** eine echte Kartenzahlung in einem echten Shop. Das braucht deine Karte (Haltepunkt).
 - **Tests:** neu `backend/tests/test_card_pay.py` (8), darunter ein echter Chromium-Durchlauf: Eine lokale Test-Shopseite empfängt genau Nummer, Ablauf und CVC. Dazu Felder in einem Anbieter-iframe, nichts abgeschickt bei fehlendem Feld, Abbruch bei fremdem Shop, Rückfrage in Euro, vorbereiteter Kauf zählt nicht, Orchestrator. Electron: `wallet-ui.test.js` (+1). Backend 3178 passed; Electron 442; `settings.json` unverändert.
 - **Nächster Schritt:** Plan-Schritt 7, Recht und Doku (Rechtsfragen in DATENSCHUTZ.md, README, BETA_TESTPLAN).
+
+
+### 2026-11-10 — Wallet: Recht und Doku (Zieldatei 4.6, Plan-Schritt 7) — Auftrag „Wallet“ damit umgesetzt
+
+- **`DATENSCHUTZ.md`:** neuer Abschnitt „Wallet und Zahlungen“, die neuen Dienste (Base-Netz, EZB-Kurs, x402-Dienste, Shops) und die Rechtsfragen 16–22: MiCA bzw. ZAG für ein selbst verwahrtes Wallet, Haftung bei Fehlzahlung, Steuer, Verbraucherschutz, Kartendaten und PSD2/SCA, Kaufen durch einen Software-Agenten, Öffentlichkeit der Blockchain.
+- **README:** Abschnitt zum Wallet unter „Was Trinity kann“. **BETA_TESTPLAN:** neuer Fall 14 „Wallet im Testnetz“ (ohne echtes Geld).
+- **1.0-Kriterium 13 (Wallet):** PROTOTYP — gebaut und getestet, die Rechtsprüfung fehlt.
+- **Tests:** nur Doku; `scan_files.py` 0 Funde; `settings.json` unverändert.
+- **Haltepunkte, die dich brauchen:**
+  1. **Testnetz-Probe einer echten Zahlung:** Wallet im Panel anlegen, Netz „Base Sepolia (Test)“, Test-USDC holen (Circle-Faucet, etwa 1 Minute, für die Adresse aus dem Panel) und etwas Test-ETH für eine Überweisung. Danach kann ich x402 und die Überweisung gegen das echte Testnetz prüfen.
+  2. **Erste echte Zahlung** im Netz Base: nur mit deinem kleinen Guthaben und deinem „Ja“.
+  3. **Karte:** deine eigene virtuelle Karte mit niedrigem Limit im Panel hinterlegen und einen Shop freigeben.
+  4. **Rechtsprüfung** (Fragen 16–22) vor einem Verkauf.
+- **Nächster Schritt:** keiner offen aus dem Wallet-Auftrag. Offen bei dir: die vier Haltepunkte oben, der Commit des Entwicklermodus samt `identity.md`-Vorlage, die vier Vorschläge der Bestandsaufnahme.

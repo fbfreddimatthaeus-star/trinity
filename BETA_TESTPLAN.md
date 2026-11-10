@@ -340,6 +340,24 @@ Es geht nicht darum, dass alles klappt, sondern dass wir erfahren, **wo es hakt*
 
 ---
 
+## Fall 14 — Wallet im Testnetz (optional, ohne echtes Geld)
+
+**Nur mit Erwachsenen-Bestätigung im Setup.** Es geht kein echtes Geld: das Testnetz Base Sepolia.
+
+**Schritte**
+1. Links **„Wallet“** öffnen, **„Wallet anlegen“**. Schreib die 12 Wörter auf einen Zettel und tippe die zwei abgefragten Wörter ab.
+2. Netz auf **„Base Sepolia (Test)“** stellen, **„Einschalten“**.
+3. Im Chat: **„Zahle 1 USDC an 0x000000000000000000000000000000000000dEaD für einen Test“**.
+4. Im Hinweis **„Nein“** drücken.
+5. Links **„Ziele“**: ein Ziel anlegen, beim Ziel **„Budget setzen“** mit 1 € (Rückfrage bestätigen).
+6. Im Chat: **„Wie viel ist im Wallet?“**
+
+**Das solltest du sehen:** Die Wörter erscheinen nur einmal und sind nach der Prüfung verschwunden. Schritt 3 bringt einen Hinweis „Zahlung freigeben? …“ mit „Ja“/„Nein“ (und, falls eingerichtet, eine Telegram-Nachricht). Nach „Nein“ steht „Nicht gezahlt: …“. Beim Ziel steht „Budget 1 €, noch 1 €“. Der Kontostand zeigt 0.00 USDC (oder sagt, dass er gerade nicht abrufbar ist).
+
+**Bestanden, wenn** nichts ohne dein „Ja“ bezahlt wird, die Wörter nie ein zweites Mal erscheinen und das Budget beim Ziel steht.
+
+---
+
 ## Abschlussfragen
 
 1. Wie lange dauerte es von `install.bat` bis zur ersten Antwort von Trinity?

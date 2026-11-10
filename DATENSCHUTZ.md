@@ -58,6 +58,10 @@ Die Anbieter verarbeiten die Daten nach ihren eigenen Bedingungen; du schließt 
 | Hugging Face | Download von Modellen (deine IP-Adresse) | beim ersten Start (Spracherkennung) und bei der ersten Nutzung optionaler Funktionen |
 | Ollama-Bibliothek | Download lokaler Modelle | nur auf Knopfdruck im Setup |
 | GitHub | Abruf des Updates | nur wenn du `update.bat` startest |
+| Base-Netz (öffentliche Schnittstelle, z. B. `mainnet.base.org`) | Wallet-Adresse, signierte Zahlungen und Überweisungen | nur mit eingeschaltetem Wallet: Kontostand, Zahlung nach deiner Freigabe |
+| Europäische Zentralbank | nur der Abruf des Tageskurses | für die Euro-Grenzen des Wallets |
+| Dienste mit Bezahl-Schnittstelle (x402) | die Anfrage und die signierte Zahlung | nur nach deiner Freigabe bzw. aus einem Ziel-Budget |
+| Shops (Stufe Karte) | deine Kartendaten im Bezahlformular | nur auf freigegebenen Shops, nach deiner Freigabe |
 
 HUD und Dashboard laden seit dem 09.11. nichts mehr von außen; die Schriften liegen im Programmordner.
 
@@ -71,6 +75,12 @@ Das Web-Dashboard (Port 8090) ist im Standard nur auf diesem PC erreichbar (`127
 - Jeder Anbieter und jede Funktion ist einzeln abschaltbar.
 - Das Gedächtnis sind lesbare Dateien; du kannst jede Notiz ansehen, ändern oder löschen.
 - Trinity ändert das Betriebsmodell nie selbst und sendet keine E-Mail ohne Bestätigung.
+
+## Wallet und Zahlungen (Zieldatei 4.6, im Standard aus)
+
+- Trinity kann ein eigenes Wallet bekommen (USDC auf Base). Die 12 Wiederherstellungs-Wörter und eine hinterlegte Karte liegen nur im geschützten Schlüsselspeicher dieses PCs; kein Modell, kein Log und kein Anbieter bekommt sie. Kein Dritter verwahrt das Geld.
+- Vor jeder Zahlung fragt Trinity. Ohne Rückfrage zahlt sie nur aus einem Budget, das du einem Ziel gibst, an freigegebene Empfänger und innerhalb deiner Grenzen; jede Zahlung meldet sie sofort.
+- Buchungen stehen in `memory/wallet_ledger.json` und lesbar im Gedächtnis-Ordner unter `Finanzen/Wallet.md`. Zahlungen auf der Blockchain sind öffentlich und dauerhaft einsehbar (Adresse, Betrag, Zeit).
 
 ## Alter
 
@@ -104,3 +114,12 @@ Trinity fragt das Alter heute nicht ab. Geplant ist eine **Selbstauskunft**: Tri
 **Weiteres**
 14. KI-Verordnung (EU AI Act): Transparenzpflichten für einen Assistenten, der mit Menschen spricht und Bilder erzeugt (Kennzeichnung erzeugter Inhalte).
 15. Haftung für Handlungen am PC (Apps öffnen, Maus und Tastatur nach Freigabe, Selbstentwicklung mit Genehmigung).
+
+**Wallet und Zahlungen (Zieldatei 4.6, 1.0-Kriterium 13)**
+16. Ist eine Software, die ein selbst verwahrtes Wallet anlegt und nach Freigabe des Nutzers Zahlungen signiert, nach MiCA (Krypto-Dienstleistungen, Verwahrung) oder nach dem Zahlungsdiensteaufsichtsgesetz erlaubnispflichtig — für den Eigengebrauch und für den Verkauf?
+17. Haftung, wenn Trinity aus einem Ziel-Budget falsch zahlt (Prompt-Injection über eine Webseite, fehlerhafter Dienst) oder wenn Wörter bzw. Schlüssel verloren gehen.
+18. Steuer: Ist jedes Ausgeben von USDC ein steuerlich relevanter Vorgang (privates Veräußerungsgeschäft) und muss Trinity dafür Belege liefern?
+19. Verbraucherschutz: Welche Hinweise, Risiko-Erklärungen und Widerrufsinformationen braucht ein verkauftes Produkt mit Wallet?
+20. Stufe Karte: Darf Software die Kartendaten des Nutzers speichern und in Bezahlformulare eintragen (PCI DSS, Kartenbedingungen der Bank, PSD2/SCA)? Wer haftet bei einem Fehlkauf?
+21. Automatisiertes Kaufen in Shops: Vertragsschluss durch einen Software-Agenten, Nutzungsbedingungen der Shops (Automatisierung verboten?).
+22. Öffentlichkeit der Blockchain: Hinweise dazu, dass Zahlungen dauerhaft und öffentlich einsehbar sind (Datenschutz gegenüber Empfängern und Dritten).
