@@ -104,7 +104,8 @@ def test_paying_a_402_source_asks_first_then_signs_exactly_that_offer_and_delive
     seen = []
 
     def service(url, headers, timeout, **kwargs):        # nachgebildeter Dienst mit Facilitator-Prüfung
-        assert kwargs == {"allow_redirects": False, "stream": True}
+        assert kwargs["allow_redirects"] is False and kwargs["stream"] is True
+        assert kwargs["proxies"]["https"].startswith("http://127.0.0.1:")   # über den Prüf-Proxy (kein DNS-Rebinding)
         paid = json.loads(base64.b64decode(headers["PAYMENT-SIGNATURE"]))
         seen.append(signer_of(paid["payload"]))
         receipt = base64.b64encode(json.dumps({"success": True, "transaction": "0x" + "ab" * 32}).encode()).decode()

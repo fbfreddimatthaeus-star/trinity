@@ -140,26 +140,46 @@ def payment_header(offer: dict, payload: dict) -> tuple[str, str]:
     return name, base64.b64encode(json.dumps(body, separators=(",", ":")).encode("utf-8")).decode("ascii")
 
 
-def x402_executor(settings: dict, get=requests.get):
-    """Weg „x402“ für payments.Payments: signiert genau das Angebot aus dem Wunsch und holt die Antwort."""
+def _direct_session_get(url, **kwargs):
+    session = requests.Session()
+    session.trust_env = False            # kein NO_PROXY/HTTP_PROXY aus der Umgebung: immer über den Prüf-Proxy
+    try:
+        return session.get(url, **kwargs)
+    finally:
+        session.close()
+
+
+def x402_executor(settings: dict, get=_direct_session_get):
+    """Weg „x402“ für payments.Payments: signiert genau das Angebot aus dem Wunsch und holt die Antwort.
+    Sicherheitsprüfung 2026-11-10 (DNS-Rebinding): die Anfrage geht über PublicOnlyProxy, der den Namen selbst auflöst
+    und sich nur mit genau der geprüften öffentlichen Adresse verbindet — keine Lücke zwischen Prüfung und Verbindung."""
     def run(entry: dict, details: dict) -> dict:
         offer, url = details.get("offer"), details.get("url")
         if not offer or not url:
             return {"ok": False, "error": "Angebot fehlt (nach einem Neustart neu anfragen)"}
         if not _public_target(url):
             return {"ok": False, "error": "Ziel ist keine öffentliche Adresse"}
+        from backend.services.web_browser_service import PublicOnlyProxy
+
         name, value = payment_header(offer, sign_authorization(wallet._account(), settings, offer))
+        proxy = PublicOnlyProxy(timeout=30)
+        response = None
         try:
-            # Sicherheitsprüfung 2026-11-10: keine Weiterleitung — sonst ginge die signierte Zahlung an einen anderen Host
-            response = get(url, headers={name: value}, timeout=30, allow_redirects=False, stream=True)
+            # keine Weiterleitung — sonst ginge die signierte Zahlung an einen anderen Host
+            response = get(url, headers={name: value}, timeout=30, allow_redirects=False, stream=True,
+                           proxies={"http": proxy.server, "https": proxy.server})
+            if 300 <= response.status_code < 400:
+                return {"ok": False, "error": "Dienst wollte weiterleiten — abgelehnt"}
+            if response.status_code != 200:
+                return {"ok": False, "error": f"Dienst lehnte ab (HTTP {response.status_code})"}
+            receipt = _b64_json(response.headers.get("PAYMENT-RESPONSE") or response.headers.get("X-PAYMENT-RESPONSE") or "")
+            body = _capped_body(response, MAX_PAID_BYTES).decode(getattr(response, "encoding", None) or "utf-8", "replace")
         except requests.RequestException as exc:
             return {"ok": False, "error": f"Dienst nicht erreichbar ({type(exc).__name__})"}
-        if 300 <= response.status_code < 400:
-            return {"ok": False, "error": "Dienst wollte weiterleiten — abgelehnt"}
-        if response.status_code != 200:
-            return {"ok": False, "error": f"Dienst lehnte ab (HTTP {response.status_code})"}
-        receipt = _b64_json(response.headers.get("PAYMENT-RESPONSE") or response.headers.get("X-PAYMENT-RESPONSE") or "")
-        body = _capped_body(response, MAX_PAID_BYTES).decode(getattr(response, "encoding", None) or "utf-8", "replace")
+        finally:
+            if response is not None and hasattr(response, "close"):
+                response.close()
+            proxy.close()
         return {"ok": True, "tx": (receipt or {}).get("transaction"),
                 "result": {"url": url, "text": body[:MAX_BODY_CHARS]}}
     return run
