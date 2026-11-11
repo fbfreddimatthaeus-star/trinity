@@ -212,26 +212,38 @@ class _PerInstallation:
     def own(self, shared_target: str) -> str:
         return f"{TARGET_PREFIX}{self.instance()}/{shared_target[len(TARGET_PREFIX):]}"
 
+    # Security-Review 2026-11-11 (umgesetzt auf Nutzer-Anweisung): Löschen entfernte nur den eigenen Eintrag, ein alter
+    # gemeinsamer schien danach wieder durch (z.B. wallet.card). Bleibt einer, steht im eigenen Namen dieser Marker —
+    # er heißt „gelöscht“, wird nie als Wert herausgegeben und stoppt den Rückgriff auf den gemeinsamen.
+    DELETED = "\u2400trinity:geloescht"
+
     def get(self, shared_target: str) -> str | None:
         """Eigener Eintrag, sonst der alte gemeinsame — nur lesen. Übernommen wird er erst, wenn diese Installation ihre
-        echte settings.json speichert (extract, persist=True); Sandkästen und Tests schreiben so nie etwas."""
+        echte settings.json speichert (extract, persist=True); Sandkästen und Tests schreiben so nie etwas.
+        Ein Lösch-Marker heißt: gelöscht, auch wenn es den gemeinsamen noch gibt."""
         value = self.inner.get(self.own(shared_target))
+        if value == self.DELETED:
+            return None
         return value if value is not None else self.inner.get(shared_target)
 
     def get_own(self, shared_target: str) -> str | None:
-        return self.inner.get(self.own(shared_target))
+        value = self.inner.get(self.own(shared_target))
+        return None if value == self.DELETED else value
 
     def set(self, shared_target: str, value: str) -> bool:
         return self.inner.set(self.own(shared_target), value)
 
     def delete(self, shared_target: str) -> bool:
-        return self.inner.delete(self.own(shared_target))  # nie den gemeinsamen — er kann einer anderen gehören
+        # nie den gemeinsamen — er kann einer anderen Installation gehören; gibt es ihn, bleibt ein Lösch-Marker
+        if self.inner.get(shared_target) is not None:
+            return self.inner.set(self.own(shared_target), self.DELETED)
+        return self.inner.delete(self.own(shared_target))
 
     def purge(self, shared_target: str) -> bool:
         """Deinstallation: den eigenen Eintrag, den alten gemeinsamen nur, wenn er genau dem eigenen Wert entspricht."""
         own_value = self.inner.get(self.own(shared_target))
         removed = own_value is not None and self.inner.delete(self.own(shared_target))
-        if own_value is not None and self.inner.get(shared_target) == own_value:
+        if own_value not in (None, self.DELETED) and self.inner.get(shared_target) == own_value:
             removed = self.inner.delete(shared_target) or removed
         return removed
 

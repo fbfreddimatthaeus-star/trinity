@@ -210,3 +210,31 @@ def test_instance_id_is_created_once_kept_and_repaired(monkeypatch, tmp_path):
     path.write_text("../kaputt", encoding="ascii")
     repaired = keystore._PerInstallation(FakeCredentials()).instance()
     assert repaired != first and len(repaired) == 12
+
+
+def test_deleting_stops_the_fallback_to_an_old_shared_entry(monkeypatch, tmp_path):
+    """Security-Review 2026-11-11: gelöscht heißt gelöscht — auch wenn es den alten gemeinsamen Eintrag noch gibt."""
+    inner = FakeCredentials()
+    inner.data.update({"Trinity/wallet.card": "4111 alte karte", "Trinity/api_providers.groq.api_key": "gsk_alt"})
+    store = _installation(monkeypatch, tmp_path, inner, "haupt")
+    assert keystore.secret_get("wallet.card") == "4111 alte karte"            # vorher: Rückgriff auf den alten
+    assert keystore.secret_delete("wallet.card")
+    assert keystore.secret_get("wallet.card") is None                         # Marker stoppt den Rückgriff
+    assert inner.data["Trinity/wallet.card"] == "4111 alte karte"             # der gemeinsame bleibt unberührt
+    assert keystore.store("api_providers.groq.api_key", "")
+    resolved = keystore.resolve({"api_providers": {"groq": {"api_key": keystore.REF}}})
+    assert resolved["api_providers"]["groq"]["api_key"] == ""
+    assert store.DELETED not in [keystore.secret_get("wallet.card"), resolved["api_providers"]["groq"]["api_key"]]
+    assert keystore.secret_set("wallet.card", "5500 neue karte")              # neu speichern überschreibt den Marker
+    assert keystore.secret_get("wallet.card") == "5500 neue karte"
+    assert keystore.purge() >= 1 and inner.data["Trinity/wallet.card"] == "4111 alte karte"
+    own = [k for k in inner.data if k.startswith(f"Trinity/{store.instance()}/")]
+    assert own == [store.own("Trinity/wallet.card")]                          # Marker mit weg, Wallet lässt purge stehen
+
+
+def test_without_an_old_entry_deleting_leaves_no_marker(monkeypatch, tmp_path):
+    inner = FakeCredentials()
+    store = _installation(monkeypatch, tmp_path, inner, "haupt")
+    assert keystore.store("api_providers.groq.api_key", "gsk_neu")
+    assert keystore.store("api_providers.groq.api_key", "")
+    assert inner.data == {} and store.get("Trinity/api_providers.groq.api_key") is None
