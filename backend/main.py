@@ -2806,7 +2806,8 @@ class TrinityCore:
             "cloud_failed": "Gemini hat gerade nicht geantwortet — versuch es gleich noch einmal",
             "cloud_auth": "Gemini lehnt den API-Key ab — bitte im Models-Panel prüfen",
             "memory": "zu wenig freier Arbeitsspeicher für das lokale Bildmodell",
-            "model_missing": "das lokale Bildmodell ist nicht installiert",
+            "model_missing": "das lokale Bildmodell ist nicht installiert (laden im Panel Models, ca. 8 GB)",
+            "local_refused": "das lokale Bildmodell konnte mit diesem Bild nichts anfangen (für Bilder Gemini im Models-Panel einrichten)",
         }.get(getattr(self.vision, "last_error", None) or "", "die Bildanalyse ist ausgeschaltet (vision.enabled)")
         text = f"Das Bild kann ich gerade nicht auswerten: {reason}."
         return user_messages.to_english(text) if english else text
@@ -3546,11 +3547,21 @@ class TrinityCore:
                 "primary": self.router.primary_model,
                 "fallback": self.router.fallback_model,
                 "code": self.router.code_model,
+                # Vorschlag 3 der Bestandsaufnahme (2026-11-11): lokales Bildmodell im Models-Panel laden
+                "vision": self._vision_model_info(),
             },
             "llm_routing": {k: v for k, v in self.router.routing.items() if isinstance(v, (str, dict))},
             "task_routing": self._routing_choices(),
             "chains": self._chain_choices(),
         }
+
+    def _vision_model_info(self) -> dict:
+        from backend.services import hardware
+
+        model = str(getattr(self.vision, "model", "") or "")
+        return {"model": model, "enabled": bool(getattr(self.vision, "enabled", False)),
+                "installed": model_installed(model, list(self.health.get("models") or [])),
+                "size_gb": hardware.RECOMMENDABLE.get(model, (None,))[0]}
 
     def _routing_choices(self) -> list[dict]:
         """Zieldatei 7.1 Kriterium 4: je Aufgabenklasse die wählbaren Modelle — installierte lokale und Cloud-Anbieter.
@@ -3702,6 +3713,8 @@ class TrinityCore:
                 models = list(self.health.get("models") or [])
                 if model not in models:
                     self.health["models"] = models + [model]
+                if model == getattr(self.vision, "model", None):
+                    self.vision._local_missing = False   # ab sofort wieder lokal zuerst, ohne Neustart
             self_optimize.log_event("model_pull", model=model, ok=ok)
             self.broadcast({"type": "model_pull_done", "model": model, "ok": ok,
                             "message": f"{model} ist geladen." if ok else message})

@@ -148,6 +148,16 @@ describe("Models/Connect/Skills — IPC und Inhalte", () => {
     assert.ok(!/nur in config\/settings\.json gespeichert/.test(src), "alter Hinweis zum Klartext-Speicher ist weg");
   });
 
+  it("Models-Panel: lokales Bildmodell auf Knopfdruck laden, mit Fortschritt (Vorschlag 3, 2026-11-11)", () => {
+    const src = panelSources["renderer/panel-models.js"];
+    assert.match(src, /if \(local\.vision && local\.vision\.model\) refs\.local\.append\(\.\.\.visionRows\(ctx, local\.vision\)\)/);
+    assert.match(src, /ctx\.send\(\{ type: "model_pull", model: v\.model \}\)/);
+    assert.match(src, /"model_pull_started", "model_pull_progress", "model_pull_done"\]/);
+    // nur der eigene Download: Fortschritt anderer Modelle gehört dem Setup
+    assert.match(src, /if \(!vision \|\| data\.model !== vision\.model\) return;/);
+    assert.match(src, /ctx\.send\(\{ type: "providers_get" \}\);   \/\/ neu zeichnen/);
+  });
+
   it("Connect-Panel: Kopieren per IPC, Geräte entfernen, Live-Feed", () => {
     const src = panelSources["renderer/panel-connect.js"];
     assert.match(preload, /copyToClipboard: \(text\) => ipcRenderer\.invoke\("copy-to-clipboard", text\)/);

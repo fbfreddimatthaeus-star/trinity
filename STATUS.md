@@ -62,7 +62,7 @@
 | Windows-Agent | IMPLEMENTIERT | Apps (`config/apps.json`), Fenster, Standard-Browser; Löschen nur mit Bestätigung |
 | Recherche, Wetter, Briefing | IMPLEMENTIERT | Wikipedia; Open-Meteo ohne Schlüssel; Briefing ohne Gmail |
 | Ziele, Lernen, „Denk gründlich nach“ | IMPLEMENTIERT | Goal Engine; Skills lokal; Fugu mit Groq-Prüfer bei allgemeinen Fragen |
-| Bilder | IMPLEMENTIERT | Erzeugen: sd-turbo auf dem Prozessor; Analyse: Gemini (`llava:13b` nicht installiert) |
+| Bilder | IMPLEMENTIERT | Erzeugen: sd-turbo auf dem Prozessor; Analyse: lokal zuerst (`llava:13b` installiert seit 11.11., gemessen schwach), Gemini als Rückfall |
 | Telegram | IMPLEMENTIERT | Genehmigung, Wirkungs-Rückfrage nach 24 h, Supervisor-Alarm |
 | Schutz | IMPLEMENTIERT | Prompt-Sperre, Budget-Guard, Memory-Guard, Supervisor mit Crash-Loop-Revert, Game Mode |
 | Proaktiv | IMPLEMENTIERT, aus | `proactive.enabled: false`; die Wochenfrage kommt trotzdem, auch ohne Voice Loop |
@@ -978,3 +978,24 @@ Gesucht wurden alle Adressen im Code, die nicht auf diesem PC liegen (Backend, E
 - **Tests:** `trinity-display.test.js`: CSP ohne CDN; jede Bibliothek liegt in `vendor/`, ihre Bytes stimmen mit dem Hash überein, die `.gitattributes`-Regel steht, Leaflet-Bilder und Lizenzen sind vorhanden. Live in einem eigenen Electron-Fenster mit `display.html` (ohne Backend, ohne echte Einstellungen): Statistik, Karte, 3D-Modell (glTF) und Markdown erscheinen. Geladen wurden 13 Dateien aus `vendor/`, keine Anfrage an ein CDN, keine CSP- oder SRI-Fehler. Die Screenshots sind angesehen.
 - **Größe:** etwa 1,9 MB im Repo.
 - **Nächster Schritt:** Vorschlag 3, lokale Bild-Analyse mit `llava:13b`.
+
+### 2026-11-11 — Bild-Analyse lokal anbieten (Vorschlag 3 der Bestandsaufnahme), ElevenLabs (Vorschlag 2)
+
+- **Gebaut:**
+  - `llava:13b` steht in `hardware.RECOMMENDABLE` (8 GB). Das Setup schlägt es nie von sich aus vor.
+  - Das Panel Models hat unter „Lokal (Ollama)“ die Zeile „Bild-Analyse lokal“: installiert oder „Laden (ca. 8 GB)“ mit Fortschritt (WS `model_pull`). Nach dem Download analysiert Trinity sofort wieder lokal zuerst, ohne Neustart (`_local_missing` zurückgesetzt).
+  - Die Begrüßung und die Meldung bei fehlendem Modell verweisen auf das Panel statt auf `ollama pull`.
+- **Geladen:** `llava:13b` mit deinem OK, 8,0 GB. Der Download lief mit etwa 2,5 MB/s rund 50 Minuten.
+- **Echt gemessen, ehrlich: llava:13b ist schwach.**
+  - Bild mit „TRINITY 42“: gelesen als „TRINITY 4.2.“, 8,8 s mit Laden.
+  - Formen und Text: „eine rote und eine blaue Form“, ohne Kreis und Rechteck; vom Text nur „Einkauf“.
+  - Screenshot des Dashboards: „Entschuldigung, aber ich kann keine Bilder oder Screenshots bearbeiten oder analysieren.“
+  - Gemini war bei den Messungen im Oktober klar besser.
+- **Deshalb neu:**
+  - Eine Verweigerung des lokalen Modells gilt als kein Ergebnis (`local_refused`). Bei `vision.provider: auto` fragt Trinity dann Gemini, wenn es eingerichtet ist; bei `local` sagt sie es ehrlich.
+  - `think: false` an Ollama, damit Denk-Modelle wie qwen3-vl kein Gedankenprotokoll vor die Antwort schreiben.
+  - Ich lade gerade `qwen3-vl:8b` (6,2 GB, Apache-2.0, OCR in 32 Sprachen) zum Vergleich. Ist es deutlich besser, schlage ich es statt llava vor (eigener Schritt).
+- **Bei dir:** In deiner `settings.json` steht `vision.model: llava:13b`, Anbieter „auto“. Ab jetzt antwortet bei Bildern also zuerst llava, bei einer Verweigerung Gemini. Willst du bis zur Entscheidung nur Gemini, setze `vision.provider` auf `gemini`.
+- **Vorschlag 2, ElevenLabs:** Im Code und in den Einstellungen ist nichts mehr davon. Übrig sind nur zwei Erwähnungen in `CLAUDE.md` (Regel 2 „kein direkter Piper/ElevenLabs-Call“ und die Key-Tabelle). Die darf nur du ändern; Vorschlag dazu im Nachtbericht.
+- **Tests:** neu `test_vision_model_can_be_pulled_and_is_used_locally_right_away` (Download, Fortschritt, sofort lokal) und `test_a_local_refusal_is_no_result_and_auto_asks_gemini`; dazu ein Panel-Test. Angepasst: Begrüßungstext, Ende der Nachrichtenliste in `anhang-d-setup.test.js`. Backend 3213 passed (mit den noch uncommitteten Teilen im Arbeitsbaum), Electron 446 passed.
+- **Nächster Schritt:** Nachtauftrag „nur noch Ollama“ (eigenes Gedächtnis, Wake-Word), danach `qwen3-vl:8b` messen.

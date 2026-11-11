@@ -95,6 +95,22 @@ def test_auto_uses_gemini_when_the_ram_guard_blocks_llava(monkeypatch):
     assert service._local_missing is False                        # beim nächsten Mal darf lokal wieder versucht werden
 
 
+def test_a_local_refusal_is_no_result_and_auto_asks_gemini(monkeypatch):
+    """2026-11-11 (echt): llava:13b auf einen Screenshot: „Entschuldigung, aber ich kann keine Bilder oder Screenshots
+    bearbeiten oder analysieren.“ — das darf nicht als Bildbeschreibung im Chat landen. Lokal nur: ehrlich nichts."""
+    refusal = MagicMock()
+    refusal.raise_for_status = lambda: None
+    refusal.json.return_value = {"response": "Entschuldigung, aber ich kann keine Bilder oder Screenshots bearbeiten."}
+    post = MagicMock(return_value=refusal)
+    monkeypatch.setattr("backend.services.vision_service.requests.post", post)
+    service, cloud = _vision()
+    assert service.analyze_image_bytes(png_bytes(), "Was zeigt das?") == "Ein Fehlerdialog: Datei nicht gefunden."
+    assert post.call_args.kwargs["json"]["think"] is False                   # Denk-Modelle ohne Gedankenprotokoll
+    local_only, cloud_local = _vision(provider="local")
+    assert local_only.analyze_image_bytes(png_bytes(), "Was zeigt das?") is None
+    assert local_only.last_error == "local_refused" and not cloud_local.call_sync.called
+
+
 def test_an_overloaded_gemini_model_falls_back_to_the_next_one(monkeypatch):
     """Live 2026-10-22: gemini-3.8-flash 503 ("high demand"), gemini-flash-lite-latest las das Bild richtig."""
     service, cloud = _vision(provider="gemini")

@@ -204,10 +204,37 @@
       h("div", { class: "sp-muted sp-small", text: `Installiert: ${(local.models || []).join(", ") || "—"}` }),
       h("div", { class: "sp-muted sp-small", text: `Claude (klassischer Pfad): ${info.claude_configured ? "Key aktiv" : "kein Key"}` })
     );
+    if (local.vision && local.vision.model) refs.local.append(...visionRows(ctx, local.vision));
 
     // --- Provider ---
     clear(refs.providers);
     for (const p of info.providers || []) refs.providers.appendChild(providerCard(ctx, p));
+  }
+
+  // Bild-Analyse lokal (2026-11-11, Eigenbau vor Fremddienst 5.6): das Bildmodell auf Knopfdruck laden (WS
+  // `model_pull`, nur Modelle aus hardware.RECOMMENDABLE). Ohne Modell gehen Bilder bereinigt an Gemini.
+  let visionPulling = false;
+  function visionRows(ctx, v) {
+    const action = v.installed
+      ? P.h("span", { class: "sp-badge on", text: "installiert" })
+      : h("button", {
+        class: "sp-btn", type: "button", text: visionPulling ? "Lädt …" : `Laden (ca. ${v.size_gb || 8} GB)`,
+        on: { click: (event) => {
+          visionPulling = true;
+          event.currentTarget.disabled = true;
+          event.currentTarget.textContent = "Lädt …";
+          note("_vision", "Download startet …", "");
+          ctx.send({ type: "model_pull", model: v.model });
+        } },
+      });
+    if (!v.installed && visionPulling) action.disabled = true;
+    return [
+      h("div", { class: "sp-row between" }, [h("span", { text: `Bild-Analyse lokal (${v.model})` }), action]),
+      h("div", { class: "sp-muted sp-small", text: v.installed
+        ? "Bilder und Screenshots bleiben auf diesem PC. Gemini nur, wenn das lokale Modell ausfällt."
+        : "Ohne dieses Modell gehen Bilder bereinigt an Gemini (falls eingerichtet). Mit ihm bleiben sie auf diesem PC." }),
+      statusLine("_vision"),
+    ];
   }
 
   function providerCard(ctx, p) {
@@ -399,7 +426,7 @@
   P.register("models", {
     title: "Models",
     subtitle: "Lokale Modelle, Cloud-Provider und Routing",
-    messages: ["providers_info", "provider_test_result", "provider_models_result", "fugu_info", "fugu_mode_saved", "colibri_test_result", "fugu_progress", "fugu_result", "routing_saved", "chain_saved"],
+    messages: ["providers_info", "provider_test_result", "provider_models_result", "fugu_info", "fugu_mode_saved", "colibri_test_result", "fugu_progress", "fugu_result", "routing_saved", "chain_saved", "model_pull_started", "model_pull_progress", "model_pull_done"],
     open(ctx) {
       const mode = h("div", { class: "sp-list" });
       const local = h("div", { class: "sp-list" });
@@ -439,6 +466,18 @@
         lastInfo = data;
         modelLists.clear();   // nach Speichern/Neuladen: Key oder Modell kann sich geändert haben
         if (ctx.isOpen("models")) render(ctx);
+        return;
+      }
+      if (data.type && data.type.startsWith("model_pull_")) {
+        const vision = lastInfo && lastInfo.local && lastInfo.local.vision;
+        if (!vision || data.model !== vision.model) return;   // andere Downloads gehören dem Setup
+        if (data.type === "model_pull_progress") {
+          note("_vision", `Lädt … ${Math.round((Number(data.fraction) || 0) * 100)} %`, "");
+        } else if (data.type === "model_pull_done") {
+          visionPulling = false;
+          note("_vision", data.message || (data.ok ? "Geladen." : "Download fehlgeschlagen."), data.ok ? "ok" : "err");
+          ctx.send({ type: "providers_get" });   // neu zeichnen: installiert bzw. Knopf wieder frei
+        }
         return;
       }
       if (data.type === "chain_saved") {

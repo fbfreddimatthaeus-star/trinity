@@ -214,7 +214,7 @@ def capabilities(
     elif ollama_up is False:
         vision = {"active": False, "detail": "Ollama nicht erreichbar"}
     elif ollama_up and not model_installed(vision_model, installed_models):
-        vision = {"active": False, "detail": f"braucht noch das Bildmodell „{vision_model}“ — laden mit „ollama pull {vision_model}“"}
+        vision = {"active": False, "detail": f"braucht noch das Bildmodell „{vision_model}“ — laden im Panel Models (ca. 8 GB)"}
     else:
         vision = {"active": True, "detail": "aktiv"}
 

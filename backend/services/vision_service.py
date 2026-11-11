@@ -25,6 +25,7 @@ from __future__ import annotations
 import base64
 import io
 import logging
+import re
 import subprocess
 
 import numpy as np
@@ -45,6 +46,11 @@ logger = logging.getLogger("trinity.vision_service")
 _ESTIMATED_SECONDS_PER_FRAME = 18.0
 
 DEFAULT_PROMPT = "Beschreibe kurz und auf Deutsch, was auf diesem Bild zu sehen ist."
+# 2026-11-11: typische Verweigerungen lokaler Bildmodelle („ich kann keine Bilder sehen“) — kein Ergebnis
+_REFUSAL_RE = re.compile(r"\b(?:kann|könnte) (?:ich )?(?:leider )?keine (?:Bilder|Screenshots|Fotos)|"
+                         r"\bkeine (?:Bilder|Screenshots) (?:sehen|bearbeiten|analysieren)|"
+                         r"\bI (?:can't|cannot|am unable to) (?:see|view|analy[sz]e|process) (?:images|pictures|screenshots)",
+                         re.IGNORECASE)
 
 
 class VisionService:
@@ -111,6 +117,14 @@ class VisionService:
         if self.provider == "gemini" or (self.provider == "auto" and self._local_missing and self._cloud_usable()):
             return self._analyze_cloud(image_bytes, prompt)
         result = self._analyze_local(image_bytes, prompt)
+        if result is not None and _REFUSAL_RE.search(result[:300]):
+            # 2026-11-11 (echt gemessen): llava:13b antwortete auf einen Screenshot „Entschuldigung, aber ich kann keine
+            # Bilder oder Screenshots … analysieren“ — das ist kein Ergebnis. Wie ein Ausfall behandeln.
+            logger.info("Lokales Bildmodell %s hat verweigert — kein Ergebnis", self.model)
+            result, self.last_error = None, "local_refused"
+            if self.provider == "auto" and self._cloud_usable():
+                return self._analyze_cloud(image_bytes, prompt)
+            return None
         if result is None and self.last_error in ("model_missing", "memory"):
             if self.last_error == "model_missing":
                 self._local_missing = True          # ab jetzt nicht jedes Mal erst lokal scheitern
@@ -176,7 +190,8 @@ class VisionService:
             # LocalLLMService.use_mmap) — bewusst nur diese Option, nicht dessen num_ctx.
             r = requests.post(
                 f"{self.base_url}/api/generate",
-                json={"model": self.model, "prompt": prompt, "images": [b64], "stream": False,
+                # think=False: Denk-Modelle wie qwen3-vl schrieben sonst ihr Gedankenprotokoll vor die Antwort
+                json={"model": self.model, "prompt": prompt, "images": [b64], "stream": False, "think": False,
                       "options": {"use_mmap": self.use_mmap}},
                 timeout=self.timeout,
             )

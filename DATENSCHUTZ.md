@@ -41,7 +41,7 @@ Jeder Aufruf läuft durch die Datenschleuse (`backend/services/data_gate.py`). S
 | Anbieter | Was | Wann |
 |---|---|---|
 | Groq | der Text kurzer Wissens- und Erklärfragen, ohne Gedächtnis-Inhalte; die Prüfung bei „Denk gründlich nach“ | wenn freigeschaltet; Persönliches, Fragen über dich und Anschlussfragen bleiben lokal |
-| Google Gemini | Bilder und Screenshots zur Analyse, große Dateien, ganze Code-Repositories | wenn du ein Bild, eine große Datei oder ein Repository schickst |
+| Google Gemini | Bilder und Screenshots zur Analyse, große Dateien, ganze Code-Repositories | Bilder nur, wenn das lokale Bildmodell (`llava:13b`, laden im Panel Models) fehlt oder ausfällt; große Dateien und Repositories, wenn du sie schickst |
 | OpenRouter | bereinigter Code-Kontext der Selbstentwicklung | wenn du Trinity eine Änderung an sich selbst aufträgst |
 | Anthropic (Claude) | Gesprächstext bei komplexen Fragen und Recherche | nur wenn ein Claude-Schlüssel eingetragen ist und die Schleuse es erlaubt |
 

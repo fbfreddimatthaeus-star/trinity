@@ -24,6 +24,9 @@ RECOMMENDABLE = {
     "qwen2.5:7b": (4.7, "Hauptmodell: Gespräch, Entscheidungen, Code im Chat"),
     "llama3.1:8b": (4.9, "Rückfallmodell und zweite Meinung"),
     "qwen2.5:3b": (1.9, "kleines Modell für schwache Grafikkarten oder nur Prozessor"),
+    # 2026-11-11 (Vorschlag 3 der Bestandsaufnahme, Zieldatei 5.6): Bild-Analyse lokal statt Gemini. Nur auf
+    # Knopfdruck im Models-Panel, recommend() schlägt es nie vor.
+    "llava:13b": (8.0, "Bild-Analyse lokal: Bilder und Screenshots bleiben auf diesem PC"),
 }
 _DISPLAY_CLASS = r"SYSTEM\CurrentControlSet\Control\Class\{4d36e968-e325-11ce-bfc1-08002be10318}"
 _IGNORED_GPUS = ("microsoft basic", "remote display", "parsec", "virtual", "citrix", "meta virtual")

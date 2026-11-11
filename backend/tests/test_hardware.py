@@ -93,6 +93,36 @@ def test_ws_hardware_info_and_pull_refusal():
                        "message": "Dieses Modell lädt das Setup nicht."}
 
 
+def test_vision_model_can_be_pulled_and_is_used_locally_right_away(monkeypatch):
+    """Vorschlag 3 der Bestandsaufnahme (2026-11-11): das Models-Panel lädt llava:13b; danach analysiert Trinity
+    sofort wieder lokal zuerst (ohne Neustart), statt beim gemerkten „fehlt“ zu bleiben und Bilder an Gemini zu geben.
+    Das Setup empfiehlt das Bildmodell nie von sich aus."""
+    import threading
+
+    assert "llava:13b" in hardware.RECOMMENDABLE
+    for vram, ram in ((16, 16), (8, 16), (0, 16), (0, 4)):
+        names = [m["name"] for m in hardware.recommend({"vram_gb": vram, "ram_gb": ram})["models"]]
+        assert "llava:13b" not in names
+    done = threading.Event()
+    monkeypatch.setattr(hardware, "pull_once", lambda base_url, model, progress: (progress(0.5, "pulling"), done.set(),
+                                                                                     (True, "success"))[-1])
+    core = make_core(vision={"enabled": True, "model": "llava:13b"})
+    core.health["models"] = ["qwen2.5:7b"]
+    core.vision._local_missing = True
+    vision = ask(core, {"type": "providers_get"})[0]["local"]["vision"]
+    assert vision == {"model": "llava:13b", "enabled": True, "installed": False, "size_gb": 8.0}
+    assert ask(core, {"type": "model_pull", "model": "llava:13b"})[0] == {"type": "model_pull_started", "model": "llava:13b"}
+    assert done.wait(5)
+    for thread in threading.enumerate():
+        if thread.name == "task-model-pull":
+            thread.join(5)
+    sent = [c.args[0] for c in core.broadcast.call_args_list]
+    assert {"type": "model_pull_progress", "model": "llava:13b", "fraction": 0.5, "status": "pulling"} in sent
+    assert {"type": "model_pull_done", "model": "llava:13b", "ok": True, "message": "llava:13b ist geladen."} in sent
+    assert core.vision._local_missing is False
+    assert ask(core, {"type": "providers_get"})[0]["local"]["vision"]["installed"] is True
+
+
 def test_ws_ollama_install_reports_progress_and_result(monkeypatch):
     """Anhang D.11: der Setup-Knopf startet die Installation im Hintergrund, Ergebnis per Broadcast."""
     import threading

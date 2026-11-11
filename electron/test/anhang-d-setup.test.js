@@ -225,7 +225,7 @@ describe("Hierarchie der Vordertür im Models-Panel (D.2, D.10 Schritt 3b)", () 
     assert.match(js, /P\.section\("Hierarchie \(Sekretär\)"/);
     assert.match(js, /for \(const c of info\.chains \|\| \[\]\) refs\.chains\.appendChild\(chainRow\(ctx, c\)\)/);
     assert.match(js, /ctx\.send\(\{ type: "chain_set", klass: c\.klass, chain: chain\.map\(\(\{ provider, model \}\) => \(\{ provider, model \}\)\) \}\)/);
-    assert.match(js, /"routing_saved", "chain_saved"\]/);
+    assert.match(js, /"routing_saved", "chain_saved"[,\]]/);
   });
   it("gesperrte Ziele sind nicht wählbar und zeigen ihren Grund", () => {
     assert.match(js, /opt\.disabled = !o\.available;\s+add\.appendChild\(opt\);/);
