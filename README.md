@@ -14,6 +14,7 @@ Der einfachste Weg, so wie Kunden Trinity bekommen:
 4. Am Ende „Trinity jetzt starten“. Es öffnet sich direkt Trinitys Fenster, ohne Konsolenfenster, und beim ersten Mal der **Einrichtungsassistent** (siehe [Erster Start](#erster-start)). Fehlt Ollama, installiert der Assistent es auf Knopfdruck und lädt das Sprachmodell.
 
 - **Beenden:** im Infobereich (Symbol unten rechts) „Beenden“. Das beendet auch den Hintergrund-Teil.
+- **Zweites Trinity auf demselben PC:** Läuft schon ein Trinity (zum Beispiel aus dem Entwickler-Ordner), vorher beenden. Beide nutzen dieselben Ports (8765, 8090, 8766). Die geschützten Schlüssel trennt jede Installation selbst.
 - **Terminal:** Das Häkchen „Befehl trinity in jedem Terminal“ (Standard an) macht das [Coding im Terminal](#coding-im-terminal-trinity) überall verfügbar.
 - **Aktualisieren:** das neue Setup über die alte Installation laufen lassen. Einstellungen, Schlüssel, Erweiterungen, Logs und der Gedächtnis-Ordner bleiben.
 - **Deinstallieren:** Windows-Einstellungen → Apps → Trinity. Die Deinstallation fragt, ob Einstellungen, Schlüssel, Erweiterungen und Logs mit gelöscht werden sollen (Standard: nein). Den Gedächtnis-Ordner löscht sie nie.

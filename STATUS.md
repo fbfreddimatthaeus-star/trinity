@@ -1402,4 +1402,20 @@ Gesucht wurden alle Adressen im Code, die nicht auf diesem PC liegen (Backend, E
   3. **Rollen-Prompt:** Die Rolle „erklären“ behauptete eine Korrektur, weil der Prompt allen Rollen „nenne die geänderten Dateien“ sagte. Jetzt hat jede Rolle ihren eigenen Schlusssatz; die Faktenzeile „Keine Datei geändert.“ stimmte schon vorher.
 - **Kein Fehler, nur der Test:** „Schließe den Rechner“ kam 60 ms nach „Öffne“, als das Fenster der Store-App noch nicht sichtbar war.
 - **Grenze:** „Bau dir eine Erweiterung …“ landet in der Setup-Installation im normalen Chat. Das Modell fragt zurück, statt zu bauen, und die Selbstentwicklung bräuchte dort ohnehin Git.
-- **Nächster Schritt:** Setup neu bauen, als Update über die Test-Installation legen (mit PATH-Häkchen), Deinstallation prüfen.
+- **Update** (neues Setup aus `81ada68` über die Test-Installation, mit PATH-Häkchen):
+  - 174 s. settings.json, `instance_id` und Vault sind byte-gleich, der neue Stand liegt im Programmordner.
+  - Der Benutzer-PATH enthält Trinity. Der Fix wirkt live: „Gemerkt: Ich gehe am Wochenende gern wandern“.
+  - `trinity` aus einem neuen Terminal funktioniert, ohne Warnung und mit richtiger Antwort (6,5 s).
+  - Der Connect-Token der Test-Installation lag im eigenen Namensraum `Trinity/316e98778dcf/…`, dein Eintrag blieb unberührt: Der Schlüssel-Fix wirkt.
+- **Deinstallation** (still, vorher `keystore purge`):
+  - Der eine Schlüssel der Test-Installation ist gelöscht, deine Einträge bleiben.
+  - Verknüpfungen, PATH-Eintrag und Apps-Eintrag sind weg. Liegen bleiben wie vorgesehen nur die Nutzerdaten (config, logs, memory, extensions), weil still „nein“ gilt.
+  - Danach habe ich die Testreste von Hand gelöscht.
+  - Der Exit-Code des Deinstallers war -1, obwohl alles entfernt war. Nicht weiter untersucht.
+- **Für dich:**
+  - Die Setup-Datei: `C:\Users\Frederik\trinity-build\out\Trinity-Setup-2026-11-11.exe` (2,44 GB, Stand `81ada68`).
+  - Vor dem Test dein laufendes Trinity beenden (gleiche Ports 8765/8090/8766).
+  - Im Assistenten ist `C:\trinity-vault` vorgeschlagen. Dort liegt noch der Vault vom Probelauf am 09.11.; für einen frischen Eindruck einen anderen Ordner wählen oder ihn vorher löschen.
+  - Die Modelle sind auf diesem PC schon in Ollama. Auf einem fremden PC lädt der Assistent sie auf Knopfdruck (ca. 10 GB).
+  - Alte Kopien `Trinity/0df08c2c9c7b/…` aus einem Sandkasten liegen noch in der Anmeldeinformationsverwaltung, löschen darfst nur du.
+- **Nächster Schritt:** dein Kunden-Test mit der Setup-Datei. Danach auf einem fremden PC (Kriterium 12).
