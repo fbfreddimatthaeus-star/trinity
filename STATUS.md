@@ -62,7 +62,7 @@
 | Windows-Agent | IMPLEMENTIERT | Apps (`config/apps.json`), Fenster, Standard-Browser; Löschen nur mit Bestätigung |
 | Recherche, Wetter, Briefing | IMPLEMENTIERT | Wikipedia; Open-Meteo ohne Schlüssel; Briefing ohne Gmail |
 | Ziele, Lernen, „Denk gründlich nach“ | IMPLEMENTIERT | Goal Engine; Skills lokal; Fugu mit Groq-Prüfer bei allgemeinen Fragen |
-| Bilder | IMPLEMENTIERT | Erzeugen: sd-turbo auf dem Prozessor; Analyse: lokal zuerst (`llava:13b` installiert seit 11.11., gemessen schwach), Gemini als Rückfall |
+| Bilder | IMPLEMENTIERT | Erzeugen: sd-turbo auf dem Prozessor; Analyse: lokal zuerst (empfohlen `qwen3-vl:8b`, 3/3 im Test; bei dir noch `llava:13b` eingestellt), Gemini als Rückfall |
 | Telegram | IMPLEMENTIERT | Genehmigung, Wirkungs-Rückfrage nach 24 h, Supervisor-Alarm |
 | Schutz | IMPLEMENTIERT | Prompt-Sperre, Budget-Guard, Memory-Guard, Supervisor mit Crash-Loop-Revert, Game Mode |
 | Proaktiv | IMPLEMENTIERT, aus | `proactive.enabled: false`; die Wochenfrage kommt trotzdem, auch ohne Voice Loop |
@@ -1061,3 +1061,20 @@ Gesucht wurden alle Adressen im Code, die nicht auf diesem PC liegen (Backend, E
   - `THIRD_PARTY_NOTICES.md` angepasst. Von den drei nicht kommerziellen Bausteinen für einen Verkauf bleiben XTTS und `qwen2.5:3b`.
 - **Tests:** 4 neue in `test_wake_word.py`: Ausdruck mit echten Mitschriften und Lookalikes, nur kurze Sprache wird mitgeschrieben, Fehler beim Mitschreiben, ein Wake je Satz. Die alten Tests prüfen ausdrücklich den openWakeWord-Weg.
 - **Nächster Schritt:** `qwen3-vl:8b` gegen llava messen, danach Phase „alles testen“.
+
+### 2026-11-11 (Nacht) — Bildmodell: qwen3-vl:8b statt llava:13b empfohlen, Wechsel per Knopf
+
+- **Gemessen**, gleiche drei Aufgaben, nur lokal (`vision_compare.py` im Scratchpad):
+
+  | Aufgabe | qwen3-vl:8b | llava:13b |
+  |---|---|---|
+  | „TRINITY 42“ lesen | ✓ 15,2 s (mit Laden) | ✓ 8,2 s |
+  | Formen, Farben, Text | ✓ „blaues Quadrat, roter Kreis, Einkauf: Milch, Brot“, 9,9 s | ✗ „abstraktes Bild … keine klaren Formen“, 3,9 s |
+  | echter Screenshot (Freigabe-Karte des Dashboards) | ✓ „Bestätigungsanfrage für eine Zahlung … USDC“, 14,9 s | ✗ „nicht sicher, was das Bild zeigt“, 4,0 s |
+
+- **Geladen:** `qwen3-vl:8b` (6,2 GB, Apache-2.0). Deshalb jetzt die Empfehlung: Code-Standard, `settings.example.json`, `hardware.RECOMMENDABLE`. llava bleibt als älterer Eintrag.
+- **Wechsel per Knopf:** Deine `settings.json` nennt ausdrücklich `llava:13b`. Ich ändere sie nicht.
+  - Das Panel Models zeigt deshalb „Besser: qwen3-vl:8b …“ mit „Auf qwen3-vl:8b wechseln“. WS `vision_model_set` schreibt `vision.model` und gilt sofort.
+  - Gewechselt wird nur auf ein installiertes, empfohlenes Bildmodell.
+- **Tests:** Panel- und Backend-Test (Wechsel abgelehnt, wenn nicht installiert oder kein Bildmodell; danach sofort aktiv).
+- **Nächster Schritt:** Phase „alles testen“ weiter.

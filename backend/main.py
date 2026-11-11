@@ -317,6 +317,7 @@ PANEL_WS_HANDLERS = {
     "diagnostics_open": "_ws_diagnostics_open",
     # 2026-11-07 — Modell je Aufgabenklasse (Zieldatei 7.1 Kriterium 4)
     "routing_set": "_ws_routing_set",
+    "vision_model_set": "_ws_vision_model_set",
     # 2026-11-07 — Hardware-Erkennung und Modell-Download auf Knopfdruck (Kriterium 6)
     "hardware_get": "_ws_hardware_get",
     "model_pull": "_ws_model_pull",
@@ -3125,7 +3126,7 @@ class TrinityCore:
             dashboard_running=self.dashboard_running,
             dashboard_port=int(self.dashboard_port),
             vision_enabled=bool(cfg_get(self.settings, "vision.enabled", False)),
-            vision_model=str(cfg_get(self.settings, "vision.model", "llava:13b")),
+            vision_model=str(cfg_get(self.settings, "vision.model", "qwen3-vl:8b")),
             ollama_up=(health.get("ollama") if self.local.enabled else None),
             installed_models=list(health.get("models") or []),
         )
@@ -3559,8 +3560,32 @@ class TrinityCore:
         }
 
     def _vision_model_info(self) -> dict:
-        return self._optional_model_info(str(getattr(self.vision, "model", "") or ""),
+        from backend.services.vision_service import RECOMMENDED_MODEL
+
+        info = self._optional_model_info(str(getattr(self.vision, "model", "") or ""),
                                          bool(getattr(self.vision, "enabled", False)))
+        # 2026-11-11: gemessen 3/3 gegen 1/3 bei llava:13b — das Panel bietet den Wechsel an, wenn ein anderes eingestellt ist
+        if info["model"] != RECOMMENDED_MODEL:
+            info["recommended"] = self._optional_model_info(RECOMMENDED_MODEL, info["enabled"])
+        return info
+
+    async def _ws_vision_model_set(self, ws, data) -> None:
+        """Models-Panel: das Bildmodell wechseln — nur auf ein installiertes, empfohlenes Bildmodell."""
+        from backend.services import hardware
+        from backend.services.vision_service import VISION_MODELS
+
+        model = data.get("model") if isinstance(data.get("model"), str) else ""
+        installed = model_installed(model, list(self.health.get("models") or []))
+        ok = model in VISION_MODELS and model in hardware.RECOMMENDABLE and installed
+        if ok:
+            ok = await self._in_executor(update_settings, {"vision": {"model": model}})
+        if ok:
+            self.vision.model = model
+            self.vision._local_missing = False
+        self_optimize.log_event("vision_model_changed", model=model, ok=bool(ok))
+        await self._reply(ws, {"type": "vision_model_saved", "ok": bool(ok), "model": model,
+                               "message": f"Bilder analysiert jetzt {model}." if ok else "Nicht gewechselt."})
+        await self._reply(ws, {"type": "providers_info", **await self._in_executor(self._providers_info)})
 
     def _optional_model_info(self, model: str, enabled: bool) -> dict:
         from backend.services import hardware

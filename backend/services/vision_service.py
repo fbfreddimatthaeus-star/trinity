@@ -46,6 +46,10 @@ logger = logging.getLogger("trinity.vision_service")
 _ESTIMATED_SECONDS_PER_FRAME = 18.0
 
 DEFAULT_PROMPT = "Beschreibe kurz und auf Deutsch, was auf diesem Bild zu sehen ist."
+# 2026-11-11, echt gemessen (Text lesen, Formen/Farben, echter Screenshot): qwen3-vl:8b 3/3 in 10–15 s, llava:13b 1/3
+# (verweigerte den Screenshot). Apache-2.0, OCR in 32 Sprachen.
+RECOMMENDED_MODEL = "qwen3-vl:8b"
+VISION_MODELS = ("qwen3-vl:8b", "llava:13b")
 # 2026-11-11: typische Verweigerungen lokaler Bildmodelle („ich kann keine Bilder sehen“) — kein Ergebnis
 _REFUSAL_RE = re.compile(r"\b(?:kann|könnte) (?:ich )?(?:leider )?keine (?:Bilder|Screenshots|Fotos)|"
                          r"\bkeine (?:Bilder|Screenshots) (?:sehen|bearbeiten|analysieren)|"
@@ -56,7 +60,7 @@ _REFUSAL_RE = re.compile(r"\b(?:kann|könnte) (?:ich )?(?:leider )?keine (?:Bild
 class VisionService:
     def __init__(self, settings: dict, local_llm_service=None, stt_service=None, cloud_llm_service=None):
         self.enabled = cfg_get(settings, "vision.enabled", False)
-        self.model = cfg_get(settings, "vision.model", "llava:13b")
+        self.model = cfg_get(settings, "vision.model", RECOMMENDED_MODEL)
         # 2026-10-22 (Nutzer-Entscheidung, Ziel-Architektur Rolle 3): Bilder über Gemini. "auto" = lokal (LLaVA), ist
         # das Modell nicht installiert -> Gemini; "gemini" = immer Gemini; "local" = nie in die Cloud.
         self.provider = str(cfg_get(settings, "vision.provider", "auto") or "auto").strip().lower()

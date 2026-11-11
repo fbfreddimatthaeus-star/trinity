@@ -6,7 +6,8 @@
    TTSService), Deutsch über die Windows-Standardstimme (wie der pyttsx3-Worker) —, der echte STTService
    (faster-whisper, `stt.*` aus settings.json, Sprache „auto“) schreibt sie wieder auf. Gemessen: Wortfehlerrate,
    erkannte Sprache, Sekunden je Satz. Das prüft Aussprache und Spracherkennung, nicht Raumakustik oder Mikrofon.
-2. Wake-Word: das openWakeWord-Modell aus `wake_word.model` (hey_jarvis) bekommt „Hey Jarvis“ von drei Stimmen und
+2. Wake-Word: mit `wake_word.engine: trinity` (Standard seit 2026-11-11) der eigene Erkenner mit „Trinity“-Sätzen
+   und Gegenproben von drei Stimmen; mit `openwakeword` das Modell aus `wake_word.model` (hey_jarvis) mit „Hey Jarvis“ und
    Gegenproben („Hey Trinity“, normale Sätze) — höchster Wert je Aufnahme gegen `wake_word.threshold`.
 Liest settings.json nur (keine Schlüssel nötig), schreibt nichts außer in --out. Kein Netz, kein Ollama.
 """
@@ -30,6 +31,10 @@ GERMAN = ["Wie spät ist es gerade?", "Ich habe den Rechner für dich geöffnet.
 WAKE_POSITIVE = ["Hey Jarvis.", "Hey Jarvis, what time is it?"]
 WAKE_NEGATIVE = ["Hey Trinity.", "Hallo, wie geht es dir heute?", "Please open the browser.",
                  "Hey, was gibt es Neues?"]
+# 2026-11-11: eigener Erkenner „Trinity“ (wake_word.engine trinity, Standard) — Name statt „Hey Jarvis“
+TRINITY_POSITIVE = ["Hey Trinity.", "Hey Trinity, what time is it?", "Trinity, wie spät ist es?", "Hallo Trinity."]
+TRINITY_NEGATIVE = ["Hey Jarvis.", "Hallo, wie geht es dir heute?", "Please open the browser.",
+                    "Wir trinken heute Tee.", "Trinidad liegt in der Karibik."]
 
 
 def words(text: str) -> list[str]:
@@ -132,7 +137,47 @@ def round_trip(settings: dict, out: Path, log=print) -> dict:
     return results
 
 
+def wake_trinity(settings: dict, out: Path, log=print) -> dict:
+    """Eigener Erkenner: dieselben Frames wie im Mikrofon-Strom durch PhraseSpotter (echtes Whisper)."""
+    import numpy as np
+
+    from backend.services.tts_service import TTSService
+    from backend.services.wake_word import FRAME_SAMPLES, WakeWordService
+
+    service = WakeWordService(settings, on_wake=lambda: None)
+    spotter = service.make_spotter()
+    tts = TTSService(settings)
+    kokoro_ok = tts._ensure_kokoro_loaded()
+    rows = []
+    voices = [("kokoro af_heart", None), ("Windows Zira", "zira"), ("Windows Hedda", "hedda")]
+    for text, expected in [(t, True) for t in TRINITY_POSITIVE] + [(t, False) for t in TRINITY_NEGATIVE]:
+        for label, hint in voices:
+            if hint is None:
+                if not kokoro_ok:
+                    continue
+                audio = kokoro_audio(tts, text)
+            else:
+                path = out / f"wake_{len(rows)}.wav"
+                sapi_to_wav(text, path, hint)
+                audio = read_wav(path)
+            audio = audio / (float(np.max(np.abs(audio))) or 1.0) * 0.3
+            stream = np.concatenate([np.zeros(8000, "float32"), audio, np.zeros(16000, "float32")])
+            started, fired = time.monotonic(), False
+            for start in range(0, len(stream) - FRAME_SAMPLES + 1, FRAME_SAMPLES):
+                fired = spotter.feed(stream[start:start + FRAME_SAMPLES]) or fired
+            rows.append({"text": text, "stimme": label, "soll": expected, "ausgeloest": fired,
+                         "gehoert": spotter.last_text, "s": round(time.monotonic() - started, 2)})
+            log(f"  {label:16s} {text!r}: {'AUSGELÖST' if fired else '-'} ({spotter.last_text!r})")
+    positives = [r for r in rows if r["soll"]]
+    negatives = [r for r in rows if not r["soll"]]
+    return {"modell": f"trinity (Whisper {service.whisper_model})", "proben": rows,
+            "erkannt": f"{sum(r['ausgeloest'] for r in positives)}/{len(positives)}",
+            "fehlalarme": f"{sum(r['ausgeloest'] for r in negatives)}/{len(negatives)}"}
+
+
 def wake_scores(settings: dict, out: Path, log=print) -> dict:
+    if str(settings.get("wake_word", {}).get("engine") or "trinity") == "trinity":
+        return wake_trinity(settings, out, log)
     import numpy as np
     from openwakeword.model import Model
 

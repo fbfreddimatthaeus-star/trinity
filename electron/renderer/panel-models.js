@@ -239,11 +239,32 @@
         } },
       });
     if (!v.installed && pulling.has(key)) action.disabled = true;
-    return [
+    const rows = [
       h("div", { class: "sp-row between" }, [h("span", { text: `${label} (${v.model})` }), action]),
       h("div", { class: "sp-muted sp-small", text: v.installed ? have : missing }),
-      statusLine(`_model_${key}`),
     ];
+    // 2026-11-11: ein besseres Modell ist empfohlen (Bilder: qwen3-vl:8b, gemessen 3/3 statt 1/3) — wechseln oder laden
+    const rec = v.recommended;
+    if (rec && rec.model) {
+      const switchBtn = h("button", {
+        class: "sp-btn", type: "button",
+        text: rec.installed ? `Auf ${rec.model} wechseln` : `${rec.model} laden (ca. ${rec.size_gb || "?"} GB)`,
+        on: { click: (event) => {
+          event.currentTarget.disabled = true;
+          if (rec.installed) return ctx.send({ type: "vision_model_set", model: rec.model });
+          pulling.add(key);
+          note(`_model_${key}`, "Download startet …", "");
+          ctx.send({ type: "model_pull", model: rec.model });
+        } },
+      });
+      if (!rec.installed && pulling.has(key)) switchBtn.disabled = true;
+      rows.push(h("div", { class: "sp-row between" }, [
+        h("span", { class: "sp-muted sp-small", text: `Besser: ${rec.model} — las in Tests Text, Formen und Screenshots richtig.` }),
+        switchBtn,
+      ]));
+    }
+    rows.push(statusLine(`_model_${key}`));
+    return rows;
   }
 
   function providerCard(ctx, p) {
@@ -435,7 +456,7 @@
   P.register("models", {
     title: "Models",
     subtitle: "Lokale Modelle, Cloud-Provider und Routing",
-    messages: ["providers_info", "provider_test_result", "provider_models_result", "fugu_info", "fugu_mode_saved", "colibri_test_result", "fugu_progress", "fugu_result", "routing_saved", "chain_saved", "model_pull_started", "model_pull_progress", "model_pull_done"],
+    messages: ["providers_info", "provider_test_result", "provider_models_result", "fugu_info", "fugu_mode_saved", "colibri_test_result", "fugu_progress", "fugu_result", "routing_saved", "chain_saved", "model_pull_started", "model_pull_progress", "model_pull_done", "vision_model_saved"],
     open(ctx) {
       const mode = h("div", { class: "sp-list" });
       const local = h("div", { class: "sp-list" });
@@ -477,9 +498,14 @@
         if (ctx.isOpen("models")) render(ctx);
         return;
       }
+      if (data.type === "vision_model_saved") {
+        note("_model_vision", data.message || (data.ok ? "Gewechselt." : "Nicht gewechselt."), data.ok ? "ok" : "err");
+        return;
+      }
       if (data.type && data.type.startsWith("model_pull_")) {
         const local = (lastInfo && lastInfo.local) || {};
-        const key = Object.keys(OPTIONAL_MODELS).find((k) => local[k] && local[k].model === data.model);
+        const key = Object.keys(OPTIONAL_MODELS).find((k) => local[k] && (local[k].model === data.model
+          || (local[k].recommended && local[k].recommended.model === data.model)));
         if (!key) return;   // andere Downloads gehören dem Setup
         if (data.type === "model_pull_progress") {
           note(`_model_${key}`, `Lädt … ${Math.round((Number(data.fraction) || 0) * 100)} %`, "");

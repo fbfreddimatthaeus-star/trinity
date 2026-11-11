@@ -26,7 +26,9 @@ RECOMMENDABLE = {
     "qwen2.5:3b": (1.9, "kleines Modell für schwache Grafikkarten oder nur Prozessor"),
     # 2026-11-11 (Vorschlag 3 der Bestandsaufnahme, Zieldatei 5.6): Bild-Analyse lokal statt Gemini. Nur auf
     # Knopfdruck im Models-Panel, recommend() schlägt es nie vor.
-    "llava:13b": (8.0, "Bild-Analyse lokal: Bilder und Screenshots bleiben auf diesem PC"),
+    "llava:13b": (8.0, "Bild-Analyse lokal (älter, gemessen schwach)"),
+    # 2026-11-11: gemessen 3/3 gegen 1/3 bei llava:13b (STATUS.md) — die Empfehlung für Bilder
+    "qwen3-vl:8b": (6.2, "Bild-Analyse lokal: Bilder und Screenshots bleiben auf diesem PC"),
     # 2026-11-11 (eigenes Gedächtnis, vector_store.py): Code-Wissen und Langzeit-Erinnerung statt chromadb/MiniLM
     "qwen3-embedding:0.6b": (0.6, "Gedächtnis-Suche lokal: Code-Wissen und Erinnerung an frühere Tage"),
 }

@@ -28,7 +28,8 @@ Die Lizenztexte der Python-Pakete liegen in deren `*.dist-info`-Ordnern, die von
 | Qwen 2.5 7B Instruct (`qwen2.5:7b`) | Orchestrator | Apache-2.0 | — |
 | Qwen 2.5 3B Instruct (`qwen2.5:3b`) | Empfehlung des Setups ohne passende Grafikkarte | **Qwen Research License** | ⚠ nur nicht kommerziell (Forschung und Erprobung) |
 | Llama 3.1 8B (`llama3.1:8b`) | Rückfall | Llama 3.1 Community License | ⚠ Namensnennung „Built with Llama“, Nutzungsrichtlinie (AUP), Grenze 700 Mio. monatliche Nutzer |
-| LLaVA 13B (`llava:13b`, über Ollama) | Bild-Analyse lokal (optional, Knopf im Panel Models, seit 11.11.) | Llama 2 Community License | ⚠ wie Llama: Nutzungsrichtlinie, Grenze 700 Mio. monatliche Nutzer |
+| Qwen3-VL 8B (`qwen3-vl:8b`, über Ollama) | Bild-Analyse lokal, empfohlen (optional, Knopf im Panel Models, seit 11.11.) | Apache-2.0 | — |
+| LLaVA 13B (`llava:13b`, über Ollama) | Bild-Analyse lokal, älter (optional) | Llama 2 Community License | ⚠ wie Llama: Nutzungsrichtlinie, Grenze 700 Mio. monatliche Nutzer |
 | faster-whisper `medium` (Systran, aus OpenAI Whisper) | Spracherkennung | MIT | — |
 | Silero VAD (in faster-whisper enthalten) | Spracherkennung | MIT | — |
 | Kokoro-82M v1.0 (hexgrad), `voices-v1.0.bin` | englische Stimme | Apache-2.0 | — |

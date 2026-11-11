@@ -110,7 +110,8 @@ def test_vision_model_can_be_pulled_and_is_used_locally_right_away(monkeypatch):
     core.health["models"] = ["qwen2.5:7b"]
     core.vision._local_missing = True
     vision = ask(core, {"type": "providers_get"})[0]["local"]["vision"]
-    assert vision == {"model": "llava:13b", "enabled": True, "installed": False, "size_gb": 8.0}
+    assert vision == {"model": "llava:13b", "enabled": True, "installed": False, "size_gb": 8.0,
+                      "recommended": {"model": "qwen3-vl:8b", "enabled": True, "installed": False, "size_gb": 6.2}}
     assert ask(core, {"type": "model_pull", "model": "llava:13b"})[0] == {"type": "model_pull_started", "model": "llava:13b"}
     assert done.wait(5)
     for thread in threading.enumerate():
@@ -173,3 +174,23 @@ def test_embedding_model_is_offered_and_rechecked_right_after_the_download(monke
             thread.join(5)
     assert core.codebase_rag._own_checked_at == 0.0
     assert ask(core, {"type": "providers_get"})[0]["local"]["embedding"]["installed"] is True
+
+
+def test_the_panel_switches_to_the_recommended_vision_model_only_when_installed(monkeypatch):
+    """2026-11-11: qwen3-vl:8b las Text, Formen und einen Screenshot richtig (3/3), llava:13b nur den Text — der Knopf im
+    Panel wechselt, schreibt vision.model und gilt sofort. Nur auf ein installiertes, empfohlenes Bildmodell."""
+    saved = []
+    monkeypatch.setattr("backend.main.update_settings", lambda patch: saved.append(patch) or True)
+    core = make_core(vision={"enabled": True, "model": "llava:13b"})
+    core.health["models"] = ["llava:13b"]
+    refused = ask(core, {"type": "vision_model_set", "model": "qwen3-vl:8b"})[0]          # noch nicht installiert
+    assert refused["ok"] is False and saved == [] and core.vision.model == "llava:13b"
+    assert ask(core, {"type": "vision_model_set", "model": "llama3.1:8b"})[0]["ok"] is False   # kein Bildmodell
+    core.health["models"].append("qwen3-vl:8b")
+    core.vision._local_missing = True
+    replies = ask(core, {"type": "vision_model_set", "model": "qwen3-vl:8b"})
+    assert replies[0] == {"type": "vision_model_saved", "ok": True, "model": "qwen3-vl:8b",
+                          "message": "Bilder analysiert jetzt qwen3-vl:8b."}
+    assert saved == [{"vision": {"model": "qwen3-vl:8b"}}] and core.vision.model == "qwen3-vl:8b"
+    assert core.vision._local_missing is False
+    assert "recommended" not in replies[1]["local"]["vision"]                              # Empfehlung erfüllt

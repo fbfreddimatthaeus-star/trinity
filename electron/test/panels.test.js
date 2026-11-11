@@ -154,9 +154,11 @@ describe("Models/Connect/Skills — IPC und Inhalte", () => {
     assert.match(src, /vision: \["Bild-Analyse lokal",/);
     assert.match(src, /embedding: \["Gedächtnis-Suche lokal",/);
     assert.match(src, /ctx\.send\(\{ type: "model_pull", model: v\.model \}\)/);
-    assert.match(src, /"model_pull_started", "model_pull_progress", "model_pull_done"\]/);
-    // nur die eigenen Downloads: Fortschritt anderer Modelle gehört dem Setup
-    assert.match(src, /local\[k\] && local\[k\]\.model === data\.model\);\s+if \(!key\) return;/);
+    assert.match(src, /"model_pull_started", "model_pull_progress", "model_pull_done", "vision_model_saved"\]/);
+    // nur die eigenen Downloads (auch das empfohlene Modell): Fortschritt anderer Modelle gehört dem Setup
+    assert.match(src, /local\[k\]\.recommended\.model === data\.model\)\)\);\s+if \(!key\) return;/);
+    // empfohlenes Bildmodell: wechseln, wenn installiert, sonst laden
+    assert.match(src, /if \(rec\.installed\) return ctx\.send\(\{ type: "vision_model_set", model: rec\.model \}\);/);
     assert.match(src, /ctx\.send\(\{ type: "providers_get" \}\);   \/\/ neu zeichnen/);
   });
 

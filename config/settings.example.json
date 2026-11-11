@@ -140,7 +140,7 @@
     "provider": "auto",
     "cloud_provider": "gemini",
     "cloud_models": ["", "gemini-flash-latest", "gemini-flash-lite-latest"],
-    "model": "llava:13b",
+    "model": "qwen3-vl:8b",
     "video_frame_interval_seconds": 3
   },
   "image_gen": {
