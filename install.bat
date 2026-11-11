@@ -197,13 +197,8 @@ if errorlevel 1 (
     echo    [HINWEIS] Die Stimme konnte nicht geladen werden - Trinity spricht solange mit der Windows-Stimme.
 )
 
-rem Optional: gesprochenes Wake-Word "Hey Jarvis". Schlaegt die Installation fehl,
-rem bleibt Win+J als Einstieg - deshalb nur eine Warnung, kein Abbruch.
-echo  - Installiere optionales Wake-Word-Paket ...
-"venv\Scripts\python.exe" -m pip install openwakeword >nul 2>nul
-if errorlevel 1 (
-    echo    [HINWEIS] Wake-Word ^(Hey Jarvis^) konnte nicht installiert werden - kein Problem, Win+J funktioniert trotzdem.
-)
+rem 2026-11-11: das Wake-Word "Trinity" erkennt Trinity selbst (faster-whisper, schon installiert) -
+rem openwakeword (Modelle nur nicht kommerziell) wird nicht mehr installiert.
 
 echo  - Installiere Oberflaeche (Node-Pakete) ...
 pushd electron

@@ -95,6 +95,8 @@
   },
   "wake_word": {
     "enabled": true,
+    "engine": "trinity",
+    "whisper_model": "small",
     "model": "hey_jarvis",
     "threshold": 0.5
   },

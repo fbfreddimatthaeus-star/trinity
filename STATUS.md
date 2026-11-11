@@ -1033,3 +1033,31 @@ Gesucht wurden alle Adressen im Code, die nicht auf diesem PC liegen (Backend, E
   - conftest: kein Test fragt das echte Ollama nach Embeddings
   - die alten RAG-Tests prüfen ausdrücklich den chromadb-Weg
 - **Nächster Schritt:** eigenes Wake-Word „Trinity“ statt openWakeWord.
+
+### 2026-11-11 (Nacht) — Eigenes Wake-Word „Trinity“ statt openWakeWord (Nachtauftrag, Schritt 2)
+
+- **Warum:**
+  - Die openWakeWord-Modelle sind nur nicht kommerziell (CC BY-NC-SA 4.0).
+  - Ein „Hey Trinity“ gab es dort nie, nur „Hey Jarvis“.
+  - Das Paket stand nicht einmal in `requirements.txt`.
+- **Gebaut:** `wake_word.py`, Standard `wake_word.engine: trinity`, der alte Weg bleibt mit `openwakeword` wählbar.
+  - `PhraseSpotter` schneidet Sprach-Stücke aus dem Mikrofon-Strom (Energie-Schwelle wie STTService, Ende nach 0,5 s Stille).
+  - Verworfen werden Stücke unter 0,3 s (Knacken) und über 3 s (Reden im Raum), ohne sie mitzuschreiben.
+  - Whisper `small` (Prozessor, int8, „Trinity“ als Hotword) schreibt jedes Stück mit, ein fester Ausdruck sucht den Namen samt echter Fehlschreibungen („Triniti“, „Trinitie“).
+  - Stille kostet nichts.
+- **Gemessen** mit allen Windows-Stimmen (Hedda, Hazel, Zira …), 6 Sätze mit „Trinity“ und 11 ähnliche ohne („Wir trinken Tee“, „Trinidad“, „Infinity“, „Hey Jarvis“ …), mit Rauschen:
+  - 15/18 Treffer, 0/33 Fehlalarme.
+  - Mitschrift im Mittel 1,56 s, höchstens 4 s.
+  - Die automatische Spracherkennung kostete je Stück ~1 s (2,45 s statt 1,4 s). Deshalb feste Sprache: `stt.language`, bei „auto“ Deutsch.
+  - Verpasst wurden Sätze wie „Trinity, wie spät ist es?“ in zwei Stimmen: Whisper ließ den Namen vor dem Befehl weg.
+- **Grenzen:**
+  - Langsamer als openWakeWord (~1,5 s nach dem Sprechen statt sofort).
+  - Gemessen nur mit synthetischen Stimmen, nicht mit deinem Mikrofon.
+  - Für eine neue Installation lädt der erste Start das Whisper-Modell `small` (Hugging Face, ~0,5 GB). Hier lag es schon im Cache.
+  - Bei dir ist das Wake-Word ohnehin aus (`wake_word.enabled: false`), der Dauer-Gesprächsmodus braucht es nicht.
+- **Installation:**
+  - `install.bat` installiert `openwakeword` nicht mehr.
+  - `tools/make_portable.py` lässt es aus jeder Portable-Instanz weg.
+  - `THIRD_PARTY_NOTICES.md` angepasst. Von den drei nicht kommerziellen Bausteinen für einen Verkauf bleiben XTTS und `qwen2.5:3b`.
+- **Tests:** 4 neue in `test_wake_word.py`: Ausdruck mit echten Mitschriften und Lookalikes, nur kurze Sprache wird mitgeschrieben, Fehler beim Mitschreiben, ein Wake je Satz. Die alten Tests prüfen ausdrücklich den openWakeWord-Weg.
+- **Nächster Schritt:** `qwen3-vl:8b` gegen llava messen, danach Phase „alles testen“.

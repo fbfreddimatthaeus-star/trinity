@@ -21,7 +21,9 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 PYTHON_SKIP = shutil.ignore_patterns("__pycache__", "*.pyc", "site-packages", "test", "Doc", "Scripts")
-CACHE_SKIP = shutil.ignore_patterns("__pycache__", "*.pyc")
+# 2026-11-11: openwakeword nie in eine Portable-Instanz — seine Modelle sind nur nicht kommerziell (CC BY-NC-SA 4.0),
+# und das Wake-Word „Trinity“ erkennt Trinity inzwischen selbst (wake_word.py, PhraseSpotter).
+CACHE_SKIP = shutil.ignore_patterns("__pycache__", "*.pyc", "openwakeword", "openwakeword-*")
 
 
 def _long(path: Path) -> str:
