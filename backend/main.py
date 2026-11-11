@@ -3549,6 +3549,9 @@ class TrinityCore:
                 "code": self.router.code_model,
                 # Vorschlag 3 der Bestandsaufnahme (2026-11-11): lokales Bildmodell im Models-Panel laden
                 "vision": self._vision_model_info(),
+                # 2026-11-11 (eigenes Gedächtnis): Embedding-Modell für Code-Wissen und Langzeit-Erinnerung
+                "embedding": self._optional_model_info(str(getattr(self.codebase_rag, "ollama_embedding_model", "") or ""),
+                                                        bool(getattr(self.codebase_rag, "enabled", False))),
             },
             "llm_routing": {k: v for k, v in self.router.routing.items() if isinstance(v, (str, dict))},
             "task_routing": self._routing_choices(),
@@ -3556,10 +3559,13 @@ class TrinityCore:
         }
 
     def _vision_model_info(self) -> dict:
+        return self._optional_model_info(str(getattr(self.vision, "model", "") or ""),
+                                         bool(getattr(self.vision, "enabled", False)))
+
+    def _optional_model_info(self, model: str, enabled: bool) -> dict:
         from backend.services import hardware
 
-        model = str(getattr(self.vision, "model", "") or "")
-        return {"model": model, "enabled": bool(getattr(self.vision, "enabled", False)),
+        return {"model": model, "enabled": enabled,
                 "installed": model_installed(model, list(self.health.get("models") or [])),
                 "size_gb": hardware.RECOMMENDABLE.get(model, (None,))[0]}
 
@@ -3715,6 +3721,8 @@ class TrinityCore:
                     self.health["models"] = models + [model]
                 if model == getattr(self.vision, "model", None):
                     self.vision._local_missing = False   # ab sofort wieder lokal zuerst, ohne Neustart
+                if model == getattr(self.codebase_rag, "ollama_embedding_model", None):
+                    self.codebase_rag._own_checked_at = 0.0  # Code-Wissen und Erinnerung prüfen sofort neu
             self_optimize.log_event("model_pull", model=model, ok=ok)
             self.broadcast({"type": "model_pull_done", "model": model, "ok": ok,
                             "message": f"{model} ist geladen." if ok else message})

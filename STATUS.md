@@ -999,3 +999,37 @@ Gesucht wurden alle Adressen im Code, die nicht auf diesem PC liegen (Backend, E
 - **Vorschlag 2, ElevenLabs:** Im Code und in den Einstellungen ist nichts mehr davon. Übrig sind nur zwei Erwähnungen in `CLAUDE.md` (Regel 2 „kein direkter Piper/ElevenLabs-Call“ und die Key-Tabelle). Die darf nur du ändern; Vorschlag dazu im Nachtbericht.
 - **Tests:** neu `test_vision_model_can_be_pulled_and_is_used_locally_right_away` (Download, Fortschritt, sofort lokal) und `test_a_local_refusal_is_no_result_and_auto_asks_gemini`; dazu ein Panel-Test. Angepasst: Begrüßungstext, Ende der Nachrichtenliste in `anhang-d-setup.test.js`. Backend 3213 passed (mit den noch uncommitteten Teilen im Arbeitsbaum), Electron 446 passed.
 - **Nächster Schritt:** Nachtauftrag „nur noch Ollama“ (eigenes Gedächtnis, Wake-Word), danach `qwen3-vl:8b` messen.
+
+### 2026-11-11 (Nacht) — Eigenes Gedächtnis: Vektorspeicher mit Ollama-Embeddings, Erinnerung an frühere Tage (Nachtauftrag „nur noch Ollama“, Schritt 1)
+
+- **Dein Auftrag (11.11., ~01:00):**
+  - Über Nacht ein eigenes Gedächtnis, eigene Spracherkennung, eigene Sprachausgabe usw., damit Trinity möglichst nur noch Ollama braucht.
+  - Danach alles ausgiebig testen, Fehler beheben, am Ende ein Bericht mit Verbesserungsvorschlägen.
+  - Rückfragen stelle ich nachts keine; Annahmen stehen hier.
+- **Recherche, was Ollama 0.40.15 selbst kann:**
+  - Embeddings: ja, `/api/embed`.
+  - Sprachausgabe: Phonon, aber nur Englisch und nur auf Apple-Rechnern. Hier echt probiert: „this model requires MLX support“.
+  - Spracherkennung: gibt es nicht, die offizielle Doku nennt keine Transkription.
+  - Folge: Whisper und Piper bleiben vorerst. Siehe Nachtbericht.
+- **Gebaut, Code-Wissen:**
+  - `backend/services/vector_store.py`: eigener Vektorspeicher mit genau der chromadb-Teilmenge, die Trinity nutzt. Ablage als JSON + `.npy`, exakte Kosinus-Suche per Matrixprodukt. Embeddings über Ollama mit `qwen3-embedding:0.6b` (Apache-2.0, mehrsprachig, liest bis 32k Tokens; das alte MiniLM sah nur 128).
+  - `codebase_rag.py` nutzt ihn mit `rag.backend: ollama` (Standard). Fehlt das Modell, gilt der alte Weg (chromadb + sentence-transformers), falls installiert, sonst kein RAG. Suchfragen bekommen die Anweisung aus der Modellkarte, die Abschnitte nicht.
+- **Gemessen mit `rag_eval.py`** (neu: `--backend`), alter Weg in Klammern:
+  - Einstellfragen (12): Treffer@1 0,667 (0,333), Treffer@5 0,833 (0,667), MRR 0,735 (0,50), richtiger Kontext im Prompt 0,583 (0,083).
+  - Zurückgehaltene Prüffragen (12): Treffer@5 0,917 (0,75), MRR 0,618 (0,426), richtiger Kontext 0,75 (0,0).
+  - Fremde Aufgaben, kein Kontext ist richtig: 4/4 (2/4) und 3/4 (3/4).
+  - Die Schwelle 0,5 passt auch für das neue Modell.
+  - Erster Aufbau: 2.143 Abschnitte in 450 s, ~0,1 s je Abschnitt über Vulkan. Läuft im Hintergrund, danach nur geänderte Dateien.
+- **Gebaut, Erinnerung an frühere Tage:**
+  - `backend/services/memory_recall.py` zerlegt Sessions/JJJJ-MM-TT.md (Zusammenfassung + je ein Wortwechsel), Recherchen, Projekte, Entscheidungen und FAQs und bettet sie ein, im Hintergrund, höchstens alle 15 Minuten, nur geänderte Dateien.
+  - Nie dabei: identity.md, Fakten, Schlaf/, Finanzen/.
+  - `MemoryService._recall`: findet der heutige Rückblick nichts und fragt der Nutzer nach früher („letzte Woche“, „neulich“, „damals“, „weißt du noch“ …), kommen höchstens zwei Treffer mit Datum in den vorhandenen Rückblick-Platz. Der Kontext-Aufbau und das Budget von 1.500 Tokens bleiben.
+  - Alles lokal, abschaltbar mit `memory.long_term_recall: false`.
+- **Gemessen** an einer Kopie deines Vaults (nie am Original): 8/8 Rückfragen zu alten Sitzungen fanden den richtigen Tag, Score 0,486–0,805, je 0,05 s. Fragen ohne Bezug kamen höchstens auf 0,445, deshalb die Schwelle 0,47. Ausgedruckt wurden nur Datum und Score.
+- **Oberfläche:** Im Panel Models steht unter „Lokal (Ollama)“ jetzt auch „Gedächtnis-Suche lokal (qwen3-embedding:0.6b)“ mit „Laden (ca. 0,6 GB)“. Bild- und Embedding-Modell nutzen denselben Baustein. Nach dem Download prüft das Code-Wissen sofort neu.
+- **Geladen:** `qwen3-embedding:0.6b` (639 MB). Bei der Annahme „kleine Ollama-Modelle gehören zum Auftrag“ bin ich geblieben.
+- **Tests:**
+  - neu: `test_vector_store.py` (5), `test_memory_recall.py` (5), Embedding-Download in `test_hardware.py`
+  - conftest: kein Test fragt das echte Ollama nach Embeddings
+  - die alten RAG-Tests prüfen ausdrücklich den chromadb-Weg
+- **Nächster Schritt:** eigenes Wake-Word „Trinity“ statt openWakeWord.

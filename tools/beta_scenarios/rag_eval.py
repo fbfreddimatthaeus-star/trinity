@@ -124,13 +124,15 @@ def main() -> None:
     parser.add_argument("--no-cards", action="store_true", help="ohne Steckbrief je Datei (wie vor P1.3)")
     parser.add_argument("--rerank", action="store_true",
                         help="mit Re-Ranking durch das echte lokale Modell (DecisionEngine, wie in main.py)")
+    parser.add_argument("--backend", default="ollama", choices=["ollama", "chromadb"],
+                        help="2026-11-11: eigener Speicher mit Ollama-Embeddings (Standard) oder der alte Weg")
     args = parser.parse_args()
 
     from backend.services.codebase_rag import CodebaseRAG
 
     settings = {"rag": {"enabled": True, "index_path": args.index, "watch_enabled": False,
                         "top_k": args.top_k, "relevance_threshold": args.threshold,
-                        "file_cards": not args.no_cards}, "memory": {"vault_path": ""}}
+                        "file_cards": not args.no_cards, "backend": args.backend}, "memory": {"vault_path": ""}}
     if args.keep_tests:
         settings["rag"]["extra_skip_dirs"] = []
     rag = CodebaseRAG(settings)

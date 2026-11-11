@@ -148,13 +148,15 @@ describe("Models/Connect/Skills — IPC und Inhalte", () => {
     assert.ok(!/nur in config\/settings\.json gespeichert/.test(src), "alter Hinweis zum Klartext-Speicher ist weg");
   });
 
-  it("Models-Panel: lokales Bildmodell auf Knopfdruck laden, mit Fortschritt (Vorschlag 3, 2026-11-11)", () => {
+  it("Models-Panel: Bild- und Embedding-Modell auf Knopfdruck laden, mit Fortschritt (2026-11-11)", () => {
     const src = panelSources["renderer/panel-models.js"];
-    assert.match(src, /if \(local\.vision && local\.vision\.model\) refs\.local\.append\(\.\.\.visionRows\(ctx, local\.vision\)\)/);
+    assert.match(src, /if \(local\[key\] && local\[key\]\.model\) refs\.local\.append\(\.\.\.modelRows\(ctx, key, local\[key\]\)\)/);
+    assert.match(src, /vision: \["Bild-Analyse lokal",/);
+    assert.match(src, /embedding: \["Gedächtnis-Suche lokal",/);
     assert.match(src, /ctx\.send\(\{ type: "model_pull", model: v\.model \}\)/);
     assert.match(src, /"model_pull_started", "model_pull_progress", "model_pull_done"\]/);
-    // nur der eigene Download: Fortschritt anderer Modelle gehört dem Setup
-    assert.match(src, /if \(!vision \|\| data\.model !== vision\.model\) return;/);
+    // nur die eigenen Downloads: Fortschritt anderer Modelle gehört dem Setup
+    assert.match(src, /local\[k\] && local\[k\]\.model === data\.model\);\s+if \(!key\) return;/);
     assert.match(src, /ctx\.send\(\{ type: "providers_get" \}\);   \/\/ neu zeichnen/);
   });
 

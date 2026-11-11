@@ -351,10 +351,13 @@
     "facts_file": "Fakten/trinity-fakten.md",
     "auto_create_vault": true,
     "session_compress_after_messages": 10,
-    "context_token_budget": 1500
+    "context_token_budget": 1500,
+    "long_term_recall": true
   },
   "rag": {
     "enabled": true,
+    "backend": "ollama",
+    "ollama_embedding_model": "qwen3-embedding:0.6b",
     "codebase_path": "",
     "index_path": "",
     "embedding_model": "paraphrase-multilingual-MiniLM-L12-v2",

@@ -221,6 +221,16 @@ def _never_restart_the_real_ollama(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def _no_real_embeddings(monkeypatch):
+    """2026-11-11 (eigener Vektorspeicher): kein Test fragt das echte Ollama nach Embeddings — sonst hinge das
+    Ergebnis davon ab, ob qwen3-embedding auf diesem PC installiert ist. Tests des eigenen Speichers setzen einen
+    nachgebauten Embedder (test_vector_store.py)."""
+    from backend.services import vector_store
+
+    monkeypatch.setattr(vector_store.OllamaEmbedder, "available", lambda self: False)
+
+
+@pytest.fixture(autouse=True)
 def _no_tour_in_background(monkeypatch):
     """Anhang D.8: die Kurztour läuft in einem eigenen Thread und speichert am Ende tour.completed — in Tests nie
     nebenher (sie könnte nach dem Test die echte settings.json treffen). Tests rufen _run_tour direkt auf."""

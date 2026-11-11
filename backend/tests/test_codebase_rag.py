@@ -36,6 +36,7 @@ def make_settings(tmp_path, **rag_overrides):
         # der echte Default ist seit 2026-09-22 "paraphrase-multilingual-MiniLM-L12-v2"
         # (siehe CodebaseRAG.__init__-Kommentar), hier nicht relevant für die getestete Logik.
         "embedding_model": "all-MiniLM-L6-v2",
+        "backend": "chromadb",   # diese Tests prüfen den alten Weg; der eigene steht in test_vector_store.py
         "chunk_lines": 40,
         "chunk_overlap_lines": 10,
         "top_k": 5,

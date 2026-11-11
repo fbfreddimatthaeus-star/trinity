@@ -79,6 +79,15 @@ _LOOK_BACK_RE = re.compile(r"\b(?:vorhin|vorher|am anfang|anfangs|zu beginn|erin
                            r"weißt du noch|was hatten wir|worüber haben wir|earlier|at the beginning|"
                            r"do you remember)\b", re.IGNORECASE)
 _RECALL_WORD_RE = re.compile(r"[a-zäöüß0-9]{4,}", re.IGNORECASE)
+# 2026-11-11 (eigenes Gedächtnis, memory_recall.py): Rückfragen über frühere Tage — dann sucht Trinity auch in den
+# Sitzungen und Notizen der Vergangenheit, falls der heutige Verlauf nichts Passendes hat.
+_LONG_BACK_RE = re.compile(r"\b(?:letzte[nrs]? (?:woche|monat|mal)|neulich|damals|letztens|gestern|vorgestern|"
+                           r"vor (?:ein paar|einigen|zwei|drei|kurzem) (?:tagen|wochen|monaten)?|"
+                           r"(?:haben|hatten) wir (?:mal|schon mal|schon einmal)|früher mal|"
+                           r"last (?:week|month|time)|the other day|yesterday)\b", re.IGNORECASE)
+LONG_RECALL_HEADER = ("[RÜCKBLICK — aus früheren Gesprächen und Notizen in deinem Gedächtnis, mit Datum. Nur nutzen, "
+                      "wenn es zur Frage passt; sonst sag ehrlich, dass du dazu nichts mehr weißt]")
+MAX_LONG_RECALL_CHARS = 420
 _RECALL_STOPWORDS = {"erinnere", "erinnerst", "vorhin", "vorher", "hatten", "haben", "gesagt", "gesprochen",
                      "besprochen", "geredet", "worüber", "anfang", "anfangs", "beginn", "ganz", "heute", "noch",
                      "nochmal", "weißt", "dich", "über", "darüber", "eigentlich", "genau", "dazu", "what", "earlier",
@@ -223,6 +232,15 @@ class MemoryService:
         # ProactiveAgent konsumiert (ein Satz, einmalig), siehe
         # maybe_extract_fact() weiter unten.
         self.pending_fact_notice: str | None = None
+        # 2026-11-11: Langzeit-Erinnerung über frühere Tage (memory_recall.py, lokal mit Ollama-Embeddings)
+        self.long_term = None
+        if self.vault_path is not None and cfg_get(settings, "memory.long_term_recall", True):
+            try:
+                from backend.services.memory_recall import MemoryRecall
+
+                self.long_term = MemoryRecall(settings, self.vault_path)
+            except Exception as exc:  # noqa: BLE001 — Regel 4: ohne sie läuft das Gedächtnis wie bisher
+                logger.warning("Langzeit-Erinnerung nicht verfügbar: %s", exc)
 
     # ------------------------------------------------------------------
     def ensure_vault(self) -> bool:
@@ -495,6 +513,8 @@ class MemoryService:
             label = "User" if role == "user" else "Trinity"
             content = content.rstrip("\n") + f"\n\n**{label}:** {text}\n"
             self._write(self._heute_path(), content)
+        if self.long_term is not None and role == "trinity":
+            self.long_term.refresh_soon()        # Hintergrund, höchstens alle 15 Minuten, nur geänderte Dateien
 
     def pending_message_count(self) -> int:
         """Wie viele Nachrichten gerade unkomprimiert im Verlauf von HEUTE.md stehen."""
@@ -624,6 +644,20 @@ class MemoryService:
         self._write(TRANSCRIPT_PATH, content)
 
     def _recall(self, current_message: str, older: list[dict]) -> str:
+        """Rückblick auf heute; findet der nichts und fragt der Nutzer nach früher, die Langzeit-Erinnerung."""
+        today = self._recall_today(current_message, older)
+        text = current_message or ""
+        if today or self.long_term is None or _OPENING_ASK_RE.search(text):
+            return today
+        if not (_LONG_BACK_RE.search(text) or _LOOK_BACK_RE.search(text)):
+            return ""
+        hits = self.long_term.search(text)
+        if not hits:
+            return ""
+        return "\n".join([LONG_RECALL_HEADER] + [f"({h['date'] or 'ohne Datum'}) {h['text'][:MAX_LONG_RECALL_CHARS]}"
+                                                 for h in hits])
+
+    def _recall_today(self, current_message: str, older: list[dict]) -> str:
         """Bei Rückfragen („Was hatten wir vorhin über X gesagt?“) die passendsten früheren Wortwechsel, wörtlich."""
         if not _LOOK_BACK_RE.search(current_message or ""):
             return ""

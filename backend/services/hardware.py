@@ -27,6 +27,8 @@ RECOMMENDABLE = {
     # 2026-11-11 (Vorschlag 3 der Bestandsaufnahme, Zieldatei 5.6): Bild-Analyse lokal statt Gemini. Nur auf
     # Knopfdruck im Models-Panel, recommend() schlägt es nie vor.
     "llava:13b": (8.0, "Bild-Analyse lokal: Bilder und Screenshots bleiben auf diesem PC"),
+    # 2026-11-11 (eigenes Gedächtnis, vector_store.py): Code-Wissen und Langzeit-Erinnerung statt chromadb/MiniLM
+    "qwen3-embedding:0.6b": (0.6, "Gedächtnis-Suche lokal: Code-Wissen und Erinnerung an frühere Tage"),
 }
 _DISPLAY_CLASS = r"SYSTEM\CurrentControlSet\Control\Class\{4d36e968-e325-11ce-bfc1-08002be10318}"
 _IGNORED_GPUS = ("microsoft basic", "remote display", "parsec", "virtual", "citrix", "meta virtual")

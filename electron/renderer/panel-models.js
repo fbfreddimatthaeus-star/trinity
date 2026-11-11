@@ -204,36 +204,45 @@
       h("div", { class: "sp-muted sp-small", text: `Installiert: ${(local.models || []).join(", ") || "—"}` }),
       h("div", { class: "sp-muted sp-small", text: `Claude (klassischer Pfad): ${info.claude_configured ? "Key aktiv" : "kein Key"}` })
     );
-    if (local.vision && local.vision.model) refs.local.append(...visionRows(ctx, local.vision));
+    for (const key of Object.keys(OPTIONAL_MODELS)) {
+      if (local[key] && local[key].model) refs.local.append(...modelRows(ctx, key, local[key]));
+    }
 
     // --- Provider ---
     clear(refs.providers);
     for (const p of info.providers || []) refs.providers.appendChild(providerCard(ctx, p));
   }
 
-  // Bild-Analyse lokal (2026-11-11, Eigenbau vor Fremddienst 5.6): das Bildmodell auf Knopfdruck laden (WS
-  // `model_pull`, nur Modelle aus hardware.RECOMMENDABLE). Ohne Modell gehen Bilder bereinigt an Gemini.
-  let visionPulling = false;
-  function visionRows(ctx, v) {
+  // Optionale lokale Modelle (2026-11-11, Eigenbau vor Fremddienst 5.6) auf Knopfdruck laden (WS `model_pull`, nur
+  // Modelle aus hardware.RECOMMENDABLE): das Bildmodell und das Embedding-Modell für Code-Wissen und Erinnerung.
+  const OPTIONAL_MODELS = {
+    vision: ["Bild-Analyse lokal",
+      "Bilder und Screenshots bleiben auf diesem PC. Gemini nur, wenn das lokale Modell ausfällt oder verweigert.",
+      "Ohne dieses Modell gehen Bilder bereinigt an Gemini (falls eingerichtet). Mit ihm bleiben sie auf diesem PC."],
+    embedding: ["Gedächtnis-Suche lokal",
+      "Code-Wissen und Erinnerung an frühere Tage suchen auf diesem PC.",
+      "Ohne dieses Modell kennt Trinity ihren eigenen Code nicht und erinnert sich nicht an frühere Tage."],
+  };
+  const pulling = new Set();
+  function modelRows(ctx, key, v) {
+    const [label, have, missing] = OPTIONAL_MODELS[key];
     const action = v.installed
       ? P.h("span", { class: "sp-badge on", text: "installiert" })
       : h("button", {
-        class: "sp-btn", type: "button", text: visionPulling ? "Lädt …" : `Laden (ca. ${v.size_gb || 8} GB)`,
+        class: "sp-btn", type: "button", text: pulling.has(key) ? "Lädt …" : `Laden (ca. ${v.size_gb || "?"} GB)`,
         on: { click: (event) => {
-          visionPulling = true;
+          pulling.add(key);
           event.currentTarget.disabled = true;
           event.currentTarget.textContent = "Lädt …";
-          note("_vision", "Download startet …", "");
+          note(`_model_${key}`, "Download startet …", "");
           ctx.send({ type: "model_pull", model: v.model });
         } },
       });
-    if (!v.installed && visionPulling) action.disabled = true;
+    if (!v.installed && pulling.has(key)) action.disabled = true;
     return [
-      h("div", { class: "sp-row between" }, [h("span", { text: `Bild-Analyse lokal (${v.model})` }), action]),
-      h("div", { class: "sp-muted sp-small", text: v.installed
-        ? "Bilder und Screenshots bleiben auf diesem PC. Gemini nur, wenn das lokale Modell ausfällt."
-        : "Ohne dieses Modell gehen Bilder bereinigt an Gemini (falls eingerichtet). Mit ihm bleiben sie auf diesem PC." }),
-      statusLine("_vision"),
+      h("div", { class: "sp-row between" }, [h("span", { text: `${label} (${v.model})` }), action]),
+      h("div", { class: "sp-muted sp-small", text: v.installed ? have : missing }),
+      statusLine(`_model_${key}`),
     ];
   }
 
@@ -469,13 +478,14 @@
         return;
       }
       if (data.type && data.type.startsWith("model_pull_")) {
-        const vision = lastInfo && lastInfo.local && lastInfo.local.vision;
-        if (!vision || data.model !== vision.model) return;   // andere Downloads gehören dem Setup
+        const local = (lastInfo && lastInfo.local) || {};
+        const key = Object.keys(OPTIONAL_MODELS).find((k) => local[k] && local[k].model === data.model);
+        if (!key) return;   // andere Downloads gehören dem Setup
         if (data.type === "model_pull_progress") {
-          note("_vision", `Lädt … ${Math.round((Number(data.fraction) || 0) * 100)} %`, "");
+          note(`_model_${key}`, `Lädt … ${Math.round((Number(data.fraction) || 0) * 100)} %`, "");
         } else if (data.type === "model_pull_done") {
-          visionPulling = false;
-          note("_vision", data.message || (data.ok ? "Geladen." : "Download fehlgeschlagen."), data.ok ? "ok" : "err");
+          pulling.delete(key);
+          note(`_model_${key}`, data.message || (data.ok ? "Geladen." : "Download fehlgeschlagen."), data.ok ? "ok" : "err");
           ctx.send({ type: "providers_get" });   // neu zeichnen: installiert bzw. Knopf wieder frei
         }
         return;

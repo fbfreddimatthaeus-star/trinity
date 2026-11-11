@@ -78,6 +78,10 @@ RERANK_SUMMARY_CHARS = 240
 RERANK_QUESTION = "Welche Datei aus Trinitys eigenem Code beantwortet diese Frage am besten?"
 # Wortlaut gemessen: „keine dieser Dateien passt“ ließ das Modell bei echten Selbstfragen öfter „keine“ wählen.
 RERANK_NONE = "keine dieser Dateien — die Frage betrifft diesen Code nicht"
+# Eigener Speicher mit Qwen3-Embedding (2026-11-11): Anweisung vor der Suchfrage (Modellkarte). Gemessen mit
+# tools/beta_scenarios/rag_eval.py (STATUS.md): dieselbe Schwelle 0,5 trennt hier sauber.
+OWN_QUERY_INSTRUCTION = ("Instruct: Given a question about the Trinity assistant's own source code, retrieve the code "
+                         "that answers it\nQuery: ")
 # Kommentarblock am Anfang einer .js/.ts-Datei (/** ... */ oder zusammenhängende //-Zeilen).
 _LEADING_JS_COMMENT = re.compile(r"\A\s*(?:/\*.*?\*/|(?://[^\n]*\n\s*)+)", re.S)
 
@@ -88,6 +92,7 @@ class CodebaseRAG:
         configured_codebase = cfg_get(settings, "rag.codebase_path", "")
         self.codebase_path = Path(configured_codebase) if configured_codebase else PROJECT_ROOT
         self.index_path = self._resolve_index_path(settings)
+        self._base_index_path = self.index_path
         # 2026-09-22, real live getestet: "all-MiniLM-L6-v2" (ursprünglicher
         # Auftrag) ist englisch-zentriert und findet bei DEUTSCHEN Fragen
         # gegen den (teils deutsch kommentierten) eigenen Code kaum etwas —
@@ -120,6 +125,14 @@ class CodebaseRAG:
         # Steht an jedem Code-Chunk: andere Zerlegung = Datei neu indexieren (siehe index_codebase).
         self._chunking = f"{self.chunk_lines}/{self.chunk_overlap}/v{_INDEX_FORMAT}{'+card' if self.file_cards else ''}"
         self.top_k = int(cfg_get(settings, "rag.top_k", 5))
+        # 2026-11-11 (Auftrag „nur noch Ollama“): eigener Vektorspeicher + Embeddings über Ollama statt chromadb und
+        # sentence-transformers (backend/services/vector_store.py). "chromadb" = der alte Weg; fehlt das
+        # Embedding-Modell in Ollama, nutzt Trinity den alten Weg, wenn er installiert ist, sonst kein RAG.
+        self.backend = str(cfg_get(settings, "rag.backend", "ollama") or "ollama").strip().lower()
+        self.ollama_embedding_model = str(cfg_get(settings, "rag.ollama_embedding_model", "qwen3-embedding:0.6b"))
+        self.ollama_base_url = str(cfg_get(settings, "local_llm.base_url", "http://127.0.0.1:11434"))
+        self._own = False
+        self._own_checked_at = 0.0
         # Auftrag: "Nur einfügen wenn ... Query-Relevanz > 0.5 Score".
         self.relevance_threshold = float(cfg_get(settings, "rag.relevance_threshold", 0.5))
         self.watch_enabled = bool(cfg_get(settings, "rag.watch_enabled", True))
@@ -166,6 +179,8 @@ class CodebaseRAG:
         with self._lock:
             if self._collection is not None and self._embedder is not None:
                 return True
+            if self.backend == "ollama" and self._init_own():
+                return True
             try:
                 import chromadb
                 from sentence_transformers import SentenceTransformer
@@ -197,6 +212,44 @@ class CodebaseRAG:
                 self._collection = None
                 self._embedder = None
                 return False
+
+    def _init_own(self) -> bool:
+        """Eigener Speicher unter `<index>/own/` mit Ollama-Embeddings. False, wenn das Modell fehlt (dann höchstens
+        alle 5 Minuten erneut nachsehen — es kann inzwischen geladen sein)."""
+        from backend.services.vector_store import LocalClient, OllamaEmbedder
+
+        if time.monotonic() - self._own_checked_at < 300 and self._own_checked_at:
+            return False
+        self._own_checked_at = time.monotonic()
+        embedder = OllamaEmbedder(self.ollama_base_url, self.ollama_embedding_model)
+        if not embedder.available():
+            self.last_error = "embedding_model_missing"
+            logger.info("Eigenes Code-Wissen braucht das Embedding-Modell %s in Ollama (ollama pull %s)",
+                        self.ollama_embedding_model, self.ollama_embedding_model)
+            return False
+        try:
+            own_path = self._base_index_path / "own"
+            own_path.mkdir(parents=True, exist_ok=True)
+            self._client = LocalClient(own_path)
+            self._collection = self._client.get_or_create_collection(_COLLECTION_NAME)
+            self.index_path = own_path
+            self.embedding_model_name = f"ollama:{self.ollama_embedding_model}"
+            self._own = True
+            self._heal_embedding_model_mismatch()
+            self._embedder = embedder
+            self.stats["chunks"] = self._safe_count()
+            self.last_error = None
+            return True
+        except Exception as exc:  # noqa: BLE001 — Regel 4
+            logger.warning("Eigener Vektorspeicher nicht nutzbar: %s", exc)
+            self._client = self._collection = self._embedder = None
+            self.index_path, self._own = self._base_index_path, False
+            return False
+
+    def _encode_query(self, query: str):
+        """Qwen3-Embedding sucht besser mit einer Anweisung vor der Frage (nur die Frage, nie die Abschnitte)."""
+        text = f"{OWN_QUERY_INSTRUCTION}{query}" if self._own else query
+        return self._embedder.encode([text], convert_to_numpy=True).tolist()
 
     def _meta_path(self) -> Path:
         return self.index_path / "rag_meta.json"
@@ -464,7 +517,7 @@ class CodebaseRAG:
             with self._lock:
                 if self._safe_count() == 0:
                     return []
-                embedding = self._embedder.encode([query], convert_to_numpy=True).tolist()
+                embedding = self._encode_query(query)
                 result = self._collection.query(query_embeddings=embedding, n_results=min(n, self._safe_count()))
         except Exception as exc:  # noqa: BLE001 — Regel 4: eine fehlgeschlagene Suche liefert einfach nichts
             logger.warning("RAG-Suche fehlgeschlagen: %s", exc)
@@ -538,7 +591,7 @@ class CodebaseRAG:
                 count = self._safe_count()
                 if count == 0:
                     return []
-                embedding = self._embedder.encode([query], convert_to_numpy=True).tolist()
+                embedding = self._encode_query(query)
                 for where, n in (({"kind": "card"}, RERANK_CARD_HITS), ({"source": "code"}, RERANK_CHUNK_HITS)):
                     try:
                         result = self._collection.query(query_embeddings=embedding, n_results=min(n, count), where=where)
@@ -561,7 +614,7 @@ class CodebaseRAG:
             return []
         try:
             with self._lock:
-                embedding = self._embedder.encode([query], convert_to_numpy=True).tolist()
+                embedding = self._encode_query(query)
                 result = self._collection.query(query_embeddings=embedding, n_results=max_chunks + 1,
                                                 where={"file": rel})
         except Exception as exc:  # noqa: BLE001 — Regel 4

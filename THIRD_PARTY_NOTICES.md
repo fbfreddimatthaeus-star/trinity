@@ -39,7 +39,8 @@ Die Lizenztexte der Python-Pakete liegen in deren `*.dist-info`-Ordnern, die von
 | openWakeWord-Modelle (`hey_jarvis` und weitere, im Paket `openwakeword`) | Wake-Word | **CC BY-NC-SA 4.0** | ⚠ nicht kommerziell; die Bibliothek selbst ist Apache-2.0 |
 | XTTS v2 (Coqui) | Stimm-Klonen (optional, `tts.engine: "xtts"`) | **Coqui Public Model License 1.0** | ⚠ nur nicht kommerziell, auch für die erzeugten Aufnahmen; Coqui gibt es nicht mehr |
 | sd-turbo (Stability AI) | Bilder erzeugen (optional) | Stability AI Community License | ⚠ kommerziell nur unter 1 Mio. US-$ Jahresumsatz und mit Registrierung bei Stability AI |
-| paraphrase-multilingual-MiniLM-L12-v2 | Code-Wissen (optional) | Apache-2.0 | — |
+| Qwen3-Embedding 0.6B (`qwen3-embedding:0.6b`, über Ollama) | Code-Wissen und Langzeit-Erinnerung (eigener Vektorspeicher, seit 11.11.) | Apache-2.0 | — |
+| paraphrase-multilingual-MiniLM-L12-v2 | Code-Wissen, alter Weg (`rag.backend: chromadb`, optional) | Apache-2.0 | — |
 
 Die optionalen Modelle lädt Trinity erst, wenn die Funktion zum ersten Mal genutzt wird (Hugging Face). Sie liegen danach im Cache des Nutzers, nicht in der Portable-Instanz.
 

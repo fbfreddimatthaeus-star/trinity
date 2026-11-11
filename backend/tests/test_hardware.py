@@ -151,3 +151,25 @@ def test_ws_ollama_install_reports_progress_and_result(monkeypatch):
     assert {"type": "ollama_install_progress", "fraction": 0.5} in sent
     assert {"type": "ollama_install_done", "ok": True, "message": "Der Ollama-Installer läuft."} in sent
     assert core._ollama_installing is False
+
+
+def test_embedding_model_is_offered_and_rechecked_right_after_the_download(monkeypatch):
+    """2026-11-11 (eigenes Gedächtnis): qwen3-embedding:0.6b lädt das Models-Panel; danach prüft das Code-Wissen sofort
+    neu, statt bis zu 5 Minuten auf den nächsten Blick zu warten."""
+    import threading
+
+    assert hardware.RECOMMENDABLE["qwen3-embedding:0.6b"][0] == 0.6
+    done = threading.Event()
+    monkeypatch.setattr(hardware, "pull_once", lambda base_url, model, progress: (done.set(), (True, "success"))[-1])
+    core = make_core()
+    core.health["models"] = ["qwen2.5:7b"]
+    embedding = ask(core, {"type": "providers_get"})[0]["local"]["embedding"]
+    assert embedding == {"model": "qwen3-embedding:0.6b", "enabled": True, "installed": False, "size_gb": 0.6}
+    core.codebase_rag._own_checked_at = 123.0
+    ask(core, {"type": "model_pull", "model": "qwen3-embedding:0.6b"})
+    assert done.wait(5)
+    for thread in threading.enumerate():
+        if thread.name == "task-model-pull":
+            thread.join(5)
+    assert core.codebase_rag._own_checked_at == 0.0
+    assert ask(core, {"type": "providers_get"})[0]["local"]["embedding"]["installed"] is True
