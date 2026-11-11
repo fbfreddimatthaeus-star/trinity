@@ -54,7 +54,9 @@ def test_standby_after_quiet_frees_models_pauses_background_and_input_wakes():
     assert DayCycle(core, {"cycle": {"enabled": False}}).background_allowed()
 
 
-def test_heartbeat_checks_everything_and_reports_a_problem_once(tmp_path):
+def test_heartbeat_checks_everything_and_reports_a_problem_once(tmp_path, monkeypatch):
+    # 2026-11-11: unabhängig vom echten PC — mit wenig freiem RAM kam sonst zusätzlich „heartbeat-ram“
+    monkeypatch.setattr(day_cycle, "_ram_ok", lambda: True)
     core = Core(quiet_minutes=16)
     core.memory.vault_path = str(tmp_path)
     core.local.is_reachable.return_value = False

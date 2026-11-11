@@ -34,6 +34,9 @@ from backend.services import piper_voices  # noqa: E402
 from tools.make_portable import CACHE_SKIP, PYTHON_SKIP, _git_archive, _long  # noqa: E402
 
 BUILD = ROOT.parent / "trinity-build"
+# Privater Schlüssel der Update-Signatur — nie im Repo, nur bei dem, der baut (sichern! ohne ihn prüfen Installationen
+# keine neuen latest.json mehr). Der öffentliche liegt in tools/setup/update_signing.pub.
+SIGNING_KEY = BUILD / "update-signing-key.pem"
 STAGE_MARK = ".trinity-setup-stage"
 ISS = ROOT / "tools" / "setup" / "trinity.iss"
 ISCC_CANDIDATES = (BUILD / "innosetup" / "ISCC.exe",
@@ -160,10 +163,19 @@ def write_manifest(setup: Path, version: str, built: str, commit: str) -> Path:
     with open(setup, "rb") as handle:
         for chunk in iter(lambda: handle.read(1 << 20), b""):
             digest.update(chunk)
+    import base64
+
+    from cryptography.hazmat.primitives.serialization import load_pem_private_key
+
+    from backend.services import updater
+
+    data = {"version": version, "build": built, "commit": commit, "file": setup.name, "sha256": digest.hexdigest(),
+            "size": setup.stat().st_size}
+    key = load_pem_private_key(SIGNING_KEY.read_bytes(), password=None)
+    data["signature"] = base64.b64encode(key.sign(updater.canonical(data))).decode("ascii")
+    updater.verify_signature(data)           # passt der private Schlüssel zum öffentlichen im Programm?
     manifest = setup.with_name("latest.json")
-    manifest.write_text(json.dumps({"version": version, "build": built, "commit": commit, "file": setup.name,
-                                    "sha256": digest.hexdigest(), "size": setup.stat().st_size},
-                                   ensure_ascii=False, indent=2), encoding="utf-8")
+    manifest.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
     return manifest
 
 
@@ -175,6 +187,8 @@ def find_iscc(explicit: Path | None) -> Path:
 
 
 def build(stage: Path, out: Path, iscc: Path, log=print) -> Path:
+    if not SIGNING_KEY.exists():
+        raise SystemExit(f"Signaturschlüssel fehlt ({SIGNING_KEY}) — ohne ihn prüfen Installationen keine Updates.")
     for need in (ROOT / "venv" / "Lib" / "site-packages", ROOT / "electron" / "node_modules" / "electron" / "dist"):
         if not need.is_dir():
             raise SystemExit("Trinity ist hier nicht vollständig installiert (install.bat ausführen).")

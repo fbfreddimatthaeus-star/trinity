@@ -1454,4 +1454,10 @@ Gesucht wurden alle Adressen im Code, die nicht auf diesem PC liegen (Backend, E
   - `test_updater.py` (11).
   - `test_optional_packages.py` (5).
   - Dazu: Lösch-Marker (2), Diff-Prüfung (1), erste Anmeldung (1, mit Proxy und DNS-Rebinding), Setup-Seite (1) und Electron (Selbstentwicklung, Updates).
+- **Sicherheits-Review des Updaters** (umgesetzt):
+  - Die latest.json wird ohne Umleitung abgerufen, und beim Download muss jede Station HTTPS sein.
+  - Neu ist eine **Ed25519-Signatur** der latest.json. Den öffentlichen Schlüssel trägt das Programm (`tools/setup/update_signing.pub`), der private liegt nur in `C:\Users\Frederik\trinity-build\update-signing-key.pem`.
+  - Ohne gültige Signatur lädt Trinity nichts. `make_setup.py` signiert und baut ohne den Schlüssel nicht.
+  - **⚠ Für dich:** Sichere die Schlüsseldatei an einem zweiten Ort, aber nie im Repo. Geht sie verloren, nehmen bestehende Installationen keine Updates mehr an und müssen von Hand neu installiert werden.
+- **Nebenbei:** `test_heartbeat_checks_everything_and_reports_a_problem_once` hing am echten freien Arbeitsspeicher (bei 1,6 GB frei kam „heartbeat-ram“ dazu). Jetzt ist er vom PC unabhängig.
 - **Nächster Schritt:** Setup neu bauen und durchtesten (Paket-Häkchen, Git laden, Update über eine lokale latest.json, Deinstallation).

@@ -4,8 +4,9 @@ Das Repository ist privat, Kunden können kein `git pull`. Darum legt tools/make
 `latest.json` (Version, Bauzeit, Dateiname, SHA-256, Größe). Wo sie liegt, legt der Nutzer fest: `update.url` in
 settings.json bzw. Settings → Updates — eine HTTPS-Adresse (eigener Server, öffentliches Release-Repo …).
 
-- `check()` liest die latest.json (nur HTTPS, nur http://localhost zum Testen, höchstens 64 KB) und vergleicht die
-  Bauzeit mit der VERSION-Datei der Installation.
+- `check()` liest die latest.json (nur HTTPS, nur http://localhost zum Testen, höchstens 64 KB, ohne Umleitung) und
+  prüft ihre Ed25519-Signatur gegen den öffentlichen Schlüssel im Programm (tools/setup/update_signing.pub; den privaten
+  hat nur, wer die Setup-Dateien baut). Dann vergleicht es die Bauzeit mit der VERSION-Datei der Installation.
 - `download()` lädt die Setup-Datei neben der latest.json (Umleitungen nur über HTTPS), höchstens 6 GB, und prüft die
   SHA-256.
   Stimmt sie nicht, wird die Datei gelöscht und nichts gestartet.
@@ -34,6 +35,8 @@ from backend.services.config import get as cfg_get
 logger = logging.getLogger("trinity.updater")
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
+PUBLIC_KEY = PROJECT_ROOT / "tools" / "setup" / "update_signing.pub"
+SIGNED_FIELDS = ("version", "build", "commit", "file", "sha256", "size")
 MAX_MANIFEST = 64 * 1024
 MAX_SETUP = 6 * 1024 ** 3
 _FILE_RE = re.compile(r"[A-Za-z0-9._-]{1,120}\.exe")
@@ -63,10 +66,34 @@ def update_url(settings: dict) -> str:
     return str(cfg_get(settings, "update.url", "") or "").strip()
 
 
-def fetch_manifest(url: str, get=requests.get) -> dict:
+def canonical(manifest: dict) -> bytes:
+    """Was signiert wird: die festen Felder, sortiert, ohne Leerraum (make_setup.py signiert genau das)."""
+    return json.dumps({k: manifest.get(k) for k in SIGNED_FIELDS}, sort_keys=True, separators=(",", ":"),
+                      ensure_ascii=False).encode("utf-8")
+
+
+def verify_signature(manifest: dict, public_key: Path = PUBLIC_KEY) -> None:
+    """Security-Review 2026-11-11: die latest.json muss vom Bauenden signiert sein — wer den Server oder die Leitung
+    übernimmt, kann sonst Datei und Prüfsumme gleich mit austauschen."""
+    import base64
+
+    from cryptography.exceptions import InvalidSignature
+    from cryptography.hazmat.primitives.serialization import load_pem_public_key
+
+    try:
+        key = load_pem_public_key(public_key.read_bytes())
+        key.verify(base64.b64decode(str(manifest.get("signature") or ""), validate=True), canonical(manifest))
+    except (OSError, ValueError, TypeError, InvalidSignature) as exc:
+        raise UpdateError("Die latest.json ist nicht gültig signiert — nichts geladen.") from exc
+
+
+def fetch_manifest(url: str, get=requests.get, public_key: Path = PUBLIC_KEY) -> dict:
     if not _allowed_url(url):
         raise UpdateError("Die Update-Adresse muss mit https:// beginnen.")
-    with get(url, stream=True, timeout=(10, 30)) as response:
+    # Security-Review 2026-11-11: keine Umleitung — sonst könnte ein Sprung auf http die latest.json austauschen
+    with get(url, stream=True, timeout=(10, 30), allow_redirects=False) as response:
+        if 300 <= int(getattr(response, "status_code", 200)) < 400:
+            raise UpdateError("Die Update-Adresse leitet um — bitte die endgültige https-Adresse eintragen.")
         response.raise_for_status()
         body = b""
         for chunk in response.iter_content(chunk_size=8192):
@@ -82,11 +109,12 @@ def fetch_manifest(url: str, get=requests.get) -> dict:
             or not isinstance(data.get("size"), int) or not 0 < data["size"] <= MAX_SETUP \
             or not isinstance(data.get("build"), str) or not isinstance(data.get("version"), str):
         raise UpdateError("Die latest.json ist unvollständig (version, build, file, sha256, size).")
+    verify_signature(data, public_key)
     data["sha256"] = data["sha256"].lower()
     return data
 
 
-def check(settings: dict, root: Path = PROJECT_ROOT, get=requests.get) -> dict:
+def check(settings: dict, root: Path = PROJECT_ROOT, get=requests.get, public_key: Path = PUBLIC_KEY) -> dict:
     current = installed(root)
     info = {"type": "update_info", "configured": bool(update_url(settings)), "setup_install": bool(current),
             "installed": current, "available": False, "latest": None, "error": None}
@@ -97,7 +125,7 @@ def check(settings: dict, root: Path = PROJECT_ROOT, get=requests.get) -> dict:
         info["error"] = "Keine Update-Adresse eingestellt — neue Setup-Datei einfach über die Installation installieren."
         return info
     try:
-        latest = fetch_manifest(update_url(settings), get=get)
+        latest = fetch_manifest(update_url(settings), get=get, public_key=public_key)
     except (UpdateError, requests.RequestException) as exc:
         info["error"] = str(exc) if isinstance(exc, UpdateError) else f"Update-Adresse nicht erreichbar ({type(exc).__name__})."
         return info
@@ -120,8 +148,8 @@ def download(settings: dict, latest: dict, progress=None, get=requests.get, dest
     try:
         with get(url, stream=True, timeout=(10, 120)) as response:
             response.raise_for_status()
-            final = urlparse(getattr(response, "url", url) or url)
-            if not _allowed_url(final.geturl()):
+            hops = [getattr(r, "url", "") for r in getattr(response, "history", [])] + [getattr(response, "url", url) or url]
+            if not all(_allowed_url(hop) for hop in hops):     # jede Station, nicht nur die letzte
                 raise UpdateError("Die Setup-Datei kam nicht über HTTPS — abgebrochen.")
             with open(target, "wb") as handle:
                 for chunk in response.iter_content(chunk_size=1 << 20):
