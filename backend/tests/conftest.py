@@ -231,6 +231,15 @@ def _no_real_embeddings(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def _no_real_piper_voices(monkeypatch, tmp_path_factory):
+    """2026-11-12 (Stimmen für 32 Sprachen): kein Test hängt davon ab, welche Stimmen in .tts_models/piper dieses PCs
+    liegen — mit einer geladenen englischen Stimme sprach Englisch ohne kokoro sonst plötzlich über Piper."""
+    from backend.services import piper_voices
+
+    monkeypatch.setattr(piper_voices, "MODEL_DIR", tmp_path_factory.mktemp("piper"))
+
+
+@pytest.fixture(autouse=True)
 def _no_tour_in_background(monkeypatch):
     """Anhang D.8: die Kurztour läuft in einem eigenen Thread und speichert am Ende tour.completed — in Tests nie
     nebenher (sie könnte nach dem Test die echte settings.json treffen). Tests rufen _run_tour direkt auf."""

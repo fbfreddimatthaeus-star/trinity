@@ -355,6 +355,10 @@
         });
         ctx.body.append(
           section("Features", [list, statusLine]),
+          // 2026-11-12: Sprachen und Stimmen (panel-languages.js)
+          section("Sprachen", [h("div", { class: "sp-row" }, [h("button", {
+            class: "sp-btn", type: "button", text: "Sprachen und Stimmen …", on: { click: () => ctx.openPanel("languages") },
+          })]), h("div", { class: "sp-muted", text: "Welche Sprachen Trinity erkennt, in welchen sie antwortet, und die lokalen Stimmen dazu." })]),
           section("System", [h("div", { class: "sp-row" }, [setupBtn, restartBtn]),
             h("div", { class: "sp-muted", text: "API-Keys der Cloud-Provider stehen im Models-Panel." })]),
           section("Hilfe bei Problemen", [

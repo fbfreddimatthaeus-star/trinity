@@ -243,6 +243,7 @@ class TTSService:
             self.kokoro_speed = 1.0
         # Anhang D.7 (Nutzer-Entscheidung 2026-11-09): Piper ist Standard für Deutsch, Windows-Stimme der Rückfall
         self.piper_voice = piper_voices.DEFAULT_VOICE
+        self.missing_voice: str | None = None       # 2026-11-12: Sprache, für die zuletzt keine Stimme da war
         self._piper = None
         self._piper_loaded_voice = None
         self._piper_lock = threading.Lock()
@@ -357,11 +358,12 @@ class TTSService:
     # ------------------------------------------------------------------
     # Piper (sherpa-onnx), Anhang D.7
     # ------------------------------------------------------------------
-    def _ensure_piper_loaded(self) -> bool:
-        if self._piper is not None and self._piper_loaded_voice == self.piper_voice:
+    def _ensure_piper_loaded(self, voice: str | None = None) -> bool:
+        """`voice`: eine bestimmte Stimme (2026-11-12, andere Sprachen), sonst die deutsche aus den Einstellungen."""
+        voice = voice or self.piper_voice
+        if self._piper is not None and self._piper_loaded_voice == voice:
             return True
         with self._piper_lock:
-            voice = self.piper_voice
             if self._piper is not None and self._piper_loaded_voice == voice:
                 return True
             if not piper_voices.installed(voice):
@@ -393,8 +395,8 @@ class TTSService:
             raise RuntimeError("Piper lieferte keinen Ton")
         return samples, audio.sample_rate
 
-    def _speak_piper(self, text: str, interrupt_event: threading.Event | None) -> bool:
-        if not self._ensure_piper_loaded():
+    def _speak_piper(self, text: str, interrupt_event: threading.Event | None, voice: str | None = None) -> bool:
+        if not self._ensure_piper_loaded(voice):
             raise RuntimeError("Piper nicht verfügbar")
         return self._speak_sentences(text, interrupt_event, self._piper_synth, "piper")
 
@@ -666,13 +668,30 @@ class TTSService:
             return True
 
         text = _strip_markdown_for_speech(text)
-        reply_language = language.detect(text, default=self.turn_language or language.GERMAN)
+        turn = self.turn_language or language.GERMAN
+        # 2026-11-12: in einem Gespräch auf Französisch & Co. zählt auch dessen Sprache (feste Meldungen kommen
+        # dann englisch und sollen englisch klingen)
+        reply_language = language.detect_among(text, {turn, language.GERMAN, language.ENGLISH}, default=turn)
         if engine is None and self.english_engine == "kokoro" and reply_language == language.ENGLISH:
             try:
                 # ohne pronunciation_map — die schreibt englische Wörter für eine DEUTSCHE Stimme um
                 return self._speak_kokoro(text, interrupt_event, english=True)
             except Exception as exc:  # noqa: BLE001 — Regel 4: weiter mit der normalen Kette
                 logger.warning("kokoro (Englisch) fehlgeschlagen (%s) — weiter mit %s", exc, self.engine)
+        if engine is None and reply_language != language.GERMAN:
+            # 2026-11-12: jede andere Sprache (und Englisch ohne kokoro) mit der Piper-Stimme dieser Sprache — nie die
+            # deutsche Stimme, die fremden Text verstümmelt
+            voice = piper_voices.voice_for(reply_language)
+            if voice and piper_voices.installed(voice):
+                try:
+                    return self._speak_piper(text, interrupt_event, voice=voice)
+                except Exception as exc:  # noqa: BLE001
+                    logger.warning("Piper (%s) fehlgeschlagen: %s", voice, exc)
+            if reply_language != language.ENGLISH:
+                # keine Stimme für diese Sprache: stumm, die Antwort steht im Chat (der Voice Loop läuft weiter)
+                self.missing_voice = reply_language
+                logger.info("Keine Stimme für %s geladen — Antwort nur als Text", reply_language)
+                return True
         text = self._apply_pronunciation_map(text)
 
         if (engine or self.engine) == "piper":

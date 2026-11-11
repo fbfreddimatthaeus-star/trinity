@@ -318,6 +318,9 @@ PANEL_WS_HANDLERS = {
     # 2026-11-07 — Modell je Aufgabenklasse (Zieldatei 7.1 Kriterium 4)
     "routing_set": "_ws_routing_set",
     "vision_model_set": "_ws_vision_model_set",
+    "languages_get": "_ws_languages_get",
+    "languages_set": "_ws_languages_set",
+    "piper_voice_get": "_ws_piper_voice_get",     # Setup und Settings → Sprachen (2026-11-12)
     # 2026-11-07 — Hardware-Erkennung und Modell-Download auf Knopfdruck (Kriterium 6)
     "hardware_get": "_ws_hardware_get",
     "model_pull": "_ws_model_pull",
@@ -1270,12 +1273,14 @@ class TrinityCore:
     # ------------------------------------------------------------------
     def _reply_language(self, text: str) -> str:
         """Sprache der Antwort: bei Gesprochenem die von faster-whisper erkannte, sonst aus dem Text."""
+        # 2026-11-12: die in Settings → Sprachen gewählten (stt.languages), nicht mehr nur Deutsch/Englisch
+        allowed = [code for code in getattr(self.stt, "languages", language.DEFAULT_LANGUAGES) if code in language.NAMES]
         heard = getattr(self, "_heard_language", None)
-        if heard and heard[0] == text and heard[1] in (language.GERMAN, language.ENGLISH):
+        if heard and heard[0] == text and heard[1] in (allowed or language.DEFAULT_LANGUAGES):
             return heard[1]
         # Live-Test 2026-10-27 (echt): „Why?“, „And dogs?“, „Thanks!“ mitten im englischen Gespräch bekamen deutsche
         # Antworten — zu kurz für die Erkennung. Unklar heißt jetzt: die Sprache des laufenden Gesprächs.
-        detected = language.detect(text, default=getattr(self, "_conversation_language", language.GERMAN))
+        detected = language.detect_among(text, allowed, default=getattr(self, "_conversation_language", language.GERMAN))
         return language.ENGLISH if detected == language.GERMAN and is_english_command(text) else detected
 
     def handle_user_text(self, text: str, task_type: str = "chat", on_chunk=None) -> dict:
@@ -1454,9 +1459,9 @@ class TrinityCore:
         if profile:
             system_prompt = f"{system_prompt}\n\n{profile}"       # 2026-11-07: Verhaltens-Erweiterung, nie statt identity
         system_prompt += VOICE_STYLE_INSTRUCTION + honesty_instruction() + self._style_reminder()
-        english = self._reply_language(text) == language.ENGLISH
-        if english:
-            system_prompt += language.ENGLISH_REPLY_INSTRUCTION      # 2026-10-22: "ich rede auf Englisch"
+        reply_lang = self._reply_language(text)
+        english = reply_lang == language.ENGLISH
+        system_prompt += language.reply_instruction(reply_lang)       # 2026-10-22 Englisch, 2026-11-12 jede gewählte
         presence = getattr(self, "presence", None)
         if presence is not None:
             # 2026-10-31: läuft etwas im Hintergrund, kennt Trinity den Stand (sonst leer)
@@ -1888,8 +1893,7 @@ class TrinityCore:
         on_chunk = self._make_stream_broadcaster(stream_id) if (self.streaming_enabled and stream_id) else None
         self._answer_tls.meta = {}  # nie die verwaiste Beschriftung eines früheren Aufrufs dieses Threads übernehmen
         quick_prompt = self._QUICK_REPLY_SYSTEM_PROMPT
-        if self._reply_language(text) == language.ENGLISH:      # Stufe 1 in derselben Sprache wie Stufe 2
-            quick_prompt += language.ENGLISH_REPLY_INSTRUCTION
+        quick_prompt += language.reply_instruction(self._reply_language(text))   # Stufe 1 in derselben Sprache
 
         if self.reflex_enabled:
             try:
@@ -2136,7 +2140,9 @@ class TrinityCore:
         turn_language = self._reply_language(text)
         self._conversation_language = turn_language
         self.tts.turn_language = turn_language
-        self.orchestrator.turn_language = turn_language
+        # feste Meldungen gibt es deutsch und englisch — andere Sprachen bekommen die englische (2026-11-12)
+        self.orchestrator.turn_language = language.fixed_message_language(turn_language)
+        self._note_missing_voice(turn_language)
         # 2026-10-31 (Presence-Schicht): „Stopp“, „Pause“, „Weiter“, „Wie weit bist du?“ — nur solange Aufgaben
         # im Hintergrund laufen; sonst nimmt jeder Satz den Weg wie bisher
         control = self._task_control(text, turn_language)
@@ -2585,7 +2591,8 @@ class TrinityCore:
                                                                             language.GERMAN)
         self._conversation_language = turn_language
         self.tts.turn_language = turn_language
-        self.orchestrator.turn_language = turn_language
+        self.orchestrator.turn_language = language.fixed_message_language(turn_language)
+        self._note_missing_voice(turn_language)
 
         files, problems = file_attachments.decode_payloads(attachments, self.settings)
         read = [file_attachments.read_attachment(name, data, self.settings, stt=self.stt) for name, data in files]
@@ -2746,9 +2753,9 @@ class TrinityCore:
                                           file_texts=self._file_talk_texts())
         system_prompt = (context["combined"] or SYSTEM_PROMPT_DEFAULT) + "\n\n" + block
         system_prompt += VOICE_STYLE_INSTRUCTION + honesty_instruction() + self._style_reminder()
-        english = self._reply_language(text) == language.ENGLISH
-        if english:
-            system_prompt += language.ENGLISH_REPLY_INSTRUCTION
+        reply_lang = self._reply_language(text)
+        english = reply_lang == language.ENGLISH
+        system_prompt += language.reply_instruction(reply_lang)
         question = text
         fresh = getattr(self._answer_tls, "fresh_files", None)
         if fresh:
@@ -3254,8 +3261,6 @@ class TrinityCore:
             self.start_tour()
         elif msg_type == "tour_skip":
             self.skip_tour()
-        elif msg_type == "piper_voice_get":
-            self._piper_voice_get(data.get("voice"))
         elif msg_type == "mic_test":
             device = data.get("device")
             threading.Thread(target=self._mic_test, args=(device if isinstance(device, str) else None,),
@@ -3571,6 +3576,58 @@ class TrinityCore:
         if info["model"] != RECOMMENDED_MODEL:
             info["recommended"] = self._optional_model_info(RECOMMENDED_MODEL, info["enabled"])
         return info
+
+    # --- Sprachen und Stimmen (2026-11-12, Nutzer-Auftrag: möglichst alle Sprachen) ---------------------------
+    def _note_missing_voice(self, lang: str | None) -> None:
+        """Für eine gewählte Sprache ohne geladene Stimme einmal sagen, wo es sie gibt (die Antwort kommt als Text)."""
+        if lang in (None, language.GERMAN, language.ENGLISH) or lang not in language.NAMES:
+            return
+        voice = piper_voices.voice_for(lang)
+        if voice and piper_voices.installed(voice):
+            return
+        name = language.NAMES[lang][1]
+        self.notice(f"voice_missing_{lang}", f"Für {name} ist noch keine Stimme geladen — Settings → Sprachen. "
+                    "Bis dahin antworte ich in dieser Sprache nur als Text.", level="info", min_interval=3600)
+
+    def _languages_info(self) -> dict:
+        chosen = [code for code in getattr(self.stt, "languages", []) if code in language.NAMES]
+        rows = []
+        for code, (native, german, _english) in language.NAMES.items():
+            voice = piper_voices.voice_for(code)
+            entry = piper_voices.VOICES.get(voice) or {}
+            rows.append({"code": code, "name": german, "native": native, "enabled": code in chosen,
+                         "primary": bool(chosen) and code == chosen[0],
+                         "voice": {"id": voice, "label": entry.get("label", ""), "license": entry.get("license", ""),
+                                   "size_mb": entry.get("size_mb"), "installed": piper_voices.installed(voice)}
+                         if voice else None})
+        rows.sort(key=lambda row: (not row["enabled"], row["name"]))
+        return {"type": "languages_info", "languages": rows}
+
+    async def _ws_piper_voice_get(self, ws, data) -> None:  # noqa: ARG002 — Antwort per Broadcast
+        self._piper_voice_get(data.get("voice"))
+
+    async def _ws_languages_get(self, ws, data) -> None:  # noqa: ARG002
+        await self._reply(ws, await self._in_executor(self._languages_info))
+
+    async def _ws_languages_set(self, ws, data) -> None:
+        """Settings → Sprachen: die Sprachen, die Trinity erkennt und in denen sie antwortet (stt.languages). Die
+        bisherige erste (bevorzugte) bleibt vorn, wenn sie gewählt bleibt."""
+        wanted = data.get("languages") if isinstance(data.get("languages"), list) else []
+        codes = list(dict.fromkeys(code for code in wanted if isinstance(code, str) and code in language.NAMES))
+        if not codes:
+            await self._reply(ws, {"type": "languages_saved", "ok": False, "message": "Mindestens eine Sprache wählen."})
+            return
+        current = list(getattr(self.stt, "languages", []))
+        if current and current[0] in codes:
+            codes.remove(current[0])
+            codes.insert(0, current[0])
+        ok = await self._in_executor(update_settings, {"stt": {"languages": codes}})
+        if ok:
+            self.stt.languages = codes
+        self_optimize.log_event("languages_changed", languages=codes, ok=bool(ok))
+        await self._reply(ws, {"type": "languages_saved", "ok": bool(ok),
+                               "message": "Gespeichert — gilt sofort." if ok else "Speichern fehlgeschlagen."})
+        await self._reply(ws, await self._in_executor(self._languages_info))
 
     async def _ws_vision_model_set(self, ws, data) -> None:
         """Models-Panel: das Bildmodell wechseln — nur auf ein installiertes, empfohlenes Bildmodell."""

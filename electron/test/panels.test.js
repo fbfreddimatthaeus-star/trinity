@@ -16,7 +16,7 @@ const html = read("renderer/index.html");
 const app = read("renderer/app.js");
 const preload = read("preload.js");
 const mainJs = read("main.js");
-const PANEL_FILES = ["renderer/panels.js", "renderer/panel-models.js", "renderer/panel-connect.js", "renderer/panel-skills.js", "renderer/panel-goals.js", "renderer/panel-extensions.js", "renderer/panel-discover.js", "renderer/panel-wallet.js", "renderer/panel-sleep.js"];
+const PANEL_FILES = ["renderer/panels.js", "renderer/panel-models.js", "renderer/panel-connect.js", "renderer/panel-skills.js", "renderer/panel-goals.js", "renderer/panel-extensions.js", "renderer/panel-discover.js", "renderer/panel-wallet.js", "renderer/panel-sleep.js", "renderer/panel-languages.js"];
 const panelSources = Object.fromEntries(PANEL_FILES.map((f) => [f, read(f)]));
 const allPanels = Object.values(panelSources).join("\n");
 
@@ -59,7 +59,7 @@ describe("index.html — jeder Rail-Button öffnet ein Panel", () => {
   it("lädt die Panel-Skripte nach builder-view.js und vor app.js", () => {
     const at = (src) => html.indexOf(`src="${src}"`);
     assert.ok(at("builder-view.js") < at("panels.js"));
-    for (const f of ["panel-models.js", "panel-connect.js", "panel-skills.js", "panel-goals.js", "panel-wallet.js", "panel-sleep.js", "panel-extensions.js"]) {
+    for (const f of ["panel-models.js", "panel-connect.js", "panel-skills.js", "panel-goals.js", "panel-wallet.js", "panel-sleep.js", "panel-extensions.js", "panel-languages.js"]) {
       assert.ok(at("panels.js") < at(f) && at(f) < at("app.js"), f);
     }
   });
@@ -82,7 +82,7 @@ describe("Panels — Sicherheits- und Stil-Disziplin", () => {
 
   it("jeder in panel-*.js benutzte P.<helfer> wird von panels.js exportiert", () => {
     const exported = panelSources["renderer/panels.js"].match(/window\.TrinityPanels = \{([^}]+)\}/)[1].split(",").map((s) => s.trim());
-    for (const file of ["renderer/panel-models.js", "renderer/panel-connect.js", "renderer/panel-skills.js", "renderer/panel-goals.js", "renderer/panel-wallet.js", "renderer/panel-sleep.js", "renderer/panel-extensions.js"]) {
+    for (const file of ["renderer/panel-models.js", "renderer/panel-connect.js", "renderer/panel-skills.js", "renderer/panel-goals.js", "renderer/panel-wallet.js", "renderer/panel-sleep.js", "renderer/panel-extensions.js", "renderer/panel-languages.js"]) {
       const used = new Set([...panelSources[file].matchAll(/\bP\.([a-zA-Z]+)\b/g)].map((m) => m[1]));
       for (const name of used) assert.ok(exported.includes(name), `${file} nutzt P.${name}, panels.js exportiert es nicht`);
     }
@@ -160,6 +160,16 @@ describe("Models/Connect/Skills — IPC und Inhalte", () => {
     // empfohlenes Bildmodell: wechseln, wenn installiert, sonst laden
     assert.match(src, /if \(rec\.installed\) return ctx\.send\(\{ type: "vision_model_set", model: rec\.model \}\);/);
     assert.match(src, /ctx\.send\(\{ type: "providers_get" \}\);   \/\/ neu zeichnen/);
+  });
+
+  it("Sprachen-Panel: Auswahl speichert stt.languages, Stimmen auf Knopfdruck, aus Settings erreichbar (2026-11-12)", () => {
+    const src = panelSources["renderer/panel-languages.js"];
+    assert.match(src, /P\.register\("languages", \{/);
+    assert.match(src, /ctx\.send\(\{ type: "languages_set", languages: rows\.filter\(\(r\) => r\.enabled\)\.map\(\(r\) => r\.code\) \}\)/);
+    assert.match(src, /ctx\.send\(\{ type: "piper_voice_get", voice: voice\.id \}\)/);
+    assert.match(src, /messages: \["languages_info", "languages_saved", "piper_voice_progress", "piper_voice_done"\]/);
+    assert.match(src, /if \(!row\) return;                                   \/\/ eine Stimme aus dem Setup/);
+    assert.match(panelSources["renderer/panels.js"], /text: "Sprachen und Stimmen …", on: \{ click: \(\) => ctx\.openPanel\("languages"\) \}/);
   });
 
   it("Connect-Panel: Kopieren per IPC, Geräte entfernen, Live-Feed", () => {

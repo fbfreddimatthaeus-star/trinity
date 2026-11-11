@@ -46,6 +46,46 @@ Die Lizenztexte der Python-Pakete liegen in deren `*.dist-info`-Ordnern, die von
 
 Die optionalen Modelle lädt Trinity erst, wenn die Funktion zum ersten Mal genutzt wird (Hugging Face). Sie liegen danach im Cache des Nutzers, nicht in der Portable-Instanz.
 
+## Stimmen für weitere Sprachen (seit 12.11.)
+
+Je Sprache eine Piper-Stimme (über sherpa-onnx), geladen nur auf Knopfdruck in Settings → Sprachen, mit SHA-256 aus dem Release von k2-fsa/sherpa-onnx. Aufgenommen sind nur Stimmen, deren Lizenz kommerzielle Nutzung erlaubt (CC0, CC BY, CC BY-SA, MIT). Ausgeschlossen sind nicht kommerzielle (Türkisch, Serbisch, Luxemburgisch), solche mit unklarer Lizenz (Arabisch, Georgisch, Indonesisch, Swahili, Malayalam) und GPL/AGPL. Für CC BY und CC BY-SA gilt die Namensnennung unten; CC BY-SA verlangt bei Weitergabe veränderter Modelle dieselbe Lizenz.
+
+| Sprache | Stimme | Lizenz | Quelle (Datensatz) |
+|---|---|---|---|
+| Deutsch | `de_DE-kerstin-low` | CC0 | https://github.com/rhasspy/dataset-voice-kerstin |
+| Deutsch | `de_DE-thorsten-medium` | CC0 | https://github.com/thorstenMueller/Thorsten-Voice |
+| Albanisch | `sq_AL-edon-medium` | CC0 | https://huggingface.co/edonseki/folsh.ai |
+| Baskisch | `eu_ES-antton-medium` | CC BY 4.0 | https://huggingface.co/datasets/itzune/antton-dataset |
+| Chinesisch | `zh_CN-chaowen-medium` | CC0 | https://github.com/OHF-Voice/voice-datasets |
+| Dänisch | `da_DK-talesyntese-medium` | CC0 | https://www.nb.no/sprakbanken/en/resource-catalogue/oai-nb-no-sbr-21/ |
+| Englisch | `en_GB-alba-medium` | CC BY 4.0 | https://datashare.ed.ac.uk/handle/10283/3270 |
+| Finnisch | `fi_FI-harri-medium` | CC0 | https://www.kaggle.com/bryanpark/finnish-single-speaker-speech-dataset |
+| Französisch | `fr_FR-siwis-medium` | CC BY 4.0 | https://datashare.is.ed.ac.uk/handle/10283/2353 |
+| Griechisch | `el_GR-rapunzelina-low` | CC0 | https://www.kaggle.com/datasets/bryanpark/greek-single-speaker-speech-dataset |
+| Isländisch | `is_IS-bui-medium` | CC BY 4.0 | http://hdl.handle.net/20.500.12537/104 |
+| Italienisch | `it_IT-paola-medium` | CC0 | https://huggingface.co/datasets/paolapersico1/Voice-Dataset-Italian |
+| Kasachisch | `kk_KZ-issai-high` | CC BY 4.0 | https://github.com/IS2AI/Kazakh_TTS |
+| Katalanisch | `ca_ES-upc_ona-medium` | CC BY-SA 3.0 | https://collectivat.cat/asr#upc-festcat-tts-corpora |
+| Lettisch | `lv_LV-aivars-medium` | CC0 | https://huggingface.co/RaivisDejus/Piper-lv_LV-Aivars-medium |
+| Nepali | `ne_NP-chitwan-medium` | CC0 | https://github.com/OHF-Voice/voice-datasets |
+| Niederländisch | `nl_BE-nathalie-medium` | CC0 | https://github.com/rhasspy/dataset-voice-nathalie |
+| Norwegisch | `no_NO-talesyntese-medium` | CC0 | https://www.nb.no/sprakbanken/en/resource-catalogue/oai-nb-no-sbr-15/ |
+| Persisch | `fa_IR-amir-medium` | CC0 | https://datacula.com/tts-databases |
+| Polnisch | `pl_PL-darkman-medium` | CC0 | https://github.com/OHF-Voice/voice-datasets |
+| Portugiesisch | `pt_BR-cadu-medium` | CC0 | https://github.com/OHF-Voice/voice-datasets |
+| Rumänisch | `ro_RO-mihai-medium` | CC0 | https://github.com/OHF-Voice/voice-datasets |
+| Russisch | `ru_RU-denis-medium` | CC0 | https://github.com/OHF-Voice/voice-datasets |
+| Schwedisch | `sv_SE-alma-medium` | CC BY 4.0 | https://huggingface.co/yeagersthlm/piper-voice-sv-alma |
+| Slowakisch | `sk_SK-lili-medium` | CC0 | https://github.com/OHF-Voice/voice-datasets |
+| Slowenisch | `sl_SI-artur-medium` | CC BY 4.0 | https://huggingface.co/datasets/ppisljar/artur_studio_tts/ |
+| Spanisch | `es_ES-davefx-medium` | CC0 | https://github.com/OHF-Voice/voice-datasets |
+| Tschechisch | `cs_CZ-jirka-medium` | CC0 | https://github.com/OHF-Voice/voice-datasets |
+| Ukrainisch | `uk_UA-ukrainian_tts-medium` | CC0 | https://github.com/OHF-Voice/voice-datasets |
+| Ungarisch | `hu_HU-anna-medium` | CC0 | https://github.com/OHF-Voice/voice-datasets |
+| Urdu | `ur_PK-fasih-medium` | MIT | https://github.com/OHF-Voice/piper1-gpl |
+| Vietnamesisch | `vi_VN-vais1000-medium` | CC BY 4.0 | https://ieee-dataport.org/documents/vais-1000-vietnamese-speech-synthesis-corpus |
+| Walisisch | `cy_GB-bu_tts-medium` | CC BY 4.0 | https://huggingface.co/datasets/techiaith/bu-tts-cy-en |
+
 ## Display (nur bei Projektionen)
 
 Diese Bibliotheken liegen seit 11.11. unverändert unter `electron/renderer/vendor/` (Eigenbau vor Fremddienst, Zieldatei 5.6), jeweils mit dem Lizenztext in `LICENSE.txt`. Das Display lädt sie nur, wenn etwas projiziert wird, und prüft dabei den Integritäts-Hash des Originals: three.js r128 mit GLTFLoader und OrbitControls (MIT), Vega 5.30, Vega-Lite 5.21, vega-embed 6.26, vega-interpreter 1.0.5 (BSD-3-Clause), Leaflet 1.9.4 mit seinen Bildern (BSD-2-Clause), DOMPurify 3.1.6 (Apache-2.0 oder MPL-2.0), marked 12.0.2 (MIT), highlight.js 11.9.0 mit dem Stil atom-one-dark (BSD-3-Clause). Aus dem Netz kommen nur noch die Kartenkacheln, von OpenStreetMap (Daten ODbL, Namensnennung wird angezeigt) oder Stadia Maps.

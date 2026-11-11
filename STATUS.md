@@ -1162,3 +1162,39 @@ Gesucht wurden alle Adressen im Code, die nicht auf diesem PC liegen (Backend, E
 10. **Erster Start:** Der eigene Code-Index brauchte 324 s. Das läuft im Hintergrund und ist im Panel Activity zu sehen; ein Hinweis in der Begrüßung („Ich lerne gerade meinen Code kennen“) wäre ehrlicher.
 
 - **Nächster Schritt:** deine Punkte 1–5. Danach auf deine Anweisung: Fähigkeiten-Lauf und lange Sitzung nachholen.
+
+### 2026-11-12 — Stimmen und Spracherkennung für 32 Sprachen (Nutzer-Auftrag)
+
+- **Dein Auftrag:** „wenn eigene lokale Stimmen gehen, mach das für möglichst alle Sprachen, die trainiert werden können, genauso mit Spracherkennung“.
+- **Deine Antworten:**
+  - fertige Stimmen, kein eigenes Training (auf AMD/Windows ohne ROCm nicht machbar)
+  - nur kommerziell erlaubte Lizenzen
+  - Download auf Knopfdruck
+  - Auswahl der Sprachen in Settings, Standard Deutsch + Englisch
+- **Lizenzen geprüft:** alle 180 Piper-Stimmen (MODEL_CARD von rhasspy/piper-voices).
+  - Aufgenommen: CC0, gemeinfrei, CC BY, CC BY-SA, MIT, Apache, Unlicense.
+  - Unklare von Hand nachgeschlagen: Talrómur (Isländisch) CC BY 4.0, Paola (Italienisch) CC0, Alma (Schwedisch) CC BY 4.0.
+  - Raus: nicht kommerziell (Türkisch, Serbisch, Luxemburgisch), unklar (Arabisch: Quelle 404; Georgisch, Indonesisch, Swahili, Malayalam), GPL/AGPL, Lessac/Blizzard (nur Forschung).
+  - Ergebnis: **32 Sprachen mit je einer Standardstimme.** Gewählt wurde mittlere Qualität und ein Sprecher; Deutsch bleibt Kerstin.
+  - Die SHA-256 stammen aus dem GitHub-Release (`digest`), für Kerstin gegen den bisher festen Wert gegengeprüft.
+  - Namensnennung je Stimme steht in `THIRD_PARTY_NOTICES.md`.
+- **Gebaut:**
+  - `piper_voices.VOICES` mit Sprache und Lizenz, `voice_for(lang)`. `catalog()` liefert fürs Setup weiter nur die deutschen Stimmen.
+  - `language.py`: `NAMES` (32), `detect_among()` (nur unter den gewählten Sprachen: Schrift, Funktionswörter, Sonderbuchstaben; bei nur Deutsch/Englisch unverändert), `reply_instruction()`, `fixed_message_language()`.
+  - Antwortsprache: Gesprochenes nach Whisper, Getipptes nach `detect_among`. Das Modell bekommt die Anweisung „Answer in French …“. Feste Meldungen kommen für andere Sprachen englisch.
+  - TTS: jede andere Sprache mit ihrer Piper-Stimme, Englisch ohne kokoro mit der englischen Piper-Stimme. Ohne geladene Stimme bleibt Trinity stumm statt mit der deutschen Stimme fremden Text zu verstümmeln: Die Antwort steht im Chat, ein Hinweis nennt Settings → Sprachen, und der Voice Loop läuft weiter.
+  - Spracherkennung: `stt.languages` aus der Auswahl (gab es schon, nur ohne Oberfläche).
+  - Neues Panel `panel-languages.js` („Sprachen“). Es wird aus Settings über „Sprachen und Stimmen …“ geöffnet: Schalter je Sprache, Stimme laden mit Fortschritt, Lizenz je Stimme. WS `languages_get`/`languages_set`; `piper_voice_get` steht jetzt in der Handler-Tabelle (Setup und Panel teilen ihn).
+- **Echt geprüft:**
+  - Stimmen für Französisch, Spanisch, Polnisch und Englisch geladen, je 36–38 s, Prüfsumme ok.
+  - Rundlauf Piper → Whisper (`medium`, Auswahl de/fr/es/pl/en): 12/12 Sätze in der richtigen Sprache erkannt, mittlere Wortfehlerrate 1,4 %.
+  - Sandkasten-Backend mit 6 Sprachen: Fragen auf Französisch, Spanisch, Italienisch, Polnisch und Deutsch kamen alle in ihrer Sprache zurück (6–9 s). Für Italienisch ohne Stimme kam der Hinweis.
+  - HUD: Das Panel zeigt alle 32, die gewählten oben. „Übernehmen“ schreibt `stt.languages`, ohne Seitenfehler.
+- **Grenzen:**
+  - qwen2.5:7b schreibt in kleineren Sprachen fehlerhaft (italienisch „zucchero d'aria“, polnische Tippfehler).
+  - Dänisch und Norwegisch sind bei kurzen getippten Sätzen oft gleich, dann gilt die Gesprächssprache.
+  - Feste Meldungen gibt es nur deutsch und englisch.
+  - Das Wake-Word hört auf Deutsch (`stt.language`).
+- **Geladen** (`.tts_models/piper`, nicht in Git): Stimmen fr, es, pl, en (je ~67 MB).
+- **Tests:** `test_languages.py` (5): Katalog und Lizenzen, Erkennung, Anweisung, Stimme je Sprache bzw. stumm, Panel-Weg im Backend. Dazu ein Panel-Test in `panels.test.js`. conftest biegt `.tts_models/piper` für alle Tests auf ein leeres Verzeichnis um (ein Kokoro-Test hing sonst von der hier geladenen englischen Stimme ab). Backend 3226 passed, Electron 448 passed.
+- **Nächster Schritt:** keiner offen aus diesem Auftrag.
