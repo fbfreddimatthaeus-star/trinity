@@ -398,11 +398,18 @@ def to_sie(text: str) -> str:
     return text
 
 
+# 2026-11-11 (Fähigkeiten-Lauf d06, „Open the calculator.“ -> „Opened Rechner.“): deutsche App-Namen aus der App-Liste
+# in englischen Rückmeldungen
+_ENGLISH_APP_NAMES = {"Rechner": "Calculator", "Taschenrechner": "Calculator", "Editor": "Notepad",
+                      "Einstellungen": "Settings", "Datei-Explorer": "File Explorer"}
+_APP_NAME_RE = re.compile(r"\b(" + "|".join(map(re.escape, _ENGLISH_APP_NAMES)) + r")\b")
+
+
 def to_english(text: str) -> str:
     """Englische Fassung einer bekannten Rückmeldung; Unbekanntes bleibt, wie es ist."""
     if text in _ENGLISH_EXACT:
         return _ENGLISH_EXACT[text]
     for pattern, replacement in _ENGLISH_PATTERNS:
         if pattern.match(text):
-            return pattern.sub(replacement, text)
+            return _APP_NAME_RE.sub(lambda m: _ENGLISH_APP_NAMES[m.group(1)], pattern.sub(replacement, text))
     return text

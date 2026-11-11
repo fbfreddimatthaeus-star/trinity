@@ -1078,3 +1078,33 @@ Gesucht wurden alle Adressen im Code, die nicht auf diesem PC liegen (Backend, E
   - Gewechselt wird nur auf ein installiertes, empfohlenes Bildmodell.
 - **Tests:** Panel- und Backend-Test (Wechsel abgelehnt, wenn nicht installiert oder kein Bildmodell; danach sofort aktiv).
 - **Nächster Schritt:** Phase „alles testen“ weiter.
+
+### 2026-11-11 — Alles testen (Nachtauftrag, Phase C)
+
+- **Suiten:** Backend 3220 passed, Electron 446 passed, Dateiscan 0 Funde. `settings.json` unverändert (`5BFA764218E5D113`).
+- **Voice Loop** (`voice_loop_check.py --cycles 5`, echtes Backend im Sandkasten, virtuelles Mikrofon, echtes Whisper): 5/5 Zyklen.
+  - Mitschrift jedes Mal richtig, Antwort da, danach wieder `listening`.
+  - 19–27 s je Zyklus samt Sprechen.
+- **Stimmen** (`stimme_check.py`):
+  - Deutsch (Hedda) 0 % Wortfehler.
+  - Englisch (kokoro) 0 / 0 / 16,7 % („I open the calculator“).
+  - Wake-Word „Trinity“ mit kokoro, Zira und Hedda: 11/12 Treffer, 0/15 Fehlalarme. Auch „Trinidad“ und „Hey Jarvis“ lösen nicht aus.
+- **HUD** (`cdp_check.py`, Sandkasten, echte Oberfläche): 24/24.
+  - Alle 13 Panels mit Inhalt, ohne „null“/„undefined“.
+  - Chat mit 👍/👎, Dateien per 📎, Drag & Drop und Strg+V, „im Gespräch“-Chip, keine Konsolenfehler.
+- **Bild-Analyse echt im HUD:**
+  - Mit `llava:13b` beschrieb Trinity das Bild „Termin: Zahnarzt 14:30“ als „Zeichnung von Texten … kann ich nicht genau erkennen“, und das per Sie.
+  - Nach „Auf qwen3-vl:8b wechseln“ im Panel Models kam „Termin: Zahnarzt 14:30“ (20 s).
+- **Fenster schließen** (`close_app_check.py`): bestanden, mit und ohne Speicher-Rückfrage.
+- **Supervisor** (`crash_loop_check.py revert`): 3 Abstürze nach Deploy, automatischer Revert, Backend lauschte danach (11 s). Bestanden.
+- **Fähigkeiten-Lauf** (`faehigkeiten.json`): nach 28 Schritten (Blöcke A–E) von Claude Code wegen Speichermangel beendet. Nicht neu gestartet, die Meldung verlangt dafür deine Anweisung.
+  - a01, a03, a07 „route“: Wissensfragen liefen lokal statt über Groq. Ursache sind die fehlenden Schlüssel (eigener Eintrag, ⚠).
+  - d06 „lang“: „Open the calculator.“ wurde zu „Opened Rechner.“, der App-Name kam deutsch aus der App-Liste. Behoben: `to_english` übersetzt bekannte App-Namen (Rechner, Editor, Einstellungen …). Test `test_english_replies_use_english_app_names`.
+- **Display:** Statistik, Karte, 3D und Markdown aus `vendor/` (siehe oben).
+- **Dashboard-Freigaben:** live in Chromium (siehe Vorschlag 4).
+- **Code-Wissen und Erinnerung im echten Start:**
+  - Der Sandkasten baute den eigenen Code-Index beim ersten Start in 324 s im Hintergrund (2.147 Abschnitte).
+  - Die Langzeit-Erinnerung bettete 17 Dateien mit 61 Abschnitten ein.
+  - Die Antworten liefen derweil normal weiter.
+- **Nicht gelaufen:** die lange Sitzung (88 Züge) und der Fähigkeiten-Lauf zu Ende. Beide brauchen mehr Speicher als frei war; auf deine Anweisung.
+- **Nächster Schritt:** Nachtbericht.

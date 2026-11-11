@@ -160,3 +160,11 @@ def test_fixed_messages_have_a_sie_form_without_du_left():
     assert um.to_sie(um.UNKNOWN_PAST_EVENT) == ("Das weiß ich nicht — davon haben Sie mir nichts erzählt. Wenn Sie mögen, "
                                                "merke ich es mir.")
     assert um.to_sie("Ich habe den Rechner geöffnet.") == "Ich habe den Rechner geöffnet."   # Unbekanntes bleibt
+
+
+def test_english_replies_use_english_app_names():
+    """Fähigkeiten-Lauf 2026-11-11 (d06): „Open the calculator.“ -> „Opened Rechner.“ — der Name kam aus der App-Liste."""
+    assert um.to_english("Rechner geöffnet.") == "Opened Calculator."
+    assert um.to_english("Konnte Rechner nicht öffnen.") == "Couldn't open Calculator."
+    assert um.to_english("Spotify geöffnet.") == "Opened Spotify."
+    assert um.to_english("Rechner") == "Rechner"                 # nur in bekannten Rückmeldungen, nie frei im Text
