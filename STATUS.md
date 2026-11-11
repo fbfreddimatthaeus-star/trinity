@@ -1377,4 +1377,29 @@ Gesucht wurden alle Adressen im Code, die nicht auf diesem PC liegen (Backend, E
   2. Steuerzeichen hätten die Rückfrage fälschen können. Befehle mit Steuerzeichen oder Zeilenumbruch laufen nie, die Anzeige macht sie sichtbar, und der Diff wird ganz gezeigt (über 200.000 Zeichen keine Rückfrage, sondern kleinere Schritte).
   3. Eine entzogene Freigabe galt in einer offenen Sitzung weiter. Jetzt wird sie bei jedem Auftrag und vor jeder Änderung frisch geprüft.
 - **Tests:** `test_code_agent.py` (13), `test_setup_build.py` (+1), `electron/test/file-access.test.js` (2). Backend 3248, Electron 451.
-- **Nächster Schritt:** Setup aus diesem Stand bauen und auf diesem PC durchinstallieren (Kunden-Test).
+- **Nächster Schritt:** siehe „Kunden-Test der Setup-Datei“.
+
+### 2026-11-11 — Kunden-Test der Setup-Datei auf diesem PC
+
+- **Ablauf:** still installiert nach `%LOCALAPPDATA%\Programs\Trinity`, gestartet wie über die Verknüpfung, Einrichtungsassistent per CDP durchgeklickt, HUD und Chat wie ein Kunde. Mikrofon und Sprachausgabe waren im Test aus bzw. stumm, der Vault lag in einem Testordner, Schlüssel wurden keine eingegeben.
+- **Installation:** 165 s, Programmordner 3,99 GB. Startmenü und Desktop-Verknüpfung, Deinstaller und Eintrag unter Apps sind da. Kein `.git`, keine settings.json vorab.
+- **Start:**
+  - Das Backend lauscht nach 8 s, kein Konsolenfenster.
+  - Der Einrichtungsassistent öffnet sich, Dashboard (8090) und Connect (8766) laufen.
+  - Nach dem Beenden der Oberfläche ist das Backend auch weg.
+- **Einrichtungsassistent:**
+  - Alle 8 Schritte ohne Seitenfehler: Willkommen, Hardware, Verhalten, Aussehen, Mikrofon, Stimme, Schlüssel, Wallet.
+  - Hardware erkannt: RX 6800 XT 16 GB, 15,9 GB RAM, beide Modelle installiert, Empfehlung „Lokal“.
+  - Nach „Fertig“ Neustart (Exit 75), dann das Hauptfenster mit Begrüßung und Übersicht (Voice, Builder, Dashboard, Vision aktiv).
+- **HUD** (`cdp_check.py` an der Installation): 24/24.
+- **Chat wie ein Kunde:**
+  - Uhrzeit, Merken, Erinnern („Du trinkst morgens gern grünen Tee“), Wetter Berlin, „Öffne den Rechner“ und Englisch (Ottawa) liefen richtig.
+  - „Gründlich nachdenken“ startet mit lokalen Modellen. Das Dashboard antwortet mit 200.
+- **`trinity` aus der Installation** (mitgeliefertes Python): `--freigeben`, `--rollen` und eine Frage funktionieren.
+- **Gefunden und behoben:**
+  1. **Merken:** „Merke dir bitte: Ich trinke …“ wurde zu „Gemerkt: Bitte: Ich trinke …“. Füllwörter wie bitte, mal, please kommen nicht mehr in den Fakt. Test `test_polite_filler_does_not_end_up_in_the_fact`.
+  2. **CLI-Warnung:** Das CLI zeigte eine DeprecationWarning von websockets 17. Die Verbindung wird jetzt als Kontext geöffnet.
+  3. **Rollen-Prompt:** Die Rolle „erklären“ behauptete eine Korrektur, weil der Prompt allen Rollen „nenne die geänderten Dateien“ sagte. Jetzt hat jede Rolle ihren eigenen Schlusssatz; die Faktenzeile „Keine Datei geändert.“ stimmte schon vorher.
+- **Kein Fehler, nur der Test:** „Schließe den Rechner“ kam 60 ms nach „Öffne“, als das Fenster der Store-App noch nicht sichtbar war.
+- **Grenze:** „Bau dir eine Erweiterung …“ landet in der Setup-Installation im normalen Chat. Das Modell fragt zurück, statt zu bauen, und die Selbstentwicklung bräuchte dort ohnehin Git.
+- **Nächster Schritt:** Setup neu bauen, als Update über die Test-Installation legen (mit PATH-Häkchen), Deinstallation prüfen.

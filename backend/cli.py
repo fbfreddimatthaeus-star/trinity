@@ -68,7 +68,8 @@ class Client:
             token = ""
         url = f"ws://localhost:{port}/" + (f"?token={token}" if token else "")
         try:
-            self.ws = connect(url, open_timeout=5, max_size=8 * 1024 * 1024)
+            # als Kontext öffnen: websockets 17 warnt sonst sichtbar im Terminal (Kunden-Test 2026-11-11)
+            self.ws = connect(url, open_timeout=5, max_size=8 * 1024 * 1024).__enter__()
         except (OSError, TimeoutError) as exc:
             raise Disconnected(f"Trinity läuft nicht (Port {port}). Starte Trinity über das Startmenü, dann nochmal.") \
                 from exc

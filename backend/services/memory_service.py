@@ -112,6 +112,8 @@ ZUSAMMENFASSUNG_HEADER = "## Zusammenfassung"
 # Bekanntes“, qwen2.5:7b hält sich nicht immer daran. Deshalb prüft das jetzt der Code; „dass …“ fällt weg.
 _SINGLE_QUESTION_RE = re.compile(r"^[^.!?\n]*\?[\s?!]*$")
 _FACT_LEAD_RE = re.compile(r"^\s*(?:-\s*)?(dass|daß|that)\s+", re.IGNORECASE)
+# Kunden-Test 2026-11-11 (echt): „Merke dir bitte: Ich trinke …“ wurde zu „Gemerkt: Bitte: Ich trinke …“
+_FACT_FILLER_RE = re.compile(r"^\s*(?:(?:bitte|mal|please)\b[\s,:.!]*)+", re.IGNORECASE)
 # Tagestest 2026-10-29 (echt, Trainingslager b05/hb4): ohne „dass“ blieb die Nebensatz-Wortstellung stehen — „Gemerkt:
 # Ich gerne Schach spiele“, so auch in der Faktendatei. Bei einfachen Sätzen rückt das Verb an die zweite Stelle.
 _SUBJECT_PRONOUNS = {"ich", "du", "er", "sie", "es", "wir", "ihr", "man"}
@@ -158,7 +160,7 @@ def _main_clause(clause: str) -> str:
 def clean_fact(fact: str) -> str:
     """„dass mein Testfahrrad petrolblau ist“ -> „Mein Testfahrrad ist petrolblau“ (ohne Vorspann, Verb an zweiter
     Stelle, großer Anfang)."""
-    raw = str(fact or "")
+    raw = _FACT_FILLER_RE.sub("", str(fact or ""))
     lead = _FACT_LEAD_RE.match(raw)
     text = raw[lead.end():].strip() if lead else raw.strip()
     if lead and lead.group(1).lower() in ("dass", "daß"):

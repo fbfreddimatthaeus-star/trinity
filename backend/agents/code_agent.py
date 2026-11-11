@@ -177,7 +177,13 @@ Reply with EXACTLY ONE JSON object per turn, nothing else. Available actions:
 Rules: paths are relative to the project folder, for example "calc.py" or "src/app.py" — never put the folder name
 in front. Read files before you change them. Prefer "replace" for small edits ("old" must match the file exactly,
 once). Keep changes minimal. When finished, use "done" with a short answer for the user in German, addressing the
-user with "{address}", naming the files you changed."""
+user with "{address}". {finish}"""
+
+ROLE_FINISH = {
+    "erklaeren": "Answer the user's question about the code. You cannot change anything — never claim a change.",
+    "aendern": "Name only the files you really saved; if nothing was saved, say so.",
+    "pruefen": "Say what you checked and the real result. Never claim a test passed unless you saw it pass.",
+}
 
 TOOL_HELP = {
     "list": '{"action": "list", "path": "."}  — files and folders (2 levels)',
@@ -405,7 +411,7 @@ class CodeSession:
 
     def run_role(self, chain: ModelChain, role: str, task: str, context: str = "") -> str:
         tools = ROLE_TOOLS[role]
-        system = TOOLS_PROMPT.format(root=self.root, role=role, task=task, address=self.address,
+        system = TOOLS_PROMPT.format(root=self.root, role=role, task=task, address=self.address, finish=ROLE_FINISH[role],
                                      tools="\n".join(TOOL_HELP[t] for t in TOOL_HELP if t in tools))
         listing = self._list({"path": "."})[:2000]
         messages = [{"role": "user", "content": (task + ("\n\nBisher: " + context if context else "")

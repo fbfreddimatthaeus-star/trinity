@@ -415,3 +415,13 @@ def test_clean_fact_puts_the_verb_of_a_dass_clause_second(fact, cleaned):
     from backend.services.memory_service import clean_fact
 
     assert clean_fact(fact) == cleaned
+
+
+def test_polite_filler_does_not_end_up_in_the_fact():
+    """Kunden-Test 2026-11-11 (echt): „Merke dir bitte: Ich trinke …“ wurde zu „Gemerkt: Bitte: Ich trinke …“."""
+    from backend.services.memory_service import clean_fact
+
+    assert clean_fact("bitte: Ich trinke morgens gern grünen Tee") == "Ich trinke morgens gern grünen Tee"
+    assert clean_fact("bitte, dass ich Kaffee mag") == "Ich mag Kaffee"
+    assert clean_fact("mal, dass ich Tee mag") == "Ich mag Tee"
+    assert clean_fact("Bittersalz hilft") == "Bittersalz hilft" and clean_fact("Malta ist schön") == "Malta ist schön"
