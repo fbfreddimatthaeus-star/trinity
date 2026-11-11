@@ -1106,5 +1106,6 @@ Gesucht wurden alle Adressen im Code, die nicht auf diesem PC liegen (Backend, E
   - Der Sandkasten baute den eigenen Code-Index beim ersten Start in 324 s im Hintergrund (2.147 Abschnitte).
   - Die Langzeit-Erinnerung bettete 17 Dateien mit 61 Abschnitten ein.
   - Die Antworten liefen derweil normal weiter.
+- **Anrede bei Bildern (behoben):** Das Bildmodell siezte, obwohl im Setup „du“ gewählt war; die Bild-Anfrage nannte keine Anrede. `attachments.vision_prompt` bekommt sie jetzt aus dem Setup (D.5). Echt geprüft: llava „Du hast dieses Bild geschickt …“, qwen3-vl „Du hast da: Termin: Zahnarzt 14:30“. Test `test_vision_prompt_carries_the_address_from_setup`.
 - **Nicht gelaufen:** die lange Sitzung (88 Züge) und der Fähigkeiten-Lauf zu Ende. Beide brauchen mehr Speicher als frei war; auf deine Anweisung.
 - **Nächster Schritt:** Nachtbericht.

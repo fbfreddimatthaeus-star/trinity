@@ -605,3 +605,11 @@ def test_the_computed_numbers_hint_appears_only_with_a_table():
     table = att.read_attachment("kosten.csv", "Posten;Betrag\nHotel;285\nFlug;140\nEssen;90\n".encode("utf-8"))
     block, _ = att.context_block([table], "Wie viel insgesamt?", 8000)
     assert "[Vom Code berechnet]" in block and "nimm sie, statt selbst zu rechnen" in block
+
+
+def test_vision_prompt_carries_the_address_from_setup():
+    """HUD-Test 2026-11-11 (echt): das Bildmodell siezte, obwohl „du“ gewählt war."""
+    from backend.services.attachments import vision_prompt
+
+    assert "mit „du“ an, nie mit „Sie“" in vision_prompt("Was steht da?")
+    assert "mit „Sie“ an." in vision_prompt("Was steht da?", formal=True)

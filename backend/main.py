@@ -2674,7 +2674,10 @@ class TrinityCore:
             described = []
             for att in images:
                 question = text if not documents else "Beschreibe das Bild genau, samt allem lesbaren Text."
-                reply = self.vision.analyze_image_bytes(att.image_bytes, prompt=file_attachments.vision_prompt(question))
+                behavior = self._setup_behavior()
+                formal = bool(behavior) and behavior.get("address") == "sie"
+                reply = self.vision.analyze_image_bytes(att.image_bytes,
+                                                        prompt=file_attachments.vision_prompt(question, formal=formal))
                 if reply:
                     described.append((att, str(reply).strip()))
             route = "bild"

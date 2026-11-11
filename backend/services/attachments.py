@@ -631,9 +631,11 @@ def document_message(attachments: list[Attachment], question: str) -> str:
             "Antworte knapp anhand der Dateien; steht etwas nicht darin, sag das.")
 
 
-def vision_prompt(question: str) -> str:
+def vision_prompt(question: str, formal: bool = False) -> str:
+    # 2026-11-11 (HUD-Test, echt): ohne Vorgabe siezte das Bildmodell, obwohl im Setup „du“ gewählt war (D.5)
+    address = "Sprich den Nutzer mit „Sie“ an." if formal else "Sprich den Nutzer mit „du“ an, nie mit „Sie“."
     return (f"Der Nutzer hat dieses Bild geschickt und fragt: „{question}“. Beantworte die Frage anhand des Bildes, "
-            "knapp und in der Sprache der Frage. Ist etwas nicht zu erkennen, sag das.")
+            f"knapp und in der Sprache der Frage. Ist etwas nicht zu erkennen, sag das. {address}")
 
 
 # ----------------------------------------------------------------------
