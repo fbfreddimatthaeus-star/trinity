@@ -83,10 +83,39 @@ def _setup_refusal(settings) -> str:
     return "Die erste Anmeldung richtest du am PC mit Trinity ein (http://localhost:8090), nicht von einem anderen Gerät."
 
 
+_LOCAL_NAMES = ("localhost", "127.0.0.1", "[::1]")
+# Security-Review 2026-11-11 (Nachtrag): ein Reverse Proxy (tailscale serve, nginx …) liefert von 127.0.0.1 — mit diesen
+# Kopfzeilen ist die Anfrage NICHT von diesem PC
+_PROXY_HEADERS = ("x-forwarded-for", "x-forwarded-host", "forwarded", "x-real-ip", "tailscale-user-login",
+                  "tailscale-user-name")
+
+
+def _local_authority(value: str) -> bool:
+    """„localhost:8090“, „127.0.0.1:8090“, „[::1]:8090“ (Port egal) — sonst nicht von hier."""
+    value = (value or "").strip().lower()
+    for name in _LOCAL_NAMES:
+        if value == name or value.startswith(name + ":"):
+            return True
+    return False
+
+
 def _from_this_pc(request: Request) -> bool:
-    """Kommt die Anfrage von diesem PC (Loopback)? Für die allererste Einrichtung der Anmeldung (auth.py)."""
-    host = (request.client.host if request.client else "") or ""
-    return host in ("127.0.0.1", "::1", "localhost") or host.startswith("127.")
+    """Kommt die Anfrage wirklich von diesem PC? Für die allererste Einrichtung der Anmeldung (auth.py).
+    Verbindung von Loopback UND kein Proxy dazwischen UND Host (und Origin, falls da) sind localhost/127.0.0.1/::1 —
+    sonst könnte eine fremde Webseite per DNS-Rebinding über den Browser des Nutzers die erste PIN setzen."""
+    peer = (request.client.host if request.client else "") or ""
+    if not (peer in ("127.0.0.1", "::1") or peer.startswith("127.")):
+        return False
+    if any(name in request.headers for name in _PROXY_HEADERS):
+        return False
+    if not _local_authority(request.headers.get("host", "")):
+        return False
+    origin = request.headers.get("origin")
+    if origin is not None:
+        scheme, _, authority = origin.partition("://")
+        if scheme not in ("http", "https") or not _local_authority(authority):
+            return False
+    return True
 
 
 def _bearer_token(request: Request) -> str | None:

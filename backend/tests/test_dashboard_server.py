@@ -65,7 +65,7 @@ def client():
     core = make_core()
     app = create_app(core)
     # Security-Review 2026-11-11: die erste Anmeldung richtet nur dieser PC ein — der Test-Client kommt von dort
-    return TestClient(app, client=("127.0.0.1", 50000)), core
+    return TestClient(app, client=("127.0.0.1", 50000), base_url="http://localhost:8090"), core
 
 
 # ----------------------------------------------------------------------
@@ -505,7 +505,13 @@ def test_first_login_setup_only_from_this_pc():
     assert resp.status_code == 403 and "am PC mit Trinity" in resp.json()["detail"]
     assert remote.get("/api/auth/webauthn/register/options").status_code == 403
     assert not auth.is_configured(core.settings)
-    local = TestClient(app, client=("127.0.0.1", 50000))
+    local = TestClient(app, client=("127.0.0.1", 50000), base_url="http://localhost:8090")
+    # Nachtrag: über einen Proxy oder per DNS-Rebinding sieht es nur so aus, als käme es von hier
+    assert local.post("/api/auth/pin/set", json={"pin": "123456"}, headers={"X-Forwarded-For": "100.64.0.7"}).status_code == 403
+    assert local.post("/api/auth/pin/set", json={"pin": "123456"}, headers={"Host": "boese.example:8090"}).status_code == 403
+    assert local.post("/api/auth/pin/set", json={"pin": "123456"},
+                      headers={"Origin": "http://boese.example:8090"}).status_code == 403
+    assert not auth.is_configured(core.settings)
     token = local.post("/api/auth/pin/set", json={"pin": "123456"}).json()["token"]
     assert remote.post("/api/auth/pin/verify", json={"pin": "123456"}).json()["ok"] is True   # danach geht es überall
     changed = remote.post("/api/auth/pin/set", json={"pin": "654321"}, headers={"Authorization": f"Bearer {token}"})
