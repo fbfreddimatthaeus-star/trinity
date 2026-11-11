@@ -4,6 +4,11 @@
 >
 > **Seit 2026-11-07 ist diese Datei ein Überblick über den aktuellen Stand** (Nutzer-Anweisung). Die ausführliche Historie vom 07.09. bis 07.11. (4.900 Zeilen, mit allen Messungen und Befunden) steht in Git: `git show 4a3882a:STATUS.md`. Neue Einträge kommen kurz unter „Verlauf“: Datum, Änderung, Tests, offen, nächster Schritt. Überholtes fliegt raus, statt sich zu stapeln.
 
+## Stand 2026-11-12
+
+- **Nachtauftrag erledigt:** vier Vorschläge der Bestandsaufnahme, eigenes Gedächtnis, eigenes Wake-Word, Bildmodell lokal, Tests. Bericht mit Verbesserungsvorschlägen unter „Verlauf“ → „Nachtbericht“.
+- **⚠ Zuerst für dich:** Groq-, Gemini- und Telegram-Schlüssel fehlen und müssen neu eingetragen werden. Die Ursache ist behoben, aber noch nicht committet (Sicherheitskern ⑦, dein Commit).
+
 ## Stand 2026-11-09
 
 - **Fertig:** Kern und Erweiterungen aus der CLAUDE.md-Definition of Done laufen und sind getestet. Offen sind dort nur Gmail (zurückgestellt), Hand-Tracking (Hardware) und Linie S.
@@ -1109,3 +1114,51 @@ Gesucht wurden alle Adressen im Code, die nicht auf diesem PC liegen (Backend, E
 - **Anrede bei Bildern (behoben):** Das Bildmodell siezte, obwohl im Setup „du“ gewählt war; die Bild-Anfrage nannte keine Anrede. `attachments.vision_prompt` bekommt sie jetzt aus dem Setup (D.5). Echt geprüft: llava „Du hast dieses Bild geschickt …“, qwen3-vl „Du hast da: Termin: Zahnarzt 14:30“. Test `test_vision_prompt_carries_the_address_from_setup`.
 - **Nicht gelaufen:** die lange Sitzung (88 Züge) und der Fähigkeiten-Lauf zu Ende. Beide brauchen mehr Speicher als frei war; auf deine Anweisung.
 - **Nächster Schritt:** Nachtbericht.
+
+### 2026-11-12 — Nachtbericht (Auftrag vom 11.11., ~01:00)
+
+**Committet und gepusht:** `1b8b386` Display ohne CDN · `5aca686` Bild-Analyse lokal anbieten · `85f861b` eigenes Gedächtnis · `4e4a62a` eigenes Wake-Word · `439ce42` qwen3-vl empfohlen · `412d4a0` englische App-Namen, Phase C · `3a99538` Anrede bei Bildern.
+
+**Gebaut, aber dein Commit (Sicherheitskern ⑦):**
+- Freigaben im Dashboard (Vorschlag 4).
+- Schlüsselspeicher je Installation: `keystore.py`, `test_keystore.py`, `uninstall.bat`, `.gitignore`.
+- Dazu wie bisher der Entwicklermodus.
+
+**Zuerst für dich, in dieser Reihenfolge:**
+1. Groq-, Gemini- und Telegram-Schlüssel im Panel Models bzw. Settings neu eintragen. Die Probe-Installation vom 09.11. hat sie gelöscht (Befund oben). Wiederherstellen kann ich sie nicht.
+2. Den Schlüssel-Fix committen. Bis dahin keine zweite Trinity-Installation auf diesem Windows-Benutzer.
+3. Panel Models → „Auf qwen3-vl:8b wechseln“. Danach gibt `ollama rm llava:13b` 8 GB frei, wenn du willst.
+4. In der Anmeldeinformationsverwaltung die zwei überflüssigen Kopien „Trinity/0df08c2c9c7b/…“ löschen (OpenRouter, Connect). Ein Sandkasten hatte sie mit einer Vorfassung des Fixes angelegt. Das automatische Löschen hat die Sicherheitsprüfung abgelehnt.
+5. In `CLAUDE.md` (nur du):
+   - Stack: Wake-Word ist jetzt der eigene Erkenner „Trinity“ (openWakeWord nur noch auf Wunsch).
+   - Gedächtnis: eigener Vektorspeicher mit `qwen3-embedding:0.6b`. Bilder: lokal `qwen3-vl:8b`.
+   - Regel 2 und Key-Tabelle: ElevenLabs streichen. Groq und Gemini stehen als vorhanden, sind aber zurzeit leer.
+
+**„Möglichst nur noch Ollama“, Stand:**
+- **Über Ollama:**
+  - Gespräch.
+  - Code-Wissen und Erinnerung an frühere Tage (statt chromadb und sentence-transformers).
+  - Bilder (statt Gemini).
+- **Ohne nicht kommerzielle Fremdmodelle:** Das Wake-Word nutzt das ohnehin vorhandene Whisper.
+- **Nicht über Ollama möglich:**
+  - Spracherkennung: Ollama 0.40.15 hat keine, deshalb weiter faster-whisper.
+  - Deutsche Stimme: Piper bzw. die Windows-Stimme.
+  - Englische Stimme: Phonon gibt es nur auf Apple-Rechnern und nur auf Englisch („requires MLX“), deshalb weiter kokoro.
+- **Bleibt außer Ollama:** faster-whisper (Modelle von Hugging Face), sherpa-onnx mit Piper-Stimmen (GitHub), pyttsx3 (Windows), optional kokoro, XTTS, sd-turbo.
+
+**Verbesserungsvorschläge:**
+1. **Arbeitsspeicher:** 16 GB sind knapp. Der Fähigkeiten-Lauf wurde bei 7 GB frei beendet. Vorschlag: STT `small` gegen `medium` messen (spart ~1,5 GB und ist schneller), große Hintergrund-Programme schließen, dann den Fähigkeiten-Lauf und die lange Sitzung nachholen (nach dem Schlüssel-Eintrag, sonst scheitern die Groq-Wege).
+2. **Offline-Installation:** Das Whisper-Modell (und `small` fürs Wake-Word) im Installer einmal mit Prüfsumme laden, statt beim ersten Start von Hugging Face. Dann braucht Trinity nach der Installation kein Netz außer Ollama.
+3. **Wake-Word schneller:** ~1,5 s nach dem Sprechen. Whisper `base` messen (~0,4 s, kleiner Download). Mittelfristig ein eigenes kleines Schlüsselwort-Modell, mit Trinitys eigenen Stimmen trainiert (lizenzklar). Echte Messung mit deinem Mikrofon fehlt noch.
+4. **Englische Stimme:** Phonon unter Windows erneut prüfen, sobald Ollama es anbietet. Dann könnten kokoro und das GPL-eSpeak dort entfallen.
+5. **Erinnerung an frühere Tage:** einen Schalter ins Panel Settings, Treffer im Panel Memory anzeigen, die Schwelle (0,47, gemessen an 11 Fragen) nachmessen, wenn der Vault wächst.
+6. **Rundgänge mit frischer Installation** (D.9.1) nur noch mit eigenem Schlüsselspeicher. Der Rundgang selbst hat den Datenverlust verursacht. Ein Test „zweite Installation“ gehört in BETA_TESTPLAN.
+7. **Bild-Analyse:**
+   - qwen3-vl braucht 10–15 s; eine Zwischenmeldung beim Start der Analyse würde die Wartezeit erklären.
+   - Für schwächere PCs `qwen3-vl:4b` (3,3 GB) messen.
+   - llava aus `RECOMMENDABLE` streichen, sobald niemand es mehr nutzt.
+8. **Log:** `load_settings` läuft mehrmals pro Minute (daher kam der Spam). Zwischenspeichern spart Datei-Lesen und Arbeit im Schlüsselspeicher.
+9. **Dashboard-Freigaben:** per WebSocket-Push statt Abfrage alle 5 s. Der Knopf „Wechseln“ fürs Bildmodell gehört auch in die Begrüßung, wenn ein schwaches Modell eingestellt ist.
+10. **Erster Start:** Der eigene Code-Index brauchte 324 s. Das läuft im Hintergrund und ist im Panel Activity zu sehen; ein Hinweis in der Begrüßung („Ich lerne gerade meinen Code kennen“) wäre ehrlicher.
+
+- **Nächster Schritt:** deine Punkte 1–5. Danach auf deine Anweisung: Fähigkeiten-Lauf und lange Sitzung nachholen.
