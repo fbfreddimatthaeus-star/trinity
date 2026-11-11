@@ -131,3 +131,9 @@ def test_setup_offers_only_commercially_usable_optional_packages():
     assert iss.count("Flags: unchecked") >= 2                                    # nur auf Wunsch
     run = iss.split("[Run]", 1)[1]
     assert run.index("optional_packages") < run.index("pythonw.exe")             # vor „Trinity jetzt starten“
+
+
+def test_uninstall_removes_the_loaded_git_but_keeps_the_local_history_unless_asked():
+    code = (ROOT / "tools" / "setup" / "trinity.iss").read_text(encoding="utf-8").split("[Code]", 1)[1]
+    assert r"DelTree(AppDir + '\git', True, True, True);" in code
+    assert r"'\.git'" not in code                     # das lokale Repo bleibt wie die anderen Nutzerdaten

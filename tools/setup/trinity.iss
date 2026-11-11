@@ -149,6 +149,7 @@ begin
     DelTree(AppDir + '\.tts_models', True, True, True);
     DelTree(AppDir + '\.hf_cache', True, True, True);
     DelTree(AppDir + '\ms-playwright', True, True, True);
+    DelTree(AppDir + '\git', True, True, True);         { auf Knopfdruck geladenes MinGit (git_tools.py) }
     if DeleteData then
       DelTree(AppDir, True, True, True);
   end;
