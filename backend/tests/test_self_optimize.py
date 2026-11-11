@@ -190,11 +190,11 @@ def test_validate_target_files_accepts_real_backend_file():
     [
         ([], "1 bis 3"),
         # Zieldatei 4.9 (2026-10-22): bis zu drei Dateien — jede mit denselben harten Regeln
-        (["backend/services/model_router.py", "backend/services/config.py", "backend/services/logger.py",
+        (["backend/services/model_router.py", "backend/services/weather_service.py", "backend/services/logger.py",
           "backend/services/token_log.py"], "1 bis 3"),
-        (["backend/services/config.py", "backend/services/config.py"], "doppelt"),
-        (["backend/services/config.py", "backend/tests/test_model_router.py"], "eigenen Tests"),
-        (["backend/services/config.py", "backend/services/self_optimize.py"], "geschützte"),
+        (["backend/services/weather_service.py", "backend/services/weather_service.py"], "doppelt"),
+        (["backend/services/weather_service.py", "backend/tests/test_model_router.py"], "eigenen Tests"),
+        (["backend/services/weather_service.py", "backend/services/self_optimize.py"], "geschützte"),
         (["../etc/passwd"], ".."),
         (["/etc/passwd"], "absolut"),
         (["electron/main.js"], "backend/"),

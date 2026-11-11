@@ -79,6 +79,8 @@ SELF_DEV_PROTECTED_PATHS = {
     "backend/services/intent_probe.py",
     "backend/services/challenge_service.py",       # Trainingslager: Lauf + Wirkungsprüfung nach dem Deploy
     "backend/services/dev_mode.py",                # 6.4: Trinity darf ihren eigenen Entwicklermodus nie verlängern
+    # Security-Review 2026-11-11 (auf Nutzer-Anweisung): liest settings.json für dev_mode.until und den Rest
+    "backend/services/config.py",
     "backend/services/wallet.py",                  # 4.6/⑦: Wallet-Schlüssel, Buchungen
     "backend/services/wallet_policy.py",           # 4.6/⑦: Zahlungsgrenzen und -freigabe
     "backend/services/keystore.py",                # 4.4/4.6: der Schlüsselspeicher selbst
@@ -105,6 +107,24 @@ BENCHMARK_PRIVATE_DIRNAME = "trinity-benchmark-private"
 
 _JSON_FENCE_RE = re.compile(r"```(?:json)?\s*(.*?)```", re.DOTALL)
 _SUGGESTION_CATEGORIES = {"reliability", "performance", "code_quality", "bugfix"}
+
+
+# Security-Review 2026-11-11 (auf Nutzer-Anweisung): auch eine Kern-Änderung im Entwicklermodus darf den Entwicklermodus
+# selbst, die Schutzlisten oder die Kern-Sperre nie anfassen — sie stehen auch in nicht geschützten Dateien (main.py:
+# WS-Handler, PANEL_SETTINGS). Geprüft werden die geänderten Zeilen des Diffs, bevor er angewendet wird.
+PATCH_GUARD_RE = re.compile(r"dev_mode|SELF_DEV_PROTECTED|BENCHMARK_PROTECTED|PATCH_GUARD|CORE_LOCKED", re.IGNORECASE)
+
+
+def patch_violation(patch_text: str) -> str | None:
+    """Grund, warum dieser Diff nie angewendet wird — None heißt: unbedenklich (die übrigen Prüfungen gelten weiter)."""
+    for line in str(patch_text or "").splitlines():
+        if line.startswith(("+++", "---")):
+            if line[4:].strip().replace("\\", "/").removeprefix("a/").removeprefix("b/") in SELF_DEV_PROTECTED_PATHS:
+                return f"Der Diff ändert eine geschützte Datei ({line[4:].strip()})."
+            continue
+        if line.startswith(("+", "-")) and PATCH_GUARD_RE.search(line):
+            return "Der Diff berührt den Entwicklermodus oder die Schutzlisten — das ändert die Selbstentwicklung nie."
+    return None
 
 
 def validate_target_files(target_files: list[str]) -> tuple[bool, str]:

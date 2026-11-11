@@ -599,3 +599,24 @@ def test_proof_text_names_every_target_file():
         {"description": "x", "rationale": "y", "target_files": ["backend/services/user_messages.py"]},
         {"backend_pytest": {"passed": 1, "total": 1}})
     assert "Betroffene Datei: backend/services/user_messages.py" in single
+
+
+def test_security_review_diffs_at_dev_mode_or_protection_lists_are_never_applied():
+    """Security-Review 2026-11-11 (auf Nutzer-Anweisung): auch im Entwicklermodus nie den Modus selbst ändern."""
+    from backend.services import self_optimize
+
+    bad = ("--- a/backend/main.py\n+++ b/backend/main.py\n@@ -1 +1 @@\n"
+           "-x = 1\n+self.settings['dev_mode'] = {'until': '2999-01-01'}\n")
+    assert self_optimize.patch_violation(bad)
+    assert self_optimize.patch_violation("--- a/backend/services/config.py\n+++ b/backend/services/config.py\n+x = 1\n")
+    assert self_optimize.patch_violation("--- a/x.py\n+++ b/x.py\n-SELF_DEV_PROTECTED_PATHS = {\n+PROTECTED = {\n")
+    ok = "--- a/backend/services/weather_service.py\n+++ b/backend/services/weather_service.py\n-a = 1\n+a = 2\n"
+    assert self_optimize.patch_violation(ok) is None
+    assert "backend/services/config.py" in self_optimize.SELF_DEV_PROTECTED_PATHS
+    assert not self_optimize.validate_target_files(["backend/services/config.py"])[0]
+
+    orch, _telegram, code_gen, _self_test, git_ws, _broadcast, _restart = make_orchestrator()
+    code_gen.generate_patch.return_value = {"ok": True, "patch_text": bad}
+    assert orch._generate_applicable_patch({"id": "x"}, "C:/wt") is None
+    git_ws.apply_patch.assert_not_called()
+    assert code_gen.generate_patch.call_count == 1                        # kein „Reparatur“-Versuch

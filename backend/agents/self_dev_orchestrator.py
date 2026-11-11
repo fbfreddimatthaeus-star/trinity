@@ -427,6 +427,18 @@ class SelfDevOrchestrator:
         zweiten Versuch, siehe CodeGenService)."""
         wt = Path(worktree_path)
         self.codegen_errors = []
+
+        def guarded(patch_text: str) -> tuple[bool, str, bool]:
+            # Security-Review 2026-11-11: ein Diff am Entwicklermodus/an den Schutzlisten wird nie angewendet und auch
+            # nicht „repariert“ — sonst lernte das Modell im Retry, die Sperre zu umgehen
+            violation = self_optimize.patch_violation(patch_text)
+            if violation:
+                logger.warning("Selbstentwicklung: Diff abgelehnt — %s", violation)
+                self.codegen_errors.append(violation)
+                return False, violation, True
+            ok, detail = self.git_workspace.apply_patch(worktree_path, patch_text)
+            return ok, detail, False
+
         result = self.code_gen.generate_patch(suggestion, base_dir=wt)
         if not result["ok"]:
             logger.info("Codegen-Versuch 1 fehlgeschlagen: %s", result["error"])
@@ -442,21 +454,23 @@ class SelfDevOrchestrator:
                 logger.info("Codegen auch nach Reparatur-Retry fehlgeschlagen: %s", retry["error"])
                 self.codegen_errors.append(str(retry["error"])[:300])
                 return None
-            ok, detail = self.git_workspace.apply_patch(worktree_path, retry["patch_text"])
+            ok, detail, _blocked = guarded(retry["patch_text"])
             if not ok:
                 logger.info("Patch-Anwendung nach Reparatur-Retry fehlgeschlagen: %s", detail)
                 return None
             return retry["patch_text"]
 
-        ok, detail = self.git_workspace.apply_patch(worktree_path, result["patch_text"])
+        ok, detail, blocked = guarded(result["patch_text"])
         if ok:
             return result["patch_text"]
+        if blocked:
+            return None
 
         logger.info("Patch-Anwendung Versuch 1 fehlgeschlagen, ein Reparatur-Retry: %s", detail)
         retry = self.code_gen.generate_patch(suggestion, prior_error=detail, base_dir=wt)
         if not retry["ok"]:
             return None
-        ok2, detail2 = self.git_workspace.apply_patch(worktree_path, retry["patch_text"])
+        ok2, detail2, _blocked = guarded(retry["patch_text"])
         if not ok2:
             logger.info("Patch-Anwendung auch nach Reparatur-Retry fehlgeschlagen: %s", detail2)
             return None
