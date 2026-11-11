@@ -4,6 +4,37 @@
 >
 > **Seit 2026-11-07 ist diese Datei ein Überblick über den aktuellen Stand** (Nutzer-Anweisung). Die ausführliche Historie vom 07.09. bis 07.11. (4.900 Zeilen, mit allen Messungen und Befunden) steht in Git: `git show 4a3882a:STATUS.md`. Neue Einträge kommen kurz unter „Verlauf“: Datum, Änderung, Tests, offen, nächster Schritt. Überholtes fliegt raus, statt sich zu stapeln.
 
+## Stand 2026-11-11 (Abend) — Übergabe
+
+- **Fertig heute:**
+  - Setup-Datei für Kunden mit Inno Setup; Selbstentwicklung über Git bei Bedarf; signierte Updates über eine Update-Adresse; Paket-Seite (kokoro, Video).
+  - Coding im Terminal (`trinity`) mit Dateizugriff je Ordner.
+  - Die drei Sicherheitskern-Vorschläge samt zwei Review-Nachträgen.
+  - Fähigkeiten-Lauf 87/95 und lange Sitzung 124/131 komplett.
+  - Alles committet und gepusht. Letzte Setup-Datei: `C:\Users\Frederik\trinity-build\out\Trinity-Setup-2026-11-11.exe` (Stand `14327b1`), daneben die signierte `latest.json`.
+- **Offen zum Fixen (Claude Code):**
+  1. Die Backend-Suite lässt qwen2.5:7b in Ollama geladen: Irgendein Test spricht das echte Ollama an. Finden und abschotten (wie `_no_real_embeddings` in conftest.py).
+  2. Der Deinstaller meldet bei `/VERYSILENT` Exit-Code -1, obwohl alles entfernt ist. Ursache klären (Inno-Log `/LOG`).
+  3. Deinstallation mit „Nutzerdaten löschen = ja“ (attrib -r plus DelTree) ist ungetestet, weil die stille Deinstallation „nein“ wählt. Einmal mit Oberfläche durchklicken oder Testbau mit Standard „ja“.
+  4. Settings → „Hilfe bei Problemen“: „Ordner öffnen“ war im Screenshot sichtbar, bevor ein Diagnose-Paket existierte (`hidden` gegen die CSS von `.sp-btn`?). Prüfen.
+  5. „Bau dir eine Erweiterung, die …“ landet im normalen Chat, und das Modell tut so, als könne es das. Den self_dev-Intent für Erweiterungswünsche erkennen.
+  6. Store-Apps: „Schließe den Rechner“ direkt nach „Öffne“ findet das Fenster noch nicht. Nach einem eigenen Start kurz auf das Fenster warten.
+  7. Antworten von qwen2.5:7b: „2,962 Meter“ mit englischem Tausender-Komma, „neun Planeten“. Prüfen, ob eine Zahlen-Korrektur für deutsche Antworten trägt.
+  8. Update per Setup über eine Installation mit Kern-Änderungen aus dem Entwicklermodus überschreibt diese ohne Warnung (lokales Repo). Vor dem Update warnen.
+  9. Die Verknüpfung öffnet bei zweitem Klick ein zweites HUD (kein Single-Instance-Lock in electron/main.js).
+  10. Der Starter beendet das Backend hart (`taskkill /F`), wie das Schließen des Konsolenfensters. Ein sanftes Stopp-Signal wäre besser.
+  11. Coding-CLI: Die Modellantwort läuft nicht live mit, und eine Sitzung übersteht keinen Neustart des Terminals.
+- **Für dich:**
+  - Schlüssel für Groq, Gemini und Telegram neu eintragen.
+  - In deinem Trinity das Bildmodell auf qwen3-vl umstellen (Panel Models). Colibri ausschalten oder starten.
+  - Die alten Schlüsselkopien `Trinity/0df08c2c9c7b/…` in der Anmeldeinformationsverwaltung löschen.
+  - Den Signaturschlüssel `C:\Users\Frederik\trinity-build\update-signing-key.pem` sichern (nie ins Repo).
+  - Entscheiden, wo `latest.json` und Setup-Datei liegen, und die Update-Adresse eintragen.
+  - Optional `ollama pull qwen2.5-coder:14b` (ca. 9 GB) für das Coding im Terminal.
+  - Optional ein Zertifikat zum Signieren des Setups (sonst warnt SmartScreen).
+  - Für einen frischen Kunden-Eindruck `C:\trinity-vault` vom Probelauf löschen oder im Assistenten einen anderen Ordner wählen.
+- **Nächster Schritt:** dein Kunden-Test mit der Setup-Datei. Danach die Punkte 1–11 oben, Punkt 1 zuerst. Dann BETA_TESTPLAN auf einem fremden PC (Kriterium 12).
+
 ## Stand 2026-11-11
 
 - **Setup-Datei (11.11., Nachmittag):** `Trinity-Setup-<Datum>.exe` mit Inno Setup, alles offline drin. Entwicklermodus, Dashboard-Freigaben und Schlüssel-Fix sind auf deine Anweisung committet. Details unter „Verlauf“ → „Setup-Datei“.
