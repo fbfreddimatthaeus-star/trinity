@@ -318,10 +318,44 @@
       "appearance.contrast": ["Kontrast", "Hoch macht Zweittexte und Linien heller."],
     };
     let settingsRefs = null;
+    // Zieldatei 6.4 (2026-11-10): Entwicklermodus — Warnung, fester Satz, Zeitraum; an/aus entscheidet das Backend
+    const DEV_DURATIONS = { 30: "30 Minuten", 60: "1 Stunde", 120: "2 Stunden", 240: "4 Stunden" };
+    function renderDevMode(box, info, ctx) {
+      clear(box);
+      if (info.active) {
+        const until = new Date(info.until);
+        box.append(
+          h("div", { class: "sp-row between" }, [
+            h("div", { class: "sp-grow" }, [
+              h("div", { text: `An — bis ${until.toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit" })} Uhr` }),
+              h("div", { class: "sp-muted sp-small", text: "Trinity darf bei einer Fehlerbehebung den Kern ändern, jede Änderung nur mit deiner Genehmigung." }),
+            ]),
+            h("button", { class: "sp-btn danger", type: "button", text: "Ausschalten",
+              on: { click: () => ctx.send({ type: "dev_mode_disable" }) } }),
+          ])
+        );
+        return;
+      }
+      const minutes = h("select", { class: "sp-select", attrs: { "aria-label": "Zeitraum" } },
+        (info.durations || []).map((m) => h("option", { value: String(m), text: DEV_DURATIONS[m] || `${m} Minuten` })));
+      minutes.value = String(info.default_minutes || 60);
+      const sentence = h("input", { class: "sp-input sp-grow", type: "text",
+        attrs: { "aria-label": "Satz zum Einschalten", placeholder: "Satz eintippen", maxlength: "80", autocomplete: "off" } });
+      const enable = h("button", { class: "sp-btn danger", type: "button", text: "Einschalten",
+        on: { click: () => ctx.send({ type: "dev_mode_enable", sentence: sentence.value, minutes: Number(minutes.value) }) } });
+      box.append(
+        h("div", { class: "sp-muted sp-small", text: info.warning || "" }),
+        h("div", { class: "sp-small", text: `Zum Einschalten genau diesen Satz eintippen: „${info.sentence || ""}“` }),
+        h("div", { class: "sp-row" }, [sentence, minutes, enable])
+      );
+    }
     register("settings", {
       title: "Settings",
       subtitle: "Features einzeln an- und abschalten (config/settings.json)",
-      messages: ["settings_info", "settings_saved", "diagnostics_result"],
+      messages: ["settings_info", "settings_saved", "diagnostics_result", "dev_mode_info", "dev_mode_result"],
+      onConnected(ctx) {
+        ctx.send({ type: "dev_mode_get" });       // die Anzeige in der Kopfzeile gilt auch bei geschlossenem Panel
+      },
       open(ctx) {
         const list = h("div", { class: "sp-list" }, [h("div", { class: "sp-empty", text: "Lade Einstellungen …" })]);
         const statusLine = h("div", { class: "sp-status" });
@@ -336,7 +370,9 @@
           class: "sp-btn", type: "button", text: "Diagnose-Paket erstellen",
           on: { click: () => { status(diagStatus, "Erstelle Diagnose-Paket …"); ctx.send({ type: "diagnostics_create" }); } },
         });
-        settingsRefs = { list, statusLine, diagStatus, diagOpen };
+        const devBox = h("div", { class: "sp-list" }, [h("div", { class: "sp-empty", text: "Lade …" })]);
+        const devStatus = h("div", { class: "sp-status" });
+        settingsRefs = { list, statusLine, diagStatus, diagOpen, devBox, devStatus };
         const setupBtn = h("button", {
           class: "sp-btn", type: "button", text: "Einrichtungsassistent öffnen",
           on: { click: () => ctx.api?.openSetup?.("all") },
@@ -361,15 +397,26 @@
           })]), h("div", { class: "sp-muted", text: "Welche Sprachen Trinity erkennt, in welchen sie antwortet, und die lokalen Stimmen dazu." })]),
           section("System", [h("div", { class: "sp-row" }, [setupBtn, restartBtn]),
             h("div", { class: "sp-muted", text: "API-Keys der Cloud-Provider stehen im Models-Panel." })]),
+          section("Entwicklermodus", [devBox, devStatus]),
           section("Hilfe bei Problemen", [
             h("div", { class: "sp-muted", text: "Eine ZIP-Datei mit Logs und Versionen zum Verschicken — ohne API-Keys, Tokens und Gesprächsverlauf." }),
             h("div", { class: "sp-row" }, [diagBtn, diagOpen]), diagStatus,
           ])
         );
         ctx.send({ type: "settings_get" });
+        ctx.send({ type: "dev_mode_get" });
       },
       onMessage(data, ctx) {
+        if (data.type === "dev_mode_info") window.TrinityDevMode?.apply(document, data);
         if (!ctx.isOpen("settings") || !settingsRefs) return;
+        if (data.type === "dev_mode_info") {
+          renderDevMode(settingsRefs.devBox, data, ctx);
+          return;
+        }
+        if (data.type === "dev_mode_result") {
+          status(settingsRefs.devStatus, data.message || "", data.ok ? "ok" : "err");
+          return;
+        }
         if (data.type === "diagnostics_result") {
           status(settingsRefs.diagStatus, data.message || (data.ok ? "Erstellt." : "Fehler."), data.ok ? "ok" : "err");
           settingsRefs.diagOpen.hidden = !data.ok;

@@ -124,6 +124,8 @@
   .tb-stat b{font-weight:400;color:var(--text-faint);margin-right:6px;}
   .tb-stat span{color:var(--text-muted);text-transform:none;letter-spacing:.02em;}
   .tb-stat[hidden]{display:none;}
+  .tb-devmode{padding:3px 8px;border:1px solid var(--danger);border-radius:var(--r-chip);}
+  .tb-devmode b,.tb-devmode span{color:var(--danger);}
   #conn{font:inherit;letter-spacing:.02em;text-transform:none;}
   #conn.connected{color:var(--text-muted);}
   #conn.disconnected{color:var(--accent-hi);}
@@ -684,6 +686,8 @@
         <span class="tb-stat"><b>Backend</b><span id="conn" class="disconnected">VERBINDE...</span></span>
         <!-- Zieldatei 11.6: Standby bzw. Schlaf in der Kopfzeile (panel-sleep.js) -->
         <span class="tb-stat" id="stat-cycle" role="status" title="Tageszyklus — Details im Panel Schlaf" hidden><b>Trinity</b><span id="stat-cycle-value"></span></span>
+        <!-- Zieldatei 6.4: dauerhaft sichtbar, solange der Entwicklermodus an ist (dev-mode.js) -->
+        <span class="tb-stat tb-devmode" id="stat-devmode" role="status" title="Trinity darf den eigenen Kern ändern — ausschalten im Panel Settings" hidden><b>Entwicklermodus</b><span id="stat-devmode-value"></span></span>
         <span class="tb-clock" id="tb-clock" aria-label="Uhrzeit"></span>
       </div>
     </div>
@@ -953,6 +957,7 @@
   <script src="panel-discover.js"></script>
   <script src="appearance.js"></script>
   <script src="layout.js"></script>
+  <script src="dev-mode.js"></script>
   <script src="hud-layout.js"></script>
   <script src="core.js"></script>
   <script src="app.js"></script>

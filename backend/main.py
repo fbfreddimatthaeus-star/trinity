@@ -49,7 +49,7 @@ from backend.services.cloud_llm_service import CloudLLMService
 from backend.services.code_gen_service import CodeGenService
 from backend.services.codebase_learner import CodebaseLearner
 from backend.services.codebase_rag import CodebaseRAG
-from backend.services import (discover, front_door, keystore, layout_profile, ollama_repair, piper_voices, setup_profile,
+from backend.services import (dev_mode, discover, front_door, keystore, layout_profile, ollama_repair, piper_voices, setup_profile,
                               tour, user_messages)
 from backend.services import attachments as file_attachments
 from backend.services import card_pay, crypto_pay, day_cycle, sleep_review, wallet_panel
@@ -348,6 +348,10 @@ PANEL_WS_HANDLERS = {
     "cycle_get": "_ws_cycle_get",
     "sleep_now": "_ws_sleep_now",
     "sleep_undo": "_ws_sleep_undo",
+    # 2026-11-10 — Entwicklermodus (Zieldatei 6.4)
+    "dev_mode_get": "_ws_dev_mode_get",
+    "dev_mode_enable": "_ws_dev_mode_enable",
+    "dev_mode_disable": "_ws_dev_mode_disable",
 }
 
 # Zieldatei 7.1 Kriterium 4 (2026-11-07): diese Aufgabenklassen wählt der Nutzer im Models-Panel (llm_routing)
@@ -4084,6 +4088,28 @@ class TrinityCore:
             return {"type": "wallet_budgets", "enabled": bool(cfg_get(self.settings, "wallet.enabled", False)),
                     "budgets": budgets}
         await self._reply(ws, await self._in_executor(collect))
+
+    # Zieldatei 6.4 (2026-11-10): Entwicklermodus — nur der Nutzer schaltet ihn ein (Satz + Zeitraum), Trinity nie
+    async def _ws_dev_mode_get(self, ws, data) -> None:  # noqa: ARG002
+        await self._reply(ws, dev_mode.info(self.settings))
+
+    async def _ws_dev_mode_enable(self, ws, data) -> None:
+        patch, message = dev_mode.enable_patch(data.get("sentence"), data.get("minutes"))
+        await self._save_dev_mode(ws, patch, message)
+
+    async def _ws_dev_mode_disable(self, ws, data) -> None:  # noqa: ARG002
+        await self._save_dev_mode(ws, dev_mode.disable_patch(), "Entwicklermodus aus — Trinity legt wieder nur Erweiterungen an.")
+
+    async def _save_dev_mode(self, ws, patch: dict | None, message: str) -> None:
+        ok = patch is not None and await self._in_executor(update_settings, patch)
+        if ok:
+            self.settings.setdefault("dev_mode", {}).update(patch["dev_mode"])
+            self_optimize.log_event("dev_mode", active=dev_mode.active(self.settings),
+                                    minutes=patch["dev_mode"].get("minutes"))
+            self.broadcast(dev_mode.info(self.settings))      # jedes HUD-Fenster zeigt den Modus sofort
+        elif patch is not None:
+            message = "Konnte die Einstellung nicht speichern — der Modus ist unverändert."
+        await self._reply(ws, {"type": "dev_mode_result", "ok": bool(ok), "message": message})
 
     async def _extension_action(self, ws, action: str, data: dict) -> None:
         ext_id = data.get("id") if isinstance(data.get("id"), str) else ""

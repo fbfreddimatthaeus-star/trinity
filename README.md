@@ -57,6 +57,8 @@ Außerdem hilfreich: ca. **10 GB freier Arbeitsspeicher** für das Standard-Mode
 
 Zum Beenden: „Beenden“ im Infobereich-Menü wählen und das Fenster **Trinity Backend** schließen.
 
+**Entwicklermodus:** Die Selbstentwicklung legt normalerweise nur Erweiterungen an. Eine Fehlerbehebung am eigenen Programmkern schlägt Trinity nur im Entwicklermodus vor. Du schaltest ihn im Panel **Settings → Entwicklermodus** ein: Warnung lesen, den angezeigten Satz eintippen und einen Zeitraum wählen (30 Minuten bis 4 Stunden). Solange er an ist, steht oben rechts „Entwicklermodus noch … min“. Er endet von selbst oder mit „Ausschalten“. Jede Änderung braucht weiter deine Genehmigung per Telegram.
+
 ## Aktualisieren und Deinstallieren
 
 - **Aktualisieren:** Trinity beenden und `update.bat` starten. Mit `update.bat /check` siehst du nur, ob es etwas Neues gibt.

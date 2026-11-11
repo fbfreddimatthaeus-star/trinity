@@ -46,7 +46,7 @@ import time
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-from backend.services import challenge_service, change_check, self_optimize
+from backend.services import challenge_service, change_check, dev_mode, self_optimize
 from backend.services import extensions as extensions_service
 from backend.services.config import get as cfg_get
 from backend.services.extensions import ExtensionManager
@@ -106,6 +106,7 @@ class SelfDevOrchestrator:
         self.restart = restart_fn
         # 7.2 Schritt 3: genehmigte Erweiterungen anlegen und aktivieren (dasselbe settings-Dict wie TrinityCore)
         self.extensions = ExtensionManager(settings)
+        self._settings = settings      # dasselbe Dict: der Entwicklermodus aus dem HUD gilt ohne Neustart (6.4)
         # 2026-10-31: TrinityCore setzt hier den Zwischenstand für den TaskManager (stage_fn(label, anteil)); läuft
         # die Pipeline als Aufgabe, darf stage_fn zwischen zwei Schritten TaskCancelled werfen (Nutzer bricht ab)
         self.stage_fn = None
@@ -182,6 +183,10 @@ class SelfDevOrchestrator:
             return
         if suggestion.get("category") == "new_extension":
             self._run_extension_pipeline(suggestion_id, suggestion)
+            return
+        # Zieldatei 6.4 / Regel ② (2026-11-10): den Kern ändert Trinity nur im Entwicklermodus, sonst nur Erweiterungen
+        if not dev_mode.active(self._settings):
+            self._fail(suggestion_id, "needs_dev_mode", dev_mode.CORE_LOCKED)
             return
 
         self._stage("Lege einen Arbeitszweig an", 0.2)
@@ -508,7 +513,9 @@ class SelfDevOrchestrator:
         if len(idea) > 120:
             idea = idea[:117].rstrip() + "…"
         precheck = entry.get("challenge_precheck") or {}
-        if status == "codegen_failed":
+        if status == "needs_dev_mode":
+            outcome = "würde den Kern ändern — das geht nur im Entwicklermodus (Panel Settings → Entwicklermodus)"
+        elif status == "codegen_failed":
             outcome = "ließ sich nicht in funktionierenden Code umsetzen"
         elif precheck.get("available") and not precheck.get("passed"):
             outcome = (f"hat im Trainingslager nicht gewirkt ({', '.join(precheck.get('still_failing') or [])} "
@@ -665,6 +672,18 @@ class SelfDevOrchestrator:
             logger.warning("Konnte last_deploy-Marker nicht schreiben: %s", exc)
 
     def _deploy(self, suggestion_id: str, worktree_path: str, suggestion: dict, auto_approved: bool) -> None:
+        if not dev_mode.active(self._settings):
+            # 6.4: die Freigabe gilt nur im Zeitraum — lief er zwischen Vorschlag und Genehmigung ab, wird nichts übernommen
+            self.git_workspace.discard_worktree(suggestion_id)
+            self_optimize.update_suggestion(suggestion_id, status="needs_dev_mode", error="Entwicklermodus abgelaufen")
+            text = ("Der Entwicklermodus ist inzwischen aus — die genehmigte Änderung am Kern habe ich nicht übernommen, "
+                    "an mir wurde nichts geändert.")
+            try:
+                self.telegram.send_message_sync(text)
+            except Exception as exc:  # noqa: BLE001 — Regel 4: die Meldung darf den Abbruch nicht verhindern
+                logger.warning("Meldung per Telegram nicht zugestellt: %s", exc)
+            self._safe_broadcast({"type": "message", "role": "trinity", "text": text})
+            return
         self_optimize.update_suggestion(suggestion_id, status="deploying")
         ok, commit_sha_or_error = self.git_workspace.deploy_target_files(
             worktree_path, suggestion["target_files"], suggestion_id, suggestion.get("description", ""),

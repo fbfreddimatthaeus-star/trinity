@@ -89,7 +89,8 @@ def make_orchestrator(**service_overrides):
     overrides.update(service_overrides)
 
     orch = SelfDevOrchestrator(
-        settings={"self_dev": {"enabled": True}},
+        # Zieldatei 6.4: der Kern-Pfad läuft nur im Entwicklermodus — hier an, bis weit in die Zukunft
+        settings={"self_dev": {"enabled": True}, "dev_mode": {"until": "2999-01-01T00:00:00+00:00"}},
         model_router=MagicMock(),
         broadcast_fn=broadcast,
         restart_fn=restart,
