@@ -8,7 +8,7 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
 
-const { REF, SecretStoreError, protectSecrets, secretPathsInPatch } = require("../secret-store");
+const { REF, SecretStoreError, protectSecrets, secretPathsInPatch, pythonExe } = require("../secret-store");
 
 function recorder(result = true) {
   const calls = [];
@@ -100,6 +100,26 @@ describe("secret-store — Schlüssel nie in settings.json", () => {
         else process.env[key] = value;
       }
       fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
+
+describe("secret-store — Python-Helfer", () => {
+  it("nimmt das venv, in der Setup-Installation ohne venv das mitgelieferte python\python.exe", () => {
+    const os = require("node:os");
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), "trinity-setup-"));
+    try {
+      const venv = path.join(root, "venv", "Scripts", "python.exe");
+      const bundled = path.join(root, "python", "python.exe");
+      assert.equal(pythonExe(root), venv);                     // nichts da: venv (der Helfer meldet dann "fehlt")
+      fs.mkdirSync(path.dirname(bundled), { recursive: true });
+      fs.writeFileSync(bundled, "");
+      assert.equal(pythonExe(root), bundled);                  // Setup-Installation
+      fs.mkdirSync(path.dirname(venv), { recursive: true });
+      fs.writeFileSync(venv, "");
+      assert.equal(pythonExe(root), venv);                     // Entwickler-Checkout mit venv gewinnt
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true });
     }
   });
 });

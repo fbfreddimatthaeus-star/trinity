@@ -8,18 +8,19 @@ Die Lizenztexte der Python-Pakete liegen in deren `*.dist-info`-Ordnern, die von
 
 ## Wie die Teile auf den PC kommen
 
-| Teil | Installation (`install.bat`) | Portable-Instanz | Lizenz |
-|---|---|---|---|
-| Python 3.11 | vom Nutzer installiert | kopiert | PSF-2.0 |
-| Electron 44 mit Chromium | `npm install` | kopiert | MIT; Chromium: BSD-3-Clause und weitere (`LICENSES.chromium.html`) |
-| Python-Pakete (Liste unten) | `pip install` | kopiert (die ganze venv) | siehe unten |
-| Schriften Geist und Geist Mono (Vercel) | im Repository | kopiert | SIL Open Font License 1.1 (`OFL-*.txt` neben den Dateien) |
-| Ollama | vom Nutzer installiert | nicht enthalten | MIT |
-| Sprachmodelle in Ollama (`qwen2.5:7b`, `llama3.1:8b`) | Knopf im Setup bzw. `ollama pull` | nicht enthalten | siehe Modelle |
-| Spracherkennung faster-whisper (Modell `medium` von Systran) | Download beim ersten Start (Hugging Face) | kopiert | MIT |
-| kokoro-Stimme (`.tts_models/kokoro/`) | nicht von `install.bat` geladen | kopiert | Apache-2.0 |
-| Piper-Stimmen (`.tts_models/piper/`, aus den Releases von k2-fsa/sherpa-onnx) | `install.bat` lädt Kerstin, weitere auf Knopfdruck im Setup (SHA-256 geprüft) | kopiert | Stimmen CC0, darin eSpeak-NG-Daten (GPL-3.0) |
-| Bibliotheken des Displays (`electron/renderer/vendor/`) | im Repository (seit 11.11.) | kopiert | siehe Display, Lizenztext je Ordner in `LICENSE.txt` |
+| Teil | Installation (`install.bat`) | Portable-Instanz | Setup.exe (seit 11.11.) | Lizenz |
+|---|---|---|---|---|
+| Python 3.11 | vom Nutzer installiert | kopiert | mitgeliefert (eigenes Python im Programmordner) | PSF-2.0 |
+| Electron 44 mit Chromium | `npm install` | kopiert | mitgeliefert | MIT; Chromium: BSD-3-Clause und weitere (`LICENSES.chromium.html`) |
+| Python-Pakete (Liste unten) | `pip install` | kopiert (die ganze venv) | mitgeliefert (nur Kern aus `requirements.txt`, Versionen wie getestet) | siehe unten |
+| Schriften Geist und Geist Mono (Vercel) | im Repository | kopiert | mitgeliefert | SIL Open Font License 1.1 (`OFL-*.txt` neben den Dateien) |
+| Ollama | vom Nutzer installiert | nicht enthalten | Knopf im Einrichtungsassistenten (offizieller Installer) | MIT |
+| Sprachmodelle in Ollama (`qwen2.5:7b`, `llama3.1:8b`) | Knopf im Setup bzw. `ollama pull` | nicht enthalten | Knopf im Einrichtungsassistenten | siehe Modelle |
+| Spracherkennung faster-whisper (Modell `medium` von Systran) | Download beim ersten Start (Hugging Face) | kopiert | mitgeliefert (`medium` und `small` fürs Wake-Word) | MIT |
+| kokoro-Stimme (`.tts_models/kokoro/`) | nicht von `install.bat` geladen | kopiert | nicht enthalten | Apache-2.0 |
+| Piper-Stimmen (`.tts_models/piper/`, aus den Releases von k2-fsa/sherpa-onnx) | `install.bat` lädt Kerstin, weitere auf Knopfdruck im Setup (SHA-256 geprüft) | kopiert | mitgeliefert: Kerstin und Alba (englisch), weitere auf Knopfdruck | Stimmen CC0, darin eSpeak-NG-Daten (GPL-3.0) |
+| Bibliotheken des Displays (`electron/renderer/vendor/`) | im Repository (seit 11.11.) | kopiert | mitgeliefert | siehe Display, Lizenztext je Ordner in `LICENSE.txt` |
+| Browser für Playwright (Chromium, Chromium Headless Shell, ffmpeg) | nicht geladen (`python -m playwright install chromium`) | nicht enthalten | mitgeliefert (`ms-playwright/`) | Chromium: BSD-3-Clause und weitere; ffmpeg-Build von Playwright: LGPL-2.1 |
 
 ## Modelle
 
@@ -46,7 +47,7 @@ Die Lizenztexte der Python-Pakete liegen in deren `*.dist-info`-Ordnern, die von
 
 Die optionalen Modelle lädt Trinity erst, wenn die Funktion zum ersten Mal genutzt wird (Hugging Face). Sie liegen danach im Cache des Nutzers, nicht in der Portable-Instanz.
 
-## Stimmen für weitere Sprachen (seit 12.11.)
+## Stimmen für weitere Sprachen (seit 11.11.)
 
 Je Sprache eine Piper-Stimme (über sherpa-onnx), geladen nur auf Knopfdruck in Settings → Sprachen, mit SHA-256 aus dem Release von k2-fsa/sherpa-onnx. Aufgenommen sind nur Stimmen, deren Lizenz kommerzielle Nutzung erlaubt (CC0, CC BY, CC BY-SA, MIT). Ausgeschlossen sind nicht kommerzielle (Türkisch, Serbisch, Luxemburgisch), solche mit unklarer Lizenz (Arabisch, Georgisch, Indonesisch, Swahili, Malayalam) und GPL/AGPL. Für CC BY und CC BY-SA gilt die Namensnennung unten; CC BY-SA verlangt bei Weitergabe veränderter Modelle dieselbe Lizenz.
 
@@ -112,7 +113,7 @@ Diese Bibliotheken liegen seit 11.11. unverändert unter `electron/renderer/vend
 
 1. **Nicht kommerzielle Modelle.** Die openWakeWord-Modelle (CC BY-NC-SA 4.0) sind seit 11.11. kein Teil mehr: Das Wake-Word „Trinity“ erkennt Trinity selbst (faster-whisper, `wake_word.engine: trinity`), `install.bat` installiert `openwakeword` nicht mehr, und `tools/make_portable.py` lässt es aus. Nur wer `wake_word.engine: openwakeword` setzt und das Paket selbst installiert, nutzt sie noch. XTTS v2 (CPML) wird nur geladen, wenn der Nutzer XTTS wählt; das Setup bietet es aber im Schritt „Sprachausgabe“ an. `qwen2.5:3b` (Qwen Research License) empfiehlt das Setup für PCs ohne passende Grafikkarte (`backend/services/hardware.py`). Für einen Verkauf müssen XTTS und `qwen2.5:3b` raus oder ersetzt werden, etwa durch ein kleines Modell unter Apache-2.0 (z. B. `qwen2.5:1.5b`; vorher dessen Lizenz prüfen).
 2. **sd-turbo:** kommerzielle Nutzung nur unter der Umsatzschwelle und mit Registrierung.
-3. **GPL-3.0 in der Portable-Instanz:** espeak-ng (als DLL und fest eingebaut in sherpa-onnx 1.x für die Piper-Standardstimme), phonemizer, PyMsgBox und MouseInfo (die beiden letzten über `pyautogui`). Zu klären ist, ob die Mitlieferung neben einem nicht freien Trinity zulässig ist und was dann beiliegen muss (Lizenztext, Quellcode-Angebot).
+3. **GPL-3.0 in der Portable-Instanz und im Setup:** espeak-ng (als DLL und fest eingebaut in sherpa-onnx 1.x für die Piper-Standardstimme), phonemizer, PyMsgBox und MouseInfo (die beiden letzten über `pyautogui`). Zu klären ist, ob die Mitlieferung neben einem nicht freien Trinity zulässig ist und was dann beiliegen muss (Lizenztext, Quellcode-Angebot).
 4. **LGPL (zeroconf, soxr, num2words) und MPL-2.0 (certifi, coqui-tts, orjson, pyttsx3, tqdm):** unverändert genutzt; Lizenztexte und Quellort beilegen.
 5. **Llama 3.1:** Namensnennung und Nutzungsrichtlinie gelten, sobald Trinity das Modell vorschlägt oder auf Knopfdruck lädt.
 6. **Stimmaufnahme:** `electron/assets/voices/reference.wav` (und eine 153-s-Fassung) lagen seit dem 19.09. in Git. Seit dem 09.11. sind sie Nutzerdaten und nicht mehr im Repository. In der Git-Historie bleiben sie; wessen Stimme das ist und ob die Historie öffentlich war, muss der Nutzer klären.

@@ -4,10 +4,11 @@
 >
 > **Seit 2026-11-07 ist diese Datei ein Überblick über den aktuellen Stand** (Nutzer-Anweisung). Die ausführliche Historie vom 07.09. bis 07.11. (4.900 Zeilen, mit allen Messungen und Befunden) steht in Git: `git show 4a3882a:STATUS.md`. Neue Einträge kommen kurz unter „Verlauf“: Datum, Änderung, Tests, offen, nächster Schritt. Überholtes fliegt raus, statt sich zu stapeln.
 
-## Stand 2026-11-12
+## Stand 2026-11-11
 
+- **Setup-Datei (11.11., Nachmittag):** `Trinity-Setup-<Datum>.exe` mit Inno Setup, alles offline drin. Entwicklermodus, Dashboard-Freigaben und Schlüssel-Fix sind auf deine Anweisung committet. Details unter „Verlauf“ → „Setup-Datei“.
 - **Nachtauftrag erledigt:** vier Vorschläge der Bestandsaufnahme, eigenes Gedächtnis, eigenes Wake-Word, Bildmodell lokal, Tests. Bericht mit Verbesserungsvorschlägen unter „Verlauf“ → „Nachtbericht“.
-- **⚠ Zuerst für dich:** Groq-, Gemini- und Telegram-Schlüssel fehlen und müssen neu eingetragen werden. Die Ursache ist behoben, aber noch nicht committet (Sicherheitskern ⑦, dein Commit).
+- **⚠ Zuerst für dich:** Groq-, Gemini- und Telegram-Schlüssel fehlen und müssen neu eingetragen werden. Die Ursache ist behoben und committet (`8edcee0`, 11.11. auf deine Anweisung).
 
 ## Stand 2026-11-10
 
@@ -102,7 +103,7 @@
 | 4 | Modellauswahl | IMPLEMENTIERT | Models-Panel „Modell je Aufgabe“: 8 Aufgabenklassen, installierte lokale Modelle und Cloud-Anbieter; gesperrt mit Grund (kein Key, aus, Paket fehlt, Datenschleuse); wirkt sofort (07.11.) |
 | 5 | Datenschleuse | IMPLEMENTIERT | — |
 | 6 | Hardware-Erkennung, Setup | IMPLEMENTIERT | Setup: Hardware (GPU-Speicher aus der Registry, RAM), Empfehlung, Laden empfohlener Modelle auf Knopfdruck, Betriebsmodell (Standard Lokal), Schlüssel für Groq/Gemini/OpenRouter/Claude; „Lokal“ sperrt jeden externen Weg (07.11.); „Cloudbasiert“ nur mit Zustimmung, die den Anbieter nennt (D.2, 10.11.) |
-| 7 | Installation, Updates | IMPLEMENTIERT | `install.bat`, `uninstall.bat` (Nutzerdaten nur auf ausdrückliche Wahl, `/dry`), `update.bat` (Git, nur fast-forward, Abbruch bei eigenen Änderungen) (07.11.). Fehlt: Test auf fremdem PC (Kriterium 12) |
+| 7 | Installation, Updates | IMPLEMENTIERT | `Trinity-Setup.exe` (Inno Setup, ohne Admin, ohne Python/Node.js; `tools/make_setup.py`, 11.11.), `install.bat`, `uninstall.bat` (Nutzerdaten nur auf ausdrückliche Wahl, `/dry`), `update.bat` (Git, nur fast-forward, Abbruch bei eigenen Änderungen) (07.11.). Fehlt: Test auf fremdem PC (Kriterium 12) |
 | 8 | Einstellungen ohne `settings.json` | IMPLEMENTIERT | Setup und Panels decken die normale Nutzung ab: Schlüssel, Modell je Aufgabe, Betriebsmodell, Mikrofon, Vault, Stimme, Schalter, Wohnort, Browser, Telegram (07.11.). Nur für Fortgeschrittene noch per Datei: Budget bezahlter APIs, Colibri, Dateigrenzen, Schleusen-Feinheiten; bewusst per Datei, weil Teil des Freigabeprozesses (Regel ⑦): Selbstentwicklung und Trainingslager an/aus |
 | 9 | Junior-Modus | ZURÜCKGESTELLT | Regeln laut 8.4 entschieden (E1), kein Code |
 | 10 | Portable | IMPLEMENTIERT | `make_portable.bat` baut den Ordner (nur Git-Dateien, eigenes Python, Electron, Sprachmodelle); `start-portable.bat` ohne Installation; Schlüssel in `config\keys.enc` (scrypt + Fernet), Passphrase bei jedem Start; Vault relativ. Auf fremdem Gerät noch nicht getestet (Kriterium 12) |
@@ -1124,7 +1125,7 @@ Gesucht wurden alle Adressen im Code, die nicht auf diesem PC liegen (Backend, E
 - **Nicht gelaufen:** die lange Sitzung (88 Züge) und der Fähigkeiten-Lauf zu Ende. Beide brauchen mehr Speicher als frei war; auf deine Anweisung.
 - **Nächster Schritt:** Nachtbericht.
 
-### 2026-11-12 — Nachtbericht (Auftrag vom 11.11., ~01:00)
+### 2026-11-11 — Nachtbericht (Auftrag vom 11.11., ~01:00)
 
 **Committet und gepusht:** `1b8b386` Display ohne CDN · `5aca686` Bild-Analyse lokal anbieten · `85f861b` eigenes Gedächtnis · `4e4a62a` eigenes Wake-Word · `439ce42` qwen3-vl empfohlen · `412d4a0` englische App-Namen, Phase C · `3a99538` Anrede bei Bildern.
 
@@ -1172,7 +1173,7 @@ Gesucht wurden alle Adressen im Code, die nicht auf diesem PC liegen (Backend, E
 
 - **Nächster Schritt:** deine Punkte 1–5. Danach auf deine Anweisung: Fähigkeiten-Lauf und lange Sitzung nachholen.
 
-### 2026-11-12 — Stimmen und Spracherkennung für 32 Sprachen (Nutzer-Auftrag)
+### 2026-11-11 — Stimmen und Spracherkennung für 32 Sprachen (Nutzer-Auftrag)
 
 - **Dein Auftrag:** „wenn eigene lokale Stimmen gehen, mach das für möglichst alle Sprachen, die trainiert werden können, genauso mit Spracherkennung“.
 - **Deine Antworten:**
@@ -1208,7 +1209,7 @@ Gesucht wurden alle Adressen im Code, die nicht auf diesem PC liegen (Backend, E
 - **Tests:** `test_languages.py` (5): Katalog und Lizenzen, Erkennung, Anweisung, Stimme je Sprache bzw. stumm, Panel-Weg im Backend. Dazu ein Panel-Test in `panels.test.js`. conftest biegt `.tts_models/piper` für alle Tests auf ein leeres Verzeichnis um (ein Kokoro-Test hing sonst von der hier geladenen englischen Stimme ab). Backend 3226 passed, Electron 448 passed.
 - **Nächster Schritt:** keiner offen aus diesem Auftrag.
 
-### 2026-11-11 (Nacht) — ⚠ BEFUND: Groq-, Gemini- und Telegram-Schlüssel fehlen; Ursache behoben — NICHT committet, dein Commit (Sicherheitskern ⑦)
+### 2026-11-11 (Nacht) — ⚠ BEFUND: Groq-, Gemini- und Telegram-Schlüssel fehlen; Ursache behoben — committet am 11.11. auf deine Anweisung
 
 - **Gefunden im Fähigkeiten-Lauf:** Das Backend meldete „Schlüssel api_providers.groq.api_key / gemini fehlt in der Windows-Anmeldeinformationsverwaltung“.
   - Geprüft habe ich nur Namen, nie Werte.
@@ -1234,7 +1235,7 @@ Gesucht wurden alle Adressen im Code, die nicht auf diesem PC liegen (Backend, E
   - (3) Keine zweite Installation mehr auf diesem Windows-Benutzer ohne den Fix.
 - **Nächster Schritt:** Phase „alles testen“ weiter.
 
-### 2026-11-11 — Freigaben im Dashboard (Vorschlag 4 der Bestandsaufnahme) — NICHT committet, dein Commit (Sicherheitskern ⑦)
+### 2026-11-11 — Freigaben im Dashboard (Vorschlag 4 der Bestandsaufnahme) — committet am 11.11. auf deine Anweisung
 
 - **Warum uncommittet:** Freigaben gehören laut Regel ⑦ zum Sicherheitskern („Genehmigungs- und Freigabeprozess“, „Zahlungsfreigabe“). Claude Code baut das nur auf deine Anweisung, committen musst du es. Gebaut ist es nach deinem „ja zu allen vier Vorschlägen“.
 - **Was:** Das Dashboard (8090) hat eine neue Karte „Freigaben“. Sie zeigt mit Ja/Nein: offene Zahlungen und Budget-Angebote (4.6), Ziel-Vorschläge und Vorschläge der Selbstentwicklung, die auf Genehmigung warten. Entschieden wird über die vorhandenen Wege `Payments.decide`/`decide_budget`, `GoalAgent.decide` und `SelfDevOrchestrator.handle_decision`. Dort wird erneut geprüft, ob die Freigabe noch offen ist, und die Zahlungsgrenzen gelten weiter. Die Antwort erscheint auch im HUD-Chat.
@@ -1250,7 +1251,7 @@ Gesucht wurden alle Adressen im Code, die nicht auf diesem PC liegen (Backend, E
 - **Nächster Schritt:** dein Commit.
 
 
-### 2026-11-10 — Entwicklermodus (Zieldatei 6.4, Regel ②, Kriterium 2) — NICHT committet, dein Commit
+### 2026-11-10 — Entwicklermodus (Zieldatei 6.4, Regel ②, Kriterium 2) — committet am 11.11. auf deine Anweisung (`52e5a8e`)
 
 - **Warum:** Die Selbstentwicklung legte neue Befehle und Stilwünsche schon als Erweiterung an. Fehlerbehebungen am Kern liefen aber weiter als Kern-Diff. Regel ② und 6.1 erlauben Kernänderungen durch Trinity ab 1.0 nur im Entwicklermodus.
 - **Ohne Modus:** Ein Vorschlag, der den Kern ändern würde (`reliability`, `performance`, `code_quality`, `bugfix`, alte `new_intent`, auch der Kanarienvogel), stoppt vor Arbeitszweig und Codegen. Status `needs_dev_mode`. Die Meldung per Telegram und im HUD sagt: „… würde den Kern ändern — das geht nur im Entwicklermodus (Panel Settings → Entwicklermodus) — verworfen, an mir wurde nichts geändert.“ Erweiterungen laufen unverändert.
@@ -1266,3 +1267,42 @@ Gesucht wurden alle Adressen im Code, die nicht auf diesem PC liegen (Backend, E
 - **Tests:** neu `backend/tests/test_dev_mode.py` (6: Satz und Zeitraum, Ablauf, Schutzliste, Stopp vor dem Arbeitszweig, keine Übernahme nach Ablauf, Ein/Aus über das HUD samt Pipeline ohne Neustart und gesperrtem Settings-Weg), `electron/test/dev-mode.test.js` (2). Test-Helfer `make_orchestrator` mit eingeschaltetem Modus. Backend 3134 passed; Electron 434; `settings.json` unverändert.
 - **Doku:** README-Absatz „Entwicklermodus“.
 - **Nächster Schritt:** dein Commit. Danach bleibt nichts aus der Zieldatei, das Claude Code ohne dich bauen kann (siehe „Offen“).
+
+### 2026-11-11 — Setup-Datei für den Kunden-Test (Nutzer-Auftrag)
+
+- **Dein Auftrag:** „prüfe alle Funktionen von Trinity nochmal und wenn alles passt, erstelle eine Setup-Datei, mit der ich testen kann, wie gut Trinity für Kunden aussieht und funktioniert“.
+- **Deine Antworten:**
+  - alles Offene committen (Schlüssel-Fix, Entwicklermodus, Dashboard-Freigaben)
+  - Setup.exe mit Inno Setup
+  - alles offline drin
+  - alles prüfen, auch die langen Läufe
+- **Committet auf deine Anweisung:** `8edcee0` Schlüssel-Namensraum je Installation, `52e5a8e` Entwicklermodus samt `identity.md`-Vorlage, `445da2d` Dashboard-Freigaben. Vorher Backend 3226 und Electron 448 bestanden.
+- **Sicherheits-Review der drei Commits** (automatisch, drei Befunde, nichts geändert: alle drei betreffen den Sicherheitskern, also nur auf deine Anweisung):
+  1. **Schlüssel:** Löschen entfernt nur den eigenen Eintrag. Ein alter gemeinsamer Eintrag würde weiter gelesen. Bei API-Schlüsseln wirkt das nicht, denn ein geleertes Feld steht als `""` in settings.json und wird nicht nachgeschlagen. Bei `wallet.card` wirkt es. Auf diesem PC gibt es keinen alten Wallet-Eintrag (`cmdkey /list`), bei Kunden kann es keinen geben. Vorschlag: Lösch-Marker im eigenen Namensraum, der den Rückgriff stoppt.
+  2. **Entwicklermodus:** `main.py` (WS-Handler) und `config.py` stehen nicht auf `SELF_DEV_PROTECTED_PATHS`. Eine Änderung daran kann es nur im Entwicklermodus und nur nach deiner Genehmigung mit sichtbarem Diff geben. Vorschlag: `config.py` schützen und Diffs ablehnen, die `dev_mode` berühren.
+  3. **Dashboard-PIN:** Die erste PIN setzt, wer zuerst kommt, und seit P4 öffnet sie auch die Freigaben. Ab Werk lauscht das Dashboard nur auf `127.0.0.1`. Vorschlag: die erste PIN nur von diesem PC aus erlauben.
+- **Gebaut:**
+  - **`tools/make_setup.py`:**
+    - Programm aus Git (HEAD).
+    - Python 3.11.9 dieses PCs mit den Kern-Paketen, frisch per `pip --target`, festgelegt auf die Versionen des venv (112 Pakete, kein torch/XTTS/openwakeword).
+    - Electron, die Stimmen Kerstin und Alba (englisch), Whisper `medium` und `small`, Chromium für Playwright.
+    - Danach ISCC. Programmordner 3,98 GB, Setup-Datei 2,44 GB, längster Pfad 181 Zeichen.
+  - **`tools/setup/trinity.iss`:**
+    - Installation ohne Admin nach `%LOCALAPPDATA%\Programs\Trinity`, Startmenü und Desktop, Oberfläche deutsch.
+    - Update über die alte Installation lässt settings.json, Schlüssel, Logs und Vault stehen.
+    - Die Deinstallation fragt (Standard nein) und löscht Schlüssel nur dieser Installation, den Vault nie.
+  - **`backend/launcher.py`:**
+    - Start ohne Konsolenfenster (`pythonw.exe -m backend.launcher`).
+    - Backend unsichtbar über den Supervisor, Ausgabe nach `logs\backend_console.log`.
+    - Mit „Beenden“ im Tray endet auch das Backend.
+    - Python ohne PYTHONHOME/PYTHONPATH/Benutzer-Pakete des Kunden-PCs.
+  - **Rest:**
+    - `start-trinity-backend.bat`: Zweig für das mitgelieferte Python (Neustart-Knopf der Oberfläche).
+    - `electron/secret-store.js`: Schlüssel-Helfer mit dem mitgelieferten Python, wenn es kein venv gibt. Ohne das hätte der Assistent in der Setup-Installation keinen Schlüssel speichern können.
+  - **Werkzeug:** Inno Setup 6.7.4 (Signatur Pyrsys B.V. gültig) liegt unter `C:\Users\Frederik\trinity-build\innosetup`, nicht im Repo.
+- **Nebenbei behoben:** README zeigte `C:<Tab>rinity-vault` (ein Tabulator statt `\t`).
+- **Tests:** `test_setup_build.py` (8): Starter-Umgebung, settings.json nur einmal, Backend nur ohne laufendes und nur das eigene beenden, Batch-Zweig, Bauordner nie im Repo oder fremd, Versions-Pins, Setup-Skript. Dazu ein Test für den Python-Helfer in `secret-store.test.js`. Backend 3234, Electron 449 bestanden.
+- **Grenzen der Setup-Installation:**
+  - Keine Selbstentwicklung (sie braucht Git und einen Quellordner), kein `update.bat` und keine optionalen Pakete.
+  - Nicht signiert: SmartScreen warnt.
+- **Nächster Schritt:** Funktionsprüfung (Live-Läufe), dann Setup aus dem fertigen Stand bauen und auf diesem PC durchinstallieren.

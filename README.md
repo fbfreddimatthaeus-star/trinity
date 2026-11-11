@@ -4,6 +4,22 @@ Trinity ist dein persönlicher KI-Assistent für Windows: Du sprichst oder schre
 
 > **Beta-Version.** Trinity ist noch in Entwicklung. Wenn etwas nicht klappt, schau in den Abschnitt [Häufige Probleme](#häufige-probleme) — und sag uns bitte, was passiert ist. **Beta-Tester:** Bitte geh den [Testplan](BETA_TESTPLAN.md) durch — er sagt dir Schritt für Schritt, was du ausprobieren sollst und was passieren muss.
 
+## Installation mit der Setup-Datei (ohne Python und Node.js)
+
+Der einfachste Weg, so wie Kunden Trinity bekommen:
+
+1. **Doppelklick auf `Trinity-Setup-<Datum>.exe`** (ca. 2,5 GB). Die Datei ist noch nicht signiert: Zeigt Windows „Der Computer wurde durch Windows geschützt“, klicke auf **„Weitere Informationen“ → „Trotzdem ausführen“**.
+2. Admin-Rechte braucht es nicht. Trinity landet in `%LOCALAPPDATA%\Programs\Trinity`, mit Eintrag im Startmenü und auf Wunsch auf dem Desktop. Die Installation braucht ca. 4 GB Platz.
+3. Mit dabei sind ein eigenes Python mit allen Kern-Paketen, die Oberfläche, die Stimmen für Deutsch (Kerstin) und Englisch, die Spracherkennung und der Browser für die Recherche. Python und Node.js musst du nicht installieren.
+4. Am Ende „Trinity jetzt starten“. Es öffnet sich direkt Trinitys Fenster, ohne Konsolenfenster, und beim ersten Mal der **Einrichtungsassistent** (siehe [Erster Start](#erster-start)). Fehlt Ollama, installiert der Assistent es auf Knopfdruck und lädt das Sprachmodell.
+
+- **Beenden:** im Infobereich (Symbol unten rechts) „Beenden“. Das beendet auch den Hintergrund-Teil.
+- **Aktualisieren:** das neue Setup über die alte Installation laufen lassen. Einstellungen, Schlüssel, Erweiterungen, Logs und der Gedächtnis-Ordner bleiben.
+- **Deinstallieren:** Windows-Einstellungen → Apps → Trinity. Die Deinstallation fragt, ob Einstellungen, Schlüssel, Erweiterungen und Logs mit gelöscht werden sollen (Standard: nein). Den Gedächtnis-Ordner löscht sie nie.
+- **Noch nicht in der Setup-Installation:** die Selbstentwicklung (sie braucht Git und einen Quellordner), `update.bat` und die optionalen Pakete (XTTS, Bild-Generierung, Video-Analyse).
+
+Die Setup-Datei baut `tools\make_setup.py` auf einem eingerichteten Trinity (siehe unten, braucht Inno Setup 6).
+
 ## Voraussetzungen
 
 | Was | Wofür | Download |
@@ -46,7 +62,7 @@ Außerdem hilfreich: ca. **10 GB freier Arbeitsspeicher** für das Standard-Mode
    6. **Sprachausgabe** — Standard ist eine natürliche deutsche Stimme (Piper: Kerstin weiblich, Thorsten männlich; `install.bat` lädt Kerstin, ca. 67 MB, Thorsten lädst du hier per Knopf). Alternativ die Windows-Stimme (springt auch ein, wenn Piper einmal nicht geht) oder XTTS (natürlich, aber langsam ohne Grafikkarte). Dazu eine weibliche oder männliche Stimme für englische Antworten, Tempo und Tonhöhe (Tonhöhe nur bei der Windows-Stimme); „Probe sprechen“ spielt alles vor. Tempo und Tonhöhe kannst du später auch im Panel „Settings“ ändern.
    7. **Cloud-Schlüssel** — *optional*, nur für Gemischt/Cloudbasiert: Groq, Gemini, OpenRouter, Claude. Je Schlüssel gibt es „Testen“ und einen Link zum Besorgen. Die Schlüssel liegen danach geschützt in der Windows-Anmeldeinformationsverwaltung („Trinity/…“), nie im Klartext in einer Datei.
 
-   Den Gedächtnis-Ordner (`C:	rinity-vault`, dort speichert Trinity, was sie über dich lernt) legt Trinity selbst an. Ändern kannst du ihn über „Einrichtung öffnen…“.
+   Den Gedächtnis-Ordner (`C:\trinity-vault`, dort speichert Trinity, was sie über dich lernt) legt Trinity selbst an. Ändern kannst du ihn über „Einrichtung öffnen…“.
 3. Nach „Fertig“ startet Trinity kurz neu und öffnet ihr Fenster. Ab dann: einfach reden oder unten im Fenster tippen.
 4. **Trinity begrüßt dich — einmalig.** Sie sagt kurz „Hey, ich bin Trinity …“ und zeigt im Chat eine Übersicht: **Voice, Builder, Dashboard, Vision** — jeweils mit grünem Punkt (läuft) oder grauem Punkt (läuft nicht) und einer kurzen Erklärung, warum. Ein grauer Punkt ist kein Fehler, sondern nur ehrlich: zum Beispiel „Vision — aus, einschalten im Panel Settings unter „Bild-Analyse““. Die Begrüßung kommt nur beim ersten Start und wird danach nicht wiederholt.
 5. **Kurztour — einmalig, gut eineinhalb Minuten.** Trinity zeigt die wichtigsten Stellen, du sagst selbst etwas und öffnest einmal den Rechner. Untertitel laufen mit, **„Überspringen“** ist immer sichtbar. Abschalten lässt sie sich mit `"tour": {"enabled": false}` in `config\settings.json`.

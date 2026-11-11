@@ -20,8 +20,11 @@ const FIXED_SECRET_PATHS = ["anthropic.api_key", "telegram.bot_token", "trinity_
 
 class SecretStoreError extends Error {}
 
-function pythonExe() {
-  return path.join(PROJECT_ROOT, "venv", "Scripts", "python.exe");
+function pythonExe(root = PROJECT_ROOT) {
+  const venv = path.join(root, "venv", "Scripts", "python.exe");
+  // Setup-Installation (tools/make_setup.py): mitgeliefertes Python im Programmordner, kein venv
+  const bundled = path.join(root, "python", "python.exe");
+  return fs.existsSync(venv) || !fs.existsSync(bundled) ? venv : bundled;
 }
 
 // Portable-Instanz (make_portable.bat): Schlüssel liegen verschlüsselt mit Passphrase in config\keys.enc. Die Oberfläche

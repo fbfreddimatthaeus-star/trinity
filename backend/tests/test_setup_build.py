@@ -1,0 +1,111 @@
+"""Setup-Installation (tools/make_setup.py, backend/launcher.py, tools/setup/trinity.iss), Nutzer-Auftrag 2026-11-11.
+
+Kein Test baut wirklich ein Setup oder startet Trinity: Prozesse und Dateien sind nachgebildet bzw. liegen in tmp_path.
+"""
+from __future__ import annotations
+
+import subprocess
+from pathlib import Path
+
+import pytest
+
+from backend import launcher
+from tools import make_setup
+
+ROOT = Path(__file__).resolve().parents[2]
+
+
+def _app(tmp_path: Path) -> Path:
+    (tmp_path / "config").mkdir()
+    (tmp_path / "config" / "settings.example.json").write_text('{"websocket": {"port": 8799}}', encoding="utf-8")
+    return tmp_path
+
+
+def test_launcher_env_uses_only_the_bundled_python_and_models(tmp_path):
+    (tmp_path / ".hf_cache").mkdir()
+    env = launcher.bundled_env(tmp_path, {"PYTHONHOME": "C:/fremd", "PYTHONPATH": "C:/fremd", "PATH": "x"})
+    assert "PYTHONHOME" not in env and "PYTHONPATH" not in env
+    assert env["PYTHONNOUSERSITE"] == "1" and env["PATH"] == "x"
+    assert env["HF_HOME"] == str(tmp_path / ".hf_cache")
+    assert "PLAYWRIGHT_BROWSERS_PATH" not in env            # Ordner fehlt: Playwright-Standard bleibt
+
+
+def test_launcher_creates_settings_once_and_reads_the_port(tmp_path):
+    app = _app(tmp_path)
+    launcher.ensure_settings(app)
+    assert (app / "config" / "settings.json").read_text(encoding="utf-8") == '{"websocket": {"port": 8799}}'
+    assert (app / "logs").is_dir()
+    (app / "config" / "settings.json").write_text('{"websocket": {"port": 8800}}', encoding="utf-8")
+    launcher.ensure_settings(app)                            # nie überschreiben
+    assert launcher.websocket_port(app) == 8800
+    (app / "config" / "settings.json").write_text("kaputt", encoding="utf-8")
+    assert launcher.websocket_port(app) == 8765
+
+
+class _Proc:
+    pid = 4242
+
+    def poll(self):
+        return None
+
+
+@pytest.mark.parametrize("running", [False, True])
+def test_launcher_starts_hidden_backend_only_when_none_runs_and_stops_only_its_own(tmp_path, monkeypatch, running):
+    app = _app(tmp_path)
+    monkeypatch.setattr(launcher, "ROOT", app)
+    monkeypatch.setattr(launcher, "backend_running", lambda port: running)
+    popens, runs = [], []
+    monkeypatch.setattr(launcher.subprocess, "Popen", lambda args, **kw: popens.append((args, kw)) or _Proc())
+    monkeypatch.setattr(launcher.subprocess, "run", lambda args, **kw: runs.append(args))
+    assert launcher.main() == 0
+    electron = [r for r in runs if str(r[0]).endswith("electron.exe")]
+    kills = [r for r in runs if r[0] == "taskkill"]
+    assert len(electron) == 1 and electron[0][1] == "."
+    if running:
+        assert popens == [] and kills == []
+    else:
+        (args, kw), = popens
+        assert args[1:] == ["-m", "backend.run_supervised"]
+        assert kw["creationflags"] & launcher.CREATE_NO_WINDOW and kw["cwd"] == app
+        assert kw["env"]["PYTHONNOUSERSITE"] == "1"
+        assert kills == [["taskkill", "/PID", "4242", "/T", "/F"]]
+
+
+def test_backend_bat_has_the_bundled_python_branch():
+    text = (ROOT / "start-trinity-backend.bat").read_bytes().decode("ascii")
+    assert "\r\n" in text
+    assert 'if not exist "venv\\Scripts\\activate.bat" if exist "python\\python.exe" goto bundled' in text
+    bundled = text.split(":bundled", 1)[1].split(":portable", 1)[0]
+    assert 'set "PYTHONNOUSERSITE=1"' in bundled and "TRINITY_PORTABLE" not in bundled
+    assert '"%~dp0python\\python.exe" -m backend.run_supervised' in bundled
+
+
+def test_stage_is_never_inside_the_repo_and_never_a_foreign_folder(tmp_path):
+    with pytest.raises(SystemExit):
+        make_setup._fresh_stage(ROOT / "outputs" / "stage")
+    foreign = tmp_path / "fremd"
+    foreign.mkdir()
+    (foreign / "wichtig.txt").write_text("x", encoding="utf-8")
+    with pytest.raises(SystemExit):
+        make_setup._fresh_stage(foreign)
+    assert (foreign / "wichtig.txt").exists()
+    stage = make_setup._fresh_stage(tmp_path / "stage")
+    (stage / "alt.txt").write_text("x", encoding="utf-8")
+    make_setup._fresh_stage(stage)                           # eigener alter Bauordner: wird geleert
+    assert not (stage / "alt.txt").exists() and (stage / make_setup.STAGE_MARK).exists()
+
+
+def test_constraints_keep_only_plain_version_pins(tmp_path, monkeypatch):
+    frozen = "requests==2.32.3\n-e git+https://x/y.git#egg=y\nfoo @ file:///C:/w.whl\ntorch==2.14.0+cpu\n"
+    monkeypatch.setattr(make_setup.subprocess, "run",
+                        lambda *a, **kw: subprocess.CompletedProcess(a, 0, stdout=frozen, stderr=""))
+    pins = make_setup._constraints(tmp_path / "c.txt").read_text(encoding="utf-8").split()
+    assert pins == ["requests==2.32.3", "torch==2.14.0+cpu"]
+
+
+def test_setup_script_installs_per_user_and_never_deletes_the_vault():
+    iss = (ROOT / "tools" / "setup" / "trinity.iss").read_text(encoding="utf-8")
+    assert "PrivilegesRequired=lowest" in iss and "DefaultDirName={autopf}\\Trinity" in iss
+    assert 'Filename: "{app}\\python\\pythonw.exe"; Parameters: "-m backend.launcher"' in iss
+    assert "keystore purge" in iss and "MB_DEFBUTTON2, IDNO" in iss    # stille Deinstallation behält alles
+    assert "vault" not in iss.split("[Code]", 1)[1].lower().replace("(vault)", "")
