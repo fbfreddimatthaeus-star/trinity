@@ -72,6 +72,7 @@
     lockOverlay.hidden = true;
     lockMessage.textContent = "";
     loadHistory(); // 2026-10-28: der Verlauf braucht jetzt eine Sitzung — erst nach dem Entsperren laden
+    refreshApprovals();
   }
 
   // Real beobachtet (2026-09-20): sobald irgendein Faktor (z.B. PIN)
@@ -349,6 +350,81 @@
     }
   }
 
+  // ------------------------------------------------------------------
+  // Freigaben (2026-11-11, Vorschlag 4 der Bestandsaufnahme): offene Rückfragen mit Ja/Nein, auch ohne Telegram.
+  // Der Server verlangt dafür IMMER eine Anmeldung (403 ohne PIN/Passkey, 401 ohne gültige Sitzung).
+  // ------------------------------------------------------------------
+  const APPROVAL_KIND = { payment: "Zahlung", budget: "Budget", goal: "Ziel", self_dev: "Selbstentwicklung" };
+  let approvalsBusy = false;
+  function approvalsHint(text) {
+    const el = document.getElementById("approvals");
+    el.replaceChildren();
+    const hint = document.createElement("div");
+    hint.className = "empty-hint";
+    hint.textContent = text;
+    el.appendChild(hint);
+  }
+  function renderApprovals(items) {
+    if (!items.length) return approvalsHint("Keine offenen Freigaben.");
+    const el = document.getElementById("approvals");
+    el.replaceChildren();
+    for (const a of items) {
+      const item = document.createElement("div");
+      item.className = "alert-item";
+      const meta = document.createElement("div");
+      meta.className = "alert-meta";
+      meta.textContent = APPROVAL_KIND[a.kind] || a.kind;
+      const body = document.createElement("div");
+      body.textContent = a.text || "";
+      const row = document.createElement("div");
+      row.style.display = "flex";
+      row.style.gap = "8px";
+      row.style.marginTop = "8px";
+      for (const [label, approve] of [["Ja", true], ["Nein", false]]) {
+        const btn = document.createElement("button");
+        btn.className = "header-btn";
+        btn.type = "button";
+        btn.textContent = label;
+        btn.addEventListener("click", () => decideApproval(a, approve, row));
+        row.appendChild(btn);
+      }
+      item.append(meta, body, row);
+      el.appendChild(item);
+    }
+  }
+  async function refreshApprovals() {
+    if (approvalsBusy) return;
+    if (!authToken) return approvalsHint("Freigaben nur angemeldet (PIN oder Fingerabdruck).");
+    approvalsBusy = true;
+    try {
+      const r = await fetch("/api/approvals", { headers: authHeaders() });
+      if (r.status === 403) return approvalsHint("Freigaben gibt es hier nur mit eingeschalteter Anmeldung (PIN oder Passkey).");
+      if (r.status === 401) return approvalsHint("Bitte neu anmelden, um Freigaben zu sehen.");
+      if (!r.ok) return;
+      renderApprovals((await r.json()).approvals || []);
+    } catch (err) {
+      // nächster Versuch mit dem nächsten Snapshot
+    } finally {
+      approvalsBusy = false;
+    }
+  }
+  async function decideApproval(a, approve, row) {
+    for (const btn of row.querySelectorAll("button")) btn.disabled = true;
+    const msg = document.getElementById("approvals-msg");
+    try {
+      const r = await fetch("/api/approvals/decide", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", ...authHeaders() },
+        body: JSON.stringify({ kind: a.kind, id: a.id, approve }),
+      });
+      const data = await r.json().catch(() => ({}));
+      msg.textContent = data.message || (r.ok ? "Entschieden." : "Nicht entschieden.");
+    } catch (err) {
+      msg.textContent = "Keine Verbindung — nicht entschieden.";
+    }
+    refreshApprovals();
+  }
+
   function fmtUptime(seconds) {
     seconds = Math.max(0, Math.floor(seconds || 0));
     const h = Math.floor(seconds / 3600);
@@ -402,6 +478,7 @@
     ws.onmessage = (event) => {
       try {
         applySnapshot(JSON.parse(event.data));
+        refreshApprovals();
       } catch (err) {
         // ignorieren — nächster Snapshot in 5s
       }

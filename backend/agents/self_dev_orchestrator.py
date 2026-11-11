@@ -43,6 +43,7 @@ import re
 import shutil
 import threading
 import time
+from collections.abc import Callable
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -88,6 +89,9 @@ class SelfDevOrchestrator:
             settings, "self_dev.canary_target_file", "backend/services/_selfdev_canary.py"
         )
         self.approval_timeout_hours = cfg_get(settings, "self_dev.approval_timeout_hours", 24)
+        # 2026-11-11 (Vorschlag 4 der Bestandsaufnahme): Freigabe auch im Dashboard, wenn Telegram fehlt — nur mit
+        # dortiger Anmeldung (backend/dashboard/approvals.available). TrinityCore setzt das; None = nur Telegram.
+        self.dashboard_approvals: Callable[[], bool] | None = None
         self.codegen_errors: list[str] = []   # Gründe des letzten gescheiterten Codegen-Laufs
         self.unload_models_before_tests = cfg_get(settings, "self_dev.unload_models_before_tests", True)
         # Linie S, S1.8 (2026-10-21): so lange nach einem genehmigten Deploy fragt Trinity per Telegram, ob die
@@ -538,12 +542,18 @@ class SelfDevOrchestrator:
         proof_text = (self._build_extension_proof_text(suggestion) if is_extension
                       else self._build_proof_text(suggestion, test_entry))
         message_id = self.telegram.send_approval_request(suggestion_id, proof_text)
-        if message_id is None and is_extension:
+        via_dashboard = False
+        if message_id is None and self.dashboard_approvals is not None:
+            try:
+                via_dashboard = bool(self.dashboard_approvals())
+            except Exception:  # noqa: BLE001 — Regel 4: dann eben kein zweiter Kanal
+                via_dashboard = False
+        if message_id is None and is_extension and not via_dashboard:
             self._discard_staging(suggestion_id)
             self_optimize.update_suggestion(suggestion_id, status="proposed", approval={"error": "Telegram nicht erreichbar"})
             logger.warning("Genehmigungs-Anfrage für %s nicht zustellbar — zurück auf 'proposed'", suggestion_id)
             return
-        if message_id is None:
+        if message_id is None and not via_dashboard:
             # Telegram nicht erreichbar — KEIN Genehmigungskanal verfügbar,
             # also auch keine Genehmigung möglich (Regel ④). Zurück auf
             # 'proposed' statt eines Terminal-Zustands: ein späterer,
@@ -562,13 +572,15 @@ class SelfDevOrchestrator:
             approval={
                 "requested_at": datetime.now(timezone.utc).isoformat(),
                 "telegram_message_id": message_id,
+                "channel": "dashboard" if via_dashboard else "telegram",
                 "expires_at": expires_at,
                 "decided_at": None,
                 "decision": None,
             },
         )
         self._safe_broadcast({"type": "message", "role": "trinity", "text": proof_text})
-        self._safe_broadcast({"type": "notify", "level": "info", "text": "Neuer Selbst-Verbesserungsvorschlag wartet auf Telegram-Genehmigung"})
+        where = "im Dashboard (Freigaben)" if via_dashboard else "auf Telegram-Genehmigung"
+        self._safe_broadcast({"type": "notify", "level": "info", "text": f"Neuer Selbst-Verbesserungsvorschlag wartet {where}"})
 
     @staticmethod
     def _build_proof_text(suggestion: dict, test_entry: dict) -> str:

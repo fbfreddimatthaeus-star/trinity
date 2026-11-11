@@ -9,6 +9,12 @@
 - **Nachtauftrag erledigt:** vier Vorschläge der Bestandsaufnahme, eigenes Gedächtnis, eigenes Wake-Word, Bildmodell lokal, Tests. Bericht mit Verbesserungsvorschlägen unter „Verlauf“ → „Nachtbericht“.
 - **⚠ Zuerst für dich:** Groq-, Gemini- und Telegram-Schlüssel fehlen und müssen neu eingetragen werden. Die Ursache ist behoben, aber noch nicht committet (Sicherheitskern ⑦, dein Commit).
 
+## Stand 2026-11-10
+
+- **Heute:** Zieldatei mit deinen Ergänzungen 5.5/11.4/11.5 committet. Cloud als erste Stufe gilt nur noch mit Zustimmung, die den Anbieter nennt (D.2). „Sie“ aus dem Setup wirkt jetzt (vorher überstimmte es ein fester du-Satz). Der Entwicklermodus (6.4) ist gebaut und geprüft, aber nicht committet: Den Commit machst du (Regel ⑦). Details unter „Verlauf“.
+- **Nachtrag (deine Antworten):** Hinweis bei Cloud-Rückfall committet; `identity.md` folgt der Anrede aus der Einrichtung.
+- **Nächster Schritt:** dein Commit des Entwicklermodus samt `identity.md`-Vorlage. Alles Weitere aus 7.1/7.2 braucht dich (Abschnitt „Offen“).
+
 ## Stand 2026-11-09
 
 - **Fertig:** Kern und Erweiterungen aus der CLAUDE.md-Definition of Done laufen und sind getestet. Offen sind dort nur Gmail (zurückgestellt), Hand-Tracking (Hardware) und Linie S.
@@ -54,13 +60,13 @@
 |---|---|---|
 | Chat (HUD, Electron 44.4.1) + WebSocket `localhost:8765` | IMPLEMENTIERT | voll ohne Voice nutzbar; Dateien im Chat (📎, Drag & Drop) |
 | Voice Loop | IMPLEMENTIERT | faster-whisper + Silero-VAD, 1,5 s Stille, Unterbrechung; Deutsch/Englisch automatisch |
-| Sprachausgabe | IMPLEMENTIERT | Deutsch pyttsx3, Englisch kokoro `af_heart`, XTTS optional (nur Prozessor) |
+| Sprachausgabe | IMPLEMENTIERT | Deutsch Piper (Kerstin; neue Installationen, deine Instanz: deine Wahl), Rückfall Windows-Stimme; Englisch kokoro `af_heart`; XTTS optional (nur Prozessor) |
 | Wake-Word `hey_jarvis` | IMPLEMENTIERT, aus | deine Entscheidung 29.10.; Win+J (Builder: Alt+B, Win+B registriert nicht) |
 | Zweistufige Antworten | IMPLEMENTIERT, aus | deine Entscheidung 29.10. (`response.two_stage_enabled: false`) |
 | Gedächtnis | IMPLEMENTIERT | Vault direkt, Kontext < 1.500 Tokens, Fakten automatisch, Sitzungs-Kompression, Merkposten für lange Sitzungen |
 | Routing | IMPLEMENTIERT | siehe unten |
 | Datenschleuse | IMPLEMENTIERT | `data_gate.py`, Freigaben je Aufgabentyp (Zieldatei 4.5), Lecktest 0 |
-| Selbstentwicklung | IMPLEMENTIERT (Kern-Diff) | nur auf Befehl; siehe unten |
+| Selbstentwicklung | IMPLEMENTIERT | nur auf Befehl; Erweiterungen, Kern-Diff nur im Entwicklermodus (10.11., uncommittet); siehe unten |
 | Presence/Worker Layer | IMPLEMENTIERT | lange Arbeit als Aufgabe, Trinity bleibt ansprechbar, Stopp/Pause/Weiter |
 | Builder, Projection, Ambient Display, TrinityOS Shell | IMPLEMENTIERT | flacher Blueprint, Bilder/Karten/Statistiken aufs Display |
 | Dashboard | IMPLEMENTIERT | FastAPI `8090` (8080 ist hier belegt), nur mit PIN |
@@ -91,11 +97,11 @@
 | Nr. | Kriterium | Stand | Was fehlt |
 |---|---|---|---|
 | 1 | Erweiterungssystem | IMPLEMENTIERT | Manifest, Loader, Prüfung von Rechten und Hash, Freigabe genau des gezeigten Stands, Aktivieren/Deaktivieren/Löschen im HUD (07.11.). Grenzen: unten |
-| 2 | Selbstentwicklung über Erweiterungen | IMPLEMENTIERT | neue Befehle werden Skill-, Stilkorrekturen Verhaltens-Erweiterungen; Prüfung, Telegram-Freigabe, Rollback im Panel; echter Zyklus im Sandkasten bestanden (07.11.). Fehlerbehebungen am Kern bleiben Kern-Diff bis zum Entwicklermodus (deine Entscheidung) |
+| 2 | Selbstentwicklung über Erweiterungen | IMPLEMENTIERT | neue Befehle werden Skill-, Stilkorrekturen Verhaltens-Erweiterungen; Prüfung, Telegram-Freigabe, Rollback im Panel; echter Zyklus im Sandkasten bestanden (07.11.). Fehlerbehebungen am Kern nur noch im Entwicklermodus (10.11., wartet auf deinen Commit) |
 | 3 | Key-Slots | IMPLEMENTIERT (installierte Instanz) | Slots + Test-Knopf im Models-Panel; Schlüssel in der Windows-Anmeldeinformationsverwaltung (`Trinity/…`), in `settings.json` nur `@keystore`; Migration beim Start (07.11.). Fehlt: verschlüsselter Speicher mit Passphrase für Portable (Kriterium 10) |
 | 4 | Modellauswahl | IMPLEMENTIERT | Models-Panel „Modell je Aufgabe“: 8 Aufgabenklassen, installierte lokale Modelle und Cloud-Anbieter; gesperrt mit Grund (kein Key, aus, Paket fehlt, Datenschleuse); wirkt sofort (07.11.) |
 | 5 | Datenschleuse | IMPLEMENTIERT | — |
-| 6 | Hardware-Erkennung, Setup | IMPLEMENTIERT | Setup: Hardware (GPU-Speicher aus der Registry, RAM), Empfehlung, Laden empfohlener Modelle auf Knopfdruck, Betriebsmodell (Standard Lokal), Schlüssel für Groq/Gemini/OpenRouter/Claude; „Lokal“ sperrt jeden externen Weg (07.11.) |
+| 6 | Hardware-Erkennung, Setup | IMPLEMENTIERT | Setup: Hardware (GPU-Speicher aus der Registry, RAM), Empfehlung, Laden empfohlener Modelle auf Knopfdruck, Betriebsmodell (Standard Lokal), Schlüssel für Groq/Gemini/OpenRouter/Claude; „Lokal“ sperrt jeden externen Weg (07.11.); „Cloudbasiert“ nur mit Zustimmung, die den Anbieter nennt (D.2, 10.11.) |
 | 7 | Installation, Updates | IMPLEMENTIERT | `install.bat`, `uninstall.bat` (Nutzerdaten nur auf ausdrückliche Wahl, `/dry`), `update.bat` (Git, nur fast-forward, Abbruch bei eigenen Änderungen) (07.11.). Fehlt: Test auf fremdem PC (Kriterium 12) |
 | 8 | Einstellungen ohne `settings.json` | IMPLEMENTIERT | Setup und Panels decken die normale Nutzung ab: Schlüssel, Modell je Aufgabe, Betriebsmodell, Mikrofon, Vault, Stimme, Schalter, Wohnort, Browser, Telegram (07.11.). Nur für Fortgeschrittene noch per Datei: Budget bezahlter APIs, Colibri, Dateigrenzen, Schleusen-Feinheiten; bewusst per Datei, weil Teil des Freigabeprozesses (Regel ⑦): Selbstentwicklung und Trainingslager an/aus |
 | 9 | Junior-Modus | ZURÜCKGESTELLT | Regeln laut 8.4 entschieden (E1), kein Code |
@@ -181,17 +187,20 @@
 - Bildgenerierung läuft ohne Sicherheitsfilter (für eine lokale Ein-Nutzer-Instanz akzeptiert).
 - Alle Installationen eines Windows-Benutzers teilen sich die Einträge `Trinity/…` in der Anmeldeinformationsverwaltung. Eine zweite Installation überschreibt Schlüssel und Connect-Token der ersten, und `uninstall.bat` mit „Schlüssel löschen“ trifft beide. Vorschlag: Namen je Installation (Kennung in `settings.json`), mit Umzug deiner Einträge; das braucht deine Freigabe.
 - Die Ollama-App startet ihren Server auf diesem PC oft nicht (Tray-App läuft, `server.log` bleibt leer). `ollama serve` von Hand läuft sofort mit Vulkan.
-- Erweiterungen, Stand 07.11.:
-  - Das Verhaltensprofil gilt nur für lokale Antworten. Groq bekommt den festen Prompt der Schleuse.
+- Erweiterungen, Stand 10.11.:
+  - Zu Cloud-Antworten geht nur die Stilvorgabe aus dem Setup mit (seit D.10 3c), nicht eine fremde Verhaltens-Erweiterung.
   - Skills greifen nur, wenn kein eingebauter Befehl trifft.
-  - Es ist je nur ein Aussehen und ein Verhalten aktiv.
-  - Farben wirken nur im HUD, nicht in Display und Shell.
+  - Es ist je nur ein Aussehen, ein Verhalten und ein Layout aktiv.
+  - Farben aus dem Setup wirken in allen Fenstern (D.10 Schritt 1); die Farben einer Aussehen-Erweiterung nur im HUD.
   - Ändert jemand `settings.json` von Hand, gilt das erst nach einem Neustart.
   - `extensions.py` gehört zur Berechtigungsprüfung, steht aber wie die anderen sechs Dateien noch nicht auf der Schutzliste (E3, später).
 
 ## Offen
 
 **Braucht dich:**
+- **Entwicklermodus committen** (Regel ⑦). Die Dateien liegen im Arbeitsbaum, Verlauf 10.11.
+- **`identity.md`-Vorlage committen** (Sicherheitskern), zusammen mit dem Entwicklermodus.
+- **Schutzliste:** die sieben Dateien aus E3 — „noch nicht“ (10.11.), wieder fragen, wenn das Produkt fertig ist.
 - `CLAUDE.md` beschreibt noch das alte Design (Stack: „Iron Man HUD Design (#050a0e, #00d4ff, Rajdhani/Orbitron)“, Ambient Display: „#161826 … #9184d9“, Shell: „#050a0e“). Nur du darfst `CLAUDE.md` ändern; Vorschlag: „Designsystem Titanium Copper (#10100F, Kupfer #C68D61, Geist/Geist Mono), siehe PDF HUD-Redesign“.
 - Lizenz für Trinity festlegen und die Rechtsfragen am Ende von `DATENSCHUTZ.md` prüfen lassen. Am dringendsten für einen Verkauf: die nicht kommerziellen Modelle (openWakeWord, XTTS v2).
 - Die Stimmaufnahme `electron/assets/voices/reference.wav` liegt seit 19.09. in der Git-Historie (das Repository ist privat: anonym 404). Wessen Stimme ist das?
@@ -1198,3 +1207,62 @@ Gesucht wurden alle Adressen im Code, die nicht auf diesem PC liegen (Backend, E
 - **Geladen** (`.tts_models/piper`, nicht in Git): Stimmen fr, es, pl, en (je ~67 MB).
 - **Tests:** `test_languages.py` (5): Katalog und Lizenzen, Erkennung, Anweisung, Stimme je Sprache bzw. stumm, Panel-Weg im Backend. Dazu ein Panel-Test in `panels.test.js`. conftest biegt `.tts_models/piper` für alle Tests auf ein leeres Verzeichnis um (ein Kokoro-Test hing sonst von der hier geladenen englischen Stimme ab). Backend 3226 passed, Electron 448 passed.
 - **Nächster Schritt:** keiner offen aus diesem Auftrag.
+
+### 2026-11-11 (Nacht) — ⚠ BEFUND: Groq-, Gemini- und Telegram-Schlüssel fehlen; Ursache behoben — NICHT committet, dein Commit (Sicherheitskern ⑦)
+
+- **Gefunden im Fähigkeiten-Lauf:** Das Backend meldete „Schlüssel api_providers.groq.api_key / gemini fehlt in der Windows-Anmeldeinformationsverwaltung“.
+  - Geprüft habe ich nur Namen, nie Werte.
+  - Für deinen Windows-Benutzer liegen nur noch `Trinity/api_providers.openrouter.api_key` und `Trinity/trinity_connect_master_token`.
+  - Am 07.11. waren 5 Einträge migriert: Telegram, Connect, Groq, Gemini, OpenRouter.
+  - Deine `settings.json` ist unverändert (gleiche Prüfsumme wie nach der Migration) und verweist weiter auf die fehlenden Einträge.
+- **Folge:** Deine echte Trinity hat zurzeit keinen Groq-, keinen Gemini- und keinen Telegram-Schlüssel. Kurzfragen laufen lokal, Bilder und große Dateien ohne Gemini, keine Telegram-Nachrichten.
+- **Ursache, sehr wahrscheinlich:**
+  - Alle Installationen eines Windows-Benutzers teilten die Namen „Trinity/<Pfad>“.
+  - `keystore.extract()` löscht beim Speichern den Eintrag, wenn der Slot leer ist.
+  - Die Probe-Installation vom 09.11. (Rundgang D.9.1) speicherte ihre frischen Einstellungen mit leeren Groq-, Gemini- und Telegram-Slots und löschte damit deine Einträge. OpenRouter stand dort nicht als Slot.
+  - Dass sie auch das Connect-Token überschrieb, stand schon in meinen Notizen; den Verlust der Schlüssel habe ich damals nicht bemerkt. Das war mein Fehler bei der Probe.
+  - Dasselbe Muster hätte bei einem zweiten Wallet die Wiederherstellungs-Wörter überschrieben.
+- **Behoben in `backend/services/keystore.py` (`_PerInstallation`):**
+  - Jede Installation hat ihren eigenen Namensraum „Trinity/<Kennung>/<Pfad>“. Die Kennung steht in `config/instance_id` (zufällig, in `.gitignore`). Ein Klon oder eine Portable-Instanz bekommt eine eigene, ein verschobener Ordner behält sie.
+  - Alte gemeinsame Einträge werden nur noch gelesen und einmal übernommen, nie gelöscht oder überschrieben.
+  - `purge` (Deinstallation) löscht den eigenen Namensraum, alte Einträge nur bei genau den eigenen Werten, die Wallet-Wörter nie. Der Text in `uninstall.bat` ist angepasst.
+  - Die Warnung „Schlüssel fehlt“ kommt nur noch einmal je Schlüssel, statt 4-mal pro Minute.
+- **Tests:** 4 neue in `test_keystore.py`: das Szenario vom 09.11. nachgestellt (der Klon löscht nichts), ein zweites Wallet überschreibt nichts, `purge` löscht nur das Eigene, die Kennung entsteht einmal und wird repariert. 17/17 grün, Electron `secret-store` 9/9.
+- **Für dich:**
+  - (1) Groq-, Gemini- und Telegram-Schlüssel im Panel Models bzw. Settings neu eintragen. Ich kann sie nicht wiederherstellen.
+  - (2) Diesen Fix committen: `backend/services/keystore.py`, `backend/tests/test_keystore.py`, `uninstall.bat`, `.gitignore`.
+  - (3) Keine zweite Installation mehr auf diesem Windows-Benutzer ohne den Fix.
+- **Nächster Schritt:** Phase „alles testen“ weiter.
+
+### 2026-11-11 — Freigaben im Dashboard (Vorschlag 4 der Bestandsaufnahme) — NICHT committet, dein Commit (Sicherheitskern ⑦)
+
+- **Warum uncommittet:** Freigaben gehören laut Regel ⑦ zum Sicherheitskern („Genehmigungs- und Freigabeprozess“, „Zahlungsfreigabe“). Claude Code baut das nur auf deine Anweisung, committen musst du es. Gebaut ist es nach deinem „ja zu allen vier Vorschlägen“.
+- **Was:** Das Dashboard (8090) hat eine neue Karte „Freigaben“. Sie zeigt mit Ja/Nein: offene Zahlungen und Budget-Angebote (4.6), Ziel-Vorschläge und Vorschläge der Selbstentwicklung, die auf Genehmigung warten. Entschieden wird über die vorhandenen Wege `Payments.decide`/`decide_budget`, `GoalAgent.decide` und `SelfDevOrchestrator.handle_decision`. Dort wird erneut geprüft, ob die Freigabe noch offen ist, und die Zahlungsgrenzen gelten weiter. Die Antwort erscheint auch im HUD-Chat.
+- **Schutz:** `GET /api/approvals` und `POST /api/approvals/decide` verlangen immer eine Anmeldung: eingeschaltete Anmeldung, gesetzte PIN oder Passkey und eine gültige Sitzung. Das gilt auch, wenn die übrigen Endpunkte offen sind. Sonst antwortet der Server mit 403 bzw. 401. Entschieden wird nur über IDs, die gerade offen sind. `approve` muss ein echtes `true`/`false` sein (`StrictBool`), „yes“ oder „1“ werden abgelehnt.
+- **Ohne Telegram:** Ein Vorschlag der Selbstentwicklung fiel ohne erreichbares Telegram bisher auf „proposed“ zurück. Jetzt wartet er im Dashboard, wenn dort die Anmeldung eingerichtet ist (`approval.channel: dashboard`). Er verfällt wie bei Telegram nach `self_dev.approval_timeout_hours`. Ohne Anmeldung im Dashboard bleibt es wie bisher.
+- **Dateien, alle uncommittet:**
+  - neu: `backend/dashboard/approvals.py`, `backend/tests/test_dashboard_approvals.py`
+  - geändert: `backend/dashboard/server.py`, `backend/dashboard/static/index.html`, `backend/dashboard/static/app.js`, `backend/dashboard/static/service-worker.js` (Cache v4), `backend/tests/test_dashboard_server.py` (Cache-Version)
+  - in Dateien, die schon deinen Entwicklermodus enthalten: `backend/agents/self_dev_orchestrator.py` (`dashboard_approvals`) und `backend/main.py` (setzt `dashboard_approvals`)
+- **Tests:** 7 neue. Sie prüfen 403 ohne Anmeldung und ohne PIN, 401 ohne Sitzung, die Liste und die Weiterleitung je Art, die Ablehnung von Fremdem, Geschlossenem und Nicht-Booleschem sowie die Selbstentwicklung mit und ohne Dashboard. Dashboard-, Auth- und Selbstentwicklungs-Tests: 119 passed.
+- **Live:** eigener Dashboard-Server mit nachgebautem Core, alle Pfade umgeleitet, echte Seite in Chromium. Nach der PIN erscheint die Zahlung. „Ja“ ruft `payments.decide(…, "dashboard")` auf, danach steht „Keine offenen Freigaben“, ohne Seitenfehler. Der Screenshot ist angesehen.
+- **Dein Commit:** am einfachsten zusammen mit dem Entwicklermodus, denn beide stecken in `main.py` und `self_dev_orchestrator.py`.
+- **Nächster Schritt:** dein Commit.
+
+
+### 2026-11-10 — Entwicklermodus (Zieldatei 6.4, Regel ②, Kriterium 2) — NICHT committet, dein Commit
+
+- **Warum:** Die Selbstentwicklung legte neue Befehle und Stilwünsche schon als Erweiterung an. Fehlerbehebungen am Kern liefen aber weiter als Kern-Diff. Regel ② und 6.1 erlauben Kernänderungen durch Trinity ab 1.0 nur im Entwicklermodus.
+- **Ohne Modus:** Ein Vorschlag, der den Kern ändern würde (`reliability`, `performance`, `code_quality`, `bugfix`, alte `new_intent`, auch der Kanarienvogel), stoppt vor Arbeitszweig und Codegen. Status `needs_dev_mode`. Die Meldung per Telegram und im HUD sagt: „… würde den Kern ändern — das geht nur im Entwicklermodus (Panel Settings → Entwicklermodus) — verworfen, an mir wurde nichts geändert.“ Erweiterungen laufen unverändert.
+- **Einschalten** (nur der Nutzer, im Panel Settings → Entwicklermodus): Warnung (Risiken, Update-Verhalten, was gesperrt bleibt), den festen Satz „Ich erlaube Trinity Änderungen am Kern“ eintippen, Zeitraum 30 min / 1 h (Standard) / 2 h / 4 h. Gespeichert wird `dev_mode.until` in `settings.json`, eine Datei, die die Selbstentwicklung nie ändert. Der allgemeine Settings-Weg (`settings_update`) kann den Wert nicht setzen. Ein Eintrag im Interaktions-Log (`dev_mode`) hält jedes An und Aus fest.
+- **Sichtbar:** Solange er an ist, steht in der HUD-Kopfzeile „ENTWICKLERMODUS noch 1 h 00 min“, mit rotem Rahmen. Die Anzeige zählt herunter und verschwindet nach Ablauf.
+- **Ende:** von selbst nach dem Zeitraum oder mit „Ausschalten“. Läuft er zwischen Vorschlag und Genehmigung ab, wird eine genehmigte Kernänderung nicht übernommen. Der Arbeitszweig wird dann verworfen, mit Meldung.
+- **Unverändert Pflicht:** Arbeitszweig, Tests, Wirkungsprüfung, Trainingslager, Genehmigung je Änderung per Telegram, Rollback. Neu gesperrt ist `backend/services/dev_mode.py` (`SELF_DEV_PROTECTED_PATHS`), damit Trinity den eigenen Modus nie verlängern kann.
+- **Updates (6.4 letzter Absatz):** `update.bat` erfüllt das schon. Bei eigenen Änderungen bricht es ab, zeigt die Dateien und nennt `git stash push -m "vor Update"` als Sicherung. Nichts geändert.
+- **Braucht dich:**
+  - **Commit:** Nach Regel ⑦ committest du den Freigabeprozess selbst. Die Dateien liegen uncommittet im Arbeitsbaum, der Befehl steht in der Antwort von Claude Code.
+  - **Lücke zu „Sicherheitskern ausnahmslos gesperrt“:** Nach deiner Entscheidung E3 stehen sieben Dateien noch nicht auf der Schutzliste: `cloud_llm_service.py`, `llm_service.py`, `repo_context.py`, `prompt_guard.py`, `dashboard/auth.py`, `trinity_connect.py`, `extensions.py`. Im Entwicklermodus könnte Trinity sie also ändern, wenn auch nur mit deiner Genehmigung je Änderung. Vorschlag: Diese sieben Dateien kommen jetzt auf die Schutzliste, weil es den Entwicklermodus gibt.
+- **Live im Sandkasten** (HUD mit einer Kopie deiner Einstellungen): Bei falschem Satz bleibt der Modus aus, mit Meldung samt Satz. Der richtige Satz schaltet ihn ein: Kopfzeile „ENTWICKLERMODUS noch 1 h 00 min“, Panel „An — bis 18:43 Uhr“, in `settings.json` steht `until`. „Ausschalten“ blendet die Anzeige aus und setzt `until: null`. 0 Konsolenfehler.
+- **Tests:** neu `backend/tests/test_dev_mode.py` (6: Satz und Zeitraum, Ablauf, Schutzliste, Stopp vor dem Arbeitszweig, keine Übernahme nach Ablauf, Ein/Aus über das HUD samt Pipeline ohne Neustart und gesperrtem Settings-Weg), `electron/test/dev-mode.test.js` (2). Test-Helfer `make_orchestrator` mit eingeschaltetem Modus. Backend 3134 passed; Electron 434; `settings.json` unverändert.
+- **Doku:** README-Absatz „Entwicklermodus“.
+- **Nächster Schritt:** dein Commit. Danach bleibt nichts aus der Zieldatei, das Claude Code ohne dich bauen kann (siehe „Offen“).

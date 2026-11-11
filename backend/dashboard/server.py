@@ -34,9 +34,9 @@ from typing import Any
 from fastapi import Depends, FastAPI, HTTPException, Request, WebSocket, WebSocketDisconnect
 from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel
+from pydantic import BaseModel, StrictBool
 
-from backend.dashboard import auth
+from backend.dashboard import approvals, auth
 from backend.services import self_optimize, token_log
 
 logger = logging.getLogger("trinity.dashboard")
@@ -69,6 +69,12 @@ class ChatMessage(BaseModel):
 
 class PinPayload(BaseModel):
     pin: str
+
+
+class ApprovalDecision(BaseModel):
+    kind: str
+    id: str
+    approve: StrictBool   # nie aus "1" oder "yes" geraten
 
 
 def _bearer_token(request: Request) -> str | None:
@@ -191,6 +197,28 @@ def create_app(core, port: int = 8080) -> FastAPI:
         else:
             result = await loop.run_in_executor(None, core.process_turn, text, False)
         return {"reply": result["reply"], "source": result["source"]}
+
+    # ------------------------------------------------------------------
+    # Freigaben (Vorschlag 4 der Bestandsaufnahme, 2026-11-11) — Sicherheitskern (Regel ⑦): IMMER nur angemeldet,
+    # auch wenn die Lese-Endpunkte offen sind. Ohne eingeschaltete Anmeldung mit PIN/Passkey gibt es sie nicht.
+    # ------------------------------------------------------------------
+    async def _require_approval_auth(request: Request) -> None:
+        if not approvals.available(core.settings):
+            raise HTTPException(status_code=403, detail="Freigaben im Dashboard nur mit Anmeldung (PIN oder Passkey)")
+        if not auth.is_valid_session(_bearer_token(request)):
+            raise HTTPException(status_code=401, detail="Nicht angemeldet")
+
+    @app.get("/api/approvals")
+    async def get_approvals(_auth=Depends(_require_approval_auth)):
+        loop = asyncio.get_running_loop()
+        return {"approvals": await loop.run_in_executor(None, approvals.pending, core)}
+
+    @app.post("/api/approvals/decide")
+    async def post_approval(decision: ApprovalDecision, _auth=Depends(_require_approval_auth)):
+        loop = asyncio.get_running_loop()
+        ok, message = await loop.run_in_executor(
+            None, approvals.decide, core, decision.kind, decision.id, decision.approve is True)
+        return {"ok": ok, "message": message}
 
     # ------------------------------------------------------------------
     # Auth — Zieldatei 10.4 (GATE). Siehe backend/dashboard/auth.py

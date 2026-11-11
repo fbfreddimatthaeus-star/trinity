@@ -463,7 +463,8 @@ def test_the_dashboard_loads_nothing_from_outside():
     page = (STATIC_DIR / "index.html").read_text(encoding="utf-8")
     assert not re.findall(r'(?:href|src)="https?://', page)
     worker = (STATIC_DIR / "service-worker.js").read_text(encoding="utf-8")
-    assert 'CACHE_NAME = "trinity-shell-v3"' in worker          # alte Seite mit Google-Link fliegt aus dem Cache
+    # alte Seite mit Google-Link fliegt aus dem Cache (v3); v4 seit den Freigaben im Dashboard (2026-11-11)
+    assert int(re.search(r'CACHE_NAME = "trinity-shell-v(\d+)"', worker).group(1)) >= 4
     css = (STATIC_DIR / "fonts" / "fonts.css").read_text(encoding="utf-8")
     files = re.findall(r"url\(\./([a-z0-9-]+\.woff2)\)", css)
     assert len(files) == 6 and "https://" not in css         # Geist Sans + Geist Mono (Titanium Copper, 2026-11-09)

@@ -764,6 +764,10 @@ class TrinityCore:
         # Zwischenstand der Pipeline (Codegen, Tests, Genehmigung) für den TaskManager; zwischen zwei Schritten darf
         # der Nutzer pausieren oder abbrechen (presence_service: „Stopp die Selbstentwicklung“)
         self.self_dev.stage_fn = self._self_dev_stage
+        # 2026-11-11 (Vorschlag 4): ohne Telegram wartet ein Vorschlag im Dashboard, wenn dort die Anmeldung steht
+        from backend.dashboard import approvals as dashboard_approvals
+
+        self.self_dev.dashboard_approvals = lambda: dashboard_approvals.available(self.settings)
         # Zieldatei 4.6 (2026-11-10): Zahlungen — Rückfrage per Telegram/HUD, Ziel-Budget, Meldung. Die Wege (x402,
         # Überweisung, Karte) hängen sich als executors an; ohne Weg wird nichts bezahlt.
         self.payments = payments_service.Payments(settings, telegram=self.telegram, broadcast=self.broadcast,
