@@ -273,6 +273,8 @@ PANEL_SETTINGS: dict[str, tuple] = {
     # beobachtet settings.json); die Werte prüft auch electron/renderer/appearance.js
     "appearance.preset": (("titanium", "graphit", "nacht", "glut"), True, "titanium"),
     "appearance.accent": (re.compile(r"(?:#[0-9a-fA-F]{6})?"), True, ""),
+    # 2026-11-11 (Setup-Installation): wo die latest.json liegt — nur https://, leer = Updates von Hand (updater.py)
+    "update.url": (re.compile(r'(?:https://[^\s\x00-\x1f<>"]{4,300})?'), True, ""),
     "appearance.font_scale": (("normal", "large"), True, "normal"),
     "appearance.contrast": (("normal", "high"), True, "normal"),
 }
@@ -363,6 +365,12 @@ PANEL_WS_HANDLERS = {
     "file_access_get": "_ws_file_access_get",
     "file_access_add": "_ws_file_access_add",
     "file_access_remove": "_ws_file_access_remove",
+    # 2026-11-11 — Git bei Bedarf für die Selbstentwicklung in der Setup-Installation (git_tools.py)
+    "git_status": "_ws_git_status",
+    "git_install": "_ws_git_install",
+    # 2026-11-11 — Updates der Setup-Installation über die Update-Adresse (updater.py)
+    "update_check": "_ws_update_check",
+    "update_install": "_ws_update_install",
 }
 
 # Zieldatei 7.1 Kriterium 4 (2026-11-07): diese Aufgabenklassen wählt der Nutzer im Models-Panel (llm_routing)
@@ -4258,6 +4266,63 @@ class TrinityCore:
         patch, message = file_access.remove_patch(self.settings, str(data.get("path") or ""))
         await self._save_file_access(ws, patch, message)
 
+    # 2026-11-11 (Nutzer-Entscheidung „Git bei Bedarf laden“): Settings → Selbstentwicklung
+    async def _ws_git_status(self, ws, data) -> None:  # noqa: ARG002
+        from backend.services import git_tools
+
+        await self._reply(ws, await self._in_executor(git_tools.info))
+
+    async def _ws_git_install(self, ws, data) -> None:  # noqa: ARG002
+        from backend.services import git_tools
+
+        if getattr(self, "_git_installing", False):
+            return
+        self._git_installing = True
+
+        def work() -> None:
+            try:
+                ok, message = git_tools.download(
+                    progress=lambda pct: self._code_send(ws, {"type": "git_install_progress", "percent": pct}))
+            finally:
+                self._git_installing = False
+            self._code_send(ws, {"type": "git_install_result", "ok": ok, "message": message})
+            self._code_send(ws, git_tools.info())
+
+        threading.Thread(target=work, name="git-install", daemon=True).start()
+
+    # 2026-11-11 (Nutzer-Entscheidung „Update-Adresse einstellbar“): Settings → Updates
+    async def _ws_update_check(self, ws, data) -> None:  # noqa: ARG002
+        from backend.services import updater
+
+        await self._reply(ws, await self._in_executor(updater.check, self.settings))
+
+    async def _ws_update_install(self, ws, data) -> None:  # noqa: ARG002
+        from backend.services import updater
+
+        if getattr(self, "_update_running", False):
+            return
+        self._update_running = True
+
+        def work() -> None:
+            try:
+                info = updater.check(self.settings)
+                if not info["available"]:
+                    self._code_send(ws, {"type": "update_result", "ok": False,
+                                         "message": info["error"] or "Es gibt kein neueres Update."})
+                    return
+                path = updater.download(self.settings, info["latest"], progress=lambda pct: self._code_send(
+                    ws, {"type": "update_progress", "percent": pct}))
+                self._code_send(ws, {"type": "update_result", "ok": True,
+                                     "message": "Prüfsumme stimmt — das Setup startet und beendet Trinity für das Update."})
+                updater.launch(path)
+            except Exception as exc:  # noqa: BLE001 — Regel 4: ehrlich melden, nichts installieren
+                logger.warning("Update fehlgeschlagen: %s", exc)
+                self._code_send(ws, {"type": "update_result", "ok": False, "message": str(exc)[:300]})
+            finally:
+                self._update_running = False
+
+        threading.Thread(target=work, name="update", daemon=True).start()
+
     # Zieldatei 6.4 (2026-11-10): Entwicklermodus — nur der Nutzer schaltet ihn ein (Satz + Zeitraum), Trinity nie
     async def _ws_dev_mode_get(self, ws, data) -> None:  # noqa: ARG002
         await self._reply(ws, dev_mode.info(self.settings))
@@ -4781,6 +4846,13 @@ class TrinityCore:
         if not self.self_dev.enabled:
             logger.info("trigger_self_dev_cycle: self_dev.enabled ist false — keine strukturierte Pipeline")
             self._report_to_user(user_messages.SELF_DEV_DISABLED)    # die Zusage „ich melde mich“ einlösen
+            return
+        from backend.services import git_tools
+
+        if not git_tools.ready():
+            # Setup-Installation ohne Git (2026-11-11): ehrlich sagen, wo es herkommt, statt mitten im Zyklus zu scheitern
+            logger.info("trigger_self_dev_cycle: kein Git bzw. kein Repo — %s", git_tools.info())
+            self._report_to_user(git_tools.MISSING_MESSAGE)
             return
         try:
             self._self_dev_stage("Suche einen belegten Verbesserungsvorschlag", 0.1)
@@ -5483,6 +5555,9 @@ async def main_async() -> None:
 
 
 def main() -> None:
+    from backend.services import git_tools
+
+    git_tools.activate()        # geladenes MinGit (Setup-Installation) für alle git-Aufrufe dieses Prozesses
     try:
         asyncio.run(main_async())
     except KeyboardInterrupt:

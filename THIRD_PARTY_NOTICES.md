@@ -20,6 +20,9 @@ Die Lizenztexte der Python-Pakete liegen in deren `*.dist-info`-Ordnern, die von
 | kokoro-Stimme (`.tts_models/kokoro/`) | nicht von `install.bat` geladen | kopiert | nicht enthalten | Apache-2.0 |
 | Piper-Stimmen (`.tts_models/piper/`, aus den Releases von k2-fsa/sherpa-onnx) | `install.bat` lädt Kerstin, weitere auf Knopfdruck im Setup (SHA-256 geprüft) | kopiert | mitgeliefert: Kerstin und Alba (englisch), weitere auf Knopfdruck | Stimmen CC0, darin eSpeak-NG-Daten (GPL-3.0) |
 | Bibliotheken des Displays (`electron/renderer/vendor/`) | im Repository (seit 11.11.) | kopiert | mitgeliefert | siehe Display, Lizenztext je Ordner in `LICENSE.txt` |
+| pip (PyPA) | im venv | kopiert | mitgeliefert (für die optionalen Pakete der Setup-Seite) | MIT |
+| Git (MinGit von Git for Windows 2.56.0.windows.4) | vom Nutzer installiert | nicht enthalten | nicht enthalten, lädt Trinity auf Knopfdruck nach (Settings → Selbstentwicklung, SHA-256 und Signatur geprüft) | GPL-2.0 (Quellcode bei git-for-windows/git) |
+| Optionale Pakete der Setup-Seite: kokoro-onnx mit Modell Kokoro-82M v1.0, OpenCV | `install.bat /full` | kopiert | nur auf Häkchen geladen | Apache-2.0; kokoro-onnx zieht phonemizer (GPL-3.0) und espeakng-loader nach |
 | Browser für Playwright (Chromium, Chromium Headless Shell, ffmpeg) | nicht geladen (`python -m playwright install chromium`) | nicht enthalten | mitgeliefert (`ms-playwright/`) | Chromium: BSD-3-Clause und weitere; ffmpeg-Build von Playwright: LGPL-2.1 |
 
 ## Modelle

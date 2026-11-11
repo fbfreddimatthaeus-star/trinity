@@ -24,6 +24,15 @@ echo    TRINITY - Update
 echo  ==========================================
 echo.
 
+rem --- Setup-Installation (Trinity-Setup.exe, 2026-11-11): Update ueber die latest.json der Update-Adresse ------
+if exist "VERSION" if exist "python\python.exe" (
+    set "PYTHONHOME="
+    set "PYTHONPATH=%~dp0"
+    set "PYTHONNOUSERSITE=1"
+    "%~dp0python\python.exe" -m backend.services.updater %*
+    exit /b !errorlevel!
+)
+
 where git >nul 2>nul
 if errorlevel 1 (
     echo  [ABBRUCH] Git ist nicht installiert. Updates gibt es nur fuer Git-Installationen.

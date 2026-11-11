@@ -35,7 +35,21 @@ def bundled_env(root: Path = ROOT, base: dict | None = None) -> dict:
         env["HF_HOME"] = str(root / ".hf_cache")
     if (root / "ms-playwright").is_dir():
         env["PLAYWRIGHT_BROWSERS_PATH"] = str(root / "ms-playwright")
+    git_cmd = root / "git" / "cmd"
+    if (git_cmd / "git.exe").exists():          # auf Knopfdruck geladenes MinGit (git_tools.py)
+        env["PATH"] = os.pathsep.join([str(git_cmd), env.get("PATH", "")])
     return env
+
+
+def sync_repo(root: Path = ROOT) -> None:
+    """Nach einem Update per Setup den neuen Stand im lokalen Repo festhalten (nur mit Git, nie ein Abbruch)."""
+    try:
+        from backend.services import git_tools
+
+        if git_tools.is_setup_install(root) and (root / ".git").exists() and git_tools.git_exe():
+            git_tools.ensure_repo(root)
+    except Exception:  # noqa: BLE001 — Regel 4: der Start geht immer vor
+        pass
 
 
 def ensure_settings(root: Path = ROOT) -> None:
@@ -69,6 +83,7 @@ def python_exe() -> str:
 
 def main() -> int:
     ensure_settings(ROOT)
+    sync_repo(ROOT)
     env = bundled_env(ROOT)
     backend = None
     if not backend_running(websocket_port(ROOT)):

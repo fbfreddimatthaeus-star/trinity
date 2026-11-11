@@ -49,6 +49,9 @@ de.WelcomeLabel2=Dieses Programm installiert Trinity, deinen persönlichen KI-As
 [Tasks]
 Name: "desktopicon"; Description: "Symbol auf dem Desktop anlegen"; GroupDescription: "Zusätzliche Symbole:"
 Name: "addtopath"; Description: "Befehl „trinity“ in jedem Terminal (Coding im Projektordner)"; GroupDescription: "Terminal:"
+; 2026-11-11 (Nutzer-Entscheidung): optionale Pakete, nur kommerziell nutzbare Lizenzen — geladen während der Installation
+Name: "opt_kokoro"; Description: "Englische kokoro-Stimme — natürlicher als die Standardstimme (ca. 350 MB, Apache-2.0)"; GroupDescription: "Optionale Pakete (werden während der Installation aus dem Internet geladen):"; Flags: unchecked
+Name: "opt_video"; Description: "Video-Analyse über Einzelbilder (OpenCV, ca. 100 MB, Apache-2.0)"; GroupDescription: "Optionale Pakete (werden während der Installation aus dem Internet geladen):"; Flags: unchecked
 
 [Files]
 Source: "{#StageDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
@@ -62,6 +65,9 @@ Name: "{autodesktop}\Trinity"; Filename: "{app}\python\pythonw.exe"; Parameters:
 Root: HKCU; Subkey: "Environment"; ValueType: expandsz; ValueName: "Path"; ValueData: "{olddata};{app}"; Check: NeedsAddPath(ExpandConstant('{app}')); Tasks: addtopath
 
 [Run]
+; -E -s: keine PYTHON*-Variablen und keine Benutzer-Pakete des PCs; scheitert der Download, läuft Trinity ohne das Paket
+Filename: "{app}\python\python.exe"; Parameters: "-E -s -m backend.services.optional_packages install kokoro"; WorkingDir: "{app}"; StatusMsg: "Lade die englische kokoro-Stimme (ca. 350 MB) …"; Flags: runhidden waituntilterminated; Tasks: opt_kokoro
+Filename: "{app}\python\python.exe"; Parameters: "-E -s -m backend.services.optional_packages install video"; WorkingDir: "{app}"; StatusMsg: "Lade die Video-Analyse (ca. 100 MB) …"; Flags: runhidden waituntilterminated; Tasks: opt_video
 Filename: "{app}\python\pythonw.exe"; Parameters: "-m backend.launcher"; WorkingDir: "{app}"; Description: "Trinity jetzt starten"; Flags: postinstall nowait skipifsilent
 
 [Code]

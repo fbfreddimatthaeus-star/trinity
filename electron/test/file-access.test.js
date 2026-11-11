@@ -11,7 +11,7 @@ const panels = fs.readFileSync(path.join(__dirname, "..", "renderer", "panels.js
 
 describe("Settings: Dateizugriff", () => {
   it("hört auf die Antworten des Backends und fragt beim Öffnen nach dem Stand", () => {
-    assert.match(panels, /"file_access_info", "file_access_saved"\]/);
+    assert.match(panels, /"file_access_info", "file_access_saved"[,\]]/);
     assert.match(panels, /ctx\.send\(\{ type: "file_access_get" \}\);/);
     assert.match(panels, /section\("Dateizugriff"/);
   });
@@ -20,5 +20,24 @@ describe("Settings: Dateizugriff", () => {
     assert.match(panels, /type: "file_access_add", path: folder\.path, write: folder\.write, cloud: folder\.cloud, \.\.\.patch/);
     assert.match(panels, /type: "file_access_add", path: input\.value\.trim\(\), write: false, cloud: false/);
     assert.match(panels, /type: "file_access_remove", path: folder\.path/);
+  });
+});
+
+describe("Settings: Selbstentwicklung (Git bei Bedarf)", () => {
+  it("fragt den Stand ab und lädt Git nur nach Bestätigung", () => {
+    assert.match(panels, /"git_info", "git_install_progress", "git_install_result"[,\]]/);
+    assert.match(panels, /ctx\.send\(\{ type: "git_status" \}\);/);
+    assert.match(panels, /if \(!window\.confirm\(`Git for Windows[^`]*`\)\) return;\s*status\(settingsRefs\.gitStatus, "Lade Git …"\);\s*ctx\.send\(\{ type: "git_install" \}\);/);
+  });
+});
+
+
+describe("Settings: Updates (Setup-Installation)", () => {
+  it("sucht beim Öffnen, lädt nur nach Bestätigung und zeigt die Adresse als geprüftes Textfeld", () => {
+    assert.match(panels, /"update_info", "update_progress", "update_result"\]/);
+    assert.match(panels, /ctx\.send\(\{ type: "update_check" \}\);/);
+    assert.match(panels, /if \(!window\.confirm\("Update jetzt laden\?[^"]*"\)\) return;/);
+    assert.match(panels, /ctx\.send\(\{ type: "update_install" \}\);/);
+    assert.match(panels, /"update\.url": \["Update-Adresse"/);
   });
 });

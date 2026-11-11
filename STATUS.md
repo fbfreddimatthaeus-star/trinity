@@ -1419,3 +1419,39 @@ Gesucht wurden alle Adressen im Code, die nicht auf diesem PC liegen (Backend, E
   - Die Modelle sind auf diesem PC schon in Ollama. Auf einem fremden PC lädt der Assistent sie auf Knopfdruck (ca. 10 GB).
   - Alte Kopien `Trinity/0df08c2c9c7b/…` aus einem Sandkasten liegen noch in der Anmeldeinformationsverwaltung, löschen darfst nur du.
 - **Nächster Schritt:** dein Kunden-Test mit der Setup-Datei. Danach auf einem fremden PC (Kriterium 12).
+
+### 2026-11-11 — Sicherheitskern-Vorschläge, Git bei Bedarf, Update-Adresse, optionale Pakete (Nutzer-Auftrag)
+
+- **Dein Auftrag:** „Setz die drei Sicherheitskern-Vorschläge um, such eine Lösung für die Selbstentwicklung und update.bat, und mach eine Seite fürs Setup, in der optionale Pakete gewählt werden können, wenn das nötig ist.“
+- **Deine Antworten:**
+  - Du committest die Sicherheitskern-Änderungen. Ich habe das auch auf Git-Weg und Update-Kanal angewandt, die beide zum Sicherheitskern gehören (Update-Mechanismus, Freigabeprozess).
+  - Git bei Bedarf laden.
+  - Update-Adresse einstellbar.
+  - Paket-Seite nur mit kommerziell erlaubten Paketen.
+- **Sicherheitskern (je ein Commit):**
+  1. `33ec827` **Lösch-Marker:** Gibt es einen alten gemeinsamen Eintrag, schreibt Löschen einen Marker in den eigenen Namensraum. Der stoppt den Rückgriff, wird nie als Wert herausgegeben, und purge entfernt ihn mit.
+  2. `328ea6b` **Schutz des Entwicklermodus:** `config.py` steht auf der Schutzliste. `patch_violation` prüft jede geänderte Diff-Zeile auf dev_mode, die Schutzlisten und die Kern-Sperre, außerdem die Dateien im Diff-Kopf. Ein solcher Diff wird nie angewendet und nie „repariert“.
+  3. `c3b872a` **Erste Dashboard-Anmeldung nur von diesem PC.**
+  4. Nachtrag nach dem Sicherheits-Review dieses Commits: Kein Proxy darf dazwischen sein (`X-Forwarded-*`, `Forwarded`, `Tailscale-User-*`), und Host bzw. Origin müssen localhost, 127.0.0.1 oder ::1 sein. Sonst ginge es per Reverse Proxy oder DNS-Rebinding.
+- **Git bei Bedarf** (`backend/services/git_tools.py`):
+  - **Laden:** Settings → Selbstentwicklung → „Git laden“ (mit Bestätigung) lädt MinGit 2.56.0.windows.4 (26.10., bewusst nicht die Version vom Vortag) nur von GitHub, mit fester SHA-256 und Pflicht-Signatur „Johannes Schindelin“, nach `<Programm>\git`.
+  - **Einbinden:** `activate()` stellt es vorne in den PATH von Backend, Supervisor (Rückroll) und Starter.
+  - **Repo:** `ensure_repo()` macht eine Setup-Installation zum lokalen Repo (Commit „Trinity <Version> (Setup)“). Ein Update per Setup landet beim nächsten Start als Commit „… (Setup-Update)“. `.gitignore` hält Python, Git, Browser und Modelle heraus. Im Entwickler-Ordner ändert sich nichts.
+  - **Ohne Git** sagt die Selbstentwicklung, wo es herkommt, statt mitten im Zyklus zu scheitern.
+- **Updates** (`backend/services/updater.py`):
+  - `make_setup.py` schreibt `latest.json` neben die Setup-Datei: Version, Bauzeit, Dateiname, SHA-256, Größe. Die Installation trägt eine VERSION-Datei.
+  - **Adresse:** Settings → Update-Adresse (nur https://, geprüftes Textfeld).
+  - **Ablauf:** Settings → Updates zeigt neue Versionen. Nach Bestätigung wird das Setup geladen (Umleitungen nur über HTTPS, höchstens 6 GB, Größe und SHA-256 Pflicht) und gestartet.
+  - **update.bat** übergibt in der Setup-Installation an den Updater.
+  - **Hosting:** Wo die Dateien liegen, legst du fest. Ohne Adresse gibt es den Weg von Hand.
+- **Optionale Pakete** (`backend/services/optional_packages.py`, Setup-Seite „Optionale Pakete“, Standard aus):
+  - Englische kokoro-Stimme: kokoro-onnx plus Modelldateien von GitHub mit fester SHA-256, ca. 350 MB.
+  - Video-Analyse: OpenCV, ca. 100 MB.
+  - pip und die getesteten Versionen (`constraints.txt`) kommen ins Setup. Ein fehlgeschlagener Download hält die Installation nicht auf.
+  - XTTS (CPML) und Bild-Generierung (sd-turbo) bietet das Setup wegen der Lizenzen nicht an.
+- **Tests:**
+  - `test_git_tools.py` (9): Prüfsumme, Signatur, Host, Zip-Slip, PATH, lokales Repo samt Setup-Update, Hinweis der Selbstentwicklung.
+  - `test_updater.py` (11).
+  - `test_optional_packages.py` (5).
+  - Dazu: Lösch-Marker (2), Diff-Prüfung (1), erste Anmeldung (1, mit Proxy und DNS-Rebinding), Setup-Seite (1) und Electron (Selbstentwicklung, Updates).
+- **Nächster Schritt:** Setup neu bauen und durchtesten (Paket-Häkchen, Git laden, Update über eine lokale latest.json, Deinstallation).

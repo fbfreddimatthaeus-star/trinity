@@ -279,6 +279,7 @@
       schmal: "Schmal", breit: "Breit", kompakt: "Kompakt", geist: "Geist (Standard)", system: "Windows-Schrift",
     };
     const SETTING_LABELS = {
+      "update.url": ["Update-Adresse", "HTTPS-Adresse der latest.json für Updates der Setup-Installation (leer: Updates von Hand)."],
       "voice_loop.enabled": ["Dauer-Gesprächsmodus", "Trinity hört dauerhaft zu (Voice Loop)."],
       "wake_word.enabled": ["Wake-Word „Hey Jarvis“", "Gesprochener Einstieg zusätzlich zu Win+J."],
       "proactive.enabled": ["Proaktive Meldungen", "Trinity meldet sich von selbst (Budget, Vorschläge, …)."],
@@ -371,11 +372,52 @@
       box.append(h("div", { class: "sp-row" }, [input, h("button", { class: "sp-btn", type: "button", text: "Freigeben (nur lesen)",
         on: { click: () => input.value.trim() && ctx.send({ type: "file_access_add", path: input.value.trim(), write: false, cloud: false }) } })]));
     }
+    // 2026-11-11: Git bei Bedarf — die Selbstentwicklung braucht es, eine Setup-Installation hat es nicht (git_tools.py)
+    function renderGit(box, info, ctx) {
+      clear(box);
+      if (info.available && info.repo) {
+        box.append(h("div", { class: "sp-muted", text: info.bundled
+          ? `Git ${info.version} ist geladen, die Selbstentwicklung kann Änderungen prüfen und zurückrollen.`
+          : "Git ist vorhanden, die Selbstentwicklung kann Änderungen prüfen und zurückrollen." }));
+        return;
+      }
+      box.append(h("div", { class: "sp-muted", text:
+        `Für die Selbstentwicklung braucht Trinity Git (prüfen, zurückrollen). Es kommt von Git for Windows (ca. ${info.size_mb || 40} MB, GPLv2), Prüfsumme und Signatur werden geprüft.` }));
+      box.append(h("div", { class: "sp-row" }, [h("button", { class: "sp-btn", type: "button", text: "Git laden",
+        on: { click: () => {
+          if (!window.confirm(`Git for Windows (ca. ${info.size_mb || 40} MB) jetzt von GitHub laden?`)) return;
+          status(settingsRefs.gitStatus, "Lade Git …");
+          ctx.send({ type: "git_install" });
+        } } })]));
+    }
+    // 2026-11-11: Updates der Setup-Installation (updater.py) — laden nur nach Bestätigung, Prüfsumme Pflicht
+    function renderUpdate(box, info, ctx) {
+      clear(box);
+      const current = (info.installed && info.installed.version) || "";
+      box.append(h("div", { class: "sp-muted", text: current ? `Installiert: Trinity ${current}` : (info.error || "") }));
+      if (current && info.error) box.append(h("div", { class: "sp-muted sp-small", text: info.error }));
+      if (info.available && info.latest) {
+        box.append(h("div", { text: `Neu: Trinity ${info.latest.version} (${(info.latest.size / 1e9).toFixed(2)} GB)` }));
+        box.append(h("div", { class: "sp-row" }, [h("button", { class: "sp-btn", type: "button", text: "Update laden und installieren",
+          on: { click: () => {
+            if (!window.confirm("Update jetzt laden? Danach startet das Setup und beendet Trinity kurz.")) return;
+            status(settingsRefs.updateStatus, "Lade Update …");
+            ctx.send({ type: "update_install" });
+          } } })]));
+      } else if (current && !info.error) {
+        box.append(h("div", { class: "sp-muted sp-small", text: "Trinity ist aktuell." }));
+      }
+      if (current) {
+        box.append(h("div", { class: "sp-row" }, [h("button", { class: "sp-btn", type: "button", text: "Nach Updates suchen",
+          on: { click: () => { status(settingsRefs.updateStatus, "Suche …"); ctx.send({ type: "update_check" }); } } })]));
+      }
+    }
     register("settings", {
       title: "Settings",
       subtitle: "Features einzeln an- und abschalten (config/settings.json)",
       messages: ["settings_info", "settings_saved", "diagnostics_result", "dev_mode_info", "dev_mode_result",
-        "file_access_info", "file_access_saved"],
+        "file_access_info", "file_access_saved", "git_info", "git_install_progress", "git_install_result",
+        "update_info", "update_progress", "update_result"],
       onConnected(ctx) {
         ctx.send({ type: "dev_mode_get" });       // die Anzeige in der Kopfzeile gilt auch bei geschlossenem Panel
       },
@@ -397,7 +439,12 @@
         const devStatus = h("div", { class: "sp-status" });
         const fileBox = h("div", { class: "sp-list" }, [h("div", { class: "sp-empty", text: "Lade …" })]);
         const fileStatus = h("div", { class: "sp-status" });
-        settingsRefs = { list, statusLine, diagStatus, diagOpen, devBox, devStatus, fileBox, fileStatus };
+        const gitBox = h("div", { class: "sp-list" }, [h("div", { class: "sp-empty", text: "Lade …" })]);
+        const gitStatus = h("div", { class: "sp-status" });
+        const updateBox = h("div", { class: "sp-list" }, [h("div", { class: "sp-empty", text: "Lade …" })]);
+        const updateStatus = h("div", { class: "sp-status" });
+        settingsRefs = { list, statusLine, diagStatus, diagOpen, devBox, devStatus, fileBox, fileStatus, gitBox, gitStatus,
+          updateBox, updateStatus };
         const setupBtn = h("button", {
           class: "sp-btn", type: "button", text: "Einrichtungsassistent öffnen",
           on: { click: () => ctx.api?.openSetup?.("all") },
@@ -423,6 +470,8 @@
           section("System", [h("div", { class: "sp-row" }, [setupBtn, restartBtn]),
             h("div", { class: "sp-muted", text: "API-Keys der Cloud-Provider stehen im Models-Panel." })]),
           section("Entwicklermodus", [devBox, devStatus]),
+          section("Selbstentwicklung", [gitBox, gitStatus]),
+          section("Updates", [updateBox, updateStatus]),
           section("Dateizugriff", [h("div", { class: "sp-muted", text: "Ordner, in denen Trinity lesen darf — zum Beispiel für das Coding im Terminal (Befehl trinity). Nicht freigegebene Ordner bleiben gesperrt." }), fileBox, fileStatus]),
           section("Hilfe bei Problemen", [
             h("div", { class: "sp-muted", text: "Eine ZIP-Datei mit Logs und Versionen zum Verschicken — ohne API-Keys, Tokens und Gesprächsverlauf." }),
@@ -432,6 +481,8 @@
         ctx.send({ type: "settings_get" });
         ctx.send({ type: "dev_mode_get" });
         ctx.send({ type: "file_access_get" });
+        ctx.send({ type: "git_status" });
+        ctx.send({ type: "update_check" });
       },
       onMessage(data, ctx) {
         if (data.type === "dev_mode_info") window.TrinityDevMode?.apply(document, data);
@@ -442,6 +493,31 @@
         }
         if (data.type === "dev_mode_result") {
           status(settingsRefs.devStatus, data.message || "", data.ok ? "ok" : "err");
+          return;
+        }
+        if (data.type === "update_info") {
+          renderUpdate(settingsRefs.updateBox, data, ctx);
+          status(settingsRefs.updateStatus, "");
+          return;
+        }
+        if (data.type === "update_progress") {
+          status(settingsRefs.updateStatus, `Lade Update … ${data.percent} %`);
+          return;
+        }
+        if (data.type === "update_result") {
+          status(settingsRefs.updateStatus, data.message || "", data.ok ? "ok" : "err");
+          return;
+        }
+        if (data.type === "git_info") {
+          renderGit(settingsRefs.gitBox, data, ctx);
+          return;
+        }
+        if (data.type === "git_install_progress") {
+          status(settingsRefs.gitStatus, `Lade Git … ${data.percent} %`);
+          return;
+        }
+        if (data.type === "git_install_result") {
+          status(settingsRefs.gitStatus, data.message || "", data.ok ? "ok" : "err");
           return;
         }
         if (data.type === "file_access_info" || data.type === "file_access_saved") {

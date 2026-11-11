@@ -79,3 +79,13 @@ Desktop.ini
 extensions/
 # Stimmaufnahmen fuer das XTTS-Klonen sind Nutzerdaten (eine echte Stimme, 2026-11-09): nicht in Git, nicht in Portable
 electron/assets/voices/*.wav
+
+# 2026-11-11: nur in der Setup-Installation (tools/make_setup.py) — nie ins lokale Repo der Selbstentwicklung
+/python/
+/git/
+/ms-playwright/
+/.hf_cache/
+/trinity.ico
+/unins000.*
+/VERSION
+/tools/setup/constraints.txt

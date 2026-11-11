@@ -225,6 +225,9 @@ def _mark_observation_crash_loop_reverted() -> None:
 def _revert_deploy(commit_sha: str) -> None:
     _log(f"Crash-Loop nach Deploy {commit_sha} erkannt — rolle automatisch zurück...")
     try:
+        from backend.services import git_tools
+
+        git_tools.activate()        # Setup-Installation: das geladene MinGit (2026-11-11)
         subprocess.run(
             ["git", "revert", "--no-edit", commit_sha],
             cwd=str(PROJECT_ROOT), capture_output=True, text=True, timeout=30, check=False,

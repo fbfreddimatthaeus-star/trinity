@@ -16,9 +16,13 @@ Der einfachste Weg, so wie Kunden Trinity bekommen:
 - **Beenden:** im Infobereich (Symbol unten rechts) „Beenden“. Das beendet auch den Hintergrund-Teil.
 - **Zweites Trinity auf demselben PC:** Läuft schon ein Trinity (zum Beispiel aus dem Entwickler-Ordner), vorher beenden. Beide nutzen dieselben Ports (8765, 8090, 8766). Die geschützten Schlüssel trennt jede Installation selbst.
 - **Terminal:** Das Häkchen „Befehl trinity in jedem Terminal“ (Standard an) macht das [Coding im Terminal](#coding-im-terminal-trinity) überall verfügbar.
+- **Optionale Pakete:** Im Setup gibt es zwei Häkchen (Standard aus), die während der Installation laden: die englische kokoro-Stimme (ca. 350 MB) und die Video-Analyse (ca. 100 MB). Nachholen: das Setup erneut ausführen und das Häkchen setzen. XTTS und die Bild-Generierung bietet das Setup nicht an, weil ihre Lizenzen nur eingeschränkt kommerziell nutzbar sind.
 - **Aktualisieren:** das neue Setup über die alte Installation laufen lassen. Einstellungen, Schlüssel, Erweiterungen, Logs und der Gedächtnis-Ordner bleiben.
+  - Mit Update-Adresse: Unter **Settings → Update-Adresse** trägst du die HTTPS-Adresse einer `latest.json` ein (die legt `tools\make_setup.py` neben jede Setup-Datei; hochladen musst du beide selbst, zum Beispiel auf einen eigenen Server).
+  - Dann zeigt **Settings → Updates** neue Versionen an; nach deiner Bestätigung lädt Trinity das Setup, prüft die SHA-256 und startet es. `update.bat` macht dasselbe im Terminal.
 - **Deinstallieren:** Windows-Einstellungen → Apps → Trinity. Die Deinstallation fragt, ob Einstellungen, Schlüssel, Erweiterungen und Logs mit gelöscht werden sollen (Standard: nein). Den Gedächtnis-Ordner löscht sie nie.
-- **Noch nicht in der Setup-Installation:** die Selbstentwicklung (sie braucht Git und einen Quellordner), `update.bat` und die optionalen Pakete (XTTS, Bild-Generierung, Video-Analyse).
+- **Selbstentwicklung:** Sie braucht Git. Unter **Settings → Selbstentwicklung** lädt „Git laden“ es nach deiner Bestätigung von Git for Windows (ca. 40 MB, Prüfsumme und Signatur werden geprüft). Danach wird der Programmordner ein lokales Git-Repo, und Selbstentwicklung und Rückroll laufen wie im Entwickler-Ordner.
+- **Dashboard:** Die erste Anmeldung (PIN oder Passkey) richtest du am PC mit Trinity unter http://localhost:8090 ein, nicht vom Handy.
 
 Die Setup-Datei baut `tools\make_setup.py` auf einem eingerichteten Trinity (siehe unten, braucht Inno Setup 6).
 

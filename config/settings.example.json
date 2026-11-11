@@ -472,5 +472,8 @@
   },
   "file_access": {
     "folders": []
+  },
+  "update": {
+    "url": ""
   }
 }

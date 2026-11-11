@@ -68,12 +68,15 @@ def _constraints(path: Path) -> Path:
 def _packages(app: Path, constraints: Path, log) -> None:
     target = app / "python" / "Lib" / "site-packages"
     subprocess.run([sys.executable, "-m", "pip", "install", "--disable-pip-version-check", "--no-warn-script-location",
-                    "--target", str(target), "-r", str(ROOT / "backend" / "requirements.txt"), "-c", str(constraints)],
+                    "--target", str(target), "-r", str(ROOT / "backend" / "requirements.txt"), "-c", str(constraints),
+                    "pip"],                       # pip: optionale Pakete der Setup-Seite (optional_packages.py)
                    cwd=ROOT, check=True)
     shutil.rmtree(target / "bin", ignore_errors=True)     # Konsolen-Starter der Pakete braucht niemand
     leftovers = [name for name in ("torch", "TTS", "diffusers", "openwakeword") if (target / name).exists()]
     if leftovers:
         raise SystemExit(f"Optionale Pakete im Kern gelandet: {leftovers}")
+    # dieselben Versionen auch für die optionalen Pakete, die das Setup auf Wunsch nachlädt
+    shutil.copyfile(constraints, app / "tools" / "setup" / "constraints.txt")
     log(f"   {sum(1 for _ in target.glob('*.dist-info'))} Pakete")
 
 
@@ -138,11 +141,30 @@ def _size(path: Path) -> int:
     return sum(p.stat().st_size for p in path.rglob("*") if p.is_file())
 
 
-def _version() -> tuple[str, str]:
+def _version() -> tuple[str, str, str, str]:
+    """(Anzeige, VersionInfo x.x.x.x, Bauzeit UTC zum Vergleichen im Updater, Commit)."""
+    from datetime import datetime, timezone
+
     commit = subprocess.run(["git", "rev-parse", "--short", "HEAD"], cwd=ROOT, capture_output=True, text=True,
                             check=True).stdout.strip()
     today = date.today()
-    return f"Beta {today:%d.%m.%Y} ({commit})", f"0.9.{today:%y%m}.{today.day}"
+    built = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    return f"Beta {today:%d.%m.%Y} ({commit})", f"0.9.{today:%y%m}.{today.day}", built, commit
+
+
+def write_manifest(setup: Path, version: str, built: str, commit: str) -> Path:
+    """latest.json neben die Setup-Datei (backend/services/updater.py liest sie von der Update-Adresse)."""
+    import hashlib
+
+    digest = hashlib.sha256()
+    with open(setup, "rb") as handle:
+        for chunk in iter(lambda: handle.read(1 << 20), b""):
+            digest.update(chunk)
+    manifest = setup.with_name("latest.json")
+    manifest.write_text(json.dumps({"version": version, "build": built, "commit": commit, "file": setup.name,
+                                    "sha256": digest.hexdigest(), "size": setup.stat().st_size},
+                                   ensure_ascii=False, indent=2), encoding="utf-8")
+    return manifest
 
 
 def find_iscc(explicit: Path | None) -> Path:
@@ -173,15 +195,18 @@ def build(stage: Path, out: Path, iscc: Path, log=print) -> Path:
     log("7/8 Browser für die Recherche ...")
     _browsers(app, log)
     _icon(app)
+    version, numeric, built, commit = _version()
+    (app / "VERSION").write_text(json.dumps({"version": version, "build": built, "commit": commit},
+                                            ensure_ascii=False), encoding="utf-8")
     _check_paths(app, log)
     log(f"   Programmordner: {_size(app) / 1e9:.2f} GB")
     log("8/8 Setup-Datei (Inno Setup) ...")
-    version, numeric = _version()
     out.mkdir(parents=True, exist_ok=True)
     name = f"Trinity-Setup-{date.today():%Y-%m-%d}"
     subprocess.run([str(iscc), "/Qp", f"/DStageDir={app}", f"/DOutputDir={out}", f"/DOutputName={name}",
                     f"/DAppVersion={version}", f"/DVersionInfo={numeric}", str(ISS)], check=True)
     result = out / f"{name}.exe"
+    write_manifest(result, version, built, commit)
     log(f"Fertig: {result} ({result.stat().st_size / 1e9:.2f} GB)")
     return result
 

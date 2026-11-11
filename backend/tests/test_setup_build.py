@@ -118,3 +118,16 @@ def test_setup_puts_trinity_on_the_user_path_and_takes_it_back():
     assert "ChangesEnvironment=yes" in iss
     cmd = (ROOT / "trinity.cmd").read_bytes().decode("ascii")
     assert "\r\n" in cmd and '-m backend.cli %*' in cmd and 'set "PYTHONPATH=%~dp0"' in cmd
+
+
+def test_setup_offers_only_commercially_usable_optional_packages():
+    """Nutzer-Entscheidung 2026-11-11: Seite für optionale Pakete, nur kommerziell nutzbare Lizenzen."""
+    from backend.services import optional_packages
+
+    iss = (ROOT / "tools" / "setup" / "trinity.iss").read_text(encoding="utf-8")
+    assert set(optional_packages.GROUPS) == {"kokoro", "video"}                  # kein XTTS, keine Bild-Generierung
+    for name in optional_packages.GROUPS:
+        assert f'Name: "opt_{name}"' in iss and f"optional_packages install {name}" in iss
+    assert iss.count("Flags: unchecked") >= 2                                    # nur auf Wunsch
+    run = iss.split("[Run]", 1)[1]
+    assert run.index("optional_packages") < run.index("pythonw.exe")             # vor „Trinity jetzt starten“
