@@ -64,7 +64,8 @@ def isolated_auth_state(tmp_path, monkeypatch):
 def client():
     core = make_core()
     app = create_app(core)
-    return TestClient(app), core
+    # Security-Review 2026-11-11: die erste Anmeldung richtet nur dieser PC ein — der Test-Client kommt von dort
+    return TestClient(app, client=("127.0.0.1", 50000)), core
 
 
 # ----------------------------------------------------------------------
@@ -493,3 +494,19 @@ def test_an_open_status_websocket_closes_once_the_session_ends(monkeypatch):
             for _ in range(5):
                 ws.receive_json()
     assert closed.value.code == 4401
+
+
+def test_first_login_setup_only_from_this_pc():
+    """Security-Review 2026-11-11 (auf Nutzer-Anweisung): wer zuerst im WLAN ist, setzt nicht die PIN."""
+    core = make_core()
+    app = create_app(core)
+    remote = TestClient(app, client=("192.168.1.50", 50000))
+    resp = remote.post("/api/auth/pin/set", json={"pin": "123456"})
+    assert resp.status_code == 403 and "am PC mit Trinity" in resp.json()["detail"]
+    assert remote.get("/api/auth/webauthn/register/options").status_code == 403
+    assert not auth.is_configured(core.settings)
+    local = TestClient(app, client=("127.0.0.1", 50000))
+    token = local.post("/api/auth/pin/set", json={"pin": "123456"}).json()["token"]
+    assert remote.post("/api/auth/pin/verify", json={"pin": "123456"}).json()["ok"] is True   # danach geht es überall
+    changed = remote.post("/api/auth/pin/set", json={"pin": "654321"}, headers={"Authorization": f"Bearer {token}"})
+    assert changed.status_code == 200

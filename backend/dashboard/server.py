@@ -77,6 +77,18 @@ class ApprovalDecision(BaseModel):
     approve: StrictBool   # nie aus "1" oder "yes" geraten
 
 
+def _setup_refusal(settings) -> str:
+    if auth.is_configured(settings):
+        return "Bereits eingerichtet — erst anmelden"
+    return "Die erste Anmeldung richtest du am PC mit Trinity ein (http://localhost:8090), nicht von einem anderen Gerät."
+
+
+def _from_this_pc(request: Request) -> bool:
+    """Kommt die Anfrage von diesem PC (Loopback)? Für die allererste Einrichtung der Anmeldung (auth.py)."""
+    host = (request.client.host if request.client else "") or ""
+    return host in ("127.0.0.1", "::1", "localhost") or host.startswith("127.")
+
+
 def _bearer_token(request: Request) -> str | None:
     header = request.headers.get("Authorization", "")
     if header.startswith("Bearer "):
@@ -243,8 +255,8 @@ def create_app(core, port: int = 8080) -> FastAPI:
 
     @app.post("/api/auth/pin/set")
     async def auth_pin_set(payload: PinPayload, request: Request):
-        if not auth.can_modify_auth_setup(core.settings, _bearer_token(request)):
-            raise HTTPException(status_code=403, detail="Bereits eingerichtet — erst anmelden")
+        if not auth.can_modify_auth_setup(core.settings, _bearer_token(request), _from_this_pc(request)):
+            raise HTTPException(status_code=403, detail=_setup_refusal(core.settings))
         ok, message = auth.set_pin(core.settings, payload.pin)
         if not ok:
             return JSONResponse({"ok": False, "message": message}, status_code=400)
@@ -259,14 +271,14 @@ def create_app(core, port: int = 8080) -> FastAPI:
 
     @app.get("/api/auth/webauthn/register/options")
     async def auth_webauthn_register_options(request: Request):
-        if not auth.can_modify_auth_setup(core.settings, _bearer_token(request)):
-            raise HTTPException(status_code=403, detail="Bereits eingerichtet — erst anmelden")
+        if not auth.can_modify_auth_setup(core.settings, _bearer_token(request), _from_this_pc(request)):
+            raise HTTPException(status_code=403, detail=_setup_refusal(core.settings))
         return Response(content=auth.build_registration_options(core.settings), media_type="application/json")
 
     @app.post("/api/auth/webauthn/register/verify")
     async def auth_webauthn_register_verify(payload: dict[str, Any], request: Request):
-        if not auth.can_modify_auth_setup(core.settings, _bearer_token(request)):
-            raise HTTPException(status_code=403, detail="Bereits eingerichtet — erst anmelden")
+        if not auth.can_modify_auth_setup(core.settings, _bearer_token(request), _from_this_pc(request)):
+            raise HTTPException(status_code=403, detail=_setup_refusal(core.settings))
         ok, message = auth.verify_registration(core.settings, payload, port)
         if not ok:
             return JSONResponse({"ok": False, "message": message}, status_code=400)

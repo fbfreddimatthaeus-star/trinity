@@ -39,7 +39,7 @@ def _login(core) -> dict:
 
 def test_approvals_need_enabled_login_with_pin_even_when_the_dashboard_is_open():
     core = _core_with_pending()                                   # Anmeldung aus: Lese-Endpunkte offen
-    tc = TestClient(create_app(core))
+    tc = TestClient(create_app(core), client=("127.0.0.1", 50000))
     assert tc.get("/api/status").status_code == 200
     assert tc.get("/api/approvals").status_code == 403
     body = {"kind": "payment", "id": "pay-1a2b3c4d", "approve": True}
@@ -53,7 +53,7 @@ def test_approvals_need_enabled_login_with_pin_even_when_the_dashboard_is_open()
 def test_approvals_need_a_valid_session():
     core = _core_with_pending(auth={"enabled": True})
     _login(core)
-    tc = TestClient(create_app(core))
+    tc = TestClient(create_app(core), client=("127.0.0.1", 50000))
     for headers in ({}, {"Authorization": "Bearer garbage"}):
         assert tc.get("/api/approvals", headers=headers).status_code == 401
         resp = tc.post("/api/approvals/decide", headers=headers, json={"kind": "payment", "id": "pay-1a2b3c4d", "approve": True})
@@ -68,7 +68,7 @@ def test_lists_open_approvals_and_routes_decisions_to_the_existing_paths(monkeyp
         {"id": "sd-9", "description": "Timeout erhöhen", "target_files": ["backend/x.py"],
          "approval": {"expires_at": "2026-11-12T00:00:00+00:00"}}] if s == ("awaiting_approval",) else [])
     core.broadcast = MagicMock()
-    tc = TestClient(create_app(core))
+    tc = TestClient(create_app(core), client=("127.0.0.1", 50000))
 
     items = tc.get("/api/approvals", headers=headers).json()["approvals"]
     assert [(i["kind"], i["id"]) for i in items] == [("payment", "pay-1a2b3c4d"), ("goal", "gp-1"), ("self_dev", "sd-9")]
@@ -90,7 +90,7 @@ def test_lists_open_approvals_and_routes_decisions_to_the_existing_paths(monkeyp
 def test_refuses_what_is_not_open_and_non_boolean_answers():
     core = _core_with_pending(auth={"enabled": True})
     headers = _login(core)
-    tc = TestClient(create_app(core))
+    tc = TestClient(create_app(core), client=("127.0.0.1", 50000))
     for kind, item_id in (("payment", "pay-ffffffff"), ("goal", "gp-0"), ("wallet", "pay-1a2b3c4d"), ("payment", "../x")):
         resp = tc.post("/api/approvals/decide", headers=headers, json={"kind": kind, "id": item_id, "approve": True})
         assert resp.json()["ok"] is False

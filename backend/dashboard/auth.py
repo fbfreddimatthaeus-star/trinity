@@ -103,14 +103,18 @@ def available_methods(settings: dict[str, Any]) -> list[str]:
     return methods
 
 
-def can_modify_auth_setup(settings: dict[str, Any], session_token: str | None) -> bool:
+def can_modify_auth_setup(settings: dict[str, Any], session_token: str | None, from_this_pc: bool = False) -> bool:
     """Einrichten/Ändern von PIN oder WebAuthn-Gerät ist nur erlaubt, wenn
     noch NICHTS eingerichtet ist (allererster Besuch) ODER der Aufrufer
     bereits eine gültige Session hat — sonst könnte irgendwer im selben
     LAN sich einfach selbst eine neue PIN setzen und den Zugang
-    übernehmen."""
+    übernehmen.
+
+    Security-Review 2026-11-11 (auf Nutzer-Anweisung): den allerersten Zugang richtet nur dieser PC ein
+    (`from_this_pc`, Verbindung von 127.0.0.1/::1). Seit die Anmeldung auch Selbstentwicklungs-Vorschläge freigibt,
+    hätte sonst wer zuerst im WLAN war, die PIN gesetzt und Code genehmigt."""
     if not is_configured(settings):
-        return True
+        return bool(from_this_pc)
     return is_valid_session(session_token)
 
 
