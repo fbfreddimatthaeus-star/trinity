@@ -267,3 +267,32 @@ def test_code_start_returns_at_once_so_the_terminal_can_answer_questions(tmp_pat
     while not any(m.get("type") == "code_done" for m in sent) and _time.monotonic() < end:
         _time.sleep(0.05)
     assert [m["answer"] for m in sent if m.get("type") == "code_done"] == ["fertig"]
+
+
+def test_security_review_symlinks_control_chars_and_revoked_access(tmp_path):
+    """Security-Review 2026-11-11: Suche folgt keiner Verknüpfung hinaus, Steuerzeichen nie, entzogene Freigabe sofort."""
+    import os
+
+    outside = tmp_path / "draussen"
+    outside.mkdir()
+    (outside / "geheim.txt").write_text("PASSWORT=123", encoding="utf-8")
+    project = tmp_path / "projekt"
+    project.mkdir()
+    link = project / "link"
+    try:
+        os.symlink(outside, link, target_is_directory=True)
+    except OSError:
+        link = None                                    # ohne Symlink-Recht: nur der Rest
+    s, _ = session(project, FakeLocal({}))
+    if link is not None:
+        assert "PASSWORT" not in s._search({"pattern": "PASSWORT"})
+    asked = []
+    s.confirm = lambda r: asked.append(r) or True
+    assert "Steuerzeichen" in s._run({"command": "echo ok\x1b[2K\rdir"}) and asked == []
+    assert "Steuerzeichen" in s._run({"command": "dir\ndel /q x"}) and asked == []
+    assert cli._clean("echo\x1b[2Kx\r") == "echo\\x1b[2Kx\\x0d"
+    s.settings["file_access"]["folders"] = []         # im HUD entzogen
+    with pytest.raises(code_agent.CodeAgentError):
+        s.run("x")
+    with pytest.raises(code_agent.CodeAgentError):
+        s._change(project / "a.py", "x = 1\n")

@@ -1372,5 +1372,9 @@ Gesucht wurden alle Adressen im Code, die nicht auf diesem PC liegen (Backend, E
   - Mit qwen2.5:7b sind mehrstufige Aufgaben über viele Dateien unzuverlässig. Empfohlen ist `qwen2.5-coder:14b` (ca. 9 GB, nicht geladen; Laden über `ollama pull`, deine Entscheidung).
   - Die Modellantwort läuft nicht live mit, nur die Schritte.
   - Die Sitzung endet mit dem Terminal.
-- **Tests:** `test_code_agent.py` (12), `test_setup_build.py` (+1), `electron/test/file-access.test.js` (2).
+- **Sicherheits-Review des Commits** (drei Befunde, alle behoben, Test `test_security_review_symlinks_control_chars_and_revoked_access`):
+  1. Die Suche folgte Verknüpfungen aus dem Projekt hinaus. Jetzt wird jeder Treffer aufgelöst und nur innerhalb des Projekts gelesen.
+  2. Steuerzeichen hätten die Rückfrage fälschen können. Befehle mit Steuerzeichen oder Zeilenumbruch laufen nie, die Anzeige macht sie sichtbar, und der Diff wird ganz gezeigt (über 200.000 Zeichen keine Rückfrage, sondern kleinere Schritte).
+  3. Eine entzogene Freigabe galt in einer offenen Sitzung weiter. Jetzt wird sie bei jedem Auftrag und vor jeder Änderung frisch geprüft.
+- **Tests:** `test_code_agent.py` (13), `test_setup_build.py` (+1), `electron/test/file-access.test.js` (2). Backend 3248, Electron 451.
 - **Nächster Schritt:** Setup aus diesem Stand bauen und auf diesem PC durchinstallieren (Kunden-Test).

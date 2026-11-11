@@ -34,6 +34,13 @@ class Disconnected(Exception):
     pass
 
 
+def _clean(text) -> str:
+    """Security-Review 11.11.: Steuerzeichen (ESC, CR, …) sichtbar machen — eine Rückfrage darf nichts anderes zeigen,
+    als ausgeführt wird."""
+    return "".join(ch if ch in "\t" or (ord(ch) >= 0x20 and not 0x7f <= ord(ch) <= 0x9f) else f"\\x{ord(ch):02x}"
+                   for ch in str(text or ""))
+
+
 def _settings_value(path: str, default):
     try:
         node = json.loads((ROOT / "config" / "settings.json").read_text(encoding="utf-8-sig"))
@@ -127,14 +134,15 @@ class Client:
 
     def confirm(self, request: dict) -> None:
         if request.get("kind") == "write":
-            _say(f"\n{BOLD}{'Neue Datei' if request.get('new_file') else 'Änderung'}: {request.get('path')}{RESET}")
-            for line in str(request.get("diff") or "").splitlines()[:400]:
+            _say(f"\n{BOLD}{'Neue Datei' if request.get('new_file') else 'Änderung'}: {_clean(request.get('path'))}{RESET}")
+            for raw in str(request.get("diff") or "").split("\n"):          # ganz, nie gekürzt
+                line = _clean(raw.rstrip("\r"))
                 color = GREEN if line.startswith("+") and not line.startswith("+++") else \
                     RED if line.startswith("-") and not line.startswith("---") else DIM if line.startswith("@@") else ""
                 _say(line, color)
             ok = self.ask_yes("Übernehmen?")
         else:
-            _say(f"\n{BOLD}Befehl:{RESET} {request.get('command')}")
+            _say(f"\n{BOLD}Befehl:{RESET} {_clean(request.get('command'))}")
             ok = self.ask_yes("Ausführen?")
         self.send({"type": "code_confirm", "id": request.get("id"), "ok": ok})
 

@@ -44,6 +44,8 @@ SKIP_DIRS = {".git", "node_modules", "venv", ".venv", "__pycache__", ".tts_model
              "dist", "build", ".selfdev", ".mypy_cache", ".pytest_cache"}
 MAX_READ_CHARS = 12000
 MAX_OBSERVATION = 6000
+MAX_DIFF = 200_000          # was der Nutzer bestätigt, sieht er ganz — größere Änderungen nicht über eine Rückfrage
+CONTROL_CHARS = re.compile(r"[\x00-\x08\x0a-\x1f\x7f-\x9f]")   # nur Tab erlaubt, auch kein Zeilenumbruch
 BLOCKED_COMMANDS = re.compile(
     r"\bgit\s+push\b|\bformat\s+[a-z]:|\bshutdown\b|\b(rd|rmdir)\s+/s\b|\bdel\s+(/[a-z]\s+)*/s\b|\brm\s+-[a-z]*r[a-z]*f"
     r"|\bRemove-Item\b.*-Recurse|\breg\s+delete\b|\bdiskpart\b|\bcipher\s+/w", re.IGNORECASE)
@@ -288,11 +290,17 @@ class CodeSession:
             if len(hits) >= 50:
                 hits.append("… (mehr Treffer)")
                 break
-            if not path.is_file() or any(part in SKIP_DIRS for part in path.relative_to(self.root).parts) \
-                    or file_access.is_secret_file(path) or path.stat().st_size > 2_000_000:
+            try:
+                real = path.resolve()          # Security-Review 11.11.: Verknüpfungen nie aus dem Projekt hinaus folgen
+            except (OSError, RuntimeError):
+                continue
+            if (real != self.root and self.root not in real.parents) or not real.is_file() \
+                    or any(part in SKIP_DIRS for part in path.relative_to(self.root).parts) \
+                    or file_access.is_secret_file(path) or file_access.is_secret_file(real) \
+                    or real.stat().st_size > 2_000_000:
                 continue
             try:
-                text = self._read_text(path)
+                text = self._read_text(real)
             except (CodeAgentError, OSError):
                 continue
             for n, line in enumerate(text.splitlines(), 1):
@@ -302,7 +310,15 @@ class CodeSession:
                         break
         return "\n".join(hits) or "keine Treffer"
 
+    def _refresh_rule(self) -> None:
+        """Security-Review 11.11.: eine entzogene oder geänderte Freigabe gilt sofort, auch in einer offenen Sitzung."""
+        rule = file_access.rule_for(self.settings, self.root)
+        if rule is None:
+            raise CodeAgentError(f"Der Zugriff auf {self.root} wurde entzogen.")
+        self.rule = rule
+
     def _change(self, path: Path, new: str) -> str:
+        self._refresh_rule()
         if not self.rule.write:
             return "Ändern ist in diesem Ordner nicht freigegeben (Settings → Dateizugriff) — beschreib die Änderung stattdessen."
         old = self._read_text(path) if path.exists() else None
@@ -310,7 +326,9 @@ class CodeSession:
             return "keine Änderung nötig"
         diff = "".join(difflib.unified_diff((old or "").splitlines(keepends=True), new.splitlines(keepends=True),
                                             fromfile=f"a/{self._rel(path)}", tofile=f"b/{self._rel(path)}"))
-        if not self.confirm({"kind": "write", "path": self._rel(path), "diff": diff[:20000], "new_file": old is None}):
+        if len(diff) > MAX_DIFF:
+            return f"Die Änderung ist zu groß für eine Rückfrage ({len(diff)} Zeichen Diff) — teil sie in kleinere Schritte."
+        if not self.confirm({"kind": "write", "path": self._rel(path), "diff": diff, "new_file": old is None}):
             return ("Der Nutzer hat die Änderung abgelehnt, die Datei ist UNVERÄNDERT. Frag nicht noch einmal dasselbe; "
                     "schlag etwas anderes vor oder beende ehrlich.")
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -341,6 +359,9 @@ class CodeSession:
         command = str(args.get("command") or "").strip()
         if not command:
             return "command fehlt"
+        if CONTROL_CHARS.search(command):
+            self.commands.append({"command": repr(command)[:200], "result": "gesperrt"})
+            return "Befehle mit Steuerzeichen führe ich nie aus."
         if BLOCKED_COMMANDS.search(command):
             self.commands.append({"command": command, "result": "gesperrt"})
             return "Diesen Befehl führe ich nie aus (git push oder löscht/formatiert großflächig)."
@@ -417,6 +438,7 @@ class CodeSession:
     def run(self, task: str) -> dict:
         started = time.monotonic()
         self.cancel.clear()
+        self._refresh_rule()
         chain = self._chain()
         if not chain.candidates("orchestrator"):
             raise CodeAgentError("Kein Modell für Trinitys Orchestrator erreichbar — läuft Ollama?")
