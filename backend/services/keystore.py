@@ -177,6 +177,65 @@ class PassphraseStore:
         return True
 
 
+INSTANCE_FILE = __import__("pathlib").Path(__file__).resolve().parents[2] / "config" / "instance_id"
+
+
+class _PerInstallation:
+    """Datenverlust-Befund 2026-11-11: Alle Installationen eines Windows-Benutzers teilten „Trinity/<Pfad>“. Die
+    Probe-Installation vom 09.11. speicherte ihre leeren Slots — und `extract` löschte damit Groq-, Gemini- und
+    Telegram-Schlüssel der echten Installation; ein zweites Wallet hätte die Wiederherstellungs-Wörter überschrieben.
+
+    Jetzt hat jede Installation „Trinity/<ID>/<Pfad>“ (ID zufällig, in config/instance_id, nicht in Git — ein frischer
+    Klon oder eine Portable-Instanz bekommt eine eigene, ein verschobener Ordner behält sie). Alte gemeinsame Einträge
+    werden nur noch GELESEN und einmal in den eigenen Namensraum übernommen; gelöscht oder überschrieben wird nur der
+    eigene."""
+
+    def __init__(self, inner):
+        self.inner = inner
+        self._instance: str | None = None
+
+    def instance(self) -> str:
+        if self._instance is None:
+            import secrets
+
+            try:
+                value = INSTANCE_FILE.read_text(encoding="ascii").strip()
+            except OSError:
+                value = ""
+            if not (len(value) == 12 and all(c in "0123456789abcdef" for c in value)):
+                value = secrets.token_hex(6)
+                INSTANCE_FILE.parent.mkdir(parents=True, exist_ok=True)
+                INSTANCE_FILE.write_text(value, encoding="ascii")
+            self._instance = value
+        return self._instance
+
+    def own(self, shared_target: str) -> str:
+        return f"{TARGET_PREFIX}{self.instance()}/{shared_target[len(TARGET_PREFIX):]}"
+
+    def get(self, shared_target: str) -> str | None:
+        """Eigener Eintrag, sonst der alte gemeinsame — nur lesen. Übernommen wird er erst, wenn diese Installation ihre
+        echte settings.json speichert (extract, persist=True); Sandkästen und Tests schreiben so nie etwas."""
+        value = self.inner.get(self.own(shared_target))
+        return value if value is not None else self.inner.get(shared_target)
+
+    def get_own(self, shared_target: str) -> str | None:
+        return self.inner.get(self.own(shared_target))
+
+    def set(self, shared_target: str, value: str) -> bool:
+        return self.inner.set(self.own(shared_target), value)
+
+    def delete(self, shared_target: str) -> bool:
+        return self.inner.delete(self.own(shared_target))  # nie den gemeinsamen — er kann einer anderen gehören
+
+    def purge(self, shared_target: str) -> bool:
+        """Deinstallation: den eigenen Eintrag, den alten gemeinsamen nur, wenn er genau dem eigenen Wert entspricht."""
+        own_value = self.inner.get(self.own(shared_target))
+        removed = own_value is not None and self.inner.delete(self.own(shared_target))
+        if own_value is not None and self.inner.get(shared_target) == own_value:
+            removed = self.inner.delete(shared_target) or removed
+        return removed
+
+
 def _make_backend():
     from backend.services import portable
 
@@ -185,7 +244,7 @@ def _make_backend():
     if sys.platform != "win32":
         return None
     try:
-        return _WindowsCredentials()
+        return _PerInstallation(_WindowsCredentials())
     except (OSError, AttributeError) as exc:  # Regel 10: ohne Speicher bleibt es beim bisherigen Verhalten
         logger.warning("Windows-Anmeldeinformationsverwaltung nicht nutzbar: %s", exc)
         return None
@@ -235,6 +294,7 @@ def plaintext_paths(settings: dict[str, Any]) -> list[str]:
 
 
 _unresolved: set[str] = set()      # Verweise, die ein gesperrter Speicher (Portable ohne Passphrase) nicht auflösen konnte
+_warned_missing: set[str] = set()
 
 
 def needs_passphrase() -> bool:
@@ -290,7 +350,9 @@ def resolve(settings: dict[str, Any]) -> dict[str, Any]:
             value = _backend.get(target(path)) if _backend is not None else None
             if value is None and locked:
                 _unresolved.add(path)        # gesperrt, nicht verloren — extract schreibt den Verweis zurück
-            elif value is None:
+            elif value is None and path not in _warned_missing:
+                # 2026-11-11: einmal je Schlüssel — load_settings läuft mehrmals in der Minute (4 Zeilen/min im Log)
+                _warned_missing.add(path)
                 logger.warning("Schlüssel %s fehlt in der Windows-Anmeldeinformationsverwaltung — Slot bleibt leer", path)
             _set(settings, path, value or "")
     return settings
@@ -306,11 +368,14 @@ def extract(settings: dict[str, Any], persist: bool, on_disk: dict | None = None
         return out, 0
     stored = 0
     portable_store = isinstance(_backend, PassphraseStore)
+    # 2026-11-11: nur den EIGENEN Eintrag vergleichen — ein alter gemeinsamer wird so beim ersten echten Speichern
+    # übernommen (_PerInstallation)
+    current = getattr(_backend, "get_own", _backend.get)
     for path in secret_paths(out):
         value = _get(out, path)
         if _is_secret(value):
             name = target(path)
-            if _backend.get(name) == value:
+            if current(name) == value:
                 _set(out, path, REF)             # schon so gespeichert: nicht bei jedem Speichern neu schreiben
             elif _backend.set(name, value) and _backend.get(name) == value:
                 _set(out, path, REF)
@@ -378,8 +443,10 @@ def purge(settings: dict[str, Any] | None = None) -> int:
     providers = set(KNOWN_PROVIDERS) | set((settings or {}).get("api_providers") or {})
     paths = [*FIXED_SECRET_PATHS, *(f"api_providers.{name}.api_key" for name in sorted(providers))]
     removed = 0
-    for path in paths:
-        if _backend.get(target(path)) is not None and _backend.delete(target(path)):
+    for path in paths:                           # nie die Wallet-Wörter (OWN_SECRETS) — sonst wäre das Geld weg
+        if isinstance(_backend, _PerInstallation):
+            removed += bool(_backend.purge(target(path)))   # nur diese Installation (Befund 2026-11-11)
+        elif _backend.get(target(path)) is not None and _backend.delete(target(path)):
             removed += 1
     return removed
 

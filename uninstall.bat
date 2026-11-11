@@ -55,12 +55,12 @@ if "%DRY%"=="0" (
     )
 )
 
-echo  Hinweis: Die Eintraege "Trinity/..." gelten fuer ALLE Trinity-Installationen dieses Windows-Benutzers.
-echo  Gibt es noch eine zweite Installation, dort danach die Schluessel neu eintragen.
+echo  Hinweis: Geloescht werden nur die Eintraege DIESER Installation ("Trinity/<Kennung>/...") und alte
+echo  gemeinsame Eintraege mit genau ihren Werten. Andere Trinity-Installationen behalten ihre Schluessel.
 call :ask KEYS "Geschuetzte Schluessel in der Windows-Anmeldeinformationsverwaltung - Eintraege Trinity/... - loeschen?"
 if "!KEYS!"=="1" (
     if "%DRY%"=="1" (
-        echo    [Probelauf] wuerde alle Eintraege "Trinity/..." loeschen
+        echo    [Probelauf] wuerde die Eintraege dieser Installation loeschen
     ) else if exist "venv\Scripts\python.exe" (
         "venv\Scripts\python.exe" -m backend.services.keystore purge
     ) else (

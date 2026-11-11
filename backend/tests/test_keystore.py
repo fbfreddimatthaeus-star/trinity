@@ -142,3 +142,71 @@ def test_connect_example_reads_the_protected_master_token(_fake_credentials, tmp
     monkeypatch.delenv("TRINITY_MASTER_TOKEN", raising=False)
     _fake_credentials.data[keystore.target("trinity_connect_master_token")] = "echter-token-123"
     assert connect_example.find_master_token(None) == "echter-token-123"
+
+
+# ----------------------------------------------------------------------
+# Befund 2026-11-11: eine zweite Installation löschte die Schlüssel der ersten (gemeinsames „Trinity/<Pfad>“)
+# ----------------------------------------------------------------------
+def _installation(monkeypatch, tmp_path, inner, name):
+    monkeypatch.setattr(keystore, "INSTANCE_FILE", tmp_path / name / "instance_id")
+    store = keystore._PerInstallation(inner)
+    store.instance()
+    monkeypatch.setattr(keystore, "_backend", store)
+    return store
+
+
+def test_a_second_installation_never_deletes_or_overwrites_the_first_ones_keys(monkeypatch, tmp_path):
+    inner = FakeCredentials()
+    legacy = {"Trinity/api_providers.groq.api_key": "gsk_echt", "Trinity/api_providers.gemini.api_key": "AIza_echt",
+              "Trinity/telegram.bot_token": "123:echt"}
+    inner.data.update(legacy)
+    main = _installation(monkeypatch, tmp_path, inner, "haupt")
+    resolved = keystore.resolve({"telegram": {"bot_token": keystore.REF},
+                                 "api_providers": {"groq": {"api_key": keystore.REF}, "gemini": {"api_key": keystore.REF}}})
+    assert resolved["api_providers"]["groq"]["api_key"] == "gsk_echt"            # alte Einträge gelesen …
+    assert len(inner.data) == 3                                                 # … ohne zu schreiben (Sandkästen!)
+    keystore.extract(resolved, persist=True)                                    # erst das echte Speichern übernimmt
+    assert inner.data[main.own("Trinity/api_providers.groq.api_key")] == "gsk_echt"
+
+    # die Probe-Installation vom 09.11.: frische Einstellungen mit leeren Slots, dann speichern
+    clone = _installation(monkeypatch, tmp_path, inner, "klon")
+    assert clone.instance() != main.instance()
+    keystore.extract({"telegram": {"bot_token": ""}, "trinity_connect_master_token": "neues-token",
+                      "api_providers": {"groq": {"api_key": ""}, "gemini": {"api_key": ""}}}, persist=True)
+    for target, value in legacy.items():
+        assert inner.data[target] == value                                     # nichts gelöscht
+        assert inner.data[main.own(target)] == value
+    assert "Trinity/trinity_connect_master_token" not in inner.data             # nicht in den gemeinsamen Namen
+    assert inner.data[clone.own("Trinity/trinity_connect_master_token")] == "neues-token"
+
+
+def test_wallet_words_of_another_installation_are_never_overwritten(monkeypatch, tmp_path):
+    inner = FakeCredentials()
+    _installation(monkeypatch, tmp_path, inner, "haupt")
+    assert keystore.secret_set("wallet.seed", "eins zwei drei")
+    first = dict(inner.data)
+    _installation(monkeypatch, tmp_path, inner, "zweite")
+    assert keystore.secret_set("wallet.seed", "andere woerter")
+    assert all(inner.data[k] == v for k, v in first.items())                   # das erste Wallet bleibt
+
+
+def test_purge_only_removes_this_installation_and_its_own_old_entries(monkeypatch, tmp_path):
+    inner = FakeCredentials()
+    inner.data.update({"Trinity/api_providers.groq.api_key": "gsk_echt", "Trinity/telegram.bot_token": "fremd"})
+    main = _installation(monkeypatch, tmp_path, inner, "haupt")
+    keystore.extract(keystore.resolve({"api_providers": {"groq": {"api_key": keystore.REF}}}), persist=True)
+    keystore.store("telegram.bot_token", "eigener-bot")
+    assert keystore.purge() == 2
+    assert inner.data == {"Trinity/telegram.bot_token": "fremd"}                # fremder alter Eintrag bleibt
+    assert not any(k.startswith(f"Trinity/{main.instance()}/") for k in inner.data)
+
+
+def test_instance_id_is_created_once_kept_and_repaired(monkeypatch, tmp_path):
+    path = tmp_path / "config" / "instance_id"
+    monkeypatch.setattr(keystore, "INSTANCE_FILE", path)
+    first = keystore._PerInstallation(FakeCredentials()).instance()
+    assert len(first) == 12 and path.read_text(encoding="ascii") == first
+    assert keystore._PerInstallation(FakeCredentials()).instance() == first      # verschobener Ordner behält sie
+    path.write_text("../kaputt", encoding="ascii")
+    repaired = keystore._PerInstallation(FakeCredentials()).instance()
+    assert repaired != first and len(repaired) == 12
