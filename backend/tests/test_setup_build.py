@@ -137,3 +137,6 @@ def test_uninstall_removes_the_loaded_git_but_keeps_the_local_history_unless_ask
     code = (ROOT / "tools" / "setup" / "trinity.iss").read_text(encoding="utf-8").split("[Code]", 1)[1]
     assert r"DelTree(AppDir + '\git', True, True, True);" in code
     assert r"'\.git'" not in code                     # das lokale Repo bleibt wie die anderen Nutzerdaten
+    # Git-Objekte sind schreibgeschützt: vor dem Löschen der Nutzerdaten den Schreibschutz entfernen
+    delete_all = code.split("if DeleteData then\n    begin", 1)[1].split("end;", 1)[0]
+    assert r"{sys}\attrib.exe" in delete_all and delete_all.index("attrib") < delete_all.index("DelTree(AppDir, True")

@@ -151,6 +151,10 @@ begin
     DelTree(AppDir + '\ms-playwright', True, True, True);
     DelTree(AppDir + '\git', True, True, True);         { auf Knopfdruck geladenes MinGit (git_tools.py) }
     if DeleteData then
+    begin
+      { Git markiert seine Objekte schreibgeschützt — ohne attrib bliebe .git der Selbstentwicklung liegen }
+      Exec(ExpandConstant('{sys}\attrib.exe'), '-r "' + AppDir + '\*" /s /d', '', SW_HIDE, ewWaitUntilTerminated, Code);
       DelTree(AppDir, True, True, True);
+    end;
   end;
 end;

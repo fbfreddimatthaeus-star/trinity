@@ -1460,4 +1460,19 @@ Gesucht wurden alle Adressen im Code, die nicht auf diesem PC liegen (Backend, E
   - Ohne gültige Signatur lädt Trinity nichts. `make_setup.py` signiert und baut ohne den Schlüssel nicht.
   - **⚠ Für dich:** Sichere die Schlüsseldatei an einem zweiten Ort, aber nie im Repo. Geht sie verloren, nehmen bestehende Installationen keine Updates mehr an und müssen von Hand neu installiert werden.
 - **Nebenbei:** `test_heartbeat_checks_everything_and_reports_a_problem_once` hing am echten freien Arbeitsspeicher (bei 1,6 GB frei kam „heartbeat-ram“ dazu). Jetzt ist er vom PC unabhängig.
-- **Nächster Schritt:** Setup neu bauen und durchtesten (Paket-Häkchen, Git laden, Update über eine lokale latest.json, Deinstallation).
+- **Echt geprüft** (Setup aus `1ce5843`, auf diesem PC installiert, Mikrofon aus, stumm, Test-Vault):
+  - **Paket-Häkchen:** Die Installation mit kokoro und Video-Analyse dauerte 327 s samt echtem Download. Die kokoro-Modelldateien sind da, `kokoro_onnx` und `cv2` 5.0 lassen sich importieren, das Log meldet beide „ok“. pip und constraints.txt liegen im Programm.
+  - **Git bei Bedarf, wie ein Kunde ohne Git** (Git aus dem PATH entfernt):
+    - Vorher „nicht vorhanden“. „Git laden“ über das Backend brauchte 26 s, echte Signatur „Johannes Schindelin“ gültig.
+    - Lokales Repo „Trinity Beta 11.11.2026 (1ce5843) (Setup)“ mit 637 Dateien, ohne Python, Git, Browser, Modelle und Logs.
+    - Ein Worktree der Selbstentwicklung ließ sich anlegen und verwerfen.
+  - **Signiertes Update** (latest.json über einen lokalen Server, Installation auf „alt“ gestellt):
+    - Erkannt, 2,44 GB geladen, Größe, SHA-256 und Signatur bestätigt.
+    - Eine latest.json mit getauschter Prüfsumme wurde abgelehnt („nicht gültig signiert“).
+    - Das geladene Setup installierte still als Update (181 s). Einstellungen, Git und Repo blieben.
+  - **Oberfläche:** Settings zeigt Dateizugriff, Selbstentwicklung („Git 2.56.0.windows.4 ist geladen …“) und Updates, keine Seitenfehler.
+  - **Deinstallation:**
+    - Schlüssel der Installation gelöscht, MinGit und PATH-Eintrag weg.
+    - Nutzerdaten samt `.git` bleiben wie vorgesehen, weil still „nein“ gilt.
+- **Dabei gefunden und behoben:** Git markiert seine Objekte schreibgeschützt. Bei „Nutzerdaten löschen“ wäre `.git` liegen geblieben, und auch mein Aufräumen scheiterte daran. Jetzt entfernt die Deinstallation vorher den Schreibschutz (`attrib -r`). Den Pfad mit „ja“ kann ich still nicht durchspielen, weil die Rückfrage dann „nein“ annimmt.
+- **Nächster Schritt:** keiner offen aus diesem Auftrag. Du entscheidest, wo latest.json und Setup-Datei liegen (Update-Adresse), und sicherst den Signaturschlüssel.
