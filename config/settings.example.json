@@ -458,5 +458,19 @@
     "fallback_idle_hours": 3,
     "max_changes": 5,
     "conclusions": true
+  },
+  "code_agent": {
+    "enabled": true,
+    "max_steps": 14,
+    "command_timeout_seconds": 120,
+    "roles": {
+      "orchestrator": ["ollama:qwen2.5:7b"],
+      "erklaeren": ["ollama:qwen2.5-coder:14b", "ollama:qwen2.5:7b"],
+      "aendern": ["ollama:qwen2.5-coder:14b", "ollama:qwen2.5:7b"],
+      "pruefen": ["ollama:qwen2.5:7b"]
+    }
+  },
+  "file_access": {
+    "folders": []
   }
 }

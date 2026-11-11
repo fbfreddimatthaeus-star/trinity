@@ -38,6 +38,7 @@ LZMAUseSeparateProcess=yes
 LZMANumBlockThreads=4
 ShowLanguageDialog=no
 CloseApplications=no
+ChangesEnvironment=yes
 
 [Languages]
 Name: "de"; MessagesFile: "compiler:Languages\German.isl"
@@ -47,6 +48,7 @@ de.WelcomeLabel2=Dieses Programm installiert Trinity, deinen persönlichen KI-As
 
 [Tasks]
 Name: "desktopicon"; Description: "Symbol auf dem Desktop anlegen"; GroupDescription: "Zusätzliche Symbole:"
+Name: "addtopath"; Description: "Befehl „trinity“ in jedem Terminal (Coding im Projektordner)"; GroupDescription: "Terminal:"
 
 [Files]
 Source: "{#StageDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
@@ -55,12 +57,42 @@ Source: "{#StageDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs c
 Name: "{autoprograms}\Trinity"; Filename: "{app}\python\pythonw.exe"; Parameters: "-m backend.launcher"; WorkingDir: "{app}"; IconFilename: "{app}\trinity.ico"; Comment: "Trinity starten"
 Name: "{autodesktop}\Trinity"; Filename: "{app}\python\pythonw.exe"; Parameters: "-m backend.launcher"; WorkingDir: "{app}"; IconFilename: "{app}\trinity.ico"; Comment: "Trinity starten"; Tasks: desktopicon
 
+[Registry]
+; Benutzer-PATH: nur anhängen, wenn der Programmordner noch fehlt; die Deinstallation nimmt ihn wieder heraus
+Root: HKCU; Subkey: "Environment"; ValueType: expandsz; ValueName: "Path"; ValueData: "{olddata};{app}"; Check: NeedsAddPath(ExpandConstant('{app}')); Tasks: addtopath
+
 [Run]
 Filename: "{app}\python\pythonw.exe"; Parameters: "-m backend.launcher"; WorkingDir: "{app}"; Description: "Trinity jetzt starten"; Flags: postinstall nowait skipifsilent
 
 [Code]
 var
   DeleteData: Boolean;
+
+function NeedsAddPath(Dir: String): Boolean;
+var
+  Current: String;
+begin
+  if not RegQueryStringValue(HKEY_CURRENT_USER, 'Environment', 'Path', Current) then
+    Result := True
+  else
+    Result := Pos(';' + Uppercase(Dir) + ';', ';' + Uppercase(Current) + ';') = 0;
+end;
+
+procedure RemoveFromPath(Dir: String);
+var
+  Current: String;
+  At: Integer;
+begin
+  if not RegQueryStringValue(HKEY_CURRENT_USER, 'Environment', 'Path', Current) then
+    exit;
+  Current := ';' + Current + ';';
+  At := Pos(';' + Uppercase(Dir) + ';', Uppercase(Current));
+  if At = 0 then
+    exit;
+  Delete(Current, At, Length(Dir) + 1);
+  Current := Copy(Current, 2, Length(Current) - 2);
+  RegWriteExpandStringValue(HKEY_CURRENT_USER, 'Environment', 'Path', Current);
+end;
 
 { Alle Prozesse aus dem Programmordner beenden (Backend, Supervisor, Oberfläche), damit Dateien frei werden. }
 procedure StopTrinity(AppDir: String);
@@ -102,6 +134,7 @@ begin
   end;
   if CurUninstallStep = usPostUninstall then
   begin
+    RemoveFromPath(AppDir);
     { was Trinity beim Laufen im Programm angelegt hat (__pycache__, Modelle, Browser) }
     DelTree(AppDir + '\backend', True, True, True);
     DelTree(AppDir + '\python', True, True, True);

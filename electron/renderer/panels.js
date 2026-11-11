@@ -349,10 +349,33 @@
         h("div", { class: "sp-row" }, [sentence, minutes, enable])
       );
     }
+    // 2026-11-11: Dateizugriff — welche Ordner Trinity lesen/ändern darf und ob Cloud-Modelle Inhalte sehen (file_access.py)
+    function renderFileAccess(box, folders, ctx) {
+      clear(box);
+      if (!folders.length) box.append(h("div", { class: "sp-empty", text: "Noch kein Ordner freigegeben." }));
+      for (const folder of folders) {
+        const save = (patch) => ctx.send({ type: "file_access_add", path: folder.path, write: folder.write, cloud: folder.cloud, ...patch });
+        const write = switchInput(folder.write, (on) => save({ write: on }), `Ändern in ${folder.path}`);
+        const cloud = switchInput(folder.cloud, (on) => save({ cloud: on }), `Cloud für ${folder.path}`);
+        box.append(h("div", { class: "sp-row between" }, [
+          h("div", { class: "sp-grow" }, [h("div", { text: folder.path }),
+            h("div", { class: "sp-muted sp-small", text: "Lesen immer · Ändern nur mit Rückfrage · Cloud: Inhalte dürfen zu Cloud-Modellen (durch die Datenschleuse)" })]),
+          h("label", { class: "sp-small", text: "Ändern" }), write.el,
+          h("label", { class: "sp-small", text: "Cloud" }), cloud.el,
+          h("button", { class: "sp-btn", type: "button", text: "Entziehen",
+            on: { click: () => ctx.send({ type: "file_access_remove", path: folder.path }) } }),
+        ]));
+      }
+      const input = h("input", { class: "sp-input sp-grow", type: "text",
+        attrs: { "aria-label": "Ordner freigeben", placeholder: "C:\\Projekte\\mein-projekt", maxlength: "260", autocomplete: "off" } });
+      box.append(h("div", { class: "sp-row" }, [input, h("button", { class: "sp-btn", type: "button", text: "Freigeben (nur lesen)",
+        on: { click: () => input.value.trim() && ctx.send({ type: "file_access_add", path: input.value.trim(), write: false, cloud: false }) } })]));
+    }
     register("settings", {
       title: "Settings",
       subtitle: "Features einzeln an- und abschalten (config/settings.json)",
-      messages: ["settings_info", "settings_saved", "diagnostics_result", "dev_mode_info", "dev_mode_result"],
+      messages: ["settings_info", "settings_saved", "diagnostics_result", "dev_mode_info", "dev_mode_result",
+        "file_access_info", "file_access_saved"],
       onConnected(ctx) {
         ctx.send({ type: "dev_mode_get" });       // die Anzeige in der Kopfzeile gilt auch bei geschlossenem Panel
       },
@@ -372,7 +395,9 @@
         });
         const devBox = h("div", { class: "sp-list" }, [h("div", { class: "sp-empty", text: "Lade …" })]);
         const devStatus = h("div", { class: "sp-status" });
-        settingsRefs = { list, statusLine, diagStatus, diagOpen, devBox, devStatus };
+        const fileBox = h("div", { class: "sp-list" }, [h("div", { class: "sp-empty", text: "Lade …" })]);
+        const fileStatus = h("div", { class: "sp-status" });
+        settingsRefs = { list, statusLine, diagStatus, diagOpen, devBox, devStatus, fileBox, fileStatus };
         const setupBtn = h("button", {
           class: "sp-btn", type: "button", text: "Einrichtungsassistent öffnen",
           on: { click: () => ctx.api?.openSetup?.("all") },
@@ -398,6 +423,7 @@
           section("System", [h("div", { class: "sp-row" }, [setupBtn, restartBtn]),
             h("div", { class: "sp-muted", text: "API-Keys der Cloud-Provider stehen im Models-Panel." })]),
           section("Entwicklermodus", [devBox, devStatus]),
+          section("Dateizugriff", [h("div", { class: "sp-muted", text: "Ordner, in denen Trinity lesen darf — zum Beispiel für das Coding im Terminal (Befehl trinity). Nicht freigegebene Ordner bleiben gesperrt." }), fileBox, fileStatus]),
           section("Hilfe bei Problemen", [
             h("div", { class: "sp-muted", text: "Eine ZIP-Datei mit Logs und Versionen zum Verschicken — ohne API-Keys, Tokens und Gesprächsverlauf." }),
             h("div", { class: "sp-row" }, [diagBtn, diagOpen]), diagStatus,
@@ -405,6 +431,7 @@
         );
         ctx.send({ type: "settings_get" });
         ctx.send({ type: "dev_mode_get" });
+        ctx.send({ type: "file_access_get" });
       },
       onMessage(data, ctx) {
         if (data.type === "dev_mode_info") window.TrinityDevMode?.apply(document, data);
@@ -415,6 +442,11 @@
         }
         if (data.type === "dev_mode_result") {
           status(settingsRefs.devStatus, data.message || "", data.ok ? "ok" : "err");
+          return;
+        }
+        if (data.type === "file_access_info" || data.type === "file_access_saved") {
+          renderFileAccess(settingsRefs.fileBox, data.folders || [], ctx);
+          if (data.type === "file_access_saved") status(settingsRefs.fileStatus, data.message || "", data.ok ? "ok" : "err");
           return;
         }
         if (data.type === "diagnostics_result") {

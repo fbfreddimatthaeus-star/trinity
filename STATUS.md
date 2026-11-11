@@ -1305,4 +1305,72 @@ Gesucht wurden alle Adressen im Code, die nicht auf diesem PC liegen (Backend, E
 - **Grenzen der Setup-Installation:**
   - Keine Selbstentwicklung (sie braucht Git und einen Quellordner), kein `update.bat` und keine optionalen Pakete.
   - Nicht signiert: SmartScreen warnt.
-- **Nächster Schritt:** Funktionsprüfung (Live-Läufe), dann Setup aus dem fertigen Stand bauen und auf diesem PC durchinstallieren.
+- **Nächster Schritt:** siehe die zwei Abschnitte unten.
+
+### 2026-11-11 — Funktionsprüfung vor dem Setup (Nutzer-Auftrag „prüfe alle Funktionen“)
+
+- **Suiten:** Backend 3247, Electron 451 bestanden (mit dem CLI unten).
+- **Voice Loop** (`voice_loop_check.py`, 5 Zyklen): 5/5, 23–33 s je Zyklus. Nur die Modellgrammatik fiel auf („ich geht's gut“).
+- **Stimmen** (`stimme_check.py`):
+  - Englisch kokoro: Wortfehler 0 / 0 / 16,7 %.
+  - Deutsch Hedda: 0 %.
+  - Wake-Word: 11/12 erkannt, 0/15 Fehlalarme.
+- **HUD** (`cdp_check.py`, Sandkasten): 24/24, alle 13 Panels, Chat, Anhänge, keine Seitenfehler. Grenze des Checks: Er zählt die Antwort zur Datei schon beim ersten Wort.
+- **„Schließe App“** und **Supervisor-Revert** (9 s) bestanden.
+- **Fähigkeiten-Lauf** komplett (`results/2026-11-11_faehigkeiten`): 87/95. Fehlschläge:
+  - a01, a03, a07, i07 „route“: Groq-Schlüssel fehlt, lief lokal. a01 enthielt dazu den lokalen Faktenfehler „neun Planeten“ (acht aufgezählt).
+  - f01: Bildschirm-Beschreibung erfunden. Gelaufen ist `llava:13b` aus deiner echten settings.json; Kunden bekommen `qwen3-vl:8b`.
+  - j02: „gründlich nachdenken“ über Colibri, das in deiner settings.json an ist, aber nicht läuft. Bei Kunden ist es aus.
+  - d06: Die englische Frage bekam die deutsche Meldung des Benchmark-Stubs (`linie_s/s2_backend.py`, Maßstab, nicht geändert).
+- **Lange Sitzung** komplett (`results/2026-11-11_lange_sitzung`): 124/131, 0 erfunden, 0 Floskeln, 0 Sie-Form, mindestens 3,2 GB frei. Fehlschläge:
+  - b01, b02, b04, d07 „route“ (Groq), m11 „file_route“ (Gemini fehlt, die Antwort war richtig).
+  - b06: „2,962 Meter“, also das englische Tausender-Komma vom lokalen Modell.
+  - m17: Die Rechnung las llava als 863,50 statt 83,50.
+- **Ergebnis:** Im Kern kein Programmfehler. Gefunden und behoben wurden nur Fehler im neuen CLI (unten).
+- **Für dich:**
+  - in deinem Trinity das Bildmodell auf qwen3-vl umstellen (Panel Models),
+  - Colibri ausschalten oder starten,
+  - die Schlüssel für Groq und Gemini neu eintragen.
+
+### 2026-11-11 — Coding im Terminal (`trinity`) und Dateizugriff (Nutzer-Auftrag)
+
+- **Dein Auftrag:** „ein CLI-Tool, eher fürs Coding wie Claude Code“.
+- **Deine Antworten:**
+  - Modelle frei einstellbar, lokal und Cloud, mit Hierarchien und Zuordnungen je Aufgabe. Ein Orchestrator berichtet an Trinitys Orchestrator.
+  - Lesen frei, alles andere mit Rückfrage.
+  - Es antwortet an den Trinity-Orchestrator, der die Prompts nach der Aufgabe gibt.
+  - Gespräch im Projekt und Einzelauftrag, als Teil des laufenden Trinity.
+  - Dazu eine Einstellung für Zugang und Rechte von Trinity an lokalen und Cloud-Dateien.
+- **Offen gebliebene Fragen** (Standard galt): Rückfrage im Terminal, Verbindung wie die Oberfläche, `trinity` per Häkchen im Setup in den PATH.
+- **Annahme zu „Cloud-Dateien“:** je freigegebenem Ordner die Frage, ob Inhalte daraus an Cloud-Modelle gehen dürfen. Cloud-Sync-Ordner wie OneDrive sind lokale Ordner und werden genauso freigegeben. Online-Speicher direkt (OneDrive- oder Google-API) ist nicht gebaut.
+- **Gebaut:**
+  - **`backend/services/file_access.py`:**
+    - Ordner-Freigaben in `file_access.folders`: lesen immer, `write` = ändern mit Rückfrage, `cloud` = Cloud-Modelle dürfen Inhalte sehen. Ein Unterordner erbt die Regel.
+    - Nie freigebbar: Laufwerkswurzel, ganzer Benutzerordner, Windows- und Programmordner, Trinitys `config`.
+    - Nie gelesen: `.env`, Schlüssel- und Zertifikatsdateien, `ws_token`, `keys.enc`.
+    - Die Datenschleuse ist unverändert, die Einstellung schränkt nur zusätzlich ein.
+  - **`backend/agents/code_agent.py`:**
+    - Trinitys Orchestrator (Rolle `orchestrator`) plant 1–4 Schritte mit den Rollen `erklaeren`, `aendern` und `pruefen` und fasst am Ende zusammen.
+    - Jede Rolle hat eine Modell-Kette (`code_agent.roles`, `anbieter:modell`): das erste erreichbare Modell gewinnt, sonst das nächste. Cloud nur bei `cloud: true` und immer über `CloudLLMService` mit der Datenschleuse.
+    - Werkzeuge: list, read, search, write, replace, run, done. Jede Änderung zeigt einen Diff und fragt, jeder Befehl fragt ebenfalls.
+    - Nie `git push` und nie großflächiges Löschen. Befehle laufen mit dem PATH bzw. venv des Terminals. Mit `/undo` lässt sich zurücknehmen.
+    - Welche Dateien geändert wurden und welche Befehle mit welchem Ergebnis liefen, meldet der Code und nicht das Modell.
+  - **`backend/cli.py` und `trinity.cmd`:** Sitzung (`trinity`), Einzelauftrag (`trinity "…"`, auch per Pipe), `--rollen`, `--rolle`, `--zugriff`, `--freigeben`, `--entziehen`. Ohne Terminal-Eingabe gilt jede Rückfrage als nein.
+  - **Rest:**
+    - `main.py`: WS-Handler `code_*` und `file_access_*`, abschaltbar mit `code_agent.enabled` (Regel 9), Eintrag in interactions.json (Regel 3).
+    - HUD: Settings → Dateizugriff.
+    - Setup: Häkchen „Befehl trinity in jedem Terminal“ (Benutzer-PATH, die Deinstallation nimmt ihn wieder heraus).
+- **Im Live-Test gefunden und behoben** (Sandkasten, qwen2.5:7b, Testprojekt mit Fehler):
+  1. Die Antwort auf „Freigeben“ trug den falschen Typ (`**info` überschrieb ihn).
+  2. **Verklemmung:** Der Handler wartete auf den ganzen Auftrag. Das „j“ der Rückfrage kam deshalb erst danach an, zweimal 600 s ins Leere, die Datei blieb unverändert, und das Modell behauptete trotzdem Erfolg. Jetzt läuft der Auftrag im eigenen Thread, die Fakten kommen vom Code. Test `test_code_start_returns_at_once_so_the_terminal_can_answer_questions`.
+  3. Das Modell setzte den Ordnernamen vor die Pfade. Das wird jetzt toleriert, und die Dateiliste geht gleich mit.
+  4. Befehle liefen mit dem PATH des Backends statt dem des Terminals.
+- **Live danach:**
+  - Frage „Was macht calc.py?“: richtig, 8 s.
+  - „test_add schlägt fehl, beheben, pytest laufen lassen“: Plan in 2 Schritten, Diff `a - b` → `a + b`, nach „j“ gespeichert. pytest lief, Exit-Code 1, weil in der Testumgebung `python` nicht im PATH ist; das wurde ehrlich gemeldet. 24 s insgesamt. `/undo` setzte zurück.
+- **Grenzen:**
+  - Mit qwen2.5:7b sind mehrstufige Aufgaben über viele Dateien unzuverlässig. Empfohlen ist `qwen2.5-coder:14b` (ca. 9 GB, nicht geladen; Laden über `ollama pull`, deine Entscheidung).
+  - Die Modellantwort läuft nicht live mit, nur die Schritte.
+  - Die Sitzung endet mit dem Terminal.
+- **Tests:** `test_code_agent.py` (12), `test_setup_build.py` (+1), `electron/test/file-access.test.js` (2).
+- **Nächster Schritt:** Setup aus diesem Stand bauen und auf diesem PC durchinstallieren (Kunden-Test).

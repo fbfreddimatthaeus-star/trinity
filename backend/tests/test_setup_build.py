@@ -109,3 +109,12 @@ def test_setup_script_installs_per_user_and_never_deletes_the_vault():
     assert 'Filename: "{app}\\python\\pythonw.exe"; Parameters: "-m backend.launcher"' in iss
     assert "keystore purge" in iss and "MB_DEFBUTTON2, IDNO" in iss    # stille Deinstallation behält alles
     assert "vault" not in iss.split("[Code]", 1)[1].lower().replace("(vault)", "")
+
+
+def test_setup_puts_trinity_on_the_user_path_and_takes_it_back():
+    iss = (ROOT / "tools" / "setup" / "trinity.iss").read_text(encoding="utf-8")
+    assert 'ValueName: "Path"; ValueData: "{olddata};{app}"' in iss and "Tasks: addtopath" in iss
+    assert "NeedsAddPath(ExpandConstant('{app}'))" in iss and "RemoveFromPath(AppDir);" in iss
+    assert "ChangesEnvironment=yes" in iss
+    cmd = (ROOT / "trinity.cmd").read_bytes().decode("ascii")
+    assert "\r\n" in cmd and '-m backend.cli %*' in cmd and 'set "PYTHONPATH=%~dp0"' in cmd

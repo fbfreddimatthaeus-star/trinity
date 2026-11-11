@@ -14,6 +14,7 @@ Der einfachste Weg, so wie Kunden Trinity bekommen:
 4. Am Ende „Trinity jetzt starten“. Es öffnet sich direkt Trinitys Fenster, ohne Konsolenfenster, und beim ersten Mal der **Einrichtungsassistent** (siehe [Erster Start](#erster-start)). Fehlt Ollama, installiert der Assistent es auf Knopfdruck und lädt das Sprachmodell.
 
 - **Beenden:** im Infobereich (Symbol unten rechts) „Beenden“. Das beendet auch den Hintergrund-Teil.
+- **Terminal:** Das Häkchen „Befehl trinity in jedem Terminal“ (Standard an) macht das [Coding im Terminal](#coding-im-terminal-trinity) überall verfügbar.
 - **Aktualisieren:** das neue Setup über die alte Installation laufen lassen. Einstellungen, Schlüssel, Erweiterungen, Logs und der Gedächtnis-Ordner bleiben.
 - **Deinstallieren:** Windows-Einstellungen → Apps → Trinity. Die Deinstallation fragt, ob Einstellungen, Schlüssel, Erweiterungen und Logs mit gelöscht werden sollen (Standard: nein). Den Gedächtnis-Ordner löscht sie nie.
 - **Noch nicht in der Setup-Installation:** die Selbstentwicklung (sie braucht Git und einen Quellordner), `update.bat` und die optionalen Pakete (XTTS, Bild-Generierung, Video-Analyse).
@@ -74,6 +75,23 @@ Außerdem hilfreich: ca. **10 GB freier Arbeitsspeicher** für das Standard-Mode
 Zum Beenden: „Beenden“ im Infobereich-Menü wählen und das Fenster **Trinity Backend** schließen.
 
 **Entwicklermodus:** Die Selbstentwicklung legt normalerweise nur Erweiterungen an. Eine Fehlerbehebung am eigenen Programmkern schlägt Trinity nur im Entwicklermodus vor. Du schaltest ihn im Panel **Settings → Entwicklermodus** ein: Warnung lesen, den angezeigten Satz eintippen und einen Zeitraum wählen (30 Minuten bis 4 Stunden). Solange er an ist, steht oben rechts „Entwicklermodus noch … min“. Er endet von selbst oder mit „Ausschalten“. Jede Änderung braucht weiter deine Genehmigung per Telegram.
+
+## Coding im Terminal (`trinity`)
+
+Im Projektordner `trinity` tippen. Das öffnet eine Sitzung, in der du Trinity Fragen zum Code stellst oder Aufgaben gibst. Ein einzelner Auftrag geht direkt: `trinity "schreib Tests für utils.py"`. Trinity muss dafür laufen.
+
+- **Wer arbeitet:** Trinitys Orchestrator nimmt den Auftrag an und teilt ihn in Schritte. Jeder Schritt bekommt eine Rolle: *Erklären* liest und antwortet, *Ändern* ändert Dateien und führt Befehle aus, *Prüfen* bewertet das Ergebnis. Am Ende antwortet dir der Orchestrator.
+- **Modelle je Rolle:** frei einstellbar, lokal und Cloud gemischt, als Kette. Fällt das erste Modell aus, übernimmt das nächste.
+  - Anzeigen: `trinity --rollen`.
+  - Ändern: `trinity --rolle aendern "ollama:qwen2.5-coder:14b,openrouter:poolside/laguna-s-2.1:free"`.
+  - Standard ist lokal: `qwen2.5-coder:14b` (laden mit `ollama pull qwen2.5-coder:14b`, ca. 9 GB), sonst `qwen2.5:7b`.
+- **Was Trinity darf:**
+  - Beim ersten Mal in einem Ordner fragt `trinity`, ob er freigegeben wird (nur lesen oder lesen und ändern) und ob Cloud-Modelle Inhalte daraus sehen dürfen (Standard: nein).
+  - Lesen ist im freigegebenen Ordner frei. Jede Änderung zeigt einen Diff und fragt `[j/N]`, jeder Befehl ebenso. Ohne „j“ passiert nichts.
+  - Nie: Dateien außerhalb des Ordners, Geheimnis-Dateien (`.env`, Schlüssel), `git push`.
+- **In der Sitzung:** `/undo` nimmt die letzte Änderung zurück, `/rollen` zeigt die Modelle, `/zugriff` die Freigaben, `/exit` beendet.
+- **Freigaben verwalten:** im Panel **Settings → Dateizugriff** (Ändern und Cloud je Ordner an/aus, entziehen) oder mit `trinity --zugriff`, `trinity --freigeben [--aendern] [--cloud]`, `trinity --entziehen`.
+- **Abschalten:** `"code_agent": {"enabled": false}` in `config\settings.json`.
 
 ## Aktualisieren und Deinstallieren
 

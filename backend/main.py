@@ -352,6 +352,17 @@ PANEL_WS_HANDLERS = {
     "dev_mode_get": "_ws_dev_mode_get",
     "dev_mode_enable": "_ws_dev_mode_enable",
     "dev_mode_disable": "_ws_dev_mode_disable",
+    # 2026-11-11 — Coding im Terminal (backend/cli.py) und Dateizugriff (Settings → Dateizugriff)
+    "code_open": "_ws_code_open",
+    "code_start": "_ws_code_start",
+    "code_confirm": "_ws_code_confirm",
+    "code_cancel": "_ws_code_cancel",
+    "code_undo": "_ws_code_undo",
+    "code_roles_get": "_ws_code_roles_get",
+    "code_roles_set": "_ws_code_roles_set",
+    "file_access_get": "_ws_file_access_get",
+    "file_access_add": "_ws_file_access_add",
+    "file_access_remove": "_ws_file_access_remove",
 }
 
 # Zieldatei 7.1 Kriterium 4 (2026-11-07): diese Aufgabenklassen wählt der Nutzer im Models-Panel (llm_routing)
@@ -920,6 +931,11 @@ class TrinityCore:
     async def unregister(self, ws) -> None:
         self.clients.discard(ws)
         self._display_clients.discard(ws)
+        for key in [k for k in getattr(self, "_code_sessions", {}) if k[0] == id(ws)]:
+            self._code_sessions.pop(key).cancel.set()   # Terminal zu: laufender Auftrag endet, Rückfragen = nein
+        for pending in list(getattr(self, "_code_pending", {}).values()):
+            if pending[2] == id(ws):
+                pending[0].set()
 
     async def _broadcast_async(self, message: dict) -> None:
         if not self.clients:
@@ -4092,6 +4108,155 @@ class TrinityCore:
             return {"type": "wallet_budgets", "enabled": bool(cfg_get(self.settings, "wallet.enabled", False)),
                     "budgets": budgets}
         await self._reply(ws, await self._in_executor(collect))
+
+    # 2026-11-11 (Nutzer-Auftrag): Coding im Terminal — backend/cli.py spricht hierüber mit Trinitys Orchestrator
+    def _code_send(self, ws, message: dict) -> None:
+        """Aus dem Worker-Thread an genau dieses Terminal."""
+        if self._event_loop is not None and not self._event_loop.is_closed():
+            asyncio.run_coroutine_threadsafe(self._reply(ws, message), self._event_loop)
+
+    def _code_confirm_fn(self, ws, session_id: str):
+        import secrets as _secrets
+
+        if not hasattr(self, "_code_pending"):
+            self._code_pending = {}
+
+        def confirm(request: dict) -> bool:
+            request_id = _secrets.token_hex(6)
+            event, answer = threading.Event(), {"ok": False}
+            self._code_pending[request_id] = (event, answer, id(ws))
+            self._code_send(ws, {"type": "code_confirm_request", "session": session_id, "id": request_id, **request})
+            event.wait(timeout=600)                # ohne Antwort: nein
+            self._code_pending.pop(request_id, None)
+            return bool(answer["ok"])
+        return confirm
+
+    async def _ws_code_open(self, ws, data) -> None:
+        from backend.services import file_access
+
+        if not cfg_get(self.settings, "code_agent.enabled", True):     # Regel 9
+            await self._reply(ws, {"type": "code_access", "ok": False,
+                                   "forbidden": "Coding im Terminal ist ausgeschaltet (code_agent.enabled)"})
+            return
+        cwd = str(data.get("cwd") or "")
+        rule = file_access.rule_for(self.settings, cwd) if cwd else None
+        reason = file_access.forbidden_reason(Path(cwd)) if cwd and rule is None else None
+        await self._reply(ws, {"type": "code_access", "cwd": cwd, "ok": rule is not None,
+                               "rule": rule.as_dict() if rule else None, "forbidden": reason})
+
+    async def _ws_code_start(self, ws, data) -> None:
+        from backend.agents import code_agent
+
+        session_id, task = str(data.get("session") or ""), str(data.get("task") or "").strip()
+        if not getattr(self, "_code_sessions", None):
+            self._code_sessions = {}
+        key = (id(ws), session_id)
+        if not cfg_get(self.settings, "code_agent.enabled", True):     # Regel 9
+            await self._reply(ws, {"type": "code_done", "session": session_id, "ok": False,
+                                   "error": "Coding im Terminal ist ausgeschaltet (code_agent.enabled)."})
+            return
+        try:
+            session = self._code_sessions.get(key)
+            if session is None or str(session.root) != str(Path(str(data.get("cwd") or "")).resolve()):
+                session = code_agent.CodeSession(data.get("cwd") or "", self.settings, self.local, self.cloud,
+                                                 confirm=self._code_confirm_fn(ws, session_id),
+                                                 address=(self._setup_behavior() or {}).get("address", "du"),
+                                                 emit=lambda event: self._code_send(
+                                                     ws, {"type": "code_event", "session": session_id, **event}))
+                self._code_sessions[key] = session
+        except code_agent.CodeAgentError as exc:
+            await self._reply(ws, {"type": "code_done", "session": session_id, "ok": False, "error": str(exc)})
+            return
+        if not task:
+            await self._reply(ws, {"type": "code_done", "session": session_id, "ok": False, "error": "Kein Auftrag."})
+            return
+        terminal_env = data.get("env") if isinstance(data.get("env"), dict) else {}
+        session.terminal_env = {k: str(v)[:32768] for k, v in terminal_env.items() if k in ("PATH", "VIRTUAL_ENV")}
+
+        def work() -> dict:
+            try:
+                result = session.run(task)
+                self_optimize.log_interaction(task, result["answer"], intent="code_cli",
+                                              source="code-" + ",".join(result["models"]),
+                                              meta={"changed": result["changed"], "cwd": str(session.root)})
+                return {"ok": True, **result}
+            except code_agent.CodeAgentError as exc:
+                return {"ok": False, "error": str(exc)}
+            except Exception as exc:  # noqa: BLE001 — Regel 4: das Terminal bekommt eine Antwort, kein Absturz
+                logger.exception("Coding-Auftrag fehlgeschlagen")
+                return {"ok": False, "error": f"interner Fehler ({type(exc).__name__})"}
+
+        # nicht auf den Auftrag warten: sonst bearbeitet diese Verbindung das „j“ der Rückfrage erst danach (Befund 11.11.)
+        threading.Thread(target=lambda: self._code_send(ws, {"type": "code_done", "session": session_id, **work()}),
+                         name="code-agent", daemon=True).start()
+
+    async def _ws_code_confirm(self, ws, data) -> None:  # noqa: ARG002
+        pending = getattr(self, "_code_pending", {}).get(str(data.get("id") or ""))
+        if pending is not None and pending[2] == id(ws):
+            pending[1]["ok"] = data.get("ok") is True
+            pending[0].set()
+
+    async def _ws_code_cancel(self, ws, data) -> None:
+        session = getattr(self, "_code_sessions", {}).get((id(ws), str(data.get("session") or "")))
+        if session is not None:
+            session.cancel.set()
+        for pending in list(getattr(self, "_code_pending", {}).values()):
+            if pending[2] == id(ws):
+                pending[0].set()
+
+    async def _ws_code_undo(self, ws, data) -> None:
+        session = getattr(self, "_code_sessions", {}).get((id(ws), str(data.get("session") or "")))
+        text = session.undo() if session is not None else "In dieser Sitzung wurde noch nichts geändert."
+        await self._reply(ws, {"type": "code_undo_result", "session": data.get("session"), "text": text})
+
+    async def _ws_code_roles_get(self, ws, data) -> None:  # noqa: ARG002
+        from backend.agents import code_agent
+
+        await self._reply(ws, await self._in_executor(code_agent.status_info, self.settings, self.local))
+
+    async def _ws_code_roles_set(self, ws, data) -> None:
+        from backend.agents import code_agent
+
+        specs = data.get("models")
+        specs = specs.split(",") if isinstance(specs, str) else [str(s) for s in specs or []]
+        patch, message = code_agent.roles_patch(str(data.get("role") or ""), specs)
+        ok = patch is not None and await self._in_executor(update_settings, patch)
+        if ok:
+            self.settings.setdefault("code_agent", {}).setdefault("roles", {}).update(patch["code_agent"]["roles"])
+        await self._reply(ws, {"type": "code_roles_saved", "ok": bool(ok), "message": message})
+
+    async def _ws_file_access_get(self, ws, data) -> None:  # noqa: ARG002
+        from backend.services import file_access
+
+        await self._reply(ws, {"type": "file_access_info",
+                               "folders": [rule.as_dict() for rule in file_access.rules(self.settings)]})
+
+    async def _save_file_access(self, ws, patch: dict | None, message: str) -> None:
+        from backend.services import file_access
+
+        ok = patch is not None and await self._in_executor(update_settings, patch)
+        if ok:
+            self.settings["file_access"] = {**(self.settings.get("file_access") or {}), **patch["file_access"]}
+            self_optimize.log_event("file_access", folders=len(patch["file_access"]["folders"]))
+        elif patch is not None:
+            message = "Konnte die Einstellung nicht speichern — der Zugriff ist unverändert."
+        info = {"type": "file_access_info", "folders": [rule.as_dict() for rule in file_access.rules(self.settings)]}
+        await self._reply(ws, {**info, "type": "file_access_saved", "ok": bool(ok), "message": message})
+        if ok:
+            self.broadcast(info)          # jedes HUD-Fenster zeigt den neuen Stand
+
+    async def _ws_file_access_add(self, ws, data) -> None:
+        from backend.services import file_access
+
+        patch, message = file_access.add_patch(self.settings, str(data.get("path") or ""),
+                                               data.get("write") is True, data.get("cloud") is True)
+        await self._save_file_access(ws, patch, message)
+
+    async def _ws_file_access_remove(self, ws, data) -> None:
+        from backend.services import file_access
+
+        patch, message = file_access.remove_patch(self.settings, str(data.get("path") or ""))
+        await self._save_file_access(ws, patch, message)
 
     # Zieldatei 6.4 (2026-11-10): Entwicklermodus — nur der Nutzer schaltet ihn ein (Satz + Zeitraum), Trinity nie
     async def _ws_dev_mode_get(self, ws, data) -> None:  # noqa: ARG002
