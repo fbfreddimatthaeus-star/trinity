@@ -4,27 +4,16 @@
 >
 > **Seit 2026-11-07 ist diese Datei ein Überblick über den aktuellen Stand** (Nutzer-Anweisung). Die ausführliche Historie vom 07.09. bis 07.11. (4.900 Zeilen, mit allen Messungen und Befunden) steht in Git: `git show 4a3882a:STATUS.md`. Neue Einträge kommen kurz unter „Verlauf“: Datum, Änderung, Tests, offen, nächster Schritt. Überholtes fliegt raus, statt sich zu stapeln.
 
-## Stand 2026-11-11 (Abend) — Übergabe
+## Stand 2026-11-12
 
-- **Fertig heute:**
-  - Setup-Datei für Kunden mit Inno Setup; Selbstentwicklung über Git bei Bedarf; signierte Updates über eine Update-Adresse; Paket-Seite (kokoro, Video).
-  - Coding im Terminal (`trinity`) mit Dateizugriff je Ordner.
-  - Die drei Sicherheitskern-Vorschläge samt zwei Review-Nachträgen.
-  - Fähigkeiten-Lauf 87/95 und lange Sitzung 124/131 komplett.
-  - Alles committet und gepusht. Letzte Setup-Datei: `C:\Users\Frederik\trinity-build\out\Trinity-Setup-2026-11-11.exe` (Stand `14327b1`), daneben die signierte `latest.json`.
-- **Offen zum Fixen (Claude Code):**
-  1. Die Backend-Suite lässt qwen2.5:7b in Ollama geladen: Irgendein Test spricht das echte Ollama an. Finden und abschotten (wie `_no_real_embeddings` in conftest.py).
-  2. Der Deinstaller meldet bei `/VERYSILENT` Exit-Code -1, obwohl alles entfernt ist. Ursache klären (Inno-Log `/LOG`).
-  3. Deinstallation mit „Nutzerdaten löschen = ja“ (attrib -r plus DelTree) ist ungetestet, weil die stille Deinstallation „nein“ wählt. Einmal mit Oberfläche durchklicken oder Testbau mit Standard „ja“.
-  4. Settings → „Hilfe bei Problemen“: „Ordner öffnen“ war im Screenshot sichtbar, bevor ein Diagnose-Paket existierte (`hidden` gegen die CSS von `.sp-btn`?). Prüfen.
-  5. „Bau dir eine Erweiterung, die …“ landet im normalen Chat, und das Modell tut so, als könne es das. Den self_dev-Intent für Erweiterungswünsche erkennen.
-  6. Store-Apps: „Schließe den Rechner“ direkt nach „Öffne“ findet das Fenster noch nicht. Nach einem eigenen Start kurz auf das Fenster warten.
-  7. Antworten von qwen2.5:7b: „2,962 Meter“ mit englischem Tausender-Komma, „neun Planeten“. Prüfen, ob eine Zahlen-Korrektur für deutsche Antworten trägt.
-  8. Update per Setup über eine Installation mit Kern-Änderungen aus dem Entwicklermodus überschreibt diese ohne Warnung (lokales Repo). Vor dem Update warnen.
-  9. Die Verknüpfung öffnet bei zweitem Klick ein zweites HUD (kein Single-Instance-Lock in electron/main.js).
-  10. Der Starter beendet das Backend hart (`taskkill /F`), wie das Schließen des Konsolenfensters. Ein sanftes Stopp-Signal wäre besser.
-  11. Coding-CLI: Die Modellantwort läuft nicht live mit, und eine Sitzung übersteht keinen Neustart des Terminals.
-- **Für dich:**
+- **Dein Auftrag:** „Lies Zieldatei, STATUS und CLAUDE.md, sag was fehlt, plane, setze um, am Ende die fertige Setup-Datei mit allen Features.“
+- **Deine Antworten:** Junior-Modus jetzt bauen; Sicherheitskern-Fixes committe ich; Schutzliste (E3) noch nicht.
+- **Erledigt:** alle 11 Punkte der Übergabe vom 11.11. und der Junior-Modus (Kriterium 9, PROTOTYP). Details unter „Verlauf“ → „2026-11-12“.
+- **Was für 1.0 noch fehlt, liegt bei dir:**
+  - Kriterium 11: Lizenz für Trinity, rechtliche Prüfung von Datenschutz und Jugendschutz (Junior-Modus ist ungeprüft).
+  - Kriterium 12: BETA_TESTPLAN auf einem fremden PC; Linie S (8/10 Wirkung, zwei Wochen Rhythmus) braucht echte Nutzung.
+  - Kriterium 13: rechtliche Prüfung von Wallet und Kartenweg.
+- **Für dich (unverändert vom 11.11.):**
   - Schlüssel für Groq, Gemini und Telegram neu eintragen.
   - In deinem Trinity das Bildmodell auf qwen3-vl umstellen (Panel Models). Colibri ausschalten oder starten.
   - Die alten Schlüsselkopien `Trinity/0df08c2c9c7b/…` in der Anmeldeinformationsverwaltung löschen.
@@ -33,7 +22,7 @@
   - Optional `ollama pull qwen2.5-coder:14b` (ca. 9 GB) für das Coding im Terminal.
   - Optional ein Zertifikat zum Signieren des Setups (sonst warnt SmartScreen).
   - Für einen frischen Kunden-Eindruck `C:\trinity-vault` vom Probelauf löschen oder im Assistenten einen anderen Ordner wählen.
-- **Nächster Schritt:** dein Kunden-Test mit der Setup-Datei. Danach die Punkte 1–11 oben, Punkt 1 zuerst. Dann BETA_TESTPLAN auf einem fremden PC (Kriterium 12).
+- **Nächster Schritt:** dein Kunden-Test mit der neuen Setup-Datei, danach BETA_TESTPLAN auf einem fremden PC (Kriterium 12).
 
 ## Stand 2026-11-11
 
@@ -136,7 +125,7 @@
 | 6 | Hardware-Erkennung, Setup | IMPLEMENTIERT | Setup: Hardware (GPU-Speicher aus der Registry, RAM), Empfehlung, Laden empfohlener Modelle auf Knopfdruck, Betriebsmodell (Standard Lokal), Schlüssel für Groq/Gemini/OpenRouter/Claude; „Lokal“ sperrt jeden externen Weg (07.11.); „Cloudbasiert“ nur mit Zustimmung, die den Anbieter nennt (D.2, 10.11.) |
 | 7 | Installation, Updates | IMPLEMENTIERT | `Trinity-Setup.exe` (Inno Setup, ohne Admin, ohne Python/Node.js; `tools/make_setup.py`, 11.11.), `install.bat`, `uninstall.bat` (Nutzerdaten nur auf ausdrückliche Wahl, `/dry`), `update.bat` (Git, nur fast-forward, Abbruch bei eigenen Änderungen) (07.11.). Fehlt: Test auf fremdem PC (Kriterium 12) |
 | 8 | Einstellungen ohne `settings.json` | IMPLEMENTIERT | Setup und Panels decken die normale Nutzung ab: Schlüssel, Modell je Aufgabe, Betriebsmodell, Mikrofon, Vault, Stimme, Schalter, Wohnort, Browser, Telegram (07.11.). Nur für Fortgeschrittene noch per Datei: Budget bezahlter APIs, Colibri, Dateigrenzen, Schleusen-Feinheiten; bewusst per Datei, weil Teil des Freigabeprozesses (Regel ⑦): Selbstentwicklung und Trainingslager an/aus |
-| 9 | Junior-Modus | ZURÜCKGESTELLT | Regeln laut 8.4 entschieden (E1), kein Code |
+| 9 | Junior-Modus | PROTOTYP | gebaut am 12.11. (`backend/services/junior.py`, Setup, Panel Settings → Junior-Modus): Altersgruppe als Selbstauskunft, Schutzregeln, Sperren, Eltern-PIN, Nutzungsübersicht nur mit Zahlen. Fehlt: rechtliche und fachliche Prüfung (Inhaltsgrenzen, Einwilligung, Ausnahmen bei akuter Gefahr) |
 | 10 | Portable | IMPLEMENTIERT | `make_portable.bat` baut den Ordner (nur Git-Dateien, eigenes Python, Electron, Sprachmodelle); `start-portable.bat` ohne Installation; Schlüssel in `config\keys.enc` (scrypt + Fernet), Passphrase bei jedem Start; Vault relativ. Auf fremdem Gerät noch nicht getestet (Kriterium 12) |
 | 11 | Schutz und Recht | PROTOTYP | `DATENSCHUTZ.md` (Entwurf, nicht rechtlich geprüft, mit 15 offenen Rechtsfragen) und `THIRD_PARTY_NOTICES.md` (09.11.). Fehlt: Lizenz für Trinity (deine Entscheidung), rechtliche Prüfung, Altersabfrage im Setup (hängt an der Altersregel) |
 | 12 | Qualität | offen | BETA_TESTPLAN aktuell und auf diesem PC in einer frischen Installation probegelaufen (09.11.); fehlt: Durchlauf auf einem fremden Gerät, Linie S (unten) |
@@ -1507,3 +1496,28 @@ Gesucht wurden alle Adressen im Code, die nicht auf diesem PC liegen (Backend, E
     - Nutzerdaten samt `.git` bleiben wie vorgesehen, weil still „nein“ gilt.
 - **Dabei gefunden und behoben:** Git markiert seine Objekte schreibgeschützt. Bei „Nutzerdaten löschen“ wäre `.git` liegen geblieben, und auch mein Aufräumen scheiterte daran. Jetzt entfernt die Deinstallation vorher den Schreibschutz (`attrib -r`). Den Pfad mit „ja“ kann ich still nicht durchspielen, weil die Rückfrage dann „nein“ annimmt.
 - **Nächster Schritt:** keiner offen aus diesem Auftrag. Du entscheidest, wo latest.json und Setup-Datei liegen (Update-Adresse), und sicherst den Signaturschlüssel.
+
+### 2026-11-12 — Übergabe-Punkte 1–11 und Junior-Modus (Nutzer-Auftrag „was fehlt, umsetzen, Setup-Datei“)
+
+- **Übergabe 11.11., alle 11 Punkte:**
+  1. **Test trifft echtes Ollama:** Es war der gewollte Live-Test `test_real_codegen_produces_applicable_patch`. Er läuft nur noch mit `TRINITY_LIVE_MODEL_TESTS=1`. Dazu sperrt `conftest.py` in jedem Test Verbindungen zu Port 11434 (`_no_real_ollama`).
+  2. **Deinstaller Exit-Code -1:** `StopTrinity` beendete alle Prozesse aus dem Programmordner, also auch `unins000.exe` selbst. Der Deinstaller ist jetzt ausgenommen.
+  3. **„Nutzerdaten löschen = ja“ still testbar:** neuer Schalter `/DELETEDATA=1` für die stille Deinstallation.
+  4. **„Ordner öffnen“ sichtbar:** `.sp-btn` hat `all:unset`, das hob `hidden` auf. Neue Regel `.sp-btn[hidden]{display:none;}`.
+  5. **„Bau dir eine Erweiterung, die …“:** ist jetzt ein self_dev-Auftrag (`parse_extension_wish`). `generate_wished_skill_suggestion` macht aus dem Wunsch einen Skill aus den festen Bausteinen, danach dieselbe Pipeline mit Genehmigung. Braucht kein Git. Geht der Wunsch nicht (PC-Steuerung, Code), sagt Trinity das. Ohne Beschreibung fragt sie nach.
+  6. **Schließen direkt nach Öffnen:** `close_app` wartet nach einem eigenen Start bis zu 8 s auf das Fenster.
+  7. **Zahlenformat:** Korrigiert wird nur das Eindeutige, englische Tausender ab zwei Gruppen („1,234,567“). „2,962“ bleibt, weil es auch eine Dezimalzahl sein kann („eine Meile sind 1,609 Kilometer“). „Neun Planeten“ ist ein Faktenfehler des 7B, dagegen hilft nur Groq oder ein größeres Modell.
+  8. **Update überschreibt Kern-Änderungen:** `git_tools.own_changes` listet eigene Commits seit dem Setup-Stand. Der Updater nennt sie in der Rückfrage, und das Setup fragt nach (Merkzettel `config\own_core_changes.txt`, still gilt Ja).
+  9. **Zweites HUD:** Single-Instance-Lock in `electron/main.js`, der zweite Start holt das Fenster nach vorn. Prüfläufe mit `--remote-debugging-port` dürfen weiter daneben laufen.
+  10. **Sanftes Beenden:** Der Starter schickt die WS-Nachricht `shutdown`, das Backend endet mit Exit 0 und der Supervisor mit. Erst nach 10 s ohne Reaktion kommt `taskkill`.
+  11. **Coding-CLI:** Die Antwort läuft live mit (`AnswerStream` liest den Text hinter `"answer"` aus dem JSON-Strom). Je Ordner bleiben die letzten 20 Aufträge in `memory/code_sessions/` (nicht in Git), `/neu` vergisst sie.
+- **Junior-Modus (Zieldatei 8.4, deine Freigabe 12.11.):**
+  - **Setup:** „Ich bin jünger als 18“ mit 16–17 oder unter 16. Unter 16 nur mit Einwilligung eines Elternteils und Eltern-PIN. Alles als Selbstauskunft gekennzeichnet.
+  - **Schutzregeln:** fester Block im Systemprompt nach jeder Verhaltens-Erweiterung, auch im Auftrag an Spezialisten.
+  - **Selbstverletzung:** Der Code erkennt Anzeichen ohne Modell und hängt Hilfsangebote an (116 111, 0800 111 0 111, 112). Solche Gespräche bleiben lokal, werden nie Recherche und nie Gedächtnis-Fakt. Keine Meldung an die Eltern (deine Entscheidung 07.11.).
+  - **Gesperrt:** immer Wallet, Entwicklermodus, Selbstentwicklung, Trainingslager; bis zur Freigabe durch Eltern Bild-Generierung und Erweiterungen; Recherche ist erlaubt und abschaltbar.
+  - **Eltern:** Panel Settings → Junior-Modus. Mit PIN Module wählen, Modus schalten, Nutzung der letzten 7 Tage sehen (Nachrichten, aktive Minuten, Art der Anfragen, keine Inhalte). Fünf falsche PINs sperren 5 Minuten.
+  - **Annahmen:** 16–17 ohne Eltern-PIN dürfen den Modus selbst ausschalten („standardmäßig aktiv“). Mit PIN ändert auch die Einrichtung das Alter nicht mehr. Die Übersicht zählt Krisengespräche nicht gesondert.
+  - **Grenzen:** Wer `settings.json` von Hand ändert, umgeht den Modus. Recherche-Zusammenfassungen und „gründlich nachdenken“ über die Cloud bekommen die Schutzregeln nicht mit. `junior.py` steht nicht auf der Schutzliste (E3: noch nicht); im Junior-Modus ist die Selbstentwicklung aber ganz aus.
+- **Tests:** Backend 3311 bestanden, 1 übersprungen (der Live-Test); Electron 464; `scan_files.py` 0 Funde; `settings.json` unverändert.
+- **Commits:** `dde3aa2`, `f487069`, `ddbab61`, `8a54dc8`, alle gepusht. Die Sicherheitskern-Teile (Punkte 5 und 8) auf deine Anweisung.
