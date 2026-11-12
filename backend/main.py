@@ -2243,6 +2243,13 @@ class TrinityCore:
         outcome = None
         if junior.blocked_intent(self.settings, intent):
             intent, outcome = "junior_blocked", self._junior_blocked_outcome(text)
+        elif intent == "self_dev" and not self.self_dev.enabled and parse_extension_wish(text) is not None:
+            # Probe-Installation 12.11.: Trinity sagte „Ich entwerfe die Erweiterung“ und meldete gleich danach, die
+            # Selbstentwicklung sei aus (Standard neuer Installationen). Jetzt sagt sie es sofort und startet nichts.
+            reply = self._for_address(user_messages.SELF_DEV_DISABLED)
+            if self._reply_language(text) == language.ENGLISH:
+                reply = user_messages.to_english(user_messages.SELF_DEV_DISABLED)
+            intent, outcome = "self_dev_off", {"chat": reply, "speech": reply, "action": None, "image": None, "stage": None}
         elif intent != "chat":
             # 2026-10-31: was spürbar dauert (Recherche, Code, Bild, Bildschirm, Projektion), läuft als Aufgabe im
             # TaskManager — kommt das Ergebnis schnell, steht es wie bisher in dieser Antwort, sonst sagt Trinity

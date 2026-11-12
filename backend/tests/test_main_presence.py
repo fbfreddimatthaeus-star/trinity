@@ -241,6 +241,7 @@ def test_self_development_runs_as_a_task():
     assert wait_for(lambda: core.trigger_self_dev_cycle.called)
     core.trigger_self_dev_cycle.assert_called_once_with(wait=True, wish=None)
     core.trigger_self_dev_cycle.reset_mock()                 # 2026-11-12: ein Erweiterungswunsch geht als Wunsch mit
+    core.self_dev.enabled = True
     core.process_turn("Bau dir eine Erweiterung, die mir bei Kaffeepause einen Witz erzählt")
     assert wait_for(lambda: core.trigger_self_dev_cycle.called)
     core.trigger_self_dev_cycle.assert_called_once_with(wait=True, wish="die mir bei Kaffeepause einen Witz erzählt")
@@ -534,3 +535,16 @@ def test_deep_thinking_can_be_stopped_between_roles():
     assert wait_for(lambda: fugu.job is None)
     assert fugu.last_result["cancelled"] is True
     fugu.speak_fn.assert_not_called()
+
+
+def test_extension_wish_with_self_development_off_says_so_at_once_and_starts_nothing():
+    """Probe-Installation 12.11.: erst „Ich entwerfe …“, dann „ausgeschaltet“ — jetzt nur die ehrliche Antwort."""
+    from backend.services import user_messages
+
+    core = make_core()
+    core.self_dev.enabled = False
+    core.trigger_self_dev_cycle = MagicMock()
+    reply = core.process_turn("Bau dir eine Erweiterung, die mir bei Kaffeepause einen Witz erzählt")["reply"]
+    assert reply == user_messages.SELF_DEV_DISABLED
+    time.sleep(0.3)
+    core.trigger_self_dev_cycle.assert_not_called()

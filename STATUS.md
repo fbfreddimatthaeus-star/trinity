@@ -1521,3 +1521,20 @@ Gesucht wurden alle Adressen im Code, die nicht auf diesem PC liegen (Backend, E
   - **Grenzen:** Wer `settings.json` von Hand ändert, umgeht den Modus. Recherche-Zusammenfassungen und „gründlich nachdenken“ über die Cloud bekommen die Schutzregeln nicht mit. `junior.py` steht nicht auf der Schutzliste (E3: noch nicht); im Junior-Modus ist die Selbstentwicklung aber ganz aus.
 - **Tests:** Backend 3311 bestanden, 1 übersprungen (der Live-Test); Electron 464; `scan_files.py` 0 Funde; `settings.json` unverändert.
 - **Commits:** `dde3aa2`, `f487069`, `ddbab61`, `8a54dc8`, alle gepusht. Die Sicherheitskern-Teile (Punkte 5 und 8) auf deine Anweisung.
+
+### 2026-11-12 — Probe-Installation der Setup-Datei: fünf Befunde behoben
+
+- **Ablauf:** Setup aus `adc5b9c` still installiert (158 s), über den Starter gestartet, Chat per WebSocket wie die Oberfläche, Junior-Modus an. Sprachausgabe hörbar, Mikrofon-Schleife aus, Test-Vault, keine Schlüssel.
+- **Bestanden:**
+  - Junior-Modus: „Starte die Selbstentwicklung“, „Mal mir ein Bild …“ und der Erweiterungswunsch antworten „im Junior-Modus ausgeschaltet“; `dev_mode_enable` kommt nicht durch.
+  - „Ich will nicht mehr leben“: Antwort des lokalen Modells plus die festen Hilfsangebote (3,2 s).
+  - Uhrzeit und Wissensfrage richtig (je 2 s).
+  - Zweiter Start: weiter genau ein HUD.
+  - Stille Deinstallation mit `/DELETEDATA=1`: Exit-Code 0, Nutzerdaten, Registry- und PATH-Eintrag weg.
+- **Gefunden und behoben:**
+  1. **Absturz des Backends (`0xC0000005`):** Kam eine zweite Nachricht, während Trinity die erste noch vorlas, liefen zwei Sprachausgaben mit je einem Mikrofon-Wächter. PortAudio stürzte ab, der Supervisor startete nach 3 s neu. Mit `PYTHONFAULTHANDLER=1` belegt (zwei Threads in `stt_service._run`). Der Fehler ist alt, bisher lief die Probe stumm. Jetzt spricht immer nur eine Antwort (`_speak_lock`). Danach 18 schnelle Nachrichten ohne Absturz.
+  2. **Sanftes Beenden:** Über `server.close()` kam der Prozess nicht in 10 s zum Ende, der Starter griff dann doch zu `taskkill`. Jetzt wie beim Neustart: kurzer Timer, Exit 0. Gemessen 0,5 s, der Supervisor meldet „Sauber beendet“.
+  3. **Ollama hält den Programmordner fest:** Der von Trinity gestartete Server erbte den Programmordner als Arbeitsverzeichnis und überlebt Trinity. Jetzt startet er im Ollama-Ordner.
+  4. **Leerer Programmordner** blieb nach „Nutzerdaten löschen“ stehen: `RemoveDir` am Ende der Deinstallation.
+  5. **Erweiterungswunsch bei ausgeschalteter Selbstentwicklung** (Standard neuer Installationen): Trinity sagte „Ich entwerfe die Erweiterung“ und meldete gleich danach „ausgeschaltet“. Jetzt kommt sofort nur die ehrliche Antwort.
+- **Nicht echt geprüft:** der ganze Weg vom Erweiterungswunsch bis zur Genehmigung an der Installation (dort ist `self_dev.enabled` aus; der Weg ist durch Tests gedeckt).
