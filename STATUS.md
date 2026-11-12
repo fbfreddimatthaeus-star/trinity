@@ -22,6 +22,7 @@
   - Optional `ollama pull qwen2.5-coder:14b` (ca. 9 GB) für das Coding im Terminal.
   - Optional ein Zertifikat zum Signieren des Setups (sonst warnt SmartScreen).
   - Für einen frischen Kunden-Eindruck `C:\trinity-vault` vom Probelauf löschen oder im Assistenten einen anderen Ordner wählen.
+- **Setup-Datei:** `C:\Users\Frederik\trinity-build\out\Trinity-Setup-2026-11-12.exe` (2,44 GB, Stand `5657927`), daneben die signierte `latest.json`.
 - **Nächster Schritt:** dein Kunden-Test mit der neuen Setup-Datei, danach BETA_TESTPLAN auf einem fremden PC (Kriterium 12).
 
 ## Stand 2026-11-11
@@ -1538,3 +1539,15 @@ Gesucht wurden alle Adressen im Code, die nicht auf diesem PC liegen (Backend, E
   4. **Leerer Programmordner** blieb nach „Nutzerdaten löschen“ stehen: `RemoveDir` am Ende der Deinstallation.
   5. **Erweiterungswunsch bei ausgeschalteter Selbstentwicklung** (Standard neuer Installationen): Trinity sagte „Ich entwerfe die Erweiterung“ und meldete gleich danach „ausgeschaltet“. Jetzt kommt sofort nur die ehrliche Antwort.
 - **Nicht echt geprüft:** der ganze Weg vom Erweiterungswunsch bis zur Genehmigung an der Installation (dort ist `self_dev.enabled` aus; der Weg ist durch Tests gedeckt).
+
+### 2026-11-12 — Abschluss-Probe der Setup-Datei aus `5657927`
+
+- **Bau:** `Trinity-Setup-2026-11-12.exe`, 2,44 GB, `latest.json` signiert. Der erste Neubau wurde von Claude Code wegen knappem Arbeitsspeicher gestoppt, der zweite lief losgelöst durch.
+- **Frische Installation** (still, ohne vorbereitete Einstellungen), Oberfläche mit CDP-Port:
+  - **Einrichtungsassistent, Junior-Weg, 9/9:** ohne Altersangabe kein Weiter; „jünger als 18“ zeigt die Felder; unter 16 verlangt Einwilligung und Eltern-PIN, jeweils mit klarer Meldung; danach alle Schritte bis „Fertig“ ohne Seitenfehler.
+  - **Gespeichert:** Junior an, Altersgruppe `u16`, Einwilligung, PIN nur als Prüfwert, Wallet aus.
+  - **HUD, 7/7:** verbunden; Panel Junior-Modus zeigt „an“ und den Elternbereich; falsche PIN abgelehnt; richtige PIN zeigt die Nutzung mit Zahlen; „Ordner öffnen“ ist vor dem Diagnose-Paket verborgen; keine Seitenfehler.
+- **Beenden und Deinstallation:** „Sauber beendet“ nach 2 s; Deinstallation mit `/DELETEDATA=1` Exit-Code 0, keine Schlüssel-Einträge übrig.
+- **Nicht echt bestätigt:** dass der Programmordner nach der Deinstallation ganz verschwindet. Auf diesem PC hält ihn noch der Ollama-Server fest, den der alte Bau um 16:42 gestartet hat (PID 25208). Der Fix (Start im Ollama-Ordner) ist nur durch den Test belegt. Der leere Ordner `%LOCALAPPDATA%\Programs\Trinity` geht weg, sobald Ollama neu gestartet ist.
+- **Tests:** Backend 3314 bestanden, 1 übersprungen; Electron 464; `scan_files.py` 0 Funde; `settings.json` unverändert; Modelle entladen.
+- **Nächster Schritt:** dein Kunden-Test mit der Setup-Datei.
