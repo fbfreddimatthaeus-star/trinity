@@ -255,3 +255,23 @@ def _fake_credentials(monkeypatch):
     fake = FakeCredentials()
     monkeypatch.setattr(keystore, "_backend", fake)
     return fake
+
+
+@pytest.fixture(autouse=True)
+def _no_real_ollama(monkeypatch):
+    """2026-11-12: kein Test spricht das ECHTE Ollama an (Port 11434) — die Suite ließ sonst qwen2.5:7b geladen und
+    hing vom Zustand dieses PCs ab. Für Tests wirkt Ollama wie „läuft nicht“. Der eine gewollte Live-Test
+    (test_real_codegen_produces_applicable_patch) läuft nur mit TRINITY_LIVE_MODEL_TESTS=1."""
+    import os
+    import socket
+
+    if os.environ.get("TRINITY_LIVE_MODEL_TESTS"):
+        return
+    real_connect = socket.socket.connect
+
+    def connect(self, address):
+        if isinstance(address, tuple) and len(address) >= 2 and address[1] == 11434:
+            raise ConnectionRefusedError("Tests sprechen nie das echte Ollama an (conftest._no_real_ollama)")
+        return real_connect(self, address)
+
+    monkeypatch.setattr(socket.socket, "connect", connect)

@@ -225,7 +225,8 @@ def _ollama_available() -> bool:
 @pytest.mark.timeout(90)
 @pytest.mark.skipif(bool(os.environ.get("TRINITY_SKIP_LIVE_MODEL_TESTS")),
                     reason="Selbstentwicklungs-Prüfung: testet den Kandidaten-Code, nicht das Modell")
-@pytest.mark.skipif(not _ollama_available(), reason="Ollama nicht erreichbar")
+@pytest.mark.skipif(not os.environ.get("TRINITY_LIVE_MODEL_TESTS") or not _ollama_available(),
+                    reason="Live-Test gegen das echte Ollama: nur mit TRINITY_LIVE_MODEL_TESTS=1 und laufendem Server")
 def test_real_codegen_produces_applicable_patch(tmp_path, monkeypatch):
     from backend.services.config import load_settings
     from backend.services.git_workspace_service import _run
