@@ -106,7 +106,6 @@ logger = logging.getLogger("trinity.main")
 # Neustart nach einem genehmigten Selbstentwicklungs-Deploy", kein Crash
 # (siehe TrinityCore.request_restart() und run_supervised.py Kopfkommentar).
 RESTART_EXIT_CODE = 75
-_SHUTDOWN = threading.Event()       # gesetzt durch die WS-Nachricht „shutdown“ (backend/launcher.py)
 
 # Beta 1.3: nach so vielen Sekunden ohne Mikrofon wird erneut versucht, einen
 # Aufnahmestream zu öffnen (statt in einer Endlosschleife ohne Pause zu
@@ -1314,6 +1313,19 @@ class TrinityCore:
     # ------------------------------------------------------------------
     # Turn-Verarbeitung
     # ------------------------------------------------------------------
+    def request_shutdown(self) -> None:
+        def _exit():
+            time.sleep(0.5)
+            try:
+                self.telegram.stop_polling()
+            except Exception:  # noqa: BLE001 — Regel 4: das Ende geht vor
+                pass
+            logging.getLogger("trinity.main").info("Backend beendet (shutdown)")
+            logging.shutdown()
+            os._exit(0)
+
+        threading.Thread(target=_exit, name="shutdown", daemon=True).start()
+
     def _reply_language(self, text: str) -> str:
         """Sprache der Antwort: bei Gesprochenem die von faster-whisper erkannte, sonst aus dem Text."""
         # 2026-11-12: die in Settings → Sprachen gewählten (stt.languages), nicht mehr nur Deutsch/Englisch
@@ -1854,6 +1866,11 @@ class TrinityCore:
             logger.debug("Fallback-Erklärung fehlgeschlagen: %s", exc)
         return result
 
+    # 2026-11-12 (Probe-Installation, echt): kam eine zweite Textnachricht, während Trinity die erste noch vorlas,
+    # liefen zwei Sprachausgaben mit je einem Mikrofon-Wächter gleichzeitig — PortAudio stürzte mit einer
+    # Zugriffsverletzung ab (Exit 0xC0000005, der Supervisor startete neu). Jetzt spricht immer nur eine Antwort.
+    _speak_lock = threading.Lock()
+
     def _speak_with_interrupt(self, text: str, speak: bool = True) -> bool:
         """`speak=False` (Zieldatei 10.1.4 POST /api/chat, siehe
         process_turn()): Text erscheint weiterhin per broadcast() im
@@ -1865,11 +1882,14 @@ class TrinityCore:
         Loop nicht durcheinanderbringt."""
         if not speak or getattr(self, "text_only", False):
             return True
-        self._set_state("speaking")
-        stop_monitor = threading.Event()
-        interrupt_event = self.stt.monitor_for_interrupt(stop_monitor)
-        completed = self.tts.speak(self._for_address(text), interrupt_event=interrupt_event)
-        stop_monitor.set()
+        with self._speak_lock:
+            self._set_state("speaking")
+            stop_monitor = threading.Event()
+            interrupt_event = self.stt.monitor_for_interrupt(stop_monitor)
+            try:
+                completed = self.tts.speak(self._for_address(text), interrupt_event=interrupt_event)
+            finally:
+                stop_monitor.set()
         if not completed and interrupt_event is not None and interrupt_event.is_set():
             # Testplan 2026-09-27: eine Unterbrechung war bisher nur an der Dauer von "speaking" zu
             # erkennen (CLAUDE.md: alle State-Übergänge ins Log) — speak() liefert False auch bei einem Fehler.
@@ -3291,13 +3311,11 @@ class TrinityCore:
             return
         msg_type = data.get("type")
         if msg_type == "shutdown":
-            # 2026-11-12: sanftes Ende für den Starter der Setup-Installation (vorher taskkill /F). Der Server schließt,
-            # main_async räumt auf (Telegram, mDNS), der Prozess endet mit 0 und der Supervisor startet nicht neu.
+            # 2026-11-12: sanftes Ende für den Starter der Setup-Installation (vorher taskkill /F). Wie request_restart:
+            # kurz warten, Logs schreiben, dann Exit 0 — der Supervisor startet danach nicht neu. Probe-Installation
+            # 12.11.: Über server.close() und das Ende von asyncio.run kam der Prozess nicht in 10 s zum Schluss.
             logger.info("Beenden angefordert (WS shutdown)")
-            _SHUTDOWN.set()
-            server = getattr(self, "ws_server", None)
-            if server is not None:
-                server.close()
+            self.request_shutdown()
             return
         if junior.blocked_message(self.settings, str(msg_type)):
             # 8.4: Prompts, Erweiterungen und die Oberfläche kommen an den gesperrten Funktionen nicht vorbei
@@ -5608,7 +5626,6 @@ async def main_async() -> None:
         max_size=file_attachments.ws_max_size(settings),
     )
     logger.info("WebSocket-Server läuft auf ws://%s:%s", host, port)
-    core.ws_server = server
 
     core.start_conversation_loop_thread()
     if not core.voice_loop_enabled:
@@ -5671,10 +5688,6 @@ def main() -> None:
         asyncio.run(main_async())
     except KeyboardInterrupt:
         logging.getLogger("trinity.main").info("Backend beendet (Strg+C)")
-    if _SHUTDOWN.is_set():
-        logging.getLogger("trinity.main").info("Backend beendet (shutdown)")
-        logging.shutdown()
-        os._exit(0)                 # Hintergrund-Threads (Mikrofon, Scheduler) halten den Prozess sonst offen
 
 
 if __name__ == "__main__":

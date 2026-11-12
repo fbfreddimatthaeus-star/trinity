@@ -169,4 +169,7 @@ begin
       DelTree(AppDir, True, True, True);
     end;
   end;
+  { Probe 12.11.: nach „Nutzerdaten löschen“ blieb der leere Programmordner stehen }
+  if (CurUninstallStep = usDone) and DeleteData then
+    RemoveDir(AppDir);
 end;

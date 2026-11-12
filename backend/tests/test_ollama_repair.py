@@ -159,3 +159,14 @@ def test_install_survives_a_broken_download(installer):
     ok, message = orp.install(lambda _f: None, dest=installer["dest"],
                               get=lambda *a, **k: FakeResponse(OFFICIAL, status=503))
     assert not ok and "Internetverbindung" in message and installer["launched"] == []
+
+
+_REAL_SPAWN = orp.spawn                             # conftest ersetzt spawn in jedem Test — hier das echte
+
+
+def test_spawned_server_never_keeps_trinitys_folder_as_working_directory(monkeypatch, tmp_path):
+    """Probe-Installation 12.11.: der Server überlebt Trinity und hielt den Programmordner nach der Deinstallation fest."""
+    calls = []
+    monkeypatch.setattr(orp.subprocess, "Popen", lambda args, **kw: calls.append((args, kw)))
+    _REAL_SPAWN(str(tmp_path / "ollama.exe"))
+    assert calls[0][0][1] == "serve" and calls[0][1]["cwd"] == str(tmp_path)

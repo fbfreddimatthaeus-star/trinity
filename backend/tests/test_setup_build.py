@@ -166,14 +166,9 @@ def test_backend_ends_itself_on_the_shutdown_message_and_number_format_is_fixed_
     from backend.tests.test_main_panels import ask, make_core
 
     core = make_core()
-    core.ws_server = MagicMock()
-    main._SHUTDOWN.clear()
-    try:
-        assert ask(core, {"type": "shutdown"}) == []
-        assert main._SHUTDOWN.is_set()
-        core.ws_server.close.assert_called_once_with()
-    finally:
-        main._SHUTDOWN.clear()
+    core.request_shutdown = MagicMock()                      # der echte beendet den Prozess (os._exit)
+    assert ask(core, {"type": "shutdown"}) == []
+    core.request_shutdown.assert_called_once_with()
 
     def fix(text):
         return main._EN_THOUSANDS_RE.sub(lambda m: m.group(0).replace(",", "."), text)
@@ -189,3 +184,34 @@ def test_setup_script_spares_the_uninstaller_and_warns_before_overwriting_own_ch
     assert "{param:DELETEDATA|0}" in text
     prepare = text.split("function PrepareToInstall", 1)[1].split("procedure CurUninstallStepChanged", 1)[0]
     assert "own_core_changes.txt" in prepare and prepare.index("own_core_changes.txt") < prepare.index("StopTrinity(")
+
+
+def test_two_answers_never_speak_at_the_same_time():
+    """2026-11-12 (Probe-Installation): zwei Sprachausgaben mit zwei Mikrofon-Wächtern zugleich = Absturz in PortAudio."""
+    import threading
+    import time
+    from unittest.mock import MagicMock
+
+    from backend.tests.test_main_panels import make_core
+
+    core = make_core()
+    core.text_only = False
+    core._set_state = MagicMock()
+    core.broadcast = MagicMock()
+    core.stt = MagicMock()
+    active, most = [], []
+
+    def speak(text, interrupt_event=None):
+        active.append(text)
+        most.append(len(active))
+        time.sleep(0.05)
+        active.remove(text)
+        return True
+
+    core.tts = MagicMock(speak=speak)
+    threads = [threading.Thread(target=type(core)._speak_with_interrupt, args=(core, f"Antwort {n}")) for n in range(4)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join(5)
+    assert most and max(most) == 1 and core.stt.monitor_for_interrupt.call_count == 4

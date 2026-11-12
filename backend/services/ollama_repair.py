@@ -86,7 +86,8 @@ def stop_processes(procs: list) -> None:
 def spawn(exe: str) -> None:
     """Server ohne Fenster und vom Backend gelöst starten — er läuft weiter, wenn Trinity endet (wie die App)."""
     flags = getattr(subprocess, "CREATE_NO_WINDOW", 0) | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
-    subprocess.Popen([exe, "serve"], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+    # cwd: nie Trinitys Programmordner — der Server lief nach der Deinstallation weiter und hielt ihn fest (Probe 12.11.)
+    subprocess.Popen([exe, "serve"], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, cwd=os.path.dirname(exe) or None,
                      stderr=subprocess.DEVNULL, close_fds=True, creationflags=flags)
 
 
