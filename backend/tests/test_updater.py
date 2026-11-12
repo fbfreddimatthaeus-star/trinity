@@ -168,3 +168,12 @@ def test_update_address_only_accepts_https():
     rule = PANEL_SETTINGS["update.url"][0]
     assert rule.fullmatch("https://example.org/trinity/latest.json") and rule.fullmatch("")
     assert not rule.fullmatch("http://example.org/latest.json") and not rule.fullmatch("https://x y")
+
+
+def test_update_info_names_own_core_changes_the_update_would_overwrite(tmp_path, pub, monkeypatch):
+    from backend.services import git_tools
+
+    get, _ = server({BASE: manifest(b"MZ neues setup")})
+    monkeypatch.setattr(git_tools, "own_changes", lambda root: ["self-dev: Antwort gekürzt"])
+    info = updater.check({"update": {"url": BASE}}, root=install(tmp_path), get=get, public_key=pub)
+    assert info["available"] and info["own_changes"] == ["self-dev: Antwort gekürzt"]

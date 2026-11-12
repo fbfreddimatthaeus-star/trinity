@@ -19,6 +19,7 @@ import hashlib
 import json
 import logging
 import os
+import re
 import shutil
 import subprocess
 import tempfile
@@ -110,6 +111,41 @@ def ensure_repo(root: Path = PROJECT_ROOT) -> tuple[bool, str]:
             if result.returncode == 0:
                 return True, f"Setup-Update festgehalten (Trinity {version})."
     return True, "Lokales Repo bereit."
+
+
+_SETUP_COMMIT_RE = re.compile(r"Trinity .* \(Setup(?:-Update)?\)")
+
+
+def own_changes(root: Path = PROJECT_ROOT) -> list[str]:
+    """Eigene Commits seit dem letzten Setup-Stand (Entwicklermodus). Ein Update per Setup überschreibt ihre Dateien;
+    im lokalen Git-Verlauf bleiben sie. Leer im Entwickler-Ordner und ohne Git."""
+    if not (is_setup_install(root) and ready(root)):
+        return []
+    try:
+        log = _git(["log", "-50", "--format=%s"], root)
+    except (OSError, subprocess.SubprocessError):
+        return []
+    own: list[str] = []
+    for subject in (log.stdout.splitlines() if log.returncode == 0 else []):
+        if _SETUP_COMMIT_RE.fullmatch(subject.strip()):
+            break
+        if subject.strip():
+            own.append(subject.strip())
+    return own
+
+
+def mark_own_changes(root: Path = PROJECT_ROOT) -> None:
+    """Merkzettel `config/own_core_changes.txt` für das Setup (tools/setup/trinity.iss fragt dann vor dem Überschreiben
+    nach — Git kann das Setup nicht selbst fragen). Nie ein Abbruch (Regel 4)."""
+    marker = root / "config" / "own_core_changes.txt"
+    try:
+        changes = own_changes(root)
+        if changes:
+            marker.write_text("\n".join(changes) + "\n", encoding="utf-8")
+        else:
+            marker.unlink(missing_ok=True)
+    except OSError:
+        pass
 
 
 def ready(root: Path = PROJECT_ROOT) -> bool:

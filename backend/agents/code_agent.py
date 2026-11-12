@@ -17,6 +17,7 @@ gilt nein. Nichts außerhalb des Projektordners, keine Geheimnis-Dateien (file_a
 from __future__ import annotations
 
 import difflib
+import hashlib
 import json
 import logging
 import os
@@ -32,6 +33,10 @@ from backend.services import file_access
 from backend.services.config import get as cfg_get
 
 logger = logging.getLogger("trinity.code_agent")
+
+# 2026-11-12: Die Sitzung übersteht das Terminal — je Projektordner die letzten Aufträge mit Ergebnis (nur lokal)
+HISTORY_DIR = Path(__file__).resolve().parents[2] / "memory" / "code_sessions"
+HISTORY_KEEP = 20
 
 ROLES = ("orchestrator", "erklaeren", "aendern", "pruefen")
 ROLE_TOOLS = {
@@ -112,6 +117,65 @@ def _first_json(text: str) -> dict | None:
     return None
 
 
+def history_file(root: Path) -> Path:
+    return HISTORY_DIR / (hashlib.sha256(str(root).lower().encode("utf-8")).hexdigest()[:16] + ".json")
+
+
+def forget_history(root: str | Path) -> str:
+    try:
+        history_file(Path(root).resolve()).unlink(missing_ok=True)
+    except OSError:
+        pass
+    return "Neue Sitzung — frühere Aufträge in diesem Ordner sind vergessen."
+
+
+class AnswerStream:
+    """2026-11-12: Die Rollen antworten als JSON — live mitlaufen kann nur der Text hinter "answer". Liest die
+    Bruchstücke des Modells mit und gibt genau diesen Text weiter, sobald er kommt (Escapes aufgelöst)."""
+
+    _START = re.compile(r'"answer"\s*:\s*"')
+    _ESCAPES = {"n": "\n", "t": "\t", '"': '"', "\\": "\\", "/": "/", "r": "", "b": "", "f": ""}
+
+    def __init__(self, emit: Callable[[str], None]):
+        self.emit, self.buffer, self.at, self.done = emit, "", -1, False
+
+    def feed(self, chunk: str) -> None:
+        if self.done:
+            return
+        self.buffer += str(chunk or "")
+        if self.at < 0:
+            start = self._START.search(self.buffer)
+            if start is None:
+                return
+            self.at = start.end()
+        out = []
+        while self.at < len(self.buffer):
+            ch = self.buffer[self.at]
+            if ch == '"':
+                self.done = True
+                break
+            if ch == "\\":
+                if self.at + 1 >= len(self.buffer):
+                    break                                       # Escape noch unvollständig
+                code = self.buffer[self.at + 1]
+                if code == "u":
+                    if self.at + 6 > len(self.buffer):
+                        break
+                    try:
+                        out.append(chr(int(self.buffer[self.at + 2:self.at + 6], 16)))
+                    except ValueError:
+                        pass
+                    self.at += 6
+                    continue
+                out.append(self._ESCAPES.get(code, code))
+                self.at += 2
+                continue
+            out.append(ch)
+            self.at += 1
+        if out:
+            self.emit("".join(out))
+
+
 class ModelChain:
     """Fragt die Modelle einer Rolle der Reihe nach. Cloud nur mit `cloud_ok`; jeder Cloud-Aufruf geht über
     CloudLLMService.call_sync (Datenschleuse, task_type "code")."""
@@ -143,7 +207,7 @@ class ModelChain:
         return out
 
     def ask(self, role: str, system: str, messages: list[dict], json_mode: bool,
-            cancel: threading.Event | None = None) -> str:
+            cancel: threading.Event | None = None, on_chunk: Callable[[str], None] | None = None) -> str:
         errors = []
         for provider, model in self.candidates(role):
             if cancel is not None and cancel.is_set():
@@ -152,7 +216,7 @@ class ModelChain:
                 if provider == "ollama":
                     text = self.local.ask(model, system, messages, task_type="code", timeout=240,
                                           response_format="json" if json_mode else None,
-                                          options={"temperature": 0.1},
+                                          options={"temperature": 0.1}, on_chunk=on_chunk,
                                           cancel=(cancel.is_set if cancel is not None else None))
                 else:
                     text = str(self.cloud.call_sync(provider, model, messages, system, 4096, 240,
@@ -223,7 +287,7 @@ class CodeSession:
         self.local, self.cloud = local, cloud
         self.confirm, self.emit = confirm, emit
         self.cancel = threading.Event()
-        self.history: list[tuple[str, str]] = []
+        self.history: list[tuple[str, str]] = self._load_history()
         self.undo_stack: list[tuple[Path, str | None]] = []
         self.commands: list[dict] = []      # Fakten vom Code, nicht vom Modell: Befehl und was daraus wurde
         self.terminal_env: dict[str, str] = {}   # PATH/VIRTUAL_ENV des Terminals: Befehle laufen wie dort getippt
@@ -231,6 +295,28 @@ class CodeSession:
         self.command_timeout = float(cfg_get(settings, "code_agent.command_timeout_seconds", 120) or 120)
 
     # ------------------------------------------------------------------ Pfade und Werkzeuge
+    def _load_history(self) -> list[tuple[str, str]]:
+        try:
+            data = json.loads(history_file(self.root).read_text(encoding="utf-8"))
+            return [(str(t), str(a)) for t, a in data.get("history", [])][-HISTORY_KEEP:]
+        except (OSError, ValueError, TypeError, AttributeError):
+            return []
+
+    def _save_history(self) -> None:
+        try:
+            HISTORY_DIR.mkdir(parents=True, exist_ok=True)
+            history_file(self.root).write_text(json.dumps(
+                {"root": str(self.root), "history": self.history[-HISTORY_KEEP:]}, ensure_ascii=False), encoding="utf-8")
+        except OSError as exc:                                   # Regel 4: die Antwort geht vor
+            logger.warning("Coding-Sitzung nicht gespeichert: %s", exc)
+
+    def forget(self) -> str:
+        self.history = []
+        return forget_history(self.root)
+
+    def _token(self, text: str) -> None:
+        self.emit({"kind": "token", "text": text})
+
     def _path(self, rel: str) -> Path:
         if not isinstance(rel, str) or not rel.strip():
             raise CodeAgentError("Pfad fehlt")
@@ -420,7 +506,7 @@ class CodeSession:
             if self.cancel.is_set():
                 raise CodeAgentError("abgebrochen")
             reply = chain.ask(role, system, messages[-21:] if len(messages) > 21 else messages, json_mode=True,
-                              cancel=self.cancel)
+                              cancel=self.cancel, on_chunk=AnswerStream(self._token).feed)
             action = _first_json(reply) or {}
             name = str(action.get("action") or "").lower()
             messages.append({"role": "assistant", "content": reply[:4000]})
@@ -467,10 +553,11 @@ class CodeSession:
             try:
                 answer = chain.ask("orchestrator", SUMMARY_PROMPT.format(address=self.address), [{"role": "user", "content": (
                     f"Auftrag: {task}\n{facts}\n{report}")}],
-                    json_mode=False, cancel=self.cancel).strip()
+                    json_mode=False, cancel=self.cancel, on_chunk=self._token).strip()
             except CodeAgentError:
                 answer = results[-1]["ergebnis"]
         self.history.append((task, answer))
+        self._save_history()
         return {"answer": answer, "changed": changed, "commands": commands, "models": chain.used,
                 "seconds": round(time.monotonic() - started, 1)}
 

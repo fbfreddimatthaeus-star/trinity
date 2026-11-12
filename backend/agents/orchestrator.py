@@ -129,6 +129,24 @@ _SELF_DEV_CLAIM_TOPIC_RE = re.compile(
     re.IGNORECASE)
 
 
+# 2026-11-12 (Kunden-Test 11.11.): „Bau dir eine Erweiterung, die …“ landete im Chat, und das Modell tat so, als baue
+# es sie. Jetzt ist das ein Auftrag an die Selbstentwicklung: Sie entwirft aus dem Wunsch eine Skill-Erweiterung und
+# legt sie zur Genehmigung vor (self_optimize.generate_wished_skill_suggestion).
+_EXTENSION_WISH_RE = re.compile(
+    r"^\W*(?:(?:hey\s+)?trinity[,!]?\s+)?(?:bitte\s+|please\s+)?"
+    r"(?:bau|baue|erstell|erstelle|schreib|schreibe|mach|mache|entwickle|entwickel|programmier|programmiere|leg|lege"
+    r"|build|create|make|write)\s+"
+    r"(?:(?:dir\s+selbst|dir|mir|uns|yourself|me)\s+)?(?:bitte\s+)?(?:(?:eine?n?|an?)\s+)?(?:neue[nrs]?\s+|new\s+)?"
+    r"(?:erweiterung|add-?on|skill|extension)\b[\s,:.–-]*(?:an\b[\s,:]*)?(.*)$", re.IGNORECASE | re.DOTALL)
+EXTENSION_WISH_MIN_WORDS = 3
+
+
+def parse_extension_wish(text: str) -> str | None:
+    """Der Wunsch hinter „Bau dir eine Erweiterung, die …“. "" = Auftrag ohne Beschreibung, None = kein solcher Auftrag."""
+    match = _EXTENSION_WISH_RE.match(str(text or ""))
+    return None if match is None else match.group(1).strip()
+
+
 def claims_self_dev_action(reply: str) -> bool:
     """Behauptet die Antwort, Trinity starte gerade ihre Selbstentwicklung oder prüfe ihren eigenen Code?"""
     for sentence in re.split(r"(?<=[.!?])\s+", str(reply or "")):
@@ -462,6 +480,8 @@ def classify_intent(text: str) -> str:
     # Prompt sind immer Gespräch, dort lehnt TrinityCore sie ohne Modell ab (prompt_guard)
     if asks_for_system_prompt(text):
         return "chat"
+    if parse_extension_wish(text) is not None:
+        return "self_dev"
     # Learn Mode zuerst: "Trinity, lerne ... in 2 Stunden" enthält sonst z.B.
     # kein Keyword, "vergiss deinen Skill" aber das remember-nahe "vergiss".
     if parse_learn_command(text) is not None:
@@ -901,7 +921,8 @@ class Orchestrator:
             question_form = intent in SIDE_EFFECT_INTENTS and is_question(text)
             if intent == "self_dev":
                 # feste Phrasen sind eindeutig; Thema + Startwort trifft auch Fragen — die prüft Jev bei jeder Länge
-                if any(keyword_hit(kw, text.lower()) for kw in SELF_DEV_PHRASES) and not question_form:
+                if (any(keyword_hit(kw, text.lower()) for kw in SELF_DEV_PHRASES)
+                        or parse_extension_wish(text) is not None) and not question_form:
                     return keep
             elif action is None or (len(text.split()) < INTENT_CHECK_MIN_WORDS and not QUESTION_START_RE.match(text)
                                     and not question_form):
@@ -1140,14 +1161,20 @@ class Orchestrator:
         return {"chat": "Öffne den Builder.", "speech": "Öffne den Builder.", "action": "open"}
 
     # ------------------------------------------------------------------
-    def handle_self_dev(self, text: str) -> str:  # noqa: ARG002
+    def handle_self_dev(self, text: str) -> str:
         """Reine Bestätigung — der eigentliche Zyklus läuft nicht-blockierend
         über TrinityCore.trigger_self_dev_cycle(), siehe Modul-Docstring
         oben. Ob überhaupt etwas passiert (self_dev.enabled), entscheidet
         sich dort — hier gibt es bewusst keinen Zugriff auf den Enabled-
         Status, um die Trennung Orchestrator (kennt kein TrinityCore) /
         TrinityCore (kennt Electron/Broadcast/self_dev) nicht aufzuweichen."""
-        reply = user_messages.SELF_DEV_STARTED
+        wish = parse_extension_wish(text)
+        if wish is None:
+            reply = user_messages.SELF_DEV_STARTED
+        elif len(wish.split()) < EXTENSION_WISH_MIN_WORDS:
+            reply = user_messages.EXTENSION_WISH_EMPTY
+        else:
+            reply = user_messages.EXTENSION_WISH_STARTED
         return user_messages.to_english(reply) if self.turn_language == language.ENGLISH else reply
 
     def handle_challenge(self, text: str) -> str:  # noqa: ARG002

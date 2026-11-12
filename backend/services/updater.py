@@ -131,6 +131,11 @@ def check(settings: dict, root: Path = PROJECT_ROOT, get=requests.get, public_ke
         return info
     info["latest"] = latest
     info["available"] = latest["build"] > str(current.get("build") or "")
+    if info["available"]:
+        from backend.services import git_tools
+
+        # 2026-11-12: eigene Kern-Änderungen aus dem Entwicklermodus überschreibt das Update — vorher sagen
+        info["own_changes"] = git_tools.own_changes(root)
     return info
 
 

@@ -239,7 +239,14 @@ def test_self_development_runs_as_a_task():
     core.trigger_self_dev_cycle = MagicMock()
     core.process_turn("Starte die Selbstentwicklung")
     assert wait_for(lambda: core.trigger_self_dev_cycle.called)
-    core.trigger_self_dev_cycle.assert_called_once_with(wait=True)
+    core.trigger_self_dev_cycle.assert_called_once_with(wait=True, wish=None)
+    core.trigger_self_dev_cycle.reset_mock()                 # 2026-11-12: ein Erweiterungswunsch geht als Wunsch mit
+    core.process_turn("Bau dir eine Erweiterung, die mir bei Kaffeepause einen Witz erzählt")
+    assert wait_for(lambda: core.trigger_self_dev_cycle.called)
+    core.trigger_self_dev_cycle.assert_called_once_with(wait=True, wish="die mir bei Kaffeepause einen Witz erzählt")
+    core.trigger_self_dev_cycle.reset_mock()
+    assert "was die Erweiterung tun soll" in core.process_turn("Bau dir eine Erweiterung")["reply"]
+    assert not core.trigger_self_dev_cycle.called
     assert wait_for(lambda: core.task_manager.recently_finished())
     assert core.task_manager.recently_finished()[0].task_type == "self_develop"
 

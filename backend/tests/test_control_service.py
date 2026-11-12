@@ -485,3 +485,14 @@ def test_the_real_store_app_lookup_runs_and_finds_no_window_with_a_made_up_title
     """Echte Win32-Abfrage samt Titelvergleich (ändert nichts)."""
     svc = ControlService(MagicMock(), {})
     assert svc._app_windows(["gibt-es-sicher-nicht-xyz.exe"], titles={"gibt es sicher nicht xyz"}) == []
+
+
+def test_close_right_after_own_start_waits_for_the_window(monkeypatch):
+    """2026-11-12 (Kunden-Test 11.11.): „Schließe den Rechner“ 60 ms nach „Öffne“ — das Fenster der Store-App kam später."""
+    svc = make_close_service([[], [], [(7, "notepad.exe")], []])
+    monkeypatch.setattr(cs.os, "startfile", lambda target: None, raising=False)
+    assert svc.start_app("notepad") is True
+    assert svc.close_app("notepad") == cs.CLOSED
+    svc._post_close.assert_called_once_with(7)
+    never_started = make_close_service([[]])
+    assert never_started.close_app("notepad") == cs.NOT_RUNNING       # ohne eigenen Start keine Wartezeit

@@ -26,7 +26,8 @@ GREEN, RED, CYAN, DIM, BOLD, RESET = "\033[32m", "\033[31m", "\033[36m", "\033[2
 ACTIONS = {"list": "schaue in", "read": "lese", "search": "suche", "write": "schreibe", "replace": "ändere",
            "run": "führe aus"}
 ROLE_NAMES = {"erklaeren": "Erklären", "aendern": "Ändern", "pruefen": "Prüfen", "orchestrator": "Orchestrator"}
-HELP = """Befehle: /undo (letzte Änderung zurück), /rollen (Modelle je Rolle), /zugriff (Freigaben), /exit
+HELP = """Befehle: /undo (letzte Änderung zurück), /neu (frühere Aufträge vergessen), /rollen (Modelle je Rolle),
+/zugriff (Freigaben), /exit
 Alles andere ist ein Auftrag an Trinity für diesen Ordner."""
 
 
@@ -60,6 +61,7 @@ class Client:
         from websockets.sync.client import connect
 
         self.cwd, self.interactive = cwd, interactive
+        self.streamed = ""
         self.session = secrets.token_hex(4)
         port = int(_settings_value("websocket.port", 8765))
         try:
@@ -149,6 +151,16 @@ class Client:
 
     def show(self, event: dict) -> None:
         kind = event.get("kind")
+        if kind == "token":
+            # 2026-11-12: die Antwort läuft live mit (Zeilenumbrüche bleiben, andere Steuerzeichen werden sichtbar)
+            text = "\n".join(_clean(part) for part in str(event.get("text") or "").split("\n"))
+            if text:
+                print(("\n" if not self.streamed else "") + text, end="", flush=True)
+                self.streamed += text
+            return
+        if self.streamed:
+            print(flush=True)                                    # Zeile der mitgelaufenen Antwort abschließen
+            self.streamed = ""
         if kind == "plan" and len(event.get("steps") or []) > 1:
             _say("Plan des Orchestrators:", CYAN)
             for n, step in enumerate(event["steps"], 1):
@@ -165,6 +177,7 @@ class Client:
     def run_task(self, task: str) -> bool:
         env = {k: os.environ[k] for k in ("PATH", "VIRTUAL_ENV") if os.environ.get(k)}   # Befehle wie hier getippt
         self.send({"type": "code_start", "session": self.session, "cwd": str(self.cwd), "task": task, "env": env})
+        self.streamed = ""
         while True:
             try:
                 message = self.receive()
@@ -180,8 +193,13 @@ class Client:
             elif kind == "code_confirm_request":
                 self.confirm(message)
             elif kind == "code_done":
+                live = self.streamed.strip()
+                if self.streamed:
+                    print(flush=True)
+                    self.streamed = ""
                 if message.get("ok"):
-                    _say(f"\n{message.get('answer', '')}")
+                    if live != str(message.get("answer", "")).strip():   # schon live gezeigt: nicht doppelt
+                        _say(f"\n{message.get('answer', '')}")
                     changed = message.get("changed") or []
                     _say(f"Geändert: {', '.join(changed)}" if changed else "Keine Datei geändert.", GREEN if changed else DIM)
                     for item in message.get("commands") or []:
@@ -232,6 +250,9 @@ class Client:
                 _say(HELP)
             elif line == "/undo":
                 self.undo()
+            elif line == "/neu":
+                self.send({"type": "code_reset", "session": self.session, "cwd": str(self.cwd)})
+                _say(self.wait_for("code_reset_result").get("text", ""))
             elif line == "/rollen":
                 self.roles()
             elif line == "/zugriff":

@@ -36,7 +36,9 @@ describe("Settings: Updates (Setup-Installation)", () => {
   it("sucht beim Öffnen, lädt nur nach Bestätigung und zeigt die Adresse als geprüftes Textfeld", () => {
     assert.match(panels, /"update_info", "update_progress", "update_result"\]/);
     assert.match(panels, /ctx\.send\(\{ type: "update_check" \}\);/);
-    assert.match(panels, /if \(!window\.confirm\("Update jetzt laden\?[^"]*"\)\) return;/);
+    assert.match(panels, /if \(!window\.confirm\(`\$\{warn\}Update jetzt laden\?[^`]*`\)\) return;/);
+    // 2026-11-12: eigene Kern-Änderungen aus dem Entwicklermodus nennt die Rückfrage vor dem Laden
+    assert.match(panels, /info\.own_changes[\s\S]{0,300}überschreibt \$\{own\.length\} eigene Änderung/);
     assert.match(panels, /ctx\.send\(\{ type: "update_install" \}\);/);
     assert.match(panels, /"update\.url": \["Update-Adresse"/);
   });

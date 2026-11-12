@@ -157,6 +157,9 @@ class ControlService:
         self._apps = _load_apps_config()
         self._settings = settings or {}
         self.close_wait_seconds = CLOSE_WAIT_SECONDS
+        # 2026-11-12: „Schließe den Rechner“ direkt nach „Öffne“ — das Fenster einer Store-App ist dann noch nicht da
+        self.start_grace_seconds = 8.0
+        self._started: dict[str, float] = {}
 
     # ------------------------------------------------------------------
     def open_browser(self, url: str) -> bool:
@@ -206,6 +209,7 @@ class ControlService:
         sonst auf WindowsAgentService.open_app() zurück (dessen eigene
         KNOWN_APPS + roher Name als letzter Versuch)."""
         key = name.strip().lower()
+        self._started[key] = time.monotonic()
         target = self._apps.get(key)
         if not target and key in BROWSER_ALIASES:
             return self.start_browser()
@@ -414,6 +418,10 @@ class ControlService:
             return PROTECTED
         try:
             windows = self._app_windows(executables, titles=titles)
+            started = max((at for app, at in self._started.items() if app in titles), default=None)
+            while not windows and started is not None and time.monotonic() - started < self.start_grace_seconds:
+                time.sleep(0.25)                 # eben selbst gestartet: kurz auf das Fenster warten
+                windows = self._app_windows(executables, titles=titles)
         except Exception as exc:  # noqa: BLE001 — Regel 4/10: nie crashen, ehrlich "kann ich nicht"
             logger.warning("close_app(%s): Fenster konnten nicht ermittelt werden: %s", name, exc)
             return UNAVAILABLE

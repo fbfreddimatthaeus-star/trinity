@@ -81,6 +81,32 @@ def python_exe() -> str:
     return str(candidate if candidate.exists() else sys.executable)
 
 
+def request_shutdown(root: Path = ROOT) -> None:
+    """Bittet das Backend über den WebSocket, sich zu beenden (main.py: „shutdown“). Wirft, wenn es nicht erreichbar ist."""
+    from websockets.sync.client import connect
+
+    try:
+        token = (root / "config" / "ws_token").read_text(encoding="utf-8").strip()
+    except OSError:
+        token = ""
+    url = f"ws://127.0.0.1:{websocket_port(root)}/" + (f"?token={token}" if token else "")
+    with connect(url, open_timeout=3) as ws:
+        ws.send(json.dumps({"type": "shutdown"}))
+
+
+def stop_backend(backend, root: Path = ROOT, timeout: float = 10.0) -> None:
+    """Erst sanft (Exit 0, der Supervisor endet mit), nach `timeout` Sekunden oder ohne Verbindung hart."""
+    try:
+        request_shutdown(root)
+        backend.wait(timeout=timeout)
+        return
+    except Exception:  # noqa: BLE001 — Regel 4: dann eben hart
+        pass
+    # ganzer Baum: Supervisor und backend.main
+    subprocess.run(["taskkill", "/PID", str(backend.pid), "/T", "/F"], capture_output=True,
+                   creationflags=CREATE_NO_WINDOW, check=False)
+
+
 def main() -> int:
     ensure_settings(ROOT)
     sync_repo(ROOT)
@@ -96,11 +122,7 @@ def main() -> int:
         subprocess.run([str(electron), "."], cwd=ROOT / "electron", env=env, check=False)
     finally:
         if backend is not None and backend.poll() is None:
-            # ganzer Baum: Supervisor und backend.main.
-            # shortcut: hart beendet wie beim Schließen des Backend-Fensters; sanft erst, wenn das Backend ein Stopp-Signal kennt
-
-            subprocess.run(["taskkill", "/PID", str(backend.pid), "/T", "/F"], capture_output=True,
-                           creationflags=CREATE_NO_WINDOW, check=False)
+            stop_backend(backend, ROOT)
     return 0
 
 

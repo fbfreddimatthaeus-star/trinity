@@ -400,7 +400,10 @@
         box.append(h("div", { text: `Neu: Trinity ${info.latest.version} (${(info.latest.size / 1e9).toFixed(2)} GB)` }));
         box.append(h("div", { class: "sp-row" }, [h("button", { class: "sp-btn", type: "button", text: "Update laden und installieren",
           on: { click: () => {
-            if (!window.confirm("Update jetzt laden? Danach startet das Setup und beendet Trinity kurz.")) return;
+            const own = Array.isArray(info.own_changes) ? info.own_changes : [];
+            // 2026-11-12: eigene Kern-Änderungen aus dem Entwicklermodus überschreibt das Update — vorher warnen
+            const warn = own.length ? `Achtung: Das Update überschreibt ${own.length} eigene Änderung(en) aus dem Entwicklermodus:\n- ${own.slice(0, 5).join("\n- ")}\nSie bleiben im lokalen Git-Verlauf.\n\n` : "";
+            if (!window.confirm(`${warn}Update jetzt laden? Danach startet das Setup und beendet Trinity kurz.`)) return;
             status(settingsRefs.updateStatus, "Lade Update …");
             ctx.send({ type: "update_install" });
           } } })]));

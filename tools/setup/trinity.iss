@@ -109,15 +109,26 @@ begin
   Dir := AddBackslash(AppDir);
   StringChangeEx(Dir, '''', '''''', True);
   Cmd := '-NoProfile -NonInteractive -Command "$r=''' + Dir + '''; Get-CimInstance Win32_Process | ' +
-         'Where-Object { $_.ExecutablePath -and $_.ExecutablePath.StartsWith($r, [StringComparison]::OrdinalIgnoreCase) } | ' +
+         'Where-Object { $_.ExecutablePath -and $_.ExecutablePath.StartsWith($r, [StringComparison]::OrdinalIgnoreCase) ' +
+         '-and $_.Name -notlike ''unins*'' } | ' +   { nie den Deinstaller selbst: er meldete sonst Exit-Code -1 }
          'ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }"';
   Exec('powershell.exe', Cmd, '', SW_HIDE, ewWaitUntilTerminated, Code);
 end;
 
 function PrepareToInstall(var NeedsRestart: Boolean): String;
 begin
-  StopTrinity(ExpandConstant('{app}'));
   Result := '';
+  { Merkzettel von git_tools.mark_own_changes: eigene Kern-Änderungen aus dem Entwicklermodus. Still gilt Ja —
+    der Updater in Trinity hat dann schon gewarnt. }
+  if FileExists(ExpandConstant('{app}\config\own_core_changes.txt')) and
+     (SuppressibleMsgBox('Diese Installation enthält eigene Änderungen aus dem Entwicklermodus. Das Update ' +
+        'überschreibt sie (im lokalen Git-Verlauf bleiben sie erhalten).' + #13#10#13#10 + 'Trotzdem fortfahren?',
+        mbConfirmation, MB_YESNO, IDYES) = IDNO) then
+  begin
+    Result := 'Update abgebrochen. Deine eigenen Änderungen sind unverändert.';
+    exit;
+  end;
+  StopTrinity(ExpandConstant('{app}'));
 end;
 
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
@@ -129,10 +140,11 @@ begin
   if CurUninstallStep = usUninstall then
   begin
     StopTrinity(AppDir);
-    DeleteData := SuppressibleMsgBox('Auch die Einstellungen, die geschützten Schlüssel, die Erweiterungen und die Logs ' +
+    { /DELETEDATA=1 beantwortet die Frage für die stille Deinstallation mit Ja (sonst gilt still: Nein) }
+    DeleteData := (ExpandConstant('{param:DELETEDATA|0}') = '1') or (SuppressibleMsgBox('Auch die Einstellungen, die geschützten Schlüssel, die Erweiterungen und die Logs ' +
       'dieser Installation löschen?' + #13#10#13#10 + 'Nein behält sie für eine spätere Installation. ' +
       'Dein Gedächtnis-Ordner (Vault) bleibt in jedem Fall erhalten.',
-      mbConfirmation, MB_YESNO or MB_DEFBUTTON2, IDNO) = IDYES;
+      mbConfirmation, MB_YESNO or MB_DEFBUTTON2, IDNO) = IDYES);
     if DeleteData then
       { nur die Einträge dieser Installation (keystore._PerInstallation), nie die Wallet-Wörter }
       Exec(AppDir + '\python\python.exe', '-m backend.services.keystore purge', AppDir, SW_HIDE,

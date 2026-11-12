@@ -294,6 +294,13 @@ BROWSER_NOT_FOUND = (
 
 # --- Selbstentwicklung (2026-10-23): starten kann nur der Befehl, nie eine Chat-Antwort ---
 SELF_DEV_STARTED = "Ich suche nach einem belegten Problem, das ich an mir beheben kann — ich melde mich mit dem Ergebnis."
+# 2026-11-12: „Bau dir eine Erweiterung, die …“ — ehrlich, was daraus wird (Skill aus festen Bausteinen, mit Genehmigung)
+EXTENSION_WISH_STARTED = "Ich entwerfe die Erweiterung und lege sie dir zur Genehmigung vor — ich melde mich."
+EXTENSION_WISH_EMPTY = ("Sag mir in einem Satz, was die Erweiterung tun soll, zum Beispiel: Bau dir eine Erweiterung, "
+                        "die mir bei „Goldpreis“ den aktuellen Goldpreis sucht.")
+EXTENSION_WISH_FAILED = ("Erweiterung: Daraus konnte ich keine bauen. Meine Erweiterungen können auf Stichwörter hin "
+                         "recherchieren, das Wetter holen, einen Text nach fester Anleitung bearbeiten oder eine feste "
+                         "Antwort geben — keine PC-Steuerung und kein eigener Programmcode.")
 CHALLENGE_STARTED = "Ab ins Trainingslager — das dauert ein paar Minuten, ich melde mich mit dem Ergebnis."
 CHALLENGE_NOT_RUN = "Trainingslager: Der Lauf konnte nicht laufen — Details stehen im Log."
 CHALLENGE_DISABLED = "Das Trainingslager ist ausgeschaltet (challenge.enabled in settings.json)."
@@ -347,6 +354,9 @@ _ENGLISH_EXACT = {
     BROWSER_NOT_FOUND: "I can't find a browser (Chrome, Brave or Edge). Add its path in config/settings.json "
                        "under apps.browser.",
     SELF_DEV_STARTED: "I'm looking for a problem in my logs that I can fix — I'll report back with the result.",
+    EXTENSION_WISH_STARTED: "I'm drafting the extension and will put it to you for approval — I'll report back.",
+    EXTENSION_WISH_EMPTY: ("Tell me in one sentence what the extension should do, for example: build yourself an "
+                           "extension that looks up the current gold price when I say \"gold price\"."),
     CHALLENGE_STARTED: "Off to the training camp — this takes a few minutes, I'll report back with the result.",
     SELF_DEV_DISABLED: "Self-development is switched off (self_dev.enabled in settings.json) — I haven't changed anything.",
     FOREIGN_SCRIPT_ANSWER: "My answer slipped into another language — please ask me again.",

@@ -38,7 +38,11 @@ class FakeLocal:
             raise RuntimeError("kaputt")
         role = "orchestrator" if "Orchestrator" in system else system.split("Your role: ")[1].split(".")[0]
         reply = self.script[role].pop(0)
-        return reply if isinstance(reply, str) else json.dumps(reply)
+        reply = reply if isinstance(reply, str) else json.dumps(reply)
+        if kw.get("on_chunk"):                                  # wie Ollama im Stream: in Bruchstücken
+            for at in range(0, len(reply), 3):
+                kw["on_chunk"](reply[at:at + 3])
+        return reply
 
 
 class FakeCloud:
@@ -296,3 +300,50 @@ def test_security_review_symlinks_control_chars_and_revoked_access(tmp_path):
         s.run("x")
     with pytest.raises(code_agent.CodeAgentError):
         s._change(project / "a.py", "x = 1\n")
+
+
+# ---------------------------------------------------------------------------
+# 2026-11-12 (Übergabe 11.11., Punkt 11): Antwort läuft live mit, die Sitzung übersteht das Terminal
+# ---------------------------------------------------------------------------
+def test_answer_stream_passes_only_the_answer_text_with_escapes_resolved():
+    out = []
+    stream = code_agent.AnswerStream(out.append)
+    raw = json.dumps({"action": "done", "answer": 'Zeile 1\n„Zitat“ mit "Anführung" und \\ Pfad', "x": "nie"})
+    for at in range(0, len(raw), 2):
+        stream.feed(raw[at:at + 2])
+    assert "".join(out) == 'Zeile 1\n„Zitat“ mit "Anführung" und \\ Pfad'
+    quiet = []
+    code_agent.AnswerStream(quiet.append).feed(json.dumps({"action": "read", "path": "app.py"}))
+    assert quiet == []
+
+
+def test_answers_run_live_and_the_session_survives_a_new_terminal(tmp_path):
+    (tmp_path / "app.py").write_text("x = 1\n", encoding="utf-8")
+    first, events = session(tmp_path, FakeLocal({
+        "orchestrator": [{"schritte": [{"rolle": "erklaeren", "auftrag": "app.py erklären"}]}],
+        "erklaeren": [{"action": "read", "path": "app.py"}, {"action": "done", "answer": "app.py setzt x auf 1."}]}))
+    result = first.run("Was macht app.py?")
+    assert "".join(e["text"] for e in events if e["kind"] == "token") == result["answer"] == "app.py setzt x auf 1."
+    local = FakeLocal({"orchestrator": [{"schritte": [{"rolle": "erklaeren", "auftrag": "nochmal"}]}],
+                       "erklaeren": [{"action": "done", "answer": "Wie gesagt."}]})
+    second, _ = session(tmp_path, local)                         # neues Terminal, derselbe Ordner
+    assert second.history == [("Was macht app.py?", "app.py setzt x auf 1.")]
+    other, _ = session(tmp_path / "sub", local) if (tmp_path / "sub").mkdir() is None else (None, None)
+    assert other.history == []                                   # anderer Ordner: eigene Sitzung
+    assert "vergessen" in second.forget() and second.history == []
+    assert session(tmp_path, local)[0].history == []
+
+
+def test_cli_prints_the_live_answer_once(capsys, tmp_path):
+    client = cli.Client.__new__(cli.Client)
+    client.cwd, client.interactive, client.session = tmp_path, True, "s1"
+    client.ws = FakeWS([
+        {"type": "code_event", "session": "s1", "kind": "tool", "action": "read", "detail": "app.py"},
+        {"type": "code_event", "session": "s1", "kind": "token", "text": "app.py setzt "},
+        {"type": "code_event", "session": "s1", "kind": "token", "text": "x auf 1.\x1b[2J"},
+        {"type": "code_done", "session": "s1", "ok": True, "answer": "app.py setzt x auf 1.\\x1b[2J", "models": [],
+         "seconds": 1.0},
+    ])
+    assert client.run_task("Was macht app.py?") is True
+    out = capsys.readouterr().out
+    assert out.count("app.py setzt x auf 1.") == 1 and "\x1b[2J" not in out and "\\x1b[2J" in out and "Keine Datei geändert." in out

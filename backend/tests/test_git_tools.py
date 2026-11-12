@@ -133,3 +133,26 @@ def test_self_dev_without_git_says_where_to_get_it(monkeypatch):
                            _report_to_user=reported.append)
     trinity_main.TrinityCore.trigger_self_dev_cycle(core)
     assert reported == [git_tools.MISSING_MESSAGE] and "Settings" in reported[0]
+
+
+@pytest.mark.skipif(shutil.which("git") is None, reason="kein Git auf diesem PC")
+def test_own_commits_since_the_setup_state_are_listed_and_marked_for_the_setup(tmp_path, no_activate):
+    """2026-11-12 (Übergabe 11.11., Punkt 8): ein Update per Setup überschreibt Kern-Änderungen aus dem Entwicklermodus."""
+    root = setup_install(tmp_path / "Trinity")
+    (root / "config").mkdir()
+    marker = root / "config" / "own_core_changes.txt"
+    assert git_tools.own_changes(root) == []                                  # noch kein Repo
+    git_tools.ensure_repo(root)
+    git_tools.mark_own_changes(root)
+    assert git_tools.own_changes(root) == [] and not marker.exists()
+    (root / "app.py").write_text("x = 3\n", encoding="utf-8")
+    subprocess.run(["git", "commit", "-qam", "self-dev: Antwort gekürzt"], cwd=root, check=True)
+    assert git_tools.own_changes(root) == ["self-dev: Antwort gekürzt"]
+    git_tools.mark_own_changes(root)
+    assert marker.read_text(encoding="utf-8") == "self-dev: Antwort gekürzt\n"
+    (root / "app.py").write_text("x = 4\n", encoding="utf-8")                # Setup-Update drübergelegt
+    (root / "VERSION").write_text(json.dumps({"version": "Beta 12.11.2026 (def5678)"}), encoding="utf-8")
+    git_tools.ensure_repo(root)
+    git_tools.mark_own_changes(root)
+    assert git_tools.own_changes(root) == [] and not marker.exists()
+    assert git_tools.own_changes(tmp_path) == []                              # Entwickler-Ordner

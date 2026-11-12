@@ -48,11 +48,28 @@ class _Proc:
     def poll(self):
         return None
 
+    def wait(self, timeout=None):
+        return 0
+
+
+def _no_connection(root):
+    raise OSError("kein Backend")
+
+
+@pytest.mark.parametrize("gentle", [True, False])
+def test_launcher_stops_the_backend_gently_and_only_then_by_force(tmp_path, monkeypatch, gentle):
+    asked, runs = [], []
+    monkeypatch.setattr(launcher, "request_shutdown", (lambda root: asked.append(root)) if gentle else _no_connection)
+    monkeypatch.setattr(launcher.subprocess, "run", lambda args, **kw: runs.append(args))
+    launcher.stop_backend(_Proc(), tmp_path)
+    assert (asked, runs) == (([tmp_path], []) if gentle else ([], [["taskkill", "/PID", "4242", "/T", "/F"]]))
+
 
 @pytest.mark.parametrize("running", [False, True])
 def test_launcher_starts_hidden_backend_only_when_none_runs_and_stops_only_its_own(tmp_path, monkeypatch, running):
     app = _app(tmp_path)
     monkeypatch.setattr(launcher, "ROOT", app)
+    monkeypatch.setattr(launcher, "request_shutdown", _no_connection)   # nie ein echtes Trinity auf diesem PC bitten
     monkeypatch.setattr(launcher, "backend_running", lambda port: running)
     popens, runs = [], []
     monkeypatch.setattr(launcher.subprocess, "Popen", lambda args, **kw: popens.append((args, kw)) or _Proc())
@@ -140,3 +157,35 @@ def test_uninstall_removes_the_loaded_git_but_keeps_the_local_history_unless_ask
     # Git-Objekte sind schreibgeschützt: vor dem Löschen der Nutzerdaten den Schreibschutz entfernen
     delete_all = code.split("if DeleteData then\n    begin", 1)[1].split("end;", 1)[0]
     assert r"{sys}\attrib.exe" in delete_all and delete_all.index("attrib") < delete_all.index("DelTree(AppDir, True")
+
+
+def test_backend_ends_itself_on_the_shutdown_message_and_number_format_is_fixed_only_when_unambiguous():
+    from unittest.mock import MagicMock
+
+    from backend import main
+    from backend.tests.test_main_panels import ask, make_core
+
+    core = make_core()
+    core.ws_server = MagicMock()
+    main._SHUTDOWN.clear()
+    try:
+        assert ask(core, {"type": "shutdown"}) == []
+        assert main._SHUTDOWN.is_set()
+        core.ws_server.close.assert_called_once_with()
+    finally:
+        main._SHUTDOWN.clear()
+
+    def fix(text):
+        return main._EN_THOUSANDS_RE.sub(lambda m: m.group(0).replace(",", "."), text)
+
+    assert fix("Dort leben 1,234,567 Menschen.") == "Dort leben 1.234.567 Menschen."
+    for unchanged in ("Eine Meile sind 1,609 Kilometer.", "Pi ist 3,141.", "Die Werte 1,2,3 und 12,345,67"):
+        assert fix(unchanged) == unchanged
+
+
+def test_setup_script_spares_the_uninstaller_and_warns_before_overwriting_own_changes():
+    text = (ROOT / "tools" / "setup" / "trinity.iss").read_text(encoding="utf-8-sig")
+    assert "-notlike ''unins*''" in text                       # der Deinstaller beendete sich selbst: Exit-Code -1
+    assert "{param:DELETEDATA|0}" in text
+    prepare = text.split("function PrepareToInstall", 1)[1].split("procedure CurUninstallStepChanged", 1)[0]
+    assert "own_core_changes.txt" in prepare and prepare.index("own_core_changes.txt") < prepare.index("StopTrinity(")

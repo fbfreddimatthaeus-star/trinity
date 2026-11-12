@@ -32,6 +32,7 @@ from backend.services.prompt_guard import (  # noqa: F401 — Tests importieren 
 from backend.agents.goal_agent import GoalAgent
 from backend.agents.learn_agent import LearnAgent
 from backend.agents.orchestrator import CODE_SYSTEM_PROMPT, WINDOWS_NO_TARGET, claims_pc_action
+from backend.agents.orchestrator import EXTENSION_WISH_MIN_WORDS, parse_extension_wish
 from backend.agents.orchestrator import (
     Orchestrator, claims_self_dev_action, classify_intent, classify_task_type, is_english_command, keyword_hit,
 )
@@ -104,6 +105,7 @@ logger = logging.getLogger("trinity.main")
 # Neustart nach einem genehmigten Selbstentwicklungs-Deploy", kein Crash
 # (siehe TrinityCore.request_restart() und run_supervised.py Kopfkommentar).
 RESTART_EXIT_CODE = 75
+_SHUTDOWN = threading.Event()       # gesetzt durch die WS-Nachricht „shutdown“ (backend/launcher.py)
 
 # Beta 1.3: nach so vielen Sekunden ohne Mikrofon wird erneut versucht, einen
 # Aufnahmestream zu öffnen (statt in einer Endlosschleife ohne Pause zu
@@ -125,6 +127,10 @@ _FACT_PREFIX_RE = re.compile(r"^\s*\**\s*fakt(?:en)?\s*\**\s*:\s*\**\s*", re.IGN
 # Tagestest 2026-10-29 (echt, Trainingslager a07 — seit 23.10. in fast jedem Lauf): identity.md bittet um SSML-Pausen
 # (<break time="300ms"/>), aber weder pyttsx3 noch kokoro noch das HUD kennen SSML — der Tag stand roh im Chat
 _SSML_BREAK_RE = re.compile(r"\s*<break\b[^>]*>\s*", re.IGNORECASE)
+# 2026-11-12 (lange Sitzung b06: „2,962 Meter“): qwen2.5:7b schreibt Tausender manchmal englisch. Eindeutig ist das nur
+# ab zwei Gruppen („1,234,567“) — „2,962“ kann auch eine Dezimalzahl sein („eine Meile sind 1,609 Kilometer“) und
+# bleibt deshalb unangetastet.
+_EN_THOUSANDS_RE = re.compile(r"(?<![\d.,])\d{1,3}(?:,\d{3}){2,}(?![\d,]|\.\d)")
 # Tagestest 2026-10-28 (echt, f05; am Vortag f03): qwen2.5:7b wechselte mitten in der Antwort ins Chinesische, die
 # Stimme hätte es vorgelesen. Ab vier Schriftzeichen am Stück wird bis zum letzten ganzen Satz davor gekürzt — außer der
 # Nutzer fragt nach diesen Sprachen; einzelne Wörter („Sushi (寿司)“) bleiben.
@@ -357,6 +363,7 @@ PANEL_WS_HANDLERS = {
     # 2026-11-11 — Coding im Terminal (backend/cli.py) und Dateizugriff (Settings → Dateizugriff)
     "code_open": "_ws_code_open",
     "code_start": "_ws_code_start",
+    "code_reset": "_ws_code_reset",
     "code_confirm": "_ws_code_confirm",
     "code_cancel": "_ws_code_cancel",
     "code_undo": "_ws_code_undo",
@@ -1364,6 +1371,9 @@ class TrinityCore:
         # <break time="300ms"/> mit (lange Sitzung a05, Nachmittag)
         if result.get("source") != "fallback" and _SSML_BREAK_RE.search(str(result.get("text") or "")):
             result = {**result, "text": _SSML_BREAK_RE.sub(" ", result["text"]).strip()}
+        if (result.get("source") != "fallback" and _EN_THOUSANDS_RE.search(str(result.get("text") or ""))
+                and self._reply_language(text) != language.ENGLISH):
+            result = {**result, "text": _EN_THOUSANDS_RE.sub(lambda m: m.group(0).replace(",", "."), result["text"])}
         if result.get("source") != "fallback" and _FACT_PREFIX_RE.match(str(result.get("text") or "")):
             # Tagestest Tag 0 (2026-10-27, echt): „Fakt: Ich kenne deine vergangenen Mahlzeiten nicht …“ — das Modell
             # übernahm die Kontext-Überschrift [FAKTEN …] als Vorspann, und die Stimme las ihn vor
@@ -2257,7 +2267,9 @@ class TrinityCore:
                 # rohen WS `type:'trigger_self_dev'`), einen Selbstent-
                 # wicklungs-Zyklus auszulösen. Nicht-blockierend, identisch
                 # zum WS-Pfad, siehe trigger_self_dev_cycle(). Seit 2026-10-31 als Aufgabe im TaskManager.
-                self._start_self_dev_task()
+                wish = parse_extension_wish(text)      # 2026-11-12: „Bau dir eine Erweiterung, die …“
+                if wish is None or len(wish.split()) >= EXTENSION_WISH_MIN_WORDS:
+                    self._start_self_dev_task(wish=wish)
             if intent == "challenge":
                 # 2026-10-23: Trainingslager — dauert Minuten, läuft wie die Selbstentwicklung im Hintergrund
                 self._start_challenge_task()
@@ -2513,13 +2525,13 @@ class TrinityCore:
         self.task_manager.add_update(task_id, label)
         self.task_manager.checkpoint(task_id)
 
-    def _start_self_dev_task(self) -> None:
+    def _start_self_dev_task(self, wish: str | None = None) -> None:
         presence = getattr(self, "presence", None)
         if presence is None or not presence.enabled:
-            threading.Thread(target=self.trigger_self_dev_cycle, daemon=True).start()
+            threading.Thread(target=self.trigger_self_dev_cycle, kwargs={"wish": wish}, daemon=True).start()
             return
         self.task_manager.start_thread_task(
-            "self_develop", lambda tid: self.trigger_self_dev_cycle(wait=True), "Selbstentwicklung",
+            "self_develop", lambda tid: self.trigger_self_dev_cycle(wait=True, wish=wish), "Selbstentwicklung",
             announce=False, pausable=True, meta={"subject": ""},
         )
 
@@ -3252,6 +3264,15 @@ class TrinityCore:
         except json.JSONDecodeError:
             return
         msg_type = data.get("type")
+        if msg_type == "shutdown":
+            # 2026-11-12: sanftes Ende für den Starter der Setup-Installation (vorher taskkill /F). Der Server schließt,
+            # main_async räumt auf (Telegram, mDNS), der Prozess endet mit 0 und der Supervisor startet nicht neu.
+            logger.info("Beenden angefordert (WS shutdown)")
+            _SHUTDOWN.set()
+            server = getattr(self, "ws_server", None)
+            if server is not None:
+                server.close()
+            return
         if msg_type == "hud_ready":
             # Beta 1.3: ein (neu) verbundenes HUD bekommt die noch aktiven
             # Systemmeldungen nachgeliefert (Ollama down, Modell fehlt, ...).
@@ -4212,6 +4233,15 @@ class TrinityCore:
             if pending[2] == id(ws):
                 pending[0].set()
 
+    async def _ws_code_reset(self, ws, data) -> None:
+        """2026-11-12: „/neu“ im Terminal — die gespeicherte Sitzung dieses Ordners vergessen."""
+        from backend.agents import code_agent
+
+        session = getattr(self, "_code_sessions", {}).get((id(ws), str(data.get("session") or "")))
+        cwd = str(data.get("cwd") or "")
+        text = session.forget() if session is not None else (code_agent.forget_history(cwd) if cwd else "Neue Sitzung.")
+        await self._reply(ws, {"type": "code_reset_result", "session": data.get("session"), "text": text})
+
     async def _ws_code_undo(self, ws, data) -> None:
         session = getattr(self, "_code_sessions", {}).get((id(ws), str(data.get("session") or "")))
         text = session.undo() if session is not None else "In dieser Sitzung wurde noch nichts geändert."
@@ -4818,7 +4848,27 @@ class TrinityCore:
             self._speak_with_interrupt(message)
         self._set_state("idle" if not self._loop_running else "listening")
 
-    def trigger_self_dev_cycle(self, wait: bool = False) -> None:
+    def _build_wished_extension(self, wish: str, wait: bool) -> None:
+        """2026-11-12: „Bau dir eine Erweiterung, die …“ — Entwurf aus dem Wunsch, dann dieselbe Pipeline wie bei jedem
+        Erweiterungs-Vorschlag (Prüfung, Rauchtest, Genehmigung). Braucht kein Git: Der Kern bleibt unberührt."""
+        if not self.self_dev.enabled:
+            self._report_to_user(user_messages.SELF_DEV_DISABLED)
+            return
+        self._self_dev_stage("Entwerfe die Erweiterung", 0.1)
+        try:
+            suggestion = self_optimize.generate_wished_skill_suggestion(self.router, wish)
+            if suggestion is None:
+                self._report_to_user(user_messages.EXTENSION_WISH_FAILED)
+            elif wait:
+                self.self_dev.run_pipeline_now(suggestion["id"])
+            else:
+                self.self_dev.advance_to_proof(suggestion["id"])
+        except TaskCancelled:
+            raise
+        except Exception as exc:  # noqa: BLE001 — Regel 4: nie crashen
+            logger.error("Erweiterung aus Nutzerwunsch konnte nicht erzeugt werden: %s", exc)
+
+    def trigger_self_dev_cycle(self, wait: bool = False, wish: str | None = None) -> None:
         """Zieldatei Block 5 — der EINZIGE Weg, einen Selbstentwicklungs-
         Zyklus auszulösen (Nutzer-Anweisung 2026-09-08: kein automatischer
         03:30-Job mehr, ausschließlich auf Befehl). Gemeinsame Implementierung
@@ -4837,6 +4887,9 @@ class TrinityCore:
         `wait=True` (2026-10-31, Aufgabe im TaskManager): die Pipeline läuft in DIESEM Thread statt in einem
         eigenen — so zeigt die Aufgabe ihren Stand bis zur Genehmigungsanfrage und kann dazwischen pausieren oder
         abgebrochen werden (TaskCancelled geht nach oben durch)."""
+        if wish:
+            self._build_wished_extension(wish, wait)
+            return
         self._self_dev_stage("Analyse der letzten Gespräche", 0.05)
         try:
             self_optimize.run_nightly_analysis(model_router=self.router)
@@ -5501,6 +5554,7 @@ async def main_async() -> None:
         max_size=file_attachments.ws_max_size(settings),
     )
     logger.info("WebSocket-Server läuft auf ws://%s:%s", host, port)
+    core.ws_server = server
 
     core.start_conversation_loop_thread()
     if not core.voice_loop_enabled:
@@ -5558,10 +5612,15 @@ def main() -> None:
     from backend.services import git_tools
 
     git_tools.activate()        # geladenes MinGit (Setup-Installation) für alle git-Aufrufe dieses Prozesses
+    git_tools.mark_own_changes()    # Merkzettel für das Setup: eigene Kern-Änderungen würde ein Update überschreiben
     try:
         asyncio.run(main_async())
     except KeyboardInterrupt:
         logging.getLogger("trinity.main").info("Backend beendet (Strg+C)")
+    if _SHUTDOWN.is_set():
+        logging.getLogger("trinity.main").info("Backend beendet (shutdown)")
+        logging.shutdown()
+        os._exit(0)                 # Hintergrund-Threads (Mikrofon, Scheduler) halten den Prozess sonst offen
 
 
 if __name__ == "__main__":

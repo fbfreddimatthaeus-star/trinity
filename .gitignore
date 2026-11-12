@@ -41,6 +41,7 @@ memory/self_dev_rhythm.json
 memory/wallet_ledger.json
 memory/day_cycle.json
 memory/sleep_backups/
+memory/code_sessions/
 memory/*.tmp
 memory/versions/*
 !memory/versions/.gitkeep

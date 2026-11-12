@@ -41,6 +41,7 @@ import pytest
 
 from backend import run_supervised
 from backend.agents import self_dev_orchestrator
+from backend.agents import code_agent
 from backend.services import (
     budget_guard,
     builder_service,
@@ -71,6 +72,7 @@ _REDIRECTED_FILES = (
     (self_optimize, "TRINITY_LOG_PATH", "trinity.log"),          # 2026-10-23: Warnungen als Belege (nur gelesen)
     (self_optimize, "CHALLENGES_PATH", "challenges.json"),       # 2026-10-23: Trainingslager-Belege (nur gelesen)
     (token_log, "TOKENS_PATH", "tokens.json"),
+    (code_agent, "HISTORY_DIR", "code_sessions"),                # 2026-11-12: gespeicherte Coding-Sitzungen je Ordner
     (budget_guard, "STATE_PATH", "budget_state.json"),
     (telegram_service, "OFFSET_PATH", "telegram_offset.json"),
     (self_test_service, "SELF_TESTS_LOG_PATH", "self_tests.json"),

@@ -1716,6 +1716,78 @@ def generate_new_skill_suggestion(model_router, decisions=None, now: datetime | 
     return None
 
 
+_WISHED_SKILL_SCHEMA = {
+    "type": "object",
+    "properties": {**_NEW_SKILL_SCHEMA["properties"], "examples": {"type": "array", "items": {"type": "string"}}},
+    "required": [*_NEW_SKILL_SCHEMA["required"], "examples"],
+}
+
+
+def generate_wished_skill_suggestion(model_router, wish: str, now: datetime | None = None) -> dict[str, Any] | None:
+    """2026-11-12: „Bau dir eine Erweiterung, die …“ — aus dem Wunsch des Nutzers wird ein Vorschlag für eine
+    Skill-Erweiterung (category new_extension), geprüft wie jeder andere (skill_extension, Pipeline, Genehmigung).
+    None, wenn der Wunsch mit den festen Bausteinen nicht geht — nie eine Exception."""
+    wish = " ".join(str(wish or "").split())[:400]
+    if model_router is None or not wish:
+        return None
+    prompt = (
+        f"Der Nutzer wünscht sich diese Erweiterung für seinen Sprachassistenten Trinity:\n„{wish}“\n\n"
+        "Baue daraus einen Skill aus festen Bausteinen. Entscheide zuerst die Art (kind) — genau eine:\n"
+        "- research: die Antwort ist ein AKTUELLER Wert oder eine Auskunft aus dem Netz; text = Suchanfrage mit {text} "
+        "an der Stelle der Nutzer-Nachricht, z.B. „Aktueller Ölpreis: {text}“\n"
+        "- weather: die Antwort hängt vom Wetter ab; text = „{text}“ oder mit festem Ort, z.B. „Wetter in Kassel: {text}“\n"
+        "- prompt: eine Sprach-Aufgabe nach fester Anleitung (umformulieren, übersetzen, zusammenfassen, Ideen, Witze, "
+        "Reime); text = Anleitung mit {text}, z.B. „Übersetze ins Englische: {text}“\n"
+        "- answer: immer genau dieselbe feste Auskunft; text = genau diese Antwort\n"
+        "- none: der Wunsch braucht etwas anderes (PC-Steuerung, Dateien, eigene Datenquellen, Zeitpläne, "
+        "Programmcode) — das können Skills nicht.\n"
+        "Antworte nur mit JSON: kind, skill_name (kurzer deutscher Name), keywords (2-6 Wörter oder Wortgruppen in "
+        "Kleinbuchstaben, mit denen der Nutzer den Skill aufruft — nimm die Auslöser aus dem Wunsch, wenn er welche "
+        "nennt; keine allgemeinen Wörter; müssen zwei Wörter zusammen vorkommen, verbinde sie mit +), examples (3 "
+        "Sätze, mit denen der Nutzer den Skill aufrufen würde; jeder enthält eines der Stichwörter wörtlich), text, "
+        "description (1 Satz: was der Skill tut). Bei kind none die übrigen Felder leer lassen."
+    )
+    try:
+        result = model_router.ask(
+            "Du baust für einen Sprachassistenten Skills aus festen Bausteinen. Du antwortest ausschließlich mit JSON.",
+            [{"role": "user", "content": prompt}], task_type="default", response_format=_WISHED_SKILL_SCHEMA,
+        )
+        raw = str((result or {}).get("text") or "").strip()
+        fence = _JSON_FENCE_RE.search(raw)
+        idea = json.loads(fence.group(1).strip() if fence else raw)
+    except Exception as exc:  # noqa: BLE001 — Regel 5: nie crashen
+        logger.warning("Erweiterungswunsch nicht umsetzbar (%s): %s", type(exc).__name__, exc)
+        return None
+    if not isinstance(idea, dict) or idea.get("kind") not in NEW_SKILL_KINDS:
+        return None
+    name, text = str(idea.get("skill_name") or "").strip(), str(idea.get("text") or "").strip()
+    if not name or (idea["kind"] in ("prompt", "answer") and not text):
+        return None
+    raw_examples = idea.get("examples") if isinstance(idea.get("examples"), list) else []
+    examples = [" ".join(str(e).split())[:200] for e in raw_examples if str(e).strip()][:5]
+    keywords, _broad = _narrow_keywords(_usable_keywords(idea.get("keywords")), examples, recent_user_requests())
+    if not keywords:
+        return None
+    examples = [e for e in examples if any(_keyword_matches(k, e) for k in keywords)] \
+        or [k.replace("+", " ") for k in keywords]
+    extension = skill_extension(name, keywords, idea["kind"], text, str(idea.get("description") or ""))
+    if extension is None:
+        return None
+    now = now or datetime.now(timezone.utc)
+    description = (f"Neue Skill-Erweiterung „{extension['manifest']['name']}“: "
+                   f"{str(idea.get('description') or name).strip()}")
+    entry = {
+        "id": _new_suggestion_id(), "created_at": now.isoformat(), "timestamp": now.isoformat(),
+        "based_on_interactions": 1, "suggestion": description, "description": description,
+        "rationale": f"Vom Nutzer gewünscht: „{wish}“", "target_files": [], "category": "new_extension",
+        "extension": extension, "keywords": keywords, "examples": examples, "status": "proposed", "mentioned": False,
+    }
+    if not _queue_suggestion(entry):
+        return None
+    logger.info("Skill-Vorschlag %s aus Nutzerwunsch: „%s“", entry["id"], extension["id"])
+    return entry
+
+
 # ---------------------------------------------------------------------------
 # Zieldatei 6.1 Punkt 3 / 7.2 Schritt 3 (2026-11-07, Nutzer-Freigabe): „Prompt-Verbesserung anhand nachvollziehbarer
 # Nutzerkorrekturen“ — wiederholte Stilkorrekturen werden ein Verhaltens-Profil (Erweiterung), nie eine Änderung an

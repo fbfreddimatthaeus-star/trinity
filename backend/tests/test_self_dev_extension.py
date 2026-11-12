@@ -206,3 +206,69 @@ def test_generic_words_are_never_a_keyword_on_their_own():
     """Echter Zyklus 2026-11-07: „aktuell“ allein hätte jede Frage nach „aktuell …“ gekapert."""
     assert self_optimize._usable_keywords(["goldpreis", "aktuell", "gold+aktuell", "momentan"]) == [
         "goldpreis", "gold+aktuell"]
+
+
+# ---------------------------------------------------------------------------
+# 2026-11-12 (Übergabe 11.11., Punkt 5): „Bau dir eine Erweiterung, die …“ ist ein Auftrag an die Selbstentwicklung
+# ---------------------------------------------------------------------------
+def _wish_router(kind="prompt", keywords=("kaffeepause",)):
+    router = MagicMock()
+    router.ask.return_value = {"text": json.dumps({
+        "kind": kind, "skill_name": "Kaffeepausen-Witz", "keywords": list(keywords), "text": "Erzähle einen Witz: {text}",
+        "description": "Erzählt bei „Kaffeepause“ einen Witz.",
+        "examples": ["Kaffeepause!", "Ich mache Kaffeepause", "Zeit für die Kaffeepause", "Guten Morgen"]})}
+    return router
+
+
+def test_extension_wish_is_a_self_dev_command_and_questions_stay_chat():
+    from backend.agents.orchestrator import classify_intent, parse_extension_wish
+
+    assert parse_extension_wish("Bau dir eine Erweiterung, die mir bei Kaffeepause einen Witz erzählt") \
+        == "die mir bei Kaffeepause einen Witz erzählt"
+    assert parse_extension_wish("Trinity, build yourself an extension that tells jokes") == "that tells jokes"
+    assert parse_extension_wish("Bau dir eine Erweiterung") == ""
+    for text in ("Bau dir eine Erweiterung, die Reime findet", "Erstelle bitte einen Skill für den Goldpreis"):
+        assert classify_intent(text) == "self_dev"
+    for text in ("Was ist eine Erweiterung?", "Wie baue ich eine Erweiterung?", "Kannst du dir eine Erweiterung bauen?"):
+        assert parse_extension_wish(text) is None and classify_intent(text) != "self_dev"
+
+
+def test_a_wish_becomes_a_checked_skill_suggestion_and_runs_the_same_pipeline():
+    entry = self_optimize.generate_wished_skill_suggestion(_wish_router(), "die mir bei Kaffeepause einen Witz erzählt")
+    assert entry["category"] == "new_extension" and entry["target_files"] == []
+    assert entry["extension"]["files"]["skill.json"] == {"keywords": ["kaffeepause"], "prompt": "Erzähle einen Witz: {text}"}
+    assert entry["examples"] == ["Kaffeepause!", "Ich mache Kaffeepause", "Zeit für die Kaffeepause"]   # nur treffende
+    assert "Vom Nutzer gewünscht" in entry["rationale"]
+    orch, telegram, code_gen, *_ = make_orchestrator()
+    orch._run_pipeline(entry["id"])
+    stored = self_optimize.get_suggestion_by_id(entry["id"])
+    assert stored["status"] == "awaiting_approval", stored.get("error")
+    code_gen.generate_patch.assert_not_called()
+
+
+def test_a_wish_that_skills_cannot_do_or_a_broken_answer_is_not_proposed():
+    assert self_optimize.generate_wished_skill_suggestion(_wish_router(kind="none"), "die meinen PC herunterfährt") is None
+    assert self_optimize.generate_wished_skill_suggestion(_wish_router(keywords=()), "irgendwas ohne Auslöser") is None
+    broken = MagicMock()
+    broken.ask.return_value = {"text": "kein JSON"}
+    assert self_optimize.generate_wished_skill_suggestion(broken, "die Witze erzählt") is None
+    assert self_optimize.generate_wished_skill_suggestion(None, "die Witze erzählt") is None
+    assert self_optimize._read_optimize_queue() == []
+
+
+def test_core_builds_the_wished_extension_and_reports_a_failure(monkeypatch):
+    from backend.services import user_messages
+    from backend.tests.test_main_panels import make_core
+
+    core = make_core()
+    core.self_dev = MagicMock(enabled=True)
+    core._report_to_user = MagicMock()
+    monkeypatch.setattr(self_optimize, "generate_wished_skill_suggestion", lambda router, wish: {"id": "opt-1"})
+    core.trigger_self_dev_cycle(wish="die Witze erzählt")
+    core.self_dev.advance_to_proof.assert_called_once_with("opt-1")
+    monkeypatch.setattr(self_optimize, "generate_wished_skill_suggestion", lambda router, wish: None)
+    core.trigger_self_dev_cycle(wish="die den PC herunterfährt")
+    core._report_to_user.assert_called_once_with(user_messages.EXTENSION_WISH_FAILED)
+    core.self_dev.enabled = False
+    core.trigger_self_dev_cycle(wish="die Witze erzählt")
+    assert core._report_to_user.call_args.args[0] == user_messages.SELF_DEV_DISABLED
