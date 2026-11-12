@@ -231,6 +231,7 @@
   .sp-btn:hover:not(:disabled){background:var(--elevated);border-color:var(--border);}
   .sp-btn:focus-visible{outline:2px solid var(--accent);outline-offset:1px;}
   .sp-btn:disabled{opacity:.4;cursor:default;}
+  .sp-btn[hidden]{display:none;} /* all:unset hebt sonst das hidden-Attribut auf */
   .sp-btn.primary{border-color:var(--accent-line);color:var(--accent-hi);background:transparent;}
   .sp-btn.primary:hover:not(:disabled){background:var(--accent-soft);border-color:var(--accent);}
   .sp-btn.danger:hover:not(:disabled){border-color:color-mix(in srgb, var(--danger) 60%, transparent);color:var(--danger);}

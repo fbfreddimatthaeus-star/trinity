@@ -187,3 +187,15 @@ describe("builder-view.js — Renderer vermeidet riskante DOM-/JS-Patterns", () 
     assert.ok(has(builderViewSrc, /createElementNS\(SVG_NS, "path"\)/), "Verbindungen als SVG-Linien fehlen");
   });
 });
+
+describe("Fixes 2026-11-12", () => {
+  it("zweiter Start holt das laufende Fenster nach vorn statt ein zweites HUD zu öffnen", () => {
+    assert.match(mainSrc, /requestSingleInstanceLock\(\)/);
+    assert.match(mainSrc, /app\.on\("second-instance"/);
+    assert.match(mainSrc, /hasSwitch\("remote-debugging-port"\)/); // Prüfläufe neben dem echten Trinity
+  });
+
+  it("ein Knopf mit hidden ist wirklich unsichtbar (all:unset hob das Attribut auf)", () => {
+    assert.match(htmlSrc, /\.sp-btn\[hidden\]\{display:none;\}/);
+  });
+});

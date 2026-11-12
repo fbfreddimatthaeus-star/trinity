@@ -274,7 +274,19 @@ function registerHudIpc() {
   });
 }
 
+// 2026-11-12: ein zweiter Klick auf die Verknüpfung öffnete ein zweites HUD. Jetzt holt er das laufende Fenster nach
+// vorn. Prüfläufe mit --remote-debugging-port (Sandkasten, cdp_check.py) dürfen neben dem echten Trinity laufen.
+const singleInstance = app.commandLine.hasSwitch("remote-debugging-port") || app.requestSingleInstanceLock();
+if (!singleInstance) app.exit(0);
+app.on("second-instance", () => {
+  const win = mainWindow || BrowserWindow.getAllWindows()[0];
+  if (!win) return;
+  win.show();
+  win.focus();
+});
+
 app.whenReady().then(async () => {
+  if (!singleInstance) return;
   createTray();
   registerHotkey();
   registerBuilderResizeHandlers();
