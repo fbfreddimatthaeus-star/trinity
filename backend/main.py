@@ -50,6 +50,7 @@ from backend.services.cloud_llm_service import CloudLLMService
 from backend.services.code_gen_service import CodeGenService
 from backend.services.codebase_learner import CodebaseLearner
 from backend.services.codebase_rag import CodebaseRAG
+from backend.services import junior
 from backend.services import (dev_mode, discover, front_door, keystore, layout_profile, ollama_repair, piper_voices, setup_profile,
                               tour, user_messages)
 from backend.services import attachments as file_attachments
@@ -363,6 +364,9 @@ PANEL_WS_HANDLERS = {
     # 2026-11-11 — Coding im Terminal (backend/cli.py) und Dateizugriff (Settings → Dateizugriff)
     "code_open": "_ws_code_open",
     "code_start": "_ws_code_start",
+    "junior_get": "_ws_junior_get",
+    "junior_unlock": "_ws_junior_unlock",
+    "junior_set": "_ws_junior_set",
     "code_reset": "_ws_code_reset",
     "code_confirm": "_ws_code_confirm",
     "code_cancel": "_ws_code_cancel",
@@ -1418,6 +1422,10 @@ class TrinityCore:
             result = self._explain_fallback(result)
         else:
             self._note_local_fallback(result)
+        if junior.enabled(self.settings) and junior.self_harm_signal(text):
+            # 8.4: Hilfsangebote hängt der Code an. Keine Meldung an die Eltern (Nutzer-Entscheidung 2026-11-07).
+            result = {**result, "text": junior.with_help(result.get("text"), self._reply_language(text) == language.ENGLISH,
+                                                         fallback=result.get("source") == "fallback")}
 
         # Jev/Fugu (2026-09-25): die RoutingDecision dieser Antwort (welches Modell,
         # warum, was der gelernte Router gewollt hätte, Latenz) ist das Trainings-
@@ -1500,6 +1508,9 @@ class TrinityCore:
         profile = self._extension_profile()
         if profile:
             system_prompt = f"{system_prompt}\n\n{profile}"       # 2026-11-07: Verhaltens-Erweiterung, nie statt identity
+        junior_rules = junior.prompt_block(self.settings)
+        if junior_rules:
+            system_prompt = f"{system_prompt}\n\n{junior_rules}"   # 2026-11-12 (8.4): nach dem Profil, geht ihm vor
         system_prompt += VOICE_STYLE_INSTRUCTION + honesty_instruction() + self._style_reminder()
         reply_lang = self._reply_language(text)
         english = reply_lang == language.ENGLISH
@@ -1672,8 +1683,10 @@ class TrinityCore:
         2026-10-31 (Presence-Schicht): läuft etwas im Hintergrund, versucht es zuerst presence.quick_answer — Groq
         mit dem Stand der Aufgaben vor der Frage, für jeden task_type und mit kurzem Timeout (das lokale Modell ist
         dann oft belegt). Persönliches bleibt auch dort lokal."""
+        if junior.enabled(self.settings) and junior.self_harm_signal(text):
+            return None                                         # 8.4: Krisengespräche bleiben auf diesem PC
         presence = getattr(self, "presence", None)
-        if presence is not None and presence.active():
+        if presence is not None and presence.active() and not junior.enabled(self.settings):
             quick = presence.quick_answer(text, task_type)
             if quick is not None:
                 return quick
@@ -1690,7 +1703,7 @@ class TrinityCore:
         except Exception as exc:  # noqa: BLE001 — Regel 4: lokal antwortet
             logger.info("Vordertür/Spezialist nicht bestimmbar (%s) — lokal", exc)
             return None
-        content = self._with_style(text) if klass else text
+        content = self._with_style(text) if klass or junior.enabled(self.settings) else text
         for provider, model in targets:
             try:
                 reply = self.cloud.call_sync(provider, model, [{"role": "user", "content": content}], system_prompt="",
@@ -1743,7 +1756,8 @@ class TrinityCore:
         """D.2 „Rückgabe“: die Stilvorgabe geht im Auftrag mit — nur die festen Sätze aus dem Setup (Anrede, Ton, Länge,
         Humor), nie andere Verhaltens-Erweiterungen (die könnten Persönliches enthalten)."""
         behavior = self._setup_behavior()
-        return f"{setup_profile.profile_text(behavior)}\n\n{text}" if behavior else text
+        parts = [junior.prompt_block(self.settings), setup_profile.profile_text(behavior) if behavior else "", text]
+        return "\n\n".join(part for part in parts if part)    # 8.4: die Schutzregeln gehen auch an den Spezialisten
 
     def _for_address(self, text: str) -> str:
         """D.5: feste Meldungen in der Sie-Form, wenn im Setup „Sie“ gewählt ist (Tabelle in user_messages)."""
@@ -2203,8 +2217,13 @@ class TrinityCore:
             except Exception as exc:  # noqa: BLE001 — Regel 4: im Zweifel der Stichwort-Treffer
                 logger.debug("Intent-Prüfung fehlgeschlagen: %s", exc)
 
+        crisis = junior.enabled(self.settings) and junior.self_harm_signal(text)
+        if crisis:
+            intent = "chat"                    # 8.4: nie Recherche, nie ein Befehl — Trinity antwortet selbst, lokal
         outcome = None
-        if intent != "chat":
+        if junior.blocked_intent(self.settings, intent):
+            intent, outcome = "junior_blocked", self._junior_blocked_outcome(text)
+        elif intent != "chat":
             # 2026-10-31: was spürbar dauert (Recherche, Code, Bild, Bildschirm, Projektion), läuft als Aufgabe im
             # TaskManager — kommt das Ergebnis schnell, steht es wie bisher in dieser Antwort, sonst sagt Trinity
             # „dauert einen Moment“ und ist sofort wieder ansprechbar (_maybe_delegate)
@@ -2225,12 +2244,15 @@ class TrinityCore:
             skill_outcome = self._extension_skill(text)
             if skill_outcome is not None and "route" in skill_outcome:
                 intent, routed_text = skill_outcome["route"]
-                outcome = (self._maybe_delegate(routed_text, intent, speak)
-                           or self._handle_orchestrated_intent(routed_text, intent))
+                if junior.blocked_intent(self.settings, intent):
+                    intent, outcome = "junior_blocked", self._junior_blocked_outcome(text)
+                else:
+                    outcome = (self._maybe_delegate(routed_text, intent, speak)
+                               or self._handle_orchestrated_intent(routed_text, intent))
             elif skill_outcome is not None:
                 intent, outcome = "extension", skill_outcome
 
-        if intent == "chat":
+        if intent == "chat" and not crisis:           # 8.4: aus einem Krisengespräch wird nie ein Gedächtnis-Fakt
             # Zieldatei Block 2 (KERN): automatische Fakt-Extraktion, getrennt
             # vom expliziten "remember"-Intent. Läuft in einem Hintergrund-
             # Thread — ein zusätzlicher LLM-Call hier darf die eigentliche
@@ -2524,6 +2546,10 @@ class TrinityCore:
         self.task_manager.set_progress(task_id, fraction, label)
         self.task_manager.add_update(task_id, label)
         self.task_manager.checkpoint(task_id)
+
+    def _junior_blocked_outcome(self, text: str) -> dict:
+        reply = junior.BLOCKED_REPLY_EN if self._reply_language(text) == language.ENGLISH else junior.BLOCKED_REPLY
+        return {"chat": reply, "speech": reply, "action": None, "image": None, "stage": None}
 
     def _start_self_dev_task(self, wish: str | None = None) -> None:
         presence = getattr(self, "presence", None)
@@ -3272,6 +3298,10 @@ class TrinityCore:
             server = getattr(self, "ws_server", None)
             if server is not None:
                 server.close()
+            return
+        if junior.blocked_message(self.settings, str(msg_type)):
+            # 8.4: Prompts, Erweiterungen und die Oberfläche kommen an den gesperrten Funktionen nicht vorbei
+            await self._reply(ws, {"type": "panel_error", "request": msg_type, "message": junior.BLOCKED_REPLY})
             return
         if msg_type == "hud_ready":
             # Beta 1.3: ein (neu) verbundenes HUD bekommt die noch aktiven
@@ -4354,6 +4384,30 @@ class TrinityCore:
         threading.Thread(target=work, name="update", daemon=True).start()
 
     # Zieldatei 6.4 (2026-11-10): Entwicklermodus — nur der Nutzer schaltet ihn ein (Satz + Zeitraum), Trinity nie
+    # --- Junior-Modus (Zieldatei 8.4, Kriterium 9, 2026-11-12) -------------
+    async def _ws_junior_get(self, ws, data) -> None:  # noqa: ARG002
+        await self._reply(ws, junior.info(self.settings))
+
+    async def _ws_junior_unlock(self, ws, data) -> None:
+        """Elternbereich: nur Zahlen (junior.usage_summary), nie Gespräche."""
+        ok, message = junior.verify_pin(self.settings, str(data.get("pin") or ""))
+        reply = {"type": "junior_parent", "ok": ok, "message": message}
+        if ok:
+            reply["usage"] = await self._in_executor(
+                lambda: junior.usage_summary(self_optimize._read_interactions()))
+        await self._reply(ws, reply)
+
+    async def _ws_junior_set(self, ws, data) -> None:
+        patch, message = junior.change_patch(self.settings, data)
+        ok = patch is not None and await self._in_executor(update_settings, patch)
+        if ok:
+            self.settings.setdefault("junior", {}).update(patch["junior"])
+            self_optimize.log_event("junior_settings", keys=sorted(k for k in patch["junior"] if not k.startswith("pin_")))
+        elif patch is not None:
+            message = "Speichern fehlgeschlagen."
+        await self._reply(ws, {"type": "junior_result", "ok": bool(ok), "message": message})
+        await self._reply(ws, junior.info(self.settings))
+
     async def _ws_dev_mode_get(self, ws, data) -> None:  # noqa: ARG002
         await self._reply(ws, dev_mode.info(self.settings))
 

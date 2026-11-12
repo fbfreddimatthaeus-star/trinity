@@ -10,6 +10,7 @@
 // übersprungen"). Der Anthropic-Key ist bewusst OPTIONAL (Nutzer-Entscheidung
 // 2026-09-21, passt zu "vollständig lokal, Cloud nur per Opt-in").
 
+const crypto = require("crypto");
 const fs = require("fs");
 const path = require("path");
 
@@ -21,6 +22,19 @@ const Appearance = require("./renderer/appearance");
 // Betriebsmodell, Verhalten, Aussehen, Mikrofon und Stimme, Schlüssel. Der Gedächtnis-Ordner steht nicht in D.4 — im
 // Erststart reicht der Standard (das Backend legt ihn an), „Einrichtung öffnen“ zeigt ihn weiter.
 const ALL_STEPS = ["welcome", "hardware", "behavior", "appearance", "microphone", "tts", "api_key", "vault", "wallet"];
+// Junior-Modus (Zieldatei 8.4, 2026-11-12): Altersgruppe als Selbstauskunft. Die Eltern-PIN wird wie im Backend
+// gespeichert (backend/services/junior.py: PBKDF2-SHA256, PIN_ITERATIONS) — nie im Klartext.
+const JUNIOR_GROUPS = ["16-17", "u16"];
+const JUNIOR_PIN_PATTERN = /^\d{4,12}$/;
+const JUNIOR_PIN_ITERATIONS = 200000;
+function hashJuniorPin(pin, saltHex = crypto.randomBytes(16).toString("hex")) {
+  const hash = crypto.pbkdf2Sync(String(pin), Buffer.from(saltHex, "hex"), JUNIOR_PIN_ITERATIONS, 32, "sha256").toString("hex");
+  return { pin_salt: saltHex, pin_hash: hash };
+}
+function juniorLocked(settings) {
+  return Boolean(settings && settings.junior && settings.junior.pin_hash);
+}
+
 const TERMS_VERSION = "2026-11-09";   // Stand von Datenschutz-Entwurf und Lizenzhinweis, die das Setup zeigt
 // Verhalten beim Einstieg (D.5): nur Auswahlfelder, dazu optional ein Name
 const BEHAVIOR_OPTIONS = { address: ["du", "sie"], tone: ["locker", "sachlich"], length: ["kurz", "ausfuehrlich"] };
@@ -84,7 +98,7 @@ function validBehavior(value) {
 function stepsNeeded(settings, _opts = {}) {
   const setup = (settings && settings.setup) || {};
   const steps = [];
-  if (setup.age_confirmed !== true) steps.push("welcome");
+  if (setup.age_confirmed !== true && !JUNIOR_GROUPS.includes(setup.age_group)) steps.push("welcome");
   if (!OPERATING_MODES.includes(setup.operating_mode)) steps.push("hardware");
   if (!validBehavior(setup.behavior)) steps.push("behavior");
   if (!(settings && settings.appearance && typeof settings.appearance.preset === "string")) steps.push("appearance");
@@ -153,6 +167,8 @@ function currentValues(settings) {
       piperVoice: PIPER_VOICES.includes(tts.piper && tts.piper.voice) ? tts.piper.voice : PIPER_VOICES[0],
     },
     ageConfirmed: setup.age_confirmed === true,
+    ageGroup: JUNIOR_GROUPS.includes(setup.age_group) ? setup.age_group : null,
+    juniorLocked: juniorLocked(settings),
     cloudConsent: Boolean(setup.cloud_consent && setup.cloud_consent.text),
     cloudConsentText: cloudConsentText(settings),
     behavior: validBehavior(setup.behavior)
@@ -273,7 +289,21 @@ function buildPatch(answers, { markCompleted = true, settings = {} } = {}) {
     else errors.vaultPath = checked.error;
   }
   // Willkommen (D.4 Schritt 1): Datenschutz und Lizenz gesehen, Selbstauskunft „mindestens 18“
-  if (input.ageConfirmed !== undefined) {
+  // Mit Eltern-PIN ändert die Einrichtung nichts mehr am Alter — das geht nur im Panel Junior-Modus mit der PIN.
+  if (juniorLocked(settings)) {
+    // nichts
+  } else if (input.ageGroup !== undefined) {
+    // Zieldatei 8.4: 16–17 = Junior-Modus an (Eltern-PIN freiwillig); unter 16 nur mit Einwilligung und Eltern-PIN
+    const pin = typeof input.juniorPin === "string" ? input.juniorPin.trim() : "";
+    if (!JUNIOR_GROUPS.includes(input.ageGroup)) errors.ageConfirmed = "Bitte wähle dein Alter.";
+    else if (input.ageGroup === "u16" && input.parentConsent !== true) errors.ageConfirmed = "Unter 16 geht Trinity nur mit Einwilligung eines Elternteils.";
+    else if ((input.ageGroup === "u16" || pin) && !JUNIOR_PIN_PATTERN.test(pin)) errors.ageConfirmed = "Die Eltern-PIN braucht 4 bis 12 Ziffern.";
+    else {
+      patch.setup = { ...(patch.setup || {}), age_confirmed: false, age_group: input.ageGroup, terms_version: TERMS_VERSION,
+        ...(input.ageGroup === "u16" ? { parent_consent: true } : {}) };
+      patch.junior = { enabled: true, ...(pin ? hashJuniorPin(pin) : {}) };
+    }
+  } else if (input.ageConfirmed !== undefined) {
     if (input.ageConfirmed === true) patch.setup = { ...(patch.setup || {}), age_confirmed: true, terms_version: TERMS_VERSION };
     else errors.ageConfirmed = "Bitte bestätige, dass du mindestens 18 Jahre alt bist.";
   }
@@ -289,7 +319,8 @@ function buildPatch(answers, { markCompleted = true, settings = {} } = {}) {
   // Wallet (Zieldatei 4.6): gesehen = nicht wieder anbieten; einschalten nur ab 18 (Selbstauskunft, gleicher Lauf zählt)
   if (input.wallet !== undefined) {
     patch.setup = { ...(patch.setup || {}), wallet_seen: true };
-    const adult = input.ageConfirmed === true || (settings && settings.setup && settings.setup.age_confirmed === true);
+    const adult = !juniorLocked(settings) && input.ageGroup === undefined
+      && (input.ageConfirmed === true || (settings && settings.setup && settings.setup.age_confirmed === true));
     if (input.wallet && input.wallet.enabled === true && adult) patch.wallet = { enabled: true };
   }
   // Aussehen (D.6 Stufe 1): Voreinstellung, Akzentfarbe, Schriftgröße, Kontrast — unbekannte Werte werden Standard
@@ -315,6 +346,8 @@ function buildPatch(answers, { markCompleted = true, settings = {} } = {}) {
 }
 
 module.exports = {
+  JUNIOR_GROUPS,
+  hashJuniorPin,
   DEFAULT_VAULT_PATH,
   ALL_STEPS,
   TERMS_VERSION,

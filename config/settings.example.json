@@ -308,6 +308,9 @@
     "enabled": true,
     "active": []
   },
+  "junior": {
+    "enabled": false
+  },
   "self_dev": {
     "enabled": false,
     "canary_mode": false,

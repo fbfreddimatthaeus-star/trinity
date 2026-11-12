@@ -84,7 +84,15 @@ Das Web-Dashboard (Port 8090) ist im Standard nur auf diesem PC erreichbar (`127
 
 ## Alter
 
-Trinity fragt das Alter heute nicht ab. Geplant ist eine **Selbstauskunft**: Trinity kann das Alter nicht überprüfen, und das Setup wird das offen sagen (Zieldatei 8.4). Ob es eine reine Bestätigung „mindestens 18“ wird oder ein Junior-Modus, ist noch nicht entschieden.
+Das Setup fragt das Alter als **Selbstauskunft** ab: „mindestens 18“ oder „jünger als 18“ (16 bis 17, unter 16). Trinity kann das Alter nicht überprüfen und sagt das im Setup offen (Zieldatei 8.4).
+
+**Junior-Modus (unter 18, Stand 2026-11-12, noch nicht rechtlich und fachlich geprüft):**
+- Trinity antwortet mit Schutzregeln (Gewalt, sexuelle Inhalte, Selbstverletzung, Drogen). Wallet, Entwicklermodus, Selbstentwicklung und Trainingslager sind aus; Bild-Generierung und Erweiterungen sind aus, bis ein Elternteil sie freigibt.
+- Bei Anzeichen von Selbstverletzung nennt Trinity Hilfsangebote (Nummer gegen Kummer 116 111, Telefonseelsorge 0800 111 0 111, Notruf 112). Solche Gespräche bleiben auf diesem PC, werden kein Gedächtnis-Fakt, und **die Eltern werden darüber nicht informiert**.
+- Unter 16 verlangt das Setup die Einwilligung eines Elternteils (ebenfalls Selbstauskunft) und eine Eltern-PIN.
+- Gespeichert wird in `config\settings.json`: die Altersgruppe, ob der Junior-Modus an ist, die gewählten Module und von der Eltern-PIN nur ein Prüfwert (PBKDF2), nie die PIN.
+- **Was Eltern sehen** (Settings → Junior-Modus, mit Eltern-PIN): je Tag die Zahl der Nachrichten und die aktiven Minuten, dazu die Art der Anfragen (Gespräch, Recherche, Code …). Keine Gespräche, keine Themen.
+- **Grenze:** Wer `config\settings.json` von Hand ändert, kann den Junior-Modus umgehen. Die Gespräche selbst liegen wie bei jedem Nutzer in den Logs und im Gedächtnis-Ordner dieses PCs.
 
 ---
 
@@ -123,3 +131,4 @@ Trinity fragt das Alter heute nicht ab. Geplant ist eine **Selbstauskunft**: Tri
 20. Stufe Karte: Darf Software die Kartendaten des Nutzers speichern und in Bezahlformulare eintragen (PCI DSS, Kartenbedingungen der Bank, PSD2/SCA)? Wer haftet bei einem Fehlkauf?
 21. Automatisiertes Kaufen in Shops: Vertragsschluss durch einen Software-Agenten, Nutzungsbedingungen der Shops (Automatisierung verboten?).
 22. Öffentlichkeit der Blockchain: Hinweise dazu, dass Zahlungen dauerhaft und öffentlich einsehbar sind (Datenschutz gegenüber Empfängern und Dritten).
+23. Junior-Modus: Genügt die Selbstauskunft zum Alter und zur Einwilligung der Eltern (Art. 8 DSGVO, JMStV)? Welche Inhaltsgrenzen, welche Hilfsangebote und welche Ausnahmen bei akuter Gefahr sind fachlich richtig? Darf die Nutzungsübersicht für Eltern so angeboten werden?

@@ -512,13 +512,44 @@
     setStatus(status, result.message, result.status === "valid" ? "ok" : result.status === "invalid" ? "error" : "warn");
   }
 
+  // Zieldatei 8.4: Felder des Junior-Modus nur zeigen, wenn „jünger als 18“ gewählt ist; mit Eltern-PIN gesperrt
+  function renderJunior() {
+    const locked = Boolean(state.values && state.values.juniorLocked);
+    const junior = $("age-junior").checked && !locked;
+    const under16 = $("age-group").value === "u16";
+    $("age-choice").hidden = locked;
+    $("junior-choice").hidden = locked;
+    $("junior-locked").hidden = !locked;
+    $("junior-fields").hidden = !junior;
+    $("parent-consent-choice").hidden = !under16;
+    $("junior-pin-optional").hidden = under16;
+  }
+
   async function validateCurrentStep() {
     switch (currentStep()) {
       case "welcome":
+        if (state.values.juniorLocked) return true;            // mit Eltern-PIN ändert die Einrichtung das Alter nicht
+        if ($("age-junior").checked) {
+          // Zieldatei 8.4: Junior-Modus — unter 16 nur mit Einwilligung und Eltern-PIN, 16–17 PIN freiwillig
+          const group = $("age-group").value;
+          const pin = $("junior-pin").value.trim();
+          if (group === "u16" && !$("parent-consent").checked) {
+            setStatus($("welcome-status"), "Unter 16 geht Trinity nur mit Einwilligung eines Elternteils.", "error");
+            return false;
+          }
+          if ((group === "u16" || pin) && !/^\d{4,12}$/.test(pin)) {
+            setStatus($("welcome-status"), "Die Eltern-PIN braucht 4 bis 12 Ziffern.", "error");
+            return false;
+          }
+          delete answers.ageConfirmed;
+          Object.assign(answers, { ageGroup: group, juniorPin: pin, parentConsent: $("parent-consent").checked });
+          return true;
+        }
         if (!$("age-confirm").checked) {
-          setStatus($("welcome-status"), "Bitte bestätige, dass du mindestens 18 Jahre alt bist.", "error");
+          setStatus($("welcome-status"), "Bitte bestätige dein Alter.", "error");
           return false;
         }
+        delete answers.ageGroup;
         answers.ageConfirmed = true;
         return true;
       case "behavior": {
@@ -637,6 +668,9 @@
     $("vault-path").value = state.values.vaultPath || state.defaultVaultPath;
     // Anhang D.4–D.6: Willkommen, Verhalten und Aussehen vorbelegen (beim erneuten Öffnen die gespeicherte Wahl)
     $("age-confirm").checked = Boolean(state.values.ageConfirmed);
+    $("age-junior").checked = Boolean(state.values.ageGroup);
+    if (state.values.ageGroup) $("age-group").value = state.values.ageGroup;
+    renderJunior();
     const behavior = state.values.behavior || {};
     setRadio("addr", behavior.address || "du");
     setRadio("tone", behavior.tone || "locker");
@@ -660,7 +694,17 @@
       renderAppearance();
     }));
     $("privacy-open").addEventListener("click", () => window.setupAPI.openPrivacy());
-    $("age-confirm").addEventListener("change", () => setStatus($("welcome-status"), "", ""));
+    $("age-confirm").addEventListener("change", () => {
+      if ($("age-confirm").checked) $("age-junior").checked = false;
+      setStatus($("welcome-status"), "", "");
+      renderJunior();
+    });
+    $("age-junior").addEventListener("change", () => {
+      if ($("age-junior").checked) $("age-confirm").checked = false;
+      setStatus($("welcome-status"), "", "");
+      renderJunior();
+    });
+    $("age-group").addEventListener("change", renderJunior);
     document.querySelectorAll(".key-test").forEach((button) => button.addEventListener("click", () => testKey(button.dataset.provider)));
     document.querySelectorAll(".key-link").forEach((button) => button.addEventListener("click", () => window.setupAPI.openExternal(KEY_LINKS[button.dataset.provider])));
     if (state.values.hasKey) {

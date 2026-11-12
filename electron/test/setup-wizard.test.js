@@ -133,7 +133,7 @@ describe("API-Key: Platzhalter, Format, Vorbelegung", () => {
     const values = logic.currentValues({});
     assert.deepEqual(values, {
       hasKey: false, providerKeys: { groq: false, gemini: false, openrouter: false }, operatingMode: "local",
-      microphone: null, vaultPath: "C:\\trinity-vault", ttsEngine: "piper", ageConfirmed: false, cloudConsent: false,
+      microphone: null, vaultPath: "C:\\trinity-vault", ttsEngine: "piper", ageConfirmed: false, ageGroup: null, juniorLocked: false, cloudConsent: false,
       cloudConsentText: "Ich bin einverstanden: Alles, was ich schreibe, geht an Groq. Gedächtnis-Inhalte bleiben auf "
         + "diesem PC, bekannte Namen werden durch Platzhalter ersetzt.",
       voice: { voiceDe: "", rate: "normal", pitch: "normal", voiceEn: "af_heart", piperVoice: "de_DE-kerstin-low" },

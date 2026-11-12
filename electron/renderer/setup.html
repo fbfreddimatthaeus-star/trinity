@@ -161,6 +161,29 @@
         <span class="title">Ich bin mindestens 18 Jahre alt.</span>
         <span class="desc">Das ist eine Selbstauskunft — Trinity prüft das Alter nicht.</span>
       </label>
+      <!-- 2026-11-12 (Zieldatei 8.4): Junior-Modus. 16–17: an, Eltern-PIN freiwillig. Unter 16: nur mit Einwilligung
+           und Eltern-PIN. Noch nicht rechtlich und fachlich geprüft. -->
+      <label class="choice" id="junior-choice">
+        <input type="checkbox" id="age-junior" />
+        <span class="title">Ich bin jünger als 18.</span>
+        <span class="desc">Trinity läuft dann im Junior-Modus: mit Schutzregeln, ohne Wallet, Entwicklermodus und Selbstentwicklung.</span>
+      </label>
+      <div id="junior-fields" hidden>
+        <label for="age-group">Alter</label>
+        <select id="age-group">
+          <option value="16-17">16 oder 17</option>
+          <option value="u16">unter 16</option>
+        </select>
+        <label class="choice" id="parent-consent-choice" hidden>
+          <input type="checkbox" id="parent-consent" />
+          <span class="title">Ein Elternteil ist dabei und ist einverstanden.</span>
+          <span class="desc">Unter 16 geht Trinity nur mit Einwilligung eines Elternteils. Auch das ist eine Selbstauskunft.</span>
+        </label>
+        <label for="junior-pin">Eltern-PIN <span id="junior-pin-optional">(freiwillig)</span></label>
+        <input type="password" id="junior-pin" inputmode="numeric" maxlength="12" autocomplete="off" placeholder="4 bis 12 Ziffern" />
+        <p class="hint">Mit der Eltern-PIN lässt sich der Junior-Modus später nur von den Eltern ändern (Settings → Junior-Modus). Eltern sehen dort nur Zahlen zur Nutzung, nie einzelne Gespräche.</p>
+      </div>
+      <p class="hint" id="junior-locked" hidden>Der Junior-Modus ist mit einer Eltern-PIN geschützt. Ändern lässt er sich in Trinity unter Settings → Junior-Modus.</p>
       <div class="status" id="welcome-status" aria-live="polite"></div>
     </section>
 

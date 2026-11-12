@@ -472,6 +472,10 @@
           })]), h("div", { class: "sp-muted", text: "Welche Sprachen Trinity erkennt, in welchen sie antwortet, und die lokalen Stimmen dazu." })]),
           section("System", [h("div", { class: "sp-row" }, [setupBtn, restartBtn]),
             h("div", { class: "sp-muted", text: "API-Keys der Cloud-Provider stehen im Models-Panel." })]),
+          // 2026-11-12 (Zieldatei 8.4): Schutzregeln für unter 18 und Elternfunktionen (panel-junior.js)
+          section("Junior-Modus", [h("div", { class: "sp-row" }, [h("button", {
+            class: "sp-btn", type: "button", text: "Junior-Modus …", on: { click: () => ctx.openPanel("junior") },
+          })]), h("div", { class: "sp-muted", text: "Schutzregeln für Jugendliche, Eltern-PIN, Module und eine Nutzungsübersicht ohne Gesprächsinhalte." })]),
           section("Entwicklermodus", [devBox, devStatus]),
           section("Selbstentwicklung", [gitBox, gitStatus]),
           section("Updates", [updateBox, updateStatus]),
