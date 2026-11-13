@@ -293,6 +293,8 @@ PANEL_WS_HANDLERS = {
     "memory_get": "_ws_memory_get",
     "open_vault_folder": "_ws_open_vault_folder",
     "notices_get": "_ws_notices_get",
+    "privacy_get": "_ws_privacy_get",     # 2026-11-13 (Anhang E.1): Privacy-Panel, nur lesen
+    "privacy_open_doc": "_ws_privacy_open_doc",
     "providers_get": "_ws_providers_get",
     "providers_reload": "_ws_providers_reload",
     "provider_test": "_ws_provider_test",
@@ -3650,6 +3652,60 @@ class TrinityCore:
             active = list(self._active_notices.values())
             recent = list(self._recent_notices)[::-1][:20]
         await self._reply(ws, {"type": "notices_list", "active": active, "recent": recent})
+
+    # --- Privacy (Zieldatei Anhang E.1, 2026-11-13) -------------------------
+    def _privacy_info(self) -> dict:
+        """Nur lesen: was lokal bleibt und was hinausgehen darf. Aus den öffentlichen Feldern der Datenschleuse —
+        nie Schlüssel, nie private Begriffe. data_gate.py gehört zum Sicherheitskern (Regel ⑦), hier nur lesen."""
+        from backend.services.data_gate import DataGate
+
+        gate = DataGate(self.settings)
+        mode = str(cfg_get(self.settings, "setup.operating_mode", "local") or "local")
+        clouds = [p for p in self.cloud.status() if isinstance(p, dict) and p.get("name")]
+        active = [str(p.get("label") or p["name"]) for p in clouds if p.get("usable") and not p.get("local_mode")]
+        conversation = ["alle eingerichteten"] if gate.allow_conversation else sorted(gate.conversation_providers)
+        root = config_module.PROJECT_ROOT
+        vault = self.memory.vault_path
+        connect_devices = len(self.connect.list_devices()) if self.connect.enabled else 0
+        return {
+            "operating_mode": mode,
+            "gate_enabled": gate.enabled,
+            "conversation_memory": gate.conversation_memory,
+            # je Datenklasse: wohin sie darf — None heißt: zu jedem eingeschalteten Anbieter, aber bereinigt
+            "classes": [
+                {"label": "Gespräche", "providers": conversation,
+                 "note": "mit Gedächtnis-Inhalten" if gate.conversation_memory else "ohne Gedächtnis-Inhalte"},
+                {"label": "Selbstentwicklung (Code)", "providers": None, "note": "bereinigt"},
+                {"label": "Recherche und Lernen", "providers": None,
+                 "note": "bereinigt, lokal gekürzt" if gate.local_shortening else "bereinigt"},
+                {"label": "Ganze Repositories", "providers": sorted(gate.repo_providers), "note": ""},
+                {"label": "Bilder", "providers": sorted(gate.image_providers), "note": ""},
+                {"label": "Angehängte Dateien", "providers": sorted(gate.document_providers), "note": ""},
+            ],
+            "cloud_active": active if mode != "local" else [],
+            "local": [
+                {"label": "Gedächtnis (Obsidian-Vault)", "path": str(vault) if vault else ""},
+                {"label": "Protokolle", "path": str(root / "logs")},
+                {"label": "Zustand und Versionen", "path": str(root / "memory")},
+                {"label": "Lokale Modelle (Ollama)", "path": ""},
+            ],
+            "outbound": [
+                {"label": "Telegram", "on": bool(self.telegram.configured)},
+                {"label": "Web-Recherche", "on": bool(self.web_research_agent.enabled)},
+                {"label": "Trinity Connect", "on": bool(self.connect.enabled),
+                 "note": f"{connect_devices} Gerät(e)" + (", im Heimnetz" if self.connect.host == "0.0.0.0" else "")},
+                {"label": "Web-Dashboard", "on": bool(cfg_get(self.settings, "dashboard.enabled", True))},
+            ],
+        }
+
+    async def _ws_privacy_get(self, ws, data) -> None:
+        await self._reply(ws, {"type": "privacy_info", **await self._in_executor(self._privacy_info)})
+
+    async def _ws_privacy_open_doc(self, ws, data) -> None:
+        """Öffnet NUR DATENSCHUTZ.md im Standardprogramm (wie der Setup-Assistent) — kein frei wählbarer Pfad."""
+        doc = config_module.PROJECT_ROOT / "DATENSCHUTZ.md"
+        ok = doc.is_file() and await self._in_executor(self.control_service.open_file, str(doc))
+        await self._reply(ws, {"type": "privacy_doc_opened", "ok": bool(ok)})
 
     # --- Models / Cloud-Provider (Aufgabe 2) ------------------------------
     def _providers_info(self) -> dict:

@@ -14,7 +14,8 @@
   - Workspace: alle Module außer den Ansichten fremder Apps.
 - **Plan:** Anhang E in 12 Schritten. Schritt 0 ist der Abgleich (Verlauf → „2026-11-13 — Abgleich“), danach folgen 1–11 mit je einem Commit. Der Stopppunkt ist Schritt 11 (Abnahme E.8).
 - **Was für 1.0 außerhalb von Anhang E fehlt, liegt weiter bei dir** (siehe „Stand 2026-11-12“).
-- **Nächster Schritt:** Schritt 1 — Privacy-Panel, Rail-Eintrag „Workspace“, Leer-Zustand der Memory-Karte.
+- **Erledigt:** Schritt 0 (Abgleich, v5.4 committet), Schritt 1 (Privacy-Panel, Rail „Workspace“, Memory-Leer-Zustand).
+- **Nächster Schritt:** Schritt 2 — Audio-Mute: Mikro-Taste und Lautsprecher-Taste getrennt, `set_mute`/`stop_speech`, 5 Zyklen gemutet ohne Einfrieren.
 
 ## Stand 2026-11-12
 
@@ -1597,3 +1598,24 @@ Grundlage: Code-Stand `33bd4b0`, jede Zeile gegen Dateien geprüft. „Ziel“ i
 
 - **Widersprüche zwischen E und dem Rest der Zieldatei:** keine gefunden. E.6 „3D/Projektionsmodul“ steht neben der Entscheidung vom 23.09. („Builder als flacher Blueprint“). Ich löse das so: Der Builder bleibt flach, 3D wird ein eigenes Modul daneben.
 - **Nächster Schritt:** v5.4 unverändert committen (eigener Commit), dann Schritt 1.
+
+### 2026-11-13 — Privacy-Panel, Rail „Workspace“, Memory-Leer-Zustand (Anhang E, Schritt 1)
+
+- **Privacy-Panel (E.1), IMPLEMENTIERT, nur lesend.** Es ersetzt das „Kommt bald“ und zeigt:
+  - Betriebsmodell, Datenschleuse an/aus und aktive Cloud-Anbieter (im Modell Lokal: keine).
+  - Je Datenklasse, wohin sie darf: Gespräche (mit/ohne Gedächtnis-Inhalte), Code und Recherche (jeder eingeschaltete Anbieter, bereinigt), ganze Repositories, Bilder, angehängte Dateien.
+  - Was lokal bleibt: Vault, `logs/`, `memory/`, Ollama.
+  - Dienste nach außen: Telegram, Web-Recherche, Trinity Connect mit Gerätezahl, Web-Dashboard.
+  - Ein Knopf öffnet `DATENSCHUTZ.md`. Er öffnet nur diese eine Datei, ein Pfad kommt nicht an.
+  - Backend: `privacy_get` → `_privacy_info()` in `main.py`. Es liest nur die öffentlichen Felder von `DataGate`. Schlüssel und private Begriffe gehen nie hinaus (Test). `data_gate.py` bleibt unverändert (Sicherheitskern, Regel ⑦).
+  - Schalter gibt es bewusst nicht. Änderungen laufen über Settings und Models, die Schleuse ändert nur der Nutzer.
+- **Rail-Eintrag „Workspace“ (E.1), IMPLEMENTIERT.** Er steht oben in der Gruppe Workspace und schaltet den Build-Mode über `openBuilderMode()`/`closeBuilderMode()`, denselben Pfad wie der Build-Tab. Er trägt `aria-pressed` und ist versteckt, wenn `builder.enabled=false`. Die Module folgen in Schritt 8.
+- **Memory-Karte (E.1), IMPLEMENTIERT.** Sie bleibt in der rechten Spalte sichtbar und zeigt „Noch nichts Neues gemerkt.“, statt zu verschwinden.
+- **E.9.4:** nichts zu tun, am 12.11. echt geprüft (u16 → Einwilligung und Eltern-PIN).
+- **Tests:**
+  - Backend: 3316 passed, 1 skipped (+2: `privacy_get` ohne Key und private Begriffe, `privacy_open_doc` nur DATENSCHUTZ.md).
+  - Electron: 466/466 (+2, der Privacy-Test ersetzt den „Kommt bald“-Test).
+  - Scan: 0 Funde. Hash von `settings.json` und `interactions.json` unverändert.
+  - Live-Prüfung der Oberfläche per CDP folgt gesammelt in Schritt 11.
+- **Hinweis zu Schritt 0:** Die beiden Doku-Commits liefen ohne erneute Suiten (Code unverändert seit dem letzten grünen Lauf, 3314/464). Geprüft wurden dort nur Scan und Hash.
+- **Nächster Schritt:** Schritt 2 — Audio-Mute.

@@ -7,6 +7,7 @@
   const textInput = document.getElementById("text-input");
   const sendBtn = document.getElementById("send-btn");
   const builderLink = document.getElementById("builder-link");
+  const workspaceBtn = document.getElementById("workspace-btn");
   const calibrateBtn = document.getElementById("calibrate-btn");
   const banner = document.getElementById("status-banner");
   const bannerSpinner = document.getElementById("banner-spinner");
@@ -505,6 +506,7 @@
     hud?.setBuilderActive(true);
     core?.setPaused(true);
     setTimeout(() => builderCore?.redraw(), 60); // erst sichtbar hat die Canvas ihre Größe
+    workspaceBtn?.setAttribute("aria-pressed", "true");
     send({ type: "builder_mode", active: true });
   }
 
@@ -514,10 +516,13 @@
     hud?.setBuilderActive(false);
     core?.setPaused(false);
     window.trinityAPI?.resizeForChat();
+    workspaceBtn?.setAttribute("aria-pressed", "false");
     send({ type: "builder_mode", active: false });
   }
 
   builderLink.addEventListener("click", openBuilderMode);
+  // Anhang E.1: der Rail-Eintrag „Workspace“ schaltet den Build-Mode um (derselbe Pfad wie der Build-Tab)
+  workspaceBtn?.addEventListener("click", () => (window.TrinityBuilder?.isOpen() ? closeBuilderMode() : openBuilderMode()));
   // Dashboard-Redesign (2026-09-22): der "Core"-Tab im neuen Umschalter ist
   // das Gegenstück zum "Build"-Tab (= #builder-link, s.o.) — beide laufen
   // über dieselben zwei Funktionen wie Win+B/Sprache, damit alle
@@ -596,6 +601,7 @@
     ?.isBuilderEnabled()
     .then((enabled) => {
       if (!enabled) builderLink.hidden = true;
+      if (!enabled && workspaceBtn) workspaceBtn.hidden = true;
     })
     .catch(() => {});
 

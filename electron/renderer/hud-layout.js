@@ -304,8 +304,10 @@
       for (const [name, cards] of Object.entries(sections)) {
         const sec = doc.querySelector(`.rr-sec[data-sec="${name}"]`);
         const box = $(`rr-${name}`);
-        if (sec) sec.hidden = cards.length === 0;
+        // Anhang E.1: Memory bleibt sichtbar und sagt, dass noch nichts gemerkt wurde; Self-Dev nur bei Inhalt
+        if (sec) sec.hidden = cards.length === 0 && name !== "memory";
         if (box) cardRows(box, cards);
+        if (box && !cards.length && name === "memory") box.appendChild(el("div", "rr-empty", "Noch nichts Neues gemerkt."));
         const count = $(`rr-count-${name}`);
         if (count) count.textContent = cards.length ? String(cards.length) : "";
       }

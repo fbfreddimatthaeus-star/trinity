@@ -668,20 +668,61 @@
     });
 
     // ================================================================
-    // Privacy — Feature existiert noch nicht: "Kommt bald"
+    // Privacy — was lokal bleibt, was hinausgehen darf (Zieldatei Anhang E.1, 2026-11-13).
+    // Nur lesen: die Regeln stehen in der Datenschleuse (Sicherheitskern), Schalter in Settings/Models.
     // ================================================================
-    register("privacy", comingSoon({
+    let privacyRefs = null;
+    register("privacy", {
       title: "Privacy",
-      icon: "🔒",
-      description: "Die Datenschutz-Zentrale kommt bald. Hier wirst du auf einen Blick sehen und steuern können, was Trinity speichert und was den Rechner verlässt:",
-      bullets: [
-        "Übersicht: was lokal bleibt (Vault, Logs, Modelle) und was an externe Dienste geht (Telegram, Cloud-Provider, Web-Recherche)",
-        "Offline-Schalter: alle Cloud-Provider und Web-Zugriffe mit einem Klick sperren",
-        "Verläufe, Logs und Vault-Bereiche gezielt löschen",
-        "Trinity-Connect-Geräte und Dashboard-Zugriffe prüfen",
-      ],
-      hint: "Bis dahin: einzelne Features im Settings-Panel abschalten, Keys im Models-Panel entfernen.",
-    }));
+      subtitle: "Was lokal bleibt und was den Rechner verlassen darf",
+      messages: ["privacy_info"],
+      open(ctx) {
+        const mode = h("div", { class: "sp-list" });
+        const classes = h("ul", { class: "sp-list" });
+        const local = h("ul", { class: "sp-list" });
+        const outbound = h("ul", { class: "sp-list" });
+        privacyRefs = { mode, classes, local, outbound };
+        mode.appendChild(h("div", { class: "sp-muted", text: "Lade …" }));
+        ctx.body.append(
+          section("Betriebsmodell", [mode], h("button", { class: "sp-btn", type: "button", text: "Aktualisieren", on: { click: () => ctx.send({ type: "privacy_get" }) } })),
+          section("Datenschleuse — wohin welche Daten dürfen", [
+            classes,
+            h("p", { class: "sp-muted sp-small", text: "Schlüssel und settings.json gehen nie hinaus. Ändern nur durch dich in settings.json (Sicherheitskern)." }),
+          ]),
+          section("Bleibt auf diesem Rechner", [local]),
+          section("Dienste mit Verbindung nach außen", [
+            outbound,
+            h("p", { class: "sp-muted sp-small", text: "Abschalten im Settings-Panel, Cloud-Anbieter und Keys im Models-Panel." }),
+          ]),
+          section("Datenschutzhinweis", [
+            h("button", { class: "sp-btn", type: "button", text: "DATENSCHUTZ.md öffnen", on: { click: () => ctx.send({ type: "privacy_open_doc" }) } }),
+          ])
+        );
+        ctx.send({ type: "privacy_get" });
+      },
+      onMessage(data, ctx) {
+        if (!ctx.isOpen("privacy") || !privacyRefs) return;
+        const r = privacyRefs;
+        const row = (label, value, kind) => h("li", { class: "sp-row between" }, [h("span", { text: label }), kind === undefined ? h("span", { class: "sp-muted", text: value }) : badge(value, kind)]);
+        clear(r.mode);
+        const local = data.operating_mode === "local";
+        const modeLabel = { local: "Lokal", hybrid: "Hybrid", cloud: "Cloud" }[data.operating_mode] || data.operating_mode || "Lokal";
+        r.mode.append(
+          h("div", { class: "sp-row between" }, [h("span", { text: "Betriebsmodell" }), badge(modeLabel, local ? "on" : "warn")]),
+          h("div", { class: "sp-row between" }, [h("span", { text: "Datenschleuse" }), badge(data.gate_enabled ? "aktiv" : "aus", data.gate_enabled ? "on" : "err")]),
+          h("div", { class: "sp-row between" }, [h("span", { text: "Aktive Cloud-Anbieter" }), h("span", { class: "sp-muted", text: (data.cloud_active || []).join(", ") || "keine — alles lokal" })])
+        );
+        clear(r.classes);
+        for (const c of data.classes || []) {
+          const where = c.providers === null ? "jeder eingeschaltete Anbieter" : (c.providers || []).join(", ") || "bleibt lokal";
+          r.classes.appendChild(row(c.label, c.note ? `${where} · ${c.note}` : where));
+        }
+        clear(r.local);
+        for (const l of data.local || []) r.local.appendChild(h("li", { class: "sp-row between" }, [h("span", { text: l.label }), h("span", { class: "sp-mono sp-small", text: l.path || "lokal" })]));
+        clear(r.outbound);
+        for (const o of data.outbound || []) r.outbound.appendChild(row(o.note ? `${o.label} (${o.note})` : o.label, o.on ? "an" : "aus", o.on ? "warn" : "on"));
+      },
+    });
   }
 
   function register(id, def) {

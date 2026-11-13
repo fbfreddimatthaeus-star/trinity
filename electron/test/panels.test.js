@@ -28,14 +28,20 @@ function railButtons() {
 }
 
 describe("index.html — jeder Rail-Button öffnet ein Panel", () => {
-  it("alle Buttons der linken Leiste haben data-panel (kein toter Knopf mehr)", () => {
+  it("alle Buttons der linken Leiste haben data-panel (kein toter Knopf mehr) — außer Workspace = Build-Mode", () => {
     const buttons = railButtons();
-    assert.equal(buttons.length, 13, "Identity, Settings, Memory, Entdecken, Skills, Ziele, Schlaf, Wallet, Connections, Models, Add-ons, Privacy, Meldungen");
-    for (const b of buttons) assert.match(b, /data-panel="[a-z]+"/, b);
+    assert.equal(buttons.length, 14, "Identity, Settings, Memory, Workspace, Entdecken, Skills, Ziele, Schlaf, Wallet, Connections, Models, Add-ons, Privacy, Meldungen");
+    for (const b of buttons.filter((b) => !/id="workspace-btn"/.test(b))) assert.match(b, /data-panel="[a-z]+"/, b);
+  });
+
+  it("Workspace (Anhang E.1) schaltet den Build-Mode über denselben Pfad wie der Build-Tab", () => {
+    assert.ok(railButtons().some((b) => /id="workspace-btn"[^>]*aria-pressed="false"/.test(b)));
+    assert.match(app, /workspaceBtn\?\.addEventListener\("click", \(\) => \(window\.TrinityBuilder\?\.isOpen\(\) \? closeBuilderMode\(\) : openBuilderMode\(\)\)\)/);
+    assert.match(app, /if \(!enabled && workspaceBtn\) workspaceBtn\.hidden = true/);
   });
 
   it("die Panel-IDs sind genau die registrierten Panels", () => {
-    const ids = railButtons().map((b) => b.match(/data-panel="([a-z]+)"/)[1]).sort();
+    const ids = railButtons().filter((b) => /data-panel=/.test(b)).map((b) => b.match(/data-panel="([a-z]+)"/)[1]).sort();
     assert.deepEqual(ids, ["connect", "discover", "extensions", "goals", "identity", "memory", "models", "notices", "privacy", "settings", "skills", "sleep", "wallet"]);
     for (const id of ids) {
       assert.match(allPanels, new RegExp(`register\\(\\s*"${id}"`), `Panel ${id} ist nicht registriert`);
@@ -88,9 +94,13 @@ describe("Panels — Sicherheits- und Stil-Disziplin", () => {
     }
   });
 
-  it("Privacy ist ein ehrliches 'Kommt bald'-Panel", () => {
-    assert.match(panelSources["renderer/panels.js"], /register\("privacy", comingSoon\(/);
-    assert.match(panelSources["renderer/panels.js"], /subtitle: "Kommt bald"/);
+  it("Privacy (Anhang E.1) ist ein echtes Panel, nur lesend — keine Schalter, kein settings_update", () => {
+    const src = panelSources["renderer/panels.js"];
+    assert.ok(!/register\("privacy", comingSoon\(/.test(src));
+    const privacy = src.slice(src.indexOf('register("privacy"'), src.indexOf("function register(id, def)"));
+    assert.match(privacy, /type: "privacy_get"/);
+    assert.match(privacy, /type: "privacy_open_doc"/);
+    assert.ok(!/settings_update|switchInput/.test(privacy), "Privacy ändert nichts");
   });
 });
 

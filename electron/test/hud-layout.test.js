@@ -75,6 +75,13 @@ describe("Layout (Seiten 1–3, 11)", () => {
     assert.match(html, /id="rr-notices"/);
   });
 
+  it("Memory-Karte bleibt sichtbar und zeigt einen Leer-Zustand (Anhang E.1)", () => {
+    assert.match(html, /data-sec="memory">\s*<button[^>]*>.*<\/button>\s*<div class="rr-body" id="rr-memory"><div class="rr-empty">Noch nichts Neues gemerkt\.<\/div>/);
+    const src = fs.readFileSync(path.join(__dirname, "..", "renderer", "hud-layout.js"), "utf-8");
+    assert.match(src, /sec\.hidden = cards\.length === 0 && name !== "memory"/);
+    assert.match(src, /name === "memory"\) box\.appendChild\(el\("div", "rr-empty", "Noch nichts Neues gemerkt\."\)\)/);
+  });
+
   it("Chat: Verlauf höchstens 72 % der Stage, Lesespalte bis 720 px, Eingabe 600 px, Esc klappt ein", () => {
     assert.match(html, /#panel\.chat-open #transcript\{max-height:72%/);
     assert.match(html, /#transcript\{[^}]*width:min\(720px,100%\)/);
