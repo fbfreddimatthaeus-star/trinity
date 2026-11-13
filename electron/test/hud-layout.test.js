@@ -146,7 +146,7 @@ describe("hud-layout.js — reine Hilfsfunktionen", () => {
 
   it("Betriebsmodell als Text", () => {
     assert.equal(Hud.modeText("mixed"), "Gemischt");
-    assert.equal(Hud.modeText(undefined), "Lokal");
+    assert.equal(Hud.modeText(undefined), "Nicht gewählt");   // nie gewählt heißt nicht „Lokal“ (14.11.)
   });
 });
 

@@ -158,6 +158,31 @@ describe("Models/Connect/Skills — IPC und Inhalte", () => {
     assert.ok(!/nur in config\/settings\.json gespeichert/.test(src), "alter Hinweis zum Klartext-Speicher ist weg");
   });
 
+  it("Models-Panel E.3: Betriebsmodell lesend und getrennt, drei Status je Dienst, letzter Test (2026-11-14)", () => {
+    const src = panelSources["renderer/panel-models.js"];
+    assert.match(src, /P\.section\("Betriebsmodell", \[opmode\]\),\s+P\.section\("Routing-Präferenz", \[mode\]\),\s+P\.section\("Status je Dienst", \[services\]\)/);
+    assert.ok(!/P\.section\("Routing-Modus"/.test(src), "der alte Name verwischt Betriebsmodell und Präferenz");
+    assert.match(src, /mixed: \["Gemischt", "warn"/);
+    assert.match(src, /OP_MODES\[info\.operating_mode\] \|\| NOT_CHOSEN/);   // leer heißt „nicht gewählt“, nie „Lokal“
+    assert.ok(!/operating_mode[^\n]*ctx\.send|ctx\.send\([^)]*operating_mode/.test(src), "Betriebsmodell wird hier nur angezeigt");
+    assert.match(src, /\[\["reachable", "Erreichbar"\], \["configured", "Eingerichtet"\], \["capable", "Darf"\]\]/);
+    assert.match(src, /st\.ok === true \? "on" : st\.ok === false \? \(part === "reachable" \? "err" : "warn"\) : "off"/);
+    // service_status nach einem Test zeichnet nur die Statuskarten neu (getippte Keys bleiben)
+    assert.match(src, /if \(data\.type === "service_status"\) \{[\s\S]{0,200}renderServices\(\);\s+return;/);
+    assert.match(src, /"provider_test_result", "service_status"/);
+    assert.match(src, /const t = p\.last_test;/);
+    // je Aufgabe und Kette: Ort, Herkunft, Grund, Rückfall
+    assert.match(src, /\$\{c\.location\} · \$\{c\.origin === "eigene" \? "deine Wahl" : "Voreinstellung"\} · Rückfall/);
+    assert.match(src, /const where = e\.location \? `\[\$\{e\.location\}\] ` : "";/);
+    assert.match(src, /text: `Warum: \$\{c\.reason\}`/);
+  });
+
+  it("Privacy-Panel benennt das Betriebsmodell wie das Setup, leer heißt „Nicht gewählt“ (2026-11-14)", () => {
+    const src = panelSources["renderer/panels.js"];
+    assert.match(src, /\{ local: "Lokal", mixed: "Gemischt", cloud: "Cloudbasiert" \}\[data\.operating_mode\] \|\| "Nicht gewählt"/);
+    assert.ok(!/hybrid: "Hybrid", cloud: "Cloud"/.test(src));
+  });
+
   it("Models-Panel: Bild- und Embedding-Modell auf Knopfdruck laden, mit Fortschritt (2026-11-11)", () => {
     const src = panelSources["renderer/panel-models.js"];
     assert.match(src, /if \(local\[key\] && local\[key\]\.model\) refs\.local\.append\(\.\.\.modelRows\(ctx, key, local\[key\]\)\)/);

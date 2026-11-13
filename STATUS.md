@@ -14,8 +14,8 @@
   - Workspace: alle Module außer den Ansichten fremder Apps.
 - **Plan:** Anhang E in 12 Schritten. Schritt 0 ist der Abgleich (Verlauf → „2026-11-13 — Abgleich“), danach folgen 1–11 mit je einem Commit. Der Stopppunkt ist Schritt 11 (Abnahme E.8).
 - **Was für 1.0 außerhalb von Anhang E fehlt, liegt weiter bei dir** (siehe „Stand 2026-11-12“).
-- **Erledigt:** Schritt 0 (Abgleich, v5.4 committet), Schritt 1 (Privacy-Panel, Rail „Workspace“, Memory-Leer-Zustand), Schritt 2 (Audio-Mute mit zwei Tasten).
-- **Nächster Schritt:** Schritt 3 — Models-Panel (E.3): Betriebsmodell getrennt von der Routing-Präferenz, Ort/Grund/Rückfall je Kette, Status je Anbieter dreigeteilt, letzter Test mit Zeitstempel, Websuche.
+- **Erledigt:** Schritt 0 (Abgleich, v5.4 committet), Schritt 1 (Privacy-Panel, Rail „Workspace“, Memory-Leer-Zustand), Schritt 2 (Audio-Mute mit zwei Tasten), Schritt 3 (Models-Panel: Betriebsmodell, Status je Dienst, letzter Test).
+- **Nächster Schritt:** Schritt 4 — Goals (E.5): Status „geplant“, Priorität, Erinnerungs-Takt, Ruhezeiten; messbares Ergebnis und letzte Aktivität sichtbar und editierbar.
 
 ## Stand 2026-11-12
 
@@ -1649,3 +1649,25 @@ Grundlage: Code-Stand `33bd4b0`, jede Zeile gegen Dateien geprüft. „Ziel“ i
   - Scan: 0 Funde. Hash von `settings.json` und `interactions.json` unverändert. `ollama ps` leer.
   - Ein echter Lauf mit Mikrofon steht noch aus. Die Live-Prüfung der Oberfläche per CDP folgt gesammelt in Schritt 11.
 - **Nächster Schritt:** Schritt 3 — Models-Panel (E.3).
+
+### 2026-11-14 — Models-Panel: Betriebsmodell, Status je Dienst, letzter Test (Anhang E, Schritt 3)
+
+- **Models-Panel (E.3), IMPLEMENTIERT.** Neue Reihenfolge oben: „Betriebsmodell“, „Routing-Präferenz“, „Status je Dienst“, danach wie bisher Aufgaben, Ketten, lokale Modelle, Anbieter, Fugu.
+  - **Betriebsmodell** (`setup.operating_mode`): nur lesend, als Abzeichen mit einem Satz dazu. Das Panel sendet es nie. Geändert wird es über die Einrichtung. Der Hinweis darunter sagt, dass die Routing-Präferenz nur innerhalb dieses Rahmens gilt.
+  - **Routing-Präferenz:** der bisherige „Routing-Modus“ (local_first/cloud_first/hybrid), umbenannt, damit er nicht mit dem Betriebsmodell verwechselt wird.
+  - **Status je Dienst:** eine Karte je Dienst mit drei getrennten Zeilen: Erreichbar, Eingerichtet, Darf. Das gilt für Ollama, Bildmodell, Websuche und jeden Cloud-Anbieter.
+    - Rot heißt nur „nicht erreichbar“. Fehlt ein Key oder ist etwas nicht erlaubt, wird es gelb. Unbekannt ist grau („nie getestet“), nicht kaputt.
+    - Im Betriebsmodell Lokal stehen Cloud-Dienste auf „ruht“.
+    - Websuche: ohne Key; gemeldet wird, ob DuckDuckGo gerade per Captcha sperrt.
+    - Was ein Anbieter darf, kommt aus der Datenschleuse (nur gelesen, `data_gate.py` unverändert). Gespräche dürfen zu Groq, ganze Repositories nur zu Gemini.
+  - **Letzter Test** je Anbieter: Zeitstempel, ok oder Fehlerart, Modell und Dauer. Er bleibt über den Neustart erhalten (`memory/provider_tests.json`, neu `backend/services/provider_tests.py`). Gespeichert werden weder die Antwort des Modells noch der Key. Nach einem Test kommt sofort `service_status` mit dem neuen Stand.
+  - **Je Aufgabe:** Ort (lokal/Cloud), Herkunft (deine Wahl/Voreinstellung), Rückfall.
+  - **Je Kette:** Ort je Eintrag, „Warum“, Rückfallfolge. Dazu ein Hinweis, wenn Cloud-Stellen ruhen (zum Beispiel weil die Spezialisten aus sind).
+- **Befund (behoben):** Ein nie gewähltes Betriebsmodell wurde an drei Stellen als „Lokal“ angezeigt: im Privacy-Panel, in `dashboard_data` (Fußzeile des HUD) und in `hud-layout.js`. Es lautet jetzt überall „Nicht gewählt“. Das Privacy-Panel kannte außerdem falsche Werte (hybrid/Cloud statt mixed/cloud). Es nutzt jetzt dieselben Namen wie die Einrichtung: Lokal, Gemischt, Cloudbasiert.
+- **Tests:**
+  - Backend: 3336 passed, 1 skipped (+7 in `test_models_panel_e3.py`). Geprüft: Betriebsmodell getrennt und leer, wenn nie gewählt; drei Status je Dienst; Lokal lässt Cloud ruhen; Captcha-Sperre der Websuche; letzter Test übersteht den Neustart ohne Antwort und Key; kaputte Datei heißt „kein Test“; Ort, Herkunft und Rückfall je Aufgabe und Kette.
+  - Electron: 471/471 (+2: Aufbau und Nachrichten des Models-Panels; Privacy zeigt „Nicht gewählt“).
+  - Stub-Lauf des Panels mit echten Backend-Daten: alle Abschnitte da, kein `api_key` gesendet.
+  - Scan: 0 Funde. Hash von `settings.json` und `interactions.json` unverändert. `ollama ps` leer.
+  - Live-Prüfung per CDP folgt gesammelt in Schritt 11.
+- **Nächster Schritt:** Schritt 4 — Goals (E.5): Status „geplant“, Priorität, Erinnerungs-Takt, Ruhezeiten; messbares Ergebnis und letzte Aktivität sichtbar und editierbar.

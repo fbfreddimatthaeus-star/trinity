@@ -75,7 +75,7 @@
   }
 
   function modeText(mode) {
-    return MODE_TEXT[mode] || MODE_TEXT.local;
+    return MODE_TEXT[mode] || "Nicht gewählt";   // leer = nie gewählt, kein vorgetäuschtes „Lokal“ (14.11.)
   }
 
   // Breakpoints nach Fensterbreite in DIP (PDF Seite 12)
@@ -344,7 +344,7 @@
       if (vaultStat) vaultStat.hidden = !vault;
       setText("stat-vault-value", "verbunden");
       setText("rr-count-relevant", parts.relevant.length ? String(parts.relevant.length) : "");
-      if (data && data.operating_mode) {
+      if (data && typeof data.operating_mode === "string") {
         const name = modeText(data.operating_mode);
         setText("user-name", name);
         setText("user-avatar", name.charAt(0));

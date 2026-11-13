@@ -129,10 +129,16 @@ def test_notices_get_returns_active_and_recent():
 
 def test_privacy_get_summarizes_the_data_gate_without_keys_or_private_terms(tmp_path):
     """Anhang E.1 (2026-11-13): Privacy-Panel liest nur — Betriebsmodell, Ziele je Datenklasse, Dienste nach außen."""
-    core = make_core(tmp_path, data_gate={"private_terms": ["Geheimprojekt Kolibri"], "conversation_memory": False})
+    core = make_core(tmp_path, data_gate={"private_terms": ["Geheimprojekt Kolibri"], "conversation_memory": False},
+                     setup={"operating_mode": "local"})
     reply = ask(core, {"type": "privacy_get"})[0]
     assert reply["type"] == "privacy_info"
     assert reply["operating_mode"] == "local" and reply["cloud_active"] == []   # Lokal: nichts geht hinaus
+    # nie gewählt (2026-11-14): kein „Lokal“ vortäuschen — Groq mit Key und an darf dann hinaus
+    unset_core = make_core(tmp_path)
+    unset_core.cloud.sdk_available = lambda name: True
+    unset = ask(unset_core, {"type": "privacy_get"})[0]
+    assert unset["operating_mode"] == "" and unset["cloud_active"] == ["Groq"]
     assert reply["gate_enabled"] is True and reply["conversation_memory"] is False
     classes = {c["label"]: c for c in reply["classes"]}
     assert classes["Gespräche"]["providers"] == ["groq"] and "ohne Gedächtnis" in classes["Gespräche"]["note"]

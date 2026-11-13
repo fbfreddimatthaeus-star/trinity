@@ -706,7 +706,8 @@
         const row = (label, value, kind) => h("li", { class: "sp-row between" }, [h("span", { text: label }), kind === undefined ? h("span", { class: "sp-muted", text: value }) : badge(value, kind)]);
         clear(r.mode);
         const local = data.operating_mode === "local";
-        const modeLabel = { local: "Lokal", hybrid: "Hybrid", cloud: "Cloud" }[data.operating_mode] || data.operating_mode || "Lokal";
+        // Werte wie im Setup (local/mixed/cloud); leer = nie gewählt — nicht als „Lokal“ ausgeben (Befund 2026-11-14)
+        const modeLabel = { local: "Lokal", mixed: "Gemischt", cloud: "Cloudbasiert" }[data.operating_mode] || "Nicht gewählt";
         r.mode.append(
           h("div", { class: "sp-row between" }, [h("span", { text: "Betriebsmodell" }), badge(modeLabel, local ? "on" : "warn")]),
           h("div", { class: "sp-row between" }, [h("span", { text: "Datenschleuse" }), badge(data.gate_enabled ? "aktiv" : "aus", data.gate_enabled ? "on" : "err")]),

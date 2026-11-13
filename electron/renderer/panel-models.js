@@ -16,6 +16,9 @@
 //   Rollen des Thinker/Worker/Verifier-Ensembles, Jev-Entscheidungen, Colibri-
 //   Status + Hardware-Hinweis + Verbindungstest (`colibri_test`). Läuft ein
 //   Fugu-Job ("denk gründlich nach"), zeigt `fugu_progress` eine Zeile im Verlauf.
+// - 2026-11-14 (Anhang E.3): Betriebsmodell (nur lesend, Einrichtung) deutlich getrennt von der Routing-Präferenz;
+//   „Status je Dienst“ mit drei getrennten Zuständen (erreichbar / eingerichtet / darf), Websuche eingeschlossen;
+//   je Aufgabe und Kette Ort, Grund und Rückfall; letzter Verbindungstest bleibt über den Neustart (WS `service_status`).
 (() => {
   const P = window.TrinityPanels;
   if (!P) return;
@@ -26,6 +29,15 @@
     cloud_first: ["Cloud zuerst", "Aktivierte Cloud-Provider antworten zuerst; Ollama ist der Fallback."],
     hybrid: ["Hybrid", "task_types mit eigenem Provider in llm_routing gehen in die Cloud, alles andere lokal."],
   };
+
+  // Betriebsmodell (setup.operating_mode, Zieldatei 4.5) — leer heißt: nie gewählt, Cloud ist dann nicht gesperrt
+  const OP_MODES = {
+    local: ["Lokal", "on", "Alles bleibt auf diesem PC. Cloud-Anbieter ruhen, auch mit Key."],
+    mixed: ["Gemischt", "warn", "Lokal zuerst; einzelne Aufgaben dürfen durch die Datenschleuse in die Cloud."],
+    cloud: ["Cloudbasiert", "warn", "Cloud-Anbieter dürfen zuerst antworten — nur durch die Datenschleuse."],
+  };
+  const NOT_CHOSEN = ["Nicht gewählt", "warn", "Noch nicht festgelegt — Cloud-Anbieter mit Key sind erlaubt, soweit die Datenschleuse sie lässt."];
+  const STATE_PARTS = [["reachable", "Erreichbar"], ["configured", "Eingerichtet"], ["capable", "Darf"]];
 
   const ROUTER_MODES = [
     ["off", "aus"],
@@ -105,6 +117,8 @@
       h("div", { class: "sp-row between" }, [h("span", { class: "sp-card-title", text: c.label }), c.available ? null : P.badge("prüfen", "warn")]),
       select,
       c.note ? h("div", { class: "sp-muted sp-small", text: c.note }) : null,
+      c.location ? h("div", { class: "sp-muted sp-small",
+        text: `${c.location} · ${c.origin === "eigene" ? "deine Wahl" : "Voreinstellung"} · Rückfall ${c.fallback || "—"}` }) : null,
       status,
     ]);
   }
@@ -124,7 +138,8 @@
     function draw() {
       clear(list);
       chain.forEach((e, i) => {
-        const text = `${i + 1}. ${e.label || `${e.provider} ${e.model}`}${e.available === false ? ` — ${e.reason || "gesperrt"}` : ""}`;
+        const where = e.location ? `[${e.location}] ` : "";
+        const text = `${i + 1}. ${where}${e.label || `${e.provider} ${e.model}`}${e.available === false ? ` — ${e.reason || "gesperrt"}` : ""}`;
         list.appendChild(h("div", { class: "sp-row" }, [
           h("span", { class: e.available === false ? "sp-grow sp-muted" : "sp-grow", text }),
           h("button", { class: "sp-btn", type: "button", text: "↑", attrs: { "aria-label": "nach oben" }, on: { click: () => move(i, -1) } }),
@@ -159,19 +174,57 @@
     draw();
     return h("div", { class: "sp-card" }, [
       h("span", { class: "sp-card-title", text: c.label }),
+      c.reason ? h("div", { class: "sp-muted sp-small", text: `Warum: ${c.reason}` }) : null,
       list,
+      c.fallback ? h("div", { class: "sp-muted sp-small", text: c.fallback }) : null,
+      c.note ? h("div", { class: "sp-muted sp-small", text: `Hinweis: ${c.note}` }) : null,
       h("div", { class: "sp-row" }, [add, saveBtn]),
       status,
     ]);
+  }
+
+  // Betriebsmodell: nur lesend — gewählt wird es in der Einrichtung, nicht hier (keine zweite Stelle für dieselbe Sache)
+  function renderOpMode(info) {
+    clear(refs.opmode);
+    const [label, kind, text] = OP_MODES[info.operating_mode] || NOT_CHOSEN;
+    refs.opmode.append(
+      h("div", { class: "sp-row between" }, [h("span", { text: "Betriebsmodell" }), P.badge(label, kind)]),
+      h("div", { class: "sp-muted sp-small", text }),
+      h("div", { class: "sp-muted sp-small", text: "Ändern über die Einrichtung (Setup-Assistent). Die Routing-Präferenz darunter gilt nur innerhalb dieses Rahmens." })
+    );
+  }
+
+  // Je Dienst drei getrennte Zustände (E.3): erreichbar? eingerichtet? was darf er? — ok null heißt „unbekannt“, nicht kaputt
+  function renderServices() {
+    if (!refs || !refs.services || !lastInfo) return;
+    clear(refs.services);
+    const services = lastInfo.services || [];
+    if (!services.length) return refs.services.appendChild(h("div", { class: "sp-empty", text: "Kein Dienststatus vom Backend." }));
+    for (const s of services) {
+      refs.services.appendChild(h("div", { class: "sp-card" }, [
+        h("span", { class: "sp-card-title", text: s.label || s.name }),
+        ...STATE_PARTS.map(([part, title]) => {
+          const st = s[part] || {};
+          return h("div", { class: "sp-row" }, [
+            // rot nur „nicht erreichbar“; nicht eingerichtet / nicht erlaubt ist ein Zustand, kein Fehler (gelb)
+            P.badge(title, st.ok === true ? "on" : st.ok === false ? (part === "reachable" ? "err" : "warn") : "off"),
+            h("span", { class: "sp-muted sp-small sp-grow", text: st.text || "—" }),
+          ]);
+        }),
+      ]));
+    }
   }
 
   function render(ctx) {
     if (!refs || !lastInfo) return;
     const info = lastInfo;
 
-    // --- Routing-Modus ---
+    renderOpMode(info);
+    renderServices();
+
+    // --- Routing-Präferenz (innerhalb des Betriebsmodells) ---
     clear(refs.mode);
-    const select = h("select", { class: "sp-select", attrs: { "aria-label": "Routing-Modus" } },
+    const select = h("select", { class: "sp-select", attrs: { "aria-label": "Routing-Präferenz" } },
       (info.routing_modes || Object.keys(MODE_LABELS)).map((m) => h("option", { value: m, text: (MODE_LABELS[m] || [m])[0] })));
     select.value = info.routing_mode || "local_first";
     const desc = h("div", { class: "sp-muted sp-small", text: (MODE_LABELS[select.value] || ["", ""])[1] });
@@ -269,6 +322,10 @@
 
   function providerCard(ctx, p) {
     const resultLine = statusLine(p.name);
+    const t = p.last_test;   // letzter Verbindungstest, auch nach Neustart (nur Zustand, nie die Antwort)
+    if (t && t.at && !notes.has(p.name)) {
+      P.status(resultLine, `Letzter Test ${t.ok ? "ok" : `fehlgeschlagen${t.kind ? ` (${t.kind})` : ""}`} · ${P.formatDate(t.at)}`, t.ok ? "ok" : "err");
+    }
     const enabled = P.switchInput(p.enabled, () => {}, `${p.label} aktivieren`);
     const listId = `sp-models-${p.name}`;
     const model = h("input", { class: "sp-input sp-grow", type: "text", value: p.default_model || "", attrs: { "aria-label": `${p.label} Standardmodell`, spellcheck: "false", list: listId } });
@@ -456,7 +513,7 @@
   P.register("models", {
     title: "Models",
     subtitle: "Lokale Modelle, Cloud-Provider und Routing",
-    messages: ["providers_info", "provider_test_result", "provider_models_result", "fugu_info", "fugu_mode_saved", "colibri_test_result", "fugu_progress", "fugu_result", "routing_saved", "chain_saved", "model_pull_started", "model_pull_progress", "model_pull_done", "vision_model_saved"],
+    messages: ["providers_info", "provider_test_result", "service_status", "provider_models_result", "fugu_info", "fugu_mode_saved", "colibri_test_result", "fugu_progress", "fugu_result", "routing_saved", "chain_saved", "model_pull_started", "model_pull_progress", "model_pull_done", "vision_model_saved"],
     open(ctx) {
       const mode = h("div", { class: "sp-list" });
       const local = h("div", { class: "sp-list" });
@@ -464,9 +521,13 @@
       const fugu = h("div", { class: "sp-list" });
       const tasks = h("div", { class: "sp-list" });
       const chains = h("div", { class: "sp-list" });
-      refs = { mode, tasks, chains, local, providers, fugu };
+      const opmode = h("div", { class: "sp-list" });
+      const services = h("div", { class: "sp-list" }, [h("div", { class: "sp-empty", text: "Lade Status …" })]);
+      refs = { opmode, mode, services, tasks, chains, local, providers, fugu };
       ctx.body.append(
-        P.section("Routing-Modus", [mode]),
+        P.section("Betriebsmodell", [opmode]),
+        P.section("Routing-Präferenz", [mode]),
+        P.section("Status je Dienst", [services]),
         P.section("Modell je Aufgabe", [
           h("div", { class: "sp-muted sp-small", text: "Lokal bleibt alles auf dem PC. Cloud-Anbieter nur mit Key und nur, wenn die Datenschleuse den Weg für diese Aufgabe erlaubt." }),
           tasks,
@@ -496,6 +557,12 @@
         lastInfo = data;
         modelLists.clear();   // nach Speichern/Neuladen: Key oder Modell kann sich geändert haben
         if (ctx.isOpen("models")) render(ctx);
+        return;
+      }
+      if (data.type === "service_status") {
+        // nach einem Test: nur die Statuskarten neu, kein volles Neuzeichnen (getippte Keys bleiben stehen)
+        if (lastInfo) lastInfo.services = data.services || [];
+        renderServices();
         return;
       }
       if (data.type === "vision_model_saved") {

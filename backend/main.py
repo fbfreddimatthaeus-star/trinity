@@ -54,7 +54,7 @@ from backend.services import junior
 from backend.services import (dev_mode, discover, front_door, keystore, layout_profile, ollama_repair, piper_voices, setup_profile,
                               tour, user_messages)
 from backend.services import attachments as file_attachments
-from backend.services import audio_mute, card_pay, crypto_pay, day_cycle, sleep_review, wallet_panel
+from backend.services import audio_mute, card_pay, crypto_pay, day_cycle, provider_tests, sleep_review, wallet_panel
 from backend.services import payments as payments_service
 from backend.services.colibri_service import ColibriService
 from backend.services.config import DEFAULT_PRIMARY_MODEL
@@ -3726,7 +3726,8 @@ class TrinityCore:
         from backend.services.data_gate import DataGate
 
         gate = DataGate(self.settings)
-        mode = str(cfg_get(self.settings, "setup.operating_mode", "local") or "local")
+        # leer = nie gewählt: dann sperrt nur ein Key/Schalter die Cloud, nicht das Betriebsmodell (cloud_llm_service)
+        mode = str(cfg_get(self.settings, "setup.operating_mode", "") or "")
         clouds = [p for p in self.cloud.status() if isinstance(p, dict) and p.get("name")]
         active = [str(p.get("label") or p["name"]) for p in clouds if p.get("usable") and not p.get("local_mode")]
         conversation = ["alle eingerichteten"] if gate.allow_conversation else sorted(gate.conversation_providers)
@@ -3775,8 +3776,13 @@ class TrinityCore:
 
     # --- Models / Cloud-Provider (Aufgabe 2) ------------------------------
     def _providers_info(self) -> dict:
+        tests = provider_tests.load()
+        providers = [{**p, "last_test": tests.get(p.get("name"))} if isinstance(p, dict) else p for p in self.cloud.status()]
         return {
-            "providers": self.cloud.status(),
+            "providers": providers,
+            # Anhang E.3: Betriebsmodell (Einrichtung) und Routing-Präferenz sind zwei Dinge — das Panel zeigt beide
+            "operating_mode": str(cfg_get(self.settings, "setup.operating_mode", "") or ""),   # leer = nie gewählt
+            "services": self._service_status(providers, tests),
             "routing_mode": self.router.routing_mode,
             "routing_modes": ["local_first", "cloud_first", "hybrid"],
             "claude_configured": self.has_claude(),
@@ -3796,6 +3802,79 @@ class TrinityCore:
             "task_routing": self._routing_choices(),
             "chains": self._chain_choices(),
         }
+
+    def _service_status(self, providers: list | None = None, tests: dict | None = None) -> list[dict]:
+        """Anhang E.3: je Dienst drei getrennte Aussagen — erreichbar, eingerichtet, was er darf/kann. ok=None heißt
+        „unbekannt“ (noch nicht geprüft), nicht „kaputt“. Nie ein Key, nie Inhalte."""
+        from backend.services.data_gate import DataGate
+
+        def part(ok, text: str) -> dict:
+            return {"ok": ok, "text": text}
+
+        gate = DataGate(self.settings)
+        tests = provider_tests.load() if tests is None else tests
+        if providers is None:
+            providers = self.cloud.status()
+        installed = list(self.health.get("models") or [])
+        reachable = self.health.get("ollama")
+        primary = self.router.primary_model
+        vision = self._vision_model_info()
+        embedding = self._optional_model_info(str(getattr(self.codebase_rag, "ollama_embedding_model", "") or ""),
+                                              bool(getattr(self.codebase_rag, "enabled", False)))
+        can = ["Text"] + (["Bilder"] if vision["enabled"] and vision["installed"] else []) \
+            + (["Gedächtnis-Suche"] if embedding["enabled"] and embedding["installed"] else [])
+        primary_ok = model_installed(primary, installed)
+        rows = [{
+            "name": "ollama", "label": "Ollama (lokal)",
+            "reachable": part(reachable, {True: "erreichbar", False: "nicht erreichbar"}.get(reachable, "wird geprüft")),
+            "configured": part(primary_ok, f"Hauptmodell {primary}" + ("" if primary_ok else " fehlt")),
+            "capable": part(primary_ok, " · ".join(can) if primary_ok else "nichts, solange das Hauptmodell fehlt"),
+        }, {
+            "name": "vision", "label": "Bild-Analyse",
+            "reachable": part(reachable, "lokal über Ollama"),
+            "configured": part(vision["enabled"], f"an · {vision['model']}" if vision["enabled"] else "aus"),
+            "capable": part(vision["enabled"] and vision["installed"],
+                            "Bilder beschreiben" if vision["installed"] else f"{vision['model']} nicht geladen"),
+        }]
+        searchers = [getattr(a, "web_search", None) for a in (self.web_research_agent, self.learn_agent)]
+        ddg_blocked = any(getattr(s, "ddg_blocked", False) for s in searchers)
+        research_on, learn_on = bool(self.web_research_agent.enabled), bool(self.learn_agent.enabled)
+        rows.append({
+            "name": "websearch", "label": "Websuche",
+            "reachable": part(False, "DuckDuckGo blockt (Captcha) — Wikipedia, Stack Exchange, arXiv gehen weiter")
+            if ddg_blocked else part(None, "ungeprüft — zeigt sich beim ersten Abruf"),
+            "configured": part(research_on or learn_on, f"Web-Recherche {'an' if research_on else 'aus'} · "
+                                                       f"Lernen {'an' if learn_on else 'aus'}"),
+            "capable": part(True, "Wikipedia, DuckDuckGo, Stack Exchange, arXiv — ohne Key"),
+        })
+        extra = [(gate.image_providers, "Bilder"), (gate.repo_providers, "ganze Repositories"),
+                 (gate.document_providers, "Dateien")]
+        for p in providers:
+            if not isinstance(p, dict) or not p.get("name"):
+                continue
+            name, test = p["name"], tests.get(p["name"])
+            if p.get("local_mode"):
+                reach = part(None, "ruht — Betriebsmodell Lokal")
+            elif p.get("quota_paused_until"):
+                reach = part(False, f"Tageslimit erreicht — Pause bis {p['quota_paused_until']}")
+            elif test:
+                reach = part(bool(test.get("ok")), provider_tests.label(test))
+            else:
+                reach = part(None, "nie getestet")
+            if not p.get("key_set"):
+                conf = part(False, "kein Key")
+            elif not p.get("enabled"):
+                conf = part(False, "Key gesetzt, ausgeschaltet")
+            elif not p.get("sdk_available"):
+                conf = part(False, "Python-Paket fehlt")
+            else:
+                conf = part(bool(p.get("usable")), "Key gesetzt, an")
+            allowed = [label for task, label in ROUTING_CLASSES if gate.blocked_reason(name, task) is None]
+            allowed += [label for names, label in extra if name in names]
+            rows.append({"name": name, "label": str(p.get("label") or name), "reachable": reach, "configured": conf,
+                         "capable": part(bool(allowed), "darf: " + ", ".join(allowed) if allowed
+                                         else "Datenschleuse sperrt alle Aufgaben")})
+        return rows
 
     def _vision_model_info(self) -> dict:
         from backend.services.vision_service import RECOMMENDED_MODEL
@@ -3890,9 +3969,16 @@ class TrinityCore:
         (z.B. Gespräche nur zu Groq, Zieldatei 4.5). Prüft Verfügbarkeit, nicht Qualität."""
         installed = [str(m) for m in self.health.get("models") or [] if str(m).strip()]
         option_lists = self._target_options()
+        configured = cfg_get(self.settings, "llm_routing", {}) or {}
         choices = []
         for task, label in ROUTING_CLASSES:
             model, provider = self.router._routing_entry(task)
+            # Anhang E.3: Ort, warum aktiv (eigene Wahl oder Voreinstellung) und Rückfall je Aufgabe
+            own = task in configured or isinstance(self.router.routing.get(task), dict)
+            if provider == "ollama":
+                fallback = self.router.fallback_model if model != self.router.fallback_model else self.router.primary_model
+            else:
+                fallback = self.router.primary_model
             options = option_lists(task)
             current = next((o for o in options if o["provider"] == provider
                             and (o["model"] == model or provider != "ollama")), None)
@@ -3906,7 +3992,9 @@ class TrinityCore:
             elif current is None:
                 note = f"{provider} {model}".strip() + " ist kein wählbares Ziel"
             choices.append({"task": task, "label": label, "provider": provider, "model": model,
-                            "available": not note, "note": note, "options": options})
+                            "available": not note, "note": note, "options": options,
+                            "location": "lokal" if provider == "ollama" else "Cloud",
+                            "origin": "eigene" if own else "voreinstellung", "fallback": f"lokal {fallback}"})
         return choices
 
     def _target_options(self):
@@ -3947,6 +4035,19 @@ class TrinityCore:
         option_lists = self._target_options()
         saved = cfg_get(self.settings, "front_door.chains", {}) or {}
         primary = {"provider": "ollama", "model": self.router.primary_model}
+        # Anhang E.3: warum eine Cloud-Stelle der Kette gerade nicht greift (die Kette ordnet nur, die Erlaubnis
+        # kommt aus Opt-in und Schleuse — dieselben Bedingungen wie in _cloud_targets)
+        if not cfg_get(self.settings, "front_door.enabled", True):
+            cloud_off = "Vordertür ist aus — Trinity nutzt den alten Direktweg"
+        elif not cfg_get(self.settings, "specialists.enabled", False):
+            cloud_off = "Cloud-Stellen ruhen: Spezialisten sind aus"
+        elif not cfg_get(self.settings, "specialists.roles.fast.enabled", False):
+            cloud_off = "Cloud-Stellen ruhen: Rolle „Eilfragen“ ist aus"
+        elif not data_gate_active(self.settings):
+            cloud_off = "Cloud-Stellen ruhen: Datenschleuse ist aus"
+        else:
+            cloud_off = ""
+        fallback = f"Fällt alles aus: lokal {self.router.primary_model}, dann {self.router.fallback_model}"
         result = []
         for klass, label, gate_task in FRONT_DOOR_CHAINS:
             options = option_lists(gate_task)
@@ -3955,9 +4056,19 @@ class TrinityCore:
                     **o, "available": False, "reason": "Gespräch und Persönliches bleiben auf dem PC"} for o in options]
             usable = {(o["provider"], o["model"]) for o in options if o["available"]}
             chain = saved.get(klass) if isinstance(saved, dict) else None
-            if not isinstance(chain, list) or not chain:
+            own = isinstance(chain, list) and bool(chain)
+            groq = None
+            if not own:
                 groq = next((o for o in options if o["provider"] == "groq" and o["available"]), None)
                 chain = ([{"provider": "groq", "model": groq["model"]}] if klass == "wissen" and groq else []) + [primary]
+            if own:
+                reason = "deine Reihenfolge"
+            elif klass == "lokal":
+                reason = "Gespräch und Persönliches bleiben auf dem PC"
+            elif klass == "wissen" and groq:
+                reason = "Voreinstellung: Groq beantwortet Wissensfragen schnell, lokal als Rückfall"
+            else:
+                reason = "Voreinstellung: lokales Hauptmodell"
             entries = []
             for entry in chain:
                 if not isinstance(entry, dict):
@@ -3967,8 +4078,15 @@ class TrinityCore:
                 entries.append({"provider": key[0], "model": key[1],
                                 "label": option["label"] if option else f"{key[0]} {key[1]}".strip(),
                                 "available": key in usable,
-                                "reason": "" if key in usable else (option or {}).get("reason") or "nicht verfügbar"})
-            result.append({"klass": klass, "label": label, "chain": entries, "options": options})
+                                "reason": "" if key in usable else (option or {}).get("reason") or "nicht verfügbar",
+                                "location": "lokal" if key[0] == "ollama" else "Cloud"})
+            note = ""
+            if any(e["location"] == "Cloud" for e in entries):
+                note = ("Diese Klasse verlässt den PC nie — Cloud-Stellen werden übersprungen"
+                        if klass not in ("wissen", "denken", "code") else cloud_off)
+            result.append({"klass": klass, "label": label, "chain": entries, "options": options,
+                           "origin": "eigene" if own else "voreinstellung", "reason": reason,
+                           "fallback": fallback, "note": note})
         return result
 
     async def _ws_chain_set(self, ws, data) -> None:
@@ -4108,7 +4226,11 @@ class TrinityCore:
                                    "message": "Unbekannter Provider."})
             return
         result = await self._in_executor(self.cloud.test, provider)
+        # Anhang E.3: Zeitpunkt des letzten Tests bleibt über den Neustart — nur Zustand, nie Antwort oder Key
+        result["last_test"] = await self._in_executor(provider_tests.record, provider, result)
+        self_optimize.log_event("provider_test", provider=provider, ok=bool(result.get("ok")), kind=result.get("kind"))
         await self._reply(ws, {"type": "provider_test_result", **result})
+        await self._reply(ws, {"type": "service_status", "services": await self._in_executor(self._service_status)})
 
     async def _ws_provider_models(self, ws, data) -> None:
         """B-a (2026-09-26): Modellliste mit dem gespeicherten Key — Vorschläge im Models-Panel."""
@@ -4895,7 +5017,7 @@ class TrinityCore:
                 "project_map": project_map,
                 "relevant_now": relevant_now,
                 # 2026-11-09 (HUD Titanium Copper): Fußzeile der linken Sidebar zeigt das Betriebsmodell
-                "operating_mode": str(cfg_get(self.settings, "setup.operating_mode", "local") or "local"),
+                "operating_mode": str(cfg_get(self.settings, "setup.operating_mode", "") or ""),   # leer = nie gewählt (Befund 14.11.)
             }))
         except Exception as exc:  # noqa: BLE001 — Client weg, nichts zu tun
             logger.debug("Dashboard-Daten an Client fehlgeschlagen: %s", exc)
