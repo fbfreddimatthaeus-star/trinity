@@ -317,6 +317,8 @@ PANEL_WS_HANDLERS = {
     "goal_review": "_ws_goal_review",
     "goal_decide": "_ws_goal_decide",
     "goal_status": "_ws_goal_status",
+    "goal_update": "_ws_goal_update",
+    "goal_quiet_set": "_ws_goal_quiet_set",
     "fugu_status": "_ws_fugu_status",
     "fugu_train": "_ws_fugu_train",
     "fugu_set_mode": "_ws_fugu_set_mode",
@@ -4749,8 +4751,45 @@ class TrinityCore:
 
     async def _ws_goal_create(self, ws, data) -> None:
         goal_type = data.get("goal_type") if data.get("goal_type") in ("business", "personal", "technical") else None
-        result = await self._in_executor(self.goal_agent.create_goal, self._str_field(data, "text", 600), goal_type)
+        result = await self._in_executor(self.goal_agent.create_goal, self._str_field(data, "text", 600), goal_type,
+                                         data.get("planned") is True)
         await self._goal_result(ws, "create", result)
+
+    async def _ws_goal_update(self, ws, data) -> None:
+        # Nur Felder, die das Panel mitschickt; geprüft wird in GoalAgent.update_goal (E.5).
+        changes: dict = {}
+        if "priority" in data:
+            changes["priority"] = data.get("priority")
+        if "review_hours" in data:
+            raw = data.get("review_hours")
+            if raw in (None, ""):
+                changes["review_hours"] = None
+            elif isinstance(raw, int) and not isinstance(raw, bool):
+                changes["review_hours"] = raw
+            elif isinstance(raw, str) and raw.strip().isdigit():
+                changes["review_hours"] = int(raw.strip())
+            else:
+                changes["review_hours"] = -1
+        if "horizon" in data:
+            changes["horizon"] = self._str_field(data, "horizon", 80)
+        if "success_criteria" in data:
+            raw = data.get("success_criteria")
+            changes["success_criteria"] = [c for c in raw if isinstance(c, str)] if isinstance(raw, list) else None
+        result = await self._in_executor(self.goal_agent.update_goal, self._str_field(data, "slug"), changes)
+        await self._goal_result(ws, "update", result)
+
+    async def _ws_goal_quiet_set(self, ws, data) -> None:
+        hours = [data.get("start"), data.get("end")]
+        if not all(isinstance(h, int) and not isinstance(h, bool) and 0 <= h <= 23 for h in hours):
+            await self._goal_result(ws, "quiet_hours", {"ok": False, "message": "Ruhezeiten: Stunden 0–23."})
+            return
+        ok = await self._in_executor(update_settings, {"goal_engine": {"quiet_hours": hours}})
+        result = {"ok": False, "message": "Speichern fehlgeschlagen."}
+        if ok:
+            self.settings.setdefault("goal_engine", {})["quiet_hours"] = hours
+            result = await self._in_executor(self.goal_agent.set_quiet_hours, hours[0], hours[1])
+        self_optimize.log_event("goal_quiet_hours", hours=hours, ok=bool(ok))
+        await self._goal_result(ws, "quiet_hours", result)
 
     async def _ws_goal_milestone(self, ws, data) -> None:
         result = await self._in_executor(
@@ -4780,7 +4819,7 @@ class TrinityCore:
         await self._goal_result(ws, "decide", result)
 
     async def _ws_goal_status(self, ws, data) -> None:
-        status = data.get("status") if data.get("status") in ("active", "paused", "achieved", "cancelled") else ""
+        status = data.get("status") if data.get("status") in ("planned", "active", "paused", "achieved", "cancelled") else ""
         if not status:
             await self._goal_result(ws, "status", {"ok": False, "message": "Unbekannter Status."})
             return

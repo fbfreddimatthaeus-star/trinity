@@ -226,6 +226,18 @@ describe("Models/Connect/Skills — IPC und Inhalte", () => {
     for (const action of ["skill_details", "skill_activate", "skill_delete"]) assert.match(src, new RegExp(`type: "${action}"`));
   });
 
+  it("Ziele-Panel E.5: geplant, Priorität, Erinnerung, Ruhezeiten, messbares Ergebnis und letzte Aktivität (2026-11-14)", () => {
+    const src = panelSources["renderer/panel-goals.js"];
+    assert.match(src, /planned: start\.value === "planned"/);
+    assert.match(src, /\["planned", "erst planen"\]/);
+    assert.match(src, /type: "goal_update", slug: goal\.slug, priority: priority\.value, review_hours: review\.value/);
+    assert.match(src, /type: "goal_quiet_set", start: Number\(quietStart\.value\), end: Number\(quietEnd\.value\)/);
+    assert.match(src, /status: "planned"/);
+    for (const text of ["Messbares Ergebnis", "Letzte Aktivität", "Priorität", "Ruhezeiten", "Starten"]) assert.ok(src.includes(text), text);
+    assert.match(src, /h\("details", \{ class: "goal-more" \}/);
+    assert.match(html, /\.goal-more>summary\{/);
+  });
+
   it("Erweiterungen-Panel: Rechte vor dem Aktivieren, Fingerabdruck mitschicken, Farben nur als Hex (2026-11-07)", () => {
     const src = panelSources["renderer/panel-extensions.js"];
     assert.match(src, /line\("Rechte"/);

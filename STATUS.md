@@ -14,8 +14,8 @@
   - Workspace: alle Module außer den Ansichten fremder Apps.
 - **Plan:** Anhang E in 12 Schritten. Schritt 0 ist der Abgleich (Verlauf → „2026-11-13 — Abgleich“), danach folgen 1–11 mit je einem Commit. Der Stopppunkt ist Schritt 11 (Abnahme E.8).
 - **Was für 1.0 außerhalb von Anhang E fehlt, liegt weiter bei dir** (siehe „Stand 2026-11-12“).
-- **Erledigt:** Schritt 0 (Abgleich, v5.4 committet), Schritt 1 (Privacy-Panel, Rail „Workspace“, Memory-Leer-Zustand), Schritt 2 (Audio-Mute mit zwei Tasten), Schritt 3 (Models-Panel: Betriebsmodell, Status je Dienst, letzter Test).
-- **Nächster Schritt:** Schritt 4 — Goals (E.5): Status „geplant“, Priorität, Erinnerungs-Takt, Ruhezeiten; messbares Ergebnis und letzte Aktivität sichtbar und editierbar.
+- **Erledigt:** Schritt 0 (Abgleich, v5.4 committet), Schritt 1 (Privacy-Panel, Rail „Workspace“, Memory-Leer-Zustand), Schritt 2 (Audio-Mute mit zwei Tasten), Schritt 3 (Models-Panel: Betriebsmodell, Status je Dienst, letzter Test), Schritt 4 (Ziele: geplant, Priorität, Erinnerungs-Takt, Ruhezeiten, messbares Ergebnis).
+- **Nächster Schritt:** Schritt 5 — Skills-Lernjob (E.4): erlaubte Quellen, Betriebsmodus nur durch die Schleuse, Ergebnisart; Ergebnis mit Unsicherheiten und Widersprüchen, gekennzeichnet als „Einschätzung“.
 
 ## Stand 2026-11-12
 
@@ -1671,3 +1671,29 @@ Grundlage: Code-Stand `33bd4b0`, jede Zeile gegen Dateien geprüft. „Ziel“ i
   - Scan: 0 Funde. Hash von `settings.json` und `interactions.json` unverändert. `ollama ps` leer.
   - Live-Prüfung per CDP folgt gesammelt in Schritt 11.
 - **Nächster Schritt:** Schritt 4 — Goals (E.5): Status „geplant“, Priorität, Erinnerungs-Takt, Ruhezeiten; messbares Ergebnis und letzte Aktivität sichtbar und editierbar.
+
+### 2026-11-14 — Ziele: geplant, Priorität, Erinnerungs-Takt, Ruhezeiten, messbares Ergebnis (Anhang E, Schritt 4)
+
+- **Goals (E.5), IMPLEMENTIERT.** Nur `goal_agent.py` erweitert, keine zweite Engine.
+  - **Status „geplant“:** Ein Ziel kann beim Anlegen „erst planen“ bekommen (Panel: Auswahl „Start“, WS `goal_create` mit `planned: true`). Ein geplantes Ziel ist offen, zählt aber nicht als aktiv. Es wird nie geprüft und bekommt keine Vorschläge und keine Erinnerungen, bis du „Starten“ drückst. Beim Start gilt weiter `goal_engine.max_active_goals`. Ein pausiertes Ziel kann zurück auf „geplant“.
+  - **Priorität** hoch/normal/niedrig, Standard normal. Innerhalb eines Status sortiert die Liste danach. Sie steht auch im Kopf von `ziel.md`.
+  - **Erinnerungs-Takt je Ziel:** Standard (`goal_engine.review_interval_hours`), täglich, alle 3 Tage, wöchentlich oder „nur auf Zuruf“. Andere Werte werden abgelehnt.
+  - **Ruhezeiten** (`goal_engine.quiet_hours`): im Panel einstellbar (WS `goal_quiet_set`). Sie werden in `settings.json` gespeichert und gelten sofort.
+  - **Messbares Ergebnis** (`success_criteria`, höchstens 8 je 200 Zeichen) und **Zeitrahmen** sind auf jeder Karte sichtbar und unter „Bearbeiten“ änderbar (WS `goal_update`). Ohne Ergebnis steht dort ein Leer-Hinweis.
+  - **Letzte Aktivität** steht auf der Karte, der Verlauf ist aufklappbar. Jede Änderung landet im Verlauf, aber nur die Felder, die sich wirklich geändert haben. Ohne Änderung meldet Trinity „Nichts geändert.“
+  - Ein Ziel ist weiter keine Erlaubnis für Nachrichten, Käufe oder externe Aktionen (E.5): Vorschläge brauchen wie bisher deine Freigabe.
+- **Befunde (behoben):**
+  - `find_goal` nahm bei zwei Zielen mit gleichem Titel das falsche Ziel, auch wenn der Slug genau angegeben war. Ein exakter Slug hat jetzt Vorrang.
+  - `goal_update` mit einer Liste als Priorität brach mit `unhashable type: 'list'` ab. Jetzt wird jeder Typ geprüft und sauber abgelehnt.
+  - Beim Bauen überschrieb eine lokale Variable den neuen Parameter `planned` in `create_goal`. Das ist vor dem Commit behoben. Der Log-Schlüssel `planned` (heißt dort weiterhin „zerlegt“) bleibt aus Rücksicht auf bestehende Auswertungen.
+- **Annahmen:**
+  - Ruhezeiten halten nur Telegram-Nachrichten zu Zielen zurück. Im HUD erscheint ein Vorschlag trotzdem, weil du ihn dort selbst aufrufst.
+  - „Nur auf Zuruf“ heißt: keine automatische Prüfung. „Jetzt prüfen“ geht weiter.
+  - Gleiche Start- und Endstunde heißt: keine Ruhezeiten.
+- **Tests:**
+  - Backend: 3344 passed, 1 skipped (+8 in `test_goals_e5.py`). Geprüft: geplantes Ziel ist nie fällig; Start beachtet `max_active_goals`; Sortierung nach Priorität; Prüfung und Verlauf von `update_goal`; Takt je Ziel einschließlich „nur auf Zuruf“; Ruhezeiten im Agenten und per WS bis in die (isolierte) `settings.json`, falsche Eingaben ändern nichts.
+  - Electron: 472/472 (+1: Aufbau und Nachrichten des Ziele-Panels).
+  - Stub-Lauf des Panels: alle neuen Abschnitte da; Klicks senden `goal_quiet_set`, `goal_create` mit `planned`, `goal_status` „active“ und `goal_update` mit bereinigter Ergebnisliste.
+  - Scan: 0 Funde. Hash von `settings.json` und `interactions.json` unverändert. `ollama ps` leer.
+  - Live-Prüfung per CDP folgt gesammelt in Schritt 11.
+- **Nächster Schritt:** Schritt 5 — Skills-Lernjob (E.4): erlaubte Quellen, Betriebsmodus nur durch die Schleuse, Ergebnisart; das Ergebnis nennt Unsicherheiten und Widersprüche und ist als „Einschätzung“ gekennzeichnet.

@@ -67,8 +67,14 @@ logger = logging.getLogger("trinity.goal_agent")
 
 GOALS_DIR = "Ziele"
 ARCHIVE_DIR = ".archiv"
-STATUSES = ("active", "paused", "achieved", "cancelled")
-STATUS_LABELS = {"active": "aktiv", "paused": "pausiert", "achieved": "erreicht", "cancelled": "abgebrochen"}
+STATUSES = ("planned", "active", "paused", "achieved", "cancelled")
+STATUS_LABELS = {"planned": "geplant", "active": "aktiv", "paused": "pausiert", "achieved": "erreicht", "cancelled": "abgebrochen"}
+# Offen = noch nicht abgeschlossen. „geplant“ (Zieldatei E.5, 2026-11-14): angelegt, aber Trinity prüft und erinnert erst ab „aktiv“.
+OPEN_STATUSES = ("planned", "active", "paused")
+PRIORITIES = {"high": "hoch", "normal": "normal", "low": "niedrig"}
+# Erinnerungs-Takt je Ziel in Stunden (E.5). 0 = nur auf Zuruf („Jetzt prüfen“); fehlt = goal_engine.review_interval_hours.
+REVIEW_CHOICES = {0: "nur auf Zuruf", 24: "täglich", 72: "alle 3 Tage", 168: "wöchentlich"}
+MAX_CRITERIA = 8
 PROPOSAL_LABELS = {"research": "Recherche", "learn": "Lernen", "note": "Notiz", "task": "Aufgabe"}
 USER_SECTION = "## Notizen"
 FIRST_REVIEW_DELAY = timedelta(minutes=10)
@@ -328,6 +334,7 @@ class GoalAgent:
         lines = [
             f"# {goal['title']}", "",
             f"> Langzeit-Ziel · {type_label} · Status: {STATUS_LABELS.get(goal.get('status'), goal.get('status'))}"
+            f" · Priorität: {PRIORITIES.get(goal.get('priority', 'normal'), 'normal')}"
             f" · angelegt {_date_de(goal.get('created_at'))}"
             + (f" · Horizont: {goal['horizon']}" if goal.get("horizon") else ""),
             "",
@@ -411,9 +418,10 @@ class GoalAgent:
         with self._lock:
             goals = [g for g in (self._load(d) for d in self._goal_dirs()) if g is not None]
         if not include_closed:
-            goals = [g for g in goals if g.get("status") in ("active", "paused")]
-        order = {"active": 0, "paused": 1, "achieved": 2, "cancelled": 3}
-        goals.sort(key=lambda g: (order.get(g.get("status"), 9), g.get("created_at", "")))
+            goals = [g for g in goals if g.get("status") in OPEN_STATUSES]
+        order = {"active": 0, "planned": 1, "paused": 2, "achieved": 3, "cancelled": 4}
+        rank = {"high": 0, "normal": 1, "low": 2}       # innerhalb eines Status zuerst die wichtigen (auch für due_goals)
+        goals.sort(key=lambda g: (order.get(g.get("status"), 9), rank.get(g.get("priority"), 1), g.get("created_at", "")))
         return goals
 
     @staticmethod
@@ -423,14 +431,16 @@ class GoalAgent:
 
     def find_goal(self, query: str, goals: list[dict] | None = None) -> dict | None:
         goals = goals if goals is not None else self.list_goals()
-        open_goals = [g for g in goals if g.get("status") in ("active", "paused")]
+        open_goals = [g for g in goals if g.get("status") in OPEN_STATUSES]
         query = _clean(query)
         if not query:
             return open_goals[0] if len(open_goals) == 1 else None
         slug = _slugify(query)
-        for goal in goals:
-            if goal["slug"] == slug or _norm(goal["title"]) == _norm(query):
-                return goal
+        # Erst der exakte Slug (Panel), dann der Titel — sonst trifft bei gleichen Titeln das falsche Ziel.
+        exact = (next((g for g in goals if g["slug"] == slug), None)
+                 or next((g for g in goals if _norm(g["title"]) == _norm(query)), None))
+        if exact is not None:
+            return exact
         wanted = _content_words(query) or _words(query)
         best, best_score = None, 0.0
         for goal in goals:
@@ -439,7 +449,7 @@ class GoalAgent:
                 continue
             hits = sum(1 for w in wanted if any(_same_word(w, t) for t in words))
             score = hits / min(len(words), len(wanted))
-            if goal.get("status") in ("active", "paused"):
+            if goal.get("status") in OPEN_STATUSES:
                 score += 0.01
             if score > best_score:
                 best, best_score = goal, score
@@ -475,8 +485,28 @@ class GoalAgent:
                 "recent_proposals": list(reversed(recent)), "log": list(reversed(goal.get("log", [])[-8:])),
                 "created_at": goal.get("created_at"), "last_review": goal.get("last_review"),
                 "next_review": goal.get("next_review"), "reviewing": goal["slug"] in self._running,
+                "priority": goal.get("priority", "normal"),
+                "priority_label": PRIORITIES.get(goal.get("priority", "normal"), "normal"),
+                "review_hours": goal.get("review_hours"), "review_label": self._review_label(goal),
             })
-        return {"enabled": self.enabled, "vault_ok": self._root() is not None, "goals": view}
+        return {"enabled": self.enabled, "vault_ok": self._root() is not None, "goals": view,
+                "quiet_hours": list(self.quiet_hours), "telegram": self.notify_telegram,
+                "default_review_label": self._hours_label(self.review_interval.total_seconds() / 3600),
+                "review_choices": [[hours, label] for hours, label in REVIEW_CHOICES.items()]}
+
+    @staticmethod
+    def _hours_label(hours: float) -> str:
+        return REVIEW_CHOICES.get(int(hours), f"alle {hours:g} Stunden") if hours == int(hours) else f"alle {hours:g} Stunden"
+
+    def _review_label(self, goal: dict) -> str:
+        hours = goal.get("review_hours")
+        if hours in REVIEW_CHOICES:
+            return REVIEW_CHOICES[hours]
+        return f"Standard ({self._hours_label(self.review_interval.total_seconds() / 3600)})"
+
+    def _interval(self, goal: dict) -> timedelta:
+        hours = goal.get("review_hours")
+        return timedelta(hours=hours) if isinstance(hours, int) and hours > 0 else self.review_interval
 
     # ------------------------------------------------------------------
     # Anlegen
@@ -514,8 +544,8 @@ class GoalAgent:
             goal_type = "personal"
         return GoalPlan(title=text.strip()[:80], goal_type=goal_type)
 
-    def create_goal(self, text: str, goal_type: str | None = None) -> dict:
-        """{"ok", "message", "goal"?}. Nie eine Exception."""
+    def create_goal(self, text: str, goal_type: str | None = None, planned: bool = False) -> dict:
+        """{"ok", "message", "goal"?}. Nie eine Exception. `planned`: erst „geplant“ — keine Prüfung bis zum Start."""
         text = _clean(text)
         if not self.enabled:
             return {"ok": False, "message": "Die Goal Engine ist ausgeschaltet (goal_engine.enabled)."}
@@ -523,13 +553,13 @@ class GoalAgent:
             return {"ok": False, "message": "Wie lautet das Ziel? Sag zum Beispiel: Neues Ziel: in einem Jahr einen Halbmarathon laufen."}
         if self._root() is None:
             return {"ok": False, "message": "Für Ziele brauche ich den Obsidian-Vault — der ist gerade nicht erreichbar."}
-        if sum(1 for g in self.list_goals() if g.get("status") == "active") >= self.max_active:
+        if not planned and sum(1 for g in self.list_goals() if g.get("status") == "active") >= self.max_active:
             return {"ok": False, "message": f"Du hast schon {self.max_active} aktive Ziele — schließ erst eins ab oder pausiere es."}
         existing = self.find_goal(text)
-        if existing is not None and existing.get("status") in ("active", "paused") and _norm(existing["title"]) == _norm(text):
+        if existing is not None and existing.get("status") in OPEN_STATUSES and _norm(existing["title"]) == _norm(text):
             return {"ok": False, "message": f"Das Ziel „{existing['title']}“ gibt es schon.", "goal": existing}
         plan = self._plan(text)
-        planned = plan is not None
+        decomposed = plan is not None                     # Teilziele vom Planer (nicht der Status „geplant“)
         plan = plan or self._fallback_plan(text)
         if goal_type:
             plan.goal_type = normalize_goal_type(goal_type)
@@ -545,14 +575,16 @@ class GoalAgent:
             goal = {
                 "id": f"g-{uuid.uuid4().hex[:8]}", "slug": slug, "title": plan.title, "goal_type": plan.goal_type,
                 "why": plan.why, "success_criteria": plan.success_criteria, "horizon": plan.horizon,
-                "status": "active", "created_at": _iso(now), "source_text": text[:600],
+                "status": "planned" if planned else "active", "priority": "normal",
+                "created_at": _iso(now), "source_text": text[:600],
                 "milestones": [
                     {"id": f"m{uuid.uuid4().hex[:6]}", "title": m, "done": False, "done_at": None, "created_at": _iso(now)}
                     for m in plan.milestones
                 ],
                 "tasks": [], "proposals": [],
-                "log": [{"at": _iso(now), "text": "Ziel angelegt" + ("" if planned else " (ohne automatische Zerlegung)")}],
-                "last_review": None, "next_review": _iso(now + FIRST_REVIEW_DELAY),
+                "log": [{"at": _iso(now), "text": "Ziel angelegt" + ("" if decomposed else " (ohne automatische Zerlegung)")
+                         + (", geplant" if planned else "")}],
+                "last_review": None, "next_review": None if planned else _iso(now + FIRST_REVIEW_DELAY),
             }
             try:
                 self._write(goal)
@@ -560,10 +592,13 @@ class GoalAgent:
                 logger.error("Ziel konnte nicht gespeichert werden: %s", exc)
                 return {"ok": False, "message": "Das Ziel konnte ich gerade nicht im Vault speichern."}
         self_optimize.log_event("goal", event="created", slug=slug, goal_type=goal["goal_type"],
-                                milestones=len(goal["milestones"]), planned=planned)
+                                milestones=len(goal["milestones"]), planned=decomposed, status=goal["status"])
         self._changed()
         count = len(goal["milestones"])
-        if count:
+        if planned:
+            message = (f"Geplantes Ziel angelegt: {goal['title']}" + (f", {count} Teilziele" if count else "")
+                       + ". Vorschläge und Erinnerungen kommen erst, wenn du es startest.")
+        elif count:
             first = goal["milestones"][0]["title"]
             message = (f"Neues Ziel angelegt: {goal['title']}. Ich habe es in {count} Teilziele zerlegt — das erste: "
                        f"{first}. In ein paar Minuten schlage ich dir einen konkreten nächsten Schritt vor.")
@@ -656,6 +691,9 @@ class GoalAgent:
             if goal is None:
                 return {"ok": False, "message": f"Ein Ziel „{goal_query}“ finde ich nicht."}
             previous = goal.get("status")
+            if (status == "active" and previous != "active"
+                    and sum(1 for g in self.list_goals() if g.get("status") == "active") >= self.max_active):
+                return {"ok": False, "message": f"Du hast schon {self.max_active} aktive Ziele — schließ erst eins ab oder pausiere es."}
             goal["status"] = status
             for proposal in goal.get("proposals", []):
                 if status != "active" and proposal.get("status") == "pending":
@@ -668,12 +706,64 @@ class GoalAgent:
                 self._archive(goal)
         self_optimize.log_event("goal", event="status", slug=goal["slug"], status=status)
         messages = {
+            "planned": f"Ziel „{goal['title']}“ ist jetzt geplant — Vorschläge und Erinnerungen erst, wenn du es startest.",
             "paused": f"Ziel „{goal['title']}“ pausiert — ich mache keine Vorschläge mehr, bis du es fortsetzt.",
-            "active": f"Ziel „{goal['title']}“ läuft wieder. Ich melde mich bald mit einem nächsten Schritt.",
+            "active": f"Ziel „{goal['title']}“ " + ("ist gestartet." if previous == "planned" else "läuft wieder.")
+                      + " Ich melde mich bald mit einem nächsten Schritt.",
             "achieved": f"Glückwunsch — „{goal['title']}“ ist erreicht! Ich habe es als erreicht markiert.",
             "cancelled": f"Ziel „{goal['title']}“ abgebrochen. Es liegt im Vault unter Ziele/.archiv und lässt sich zurückholen.",
         }
         return {"ok": True, "message": messages[status]}
+
+    def update_goal(self, goal_query: str, changes: dict) -> dict:
+        """Ziele-Panel (E.5): Priorität, Erinnerungs-Takt, Zeitrahmen, messbares Ergebnis. Nur geänderte Felder
+        landen im Verlauf. Nie eine Exception."""
+        with self._lock:
+            goal = self.find_goal(goal_query)
+            if goal is None:
+                return {"ok": False, "message": "Dieses Ziel gibt es nicht mehr."}
+            notes = []
+            if "priority" in changes:
+                value, old = changes["priority"], goal.get("priority", "normal")
+                if not isinstance(value, str) or value not in PRIORITIES:
+                    return {"ok": False, "message": "Unbekannte Priorität."}
+                if value != old:
+                    goal["priority"] = value
+                    notes.append(f"Priorität: {PRIORITIES.get(old, old)} → {PRIORITIES[value]}")
+            if "review_hours" in changes:
+                value = changes["review_hours"]
+                if value is not None and (not isinstance(value, int) or isinstance(value, bool) or value not in REVIEW_CHOICES):
+                    return {"ok": False, "message": "Unbekannter Erinnerungs-Takt."}
+                if value != goal.get("review_hours"):
+                    goal["review_hours"] = value          # None = Standard aus goal_engine.review_interval_hours
+                    notes.append(f"Erinnerung: {self._review_label(goal)}")
+                    if goal.get("status") == "active" and value != 0:
+                        goal["next_review"] = _iso(_now() + self._interval(goal))
+            if "horizon" in changes:
+                value = " ".join(str(changes["horizon"] or "").split())[:80]
+                if value != (goal.get("horizon") or ""):
+                    goal["horizon"] = value
+                    notes.append(f"Zeitrahmen: {value or '—'}")
+            if "success_criteria" in changes:
+                items = changes["success_criteria"]
+                if not isinstance(items, list):
+                    return {"ok": False, "message": "Das messbare Ergebnis braucht eine Liste."}
+                cleaned = [c for c in (" ".join(str(i).split())[:200] for i in items) if c][:MAX_CRITERIA]
+                if cleaned != goal.get("success_criteria", []):
+                    goal["success_criteria"] = cleaned
+                    notes.append("Messbares Ergebnis geändert")
+            if not notes:
+                return {"ok": True, "message": "Nichts geändert."}
+            self._save_changed(goal, "; ".join(notes))
+        self_optimize.log_event("goal", event="updated", slug=goal["slug"], fields=sorted(changes))
+        return {"ok": True, "message": "Gespeichert: " + "; ".join(notes) + "."}
+
+    def set_quiet_hours(self, start: int, end: int) -> dict:
+        """Ruhezeiten für Ziel-Erinnerungen per Telegram (E.5). Gleiche Stunden = keine Ruhezeit."""
+        if not all(isinstance(h, int) and not isinstance(h, bool) and 0 <= h <= 23 for h in (start, end)):
+            return {"ok": False, "message": "Ruhezeiten: volle Stunden von 0 bis 23."}
+        self.quiet_hours = (start, end)
+        return {"ok": True, "message": "Keine Ruhezeiten." if start == end else f"Ruhezeiten: {start}–{end} Uhr."}
 
     def _archive(self, goal: dict) -> None:
         root = self._root()
@@ -896,7 +986,7 @@ class GoalAgent:
                     return {"ok": True, "message": f"Zu „{goal['title']}“ wartet noch mein Vorschlag: {p['title']}.", "proposal": p}
                 if not [m for m in goal.get("milestones", []) if not m.get("done")] and goal.get("milestones"):
                     goal["last_review"] = _iso()
-                    goal["next_review"] = _iso(_now() + self.review_interval)
+                    goal["next_review"] = _iso(_now() + self._interval(goal))
                     self._write(goal)
                     return {"ok": True, "message": f"Alle Teilziele von „{goal['title']}“ sind erledigt — ist das Ziel erreicht?"}
             proposal = self._propose(goal)
@@ -916,7 +1006,7 @@ class GoalAgent:
                     "created_at": _iso(), "decided_at": None, "result": None,
                 }
                 goal.setdefault("proposals", []).append(entry)
-                goal["next_review"] = _iso(_now() + self.review_interval)
+                goal["next_review"] = _iso(_now() + self._interval(goal))
                 self._save_changed(goal, f"Vorschlag: {entry['title']}")
             self_optimize.log_event("goal", event="proposal", slug=slug, kind=entry["kind"], title=entry["title"])
             if notify:
@@ -1220,8 +1310,8 @@ class GoalAgent:
         now = _now()
         due = []
         for goal in self.list_goals(include_closed=False):
-            if goal.get("status") != "active" or goal["slug"] in self._running:
-                continue
+            if goal.get("status") != "active" or goal["slug"] in self._running or goal.get("review_hours") == 0:
+                continue                                  # review_hours 0 = nur auf Zuruf (E.5)
             next_review = _parse_iso(goal.get("next_review"))
             if next_review is None or next_review <= now:
                 due.append(goal)

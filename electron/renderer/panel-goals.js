@@ -19,11 +19,16 @@
 
   const TYPES = [["", "automatisch"], ["personal", "persönlich"], ["business", "geschäftlich"], ["technical", "technisch"]];
   const KIND_LABEL = { research: "Recherche", learn: "Lernen", note: "Notiz", task: "Aufgabe" };
-  const STATUS_KIND = { active: "on", paused: "warn", achieved: "cyan", cancelled: "off" };
+  const STATUS_KIND = { planned: "off", active: "on", paused: "warn", achieved: "cyan", cancelled: "off" };
+  // Zieldatei E.5 (2026-11-14): Priorität, Erinnerungs-Takt, Ruhezeiten, messbares Ergebnis, letzte Aktivität.
+  const PRIORITIES = [["high", "hoch"], ["normal", "normal"], ["low", "niedrig"]];
+  const PRIORITY_KIND = { high: "warn", low: "off" };
+  const HOURS = Array.from({ length: 24 }, (_, i) => [String(i), `${String(i).padStart(2, "0")}:00`]);
 
   let refs = null;
   let goals = [];
   let vaultOk = true;
+  let engine = { quiet_hours: [22, 7], telegram: true, default_review_label: "", review_choices: [] };
   let wallet = { enabled: false, budgets: {} };   // Zieldatei 4.6: Budget je Ziel (wallet_budgets)
 
   // Zieldatei 4.6 (2026-11-10): Budget je Ziel — daraus zahlt Trinity ohne Rückfrage, nur an freigegebene Empfänger und
@@ -78,6 +83,59 @@
     ]);
   }
 
+  const select = (label, options, value) => {
+    const el = h("select", { class: "sp-select", attrs: { "aria-label": label } }, options.map(([v, l]) => h("option", { value: v, text: l })));
+    el.value = value;
+    return el;
+  };
+
+  // Messbares Ergebnis + Verlauf (backend liefert log neueste zuerst, max. 8).
+  function outcomeAndActivity(goal) {
+    const criteria = (goal.success_criteria || []).map((c) => h("li", { class: "sp-small", text: c }));
+    const log = Array.isArray(goal.log) ? goal.log : [];
+    const latest = log[0];
+    return [
+      h("div", { class: "sp-h" }, [h("span", { text: "Messbares Ergebnis" })]),
+      criteria.length ? h("ul", { class: "sp-list" }, criteria)
+        : h("div", { class: "sp-empty", text: "Noch nicht festgelegt — unter „Bearbeiten“ ergänzen." }),
+      h("div", { class: "sp-muted sp-small", text: latest ? `Letzte Aktivität: ${P.formatDate(latest.at)} — ${latest.text}` : "Noch keine Aktivität." }),
+      log.length > 1 ? h("details", { class: "goal-more" }, [
+        h("summary", { text: `Verlauf (${log.length})` }),
+        h("ul", { class: "sp-list" }, log.map((e) => h("li", { class: "sp-small sp-muted", text: `${P.formatDate(e.at)} — ${e.text}` }))),
+      ]) : null,
+    ];
+  }
+
+  function editBox(goal, send) {
+    const priority = select(`Priorität für ${goal.title}`, PRIORITIES, goal.priority || "normal");
+    const reviewOptions = [["", `Standard (${engine.default_review_label || "Einstellung"})`]]
+      .concat((engine.review_choices || []).map(([hours, label]) => [String(hours), label]));
+    const review = select(`Erinnerung für ${goal.title}`, reviewOptions, goal.review_hours === null || goal.review_hours === undefined ? "" : String(goal.review_hours));
+    const horizon = h("input", { class: "sp-input sp-grow", type: "text", value: goal.horizon || "",
+      attrs: { maxlength: "80", placeholder: "z.B. bis Juni", "aria-label": `Zeitrahmen für ${goal.title}` } });
+    const criteria = h("textarea", { class: "sp-input", value: (goal.success_criteria || []).join("\n"),
+      attrs: { rows: "3", maxlength: "1700", "aria-label": `Messbares Ergebnis für ${goal.title}, eins je Zeile`, placeholder: "21,1 km am Stück\nunter 2:15 h" } });
+    const save = () => send({
+      type: "goal_update", slug: goal.slug, priority: priority.value, review_hours: review.value,
+      horizon: horizon.value, success_criteria: criteria.value.split("\n").map((s) => s.trim()).filter(Boolean),
+    });
+    return h("details", { class: "goal-more" }, [
+      h("summary", { text: "Bearbeiten" }),
+      h("div", { class: "sp-row" }, [h("span", { class: "sp-muted", text: "Priorität" }), priority, h("span", { class: "sp-muted", text: "Erinnerung" }), review]),
+      h("div", { class: "sp-row" }, [h("span", { class: "sp-muted", text: "Zeitrahmen" }), horizon]),
+      h("div", { class: "sp-muted sp-small", text: "Messbares Ergebnis — eins je Zeile, höchstens 8:" }),
+      criteria,
+      h("div", { class: "sp-row" }, [h("button", { class: "sp-btn primary", type: "button", text: "Speichern", on: { click: save } })]),
+    ]);
+  }
+
+  function reviewLine(goal) {
+    let text = `Erinnerung: ${goal.review_label || "Standard"}`;
+    if (goal.status === "planned") text += " · startet erst mit „Starten“";
+    else if (goal.status === "active" && goal.review_hours !== 0 && goal.next_review) text += ` · nächste Prüfung ${P.formatDate(goal.next_review)}`;
+    return h("div", { class: "sp-muted sp-small", text });
+  }
+
   function goalCard(ctx, goal) {
     const line = h("div", { class: "sp-status" });
     const pct = Math.round((goal.progress || 0) * 100);
@@ -105,10 +163,14 @@
         attrs: goal.reviewing ? { disabled: "disabled" } : {},
         title: "Trinity sucht jetzt den nächsten konkreten Schritt",
         on: { click: () => send({ type: "goal_review", slug: goal.slug, force: !!goal.pending }, "Trinity prüft das Ziel …") } }) : null,
-      goal.status === "active" || goal.status === "paused" ? h("button", {
-        class: "sp-btn", type: "button", text: active ? "Pausieren" : "Fortsetzen",
+      ["active", "paused", "planned"].includes(goal.status) ? h("button", {
+        class: goal.status === "planned" ? "sp-btn primary" : "sp-btn", type: "button",
+        text: active ? "Pausieren" : goal.status === "planned" ? "Starten" : "Fortsetzen",
         on: { click: () => send({ type: "goal_status", slug: goal.slug, status: active ? "paused" : "active" }) },
       }) : null,
+      goal.status === "paused" ? h("button", { class: "sp-btn", type: "button", text: "Auf geplant",
+        title: "Zurück auf „geplant“: keine Prüfung und keine Erinnerung bis zum Start",
+        on: { click: () => send({ type: "goal_status", slug: goal.slug, status: "planned" }) } }) : null,
       active ? h("button", { class: "sp-btn", type: "button", text: "Erreicht ✓",
         on: { click: () => { if (window.confirm(`„${goal.title}“ als erreicht markieren?`)) send({ type: "goal_status", slug: goal.slug, status: "achieved" }); } } }) : null,
       h("button", { class: "sp-btn", type: "button", text: "Ordner", title: "Ziel-Ordner im Vault öffnen",
@@ -124,12 +186,18 @@
     return h("div", { class: "sp-card goal-card-panel" }, [
       h("div", { class: "sp-row between" }, [
         h("div", { class: "sp-card-title", text: goal.title }),
-        h("div", { class: "sp-row" }, [P.badge(goal.type_label || goal.goal_type, "cyan"), P.badge(goal.status_label || goal.status, STATUS_KIND[goal.status] || "")]),
+        h("div", { class: "sp-row" }, [
+          P.badge(goal.type_label || goal.goal_type, "cyan"),
+          P.badge(`Priorität ${goal.priority_label || "normal"}`, PRIORITY_KIND[goal.priority] || ""),
+          P.badge(goal.status_label || goal.status, STATUS_KIND[goal.status] || ""),
+        ]),
       ]),
       goal.why ? h("div", { class: "sp-muted sp-small", text: goal.why }) : null,
       h("div", { class: "sp-progress", attrs: { role: "progressbar", "aria-valuemin": 0, "aria-valuemax": 100, "aria-valuenow": pct } }, [bar]),
       h("div", { class: "sp-muted sp-small", text: `${done} von ${(goal.milestones || []).length} Teilzielen · ${pct} %${goal.horizon ? ` · Horizont ${goal.horizon}` : ""}` }),
+      reviewLine(goal),
       goal.pending ? proposalBox(ctx, goal, goal.pending) : null,
+      ...outcomeAndActivity(goal),
       h("div", { class: "sp-h" }, [h("span", { text: "Teilziele" })]),
       milestones.length ? h("div", { class: "sp-list" }, milestones) : h("div", { class: "sp-empty", text: "Noch keine Teilziele." }),
       active ? h("div", { class: "sp-row" }, [newMilestone, h("button", { class: "sp-btn", type: "button", text: "+", attrs: { "aria-label": "Teilziel hinzufügen" }, on: { click: addMilestone } })]) : null,
@@ -137,9 +205,21 @@
       tasks.length ? h("div", { class: "sp-list" }, tasks) : null,
       recent.length ? h("ul", { class: "sp-list" }, recent) : null,
       goal.status === "active" ? budgetRow(ctx, goal, send) : null,
+      ["active", "paused", "planned"].includes(goal.status) ? editBox(goal, send) : null,
       h("div", { class: "sp-row" }, actions),
       line,
     ]);
+  }
+
+  function renderEngine() {
+    if (!refs) return;
+    const [start, end] = engine.quiet_hours;
+    refs.quietStart.value = String(start);
+    refs.quietEnd.value = String(end);
+    const quiet = start === end ? "Keine Ruhezeiten gesetzt." : `In der Ruhezeit hält Trinity Ziel-Nachrichten an Telegram zurück; im HUD erscheinen sie trotzdem.`;
+    const push = engine.telegram ? "" : " Telegram für Ziele ist aus (goal_engine.telegram).";
+    const cadence = engine.default_review_label ? ` Standard-Erinnerung: ${engine.default_review_label}, je Ziel änderbar.` : "";
+    refs.quietInfo.textContent = quiet + push + cadence;
   }
 
   function renderList(ctx) {
@@ -182,6 +262,7 @@
     open(ctx) {
       const text = h("input", { class: "sp-input sp-grow", type: "text", attrs: { placeholder: "Neues Ziel, z.B. bis Juni Spanisch B1 sprechen", "aria-label": "Neues Ziel", maxlength: "600" } });
       const type = h("select", { class: "sp-select", attrs: { "aria-label": "Art des Ziels" } }, TYPES.map(([v, l]) => h("option", { value: v, text: l })));
+      const start = select("Start des Ziels", [["active", "sofort aktiv"], ["planned", "erst planen"]], "active");
       const formLine = h("div", { class: "sp-status" });
       const create = h("button", {
         class: "sp-btn primary", type: "button", text: "Anlegen",
@@ -191,22 +272,38 @@
             if (!value) return P.status(formLine, "Bitte ein Ziel eingeben.", "err");
             P.status(formLine, "Trinity zerlegt das Ziel in Teilziele …");
             create.disabled = true;
-            ctx.send({ type: "goal_create", text: value, goal_type: type.value || undefined });
+            ctx.send({ type: "goal_create", text: value, goal_type: type.value || undefined, planned: start.value === "planned" });
           },
         },
       });
       text.addEventListener("keydown", (e) => { if (e.key === "Enter") create.click(); });
       const list = h("div", { class: "sp-list" }, [h("div", { class: "sp-empty", text: "Lade Ziele …" })]);
-      refs = { text, formLine, create, list };
+      const quietStart = select("Ruhezeit ab", HOURS, String(engine.quiet_hours[0]));
+      const quietEnd = select("Ruhezeit bis", HOURS, String(engine.quiet_hours[1]));
+      const quietLine = h("div", { class: "sp-status" });
+      const quietInfo = h("div", { class: "sp-muted sp-small" });
+      const saveQuiet = h("button", { class: "sp-btn", type: "button", text: "Speichern", on: { click: () => {
+        P.status(quietLine, "Speichere Ruhezeiten …");
+        ctx.send({ type: "goal_quiet_set", start: Number(quietStart.value), end: Number(quietEnd.value) });
+      } } });
+      refs = { text, formLine, create, list, quietStart, quietEnd, quietLine, quietInfo };
       ctx.body.append(
         P.section("Neues Ziel", [
           h("div", { class: "sp-row" }, [text]),
-          h("div", { class: "sp-row between" }, [h("div", { class: "sp-row" }, [h("span", { class: "sp-muted", text: "Art" }), type]), create]),
+          h("div", { class: "sp-row between" }, [h("div", { class: "sp-row" }, [
+            h("span", { class: "sp-muted", text: "Art" }), type, h("span", { class: "sp-muted", text: "Start" }), start]), create]),
           formLine,
           h("div", { class: "sp-muted sp-small", text: "Trinity schlägt je Ziel einen konkreten Schritt vor und macht nichts ohne deine Freigabe. Teilziele kannst du auch direkt in Obsidian abhaken (Vault: Ziele/…/ziel.md)." }),
         ]),
-        P.section("Deine Ziele", [list])
+        P.section("Deine Ziele", [list]),
+        P.section("Ruhezeiten", [
+          h("div", { class: "sp-row" }, [h("span", { class: "sp-muted", text: "Keine Ziel-Erinnerungen per Telegram von" }), quietStart,
+            h("span", { class: "sp-muted", text: "bis" }), quietEnd, saveQuiet]),
+          quietLine,
+          quietInfo,
+        ])
       );
+      renderEngine();
       ctx.send({ type: "goals_get" });
       ctx.send({ type: "wallet_budgets_get" });
     },
@@ -222,11 +319,17 @@
         case "goals_info":
           goals = Array.isArray(data.goals) ? data.goals : [];
           vaultOk = data.vault_ok !== false;
+          if (Array.isArray(data.quiet_hours) && data.quiet_hours.length === 2) {
+            engine = { quiet_hours: data.quiet_hours, telegram: data.telegram !== false,
+              default_review_label: data.default_review_label || "", review_choices: Array.isArray(data.review_choices) ? data.review_choices : [] };
+          }
           updateDot();
-          if (open) renderList(ctx);
+          if (open) { renderEngine(); renderList(ctx); }
           break;
         case "goal_result":
-          if (refs) {
+          if (refs && data.action === "quiet_hours") {
+            P.status(refs.quietLine, data.message || "", data.ok ? "ok" : "err");
+          } else if (refs) {
             P.status(refs.formLine, data.message || "", data.ok ? "ok" : "err");
             refs.create.disabled = false;
             if (data.ok && data.action === "create") refs.text.value = "";
