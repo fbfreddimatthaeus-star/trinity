@@ -4,6 +4,18 @@
 >
 > **Seit 2026-11-07 ist diese Datei ein Überblick über den aktuellen Stand** (Nutzer-Anweisung). Die ausführliche Historie vom 07.09. bis 07.11. (4.900 Zeilen, mit allen Messungen und Befunden) steht in Git: `git show 4a3882a:STATUS.md`. Neue Einträge kommen kurz unter „Verlauf“: Datum, Änderung, Tests, offen, nächster Schritt. Überholtes fliegt raus, statt sich zu stapeln.
 
+## Stand 2026-11-13
+
+- **Dein Auftrag:** „Lies STATUS, Zieldatei und CLAUDE.md, plane, wie du die Zieldatei erfüllst, stelle alle Fragen am Anfang.“
+- **Deine Antworten:**
+  - v5.4: nach dem Abgleich unverändert committen, dann bauen.
+  - Audio: zwei getrennte Tasten, eine für das Mikrofon, eine für die Stimme.
+  - Kontakte jetzt lokal im Vault, Trinity↔Trinity später.
+  - Workspace: alle Module außer den Ansichten fremder Apps.
+- **Plan:** Anhang E in 12 Schritten. Schritt 0 ist der Abgleich (Verlauf → „2026-11-13 — Abgleich“), danach folgen 1–11 mit je einem Commit. Der Stopppunkt ist Schritt 11 (Abnahme E.8).
+- **Was für 1.0 außerhalb von Anhang E fehlt, liegt weiter bei dir** (siehe „Stand 2026-11-12“).
+- **Nächster Schritt:** Schritt 1 — Privacy-Panel, Rail-Eintrag „Workspace“, Leer-Zustand der Memory-Karte.
+
 ## Stand 2026-11-12
 
 - **Dein Auftrag:** „Lies Zieldatei, STATUS und CLAUDE.md, sag was fehlt, plane, setze um, am Ende die fertige Setup-Datei mit allen Features.“
@@ -192,6 +204,15 @@
   - Schutzliste (E3) noch nicht erweitern.
   - `identity.md`: Anrede nach der Wahl in der Einrichtung, Standard du.
   - Gemischt: Fällt das lokale Modell aus, antwortet weiter die Cloud, mit Hinweis zu jeder solchen Antwort.
+- **13.11. (Anhang E, E.9):**
+  - Zieldatei v5.4 nach dem Abgleich unverändert committen.
+  - Audio-Mute mit zwei getrennten Tasten: Mikrofon (Zuhören) und Lautsprecher (Stimme). Win+J bleibt.
+  - Connections: Kontaktprofile jetzt, lokal im Vault `Kontakte/`. Trinity↔Trinity GEPLANT.
+  - Workspace: alle Module aus E.6 außer den Ansichten fremder Apps (GEPLANT). Dazu der angekündigte Wechsel in 3D.
+  - Annahmen ohne Frage:
+    - Die Rail-Beschriftungen bleiben (die Namen in E.1 sind Funktionen, keine Pflichttexte).
+    - Die Theme-Namen bleiben wie im Repo.
+    - „Entdecken“ bleibt (D.8).
 - **Zurückgestellt:**
   - Funktionen: Gmail, Junior-Modus (Code), Alpaca, Distributed, Hand/Eye-Tracking.
   - Tests: WebAuthn-Fingerabdruck, Telegram-Whitelist mit fremdem Account, fremder PC, Claude live.
@@ -220,8 +241,6 @@
 ## Offen
 
 **Braucht dich:**
-- **Entwicklermodus committen** (Regel ⑦). Die Dateien liegen im Arbeitsbaum, Verlauf 10.11.
-- **`identity.md`-Vorlage committen** (Sicherheitskern), zusammen mit dem Entwicklermodus.
 - **Schutzliste:** die sieben Dateien aus E3 — „noch nicht“ (10.11.), wieder fragen, wenn das Produkt fertig ist.
 - `CLAUDE.md` beschreibt noch das alte Design (Stack: „Iron Man HUD Design (#050a0e, #00d4ff, Rajdhani/Orbitron)“, Ambient Display: „#161826 … #9184d9“, Shell: „#050a0e“). Nur du darfst `CLAUDE.md` ändern; Vorschlag: „Designsystem Titanium Copper (#10100F, Kupfer #C68D61, Geist/Geist Mono), siehe PDF HUD-Redesign“.
 - Lizenz für Trinity festlegen und die Rechtsfragen am Ende von `DATENSCHUTZ.md` prüfen lassen. Am dringendsten für einen Verkauf: die nicht kommerziellen Modelle (openWakeWord, XTTS v2).
@@ -231,8 +250,8 @@
 - Linie S: Trinity echt nutzen, die Wochenfrage und die drei offenen Wirkungs-Rückfragen in Telegram beantworten.
 - Tagestest wieder an? In einer PowerShell als Administrator: `Enable-ScheduledTask -TaskName "Trinity Tagestest"`.
 **Claude:**
-1. Nichts Eigenständiges mehr. Auf Freigabe: getrennte Schlüsselnamen je Installation (deine Antwort: später), nicht kommerzielle Teile ersetzen, Aufbewahrungsdauer für `logs/interactions.json`.
-2. Junior-Modus erst nach deiner Freigabe.
+1. Anhang E, Schritte 1–11 (Plan vom 13.11., Verlauf → „2026-11-13 — Abgleich“).
+2. Auf Freigabe: getrennte Schlüsselnamen je Installation (deine Antwort: später), nicht kommerzielle Teile ersetzen, Aufbewahrungsdauer für `logs/interactions.json`.
 
 ## Verlauf
 
@@ -1551,3 +1570,30 @@ Gesucht wurden alle Adressen im Code, die nicht auf diesem PC liegen (Backend, E
 - **Nicht echt bestätigt:** dass der Programmordner nach der Deinstallation ganz verschwindet. Auf diesem PC hält ihn noch der Ollama-Server fest, den der alte Bau um 16:42 gestartet hat (PID 25208). Der Fix (Start im Ollama-Ordner) ist nur durch den Test belegt. Der leere Ordner `%LOCALAPPDATA%\Programs\Trinity` geht weg, sobald Ollama neu gestartet ist.
 - **Tests:** Backend 3314 bestanden, 1 übersprungen; Electron 464; `scan_files.py` 0 Funde; `settings.json` unverändert; Modelle entladen.
 - **Nächster Schritt:** dein Kunden-Test mit der Setup-Datei.
+
+### 2026-11-13 — Abgleich Anhang E ↔ HUD (Zieldatei 14, Schritt 5; Anhang E, Schritt 0)
+
+Grundlage: Code-Stand `33bd4b0`, jede Zeile gegen Dateien geprüft. „Ziel“ ist die Kennzeichnung nach Abschnitt 12, die dieser Auftrag anstrebt.
+
+| E | Ist im Repo | Lücke | Ziel |
+|---|---|---|---|
+| E.1 Rail | 13 Einträge, je ein echtes Panel. Privacy zeigt nur „Kommt bald“ (`panels.js`, `comingSoon`). „Workspace“ ist nur eine Gruppenüberschrift, Build öffnet der Top-Tab. „Entdecken“ ist zusätzlich (D.8). | Privacy-Panel, Rail-Eintrag Workspace | IMPLEMENTIERT (Schritt 1) |
+| E.1 rechte Spalte | Relevant now, Activity, Models laufen. Memory erscheint nur mit Fakten. Activity lebt nur bis zum Neustart. | Leer-Zustand Memory, Verlauf über Neustart | IMPLEMENTIERT (Schritte 1, 6) |
+| E.1 Core | Linien-Core mit vier States, reduced-motion, angepasster Bildrate (`core.js`) | ruhige Partikel-/Netzdarstellung, abschaltbar | IMPLEMENTIERT (Schritt 9) |
+| E.1 Audio | Die Mic-Taste schickt `wake` (ein Aufnahmezyklus). Die Stimme lässt sich nur durch Hineinsprechen unterbrechen. | Mute für Mikrofon und Stimme, getrennt (Entscheidung 13.11.) | IMPLEMENTIERT (Schritt 2) |
+| E.2 Connections | Geräte (Trinity Connect), Telegram, Dashboard. Ein Gerät ist `{device_id, name, type, capabilities}`. | Personen-/Kontaktmodell fehlt ganz | IMPLEMENTIERT lokal (Schritt 7); Trinity↔Trinity GEPLANT |
+| E.3 Models | Routing-Präferenz lokal/cloud/hybrid, Ketten je Aufgabe, Hierarchie mit gesperrten Zielen, Test-Knopf je Anbieter | Betriebsmodell im Panel, Ort je Eintrag, letzter Test mit Zeit, Grund, Websuche, Status dreigeteilt | IMPLEMENTIERT (Schritt 3) |
+| E.4 Skills | Thema, Dauer, Tiefe, Fortschritt, Teilthemen, Quellenzahl; Ergebnis als Skill-Ordner im Vault | erlaubte Quellen, Betriebsmodus je Job, Ergebnisart, Unsicherheiten/Widersprüche, Kennzeichnung „Einschätzung“ | IMPLEMENTIERT (Schritt 5) |
+| E.5 Goals | Titel, Art, Warum, Status aktiv/pausiert/erreicht/abgebrochen, Fortschritt, Meilensteine, Horizont, Vorschläge. Das Backend liefert `success_criteria`, `log` und Reviews, das Panel zeigt sie nicht. | Status „geplant“, Priorität, Erinnerungstakt, Ruhezeiten, messbares Ergebnis, letzte Aktivität | IMPLEMENTIERT (Schritt 4) |
+| E.6 Workspace | 2D-Builder im HUD (3D am 23.09. bewusst entfernt). three.js r128 steckt in der Projektion des Displays (`projection-view.js`). Trinity öffnet Build nur auf Wunsch. | Module im HUD, angekündigter Wechsel in 3D | IMPLEMENTIERT (Schritt 8); fremde Apps GEPLANT |
+| E.7 Sleep/Wallet/Add-ons | Panels nach 11.6, 4.6, Abschnitt 5 | keine | IMPLEMENTIERT (unverändert) |
+| E.7 Meldungen | Stufen info/ok/warning/error, Verlauf als `deque(30)` im Speicher | Priorität, Verlauf über Neustart, Präferenzen | IMPLEMENTIERT (Schritt 6) |
+| E.8 Bedienbarkeit | Schriftgröße, Kontrast ≥ 7:1, Escape, `:focus-visible`, aria-labels | Pfeiltasten in der Rail, Fokusfalle und Fokusrückgabe im Panel, automatischer Test über alle Nav-Einträge | IMPLEMENTIERT (Schritte 10, 11) |
+| E.9.1 | — | entschieden 13.11. | siehe E.2 |
+| E.9.2 | — | entschieden 13.11. | siehe E.1 Audio |
+| E.9.3 | Skills (Lernjobs, `panel-skills.js`) und Add-ons (Erweiterungen, `panel-extensions.js`) sind getrennte Panels | keine | erfüllt |
+| E.9.4 | `junior.py` kennt 18+/16-17/u16 und ist damit feiner als „18+/unter 18“. Am 12.11. echt geprüft: unter 16 verlangt Einwilligung und Eltern-PIN, 16–17 schaltet Junior ein. | keine | erfüllt (8.4) |
+| E.9.5 | 4 Presets (D.6: „3 bis 4“): Titanium Copper, Graphit Salbei, Mitternacht Indigo, Glut | Namen weichen leicht von E ab („Salbei“, „Mitternachts Indigo“) | kein Widerspruch; Repo-Namen bleiben (Annahme 13.11.) |
+
+- **Widersprüche zwischen E und dem Rest der Zieldatei:** keine gefunden. E.6 „3D/Projektionsmodul“ steht neben der Entscheidung vom 23.09. („Builder als flacher Blueprint“). Ich löse das so: Der Builder bleibt flach, 3D wird ein eigenes Modul daneben.
+- **Nächster Schritt:** v5.4 unverändert committen (eigener Commit), dann Schritt 1.
