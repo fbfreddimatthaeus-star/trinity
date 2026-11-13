@@ -14,8 +14,8 @@
   - Workspace: alle Module außer den Ansichten fremder Apps.
 - **Plan:** Anhang E in 12 Schritten. Schritt 0 ist der Abgleich (Verlauf → „2026-11-13 — Abgleich“), danach folgen 1–11 mit je einem Commit. Der Stopppunkt ist Schritt 11 (Abnahme E.8).
 - **Was für 1.0 außerhalb von Anhang E fehlt, liegt weiter bei dir** (siehe „Stand 2026-11-12“).
-- **Erledigt:** Schritt 0 (Abgleich, v5.4 committet), Schritt 1 (Privacy-Panel, Rail „Workspace“, Memory-Leer-Zustand).
-- **Nächster Schritt:** Schritt 2 — Audio-Mute: Mikro-Taste und Lautsprecher-Taste getrennt, `set_mute`/`stop_speech`, 5 Zyklen gemutet ohne Einfrieren.
+- **Erledigt:** Schritt 0 (Abgleich, v5.4 committet), Schritt 1 (Privacy-Panel, Rail „Workspace“, Memory-Leer-Zustand), Schritt 2 (Audio-Mute mit zwei Tasten).
+- **Nächster Schritt:** Schritt 3 — Models-Panel (E.3): Betriebsmodell getrennt von der Routing-Präferenz, Ort/Grund/Rückfall je Kette, Status je Anbieter dreigeteilt, letzter Test mit Zeitstempel, Websuche.
 
 ## Stand 2026-11-12
 
@@ -1619,3 +1619,33 @@ Grundlage: Code-Stand `33bd4b0`, jede Zeile gegen Dateien geprüft. „Ziel“ i
   - Live-Prüfung der Oberfläche per CDP folgt gesammelt in Schritt 11.
 - **Hinweis zu Schritt 0:** Die beiden Doku-Commits liefen ohne erneute Suiten (Code unverändert seit dem letzten grünen Lauf, 3314/464). Geprüft wurden dort nur Scan und Hash.
 - **Nächster Schritt:** Schritt 2 — Audio-Mute.
+
+### 2026-11-14 — Audio-Mute: Mikrofon und Stimme getrennt (Anhang E, Schritt 2)
+
+- **Audio-Mute (E.1, E.9.2), IMPLEMENTIERT.** Zwei Tasten im Eingabefeld, wie am 13.11. entschieden.
+  - **Mikrofon-Taste** (`#mic-btn`, die id bleibt für die Tour): schaltet das Zuhören stumm. Bisher startete sie eine Aufnahme wie Win+J.
+    - Der Voice Loop hört nicht mehr zu. Eine laufende Aufnahme endet sofort, solange noch nichts gesagt wurde.
+    - Das Wake-Word stoppt, ebenso das Mithören für die Unterbrechung.
+    - Der 30-s-Hinweis „Wake-Word nicht erkannt?“ kommt nicht.
+    - Vorgemerkte Ansagen werden weiter ausgegeben, damit die Warteschlange nicht hängt.
+    - **Win+J nimmt weiter genau einmal auf**, auch während der Loop läuft (`_push_to_talk`).
+  - **Stimme-Taste** (`#voice-btn`, neu): Antworten erscheinen nur als Text.
+    - Laufendes Sprechen endet sofort. Dafür wird dasselbe Ereignis gesetzt wie beim Hineinsprechen.
+    - `tts_done` kommt weiter, mit `muted: true`. Der Loop friert nicht ein (Voice-Loop-Regel).
+    - Systemansagen bleiben ebenfalls stumm.
+  - **Anzeige:**
+    - Gedrückt heißt stumm: `aria-pressed`, Querstrich im Symbol, Farbe `--danger`.
+    - Name und Tooltip nennen den Kanal, zum Beispiel „Mikrofon stumm: Trinity hört nicht zu. Win+J nimmt einmal auf.“
+    - Die Taste zeigt erst den Zustand an, den das Backend bestätigt (`mute_state`). Ohne Verbindung täuscht sie also nichts vor.
+  - **WS:**
+    - `set_mute {channel: "mic"|"voice", muted}` und `stop_speech`.
+    - `mute_state` geht an alle Clients, bei `hud_ready` an den neuen.
+  - **Zustand:** `memory/audio_mute.json`, nur zwei Wahrheitswerte. Ein stummes Mikrofon bleibt nach einem Neustart durch den Supervisor stumm, Trinity hört nicht still wieder zu. Jede Änderung steht als `audio_mute` in `interactions.json` (Regel 3).
+  - **Unverändert:** Signaltöne (das ist keine Stimme), Mikrofon-Test und Kalibrieren (ausdrückliche Aktionen).
+- **Annahme:** Ein Stummschalten mitten in einer Antwort, die schon gedacht wird, bricht die Antwort nicht ab. Sie kommt dann als Text. Das ist der kleinste Eingriff in den Loop.
+- **Tests:**
+  - Backend: 3329 passed, 1 skipped (+13 in `test_audio_mute.py`). Darunter: **der echte Loop-Thread läuft mit stummer Stimme 5 Zyklen hintereinander**, jeder endet mit `tts_done` (muted) und `idle`, TTS wird nie aufgerufen. Außerdem: Loop pausiert bei stummem Mikrofon und läuft nach dem Entstummen weiter; Win+J nimmt bei stummem Mikrofon auf; Stimme stumm beendet laufendes Sprechen; Zustand überlebt den Neustart; WS-Nachrichten.
+  - Electron: 469/469 (+3: Markup, Klick → Backend → bestätigter Zustand, `app.js` schickt `set_mute`).
+  - Scan: 0 Funde. Hash von `settings.json` und `interactions.json` unverändert. `ollama ps` leer.
+  - Ein echter Lauf mit Mikrofon steht noch aus. Die Live-Prüfung der Oberfläche per CDP folgt gesammelt in Schritt 11.
+- **Nächster Schritt:** Schritt 3 — Models-Panel (E.3).

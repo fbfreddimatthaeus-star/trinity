@@ -61,7 +61,8 @@
   const hud = window.TrinityHud?.create(document, {
     window,
     storage: (() => { try { return window.localStorage; } catch (_e) { return null; } })(),
-    onMic: () => send({ type: "wake" }), // wie Win+J: eine Aufnahme starten
+    // Anhang E.1: Mikrofon und Stimme getrennt stumm; Sprechen bleibt über Win+J
+    onMute: (channel, muted) => send({ type: "set_mute", channel, muted }),
   });
   // Linien-Core der Stage (core.js): reagiert nur auf echte Signale — state, Meldungen, Vorschläge, neue Fakten
   const core = window.TrinityCore?.create(document.getElementById("core-canvas"));
@@ -736,6 +737,8 @@
         handleStreamChunk(data);
       } else if (data.type === "tts_done") {
         // Der naechste 'state'-Broadcast (listening/idle) uebernimmt die Anzeige
+      } else if (data.type === "mute_state") {
+        hud?.setMute(data);
       } else if (data.type === "open_builder") {
         // Zieldatei Block 8 "öffne Builder" (Sprache/Chat) erkannt.
         openBuilderMode();

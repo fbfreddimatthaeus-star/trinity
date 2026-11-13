@@ -211,3 +211,57 @@ describe("Stufe 5 — Display, Shell und Dashboard im selben Design", () => {
     assert.ok(!/#00d4ff|#a0c8e0|0xa0c8e0/i.test(pv));
   });
 });
+
+describe("Anhang E.1 — Audio-Mute: zwei getrennte Tasten (Nutzer-Entscheidung 2026-11-13)", () => {
+  function fakeButton() {
+    const attrs = {};
+    const handlers = {};
+    return {
+      attrs, title: "",
+      setAttribute(name, value) { attrs[name] = value; },
+      addEventListener(type, fn) { handlers[type] = fn; },
+      click() { handlers.click?.(); },
+    };
+  }
+  function hudWithButtons(onMute) {
+    const buttons = { "mic-btn": fakeButton(), "voice-btn": fakeButton() };
+    const doc = {
+      getElementById: (id) => buttons[id] || null,
+      querySelector: () => null, querySelectorAll: () => [], addEventListener() {}, createElement: () => ({}),
+    };
+    const hud = Hud.create(doc, { noTimers: true, onMute });
+    return { hud, mic: buttons["mic-btn"], voice: buttons["voice-btn"] };
+  }
+
+  it("Markup: Mikrofon- und Stimme-Taste mit aria-pressed, Kanal im Namen; mic-btn bleibt für die Tour", () => {
+    assert.match(html, /<button id="mic-btn" type="button" aria-pressed="false" aria-label="Mikrofon stumm schalten"/);
+    assert.match(html, /<button id="voice-btn" type="button" aria-pressed="false" aria-label="Stimme stumm schalten"/);
+    assert.match(html, /\[aria-pressed="true"\] \.mute-slash\{display:inline;\}/);
+  });
+
+  it("ein Klick fragt das Backend, gezeigt wird erst der bestätigte Zustand", () => {
+    const calls = [];
+    const { hud, mic, voice } = hudWithButtons((channel, muted) => calls.push([channel, muted]));
+    mic.click();
+    assert.deepEqual(calls, [["mic", true]]);
+    assert.equal(mic.attrs["aria-pressed"], "false", "ohne Bestätigung bleibt die Taste, wie sie war");
+    hud.setMute({ type: "mute_state", mic: true, voice: false });
+    assert.equal(mic.attrs["aria-pressed"], "true");
+    assert.equal(mic.attrs["aria-label"], "Mikrofon einschalten");
+    assert.match(mic.title, /^Mikrofon stumm: .*Win\+J/);
+    assert.equal(voice.attrs["aria-pressed"], "false");
+    assert.match(voice.title, /^Stimme an:/);
+    mic.click();
+    voice.click();
+    assert.deepEqual(calls, [["mic", true], ["mic", false], ["voice", true]]);
+    hud.setMute({ voice: true });   // fehlender Kanal bleibt unverändert
+    assert.equal(mic.attrs["aria-pressed"], "true");
+    assert.equal(voice.attrs["aria-label"], "Stimme einschalten");
+  });
+
+  it("app.js schickt set_mute statt wake und reicht mute_state an den HUD", () => {
+    assert.match(appSrc, /onMute: \(channel, muted\) => send\(\{ type: "set_mute", channel, muted \}\)/);
+    assert.match(appSrc, /data\.type === "mute_state"\) \{\s*hud\?\.setMute\(data\);/);
+    assert.ok(!/onMic/.test(appSrc), "die Mikrofon-Taste startet keine Aufnahme mehr (Win+J bleibt)");
+  });
+});

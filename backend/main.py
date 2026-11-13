@@ -54,7 +54,7 @@ from backend.services import junior
 from backend.services import (dev_mode, discover, front_door, keystore, layout_profile, ollama_repair, piper_voices, setup_profile,
                               tour, user_messages)
 from backend.services import attachments as file_attachments
-from backend.services import card_pay, crypto_pay, day_cycle, sleep_review, wallet_panel
+from backend.services import audio_mute, card_pay, crypto_pay, day_cycle, sleep_review, wallet_panel
 from backend.services import payments as payments_service
 from backend.services.colibri_service import ColibriService
 from backend.services.config import DEFAULT_PRIMARY_MODEL
@@ -905,6 +905,13 @@ class TrinityCore:
         # Anhang D.7: Mikrofon-Test im Setup — solange er läuft, hört der Voice Loop nicht mit
         self._mic_test_lock = threading.Lock()
         self._voice_test_active = threading.Event()
+        # Anhang E.1 (Nutzer-Entscheidung 13.11.): Mikrofon und Stimme getrennt stumm, überlebt einen Neustart.
+        # Bei stummem Mikrofon nimmt nur Win+J genau einmal auf (_push_to_talk).
+        mute = audio_mute.load()
+        self.mic_muted = mute["mic"]
+        self.voice_muted = mute["voice"]
+        self._push_to_talk = threading.Event()
+        self._current_interrupt: threading.Event | None = None   # stop_speech beendet damit das laufende Sprechen
         # Beta 3.2/3.3: Modell-Label und Token-Zahl unter Trinitys Antworten. Code-Default AUS
         # (bestehende Instanzen ändern sich nicht), settings.example.json setzt beides auf true.
         self.show_model_label = bool(cfg_get(settings, "ui.show_model_label", False))
@@ -1884,14 +1891,22 @@ class TrinityCore:
         Loop nicht durcheinanderbringt."""
         if not speak or getattr(self, "text_only", False):
             return True
+        if getattr(self, "voice_muted", False):
+            # E.1 Stimme stumm: die Antwort steht nur im Chat, tts_done kommt trotzdem (Voice-Loop-Regel: nie einfrieren)
+            self.broadcast({"type": "tts_done", "interrupted": False, "muted": True})
+            return True
         with self._speak_lock:
             self._set_state("speaking")
             stop_monitor = threading.Event()
-            interrupt_event = self.stt.monitor_for_interrupt(stop_monitor)
+            # E.1 Mikrofon stumm: kein Mithören für die Unterbrechung, nur stop_speech beendet das Sprechen
+            interrupt_event = (threading.Event() if getattr(self, "mic_muted", False)
+                               else self.stt.monitor_for_interrupt(stop_monitor))
+            self._current_interrupt = interrupt_event
             try:
                 completed = self.tts.speak(self._for_address(text), interrupt_event=interrupt_event)
             finally:
                 stop_monitor.set()
+                self._current_interrupt = None
         if not completed and interrupt_event is not None and interrupt_event.is_set():
             # Testplan 2026-09-27: eine Unterbrechung war bisher nur an der Dauer von "speaking" zu
             # erkennen (CLAUDE.md: alle State-Übergänge ins Log) — speak() liefert False auch bei einem Fehler.
@@ -2946,7 +2961,7 @@ class TrinityCore:
                     return {"skipped": True, "reason": "no_microphone"}
                 # Beta 2.2: eine anstehende Ansage hat die Aufnahme abgebrochen —
                 # das ist keine Stille, kein Wake-Word-Hinweis.
-                if hint_on_silence and not self._has_pending_speech():
+                if hint_on_silence and not self._has_pending_speech() and not self.mic_muted:
                     self._maybe_hint_wake_word()
                 return {"skipped": True, "reason": "no_speech"}
             self._set_state("thinking")
@@ -3006,6 +3021,14 @@ class TrinityCore:
                     if self._voice_test_active.is_set():   # Anhang D.7: Mikrofon-Test im Setup läuft
                         time.sleep(0.2)
                         continue
+                    if self.mic_muted:
+                        # E.1 Mikrofon stumm: der Loop hört nicht zu, Win+J nimmt genau einmal auf (_on_manual_wake).
+                        # Vorgemerkte Ansagen hängen sonst ewig, denn zwischen zwei Zyklen kommt es nicht mehr.
+                        if self.state == "listening":
+                            self._set_state("idle")
+                        self._speak_pending()
+                        time.sleep(0.2)
+                        continue
                     if self._game_mode_active.is_set():
                         # Phase 7.3: Game Modus pausiert den Dauer-Loop (kein
                         # STT/LLM/TTS-Overhead während gespielt wird) — nur
@@ -3057,7 +3080,7 @@ class TrinityCore:
         eigenen Thread — ohne Unterbrechungs-Monitor: läuft nur, wenn es gerade
         kein Mikrofon gibt, da gäbe es nichts zu unterbrechen. Regel 2: läuft
         weiter über TTSService (engine-Override), kein direkter pyttsx3-Aufruf."""
-        if getattr(self, "text_only", False):
+        if getattr(self, "text_only", False) or self.voice_muted:
             return
 
         def _run():
@@ -3080,7 +3103,8 @@ class TrinityCore:
         Meldung erst nach bis zu 30s Stille (stt.no_speech_timeout_seconds)."""
         if "no_microphone" in self._active_notices:
             self._microphone_recovered_if_needed()
-        return self._has_pending_speech() or self._voice_test_active.is_set()
+        muted = self.mic_muted and not self._push_to_talk.is_set()   # E.1: Stummschalten beendet die Aufnahme sofort
+        return self._has_pending_speech() or self._voice_test_active.is_set() or muted
 
     def say_when_idle(self, text: str) -> None:
         """Spricht `text`, ohne in ein offenes Mikrofon hinein zu reden: läuft
@@ -3248,18 +3272,55 @@ class TrinityCore:
         # Game Modus pausiert den Dauer-Loop (_game_mode_active) ohne
         # _loop_running zurückzusetzen — ein Wake muss dann trotzdem einen
         # echten Zyklus auslösen, nicht nur ein stilles wake_ack senden.
-        if self._loop_running and not self._game_mode_active.is_set():
+        if self._loop_running and not self._game_mode_active.is_set() and not self.mic_muted:
             logger.info("Win+J: Dauer-Loop läuft bereits, keine zweite Aufnahme gestartet")
             self.broadcast({"type": "wake_ack"})
             return
-        logger.info("Win+J/Wake-Word: starte einmaligen Zyklus (Voice Loop deaktiviert oder Game Modus pausiert)")
+        logger.info("Win+J/Wake-Word: starte einmaligen Zyklus (Voice Loop aus, Game Modus oder Mikrofon stumm)")
         threading.Thread(target=self._manual_wake_cycle, daemon=True).start()
+
+    # ------------------------------------------------------------------
+    # Audio-Mute (Zieldatei Anhang E.1, Nutzer-Entscheidung 13.11.: zwei getrennte Tasten)
+    # ------------------------------------------------------------------
+    def mute_message(self) -> dict:
+        return {"type": "mute_state", "mic": self.mic_muted, "voice": self.voice_muted}
+
+    def set_mute(self, channel: str, muted: bool) -> None:
+        """`mic`: der Voice Loop und das Wake-Word hören nicht mehr zu (eine laufende Aufnahme endet sofort), Win+J
+        bleibt. `voice`: Antworten nur als Text, laufendes Sprechen endet sofort, `tts_done` kommt weiter."""
+        if channel not in audio_mute.CHANNELS:
+            return
+        if channel == "mic":
+            self.mic_muted = muted
+            if muted:
+                self.wake_word.stop()
+            elif not self.voice_loop_enabled or self._game_mode_active.is_set():
+                self.wake_word.start(conversation_loop_active=False)
+        else:
+            self.voice_muted = muted
+            if muted:
+                self.stop_speech()
+        audio_mute.save({"mic": self.mic_muted, "voice": self.voice_muted})
+        logger.info("Audio-Mute: %s %s", "Mikrofon" if channel == "mic" else "Stimme", "stumm" if muted else "an")
+        self_optimize.log_event("audio_mute", channel=channel, muted=muted)
+        self.broadcast(self.mute_message())
+
+    def stop_speech(self) -> None:
+        """Beendet das laufende Sprechen wie ein Hineinsprechen (TTSService prüft das Ereignis je Block)."""
+        event = self._current_interrupt
+        if event is not None:
+            event.set()
 
     def _manual_wake_cycle(self) -> None:
         """Einmaliger Zyklus nach Win+J/Wake-Word. Ohne Mikrofon (und ohne
         laufenden Voice Loop, der es sonst meldet) darf Win+J nicht stumm
-        verpuffen — der Nutzer bekommt dieselbe verständliche Meldung."""
-        result = self.run_conversation_cycle(hint_on_silence=False)
+        verpuffen — der Nutzer bekommt dieselbe verständliche Meldung.
+        E.1: auch bei stummem Mikrofon nimmt Win+J genau diese eine Äußerung auf."""
+        self._push_to_talk.set()
+        try:
+            result = self.run_conversation_cycle(hint_on_silence=False)
+        finally:
+            self._push_to_talk.clear()
         if isinstance(result, dict) and result.get("reason") == "no_microphone":
             self._set_state("idle")
             if self.notice(
@@ -3291,7 +3352,7 @@ class TrinityCore:
         unloaded = self.local.unload_all()
         if unloaded:
             logger.info("Ollama-Modelle für Game Modus entladen: %s", unloaded)
-        if self.voice_loop_enabled:
+        if self.voice_loop_enabled and not self.mic_muted:
             # Ohne Dauer-Loop läuft der Wake-Word-Listener bereits seit dem
             # Backend-Start (siehe main_async) — nicht doppelt starten.
             self.wake_word.start(conversation_loop_active=False)
@@ -3334,6 +3395,7 @@ class TrinityCore:
             # Beta 1.3: ein (neu) verbundenes HUD bekommt die noch aktiven
             # Systemmeldungen nachgeliefert (Ollama down, Modell fehlt, ...).
             await self._send_snapshot(ws)
+            await self._reply(ws, self.mute_message())   # E.1: Mikro-/Stimm-Taste zeigen den echten Zustand
             # Beta 2.1: beim allerersten HUD-Start die Begrüßung samt Übersicht.
             await self._send_onboarding(ws)
             # Dashboard-Redesign (2026-09-22): Core-Ansicht braucht Sternensystem
@@ -3384,6 +3446,10 @@ class TrinityCore:
             )
         elif msg_type == "wake":
             self._on_manual_wake()
+        elif msg_type == "set_mute":
+            self.set_mute(str(data.get("channel") or ""), data.get("muted") is True)
+        elif msg_type == "stop_speech":
+            self.stop_speech()
         elif msg_type == "text":
             # Text-Eingabe direkt vom Electron-UI (z.B. Debug/Tastatur-Fallback). Seit 2026-10-27 optional mit
             # angehängten Dateien: `attachments: [{name, size, data (Base64)}]`, siehe attachments.py.
@@ -5691,7 +5757,7 @@ async def main_async() -> None:
     logger.info("WebSocket-Server läuft auf ws://%s:%s", host, port)
 
     core.start_conversation_loop_thread()
-    if not core.voice_loop_enabled:
+    if not core.voice_loop_enabled and not core.mic_muted:   # E.1: stummes Mikrofon bleibt nach dem Neustart zu
         core.wake_word.start(conversation_loop_active=False)
 
     asyncio.create_task(_service_status_loop(core))

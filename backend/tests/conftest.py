@@ -43,6 +43,7 @@ from backend import run_supervised
 from backend.agents import self_dev_orchestrator
 from backend.agents import code_agent
 from backend.services import (
+    audio_mute,
     budget_guard,
     builder_service,
     colibri_service,
@@ -88,6 +89,7 @@ _REDIRECTED_FILES = (
     (wallet, "LEDGER_PATH", "wallet_ledger.json"),                # 2026-11-10: Buchungen des Wallets (Zieldatei 4.6)
     (day_cycle, "STATE_PATH", "day_cycle.json"),                  # 2026-11-10: Tageszyklus und Schlafbericht (11.6)
     (sleep_review, "BACKUP_DIR", "sleep_backups"),                # ... und die Sicherungen vor dem Schlaf
+    (audio_mute, "STATE_PATH", "audio_mute.json"),                # 2026-11-13: Mikrofon/Stimme stumm (Anhang E.1)
 )
 
 

@@ -18,6 +18,17 @@
   const IDLE_COLLAPSE_MS = 90000;
   const MAX_ACTIVITY = 6;
   const MAX_INPUT_PX = 140; // ca. 6 Zeilen à 22 px, danach scrollt das Feld
+  // E.1: Symbol, Tooltip und Status nennen den betroffenen Kanal eindeutig — [an, stumm]
+  const MUTE_TEXT = {
+    mic: [
+      { label: "Mikrofon stumm schalten", title: "Mikrofon an: Trinity hört zu. Klicken schaltet das Mikrofon stumm (Win+J nimmt weiter auf)." },
+      { label: "Mikrofon einschalten", title: "Mikrofon stumm: Trinity hört nicht zu. Win+J nimmt einmal auf. Klicken schaltet das Mikrofon wieder ein." },
+    ],
+    voice: [
+      { label: "Stimme stumm schalten", title: "Stimme an: Trinity spricht die Antworten. Klicken zeigt Antworten nur als Text." },
+      { label: "Stimme einschalten", title: "Stimme stumm: Antworten nur als Text. Klicken schaltet die Stimme wieder ein." },
+    ],
+  };
 
   function stateText(state) {
     return STATE_TEXT[state] || STATE_TEXT.idle;
@@ -217,7 +228,24 @@
       composer?.classList.toggle("expanded", attached || input.value.includes("\n") || h > 40);
     }
     input?.addEventListener("input", () => { fitInput(); armIdle(); });
-    $("mic-btn")?.addEventListener("click", () => opts.onMic?.());
+    // Anhang E.1 Audio-Mute: zwei getrennte Kanäle. Gezeigt wird nur, was das Backend bestätigt (mute_state).
+    const mute = { mic: false, voice: false };
+    const muteButtons = { mic: $("mic-btn"), voice: $("voice-btn") };
+    function setMute(state) {
+      for (const channel of Object.keys(MUTE_TEXT)) {
+        if (state && typeof state[channel] === "boolean") mute[channel] = state[channel];
+        const btn = muteButtons[channel];
+        if (!btn) continue;
+        const text = MUTE_TEXT[channel][mute[channel] ? 1 : 0];
+        btn.setAttribute("aria-pressed", String(mute[channel]));
+        btn.setAttribute("aria-label", text.label);
+        btn.title = text.title;
+      }
+    }
+    for (const channel of Object.keys(muteButtons)) {
+      muteButtons[channel]?.addEventListener("click", () => opts.onMute?.(channel, !mute[channel]));
+    }
+    setMute();
 
     // --- Unterhaltung (rechte Sidebar im Interaction-Modus)
     function renderConversation() {
@@ -355,7 +383,7 @@
     }
 
     renderMode();
-    return { onState, onMessage, onNotice, onTasks, onDashboardData, onGraphState, setNoticeCount, setBuilderActive,
+    return { onState, onMessage, onNotice, onTasks, onDashboardData, onGraphState, setNoticeCount, setBuilderActive, setMute,
       openChat, closeChat, fitInput, isChatOpen: () => chatOpen, stop: () => { clearInterval(clockTimer); clearTimeout(idleTimer); } };
   }
 
