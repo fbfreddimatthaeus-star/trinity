@@ -321,6 +321,7 @@ PANEL_SETTINGS: dict[str, tuple] = {
     "update.url": (re.compile(r'(?:https://[^\s\x00-\x1f<>"]{4,300})?'), True, ""),
     "appearance.font_scale": (("normal", "large"), True, "normal"),
     "appearance.contrast": (("normal", "high"), True, "normal"),
+    "appearance.core_style": (("particles", "lines", "off"), True, "particles"),   # Anhang E.1: Core-Darstellung
 }
 
 # Aufgabe 1 — WS-Nachrichten der Panels in der linken Leiste -> Handler-Methode.

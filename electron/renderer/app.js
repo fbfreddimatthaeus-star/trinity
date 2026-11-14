@@ -53,7 +53,14 @@
   window.TrinityBuilder?.setSender(send);
 
   // Anhang D.6 (2026-11-09): Voreinstellung, Akzentfarbe, Schriftgröße und Kontrast aus settings.json, live
-  const applyAppearance = (value) => window.TrinityAppearance?.apply(document, value, "#panel");
+  // core_style (Anhang E.1, 2026-11-14) gilt für den großen und den kleinen Core im HUD. Beide entstehen weiter
+  // unten; applyAppearance läuft erst asynchron (Promise, IPC), dann gibt es sie schon.
+  const applyAppearance = (value) => {
+    window.TrinityAppearance?.apply(document, value, "#panel");
+    const coreStyle = window.TrinityAppearance?.sanitize(value).core_style;
+    core?.setStyle(coreStyle);
+    builderCore?.setStyle(coreStyle);
+  };
   window.trinityAPI?.getAppearance?.().then(applyAppearance).catch(() => {});
   window.trinityAPI?.onAppearance?.(applyAppearance);
 
@@ -64,7 +71,7 @@
     // Anhang E.1: Mikrofon und Stimme getrennt stumm; Sprechen bleibt über Win+J
     onMute: (channel, muted) => send({ type: "set_mute", channel, muted }),
   });
-  // Linien-Core der Stage (core.js): reagiert nur auf echte Signale — state, Meldungen, Vorschläge, neue Fakten
+  // Core der Stage (core.js, Partikel oder Linien): reagiert nur auf echte Signale — state, Meldungen, Vorschläge, neue Fakten
   const core = window.TrinityCore?.create(document.getElementById("core-canvas"));
   // im Builder dockt ein kleiner, ruhender Core unten links an (PDF Seite 4, Zustand C); der große pausiert dort
   const builderCore = window.TrinityCore?.create(document.getElementById("builder-core"), { static: true });

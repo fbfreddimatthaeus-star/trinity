@@ -275,6 +275,7 @@
     const OPTION_LABELS = {
       titanium: "Titanium Copper", graphit: "Graphit Salbei", nacht: "Mitternacht Indigo", glut: "Glut",
       normal: "Normal", large: "Groß", high: "Hoch",
+      particles: "Partikel (Standard)", lines: "Linien", off: "Aus",
       langsam: "Langsam", schnell: "Schnell", tief: "Tief", hoch: "Hoch",
       schmal: "Schmal", breit: "Breit", kompakt: "Kompakt", geist: "Geist (Standard)", system: "Windows-Schrift",
     };
@@ -317,6 +318,7 @@
       "appearance.accent": ["Akzentfarbe", "Eigene Farbe als #RRGGBB, leer = Farbe der Voreinstellung."],
       "appearance.font_scale": ["Schriftgröße", "Normal oder groß (in allen Fenstern)."],
       "appearance.contrast": ["Kontrast", "Hoch macht Zweittexte und Linien heller."],
+      "appearance.core_style": ["Core", "Partikel-Netz (Standard), Linien oder aus. Die Bewegung folgt weiter den Zuständen."],
     };
     let settingsRefs = null;
     // Zieldatei 6.4 (2026-11-10): Entwicklermodus — Warnung, fester Satz, Zeitraum; an/aus entscheidet das Backend

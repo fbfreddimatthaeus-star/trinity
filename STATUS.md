@@ -14,8 +14,8 @@
   - Workspace: alle Module außer den Ansichten fremder Apps.
 - **Plan:** Anhang E in 12 Schritten. Schritt 0 ist der Abgleich (Verlauf → „2026-11-13 — Abgleich“), danach folgen 1–11 mit je einem Commit. Der Stopppunkt ist Schritt 11 (Abnahme E.8).
 - **Was für 1.0 außerhalb von Anhang E fehlt, liegt weiter bei dir** (siehe „Stand 2026-11-12“).
-- **Erledigt:** Schritt 0 (Abgleich, v5.4 committet), Schritt 1 (Privacy-Panel, Rail „Workspace“, Memory-Leer-Zustand), Schritt 2 (Audio-Mute mit zwei Tasten), Schritt 3 (Models-Panel: Betriebsmodell, Status je Dienst, letzter Test), Schritt 4 (Ziele: geplant, Priorität, Erinnerungs-Takt, Ruhezeiten, messbares Ergebnis), Schritt 5 (Skills-Lernauftrag: Quellen, Betriebsmodell, Ergebnisart, Einschätzung), Schritt 6 (Meldungen: Priorität, Verlauf über Neustarts, Präferenzen, Sicherheitsereignisse), Schritt 7 (Connections-Kontakte im Vault, Zugriff „keiner“, Trinity↔Trinity geplant), Schritt 8 (Workspace im HUD mit Modulen und angekündigtem Wechsel zu 3D).
-- **Nächster Schritt:** Schritt 9 — Core (E.1): ruhige Partikel-/Netzdarstellung als Standard, `appearance.core_style: particles|lines|off`, States, reduced-motion und adaptive Bildrate bleiben.
+- **Erledigt:** Schritt 0 (Abgleich, v5.4 committet), Schritt 1 (Privacy-Panel, Rail „Workspace“, Memory-Leer-Zustand), Schritt 2 (Audio-Mute mit zwei Tasten), Schritt 3 (Models-Panel: Betriebsmodell, Status je Dienst, letzter Test), Schritt 4 (Ziele: geplant, Priorität, Erinnerungs-Takt, Ruhezeiten, messbares Ergebnis), Schritt 5 (Skills-Lernauftrag: Quellen, Betriebsmodell, Ergebnisart, Einschätzung), Schritt 6 (Meldungen: Priorität, Verlauf über Neustarts, Präferenzen, Sicherheitsereignisse), Schritt 7 (Connections-Kontakte im Vault, Zugriff „keiner“, Trinity↔Trinity geplant), Schritt 8 (Workspace im HUD mit Modulen und angekündigtem Wechsel zu 3D), Schritt 9 (Core als ruhiges Partikel-Netz, Stil-Schalter Partikel/Linien/aus).
+- **Nächster Schritt:** Schritt 10 — Bedienbarkeit (E.8): Pfeiltasten in der Rail, Fokusfalle und Fokusrückgabe im Panel, Leer- und Fehlerzustände, automatischer Nav-/Fokus-Test.
 
 ## Stand 2026-11-12
 
@@ -1870,3 +1870,38 @@ Grundlage: Code-Stand `33bd4b0`, jede Zeile gegen Dateien geprüft. „Ziel“ i
   - Ruhige Partikel-/Netzdarstellung als Standard.
   - `appearance.core_style: particles|lines|off` in den Settings.
   - States, reduced-motion und adaptive Bildrate bleiben.
+
+### 2026-11-14 — Core: Partikel-Netz als Standard, Linien oder aus (Anhang E, Schritt 9)
+
+- **Core (E.1), IMPLEMENTIERT.**
+  - **Neuer Standard: ruhiges Partikel-Netz** (`electron/renderer/core.js`).
+    - Die Punkte liegen auf denselben Ringen wie bisher (Strang, Echo, Innenring), die Form bleibt also erkennbar.
+    - 115 Punkte, 258 Verbindungen zwischen Nachbarn (Abstand < 0,3). Jeder Punkt hat 1 bis 7 Nachbarn, keiner steht allein.
+    - Die Punkte schweben langsam. Beim Denken werden die Verbindungen heller, beim Sprechen färbt sich der Innenring kupfern.
+  - **Gleich in beiden Stilen:** Knoten, Impulse, Bodenring, Ereignisse (Memory, Dienst) und die Vorschlags-Marke.
+  - **Einstellung `appearance.core_style`:** `particles` (Standard), `lines` (die bisherige Linien-Struktur) oder `off`.
+    - Im Settings-Panel unter „Core“ mit den Namen „Partikel (Standard)“, „Linien“ und „Aus“.
+    - Sie wirkt sofort über den bestehenden Aussehen-Weg (`appearance-main.js`, IPC). Ein unbekannter Wert wird `particles`.
+    - Backend-Schema und `appearance.js` prüfen dieselben drei Werte.
+  - **„Aus“:** Der Core leert seine Fläche und plant kein Bild mehr, er kostet also keine Rechenzeit. Wird wieder ein Stil gewählt, zeichnet er sofort und läuft weiter im Takt.
+  - **Unverändert:** Zustände, reduzierte Bewegung (ein Standbild je Zustandswechsel) und die adaptive Bildrate (`frameBudget`).
+- **Annahmen:**
+  - Die Einstellung gilt für den großen und den kleinen Core im HUD.
+  - Display, Shell und der Lade-Core behalten den Standard (Partikel). Der Schalter steht in den HUD-Einstellungen, und „aus“ ist für das Display (Kugel als Hauptelement) nicht sinnvoll.
+  - Das Setup kennt den Schalter nicht. Es übernimmt einen vorhandenen Wert unverändert.
+- **Tests:**
+  - Backend: 3429 passed, 1 skipped. `test_main_routing.py` prüft jetzt auch die Auswahl `particles|lines|off`; ein falscher Wert wird abgelehnt.
+  - Electron: 504/504 (+6).
+    - Netz-Geometrie: Punkte, Verbindungen, Nachbarn.
+    - Standard und Rückfall bei unbekanntem Wert, Wechsel zu Linien.
+    - „Aus“: nichts gezeichnet, kein Bild geplant (Attrappen-Uhr), danach wieder im Takt.
+    - Reduzierte Bewegung in beiden Stilen.
+    - `appearance.js` prüft `core_style`; HUD-Verdrahtung und Namen im Settings-Panel.
+    - Angepasst: Setup-Tests erwarten `core_style` im Aussehen; der Linien-Test wählt `lines` jetzt ausdrücklich.
+  - Scan: 0 Funde. Hash von `settings.json` und `interactions.json` unverändert. `ollama ps` leer.
+  - Die Live-Prüfung (CDP, Screenshots beider Stile) folgt gesammelt in Schritt 11.
+- **Nächster Schritt:** Schritt 10 — Bedienbarkeit (E.8):
+  - Pfeiltasten in der Rail.
+  - Fokusfalle und Fokusrückgabe im Panel.
+  - Leer- und Fehlerzustände in jedem Panel.
+  - Automatischer Test: jeder Nav-Eintrag öffnet eine echte Seite oder ist als geplant markiert, mit aria-label und Fokus.

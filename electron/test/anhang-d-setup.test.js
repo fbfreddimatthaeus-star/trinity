@@ -93,7 +93,7 @@ describe("setup-logic.buildPatch — Willkommen, Verhalten, Aussehen", () => {
   it("Aussehen wird bereinigt gespeichert; das Betriebsmodell überschreibt die anderen setup-Felder nicht", () => {
     const { patch } = logic.buildPatch({ appearance: { preset: "nacht", accent: "#123456", font_scale: "large", contrast: "high" },
       operatingMode: "local", ageConfirmed: true }, { markCompleted: true });
-    assert.deepEqual(patch.appearance, { preset: "nacht", accent: "#123456", font_scale: "large", contrast: "high" });
+    assert.deepEqual(patch.appearance, { preset: "nacht", accent: "#123456", font_scale: "large", contrast: "high", core_style: "particles" });
     assert.equal(patch.setup.operating_mode, "local");
     assert.equal(patch.setup.age_confirmed, true);
     assert.equal(patch.setup.completed, true);

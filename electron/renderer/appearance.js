@@ -22,7 +22,9 @@
     high: { text: "#F6F3EE", muted: "#C9C2B8", meta: "#B3ACA2", faint: "#948E86" },   // hoher Kontrast: alles ≥ 7:1
   };
   const FONT_SCALE = { normal: 1, large: 1.125 };
-  const DEFAULTS = { preset: "titanium", accent: "", font_scale: "normal", contrast: "normal" };
+  // core_style (Anhang E.1, 2026-11-14): Darstellung des Core, gilt in core.js (particles, lines, off)
+  const CORE_STYLES = ["particles", "lines", "off"];
+  const DEFAULTS = { preset: "titanium", accent: "", font_scale: "normal", contrast: "normal", core_style: "particles" };
   const HEX = /^#[0-9a-fA-F]{6}$/;
 
   function sanitize(value) {
@@ -32,6 +34,7 @@
       accent: typeof v.accent === "string" && HEX.test(v.accent) ? v.accent.toUpperCase() : "",
       font_scale: Object.prototype.hasOwnProperty.call(FONT_SCALE, v.font_scale) ? v.font_scale : DEFAULTS.font_scale,
       contrast: Object.prototype.hasOwnProperty.call(TEXT, v.contrast) ? v.contrast : DEFAULTS.contrast,
+      core_style: CORE_STYLES.includes(v.core_style) ? v.core_style : DEFAULTS.core_style,
     };
   }
 

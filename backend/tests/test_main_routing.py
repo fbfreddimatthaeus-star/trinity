@@ -112,6 +112,9 @@ def test_appearance_settings_are_choices_or_a_checked_color():
     assert info["appearance.accent"]["kind"] == "text"
     assert info["appearance.font_scale"]["options"] == ["normal", "large"]
     assert info["appearance.contrast"]["options"] == ["normal", "high"]
+    assert info["appearance.core_style"]["options"] == ["particles", "lines", "off"]
+    assert ask(core, {"type": "settings_update", "key": "appearance.core_style", "value": "off"})[0]["ok"] is True
+    assert ask(core, {"type": "settings_update", "key": "appearance.core_style", "value": "wirbel"})[0]["ok"] is False
     assert ask(core, {"type": "settings_update", "key": "appearance.preset", "value": "glut"})[0]["ok"] is True
     assert ask(core, {"type": "settings_update", "key": "appearance.accent", "value": "#AABBCC"})[0]["ok"] is True
     assert ask(core, {"type": "settings_update", "key": "appearance.accent", "value": ""})[0]["ok"] is True

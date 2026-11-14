@@ -7,6 +7,10 @@
 // GPU im Leerlauf (Seite 10): Geometrie einmal als Punktlisten, pro Bild nur eine Drehung; Bild nur im Takt der
 // Zielframerate (15 in Ruhe, 30 aktiv, 24 bei Ereignissen, 8 ohne Fokus oder nach 5 min Ruhe, 0 verdeckt);
 // Pixel Ratio begrenzt (1,5 aktiv, 1,25 Ruhe, 1 gedrosselt). Reduzierte Bewegung: ein Standbild je Zustandswechsel.
+//
+// Stil (Zieldatei Anhang E.1, 2026-11-14, `appearance.core_style`): „particles“ (Standard) zeigt dieselben Ringe als
+// ruhiges Punkt-Netz, „lines“ die Linien-Struktur, „off“ zeichnet nichts und plant kein Bild. Knoten, Impulse,
+// Bodenring und Ereignisse sind in beiden Stilen gleich.
 (function (root, factory) {
   const api = factory();
   if (typeof module === "object" && module.exports) module.exports = api;
@@ -18,6 +22,8 @@
   const SIGNAL_MS = 14000;               // ambient.signal: Kupferimpuls entlang der Struktur
   const SETTLE_MS = 400;                 // motion.core: zurück in die Ruhe
   const IDLE_LONG_MS = 5 * 60 * 1000;    // Ruhe > 5 min -> 8 fps
+  const STYLES = ["particles", "lines", "off"];
+  const LINK_DISTANCE = 0.3;             // Netz: Nachbarn näher als das (Einheitsmaß) werden einmal verbunden
 
   // Zielframerate und Pixel-Ratio-Grenze je Lage (Tabelle „Adaptive Framerate“)
   function frameBudget({ state, event, hidden, focused, idleForMs, reducedMotion }) {
@@ -57,7 +63,20 @@
     let seed = 7;
     const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
     for (let i = 0; i < 70; i++) stars.push([rnd() * 2 - 1, rnd() * 2 - 1, 0.25 + rnd() * 0.5]);
-    return { strand, echo, inner, innerEcho, nodes, threads, stars };
+    // Partikel-Netz: Punkte aus Strang, Echo und Innenring; Kanten zwischen Nachbarn einmal berechnet
+    const particles = [];
+    const take = (pts, step, size, ring) => { for (let i = 0; i < pts.length - 1; i += step) particles.push({ p: pts[i], size, ring }); };
+    take(strand, 4, 1.7, "strand");
+    take(echo, 5, 1.2, "echo");
+    take(inner, 5, 1.4, "inner");
+    const links = [];
+    for (let i = 0; i < particles.length; i++) {
+      for (let j = i + 1; j < particles.length; j++) {
+        const a = particles[i].p, b = particles[j].p;
+        if (Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]) < LINK_DISTANCE) links.push([i, j]);
+      }
+    }
+    return { strand, echo, inner, innerEcho, nodes, threads, stars, particles, links };
   }
 
   // --- Projektion: Drehung um die senkrechte Achse, leichte Perspektive
@@ -87,11 +106,13 @@
     let focused = !doc || !doc.hasFocus || doc.hasFocus();
     let mix = { active: 0, speak: 0, think: 0, listen: 0 };   // weiche Übergänge (400 ms)
     let paused = false;            // z.B. im Builder, wo der große Core nicht zu sehen ist
+    let style = STYLES.includes(opts.style) ? opts.style : "particles";
     // opts.static: kleiner Core (Builder-Dock, PDF Seite 4 „statisch“) — wie reduzierte Bewegung ein Bild je Wechsel
     const reduced = () => Boolean(opts.static) || Boolean(win && win.matchMedia && win.matchMedia("(prefers-reduced-motion: reduce)").matches);
     const hidden = () => paused || Boolean(doc && doc.hidden);
 
     function budget() {
+      if (style === "off") return { fps: 0, dpr: 1 };   // Core aus: kein Bild planen
       return frameBudget({ state, event: event && event.until > now() ? event.kind : null, hidden: hidden(), focused,
         idleForMs: now() - lastActivity, reducedMotion: reduced() });
     }
@@ -120,6 +141,7 @@
       const { dpr } = budget();
       const { w, h } = size(dpr || 1);
       ctx.clearRect(0, 0, w, h);
+      if (style === "off") return;
       const d = dpr || 1;
       const k = (to, cur) => cur + (to - cur) * 0.25;
       mix = { active: k(state !== "idle" ? 1 : 0, mix.active), speak: k(state === "speaking" ? 1 : 0, mix.speak),
@@ -143,24 +165,41 @@
       ctx.beginPath(); ctx.ellipse(cx, floorY, floorR * 0.66, floorR * 0.1, 0, 0, TAU); ctx.stroke();
       ctx.setLineDash([]);
 
-      const strand = geo.strand.map(P), echo = geo.echo.map(P), inner = geo.inner.map(P), innerEcho = geo.innerEcho.map(P);
-      for (const [i, j] of geo.threads) {                  // feine Verbindungen
-        ctx.strokeStyle = rgba(COLORS.ivory, 0.05 + 0.06 * mix.think);
-        ctx.lineWidth = 0.8 * d;
-        ctx.beginPath(); ctx.moveTo(strand[i][0], strand[i][1]); ctx.lineTo(strand[j][0], strand[j][1]); ctx.stroke();
-      }
-      polyline(innerEcho, COLORS.ivory, 0.1, 0.8, d);
-      polyline(echo, COLORS.ivory, 0.14 + 0.1 * mix.think, 0.8, d);
-      polyline(inner, mix.speak > 0.3 ? COLORS.copper : COLORS.ivory, 0.4 + 0.2 * mix.think, 1, d);
-      polyline(strand, COLORS.ivory, 0.75, 1.4, d);
-      // Achse durch das Zentrum (beim Sprechen in Kupfer)
-      const top = P([0, 1.05, 0]), bottom = P([0, -1.05, 0]);
-      ctx.strokeStyle = rgba(mix.speak > 0.3 ? COLORS.copper : COLORS.ivory, 0.12 + 0.3 * mix.speak);
-      ctx.lineWidth = d;
-      ctx.beginPath(); ctx.moveTo(top[0], top[1]); ctx.lineTo(bottom[0], bottom[1]); ctx.stroke();
-
       const dot = (x, y, r, color, a) => { ctx.fillStyle = rgba(color, a); ctx.beginPath(); ctx.arc(x, y, r * d, 0, TAU); ctx.fill(); };
       const halo = (x, y, r, color, a) => { ctx.strokeStyle = rgba(color, a); ctx.lineWidth = d; ctx.beginPath(); ctx.arc(x, y, r * d, 0, TAU); ctx.stroke(); };
+      const strand = geo.strand.map(P), inner = geo.inner.map(P);   // Knoten und Impulse sitzen in beiden Stilen darauf
+      if (style === "particles") {
+        // ruhiges Netz: feine Kanten zwischen Nachbarn, jeder Punkt atmet leicht mit eigener Phase
+        const pts = geo.particles.map((q, i) => P([q.p[0], q.p[1] + 0.012 * Math.sin(t / 2200 + i * 1.7), q.p[2]]));
+        ctx.lineWidth = 0.7 * d;
+        for (const [i, j] of geo.links) {
+          const a = pts[i], b = pts[j];
+          ctx.strokeStyle = rgba(COLORS.ivory, (0.07 + 0.1 * mix.think) * (0.35 + 0.65 * ((a[2] + b[2]) / 2 + 1) / 2));
+          ctx.beginPath(); ctx.moveTo(a[0], a[1]); ctx.lineTo(b[0], b[1]); ctx.stroke();
+        }
+        geo.particles.forEach((q, i) => {
+          const p = pts[i], front = (p[2] + 1) / 2;
+          const color = q.ring === "inner" && mix.speak > 0.3 ? COLORS.copper : COLORS.ivory;
+          dot(p[0], p[1], q.size * (0.7 + 0.5 * front), color, (q.ring === "strand" ? 0.45 : 0.25) + 0.5 * front);
+        });
+      } else {
+        const echo = geo.echo.map(P), innerEcho = geo.innerEcho.map(P);
+        for (const [i, j] of geo.threads) {                  // feine Verbindungen
+          ctx.strokeStyle = rgba(COLORS.ivory, 0.05 + 0.06 * mix.think);
+          ctx.lineWidth = 0.8 * d;
+          ctx.beginPath(); ctx.moveTo(strand[i][0], strand[i][1]); ctx.lineTo(strand[j][0], strand[j][1]); ctx.stroke();
+        }
+        polyline(innerEcho, COLORS.ivory, 0.1, 0.8, d);
+        polyline(echo, COLORS.ivory, 0.14 + 0.1 * mix.think, 0.8, d);
+        polyline(inner, mix.speak > 0.3 ? COLORS.copper : COLORS.ivory, 0.4 + 0.2 * mix.think, 1, d);
+        polyline(strand, COLORS.ivory, 0.75, 1.4, d);
+        // Achse durch das Zentrum (beim Sprechen in Kupfer)
+        const top = P([0, 1.05, 0]), bottom = P([0, -1.05, 0]);
+        ctx.strokeStyle = rgba(mix.speak > 0.3 ? COLORS.copper : COLORS.ivory, 0.12 + 0.3 * mix.speak);
+        ctx.lineWidth = d;
+        ctx.beginPath(); ctx.moveTo(top[0], top[1]); ctx.lineTo(bottom[0], bottom[1]); ctx.stroke();
+      }
+
       const ev = event && event.until > now() ? event : null;
       const evProgress = ev ? 1 - (ev.until - now()) / ev.duration : 0;
       geo.nodes.forEach((n, i) => {
@@ -265,10 +304,17 @@
         paused = Boolean(on);
         if (paused) { if (timer) clearTimeout(timer); timer = null; } else kick();
       },
+      setStyle(next) {
+        const s = STYLES.includes(next) ? next : "particles";
+        if (s === style) return;
+        style = s;
+        kick();                                      // „off“: leert die Fläche, plant nichts; sonst wieder im Takt
+      },
+      style: () => style,
       stop() { stopped = true; if (timer) clearTimeout(timer); timer = null; },
       redraw() { draw(now()); },
     };
   }
 
-  return { create, frameBudget, buildGeometry, project };
+  return { create, frameBudget, buildGeometry, project, STYLES };
 });

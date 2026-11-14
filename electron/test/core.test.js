@@ -3,7 +3,7 @@
 // Linien-Core (2026-11-09, PDF Seiten 6 und 10): adaptive Framerate, Geometrie, Zustände — ohne Browser, mit einer
 // Canvas-Attrappe, die jeden Zeichenaufruf zählt.
 
-const { describe, it } = require("node:test");
+const { describe, it, mock } = require("node:test");
 const assert = require("node:assert/strict");
 const path = require("node:path");
 
@@ -71,7 +71,7 @@ describe("create — zeichnet und folgt den Zuständen", () => {
   it("zeichnet sofort ein Bild in begrenzter Auflösung (DPR 2 → 1,25 in Ruhe)", () => {
     const { canvas, calls } = fakeCanvas();
     const e = env();
-    const core = Core.create(canvas, e);
+    const core = Core.create(canvas, { ...e, style: "lines" });
     assert.ok(calls.clear >= 1 && calls.stroke > 100, "Linien gezeichnet");
     assert.equal(canvas.width, 500);           // 400 CSS-Pixel × 1,25
     core.stop();
@@ -114,5 +114,93 @@ describe("setPaused — im Builder zeichnet der große Core nicht", () => {
     } finally {
       core.stop();   // sonst hielte die Bildschleife den Testlauf offen
     }
+  });
+});
+
+describe("Stil (Anhang E.1, appearance.core_style) — Partikel-Netz als Standard, Linien oder aus", () => {
+  it("Netz aus denselben Ringen: 115 Punkte, 258 Verbindungen, kein Punkt ohne Nachbarn", () => {
+    const g = Core.buildGeometry();
+    assert.equal(g.particles.length, 115);
+    assert.equal(g.links.length, 258);
+    const degree = new Array(g.particles.length).fill(0);
+    for (const [i, j] of g.links) {
+      assert.ok(i < j && j < g.particles.length);
+      degree[i] += 1; degree[j] += 1;
+    }
+    assert.ok(degree.every((d) => d >= 1 && d <= 7), "jeder Punkt hat 1 bis 7 Nachbarn");
+    assert.deepEqual(Core.STYLES, ["particles", "lines", "off"]);
+  });
+
+  it("Standard ist das Partikel-Netz, Unbekanntes fällt darauf zurück", () => {
+    const { canvas, calls } = fakeCanvas();
+    const core = Core.create(canvas, { ...env(), style: "wirbel" });
+    try {
+      assert.equal(core.style(), "particles");
+      assert.ok(calls.fill >= 115 && calls.stroke >= 258, "Punkte und Netz gezeichnet");
+      core.setStyle("lines");
+      assert.equal(core.style(), "lines");
+      core.setStyle(undefined);
+      assert.equal(core.style(), "particles");
+    } finally {
+      core.stop();
+    }
+  });
+
+  it("aus: nur die Fläche leeren, nichts zeichnen und kein Bild planen; danach wieder im Takt", () => {
+    mock.timers.enable({ apis: ["setTimeout"] });
+    const { canvas, calls } = fakeCanvas();
+    const core = Core.create(canvas, { ...env(), style: "off" });
+    try {
+      assert.equal(core.style(), "off");
+      assert.ok(calls.clear >= 1);
+      assert.equal(calls.stroke + calls.fill, 0);
+      core.setState("thinking");                 // Zustände wirken weiter, es bleibt aber leer
+      mock.timers.tick(1000);
+      assert.equal(calls.stroke + calls.fill, 0);
+      const clears = calls.clear;
+      mock.timers.tick(5000);
+      assert.equal(calls.clear, clears, "kein Bild mehr geplant");
+      core.setStyle("particles");
+      assert.ok(calls.fill > 0, "sofort wieder sichtbar");
+      const fills = calls.fill;
+      mock.timers.tick(200);
+      assert.ok(calls.fill > fills, "und wieder im Takt");
+    } finally {
+      core.stop();
+      mock.timers.reset();
+    }
+  });
+
+  it("reduzierte Bewegung gilt in beiden Stilen: ein Standbild je Zustandswechsel", () => {
+    for (const style of ["particles", "lines"]) {
+      const { canvas, calls } = fakeCanvas();
+      const core = Core.create(canvas, { ...env({ reduced: true }), style });
+      const before = calls.clear;
+      core.setState("speaking");
+      assert.equal(calls.clear, before + 1, style);
+      core.stop();
+    }
+  });
+});
+
+describe("Stil — Einstellung und Verdrahtung", () => {
+  const fs = require("node:fs");
+  const A = require(path.join(__dirname, "..", "renderer", "appearance.js"));
+  const src = (name) => fs.readFileSync(path.join(__dirname, "..", "renderer", name), "utf-8");
+
+  it("appearance.js: core_style ist particles, lines oder off, sonst Standard", () => {
+    assert.equal(A.DEFAULTS.core_style, "particles");
+    for (const s of ["particles", "lines", "off"]) assert.equal(A.sanitize({ core_style: s }).core_style, s);
+    assert.equal(A.sanitize({ core_style: "<b>" }).core_style, "particles");
+  });
+
+  it("HUD: großer und kleiner Core folgen dem Aussehen, lesbare Namen im Settings-Panel", () => {
+    const app = src("app.js");
+    assert.match(app, /const coreStyle = window\.TrinityAppearance\?\.sanitize\(value\)\.core_style;/);
+    assert.match(app, /core\?\.setStyle\(coreStyle\);/);
+    assert.match(app, /builderCore\?\.setStyle\(coreStyle\);/);
+    const panels = src("panels.js");
+    assert.match(panels, /particles: "Partikel \(Standard\)", lines: "Linien", off: "Aus"/);
+    assert.match(panels, /"appearance\.core_style": \["Core", /);
   });
 });
