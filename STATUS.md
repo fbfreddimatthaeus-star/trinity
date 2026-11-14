@@ -16,7 +16,7 @@
 - **Was für 1.0 außerhalb von Anhang E fehlt, liegt weiter bei dir** (siehe „Stand 2026-11-12“).
 - **Erledigt:** Schritt 0 (Abgleich, v5.4 committet), Schritt 1 (Privacy-Panel, Rail „Workspace“, Memory-Leer-Zustand), Schritt 2 (Audio-Mute mit zwei Tasten), Schritt 3 (Models-Panel: Betriebsmodell, Status je Dienst, letzter Test), Schritt 4 (Ziele: geplant, Priorität, Erinnerungs-Takt, Ruhezeiten, messbares Ergebnis), Schritt 5 (Skills-Lernauftrag: Quellen, Betriebsmodell, Ergebnisart, Einschätzung), Schritt 6 (Meldungen: Priorität, Verlauf über Neustarts, Präferenzen, Sicherheitsereignisse), Schritt 7 (Connections-Kontakte im Vault, Zugriff „keiner“, Trinity↔Trinity geplant), Schritt 8 (Workspace im HUD mit Modulen und angekündigtem Wechsel zu 3D), Schritt 9 (Core als ruhiges Partikel-Netz, Stil-Schalter Partikel/Linien/aus), Schritt 10 (Tastatur in Rail und Panel, Hinweis ohne Backend), Schritt 11 (Abnahme E.8 live, Schlussbericht).
 - **Setup-Datei:** `C:\Users\Frederik\trinity-build\out\Trinity-Setup-2026-11-14.exe` (2,44 GB, Stand `74e73cd`), daneben die signierte `latest.json`. Die Setups vom 11.11. und 12.11. liegen weiter daneben (Verlauf → „Setup-Datei aus `74e73cd`“).
-- **Nächster Schritt:** Anhang E ist abgeschlossen (Stopppunkt erreicht). Offen sind nur deine Punkte unter „Offen → Braucht dich“. Ein Merge nach `main` folgt nur auf deine Anweisung.
+- **Nächster Schritt:** Anhang E ist abgeschlossen (Stopppunkt erreicht). Offen sind nur deine Punkte unter „Offen → Braucht dich“. Auf deine Anweisung nach `main` gemerged (14.11., Verlauf → „Merge nach `main`“).
 
 ## Stand 2026-11-12
 
@@ -80,7 +80,7 @@
   - Installiert: `qwen2.5:7b`, `llama3.1:8b`, `qwen3:14b` (nicht im Einsatz).
   - Der Server hängt manchmal nach dem Hochfahren; dann läuft nur die Tray-App. Abhilfe: Ollama-App beenden und neu starten. Vor Live-Läufen `curl http://127.0.0.1:11434/api/tags` prüfen.
 - **Arbeitsspeicher 16 GB:** schwere Läufe nacheinander, keine Modelle über 14B, kein RAM-Ausbau. Vor schweren Läufen prüfen, ob ein Spiel läuft.
-- **Git:** Arbeitsbranch `feature/3d-builder-xtts-standardstimme`. Der Post-Commit-Hook pusht jeden Commit. Nie `--amend` auf gepushte Commits, nie nach `main`.
+- **Git:** Arbeitsbranch `feature/3d-builder-xtts-standardstimme`. Der Post-Commit-Hook pusht jeden Commit. Nie `--amend` auf gepushte Commits. Nach `main` nur auf deine Anweisung (zuletzt 14.11.).
 - **Vor jedem Commit** (Anhang C):
   - Backend: `venv\Scripts\python.exe -m pytest backend/tests` (09.11.: 3060 passed).
   - Electron: `cd electron && npm test` (396).
@@ -253,7 +253,7 @@
 - Linie S: Trinity echt nutzen, die Wochenfrage und die drei offenen Wirkungs-Rückfragen in Telegram beantworten.
 - Tagestest wieder an? In einer PowerShell als Administrator: `Enable-ScheduledTask -TaskName "Trinity Tagestest"`.
 **Claude:**
-1. Anhang E ist fertig (14.11., Verlauf → „Abnahme E.8“). Ein Merge nach `main` nur auf deine Anweisung.
+1. Anhang E ist fertig (14.11., Verlauf → „Abnahme E.8“) und auf deine Anweisung nach `main` gemerged.
 2. Auf Freigabe: getrennte Schlüsselnamen je Installation (deine Antwort: später), nicht kommerzielle Teile ersetzen, Aufbewahrungsdauer für `logs/interactions.json`.
 
 ## Verlauf
@@ -2026,3 +2026,12 @@ Grundlage: Code-Stand `33bd4b0`, jede Zeile gegen Dateien geprüft. „Ziel“ i
 - **Nicht geprüft:** die Deinstallation. Sie hätte deine echte Installation getroffen. Die Setup-Skripte (`tools/setup/`, `make_setup.py`) sind seit der Probe vom 12.11. unverändert, dort lief die Deinstallation sauber.
 - **Tests:** Dieser Schritt ändert nur STATUS.md (Backend 3429 passed, 1 skipped; Electron 515/515, beide seit `74e73cd` unverändert). Scan 0 Funde. Hash von `settings.json` und `interactions.json` im Repo unverändert. `ollama ps` leer.
 - **Nächster Schritt:** dein Kunden-Test mit `Trinity-Setup-2026-11-14.exe` (deine Installation in `C:\Trinity` ist schon auf diesem Stand), danach BETA_TESTPLAN auf einem fremden PC (Kriterium 12).
+
+### 2026-11-14 — Merge nach `main` (Nutzer-Auftrag)
+
+- **Dein Auftrag:** „merge nach main“, danach „korrigier STATUS.md und merge nochmal nach main“.
+- **Vorher geprüft:** Backend 3429 passed, 1 skipped; Electron 515/515. Hash von `settings.json` und `interactions.json` unverändert, `ollama ps` leer.
+- **Erster Merge:** `3285313` (Anhang E und Setup-Datei vom 14.11.), ohne Konflikte, gepusht. `main` bekommt gegenüber dem Arbeitsbranch nur die `LICENSE` aus dem ersten Commit dazu.
+- **Zweiter Merge:** dieser STATUS-Nachtrag. Die alten Hinweise „Merge nur auf deine Anweisung“ sind korrigiert.
+- **Weg:** `git merge-tree` und `git commit-tree` ohne Checkout. Der Arbeitsordner bleibt auf `feature/3d-builder-xtts-standardstimme`. Kein Force-Push, kein Branch gelöscht.
+- **Nächster Schritt:** keiner von mir. Weiter auf dem Arbeitsbranch, nach `main` nur auf deine Anweisung.
