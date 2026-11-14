@@ -226,6 +226,19 @@ describe("Models/Connect/Skills — IPC und Inhalte", () => {
     for (const action of ["skill_details", "skill_activate", "skill_delete"]) assert.match(src, new RegExp(`type: "${action}"`));
   });
 
+  it("Skills-Panel E.4: erlaubte Quellen, Betriebsmodell, Ergebnisart, Einschätzung mit Unsicherheiten (2026-11-14)", () => {
+    const src = panelSources["renderer/panel-skills.js"];
+    // dieselben Schlüssel wie SOURCE_KINDS / MODES / RESULT_TYPES im LearnAgent
+    for (const key of ["wikipedia", "fach", "web", "perplexity", "settings", "local", "summary", "plan", "glossary", "exercises", "report"]) {
+      assert.match(src, new RegExp(`\\["${key}", "`), key);
+    }
+    assert.match(src, /sources, mode: mode\.value, result_type: result\.value/);
+    assert.match(src, /if \(!sources\.length\) return P\.status\(formLine, "Bitte mindestens eine Quelle erlauben\."/);
+    assert.match(src, /"aria-label": `Quelle \$\{label\}`/);
+    for (const label of ["Betriebsmodell", "Ergebnis"]) assert.match(src, new RegExp(`"aria-label": "${label}"`));
+    for (const text of ["Einschätzung", "Unsicherheiten", "Widersprüche", "Unsicher:", "keine zusätzlichen Rechte"]) assert.ok(src.includes(text), text);
+  });
+
   it("Ziele-Panel E.5: geplant, Priorität, Erinnerung, Ruhezeiten, messbares Ergebnis und letzte Aktivität (2026-11-14)", () => {
     const src = panelSources["renderer/panel-goals.js"];
     assert.match(src, /planned: start\.value === "planned"/);

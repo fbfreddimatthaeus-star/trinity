@@ -21,6 +21,11 @@
   const DURATIONS = [5, 10, 15, 20, 30, 45, 60, 90, 120, 180, 240, 300, 360, 420, 480];
   const DEPTHS = [["shallow", "oberflächlich"], ["standard", "standard"], ["deep", "tief"]];
   const STATUS_LABEL = { pending: "wartet", running: "läuft", done: "fertig", incomplete: "unvollständig", failed: "fehlgeschlagen" };
+  // Lernauftrag nach Zieldatei E.4: erlaubte Quellen, Betriebsmodell, Ergebnisart (Backend prüft dieselben Schlüssel).
+  const SOURCES = [["wikipedia", "Wikipedia"], ["fach", "Fachquellen (Stack Overflow, arXiv)"], ["web", "freie Websuche"], ["perplexity", "Perplexity (Cloud, nur wenn eingerichtet)"]];
+  const MODES = [["settings", "wie eingestellt (Datenschleuse entscheidet)"], ["local", "nur lokal (keine Cloud-Modelle)"]];
+  const RESULTS = [["summary", "Zusammenfassung"], ["plan", "Lernplan"], ["glossary", "Glossar"], ["exercises", "Übungen"], ["report", "Bericht"]];
+  const ASSESSMENT_TITLE = "Eigene Recherche, nicht bestätigt — geht nicht ins Faktengedächtnis";
 
   let refs = null;
   let skills = [];
@@ -65,6 +70,7 @@
     refs.session.append(
       h("div", { class: "sp-row between" }, [h("div", { class: "sp-card-title", text: session.topic }), P.badge(session.depth_label || session.depth, "cyan")]),
       h("div", { class: "sp-muted", text: session.current_subtopic ? `Gerade: ${session.current_subtopic}` : session.phase_label || "" }),
+      session.result_label ? h("div", { class: "sp-muted sp-small", text: `Ergebnis: ${session.result_label} · Quellen: ${(session.sources_labels || []).join(", ") || "—"} · ${session.mode_label || ""}` }) : null,
       h("div", { class: "sp-progress", attrs: { role: "progressbar", "aria-valuemin": 0, "aria-valuemax": 100, "aria-valuenow": Math.round((session.progress || 0) * 100) } }, [bar]),
       h("div", { class: "sp-row between" }, [h("span", { class: "sp-muted sp-small", text: `${Math.round((session.progress || 0) * 100)} % · ${session.phase_label || ""}` }), h("span", { class: "sp-small" }, ["Rest ", remaining])]),
       h("div", {}, (session.subtopics || []).map((s) => h("span", { class: `sp-chip ${s.status}`, text: `${s.name} · ${STATUS_LABEL[s.status] || s.status}` }))),
@@ -93,8 +99,12 @@
       const line = h("div", { class: "sp-status" });
       const tags = (skill.tags || []).slice(0, 6).map((t) => h("span", { class: "sp-chip", text: `#${t}` }));
       refs.list.appendChild(h("div", { class: "sp-card" }, [
-        h("div", { class: "sp-row between" }, [h("div", { class: "sp-card-title", text: skill.topic }), skill.status && skill.status !== "complete" ? P.badge(skill.status === "cancelled" ? "abgebrochen" : "teilweise", "warn") : null]),
+        h("div", { class: "sp-row between" }, [h("div", { class: "sp-card-title", text: skill.topic }), h("div", { class: "sp-row" }, [
+          skill.status && skill.status !== "complete" ? P.badge(skill.status === "cancelled" ? "abgebrochen" : "teilweise", "warn") : null,
+          h("span", { class: "sp-badge", text: skill.assessment || "Einschätzung", title: ASSESSMENT_TITLE }),
+        ])]),
         h("div", { class: "sp-muted sp-small", text: `Gelernt ${ctx.formatDate(skill.learned_at)} · Tiefe ${skill.depth} · ${skill.subtopics_count} Unterthemen · ${skill.sources_count || 0} Quellen` }),
+        h("div", { class: "sp-muted sp-small", text: `Ergebnis: ${skill.result_label || "Zusammenfassung"} · ${skill.uncertainties_count || 0} Unsicherheiten · ${skill.contradictions_count || 0} Widersprüche` }),
         tags.length ? h("div", {}, tags) : null,
         h("div", { class: "sp-row" }, [
           h("button", { class: "sp-btn", type: "button", text: "Details anzeigen", on: { click: () => { detailSlug = skill.slug; ctx.send({ type: "skill_details", slug: skill.slug }); renderDetails(ctx, null); } } }),
@@ -140,11 +150,14 @@
     const concepts = (data.key_concepts || []).slice(0, 6).map((c) => h("span", { class: "sp-chip", text: c }));
     const summary = (data.summary || "").length > 320 ? `${data.summary.slice(0, 320)} …` : data.summary || "";
     const incomplete = (data.incomplete_subtopics || []).length;
+    const doubts = [...(data.uncertainties || []), ...(data.contradictions || []).map((c) => `Widerspruch: ${c}`)].slice(0, 5);
     return h("div", { class: "msg skill-card", attrs: { role: "status" } }, [
       h("div", { class: "skill-card-title", text: `🎓 Skill erworben: ${data.topic}` }),
-      h("div", { class: "sp-muted sp-small", text: `${data.duration_minutes} min${incomplete ? ` · ${incomplete} Unterthema(en) unvollständig` : ""}${data.status === "cancelled" ? " · abgebrochen" : ""}` }),
+      h("div", { class: "sp-muted sp-small", text: `${data.duration_minutes} min${incomplete ? ` · ${incomplete} Unterthema(en) unvollständig` : ""}${data.status === "cancelled" ? " · abgebrochen" : ""} · ${data.result_label || "Zusammenfassung"}` }),
+      h("div", { class: "sp-muted sp-small", text: `${data.assessment || "Einschätzung"}: ${ASSESSMENT_TITLE}` }),
       summary ? h("div", { class: "skill-card-text", text: summary }) : null,
       concepts.length ? h("div", {}, concepts) : null,
+      doubts.length ? h("div", { class: "sp-small" }, [h("div", { class: "sp-muted", text: "Unsicher:" }), ...doubts.map((d) => h("div", { text: `– ${d}` }))]) : null,
       h("div", { class: "sp-row" }, [h("button", { class: "action-btn", type: "button", text: "Im Skills-Panel öffnen", on: { click: () => ctx.openPanel("skills") } })]),
     ]);
   }
@@ -161,6 +174,15 @@
       slider.addEventListener("input", () => { durationLabel.textContent = durationText(DURATIONS[Number(slider.value)]); });
       const depth = h("select", { class: "sp-select", attrs: { "aria-label": "Tiefe" } }, DEPTHS.map(([v, l]) => h("option", { value: v, text: l })));
       depth.value = "standard";
+      const sourceBoxes = SOURCES.map(([value, label]) => {
+        const box = h("input", { type: "checkbox", attrs: { "aria-label": `Quelle ${label}` } });
+        box.checked = true;
+        return { value, box, el: h("label", { class: "sp-check" }, [box, h("span", { text: label })]) };
+      });
+      const mode = h("select", { class: "sp-select", attrs: { "aria-label": "Betriebsmodell" } }, MODES.map(([v, l]) => h("option", { value: v, text: l })));
+      mode.value = "settings";
+      const result = h("select", { class: "sp-select", attrs: { "aria-label": "Ergebnis" } }, RESULTS.map(([v, l]) => h("option", { value: v, text: l })));
+      result.value = "summary";
       const formLine = h("div", { class: "sp-status" });
       const start = h("button", {
         class: "sp-btn primary", type: "button", text: "Starten",
@@ -168,8 +190,13 @@
           click: () => {
             const text = topic.value.trim();
             if (!text) return P.status(formLine, "Bitte ein Thema eingeben.", "err");
+            const sources = sourceBoxes.filter((s) => s.box.checked).map((s) => s.value);
+            if (!sources.length) return P.status(formLine, "Bitte mindestens eine Quelle erlauben.", "err");
             P.status(formLine, "Starte …");
-            ctx.send({ type: "learn_start", topic: text, duration_minutes: DURATIONS[Number(slider.value)], depth: depth.value });
+            ctx.send({
+              type: "learn_start", topic: text, duration_minutes: DURATIONS[Number(slider.value)], depth: depth.value,
+              sources, mode: mode.value, result_type: result.value,
+            });
           },
         },
       });
@@ -184,7 +211,12 @@
           h("div", { class: "sp-row" }, [topic]),
           h("div", { class: "sp-row between" }, [h("span", { class: "sp-muted", text: "Zeit" }), durationLabel]),
           slider,
+          h("div", { class: "sp-muted sp-small", text: "Erlaubte Quellen" }),
+          h("div", { class: "sp-list" }, sourceBoxes.map((s) => s.el)),
+          h("div", { class: "sp-row" }, [h("span", { class: "sp-muted", text: "Betriebsmodell" }), mode]),
+          h("div", { class: "sp-row" }, [h("span", { class: "sp-muted", text: "Ergebnis" }), result]),
           h("div", { class: "sp-row between" }, [h("div", { class: "sp-row" }, [h("span", { class: "sp-muted", text: "Tiefe" }), depth]), start]),
+          h("div", { class: "sp-muted sp-small", text: `Ergebnisse gelten als Einschätzung: ${ASSESSMENT_TITLE}. Ein Lernauftrag gibt keine zusätzlichen Rechte.` }),
           formLine,
         ]),
         sessionSection,

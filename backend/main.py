@@ -4726,7 +4726,13 @@ class TrinityCore:
         minutes = data.get("duration_minutes")
         minutes = float(minutes) if isinstance(minutes, (int, float)) and not isinstance(minutes, bool) else None
         depth = data.get("depth") if isinstance(data.get("depth"), str) else "standard"
-        result = await self.learn_agent.start_learning_session(topic[:200], minutes, depth)
+        # E.4: erlaubte Quellen (fehlt = alle), Betriebsmodell, Ergebnisart — Unbekanntes prüft der LearnAgent
+        raw_sources = data.get("sources")
+        sources = ([s[:20] for s in raw_sources[:8] if isinstance(s, str)]
+                   if isinstance(raw_sources, list) else None)
+        mode = data.get("mode") if isinstance(data.get("mode"), str) else "settings"
+        result_type = data.get("result_type") if isinstance(data.get("result_type"), str) else "summary"
+        result = await self.learn_agent.start_learning_session(topic[:200], minutes, depth, sources, mode, result_type)
         await self._reply(ws, {"type": "learn_started", **result})
         if result.get("ok"):
             self.say_when_idle(result["message"])

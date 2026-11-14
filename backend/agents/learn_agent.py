@@ -105,6 +105,52 @@ MAX_EXTRACT_CHARS = 9000           # Quellen-Text pro Extraktions-Aufruf (~2500 
 ACTIVE_STATES = ("planning", "researching", "synthesizing", "saving")
 FINISHED_SUBTOPIC_STATES = ("done", "incomplete", "failed")
 
+# Zieldatei Anhang E.4: Lernauftrag mit erlaubten Quellen, Betriebsmodell und Ergebnisart.
+SOURCE_KINDS: dict[str, str] = {
+    "wikipedia": "Wikipedia",
+    "fach": "Fachquellen (Stack Overflow, arXiv)",
+    "web": "freie Websuche (DuckDuckGo, Browser)",
+    "perplexity": "Perplexity (Cloud, nur wenn eingerichtet)",
+}
+MODES: dict[str, str] = {
+    "settings": "wie eingestellt (Datenschleuse entscheidet)",
+    "local": "nur lokal (keine Cloud-Modelle)",
+}
+RESULT_TYPES: dict[str, str] = {
+    "summary": "Zusammenfassung",
+    "plan": "Lernplan",
+    "glossary": "Glossar",
+    "exercises": "Übungen",
+    "report": "Bericht",
+}
+# Recherche-Ergebnisse sind keine bestätigten Fakten (Zieldatei 8.1, E.4).
+ASSESSMENT_LABEL = "Einschätzung"
+_RESULT_INSTRUCTIONS = {
+    "plan": "4–7 nummerierte Lernschritte in sinnvoller Reihenfolge, je ein Satz, was man dabei tut",
+    "glossary": "8–12 Einträge im Format „- **Begriff**: kurze Erklärung“",
+    "exercises": "4–6 nummerierte Übungsaufgaben ohne Lösungen, von leicht nach schwer",
+    "report": "3–5 Absätze Fließtext: Ausgangslage, Kernbefunde, offene Punkte",
+}
+
+
+def normalize_sources(value) -> tuple[str, ...]:
+    """Erlaubte Quellenarten; None = alle, unbekannte Einträge fallen weg (leer = abgelehnt)."""
+    if value is None:
+        return tuple(SOURCE_KINDS)
+    if isinstance(value, str):
+        value = [value]
+    if not isinstance(value, (list, tuple, set, frozenset)):
+        return ()
+    return tuple(k for k in SOURCE_KINDS if k in {str(v).strip().lower() for v in value})
+
+
+def normalize_mode(value) -> str:
+    return value if value in MODES else "settings"
+
+
+def normalize_result_type(value) -> str:
+    return value if value in RESULT_TYPES else "summary"
+
 _STOPWORDS = {
     "der", "die", "das", "den", "dem", "des", "ein", "eine", "einer", "eines", "und", "oder", "aber", "mit",
     "von", "für", "fuer", "über", "ueber", "auf", "aus", "bei", "nach", "wie", "was", "wer", "wo", "warum",
@@ -440,6 +486,9 @@ class LearnSession:
     finished_at: float | None = None
     task_id: str = ""                 # 2026-10-31: Aufgabe im TaskManager (Presence-Schicht)
     paused_seconds: float = 0.0       # so lange war die Session pausiert — verschiebt Recherche-Ende und Deadline
+    sources: tuple = tuple(SOURCE_KINDS)  # erlaubte Quellenarten (E.4)
+    mode: str = "settings"            # "local" = nur lokale Modelle, sonst entscheidet die Datenschleuse
+    result_type: str = "summary"
 
     @property
     def total_seconds(self) -> float:
@@ -476,6 +525,12 @@ class LearnSession:
             "progress": self.progress(),
             "subtopics": [{"name": s["name"], "status": s["status"]} for s in self.subtopics],
             "active": self.status in ACTIVE_STATES,
+            "sources": list(self.sources),
+            "sources_labels": [SOURCE_KINDS[k] for k in self.sources],
+            "mode": self.mode,
+            "mode_label": MODES[self.mode],
+            "result_type": self.result_type,
+            "result_label": RESULT_TYPES[self.result_type],
         }
 
 
@@ -516,7 +571,8 @@ class LearnAgent:
         # (Fortschritt, Meilenstein je Unterthema, Pause/Abbruch über die Aufgaben-Leiste oder „Pause“/„Stopp“), und
         # ein zweites Thema wartet, statt abgelehnt zu werden („kommt direkt danach dran“)
         self.task_manager = None
-        self.pending: tuple[str, float | None, str] | None = None
+        # (Thema, Minuten, Tiefe, Quellen, Betriebsmodell, Ergebnisart)
+        self.pending: tuple | None = None
         self._pinned: set[str] = set()
         self._pinned_loaded = False                  # "pinned" aus den meta.json schon gelesen?
         self._skills_cache: tuple[float, list[dict]] = (0.0, [])
@@ -624,6 +680,12 @@ class LearnAgent:
                     "incomplete_subtopics": list(meta.get("incomplete_subtopics", [])),
                     "duration_minutes": meta.get("duration_minutes_planned"),
                     "sources_count": meta.get("sources_count", 0),
+                    "result_type": normalize_result_type(meta.get("result_type")),
+                    "result_label": RESULT_TYPES[normalize_result_type(meta.get("result_type"))],
+                    # ältere Skills ohne Kennzeichnung sind genauso unbestätigte Recherche
+                    "assessment": meta.get("assessment") or ASSESSMENT_LABEL,
+                    "uncertainties_count": len(meta.get("uncertainties", []) or []),
+                    "contradictions_count": len(meta.get("contradictions", []) or []),
                 })
         skills.sort(key=lambda s: s.get("learned_at") or "", reverse=True)
         self._skills_cache = (time.monotonic(), skills)
@@ -662,7 +724,10 @@ class LearnAgent:
         except (TypeError, ValueError):
             learned_label = "unbekannt"
         name = meta.get("topic") or skill_dir.name
-        return f"[SKILL-KONTEXT: {name} — gelernt am {learned_label}]\n{body}"
+        return (
+            f"[SKILL-KONTEXT: {name} — gelernt am {learned_label}; eigene Recherche, "
+            f"{ASSESSMENT_LABEL}, keine bestätigten Fakten]\n{body}"
+        )
 
     def _ensure_pinned_loaded(self) -> None:
         """Einmal pro Prozess: welche Skills waren beim letzten Lauf aktiviert
@@ -852,10 +917,13 @@ class LearnAgent:
     # ------------------------------------------------------------------
     async def start_learning_session(
         self, topic: str, duration_minutes: float | None = None, depth: str = "standard",
+        sources=None, mode: str = "settings", result_type: str = "summary",
     ) -> dict:
         """Startet eine Lern-Session im Hintergrund und gibt SOFORT zurück:
         {"ok", "message", "session"}. Es läuft höchstens eine Session gleichzeitig
-        (die lokalen Modelle würden sich sonst gegenseitig ausbremsen)."""
+        (die lokalen Modelle würden sich sonst gegenseitig ausbremsen).
+        sources: erlaubte Quellenarten (SOURCE_KINDS, None = alle), mode: "settings"
+        oder "local", result_type: RESULT_TYPES (Zieldatei E.4)."""
         if not self.enabled:
             return {"ok": False, "message": "Der Lernmodus ist ausgeschaltet (learn.enabled in settings.json)."}
         topic = _clean_topic(topic or "") or (topic or "").strip()
@@ -863,6 +931,10 @@ class LearnAgent:
             return {"ok": False, "message": "Was soll ich lernen? Sag mir ein Thema."}
         if self._skills_root() is None:
             return {"ok": False, "message": "Ohne Obsidian-Vault kann ich nichts dauerhaft lernen (memory.vault_path fehlt)."}
+        allowed = normalize_sources(sources)
+        if not allowed:
+            return {"ok": False, "message": "Ohne erlaubte Quelle kann ich nichts recherchieren. Wähle mindestens eine Quelle."}
+        mode, result_type = normalize_mode(mode), normalize_result_type(result_type)
         minutes = float(duration_minutes) if duration_minutes else self.default_minutes
         minutes = max(MIN_MINUTES, min(self.max_minutes, minutes))
         depth = normalize_depth(depth)
@@ -871,7 +943,7 @@ class LearnAgent:
             if current is not None and current.status in ACTIVE_STATES:
                 rest = duration_label(max(1.0, current.remaining_seconds() / 60))
                 if self.task_manager is not None and self.pending is None:
-                    self.pending = (topic, duration_minutes, depth)
+                    self.pending = (topic, duration_minutes, depth, allowed, mode, result_type)
                     return {
                         "ok": True, "queued": True,
                         "message": f"Ich lerne gerade schon {current.topic} (noch etwa {rest}). „{topic}“ habe ich "
@@ -888,12 +960,13 @@ class LearnAgent:
             session = LearnSession(
                 id=uuid.uuid4().hex[:10], topic=topic, slug=_slugify(topic) or "skill", depth=depth,
                 duration_minutes=minutes, started_at=time.time(), started_mono=now_mono,
-                deadline_mono=now_mono + minutes * 60.0,
+                deadline_mono=now_mono + minutes * 60.0, sources=allowed, mode=mode, result_type=result_type,
             )
             self.session = session
         await asyncio.to_thread(self._write_session_file, session)
         self_optimize.log_event(
             "learn_session", event="started", session_id=session.id, topic=topic, depth=depth, duration_minutes=minutes,
+            sources=list(allowed), mode=mode, result_type=result_type,
         )
         loop = asyncio.get_running_loop()
         if self._loop is None:
@@ -911,7 +984,8 @@ class LearnAgent:
         return {
             "ok": True,
             "message": f"Ich starte jetzt mit dem Lernen von {topic}. "
-                       f"Du bekommst in {duration_label(minutes)} eine Zusammenfassung.",
+                       + (f"Du bekommst in {duration_label(minutes)} eine Zusammenfassung." if result_type == "summary"
+                          else f"Du bekommst in {duration_label(minutes)} das Ergebnis als {RESULT_TYPES[result_type]}."),
             "session": session.to_public(),
         }
 
@@ -977,10 +1051,10 @@ class LearnAgent:
         pending, self.pending = self.pending, None
         if pending is None:
             return
-        topic, minutes, depth = pending
+        topic, minutes, depth, *options = pending
 
         async def start() -> None:
-            result = await self.start_learning_session(topic, minutes, depth)
+            result = await self.start_learning_session(topic, minutes, depth, *options)
             if self.speak_fn is not None and result.get("message"):
                 try:
                     self.speak_fn(result["message"])
@@ -1147,9 +1221,12 @@ class LearnAgent:
         search_deadline = time.monotonic() + time_budget_seconds * 0.45
         used = set(session.used_urls) if session else set()
         sources: list[dict] = []
+        allowed = set(session.sources) if session else set(SOURCE_KINDS)
+        search_kinds = allowed & {"wikipedia", "fach", "web"}
 
         agent = self.web_research_agent
-        if agent is not None and getattr(agent, "enabled", False) and not (session and session.browser_blocked):
+        if ("web" in allowed and agent is not None and getattr(agent, "enabled", False)
+                and not (session and session.browser_blocked)):
             try:
                 found = await asyncio.wait_for(
                     asyncio.to_thread(agent.collect_sources, f"{query_en}", max_sources, search_deadline),
@@ -1162,15 +1239,20 @@ class LearnAgent:
             except asyncio.TimeoutError:
                 logger.debug("Browser-Quellensuche für '%s' zu langsam", subtopic)
 
-        if len(sources) < max_sources and time.monotonic() < search_deadline:
+        if search_kinds and len(sources) < max_sources and time.monotonic() < search_deadline:
+            # nur eingeschränkt mitgeben — sonst bleibt der Aufruf wie bisher
+            restrict = {} if search_kinds == {"wikipedia", "fach", "web"} else {"allowed": frozenset(search_kinds)}
             found = await asyncio.to_thread(
                 self.web_search.gather, subtopic, max_sources - len(sources), search_deadline,
                 min(depth_cfg["chars"], MAX_EXTRACT_CHARS // max(1, max_sources)),
                 query_en, session.domain if session else "allgemein", used | {s["url"] for s in sources},
+                **restrict,
             )
             sources.extend(found)
 
-        if self._perplexity_usable() and deadline - time.monotonic() > 25:
+        # Perplexity ist ein Cloud-Dienst: nur wenn erlaubt und nicht „nur lokal“ (E.4)
+        if ("perplexity" in allowed and not (session and session.mode == "local")
+                and self._perplexity_usable() and deadline - time.monotonic() > 25):
             answer = await self._ask_perplexity(topic, subtopic, min(20.0, (deadline - time.monotonic()) * 0.3), session)
             if answer:
                 sources.append(answer)
@@ -1195,6 +1277,7 @@ class LearnAgent:
             "Antworte auf Deutsch, genau in diesem Format:\n"
             "KERNPUNKTE:\n- <Kernaussage>\n(4 bis 7 Punkte)\n"
             "DETAILS:\n<2 bis 3 kurze Absätze mit den wichtigsten Erklärungen, Beispielen und Zusammenhängen>\n"
+            "WIDERSPRÜCHE:\n- <wo sich Quellen widersprechen, mit Quellennummern> (sonst „- keine“)\n"
             "QUELLEN:\n1: gut | schwach | unpassend\n(eine Zeile pro Quelle)"
         )
         text = await self._llm(
@@ -1250,9 +1333,11 @@ class LearnAgent:
         return out
 
     def _parse_extraction(self, text: str, sources: list[dict]) -> dict:
-        headers = ("KERNPUNKTE", "DETAILS", "QUELLEN")
+        headers = ("KERNPUNKTE", "DETAILS", "WIDERSPRÜCHE", "WIDERSPRUECHE", "QUELLEN")
         key_points = _bullets(_section(text, "KERNPUNKTE", headers))
         details = _section(text, "DETAILS", headers)
+        conflict_block = _section(text, "WIDERSPRÜCHE", headers) or _section(text, "WIDERSPRUECHE", headers)
+        contradictions = [c for c in _bullets(conflict_block) if not re.match(r"(?i)^(keine|none|-)\b", c)][:5]
         ratings: dict[int, str] = {}
         for m in re.finditer(r"(?im)^\s*\[?(\d+)\]?\s*[:.)\-]\s*\**\s*(gut|schwach|unpassend|irrelevant)", _section(text, "QUELLEN", headers)):
             ratings[int(m.group(1))] = m.group(2).lower()
@@ -1263,13 +1348,14 @@ class LearnAgent:
             # Modell hat das Format ignoriert — der Text selbst ist dann die Auswertung.
             details = text.strip()
             key_points = [_first_sentences(p, 1, 240) for p in details.split("\n\n")[:4] if p.strip()]
-        details = re.sub(r"(?i)\b(?:KERNPUNKTE|QUELLEN)\s*:.*", "", details, flags=re.S).strip()
+        details = re.sub(r"(?i)\b(?:KERNPUNKTE|QUELLEN|WIDERSPR(?:Ü|UE)CHE)\s*:.*", "", details, flags=re.S).strip()
         return {
             "key_points": key_points[:8],
             "details": details,
             "sources": kept or sources,
             "complete": bool(key_points or details),
             "note": "" if kept else "Quellen nur eingeschränkt passend",
+            "contradictions": contradictions,
         }
 
     @staticmethod
@@ -1284,6 +1370,7 @@ class LearnAgent:
             "sources": sources,
             "complete": False,
             "note": note,
+            "contradictions": [],
         }
 
     # ------------------------------------------------------------------
@@ -1315,9 +1402,12 @@ class LearnAgent:
         # die Deadline der Session wird so auch bei einem hängenden Aufruf gehalten.
         hard_limit = timeout + max(0.0, min(3.0, SAVE_MARGIN_SECONDS - 2.0))
 
+        # „nur lokal“ (E.4): keine Cloud-Kette, auch nicht als Rückfall; sonst entscheidet die Datenschleuse
+        local = {"local_only": True} if session is not None and session.mode == "local" else {}
+
         def _call():
             result = self.router.ask(system, [{"role": "user", "content": prompt}], task_type="learn",
-                                     timeout_seconds=timeout)
+                                     timeout_seconds=timeout, **local)
             return result, self._usage_for(result.get("source") if isinstance(result, dict) else None)
 
         try:
@@ -1354,8 +1444,11 @@ class LearnAgent:
         cards = 8 if remaining >= FULL_SYNTHESIS_SECONDS else 5
         overview = "\n\n".join(
             f"## {name}\n" + "\n".join(f"- {p}" for p in result.get("key_points", [])[:7])
+            + "".join(f"\n- Widerspruch: {c}" for c in result.get("contradictions", [])[:3])
             for name, result in all_research_results.items() if result.get("key_points")
         )
+        instruction = _RESULT_INSTRUCTIONS.get(session.result_type)
+        result_part = (f"ERGEBNIS:\n<{RESULT_TYPES[session.result_type]}: {instruction}>\n" if instruction else "")
         prompt = (
             f'Lernthema: "{topic}". Du hast dazu recherchiert — hier die Ergebnisse je Unterthema:\n\n{overview}\n\n'
             "Erstelle daraus eine zusammenhängende Wissensbasis auf Deutsch, NUR aus diesen Ergebnissen, nichts erfinden.\n"
@@ -1364,7 +1457,9 @@ class LearnAgent:
             "SCHLÜSSELKONZEPTE:\n- **<Begriff>**: <ein Satz Erklärung>\n(5 bis 8 Konzepte)\n"
             "KATEGORIE: <ein Wort, z.B. Programmierung, Physik, Finanzen>\n"
             "TAGS: <3 bis 5 kurze Schlagwörter, kommagetrennt>\n"
-            f"KARTEIKARTEN:\nF: <Frage>\nA: <Antwort>\n({cards} Frage-Antwort-Paare)"
+            f"KARTEIKARTEN:\nF: <Frage>\nA: <Antwort>\n({cards} Frage-Antwort-Paare)\n"
+            f"{result_part}"
+            "UNSICHERHEITEN:\n- <was die Quellen offen lassen oder nur schwach belegen> (1 bis 4 Punkte, sonst „- keine“)"
         )
         session.status, session.phase_label = "synthesizing", "Wissen wird zusammengefasst"
         self._broadcast_progress(session)
@@ -1375,7 +1470,7 @@ class LearnAgent:
         return self._merge_llm_synthesis(knowledge, text)
 
     def _mechanical_knowledge(self, topic: str, results: dict, session: LearnSession | None) -> dict:
-        details, sources, key_points = [], [], []
+        details, sources, key_points, contradictions = [], [], [], []
         status_by_name = {s["name"]: s for s in (session.subtopics if session else [])}
         for name, result in results.items():
             info = status_by_name.get(name, {})
@@ -1385,6 +1480,7 @@ class LearnAgent:
                 "note": result.get("note") or info.get("note", ""),
             })
             key_points.extend(result.get("key_points", [])[:2])
+            contradictions.extend({"subtopic": name, "text": c} for c in result.get("contradictions", []))
             for source in result.get("sources", []):
                 sources.append({
                     "title": source.get("title", ""), "url": source.get("url", ""),
@@ -1410,12 +1506,18 @@ class LearnAgent:
             "tags": [t for t in (_tag(w) for w in _content_words(topic)) if t][:4],
             "category": {"technik": "technik", "wissenschaft": "wissenschaft", "wirtschaft": "wirtschaft"}.get(domain, "wissen"),
             "synthesis": "mechanical",
+            "contradictions": contradictions[:10],
+            "uncertainties": [],   # Modell-Einschätzung; die nachprüfbaren kommen in _finish dazu
+            "result": "",          # Ergebnisart außer Zusammenfassung (E.4)
         }
 
     @staticmethod
     def _merge_llm_synthesis(knowledge: dict, text: str) -> dict:
-        headers = ("ZUSAMMENFASSUNG", "SCHLÜSSELKONZEPTE", "SCHLUESSELKONZEPTE", "KATEGORIE", "TAGS", "KARTEIKARTEN")
+        headers = ("ZUSAMMENFASSUNG", "SCHLÜSSELKONZEPTE", "SCHLUESSELKONZEPTE", "KATEGORIE", "TAGS", "KARTEIKARTEN",
+                   "ERGEBNIS", "UNSICHERHEITEN")
         summary = _section(text, "ZUSAMMENFASSUNG", headers)
+        result_text = _section(text, "ERGEBNIS", headers)
+        doubts = [d for d in _bullets(_section(text, "UNSICHERHEITEN", headers)) if not re.match(r"(?i)^(keine|none)\b", d)]
         concepts_block = _section(text, "SCHLÜSSELKONZEPTE", headers) or _section(text, "SCHLUESSELKONZEPTE", headers)
         concepts = []
         for item in _bullets(concepts_block):
@@ -1447,6 +1549,10 @@ class LearnAgent:
             merged["tags"] = [t for t in tags if t][:6] or knowledge["tags"]
         if len(cards) >= 3:
             merged["flashcards"] = (cards + [c for c in knowledge["flashcards"] if c not in cards])[:10]
+        if len(result_text) >= 40:
+            merged["result"] = result_text
+        if doubts:
+            merged["uncertainties"] = list(knowledge.get("uncertainties", [])) + doubts[:4]
         return merged
 
     # ------------------------------------------------------------------
@@ -1476,6 +1582,7 @@ class LearnAgent:
         session.status, session.phase_label = "saving", "Skill wird gespeichert"
         self._broadcast_progress(session)
         incomplete = [s["name"] for s in session.subtopics if s["status"] != "done"]
+        self._complete_assessment(session, knowledge)
         final_status = "cancelled" if cancelled else ("partial" if incomplete else "complete")
         metadata = self._session_metadata(session, knowledge, final_status, incomplete)
         await asyncio.to_thread(self._save_skill_to_vault, session.topic, knowledge, metadata)
@@ -1487,6 +1594,45 @@ class LearnAgent:
         await asyncio.to_thread(self._project_skill, session.topic, metadata)
         duration_actual = time.monotonic() - session.started_mono
         await self._notify_completion(session.topic, knowledge["summary"], duration_actual, session=session, knowledge=knowledge)
+
+    @staticmethod
+    def _complete_assessment(session: LearnSession, knowledge: dict) -> None:
+        """E.4: nachprüfbare Unsicherheiten vor die Modell-Einschätzung stellen und
+        eine fehlende Ergebnisart mechanisch aus dem Recherchierten bauen (nichts erfunden)."""
+        found = []
+        for sub in session.subtopics:
+            if sub["status"] != "done":
+                found.append(f"{sub['name']}: nicht fertig recherchiert" + (f" ({sub['note']})" if sub.get("note") else ""))
+            elif int(sub.get("sources") or 0) <= 1:
+                found.append(f"{sub['name']}: nur eine Quelle — nicht gegengeprüft")
+        weak = [s["title"] for s in knowledge.get("sources", []) if s.get("quality") == "schwach"]
+        if weak:
+            found.append("Schwach bewertete Quellen: " + ", ".join(weak[:3]))
+        if knowledge.get("synthesis") != "llm":
+            found.append("Ohne Modell-Auswertung zusammengesetzt — Auszüge aus den Quellen, nicht geprüft")
+        merged: list[str] = []
+        for item in found + list(knowledge.get("uncertainties", [])):
+            if item and item not in merged:
+                merged.append(item)
+        knowledge["uncertainties"] = merged[:10]
+        knowledge.setdefault("contradictions", [])
+        kind = session.result_type
+        if kind == "summary" or knowledge.get("result"):
+            return
+        details = [d for d in knowledge.get("details", []) if d.get("key_points") or d.get("text")]
+        if kind == "plan":
+            lines = [f"{i}. {d['subtopic']}: " + (d["key_points"][0] if d.get("key_points") else "Grundlagen lesen")
+                     for i, d in enumerate(details, start=1)]
+        elif kind == "glossary":
+            lines = [f"- **{c['name']}**: {c['explanation']}" for c in knowledge.get("key_concepts", [])]
+        elif kind == "exercises":
+            lines = [f"{i}. {c['q']}" for i, c in enumerate(knowledge.get("flashcards", [])[:6], start=1)]
+            if lines:
+                lines.append("\nLösungen stehen in den Karteikarten.")
+        else:  # report
+            lines = [f"**{d['subtopic']}.** " + (_first_sentences(d.get("text", ""), 3, 600)
+                                                    or " ".join(d.get("key_points", [])[:3])) for d in details]
+        knowledge["result"] = "\n".join(lines).strip()
 
     def _project_skill(self, topic: str, metadata: dict) -> None:
         """Builder Projection System (2026-10-29): die abgeschlossene Session aufs Display — overview.md als Dokument,
@@ -1543,6 +1689,14 @@ class LearnAgent:
             "key_concepts": [c["name"] for c in knowledge["key_concepts"]],
             "synthesis": knowledge["synthesis"],
             "notes": list(session.notes),
+            # E.4 / 8.1: Recherche ist Einschätzung, kein bestätigter Fakt — geht nicht ins Faktengedächtnis
+            "assessment": ASSESSMENT_LABEL,
+            "confirmed": False,
+            "result_type": session.result_type,
+            "sources_allowed": list(session.sources),
+            "mode": session.mode,
+            "uncertainties": list(knowledge.get("uncertainties", [])),
+            "contradictions": list(knowledge.get("contradictions", [])),
         }
 
     def _save_skill_to_vault(self, topic: str, synthesized_knowledge: dict, session_metadata: dict) -> dict:
@@ -1575,13 +1729,27 @@ class LearnAgent:
         if session_metadata["status"] != "complete":
             reason = "abgebrochen" if session_metadata["status"] == "cancelled" else "Zeit abgelaufen"
             warning = f"\n> [!warning] Unvollständig ({reason}): {', '.join(incomplete) or '—'}\n"
+        result_type = normalize_result_type(session_metadata.get("result_type"))
+        allowed = [SOURCE_KINDS[s] for s in session_metadata.get("sources_allowed", list(SOURCE_KINDS)) if s in SOURCE_KINDS]
+        mode = MODES[normalize_mode(session_metadata.get("mode"))]
+        result_section = (f"## {RESULT_TYPES[result_type]}\n{(k.get('result') or '').strip() or '- (nichts auswertbar)'}\n\n"
+                          if result_type != "summary" else "")
+        doubt_lines = "\n".join(f"- {u}" for u in k.get("uncertainties", [])) or "- keine erkannt"
+        conflict_lines = "\n".join(f"- {c['subtopic']}: {c['text']}" for c in k.get("contradictions", [])) or "- keine erkannt"
         overview = (
             f"# {topic} — Trinity Skill\n"
             f"*Gelernt am: {learned.strftime('%d.%m.%Y')} | Dauer: {minutes}min | Tiefe: {session_metadata['depth']}*\n"
             f"{warning}\n"
+            f"> [!note] {ASSESSMENT_LABEL}\n"
+            "> Eigene Recherche, nicht bestätigt: keine bestätigten Fakten, geht nicht ins Faktengedächtnis.\n\n"
+            f"*Ergebnisart: {RESULT_TYPES[result_type]} | Erlaubte Quellen: {', '.join(allowed) or '—'} | "
+            f"Betriebsmodell: {mode}*\n\n"
             f"## Zusammenfassung\n{k['summary'].strip()}\n\n"
+            f"{result_section}"
             f"## Schlüsselkonzepte\n{concept_lines}\n\n"
             f"## Kernpunkte\n{point_lines}\n\n"
+            f"## Unsicherheiten\n{doubt_lines}\n\n"
+            f"## Widersprüche\n{conflict_lines}\n\n"
             f"Siehe auch: [[{rel}/details|Details]] · [[{rel}/flashcards|Karteikarten]] · [[{rel}/sources|Quellen]]\n\n"
             f"## Tags\n{tags}\n"
         )
@@ -1679,6 +1847,7 @@ class LearnAgent:
         telegram_text = (
             f"🎓 Skill erworben: {topic}\n⏱ {minutes} min · Tiefe: {DEPTHS[session.depth]['label'] if session else ''}"
             + (f"\n⚠️ Unvollständig: {', '.join(incomplete)}" if incomplete else "")
+            + f"\n{ASSESSMENT_LABEL}: eigene Recherche, nicht bestätigt"
             + f"\n\n{summary.strip()[:1800]}\n\nWas ich jetzt kann:\n{can_do}"
         )
         await asyncio.to_thread(self._send_telegram, telegram_text[:3900])
@@ -1691,6 +1860,12 @@ class LearnAgent:
             "incomplete_subtopics": incomplete,
             "duration_minutes": minutes,
             "learned_at": datetime.now().isoformat(timespec="seconds"),
+            "assessment": ASSESSMENT_LABEL,
+            "result_type": session.result_type if session else "summary",
+            "result_label": RESULT_TYPES[session.result_type if session else "summary"],
+            "uncertainties": list(knowledge.get("uncertainties", []))[:5],
+            "contradictions": [c["text"] if isinstance(c, dict) else str(c)
+                               for c in knowledge.get("contradictions", [])][:3],
         }
         self.last_result = result
         self._broadcast({"type": "learn_complete", **result})

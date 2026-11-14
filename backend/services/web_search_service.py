@@ -423,16 +423,21 @@ class WebSearchService:
         english_query: str | None = None,
         domain: str = "allgemein",
         exclude_urls: set[str] | None = None,
+        allowed: frozenset[str] | None = None,
     ) -> list[dict]:
         """Sammelt bis zu `max_sources` Text-Quellen für EINE Suchanfrage:
         Wikipedia (je Sprache der beste, noch nicht genutzte Treffer), dann —
         je nach `domain` — Stack Overflow (technik) bzw. arXiv (wissenschaft),
         zuletzt DuckDuckGo-Treffer (nur solange DDG nicht als Bot blockt).
         `exclude_urls`: schon in dieser Lern-Session genutzte Quellen.
+        `allowed`: erlaubte Quellenarten ("wikipedia", "fach", "web"; None = alle) —
+        sind nur Fachquellen erlaubt, werden beide unabhängig von `domain` befragt.
         Bricht ab, sobald die Deadline (time.monotonic()) erreicht ist."""
         sources: list[dict] = []
         used = set(exclude_urls or ())
         en_query = (english_query or query).strip()
+        allow = frozenset(("wikipedia", "fach", "web")) if allowed is None else frozenset(allowed)
+        fach_only = allow == {"fach"}
 
         def out_of_time() -> bool:
             return deadline is not None and time.monotonic() >= deadline - 1.0
@@ -445,7 +450,7 @@ class WebSearchService:
                 used.add(source["url"])
                 sources.append(source)
 
-        for lang in self.languages:
+        for lang in self.languages if "wikipedia" in allow else ():
             if full():
                 break
             search_query = query if lang == "de" else en_query
@@ -457,20 +462,20 @@ class WebSearchService:
                     add(self._source(hit["title"], hit["url"], text, hit["origin"]))
                     break
 
-        if not full() and domain == "technik":
+        if not full() and "fach" in allow and (domain == "technik" or fach_only):
             for source in self.stackexchange_answers(en_query, limit=2, deadline=deadline):
                 if full():
                     break
                 source["text"] = source["text"][:max_chars]
                 add(source)
 
-        if not full() and domain == "wissenschaft":
+        if not full() and "fach" in allow and (domain == "wissenschaft" or fach_only):
             for source in self.arxiv_search(en_query, limit=2, deadline=deadline):
                 if full():
                     break
                 add(source)
 
-        if not full() and not self.ddg_blocked:
+        if not full() and "web" in allow and not self.ddg_blocked:
             for hit in self.duckduckgo_search(en_query, limit=max_sources * 2, deadline=deadline):
                 if full():
                     break

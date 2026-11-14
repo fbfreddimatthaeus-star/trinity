@@ -14,8 +14,8 @@
   - Workspace: alle Module außer den Ansichten fremder Apps.
 - **Plan:** Anhang E in 12 Schritten. Schritt 0 ist der Abgleich (Verlauf → „2026-11-13 — Abgleich“), danach folgen 1–11 mit je einem Commit. Der Stopppunkt ist Schritt 11 (Abnahme E.8).
 - **Was für 1.0 außerhalb von Anhang E fehlt, liegt weiter bei dir** (siehe „Stand 2026-11-12“).
-- **Erledigt:** Schritt 0 (Abgleich, v5.4 committet), Schritt 1 (Privacy-Panel, Rail „Workspace“, Memory-Leer-Zustand), Schritt 2 (Audio-Mute mit zwei Tasten), Schritt 3 (Models-Panel: Betriebsmodell, Status je Dienst, letzter Test), Schritt 4 (Ziele: geplant, Priorität, Erinnerungs-Takt, Ruhezeiten, messbares Ergebnis).
-- **Nächster Schritt:** Schritt 5 — Skills-Lernjob (E.4): erlaubte Quellen, Betriebsmodus nur durch die Schleuse, Ergebnisart; Ergebnis mit Unsicherheiten und Widersprüchen, gekennzeichnet als „Einschätzung“.
+- **Erledigt:** Schritt 0 (Abgleich, v5.4 committet), Schritt 1 (Privacy-Panel, Rail „Workspace“, Memory-Leer-Zustand), Schritt 2 (Audio-Mute mit zwei Tasten), Schritt 3 (Models-Panel: Betriebsmodell, Status je Dienst, letzter Test), Schritt 4 (Ziele: geplant, Priorität, Erinnerungs-Takt, Ruhezeiten, messbares Ergebnis), Schritt 5 (Skills-Lernauftrag: Quellen, Betriebsmodell, Ergebnisart, Einschätzung).
+- **Nächster Schritt:** Schritt 6 — Meldungen (E.7): Priorität niedrig/normal/hoch, Verlauf über Neustart in `memory/notices.json` (max. 200), Präferenzen (Mindeststufe, Telegram je Priorität), Activity nutzt denselben Speicher.
 
 ## Stand 2026-11-12
 
@@ -1697,3 +1697,23 @@ Grundlage: Code-Stand `33bd4b0`, jede Zeile gegen Dateien geprüft. „Ziel“ i
   - Scan: 0 Funde. Hash von `settings.json` und `interactions.json` unverändert. `ollama ps` leer.
   - Live-Prüfung per CDP folgt gesammelt in Schritt 11.
 - **Nächster Schritt:** Schritt 5 — Skills-Lernjob (E.4): erlaubte Quellen, Betriebsmodus nur durch die Schleuse, Ergebnisart; das Ergebnis nennt Unsicherheiten und Widersprüche und ist als „Einschätzung“ gekennzeichnet.
+
+### 2026-11-14 — Skills-Lernauftrag: erlaubte Quellen, Betriebsmodell, Ergebnisart, Einschätzung (Anhang E, Schritt 5)
+
+- **Skills (E.4), IMPLEMENTIERT.** `learn_agent.py` erweitert, keine zweite Engine.
+  - **Erlaubte Quellen** je Lernauftrag: Wikipedia, Fachquellen (Stack Overflow, arXiv), freie Websuche, Perplexity. Im Panel als Kästchen, alle an. Ohne Quelle startet nichts („Bitte mindestens eine Quelle erlauben.“, auch im Backend abgelehnt). `web_search_service.gather` fragt nur die erlaubten Quellen. Der Browser läuft nur bei „freie Websuche“.
+  - **Betriebsmodell** je Auftrag: „wie eingestellt“ (die Datenschleuse entscheidet wie bisher) oder „nur lokal“ (Router mit `local_only=True`, kein Perplexity).
+  - **Ergebnisart:** Zusammenfassung, Lernplan, Glossar, Übungen oder Bericht. Sie steht in der Übersicht als eigener Abschnitt. Liefert das Modell keinen, baut Trinity ihn mechanisch aus den Teilthemen und Kernbegriffen.
+  - **Einschätzung:** Jedes Ergebnis ist als „Einschätzung“ gekennzeichnet (Übersicht im Vault, Meta-Datei mit `confirmed: false`, Panel-Karte, Liste, Telegram, Kontext). Es geht nicht ins Faktengedächtnis (8.1). Die Übersicht hat die Abschnitte „Unsicherheiten“ und „Widersprüche“, die Liste zählt beide.
+  - Ein Lernauftrag gibt keine zusätzlichen Rechte (Hinweis im Panel).
+- **Annahmen:**
+  - „Nur Fachquellen“ fragt Stack Exchange und arXiv.
+  - Sprachbefehle („lerne …“) behalten die Standardwerte: alle Quellen, „wie eingestellt“, Zusammenfassung.
+  - Ein wartender Auftrag (während ein anderer läuft) behält seine Optionen.
+- **Tests:**
+  - Backend: 3370 passed, 1 skipped (+26 in `test_learn_e4.py`). Geprüft: Normalisierung, leere Quellen abgelehnt, wartender Auftrag behält Optionen, Quellen-Matrix von `gather`, Browser nur bei Websuche, Perplexity nur wenn erlaubt und nicht lokal, `local_only` im lokalen Modus, Widersprüche aus der Antwort, Einschätzung in Übersicht/Meta/Meldung/Telegram/Kontext/Liste, Überschriften je Ergebnisart, WS `learn_start` bereinigt Eingaben.
+  - Electron: 473/473 (+1: Aufbau und Nachricht des Skills-Panels).
+  - Stub-Lauf des Panels: ohne Quelle wird nichts gesendet; Payload mit Quellen, Modell und Ergebnisart; Session-Zeile und Abschluss-Karte zeigen Einschätzung, Unsicherheit und Widerspruch.
+  - Scan: 0 Funde. Hash von `settings.json` und `interactions.json` unverändert. `ollama ps` leer.
+  - Live-Prüfung per CDP folgt gesammelt in Schritt 11.
+- **Nächster Schritt:** Schritt 6 — Meldungen (E.7): Priorität niedrig/normal/hoch, Verlauf über Neustart in `memory/notices.json` (max. 200), Präferenzen (Mindeststufe, Telegram je Priorität); Freigaben werden nie umgangen; Activity nutzt denselben Speicher.
