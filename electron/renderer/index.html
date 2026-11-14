@@ -253,6 +253,8 @@
   .sp-status{font-size:12px;line-height:17px;color:var(--text-muted);min-height:1em;}
   .sp-status.ok{color:var(--accent-hi);}
   .sp-status.err{color:var(--danger);}
+  .sp-status.warn{color:var(--text);border-left:2px solid var(--accent);padding-left:8px;margin-bottom:10px;}
+  #side-panel:focus-visible{outline:2px solid var(--accent);outline-offset:-2px;}
   .sp-card{border:1px solid var(--line-card);border-radius:var(--r-card);padding:10px 12px;background:var(--surface);display:flex;flex-direction:column;gap:7px;}
   .sp-card-title{font:500 13px/18px var(--font-sans);color:var(--text);overflow-wrap:anywhere;}
   .sp-avatar{width:36px;height:36px;border-radius:50%;object-fit:cover;border:1px solid var(--line-card);flex-shrink:0;}
@@ -844,7 +846,7 @@
       </aside>
 
       <!-- Seiten-Panel der linken Sidebar (Inhalt baut panels.js per DOM auf, nie per innerHTML). -->
-      <section id="side-panel" role="dialog" aria-modal="false" aria-labelledby="side-panel-title" hidden>
+      <section id="side-panel" role="dialog" aria-modal="false" aria-labelledby="side-panel-title" tabindex="-1" hidden>
         <div class="sp-head">
           <div class="sp-grow">
             <div class="sp-title" id="side-panel-title"></div>
@@ -1028,6 +1030,7 @@
   <script src="builder-view.js"></script>
   <script src="projection-view.js"></script>
   <script src="workspace-view.js"></script>
+  <script src="keyboard-nav.js"></script>
   <script src="panels.js"></script>
   <script src="panel-models.js"></script>
   <script src="panel-connect.js"></script>

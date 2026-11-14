@@ -102,10 +102,21 @@
     const buttons = [...document.querySelectorAll(".rail [data-panel]")];
     let openId = null;
     let hideTimer = null;
+    // Anhang E.8: Fokus zurück an den Auslöser; Hinweis, wenn das Backend fehlt oder nicht antwortet
+    const ANSWER_TIMEOUT_MS = 10000;
+    let returnFocus = null;
+    let answerTimer = null;
+    let noticeEl = null;
+    let opening = false;
+    let requested = false;
 
     const ctx = {
       body: bodyEl,
-      send,
+      // merkt sich, ob das Panel beim Öffnen Daten angefragt hat (nur dann wird auf eine Antwort gewartet)
+      send: (obj) => {
+        if (opening) requested = true;
+        return send(obj);
+      },
       api,
       h,
       clear,
@@ -116,7 +127,7 @@
       formatDate,
       isOpen: (id) => openId === id,
       close: () => closePanel(),
-      openPanel: (id) => openPanel(id),
+      openPanel: (id) => openPanel(id, { focus: true }),
       appendToTranscript: options.appendToTranscript || (() => {}),
       isConnected: options.isConnected || (() => true),
       setTitle(title, subtitle) {
@@ -133,6 +144,18 @@
       }
     }
 
+    function showNotice(text) {
+      noticeEl?.remove();
+      noticeEl = h("div", { class: "sp-status warn", text, attrs: { role: "status" } });
+      bodyEl.prepend(noticeEl);
+    }
+
+    function answered() {
+      clearTimeout(answerTimer);
+      noticeEl?.remove();
+      noticeEl = null;
+    }
+
     function closePanel() {
       if (!openId) return;
       const def = registry.get(openId);
@@ -142,8 +165,15 @@
         console.error("Panel-Schließen fehlgeschlagen:", err);
       }
       openId = null;
+      answered();
       setActive(null);
       panelEl.classList.remove("open");
+      // Fokus zurück an den Knopf, der das Panel geöffnet hat — nur wenn er im Panel lag (sonst nicht wegnehmen)
+      const back = returnFocus;
+      returnFocus = null;
+      const active = document.activeElement;
+      const inPanel = !active || active === document.body || panelEl.contains(active);
+      if (inPanel && back && back.isConnected && !back.hidden) back.focus();
       clearTimeout(hideTimer);
       hideTimer = setTimeout(() => {
         if (!openId) {
@@ -153,9 +183,10 @@
       }, 230);
     }
 
-    function openPanel(id) {
+    function openPanel(id, opts = {}) {
       const def = registry.get(id);
       if (!def) return;
+      if (opts.focus && !panelEl.contains(document.activeElement)) returnFocus = document.activeElement;
       if (openId && openId !== id) {
         try {
           registry.get(openId)?.close?.(ctx);
@@ -172,21 +203,40 @@
       // Reflow erzwingen, damit die Einblend-Transition auch beim ersten Öffnen läuft
       void panelEl.offsetWidth;
       panelEl.classList.add("open");
+      answered();
+      opening = true;
+      requested = false;
       try {
         def.open(ctx);
       } catch (err) {
         console.error(`Panel "${id}" konnte nicht geöffnet werden:`, err);
         bodyEl.appendChild(h("div", { class: "sp-status err", text: "Dieses Panel konnte nicht geladen werden." }));
+      } finally {
+        opening = false;
       }
+      // Panels mit Backend-Daten bleiben ohne Verbindung oder ohne Antwort nicht stumm leer
+      if (def.messages?.length) {
+        if (!ctx.isConnected()) {
+          showNotice("Keine Verbindung zum Backend. Die Daten erscheinen, sobald Trinity wieder verbunden ist.");
+        } else if (requested) {
+          answerTimer = setTimeout(() => {
+            if (openId === id) showNotice("Keine Antwort vom Backend. Panel später erneut öffnen.");
+          }, ANSWER_TIMEOUT_MS);
+        }
+      }
+      if (opts.focus) panelEl.focus({ preventScroll: true });
     }
 
     for (const btn of buttons) {
       btn.addEventListener("click", () => {
         const id = btn.dataset.panel;
         if (openId === id) closePanel();
-        else openPanel(id);
+        else openPanel(id, { focus: true });
       });
     }
+    // Anhang E.8: Pfeiltasten in der Rail, Tab bleibt im offenen Panel (Escape schließt es)
+    window.TrinityKeyboard?.bindRail(document.querySelector(".rail"));
+    window.TrinityKeyboard?.bindTrap(panelEl);
     closeBtn?.addEventListener("click", closePanel);
     document.addEventListener("keydown", (e) => {
       if (e.key === "Escape" && openId) closePanel();
@@ -199,9 +249,10 @@
       // Jede WS-Nachricht läuft hier durch; ein Panel reagiert nur auf seine Typen.
       handleMessage(data) {
         let handled = false;
-        for (const [, def] of registry) {
+        for (const [pid, def] of registry) {
           if (!def.messages || !def.messages.includes(data.type)) continue;
           handled = true;
+          if (pid === openId) answered();
           try {
             def.onMessage?.(data, ctx);
           } catch (err) {

@@ -14,8 +14,8 @@
   - Workspace: alle Module außer den Ansichten fremder Apps.
 - **Plan:** Anhang E in 12 Schritten. Schritt 0 ist der Abgleich (Verlauf → „2026-11-13 — Abgleich“), danach folgen 1–11 mit je einem Commit. Der Stopppunkt ist Schritt 11 (Abnahme E.8).
 - **Was für 1.0 außerhalb von Anhang E fehlt, liegt weiter bei dir** (siehe „Stand 2026-11-12“).
-- **Erledigt:** Schritt 0 (Abgleich, v5.4 committet), Schritt 1 (Privacy-Panel, Rail „Workspace“, Memory-Leer-Zustand), Schritt 2 (Audio-Mute mit zwei Tasten), Schritt 3 (Models-Panel: Betriebsmodell, Status je Dienst, letzter Test), Schritt 4 (Ziele: geplant, Priorität, Erinnerungs-Takt, Ruhezeiten, messbares Ergebnis), Schritt 5 (Skills-Lernauftrag: Quellen, Betriebsmodell, Ergebnisart, Einschätzung), Schritt 6 (Meldungen: Priorität, Verlauf über Neustarts, Präferenzen, Sicherheitsereignisse), Schritt 7 (Connections-Kontakte im Vault, Zugriff „keiner“, Trinity↔Trinity geplant), Schritt 8 (Workspace im HUD mit Modulen und angekündigtem Wechsel zu 3D), Schritt 9 (Core als ruhiges Partikel-Netz, Stil-Schalter Partikel/Linien/aus).
-- **Nächster Schritt:** Schritt 10 — Bedienbarkeit (E.8): Pfeiltasten in der Rail, Fokusfalle und Fokusrückgabe im Panel, Leer- und Fehlerzustände, automatischer Nav-/Fokus-Test.
+- **Erledigt:** Schritt 0 (Abgleich, v5.4 committet), Schritt 1 (Privacy-Panel, Rail „Workspace“, Memory-Leer-Zustand), Schritt 2 (Audio-Mute mit zwei Tasten), Schritt 3 (Models-Panel: Betriebsmodell, Status je Dienst, letzter Test), Schritt 4 (Ziele: geplant, Priorität, Erinnerungs-Takt, Ruhezeiten, messbares Ergebnis), Schritt 5 (Skills-Lernauftrag: Quellen, Betriebsmodell, Ergebnisart, Einschätzung), Schritt 6 (Meldungen: Priorität, Verlauf über Neustarts, Präferenzen, Sicherheitsereignisse), Schritt 7 (Connections-Kontakte im Vault, Zugriff „keiner“, Trinity↔Trinity geplant), Schritt 8 (Workspace im HUD mit Modulen und angekündigtem Wechsel zu 3D), Schritt 9 (Core als ruhiges Partikel-Netz, Stil-Schalter Partikel/Linien/aus), Schritt 10 (Tastatur in Rail und Panel, Hinweis ohne Backend).
+- **Nächster Schritt:** Schritt 11 — Abnahme E.8: CDP-Durchlauf durch alle Nav-Einträge mit Screenshots, keine doppelten Settings, Schlussbericht mit Kennzeichnungen (Stopppunkt).
 
 ## Stand 2026-11-12
 
@@ -1905,3 +1905,30 @@ Grundlage: Code-Stand `33bd4b0`, jede Zeile gegen Dateien geprüft. „Ziel“ i
   - Fokusfalle und Fokusrückgabe im Panel.
   - Leer- und Fehlerzustände in jedem Panel.
   - Automatischer Test: jeder Nav-Eintrag öffnet eine echte Seite oder ist als geplant markiert, mit aria-label und Fokus.
+
+### 2026-11-14 — Bedienbarkeit: Tastatur in Rail und Panel, Hinweis ohne Backend (Anhang E, Schritt 10)
+
+- **Tastatur (E.8), IMPLEMENTIERT.** Neues Modul `electron/renderer/keyboard-nav.js` (`TrinityKeyboard`), geladen vor `panels.js`.
+  - **Rail:** ↓/↑ wandern durch die sichtbaren Knöpfe und laufen am Ende herum. Pos1/Ende springen zum ersten/letzten. Versteckte und deaktivierte Knöpfe werden übersprungen. Mit Alt, Strg oder Win bleibt die Taste frei.
+  - **Panel öffnen:** Klick oder Enter auf einen Rail-Knopf setzt den Fokus ins Panel (`#side-panel` hat `tabindex="-1"` und einen sichtbaren Fokusrahmen). Dasselbe gilt für „Im …-Panel öffnen“ aus anderen Panels.
+  - **Tab im Panel:** Tab läuft vom letzten Element zum ersten, Umschalt+Tab vom ersten zum letzten. Escape schließt das Panel wie bisher.
+  - **Panel schließen:** Der Fokus geht an den Knopf zurück, der das Panel geöffnet hat. Das passiert nur, wenn der Fokus vorher im Panel lag. Wer schon woanders tippt, behält seinen Fokus.
+  - Das Neu-Laden nach dem Wiederverbinden nimmt keinen Fokus weg.
+- **Leer- und Fehlerzustände (E.8), IMPLEMENTIERT.** Gemeinsam in `panels.js` für jedes Panel mit Backend-Daten:
+  - Ohne Verbindung: „Keine Verbindung zum Backend. Die Daten erscheinen, sobald Trinity wieder verbunden ist.“
+  - Fragt das Panel beim Öffnen Daten an und kommt 10 s keine Antwort: „Keine Antwort vom Backend. Panel später erneut öffnen.“ Kommt die Antwort später doch, verschwindet der Hinweis.
+  - Panels ohne Anfrage bekommen keinen Warte-Hinweis. Die panel-eigenen Leer-Zustände (z. B. Memory-Karte, Ziele, Kontakte) bleiben.
+  - Der bestehende Fehler „Dieses Panel konnte nicht geladen werden.“ bleibt.
+- **Prüfung der Navigation:** Kein Panel ist mehr nur „Kommt bald“ (`comingSoon` ist nur noch definiert, kein Panel nutzt es). Jeder Rail-Knopf hat Tooltip, Beschriftung und `aria-pressed`. Jede statische Bedienung im HUD hat einen Namen (Text, `aria-label`, Tooltip, Platzhalter oder `<label>`).
+- **Annahmen:**
+  - Das Panel bleibt für die Maus nicht modal (`aria-modal="false"`): Chat und Core bleiben klickbar. Nur Tab bleibt im Panel; Escape ist der Weg hinaus.
+  - 10 s Wartezeit ist eine Annahme. Der Live-Durchlauf in Schritt 11 prüft, ob ein Panel normal länger braucht.
+- **Tests:**
+  - Electron: 515/515 (+11, `test/keyboard-nav.test.js`): Rail- und Tab-Rechnung, Bindung an Attrappen, Verdrahtung in `panels.js` und `index.html`, Namen aller Bedienelemente, Rail-Knöpfe, kein Platzhalter-Panel.
+  - Backend: Code seit Schritt 9 unverändert (3429 passed, 1 skipped). Die Tests, die Renderer-Dateien lesen (`test_dashboard_server.py`, `test_live_fixes.py`), erneut: 156 passed.
+  - Scan: 0 Funde. Hash von `settings.json` und `interactions.json` unverändert. `ollama ps` leer.
+  - Die Live-Prüfung (Pfeiltasten, Fokus, Hinweis ohne Backend) folgt in Schritt 11 über CDP.
+- **Nächster Schritt:** Schritt 11 — Abnahme E.8:
+  - CDP-Durchlauf durch alle Nav-Einträge mit Screenshots, dazu die gesammelten Live-Prüfungen aus Schritt 5 bis 10.
+  - Keine doppelten Settings.
+  - Schlussbericht mit Kennzeichnungen nach Abschnitt 12. Stopppunkt.
