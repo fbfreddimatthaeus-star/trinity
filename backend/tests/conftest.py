@@ -52,6 +52,7 @@ from backend.services import (
     extensions,
     keystore,
     fugu_router,
+    notice_store,
     proactive_agent,
     provider_tests,
     self_optimize,
@@ -92,6 +93,7 @@ _REDIRECTED_FILES = (
     (sleep_review, "BACKUP_DIR", "sleep_backups"),                # ... und die Sicherungen vor dem Schlaf
     (audio_mute, "STATE_PATH", "audio_mute.json"),                # 2026-11-13: Mikrofon/Stimme stumm (Anhang E.1)
     (provider_tests, "STATE_PATH", "provider_tests.json"),        # 2026-11-14: letzter Verbindungstest (Anhang E.3)
+    (notice_store, "STATE_PATH", "notices.json"),                 # 2026-11-14: Meldungs-Verlauf (Anhang E.7)
 )
 
 

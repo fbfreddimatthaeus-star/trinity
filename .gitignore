@@ -42,6 +42,10 @@ memory/wallet_ledger.json
 memory/day_cycle.json
 memory/sleep_backups/
 memory/code_sessions/
+# 2026-11-14: Stumm-Zustand (Anhang E.1), letzter Verbindungstest (E.3), Meldungs-Verlauf (E.7) — Laufzeit-Zustand
+memory/audio_mute.json
+memory/provider_tests.json
+memory/notices.json
 memory/*.tmp
 memory/versions/*
 !memory/versions/.gitkeep

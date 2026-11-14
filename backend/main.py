@@ -55,6 +55,7 @@ from backend.services import (dev_mode, discover, front_door, keystore, layout_p
                               tour, user_messages)
 from backend.services import attachments as file_attachments
 from backend.services import audio_mute, card_pay, crypto_pay, day_cycle, provider_tests, sleep_review, wallet_panel
+from backend.services import notice_store
 from backend.services import payments as payments_service
 from backend.services.colibri_service import ColibriService
 from backend.services.config import DEFAULT_PRIMARY_MODEL
@@ -232,6 +233,42 @@ def make_ws_token_check(token: str | None):
         return connection.respond(http.HTTPStatus.FORBIDDEN, "Ungültiger oder fehlender Token.\n")
     return process_request
 
+
+# 2026-11-14 (Anhang E.7): Sicherheitsereignisse in die Meldungen. Die Prüfungen selbst (Token, Telegram-Absender,
+# Dashboard-Anmeldung) gehören zum Sicherheitskern und bleiben unverändert — dieser Beobachter liest nur ihre
+# Log-Warnungen mit. (Logger, Nachrichtenvorlage) -> (Code, verständlicher Text)
+SECURITY_LOG_EVENTS = {
+    ("trinity.main", "WebSocket-Verbindung (Origin file://) ohne gültigen Token abgewiesen"):
+        ("security-ws", "Ein Programm wollte sich ohne gültigen Schlüssel mit Trinity verbinden und wurde abgewiesen."),
+    ("trinity.telegram_service", "Telegram-Update von nicht erlaubter User-ID ignoriert"):
+        ("security-telegram", "Eine Telegram-Nachricht von einem fremden Konto wurde ignoriert."),
+    ("trinity.dashboard.auth", "WebAuthn-Login fehlgeschlagen: %s"):
+        ("security-dashboard", "Eine Anmeldung am Web-Dashboard ist fehlgeschlagen."),
+}
+
+
+class SecurityLogWatcher(logging.Handler):
+    def __init__(self, notice_fn):
+        super().__init__(level=logging.WARNING)
+        self.notice_fn = notice_fn
+
+    def emit(self, record: logging.LogRecord) -> None:
+        found = SECURITY_LOG_EVENTS.get((record.name, record.msg))
+        if found:
+            try:
+                self.notice_fn(found[0], found[1], level="warning", priority="hoch", min_interval=600)
+            except Exception:  # noqa: BLE001 — eine Meldung darf nie die Prüfung stören
+                pass
+
+    def attach(self) -> "SecurityLogWatcher":
+        for name in {name for name, _ in SECURITY_LOG_EVENTS}:
+            logging.getLogger(name).addHandler(self)
+        return self
+
+    def detach(self) -> None:
+        for name in {name for name, _ in SECURITY_LOG_EVENTS}:
+            logging.getLogger(name).removeHandler(self)
+
 # 2026-09-23 (Aufgabe 1, Settings-Panel in der linken HUD-Leiste): NUR diese
 # Schalter dürfen über WS `settings_update` geändert werden — kein beliebiger
 # Schreibzugriff auf settings.json aus dem Renderer (Keys, Pfade, Tokens
@@ -293,6 +330,7 @@ PANEL_WS_HANDLERS = {
     "memory_get": "_ws_memory_get",
     "open_vault_folder": "_ws_open_vault_folder",
     "notices_get": "_ws_notices_get",
+    "notices_prefs_set": "_ws_notices_prefs_set",
     "privacy_get": "_ws_privacy_get",     # 2026-11-13 (Anhang E.1): Privacy-Panel, nur lesen
     "privacy_open_doc": "_ws_privacy_open_doc",
     "providers_get": "_ws_providers_get",
@@ -729,7 +767,7 @@ class TrinityCore:
         self.goal_agent = GoalAgent(
             settings, self.router, self.memory, decision_engine=self.decision_engine,
             telegram_service=self.telegram, learn_agent=self.learn_agent, web_search=self.learn_agent.web_search,
-            broadcast_fn=self.broadcast, speak_fn=self.say_when_idle,
+            broadcast_fn=self._goal_broadcast, speak_fn=self.say_when_idle,
         )
         self.fugu = FuguCoordinator(
             settings, self.router, self.local, fugu_router=self.fugu_router, colibri_service=self.colibri,
@@ -868,9 +906,9 @@ class TrinityCore:
         self._notice_lock = threading.Lock()
         self._notice_last: dict[str, float] = {}
         self._active_notices: dict[str, dict] = {}
-        # 2026-09-23: Verlauf der letzten Meldungen für das "Meldungen"-Panel
-        # (auch nicht-klebende, die im Chat schon wieder weggescrollt sind).
-        self._recent_notices: deque = deque(maxlen=30)
+        # 2026-11-14 (Anhang E.7): der Verlauf der Meldungen liegt über Neustarts in memory/notices.json
+        # (notice_store, max. 200) statt nur in dieser Sitzung; Präferenzen siehe _notice_prefs().
+        self.notices_cfg: dict = dict(cfg_get(settings, "notices", {}) or {})
         # Beta 1.4: letzter Ollama-Gesundheitsstand (None = noch nicht geprüft)
         self.health: dict = {"ollama": None, "models": []}
         # Phase 11: letzter rag_status/learning_status-Broadcast (siehe
@@ -1158,9 +1196,43 @@ class TrinityCore:
         Meldungen dürfen nie einen Claude-Fallback behaupten, den es nicht gibt."""
         return bool(getattr(self.llm, "configured", False))
 
+    def _notice_prefs(self) -> dict:
+        """E.7: ab welcher Priorität eine Meldung im Chat erscheint und ab welcher sie an Telegram geht (Standard aus)."""
+        cfg = self.notices_cfg
+        show = cfg.get("min_priority")
+        forward = cfg.get("telegram_priority")
+        return {"min_priority": show if show in notice_store.PRIORITIES else "niedrig",
+                "telegram_priority": forward if forward in notice_store.TELEGRAM_CHOICES else "aus"}
+
+    def _forward_notice(self, entry: dict) -> None:
+        """Leitet eine Meldung als reinen Text an Telegram weiter, wenn der Nutzer das ab dieser Priorität will.
+        Freigaben und Ziel-Vorschläge nie: Zahlungen und Ziele schicken selbst mit Knöpfen (Ziele mit Ruhezeiten) —
+        eine Kopie ohne Knopf hilft nicht."""
+        threshold = self._notice_prefs()["telegram_priority"]
+        if threshold == "aus" or notice_store.rank(entry["priority"]) < notice_store.rank(threshold) \
+                or entry["category"] in ("freigabe", "ziel") or not getattr(self.telegram, "configured", False):
+            return
+        text = f"Trinity · {notice_store.CATEGORY_LABELS[entry['category']]}: {entry['text']}"
+
+        def send() -> None:
+            try:
+                self.telegram.send_message_sync(text)
+            except Exception as exc:  # noqa: BLE001 — Regel 4
+                logger.debug("Meldung nicht an Telegram weitergeleitet: %s", exc)
+        threading.Thread(target=send, name="notice-telegram", daemon=True).start()
+
+    def log_event(self, code: str, text: str, level: str = "info", priority: str | None = None) -> dict:
+        """E.7: Ereignis ohne eigene Chat-Meldung (Aufgabe fertig, Ziel-Vorschlag) — landet im Verlauf, in der
+        Activity-Liste und im Meldungen-Panel."""
+        entry = notice_store.add(text, level=level, code=code, priority=priority)
+        self.broadcast({"type": "notice_logged", "entry": entry})
+        self._forward_notice(entry)
+        return entry
+
     def notice(
         self, code: str, text: str, level: str = "info", action: str | None = None,
         sticky: bool = False, min_interval: float = 60.0, choices: list | None = None,
+        priority: str | None = None,
     ) -> bool:
         """Sichtbare Systemmeldung im Chat (`type: system_notice`, siehe
         electron/renderer/app.js). Getrennt vom Trinity-Chat-Text: kein
@@ -1169,25 +1241,35 @@ class TrinityCore:
         wiederholt (kein Spam, wenn z.B. jede Anfrage dieselbe Ursache hat).
         `sticky=True`: Zustand bleibt aktiv, bis clear_notice(code) ihn
         aufhebt, und wird später verbundenen Clients nachgeliefert.
-        Gibt True zurück, wenn die Meldung tatsächlich gesendet wurde."""
+        Gibt True zurück, wenn die Meldung tatsächlich gesendet wurde.
+        E.7: `priority` (niedrig/normal/hoch, sonst aus der Stufe). Unter der Mindeststufe kommt die Meldung
+        `quiet` — nur Verlauf und Activity, kein Chat-Eintrag. Rückfragen und Meldungen mit Knopf sind nie leise:
+        eine Präferenz darf keine Freigabe verstecken."""
         now = time.monotonic()
         with self._notice_lock:
             last = self._notice_last.get(code)
             if last is not None and now - last < min_interval:
                 return False
             self._notice_last[code] = now
-            message = {"type": "system_notice", "code": code, "level": level, "text": text}
-            if action:
-                message["action"] = action
-            if choices:
-                # 4.6: Knöpfe einer Rückfrage (Zahlung, Budget) — das HUD kennt nur diese Typen (app.js NOTICE_CHOICE_TYPES)
-                message["choices"] = [c for c in choices if isinstance(c, dict)
-                                       and c.get("type") in ("payment_decide", "budget_decide")]
-            if sticky:
+        message = {"type": "system_notice", "code": code, "level": level, "text": text}
+        if action:
+            message["action"] = action
+        if choices:
+            # 4.6: Knöpfe einer Rückfrage (Zahlung, Budget) — das HUD kennt nur diese Typen (app.js NOTICE_CHOICE_TYPES)
+            message["choices"] = [c for c in choices if isinstance(c, dict)
+                                   and c.get("type") in ("payment_decide", "budget_decide")]
+        entry = notice_store.add(text, level=level, code=code,
+                                 priority=priority or notice_store.priority_for(level, bool(message.get("choices"))))
+        message.update(priority=entry["priority"], category=entry["category"], timestamp=entry["timestamp"])
+        if not message.get("choices") and not action \
+                and notice_store.rank(entry["priority"]) < notice_store.rank(self._notice_prefs()["min_priority"]):
+            message["quiet"] = True
+        if sticky:
+            with self._notice_lock:
                 self._active_notices[code] = message
-            self._recent_notices.append({**message, "timestamp": datetime.now(timezone.utc).isoformat()})
         logger.info("Hinweis an die Oberfläche [%s/%s]: %s", code, level, text)
         self.broadcast(message)
+        self._forward_notice(entry)
         return True
 
     def clear_notice(self, code: str) -> bool:
@@ -2459,10 +2541,25 @@ class TrinityCore:
     def _task_update_message(self) -> dict:
         return {"type": "task_update", "tasks": self.task_manager.snapshot()}
 
+    def _goal_broadcast(self, message: dict) -> None:
+        """GoalAgent sendet über diesen Weg ans HUD; ein neuer Vorschlag ist eine Ziel-Erinnerung (E.7) im Verlauf.
+        Genehmigt wird weiter nur über die Karte bzw. Telegram-Knöpfe — der Verlaufseintrag hat keinen Knopf."""
+        self.broadcast(message)
+        if message.get("type") == "goal_proposal":
+            self.log_event(f"goal-{message.get('slug', '')}",
+                           f"Ziel „{message.get('goal_title', '')}“: Vorschlag „{message.get('title', '')}“ wartet auf Freigabe",
+                           priority="normal")
+
     def _on_task_event(self, event: str, status) -> None:
         # Start/Ende/Pause sofort ans HUD, Fortschritt im 2-s-Takt (_task_update_loop)
         if event in ("started", "finished", "paused", "resumed"):
             self.broadcast(self._task_update_message())
+        outcome = {"completed": ("fertig", "ok"), "failed": ("fehlgeschlagen", "warning"),
+                   "cancelled": ("abgebrochen", "info")}.get(getattr(status, "status", None))
+        if event == "finished" and outcome:
+            # E.7: Aufgabenstatus im Verlauf; Name gekürzt, nie das Ergebnis selbst
+            name = str(getattr(status, "description", "") or "Aufgabe")[:120]
+            self.log_event(f"task-{getattr(status, 'task_type', '') or 'aufgabe'}", f"{name} {outcome[0]}", level=outcome[1])
 
     def _task_control(self, text: str, turn_language: str) -> dict | None:
         presence = getattr(self, "presence", None)
@@ -3411,6 +3508,8 @@ class TrinityCore:
             # 2026-10-31: laufende Hintergrund-Aufgaben sofort in die Aufgaben-Leiste
             if self.task_manager.snapshot():
                 await self._reply(ws, self._task_update_message())
+            # E.7: Activity-Liste aus dem Meldungs-Verlauf (übersteht den Neustart; das HUD zeigt nur heute)
+            await self._reply(ws, {"type": "activity_history", "items": await self._in_executor(notice_store.recent, 20)})
         elif msg_type in ("task_cancel", "task_pause", "task_resume"):
             # Aufgaben-Leiste im HUD (Details-Fenster): Abbrechen / Pause / Weiter
             task_id = str(data.get("task_id") or "")[:40]
@@ -3718,8 +3817,23 @@ class TrinityCore:
     async def _ws_notices_get(self, ws, data) -> None:
         with self._notice_lock:
             active = list(self._active_notices.values())
-            recent = list(self._recent_notices)[::-1][:20]
-        await self._reply(ws, {"type": "notices_list", "active": active, "recent": recent})
+        recent = await self._in_executor(notice_store.recent)
+        await self._reply(ws, {"type": "notices_list", "active": active, "recent": recent, "prefs": self._notice_prefs(),
+                               "priorities": list(notice_store.PRIORITIES), "categories": notice_store.CATEGORY_LABELS})
+
+    async def _ws_notices_prefs_set(self, ws, data) -> None:
+        """E.7: Mindeststufe für den Chat und Telegram-Weiterleitung je Priorität. Gilt sofort, Freigaben bleiben sichtbar."""
+        patch = {}
+        if data.get("min_priority") in notice_store.PRIORITIES:
+            patch["min_priority"] = data["min_priority"]
+        if data.get("telegram_priority") in notice_store.TELEGRAM_CHOICES:
+            patch["telegram_priority"] = data["telegram_priority"]
+        ok = bool(patch) and await self._in_executor(update_settings, {"notices": patch})
+        if ok:
+            self.notices_cfg.update(patch)
+        self_optimize.log_event("notices_prefs", **patch, ok=bool(ok))
+        await self._reply(ws, {"type": "notices_prefs_result", "ok": bool(ok), "prefs": self._notice_prefs(),
+                               "message": "Gespeichert." if ok else "Ungültige Auswahl oder Speichern fehlgeschlagen."})
 
     # --- Privacy (Zieldatei Anhang E.1, 2026-11-13) -------------------------
     def _privacy_info(self) -> dict:
@@ -5915,6 +6029,7 @@ async def main_async() -> None:
         await _ws_handler(core, websocket)
 
     ws_token = write_ws_token() if cfg_get(settings, "websocket.require_token", True) else None
+    SecurityLogWatcher(core.notice).attach()   # E.7: abgewiesene Zugriffe als Meldung „Sicherheit“
     server = await websockets.serve(
         handler, host, port, origins=WS_ALLOWED_ORIGINS, process_request=make_ws_token_check(ws_token),
         # 2026-10-27: angehängte Dateien kommen als Base64 im Chat — die Standardgrenze (1 MiB) trennte sonst schon

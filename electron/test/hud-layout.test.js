@@ -96,7 +96,7 @@ describe("Layout (Seiten 1–3, 11)", () => {
 
   it("hud-layout.js lädt vor app.js, app.js reicht die Ereignisse durch", () => {
     assert.ok(html.indexOf('src="hud-layout.js"') < html.indexOf('src="app.js"'));
-    for (const hook of ["hud?.onState(state)", "hud?.onMessage(data)", "hud?.onNotice(data)", "hud?.onGraphState(data)", "hud?.onTasks(data.tasks)", "hud?.setNoticeCount(count)"]) {
+    for (const hook of ["hud?.onState(state)", "hud?.onMessage(data)", "hud?.onNotice(data)", "hud?.onGraphState(data)", "hud?.onActivity(data.entry)", "hud?.seedActivity(data.items)", "hud?.setNoticeCount(count)"]) {
       assert.ok(appSrc.includes(hook), hook);
     }
   });

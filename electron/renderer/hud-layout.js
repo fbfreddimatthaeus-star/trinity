@@ -277,12 +277,27 @@
       openChat();
     }
 
-    // --- Activity heute (echte Ereignisse aus dieser Sitzung)
-    const activity = [];
-    function addActivity(text) {
+    // --- Activity heute (E.7, 2026-11-14: aus dem Meldungs-Verlauf des Backends, übersteht den Neustart)
+    let activity = [];
+    const entryDate = (entry) => { const d = new Date(entry && entry.timestamp); return Number.isNaN(d.getTime()) ? now() : d; };
+    function addActivity(text, when) {
       if (!text) return;
-      activity.unshift({ time: formatClock(now()), text: String(text) });
+      activity.unshift({ time: formatClock(when || now()), text: String(text) });
       activity.length = Math.min(activity.length, MAX_ACTIVITY);
+      renderActivity();
+    }
+    function onActivity(entry) {
+      if (entry && entry.text) addActivity(shortText(entry.text), entryDate(entry));
+    }
+    function seedActivity(items) {
+      const today = now().toDateString();
+      activity = (Array.isArray(items) ? items : [])
+        .filter((e) => e && e.text && entryDate(e).toDateString() === today)
+        .slice(0, MAX_ACTIVITY)
+        .map((e) => ({ time: formatClock(entryDate(e)), text: shortText(e.text) }));
+      renderActivity();
+    }
+    function renderActivity() {
       const box = $("rr-activity");
       if (!box) return;
       clear(box);
@@ -294,19 +309,8 @@
     }
     const shortText = (text) => { const t = String(text || "").split(/[.!?—]\s/)[0]; return t.length > 70 ? `${t.slice(0, 68)}…` : t; };
     function onNotice(data) {
-      if (data && data.text) addActivity(shortText(data.text));
+      onActivity(data);
       if (data && (data.level === "warning" || data.level === "error")) openChat();
-    }
-    const seenTasks = new Set();
-    function onTasks(tasks) {
-      for (const t of Array.isArray(tasks) ? tasks : []) {
-        const key = `${t.task_id}:${t.status}`;
-        if (seenTasks.has(key)) continue;
-        seenTasks.add(key);
-        const name = t.description || t.type_label || "Aufgabe";
-        if (t.status === "completed") addActivity(`${name} fertig`);
-        else if (t.status === "failed") addActivity(`${name} fehlgeschlagen`);
-      }
     }
     function setNoticeCount(count) {
       const c = $("rr-count-notices");
@@ -383,7 +387,7 @@
     }
 
     renderMode();
-    return { onState, onMessage, onNotice, onTasks, onDashboardData, onGraphState, setNoticeCount, setBuilderActive, setMute,
+    return { onState, onMessage, onNotice, onActivity, seedActivity, onDashboardData, onGraphState, setNoticeCount, setBuilderActive, setMute,
       openChat, closeChat, fitInput, isChatOpen: () => chatOpen, stop: () => { clearInterval(clockTimer); clearTimeout(idleTimer); } };
   }
 

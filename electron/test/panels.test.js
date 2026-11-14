@@ -267,3 +267,27 @@ describe("Models/Connect/Skills — IPC und Inhalte", () => {
     assert.match(src, /onConnected\(ctx\) \{\s*ctx\.send\(\{ type: "extensions_get" \}\)/);
   });
 });
+
+describe("Meldungen (Anhang E.7, 2026-11-14)", () => {
+  const src = panelSources["renderer/panels.js"];
+
+  it("Präferenzen gehen über eine eigene WS-Nachricht, nicht über das Settings-Panel", () => {
+    assert.match(src, /prefSelect\("Im Chat zeigen", NOTICE_SHOW, "min_priority"\)/);
+    assert.match(src, /prefSelect\("An Telegram weiterleiten", NOTICE_TELEGRAM, "telegram_priority"\)/);
+    assert.match(src, /ctx\.send\(\{ type: "notices_prefs_set", \[key\]: el\.value \}\)/);
+    assert.match(src, /const NOTICE_TELEGRAM = \[\["aus", "aus"\]/); // Standard und erste Wahl: nichts nach außen
+    assert.doesNotMatch(src, /"notices\.(min|telegram)_priority"/);
+  });
+
+  it("Verlauf zeigt Priorität und Kategorie, lädt bei neuen Einträgen neu und hat Leer-Zustände", () => {
+    assert.match(src, /messages: \["notices_list", "notices_prefs_result", "system_notice", "system_notice_clear", "notice_logged"\]/);
+    assert.match(src, /badges\.push\(badge\(n\.priority, PRIORITY_KIND\[n\.priority\]/);
+    assert.match(src, /badges\.push\(badge\(categories\[n\.category\]/);
+    assert.match(src, /items\.slice\(0, MAX_NOTICE_CARDS\)/);
+    assert.match(src, /"Keine Meldungen in dieser Kategorie\."/);
+  });
+
+  it("leise Meldungen landen in der Activity, Rückfragen nie", () => {
+    assert.match(app, /if \(data\.quiet && !Array\.isArray\(data\.choices\)\) \{ hud\?\.onActivity\(data\); return; \}/);
+  });
+});

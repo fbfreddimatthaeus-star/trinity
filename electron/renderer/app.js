@@ -138,6 +138,8 @@
 
   function appendSystemNotice(data) {
     if (typeof data.text !== "string" || !data.text) return;
+    // E.7: unter der gewählten Mindeststufe nur Activity und Meldungen-Panel (Rückfragen kommen nie leise)
+    if (data.quiet && !Array.isArray(data.choices)) { hud?.onActivity(data); return; }
     const code = typeof data.code === "string" ? data.code : "";
     if (code) removeNotice(code);
     if (code) activeNoticeCodes.add(code);
@@ -757,6 +759,10 @@
         appendSystemNotice(data);
       } else if (data.type === "system_notice_clear") {
         removeNotice(data.code);
+      } else if (data.type === "notice_logged") {
+        hud?.onActivity(data.entry);         // E.7: Aufgabe fertig, Ziel-Vorschlag — aus dem gemeinsamen Verlauf
+      } else if (data.type === "activity_history") {
+        hud?.seedActivity(data.items);
       } else if (data.type === "onboarding") {
         appendOnboarding(data);
       } else if (data.type === "tour_step") {
@@ -770,7 +776,6 @@
         renderAttachBar();
       } else if (data.type === "task_update") {
         renderTasks(data.tasks);
-        hud?.onTasks(data.tasks);
       }
     };
   }

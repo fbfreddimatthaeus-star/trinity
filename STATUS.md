@@ -14,8 +14,8 @@
   - Workspace: alle Module außer den Ansichten fremder Apps.
 - **Plan:** Anhang E in 12 Schritten. Schritt 0 ist der Abgleich (Verlauf → „2026-11-13 — Abgleich“), danach folgen 1–11 mit je einem Commit. Der Stopppunkt ist Schritt 11 (Abnahme E.8).
 - **Was für 1.0 außerhalb von Anhang E fehlt, liegt weiter bei dir** (siehe „Stand 2026-11-12“).
-- **Erledigt:** Schritt 0 (Abgleich, v5.4 committet), Schritt 1 (Privacy-Panel, Rail „Workspace“, Memory-Leer-Zustand), Schritt 2 (Audio-Mute mit zwei Tasten), Schritt 3 (Models-Panel: Betriebsmodell, Status je Dienst, letzter Test), Schritt 4 (Ziele: geplant, Priorität, Erinnerungs-Takt, Ruhezeiten, messbares Ergebnis), Schritt 5 (Skills-Lernauftrag: Quellen, Betriebsmodell, Ergebnisart, Einschätzung).
-- **Nächster Schritt:** Schritt 6 — Meldungen (E.7): Priorität niedrig/normal/hoch, Verlauf über Neustart in `memory/notices.json` (max. 200), Präferenzen (Mindeststufe, Telegram je Priorität), Activity nutzt denselben Speicher.
+- **Erledigt:** Schritt 0 (Abgleich, v5.4 committet), Schritt 1 (Privacy-Panel, Rail „Workspace“, Memory-Leer-Zustand), Schritt 2 (Audio-Mute mit zwei Tasten), Schritt 3 (Models-Panel: Betriebsmodell, Status je Dienst, letzter Test), Schritt 4 (Ziele: geplant, Priorität, Erinnerungs-Takt, Ruhezeiten, messbares Ergebnis), Schritt 5 (Skills-Lernauftrag: Quellen, Betriebsmodell, Ergebnisart, Einschätzung), Schritt 6 (Meldungen: Priorität, Verlauf über Neustarts, Präferenzen, Sicherheitsereignisse).
+- **Nächster Schritt:** Schritt 7 — Connections-Kontakte (E.2): Kontakte im Vault `Kontakte/`, Person, Trinity-Identität und Endpunkt getrennt, Standard kein Datenzugriff, Trinity↔Trinity GEPLANT.
 
 ## Stand 2026-11-12
 
@@ -1717,3 +1717,46 @@ Grundlage: Code-Stand `33bd4b0`, jede Zeile gegen Dateien geprüft. „Ziel“ i
   - Scan: 0 Funde. Hash von `settings.json` und `interactions.json` unverändert. `ollama ps` leer.
   - Live-Prüfung per CDP folgt gesammelt in Schritt 11.
 - **Nächster Schritt:** Schritt 6 — Meldungen (E.7): Priorität niedrig/normal/hoch, Verlauf über Neustart in `memory/notices.json` (max. 200), Präferenzen (Mindeststufe, Telegram je Priorität); Freigaben werden nie umgangen; Activity nutzt denselben Speicher.
+
+### 2026-11-14 — Meldungen: Priorität, Verlauf über Neustarts, Präferenzen, Sicherheitsereignisse (Anhang E, Schritt 6)
+
+- **Meldungen (E.7), IMPLEMENTIERT.**
+  - **Verlauf:** Neu ist `backend/services/notice_store.py`. Der Verlauf liegt in `memory/notices.json`, max. 200 Einträge, und übersteht den Neustart. Ein Eintrag ist Zeitpunkt, Code, Stufe, Priorität, Kategorie und Text. Rückfrage-Knöpfe speichert er nie. Er ersetzt die `deque(30)`.
+  - **Priorität:** niedrig, normal oder hoch, sonst aus der Stufe abgeleitet. Rückfragen sind immer „hoch“.
+  - **Kategorien:** Hardware & Anbieter, Aufgaben, Ziel-Erinnerungen, Freigaben, Sicherheit.
+  - **Neue Ereignisse im Verlauf:**
+    - Aufgabe fertig, fehlgeschlagen oder abgebrochen (Name gekürzt, nie das Ergebnis).
+    - Neuer Ziel-Vorschlag. Genehmigt wird weiter nur über Karte oder Telegram-Knopf.
+    - Sicherheitsereignisse: WebSocket ohne gültigen Token, Telegram von fremdem Konto, fehlgeschlagene Dashboard-Anmeldung. `SecurityLogWatcher` liest nur die vorhandenen Log-Warnungen mit. Die Prüfungen selbst (Sicherheitskern, Regel ⑦) sind unverändert.
+  - **Präferenzen** (Panel „Meldungen“ → „Einstellungen“, WS `notices_prefs_set`, `settings.notices`). Sie stehen bewusst nicht im Settings-Panel, damit es keine Doppeleinstellung gibt (E.8).
+    - „Im Chat zeigen“: alles / ab normal / nur hoch. Darunter ist eine Meldung leise und steht nur im Verlauf und in der Activity.
+    - „An Telegram weiterleiten“: Standard „aus“ (außenwirksam).
+  - **Freigaben werden nie umgangen.** Rückfragen und Meldungen mit Knopf sind nie leise. Freigaben und Ziel-Vorschläge gehen nie als Kopie an Telegram, denn sie schicken dort selbst Knöpfe mit Ruhezeiten. Aus dem Verlauf heraus lässt sich nichts entscheiden.
+  - **Panel:** Badges für Stufe, Priorität und Kategorie, Filter nach Kategorie, Leer-Zustände, höchstens 50 Karten.
+  - **Activity** (rechte Spalte) kommt aus demselben Speicher. Beim Verbinden schickt das Backend `activity_history`; das HUD zeigt nur heute. Die doppelte Aufgaben-Erkennung im HUD (`onTasks`) ist entfernt.
+- **Befund:** `memory/audio_mute.json` (Schritt 2) und `memory/provider_tests.json` (Schritt 3) standen nicht in `.gitignore`. Beide sind jetzt mit `memory/notices.json` eingetragen. Committet war keine der Dateien.
+- **Annahmen:**
+  - Sicherheitsmeldungen: höchstens alle 10 Minuten je Art, Priorität hoch.
+  - Aufgaben: fertig = niedrig, fehlgeschlagen = normal, abgebrochen = niedrig.
+  - Ziel-Vorschläge haben Priorität normal.
+- **Tests:**
+  - Backend: 3386 passed, 1 skipped (+16 in `test_notices_e7.py`). Ein Test in `test_main.py` prüft jetzt auch die neuen Felder.
+  - Geprüft:
+    - Speicher übersteht den Neustart, Obergrenze 200, kaputte Datei.
+    - Regeln für Priorität und Kategorie.
+    - Leise unter der Mindeststufe; Rückfragen und Knöpfe nie leise.
+    - Telegram standardmäßig aus und je Schwelle; Freigaben und Ziele nie.
+    - `notices_prefs_set` prüft die Werte und schreibt nur in die Test-settings.
+    - Neuer Kern sieht den alten Verlauf.
+    - Aufgabe und Ziel-Vorschlag landen im Verlauf.
+    - Sicherheits-Beobachter anhängen und abhängen.
+    - `activity_history` bei `hud_ready`.
+  - Electron: 476/476 (+3).
+  - Stub-Lauf des Panels: Präferenzen aus `notices_list`, Kategorie-Filter mit Leer-Zustand, keine doppelten Kategorien, `notices_prefs_set`, Statuszeile, Neuladen bei `notice_logged`.
+  - Scan: 0 Funde. Hash von `settings.json` und `interactions.json` unverändert. `ollama ps` leer. Die echte `memory/notices.json` wurde von den Tests nicht angelegt.
+  - Live-Prüfung per CDP folgt gesammelt in Schritt 11.
+- **Nächster Schritt:** Schritt 7 — Connections-Kontakte (E.2):
+  - Kontakt = Vault `Kontakte/<name>.md` mit Frontmatter (Name, Kategorie, Bild optional, Kontext).
+  - Person, Trinity-Identität und Endpunkt (Gerät) sind getrennte Objekte.
+  - Standard: kein Datenzugriff.
+  - Trinity↔Trinity bleibt GEPLANT.

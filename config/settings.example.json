@@ -243,6 +243,10 @@
     "telegram": true,
     "quiet_hours": [22, 7]
   },
+  "notices": {
+    "min_priority": "niedrig",
+    "telegram_priority": "aus"
+  },
   "dashboard": {
     "enabled": true,
     "port": 8090,

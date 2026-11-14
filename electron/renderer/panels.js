@@ -630,42 +630,89 @@
     // ================================================================
     // Meldungen — aktive Systemmeldungen + Verlauf
     // ================================================================
+    // E.7 (2026-11-14): Priorität, Verlauf über Neustarts (memory/notices.json), Präferenzen. Freigaben werden
+    // nie über dieses Panel beantwortet und von keiner Einstellung versteckt.
     let noticesRefs = null;
+    const NOTICE_SHOW = [["niedrig", "alles"], ["normal", "ab normal"], ["hoch", "nur hoch"]];
+    const NOTICE_TELEGRAM = [["aus", "aus"], ["niedrig", "alles"], ["normal", "ab normal"], ["hoch", "nur hoch"]];
+    const PRIORITY_KIND = { hoch: "err", normal: "warn", niedrig: "" };
+    const MAX_NOTICE_CARDS = 50;
     register("notices", {
       title: "Meldungen",
-      subtitle: "Aktive Systemmeldungen und die letzten Hinweise",
-      messages: ["notices_list", "system_notice", "system_notice_clear"],
+      subtitle: "Hardware und Anbieter, Aufgaben, Ziel-Erinnerungen, Freigaben, Sicherheit",
+      messages: ["notices_list", "notices_prefs_result", "system_notice", "system_notice_clear", "notice_logged"],
       open(ctx) {
+        const prefSelect = (label, options, key) => {
+          const el = h("select", { class: "sp-select", attrs: { "aria-label": label } }, options.map(([v, l]) => h("option", { value: v, text: l })));
+          el.addEventListener("change", () => ctx.send({ type: "notices_prefs_set", [key]: el.value }));
+          return el;
+        };
+        const show = prefSelect("Im Chat zeigen", NOTICE_SHOW, "min_priority");
+        const telegram = prefSelect("An Telegram weiterleiten", NOTICE_TELEGRAM, "telegram_priority");
+        const statusEl = h("div", { class: "sp-status" });
+        const filter = h("select", { class: "sp-select", attrs: { "aria-label": "Kategorie" } }, [h("option", { value: "", text: "Alle Kategorien" })]);
         const active = h("ul", { class: "sp-list" });
         const recent = h("ul", { class: "sp-list" });
-        noticesRefs = { active, recent };
+        noticesRefs = { active, recent, show, telegram, status: statusEl, filter, data: null };
+        filter.addEventListener("change", () => noticesRefs.data && renderNotices(noticesRefs.data));
         ctx.body.append(
+          section("Einstellungen", [
+            h("div", { class: "sp-row between" }, [h("span", { text: "Im Chat zeigen" }), show]),
+            h("div", { class: "sp-row between" }, [h("span", { text: "An Telegram weiterleiten" }), telegram]),
+            h("div", { class: "sp-muted sp-small", text: "Leise Meldungen stehen nur hier und in der Activity. Rückfragen und Freigaben erscheinen immer und werden nie weitergeleitet — Zahlungen und Ziel-Vorschläge haben eigene Knöpfe." }),
+            statusEl,
+          ]),
           section("Aktiv", [active], h("button", { class: "sp-btn", type: "button", text: "Aktualisieren", on: { click: () => ctx.send({ type: "notices_get" }) } })),
-          section("Verlauf", [recent])
+          section("Verlauf", [h("div", { class: "sp-row" }, [filter]), recent])
         );
         ctx.send({ type: "notices_get" });
       },
       onMessage(data, ctx) {
         if (!ctx.isOpen("notices") || !noticesRefs) return;
+        if (data.type === "notices_prefs_result") {
+          status(noticesRefs.status, data.message || "", data.ok ? "ok" : "err");
+          setNoticePrefs(data.prefs);
+          return;
+        }
         if (data.type !== "notices_list") {
           ctx.send({ type: "notices_get" }); // neue/aufgehobene Meldung -> Liste neu holen
           return;
         }
-        const levelKind = { warning: "warn", error: "err", ok: "on", info: "cyan" };
-        const fill = (list, items, empty) => {
-          clear(list);
-          if (!items.length) list.appendChild(h("li", { class: "sp-empty", text: empty }));
-          for (const n of items) {
-            list.appendChild(h("li", { class: "sp-card" }, [
-              h("div", { class: "sp-row between" }, [badge(n.level || "info", levelKind[n.level] || ""), h("span", { class: "sp-muted sp-small", text: formatDate(n.timestamp) })]),
-              h("div", { text: n.text || "" }),
-            ]));
-          }
-        };
-        fill(noticesRefs.active, data.active || [], "Alles in Ordnung — keine aktiven Meldungen.");
-        fill(noticesRefs.recent, data.recent || [], "Noch keine Meldungen in dieser Sitzung.");
+        noticesRefs.data = data;
+        setNoticePrefs(data.prefs);
+        const filter = noticesRefs.filter;
+        if (filter.children.length <= 1) {
+          for (const [key, label] of Object.entries(data.categories || {})) filter.appendChild(h("option", { value: key, text: label }));
+        }
+        renderNotices(data);
       },
     });
+    function setNoticePrefs(prefs) {
+      if (!prefs || !noticesRefs) return;
+      noticesRefs.show.value = prefs.min_priority || "niedrig";
+      noticesRefs.telegram.value = prefs.telegram_priority || "aus";
+    }
+    function renderNotices(data) {
+      const levelKind = { warning: "warn", error: "err", ok: "on", info: "cyan" };
+      const categories = data.categories || {};
+      const fill = (list, items, empty) => {
+        clear(list);
+        if (!items.length) list.appendChild(h("li", { class: "sp-empty", text: empty }));
+        for (const n of items.slice(0, MAX_NOTICE_CARDS)) {
+          const badges = [badge(n.level || "info", levelKind[n.level] || "")];
+          if (n.priority) badges.push(badge(n.priority, PRIORITY_KIND[n.priority] || ""));
+          if (categories[n.category]) badges.push(badge(categories[n.category], ""));
+          list.appendChild(h("li", { class: "sp-card" }, [
+            h("div", { class: "sp-row between" }, [h("div", { class: "sp-row" }, badges), h("span", { class: "sp-muted sp-small", text: formatDate(n.timestamp) })]),
+            h("div", { text: n.text || "" }),
+          ]));
+        }
+      };
+      const wanted = noticesRefs.filter.value;
+      const recent = (data.recent || []).filter((n) => !wanted || n.category === wanted);
+      fill(noticesRefs.active, data.active || [], "Alles in Ordnung — keine aktiven Meldungen.");
+      fill(noticesRefs.recent, recent, wanted ? "Keine Meldungen in dieser Kategorie." : "Noch keine Meldungen.");
+    }
 
     // ================================================================
     // Privacy — was lokal bleibt, was hinausgehen darf (Zieldatei Anhang E.1, 2026-11-13).

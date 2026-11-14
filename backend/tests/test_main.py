@@ -790,10 +790,13 @@ def sent(core):
 def test_notice_broadcasts_a_system_notice_with_action():
     core = make_spy_core()
     assert core.notice("api_key_missing", "Kein Key.", level="warning", action=um.ACTION_OPEN_SETUP) is True
-    assert sent(core) == [{
+    [message] = sent(core)
+    timestamp = message.pop("timestamp")  # E.7 (2026-11-14): Zeitpunkt, Priorität und Kategorie aus dem Verlauf
+    assert timestamp.startswith("20")
+    assert message == {
         "type": "system_notice", "code": "api_key_missing", "level": "warning",
-        "text": "Kein Key.", "action": "open_setup",
-    }]
+        "text": "Kein Key.", "action": "open_setup", "priority": "normal", "category": "system",
+    }
 
 
 def test_notice_omits_action_key_when_there_is_none():
