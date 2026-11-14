@@ -14,8 +14,8 @@
   - Workspace: alle Module außer den Ansichten fremder Apps.
 - **Plan:** Anhang E in 12 Schritten. Schritt 0 ist der Abgleich (Verlauf → „2026-11-13 — Abgleich“), danach folgen 1–11 mit je einem Commit. Der Stopppunkt ist Schritt 11 (Abnahme E.8).
 - **Was für 1.0 außerhalb von Anhang E fehlt, liegt weiter bei dir** (siehe „Stand 2026-11-12“).
-- **Erledigt:** Schritt 0 (Abgleich, v5.4 committet), Schritt 1 (Privacy-Panel, Rail „Workspace“, Memory-Leer-Zustand), Schritt 2 (Audio-Mute mit zwei Tasten), Schritt 3 (Models-Panel: Betriebsmodell, Status je Dienst, letzter Test), Schritt 4 (Ziele: geplant, Priorität, Erinnerungs-Takt, Ruhezeiten, messbares Ergebnis), Schritt 5 (Skills-Lernauftrag: Quellen, Betriebsmodell, Ergebnisart, Einschätzung), Schritt 6 (Meldungen: Priorität, Verlauf über Neustarts, Präferenzen, Sicherheitsereignisse), Schritt 7 (Connections-Kontakte im Vault, Zugriff „keiner“, Trinity↔Trinity geplant), Schritt 8 (Workspace im HUD mit Modulen und angekündigtem Wechsel zu 3D), Schritt 9 (Core als ruhiges Partikel-Netz, Stil-Schalter Partikel/Linien/aus), Schritt 10 (Tastatur in Rail und Panel, Hinweis ohne Backend).
-- **Nächster Schritt:** Schritt 11 — Abnahme E.8: CDP-Durchlauf durch alle Nav-Einträge mit Screenshots, keine doppelten Settings, Schlussbericht mit Kennzeichnungen (Stopppunkt).
+- **Erledigt:** Schritt 0 (Abgleich, v5.4 committet), Schritt 1 (Privacy-Panel, Rail „Workspace“, Memory-Leer-Zustand), Schritt 2 (Audio-Mute mit zwei Tasten), Schritt 3 (Models-Panel: Betriebsmodell, Status je Dienst, letzter Test), Schritt 4 (Ziele: geplant, Priorität, Erinnerungs-Takt, Ruhezeiten, messbares Ergebnis), Schritt 5 (Skills-Lernauftrag: Quellen, Betriebsmodell, Ergebnisart, Einschätzung), Schritt 6 (Meldungen: Priorität, Verlauf über Neustarts, Präferenzen, Sicherheitsereignisse), Schritt 7 (Connections-Kontakte im Vault, Zugriff „keiner“, Trinity↔Trinity geplant), Schritt 8 (Workspace im HUD mit Modulen und angekündigtem Wechsel zu 3D), Schritt 9 (Core als ruhiges Partikel-Netz, Stil-Schalter Partikel/Linien/aus), Schritt 10 (Tastatur in Rail und Panel, Hinweis ohne Backend), Schritt 11 (Abnahme E.8 live, Schlussbericht).
+- **Nächster Schritt:** Anhang E ist abgeschlossen (Stopppunkt erreicht). Offen sind nur deine Punkte unter „Offen → Braucht dich“. Ein Merge nach `main` folgt nur auf deine Anweisung.
 
 ## Stand 2026-11-12
 
@@ -114,6 +114,7 @@
 | Proaktiv | IMPLEMENTIERT, aus | `proactive.enabled: false`; die Wochenfrage kommt trotzdem, auch ohne Voice Loop |
 | E-Mail | PROTOTYP | Platzhalter, Gmail zurückgestellt |
 | Erweiterungen | IMPLEMENTIERT | `backend/services/extensions.py`, HUD-Panel „Add-ons“ (`panel-extensions.js`); Aussehen, Verhalten, Skill ohne Code; Ordner `extensions/` (nicht in Git) |
+| HUD nach Anhang E | IMPLEMENTIERT | Rail: 13 echte Panels und Workspace, Privacy, Models mit Status je Dienst, Ziele, Lernaufträge, Meldungen mit Verlauf, Kontakte, Workspace mit Modulen, Partikel-Core, Mikro- und Stimm-Taste, Tastatur und Fokus; Trinity↔Trinity und Ansichten fremder Apps GEPLANT |
 
 **Routing (deine Instanz, `routing_mode: hybrid`):**
 - Lokal: `qwen2.5:7b`, Rückfall `llama3.1:8b`. Dort laufen auch Code im Chat und Lernen.
@@ -251,7 +252,7 @@
 - Linie S: Trinity echt nutzen, die Wochenfrage und die drei offenen Wirkungs-Rückfragen in Telegram beantworten.
 - Tagestest wieder an? In einer PowerShell als Administrator: `Enable-ScheduledTask -TaskName "Trinity Tagestest"`.
 **Claude:**
-1. Anhang E, Schritte 1–11 (Plan vom 13.11., Verlauf → „2026-11-13 — Abgleich“).
+1. Anhang E ist fertig (14.11., Verlauf → „Abnahme E.8“). Ein Merge nach `main` nur auf deine Anweisung.
 2. Auf Freigabe: getrennte Schlüsselnamen je Installation (deine Antwort: später), nicht kommerzielle Teile ersetzen, Aufbewahrungsdauer für `logs/interactions.json`.
 
 ## Verlauf
@@ -1932,3 +1933,71 @@ Grundlage: Code-Stand `33bd4b0`, jede Zeile gegen Dateien geprüft. „Ziel“ i
   - CDP-Durchlauf durch alle Nav-Einträge mit Screenshots, dazu die gesammelten Live-Prüfungen aus Schritt 5 bis 10.
   - Keine doppelten Settings.
   - Schlussbericht mit Kennzeichnungen nach Abschnitt 12. Stopppunkt.
+
+### 2026-11-14 — Abnahme E.8: Live-Durchlauf und Schlussbericht (Anhang E, Schritt 11)
+
+- **Aufbau:** Sandkasten `C:/tmp/trinity-box-e8` mit eigenem Vault und eigenen Settings, HUD über CDP 9333 (Playwright). Die echten Settings, Logs und der echte Vault blieben unberührt (Snapshot-Vergleich „unverändert“, beide Hashes gleich).
+- **Navigation (E.8 Punkt 1), erfüllt.**
+  - `cdp_check`: 15/15. Alle 13 Rail-Panels öffnen mit Inhalt, kein „null“/„undefined“, keine Konsolenfehler.
+  - Kein Panel ist nur eine Kachel. Was nicht gebaut ist, steht im Panel als GEPLANT: Trinity↔Trinity (Connections) und Ansichten fremder Apps (Workspace).
+- **Keine doppelten Einstellungen (Punkt 2), erfüllt.**
+  - Jeder Settings-Schlüssel wird an genau einer Stelle geschrieben. Geprüft wurden die 37 Schlüssel von `PANEL_SETTINGS` und die Schreiber in allen Panels.
+  - Das Betriebsmodell steht in Models und Privacy nur lesend, mit dem Hinweis „Ändern über die Einrichtung (Setup-Assistent)“.
+  - Telegram für Ziele (`goal_engine.telegram`) und für Meldungen (Weiterleitung je Priorität) sind zwei Schalter für zwei Dinge. Freigaben und Ziele gehen nie über die Meldungs-Weiterleitung; beide Panel-Texte sagen das.
+- **Begriffe getrennt (Punkte 3 und 4), erfüllt.**
+  - Models: „Betriebsmodell“ (nicht gewählt) steht getrennt von der „Routing-Präferenz“ (Lokal zuerst, Cloud zuerst, Hybrid).
+  - „Status je Dienst“ zeigt Erreichbar, Eingerichtet und Darf getrennt, für Ollama, Bild-Analyse, Websuche und jeden Cloud-Anbieter. Ohne Test steht „nie getestet“.
+  - Connections: Kontakt-Karte „Geräte: keine · Trinity-Identität: keine (geplant) · Zugriff: keiner“. Verbindungsstatus (Trinity Connect, Telegram, Dashboard), Identität und Datenzugriff sind getrennt.
+  - Für den Test wurde ein erfundener Kontakt im Sandkasten-Vault angelegt und wieder gelöscht.
+- **Audio (Punkt 5), erfüllt.**
+  - Mikro-Taste: „Mikrofon stumm schalten“ ↔ „Mikrofon einschalten“.
+  - Stimm-Taste: „Stimme stumm schalten“ ↔ „Stimme einschalten“.
+  - Beide Tooltips nennen Win+J. Beide schalten um und zurück (`aria-pressed`).
+- **Bedienbarkeit (Punkt 6), erfüllt.**
+  - Schrift „groß“ setzt Zoom 1,125. „Hoher Kontrast“ ändert die Farbvariablen im Panel. Beides lässt sich auf „normal“ zurückstellen.
+  - Rail: ↓ zum nächsten Knopf, Ende zum letzten, Pos1 zum ersten, ↑ vom ersten läuft zum letzten.
+  - Panel: Öffnen per Enter oder Klick setzt den Fokus ins Panel. Tab geht zum ersten Element, Umschalt+Tab zum letzten, Tab wieder zum ersten; nach n+3 Tabs ist der Fokus noch im Panel.
+  - Escape und X geben den Fokus an den auslösenden Rail-Knopf zurück.
+  - Tooltips und Namen: automatisch geprüft in Schritt 10 (`keyboard-nav.test.js`).
+- **Leer- und Fehlerzustände, erfüllt.**
+  - Sandkasten-Backend beendet: Privacy, Ziele und Identität zeigen „Keine Verbindung zum Backend.“
+  - Nach dem Neustart lädt das offene Models-Panel selbst neu. Offline, dann „Lade“ nach 2,5 s, dann Daten nach 5,6 s; die Daten kamen 3,0 s nach der Verbindung. Kein falsches „Keine Antwort“.
+  - Ladezeiten warm: Models 0,2 s, Privacy 2,3 s.
+  - Einschränkung: Beim Neustart war der RAG-Index schon aktuell (0 neu eingebettet, 0,1 s). Unter Indexierungslast ist die Ladezeit nicht gemessen. Beim ersten Kaltstart (245 s Indexierung) zeigten die Panels nach 2 s „Lade“, ein „Keine Antwort“ kam nicht. Die Annahme von 10 s hält in allen gemessenen Fällen.
+- **Normaler HUD-Modus und Build Mode (Punkt 7), erfüllt.**
+  - Normal: Chat und Core.
+  - Workspace: eigener Modus (`aria-pressed` true), Reiter Builder, Dateien, Statistik, Code, Diagramm, 3D und „Fremde Apps geplant“. Die Workspace-Taste führt zurück zum Chat.
+  - Core: Anteil gezeichneter Pixel bei Partikeln 0,020, bei Linien 0,023, bei „aus“ 0; zurück auf Partikel 0,017.
+- **Konsole:** ohne Fehler über den ganzen Durchlauf.
+- **Prüfskripte:** Der erste Lauf meldete 3 Fehler. Alle drei waren Fehler im Prüfskript, nicht im HUD, und sind in der Nachprüfung grün:
+  - Tab-Falle: Die Erwartung prüfte die Id statt der Position.
+  - Schrift und Kontrast: Gemessen wurden `fontSize` und `:root` statt Zoom und Panel-Variablen.
+  - Connections: Ohne Kontakt gab es kein „Zugriff“-Etikett.
+- **Screenshots** liegen außerhalb des Repos in `C:\tmp\e8-shots\` und `C:\tmp\e8-shots\live\`, weil sie Vault-Inhalte zeigen.
+- **Kennzeichnungen nach Abschnitt 12:**
+
+| Anhang E | Kennzeichnung | Kurz |
+|---|---|---|
+| E.1 Rail, rechte Spalte, Core, Audio | IMPLEMENTIERT | alle Einträge echte Panels; Memory-Karte mit Leer-Zustand; Activity über Neustart; Partikel/Linien/aus; zwei Audio-Tasten |
+| E.2 Connections | IMPLEMENTIERT; Trinity↔Trinity GEPLANT | Kontakte lokal im Vault `Kontakte/`, Zugriff „keiner“; Geräte bleiben Endpunkte |
+| E.3 Models | IMPLEMENTIERT | Betriebsmodell lesend, Routing-Präferenz, Ort/Grund/Rückfall je Kette, drei Status je Dienst, letzter Test |
+| E.4 Skills (Lernaufträge) | IMPLEMENTIERT | Quellen, Betriebsmodell, Ergebnisart, Unsicherheiten, „Einschätzung“ |
+| E.5 Goals | IMPLEMENTIERT | geplant, Priorität, Erinnerungs-Takt, Ruhezeiten, messbares Ergebnis, letzte Aktivität |
+| E.6 Workspace | IMPLEMENTIERT; Ansichten fremder Apps GEPLANT | Module im HUD, angekündigter Wechsel zu 3D, Rückweg per Taste |
+| E.7 Meldungen | IMPLEMENTIERT | Priorität, Verlauf über Neustarts (max. 200), Präferenzen, Sicherheitsereignisse |
+| E.8 Bedienbarkeit | IMPLEMENTIERT | live geprüft (oben), automatische Tests in Schritt 10 |
+| E.9 offene Entscheidungen | entschieden | Connections: Kontakte lokal jetzt, Trinity↔Trinity später; Audio: zwei Tasten; Skills und Add-ons getrennt; Altersstufen 18+/16–17/unter 16 (unter 16 nur mit Einwilligung und Eltern-PIN); Theme-Namen wie im Repo |
+
+- **Tests:**
+  - Electron: 515/515.
+  - Backend: Code seit Schritt 9 unverändert (3429 passed, 1 skipped). Dieser Schritt ändert nur STATUS.md.
+  - Scan: 0 Funde. Hash von `settings.json` und `interactions.json` unverändert. `ollama ps` leer. Sandkasten beendet, Port 8765 frei.
+- **Was bleibt, liegt bei dir** (siehe „Offen → Braucht dich“):
+  - Rechtsprüfung für die Kriterien 9, 11 und 13 sowie die Lizenz.
+  - Beta auf einem fremden PC.
+  - Linie S im echten Gebrauch.
+  - Designzeile in `CLAUDE.md`.
+  - `C:\trinity-vault` aufräumen.
+  - Tagestest wieder einschalten.
+  - Merge nach `main`, wenn du willst.
+- **Nächster Schritt:** keiner von mir. Anhang E ist abgeschlossen, der Stopppunkt ist erreicht.
