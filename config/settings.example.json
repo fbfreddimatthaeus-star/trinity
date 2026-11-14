@@ -247,6 +247,9 @@
     "min_priority": "niedrig",
     "telegram_priority": "aus"
   },
+  "contacts": {
+    "enabled": true
+  },
   "dashboard": {
     "enabled": true,
     "port": 8090,

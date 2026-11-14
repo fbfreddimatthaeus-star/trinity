@@ -14,8 +14,8 @@
   - Workspace: alle Module außer den Ansichten fremder Apps.
 - **Plan:** Anhang E in 12 Schritten. Schritt 0 ist der Abgleich (Verlauf → „2026-11-13 — Abgleich“), danach folgen 1–11 mit je einem Commit. Der Stopppunkt ist Schritt 11 (Abnahme E.8).
 - **Was für 1.0 außerhalb von Anhang E fehlt, liegt weiter bei dir** (siehe „Stand 2026-11-12“).
-- **Erledigt:** Schritt 0 (Abgleich, v5.4 committet), Schritt 1 (Privacy-Panel, Rail „Workspace“, Memory-Leer-Zustand), Schritt 2 (Audio-Mute mit zwei Tasten), Schritt 3 (Models-Panel: Betriebsmodell, Status je Dienst, letzter Test), Schritt 4 (Ziele: geplant, Priorität, Erinnerungs-Takt, Ruhezeiten, messbares Ergebnis), Schritt 5 (Skills-Lernauftrag: Quellen, Betriebsmodell, Ergebnisart, Einschätzung), Schritt 6 (Meldungen: Priorität, Verlauf über Neustarts, Präferenzen, Sicherheitsereignisse).
-- **Nächster Schritt:** Schritt 7 — Connections-Kontakte (E.2): Kontakte im Vault `Kontakte/`, Person, Trinity-Identität und Endpunkt getrennt, Standard kein Datenzugriff, Trinity↔Trinity GEPLANT.
+- **Erledigt:** Schritt 0 (Abgleich, v5.4 committet), Schritt 1 (Privacy-Panel, Rail „Workspace“, Memory-Leer-Zustand), Schritt 2 (Audio-Mute mit zwei Tasten), Schritt 3 (Models-Panel: Betriebsmodell, Status je Dienst, letzter Test), Schritt 4 (Ziele: geplant, Priorität, Erinnerungs-Takt, Ruhezeiten, messbares Ergebnis), Schritt 5 (Skills-Lernauftrag: Quellen, Betriebsmodell, Ergebnisart, Einschätzung), Schritt 6 (Meldungen: Priorität, Verlauf über Neustarts, Präferenzen, Sicherheitsereignisse), Schritt 7 (Connections-Kontakte im Vault, Zugriff „keiner“, Trinity↔Trinity geplant).
+- **Nächster Schritt:** Schritt 8 — Workspace im HUD (E.6): Modul-Reiter im Build-Mode (Builder, Dateien, Statistik, Code, Diagramm, 3D), angekündigter Wechsel zu 3D mit Zurück-Taste, Fremd-Apps GEPLANT.
 
 ## Stand 2026-11-12
 
@@ -1760,3 +1760,64 @@ Grundlage: Code-Stand `33bd4b0`, jede Zeile gegen Dateien geprüft. „Ziel“ i
   - Person, Trinity-Identität und Endpunkt (Gerät) sind getrennte Objekte.
   - Standard: kein Datenzugriff.
   - Trinity↔Trinity bleibt GEPLANT.
+
+### 2026-11-14 — Connections-Kontakte im Vault, Zugriff „keiner“, fremde Trinity-Instanzen geplant (Anhang E, Schritt 7)
+
+- **Kontakte (E.2), IMPLEMENTIERT** (lokal, Nutzer-Entscheidung 2026-11-13).
+  - **Speicher:** Neu ist `backend/services/contacts_service.py`. Ein Kontakt ist eine Notiz `Kontakte/<slug>.md` im Vault.
+    - Frontmatter: `typ: person`, `name`, `kategorie`, `endpunkte`, optional `bild`. Der Text darunter ist der freie Kontext.
+    - Fremde Frontmatter-Schlüssel (z.B. `tags`) bleiben beim Ändern erhalten.
+    - Von Hand angelegte Notizen ohne Frontmatter erscheinen auch: der Name ist dann der Dateiname.
+    - Gleicher Name: zweite Notiz `anna-2.md`.
+  - **Kategorien:** Freunde, Familie, Arbeitskollegen oder eine eigene.
+  - **Bild (optional):** Der Renderer liest es als Daten-URL. Das Backend prüft Typ und Inhalt (PNG, JPEG, WebP, höchstens 300 KB) und legt es unter `Kontakte/Bilder/` ab. SVG und Adressen aus dem Netz werden abgelehnt.
+  - **Getrennte Objekte:**
+    - Person = Kontakt-Notiz.
+    - Endpunkt = eigenes Gerät aus Trinity Connect (11.5). Der Kontakt speichert nur die Geräte-ID. Ein Gerät kann zu mehreren Personen gehören. Unbekannte IDs verwirft das Backend.
+    - Trinity-Identität einer anderen Person: GEPLANT, im Kontakt immer leer.
+  - **Zugriff: keiner.** Ein Kontakt bekommt weder Gedächtnis noch Vault, Dateien oder Gespräche. Das Panel zeigt den Zugriff nur an. Rechte vergeben ist nicht gebaut, denn das Berechtigungsmodell gehört zum Sicherheitskern (Regel ⑦).
+  - **Kein Gesprächskontext:** `Kontakte/` steht nicht in `memory_recall.SOURCES`. Ein Test sichert das ab.
+  - **Datenschutz im Protokoll:** `interactions.json` bekommt nur `contact_save` (ok, neu) und `contact_delete` (ok), nie Namen oder Kontext.
+  - **Schalter:** `contacts.enabled` (Standard an, Regel 9).
+  - **Panel „Connections“:**
+    - Neue Sektion „Kontakte“: Karten mit Bild, Name, Kategorie, Kontext, verknüpften Geräten und „Zugriff: keiner“.
+    - Formular für Neu und Bearbeiten. Ein offenes Formular überlebt neue Listen.
+    - Löschen nur nach Bestätigung (Notiz und Bild).
+    - Leer-Zustände: keine Kontakte, kein Vault, ausgeschaltet.
+    - Neue Sektion „Trinity anderer Personen“ mit Badge „geplant“. Sie nennt die Bedingungen: gegenseitige Bestätigung, prüfbare Identität, verschlüsselte Übertragung, widerrufbare Freigabe.
+    - Trinity Connect, Geräte, Live-Feed und Telegram stehen unverändert darunter.
+  - **WebSocket:** `contacts_get`, `contact_save`, `contact_delete`. Antworten: `contacts_list`, `contact_saved`, `contact_deleted`.
+- **Trinity↔Trinity: GEPLANT** (Nutzer-Entscheidung 2026-11-13). Laut E.2 nicht automatisch Teil von 1.0.
+- **Annahmen:**
+  - Kontakte liegen nur im Vault, nicht in `memory/`, weil Inhalte nach Regel 8 ins Vault gehören.
+  - Höchstwerte: Name 80, Kategorie 40, Kontext 2000 Zeichen, 20 Geräte.
+  - Das Bild wird bei jeder Liste als Daten-URL mitgeschickt. shortcut: bei vielen Kontakten mit Bild wird die Liste groß; dann Vorschaubilder einzeln nachladen.
+- **Tests:**
+  - Backend: 3414 passed, 1 skipped (+28 in `test_contacts_e2.py`).
+  - Geprüft:
+    - Anlegen mit Frontmatter und Umlauten, zweite Notiz bei gleichem Namen.
+    - Ändern behält fremde Frontmatter-Schlüssel.
+    - Notiz ohne Frontmatter wird gelistet und lässt sich ändern.
+    - Pfad-Ausbruch (`../identity`, `\`, Unterordner, versteckt, `:`) bei Speichern und Löschen abgewiesen; `identity.md` unverändert.
+    - Ungültige Eingaben, kein Vault.
+    - Bild: speichern, behalten, entfernen; falscher Inhalt, SVG, kaputt, zu groß, Netz-Adresse abgewiesen; Bild-Verweis außerhalb `Bilder/` wird weder gelesen noch gelöscht.
+    - Geräte nur bekannte IDs, ein Gerät bei mehreren Personen.
+    - Löschen entfernt Notiz und Bild.
+    - Nicht in `memory_recall.SOURCES`.
+    - WebSocket: anlegen, Liste, löschen; Protokoll ohne Namen; Schalter aus; kein Vault.
+  - Electron: 480/480 (+4).
+  - Stub-Lauf des Panels (Kontakte):
+    - Leer-Zustand, Formular mit allen Feldern und Geräte-Häkchen, „Name fehlt.“ ohne Nachricht.
+    - Eigene Kategorie; offenes Formular übersteht eine neue Liste; `contact_save` mit Geräten.
+    - Fehler bleibt im Formular; Erfolg schließt es.
+    - Karte mit „Gerät entfernt“, Bild und „Zugriff: keiner“.
+    - Bearbeiten mit vorausgewählter eigener Kategorie; „Bild entfernen“ schickt `image: ""`.
+    - Löschen ohne Bestätigung schickt nichts.
+    - Ausgeschaltet ohne „Kontakt hinzufügen“.
+  - Scan: 0 Funde. Hash von `settings.json` und `interactions.json` unverändert. `ollama ps` leer.
+  - Live-Prüfung per CDP folgt gesammelt in Schritt 11.
+- **Nächster Schritt:** Schritt 8 — Workspace im HUD (E.6):
+  - Der Build-Mode bekommt Modul-Reiter: Builder (bestehend), Dateien/Vorschau, Statistik, Code, Diagramm, 3D/Projektion.
+  - WS `workspace_module {module, reason}`: Trinity sagt den Wechsel an, eine Taste führt zurück.
+  - Speichern, Export und Teilen nur über Freigaben.
+  - Ansichten fremder Apps bleiben GEPLANT.

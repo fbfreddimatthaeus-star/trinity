@@ -56,6 +56,7 @@ from backend.services import (dev_mode, discover, front_door, keystore, layout_p
 from backend.services import attachments as file_attachments
 from backend.services import audio_mute, card_pay, crypto_pay, day_cycle, provider_tests, sleep_review, wallet_panel
 from backend.services import notice_store
+from backend.services import contacts_service
 from backend.services import payments as payments_service
 from backend.services.colibri_service import ColibriService
 from backend.services.config import DEFAULT_PRIMARY_MODEL
@@ -340,6 +341,9 @@ PANEL_WS_HANDLERS = {
     "connect_status": "_ws_connect_status",
     "connect_remove_device": "_ws_connect_remove_device",
     "connect_test_push": "_ws_connect_test_push",
+    "contacts_get": "_ws_contacts_get",   # 2026-11-14 (Anhang E.2): Kontakte im Vault, Zugriff "keiner"
+    "contact_save": "_ws_contact_save",
+    "contact_delete": "_ws_contact_delete",
     "skills_get": "_ws_skills_get",
     "skill_details": "_ws_skill_details",
     "skill_activate": "_ws_skill_activate",
@@ -4384,6 +4388,45 @@ class TrinityCore:
         text = data.get("text") if isinstance(data.get("text"), str) and data.get("text").strip() else "Test-Nachricht von Trinity"
         result = await self.connect.push({"type": "notification", "text": text[:500]})
         await self._reply(ws, {"type": "connect_push_result", **result})
+
+    # --- Kontakte (Anhang E.2) ---------------------------------------------
+    # Personen liegen als Notizen in Kontakte/. Geräte sind nur Verweise, Rechte gibt es keine (Regel ⑦).
+    # Ins Protokoll kommt nur die Aktion, nie ein Name (keine personenbezogenen Daten in Logs).
+    def _contacts_enabled(self) -> bool:
+        return bool(cfg_get(self.settings, "contacts.enabled", True))
+
+    async def _ws_contacts_get(self, ws, data) -> None:
+        vault = self.memory.vault_path
+        enabled = self._contacts_enabled()
+        contacts = await self._in_executor(contacts_service.list_contacts, vault) if enabled else []
+        await self._reply(ws, {"type": "contacts_list", "enabled": enabled, "contacts": contacts,
+                               "categories": list(contacts_service.CATEGORIES),
+                               "vault_ok": bool(vault and Path(vault).is_dir())})
+
+    async def _ws_contact_save(self, ws, data) -> None:
+        if not self._contacts_enabled():
+            result = {"ok": False, "message": "Kontakte sind ausgeschaltet (contacts.enabled).", "slug": None}
+        else:
+            known = {d["device_id"] for d in await self._in_executor(self.connect.list_devices)}
+            try:
+                result = await self._in_executor(contacts_service.save_contact, self.memory.vault_path, data, known)
+            except OSError:
+                logger.exception("Kontakt speichern fehlgeschlagen")
+                result = {"ok": False, "message": "Speichern fehlgeschlagen.", "slug": data.get("slug")}
+        self_optimize.log_event("contact_save", ok=result["ok"], new=not data.get("slug"))
+        await self._reply(ws, {"type": "contact_saved", **result})
+        await self._ws_contacts_get(ws, data)
+
+    async def _ws_contact_delete(self, ws, data) -> None:
+        ok = False
+        if self._contacts_enabled():
+            try:
+                ok = await self._in_executor(contacts_service.delete_contact, self.memory.vault_path, data.get("slug"))
+            except OSError:
+                logger.exception("Kontakt löschen fehlgeschlagen")
+        self_optimize.log_event("contact_delete", ok=ok)
+        await self._reply(ws, {"type": "contact_deleted", "ok": ok, "slug": data.get("slug")})
+        await self._ws_contacts_get(ws, data)
 
     # --- Skills / Learn Mode (Aufgabe 4) ----------------------------------
     async def _skills_info(self) -> dict:

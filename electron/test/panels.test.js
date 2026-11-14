@@ -291,3 +291,34 @@ describe("Meldungen (Anhang E.7, 2026-11-14)", () => {
     assert.match(app, /if \(data\.quiet && !Array\.isArray\(data\.choices\)\) \{ hud\?\.onActivity\(data\); return; \}/);
   });
 });
+
+describe("Kontakte in Connections (Anhang E.2, 2026-11-14)", () => {
+  const src = panelSources["renderer/panel-connect.js"];
+
+  it("lädt, speichert und löscht über eigene WS-Nachrichten, Löschen nur nach Bestätigung", () => {
+    assert.match(src, /"contacts_list", "contact_saved", "contact_deleted"\]/);
+    assert.match(src, /ctx\.send\(\{ type: "contacts_get" \}\)/);
+    assert.match(src, /type: "contact_save", name: name\.value\.trim\(\)/);
+    assert.match(src, /if \(!window\.confirm\(`Kontakt „\$\{c\.name\}“ löschen\?[^`]*`\)\) return;\s*P\.status\(line, "Lösche …"\);\s*ctx\.send\(\{ type: "contact_delete", slug: c\.slug \}\)/);
+  });
+
+  it("Geräte sind nur Verweise, Zugriff bleibt keiner, fremde Trinity-Instanzen sind geplant", () => {
+    assert.match(src, /Nur ein Verweis, er gibt keine Rechte/);
+    assert.match(src, /Zugriff: \$\{c\.access \|\| "keiner"\}/);
+    assert.match(src, /P\.section\("Trinity anderer Personen", \[[\s\S]*?\], P\.badge\("geplant", "off"\)\)/);
+    assert.doesNotMatch(src, /contact_grant|access: "(?!keiner)/);
+  });
+
+  it("Bild nur als geprüfte Daten-URL, ohne innerHTML, und Leer-Zustände", () => {
+    assert.match(src, /accept: "image\/png,image\/jpeg,image\/webp"/);
+    assert.match(src, /reader\.readAsDataURL\(file\)/);
+    assert.match(src, /if \(file\.size > MAX_IMAGE\)/);
+    assert.doesNotMatch(src, /innerHTML/);
+    assert.match(src, /"Noch keine Kontakte\."/);
+    assert.match(src, /Kontakte sind ausgeschaltet/);
+  });
+
+  it("ein offenes Formular überlebt neue Listen (Eingaben gehen nicht verloren)", () => {
+    assert.match(src, /contacts = data;\s*renderContacts\(ctx\);\s*if \(!editing\) renderForm\(ctx\);/);
+  });
+});
