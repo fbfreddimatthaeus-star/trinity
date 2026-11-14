@@ -250,6 +250,10 @@
   "contacts": {
     "enabled": true
   },
+  "workspace": {
+    "enabled": true,
+    "auto_switch": true
+  },
   "dashboard": {
     "enabled": true,
     "port": 8090,

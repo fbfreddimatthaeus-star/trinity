@@ -14,8 +14,8 @@
   - Workspace: alle Module außer den Ansichten fremder Apps.
 - **Plan:** Anhang E in 12 Schritten. Schritt 0 ist der Abgleich (Verlauf → „2026-11-13 — Abgleich“), danach folgen 1–11 mit je einem Commit. Der Stopppunkt ist Schritt 11 (Abnahme E.8).
 - **Was für 1.0 außerhalb von Anhang E fehlt, liegt weiter bei dir** (siehe „Stand 2026-11-12“).
-- **Erledigt:** Schritt 0 (Abgleich, v5.4 committet), Schritt 1 (Privacy-Panel, Rail „Workspace“, Memory-Leer-Zustand), Schritt 2 (Audio-Mute mit zwei Tasten), Schritt 3 (Models-Panel: Betriebsmodell, Status je Dienst, letzter Test), Schritt 4 (Ziele: geplant, Priorität, Erinnerungs-Takt, Ruhezeiten, messbares Ergebnis), Schritt 5 (Skills-Lernauftrag: Quellen, Betriebsmodell, Ergebnisart, Einschätzung), Schritt 6 (Meldungen: Priorität, Verlauf über Neustarts, Präferenzen, Sicherheitsereignisse), Schritt 7 (Connections-Kontakte im Vault, Zugriff „keiner“, Trinity↔Trinity geplant).
-- **Nächster Schritt:** Schritt 8 — Workspace im HUD (E.6): Modul-Reiter im Build-Mode (Builder, Dateien, Statistik, Code, Diagramm, 3D), angekündigter Wechsel zu 3D mit Zurück-Taste, Fremd-Apps GEPLANT.
+- **Erledigt:** Schritt 0 (Abgleich, v5.4 committet), Schritt 1 (Privacy-Panel, Rail „Workspace“, Memory-Leer-Zustand), Schritt 2 (Audio-Mute mit zwei Tasten), Schritt 3 (Models-Panel: Betriebsmodell, Status je Dienst, letzter Test), Schritt 4 (Ziele: geplant, Priorität, Erinnerungs-Takt, Ruhezeiten, messbares Ergebnis), Schritt 5 (Skills-Lernauftrag: Quellen, Betriebsmodell, Ergebnisart, Einschätzung), Schritt 6 (Meldungen: Priorität, Verlauf über Neustarts, Präferenzen, Sicherheitsereignisse), Schritt 7 (Connections-Kontakte im Vault, Zugriff „keiner“, Trinity↔Trinity geplant), Schritt 8 (Workspace im HUD mit Modulen und angekündigtem Wechsel zu 3D).
+- **Nächster Schritt:** Schritt 9 — Core (E.1): ruhige Partikel-/Netzdarstellung als Standard, `appearance.core_style: particles|lines|off`, States, reduced-motion und adaptive Bildrate bleiben.
 
 ## Stand 2026-11-12
 
@@ -1821,3 +1821,52 @@ Grundlage: Code-Stand `33bd4b0`, jede Zeile gegen Dateien geprüft. „Ziel“ i
   - WS `workspace_module {module, reason}`: Trinity sagt den Wechsel an, eine Taste führt zurück.
   - Speichern, Export und Teilen nur über Freigaben.
   - Ansichten fremder Apps bleiben GEPLANT.
+
+### 2026-11-14 — Workspace im HUD: Modul-Reiter, angekündigter Wechsel zu 3D, Fremd-Apps geplant (Anhang E, Schritt 8)
+
+- **Workspace (E.6), IMPLEMENTIERT** (Nutzer-Entscheidung 2026-11-13: alle Module außer Fremd-Apps, 3D mit angekündigtem Wechsel).
+  - **Reiter:** Der Build-Mode hat jetzt eine Reiterleiste (`electron/renderer/workspace-view.js`, neu).
+    - Builder (der bestehende 2D-Blueprint, unverändert und weiter das erste Modul).
+    - Dateien: Bild, Screenshot, Dokument (Markdown).
+    - Statistik: Vega-Diagramm.
+    - Code: Code-Graph.
+    - Diagramm: Skizze.
+    - 3D: eigene `.glb`/`.gltf`.
+    - Fremde Apps: GEPLANT, Reiter deaktiviert mit Marke „geplant“. Ansichten fremder Apps brauchen erst eine sichere Isolation.
+  - **Viewer:** Die Module nutzen dieselben Viewer wie das Display (`projection-view.js`). Die Warteschlange ist dort jetzt optional, der Leer-Text pro Modul einstellbar. Die Vendor-Pfade sind relativ, so laden HUD und Display dieselben Dateien.
+  - **Inhalt in einem verdeckten Modul:** Kein Wechsel. Der Reiter bekommt die Marke „neu“. Gerendert wird erst beim Öffnen, weil Vega und three eine Größe brauchen. Das gilt auch für Inhalt, der bei geschlossenem Build-Mode kommt.
+  - **Angekündigter Wechsel:**
+    - Neue WS-Nachricht `workspace_module {module: "3d", reason, projection_id}`. Das Backend schickt sie nur für ein eigenes 3D-Modell (glb/gltf), nur wenn kein Display verbunden ist und nur mit `workspace.auto_switch` an.
+    - Der HUD öffnet den Build-Mode, wechselt ins 3D-Modul und zeigt ein Banner: „Trinity zeigt ein 3D-Modell: <Titel>. Chat und Arbeitsstand bleiben erhalten.“
+    - „Zurück“ stellt das vorige Modul wieder her. Der Build-Mode schließt sich wieder, wenn er vorher zu war. Ein Reiterwechsel von Hand oder das Schließen des Build-Mode beendet die Ankündigung.
+    - Das Protokoll (`workspace_module`) enthält Modul und Projektions-ID, keinen Titel.
+  - **Anmeldung:** Der HUD meldet sich mit `workspace_ready` an und bekommt den aktuellen Stand (Projektion und Warteschlange). Schalter `workspace.enabled` (aus: keine Anmeldung, keine Inhalte).
+  - **Isolation (E.6):**
+    - Karten, Videos und Sketchfab-Einbettungen laden fremde Inhalte. Sie bleiben isoliert im Display.
+    - Ohne Display antwortet Trinity mit `display_needed` (Hinweis auf `start-trinity-display.bat`). Dann gibt es keine Geokodierung und keine Sketchfab-Suche, also keinen Netzabruf für etwas, das nicht gezeigt wird.
+    - Die HUD-CSP bekommt keine `frame-src` und kein `http:`. Nur `blob:`/`data:` kommen für `img-src` und `connect-src` dazu, weil der GLTFLoader eingebettete Texturen und `.gltf`-Puffer so lädt.
+  - **Nur Anzeige:** Aus dem Workspace gibt es kein Speichern, keinen Export und kein Teilen. Das bleibt bei den bestehenden Freigaben. Ein Test prüft, dass `workspace-view.js` weder Download noch Zwischenablage, `window.open` oder `trinityAPI` benutzt.
+  - **Wortlaut:** Die Chat-Sätze „liegt auf dem Display“ heißen jetzt „liegt im Workspace“, wenn nur der HUD zeigt (`ProjectionService.where()`).
+- **Annahmen:**
+  - Der Grund im Banner ist nur Deutsch, wie die übrigen HUD-Texte.
+  - Der HUD wertet `projection_queue` und `projection_error` nicht aus. Fehler stehen schon im Chat, die Warteschlange bleibt im Display.
+  - Mit Display und HUD zugleich zeigen beide die Projektion, gewechselt wird dann nicht (das Modell steht schon auf dem Display).
+- **Tests:**
+  - Backend: 3429 passed, 1 skipped (+15 in `test_workspace_e6.py`).
+    - Wortlaut Display/Workspace; kaputte Workspace-Prüfung zählt als „kein Workspace“.
+    - Karte und Video brauchen das Display, ohne Geokodierung; Sketchfab ohne Netzabruf.
+    - Eigene Inhalte (Markdown, Diagramm, glb) erreichen den Workspace.
+    - Orchestrator nennt den Workspace.
+    - `workspace_ready` meldet an und schickt den Stand; Schalter aus; tote Fenster fallen heraus; ein Fenster ohne Anmeldung bekommt nichts.
+    - Wechsel zu 3D mit Grund und Protokoll ohne Titel; kein Wechsel mit Display, bei Einbettung, bei Markdown oder mit Schalter aus.
+  - Electron: 498/498 (+18 in `workspace.test.js`).
+    - Zuordnung der Inhalte zu Modulen; Reiter mit Rollen, `aria-controls`, Pfeiltasten/Pos1/Ende (überspringen „Fremde Apps“).
+    - „neu“-Marke und Rendern erst beim Öffnen; fremde Inhalte ignoriert; `projection_clear`.
+    - Ankündigung, Banner, „Zurück“ in beiden Fällen (Build-Mode vorher zu oder offen); zweite Ankündigung überschreibt den alten Stand nicht.
+    - Verdrahtung: Skript-Reihenfolge, CSP ohne `frame-src`/`http`, Markup und CSS, `workspace_ready` in `app.js`.
+  - Scan: 0 Funde. Hash von `settings.json` und `interactions.json` unverändert. `ollama ps` leer.
+  - Live-Prüfung per CDP folgt gesammelt in Schritt 11.
+- **Nächster Schritt:** Schritt 9 — Core (E.1):
+  - Ruhige Partikel-/Netzdarstellung als Standard.
+  - `appearance.core_style: particles|lines|off` in den Settings.
+  - States, reduced-motion und adaptive Bildrate bleiben.

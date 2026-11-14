@@ -70,8 +70,8 @@ describe("index.html — jeder Rail-Button öffnet ein Panel", () => {
     }
   });
 
-  it("CSP bleibt unverändert: das HUD spricht nur ws://localhost:8765 (nicht Connect auf 8766)", () => {
-    assert.match(html, /connect-src ws:\/\/localhost:8765;/);
+  it("CSP: das HUD spricht nur ws://localhost:8765 (nicht Connect auf 8766), blob:/data: nur für eigene 3D-Modelle (E.6)", () => {
+    assert.match(html, /connect-src ws:\/\/localhost:8765 blob: data:;/);
     assert.ok(!/8766/.test(html.match(/Content-Security-Policy"[^>]*>/)[0]));
   });
 });

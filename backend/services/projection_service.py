@@ -50,6 +50,9 @@ from backend.services.sketch_service import chart_spec, sanitize_svg, validate_v
 logger = logging.getLogger("trinity.projection_service")
 
 CONTENT_TYPES = ("image", "model_3d", "sketch", "chart", "screenshot", "map", "code_graph", "markdown", "video")
+# 2026-11-14 (Zieldatei Anhang E.6): was der Workspace im HUD ohne Display zeigt. Karten, Videos und Sketchfab-
+# Einbettungen laden fremde Inhalte — die bleiben isoliert im Display (HUD-CSP default-src 'self').
+WORKSPACE_TYPES = frozenset({"image", "screenshot", "model_3d", "sketch", "chart", "code_graph", "markdown"})
 IMAGE_TYPES = {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".webp": "image/webp",
                ".gif": "image/gif", ".svg": "image/svg+xml"}
 MODEL_EXTENSIONS = (".glb", ".gltf")
@@ -95,6 +98,10 @@ _PROBLEMS = {
     "deps_missing": ("Für Screenshots fehlt Playwright (install.bat /full).",
                      "Screenshots need Playwright (install.bat /full)."),
     "no_vault": ("Es ist kein Vault eingerichtet.", "No vault is set up."),
+    "display_needed": ("Das zeigt nur das Display: Karten, Videos und eingebettete Seiten bleiben dort isoliert. "
+                       "Starte es mit start-trinity-display.bat.",
+                       "Only the display shows that: maps, videos and embedded pages stay isolated there. "
+                       "Start it with start-trinity-display.bat."),
 }
 
 
@@ -262,7 +269,7 @@ class ProjectionService:
     MIN_ADVANCE_SECONDS = 3.0   # nie schneller weiterschalten, auch wenn der aktuelle Inhalt schon lange steht
 
     def __init__(self, settings: dict, send_fn=None, has_display_fn=None, geocode_fn=None, screenshot_fn=None,
-                 vault_path_fn=None):
+                 vault_path_fn=None, has_workspace_fn=None):
         settings = settings or {}
         self.enabled = bool(cfg_get(settings, "projection.enabled", True))
         self.auto = bool(cfg_get(settings, "projection.auto", True))
@@ -273,6 +280,7 @@ class ProjectionService:
         self.stadia_key = str(cfg_get(settings, "projection.stadia_api_key", "") or "").strip()
         self.send_fn = send_fn
         self.has_display_fn = has_display_fn
+        self.has_workspace_fn = has_workspace_fn
         self.geocode_fn = geocode_fn
         self.screenshot_fn = screenshot_fn
         self.vault_path_fn = vault_path_fn
@@ -286,11 +294,26 @@ class ProjectionService:
     # ------------------------------------------------------------------
     # Öffentliche API (Auftrag, Teil 1)
     # ------------------------------------------------------------------
-    def display_connected(self) -> bool:
+    @staticmethod
+    def _ask(fn) -> bool:
         try:
-            return bool(self.has_display_fn and self.has_display_fn())
+            return bool(fn and fn())
         except Exception:  # noqa: BLE001
             return False
+
+    def display_connected(self) -> bool:
+        """Nimmt jemand Projektionen an: das Display oder (seit Anhang E.6) der Workspace im HUD."""
+        return self._ask(self.has_display_fn) or self._ask(self.has_workspace_fn)
+
+    def workspace_only(self) -> bool:
+        """Nur der Workspace im HUD hört zu, kein Display: Fremdinhalte (WORKSPACE_TYPES) gehen dann nicht."""
+        return not self._ask(self.has_display_fn) and self._ask(self.has_workspace_fn)
+
+    def where(self, english: bool = False) -> str:
+        """Ortsangabe für Trinitys Satz („liegt auf dem Display“ / „im Workspace“)."""
+        if self.workspace_only():
+            return "in the workspace" if english else "im Workspace"
+        return "on the display" if english else "auf dem Display"
 
     def project(self, content_type: str, data, title: str = "", caption: str = "", origin: str = "direct") -> dict | None:
         """Bereitet den Inhalt vor und zeigt ihn sofort (ersetzt den aktuellen). None + last_error, wenn nicht."""
@@ -456,6 +479,9 @@ class ProjectionService:
         if content_type not in CONTENT_TYPES:
             self.last_error = "unknown_type"
             logger.warning("Unbekannter Projektions-Typ: %r", content_type)
+            return None
+        if content_type not in WORKSPACE_TYPES and self.workspace_only():   # E.6: vor jedem Netzabruf (Geocoding)
+            self.last_error = "display_needed"
             return None
         try:
             prepared = getattr(self, f"_prepare_{content_type}")(data)
@@ -647,6 +673,9 @@ class ProjectionService:
     def find_sketchfab_model(self, query: str) -> dict | None:
         """Erstes einbettbares Sketchfab-Modell zur Suche (öffentliche Such-API, kein Schlüssel). Angezeigt wird es
         im Sketchfab-Viewer per iframe — ein Download des GLB bräuchte ein Konto."""
+        if self.workspace_only():   # E.6: der fremde Viewer läuft nur isoliert im Display
+            self.last_error = "display_needed"
+            return None
         if not self.online_lookups or not str(query or "").strip():
             self.last_error = "offline" if not self.online_lookups else "empty"
             return None
@@ -678,6 +707,9 @@ class ProjectionService:
     def _prepare_model_3d(self, data) -> dict | None:
         if isinstance(data, dict) and data.get("embed_url"):
             url = str(data["embed_url"])
+            if self.workspace_only():
+                self.last_error = "display_needed"
+                return None
             if not SKETCHFAB_EMBED_RE.match(url):
                 self.last_error = "not_allowed"
                 return None

@@ -16,7 +16,7 @@
      (aktive Zustände, Systemereignisse, Core, die eine Primäraktion). Geist und
      Geist Mono, 4-px-Raster, Topbar 44 px, Sidebars 184/304 px, keine Glows.
      Das blau-schwarze HUD (#050a0e/#00d4ff) ist damit abgelöst. -->
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data:; connect-src ws://localhost:8765;" />
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data: blob:; connect-src ws://localhost:8765 blob: data:;" />
 <link rel="stylesheet" href="fonts/fonts.css" />
 <title>Trinity</title>
 <style>
@@ -510,6 +510,62 @@
   #builder-layout{flex:1 1 auto;display:grid;grid-template-columns:220px minmax(0,1fr) var(--side-r);
     /* KRITISCH: ohne explizite grid-template-rows sitzt die Zeile auf "auto" (STATUS Phase 8) */
     grid-template-rows:minmax(0,1fr);min-height:0;}
+  /* Workspace (Zieldatei Anhang E.6, 2026-11-14): Modul-Reiter über dem Build-Mode (workspace-view.js), die Viewer
+     kommen aus projection-view.js wie im Display. Fremde Inhalte (Karten, Videos, Einbettungen) bleiben im Display. */
+  #ws-bar{display:flex;align-items:center;gap:4px;flex-wrap:wrap;padding:10px 20px 0;-webkit-app-region:no-drag;}
+  .ws-tab{display:inline-flex;align-items:center;gap:6px;padding:6px 12px;border:1px solid transparent;border-radius:var(--r-chip);
+    background:transparent;color:var(--text-muted);font:400 13px/18px var(--font-sans);cursor:pointer;
+    transition:background var(--t-hover) var(--ease), color var(--t-hover) var(--ease);}
+  .ws-tab:hover{background:var(--surface-2);color:var(--text);}
+  .ws-tab[aria-selected="true"]{background:var(--surface-2);color:var(--text);border-color:var(--line);}
+  .ws-tab:focus-visible{outline:2px solid var(--accent);outline-offset:2px;}
+  .ws-tab:disabled{cursor:not-allowed;opacity:.55;}
+  .ws-tab:disabled:hover{background:transparent;color:var(--text-muted);}
+  .ws-tab.has-new::after{content:"neu";font:400 9.5px/12px var(--font-mono);letter-spacing:.06em;text-transform:uppercase;color:var(--accent);}
+  .ws-planned{font:400 9.5px/12px var(--font-mono);letter-spacing:.06em;text-transform:uppercase;color:var(--text-meta);}
+  #ws-banner{display:flex;align-items:center;gap:12px;margin:8px 20px 0;padding:8px 12px;border:1px solid var(--accent);
+    border-radius:var(--r-chip);background:var(--surface);color:var(--text);font:400 13px/18px var(--font-sans);-webkit-app-region:no-drag;}
+  #ws-banner[hidden]{display:none;}
+  #ws-banner-text{flex:1;min-width:0;}
+  /* ohne diese Regel gewinnt #builder-layout{display:grid} gegen [hidden] (Bug-Muster STATUS Phase 10) */
+  #builder-layout[hidden]{display:none !important;}
+  #ws-modules{display:contents;}
+  .ws-module{flex:1 1 auto;min-height:0;position:relative;-webkit-app-region:no-drag;}
+  .ws-module[hidden]{display:none;}
+  .ws-stage{position:absolute;inset:16px 20px 20px;}
+  .ws-stage .stage-empty{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;text-align:center;padding:0 24px;color:var(--text-faint);font-size:14px;}
+  .ws-stage .proj-view{position:absolute;inset:0;display:flex;flex-direction:column;gap:10px;opacity:0;transition:opacity 360ms var(--ease);}
+  .ws-stage .proj-view.visible{opacity:1;}
+  .ws-stage .proj-view.leaving{opacity:0;transition:opacity 220ms var(--ease);}
+  .ws-stage .proj-head{display:flex;align-items:baseline;gap:14px;flex-wrap:wrap;min-height:1.6em;}
+  .ws-stage .proj-kind{font:400 10.5px/14px var(--font-mono);letter-spacing:.08em;color:var(--text-meta);text-transform:uppercase;}
+  .ws-stage .proj-title{font:500 17px/1.3 var(--font-sans);color:var(--text);margin:0;}
+  .ws-stage .proj-caption{font-size:13px;color:var(--text-muted);}
+  .ws-stage .proj-body{flex:1;min-height:0;position:relative;overflow:hidden;border-radius:14px;background:var(--surface);border:1px solid var(--line-card);}
+  .ws-stage .proj-fill{flex:1;min-height:0;position:relative;}
+  .ws-stage .pz-wrap{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;overflow:hidden;cursor:grab;touch-action:none;}
+  .ws-stage .pz-wrap.dragging{cursor:grabbing;}
+  .ws-stage .pz-target{max-width:100%;max-height:100%;object-fit:contain;transform-origin:center center;user-select:none;}
+  .ws-stage .proj-3d, .ws-stage .proj-chart{position:absolute;inset:0;}
+  .ws-stage .proj-chart{padding:14px 18px;}
+  .ws-stage .proj-chart .proj-chart-target{display:block;width:100%;height:100%;}
+  .ws-stage .proj-3d canvas{display:block;width:100%;height:100%;}
+  .ws-stage .proj-md{position:absolute;inset:0;overflow:auto;padding:18px 28px;font:400 15px/1.6 var(--font-sans);color:var(--text);}
+  .ws-stage .proj-md h1, .ws-stage .proj-md h2, .ws-stage .proj-md h3, .ws-stage .proj-md h4{font-family:var(--font-sans);font-weight:500;color:var(--text);margin:1em 0 .4em;}
+  .ws-stage .proj-md h1:first-child, .ws-stage .proj-md h2:first-child{margin-top:0;}
+  .ws-stage .proj-md p, .ws-stage .proj-md ul, .ws-stage .proj-md ol, .ws-stage .proj-md table, .ws-stage .proj-md pre, .ws-stage .proj-md blockquote{margin:0 0 .8em;}
+  .ws-stage .proj-md ul, .ws-stage .proj-md ol{padding-left:1.4em;}
+  .ws-stage .proj-md code{font-family:var(--font-mono);font-size:.88em;background:var(--surface-2);padding:1px 4px;border-radius:4px;color:var(--accent-hi);}
+  .ws-stage .proj-md pre code{display:block;padding:12px 14px;overflow-x:auto;background:var(--bg);color:var(--text);}
+  .ws-stage .proj-md table{border-collapse:collapse;}
+  .ws-stage .proj-md th, .ws-stage .proj-md td{border:1px solid var(--line-card);padding:4px 10px;}
+  .ws-stage .proj-md blockquote{border-left:2px solid var(--accent);padding-left:12px;color:var(--text-muted);}
+  .ws-stage .proj-md a{color:var(--accent-hi);}
+  .ws-stage .proj-md-plain{white-space:pre-wrap;font-family:inherit;}
+  .ws-stage .proj-error{padding:24px;color:var(--text-muted);}
+  .ws-stage .graph-node rect{fill:rgba(25,24,22,.94);stroke:var(--line-card);stroke-width:1.2;}
+  .ws-stage .graph-node.focus rect{stroke:var(--accent);stroke-width:1.6;stroke-dasharray:4 3;fill:rgba(33,31,27,.96);}
+  .ws-stage .graph-node text{fill:var(--text);font-family:var(--font-sans);font-size:14px;}
   #builder-sidebar{overflow-y:auto;border-right:1px solid var(--line);padding:18px 14px;-webkit-app-region:no-drag;background:var(--surface);display:flex;flex-direction:column;gap:6px;}
   .lib-head{display:flex;align-items:baseline;justify-content:space-between;margin-bottom:6px;}
   .lib-count{font:400 10.5px/14px var(--font-mono);color:var(--text-meta);}
@@ -895,6 +951,13 @@
 
     <!-- BUILD — Funktion in builder-view.js (Blueprint in #builder-network, graph_state, Toggles, Positions-Speicherung). -->
     <div id="builder-view" hidden>
+      <!-- Workspace (Anhang E.6): Reiter und Module baut workspace-view.js; Builder bleibt #builder-layout -->
+      <div id="ws-bar" role="tablist" aria-label="Workspace-Module"></div>
+      <div id="ws-banner" role="status" aria-live="polite" hidden>
+        <span id="ws-banner-text"></span>
+        <button class="action-btn" id="ws-banner-back" type="button">Zurück</button>
+      </div>
+      <div id="ws-modules"></div>
       <div id="builder-layout">
         <aside id="builder-sidebar" aria-label="Bibliothek"></aside>
         <main class="build-stage">
@@ -963,6 +1026,8 @@
   <script src="onboarding-view.js"></script>
   <script src="tour-view.js"></script>
   <script src="builder-view.js"></script>
+  <script src="projection-view.js"></script>
+  <script src="workspace-view.js"></script>
   <script src="panels.js"></script>
   <script src="panel-models.js"></script>
   <script src="panel-connect.js"></script>

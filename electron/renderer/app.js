@@ -493,6 +493,22 @@
     }
   });
 
+  // Workspace (Zieldatei Anhang E.6, 2026-11-14): Modul-Reiter im Build-Mode, siehe workspace-view.js.
+  // Steht vor openBuilderMode, weil beide Funktionen ihn benutzen.
+  const workspace = window.TrinityWorkspace?.create({
+    send,
+    tabs: document.getElementById("ws-bar"),
+    modules: document.getElementById("ws-modules"),
+    layout: document.getElementById("builder-layout"),
+    banner: document.getElementById("ws-banner"),
+    bannerText: document.getElementById("ws-banner-text"),
+    back: document.getElementById("ws-banner-back"),
+    openBuilder: () => openBuilderMode(),
+    closeBuilder: () => closeBuilderMode(),
+    isBuilderOpen: () => !!window.TrinityBuilder?.isOpen(),
+    onSelect: (id) => { if (id === "builder") setTimeout(() => builderCore?.redraw(), 60); },
+  });
+
   // --------------------------------------------------------------
   // Builder-Modus (Zieldatei Block 8, KERN) — zweiter Modus in DIESEM
   // Fenster (siehe builder-view.js + index.html #builder-view), kein
@@ -510,6 +526,7 @@
     core?.setPaused(true);
     setTimeout(() => builderCore?.redraw(), 60); // erst sichtbar hat die Canvas ihre Größe
     workspaceBtn?.setAttribute("aria-pressed", "true");
+    workspace?.opened(); // Inhalt, der bei geschlossenem Build-Mode kam, erst jetzt mit Größe rendern
     send({ type: "builder_mode", active: true });
   }
 
@@ -520,6 +537,7 @@
     core?.setPaused(false);
     window.trinityAPI?.resizeForChat();
     workspaceBtn?.setAttribute("aria-pressed", "false");
+    workspace?.dismiss();
     send({ type: "builder_mode", active: false });
   }
 
@@ -709,6 +727,7 @@
       // Beta 1.3: das Backend liefert noch aktive Systemmeldungen nach
       // (Ollama down, Modell fehlt, ...), falls das HUD später als sie kam.
       send({ type: "hud_ready" });
+      send({ type: "workspace_ready" }); // E.6: eigene Projektionen (ohne Fremdinhalt) auch im Workspace
       panels?.onConnected(); // offenes Panel holt nach (Wieder-)Verbinden frische Daten
     };
 
@@ -776,6 +795,8 @@
         renderAttachBar();
       } else if (data.type === "task_update") {
         renderTasks(data.tasks);
+      } else if (data.type === "projection" || data.type === "projection_clear" || data.type === "workspace_module") {
+        workspace?.handle(data); // projection_queue/_error braucht der Workspace nicht, Fehler stehen im Chat
       }
     };
   }

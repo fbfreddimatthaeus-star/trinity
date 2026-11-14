@@ -555,13 +555,15 @@
   // ------------------------------------------------------------------
   // Bühne: Überblendung, Kopfzeile, Fehleranzeige, Leerlauf
   // ------------------------------------------------------------------
-  function create({ stage, queueList, queueNext, queueCount, send }) {
+  // queueList/queueNext/queueCount sind optional: der Workspace im HUD (workspace-view.js, Anhang E.6) hat keine
+  // Warteschlange. idleText ersetzt dort „Kein Inhalt.“ je Modul.
+  function create({ stage, queueList, queueNext, queueCount, send, idleText }) {
     let current = null;      // { el, dispose, id }
     let token = 0;
 
     function showIdle(text) {
       stage.textContent = "";
-      stage.appendChild(el("div", "stage-empty", text || "Kein Inhalt."));
+      stage.appendChild(el("div", "stage-empty", text || idleText || "Kein Inhalt."));
     }
 
     async function fadeOutCurrent() {
@@ -622,6 +624,7 @@
     }
 
     function renderQueue(state) {
+      if (!queueList) return;
       const items = (state && state.items) || [];
       queueList.textContent = "";
       for (const item of items) {
@@ -644,11 +647,11 @@
         queueList.appendChild(row);
       }
       if (!items.length) queueList.appendChild(el("div", "q-empty", "Nichts in der Warteschlange."));
-      queueNext.disabled = !items.length;
-      queueCount.textContent = items.length ? String(items.length) : "";
+      if (queueNext) queueNext.disabled = !items.length;
+      if (queueCount) queueCount.textContent = items.length ? String(items.length) : "";
     }
 
-    queueNext.addEventListener("click", () => send({ type: "projection_next" }));
+    if (queueNext) queueNext.addEventListener("click", () => send({ type: "projection_next" }));
     showIdle();
     return { show, clear, renderQueue, currentId: () => (current ? current.id : null) };
   }

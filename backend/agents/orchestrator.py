@@ -1864,7 +1864,7 @@ class Orchestrator:
             name = re.split(r"[\\/]", command["path"])[-1]
             shown = service.project("model_3d", command["path"], title=name, origin="command")
             if shown:
-                return f"{name} is on the display." if english else f"{name} liegt auf dem Display."
+                return f"{name} is {service.where(True)}." if english else f"{name} liegt {service.where()}."
             if service.last_error == "not_found":
                 return f"I can't find {name}." if english else f"Die Datei {name} finde ich nicht."
             return None
@@ -1976,13 +1976,13 @@ class Orchestrator:
         service = self.projection_service
         if self.last_image is not None and self.last_image_at >= self.last_answer_at:
             if service.project("image", self.last_image, title="Letztes Bild", origin="command"):
-                return "It's on the display." if english else "Liegt auf dem Display."
+                return f"It's {service.where(True)}." if english else f"Liegt {service.where()}."
             return None
         if not self.last_answer:
             return ("I don't have anything to show right now." if english
                     else "Ich habe gerade nichts, was ich zeigen könnte.")
         if self._auto_project_sync(self.last_answer, {"force_markdown": True, "explicit": True}):
-            return "It's on the display." if english else "Liegt auf dem Display."
+            return f"It's {service.where(True)}." if english else f"Liegt {service.where()}."
         return None
 
     async def _auto_project(self, response_text: str, context: dict) -> list:

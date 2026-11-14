@@ -783,9 +783,12 @@ class TrinityCore:
         # löst auch Kartenorte auf.
         self.weather = WeatherService(settings)
         self._display_clients: set = set()
+        # 2026-11-14 (Zieldatei Anhang E.6): der Workspace im HUD (WS workspace_ready) zeigt Projektionen auch.
+        self._workspace_clients: set = set()
         self.projection = ProjectionService(
             settings, send_fn=self.broadcast_display, has_display_fn=lambda: bool(self._display_clients),
             geocode_fn=self.weather.geocode, vault_path_fn=lambda: self.memory.vault_path,
+            has_workspace_fn=lambda: bool(self._workspace_clients),
         )
         self.sketch = SketchService(self.router, settings)
         self.learn_agent.projection = self.projection   # abgeschlossene Lern-Session -> overview.md + Statistik
@@ -1002,6 +1005,7 @@ class TrinityCore:
     async def unregister(self, ws) -> None:
         self.clients.discard(ws)
         self._display_clients.discard(ws)
+        self._workspace_clients.discard(ws)
         for key in [k for k in getattr(self, "_code_sessions", {}) if k[0] == id(ws)]:
             self._code_sessions.pop(key).cancel.set()   # Terminal zu: laufender Auftrag endet, Rückfragen = nein
         for pending in list(getattr(self, "_code_pending", {}).values()):
@@ -1021,6 +1025,7 @@ class TrinityCore:
         for ws in dead:
             self.clients.discard(ws)
             self._display_clients.discard(ws)
+            self._workspace_clients.discard(ws)
 
     def broadcast(self, message: dict) -> None:
         """Thread-sichere Broadcast-Methode — vom Voice-Loop-Thread aufrufbar."""
@@ -1038,17 +1043,35 @@ class TrinityCore:
 
     async def _send_display_async(self, message: dict) -> None:
         payload = json.dumps(message, ensure_ascii=False)
-        for ws in list(self._display_clients):
+        switch = self._workspace_switch(message)
+        for ws in list(self._display_clients | self._workspace_clients):
             try:
                 await ws.send(payload)
+                if switch and ws in self._workspace_clients:
+                    await ws.send(switch)
             except Exception:  # noqa: BLE001 — Fenster weg
                 self._display_clients.discard(ws)
+                self._workspace_clients.discard(ws)
+
+    def _workspace_switch(self, message: dict) -> str | None:
+        """Zieldatei Anhang E.6: zeigt Trinity ein eigenes 3D-Modell (.glb/.gltf) und läuft kein Display, wechselt
+        der Workspace angekündigt ins 3D-Modul. Der HUD bietet „Zurück“, der Chat bleibt. Abschaltbar über
+        workspace.auto_switch."""
+        data = message.get("data")
+        if message.get("type") != "projection" or message.get("content_type") != "model_3d" \
+                or not isinstance(data, dict) or not data.get("format") \
+                or not cfg_get(self.settings, "workspace.auto_switch", True) or not self.projection.workspace_only():
+            return None
+        self_optimize.log_event("workspace_module", module="3d", projection_id=message.get("projection_id"))
+        title = str(message.get("title") or data.get("name") or "3D-Modell")[:120]
+        return json.dumps({"type": "workspace_module", "module": "3d", "reason": f"Trinity zeigt ein 3D-Modell: {title}",
+                           "projection_id": message.get("projection_id")}, ensure_ascii=False)
 
     def broadcast_display(self, message: dict) -> bool:
         """Builder Projection System (2026-10-29): Projektionen gehen nur an Fenster, die sich mit `display_ready`
         als Display angemeldet haben — HUD und Shell bekommen die oft mehrere MB großen Bilder/Modelle nicht.
         Thread-sicher wie broadcast(). False, wenn kein Display verbunden ist."""
-        if self._event_loop is None or not self._display_clients:
+        if self._event_loop is None or not (self._display_clients or self._workspace_clients):
             return False
         try:
             asyncio.run_coroutine_threadsafe(self._send_display_async(message), self._event_loop)
@@ -3607,6 +3630,13 @@ class TrinityCore:
                 await self._reply(ws, message)
             if cfg_get(self.settings, "wallet.enabled", False):          # 4.6: Finanz-Ecke gleich füllen
                 await self._reply(ws, await self._in_executor(wallet_panel.display_summary, self.settings))
+        elif msg_type == "workspace_ready":
+            # 2026-11-14 (Zieldatei Anhang E.6): der HUD zeigt Projektionen in seinen Workspace-Modulen, ohne Display
+            # nur Typen ohne Fremdinhalt (ProjectionService.WORKSPACE_TYPES). Abschaltbar über workspace.enabled.
+            if cfg_get(self.settings, "workspace.enabled", True):
+                self._workspace_clients.add(ws)
+                for message in self.projection.snapshot_messages():
+                    await self._reply(ws, message)
         elif msg_type in ("projection_next", "projection_show", "projection_remove", "projection_clear"):
             await self._in_executor(self._handle_projection_control, msg_type, str(data.get("projection_id") or ""))
         elif msg_type == "projection_nodes":
