@@ -15,6 +15,7 @@
 - **Plan:** Anhang E in 12 Schritten. Schritt 0 ist der Abgleich (Verlauf → „2026-11-13 — Abgleich“), danach folgen 1–11 mit je einem Commit. Der Stopppunkt ist Schritt 11 (Abnahme E.8).
 - **Was für 1.0 außerhalb von Anhang E fehlt, liegt weiter bei dir** (siehe „Stand 2026-11-12“).
 - **Erledigt:** Schritt 0 (Abgleich, v5.4 committet), Schritt 1 (Privacy-Panel, Rail „Workspace“, Memory-Leer-Zustand), Schritt 2 (Audio-Mute mit zwei Tasten), Schritt 3 (Models-Panel: Betriebsmodell, Status je Dienst, letzter Test), Schritt 4 (Ziele: geplant, Priorität, Erinnerungs-Takt, Ruhezeiten, messbares Ergebnis), Schritt 5 (Skills-Lernauftrag: Quellen, Betriebsmodell, Ergebnisart, Einschätzung), Schritt 6 (Meldungen: Priorität, Verlauf über Neustarts, Präferenzen, Sicherheitsereignisse), Schritt 7 (Connections-Kontakte im Vault, Zugriff „keiner“, Trinity↔Trinity geplant), Schritt 8 (Workspace im HUD mit Modulen und angekündigtem Wechsel zu 3D), Schritt 9 (Core als ruhiges Partikel-Netz, Stil-Schalter Partikel/Linien/aus), Schritt 10 (Tastatur in Rail und Panel, Hinweis ohne Backend), Schritt 11 (Abnahme E.8 live, Schlussbericht).
+- **Setup-Datei:** `C:\Users\Frederik\trinity-build\out\Trinity-Setup-2026-11-14.exe` (2,44 GB, Stand `74e73cd`), daneben die signierte `latest.json`. Die Setups vom 11.11. und 12.11. liegen weiter daneben (Verlauf → „Setup-Datei aus `74e73cd`“).
 - **Nächster Schritt:** Anhang E ist abgeschlossen (Stopppunkt erreicht). Offen sind nur deine Punkte unter „Offen → Braucht dich“. Ein Merge nach `main` folgt nur auf deine Anweisung.
 
 ## Stand 2026-11-12
@@ -2001,3 +2002,27 @@ Grundlage: Code-Stand `33bd4b0`, jede Zeile gegen Dateien geprüft. „Ziel“ i
   - Tagestest wieder einschalten.
   - Merge nach `main`, wenn du willst.
 - **Nächster Schritt:** keiner von mir. Anhang E ist abgeschlossen, der Stopppunkt ist erreicht.
+
+### 2026-11-14 — Setup-Datei aus `74e73cd` gebaut und geprüft (Nutzer-Auftrag)
+
+- **Dein Auftrag:** „gibt es schon die aktuelle setup datei, wenn nicht dann mach die zu den letzten zwei versionen“. Die neueste Setup-Datei war die vom 12.11. (`5657927`). Die neue ist aus `74e73cd` (Anhang E fertig) gebaut.
+- **Bau:** `tools/make_setup.py`, Schritte 1/8 bis 8/8 ohne Fehler.
+  - 113 Pakete, Stimmen `de_DE-kerstin-low` und `en_GB-alba-medium`, Whisper medium und small, Chromium für Playwright.
+  - Programmordner 3,99 GB, Setup-Datei `Trinity-Setup-2026-11-14.exe` 2,44 GB (2 441 214 713 Byte).
+  - `latest.json`: Version „Beta 14.11.2026 (74e73cd)“, SHA-256 `06b7c2e0…a1f4e6` stimmt mit der Datei überein, Signatur gültig (`verify_signature`). Ein verändertes Manifest wird abgelehnt.
+- **Ordner `trinity-build\out\`:** die Setups vom 11.11., 12.11. und 14.11. und die `latest.json` (zeigt auf den 14.11.). Die alten zwei Setups sind unverändert.
+- **Installation:** still (`/VERYSILENT`), 2 min 37 s, „Installation process succeeded“.
+- **Befund: Das Setup nimmt den Ordner der vorigen Installation.**
+  - Inno liest den alten Ordner aus dem Uninstall-Eintrag (`{6E2B9C1E-…}_is1`). Auf diesem PC ist das `C:\Trinity`, deine eigene Installation vom 13.11. (Setup vom 12.11.).
+  - Die stille Probe hat deshalb deine Installation auf `74e73cd` aktualisiert. Die Programmdateien sind neu, die Verknüpfungen wurden neu angelegt.
+  - Deine Daten sind unberührt: `config\settings.json`, `config\ws_token`, `logs\` und `memory\` haben dieselben Hashes und Zeitstempel wie vorher.
+  - Zurück auf den Stand vom 12.11.: das Setup vom 12.11. noch einmal ausführen.
+  - Das ist gewolltes Update-Verhalten (Updates behalten Daten). Für Proben auf diesem PC heißt es: nicht in `C:\Trinity` voreinstellen oder deinstallieren.
+- **Probe auf einer Kopie der Installation** (`C:\tmp\trinity-probe14\app`, ohne deine Daten, eigener Test-Vault, keine Schlüssel, Voice-Loop, Wake-Word und Proaktiv aus):
+  - Backend nach 6 s auf Port 8765, HUD nach 1 s, Dashboard und Trinity Connect offen.
+  - `cdp_check`: 15/15.
+  - Anhang-E-Stichprobe 8/8: Privacy und Models geladen mit „Betriebsmodell“, „Datenschleuse“ und „Routing“; Mikro- und Stimm-Taste schalten stumm und zurück; Workspace mit Modulen und zurück; Core zeichnet; Tastatur in der Rail; Konsole ohne Fehler.
+  - Beenden über WS `shutdown` in 1 s, alle Ports frei. Die Kopie (3,7 GB) ist wieder gelöscht.
+- **Nicht geprüft:** die Deinstallation. Sie hätte deine echte Installation getroffen. Die Setup-Skripte (`tools/setup/`, `make_setup.py`) sind seit der Probe vom 12.11. unverändert, dort lief die Deinstallation sauber.
+- **Tests:** Dieser Schritt ändert nur STATUS.md (Backend 3429 passed, 1 skipped; Electron 515/515, beide seit `74e73cd` unverändert). Scan 0 Funde. Hash von `settings.json` und `interactions.json` im Repo unverändert. `ollama ps` leer.
+- **Nächster Schritt:** dein Kunden-Test mit `Trinity-Setup-2026-11-14.exe` (deine Installation in `C:\Trinity` ist schon auf diesem Stand), danach BETA_TESTPLAN auf einem fremden PC (Kriterium 12).
