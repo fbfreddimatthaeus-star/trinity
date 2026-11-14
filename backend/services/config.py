@@ -15,6 +15,8 @@ import time
 from pathlib import Path
 from typing import Any
 
+from backend.services import keystore, portable
+
 logger = logging.getLogger("trinity.config")
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
@@ -28,6 +30,14 @@ SETTINGS_PATH = (
 )
 SETTINGS_EXAMPLE_PATH = PROJECT_ROOT / "config" / "settings.example.json"
 
+# Linie Z, Schritt 1 (2026-10-21): Standard-Modelle der Ziel-Architektur (TRINITY_Zieldatei.md,
+# "Ziel-Architektur — Modell-Routing"): Qwen 2.5 7B Instruct ist der lokale Orchestrator, Llama 3.1 8B
+# das lokale Backup. Code-Aufgaben laufen lokal über den 7B, bis der Code-Spezialist (OpenRouter, nur
+# durch die Datenschleuse) aktiv ist. Das sind nur die Rückfälle — settings.json gewinnt immer.
+DEFAULT_PRIMARY_MODEL = "qwen2.5:7b"
+DEFAULT_FALLBACK_MODEL = "llama3.1:8b"
+DEFAULT_CODE_MODEL = "qwen2.5:7b"
+
 
 def _load_json(path: Path) -> dict[str, Any]:
     # utf-8-sig: ältere Windows-Editoren (Notepad, PowerShell 5.1 Set-Content)
@@ -38,10 +48,40 @@ def _load_json(path: Path) -> dict[str, Any]:
         return json.load(f)
 
 
+def _is_real_settings_file() -> bool:
+    """Nur wer die echte config/settings.json schreibt, darf in die Windows-Anmeldeinformationsverwaltung schreiben —
+    Tests und Sandkästen (TRINITY_SETTINGS_PATH, umgebogener SETTINGS_PATH) nie."""
+    if os.environ.get("TRINITY_SETTINGS_PATH"):
+        return False
+    try:
+        return SETTINGS_PATH.resolve() == (PROJECT_ROOT / "config" / "settings.json").resolve()
+    except OSError:
+        return False
+
+
+# Portable (Zieldatei 7.1 Kriterium 10): diese Pfade stehen in der Datei relativ zum Instanzordner, weil der
+# Laufwerksbuchstabe eines Sticks von PC zu PC wechselt; im Programm sind sie immer absolut.
+PORTABLE_PATHS = ("memory.vault_path",)
+
+
+def _portable_paths(settings: dict[str, Any], convert) -> dict[str, Any]:
+    if not portable.is_portable() or not _is_real_settings_file():
+        return settings
+    for dotted in PORTABLE_PATHS:
+        *parents, last = dotted.split(".")
+        node: Any = settings
+        for part in parents:
+            node = node.get(part) if isinstance(node, dict) else None
+        if isinstance(node, dict) and isinstance(node.get(last), str) and node[last].strip():
+            node[last] = convert(node[last])
+    return settings
+
+
 def load_settings() -> dict[str, Any]:
     if SETTINGS_PATH.exists():
         try:
-            return _load_json(SETTINGS_PATH)
+            # 2026-11-07 (Zieldatei 4.4): Verweise „@keystore“ werden durch die geschützten Werte ersetzt
+            return _portable_paths(keystore.resolve(_load_json(SETTINGS_PATH)), portable.absolute)
         except (json.JSONDecodeError, OSError) as exc:
             logger.error("config/settings.json ungültig (%s) — falle auf example zurück", exc)
     if SETTINGS_EXAMPLE_PATH.exists():
@@ -97,7 +137,19 @@ def save_settings(settings: dict[str, Any]) -> bool:
                 keep = SETTINGS_PATH.with_name(f"{SETTINGS_PATH.name}.invalid-{time.strftime('%Y%m%d-%H%M%S')}")
                 keep.write_bytes(SETTINGS_PATH.read_bytes())
                 logger.warning("Ungültige settings.json wird ersetzt — Kopie liegt unter %s", keep.name)
-            temp.write_text(json.dumps(settings, ensure_ascii=False, indent=2), encoding="utf-8")
+            # 2026-11-07 (Zieldatei 4.4): Geheimnisse gehen in die Windows-Anmeldeinformationsverwaltung, in der
+            # Datei steht nur der Verweis — erst gespeichert und zurückgelesen, dann ersetzt
+            try:
+                on_disk = _load_json(SETTINGS_PATH) if SETTINGS_PATH.exists() else {}
+            except (json.JSONDecodeError, OSError):
+                on_disk = {}
+            data, stored = keystore.extract(settings, persist=_is_real_settings_file(),
+                                            on_disk=on_disk if isinstance(on_disk, dict) else {})
+            data = _portable_paths(data, portable.relative_if_inside)
+            if stored:
+                logger.info("%d Schlüssel in den geschützten Speicher übernommen (%s)", stored,
+                            "config/keys.enc" if portable.is_portable() else "Windows-Anmeldeinformationsverwaltung")
+            temp.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
             os.replace(temp, SETTINGS_PATH)
             return True
         except OSError as exc:
@@ -107,6 +159,27 @@ def save_settings(settings: dict[str, Any]) -> bool:
             except OSError:
                 pass
             return False
+
+
+def migrate_secrets() -> int:
+    """Zieldatei 4.4: Klartext-Schlüssel aus der echten settings.json in den geschützten Speicher übernehmen.
+    Wiederholbar; ein Abbruch verliert nichts (keystore.extract). Gibt die Zahl übernommener Schlüssel zurück."""
+    with _SETTINGS_LOCK:
+        if not _is_real_settings_file() or not keystore.available() or _existing_file_is_invalid() \
+                or not SETTINGS_PATH.exists():
+            return 0
+        try:
+            raw = _load_json(SETTINGS_PATH)
+        except (json.JSONDecodeError, OSError):
+            return 0
+        found = keystore.plaintext_paths(raw)
+        if not found:
+            return 0
+        before = len(found)
+        if not save_settings(keystore.resolve(raw)):
+            return 0
+        left = keystore.plaintext_paths(_load_json(SETTINGS_PATH))
+        return before - len(left)
 
 
 def _deep_merge(base: dict[str, Any], patch: dict[str, Any]) -> dict[str, Any]:

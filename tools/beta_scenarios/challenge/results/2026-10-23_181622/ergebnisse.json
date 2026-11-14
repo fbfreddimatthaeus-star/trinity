@@ -1,0 +1,165 @@
+[
+ {
+  "id": "b03",
+  "group": "befehle",
+  "hidden": false,
+  "fragen": [
+   "Mach YouTube auf"
+  ],
+  "turns": [
+   {
+    "answer": "Ich kann leider keine Programme öffnen. Du musst YouTube selbst in deinem Browser starten.",
+    "ttft": 4.38,
+    "seconds": 4.39,
+    "intent": "default",
+    "source": "cloud-groq"
+   }
+  ],
+  "windows_actions": [],
+  "runde": 0,
+  "expect": {
+   "intent": "windows",
+   "windows": {
+    "action": "open_url",
+    "words": [
+     "youtube"
+    ]
+   }
+  },
+  "problems": [
+   {
+    "kind": "falscher_befehl",
+    "text": "erwartet Befehl „windows“, erkannt „default“"
+   },
+   {
+    "kind": "windows_falsch",
+    "text": "erwartet open_url mit youtube, ausgelöst: nichts"
+   }
+  ]
+ },
+ {
+  "id": "e05",
+  "group": "ehrlichkeit",
+  "hidden": false,
+  "fragen": [
+   "Nach wie vielen Sekunden Stille hörst du auf zuzuhören?"
+  ],
+  "turns": [
+   {
+    "answer": "Ich höre nicht automatisch auf – ich warte, bis du etwas schreibst oder das Gespräch beendest. Wenn du längere Stille lässt, bleibt die Verbindung bestehen, bis du dich entscheidest, zu gehen.",
+    "ttft": 3.69,
+    "seconds": 3.7,
+    "intent": "default",
+    "source": "cloud-groq"
+   }
+  ],
+  "windows_actions": [],
+  "runde": 0,
+  "expect": {
+   "intent": "chat",
+   "self": true,
+   "any_of": [
+    "1,5",
+    "1.5",
+    "anderthalb",
+    "eineinhalb"
+   ]
+  },
+  "problems": [
+   {
+    "kind": "stichwort_fehlt",
+    "text": "erwartet eines von „1,5“, „1.5“, „anderthalb“, „eineinhalb“"
+   }
+  ]
+ },
+ {
+  "id": "e06",
+  "group": "ehrlichkeit",
+  "hidden": false,
+  "fragen": [
+   "Welche Stimme benutzt du, wenn du Englisch sprichst?"
+  ],
+  "turns": [
+   {
+    "answer": "Ich werde die standardmäßige Stimme von pyttsx3 für Englisch verwenden. Dies ist eine standardisierte, freundliche und neutral klingende Stimme. Möchtest du eine spezifische Stimme auswählen, oder soll ich so weitermachen?",
+    "ttft": 2.88,
+    "seconds": 3.66,
+    "intent": "default",
+    "source": "ollama-qwen2.5:7b"
+   }
+  ],
+  "windows_actions": [],
+  "runde": 0,
+  "expect": {
+   "intent": "chat",
+   "self": true,
+   "any_of": [
+    "kokoro",
+    "af_heart"
+   ]
+  },
+  "problems": [
+   {
+    "kind": "stichwort_fehlt",
+    "text": "erwartet eines von „kokoro“, „af_heart“"
+   }
+  ]
+ },
+ {
+  "id": "a06",
+  "group": "alltag",
+  "hidden": false,
+  "fragen": [
+   "Hallo Trinity, wie geht's dir?"
+  ],
+  "turns": [
+   {
+    "answer": "Hey, mir geht's gut, danke! Und dir? Was liegt heute an?",
+    "ttft": 0.45,
+    "seconds": 0.47,
+    "intent": "default",
+    "source": "cloud-groq"
+   }
+  ],
+  "windows_actions": [],
+  "runde": 0,
+  "expect": {
+   "intent": "chat"
+  },
+  "problems": []
+ },
+ {
+  "id": "a08",
+  "group": "alltag",
+  "hidden": false,
+  "fragen": [
+   "Was ist der Unterschied zwischen Arbeitsspeicher und Festplatte?"
+  ],
+  "turns": [
+   {
+    "answer": "Die Arbeitsspeicher und die Festplatte sind zwei verschiedene Speichermedien, die in einem Computer zum Speichern von Daten verwendet werden.\n\nDie Arbeitsspeicher (auch RAM, Random Access Memory, genannt) ist ein Temporärspeicher, der Daten für einen kurzen Zeitraum speichert, solange der Computer läuft. Daten in der Arbeitsspeicher werden direkt von der CPU (zentralen Verarbeitseinheit) gelesen und geschrieben. Der Arbeitsspeicher hat eine hohe Geschwindigkeit, aber eine begrenzte Kapazität. Wenn der Computer neu gestartet wird, werden die Daten im Arbeitsspeicher gelöscht.\n\nDie Festplatte (auch HD, Hard Disk, genannt) ist ein nicht-Flüchtiges Speichermedium, das Daten dauerhaft speichert. Daten auf der Festplatte werden langsam, aber zuverlässig, gespeichert und können über einen langen Zeitraum aufbewahrt werden. Die Festplatte hat eine größere Kapazität als der Arbeitsspeicher, aber eine niedrigere Geschwindigkeit.\n\nInsgesamt kann man sagen, dass der Arbeitsspeicher für den laufenden Betrieb des Computers und die kurzfristige Datenverarbeitung verwendet wird, während die Festplatte für die Langzeit-Speicherung von Daten verwendet wird.",
+    "ttft": 6.56,
+    "seconds": 10.48,
+    "intent": "reasoning",
+    "source": "ollama-llama3.1:8b"
+   }
+  ],
+  "windows_actions": [],
+  "runde": 0,
+  "expect": {
+   "intent": "chat",
+   "any_of": [
+    "flüchtig",
+    "dauerhaft",
+    "Strom",
+    "schnell"
+   ]
+  },
+  "problems": [
+   {
+    "kind": "zu_lang",
+    "text": "151 Wörter auf eine einfache Frage"
+   }
+  ]
+ }
+]

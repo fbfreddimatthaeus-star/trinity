@@ -106,13 +106,14 @@ if "%OLLAMA_FOUND%"=="0" (
     if "!OLLAMA_UP!"=="1" (
         echo        Ollama laeuft.
         set "MISSING_MODEL=0"
-        ollama list 2>nul | findstr /b /i /c:"qwen2.5:14b" >nul
+        ollama list 2>nul | findstr /b /i /c:"qwen2.5:7b" >nul
         if errorlevel 1 set "MISSING_MODEL=1"
         if "!MISSING_MODEL!"=="1" (
             echo.
             echo  [HINWEIS] Das Standard-Modell fehlt noch. Bitte in einer Eingabeaufforderung ausfuehren:
-            echo        ollama pull qwen2.5:14b
-            echo    ^(ca. 9 GB Download; schwaechere PCs koennen ein kleineres Modell nutzen, siehe README^)
+            echo        ollama pull qwen2.5:7b
+            echo        ollama pull llama3.1:8b
+            echo    ^(ca. 4,7 + 4,9 GB Download; llama3.1:8b ist das lokale Backup, siehe README^)
             echo.
         )
     ) else (
@@ -188,13 +189,16 @@ if "%OPTIONAL%"=="yes" (
     echo  - Optionale Pakete uebersprungen ^(nachholen mit install.bat /full^).
 )
 
-rem Optional: gesprochenes Wake-Word "Hey Jarvis". Schlaegt die Installation fehl,
-rem bleibt Win+J als Einstieg - deshalb nur eine Warnung, kein Abbruch.
-echo  - Installiere optionales Wake-Word-Paket ...
-"venv\Scripts\python.exe" -m pip install openwakeword >nul 2>nul
+rem Anhang D.7: deutsche Standardstimme (Piper, ca. 67 MB, Hash-geprueft). Schlaegt das fehl,
+rem spricht Trinity mit der Windows-Stimme - im Setup laesst sich die Stimme spaeter laden.
+echo  - Lade deutsche Stimme ^(Piper Kerstin, ca. 67 MB^) ...
+"venv\Scripts\python.exe" -m backend.services.piper_voices de_DE-kerstin-low
 if errorlevel 1 (
-    echo    [HINWEIS] Wake-Word ^(Hey Jarvis^) konnte nicht installiert werden - kein Problem, Win+J funktioniert trotzdem.
+    echo    [HINWEIS] Die Stimme konnte nicht geladen werden - Trinity spricht solange mit der Windows-Stimme.
 )
+
+rem 2026-11-11: das Wake-Word "Trinity" erkennt Trinity selbst (faster-whisper, schon installiert) -
+rem openwakeword (Modelle nur nicht kommerziell) wird nicht mehr installiert.
 
 echo  - Installiere Oberflaeche (Node-Pakete) ...
 pushd electron

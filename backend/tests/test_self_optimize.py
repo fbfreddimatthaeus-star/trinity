@@ -4,6 +4,7 @@ interactions.json oder memory/optimize_queue.json des Nutzers berührt
 werden."""
 from __future__ import annotations
 
+import json
 from datetime import datetime, timedelta, timezone
 from unittest.mock import MagicMock
 
@@ -103,9 +104,9 @@ def test_run_nightly_analysis_without_router_and_no_fallbacks_returns_none():
 def test_run_nightly_analysis_with_router_uses_llm_suggestion():
     self_optimize.log_interaction("Frage", "Antwort", source="ollama-qwen2.5:14b")
     router = MagicMock()
-    router.ask.return_value = {"text": "Erhöhe den Timeout auf 60s."}
+    router.ask.return_value = {"text": "Trinity sollte den Timeout auf 60 s erhöhen."}
     suggestion = self_optimize.run_nightly_analysis(router)
-    assert suggestion == "Erhöhe den Timeout auf 60s."
+    assert suggestion == "Trinity sollte den Timeout auf 60 s erhöhen."
     # STATUS.md "Bekannte Probleme": langes Transkript braucht mehr als die
     # normalen 40s Chat-Timeout — Selbstentwicklungs-Pfad bekommt mehr Zeit.
     assert router.ask.call_args.kwargs.get("extended_timeout") is True
@@ -116,6 +117,61 @@ def test_run_nightly_analysis_with_router_returning_kein_vorschlag():
     router = MagicMock()
     router.ask.return_value = {"text": "KEIN VORSCHLAG"}
     assert self_optimize.run_nightly_analysis(router) is None
+
+
+# 2026-10-23 (echt im Log, live 2 von 6 Läufen mit qwen2.5:7b): das Modell antwortete auf eine Nachricht im Protokoll
+# statt es zu prüfen — „Kannst du bitte mehr Kontext geben? Ich verstehe nicht, was du mit "4-5 Stunden" meinst …“
+# landete als Verbesserungsvorschlag in der Warteschlange und wäre beim nächsten Kontakt vorgelesen worden.
+@pytest.mark.parametrize("reply", [
+    "Kannst du bitte mehr Kontext geben? Ich verstehe nicht, was du mit \"4-5 Stunden\" meinst.",
+    "Kannst du bitte präzisieren, was du mit dem \"Selbstentwicklungszyklus\" meinst?",
+    "Gerne! Hier ist ein Vorschlag: mehr Kontext.",
+])
+def test_a_chat_reply_from_the_analysis_is_never_stored_as_a_suggestion(reply):
+    self_optimize.log_interaction("Das dauert 4-5 Stunden", "Okay.")
+    router = MagicMock()
+    router.ask.return_value = {"text": reply}
+    assert self_optimize.run_nightly_analysis(router) is None
+    assert self_optimize._read_optimize_queue() == []
+
+
+def test_the_protocol_is_material_and_the_task_comes_after_it():
+    self_optimize.log_interaction("Das dauert 4-5 Stunden", "Okay.")
+    router = MagicMock()
+    router.ask.return_value = {"text": "KEIN VORSCHLAG"}
+    self_optimize.run_nightly_analysis(router)
+    system, messages = router.ask.call_args.args[0], router.ask.call_args.args[1]
+    prompt = messages[0]["content"]
+    assert "nie" in system.lower() and "protokoll" in system.lower()
+    assert prompt.index("PROTOKOLL") < prompt.index("Das dauert 4-5 Stunden") < prompt.index("„Trinity sollte")
+
+
+def test_failed_or_finished_suggestions_are_never_offered_again():
+    """Echt: nach einem roten Testlauf hätte der ProactiveAgent den verworfenen Vorschlag angeboten."""
+    queue = [
+        {"timestamp": "2026-10-23T14:48:10+00:00", "suggestion": "Trinity sollte X.", "mentioned": False},
+        {"id": "sd-1", "timestamp": "2026-10-23T14:48:14+00:00", "suggestion": "Fügen Sie … hinzu",
+         "status": "test_failed", "mentioned": False},
+    ]
+    self_optimize.OPTIMIZE_QUEUE_PATH.parent.mkdir(parents=True, exist_ok=True)
+    self_optimize.OPTIMIZE_QUEUE_PATH.write_text(json.dumps(queue), encoding="utf-8")
+    assert self_optimize.get_pending_suggestion()["suggestion"] == "Trinity sollte X."
+    for status in ("codegen_failed", "infra_failed", "rejected", "rolled_back", "expired", "deployed",
+                   "discarded_after_crash"):
+        queue[0]["mentioned"] = True
+        queue[1]["status"] = status
+        self_optimize.OPTIMIZE_QUEUE_PATH.write_text(json.dumps(queue), encoding="utf-8")
+        assert self_optimize.get_pending_suggestion() is None, status
+
+
+def test_an_old_chat_reply_in_the_queue_is_not_offered():
+    """Der Eintrag vom 2026-10-23 14:48 liegt schon in der echten Warteschlange — ein „Vorschlag“ mit Rückfrage ist
+    eine Chat-Antwort und wird nie vorgelesen (die Fallback-Heuristik „1 von 2 Antworten …“ hat keine Frage)."""
+    queue = [{"timestamp": "2026-10-23T14:48:10+00:00", "mentioned": False,
+              "suggestion": "Kannst du bitte mehr Kontext geben? Ich verstehe nicht, was du mit \"4-5 Stunden\" meinst."}]
+    self_optimize.OPTIMIZE_QUEUE_PATH.parent.mkdir(parents=True, exist_ok=True)
+    self_optimize.OPTIMIZE_QUEUE_PATH.write_text(json.dumps(queue), encoding="utf-8")
+    assert self_optimize.get_pending_suggestion() is None
 
 
 
@@ -132,8 +188,13 @@ def test_validate_target_files_accepts_real_backend_file():
 @pytest.mark.parametrize(
     "target_files,reason_substr",
     [
-        ([], "genau 1"),
-        (["backend/services/model_router.py", "backend/services/config.py"], "genau 1"),
+        ([], "1 bis 3"),
+        # Zieldatei 4.9 (2026-10-22): bis zu drei Dateien — jede mit denselben harten Regeln
+        (["backend/services/model_router.py", "backend/services/weather_service.py", "backend/services/logger.py",
+          "backend/services/token_log.py"], "1 bis 3"),
+        (["backend/services/weather_service.py", "backend/services/weather_service.py"], "doppelt"),
+        (["backend/services/weather_service.py", "backend/tests/test_model_router.py"], "eigenen Tests"),
+        (["backend/services/weather_service.py", "backend/services/self_optimize.py"], "geschützte"),
         (["../etc/passwd"], ".."),
         (["/etc/passwd"], "absolut"),
         (["electron/main.js"], "backend/"),
@@ -161,67 +222,72 @@ def test_generate_structured_suggestion_none_without_interactions():
     router.ask.assert_not_called()
 
 
-def test_generate_structured_suggestion_valid_json_produces_entry():
-    self_optimize.log_interaction("Frage", "Antwort", source="fallback")
+# Seit 2026-10-23 nur zu einem belegten Problem (test_suggestion_quality.py): eine Windows-Absage in den Interaktionen
+# ist der Anlass, ihre Stelle Orchestrator._handle_windows in orchestrator.py.
+ORCHESTRATOR = "backend/agents/orchestrator.py"
+
+
+@pytest.fixture
+def evidence(monkeypatch):
+    monkeypatch.setattr(self_optimize, "_last_change", lambda rel: datetime(2020, 1, 1, tzinfo=timezone.utc))
+    self_optimize.log_interaction("Öffne mir die Augen", "Diesen Windows-Befehl kann ich noch nicht ausführen.",
+                                  intent="windows", source="orchestrator")
+
+
+def _idea(**fields) -> str:
+    idea = {"none": False, "evidence": 1, "description": "In _handle_windows nachfragen, welches Programm gemeint ist.",
+            "rationale": "Häufige Absagen", "target_files": [ORCHESTRATOR], "category": "reliability", **fields}
+    return json.dumps(idea, ensure_ascii=False)
+
+
+def test_generate_structured_suggestion_valid_json_produces_entry(evidence):
     router = MagicMock()
-    router.ask.return_value = {"text": (
-        '{"description": "Timeout erhöhen", "rationale": "Häufige Timeouts", '
-        '"target_files": ["backend/services/model_router.py"], "category": "reliability"}'
-    )}
+    router.ask.return_value = {"text": _idea()}
     entry = self_optimize.generate_structured_suggestion(router)
     assert entry is not None
     assert entry["status"] == "proposed"
-    assert entry["target_files"] == ["backend/services/model_router.py"]
+    assert entry["target_files"] == [ORCHESTRATOR]
     assert entry["category"] == "reliability"
     assert entry["id"].startswith("sd-")
     # landet auch in der normalen Queue (Kompatibilität mit ProactiveAgent)
     assert self_optimize.get_pending_suggestion()["id"] == entry["id"]
-    # STATUS.md "Bekannte Probleme": bis zu 30 Interaktionen im Prompt —
+    # STATUS.md "Bekannte Probleme": langer Prompt (heute Belege samt Code) —
     # braucht mehr als die normalen 40s Chat-Timeout.
     assert router.ask.call_args.kwargs.get("extended_timeout") is True
 
 
-def test_generate_structured_suggestion_rejects_unsafe_target_without_queuing():
-    self_optimize.log_interaction("Frage", "Antwort")
+def test_generate_structured_suggestion_rejects_unsafe_target_without_queuing(evidence):
     router = MagicMock()
-    router.ask.return_value = {"text": '{"description": "x", "rationale": "y", "target_files": ["electron/main.js"], "category": "bugfix"}'}
+    router.ask.return_value = {"text": _idea(target_files=[ORCHESTRATOR, "electron/main.js"])}
     entry = self_optimize.generate_structured_suggestion(router)
     assert entry is None
     assert self_optimize._read_optimize_queue() == []  # nichts Unsicheres gespeichert
 
 
-def test_generate_structured_suggestion_none_field_returns_none():
-    self_optimize.log_interaction("Frage", "Antwort")
+def test_generate_structured_suggestion_none_field_returns_none(evidence):
     router = MagicMock()
     router.ask.return_value = {"text": '{"none": true}'}
     assert self_optimize.generate_structured_suggestion(router) is None
+    router.ask.assert_called_once()
 
 
-def test_generate_structured_suggestion_invalid_json_returns_none():
-    self_optimize.log_interaction("Frage", "Antwort")
+def test_generate_structured_suggestion_invalid_json_returns_none(evidence):
     router = MagicMock()
     router.ask.return_value = {"text": "Klar, mach ich!"}
     assert self_optimize.generate_structured_suggestion(router) is None
+    router.ask.assert_called_once()
 
 
-def test_generate_structured_suggestion_strips_markdown_fence():
-    self_optimize.log_interaction("Frage", "Antwort")
+def test_generate_structured_suggestion_strips_markdown_fence(evidence):
     router = MagicMock()
-    router.ask.return_value = {"text": (
-        '```json\n{"description": "x", "rationale": "y", '
-        '"target_files": ["backend/services/model_router.py"], "category": "bugfix"}\n```'
-    )}
+    router.ask.return_value = {"text": "```json\n" + _idea(category="bugfix") + "\n```"}
     entry = self_optimize.generate_structured_suggestion(router)
     assert entry is not None
 
 
-def test_get_and_update_suggestion_by_id():
-    self_optimize.log_interaction("a", "b")
+def test_get_and_update_suggestion_by_id(evidence):
     router = MagicMock()
-    router.ask.return_value = {"text": (
-        '{"description": "x", "rationale": "y", '
-        '"target_files": ["backend/services/model_router.py"], "category": "bugfix"}'
-    )}
+    router.ask.return_value = {"text": _idea(category="bugfix")}
     entry = self_optimize.generate_structured_suggestion(router)
 
     fetched = self_optimize.get_suggestion_by_id(entry["id"])
@@ -234,13 +300,9 @@ def test_get_and_update_suggestion_by_id():
     assert self_optimize.update_suggestion("does-not-exist", status="x") is False
 
 
-def test_list_suggestions_by_status():
-    self_optimize.log_interaction("a", "b")
+def test_list_suggestions_by_status(evidence):
     router = MagicMock()
-    router.ask.return_value = {"text": (
-        '{"description": "x", "rationale": "y", '
-        '"target_files": ["backend/services/model_router.py"], "category": "bugfix"}'
-    )}
+    router.ask.return_value = {"text": _idea(category="bugfix")}
     entry = self_optimize.generate_structured_suggestion(router)
     assert [e["id"] for e in self_optimize.list_suggestions_by_status("proposed")] == [entry["id"]]
     assert self_optimize.list_suggestions_by_status("deployed") == []
@@ -399,3 +461,42 @@ def test_a_keyword_that_also_matches_other_requests_is_too_broad():
                                        '"behavior": "b"}'}
     entry = self_optimize.generate_new_intent_suggestion(router)
     assert entry["keywords"] == ["pegel"]
+
+
+# ----------------------------------------------------------------------
+# 4.3 (2026-09-27) — UND-Gruppen „a+b“ und die Beispiele gelernter Intents
+# ----------------------------------------------------------------------
+def test_and_groups_may_have_short_parts_but_no_filler_words():
+    raw = ["Köln + Pegel", "heute+pegel", "mir+köln", "ab+xy", "rhein+pegel", "rhein+pegel"]
+    # „heute+pegel“ -> „pegel“ (Einzelwort-Regel: ok); „mir+köln“ -> „köln“ (zu kurz allein)
+    assert self_optimize._usable_keywords(raw) == ["köln+pegel", "pegel", "rhein+pegel"]
+
+
+def test_an_and_group_is_not_too_broad_where_its_single_word_would_be():
+    """„rhein“ allein fliegt raus (siehe oben) — „rhein+pegel“ trifft den Wander-Satz nicht und bleibt."""
+    for text in PEGEL:
+        self_optimize.log_interaction(text, "…", intent="chat")
+    self_optimize.log_interaction("Ich wandere morgen am Rhein, wie wird das Wetter?", "…", intent="chat")
+    router = MagicMock()
+    router.ask.return_value = {"text": '{"worth_it": true, "intent_name": "pegel", "keywords": ["rhein", '
+                                       '"rhein + pegel"], "behavior": "b"}'}
+    entry = self_optimize.generate_new_intent_suggestion(router)
+    assert entry["keywords"] == ["rhein+pegel"]
+    assert "ein „+“ darin ist Absicht" in entry["description"]
+    assert "rhein+pegel" in router.ask.call_args.args[1][0]["content"]          # der Prompt erklärt die Gruppen
+
+
+def test_learned_intent_examples_prefer_the_deployed_suggestion():
+    assert self_optimize.learned_intent_examples("pegel") == []
+    queue = [
+        {"id": "a", "category": "new_intent", "intent_name": "pegel", "status": "deployed", "examples": ["alt"]},
+        {"id": "b", "category": "new_intent", "intent_name": "pegel", "status": "rolled_back", "examples": ["neu"]},
+        {"id": "c", "category": "prompt", "intent_name": "pegel", "status": "deployed", "examples": ["fremd"]},
+    ]
+    self_optimize.OPTIMIZE_QUEUE_PATH.parent.mkdir(parents=True, exist_ok=True)
+    self_optimize.OPTIMIZE_QUEUE_PATH.write_text(json.dumps(queue), encoding="utf-8")
+    assert self_optimize.learned_intent_examples("pegel") == ["alt"]
+    queue[0]["status"] = "expired"
+    self_optimize.OPTIMIZE_QUEUE_PATH.write_text(json.dumps(queue), encoding="utf-8")
+    assert self_optimize.learned_intent_examples("pegel") == ["neu"]
+    assert self_optimize.learned_intent_examples("wetter") == []

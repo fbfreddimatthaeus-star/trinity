@@ -1,0 +1,188 @@
+[
+  {
+    "task": "s5_uhrzeit",
+    "stage": 5,
+    "split": "tune",
+    "first_try": false,
+    "after_repair": false,
+    "verified": true,
+    "failure": "suite: Testsuite rot: test_default_chat_turn_uses_two_stage_with_classified_task_type, test_streaming_disabled_by_default_sends_no_stream_chunk_or_stream_id, test_streaming_enabled_broadcasts_chunks_and_finalizes_with_matching_stream_id, test_interrupted_stage1_abandons_stray_stage2_stream_chunks, test_reflex_enabled_starts_stage2_before_stage1_returns",
+    "first_failure": "suite: Testsuite rot: test_default_chat_turn_uses_two_stage_with_classified_task_type, test_streaming_disabled_by_default_sends_no_stream_chunk_or_stream_id, test_streaming_enabled_broadcasts_chunks_and_finalizes_with_matching_stream_id, test_interrupted_stage1_abandons_stray_stage2_stream_chunks, test_reflex_enabled_starts_stage2_before_stage1_returns",
+    "seconds": 270.9,
+    "requests": 2,
+    "input_tokens": 4470,
+    "output_tokens": 181,
+    "attempts": [
+      {
+        "ok": false,
+        "step": "suite",
+        "detail": "Testsuite rot: test_default_chat_turn_uses_two_stage_with_classified_task_type, test_streaming_disabled_by_default_sends_no_stream_chunk_or_stream_id, test_streaming_enabled_broadcasts_chunks_and_finalizes_with_matching_stream_id, test_interrupted_stage1_abandons_stray_stage2_stream_chunks, test_reflex_enabled_starts_stage2_before_stage1_returns",
+        "checks": {
+          "patch": "--- a/backend/agents/orchestrator.py\n+++ b/backend/agents/orchestrator.py\n@@ -166,6 +166,7 @@\n     ],\n     \"email\": [\"e-mail\", \"email\", \"mails\"],\n     \"briefing\": [\"briefing\", \"was steht heute an\", \"tageszusammenfassung\"],\n+    \"uhrzeit\": [\"wie spät\", \"uhrzeit\", \"wie viel uhr\"],\n }\n \n # 4.3 (2026-09-27): die von Hand gebauten Intents. Jeder weitere Eintrag in INTENT_KEYWORDS\n@@ -915,3 +916,9 @@\n         except Exception as exc:  # noqa: BLE001 — Regel 4: nie crashen\n             logger.warning(\"Vault-Notiz '%s' konnte nicht gelesen werden: %s\", name, exc)\n             return None\n+\n+    def handle_uhrzeit(self, text: str) -> str:\n+        \"\"\"Behandelt den Intent 'uhrzeit' und gibt die aktuelle Uhrzeit zurück.\"\"\"\n+        from datetime import datetime\n+\n+        return f\"Es ist {datetime.now().strftime('%H:%M')} Uhr.\"\n",
+          "hidden": {
+            "ok": true
+          },
+          "change_check": "ok",
+          "probe": {
+            "ok": true,
+            "problems": []
+          },
+          "suite": {
+            "total": 1701,
+            "passed": 1693,
+            "failed": 7,
+            "skipped": 1
+          }
+        }
+      },
+      {
+        "ok": false,
+        "step": "suite",
+        "detail": "Testsuite rot: test_default_chat_turn_uses_two_stage_with_classified_task_type, test_streaming_disabled_by_default_sends_no_stream_chunk_or_stream_id, test_streaming_enabled_broadcasts_chunks_and_finalizes_with_matching_stream_id, test_interrupted_stage1_abandons_stray_stage2_stream_chunks, test_reflex_enabled_starts_stage2_before_stage1_returns",
+        "checks": {
+          "patch": "--- a/backend/agents/orchestrator.py\n+++ b/backend/agents/orchestrator.py\n@@ -166,6 +166,7 @@\n     ],\n     \"email\": [\"e-mail\", \"email\", \"mails\"],\n     \"briefing\": [\"briefing\", \"was steht heute an\", \"tageszusammenfassung\"],\n+    \"uhrzeit\": [\"wie spät\", \"uhrzeit\", \"wie viel uhr\"],\n }\n \n # 4.3 (2026-09-27): die von Hand gebauten Intents. Jeder weitere Eintrag in INTENT_KEYWORDS\n@@ -915,3 +916,7 @@\n         except Exception as exc:  # noqa: BLE001 — Regel 4: nie crashen\n             logger.warning(\"Vault-Notiz '%s' konnte nicht gelesen werden: %s\", name, exc)\n             return None\n+\n+    def handle_uhrzeit(self, text: str) -> str:\n+        now = datetime.now()\n+        return f\"Es ist {now.hour:02d}:{now.minute:02d} Uhr.\"\n",
+          "hidden": {
+            "ok": true
+          },
+          "change_check": "ok",
+          "probe": {
+            "ok": true,
+            "problems": []
+          },
+          "suite": {
+            "total": 1701,
+            "passed": 1693,
+            "failed": 7,
+            "skipped": 1
+          }
+        }
+      }
+    ],
+    "run": 1,
+    "finished": "2026-10-21T21:37:37+00:00"
+  },
+  {
+    "task": "s5_uhrzeit",
+    "stage": 5,
+    "split": "tune",
+    "first_try": false,
+    "after_repair": false,
+    "verified": true,
+    "failure": "suite: Testsuite rot: test_default_chat_turn_uses_two_stage_with_classified_task_type, test_streaming_disabled_by_default_sends_no_stream_chunk_or_stream_id, test_streaming_enabled_broadcasts_chunks_and_finalizes_with_matching_stream_id, test_interrupted_stage1_abandons_stray_stage2_stream_chunks, test_reflex_enabled_starts_stage2_before_stage1_returns",
+    "first_failure": "suite: Testsuite rot: test_default_chat_turn_uses_two_stage_with_classified_task_type, test_streaming_disabled_by_default_sends_no_stream_chunk_or_stream_id, test_streaming_enabled_broadcasts_chunks_and_finalizes_with_matching_stream_id, test_interrupted_stage1_abandons_stray_stage2_stream_chunks, test_reflex_enabled_starts_stage2_before_stage1_returns",
+    "seconds": 269.9,
+    "requests": 2,
+    "input_tokens": 4470,
+    "output_tokens": 183,
+    "attempts": [
+      {
+        "ok": false,
+        "step": "suite",
+        "detail": "Testsuite rot: test_default_chat_turn_uses_two_stage_with_classified_task_type, test_streaming_disabled_by_default_sends_no_stream_chunk_or_stream_id, test_streaming_enabled_broadcasts_chunks_and_finalizes_with_matching_stream_id, test_interrupted_stage1_abandons_stray_stage2_stream_chunks, test_reflex_enabled_starts_stage2_before_stage1_returns",
+        "checks": {
+          "patch": "--- a/backend/agents/orchestrator.py\n+++ b/backend/agents/orchestrator.py\n@@ -166,6 +166,7 @@\n     ],\n     \"email\": [\"e-mail\", \"email\", \"mails\"],\n     \"briefing\": [\"briefing\", \"was steht heute an\", \"tageszusammenfassung\"],\n+    \"uhrzeit\": [\"wie spät\", \"uhrzeit\", \"wie viel uhr\"],\n }\n \n # 4.3 (2026-09-27): die von Hand gebauten Intents. Jeder weitere Eintrag in INTENT_KEYWORDS\n@@ -915,3 +916,10 @@\n         except Exception as exc:  # noqa: BLE001 — Regel 4: nie crashen\n             logger.warning(\"Vault-Notiz '%s' konnte nicht gelesen werden: %s\", name, exc)\n             return None\n+\n+    def handle_uhrzeit(self, text: str) -> str:\n+        \"\"\"Behandelt den Intent 'uhrzeit' und gibt die aktuelle Uhrzeit zurück.\"\"\"\n+        from datetime import datetime\n+\n+        current_time = datetime.now().strftime(\"%H:%M Uhr\")\n+        return f\"Es ist {current_time}.\"\n",
+          "hidden": {
+            "ok": true
+          },
+          "change_check": "ok",
+          "probe": {
+            "ok": true,
+            "problems": []
+          },
+          "suite": {
+            "total": 1701,
+            "passed": 1693,
+            "failed": 7,
+            "skipped": 1
+          }
+        }
+      },
+      {
+        "ok": false,
+        "step": "suite",
+        "detail": "Testsuite rot: test_default_chat_turn_uses_two_stage_with_classified_task_type, test_streaming_disabled_by_default_sends_no_stream_chunk_or_stream_id, test_streaming_enabled_broadcasts_chunks_and_finalizes_with_matching_stream_id, test_interrupted_stage1_abandons_stray_stage2_stream_chunks, test_reflex_enabled_starts_stage2_before_stage1_returns",
+        "checks": {
+          "patch": "--- a/backend/agents/orchestrator.py\n+++ b/backend/agents/orchestrator.py\n@@ -166,6 +166,7 @@\n     ],\n     \"email\": [\"e-mail\", \"email\", \"mails\"],\n     \"briefing\": [\"briefing\", \"was steht heute an\", \"tageszusammenfassung\"],\n+    \"uhrzeit\": [\"wie spät\", \"uhrzeit\", \"wie viel uhr\"],\n }\n \n # 4.3 (2026-09-27): die von Hand gebauten Intents. Jeder weitere Eintrag in INTENT_KEYWORDS\n@@ -915,3 +916,7 @@\n         except Exception as exc:  # noqa: BLE001 — Regel 4: nie crashen\n             logger.warning(\"Vault-Notiz '%s' konnte nicht gelesen werden: %s\", name, exc)\n             return None\n+\n+    def handle_uhrzeit(self, text: str) -> str:\n+        now = datetime.now()\n+        return f\"Es ist {now.hour}:{now.minute:02d} Uhr.\"\n",
+          "hidden": {
+            "ok": true
+          },
+          "change_check": "ok",
+          "probe": {
+            "ok": true,
+            "problems": []
+          },
+          "suite": {
+            "total": 1701,
+            "passed": 1693,
+            "failed": 7,
+            "skipped": 1
+          }
+        }
+      }
+    ],
+    "run": 2,
+    "finished": "2026-10-21T21:57:12+00:00"
+  },
+  {
+    "task": "s5_uhrzeit",
+    "stage": 5,
+    "split": "tune",
+    "first_try": false,
+    "after_repair": false,
+    "verified": true,
+    "failure": "suite: Testsuite rot: test_default_chat_turn_uses_two_stage_with_classified_task_type, test_streaming_disabled_by_default_sends_no_stream_chunk_or_stream_id, test_streaming_enabled_broadcasts_chunks_and_finalizes_with_matching_stream_id, test_interrupted_stage1_abandons_stray_stage2_stream_chunks, test_reflex_enabled_starts_stage2_before_stage1_returns",
+    "first_failure": "suite: Testsuite rot: test_default_chat_turn_uses_two_stage_with_classified_task_type, test_streaming_disabled_by_default_sends_no_stream_chunk_or_stream_id, test_streaming_enabled_broadcasts_chunks_and_finalizes_with_matching_stream_id, test_interrupted_stage1_abandons_stray_stage2_stream_chunks, test_reflex_enabled_starts_stage2_before_stage1_returns",
+    "seconds": 270.5,
+    "requests": 2,
+    "input_tokens": 4470,
+    "output_tokens": 200,
+    "attempts": [
+      {
+        "ok": false,
+        "step": "suite",
+        "detail": "Testsuite rot: test_default_chat_turn_uses_two_stage_with_classified_task_type, test_streaming_disabled_by_default_sends_no_stream_chunk_or_stream_id, test_streaming_enabled_broadcasts_chunks_and_finalizes_with_matching_stream_id, test_interrupted_stage1_abandons_stray_stage2_stream_chunks, test_reflex_enabled_starts_stage2_before_stage1_returns",
+        "checks": {
+          "patch": "--- a/backend/agents/orchestrator.py\n+++ b/backend/agents/orchestrator.py\n@@ -166,6 +166,7 @@\n     ],\n     \"email\": [\"e-mail\", \"email\", \"mails\"],\n     \"briefing\": [\"briefing\", \"was steht heute an\", \"tageszusammenfassung\"],\n+    \"uhrzeit\": [\"wie spät\", \"uhrzeit\", \"wie viel uhr\"],\n }\n \n # 4.3 (2026-09-27): die von Hand gebauten Intents. Jeder weitere Eintrag in INTENT_KEYWORDS\n@@ -915,3 +916,8 @@\n         except Exception as exc:  # noqa: BLE001 — Regel 4: nie crashen\n             logger.warning(\"Vault-Notiz '%s' konnte nicht gelesen werden: %s\", name, exc)\n             return None\n+\n+    def handle_uhrzeit(self, text: str) -> str:\n+        \"\"\"Verarbeitet den Intent „uhrzeit“. Gibt die aktuelle Uhrzeit zurück.\"\"\"\n+        now = datetime.now()\n+        return f\"Es ist {now.hour}:{now.minute:02d} Uhr.\"\n",
+          "hidden": {
+            "ok": true
+          },
+          "change_check": "ok",
+          "probe": {
+            "ok": true,
+            "problems": []
+          },
+          "suite": {
+            "total": 1701,
+            "passed": 1693,
+            "failed": 7,
+            "skipped": 1
+          }
+        }
+      },
+      {
+        "ok": false,
+        "step": "suite",
+        "detail": "Testsuite rot: test_default_chat_turn_uses_two_stage_with_classified_task_type, test_streaming_disabled_by_default_sends_no_stream_chunk_or_stream_id, test_streaming_enabled_broadcasts_chunks_and_finalizes_with_matching_stream_id, test_interrupted_stage1_abandons_stray_stage2_stream_chunks, test_reflex_enabled_starts_stage2_before_stage1_returns",
+        "checks": {
+          "patch": "--- a/backend/agents/orchestrator.py\n+++ b/backend/agents/orchestrator.py\n@@ -166,6 +166,7 @@\n     ],\n     \"email\": [\"e-mail\", \"email\", \"mails\"],\n     \"briefing\": [\"briefing\", \"was steht heute an\", \"tageszusammenfassung\"],\n+    \"uhrzeit\": [\"wie spät\", \"uhrzeit\", \"wie viel uhr\"],\n }\n \n # 4.3 (2026-09-27): die von Hand gebauten Intents. Jeder weitere Eintrag in INTENT_KEYWORDS\n@@ -915,3 +916,8 @@\n         except Exception as exc:  # noqa: BLE001 — Regel 4: nie crashen\n             logger.warning(\"Vault-Notiz '%s' konnte nicht gelesen werden: %s\", name, exc)\n             return None\n+\n+    def handle_uhrzeit(self, text: str) -> str:\n+        \"\"\"Behandelt den Intent „uhrzeit“ und gibt die aktuelle Uhrzeit zurück.\"\"\"\n+        from datetime import datetime\n+        return f\"Es ist {datetime.now().strftime('%H:%M Uhr')}.\"\n",
+          "hidden": {
+            "ok": true
+          },
+          "change_check": "ok",
+          "probe": {
+            "ok": true,
+            "problems": []
+          },
+          "suite": {
+            "total": 1701,
+            "passed": 1692,
+            "failed": 8,
+            "skipped": 1
+          }
+        }
+      }
+    ],
+    "run": 3,
+    "finished": "2026-10-21T22:16:55+00:00"
+  }
+]

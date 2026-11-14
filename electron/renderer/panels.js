@@ -4,7 +4,7 @@
 //
 // Jeder Rail-Button mit `data-panel="<id>"` öffnet das gleichnamige Panel in
 // #side-panel; ein zweiter Klick (oder ✕/Escape) schließt es. Der Button des
-// offenen Panels bekommt `.active` (Cyan-Glow #00d4ff) und aria-pressed.
+// offenen Panels bekommt `.active` (Ivory + Kupferpunkt, Titanium Copper) und aria-pressed.
 //
 // Panels registrieren sich über TrinityPanels.register(id, def):
 //   def.title / def.subtitle   Kopfzeile
@@ -102,10 +102,21 @@
     const buttons = [...document.querySelectorAll(".rail [data-panel]")];
     let openId = null;
     let hideTimer = null;
+    // Anhang E.8: Fokus zurück an den Auslöser; Hinweis, wenn das Backend fehlt oder nicht antwortet
+    const ANSWER_TIMEOUT_MS = 10000;
+    let returnFocus = null;
+    let answerTimer = null;
+    let noticeEl = null;
+    let opening = false;
+    let requested = false;
 
     const ctx = {
       body: bodyEl,
-      send,
+      // merkt sich, ob das Panel beim Öffnen Daten angefragt hat (nur dann wird auf eine Antwort gewartet)
+      send: (obj) => {
+        if (opening) requested = true;
+        return send(obj);
+      },
       api,
       h,
       clear,
@@ -116,7 +127,7 @@
       formatDate,
       isOpen: (id) => openId === id,
       close: () => closePanel(),
-      openPanel: (id) => openPanel(id),
+      openPanel: (id) => openPanel(id, { focus: true }),
       appendToTranscript: options.appendToTranscript || (() => {}),
       isConnected: options.isConnected || (() => true),
       setTitle(title, subtitle) {
@@ -133,6 +144,18 @@
       }
     }
 
+    function showNotice(text) {
+      noticeEl?.remove();
+      noticeEl = h("div", { class: "sp-status warn", text, attrs: { role: "status" } });
+      bodyEl.prepend(noticeEl);
+    }
+
+    function answered() {
+      clearTimeout(answerTimer);
+      noticeEl?.remove();
+      noticeEl = null;
+    }
+
     function closePanel() {
       if (!openId) return;
       const def = registry.get(openId);
@@ -142,8 +165,15 @@
         console.error("Panel-Schließen fehlgeschlagen:", err);
       }
       openId = null;
+      answered();
       setActive(null);
       panelEl.classList.remove("open");
+      // Fokus zurück an den Knopf, der das Panel geöffnet hat — nur wenn er im Panel lag (sonst nicht wegnehmen)
+      const back = returnFocus;
+      returnFocus = null;
+      const active = document.activeElement;
+      const inPanel = !active || active === document.body || panelEl.contains(active);
+      if (inPanel && back && back.isConnected && !back.hidden) back.focus();
       clearTimeout(hideTimer);
       hideTimer = setTimeout(() => {
         if (!openId) {
@@ -153,9 +183,10 @@
       }, 230);
     }
 
-    function openPanel(id) {
+    function openPanel(id, opts = {}) {
       const def = registry.get(id);
       if (!def) return;
+      if (opts.focus && !panelEl.contains(document.activeElement)) returnFocus = document.activeElement;
       if (openId && openId !== id) {
         try {
           registry.get(openId)?.close?.(ctx);
@@ -172,21 +203,40 @@
       // Reflow erzwingen, damit die Einblend-Transition auch beim ersten Öffnen läuft
       void panelEl.offsetWidth;
       panelEl.classList.add("open");
+      answered();
+      opening = true;
+      requested = false;
       try {
         def.open(ctx);
       } catch (err) {
         console.error(`Panel "${id}" konnte nicht geöffnet werden:`, err);
         bodyEl.appendChild(h("div", { class: "sp-status err", text: "Dieses Panel konnte nicht geladen werden." }));
+      } finally {
+        opening = false;
       }
+      // Panels mit Backend-Daten bleiben ohne Verbindung oder ohne Antwort nicht stumm leer
+      if (def.messages?.length) {
+        if (!ctx.isConnected()) {
+          showNotice("Keine Verbindung zum Backend. Die Daten erscheinen, sobald Trinity wieder verbunden ist.");
+        } else if (requested) {
+          answerTimer = setTimeout(() => {
+            if (openId === id) showNotice("Keine Antwort vom Backend. Panel später erneut öffnen.");
+          }, ANSWER_TIMEOUT_MS);
+        }
+      }
+      if (opts.focus) panelEl.focus({ preventScroll: true });
     }
 
     for (const btn of buttons) {
       btn.addEventListener("click", () => {
         const id = btn.dataset.panel;
         if (openId === id) closePanel();
-        else openPanel(id);
+        else openPanel(id, { focus: true });
       });
     }
+    // Anhang E.8: Pfeiltasten in der Rail, Tab bleibt im offenen Panel (Escape schließt es)
+    window.TrinityKeyboard?.bindRail(document.querySelector(".rail"));
+    window.TrinityKeyboard?.bindTrap(panelEl);
     closeBtn?.addEventListener("click", closePanel);
     document.addEventListener("keydown", (e) => {
       if (e.key === "Escape" && openId) closePanel();
@@ -199,9 +249,10 @@
       // Jede WS-Nachricht läuft hier durch; ein Panel reagiert nur auf seine Typen.
       handleMessage(data) {
         let handled = false;
-        for (const [, def] of registry) {
+        for (const [pid, def] of registry) {
           if (!def.messages || !def.messages.includes(data.type)) continue;
           handled = true;
+          if (pid === openId) answered();
           try {
             def.onMessage?.(data, ctx);
           } catch (err) {
@@ -271,26 +322,161 @@
     // ================================================================
     // Settings — whitelisted Schalter aus settings.json (WS settings_*)
     // ================================================================
+    // lesbare Namen der Auswahlwerte (Anhang D.6: Voreinstellungen, Schriftgröße, Kontrast)
+    const OPTION_LABELS = {
+      titanium: "Titanium Copper", graphit: "Graphit Salbei", nacht: "Mitternacht Indigo", glut: "Glut",
+      normal: "Normal", large: "Groß", high: "Hoch",
+      particles: "Partikel (Standard)", lines: "Linien", off: "Aus",
+      langsam: "Langsam", schnell: "Schnell", tief: "Tief", hoch: "Hoch",
+      schmal: "Schmal", breit: "Breit", kompakt: "Kompakt", geist: "Geist (Standard)", system: "Windows-Schrift",
+    };
     const SETTING_LABELS = {
+      "update.url": ["Update-Adresse", "HTTPS-Adresse der latest.json für Updates der Setup-Installation (leer: Updates von Hand)."],
       "voice_loop.enabled": ["Dauer-Gesprächsmodus", "Trinity hört dauerhaft zu (Voice Loop)."],
       "wake_word.enabled": ["Wake-Word „Hey Jarvis“", "Gesprochener Einstieg zusätzlich zu Win+J."],
       "proactive.enabled": ["Proaktive Meldungen", "Trinity meldet sich von selbst (Budget, Vorschläge, …)."],
       "response.two_stage_enabled": ["Zweistufige Antworten", "Erst ein Satz sofort, dann die volle Antwort."],
       "llm.streaming_enabled": ["Token-Streaming", "Antworten erscheinen Wort für Wort."],
-      "tts.engine": ["Stimme (TTS)", "pyttsx3 = schnell · XTTS = natürlicher, auf CPU langsam."],
-      "vision.enabled": ["Bild-Analyse", "Bildschirm und Bilder per LLaVA auswerten."],
+      "tts.engine": ["Stimme Deutsch (TTS)", "pyttsx3 = Windows-Stimme, schnell · XTTS = natürlicher, auf CPU langsam. Englisch spricht kokoro."],
+      "tts.rate": ["Sprechtempo", "Langsam, normal oder schnell — für beide Stimmen."],
+      "tts.pitch": ["Tonhöhe", "Tief, normal oder hoch — nur die Windows-Stimme."],
+      "layout.right_column": ["Rechte Spalte", "Zeigt System, Activity, Memory und Models rechts."],
+      "layout.right_width": ["Breite rechte Spalte", "Schmal, normal oder breit."],
+      "layout.density": ["Dichte", "Kompakt rückt Zeilen und Abstände enger zusammen."],
+      "layout.font": ["Schrift", "Geist (wie im Entwurf) oder die Windows-Schrift."],
+      "layout.show_relevant": ["Abschnitt „Relevant now“", "Rechts ein- oder ausblenden."],
+      "layout.show_activity": ["Abschnitt „Activity“", "Rechts ein- oder ausblenden."],
+      "layout.show_memory": ["Abschnitt „Memory“", "Rechts ein- oder ausblenden."],
+      "layout.show_models": ["Abschnitt „Models“", "Rechts ein- oder ausblenden."],
+      "vision.enabled": ["Bild-Analyse", "Bildschirm und Bilder auswerten — lokal (LLaVA), sonst bereinigt über Gemini."],
       "image_gen.enabled": ["Bild-Generierung", "Lokale Bilderzeugung."],
-      "web_research.enabled": ["Web-Recherche (Browser)", "Headless-Browser-Recherche im Web."],
+      "web_research.enabled": ["Web-Recherche", "Wikipedia und DuckDuckGo, sonst ein Headless-Browser."],
       "learn.enabled": ["Lernmodus", "Skills mit Zeitvorgabe lernen (Skills-Panel)."],
       "trinity_connect.enabled": ["Trinity Connect", "Geräte-Schnittstelle auf Port 8766."],
-      "ui.show_model_label": ["Modell unter Antworten", "z.B. „qwen2.5:14b · lokal“."],
+      "ui.show_model_label": ["Modell unter Antworten", "z.B. „qwen2.5:7b · lokal“."],
       "ui.show_token_count": ["Token-Zahl unter Antworten", "Länge der Antwort in Tokens."],
+      // 2026-10-28 (Fähigkeiten-Test): diese fünf standen nur mit ihrem Schlüssel da
+      "ui.feedback_buttons": ["Daumen unter Antworten", "👍/👎 bewerten Antworten — daraus lernt das Routing."],
+      "jev.enabled": ["Jev (lokale Entscheidungen)", "Das lokale Modell prüft Befehle und was zu Groq darf."],
+      "goal_engine.enabled": ["Ziele", "Langzeit-Ziele mit Teilzielen und Vorschlägen."],
+      "fugu.ensemble.enabled": ["Gründlich nachdenken", "„Denk gründlich nach“: mehrere Modelle planen, antworten, prüfen."],
+      "fugu.background_eval.enabled": ["Modellvergleich im Hintergrund", "Vergleicht Modelle in Ruhepausen und lernt daraus das Routing."],
+      "extensions.enabled": ["Erweiterungen", "Aussehen, Verhalten und Skills aus extensions/ (Panel „Add-ons“)."],
+      "weather.location": ["Wohnort fürs Wetter", "Für „Wie wird das Wetter?“ und das Briefing. Leer = Trinity fragt nach."],
+      "apps.browser": ["Browser", "Für „Öffne den Browser“. Automatisch = Chrome, sonst Brave, sonst Edge."],
+      // 2026-11-09 (Anhang D.6): Aussehen, wirkt sofort in HUD, Display und Shell
+      "appearance.preset": ["Aussehen", "Voreinstellung der Farben."],
+      "appearance.accent": ["Akzentfarbe", "Eigene Farbe als #RRGGBB, leer = Farbe der Voreinstellung."],
+      "appearance.font_scale": ["Schriftgröße", "Normal oder groß (in allen Fenstern)."],
+      "appearance.contrast": ["Kontrast", "Hoch macht Zweittexte und Linien heller."],
+      "appearance.core_style": ["Core", "Partikel-Netz (Standard), Linien oder aus. Die Bewegung folgt weiter den Zuständen."],
     };
     let settingsRefs = null;
+    // Zieldatei 6.4 (2026-11-10): Entwicklermodus — Warnung, fester Satz, Zeitraum; an/aus entscheidet das Backend
+    const DEV_DURATIONS = { 30: "30 Minuten", 60: "1 Stunde", 120: "2 Stunden", 240: "4 Stunden" };
+    function renderDevMode(box, info, ctx) {
+      clear(box);
+      if (info.active) {
+        const until = new Date(info.until);
+        box.append(
+          h("div", { class: "sp-row between" }, [
+            h("div", { class: "sp-grow" }, [
+              h("div", { text: `An — bis ${until.toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit" })} Uhr` }),
+              h("div", { class: "sp-muted sp-small", text: "Trinity darf bei einer Fehlerbehebung den Kern ändern, jede Änderung nur mit deiner Genehmigung." }),
+            ]),
+            h("button", { class: "sp-btn danger", type: "button", text: "Ausschalten",
+              on: { click: () => ctx.send({ type: "dev_mode_disable" }) } }),
+          ])
+        );
+        return;
+      }
+      const minutes = h("select", { class: "sp-select", attrs: { "aria-label": "Zeitraum" } },
+        (info.durations || []).map((m) => h("option", { value: String(m), text: DEV_DURATIONS[m] || `${m} Minuten` })));
+      minutes.value = String(info.default_minutes || 60);
+      const sentence = h("input", { class: "sp-input sp-grow", type: "text",
+        attrs: { "aria-label": "Satz zum Einschalten", placeholder: "Satz eintippen", maxlength: "80", autocomplete: "off" } });
+      const enable = h("button", { class: "sp-btn danger", type: "button", text: "Einschalten",
+        on: { click: () => ctx.send({ type: "dev_mode_enable", sentence: sentence.value, minutes: Number(minutes.value) }) } });
+      box.append(
+        h("div", { class: "sp-muted sp-small", text: info.warning || "" }),
+        h("div", { class: "sp-small", text: `Zum Einschalten genau diesen Satz eintippen: „${info.sentence || ""}“` }),
+        h("div", { class: "sp-row" }, [sentence, minutes, enable])
+      );
+    }
+    // 2026-11-11: Dateizugriff — welche Ordner Trinity lesen/ändern darf und ob Cloud-Modelle Inhalte sehen (file_access.py)
+    function renderFileAccess(box, folders, ctx) {
+      clear(box);
+      if (!folders.length) box.append(h("div", { class: "sp-empty", text: "Noch kein Ordner freigegeben." }));
+      for (const folder of folders) {
+        const save = (patch) => ctx.send({ type: "file_access_add", path: folder.path, write: folder.write, cloud: folder.cloud, ...patch });
+        const write = switchInput(folder.write, (on) => save({ write: on }), `Ändern in ${folder.path}`);
+        const cloud = switchInput(folder.cloud, (on) => save({ cloud: on }), `Cloud für ${folder.path}`);
+        box.append(h("div", { class: "sp-row between" }, [
+          h("div", { class: "sp-grow" }, [h("div", { text: folder.path }),
+            h("div", { class: "sp-muted sp-small", text: "Lesen immer · Ändern nur mit Rückfrage · Cloud: Inhalte dürfen zu Cloud-Modellen (durch die Datenschleuse)" })]),
+          h("label", { class: "sp-small", text: "Ändern" }), write.el,
+          h("label", { class: "sp-small", text: "Cloud" }), cloud.el,
+          h("button", { class: "sp-btn", type: "button", text: "Entziehen",
+            on: { click: () => ctx.send({ type: "file_access_remove", path: folder.path }) } }),
+        ]));
+      }
+      const input = h("input", { class: "sp-input sp-grow", type: "text",
+        attrs: { "aria-label": "Ordner freigeben", placeholder: "C:\\Projekte\\mein-projekt", maxlength: "260", autocomplete: "off" } });
+      box.append(h("div", { class: "sp-row" }, [input, h("button", { class: "sp-btn", type: "button", text: "Freigeben (nur lesen)",
+        on: { click: () => input.value.trim() && ctx.send({ type: "file_access_add", path: input.value.trim(), write: false, cloud: false }) } })]));
+    }
+    // 2026-11-11: Git bei Bedarf — die Selbstentwicklung braucht es, eine Setup-Installation hat es nicht (git_tools.py)
+    function renderGit(box, info, ctx) {
+      clear(box);
+      if (info.available && info.repo) {
+        box.append(h("div", { class: "sp-muted", text: info.bundled
+          ? `Git ${info.version} ist geladen, die Selbstentwicklung kann Änderungen prüfen und zurückrollen.`
+          : "Git ist vorhanden, die Selbstentwicklung kann Änderungen prüfen und zurückrollen." }));
+        return;
+      }
+      box.append(h("div", { class: "sp-muted", text:
+        `Für die Selbstentwicklung braucht Trinity Git (prüfen, zurückrollen). Es kommt von Git for Windows (ca. ${info.size_mb || 40} MB, GPLv2), Prüfsumme und Signatur werden geprüft.` }));
+      box.append(h("div", { class: "sp-row" }, [h("button", { class: "sp-btn", type: "button", text: "Git laden",
+        on: { click: () => {
+          if (!window.confirm(`Git for Windows (ca. ${info.size_mb || 40} MB) jetzt von GitHub laden?`)) return;
+          status(settingsRefs.gitStatus, "Lade Git …");
+          ctx.send({ type: "git_install" });
+        } } })]));
+    }
+    // 2026-11-11: Updates der Setup-Installation (updater.py) — laden nur nach Bestätigung, Prüfsumme Pflicht
+    function renderUpdate(box, info, ctx) {
+      clear(box);
+      const current = (info.installed && info.installed.version) || "";
+      box.append(h("div", { class: "sp-muted", text: current ? `Installiert: Trinity ${current}` : (info.error || "") }));
+      if (current && info.error) box.append(h("div", { class: "sp-muted sp-small", text: info.error }));
+      if (info.available && info.latest) {
+        box.append(h("div", { text: `Neu: Trinity ${info.latest.version} (${(info.latest.size / 1e9).toFixed(2)} GB)` }));
+        box.append(h("div", { class: "sp-row" }, [h("button", { class: "sp-btn", type: "button", text: "Update laden und installieren",
+          on: { click: () => {
+            const own = Array.isArray(info.own_changes) ? info.own_changes : [];
+            // 2026-11-12: eigene Kern-Änderungen aus dem Entwicklermodus überschreibt das Update — vorher warnen
+            const warn = own.length ? `Achtung: Das Update überschreibt ${own.length} eigene Änderung(en) aus dem Entwicklermodus:\n- ${own.slice(0, 5).join("\n- ")}\nSie bleiben im lokalen Git-Verlauf.\n\n` : "";
+            if (!window.confirm(`${warn}Update jetzt laden? Danach startet das Setup und beendet Trinity kurz.`)) return;
+            status(settingsRefs.updateStatus, "Lade Update …");
+            ctx.send({ type: "update_install" });
+          } } })]));
+      } else if (current && !info.error) {
+        box.append(h("div", { class: "sp-muted sp-small", text: "Trinity ist aktuell." }));
+      }
+      if (current) {
+        box.append(h("div", { class: "sp-row" }, [h("button", { class: "sp-btn", type: "button", text: "Nach Updates suchen",
+          on: { click: () => { status(settingsRefs.updateStatus, "Suche …"); ctx.send({ type: "update_check" }); } } })]));
+      }
+    }
     register("settings", {
       title: "Settings",
       subtitle: "Features einzeln an- und abschalten (config/settings.json)",
-      messages: ["settings_info", "settings_saved", "diagnostics_result"],
+      messages: ["settings_info", "settings_saved", "diagnostics_result", "dev_mode_info", "dev_mode_result",
+        "file_access_info", "file_access_saved", "git_info", "git_install_progress", "git_install_result",
+        "update_info", "update_progress", "update_result"],
+      onConnected(ctx) {
+        ctx.send({ type: "dev_mode_get" });       // die Anzeige in der Kopfzeile gilt auch bei geschlossenem Panel
+      },
       open(ctx) {
         const list = h("div", { class: "sp-list" }, [h("div", { class: "sp-empty", text: "Lade Einstellungen …" })]);
         const statusLine = h("div", { class: "sp-status" });
@@ -305,7 +491,16 @@
           class: "sp-btn", type: "button", text: "Diagnose-Paket erstellen",
           on: { click: () => { status(diagStatus, "Erstelle Diagnose-Paket …"); ctx.send({ type: "diagnostics_create" }); } },
         });
-        settingsRefs = { list, statusLine, diagStatus, diagOpen };
+        const devBox = h("div", { class: "sp-list" }, [h("div", { class: "sp-empty", text: "Lade …" })]);
+        const devStatus = h("div", { class: "sp-status" });
+        const fileBox = h("div", { class: "sp-list" }, [h("div", { class: "sp-empty", text: "Lade …" })]);
+        const fileStatus = h("div", { class: "sp-status" });
+        const gitBox = h("div", { class: "sp-list" }, [h("div", { class: "sp-empty", text: "Lade …" })]);
+        const gitStatus = h("div", { class: "sp-status" });
+        const updateBox = h("div", { class: "sp-list" }, [h("div", { class: "sp-empty", text: "Lade …" })]);
+        const updateStatus = h("div", { class: "sp-status" });
+        settingsRefs = { list, statusLine, diagStatus, diagOpen, devBox, devStatus, fileBox, fileStatus, gitBox, gitStatus,
+          updateBox, updateStatus };
         const setupBtn = h("button", {
           class: "sp-btn", type: "button", text: "Einrichtungsassistent öffnen",
           on: { click: () => ctx.api?.openSetup?.("all") },
@@ -324,17 +519,72 @@
         });
         ctx.body.append(
           section("Features", [list, statusLine]),
+          // 2026-11-12: Sprachen und Stimmen (panel-languages.js)
+          section("Sprachen", [h("div", { class: "sp-row" }, [h("button", {
+            class: "sp-btn", type: "button", text: "Sprachen und Stimmen …", on: { click: () => ctx.openPanel("languages") },
+          })]), h("div", { class: "sp-muted", text: "Welche Sprachen Trinity erkennt, in welchen sie antwortet, und die lokalen Stimmen dazu." })]),
           section("System", [h("div", { class: "sp-row" }, [setupBtn, restartBtn]),
             h("div", { class: "sp-muted", text: "API-Keys der Cloud-Provider stehen im Models-Panel." })]),
+          // 2026-11-12 (Zieldatei 8.4): Schutzregeln für unter 18 und Elternfunktionen (panel-junior.js)
+          section("Junior-Modus", [h("div", { class: "sp-row" }, [h("button", {
+            class: "sp-btn", type: "button", text: "Junior-Modus …", on: { click: () => ctx.openPanel("junior") },
+          })]), h("div", { class: "sp-muted", text: "Schutzregeln für Jugendliche, Eltern-PIN, Module und eine Nutzungsübersicht ohne Gesprächsinhalte." })]),
+          section("Entwicklermodus", [devBox, devStatus]),
+          section("Selbstentwicklung", [gitBox, gitStatus]),
+          section("Updates", [updateBox, updateStatus]),
+          section("Dateizugriff", [h("div", { class: "sp-muted", text: "Ordner, in denen Trinity lesen darf — zum Beispiel für das Coding im Terminal (Befehl trinity). Nicht freigegebene Ordner bleiben gesperrt." }), fileBox, fileStatus]),
           section("Hilfe bei Problemen", [
             h("div", { class: "sp-muted", text: "Eine ZIP-Datei mit Logs und Versionen zum Verschicken — ohne API-Keys, Tokens und Gesprächsverlauf." }),
             h("div", { class: "sp-row" }, [diagBtn, diagOpen]), diagStatus,
           ])
         );
         ctx.send({ type: "settings_get" });
+        ctx.send({ type: "dev_mode_get" });
+        ctx.send({ type: "file_access_get" });
+        ctx.send({ type: "git_status" });
+        ctx.send({ type: "update_check" });
       },
       onMessage(data, ctx) {
+        if (data.type === "dev_mode_info") window.TrinityDevMode?.apply(document, data);
         if (!ctx.isOpen("settings") || !settingsRefs) return;
+        if (data.type === "dev_mode_info") {
+          renderDevMode(settingsRefs.devBox, data, ctx);
+          return;
+        }
+        if (data.type === "dev_mode_result") {
+          status(settingsRefs.devStatus, data.message || "", data.ok ? "ok" : "err");
+          return;
+        }
+        if (data.type === "update_info") {
+          renderUpdate(settingsRefs.updateBox, data, ctx);
+          status(settingsRefs.updateStatus, "");
+          return;
+        }
+        if (data.type === "update_progress") {
+          status(settingsRefs.updateStatus, `Lade Update … ${data.percent} %`);
+          return;
+        }
+        if (data.type === "update_result") {
+          status(settingsRefs.updateStatus, data.message || "", data.ok ? "ok" : "err");
+          return;
+        }
+        if (data.type === "git_info") {
+          renderGit(settingsRefs.gitBox, data, ctx);
+          return;
+        }
+        if (data.type === "git_install_progress") {
+          status(settingsRefs.gitStatus, `Lade Git … ${data.percent} %`);
+          return;
+        }
+        if (data.type === "git_install_result") {
+          status(settingsRefs.gitStatus, data.message || "", data.ok ? "ok" : "err");
+          return;
+        }
+        if (data.type === "file_access_info" || data.type === "file_access_saved") {
+          renderFileAccess(settingsRefs.fileBox, data.folders || [], ctx);
+          if (data.type === "file_access_saved") status(settingsRefs.fileStatus, data.message || "", data.ok ? "ok" : "err");
+          return;
+        }
         if (data.type === "diagnostics_result") {
           status(settingsRefs.diagStatus, data.message || (data.ok ? "Erstellt." : "Fehler."), data.ok ? "ok" : "err");
           settingsRefs.diagOpen.hidden = !data.ok;
@@ -349,9 +599,15 @@
         for (const item of data.settings || []) {
           const [label, desc] = SETTING_LABELS[item.key] || [item.key, ""];
           let control;
-          if (Array.isArray(item.options)) {
+          if (item.kind === "text") {
+            // 2026-11-07 (Kriterium 8): Textwerte statt settings.json — das Backend prüft sie nach fester Regel
+            const input = h("input", { class: "sp-input", type: "text", value: item.value || "", attrs: { "aria-label": label, maxlength: "260" } });
+            const saveBtn = h("button", { class: "sp-btn", type: "button", text: "Speichern",
+              on: { click: () => ctx.send({ type: "settings_update", key: item.key, value: input.value }) } });
+            control = h("div", { class: "sp-row" }, [input, saveBtn]);
+          } else if (Array.isArray(item.options)) {
             control = h("select", { class: "sp-select", attrs: { "aria-label": label } },
-              item.options.map((opt) => h("option", { value: opt, text: opt })));
+              item.options.map((opt) => h("option", { value: opt, text: OPTION_LABELS[opt] || opt || "automatisch" })));
             control.value = item.value;
             control.addEventListener("change", () => ctx.send({ type: "settings_update", key: item.key, value: control.value }));
           } else {
@@ -427,58 +683,147 @@
     // ================================================================
     // Meldungen — aktive Systemmeldungen + Verlauf
     // ================================================================
+    // E.7 (2026-11-14): Priorität, Verlauf über Neustarts (memory/notices.json), Präferenzen. Freigaben werden
+    // nie über dieses Panel beantwortet und von keiner Einstellung versteckt.
     let noticesRefs = null;
+    const NOTICE_SHOW = [["niedrig", "alles"], ["normal", "ab normal"], ["hoch", "nur hoch"]];
+    const NOTICE_TELEGRAM = [["aus", "aus"], ["niedrig", "alles"], ["normal", "ab normal"], ["hoch", "nur hoch"]];
+    const PRIORITY_KIND = { hoch: "err", normal: "warn", niedrig: "" };
+    const MAX_NOTICE_CARDS = 50;
     register("notices", {
       title: "Meldungen",
-      subtitle: "Aktive Systemmeldungen und die letzten Hinweise",
-      messages: ["notices_list", "system_notice", "system_notice_clear"],
+      subtitle: "Hardware und Anbieter, Aufgaben, Ziel-Erinnerungen, Freigaben, Sicherheit",
+      messages: ["notices_list", "notices_prefs_result", "system_notice", "system_notice_clear", "notice_logged"],
       open(ctx) {
+        const prefSelect = (label, options, key) => {
+          const el = h("select", { class: "sp-select", attrs: { "aria-label": label } }, options.map(([v, l]) => h("option", { value: v, text: l })));
+          el.addEventListener("change", () => ctx.send({ type: "notices_prefs_set", [key]: el.value }));
+          return el;
+        };
+        const show = prefSelect("Im Chat zeigen", NOTICE_SHOW, "min_priority");
+        const telegram = prefSelect("An Telegram weiterleiten", NOTICE_TELEGRAM, "telegram_priority");
+        const statusEl = h("div", { class: "sp-status" });
+        const filter = h("select", { class: "sp-select", attrs: { "aria-label": "Kategorie" } }, [h("option", { value: "", text: "Alle Kategorien" })]);
         const active = h("ul", { class: "sp-list" });
         const recent = h("ul", { class: "sp-list" });
-        noticesRefs = { active, recent };
+        noticesRefs = { active, recent, show, telegram, status: statusEl, filter, data: null };
+        filter.addEventListener("change", () => noticesRefs.data && renderNotices(noticesRefs.data));
         ctx.body.append(
+          section("Einstellungen", [
+            h("div", { class: "sp-row between" }, [h("span", { text: "Im Chat zeigen" }), show]),
+            h("div", { class: "sp-row between" }, [h("span", { text: "An Telegram weiterleiten" }), telegram]),
+            h("div", { class: "sp-muted sp-small", text: "Leise Meldungen stehen nur hier und in der Activity. Rückfragen und Freigaben erscheinen immer und werden nie weitergeleitet — Zahlungen und Ziel-Vorschläge haben eigene Knöpfe." }),
+            statusEl,
+          ]),
           section("Aktiv", [active], h("button", { class: "sp-btn", type: "button", text: "Aktualisieren", on: { click: () => ctx.send({ type: "notices_get" }) } })),
-          section("Verlauf", [recent])
+          section("Verlauf", [h("div", { class: "sp-row" }, [filter]), recent])
         );
         ctx.send({ type: "notices_get" });
       },
       onMessage(data, ctx) {
         if (!ctx.isOpen("notices") || !noticesRefs) return;
+        if (data.type === "notices_prefs_result") {
+          status(noticesRefs.status, data.message || "", data.ok ? "ok" : "err");
+          setNoticePrefs(data.prefs);
+          return;
+        }
         if (data.type !== "notices_list") {
           ctx.send({ type: "notices_get" }); // neue/aufgehobene Meldung -> Liste neu holen
           return;
         }
-        const levelKind = { warning: "warn", error: "err", ok: "on", info: "cyan" };
-        const fill = (list, items, empty) => {
-          clear(list);
-          if (!items.length) list.appendChild(h("li", { class: "sp-empty", text: empty }));
-          for (const n of items) {
-            list.appendChild(h("li", { class: "sp-card" }, [
-              h("div", { class: "sp-row between" }, [badge(n.level || "info", levelKind[n.level] || ""), h("span", { class: "sp-muted sp-small", text: formatDate(n.timestamp) })]),
-              h("div", { text: n.text || "" }),
-            ]));
-          }
-        };
-        fill(noticesRefs.active, data.active || [], "Alles in Ordnung — keine aktiven Meldungen.");
-        fill(noticesRefs.recent, data.recent || [], "Noch keine Meldungen in dieser Sitzung.");
+        noticesRefs.data = data;
+        setNoticePrefs(data.prefs);
+        const filter = noticesRefs.filter;
+        if (filter.children.length <= 1) {
+          for (const [key, label] of Object.entries(data.categories || {})) filter.appendChild(h("option", { value: key, text: label }));
+        }
+        renderNotices(data);
       },
     });
+    function setNoticePrefs(prefs) {
+      if (!prefs || !noticesRefs) return;
+      noticesRefs.show.value = prefs.min_priority || "niedrig";
+      noticesRefs.telegram.value = prefs.telegram_priority || "aus";
+    }
+    function renderNotices(data) {
+      const levelKind = { warning: "warn", error: "err", ok: "on", info: "cyan" };
+      const categories = data.categories || {};
+      const fill = (list, items, empty) => {
+        clear(list);
+        if (!items.length) list.appendChild(h("li", { class: "sp-empty", text: empty }));
+        for (const n of items.slice(0, MAX_NOTICE_CARDS)) {
+          const badges = [badge(n.level || "info", levelKind[n.level] || "")];
+          if (n.priority) badges.push(badge(n.priority, PRIORITY_KIND[n.priority] || ""));
+          if (categories[n.category]) badges.push(badge(categories[n.category], ""));
+          list.appendChild(h("li", { class: "sp-card" }, [
+            h("div", { class: "sp-row between" }, [h("div", { class: "sp-row" }, badges), h("span", { class: "sp-muted sp-small", text: formatDate(n.timestamp) })]),
+            h("div", { text: n.text || "" }),
+          ]));
+        }
+      };
+      const wanted = noticesRefs.filter.value;
+      const recent = (data.recent || []).filter((n) => !wanted || n.category === wanted);
+      fill(noticesRefs.active, data.active || [], "Alles in Ordnung — keine aktiven Meldungen.");
+      fill(noticesRefs.recent, recent, wanted ? "Keine Meldungen in dieser Kategorie." : "Noch keine Meldungen.");
+    }
 
     // ================================================================
-    // Privacy — Feature existiert noch nicht: "Kommt bald"
+    // Privacy — was lokal bleibt, was hinausgehen darf (Zieldatei Anhang E.1, 2026-11-13).
+    // Nur lesen: die Regeln stehen in der Datenschleuse (Sicherheitskern), Schalter in Settings/Models.
     // ================================================================
-    register("privacy", comingSoon({
+    let privacyRefs = null;
+    register("privacy", {
       title: "Privacy",
-      icon: "🔒",
-      description: "Die Datenschutz-Zentrale kommt bald. Hier wirst du auf einen Blick sehen und steuern können, was Trinity speichert und was den Rechner verlässt:",
-      bullets: [
-        "Übersicht: was lokal bleibt (Vault, Logs, Modelle) und was an externe Dienste geht (Telegram, Cloud-Provider, Web-Recherche)",
-        "Offline-Schalter: alle Cloud-Provider und Web-Zugriffe mit einem Klick sperren",
-        "Verläufe, Logs und Vault-Bereiche gezielt löschen",
-        "Trinity-Connect-Geräte und Dashboard-Zugriffe prüfen",
-      ],
-      hint: "Bis dahin: einzelne Features im Settings-Panel abschalten, Keys im Models-Panel entfernen.",
-    }));
+      subtitle: "Was lokal bleibt und was den Rechner verlassen darf",
+      messages: ["privacy_info"],
+      open(ctx) {
+        const mode = h("div", { class: "sp-list" });
+        const classes = h("ul", { class: "sp-list" });
+        const local = h("ul", { class: "sp-list" });
+        const outbound = h("ul", { class: "sp-list" });
+        privacyRefs = { mode, classes, local, outbound };
+        mode.appendChild(h("div", { class: "sp-muted", text: "Lade …" }));
+        ctx.body.append(
+          section("Betriebsmodell", [mode], h("button", { class: "sp-btn", type: "button", text: "Aktualisieren", on: { click: () => ctx.send({ type: "privacy_get" }) } })),
+          section("Datenschleuse — wohin welche Daten dürfen", [
+            classes,
+            h("p", { class: "sp-muted sp-small", text: "Schlüssel und settings.json gehen nie hinaus. Ändern nur durch dich in settings.json (Sicherheitskern)." }),
+          ]),
+          section("Bleibt auf diesem Rechner", [local]),
+          section("Dienste mit Verbindung nach außen", [
+            outbound,
+            h("p", { class: "sp-muted sp-small", text: "Abschalten im Settings-Panel, Cloud-Anbieter und Keys im Models-Panel." }),
+          ]),
+          section("Datenschutzhinweis", [
+            h("button", { class: "sp-btn", type: "button", text: "DATENSCHUTZ.md öffnen", on: { click: () => ctx.send({ type: "privacy_open_doc" }) } }),
+          ])
+        );
+        ctx.send({ type: "privacy_get" });
+      },
+      onMessage(data, ctx) {
+        if (!ctx.isOpen("privacy") || !privacyRefs) return;
+        const r = privacyRefs;
+        const row = (label, value, kind) => h("li", { class: "sp-row between" }, [h("span", { text: label }), kind === undefined ? h("span", { class: "sp-muted", text: value }) : badge(value, kind)]);
+        clear(r.mode);
+        const local = data.operating_mode === "local";
+        // Werte wie im Setup (local/mixed/cloud); leer = nie gewählt — nicht als „Lokal“ ausgeben (Befund 2026-11-14)
+        const modeLabel = { local: "Lokal", mixed: "Gemischt", cloud: "Cloudbasiert" }[data.operating_mode] || "Nicht gewählt";
+        r.mode.append(
+          h("div", { class: "sp-row between" }, [h("span", { text: "Betriebsmodell" }), badge(modeLabel, local ? "on" : "warn")]),
+          h("div", { class: "sp-row between" }, [h("span", { text: "Datenschleuse" }), badge(data.gate_enabled ? "aktiv" : "aus", data.gate_enabled ? "on" : "err")]),
+          h("div", { class: "sp-row between" }, [h("span", { text: "Aktive Cloud-Anbieter" }), h("span", { class: "sp-muted", text: (data.cloud_active || []).join(", ") || "keine — alles lokal" })])
+        );
+        clear(r.classes);
+        for (const c of data.classes || []) {
+          const where = c.providers === null ? "jeder eingeschaltete Anbieter" : (c.providers || []).join(", ") || "bleibt lokal";
+          r.classes.appendChild(row(c.label, c.note ? `${where} · ${c.note}` : where));
+        }
+        clear(r.local);
+        for (const l of data.local || []) r.local.appendChild(h("li", { class: "sp-row between" }, [h("span", { text: l.label }), h("span", { class: "sp-mono sp-small", text: l.path || "lokal" })]));
+        clear(r.outbound);
+        for (const o of data.outbound || []) r.outbound.appendChild(row(o.note ? `${o.label} (${o.note})` : o.label, o.on ? "an" : "aus", o.on ? "warn" : "on"));
+      },
+    });
   }
 
   function register(id, def) {

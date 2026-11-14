@@ -22,6 +22,9 @@ from backend.services.config import get as cfg_get
 
 logger = logging.getLogger("trinity.local_llm_service")
 
+# Modell-Familien mit Denkmodus (Ollama-Feld `think`, siehe LocalLLMService._think)
+THINKING_FAMILIES = ("qwen3", "deepseek-r1", "qwq", "gpt-oss", "magistral")
+
 
 class LocalLLMError(Exception):
     """`kind` (Beta 1.3/2.3): WARUM es scheiterte, damit der ModelRouter dem
@@ -80,6 +83,9 @@ def model_installed(name: str, installed: list[str]) -> bool:
     return any(item == wanted or item == name for item in installed)
 
 
+CHAT_STOP_SEQUENCES = ("\nNutzer:", "\nUser:", "\nuser\n", "<|im_start|>", "<|im_end|>", "<|eot_id|>")
+
+
 class LocalLLMService:
     def __init__(self, settings: dict):
         self.base_url = prefer_ipv4_loopback(cfg_get(settings, "local_llm.base_url", "http://localhost:11434"))
@@ -94,6 +100,17 @@ class LocalLLMService:
         # Wert für JEDEN Aufruf — ein anderer num_ctx zwingt Ollama zum Neuladen.
         # 0 = Ollama-Standard (nicht empfohlen).
         self.num_ctx = int(cfg_get(settings, "local_llm.num_ctx", 16384) or 0)
+        # 4.7/4.1 (2026-09-27, gemessen mit qwen2.5-coder:14b): mit mmap belegt ein geladenes 14B-Modell
+        # ~9 GB System-RAM, obwohl es komplett im VRAM liegt — frei blieben 1–2 GB, das Backend wurde
+        # früher deshalb mehrfach beendet. Ohne mmap: ~1 GB, gleich schnell, schneller geladen (4 s statt
+        # 10 s). Wie num_ctx derselbe Wert für JEDEN Aufruf.
+        self.use_mmap = bool(cfg_get(settings, "local_llm.use_mmap", False))
+        # 2026-10-23 (Qwen3 14B als Kandidat): Modelle mit Denkmodus denken sonst vor JEDER Antwort — Sekunden mehr
+        # im Sprachdialog, und Jevs Ein-Token-Entscheidungen (first_token_distribution) bekämen Denktext.
+        self.think = bool(cfg_get(settings, "local_llm.think", False))
+        # Live-Test 2026-10-27 (echt): nach 6 min Pause brauchte die erste Antwort 7,1 s statt 3,4 s — Ollama entlädt
+        # ohne keep_alive nach 5 min. Der Spielmodus entlädt die Modelle weiterhin ausdrücklich (unload_all).
+        self.keep_alive = str(cfg_get(settings, "local_llm.keep_alive", "30m") or "").strip()
         # Beta 3.3: Token-Zahlen der letzten Antwort DIESES Threads (siehe last_usage()).
         self._tls = threading.local()
         # Beta 1.6: RAM-Schutz vor dem Laden eines Modells (siehe memory_guard.py).
@@ -105,6 +122,22 @@ class LocalLLMService:
         # (code, **details), damit Warnungen wie "RAM knapp" als verständliche
         # Chat-Meldung beim Nutzer ankommen. Fehlt er, passiert nichts.
         self.on_event = None
+        # Grenztest 2026-11-02 (echt): der Ollama-Server hing nach dem Hochfahren, jeder Zug wartete ~10 s auf
+        # Verbindungsfehler (zwei Modelle, je /api/ps und /api/chat), bevor die Cloud antwortete. Nach einem
+        # „nicht erreichbar“ werden weitere Aufrufe so lange sofort übersprungen; ein erfolgreicher Health-Check
+        # (läuft im Hintergrund) hebt das auf. 0 = jedes Mal neu versuchen.
+        self.unreachable_skip = max(0.0, float(cfg_get(settings, "local_llm.unreachable_skip_seconds", 15) or 0))
+        self._unreachable_until = 0.0
+
+    def _mark_reachable(self, reachable: bool) -> None:
+        self._unreachable_until = (time.monotonic() + self.unreachable_skip) if (
+            not reachable and self.unreachable_skip > 0) else 0.0
+
+    def _request_error(self, model: str, exc: requests.RequestException) -> LocalLLMError:
+        kind = _classify_request_error(exc)
+        if kind == "unreachable":
+            self._mark_reachable(False)
+        return LocalLLMError(f"Ollama-Fehler ({model}): {exc}", kind=kind)
 
     def _emit(self, code: str, **details) -> None:
         callback = self.on_event
@@ -120,6 +153,8 @@ class LocalLLMService:
             return False
         try:
             r = requests.get(f"{self.base_url}/api/tags", timeout=3)
+            if r.ok:
+                self._mark_reachable(True)
             return r.ok
         except requests.RequestException:
             return False
@@ -134,6 +169,7 @@ class LocalLLMService:
             if not r.ok:
                 return {"enabled": True, "reachable": False, "models": []}
             models = [m.get("name", "") for m in r.json().get("models", []) if m.get("name")]
+            self._mark_reachable(True)
             return {"enabled": True, "reachable": True, "models": models}
         except (requests.RequestException, ValueError):
             return {"enabled": True, "reachable": False, "models": []}
@@ -151,11 +187,17 @@ class LocalLLMService:
             return None
 
     def _options(self, extra: dict | None = None) -> dict:
-        """Ollama-`options` für jeden Aufruf: immer derselbe num_ctx (siehe __init__)."""
+        """Ollama-`options` für jeden Aufruf: immer derselbe num_ctx und use_mmap (siehe __init__)."""
         options = {"num_ctx": self.num_ctx} if self.num_ctx else {}
+        options["use_mmap"] = self.use_mmap
         if extra:
             options.update(extra)
         return options
+
+    def _think(self, model: str) -> dict:
+        """Ollamas `think` nur für Modelle mit Denkmodus — andere lehnen das Feld ab."""
+        family = str(model or "").split(":")[0].split("/")[-1].lower()
+        return {"think": self.think} if family.startswith(THINKING_FAMILIES) else {}
 
     def is_model_loaded(self, model: str) -> bool | None:
         """Öffentlich (2026-09-25): liegt `model` gerade im (V)RAM? None = unbekannt."""
@@ -285,10 +327,10 @@ class LocalLLMService:
             logger.warning("Warmlade-Versuch für %s übersprungen: %s", model, exc)
             return False
         try:
-            payload = {"model": model, "keep_alive": "5m"}
-            if self.num_ctx:
-                # gleicher num_ctx wie die späteren Anfragen — sonst lädt Ollama sofort neu
-                payload["options"] = {"num_ctx": self.num_ctx}
+            # gleiche Lade-Optionen (num_ctx, use_mmap) wie die späteren Anfragen — sonst lädt Ollama sofort neu
+            # 2026-10-28: so lange wie echte Anfragen (local_llm.keep_alive) — mit 5 min war das beim Start
+            # vorgewärmte Modell wieder kalt, wenn die erste Frage später kam
+            payload = {"model": model, "keep_alive": self.keep_alive or "5m", "options": self._options()}
             r = requests.post(f"{self.base_url}/api/generate", json=payload, timeout=self.timeout)
             return r.ok
         except requests.RequestException as exc:
@@ -330,6 +372,7 @@ class LocalLLMService:
         on_chunk: Callable[[str], None] | None = None,
         response_format: dict | str | None = None,
         options: dict | None = None,
+        cancel: Callable[[], bool] | None = None,
     ) -> str:
         """`response_format` (2026-09-25, Jev-Prinzip): JSON-Schema (dict) oder
         "json" — geht als Ollamas `format`-Feld mit, das Modell kann dann nur
@@ -357,23 +400,39 @@ class LocalLLMService:
         gingen (selten — meist scheitert ein Request schon vor dem ersten
         Byte), räumt seit 2026-09-26 der ModelRouter vor dem nächsten Versuch
         über `on_chunk.reset_if_dirty()` die Blase auf (siehe
-        TrinityCore._make_stream_broadcaster)."""
+        TrinityCore._make_stream_broadcaster).
+
+        `cancel` (2026-09-27): für Hintergrundarbeit — die Antwort wird gestreamt, vor
+        jedem Fragment wird cancel() gefragt; ist es wahr, schließt der Aufruf die
+        Verbindung (Ollama bricht die Generierung ab und ist frei für den Nutzer) und
+        wirft LocalLLMError(kind="cancelled")."""
         self._tls.usage = None  # keine Zahlen eines früheren Aufrufs an einer gescheiterten Antwort
         if not self.enabled:
             raise LocalLLMError("local_llm.enabled=false", kind="disabled")
+        if self._unreachable_until and time.monotonic() < self._unreachable_until:
+            raise LocalLLMError(f"Ollama gerade nicht erreichbar — {model} übersprungen", kind="unreachable")
 
         self._guard_before_load(model)
 
         prompt_messages = [{"role": "system", "content": system_prompt}] + messages
         effective_timeout = timeout if timeout is not None else self.timeout
-        extra: dict = {}
+        extra: dict = dict(self._think(model))
+        if self.keep_alive:
+            extra["keep_alive"] = self.keep_alive
         if response_format is not None:
             extra["format"] = response_format
         merged_options = self._options(options)
+        if response_format is None:
+            # Live-Test 2026-10-27 (echt): „… kannst du mir sagen, und ich werde sie anpassen.uellend user Ich meinte, ob
+            # du …“ — das Modell schrieb eine erfundene Nutzerzeile weiter. Der Kontext nennt die Rollen „Nutzer:“ und
+            # „Trinity:“; spätestens dort ist eine Antwort zu Ende.
+            merged_options.setdefault("stop", list(CHAT_STOP_SEQUENCES))
         if merged_options:
             extra["options"] = merged_options
 
-        if on_chunk is None:
+        if cancel is not None and cancel():
+            raise LocalLLMError(f"Aufruf an {model} abgebrochen, bevor er begann", kind="cancelled")
+        if on_chunk is None and cancel is None:
             try:
                 r = requests.post(
                     f"{self.base_url}/api/chat",
@@ -388,7 +447,7 @@ class LocalLLMService:
                 self._log_tokens(model, data, task_type)
                 return text
             except requests.RequestException as exc:
-                raise LocalLLMError(f"Ollama-Fehler ({model}): {exc}", kind=_classify_request_error(exc)) from exc
+                raise self._request_error(model, exc) from exc
 
         try:
             r = requests.post(
@@ -401,6 +460,9 @@ class LocalLLMService:
             fragments: list[str] = []
             final_line: dict | None = None
             for raw_line in r.iter_lines():
+                if cancel is not None and cancel():
+                    r.close()   # Verbindung zu -> Ollama bricht die Generierung ab
+                    raise LocalLLMError(f"Aufruf an {model} abgebrochen", kind="cancelled")
                 if not raw_line:
                     continue
                 try:
@@ -410,10 +472,11 @@ class LocalLLMService:
                 delta = line.get("message", {}).get("content", "")
                 if delta:
                     fragments.append(delta)
-                    try:
-                        on_chunk(delta)
-                    except Exception as exc:  # noqa: BLE001 — ein kaputter Callback darf den Stream nicht abwürgen
-                        logger.debug("on_chunk-Callback fehlgeschlagen, Stream läuft weiter: %s", exc)
+                    if on_chunk is not None:
+                        try:
+                            on_chunk(delta)
+                        except Exception as exc:  # noqa: BLE001 — ein kaputter Callback darf den Stream nicht abwürgen
+                            logger.debug("on_chunk-Callback fehlgeschlagen, Stream läuft weiter: %s", exc)
                 if line.get("done"):
                     final_line = line
             text = "".join(fragments).strip()
@@ -423,7 +486,7 @@ class LocalLLMService:
                 self._log_tokens(model, final_line, task_type)
             return text
         except requests.RequestException as exc:
-            raise LocalLLMError(f"Ollama-Fehler ({model}): {exc}", kind=_classify_request_error(exc)) from exc
+            raise self._request_error(model, exc) from exc
 
     def first_token_distribution(
         self,
@@ -454,6 +517,7 @@ class LocalLLMService:
             "logprobs": True,
             "top_logprobs": max(1, min(int(top_k), 20)),
             "options": self._options({"num_predict": 1, "temperature": 0}),
+            **self._think(model),
         }
         try:
             r = requests.post(
@@ -462,7 +526,7 @@ class LocalLLMService:
             r.raise_for_status()
             data = r.json()
         except requests.RequestException as exc:
-            raise LocalLLMError(f"Ollama-Fehler ({model}): {exc}", kind=_classify_request_error(exc)) from exc
+            raise self._request_error(model, exc) from exc
         except ValueError as exc:
             raise LocalLLMError(f"Ollama-Antwort ({model}) ist kein JSON") from exc
         entries = data.get("logprobs") or []

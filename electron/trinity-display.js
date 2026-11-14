@@ -13,6 +13,7 @@ const path = require("path");
 const fs = require("fs");
 const { resolveDisplay } = require("./monitor-utils");
 const { readWsToken } = require("./settings-io");
+const appearanceMain = require("./appearance-main"); // Anhang D.6: Aussehen wie im HUD
 
 function loadSettings() {
   const settingsPath = path.join(__dirname, "..", "config", "settings.json");
@@ -86,10 +87,16 @@ function createDisplayWindow(settings) {
 
   displayWindow.setAlwaysOnTop(true, "screen-saver");
   displayWindow.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
-  // Anders als die Shell: keine interaktiven Elemente vorgesehen (Vorgabe:
-  // "Kein Menü, keine Buttons, keine sichtbaren Controls im Betrieb") —
-  // deshalb dauerhaft klick-durchlässig, kein Umschalt-IPC nötig.
+  // Standardmäßig klick-durchlässig (Vorgabe: "Kein Menü, keine Buttons im
+  // Betrieb"). Seit dem Builder Projection System (2026-10-29) schaltet der
+  // Renderer über display-set-interactive um, solange die Maus über der Bühne,
+  // der Warteschlange oder der Struktur-Liste ist (Zoom, Drehen, Klicks) —
+  // gleiches Muster wie die Shell (trinity-shell.js).
   displayWindow.setIgnoreMouseEvents(true, { forward: true });
+  // Interaktive Inhalte (Markdown-Links, Karten, Viewer) dürfen das Fenster nie
+  // wegnavigieren oder neue Fenster öffnen.
+  displayWindow.webContents.on("will-navigate", (event) => event.preventDefault());
+  displayWindow.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
 
   displayWindow.loadFile(path.join(__dirname, "renderer", "display.html"));
 
@@ -100,6 +107,12 @@ function createDisplayWindow(settings) {
 
 ipcMain.handle("display-stats", () => readStatsToday());
 ipcMain.handle("get-ws-token", () => readWsToken()); // B7 (2026-09-26)
+
+// Builder Projection System (2026-10-29): nur vom eigenen Fenster, nur true/false.
+ipcMain.on("display-set-interactive", (event, interactive) => {
+  if (!displayWindow || event.sender !== displayWindow.webContents || typeof interactive !== "boolean") return;
+  displayWindow.setIgnoreMouseEvents(!interactive, { forward: !interactive });
+});
 
 // Sicherheitsanforderung "manuelles Schließen" (nur für diese Display, siehe
 // Vorgabe "sauber beenden via Strg+C"): Electron beendet ein always-on-top,
@@ -113,6 +126,7 @@ process.on("SIGINT", shutdown);
 process.on("SIGTERM", shutdown);
 
 app.whenReady().then(() => {
+  appearanceMain.register();
   const settings = loadSettings();
 
   if (!(settings.display && settings.display.enabled)) {

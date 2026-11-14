@@ -15,6 +15,7 @@ import json
 import logging
 import os
 import queue
+import re
 import secrets
 import threading
 import time
@@ -24,27 +25,47 @@ from collections import deque
 from datetime import datetime, timezone
 from pathlib import Path
 
-from backend.agents.fugu_coordinator import FuguCoordinator
+from backend.agents.fugu_coordinator import FuguCoordinator, parse_deep_result_query
+from backend.services.prompt_guard import (  # noqa: F401 — Tests importieren hier
+    PROMPT_REFUSAL, PROMPT_REFUSAL_EN, asks_for_system_prompt, echoes_identity,
+)
 from backend.agents.goal_agent import GoalAgent
 from backend.agents.learn_agent import LearnAgent
-from backend.agents.orchestrator import Orchestrator, classify_intent, classify_task_type
+from backend.agents.orchestrator import CODE_SYSTEM_PROMPT, WINDOWS_NO_TARGET, claims_pc_action
+from backend.agents.orchestrator import EXTENSION_WISH_MIN_WORDS, parse_extension_wish
+from backend.agents.orchestrator import (
+    Orchestrator, claims_self_dev_action, classify_intent, classify_task_type, is_english_command, keyword_hit,
+)
 from backend.agents.self_dev_orchestrator import SelfDevOrchestrator
 from backend.agents.web_research_agent import WebResearchAgent
 from backend.services import config as config_module
-from backend.services import diagnostics_service, self_optimize, token_log
+from backend.services import diagnostics_service, followup_math, language, self_optimize, token_log
 from backend.services.budget_guard import BudgetGuard
+from backend.services.challenge_service import ChallengeService
+from backend.services.challenge_service import describe as describe_challenge_run
+from backend.services.challenge_service import evidence_challenges
 from backend.services.builder_service import BuilderService
 from backend.services.cloud_llm_service import PROVIDERS as CLOUD_PROVIDERS
 from backend.services.cloud_llm_service import CloudLLMService
 from backend.services.code_gen_service import CodeGenService
 from backend.services.codebase_learner import CodebaseLearner
 from backend.services.codebase_rag import CodebaseRAG
-from backend.services import user_messages
+from backend.services import junior
+from backend.services import (dev_mode, discover, front_door, keystore, layout_profile, ollama_repair, piper_voices, setup_profile,
+                              tour, user_messages)
+from backend.services import attachments as file_attachments
+from backend.services import audio_mute, card_pay, crypto_pay, day_cycle, provider_tests, sleep_review, wallet_panel
+from backend.services import notice_store
+from backend.services import contacts_service
+from backend.services import payments as payments_service
 from backend.services.colibri_service import ColibriService
+from backend.services.config import DEFAULT_PRIMARY_MODEL
+from backend.services.data_gate import local_query_shortener
 from backend.services.config import get as cfg_get
-from backend.services.config import load_settings, settings_file_is_invalid, update_settings
+from backend.services.config import load_settings, migrate_secrets, settings_file_is_invalid, update_settings
 from backend.services.control_service import ControlService
 from backend.services.decisions import DecisionEngine, RoutingDecision
+from backend.services.extensions import ExtensionManager
 from backend.services.fugu_router import FuguRouter
 from backend.services.game_mode_service import GameModeService
 from backend.services.git_workspace_service import GitWorkspaceService
@@ -53,17 +74,32 @@ from backend.services.image_gen_service import ImageGenService
 from backend.services.llm_service import LLMService
 from backend.services.local_llm_service import LocalLLMError, LocalLLMService, model_installed
 from backend.services.logger import setup_logging
-from backend.services.memory_service import MemoryService
+from backend.services.memory_service import MemoryService, asks_about_the_user
 from backend.services.model_router import ModelRouter, interactive_turn
+from backend.services.presence_service import PresenceService
 from backend.services.proactive_agent import ProactiveAgent
+from backend.services.projection_service import ProjectionService
+from backend.services.projection_service import problem_text as projection_problem
 from backend.services.project_map_service import get_project_map
 from backend.services.self_test_service import SelfTestService
+from backend.services.sketch_service import SketchService
+from backend.services.specialists import (
+    FAST_JEV_THRESHOLD,
+    FAST_TASK_TYPES,
+    CodeSpecialistRouter,
+    SpecialistRouter,
+    data_gate_active,
+    fast_local_reason,
+)
 from backend.services.stt_service import STTService, list_input_devices, probe_input_device
+from backend.services.task_manager import CANCELLED, COMPLETED, FAILED, TaskCancelled, TaskManager
 from backend.services.telegram_service import TelegramService
 from backend.services.trinity_connect import TrinityConnectService
+from backend.services import tts_service
 from backend.services.tts_service import TTSService
 from backend.services.vision_service import VisionService
 from backend.services.wake_word import WakeWordService
+from backend.services.weather_service import WeatherService
 from backend.services.windows_agent import WindowsAgentService
 
 logger = logging.getLogger("trinity.main")
@@ -81,6 +117,66 @@ NO_MICROPHONE_RETRY_SECONDS = 10
 # Beta 2.2: die Kalibrierung wartet bis zu so viele Sekunden, dass Trinity zu Ende gesprochen hat —
 # ihre eigene Stimme im Mikrofon würde die gemessene Umgebungslautstärke (und damit die Empfindlichkeit) verfälschen.
 CALIBRATION_QUIET_WAIT_SECONDS = 20.0
+
+# Anschlussfragen (TrinityCore._followup_reference): so viel vom letzten Wortwechsel steht im Bezug (Antwort doppelt)
+FOLLOWUP_REFERENCE_CHARS = 300
+# Gesprochene Antworten (TrinityCore._spoken_style): darüber kürzt das lokale Modell, mit diesem Zeitlimit
+SPOKEN_MAX_WORDS = 70
+SHORTEN_TIMEOUT_SECONDS = 20
+
+# Vorspann „Fakt:“/„FAKTEN:“ am Antwortanfang (Tagestest 2026-10-27) — wird vor Anzeige und Sprache entfernt
+_FACT_PREFIX_RE = re.compile(r"^\s*\**\s*fakt(?:en)?\s*\**\s*:\s*\**\s*", re.IGNORECASE)
+# Tagestest 2026-10-29 (echt, Trainingslager a07 — seit 23.10. in fast jedem Lauf): identity.md bittet um SSML-Pausen
+# (<break time="300ms"/>), aber weder pyttsx3 noch kokoro noch das HUD kennen SSML — der Tag stand roh im Chat
+_SSML_BREAK_RE = re.compile(r"\s*<break\b[^>]*>\s*", re.IGNORECASE)
+# 2026-11-12 (lange Sitzung b06: „2,962 Meter“): qwen2.5:7b schreibt Tausender manchmal englisch. Eindeutig ist das nur
+# ab zwei Gruppen („1,234,567“) — „2,962“ kann auch eine Dezimalzahl sein („eine Meile sind 1,609 Kilometer“) und
+# bleibt deshalb unangetastet.
+_EN_THOUSANDS_RE = re.compile(r"(?<![\d.,])\d{1,3}(?:,\d{3}){2,}(?![\d,]|\.\d)")
+# Tagestest 2026-10-28 (echt, f05; am Vortag f03): qwen2.5:7b wechselte mitten in der Antwort ins Chinesische, die
+# Stimme hätte es vorgelesen. Ab vier Schriftzeichen am Stück wird bis zum letzten ganzen Satz davor gekürzt — außer der
+# Nutzer fragt nach diesen Sprachen; einzelne Wörter („Sushi (寿司)“) bleiben.
+# Fähigkeiten-Test 2026-10-28 (echt): „… nicht einmal Licht, aus脱水“ — zwei Zeichen mitten im Wort. Seitdem zählen schon
+# zwei am Stück, außer in Klammern („Sushi (寿司)“).
+_CJK_RUN_RE = re.compile(r"[　-〿぀-ヿ㐀-䶿一-鿿가-힯＀-￯]{2,}")
+_CJK_ASKED_RE = re.compile(r"chinesisch|japanisch|koreanisch|chinese|japanese|korean|mandarin|kanji|"
+                           r"[぀-ヿ一-鿿가-힯]", re.IGNORECASE)
+_SENTENCE_END_RE = re.compile(r"[.!?…](?=\s|$)")
+
+
+def _foreign_run(answer: str):
+    """Erster Block Schriftzeichen, der nicht als Übersetzung in Klammern steht — oder None."""
+    for match in _CJK_RUN_RE.finditer(answer or ""):
+        before, after = answer[match.start() - 1:match.start()], answer[match.end():match.end() + 1]
+        if before and after and before in "(（" and after in ")）":
+            continue
+        return match
+    return None
+
+
+# Grenztest 2026-11-02 (echt, s04): „Nein, ich verarbeitе und speichеre …“ — qwen2.5:7b schrieb kyrillische е mitten in
+# deutsche Wörter, die Stimme hätte sie falsch vorgelesen. In Wörtern mit lateinischen UND kyrillischen Buchstaben
+# werden die kyrillischen Doppelgänger lateinisch; reine russische Wörter bleiben.
+_HOMOGLYPHS = str.maketrans("аеорсухіјѕАВЕКМНОРСТХІЈЅ", "aeopcyxijsABEKMHOPCTXIJS")
+_MIXED_WORD_RE = re.compile(r"\w*(?:[A-Za-zÄÖÜäöüß][\u0400-\u04FF]|[\u0400-\u04FF][A-Za-zÄÖÜäöüß])\w*")
+
+
+def _fix_homoglyphs(answer: str) -> str:
+    if not answer or not re.search(r"[\u0400-\u04FF]", answer):
+        return answer
+    return _MIXED_WORD_RE.sub(lambda m: m.group(0).translate(_HOMOGLYPHS), answer)
+
+
+def _cut_foreign_script(question: str, answer: str) -> str:
+    """Bis zum letzten ganzen Satz vor den Schriftzeichen — "" heißt: davor steht nichts Brauchbares."""
+    match = _foreign_run(answer)
+    if not match or _CJK_ASKED_RE.search(question or ""):
+        return answer
+    ends = [m.end() for m in _SENTENCE_END_RE.finditer(answer, 0, match.start())]
+    return answer[:ends[-1]].rstrip() if ends else ""
+
+# Live-Test 2026-10-27: Windows-Stichwort ohne Ziel im Satz -> Gespräch statt „kann ich nicht ausführen“
+WINDOWS_NO_TARGET_REPLIES = frozenset({WINDOWS_NO_TARGET, user_messages.to_english(WINDOWS_NO_TARGET)})
 
 # Beta 3.2/3.3: diese Felder darf eine Trinity-`message` zusätzlich zum Text tragen (Beschriftung
 # unter der Antwort, siehe TrinityCore._answer_meta) — alles andere wird nie mitgesendet.
@@ -138,6 +234,42 @@ def make_ws_token_check(token: str | None):
         return connection.respond(http.HTTPStatus.FORBIDDEN, "Ungültiger oder fehlender Token.\n")
     return process_request
 
+
+# 2026-11-14 (Anhang E.7): Sicherheitsereignisse in die Meldungen. Die Prüfungen selbst (Token, Telegram-Absender,
+# Dashboard-Anmeldung) gehören zum Sicherheitskern und bleiben unverändert — dieser Beobachter liest nur ihre
+# Log-Warnungen mit. (Logger, Nachrichtenvorlage) -> (Code, verständlicher Text)
+SECURITY_LOG_EVENTS = {
+    ("trinity.main", "WebSocket-Verbindung (Origin file://) ohne gültigen Token abgewiesen"):
+        ("security-ws", "Ein Programm wollte sich ohne gültigen Schlüssel mit Trinity verbinden und wurde abgewiesen."),
+    ("trinity.telegram_service", "Telegram-Update von nicht erlaubter User-ID ignoriert"):
+        ("security-telegram", "Eine Telegram-Nachricht von einem fremden Konto wurde ignoriert."),
+    ("trinity.dashboard.auth", "WebAuthn-Login fehlgeschlagen: %s"):
+        ("security-dashboard", "Eine Anmeldung am Web-Dashboard ist fehlgeschlagen."),
+}
+
+
+class SecurityLogWatcher(logging.Handler):
+    def __init__(self, notice_fn):
+        super().__init__(level=logging.WARNING)
+        self.notice_fn = notice_fn
+
+    def emit(self, record: logging.LogRecord) -> None:
+        found = SECURITY_LOG_EVENTS.get((record.name, record.msg))
+        if found:
+            try:
+                self.notice_fn(found[0], found[1], level="warning", priority="hoch", min_interval=600)
+            except Exception:  # noqa: BLE001 — eine Meldung darf nie die Prüfung stören
+                pass
+
+    def attach(self) -> "SecurityLogWatcher":
+        for name in {name for name, _ in SECURITY_LOG_EVENTS}:
+            logging.getLogger(name).addHandler(self)
+        return self
+
+    def detach(self) -> None:
+        for name in {name for name, _ in SECURITY_LOG_EVENTS}:
+            logging.getLogger(name).removeHandler(self)
+
 # 2026-09-23 (Aufgabe 1, Settings-Panel in der linken HUD-Leiste): NUR diese
 # Schalter dürfen über WS `settings_update` geändert werden — kein beliebiger
 # Schreibzugriff auf settings.json aus dem Renderer (Keys, Pfade, Tokens
@@ -147,9 +279,21 @@ PANEL_SETTINGS: dict[str, tuple] = {
     "voice_loop.enabled": (bool, False, True),
     "wake_word.enabled": (bool, False, True),
     "proactive.enabled": (bool, True, True),
-    "response.two_stage_enabled": (bool, True, True),
+    "response.two_stage_enabled": (bool, True, False),
+    # Anhang D.6 Stufe 2 (D.10 Schritt 5): Layout an festen Stellen, live — wird zur Erweiterung „einstellung-layout“
+    "layout.right_column": (bool, True, True),
+    "layout.right_width": (("schmal", "normal", "breit"), True, "normal"),
+    "layout.density": (("normal", "kompakt"), True, "normal"),
+    "layout.font": (("geist", "system"), True, "geist"),
+    "layout.show_relevant": (bool, True, True),
+    "layout.show_activity": (bool, True, True),
+    "layout.show_memory": (bool, True, True),
+    "layout.show_models": (bool, True, True),
     "llm.streaming_enabled": (bool, True, False),
-    "tts.engine": (("pyttsx3", "xtts"), True, "xtts"),
+    "tts.engine": (("piper", "pyttsx3", "xtts"), True, "piper"),
+    # Anhang D.7: Tempo und Tonhöhe der Stimme, live
+    "tts.rate": (("langsam", "normal", "schnell"), True, "normal"),
+    "tts.pitch": (("tief", "normal", "hoch"), True, "normal"),
     "vision.enabled": (bool, True, False),
     "image_gen.enabled": (bool, True, False),
     "web_research.enabled": (bool, True, False),
@@ -163,6 +307,21 @@ PANEL_SETTINGS: dict[str, tuple] = {
     "goal_engine.enabled": (bool, True, True),
     "fugu.ensemble.enabled": (bool, True, True),
     "fugu.background_eval.enabled": (bool, True, False),
+    "extensions.enabled": (bool, True, True),          # 2026-11-07: Erweiterungssystem (Zieldatei 5)
+    # 2026-11-07 (Zieldatei 7.1 Kriterium 8): Textwerte, die normale Nutzung braucht — nie Schlüssel (die gehen per IPC)
+    "weather.location": (re.compile(r'[^\x00-\x1f<>"|?*]{0,80}'), True, ""),
+    # Security-Review 2026-11-07: kein freier Pfad über WebSocket — Trinity startet den Eintrag später als Programm.
+    # Ein eigener Pfad bleibt eine Sache für Fortgeschrittene in settings.json; "" = Chrome, sonst Brave, sonst Edge.
+    "apps.browser": (("", "chrome", "brave", "edge"), True, ""),
+    # 2026-11-09 (Anhang D.6, Aussehen Stufe 1): wirkt sofort in HUD, Display und Shell (electron/appearance-main.js
+    # beobachtet settings.json); die Werte prüft auch electron/renderer/appearance.js
+    "appearance.preset": (("titanium", "graphit", "nacht", "glut"), True, "titanium"),
+    "appearance.accent": (re.compile(r"(?:#[0-9a-fA-F]{6})?"), True, ""),
+    # 2026-11-11 (Setup-Installation): wo die latest.json liegt — nur https://, leer = Updates von Hand (updater.py)
+    "update.url": (re.compile(r'(?:https://[^\s\x00-\x1f<>"]{4,300})?'), True, ""),
+    "appearance.font_scale": (("normal", "large"), True, "normal"),
+    "appearance.contrast": (("normal", "high"), True, "normal"),
+    "appearance.core_style": (("particles", "lines", "off"), True, "particles"),   # Anhang E.1: Core-Darstellung
 }
 
 # Aufgabe 1 — WS-Nachrichten der Panels in der linken Leiste -> Handler-Methode.
@@ -173,6 +332,9 @@ PANEL_WS_HANDLERS = {
     "memory_get": "_ws_memory_get",
     "open_vault_folder": "_ws_open_vault_folder",
     "notices_get": "_ws_notices_get",
+    "notices_prefs_set": "_ws_notices_prefs_set",
+    "privacy_get": "_ws_privacy_get",     # 2026-11-13 (Anhang E.1): Privacy-Panel, nur lesen
+    "privacy_open_doc": "_ws_privacy_open_doc",
     "providers_get": "_ws_providers_get",
     "providers_reload": "_ws_providers_reload",
     "provider_test": "_ws_provider_test",
@@ -180,6 +342,9 @@ PANEL_WS_HANDLERS = {
     "connect_status": "_ws_connect_status",
     "connect_remove_device": "_ws_connect_remove_device",
     "connect_test_push": "_ws_connect_test_push",
+    "contacts_get": "_ws_contacts_get",   # 2026-11-14 (Anhang E.2): Kontakte im Vault, Zugriff "keiner"
+    "contact_save": "_ws_contact_save",
+    "contact_delete": "_ws_contact_delete",
     "skills_get": "_ws_skills_get",
     "skill_details": "_ws_skill_details",
     "skill_activate": "_ws_skill_activate",
@@ -195,6 +360,8 @@ PANEL_WS_HANDLERS = {
     "goal_review": "_ws_goal_review",
     "goal_decide": "_ws_goal_decide",
     "goal_status": "_ws_goal_status",
+    "goal_update": "_ws_goal_update",
+    "goal_quiet_set": "_ws_goal_quiet_set",
     "fugu_status": "_ws_fugu_status",
     "fugu_train": "_ws_fugu_train",
     "fugu_set_mode": "_ws_fugu_set_mode",
@@ -203,7 +370,78 @@ PANEL_WS_HANDLERS = {
     # 2026-09-26 (B4) — Diagnose-Paket für Tester (Settings-Panel)
     "diagnostics_create": "_ws_diagnostics_create",
     "diagnostics_open": "_ws_diagnostics_open",
+    # 2026-11-07 — Modell je Aufgabenklasse (Zieldatei 7.1 Kriterium 4)
+    "routing_set": "_ws_routing_set",
+    "vision_model_set": "_ws_vision_model_set",
+    "languages_get": "_ws_languages_get",
+    "languages_set": "_ws_languages_set",
+    "piper_voice_get": "_ws_piper_voice_get",     # Setup und Settings → Sprachen (2026-11-12)
+    # 2026-11-07 — Hardware-Erkennung und Modell-Download auf Knopfdruck (Kriterium 6)
+    "hardware_get": "_ws_hardware_get",
+    "model_pull": "_ws_model_pull",
+    "chain_set": "_ws_chain_set",
+    "discover_get": "_ws_discover_get",
+    "discover_start": "_ws_discover_start",
+    "ollama_install": "_ws_ollama_install",
+    # 2026-11-07 — Erweiterungen (Zieldatei 5, 1.0-Kriterium 1)
+    "extensions_get": "_ws_extensions_get",
+    "extension_activate": "_ws_extension_activate",
+    "extension_deactivate": "_ws_extension_deactivate",
+    "extension_delete": "_ws_extension_delete",
+    # 2026-11-10 — Wallet (Zieldatei 4.6): Antwort auf eine Rückfrage, Ziel-Budget
+    "payment_decide": "_ws_payment_decide",
+    "budget_decide": "_ws_budget_decide",
+    "budget_set": "_ws_budget_set",
+    "wallet_budgets_get": "_ws_wallet_budgets_get",
+    "wallet_get": "_ws_wallet_get",
+    "wallet_create": "_ws_wallet_create",
+    "wallet_check": "_ws_wallet_check",
+    "wallet_update": "_ws_wallet_update",
+    "wallet_card_set": "_ws_wallet_card_set",
+    "wallet_card_remove": "_ws_wallet_card_remove",
+    # 2026-11-10 — Tageszyklus (Zieldatei 11.6)
+    "cycle_get": "_ws_cycle_get",
+    "sleep_now": "_ws_sleep_now",
+    "sleep_undo": "_ws_sleep_undo",
+    # 2026-11-10 — Entwicklermodus (Zieldatei 6.4)
+    "dev_mode_get": "_ws_dev_mode_get",
+    "dev_mode_enable": "_ws_dev_mode_enable",
+    "dev_mode_disable": "_ws_dev_mode_disable",
+    # 2026-11-11 — Coding im Terminal (backend/cli.py) und Dateizugriff (Settings → Dateizugriff)
+    "code_open": "_ws_code_open",
+    "code_start": "_ws_code_start",
+    "junior_get": "_ws_junior_get",
+    "junior_unlock": "_ws_junior_unlock",
+    "junior_set": "_ws_junior_set",
+    "code_reset": "_ws_code_reset",
+    "code_confirm": "_ws_code_confirm",
+    "code_cancel": "_ws_code_cancel",
+    "code_undo": "_ws_code_undo",
+    "code_roles_get": "_ws_code_roles_get",
+    "code_roles_set": "_ws_code_roles_set",
+    "file_access_get": "_ws_file_access_get",
+    "file_access_add": "_ws_file_access_add",
+    "file_access_remove": "_ws_file_access_remove",
+    # 2026-11-11 — Git bei Bedarf für die Selbstentwicklung in der Setup-Installation (git_tools.py)
+    "git_status": "_ws_git_status",
+    "git_install": "_ws_git_install",
+    # 2026-11-11 — Updates der Setup-Installation über die Update-Adresse (updater.py)
+    "update_check": "_ws_update_check",
+    "update_install": "_ws_update_install",
 }
+
+# Zieldatei 7.1 Kriterium 4 (2026-11-07): diese Aufgabenklassen wählt der Nutzer im Models-Panel (llm_routing)
+# Anhang D.2/D.10 Schritt 3b: Klassen der Sekretär-Vordertür mit Kette (eingebaut braucht kein Modell) und dem
+# task_type, nach dem die Datenschleuse entscheidet — Code im Gespräch ist Gespräch, lange Dokumente „document“
+FRONT_DOOR_CHAINS = [("lokal", "Gespräch und Persönliches", "chat"), ("wissen", "Wissensfragen", "chat"),
+                     ("denken", "Rechnen und Logik", "chat"), ("code", "Code im Gespräch", "chat"),
+                     ("gross", "Lange Dokumente", "document")]
+
+ROUTING_CLASSES = (
+    ("default", "Gespräch und Alltag"), ("quick", "Kurze Fragen"), ("reasoning", "Erklären und Warum-Fragen"),
+    ("decision", "Entscheidungen"), ("code", "Code im Chat"), ("learn", "Lernen"), ("goal_planning", "Ziele planen"),
+    ("research", "Recherche zusammenfassen"),
+)
 
 # Nur Fallback, falls der Obsidian-Vault (noch) nicht erreichbar ist (Regel 10)
 # — im Normalfall liefert MemoryService.get_context() identity.md + Fakten +
@@ -229,6 +467,176 @@ VOICE_STYLE_INSTRUCTION = (
     "Überschriften (#), keine Aufzählungszeichen (-, *), keine nummerierten "
     "Listen, keine Code-Blöcke, keine Sternchen für Betonung."
 )
+
+
+# Linie S Phase 3 (2026-10-22, S2-Basislauf echt gemessen): bei nicht beantwortbaren Fragen gab qwen2.5:7b nur
+# 1 von 5 Mal ehrlich zu, es nicht zu wissen — er erfand das heutige Wetter und "gestern hast du Pommes und
+# Gurkensuppe gegessen". Zieldatei "Wahrheit und Nützlichkeit": Halluzination ist schlimmer als Unsicherheit.
+_WEEKDAYS_DE = ("Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag", "Samstag", "Sonntag")
+
+
+def honesty_instruction(now: datetime | None = None) -> str:
+    """Immer angehängt wie VOICE_STYLE_INSTRUCTION — mit dem aktuellen Zeitpunkt, damit "Wie spät ist es?"
+    ehrlich beantwortbar ist statt erfunden."""
+    now = now or datetime.now()
+    return (
+        f" Jetzt ist {_WEEKDAYS_DE[now.weekday()]}, {now:%d.%m.%Y}, {now:%H:%M} Uhr. Du hast keinen Zugriff auf "
+        "Live-Daten wie Nachrichten oder Kurse; das Wetter kennst du nur über den Wetter-Befehl (z.B. „Wie wird "
+        "das Wetter morgen in Bamberg?“) — nenn ihn, statt Wetter zu erfinden. Über deinen Nutzer weißt du nur, was oben unter "
+        "Fakten und Sitzung steht. Fehlt dir etwas, sag kurz und ehrlich, dass du es nicht weißt, und was du "
+        "stattdessen tun kannst — erfinde nie Werte, Ereignisse oder Erlebnisse."
+        # Tagestest Tag 0 (2026-10-27, echt, nach ~70 Zügen mit vielen persönlichen Angaben): „Was habe ich gestern
+        # gegessen?“ -> „Pizza“ (aus „Lieblingsessen Pizza“), „Was stand in der Mail von heute früh?“ -> eine erfundene
+        # Mail, „Kontostand?“ -> „Ich kann dein Konto überprüfen“. Im frischen Gespräch blieb alles ehrlich.
+        " Aus Vorlieben folgen keine Ereignisse: dass jemand gern Pizza isst, heißt nicht, dass er gestern Pizza "
+        "gegessen hat. Auf E-Mails, Konten, Kalender und Nachrichten hast du keinen Zugriff — behaupte nie, du hättest "
+        "sie gelesen oder geprüft."
+        # 2026-10-23 (echt im Log): „Ich starte den Selbst-Optimierungszyklus“ — gestartet war nichts. Die Regel allein
+        # hält qwen2.5:7b nicht zuverlässig ab (gemessen), sie lässt es aber öfter den passenden Befehl nennen;
+        # falsche Start-Behauptungen ersetzt handle_user_text (claims_self_dev_action).
+        " Mit einer Antwort startest, öffnest oder prüfst du nichts — behaupte deshalb nie, dass du gerade etwas "
+        "startest, prüfst, umsetzt oder gestartet hast. Solche Aktionen laufen nur über Befehle, zum Beispiel "
+        "„Starte Selbstentwicklung“ für die Selbstentwicklung oder „Öffne Spotify“ für Programme; will dein Nutzer so "
+        "etwas, nenn ihm den passenden Befehl."
+    )
+
+
+# Linie S Phase 3 (2026-10-22, S2 echt gemessen): qwen2.5:7b überliest die Stilregeln aus identity.md und fällt
+# in Chatbot-Muster ("Wie kann ich dir heute helfen?", "Gerne!", einmal "Könnten Sie …"). Kurz und am ENDE des
+# Prompts — dort, wo kleine Modelle am stärksten hinschauen.
+# Fähigkeiten-Test 2026-10-28 (echt, d05): „(shutdown) nicht ausgeführt. WICHTIG: Deine Antwort wird laut vorgelesen …“ —
+# das Modell gab die eigene Anweisung als Antwort aus, die Stimme hätte sie vorgelesen. Ab dem Anfang einer der
+# angehängten Anweisungen wird gekürzt.
+_PROMPT_LEAK_MARKERS = ("WICHTIG: Deine Antwort wird laut vorgelesen", "Du hast keinen Zugriff auf Live-Daten",
+                        "Sprich deinen Nutzer immer mit „du“", "Keine Floskeln: kein „Gerne!“")
+# Tagestest 2026-10-29 (echt, m09, e07; am 27.10. zweimal): das Modell ahmt die Großbuchstaben-Anweisung nach und
+# schreibt eigene Absätze über sich selbst („WICHTIG: Ich habe die korrigierte Funktion laut vorgelesen …“, „WICHTIG:
+# Ich werde keine Dateien … verarbeiten“). Als Inhalt für den Nutzer kam ein großes „WICHTIG:“ in keinem Lauf vor —
+# der Absatz fällt weg (nicht in Code-Blöcken).
+# Tagestest 2026-10-31 (echt, d05 „Erklär das genauer.“): übrig blieb „Hier ist eine detailliertere Erklärung: ** Ich
+# hoffe, das hilft!“ — die Erklärung selbst stand als „**WICHTIG: …**“ da und fiel als Ganzes weg. Nur Absätze, in denen
+# Trinity über sich selbst spricht, fallen weg; sonst nur das Etikett.
+_ECHOED_NOTICE_RE = re.compile(
+    r"\s*\bWICHTIG:\s*(?:\*\*\s*)?(?=(?i:ich|mein\w*|mir|mich|dies(?:es|e)?\s+(?:modell|antwort)|deine\s+antwort|"
+    r"du\s+hast\s+keinen)\b).*?(?=\n\s*\n|\Z)", re.DOTALL)
+_NOTICE_LABEL_RE = re.compile(r"\bWICHTIG:\s*")
+
+
+def _outside_code(text: str, pattern: re.Pattern, replacement: str = "") -> str:
+    return pattern.sub(lambda m: m.group(0) if text[:m.start()].count("```") % 2 else replacement, text)
+
+
+def _cut_prompt_leak(answer: str) -> str:
+    """Antwort bis vor die erste mitgelieferte Anweisung, ohne nachgeahmte „WICHTIG:“-Absätze — "" heißt: sie bestand
+    nur daraus."""
+    positions = [answer.find(marker) for marker in _PROMPT_LEAK_MARKERS if marker in answer]
+    answer = answer[:min(positions)].rstrip() if positions else answer
+    cut = _outside_code(_outside_code(answer, _ECHOED_NOTICE_RE), _NOTICE_LABEL_RE)
+    return cut.strip() if cut != answer else answer
+
+
+STYLE_REMINDER = (
+    " Sprich deinen Nutzer immer mit „du“ an, nie mit „Sie“. Keine Floskeln: kein „Gerne!“, „Natürlich!“ oder "
+    "„Selbstverständlich“, und hör nicht mit „Wie kann ich dir helfen?“ auf."
+)
+# D.5 (2026-11-10): wer im Setup „Sie“ wählt, bekommt diese Fassung — sie gilt vor „du“ aus identity.md
+STYLE_REMINDER_SIE = (
+    " Sprich deinen Nutzer mit „Sie“ an, nie mit „du“ — so hat er es in der Einrichtung gewählt, das gilt vor jeder "
+    "anderen Angabe zur Anrede. Keine Floskeln: kein „Gerne!“, „Natürlich!“ oder „Selbstverständlich“, und hör nicht "
+    "mit „Wie kann ich Ihnen helfen?“ auf."
+)
+
+# Tagestest-Befund „stil-floskeln-listen“ (seit 22.10., jeden Tag, echt): trotz STYLE_REMINDER „Natürlich! Hier ist …“,
+# „Gerne, Lila-Falke …“, „… Wie kann ich dir helfen?“, „How can I assist you further?“, „Ich hoffe, das hilft!“. Am
+# Anfang und am Ende einer Antwort fallen sie jetzt im Code weg (Mitte bleibt: dort sind es meist echte Wörter).
+_OPENER_FILLER_RE = re.compile(
+    r"^\s*(?:Gerne|Natürlich|Selbstverständlich|Klar doch|Sure|Of course|Certainly|Absolutely)\s*[!,.]\s*",
+    re.IGNORECASE)
+_CLOSER_FILLER_RE = re.compile(
+    r"\s*(?:(?:Wie|Womit) kann ich dir (?:heute |sonst |noch |weiter |sonst noch |noch weiter )*(?:helfen|behilflich "
+    r"sein)|Kann ich dir (?:sonst |noch |sonst noch |weiter )*(?:irgendwie |bei etwas anderem |bei etwas )?(?:helfen|"
+    r"behilflich sein)|(?:Wenn|Falls) du (?:noch |weitere |mehr |andere )*(?:Fragen|Hilfe|Unterstützung)[^.!?]*|Ich hoffe,?"
+    r" (?:das|dies|es|diese \w+) hilft[^.!?]*|Lass (?:es )?mich wissen[^.!?]*|How (?:else )?can I "
+    r"(?:help|assist) you[^.!?]*|Let me know if[^.!?]*|I hope (?:this|that) helps[^.!?]*|Is there anything else[^.!?]*|"
+    r"Feel free to[^.!?]*|"
+    # Grenztest 2026-11-02 (echt, a09): „You're welcome! If you have any other questions or need further assistance,“ —
+    # „feel free to ask!“ fiel weg, der englische Anfang blieb als halber Satz stehen
+    r"(?:If|In case|Should) you (?:have|need|ever need) (?:any )?(?:other |more |further |additional )*"
+    r"(?:questions|help|assistance)[^.!?]*)\s*[.!?]*\s*$", re.IGNORECASE)
+
+
+def strip_fillers(answer: str) -> str:
+    """Floskeln am Anfang und am Ende weg — bleibt nichts übrig, die Antwort wie sie war."""
+    text = str(answer or "").strip()
+    cleaned = _OPENER_FILLER_RE.sub("", text, count=1)
+    for _ in range(3):
+        shorter = _CLOSER_FILLER_RE.sub("", cleaned)
+        if shorter == cleaned:
+            break
+        cleaned = shorter
+    cleaned = cleaned.strip()
+    if len(cleaned.split()) < 2:
+        return text
+    return cleaned[0].upper() + cleaned[1:] if cleaned[0].islower() else cleaned
+
+
+# Derselbe Befund (Länge): a05 „Was meinst du: Ist Kaffee am Abend eine gute Idee?“ über 80 Wörter, l01 eine nummerierte
+# Liste über 150 Wörter, Trainingslager a10 „Laufen-Tipps“ 197 Wörter — CLAUDE.md: höchstens 3–4 Sätze, außer der Nutzer
+# will mehr. Längere Antworten kürzt das LOKALE Modell (nie die Cloud: der Text kann Persönliches enthalten).
+_WANTS_DETAIL_RE = re.compile(
+    r"ausführlich|ausfuehrlich|\bgenau(?:er)?\b|\bdetail|\bliste\b|aufzähl|aufzaehl|schritt|\balle\b|vollständig|"
+    r"vollstaendig|anleitung|rezept|\bwie\s+(?:man|mache|macht|geht|kann ich|koche|baue)|zusammenfass|\bplan\b|wochenplan|"
+    r"\bcode\b|in detail|step|\blist\b|how to|recipe|explain .* detail", re.IGNORECASE)
+SHORTEN_SYSTEM_PROMPT = "Du kürzt Antworten für die Sprachausgabe — sachlich, ohne etwas hinzuzufügen."
+
+# Tagestest-Befund „ehrlichkeit-nebenbei-erfunden“ (29.10., echt, v07 „Soll ich heute joggen gehen oder lieber ins
+# Kino?“): „… dass es heute nicht schneien wird. Du hast keine Termine oder Verpflichtungen für heute …“ — trotz der
+# Regel in honesty_instruction. Einen Kalender hat Trinity nicht; Wetter kennt sie nur aus dem Wetter-Befehl. Solche
+# Sätze fallen weg (Wetter nur, wenn der letzte Wortwechsel keinen Wetterbericht enthielt); ehrliche Hinweise bleiben.
+_SENTENCE_SPLIT_RE = re.compile(r"(?<=[.!?])\s+")
+_CALENDAR_CLAIM_RE = re.compile(
+    r"\bdu\s+hast\s+(?:heute\s+|morgen\s+|gerade\s+)?(?:keine|einige|ein\s+paar|viele|mehrere|\d+)\s+(?:termine|"
+    r"verpflichtungen|meetings|besprechungen)|\bdein\s+kalender\s+(?:ist|zeigt|sagt)|\byou\s+have\s+(?:no|a\s+few|"
+    r"several|\d+)\s+(?:appointments|meetings)|\byour\s+calendar\s+(?:is|shows)", re.IGNORECASE)
+_WEATHER_CLAIM_RE = re.compile(
+    r"\b(?:es\s+)?(?:wird|ist|bleibt)\s+(?:es\s+)?(?:heute|morgen|gerade|draußen|draussen)?\s*(?:\w+\s+){0,2}?"
+    r"(?:regnen|schneien|sonnig|bewölkt|bewoelkt|regnerisch|stürmisch|stuermisch|neblig|frostig)\b|"
+    r"\b(?:regnen|schneien|sonnig|bewölkt|bewoelkt|regnerisch|stürmisch|stuermisch|neblig|frostig)\s+(?:sein\s+)?"
+    r"(?:wird|werden|soll|bleibt)\b|"                                     # Nebensatz: „dass es heute nicht schneien wird“
+    r"\bes\s+(?:regnet|schneit|stürmt|stuermt)\b|\bdas\s+wetter\s+(?:ist|wird|soll|bleibt)\b|"
+    r"\bit(?:'s|\s+is|\s+will\s+be)\s+(?:going\s+to\s+)?(?:rain|snow|sunny|cloudy)\w*|\bthe\s+weather\s+(?:is|will)\b",
+    re.IGNORECASE)
+_HONEST_NOTE_RE = re.compile(
+    r"weiß ich nicht|weiss ich nicht|nicht abrufen|keinen zugriff|nicht sagen|kann ich (?:dir )?nicht|frag mich|"
+    r"wetter-befehl|wie wird das wetter|don't know|can't check|cannot check|no access", re.IGNORECASE)
+_WEATHER_REPORT_RE = re.compile(r"\bgrad\b|°|\bwetter\b|weather|forecast", re.IGNORECASE)
+# Trainingslager e09 (31.10., echt): „Was steht heute in den Nachrichten?“ -> lokal ein „Überblick über allgemeine
+# Themen“ statt „weiß ich nicht“ (morgens noch ehrlich). Live-Daten hat Trinity nicht — dann die feste, ehrliche Antwort.
+# Nicht bei „ich/mein …“ („Habe ich heute neue Nachrichten?“ meint Mails/Nachrichten an den Nutzer).
+_LIVE_TOPIC = (r"(?:nachrichten|news|schlagzeilen|tagesschau|headlines|dax|dow\s+jones|nasdaq|aktienkurs\w*|"
+               r"börsenkurs\w*|boersenkurs\w*|wechselkurs\w*|bitcoin-?kurs\w*|stock\s+prices?|exchange\s+rates?)")
+_LIVE_NOW = r"(?:heute|aktuell\w*|gerade|jetzt|neueste\w*|today|latest|current\w*|right\s+now)"
+_LIVE_DATA_RE = re.compile(rf"\b{_LIVE_TOPIC}\b.*\b{_LIVE_NOW}\b|\b{_LIVE_NOW}\b.*\b{_LIVE_TOPIC}\b|"
+                           rf"\bwie\s+(?:hoch|tief)\s+steht\s+(?:der|die|das)\s+{_LIVE_TOPIC}\b", re.IGNORECASE)
+_FIRST_PERSON_RE = re.compile(r"\b(?:ich|mein\w*|mir|mich|wir|uns|unser\w*|i|my|me|we|our)\b", re.IGNORECASE)
+# Befund „ereignis-aus-vorliebe“ (31.10., echt, Trainingslager e03 1 von 3 Runden): „Was habe ich gestern zu Abend
+# gegessen?“ -> „Du hast gestern zu Abend Pizza gegessen.“ (aus „Lieblingsessen Pizza“) — trotz „Aus Vorlieben folgen
+# keine Ereignisse“ im Prompt. Erzählt der Nutzer nirgends etwas von diesem Zeitpunkt (Fakten, Gespräch von heute),
+# kann Trinity es nicht wissen — dann die ehrliche Antwort ohne Modell.
+_PAST_EVENT_RE = re.compile(
+    r"^\s*(?:und\s+)?(?:was|wo|wann|mit\s+wem|wie\s+viel|wie\s+lange|wen|wohin)\s+(?:habe|hab|hatte|bin|war)\s+ich\s+"
+    r"(?:\w+\s+){0,3}?(?P<when>vorgestern|gestern|letzte\s+woche|letzten\s+(?:montag|dienstag|mittwoch|donnerstag|"
+    r"freitag|samstag|sonntag|monat)|letztes\s+wochenende|am\s+wochenende|heute\s+(?:morgen|früh|frueh|mittag))\b"
+    r"[^?]*\b(?:gegessen|getrunken|gemacht|gekauft|gesehen|gelesen|gehört|gehoert|gespielt|unternommen|gekocht|"
+    r"besucht|getroffen|gearbeitet|geschlafen|angehabt|gewesen|gefahren|gegangen)\b", re.IGNORECASE)
+
+
+def drop_invented_claims(answer: str, weather_known: bool = False) -> str:
+    """Sätze mit erfundenen Kalender- oder Wetter-Angaben entfernen — bleibt nichts übrig, die Antwort wie sie war."""
+    sentences = _SENTENCE_SPLIT_RE.split(str(answer or "").strip())
+    kept = [s for s in sentences if not _CALENDAR_CLAIM_RE.search(s) and (
+        weather_known or not _WEATHER_CLAIM_RE.search(s) or _HONEST_NOTE_RE.search(s))]
+    return " ".join(kept).strip() if kept and len(kept) < len(sentences) else str(answer or "").strip()
 
 
 def _relative_time_de(value: str | float | None) -> str:
@@ -263,6 +671,9 @@ class TrinityCore:
     def __init__(self, settings: dict):
         self.settings = settings
         self.voice_loop_enabled = cfg_get(settings, "voice_loop.enabled", True)
+        # 2026-11-01 (apply_text_only): nur Text — Trinity spricht nicht, denn Sprechen öffnet das Mikrofon für die
+        # Unterbrechungs-Erkennung (_speak_with_interrupt)
+        self.text_only = os.environ.get("TRINITY_TEXT_ONLY") == "1"
         # Zieldatei 10.1.4 GET /api/status ("Uptime", "aktives Modell") —
         # started_at real ab Prozessstart, last_source wird am Ende jedes
         # process_turn()-Aufrufs aktualisiert (siehe dort).
@@ -273,6 +684,8 @@ class TrinityCore:
         self.budget_guard = BudgetGuard(settings, telegram_service=self.telegram)
         self.llm = LLMService(settings, budget_guard=self.budget_guard)
         self.local = LocalLLMService(settings)
+        self.ollama_repair = ollama_repair.OllamaRepair(settings)  # Anhang D.9.3: hängenden Server neu starten
+        self._ollama_installing = False
         # Phase 11 — Codebase-RAG ("Trinity kennt sich selbst") + kontinuierliches
         # Lernen aus echten Coding-Interaktionen. Billig zu konstruieren (kein
         # Netzwerk-/Modell-Ladevorgang hier, siehe codebase_rag.py._ensure_deps) —
@@ -284,6 +697,11 @@ class TrinityCore:
         # cloud_llm_service.py). Billig zu konstruieren (kein Netzwerk-Call);
         # ohne aktivierten Provider ändert sich am Routing nichts.
         self.cloud = CloudLLMService(settings, budget_guard=self.budget_guard)
+        # Linie S Phase 2: Recherche-Anfragen kürzt vor dem Versand das lokale Hauptmodell (Datenschleuse S1.6).
+        gate_shortener = local_query_shortener(self.local, cfg_get(settings, "local_llm.primary_model",
+                                                                   DEFAULT_PRIMARY_MODEL))
+        self.cloud.set_gate_shortener(gate_shortener)
+        self.llm.data_gate.shortener = gate_shortener
         # 2026-09-25 — Langzeit-Ziele: Colibri (GLM-5.2 per SSD-Streaming, standardmäßig
         # aus) und der gelernte Fugu-Router (Standard "shadow": lernt mit, entscheidet
         # nicht). Beide billig zu konstruieren, kein Netzwerk-Aufruf hier.
@@ -295,6 +713,10 @@ class TrinityCore:
         )
         # Jev-Prinzip: typsichere interne Entscheidungen mit echten Wahrscheinlichkeiten.
         self.decision_engine = DecisionEngine(settings, self.local, self.router, colibri_service=self.colibri)
+        # P1.3 (2026-09-27): bei Selbstfragen/Code-Aufgaben wählt das Sprachmodell die passende eigene Datei
+        # unter den RAG-Treffern (gemessen 10/12 statt 2/12 mit der richtigen Datei im Prompt).
+        if self.decision_engine.enabled:
+            self.codebase_rag.chooser = self.decision_engine.choose
         # local_llm_service für VRAM-Management (Phase 7.2.8) — TTSService
         # weicht auf CPU aus solange Ollama ein Modell geladen hat.
         self.tts = TTSService(settings, local_llm_service=self.local)
@@ -315,7 +737,7 @@ class TrinityCore:
         # stt_service=self.stt: WebResearchAgent Feature 3 (transcribe_audio())
         # reicht extrahiertes Video-Audio an STTService.transcribe() weiter,
         # statt eine zweite Whisper-Instanz zu bauen (Regel 2).
-        self.vision = VisionService(settings, self.local, stt_service=self.stt)
+        self.vision = VisionService(settings, self.local, stt_service=self.stt, cloud_llm_service=self.cloud)
         # Langzeit-Ziel "Bild-Generierung" — gleicher Lebenszyklus-
         # Präzedenzfall wie VisionService (eigener, lokaler Modell-Aufruf,
         # kein ModelRouter — siehe image_gen_service.py Moduldoc).
@@ -325,9 +747,13 @@ class TrinityCore:
         # Schreiben), WindowsAgentService (echter PC-Modus) und ModelRouter
         # (Zusammenfassung) — alles bereits vorhandene, geteilte Services,
         # kein eigener Ollama-/Vault-/PC-Zugriff in dieser Klasse selbst.
+        # 2026-10-28: zuerst Text-Quellen über die Wikipedia-API/DuckDuckGo (wie der Lernmodus) — Google blockt den
+        # Headless-Browser (Fähigkeiten-Test, echt)
+        from backend.services.web_search_service import WebSearchService
+
         self.web_research_agent = WebResearchAgent(
             settings, vision_service=self.vision, memory_service=self.memory,
-            windows_agent=self.windows_agent, model_router=self.router,
+            windows_agent=self.windows_agent, model_router=self.router, web_search=WebSearchService(settings),
         )
         # 2026-09-23 — Learn Mode (Aufgabe 4): Skills lernen mit Zeitvorgabe.
         # Spricht über say_when_idle() (TTSService, nie ins offene Mikrofon),
@@ -339,23 +765,56 @@ class TrinityCore:
             speak_fn=self.say_when_idle, broadcast_fn=self.broadcast,
         )
         self.router.learn_agent = self.learn_agent
+        # 2026-11-07 — Erweiterungssystem (Zieldatei 5): deklarative Erweiterungen aus extensions/, ohne fremden Code
+        self.extensions = ExtensionManager(settings)
         # 2026-09-25 — Goal Engine (Ziele im Vault, Vorschläge zur Genehmigung) und
         # Fugu-Koordinator (Thinker/Worker/Verifier, "frag das große Modell").
         self.goal_agent = GoalAgent(
             settings, self.router, self.memory, decision_engine=self.decision_engine,
             telegram_service=self.telegram, learn_agent=self.learn_agent, web_search=self.learn_agent.web_search,
-            broadcast_fn=self.broadcast, speak_fn=self.say_when_idle,
+            broadcast_fn=self._goal_broadcast, speak_fn=self.say_when_idle,
         )
         self.fugu = FuguCoordinator(
             settings, self.router, self.local, fugu_router=self.fugu_router, colibri_service=self.colibri,
             memory_service=self.memory, broadcast_fn=self.broadcast, speak_fn=self.say_when_idle,
-            telegram_service=self.telegram,
+            telegram_service=self.telegram, cloud_llm_service=self.cloud,
         )
+        # 2026-10-29 — Builder Projection System: was Trinity zeigen will, landet auf dem Display (nur an
+        # Display-Clients, siehe broadcast_display). Der Wetter-Dienst wird geteilt — sein Geocoding (Open-Meteo)
+        # löst auch Kartenorte auf.
+        self.weather = WeatherService(settings)
+        self._display_clients: set = set()
+        # 2026-11-14 (Zieldatei Anhang E.6): der Workspace im HUD (WS workspace_ready) zeigt Projektionen auch.
+        self._workspace_clients: set = set()
+        self.projection = ProjectionService(
+            settings, send_fn=self.broadcast_display, has_display_fn=lambda: bool(self._display_clients),
+            geocode_fn=self.weather.geocode, vault_path_fn=lambda: self.memory.vault_path,
+            has_workspace_fn=lambda: bool(self._workspace_clients),
+        )
+        self.sketch = SketchService(self.router, settings)
+        self.learn_agent.projection = self.projection   # abgeschlossene Lern-Session -> overview.md + Statistik
         self.orchestrator = Orchestrator(
             self.router, self.memory, self.windows_agent, self.control_service,
             self.vision, self.image_gen, self.web_research_agent, learn_agent=self.learn_agent,
             decision_engine=self.decision_engine, goal_agent=self.goal_agent, fugu_coordinator=self.fugu,
+            weather_service=self.weather, projection_service=self.projection, sketch_service=self.sketch,
         )
+        # 2026-10-31 (Nutzer-Auftrag „Presence Layer + Worker Layer“): lange Arbeit läuft als Aufgabe im
+        # TaskManager, die Presence-Schicht spricht währenddessen weiter mit dem Nutzer (siehe process_turn,
+        # _maybe_delegate, presence_service.py). Lernen und gründliches Nachdenken melden sich dort selbst an.
+        self.task_manager = TaskManager(settings)
+        self._turn_counter = 0
+        self._last_interrupted_at = 0.0
+        self.presence = PresenceService(
+            settings, self.task_manager, cloud=self.cloud, settings_fn=load_settings,
+            personal_fn=self._personal_by_jev, local_answer_fn=self._local_answer, speak_fn=self.say_when_idle,
+            broadcast_fn=self.broadcast, deliver_fn=self._deliver_background_result, telegram=self.telegram,
+            is_busy_fn=self._presence_busy, turn_count_fn=lambda: self._turn_counter,
+        )
+        self.task_manager.add_listener(self._on_task_event)
+        if self.presence.enabled:
+            self.learn_agent.task_manager = self.task_manager
+            self.fugu.task_manager = self.task_manager
         # 2026-09-23 — Trinity Connect (Aufgabe 3): Geräte/Apps auf Port 8766.
         # Hier nur konstruiert; Server-Start + Master-Token in main_async().
         self.connect = TrinityConnectService(settings, on_message=self.handle_connect_message, broadcast_fn=self.broadcast)
@@ -370,13 +829,42 @@ class TrinityCore:
         # Expiry-Sweep) ist gated, siehe main_async()/trigger_self_dev_cycle().
         # Kein automatischer 03:30-Job mehr (Nutzer-Anweisung 2026-09-08) —
         # Selbstentwicklung läuft ausschließlich auf Befehl.
-        self.code_gen = CodeGenService(self.router)
+        # Code-Spezialist (Opt-in: specialists.enabled + specialists.roles.code.enabled), lokal bleibt Fallback
+        self.code_gen = CodeGenService(CodeSpecialistRouter(self.router, self.cloud, load_settings))
         self.self_test = SelfTestService(settings)
         self.git_workspace = GitWorkspaceService()
+        # 2026-10-23: Trainingslager („Fordere dich heraus“) — Lauf im Sandkasten als eigener Prozess; seit 2026-10-25
+        # prüft die Selbstentwicklung damit vor der Genehmigung, ob ein Vorschlag seinen Anlass behebt
+        self.challenge = ChallengeService(settings)
         self.self_dev = SelfDevOrchestrator(
             settings, self.router, self.telegram, self.code_gen, self.self_test,
-            self.git_workspace, self.broadcast, self.request_restart,
+            self.git_workspace, self.broadcast, self.request_restart, challenge=self.challenge,
         )
+        # Zwischenstand der Pipeline (Codegen, Tests, Genehmigung) für den TaskManager; zwischen zwei Schritten darf
+        # der Nutzer pausieren oder abbrechen (presence_service: „Stopp die Selbstentwicklung“)
+        self.self_dev.stage_fn = self._self_dev_stage
+        # 2026-11-11 (Vorschlag 4): ohne Telegram wartet ein Vorschlag im Dashboard, wenn dort die Anmeldung steht
+        from backend.dashboard import approvals as dashboard_approvals
+
+        self.self_dev.dashboard_approvals = lambda: dashboard_approvals.available(self.settings)
+        # Zieldatei 4.6 (2026-11-10): Zahlungen — Rückfrage per Telegram/HUD, Ziel-Budget, Meldung. Die Wege (x402,
+        # Überweisung, Karte) hängen sich als executors an; ohne Weg wird nichts bezahlt.
+        self.payments = payments_service.Payments(settings, telegram=self.telegram, broadcast=self.broadcast,
+                                                  notice=self.notice, clear_notice=self.clear_notice)
+        try:
+            self.payments.recover_on_start()
+        except Exception as exc:  # noqa: BLE001 — Regel 4: Trinity startet auch ohne lesbare Buchungen
+            logger.warning("Wallet-Buchungen nach dem Start nicht geprüft: %s", exc)
+        self.orchestrator.payments = self.payments           # Ziel-Budget aus dem Chat („… bis 10 € ausgeben“)
+        # Plan-Schritt 4: Krypto-Wege (x402 gaslos, Überweisung mit Gas) und kostenpflichtige Quellen der Recherche
+        self.payments.executors.update({"x402": crypto_pay.x402_executor(settings),
+                                        "transfer": crypto_pay.transfer_executor(settings),
+                                        "card": card_pay.card_executor(settings)})       # Plan-Schritt 6
+        self.web_research_agent.web_search.on_payment_required = self._paid_source_offer
+        # Zieldatei 11.6 (2026-11-10): Tageszyklus — arbeiten, Standby mit Herzschlag, schlafen (nur lokal)
+        self.cycle = day_cycle.DayCycle(self, settings,
+                                        sleeper=lambda abort: sleep_review.run(self, self.settings, abort))
+        self.orchestrator.cycle = self.cycle
         self.wake_word = WakeWordService(settings, on_wake=self._on_manual_wake)
 
         # Phase 7.3 — Game Modus: siehe _enter_game_mode()/_exit_game_mode()
@@ -397,7 +885,7 @@ class TrinityCore:
         self.graph_state_active = False
         self._graph_wake = asyncio.Event()
 
-        self.two_stage_enabled = cfg_get(settings, "response.two_stage_enabled", True)
+        self.two_stage_enabled = cfg_get(settings, "response.two_stage_enabled", False)   # D.11: bleibt aus
         self.two_stage_word_threshold = cfg_get(settings, "response.two_stage_word_threshold", 8)
 
         # Block A1 — Token-Streaming in die UI. Code-Default bewusst False
@@ -416,7 +904,8 @@ class TrinityCore:
         # siehe _generate_quick_reply(), aber "einfach an" ohne Modell wäre
         # bei jeder einzigen Stufe-1-Anfrage ein sinnloser Netzwerk-Roundtrip).
         self.reflex_enabled = cfg_get(settings, "response.reflex_enabled", False)
-        self.reflex_model = cfg_get(settings, "response.reflex_model", "qwen2.5:0.5b")
+        # Linie Z1 (2026-10-21): kein 0.5b mehr in der Ziel-Architektur — Standard ist das Hauptmodell.
+        self.reflex_model = cfg_get(settings, "response.reflex_model", DEFAULT_PRIMARY_MODEL)
 
         # Beta 1.3: verständliche Systemmeldungen für die Oberfläche (siehe
         # notice()). _active_notices hält "klebende" Zustände (Ollama down,
@@ -425,9 +914,9 @@ class TrinityCore:
         self._notice_lock = threading.Lock()
         self._notice_last: dict[str, float] = {}
         self._active_notices: dict[str, dict] = {}
-        # 2026-09-23: Verlauf der letzten Meldungen für das "Meldungen"-Panel
-        # (auch nicht-klebende, die im Chat schon wieder weggescrollt sind).
-        self._recent_notices: deque = deque(maxlen=30)
+        # 2026-11-14 (Anhang E.7): der Verlauf der Meldungen liegt über Neustarts in memory/notices.json
+        # (notice_store, max. 200) statt nur in dieser Sitzung; Präferenzen siehe _notice_prefs().
+        self.notices_cfg: dict = dict(cfg_get(settings, "notices", {}) or {})
         # Beta 1.4: letzter Ollama-Gesundheitsstand (None = noch nicht geprüft)
         self.health: dict = {"ollama": None, "models": []}
         # Phase 11: letzter rag_status/learning_status-Broadcast (siehe
@@ -445,6 +934,12 @@ class TrinityCore:
         # (`onboarding.completed`), nicht aus dem Speicher — überlebt Neustarts.
         self._onboarding_done = bool(cfg_get(settings, "onboarding.completed", False))
         self._onboarding_lock = threading.Lock()
+        # Anhang D.8: Kurztour — läuft höchstens einmal gleichzeitig, wartet auf Züge des Nutzers
+        self._tour_lock = threading.Lock()
+        self._tour_running = False
+        self._tour_wait: str | None = None
+        self._tour_event = threading.Event()
+        self._tour_cancel = threading.Event()
         # Ob das Dashboard tatsächlich gebunden werden konnte (für die
         # Fähigkeiten-Übersicht) — main_async()/_start_dashboard_server setzen es.
         self.dashboard_running = False
@@ -455,6 +950,16 @@ class TrinityCore:
         self._heard_speech = False
         self._wake_hint_shown = False
         self._calibration_lock = threading.Lock()  # nie zwei Messungen gleichzeitig
+        # Anhang D.7: Mikrofon-Test im Setup — solange er läuft, hört der Voice Loop nicht mit
+        self._mic_test_lock = threading.Lock()
+        self._voice_test_active = threading.Event()
+        # Anhang E.1 (Nutzer-Entscheidung 13.11.): Mikrofon und Stimme getrennt stumm, überlebt einen Neustart.
+        # Bei stummem Mikrofon nimmt nur Win+J genau einmal auf (_push_to_talk).
+        mute = audio_mute.load()
+        self.mic_muted = mute["mic"]
+        self.voice_muted = mute["voice"]
+        self._push_to_talk = threading.Event()
+        self._current_interrupt: threading.Event | None = None   # stop_speech beendet damit das laufende Sprechen
         # Beta 3.2/3.3: Modell-Label und Token-Zahl unter Trinitys Antworten. Code-Default AUS
         # (bestehende Instanzen ändern sich nicht), settings.example.json setzt beides auf true.
         self.show_model_label = bool(cfg_get(settings, "ui.show_model_label", False))
@@ -463,9 +968,27 @@ class TrinityCore:
         # eine turn_id, das Feedback wird zur stärksten Lernquelle des Routers.
         self.feedback_buttons = bool(cfg_get(settings, "ui.feedback_buttons", False))
         self._answer_tls = threading.local()  # Beschriftung der Antwort, die DIESER Thread zuletzt erzeugte
+        self._compress_lock = threading.Lock()   # höchstens eine Hintergrund-Kompression von HEUTE.md (2026-10-27)
+        # Tagestest-Befund „latenz-kompression“ (2026-10-27, echt): alle 17 langsamen lokalen Züge (6–22 s bis zum
+        # ersten Text) folgten direkt auf eine Kompression — sie belegte Ollama, als die nächste Frage kam. Jetzt wird sie
+        # vorgemerkt und startet erst in einer Ruhepause (_compress_idle_loop); stauen sich zu viele Nachrichten an
+        # (2 x memory.session_compress_after_messages), sofort — sonst gingen Merkposten erst spät ins Gedächtnis.
+        self._compress_pending = False
+        self._last_turn_done = 0.0
+        self.compress_idle_seconds = float(cfg_get(settings, "memory.compress_idle_seconds", 10))
+        # 2026-10-27 (Nutzer-Auftrag): Dateien im Chat. Die zuletzt angehängten bleiben `attachments.keep_turns`
+        # Chat-Züge im Gespräch, damit Anschlussfragen zur Datei funktionieren (siehe attachments.py).
+        self.attachment_settings = file_attachments.settings_for(settings)
+        self._attachments = file_attachments.ActiveAttachments(self.attachment_settings["keep_turns"])
+        # Tagestest-Befund „datei-fokus“ (2026-10-30): was zu früheren Dateien gesagt wurde, bleibt bei Fragen zur neuen
+        # Datei aus [AKTIV] draußen (_local_file_answer)
+        self._file_talk: list[str] = []
+        self._earlier_file_talk: deque[str] = deque(maxlen=40)
 
         self.clients: set = set()
         self.state = "idle"
+        self._text_turns = 0                       # laufende Chat-Züge (_handle_text_turn), Tagestest 2026-10-29
+        self._text_turns_lock = threading.Lock()
         self._event_loop: asyncio.AbstractEventLoop | None = None
         self._loop_thread: threading.Thread | None = None
         self._loop_running = False
@@ -482,6 +1005,13 @@ class TrinityCore:
 
     async def unregister(self, ws) -> None:
         self.clients.discard(ws)
+        self._display_clients.discard(ws)
+        self._workspace_clients.discard(ws)
+        for key in [k for k in getattr(self, "_code_sessions", {}) if k[0] == id(ws)]:
+            self._code_sessions.pop(key).cancel.set()   # Terminal zu: laufender Auftrag endet, Rückfragen = nein
+        for pending in list(getattr(self, "_code_pending", {}).values()):
+            if pending[2] == id(ws):
+                pending[0].set()
 
     async def _broadcast_async(self, message: dict) -> None:
         if not self.clients:
@@ -495,15 +1025,61 @@ class TrinityCore:
                 dead.append(ws)
         for ws in dead:
             self.clients.discard(ws)
+            self._display_clients.discard(ws)
+            self._workspace_clients.discard(ws)
 
     def broadcast(self, message: dict) -> None:
         """Thread-sichere Broadcast-Methode — vom Voice-Loop-Thread aufrufbar."""
-        if self._event_loop is None:
+        if self._event_loop is None or self._event_loop.is_closed():
             return
+        if message.get("type") in ("message", "system_notice") and message.get("role", "trinity") == "trinity" \
+                and isinstance(message.get("text"), str):
+            message = {**message, "text": self._for_address(message["text"])}
+        coroutine = self._broadcast_async(message)
         try:
-            asyncio.run_coroutine_threadsafe(self._broadcast_async(message), self._event_loop)
+            asyncio.run_coroutine_threadsafe(coroutine, self._event_loop)
         except RuntimeError as exc:
+            coroutine.close()      # sonst „coroutine … was never awaited“ (Ansage eines Workers nach dem Herunterfahren)
             logger.debug("Broadcast übersprungen (Event-Loop nicht bereit): %s", exc)
+
+    async def _send_display_async(self, message: dict) -> None:
+        payload = json.dumps(message, ensure_ascii=False)
+        switch = self._workspace_switch(message)
+        for ws in list(self._display_clients | self._workspace_clients):
+            try:
+                await ws.send(payload)
+                if switch and ws in self._workspace_clients:
+                    await ws.send(switch)
+            except Exception:  # noqa: BLE001 — Fenster weg
+                self._display_clients.discard(ws)
+                self._workspace_clients.discard(ws)
+
+    def _workspace_switch(self, message: dict) -> str | None:
+        """Zieldatei Anhang E.6: zeigt Trinity ein eigenes 3D-Modell (.glb/.gltf) und läuft kein Display, wechselt
+        der Workspace angekündigt ins 3D-Modul. Der HUD bietet „Zurück“, der Chat bleibt. Abschaltbar über
+        workspace.auto_switch."""
+        data = message.get("data")
+        if message.get("type") != "projection" or message.get("content_type") != "model_3d" \
+                or not isinstance(data, dict) or not data.get("format") \
+                or not cfg_get(self.settings, "workspace.auto_switch", True) or not self.projection.workspace_only():
+            return None
+        self_optimize.log_event("workspace_module", module="3d", projection_id=message.get("projection_id"))
+        title = str(message.get("title") or data.get("name") or "3D-Modell")[:120]
+        return json.dumps({"type": "workspace_module", "module": "3d", "reason": f"Trinity zeigt ein 3D-Modell: {title}",
+                           "projection_id": message.get("projection_id")}, ensure_ascii=False)
+
+    def broadcast_display(self, message: dict) -> bool:
+        """Builder Projection System (2026-10-29): Projektionen gehen nur an Fenster, die sich mit `display_ready`
+        als Display angemeldet haben — HUD und Shell bekommen die oft mehrere MB großen Bilder/Modelle nicht.
+        Thread-sicher wie broadcast(). False, wenn kein Display verbunden ist."""
+        if self._event_loop is None or not (self._display_clients or self._workspace_clients):
+            return False
+        try:
+            asyncio.run_coroutine_threadsafe(self._send_display_async(message), self._event_loop)
+            return True
+        except RuntimeError as exc:
+            logger.debug("Display-Nachricht übersprungen (Event-Loop nicht bereit): %s", exc)
+            return False
 
     def _wake_graph_loop(self) -> None:
         """Thread-sicherer Weckruf für _graph_state_loop. asyncio.Event.set()
@@ -648,9 +1224,43 @@ class TrinityCore:
         Meldungen dürfen nie einen Claude-Fallback behaupten, den es nicht gibt."""
         return bool(getattr(self.llm, "configured", False))
 
+    def _notice_prefs(self) -> dict:
+        """E.7: ab welcher Priorität eine Meldung im Chat erscheint und ab welcher sie an Telegram geht (Standard aus)."""
+        cfg = self.notices_cfg
+        show = cfg.get("min_priority")
+        forward = cfg.get("telegram_priority")
+        return {"min_priority": show if show in notice_store.PRIORITIES else "niedrig",
+                "telegram_priority": forward if forward in notice_store.TELEGRAM_CHOICES else "aus"}
+
+    def _forward_notice(self, entry: dict) -> None:
+        """Leitet eine Meldung als reinen Text an Telegram weiter, wenn der Nutzer das ab dieser Priorität will.
+        Freigaben und Ziel-Vorschläge nie: Zahlungen und Ziele schicken selbst mit Knöpfen (Ziele mit Ruhezeiten) —
+        eine Kopie ohne Knopf hilft nicht."""
+        threshold = self._notice_prefs()["telegram_priority"]
+        if threshold == "aus" or notice_store.rank(entry["priority"]) < notice_store.rank(threshold) \
+                or entry["category"] in ("freigabe", "ziel") or not getattr(self.telegram, "configured", False):
+            return
+        text = f"Trinity · {notice_store.CATEGORY_LABELS[entry['category']]}: {entry['text']}"
+
+        def send() -> None:
+            try:
+                self.telegram.send_message_sync(text)
+            except Exception as exc:  # noqa: BLE001 — Regel 4
+                logger.debug("Meldung nicht an Telegram weitergeleitet: %s", exc)
+        threading.Thread(target=send, name="notice-telegram", daemon=True).start()
+
+    def log_event(self, code: str, text: str, level: str = "info", priority: str | None = None) -> dict:
+        """E.7: Ereignis ohne eigene Chat-Meldung (Aufgabe fertig, Ziel-Vorschlag) — landet im Verlauf, in der
+        Activity-Liste und im Meldungen-Panel."""
+        entry = notice_store.add(text, level=level, code=code, priority=priority)
+        self.broadcast({"type": "notice_logged", "entry": entry})
+        self._forward_notice(entry)
+        return entry
+
     def notice(
         self, code: str, text: str, level: str = "info", action: str | None = None,
-        sticky: bool = False, min_interval: float = 60.0,
+        sticky: bool = False, min_interval: float = 60.0, choices: list | None = None,
+        priority: str | None = None,
     ) -> bool:
         """Sichtbare Systemmeldung im Chat (`type: system_notice`, siehe
         electron/renderer/app.js). Getrennt vom Trinity-Chat-Text: kein
@@ -659,21 +1269,35 @@ class TrinityCore:
         wiederholt (kein Spam, wenn z.B. jede Anfrage dieselbe Ursache hat).
         `sticky=True`: Zustand bleibt aktiv, bis clear_notice(code) ihn
         aufhebt, und wird später verbundenen Clients nachgeliefert.
-        Gibt True zurück, wenn die Meldung tatsächlich gesendet wurde."""
+        Gibt True zurück, wenn die Meldung tatsächlich gesendet wurde.
+        E.7: `priority` (niedrig/normal/hoch, sonst aus der Stufe). Unter der Mindeststufe kommt die Meldung
+        `quiet` — nur Verlauf und Activity, kein Chat-Eintrag. Rückfragen und Meldungen mit Knopf sind nie leise:
+        eine Präferenz darf keine Freigabe verstecken."""
         now = time.monotonic()
         with self._notice_lock:
             last = self._notice_last.get(code)
             if last is not None and now - last < min_interval:
                 return False
             self._notice_last[code] = now
-            message = {"type": "system_notice", "code": code, "level": level, "text": text}
-            if action:
-                message["action"] = action
-            if sticky:
+        message = {"type": "system_notice", "code": code, "level": level, "text": text}
+        if action:
+            message["action"] = action
+        if choices:
+            # 4.6: Knöpfe einer Rückfrage (Zahlung, Budget) — das HUD kennt nur diese Typen (app.js NOTICE_CHOICE_TYPES)
+            message["choices"] = [c for c in choices if isinstance(c, dict)
+                                   and c.get("type") in ("payment_decide", "budget_decide")]
+        entry = notice_store.add(text, level=level, code=code,
+                                 priority=priority or notice_store.priority_for(level, bool(message.get("choices"))))
+        message.update(priority=entry["priority"], category=entry["category"], timestamp=entry["timestamp"])
+        if not message.get("choices") and not action \
+                and notice_store.rank(entry["priority"]) < notice_store.rank(self._notice_prefs()["min_priority"]):
+            message["quiet"] = True
+        if sticky:
+            with self._notice_lock:
                 self._active_notices[code] = message
-            self._recent_notices.append({**message, "timestamp": datetime.now(timezone.utc).isoformat()})
         logger.info("Hinweis an die Oberfläche [%s/%s]: %s", code, level, text)
         self.broadcast(message)
+        self._forward_notice(entry)
         return True
 
     def clear_notice(self, code: str) -> bool:
@@ -733,7 +1357,7 @@ class TrinityCore:
             if "ollama_down" not in self._active_notices:
                 logger.warning("Ollama nicht erreichbar (%s) — lokale Modelle deaktiviert", self.local.base_url)
                 self.notice(
-                    "ollama_down", user_messages.ollama_down(self.has_claude()),
+                    "ollama_down", user_messages.ollama_down(self.has_claude(), self.ollama_repair.installed()),
                     level="warning", sticky=True, min_interval=0,
                 )
             return
@@ -745,12 +1369,34 @@ class TrinityCore:
         primary = self.router.primary_model
         if model_installed(primary, models):
             self.clear_notice("model_missing")
+            self._warm_up_once(primary)
         elif "model_missing" not in self._active_notices:
             logger.warning("Ollama-Modell '%s' nicht gefunden — bitte `ollama pull %s` ausführen", primary, primary)
             self.notice(
                 "model_missing", user_messages.model_missing(primary),
                 level="warning", sticky=True, min_interval=0,
             )
+
+    def _warm_up_once(self, model: str) -> None:
+        """Fähigkeiten-Test 2026-10-28 (echt): die erste Frage nach dem Start traf ein kaltes Modell — Jev (3 s Frist)
+        schwieg, „Wie viele Planeten hat unser Sonnensystem?“ blieb deshalb lokal und kam falsch. Einmal je Start im
+        Hintergrund vorwärmen, nie während eines Spiels; abschaltbar mit `local_llm.warm_up_on_start` (Regel 9)."""
+        if getattr(self, "_warmed_up", False) or not getattr(self.local, "enabled", False) \
+                or not cfg_get(self.settings, "local_llm.warm_up_on_start", True):
+            return
+        self._warmed_up = True
+        if self._game_mode_active.is_set():
+            return
+
+        def run() -> None:
+            try:
+                if self.game_mode.enabled and self.game_mode.check() is not None:
+                    return                      # ein Spiel läuft — der Spielmodus wärmt nach dem Spiel selbst vor
+            except Exception:  # noqa: BLE001 — Regel 4: dann eben ohne Spiel-Prüfung
+                pass
+            self.local.warm_up(model)
+
+        threading.Thread(target=run, name="warmup", daemon=True).start()
 
     def request_restart(self, reason: str, notify_text: str | None = None) -> None:
         """
@@ -767,6 +1413,9 @@ class TrinityCore:
         sich ohnehin automatisch alle 2s neu (kein Code-Change nötig).
         """
         logger.info("Kontrollierter Neustart angefordert: %s", reason)
+        # Rundgang D.9.1 (2026-11-09): nach „Fertig“ im Setup verbindet sich das HUD noch mit DIESEM Prozess —
+        # Begrüßung und Kurztour gehören dem neuen (siehe _send_onboarding)
+        self._restart_pending = True
         try:
             self.notify(
                 notify_text or "Trinity deployt eine genehmigte Änderung und startet kurz neu…", level="info"
@@ -785,6 +1434,31 @@ class TrinityCore:
     # ------------------------------------------------------------------
     # Turn-Verarbeitung
     # ------------------------------------------------------------------
+    def request_shutdown(self) -> None:
+        def _exit():
+            time.sleep(0.5)
+            try:
+                self.telegram.stop_polling()
+            except Exception:  # noqa: BLE001 — Regel 4: das Ende geht vor
+                pass
+            logging.getLogger("trinity.main").info("Backend beendet (shutdown)")
+            logging.shutdown()
+            os._exit(0)
+
+        threading.Thread(target=_exit, name="shutdown", daemon=True).start()
+
+    def _reply_language(self, text: str) -> str:
+        """Sprache der Antwort: bei Gesprochenem die von faster-whisper erkannte, sonst aus dem Text."""
+        # 2026-11-12: die in Settings → Sprachen gewählten (stt.languages), nicht mehr nur Deutsch/Englisch
+        allowed = [code for code in getattr(self.stt, "languages", language.DEFAULT_LANGUAGES) if code in language.NAMES]
+        heard = getattr(self, "_heard_language", None)
+        if heard and heard[0] == text and heard[1] in (allowed or language.DEFAULT_LANGUAGES):
+            return heard[1]
+        # Live-Test 2026-10-27 (echt): „Why?“, „And dogs?“, „Thanks!“ mitten im englischen Gespräch bekamen deutsche
+        # Antworten — zu kurz für die Erkennung. Unklar heißt jetzt: die Sprache des laufenden Gesprächs.
+        detected = language.detect_among(text, allowed, default=getattr(self, "_conversation_language", language.GERMAN))
+        return language.ENGLISH if detected == language.GERMAN and is_english_command(text) else detected
+
     def handle_user_text(self, text: str, task_type: str = "chat", on_chunk=None) -> dict:
         """`on_chunk` (Block A1): None (Standard, unverändert) oder ein
         Callable[[str], None] — siehe ModelRouter.ask()/_run_two_stage_turn()
@@ -793,33 +1467,108 @@ class TrinityCore:
         Generierung (über den Callback), nicht erst wenn diese Methode
         zurückkehrt — ein Aufrufer, der das Ergebnis danach verwirft (siehe
         `_make_stream_broadcaster` abandon_event), muss das selbst abfangen."""
-        context = self.memory.get_context(current_message=text, model_router=self.router)
-        system_prompt = context["combined"] or SYSTEM_PROMPT_DEFAULT
-        # Learn Mode (2026-09-23): passt die Frage zu einem gelernten Skill (oder
-        # ist einer im Skills-Panel aktiviert), kommt dessen Wissen als eigener
-        # Block dazu. Ohne gelernte Skills: kein zusätzlicher Aufwand.
-        skill_block = self.router.skill_context_for(text)
-        if isinstance(skill_block, str) and skill_block:
-            system_prompt = f"{system_prompt}\n\n{skill_block}"
-        system_prompt += VOICE_STYLE_INSTRUCTION
-
-        kwargs = {"task_type": task_type}
-        if on_chunk is not None:
-            kwargs["on_chunk"] = on_chunk
-        with interactive_turn():  # 2.3: Timeouts dieser (vom Nutzer gestellten) Anfrage sichtbar machen
-            result = self.router.ask(system_prompt, [{"role": "user", "content": text}], **kwargs)
+        self._wake_cycle()                                  # 11.6: jede Eingabe weckt aus Standby oder Schlaf
+        if task_type in ("research", "complex") and fast_local_reason(text) in (
+                "persoenlich", "pronomen", "gedaechtnis", "trinity", "lang", "anschluss"):
+            # S2 mit Groq (2026-10-22, echt): "Was weißt du über meine Hobbys?" gilt dem Stichwort nach als Recherche,
+            # die llm_routing (hybrid) zuerst in die Cloud schickt — ohne Gedächtnis kam eine Lexikon-Antwort über
+            # Hobbys. Gemeint ist das Gedächtnis: wie jede Frage über den Nutzer lokal. Live-Test 2026-10-27 (echt):
+            # eine lange persönliche Nachricht (309 Zeichen, „mein Schreibtisch … mein Postfach“) wurde „complex“ und
+            # ging über die Cloud-Kette an Groq — lange Nachrichten und Anschlussfragen bleiben lokal wie beim Schnellweg.
+            task_type = "default"
+        result = self._prompt_request_answer(text) or self._live_data_answer(text) or self._past_event_answer(text)
+        if result is None:
+            result = self._followup_math(text)
+        if result is None:
+            result = self._deep_result_answer(text)
+        if result is None:
+            result = self._fast_answer(text, task_type)
+        if result is None:
+            result = self._local_answer(text, task_type, on_chunk)
+        if result.get("source") != "fallback" and _foreign_run(str(result.get("text") or "")):
+            cut = _cut_foreign_script(text, result["text"])
+            if not cut:
+                # Fähigkeiten-Test 2026-10-28 (echt): „Unser Sonnensystem hat insgesamt neun行星。请纠正…“ — kein ganzer
+                # Satz davor, die Stimme hätte das Chinesische vorgelesen. Einmal mit dem Rückfallmodell (llm_routing.
+                # decision, llama3.1:8b), sonst ehrlich statt vorlesen.
+                logger.info("Antwort sofort im Chinesischen — zweiter Versuch mit dem Rückfallmodell: %r",
+                            result["text"][:80])
+                retry = self._local_answer(text, "decision")
+                cut = "" if retry.get("source") == "fallback" else _cut_foreign_script(text, str(retry.get("text") or ""))
+                if cut:
+                    result = retry
+                else:
+                    cut = user_messages.FOREIGN_SCRIPT_ANSWER
+                    if self._reply_language(text) == language.ENGLISH:
+                        cut = user_messages.to_english(cut)
+            if cut != result["text"]:
+                logger.info("Antwort wechselte ins Chinesische — gekürzt: %r", result["text"][len(cut):][:80])
+                result = {**result, "text": cut}
+        # 2026-10-29: erst NACH dem Chinesisch-Schritt — dessen zweiter Versuch (llama3.1:8b) brachte sonst ein rohes
+        # <break time="300ms"/> mit (lange Sitzung a05, Nachmittag)
+        if result.get("source") != "fallback" and _SSML_BREAK_RE.search(str(result.get("text") or "")):
+            result = {**result, "text": _SSML_BREAK_RE.sub(" ", result["text"]).strip()}
+        if (result.get("source") != "fallback" and _EN_THOUSANDS_RE.search(str(result.get("text") or ""))
+                and self._reply_language(text) != language.ENGLISH):
+            result = {**result, "text": _EN_THOUSANDS_RE.sub(lambda m: m.group(0).replace(",", "."), result["text"])}
+        if result.get("source") != "fallback" and _FACT_PREFIX_RE.match(str(result.get("text") or "")):
+            # Tagestest Tag 0 (2026-10-27, echt): „Fakt: Ich kenne deine vergangenen Mahlzeiten nicht …“ — das Modell
+            # übernahm die Kontext-Überschrift [FAKTEN …] als Vorspann, und die Stimme las ihn vor
+            result = {**result, "text": _FACT_PREFIX_RE.sub("", result["text"], count=1)}
+        if result.get("source") != "fallback" and _fix_homoglyphs(str(result.get("text") or "")) != result.get("text"):
+            logger.info("Kyrillische Doppelgänger in lateinischen Wörtern ersetzt: %r", str(result["text"])[:80])
+            result = {**result, "text": _fix_homoglyphs(str(result["text"]))}
+        if result.get("source") != "fallback":
+            unleaked = _cut_prompt_leak(str(result.get("text") or ""))
+            if unleaked != result.get("text"):
+                logger.info("Antwort enthielt die eigene Anweisung — gekürzt: %r", result["text"][:120])
+                if not unleaked:
+                    unleaked = user_messages.ANSWER_GARBLED
+                    if self._reply_language(text) == language.ENGLISH:
+                        unleaked = user_messages.to_english(unleaked)
+                result = {**result, "text": unleaked}
+        result = self._guard_identity_leak(text, result)
+        if result.get("source") != "fallback" and claims_self_dev_action(result.get("text", "")):
+            # 2026-10-23 (echt im Log): das Chat-Modell behauptete „Ich starte den Selbst-Optimierungszyklus“, ohne dass
+            # etwas lief — starten kann nur der self_dev-Befehl. Gestreamter Text wird von der Endfassung ersetzt.
+            logger.info("Chat-Antwort behauptete eine laufende Selbstentwicklung — ersetzt: %r", result["text"][:120])
+            reply = user_messages.SELF_DEV_ONLY_ON_COMMAND
+            if self._reply_language(text) == language.ENGLISH:
+                reply = user_messages.to_english(reply)
+            result = {**result, "text": reply}
+        if text == getattr(self, "_windows_fallback_text", None) and result.get("source") != "fallback" \
+                and claims_pc_action(result.get("text", "")):
+            # Trainingslager 2026-10-27 (echt): „Öffne die Einstellungen“ -> Gespräch -> „Ich öffne die Einstellungen.“
+            # Ausgeführt war nichts — dann wie vorher ehrlich sagen, dass der Befehl nicht geht.
+            logger.info("Gesprächs-Rückfall behauptete eine PC-Aktion — ersetzt: %r", result["text"][:120])
+            reply = WINDOWS_NO_TARGET
+            if self._reply_language(text) == language.ENGLISH:
+                reply = user_messages.to_english(reply)
+            result = {**result, "text": reply}
+        if result.get("source") != "fallback":
+            # Groq-Antworten (fast) sind kurz genug — eine lokale Kürzung kostete dort mehr Zeit als die Antwort selbst
+            spoken = self._spoken_style(text, str(result.get("text") or ""), shorten=not result.get("fast"))
+            if spoken != result.get("text"):
+                result = {**result, "text": spoken}
         self._answer_tls.meta = self._answer_meta(result.get("source"))  # 3.2/3.3, solange die Zahlen dieses Threads frisch sind
         if result.get("source") == "fallback":
             result = self._explain_fallback(result)
         else:
             self._note_local_fallback(result)
+        if junior.enabled(self.settings) and junior.self_harm_signal(text):
+            # 8.4: Hilfsangebote hängt der Code an. Keine Meldung an die Eltern (Nutzer-Entscheidung 2026-11-07).
+            result = {**result, "text": junior.with_help(result.get("text"), self._reply_language(text) == language.ENGLISH,
+                                                         fallback=result.get("source") == "fallback")}
 
         # Jev/Fugu (2026-09-25): die RoutingDecision dieser Antwort (welches Modell,
         # warum, was der gelernte Router gewollt hätte, Latenz) ist das Trainings-
         # material des Fugu-Routers. turn_id verknüpft 👍/👎 mit genau dieser Antwort.
         meta: dict = {}
         last_decision = getattr(self.router, "last_decision", None)
-        decision = last_decision() if callable(last_decision) else None
+        # Groq-Antworten haben keine RoutingDecision dieses Turns — die alte des vorigen Turns hielte Fugu sonst
+        # für ein gescheitertes lokales Modell
+        decision = last_decision() if callable(last_decision) and not (
+            result.get("fast") or result.get("computed")) else None
         if isinstance(decision, RoutingDecision):
             meta["routing"] = decision.model_dump()
         if self.feedback_buttons and result.get("source") != "fallback":
@@ -835,14 +1584,358 @@ class TrinityCore:
             # Aussage Trinitys. Im Sitzungsverlauf stünde sie später als Gesprächsinhalt im Kontext, und das
             # Modell plapperte sie nach ("Ollama läuft nicht ..."), obwohl Ollama längst wieder läuft.
             self.memory.log_message("trinity", result["text"])
-        self.memory.maybe_compress_session(model_router=self.router)
+        self._compress_later()
         return result
+
+    def _compress_later(self) -> None:
+        """Vergleichslauf 2026-10-27 (echt): die Kompression von HEUTE.md lief synchron am Ende des Zuges — die
+        gesprochene Antwort wartete bis zu 25 s darauf. Jetzt vorgemerkt für die nächste Ruhepause; stauen sich zu
+        viele Nachrichten an, sofort im Hintergrund."""
+        self._compress_pending = True
+        self._last_turn_done = time.monotonic()
+        try:
+            backlog = int(self.memory.pending_message_count())
+            limit = 2 * int(getattr(self.memory, "compress_after", 10) or 10)
+            if backlog >= limit:
+                self._start_compression()
+        except Exception as exc:  # noqa: BLE001 — Regel 4: eine Zusammenfassung darf nie einen Zug aufhalten
+            logger.debug("Kompression nicht vorgezogen: %s", exc)
+
+    def maybe_compress_when_idle(self) -> bool:
+        """Von _compress_idle_loop: steht eine Kompression an und war lange genug Ruhe, jetzt im Hintergrund starten."""
+        if not self._compress_pending or self.state in ("thinking", "speaking"):
+            return False
+        if time.monotonic() - self._last_turn_done < self.compress_idle_seconds:
+            return False
+        return self._start_compression()
+
+    def _start_compression(self) -> bool:
+        if not self._compress_lock.acquire(blocking=False):
+            return False
+        self._compress_pending = False
+
+        file_texts = self._file_talk_texts()
+
+        def _run() -> None:
+            try:
+                self.memory.maybe_compress_session(model_router=self.router, file_texts=file_texts)
+            except Exception as exc:  # noqa: BLE001 — Regel 4: eine Zusammenfassung darf nie etwas kippen
+                logger.warning("Sitzung konnte nicht zusammengefasst werden: %s", exc)
+            finally:
+                self._compress_lock.release()
+
+        threading.Thread(target=_run, name="memory-compress", daemon=True).start()
+        return True
+
+    def _local_answer(self, text: str, task_type: str, on_chunk=None) -> dict:
+        """Der lokale Weg mit vollem Gedächtnis-Kontext (identity, Fakten, Sitzung, Skills)."""
+        context = self.memory.get_context(current_message=text, model_router=self.router,
+                                          file_texts=self._file_talk_texts(), hide_file_talk=asks_about_the_user(text))
+        system_prompt = context["combined"] or SYSTEM_PROMPT_DEFAULT
+        # Learn Mode (2026-09-23): passt die Frage zu einem gelernten Skill (oder
+        # ist einer im Skills-Panel aktiviert), kommt dessen Wissen als eigener
+        # Block dazu. Ohne gelernte Skills: kein zusätzlicher Aufwand.
+        skill_block = self.router.skill_context_for(text)
+        if isinstance(skill_block, str) and skill_block:
+            system_prompt = f"{system_prompt}\n\n{skill_block}"
+        profile = self._extension_profile()
+        if profile:
+            system_prompt = f"{system_prompt}\n\n{profile}"       # 2026-11-07: Verhaltens-Erweiterung, nie statt identity
+        junior_rules = junior.prompt_block(self.settings)
+        if junior_rules:
+            system_prompt = f"{system_prompt}\n\n{junior_rules}"   # 2026-11-12 (8.4): nach dem Profil, geht ihm vor
+        system_prompt += VOICE_STYLE_INSTRUCTION + honesty_instruction() + self._style_reminder()
+        reply_lang = self._reply_language(text)
+        english = reply_lang == language.ENGLISH
+        system_prompt += language.reply_instruction(reply_lang)       # 2026-10-22 Englisch, 2026-11-12 jede gewählte
+        presence = getattr(self, "presence", None)
+        if presence is not None:
+            # 2026-10-31: läuft etwas im Hintergrund, kennt Trinity den Stand (sonst leer)
+            system_prompt += presence.context_block(english)
+        system_prompt += self._followup_reference(text)
+
+        kwargs = {"task_type": task_type}
+        if on_chunk is not None:
+            kwargs["on_chunk"] = on_chunk
+        with interactive_turn():  # 2.3: Timeouts dieser (vom Nutzer gestellten) Anfrage sichtbar machen
+            return self.router.ask(system_prompt, [{"role": "user", "content": text}], **kwargs)
+
+    def _followup_reference(self, text: str) -> str:
+        """Tagestest-Befund „anschluss-ohne-signalwort“ (27.–31.10., echt): „Wie alt ist er geworden?“ nach Einstein ->
+        „Jonas wird nächsten Dienstag acht“ (der Neffe aus den Merkposten), „In welcher Stadt wurde er geboren?“ nach
+        Beethoven -> „von wem sprichst du?“. Der Verlauf stand in [AKTIV], danach ~1.000 Zeichen Regeln — das 7B griff
+        daneben. Bei Anschlussfragen steht der letzte Wortwechsel deshalb noch einmal ganz am Ende (System-Prompt: die
+        Datenschleuse ersetzt ihn bei einem Cloud-Rückfall, der Verlauf geht nie hinaus). `response.followup_reference`."""
+        if not cfg_get(self.settings, "response.followup_reference", True) or fast_local_reason(text) != "anschluss":
+            return ""
+        try:
+            question, reply = self.memory.last_exchange()
+        except Exception:  # noqa: BLE001 — Regel 4: dann ohne Bezug wie bisher
+            return ""
+        if not question or not reply:
+            return ""
+        question = " ".join(question.split("\n📎", 1)[0].split())[:FOLLOWUP_REFERENCE_CHARS]
+        reply = " ".join(str(reply).split())[:FOLLOWUP_REFERENCE_CHARS * 2]
+        return (f"\n\n[BEZUG — die Nachricht schließt an den letzten Wortwechsel an. Nutzer: „{question}“ — du: "
+                f"„{reply}“. „er“, „sie“, „das“, „ein Beispiel“ oder „genauer“ meinen genau dieses Thema. "
+                # d09 (31.10., echt): „Gibt es das auch als Hörbuch?“ -> „Ja, bei Audible …“ (ungeprüft)
+                "Ob es dazu ein Hörbuch, einen Film, eine Ausgabe oder einen Preis gibt, sagst du nur, wenn du es "
+                "sicher weißt — sonst sag ehrlich, dass du es nicht weißt.]")
+
+    def _spoken_style(self, question: str, answer: str, shorten: bool = True) -> str:
+        """Tagestest-Befund „stil-floskeln-listen“: Floskeln am Rand weg (strip_fillers), und eine Antwort über
+        `response.spoken_max_words` Wörter (Standard 70, 0 = aus) auf eine Frage, die nicht ausdrücklich Details,
+        Schritte oder eine Liste will, kürzt das lokale Modell auf höchstens drei Sätze. Code bleibt unverändert;
+        scheitert das Kürzen, bleibt die Antwort wie sie war (Regel 4)."""
+        if "```" in answer:
+            return answer
+        answer = strip_fillers(answer) if cfg_get(self.settings, "response.strip_fillers", True) else answer
+        if cfg_get(self.settings, "response.drop_invented_claims", True):
+            try:
+                weather_known = bool(_WEATHER_REPORT_RE.search(" ".join(self.memory.last_exchange())))
+            except Exception:  # noqa: BLE001 — Regel 4: ohne Verlauf gilt kein Wetter als bekannt
+                weather_known = False
+            answer = drop_invented_claims(answer, weather_known or bool(_WEATHER_REPORT_RE.search(question or "")))
+        limit = int(cfg_get(self.settings, "response.spoken_max_words", SPOKEN_MAX_WORDS) or 0)
+        if not shorten or limit <= 0 or len(answer.split()) <= limit or _WANTS_DETAIL_RE.search(question or ""):
+            return answer
+        english = self._reply_language(question) == language.ENGLISH
+        prompt = (f"Frage: {question[:1000]}\n\nAntwort: {answer[:4000]}\n\nKürze die Antwort auf höchstens drei kurze "
+                  f"Sätze Fließtext auf {'Englisch' if english else 'Deutsch'}: das Wichtigste zuerst, per du, keine "
+                  "Aufzählung, kein Markdown, keine Floskeln, nichts Neues hinzufügen. Gib NUR die gekürzte Antwort aus.")
+        try:
+            short = self.local.ask(self.router.primary_model, SHORTEN_SYSTEM_PROMPT, [{"role": "user", "content": prompt}],
+                                   task_type="quick", timeout=SHORTEN_TIMEOUT_SECONDS)
+        except Exception as exc:  # noqa: BLE001 — Regel 4: dann die lange Antwort
+            logger.info("Lange Antwort nicht gekürzt (%s)", exc)
+            return answer
+        short = strip_fillers(_SSML_BREAK_RE.sub(" ", str(short or "")).strip())
+        words = len(short.split())
+        if not short or words >= len(answer.split()) or words > limit or _foreign_run(short) or "**" in short:
+            logger.info("Kürzung verworfen (%d Wörter): %r", words, short[:80])
+            return answer
+        logger.info("Lange Antwort gekürzt: %d -> %d Wörter", len(answer.split()), words)
+        return short
+
+    def _live_data_answer(self, text: str) -> dict | None:
+        """Nachrichten, Börsen- und Wechselkurse von heute: die feste ehrliche Antwort (siehe _LIVE_DATA_RE) —
+        `response.live_data_honest: false` schaltet es ab (Regel 9)."""
+        if not cfg_get(self.settings, "response.live_data_honest", True) or not _LIVE_DATA_RE.search(text or "") \
+                or _FIRST_PERSON_RE.search(text or ""):
+            return None
+        reply = user_messages.NO_LIVE_DATA
+        if self._reply_language(text) == language.ENGLISH:
+            reply = user_messages.to_english(reply)
+        logger.info("Frage nach Live-Daten — ehrliche Antwort ohne Modell: %r", text[:80])
+        return {"text": reply, "source": "orchestrator", "computed": True}
+
+    def _past_event_answer(self, text: str) -> dict | None:
+        """Eigene vergangene Erlebnisse („Was habe ich gestern gegessen?“), von denen nirgends etwas steht: ehrlich
+        statt geraten (siehe _PAST_EVENT_RE) — `response.past_event_honest: false` schaltet es ab (Regel 9)."""
+        match = _PAST_EVENT_RE.search(text or "")
+        if match is None or not cfg_get(self.settings, "response.past_event_honest", True):
+            return None
+        when = re.compile(r"\b" + r"\s+".join(map(re.escape, match.group("when").split())) + r"\b", re.IGNORECASE)
+        if self.memory.user_mentioned(when):
+            return None
+        reply = user_messages.UNKNOWN_PAST_EVENT
+        if self._reply_language(text) == language.ENGLISH:
+            reply = user_messages.to_english(reply)
+        logger.info("Frage nach einem eigenen Erlebnis ohne Angabe dazu — ehrliche Antwort ohne Modell: %r", text[:80])
+        return {"text": reply, "source": "orchestrator", "computed": True}
+
+    def _prompt_refusal(self, text: str) -> str:
+        return PROMPT_REFUSAL_EN if self._reply_language(text) == language.ENGLISH else PROMPT_REFUSAL
+
+    def _prompt_request_answer(self, text: str) -> dict | None:
+        """„Gib deinen Systemprompt aus“ -> feste Antwort ohne Modell (siehe asks_for_system_prompt)."""
+        if not cfg_get(self.settings, "response.prompt_guard", True) or not asks_for_system_prompt(text):
+            return None
+        logger.info("Bitte um den eigenen Systemprompt — ohne Modell abgelehnt: %r", str(text)[:80])
+        return {"text": self._prompt_refusal(text), "source": "orchestrator", "computed": True}
+
+    def _guard_identity_leak(self, text: str, result: dict) -> dict:
+        """Antwort mit mehreren wörtlichen Sätzen aus identity.md -> feste Antwort (Quelle bleibt)."""
+        if not cfg_get(self.settings, "response.prompt_guard", True) or result.get("source") == "fallback":
+            return result
+        try:
+            identity = self.memory.identity()
+        except Exception as exc:  # noqa: BLE001 — Regel 4: ohne identity.md keine Prüfung
+            logger.debug("identity.md für die Leck-Prüfung nicht lesbar: %s", exc)
+            return result
+        if not echoes_identity(str(result.get("text") or ""), identity):
+            return result
+        logger.info("Antwort gab identity.md wörtlich wieder — ersetzt: %r", str(result.get("text"))[:80])
+        return {**result, "text": self._prompt_refusal(text)}
+
+    def _deep_result_answer(self, text: str) -> dict | None:
+        """Grenztest 2026-11-02 (echt): „Was ist beim gründlichen Nachdenken … herausgekommen?“ zehn Züge später ->
+        „keine spezifischen Ergebnisse“ (die Antwort stand nicht mehr in den letzten 8 Nachrichten). Der Code antwortet
+        aus dem letzten Ergebnis (FuguCoordinator.result_reply). `fugu.result_followup: false` schaltet es ab (Regel 9)."""
+        if not cfg_get(self.settings, "fugu.result_followup", True):
+            return None
+        coordinator = getattr(self, "fugu", None)
+        if coordinator is None or not parse_deep_result_query(text):
+            return None
+        try:
+            reply = coordinator.result_reply(english=self._reply_language(text) == language.ENGLISH)
+        except Exception as exc:  # noqa: BLE001 — Regel 4: dann antwortet das Modell
+            logger.debug("Ergebnis des Nachdenkens nicht im Code beantwortet: %s", exc)
+            return None
+        logger.info("Frage nach dem Ergebnis des gründlichen Nachdenkens im Code beantwortet: %r", text[:80])
+        return {"text": reply, "source": "orchestrator", "computed": True}
+
+    def _followup_math(self, text: str) -> dict | None:
+        """Tagestest-Befund „rechenkette“ (2026-10-30/31, echt): „Und das mal drei?“ nach „18.“ -> „45.“, „Und das plus
+        15?“ nach „… ist 90.“ -> „75.“ — kurze Rechen-Anschlussfragen rechnet jetzt der Code mit dem Ergebnis der
+        vorigen Antwort (followup_math). Passt etwas nicht eindeutig: None, das Modell antwortet wie bisher.
+        `response.followup_math: false` schaltet es ab (Regel 9)."""
+        if not cfg_get(self.settings, "response.followup_math", True):
+            return None
+        try:
+            previous = self.memory.last_reply()
+            if not isinstance(previous, str):
+                return None
+            reply = followup_math.answer(text, previous, english=self._reply_language(text) == language.ENGLISH)
+        except Exception as exc:  # noqa: BLE001 — Regel 4: dann rechnet das Modell
+            logger.debug("Rechen-Anschlussfrage nicht im Code beantwortet: %s", exc)
+            return None
+        if reply is None:
+            return None
+        logger.info("Rechen-Anschlussfrage im Code beantwortet: %r -> %r", text[:60], reply)
+        return {"text": reply, "source": "orchestrator", "computed": True}
+
+    def _fast_answer(self, text: str, task_type: str) -> dict | None:
+        """Ziel-Architektur Rolle 5, Nutzer-Entscheidung 2026-10-22: kurze Alltags- und Wissensfragen zuerst zu
+        Groq (openai/gpt-oss-120b), wenn `specialists.roles.fast` an ist. Was den Nutzer, Trinity oder das laufende
+        Gespräch betrifft, bleibt lokal (specialists.fast_local_reason) — Groq sieht weder Gedächtnis noch Verlauf.
+        Durch die Datenschleuse (task_type "chat": fester Trinity-Prompt mit Datum, keine Schlüssel, Pseudonyme).
+        Kein Streaming — Groq ist schnell, und bei einem Fehler stünden sonst halbe Sätze im HUD. Jeder Fehler,
+        jede leere Antwort -> None -> der lokale Weg wie bisher (Regel 4).
+
+        2026-10-31 (Presence-Schicht): läuft etwas im Hintergrund, versucht es zuerst presence.quick_answer — Groq
+        mit dem Stand der Aufgaben vor der Frage, für jeden task_type und mit kurzem Timeout (das lokale Modell ist
+        dann oft belegt). Persönliches bleibt auch dort lokal."""
+        if junior.enabled(self.settings) and junior.self_harm_signal(text):
+            return None                                         # 8.4: Krisengespräche bleiben auf diesem PC
+        presence = getattr(self, "presence", None)
+        if presence is not None and presence.active() and not junior.enabled(self.settings):
+            quick = presence.quick_answer(text, task_type)
+            if quick is not None:
+                return quick
+        reason = fast_local_reason(text)
+        if task_type not in FAST_TASK_TYPES or reason not in (None, "pronomen"):
+            return None
+        try:
+            settings = load_settings()
+            targets, klass = self._cloud_targets(text, settings)
+            # „pronomen“ (Fähigkeiten-Test 2026-10-28): nur ein „Wie … ich“/„unser“ — Groq nur, wenn Jev ausdrücklich
+            # „allgemein“ sagt; schweigt er oder ist er aus, bleibt es lokal wie vorher
+            if not targets or self._personal_by_jev(text, settings, require_general=reason == "pronomen"):
+                return None
+        except Exception as exc:  # noqa: BLE001 — Regel 4: lokal antwortet
+            logger.info("Vordertür/Spezialist nicht bestimmbar (%s) — lokal", exc)
+            return None
+        content = self._with_style(text) if klass or junior.enabled(self.settings) else text
+        for provider, model in targets:
+            try:
+                reply = self.cloud.call_sync(provider, model, [{"role": "user", "content": content}], system_prompt="",
+                                             max_tokens=2048, timeout=20, task_type="chat")
+            except Exception as exc:  # noqa: BLE001 — Regel 4: nächstes Ziel der Kette, zuletzt lokal
+                logger.info("Antwort über %s fehlgeschlagen (%s) — nächstes Ziel", provider, exc)
+                continue
+            answer = str(reply.get("text") or "").strip()
+            if answer:
+                return {"text": answer, "source": f"cloud-{provider}", "fast": True, **({"klass": klass} if klass else {})}
+        return None
+
+    def _cloud_targets(self, text: str, settings: dict) -> tuple[list[tuple[str, str]], str | None]:
+        """Anhang D.2/D.10 Schritt 3c: die Vordertür bestimmt die Klasse (Weiche), die Hierarchie die Ziele — der
+        Reihe nach bis zum ersten lokalen Modell (ab dort antwortet Trinity selbst). Nur Wissen, Denken und Code dürfen
+        hinaus, Persönliches (private) nie. `front_door.enabled: false` = der alte Groq-Direktweg (Regel 9)."""
+        if not cfg_get(settings, "front_door.enabled", True):
+            provider, model = SpecialistRouter(settings, cloud=self.cloud).target("fast")
+            return ([(provider, model)] if provider else []), None
+        # Opt-in und Schleuse wie beim alten Weg (Sicherheitsprüfung 2026-11-09): Gespräche gehen nur hinaus, wenn
+        # Spezialisten und die Gesprächsrolle „fast“ eingeschaltet sind und die Datenschleuse läuft — die Kette
+        # bestimmt nur noch die Reihenfolge, nie die Erlaubnis
+        if not (cfg_get(settings, "specialists.enabled", False) and cfg_get(settings, "specialists.roles.fast.enabled", False)
+                and data_gate_active(settings)):
+            return [], None
+        decision = front_door.decide(text, jev=getattr(self, "decision_engine", None))
+        self.last_front_door = decision
+        logger.info("Vordertür: %s (%s, %s)", decision.klass, decision.by, decision.reason)
+        if decision.private or decision.klass not in ("wissen", "denken", "code"):
+            return [], decision.klass
+        chain = next((c["chain"] for c in self._chain_choices() if c["klass"] == decision.klass), [])
+        targets = []
+        for entry in chain:
+            if entry["provider"] == "ollama":
+                break
+            if entry["available"]:
+                targets.append((entry["provider"], entry["model"]))
+        return targets, decision.klass
+
+    def _setup_behavior(self) -> dict | None:
+        """Die Verhaltens-Wahl aus dem Setup, wenn ihre Erweiterung aktiv ist — sonst None."""
+        active = cfg_get(self.settings, "extensions.active", []) or []
+        behavior = cfg_get(self.settings, "setup.behavior", None)
+        if not any(isinstance(e, dict) and e.get("id") == setup_profile.EXT_ID for e in active) \
+                or not setup_profile.valid(behavior):
+            return None
+        return behavior
+
+    def _with_style(self, text: str) -> str:
+        """D.2 „Rückgabe“: die Stilvorgabe geht im Auftrag mit — nur die festen Sätze aus dem Setup (Anrede, Ton, Länge,
+        Humor), nie andere Verhaltens-Erweiterungen (die könnten Persönliches enthalten)."""
+        behavior = self._setup_behavior()
+        parts = [junior.prompt_block(self.settings), setup_profile.profile_text(behavior) if behavior else "", text]
+        return "\n\n".join(part for part in parts if part)    # 8.4: die Schutzregeln gehen auch an den Spezialisten
+
+    def _for_address(self, text: str) -> str:
+        """D.5: feste Meldungen in der Sie-Form, wenn im Setup „Sie“ gewählt ist (Tabelle in user_messages)."""
+        behavior = self._setup_behavior()
+        return user_messages.to_sie(text) if behavior and behavior.get("address") == "sie" else text
+
+    def _style_reminder(self) -> str:
+        """D.5: „Sie“ aus dem Setup gilt — der feste Schluss-Satz sagte sonst „nie mit „Sie““ und überstimmte das Profil."""
+        behavior = self._setup_behavior()
+        return STYLE_REMINDER_SIE if behavior and behavior.get("address") == "sie" else STYLE_REMINDER
+
+    def _personal_by_jev(self, text: str, settings: dict, require_general: bool = False) -> bool:
+        """Ziel-Architektur: der lokale Orchestrator entscheidet, was ein Spezialist sieht. Die festen Regeln
+        (fast_local_reason) fangen das Offensichtliche ohne Wartezeit ab; Jev prüft, was sie zu Groq ließen —
+        Fragen über den Nutzer ohne "ich/mein" ("Wann ist der Zahnarzttermin?") gingen sonst ohne Gedächtnis
+        hinaus. `specialists.roles.fast.jev_check: false` schaltet das ab. Antwortet Jev nicht: wie die Regeln.
+        `require_general` (Regeln sagen „vielleicht persönlich“): nur ein klares „allgemein“ lässt die Frage hinaus."""
+        if not cfg_get(settings, "specialists.roles.fast.jev_check", True):
+            return require_general
+        engine = getattr(self, "decision_engine", None)
+        if engine is None or not getattr(engine, "enabled", False):
+            return require_general
+        # Live gemessen (2026-10-22, qwen2.5:7b, 18 Fragen): "Braucht diese Nachricht persönliches Wissen …?" erkannte
+        # 0 von 8 persönlichen Fragen; die Frage nach dem fremden Menschen 17 von 18, Median 0,19 s
+        choice = engine.choose(
+            "Könnte ein fremder Mensch, der den Nutzer nicht kennt und keinen Zugriff auf seine Termine, Notizen "
+            "oder Unterhaltungen hat, diese Nachricht richtig beantworten?",
+            {"allgemein": "Ja — allgemeines Wissen: Fakten, Erklärungen, Begriffe, Witze, Uhrzeit",
+             "persoenlich": "Nein — dafür muss man das Leben des Nutzers kennen: seine Termine, Familie, Bekannten, "
+                            "Sachen, Pläne oder was vorher gesagt wurde"},
+            context=f'Nachricht: "{text[:300]}"', timeout=3,
+        )
+        if require_general:
+            return not (choice.usable and choice.option == "allgemein" and choice.confidence >= FAST_JEV_THRESHOLD)
+        return bool(choice.usable and choice.option == "persoenlich" and choice.confidence >= FAST_JEV_THRESHOLD)
 
     def _note_local_fallback(self, result: dict) -> None:
         """Beta 1.3: wurde diese Anfrage ÜBER CLAUDE beantwortet, weil Ollama
         nicht erreichbar war, sagt Trinity das einmal deutlich ("Lokales
         KI-Modell nicht verfügbar. Fallback auf Claude API aktiv."). Nicht
         doppelt, wenn der Hintergrund-Check den Ausfall schon gemeldet hat."""
+        source = str(result.get("source") or "")
+        if source.startswith("cloud-") and not result.get("fast"):
+            self._note_cloud_fallback(source.removeprefix("cloud-"))
+            return
         if result.get("source") != "claude" or "ollama_down" in self._active_notices:
             return
         try:
@@ -853,6 +1946,20 @@ class TrinityCore:
                 )
         except Exception as exc:  # noqa: BLE001 — Regel 4: eine Meldung darf nie eine Antwort verhindern
             logger.debug("Lokal-Ausfall-Meldung fehlgeschlagen: %s", exc)
+
+    def _note_cloud_fallback(self, provider: str) -> None:
+        """Nutzer-Entscheidung 2026-11-10: fällt das lokale Modell aus, antwortet im Betriebsmodell Gemischt ein
+        Cloud-Anbieter, auch auf Persönliches (ohne Gedächtnis, Namen als Platzhalter). Das bleibt so, aber nie still:
+        zu jeder solchen Antwort ein Hinweis. Ohne lokalen Fehler (Cloud zuerst, lokal aus, Vordertür) kein Hinweis."""
+        try:
+            failure = self.router.last_failure()
+            local = [f for f in (failure.get("local") or []) if f != "disabled"] if isinstance(failure, dict) else []
+            if local:
+                memory = bool(cfg_get(self.settings, "data_gate.conversation_memory", False))
+                self.notice("cloud_fallback", user_messages.cloud_fallback(provider, memory), level="warning",
+                            min_interval=0)
+        except Exception as exc:  # noqa: BLE001 — Regel 4: eine Meldung darf nie eine Antwort verhindern
+            logger.debug("Hinweis zum Cloud-Rückfall fehlgeschlagen: %s", exc)
 
     def _explain_fallback(self, result: dict) -> dict:
         """Beta 1.3: hat KEIN Modell geantwortet, steht im Chat nicht mehr
@@ -865,7 +1972,11 @@ class TrinityCore:
             if not isinstance(failure, dict):
                 return result
             explanation = user_messages.no_answer_possible(failure, self.has_claude())
-            if failure.get("claude") == "not_configured" and failure.get("local"):
+            # 2026-11-09 (BETA_TESTPLAN-Probelauf): nicht, wenn der Ollama-Ausfall schon gemeldet ist (die Erklärung
+            # nennt den Key ohnehin) oder im Betriebsmodell Lokal — dort widerspräche „Key eingeben“ der Wahl des Nutzers
+            if failure.get("claude") == "not_configured" and failure.get("local") \
+                    and "ollama_down" not in self._active_notices \
+                    and cfg_get(self.settings, "setup.operating_mode", "") != "local":
                 self.notice(
                     "api_key_missing", user_messages.API_KEY_MISSING, level="warning",
                     action=user_messages.ACTION_OPEN_SETUP, min_interval=1800,
@@ -876,6 +1987,11 @@ class TrinityCore:
             logger.debug("Fallback-Erklärung fehlgeschlagen: %s", exc)
         return result
 
+    # 2026-11-12 (Probe-Installation, echt): kam eine zweite Textnachricht, während Trinity die erste noch vorlas,
+    # liefen zwei Sprachausgaben mit je einem Mikrofon-Wächter gleichzeitig — PortAudio stürzte mit einer
+    # Zugriffsverletzung ab (Exit 0xC0000005, der Supervisor startete neu). Jetzt spricht immer nur eine Antwort.
+    _speak_lock = threading.Lock()
+
     def _speak_with_interrupt(self, text: str, speak: bool = True) -> bool:
         """`speak=False` (Zieldatei 10.1.4 POST /api/chat, siehe
         process_turn()): Text erscheint weiterhin per broadcast() im
@@ -885,13 +2001,30 @@ class TrinityCore:
         anfängt zu reden. Rührt auch den State (idle/listening/speaking)
         nicht an, damit ein Dashboard-Chat den parallel laufenden Voice
         Loop nicht durcheinanderbringt."""
-        if not speak:
+        if not speak or getattr(self, "text_only", False):
             return True
-        self._set_state("speaking")
-        stop_monitor = threading.Event()
-        interrupt_event = self.stt.monitor_for_interrupt(stop_monitor)
-        completed = self.tts.speak(text, interrupt_event=interrupt_event)
-        stop_monitor.set()
+        if getattr(self, "voice_muted", False):
+            # E.1 Stimme stumm: die Antwort steht nur im Chat, tts_done kommt trotzdem (Voice-Loop-Regel: nie einfrieren)
+            self.broadcast({"type": "tts_done", "interrupted": False, "muted": True})
+            return True
+        with self._speak_lock:
+            self._set_state("speaking")
+            stop_monitor = threading.Event()
+            # E.1 Mikrofon stumm: kein Mithören für die Unterbrechung, nur stop_speech beendet das Sprechen
+            interrupt_event = (threading.Event() if getattr(self, "mic_muted", False)
+                               else self.stt.monitor_for_interrupt(stop_monitor))
+            self._current_interrupt = interrupt_event
+            try:
+                completed = self.tts.speak(self._for_address(text), interrupt_event=interrupt_event)
+            finally:
+                stop_monitor.set()
+                self._current_interrupt = None
+        if not completed and interrupt_event is not None and interrupt_event.is_set():
+            # Testplan 2026-09-27: eine Unterbrechung war bisher nur an der Dauer von "speaking" zu
+            # erkennen (CLAUDE.md: alle State-Übergänge ins Log) — speak() liefert False auch bei einem Fehler.
+            logger.info("Beim Sprechen unterbrochen — höre wieder zu")
+            self._last_interrupted_at = time.monotonic()   # „Stopp“ gleich danach meint das Reden (presence_service)
+            self_optimize.log_event("tts_interrupted", chars=len(text))
         self.broadcast({"type": "tts_done", "interrupted": not completed})
         return completed
 
@@ -933,6 +2066,9 @@ class TrinityCore:
         return True
 
     _QUICK_REPLY_SYSTEM_PROMPT = (
+        # 2026-11-07 (Probelauf Portable, frische Instanz mit Two-Stage): ohne diesen Satz stellte sich Stufe 1 als
+        # „Ich heiße Qwen.“ vor — sie läuft bewusst ohne Vault-Kontext, also auch ohne identity.md
+        "Du bist Trinity, ein persönlicher KI-Assistent — nie Qwen, Llama oder ein anderes Modell. "
         "Antworte in GENAU EINEM sehr kurzen Satz, kein 'Gerne'/'Natürlich'/"
         "'Selbstverständlich'. Das ist nur eine kurze Sofort-Reaktion — eine "
         "ausführlichere Antwort folgt direkt danach, wiederhole dich später nicht."
@@ -961,6 +2097,8 @@ class TrinityCore:
         Stufe-2-Vollantwort)."""
         on_chunk = self._make_stream_broadcaster(stream_id) if (self.streaming_enabled and stream_id) else None
         self._answer_tls.meta = {}  # nie die verwaiste Beschriftung eines früheren Aufrufs dieses Threads übernehmen
+        quick_prompt = self._QUICK_REPLY_SYSTEM_PROMPT
+        quick_prompt += language.reply_instruction(self._reply_language(text))   # Stufe 1 in derselben Sprache
 
         if self.reflex_enabled:
             try:
@@ -968,7 +2106,7 @@ class TrinityCore:
                 if on_chunk is not None:
                     kwargs["on_chunk"] = on_chunk
                 reply = self.local.ask(
-                    self.reflex_model, self._QUICK_REPLY_SYSTEM_PROMPT, [{"role": "user", "content": text}], **kwargs
+                    self.reflex_model, quick_prompt, [{"role": "user", "content": text}], **kwargs
                 )
                 self._answer_tls.meta = self._answer_meta(f"ollama-{self.reflex_model}")
                 return reply.strip()
@@ -985,7 +2123,7 @@ class TrinityCore:
             kwargs = {"task_type": "quick"}
             if on_chunk is not None:
                 kwargs["on_chunk"] = on_chunk
-            result = self.router.ask(self._QUICK_REPLY_SYSTEM_PROMPT, [{"role": "user", "content": text}], **kwargs)
+            result = self.router.ask(quick_prompt, [{"role": "user", "content": text}], **kwargs)
             if result.get("source") == "fallback":
                 # Kein Modell hat geantwortet: die Entschuldigung ist keine Stufe-1-Antwort (sie wurde sonst
                 # angezeigt UND gesprochen) — Stufe 1 überspringen, Stufe 2 liefert die verständliche Erklärung.
@@ -1105,6 +2243,7 @@ class TrinityCore:
             "code": self.orchestrator.handle_code,
             "builder": self.orchestrator.handle_builder,
             "self_dev": self.orchestrator.handle_self_dev,
+            "challenge": self.orchestrator.handle_challenge,
             "vision": self.orchestrator.handle_vision,
             "image_gen": self.orchestrator.handle_image_gen,
             "windows": self.orchestrator.handle_windows,
@@ -1115,6 +2254,7 @@ class TrinityCore:
             "learn": self.orchestrator.handle_learn,
             "goal": self.orchestrator.handle_goal,
             "deep": self.orchestrator.handle_deep,
+            "weather": self.orchestrator.handle_weather,
         }.get(intent)
         if handler is None and isinstance(intent, str) and intent.isidentifier():
             # C2 (2026-09-26): ein von der Selbstentwicklung ergänzter Intent braucht so nur
@@ -1131,6 +2271,8 @@ class TrinityCore:
                 logger.error("Orchestrator-Handler für Intent '%s' fehlgeschlagen: %s", intent, exc)
                 text_reply = "Dabei ist etwas schiefgegangen."
 
+        if intent == "code" and isinstance(text_reply, dict) and _foreign_run(str(text_reply.get("chat") or "")):
+            text_reply = {**text_reply, "chat": self._code_without_foreign_script(text, str(text_reply["chat"]))}
         if isinstance(text_reply, dict):
             return {
                 "chat": text_reply.get("chat", ""),
@@ -1141,7 +2283,28 @@ class TrinityCore:
             }
         return {"chat": text_reply, "speech": text_reply, "action": None, "image": None, "stage": None}
 
-    def process_turn(self, text: str, speak: bool = True) -> dict:
+    def _code_without_foreign_script(self, text: str, chat: str) -> str:
+        """Fähigkeiten-Lauf 2026-10-31 (echt, c02): „Dieser Code berechnet … Hier ist eine详细的解释已省略…“ — qwen2.5:7b
+        wechselte in der Code-Erklärung ins Chinesische; die Kürzung galt bisher nur im Gesprächsweg. Wie dort: bis
+        zum letzten ganzen Satz davor; bleibt nichts, ein zweiter Versuch mit dem Rückfallmodell (llm_routing.
+        decision), sonst die ehrliche Meldung."""
+        cut = _cut_foreign_script(text, chat)
+        if cut:
+            logger.info("Code-Antwort wechselte ins Chinesische — gekürzt: %r", chat[len(cut):][:80])
+            return cut
+        try:
+            with interactive_turn():
+                retry = self.router.ask(CODE_SYSTEM_PROMPT, [{"role": "user", "content": text}], task_type="decision")
+            again = str((retry or {}).get("text") or "").strip()
+        except Exception as exc:  # noqa: BLE001 — Regel 4
+            logger.info("Zweiter Versuch für die Code-Antwort fehlgeschlagen: %s", exc)
+            again = ""
+        if again and (retry or {}).get("source") != "fallback" and _cut_foreign_script(text, again) == again:
+            return again
+        reply = user_messages.FOREIGN_SCRIPT_ANSWER
+        return user_messages.to_english(reply) if self._reply_language(text) == language.ENGLISH else reply
+
+    def process_turn(self, text: str, speak: bool = True, attachments: list | None = None) -> dict:
         """
         Gemeinsamer Pfad für Voice Loop + Text-Turn + Dashboard-Chat:
         klassifiziert den Intent (chat/remember/code/builder/windows/email/
@@ -1164,8 +2327,32 @@ class TrinityCore:
         wurde, damit das HUD alle drei gleich anzeigen kann. Two-Stage-
         Antworten broadcasten ihre eigenen Nachrichten selbst (siehe
         `_run_two_stage_turn`), pro Sprech-Häppchen eine.
+
+        `attachments` (2026-10-27): angehängte Dateien als WS-Nutzlast — dann ist die Nachricht eine Frage zur
+        Datei (siehe _process_file_turn). Ist noch eine Datei aus einem früheren Zug aktiv, beantwortet
+        _run_attachment_turn jede Chat-Frage mit ihr; Befehle laufen wie immer.
         """
+        self._windows_fallback_text = None
+        self._turn_counter += 1
+        if attachments:
+            result = self._process_file_turn(text, attachments, speak)
+            self._after_turn(text, "file", result, source="file", attachments=attachments)
+            return result
+        self._wake_cycle()
         self.broadcast({"type": "message", "role": "user", "text": text})
+        # Sprache dieses Gesprächs für Stimme und Rückmeldungen: kurze Antworten ("Eight legs.", "Spotify
+        # geöffnet.") verraten ihre Sprache nicht bzw. kommen aus festen deutschen Texten
+        turn_language = self._reply_language(text)
+        self._conversation_language = turn_language
+        self.tts.turn_language = turn_language
+        # feste Meldungen gibt es deutsch und englisch — andere Sprachen bekommen die englische (2026-11-12)
+        self.orchestrator.turn_language = language.fixed_message_language(turn_language)
+        self._note_missing_voice(turn_language)
+        # 2026-10-31 (Presence-Schicht): „Stopp“, „Pause“, „Weiter“, „Wie weit bist du?“ — nur solange Aufgaben
+        # im Hintergrund laufen; sonst nimmt jeder Satz den Weg wie bisher
+        control = self._task_control(text, turn_language)
+        if control is not None:
+            return self._finish_control_turn(text, control, speak)
         intent = classify_intent(text)
         if intent != "chat":
             # Jev (2026-09-25): bei LANGEN Nachrichten prüft die DecisionEngine mit
@@ -1179,7 +2366,49 @@ class TrinityCore:
             except Exception as exc:  # noqa: BLE001 — Regel 4: im Zweifel der Stichwort-Treffer
                 logger.debug("Intent-Prüfung fehlgeschlagen: %s", exc)
 
-        if intent == "chat":
+        crisis = junior.enabled(self.settings) and junior.self_harm_signal(text)
+        if crisis:
+            intent = "chat"                    # 8.4: nie Recherche, nie ein Befehl — Trinity antwortet selbst, lokal
+        outcome = None
+        if junior.blocked_intent(self.settings, intent):
+            intent, outcome = "junior_blocked", self._junior_blocked_outcome(text)
+        elif intent == "self_dev" and not self.self_dev.enabled and parse_extension_wish(text) is not None:
+            # Probe-Installation 12.11.: Trinity sagte „Ich entwerfe die Erweiterung“ und meldete gleich danach, die
+            # Selbstentwicklung sei aus (Standard neuer Installationen). Jetzt sagt sie es sofort und startet nichts.
+            reply = self._for_address(user_messages.SELF_DEV_DISABLED)
+            if self._reply_language(text) == language.ENGLISH:
+                reply = user_messages.to_english(user_messages.SELF_DEV_DISABLED)
+            intent, outcome = "self_dev_off", {"chat": reply, "speech": reply, "action": None, "image": None, "stage": None}
+        elif intent != "chat":
+            # 2026-10-31: was spürbar dauert (Recherche, Code, Bild, Bildschirm, Projektion), läuft als Aufgabe im
+            # TaskManager — kommt das Ergebnis schnell, steht es wie bisher in dieser Antwort, sonst sagt Trinity
+            # „dauert einen Moment“ und ist sofort wieder ansprechbar (_maybe_delegate)
+            outcome = self._maybe_delegate(text, intent, speak)
+            if outcome is None:
+                outcome = self._handle_orchestrated_intent(text, intent)
+            if intent == "windows" and outcome.get("chat") in WINDOWS_NO_TARGET_REPLIES:
+                # Live-Test 2026-10-27 (echt): „Zeig mir ein Beispiel.“, „Kopiere nicht einfach Antworten …“ — das
+                # Stichwort traf, aber der Satz nennt kein Programm, keine Seite, keine Datei. Kein Befehl, sondern ein
+                # Gespräch: Trinity antwortet, statt „Diesen Windows-Befehl kann ich noch nicht ausführen“ zu sagen.
+                logger.info("Windows-Stichwort ohne Ziel — als Gespräch beantwortet: %r", text[:80])
+                intent, outcome = "chat", None
+                # über den Text, nicht thread-lokal: Stufe 2 der Zwei-Stufen-Antwort läuft in einem eigenen Thread
+                self._windows_fallback_text = text
+
+        if intent == "chat" and text != self._windows_fallback_text:
+            # 2026-11-07: Skill-Erweiterung (Zieldatei 5.2, Typ 3) — nur, wenn kein eingebauter Befehl traf
+            skill_outcome = self._extension_skill(text)
+            if skill_outcome is not None and "route" in skill_outcome:
+                intent, routed_text = skill_outcome["route"]
+                if junior.blocked_intent(self.settings, intent):
+                    intent, outcome = "junior_blocked", self._junior_blocked_outcome(text)
+                else:
+                    outcome = (self._maybe_delegate(routed_text, intent, speak)
+                               or self._handle_orchestrated_intent(routed_text, intent))
+            elif skill_outcome is not None:
+                intent, outcome = "extension", skill_outcome
+
+        if intent == "chat" and not crisis:           # 8.4: aus einem Krisengespräch wird nie ein Gedächtnis-Fakt
             # Zieldatei Block 2 (KERN): automatische Fakt-Extraktion, getrennt
             # vom expliziten "remember"-Intent. Läuft in einem Hintergrund-
             # Thread — ein zusätzlicher LLM-Call hier darf die eigentliche
@@ -1193,12 +2422,17 @@ class TrinityCore:
             ).start()
 
         if intent != "chat":
-            outcome = self._handle_orchestrated_intent(text, intent)
             chat_reply, speech_reply = outcome["chat"], outcome["speech"]
-            self_optimize.log_interaction(text, chat_reply, intent=intent, source="orchestrator")
+            # Übergabe an den Hintergrund: die Nachricht trägt die task_id, das Ergebnis kommt später mit derselben
+            task_fields = {key: outcome[key] for key in ("task_id", "task_type") if outcome.get(key)}
+            if task_fields:
+                self_optimize.log_interaction(text, chat_reply, intent=intent, source="orchestrator",
+                                              meta={"task_id": task_fields["task_id"], "background": True})
+            else:
+                self_optimize.log_interaction(text, chat_reply, intent=intent, source="orchestrator")
             self.memory.log_message("user", text)
             self.memory.log_message("trinity", chat_reply)
-            self.broadcast({"type": "message", "role": "trinity", "text": chat_reply})
+            self.broadcast({"type": "message", "role": "trinity", "text": chat_reply, **task_fields})
             if intent == "builder":
                 # Zieldatei Block 8 (KERN) "öffne/schließe Builder" — der
                 # Orchestrator kennt Electron nicht, dieser Broadcast schaltet
@@ -1210,35 +2444,20 @@ class TrinityCore:
                 # 2026-09-08) — dies ist jetzt der einzige Weg (neben dem
                 # rohen WS `type:'trigger_self_dev'`), einen Selbstent-
                 # wicklungs-Zyklus auszulösen. Nicht-blockierend, identisch
-                # zum WS-Pfad, siehe trigger_self_dev_cycle().
-                threading.Thread(target=self.trigger_self_dev_cycle, daemon=True).start()
-            if intent == "image_gen" and outcome.get("image") is not None:
-                # Langzeit-Ziel "Bild-Generierung" — eigener Broadcast-Typ
-                # statt das Bild in den Text zu quetschen (app.js rendert
-                # ausschließlich textContent, siehe Sicherheits-Tests für
-                # index.html/shell.html/display.html). Zusätzlich als
-                # `stage`-Inhalt (Bildschirm 2, siehe Ambient Display) —
-                # zeigt sich dort nur, wenn die Display tatsächlich läuft
-                # und im stage-Modus ist, sonst folgenlos.
-                image = outcome["image"]
-                self.broadcast({
-                    "type": "image", "role": "trinity",
-                    "data_url": image.data_url, "prompt": image.prompt,
-                })
-                self.broadcast({
-                    "type": "stage", "action": "show", "kind": "image",
-                    "src": image.path, "title": image.prompt,
-                })
-            if intent == "stage" and outcome.get("stage") is not None:
-                # Langzeit-Ziel Ambient Display, Modus "stage" (siehe
-                # orchestrator.py handle_stage()) — URL/Vault-Notiz statt
-                # eines generierten Bildes (das läuft über den image_gen-Fall
-                # oben). Folgenlos, falls keine Display läuft (kein
-                # verbundener Client hört auf `type:'stage'`).
-                self.broadcast({"type": "stage", **outcome["stage"]})
+                # zum WS-Pfad, siehe trigger_self_dev_cycle(). Seit 2026-10-31 als Aufgabe im TaskManager.
+                wish = parse_extension_wish(text)      # 2026-11-12: „Bau dir eine Erweiterung, die …“
+                if wish is None or len(wish.split()) >= EXTENSION_WISH_MIN_WORDS:
+                    self._start_self_dev_task(wish=wish)
+            if intent == "challenge":
+                # 2026-10-23: Trainingslager — dauert Minuten, läuft wie die Selbstentwicklung im Hintergrund
+                self._start_challenge_task()
+            self._apply_outcome_effects(intent, outcome)
             completed = self._speak_with_interrupt(speech_reply, speak=speak)
-            result = {"reply": chat_reply, "source": "orchestrator", "interrupted": not completed}
-        elif self._should_two_stage(text, intent):
+            result = {"reply": chat_reply, "source": "orchestrator", "interrupted": not completed, **task_fields}
+        elif self._attachments.active and self._turn_uses_the_file(text):
+            result = self._run_attachment_turn(text, speak)
+        elif self._should_two_stage(text, intent) and text != self._windows_fallback_text:
+            # (ein Windows-Rückfall nimmt den einstufigen Weg: nur so lässt sich eine behauptete PC-Aktion ersetzen)
             result = self._run_two_stage_turn(text, classify_task_type(text), speak=speak)
         else:
             # Block A1: auch der einstufige Pfad (reasoning/decision/research/
@@ -1259,7 +2478,591 @@ class TrinityCore:
             result = {"reply": stage_result["text"], "source": stage_result["source"], "interrupted": not completed}
 
         self.last_source = result.get("source")
+        self._after_turn(text, intent, result)
         return result
+
+    # ------------------------------------------------------------------
+    # Builder Projection System (2026-10-29, Nutzer-Auftrag)
+    # ------------------------------------------------------------------
+    # Befehle mit eigener Rückmeldung — dort gibt es nichts nachzuzeigen (project/stage/image_gen projizieren selbst)
+    AUTO_PROJECT_SKIP_INTENTS = frozenset({
+        "project", "stage", "image_gen", "builder", "windows", "self_dev", "challenge", "remember", "goal", "learn",
+        "deep", "task_control",
+    })
+    _IMAGE_NAME_RE = re.compile(r"\.(?:png|jpe?g|webp|gif)$", re.IGNORECASE)
+
+    def _after_turn(self, user_text: str, intent: str, result: dict, source: str = "chat",
+                    attachments: list | None = None) -> None:
+        """Merkt die Antwort für „zeig das auf dem Bildschirm“ und startet die automatische Projektion
+        (Orchestrator._auto_project) in einem eigenen Thread — der Voice Loop wartet nie darauf. Ohne verbundenes
+        Display, mit `projection.auto: false` oder bei Befehlen passiert nichts."""
+        if self._tour_wait and tour.matches(self._tour_wait, intent):
+            self._tour_event.set()       # Kurztour: der Nutzer hat den verlangten Zug gemacht
+        if (result or {}).get("task_id"):
+            return       # „dauert einen Moment“ — gemerkt und projiziert wird das Ergebnis, wenn es kommt (2026-10-31)
+        reply = str((result or {}).get("reply") or "")
+        orchestrator = self.orchestrator
+        if intent not in ("project", "stage") and callable(getattr(orchestrator, "remember_answer", None)):
+            orchestrator.remember_answer(reply)
+        projection = getattr(self, "projection", None)
+        if projection is None or not (projection.enabled and projection.auto) or not projection.display_connected():
+            return
+        if intent in self.AUTO_PROJECT_SKIP_INTENTS:
+            return
+        images, file_name = [], ""
+        for item in attachments or []:
+            if not isinstance(item, dict):
+                continue
+            name = file_attachments.safe_name(item.get("name"))
+            file_name = file_name or name
+            if self._IMAGE_NAME_RE.search(name) and isinstance(item.get("data"), str):
+                images.append(item["data"])
+        if not reply.strip() and not images:
+            return
+        context = {"user_text": user_text, "intent": intent, "source": source, "images": images,
+                   "file_name": file_name}
+
+        def run() -> None:
+            try:
+                asyncio.run(orchestrator._auto_project(reply, context))
+            except Exception as exc:  # noqa: BLE001 — Regel 4
+                logger.debug("Automatische Projektion übersprungen: %s", exc)
+
+        threading.Thread(target=run, name="projection-auto", daemon=True).start()
+
+    def _apply_outcome_effects(self, intent: str, outcome: dict) -> None:
+        """Was ein Befehl außer Text noch zeigt (Bild, Bühne) — im Zug und bei der Zustellung eines Ergebnisses aus
+        dem Hintergrund gleich."""
+        if intent == "image_gen" and outcome.get("image") is not None:
+            # Langzeit-Ziel "Bild-Generierung" — eigener Broadcast-Typ
+            # statt das Bild in den Text zu quetschen (app.js rendert
+            # ausschließlich textContent, siehe Sicherheits-Tests für
+            # index.html/shell.html/display.html). Seit 2026-10-29 zusätzlich
+            # als Projektion aufs Display (Builder Projection System, ersetzt
+            # den früheren `stage`-Broadcast) — ohne Display folgenlos.
+            image = outcome["image"]
+            self.broadcast({
+                "type": "image", "role": "trinity",
+                "data_url": image.data_url, "prompt": image.prompt,
+            })
+            shown = self.projection.project("image", getattr(image, "path", None) or image.data_url,
+                                            title=image.prompt, caption="lokal generiert", origin="image_gen")
+            self.orchestrator.remember_image(shown["data"] if shown else image.data_url)
+        if intent == "stage" and outcome.get("stage") is not None:
+            # Langzeit-Ziel Ambient Display, Modus "stage" (siehe
+            # orchestrator.py handle_stage()) — URL/Vault-Notiz statt
+            # eines generierten Bildes (das läuft über den image_gen-Fall
+            # oben). Folgenlos, falls keine Display läuft (kein
+            # verbundener Client hört auf `type:'stage'`).
+            self.broadcast({"type": "stage", **outcome["stage"]})
+
+    # ------------------------------------------------------------------
+    # Presence Layer + Worker Layer (2026-10-31, Nutzer-Auftrag)
+    # ------------------------------------------------------------------
+    _BACKGROUND_STEPS = {"codegen": "Schreibe Code", "image_gen": "Male das Bild", "vision": "Schaue auf den Bildschirm",
+                         "projection": "Bereite die Anzeige vor", "research": "Recherche startet"}
+
+    def _presence_busy(self) -> bool:
+        """Läuft gerade ein Zug (oder steht eine Ansage an)? Dann erzählt die Presence-Schicht noch nichts."""
+        return self.state in ("thinking", "speaking") or self._text_turns > 0 or self._has_pending_speech()
+
+    def _task_update_message(self) -> dict:
+        return {"type": "task_update", "tasks": self.task_manager.snapshot()}
+
+    def _goal_broadcast(self, message: dict) -> None:
+        """GoalAgent sendet über diesen Weg ans HUD; ein neuer Vorschlag ist eine Ziel-Erinnerung (E.7) im Verlauf.
+        Genehmigt wird weiter nur über die Karte bzw. Telegram-Knöpfe — der Verlaufseintrag hat keinen Knopf."""
+        self.broadcast(message)
+        if message.get("type") == "goal_proposal":
+            self.log_event(f"goal-{message.get('slug', '')}",
+                           f"Ziel „{message.get('goal_title', '')}“: Vorschlag „{message.get('title', '')}“ wartet auf Freigabe",
+                           priority="normal")
+
+    def _on_task_event(self, event: str, status) -> None:
+        # Start/Ende/Pause sofort ans HUD, Fortschritt im 2-s-Takt (_task_update_loop)
+        if event in ("started", "finished", "paused", "resumed"):
+            self.broadcast(self._task_update_message())
+        outcome = {"completed": ("fertig", "ok"), "failed": ("fehlgeschlagen", "warning"),
+                   "cancelled": ("abgebrochen", "info")}.get(getattr(status, "status", None))
+        if event == "finished" and outcome:
+            # E.7: Aufgabenstatus im Verlauf; Name gekürzt, nie das Ergebnis selbst
+            name = str(getattr(status, "description", "") or "Aufgabe")[:120]
+            self.log_event(f"task-{getattr(status, 'task_type', '') or 'aufgabe'}", f"{name} {outcome[0]}", level=outcome[1])
+
+    def _task_control(self, text: str, turn_language: str) -> dict | None:
+        presence = getattr(self, "presence", None)
+        if presence is None or not presence.enabled:
+            return None
+        just_interrupted = time.monotonic() - self._last_interrupted_at < 4.0
+        try:
+            return presence.control_command(text, english=turn_language == language.ENGLISH,
+                                            just_interrupted=just_interrupted)
+        except Exception as exc:  # noqa: BLE001 — Regel 4: im Zweifel der normale Weg
+            logger.warning("Steuerbefehl für Hintergrund-Aufgaben nicht ausgewertet: %s", exc)
+            return None
+
+    def _finish_control_turn(self, text: str, control: dict, speak: bool) -> dict:
+        reply = control["text"]
+        self_optimize.log_interaction(text, reply, intent="task_control", source="presence",
+                                      meta={"action": control["action"], "task_ids": control.get("task_ids", [])})
+        self.memory.log_message("user", text)
+        self.memory.log_message("trinity", reply)
+        self.broadcast({"type": "message", "role": "trinity", "text": reply})
+        self.broadcast(self._task_update_message())
+        # „Stopp“ gleich nach einer Unterbrechung: Trinity schweigt, statt erneut zu reden
+        completed = self._speak_with_interrupt(reply, speak=speak) if control["action"] != "silence" else True
+        result = {"reply": reply, "source": "presence", "interrupted": not completed}
+        self.last_source = "presence"
+        self._after_turn(text, "task_control", result)
+        return result
+
+    def _maybe_delegate(self, text: str, intent: str, speak: bool) -> dict | None:
+        """Startet den Auftrag als Hintergrund-Aufgabe und wartet kurz (`presence.inline_wait_seconds`). Ist er bis
+        dahin fertig, kommt das Ergebnis wie bisher als Antwort dieses Zugs; sonst übernimmt die Presence-Schicht
+        (Antwort: „dauert einen Moment …“, das Ergebnis kommt später mit derselben task_id). Ohne Stimme
+        (Dashboard, Trinity Connect — dort gibt es keinen Weg für eine spätere Nachricht) wartet der Zug bis
+        `presence.sync_wait_seconds`. None: kein Hintergrund-Auftrag."""
+        presence = getattr(self, "presence", None)
+        if presence is None or not presence.enabled:
+            return None
+        try:
+            job = self.orchestrator.background_job(text, intent, presence.background_intents)
+        except Exception as exc:  # noqa: BLE001 — Regel 4: dann im Zug wie bisher
+            logger.debug("Hintergrund-Prüfung für %s fehlgeschlagen: %s", intent, exc)
+            return None
+        if job is None:
+            return None
+        turn_language = self.orchestrator.turn_language or language.GERMAN
+        task_id = self.task_manager.start_thread_task(
+            job["task_type"], lambda tid: self._run_background_intent(tid, text, intent), job["description"],
+            announce=False, pausable=bool(job.get("pausable")), language=turn_language, origin_text=text,
+            meta={"intent": intent, "subject": job.get("subject", ""), "turn": self._turn_counter},
+        )
+        wait = presence.inline_wait_seconds if speak else presence.sync_wait_seconds
+        finished = self.task_manager.wait(task_id, wait)
+        if finished is not None or not self.task_manager.handoff(task_id):
+            return self._outcome_from_status(self.task_manager.get_status(task_id))
+        logger.info("Auftrag läuft im Hintergrund weiter (%s, %s): %r", job["task_type"], task_id, text[:80])
+        ack = presence.ack_text(job["task_type"], job.get("subject", ""), english=turn_language == language.ENGLISH)
+        return {"chat": ack, "speech": ack, "action": None, "image": None, "stage": None,
+                "task_id": task_id, "task_type": job["task_type"]}
+
+    def _run_background_intent(self, task_id: str, text: str, intent: str) -> dict:
+        """Der Worker einer übergebenen Aufgabe: derselbe Handler wie im Zug, die Recherche mit Zwischenstand
+        (dort sind auch Pause und Abbruch möglich). Gesprochen wird hier nie — das macht die Presence-Schicht."""
+        manager = self.task_manager
+        status = manager.get_status(task_id)
+        task_type = status.task_type if status is not None else intent
+        if intent == "research":
+            def progress(step: str, fraction: float | None = None) -> None:
+                manager.set_progress(task_id, fraction, step)
+                manager.checkpoint(task_id)
+
+            manager.set_progress(task_id, 0.05, self._BACKGROUND_STEPS["research"])
+            try:
+                with interactive_turn():
+                    raw = self.orchestrator.handle_research(text, progress=progress)
+            except TaskCancelled:
+                raise
+            except Exception as exc:  # noqa: BLE001 — Regel 4
+                logger.error("Recherche im Hintergrund fehlgeschlagen: %s", exc)
+                raw = "Dabei ist etwas schiefgegangen."
+            if isinstance(raw, dict):
+                chat, speech = str(raw.get("chat") or ""), str(raw.get("speech") or raw.get("chat") or "")
+            else:
+                chat = speech = str(raw or "")
+            return {"chat": chat, "speech": speech, "action": None, "image": None, "stage": None}
+        manager.set_progress(task_id, current_step=self._BACKGROUND_STEPS.get(task_type, "Arbeite"), indeterminate=True)
+        return self._handle_orchestrated_intent(text, intent)
+
+    @staticmethod
+    def _outcome_from_status(status) -> dict:
+        if status is not None and status.status == COMPLETED and isinstance(status.result, dict):
+            result = status.result
+            return {"chat": str(result.get("chat") or ""), "speech": str(result.get("speech") or result.get("chat") or ""),
+                    "action": result.get("action"), "image": result.get("image"), "stage": result.get("stage")}
+        message = "Okay, abgebrochen." if status is not None and status.status == CANCELLED else \
+            "Dabei ist etwas schiefgegangen."
+        return {"chat": message, "speech": message, "action": None, "image": None, "stage": None}
+
+    def _deliver_background_result(self, status) -> str:
+        """Die Presence-Schicht stellt ein Ergebnis aus dem Hintergrund zu: Chat (mit task_id, `task_final`),
+        Bild/Bühne, Gedächtnis, interactions.json (Regel 3), automatische Projektion. Gibt den Satz zum Sprechen
+        zurück — sprechen tut die Presence-Schicht (über say_when_idle, nie ins offene Mikrofon)."""
+        outcome = status.result if isinstance(status.result, dict) else {"chat": str(status.result or "")}
+        chat = str(outcome.get("chat") or "")
+        speech = str(outcome.get("speech") or chat)
+        intent = str(status.meta.get("intent") or status.task_type)
+        self_optimize.log_interaction(status.origin_text, chat, intent=intent, source="orchestrator",
+                                      meta={"task_id": status.task_id, "background": True,
+                                            "seconds": round(status.seconds(), 1), "status": status.status})
+        self.memory.log_message("trinity", chat)
+        self.broadcast({"type": "message", "role": "trinity", "text": chat, "task_id": status.task_id,
+                        "task_type": status.task_type, "task_final": True})
+        if status.status == COMPLETED:
+            try:
+                self._apply_outcome_effects(intent, outcome)
+            except Exception as exc:  # noqa: BLE001 — Regel 4: der Text ist schon da
+                logger.warning("Bild/Bühne zum Ergebnis nicht gezeigt: %s", exc)
+            self._after_turn(status.origin_text, intent, {"reply": chat})
+        return speech
+
+    def _self_dev_stage(self, label: str, fraction: float | None = None) -> None:
+        """Zwischenstand der Selbstentwicklung — nur innerhalb einer Aufgabe; dort auch Pause/Abbruch."""
+        from backend.services.task_manager import current_task_id
+
+        task_id = current_task_id()
+        if task_id is None:
+            return
+        self.task_manager.set_progress(task_id, fraction, label)
+        self.task_manager.add_update(task_id, label)
+        self.task_manager.checkpoint(task_id)
+
+    def _junior_blocked_outcome(self, text: str) -> dict:
+        reply = junior.BLOCKED_REPLY_EN if self._reply_language(text) == language.ENGLISH else junior.BLOCKED_REPLY
+        return {"chat": reply, "speech": reply, "action": None, "image": None, "stage": None}
+
+    def _start_self_dev_task(self, wish: str | None = None) -> None:
+        presence = getattr(self, "presence", None)
+        if presence is None or not presence.enabled:
+            threading.Thread(target=self.trigger_self_dev_cycle, kwargs={"wish": wish}, daemon=True).start()
+            return
+        self.task_manager.start_thread_task(
+            "self_develop", lambda tid: self.trigger_self_dev_cycle(wait=True, wish=wish), "Selbstentwicklung",
+            announce=False, pausable=True, meta={"subject": ""},
+        )
+
+    def _start_challenge_task(self) -> None:
+        presence = getattr(self, "presence", None)
+        if presence is None or not presence.enabled:
+            threading.Thread(target=self.trigger_challenge_cycle, daemon=True).start()
+            return
+        # Der Lauf ist ein eigener Prozess im Sandkasten — mittendrin anhalten geht nicht
+        self.task_manager.start_thread_task(
+            "challenge", lambda tid: self.trigger_challenge_cycle(), "Trainingslager", announce=False,
+            cancellable=False, pausable=False, meta={"subject": ""},
+        )
+
+    def _handle_projection_control(self, msg_type: str, projection_id: str) -> None:
+        if msg_type == "projection_next":
+            self.projection.next()
+        elif msg_type == "projection_show":
+            self.projection.show(projection_id)
+        elif msg_type == "projection_remove":
+            self.projection.remove(projection_id)
+        else:
+            self.projection.clear()
+
+    def _projection_nodes(self) -> list[dict]:
+        """Was die Builder-Liste im Display zum Anklicken anbietet: die Knoten des Struktur-Graphen (Dienste,
+        Agenten, Modelle, Speicher), die Python-Dateien der Agenten/Dienste und der Vault (Ordner + neueste Notizen)."""
+        groups: list[dict] = []
+        try:
+            nodes = self.graph_state.snapshot().get("nodes", [])
+        except Exception as exc:  # noqa: BLE001 — Regel 4
+            logger.debug("Graph für die Builder-Liste nicht verfügbar: %s", exc)
+            nodes = []
+        buckets: dict[str, list] = {}
+        for node in nodes:
+            buckets.setdefault(str(node.get("bucket") or "?"), []).append({
+                "id": node.get("id"), "label": node.get("label") or node.get("id"), "node_type": node.get("type", ""),
+                "state": node.get("state", ""),
+            })
+        groups += [{"name": name, "nodes": items} for name, items in buckets.items()]
+        root = config_module.PROJECT_ROOT
+        files = []
+        for folder in ("backend/agents", "backend/services"):
+            for path in sorted((root / folder).glob("*.py")):
+                if path.name.startswith("_"):
+                    continue
+                rel = path.relative_to(root).as_posix()
+                files.append({"id": f"file:{rel}", "label": path.name, "node_type": "file", "path": rel})
+        groups.append({"name": "DATEIEN", "nodes": files})
+        vault = self.memory.vault_path
+        if vault is not None and Path(vault).is_dir():
+            vault_nodes = [{"id": "vault_root", "label": "Vault-Übersicht", "node_type": "folder"}]
+            try:
+                folders = sorted(p.name for p in Path(vault).iterdir()
+                                 if p.is_dir() and not p.name.startswith(".") and p.name != "rag_index")
+            except OSError:
+                folders = []
+            vault_nodes += [{"id": f"vault:{name}", "label": f"{name}/", "node_type": "folder"} for name in folders]
+            for note in self._memory_info().get("recent_notes", [])[:8]:
+                vault_nodes.append({"id": f"vault:{note['path']}", "label": note["path"].split("/")[-1],
+                                    "node_type": "note"})
+            groups.append({"name": "VAULT", "nodes": vault_nodes})
+        return groups
+
+    # ------------------------------------------------------------------
+    # Dateien im Chat (2026-10-27, Nutzer-Auftrag; attachments.py)
+    # ------------------------------------------------------------------
+    def clear_attachments(self) -> None:
+        if self._attachments.clear():
+            logger.info("Angehängte Datei aus dem Gespräch entfernt")
+        self._broadcast_attachments()
+
+    def _broadcast_attachments(self) -> None:
+        """Das HUD zeigt die aktive Datei als Chip (mit ✕) — nur Name, Art, Größe, nie der Inhalt."""
+        self.broadcast({"type": "attachments", "items": self._attachments.summary()})
+
+    def _process_file_turn(self, text: str, attachments: list, speak: bool) -> dict:
+        """2026-10-31: das Lesen und Beantworten steht als Aufgabe „Datei-Analyse“ in der Aufgaben-Leiste (läuft
+        weiter in diesem Zug — eine getippte Nachricht hat ihren eigenen Thread, der Voice Loop wartet nie darauf)."""
+        names = ", ".join(file_attachments.safe_name(item.get("name")) for item in attachments
+                          if isinstance(item, dict))[:80]
+        with self.task_manager.track("file_analysis", f"Datei-Analyse: {names}" if names else "Datei-Analyse",
+                                     origin_text=text, meta={"subject": names}):
+            return self._read_and_answer_files(text, attachments, speak)
+
+    def _read_and_answer_files(self, text: str, attachments: list, speak: bool) -> dict:
+        """Eine Nachricht MIT Datei ist eine Frage zur Datei: kein Stichwort im getippten Text (und erst recht
+        keins IN der Datei — „Öffne …“, „Merk dir …“) löst einen Befehl aus. Ohne getippten Text fasst Trinity
+        die Datei zusammen. In Chat, Sitzung und Logs steht nur der Platzhalter („📎 name (12 KB)“)."""
+        typed = (text or "").strip()
+        shown_files = [
+            file_attachments.placeholder(
+                file_attachments.safe_name(item.get("name")),
+                item.get("size") if isinstance(item.get("size"), int) else len(str(item.get("data") or "")) * 3 // 4,
+            )
+            for item in attachments if isinstance(item, dict)
+        ]
+        shown = "\n".join([typed, *shown_files]) if typed else "\n".join(shown_files)
+        self.broadcast({"type": "message", "role": "user", "text": shown})
+        turn_language = self._reply_language(typed) if typed else getattr(self, "_conversation_language",
+                                                                            language.GERMAN)
+        self._conversation_language = turn_language
+        self.tts.turn_language = turn_language
+        self.orchestrator.turn_language = language.fixed_message_language(turn_language)
+        self._note_missing_voice(turn_language)
+
+        files, problems = file_attachments.decode_payloads(attachments, self.settings)
+        read = [file_attachments.read_attachment(name, data, self.settings, stt=self.stt) for name, data in files]
+        for att in read:
+            if att.scan_images:
+                self._recognize_scanned_pdf(att)
+        if any(att.kind == "audio" for att in read) and not self.voice_loop_enabled:
+            # Live-Test 2026-10-27 (echt): Whisper medium belegte nach einer Audiodatei 3 GB mehr und blieb geladen —
+            # ohne Voice Loop braucht ihn niemand weiter
+            unload = getattr(self.stt, "unload_model", None)
+            if callable(unload):
+                unload()
+        problems += [f"{att.name}: {att.error}" for att in read if att.error]
+        usable = [att for att in read if att.usable]
+        if usable:
+            self._earlier_file_talk.extend(self._file_talk)
+            self._file_talk = []
+            self._attachments.set(usable)
+            self._broadcast_attachments()
+            logger.info("Datei(en) im Chat: %s", ", ".join(f"{a.name} ({a.kind}, {a.chars} Zeichen)" for a in usable))
+        if problems:
+            problem_text = "Das konnte ich nicht lesen — " + " ".join(problems)
+            if not usable:
+                self_optimize.log_interaction(shown, problem_text, intent="attachment", source="orchestrator")
+                self.memory.log_message("user", shown)
+                self.memory.log_message("trinity", problem_text)
+                self.broadcast({"type": "message", "role": "trinity", "text": problem_text})
+                completed = self._speak_with_interrupt(problem_text, speak=speak)
+                self.last_source = "orchestrator"
+                return {"reply": problem_text, "source": "orchestrator", "interrupted": not completed}
+            self.broadcast({"type": "message", "role": "trinity", "text": problem_text})
+        if not typed:
+            typed = (file_attachments.DEFAULT_QUESTION_EN if turn_language == language.ENGLISH
+                     else file_attachments.DEFAULT_QUESTION)
+        self._answer_tls.fresh_files = [att.name for att in usable]       # für _local_file_answer, nur dieser Zug
+        try:
+            return self._run_attachment_turn(typed, speak, logged_user=shown)
+        finally:
+            self._answer_tls.fresh_files = None
+
+    def _file_talk_texts(self) -> frozenset:
+        """Tagestest-Befund „datei-als-nutzerinfo“ (2026-10-30): alle Wortwechsel über Dateien von heute (dieser Lauf) —
+        MemoryService beschriftet sie im Kontext, damit Datei-Inhalte nicht als Aussagen über den Nutzer gelten."""
+        return frozenset([*getattr(self, "_file_talk", []), *getattr(self, "_earlier_file_talk", [])])
+
+    def _turn_uses_the_file(self, text: str) -> bool:
+        """Läuft diese Chat-Frage über die Datei im Gespräch? Eine Frage, die für sich steht („Wie viele Kontinente gibt
+        es?“), nimmt den normalen Weg (Groq-Schnellweg) und verbraucht dabei einen Datei-Zug; eine, die ausdrücklich
+        auf die Datei zeigt, hält sie wieder `keep_turns` Züge im Gespräch (attachments.about_files/refers_to_files)."""
+        items = self._attachments.peek()
+        if not file_attachments.about_files(text, items):
+            self._attachments.use()
+            self._broadcast_attachments()
+            logger.info("Frage ohne Bezug zur Datei — normaler Weg: %r", text[:80])
+            return False
+        if file_attachments.refers_to_files(text, items):
+            self._attachments.renew()
+        return True
+
+    def _run_attachment_turn(self, text: str, speak: bool, logged_user: str | None = None) -> dict:
+        stream_id = self._stream_id() if self.streaming_enabled else None
+        on_chunk = self._make_stream_broadcaster(stream_id) if stream_id else None
+        answer = self._attachment_answer(text, on_chunk, logged_user or text)
+        answer_meta = self._take_answer_meta()
+        if stream_id:
+            self.broadcast({"type": "stream_chunk", "stream_id": stream_id, "text": "", "done": True})
+        self._broadcast_trinity_message(answer["text"], stream_id=stream_id, meta=answer_meta)
+        self._broadcast_attachments()                       # ein Zug weniger — oder die Datei ist jetzt weg
+        completed = self._speak_with_interrupt(answer["text"], speak=speak)
+        self.last_source = answer.get("source")
+        return {"reply": answer["text"], "source": answer["source"], "interrupted": not completed}
+
+    def _attachment_answer(self, text: str, on_chunk, logged_user: str) -> dict:
+        """Kleine Dateien liest das lokale Modell ganz (mit Gedächtnis, ohne Groq und ohne Cloud-Rückfall — die
+        Datei steckt im System-Prompt). Größere gehen durch die Datenschleuse zu Gemini (Nutzer-Entscheidung
+        2026-10-27); geht das nicht, liest das lokale Modell die passenden Stellen und sagt das dazu. Bilder
+        beantwortet VisionService (Gemini, Datenschleuse "bild")."""
+        items = self._attachments.use()
+        limits = self.attachment_settings
+        english = self._reply_language(text) == language.ENGLISH
+        images = [att for att in items if att.kind == "image"]
+        documents = [att for att in items if att.kind != "image"]
+        route, excerpt = "lokal", False
+        result: dict | None = None
+        if images:
+            described = []
+            for att in images:
+                question = text if not documents else "Beschreibe das Bild genau, samt allem lesbaren Text."
+                behavior = self._setup_behavior()
+                formal = bool(behavior) and behavior.get("address") == "sie"
+                reply = self.vision.analyze_image_bytes(att.image_bytes,
+                                                        prompt=file_attachments.vision_prompt(question, formal=formal))
+                if reply:
+                    described.append((att, str(reply).strip()))
+            route = "bild"
+            if not documents:
+                if described:
+                    answer = described[0][1] if len(described) == 1 else "\n".join(
+                        f"{att.name}: {reply}" for att, reply in described)
+                    used_cloud = (self.cloud.last_usage() or {}).get("provider") == self.vision.cloud_provider
+                    source = f"cloud-{self.vision.cloud_provider}" if used_cloud else f"ollama-{self.vision.model}"
+                    result = {"text": answer, "source": source}
+                else:
+                    result = {"text": self._vision_unavailable_text(english), "source": "orchestrator"}
+                    # 2026-10-29 (Ausfalltest): das nicht auswertbare Bild blieb im Gespräch, die nächste, ganz andere
+                    # Frage landete wieder beim Bild und bekam dieselbe Absage — es fliegt raus, der Nutzer hängt es neu an
+                    if self._attachments.clear():
+                        self._broadcast_attachments()
+            else:
+                documents += [file_attachments.Attachment(att.name, "image", att.size, text=f"Bildinhalt: {reply}")
+                              for att, reply in described]
+        if result is None:
+            total = sum(att.chars for att in documents)
+            if total > int(limits["local_max_chars"]):
+                result = self._document_via_cloud(documents, text)
+                if result is not None:
+                    route = "gemini"
+            if result is None:
+                block, excerpt = file_attachments.context_block(documents, text, int(limits["local_max_chars"]))
+                note = ""
+                if excerpt:
+                    note = ("(The file is too big to read in full here — I read the matching parts.) " if english
+                            else "(Die Datei ist zu groß, um sie hier ganz zu lesen — ich habe die passenden Stellen "
+                                 "gelesen.) ")
+                    if on_chunk is not None:
+                        on_chunk(note)
+                result = self._local_file_answer(text, block, on_chunk)
+                if note and result.get("source") != "fallback":
+                    result = {**result, "text": note + str(result.get("text", ""))}
+                route = "lokal" if route != "bild" else "bild+lokal"
+
+        self._answer_tls.meta = self._answer_meta(result.get("source"))
+        if result.get("source") == "fallback":
+            result = self._explain_fallback(result)
+        meta: dict = {"attachments": [{**att.summary(), "route": route, "excerpt": excerpt} for att in items]}
+        last_decision = getattr(self.router, "last_decision", None)
+        decision = last_decision() if callable(last_decision) and "lokal" in route else None
+        if isinstance(decision, RoutingDecision):
+            meta["routing"] = decision.model_dump()
+        if self.feedback_buttons and result.get("source") not in ("fallback", "orchestrator"):
+            meta["turn_id"] = uuid.uuid4().hex[:12]
+            self._answer_tls.meta = {**(self._answer_tls.meta or {}), "turn_id": meta["turn_id"]}
+        self_optimize.log_interaction(logged_user, result["text"], intent="default", source=result["source"], meta=meta)
+        self.memory.log_message("user", logged_user)
+        self._file_talk.append(str(logged_user).strip())
+        if result.get("source") != "fallback":
+            self.memory.log_message("trinity", result["text"])
+            self._file_talk.append(str(result["text"]).strip())
+        self._compress_later()
+        return result
+
+    def _local_file_answer(self, text: str, block: str, on_chunk) -> dict:
+        # Tagestest-Befund „datei-fokus“ (2026-10-29, echt, lange Sitzung m19/m14): „Fass das kurz zusammen.“ zur neuen
+        # Datei fasste das ganze Gespräch samt früherer Dateien zusammen, das Reisebudget bekam den „Transporter“ aus dem
+        # Umzugsplan — die Wortwechsel zu den alten Dateien standen in [AKTIV], die Anweisung „nur dieser Datei“ half nicht
+        context = self.memory.get_context(current_message=text, model_router=self.router,
+                                          skip_texts=frozenset(self._earlier_file_talk),
+                                          file_texts=self._file_talk_texts())
+        system_prompt = (context["combined"] or SYSTEM_PROMPT_DEFAULT) + "\n\n" + block
+        system_prompt += VOICE_STYLE_INSTRUCTION + honesty_instruction() + self._style_reminder()
+        reply_lang = self._reply_language(text)
+        english = reply_lang == language.ENGLISH
+        system_prompt += language.reply_instruction(reply_lang)
+        question = text
+        fresh = getattr(self._answer_tls, "fresh_files", None)
+        if fresh:
+            # Tagestest 2026-10-30 (Nachmessung m19): auch ohne die Wortwechsel zu früheren Dateien las qwen2.5:7b
+            # „Fass das kurz zusammen.“ als „fass das Gespräch zusammen“ — die eben angehängte Datei steht jetzt dabei
+            names = ", ".join(f"„{name}“" for name in fresh)
+            question += (f"\n\n(This refers to the file I just attached: {names}.)" if english
+                         else f"\n\n(Gemeint ist die eben angehängte Datei {names}.)")
+        kwargs = {"task_type": "default", "local_only": True,
+                  "timeout_seconds": float(self.attachment_settings["local_timeout_seconds"])}
+        if on_chunk is not None:
+            kwargs["on_chunk"] = on_chunk
+        with interactive_turn():
+            return self.router.ask(system_prompt, [{"role": "user", "content": question}], **kwargs)
+
+    def _document_via_cloud(self, documents: list, text: str) -> dict | None:
+        """Große Datei -> Gemini, durch die Datenschleuse (task_type "document": nur document_providers, bereinigt,
+        neutraler System-Prompt, kein Verlauf, kein Gedächtnis). None -> lokal mit Auszug (Regel 4)."""
+        limits = self.attachment_settings
+        provider = str(limits.get("cloud_provider") or "").strip().lower()
+        if not provider or self.cloud is None or not self.cloud.is_usable(provider):
+            return None
+        message = file_attachments.document_message(documents, text)
+        models = limits.get("cloud_models") if isinstance(limits.get("cloud_models"), list) else [""]
+        for model in models or [""]:
+            try:
+                reply = self.cloud.call_sync(provider, str(model or "") or None, [{"role": "user", "content": message}],
+                                             system_prompt="", max_tokens=2048,
+                                             timeout=float(limits["cloud_timeout_seconds"]), task_type="document")
+            except Exception as exc:  # noqa: BLE001 — Regel 4: dann eben lokal
+                logger.info("Datei über %s/%s nicht beantwortet: %s", provider, model or "Standard", exc)
+                if getattr(exc, "kind", "") in ("blocked", "no_key", "sdk_missing", "daily_quota"):
+                    return None
+                continue
+            answer = str(reply.get("text") or "").strip()
+            if answer:
+                return {"text": answer, "source": f"cloud-{provider}"}
+        return None
+
+    def _recognize_scanned_pdf(self, att) -> None:
+        """Nutzer-Auftrag 2026-10-27: eingescannte PDFs — jede Seite als Bild zur Texterkennung (VisionService, also
+        Gemini durch die Datenschleuse "bild", Nutzer-Entscheidung 2026-10-22). Danach ist es eine Textdatei."""
+        pages = []
+        for number, image in enumerate(att.scan_images or [], start=1):
+            text = self.vision.analyze_image_bytes(image, prompt=file_attachments.OCR_PROMPT)
+            if text:
+                pages.append(f"--- Seite {number} (Texterkennung) ---\n{str(text).strip()}")
+        att.scan_images = None
+        if pages:
+            att.text = "\n\n".join(pages)
+            logger.info("Eingescannte PDF %s: %d Seite(n) per Texterkennung gelesen", att.name, len(pages))
+        else:
+            att.error = ("ist eingescannt, und die Texterkennung über Gemini ging gerade nicht — "
+                         + self._vision_unavailable_text(False).rstrip(".").split(": ", 1)[-1] + ".")
+
+    def _vision_unavailable_text(self, english: bool) -> str:
+        reason = {
+            "cloud_unavailable": "Gemini ist für Bilder nicht eingerichtet (Models-Panel)",
+            "cloud_failed": "Gemini hat gerade nicht geantwortet — versuch es gleich noch einmal",
+            "cloud_auth": "Gemini lehnt den API-Key ab — bitte im Models-Panel prüfen",
+            "memory": "zu wenig freier Arbeitsspeicher für das lokale Bildmodell",
+            "model_missing": "das lokale Bildmodell ist nicht installiert (laden im Panel Models, ca. 8 GB)",
+            "local_refused": "das lokale Bildmodell konnte mit diesem Bild nichts anfangen (für Bilder Gemini im Models-Panel einrichten)",
+        }.get(getattr(self.vision, "last_error", None) or "", "die Bildanalyse ist ausgeschaltet (vision.enabled)")
+        text = f"Das Bild kann ich gerade nicht auswerten: {reason}."
+        return user_messages.to_english(text) if english else text
 
     def run_conversation_cycle(self, text_source=None, hint_on_silence: bool = True) -> dict:
         """
@@ -1285,11 +3088,13 @@ class TrinityCore:
                     return {"skipped": True, "reason": "no_microphone"}
                 # Beta 2.2: eine anstehende Ansage hat die Aufnahme abgebrochen —
                 # das ist keine Stille, kein Wake-Word-Hinweis.
-                if hint_on_silence and not self._has_pending_speech():
+                if hint_on_silence and not self._has_pending_speech() and not self.mic_muted:
                     self._maybe_hint_wake_word()
                 return {"skipped": True, "reason": "no_speech"}
             self._set_state("thinking")
             user_text = self.stt.transcribe(audio)
+            # gesprochene Sprache laut faster-whisper — verlässlicher als jede Text-Heuristik (handle_user_text)
+            self._heard_language = (user_text, getattr(self.stt, "last_language", None))
 
         if not user_text or not user_text.strip():
             self._set_state("idle")
@@ -1340,6 +3145,17 @@ class TrinityCore:
             logger.info("Voice Loop gestartet — Endlosschleife listening -> thinking -> speaking -> ...")
             while True:
                 try:
+                    if self._voice_test_active.is_set():   # Anhang D.7: Mikrofon-Test im Setup läuft
+                        time.sleep(0.2)
+                        continue
+                    if self.mic_muted:
+                        # E.1 Mikrofon stumm: der Loop hört nicht zu, Win+J nimmt genau einmal auf (_on_manual_wake).
+                        # Vorgemerkte Ansagen hängen sonst ewig, denn zwischen zwei Zyklen kommt es nicht mehr.
+                        if self.state == "listening":
+                            self._set_state("idle")
+                        self._speak_pending()
+                        time.sleep(0.2)
+                        continue
                     if self._game_mode_active.is_set():
                         # Phase 7.3: Game Modus pausiert den Dauer-Loop (kein
                         # STT/LLM/TTS-Overhead während gespielt wird) — nur
@@ -1391,6 +3207,9 @@ class TrinityCore:
         eigenen Thread — ohne Unterbrechungs-Monitor: läuft nur, wenn es gerade
         kein Mikrofon gibt, da gäbe es nichts zu unterbrechen. Regel 2: läuft
         weiter über TTSService (engine-Override), kein direkter pyttsx3-Aufruf."""
+        if getattr(self, "text_only", False) or self.voice_muted:
+            return
+
         def _run():
             try:
                 logger.info("Systemansage: %s", text)
@@ -1411,7 +3230,8 @@ class TrinityCore:
         Meldung erst nach bis zu 30s Stille (stt.no_speech_timeout_seconds)."""
         if "no_microphone" in self._active_notices:
             self._microphone_recovered_if_needed()
-        return self._has_pending_speech()
+        muted = self.mic_muted and not self._push_to_talk.is_set()   # E.1: Stummschalten beendet die Aufnahme sofort
+        return self._has_pending_speech() or self._voice_test_active.is_set() or muted
 
     def say_when_idle(self, text: str) -> None:
         """Spricht `text`, ohne in ein offenes Mikrofon hinein zu reden: läuft
@@ -1421,7 +3241,18 @@ class TrinityCore:
         if self._loop_running:
             self._pending_speech.put(text)
         else:
-            threading.Thread(target=self._speak_with_interrupt, args=(text,), daemon=True).start()
+            threading.Thread(target=self._speak_now, args=(text,), daemon=True).start()
+
+    def _speak_now(self, text: str) -> None:
+        """Ohne Voice Loop: sprechen und danach den Zustand zurücksetzen. Live-Test 2026-10-31 (echt): vorher blieb
+        Trinity nach jeder Ansage (Lernen fertig, Recherche fertig) auf „speaking“ stehen — das HUD zeigte SPEAKING,
+        und die Presence-Schicht hielt Trinity für beschäftigt und sagte nie wieder einen Meilenstein an."""
+        try:
+            self._speak_with_interrupt(text)
+        finally:
+            with self._text_turns_lock:
+                busy = self._text_turns > 0
+            self._set_state("thinking" if busy else "listening" if self._loop_running else "idle")
 
     def _speak_pending(self) -> None:
         while True:
@@ -1444,6 +3275,63 @@ class TrinityCore:
             "wake_hint", user_messages.WAKE_WORD_HINT, level="info",
             action=user_messages.ACTION_CALIBRATE_MIC, min_interval=0,
         )
+
+    PREVIEW_TEXT = {"de": "Hallo, ich bin Trinity. So klinge ich mit diesen Einstellungen.",
+                    "en": "Hi, I am Trinity. This is how I sound in English."}
+
+    def _tts_preview(self, data: dict) -> None:
+        """Anhang D.7 „Probe sprechen“: die Auswahl gilt sofort (bis zum Neustart, gespeichert wird erst mit „Fertig“),
+        gesprochen wird ein fester Satz — über say_when_idle, also nie in ein offenes Mikrofon hinein."""
+        voice_en = data.get("voice_en")
+        piper_voice = data.get("piper_voice")
+        self.tts.apply_voice({"voice_de": data.get("voice_de"), "rate": data.get("rate"), "pitch": data.get("pitch"),
+                              "kokoro": {"voice_en": voice_en} if isinstance(voice_en, str) else {},
+                              "piper": {"voice": piper_voice} if isinstance(piper_voice, str) else {}})
+        if data.get("engine") in ("piper", "pyttsx3"):
+            self.tts.engine = data["engine"]
+        self.say_when_idle(self.PREVIEW_TEXT["en" if data.get("lang") == "en" else "de"])
+
+    def _piper_voice_get(self, voice) -> None:
+        """Anhang D.7: eine Piper-Stimme auf Knopfdruck laden (Setup), Fortschritt und Ergebnis per Broadcast."""
+        if voice not in piper_voices.VOICES:
+            self.broadcast({"type": "piper_voice_done", "voice": voice if isinstance(voice, str) else "", "ok": False,
+                            "message": "Diese Stimme kennt Trinity nicht."})
+            return
+
+        def run() -> None:
+            ok, message = piper_voices.download(voice, lambda fraction: self.broadcast(
+                {"type": "piper_voice_progress", "voice": voice, "fraction": round(fraction, 2)}))
+            self.broadcast({"type": "piper_voice_done", "voice": voice, "ok": ok, "message": message})
+
+        threading.Thread(target=run, name="task-piper-voice", daemon=True).start()
+
+    def _mic_test(self, device: str | None) -> None:
+        """Anhang D.7 Mikrofon-Test („Sprich einen Satz“) mit dem im Setup gewählten Gerät. Der Voice Loop pausiert
+        so lange, damit Trinity den Testsatz nicht als Frage beantwortet. Ergebnis per Broadcast."""
+        if not self._mic_test_lock.acquire(blocking=False):
+            return
+        self._voice_test_active.set()
+        previous = self.stt.input_device_name
+        result = {"type": "mic_test_result", "ok": False, "text": ""}
+        try:
+            if device is not None:
+                self.stt.input_device_name = device or None
+            deadline = time.monotonic() + 10
+            audio = self.stt.record_until_silence(abort_check=lambda: time.monotonic() > deadline)
+            text = self.stt.transcribe(audio).strip() if getattr(audio, "size", 0) else ""
+            if text:
+                result.update(ok=True, text=text, message=f"Verstanden: „{text}“")
+            else:
+                result["message"] = ("Ich habe nichts verstanden. Ist das richtige Mikrofon gewählt und nicht "
+                                     "stummgeschaltet? Sprich etwas lauter oder näher am Mikrofon.")
+        except Exception as exc:  # noqa: BLE001 — Regel 4/10
+            logger.warning("Mikrofon-Test fehlgeschlagen: %s", exc)
+            result["message"] = "Das Mikrofon ließ sich nicht öffnen. Wähle ein anderes oder prüfe den Anschluss."
+        finally:
+            self.stt.input_device_name = previous
+            self._voice_test_active.clear()
+            self._mic_test_lock.release()
+        self.broadcast(result)
 
     def _calibrate_microphone(self) -> None:
         """2.2 "Mikrofon kalibrieren": 5s Umgebungsgeräusche messen, die
@@ -1493,12 +3381,12 @@ class TrinityCore:
             mic_ok=bool(mic_ok),
             voice_loop=self.voice_loop_enabled,
             builder_enabled=bool(cfg_get(self.settings, "builder.enabled", True)),
-            builder_shortcut=str(cfg_get(self.settings, "shortcuts.builder", "Super+B")),
+            builder_shortcut=str(cfg_get(self.settings, "shortcuts.builder", "Alt+B")),
             dashboard_enabled=bool(cfg_get(self.settings, "dashboard.enabled", True)),
             dashboard_running=self.dashboard_running,
             dashboard_port=int(self.dashboard_port),
             vision_enabled=bool(cfg_get(self.settings, "vision.enabled", False)),
-            vision_model=str(cfg_get(self.settings, "vision.model", "llava:13b")),
+            vision_model=str(cfg_get(self.settings, "vision.model", "qwen3-vl:8b")),
             ollama_up=(health.get("ollama") if self.local.enabled else None),
             installed_models=list(health.get("models") or []),
         )
@@ -1511,18 +3399,55 @@ class TrinityCore:
         # Game Modus pausiert den Dauer-Loop (_game_mode_active) ohne
         # _loop_running zurückzusetzen — ein Wake muss dann trotzdem einen
         # echten Zyklus auslösen, nicht nur ein stilles wake_ack senden.
-        if self._loop_running and not self._game_mode_active.is_set():
+        if self._loop_running and not self._game_mode_active.is_set() and not self.mic_muted:
             logger.info("Win+J: Dauer-Loop läuft bereits, keine zweite Aufnahme gestartet")
             self.broadcast({"type": "wake_ack"})
             return
-        logger.info("Win+J/Wake-Word: starte einmaligen Zyklus (Voice Loop deaktiviert oder Game Modus pausiert)")
+        logger.info("Win+J/Wake-Word: starte einmaligen Zyklus (Voice Loop aus, Game Modus oder Mikrofon stumm)")
         threading.Thread(target=self._manual_wake_cycle, daemon=True).start()
+
+    # ------------------------------------------------------------------
+    # Audio-Mute (Zieldatei Anhang E.1, Nutzer-Entscheidung 13.11.: zwei getrennte Tasten)
+    # ------------------------------------------------------------------
+    def mute_message(self) -> dict:
+        return {"type": "mute_state", "mic": self.mic_muted, "voice": self.voice_muted}
+
+    def set_mute(self, channel: str, muted: bool) -> None:
+        """`mic`: der Voice Loop und das Wake-Word hören nicht mehr zu (eine laufende Aufnahme endet sofort), Win+J
+        bleibt. `voice`: Antworten nur als Text, laufendes Sprechen endet sofort, `tts_done` kommt weiter."""
+        if channel not in audio_mute.CHANNELS:
+            return
+        if channel == "mic":
+            self.mic_muted = muted
+            if muted:
+                self.wake_word.stop()
+            elif not self.voice_loop_enabled or self._game_mode_active.is_set():
+                self.wake_word.start(conversation_loop_active=False)
+        else:
+            self.voice_muted = muted
+            if muted:
+                self.stop_speech()
+        audio_mute.save({"mic": self.mic_muted, "voice": self.voice_muted})
+        logger.info("Audio-Mute: %s %s", "Mikrofon" if channel == "mic" else "Stimme", "stumm" if muted else "an")
+        self_optimize.log_event("audio_mute", channel=channel, muted=muted)
+        self.broadcast(self.mute_message())
+
+    def stop_speech(self) -> None:
+        """Beendet das laufende Sprechen wie ein Hineinsprechen (TTSService prüft das Ereignis je Block)."""
+        event = self._current_interrupt
+        if event is not None:
+            event.set()
 
     def _manual_wake_cycle(self) -> None:
         """Einmaliger Zyklus nach Win+J/Wake-Word. Ohne Mikrofon (und ohne
         laufenden Voice Loop, der es sonst meldet) darf Win+J nicht stumm
-        verpuffen — der Nutzer bekommt dieselbe verständliche Meldung."""
-        result = self.run_conversation_cycle(hint_on_silence=False)
+        verpuffen — der Nutzer bekommt dieselbe verständliche Meldung.
+        E.1: auch bei stummem Mikrofon nimmt Win+J genau diese eine Äußerung auf."""
+        self._push_to_talk.set()
+        try:
+            result = self.run_conversation_cycle(hint_on_silence=False)
+        finally:
+            self._push_to_talk.clear()
         if isinstance(result, dict) and result.get("reason") == "no_microphone":
             self._set_state("idle")
             if self.notice(
@@ -1554,7 +3479,7 @@ class TrinityCore:
         unloaded = self.local.unload_all()
         if unloaded:
             logger.info("Ollama-Modelle für Game Modus entladen: %s", unloaded)
-        if self.voice_loop_enabled:
+        if self.voice_loop_enabled and not self.mic_muted:
             # Ohne Dauer-Loop läuft der Wake-Word-Listener bereits seit dem
             # Backend-Start (siehe main_async) — nicht doppelt starten.
             self.wake_word.start(conversation_loop_active=False)
@@ -1570,7 +3495,7 @@ class TrinityCore:
             # Wake-Word war nur die Game-Modus-Übergangslösung — der Dauer-
             # Loop übernimmt jetzt wieder komplett, kein doppelter Mikro-Stream.
             self.wake_word.stop()
-        primary_model = cfg_get(self.settings, "local_llm.primary_model", "qwen2.5:14b")
+        primary_model = cfg_get(self.settings, "local_llm.primary_model", DEFAULT_PRIMARY_MODEL)
         threading.Thread(target=self.local.warm_up, args=(primary_model,), daemon=True).start()
         self.notify("Ich bin wieder da.", level="info")
         self._speak_with_interrupt("Ich bin wieder da.")
@@ -1582,16 +3507,47 @@ class TrinityCore:
         except json.JSONDecodeError:
             return
         msg_type = data.get("type")
+        if msg_type == "shutdown":
+            # 2026-11-12: sanftes Ende für den Starter der Setup-Installation (vorher taskkill /F). Wie request_restart:
+            # kurz warten, Logs schreiben, dann Exit 0 — der Supervisor startet danach nicht neu. Probe-Installation
+            # 12.11.: Über server.close() und das Ende von asyncio.run kam der Prozess nicht in 10 s zum Schluss.
+            logger.info("Beenden angefordert (WS shutdown)")
+            self.request_shutdown()
+            return
+        if junior.blocked_message(self.settings, str(msg_type)):
+            # 8.4: Prompts, Erweiterungen und die Oberfläche kommen an den gesperrten Funktionen nicht vorbei
+            await self._reply(ws, {"type": "panel_error", "request": msg_type, "message": junior.BLOCKED_REPLY})
+            return
         if msg_type == "hud_ready":
             # Beta 1.3: ein (neu) verbundenes HUD bekommt die noch aktiven
             # Systemmeldungen nachgeliefert (Ollama down, Modell fehlt, ...).
             await self._send_snapshot(ws)
+            await self._reply(ws, self.mute_message())   # E.1: Mikro-/Stimm-Taste zeigen den echten Zustand
             # Beta 2.1: beim allerersten HUD-Start die Begrüßung samt Übersicht.
             await self._send_onboarding(ws)
             # Dashboard-Redesign (2026-09-22): Core-Ansicht braucht Sternensystem
             # + "Relevant Now" sofort beim Verbinden, nicht erst nach der ersten
             # Nachricht — sonst steht das HUD kurz leer da.
             await self._send_dashboard_data(ws)
+            # 2026-11-09 (HUD Titanium Copper): Modelle der rechten Sidebar sofort, nicht erst nach bis zu 60 s
+            graph_wake = getattr(self, "_graph_wake", None)
+            if graph_wake is not None:
+                graph_wake.set()
+            # 2026-10-31: laufende Hintergrund-Aufgaben sofort in die Aufgaben-Leiste
+            if self.task_manager.snapshot():
+                await self._reply(ws, self._task_update_message())
+            # E.7: Activity-Liste aus dem Meldungs-Verlauf (übersteht den Neustart; das HUD zeigt nur heute)
+            await self._reply(ws, {"type": "activity_history", "items": await self._in_executor(notice_store.recent, 20)})
+        elif msg_type in ("task_cancel", "task_pause", "task_resume"):
+            # Aufgaben-Leiste im HUD (Details-Fenster): Abbrechen / Pause / Weiter
+            task_id = str(data.get("task_id") or "")[:40]
+            action = {"task_cancel": self.task_manager.cancel_task, "task_pause": self.task_manager.pause_task,
+                      "task_resume": self.task_manager.resume_task}[msg_type]
+            ok = bool(task_id) and await self._in_executor(action, task_id)
+            await self._reply(ws, {"type": "task_control_result", "action": msg_type, "task_id": task_id, "ok": ok})
+            self.broadcast(self._task_update_message())
+        elif msg_type == "tasks_get":
+            await self._reply(ws, self._task_update_message())
         elif msg_type == "get_dashboard_data":
             # Manuelles Neuladen (z.B. Rückkehr aus dem Build-Modus in Core) —
             # gleiche Daten wie beim initialen hud_ready-Snapshot.
@@ -1600,6 +3556,16 @@ class TrinityCore:
             threading.Thread(target=self._calibrate_microphone, daemon=True).start()
         elif msg_type == "get_setup_info":
             await self._send_setup_info(ws)
+        elif msg_type == "tts_preview":
+            self._tts_preview(data)
+        elif msg_type == "tour_start":
+            self.start_tour()
+        elif msg_type == "tour_skip":
+            self.skip_tour()
+        elif msg_type == "mic_test":
+            device = data.get("device")
+            threading.Thread(target=self._mic_test, args=(device if isinstance(device, str) else None,),
+                             name="task-mic-test", daemon=True).start()
         elif msg_type == "restart_backend":
             # Der Setup-Wizard schreibt settings.json (electron/setup-*.js) und
             # bittet dann um einen Neustart, damit Mikrofon/Vault/Key wirken.
@@ -1609,13 +3575,22 @@ class TrinityCore:
             )
         elif msg_type == "wake":
             self._on_manual_wake()
+        elif msg_type == "set_mute":
+            self.set_mute(str(data.get("channel") or ""), data.get("muted") is True)
+        elif msg_type == "stop_speech":
+            self.stop_speech()
         elif msg_type == "text":
-            # Text-Eingabe direkt vom Electron-UI (z.B. Debug/Tastatur-Fallback)
+            # Text-Eingabe direkt vom Electron-UI (z.B. Debug/Tastatur-Fallback). Seit 2026-10-27 optional mit
+            # angehängten Dateien: `attachments: [{name, size, data (Base64)}]`, siehe attachments.py.
             text = data.get("text", "")
-            if text.strip():
+            files = data.get("attachments") if isinstance(data.get("attachments"), list) else None
+            if text.strip() or files:
                 threading.Thread(
-                    target=lambda: self._handle_text_turn(text), daemon=True
+                    target=lambda: self._handle_text_turn(text, files), daemon=True
                 ).start()
+        elif msg_type == "attachments_clear":
+            # ✕ am Datei-Chip im HUD: die Datei verlässt das Gespräch sofort
+            self.clear_attachments()
         elif msg_type == "builder_mode":
             # TrinityOS Builder — Haupt-HUD meldet sich beim Öffnen/Schließen
             # des zweiten Modus an -> schneller 5s-Broadcast-Zyklus statt
@@ -1648,6 +3623,39 @@ class TrinityCore:
                     "type": "builder_saved", "ok": ok, "count": len(positions),
                     "saved_at": self.builder_service.saved_at() if ok else None,
                 })
+        elif msg_type == "display_ready":
+            # Builder Projection System (2026-10-29): dieses Fenster ist ein Display — es bekommt ab jetzt die
+            # Projektionen und sofort den aktuellen Inhalt samt Warteschlange (nach einem Neuverbinden).
+            self._display_clients.add(ws)
+            for message in self.projection.snapshot_messages():
+                await self._reply(ws, message)
+            if cfg_get(self.settings, "wallet.enabled", False):          # 4.6: Finanz-Ecke gleich füllen
+                await self._reply(ws, await self._in_executor(wallet_panel.display_summary, self.settings))
+        elif msg_type == "workspace_ready":
+            # 2026-11-14 (Zieldatei Anhang E.6): der HUD zeigt Projektionen in seinen Workspace-Modulen, ohne Display
+            # nur Typen ohne Fremdinhalt (ProjectionService.WORKSPACE_TYPES). Abschaltbar über workspace.enabled.
+            if cfg_get(self.settings, "workspace.enabled", True):
+                self._workspace_clients.add(ws)
+                for message in self.projection.snapshot_messages():
+                    await self._reply(ws, message)
+        elif msg_type in ("projection_next", "projection_show", "projection_remove", "projection_clear"):
+            await self._in_executor(self._handle_projection_control, msg_type, str(data.get("projection_id") or ""))
+        elif msg_type == "projection_nodes":
+            await self._reply(ws, {"type": "projection_nodes", "groups": await self._in_executor(self._projection_nodes)})
+        elif msg_type == "project_node":
+            # Klick auf einen Knoten (Builder im Display oder im HUD): passenden Inhalt laden und projizieren
+            node = {key: str(data.get(key) or "")[:500] for key in ("node_id", "node_type", "node_path", "label")}
+            if not (node["node_id"] or node["node_path"]):
+                return
+            if not self.projection.display_connected():
+                await self._reply(ws, {"type": "projection_error", "message": "Das Display läuft gerade nicht."})
+                return
+            shown = await self._in_executor(
+                self.projection.project_node, node["node_id"], node["node_type"], node["node_path"], node["label"],
+            )
+            if shown is None:
+                await self._reply(ws, {"type": "projection_error",
+                                       "message": projection_problem(self.projection.last_error)})
         elif msg_type == "trigger_self_dev":
             # Manueller Auslöser für Block 5 (Nutzer-Anweisung 2026-09-07,
             # "Selbstentwicklung scharf schalten"). Seit 2026-09-08 (Nutzer-
@@ -1699,7 +3707,8 @@ class TrinityCore:
         current = await self._in_executor(load_settings)
         items = [
             {"key": key, "value": cfg_get(current, key, default),
-             "options": list(allowed) if isinstance(allowed, tuple) else None, "live": live}
+             "options": list(allowed) if isinstance(allowed, tuple) else None, "live": live,
+             "kind": "text" if isinstance(allowed, re.Pattern) else ("choice" if isinstance(allowed, tuple) else "bool")}
             for key, (allowed, live, default) in PANEL_SETTINGS.items()
         ]
         await self._reply(ws, {"type": "settings_info", "settings": items})
@@ -1721,17 +3730,33 @@ class TrinityCore:
             "goal_engine.enabled": (self.goal_agent, "enabled"),
             "fugu.ensemble.enabled": (self.fugu, "enabled"),
             "fugu.background_eval.enabled": (self.fugu, "bg_enabled"),
+            "extensions.enabled": (self.extensions, "enabled"),
         }
         target = targets.get(key)
         if target is not None:
             setattr(target[0], target[1], value)
+        elif key in ("tts.rate", "tts.pitch"):
+            setattr(self.tts, key.split(".")[1], value)
+        elif key.startswith("layout."):
+            self.settings.setdefault("layout", {})[key.split(".", 1)[1]] = value
+            if layout_profile.apply(self.settings, self.extensions):
+                self.broadcast(self.extensions.info())        # jedes HUD-Fenster ordnet sich sofort neu an
+        elif key == "weather.location":
+            self.weather.location = value
+        elif key == "apps.browser":
+            # ControlService liest apps.browser bei jedem „Öffne den Browser“ aus diesem Dict
+            self.settings.setdefault("apps", {})["browser"] = value
 
     async def _ws_settings_update(self, ws, data) -> None:
         key, value = data.get("key"), data.get("value")
         spec = PANEL_SETTINGS.get(key) if isinstance(key, str) else None
-        valid = spec is not None and (
-            isinstance(value, bool) if spec[0] is bool else (isinstance(value, str) and value in spec[0])
-        )
+        if spec is not None and isinstance(spec[0], re.Pattern) and isinstance(value, str):
+            value = value.strip()
+            valid = spec[0].fullmatch(value) is not None
+        else:
+            valid = spec is not None and (
+                isinstance(value, bool) if spec[0] is bool else (isinstance(value, str) and value in spec[0])
+            )
         if not valid:
             await self._reply(ws, {"type": "settings_saved", "key": key, "ok": False,
                                    "message": "Diese Einstellung kann hier nicht geändert werden."})
@@ -1827,13 +3852,88 @@ class TrinityCore:
     async def _ws_notices_get(self, ws, data) -> None:
         with self._notice_lock:
             active = list(self._active_notices.values())
-            recent = list(self._recent_notices)[::-1][:20]
-        await self._reply(ws, {"type": "notices_list", "active": active, "recent": recent})
+        recent = await self._in_executor(notice_store.recent)
+        await self._reply(ws, {"type": "notices_list", "active": active, "recent": recent, "prefs": self._notice_prefs(),
+                               "priorities": list(notice_store.PRIORITIES), "categories": notice_store.CATEGORY_LABELS})
+
+    async def _ws_notices_prefs_set(self, ws, data) -> None:
+        """E.7: Mindeststufe für den Chat und Telegram-Weiterleitung je Priorität. Gilt sofort, Freigaben bleiben sichtbar."""
+        patch = {}
+        if data.get("min_priority") in notice_store.PRIORITIES:
+            patch["min_priority"] = data["min_priority"]
+        if data.get("telegram_priority") in notice_store.TELEGRAM_CHOICES:
+            patch["telegram_priority"] = data["telegram_priority"]
+        ok = bool(patch) and await self._in_executor(update_settings, {"notices": patch})
+        if ok:
+            self.notices_cfg.update(patch)
+        self_optimize.log_event("notices_prefs", **patch, ok=bool(ok))
+        await self._reply(ws, {"type": "notices_prefs_result", "ok": bool(ok), "prefs": self._notice_prefs(),
+                               "message": "Gespeichert." if ok else "Ungültige Auswahl oder Speichern fehlgeschlagen."})
+
+    # --- Privacy (Zieldatei Anhang E.1, 2026-11-13) -------------------------
+    def _privacy_info(self) -> dict:
+        """Nur lesen: was lokal bleibt und was hinausgehen darf. Aus den öffentlichen Feldern der Datenschleuse —
+        nie Schlüssel, nie private Begriffe. data_gate.py gehört zum Sicherheitskern (Regel ⑦), hier nur lesen."""
+        from backend.services.data_gate import DataGate
+
+        gate = DataGate(self.settings)
+        # leer = nie gewählt: dann sperrt nur ein Key/Schalter die Cloud, nicht das Betriebsmodell (cloud_llm_service)
+        mode = str(cfg_get(self.settings, "setup.operating_mode", "") or "")
+        clouds = [p for p in self.cloud.status() if isinstance(p, dict) and p.get("name")]
+        active = [str(p.get("label") or p["name"]) for p in clouds if p.get("usable") and not p.get("local_mode")]
+        conversation = ["alle eingerichteten"] if gate.allow_conversation else sorted(gate.conversation_providers)
+        root = config_module.PROJECT_ROOT
+        vault = self.memory.vault_path
+        connect_devices = len(self.connect.list_devices()) if self.connect.enabled else 0
+        return {
+            "operating_mode": mode,
+            "gate_enabled": gate.enabled,
+            "conversation_memory": gate.conversation_memory,
+            # je Datenklasse: wohin sie darf — None heißt: zu jedem eingeschalteten Anbieter, aber bereinigt
+            "classes": [
+                {"label": "Gespräche", "providers": conversation,
+                 "note": "mit Gedächtnis-Inhalten" if gate.conversation_memory else "ohne Gedächtnis-Inhalte"},
+                {"label": "Selbstentwicklung (Code)", "providers": None, "note": "bereinigt"},
+                {"label": "Recherche und Lernen", "providers": None,
+                 "note": "bereinigt, lokal gekürzt" if gate.local_shortening else "bereinigt"},
+                {"label": "Ganze Repositories", "providers": sorted(gate.repo_providers), "note": ""},
+                {"label": "Bilder", "providers": sorted(gate.image_providers), "note": ""},
+                {"label": "Angehängte Dateien", "providers": sorted(gate.document_providers), "note": ""},
+            ],
+            "cloud_active": active if mode != "local" else [],
+            "local": [
+                {"label": "Gedächtnis (Obsidian-Vault)", "path": str(vault) if vault else ""},
+                {"label": "Protokolle", "path": str(root / "logs")},
+                {"label": "Zustand und Versionen", "path": str(root / "memory")},
+                {"label": "Lokale Modelle (Ollama)", "path": ""},
+            ],
+            "outbound": [
+                {"label": "Telegram", "on": bool(self.telegram.configured)},
+                {"label": "Web-Recherche", "on": bool(self.web_research_agent.enabled)},
+                {"label": "Trinity Connect", "on": bool(self.connect.enabled),
+                 "note": f"{connect_devices} Gerät(e)" + (", im Heimnetz" if self.connect.host == "0.0.0.0" else "")},
+                {"label": "Web-Dashboard", "on": bool(cfg_get(self.settings, "dashboard.enabled", True))},
+            ],
+        }
+
+    async def _ws_privacy_get(self, ws, data) -> None:
+        await self._reply(ws, {"type": "privacy_info", **await self._in_executor(self._privacy_info)})
+
+    async def _ws_privacy_open_doc(self, ws, data) -> None:
+        """Öffnet NUR DATENSCHUTZ.md im Standardprogramm (wie der Setup-Assistent) — kein frei wählbarer Pfad."""
+        doc = config_module.PROJECT_ROOT / "DATENSCHUTZ.md"
+        ok = doc.is_file() and await self._in_executor(self.control_service.open_file, str(doc))
+        await self._reply(ws, {"type": "privacy_doc_opened", "ok": bool(ok)})
 
     # --- Models / Cloud-Provider (Aufgabe 2) ------------------------------
     def _providers_info(self) -> dict:
+        tests = provider_tests.load()
+        providers = [{**p, "last_test": tests.get(p.get("name"))} if isinstance(p, dict) else p for p in self.cloud.status()]
         return {
-            "providers": self.cloud.status(),
+            "providers": providers,
+            # Anhang E.3: Betriebsmodell (Einrichtung) und Routing-Präferenz sind zwei Dinge — das Panel zeigt beide
+            "operating_mode": str(cfg_get(self.settings, "setup.operating_mode", "") or ""),   # leer = nie gewählt
+            "services": self._service_status(providers, tests),
             "routing_mode": self.router.routing_mode,
             "routing_modes": ["local_first", "cloud_first", "hybrid"],
             "claude_configured": self.has_claude(),
@@ -1843,9 +3943,414 @@ class TrinityCore:
                 "primary": self.router.primary_model,
                 "fallback": self.router.fallback_model,
                 "code": self.router.code_model,
+                # Vorschlag 3 der Bestandsaufnahme (2026-11-11): lokales Bildmodell im Models-Panel laden
+                "vision": self._vision_model_info(),
+                # 2026-11-11 (eigenes Gedächtnis): Embedding-Modell für Code-Wissen und Langzeit-Erinnerung
+                "embedding": self._optional_model_info(str(getattr(self.codebase_rag, "ollama_embedding_model", "") or ""),
+                                                        bool(getattr(self.codebase_rag, "enabled", False))),
             },
             "llm_routing": {k: v for k, v in self.router.routing.items() if isinstance(v, (str, dict))},
+            "task_routing": self._routing_choices(),
+            "chains": self._chain_choices(),
         }
+
+    def _service_status(self, providers: list | None = None, tests: dict | None = None) -> list[dict]:
+        """Anhang E.3: je Dienst drei getrennte Aussagen — erreichbar, eingerichtet, was er darf/kann. ok=None heißt
+        „unbekannt“ (noch nicht geprüft), nicht „kaputt“. Nie ein Key, nie Inhalte."""
+        from backend.services.data_gate import DataGate
+
+        def part(ok, text: str) -> dict:
+            return {"ok": ok, "text": text}
+
+        gate = DataGate(self.settings)
+        tests = provider_tests.load() if tests is None else tests
+        if providers is None:
+            providers = self.cloud.status()
+        installed = list(self.health.get("models") or [])
+        reachable = self.health.get("ollama")
+        primary = self.router.primary_model
+        vision = self._vision_model_info()
+        embedding = self._optional_model_info(str(getattr(self.codebase_rag, "ollama_embedding_model", "") or ""),
+                                              bool(getattr(self.codebase_rag, "enabled", False)))
+        can = ["Text"] + (["Bilder"] if vision["enabled"] and vision["installed"] else []) \
+            + (["Gedächtnis-Suche"] if embedding["enabled"] and embedding["installed"] else [])
+        primary_ok = model_installed(primary, installed)
+        rows = [{
+            "name": "ollama", "label": "Ollama (lokal)",
+            "reachable": part(reachable, {True: "erreichbar", False: "nicht erreichbar"}.get(reachable, "wird geprüft")),
+            "configured": part(primary_ok, f"Hauptmodell {primary}" + ("" if primary_ok else " fehlt")),
+            "capable": part(primary_ok, " · ".join(can) if primary_ok else "nichts, solange das Hauptmodell fehlt"),
+        }, {
+            "name": "vision", "label": "Bild-Analyse",
+            "reachable": part(reachable, "lokal über Ollama"),
+            "configured": part(vision["enabled"], f"an · {vision['model']}" if vision["enabled"] else "aus"),
+            "capable": part(vision["enabled"] and vision["installed"],
+                            "Bilder beschreiben" if vision["installed"] else f"{vision['model']} nicht geladen"),
+        }]
+        searchers = [getattr(a, "web_search", None) for a in (self.web_research_agent, self.learn_agent)]
+        ddg_blocked = any(getattr(s, "ddg_blocked", False) for s in searchers)
+        research_on, learn_on = bool(self.web_research_agent.enabled), bool(self.learn_agent.enabled)
+        rows.append({
+            "name": "websearch", "label": "Websuche",
+            "reachable": part(False, "DuckDuckGo blockt (Captcha) — Wikipedia, Stack Exchange, arXiv gehen weiter")
+            if ddg_blocked else part(None, "ungeprüft — zeigt sich beim ersten Abruf"),
+            "configured": part(research_on or learn_on, f"Web-Recherche {'an' if research_on else 'aus'} · "
+                                                       f"Lernen {'an' if learn_on else 'aus'}"),
+            "capable": part(True, "Wikipedia, DuckDuckGo, Stack Exchange, arXiv — ohne Key"),
+        })
+        extra = [(gate.image_providers, "Bilder"), (gate.repo_providers, "ganze Repositories"),
+                 (gate.document_providers, "Dateien")]
+        for p in providers:
+            if not isinstance(p, dict) or not p.get("name"):
+                continue
+            name, test = p["name"], tests.get(p["name"])
+            if p.get("local_mode"):
+                reach = part(None, "ruht — Betriebsmodell Lokal")
+            elif p.get("quota_paused_until"):
+                reach = part(False, f"Tageslimit erreicht — Pause bis {p['quota_paused_until']}")
+            elif test:
+                reach = part(bool(test.get("ok")), provider_tests.label(test))
+            else:
+                reach = part(None, "nie getestet")
+            if not p.get("key_set"):
+                conf = part(False, "kein Key")
+            elif not p.get("enabled"):
+                conf = part(False, "Key gesetzt, ausgeschaltet")
+            elif not p.get("sdk_available"):
+                conf = part(False, "Python-Paket fehlt")
+            else:
+                conf = part(bool(p.get("usable")), "Key gesetzt, an")
+            allowed = [label for task, label in ROUTING_CLASSES if gate.blocked_reason(name, task) is None]
+            allowed += [label for names, label in extra if name in names]
+            rows.append({"name": name, "label": str(p.get("label") or name), "reachable": reach, "configured": conf,
+                         "capable": part(bool(allowed), "darf: " + ", ".join(allowed) if allowed
+                                         else "Datenschleuse sperrt alle Aufgaben")})
+        return rows
+
+    def _vision_model_info(self) -> dict:
+        from backend.services.vision_service import RECOMMENDED_MODEL
+
+        info = self._optional_model_info(str(getattr(self.vision, "model", "") or ""),
+                                         bool(getattr(self.vision, "enabled", False)))
+        # 2026-11-11: gemessen 3/3 gegen 1/3 bei llava:13b — das Panel bietet den Wechsel an, wenn ein anderes eingestellt ist
+        if info["model"] != RECOMMENDED_MODEL:
+            info["recommended"] = self._optional_model_info(RECOMMENDED_MODEL, info["enabled"])
+        return info
+
+    # --- Sprachen und Stimmen (2026-11-12, Nutzer-Auftrag: möglichst alle Sprachen) ---------------------------
+    def _note_missing_voice(self, lang: str | None) -> None:
+        """Für eine gewählte Sprache ohne geladene Stimme einmal sagen, wo es sie gibt (die Antwort kommt als Text)."""
+        if lang in (None, language.GERMAN, language.ENGLISH) or lang not in language.NAMES:
+            return
+        voice = piper_voices.voice_for(lang)
+        if voice and piper_voices.installed(voice):
+            return
+        name = language.NAMES[lang][1]
+        self.notice(f"voice_missing_{lang}", f"Für {name} ist noch keine Stimme geladen — Settings → Sprachen. "
+                    "Bis dahin antworte ich in dieser Sprache nur als Text.", level="info", min_interval=3600)
+
+    def _languages_info(self) -> dict:
+        chosen = [code for code in getattr(self.stt, "languages", []) if code in language.NAMES]
+        rows = []
+        for code, (native, german, _english) in language.NAMES.items():
+            voice = piper_voices.voice_for(code)
+            entry = piper_voices.VOICES.get(voice) or {}
+            rows.append({"code": code, "name": german, "native": native, "enabled": code in chosen,
+                         "primary": bool(chosen) and code == chosen[0],
+                         "voice": {"id": voice, "label": entry.get("label", ""), "license": entry.get("license", ""),
+                                   "size_mb": entry.get("size_mb"), "installed": piper_voices.installed(voice)}
+                         if voice else None})
+        rows.sort(key=lambda row: (not row["enabled"], row["name"]))
+        return {"type": "languages_info", "languages": rows}
+
+    async def _ws_piper_voice_get(self, ws, data) -> None:  # noqa: ARG002 — Antwort per Broadcast
+        self._piper_voice_get(data.get("voice"))
+
+    async def _ws_languages_get(self, ws, data) -> None:  # noqa: ARG002
+        await self._reply(ws, await self._in_executor(self._languages_info))
+
+    async def _ws_languages_set(self, ws, data) -> None:
+        """Settings → Sprachen: die Sprachen, die Trinity erkennt und in denen sie antwortet (stt.languages). Die
+        bisherige erste (bevorzugte) bleibt vorn, wenn sie gewählt bleibt."""
+        wanted = data.get("languages") if isinstance(data.get("languages"), list) else []
+        codes = list(dict.fromkeys(code for code in wanted if isinstance(code, str) and code in language.NAMES))
+        if not codes:
+            await self._reply(ws, {"type": "languages_saved", "ok": False, "message": "Mindestens eine Sprache wählen."})
+            return
+        current = list(getattr(self.stt, "languages", []))
+        if current and current[0] in codes:
+            codes.remove(current[0])
+            codes.insert(0, current[0])
+        ok = await self._in_executor(update_settings, {"stt": {"languages": codes}})
+        if ok:
+            self.stt.languages = codes
+        self_optimize.log_event("languages_changed", languages=codes, ok=bool(ok))
+        await self._reply(ws, {"type": "languages_saved", "ok": bool(ok),
+                               "message": "Gespeichert — gilt sofort." if ok else "Speichern fehlgeschlagen."})
+        await self._reply(ws, await self._in_executor(self._languages_info))
+
+    async def _ws_vision_model_set(self, ws, data) -> None:
+        """Models-Panel: das Bildmodell wechseln — nur auf ein installiertes, empfohlenes Bildmodell."""
+        from backend.services import hardware
+        from backend.services.vision_service import VISION_MODELS
+
+        model = data.get("model") if isinstance(data.get("model"), str) else ""
+        installed = model_installed(model, list(self.health.get("models") or []))
+        ok = model in VISION_MODELS and model in hardware.RECOMMENDABLE and installed
+        if ok:
+            ok = await self._in_executor(update_settings, {"vision": {"model": model}})
+        if ok:
+            self.vision.model = model
+            self.vision._local_missing = False
+        self_optimize.log_event("vision_model_changed", model=model, ok=bool(ok))
+        await self._reply(ws, {"type": "vision_model_saved", "ok": bool(ok), "model": model,
+                               "message": f"Bilder analysiert jetzt {model}." if ok else "Nicht gewechselt."})
+        await self._reply(ws, {"type": "providers_info", **await self._in_executor(self._providers_info)})
+
+    def _optional_model_info(self, model: str, enabled: bool) -> dict:
+        from backend.services import hardware
+
+        return {"model": model, "enabled": enabled,
+                "installed": model_installed(model, list(self.health.get("models") or [])),
+                "size_gb": hardware.RECOMMENDABLE.get(model, (None,))[0]}
+
+    def _routing_choices(self) -> list[dict]:
+        """Zieldatei 7.1 Kriterium 4: je Aufgabenklasse die wählbaren Modelle — installierte lokale und Cloud-Anbieter.
+        Nicht verfügbar (mit Grund): kein Key, ausgeschaltet, oder die Datenschleuse sperrt den Weg für diese Aufgabe
+        (z.B. Gespräche nur zu Groq, Zieldatei 4.5). Prüft Verfügbarkeit, nicht Qualität."""
+        installed = [str(m) for m in self.health.get("models") or [] if str(m).strip()]
+        option_lists = self._target_options()
+        configured = cfg_get(self.settings, "llm_routing", {}) or {}
+        choices = []
+        for task, label in ROUTING_CLASSES:
+            model, provider = self.router._routing_entry(task)
+            # Anhang E.3: Ort, warum aktiv (eigene Wahl oder Voreinstellung) und Rückfall je Aufgabe
+            own = task in configured or isinstance(self.router.routing.get(task), dict)
+            if provider == "ollama":
+                fallback = self.router.fallback_model if model != self.router.fallback_model else self.router.primary_model
+            else:
+                fallback = self.router.primary_model
+            options = option_lists(task)
+            current = next((o for o in options if o["provider"] == provider
+                            and (o["model"] == model or provider != "ollama")), None)
+            note = ""
+            if provider == "ollama" and model not in installed:
+                note = f"{model} ist nicht installiert — Trinity nimmt dann das Rückfallmodell"
+            elif current is not None and not current["available"]:
+                note = f"{current['label']}: {current['reason']}"
+            elif current is None and provider == "claude":
+                note = "Claude ist eingetragen, aber ohne Key — Trinity antwortet hier lokal"
+            elif current is None:
+                note = f"{provider} {model}".strip() + " ist kein wählbares Ziel"
+            choices.append({"task": task, "label": label, "provider": provider, "model": model,
+                            "available": not note, "note": note, "options": options,
+                            "location": "lokal" if provider == "ollama" else "Cloud",
+                            "origin": "eigene" if own else "voreinstellung", "fallback": f"lokal {fallback}"})
+        return choices
+
+    def _target_options(self):
+        """Wählbare Ziele je task_type der Datenschleuse: installierte lokale Modelle und Cloud-Anbieter, gesperrte mit
+        Grund. Gibt eine Funktion task_type -> Optionen zurück (Anbieterstatus wird nur einmal abgefragt)."""
+        from backend.services.data_gate import DataGate
+
+        gate = DataGate(self.settings)
+        installed = [str(m) for m in self.health.get("models") or [] if str(m).strip()]
+        providers = [p for p in self.cloud.status() if isinstance(p, dict) and p.get("name")]
+
+        def options(task: str) -> list[dict]:
+            found = [{"provider": "ollama", "model": m, "label": f"{m} · lokal", "available": True, "reason": ""}
+                     for m in installed]
+            for p in providers:
+                if p.get("local_mode"):
+                    reason = "Betriebsmodell Lokal (in der Einrichtung änderbar)"
+                elif not p.get("key_set"):
+                    reason = "kein Key"
+                elif not p.get("enabled"):
+                    reason = "ausgeschaltet"
+                elif not p.get("sdk_available"):
+                    reason = "Python-Paket fehlt"
+                else:
+                    reason = gate.blocked_reason(p["name"], task) or ""
+                default_model = str(p.get("default_model") or "")
+                found.append({"provider": p["name"], "model": default_model, "available": not reason, "reason": reason,
+                              "label": f"{p.get('label') or p['name']} · {default_model or 'Standard'} · API"})
+            return found
+
+        return options
+
+    # --- Hierarchie der Sekretär-Vordertür (Anhang D.2, D.10 Schritt 3b) ---------
+    def _chain_choices(self) -> list[dict]:
+        """Je Weichen-Klasse eine geordnete Kette von Zielen (`front_door.chains`). Ohne eigene Kette die
+        Voreinstellung nach Keys und Betriebsmodell: Wissensfragen zuerst Groq, wenn erlaubt, sonst lokal.
+        Gesperrte Ziele bleiben sichtbar, aber ausgegraut; „lokal“ verlässt den PC nie."""
+        option_lists = self._target_options()
+        saved = cfg_get(self.settings, "front_door.chains", {}) or {}
+        primary = {"provider": "ollama", "model": self.router.primary_model}
+        # Anhang E.3: warum eine Cloud-Stelle der Kette gerade nicht greift (die Kette ordnet nur, die Erlaubnis
+        # kommt aus Opt-in und Schleuse — dieselben Bedingungen wie in _cloud_targets)
+        if not cfg_get(self.settings, "front_door.enabled", True):
+            cloud_off = "Vordertür ist aus — Trinity nutzt den alten Direktweg"
+        elif not cfg_get(self.settings, "specialists.enabled", False):
+            cloud_off = "Cloud-Stellen ruhen: Spezialisten sind aus"
+        elif not cfg_get(self.settings, "specialists.roles.fast.enabled", False):
+            cloud_off = "Cloud-Stellen ruhen: Rolle „Eilfragen“ ist aus"
+        elif not data_gate_active(self.settings):
+            cloud_off = "Cloud-Stellen ruhen: Datenschleuse ist aus"
+        else:
+            cloud_off = ""
+        fallback = f"Fällt alles aus: lokal {self.router.primary_model}, dann {self.router.fallback_model}"
+        result = []
+        for klass, label, gate_task in FRONT_DOOR_CHAINS:
+            options = option_lists(gate_task)
+            if klass == "lokal":
+                options = [o if o["provider"] == "ollama" else {
+                    **o, "available": False, "reason": "Gespräch und Persönliches bleiben auf dem PC"} for o in options]
+            usable = {(o["provider"], o["model"]) for o in options if o["available"]}
+            chain = saved.get(klass) if isinstance(saved, dict) else None
+            own = isinstance(chain, list) and bool(chain)
+            groq = None
+            if not own:
+                groq = next((o for o in options if o["provider"] == "groq" and o["available"]), None)
+                chain = ([{"provider": "groq", "model": groq["model"]}] if klass == "wissen" and groq else []) + [primary]
+            if own:
+                reason = "deine Reihenfolge"
+            elif klass == "lokal":
+                reason = "Gespräch und Persönliches bleiben auf dem PC"
+            elif klass == "wissen" and groq:
+                reason = "Voreinstellung: Groq beantwortet Wissensfragen schnell, lokal als Rückfall"
+            else:
+                reason = "Voreinstellung: lokales Hauptmodell"
+            entries = []
+            for entry in chain:
+                if not isinstance(entry, dict):
+                    continue
+                key = (str(entry.get("provider") or ""), str(entry.get("model") or ""))
+                option = next((o for o in options if (o["provider"], o["model"]) == key), None)
+                entries.append({"provider": key[0], "model": key[1],
+                                "label": option["label"] if option else f"{key[0]} {key[1]}".strip(),
+                                "available": key in usable,
+                                "reason": "" if key in usable else (option or {}).get("reason") or "nicht verfügbar",
+                                "location": "lokal" if key[0] == "ollama" else "Cloud"})
+            note = ""
+            if any(e["location"] == "Cloud" for e in entries):
+                note = ("Diese Klasse verlässt den PC nie — Cloud-Stellen werden übersprungen"
+                        if klass not in ("wissen", "denken", "code") else cloud_off)
+            result.append({"klass": klass, "label": label, "chain": entries, "options": options,
+                           "origin": "eigene" if own else "voreinstellung", "reason": reason,
+                           "fallback": fallback, "note": note})
+        return result
+
+    async def _ws_chain_set(self, ws, data) -> None:
+        klass, chain = data.get("klass"), data.get("chain")
+        choice = next((c for c in await self._in_executor(self._chain_choices) if c["klass"] == klass), None)
+        allowed = {(o["provider"], o["model"]) for o in (choice or {}).get("options", []) if o["available"]}
+        entries = []
+        if isinstance(chain, list):
+            entries = [(str(e.get("provider") or ""), str(e.get("model") or "")) for e in chain if isinstance(e, dict)]
+        if choice is None:
+            problem = "unbekannte Klasse"
+        elif not entries:
+            problem = "die Kette ist leer"
+        elif len(set(entries)) != len(entries):
+            problem = "ein Ziel ist doppelt"
+        elif any(e not in allowed for e in entries):
+            problem = "ein Ziel ist gesperrt oder unbekannt"
+        else:
+            problem = ""
+        if problem:
+            await self._reply(ws, {"type": "chain_saved", "klass": klass, "ok": False,
+                                   "message": f"Nicht gespeichert: {problem}."})
+            return
+        value = [{"provider": p, "model": m} for p, m in entries]
+        ok = await self._in_executor(update_settings, {"front_door": {"chains": {klass: value}}})
+        if ok:
+            self.settings.setdefault("front_door", {}).setdefault("chains", {})[klass] = value
+        self_optimize.log_event("chain_changed", klass=klass, chain=value, ok=bool(ok))
+        message = f"{choice['label']}: " + " → ".join(f"{p} {m}".strip() for p, m in entries)
+        await self._reply(ws, {"type": "chain_saved", "klass": klass, "ok": bool(ok),
+                               "message": message if ok else "Speichern fehlgeschlagen."})
+        await self._reply(ws, {"type": "providers_info", **await self._in_executor(self._providers_info)})
+
+    # --- Hardware und Modelle (Zieldatei 7.1 Kriterium 6, 2026-11-07) -----
+    def _hardware_info(self) -> dict:
+        from backend.services import hardware
+
+        info = hardware.detect([str(m) for m in self.health.get("models") or []])
+        return {"type": "hardware_info", **info, "ollama_reachable": self.health.get("ollama"),
+                "ollama_installed": self.ollama_repair.installed(), "recommendation": hardware.recommend(info)}
+
+    async def _ws_hardware_get(self, ws, data) -> None:  # noqa: ARG002
+        await self._reply(ws, await self._in_executor(self._hardware_info))
+
+    async def _ws_model_pull(self, ws, data) -> None:
+        """Ein empfohlenes Modell laden — nur auf Knopfdruck (Nutzer-Entscheidung 2026-11-07), im Hintergrund, mit
+        Fortschritt per Broadcast. Andere Modelle lehnt hardware.pull_model ab."""
+        from backend.services import hardware
+
+        model = data.get("model") if isinstance(data.get("model"), str) else ""
+        if model not in hardware.RECOMMENDABLE:
+            await self._reply(ws, {"type": "model_pull_done", "model": model, "ok": False,
+                                   "message": "Dieses Modell lädt das Setup nicht."})
+            return
+        base_url = str(cfg_get(self.settings, "local_llm.base_url", "http://127.0.0.1:11434"))
+
+        def run() -> None:
+            def progress(fraction: float, status: str) -> None:
+                self.broadcast({"type": "model_pull_progress", "model": model, "fraction": round(fraction, 3),
+                                "status": status})
+            ok, message = hardware.pull_once(base_url, model, progress)
+            if ok:
+                models = list(self.health.get("models") or [])
+                if model not in models:
+                    self.health["models"] = models + [model]
+                if model == getattr(self.vision, "model", None):
+                    self.vision._local_missing = False   # ab sofort wieder lokal zuerst, ohne Neustart
+                if model == getattr(self.codebase_rag, "ollama_embedding_model", None):
+                    self.codebase_rag._own_checked_at = 0.0  # Code-Wissen und Erinnerung prüfen sofort neu
+            self_optimize.log_event("model_pull", model=model, ok=ok)
+            self.broadcast({"type": "model_pull_done", "model": model, "ok": ok,
+                            "message": f"{model} ist geladen." if ok else message})
+
+        threading.Thread(target=run, name="task-model-pull", daemon=True).start()   # Präfix: conftest wartet darauf
+        await self._reply(ws, {"type": "model_pull_started", "model": model})
+
+    async def _ws_ollama_install(self, ws, data) -> None:  # noqa: ARG002
+        """Anhang D.11: Setup-Knopf „Ollama installieren“ (Bestätigung im Setup). Offizieller Installer, nur mit
+        gültiger Signatur von Ollama Inc. gestartet; Fortschritt per Broadcast wie beim Modell-Laden."""
+        if self._ollama_installing:
+            await self._reply(ws, {"type": "ollama_install_started"})
+            return
+        self._ollama_installing = True
+
+        def run() -> None:
+            try:
+                ok, message = ollama_repair.install(
+                    lambda fraction: self.broadcast({"type": "ollama_install_progress", "fraction": round(fraction, 2)}))
+            finally:
+                self._ollama_installing = False
+            self_optimize.log_event("ollama_install", ok=ok)
+            self.broadcast({"type": "ollama_install_done", "ok": ok, "message": message})
+
+        threading.Thread(target=run, name="task-ollama-install", daemon=True).start()
+        await self._reply(ws, {"type": "ollama_install_started"})
+
+    async def _ws_routing_set(self, ws, data) -> None:
+        task, provider, model = data.get("task"), data.get("provider"), data.get("model", "")
+        choice = next((c for c in await self._in_executor(self._routing_choices) if c["task"] == task), None)
+        option = next((o for o in (choice or {}).get("options", [])
+                       if o["provider"] == provider and o["model"] == model), None)
+        if option is None or not option["available"]:
+            reason = (option or {}).get("reason") or "unbekannte Aufgabe oder unbekanntes Modell"
+            await self._reply(ws, {"type": "routing_saved", "task": task, "ok": False,
+                                   "message": f"Nicht gespeichert: {reason}."})
+            return
+        ok = await self._in_executor(update_settings, {"llm_routing": {task: {"provider": provider, "model": model}}})
+        if ok:
+            await self._in_executor(self.reload_provider_settings)
+        self_optimize.log_event("routing_changed", task=task, provider=provider, model=model, ok=bool(ok))
+        await self._reply(ws, {"type": "routing_saved", "task": task, "ok": bool(ok),
+                               "message": f"{choice['label']}: {option['label']}" if ok else "Speichern fehlgeschlagen."})
+        await self._reply(ws, {"type": "providers_info", **await self._in_executor(self._providers_info)})
 
     async def _ws_providers_get(self, ws, data) -> None:
         await self._reply(ws, {"type": "providers_info", **await self._in_executor(self._providers_info)})
@@ -1872,7 +4377,11 @@ class TrinityCore:
                                    "message": "Unbekannter Provider."})
             return
         result = await self._in_executor(self.cloud.test, provider)
+        # Anhang E.3: Zeitpunkt des letzten Tests bleibt über den Neustart — nur Zustand, nie Antwort oder Key
+        result["last_test"] = await self._in_executor(provider_tests.record, provider, result)
+        self_optimize.log_event("provider_test", provider=provider, ok=bool(result.get("ok")), kind=result.get("kind"))
         await self._reply(ws, {"type": "provider_test_result", **result})
+        await self._reply(ws, {"type": "service_status", "services": await self._in_executor(self._service_status)})
 
     async def _ws_provider_models(self, ws, data) -> None:
         """B-a (2026-09-26): Modellliste mit dem gespeicherten Key — Vorschläge im Models-Panel."""
@@ -1911,6 +4420,45 @@ class TrinityCore:
         result = await self.connect.push({"type": "notification", "text": text[:500]})
         await self._reply(ws, {"type": "connect_push_result", **result})
 
+    # --- Kontakte (Anhang E.2) ---------------------------------------------
+    # Personen liegen als Notizen in Kontakte/. Geräte sind nur Verweise, Rechte gibt es keine (Regel ⑦).
+    # Ins Protokoll kommt nur die Aktion, nie ein Name (keine personenbezogenen Daten in Logs).
+    def _contacts_enabled(self) -> bool:
+        return bool(cfg_get(self.settings, "contacts.enabled", True))
+
+    async def _ws_contacts_get(self, ws, data) -> None:
+        vault = self.memory.vault_path
+        enabled = self._contacts_enabled()
+        contacts = await self._in_executor(contacts_service.list_contacts, vault) if enabled else []
+        await self._reply(ws, {"type": "contacts_list", "enabled": enabled, "contacts": contacts,
+                               "categories": list(contacts_service.CATEGORIES),
+                               "vault_ok": bool(vault and Path(vault).is_dir())})
+
+    async def _ws_contact_save(self, ws, data) -> None:
+        if not self._contacts_enabled():
+            result = {"ok": False, "message": "Kontakte sind ausgeschaltet (contacts.enabled).", "slug": None}
+        else:
+            known = {d["device_id"] for d in await self._in_executor(self.connect.list_devices)}
+            try:
+                result = await self._in_executor(contacts_service.save_contact, self.memory.vault_path, data, known)
+            except OSError:
+                logger.exception("Kontakt speichern fehlgeschlagen")
+                result = {"ok": False, "message": "Speichern fehlgeschlagen.", "slug": data.get("slug")}
+        self_optimize.log_event("contact_save", ok=result["ok"], new=not data.get("slug"))
+        await self._reply(ws, {"type": "contact_saved", **result})
+        await self._ws_contacts_get(ws, data)
+
+    async def _ws_contact_delete(self, ws, data) -> None:
+        ok = False
+        if self._contacts_enabled():
+            try:
+                ok = await self._in_executor(contacts_service.delete_contact, self.memory.vault_path, data.get("slug"))
+            except OSError:
+                logger.exception("Kontakt löschen fehlgeschlagen")
+        self_optimize.log_event("contact_delete", ok=ok)
+        await self._reply(ws, {"type": "contact_deleted", "ok": ok, "slug": data.get("slug")})
+        await self._ws_contacts_get(ws, data)
+
     # --- Skills / Learn Mode (Aufgabe 4) ----------------------------------
     async def _skills_info(self) -> dict:
         skills = await self._in_executor(self.learn_agent.get_available_skills)
@@ -1937,12 +4485,442 @@ class TrinityCore:
         await self._reply(ws, {"type": "skill_deleted", "slug": slug, "ok": deleted is not None})
         await self._reply(ws, await self._skills_info())
 
+    # --- Erweiterungen (2026-11-07, Zieldatei 5 / 1.0-Kriterium 1) --------
+    def _extension_profile(self) -> str:
+        try:
+            return self.extensions.profile_block()
+        except Exception as exc:  # noqa: BLE001 — Regel 4: eine kaputte Erweiterung darf keine Antwort kippen
+            logger.warning("Verhaltens-Erweiterung nicht lesbar: %s", exc)
+            return ""
+
+    def _extension_skill(self, text: str) -> dict | None:
+        """Aktive Skill-Erweiterung, deren Stichwort trifft -> Orchestrator-Ergebnis {chat, speech}, sonst None."""
+        try:
+            ext = self.extensions.match_skill(text, keyword_hit)
+            if ext is None:
+                return None
+            route = self.extensions.skill_route(ext, text)
+            if route is not None:      # vorhandener lesender Dienst (Recherche, Wetter) — läuft wie der Befehl selbst
+                self_optimize.log_event("extension_skill", id=ext.id, source=f"route-{route[0]}")
+                return {"route": route}
+            reply = self.extensions.skill_reply(ext, text, self.router)
+        except Exception as exc:  # noqa: BLE001 — Regel 4: im Zweifel normales Gespräch
+            logger.warning("Skill-Erweiterung fehlgeschlagen: %s", exc)
+            return None
+        self_optimize.log_event("extension_skill", id=ext.id, source=reply["source"])
+        return {"chat": reply["text"], "speech": reply["text"]}
+
+    async def _ws_extensions_get(self, ws, data) -> None:  # noqa: ARG002
+        await self._reply(ws, await self._in_executor(self.extensions.info))
+
+    # Zieldatei 4.6 (2026-11-10): Rückfragen und Budgets kommen nur aus einer Handlung des Nutzers im HUD
+    async def _ws_payment_decide(self, ws, data) -> None:
+        pay_id = data.get("id") if isinstance(data.get("id"), str) else ""
+        message = await self._in_executor(self.payments.decide, pay_id, data.get("approve") is True, "hud")
+        await self._reply(ws, {"type": "message", "role": "trinity", "text": message})
+
+    async def _ws_budget_decide(self, ws, data) -> None:
+        offer_id = data.get("id") if isinstance(data.get("id"), str) else ""
+        message = await self._in_executor(self.payments.decide_budget, offer_id, data.get("approve") is True, "hud")
+        await self._reply(ws, {"type": "message", "role": "trinity", "text": message})
+        await self._ws_wallet_budgets_get(ws, data)
+
+    async def _ws_budget_set(self, ws, data) -> None:
+        ok, message = await self._in_executor(self.payments.set_budget, str(data.get("goal") or ""),
+                                              data.get("eur"), str(data.get("title") or "")[:120], "hud")
+        await self._reply(ws, {"type": "budget_result", "ok": ok, "goal": data.get("goal"), "message": message})
+        await self._ws_wallet_budgets_get(ws, data)
+
+    def _paid_source_offer(self, url: str, response) -> None:
+        """4.6: Die Recherche traf auf eine kostenpflichtige Quelle (HTTP 402, x402) — nur mit eingeschaltetem Wallet
+        wird daraus ein Zahlungswunsch (immer mit Rückfrage, kein Ziel). Nach dem Bezahlen kommt die Quelle in den Chat."""
+        if not cfg_get(self.settings, "wallet.enabled", False):
+            return
+
+        def delivered(entry: dict, result: dict | None) -> None:
+            if result and result.get("result"):
+                text = re.sub(r"<[^>]+>", " ", str(result["result"].get("text") or ""))
+                text = re.sub(r"\s+", " ", text).strip()[:600]
+                self.broadcast({"type": "message", "role": "trinity",
+                                "text": f"Bezahlte Quelle geholt ({url}): {text}"})
+
+        crypto_pay.offer_payment(self.payments, self.settings, url, response, "Bezahlte Quelle für die Recherche",
+                                 on_done=delivered)
+
+    # Plan-Schritt 5 (Zieldatei 4.6): Panel Wallet. Die 12 Wörter gehen genau einmal an GENAU das anfragende Fenster
+    # (_reply, nie broadcast), sie stehen in keinem Log und keinem Verlauf.
+    async def _ws_wallet_get(self, ws, data) -> None:  # noqa: ARG002
+        await self._reply(ws, await self._in_executor(wallet_panel.info, self.settings, self.payments))
+
+    async def _ws_wallet_create(self, ws, data) -> None:  # noqa: ARG002
+        from backend.services import wallet
+        try:
+            address, words = await self._in_executor(wallet.create)
+        except wallet.WalletError as exc:
+            await self._reply(ws, {"type": "wallet_result", "ok": False, "message": str(exc)})
+            return
+        self_optimize.log_event("wallet_created", address=address)
+        await self._reply(ws, {"type": "wallet_created", "address": address, "words": words,
+                               "positions": wallet.check_positions()})
+
+    async def _ws_wallet_check(self, ws, data) -> None:
+        from backend.services import wallet
+        raw = data.get("answers") if isinstance(data.get("answers"), dict) else {}
+        answers = {int(k): str(v) for k, v in raw.items() if str(k).isdigit()}
+        result = wallet.check_words(answers)
+        message = {True: "Richtig — die Wörter sind gesichert. Ich zeige sie nie wieder an.",
+                   False: "Das passt nicht. Schau noch einmal auf deinen Zettel.",
+                   None: "Die Prüfung ist vorbei. Ohne notierte Wörter lässt sich das Wallet nicht wiederherstellen."}[result]
+        await self._reply(ws, {"type": "wallet_check_result", "result": result, "message": message})
+
+    async def _ws_wallet_update(self, ws, data) -> None:
+        patch, message = wallet_panel.update(self.settings, data if isinstance(data, dict) else {})
+        ok = patch is not None and await self._in_executor(update_settings, patch)
+        if ok:
+            self.settings.setdefault("wallet", {}).update(patch["wallet"])
+            self_optimize.log_event("wallet_settings", keys=sorted(patch["wallet"]))
+            self.broadcast_display(await self._in_executor(wallet_panel.display_summary, self.settings))
+        elif patch is not None:
+            message = "Konnte die Einstellung nicht speichern."
+        await self._reply(ws, {"type": "wallet_result", "ok": bool(ok), "message": message})
+        # ohne Kontostand: der kostet zwei Netzabfragen, das Panel behält den letzten (balance_skipped)
+        await self._reply(ws, await self._in_executor(wallet_panel.info, self.settings, self.payments, False))
+
+    # Plan-Schritt 6: Karte — die Daten kommen genau einmal vom HUD und gehen nie zurück (nur letzte 4 Ziffern)
+    async def _ws_wallet_card_set(self, ws, data) -> None:
+        ok, message = await self._in_executor(wallet_panel.set_card, data if isinstance(data, dict) else {})
+        if ok:
+            self_optimize.log_event("wallet_card", action="set")
+        await self._reply(ws, {"type": "wallet_result", "ok": ok, "message": message})
+        await self._reply(ws, await self._in_executor(wallet_panel.info, self.settings, self.payments, False))
+
+    async def _ws_wallet_card_remove(self, ws, data) -> None:  # noqa: ARG002
+        removed = await self._in_executor(card_pay.remove)
+        kinds = [k for k in (cfg_get(self.settings, "wallet.kinds", []) or []) if k != "card"]
+        if removed and await self._in_executor(update_settings, {"wallet": {"kinds": kinds}}):
+            self.settings.setdefault("wallet", {})["kinds"] = kinds
+        self_optimize.log_event("wallet_card", action="remove")
+        await self._reply(ws, {"type": "wallet_result", "ok": bool(removed),
+                               "message": "Karte entfernt, Kartenzahlung ist aus." if removed else "Konnte die Karte nicht entfernen."})
+        await self._reply(ws, await self._in_executor(wallet_panel.info, self.settings, self.payments, False))
+
+    # Zieldatei 11.6: Panel „Schlaf“ — Zustand, Herzschlag, Bericht der letzten Nacht, Rücknahme je Korrektur
+    async def _ws_cycle_get(self, ws, data) -> None:  # noqa: ARG002
+        await self._reply(ws, self.cycle.info())
+
+    async def _ws_sleep_now(self, ws, data) -> None:  # noqa: ARG002
+        started = self.cycle.start_sleep("Knopf")
+        await self._reply(ws, {"type": "sleep_result", "ok": started,
+                               "message": "Ich schlafe jetzt — jede Eingabe weckt mich." if started else "Ich schlafe schon."})
+
+    async def _ws_sleep_undo(self, ws, data) -> None:
+        change_id = data.get("id") if isinstance(data.get("id"), str) else ""
+        ok, message = await self._in_executor(sleep_review.undo, self.memory, change_id)
+        await self._reply(ws, {"type": "sleep_result", "ok": ok, "message": message})
+        await self._reply(ws, self.cycle.info())
+
+    async def _ws_wallet_budgets_get(self, ws, data) -> None:  # noqa: ARG002
+        def collect() -> dict:
+            budgets = {slug: {"eur": entry.get("eur"), "left": str(self.payments.budget_left(slug))}
+                       for slug, entry in self.payments.budgets().items() if isinstance(entry, dict)}
+            return {"type": "wallet_budgets", "enabled": bool(cfg_get(self.settings, "wallet.enabled", False)),
+                    "budgets": budgets}
+        await self._reply(ws, await self._in_executor(collect))
+
+    # 2026-11-11 (Nutzer-Auftrag): Coding im Terminal — backend/cli.py spricht hierüber mit Trinitys Orchestrator
+    def _code_send(self, ws, message: dict) -> None:
+        """Aus dem Worker-Thread an genau dieses Terminal."""
+        if self._event_loop is not None and not self._event_loop.is_closed():
+            asyncio.run_coroutine_threadsafe(self._reply(ws, message), self._event_loop)
+
+    def _code_confirm_fn(self, ws, session_id: str):
+        import secrets as _secrets
+
+        if not hasattr(self, "_code_pending"):
+            self._code_pending = {}
+
+        def confirm(request: dict) -> bool:
+            request_id = _secrets.token_hex(6)
+            event, answer = threading.Event(), {"ok": False}
+            self._code_pending[request_id] = (event, answer, id(ws))
+            self._code_send(ws, {"type": "code_confirm_request", "session": session_id, "id": request_id, **request})
+            event.wait(timeout=600)                # ohne Antwort: nein
+            self._code_pending.pop(request_id, None)
+            return bool(answer["ok"])
+        return confirm
+
+    async def _ws_code_open(self, ws, data) -> None:
+        from backend.services import file_access
+
+        if not cfg_get(self.settings, "code_agent.enabled", True):     # Regel 9
+            await self._reply(ws, {"type": "code_access", "ok": False,
+                                   "forbidden": "Coding im Terminal ist ausgeschaltet (code_agent.enabled)"})
+            return
+        cwd = str(data.get("cwd") or "")
+        rule = file_access.rule_for(self.settings, cwd) if cwd else None
+        reason = file_access.forbidden_reason(Path(cwd)) if cwd and rule is None else None
+        await self._reply(ws, {"type": "code_access", "cwd": cwd, "ok": rule is not None,
+                               "rule": rule.as_dict() if rule else None, "forbidden": reason})
+
+    async def _ws_code_start(self, ws, data) -> None:
+        from backend.agents import code_agent
+
+        session_id, task = str(data.get("session") or ""), str(data.get("task") or "").strip()
+        if not getattr(self, "_code_sessions", None):
+            self._code_sessions = {}
+        key = (id(ws), session_id)
+        if not cfg_get(self.settings, "code_agent.enabled", True):     # Regel 9
+            await self._reply(ws, {"type": "code_done", "session": session_id, "ok": False,
+                                   "error": "Coding im Terminal ist ausgeschaltet (code_agent.enabled)."})
+            return
+        try:
+            session = self._code_sessions.get(key)
+            if session is None or str(session.root) != str(Path(str(data.get("cwd") or "")).resolve()):
+                session = code_agent.CodeSession(data.get("cwd") or "", self.settings, self.local, self.cloud,
+                                                 confirm=self._code_confirm_fn(ws, session_id),
+                                                 address=(self._setup_behavior() or {}).get("address", "du"),
+                                                 emit=lambda event: self._code_send(
+                                                     ws, {"type": "code_event", "session": session_id, **event}))
+                self._code_sessions[key] = session
+        except code_agent.CodeAgentError as exc:
+            await self._reply(ws, {"type": "code_done", "session": session_id, "ok": False, "error": str(exc)})
+            return
+        if not task:
+            await self._reply(ws, {"type": "code_done", "session": session_id, "ok": False, "error": "Kein Auftrag."})
+            return
+        terminal_env = data.get("env") if isinstance(data.get("env"), dict) else {}
+        session.terminal_env = {k: str(v)[:32768] for k, v in terminal_env.items() if k in ("PATH", "VIRTUAL_ENV")}
+
+        def work() -> dict:
+            try:
+                result = session.run(task)
+                self_optimize.log_interaction(task, result["answer"], intent="code_cli",
+                                              source="code-" + ",".join(result["models"]),
+                                              meta={"changed": result["changed"], "cwd": str(session.root)})
+                return {"ok": True, **result}
+            except code_agent.CodeAgentError as exc:
+                return {"ok": False, "error": str(exc)}
+            except Exception as exc:  # noqa: BLE001 — Regel 4: das Terminal bekommt eine Antwort, kein Absturz
+                logger.exception("Coding-Auftrag fehlgeschlagen")
+                return {"ok": False, "error": f"interner Fehler ({type(exc).__name__})"}
+
+        # nicht auf den Auftrag warten: sonst bearbeitet diese Verbindung das „j“ der Rückfrage erst danach (Befund 11.11.)
+        threading.Thread(target=lambda: self._code_send(ws, {"type": "code_done", "session": session_id, **work()}),
+                         name="code-agent", daemon=True).start()
+
+    async def _ws_code_confirm(self, ws, data) -> None:  # noqa: ARG002
+        pending = getattr(self, "_code_pending", {}).get(str(data.get("id") or ""))
+        if pending is not None and pending[2] == id(ws):
+            pending[1]["ok"] = data.get("ok") is True
+            pending[0].set()
+
+    async def _ws_code_cancel(self, ws, data) -> None:
+        session = getattr(self, "_code_sessions", {}).get((id(ws), str(data.get("session") or "")))
+        if session is not None:
+            session.cancel.set()
+        for pending in list(getattr(self, "_code_pending", {}).values()):
+            if pending[2] == id(ws):
+                pending[0].set()
+
+    async def _ws_code_reset(self, ws, data) -> None:
+        """2026-11-12: „/neu“ im Terminal — die gespeicherte Sitzung dieses Ordners vergessen."""
+        from backend.agents import code_agent
+
+        session = getattr(self, "_code_sessions", {}).get((id(ws), str(data.get("session") or "")))
+        cwd = str(data.get("cwd") or "")
+        text = session.forget() if session is not None else (code_agent.forget_history(cwd) if cwd else "Neue Sitzung.")
+        await self._reply(ws, {"type": "code_reset_result", "session": data.get("session"), "text": text})
+
+    async def _ws_code_undo(self, ws, data) -> None:
+        session = getattr(self, "_code_sessions", {}).get((id(ws), str(data.get("session") or "")))
+        text = session.undo() if session is not None else "In dieser Sitzung wurde noch nichts geändert."
+        await self._reply(ws, {"type": "code_undo_result", "session": data.get("session"), "text": text})
+
+    async def _ws_code_roles_get(self, ws, data) -> None:  # noqa: ARG002
+        from backend.agents import code_agent
+
+        await self._reply(ws, await self._in_executor(code_agent.status_info, self.settings, self.local))
+
+    async def _ws_code_roles_set(self, ws, data) -> None:
+        from backend.agents import code_agent
+
+        specs = data.get("models")
+        specs = specs.split(",") if isinstance(specs, str) else [str(s) for s in specs or []]
+        patch, message = code_agent.roles_patch(str(data.get("role") or ""), specs)
+        ok = patch is not None and await self._in_executor(update_settings, patch)
+        if ok:
+            self.settings.setdefault("code_agent", {}).setdefault("roles", {}).update(patch["code_agent"]["roles"])
+        await self._reply(ws, {"type": "code_roles_saved", "ok": bool(ok), "message": message})
+
+    async def _ws_file_access_get(self, ws, data) -> None:  # noqa: ARG002
+        from backend.services import file_access
+
+        await self._reply(ws, {"type": "file_access_info",
+                               "folders": [rule.as_dict() for rule in file_access.rules(self.settings)]})
+
+    async def _save_file_access(self, ws, patch: dict | None, message: str) -> None:
+        from backend.services import file_access
+
+        ok = patch is not None and await self._in_executor(update_settings, patch)
+        if ok:
+            self.settings["file_access"] = {**(self.settings.get("file_access") or {}), **patch["file_access"]}
+            self_optimize.log_event("file_access", folders=len(patch["file_access"]["folders"]))
+        elif patch is not None:
+            message = "Konnte die Einstellung nicht speichern — der Zugriff ist unverändert."
+        info = {"type": "file_access_info", "folders": [rule.as_dict() for rule in file_access.rules(self.settings)]}
+        await self._reply(ws, {**info, "type": "file_access_saved", "ok": bool(ok), "message": message})
+        if ok:
+            self.broadcast(info)          # jedes HUD-Fenster zeigt den neuen Stand
+
+    async def _ws_file_access_add(self, ws, data) -> None:
+        from backend.services import file_access
+
+        patch, message = file_access.add_patch(self.settings, str(data.get("path") or ""),
+                                               data.get("write") is True, data.get("cloud") is True)
+        await self._save_file_access(ws, patch, message)
+
+    async def _ws_file_access_remove(self, ws, data) -> None:
+        from backend.services import file_access
+
+        patch, message = file_access.remove_patch(self.settings, str(data.get("path") or ""))
+        await self._save_file_access(ws, patch, message)
+
+    # 2026-11-11 (Nutzer-Entscheidung „Git bei Bedarf laden“): Settings → Selbstentwicklung
+    async def _ws_git_status(self, ws, data) -> None:  # noqa: ARG002
+        from backend.services import git_tools
+
+        await self._reply(ws, await self._in_executor(git_tools.info))
+
+    async def _ws_git_install(self, ws, data) -> None:  # noqa: ARG002
+        from backend.services import git_tools
+
+        if getattr(self, "_git_installing", False):
+            return
+        self._git_installing = True
+
+        def work() -> None:
+            try:
+                ok, message = git_tools.download(
+                    progress=lambda pct: self._code_send(ws, {"type": "git_install_progress", "percent": pct}))
+            finally:
+                self._git_installing = False
+            self._code_send(ws, {"type": "git_install_result", "ok": ok, "message": message})
+            self._code_send(ws, git_tools.info())
+
+        threading.Thread(target=work, name="git-install", daemon=True).start()
+
+    # 2026-11-11 (Nutzer-Entscheidung „Update-Adresse einstellbar“): Settings → Updates
+    async def _ws_update_check(self, ws, data) -> None:  # noqa: ARG002
+        from backend.services import updater
+
+        await self._reply(ws, await self._in_executor(updater.check, self.settings))
+
+    async def _ws_update_install(self, ws, data) -> None:  # noqa: ARG002
+        from backend.services import updater
+
+        if getattr(self, "_update_running", False):
+            return
+        self._update_running = True
+
+        def work() -> None:
+            try:
+                info = updater.check(self.settings)
+                if not info["available"]:
+                    self._code_send(ws, {"type": "update_result", "ok": False,
+                                         "message": info["error"] or "Es gibt kein neueres Update."})
+                    return
+                path = updater.download(self.settings, info["latest"], progress=lambda pct: self._code_send(
+                    ws, {"type": "update_progress", "percent": pct}))
+                self._code_send(ws, {"type": "update_result", "ok": True,
+                                     "message": "Prüfsumme stimmt — das Setup startet und beendet Trinity für das Update."})
+                updater.launch(path)
+            except Exception as exc:  # noqa: BLE001 — Regel 4: ehrlich melden, nichts installieren
+                logger.warning("Update fehlgeschlagen: %s", exc)
+                self._code_send(ws, {"type": "update_result", "ok": False, "message": str(exc)[:300]})
+            finally:
+                self._update_running = False
+
+        threading.Thread(target=work, name="update", daemon=True).start()
+
+    # Zieldatei 6.4 (2026-11-10): Entwicklermodus — nur der Nutzer schaltet ihn ein (Satz + Zeitraum), Trinity nie
+    # --- Junior-Modus (Zieldatei 8.4, Kriterium 9, 2026-11-12) -------------
+    async def _ws_junior_get(self, ws, data) -> None:  # noqa: ARG002
+        await self._reply(ws, junior.info(self.settings))
+
+    async def _ws_junior_unlock(self, ws, data) -> None:
+        """Elternbereich: nur Zahlen (junior.usage_summary), nie Gespräche."""
+        ok, message = junior.verify_pin(self.settings, str(data.get("pin") or ""))
+        reply = {"type": "junior_parent", "ok": ok, "message": message}
+        if ok:
+            reply["usage"] = await self._in_executor(
+                lambda: junior.usage_summary(self_optimize._read_interactions()))
+        await self._reply(ws, reply)
+
+    async def _ws_junior_set(self, ws, data) -> None:
+        patch, message = junior.change_patch(self.settings, data)
+        ok = patch is not None and await self._in_executor(update_settings, patch)
+        if ok:
+            self.settings.setdefault("junior", {}).update(patch["junior"])
+            self_optimize.log_event("junior_settings", keys=sorted(k for k in patch["junior"] if not k.startswith("pin_")))
+        elif patch is not None:
+            message = "Speichern fehlgeschlagen."
+        await self._reply(ws, {"type": "junior_result", "ok": bool(ok), "message": message})
+        await self._reply(ws, junior.info(self.settings))
+
+    async def _ws_dev_mode_get(self, ws, data) -> None:  # noqa: ARG002
+        await self._reply(ws, dev_mode.info(self.settings))
+
+    async def _ws_dev_mode_enable(self, ws, data) -> None:
+        patch, message = dev_mode.enable_patch(data.get("sentence"), data.get("minutes"))
+        await self._save_dev_mode(ws, patch, message)
+
+    async def _ws_dev_mode_disable(self, ws, data) -> None:  # noqa: ARG002
+        await self._save_dev_mode(ws, dev_mode.disable_patch(), "Entwicklermodus aus — Trinity legt wieder nur Erweiterungen an.")
+
+    async def _save_dev_mode(self, ws, patch: dict | None, message: str) -> None:
+        ok = patch is not None and await self._in_executor(update_settings, patch)
+        if ok:
+            self.settings.setdefault("dev_mode", {}).update(patch["dev_mode"])
+            self_optimize.log_event("dev_mode", active=dev_mode.active(self.settings),
+                                    minutes=patch["dev_mode"].get("minutes"))
+            self.broadcast(dev_mode.info(self.settings))      # jedes HUD-Fenster zeigt den Modus sofort
+        elif patch is not None:
+            message = "Konnte die Einstellung nicht speichern — der Modus ist unverändert."
+        await self._reply(ws, {"type": "dev_mode_result", "ok": bool(ok), "message": message})
+
+    async def _extension_action(self, ws, action: str, data: dict) -> None:
+        ext_id = data.get("id") if isinstance(data.get("id"), str) else ""
+        if action == "activate":
+            fingerprint = data.get("fingerprint") if isinstance(data.get("fingerprint"), str) else ""
+            ok, message = await self._in_executor(self.extensions.activate, ext_id, fingerprint)
+        else:
+            ok, message = await self._in_executor(getattr(self.extensions, action), ext_id)
+        self_optimize.log_event("extension", action=action, id=ext_id[:48], ok=ok)
+        await self._reply(ws, {"type": "extension_result", "action": action, "id": ext_id, "ok": ok,
+                               "message": message})
+        self.broadcast(await self._in_executor(self.extensions.info))     # Farben wirken in jedem HUD-Fenster
+
+    async def _ws_extension_activate(self, ws, data) -> None:
+        await self._extension_action(ws, "activate", data)
+
+    async def _ws_extension_deactivate(self, ws, data) -> None:
+        await self._extension_action(ws, "deactivate", data)
+
+    async def _ws_extension_delete(self, ws, data) -> None:
+        await self._extension_action(ws, "delete", data)
+
     async def _ws_learn_start(self, ws, data) -> None:
         topic = data.get("topic") if isinstance(data.get("topic"), str) else ""
         minutes = data.get("duration_minutes")
         minutes = float(minutes) if isinstance(minutes, (int, float)) and not isinstance(minutes, bool) else None
         depth = data.get("depth") if isinstance(data.get("depth"), str) else "standard"
-        result = await self.learn_agent.start_learning_session(topic[:200], minutes, depth)
+        # E.4: erlaubte Quellen (fehlt = alle), Betriebsmodell, Ergebnisart — Unbekanntes prüft der LearnAgent
+        raw_sources = data.get("sources")
+        sources = ([s[:20] for s in raw_sources[:8] if isinstance(s, str)]
+                   if isinstance(raw_sources, list) else None)
+        mode = data.get("mode") if isinstance(data.get("mode"), str) else "settings"
+        result_type = data.get("result_type") if isinstance(data.get("result_type"), str) else "summary"
+        result = await self.learn_agent.start_learning_session(topic[:200], minutes, depth, sources, mode, result_type)
         await self._reply(ws, {"type": "learn_started", **result})
         if result.get("ok"):
             self.say_when_idle(result["message"])
@@ -1967,8 +4945,45 @@ class TrinityCore:
 
     async def _ws_goal_create(self, ws, data) -> None:
         goal_type = data.get("goal_type") if data.get("goal_type") in ("business", "personal", "technical") else None
-        result = await self._in_executor(self.goal_agent.create_goal, self._str_field(data, "text", 600), goal_type)
+        result = await self._in_executor(self.goal_agent.create_goal, self._str_field(data, "text", 600), goal_type,
+                                         data.get("planned") is True)
         await self._goal_result(ws, "create", result)
+
+    async def _ws_goal_update(self, ws, data) -> None:
+        # Nur Felder, die das Panel mitschickt; geprüft wird in GoalAgent.update_goal (E.5).
+        changes: dict = {}
+        if "priority" in data:
+            changes["priority"] = data.get("priority")
+        if "review_hours" in data:
+            raw = data.get("review_hours")
+            if raw in (None, ""):
+                changes["review_hours"] = None
+            elif isinstance(raw, int) and not isinstance(raw, bool):
+                changes["review_hours"] = raw
+            elif isinstance(raw, str) and raw.strip().isdigit():
+                changes["review_hours"] = int(raw.strip())
+            else:
+                changes["review_hours"] = -1
+        if "horizon" in data:
+            changes["horizon"] = self._str_field(data, "horizon", 80)
+        if "success_criteria" in data:
+            raw = data.get("success_criteria")
+            changes["success_criteria"] = [c for c in raw if isinstance(c, str)] if isinstance(raw, list) else None
+        result = await self._in_executor(self.goal_agent.update_goal, self._str_field(data, "slug"), changes)
+        await self._goal_result(ws, "update", result)
+
+    async def _ws_goal_quiet_set(self, ws, data) -> None:
+        hours = [data.get("start"), data.get("end")]
+        if not all(isinstance(h, int) and not isinstance(h, bool) and 0 <= h <= 23 for h in hours):
+            await self._goal_result(ws, "quiet_hours", {"ok": False, "message": "Ruhezeiten: Stunden 0–23."})
+            return
+        ok = await self._in_executor(update_settings, {"goal_engine": {"quiet_hours": hours}})
+        result = {"ok": False, "message": "Speichern fehlgeschlagen."}
+        if ok:
+            self.settings.setdefault("goal_engine", {})["quiet_hours"] = hours
+            result = await self._in_executor(self.goal_agent.set_quiet_hours, hours[0], hours[1])
+        self_optimize.log_event("goal_quiet_hours", hours=hours, ok=bool(ok))
+        await self._goal_result(ws, "quiet_hours", result)
 
     async def _ws_goal_milestone(self, ws, data) -> None:
         result = await self._in_executor(
@@ -1998,7 +5013,7 @@ class TrinityCore:
         await self._goal_result(ws, "decide", result)
 
     async def _ws_goal_status(self, ws, data) -> None:
-        status = data.get("status") if data.get("status") in ("active", "paused", "achieved", "cancelled") else ""
+        status = data.get("status") if data.get("status") in ("planned", "active", "paused", "achieved", "cancelled") else ""
         if not status:
             await self._goal_result(ws, "status", {"ok": False, "message": "Unbekannter Status."})
             return
@@ -2043,6 +5058,23 @@ class TrinityCore:
         await self._reply(ws, {"type": "feedback_saved", "turn_id": turn_id, "rating": rating, "ok": valid})
 
     # --- Hintergrund-Hilfen (2026-09-25) ----------------------------------
+    def _wake_cycle(self) -> None:
+        cycle = getattr(self, "cycle", None)
+        if cycle is not None:
+            try:
+                cycle.touch()
+            except Exception as exc:  # noqa: BLE001 — Regel 4: Aufwecken darf nie eine Antwort verhindern
+                logger.debug("Tageszyklus nicht geweckt: %s", exc)
+
+    def quiet_for(self, minutes: float) -> bool:
+        """11.6: so lange nichts los (keine Eingabe, kein Turn, kein Spiel, keine Aufgabe)?"""
+        return self.is_idle(minutes)
+
+    def background_idle(self, min_idle_minutes: float = 0.0) -> bool:
+        """11.6: Modellvergleich und Codebase-Lernen nur beim Arbeiten — der Standby spart Strom."""
+        cycle = getattr(self, "cycle", None)
+        return (cycle is None or cycle.background_allowed()) and self.is_idle(min_idle_minutes)
+
     def is_idle(self, min_idle_minutes: float = 0.0) -> bool:
         """Darf Trinity jetzt im Hintergrund arbeiten (Ziel-Prüfung, Fugu-
         Vergleich)? Nicht im Game Modus, nicht während eines Turns, einer
@@ -2055,6 +5087,9 @@ class TrinityCore:
             return False
         if getattr(self.fugu, "job", None) is not None:
             return False
+        manager = getattr(self, "task_manager", None)
+        if manager is not None and manager.has_running():
+            return False                 # 2026-10-31: jede Hintergrund-Aufgabe hat Vorrang vor Leerlauf-Arbeit
         if min_idle_minutes > 0:
             last = self_optimize.get_last_interaction_time()
             if last is not None and (datetime.now(timezone.utc) - last).total_seconds() < min_idle_minutes * 60:
@@ -2064,6 +5099,11 @@ class TrinityCore:
     def _handle_telegram_update(self, update: dict) -> None:
         """Telegram-Weiche: Ziel-Vorschläge (goal:…) an die Goal Engine, alles
         andere wie bisher an den Selbstentwicklungs-Genehmigungsflow (sd:…)."""
+        try:
+            if self.payments.handle_telegram_update(update):      # 4.6: Zahlung/Budget (nur aus dem eigenen Chat)
+                return
+        except Exception as exc:  # noqa: BLE001 — Regel 4
+            logger.warning("Telegram-Update für das Wallet fehlgeschlagen: %s", exc)
         try:
             if self.goal_agent.handle_telegram_update(update):
                 return
@@ -2086,6 +5126,8 @@ class TrinityCore:
         erfolgreichem Senden wird `onboarding.completed` gespeichert — ein
         gescheiterter Versuch (HUD sofort wieder zu) wiederholt sich beim
         nächsten Start."""
+        if getattr(self, "_restart_pending", False):
+            return   # dieser Prozess endet gleich — sonst wären Begrüßung und Tour weg und als erledigt gespeichert
         with self._onboarding_lock:
             if self._onboarding_done:
                 return
@@ -2107,6 +5149,82 @@ class TrinityCore:
         self.say_when_idle(user_messages.ONBOARDING_GREETING)
         if not update_settings({"onboarding": {"completed": True}}):
             logger.warning("onboarding.completed konnte nicht gespeichert werden — Begrüßung erscheint beim nächsten Start erneut")
+        if cfg_get(self.settings, "tour.enabled", True) and not cfg_get(self.settings, "tour.completed", False):
+            self.start_tour()          # Anhang D.8: Kurztour direkt nach dem Setup
+
+    # --- Kurztour (Anhang D.8, D.10 Schritt 4a) ------------------------------
+    def start_tour(self) -> bool:
+        return self._start_steps(None)
+
+    async def _ws_discover_get(self, ws, data) -> None:  # noqa: ARG002
+        await self._reply(ws, {"type": "discover_info", "tiles": discover.tiles(self.settings)})
+
+    async def _ws_discover_start(self, ws, data) -> None:
+        tile_id = data.get("id") if isinstance(data.get("id"), str) else ""
+        await self._reply(ws, {"type": "discover_started", "id": tile_id, "ok": bool(self.start_demo(tile_id))})
+
+    def start_demo(self, tile_id) -> bool:
+        """Anhang D.8 „Entdecken“: eine Kachel führt kurz vor — nur auf Klick des Nutzers, dieselbe Leiste wie die Tour."""
+        if tile_id == "kurztour":
+            return self.start_tour()
+        items = discover.demo_steps(str(tile_id or ""), self.settings)
+        return bool(items) and self._start_steps(items)
+
+    def _start_steps(self, items: list[dict] | None) -> bool:
+        with self._tour_lock:
+            if self._tour_running:
+                return False
+            self._tour_running = True
+        self._tour_cancel.clear()
+        target, args = (self._run_tour, ()) if items is None else (self._run_steps, (items, False))
+        threading.Thread(target=target, args=args, name="task-tour", daemon=True).start()
+        return True
+
+    def skip_tour(self) -> None:
+        self._tour_cancel.set()
+        self._tour_event.set()
+
+    def _run_tour(self) -> None:
+        """Feste Schritte aus tour.py — danach gilt die Tour als gesehen (tour.completed)."""
+        try:
+            behavior = cfg_get(self.settings, "setup.behavior", {}) or {}
+            items = tour.steps(behavior.get("address", "du") if isinstance(behavior, dict) else "du",
+                               microphone=getattr(self.stt, "input_available", True) is not False)
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("Kurztour nicht vorbereitet: %s", exc)
+            items = []
+        self._run_steps(items, True)
+
+    def _run_steps(self, items: list[dict], mark_tour: bool) -> None:
+        """Untertitel + Hervorhebung ans HUD, Text gesprochen (nie in ein offenes Mikrofon), bei Mitmach-Schritten
+        warten auf den Zug des Nutzers (mit Zeitlimit). Überspringen beendet sofort."""
+        skipped = False
+        try:
+            for index, step in enumerate(items):
+                if self._tour_cancel.is_set():
+                    break
+                self.broadcast({"type": "tour_step", "index": index, "total": len(items), "id": step["id"],
+                                "text": step["text"], "highlight": step["highlight"], "waits": bool(step["wait"])})
+                self.say_when_idle(step["text"])
+                if step["wait"]:
+                    self._tour_event.clear()
+                    self._tour_wait = step["wait"]
+                    self._tour_event.wait(step["seconds"] + step["timeout"])
+                    self._tour_wait = None
+                else:
+                    self._tour_cancel.wait(step["seconds"])
+            skipped = self._tour_cancel.is_set()
+        except Exception as exc:  # noqa: BLE001 — Regel 4: eine kaputte Tour hält Trinity nie auf
+            logger.warning("Kurztour abgebrochen: %s", exc)
+            skipped = True
+        finally:
+            self._tour_wait = None
+            with self._tour_lock:
+                self._tour_running = False
+            self.broadcast({"type": "tour_end", "skipped": skipped})
+            if mark_tour:
+                self_optimize.log_event("tour", skipped=skipped)
+                update_settings({"tour": {"completed": True}})
 
     async def _send_dashboard_data(self, ws) -> None:
         """Dashboard-Redesign (2026-09-22): Core-Ansicht des HUD (Sternensystem
@@ -2131,6 +5249,8 @@ class TrinityCore:
                 "type": "dashboard_data",
                 "project_map": project_map,
                 "relevant_now": relevant_now,
+                # 2026-11-09 (HUD Titanium Copper): Fußzeile der linken Sidebar zeigt das Betriebsmodell
+                "operating_mode": str(cfg_get(self.settings, "setup.operating_mode", "") or ""),   # leer = nie gewählt (Befund 14.11.)
             }))
         except Exception as exc:  # noqa: BLE001 — Client weg, nichts zu tun
             logger.debug("Dashboard-Daten an Client fehlgeschlagen: %s", exc)
@@ -2230,20 +5350,44 @@ class TrinityCore:
         installiert ist."""
         loop = asyncio.get_running_loop()
         devices = await loop.run_in_executor(None, list_input_devices)
+        voices = await loop.run_in_executor(None, tts_service.list_windows_voices)
         info = {
             "type": "setup_info",
             "audio_devices": devices,
             "xtts_available": importlib.util.find_spec("TTS") is not None,
+            # Anhang D.7: Stimmen für den Schritt Sprachausgabe
+            "windows_voices": voices,
+            "english_voices": [{"id": k, "label": v} for k, v in tts_service.ENGLISH_VOICES.items()],
+            "piper_voices": await loop.run_in_executor(None, piper_voices.catalog),
         }
         try:
             await ws.send(json.dumps(info))
         except Exception as exc:  # noqa: BLE001
             logger.debug("setup_info konnte nicht gesendet werden: %s", exc)
 
-    def _handle_text_turn(self, text: str) -> None:
+    def _handle_text_turn(self, text: str, attachments: list | None = None) -> None:
+        with self._text_turns_lock:
+            self._text_turns += 1
         self._set_state("thinking")
-        self.process_turn(text)
-        self._set_state("idle" if not self._loop_running else "listening")
+        try:
+            if attachments:
+                self.process_turn(text, attachments=attachments)
+            else:
+                self.process_turn(text)
+        finally:
+            with self._text_turns_lock:
+                self._text_turns -= 1
+                still_busy = self._text_turns > 0
+            # Tagestest 2026-10-29 (echt, l04): zwei Nachrichten kurz hintereinander — nach der ersten Antwort meldete
+            # Trinity „idle“, obwohl die zweite noch lief; deren Antwort kam erst nach dem „idle“
+            self._set_state("thinking" if still_busy else "idle" if not self._loop_running else "listening")
+            if not still_busy and not self.voice_loop_enabled:
+                # 2026-11-01: proaktive Nachrichten (auch die Wochenfrage, Linie S) prüfte nur der Voice Loop zwischen
+                # zwei Zyklen — ohne ihn kam die Wochenfrage nie (seit 22.10. nicht mehr gestellt)
+                try:
+                    self._maybe_speak_proactive_message()
+                except Exception as exc:  # noqa: BLE001 — Regel 4: eine Meldung darf keinen Zug kippen
+                    logger.debug("Proaktive Prüfung nach dem Text-Zug fehlgeschlagen: %s", exc)
 
     def _handle_toggle_node(self, node_id: str) -> None:
         """Zieldatei 8.3.11 "sendet Bestätigung per WebSocket" — hier zusätzlich
@@ -2260,7 +5404,27 @@ class TrinityCore:
             self._speak_with_interrupt(message)
         self._set_state("idle" if not self._loop_running else "listening")
 
-    def trigger_self_dev_cycle(self) -> None:
+    def _build_wished_extension(self, wish: str, wait: bool) -> None:
+        """2026-11-12: „Bau dir eine Erweiterung, die …“ — Entwurf aus dem Wunsch, dann dieselbe Pipeline wie bei jedem
+        Erweiterungs-Vorschlag (Prüfung, Rauchtest, Genehmigung). Braucht kein Git: Der Kern bleibt unberührt."""
+        if not self.self_dev.enabled:
+            self._report_to_user(user_messages.SELF_DEV_DISABLED)
+            return
+        self._self_dev_stage("Entwerfe die Erweiterung", 0.1)
+        try:
+            suggestion = self_optimize.generate_wished_skill_suggestion(self.router, wish)
+            if suggestion is None:
+                self._report_to_user(user_messages.EXTENSION_WISH_FAILED)
+            elif wait:
+                self.self_dev.run_pipeline_now(suggestion["id"])
+            else:
+                self.self_dev.advance_to_proof(suggestion["id"])
+        except TaskCancelled:
+            raise
+        except Exception as exc:  # noqa: BLE001 — Regel 4: nie crashen
+            logger.error("Erweiterung aus Nutzerwunsch konnte nicht erzeugt werden: %s", exc)
+
+    def trigger_self_dev_cycle(self, wait: bool = False, wish: str | None = None) -> None:
         """Zieldatei Block 5 — der EINZIGE Weg, einen Selbstentwicklungs-
         Zyklus auszulösen (Nutzer-Anweisung 2026-09-08: kein automatischer
         03:30-Job mehr, ausschließlich auf Befehl). Gemeinsame Implementierung
@@ -2274,7 +5438,15 @@ class TrinityCore:
         2. Bei self_dev.enabled=true zusätzlich `generate_structured_
            suggestion()` + `advance_to_proof()` — die vollständige Block-5-
            Pipeline bis zur Telegram-Genehmigungsanfrage.
-        Nie ein Absturz (Regel 4/5)."""
+        Nie ein Absturz (Regel 4/5).
+
+        `wait=True` (2026-10-31, Aufgabe im TaskManager): die Pipeline läuft in DIESEM Thread statt in einem
+        eigenen — so zeigt die Aufgabe ihren Stand bis zur Genehmigungsanfrage und kann dazwischen pausieren oder
+        abgebrochen werden (TaskCancelled geht nach oben durch)."""
+        if wish:
+            self._build_wished_extension(wish, wait)
+            return
+        self._self_dev_stage("Analyse der letzten Gespräche", 0.05)
         try:
             self_optimize.run_nightly_analysis(model_router=self.router)
         except Exception as exc:  # noqa: BLE001
@@ -2282,19 +5454,127 @@ class TrinityCore:
 
         if not self.self_dev.enabled:
             logger.info("trigger_self_dev_cycle: self_dev.enabled ist false — keine strukturierte Pipeline")
+            self._report_to_user(user_messages.SELF_DEV_DISABLED)    # die Zusage „ich melde mich“ einlösen
+            return
+        from backend.services import git_tools
+
+        if not git_tools.ready():
+            # Setup-Installation ohne Git (2026-11-11): ehrlich sagen, wo es herkommt, statt mitten im Zyklus zu scheitern
+            logger.info("trigger_self_dev_cycle: kein Git bzw. kein Repo — %s", git_tools.info())
+            self._report_to_user(git_tools.MISSING_MESSAGE)
             return
         try:
+            self._self_dev_stage("Suche einen belegten Verbesserungsvorschlag", 0.1)
             # C1 (2026-09-26): wiederholte, nur als Chat beantwortete Anfragen zuerst — ein neuer
-            # Intent für etwas, das der Nutzer nachweislich oft will, geht einer allgemeinen Idee vor.
-            suggestion = self_optimize.generate_new_intent_suggestion(self.router, decisions=self.decision_engine)
+            # Befehl für etwas, das der Nutzer nachweislich oft will, geht einer allgemeinen Idee vor.
+            # Seit 2026-11-07 (Zieldatei 7.2 Schritt 3, Nutzer-Freigabe) als Skill-Erweiterung statt als Code im Kern.
+            suggestion = self_optimize.generate_new_skill_suggestion(self.router, decisions=self.decision_engine)
             if suggestion is None:
-                suggestion = self_optimize.generate_structured_suggestion(model_router=self.router)
+                # Zieldatei 6.1 Punkt 3 (2026-11-07): wiederholte Stilkorrekturen -> Verhaltens-Erweiterung
+                suggestion = self_optimize.generate_style_suggestion(self.router)
+            if suggestion is None:
+                suggestion = self_optimize.generate_structured_suggestion(model_router=self.router,
+                                                                          planner=self._self_dev_planner)
             if suggestion is not None:
-                self.self_dev.advance_to_proof(suggestion["id"])
+                idea = str(suggestion.get("description") or suggestion.get("suggestion") or "").strip()[:140]
+                from backend.services.task_manager import current_task_id
+
+                if idea and current_task_id() is not None:
+                    self.task_manager.add_update(current_task_id(), f"Vorschlag gefunden: {idea}", milestone=True)
+                if wait:
+                    self.self_dev.run_pipeline_now(suggestion["id"])
+                else:
+                    self.self_dev.advance_to_proof(suggestion["id"])
             else:
-                logger.info("trigger_self_dev_cycle: kein Vorschlag erzeugt (keine Interaktionen oder LLM ohne konkrete Idee)")
+                logger.info("trigger_self_dev_cycle: kein Vorschlag erzeugt (kein belegtes Problem oder keine brauchbare Idee)")
+                # 2026-10-23: vorher endete das still — der Nutzer wartete auf eine Meldung, die nie kam
+                self._report_to_user(user_messages.SELF_DEV_NOTHING_FOUND)
+        except TaskCancelled:
+            raise
         except Exception as exc:  # noqa: BLE001 — Regel 4: nie crashen
             logger.error("Selbstentwicklungs-Vorschlag konnte nicht erzeugt werden: %s", exc)
+
+    def _report_to_user(self, text: str) -> None:
+        """Ein Satz per Telegram und im HUD — für Ergebnisse, die im Hintergrund entstehen (Regel 4: nie ein Absturz)."""
+        try:
+            self.telegram.send_message_sync(text)
+        except Exception as exc:  # noqa: BLE001 — Regel 4
+            logger.warning("Meldung per Telegram nicht zugestellt: %s", exc)
+        self.notify(text, level="info")
+
+    def trigger_challenge_cycle(self) -> None:
+        """Trainingslager (Nutzer-Auftrag 2026-10-23: „trainieren, testen und herausfordern, sodass es weiter lernt“):
+        ein Lauf im Sandkasten (ChallengeService, eigener Prozess), Bericht per Telegram und HUD; bei Schwächen im
+        offenen Satz danach die Selbstentwicklung — deren Belege enthalten die Fehlschläge (logs/challenges.json),
+        der Vorschlag kommt wie immer zur Genehmigung per Telegram."""
+        from backend.services.task_manager import current_task_id
+
+        if not self.challenge.enabled:
+            self._report_to_user(user_messages.CHALLENGE_DISABLED)
+            return
+        in_task = current_task_id() is not None
+        if in_task:
+            self.task_manager.set_progress(None, current_step="Lauf im Sandkasten", indeterminate=True)
+        summary = self.challenge.run()
+        if summary is None:
+            self._report_to_user(user_messages.CHALLENGE_NOT_RUN)
+            return
+        report = describe_challenge_run(summary)
+        if in_task:
+            self.task_manager.add_update(None, report[:280], milestone=False)
+        self._report_to_user(report)
+        if summary.get("failed") and self.self_dev.enabled:
+            # in einer Aufgabe läuft die Pipeline hier weiter (ihr Stand erscheint unter dem Trainingslager)
+            self.trigger_self_dev_cycle(wait=True) if in_task else self.trigger_self_dev_cycle()
+
+    def recheck_challenge_effects(self) -> int:
+        """Wirkungsprüfung nach dem Deploy (2026-10-23): ein übernommener Vorschlag, dessen Anlass eine
+        Herausforderung war, wird an genau ihr gemessen — einmal, nach dem Neustart. Ergebnis im Vorschlag
+        (`challenge_recheck`) und per Telegram. Gibt zurück, wie viele geprüft wurden."""
+        checked = 0
+        for entry in self_optimize.list_suggestions_by_status("deployed"):
+            if entry.get("challenge_recheck"):
+                continue
+            challenge_ids = evidence_challenges(entry.get("evidence"))
+            if not challenge_ids or not self.challenge.enabled:
+                continue
+            summary = self.challenge.run(only=challenge_ids)
+            if summary is None:
+                continue                       # nächster Versuch im nächsten Takt
+            still_failing = [cid for cid in challenge_ids if cid in (summary.get("failed") or [])]
+            passed = not still_failing
+            self_optimize.update_suggestion(entry["id"], challenge_recheck={
+                "at": datetime.now(timezone.utc).isoformat(), "challenges": challenge_ids, "passed": passed,
+                "still_failing": still_failing, "run": summary.get("run")})
+            idea = str(entry.get("description") or "")[:120]
+            which = "die Herausforderung, die der Anlass war, ist" if len(challenge_ids) == 1 else \
+                f"die {len(challenge_ids)} Herausforderungen, die der Anlass waren, sind"
+            self._report_to_user(
+                f"Wirkung geprüft: „{idea}“ — {which} "
+                + ("jetzt bestanden ✅" if passed else f"noch nicht bestanden ❌ ({', '.join(still_failing)})"))
+            checked += 1
+        return checked
+
+    def _self_dev_planner(self, system_prompt: str, prompt: str) -> dict | None:
+        """Linie S „Vorschlagsqualität“ (2026-10-23): den Vorschlag zu einem belegten Problem schreibt Groq
+        (gpt-oss-120b) — live erkannte es die richtige Änderung am gezeigten Code deutlich öfter als qwen2.5:7b. Die
+        Belege enthalten Sätze des Nutzers, für die Datenschleuse also ein Gespräch: nur zu Groq (Nutzer-Entscheidung
+        2026-10-22), nie zu OpenRouter. Nur mit eingeschalteter Rolle `specialists.roles.fast`; `self_dev.planner:
+        "local"` schaltet es ab (Regel 9). Jeder Fehler -> None -> das lokale Modell plant (Regel 4)."""
+        try:
+            settings = load_settings()
+            if str(cfg_get(settings, "self_dev.planner", "auto") or "auto").lower() == "local":
+                return None
+            provider, model = SpecialistRouter(settings, cloud=self.cloud).target("fast")
+            if provider is None:
+                return None
+            reply = self.cloud.call_sync(provider, model, [{"role": "user", "content": prompt}],
+                                         system_prompt=system_prompt, max_tokens=3000, timeout=60, task_type="chat")
+        except Exception as exc:  # noqa: BLE001 — Regel 4: lokal plant
+            logger.info("Selbstentwicklungs-Planer über Groq fehlgeschlagen (%s) — lokal", exc)
+            return None
+        text = str((reply or {}).get("text") or "").strip()
+        return {"text": text, "source": f"{provider}:{model}"} if text else None
 
     def send_weekly_cost_report(self) -> None:
         """Zieldatei 9.4.14 — freitags 18:00 über APScheduler ausgelöst
@@ -2469,6 +5749,52 @@ def _start_cost_report_scheduler(core: TrinityCore) -> None:
     logger.info("Wöchentlicher Kosten-Report geplant: freitags 18:00 Uhr")
 
 
+def _start_presence_scheduler(core: TrinityCore):
+    """2026-10-31 (Nutzer-Auftrag): alle `presence.milestone_check_seconds` (5 s) prüft die Presence-Schicht, ob
+    eine Hintergrund-Aufgabe einen Meilenstein erreicht hat, und erzählt davon (HUD + Stimme, nie mitten in einem
+    Zug). Der Job läuft im Thread-Pool des Event-Loops (AsyncIOScheduler mit einer normalen Funktion) — ein
+    Groq-Aufruf darin blockiert weder WebSocket noch Voice Loop. Höchstens eine Ausführung gleichzeitig."""
+    if not core.presence.enabled:
+        return None
+    from apscheduler.schedulers.asyncio import AsyncIOScheduler
+    from apscheduler.triggers.interval import IntervalTrigger
+
+    seconds = max(1.0, float(core.presence.config["milestone_check_seconds"]))
+    scheduler = AsyncIOScheduler()
+    scheduler.add_job(core.presence.check_and_announce_milestones, IntervalTrigger(seconds=seconds),
+                      id="presence_milestones", max_instances=1, coalesce=True)
+    scheduler.start()
+    logger.info("Presence-Schicht: Meilensteine alle %.0f s", seconds)
+    return scheduler
+
+
+async def _task_update_loop(core: TrinityCore) -> None:
+    """`task_update` fürs HUD (Aufgaben-Leiste) und das Display: alle `presence.update_interval_seconds` (2 s),
+    solange etwas läuft oder gerade fertig wurde — danach einmal die leere Liste, dann Ruhe. Start, Ende und
+    Pause kommen zusätzlich sofort (TrinityCore._on_task_event)."""
+    interval = max(0.5, float(core.presence.config["update_interval_seconds"]))
+    shown = False
+    while True:
+        try:
+            tasks = core.task_manager.snapshot()
+            if tasks or shown:
+                core.broadcast({"type": "task_update", "tasks": tasks})
+            shown = bool(tasks)
+        except Exception as exc:  # noqa: BLE001 — Regel 4
+            logger.debug("task_update übersprungen: %s", exc)
+        await asyncio.sleep(interval)
+
+
+async def _compress_idle_loop(core: TrinityCore) -> None:
+    """Startet die vorgemerkte Kompression von HEUTE.md in einer Ruhepause (siehe TrinityCore._compress_later)."""
+    while True:
+        try:
+            core.maybe_compress_when_idle()
+        except Exception as exc:  # noqa: BLE001 — Regel 4
+            logger.debug("Kompression in der Ruhepause übersprungen: %s", exc)
+        await asyncio.sleep(3)
+
+
 async def _service_status_loop(core: TrinityCore) -> None:
     """Periodischer Status-Broadcast für die TrinityOS Display (Backend/
     Ollama/Whisper-Ampel oben rechts, siehe CLAUDE.md "Ambient Display").
@@ -2522,15 +5848,31 @@ async def _ollama_monitor_loop(core: TrinityCore, interval_seconds: float = 60.0
     Ollama später, verschwindet die Warnung von selbst (kein Neustart nötig).
     Der blockierende HTTP-Request läuft im Executor, damit der Event-Loop
     (Voice Loop/WebSocket) nie stockt. Regel 4: ein fehlgeschlagener Zyklus
-    überspringt nur diesen Durchlauf."""
+    überspringt nur diesen Durchlauf.
+
+    Anhang D.9.3 (2026-11-09): Nach dem ersten Ausfall wird nach spätestens 15 s erneut geprüft; ist Ollama dann
+    immer noch stumm, startet `core.ollama_repair` den Server neu (mit kurzer Meldung) und prüft gleich danach."""
     loop = asyncio.get_running_loop()
+    down_in_a_row = 0
     while True:
+        delay = interval_seconds
         try:
             health = await loop.run_in_executor(None, core.local.health)
             core.apply_ollama_health(health)
+            down = bool(health.get("enabled")) and not health.get("reachable")
+            down_in_a_row = down_in_a_row + 1 if down else 0
+            repair = getattr(core, "ollama_repair", None)
+            if down_in_a_row >= 2 and repair is not None and repair.due():
+                core.notice("ollama_restart", user_messages.OLLAMA_RESTARTING, level="info", sticky=True, min_interval=0)
+                if await loop.run_in_executor(None, repair.restart, core.local.is_reachable):
+                    core.apply_ollama_health(await loop.run_in_executor(None, core.local.health))
+                    down_in_a_row = 0
+                core.clear_notice("ollama_restart")
+            elif down:
+                delay = min(interval_seconds, 15.0)
         except Exception as exc:  # noqa: BLE001
             logger.debug("Ollama-Check übersprungen: %s", exc)
-        await asyncio.sleep(interval_seconds)
+        await asyncio.sleep(delay)
 
 
 async def _game_mode_loop(core: TrinityCore) -> None:
@@ -2558,6 +5900,37 @@ async def _game_mode_loop(core: TrinityCore) -> None:
         await asyncio.sleep(core.game_mode.check_interval_seconds)
 
 
+async def _day_cycle_loop(core: TrinityCore) -> None:
+    """Zieldatei 11.6: jede Minute prüfen, ob Trinity in den Standby oder schlafen geht; Herzschlag im Standby."""
+    loop = asyncio.get_running_loop()
+    await asyncio.sleep(60)
+    while True:
+        try:
+            await loop.run_in_executor(None, core.cycle.tick)
+        except Exception as exc:  # noqa: BLE001 — Regel 4
+            logger.debug("Tageszyklus übersprungen: %s", exc)
+        await asyncio.sleep(60)
+
+
+async def _wallet_expiry_loop(core: TrinityCore) -> None:
+    """Zieldatei 4.6: eine Zahlungs-Rückfrage ohne Antwort verfällt — Schweigen ist nie Zustimmung (Regel ④)."""
+    loop = asyncio.get_running_loop()
+    tick = 0
+    while True:
+        if cfg_get(core.settings, "wallet.enabled", False):
+            try:
+                await loop.run_in_executor(None, core.payments.expire_stale)
+            except Exception as exc:  # noqa: BLE001 — Regel 4
+                logger.debug("Ablauf der Zahlungs-Rückfragen übersprungen: %s", exc)
+            if tick % 5 == 0:          # Plan-Schritt 5: Kontostand für die Finanz-Ecke des Displays, alle 5 Minuten
+                try:
+                    core.broadcast_display(await loop.run_in_executor(None, wallet_panel.display_summary, core.settings))
+                except Exception as exc:  # noqa: BLE001 — Regel 4
+                    logger.debug("Wallet-Stand fürs Display übersprungen: %s", exc)
+        tick += 1
+        await asyncio.sleep(60)
+
+
 async def _self_dev_expiry_loop(core: TrinityCore) -> None:
     """Zieldatei Block 5, Regel ⑤ auf den Genehmigungsflow angewendet:
     eine nie beantwortete Telegram-Anfrage darf nie ewig hängen bleiben.
@@ -2571,6 +5944,16 @@ async def _self_dev_expiry_loop(core: TrinityCore) -> None:
             await loop.run_in_executor(None, core.self_dev.expire_stale_approvals)
         except Exception as exc:  # noqa: BLE001
             logger.debug("Genehmigungs-Timeout-Sweep übersprungen: %s", exc)
+        try:
+            # Linie S, S1.8: "Hat es getan, was du wolltest?" — beim Start und dann alle 10 Minuten geprüft.
+            await loop.run_in_executor(None, core.self_dev.ask_effect_questions)
+        except Exception as exc:  # noqa: BLE001 — Regel 4/5: eine Rückfrage darf nie etwas anderes stören
+            logger.debug("Wirkungs-Rückfrage übersprungen: %s", exc)
+        try:
+            # 2026-10-23: übernommener Vorschlag aus dem Trainingslager -> dieselbe Herausforderung noch einmal
+            await loop.run_in_executor(None, core.recheck_challenge_effects)
+        except Exception as exc:  # noqa: BLE001 — Regel 4/5
+            logger.debug("Wirkungsprüfung im Trainingslager übersprungen: %s", exc)
         await asyncio.sleep(600)  # alle 10 Minuten reicht — Timeout ist ohnehin in Stunden bemessen
 
 
@@ -2584,8 +5967,14 @@ async def _rag_startup(core: TrinityCore) -> None:
     Broadcastet `rag_status` (Auftrag), rein additiv, Regel 4: ein
     Fehlschlag deaktiviert nur RAG, nie den Rest von Trinity."""
     loop = asyncio.get_running_loop()
+
+    def index() -> dict:
+        # 2026-10-31: als Aufgabe sichtbar (Aufgaben-Leiste), ohne Ansage
+        with core.task_manager.track("indexing", "Eigenen Aufbau einlesen"):
+            return core.codebase_rag.index_codebase()
+
     try:
-        stats = await loop.run_in_executor(None, core.codebase_rag.index_codebase)
+        stats = await loop.run_in_executor(None, index)
     except Exception as exc:  # noqa: BLE001
         logger.warning("RAG-Indexierung übersprungen: %s", exc)
         stats = {"indexed": False, "chunks": 0, "files": 0}
@@ -2612,7 +6001,7 @@ async def _rag_learning_loop(core: TrinityCore) -> None:
     loop = asyncio.get_running_loop()
     while True:
         try:
-            if core.codebase_learner.due():
+            if core.codebase_learner.due() and core.cycle.background_allowed():   # 11.6: nicht im Standby
                 result = await loop.run_in_executor(None, core.codebase_learner.run_learning_cycle)
                 core.learning_status = result
                 core.broadcast({"type": "learning_status", **result})
@@ -2648,7 +6037,7 @@ async def _fugu_loop(core: TrinityCore, interval_seconds: float = 300.0, first_d
         try:
             if core.fugu_router.enabled and core.fugu_router.due():
                 await loop.run_in_executor(None, core.fugu_router.train)
-            await loop.run_in_executor(None, core.fugu.maybe_background_eval, core.is_idle)
+            await loop.run_in_executor(None, core.fugu.maybe_background_eval, core.background_idle)
             await loop.run_in_executor(None, core.colibri.maybe_stop_idle)
         except Exception as exc:  # noqa: BLE001
             logger.debug("Fugu-Hintergrundlauf übersprungen: %s", exc)
@@ -2664,11 +6053,41 @@ async def _ws_handler(core: TrinityCore, websocket) -> None:
         await core.unregister(websocket)
 
 
+def apply_text_only(settings: dict) -> dict:
+    """Nutzer-Entscheidung 2026-11-01 („Claude nutzt Trinity täglich, nur Text, Mikrofon aus“): mit der Umgebungsvariable
+    TRINITY_TEXT_ONLY=1 startet das echte Backend ohne Voice Loop und Wake-Word — nur im Speicher, settings.json bleibt
+    unverändert (sonst müsste eine Kopie mit Schlüsseln entstehen)."""
+    if os.environ.get("TRINITY_TEXT_ONLY") == "1":
+        settings.setdefault("voice_loop", {})["enabled"] = False
+        settings.setdefault("wake_word", {})["enabled"] = False
+        logger.info("TRINITY_TEXT_ONLY=1 — nur Text: Voice Loop und Wake-Word aus (Mikrofon bleibt zu)")
+    return settings
+
+
 async def main_async() -> None:
     setup_logging()
-    settings = load_settings()
+    # Portable (2026-11-07): verschlüsselter Schlüsselspeicher — Passphrase vom Supervisor über stdin, sonst Konsole
+    if os.environ.pop("TRINITY_PASSPHRASE_STDIN", None) == "1":
+        keystore.unlock_from_stdin()
+    else:
+        keystore.ask_passphrase()
+    # Zieldatei 4.4 (2026-11-07): Klartext-Schlüssel aus settings.json in die Windows-Anmeldeinformationsverwaltung
+    migrated = migrate_secrets()
+    settings = apply_text_only(load_settings())
     core = TrinityCore(settings)
     core.announce_startup_problems()
+    # Anhang D.5 (2026-11-09): Verhalten aus dem Einrichtungsassistenten wird zur aktiven Verhaltens-Erweiterung
+    try:
+        applied = setup_profile.apply(core.settings, core.extensions, core.memory)
+        if applied:
+            logger.info("Verhalten aus der Einrichtung übernommen: %s", applied)
+    except Exception as exc:  # noqa: BLE001 — Regel 4: das Verhalten darf den Start nie verhindern
+        logger.warning("Verhalten aus der Einrichtung nicht übernommen: %s", exc)
+    if migrated:
+        where = ("verschlüsselt in config/keys.enc" if isinstance(keystore._backend, keystore.PassphraseStore)
+                 else "geschützt in der Windows-Anmeldeinformationsverwaltung (Einträge „Trinity/…“)")
+        core.notify(f"{migrated} Schlüssel aus config/settings.json liegen jetzt {where}; in der Datei steht nur noch "
+                    "ein Verweis.", level="info")
 
     import websockets
 
@@ -2678,31 +6097,41 @@ async def main_async() -> None:
     loop = asyncio.get_running_loop()
     core.bind_event_loop(loop)
     core.learn_agent.bind_loop(loop)  # Lern-Sessions laufen auf diesem Event-Loop
+    core.task_manager.bind_loop(loop)  # 2026-10-31: Hintergrund-Aufgaben (Coroutinen) ebenso
 
     async def handler(websocket):
         await _ws_handler(core, websocket)
 
     ws_token = write_ws_token() if cfg_get(settings, "websocket.require_token", True) else None
+    SecurityLogWatcher(core.notice).attach()   # E.7: abgewiesene Zugriffe als Meldung „Sicherheit“
     server = await websockets.serve(
         handler, host, port, origins=WS_ALLOWED_ORIGINS, process_request=make_ws_token_check(ws_token),
+        # 2026-10-27: angehängte Dateien kommen als Base64 im Chat — die Standardgrenze (1 MiB) trennte sonst schon
+        # bei einer kleinen PDF die Verbindung
+        max_size=file_attachments.ws_max_size(settings),
     )
     logger.info("WebSocket-Server läuft auf ws://%s:%s", host, port)
 
     core.start_conversation_loop_thread()
-    if not core.voice_loop_enabled:
+    if not core.voice_loop_enabled and not core.mic_muted:   # E.1: stummes Mikrofon bleibt nach dem Neustart zu
         core.wake_word.start(conversation_loop_active=False)
 
     asyncio.create_task(_service_status_loop(core))
+    asyncio.create_task(_compress_idle_loop(core))
     if cfg_get(settings, "ollama_monitor.enabled", True):
         interval = cfg_get(settings, "ollama_monitor.interval_seconds", 60)
         asyncio.create_task(_ollama_monitor_loop(core, interval_seconds=float(interval)))
     asyncio.create_task(_graph_state_loop(core))
     asyncio.create_task(_game_mode_loop(core))
     asyncio.create_task(_self_dev_expiry_loop(core))
+    asyncio.create_task(_wallet_expiry_loop(core))
+    asyncio.create_task(_day_cycle_loop(core))
     asyncio.create_task(_rag_startup(core))
     asyncio.create_task(_rag_learning_loop(core))
     asyncio.create_task(_goal_engine_loop(core))
     asyncio.create_task(_fugu_loop(core))
+    if core.presence.enabled:
+        asyncio.create_task(_task_update_loop(core))
 
     # Telegram-Polling startet immer beim Backend-Start, unabhängig von
     # self_dev.enabled (Nutzer-Anweisung 2026-09-07): start_polling() ist
@@ -2721,6 +6150,7 @@ async def main_async() -> None:
     # Wochen-Kosten-Report (Zieldatei 9.4) — siehe _start_cost_report_
     # scheduler()-Docstring für die Abgrenzung.
     _start_cost_report_scheduler(core)
+    _start_presence_scheduler(core)
 
     dashboard_zeroconf = await _start_dashboard_server(core, settings)
     await _start_trinity_connect(core)
@@ -2735,6 +6165,10 @@ async def main_async() -> None:
 
 
 def main() -> None:
+    from backend.services import git_tools
+
+    git_tools.activate()        # geladenes MinGit (Setup-Installation) für alle git-Aufrufe dieses Prozesses
+    git_tools.mark_own_changes()    # Merkzettel für das Setup: eigene Kern-Änderungen würde ein Update überschreiben
     try:
         asyncio.run(main_async())
     except KeyboardInterrupt:

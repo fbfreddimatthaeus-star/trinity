@@ -30,7 +30,7 @@ import time
 from collections import deque
 from typing import Optional
 
-from backend.services.config import load_settings
+from backend.services.config import DEFAULT_FALLBACK_MODEL, DEFAULT_PRIMARY_MODEL, load_settings
 
 logger = logging.getLogger("trinity.graph_state_service")
 
@@ -232,8 +232,8 @@ class GraphStateService:
             "active" if claude_ok else "idle", "cloud")
 
         cfg_local = settings.get("local_llm", {})
-        primary = cfg_local.get("primary_model", "qwen2.5:14b")
-        fallback = cfg_local.get("fallback_model", "deepseek-r1:14b")
+        primary = cfg_local.get("primary_model", DEFAULT_PRIMARY_MODEL)
+        fallback = cfg_local.get("fallback_model", DEFAULT_FALLBACK_MODEL)
         code_model = cfg_local.get("code_model")
         add(primary, "MODELLE", "model", primary, model_state(primary), "lokal · standard")
         add(fallback, "MODELLE", "model", fallback, model_state(fallback), "lokal · fallback")

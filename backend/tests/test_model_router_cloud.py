@@ -201,7 +201,7 @@ def test_a_cloud_provider_that_streamed_itself_is_not_repeated_as_one_fragment()
 def test_timeout_seconds_is_passed_to_local_model():
     router, local, llm, cloud = make_router(usable=())
     router.ask("sys", MSG, timeout_seconds=12)
-    assert 11.0 < local.ask.call_args.kwargs["timeout"] <= 12.0
+    assert 11.0 < local.ask.call_args.kwargs["timeout"] <= 12.0 + 1e-6      # Rundung bei stehender Uhr
 
 
 def test_timeout_seconds_is_a_total_budget_across_fallbacks():

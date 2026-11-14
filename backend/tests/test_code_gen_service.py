@@ -18,7 +18,7 @@ import pytest
 
 from backend.services import code_gen_service as cgs
 from backend.services import token_log
-from backend.services.code_gen_service import CodeGenService
+from backend.services.code_gen_service import SYSTEM_PROMPT, CodeGenService
 
 
 @pytest.fixture(autouse=True)
@@ -225,7 +225,8 @@ def _ollama_available() -> bool:
 @pytest.mark.timeout(90)
 @pytest.mark.skipif(bool(os.environ.get("TRINITY_SKIP_LIVE_MODEL_TESTS")),
                     reason="Selbstentwicklungs-Prüfung: testet den Kandidaten-Code, nicht das Modell")
-@pytest.mark.skipif(not _ollama_available(), reason="Ollama nicht erreichbar")
+@pytest.mark.skipif(not os.environ.get("TRINITY_LIVE_MODEL_TESTS") or not _ollama_available(),
+                    reason="Live-Test gegen das echte Ollama: nur mit TRINITY_LIVE_MODEL_TESTS=1 und laufendem Server")
 def test_real_codegen_produces_applicable_patch(tmp_path, monkeypatch):
     from backend.services.config import load_settings
     from backend.services.git_workspace_service import _run
@@ -357,8 +358,10 @@ def test_an_import_goes_after_the_last_import_and_only_once():
 
 
 def test_blocks_that_do_not_match_their_header_are_rejected():
-    with pytest.raises(ValueError, match="definiert aber"):
-        _apply("FUNKTION: frei\ndef anders():\n    return 1\n")
+    # Linie S Phase 3, Runde 2: der Code ist die Wahrheit — eine einzige Funktion unter falschem Namen
+    # wird als das eingesetzt, was sie definiert (real, Laguna: „METHODE: weekly_report“ über format_tokens)
+    new = _apply("FUNKTION: frei\ndef anders():\n    return 1\n")
+    assert "def anders():" in new and "def frei():\n    return 0" in new
     with pytest.raises(ValueError, match="Klasse Fehlt"):                 # zwei Klassen, keine genannt
         CodeGenService._apply_blocks(CLASS_SOURCE + "\n\nclass Bar:\n    pass\n", CodeGenService._parse_blocks(
             "METHODE: Fehlt.x\ndef x(self):\n    return 1\n"))
@@ -458,3 +461,261 @@ def test_invented_values_are_refused_but_existing_todos_do_not_count():
     new = CodeGenService._apply_blocks(source, CodeGenService._parse_blocks(
         "FUNKTION: frei\ndef frei():\n    return 1  # TODO später\n"))
     assert "return 1  # TODO später" in new
+
+
+# ----------------------------------------------------------------------
+# Linie S Phase 3 (2026-10-22) — Formfehler, die qwen2.5:7b im Basislauf tatsächlich lieferte
+# ----------------------------------------------------------------------
+def test_methode_for_a_module_function_is_treated_as_funktion():
+    for header in ("METHODE: frei", "METHODE: Orchestrator.frei"):
+        namespace = {}
+        exec(compile(_apply(f"{header}\ndef frei():\n    return 9\n"), "<t>", "exec"), namespace)
+        assert namespace["frei"]() == 9 and namespace["Foo"]().bar() == 1, header
+
+
+def test_a_bare_methode_with_self_still_goes_into_the_class():
+    namespace = {}
+    exec(compile(CodeGenService._apply_blocks(CLASS_SOURCE, CodeGenService._parse_blocks(
+        "METHODE: neu\ndef neu(self):\n    return 7\n"), {"Foo"}), "<t>", "exec"), namespace)
+    assert namespace["Foo"]().neu() == 7 and "neu" not in namespace
+
+
+def test_self_in_a_file_without_classes_is_dropped():
+    source = "def a():\n    return 1\n"
+    for raw in ("FUNKTION: neu\ndef neu(self, x):\n    return x\n", "METHODE: ?.neu\ndef neu(self, x):\n    return x\n"):
+        namespace = {}
+        exec(compile(CodeGenService._apply_blocks(source, CodeGenService._parse_blocks(raw)), "<t>", "exec"), namespace)
+        assert namespace["neu"](3) == 3, raw
+    namespace = {}
+    exec(compile(CodeGenService._apply_blocks(source, CodeGenService._parse_blocks(
+        "FUNKTION: leer\ndef leer(self):\n    return 4\n")), "<t>", "exec"), namespace)
+    assert namespace["leer"]() == 4
+
+
+def test_the_dict_example_asks_to_keep_the_value_type():
+    assert "Text bleibt Text, Liste bleibt Liste" in SYSTEM_PROMPT
+
+
+
+# ----------------------------------------------------------------------
+# Linie S Phase 3, Runde 2 (2026-10-22): Format-Fehler von Kandidat B (Laguna S 2.1), echt gemessen
+# ----------------------------------------------------------------------
+TOKEN_SOURCE = (
+    "PRICE_PER_M_INPUT = 3.0\n\n\ndef as_count(value):\n    return int(value)\n\n\n"
+    "def weekly_report():\n    return {\"tokens\": as_count(5)}\n"
+)
+
+
+def _apply_to(source, raw, base=None, target=None):
+    return CodeGenService._apply_blocks(source, CodeGenService._parse_blocks(raw), set(), base, target)
+
+
+def test_two_functions_in_one_block_are_split():
+    new = _apply_to(TOKEN_SOURCE, "METHODE: weekly_report\ndef _fmt(n):\n    return f\"{n}k\"\n\n"
+                                  "def weekly_report():\n    return {\"tokens\": _fmt(as_count(5))}\n")
+    namespace = {}
+    exec(compile(new, "<t>", "exec"), namespace)
+    assert namespace["weekly_report"]() == {"tokens": "5k"} and new.count("def weekly_report") == 1
+
+
+def test_a_single_function_under_the_wrong_header_keeps_its_own_name():
+    new = _apply_to(TOKEN_SOURCE, "METHODE: weekly_report\ndef format_tokens(n):\n    return str(n)\n")
+    assert "def format_tokens(n):" in new and 'return {"tokens": as_count(5)}' in new
+
+
+def test_entry_for_a_missing_dict_becomes_a_constant_only_when_another_block_uses_it():
+    raw = ('EINTRAG: _GRENZEN\n10000: "k", 1000000: "M"\n\n'
+           "FUNKTION: format_tokens\ndef format_tokens(n):\n    return _GRENZEN.get(n, str(n))\n")
+    new = _apply_to(TOKEN_SOURCE, raw)
+    assert new.index("_GRENZEN = {") < new.index("def as_count")       # bei den Konstanten, vor den Funktionen
+    namespace = {}
+    exec(compile(new, "<t>", "exec"), namespace)
+    assert namespace["format_tokens"](10000) == "k"
+    with pytest.raises(ValueError, match="gibt es"):                    # unbenutzt: eher ein vertippter Name
+        _apply_to(TOKEN_SOURCE, 'EINTRAG: _GRENZEN\n10000: "k"\n')
+
+
+def test_constant_assignments_existing_identical_or_bare_names_are_not_errors():
+    raw = ("EINTRAG: PRICE_PER_M_INPUT\nPRICE_PER_M_INPUT = 3.0\n\nEINTRAG: PRICE_PER_M_INPUT\nPRICE_PER_M_INPUT\n\n"
+           "FUNKTION: kosten\ndef kosten(n):\n    return n * PRICE_PER_M_INPUT\n")
+    new = _apply_to(TOKEN_SOURCE, raw)
+    assert new.count("PRICE_PER_M_INPUT = 3.0") == 1 and "def kosten(n):" in new
+    with pytest.raises(ValueError, match="gibt es schon"):
+        _apply_to(TOKEN_SOURCE, "EINTRAG: PRICE_PER_M_INPUT\nPRICE_PER_M_INPUT = 4.0\n\n"
+                                "FUNKTION: kosten\ndef kosten(n):\n    return n * PRICE_PER_M_INPUT\n")
+    new = _apply_to(TOKEN_SOURCE, "EINTRAG: RATE\nRATE = 2\n\nFUNKTION: doppelt\ndef doppelt(n):\n    return n * RATE\n")
+    assert new.index("RATE = 2") < new.index("def as_count")
+
+
+def test_two_file_change_imports_from_the_target_itself_and_skips_the_other_files_method(tmp_path):
+    """Real (B, Stufe 4): für user_messages.py kamen budget_warning UND „METHODE: BudgetGuard.check_and_warn“
+    mit `from backend.services.user_messages import budget_warning` — die Methode gehört nach budget_guard.py."""
+    services = tmp_path / "backend" / "services"
+    services.mkdir(parents=True)
+    (tmp_path / "backend" / "__init__.py").write_text("", encoding="utf-8")
+    (services / "__init__.py").write_text("", encoding="utf-8")
+    (services / "budget_guard.py").write_text("class BudgetGuard:\n    def check(self):\n        return None\n",
+                                              encoding="utf-8")
+    source = 'def ollama_down():\n    return "weg"\n'
+    (services / "user_messages.py").write_text(source, encoding="utf-8")
+    raw = ("FUNKTION: budget_warning\ndef budget_warning(pct):\n    return f\"Budget {pct} %\"\n\n"
+           "METHODE: BudgetGuard.check_and_warn\ndef check_and_warn(self):\n"
+           "    from backend.services.user_messages import budget_warning\n    return budget_warning(90)\n\n"
+           "FUNKTION: budget_hint\ndef budget_hint():\n"
+           "    from backend.services.user_messages import budget_warning\n    return budget_warning(1)\n")
+    new = _apply_to(source, raw, tmp_path, "backend/services/user_messages.py")
+    assert "def budget_warning(pct):" in new and "def budget_hint" in new and "check_and_warn" not in new
+    with pytest.raises(ValueError, match="hat kein gibt_es_nicht"):
+        _apply_to(source, "FUNKTION: x\ndef x():\n    from backend.services.user_messages import gibt_es_nicht\n"
+                          "    return gibt_es_nicht()\n", tmp_path, "backend/services/user_messages.py")
+
+
+def test_module_function_under_a_foreign_class_header_still_becomes_a_function(tmp_path):
+    """Runde 1 bleibt: „METHODE: Orchestrator.weekly_report“ ohne self ist eine Modulfunktion — auch wenn es
+    die Klasse Orchestrator in einer anderen Datei gibt, wird nichts übersprungen."""
+    agents = tmp_path / "backend" / "agents"
+    agents.mkdir(parents=True)
+    (agents / "orchestrator.py").write_text("class Orchestrator:\n    pass\n", encoding="utf-8")
+    new = _apply_to(TOKEN_SOURCE, "METHODE: Orchestrator.weekly_report\ndef weekly_report():\n    return {}\n",
+                    tmp_path, "backend/services/token_log.py")
+    assert "def weekly_report():\n    return {}" in new
+
+
+def test_module_function_under_a_class_header_of_the_same_file_replaces_the_function():
+    """Wirkungs-Benchmark 2026-10-25 (2 von 3 Läufen): „METHODE: Orchestrator.classify_intent“ ohne self hängte eine
+    zweite classify_intent an die Klasse derselben Datei — die echte Modulfunktion blieb, Wirkung null."""
+    source = ("import re\n\n\ndef classify_intent(text):\n    return \"chat\"\n\n\n"
+              "class Orchestrator:\n    def handle(self):\n        return classify_intent(\"x\")\n")
+    new = _apply_to(source, "METHODE: Orchestrator.classify_intent\ndef classify_intent(text):\n"
+                            "    if re.search(r\"\\bmach\\b.*\\bauf\\b\", text.lower()):\n        return \"windows\"\n"
+                            "    return \"chat\"\n")
+    assert new.count("def classify_intent") == 1
+    namespace = {}
+    exec(compile(new, "<t>", "exec"), namespace)
+    assert namespace["classify_intent"]("Mach den Editor auf") == "windows"
+    assert namespace["Orchestrator"]().handle() == "chat"
+    # eine echte neue Methode mit self bleibt eine Methode
+    with_method = _apply_to(source, "METHODE: Orchestrator.neu\ndef neu(self):\n    return 1\n")
+    assert "    def neu(self):" in with_method
+
+
+# ----------------------------------------------------------------------
+# Linie S Runde 3 (2026-10-22, echt aus B2): Erklärsätze zwischen Bausteinen, Funktion unter IMPORT-Kopf
+# ----------------------------------------------------------------------
+def test_prose_between_blocks_is_not_part_of_the_code():
+    raw = ("Ein Trupp funktioniert:\n\nFUNKTION: neu\ndef neu(x):\n    return x + 1\n\n"
+           "Als Nächstes aktualisiere ich die zweite Datei:\n\nFUNKTION: frei\ndef frei():\n    return 5\n")
+    blocks = CodeGenService._parse_blocks(raw)
+    assert blocks[0] == ("FUNKTION", "neu", "def neu(x):\n    return x + 1")
+    new = CodeGenService._apply_blocks(CLASS_SOURCE, blocks)
+    namespace = {}
+    exec(compile(new, "<t>", "exec"), namespace)
+    assert namespace["neu"](1) == 2 and namespace["frei"]() == 5
+
+
+def test_a_function_under_an_import_header_becomes_a_function():
+    blocks = CodeGenService._parse_blocks('IMPORT: def idle_check_in() -> str:\n    return "Ich bin noch da."\n\n'
+                                          "IMPORT: import random\n")
+    assert blocks == [("FUNKTION", "idle_check_in", 'def idle_check_in() -> str:\n    return "Ich bin noch da."'),
+                      ("IMPORT", "import random", "import random")]
+
+
+def test_writing_tests_shows_the_code_under_test(tmp_path):
+    """Stufe 6 (finale Aufgaben 0/12 bei allen Modellen): das Modell sah nur die fast leere Testdatei und riet."""
+    services, tests = tmp_path / "backend" / "services", tmp_path / "backend" / "tests"
+    services.mkdir(parents=True)
+    tests.mkdir()
+    (services / "texte.py").write_text('GEHEIM = "nie"\n\n\ndef gruss(name):\n    return f"Hallo {name}!"\n',
+                                       encoding="utf-8")
+    (tests / "test_texte.py").write_text('"""Tests."""\nfrom backend.services.texte import gruss\n', encoding="utf-8")
+    router = MagicMock()
+    router.ask.return_value = {"text": 'FUNKTION: test_gruss\ndef test_gruss():\n    assert gruss("Ana") == "Hallo Ana!"\n',
+                               "source": "ollama-qwen2.5:7b"}
+    result = CodeGenService(router).generate_patch(
+        {"description": "Tests für gruss schreiben", "rationale": "", "target_files": ["backend/tests/test_texte.py"]},
+        base_dir=tmp_path)
+    prompt = router.ask.call_args.args[1][0]["content"]
+    assert result["ok"] and "Code, den die Tests prüfen" in prompt and 'return f"Hallo {name}!"' in prompt
+    assert "GEHEIM" not in prompt                         # nur, was die Testdatei importiert
+    router.ask.reset_mock()
+    CodeGenService(router).generate_patch(
+        {"description": "gruss ändern", "rationale": "", "target_files": ["backend/services/texte.py"]}, base_dir=tmp_path)
+    assert "Code, den die Tests prüfen" not in router.ask.call_args.args[1][0]["content"]   # nur bei Testdateien
+
+
+# ----------------------------------------------------------------------
+# Zieldatei 4.9 / Linie S Stufe 4 (2026-10-22): ein Vorschlag, mehrere Zieldateien
+# ----------------------------------------------------------------------
+def _two_file_repo(tmp_path):
+    services = tmp_path / "backend" / "services"
+    services.mkdir(parents=True)
+    (tmp_path / "backend" / "__init__.py").write_text("", encoding="utf-8")
+    (services / "__init__.py").write_text("", encoding="utf-8")
+    (services / "texte.py").write_text('def ollama_down():\n    return "weg"\n', encoding="utf-8")
+    (services / "waechter.py").write_text("class Waechter:\n    def pruefe(self, pct):\n        return None\n",
+                                          encoding="utf-8")
+    return tmp_path
+
+
+def _multi(tmp_path, answer, targets=("backend/services/texte.py", "backend/services/waechter.py")):
+    router = MagicMock()
+    router.ask.return_value = {"text": answer, "source": "cloud-openrouter"}
+    suggestion = {"description": "Budget-Warnung als Text in texte.py, Waechter.pruefe benutzt ihn", "rationale": "",
+                  "target_files": list(targets)}
+    return CodeGenService(router).generate_patch(suggestion, base_dir=tmp_path), router
+
+
+def test_two_files_in_one_answer_with_file_markers(tmp_path):
+    base = _two_file_repo(tmp_path)
+    answer = ("DATEI: backend/services/texte.py\nFUNKTION: budget_warnung\ndef budget_warnung(pct):\n"
+              "    return f\"Budget {pct} %\"\n\n"
+              "DATEI: backend/services/waechter.py\nIMPORT: from backend.services.texte import budget_warnung\n\n"
+              "METHODE: Waechter.pruefe\ndef pruefe(self, pct):\n    return budget_warnung(pct) if pct >= 80 else None\n")
+    result, router = _multi(base, answer)
+    assert result["ok"], result
+    assert result["files"] == ["backend/services/texte.py", "backend/services/waechter.py"]
+    assert "+++ b/backend/services/texte.py" in result["patch_text"] and "+++ b/backend/services/waechter.py" in result["patch_text"]
+    prompt = router.ask.call_args.args[1][0]["content"]
+    assert "Datei: backend/services/texte.py" in prompt and "Datei: backend/services/waechter.py" in prompt
+    assert "DATEI: <pfad>" in prompt
+    subprocess.run(["git", "init", "-q"], cwd=base, check=True)
+    (base / "p.diff").write_text(result["patch_text"], encoding="utf-8", newline="\n")
+    assert subprocess.run(["git", "apply", "--check", "p.diff"], cwd=base).returncode == 0
+
+
+def test_blocks_without_markers_go_where_their_class_lives(tmp_path):
+    base = _two_file_repo(tmp_path)
+    answer = ("FUNKTION: budget_warnung\ndef budget_warnung(pct):\n    return f\"Budget {pct} %\"\n\n"
+              "METHODE: Waechter.pruefe\ndef pruefe(self, pct):\n"
+              "    from backend.services.texte import budget_warnung\n    return budget_warnung(pct)\n")
+    result, _ = _multi(base, answer)
+    assert result["ok"], result
+    texte, waechter = result["patch_text"].split("+++ b/backend/services/waechter.py")
+    assert "def budget_warnung" in texte and "return budget_warnung(pct)" in waechter
+
+
+def test_imports_between_the_files_must_exist_in_the_new_state(tmp_path):
+    base = _two_file_repo(tmp_path)
+    answer = ("DATEI: backend/services/waechter.py\nMETHODE: Waechter.pruefe\ndef pruefe(self, pct):\n"
+              "    from backend.services.texte import gibt_es_nicht\n    return gibt_es_nicht(pct)\n")
+    result, _ = _multi(base, answer)
+    assert not result["ok"] and result["retryable"] and "gibt_es_nicht" in result["error"]
+    assert result["error"].startswith("backend/services/waechter.py")
+    too_many, _ = _multi(base, answer, targets=("a.py", "b.py", "c.py", "d.py"))
+    assert not too_many["ok"] and "1 bis 3" in too_many["error"]
+
+
+def test_change_check_over_several_files(tmp_path):
+    from backend.services import change_check
+
+    base = _two_file_repo(tmp_path)
+    subprocess.run(["git", "init", "-q"], cwd=base, check=True)
+    subprocess.run(["git", "add", "-A"], cwd=base, check=True)
+    subprocess.run(["git", "-c", "user.email=t@t", "-c", "user.name=t", "commit", "-qm", "x"], cwd=base, check=True)
+    (base / "backend" / "services" / "texte.py").write_text(
+        'def ollama_down():\n    return "weg"\n\n\ndef budget_warnung(pct):\n    return str(pct)\n', encoding="utf-8")
+    (base / "backend" / "services" / "waechter.py").write_text(
+        "from backend.services.texte import budget_warnung\n\n\nclass Waechter:\n    def pruefe(self, pct):\n"
+        "        return budget_warnung(pct)\n", encoding="utf-8")
+    effect = change_check.check_files(str(base), ["backend/services/texte.py", "backend/services/waechter.py"])
+    assert effect["ok"] and "budget_warnung" in effect["new"]          # benutzt in der ANDEREN Datei

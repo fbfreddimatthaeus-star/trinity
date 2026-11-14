@@ -22,7 +22,7 @@ describe("Settings-Panel: Diagnose-Paket", () => {
   });
 
   it("hört auf diagnostics_result und zeigt 'Ordner öffnen' erst nach Erfolg", () => {
-    assert.match(panels, /messages: \["settings_info", "settings_saved", "diagnostics_result"\]/);
+    assert.match(panels, /messages: \["settings_info", "settings_saved", "diagnostics_result"[,\]]/);
     assert.match(panels, /diagOpen\.hidden = true;/);
     assert.match(panels, /settingsRefs\.diagOpen\.hidden = !data\.ok;/);
   });

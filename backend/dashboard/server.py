@@ -34,15 +34,16 @@ from typing import Any
 from fastapi import Depends, FastAPI, HTTPException, Request, WebSocket, WebSocketDisconnect
 from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel
+from pydantic import BaseModel, StrictBool
 
-from backend.dashboard import auth
+from backend.dashboard import approvals, auth
 from backend.services import self_optimize, token_log
 
 logger = logging.getLogger("trinity.dashboard")
 
 STATIC_DIR = Path(__file__).resolve().parent / "static"
 WS_PUSH_INTERVAL_SECONDS = 5  # Zieldatei 10.1.3
+WS_UNAUTHORIZED = 4401        # Schließcode „nicht angemeldet“ — die Seite zeigt daraufhin den PIN-Bildschirm
 
 # core.local.is_reachable() macht einen echten HTTP-Call zu Ollama
 # (/api/tags). Live gemessen auf der Referenzmaschine (siehe STATUS.md
@@ -62,10 +63,59 @@ _reachability_cache: dict[int, tuple[float, bool]] = {}
 
 class ChatMessage(BaseModel):
     text: str
+    # 2026-10-27 (Nutzer-Auftrag): Dateien wie im HUD — [{name, size, data (Base64)}], Grenzen prüft attachments.py
+    attachments: list[dict] | None = None
 
 
 class PinPayload(BaseModel):
     pin: str
+
+
+class ApprovalDecision(BaseModel):
+    kind: str
+    id: str
+    approve: StrictBool   # nie aus "1" oder "yes" geraten
+
+
+def _setup_refusal(settings) -> str:
+    if auth.is_configured(settings):
+        return "Bereits eingerichtet — erst anmelden"
+    return "Die erste Anmeldung richtest du am PC mit Trinity ein (http://localhost:8090), nicht von einem anderen Gerät."
+
+
+_LOCAL_NAMES = ("localhost", "127.0.0.1", "[::1]")
+# Security-Review 2026-11-11 (Nachtrag): ein Reverse Proxy (tailscale serve, nginx …) liefert von 127.0.0.1 — mit diesen
+# Kopfzeilen ist die Anfrage NICHT von diesem PC
+_PROXY_HEADERS = ("x-forwarded-for", "x-forwarded-host", "forwarded", "x-real-ip", "tailscale-user-login",
+                  "tailscale-user-name")
+
+
+def _local_authority(value: str) -> bool:
+    """„localhost:8090“, „127.0.0.1:8090“, „[::1]:8090“ (Port egal) — sonst nicht von hier."""
+    value = (value or "").strip().lower()
+    for name in _LOCAL_NAMES:
+        if value == name or value.startswith(name + ":"):
+            return True
+    return False
+
+
+def _from_this_pc(request: Request) -> bool:
+    """Kommt die Anfrage wirklich von diesem PC? Für die allererste Einrichtung der Anmeldung (auth.py).
+    Verbindung von Loopback UND kein Proxy dazwischen UND Host (und Origin, falls da) sind localhost/127.0.0.1/::1 —
+    sonst könnte eine fremde Webseite per DNS-Rebinding über den Browser des Nutzers die erste PIN setzen."""
+    peer = (request.client.host if request.client else "") or ""
+    if not (peer in ("127.0.0.1", "::1") or peer.startswith("127.")):
+        return False
+    if any(name in request.headers for name in _PROXY_HEADERS):
+        return False
+    if not _local_authority(request.headers.get("host", "")):
+        return False
+    origin = request.headers.get("origin")
+    if origin is not None:
+        scheme, _, authority = origin.partition("://")
+        if scheme not in ("http", "https") or not _local_authority(authority):
+            return False
+    return True
 
 
 def _bearer_token(request: Request) -> str | None:
@@ -155,18 +205,20 @@ def create_app(core, port: int = 8080) -> FastAPI:
         if not auth.is_valid_session(_bearer_token(request)):
             raise HTTPException(status_code=401, detail="Nicht angemeldet")
 
+    # Fähigkeiten-Test 2026-10-28 (echt): mit Anmeldung an lieferte /api/interactions die letzten Gespräche ohne Token
+    # — das Dashboard hört standardmäßig im ganzen WLAN. Alle Lese-Endpunkte stehen deshalb hinter derselben Prüfung.
     @app.get("/api/status")
-    async def get_status():
+    async def get_status(_auth=Depends(_require_auth)):
         loop = asyncio.get_running_loop()
         return await loop.run_in_executor(None, _build_status, core)
 
     @app.get("/api/metrics")
-    async def get_metrics():
+    async def get_metrics(_auth=Depends(_require_auth)):
         loop = asyncio.get_running_loop()
         return await loop.run_in_executor(None, _build_metrics)
 
     @app.get("/api/interactions")
-    async def get_interactions(limit: int = 20):
+    async def get_interactions(limit: int = 20, _auth=Depends(_require_auth)):
         loop = asyncio.get_running_loop()
         limit = max(1, min(limit, 100))  # Regel 4: kein unbegrenztes/negatives Limit von außen
         interactions = await loop.run_in_executor(None, self_optimize.get_recent_interactions, limit)
@@ -175,13 +227,39 @@ def create_app(core, port: int = 8080) -> FastAPI:
     @app.post("/api/chat")
     async def post_chat(message: ChatMessage, _auth=Depends(_require_auth)):
         text = message.text.strip()
-        if not text:
+        files = message.attachments if isinstance(message.attachments, list) and message.attachments else None
+        if not text and not files:
             return {"reply": "", "source": "fallback"}
         loop = asyncio.get_running_loop()
         # speak=False (positional, siehe process_turn()-Signatur) — Trinity
         # antwortet im Dashboard, bleibt aber auf dem Haupt-PC stumm.
-        result = await loop.run_in_executor(None, core.process_turn, text, False)
+        if files:
+            result = await loop.run_in_executor(None, lambda: core.process_turn(text, False, attachments=files))
+        else:
+            result = await loop.run_in_executor(None, core.process_turn, text, False)
         return {"reply": result["reply"], "source": result["source"]}
+
+    # ------------------------------------------------------------------
+    # Freigaben (Vorschlag 4 der Bestandsaufnahme, 2026-11-11) — Sicherheitskern (Regel ⑦): IMMER nur angemeldet,
+    # auch wenn die Lese-Endpunkte offen sind. Ohne eingeschaltete Anmeldung mit PIN/Passkey gibt es sie nicht.
+    # ------------------------------------------------------------------
+    async def _require_approval_auth(request: Request) -> None:
+        if not approvals.available(core.settings):
+            raise HTTPException(status_code=403, detail="Freigaben im Dashboard nur mit Anmeldung (PIN oder Passkey)")
+        if not auth.is_valid_session(_bearer_token(request)):
+            raise HTTPException(status_code=401, detail="Nicht angemeldet")
+
+    @app.get("/api/approvals")
+    async def get_approvals(_auth=Depends(_require_approval_auth)):
+        loop = asyncio.get_running_loop()
+        return {"approvals": await loop.run_in_executor(None, approvals.pending, core)}
+
+    @app.post("/api/approvals/decide")
+    async def post_approval(decision: ApprovalDecision, _auth=Depends(_require_approval_auth)):
+        loop = asyncio.get_running_loop()
+        ok, message = await loop.run_in_executor(
+            None, approvals.decide, core, decision.kind, decision.id, decision.approve is True)
+        return {"ok": ok, "message": message}
 
     # ------------------------------------------------------------------
     # Auth — Zieldatei 10.4 (GATE). Siehe backend/dashboard/auth.py
@@ -206,8 +284,8 @@ def create_app(core, port: int = 8080) -> FastAPI:
 
     @app.post("/api/auth/pin/set")
     async def auth_pin_set(payload: PinPayload, request: Request):
-        if not auth.can_modify_auth_setup(core.settings, _bearer_token(request)):
-            raise HTTPException(status_code=403, detail="Bereits eingerichtet — erst anmelden")
+        if not auth.can_modify_auth_setup(core.settings, _bearer_token(request), _from_this_pc(request)):
+            raise HTTPException(status_code=403, detail=_setup_refusal(core.settings))
         ok, message = auth.set_pin(core.settings, payload.pin)
         if not ok:
             return JSONResponse({"ok": False, "message": message}, status_code=400)
@@ -222,14 +300,14 @@ def create_app(core, port: int = 8080) -> FastAPI:
 
     @app.get("/api/auth/webauthn/register/options")
     async def auth_webauthn_register_options(request: Request):
-        if not auth.can_modify_auth_setup(core.settings, _bearer_token(request)):
-            raise HTTPException(status_code=403, detail="Bereits eingerichtet — erst anmelden")
+        if not auth.can_modify_auth_setup(core.settings, _bearer_token(request), _from_this_pc(request)):
+            raise HTTPException(status_code=403, detail=_setup_refusal(core.settings))
         return Response(content=auth.build_registration_options(core.settings), media_type="application/json")
 
     @app.post("/api/auth/webauthn/register/verify")
     async def auth_webauthn_register_verify(payload: dict[str, Any], request: Request):
-        if not auth.can_modify_auth_setup(core.settings, _bearer_token(request)):
-            raise HTTPException(status_code=403, detail="Bereits eingerichtet — erst anmelden")
+        if not auth.can_modify_auth_setup(core.settings, _bearer_token(request), _from_this_pc(request)):
+            raise HTTPException(status_code=403, detail=_setup_refusal(core.settings))
         ok, message = auth.verify_registration(core.settings, payload, port)
         if not ok:
             return JSONResponse({"ok": False, "message": message}, status_code=400)
@@ -249,9 +327,19 @@ def create_app(core, port: int = 8080) -> FastAPI:
     @app.websocket("/ws")
     async def ws_status(websocket: WebSocket):
         await websocket.accept()
+        # Browser-WebSockets können keinen Authorization-Header senden — die Seite hängt die Sitzung als ?token= an.
+        # Vor JEDEM Snapshot neu geprüft: nach Abmelden oder Ablauf der Sitzung kommt nichts mehr.
+        token = websocket.query_params.get("token")
+
+        def unauthorized() -> bool:
+            return auth.is_enabled(core.settings) and not auth.is_valid_session(token)
+
         loop = asyncio.get_running_loop()
         try:
             while True:
+                if unauthorized():
+                    await websocket.close(code=WS_UNAUTHORIZED)
+                    return
                 snapshot = await loop.run_in_executor(None, _build_snapshot, core)
                 await websocket.send_json(snapshot)
                 await asyncio.sleep(WS_PUSH_INTERVAL_SECONDS)

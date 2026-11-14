@@ -16,6 +16,9 @@ requests>=2.31.0
 
 # TTS — Standardstimme (Windows-Sprachausgabe). XTTS v2 ist optional.
 pyttsx3>=2.90
+# Piper-Stimmen für Deutsch (Anhang D.7, Nutzer-Entscheidung 2026-11-09: Standard). 2.x enthält keine
+# eSpeak-Aussprache mehr und kann Piper-Stimmen deshalb nicht sprechen — bei 1.x bleiben.
+sherpa-onnx>=1.12,<2
 
 # STT — faster-whisper bringt seinen eigenen Silero-VAD (ONNX, vad_filter=True)
 # mit, dafür ist kein PyTorch nötig.
@@ -52,6 +55,13 @@ playwright>=1.40.0
 # Screenshotten — Pillow + das bereits vorhandene pygetwindow reichen.
 pillow>=10.0.0
 
+# Dateien im Chat (2026-10-27, attachments.py): PDF, Word, Excel, PowerPoint lesen. Klein, reines Python
+# (lxml/et-xmlfile kommen als Wheels mit). Fehlt eines, sagt Trinity bei genau diesem Dateityp ehrlich ab.
+pypdf>=4.0
+python-docx>=1.1
+openpyxl>=3.1
+python-pptx>=1.0
+
 # WebResearchAgent (web_browser_service.py/web_research_agent.py) — playwright
 # (s.o.) im headless-Modus für Trinitys eigenständige Web-Recherche.
 # pyautogui: echter Maus-/Tastatur-Modus (windows_agent.py, NUR nach expliziter
@@ -65,6 +75,12 @@ pyautogui>=0.9.54
 # über das anthropic-SDK in LLMService (Regel 1).
 openai>=1.40
 mistralai>=1.0
+
+# Portable-Instanz (2026-11-07): verschlüsselter Schlüsselspeicher config/keys.enc (scrypt + Fernet).
+cryptography>=42
+
+# Wallet (Zieldatei 4.6, 2026-11-10): BIP-39-Wörter, Schlüssel, EIP-712-Signaturen — Kryptografie nie selbst (5.6)
+eth-account>=0.13,<0.14
 
 # Telegram — bewusst kein "python-telegram-bot"-Paket: TelegramService
 # sendet UND empfängt (Long-Poll, siehe start_polling()), aber ein

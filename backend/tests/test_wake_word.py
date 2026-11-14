@@ -23,7 +23,8 @@ needs_openwakeword = pytest.mark.skipif(importlib.util.find_spec("openwakeword")
 
 
 def make_service(on_wake=None, **overrides):
-    settings = {"wake_word": {"enabled": True, "model": "hey_jarvis"}}
+    # diese Tests prüfen den alten Weg (openWakeWord); der eigene Erkenner „Trinity“ steht unten
+    settings = {"wake_word": {"enabled": True, "model": "hey_jarvis", "engine": "openwakeword"}}
     settings["wake_word"].update(overrides)
     return WakeWordService(settings, on_wake=on_wake or MagicMock())
 
@@ -181,3 +182,78 @@ def test_start_stop_start_cycle_restarts_cleanly(monkeypatch):
     assert svc._thread is not first_thread
     keep_alive.set()
     svc._thread.join(timeout=2)
+
+
+# ----------------------------------------------------------------------
+# 2026-11-11: eigener Erkenner „Trinity“ (PhraseSpotter, Whisper) statt openWakeWord
+# ----------------------------------------------------------------------
+from backend.services.wake_word import FRAME_SAMPLES, WAKE_PHRASE_RE, PhraseSpotter  # noqa: E402
+
+
+def _frames(seconds: float, loud: bool) -> list:
+    n = max(1, round(seconds * 16000 / FRAME_SAMPLES))
+    return [np.full(FRAME_SAMPLES, 0.1 if loud else 0.0, dtype=np.float32) for _ in range(n)]
+
+
+def test_phrase_regex_knows_the_name_and_its_real_transcripts_but_not_lookalikes():
+    for text in ("Hey Trinity!", "trinity, wie spät ist es", "Hey Triniti.", "Hey Trinitie", "Trinität?"):
+        assert WAKE_PHRASE_RE.search(text), text
+    for text in ("Wir trinken Tee", "Trinidad liegt in der Karibik", "Infinity", "drei Tische bitte", "Hey Siri"):
+        assert not WAKE_PHRASE_RE.search(text), text
+
+
+def test_spotter_transcribes_only_short_speech_and_fires_on_the_name():
+    heard = []
+
+    def transcribe(audio):
+        heard.append(len(audio))
+        return "Hey Trinity"
+
+    spotter = PhraseSpotter(transcribe, energy_threshold=0.05)
+    results = [spotter.feed(f) for f in _frames(2.0, False)]                 # Stille: nichts mitgeschrieben
+    assert not any(results) and heard == []
+    results = [spotter.feed(f) for f in _frames(0.8, True) + _frames(0.6, False)]
+    assert results.count(True) == 1 and len(heard) == 1          # feuert nach 0,5 s Stille
+    results = [spotter.feed(f) for f in _frames(0.08, True) + _frames(0.6, False)]   # Knacken: zu kurz
+    assert not any(results) and len(heard) == 1
+    results = [spotter.feed(f) for f in _frames(4.0, True) + _frames(0.6, False)]    # Reden im Raum: zu lang
+    assert not any(results) and len(heard) == 1
+
+
+def test_spotter_ignores_other_words_and_transcription_errors():
+    spotter = PhraseSpotter(lambda audio: "Wir trinken Tee", energy_threshold=0.05)
+    assert not any(spotter.feed(f) for f in _frames(1.0, True) + _frames(0.6, False))
+    assert spotter.last_text == "Wir trinken Tee"
+
+    def broken(audio):
+        raise RuntimeError("Whisper kaputt")
+
+    spotter = PhraseSpotter(broken, energy_threshold=0.05)
+    assert not any(spotter.feed(f) for f in _frames(1.0, True) + _frames(0.6, False))
+
+
+def test_trinity_engine_is_the_default_and_wakes_once(monkeypatch):
+    woke = MagicMock()
+    svc = WakeWordService({"wake_word": {"enabled": True}}, on_wake=woke)
+    assert svc.engine == "trinity"
+    spotter = PhraseSpotter(lambda audio: "Hey Trinity", energy_threshold=0.05)
+    monkeypatch.setattr(svc, "make_spotter", lambda: spotter)
+    frames = [f[:, None] for f in _frames(0.8, True) + _frames(0.6, False) + _frames(0.8, True) + _frames(0.6, False)]
+    calls = iter(frames)
+
+    def read(_n):
+        try:
+            return next(calls), None
+        except StopIteration:
+            svc._stop_event.set()
+            return np.zeros((FRAME_SAMPLES, 1), dtype=np.float32), None
+
+    stream = MagicMock()
+    stream.read.side_effect = read
+    cm = MagicMock()
+    cm.__enter__ = MagicMock(return_value=stream)
+    cm.__exit__ = MagicMock(return_value=False)
+    with patch("sounddevice.InputStream", return_value=cm):
+        svc._run_trinity()
+    assert woke.call_count == 1                 # zweites „Trinity“ innerhalb von REARM_SECONDS zählt nicht doppelt
+    assert svc.is_running() is False

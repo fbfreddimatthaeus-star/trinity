@@ -5,108 +5,134 @@
 <!-- Setup-Wizard (Beta-Vorbereitung 1.2). Restriktive CSP: keine externen
      Skripte/Fonts/Bilder, Netzwerk nur zum lokalen Backend (Mikrofonliste und
      Neustart-Signal). Der Key-Check und alle Dateizugriffe laufen im
-     Main-Prozess (setup-window.js), nie hier. -->
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src ws://localhost:8765;" />
+     Main-Prozess (setup-window.js), nie hier.
+     2026-11-09: Designsystem „Titanium Copper“ (wie das HUD), Schriften lokal aus fonts/. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data:; connect-src ws://localhost:8765;" />
+<link rel="stylesheet" href="fonts/fonts.css" />
 <title>Trinity — Einrichtung</title>
 <style>
   * { box-sizing: border-box; margin: 0; padding: 0; }
+  :root {
+    --bg:#10100F; --surface:#191816; --surface-2:#211F1B; --elevated:#29251F; --border:#39332C; --line:#221F1B; --line-card:#2B2723;
+    --text:#ECE8E1; --text-muted:#A49D93; --text-meta:#8E887F; --text-faint:#716D66;
+    --accent:#C68D61; --accent-hi:#D9A77D; --danger:#D98A7A;
+    --accent-soft: color-mix(in srgb, var(--accent) 13%, transparent);
+    --accent-line: color-mix(in srgb, var(--accent) 50%, transparent);
+    --font-sans:'Geist Sans','Segoe UI',sans-serif; --font-mono:'Geist Mono','Cascadia Mono',Consolas,monospace;
+    --ease:cubic-bezier(.2,0,0,1);
+  }
   html, body {
     width: 100%; height: 100%;
-    background: #050a0e;
+    background: var(--bg);
     overflow: hidden;
-    font-family: "Rajdhani", "Segoe UI", sans-serif;
-    color: #cdf4ff;
+    font: 400 14px/22px var(--font-sans);
+    color: var(--text);
+    -webkit-font-smoothing: antialiased;
   }
-  #panel {
-    height: 100%;
-    display: flex; flex-direction: column;
-    border: 1px solid rgba(0, 212, 255, 0.35);
-    background: rgba(5, 10, 14, 0.98);
-  }
+  #panel { height: 100%; display: flex; flex-direction: column; border: 1px solid var(--line); background: var(--bg); }
   header {
-    -webkit-app-region: drag;
-    flex-shrink: 0;
+    -webkit-app-region: drag; flex-shrink: 0;
     display: flex; align-items: center; justify-content: space-between;
-    padding: 14px 20px;
-    background: rgba(0, 212, 255, 0.06);
-    border-bottom: 1px solid rgba(0, 212, 255, 0.2);
+    height: 44px; padding: 0 16px 0 20px; border-bottom: 1px solid var(--line);
   }
-  #title { font-family: "Orbitron", "Segoe UI", sans-serif; font-size: 13px; letter-spacing: 3px; color: #00d4ff; }
-  #dots { display: flex; gap: 8px; margin-left: auto; margin-right: 16px; }
-  .dot { width: 8px; height: 8px; border-radius: 50%; background: rgba(0, 212, 255, 0.2); }
-  .dot.done { background: #7fd6a8; }
-  .dot.current { background: #00d4ff; box-shadow: 0 0 8px #00d4ff; }
+  #title { font: 400 10.5px/14px var(--font-mono); letter-spacing: .08em; text-transform: uppercase; color: var(--text-meta); }
+  #dots { display: flex; gap: 6px; margin-left: auto; margin-right: 14px; }
+  .dot { width: 6px; height: 6px; border-radius: 50%; background: var(--border); transition: background 220ms var(--ease); }
+  .dot.done { background: var(--text-muted); }
+  .dot.current { background: var(--accent); }
   #close-btn {
     -webkit-app-region: no-drag;
-    background: transparent; border: 1px solid rgba(255, 255, 255, 0.15); border-radius: 6px;
-    color: #cdf4ff; width: 26px; height: 26px; cursor: pointer; font-size: 14px;
+    background: transparent; border: none; border-radius: 6px;
+    color: var(--text-faint); width: 26px; height: 26px; cursor: pointer; font-size: 13px;
+    transition: color 180ms var(--ease), background 180ms var(--ease);
   }
-  #close-btn:hover { background: rgba(255, 77, 77, 0.18); border-color: #ff4d4d; }
+  #close-btn:hover { background: var(--surface-2); color: var(--text); }
 
-  main { flex: 1 1 auto; overflow-y: auto; padding: 26px 28px 10px; }
+  main { flex: 1 1 auto; overflow-y: auto; padding: 28px 32px 12px; }
+  main::-webkit-scrollbar { width: 6px; }
+  main::-webkit-scrollbar-thumb { background: var(--border); border-radius: 3px; }
   .step[hidden] { display: none; }
-  h1 { font-family: "Orbitron", "Segoe UI", sans-serif; font-size: 17px; letter-spacing: 1.5px; color: #f5fdff; margin-bottom: 6px; }
-  .count { font-size: 11px; letter-spacing: 2px; opacity: 0.55; margin-bottom: 14px; text-transform: uppercase; }
-  p { font-size: 14px; line-height: 1.5; margin-bottom: 12px; opacity: 0.9; }
-  p.hint { font-size: 12px; opacity: 0.6; }
-  label { display: block; font-size: 12px; letter-spacing: 1px; opacity: 0.7; margin: 14px 0 6px; text-transform: uppercase; }
+  h1 { font: 500 17px/24px var(--font-sans); color: var(--text); margin-bottom: 6px; }
+  .count { font: 400 10.5px/14px var(--font-mono); letter-spacing: .08em; color: var(--text-meta); margin-bottom: 12px; text-transform: uppercase; }
+  p { font-size: 14px; line-height: 22px; margin-bottom: 12px; color: var(--text); }
+  p.hint { font-size: 12px; line-height: 17px; color: var(--text-muted); }
+  code { font: 400 12px var(--font-mono); color: var(--accent-hi); }
+  label { display: block; font: 400 10.5px/14px var(--font-mono); letter-spacing: .08em; color: var(--text-meta); margin: 16px 0 6px; text-transform: uppercase; }
 
   input[type="text"], input[type="password"], select {
-    width: 100%;
-    background: rgba(255, 255, 255, 0.05);
-    border: 1px solid rgba(0, 212, 255, 0.3);
-    border-radius: 8px;
-    color: #e8fbff;
-    font-family: inherit; font-size: 14px;
-    padding: 10px 12px; outline: none;
+    width: 100%; background: var(--surface-2); border: 1px solid var(--line-card); border-radius: 6px;
+    color: var(--text); font: 400 14px/22px var(--font-sans); padding: 8px 12px; outline: none;
+    transition: border-color 180ms var(--ease);
   }
-  select option { background: #0a141a; color: #e8fbff; }
-  input:focus, select:focus { border-color: #00d4ff; }
+  select option { background: var(--surface); color: var(--text); }
+  input:focus, select:focus { border-color: var(--accent-line); }
   .row { display: flex; gap: 8px; }
   .row input { flex: 1; }
 
+  /* Gefülltes Kupfer genau einmal je Fläche: „Weiter“/„Fertig“. Alles andere Sekundär oder Ghost. */
   button.btn {
-    background: rgba(0, 212, 255, 0.14);
-    border: 1px solid rgba(0, 212, 255, 0.4);
-    border-radius: 8px;
-    color: #00d4ff;
-    font-family: inherit; font-size: 14px; letter-spacing: 1px;
-    padding: 10px 18px; cursor: pointer;
+    background: var(--accent); border: 1px solid var(--accent); border-radius: 10px; color: #1A130D;
+    font: 500 13px/18px var(--font-sans); padding: 8px 18px; cursor: pointer;
+    transition: background 180ms var(--ease), border-color 180ms var(--ease);
   }
-  button.btn:hover:not(:disabled) { background: rgba(0, 212, 255, 0.25); }
+  button.btn:hover:not(:disabled) { background: var(--accent-hi); border-color: var(--accent-hi); }
   button.btn:disabled { opacity: 0.4; cursor: default; }
-  button.btn.ghost { background: transparent; border-color: rgba(255, 255, 255, 0.18); color: #cdf4ff; }
-  button.link { background: none; border: none; color: #00d4ff; font-family: inherit; font-size: 13px; cursor: pointer; text-decoration: underline; padding: 0; }
+  button.btn.ghost { background: var(--surface-2); border-color: var(--line-card); color: var(--text); font-weight: 400; }
+  button.btn.ghost:hover:not(:disabled) { background: var(--elevated); border-color: var(--border); }
+  button.btn:focus-visible, button.link:focus-visible, #close-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  button.link { background: none; border: none; color: var(--accent-hi); font: 400 13px var(--font-sans); cursor: pointer; text-decoration: underline; text-underline-offset: 3px; padding: 0; }
 
-  .status { min-height: 20px; font-size: 13px; margin-top: 10px; line-height: 1.4; }
-  .status.ok { color: #7fd6a8; }
-  .status.warn { color: #ffcb6b; }
-  .status.error { color: #ff7b7b; }
+  .status { min-height: 20px; font-size: 13px; margin-top: 10px; line-height: 18px; color: var(--text-muted); }
+  .status.ok { color: var(--accent-hi); }
+  .status.warn { color: var(--accent-hi); }
+  .status.error { color: var(--danger); }
   .status .spinner, .spinner {
     display: inline-block; width: 12px; height: 12px; margin-right: 8px; vertical-align: -2px;
-    border: 2px solid rgba(0, 212, 255, 0.25); border-top-color: #00d4ff; border-radius: 50%;
+    border: 1.5px solid var(--border); border-top-color: var(--accent); border-radius: 50%;
     animation: spin 0.9s linear infinite;
   }
   @keyframes spin { to { transform: rotate(360deg); } }
 
   .choice {
-    display: block; padding: 12px 14px; margin-bottom: 10px; cursor: pointer;
-    border: 1px solid rgba(0, 212, 255, 0.25); border-radius: 8px;
-    text-transform: none; letter-spacing: 0; opacity: 1; font-size: 14px;
+    display: block; padding: 12px 14px; margin: 0 0 8px; cursor: pointer;
+    border: 1px solid var(--line-card); border-radius: 10px; background: transparent;
+    text-transform: none; letter-spacing: 0; font: 400 14px/20px var(--font-sans); color: var(--text);
+    transition: border-color 180ms var(--ease), background 180ms var(--ease);
   }
-  .choice:hover { background: rgba(0, 212, 255, 0.07); }
-  .choice.selected { border-color: #00d4ff; background: rgba(0, 212, 255, 0.12); }
+  .choice:hover { background: var(--surface); }
+  .choice.selected { border-color: var(--accent-line); background: var(--surface-2); }
   .choice.disabled { opacity: 0.45; cursor: default; }
-  .choice input { margin-right: 10px; accent-color: #00d4ff; }
-  .choice .title { color: #f5fdff; }
-  .choice .desc { display: block; margin-top: 4px; margin-left: 24px; font-size: 12px; opacity: 0.65; }
+  .choice[hidden] { display: none; }
+  .choice input { margin-right: 10px; accent-color: var(--accent); }
+  .choice .title { color: var(--text); }
+  .choice .desc { display: block; margin-top: 3px; margin-left: 24px; font-size: 12px; line-height: 17px; color: var(--text-muted); }
+
+  /* Anhang D.5/D.6: Auswahl als Segmente, Voreinstellungen als Karten mit Farbmustern */
+  .seg { display: flex; gap: 6px; }
+  .seg .choice { flex: 1; margin: 0; padding: 8px 12px; text-align: center; position: relative; }
+  .seg .choice input { position: absolute; opacity: 0; pointer-events: none; }
+  .seg .choice:focus-within { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .preset-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; }
+  .preset { display: flex; flex-direction: column; gap: 8px; padding: 10px 12px; border: 1px solid var(--line-card); border-radius: 10px; cursor: pointer;
+    background: transparent; color: var(--text); font: 400 13px/18px var(--font-sans); text-align: left; transition: border-color 180ms var(--ease); }
+  .preset:hover { border-color: var(--border); }
+  .preset[aria-checked="true"] { border-color: var(--accent); background: var(--surface-2); }
+  .preset:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .swatches { display: flex; gap: 4px; }
+  .swatches i { width: 18px; height: 18px; border-radius: 5px; border: 1px solid rgba(255,255,255,.08); }
+  .accent-row { align-items: center; }
+  .accent-row input[type="color"] { width: 44px; height: 32px; padding: 0; border: 1px solid var(--line-card); border-radius: 6px; background: none; flex: none; }
+  .accent-row .hint { flex: 1; margin: 0; font-family: var(--font-mono); }
+  .key-meta { display: flex; gap: 12px; align-items: baseline; margin-top: 4px; }
+  .key-meta .status { margin-top: 0; min-height: 0; font-size: 12px; }
+  .row .key-test { flex: none; padding: 8px 12px; }
 
   footer {
     flex-shrink: 0; display: flex; gap: 10px; justify-content: flex-end; align-items: center;
-    padding: 14px 28px 20px;
-    border-top: 1px solid rgba(255, 255, 255, 0.06);
+    padding: 14px 32px 18px; border-top: 1px solid var(--line);
   }
   footer #spacer { flex: 1; }
+  @media (prefers-reduced-motion: reduce) { .spinner { animation: none; } }
 </style>
 </head>
 <body>
@@ -118,15 +144,164 @@
   </header>
 
   <main>
+    <!-- 2026-11-07 (Zieldatei 7.1 Kriterium 6): Hardware erkennen, Modelle empfehlen, Betriebsmodell wählen.
+         Inhalt der Hardware-Zeilen baut setup.js per DOM (textContent), nie per innerHTML. -->
+    <!-- 2026-11-09 (Zieldatei Anhang D.4 Schritt 1): Datenschutz, Lizenz, Selbstauskunft „mindestens 18“. Der
+         Inhalt kommt aus dem Rechtsteil (DATENSCHUTZ.md, THIRD_PARTY_NOTICES.md) — hier nur der Platz dafür. -->
+    <section class="step" data-step="welcome" hidden>
+      <div class="count"></div>
+      <h1>Willkommen bei Trinity</h1>
+      <p>Trinity läuft auf deinem PC. Gespräche, Gedächtnis und Einstellungen bleiben hier, solange du nichts anderes wählst.</p>
+      <label>Datenschutz</label>
+      <p class="hint">Was Trinity speichert und was wann nach außen geht, steht im Datenschutzhinweis. Er ist ein Entwurf und noch nicht rechtlich geprüft. <button class="link" id="privacy-open" type="button">Datenschutzhinweis öffnen</button></p>
+      <label>Lizenz</label>
+      <p class="hint">Die Lizenz für Trinity wird vor der Veröffentlichung festgelegt; bis dahin gilt: alle Rechte vorbehalten. Die Lizenzen der mitgelieferten Teile stehen in THIRD_PARTY_NOTICES.md im Trinity-Ordner.</p>
+      <label class="choice" id="age-choice">
+        <input type="checkbox" id="age-confirm" />
+        <span class="title">Ich bin mindestens 18 Jahre alt.</span>
+        <span class="desc">Das ist eine Selbstauskunft — Trinity prüft das Alter nicht.</span>
+      </label>
+      <!-- 2026-11-12 (Zieldatei 8.4): Junior-Modus. 16–17: an, Eltern-PIN freiwillig. Unter 16: nur mit Einwilligung
+           und Eltern-PIN. Noch nicht rechtlich und fachlich geprüft. -->
+      <label class="choice" id="junior-choice">
+        <input type="checkbox" id="age-junior" />
+        <span class="title">Ich bin jünger als 18.</span>
+        <span class="desc">Trinity läuft dann im Junior-Modus: mit Schutzregeln, ohne Wallet, Entwicklermodus und Selbstentwicklung.</span>
+      </label>
+      <div id="junior-fields" hidden>
+        <label for="age-group">Alter</label>
+        <select id="age-group">
+          <option value="16-17">16 oder 17</option>
+          <option value="u16">unter 16</option>
+        </select>
+        <label class="choice" id="parent-consent-choice" hidden>
+          <input type="checkbox" id="parent-consent" />
+          <span class="title">Ein Elternteil ist dabei und ist einverstanden.</span>
+          <span class="desc">Unter 16 geht Trinity nur mit Einwilligung eines Elternteils. Auch das ist eine Selbstauskunft.</span>
+        </label>
+        <label for="junior-pin">Eltern-PIN <span id="junior-pin-optional">(freiwillig)</span></label>
+        <input type="password" id="junior-pin" inputmode="numeric" maxlength="12" autocomplete="off" placeholder="4 bis 12 Ziffern" />
+        <p class="hint">Mit der Eltern-PIN lässt sich der Junior-Modus später nur von den Eltern ändern (Settings → Junior-Modus). Eltern sehen dort nur Zahlen zur Nutzung, nie einzelne Gespräche.</p>
+      </div>
+      <p class="hint" id="junior-locked" hidden>Der Junior-Modus ist mit einer Eltern-PIN geschützt. Ändern lässt er sich in Trinity unter Settings → Junior-Modus.</p>
+      <div class="status" id="welcome-status" aria-live="polite"></div>
+    </section>
+
+    <section class="step" data-step="hardware" hidden>
+      <div class="count"></div>
+      <h1>Hardware &amp; Betriebsmodell</h1>
+      <p id="hw-info">Erkenne Grafikkarte und Arbeitsspeicher …</p>
+      <p id="hw-rec" class="hint"></p>
+      <div id="hw-models"></div>
+      <div id="ollama-install" hidden>
+        <p class="hint">Ollama fehlt — Trinity braucht es für die lokalen Modelle. Das Setup lädt den offiziellen Installer und startet ihn.</p>
+        <div class="row" style="align-items:center;margin:6px 0">
+          <button class="btn ghost" id="ollama-install-btn" type="button">Ollama installieren (ca. 1,7 GB)</button>
+          <span class="status" id="ollama-install-status" aria-live="polite"></span>
+        </div>
+      </div>
+      <div class="status" id="hw-status" aria-live="polite"></div>
+      <label>Betriebsmodell</label>
+      <label class="choice selected" id="mode-local">
+        <input type="radio" name="opmode" value="local" checked />
+        <span class="title">Lokal (Standard)</span>
+        <span class="desc">Alles bleibt auf diesem PC. Keine Inhalte an externe Modellanbieter.</span>
+      </label>
+      <label class="choice" id="mode-mixed">
+        <input type="radio" name="opmode" value="mixed" />
+        <span class="title">Gemischt</span>
+        <span class="desc">Lokal, dazu Cloud-Anbieter mit deinem Schlüssel für freigegebene Aufgaben (z.B. kurze Wissensfragen) — alles durch die Datenschleuse, Persönliches bleibt lokal, solange das lokale Modell antwortet.</span>
+      </label>
+      <label class="choice" id="mode-cloud">
+        <input type="radio" name="opmode" value="cloud" />
+        <span class="title">Cloudbasiert</span>
+        <span class="desc">Für PCs ohne passende Grafikkarte: Cloud-Anbieter zuerst. Auch dann gelten Datenschleuse und Freigaben.</span>
+      </label>
+      <!-- Anhang D.2: Cloud als erste Stufe nur nach ausdrücklicher Zustimmung, die den Anbieter nennt -->
+      <label class="choice" id="cloud-consent-row" hidden>
+        <input type="checkbox" id="cloud-consent" />
+        <span class="title" id="cloud-consent-text">Ich bin einverstanden: Alles, was ich schreibe, geht an Groq.</span>
+        <span class="desc">Nur für „Cloudbasiert“ nötig. Zurücknehmen kannst du das jederzeit: Einrichtung öffnen und Lokal oder Gemischt wählen.</span>
+      </label>
+      <div class="status" id="mode-status" aria-live="polite"></div>
+      <p class="hint" id="mode-hint">Du kannst das später jederzeit ändern (Einrichtung öffnen oder Models-Panel).</p>
+    </section>
+
+    <!-- Anhang D.5: Verhalten beim Einstieg — nur Auswahlfelder, kein Freitext außer dem Namen. Daraus entsteht eine
+         Verhaltens-Erweiterung (Prompt-Sperre und Prüfung wie bei jeder Erweiterung), änderbar im Panel „Add-ons“. -->
+    <section class="step" data-step="behavior" hidden>
+      <div class="count"></div>
+      <h1>Wie soll Trinity mit dir reden?</h1>
+      <p class="hint">Du kannst das später im Panel „Add-ons“ ändern oder ausschalten.</p>
+      <label>Anrede</label>
+      <div class="seg" role="radiogroup" aria-label="Anrede">
+        <label class="choice selected"><input type="radio" name="addr" value="du" checked /><span class="title">Du</span></label>
+        <label class="choice"><input type="radio" name="addr" value="sie" /><span class="title">Sie</span></label>
+      </div>
+      <label>Ton</label>
+      <div class="seg" role="radiogroup" aria-label="Ton">
+        <label class="choice selected"><input type="radio" name="tone" value="locker" checked /><span class="title">Locker</span></label>
+        <label class="choice"><input type="radio" name="tone" value="sachlich" /><span class="title">Sachlich</span></label>
+      </div>
+      <label>Antwortlänge</label>
+      <div class="seg" role="radiogroup" aria-label="Antwortlänge">
+        <label class="choice selected"><input type="radio" name="length" value="kurz" checked /><span class="title">Kurz</span></label>
+        <label class="choice"><input type="radio" name="length" value="ausfuehrlich" /><span class="title">Ausführlich</span></label>
+      </div>
+      <label>Humor</label>
+      <div class="seg" role="radiogroup" aria-label="Humor">
+        <label class="choice selected"><input type="radio" name="humor" value="an" checked /><span class="title">Humor an</span></label>
+        <label class="choice"><input type="radio" name="humor" value="aus" /><span class="title">Humor aus</span></label>
+      </div>
+      <label for="user-name">Dein Name (optional)</label>
+      <input id="user-name" type="text" maxlength="40" autocomplete="off" spellcheck="false" placeholder="z. B. Alex" />
+      <p class="hint">Trinity merkt sich den Namen als Notiz in deinem Gedächtnis-Ordner, nur auf diesem PC.</p>
+      <div class="status" id="behavior-status" aria-live="polite"></div>
+    </section>
+
+    <!-- Anhang D.6 Stufe 1: feste Voreinstellungen und Farbwähler; gilt auch für Display und Shell. Vorschau live hier. -->
+    <section class="step" data-step="appearance" hidden>
+      <div class="count"></div>
+      <h1>Aussehen</h1>
+      <p class="hint">Die Farben gelten auch für das Display auf dem zweiten Bildschirm und die Shell. Später unter „Settings“ änderbar.</p>
+      <label>Voreinstellung</label>
+      <div class="preset-grid" id="preset-grid" role="radiogroup" aria-label="Voreinstellung"></div>
+      <label for="accent-color">Akzentfarbe</label>
+      <div class="row accent-row">
+        <input id="accent-color" type="color" value="#c68d61" />
+        <span class="hint" id="accent-value"></span>
+        <button class="btn ghost" id="accent-reset" type="button">Farbe der Voreinstellung</button>
+      </div>
+      <label>Schriftgröße</label>
+      <div class="seg" role="radiogroup" aria-label="Schriftgröße">
+        <label class="choice selected"><input type="radio" name="fontscale" value="normal" checked /><span class="title">Normal</span></label>
+        <label class="choice"><input type="radio" name="fontscale" value="large" /><span class="title">Groß</span></label>
+      </div>
+      <label>Kontrast</label>
+      <div class="seg" role="radiogroup" aria-label="Kontrast">
+        <label class="choice selected"><input type="radio" name="contrast" value="normal" checked /><span class="title">Normal</span></label>
+        <label class="choice"><input type="radio" name="contrast" value="high" /><span class="title">Hoch</span></label>
+      </div>
+    </section>
+
     <section class="step" data-step="api_key" hidden>
       <div class="count"></div>
-      <h1>Claude API Key <span style="opacity:.6">(optional)</span></h1>
-      <p>Trinity läuft standardmäßig komplett lokal über Ollama. Mit einem Anthropic API Key kann Trinity zusätzlich auf Claude ausweichen — zum Beispiel, wenn Ollama nicht läuft. Der Key bleibt nur auf diesem PC.</p>
-      <label for="api-key">API Key</label>
+      <h1>Cloud-Schlüssel <span style="opacity:.6">(optional)</span></h1>
+      <p>Nur für „Gemischt“ oder „Cloudbasiert“ nötig. Die Schlüssel liegen danach geschützt in der Windows-Anmeldeinformationsverwaltung, nie im Klartext in einer Datei.</p>
+      <label for="key-groq">Groq — kurze Wissens- und Erklärfragen, sehr schnell</label>
+      <div class="row"><input id="key-groq" type="password" autocomplete="off" spellcheck="false" placeholder="gsk_…" /><button class="btn ghost key-test" type="button" data-provider="groq">Testen</button></div>
+      <div class="key-meta"><button class="link key-link" type="button" data-provider="groq">Schlüssel bei Groq holen</button><span class="status" id="key-status-groq" aria-live="polite"></span></div>
+      <label for="key-gemini">Google Gemini — Bilder und große Dateien</label>
+      <div class="row"><input id="key-gemini" type="password" autocomplete="off" spellcheck="false" placeholder="AIza…" /><button class="btn ghost key-test" type="button" data-provider="gemini">Testen</button></div>
+      <div class="key-meta"><button class="link key-link" type="button" data-provider="gemini">Schlüssel bei Google AI Studio holen</button><span class="status" id="key-status-gemini" aria-live="polite"></span></div>
+      <label for="key-openrouter">OpenRouter — Code der Selbstentwicklung, nur Gratis-Modelle</label>
+      <div class="row"><input id="key-openrouter" type="password" autocomplete="off" spellcheck="false" placeholder="sk-or-…" /><button class="btn ghost key-test" type="button" data-provider="openrouter">Testen</button></div>
+      <div class="key-meta"><button class="link key-link" type="button" data-provider="openrouter">Schlüssel bei OpenRouter holen</button><span class="status" id="key-status-openrouter" aria-live="polite"></span></div>
+      <label for="api-key">Claude / Anthropic (optional)</label>
       <input id="api-key" type="password" autocomplete="off" spellcheck="false" placeholder="sk-ant-…" />
       <p class="hint" style="margin-top:8px"><button class="link" id="key-help" type="button">Wo bekomme ich einen Key?</button></p>
       <div class="status" id="key-status" aria-live="polite"></div>
-      <p class="hint">Kein Key? Kein Problem — „Ohne Key fortfahren“ nutzt nur das lokale Modell.</p>
+      <p class="hint">Alle Schlüssel sind freiwillig. Ohne Schlüssel nutzt Trinity nur die lokalen Modelle. Ein schon gespeicherter Schlüssel bleibt, wenn das Feld leer ist. Telegram richtest du später im Panel „Connections“ ein.</p>
       <button class="btn ghost" id="skip-key" type="button">Ohne Key fortfahren</button>
     </section>
 
@@ -136,6 +311,10 @@
       <p>Welches Mikrofon soll Trinity zum Zuhören nutzen?</p>
       <label for="mic-select">Mikrofon</label>
       <select id="mic-select"><option value="">Standard-Mikrofon (Windows)</option></select>
+      <div class="row" style="align-items:center;margin:6px 0">
+        <button class="btn ghost" id="mic-test" type="button">Mikrofon testen</button>
+        <span class="hint" style="margin:0">Klick, dann sprich einen Satz.</span>
+      </div>
       <div class="status" id="mic-status" aria-live="polite"></div>
       <p class="hint">Unsicher? „Standard“ passt in den meisten Fällen. Du kannst das später über das Trinity-Symbol im Infobereich („Einrichtung öffnen“) ändern.</p>
     </section>
@@ -153,22 +332,81 @@
       <p class="hint">Der Ordner wird angelegt, falls er noch nicht existiert.</p>
     </section>
 
+    <!-- Zieldatei 4.6 (Plan-Schritt 5): optional. Die 12 Wörter kommen genau einmal vom Backend und verschwinden, sobald
+         zwei Stellen richtig abgetippt sind; eingeschaltet wird nur nach bestandener Prüfung. -->
+    <section class="step" data-step="wallet" hidden>
+      <div class="count"></div>
+      <h1>Wallet (optional)</h1>
+      <p>Trinity kann ein eigenes Wallet bekommen (USDC auf Base), um Aufgaben zu erledigen, die Geld kosten. Vor jeder Zahlung fragt Trinity dich; ohne Rückfrage nur aus einem Budget, das du einem Ziel gibst. Grenzen: 5 € je Zahlung, 20 € am Tag, 50 € im Monat (änderbar). Aufladen machst du selbst.</p>
+      <p class="hint">Überspringen ist in Ordnung — anlegen kannst du es später im Panel „Wallet“.</p>
+      <button class="btn ghost" id="wallet-create" type="button">Wallet jetzt anlegen</button>
+      <div id="wallet-words" hidden>
+        <p class="hint" style="color:var(--danger)">Schreib diese 12 Wörter jetzt auf Papier. Trinity zeigt sie nur dieses eine Mal. Wer sie hat, hat das Geld.</p>
+        <ol id="wallet-word-list"></ol>
+        <p id="wallet-check-hint"></p>
+        <div class="row" id="wallet-check-row"></div>
+        <button class="btn ghost" id="wallet-check" type="button">Prüfen</button>
+      </div>
+      <label class="choice" id="wallet-enable-row" hidden>
+        <input type="checkbox" id="wallet-enable" />
+        <span class="title">Wallet einschalten</span>
+        <span class="desc">Ohne Haken bleibt es angelegt, aber aus; einschalten geht auch später im Panel „Wallet“.</span>
+      </label>
+      <div class="status" id="wallet-status" aria-live="polite"></div>
+    </section>
+
     <section class="step" data-step="tts" hidden>
       <div class="count"></div>
       <h1>Sprachausgabe</h1>
       <p>Wie soll Trinity sprechen?</p>
-      <label class="choice selected" id="tts-pyttsx3">
-        <input type="radio" name="tts" value="pyttsx3" checked />
-        <span class="title">Windows-Stimme (Standard)</span>
-        <span class="desc">Schnell und sofort einsatzbereit, klingt nach Windows-Systemstimme.</span>
+      <label class="choice selected" id="tts-piper">
+        <input type="radio" name="tts" value="piper" checked />
+        <span class="title">Natürliche Stimme (Piper, Standard)</span>
+        <span class="desc">Klingt natürlich, läuft auf dem Prozessor und antwortet sofort. Braucht eine geladene Stimme (ca. 67 MB).</span>
+      </label>
+      <label class="choice" id="tts-pyttsx3">
+        <input type="radio" name="tts" value="pyttsx3" />
+        <span class="title">Windows-Stimme</span>
+        <span class="desc">Sofort einsatzbereit, klingt nach Windows-Systemstimme. Trinity nutzt sie auch, wenn Piper einmal nicht geht.</span>
       </label>
       <label class="choice" id="tts-xtts">
         <input type="radio" name="tts" value="xtts" />
         <span class="title">XTTS — natürlichere Stimme</span>
         <span class="desc" id="xtts-desc">Klingt deutlich natürlicher, ist aber ohne passende Grafikkarte langsam (mehrere Sekunden pro Satz) und lädt beim ersten Mal ca. 2 GB herunter.</span>
       </label>
+      <!-- Anhang D.7: Stimme lokal — Stimme, Tempo, Tonhöhe, „Probe sprechen“ -->
+      <label for="voice-piper">Deutsche Stimme (Piper)</label>
+      <div class="row" style="align-items:center">
+        <select id="voice-piper"></select>
+        <button class="btn ghost" id="piper-get" type="button" hidden>Stimme laden</button>
+      </div>
+      <div class="status" id="piper-status" aria-live="polite"></div>
+      <label for="voice-de">Windows-Stimme (auch Rückfall)</label>
+      <select id="voice-de"><option value="">Windows-Standard</option></select>
+      <label>Englische Stimme</label>
+      <div class="seg" role="radiogroup" aria-label="Englische Stimme">
+        <label class="choice selected"><input type="radio" name="voice_en" value="af_heart" checked /><span class="title">Weiblich</span></label>
+        <label class="choice"><input type="radio" name="voice_en" value="am_michael" /><span class="title">Männlich</span></label>
+      </div>
+      <label>Tempo</label>
+      <div class="seg" role="radiogroup" aria-label="Tempo">
+        <label class="choice"><input type="radio" name="rate" value="langsam" /><span class="title">Langsam</span></label>
+        <label class="choice selected"><input type="radio" name="rate" value="normal" checked /><span class="title">Normal</span></label>
+        <label class="choice"><input type="radio" name="rate" value="schnell" /><span class="title">Schnell</span></label>
+      </div>
+      <label>Tonhöhe</label>
+      <div class="seg" role="radiogroup" aria-label="Tonhöhe">
+        <label class="choice"><input type="radio" name="pitch" value="tief" /><span class="title">Tief</span></label>
+        <label class="choice selected"><input type="radio" name="pitch" value="normal" checked /><span class="title">Normal</span></label>
+        <label class="choice"><input type="radio" name="pitch" value="hoch" /><span class="title">Hoch</span></label>
+      </div>
+      <p class="hint">Die Tonhöhe gilt nur für die Windows-Stimme. Englische Antworten spricht Trinity mit einer eigenen Stimme (kokoro), dort wirkt nur das Tempo.</p>
+      <div class="row" style="margin:6px 0">
+        <button class="btn ghost" id="preview-de" type="button">Probe sprechen</button>
+        <button class="btn ghost" id="preview-en" type="button">Probe Englisch</button>
+      </div>
       <div class="status" id="tts-status" aria-live="polite"></div>
-      <p class="hint" id="browser-hint">Gut zu wissen: Trinity öffnet Webseiten im Standard-Browser. Auf „Öffne den Browser“ startet sie Chrome, sonst Brave, sonst Edge. Einen anderen Browser legst du in <code>config\settings.json</code> unter <code>apps</code> → <code>browser</code> fest.</p>
+      <p class="hint" id="browser-hint">Gut zu wissen: Trinity öffnet Webseiten im Standard-Browser. Auf „Öffne den Browser“ startet sie Chrome, sonst Brave, sonst Edge. Einen anderen Browser wählst du später links unter „Settings“ → „Browser“.</p>
     </section>
 
     <div class="status" id="global-status" aria-live="polite"></div>
@@ -180,6 +418,7 @@
     <button class="btn" id="next-btn" type="button">Weiter</button>
   </footer>
 </div>
+<script src="appearance.js"></script>
 <script src="setup.js"></script>
 </body>
 </html>

@@ -169,6 +169,7 @@ class WebSearchService:
         self._session.headers.update({"User-Agent": self.user_agent, "Accept-Language": "de,en;q=0.8"})
         # Einmal als Bot erkannt (Captcha-Seite) -> für diese Instanz nicht erneut versuchen.
         self.ddg_blocked = False
+        self.on_payment_required = None   # 4.6: Rückruf (url, response) bei HTTP 402 — setzt TrinityCore, wenn es ein Wallet gibt
 
     # ------------------------------------------------------------------
     def _timeout(self, deadline: float | None) -> float:
@@ -243,6 +244,46 @@ class WebSearchService:
                 return text[:max_chars]
         return ""
 
+    def wikipedia_image(self, query: str, lang: str = "de", max_bytes: int = 8_000_000,
+                        deadline: float | None = None) -> dict | None:
+        """Titelbild des besten Wikipedia-Treffers (Builder Projection System, 2026-10-29): {'title', 'url',
+        'image_url', 'content_type', 'bytes'} oder None. Nimmt das Vorschaubild (PNG/JPEG, höchstens 1600 px) statt
+        des Originals — Originale sind oft SVG oder sehr groß. Kein Schlüssel nötig, dieselbe API wie die Recherche."""
+        for hit in self.wikipedia_search(query, lang=lang, limit=3, deadline=deadline):
+            try:
+                r = self._api_get(
+                    f"https://{lang}.wikipedia.org/w/api.php",
+                    {"action": "query", "prop": "pageimages", "piprop": "thumbnail", "pithumbsize": 1600,
+                     "redirects": 1, "titles": hit["title"], "format": "json"},
+                    deadline,
+                )
+                pages = r.json().get("query", {}).get("pages", {})
+            except (requests.RequestException, ValueError) as exc:
+                logger.debug("Wikipedia-Bild zu '%s' nicht abrufbar: %s", hit["title"], exc)
+                continue
+            image_url = next((page.get("thumbnail", {}).get("source") for page in pages.values()
+                              if page.get("thumbnail", {}).get("source")), None)
+            # 2026-10-29 (Live-Test): Vorschaubilder kommen inzwischen von thumb.wikimedia.org
+            if not image_url or not image_url.startswith(("https://upload.wikimedia.org/",
+                                                          "https://thumb.wikimedia.org/")):
+                continue
+            try:
+                with self._session.get(image_url, timeout=self._timeout(deadline), stream=True) as resp:
+                    resp.raise_for_status()
+                    content_type = resp.headers.get("Content-Type", "").split(";")[0].strip()
+                    data = b""
+                    for chunk in resp.iter_content(65536):
+                        data += chunk
+                        if len(data) > max_bytes:
+                            raise ValueError("Bild zu groß")
+            except (requests.RequestException, ValueError) as exc:
+                logger.debug("Wikipedia-Bild %s nicht ladbar: %s", image_url, exc)
+                continue
+            if data:
+                return {"title": hit["title"], "url": hit["url"], "image_url": image_url,
+                        "content_type": content_type, "bytes": data}
+        return None
+
     def duckduckgo_search(self, query: str, limit: int = 5, deadline: float | None = None) -> list[dict]:
         try:
             r = self._session.post(DDG_HTML_URL, data={"q": query, "kl": "de-de"}, timeout=self._timeout(deadline))
@@ -277,6 +318,14 @@ class WebSearchService:
             return "", ""
         try:
             with self._session.get(url, timeout=self._timeout(deadline), stream=True, allow_redirects=True) as r:
+                if r.status_code == 402 and self.on_payment_required is not None and is_public_http_url(r.url):
+                    # Zieldatei 4.6: kostenpflichtige Quelle (x402) — wird ein Zahlungswunsch mit Rückfrage, die
+                    # Recherche läuft ohne sie weiter; nach dem Bezahlen kommt die Quelle über den Rückruf
+                    try:
+                        self.on_payment_required(r.url, r)
+                    except Exception as exc:  # noqa: BLE001 — Regel 4
+                        logger.debug("Zahlungswunsch für %s nicht gestellt: %s", url, exc)
+                    return "", ""
                 r.raise_for_status()
                 if not is_public_http_url(r.url):
                     return "", ""
@@ -374,16 +423,21 @@ class WebSearchService:
         english_query: str | None = None,
         domain: str = "allgemein",
         exclude_urls: set[str] | None = None,
+        allowed: frozenset[str] | None = None,
     ) -> list[dict]:
         """Sammelt bis zu `max_sources` Text-Quellen für EINE Suchanfrage:
         Wikipedia (je Sprache der beste, noch nicht genutzte Treffer), dann —
         je nach `domain` — Stack Overflow (technik) bzw. arXiv (wissenschaft),
         zuletzt DuckDuckGo-Treffer (nur solange DDG nicht als Bot blockt).
         `exclude_urls`: schon in dieser Lern-Session genutzte Quellen.
+        `allowed`: erlaubte Quellenarten ("wikipedia", "fach", "web"; None = alle) —
+        sind nur Fachquellen erlaubt, werden beide unabhängig von `domain` befragt.
         Bricht ab, sobald die Deadline (time.monotonic()) erreicht ist."""
         sources: list[dict] = []
         used = set(exclude_urls or ())
         en_query = (english_query or query).strip()
+        allow = frozenset(("wikipedia", "fach", "web")) if allowed is None else frozenset(allowed)
+        fach_only = allow == {"fach"}
 
         def out_of_time() -> bool:
             return deadline is not None and time.monotonic() >= deadline - 1.0
@@ -396,7 +450,7 @@ class WebSearchService:
                 used.add(source["url"])
                 sources.append(source)
 
-        for lang in self.languages:
+        for lang in self.languages if "wikipedia" in allow else ():
             if full():
                 break
             search_query = query if lang == "de" else en_query
@@ -408,20 +462,20 @@ class WebSearchService:
                     add(self._source(hit["title"], hit["url"], text, hit["origin"]))
                     break
 
-        if not full() and domain == "technik":
+        if not full() and "fach" in allow and (domain == "technik" or fach_only):
             for source in self.stackexchange_answers(en_query, limit=2, deadline=deadline):
                 if full():
                     break
                 source["text"] = source["text"][:max_chars]
                 add(source)
 
-        if not full() and domain == "wissenschaft":
+        if not full() and "fach" in allow and (domain == "wissenschaft" or fach_only):
             for source in self.arxiv_search(en_query, limit=2, deadline=deadline):
                 if full():
                     break
                 add(source)
 
-        if not full() and not self.ddg_blocked:
+        if not full() and "web" in allow and not self.ddg_blocked:
             for hit in self.duckduckgo_search(en_query, limit=max_sources * 2, deadline=deadline):
                 if full():
                     break

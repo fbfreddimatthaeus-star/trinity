@@ -4,9 +4,11 @@ from __future__ import annotations
 
 import asyncio
 import json
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
+from zoneinfo import ZoneInfo
 
 import pytest
 
@@ -15,8 +17,12 @@ from backend.services.cloud_llm_service import PROVIDERS, CloudLLMService, Cloud
 from backend.services.llm_service import FALLBACK_TEXT
 
 
+# Linie S Phase 2: die Datenschleuse lässt Gespräche standardmäßig nicht hinaus (S1.6). Diese Tests prüfen
+# die Anbieter-Verkabelung mit Chat-Aufrufen — deshalb ausdrücklich erlaubt, samt eigenem System-Prompt
+# (conversation_memory); das Blocken und Ersetzen prüft test_data_gate.py.
 def settings_with(**providers):
-    return {"api_providers": {name: cfg for name, cfg in providers.items()}}
+    return {"api_providers": {name: cfg for name, cfg in providers.items()},
+            "data_gate": {"allow_conversation": True, "conversation_memory": True}}
 
 
 def openai_response(text="Hallo", prompt_tokens=11, completion_tokens=3):
@@ -63,9 +69,10 @@ def logged_calls():
 
 
 def test_all_providers_from_the_assignment_plus_gemini_are_known():
-    assert set(PROVIDERS) == {"openai", "groq", "mistral", "perplexity", "anthropic", "cohere", "together_ai", "gemini"}
+    assert set(PROVIDERS) == {"openai", "groq", "mistral", "perplexity", "anthropic", "cohere", "together_ai", "gemini",
+                              "openrouter"}
     assert PROVIDERS["perplexity"]["base_url"] == "https://api.perplexity.ai/v1"   # Agent-API seit 2026-09-27
-    assert PROVIDERS["groq"]["default_model"] == "llama-3.3-70b-versatile"
+    assert PROVIDERS["groq"]["default_model"] == "openai/gpt-oss-120b"         # Llama 3.3 70B bei Groq abgeschaltet
 
 
 def test_gemini_uses_its_openai_compatible_endpoint():
@@ -124,7 +131,7 @@ def test_groq_uses_openai_sdk_with_base_url_override_and_default_model():
     assert client.kwargs["api_key"] == "gsk-test-123456789"
     assert client.options == {"timeout": 12.0}
     call = client.create.call_args.kwargs
-    assert call["model"] == "llama-3.3-70b-versatile"
+    assert call["model"] == "openai/gpt-oss-120b" and call["reasoning_effort"] == "low"
     assert call["messages"][0] == {"role": "system", "content": "sys"}
     assert result["text"] == "Hallo" and result["provider"] == "groq"
     assert result["usage"] == {"input": 11, "output": 3}
@@ -361,8 +368,9 @@ def test_a_model_without_thinking_levels_is_retried_once_and_remembered():
 
 
 def test_other_bad_requests_are_not_retried_and_other_providers_get_no_effort():
-    service = CloudLLMService(settings_with(gemini={"api_key": "AIza-test-1234567890"}, groq={"api_key": "gsk-test-1234567890"}))
-    service.call_sync("groq", None, [{"role": "user", "content": "hi"}])
+    service = CloudLLMService(settings_with(gemini={"api_key": "AIza-test-1234567890"},
+                                            together_ai={"api_key": "tg-test-1234567890"}))
+    service.call_sync("together_ai", None, [{"role": "user", "content": "hi"}])      # Groq hat seit 22.10. eine Stufe
     assert "reasoning_effort" not in FakeOpenAI.instances[-1].create.call_args.kwargs
     service.call_sync("gemini", None, [{"role": "user", "content": "hi"}])
     client = FakeOpenAI.instances[-1]
@@ -663,3 +671,94 @@ def test_an_overloaded_provider_is_reported_as_overloaded():
         service.call_sync("gemini", None, [{"role": "user", "content": "hi"}])
     assert info.value.kind == "unavailable"
     assert str(info.value) == "Google Gemini ist gerade überlastet oder gestört — das geht meist schnell vorbei."
+
+
+# ----------------------------------------------------------------------
+# 4.4 (2026-09-27) — nach einem Tages-429 pausiert Gemini bis zum Reset
+# ----------------------------------------------------------------------
+class RateLimitError(Exception):
+    status_code = 429
+
+
+DAILY_429 = ("Error code: 429 - [{'error': {'code': 429, 'message': 'You exceeded your current quota. Quota exceeded "
+             "for metric: generativelanguage.googleapis.com/generate_content_free_tier_requests, limit: 20, model: "
+             "gemini-3.8-flash. Please retry in 11.3s.', 'status': 'RESOURCE_EXHAUSTED', 'details': [{'violations': "
+             "[{'quotaId': 'GenerateRequestsPerDayPerProjectPerModel-FreeTier'}]}]}}]")
+MINUTE_429 = DAILY_429.replace("PerDay", "PerMinute")
+
+
+def _gemini_with(side_effect):
+    service = CloudLLMService(settings_with(gemini={"api_key": "AIza-test-1234567890", "enabled": True}))
+    client = service._openai_client("gemini", "AIza-test-1234567890")
+    client.create.side_effect = side_effect
+    return service, client
+
+
+def test_a_daily_quota_429_pauses_that_model_until_the_reset():
+    service, client = _gemini_with(RateLimitError(DAILY_429))
+    with pytest.raises(CloudProviderError) as info:
+        service.call_sync("gemini", None, [{"role": "user", "content": "hi"}], task_type="learn")
+    assert info.value.kind == "daily_quota" and "Tageskontingent für gemini-3.8-flash" in str(info.value)
+    client.create.side_effect = None
+    client.create.reset_mock()
+    with pytest.raises(CloudProviderError) as info:                            # geht gar nicht erst zu Google
+        service.call_sync("gemini", None, [{"role": "user", "content": "hi"}], task_type="learn")
+    assert info.value.kind == "daily_quota" and client.create.call_count == 0
+    assert [c["error_kind"] for c in logged_calls()] == ["daily_quota", "daily_quota"]          # Regel 3
+    until = service.quota_paused_until("gemini", "gemini-3.8-flash")
+    assert until > datetime.now(timezone.utc) and until.astimezone(ZoneInfo("America/Los_Angeles")).hour == 0
+    row = next(r for r in service.status() if r["name"] == "gemini")
+    assert row["quota_paused_until"] == f"{until.astimezone():%H:%M}"
+    # ein anderes Gemini-Modell hat sein eigenes Tageslimit
+    assert service.call_sync("gemini", "gemini-3.8-flash-lite", [{"role": "user", "content": "hi"}])["text"] == "Hallo"
+
+
+def test_the_pause_ends_at_the_reset_or_when_the_settings_are_saved():
+    service, client = _gemini_with(RateLimitError(DAILY_429))
+    with pytest.raises(CloudProviderError):
+        service.call_sync("gemini", None, [{"role": "user", "content": "hi"}])
+    client.create.side_effect = None
+    service._quota_paused[("gemini", "gemini-3.8-flash")] = datetime.now(timezone.utc) - timedelta(seconds=1)
+    assert service.call_sync("gemini", None, [{"role": "user", "content": "hi"}])["text"] == "Hallo"
+
+    client.create.side_effect = RateLimitError(DAILY_429)
+    with pytest.raises(CloudProviderError):
+        service.call_sync("gemini", None, [{"role": "user", "content": "hi"}])
+    service.reload(settings_with(gemini={"api_key": "AIza-test-1234567890", "enabled": True}))
+    assert service.quota_paused_until("gemini", "gemini-3.8-flash") is None
+
+
+def test_a_per_minute_429_or_a_provider_without_a_known_reset_does_not_pause():
+    service, _ = _gemini_with(RateLimitError(MINUTE_429))
+    with pytest.raises(CloudProviderError) as info:
+        service.call_sync("gemini", None, [{"role": "user", "content": "hi"}])
+    assert info.value.kind == "rate_limit" and service.quota_paused_until("gemini", "gemini-3.8-flash") is None
+
+    groq = CloudLLMService(settings_with(groq={"api_key": "gsk-test-123456789", "enabled": True}))
+    groq._openai_client("groq", "gsk-test-123456789").create.side_effect = RateLimitError(
+        "Rate limit reached for model llama-3.3-70b-versatile on tokens per day (TPD)")
+    with pytest.raises(CloudProviderError) as info:
+        groq.call_sync("groq", None, [{"role": "user", "content": "hi"}])
+    assert info.value.kind == "rate_limit" and groq._quota_paused == {}
+
+
+@pytest.mark.parametrize("now, reset", [
+    # 09:00 Uhr deutscher Zeit, im Sommer wie im Winter
+    (datetime(2026, 9, 27, 6, 59, tzinfo=timezone.utc), datetime(2026, 9, 27, 7, 0, tzinfo=timezone.utc)),
+    (datetime(2026, 9, 27, 7, 0, tzinfo=timezone.utc), datetime(2026, 9, 28, 7, 0, tzinfo=timezone.utc)),
+    (datetime(2026, 12, 1, 10, 0, tzinfo=timezone.utc), datetime(2026, 12, 2, 8, 0, tzinfo=timezone.utc)),
+])
+def test_gemini_resets_at_pacific_midnight(now, reset):
+    assert cloud_llm_service._next_daily_reset("America/Los_Angeles", now) == reset
+    assert reset.astimezone(ZoneInfo("Europe/Berlin")).hour == 9
+
+
+def test_a_retired_model_name_is_logged_once_not_on_every_turn(caplog):
+    """Fähigkeiten-Test 2026-10-28: je Zug sechs gleiche Zeilen für ausgeschaltete Anbieter im Log."""
+    from backend.services import cloud_llm_service as cls
+
+    cls._RETIRED_LOGGED.discard(("cohere", "command-r-plus"))
+    with caplog.at_level("INFO", logger="trinity.cloud_llm_service"):
+        for _ in range(3):
+            assert cls.current_model("cohere", "command-r-plus") == "command-a-03-2025"
+    assert sum("ist abgeschaltet" in r.getMessage() for r in caplog.records) == 1

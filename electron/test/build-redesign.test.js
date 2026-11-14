@@ -25,25 +25,24 @@ describe("index.html — Build-Layout nach der Vorlage", () => {
     assert.ok(!/TrinityOS Builder<\/div>/.test(html));
   });
 
-  it("linke Icon-Leiste + Seiten-Panel liegen außerhalb der wechselnden Ansichten (bleiben in Build sichtbar)", () => {
-    const rail = html.indexOf('<aside class="rail">');
+  it("linke Sidebar + Seiten-Panel liegen außerhalb der wechselnden Ansichten (bleiben in Build sichtbar)", () => {
+    const rail = html.indexOf('<aside class="rail" id="rail-left">');
     const sidePanel = html.indexOf('<section id="side-panel"');
     const modeStack = html.indexOf('<div class="mode-stack">');
     const chatView = html.indexOf('<div id="chat-view">');
     const builderView = html.indexOf('<div id="builder-view"');
     assert.ok(rail > 0 && rail < sidePanel && sidePanel < modeStack && modeStack < chatView && chatView < builderView);
-    assert.match(html, /\.content-area \{[^}]*display: flex/);
+    assert.match(html, /\.content-area\{[^}]*display:flex/);
   });
 
-  it("#builder-network sitzt in der gerahmten Raster-Canvas mit Lineal", () => {
+  it("#builder-network sitzt in der Canvas mit Punktraster und Lineal (Titanium Copper, 2026-11-09)", () => {
     const canvas = between(html, '<div class="build-canvas" id="builder-canvas">', "</main>");
     assert.match(canvas, /id="builder-ruler"/);
     assert.match(canvas, /id="builder-network"/);
-    const css = html.match(/\.build-canvas\{[\s\S]*?\n  \}/)[0];
-    assert.match(css, /border-radius:14px/);
-    assert.match(css, /border:1px solid var\(--border\)/);
-    assert.match(css, /background-color:#0c0c0e/);
-    assert.match(css, /background-size: 24px 24px, 24px 24px, 120px 120px, 120px 120px/);
+    const css = html.match(/\.build-canvas\{[\s\S]*?\}\r?\n/)[0];
+    assert.match(css, /border-radius:var\(--r-float\)/);
+    assert.match(css, /background-image:radial-gradient\(circle/);            // Punktraster statt Linien
+    assert.match(css, /background-size:calc\(24px \* var\(--bp-zoom\)\)/);    // wandert mit dem Zoom
   });
 
   it("schwebende Toolbar mit Undo/Redo, Zoom −/100%/+, Verschieben, Speichern + Speicherstand", () => {
@@ -55,8 +54,8 @@ describe("index.html — Build-Layout nach der Vorlage", () => {
     assert.match(toolbar, /Noch nicht gespeichert/);
   });
 
-  it("rechts 'Eigenschaften', links die Bibliothek", () => {
-    assert.match(html, /<aside id="builder-inspector"[^>]*>\s*<span class="panel-title">Eigenschaften<\/span>/);
+  it("rechts der Inspector, links die Bibliothek", () => {
+    assert.match(html, /<aside id="builder-inspector"[^>]*>\s*<span class="panel-title">Inspector<\/span>/);
     assert.match(html, /<aside id="builder-sidebar" aria-label="Bibliothek">/);
     assert.match(html, /\.insp-note\{[^}]*border-left:2px solid var\(--accent\)/);
     assert.match(html, /\.lib-item\.selected\{[^}]*dashed var\(--accent\)/);
@@ -72,7 +71,7 @@ describe("builder-view.js — Funktion bleibt, Toolbar ist gekoppelt", () => {
   });
 
   it("ausgewählter Block bekommt den gestrichelten Akzent-Rahmen mit vier Anfassern (wie die Vorlage)", () => {
-    assert.match(html, /\.lo-block\.selected\{border:1\.5px dashed var\(--accent\)/);
+    assert.match(html, /\.lo-block\.selected\{border:1px dashed var\(--accent\)/);
     assert.match(view, /for \(const corner of \["h-tl", "h-tr", "h-bl", "h-br"\]\)/);
   });
 

@@ -1,9 +1,12 @@
-const { app, BrowserWindow, Tray, Menu, globalShortcut, nativeImage, ipcMain, clipboard } = require("electron");
+const { app, BrowserWindow, Tray, Menu, globalShortcut, nativeImage, ipcMain, clipboard, screen } = require("electron");
+const windowState = require("./window-state");
 const path = require("path");
 
 const settingsIO = require("./settings-io");
 const { buildProviderPatch } = require("./provider-settings");
+const { buildTelegramPatch } = require("./telegram-settings");
 const setupWindow = require("./setup-window");
+const appearanceMain = require("./appearance-main"); // Anhang D.6: Aussehen live an alle Fenster
 const { wizardNeeded } = require("./setup-logic");
 
 let mainWindow = null;
@@ -41,9 +44,17 @@ function builderEnabled() {
 }
 
 function createWindow() {
+  // 2026-11-09 (HUD Titanium Copper, PDF Seite 12): Größe, Position, Monitor und Maximierung kommen vom letzten Mal;
+  // fehlt der Monitor, öffnet das Fenster sichtbar auf dem Hauptbildschirm.
+  const stateFile = path.join(app.getPath("userData"), "window-state.json");
+  const bounds = windowState.restore(windowState.load(stateFile), screen.getAllDisplays(), screen.getPrimaryDisplay(), CHAT_SIZE);
   mainWindow = new BrowserWindow({
-    width: CHAT_SIZE.width,
-    height: CHAT_SIZE.height,
+    x: bounds.x,
+    y: bounds.y,
+    width: bounds.width,
+    height: bounds.height,
+    minWidth: windowState.MIN.width,
+    minHeight: windowState.MIN.height,
     frame: false,
     // Richtiges App-Fenster statt Overlay (Nutzerwunsch): kein
     // transparent/alwaysOnTop mehr, dafür resizable — verhält sich wie ein
@@ -54,7 +65,7 @@ function createWindow() {
     resizable: true,
     alwaysOnTop: false,
     skipTaskbar: false,
-    backgroundColor: "#050a0e",
+    backgroundColor: "#10100F", // Titanium Copper (2026-11-09): kein blaues Aufblitzen beim Laden
     webPreferences: {
       preload: path.join(__dirname, "preload.js"),
       contextIsolation: true,
@@ -62,7 +73,12 @@ function createWindow() {
     },
   });
 
+  if (bounds.maximized) mainWindow.maximize();
+  windowState.track(mainWindow, stateFile);
   mainWindow.loadFile(path.join(__dirname, "renderer", "index.html"));
+  // 2026-10-27 (Dateien im Chat): eine Datei, die neben die Ablagefläche fällt, darf das HUD nie
+  // durch die Datei ersetzen — das Fenster bleibt immer auf index.html (app.js nimmt Drops selbst an).
+  mainWindow.webContents.on("will-navigate", (event) => event.preventDefault());
 
   mainWindow.on("close", (event) => {
     // Schliessen minimiert nur ins Tray, App laeuft weiter (Voice Loop im Backend
@@ -114,16 +130,19 @@ function createTray() {
   });
 }
 
+// 2026-11-09 (BETA_TESTPLAN-Probelauf): Standard ist Alt+B. Win+B ("Super+B") belegt Windows selbst
+// (Fokus auf den Infobereich), die Registrierung scheiterte auf jedem getesteten PC, und die Begrüßung
+// nannte trotzdem Win+B.
 // Block B3: `shortcuts.builder` in settings.json überschreibt den Standard
-// "Super+B" (Win+B) — z.B. auf "Alt+B", falls Win+B auf einer bestimmten
-// Maschine dauerhaft von etwas anderem belegt ist. Schlägt die konfigurierte
+// (früher "Super+B"), falls Alt+B auf einer bestimmten Maschine dauerhaft
+// von etwas anderem belegt ist. Schlägt die konfigurierte
 // (oder Standard-) Kombination bei der Registrierung fehl, versucht Trinity
 // automatisch "Alt+B" als Ausweiche (weniger Konfliktpotenzial mit vom OS
 // selbst reservierten Win-Kombinationen) — nur wenn das nicht bereits die
 // konfigurierte Kombination war.
 function configuredBuilderShortcut() {
   const settings = loadSettings();
-  return (settings.shortcuts && settings.shortcuts.builder) || "Super+B";
+  return (settings.shortcuts && settings.shortcuts.builder) || "Alt+B";
 }
 
 function toggleBuilderViaHotkey() {
@@ -181,13 +200,13 @@ function registerBuilderResizeHandlers() {
   // "öffne den Builder" trotz deaktiviertem Feature ausgelöst wird, siehe
   // backend/agents/orchestrator.py — der Intent kennt settings.json nicht,
   // diese Prüfung hier ist die tatsächliche Durchsetzung).
+  // 2026-11-09: beide Modi teilen sich die gemerkte Fenstergröße — kein setSize() mehr, das hätte die vom Nutzer
+  // gewählte Größe bei jedem Wechsel auf CHAT_SIZE/BUILDER_SIZE zurückgesetzt. Die Prüfung builder.enabled bleibt.
   ipcMain.on("resize-for-builder", () => {
     if (!mainWindow || !builderEnabled()) return;
-    mainWindow.setSize(BUILDER_SIZE.width, BUILDER_SIZE.height);
   });
   ipcMain.on("resize-for-chat", () => {
     if (!mainWindow) return;
-    mainWindow.setSize(CHAT_SIZE.width, CHAT_SIZE.height);
   });
 
   // Cleanup 2026-09-12 (STATUS.md Phase 8 "Offen"): lässt app.js den
@@ -223,7 +242,20 @@ function registerHudIpc() {
   // schreibt atomar (mit .bak) und nie über eine beschädigte settings.json.
   ipcMain.handle("save-provider-settings", (event, input) => {
     if (!isFromMainWindow(event)) return { ok: false, error: "Nicht erlaubt." };
-    const built = buildProviderPatch(input);
+    const built = buildProviderPatch(input, settingsIO.loadSettings());
+    if (!built.ok) return built;
+    try {
+      settingsIO.updateSettings(built.patch);
+      return { ok: true };
+    } catch (err) {
+      return { ok: false, error: err instanceof settingsIO.SettingsError ? err.message : "settings.json konnte nicht geschrieben werden." };
+    }
+  });
+
+  // 2026-11-07 (Kriterium 8): Telegram einrichten — Token nur per IPC, settings-io legt ihn geschützt ab
+  ipcMain.handle("save-telegram-settings", (event, input) => {
+    if (!isFromMainWindow(event)) return { ok: false, error: "Nicht erlaubt." };
+    const built = buildTelegramPatch(input);
     if (!built.ok) return built;
     try {
       settingsIO.updateSettings(built.patch);
@@ -242,12 +274,25 @@ function registerHudIpc() {
   });
 }
 
+// 2026-11-12: ein zweiter Klick auf die Verknüpfung öffnete ein zweites HUD. Jetzt holt er das laufende Fenster nach
+// vorn. Prüfläufe mit --remote-debugging-port (Sandkasten, cdp_check.py) dürfen neben dem echten Trinity laufen.
+const singleInstance = app.commandLine.hasSwitch("remote-debugging-port") || app.requestSingleInstanceLock();
+if (!singleInstance) app.exit(0);
+app.on("second-instance", () => {
+  const win = mainWindow || BrowserWindow.getAllWindows()[0];
+  if (!win) return;
+  win.show();
+  win.focus();
+});
+
 app.whenReady().then(async () => {
+  if (!singleInstance) return;
   createTray();
   registerHotkey();
   registerBuilderResizeHandlers();
   registerHudIpc();
   setupWindow.registerIpc();
+  appearanceMain.register();
 
   // Beta 1.2: beim ersten Start (setup.completed fehlt UND noch nicht alles
   // selbst festgelegt) erscheint der Wizard VOR dem HUD; `--setup` erzwingt

@@ -23,7 +23,10 @@ contextBridge.exposeInMainWorld("trinityAPI", {
   // 2026-09-23: Models-Panel (Cloud-Provider-Keys, routing_mode — geprüft in
   // electron/provider-settings.js) und Connections-Panel (Kopieren).
   saveProviderSettings: (patch) => ipcRenderer.invoke("save-provider-settings", patch),
+  saveTelegramSettings: (patch) => ipcRenderer.invoke("save-telegram-settings", patch),
   copyToClipboard: (text) => ipcRenderer.invoke("copy-to-clipboard", text),
   // B7 (2026-09-26): Token für die WebSocket-Verbindung (siehe settings-io.js readWsToken).
   getWsToken: () => ipcRenderer.invoke("get-ws-token"),
+  getAppearance: () => ipcRenderer.invoke("get-appearance"), // Anhang D.6 (2026-11-09): Aussehen aus settings.json
+  onAppearance: (callback) => ipcRenderer.on("appearance", (_event, value) => callback(value)),
 });

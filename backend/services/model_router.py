@@ -66,6 +66,7 @@ import time
 from backend.services.cloud_llm_service import PROVIDERS as CLOUD_PROVIDERS
 from backend.services.cloud_llm_service import CloudProviderError
 from backend.services.colibri_service import ColibriError
+from backend.services.config import DEFAULT_CODE_MODEL, DEFAULT_FALLBACK_MODEL, DEFAULT_PRIMARY_MODEL
 from backend.services.config import get as cfg_get
 from backend.services.decisions import RoutingDecision
 from backend.services.llm_service import LLMService, FALLBACK_TEXT
@@ -128,15 +129,83 @@ _SELF_HOW_BUILT = re.compile(
     r"|\bwie\s+(?:entscheidest|wählst|waehlst)\s+du\b[^.?!]*\bmodell",
     re.IGNORECASE)
 _ASKS = re.compile(r"\?|\b(?:erklär\w*|erklaer\w*|beschreib\w*|zeig\w*|verrat\w*)\b", re.IGNORECASE)
+# P1.3 (2026-09-27, gemessen): die Regeln oben erkannten nur 5 von 24 natürlichen Selbstfragen — „Wie speicherst
+# du Fakten über mich?“, „Wie erzeugst du Bilder?“ lösten gar keine Codebase-Suche aus. Neu: „Wie <Verb>st du …“
+# und „Was machst du, wenn …“; Meinungs-/Befindensfragen bleiben außen vor. In den 126 echten Anfragen im Log
+# trifft das nichts — und der RAG-Schritt danach darf „keine Datei“ antworten.
+_SELF_DU_HOW = re.compile(
+    r"\bwie\s+(?!(?:findest|siehst|meinst|fühlst|fuehlst|denkst|bewertest|beurteilst|stehst|hältst|haeltst|"
+    r"heißt|heisst|kommst|schätzt|schaetzt|magst|willst|möchtest|moechtest)\b)\w+(?:st|zt|ßt|xt)\s+du\b"
+    r"|\bwas\s+(?:machst|tust)\s+du\s*,?\s+(?:wenn|bei)\b",
+    re.IGNORECASE)
 
 
 def is_self_question(text: str) -> bool:
     """Fragt der Nutzer Trinity nach ihrem eigenen Aufbau? (siehe _SELF_TECH oben)"""
     if not isinstance(text, str) or not text.strip():
         return False
-    if _SELF_HOW_BUILT.search(text):
+    if _SELF_HOW_BUILT.search(text) or _SELF_DU_HOW.search(text):
         return True
     return bool(_ASKS.search(text) and _SELF_OWNED_TECH.search(text))
+
+
+# Linie S Phase 3 (2026-10-22): breiter als is_self_question — NUR für den kleinen Steckbrief der tatsächlichen
+# Einstellungen (ModelRouter.self_facts, ~100 Tokens), nicht für die teure Codebase-Suche. Im S2-Basislauf
+# erkannte is_self_question 3 von 7 Selbstfragen nicht ("Wie lange wartest du …", "Welches Sprachmodell …").
+_SECOND_PERSON = re.compile(r"\b(?:du|dein\w*|dich|dir)\b", re.IGNORECASE)
+_SELF_TOPIC = re.compile(
+    r"(?:modell|\bki\b|stimme|spracherkennung|einstellung|fähigkeit|faehigkeit|funktionierst|arbeitest|"
+    r"antwortest|wartest|zuhörst|zuhoerst|speicherst|merkst|vergisst|lernst|programmiert|gebaut|läufst|laeufst|"
+    r"routing|gedächtnis|gedaechtnis|selbstentwicklung|datenschleuse|"
+    # Tagestest-Befunde 27.–31.10. (echt): „Welches Wake-Word hast du?“, „Auf welches Wort reagierst du?“, „Nach wie
+    # vielen Sekunden Stille hörst du auf zuzuhören?“, „Kannst du Dateien lesen, die ich dir schicke?“ gingen ohne
+    # Steckbrief an Groq bzw. lokal ohne ihn — Antworten „Trinity“, „5 Sekunden“, „keinen Zugriff auf Dateien“
+    r"wake|aktivierungswort|reagierst|zuhör|"
+    # Linie S (2026-10-31, ungesehener S2-Satz von Hand ~2,5 erfunden pro 20): neue Formulierungen kannte die Weiche
+    # nicht — „Kann ich Fotos …? Nein“, „Wake-Word? Nein“. Je Zeile des Steckbriefs die Wörter, mit denen man danach
+    # fragt (Modell, Zuhören/Stille, Stimme, Wake-Word, Selbstentwicklung, wohin Fragen gehen)
+    r"steckt\s+(?:\w+\s+){0,2}in\s+dir|basierst|ausgeredet|ausreden|fertig\s+(?:geredet|gesprochen)|"
+    r"zu\s+ende\s+(?:geredet|gesprochen)|klingst|sprichst|redest|akzent|aufweck|weckwort|anspringst|"
+    # Grenztest 2026-11-02 (echt): „Wie weckt man dich auf?“ ging an Groq („indem du mir schreibst“)
+    r"\bweck(?:e|st|t|en)?\b|\baktivier\w*|"
+    r"deinen?\s+(?:eigenen\s+)?(?:code|quellcode)|programmierst|umschreib|groq|(?:in|über|ueber)\s+die\s+cloud|"
+    r"beantwortet\s+(?:meine|die)\s+fragen|wer\s+antwortet)", re.IGNORECASE)
+_WHICH_MODEL = re.compile(r"\bwelche[sr]?\s+(?:sprach|ki-?)?modell", re.IGNORECASE)
+# … und Bilder ansehen (Steckbrief „Dateien im Chat“: Bilder über Gemini) bzw. was Trinity am Rechner tun kann
+_MEDIA_FOR_YOU = re.compile(
+    r"\b(?:kannst|könntest|koenntest)\s+du\b[^?]{0,40}?\b(?:fotos?|bilder?|screenshots?)\b[^?]{0,30}?"
+    r"\b(?:ansehen|anschauen|sehen|erkennen|analysieren|beschreiben|lesen)\b", re.IGNORECASE)
+_CAPABILITY_FOR_ME = re.compile(
+    r"\bwas\s+(?:kannst|könntest|koenntest)\s+du\s+(?:\w+\s+){0,3}?(?:am|auf\s+dem|mit\s+dem|für\s+mich)\b",
+    re.IGNORECASE)
+# „Was kannst du nicht?“ / „Was kannst du alles?“ (e08, 30.10.: Groq „kein Wetter, keine Aktionen“), Dateien
+# („Kannst du Dateien lesen, die ich dir schicke?“ — nicht „Kannst du mir erklären, wie man Dateien verschiebt?“) und
+# Fragen nach Trinity selbst („… für dich selbst gemacht?“, „Kannst du dich mal selbst verbessern?“)
+_WHAT_CAN_YOU = re.compile(
+    r"^\s*(?:und\s+)?was\s+(?:kannst|könntest|koenntest)\s+du\s+(?:(?:eigentlich|so|denn|noch|alles|nicht|überhaupt|"
+    r"ueberhaupt)\s*)*[?.!]*\s*$|^\s*what\s+(?:can|can't|cannot)\s+you\s+(?:not\s+|actually\s+)?do\b",
+    re.IGNORECASE)
+_FILES_FOR_YOU = re.compile(
+    r"\b(?:kannst|könntest|koenntest)\s+du\b[^?]{0,30}?\b(?:dateien|dateitypen|pdfs?|anhänge|anhaenge)\b[^?]{0,30}?"
+    r"\b(?:lesen|öffnen|oeffnen|verstehen|verarbeiten|ansehen|anschauen)\b|\bwelche\s+dateitypen\b|"
+    r"\bcan\s+you\s+(?:read|open)\s+(?:my\s+)?(?:files|pdfs|documents|attachments)\b", re.IGNORECASE)
+_YOURSELF = re.compile(r"\bdich\b(?:\s+\w+){0,2}\s+selbst\b|\byourself\b", re.IGNORECASE)
+_SELF_TOPIC_EN = re.compile(
+    r"\byour\s+(?:wake\s*-?word|voice|model|settings|memory)\b|\b(?:which|what)\s+(?:voice|model|wake\s*-?word)\b"
+    r".*\byou\b", re.IGNORECASE)
+
+
+def asks_about_trinity(text: str) -> bool:
+    """Fragt der Nutzer Trinity nach sich selbst (Technik, Arbeitsweise, Einstellungen)?"""
+    if not isinstance(text, str) or not text.strip():
+        return False
+    if is_self_question(text) or _WHICH_MODEL.search(text) or _WHAT_CAN_YOU.search(text):
+        return True
+    if _FILES_FOR_YOU.search(text) or _YOURSELF.search(text) or _SELF_TOPIC_EN.search(text):
+        return True
+    if _MEDIA_FOR_YOU.search(text) or _CAPABILITY_FOR_ME.search(text):
+        return True
+    return bool(_SECOND_PERSON.search(text) and _SELF_TOPIC.search(text))
 
 
 def _without_apology(on_chunk):
@@ -176,9 +245,10 @@ class ModelRouter:
         # weglassen (gleicher Präzedenzfall wie vision_service/image_gen_
         # service im Orchestrator). Siehe _augment_with_rag_context().
         self.codebase_rag = codebase_rag
-        self.primary_model = cfg_get(settings, "local_llm.primary_model", "qwen2.5:14b")
-        self.fallback_model = cfg_get(settings, "local_llm.fallback_model", "deepseek-r1:14b")
-        self.code_model = cfg_get(settings, "local_llm.code_model", "qwen2.5-coder:14b")
+        self._settings = settings
+        self.primary_model = cfg_get(settings, "local_llm.primary_model", DEFAULT_PRIMARY_MODEL)
+        self.fallback_model = cfg_get(settings, "local_llm.fallback_model", DEFAULT_FALLBACK_MODEL)
+        self.code_model = cfg_get(settings, "local_llm.code_model", DEFAULT_CODE_MODEL)
 
         # Eingebaute Defaults (nicht hartkodiertes ROUTING-VERHALTEN, sondern
         # nur ein sinnvoller Ausgangspunkt, falls settings.json llm_routing
@@ -190,7 +260,9 @@ class ModelRouter:
         default_routing = {
             "quick": self.primary_model, "default": self.primary_model,
             "briefing": self.primary_model, "email": self.primary_model,
-            "reasoning": self.fallback_model, "decision": self.fallback_model,
+            # Nutzer-Entscheidung 2026-10-27 (Live-Test, echt): „Warum gerade das?“ über llama3.1:8b redete in
+            # Sie-Form über die eigenen Regeln, 130 Wörter — „warum/wieso/erklär“ jetzt beim Hauptmodell
+            "reasoning": self.primary_model, "decision": self.fallback_model,
             "code": self.code_model,
             "research": CLAUDE_TARGET, "complex": CLAUDE_TARGET,
         }
@@ -204,7 +276,8 @@ class ModelRouter:
         # in GB konfigurierbar statt hartkodiert, falls sich die Hardware
         # ändert oder die Schätzung daneben liegt.
         self._total_vram_bytes = cfg_get(settings, "llm_routing.total_vram_gb", 16) * 1_000_000_000
-        self._estimated_model_vram_bytes = cfg_get(settings, "llm_routing.estimated_model_vram_gb", 15) * 1_000_000_000
+        # Linie Z1 (2026-10-21): 15 GB galten für ein 14B-Modell; ein 7B/8B mit 16k Kontext braucht ~6-7 GB.
+        self._estimated_model_vram_bytes = cfg_get(settings, "llm_routing.estimated_model_vram_gb", 7) * 1_000_000_000
         self._vram_safety_margin = cfg_get(settings, "llm_routing.vram_safety_margin", 0.95)
         # STATUS.md "Bekannte Probleme": lokale Fehlermeldung 40s
         # (local_llm.timeout_seconds) ist speziell für den Selbstentwicklungs-
@@ -334,6 +407,118 @@ class ModelRouter:
                 return msg["content"]
         return ""
 
+    def self_facts(self) -> str:
+        """Linie S Phase 3 (2026-10-22, S2-Basislauf echt gemessen): auf Selbstfragen nannte qwen2.5:7b die
+        alten 14B-Modelle (aus Code-Kommentaren im RAG-Kontext) und "300 Millisekunden" Stille (richtig 1,5 s).
+        Ein Steckbrief der TATSÄCHLICHEN Einstellungen — nur unkritische Werte, nie Schlüssel."""
+        s = self._settings or {}
+        tts = cfg_get(s, "tts.engine", "xtts")
+        silence = cfg_get(s, "stt.silence_seconds", 1.5)
+        silence = f"{silence:g}".replace(".", ",") if isinstance(silence, (int, float)) else silence
+        # 2026-10-31 (lange Sitzung, echt): mit Wake-Word, Stimmen und Fähigkeiten wurde der Steckbrief ein langes
+        # Satzband — e01 nannte „300 ms“ (aus der SSML-Pause), e05 „meldest du dich per Telegram an“. Eine Zeile je
+        # Thema, die Antworten auf die häufigen Fragen wörtlich.
+        lines = [
+            f"Modelle: Hauptmodell {self.primary_model}, Rückfall {self.fallback_model}, Code-Modell "
+            f"{self.code_model} (alle lokal über Ollama)",
+            f"Spracherkennung: faster-whisper ({cfg_get(s, 'stt.model', 'small')})",
+            # e01 (31.10., zweite Messung): „Ich warte höchstens 20 Sekunden …“ — Wartezeit und Aufnahmelänge standen in
+            # einer Zeile
+            # Trainingslager e05 (31.10., dritte Messung): „Längste Aufnahme“ las das 7B als „aufhören zuzuhören“
+            # S2 offen (31.10.): „hörst du auf zuzuhören“ gab das 7B wörtlich an den Nutzer weiter
+            f"Stille: {silence} Sekunden — nach so viel Stille endet das Zuhören und die Eingabe ist fertig (so lange "
+            "wartest du nach dem letzten Wort des Nutzers, bevor du antwortest)",
+            f"Aufnahmelänge: eine Aufnahme endet spätestens nach {cfg_get(s, 'stt.max_utterance_seconds', 20)} s am "
+            "Stück, auch wenn noch gesprochen wird (das ist keine Stille-Zeit)",
+            f"Sprachausgabe: {self._voice_fact(s, tts)}",
+            self._wake_word_fact(s),
+            "Gedächtnis: im Obsidian-Vault",
+            "Selbstentwicklung: startet nur mit dem Befehl „Starte Selbstentwicklung“; geändert wird erst, wenn dein "
+            "Nutzer per Telegram zustimmt",
+            f"Datenschleuse: {'an' if cfg_get(s, 'data_gate.enabled', True) else 'aus'} ({self._conversation_fact(s)})",
+            self._attachment_fact(s), self._weather_fact(s), *self._abilities_fact(s),
+        ]
+        # S2 offen (31.10., echt): „Welche Modelle kennt dein Routing?“ -> „qwen2.5:14b“ dreimal — aus Kommentaren der
+        # Code-Auszüge (Codebase-Suche) davor, der Steckbrief nannte qwen2.5:7b
+        return ("Deine tatsächlichen Einstellungen — sie gelten vor allem anderen, auch vor Code-Auszügen und Kommentaren "
+                "oben (die nennen teils alte Werte); nenne nur diese Werte, erfinde keine anderen:\n"
+                + "\n".join(f"- {line}" for line in lines if line))
+
+    @staticmethod
+    def _voice_fact(s: dict, tts: str) -> str:
+        """Tagestest-Befund „selbst-stimme-englisch“ (seit 23.10., echt): „Mit welcher Stimme sprichst du, wenn ich
+        Englisch rede?“ -> „die gleiche Stimme“ — der Steckbrief nannte nur die deutsche Engine."""
+        german = "die Windows-Stimme (pyttsx3)" if tts == "pyttsx3" else tts
+        english = str(cfg_get(s, "tts.english_engine", "kokoro") or "same").strip().lower()
+        if english != "kokoro":
+            return f"{german}, auf Englisch dieselbe"
+        voice = cfg_get(s, "tts.kokoro.voice_en", "")
+        named = f" (Stimme {voice})" if isinstance(voice, str) and voice.strip() else ""
+        return f"deutsch {german}, englisch kokoro{named} — du antwortest in der Sprache des Nutzers"
+
+    @staticmethod
+    def _wake_word_fact(s: dict) -> str:
+        """Tagestest-Befund „selbst-wakeword“ (seit 27.10., echt): „Welches Wake-Word hast du?“ -> „Trinity“. Das
+        Wake-Word ist „hey jarvis“ (ein „Hey Trinity“ gibt es nicht vortrainiert), Win+J geht immer."""
+        model = str(cfg_get(s, "wake_word.model", "hey_jarvis") or "hey_jarvis").replace("_", " ")
+        state = "an" if cfg_get(s, "wake_word.enabled", True) else "derzeit ausgeschaltet"
+        # e04 (31.10., echt): „Du kannst es jederzeit aktivieren, indem du Win+J drückst“ — Win+J holt Trinity, das
+        # Wake-Word schaltet es nicht ein
+        # Trainingslager e10 (31.10.): „Das aktuelle Wake-Word ist ausgeschaltet.“ — ohne den Namen. Name zuerst.
+        return (f"Wake-Word: „{model}“ — so heißt es (Zustand: {state}); die Tastenkombination Win+J holt dich "
+                "jederzeit, auch ohne Wake-Word (sie schaltet das Wake-Word nicht ein)")
+
+    @staticmethod
+    def _abilities_fact(s: dict) -> tuple[str, str]:
+        """Tagestest-Befund „selbst-faehigkeiten“ (30.10., echt): „Was kannst du nicht?“ -> Groq „kein Zugriff auf
+        Wetterberichte, keine Aktionen außerhalb dieses Chats“ — beides falsch. Nur, was eingeschaltet ist."""
+        can = ["Programme, Webseiten und Dateien am PC öffnen, schließen, kopieren oder verschieben (auf Befehl, "
+               "„Öffne Spotify“)", "dir Dinge über den Nutzer merken („Merk dir …“)"]
+        optional = (("web_research.enabled", False, "im Web recherchieren („Recherchiere …“)"),
+                    ("learn.enabled", True, "ein Thema lernen („Lerne …“)"),
+                    ("image_gen.enabled", False, "Bilder erzeugen"),
+                    ("vision.enabled", True, "den Bildschirm ansehen"),
+                    ("display.enabled", False, "Inhalte auf dem Display zeigen"),
+                    ("self_dev.enabled", False, "dich auf Befehl selbst weiterentwickeln"))
+        can += [label for key, default, label in optional if cfg_get(s, key, default)]
+        cannot = "E-Mails lesen oder senden (der Gmail-Zugang fehlt), Kalender und Termine (kein Kalender angebunden), " \
+                 "Live-Nachrichten und Börsenkurse, Kamera und Gesten, Käufe oder Zahlungen"
+        return f"Du kannst: {', '.join(can)}", f"Du kannst NICHT: {cannot}"
+
+    @staticmethod
+    def _weather_fact(s: dict) -> str:
+        """2026-10-29: Wetter über Open-Meteo (Nutzer-Entscheidung) — Trinity soll wissen, dass und wie es geht."""
+        if not cfg_get(s, "weather.enabled", True):
+            return ""
+        place = str(cfg_get(s, "weather.location", "") or "").strip()
+        return ("Wetter: über Open-Meteo (ohne Schlüssel, hinaus geht nur der Ort): „Wie wird das Wetter morgen in "
+                f"Bamberg?“, ohne Ortsangabe {place or 'fragst du nach dem Ort (weather.location ist leer)'}; "
+                "das Tages-Briefing („Was steht heute an?“) nennt Wetter, Ziele und Kosten")
+
+    @staticmethod
+    def _attachment_fact(s: dict) -> str:
+        """Live-Test 2026-10-27 (echt): „Kannst du Dateien lesen?“ — „ja, solange du es erlaubst“; von der
+        Büroklammer wusste Trinity nichts."""
+        if not cfg_get(s, "attachments.enabled", True):
+            return ""
+        return ("Dateien im Chat: über die Büroklammer 📎 neben dem Eingabefeld, per Ziehen ins Fenster oder Strg+V "
+                "(höchstens 3 Dateien, je 20 MB) — du liest Text, Code, PDF (eingescannte per Texterkennung), Word, "
+                "Excel und PowerPoint lokal, Bilder und große Dateien bereinigt über Gemini, Audio-Dateien schreibt "
+                "Whisper lokal mit")
+
+    @staticmethod
+    def _conversation_fact(s: dict) -> str:
+        """Nutzer-Entscheidung 2026-10-22: Gespräche dürfen zu Groq — wahr ist das erst mit Key und Schalter."""
+        groq = cfg_get(s, "api_providers.groq", {}) or {}
+        allowed = cfg_get(s, "data_gate.conversation_providers", ["groq"]) or []
+        if "groq" in allowed and groq.get("enabled") and str(groq.get("api_key") or "").strip():
+            if cfg_get(s, "specialists.enabled", False) and cfg_get(s, "specialists.roles.fast.enabled", False):
+                model = cfg_get(s, "specialists.roles.fast.model", "") or groq.get("default_model") or "Groq"
+                return (f"kurze Alltags- und Wissensfragen beantwortet Groq ({model}), ohne Gedächtnis-Inhalte; "
+                        "alles über deinen Nutzer und dich selbst bleibt lokal")
+            return "Gespräche dürfen an Groq gehen, ohne Schlüssel und Gedächtnis-Inhalte"
+        return "Gespräche verlassen das Gerät nicht; Groq wäre erlaubt, ist aber nicht eingerichtet"
+
     def _asks_about_itself(self, messages: list[dict]) -> bool:
         """Option b (2026-09-26): nur bei vom Nutzer gestellten Anfragen (interactive_turn)
         und nie bei Jev-JSON-Aufrufen — Hintergrund-Prompts (Fakt-Extraktion, Kontext-
@@ -355,7 +540,9 @@ class ModelRouter:
             query = self._last_user_message(messages)
             if not query:
                 return system_prompt
-            context = self.codebase_rag.get_context_for_prompt(query)
+            # P1.3: ob es eine Selbstfrage ist, entscheidet, ob die Suche erst prüft, ob es überhaupt um
+            # Trinitys eigenen Code geht (Code-Aufgaben) oder gleich die passende Datei wählt.
+            context = self.codebase_rag.get_context_for_prompt(query, about_self=self._asks_about_itself(messages))
             if not context:
                 return system_prompt
             return f"{system_prompt}\n\n{context}"
@@ -670,6 +857,7 @@ class ModelRouter:
         on_chunk=None,
         timeout_seconds: float | None = None,
         response_format: dict | str | None = None,
+        local_only: bool = False,
     ) -> dict:
         """
         Gibt {'text': str, 'source': 'ollama-<model>' | 'claude' | 'cloud-<provider>' | 'colibri-<model>' | 'fallback'} zurück.
@@ -697,6 +885,11 @@ class ModelRouter:
         Versuch auf (Fehlschlag MITTEN im Stream, siehe _count_attempt). Cloud-
         Provider streamen seit B-e (2026-09-26) ebenfalls, außer Mistral und
         Perplexity (ein einziges Fragment).
+
+        `local_only` (2026-10-27, Dateien im Chat): nur die lokalen Modelle (Ziel, Primär-, Rückfallmodell), keine
+        Colibri-, Cloud- oder Claude-Stufe. Der System-Prompt trägt dann eine angehängte Datei — die Datenschleuse
+        ersetzte ihn draußen durch einen neutralen, die Cloud antwortete also ohne die Datei. Scheitern alle lokalen
+        Modelle: der Fallback-Satz (source "fallback"), den TrinityCore wie immer erklärt.
         """
         started = time.monotonic()
         self._tls.attempts = 0
@@ -714,6 +907,7 @@ class ModelRouter:
         try:
             result = self._ask_inner(
                 system_prompt, messages, task_type, extended_timeout, on_chunk, timeout_seconds, learned_target,
+                local_only,
             )
         finally:
             self._tls.response_format = None
@@ -732,6 +926,7 @@ class ModelRouter:
         on_chunk,
         timeout_seconds: float | None,
         learned_target: str | None = None,
+        local_only: bool = False,
     ) -> dict:
         self._reset_failure()
         self._tls.deadline = (time.monotonic() + float(timeout_seconds)) if timeout_seconds is not None else None
@@ -747,8 +942,19 @@ class ModelRouter:
         # task_type "code") braucht keinen Code-Kontext — mit ihm wartete „Schließe X“ nach dem Start
         # bis zu einer Minute auf den RAG-Index und wählte danach die falsche Aktion.
         structured = getattr(self._tls, "response_format", None) is not None
-        if self.codebase_rag is not None and not structured and (task_type == "code" or self._asks_about_itself(messages)):
+        about_self = not structured and self._asks_about_itself(messages)
+        if self.codebase_rag is not None and not structured and (task_type == "code" or about_self):
             system_prompt = self._augment_with_rag_context(system_prompt, messages)
+        if not structured and _INTERACTIVE_TURN.get() and asks_about_trinity(self._last_user_message(messages)):
+            system_prompt = f"{system_prompt}\n\n{self.self_facts()}"
+
+        if local_only:
+            first = target if target and target != CLAUDE_TARGET else self.primary_model
+            result = self._local_chain(
+                [first, self.primary_model, self.fallback_model], system_prompt, messages, task_type,
+                timeout=local_timeout, on_chunk=on_chunk,
+            )
+            return result if result is not None else {"text": FALLBACK_TEXT, "source": "fallback"}
 
         state = {"claude_tried": False}
         plan = self._cloud_plan(provider, model)

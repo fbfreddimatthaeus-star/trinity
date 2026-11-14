@@ -18,11 +18,16 @@ const path = require("path");
 const settingsIO = require("./settings-io");
 const logic = require("./setup-logic");
 const { checkAnthropicKey } = require("./anthropic-check");
+const { checkProviderKey, PROVIDERS } = require("./provider-check");
 
 const EXTERNAL_ALLOWLIST = [
   /^https:\/\/console\.anthropic\.com\//,
   /^https:\/\/docs\.anthropic\.com\//,
   /^https:\/\/ollama\.com\//,
+  // Anhang D.4 Schritt 6: „Schlüssel holen“ je Anbieter
+  /^https:\/\/console\.groq\.com\//,
+  /^https:\/\/aistudio\.google\.com\//,
+  /^https:\/\/openrouter\.ai\//,
 ];
 
 let win = null;
@@ -60,6 +65,20 @@ function registerIpc() {
     return checkAnthropicKey(key);
   });
 
+  // Anhang D.4 Schritt 6: Test-Knopf je Schlüssel, vor dem Speichern
+  ipcMain.handle("setup-test-key", async (event, provider, key) => {
+    if (!isFromWizard(event)) return { status: "unknown", message: "Nicht erlaubt." };
+    if (!Object.prototype.hasOwnProperty.call(PROVIDERS, provider)) return { status: "invalid", message: "Unbekannter Anbieter." };
+    return checkProviderKey(provider, key);
+  });
+
+  // Anhang D.4 Schritt 1: der Datenschutzhinweis öffnet sich im Standardprogramm — genau diese eine Datei
+  ipcMain.handle("setup-open-privacy", async (event) => {
+    if (!isFromWizard(event)) return false;
+    const file = path.join(settingsIO.PROJECT_ROOT, "DATENSCHUTZ.md");
+    return (await shell.openPath(file)) === "";
+  });
+
   ipcMain.handle("setup-check-vault", (event, input) => {
     if (!isFromWizard(event)) return { ok: false, error: "Nicht erlaubt." };
     const checked = logic.validateVaultPath(input);
@@ -87,7 +106,9 @@ function registerIpc() {
 
   ipcMain.handle("setup-save", (event, answers) => {
     if (!isFromWizard(event) || !session) return { ok: false, error: "Nicht erlaubt." };
-    const { patch, errors, ok } = logic.buildPatch(answers, { markCompleted: session.markCompleted });
+    const { patch, errors, ok } = logic.buildPatch(answers, {
+      markCompleted: session.markCompleted, settings: settingsIO.loadSettings(),
+    });
     if (!ok) return { ok: false, errors };
     if (patch.memory) {
       const writable = logic.checkVaultWritable(patch.memory.vault_path);
@@ -139,7 +160,7 @@ function open({ mode = "first-run" } = {}) {
       show: false,
       center: true,
       title: "Trinity — Einrichtung",
-      backgroundColor: "#050a0e",
+      backgroundColor: "#10100F",
       webPreferences: {
         preload: path.join(__dirname, "setup-preload.js"),
         contextIsolation: true,

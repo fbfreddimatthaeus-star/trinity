@@ -40,18 +40,29 @@ from pathlib import Path
 import pytest
 
 from backend import run_supervised
+from backend.agents import self_dev_orchestrator
+from backend.agents import code_agent
 from backend.services import (
+    audio_mute,
     budget_guard,
     builder_service,
     colibri_service,
     config,
     diagnostics_service,
+    extensions,
+    keystore,
     fugu_router,
+    notice_store,
+    proactive_agent,
+    provider_tests,
     self_optimize,
     self_test_service,
     telegram_service,
     token_log,
     trinity_connect,
+    wallet,
+    day_cycle,
+    sleep_review,
 )
 
 # (Modul, Attribut, Dateiname im Wegwerf-Ordner)
@@ -61,16 +72,28 @@ _REDIRECTED_FILES = (
     (telegram_service, "SETTINGS_PATH", "settings.json"),
     (self_optimize, "INTERACTIONS_PATH", "interactions.json"),
     (self_optimize, "OPTIMIZE_QUEUE_PATH", "optimize_queue.json"),
+    (self_optimize, "TRINITY_LOG_PATH", "trinity.log"),          # 2026-10-23: Warnungen als Belege (nur gelesen)
+    (self_optimize, "CHALLENGES_PATH", "challenges.json"),       # 2026-10-23: Trainingslager-Belege (nur gelesen)
     (token_log, "TOKENS_PATH", "tokens.json"),
+    (code_agent, "HISTORY_DIR", "code_sessions"),                # 2026-11-12: gespeicherte Coding-Sitzungen je Ordner
     (budget_guard, "STATE_PATH", "budget_state.json"),
     (telegram_service, "OFFSET_PATH", "telegram_offset.json"),
     (self_test_service, "SELF_TESTS_LOG_PATH", "self_tests.json"),
     (builder_service, "GRAPH_STATE_PATH", "builder_graph.json"),
     (trinity_connect, "DEVICES_PATH", "connected_devices.json"),  # 2026-09-23: Master-Token + Geräte
     (fugu_router, "STATE_PATH", "fugu_router.json"),              # 2026-09-25: Router-Statistik
+    (proactive_agent, "RHYTHM_PATH", "self_dev_rhythm.json"),     # 2026-10-22: wöchentliche Rückfrage (Linie S)
     (colibri_service, "LOG_PATH", "colibri.log"),                 # 2026-09-25: Ausgabe von coli serve
     (diagnostics_service, "OUTPUT_DIR", "diagnose"),              # 2026-09-26 (B4): Diagnose-Pakete
     (diagnostics_service, "LOG_DIR", "logs"),                     # ... und die Logs, die hineinkommen
+    (extensions, "EXTENSIONS_DIR", "extensions"),                 # 2026-11-07: Erweiterungen (Zieldatei 5)
+    (self_dev_orchestrator, "EXTENSION_STAGING_DIR", "extension-staging"),  # ... und vorgeschlagene, bis zur Genehmigung
+    (wallet, "LEDGER_PATH", "wallet_ledger.json"),                # 2026-11-10: Buchungen des Wallets (Zieldatei 4.6)
+    (day_cycle, "STATE_PATH", "day_cycle.json"),                  # 2026-11-10: Tageszyklus und Schlafbericht (11.6)
+    (sleep_review, "BACKUP_DIR", "sleep_backups"),                # ... und die Sicherungen vor dem Schlaf
+    (audio_mute, "STATE_PATH", "audio_mute.json"),                # 2026-11-13: Mikrofon/Stimme stumm (Anhang E.1)
+    (provider_tests, "STATE_PATH", "provider_tests.json"),        # 2026-11-14: letzter Verbindungstest (Anhang E.3)
+    (notice_store, "STATE_PATH", "notices.json"),                 # 2026-11-14: Meldungs-Verlauf (Anhang E.7)
 )
 
 
@@ -78,10 +101,12 @@ PROJECT_ROOT = Path(__file__).resolve().parents[2]
 # Echte Daten, die ein Testlauf nie verlieren darf.
 _GUARDED_FILES = (
     "logs/interactions.json", "logs/tokens.json", "config/settings.json",
-    "memory/optimize_queue.json", "memory/builder_graph.json",
+    "memory/optimize_queue.json", "memory/builder_graph.json", "memory/wallet_ledger.json", "memory/day_cycle.json",
 )
 # Worker-Threads, die nach dem Rückgabewert einer Funktion noch schreiben.
-_WORKER_THREAD_PREFIXES = ("goal-", "fugu-")
+# 2026-10-31: "task-" (TaskManager-Worker) und "presence-" (Abschluss-Meldungen der Presence-Schicht) schreiben
+# interactions.json aus eigenen Threads
+_WORKER_THREAD_PREFIXES = ("goal-", "fugu-", "memory-", "projection-", "task-", "presence-")
 _WORKER_JOIN_SECONDS = 15.0
 # Früher fest in test_main.py/test_dashboard_server.py: MemoryService legte diesen Ordner beim
 # Schreiben tatsächlich an (Sessions/Fakten voller Testtexte, 2026-09-09 bis 2026-09-26).
@@ -155,3 +180,106 @@ def _never_touch_real_project_files(tmp_path_factory, monkeypatch):
         if handler not in handlers_before:
             run_supervised._file_logger.removeHandler(handler)
             handler.close()
+
+
+@pytest.fixture
+def builtin_intents_only(monkeypatch):
+    """4.2a (2026-09-27, echt gefunden): Tests, die einen Test-Intent in INTENT_KEYWORDS eintragen,
+    dürfen nicht von selbst gelernten Intents abhängen. Im Worktree stand ein echter gelernter Intent
+    „rhein_pegel_koeln“ (Stichwort „rhein+pegel“) VOR dem Test-Eintrag und ließ vier Tests scheitern —
+    jede spätere Selbstentwicklung zu diesem Thema wäre daran gescheitert. Eine Kopie nur mit den
+    eingebauten Intents (Reihenfolge wie im Original); Einträge des Tests kommen dazu."""
+    from backend.agents import orchestrator
+
+    table = {name: list(words) for name, words in orchestrator.INTENT_KEYWORDS.items()
+             if name in orchestrator.BUILTIN_INTENTS}
+    monkeypatch.setattr(orchestrator, "INTENT_KEYWORDS", table)
+    return table
+
+
+class FakeCredentials:
+    """Attrappe der Windows-Anmeldeinformationsverwaltung (2026-11-07, Zieldatei 4.4)."""
+
+    def __init__(self):
+        self.data: dict[str, str] = {}
+
+    def set(self, target: str, value: str) -> bool:
+        self.data[target] = value
+        return True
+
+    def get(self, target: str):
+        return self.data.get(target)
+
+    def delete(self, target: str) -> bool:
+        self.data.pop(target, None)
+        return True
+
+
+@pytest.fixture(autouse=True)
+def _never_restart_the_real_ollama(monkeypatch):
+    """Anhang D.9.3: kein Test darf den echten Ollama-Server beenden oder einen neuen starten."""
+    from backend.services import ollama_repair
+
+    def refuse(*_args, **_kwargs):
+        raise AssertionError("Test wollte echte Ollama-Prozesse anfassen — ollama_repair im Test ersetzen")
+
+    monkeypatch.setattr(ollama_repair, "stop_processes", refuse)
+    monkeypatch.setattr(ollama_repair, "spawn", refuse)
+    monkeypatch.setattr(ollama_repair, "launch_installer", refuse)
+
+
+@pytest.fixture(autouse=True)
+def _no_real_embeddings(monkeypatch):
+    """2026-11-11 (eigener Vektorspeicher): kein Test fragt das echte Ollama nach Embeddings — sonst hinge das
+    Ergebnis davon ab, ob qwen3-embedding auf diesem PC installiert ist. Tests des eigenen Speichers setzen einen
+    nachgebauten Embedder (test_vector_store.py)."""
+    from backend.services import vector_store
+
+    monkeypatch.setattr(vector_store.OllamaEmbedder, "available", lambda self: False)
+
+
+@pytest.fixture(autouse=True)
+def _no_real_piper_voices(monkeypatch, tmp_path_factory):
+    """2026-11-12 (Stimmen für 32 Sprachen): kein Test hängt davon ab, welche Stimmen in .tts_models/piper dieses PCs
+    liegen — mit einer geladenen englischen Stimme sprach Englisch ohne kokoro sonst plötzlich über Piper."""
+    from backend.services import piper_voices
+
+    monkeypatch.setattr(piper_voices, "MODEL_DIR", tmp_path_factory.mktemp("piper"))
+
+
+@pytest.fixture(autouse=True)
+def _no_tour_in_background(monkeypatch):
+    """Anhang D.8: die Kurztour läuft in einem eigenen Thread und speichert am Ende tour.completed — in Tests nie
+    nebenher (sie könnte nach dem Test die echte settings.json treffen). Tests rufen _run_tour direkt auf."""
+    from backend import main
+
+    monkeypatch.setattr(main.TrinityCore, "start_tour", lambda self: False)
+
+
+@pytest.fixture(autouse=True)
+def _fake_credentials(monkeypatch):
+    """Kein Test liest oder schreibt die ECHTE Windows-Anmeldeinformationsverwaltung — dort liegen die Schlüssel des
+    Nutzers (keystore.py). Tests, die den Speicher brauchen, holen sich die Attrappe über keystore._backend."""
+    fake = FakeCredentials()
+    monkeypatch.setattr(keystore, "_backend", fake)
+    return fake
+
+
+@pytest.fixture(autouse=True)
+def _no_real_ollama(monkeypatch):
+    """2026-11-12: kein Test spricht das ECHTE Ollama an (Port 11434) — die Suite ließ sonst qwen2.5:7b geladen und
+    hing vom Zustand dieses PCs ab. Für Tests wirkt Ollama wie „läuft nicht“. Der eine gewollte Live-Test
+    (test_real_codegen_produces_applicable_patch) läuft nur mit TRINITY_LIVE_MODEL_TESTS=1."""
+    import os
+    import socket
+
+    if os.environ.get("TRINITY_LIVE_MODEL_TESTS"):
+        return
+    real_connect = socket.socket.connect
+
+    def connect(self, address):
+        if isinstance(address, tuple) and len(address) >= 2 and address[1] == 11434:
+            raise ConnectionRefusedError("Tests sprechen nie das echte Ollama an (conftest._no_real_ollama)")
+        return real_connect(self, address)
+
+    monkeypatch.setattr(socket.socket, "connect", connect)

@@ -7,6 +7,7 @@
   const textInput = document.getElementById("text-input");
   const sendBtn = document.getElementById("send-btn");
   const builderLink = document.getElementById("builder-link");
+  const workspaceBtn = document.getElementById("workspace-btn");
   const calibrateBtn = document.getElementById("calibrate-btn");
   const banner = document.getElementById("status-banner");
   const bannerSpinner = document.getElementById("banner-spinner");
@@ -29,6 +30,9 @@
   const voicePill = document.getElementById("voice-pill");
   function applyState(state) {
     waveform.setState(state);
+    hud?.onState(state);
+    core?.setState(state);
+    builderCore?.setState(state);
     if (voicePill) {
       voicePill.classList.remove("state-idle", "state-listening", "state-thinking", "state-speaking");
       voicePill.classList.add(`state-${["idle", "listening", "thinking", "speaking"].includes(state) ? state : "idle"}`);
@@ -38,12 +42,39 @@
 
   let ws = null;
 
+  // Anhang D.8: Kurztour — „Überspringen“ beendet sie im Backend und sofort in der Anzeige
+  const tourView = window.TrinityTour?.create(document, { onSkip: () => send({ type: "tour_skip" }) });
+
   function send(obj) {
     if (ws && ws.readyState === WebSocket.OPEN) {
       ws.send(JSON.stringify(obj));
     }
   }
   window.TrinityBuilder?.setSender(send);
+
+  // Anhang D.6 (2026-11-09): Voreinstellung, Akzentfarbe, Schriftgröße und Kontrast aus settings.json, live
+  // core_style (Anhang E.1, 2026-11-14) gilt für den großen und den kleinen Core im HUD. Beide entstehen weiter
+  // unten; applyAppearance läuft erst asynchron (Promise, IPC), dann gibt es sie schon.
+  const applyAppearance = (value) => {
+    window.TrinityAppearance?.apply(document, value, "#panel");
+    const coreStyle = window.TrinityAppearance?.sanitize(value).core_style;
+    core?.setStyle(coreStyle);
+    builderCore?.setStyle(coreStyle);
+  };
+  window.trinityAPI?.getAppearance?.().then(applyAppearance).catch(() => {});
+  window.trinityAPI?.onAppearance?.(applyAppearance);
+
+  // 2026-11-09 (Titanium Copper): Darstellung — Uhr, Ambient/Interaction, Chat-Zustände, Sidebars (hud-layout.js)
+  const hud = window.TrinityHud?.create(document, {
+    window,
+    storage: (() => { try { return window.localStorage; } catch (_e) { return null; } })(),
+    // Anhang E.1: Mikrofon und Stimme getrennt stumm; Sprechen bleibt über Win+J
+    onMute: (channel, muted) => send({ type: "set_mute", channel, muted }),
+  });
+  // Core der Stage (core.js, Partikel oder Linien): reagiert nur auf echte Signale — state, Meldungen, Vorschläge, neue Fakten
+  const core = window.TrinityCore?.create(document.getElementById("core-canvas"));
+  // im Builder dockt ein kleiner, ruhender Core unten links an (PDF Seite 4, Zustand C); der große pausiert dort
+  const builderCore = window.TrinityCore?.create(document.getElementById("builder-core"), { static: true });
 
   // 2026-09-23 (Aufgabe 1-4): Seiten-Panels der linken Leiste (panels.js +
   // panel-models/-connect/-skills.js). Jede WS-Nachricht geht zusätzlich an
@@ -87,6 +118,7 @@
     open_setup: { label: "Setup öffnen", run: () => window.trinityAPI?.openSetup("api_key") },
     calibrate_mic: { label: "Mikrofon kalibrieren", run: () => send({ type: "calibrate_mic" }) },
   };
+  const NOTICE_CHOICE_TYPES = ["payment_decide", "budget_decide"];
 
   // Dashboard-Redesign (2026-09-22) — "Meldungen"-Badge im linken Rail:
   // zählt echte, gerade aktive Systemmeldungen (nicht hart kodiert wie im
@@ -100,6 +132,7 @@
     const count = activeNoticeCodes.size;
     meldungenBadge.textContent = String(count);
     meldungenBadge.hidden = count === 0;
+    hud?.setNoticeCount(count);
   }
 
   function removeNotice(code) {
@@ -112,6 +145,8 @@
 
   function appendSystemNotice(data) {
     if (typeof data.text !== "string" || !data.text) return;
+    // E.7: unter der gewählten Mindeststufe nur Activity und Meldungen-Panel (Rückfragen kommen nie leise)
+    if (data.quiet && !Array.isArray(data.choices)) { hud?.onActivity(data); return; }
     const code = typeof data.code === "string" ? data.code : "";
     if (code) removeNotice(code);
     if (code) activeNoticeCodes.add(code);
@@ -133,8 +168,23 @@
       button.addEventListener("click", action.run);
       el.appendChild(button);
     }
+    // Zieldatei 4.6 (2026-11-10): Rückfrage zu einer Zahlung oder einem Budget — nur diese Typen, nur Ja/Nein
+    for (const choice of Array.isArray(data.choices) ? data.choices : []) {
+      if (!NOTICE_CHOICE_TYPES.includes(choice.type) || typeof choice.id !== "string") continue;
+      const button = document.createElement("button");
+      button.className = "action-btn";
+      button.type = "button";
+      button.textContent = choice.approve === true ? "Ja" : "Nein";
+      button.addEventListener("click", () => {
+        el.querySelectorAll("button").forEach((b) => { b.disabled = true; });
+        send({ type: choice.type, id: choice.id, approve: choice.approve === true });
+      });
+      el.appendChild(button);
+    }
     transcript.appendChild(el);
     transcript.scrollTop = transcript.scrollHeight;
+    hud?.onNotice(data);
+    if (level === "ok") core?.pulse("service"); // z.B. „Ollama ist wieder erreichbar“: ein Paket wandert zum Zentrum
   }
 
   // --------------------------------------------------------------
@@ -151,6 +201,7 @@
     transcript.querySelectorAll(".msg.onboarding").forEach((old) => old.remove());
     transcript.appendChild(bubble);
     transcript.scrollTop = transcript.scrollHeight;
+    hud?.openChat();
   }
 
   // Beta 2.2 — "Mikrofon kalibrieren": das Backend misst 5 Sekunden lang die
@@ -230,6 +281,7 @@
     }
     transcript.appendChild(wrap);
     transcript.scrollTop = transcript.scrollHeight;
+    hud?.openChat();
   }
 
   // Beta 3.2/3.3 — kleine Zeile unter Trinitys Antwort: "qwen2.5:14b · lokal · ~240 Tokens".
@@ -270,7 +322,47 @@
     bubble.appendChild(wrap);
   }
 
+  // --------------------------------------------------------------
+  // 2026-10-31 (Presence Layer + Worker Layer) — Aufgaben-Leiste unter der Waveform: `task_update` vom Backend
+  // (alle 2 s, solange etwas läuft), Klick auf eine Zeile öffnet die Details mit Abbrechen/Pause/Weiter (WS
+  // task_cancel / task_pause / task_resume). Rendering in task-bar.js.
+  // --------------------------------------------------------------
+  const taskBar = document.getElementById("task-bar");
+  const taskDetails = document.getElementById("task-details");
+  let currentTasks = [];
+  let openTaskId = null;
+  const taskHandlers = {
+    onOpen: (taskId) => {
+      openTaskId = taskId;
+      renderTaskDetails();
+    },
+    onClose: () => {
+      openTaskId = null;
+      if (taskDetails) taskDetails.hidden = true;
+    },
+    onCancel: (taskId) => send({ type: "task_cancel", task_id: taskId }),
+    onPause: (taskId) => send({ type: "task_pause", task_id: taskId }),
+    onResume: (taskId) => send({ type: "task_resume", task_id: taskId }),
+  };
+
+  function renderTaskDetails() {
+    if (!taskDetails || !openTaskId) return;
+    const task = currentTasks.find((t) => t.task_id === openTaskId);
+    if (!task) {
+      taskHandlers.onClose();
+      return;
+    }
+    window.TrinityTaskBar?.renderDetails(taskDetails, task, taskHandlers);
+  }
+
+  function renderTasks(tasks) {
+    currentTasks = Array.isArray(tasks) ? tasks : [];
+    window.TrinityTaskBar?.render(taskBar, currentTasks, taskHandlers);
+    renderTaskDetails();
+  }
+
   function handleMessage(data) {
+    hud?.onMessage(data);
     if (data.role === "trinity" && data.stream_id && activeStreams.has(data.stream_id)) {
       const el = activeStreams.get(data.stream_id);
       el.textContent = data.text; // autoritative Endfassung, ersetzt evtl. verlorene/doppelte Deltas
@@ -287,15 +379,141 @@
     }
   }
 
-  function sendText() {
+  // --------------------------------------------------------------
+  // 2026-10-27 (Nutzer-Auftrag) — Dateien im Chat: 📎-Knopf, Drag & Drop aufs Fenster,
+  // Einfügen (Strg+V). Der Inhalt geht als Base64 mit der Nachricht (`attachments`), das
+  // Backend liest ihn (backend/services/attachments.py) und hält die Datei ein paar Züge im
+  // Gespräch — solange zeigt die Leiste sie als "im Gespräch" mit ✕ (WS `attachments`).
+  // --------------------------------------------------------------
+  const Attach = window.TrinityAttachments;
+  const attachBtn = document.getElementById("attach-btn");
+  const attachInput = document.getElementById("attach-input");
+  const attachBar = document.getElementById("attach-bar");
+  const chatBar = document.querySelector(".chat-bar");
+  let pendingFiles = []; // angehängt, noch nicht gesendet
+  let activeFiles = []; // laut Backend noch im Gespräch
+
+  function makeChip(label, removeLabel, onRemove, active) {
+    const chip = document.createElement("div");
+    chip.className = active ? "attach-chip active" : "attach-chip";
+    const name = document.createElement("span");
+    name.textContent = label;
+    name.title = label;
+    const remove = document.createElement("button");
+    remove.type = "button";
+    remove.textContent = "✕";
+    remove.title = removeLabel;
+    remove.setAttribute("aria-label", removeLabel);
+    remove.addEventListener("click", onRemove);
+    chip.append(name, remove);
+    return chip;
+  }
+
+  function renderAttachBar() {
+    if (!attachBar || !Attach) return;
+    while (attachBar.firstChild) attachBar.removeChild(attachBar.firstChild);
+    pendingFiles.forEach((file, index) => {
+      attachBar.appendChild(makeChip(Attach.chipLabel(file.name, file.size), "Datei entfernen", () => {
+        pendingFiles.splice(index, 1);
+        renderAttachBar();
+      }, false));
+    });
+    if (!pendingFiles.length) {
+      activeFiles.forEach((item) => {
+        const label = `${Attach.chipLabel(item.name, item.size)} · im Gespräch`;
+        attachBar.appendChild(makeChip(label, "Datei aus dem Gespräch nehmen", () => send({ type: "attachments_clear" }), true));
+      });
+    }
+    attachBar.hidden = attachBar.childElementCount === 0;
+    hud?.fitInput();
+  }
+
+  function addFiles(fileList) {
+    if (!Attach) return;
+    const { accepted, rejected } = Attach.checkFiles(pendingFiles, Array.from(fileList || []));
+    pendingFiles = pendingFiles.concat(accepted);
+    rejected.forEach((item) => appendMessage("trinity", `${item.name}: ${item.reason}`));
+    renderAttachBar();
+    textInput.focus();
+  }
+
+  attachBtn?.addEventListener("click", () => attachInput?.click());
+  attachInput?.addEventListener("change", () => {
+    addFiles(attachInput.files);
+    attachInput.value = "";
+  });
+  // Ohne preventDefault navigiert Electron zur abgelegten Datei — das HUD wäre weg.
+  window.addEventListener("dragover", (e) => {
+    if (!Attach?.hasFiles(e.dataTransfer)) return;
+    e.preventDefault();
+    chatBar?.classList.add("drag-over");
+  });
+  window.addEventListener("dragleave", (e) => {
+    if (e.relatedTarget === null) chatBar?.classList.remove("drag-over");
+  });
+  window.addEventListener("drop", (e) => {
+    if (!Attach?.hasFiles(e.dataTransfer)) return;
+    e.preventDefault();
+    chatBar?.classList.remove("drag-over");
+    addFiles(e.dataTransfer.files);
+  });
+  textInput.addEventListener("paste", (e) => {
+    const files = e.clipboardData?.files;
+    if (files && files.length) {
+      e.preventDefault();
+      addFiles(files);
+    }
+  });
+
+  async function sendText() {
     const text = textInput.value.trim();
-    if (!text) return;
-    send({ type: "text", text });
+    if (!pendingFiles.length) {
+      if (!text) return;
+      send({ type: "text", text });
+      textInput.value = "";
+      hud?.fitInput();
+      return;
+    }
+    if (!ws || ws.readyState !== WebSocket.OPEN) {
+      appendMessage("trinity", "Keine Verbindung zum Backend — die Datei bleibt angehängt.");
+      return;
+    }
+    const files = pendingFiles;
+    pendingFiles = [];
     textInput.value = "";
+    renderAttachBar();
+    try {
+      const attachments = await Promise.all(
+        files.map(async (file) => Attach.payloadFor(file.name, file.size, Attach.toBase64(await file.arrayBuffer()))),
+      );
+      send({ type: "text", text, attachments });
+    } catch (err) {
+      appendMessage("trinity", "Die Datei ließ sich nicht lesen.");
+    }
   }
   sendBtn.addEventListener("click", sendText);
+  // Enter sendet, Shift+Enter macht eine neue Zeile (die Eingabe ist ein mitwachsendes Textfeld)
   textInput.addEventListener("keydown", (e) => {
-    if (e.key === "Enter") sendText();
+    if (e.key === "Enter" && !e.shiftKey && !e.isComposing) {
+      e.preventDefault();
+      sendText();
+    }
+  });
+
+  // Workspace (Zieldatei Anhang E.6, 2026-11-14): Modul-Reiter im Build-Mode, siehe workspace-view.js.
+  // Steht vor openBuilderMode, weil beide Funktionen ihn benutzen.
+  const workspace = window.TrinityWorkspace?.create({
+    send,
+    tabs: document.getElementById("ws-bar"),
+    modules: document.getElementById("ws-modules"),
+    layout: document.getElementById("builder-layout"),
+    banner: document.getElementById("ws-banner"),
+    bannerText: document.getElementById("ws-banner-text"),
+    back: document.getElementById("ws-banner-back"),
+    openBuilder: () => openBuilderMode(),
+    closeBuilder: () => closeBuilderMode(),
+    isBuilderOpen: () => !!window.TrinityBuilder?.isOpen(),
+    onSelect: (id) => { if (id === "builder") setTimeout(() => builderCore?.redraw(), 60); },
   });
 
   // --------------------------------------------------------------
@@ -311,17 +529,28 @@
     if (window.TrinityBuilder?.isOpen()) return;
     window.trinityAPI?.resizeForBuilder();
     window.TrinityBuilder?.show();
+    hud?.setBuilderActive(true);
+    core?.setPaused(true);
+    setTimeout(() => builderCore?.redraw(), 60); // erst sichtbar hat die Canvas ihre Größe
+    workspaceBtn?.setAttribute("aria-pressed", "true");
+    workspace?.opened(); // Inhalt, der bei geschlossenem Build-Mode kam, erst jetzt mit Größe rendern
     send({ type: "builder_mode", active: true });
   }
 
   function closeBuilderMode() {
     if (!window.TrinityBuilder?.isOpen()) return;
     window.TrinityBuilder?.hide();
+    hud?.setBuilderActive(false);
+    core?.setPaused(false);
     window.trinityAPI?.resizeForChat();
+    workspaceBtn?.setAttribute("aria-pressed", "false");
+    workspace?.dismiss();
     send({ type: "builder_mode", active: false });
   }
 
   builderLink.addEventListener("click", openBuilderMode);
+  // Anhang E.1: der Rail-Eintrag „Workspace“ schaltet den Build-Mode um (derselbe Pfad wie der Build-Tab)
+  workspaceBtn?.addEventListener("click", () => (window.TrinityBuilder?.isOpen() ? closeBuilderMode() : openBuilderMode()));
   // Dashboard-Redesign (2026-09-22): der "Core"-Tab im neuen Umschalter ist
   // das Gegenstück zum "Build"-Tab (= #builder-link, s.o.) — beide laufen
   // über dieselben zwei Funktionen wie Win+B/Sprache, damit alle
@@ -329,7 +558,7 @@
   document.getElementById("mode-core-btn")?.addEventListener("click", closeBuilderMode);
 
   // --------------------------------------------------------------
-  // Dashboard-Redesign (2026-09-22) — Sternensystem (star-system.js) +
+  // Dashboard-Redesign (2026-09-22; Sternensystem seit 2026-11-09 durch den Linien-Core ersetzt) —
   // "Relevant Now"-Karten aus echten Backend-Daten (WS `dashboard_data`,
   // siehe backend/main.py _send_dashboard_data()). Kommt einmal beim
   // Verbinden (hud_ready) und auf Anfrage (aktuell ungenutzt, aber der
@@ -378,11 +607,16 @@
     }
   }
 
-  const starSystemEl = document.getElementById("star-system");
-  const stageCaptionEl = document.getElementById("stage-caption");
+  let lastMemoryCard = null;
   function renderDashboardData(data) {
-    window.TrinityStarSystem?.render(starSystemEl, stageCaptionEl, data.project_map);
-    renderRelevantNow(data.relevant_now);
+    renderRelevantNow(hud ? hud.onDashboardData(data) : data.relevant_now);
+    const cards = Array.isArray(data.relevant_now) ? data.relevant_now : [];
+    // Core: gestrichelter Knoten, solange ein Vorschlag der Selbstentwicklung wartet; Welle bei einem neuen Fakt
+    core?.setProposal(cards.some((c) => c && c.tag === "Self-Dev" && c.title === "Vorschlag wartet"));
+    const memory = cards.find((c) => c && c.tag === "Memory");
+    const memoryKey = memory ? `${memory.title}|${memory.desc}` : null;
+    if (memoryKey && lastMemoryCard !== null && memoryKey !== lastMemoryCard) core?.pulse("memory");
+    lastMemoryCard = memoryKey;
   }
 
   // Cleanup 2026-09-12 (STATUS.md Phase 8 "Offen"): Button blieb bisher
@@ -395,6 +629,7 @@
     ?.isBuilderEnabled()
     .then((enabled) => {
       if (!enabled) builderLink.hidden = true;
+      if (!enabled && workspaceBtn) workspaceBtn.hidden = true;
     })
     .catch(() => {});
 
@@ -410,7 +645,7 @@
   // zum ersten Mal steht. Danach nie wieder (spätere Aussetzer zeigen weiter das Banner über dem Chat, den
   // man dabei weiter sieht). Bleibt die Verbindung aus, ersetzt der Timeout-Text samt Neustart-Knopf den
   // Titel — der Ladebildschirm darf den Weg zum Neustart nie verdecken.
-  const loadingOrb = typeof window.TrinityOrb === "function" ? window.TrinityOrb(document.getElementById("loading-orb")) : null;
+  const loadingOrb = window.TrinityCore ? window.TrinityCore.create(document.getElementById("loading-orb")) : null;
   let everConnected = false;
   let loadingGone = false;
 
@@ -499,6 +734,7 @@
       // Beta 1.3: das Backend liefert noch aktive Systemmeldungen nach
       // (Ollama down, Modell fehlt, ...), falls das HUD später als sie kam.
       send({ type: "hud_ready" });
+      send({ type: "workspace_ready" }); // E.6: eigene Projektionen (ohne Fremdinhalt) auch im Workspace
       panels?.onConnected(); // offenes Panel holt nach (Wieder-)Verbinden frische Daten
     };
 
@@ -529,6 +765,8 @@
         handleStreamChunk(data);
       } else if (data.type === "tts_done") {
         // Der naechste 'state'-Broadcast (listening/idle) uebernimmt die Anzeige
+      } else if (data.type === "mute_state") {
+        hud?.setMute(data);
       } else if (data.type === "open_builder") {
         // Zieldatei Block 8 "öffne Builder" (Sprache/Chat) erkannt.
         openBuilderMode();
@@ -540,16 +778,32 @@
         window.TrinityBuilder?.handleSaved(data);
       } else if (data.type === "graph_state") {
         window.TrinityBuilder?.handleGraphState(data);
+        hud?.onGraphState(data);
       } else if (data.type === "image") {
         appendImageMessage(data.data_url, data.prompt);
       } else if (data.type === "system_notice") {
         appendSystemNotice(data);
       } else if (data.type === "system_notice_clear") {
         removeNotice(data.code);
+      } else if (data.type === "notice_logged") {
+        hud?.onActivity(data.entry);         // E.7: Aufgabe fertig, Ziel-Vorschlag — aus dem gemeinsamen Verlauf
+      } else if (data.type === "activity_history") {
+        hud?.seedActivity(data.items);
       } else if (data.type === "onboarding") {
         appendOnboarding(data);
+      } else if (data.type === "tour_step") {
+        tourView?.step(data);
+      } else if (data.type === "tour_end") {
+        tourView?.end();
       } else if (data.type === "dashboard_data") {
         renderDashboardData(data);
+      } else if (data.type === "attachments") {
+        activeFiles = Array.isArray(data.items) ? data.items : [];
+        renderAttachBar();
+      } else if (data.type === "task_update") {
+        renderTasks(data.tasks);
+      } else if (data.type === "projection" || data.type === "projection_clear" || data.type === "workspace_module") {
+        workspace?.handle(data); // projection_queue/_error braucht der Workspace nicht, Fehler stehen im Chat
       }
     };
   }

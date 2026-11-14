@@ -1,6 +1,6 @@
 """Voice Loop Ende-zu-Ende ohne Mikrofon: N gesprochene Sätze hintereinander, kein Einfrieren.
 
-    python tools/beta_scenarios/voice_loop_check.py [--cycles 5] [--model qwen2.5:0.5b] [--keep]
+    python tools/beta_scenarios/voice_loop_check.py [--cycles 5] [--model qwen2.5:7b] [--keep]
 
 Erzeugt deutsche Sätze als WAV (Windows-Stimme per pyttsx3), startet das echte Backend im
 Sandkasten (sandbox.py, Gesprächsmodus AN, Sprachausgabe stumm) mit dem virtuellen Mikrofon und
@@ -89,7 +89,8 @@ def interactions(log: list[dict]) -> list[dict]:
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--cycles", type=int, default=5)
-    parser.add_argument("--model", default="qwen2.5:0.5b")
+    # 2026-10-28: qwen2.5:0.5b ist seit dem Modellwechsel (21.10.) nicht mehr installiert — der Lauf scheiterte sonst
+    parser.add_argument("--model", default="qwen2.5:7b")
     parser.add_argument("--box", type=Path, default=Path(os.environ.get("TEMP", "/tmp")) / "trinity-voicebox")
     parser.add_argument("--keep", action="store_true", help="Sandkasten danach nicht löschen")
     args = parser.parse_args()

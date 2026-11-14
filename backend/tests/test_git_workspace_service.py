@@ -103,6 +103,54 @@ def test_create_worktree_fails_without_valid_base_sha(repo):
     assert ok is False
 
 
+def test_snapshot_includes_new_files_but_not_ignored_ones_and_leaves_the_index_alone(repo):
+    """2026-09-27, echt gefunden: `git stash create --include-untracked` nahm die Option als
+    Stash-Nachricht — eine neue, noch nicht committete Datei fehlte im Worktree."""
+    from pathlib import Path
+
+    (repo / ".gitignore").write_text("*.log\n", encoding="utf-8")
+    (repo / "backend" / "services" / "neu.py").write_text("NEU = 1\n", encoding="utf-8")
+    (repo / "backend" / "services" / "gestaged.py").write_text("G = 1\n", encoding="utf-8")
+    _git(["add", "backend/services/gestaged.py"], repo)
+    (repo / "trinity.log").write_text("geheim\n", encoding="utf-8")
+    index_before = gws._run(["diff", "--cached", "--name-status"], repo)[1]
+
+    svc = GitWorkspaceService()
+    ok, first = svc.create_worktree("sd-snap-1", svc.snapshot_live_state())
+    assert ok, first
+    ok, second = svc.create_worktree("sd-snap-2", svc.snapshot_live_state())   # nach einem ersten Worktree
+    assert ok, second
+    for worktree in (Path(first), Path(second)):
+        assert (worktree / "backend" / "services" / "neu.py").read_text(encoding="utf-8").strip() == "NEU = 1"
+        assert (worktree / "backend" / "services" / "gestaged.py").exists()
+        assert not (worktree / "trinity.log").exists()                               # .gitignore gilt
+    assert not (Path(second) / ".selfdev").exists()                                  # früherer Worktree nicht drin
+    assert gws._run(["diff", "--cached", "--name-status"], repo)[1] == index_before == "A\tbackend/services/gestaged.py"
+    svc.discard_worktree("sd-snap-1")
+    svc.discard_worktree("sd-snap-2")
+
+
+def test_snapshot_works_when_gitignore_already_ignores_the_worktree_folder(repo):
+    """Testplan 2026-09-27 (echt): im echten Repo steht .selfdev/ in .gitignore — der zusätzliche
+    Ausschluss ließ `git add` mit „paths are ignored“ scheitern, der Snapshot fiel auf HEAD zurück."""
+    from pathlib import Path
+
+    (repo / ".gitignore").write_text(".selfdev/\n", encoding="utf-8")
+    _git(["add", ".gitignore"], repo)
+    _git(["commit", "-m", "ignore"], repo)
+    (repo / "backend" / "services" / "neu.py").write_text("NEU = 1\n", encoding="utf-8")
+    svc = GitWorkspaceService()
+    ok, first = svc.create_worktree("sd-ign-1", svc.snapshot_live_state())
+    assert ok, first
+    sha = svc.snapshot_live_state()
+    assert sha != gws._run(["rev-parse", "HEAD"], repo)[1]                  # echter Snapshot, nicht HEAD
+    ok, second = svc.create_worktree("sd-ign-2", sha)
+    assert ok, second
+    assert (Path(second) / "backend" / "services" / "neu.py").exists()
+    svc.discard_worktree("sd-ign-1")
+    svc.discard_worktree("sd-ign-2")
+
+
 def test_apply_patch_valid_diff_succeeds(repo):
     svc = GitWorkspaceService()
     sha = svc.snapshot_live_state()

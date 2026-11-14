@@ -41,10 +41,13 @@ import logging
 import re
 import threading
 import time
+from datetime import datetime, time as dt_time, timedelta, timezone
 from typing import Any
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from backend.services import self_optimize, token_log
 from backend.services.config import get as cfg_get
+from backend.services.data_gate import DataGate, GateBlocked, GatePass
 from backend.services.llm_service import FALLBACK_TEXT, LLMService, is_placeholder_key
 
 logger = logging.getLogger("trinity.cloud_llm_service")
@@ -61,8 +64,11 @@ PROVIDERS: dict[str, dict[str, Any]] = {
     "openai": {"label": "OpenAI", "sdk": "openai", "base_url": None, "default_model": "gpt-4o",
                "token_param": "max_completion_tokens"},
     "groq": {
+        # 2026-10-22: Groq bietet Llama 3.3 70B und Mixtral nicht mehr an (HTTP 404 „model_not_found“, Modellliste
+        # des echten Keys) — Nutzer-Entscheidung: openai/gpt-oss-120b, ein Denk-Modell, mit niedriger Denk-Stufe
+        # für schnelle Antworten (Ziel-Architektur Rolle 5, Eil- und Sprachantworten).
         "label": "Groq", "sdk": "openai", "base_url": "https://api.groq.com/openai/v1",
-        "default_model": "llama-3.3-70b-versatile",
+        "default_model": "openai/gpt-oss-120b", "reasoning_effort": "low",
     },
     "mistral": {"label": "Mistral", "sdk": "mistral", "base_url": None, "default_model": "mistral-large-latest"},
     "perplexity": {
@@ -92,24 +98,72 @@ PROVIDERS: dict[str, dict[str, Any]] = {
         # eine LEERE Antwort, mit "low" sofort "OK" ("minimal" lehnt das Modell ab).
         "label": "Google Gemini", "sdk": "openai", "base_url": "https://generativelanguage.googleapis.com/v1beta/openai/",
         "default_model": "gemini-3.8-flash", "reasoning_effort": "low",
+        # 4.4 (2026-09-27): das Gratis-Kontingent ist ein Tageslimit je Modell (gemini-3.8-flash: 20),
+        # Google setzt es um Mitternacht Pazifikzeit zurück (= 9:00 Uhr deutscher Zeit).
+        "daily_quota_reset_tz": "America/Los_Angeles",
+    },
+    "openrouter": {
+        # Linie S (2026-10-21, Zieldatei S1.7): Bündler für die Free-Spezialisten der Ziel-Architektur.
+        # Nur Modell-IDs mit ":free" (free_only) und ohne festen Standard — die Free-Liste rotiert
+        # (tools/beta_scenarios/linie_s/adapters.free_models). Bewusst NICHT in DEFAULT_PRIORITY: kein
+        # allgemeiner Cloud-Rückfall; Gespräche gehen nie dorthin (S1.6), nur Selbstentwicklung und
+        # Recherche, und nur durch die Datenschleuse.
+        "label": "OpenRouter", "sdk": "openai", "base_url": "https://openrouter.ai/api/v1",
+        "default_model": "", "free_only": True,
     },
 }
 
 # Abgeschaltete Modellnamen -> Nachfolger (B-b, 2026-09-26, laut Anbieter-Doku). Greift auch für
 # Namen, die schon in settings.json stehen: ein abgeschaltetes Modell antwortet ohnehin nie mehr.
 RETIRED_MODELS: dict[str, dict[str, str]] = {
+    # 2026-10-22: bei Groq nicht mehr angeboten; Ersatz laut Nutzer-Entscheidung (nicht laut Groq)
+    "groq": {"llama-3.3-70b-versatile": "openai/gpt-oss-120b", "mixtral-8x7b-32768": "openai/gpt-oss-120b"},
     "cohere": {"command-r-plus": "command-a-03-2025", "command-r-plus-04-2024": "command-a-03-2025"},
     "together_ai": {"meta-llama/Meta-Llama-3.1-70B-Instruct-Turbo": "meta-llama/Llama-3.3-70B-Instruct-Turbo"},
     "perplexity": {"sonar": "fast", "sonar-pro": "low", "sonar-reasoning-pro": "medium", "sonar-deep-research": "high"},
 }
 
 
+# Fähigkeiten-Test 2026-10-28: je Zug sechs gleiche Zeilen für ausgeschaltete Anbieter — einmal je Lauf reicht
+_RETIRED_LOGGED: set[tuple[str, str]] = set()
+
+
 def current_model(provider: str, name: str) -> str:
     replacement = RETIRED_MODELS.get(provider, {}).get(name)
     if replacement:
-        logger.info("%s: Modell %s ist abgeschaltet — nutze %s", provider, name, replacement)
+        if (provider, name) not in _RETIRED_LOGGED:
+            _RETIRED_LOGGED.add((provider, name))
+            logger.info("%s: Modell %s ist abgeschaltet — nutze %s", provider, name, replacement)
         return replacement
     return name
+
+
+# ----------------------------------------------------------------------
+# Linie S, S1.6 — Datenschleuse: die SCHNITTSTELLE (2026-10-21). Jeder Aufruf an ein externes Modell
+# passiert outbound_gate(): CloudLLMService.call_sync für alle Anbieter außer Claude, LLMService.ask für
+# Claude (auch Claude über CloudLLMService läuft dort durch — so wird nichts doppelt gesehen). In Phase 1
+# ist sie bewusst DURCHLÄSSIG; die Schleuse selbst (feste Regeln, Erlaubnisliste je Aufgabentyp, Kürzen
+# per Jev, Pseudonymisierung, Anfrage-Log) baut Linie S Phase 2 genau hier ein.
+# OUTBOUND_OBSERVERS: nur für Benchmark/Lecktest — sieht exakt das Payload, das hinausginge.
+# ----------------------------------------------------------------------
+OUTBOUND_OBSERVERS: list = []
+
+
+def outbound_gate(provider: str, model: str, task_type: str, messages: list[dict],
+                  system_prompt: str | None, data_gate: DataGate | None = None) -> GatePass:
+    """Linie S Phase 2 (2026-10-22): die Datenschleuse (data_gate.py) bereinigt, pseudonymisiert oder blockt
+    (GateBlocked). Die Beobachter sehen genau das, was das Gerät verlassen würde. Ohne `data_gate` (nur Tests/
+    Werkzeuge) geht alles unverändert durch."""
+    passed = data_gate.apply(provider, model, task_type, messages, system_prompt) if data_gate is not None \
+        else GatePass(list(messages), system_prompt, "ohne Schleuse")
+    payload = {"provider": provider, "model": model, "task_type": task_type, "system": passed.system_prompt,
+               "messages": passed.messages}
+    for observer in list(OUTBOUND_OBSERVERS):
+        try:
+            observer(payload)
+        except Exception as exc:  # noqa: BLE001 — ein Beobachter darf nie einen Aufruf kippen
+            logger.debug("Schleusen-Beobachter fehlgeschlagen: %s", exc)
+    return passed
 
 
 # Reihenfolge, in der der Router aktivierte Provider versucht, wenn für einen
@@ -133,10 +187,33 @@ _NON_CHAT_HINTS = ("embed", "whisper", "tts", "dall-e", "moderation", "transcrib
 
 _PIP_HINT = {"openai": "pip install openai", "mistral": "pip install mistralai"}
 
+# Real gesehen (D3, 2026-09-26): Geminis 429 nennt das Tageslimit als
+# "quotaId: GenerateRequestsPerDayPerProjectPerModel-FreeTier"; ein Minutenlimit heißt "...PerMinute...".
+_DAILY_QUOTA_HINTS = ("perday", "per day")
+
+
+def _is_daily_quota(detail: str) -> bool:
+    lowered = (detail or "").lower()
+    return any(hint in lowered for hint in _DAILY_QUOTA_HINTS)
+
+
+def _next_daily_reset(tz_name: str, now: datetime | None = None) -> datetime:
+    """Nächste Mitternacht in der Zeitzone des Anbieters, als UTC. Ohne Zeitzonen-Daten: UTC-8
+    (Pazifik-Winterzeit) — schlimmstenfalls eine Stunde zu spät, nie zu früh."""
+    try:
+        zone = ZoneInfo(tz_name)
+    except (ZoneInfoNotFoundError, ValueError):
+        zone = timezone(timedelta(hours=-8))
+    local = (now or datetime.now(timezone.utc)).astimezone(zone)
+    reset = datetime.combine(local.date() + timedelta(days=1), dt_time(0), tzinfo=zone)
+    return reset.astimezone(timezone.utc)
+
 
 class CloudProviderError(Exception):
     """`kind`: unknown_provider | no_key | disabled | sdk_missing | auth |
-    rate_limit | unavailable | connection | timeout | bad_request | empty | error"""
+    rate_limit | daily_quota | unavailable | connection | timeout | bad_request | empty | error |
+    payment_required (HTTP 402) | not_free (Modell ohne ":free" bei einem free_only-Provider) |
+    blocked (Datenschleuse: Gespräch ohne Erlaubnis)"""
 
     def __init__(self, message: str, kind: str = "error", provider: str = ""):
         super().__init__(message)
@@ -161,6 +238,8 @@ def _classify_sdk_error(exc: Exception) -> str:
         return "auth"
     if any(hint in str(exc).lower() for hint in _AUTH_HINTS):
         return "auth"
+    if name == "PaymentRequiredError" or status == 402:
+        return "payment_required"    # Linie S: kein Guthaben/Free-Zugang mehr — der Benchmark bricht sofort ab
     if name == "RateLimitError" or status == 429:
         return "rate_limit"
     if name in ("APITimeoutError", "TimeoutException", "ReadTimeout") or "timeout" in name.lower():
@@ -203,6 +282,8 @@ def _error_message(provider: str, kind: str, detail: str = "", model: str = "", 
         "connection": f"{label} ist nicht erreichbar (Internetverbindung?).",
         "bad_request": f"{label} hat die Anfrage abgelehnt — stimmt der Modellname?",
         "empty": f"{label} hat eine leere Antwort geliefert.",
+        "payment_required": f"{label} verlangt eine Zahlung (HTTP 402) — kein Guthaben oder kein Free-Zugang.",
+        "blocked": f"{label}: die Datenschleuse lässt Gespräche nicht hinaus — Trinity antwortet lokal.",
     }
     text = messages.get(kind, f"{label}-Aufruf fehlgeschlagen.")
     return f"{text} ({detail})" if detail and kind in ("bad_request", "error") else text
@@ -234,7 +315,14 @@ class CloudLLMService:
         self._effort_unsupported: set[tuple[str, str]] = set()   # (provider, model) ohne reasoning_effort
         self._stream_unsupported: set[tuple[str, str]] = set()   # (provider, model) ohne Streaming
         self._model_lists: dict[tuple[str, str], tuple[float, list[str]]] = {}
+        self._quota_paused: dict[tuple[str, str], datetime] = {}   # (provider, model) -> Reset (UTC)
+        self._gate_shortener = None                                   # Jev-Kürzer, setzt TrinityCore
         self.reload(settings)
+
+    def set_gate_shortener(self, shortener) -> None:
+        """Lokales Modell, das Recherche-Anfragen vor dem Versand kürzt (data_gate.local_query_shortener)."""
+        self._gate_shortener = shortener
+        self.data_gate.shortener = shortener
 
     # ------------------------------------------------------------------
     # Konfiguration
@@ -245,6 +333,7 @@ class CloudLLMService:
         neue Keys gelten ohne Backend-Neustart."""
         with self._lock:
             self._settings = settings
+            self.data_gate = DataGate(settings, shortener=getattr(self, "_gate_shortener", None))
             configured = cfg_get(settings, "api_providers", {}) or {}
             self._config = configured if isinstance(configured, dict) else {}
             self.timeout = float(cfg_get(settings, "cloud_routing.timeout_seconds", DEFAULT_TIMEOUT_SECONDS) or DEFAULT_TIMEOUT_SECONDS)
@@ -256,6 +345,42 @@ class CloudLLMService:
             self._clients.clear()
             self._claude_clients.clear()
             self._model_lists.clear()
+            # Wer im Models-Panel speichert (neuer Key, bezahlter Tarif), soll es sofort wieder
+            # versuchen können — schlimmstenfalls kostet das eine weitere 429-Antwort.
+            self._quota_paused.clear()
+
+    # ------------------------------------------------------------------
+    # Tageskontingent (4.4, 2026-09-27)
+    # ------------------------------------------------------------------
+    def quota_paused_until(self, provider: str, model: str) -> datetime | None:
+        """Reset-Zeitpunkt (UTC), solange das Tageskontingent dieses Modells aufgebraucht ist."""
+        with self._lock:
+            until = self._quota_paused.get((provider, model))
+            if until is not None and datetime.now(timezone.utc) >= until:
+                del self._quota_paused[(provider, model)]
+                until = None
+        return until
+
+    def _pause_for_daily_quota(self, provider: str, model: str, detail: str) -> datetime | None:
+        tz_name = PROVIDERS.get(provider, {}).get("daily_quota_reset_tz")
+        if not tz_name or not _is_daily_quota(detail):
+            return None
+        until = _next_daily_reset(tz_name)
+        with self._lock:
+            self._quota_paused[(provider, model)] = until
+        logger.warning("%s: Tageskontingent für %s aufgebraucht — pausiert bis %s", provider, model,
+                       until.astimezone().strftime("%d.%m. %H:%M"))
+        return until
+
+    def _paused_label(self, provider: str, model: str) -> str | None:
+        until = self.quota_paused_until(provider, model)
+        return f"{until.astimezone():%H:%M}" if until is not None else None
+
+    @staticmethod
+    def _quota_message(provider: str, model: str, until: datetime) -> str:
+        label = PROVIDERS.get(provider, {}).get("label", provider)
+        return (f"{label}: das Tageskontingent für {model} ist aufgebraucht — bis {until.astimezone():%H:%M} Uhr "
+                "geht keine Anfrage mehr dorthin, Trinity antwortet lokal.")
 
     def provider_config(self, provider: str) -> dict[str, Any]:
         if provider not in PROVIDERS:
@@ -269,9 +394,13 @@ class CloudLLMService:
         default_model = current_model(provider, default_model)
         # Eigener Eintrag gewinnt, auch leer ("" = ohne reasoning_effort).
         effort = raw["reasoning_effort"] if "reasoning_effort" in raw else PROVIDERS[provider].get("reasoning_effort", "")
+        # Zieldatei 1.1 (Security-Review 2026-11-07): Betriebsmodell „Lokal“ schaltet jeden Anbieter ab — auch wenn ein
+        # Schalter im Models-Panel ihn später wieder einschaltet; zurück geht es nur über eine neue Wahl im Setup
+        strict_local = cfg_get(getattr(self, "_settings", {}) or {}, "setup.operating_mode") == "local"
         return {
             "api_key": str(raw.get("api_key") or "").strip(),
-            "enabled": bool(raw.get("enabled", False)),
+            "enabled": bool(raw.get("enabled", False)) and not strict_local,
+            "local_mode": strict_local,
             "default_model": default_model,
             "reasoning_effort": str(effort or "").strip(),
             # D3 (2026-09-26): false = dieser Provider springt NIE als allgemeiner Cloud-Rückfall
@@ -326,6 +455,7 @@ class CloudLLMService:
                 "name": name,
                 "label": PROVIDERS[name]["label"],
                 "enabled": config["enabled"],
+                "local_mode": config["local_mode"],
                 "key_set": bool(key),
                 "key_hint": _key_hint(own_key),
                 "key_from_legacy": bool(key) and not own_key,
@@ -333,6 +463,7 @@ class CloudLLMService:
                 "sdk_available": self.sdk_available(name),
                 "usable": config["enabled"] and bool(key) and self.sdk_available(name),
                 "fallback": config["fallback"],
+                "quota_paused_until": self._paused_label(name, config["default_model"]),
             })
         return rows
 
@@ -389,6 +520,17 @@ class CloudLLMService:
         model_name = current_model(provider, (model or "").strip()) or config["default_model"]
         effective_timeout = float(timeout) if timeout else self.timeout
         try:
+            if PROVIDERS[provider].get("free_only") and not model_name.endswith(":free"):
+                raise CloudProviderError(
+                    f"{PROVIDERS[provider]['label']}: nur kostenlose Modelle (ID endet auf „:free“) — "
+                    f"„{model_name or '(kein Modell)'}“ wird nicht aufgerufen.", kind="not_free", provider=provider,
+                )
+            paused_until = self.quota_paused_until(provider, model_name)
+            if paused_until is not None:
+                # 4.4: nach einem Tages-429 nicht bei jedem Aufruf erneut bei Google anklopfen.
+                raise CloudProviderError(
+                    self._quota_message(provider, model_name, paused_until), kind="daily_quota", provider=provider,
+                )
             key = self._resolve_key(provider, config)
             if not key:
                 raise CloudProviderError(
@@ -411,6 +553,17 @@ class CloudLLMService:
                     kind="rate_limit", provider=provider,
                 )
             sdk = PROVIDERS[provider]["sdk"]
+            passed = None
+            if sdk != "anthropic":   # Claude passiert die Schleuse in LLMService.ask (einmal, nicht doppelt)
+                try:
+                    passed = outbound_gate(provider, model_name, task_type, messages, system_prompt,
+                                           data_gate=self.data_gate)
+                except GateBlocked as exc:
+                    raise CloudProviderError(_error_message(provider, "blocked"), kind="blocked",
+                                             provider=provider) from exc
+                messages, system_prompt = passed.messages, passed.system_prompt
+                if passed.pseudonymized:
+                    on_chunk = None   # Platzhalter nie an die Oberfläche streamen — Antwort am Stück zurückübersetzen
             if sdk == "anthropic":
                 text, usage = self._call_claude(
                     key, model_name, messages, system_prompt, max_tokens, task_type, timeout=effective_timeout,
@@ -428,6 +581,8 @@ class CloudLLMService:
                     reasoning_effort=config["reasoning_effort"], on_chunk=on_chunk,
                 )
             text = (text or "").strip()
+            if passed is not None:
+                text = passed.restore(text)
             if not text:
                 raise CloudProviderError(_error_message(provider, "empty"), kind="empty", provider=provider)
         except CloudProviderError as exc:
@@ -436,7 +591,14 @@ class CloudLLMService:
         except Exception as exc:  # noqa: BLE001 — jeder SDK-Fehler wird zu einer verständlichen Meldung
             kind = _classify_sdk_error(exc)
             logger.warning("Cloud-Provider %s (%s) fehlgeschlagen: %s", provider, model_name, exc)
+            paused_until = self._pause_for_daily_quota(provider, model_name, str(exc)) if kind == "rate_limit" else None
+            if paused_until is not None:
+                kind = "daily_quota"
             self._log_call(provider, model_name, task_type, started, ok=False, error_kind=kind)
+            if paused_until is not None:
+                raise CloudProviderError(
+                    self._quota_message(provider, model_name, paused_until), kind=kind, provider=provider,
+                ) from exc
             # Den Ersatz-Vorschlag aus der UNGEKÜRZTEN Meldung lesen — gekürzt endete sie genau davor.
             message = _error_message(provider, kind, str(exc)[:160], model=model_name, suggestion=_suggested_model(str(exc)))
             raise CloudProviderError(message, kind=kind, provider=provider) from exc
@@ -531,7 +693,8 @@ class CloudLLMService:
     def _chat_messages(self, messages: list[dict], system_prompt: str | None) -> list[dict]:
         out = [{"role": "system", "content": system_prompt}] if system_prompt else []
         for msg in messages:
-            if isinstance(msg, dict) and isinstance(msg.get("content"), str):
+            # Text oder mehrteilig (Text + Bild, VisionService über Gemini) — die Datenschleuse hat beides geprüft
+            if isinstance(msg, dict) and isinstance(msg.get("content"), (str, list)):
                 out.append({"role": msg.get("role", "user"), "content": msg["content"]})
         return out
 
@@ -661,6 +824,7 @@ class CloudLLMService:
         if llm is None:
             llm = LLMService({"anthropic": {"api_key": key, "model": model}}, budget_guard=self.budget_guard)
             self._claude_clients[(key,)] = llm
+        llm.data_gate = self.data_gate          # die Schleuse mit den echten Einstellungen (Vault, Schlüssel)
         kwargs = {}
         if on_chunk is not None:
             def forward(text: str) -> None:

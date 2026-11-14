@@ -19,7 +19,14 @@ config/connected_devices.json
 config/connected_devices.json.*.tmp
 # B7 (2026-09-26): WebSocket-Token, bei jedem Backend-Start neu (backend/main.py write_ws_token)
 config/ws_token
+# 2026-11-11: Kennung dieser Installation fuer den Schluesselspeicher (keystore._PerInstallation)
+config/instance_id
 config/ws_token.tmp
+# Portable-Instanz (2026-11-07, make_portable.bat): verschlüsselter Schlüsselspeicher, Kennung, Whisper-Modelle
+config/keys.enc
+config/keys.enc.tmp
+portable.flag
+.hf_cache/
 
 # Logs & runtime state
 logs/*.json
@@ -28,6 +35,18 @@ logs/*.unreadable-*
 memory/optimize_queue.json
 memory/builder_graph.json
 memory/fugu_router.json
+memory/self_dev_rhythm.json
+# 2026-11-10: Wallet-Buchungen (Zieldatei 4.6), Tageszyklus mit Schlafbericht und Sicherungen der Fakten (11.6) —
+# persönliche Daten, nie ins Repo
+memory/wallet_ledger.json
+memory/day_cycle.json
+memory/sleep_backups/
+memory/code_sessions/
+# 2026-11-14: Stumm-Zustand (Anhang E.1), letzter Verbindungstest (E.3), Meldungs-Verlauf (E.7) — Laufzeit-Zustand
+memory/audio_mute.json
+memory/provider_tests.json
+memory/notices.json
+memory/*.tmp
 memory/versions/*
 !memory/versions/.gitkeep
 outputs/*
@@ -60,3 +79,18 @@ Desktop.ini
 # Editor
 .vscode/
 *.swp
+.aider*
+# Erweiterungen sind Nutzerdaten wie der Vault (Zieldatei 7.1 Kriterium 7: Updates ueberschreiben sie nicht)
+extensions/
+# Stimmaufnahmen fuer das XTTS-Klonen sind Nutzerdaten (eine echte Stimme, 2026-11-09): nicht in Git, nicht in Portable
+electron/assets/voices/*.wav
+
+# 2026-11-11: nur in der Setup-Installation (tools/make_setup.py) — nie ins lokale Repo der Selbstentwicklung
+/python/
+/git/
+/ms-playwright/
+/.hf_cache/
+/trinity.ico
+/unins000.*
+/VERSION
+/tools/setup/constraints.txt

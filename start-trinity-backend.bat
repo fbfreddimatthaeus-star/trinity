@@ -15,6 +15,11 @@ rem ============================================================================
 cd /d "%~dp0"
 title Trinity Backend
 
+rem Portable-Instanz (make_portable.bat): mitgebrachtes Python statt venv
+if exist "portable.flag" if exist "python\python.exe" goto portable
+rem Setup-Installation (Trinity-Setup.exe): mitgebrachtes Python ohne venv
+if not exist "venv\Scripts\activate.bat" if exist "python\python.exe" goto bundled
+
 if not exist "venv\Scripts\activate.bat" (
     echo.
     echo  Trinity ist noch nicht installiert. Bitte zuerst install.bat ausfuehren.
@@ -25,3 +30,18 @@ if not exist "venv\Scripts\activate.bat" (
 
 call venv\Scripts\activate.bat
 python -m backend.run_supervised
+exit /b
+
+:bundled
+set "PYTHONHOME="
+set "PYTHONPATH="
+set "PYTHONNOUSERSITE=1"
+if exist "%~dp0.hf_cache" set "HF_HOME=%~dp0.hf_cache"
+if exist "%~dp0ms-playwright" set "PLAYWRIGHT_BROWSERS_PATH=%~dp0ms-playwright"
+"%~dp0python\python.exe" -m backend.run_supervised
+exit /b
+
+:portable
+set "TRINITY_PORTABLE=1"
+set "HF_HOME=%~dp0.hf_cache"
+"%~dp0python\python.exe" -m backend.run_supervised

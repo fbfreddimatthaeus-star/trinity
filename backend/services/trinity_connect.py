@@ -210,8 +210,10 @@ class TrinityConnectService:
                 if not update_settings({"trinity_connect_master_token": token}):
                     logger.warning("Master-Token konnte nicht in settings.json gespeichert werden")
                 self._settings_master = token
-            if data.get("master_token") != token or not data.get("created_at"):
-                data["master_token"] = token
+            # 2026-11-07 (Zieldatei 4.4): das Token steht nur noch im geschützten Speicher (über settings.json) — die
+            # Gerätedatei hielt eine Klartext-Kopie; eine vorhandene wird geleert
+            if data.get("master_token") or not data.get("created_at"):
+                data["master_token"] = ""
                 data["created_at"] = data.get("created_at") or _now_iso()
                 self._save()
             return token

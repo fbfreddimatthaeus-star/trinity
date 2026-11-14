@@ -52,7 +52,7 @@ def isolated_token_log(tmp_path, monkeypatch):
         ("Google mal die Öffnungszeiten vom Bäcker.", "research"),
         ("Analysiere dieses Video: https://youtube.com/watch?v=abc", "research"),
         ("Schau dir dieses Video an und sag mir was passiert.", "research"),
-        ("Wie ist das Wetter heute?", "chat"),
+        ("Wie ist das Wetter heute?", "weather"),         # seit 2026-10-29 (Open-Meteo, Nutzer-Entscheidung)
         ("Was ist die Hauptstadt von Frankreich?", "chat"),
         # Kollisions-Check (siehe INTENT_KEYWORDS["research"]-Kommentar): diese
         # Phrasen sind WÖRTLICH bereits TASK_TYPE_KEYWORDS["research"] (chat-
@@ -185,6 +185,17 @@ def test_handle_vision_low_memory_gives_an_honest_answer():
     orch = Orchestrator(MagicMock(), MagicMock(), MagicMock(), vision_service=vision)
     reply = orch.handle_vision("Was siehst du?")
     assert "Arbeitsspeicher" in reply
+    assert "nichts" not in reply
+
+
+def test_handle_vision_missing_model_says_so():
+    """Linie Z1: ohne installiertes Bild-Modell nicht "nichts erkannt" behaupten."""
+    vision = MagicMock(enabled=True, model="llava:13b")
+    vision.analyze_screenshot.return_value = None
+    vision.last_error = "model_missing"
+    orch = Orchestrator(MagicMock(), MagicMock(), MagicMock(), vision_service=vision)
+    reply = orch.handle_vision("Was siehst du?")
+    assert "llava:13b" in reply and "nicht installiert" in reply
     assert "nichts" not in reply
 
 
@@ -386,7 +397,7 @@ def test_handle_windows_open_file_without_control_service_reports_unavailable():
 def test_stub_handlers_never_crash_and_mention_missing_setup():
     orch = Orchestrator(MagicMock(), MagicMock(), MagicMock())
     assert "Gmail" in orch.handle_email("Hast du Mails?")
-    assert "Briefing" in orch.handle_briefing("Was steht an?")
+    assert "Gmail" in orch.handle_briefing("Was steht an?")          # 2026-10-29: Briefing ohne Gmail, sagt es
 
 
 # ----------------------------------------------------------------------
@@ -544,7 +555,7 @@ def test_handle_briefing_survives_broken_token_log(monkeypatch):
     monkeypatch.setattr(token_log, "weekly_report", lambda: (_ for _ in ()).throw(RuntimeError("boom")))
     orch = Orchestrator(MagicMock(), MagicMock(), MagicMock())
     reply = orch.handle_briefing("Was steht heute an?")
-    assert "Briefing" in reply  # sauberer Stub-Fallback, kein Crash (Regel 4)
+    assert "Heute ist" in reply  # ohne Kosten-Teil, kein Crash (Regel 4)
 
 
 # ======================================================================
@@ -635,11 +646,13 @@ def test_opening_a_named_app_that_fails_keeps_the_old_message():
 
 
 def test_a_null_or_numeric_app_name_from_the_model_gets_a_clear_answer_not_a_crash_message():
-    for raw_name in ("null", "42", '""'):
+    # 2026-10-23: „42“ steht nicht im Satz und wird deshalb gar nicht erst geschlossen (test_windows_grounding.py)
+    for raw_name, expected in (("null", _um.CLOSE_APP_UNAVAILABLE), ("42", "Diesen Windows-Befehl kann ich noch "
+                               "nicht ausführen."), ('""', _um.CLOSE_APP_UNAVAILABLE)):
         orch, control = make_windows_orchestrator('{"action": "close_app", "args": {"name": %s}}' % raw_name)
         control.close_app.return_value = "unavailable"
         reply = orch.handle_windows("Schließe irgendwas")
-        assert reply == _um.CLOSE_APP_UNAVAILABLE, (raw_name, reply)
+        assert reply == expected, (raw_name, reply)
         assert reply != "Dabei ist etwas schiefgegangen."
 
 
@@ -661,12 +674,33 @@ def test_handle_image_gen_names_install_full_when_packages_are_missing():
     assert orch.handle_image_gen("Mal mir eine Katze.")["chat"] == "Das Bild konnte ich gerade nicht erzeugen."
 
 
-def test_umlaut_spellings_count_the_same_for_keywords(monkeypatch):
+def test_umlaut_spellings_count_the_same_for_keywords(builtin_intents_only):
     """C2 (2026-09-26, echt gemessen): der Codegen schrieb „würfel“ als „wuerfel“ in die Tabelle."""
-    from backend.agents import orchestrator as orch_module
-
-    monkeypatch.setitem(orch_module.INTENT_KEYWORDS, "wuerfeln", ["wuerfel"])
+    builtin_intents_only["wuerfeln"] = ["wuerfel"]
     assert classify_intent("Wirf einen Würfel") == "wuerfeln"
-    monkeypatch.setitem(orch_module.INTENT_KEYWORDS, "wuerfeln", ["würfel"])
+    builtin_intents_only["wuerfeln"] = ["würfel"]
     assert classify_intent("wirf einen wuerfel") == "wuerfeln"
     assert classify_intent("Schliesse Chrome") == "windows" and classify_intent("Schließe Chrome") == "windows"
+
+
+# ---- Fähigkeiten-Test 2026-10-28 (echt): „Schließe den Rechner.“ -> Parser „unknown“, Gespräch, nachgeahmte Meldung ----
+@pytest.mark.parametrize("text, name", [("Schließe den Rechner.", "Rechner"), ("Beende Spotify!", "Spotify"),
+                                        ("Trinity, schließe bitte den Editor", "Editor"),
+                                        ("close the calculator", "calculator")])
+def test_closing_a_known_program_needs_no_parser(text, name):
+    orch, control = make_windows_orchestrator('{"action": "unknown"}')
+    control.knows_app.side_effect = lambda n: n.lower() in {"rechner", "spotify", "editor", "calculator"}
+    control.close_app.return_value = "closed"
+    orch.handle_windows(text)
+    control.close_app.assert_called_once_with(name)
+    orch.router.ask.assert_not_called()
+
+
+@pytest.mark.parametrize("text", ["Schließe nicht den Rechner", "Schließe das Fenster mit dem Bericht",
+                                  "Schließe den Flurbomat"])
+def test_unknown_or_negated_close_commands_still_go_through_the_parser(text):
+    orch, control = make_windows_orchestrator('{"action": "unknown"}')
+    control.knows_app.side_effect = lambda n: n.lower() == "rechner"
+    orch.handle_windows(text)
+    control.close_app.assert_not_called()
+    orch.router.ask.assert_called_once()

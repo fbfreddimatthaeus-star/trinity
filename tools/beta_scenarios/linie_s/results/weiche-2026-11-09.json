@@ -1,0 +1,45 @@
+{
+ "zeit": "2026-11-09T21:07:36",
+ "modell": true,
+ "schwelle": 0.9,
+ "offen": {
+  "anzahl": 58,
+  "treffer": 57,
+  "quote": 0.983,
+  "durch": {
+   "regel": 41,
+   "modell": 17
+  },
+  "verwechslungen": {
+   "lokal->denken": 1
+  },
+  "median_s": 0.0,
+  "max_s": 0.172,
+  "daneben": [
+   {
+    "text": "Stell einen Timer auf zehn Minuten",
+    "soll": "lokal",
+    "ist": "denken",
+    "durch": "modell",
+    "grund": "Jev"
+   }
+  ]
+ },
+ "verdeckt": {
+  "anzahl": 40,
+  "treffer": 39,
+  "quote": 0.975,
+  "durch": {
+   "regel": 24,
+   "rueckfall": 2,
+   "modell": 14
+  },
+  "verwechslungen": {
+   "lokal->wissen": 1
+  },
+  "median_s": 0.0,
+  "max_s": 0.078,
+  "daneben": []
+ },
+ "bestanden": true
+}

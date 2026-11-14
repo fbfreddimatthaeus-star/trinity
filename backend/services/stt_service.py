@@ -137,6 +137,19 @@ class STTService:
         # zählt (gegen Halluzinationen bei Restrauschen). 0.5 ist
         # faster-whisper/Silero's eigener Standardwert (VadOptions()).
         self.vad_threshold = cfg_get(settings, "stt.vad_threshold", 0.5)
+        # Fähigkeiten-Test 2026-10-28 (echt): „Hallo Trinity“ kam als „Trinitill“ an. Ein Hotword hilft Whisper beim
+        # Namen und erfand in sechs Probesätzen nichts dazu; leer = aus (Regel 9).
+        self.hotwords = str(cfg_get(settings, "stt.hotwords", "Trinity") or "").strip()
+        # 2026-10-22 (Nutzer: "ich rede auf Englisch", Ziel-Architektur: Deutsch/Englisch): "auto" lässt
+        # faster-whisper die Sprache erkennen, aber nur unter `stt.languages` — die erste ist der Standard und
+        # gewinnt, wenn die Erkennung unsicher ist (kurze Wörter wie "Ja"). "de"/"en" legt die Sprache fest.
+        self.language = str(cfg_get(settings, "stt.language", "auto") or "auto").strip().lower()
+        languages = cfg_get(settings, "stt.languages", ["de", "en"])
+        self.languages = [str(x).strip().lower() for x in languages if str(x).strip()] \
+            if isinstance(languages, list) else []
+        self.languages = self.languages or ["de", "en"]
+        self.language_min_confidence = float(cfg_get(settings, "stt.language_min_confidence", 0.5))
+        self.last_language: str | None = None
         # Beta 1.2: im Wizard gewähltes Mikrofon (None = Windows-Standard).
         self.input_device_name = cfg_get(settings, "stt.input_device", None)
         # Beta 1.3: konnte der letzte Aufnahmeversuch überhaupt einen Stream
@@ -153,6 +166,17 @@ class STTService:
         """Für den Service-Status-Broadcast der TrinityOS Display (Whisper-
         Statuszeile) — rein lesend, lädt das Modell nicht selbst nach."""
         return self._whisper_model is not None
+
+    def unload_model(self) -> None:
+        """Gibt Whisper frei (2026-10-27: nach einer Audiodatei im Chat, wenn kein Voice Loop läuft — medium auf dem
+        Prozessor belegt ~3 GB). Beim nächsten transcribe() wird es neu geladen."""
+        with self._whisper_lock:
+            if self._whisper_model is not None:
+                self._whisper_model = None
+                import gc
+
+                gc.collect()
+                logger.info("faster-whisper Modell entladen")
 
     def _ensure_model_loaded(self):
         if self._whisper_model is not None:
@@ -244,19 +268,47 @@ class STTService:
 
     # ------------------------------------------------------------------
     def transcribe(self, audio: np.ndarray) -> str:
+        """Text der Äußerung; die erkannte Sprache steht danach in `last_language` ("de"/"en")."""
+        self.last_language = None
         if audio.size == 0:
             return ""
         try:
             model = self._ensure_model_loaded()
-            segments, _info = model.transcribe(
-                audio, language="de", vad_filter=True,
-                vad_parameters={"threshold": self.vad_threshold},
+            fixed = self.language if self.language != "auto" else None
+            extra = {"hotwords": self.hotwords} if self.hotwords else {}
+            segments, info = model.transcribe(
+                audio, language=fixed, vad_filter=True,
+                vad_parameters={"threshold": self.vad_threshold}, **extra,
             )
+            language = fixed or self._pick_language(info)
+            if fixed is None and language != getattr(info, "language", None):
+                # erkannt wurde eine andere Sprache (oder unsicher) — noch einmal fest in der gewählten;
+                # die Segmente sind lazy, der erste Durchlauf hat also nur die Spracherkennung gekostet
+                segments, info = model.transcribe(
+                    audio, language=language, vad_filter=True,
+                    vad_parameters={"threshold": self.vad_threshold}, **extra,
+                )
             text = " ".join(seg.text.strip() for seg in segments).strip()
+            self.last_language = language
             return text
         except Exception as exc:  # noqa: BLE001
             logger.error("Transkription fehlgeschlagen: %s", exc)
             return ""
+
+    def _pick_language(self, info) -> str:
+        """Erkannte Sprache, beschränkt auf `stt.languages`; unsicher -> die erste (Standard)."""
+        primary = self.languages[0]
+        detected = getattr(info, "language", None)
+        probability = getattr(info, "language_probability", None)
+        if isinstance(detected, str) and detected in self.languages and isinstance(probability, (int, float)) \
+                and (detected == primary or probability >= self.language_min_confidence):
+            return detected
+        raw = getattr(info, "all_language_probs", None)
+        probs = {str(k): float(v) for k, v in raw if isinstance(v, (int, float))} if isinstance(raw, list) else {}
+        best = max(self.languages, key=lambda lang: probs.get(lang, 0.0))
+        if best != primary and probs.get(best, 0.0) < self.language_min_confidence:
+            return primary
+        return best
 
     # ------------------------------------------------------------------
     def calibrate(self, seconds: float = 5.0) -> dict | None:

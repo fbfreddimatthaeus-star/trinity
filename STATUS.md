@@ -1,1946 +1,2028 @@
-# TRINITY — Build Status
+# TRINITY — Status
 
-> Claude Code: Lies diese Datei + CLAUDE.md + TRINITY_Zieldatei.md am Anfang jeder Session. Fasse in 3 Sätzen zusammen was fertig ist, was offen ist, und womit du weitermachst. Dann arbeite ohne weitere Bestätigung.
+> **Session-Start:** CLAUDE.md, diese Datei und TRINITY_Zieldatei.md lesen, in 3 Sätzen zusammenfassen und dann nach Anhang C der Zieldatei arbeiten.
 >
-> **Stand 2026-09-27:** Plan „was Claude noch umsetzen kann“ (A1–A4, B-a–B-e, C1, C2, D1–D3) umgesetzt, dazu die Ursachen der gescheiterten Code-Generierung behoben (die Selbstentwicklung läuft jetzt bis zur Telegram-Genehmigung); alles committet und nach `main` gemergt. Backend 1590 + 28 Codegen-Tests, Electron 290. **Was noch offen ist, steht gesammelt im Abschnitt „Offen: Tests, Pläne und Verbesserungen“ direkt hierunter.**
-
-## Priorität: TRINITY_Zieldatei.md
-
-Seit 2026-09-07 gilt **TRINITY_Zieldatei.md** als Maßstab für Priorität und Reihenfolge — sie definiert den einen Zielpunkt (autonome Selbstentwicklung) und stuft Voice-Politur (ROCm/GPU, Mikro-Kalibrierung, Wake-Word-Live-Test) explizit als "zurückgestellt bis Chat stabil" ein. **CLAUDE.md bleibt in Kraft** für Architektur-Stil, Ordnerstruktur und die zehn Architektur-Regeln — beide Dateien widersprechen sich dort nicht. Diese STATUS.md ist ab jetzt nach den Blöcken 1-5 der Zieldatei gegliedert statt nach der alten "Neustart Phase 1-4"-Struktur. Der vollständige Umsetzungsplan liegt als Roadmap vor (Phasen 0-6, siehe Git-Historie/Claude-Code-Session vom 2026-09-07).
-
-Die frühere Referenz auf eine `SESSION_START_PROMPT.md` (in einer älteren Fassung dieser Datei) verwies auf eine Datei, die nie im Repo existiert hat — der Verweis wurde entfernt. CLAUDE.md + TRINITY_Zieldatei.md sind die einzigen kanonischen Anker-Dokumente.
-
-**2026-09-07 — Aufräumen vor dem Weiterbauen:** Der Arbeitsbaum enthielt ~85 unkommittete Änderungen aus einer vorherigen Session (3D-Builder-Graph, XTTS-Standardstimme, dauerhafter Gesprächsmodus, zweistufige Antworten, plus das Entfernen toter Services). Diese wurden in mehrere logische Commits aufgeteilt und committet. Vier Dokumente, die dabei ohne Ersatz von der Festplatte verschwunden waren (`infos/TRINITY_Capabilities.docx`, `infos/TRINITY_MVP_f1nal.docx`, `infos/TRINITY_DISPLAY_SPEC.md`, `infos/Trinity_Hardware_Vision.md`), sowie das gelöschte `README.md`, wurden aus der Git-Historie wiederhergestellt — sie sind wertvoller Kontext, ihr Verlust war keine bewusste Entscheidung der Zieldatei.
-
-**2026-09-08 — identity.md korrigiert:** Reale Interaktionen zeigten, dass Trinity den Nutzer siezte ("Wie kann ich Ihnen helfen?") und Unternehmens-Chatbot-Floskeln brachte ("Ich bin darauf programmiert, ..."), obwohl CLAUDE.md bereits einen direkten, freundschaftlichen Ton vorgibt — `identity.md` im Vault hatte diese Punkte nicht explizit genug festgehalten. Komplett neu geschrieben (Vault-Datei, nicht Teil dieses Repos): durchgehende Du-Ansprache, kein "Sie"/"Ihnen", keine Ausreden-Floskeln, explizite Erlaubnis für Zugriff auf eigene Dateien/settings.json auf Anweisung des Nutzers, sonst inhaltlich wie zuvor (Widerspruchsrecht, Proaktivität, Regeln zu E-Mail/Trading/Selbst-Optimierung unverändert).
-
----
-
-## Offen: Tests, Pläne und Verbesserungen (Stand 2026-09-27)
-
-Die **einzige aktuelle Liste** dessen, was noch offen ist. Sie ersetzt die frühere Liste „Offene Tests“ an dieser Stelle; die „Offen“-/„Bekannte Grenzen“-Absätze der Tagesabschnitte weiter unten bleiben als Historie stehen, gelten aber nur noch, soweit sie hier wieder auftauchen. Beim Abhaken hier das Datum und den Abschnitt mit den Details dazuschreiben.
-
-### 1. Tests, die nur du machen kannst (echte Hardware, Accounts, Umgebung)
-
-- [ ] **Voice Loop mit echter Sprache im Raum** — 5 Zyklen hintereinander, dazu einmal Trinity beim Sprechen unterbrechen. Automatisch bestanden mit virtuellem Mikrofon (5/5, 26.09., `voice_loop_check.py`); Raumakustik, echtes Mikrofon und die Unterbrechung deckt das nicht ab. Dabei die Mikrofon-Kalibrierung mit echtem Raumpegel.
-- [ ] **„Schließe Word“ mit ungespeichertem Dokument** — mit einer Test-App samt echter Speichern-Rückfrage bestanden (A4, `close_app_check.py`), mit Word selbst nie.
-- [ ] **Browser wirklich starten** („Mach YouTube in meinem Browser auf“) — nur die Adress-Auflösung ist geprüft, das Fenster öffnen nicht.
-- [ ] **„öffne Chrome“ / „wechsle zu Obsidian“ wörtlich** — beides ist auf diesem PC nicht installiert; die Fähigkeit selbst ist mit Brave bzw. anderen Fenstern bestätigt.
-- [ ] **Erste echte Genehmigung seit den Codegen-Fixes** — ein Selbstentwicklungs-Vorschlag bis Telegram, dort genehmigen, danach prüfen, dass der neue Befehl wirklich tut, was er soll. Die Pipeline lief am 26./27.09. mehrfach bis zur Genehmigungsanfrage, aber mit einer Telegram-Attrappe (Abschnitt „Warum die Code-Generierung scheiterte“).
-- [ ] **Lern-Session mit Gemini in der echten App** — vorher Backend neu starten (die D3-Einstellung gilt erst dann); das Tageskontingent (20 Anfragen) ist jeweils ab 9:00 Uhr wieder da. Bisher nur im Sandkasten gemessen.
-- [ ] **Telegram-Whitelist mit einem echten fremden Account** — nur per Unit-Test.
-- [ ] **WebAuthn mit echtem Fingerabdruck** — auf deinen Wunsch zurückgestellt, Ursache des Fehlschlags auf dem Handy nicht gefunden.
-- [ ] **Fremder PC / erster fremder Tester** — Installation mit `install.bat`, dazu `diagnose.bat` und den Diagnose-Knopf einmal selbst ausprobieren.
-- [ ] **Wake-Word „hey_jarvis“ live** — laut Zieldatei zurückgestellt, bis der Chat stabil ist (Win+J ist der verlässliche Weg).
-- [ ] **Claude live** samt „80 % lokal“-Nachweis und Budget-Guard mit echten Kosten — nur falls du irgendwann einen Key einträgst (bewusst Platzhalter, Entscheidung 12./17.09.).
-
-### 2. Gebaut, aber mangels Keys nicht live geprüft
-
-Gegen die Anbieter-Dokumentation gebaut und mit nachgebildeten SDKs getestet; ein echter Aufruf fehlt.
-- [ ] **OpenAI, Groq, Mistral, Cohere, Together** — Aufrufe, Streaming (B-e), `max_completion_tokens` für GPT-5/6, neue Standardmodelle (B-b).
-- [ ] **Perplexity über die neue Agent-API** (Preset `low` statt `sonar-pro`; die alte Schnittstelle ist seit 27.09. abgeschaltet) — auch als Quelle im Learn Mode.
-- [ ] **Modellliste im Models-Panel** für Mistral, Anthropic und Perplexity (nur Gemini live geprüft).
-- [ ] **Kosten mit eingetragenen Preisen** (`budget.prices`) samt Tagesbudget-Stopp für Cloud-Anbieter.
-
-### 3. Geplant, aber nicht begonnen
-
-Langzeit-Ziele aus `TRINITY_Zieldatei.md`; alle brauchen Hardware, Zugänge oder deine Entscheidung.
-- **Trinity Distributed** — braucht einen zweiten Rechner.
-- **Hand-/Eye-Tracking** — braucht eine Webcam (Platzhalter `hand_tracking.py` existiert).
-- **Trinity Portable**.
-- **Gmail + Morning Briefing** — braucht `credentials.json` aus der Google Cloud Console (E-Mail/Briefing sind bisher Platzhalter).
-- **Alpaca und Junior-Modus** — von dir zurückgestellt.
-- **Video im Stage-Modus** — bewusst nicht gebaut, kein Anwendungsfall.
-
-### 4. Verbesserungen, die gemacht werden sollten
-
-1. **Arbeitsspeicher (16 GB).** Mit geladenem 14B-Modell bleiben nur 1–2 GB frei; am 26.09. wurde deshalb ein Hintergrund-Befehl beendet, früher mehrfach das Backend. Seit 27.09. entlädt die Selbstentwicklung die Modelle vor ihrer Testsuite. Weitere Optionen: ein kleineres Modell für Nebenaufgaben (Jev, Intent-Prüfung), kürzeres `OLLAMA_KEEP_ALIVE`, mehr RAM.
-2. **Neue Befehle der Selbstentwicklung werden nicht inhaltlich getestet.** Die Pipeline prüft nur, dass nichts Bestehendes kaputtgeht; ob der neue Handler das Richtige tut, entscheidest du bei der Genehmigung — die Telegram-Nachricht zeigt Beschreibung und Stichwörter, nicht den Code. Möglich: automatisch einen kleinen Rauchtest für den neuen Handler im Worktree erzeugen, oder den Code in der Nachricht zeigen (widerspricht der Zieldatei-Regel „Ergebnis, nicht Code“ — deine Entscheidung).
-3. **Stichwort-Erkennung ist grob.** `INTENT_KEYWORDS` heißt „irgendein Teilstring trifft“ — „rhein UND köln“ lässt sich nicht ausdrücken, und ein ergänztes Stichwort kann fremde Sätze treffen, die in deinem Verlauf noch nicht vorkamen. Möglich: UND-Gruppen, oder die Jev-Nachprüfung (heute erst ab 10 Wörtern) für selbst ergänzte Intents immer.
-4. **Gemini-Gratis-Kontingent: 20 Anfragen pro Tag** (`gemini-3.8-flash`). Ist es aufgebraucht, geht jeder Lernaufruf erst an Google (HTTP 429) und dann lokal. Besser: nach einem Tages-429 bis 9:00 Uhr pausieren; oder ein Modell mit höherem Gratis-Limit wählen (Flash-Lite, Limits in AI Studio).
-5. **XTTS läuft nur auf dem Prozessor** — erster Satz ~65–75 s, danach ~20 s pro Antwort (A3). PyTorch hat unter Windows kein ROCm; echte Abhilfe nur mit größerem Umbau (torch-directml oder WSL). Standard bleibt pyttsx3.
-6. **Codebase-Index wird bei jedem Start komplett neu gebaut** (~60 s Prozessorlast). Befehle warten seit A4 nicht mehr darauf, aber unveränderte Dateien (Änderungszeit) zu überspringen spart Zeit.
-7. **Lange Prompts liest das Modell überproportional langsam ein** (13.000 Tokens → 262 s). Im Codegen durch die Datei-Übersicht behoben; allgemein könnte Flash-Attention in Ollama helfen (`OLLAMA_FLASH_ATTENTION=1`, Systemeinstellung) — ungetestet.
-8. **Veraltete Modellnamen in deiner `settings.json`** (`command-r-plus`, `sonar-pro`, Llama 3.1 bei Together) werden zur Laufzeit auf ihre Nachfolger umgelenkt; einmal im Models-Panel speichern schreibt die neuen Namen hinein.
-9. **Selbstentwicklung ändert genau eine Datei, nur unter `backend/`.** Reicht seit 27.09. für neue Intents, nicht für Änderungen über mehrere Dateien oder an der Oberfläche.
-
-### 5. Kleinere Verbesserungen (optional)
-
-- Gemini puffert beim Streaming fast die ganze Antwort — kaum Zeitgewinn (B-e).
-- Die Modellliste beweist nicht, dass ein Modell antwortet (Gemini listet das abgeschaltete `gemini-2.5-flash`); der „Test“-Knopf bleibt die echte Prüfung.
-- OpenAI-Standard `gpt-4o` ist alt, aber verfügbar; das günstigere `gpt-6-luna` wäre ein Kandidat — ohne Key ungetestet.
-- Fugu-Router braucht Daten von mindestens zwei Modellen; die Hintergrund-Vergleiche laufen (D2), 👍/👎 hilft.
-- RAG-Trefferqualität bei allgemeinen Selbstfragen (top_k, Re-Ranking) — Tuning nie abgeschlossen.
-- Google/YouTube blockieren automatisierte Websuche (Captcha) — ohne Perplexity-Key lernt Trinity bei allgemeinen Themen fast nur aus Wikipedia.
-- Video-Frame-Analyse ist langsam (~17,5 s pro Bild).
-- Bild-Generierung ohne Sicherheitsfilter — für eine lokale Ein-Nutzer-Instanz akzeptiert, hier nur benannt.
-- Trinity Connect lauscht nur auf 127.0.0.1; fürs Handy `trinity_connect.host` ändern (dann ohne TLS, nur Tokens).
-- B6: Backend-Start aus einem verschachtelten Skript schlug zweimal fehl, nie reproduziert — nur bei erneutem Auftreten angehen.
-- Builder: Rückgängig nur für Verschiebungen der laufenden Sitzung.
-- Der leere Ordner `C:\colibri-test` kann von Hand gelöscht werden.
-- `TRINITY_Zieldatei.md` (Erledigt-Vermerke) und die Ordnerstruktur in `CLAUDE.md` (nennt z.B. `code_gen_service.py`, `cloud_llm_service.py`, `tools/beta_scenarios/` nicht) sind veraltet — beides nur mit deinem Okay ändern.
-
-### Seit Beginn dieser Liste erledigt (Details in den Abschnitten unten)
-
-Game Modus mit echtem Spiel und Alt+B (12.09.), `npm audit` 0 (17.09.), mDNS und PWA vom echten Handy (20.09.), Colibri gegen die echte Engine und CDP-Check der Oberfläche (26.09.), Crash-Loop-Revert als geplanter Test und echter Supervisor-Telegram-Alarm — kam an (A2/D1, 26.09.), Voice Loop 5 Zyklen automatisch (A1), XTTS-Langsam-Meldung (A3), Schließen mit Speichern-Rückfrage (A4), Claude-Zeitlimit (B-c), Modellliste und geprüfte Standardmodelle (B-a/B-b), Cloud-Streaming und -Kosten (B-e/B-d), Gemini nur fürs Lernen (D3), neue Intents aus wiederholten Anfragen (C1), Code-Generierung 2/6 → 18/18 und die Pipeline bis zur Genehmigung (C2, 27.09.).
-
----
-
-## Ist-Zustand gegen TRINITY_Zieldatei.md
-
-Verifiziert durch tatsächliches Lesen des aktuellen Codes (nicht aus einer älteren Status-Fassung übernommen).
-
-### Block 1 — Fundament
-
-| Feature | Level | Status | Notiz |
-|---|---|---|---|
-| Electron Shell + Tray-Icon | KERN | ✅ | `electron/main.js` — Tray, Win+J, zeigt/versteckt Hauptfenster |
-| Python WebSocket Server | KERN | ✅ | `backend/main.py`, `TrinityCore`, localhost:8765, stabil |
-| Chat-Interface (Text) | KERN | ✅ | `index.html`/`app.js` — voll nutzbar **ohne** Voice, kein Mikro-Code in Electron |
-| LLMService (Claude Sonnet) | KERN | ⚠️ | Code echt & funktionsfähig (`llm_service.py`), aber Platzhalter-Key in `settings.json` — noch nie mit echtem Key gegen Claude getestet |
-| Schnelle Text-Antworten <2s | KERN | ⚠️ | Two-Stage gilt jetzt für **jede** Chat-Nachricht (nicht mehr nur ab 8 Wörtern, `backend/main.py::_should_two_stage`) — real gegen 3 Zyklen verifiziert. **Ehrliche Einschränkung**: auf der echten Hardware (RX 6800 XT, warmes `qwen2.5:14b`, 100% GPU) liegt selbst die kurze Stufe-1-Antwort bei ~2,4-3,5s (Time-to-first-Token real gemessen), nicht <2s — ein literales <2s-Ziel würde entweder Token-Streaming in die UI oder ein zusätzliches, sehr kleines Reflex-Modell erfordern (Stack-Änderung, nicht ohne Rücksprache) | **Stand 2026-09-12 (Phase 11, Block A):** Reflex-Modell qwen2.5:0.5b für Stufe 1 plus Token-Streaming in die UI — real ~2–2,5 s bis zur ersten Reaktion, vom Nutzer bestätigt (Live-Nutzertest TESTPLAN.md). Das wörtliche <2s-Ziel bleibt knapp verfehlt.
-| API-Keys aus settings.json | KERN | ✅ | `config.py`, kein Hardcoding |
-| Log-Rotation | KERN | ✅ | `logger.py`, RotatingFileHandler 5MB×7 |
-
-### Block 2 — Memory
-
-| Feature | Level | Status | Notiz |
-|---|---|---|---|
-| Obsidian Vault verbunden | KERN | ✅ | Direkter Dateizugriff, `memory_service.py` |
-| Kontext-Aufbau <1500 Tokens | KERN | ✅ | Hartes Trunkieren ergänzt: bei Überschreitung werden älteste aktive Nachrichten gekürzt (identity.md/Fakten bleiben unangetastet). Real getestet: 8 lange Nachrichten + Budget 100 Tokens → auf 2 gekürzt, 91 Tokens, kein Crash |
-| Session-Komprimierung | KERN | ✅ | Nach 10 Nachrichten, getestet |
-| Fakt-Extraktion "automatisch" | KERN | ✅ | Neuer, vom "merke dir"-Pfad getrennter Mechanismus (`MemoryService.maybe_extract_fact()`, läuft als Hintergrund-Thread pro Chat-Turn, verzögert die Antwort nicht). Real gegen Ollama kalibriert: klare Fakten ("Mein Name ist Frederik.", "Ich arbeite als Elektriker.") werden korrekt gespeichert, Small-Talk ("Ich habe gerade Hunger.") korrekt verworfen. `ProactiveAgent` bestätigt neu gemerkte Fakten einmalig ("Kurz notiert: …") |
-| Kontext-Relevanz (Trinity entscheidet) | GATE | ✅ | `MemoryService._select_relevant_facts()` — bei >5 Fakten wählt ein LLM-Call nur die für die aktuelle Nachricht relevanten aus (Auswahl, kein Umformulieren). Real getestet: 7 Fakten, Frage nach dem Beruf → korrekt nur der Berufs-Fakt behalten. Bei Fehler/Timeout: alle Fakten unverändert (nie stillschweigend Kontext verlieren) |
-
-### Block 3 — Orchestrator & Agenten
-
-| Feature | Level | Status | Notiz |
-|---|---|---|---|
-| Orchestrator + Agent-Routing | KERN | ✅ | `classify_intent()` — Stand 2026-09-26: chat, remember, code, builder, self_dev, vision, image_gen, research, stage, windows, learn, goal, deep; email/briefing weiterhin Platzhalter (Gmail zurückgestellt). stage ist seit 2026-09-19 echt (Ambient Display) |
-| Allgemeiner Coding-Agent | KERN | ✅ | Neuer `code`-Intent (`orchestrator.handle_code()`) routet über `task_type="code"` (qwen2.5-coder). Antwort hat zwei getrennte Texte: voller Code/Markdown geht in den Chat, gesprochen wird nur "Ich hab dir Code geschrieben — schau ins Chat-Fenster." Real getestet: `classify_intent()` 8/8 Beispielsätze korrekt, End-to-End-Aufruf liefert echten, lauffähigen Code im Chat, TTS bekommt nur den Kurzsatz |
-| Self-Optimize-Logging | KERN | ✅ | `logs/interactions.json`, echte Nutzungsdaten vorhanden |
-| ~~Nightly Job 03:30~~ Selbstentwicklung auf Befehl | KERN | ✅ | **2026-09-08 geändert (Nutzer-Anweisung):** der APScheduler-03:30-Job wurde entfernt, siehe eigener Abschnitt weiter unten. Ersetzt durch den `self_dev`-Chat-/Sprach-Intent + den bestehenden WS-Auslöser `type:'trigger_self_dev'` |
-| Telegram Bot | SUPPORT | ✅ | Echter Bot-Token/Chat-ID/Whitelist seit 2026-09-07 in `config/settings.json` (Nutzer-Aktion). Senden UND Empfangen jetzt real gegen die echte Telegram-API bestätigt (Details siehe eigener Abschnitt unten), nicht mehr nur gemockt. `start_polling()` läuft jetzt unconditional beim Backend-Start (`main.py::main_async()`), nicht mehr an `self_dev.enabled` gekoppelt |
-
-### Block 4 — Builder Visualisierung (seit 2026-09-23 flacher Blueprint statt 3D)
-
-| Feature | Level | Status | Notiz |
-|---|---|---|---|
-| Builder Panel (Blueprint) | GATE | ✅ | Seit 2026-09-23 flacher Blueprint aus DOM/SVG (`builder-view.js`, Vorlage `Build.dc.html`) statt Three.js/ForceGraph3D — ziehen, zoomen, Undo/Redo, speichern. `builder.enabled` standardmäßig `true`. 2026-09-26 per CDP im echten Electron geprüft (keine Konsolenfehler) |
-| Agenten-/Service-Netzwerk visualisiert | GATE | ✅ | `graph_state_service.py` — Nodes für Orchestrator/Services/Modelle/Vault. Real verifiziert: 17 Nodes/13 Edges, echte Live-Daten (z.B. "BudgetGuard $0.00 / $2.00 heute") | Stand 2026-09-26: 26 Blöcke, darunter Goal Engine, Fugu-Koordinator, Fugu-Router, DecisionEngine (Jev) und Colibri.
-| Datenflows sichtbar | GATE | ✅ | Animierte Flow-Kugeln entlang aktiver Kanten |
-| ~~Memory-Graph (Vault-Struktur)~~ | GATE | entfällt | Nutzer-Entscheidung 2026-09-23: kein Memory-Graph mehr im Builder (Zieldatei Block 4) |
-| Builder aus Chat/Sprache aufrufbar | GATE | ✅ | Neuer `builder`-Intent ("öffne den Builder", "zeig mir den Graphen") broadcastet `type:'open_builder'`, das Electron-seitig denselben Pfad wie der Button auslöst. Zusätzlich neues Tastenkürzel **Win+B** (`electron/main.js`, analog zu Win+J). Real end-to-end getestet: Chat-Text → `open_builder`-Broadcast bestätigt | Win+B registriert auf dieser Maschine nicht; der Ausweich-Kurzbefehl **Alt+B** ist seit 2026-09-12 real vom Nutzer bestätigt.
-
-### Block 5 — Selbstentwicklung (der Endpunkt)
-
-| Feature | Level | Status | Notiz |
-|---|---|---|---|
-| SelfOptimizeService vollständig | GATE | ✅ | `generate_structured_suggestion()` liefert vollständige, sicherheitsgeprüfte Vorschläge (description/rationale/target_files/category) statt nur eines Satzes |
-| Code-Generierung (qwen2.5-coder) | GATE | ✅ | `CodeGenService` — echte Unified-Diffs über das lokale Modell, nie über Claude. Real verifiziert: 3 echte, erfolgreiche Deploys (siehe unten) |
-| Automatisierte Tests | GATE | ✅ | `SelfTestService` führt `pytest backend/tests` im isolierten Worktree aus, strukturiertes Ergebnis in `logs/self_tests.json` |
-| Test-Beweis-Präsentation | GATE | ✅ | Telegram + Chat zeigen Ergebnis (Testanzahl, betroffene Datei), nie den Code |
-| Telegram Genehmigungsflow | GATE | ✅ | **2026-09-08 real live durchgeklickt, beide Richtungen**: `self_dev.enabled` steht auf `true`. Ein echter (kein Kanarienvogel-)Vorschlag wurde **genehmigt** und deployt, ein zweiter echter Vorschlag wurde **abgelehnt** und sauber zurückgerollt — beide per echtem Telegram-Klick, nicht simuliert. Details siehe eigener Abschnitt unten |
-| Stabiler Genehmigungszyklus (≥3×) | GATE | ✅ | 3 echte Kanarienvogel-Zyklen (automatische Genehmigung) + 1 echter Telegram-**genehmigter** Zyklus + 1 echter Telegram-**abgelehnter** Zyklus — beide menschlichen Entscheidungspfade jetzt live bestätigt |
-| Rollback bei Ablehnung | GATE | ✅ | **2026-09-08 real demonstriert**: echter Telegram-Ablehnen-Klick → `status: rolled_back`, kein Commit, kein Worktree, kein Neustart, Telegram-Bestätigung verschickt. Crash-Loop-Auto-Revert (`run_supervised.py`) weiterhin nur unit-getestet, aber die dazugehörige Crash-**Recovery** beim Start (`_recover_on_startup()`, verworfener `codegen_running`-Worktree nach OOM-Kill) wurde am selben Abend ungeplant real ausgelöst und hat korrekt funktioniert (siehe unten) |
-
----
-
-## Phase 1 — Block 1 (Fundament): abgeschlossen
-
-- **<2s-Erstantwort**: `_should_two_stage()` löst nicht mehr nur ab >8 Wörtern aus, sondern für jede `chat`-Nachricht (sofern `response.two_stage_enabled`). Real gegen laufendes Ollama getestet: eine 5-Wort-Nachricht ("Wie spät ist es gerade?") löst jetzt korrekt Stufe 1 + Stufe 2 aus, vorher wäre sie in den langsameren Ein-Schritt-Pfad gelaufen. 3 Voice-Loop-Zyklen (kanonische Text-Ersetzung statt Mikro) liefen fehlerfrei durch, Status-Sequenz `listening → thinking → idle` korrekt, keine Hänger.
-- Echte Hardware-Messung (wichtig für künftige Erwartungen): kalter `qwen2.5:14b`-Aufruf ~34s, warmer Aufruf ~3-3,5s Gesamtzeit / ~2,4s bis zum ersten Token (auch mit Streaming) — physikalische Untergrenze auf dieser Hardware mit dem aktuellen 14B-Modell-Stack, nicht durch Two-Stage allein unterschreitbar.
-- **Claude-Key-Verifikation**: weiterhin blockiert — `anthropic.api_key` in `config/settings.json` ist noch der Platzhalter `sk-ant-DEIN-KEY`. Sobald ein echter Key hinterlegt ist, einmal `LLMService.ask()` + `logs/tokens.json`-Eintrag live verifizieren.
-- Restliche Block-1-Punkte (Electron/Tray, WebSocket, Chat-Interface, Keys-aus-Settings, Log-Rotation) waren bereits grün, keine Änderung nötig.
-
-## Phase 2 — Block 2 (Memory): abgeschlossen
-
-Alle drei offenen Punkte real gegen laufendes Ollama getestet (siehe Tabelle oben für Details): hartes Token-Budget, automatische Fakt-Extraktion (getrennt vom expliziten "merke dir"), Kontext-Relevanz-Filter für Fakten. `get_context()` hat jetzt die Signatur `get_context(current_message="", model_router=None)` — beide Parameter optional, alte Aufrufer ohne Argumente funktionieren unverändert (Fallback: keine Relevanz-Filterung, nur harte Truncation).
-
-## Phase 3 — Block 3 (Orchestrator & Agenten): abgeschlossen
-
-Neuer `code`-Intent + Telegram-Long-Poll-Infrastruktur (Details siehe Tabelle oben). 5-Zyklen-Regressionstest über alle Intents (chat/code/remember/windows/chat) real durchgelaufen: State-Sequenz `listening → thinking → idle` 5× korrekt, kein Einfrieren. Dabei ein echter, transienter Ollama-Timeout bei Zyklus 1 beobachtet (`Read timed out` bei primärem UND Fallback-Modell) — der ModelRouter/Two-Stage-Fallback hat das genau wie vorgesehen abgefangen (Antwort blieb auf Stufe 1 begrenzt, kein Crash, kein Hänger). Zyklus 4 ("Öffne den Taschenrechner") hat real den Windows-Taschenrechner geöffnet (echter, gewollter Seiteneffekt des Windows-Agenten, kein Bug).
-
-## Phase 4 — Block 4 (3D Builder): abgeschlossen
-
-Alle drei offenen GATE-Punkte geschlossen (Details siehe Tabelle oben). Real end-to-end mit einem echten laufenden Backend + einem via Playwright gesteuerten echten Electron-Builder-Fenster verifiziert (native Windows-Anwendung, kein Headless-Trick nötig): Services-Graph rendert mit 17 echten Nodes/13 Edges, Umschalten auf "Memory anzeigen" rendert den Vault-Graphen mit 12 Nodes/11 Edges (radialer Baum: Vault-Wurzel → Ordner → Dateien), Knoten-Klick + Inspector funktionieren in beider Ansicht, keine Konsolen-/Seiten-Fehler in beiden Ansichten. `builder.enabled` steht jetzt standardmäßig auf `true` (sowohl `settings.example.json` als auch die echte `config/settings.json`).
-
-## Phase 5 — Block 5 (Selbstentwicklung): vollständig abgeschlossen — Genehmigen- UND Ablehnen-Pfad real durchgeklickt
-
-Der eigentliche Zielpunkt der Zieldatei. Komplette Pipeline gebaut, mit 147 Backend-Tests abgesichert, **und real gegen das echte Trinity-Repo durchgespielt** — nicht nur simuliert. Neue Dateien: `backend/services/{git_workspace_service,code_gen_service,self_test_service}.py`, `backend/agents/self_dev_orchestrator.py`, `backend/run_supervised.py`, `backend/services/_selfdev_canary.py`, `backend/tests/*` (7 neue Testdateien).
-
-**Isolationsprinzip** (strukturell erzwungen, siehe `git_workspace_service.py`): `git stash create` friert den tatsächlich laufenden Stand ein, `git worktree add` checkt ihn isoliert aus — kein von Trinity generierter Code berührt den Live-Baum vor expliziter Genehmigung. Ablehnen = Worktree löschen, nichts war je live.
-
-**Nutzer-Entscheidungen umgesetzt**: Crash-Loop führt zu automatischem `git revert` (in `run_supervised.py`, unit-getestet); Kanarienvogel-Testmodus (`self_dev.canary_mode`) genehmigt automatisch nur die dedizierte Wegwerf-Datei, nie echte Vorschläge (Nutzer-Frage vom 2026-09-07 in dieser Session).
-
-### Echter Nachweis — 3 vollständige, erfolgreiche Selbstentwicklungs-Zyklen
-
-Gegen das echte, laufende `qwen2.5-coder:14b` (Ollama, RX 6800 XT) und den echten Git-Verlauf dieses Repos (nicht simuliert):
-
-| Zyklus | Commit | Ergebnis | Tests |
-|---|---|---|---|
-| 1 | `0392215` | `canary_greeting()`: "canary v1" → "v2" | 143/143 |
-| 2 | `a20b308` | "canary v2" → "v3" | 144/144 |
-| 3 | `c0a1de5` | "canary v3" → "v4" | 147/147 |
-
-Jeweils: echte Code-Generierung → echte Patch-Anwendung im isolierten Worktree → echte Testausführung → automatische Kanarienvogel-Genehmigung → echter, selektiver Commit → `restart_fn` ausgelöst. Dazwischen mehrere `codegen_failed`-Durchläufe (das Modell fand keinen anwendbaren Patch) — **jedes Mal sauber abgefangen**: kein Deploy, kein Neustart, Datei unangetastet, klarer Fehlerstatus. Das ist selbst ein wichtiger Beweis: die Pipeline verhält sich bei einem Fehlschlag genauso sicher wie bei einem Erfolg.
-
-### Vier echte Bugs gefunden und gefixt (durch das tatsächliche Durchspielen, nicht durch Code-Review)
-
-1. **Fehlender Zeilenumbruch am Patch-Ende** — `git apply` lehnt einen Diff ohne abschließendes Newline als "corrupt patch" ab; lokale Modelle hören nach der letzten Zeile einfach auf. Mechanischer Fix in `CodeGenService`.
-2. **Geleaktes Zeilennummern-Präfix** — der Prompt zeigt die Datei mit Zeilennummern (für korrekte Hunk-Zählung), das Modell übernahm das Präfix gelegentlich versehentlich in echte Diff-Zeilen hinein. Neue `_strip_leaked_line_numbers()`.
-3. **Falsche Hunk-Header-Zeilenzahlen** — trotz Anweisung zählt das Modell die `@@ -a,b +c,d @@`-Werte gelegentlich falsch. Neue `_fix_hunk_header_counts()` berechnet die Werte aus den tatsächlichen Hunk-Zeilen nach (Python zählt zuverlässiger als ein 14B-Modell).
-4. **`_run()` vermischte stdout/stderr** (der wichtigste Fund): auf diesem `core.autocrlf=true`-Repo (Windows-Standard) schreibt git bei praktisch jedem dateiberührenden Befehl Warnzeilen nach stderr. `snapshot_live_state()` parste `git stash create`s Rückgabewert als reinen SHA — mit vermischtem stdout+stderr enthielt der geparste "SHA" plötzlich Warnzeilen davor, `git worktree add` scheiterte mit `fatal: invalid reference`. Fix: bei Erfolg nur stdout, bei Fehlschlag weiterhin kombiniert (für lesbare Fehlermeldungen).
-
-Alle vier mit eigenem Regressionstest abgesichert. Zusätzlich ein fünfter, kleinerer Fund: die Deploy-Commit-Nachricht behauptete immer "vom Nutzer per Telegram genehmigt", auch bei einem automatisch genehmigten Kanarienvogel-Deploy — gefixt (`auto_approved`-Parameter).
-
-### Telegram-Infrastruktur real verifiziert (2026-09-07)
-
-Nutzer hat einen echten Bot-Token + Chat-ID + `allowed_user_id` bereitgestellt (alle identisch: `8359147294`, eigener Telegram-Account). In `config/settings.json` eingetragen (bleibt via `.gitignore` ungetrackt, Regel 5). Danach **beide Richtungen real gegen die echte Telegram-API bestätigt** — nicht mehr nur gemockt:
-
-- **Senden**: `TelegramService.send_message_sync("Trinity ist online.")` real aufgerufen (echter Prozess, echte `config/settings.json`, kein Mock) → `True`, Nachricht kam im echten Chat an.
-- **Empfangen**: `start_polling()`/`stop_polling()` — der exakte Produktions-Code-Pfad, nicht nachgebaut — einmal manuell für ein 20s-Fenster laufen lassen. Dabei ein echtes, bereits wartendes Update abgeholt (`update_id 97368681`, Text `"hi"`, `sender_id 8359147294` — die Nachricht, mit der der Nutzer ursprünglich seine `chat_id` ermittelt hatte). Whitelist hat sie korrekt als erlaubt eingestuft (`sender_id == allowed_user_id`), an den Callback ausgeliefert, und den Offset in die echte `logs/telegram_offset.json` geschrieben (`{"offset": 97368681}`). Ein zweiter Testlauf direkt danach lieferte korrekt keine Wiederholung.
-- **Whitelist-Blocking einer nicht erlaubten Absender-ID**: mit echten Telegram-Daten nicht sinnvoll testbar (kein zweiter, fremder Account verfügbar) — abgesichert über den bestehenden Unit-Test `test_polling_dispatches_only_allowed_updates_and_advances_offset` (gemockter `requests.get` mit zwei Absendern, nur der erlaubte kommt durch), erneut grün mitlaufen lassen (19/19 `test_telegram_service.py`, 148/148 Gesamt-Suite).
-- **TrinityCore-Verdrahtung**: `main.py::main_async()` ruft `core.telegram.start_polling(core.self_dev.handle_telegram_update)` jetzt unconditional beim Backend-Start auf, nicht mehr hinter `if core.self_dev.enabled` versteckt — `start_polling()` ist selbst ein No-Op ohne Token (Regel 4/9/10), und `handle_telegram_update` ignoriert jede Nachricht außer einem `sd:approve/reject:*`-Callback still, also kein Seiteneffekt solange `self_dev.enabled` weiterhin `false` ist.
-
-Damalige bewusste Zurückhaltung (Nutzer-Anweisung vom 2026-09-07: "nicht weiterbauen bis Senden und Empfangen bestätigt sind") ist am 2026-09-08 vom Nutzer aufgehoben worden — siehe nächster Abschnitt.
-
-### Echter, per Telegram genehmigter Zyklus (2026-09-08)
-
-Erster scharfer Durchlauf mit `self_dev.enabled: true` und `self_dev.canary_mode: false` (echter Vorschlag, kein Wegwerf-Kanarienvogel), auf Nutzer-Anweisung ausgelöst und live begleitet:
-
-1. **Backend-Start umgestellt**: läuft jetzt durchgehend über `python -m backend.run_supervised` (war schon Standard in README, jetzt auch der tatsächlich laufende Prozess) — der Crash-Loop-Schutz greift damit erstmals scharf.
-2. **Zwei echte Bugs beim ersten scharfen Versuch gefunden und gefixt:**
-   - **Timeout zu knapp für den Vorschlags-Prompt**: `generate_structured_suggestion()` schickt bis zu 30 Interaktionen als Transkript (~1000 Tokens) — das dauert auf der RX 6800 XT real ~64s, klar über dem in CLAUDE.md festgelegten 40s-Timeout (`local_llm.timeout_seconds`). Beide lokalen Modelle liefen deshalb reihum in den Timeout, Claude-Eskalation griff mangels echtem API-Key auch nicht → kein Vorschlag. Für den Test einmalig auf 90s angehoben, danach **zurück auf die dokumentierten 40s** — das 40s-Ziel bleibt in Kraft, dieser eine Schritt (Vorschlags-Generierung, nicht der normale Chat-Pfad) ist auf dieser Hardware damit aber nachweislich manchmal zu knapp bemessen, falls das nochmal auftritt.
-   - **Vorschlag erfand nicht existierende Zieldateien**: `qwen2.5:14b` schlug 4x in Folge eine plausibel klingende, aber nicht existierende Datei vor (`weather_service.py`, `security_validator.py`, `config_manager.py`, `math_functions.py`) — der Prompt gab dem Modell keine Liste echter Dateien, es riet. `validate_target_files()` hat jeden Fall korrekt abgefangen (kein unsicherer Vorschlag kam durch), aber dadurch wurde nie einer generiert. Fix (Commit `d46b86d`): neue `_list_eligible_target_files()` gibt dem Modell die tatsächlich vorhandenen, nicht-geschützten `backend/`-Dateien als Auswahlliste mit. 28/28 bestehende Tests weiterhin grün.
-3. **5. Versuch danach sofort erfolgreich**: Vorschlag `sd-20260908-134938-cbec` → `backend/services/budget_guard.py`, 148/148 Tests im isolierten Worktree bestanden, Telegram-Genehmigungsanfrage verschickt (`telegram_message_id: "6"`).
-4. **Nutzer hat live in Telegram auf "Genehmigen" geklickt** (Poll-Offset ist dabei real von `97368682` auf `97368683` weitergerückt — ein echtes, neues Update wurde verarbeitet, keine Simulation). Trinity hat korrekt reagiert: `auto_approved: false` im Deploy-Eintrag, echter Commit `9eb0e85` auf `feature/3d-builder-xtts-standardstimme`, Bestätigungsnachricht verschickt, `run_supervised.py` hat den kontrollierten Neustart (Exit-Code 75) korrekt abgefangen und sofort neu gestartet — Backend war Sekunden später wieder erreichbar.
-5. Inhaltlich ist der deployte Change trivial (ein Docstring-Kommentar in `budget_guard.py`, ausgelöst durch eine thematisch unpassende Modell-Beschreibung "is_prime-Funktion optimieren" auf eine Datei ohne `is_prime`) — harmlos, aber kein funktionaler Gewinn. Das ist ein separater, bereits aus früheren Zyklen bekannter Qualitäts-Befund (Beschreibung/Zieldatei-Mismatch bei `qwen2.5:14b`), keine Sicherheitslücke — jeder Schritt der Pipeline (Isolation, Tests, Genehmigung, Rollback-Fähigkeit) hat trotzdem korrekt funktioniert.
-
-Nach dem Test: `local_llm.timeout_seconds` zurück auf `40` gesetzt, Backend sauber neu gestartet, Arbeitsbaum wieder clean (nur der committete Prompt-Fix).
-
-### Echter, per Telegram abgelehnter Zyklus (2026-09-08, gleicher Abend)
-
-Zweiter scharfer Durchlauf, diesmal auf Ablehnung angelegt (Nutzer-Anweisung: "ich klicke diesmal Ablehnen"):
-
-1. **Timeout-Wiederholung**: derselbe Timeout-Effekt wie oben trat erneut auf — diesmal sogar bei 90s und 150s noch zu knapp, weil sowohl der Vorschlags-Prompt als auch (bei mehreren Versuchen) die eigentliche Codegen-Antwort von `qwen2.5-coder:14b` auf dieser Hardware spürbar variieren. Schrittweise auf 240s angehoben, danach nach Testende wieder zurück auf 40s.
-2. **Fünf codegen-/test-seitige Fehlschläge vor dem erfolgreichen Versuch** (`test_failed` 1×, `codegen_failed` 4×) — jedes Mal sauber abgefangen: Worktree verworfen, kein Commit, klarer Fehlerstatus, mit `git worktree list` nach jedem Versuch verifiziert. Kein neuer Bug, deckt sich mit der bereits dokumentierten ~3/5-Erfolgsquote von `qwen2.5-coder:14b` bei der Patch-Erzeugung.
-3. **Echter, ungeplanter Härtetest der Crash-Recovery**: mitten in einem Versuch hat der Speicherschutz des Systems den Backend-Prozess automatisch beendet (Ollama belegt beim Laden eines 14B-Modells kurzzeitig ~10-11GB RAM auf dieser 16GB-Maschine, dreimal in Folge ausgelöst — siehe "Bekannte Probleme"). Der dabei verwaiste Worktree (`sd-20260908-142954-2ed1`, Status `codegen_running`) wurde beim nächsten Backend-Start korrekt von `_recover_on_startup()` erkannt und verworfen (`status: discarded_after_crash`) — ein Pfad, der vorher nur unit-getestet war, hier zum ersten Mal live und ungeplant ausgelöst, und korrekt funktioniert.
-4. **Sechster Versuch erfolgreich**: Vorschlag `sd-20260908-144507-ba78` → `backend/services/local_llm_service.py`, 148/148 Tests bestanden, Telegram-Genehmigungsanfrage verschickt (`telegram_message_id: "8"`).
-5. **Nutzer hat live in Telegram auf "Ablehnen" geklickt** (Poll-Offset real von `97368683` auf `97368684` weitergerückt, 10 Sekunden nach der Anfrage). Trinity hat korrekt reagiert: `status: rolled_back`, `rollback.reason: "vom Nutzer abgelehnt"`, **kein Commit** (`git log` unverändert bei `dace88b`), **kein Worktree** übrig, **kein Neustart** (Backend lief mit denselben PIDs durchgehend weiter), Ablehnungs-Bestätigung verschickt.
-
-Damit sind beide menschlichen Entscheidungspfade (Genehmigen UND Ablehnen) real durchgeklickt bestätigt — Block 5 ist vollständig abgeschlossen. `local_llm.timeout_seconds` wieder auf `40` zurückgesetzt, Backend sauber neu gestartet.
-
-### Blockiert — braucht Nutzer-Aktion
-
-Keine offenen Punkte mehr — alle vorherigen Blocker sind erledigt: echte Telegram-Credentials, `run_supervised.py` als Start-Methode, `self_dev.enabled: true`, je 1 echter genehmigter und 1 echter abgelehnter Zyklus.
-
-## Phase 6 — Qualitäts-Gate (Beobachtungszeitraum): abgebrochen (2026-09-08, gegenstandslos geworden)
-
-**Abgebrochen, nicht nur pausiert.** Die 48h-Beobachtung sollte ursprünglich beweisen, dass der automatische 03:30-Job über zwei Nächte unbeaufsichtigt läuft, ohne einen unbehandelten Fehler zu produzieren. Nachdem der 03:30-Job in derselben Session auf Nutzer-Anweisung komplett entfernt wurde (siehe nächster Abschnitt), gibt es nichts Unbeaufsichtigtes mehr zu beobachten — jeder künftige Zyklus braucht ab jetzt ohnehin einen expliziten Befehl. Die Frage, die `ProactiveAgent` nach Ablauf gestellt hätte ("soll autonome Selbstentwicklung dauerhaft aktiviert bleiben?"), passt nicht mehr zum neuen Modell — es gibt keinen "dauerhaft autonomen" Modus mehr, gegen den man das abwägen müsste. Per Nutzer-Anweisung deshalb sauber abgebrochen statt bis zum 2026-09-10 auslaufen zu lassen:
-
-- Neue Funktion `self_optimize.cancel_observation_period()` (`.selfdev/observation.json` wird gelöscht, 2 neue Tests, 162/162 Gesamt-Suite grün) — real ausgeführt, `get_observation_state()` liefert jetzt wieder `None`, keine Frage wird beim 48h-Ablauf mehr gestellt.
-- `self_dev.enabled` bleibt unverändert `true` — das war nie Teil der Beobachtung selbst, sondern schaltet weiterhin nur frei, ob ein manuell ausgelöster Zyklus (`self_dev`-Intent / WS `trigger_self_dev`) die volle Block-5-Pipeline durchläuft oder nur die einfache Analyse.
-- Mechanismus selbst (`start_observation_period()`, `mark_observation_question_asked()`, die Frage in `proactive_agent.py`) bewusst NICHT aus dem Code entfernt — bleibt nutzbar, falls ein künftiger automatisierter Modus wieder einen solchen Beobachtungszeitraum braucht.
-
-### Historie (Zeitraum lief vom Start bis zum Abbruch)
-
-Neuer Mechanismus gebaut (Commit `097d081`, 12 neue Tests, 160/160 Gesamt-Suite grün) statt den Zeitraum nur in dieser Datei zu notieren: `.selfdev/observation.json` hält `started_at`/`asked`/`crash_loop_reverted` fest. `ProactiveAgent` fragt **automatisch und einmalig** über den normalen Voice-/Chat-Kanal, sobald 48h vorbei sind — erwähnt dabei ehrlich, falls in der Zwischenzeit ein Crash-Loop-Rollback nötig war (`run_supervised.py::_revert_deploy()` markiert das best-effort im selben File). Kein Telegram-Versand für diese Frage (bewusst, folgt dem bestehenden Muster: ProactiveAgent-Meldungen laufen immer über Voice/Chat, Telegram bleibt dem transaktionalen Genehmigungsflow vorbehalten).
-
-- **Gestartet:** 2026-09-08, 16:54:55 Uhr (lokal)
-- **Frage fällig ab:** 2026-09-10, 16:54:55 Uhr (lokal) — sobald danach ein Voice-Loop-Zyklus läuft
-- **Bedingung für "kein unbehandelter Fehler":** kein Crash-Loop-Auto-Revert in der Zwischenzeit. Alles andere (einzelne `codegen_failed`/`test_failed`-Versuche, Speicher-bedingte Backend-Neustarts) zählt NICHT als unbehandelter Fehler — die Pipeline hat jeden dieser Fälle bereits nachweislich sauber abgefangen (siehe Phase-5-Abschnitt und "Bekannte Probleme" unten)
-- **Geprüft am 2026-09-08, 22:31 Uhr (lokal):** Zeitraum läuft noch — erst ~5,5 von 48 Stunden vorbei, Frage kommt frühestens 2026-09-10. Kein Grund für eine beschleunigte Version, `.selfdev/observation.json` zeigt `asked: false`, `crash_loop_reverted: false`.
-- **Update 2026-09-08 (Nutzer-Anweisung, gleiche Session):** Der ursprüngliche Plan war, in diesem Fenster den automatischen 03:30-Job unbeaufsichtigt laufen zu lassen, um genau das zu beobachten. Das ist jetzt hinfällig — siehe nächster Abschnitt, der 03:30-Job wurde komplett entfernt. `self_dev.enabled` bleibt zwar `true`, aber es passiert nichts mehr von selbst: die 48h-Uhr tickt weiter (sie hängt nur an `started_at`, nicht am Scheduler) und die Frage kommt trotzdem pünktlich, beobachtet ab jetzt aber realistischerweise nur noch "kein ungeplanter Fehler", nicht mehr "unbeaufsichtigter Nachtlauf funktioniert" — dafür müsste der Nutzer den Zyklus im Beobachtungsfenster mindestens einmal selbst auslösen (Chat/Sprache: "starte Selbstentwicklung", oder WS `type:'trigger_self_dev'`).
-
-## Automatischer 03:30-Job entfernt — Selbstentwicklung nur noch auf Befehl (2026-09-08)
-
-Nutzer-Anweisung (gleiche Session): "alle 3:30 Uhr Selbstverbesserungssachen entfernen, sie sollen auf Befehl gemacht werden." Umgesetzt:
-
-- `backend/main.py`: `_start_scheduler()` (APScheduler, `CronTrigger` 03:30) und `TrinityCore.run_nightly_optimize_job()` sind komplett entfernt — kein APScheduler-Job mehr registriert, `main_async()` startet keinen Scheduler mehr.
-- `TrinityCore.trigger_self_dev_cycle()` macht jetzt beides, was vorher der Nightly Job erledigt hat (erst die einfache `run_nightly_analysis()`-Zusammenfassung fürs `ProactiveAgent`-Voice-Feedback, danach — nur wenn `self_dev.enabled` — die vollständige strukturierte Block-5-Pipeline). Bleibt der einzige Einstiegspunkt, jetzt nur noch manuell erreichbar über:
-  - Neuen Chat-/Sprach-Intent **`self_dev`** (`backend/agents/orchestrator.py`) — Trigger-Phrasen u.a. "starte Selbstentwicklung", "prüf dich selbst", "such nach Verbesserungen". Läuft wie `builder` nicht-blockierend über einen Hintergrund-Thread (`process_turn()` in `main.py`).
-  - Den bereits bestehenden rohen WS-Auslöser `type:'trigger_self_dev'` (unverändert).
-- `backend/services/self_optimize.py`, `backend/services/graph_state_service.py`: Docstrings/Graph-Label ("nightly 03:30" → "auf Befehl") aktualisiert, damit nichts mehr fälschlich einen automatischen Nachtlauf behauptet.
-- `TRINITY_Zieldatei.md` (die kanonische Prioritäts-/Zieldatei) an zwei Stellen korrigiert (Stack-Tabelle "Scheduler", Block-3-Pflicht-Feature) — sonst hätte die Datei künftigen Claude-Code-Sessions weiterhin einen 03:30-Job als Pflicht-Feature vorgeschrieben und die gerade getroffene Nutzer-Entscheidung wieder rückgängig gemacht. `CLAUDE.md` bewusst NICHT angefasst (die Datei markiert sich selbst als "nicht ändern") — die dort stehende veraltete DoD-Zeile "SelfOptimizeService + Nightly Job 03:30" bitte bei Bedarf manuell korrigieren.
-- 160/160 Backend-Tests weiterhin grün, `classify_intent()` manuell gegen 9 Beispielsätze verifiziert (inkl. Kollisions-Check: "starte selbstentwicklung" muss vor dem sehr generischen `windows`-Schlüsselwort "starte" greifen — `self_dev` ist deshalb bewusst vor `windows` im `INTENT_KEYWORDS`-Dict einsortiert).
-- **Nebenwirkung, siehe Phase-6-Abschnitt oben:** die laufende 48h-Beobachtung wird dadurch keinen unbeaufsichtigten Nachtlauf mehr beobachten können, da keiner mehr automatisch stattfindet — die Zeitmessung selbst (`started_at` in `.selfdev/observation.json`) ist davon unberührt und läuft normal weiter.
-
-## Phase 7 — Block Voice & Stimme (Zieldatei_v2.md): abgeschlossen (2026-09-09)
-
-Alle drei Teile real getestet — mit echtem Mikrofon (G435 Wireless Gaming Headset), echtem laufendem Backend, echter Sprache. Kein Feature wurde als "fertig" markiert ohne echte Hardware-Verifikation; zwei Live-Testläufe sind dabei tatsächlich fehlgeschlagen (leeres Ergebnis, siehe unten) und wurden als Fehlschlag dokumentiert statt beschönigt, bevor ein dritter Lauf echte, brauchbare Daten lieferte.
-
-### 7.1 — Voice-Loop stabilisieren
-
-**XTTS GPU/ROCm (real gemessen, kein Rätselraten):** `torch` ist auf dieser Maschine ein reiner `+cpu`-Build (`torch.cuda.is_available()` → `False`, 0 Geräte, kein `torch.version.hip`) — PyTorch hat unter Windows keine offiziellen ROCm/HIP-Wheels für AMD-GPUs. Das gilt UNABHÄNGIG davon, dass Ollama dieselbe RX 6800 XT sehr wohl komplett im VRAM nutzt (`ollama ps` zeigt `size_vram` = volle Modellgröße) — Ollama bringt seinen eigenen, separaten HIP-Runtime mit, das hat mit dem venv-PyTorch nichts zu tun. `tts_service.py::_select_device()` erkennt das automatisch zur Laufzeit (kein Hardcoding) und fällt auf CPU zurück — dieser Teil des Codes existierte schon vorher korrekt, wurde hier nur real verifiziert statt nur gelesen.
-
-**Echter CPU-Latenz-Benchmark** (`TTS.api`, Modell einmalig geladen in 39,1s, danach zwei Synthese-Durchläufe je Textlänge):
-
-| Text | Länge | Synthese | Audio-Länge | Faktor |
-|---|---|---|---|---|
-| Stufe-1-Stil ("Kurz gesagt, ja...") | 42 Zeichen | 9,2–12,4s | ~5-6s | ~2,0x |
-| Stufe-2-Stil (voller Absatz) | 182 Zeichen | 20,3–23,6s | ~10-11s | ~2,0x |
-
-Realtime-Faktor ~2x auf dieser CPU heißt: XTTS braucht etwa doppelt so lange wie die entstehende Audiolänge — eine "sofortige" Stufe-1-Antwort würde real 9-12 Sekunden auf den ersten Ton warten lassen. CLAUDE.md warnt selbst schon vor genau diesem Fall ("CPU-Fallback ist zu langsam für Echtzeit-TTS"). Dem Nutzer mit den echten Zahlen vorgelegt (siehe Session) — Entscheidung: **`tts.engine` bleibt vorerst `pyttsx3`** (schnell, real im 5-Zyklen-Test unten bestätigt), XTTS-Code komplett einsatzbereit und unverändert vorhanden (Engine, VRAM-Kopplung, Referenz-Audio-Erkennung), nur eben nicht Standard. `tts.device` in `config/settings.json` von `cuda` auf `cpu` korrigiert (spiegelt jetzt Realität statt Wunsch).
-
-**Wake-Word "hey_jarvis" — ein echter Bug gefunden und gefixt:** `openwakeword` war im venv gar nicht installiert; nach Installation schlug `Model(wakeword_models=["hey_jarvis"])` mit `ModuleNotFoundError('tflite_runtime')` fehl — die Bibliothek versucht standardmäßig zuerst das tflite-Backend, das unter Windows/Python 3.11 hier nicht verfügbar ist (onnxruntime dagegen schon, war schon Teil des Stacks). Fix: `inference_framework="onnx"` explizit gesetzt, Modelldateien werden jetzt außerdem automatisch heruntergeladen (`openwakeword.utils.download_models()`, idempotent — prüft pro Datei erst auf Existenz, kein Netzwerk-Call mehr sobald einmal lokal). Zusätzlich eine Cooldown-Sperre (`REARM_SECONDS=2.0`) ergänzt, da ein einzelnes gesprochenes Wake-Word sonst mehrere aufeinanderfolgende 80ms-Frames über der Schwelle hält und mehrfach auslösen würde. **Ohne diesen Fix hätte das gesprochene Wake-Word nie funktioniert, unabhängig von jeder Mikrofon-Kalibrierung** — Win+J war bis jetzt der einzige tatsächlich funktionierende Einstieg.
-
-Live-Test (drittes Attempt, erste zwei liefen ins Leere — siehe unten): 3 Signaltöne, 20s Fenster, Nutzer sagt real "Hey Jarvis" 3x. Ergebnis: **3 von 3 Erkennungen** (t=3,0s Score 0,50 · t=5,8s Score 0,71 · t=8,6s Score 0,79; höchster je gesehener Rohscore im Fenster 0,997), sauber entprellt (kein doppeltes Feuern pro Zuruf).
-
-**Mikrofon-Kalibrierung — zwei fehlgeschlagene Läufe, dann ein sauberer:**
-1. 1. Versuch: Skript direkt nach der Chat-Nachricht gestartet, ohne auf echte Nutzer-Präsenz zu warten → Stille- und Sprache-Phase identisch (RMS 0,000015 beide), Wake-Word-Score durchgehend 0,000 → als Fehlschlag erkannt und gemeldet statt interpretiert, Ursache: keine echte Sprache im Aufnahmefenster.
-2. 2. Versuch (Nutzer diesmal real anwesend): plausiblere, aber noch verrauschte Werte (ein Transienten-Spike ~0,35 in BEIDEN Phasen, vermutlich Beep-Nachklang/Treiber-Latenz) — als weiterhin nicht belastbar eingestuft statt eine Schwelle daraus abgeleitet.
-3. 3. Versuch: sauber. Stille RMS=0,000305 (max 0,00296), Sprache RMS(gesamt)=0,020816 (max 0,217651), Sprache 30ms-Frame-Perzentile p30=0,000084 / p70=0,012028.
-
-Daraus abgeleitet (geometrisches Mittel aus Stille-Maximum und Sprache-p70 als Faustregel, mit Sicherheitsabstand in beide Richtungen): `stt.energy_threshold` **0,02 → 0,006**, `stt.interrupt_energy_threshold` **0,035 → 0,01**. Wichtiger Befund dabei: der alte Standardwert 0,02 lag SELBST ÜBER dem gemessenen p70 der echten Sprache (0,012) — mit dem alten Wert hätte ein spürbarer Teil normaler Sprache die Aufnahme nie zuverlässig ausgelöst. Nebenbefund aus dem folgenden 5-Zyklen-Test: der niedrigere Schwellwert macht die Aufnahme empfindlicher für kurze, folgenlose "Fehlstarts" (z.B. durch Bewegungsgeräusche) — diese wurden im Test 2x beobachtet, liefen aber jedes Mal sauber und ohne Fehler in einen leeren Transkript-Fall statt eine falsche Antwort zu erzeugen (bestehende Sicherung, kein neuer Bug).
-
-Neu: `stt.vad_threshold` (Default 0,5, = faster-whisper/Silero-Bibliotheksstandard) — vorher hartkodiert `vad_filter=True` ohne einstellbaren Wert, jetzt über `vad_parameters={"threshold": ...}` echt durchgereicht (`STTService.transcribe()`).
-
-**5 aufeinanderfolgende Voice-Zyklen — real, mit echtem Backend + echtem Mikrofon, KEIN Text-Ersatz:**
-
-| # | Nutzer sagt | Intent | Antwort (gekürzt) |
-|---|---|---|---|
-| 1 | "Kannst du mich gerade hören?" | chat | "Ja, ich kann dich hören..." |
-| 2 | "...Fakten über die Firma GIGAS Nutrition..." | chat | 4 Stichpunkte |
-| 3 | "...5 Beispielsorten...Proteinpulver..." | chat | 5 Geschmacksrichtungen |
-| 4 | "Kannst du mir bitte den Calculator öffnen?" | windows | "Calculator geöffnet." + **echter** `calc.exe`-Start bestätigt |
-| 5 | "Dann kannst du den Calculator auch wieder schließen." | chat | "...der Calculator wurde geschlossen." |
-
-Zustandsfolge pro Zyklus durchgehend `listening → thinking → speaking → idle → listening` (Zyklus 4 einstufig, da `windows`-Intent laut Two-Stage-Regel keine zweite Stufe bekommt — korrekt so), danach lief der Loop unverändert weiter (`listening` als letzter Eintrag). **Null `[ERROR]`-Zeilen, genau eine erwartete `[WARNING]`** (fehlender Anthropic-Key, bekannt) im kompletten `logs/trinity.log` dieser Session. Ehrlicher Nebenbefund, kein Voice-Bug: Zyklus 5 zeigt, dass Trinity über den normalen `chat`-Pfad (nicht den deterministischen `windows`-Intent) confabuliert haben könnte — `WindowsAgentService` hat gar keine `close_app()`-Fähigkeit, das LLM hat das Schließen trotzdem verbal bestätigt, ohne dass etwas passiert ist. Vorbestehende Grenze des Keyword-Intent-Systems (der Chat-Pfad hat kein "wurde wirklich ausgeführt"-Wissen), keine Regression, aber ein Vertrauens-relevanter Befund für einen persönlichen Assistenten — hier nur dokumentiert, nicht gefixt (kein `close_app` zu bauen war nie Teil dieses Auftrags, und mehr Verb-Erkennung im Intent-Classifier ist ein Orchestrator-Thema, nicht Phase 7).
-
-### 7.2 — XTTS Stimme
-
-- `tts.engine` primär `pyttsx3` (Nutzer-Entscheidung nach den echten Latenzzahlen oben), Fallback-Kette im Code unverändert `xtts → pyttsx3 → still`.
-- **Referenz-Audio-Auto-Erkennung neu**: liegt `electron/assets/voices/reference.wav`, wird sie jetzt automatisch fürs Stimm-Klonen genutzt, auch ohne dass `tts.speaker_wav` in `settings.json` gesetzt ist (`DEFAULT_REFERENCE_WAV` in `tts_service.py`) — ein explizit gesetzter Pfad hat weiterhin Vorrang. Aktuell liegt dort nur `.gitkeep`, also greift real der bestehende Fallback auf die vortrainierte Stimme "Ana Florence" — kein Fehler, genau wie gefordert.
-- **VRAM-Management neu** (`TTSService._select_device()`/`_maybe_swap_device()`, `LocalLLMService.has_loaded_models()`): XTTS weicht auf CPU aus, sobald Ollama laut `/api/ps` ein Modell geladen hat, und wechselt bei jedem `speak()`-Aufruf neu (nicht nur beim ersten Laden) automatisch zurück, sobald Ollama wieder frei ist. **Ehrlich:** auf dieser Maschine aktuell ein reiner No-Op, weil XTTS mangels GPU-Backend sowieso immer auf CPU läuft (siehe 7.1) — die Logik ist aber real gegen Mocks getestet (`test_tts_service.py`) und bereit für den Tag, an dem GPU-Beschleunigung hier tatsächlich möglich wird.
-
-### 7.3 — Game Modus
-
-Neuer `backend/services/game_mode_service.py` + Verdrahtung in `main.py` (`_enter_game_mode()`/`_exit_game_mode()`, neuer `_game_mode_loop()`-Task, 30s-Intervall via `game_mode.check_interval_seconds`). Erkennung bewusst über "bekannter Prozess ist das Vordergrundfenster" (`GetForegroundWindow` + `psutil`) statt pixelgenauem Fullscreen-Vergleich — deckt auch das heute übliche Borderless-Fullscreen ab, `is_fullscreen()` liefert trotzdem einen best-effort Zusatzwert fürs Logging. `game_mode.process_list` in `settings.json` vorbelegt (Steam, Elden Ring, CS2, Valorant, League of Legends, Fortnite, Cyberpunk 2077 — Startauswahl, erweiterbar).
-
-Bei Erkennung: `LocalLLMService.unload_all()` ruft `ollama stop` für jedes laut `/api/ps` geladene Modell auf (es gibt keinen `stop --all`-Befehl, siehe `ollama --help` — deshalb Liste holen + einzeln stoppen), Voice Loop pausiert (`_game_mode_active`-Flag, `_loop()` überspringt Zyklen statt sie auszuführen), Wake-Word übernimmt als einziger Spracheinstieg, Telegram-Polling läuft unverändert weiter (war schon vorher unconditional, keine Änderung nötig). Beim Verlassen: `LocalLLMService.warm_up()` lädt das primäre Modell proaktiv vor (`POST /api/generate` mit `keep_alive` ohne `prompt` — lädt laut echtem Test gegen die echte Ollama-API nur, generiert nichts), Wake-Word aus, Loop läuft von selbst weiter. Beide Übergänge sprechen eine kurze Ansage ("Game Modus aktiv." / "Ich bin wieder da.").
-
-Echt (nicht nur unit-getestet) verifiziert: `ollama ps`/`ollama stop`/`POST /api/generate` mit `keep_alive` ohne `prompt` gegen die echte lokale Ollama-Instanz — Modell lud (`done_reason: "load"`), erzeugte keinen Text, `ollama stop` leerte `ollama ps` danach vollständig. **Ehrlich offen:** kein Ende-zu-Ende-Lauf mit einem tatsächlich laufenden Vollbild-Spiel — das hätte bedeutet, extra ein Spiel zu starten, nur für diesen Test. Awaiting-Symmetrie-Bug vermieden und getestet: läuft `voice_loop.enabled=false` (Wake-Word ist dann der EINZIGE dauerhafte Einstieg), lässt `_enter_game_mode()`/`_exit_game_mode()` den Wake-Word-Listener bewusst unangetastet, statt ihn beim Verlassen des Spiels versehentlich abzuschalten.
-
-### Neue Tests
-
-58 neue Tests (162 → 220, alle grün): `test_wake_word.py`, `test_stt_service.py`, `test_tts_service.py`, `test_game_mode_service.py`, `test_main.py` (neu — erste direkte Tests für `TrinityCore`-Orchestrierung, bisher nur indirekt über andere Services abgedeckt), plus Erweiterung von `test_local_llm_service.py` um `has_loaded_models()`/`unload_all()`/`warm_up()`.
-
-### Nebenbei gefunden und gefixt
-
-- `budget_guard.py`-Docstring behauptete "Optimiert die is_prime-Funktion für bessere Effizienz" — Überbleibsel eines früheren, thematisch fehlgeleiteten Selbstentwicklungs-Deploys (siehe Phase-5-Abschnitt oben), diese Datei hat gar keine `is_prime`-Funktion. Entfernt.
-
-### Offen / dem Nutzer zur Entscheidung vorgelegt
-
-- **`self_dev.enabled` widerspricht TRINITY_Zieldatei_v2.md**: die Zieldatei (Zeile "Aktueller Stand") weist an, `self_dev.enabled: false` zu setzen ("zurückgestellt bis ein dauerhaft laufender PC verfügbar ist"), die echte `config/settings.json` hat weiterhin `true` stehen (unverändert seit Phase 5/6). War nicht Teil des Phase-7-Auftrags — bewusst nicht selbst umgeschaltet, da das ein sicherheitsrelevanter Autonomie-Schalter ist, dem Nutzer aber ausdrücklich zur Entscheidung vorgelegt (siehe Session).
-
-## Phase 8 — Block Builder Modus (Zieldatei_v2.md): Kern fertig, ein Punkt offen
-
-### 8.1 — Builder in Electron integrieren
-
-**Architektur-Wechsel gegenüber Block 4** (real begründet, nicht nur behauptet): der alte Builder lief als komplett eigenständiger Electron-Prozess (`trinity-builder.js`, eigenes `BrowserWindow`, Three.js). Die Zieldatei wollte diesmal explizit "kein neues Fenster, kein zweites BrowserWindow" — also entfernt (`git rm`): `trinity-builder.js`, `renderer/builder.html`, `renderer/builder.js`, `renderer/builder3d.js` + `.bundle.js`, `electron/test/trinity-builder.test.js`, die `three`/`esbuild`-Abhängigkeiten aus `package.json` (Nebeneffekt: `npm audit` jetzt 2 statt 3 Schwachstellen). Ersetzt durch einen zweiten Modus im BESTEHENDEN Haupt-HUD-Fenster: `main.js` resized dasselbe Fenster (420×620 Chat ↔ 1200×760 Builder) statt ein zweites zu öffnen, `index.html`/`app.js`/`builder-view.js` (neu) blenden die Chat- bzw. Builder-Ansicht per CSS-Opacity/Transform-Transition (600ms `cubic-bezier(.4,0,.2,1)`, wie verlangt) über/aus. Ehrlich: Windows animiert `BrowserWindow.setSize()` selbst nicht (das ist laut Electron-Doku nur auf macOS wirksam) — der Größensprung ist hart, der "kollabiert/entfaltet"-Effekt kommt ausschließlich aus der CSS-Transition der Inhalte, nicht aus einer animierten Fenstergröße.
-
-Win+B schaltet um (`toggle-builder` IPC statt Prozess-Spawn), "Trinity, öffne/schließe Builder" (Sprache/Chat) ebenso — beide Richtungen real getestet (siehe unten). `builder.enabled` in settings.json bleibt der Killswitch (Regel 9), jetzt in `main.js` selbst geprüft statt in einem eigenen Prozess.
-
-### 8.2 — Node Graph
-
-vis-network 9.1.9 via CDN (`cdn.jsdelivr.net`, Version gepinnt) — kein npm-Install, wie verlangt. CSP in `index.html` erlaubt dafür genau `'self' https://cdn.jsdelivr.net` als `script-src` statt eines pauschalen `default-src 'none'` wie bei den anderen drei Fenstern (bewusste, eng benannte Ausnahme, real per Test abgesichert dass kein anderer Host durchrutscht, siehe `electron/test/builder-mode.test.js`). Node-Typen exakt wie vorgegeben: Agent=Hexagon/#00d4ff, Service=Kreis/#0088cc, Modell=Dreieck/#9184d9, Speicher=Quadrat/#7fd6a8 (vis-network-Shapes `hexagon`/`dot`/`triangle`/`square`) — die bestehenden `bucket`/`type`-Felder aus `graph_state_service.py` passten dafür schon exakt, keine Backend-Datenmodell-Änderung nötig. Drag&Drop-Positionen persistent in `memory/builder_graph.json` (`BuilderService.save_graph()`, gemergt statt ersetzt). Fluss-Animation für aktive Kanten: vis-network hat kein eingebautes Partikel-Feature, per `afterDrawing`-Hook + 50ms-Timer ein kleiner wandernder Punkt entlang jeder `state:"active"`-Kante (Standard-Community-Pattern für dieses Problem).
-
-**Ein echter, per Playwright/CDP gegen die tatsächlich laufende Electron-App gefundener und gefixter Bug:** `#builder-layout` (CSS Grid mit `grid-template-columns`) hatte keine `grid-template-rows` gesetzt — die einzige implizite Zeile sizte sich nach der Content-Höhe des höchsten Kindes (der Service-Liste, ~2170px bei 22 Nodes), nicht nach der verfügbaren Fensterhöhe (~713px). Der vis-network-Container wurde auf diese Höhe mitgezogen, der Graph rendert dann weit unterhalb des sichtbaren Fensters — **komplett leer aussehend, ohne jeden Fehler in der Konsole.** Fix: `grid-template-rows: minmax(0, 1fr)`. Ohne dieses reale Durchklicken (nicht nur Code-Lesen) wäre dieser Bug nicht aufgefallen.
-
-**Zwei weitere echte Bugs beim Live-Test der Toggle-Funktion gefunden:**
-1. `asyncio.Event.set()` ist nicht thread-sicher — `_handle_toggle_node()` läuft in einem Hintergrund-Thread (damit die blockierende TTS-Bestätigung den WebSocket-Handler nicht aufhält), rief aber `self._graph_wake.set()` direkt auf. Der Weckruf kam beim Event-Loop nicht zuverlässig sofort an — der frische Graph-Snapshot erschien trotzdem, aber erst nach dem regulären 5s-Timeout statt sofort (real mit einem rohen WebSocket-Testskript auf ~4s Verzögerung vermessen). Fix: neue `TrinityCore._wake_graph_loop()` nutzt `loop.call_soon_threadsafe()`, an beiden Aufrufstellen (`builder_mode`-Handler + `_handle_toggle_node`) vereinheitlicht.
-2. `GraphStateService._nodes()` rief `/api/tags` bei Ollama ZWEIMAL separat auf (einmal für den Erreichbarkeits-Check, einmal für die Liste gepullter Modelle) — auf dieser Maschine real ~2,2s JEDER Aufruf, zusammen fast 4,5s zusätzliche Latenz bei jedem Snapshot. Fix: neue `_fetch_ollama_tags()` holt beides mit einem einzigen Request. Nach beiden Fixes zusammen: Toggle-Klick bis sichtbarer Status-Wechsel im Detail-Panel real ~2s (verbleibende Zeit ist der eine, jetzt einzige, echte Ollama-Request — keine weitere Code-Ursache).
-
-### 8.3 — Builder Service
-
-Neuer `backend/services/builder_service.py` — baut bewusst auf `GraphStateService` auf statt dessen Node-Ermittlung zu duplizieren (`get_graph()` delegiert an `graph_state.snapshot()`, überlagert dann gespeicherte Positionen + `enabled`/`toggleable`-Flags). `toggle_node()` schreibt echt in `config/settings.json` UND wendet die Änderung, wo sicher möglich, sofort auf die laufende Instanz an (`_apply_live`): `wake_word_service` (inkl. echtem `start()`/`stop()`-Aufruf), `proactive_agent`, `self_dev`, `game_mode` wirken **sofort ohne Neustart** — real getestet (siehe unten). `local_llm_service`/`voice_loop` bleiben ehrlich "wirkt erst nach Neustart" (laufende Requests bzw. der Endlosloop-Thread selbst sind nicht ohne größere Thread-Lifecycle-Änderungen sicher live umschaltbar) — die Bestätigungsnachricht sagt das auch so.
-
-`GraphStateService` um vier vorher unsichtbare, aber real existierende Nodes ergänzt: `proactive_agent`, `self_dev` (Agenten), `voice_loop`, `game_mode` (Services) — plus `control_service` (neu, siehe 8.4). WS-Push-Intervall von 12s auf 5s reduziert (Zieldatei 8.3.12).
-
-**Echter End-to-End-Test** (echtes Backend + echte, per Playwright/CDP an die tatsächlich laufende Electron-App angebundene Steuerung — `chromium.connect_over_cdp()` gegen `--remote-debugging-port`, da Electron-Support in Playwrights Python-Bindings fehlt, wohl aber generisches CDP): Graph zeigt alle 22 echten Nodes mit korrekten Formen/Farben (Screenshot), Klick auf "Game Modus" öffnet das Detail-Panel mit echten Daten ("ACTIVE · 9 bekannte Prozesse"), Klick auf "DEAKTIVIEREN" schreibt echt `game_mode.enabled: false` in `config/settings.json`, Trinity bestätigt es im Chat-Verlauf UND per Sprache ("Game Modus deaktiviert."), das Detail-Panel aktualisiert sich auf "IDLE"/"AKTIVIEREN". Mehrfach in beide Richtungen wiederholt.
-
-### 8.4 — PC-Steuerung
-
-Neuer `backend/services/control_service.py` — bewusst kein Duplikat von `WindowsAgentService`: `focus_window()`/`start_app()` delegieren größtenteils dorthin (bzw. an eine neue, nutzer-editierbare `config/apps.json` für App-Namen), nur `open_browser()` (Standard-Browser des Nutzers, `os.startfile`) und `open_file()` sind echte neue Fähigkeiten — bewusst getrennt von `WindowsAgentService.open_browser()` (das bleibt Trinitys eigener, sichtbarer Playwright-Automatisierungs-Browser für andere Zwecke, unverändert). Zwei neue LLM-Parser-Aktionen `open_file`/`open_url` ergänzt, bestehende `open_app`/`switch_window`-Aktionen laufen jetzt über `ControlService` statt `WindowsAgentService` direkt (mit Rückfall auf `WindowsAgentService`, falls kein `control_service` übergeben wurde — Rückwärtskompatibilität für Aufrufer/Tests ohne den neuen Parameter).
-
-**Echt getestet** (nicht nur Unit-Test): "Trinity, öffne Brave" über die echte Chat-Eingabe im echten Electron-Fenster → echter `brave.exe`-Prozess lief (mehrere Subprozesse, typisch für Chromium) — DoD nennt "öffne Chrome", das ist auf dieser Maschine nicht installiert (bestätigt: weder Registry-App-Path noch Programmdateien vorhanden), Brave als real vorhandener Ersatz verwendet. `focus_window()`/`switch_to_window()` ist unverändert der bereits aus Block 3 bekannte, echt genutzte Code (nur jetzt zusätzlich über `ControlService` erreichbar) — DoD nennt "wechsle zu Obsidian", auch das ist auf dieser Maschine nicht installiert (nur der Vault-Ordner existiert, keine Obsidian.exe) — die Fokus-Fähigkeit selbst wurde stattdessen real genutzt, um nach einem Test-Zwischenfall (siehe unten) den Fokus auf ein echtes, laufendes Fenster zurückzuholen.
-
-**Wichtiger Vorfall während des Live-Tests:** Auf der Test-Maschine lief währenddessen tatsächlich eine Partie *War Thunder* (`aces.exe`, aktiver Vordergrund-Fokus, mitten im Gefecht laut Fenstertitel "In der Schlacht"). Die App-Start-/Fokus-Tests (Notepad, Brave, Rechner) haben dieser laufenden Partie zwischenzeitlich den Fokus entzogen — bemerkt, sobald `win32gui.GetForegroundWindow()` "War Thunder - In der Schlacht" statt des erwarteten Electron-Fensters zeigte. Sofort reagiert: Notepad wieder geschlossen, Fokus per `focus_window()` zurück auf War Thunder gesetzt, alle weiteren live-desktop-verändernden Tests (insbesondere ein geplanter echter Game-Modus-Test) abgebrochen und dem Nutzer zur Entscheidung vorgelegt statt eigenmächtig weiterzumachen. **Das ist zugleich der lebende Beweis, warum Phase 7.3 (Game Modus) existiert** — genau dieses Szenario (Trinity/Hintergrund-Aktivität stört eine laufende Partie) soll er verhindern; `aces.exe`/War Thunder steht bislang nicht in `game_mode.process_list`.
-
-### Neue Tests
-
-`test_builder_service.py`, `test_control_service.py`, `test_graph_state_service.py` (neu — erste Unit-Tests für einen bisher nur real/Playwright-verifizierten Service), Erweiterungen von `test_orchestrator.py` (Builder-Open/Close-Erkennung, ControlService-Routing) und `test_main.py` (`_wake_graph_loop`-Thread-Sicherheit). `electron/test/builder-mode.test.js` (neu, ersetzt `trinity-builder.test.js`) — CSP-Allowlist, keine verbliebenen Fenster-Referenzen, gehärtete `webPreferences`, minimale Preload-Fläche. 268 Python-Tests (260 vorher + 8 neue in test_main/test_orchestrator, plus 3 neue Dateien mit weiteren Fällen) und 57 JS-Tests, alle grün.
-
-### Offen
-
-- ~~Game Modus nie mit einem echten laufenden Spiel Ende-zu-Ende getestet~~ **2026-09-12 real vom Nutzer getestet: "einwandfrei funktioniert"** — siehe Phase 11.
-- ~~Win+B als tatsächlicher globaler Hotkey konnte in dieser Sitzung nicht scharf getestet werden~~ **2026-09-12 real vom Nutzer getestet**: `Super+B` funktioniert weiterhin nicht, der neue `Alt+B`-Fallback (Block B3) hingegen schon — siehe Phase 11. Der Builder-Graph selbst ist seit Phase 11 Block D wieder ein echter, drehbarer 3D-Raum (Nutzer-Wunsch, `vis-network` durch `ForceGraph3D` ersetzt).
-- `builder-link`-Button im Chat blendet sich nicht aus, wenn `builder.enabled: false` ist (nur Win+B/`resize-for-builder` sind serverseitig in `main.js` dagegen abgesichert) — bei deaktiviertem Feature würde ein Klick die Builder-Ansicht im noch-kleinen Chat-Fenster beengt anzeigen statt gar nicht zu reagieren. Kosmetisch, nicht sicherheitsrelevant, nicht gefixt (hätte eine weitere IPC-Route gebraucht, um den Renderer den Enabled-Status wissen zu lassen). **Korrektur 2026-09-26:** inzwischen erledigt — `get-builder-enabled` (IPC) / `isBuilderEnabled()` in `preload.js`, im Code geprüft.
-
-## Phase 9 — Block Lokales Routing (Zieldatei_v2.md): abgeschlossen (2026-09-09)
-
-### 9.1/9.2 — Routing-Erweiterung + zweites lokales Modell
-
-`ModelRouter` komplett neu geschrieben: `llm_routing` in `config/settings.json` ist jetzt die einzige Konfigurationsstelle (9.1.2) — Werte sind echte Modellnamen (z.B. `"reasoning": "deepseek-r1:14b"`), plus der Sonderwert `"claude"` für research/complex. Eingebaute Code-Defaults (`ModelRouter.__init__`) füllen fehlende Einträge sinnvoll auf (z.B. `code` → Code-Modell), damit ein leeres/älteres `llm_routing` nicht plötzlich alles auf Qwen umlenkt — settings.json-Werte gewinnen aber immer. Fallback-Kette ist jetzt zielabhängig (9.1.3 generisch: Ziel → anderes lokales Modell → Claude; 9.3.12 Sonderfall Code: Ziel → Qwen → Claude erst ganz am Ende; research/complex: Claude zuerst, bei Fehler lokal weiter statt aufzugeben). Alle drei Modelle (qwen2.5:14b, deepseek-r1:14b, qwen2.5-coder:14b) waren bereits gepullt (siehe Phase 7), kein `ollama pull` nötig.
-
-Neue Klassifikation `classify_task_type()` (orchestrator.py, gleiche reine-Keyword-Heuristik wie `classify_intent()`) ordnet jede `chat`-Nachricht einer `llm_routing`-Kategorie zu (reasoning/decision/research/complex/default) — Stufe-1-Sofortantworten bleiben davon unberührt und laufen immer über `task_type="quick"` (Qwen), siehe nächster Abschnitt warum das wichtig ist. `logs/tokens.json` bekommt jetzt für JEDEN erfolgreichen lokalen Aufruf einen Eintrag (vorher nur Claude) — echte Ollama-Token-Zahlen (`prompt_eval_count`/`eval_count`, real gegen die laufende Instanz verifiziert), nicht geschätzt.
-
-**Realer Fund, der zu einer echten Verhaltensänderung geführt hat:** auf dieser 16GB-Karte passt jeweils nur EIN 14B-Modell gleichzeitig ins VRAM (~15GB pro Modell, seit Phase 8 bekannt). Stufe 1 läuft immer über Qwen — das verdrängt bei einer reasoning/decision/research/complex-Frage genau das Modell, das Stufe 2 gleich braucht, und erzwingt dort einen Kaltstart. Real gemessen: eine "warum"-Frage sollte DeepSeek nutzen, aber DeepSeek-Kaltstart hat den 40s-Timeout real ZWEIMAL hintereinander überschritten (auch nachdem DeepSeek zwischenzeitlich manuell vorgewärmt wurde — die dazwischenliegende Stufe-1-Qwen-Antwort hat es wieder verdrängt) und ist beide Male auf Qwen zurückgefallen. Zwei Stufen wären damit LANGSAMER als eine einzelne, korrekt geroutete Antwort. Fix: `_should_two_stage()` prüft jetzt zusätzlich `classify_task_type()` — nur noch "default"-Fragen (der Normalfall: einfache Chat-Nachrichten) bleiben zweistufig, reasoning/decision/research/complex bekommen eine einzelne, direkt ans richtige Modell geroutete Antwort ohne den verdrängenden Qwen-Sofort-Aufruf davor. Das ist eine bewusste Abweichung von CLAUDE.md's ursprünglicher "Two-Stage aktiviert bei task_type research/decision/code"-Zeile (die zudem schon durch die Phase-1-Änderung "gilt für JEDE Nachricht" überholt war) — auf der tatsächlich vorhandenen Hardware ist die Reihenfolge genau umgekehrt sinnvoll. Real mit allen vier Kategorien gegen das echte, laufende Backend verifiziert (siehe Testprotokoll unten).
-
-### 9.3 — Code-Modell (VRAM-Gate)
-
-`ModelRouter._code_model_vram_ok()` prüft vor jedem Ladeversuch über Ollamas eigene `/api/ps`-Antwort (`size_vram` je geladenem Modell, aufsummiert — kein externes GPU-Tool nötig, `rocm-smi` ist unter Windows in diesem Projekt ohnehin nicht verfügbar, siehe Phase 7) ob real genug VRAM frei erscheint. Schwellwerte (`total_vram_gb`, `estimated_model_vram_gb`, `vram_safety_margin`) konfigurierbar statt hartkodiert. **Ein reiner Rechenfehler beim ersten Entwurf gefunden und gefixt:** mit `vram_safety_margin: 0.9` hätte selbst ein komplett leeres VRAM (0 belegt) das Code-Modell nie bestanden (15GB geschätzter Bedarf > 16GB×0.9=14.4GB Budget) — durch den existierenden Regressionstest `test_code_task_type_routes_to_code_model_and_never_reaches_claude` sofort aufgefallen, auf `0.95` korrigiert (15GB ≤ 16GB×0.95=15.2GB, knapp aber korrekt).
-
-**Real gegen die echte Ollama-Instanz verifiziert, beide Richtungen:** mit bereits geladenem Qwen (VRAM knapp) wich eine Code-Anfrage korrekt direkt auf das schon warme Qwen aus (`Code-Modell übersprungen (enabled=True, VRAM ok=False) — weiche auf qwen2.5:14b aus`, aus dem echten Log) statt einen aussichtslosen Coder-Kaltstart zu versuchen. Nach `ollama stop` beider Modelle (VRAM komplett frei) hat dieselbe Art Anfrage korrekt `qwen2.5-coder:14b` geladen und genutzt.
-
-### 9.4 — Kosten-Tracking
-
-`token_log.weekly_report()` (neu) berechnet aus `logs/tokens.json`: Anfragen lokal vs. API, Prozentsatz, geschätzte Ersparnis (echte lokale Token-Zahlen × Claude-Preistabelle, EUR-Umrechnung über einen konfigurierbaren festen Kurs `budget.usd_to_eur_rate` — keine Live-Wechselkurs-Abfrage für eine grobe Schätzung). `TrinityCore.send_weekly_cost_report()` verschickt das Ergebnis per Telegram, ausgelöst freitags 18:00 über einen neuen, bewusst schmal geschnittenen APScheduler-Job (`_start_cost_report_scheduler`) — **explizit NICHT derselbe Kategorie wie der am 2026-09-08 entfernte 03:30-Selbstentwicklungs-Job**: dieser hier verändert nie Code, deployt nichts, liest nur und verschickt eine Nachricht. `handle_briefing()` (weiterhin ein Stub, echtes Morning Briefing bleibt zurückgestellt) hängt denselben Bericht jetzt an seine Antwort an (9.4.16) — dadurch jederzeit per "was steht heute an" testbar, nicht nur freitags.
-
-**Echt getestet:** `send_weekly_cost_report()` mit dem echten `TrinityCore` gegen die echte `config/settings.json` aufgerufen — eine echte Telegram-Nachricht ("Diese Woche: 15 Anfragen lokal (100%), 0 API-Calls, ~€0.03 gespart.") kam im echten Chat an. Testdaten danach aus `logs/tokens.json` wieder entfernt, damit der reale Wochenbericht des Nutzers nicht durch diese Sitzung verfälscht wird.
-
-### Reales End-to-End-Testprotokoll (echtes Backend, echtes Ollama, kein Mock)
-
-| Nachricht | Erwartete Kategorie | Tatsächliches Modell | Bemerkung |
-|---|---|---|---|
-| "Wie spät ist es ungefähr..." | default (Stufe 2) | qwen2.5:14b | wie erwartet |
-| "Warum ist der Himmel blau..." (1. Versuch, DeepSeek kalt) | reasoning | qwen2.5:14b (Fallback) | DeepSeek-Kaltstart > 40s Timeout, sauber abgefangen |
-| "Wieso schmeckt Zitrone sauer..." (2. Versuch, DeepSeek manuell vorgewärmt) | reasoning | qwen2.5:14b (Fallback) | Stufe 1 (Qwen) hat DeepSeek zwischenzeitlich wieder verdrängt — genau der Fund, der zum `_should_two_stage()`-Fix führte |
-| "Schreib mir eine Python-Funktion..." (Qwen bereits geladen) | code | qwen2.5:14b (VRAM-Gate) | korrekt übersprungen statt Coder-Kaltstart zu riskieren |
-| "Schreib mir eine Python-Funktion..." (VRAM leer) | code | qwen2.5-coder:14b | wie erwartet, VRAM-Gate lässt es zu |
-
-Kein einziger Absturz, jeder Fehlschlag (DeepSeek-Timeout) wurde von der Fallback-Kette sauber abgefangen — genau das Verhalten, das Regel 4 verlangt, auch wenn das ROUTING-ZIEL nicht immer das ursprünglich gewünschte Modell war.
-
-### Ehrlicher Blick auf die DoD-Zeile "80% lokal"
-
-Aktuell laufen 100% der Chat-Anfragen lokal — aber teils aus dem falschen Grund: es ist weiterhin kein echter Anthropic-Key hinterlegt (siehe "Offene Tests" oben), Claude ist also für research/complex-Anfragen ohnehin nie erreichbar und fällt immer sofort lokal zurück. Die ARCHITEKTUR stellt ≥80% lokal sicher (nur research/complex versuchen Claude überhaupt zuerst, `classify_task_type()`s Heuristik stuft die meisten Alltagsfragen als "default" ein) — der tatsächliche 100%-Wert beweist das aber erst, sobald ein echter Key eingetragen ist und Claude für echte research/complex-Fragen auch wirklich mal drankommt.
-
-## Phase 10 — Block Dashboard (Zieldatei_v2.md): abgeschlossen (2026-09-09)
-
-Alle vier Teile gebaut und real getestet — echtes Backend, echter Browser (Playwright/Chromium, kein Headless-Trick nötig, da es hier ein normales Webinterface statt Electron ist), echte Ollama-Aufrufe. Zwei echte Bugs dabei gefunden, die ohne dieses tatsächliche Durchklicken unentdeckt geblieben wären (siehe 10.1/10.2) — beide gefixt und mit Regressionstest abgesichert.
-
-### 10.1 — FastAPI Dashboard-Server [KERN]
-
-Neues `backend/dashboard/` Package: `server.py` (FastAPI-App), `mdns.py` (Zeroconf-Registrierung), `auth.py` (siehe 10.4), `static/` (siehe 10.2/10.3). **Architektur-Entscheidung:** uvicorn läuft NICHT als zweiter OS-Thread, sondern als weiterer `asyncio.Task` auf demselben Event-Loop wie der bestehende WebSocket-Server (`uvicorn.Server.serve()` ist selbst eine Coroutine) — vermeidet die ganze Klasse von Cross-Thread-Problemen, die Phase 8 bei `asyncio.Event.set()` real gekostet hat. Jeder blockierende Aufruf (`core.process_turn()`, `core.local.is_reachable()`, Datei-I/O) läuft trotzdem über `loop.run_in_executor()`, damit ein einzelner langsamer Dashboard-Request nie den Voice Loop/Builder-Broadcast/Telegram-Polling mitblockiert. `POST /api/chat` läuft über denselben `TrinityCore.process_turn()` wie Voice Loop und Electron-Chat (Regel 1) — neuer `speak: bool = True`-Parameter (durchgereicht durch `process_turn()` → `_run_two_stage_turn()` → `_speak_with_interrupt()`) sorgt dafür, dass Dashboard-Antworten überall im Chat-Verlauf erscheinen, aber auf dem Haupt-PC NIE laut ausgesprochen werden — **live verifiziert**: `voice_state` blieb nach einem echten `/api/chat`-Aufruf durchgehend `listening`, nie `speaking`.
-
-**Echter Bug #1 (kritisch) — Portkonflikt hat den GESAMTEN Trinity-Prozess abgestürzt, nicht nur das Dashboard:** Beim ersten echten Start (Backend real hochgefahren, nicht nur Unit-Test) schlug der Dashboard-Bind auf Port 8080 fehl — auf dieser Maschine ist Port 8080 dauerhaft von einem fremden, Trinity-unabhängigen Windows-Dienst belegt (`httpd.exe`, PID über `netstat`/`tasklist` identifiziert, offensichtlich kein Trinity-Prozess). uvicorn ruft bei einem Bind-Fehler intern `sys.exit()` auf — `SystemExit` ist eine `BaseException`, keine `Exception`. Als nackter `asyncio.create_task(uvicorn_server.serve())` OHNE eigenes try/except hat das den **kompletten Event-Loop abgerissen**: Voice Loop, WebSocket-Server (8765), Telegram-Polling — alles stand sofort still, mitten im Live-Test beobachtet (`tasklist` zeigte Sekunden später keinen einzigen `python.exe`-Prozess mehr). Ein simples `except Exception` um den Aufrufer herum hätte das NICHT gefangen, weil `serve()` als eigener Task läuft und der Fehler erst passiert, nachdem die aufrufende Funktion schon zurückgekehrt ist. **Fix:** neue `_run_dashboard_uvicorn()`-Wrapper-Coroutine fängt `SystemExit`/`Exception` direkt an der Stelle ab, an der sie entsteht; `_start_dashboard_server()` wartet danach bis zu 3s auf `uvicorn_server.started`, bevor "läuft" geloggt und mDNS registriert wird (vorher wurde beides optimistisch VOR dem eigentlichen Bind-Ergebnis gemacht — hätte sonst mDNS einen toten Port beworben). Mit echtem Regressionstest abgesichert (`test_dashboard_startup.py`): belegt real einen Port, beweist per Vorher/Nachher-Vergleich (alter Code reproduzierbar zum Crash gebracht, neuer Code lässt eine parallel tickende "Rest-von-Trinity"-Coroutine ungestört durchlaufen). **Für den eigenen Live-Test** `dashboard.port` in der echten `config/settings.json` auf `8090` umgestellt (der in `settings.example.json`/der Zieldatei genannte Default `8080` bleibt dort unverändert, da das kein Trinity-Fehler ist, sondern ein maschinenspezifischer Portkonflikt — andere Nutzer/Maschinen sind davon nicht betroffen, `dashboard.port` ist ohnehin die vorgesehene Konfigurationsstelle dafür).
-
-**Echter Bug #2 (Performance, live per WebSocket-Zeitmessung gefunden) — Ollama-Erreichbarkeitscheck macht jeden 5s-Tick zu ~7s:** `core.local.is_reachable()` macht einen echten HTTP-Call zu Ollamas `/api/tags`. Isoliert gemessen auf dieser Maschine: **~2,05s** für einen reinen Metadaten-Call ohne jede Inferenz. Da `_build_status()` das bei JEDEM WS-Push aufruft, wuchs das nominelle 5s-Intervall real messbar auf 7,05-7,07s (3× hintereinander vermessen, extrem konsistent). Fix: TTL-Cache (`_cached_local_llm_reachable()`, Key = `id(core)` statt eines festen Strings, damit mehrere `TrinityCore`-Instanzen in Tests sich nicht denselben Wert teilen). **Ehrlicher Fehlschlag beim ersten Versuch:** TTL zunächst auf 4s gesetzt ("knapp unter dem Push-Intervall") — real gemessen komplett wirkungslos (weiterhin 7,05s), weil der Cache-Eintrag zum Zeitpunkt des NÄCHSTEN Ticks (5s Sleep + Build-Zeit später) schon wieder abgelaufen war, also bei jedem einzelnen Tick ein Cache-Miss blieb. Mit TTL=20s (deutlich ÜBER dem Push-Intervall, da "ist Ollama erreichbar" sich ohnehin nur langsam ändert) real gemessen: 3 von 4 Ticks glatt bei ~5,0s, nur etwa alle 20s einmal ein ~7s-Ausreißer beim tatsächlichen Neu-Check.
-
-**Reale mDNS-Registrierung:** `zeroconf` registriert `trinity.local.` echt gegen die reale Netzwerkschnittstelle dieser Maschine (`192.168.178.188:8090`, per UDP-Connect-Trick zu `8.8.8.8:80` ermittelt, keine echten Pakete versendet). **Ehrlich offen:** die Auflösung von einem tatsächlichen ZWEITEN Gerät (Handy im selben WLAN) aus konnte in dieser Umgebung nicht getestet werden — nur die serverseitige Registrierung ist verifiziert.
-
-**Alle Endpunkte real gegen den echten, laufenden Prozess getestet** (nicht nur `TestClient`): `GET /` (200, echtes HTML), `GET /api/status` (echte Uptime/Voice-State/Service-Reachability/Routing-Tabelle/Self-Optimize-Alerts — inkl. der kompletten echten Selbstentwicklungs-Historie aus Phase 5/6), `GET /api/metrics` (echte `logs/tokens.json`-Auswertung), `GET /api/interactions` (echte, teils Wochen alte Chat-Historie), `POST /api/chat` (siehe oben), `WS /ws` (echte periodische Snapshots).
-
-### 10.2 — HUD Interface [KERN]
-
-`backend/dashboard/static/index.html` + `app.js` — Farben/Fonts identisch zu CLAUDE.md (#050a0e/#00d4ff, Rajdhani/Orbitron über Google Fonts). **Nebenbefund, kein Bug:** die Electron-App selbst lädt diese Fonts in Wahrheit gar nicht (kein `@font-face`, stiller Fallback auf Segoe UI) — das Dashboard ist in diesem einen Punkt treuer zur CLAUDE.md-Vorgabe als das Original, weil ein Browser-Dashboard Google Fonts ohne Bundling einfach nachladen kann.
-
-**Echter End-to-End-Test per Playwright/Chromium** (Screenshot gesichert): Seite lädt, WS verbindet ("VERBUNDEN"-Indikator), alle vier Metrik-Karten zeigen echte Werte (Uptime, zuletzt genutztes Modell, Anfragen-heute-lokal-Prozentsatz, Kosten heute), Service-Status zeigt alle sechs Dienste mit korrekter Drei-Zustands-Farbe (Ollama/Telegram/Wake-Word/Voice-Loop/Selbstentwicklung grün, Claude gelb — da kein echter API-Key hinterlegt ist, siehe "Bekannte Probleme"), Alerts-Feed zeigt die echte Self-Optimize-Historie aus Phase 5/6 (u.a. `ROLLED_BACK`, `DISCARDED_AFTER_CRASH`), eine echte Chat-Nachricht über das tatsächliche Eingabefeld ("Wie viele Bundesländer hat Deutschland?") bekam eine echte, korrekte Ollama-Antwort ("Deutschland hat 16 Bundesländer.") sichtbar im Transkript. **Null Konsolen-/Seitenfehler.**
-
-### 10.3 — PWA [SUPPORT]
-
-`manifest.json` (Name "Trinity", Icons, `theme_color`/`background_color` #050a0e), `service-worker.js` (cache-first für die Shell — `/`, `/app.js`, `/manifest.json`, Icons —, `/api/*` und `/ws` bewusst NIE gecacht, "keine echten Daten offline" wie gefordert). Icons (`icon-192.png`/`icon-512.png`) per PIL aus dem bestehenden `electron/assets/icon.png` erzeugt — dieses ist bereits im Original nur ein einfarbiges Platzhalter-Quadrat ohne Logo, also sind auch die generierten PWA-Icons kosmetisch minimal, aber "identisch zur Electron-App" (wie gefordert), kein neuer Mangel dieser Phase. Mobile-Layout (1-spaltig, Chat unten fixiert via `@media (max-width: 720px)`) umgesetzt.
-
-**Wichtiger, real verifizierter Befund — hängt mit 10.4 zusammen:** Service Worker UND Web-App-Installierbarkeit verlangen wie WebAuthn (siehe 10.4) einen "secure context". Live per Playwright geprüft: über `http://localhost:PORT` existiert `navigator.serviceWorker` und die Registrierung gelingt echt; über die reale LAN-IP (`http://192.168.178.188:PORT`, also genau der Zugriffsweg von einem Handy) ist `'serviceWorker' in navigator` bereits `false` — die Registrierung schlägt nicht etwa fehl, die API existiert im Browser für diesen Origin schlicht nicht. Das bedeutet: **das eigentliche Ziel dieses Blocks — "auf Handy installierbar" mit funktionierendem Offline-Shell-Caching — ist über `http://trinity.local:PORT`/die LAN-IP ohne HTTPS nicht erreichbar.** Ein Handy-Browser kann die Seite trotzdem ganz normal per Chat/Status nutzen (dafür ist kein Secure Context nötig) und über das Browser-Menü einen einfachen Verknüpfungs-Eintrag auf dem Home-Bildschirm anlegen — nur eben ohne Service-Worker-Offline-Fähigkeit und ohne den "richtigen" PWA-Install-Dialog. Einzige echte Abhilfe wäre HTTPS (selbstsigniertes Zertifikat + Vertrauensimport auf dem Handy, oder ein Tunnel-Dienst) — das ist eine Netzwerk-/Infrastruktur-Entscheidung, keine Code-Lücke, und wurde nicht selbständig umgesetzt.
-
-`manifest.json`/`service-worker.js` real über `curl` gegen den echten Server geprüft: korrekte `Content-Type`s (`application/json`/`application/javascript`), beide über `GET /` (Electron-identisches HUD) UND über die statische Route erreichbar.
-
-### 10.4 — WebAuthn Biometrie [GATE]
-
-Erst begonnen, nachdem 10.1-10.3 live stabil liefen (wie von der Zieldatei verlangt). Neues `backend/dashboard/auth.py`: PIN-Fallback (6 Ziffern, PBKDF2-HMAC-SHA256 mit 200.000 Iterationen + 16-Byte-Salt, in `config/settings.json` unter `dashboard.auth` — neue `config.save_settings()`-Funktion als einzige Schreibstelle) UND echtes WebAuthn (Fingerabdruck/Face ID) über die neue Bibliothek `webauthn` (PyPI, `py_webauthn`) — echte kryptografische Signaturprüfung, kein Eigenbau. Schützt `POST /api/chat`, sobald `dashboard.auth.enabled: true` ist (Default `false`, Regel 9 — ändert ansonsten nichts am Verhalten von 10.1-10.3, alle bestehenden Tests liefen unverändert grün weiter). Sessions bewusst nur In-Memory (kein Neustart-Überleben), Brute-Force-Schutz für den PIN (5 echte Versuche, danach 60s Sperre mit Countdown-Anzeige).
-
-**Wichtige, real verifizierte Einschränkung (derselbe Grund wie bei 10.3):** WebAuthn verlangt einen "secure context" — HTTPS oder den wörtlichen Origin `localhost`/`127.0.0.1`. Live per Playwright bestätigt: auf `http://localhost:PORT` ist `window.PublicKeyCredential` eine echte Funktion (`isSecureContext: true`); auf der realen LAN-IP ist sie `undefined` (`isSecureContext: false`). **Der Fingerabdruck/Face-ID-Weg funktioniert deshalb nur, wenn das Dashboard auf demselben PC über `http://localhost:PORT` geöffnet wird — vom Handy über `trinity.local`/LAN-IP bleibt ausschließlich der PIN-Fallback übrig.** Das Frontend prüft das selbst (`window.PublicKeyCredential`) und zeigt den Fingerabdruck-Button nur an, wenn der Browser ihn wirklich anbietet — kein blindes Anzeigen einer Option, die sowieso fehlschlagen würde.
-
-**Vollständig real getestet per Playwright, inklusive einer ECHTEN simulierten Passkey** (Chromiums CDP Virtual-Authenticator-API — `WebAuthn.addVirtualAuthenticator`, kein Mock im Python-Testcode, die komplette kryptografische Zeremonie inkl. Signaturprüfung durch die `webauthn`-Bibliothek läuft echt):
-1. Erstbesuch zeigt Einrichtungs-Bildschirm mit sichtbarem Fingerabdruck-Button (da über `localhost` getestet) → `/api/chat` ohne Anmeldung → echtes `401`.
-2. PIN-Einrichtung über die echte UI (6-stellige PIN) → Overlay verschwindet, Chat funktioniert danach mit angehängtem Session-Token.
-3. Token-Verlust + Reload zeigt korrekt den Login- (nicht mehr Einrichtungs-)Bildschirm.
-4. 5 echte Fehlversuche werden einzeln korrekt als "Falscher PIN" abgelehnt, der 6. wird geblockt mit echter Restzeit-Anzeige ("Zu viele Fehlversuche — 58s warten") — nach echtem Ablauf des 60s-Fensters (real abgewartet, nicht simuliert) funktioniert der richtige PIN wieder.
-5. **Echte WebAuthn-Registrierung** mit simulierter Passkey → `{"ok": true, "message": "Gerät registriert"}`, Credential landet real in `config/settings.json` (`sign_count` erhöht sich korrekt bei jeder Nutzung).
-6. **Echter WebAuthn-Login** per tatsächlichem Klick auf den Fingerabdruck-Button (nicht nur der API-Aufruf direkt) → entsperrt das Dashboard.
-
-Dabei ein dritter echter Bug gefunden und gefixt: **`#lock-overlay[hidden]` blieb trotz `el.hidden = true` klickbar/sichtbar.** Ursache: die eigene CSS-Regel `#lock-overlay { display: flex; ... }` (ID-Selektor) hat eine höhere Spezifität als die eingebaute Browser-Regel `[hidden] { display: none }` (Attribut-Selektor) und hat sie deshalb überstimmt — Playwright meldete beim automatisierten Klick auf den darunterliegenden "Senden"-Button konkret `<div hidden id="lock-overlay"> intercepts pointer events`. Ohne dieses tatsächliche Durchklicken (ein reiner Code-Review hätte `hidden=""` im Markup gesehen und für ausreichend gehalten) wäre das nicht aufgefallen. Fix: `#lock-overlay[hidden] { display: none !important; }`.
-
-Nach dem Test `dashboard.auth.enabled` in der echten `config/settings.json` wieder auf `false` zurückgesetzt und die Test-PIN/-Passkey aus derselben Datei entfernt — der Nutzer bekommt eine saubere, deaktivierte Ausgangslage, keine ihm unbekannte PIN, die ihn aus seinem eigenen Dashboard aussperren würde.
-
-### Neue Tests
-
-39 neue Backend-Tests (357 → 396, alle grün): `test_dashboard_startup.py` (neu, 1 Test — der Portkonflikt-Regressionstest, siehe 10.1), `test_dashboard_auth.py` (neu, 23 Tests — PIN/Session/WebAuthn-Optionen), Erweiterungen von `test_dashboard_server.py` (Reachability-Cache, komplettes Auth-GATE über echte HTTP-Requests). 57 Electron-Tests weiterhin grün (keine Electron-Änderungen in dieser Phase). `logs/tokens.json` nach allen Tests real geprüft — enthält ausschließlich echte, aus den Live-Tests dieser Phase stammende Einträge, keine Test-Verschmutzung.
-
-### Offen
-
-- **mDNS-Auflösung von einem tatsächlichen zweiten Gerät** (Handy im selben WLAN) — nur serverseitig registriert/verifiziert, siehe 10.1.
-- **PWA-Installation auf einem echten Handy-Homescreen** — durch den Secure-Context-Befund (siehe 10.3) auf dieser Netzwerk-Topologie ohnehin nur eingeschränkt möglich (Verknüpfung ja, echte Service-Worker-Offline-PWA nein); auch die eingeschränkte Variante nie auf echter Handy-Hardware ausprobiert.
-- **HTTPS/Secure-Context für LAN-Zugriff** — einzige echte Abhebung der 10.3/10.4-Einschränkungen; bewusst nicht selbständig umgesetzt (Netzwerk-/Infrastruktur-Entscheidung, kein Code-Fix, keine explizite Nutzer-Anweisung dafür).
-- **Reale WebAuthn-Nutzung mit einem tatsächlichen Fingerabdrucksensor/Windows Hello** — der Live-Test nutzte Chromiums virtuellen (aber kryptografisch echten) CDP-Authenticator, da diese Umgebung keinen physischen Sensor hat; die komplette Server-Logik (Registrierung/Signaturprüfung/Sessions) ist damit real erprobt, nur der letzte Schritt "echter Finger auf echtem Sensor" nicht.
-
-## Bekannte Probleme
-
-> Historische Sammlung; was davon noch gilt, steht im Abschnitt „Offen: Tests, Pläne und Verbesserungen“ oben.
-
-- Kein echter Anthropic-Key hinterlegt — Claude-Eskalation nicht live getestet (Nutzer-Aktion nötig). Wirkt sich jetzt auch konkret auf Block 5 aus: schlägt der lokale Timeout bei der Vorschlags-Generierung zu (siehe Phase-5-Abschnitt), gibt es ohne echten Key keinen funktionierenden Fallback.
-- `local_llm.timeout_seconds` (40s, CLAUDE.md-Vorgabe) ist für `generate_structured_suggestion()`s langen Analyse-Prompt (bis zu 30 Interaktionen, ~1000 Tokens) und teils auch für die Codegen-Antwort von `qwen2.5-coder:14b` auf der RX 6800 XT manchmal zu knapp (real gemessen: 64s bis über 150s, je nach Modell-Warmzustand). An beiden Test-Abenden (2026-09-08) jeweils nur temporär angehoben (90s/150s/240s), danach zurück auf die dokumentierten 40s — das 40s-Ziel für den normalen Chat-Pfad bleibt unangetastet, betroffen ist ausschließlich der manuell/nächtlich ausgelöste Selbstentwicklungs-Pfad. Falls das künftig öfter stört, wäre ein separates, höheres Timeout nur für diese zwei Schritte sinnvoller als eine globale Anhebung — noch nicht umgesetzt, nur als wiederholt beobachteter Befund festgehalten. **Inzwischen erledigt (im Code geprüft 2026-09-26):** eigenes `local_llm.self_dev_timeout_seconds` (Standard 180 s) nur für Vorschlag und Codegen (`model_router.py`), der Chat-Pfad bleibt bei 40 s.
-- **Speicher-Engpass auf dieser 16GB-Maschine**: Ollama belegt beim Laden eines 14B-Modells kurzzeitig ~10-11GB RAM (zusätzlich zum bereits laufenden Backend + Browser + Claude Code). Am 2026-09-08 dadurch dreimal in Folge automatisch vom System-Speicherschutz beendet worden, während ein Selbstentwicklungs-Zyklus lief. Kein Datenverlust (Crash-Recovery hat wie vorgesehen aufgeräumt, siehe Phase-5-Abschnitt), aber ein reales Stabilitätsrisiko bei gleichzeitiger Nutzung von Voice Loop + Selbstentwicklung + anderen speicherhungrigen Programmen auf dieser Hardware. **2026-09-12 zweimal erneut real getroffen** (siehe Phase 11): (1) ein geladenes `qwen2.5:14b` belegte konkret ~9,8GB System-RAM (nicht nur VRAM), `ollama pull llava:13b` wurde dadurch mit nur noch 550MB freiem RAM gekillt — `ollama stop <model>` vor speicherintensiven Aktionen ist die reale Abhilfe; (2) **neu und schwerwiegender**: das Trinity-Backend selbst wurde beim normalen Start (`python -m backend.run_supervised`, KEIN Ollama-Modell geladen) zweimal hintereinander vom Speicherschutz gekillt — vermutlich die gleichzeitige Ladephase von Torch/faster-whisper/coqui-tts-Bibliotheken kombiniert mit knappem Restspeicher durch andere laufende Programme (VS Code, Windows Defender, Claude Code selbst). Dritter Versuch lief stabil durch (~8GB frei, ~3GB Backend-Fußabdruck im eingeschwungenen Zustand). Keine Code-Änderung vorgenommen — bei wiederholtem Auftreten hilft laut Beobachtung: andere Programme vor dem Backend-Start schließen, oder einfach erneut versuchen (transiente Speicherspitze, kein deterministischer Fehler).
-- **Log-Pufferung bei langlaufenden Backend-Prozessen**: Beim Ablehnen-Zyklus-Test blieben mehrere `self_dev_orchestrator`-Logzeilen (Codegen/Test/Telegram) im Python-stdout-Puffer hängen und tauchten nie in der umgeleiteten Log-Datei auf, obwohl die eigentlichen Aktionen (Tests, Telegram-Versand, Rollback) laut `memory/optimize_queue.json` korrekt und pünktlich passiert sind — reines Beobachtbarkeits-Problem (Python puffert stdout blockweise statt zeilenweise, wenn es nicht an ein echtes Terminal geht), keine funktionale Auswirkung. Nicht gefixt (z.B. `python -u` oder `PYTHONUNBUFFERED=1` in `run_supervised.py` wäre die Lösung) — nur als Beobachtung festgehalten, falls künftiges Log-Debugging leerer wirkt als es ist. **Inzwischen erledigt (im Code geprüft 2026-09-26):** `run_supervised.py` startet das Backend mit `PYTHONUNBUFFERED=1`.
-- ~~`README.md` enthält noch veraltete Verweise~~ **2026-09-12 erledigt** — README.md grundlegend überarbeitet (siehe Cleanup-Batch-Abschnitt vom selben Tag).
-- ~~`npm audit` meldet noch 2 Schwachstellen (high) in Electron-Abhängigkeiten~~ **2026-09-17 erledigt** — Electron 32→44.4.1 als eigene, dedizierte Aufgabe umgesetzt (siehe Abschnitt "2026-09-17" weiter unten). `npm audit` meldet jetzt 0 Schwachstellen.
-- **XTTS v2 auf dieser Maschine nur auf CPU möglich** (siehe Phase 7): PyTorch hat unter Windows keine ROCm/HIP-Wheels für AMD-GPUs, unabhängig davon dass Ollama dieselbe GPU sehr wohl nutzt (getrennte Software-Stacks). Real gemessen ~2x Realtime-Faktor (eine kurze Stufe-1-Antwort braucht 9-12s Synthese) — deshalb vorerst `tts.engine: pyttsx3` als Standard, XTTS bleibt vollständig codiert und abschaltbereit. Einzige realistische Abhilfe für echte GPU-Beschleunigung wäre ein Stack-Wechsel (z.B. `torch-directml`, Linux/WSL+ROCm) — nicht umgesetzt, keine explizite Nutzer-Anweisung dafür.
-- ~~Game Modus nie mit einem echten laufenden Spiel Ende-zu-Ende getestet~~ **2026-09-12 real vom Nutzer erledigt** — siehe Phase 11.
-- ~~`self_dev.enabled` widerspricht der Zieldatei~~ **2026-09-12 vom Nutzer entschieden**: bleibt bewusst `true`, siehe entsprechender Abschnitt vom selben Tag und TRINITY_Zieldatei_v2.md "Dauerhaft aktiv".
-- Reale Erfolgsquote der Code-Generierung bei einem einzelnen, mehrfach hintereinander bearbeiteten File liegt nach allen Fixes weiterhin bei ca. 2 von 6-8 Versuchen an einem einzelnen Abend (deutlich mehr `codegen_failed`/`test_failed` als frühere ~3/5-Schätzung) — kein Sicherheitsproblem (jeder Fehlschlag wird sauber abgefangen, siehe Phase-5-Abschnitt), aber ein ehrliches, eher pessimistisches Maß für die aktuelle Zuverlässigkeit von qwen2.5-coder:14b bei diesem Anwendungsfall. Ein Teil davon ist auf den Timeout-Befund oben zurückzuführen (nicht jeder Fehlschlag war ein reiner Qualitätsfehler). **Erledigt 2026-09-27:** Ursachen gemessen und behoben — Codegen-Benchmark 2/6 → 18/18, die Pipeline erreicht die Genehmigung (Abschnitt „Warum die Code-Generierung scheiterte“).
-- **Port 8080 auf dieser Maschine dauerhaft von einem fremden, Trinity-unabhängigen Windows-Dienst belegt** (`httpd.exe`, siehe Phase 10) — die echte `config/settings.json` hat `dashboard.port` deshalb lokal auf `8090` umgestellt. `settings.example.json` und die Zieldatei nennen weiterhin `8080` (Standard-Vorgabe, betrifft andere Maschinen nicht zwangsläufig) — falls das Dashboard nach einem Neustart nicht erreichbar ist, zuerst `config/settings.json::dashboard.port` gegen `netstat -ano` auf dieser Maschine prüfen.
-- **WebAuthn UND Service Worker/PWA-Installierbarkeit brauchen einen "secure context"** (HTTPS oder wörtlich `localhost`) — auf `http://trinity.local:PORT`/der LAN-IP (also dem Handy-Zugriffsweg) sind beide Browser-APIs schlicht nicht vorhanden, kein Trinity-Bug, sondern eine Browser-Sicherheitsregel. Betrifft konkret Phase-10-DoD-Punkte "PWA auf Handy installierbar" und den WebAuthn-Teil von "Biometrie schützt sensible Endpunkte" (PIN-Fallback funktioniert überall). Echte Abhilfe nur über HTTPS (selbstsigniertes Zertifikat oder Tunnel-Dienst) — nicht umgesetzt, Netzwerk-/Infrastruktur-Entscheidung, keine explizite Nutzer-Anweisung dafür.
-
-## 2026-09-12 — Nutzer-Entscheidungen zu offenen Punkten + kleinere Aufräum-Arbeiten
-
-Session-Start: CLAUDE.md, STATUS.md, TRINITY_Zieldatei.md und TRINITY_Zieldatei_v2.md gelesen, offene/zurückgestellte Punkte zusammengefasst, dem Nutzer zu den drei echten Weichenstellungen (siehe unten) sowie einem Cleanup-Batch vorgelegt. Keine neue Roadmap-Phase — Zieldatei_v2.md nennt nach Phase 10 keinen nummerierten Block mehr (siehe alter Punkt 2 der vorherigen Fassung dieses Abschnitts).
-
-### Drei offene Entscheidungen — jetzt vom Nutzer beantwortet
-
-- **`self_dev.enabled` bleibt `true`.** Der seit Phase 7 dokumentierte Widerspruch zu TRINITY_Zieldatei_v2.md ("Aktuell pausiert bis dauerhaft laufender PC verfügbar ist", `self_dev.enabled: false`) ist damit eine bewusste, vom Nutzer im Chat getroffene Entscheidung — keine Code-Änderung (Wert war bereits `true`). Die Zieldatei selbst wurde NICHT geändert (Regel: "Änderungen an dieser Datei nur durch expliziten Commit des Nutzers") — der Widerspruch steht also weiterhin so in v2.0, ist aber nicht mehr offen/unbeantwortet, sondern eine dokumentierte Abweichung.
-- **Claude-API-Key dauerhaft deprioritisiert.** Kein Bedarf, `anthropic.api_key` künftig zu befüllen — Trinity bleibt bewusst 100% lokal (Ollama), Claude-Eskalation (research/complex, letzter Fallback) bleibt im Fallback-Modus. Betrifft auch den bisher offenen Punkt "80% lokal real mit echtem Key beweisen" (Phase 9) — gegenstandslos, da kein Key kommt.
-- **HTTPS/Secure-Context fürs Dashboard bleibt so wie es ist.** PIN-Fallback reicht dem Nutzer — Fingerabdruck/Face-ID und echte Service-Worker-Offline-PWA bleiben bewusst auf `http://localhost:<port>` beschränkt (siehe Phase 10). Keine Code-Änderung.
-
-### Cleanup-Batch (alle vier gewählten Punkte + zwei unabhängig zugesagte)
-
-Alle Backend-Änderungen mit Regressionstests abgesichert: **403/403 Backend-Tests grün** (vorher 403, netto +9 neue Testfälle bei gleichzeitig entfernten/ersetzten alten Erwartungen), **59/59 Electron-Tests grün** (vorher 57, +2 neue).
-
-1. **Separates, höheres Timeout nur für Selbstentwicklungs-Prompts.** Neuer `local_llm.self_dev_timeout_seconds` (Default `180`, in `settings.json` UND `settings.example.json`) — `ModelRouter.ask(..., extended_timeout=True)` reicht ihn nur für lokale (nicht Claude-) Aufrufe durch, an `LocalLLMService.ask(..., timeout=...)`. Nur die zwei betroffenen Aufrufer (`self_optimize.generate_structured_suggestion()`, `self_optimize.run_nightly_analysis()`, `CodeGenService.generate_patch()`) setzen das Flag — der normale Chat-Pfad bleibt unverändert bei den dokumentierten 40s (`local_llm.timeout_seconds`). Damit sollte der in Phase 5 mehrfach real beobachtete Timeout-Fehlschlag (64s bis über 150s gemessen) seltener werden, ohne den schnellen Chat-Pfad zu verlangsamen. Neue Tests: `test_local_llm_service.py` (Timeout-Override greift nur für den einen Aufruf), `test_model_router.py` (4 neue Fälle inkl. "Claude bleibt unbeeinflusst"), je ein neuer Assert in `test_self_optimize.py` (2×) und `test_code_gen_service.py`.
-2. **`aces.exe` (War Thunder) zu `game_mode.process_list` hinzugefügt** — in `settings.json`, `settings.example.json` UND dem eingebauten `DEFAULT_PROCESS_LIST` in `game_mode_service.py` (greift, falls `process_list` in `settings.json` mal fehlt). War seit dem echten Vorfall in Phase 8 (laufende War-Thunder-Partie durch App-Start-/Fokus-Tests gestört) offen. Bestehender Test `test_default_process_list_used_when_not_configured` deckt die Ergänzung automatisch mit ab (vergleicht gegen die Konstante selbst).
-3. **Log-Pufferung in `run_supervised.py` gefixt.** `subprocess.call(...)` bekommt jetzt `env=os.environ | {"PYTHONUNBUFFERED": "1"}` (eigene Kopie, `run_supervised.py` selbst unangetastet) — behebt das in Phase 5 dokumentierte Problem, dass `self_dev_orchestrator`-Logzeilen bei umgeleitetem stdout blockweise gepuffert wurden und nie in der Log-Datei ankamen. Neuer Test `test_subprocess_gets_pythonunbuffered_env_var`.
-4. **`builder-link`-Button berücksichtigt jetzt `builder.enabled` clientseitig** (Phase-8-Rest-Punkt). Neue IPC-Route `get-builder-enabled` (`main.js` → `ipcMain.handle`, `preload.js` → `isBuilderEnabled()`), `app.js` blendet den Button beim Start aus (`builderLink.hidden = true`), falls deaktiviert — Regel-4/10-konform (kein Absturz, falls die IPC-Bridge fehlt). Die eigentliche Durchsetzung (Win+B/`resize-for-builder`) war schon vorher serverseitig abgesichert, das hier ist rein die Sichtbarkeit. 3 neue Assertions in `electron/test/builder-mode.test.js`.
-5. **`README.md` grundlegend überarbeitet** (zugesagt war nur "Piper → XTTS", real war die Datei deutlich veralteter als angenommen — letzter inhaltlicher Commit stammt von vor dem Clean Restart, `1bd67d0`). Beim Gegenlesen gegen den echten Code festgestellt: die alte Fassung beschrieb mehrere Dateien/Features, die im aktuellen, neu gestarteten Repo gar nicht existieren (`electron/renderer/builder3d.js`, `XTTS-Test/`, `qwen3_tts_env/`, `backend/services/hand_tracking.py`, mehrere `.bat`-Starter, Kokoro/Qwen3-TTS, Focus-Modus, Predictive Context, Entscheidungs-Archäologie, Gmail-FAQ-Entwürfe, Alpaca — alles vor-Restart-Stand, per `git log`/Datei-Existenz-Check verifiziert), UND einen falschen Tastenkürzel-Namen (README sagte "Win+Shift+B", tatsächlicher Code registriert `Super+B`, also **Win+B**). Komplett neu geschrieben gegen den tatsächlichen Code-Stand (`config/settings.example.json`, `backend/services/`, `electron/main.js`): korrekte Paketliste, korrekter TTS-Abschnitt (pyttsx3 Standard, XTTS v2 über die `TTS`-Python-Bibliothek statt eines separaten GPU-Servers, echte Phase-7-Messwerte), korrigiertes Win+B, ein knapper "Weitere Funktionen"-Abschnitt (Windows-Steuerung, Coding-Agent, Builder, Selbstentwicklung, Game Modus, Dashboard) statt der stark veralteten Feature-Liste. `electron/trinity-shell.js`/`trinity-display.js` existieren zwar weiterhin und haben `npm run shell`/`display`-Skripte, sind aber explizit als "vor dem Clean Restart gebaut, nicht erneut verifiziert" gekennzeichnet statt stillschweigend als aktuell dargestellt.
-6. **`npm audit` geprüft (nicht gefixt, wie zugesagt).** Beide High-Findings (`electron`, `extract-zip`) haben dieselbe Ursache: die gepinnte `electron`-Version (`^32.0.0` in `package.json`) liegt 12 Major-Versionen hinter der fixenden Version (`44.3.0`). Das ist bewusst NICHT automatisch gefixt — ein Sprung dieser Größe kann Breaking Changes in Chromium-/Node-Version, `webPreferences`/CSP-Verhalten und der gesamten in Phase 8 sorgfältig gehärteten Electron-Konfiguration mit sich bringen und braucht eine eigene, dedizierte Regressionsrunde (volle Electron-Testsuite + manuelles Durchklicken alle vier Fenster), keinen Nebenbei-Fix. Empfehlung: als eigene Aufgabe einplanen, wenn gewünscht.
-
-### Was dadurch aus der alten "Nächste Schritte"-Liste erledigt/entfällt
-
-Punkt 3 (self_dev-Widerspruch), 5 (builder-link), 6 (80%-lokal-Beweis mit echtem Key) und 7 (HTTPS-Entscheidung) der vorherigen Fassung sind jetzt entweder umgesetzt oder als bewusste, beantwortete Entscheidung dokumentiert (siehe oben) — nicht mehr offen. Punkt 10 (`CLAUDE.md`s veraltete DoD-Zeile "Nightly Job 03:30") bleibt bewusst unangetastet (Datei markiert sich selbst als "nicht ändern") und wartet weiterhin auf manuelle Korrektur durch den Nutzer.
-
-## Phase 11 — Block A/B/C (2026-09-12, Nutzer-Auftrag "drei Blöcke parallel vorbauen")
-
-Neuer, vom Nutzer direkt benannter Auftrag (nicht aus TRINITY_Zieldatei_v2.md übernommen, siehe dortiger Update-Abschnitt) — drei Blöcke der Reihe nach: **A "Schneller und flüssiger"**, **B "Alltag verbessern"**, **C "Neue Fähigkeiten"**, danach `TESTPLAN.md`. Diese Maschine ist echte Hardware mit laufendem Ollama (RX 6800 XT) — alle Aussagen unten sind, wo möglich, real gegen die tatsächliche API gemessen, nicht nur unit-getestet.
-
-### Block A — Schneller und flüssiger: abgeschlossen, real getestet
-
-**A1 — Token-Streaming in die UI.** `LocalLLMService.ask()`/`LLMService.ask()` bekommen einen optionalen `on_chunk`-Callback (Ollama: `stream=True` + zeilenweises JSON; Claude: `messages.stream()`-Kontextmanager der offiziellen SDK) — beide geben weiterhin den kompletten Text zurück, nur ZUSÄTZLICH läuft bei gesetztem Callback jedes Fragment sofort raus. `ModelRouter.ask()` reicht `on_chunk` unverändert durch die komplette Fallback-Kette (lokal UND Claude). Neuer WS-Typ `stream_chunk: {stream_id, text, done}` (`text` ist bei `done:false` ein Delta, bei `done:true` nur ein Ende-Signal) — ergänzt, ersetzt NICHT den bestehenden `message`-Broadcast: der bleibt die autoritative Endfassung (Absicherung gegen verlorene Chunks) und trägt bei einer gestreamten Antwort dieselbe `stream_id`, damit `app.js` die Live-Bubble finalisiert statt eine zweite anzulegen (`activeStreams`-Map in `app.js`).
-
-Konfigurierbar über `llm.streaming_enabled` — **Code-Default bewusst `false`** (nicht wie in `settings.json`/`settings.example.json` `true`): jeder Test/Aufrufer, der `TrinityCore` mit einem settings-Dict ohne diesen Schlüssel konstruiert (praktisch die gesamte bestehende Testsuite), verhält sich dadurch exakt wie vor Block A — kein `on_chunk`, kein `stream_id` in Broadcasts, keine bestehende exact-match-Assertion bricht. Echter Rollout nur über die tatsächliche `config/settings.json` (dort `true`).
-
-Bekannte, akzeptierte Einschränkung (dokumentiert, nicht gefixt): scheitert ein Modell in der Fallback-Kette NACHDEM schon Fragmente gestreamt wurden (selten — meistens scheitert ein Request schon vor dem ersten Byte), bleiben diese Fragmente in der UI-Bubble sichtbar, auch wenn ModelRouter danach auf ein anderes Modell eskaliert. Kein Crash dadurch. Ein zweiter, real gefundener und gefixter Sonderfall: bricht der Nutzer Stufe 1 ab (`_speak_with_interrupt` liefert `False`), lief der Stufe-2-Hintergrund-Thread bei aktivem Reflex-Modell (siehe A2) unter Umständen weiter und hätte seine Streaming-Chunks sonst noch in den NÄCHSTEN Turn hinein gesendet — neuer `abandon_stage2_stream`-Event stellt das ab (mit Regressionstest, `test_interrupted_stage1_abandons_stray_stage2_stream_chunks`).
-
-**Real End-to-End-Test gegen das echte, laufende Backend** (echtes `TrinityCore`, echte `config/settings.json`, echtes Ollama, TTS gemockt um keinen echten Ton abzuspielen): "Wie viele Bundesländer hat Deutschland?" → 25 echte `stream_chunk`-Broadcasts, 2 `message`-Broadcasts (Stufe 1 + Stufe 2) mit je einer eigenen, zur jeweiligen Chunk-Serie passenden `stream_id`, Gesamtantwort in 14,6s. Ehrlicher Nebenbefund dabei (keine Regression, aber real beobachtet): das 0.5B-Reflex-Modell antwortete faktisch FALSCH ("Deutschland hat 10 Bundesländer"), Stufe 2 (Qwen 14B) korrigierte im selben Turn auf die richtige Zahl (16) — ein Nutzer sieht/hört also kurz eine falsche Zahl, die Sekunden später korrigiert wird. Kein Bug, aber ein erwartbares Qualitäts-Trade-off eines sehr kleinen Reflex-Modells (siehe A2 unten), hier zum ersten Mal real beobachtet.
-
-**A2 — Reflex-Modell für Stufe 1.** `qwen2.5:0.5b` real gepullt (397 MB). `_generate_quick_reply()` läuft bei `response.reflex_enabled=true` DIREKT über `LocalLLMService.ask()` mit `response.reflex_model` (Standard `qwen2.5:0.5b`) — bewusst OHNE ModelRouter/Fallback-Kette, exakt wie im Auftrag ("kein Routing, kein Fallback nötig"). Schlägt der Aufruf fehl (`LocalLLMError`, z.B. Modell nicht gepullt), wird Stufe 1 sauber übersprungen — identisches Verhalten zum bereits bestehenden "Stufe 1 fehlgeschlagen"-Fallback in `_run_two_stage_turn()`, kein neuer Codepfad nötig. Deaktiviert (Code-Default) läuft weiterhin der alte Pfad über `ModelRouter`/Qwen 14B mit `task_type="quick"`.
-
-**A2.3 "Stufe 2 läuft parallel und sofort":** real umgesetzt UND begründet — mit einem eigenen, komplett getrennten Reflex-Modell gibt es (anders als vorher, wo beide Stufen dasselbe 14B-Modell teilten) keinen Ollama-Ressourcenkonflikt mehr zwischen den Stufen, `_run_two_stage_turn()` startet den Stufe-2-Thread deshalb bei `reflex_enabled=true` VOR dem (blockierenden) Stufe-1-Aufruf statt danach. Der alte, real gefundene Grund für die bisherige strikte Reihenfolge (STATUS.md Phase 1: "Stufe 2 zuerst gewinnt das Rennen um Ollama, Stufe 1 hängt fest") bleibt für den Nicht-Reflex-Fall unverändert bestehen (beide Reihenfolgen mit je einem eigenen Regressionstest abgesichert, `test_reflex_enabled_starts_stage2_before_stage1_returns`/`test_reflex_disabled_stage2_starts_only_after_stage1_returns`).
-
-**Ehrlicher Befund zum "<1s spürbar"-Ziel (A2.4) — real gemessen, NICHT erreicht:** isoliert (kein gleichzeitiger Stufe-2-Request) liegt `qwen2.5:0.5b` warm bei ~2,1-2,4s Gesamtzeit (fast identisch zur Time-to-first-Chunk, die Antwort kommt praktisch als ein Stück). Das ist NUR marginal schneller als der bereits in Phase 1 gemessene ~2,4s-Wert für Qwen 14B warm — die reine Modellgröße ist auf dieser Hardware also nicht der dominante Faktor, sondern ein spürbarer Fixkosten-Anteil pro Ollama-Request selbst. **Der eigentliche, klar nachgewiesene Gewinn ist NICHT die isolierte Stufe-1-Zeit, sondern der Wegfall der Ressourcen-Konkurrenz:** realer Vorher/Nachher-Vergleich (identischer Prompt, beide Male inkl. eines echten Stufe-2-Calls bis zum fertigen Ergebnis) —
-
-| Szenario | Stufe 1 fertig nach | Gesamtturn (Stufe 1 + Stufe 2) |
+> **Seit 2026-11-07 ist diese Datei ein Überblick über den aktuellen Stand** (Nutzer-Anweisung). Die ausführliche Historie vom 07.09. bis 07.11. (4.900 Zeilen, mit allen Messungen und Befunden) steht in Git: `git show 4a3882a:STATUS.md`. Neue Einträge kommen kurz unter „Verlauf“: Datum, Änderung, Tests, offen, nächster Schritt. Überholtes fliegt raus, statt sich zu stapeln.
+
+## Stand 2026-11-13
+
+- **Dein Auftrag:** „Lies STATUS, Zieldatei und CLAUDE.md, plane, wie du die Zieldatei erfüllst, stelle alle Fragen am Anfang.“
+- **Deine Antworten:**
+  - v5.4: nach dem Abgleich unverändert committen, dann bauen.
+  - Audio: zwei getrennte Tasten, eine für das Mikrofon, eine für die Stimme.
+  - Kontakte jetzt lokal im Vault, Trinity↔Trinity später.
+  - Workspace: alle Module außer den Ansichten fremder Apps.
+- **Plan:** Anhang E in 12 Schritten. Schritt 0 ist der Abgleich (Verlauf → „2026-11-13 — Abgleich“), danach folgen 1–11 mit je einem Commit. Der Stopppunkt ist Schritt 11 (Abnahme E.8).
+- **Was für 1.0 außerhalb von Anhang E fehlt, liegt weiter bei dir** (siehe „Stand 2026-11-12“).
+- **Erledigt:** Schritt 0 (Abgleich, v5.4 committet), Schritt 1 (Privacy-Panel, Rail „Workspace“, Memory-Leer-Zustand), Schritt 2 (Audio-Mute mit zwei Tasten), Schritt 3 (Models-Panel: Betriebsmodell, Status je Dienst, letzter Test), Schritt 4 (Ziele: geplant, Priorität, Erinnerungs-Takt, Ruhezeiten, messbares Ergebnis), Schritt 5 (Skills-Lernauftrag: Quellen, Betriebsmodell, Ergebnisart, Einschätzung), Schritt 6 (Meldungen: Priorität, Verlauf über Neustarts, Präferenzen, Sicherheitsereignisse), Schritt 7 (Connections-Kontakte im Vault, Zugriff „keiner“, Trinity↔Trinity geplant), Schritt 8 (Workspace im HUD mit Modulen und angekündigtem Wechsel zu 3D), Schritt 9 (Core als ruhiges Partikel-Netz, Stil-Schalter Partikel/Linien/aus), Schritt 10 (Tastatur in Rail und Panel, Hinweis ohne Backend), Schritt 11 (Abnahme E.8 live, Schlussbericht).
+- **Setup-Datei:** `C:\Users\Frederik\trinity-build\out\Trinity-Setup-2026-11-14.exe` (2,44 GB, Stand `74e73cd`), daneben die signierte `latest.json`. Die Setups vom 11.11. und 12.11. liegen weiter daneben (Verlauf → „Setup-Datei aus `74e73cd`“).
+- **Nächster Schritt:** Anhang E ist abgeschlossen (Stopppunkt erreicht). Offen sind nur deine Punkte unter „Offen → Braucht dich“. Ein Merge nach `main` folgt nur auf deine Anweisung.
+
+## Stand 2026-11-12
+
+- **Dein Auftrag:** „Lies Zieldatei, STATUS und CLAUDE.md, sag was fehlt, plane, setze um, am Ende die fertige Setup-Datei mit allen Features.“
+- **Deine Antworten:** Junior-Modus jetzt bauen; Sicherheitskern-Fixes committe ich; Schutzliste (E3) noch nicht.
+- **Erledigt:** alle 11 Punkte der Übergabe vom 11.11. und der Junior-Modus (Kriterium 9, PROTOTYP). Details unter „Verlauf“ → „2026-11-12“.
+- **Was für 1.0 noch fehlt, liegt bei dir:**
+  - Kriterium 11: Lizenz für Trinity, rechtliche Prüfung von Datenschutz und Jugendschutz (Junior-Modus ist ungeprüft).
+  - Kriterium 12: BETA_TESTPLAN auf einem fremden PC; Linie S (8/10 Wirkung, zwei Wochen Rhythmus) braucht echte Nutzung.
+  - Kriterium 13: rechtliche Prüfung von Wallet und Kartenweg.
+- **Für dich (unverändert vom 11.11.):**
+  - Schlüssel für Groq, Gemini und Telegram neu eintragen.
+  - In deinem Trinity das Bildmodell auf qwen3-vl umstellen (Panel Models). Colibri ausschalten oder starten.
+  - Die alten Schlüsselkopien `Trinity/0df08c2c9c7b/…` in der Anmeldeinformationsverwaltung löschen.
+  - Den Signaturschlüssel `C:\Users\Frederik\trinity-build\update-signing-key.pem` sichern (nie ins Repo).
+  - Entscheiden, wo `latest.json` und Setup-Datei liegen, und die Update-Adresse eintragen.
+  - Optional `ollama pull qwen2.5-coder:14b` (ca. 9 GB) für das Coding im Terminal.
+  - Optional ein Zertifikat zum Signieren des Setups (sonst warnt SmartScreen).
+  - Für einen frischen Kunden-Eindruck `C:\trinity-vault` vom Probelauf löschen oder im Assistenten einen anderen Ordner wählen.
+- **Setup-Datei:** `C:\Users\Frederik\trinity-build\out\Trinity-Setup-2026-11-12.exe` (2,44 GB, Stand `5657927`), daneben die signierte `latest.json`.
+- **Nächster Schritt:** dein Kunden-Test mit der neuen Setup-Datei, danach BETA_TESTPLAN auf einem fremden PC (Kriterium 12).
+
+## Stand 2026-11-11
+
+- **Setup-Datei (11.11., Nachmittag):** `Trinity-Setup-<Datum>.exe` mit Inno Setup, alles offline drin. Entwicklermodus, Dashboard-Freigaben und Schlüssel-Fix sind auf deine Anweisung committet. Details unter „Verlauf“ → „Setup-Datei“.
+- **Nachtauftrag erledigt:** vier Vorschläge der Bestandsaufnahme, eigenes Gedächtnis, eigenes Wake-Word, Bildmodell lokal, Tests. Bericht mit Verbesserungsvorschlägen unter „Verlauf“ → „Nachtbericht“.
+- **⚠ Zuerst für dich:** Groq-, Gemini- und Telegram-Schlüssel fehlen und müssen neu eingetragen werden. Die Ursache ist behoben und committet (`8edcee0`, 11.11. auf deine Anweisung).
+
+## Stand 2026-11-10
+
+- **Heute:** Zieldatei mit deinen Ergänzungen 5.5/11.4/11.5 committet. Cloud als erste Stufe gilt nur noch mit Zustimmung, die den Anbieter nennt (D.2). „Sie“ aus dem Setup wirkt jetzt (vorher überstimmte es ein fester du-Satz). Der Entwicklermodus (6.4) ist gebaut und geprüft, aber nicht committet: Den Commit machst du (Regel ⑦). Details unter „Verlauf“.
+- **Nachtrag (deine Antworten):** Hinweis bei Cloud-Rückfall committet; `identity.md` folgt der Anrede aus der Einrichtung.
+- **Nächster Schritt:** dein Commit des Entwicklermodus samt `identity.md`-Vorlage. Alles Weitere aus 7.1/7.2 braucht dich (Abschnitt „Offen“).
+
+## Stand 2026-11-09
+
+- **Fertig:** Kern und Erweiterungen aus der CLAUDE.md-Definition of Done laufen und sind getestet. Offen sind dort nur Gmail (zurückgestellt), Hand-Tracking (Hardware) und Linie S.
+- **Zieldatei v5.2 ist verbindlich** (Commit `8412c0e` auf deine Anweisung). Sie enthält deine Entscheidungen E1, E2 und E4. Anhang C steht seit `03aab9b` in `CLAUDE.md`.
+- **Letzte Gesamtmessung** (Grenztest 02.11.):
+  - Fähigkeiten-Lauf 94/95, Voice Loop 5/5, Lecktest 0 Treffer, HUD 12/12.
+  - Stimme: Deutsch 0 % Wortfehler; Wake-Word 6/6 ohne Fehlalarm.
+- **Echte Nutzung ruht seit 01.11.** Der Tagestest ist deaktiviert.
+- **Erweiterungsschnittstelle steht** (7.2 Schritt 2, Kriterium 1), und die **Selbstentwicklung legt neue Befehle und Stilwünsche als Erweiterung an** (7.2 Schritt 3, Kriterium 2). Beides ist am 07.11. echt geprüft (Verlauf).
+- **7.2 Schritt 4 abgeschlossen** (Kriterien 3–5): Schlüssel geschützt und migriert, Modell je Aufgabe im Panel, Datenschleuse mit Lecktest je Datenklasse.
+- **7.2 Schritt 5 abgeschlossen** (Kriterien 6–8): Hardware-Erkennung, Setup mit Betriebsmodell, `uninstall.bat`/`update.bat`, Einstellungen ohne Datei.
+- **7.2 Schritt 6:** Portable fertig (Kriterium 10): eigenes Python und Electron im Ordner, Schlüssel verschlüsselt mit Passphrase, Probe-Build 33/33. Der Junior-Modus bleibt auf deinen Wunsch zurückgestellt.
+- **7.2 Schritt 7a (09.11.):** Datenschutz-Entwurf und Lizenzliste angelegt; HUD und Dashboard laden nichts mehr von außen; Stimmaufnahme aus Git genommen. Rechtlich geprüft ist nichts, das braucht einen Menschen.
+- **7.2 Schritt 7b (09.11.):** BETA_TESTPLAN neu (13 Fälle, Texte gegen den Code geprüft) und in einer frischen Installation probegelaufen; fünf Fehler gefunden und behoben.
+- **HUD-Redesign „Titanium Copper“ (dein PDF vom 09.11.):** fertig, alle fünf Stufen, alle Fenster (HUD, Setup, Ladebild, Display, Shell, Dashboard).
+- **Anhang D (Verkaufsprodukt) ist verbindlich** (Commit 09.11. auf deine Anweisung, mit Abgleich von 4.5, A.1 und 7.3).
+- **Anhang D.10 Schritt 1 (09.11.):** Setup in der Reihenfolge D.4 mit Willkommen (Selbstauskunft 18+), Verhalten (wird Verhaltens-Erweiterung, Name wird Fakt) und Aussehen (vier Voreinstellungen, Akzent, Schriftgröße, Kontrast, live in allen Fenstern); Test-Knopf je Schlüssel.
+- **D.9.3 und D.11 Ollama (09.11.):** Trinity startet einen hängenden oder fehlenden Ollama-Server selbst neu; das Setup installiert Ollama auf Knopfdruck (offizieller Installer, nur mit gültiger Signatur von Ollama Inc.).
+- **D.10 Schritt 2 (09.11.):** Stimme lokal im Setup: deutsche Windows-Stimme, englische Stimme weiblich/männlich, Tempo, Tonhöhe, „Probe sprechen“, Mikrofon-Test. Nach dem Vergleich ist Piper (Kerstin) die deutsche Standardstimme, die Windows-Stimme Rückfall (deine Entscheidung).
+- **Nächster Schritt:** D.10 Schritt 3 in vier Teilen, je ein Commit: **3a** Weiche (`backend/services/front_door.py`: Regeln zuerst, Jev nur bei Unsicherheit; Klassen eingebaut/persönlich/gespräch/wissen/recherche/code/groß) mit Messwerkzeug `tools/beta_scenarios/linie_s/weiche.py`, offener Satz im Repo, verdeckter im Privatordner, Basismessung im Schatten (ändert noch nichts an den Antworten); **3b** Hierarchie: je Klasse eine geordnete Kette im Models-Panel, gesperrte Ziele ausgegraut, Rückfall nur auf freigegebene; **3c** Vordertür ersetzt den Groq-Direktweg erst nach bestandener Messung (≥ 90 %), Stilvorgabe geht mit an den Spezialisten; **3d** Zeitbudget (D.3) messen: Rückmeldung < 1 s, lokal erstes Wort < 3 s, Spezialist < 6 s.
+
+## Umgebung (dieser PC)
+
+- **Pfade:** Claude läuft als Windows-Benutzer `Administrator`. Projekt: `C:\Users\Frederik\trinity`, Vault: `C:\Users\Frederik\trinity-vault`.
+- **Privatordner** (nicht versioniert, für die Selbstentwicklung gesperrt): `C:\Users\Administrator\trinity-benchmark-private\`. Er enthält versteckte S1-Aufgaben, ungesehene Fragensätze, Tagestest-Protokolle und Sicherungen; eine davon ist eine `settings.json` mit Schlüsseln.
+- **Ollama** rechnet über Vulkan mit `use_mmap: false`.
+  - Installiert: `qwen2.5:7b`, `llama3.1:8b`, `qwen3:14b` (nicht im Einsatz).
+  - Der Server hängt manchmal nach dem Hochfahren; dann läuft nur die Tray-App. Abhilfe: Ollama-App beenden und neu starten. Vor Live-Läufen `curl http://127.0.0.1:11434/api/tags` prüfen.
+- **Arbeitsspeicher 16 GB:** schwere Läufe nacheinander, keine Modelle über 14B, kein RAM-Ausbau. Vor schweren Läufen prüfen, ob ein Spiel läuft.
+- **Git:** Arbeitsbranch `feature/3d-builder-xtts-standardstimme`. Der Post-Commit-Hook pusht jeden Commit. Nie `--amend` auf gepushte Commits, nie nach `main`.
+- **Vor jedem Commit** (Anhang C):
+  - Backend: `venv\Scripts\python.exe -m pytest backend/tests` (09.11.: 3060 passed).
+  - Electron: `cd electron && npm test` (396).
+  - Dann `tools/beta_scenarios/scan_files.py`, ohne Pipe vor `&&`.
+  - Prüfsumme der echten `config/settings.json` vorher und nachher gleich. Referenz seit der Schlüssel-Migration am 07.11.: SHA-256-Anfang `5BFA764218E5D113`.
+- **Prüfwerkzeuge** unter `tools/beta_scenarios/` (README dort):
+  - Sandkasten, Voice-Loop-Check, Stimm-Check und lange Sitzung (`linie_s/long_session.py`, Fähigkeiten-Plan `linie_s/faehigkeiten.json`, immer mit `--repo-out`).
+  - Tagestest-Werkzeuge in `linie_s/tagestest/`, Trainingslager in `challenge/`.
+
+## Was läuft (Ist, Kennzeichnung nach Zieldatei 12)
+
+| Bereich | Stand | Kurz |
 |---|---|---|
-| Sequentiell, ohne Reflex (altes Verhalten, beide Stufen teilen sich Qwen 14B) | 33,2s (Kaltstart durch Verdrängung) | 51,9s |
-| Parallel, mit Reflex-Modell (A2) | 7,1s (durch echte gleichzeitige GPU-Last verlangsamt gegenüber den isolierten 2,1-2,4s oben) | 15,9s |
-
-Gesamtturn ca. 3,3x schneller — der Nutzen von A2 liegt also im BLOCK-5/9-artigen Vermeiden von VRAM-Verdrängung zwischen den Stufen, nicht im wörtlichen "<1s"-Versprechen. Ehrlich dokumentiert statt beschönigt, wie im Rest dieses Projekts üblich.
-
-**A3 — Game-Modus-Prozessliste erweitert.** `aces.exe` (War Thunder, siehe Cleanup-Abschnitt oben vom selben Tag) war schon drin; `witcher3.exe` und `rocketleague.exe` neu ergänzt (`config/settings.json`, `settings.example.json`, UND `DEFAULT_PROCESS_LIST` in `game_mode_service.py` als eingebauter Fallback). Bereits vorher frei erweiterbar ohne Code-Änderung, wie gefordert — hier nur die Startauswahl vergrößert.
-
-### Tests
-
-18 neue Backend-Tests (`test_llm_service.py` NEU — LLMService hatte bisher gar keine eigene Testdatei —, plus Erweiterungen von `test_local_llm_service.py`, `test_model_router.py`, `test_main.py`), 461/461 Backend-Tests grün. 5 neue Electron-Tests (`electron/test/streaming.test.js`, neu), 64/64 (später 65/65 nach Block B) Electron-Tests grün.
-
-### Block B — Alltag verbessern: B2-B4 abgeschlossen, B1 wartet wie angewiesen
-
-**B1 — Anthropic-Key live testen: bewusst NICHT ausgeführt.** Ausdrückliche Anweisung: "nur nach meiner manuellen Key-Eintragung ausführen — warte auf meine Bestätigung". `config/settings.json::anthropic.api_key` unangetastet gelassen (weiterhin Platzhalter `sk-ant-DEIN-KEY`). Sobald du den echten Key einträgst und Bescheid gibst: Testschritte stehen bereit in `TESTPLAN.md`.
-
-**B2 — HTTPS via Tailscale.** `tailscale status` real geprüft: NICHT installiert auf dieser Maschine (`command not found`) — kein automatischer Install, wie verlangt. Stattdessen: [infos/TAILSCALE_SETUP.md](infos/TAILSCALE_SETUP.md) neu geschrieben (Installation, `tailscale serve https / http://localhost:<port>`, Konfiguration, Testschritte, Fehlersuche-Tabelle). Code-seitig bereits vollständig vorbereitet, real getestet (Unit, kein echtes Tailscale zum Live-Testen verfügbar): `backend/dashboard/auth.py` erkennt neue `dashboard.https_enabled`/`dashboard.tailscale_url` automatisch — `_rp_id()`/`_expected_origins()` nutzen dann den echten Tailscale-Hostnamen statt `localhost` als WebAuthn-`rp_id` und akzeptieren zusätzlich den echten `https://`-Origin, ohne die bisherigen `http://localhost`-Origins zu verlieren (5 neue Tests in `test_dashboard_auth.py`). Beide Schlüssel neu in `config/settings.json`/`settings.example.json`, Default `https_enabled: false` (Regel 9 — ändert nichts ohne Tailscale).
-
-**B3 — Win+B live fixen.** `globalShortcut.register("Super+B")` real erneut versucht (echter `npm start`-Lauf, nicht nur gelesen) — **schlägt in dieser Umgebung weiterhin fehl**, exakt wie schon in Phase 8 dokumentiert (Umgebungs-/Rechte-Einschränkung dieser Sitzung, kein Trinity-Bug). Neu: automatischer Fallback auf `Alt+B`, wenn die konfigurierte Kombination (`shortcuts.builder` in `settings.json`, Standard `"Super+B"`) nicht registrierbar ist — **real bestätigt**: derselbe Testlauf zeigt `Super+B konnte nicht registriert werden — versuche Alt+B als Ausweiche` gefolgt von `Builder-Tastenkürzel aktiv: Alt+B`. Der Fallback funktioniert also nachweislich genau dort, wo Win+B selbst nicht geht. **Ehrlich offen:** der eigentliche Tastendruck aus einem anderen Programm heraus (z.B. Brave) braucht eine echte interaktive Desktop-Session mit Fokuswechsel — das bleibt ein `TESTPLAN.md`-Punkt für dich, auf deiner eigenen Maschine könnte Win+B selbst durchaus funktionieren (dort nie ausprobiert, nur hier in der Entwicklungsumgebung schlägt es fehl). 2 neue Electron-Tests, 65/65 grün.
-
-**B4 — README aktualisieren.** Piper→XTTS war bereits in der vorherigen Session (2026-09-12, Cleanup-Batch oben) grundlegend erledigt. Jetzt ergänzt: korrekte Startbefehle waren schon korrekt (`python -m backend.run_supervised`, `npm run display` unter "Weitere Funktionen"); neu hinzugefügt sind die A1/A2/C1/B2-Funktionen (Streaming, Reflex-Modell, Bild-Analyse, Tailscale-HTTPS) im "Weitere Funktionen"-Abschnitt, ein `electron/assets/voices/README.md` (Aufnahme-Anleitung für Stimm-Klonen, siehe Block C2) und die ehrlichen Einschränkungen (XTTS nur CPU, HTTPS nur mit Tailscale erreichbar) sind jetzt an den jeweils passenden Stellen verlinkt statt an einer Stelle gesammelt. `self_dev.enabled: false` als **Standard in `settings.example.json`** ist bereits so dokumentiert (war schon vorher `false` dort) — die reale, persönliche `config/settings.json` dieses Nutzers bleibt bewusst bei `true` (explizite Entscheidung vom 2026-09-12, siehe Abschnitt oben) und wird im README als "deine eigene Entscheidung" beschrieben statt als Widerspruch.
-
-### Block C — Neue Fähigkeiten: abgeschlossen, real gegen echtes LLaVA getestet
-
-**Echte Hürde unterwegs, gelöst:** `ollama pull llava:13b` (8GB) wurde beim ersten Versuch vom Windows-Speicherschutz gekillt — ein von einem vorherigen Live-Test (Block A) noch geladenes `qwen2.5:14b` belegte zusätzlich zu 15GB VRAM auch **~9,8GB System-RAM** (`llama-server`-Prozess, real per `Get-Process`/`Get-CimInstance Win32_OperatingSystem` gemessen: nur noch 550MB von 16GB frei). Das ist ein neuer, konkreterer Beleg für das bereits in Phase 5 dokumentierte "Speicher-Engpass auf dieser 16GB-Maschine"-Problem — hier zum ersten Mal mit echten Zahlen unterlegt: ein geladenes 14B-Modell kostet nicht nur VRAM, sondern auch fast 10GB System-RAM gleichzeitig. Nach `ollama stop qwen2.5:14b` (10,1GB frei) lief der Download beim zweiten Versuch sauber durch.
-
-**C1 — Bild-/Screenshot-Analyse via LLaVA.** Neuer `backend/services/vision_service.py` — eigener, direkter Ollama-Aufruf (`/api/generate` mit `images`-Feld) statt über ModelRouter (siehe Moduldoc für die Regel-1-Abgrenzung: gilt nur für Claude). Neuer `vision`-Intent im Orchestrator (Keywords "was siehst du", "schau dir meinen bildschirm an", etc., vor `windows` einsortiert wie `self_dev`), `handle_vision()` läuft synchron (kein extra Thread nötig — `process_turn()` läuft ohnehin immer schon in einem eigenen Thread). Screenshot-Aufnahme bewusst über `pygetwindow` (aktives Fenster) + `PIL.ImageGrab` statt einer zusätzlichen `pyautogui`-Abhängigkeit — beide Pakete waren/sind schon im Projekt (Pillow jetzt explizit statt nur transitiv in `requirements.txt`). VRAM-Management wie im Auftrag: `LocalLLMService.unload_model()` (neu, gezielt EIN Modell statt `unload_all()`s Rundumschlag) läuft nach jeder Analyse in einem `finally`-Block, auch bei Fehlern.
-
-**Drei echte End-to-End-Tests gegen das echte, gerade fertig gepullte `llava:13b`** (nicht nur unit-getestet):
-1. `VisionService.analyze_image_bytes()` mit einem echten, selbst erzeugten Testbild (PIL: weißer Hintergrund, blauer Kreis, roter Text "TRINITY VISION TEST") → echte Antwort in 17,5s. Ehrlicher Qualitäts-Befund: LLaVA erkannte weder den Kreis noch den Text korrekt, sondern halluzinierte eine "Ishihara-Test"-Beschreibung (Farbfehlsichtigkeits-Test) — ein bekanntes, dokumentiertes Limit dieses Modells bei einfachen synthetischen Testbildern, kein Trinity-Bug.
-2. `VisionService.analyze_screenshot()` — **ein echter Bug gefunden und gefixt**: `pygetwindow.getActiveWindow()` meldete in dieser Sitzung ein "aktives" Fenster mit unplausibler Position (`left=-8, top=-1088`, weit außerhalb des sichtbaren Bereichs — vermutlich eine Eigenheit dieser Remote-/virtuellen Session). Ein `ImageGrab` mit dieser Bounding Box lieferte ein leeres/kaputtes Bild, LLaVA antwortete entsprechend mit "ich sehe kein Bild". Fix: `_active_window_bbox()` prüft jetzt Plausibilität (Position/Größe) und weicht bei unsinnigen Werten auf einen echten Vollbild-Screenshot aus, statt die kaputte bbox zu verwenden. Nach dem Fix: echte, treffende Beschreibung ("Das Bild zeigt drei Monitore mit angewendetem Code...") in 17,3s. Zwei neue Regressionstests.
-3. **Volle Orchestrator-Pipeline** (echtes `TrinityCore.process_turn()`, echte `config/settings.json`, TTS gemockt um keinen Ton abzuspielen): "Trinity, schau dir meinen Bildschirm an." → korrekt als `vision`-Intent klassifiziert → `handle_vision()` → echte, inhaltlich treffende Beschreibung der tatsächlichen Multi-Monitor-Entwicklungsumgebung in 18,8s, `source: "orchestrator"`.
-
-Nach jedem Aufruf `ollama ps` real geprüft: leer, VRAM korrekt wieder freigegeben.
-
-**C2 — Stimm-Klonen mit XTTS.** Größtenteils bereits aus Phase 7.2 vorhanden (automatische `reference.wav`-Erkennung, VRAM-Geräte-Umschaltung) — real verifiziert, dass der Code unverändert funktioniert. Neu: [electron/assets/voices/README.md](electron/assets/voices/README.md) mit den geforderten Aufnahme-Anforderungen (6-30s, WAV, sauberes Mikro, kein Hintergrundgeräusch). **Bewusste Abweichung vom wörtlichen Auftrag** ("XTTS nur laden wenn gesprochen wird, danach sofort entladen"): NICHT als Laden-pro-Äußerung-dann-Entladen umgesetzt — das würde die in Phase 7 real gemessene 39,1s-Ladezeit bei JEDER einzelnen Antwort erzwingen und Block A's gesamten Geschwindigkeitsgewinn zunichtemachen. Stattdessen bleibt die bestehende, real getestete Lösung aus Phase 7.2 in Kraft: XTTS lädt einmal lazy und bleibt im Speicher, wechselt aber je nach Ollama-Auslastung live zwischen GPU/CPU (`_maybe_swap_device()`) — das erfüllt den eigentlichen Zweck (kein dauerhaftes VRAM-Blockieren gegen Ollama) ohne den Geschwindigkeits-Rückschritt. Test mit vortrainierter Stimme: wie in Phase 7 bereits real erledigt (`tts.engine` steht aktuell auf `pyttsx3`) — echtes Klonen selbst bleibt wie vereinbart offen, bis eine `reference.wav` bereitgestellt wird.
-
-### Tests (Block C)
-
-15 neue Backend-Tests (`test_vision_service.py`, neu), 463/463 Backend-Tests grün.
-
-### Live-Nutzertest von TESTPLAN.md (2026-09-12, gleicher Tag) — 4 von 8 Punkten real durch den Nutzer bestätigt
-
-Nachdem Backend + Electron gestartet waren (dabei zwei echte, transiente OOM-Kills des Backends beim Start beobachtet und behoben — siehe "Bekannte Probleme"), hat der Nutzer `TESTPLAN.md` selbst durchgeklickt:
-
-1. **Streaming**: "Funktioniert." ✅
-2. **Reflex-Modell**: "2,5 Sekunden zur ersten Antwort, zweite hat richtiggestellt." ✅ — deckt sich exakt mit der vorab dokumentierten Erwartung (Timing UND das Qualitäts-Trade-off, dass Stufe 2 eine falsche Stufe-1-Antwort korrigiert).
-3. **Game Modus mit echtem Spiel**: "einwandfrei funktioniert." ✅ — **die seit Phase 7/8 letzte offene Ende-zu-Ende-Lücke in diesem Feature, jetzt geschlossen.** Kein Detail dazu abgefragt (welches Spiel, Ansagen einzeln gehört) — bei Bedarf beim Nutzer nachfragen, aber als "funktioniert" gewertet, nicht weiter hinterfragt.
-4. **Claude-API-Key**: vom Nutzer bewusst übersprungen ("lass ich noch weg") — weiterhin B1, wartet auf Key-Eintragung.
-5. **Win+B**: "funktioniert mit Alt+B" ✅ — echter Tastendruck aus einem anderen fokussierten Programm heraus durch den Nutzer selbst bestätigt (nicht nur durch mich in der Entwicklungsumgebung). Dabei geäußerter Wunsch, den Builder-Graphen im 3D-Raum drehen zu können — noch am selben Tag umgesetzt und real getestet, siehe Block D unten.
-6. **Dashboard vom Handy**: vom Nutzer auf später verschoben ("versuche ich später nochmal") — kein Ergebnis.
-7. **Vision**: "hat nach den 2 Abstürzen funktioniert" ✅ — reale Bestätigung durch den Nutzer selbst, zusätzlich zu meinen drei End-to-End-Tests weiter oben in diesem Abschnitt.
-8. **Stimm-Klonen**: vom Nutzer auf später verschoben ("mach ich später") — kein Ergebnis, braucht ohnehin erst eine `reference.wav` vom Nutzer.
-
-**Ergebnis: 4/4 tatsächlich durchgeführte Tests bestanden, 0 Fehlschläge, 2 bewusst verschoben, 1 offene Design-Rückfrage (Builder-3D-Rotation).**
-
-### Block D — Builder-Graph wieder drehbar (Nutzer-Wunsch, direkt im Anschluss an den Live-Nutzertest)
-
-Antwort auf die oben offene Design-Rückfrage: Nutzer wollte echte 3D-Rotation, kein Nebenbei-Fix, umgesetzt.
-
-**Wechsel: `vis-network` (2D, seit Phase 8) → `ForceGraph3D`** (`3d-force-graph@1.80.0`, CDN, WebGL + eingebaute Orbit-Steuerung — Ziehen dreht, Scrollen zoomt, Rechtsklick verschiebt, alles von der Bibliothek selbst mitgebracht, kein eigener Kamera-Code nötig). Node-Formen 1:1 aus der ursprünglichen, in Phase 8 entfernten Three.js-Fassung übernommen: Sechseck-Prisma (Agent), Kugel (Service), Pyramide (Modell), Würfel (Speicher) — jetzt echte Three.js-Geometrien statt vis-network-Formnamen. Drag&Drop-Positionen bleiben persistent (`memory/builder_graph.json`), jetzt mit optionalem `z` (`BuilderService.get_graph()`/`save_graph()` erweitert, abwärtskompatibel — altes 2D-Format ohne `z` bleibt gültig). Die Fluss-Animation für aktive Kanten läuft jetzt über `linkDirectionalParticles` (in ForceGraph3D eingebaut) statt des alten manuellen Canvas-Zeichen-Hooks.
-
-**Zwei echte, live per Playwright/CDP gegen die tatsächlich laufende Electron-App gefundene und gefixte Bugs** (kein Unit-Test hätte das gezeigt):
-1. **`ForceGraph3D is not defined`** — `3d-force-graph@1.80.0` verlangt laut eigenem `package.json` `three>=0.179`, aber Three.js hat ab genau dieser Version den klassischen globalen `three.min.js`-Build eingestellt (nur noch ES-Module). Eine zwangsläufig ältere, separat geladene `three@0.150.0` (für eigene Node-Formen) wurde von `3d-force-graph` als bereits vorhandenes `window.THREE` erkannt und fälschlich wiederverwendet statt der eigenen, funktionierenden internen Instanz — brach mit `Ak.Timer is not a constructor` ab, `ForceGraph3D` blieb komplett undefiniert. Fix: Ladereihenfolge in `index.html` getauscht — `3d-force-graph` IMMER zuerst laden (nutzt dann garantiert seine eigene interne Instanz, bevor überhaupt ein externes `THREE` existiert), erst danach die eigene `three.min.js`.
-2. **Schwebende 3D-Text-Labels (`three-spritetext`) verursachten einen GLSL-Shader-Fehler** (`'uvundefined' : undeclared identifier`) — dieselbe Versions-Kluft wie oben: ein mit der älteren externen `THREE` gebautes `SpriteMaterial` kollidierte beim Rendern mit `ForceGraph3D`s neuerer interner Shader-Chunk-Generierung. Bewusst NICHT weiter durch noch mehr Versions-Jonglage gelöst, sondern die Labels ganz entfernt — Node-Namen bleiben unverändert über Sidebar-Liste, Hover-Tooltip (`nodeLabel`) und Inspector-Panel sichtbar, kein Informationsverlust.
-
-**Vollständig real getestet** (Playwright über `--remote-debugging-port`, echtes Backend, echte 22 Nodes/Live-Daten, TTS unberührt): Builder öffnet, Graph rendert mit allen echten Nodes in korrekten 3D-Formen/-Farben, **Maus-Drag dreht die Kamera nachweislich** (Vorher/Nachher-Screenshot-Vergleich zeigt echte Rotation), Klick auf einen Node (Sidebar UND direkt im Graphen) selektiert ihn, hebt ihn hervor (weißes Glühen) und lässt die Kamera sanft zu ihm hinfliegen, Inspector zeigt echte Live-Config ("Orchestrator" → "Routing: lokal zuerst, Claude als Eskalation"). Null Konsolen-/Seitenfehler im finalen Zustand.
-
-3 neue Backend-Tests (`test_get_graph_overlays_saved_z_coordinate_when_present`), 464/464 grün. 2 neue/geänderte Electron-Tests (CSP-Allowlist für die drei neuen CDN-URLs, ForceGraph3D-Nutzung statt vis-network), 66/66 grün.
-
----
-
-## Nächste Schritte
-
-> **Historisch (Stand bis 2026-09-20).** Aktuell gilt der Abschnitt „Offen: Tests, Pläne und Verbesserungen“ oben.
-
-Kern-Roadmap (Block 1-5), Phase 7-10 und Phase 11 (Block A/B/C/D) sind durchgearbeitet und real getestet. Was noch offen ist:
-
-1. **B1 — Claude-API-Key live testen**: wartet auf manuelle Key-Eintragung durch den Nutzer (bewusst nicht ohne ihn ausgeführt). Danach: Budget-Guard-Test, Routing-Verhältnis dokumentieren. **Korrektur 2026-09-26:** bleibt auf Nutzer-Entscheidung (2026-09-17) Platzhalter — kein offener Schritt, solange sich das nicht ändert.
-2. **Dashboard vom Handy testen**: vom Nutzer auf später verschoben (siehe Phase 11, Live-Nutzertest). **Erledigt 2026-09-19/20:** über Tailscale-HTTPS vom echten Android-Handy, PIN-Login und PWA real bestätigt.
-3. **Stimm-Klonen mit echter `reference.wav`**: vom Nutzer auf später verschoben — Anleitung liegt bereit (`electron/assets/voices/README.md`). **Erledigt 2026-09-19:** `reference.wav` aktiv, XTTS klont real (~18 s pro Satz auf CPU, siehe 2026-09-20).
-4. mDNS-Auflösung und PWA-Installation real von einem zweiten Gerät (Handy) aus testen — bleibt durch die HTTPS-Entscheidung (PIN reicht) ein "nice to have", kein Blocker. Optional lösbar über `infos/TAILSCALE_SETUP.md`, falls gewünscht. **Erledigt 2026-09-20:** beides real vom Handy bestätigt.
-5. ~~`npm audit`: Electron-Major-Upgrade (32→44)~~ **2026-09-17 erledigt** — siehe Abschnitt unten.
-6. ~~`CLAUDE.md`s DoD-Zeile "SelfOptimizeService + Nightly Job 03:30" ist weiterhin veraltet~~ **2026-09-17 erledigt** — mit explizitem Nutzer-Okay korrigiert (Commit `2fcaa4e`), steht seitdem korrekt als "Selbstentwicklung auf Befehl". **2026-09-20 bemerkt:** dieser Listeneintrag hier war seit demselben Tag stale (Fix passierte spät in derselben 2026-09-17-Session, dieser Eintrag wurde danach nicht mehr aktualisiert) — jetzt korrigiert.
-7. ~~**Neu 2026-09-17**: `TRINITY_Zieldatei_v2.md` liegt uncommitted mit vermutlich versehentlich zurückgesetztem Status-Inhalt auf der Platte (alter Stand vom 2026-09-08 statt des zuletzt committeten Stands mit Phase 7-11) — dabei aber neue, offenbar gewollte Abschnitte ("Technische Langzeit-Ziele", "Identity & Verhalten") angehängt. Nicht angefasst, wartet auf deine Entscheidung (siehe Chat). Betrifft nur die Arbeitskopie, nichts davon ist committet.~~ **2026-09-21 erledigt** — `TRINITY_Zieldatei_v2.md` ist in der Arbeitskopie gelöscht, `TRINITY_Zieldatei.md` trägt jetzt die Kopfzeile „v4.0"; beides wurde auf Nutzer-Auftrag „committe alles" in einem eigenen Commit übernommen (siehe „Plan für morgen (2026-09-22)").
-8. Tailscale-Client ist jetzt installiert (`winget install Tailscale.Tailscale`, Dienst läuft) — `tailscale up` (Browser-Login) und das Eintragen von `dashboard.https_enabled`/`dashboard.tailscale_url` in `config/settings.json` sind noch offen, brauchen deinen Account/Browser (siehe `infos/TAILSCALE_SETUP.md`). **Erledigt 2026-09-18:** `tailscale up` gemacht, HTTPS real verifiziert (Abschnitt „2026-09-18“).
-9. Ansonsten: keine offene Roadmap-Phase mehr. Laut TRINITY_Zieldatei_v2.md ist der nächste Abschnitt "Langzeit-Ziele" (Trinity Distributed, Bild-Generierung, Hand/Eye-Tracking, TrinityOS Shell, Trinity Portable, Gmail+Briefing, Alpaca, Junior-Modus — Stimm-Klonen und Bild-Analyse sind seit Phase 11 erledigt) — kein Datum, kein Claude-Code-Auftrag ohne explizite Anweisung, Trinity soll selbst vorschlagen wann sie bereit ist.
-
----
-
-## 2026-09-17 — Aufräumen der letzten offenen Wartungspunkte (Nutzer-Auftrag "mach alles")
-
-Session-Start: CLAUDE.md, STATUS.md, TRINITY_Zieldatei.md und TRINITY_Zieldatei_v2.md gelesen, offene Punkte in drei Kategorien sortiert (braucht Nutzer-Aktion / riskant aber selbst machbar / laut Zieldatei bewusst zurückgestellt bis Trinity selbst so weit ist), dem Nutzer vorgelegt. Nutzer-Antwort: "mach alles, in der Reihenfolge wie sie am meisten Sinn macht, Rückfragen zuletzt."
-
-### Fund vor Arbeitsbeginn: `TRINITY_Zieldatei_v2.md` uncommitted verändert
-
-Beim routinemäßigen `git status`-Check vor der Arbeit fiel auf, dass `TRINITY_Zieldatei_v2.md` lokal verändert war, obwohl der Sitzungsstart als "clean" protokolliert war — die Änderung ist also live während dieser Session entstanden (vermutlich ein Editor mit einem alten Puffer, der beim Speichern der neuen Abschnitte den ganzen zwischenzeitlichen Status-Fortschritt überschrieben hat). `git diff` zeigt: der komplette detaillierte "Aktueller Stand"-Block (Phase 7-11 abgeschlossen, alle Definition-of-Done-Häkchen) ist durch den alten Stand vom 2026-09-08 ersetzt, während unten zwei neue, offenbar echte Ergänzungen dazugekommen sind ("Technische Langzeit-Ziele": Colibri/Fugu/Jev/Goal Engine, und "Identity & Verhalten"-Ergänzungen für identity.md). Bewusst NICHT angefasst — nur die Entdeckung dokumentiert und dem Nutzer im Chat gemeldet, Entscheidung (Merge vs. so lassen) liegt bei ihm.
-
-### Electron 32 → 44.4.1 (npm audit: 2 high → 0)
-
-In einem isolierten Git-Worktree (`chore/electron-major-upgrade`, danach gemerged und gelöscht) statt direkt im Arbeitsbaum, um den großen Versionssprung nicht ungetestet auf den laufenden Stand loszulassen:
-
-- `package.json`: `"electron": "^32.0.0"` → `"^44.0.0"`, real installiert: `44.4.1`.
-- **66/66 Electron-Tests weiterhin grün** — die Härtungsregeln (`contextIsolation:true`, `nodeIntegration:false`, kein `enableRemoteModule`/`webSecurity:false`/`allowRunningInsecureContent`) sind per statischer Quellcode-Prüfung unverändert vorhanden; vorab gezielt nach bekannten in Electron 32→44 entfernten/deprecateten APIs gesucht (`new-window`, `remote`-Modul, `getPrinters`, `nativeWindowOpen`, `setPermissionCheckHandler` u.a.) — keine einzige davon wird im Code verwendet.
-- **`npm audit`: 2 high → 0 Schwachstellen** (Electron ASAR-Integrity-Bypass + extract-zip Symlink-Traversal, beide durch den Versionssprung behoben).
-- **Echter Startversuch** mit dem extrahierten Electron-44-Binary (`node_modules/electron/dist/electron.exe .`, 15s Laufzeit dann kontrolliert per `timeout` beendet): App startet ohne Crash, main.js durchläuft seine reale Startlogik — Log zeigt exakt das erwartete `Super+B konnte nicht registriert werden — versuche Alt+B als Ausweiche` / `Builder-Tastenkürzel aktiv: Alt+B` (deckt sich mit dem in Phase 11/B3 dokumentierten Verhalten dieser Umgebung). Die beiden Chromium-Fehlermeldungen am Ende (`Network service crashed`, `GPU process exited unexpectedly: exit_code=143`) sind Folge des eigenen `timeout`-Kills (Exit 124), kein echter Fehler.
-- **Ehrlich nicht gemacht**: kein volles Playwright-Durchklicken aller vier Fenster gegen ein laufendes Backend (wie es frühere Phasen für andere Features gemacht haben) — dafür fehlte in dieser Session der laufende Backend-Kontext (Ollama/venv nicht gestartet). Falls gewünscht, ein guter nächster Schritt für eine Session mit laufendem Backend.
-- Gemerged nach `feature/3d-builder-xtts-standardstimme` (Fast-Forward, keine Konflikte), Worktree und Branch danach aufgeräumt. `node_modules` im echten `electron/`-Ordner ebenfalls aktualisiert und erneut verifiziert (66/66, 0 Schwachstellen).
-
-### Tailscale-Client installiert (Vorbereitung für HTTPS/B2, Login noch offen)
-
-`winget install --id Tailscale.Tailscale` real ausgeführt (vorher per `winget list` bestätigt: nicht installiert) — Version 1.102.4, Installer-Hash verifiziert, Windows-Dienst `Tailscale` läuft (`Get-Service` bestätigt `Running`), `tailscale.exe version` antwortet. **Bewusst nicht weiter ausgeführt**: `tailscale up` braucht einen echten Browser-Login mit deinem Account — das kann nur der Nutzer selbst machen. Code-seitige Unterstützung (`dashboard.https_enabled`/`dashboard.tailscale_url` in `config/settings.json`) war laut Phase 11/B2 schon vorher fertig; Anleitung für die restlichen Schritte liegt in `infos/TAILSCALE_SETUP.md`.
-
-### Bewusst nicht angefasst (siehe Zieldatei-Regel "im Zweifel zurückstellen")
-
-`CLAUDE.md`s veraltete DoD-Zeile ("SelfOptimizeService + Nightly Job 03:30") — die Datei markiert sich selbst als "nicht ändern", und STATUS.md dokumentiert seit zwei früheren Sessions bewusst dieselbe Zurückhaltung. Korrekturvorschlag dem Nutzer im Chat vorgelegt statt eigenmächtig editiert. Ebenso bewusst nicht angefasst: alle Punkte aus TRINITY_Zieldatei_v2.md "Langzeit-Ziele" (TrinityOS Shell, Ambient Display, Hand-Tracking, Gmail, Alpaca, Junior-Modus, Colibri, Fugu-Router, Goal Engine) — laut Zieldatei explizit kein Claude-Code-Auftrag ohne konkrete Einzelanweisung.
-
-**Nachtrag, direkt bei Session-Ende bemerkt:** die beiden oben als offen dokumentierten Punkte "`CLAUDE.md`s Nightly-Job-Zeile" und "Zieldatei_v2.md-Status-Block" sind laut Git-Historie (`2fcaa4e`, `ee7d1b3`) noch am selben Tag mit Nutzer-Okay committet worden — dieser Abschnitt hier war zum Zeitpunkt der beiden Commits bereits geschrieben und nicht mehr nachgezogen. Beide Punkte sind damit erledigt, nicht mehr offen.
-
-## 2026-09-18 — Testplan Teil A: Electron-44-Regression + Tailscale-Verifikation (real durchgeführt)
-
-Session-Start: CLAUDE.md, STATUS.md, beide Zieldateien gelesen, Testplan für den seit 2026-09-17 offenen Punkt "Electron-44-Upgrade nie live gegen ein laufendes Backend durchgeklickt" sowie eine Tailscale-Verifikation vorgelegt, in zwei Teile gesplittet (A: selbst durchführbar, B: braucht den Nutzer). Nutzer-Anweisung: "fang schonmal mit Teil A an."
-
-**Wichtiger Fund vor Testbeginn, nicht in STATUS.md dokumentiert:** `tailscale status` zeigt eine echte, verbundene Maschine (`pc1`), `tailscale serve status` zeigt einen bereits aktiven Proxy `https://pc1.tailc7677a.ts.net → http://localhost:8090`. Die reale `config/settings.json` hat entsprechend `dashboard.https_enabled: true` und die echte `tailscale_url` gesetzt. Der Nutzer hat `tailscale up` (Browser-Login) und `tailscale serve` seit dem 2026-09-17-Eintrag ("noch offen, braucht deinen Account") also bereits selbst nachgeholt, ohne dass das hier festgehalten wurde.
-
-### Baseline — volle Testsuiten vor dem Regressionstest
-
-`pytest backend/tests`: **464/464 grün**. `npm test` (electron/): **66/66 grün**. Keine Regression seit dem Electron-44-Upgrade vom 2026-09-17 auf Test-Ebene.
-
-### Electron-44-Regression, real gegen die laufende App (der bislang offene Punkt aus dem 2026-09-17-Eintrag)
-
-Backend real gestartet (`python -m backend.run_supervised`) — Log zeigt fehlerfreien Start: WebSocket auf 8765, Dashboard auf 8090, mDNS registriert, Telegram-Polling läuft, Voice Loop aktiv. Electron real mit `--remote-debugging-port=9333` gestartet (echtes `electron.cmd`, nicht simuliert), per Playwright über `chromium.connect_over_cdp()` gegen die tatsächlich laufende App verbunden — gleiches Muster wie in früheren Phasen (8/10/11).
-
-**Ein reales CSP-Detail dabei gefunden (kein Bug, aber wichtig fürs eigene Testen):** Playwrights `wait_for_function()`/`eval_on_selector()` injizieren intern einen String zur Auswertung — das verletzt die eigene CSP der App (`script-src 'self' https://cdn.jsdelivr.net`, kein `unsafe-eval`), Aufruf schlägt mit `EvalError` ab. Bestätigt genau die in Phase 8 dokumentierte Härtung (kein `unsafe-eval` erlaubt) — als echter Nebeneffekt beim automatisierten Testen selbst beobachtet, nicht beim normalen Nutzen der App. Umgangen durch Polling über reine Selector-Locators (`page.locator(...).count()`), die ohne Seiten-seitiges `eval` funktionieren.
-
-**Chat-Test (echtes Backend, echtes Ollama, echte UI-Eingabe):** "Wie viele Bundeslaender hat Deutschland?" über `#text-input`/`#send-btn` gesendet. Two-Stage lief sichtbar korrekt: Reflex-Modell (Stufe 1) antwortete falsch ("Sechs Bundesländer"), Stufe 2 (Qwen 14B) korrigierte im selben Turn richtig ("Deutschland besteht aus 16 Bundesländern") — deckt sich exakt mit dem in Phase 11 dokumentierten, bekannten Qualitäts-Trade-off des 0.5B-Reflex-Modells, hier nach dem Electron-Upgrade erneut real bestätigt. **Nebenbefund, kein Bug:** im selben Transkript erschien zwischendurch ein zweiter, unabhängiger Austausch ("Sehr die Wand ist." → "Oh, das tut mir leid. Ich freue mich, dich zu hören.") — der laufende Voice Loop hat währenddessen echtes Ambient-Audio im Raum aufgenommen und verarbeitet, parallel zum Text-Chat-Test. Zeigt, dass Voice Loop und Dashboard/Chat-Pfad unabhängig und gleichzeitig funktionieren, wie architektonisch vorgesehen — kein Test-Artefakt, echte Nebenwirkung des dauerhaft lauschenden Systems.
-
-**Builder-Modus (Alt+B-Fallback-Pfad, per Klick auf `#builder-link` ausgelöst):** öffnet sich, `ForceGraph3D` rendert **22 echte Node-Items** (`.lib-item`, 4 Bucket-Kategorien: Agenten/Services/Modelle/Speicher) plus genau **1 WebGL-Canvas** — Screenshot bestätigt korrekte Formen/Farben (Hexagon-Prismen Cyan für Agenten, Kugeln Blau für Services, Pyramiden Lila für Modelle). Klick auf einen echten Node (`Orchestrator`) lässt die Kamera dorthin fliegen, hebt ihn weiß hervor, Inspector zeigt echte Live-Daten ("ACTIVE · core", "Routing: lokal zuerst, Claude als Eskalation") — per Screenshot gesichert. Schließen (`#builder-close-btn`) bringt korrekt zurück zum Chat-View.
-
-**Ergebnis: 0 Konsolen-/Seitenfehler über den gesamten Ablauf** (Chat → Streaming → Builder öffnen → Node-Klick → Builder schließen). Der Electron-32→44-Sprung ist damit nicht mehr nur per Rohstart verifiziert (wie am 2026-09-17), sondern erstmals live mit echtem Backend und echter Nutzerinteraktion durchgeklickt.
-
-### Tailscale/HTTPS real verifiziert
-
-`curl https://pc1.tailc7677a.ts.net/api/status` liefert identische Daten wie `curl http://localhost:8090/api/status` — der reale Tailscale-Proxy funktioniert. Direkter Aufruf von `backend.dashboard.auth._rp_id()`/`_expected_origins()` gegen die echte `config/settings.json` (read-only, kein Live-Umschalten von `dashboard.auth.enabled` nötig): `rp_id` liefert korrekt `pc1.tailc7677a.ts.net`, `_expected_origins()` liefert `['http://127.0.0.1:8090', 'http://pc1.tailc7677a.ts.net:8090', 'http://localhost:8090', 'https://pc1.tailc7677a.ts.net']` — der in Phase 11/B2 nur unit-getestete Code verhält sich gegen die echte, jetzt live geschaltete Tailscale-Konfiguration exakt wie vorgesehen. Damit ist der Secure-Context für WebAuthn/PWA vom Handy aus real erreichbar (siehe Testplan Teil B, Punkt 6) — vorher nur Code-seitig vorbereitet.
-
-### Aufräumen nach dem Test
-
-Test-Electron-Instanz (Remote-Debugging-Port) und Test-Backend-Instanz nach Abschluss beendet (`TaskStop`) — Ports 8765/8090/9333 danach frei, keine Prozesse übrig. Bewusst nicht als Dauerbetrieb weiterlaufen gelassen, da beide nur für diesen Testlauf gestartet wurden.
-
-### Offen — Testplan Teil B (braucht den Nutzer, siehe Chat vom 2026-09-18)
-
-Dashboard vom Handy über die jetzt echte Tailscale-URL (inkl. PWA-Installversuch, echter Fingerabdruck), Claude-API-Key (B1), Stimm-Klonen (`reference.wav`), Voice-Loop-5-Zyklen mit echter Sprache — alle unverändert offen, wie im Testplan vom selben Tag festgehalten.
-
-## 2026-09-19 — Drei Langzeit-Ziele auf Nutzer-Auftrag: Bild-Generierung, TrinityOS Shell, Ambient Display
-
-Direkter Nutzer-Auftrag ("Bild-Generierung; TrinityOS Shell; Ambient Display"), nicht aus TRINITY_Zieldatei_v2.md "Langzeit-Ziele" selbst ausgewählt (die dortige Regel "Trinity erkennt selbst wann sie bereit ist" ist damit für diese drei Punkte durch eine explizite Einzelanweisung überschrieben, siehe Zieldatei Regel 6/"Dauerhaft aktiv"-Abschnitt — analog zu Block C in Phase 11). Alle drei real gebaut, real getestet (echtes Backend, echtes Electron, echte Ollama-Instanz, kein Mock), mehrere echte Bugs dabei gefunden und gefixt.
-
-### Bild-Generierung
-
-Neuer `backend/services/image_gen_service.py`: lokale Text-zu-Bild-Erzeugung über `stabilityai/sd-turbo` (few-step-optimiertes Stable-Diffusion-Modell, via `diffusers`). Gleicher Lebenszyklus-Präzedenzfall wie `VisionService`/`GameModeService` — eigener direkter Aufruf statt über ModelRouter, Pipeline wird lazy geladen und nach JEDER Generierung wieder komplett freigegeben (`del` + `gc.collect()`), nicht dauerhaft im RAM gehalten. Vor dem Laden ruft es best-effort `LocalLLMService.unload_all()` auf.
-
-**Hardware-Realität (dieselbe Einschränkung wie XTTS, Phase 7):** PyTorch hat unter Windows keine ROCm/DirectML-Wheels für die AMD RX 6800 XT. Ein Wechsel auf `torch-directml` wurde bewusst NICHT gemacht — das Paket verlangt eine ältere, fest gepinnte Torch-Version und hätte reales Risiko, das im selben venv bereits funktionierende faster-whisper/coqui-tts-Torch (2.14+cpu) zu zerbrechen. Bild-Generierung läuft deshalb auf CPU; `sd-turbo` braucht dafür nur 1-4 Inferenz-Schritte (hier: 2) statt der üblichen 20-50, genau um auf dieser Hardware nutzbar zu bleiben.
-
-**Ein echter Dependency-Konflikt gefunden und gefixt, bevor überhaupt ein Test lief:** `pip install diffusers` (neueste Version, 0.40.0) zieht `huggingface-hub>=1.23.0` — das kollidiert real mit dem für XTTS erzwungenen `transformers<5.0` (das wiederum `huggingface-hub<1.0` verlangt), `pip check` meldete den Konflikt sofort. Fix: `diffusers==0.31.0` fest gepinnt (letzte Version, die noch mit `huggingface-hub<1.0` auskommt) statt der neuesten — real geprüft, `pip check` meldet danach "No broken requirements found", `transformers`/`TTS.api`-Import funktioniert unverändert. Ohne dieses Pinning hätte die für Bild-Generierung nötige Bibliothek die bestehende Stimme kaputt gemacht.
-
-**Real getestet, drei vollständige Durchläufe gegen die echte Hardware:**
-1. Erster Aufruf (Modell noch nicht lokal): `stabilityai/sd-turbo` (fp32, ~4,2GB über mehrere Dateien) real heruntergeladen — auf dieser Internetverbindung ~39 Minuten (langsame Verbindung, kein Trinity-Problem). Danach echte Inferenz, echtes Bild (ein rotes Fahrrad vor einer Backsteinwand, inhaltlich korrekt und überraschend detailliert für nur 2 Schritte).
-2. Zweiter Aufruf (Modell jetzt lokal gecacht): **40,6s** Gesamtzeit (Laden von Disk + Inferenz, 512×512, 2 Schritte, CPU) — das ist die realistische, wiederholbare Zahl für künftige Erwartungen, nicht die 39-Minuten-Erstlauf-Zahl.
-3. Volle Orchestrator-Pipeline über echten Chat-Text ("Mal mir einen Leuchtturm am Meer bei Sonnenuntergang.") gegen das echte, laufende Backend + echtes Electron-Hauptfenster: `image_gen`-Intent korrekt erkannt, `ImageGenService.generate()` lief echt (inkl. echtem `unload_all()` vorher), Bild kam als `type:'image'`-Broadcast an, erschien echt als `<img>` in der Chat-Bubble (Screenshot gesichert) — **26s** End-to-End inkl. Ollama-Entladen + Modell-Laden + Inferenz. Null Konsolenfehler.
-
-**Ein echter, akuter Speicher-Vorfall während des Testens (kein Code-Bug, aber ein wichtiger Beweis für eine bestehende Design-Entscheidung):** Während der Modell-Download im Hintergrund lief, sank der freie Arbeitsspeicher dieser 16GB-Maschine auf **0,42GB frei** — mit einem noch geladenen `qwen2.5:14b` (aus einem vorherigen Test) UND dem gleichzeitig laufenden echten Backend. Ein `ollama stop qwen2.5:14b` hat sofort **7,4GB** freigegeben — der reale Beweis, warum `ImageGenService.generate()` bewusst zuerst `LocalLLMService.unload_all()` aufruft, bevor die Pipeline geladen wird: ohne diesen Schritt wäre die Bild-Generierung auf dieser Maschine bei gleichzeitig geladenem Ollama-Modell real abgestürzt (OOM), nicht nur langsamer gewesen.
-
-**Sicherheitsfilter bewusst deaktiviert, ehrlich dokumentiert:** `diffusers` meldet beim Laden "You have disabled the safety checker" — `sd-turbo`s Modell-Repo liefert selbst keinen Safety-Checker mit (nicht explizit von Trinity abgeschaltet), das ist Standard bei diesem Modell. Für eine rein lokale, persönliche Ein-Nutzer-Instanz (Rule "Privatsphäre Standard: vollständig lokal", Zieldatei) ein akzeptabler Kompromiss, aber hier festgehalten statt stillschweigend übergangen — keine NSFW-Filterung findet statt.
-
-**Neue Config** (`image_gen` in `settings.json`/`settings.example.json`): `enabled` (echte Instanz: `true`, Beispiel-Default bewusst `false` wie bei `vision`/`self_dev` — Rule 9, ein Multi-GB-Download soll nicht ungefragt bei einer neuen Installation starten), `model`, `steps` (2), `size` (512), `device` (`cpu`), `output_dir` (`outputs/images`, bereits per `.gitignore` ausgeschlossen).
-
-**Neuer `image_gen`-Intent** (Orchestrator, Keywords "generier(e) (mir) ein Bild", "erstelle (mir) ein Bild", "mal mir", "zeichne (mir)"), `handle_image_gen()` extrahiert den Bildwunsch nach dem Trigger-Wort (wie `handle_remember()`), läuft synchron (wie `handle_vision()`). Neuer WS-Broadcast-Typ `image` (`data_url`, `prompt`) — `index.html`s CSP um `img-src 'self' data:` ergänzt (vorher implizit `'none'` über `default-src`), `app.js::appendImageMessage()` baut das `<img>`-Element ausschließlich per `createElement`+Attribut-Zuweisung (nie `innerHTML`, gleiche Disziplin wie überall im Projekt), validiert die Data-URL vor der Zuweisung. Broadcastet zusätzlich als `stage`-Inhalt (Bildschirm 2, siehe unten) — folgenlos, wenn keine Ambient Display läuft.
-
-**Tests:** neue `backend/tests/test_image_gen_service.py` (10 Tests, `_build_pipeline()` gemockt — kein echter Download/keine echte Inferenz in der Suite), Erweiterungen in `test_orchestrator.py`/`test_main.py` (Intent-Klassifikation, Handler-Verhalten, Broadcast-Verdrahtung). **491/491 Backend-Tests grün.**
-
-### TrinityOS Shell
-
-Code existierte bereits (vor dem Clean Restart bzw. aus einer frühen Session, CLAUDE.md/DoD als offen markiert) — real noch nie end-to-end verifiziert. Jetzt getan: `shell_enabled: true` gesetzt, echtes Backend + `npm run shell` (eigener Electron-Prozess) gestartet, per Playwright/CDP verbunden.
-
-**Real bestätigt, ohne Code-Änderung nötig** (die bestehende Implementierung erfüllt CLAUDE.md's Beschreibung bereits korrekt): Vollbild-Overlay rendert (Backdrop `#050a0e` 95% opak), Uhrzeit/Datum oben rechts (Orbitron, wie vorgegeben), Waveform reagiert auf echte `state`-Broadcasts des laufenden Voice Loops (Screenshot bei `LISTENING` gesichert), Quick-Access-Leiste sichtbar. **Echter Klick-Test:** Klick auf den "Rechner"-Button in der Quick-Access-Leiste (Playwright) → echter WS-Text-Befehl → Orchestrator → echter `calc.exe`-Prozess gestartet (per `Get-Process` bestätigt) — der komplette Pfad Klick→WebSocket→Orchestrator→Windows-Aktion funktioniert real.
-
-Zwei fehlende, in Code-Kommentaren referenzierte Start-Skripte ergänzt: `start-trinity-shell.bat`, `start-trinity-display.bat` (analog zu `start-trinity-backend.bat`).
-
-`shell_enabled` in der echten `config/settings.json` auf `true` belassen (Feature jetzt verifiziert, gleiche Entscheidung wie seinerzeit bei `vision.enabled`) — `settings.example.json` bleibt beim Default `false` (Rule 9).
-
-### Ambient Display
-
-Code existierte ebenfalls bereits, aber deutlich unvollständiger gegenüber CLAUDE.md ("Drei Modi: ambient/builder/stage") — nur `ambient` war real fertig, `builder`/`stage` fehlten komplett, zwei Ecken zeigten stellenweise veraltete/falsche Informationen. Jetzt vollständig:
-
-**Cost/Job-Ecke korrigiert (unten rechts):** zeigte bisher hartcodiert "Nächstes Briefing: 07:00" und "Nightly Optimize: 03:30" — BEIDE falsch (kein automatisches Briefing existiert, der 03:30-Job wurde am 2026-09-08 entfernt, siehe dortiger Abschnitt). Ersetzt durch echte Daten: `logs/tokens.json` liefert jetzt zusätzlich zu den Kosten auch die Zahl echter Claude-Eskalationen heute (neue `readStatsToday()` in `trinity-display.js`, IPC-Kanal umbenannt `display-cost-today` → `display-stats`), die Job-Zeile zeigt den tatsächlich einzigen real existierenden Scheduler-Job ("Kosten-Report Fr 18:00").
-
-**Finanz-Ecke (unten links) erstmals belegt:** Alpaca Trading Monitor ist selbst ein eigenes, noch NICHT umgesetztes Langzeit-Ziel (siehe Zieldatei) — bewusst kein Fake-Datenblock, sondern ein ehrlicher Platzhalter ("Trading — nicht integriert (Langzeit-Ziel)"), unabhängig vom `alpaca`-Konfigurationsstatus.
-
-**Modus-Umschaltung (builder/stage) neu gebaut**, alles in EINEM Fenster (CLAUDE.md, nicht dem elaborierteren Multi-Fenster-Entwurf aus `infos/TRINITY_DISPLAY_SPEC.md` — dieser Entwurf datiert vor mehreren seither getroffenen Architektur-Entscheidungen, siehe unten): Kugel wandert von zentriert-groß zu klein-oben-rechts (700ms-Transition, nie neu erzeugt, wie vorgegeben).
-- **Builder-Modus**: hört auf dieselben `open_builder`/`close_builder`-Broadcasts wie das Haupt-HUD (kein Electron-IPC zwischen den Prozessen nötig — beide hängen ohnehin am selben WebSocket). Zeigt eine vereinfachte Text-Übersicht aus dem bestehenden `graph_state`-Broadcast (Knoten aktiv/gesamt je Kategorie) statt eines zweiten 3D-Graphen — der volle interaktive Graph lebt bewusst nur im Haupt-HUD (`builder-view.js`), ein zweiter wäre reine Redundanz.
-- **Stage-Modus** (CLAUDE.md: "Inhalte auf Bildschirm 2 via WS-Typ stage: Bilder, URLs, Videos, Vault-Notes"): neuer, vollständiger `handle_stage()` in `orchestrator.py` ersetzt den bisherigen Stub — gleicher LLM-JSON-Parse wie `handle_windows()` (natürliche Sprache zu variabel für feste Keywords), unterstützt `url` (beliebige URL, per `<iframe>`), `note` (liest echte Obsidian-Vault-Notiz, per Name/Pfad-Suche) und `clear`. Videos aus der CLAUDE.md-Aufzählung bewusst NICHT umgesetzt (kein konkreter Anwendungsfall benannt, keine Video-Bibliothek im Projekt) — `kind` fällt für alles andere sauber auf eine "nicht unterstützt"-Anzeige zurück statt zu crashen. Generierte Bilder (siehe oben) laufen automatisch mit auf die Stage, ohne eigenen Sprachbefehl.
-- **Echter Intent-Kollisions-Fund:** `stage` mit dem generischen Windows-Schlüsselwort "zeig mir" kollidierte real — "Zeig mir wikipedia.org auf Bildschirm 2" wurde fälschlich als `windows`-Intent klassifiziert, bis `stage` im `INTENT_KEYWORDS`-Dict VOR `windows` einsortiert wurde (genau die Warnung, die bereits in `infos/TRINITY_DISPLAY_SPEC.md` §8 stand — hier real reproduziert, nicht nur theoretisch befürchtet). Stage-Schlüsselwörter zusätzlich um natürlichere Formulierungen ergänzt ("bildschirm 2", "zweiten bildschirm").
-
-**Zwei echte, per Playwright/Screenshot gefundene und gefixte Layout-Bugs** (kein Unit-Test hätte das gezeigt):
-1. `#builder-wrap` und `#stage-wrap` waren beide auf dieselbe Bildschirm-Ecke positioniert wie die Uhr (`#corner-tl`) — Text überlappte sichtbar ("STRUKTUR"/"note · Titel" lag unter "16:54"/dem Datum). Fix: beide Panels starten jetzt deutlich unterhalb der Uhr (`top: clamp(150px, 20vh, 190px)`).
-2. **Dasselbe Bug-Muster wie `#lock-overlay` im Dashboard (Phase 10):** `#stage-wrap { display: flex }` (ID-Selektor) überstimmte die eingebaute `[hidden] { display: none }`-Regel des Browsers — das Element blieb trotz `hidden`-Attribut sichtbar ("Kein Inhalt." schimmerte durch den Ambient-/Builder-Modus). Fix: `#stage-wrap[hidden] { display: none !important; }`, mit Regressionstest abgesichert (prüft genau diese Regel).
-
-**Real end-to-end getestet** (echtes Backend, echtes Ollama, drei separate Electron-Prozesse gleichzeitig — Haupt-HUD/Shell/Display — über Playwright/CDP, echte WS-Texteingaben statt Mocks):
-- `open_builder`/`close_builder` über echten Chat-Text ("Öffne den Builder."/"Schließe den Builder.") → Kugel wird kompakt, STRUKTUR-Panel zeigt echte Live-Zahlen ("AGENTEN: 3/3 aktiv", "SERVICES: 13/14 aktiv", "MODELLE: 3/4 aktiv", "SPEICHER: 1/1 aktiv") aus einem echten `graph_state`-Snapshot.
-- `stage` mit `kind:url` über echten Chat-Text ("Zeig mir https://example.org auf Bildschirm 2.") → echter LLM-Parse (`qwen2.5:14b`, ~6-8s) → `<iframe>` zeigt echt `example.org`.
-- `stage` mit `kind:note` über echten Chat-Text ("Zeig mir die Notiz jarvis-fakten auf Bildschirm 2.") → echte Vault-Datei gefunden und angezeigt (echter Inhalt aus `Fakten/jarvis-fakten.md`, Screenshot gesichert).
-- `stage`-Clear ("Räum Bildschirm 2 auf.") → Panel verschwindet sauber, zurück zu `ambient`.
-- Null Konsolenfehler über den gesamten Ablauf (alle drei Fenster).
-
-**Bewusst NICHT umgesetzt** (Abweichung vom sehr viel detaillierteren `infos/TRINITY_DISPLAY_SPEC.md`, das vor mehreren seither getroffenen Entscheidungen entstand): die dort beschriebene Marmor-Kugel-Optik (Canvas-Schlieren/Adern-Rendering) — die bestehende, einfachere Glow-Kugel (`orb.js`, seit Phase 7 real getestet) wurde beibehalten, reagiert aber korrekt auf alle vier States. Die dort beschriebene, vollständig separate zweite BrowserWindow-Bühne auf einem ECHTEN dritten/zweiten Monitor wurde NICHT gebaut — CLAUDE.md selbst (die "nicht ändern"-Datei, gültiger Maßstab bei Widerspruch laut STATUS.md-Kopfzeile) beschreibt `stage` explizit nur als einen von drei Modi DESSELBEN Fensters, das wurde hier wörtlich umgesetzt. Alpaca-Anbindung (§6 der Spec) bewusst nicht gebaut — eigenes, noch nicht autorisiertes Langzeit-Ziel.
-
-`display.enabled` war in der echten `config/settings.json` bereits `true` (unverändert). Reale Monitor-Auflösung real bestätigt: kein Fallback-Warning im Log, `display.index: 1` löste echt auf einen tatsächlich vorhandenen zweiten Monitor auf.
-
-**Tests:** `trinity-display.test.js` um 8 neue/geänderte Tests erweitert (umbenannter IPC-Kanal, CSP-Erweiterung, stage-Rendering-Disziplin, das `[hidden]`-Regressionsmuster) — **72/72 Electron-Tests grün** (vorher 66). Kein neuer Python-Testbedarf für `trinity-display.js` selbst (reines Electron/JS), aber `handle_stage()` in `test_orchestrator.py` (5 neue Tests) und die `stage`-Broadcast-Verdrahtung in `test_main.py` (2 neue Tests) — in den 491 Backend-Tests oben mit gezählt.
-
-### Aufräumen nach dem Test
-
-Alle für diese Session gestarteten Test-Prozesse (3× Electron mit `--remote-debugging-port`, 2× Backend-Neustarts) danach beendet, Ports 8765/8090/9333/9334/9335 frei — gleiches Vorgehen wie am 2026-09-18. Drei echte Testbilder liegen in `outputs/images/` (Fahrrad, Fuchs, Leuchtturm) — per `.gitignore` bereits von Git ausgeschlossen, nicht manuell gelöscht (echte, gültige Ergebnisse dieser Session, kein Testmüll).
-
-### Offen / dem Nutzer zur Kenntnis
-
-- `CLAUDE.md`s Ordnerstruktur-Liste nennt weder `image_gen_service.py` noch die beiden neuen `.bat`-Dateien — Datei bewusst nicht selbst angefasst (siehe wiederholte frühere Zurückhaltung, "nicht ändern").
-- `TRINITY_Zieldatei_v2.md`s "Langzeit-Ziele"-Liste führt "Bild-Generierung" nicht mehr auf (dort schon in Phase 11 als "vorgezogen, bereits gebaut" vermerkt) — "TrinityOS Shell" und "Ambient Display" stehen dort aber weiterhin ohne Erledigt-Vermerk. Nicht selbst geändert (Regel 6: "Änderungen an dieser Datei nur durch expliziten Commit des Nutzers").
-- Video-Wiedergabe im `stage`-Modus (in CLAUDE.md erwähnt) bewusst nicht gebaut — kein konkreter Anwendungsfall, keine Video-Bibliothek im Projekt vorhanden.
-- Bild-Generierung ohne Sicherheitsfilter (siehe oben) — akzeptabel für eine rein lokale Ein-Nutzer-Instanz, aber hier bewusst benannt statt verschwiegen.
-
-## 2026-09-19 (Fortsetzung) — Stimm-Klonen aktiviert, real getestet
-
-Nutzer hat während der obigen Session selbständig eine `reference.wav` in `electron/assets/voices/` abgelegt (153,7s lang — deutlich mehr als die empfohlenen 6-30s, siehe unten) und danach gebeten, `tts.engine` auf `xtts` zu stellen und zu testen.
-
-**Ein echter Bug gefunden und gefixt, bevor Stimm-Klonen überhaupt funktionierte:** erster Testlauf schlug mit `XTTS-Wiedergabe fehlgeschlagen ... Could not load libtorchcodec` fehl (sauber auf `pyttsx3` zurückgefallen, Regel 4 — kein Absturz, aber auch kein Klonen). Ursache: `torchcodec` (lädt `reference.wav`) braucht FFmpeg zur Laufzeit als **Shared-Library-Build** — auf dieser Maschine war gar kein FFmpeg installiert. Erster Fix-Versuch (`winget install Gyan.FFmpeg`, der naheliegende Standard-Kandidat) hat das Problem NICHT behoben — dieses Paket ist ein statischer Build (nur `ffmpeg.exe`, keine `avcodec-*.dll` etc.), genau die Variante, vor der die Fehlermeldung selbst warnt. Zweiter Versuch mit dem dedizierten `Gyan.FFmpeg.Shared`-Paket (real per `winget search ffmpeg` gefunden) hat funktioniert — `avcodec-63.dll` etc. jetzt vorhanden, Stimm-Klonen läuft seitdem fehlerfrei.
-
-**Real getestet, drei Ebenen:**
-1. Direkter `TTSService.speak()`-Aufruf: erster (kalter) Aufruf 31-47s (Modell laden + Konditionierung aus der 153s-Referenz + Synthese), warme Folgeaufrufe (Modell bleibt geladen) **13-17s pro kurzem Satz**.
-2. Volle Orchestrator-Pipeline über echten WebSocket-Text-Turn ("Wie viele Bundesländer hat Deutschland?") gegen das echte, laufende Backend: Two-Stage lief korrekt durch (Stufe 1 falsch — bekanntes Reflex-Modell-Trade-off, siehe Phase 11 —, Stufe 2 korrigierte auf 16), beide Stufen wurden real in der geklonten Stimme gesprochen, `tts_done` kam korrekt am Ende — Gesamtturn ~46s (deutlich länger als mit `pyttsx3`, siehe unten).
-3. `pip check`/`transformers`/`TTS.api`-Import nach der `diffusers`-Installation vom selben Tag erneut geprüft — weiterhin unbeeinträchtigt.
-
-**Ehrlicher Befund zur Referenz-Länge:** 153,7s statt der im eigenen `electron/assets/voices/README.md` empfohlenen 6-30s. `TTSService` cached die Sprecher-Konditionierung NICHT zwischen Aufrufen — jeder `speak()` berechnet sie neu aus der GESAMTEN Datei. Das macht warme Aufrufe spürbar langsamer als mit der eingebauten Stimme (Phase 7: ~9-12s für einen kurzen Satz) oder einer kürzeren Referenz. Nicht automatisch gekürzt (das wäre ein Eingriff in die persönliche Aufnahme des Nutzers ohne Rückfrage) — im README als Fehlersuche-Hinweis festgehalten, dem Nutzer im Chat zur Entscheidung vorgelegt (kürzere Aufnahme = spürbar schneller).
-
-**Neu in `backend/requirements.txt`:** Kommentar zur FFmpeg-Shared-Abhängigkeit (System-Paket, nicht pip-installierbar) — betrifft nur, wer `tts.speaker_wav`/`reference.wav` nutzt, die eingebaute Stimme braucht kein FFmpeg.
-
-`config/settings.json`: `tts.engine` von `"pyttsx3"` auf `"xtts"` gesetzt (Nutzer-Entscheidung). Kein Code geändert — nur Konfiguration + die echte System-Abhängigkeit (FFmpeg Shared) nachinstalliert.
-
-### Aufräumen
-
-Test-Backend-Instanz nach Abschluss beendet. `ollama stop` zweimal während dieser Session real nötig (`qwen2.5:14b` bzw. `qwen2.5-coder:14b` liefen aus vorherigen Tests noch, freier RAM fiel dabei auf 0,21-0,42GB von 16GB) — bestätigt erneut den seit Phase 5/8 dokumentierten Speicher-Engpass dieser Maschine, kein neuer Befund, aber ein weiterer echter Beleg dafür.
-
-`reference.wav` auf Nutzer-Wunsch danach auf 20s gekürzt (`ffmpeg -t 20 -c copy`, Original unangetastet als `reference_original_153s.wav` daneben aufbewahrt) — Wiederholungsmessung ergab keine sauberen Vorher/Nachher-Zahlen, da währenddessen ein aus einem früheren Test noch geladenes `qwen2.5:14b` den Speicher belastete (ehrlich als Störfaktor dokumentiert statt eine falsche Verbesserung zu behaupten). `tts.engine` für den anschließenden Voice-Loop-Test auf Nutzer-Wunsch zurück auf `pyttsx3` (zu langsam für einen flüssigen Sprachtest) — `reference.wav`/XTTS bleiben unverändert einsatzbereit für später.
-
-### Live-Nutzertest — Voice Loop UND Tailscale vom echten Handy (2026-09-19, gleicher Tag)
-
-**Voice Loop:** Nutzer hat den Loop real mit `pyttsx3` getestet — eigene Rückmeldung: **"funktioniert, kaum Fehler und Missverständnisse nach der 2. Nachricht"**. Kein Einfrieren, keine weiteren Details abgefragt (Modell, genaue Sätze) — als bestanden gewertet.
-
-**Tailscale vom echten zweiten Gerät — endlich möglich, UND ein echter Bug gefunden:** `tailscale status` zeigt das Handy des Nutzers (**"S21 von quatruo"**, Android) real online im selben Tailnet — der seit Phase 10/Testplan Teil B offene Punkt "echtes Zweitgerät" ist damit real erreichbar gewesen, kein Simulationsersatz mehr nötig. Nutzer hat `https://pc1.tailc7677a.ts.net` vom Handy geöffnet, Chat hat funktioniert — aber: **Verbindungsanzeige oben rechts blieb dauerhaft bei "VERBINDE…" hängen**, obwohl alles real funktionierte.
-
-**Ursache real gefunden:** `backend/dashboard/static/app.js` hatte die WebSocket-URL hartcodiert auf `ws://${location.host}/ws` — eine über `https://` geladene Seite (genau der Tailscale-Zugriffsweg) darf laut Browser-Mixed-Content-Regel kein unverschlüsseltes `ws://` öffnen. Die Verbindung blieb dadurch dauerhaft in der Ausgangs-Beschriftung "VERBINDE…" hängen (weder `onopen` noch `onclose` haben je gefeuert), während `/api/chat` (normales HTTPS) unbeeinträchtigt weiterlief — deckt sich exakt mit der Nutzer-Beobachtung ("funktioniert trotzdem"). Über `http://localhost:PORT` (Phase 10, alle bisherigen Tests) ist das nie aufgefallen, weil dort `ws://` korrekt zum `http://`-Origin passt — ein reiner HTTPS/Tailscale-Pfad-Bug, der lokal unsichtbar blieb.
-
-**Fix:** `WS_URL` jetzt protokoll-abhängig (`wss://` wenn die Seite selbst über `https:` läuft, sonst weiterhin `ws://`) — `tailscale serve` proxied WebSocket-Upgrades transparent zum lokalen Server, sobald der Client korrekt `wss://` anfragt, keine weitere Server-Änderung nötig. **Wichtiger Hinweis für den Nutzer:** `service-worker.js` cached `/app.js` "stale-while-revalidate" (Phase 10) — nach diesem Fix zeigt der ERSTE Reload auf dem Handy noch die alte, gecachte (kaputte) Version, ein ZWEITER Reload direkt danach lädt die im Hintergrund aktualisierte, gefixte Version. Noch nicht vom Nutzer erneut gegengetestet (Fix erst gerade angewendet) — dem Nutzer mitgeteilt, wartet auf Bestätigung.
-
-Kein neuer Python-Testbedarf (reine Frontend-JS-Änderung, kein bestehender Test prüfte diese Datei) — real durch den beschriebenen Live-Bug plus die Fix-Begründung abgesichert.
-
-## 2026-09-19 (Fortsetzung) — Erster echter Selbstentwicklungs-Zyklus seit Clean Restart, echter Bug in CodeGenService gefunden und gefixt
-
-Nutzer-Anweisung "starte Selbstentwicklung" — erster `trigger_self_dev`-Aufruf gegen den echten, laufenden Voice-Loop-Backend-Prozess seit dem Clean Restart (vorherige Block-5-Nachweise stammen aus 2026-09-08, vor der heutigen Session).
-
-**Drei Zyklen hintereinander, alle `codegen_failed`, alle auf dieselbe Idee/Datei:** Trinity leitete aus den 30 realen Interaktionen dieser Session (dominiert vom heutigen Bild-Generierungs-Testen) dreimal denselben Vorschlag ab — sinngemäß "Fehlerbehandlung für Bild-Generierung ergänzen", Zieldatei `backend/services/image_gen_service.py`. `qwen2.5-coder:14b` konnte in keinem der drei Versuche (je 2 Codegen-Anläufe inkl. Reparatur-Retry) einen anwendbaren Patch liefern — jedes Mal sauber abgefangen (kein Commit, kein Worktree übrig, Arbeitsbaum unverändert clean), aber auffällig genug (3/3 auf demselben Ziel), um der Sache nachzugehen statt nur weiter zu raten.
-
-**Ursache real gefunden** (durch direktes Reproduzieren von `CodeGenService.generate_patch()` außerhalb der Pipeline, mit derselben Suggestion): das Modell versuchte, einen bestehenden Aufruf (`pipe = self._build_pipeline()`) in eine neue Retry-Schleife zu verschieben — dabei "vergaß" es, die bestehende Zeile im Hunk korrekt als entfernt (`-`) zu markieren. Sie fiel dadurch einfach aus der alten Seite des Diffs heraus, der restliche Hunk-Kontext verschob sich um eine Zeile und passte ab da nicht mehr zur echten Datei. `git apply --check` lehnt das zwar korrekt ab, aber nur mit einer opaken `patch failed: <datei>:<zeile>`-Meldung — kein brauchbarer Hinweis für den automatischen Reparatur-Retry-Versuch.
-
-**Fix:** neue `CodeGenService._hunk_context_mismatch()` — validiert JEDEN Hunk gegen den echten Dateiinhalt, BEVOR überhaupt ein `git apply` versucht wird. Findet sie eine Abweichung, benennt die Fehlermeldung jetzt konkret Zeile, erwarteten und tatsächlichen Inhalt, plus die wahrscheinliche Ursache ("Zeile beim Verschieben nicht als entfernt markiert") — ein deutlich informativerer Reparatur-Hinweis als die rohe git-Fehlermeldung. Real gegen den echten Codegen-Aufruf verifiziert: fängt den Fehler jetzt VOR `git apply` ab, mit präziser Fehlermeldung statt einer Zeilennummer. **Ehrlicher Rest-Befund:** der Reparatur-Retry-Versuch mit dem neuen, präziseren Hinweis führte in diesem konkreten Fall immer noch nicht zu einem anwendbaren Patch (andere Stelle, gleiche Fehlerklasse) — die zugrunde liegende Änderung (bestehenden Code in eine neue Kontrollstruktur verschieben) bleibt für ein 14B-Modell schwierig. Die neue Validierung verbessert Diagnose/Reparatur-Feedback-Qualität und Geschwindigkeit (kein unnötiger `git apply`-Umweg mehr), garantiert aber keinen Erfolg für strukturell komplexe Änderungen.
-
-2 neue Tests (`test_generate_patch_rejects_hallucinated_hunk_context`, `test_generate_patch_accepts_valid_multi_hunk_context`) — **493/493 Backend-Tests grün.**
-
-## 2026-09-19 (Fortsetzung) — Zwei von vier Zuverlässigkeits-Vorschlägen umgesetzt (Nutzer-Auftrag "überleg dir Lösungen")
-
-Nach dem 4/4-codegen_failed-Muster (siehe oben) hat der Nutzer nach konkreten Lösungsansätzen gefragt. Vier vorgeschlagen, zwei davon jetzt umgesetzt (die anderen beiden bewusst zurückgestellt — siehe Begründung unten):
-
-### 1. CodeGenService: Funktions-Ersetzung statt Modell-generierter Diffs (umgesetzt)
-
-**Architekturwechsel:** Das Modell schreibt keinen Unified-Diff mehr selbst (keine Zeilennummern, keine Hunk-Arithmetik, kein zeichengenaues Reproduzieren von Kontextzeilen mehr nötig — genau die drei Anforderungen, an denen es wiederholt gescheitert ist). Stattdessen liefert es NUR den vollständigen neuen Quelltext EINER benannten Funktion/Methode (`FUNKTION: <name>` + Code). `CodeGenService._replace_function()` findet die Funktion per `ast`-Zeilenbereich (existiert sie nicht: additiver Fall, wird ans Dateiende angehängt — passt genau zum neuen additiven Vorschlags-Bias, siehe Punkt 2), baut die neue Datei zusammen und lässt `compile()` jedes Ergebnis auf gültiges Python prüfen. `difflib.unified_diff()` berechnet daraus mechanisch einen Patch — die alte Seite stammt direkt aus der echten Datei, kann strukturell nicht mehr von ihr abweichen. Die drei alten Diff-Halluzinations-Workarounds (`_strip_leaked_line_numbers`, `_fix_hunk_header_counts`, `_hunk_context_mismatch`, erst heute Nachmittag gebaut) sind dadurch gegenstandslos geworden und entfernt — die Fehlerklasse, die sie behandelt haben, kann in diesem Ansatz strukturell nicht mehr auftreten.
-
-**Trade-off, bewusst akzeptiert:** kann nur EINE Funktion/Methode pro Aufruf ersetzen oder anfügen (keine Änderungen, die mehrere Funktionen gleichzeitig anfassen, keine neue Methode in einer bestehenden Klasse — nur neue TOP-LEVEL-Funktionen im additiven Fall). Passt zum v1-Scope ("ein Change pro Zyklus", Zieldatei Regel 2) und zum neuen additiven Vorschlags-Bias (Punkt 2).
-
-**Real getestet, drei Ebenen:**
-1. Bestehender echter E2E-Test (`test_real_codegen_produces_applicable_patch`, gegen echtes `qwen2.5-coder:14b`) — **läuft jetzt ohne den bisherigen Skip-Pfad durch** (vorher: "liefert nicht garantiert einen anwendbaren Diff, Skip statt Fail" — dieser Skip-Pfad ist im Test zwar aus Vorsicht noch vorhanden, wurde aber nicht gebraucht, echter Lauf: PASSED in 21s).
-2. Direkte Wiederholung der GENAU vier Mal gescheiterten echten Suggestion ("Fehlerbehandlung für Bild-Generierung", `image_gen_service.py`) gegen das echte Modell: sowohl Erst- als auch Reparaturversuch lieferten diesmal einen anderen, aber ebenfalls sauber abgefangenen Fehler (Einrückungsfehler im Funktions-Body, `compile()` hat das beide Male korrekt VOR jedem Patch-Versuch verworfen — kein stiller Kontext-Drift mehr, sondern ein klarer, einfacher Python-Syntaxfehler; der Reparaturversuch mit dem Fehler als Hinweis hat den Einrückungsfehler nicht behoben, nur um eine Zeile verschoben). Für DIESE konkrete, recht umfangreiche Umstrukturierung (verschachteltes try/except in eine bestehende Methode einfügen) bleibt es also weiterhin schwierig — erwartbar, siehe additiver Bias in Punkt 2, der genau solche Vorschläge seltener machen soll.
-3. Volle Mock-Testsuite umgeschrieben (die alten Diff-spezifischen Tests durch neue, auf die Funktions-Ersetzung zugeschnittene ersetzt, inkl. eines neuen Tests der den `difflib`-Output tatsächlich gegen ein echtes `git apply --check` prüft) — 14/14 grün, **494/494 Backend-Tests gesamt** (ohne den echten Ollama-Test, der separat oben schon bestätigt PASSED).
-
-**Ehrlich:** die neue Architektur garantiert einen STRUKTURELL korrekten Diff (nie wieder Kontext-Drift/Hunk-Arithmetik-Fehler) und fängt kaputtes Python jetzt VOR jedem Patch-Versuch ab — sie garantiert nicht, dass das Modell inhaltlich immer eine korrekt eingerückte, syntaktisch valide Funktion liefert. Das verbleibende Fehlerbild ist jetzt aber einfacher (ein klarer `compile()`-Syntaxfehler statt eines stillen, erst bei `git apply` sichtbaren Kontext-Drifts) und dadurch auch für einen Reparatur-Retry deutlich zugänglicher.
-
-### 2. self_optimize.py: Vorschlags-Prompt auf additive Änderungen gebiast (umgesetzt)
-
-Neuer Absatz im Prompt von `generate_structured_suggestion()`: bevorzuge additive, in sich abgeschlossene Änderungen (neue kleine Hilfsfunktion, neuer Konfigurationswert, zusätzliche Prüfung) GEGENÜBER Änderungen, die bestehenden Kontrollfluss umstrukturieren (bestehenden Code in eine neue Schleife/Bedingung verschieben) — nur dann umstrukturieren, wenn additiv das Problem nachweislich nicht lösen kann. Direkt durch das heutige 4/4-Muster motiviert (jeder Vorschlag war eine Umstrukturierung). Kein bestehender Test prüft den exakten Prompt-Wortlaut — 40/40 `test_self_optimize.py` weiterhin grün.
-
-### 3. + 4. Zurückgestellt (bewusst, keine Zeit-/Prioritätsentscheidung ohne Nutzer)
-
-- **Strukturelles Patchen via `libcst`** (Änderungen gegen echte Syntax-Knoten statt Zeilennummern) — als "kein heute-großer Task" eingeschätzt (neue Abhängigkeit, Übersetzungsschicht Modell-Ausgabe → CST-Edits); durch Lösung 1 für den häufigen Fall (eine Funktion ändern/anfügen) inzwischen ohnehin größtenteils überflüssig geworden.
-- **Codegen-Schritt gezielt auf Claude API eskalieren** — steht im Widerspruch zur bestehenden Nutzer-Entscheidung (2026-09-12: Claude-Key bleibt dauerhaft Platzhalter, Trinity bleibt 100% lokal) und funktioniert ohnehin nicht ohne einen echten Key. Nur als Option genannt, nicht umgesetzt.
-
-## Tests für morgen (Stand 2026-09-19, Ende der Session)
-
-> Stand 2026-09-21: Nachfolger ist der Abschnitt „Plan für morgen (2026-09-22)" ganz unten (Beta-Phase). Die Punkte hier wurden dort nicht neu bewertet.
-
-Konsolidierte Liste aller noch ausstehenden, vom Nutzer selbst durchzuführenden Tests aus dieser Session — nichts davon ist ein bekannter Fehler, alles wartet nur auf eine reale Bestätigung:
-
-1. **Tailscale-Dashboard "VERBINDE…"-Fix bestätigen** — Fix ist real gegen `wss://pc1.tailc7677a.ts.net/ws` verifiziert (liefert einen echten Live-Snapshot), aber der Nutzer sah beim letzten Test noch die alte, gecachte `app.js` (Service-Worker cached "stale-while-revalidate", siehe dortiger Abschnitt). Handy-Seite **zweimal** neu laden (einmal lädt die neue Version im Hintergrund nach, zweites Mal zeigt sie sie an) und prüfen ob "VERBINDE…" jetzt zu "VERBUNDEN" wechselt.
-2. **Selbstentwicklung erneut mit dem neuen Funktions-Ersetzungs-Ansatz triggern** — real gegen den echten `qwen2.5-coder:14b` getestet (siehe oben), aber noch nie durch die VOLLE Pipeline (`trigger_self_dev` → Test-Suite im Worktree → Telegram-Genehmigung → echter Deploy) gelaufen. "starte Selbstentwicklung" nochmal sagen und bis zur Telegram-Anfrage (oder einem sauberen `codegen_failed`) beobachten. **Erledigt 2026-09-20:** erster sauberer Durchlauf bis zum per Telegram genehmigten Deploy (Commit `6714046`).
-3. **Stimm-Klonen mit der gekürzten 20s-`reference.wav`** — `tts.engine` steht aktuell bewusst auf `pyttsx3` (schnell fürs Voice-Loop-Testen). Bei Gelegenheit `tts.engine: "xtts"` zurückstellen und eine echte Latenz-Messung mit der jetzt kurzen Referenz machen (die letzte Messung war durch ein gleichzeitig geladenes Ollama-Modell verfälscht, siehe dortiger Abschnitt). **Erledigt 2026-09-20:** warm 18,2 s pro Satz, dabei den `libtorchcodec`-Fehler behoben.
-4. **Dashboard-Fingerabdruck-Login vom Handy** — `dashboard.auth.enabled` steht auf `false` (kein Login-Zwang). Falls gewünscht: aktivieren, PIN einmalig einrichten, dann prüfen ob der Fingerabdruck-Button über die jetzt echte HTTPS-Verbindung (Tailscale) auch vom Handy aus erscheint und funktioniert (bisher nur mit Chromiums virtuellem CDP-Authenticator getestet, nie mit einem echten Sensor). **2026-09-20 versucht:** PIN-Login funktioniert, der Fingerabdruck scheitert weiter (auch nach dem `authenticator_attachment=platform`-Fix) — auf Nutzer-Wunsch zurückgestellt.
-5. **PWA-Installation + Offline-Service-Worker vom Handy** — seit heute über die echte Tailscale-HTTPS-URL technisch möglich (Secure-Context vorhanden), aber noch nie ausprobiert. "Zum Startbildschirm hinzufügen" auf dem Handy testen. **Erledigt 2026-09-20:** vom Nutzer bestätigt.
-6. ~~mDNS (`trinity.local`) von einem echten Zweitgerät auflösen~~ **2026-09-20 erledigt** — siehe Abschnitt unten.
-
-## 2026-09-20 — Zwei Selbst-Tests durchgeführt, dabei zwei echte Bugs gefunden und gefixt
-
-Nutzer-Auftrag: "mach die Sachen, die du selber kannst" — die beiden Punkte 2 und 3 aus der obigen Liste, ohne Nutzer-Interaktion durchführbar. Backend real gestartet (`python -m backend.run_supervised`), nach Abschluss wieder sauber beendet (kein Dauerbetrieb gewollt).
-
-**1. Selbstentwicklungs-Vollzyklus mit dem neuen Funktions-Ersetzungs-Ansatz getriggert** (`type:'trigger_self_dev'` per WS, echtes `qwen2.5-coder:14b`). Vorschlag `sd-20260920-133659-04cc` → `backend/services/image_gen_service.py` ("Fehlerbehandlung für Bildgenerierung ergänzen") — `codegen_failed` nach 2 Versuchen, `compile()` hat beide Male einen Einrückungsfehler im generierten Funktionskörper VOR jedem `git apply`-Versuch sauber abgefangen. Kein Commit, kein Worktree übrig, Arbeitsbaum unverändert. Deckt sich exakt mit dem bereits am 2026-09-19 dokumentierten Befund für diese konkrete, umfangreichere Umstrukturierung (verschachteltes try/except in bestehende Methode einfügen) — weiterhin nicht die volle Pipeline bis `awaiting_approval` gelaufen, da das Modell für dieses spezielle Ziel bisher nie einen syntaktisch validen Funktionskörper liefert. Bleibt ein offener Punkt für einen künftigen Versuch mit einem anderen/kleineren Vorschlag.
-
-**2. XTTS-Latenzmessung mit der gekürzten 20s-`reference.wav`** (`TTSService.speak()` direkt aufgerufen, `ollama stop qwen2.5:14b` vorher — Maschine hatte nur 0,33GB frei, siehe wiederholtes Speicher-Engpass-Muster). Dabei ein echter Regressions-Bug gefunden: Stimm-Klonen fiel wieder auf `pyttsx3` zurück (`Could not load libtorchcodec`), obwohl FFmpeg (Shared) seit dem 2026-09-19-Fix korrekt installiert und auf PATH ist. **Ursache real isoliert:** Python 3.8+ durchsucht unter Windows `PATH` nicht mehr automatisch nach Abhängigkeiten bereits geladener DLLs (nur `os.add_dll_directory()`-registrierte Verzeichnisse, das Verzeichnis der DLL selbst, System32 oder das Programmverzeichnis) — `torchcodec`s eigene `libtorchcodec_core9.dll` (lädt `reference.wav`) konnte dadurch ihre Abhängigkeit `avcodec-63.dll` trotz korrektem PATH nicht auflösen, obwohl `where.exe avcodec-63.dll` und ein direktes `ctypes.CDLL()` mit vollem Pfad beide klaglos funktionierten — real durch gezieltes Nachstellen mit/ohne `os.add_dll_directory()` bestätigt (identischer Fehler ohne, sauberer Erfolg mit dem Aufruf).
-
-**Fix:** neue `_add_ffmpeg_dll_search_dirs()` in `tts_service.py` — ruft `os.add_dll_directory()` für jeden gültigen, existierenden `PATH`-Eintrag auf (Regel 4: einzeln versucht, ein ungültiger Eintrag darf die übrigen nicht verhindern; auf Nicht-Windows stiller No-Op), aufgerufen einmalig zu Beginn von `_ensure_xtts_loaded()`. Real verifiziert: derselbe Testlauf, der vorher mit dem `libtorchcodec`-Fehler auf `pyttsx3` zurückfiel, lief danach fehlerfrei über XTTS — kalter Aufruf 42,1s, warmer Aufruf **18,2s** mit der jetzt kurzen 20s-Referenz (diesmal sauber gemessen, kein gleichzeitig geladenes Ollama-Modell als Störfaktor wie beim letzten Versuch am 2026-09-19). 4 neue Regressionstests in `test_tts_service.py` (19/19 grün).
-
-**3. Ein dritter, unabhängiger Bug beim Aufräumen gefunden:** Der Test-Backend-Prozess wurde nach den beiden obigen Tests gezielt beendet (`Stop-Process -Force`) — `run_supervised.py` startete ihn daraufhin automatisch NEU, obwohl kein Selbstentwicklungs-Deploy stattgefunden hatte (Log: "Absturz 1/3 nach Deploy deadbeef01234567"). **Ursache:** zwei Tests in `test_self_dev_orchestrator.py` (`test_handle_decision_approve_deploys_and_restarts`, `test_handle_decision_is_idempotent_second_call_noop`) patchen `LAST_DEPLOY_MARKER` nicht (anders als der bereits vorhandene, korrekt isolierte `test_deploy_writes_crash_loop_marker_for_run_supervised`) und schrieben dadurch bei JEDEM echten `pytest`-Lauf eine reale `.selfdev/last_deploy.json` mit einer Fake-SHA (`deadbeef01234567`) und aktuellem Zeitstempel in den echten Projekt-Pfad. Ergebnis: `run_supervised.py` hielt für 5 Minuten nach jedem Testlauf JEDEN Absturz für deploy-bezogen — ein falsches Crash-Loop-Signal mit echtem Sicherheitsrisiko (bei 3 unabhängigen, unrelated Abstürzen innerhalb von 2 Minuten nach einem Testlauf hätte das einen `git revert` einer nicht-existierenden SHA ausgelöst). **Fix:** die bereits vorhandene `autouse`-Fixture `isolated_queue` patcht jetzt zusätzlich `LAST_DEPLOY_MARKER` für ALLE Tests der Datei auf einen `tmp_path` — kein künftiger Test kann den Fehler wiederholen. Stale Marker (`deadbeef01234567`) aus dem echten `.selfdev/`-Verzeichnis gelöscht (gitignored, kein Verlust). Zwei volle Testläufe danach real bestätigt: **499/499 Backend-Tests grün**, keine erneute Kontamination von `.selfdev/last_deploy.json`.
-
-**Zunächst bewusst nicht committed** — alle drei Fixes lagen zunächst unverändert im Arbeitsbaum, warteten auf Okay des Nutzers. **Update:** wenig später vom Nutzer freigegeben ("ja commit alles") und committed (siehe Ende dieses Abschnitts).
-
-Aufräumen: Test-Backend-Prozesskette (`run_supervised` + `backend.main`, PIDs real per `Get-CimInstance Win32_Process` identifiziert) sauber beendet, Ports 8765/8090 danach frei, `qwen2.5:14b` läuft über Ollamas eigenen Keep-Alive-Timer aus (kein manueller Eingriff nötig).
-
-## 2026-09-20 (Fortsetzung) — Vierter echter Bug: proaktive Nachrichten unsichtbar im Haupt-HUD
-
-Nutzer-Auftrag "starte Trinity mit den neuen Fixes, damit ich die restlichen testen kann" — Backend + Electron real gestartet. Nutzer-Rückmeldung kurz danach: Trinity hat Dinge gesagt, die nirgends auf dem Bildschirm standen, und nichts kam in Telegram an.
-
-**Log-Analyse ergab zwei getrennte Befunde:**
-
-1. **Telegram-Teil war kein Bug** — im Hintergrund lief ein weiterer Selbstentwicklungs-Vorschlag (`sd-20260920-141904-6bc1` → wieder `image_gen_service.py`), scheiterte aber erneut sauber mit `codegen_failed` (Einrückungsfehler), bevor die Test-/Telegram-Phase je erreicht wurde — Telegram wird per Design nur für tatsächliche Genehmigungsanfragen genutzt, ein Fehlschlag davor bleibt bewusst stumm (siehe Phase 5).
-
-2. **Bildschirm-Teil war ein echter, bislang unentdeckter Bug:** `TrinityCore._maybe_speak_proactive_message()` (jede proaktive Meldung — Self-Optimize-Hinweis, "Kurz notiert: ...", Budget-Warnung, Idle-Hinweis, die 48h-Beobachtungsfrage) broadcastet bisher NUR `type: notify` — und dieser Broadcast-Typ wird ausschließlich von `trinity-shell.js` (TrinityOS Shell, separates Fenster, läuft standardmäßig NICHT) gerendert. Das eigentliche Hauptfenster (`app.js`/`index.html`, das Fenster das der Nutzer tatsächlich offen hatte) kennt `type: notify` überhaupt nicht und hat es stillschweigend verworfen — Trinity sprach die Nachricht trotzdem laut (separater Codepfad, `_speak_with_interrupt()`), daher der beobachtete Eindruck "sagt was, zeigt nichts". Betraf strukturell ALLE fünf Kategorien proaktiver Nachrichten aus CLAUDE.md, nicht nur den Self-Optimize-Fall, der gerade zufällig ausgelöst wurde.
-
-**Fix:** `_maybe_speak_proactive_message()` broadcastet jetzt zusätzlich `{"type": "message", "role": "trinity", "text": message}` VOR dem `notify()`-Aufruf — exakt dasselbe Muster, das `self_dev_orchestrator._request_approval()` für die Genehmigungsanfragen bereits nutzt (Chat-Bubble UND Toast). Die Nachricht erscheint dadurch jetzt im normalen Transkript, den `notify()`-Toast für die TrinityOS Shell gibt es weiterhin zusätzlich. 2 neue Tests in `test_main.py` (`test_maybe_speak_proactive_message_broadcasts_chat_message_and_notify_and_speaks`, `test_maybe_speak_proactive_message_noop_when_nothing_to_say`) — **501/501 Backend-Tests grün.**
-
-Backend real neu gestartet (Electron hat sich automatisch wieder verbunden, kein manueller Reload nötig) — Fix damit live für den Nutzer zum Weitertesten.
-
-**Alle vier heutigen Fixes auf Nutzer-Anweisung committed:** `backend/services/tts_service.py` (FFmpeg-DLL-Suchpfad), `backend/tests/test_self_dev_orchestrator.py` (LAST_DEPLOY_MARKER-Isolation), `backend/main.py` (proaktive Nachrichten sichtbar), plus die jeweiligen Testdateien.
-
-## 2026-09-20 (Fortsetzung) — dashboard.auth aktiviert, erster echter Selbstentwicklungs-Deploy seit Clean Restart, WebAuthn-Fix
-
-Nutzer-Auftrag: `dashboard.auth.enabled` auf `true` setzen und Selbstentwicklung an einem anderen Ziel als `image_gen_service.py` testen (das zuvor zweimal in Folge an derselben Umstrukturierung scheiterte, siehe oben).
-
-**dashboard.auth.enabled → true.** Backend neu gestartet, real verifiziert: `POST /api/chat` liefert jetzt `401` ohne gültige Session (vorher ungeschützt). Nutzer hat danach selbst eine PIN eingerichtet (`pin_hash`/`pin_salt` jetzt in der echten `config/settings.json` gesetzt).
-
-**Selbstentwicklung manuell gegen `backend/services/audio_cues.py` getestet** (statt auf einen weiteren Zufallstreffer des LLM aus den Interaktions-Logs zu warten, der wieder `image_gen_service.py` gewählt hätte — die letzten 24h Interaktionen waren durch eigene Tests dominiert). Ein eigenständiges Skript hat die exakt gleichen Produktions-Services konstruiert wie `TrinityCore.__init__` (echter `ModelRouter`, echter `TelegramService`, echter `CodeGenService`, echte `GitWorkspaceService`) und eine manuell formulierte, additive Suggestion ("neue Hilfsfunktion `available_cues()`, gibt die Namen aller `.wav`-Dateien in `TONES_DIR` sortiert zurück") direkt in die echte `memory/optimize_queue.json` geschrieben, dann `SelfDevOrchestrator._advance_to_proof_locked()` synchron aufgerufen. Zustandskoordination läuft über die geteilten Dateien (Queue, Git-Worktree) — eine Telegram-Antwort wird deshalb korrekt vom bereits laufenden echten Backend-Prozess verarbeitet, nicht vom Testskript selbst.
-
-**Ein durch das Testskript selbst verursachter Fehlschlag beim ersten Versuch:** `broadcast()` im Skript hat den rohen Proof-Text (enthält das 🔧-Emoji) auf die cp1252-Windows-Konsole gedruckt → `UnicodeEncodeError` DIREKT NACH einer bereits erfolgreich verschickten Telegram-Anfrage. Der generische Except-Handler in `_advance_to_proof_locked()` hat den Status danach fälschlich auf `infra_failed` zurückgesetzt und den Worktree verworfen, obwohl die Telegram-Nachricht (inkl. funktionierender Buttons) schon beim Nutzer lag — ein Klick darauf wäre wirkungslos verpufft (`handle_decision()` ignoriert alles außer `awaiting_approval`). Sofort erkannt und bereinigt: `TelegramService.clear_approval_buttons()` auf die kaputte Nachricht angewendet, Klarstellung an den Nutzer per Telegram geschickt, Skript auf UTF-8-Stdout umgestellt und mit neuer Suggestion-ID sauber wiederholt. Kein Trinity-Produktionsbug — reines Testskript-Artefakt (die echte `TrinityCore.broadcast()` sendet über WebSocket/JSON, keine Konsolenausgabe) — aber ein echter Beleg dafür, dass ein Broadcast-Fehler NACH erfolgreichem Telegram-Versand aktuell die gesamte Pipeline als `infra_failed` markiert statt den bereits validen `awaiting_approval`-Zustand zu erhalten. Nicht behoben (kein Produktionscode betroffen), hier nur als Beobachtung festgehalten falls das nochmal auffällt.
-
-**Zweiter, sauberer Versuch: volle Pipeline bis zum echten, genehmigten Deploy.** Codegen erfolgreich, **501/501 Tests bestanden**, echte Telegram-Genehmigungsanfrage (`telegram_message_id: "13"`) verschickt. Nutzer hat in Telegram auf **Genehmigen** geklickt — vom bereits laufenden Backend korrekt verarbeitet: echter Commit `6714046` auf `feature/3d-builder-xtts-standardstimme` (`available_cues()` exakt wie beschrieben zu `audio_cues.py` hinzugefügt), danach **kontrollierter Selbstneustart** (Exit-Code 75, `run_supervised.py` hat sofort neu gestartet, ~2s Downtime, kein Crash-Loop). Volle Testsuite danach nochmal real bestätigt: **501/501 grün**, kein Worktree übrig, Arbeitsbaum clean. **Das ist der erste vollständige Selbstentwicklungs-Zyklus (Vorschlag → Codegen → Test → Telegram → echter genehmigter Deploy → Neustart) seit dem Clean Restart** — die bisherigen Versuche vom selben Tag waren alle `codegen_failed`, vor dem 2026-09-08 gab es zwar erfolgreiche Zyklen, aber vor dem Clean Restart.
-
-**Live-Handy-Test der restlichen Punkte (Nutzer-Rückmeldung):**
-- PIN-Login: funktioniert.
-- Fingerabdruck: **funktionierte nicht in Chrome für Android, kam gar nicht erst zum Sensor-Prompt** — in einem anderen Chromium-Browser (Comet) kam der Nutzer weiter. **Ursache real gefunden:** `build_registration_options()` setzte kein `authenticator_attachment` — laut WebAuthn-Spec darf der Browser dann selbst zwischen Platform-Sensor (Fingerabdruck) und Cross-Device/QR-Hybrid-Flow wählen; Chrome für Android zeigte offenbar Letzteres. **Fix:** `authenticator_attachment=AuthenticatorAttachment.PLATFORM` erzwingt jetzt den eingebauten Sensor direkt. Neuer Test `test_build_registration_options_forces_platform_authenticator` — **502/502 Backend-Tests grün.** Backend neu gestartet, Fix live. Noch nicht erneut vom Nutzer mit echtem Finger bestätigt (nächster Schritt).
-- **PWA-Installation: vom Nutzer bestätigt funktionierend** ("hab jetzt auch eine funktionierende PWA") — über Chrome installiert (Android bietet echte installierbare PWAs/WebAPKs nur über Chrome an, andere Browser i.d.R. nur einen Lesezeichen-Shortcut — kein Trinity-Bug, sondern Plattform-Verhalten). Damit ist der seit Phase 10 offene DoD-Punkt "PWA auf Handy installierbar" jetzt real (nicht mehr nur Code-seitig) bestätigt.
-
-**Alle Fixes dieses Abschnitts auf Nutzer-Anweisung committed:** `backend/dashboard/auth.py` (WebAuthn `authenticator_attachment=platform`) + `backend/tests/test_dashboard_auth.py`.
-
-**mDNS vom echten Handy — letzter offener Testplan-Punkt geschlossen:** `http://trinity.local:8090` in Chrome auf dem Android-Handy (gleiches WLAN) geöffnet, hat aufgelöst — die dokumentierte Sorge ("Android hat i.d.R. keine eingebaute mDNS-Namensauflösung für die Browser-Adresszeile") war auf diesem konkreten Gerät unbegründet. Damit ist jede seit Phase 10 offene Handy-/Zweitgerät-Verifikation (Dashboard-Zugriff, PWA, mDNS) jetzt real bestätigt — einzig ein erneuter Fingerabdruck-Versuch mit dem `authenticator_attachment=platform`-Fix steht noch aus (Nutzer-Bestätigung ausstehend).
-
-## 2026-09-20 (Fortsetzung) — Fünfter echter Bug: kein Logout, kein Weg um nachträglich Fingerabdruck hinzuzufügen
-
-Nutzer-Rückmeldung beim Versuch, den Fingerabdruck-Fix erneut zu testen: "der lässt mich nicht nochmal PIN eingeben oder Fingerabdruck nutzen wenn ich schon einmal eingeloggt war."
-
-**Ursache real gefunden, zwei zusammenhängende Lücken:**
-1. **Kein Logout-Mechanismus.** `create_session()` existierte, ein Gegenstück zum Beenden einer Session nie — eine einmal erteilte Session blieb bis zu 12h gültig (`SESSION_TTL_SECONDS`), unabhängig davon ob der Nutzer sich eigentlich abmelden wollte.
-2. **Kein UI-Weg, nachträglich einen Faktor hinzuzufügen.** `#lock-setup` (die einzige Stelle mit dem "Gerät registrieren"-Button) zeigt sich laut `showLock()` NUR, solange `is_configured()` `false` ist — sobald irgendein Faktor (hier: PIN) existiert, verschwindet dieser Button für immer, unabhängig vom Login-Status. **Server-seitig war das nie das Problem** (`can_modify_auth_setup()` erlaubt WebAuthn-Registrierung für jeden mit gültiger Session, bereits durch `test_auth_webauthn_register_options_allowed_on_first_visit`/`test_can_modify_once_configured_with_valid_session` abgedeckt) — es fehlte rein clientseitig ein Bedienelement dafür.
-
-**Fix:** zwei neue, unauffällige Header-Buttons im Dashboard (`#logout-btn`, `#add-fingerprint-btn`), beide standardmäßig `hidden` und nur sichtbar wenn `dashboard.auth.enabled` UND eine gültige lokale Session existiert (Zweiter zusätzlich nur wenn der Browser WebAuthn anbietet UND noch kein WebAuthn-Credential registriert ist). Neuer Backend-Endpunkt `POST /api/auth/logout` + `auth.invalidate_session(token)` (Gegenstück zu `create_session()`, entfernt den Token serverseitig sofort statt auf den 12h-Timeout zu warten). Alle vier bisherigen Erfolgspfade (PIN setzen/prüfen, WebAuthn registrieren/einloggen) rufen nach dem Speichern des neuen Tokens jetzt `checkAuth()` statt nur `hideLock()` auf, damit die Header-Buttons sofort den neuen Status zeigen.
-
-**Tests:** `test_invalidate_session_logs_out`/`test_invalidate_session_unknown_or_none_token_is_noop` (`test_dashboard_auth.py`), `test_auth_logout_invalidates_session_token`/`test_auth_logout_without_token_is_noop` (`test_dashboard_server.py`, real über HTTP: nach Logout lehnt derselbe Token `/api/auth/pin/set` wieder mit 403 ab). **506/506 Backend-Tests grün.** Kein Electron-Testbedarf (reines Dashboard-Frontend, nicht Teil der Electron-App). Backend neu gestartet, Fix live.
-
-**Real vom Nutzer durchgeklickt:** Abmelden/erneuter Login funktionieren jetzt, "Fingerabdruck hinzufügen" ist erreichbar — **die Registrierung selbst schlägt aber weiterhin fehl**, auch mit dem `authenticator_attachment=platform`-Fix von vorhin. Der `authenticator_attachment`-Fix war also nicht die (einzige) Ursache des ursprünglichen Chrome/Android-Problems, oder es gibt eine zweite, noch nicht gefundene Ursache. **Auf Nutzer-Wunsch bewusst zurückgestellt** ("das können wir aber zurückstellen") — nicht weiter untersucht. Alle Fixes dieses Abschnitts (Logout/Add-Fingerprint-UI + der vorherige `authenticator_attachment`-Fix) trotzdem committed, da unabhängig funktionsfähig und wertvoll (Logout/Session-Ende funktioniert real, Fingerabdruck-Registrierung selbst bleibt offen).
-
-## 2026-09-20 (Fortsetzung) — Drei Zieldatei-Punkte auf Nutzer-Auswahl: identity.md-Ergänzungen, Broadcast-Robustheit, Jev-Prinzip (erster Schritt)
-
-Nutzer-Auftrag nach eigener Zusammenfassung "was gibt es noch aus den Zieldateien, das du machen kannst" — drei der als "sofort machbar" eingestuften Punkte ausgewählt ("mach 1 2 und 3").
-
-**1. `identity.md` (Vault) um die Zieldatei-Ergänzungen erweitert.** Die reale Vault-Datei enthielt bislang NICHTS aus TRINITY_Zieldatei_v2.md "Identity & Verhalten (Ergänzungen für identity.md)" — weder die drei Aussage-Ebenen (FAKT/EINSCHÄTZUNG/SPEKULATION), noch die pro-menschliche Haltung, noch "Modell-Freiheit & Privatsphäre". Neuer, bewusst knapper Abschnitt "Wahrheit & Haltung" (3 Bullets statt der deutlich längeren Zieldatei-Prosa) ergänzt — Junior-Modus bewusst NICHT mit aufgenommen (eigener, größerer Auftrag, siehe vorheriger Chat). **Ehrlicher Nebenbefund:** die Datei liegt danach bei ~391 Wörtern/~2.700 Zeichen, spürbar über dem in CLAUDE.md genannten "~300 Tokens"-Sollwert für diesen Block — war laut grober Schätzung schon vorher (vor dieser Änderung) über diesem Sollwert, kein neu eingeführtes Problem. Praktisch unkritisch: `MemoryService.get_context()`s hartes 1500-Token-Gesamtbudget (Block 2) rührt `identity.md`/Fakten nie an, sondern kürzt bei Bedarf zuerst die ältesten aktiven Nachrichten (siehe dortiger Code-Kommentar) — nur wenn selbst DAS nicht reicht, gäbe es eine Warnung im Log.
-
-**2. Broadcast-Robustheit in der Selbstentwicklungs-Pipeline** (direkt aus dem Testskript-Vorfall vom frühen Nachmittag, siehe dortiger Abschnitt). Zwei reale Stellen gefunden, an denen eine fehlschlagende, rein kosmetische UI-Benachrichtigung eine bereits korrekt abgeschlossene, kritische Aktion hätte zunichtemachen können:
-- `self_dev_orchestrator.py`: neue `_safe_broadcast()` ersetzt alle 5 `self.broadcast(...)`-Aufrufe — ein Broadcast-Fehler NACH einer bereits erfolgreich verschickten Telegram-Genehmigungsanfrage darf `awaiting_approval` nicht mehr auf `infra_failed` zurückreißen (das war der reale, heute beobachtete Vorfall).
-- `main.py::request_restart()`: dieselbe Überlegung, aber potenziell folgenreicher — ein fehlschlagendes `notify()` VOR dem eigentlichen Neustart-Thread hätte einen bereits genehmigten, bereits deployten Selbstentwicklungs-Commit nie tatsächlich wirksam werden lassen (Prozess wäre nie neu gestartet). Jetzt in try/except, der Neustart-Thread startet garantiert.
-
-Neue Tests: `test_broadcast_failure_after_telegram_sent_does_not_revert_awaiting_approval` (`test_self_dev_orchestrator.py`), `test_request_restart_starts_exit_thread_even_if_notify_fails`/`test_request_restart_starts_exit_thread_when_notify_succeeds` (`test_main.py`).
-
-**3. Jev-Prinzip, erster Schritt** (Zieldatei "Technische Langzeit-Ziele" — strukturierte Pydantic-Entscheidungen statt freiem Text für interne Agent-Kommunikation). Bewusst NICHT "alle interne Kommunikation" umgebaut (zu groß für einen Schritt) — neue `StageCommand`-Pydantic-Klasse in `orchestrator.py` ersetzt das rohe `dict` aus `handle_stage()`s LLM-JSON-Parse: `action`/`kind` fallen bei unbekannten Werten sauber auf `"unknown"` zurück (statt undefiniertes Verhalten), `null`-Felder werden vor der Validierung zu leeren Strings normalisiert (das LLM liefert das gelegentlich bei `action="clear"`). `handle_windows()` bewusst unverändert gelassen (gleicher Präzedenzfall, aber ein zweiter Umbau wäre über den vereinbarten "ersten Schritt" hinausgegangen).
-
-**Tests insgesamt:** 6 neue Backend-Tests (2× `self_dev_orchestrator`/`main.py`-Robustheit, 6× `StageCommand`/`handle_stage`-Edge-Cases in `test_orchestrator.py`) — **514/514 Backend-Tests grün.** Backend neu gestartet, alle drei Fixes live.
-
-
----
-
-## 2026-09-21 — Beta-Vorbereitung, Block 1 (MUSS SEIN): abgeschlossen
-
-Nutzer-Auftrag: Trinity für externe Beta-Tester vorbereiten (drei Blöcke, jeweils erst nach vollständigem Test der nächste; Auftragstext siehe Chat vom 2026-09-21). **Dieser Abschnitt: Block 1 (1.1–1.7).** Block 2 und 3 folgen nach diesem Test. Session-Start: CLAUDE.md, TRINITY_Zieldatei.md v4.0, STATUS.md, README und den betroffenen Code gelesen; vor dem Bauen zwei Nutzer-Entscheidungen eingeholt:
-
-- **Anthropic-Key im Wizard OPTIONAL** (Schritt überspringbar, "Ohne Key fortfahren"). Der Hinweis "Kein API Key hinterlegt" erscheint nur, wenn Claude wirklich gebraucht würde. Passt zur Zieldatei ("vollständig lokal, Cloud nur per Opt-in") und zu deiner Instanz mit Platzhalter-Key.
-- **Zwei Sicherheitshärtungen mit in Block 1:** WebSocket-Origin-Check und Dashboard standardmäßig nur localhost (nur in `settings.example.json`).
-
-### Was gebaut wurde
-
-| # | Punkt | Umsetzung |
-|---|---|---|
-| 1.1 | Installer/Starter | `install.bat` (Python 3.11-3.14 mit Präferenz 3.11/3.12, Node ≥18, Ollama-Hinweis mit Link, venv, `pip install`, optionales Wake-Word, `npm install`, **Electron-Binary-Download**, `settings.json` aus Example; `install.bat /check` prüft nur). `start-trinity.bat` (Backend über `run_supervised` + Oberfläche in **getrennten** Fenstern, kein Doppelstart). `start-trinity-backend.bat` modernisiert. `.gitattributes` erzwingt CRLF für `.bat`. |
-| 1.2 | Setup-Wizard | Eigenes Fenster VOR dem HUD (`electron/setup-*.js`, `renderer/setup.{html,js}`): 4 Schritte (Key optional mit **Live-Prüfung gegen Anthropic**, Mikrofon-Dropdown vom Backend, Vault-Pfad `C:\trinity-vault`, Sprachausgabe). Nur einmal (`setup.completed`), nur Schritte, die der Nutzer noch nicht selbst angepasst hat. `--setup` und Tray-Eintrag "Einrichtung öffnen…" öffnen ihn erneut. Frischer Vault bekommt neutrale `identity.md` aus `config/vault_template/`. |
-| 1.3 | Verständliche Fehler | `backend/services/user_messages.py` (alle Texte an einer Stelle, mit den Formulierungen aus dem Auftrag). HUD: Banner mit Spinner "Trinity Backend startet noch... bitte warte kurz." → nach 60 s "Trinity antwortet nicht. Versuche neu zu starten." + **Neustart-Button** (beendet/startet Backend über `electron/backend-control.js`). Systemmeldungen (`system_notice`) als eigene Chat-Blasen mit Aktions-Button ("Setup öffnen"). Statt "keine Verbindung zu Claude" nennt Trinity die echte Ursache (Ollama/RAM/Key/Budget). Kein Mikrofon: einmalige Meldung, **Voice Loop pausiert** (drehte vorher ohne Pause im Kreis). |
-| 1.4 | Ollama-Überwachung | Beim Start sofort, dann alle 60 s (`ollama_monitor.*`): Meldung im Chat + Warnung in `logs/trinity.log`; "Modell qwen2.5:14b nicht gefunden. Bitte `ollama pull …`"; Meldung verschwindet von selbst, wenn Ollama später startet. Anfragen versuchen weiter immer zuerst lokal (ein verpasster Check schaltet nichts ab). Die Meldung passt sich an: ohne Key wird kein Claude-Fallback behauptet. |
-| 1.5 | Supervisor | `run_supervised.py`: Absturz → Neustart nach 3 s, höchstens 5 in Folge (Zähler zurück nach 5 min Stabilität), danach Telegram-Alert (falls konfiguriert) und Exit 1; Deploy-Revert unverändert. `supervisor.*` konfigurierbar, `auto_restart:false` = altes Verhalten. Log `logs/supervisor.log` (5 MB × 7). Zweiter Supervisor erkennt belegten Port und beendet sich sauber. README zeigt nur noch `run_supervised`. |
-| 1.6 | RAM-Schutz | `backend/services/memory_guard.py` (`psutil …available`): vor dem Laden eines Ollama-Modells < 4 GB → XTTS vorübergehend auf CPU + Meldung; < 2 GB → Laden abgebrochen, Meldung, Claude-Fallback (falls Key). Greift auch bei LLaVA (Vision) und `warm_up()`. `memory_guard.*` konfigurierbar. |
-| 1.7 | README | Neu geschrieben für Menschen (Voraussetzungen mit Links, Installation, Erster Start, Häufige Probleme, Was Trinity kann/nicht kann), ohne interne Service-Namen. |
-
-Zusätzlich (Sicherheit, vom Nutzer freigegeben): `websockets.serve(…, origins=[None, "file://"])` — jede Webseite (http/https) wird mit 403 abgewiesen; `dashboard.host` (Example: `127.0.0.1`, `mdns_enabled:false`, Port 8090).
-
-### Neue/geänderte Konfiguration (`settings.example.json`; Code-Defaults bewusst AUS, damit bestehende Instanzen unverändert bleiben)
-
-`setup.completed`, `onboarding.completed`, `ui.show_model_label/show_token_count` (für Block 2/3 angelegt), `apps.browser` (Block 3), `stt.input_device`, `memory_guard.{enabled,warn_free_gb,abort_free_gb}`, `ollama_monitor.{enabled,interval_seconds}`, `supervisor.{auto_restart,max_restarts,restart_delay_seconds}`, `dashboard.host`, `memory.auto_create_vault`, `memory.vault_path`/`facts_file` neutralisiert (waren dein Pfad bzw. `jarvis-fakten.md`), `dashboard.port` 8080→8090 (wie Zieldatei v4.0). **Deine lokale `config/settings.json` wurde minimal angepasst:** nur `setup.completed: true` ergänzt (Sicherungskopie `settings.json.bak`), damit der Wizard bei dir nicht aufpoppt. `TRINITY_SETTINGS_PATH` überschreibt den Settings-Pfad (Tests).
-
-### Beim Testen real gefundene und behobene Fehler
-
-Frisch-Installation in einer sauberen Kopie (Pfad mit Leerzeichen, echtes `install.bat`, echtes Backend + echtes Electron) und ein E2E-Lauf mit Stub-Backend haben Fehler gezeigt, die Unit-Tests nie gefunden hätten:
-
-1. **`requirements.txt` unvollständig:** `fastapi, uvicorn, webauthn, zeroconf, psutil, pydantic` fehlten (im Entwickler-venv nur zufällig vorhanden) → eine frische Installation hätte kein Dashboard gehabt. Ergänzt; frisches venv: 22/22 Pakete importierbar, `pip check` sauber.
-2. **Electron 44 hat kein `postinstall` mehr:** `npm install` lädt das Programm nicht herunter, erst der erste `npm start` (stumm, ~130 MB). `install.bat` lädt es jetzt ausdrücklich, mit verständlicher Fehlermeldung + Logdatei (`logs/install-electron.log`) statt rohem Stacktrace.
-3. **`netstat` ist lokalisiert** ("ABHÖREN" statt "LISTENING"): der Doppelstart-Check in `start-trinity.bat` erkannte auf deutschem Windows nie ein laufendes Backend → zweites Backend scheiterte am Port und lief in die Neustart-Schleife. Jetzt sprachunabhängig (Gegenadresse `0.0.0.0:0`) + der Supervisor prüft den Port selbst.
-4. **Wizard übersprang den Vault-Schritt:** das Backend startet vor der Oberfläche und legt den Vault schon an → "existiert = schon gesetzt". Einheitliche Regel jetzt: Schritte werden nur übersprungen, wenn der Nutzer den Wert erkennbar selbst angepasst hat (Standardpfad zählt nie).
-5. **`install.bat`:** unmaskierte Klammern in `echo`-Zeilen innerhalb von Blöcken beendeten den Block vorzeitig ("von:" — cmd bricht beim Parsen ab, obwohl Node gefunden wurde); LF- statt CRLF-Zeilenenden; `timeout` wird jetzt ausdrücklich aus System32 aufgerufen (bei Nutzern mit Git-Unix-Tools im PATH gewinnt sonst GNU-`timeout`).
-6. **Python-Version:** `python` war hier 3.13, getestet ist 3.11 → `install.bat` bevorzugt 3.11/3.12 (`py -3.11`, `py -3.12`), nimmt neuere nur als Rückfall.
-7. **`validateVaultPath`:** `C:\a\..\b` wurde akzeptiert (normalize() löste `..` vor der Prüfung auf).
-8. **Echtes Electron sendet `Origin: file://`** (nicht `null`, wie zunächst angenommen) → `"null"` wieder aus der Allowlist gestrichen (sandboxed iframes senden `null`).
-9. **`settings.json` mit UTF-8-BOM** (älteres Notepad/PowerShell 5.1) wurde von Python als "ungültig" verworfen (stiller Rückfall aufs Example) → `utf-8-sig` in Backend, Supervisor und Electron.
-10. **Neustart-Button:** schlug der Neustart fehl, blieb die Oberfläche 90 s im "wird neu gestartet"-Zustand ohne Button → `cancelRestart()`.
-11. **`NoDefaultCurrentDirectoryInExePath=1`** (auf dieser Maschine gesetzt): `install.bat` ohne `.\` wird aus einer Konsole nicht gefunden (Doppelklick geht) → README.
-12. **Vision/RAM:** der Guard griff nur in `ask()`; LLaVA lädt über einen eigenen Ollama-Aufruf, `warm_up()` ebenfalls → beide ergänzt.
-
-### Tests (alles real ausgeführt)
-
-- **Backend: 699/699 grün** (vorher 514, +185): `test_memory_guard`, `test_user_messages`, `test_config`, `test_dashboard_host` neu; Erweiterungen in `test_main` (Meldungen, Ollama-Monitor, Mikrofon, WS-Nachrichten, Origin gegen echten Server), `test_local_llm_service` (Fehlerarten, `health()`, RAM-Guard), `test_llm_service`, `test_model_router`, `test_stt_service` (Geräteliste/-auflösung/-probe), `test_tts_service`, `test_memory_service` (Vault-Vorlage), `test_vision_service`, `test_orchestrator`, `test_run_supervised` (29).
-- **Electron: 161/161 grün** (vorher 72): `setup-wizard.test.js` (Wizard-Logik, Whitelist, settings-io, Key-Check, Fenster-/IPC-Härtung), `connection-state.test.js`, `backend-control.test.js`.
-- **E2E mit echtem Electron + Stub-Backend** (isolierte Kopie, Playwright/CDP): Wizard (Erststart, falscher Key gegen die echte Anthropic-API → "nicht akzeptiert", Mikrofon-Dropdown, Vault-Validierung, `settings.json`-Ergebnis, Neustart-Signal), HUD-Zustände (Banner/Spinner/Timeout nach 60 s/Neustart-Button, Systemmeldungen inkl. `hud_ready`-Nachlieferung), Origin-Check mit echtem Electron, Relaunch (kein Wizard / `--setup`): **54 Prüfungen bestanden** (47 im Hauptlauf + 7 Relaunch-Checks).
-- **Frisch-Installation + echtes Backend + echtes Electron** (`C:\trinity-fresh-test\Trinity Test`, Pfad mit Leerzeichen, Ollama mit 0,5B-Modell, Sprachausgabe nur in der Testkopie stummgeschaltet, gefälschtes `sounddevice` für "kein Mikrofon" — dein echtes Mikrofon wurde nie angefasst): `start-trinity.bat` (kein Doppelstart), Wizard mit echten Geräten + Backend-Neustart über den Supervisor + Vault mit neutraler `identity.md`, Chat (Antwort im HUD), Ollama aus/an/ohne Modell/erneut aus (Meldungen, Log, Setup-Button), Absturz-Kaskade mit echtem Supervisor (Neustart nach Absturz, Aufgeben nach Limit, Neustart-Button holt Backend zurück), kein Mikrofon (Voice Loop +0,5 KB/20 s, 0,00 s CPU), Dashboard (`localhost:8090` erreichbar, im WLAN **nicht** erreichbar): **57 Prüfungen in 8 Szenarien bestanden** (30 im Voll-Lauf, 27 im Wiederholungslauf für Wizard/Ollama nach den unten genannten Fixes).
-
-### Bewusste Entscheidungen / zur Prüfung durch den Nutzer
-
-- **Wizard schreibt `settings.json` über Electron (IPC), nicht über den WebSocket.** Der WS-Server ist unauthentifiziert; ein Schreibweg dorthin hätte jedem lokalen Prozess erlaubt, z.B. den API-Key zu ersetzen. Whitelist in `setup-logic.buildPatch()`; das Backend startet danach über den bestehenden Exit-Code-75-Pfad neu. `config.py` nennt sich weiterhin "einzige Schreibstelle" für das Backend — der Wizard ist die dokumentierte Ausnahme.
-- **Neue Dateien außerhalb der CLAUDE.md-Ordnerstruktur** (CLAUDE.md ist "nicht ändern"): `install.bat`, `start-trinity.bat`, `.gitattributes`, `backend/services/{user_messages,memory_guard}.py`, `electron/{settings-io,setup-logic,setup-window,setup-preload,anthropic-check,backend-control}.js`, `electron/renderer/{setup.html,setup.js,connection-state.js}`, `config/vault_template/`. TRINITY_Zieldatei.md kennt die Beta-Vorbereitung noch nicht (Änderung nur durch dich, siehe Zieldatei-Regel) — ein Abschnitt dazu wäre sinnvoll.
-- **Origin-Check-Restlücke:** eine lokal per Doppelklick geöffnete HTML-Datei hat ebenfalls `Origin: file://`. Stärker wäre ein Token (Backend erzeugt, Electron liest) — bewusst nicht gebaut (würde alle Fenster inkl. Shell/Display ändern). **Erledigt 2026-09-26 (Abend):** B7, WebSocket-Token.
-- **Nicht committet.** Deine eigenen uncommitteten Zieldatei-Änderungen (`TRINITY_Zieldatei.md` geändert, `TRINITY_Zieldatei_v2.md` gelöscht) wurden nicht angefasst.
-- **Test-Kopie** unter `C:\trinity-fresh-test` (Frisch-Installation, ca. 6 GB) bleibt vorerst für die Tests von Block 2/3 liegen und wird nach Abschluss aller Blöcke gelöscht. `C:\trinity-vault` (vom Wizard-Szenario angelegt) wurde wieder entfernt.
-
-### Offen (nicht Teil von Block 1)
-
-- Block 2 (2.1-2.4) und Block 3 (3.1-3.5) sowie `BETA_TESTPLAN.md` stehen noch aus.
-- Nicht real getestet: Wizard-Schritt "XTTS auswählen" ohne installiertes `TTS` (nur Unit-Test), Telegram-Alert des Supervisors gegen die echte Telegram-API (nur Unit-Test mit gemocktem `urlopen`), ein zweiter, fremder PC.
-
-## 2026-09-21 — Beta-Vorbereitung, Block 2 (SOLLTE SEIN): abgeschlossen
-
-**Reihenfolge-Hinweis:** Block 2 wurde vollständig gebaut und real getestet, bevor Block 3 begann; dieser STATUS-Abschnitt wurde aber erst zusammen mit Block 3 geschrieben (Auftrag: "STATUS.md nach jedem Block updaten" — hier nachgeholt).
-
-### Was gebaut wurde
-
-| # | Punkt | Umsetzung |
-|---|---|---|
-| 2.1 | Begrüßung nach dem Wizard | Beim ersten `hud_ready` sendet das Backend `onboarding {greeting, capabilities, closing}` und spricht den Satz *"Hey, ich bin Trinity. Du kannst mich mit Win+J aktivieren oder einfach sprechen wenn das Mikrofon aktiv ist."* Im HUD: Begrüßungsblase mit Übersicht **Voice / Builder / Dashboard / Vision**, jeweils grüner oder grauer Punkt **mit Grund** ("aktiv (Win+B)", "kein Mikrofon erkannt", "LLaVA nicht installiert", "nicht gestartet — Port 8090 evtl. belegt"), Schlusssatz *"Sag mir einfach was du brauchst."* Nur **einmal** (`onboarding.completed`; wird erst nach erfolgreichem Senden gespeichert, zwei gleichzeitige HUDs begrüßen nicht doppelt; nur das HUD löst es aus, nicht der Wizard). Gesprochen wird zwischen zwei Voice-Loop-Zyklen — die laufende Aufnahme bricht dafür sofort ab, Trinity spricht nie in ihr eigenes offenes Mikrofon; ohne Mikrofon wird sie trotzdem gesprochen. `capabilities()` in `user_messages.py`, Bau der Blase in `electron/renderer/onboarding-view.js` (nur `createElement`/`textContent`). |
-| 2.2 | Voice-Feedback | **Kein Mikrofon:** Chat-Meldung **und** gesprochen (*"Kein Mikrofon gefunden. Bitte prüfe deine Audio-Einstellungen."*, über `TTSService` mit `engine="pyttsx3"`-Override, einmalig). **Mikrofon zurück:** *"Mikrofon erkannt — ich höre wieder zu."* ohne Neustart. **Wake-Hinweis** nach 30 s ohne Aktivierung, einmal pro Sitzung, nur solange nie Sprache verstanden wurde und nicht ohne Mikrofon: *"Wake-Word nicht erkannt? Versuche Win+J oder erhöhe die Mikrofon-Lautstärke."* mit Knopf. **"MIKROFON KALIBRIEREN"** (dauerhaft oben links im HUD + im Hinweis): 5 s Umgebungsgeräusch messen (Median/90. Perzentil), `energy_threshold` (0,004–0,05) und `interrupt_energy_threshold` (×1,75, 0,008–0,08) live setzen **und** in `settings.json` speichern; Meldung in Prozent Umgebungsgeräusch, keine RMS-Werte; nie zwei Messungen gleichzeitig. |
-| 2.3 | Timeouts/XTTS/Budget im Chat | Router meldet einen lokalen Timeout mit dem, was danach passiert: *"…ich wechsle auf Claude."* / *"…ich versuche ein anderes."* / *"…und Claude ist nicht eingerichtet — bitte versuch es gleich nochmal."* Nur bei vom Nutzer gestellten Anfragen (`interactive_turn()`-ContextVar) — Fakt-Extraktion, Kontextauswahl und Selbstentwicklung bleiben still. XTTS auf dem Prozessor: *"Sprachausgabe dauert länger wegen CPU-Modus — Text erscheint trotzdem sofort im Chat."* Budget: *"Tageslimit für Claude API erreicht. Ich nutze nur noch lokale Modelle."* Alle mit Sperre gegen Wiederholung. |
-| 2.4 | Builder-Link ausblenden | War seit 2026-09-12 umgesetzt (`isBuilderEnabled`) und ist jetzt real belegt: `builder.enabled=false` blendet **BUILDER** aus, **MIKROFON KALIBRIEREN** rückt an die Ecke, die Übersicht zeigt "Builder — deaktiviert". |
-
-Neue Konfiguration: `onboarding.completed` (schon in Block 1 angelegt). Alles andere hängt an bestehenden Schaltern (`stt.*`, `builder.enabled`).
-
-### Beim Testen real gefundene und behobene Fehler
-
-1. **Gedächtnis wurde vom Fallback-Text verschmutzt** (aus dem Ollama-aus-Szenario, unabhängig von Block 2, aber für Tester sehr wahrscheinlich): antwortete kein Modell, speicherte die automatische Fakt-Extraktion *"Entschuldige, ich habe gerade keine Verbindung zu Claude."* als "Fakt über den Nutzer" — in der Testkopie standen vier solche Zeilen in `trinity-fakten.md`. Außerdem warf der Relevanz-Filter wegen des Wortes "keine" in der Entschuldigung **alle** Fakten aus dem Kontext, und die Sitzungs-Zusammenfassung wurde durch die Entschuldigung überschrieben. Fix in `memory_service.py` (`_no_model_answered`): ein Ergebnis mit `source: fallback` wird nie gespeichert; die Zusammenfassung wird beim nächsten Turn nachgeholt. Real belegt: die Fakten-Datei wird gar nicht mehr angelegt, der Chat nennt die echte Ursache.
-2. **Router versuchte dasselbe Modell dreimal** (Code-Zweig, wenn Code-/Primär-/Fallback-Modell gleich sind — z. B. wer nur ein kleines Modell nutzt) — 3 × Timeout — und versprach trotzdem *"ich versuche ein anderes"*. Jetzt wird jedes Modell höchstens einmal versucht, und die Ansage stimmt (`more_local` exakt berechnet).
-3. **Mikrofon-zurück-Meldung kam erst nach bis zu 39 s** (real gemessen): sie hing am Ende der Aufnahme (30 s Stille-Timeout). Jetzt sofort, sobald der Aufnahmestrom wieder öffnet — real **10 s**.
-4. **Ohne Mikrofon blieb die gesprochene Begrüßung für immer in der Warteschlange** (der Loop verließ seinen Zyklus per `continue`). Jetzt wird sie auch ohne Mikrofon gesprochen.
-5. **`record_until_silence`:** der Abbruch für eine anstehende Ansage wurde vor der Energieprüfung ausgewertet und hätte den allerersten lauten Frame einer Äußerung abschneiden können. Jetzt zählt er nur, solange noch nichts gesagt wurde.
-6. **Testverschmutzung:** der `hud_ready`-Test schrieb über die neue Begrüßung `onboarding.completed: true` in deine **echte** `config/settings.json` (entdeckt, zurückgesetzt). `backend/tests/conftest.py` leitet jetzt alle drei `SETTINGS_PATH` jedes Tests auf eine Wegwerf-Datei um; Hash der echten Datei vor/nach jedem Testlauf verglichen.
-7. **Der Entschuldigungs-Platzhalter stand kurz im Chat** (beim Wiederholen der Block-1-Szenarien gefunden, nachdem ein geschärfter Selektor die erste echte Antwort sah): bei aktivem Streaming (Example-Standard) schiebt `LLMService` im Fehlerfall *"Entschuldige, ich habe gerade keine Verbindung zu Claude."* als Text-Fragment in die Chat-Blase, bevor der Router mit einem lokalen Modell weitermacht. Ohne Key ist das der Normalfall: der Tester sah den irreführenden Satz kurz, bei Recherche-Fragen sogar **mit der lokalen Antwort dahinter** (real mitgeschnitten: `…Claude.Kat…`), bis die Endfassung ihn ersetzte. Zusätzlich zeigte und sprach Stufe 1 ohne Reflex-Modell die Entschuldigung als Antwort. Fix: der Router filtert den Platzhalter aus dem Stream (echte Fragmente laufen unverändert durch), Stufe 1 entfällt, wenn kein Modell geantwortet hat. **Beleg:** ein Beobachter im Fenster protokolliert jeden Zwischenstand der Blasen — mit dem Fehler wieder eingebaut (nur in der Testkopie) fällt das Szenario durch, mit dem Fix bleibt der Platzhalter in allen 36 Zwischenständen aus.
-8. *Nur Testwerkzeug, kein Produktfehler:* Harness-Zeitfehler beim Kalibrier-Szenario; der RAM-Schutz aus Block 1 griff mitten im Timeout-Szenario, weil der reale Ollama-Test in `test_code_gen_service.py` nach jedem Voll-Lauf ein 14B-Modell (9,5 GB) geladen lässt — Beleg, dass der Schutz wirkt. Nach jedem Voll-Lauf: `ollama stop qwen2.5:14b`.
-
-## 2026-09-21 — Beta-Vorbereitung, Block 3 (NICE TO HAVE) + BETA_TESTPLAN.md: abgeschlossen
-
-### Was gebaut wurde
-
-| # | Punkt | Umsetzung |
-|---|---|---|
-| 3.1 | Ladebildschirm | Deckt das Fenster ab, bis die Verbindung zum ersten Mal steht: die **Kugel aus dem Ambient Display** (`orb.js`, Ruhezustand, bekam eine `stop()`-Methode, damit sie nach dem Start keine Rechenzeit braucht), **"Trinity startet..."**, darunter *"Trinity Backend startet noch... bitte warte kurz."* mit Spinner. Bleibt die Verbindung 60 s aus, ersetzt der Timeout-Text *"Trinity antwortet nicht. Versuche neu zu starten."* samt **Neustart-Knopf** den Titel — der Ladebildschirm verdeckt den Weg zum Neustart nie. Danach nie wieder (spätere Aussetzer zeigen weiter das Banner über dem sichtbaren Chat). Real: Ladebildschirm 3 s nach Backend-Start weg. |
-| 3.2 | Modell-Label | Kleine Zeile unter jeder Trinity-Antwort: `qwen2.5:14b · lokal` / `claude-sonnet · API` (Versionsnummer der Claude-Modelle entfernt). Bei Zwei-Stufen trägt **jede Blase ihr eigenes Modell** (Stufe 1: Reflex-Modell, Stufe 2: Hauptmodell). Keine Zeile bei Fehlertexten und Orchestrator-Antworten. `ui.show_model_label`. |
-| 3.3 | Token-Zahl | `~26 Tokens` = **Länge der Antwort**; der Tooltip zeigt zusätzlich die Eingabe (Frage + Gedächtnis). `ui.show_token_count`. Die Zahlen sind Ollamas echte Zähler bzw. `usage` der Claude-API, thread-lokal in `LocalLLMService.last_usage()`/`LLMService.last_usage()` — `ModelRouter.ask()` und seine Rückgabewerte blieben unverändert. |
-| 3.4 | Ehrliches `close_app()` | Vorher gab es keins: "Schließe Chrome" ging an den Chat, und das Modell **behauptete**, es getan zu haben. Jetzt: Schließ-Wörter (`schließe`, `schliesse`, `schließ `, `beende `) gehen an den `windows`-Intent (Builder-Befehle bleiben davor beim Builder), `ControlService.close_app()` bittet die sichtbaren Fenster der App höflich zum Schließen (`WM_CLOSE` per `ctypes`, **kein** `taskkill /F`), wartet bis 3 s und meldet ehrlich: **geschlossen / läuft nicht / noch offen** ("vielleicht fragt es, ob du speichern möchtest") / **geschützt** / **nicht möglich** — *"Ich kann Apps aktuell nicht schließen — das musst du manuell tun."* Nie geschlossen werden: Explorer, Konsolen (dort läuft Trinity selbst), `python`, `node`, `electron`. |
-| 3.5 | Chrome/Brave/Edge | `apps.browser` (Name oder voller Pfad, auch mit Anführungszeichen) hat Vorrang, sonst **Chrome → Brave → Edge** (Windows-Registrierung, dann übliche Ordner) für *"öffne den Browser"*; findet sich keiner: *"Ich finde keinen Browser … Trage den Pfad in config/settings.json unter apps.browser ein."* Webadressen gehen weiter an den **Standard-Browser** (bestehendes Verhalten), außer `apps.browser` ist gesetzt. Dokumentiert in README und im Wizard (letzter Schritt). Auf diesem PC: Chrome fehlt, Brave wird gewählt. |
-| — | `BETA_TESTPLAN.md` | 9 Fälle (frische Installation, Wizard + Begrüßung, falscher Key, Ollama offline, Backend-Absturz, kein Mikrofon, erste Unterhaltung mit Modell-Zeile, Builder, Dashboard) mit Schritten, "das solltest du sehen/hören", Bestanden-Kriterium und was bei Fehlern mitzuschicken ist. Der PowerShell-Befehl für den Absturz-Test und die Meldungstexte sind real geprüft. |
-
-Neue Konfiguration: `ui.show_model_label`, `ui.show_token_count` (Example `true`, **Code-Default `false`** — bestehende Instanzen ändern sich nicht), `apps.browser` (Block 1 angelegt).
-
-### Beim Testen real gefundene und behobene Fehler
-
-1. **Token-Zahl irreführend:** die erste Fassung zeigte die Summe (`~747 Tokens` unter einer 39-Token-Antwort, weil ~700 Tokens Gedächtnis-Kontext mitzählen) — sah wie ein Fehler aus. Auf die Antwortlänge umgestellt (`~26 Tokens`), Eingabe im Tooltip.
-2. Fehler 2 und 3 aus Block 2 (Dreifach-Versuch, späte Mikrofon-Meldung) wurden bei den Block-3-Läufen gefunden — siehe oben.
-
-### Tests (alles real ausgeführt)
-
-- **Backend: 859/859 grün** (nach Block 1: 699, +160): neu `conftest.py`; erweitert `test_main` (Begrüßung einmalig/nebenläufig/Fehlversuch, Ansagen zwischen Zyklen, Wake-Hinweis, Kalibrierung inkl. Sperre, Ereignisse, Beschriftung je Stufe und Thread, Mikrofon-zurück, Platzhalter in Stufe 1), `test_model_router` (Timeout-Ansagen nur bei Nutzeranfragen, keine Doppelversuche, Platzhalter-Filter), `test_stt_service` (abbrechbare Aufnahme, Kalibrierung), `test_tts_service`, `test_llm_service`/`test_local_llm_service` (`available()`, `last_usage()` thread-lokal), `test_memory_service` (Fallback-Text nie im Vault), `test_control_service` (Browser-Reihenfolge, `close_app` mit Schutzliste, echte Registry-/Win32-Abfrage), `test_orchestrator` (Schließ-Wörter, ehrliche Meldungen), `test_user_messages`, `test_dashboard_host`.
-- **Electron: 205/205 grün** (nach Block 1: 161, +44): `onboarding.test.js` (21: Aufbau gegen ein Fake-DOM, Verdrahtung, Kalibrier-Knopf), `block3.test.js` (23: Formatierung der Zeile, Ladebildschirm-Logik).
-- **Mutationsprüfung der neuen Tests:** rund 30 absichtlich eingebaute Fehler (z. B. Begrüßung doppelt, Abbruch vor der Energieprüfung, Schutzliste entfernt, `closed` trotz offenem Fenster, Reihenfolge Brave vor Chrome, Zahlen nicht thread-lokal, Platzhalter im Stream) — jeder wird vom passenden Test rot. Dabei fielen zwei eigene Tests als wirkungslos auf (Begrüßung ohne Mikrofon, ein Husten-Test, der den Husten nie las) und wurden korrigiert.
-- **Echt-Szenarien** (Frisch-Kopie `C:\trinity-fresh-test\Trinity Test`: echtes Backend + echtes Electron per Playwright/CDP, Ollama mit 0,5B-Modell, virtuelles Mikrofon mit einstellbarem Pegel, dein Mikrofon nie angefasst):
-  - **Block 2: 65/65** in 7 Szenarien — Begrüßung (Wortlaut, vier Punkte grün/grau mit Grund, gesprochen binnen 5 s, einmalig auch nach Backend-Neustart), Wake-Hinweis (einmal), Kalibrieren (Meldung in %, Werte in `settings.json`, keine Doppelmessung, im Builder ausgeblendet), kein Mikrofon (Chat + gesprochen, Begrüßung trotzdem, kein Wake-Hinweis), Builder aus, Timeout (mit/ohne Key, je einmal pro Modell), Budget, Gedächtnis bleibt sauber.
-  - **Block 3: alle bestanden** — Ladebildschirm (Kugel gezeichnet und bewegt, deckt den Chat ab, 3 s nach Backend-Start weg, nach 60 s Timeout-Text + Neustart-Knopf im Ladebildschirm, danach nur noch Banner), Zeile unter den Antworten in allen vier Schalterstellungen, echtes Notepad geschlossen / Explorer, Terminal, cmd geschützt / erfundene Aktion abgelehnt, Mikrofon zurück nach 10 s ohne Neustart, der PowerShell-Befehl aus dem Testplan (Backend nach 5 s wieder da), Platzhalter-Beobachter. Abschlusslauf: 34/34.
-  - **Block-1-Regression: 56 Prüfungen** (Start-.bat, Wizard, Chat, Ollama aus/an, Absturz-Kaskade, kein Mikrofon, Dashboard): im ersten Lauf 55/56 — die Abweichung war der Platzhalter-Fehler (Punkt 7 oben), sichtbar geworden, weil das Werkzeug nach der neuen Begrüßung die erste *echte* Antwort las; nach dem Fix 16/16 (`chat`, `ollama`), Abschlusslauf `wizard`/`chat`/`ollama`/`nomic` 37/37.
-  - *Testläufer-Eigenheit:* zwei "Vorher"-Läufe aus einem verschachtelten Shell-Skript haben das Backend nie gestartet (`Port 8765: False`, kein Startzeilen-Eintrag im Log); im Einzelprozess lässt es sich nicht reproduzieren (Backend in 2 s da, auch mit dem eingebauten Fehler). Produktcode und `.bat` sind damit nicht verdächtig, ich konnte die Ursache aber nicht abschließend klären.
-
-### Bewusste Entscheidungen / zur Prüfung durch den Nutzer
-
-- **Token-Zahl = Antwortlänge** (nicht Summe). Ein Wort von dir genügt, wenn du die Summe willst (`_answer_meta` in `main.py`, eine Zeile).
-- **`schließe …` ist jetzt ein Windows-Befehl.** "Schließe die Tür" antwortet ehrlich *"Diesen Windows-Befehl kann ich noch nicht ausführen."* statt im Chat zu plaudern. Ich halte das für richtig, es ist aber eine Verhaltensänderung.
-- **Bei dir erscheint die Begrüßung einmal beim nächsten Start** deines echten Trinity (deine `settings.json` kennt `onboarding.completed` nicht; ich habe sie nicht angefasst). Unterdrücken: `"onboarding": {"completed": true}`. Ebenso zeigt dein Trinity Modell-Zeile und Token-Zahl erst, wenn du `"ui": {"show_model_label": true, "show_token_count": true}` einträgst.
-- **Fehlererklärungen bleiben im Sitzungsverlauf** (`HEUTE.md`), wie in Block 1 entschieden (der Verlauf enthält, was der Nutzer sah). Beobachtung: später kann das Modell sie nachplappern. Ich habe es nicht geändert, weil es eine frühere Entscheidung umkehren würde.
-- **Neue Dateien außerhalb der CLAUDE.md-Ordnerstruktur:** `BETA_TESTPLAN.md`, `backend/tests/conftest.py`, `electron/renderer/{onboarding-view.js,answer-meta.js}`, `electron/test/{onboarding,block3}.test.js`. Die Zieldatei kennt die Beta-Vorbereitung weiterhin nicht (Änderung nur durch dich) — ein Abschnitt dazu wäre sinnvoll.
-- **Nicht committet.** Deine uncommitteten Zieldatei-Änderungen (`TRINITY_Zieldatei.md` geändert, `TRINITY_Zieldatei_v2.md` gelöscht) wurden nicht angefasst.
-
-### Offen / nicht real getestet
-
-- **XTTS-Langsam-Meldung** Ende-zu-Ende (in der Testkopie fehlt das `TTS`-Paket): Ereignis und Meldung sind einzeln getestet, die Kette nicht mit echter XTTS-Ausgabe.
-- **Claude-Antworten mit echtem Key** (Label `claude-sonnet · API`, Token-Zahl): nur Unit-Tests; für die Timeout-/Budget-Szenarien wurde ein ungültiger Key benutzt (kein Claude-Aufruf gelang).
-- **Echte Sprache ins Mikrofon:** die Szenarien nutzen ein virtuelles Mikrofon (Rauschen in einstellbarem Pegel); Erkennung und Transkription echter Sprache sind davon unberührt, dein echtes Mikrofon wurde nie angefasst. Kalibrierung mit einem echten Raum-Pegel steht aus.
-- **Browser wirklich starten** (würde Fenster auf deinem Desktop öffnen): nur die Auflösung ist real geprüft. **`close_app` real** nur mit Notepad; der Fall "noch offen" (Speichern-Rückfrage) ist per Unit-Test abgedeckt, nicht mit einem echten Word.
-- Wie in Block 1: ein zweiter, fremder PC; das Zusammenspiel mit Chrome (fehlt hier).
-
-## 2026-09-21 — Abschluss-Review der Beta-Vorbereitung: weitere Fehler gefunden und behoben, Commit
-
-Nutzer-Auftrag: "suche noch einmal nach Fehlern und fixe diese und bekannte, committe danach". Vorgehen: gesamter Diff (39 Dateien, ~6.000 Zeilen) gelesen, statische Analyse (`pyflakes`, `node --check`, Steuerzeichen-Scan über alle geänderten Dateien), jede Testdatei einzeln laufen lassen (Reihenfolge-Abhängigkeiten), danach die Korrekturen wieder gegen eine **neu aufgebaute Frisch-Installation** (echtes `install.bat`, echtes Backend, echtes Electron) geprüft.
-
-### Gefundene und behobene Fehler
-
-| # | Fehler | Folge für Tester | Behebung |
+| Chat (HUD, Electron 44.4.1) + WebSocket `localhost:8765` | IMPLEMENTIERT | voll ohne Voice nutzbar; Dateien im Chat (📎, Drag & Drop) |
+| Voice Loop | IMPLEMENTIERT | faster-whisper + Silero-VAD, 1,5 s Stille, Unterbrechung; Deutsch/Englisch automatisch |
+| Sprachausgabe | IMPLEMENTIERT | Deutsch Piper (Kerstin; neue Installationen, deine Instanz: deine Wahl), Rückfall Windows-Stimme; Englisch kokoro `af_heart`; XTTS optional (nur Prozessor) |
+| Wake-Word `hey_jarvis` | IMPLEMENTIERT, aus | deine Entscheidung 29.10.; Win+J (Builder: Alt+B, Win+B registriert nicht) |
+| Zweistufige Antworten | IMPLEMENTIERT, aus | deine Entscheidung 29.10. (`response.two_stage_enabled: false`) |
+| Gedächtnis | IMPLEMENTIERT | Vault direkt, Kontext < 1.500 Tokens, Fakten automatisch, Sitzungs-Kompression, Merkposten für lange Sitzungen |
+| Routing | IMPLEMENTIERT | siehe unten |
+| Datenschleuse | IMPLEMENTIERT | `data_gate.py`, Freigaben je Aufgabentyp (Zieldatei 4.5), Lecktest 0 |
+| Selbstentwicklung | IMPLEMENTIERT | nur auf Befehl; Erweiterungen, Kern-Diff nur im Entwicklermodus (10.11., uncommittet); siehe unten |
+| Presence/Worker Layer | IMPLEMENTIERT | lange Arbeit als Aufgabe, Trinity bleibt ansprechbar, Stopp/Pause/Weiter |
+| Builder, Projection, Ambient Display, TrinityOS Shell | IMPLEMENTIERT | flacher Blueprint, Bilder/Karten/Statistiken aufs Display |
+| Dashboard | IMPLEMENTIERT | FastAPI `8090` (8080 ist hier belegt), nur mit PIN |
+| Windows-Agent | IMPLEMENTIERT | Apps (`config/apps.json`), Fenster, Standard-Browser; Löschen nur mit Bestätigung |
+| Recherche, Wetter, Briefing | IMPLEMENTIERT | Wikipedia; Open-Meteo ohne Schlüssel; Briefing ohne Gmail |
+| Ziele, Lernen, „Denk gründlich nach“ | IMPLEMENTIERT | Goal Engine; Skills lokal; Fugu mit Groq-Prüfer bei allgemeinen Fragen |
+| Bilder | IMPLEMENTIERT | Erzeugen: sd-turbo auf dem Prozessor; Analyse: lokal zuerst (empfohlen `qwen3-vl:8b`, 3/3 im Test; bei dir noch `llava:13b` eingestellt), Gemini als Rückfall |
+| Telegram | IMPLEMENTIERT | Genehmigung, Wirkungs-Rückfrage nach 24 h, Supervisor-Alarm |
+| Schutz | IMPLEMENTIERT | Prompt-Sperre, Budget-Guard, Memory-Guard, Supervisor mit Crash-Loop-Revert, Game Mode |
+| Proaktiv | IMPLEMENTIERT, aus | `proactive.enabled: false`; die Wochenfrage kommt trotzdem, auch ohne Voice Loop |
+| E-Mail | PROTOTYP | Platzhalter, Gmail zurückgestellt |
+| Erweiterungen | IMPLEMENTIERT | `backend/services/extensions.py`, HUD-Panel „Add-ons“ (`panel-extensions.js`); Aussehen, Verhalten, Skill ohne Code; Ordner `extensions/` (nicht in Git) |
+| HUD nach Anhang E | IMPLEMENTIERT | Rail: 13 echte Panels und Workspace, Privacy, Models mit Status je Dienst, Ziele, Lernaufträge, Meldungen mit Verlauf, Kontakte, Workspace mit Modulen, Partikel-Core, Mikro- und Stimm-Taste, Tastatur und Fokus; Trinity↔Trinity und Ansichten fremder Apps GEPLANT |
+
+**Routing (deine Instanz, `routing_mode: hybrid`):**
+- Lokal: `qwen2.5:7b`, Rückfall `llama3.1:8b`. Dort laufen auch Code im Chat und Lernen.
+- Groq `openai/gpt-oss-120b`: kurze Wissens- und Erklärfragen ohne Persönliches.
+- Immer lokal mit Gedächtnis: Persönliches, Selbstfragen, Anschlussfragen.
+- Gemini: Bilder und große Dateien. OpenRouter: Code der Selbstentwicklung.
+- Eine neue Installation ist faktisch „Lokal“: `local_first`, alle Spezialisten aus, keine Keys.
+
+**Selbstentwicklung:**
+- Ablauf: Vorschlag → Code über OpenRouter (Laguna S 2.1 → XS 2.1 → North Mini Code → lokal, immer durch die Schleuse) → Diff an 1–3 Dateien unter `backend/` → Worktree → Testsuite → Wirkungsprüfung, Rauchtest und Trainingslager → Genehmigung per Telegram → Commit und Neustart.
+- Absicherung: Rollback, Wirkungs-Rückfrage.
+- Gesperrt: Tests, Benchmark-Ordner, Privatordner und `SELF_DEV_PROTECTED_PATHS` (`backend/services/self_optimize.py`).
+
+## Standardversion 1.0 (Zieldatei 7.1)
+
+| Nr. | Kriterium | Stand | Was fehlt |
 |---|---|---|---|
-| 1 | **Meine Testläufe schrieben in deine echten Logs.** `run()` in den Supervisor-Tests hängte einen Datei-Handler an die echte `logs/supervisor.log` (715 Zeilen Testrauschen), Tests von `process_turn` schrieben Testtexte ("Mal mir einen Fuchs.", "Merk dir dass ich Testfakt mag." …) und Zustandswechsel in die echte `logs/interactions.json` — die Datei, die die Selbstoptimierung analysiert. | Verfälschte Selbstoptimierung; bei dir bereits passiert. | `backend/tests/conftest.py` leitet jetzt **alle zehn** Pfad-Konstanten (settings, interactions, optimize_queue, tokens, budget_state, telegram_offset, self_tests, builder_graph, supervisor-LOG_DIR) pro Test auf Wegwerf-Dateien um und räumt Datei-Handler auf; `test_isolation.py` sichert das ab. Beleg: Schnappschuss von `logs/ memory/ .selfdev/ config/` vor/nach einem Voll-Lauf — unverändert. **Bereinigt:** 281 Testeinträge dieser Sitzung aus `interactions.json` und die (erst seit Block 1 existierende, rein aus Tests bestehende) `logs/supervisor.log`; zusätzlich 108 ältere Interaktionen früherer Sitzungen, die wörtlich vier Testtexten entsprechen (Quelle `orchestrator`). Sicherung außerhalb des Projekts. Mehrdeutige Einträge blieben. |
-| 2 | **`start-trinity.bat` enthielt zwei Tab-Zeichen** statt `\timeout.exe` (Heredoc-Backslash-Falle): `System32<TAB>imeout.exe` wurde nie gefunden. | Backend bekam keinen Vorsprung, die Konsole zeigte zweimal "Das System kann den angegebenen Pfad nicht finden", kein Test schlug an. | Repariert; `test_batch_files.py` (Steuerzeichen, CRLF, voller `timeout.exe`-Pfad); Steuerzeichen-Scan über alle 69 geänderten Dateien sauber. Szenario prüft jetzt auch, dass die Meldung ausbleibt. |
-| 3 | **Eine beschädigte `settings.json` wurde vom Backend überschrieben.** `update_settings()` (Begrüßungs-Flag, Kalibrierung) las bei ungültigem JSON still das Example und schrieb Example + Patch zurück — Key und Vault-Pfad des Testers wären weg (der Electron-Schreiber schützte davor, der Python-Schreiber nicht). Testplan-Fälle 3/7/8 lassen die Datei von Hand bearbeiten. | Datenverlust nach einem Tippfehler. | `config.py`: schreibt **atomar** (Temp-Datei + `os.replace`), unter **Sperre** (kein verlorenes Update zwischen Begrüßung, Kalibrierung, Dashboard-Login), verweigert Änderungen an einer ungültigen Datei und sichert sie vor einem Ersetzen (`settings.json.invalid-<Zeit>`). Das Backend meldet die kaputte Datei als **roten, klebenden Hinweis im Chat**; der Electron-Teil öffnet den Wizard dann **nicht** automatisch (kein "frischer Nutzer"). Real belegt (20/20): Byte für Byte unverändert, keine Temp-Dateien, Kalibrierung funktioniert weiter. |
-| 4 | `backend-control.js` verglich den Projektpfad **ohne Pfadgrenze**: `C:\Trinity` traf auch `C:\Trinity Test\…` (der im Testplan empfohlene Ordner). Der Neustart-Knopf hätte das Backend eines anderen Checkouts beendet. | Falsches Backend beendet. | Vergleich mit abschließendem Backslash, echte PowerShell-Prüfung im Test. |
-| 5 | **Win+J-Einzelzyklus zeigte nach 30 s Stille "Wake-Word nicht erkannt? Versuche Win+J"** — der Nutzer hatte Win+J gerade gedrückt. | Irreführender Hinweis. | Nur im Dauerbetrieb (`hint_on_silence`). |
-| 6 | **Kalibrieren, während Trinity spricht**, verfälschte die Messung (ihre eigene Stimme im Mikrofon). Bekannte Einschränkung aus Block 2. | Zu unempfindliches Mikrofon. | Wartet bis zu 20 s, bis Trinity zu Ende gesprochen hat, dann Messung. |
-| 7 | **Fehlererklärungen ("Ollama läuft nicht …") landeten als Trinitys Worte in `Sessions/HEUTE.md`** und stünden später im Kontext (Modell plappert sie nach). Bekannte Beobachtung aus Block 3. | Nachgeplapperte Fehlermeldung, obwohl Ollama läuft. | Nur echte Antworten werden protokolliert; die Interaktion selbst wird weiter geloggt (Regel 3). |
-| 8 | Verwaiste Antwort-Beschriftung: `_generate_quick_reply` setzte sie nur im Erfolgsfall zurück. | Falsche Modellzeile unter einer Antwort (selten). | Wird zu Beginn jedes Aufrufs geleert. |
-| 9 | `open_browser()` reichte eine vom Sprachmodell erzeugte Adresse **ungeprüft als Argument** an den festgelegten Browser (`https://x.de --kiosk`). | Einschleusen von Browser-Optionen. | Adressen mit Leer-/Steuer-/Anführungszeichen gehen nur an den Standard-Browser. |
-| 10 | Orchestrator: `name: null` (Sprachmodell) ließ `name.strip()` scheitern → "Dabei ist etwas schiefgegangen." | Unklare Meldung. | Namen werden zu Text normalisiert. |
-| 11 | `tts_service._speak_xtts` importierte `sounddevice` ungenutzt (die Wiedergabe importiert es selbst). | XTTS unbenutzbar auf Rechnern ohne PortAudio, ohne Grund. | Import entfernt. |
-| 12 | *Testwerkzeug:* `test_tts_service.py` scheiterte **allein** ("cannot load module more than once per process": `patch.dict("sys.modules")` trägt erstmals importiertes NumPy wieder aus) — im Voll-Lauf unsichtbar. | Reihenfolge-abhängige Tests. | NumPy vorab importiert; jede Testdatei läuft einzeln grün. |
-| 13 | README versprach "Python 3.11 bis 3.14 (getestet mit 3.11)". | Falsche Erwartung. | Ehrlich: 3.11/3.12 empfohlen, 3.13/3.14 ungetestet. |
-
-Dokumentiert: README ("Deine config/settings.json ist kein gültiges JSON"), BETA_TESTPLAN (Hinweis beim Bearbeiten der Datei).
-
-### Tests
-
-- **Backend: 900/900 grün** (vorher 859, +41): neu `test_isolation.py` (4) und `test_batch_files.py` (8); erweitert `test_config` (atomar, Sperre mit 30 Threads, kaputte Datei), `test_main` (Wake-Hinweis, Kalibrier-Wartezeit, Beschriftung, Verlauf, Start-Hinweis), `test_control_service` (Adress-Härtung), `test_orchestrator` (`null`-Namen). **Jede Testdatei läuft auch einzeln grün** (vorher nicht: `test_tts_service.py`). Der Voll-Lauf enthält den echten Ollama-Test.
-- **Electron: 208/208 grün** (vorher 205, +3): Pfadgrenze (mit echter PowerShell-Auswertung), beschädigte `settings.json` erkannt, kein automatischer Wizard.
-- **Isolation belegt:** Schnappschuss (Größe + Hash) aller Dateien in `logs/ memory/ .selfdev/ config/` vor und nach einem Voll-Lauf — **unverändert**; vor der Reparatur änderten sich `interactions.json` und `supervisor.log` bei jedem Lauf.
-- **Mutationsprüfung** der neuen Tests (Isolation, atomares Schreiben, Sperre, ungültige Datei, Wake-Hinweis, Kalibrier-Wartezeit, Verlauf, Pfadgrenze, Adress-Härtung): jeder eingebaute Fehler wird rot. Dabei fiel ein nicht trennscharfer eigener Test auf (atomares Schreiben) und wurde geschärft.
-- **Statisch:** `pyflakes` (Produktivcode: keine undefinierten Namen, drei ungenutzte Importe, einer davon behoben), `node --check` für alle Electron-Dateien, Steuerzeichen-Scan über 69 geänderte/neue Dateien, Suche nach Schlüsseln/Tokens in allen geänderten Dateien (nur erkennbare Test-Attrappen).
-- **Echt-Szenarien** gegen eine **frisch aufgebaute Kopie mit echtem `install.bat`** (Pfad mit Leerzeichen, echtes Backend, echtes Electron, virtuelles Mikrofon, dein Mikrofon und deine Dateien nie angefasst):
-  - neu, **20/20:** Tippfehler in `settings.json` (kein Wizard, roter Hinweis im Chat, Datei Byte für Byte unverändert, Kalibrieren ändert sie nicht, Begrüßung läuft trotzdem) und Schreib-Rundlauf (Key und eigene Einstellungen inkl. Umlauten bleiben erhalten, Begrüßungs-Flag UND Kalibrierwerte stehen gleichzeitig in der Datei, keine Temp-Dateien).
-  - Block-1-Regression: **57 Prüfungen** (Start-.bat inkl. "kein Pfad nicht gefunden", Wizard 16/16, Chat, Ollama aus/an, Absturz-Kaskade, kein Mikrofon, Dashboard). Beim ersten Lauf brach der Wizard-Test kontrolliert ab, weil mein neues Szenario mit kaputter Datei (bewusst Beispielwerte) den Standard-Vault `C:\trinity-vault` angelegt hatte; nach dem Entfernen (nur Vorlagen-Inhalt, geprüft) lief er 16/16.
-  - Block 2: **65/65**, Block 3: **58/58** (Beschriftung in allen Schalterstellungen, Platzhalter-Beobachter, Ladebildschirm samt Timeout, ehrliches Schließen, Mikrofon zurück, PowerShell-Absturzbefehl aus dem Testplan).
-
-### Bekannt, aber nicht geändert
-
-- **Backend-Start aus einem verschachtelten Shell-Skript** schlug zweimal fehl (`Port 8765: False`, keine Startzeile im Log), im Einzelprozess nicht reproduzierbar — Ursache ungeklärt; Produktcode und `.bat` sind nicht verdächtig. Ein Wartefenster im Supervisor, falls der Port kurz nach einem Beenden noch belegt ist, wäre denkbar, würde aber ein nicht belegtes Problem "beheben".
-- **Origin-Check-Restlücke:** eine lokal per Doppelklick geöffnete HTML-Datei hat ebenfalls `Origin: file://` (Token wäre die Lösung, würde alle Fenster ändern). **Erledigt 2026-09-26 (Abend):** B7, WebSocket-Token.
-- **Streaming-Abbruch mitten in der Antwort:** bereits gezeigte Fragmente bleiben bis zur Endfassung sichtbar (kosmetisch, dokumentiert in `LocalLLMService.ask`). **Erledigt 2026-09-26 (Nachmittag):** B8, siehe unten.
-- **RAM-Schutz:** die 2-GB-Schwelle gilt für jedes Modell gleich, auch für ein winziges (0,5B) — ein Rechner mit 1,5 GB frei bekäme dafür ebenfalls "zu wenig Speicher". **Erledigt 2026-09-26 (Nachmittag):** B2, siehe unten.
-- **Windows-Zeilenenden:** Git meldet "LF will be replaced by CRLF" für einige Dateien (`core.autocrlf=true`); der Repo-Inhalt wird beim Commit normalisiert, `*.bat` bleibt durch `.gitattributes` CRLF.
-
-### Commit
-
-Zwei Commits auf `feature/3d-builder-xtts-standardstimme`: der Code samt Tests, danach die Dokumentation. **Nicht enthalten** (deine eigenen, unveränderten Arbeitskopie-Änderungen): `TRINITY_Zieldatei.md` (geändert) und `TRINITY_Zieldatei_v2.md` (gelöscht).
-
-## 2026-09-21 (Abend) — Plan für morgen (2026-09-22): Tests und Erweiterungen
-
-Nutzer-Auftrag: „aktualisiere STATUS.md, plane die Tests und Erweiterungen für morgen (falls noch nicht gemacht) und committe alles". **Nicht vorhanden war** ein zusammenhängender Tagesplan für die Beta-Phase: „Nächste Schritte" stammt vom 2026-09-17, „Tests für morgen" vom 2026-09-19, „Bekannt, aber nicht geändert" (Review) nennt nur Lücken ohne Reihenfolge. Dieser Abschnitt ordnet sie mit Reihenfolge und Abnahmekriterium; die älteren Listen bleiben gültig und werden nicht wiederholt.
-
-**Ausgangslage:** Beta-Vorbereitung (Block 1–3, `BETA_TESTPLAN.md`, Abschluss-Review) ist committet (`0a7201b`, `ef03841`, Branch `feature/3d-builder-xtts-standardstimme`, nicht gepusht). Backend 900/900, Electron 208/208, Echt-Szenarien gegen eine Frisch-Installation bestanden. Was danach noch fehlt, ist fast nur noch **echte Hardware und ein fremder Rechner** — das ist der rote Faden dieses Plans.
-
-Größen sind grobe Schätzungen: **XS** < 30 Min., **S** 1–2 Std., **M** ein halber Tag, **L** ein Tag oder mehr.
-
-### A — Tests
-
-**A1. Ausgangslage sichern** (Claude Code, ca. 30 Min., ohne dich) — bevor etwas Neues dazukommt.
-- [ ] `git status` sauber; Hash der echten `config/settings.json` notieren.
-- [ ] `venv\Scripts\python.exe -m pytest backend/tests` (erwartet **900**) und `cd electron && npm test` (erwartet **208**); danach **`ollama stop qwen2.5:14b`** (der echte Ollama-Test lässt 9,5 GB geladen, sonst greift der RAM-Schutz bei den nächsten Szenarien).
-- [ ] Schnappschuss (Größe + Hash) von `logs/ memory/ .selfdev/ config/` vor und nach dem Lauf: unverändert (Isolation); Hash der `settings.json` gleich.
-- [ ] Jede Backend-Testdatei einzeln (Reihenfolge-Abhängigkeiten), `pyflakes` über den Produktivcode, Steuerzeichen-Scan über geänderte Dateien.
-
-**A2. Frisch-Installation aus dem Commit** (Claude Code, ca. 15 Min. Installation + Szenarien)
-- [x] Den Branch mit **`git clone`** holen und das **echte** `.\install.bat` laufen lassen — **erledigt 2026-09-22** durch BETA_TESTPLAN.md Fall 1 (frischer `git clone` nach `C:\Trinity Test`, echtes `install.bat`, vom Nutzer durchgeführt).
-- [ ] Echt-Szenarien erneut: Block 1 (57 Prüfungen), Block 2 (65), Block 3 (58), Tippfehler-`settings.json` und Schreib-Rundlauf (20). Vorher RAM prüfen, 0,5B-Modell, virtuelles Mikrofon.
-- [ ] Danach Kopie und einen ggf. angelegten `C:\trinity-vault` entfernen (Inhalt vorher auf „nur Vorlage" prüfen).
-- **Voraussetzung:** die Szenario-Skripte (`real_common.py`, `real_scenarios.py`, `real_block2/3/4.py`, `make_fresh_copy.py`, `sync_fresh_copy.py`, ca. 1.700 Zeilen) liegen nur im temporären Sitzungs-Ordner dieser Sitzung. Sind sie morgen weg, müssen sie neu gebaut werden (M) — deshalb **B1 zuerst**.
-
-**A3. Mit dir, auf deinem echten Rechner** (ca. 2 Std.) — in dieser Reihenfolge, nach Nutzen sortiert:
-- [x] **`BETA_TESTPLAN.md` selbst durchklicken** — **erledigt 2026-09-22:** alle 10 Fälle ✔ (Abschnitt „BETA_TESTPLAN.md real durchgeführt“).
-- [ ] **Echte Sprache und Raum-Pegel:** 5 Voice-Loop-Zyklen ohne Einfrieren (CLAUDE.md: „kritischster Test" — seit den Änderungen an Begrüßung und Kalibrierung neu zu bestätigen), „Mikrofon kalibrieren" im echten Raum (erst Ruhe, dann Sprechen; Schwellen stehen danach in `settings.json`), Wake-Hinweis nach 30 s Stille, Kalibrieren **während** Trinity spricht wartet auf sie.
-- [ ] **`close_app` mit Speichern-Rückfrage:** ein Programm mit ungespeichertem Text (z. B. Word) schließen lassen; erwartet: Trinity meldet ehrlich „noch offen", nichts wird erzwungen. (Bisher nur mit Notepad real, der Rückfrage-Fall nur per Unit-Test.)
-- [ ] **Browser wirklich starten:** „öffne Brave" und mit `apps.browser` ein zweiter Browser; „öffne Chrome" geht auf dieser Maschine nicht (nicht installiert, siehe „Offene Tests").
-- [ ] **XTTS-Langsam-Meldung Ende-zu-Ende:** `tts.engine: "xtts"` einschalten, eine Antwort abwarten, prüfen ob die Langsam-Meldung im Chat erscheint; dabei die offene Latenz-Messung mit der 20-s-Referenz (seit 2026-09-19) nachholen.
-- [ ] **Supervisor-Telegram-Alarm real:** Fall 5 bis zum Limit wiederholen (Telegram-Token in `settings.json` nötig); bisher nur Unit-Test mit gemocktem `urlopen`.
-
-**A4. Fremder Rechner** — die eine Lücke, die ich nicht simulieren kann.
-- [ ] Ein echter Tester (oder ein zweiter PC) macht Fall 1 und 2 ohne Hilfe. Bestanden, wenn Installation und Assistent ohne Rückfrage gelingen und das Backend-Fenster keine Fehlermeldung zeigt.
-
-**Bewusst offen (kein Testfehler):** „Claude-Antworten mit echtem Key" (Modell-Zeile `claude-sonnet · API`, Token-Zahl, Budget-Guard) — dein Key bleibt laut früherer Entscheidung Platzhalter. Ändert sich das, gehört das als A3-Punkt dazu.
-
-### B — Erweiterungen
-
-Vorschlag, in dieser Reihenfolge. **Nichts aus den Langzeit-Zielen der Zieldatei** (Distributed, Goal Engine, Colibri, Fugu, Portable, Hand/Eye, Gmail/Alpaca, Junior-Modus) ist geplant — die starte ich nur auf deine ausdrückliche Anweisung.
-
-| # | Erweiterung | Warum | Größe | Dein Okay nötig? |
-|---|---|---|---|---|
-| B1 | Szenario-Skripte und Hilfen (Frisch-Kopie, virtuelles Mikrofon, Schnappschuss-Vergleich, Steuerzeichen-Scan) aufräumen und als `tools/beta_scenarios/` ins Repo | ohne sie ist A2 jedes Mal ein Neubau | S | **ja** — neuer Ordner außerhalb der CLAUDE.md-Struktur **Erledigt 2026-09-26 (Abend):** |
-| B2 | RAM-Schutz nach Modellgröße statt fester 2-GB-Schwelle (`memory_guard.py`; Größe z. B. aus Ollama `/api/tags`) | ein winziges Modell bekäme sonst dieselbe Sperre wie ein 14B | S | nein (Verhalten für das Standardmodell bleibt gleich) **Erledigt 2026-09-26 (Nachmittag):** |
-| B3 | Kommentare in `electron/renderer/display.html` und `backend/services/image_gen_service.py` verweisen auf die gelöschte `TRINITY_Zieldatei_v2.md` → `TRINITY_Zieldatei.md` | tote Verweise (reine Kommentare, kein Code liest die Datei — geprüft) | XS | nein **Erledigt 2026-09-26 (Nachmittag):** |
-| B4 | **Diagnose-Paket für Tester:** ein Befehl/Knopf erzeugt eine ZIP mit den letzten Log-Zeilen, Versionen und Modellliste, **Schlüssel und Tokens geschwärzt**; Schalter `diagnostics.enabled` | Tester müssen heute Logs von Hand suchen und dürfen `settings.json` nicht schicken; das ist die häufigste Fehlerquelle bei Beta-Rückmeldungen. Test: Schwärzung mit echten Schlüsselformaten | M | **ja** — neues Feature **Erledigt 2026-09-26 (Abend):** |
-| B5 | Installationsumfang prüfen: Kern und Optionales trennen (`coqui-tts`, `torch*`, `diffusers` stehen alle in `backend/requirements.txt`; Installation ca. 2 GB / 10 Min.); Python 3.13/3.14 in einer Wegwerf-venv ausprobieren | README nennt 3.13/3.14 „ungetestet"; ein schlankerer Standard senkt die Einstiegshürde | M | **ja** — ändert den Installationsweg (Stack-Regel) **Erledigt 2026-09-26 (Abend):** |
-| B6 | Supervisor: kurzes Wartefenster, falls Port 8765 nach dem Beenden noch belegt ist | nur **wenn** sich der zweimal beobachtete Fehlstart reproduzieren lässt („Bekannt, aber nicht geändert"); sonst beobachten | S | nein |
-| B7 | Origin-Token (Backend erzeugt, Electron liest) schließt die Restlücke des Origin-Checks | lokal geöffnete HTML-Datei hat ebenfalls `Origin: file://`; ändert alle Fenster (HUD, Shell, Display) | M–L | **ja**, erst nach Beta-Rückmeldungen **Erledigt 2026-09-26 (Abend):** |
-| B8 | Streaming-Abbruch: bereits gezeigte Fragmente bei Abbruch sofort ersetzen | rein kosmetisch | S | nein — niedrigste Priorität **Erledigt 2026-09-26 (Nachmittag):** |
-
-**Zieldatei:** sie kennt die Beta-Vorbereitung nicht; Änderungen daran macht nur du. Entwurf zum Einfügen (z. B. unter „Feature-Status"):
-
-```
-### Beta-Vorbereitung (2026-09-21) ✅
-- install.bat / start-trinity.bat, Setup-Wizard (API-Key optional), verständliche Meldungen (user_messages.py), Ollama-Überwachung, RAM-Schutz, Supervisor mit Auto-Neustart
-- Begrüßung mit Fähigkeiten-Übersicht, Mikrofon-Kalibrierung, Ladebildschirm, Modell-Zeile/Token-Zahl, ehrliches close_app, Browser-Auswahl
-- BETA_TESTPLAN.md (9 Fälle), README für Tester
-- Offen: fremder Rechner, echter Claude-Key, echte Sprache im Raum
-```
-
-### Ablauf morgen
-
-1. **Vormittag (ohne dich):** B1 → A1 → A2. Danach B3, B2, ggf. B6 (nur mit Reproduktion).
-2. **Mit dir (ca. 2 Std.):** A3 in der genannten Reihenfolge; Ergebnisse direkt hier eintragen.
-3. **Nachmittag:** A4 anstoßen (wer ist der erste Tester?); B4 und B5 nur nach deinem Okay.
-4. **Abends:** STATUS.md, Commit.
-
-**Entscheidungen von dir bis morgen früh:** (1) Wer ist der erste fremde Tester / welcher zweite PC? (2) B1, B4, B5: ja oder nein? (3) Bleibt der Claude-Key Platzhalter? **Stand 2026-09-26:** (2) alle vier mit Ja beantwortet und umgesetzt; (3) Claude-Key bleibt Platzhalter; (1) offen.
-
-**Vorsichtsregeln, aus den Fehlern von heute:** nach jedem Voll-Lauf `ollama stop qwen2.5:14b`; Hash der echten `config/settings.json` vor und nach jedem Lauf; die Isolation der Tests nie gegen das echte Projekt „mutieren"; Skripte mit Backslashes, Regex oder gemischten Anführungszeichen mit dem Write-Tool anlegen statt per Heredoc (Tab-Zeichen in `start-trinity.bat`); nie ein literales `\n` ans Dateiende hängen.
-
-### Commit
-
-Dieser Abschnitt kommt in einem Docs-Commit. Auf „committe alles" kommt zusätzlich ein **eigener, zweiter Commit** mit deinen Arbeitskopie-Änderungen: `TRINITY_Zieldatei.md` (Kopfzeile jetzt „v4.0") geändert und `TRINITY_Zieldatei_v2.md` gelöscht — unverändert übernommen, von mir nicht bearbeitet, getrennt, damit du ihn mit `git reset --soft HEAD~1` einzeln zurücknehmen kannst. Die Hinweise „Nicht committet" in den Abschnitten vom 2026-09-21 galten für den damaligen Stand. Nichts wird gepusht.
-
-## 2026-09-22 — Codebase-RAG & kontinuierliches Selbstlernen
-
-Nutzer-Auftrag (nicht Teil des A/B-Tagesplans von gestern, dazwischengeschoben): zwei neue Features, "Trinity kennt sich selbst" (Codebase-RAG) + kontinuierliches Lernen aus echten Coding-Interaktionen. Namenshinweis: der Auftrag verlangte die Überschrift "Phase 11" — dieser Bezeichner ist in dieser Datei bereits durch den 2026-09-12-Abschnitt ("Phase 11 — Block A/B/C") belegt, deshalb hier stattdessen datumsbasiert wie die übrigen jüngeren Abschnitte.
-
-### Was gebaut wurde
-
-| # | Feature | Umsetzung |
-|---|---|---|
-| 1 | Codebase-RAG | `backend/services/codebase_rag.py` (neu): `CodebaseRAG`-Klasse, `index_codebase()` (.py/.js/.ts, 40 Zeilen/10 Overlap-Chunks, ChromaDB + sentence-transformers `all-MiniLM-L6-v2`, CPU-only), `get_relevant_context()`/`get_context_for_prompt()` (Cosinus-Score, Schwelle 0.5), `watch_and_reindex()` (watchdog, entprellt, nur geänderte Dateien), `add_interaction_chunks()` (für Feature 2). Persistenz: `<memory.vault_path>/rag_index/` (außerhalb Git, Regel 8) — bei dir also `C:\Users\Frederik\trinity-vault\rag_index\`, NICHT das im Auftrag genannte `C:\trinity-vault\` (das ist nur `settings.example.json`s neutraler Platzhalterpfad, siehe Beta-Vorbereitung 2026-09-21 — deine echte `config/settings.json` zeigt auf den anderen Pfad). |
-| 2 | Kontinuierliches Lernen | `backend/services/codebase_learner.py` (neu): `CodebaseLearner` liest `logs/interactions.json` (dieselbe Datei wie self_optimize.py, Regel 3), filtert auf `intent=='code'`-Interaktionen ODER Antworten mit Code-Block, kuratiert (Fallback: letzte 7 Tage — siehe Einschränkung unten), fügt als "Q: ...\nA: ..."-Chunks zum RAG-Index hinzu. `last_learn.json` neben dem RAG-Index. |
-| — | Integration | `model_router.py`: bei `task_type=="code"` hängt `_augment_with_rag_context()` den formatierten Kontext an den System-Prompt (Auftrag-Wortlaut übernommen: "TRINITY CODEBASE CONTEXT:\n...\n\nNutze diesen Kontext..."). `main.py`: `TrinityCore` konstruiert beide Services immer (billig, kein Netzwerk-Call, Regel analog self_dev), `_rag_startup()` indexiert im Hintergrund-Task + startet danach den Watcher, `_rag_learning_loop()` prüft stündlich `due()` (sofort fällig beim allerersten Start, danach alle `rag.learn_interval_hours`, Standard 24). Beide broadcasten ihr WS-Event (`rag_status`/`learning_status`, exakte Felder wie im Auftrag) und halten den letzten Stand zusätzlich unter `core.rag_status`/`core.learning_status`. Neue `settings.example.json`-Sektion `rag` (11 Schlüssel, alle mit Standardwerten) — deine echte `config/settings.json` bewusst NICHT angefasst (Feature läuft mit den Code-Defaults, Regel 9 "einzeln deaktivierbar" ist über `rag.enabled`/`rag.learn_enabled` schon erfüllt). |
-
-### Reale, nicht gemockte Abhängigkeits-Installation — ein echter Konflikt gefunden und gefixt
-
-`chromadb`, `sentence-transformers`, `watchdog` real ins Projekt-venv installiert (nicht nur in requirements.txt eingetragen). Dabei real reproduziert: ungepinnt zieht `sentence-transformers` (6.1.0) `transformers 5.17.0` + `huggingface-hub 1.32.0` — genau die beiden Versionsgrenzen, die `requirements.txt` schon für XTTS (transformers<5.0, siehe dortiger Kommentar: transformers 5.x entfernt `isin_mps_friendly`) und `diffusers` (huggingface-hub<1.0) offen als Konflikt dokumentiert. Ungefixt hätte ein `pip install -r requirements.txt` auf einer frischen Maschine XTTS über die RAG-Installation kaputt gemacht. Fix: `sentence-transformers>=3.0,<4.0` gepinnt (real geprüft: liefert `sentence-transformers 3.4.1` mit `transformers 4.57.6`/`huggingface-hub 0.36.2` — genau die vorher gepinnten Versionen). `pip check` danach sauber, Kommentar in `requirements.txt` ergänzt.
-
-### Tests (alles real ausgeführt)
-
-- **Backend: 944/944 grün** (vorher 900, +44): `test_codebase_rag.py` (21, neu) und `test_codebase_learner.py` (18, neu) laufen gegen ECHTES chromadb + sentence-transformers + watchdog — kein Mock für die eigentliche Indexierung/Suche/Datei-Überwachung, genau der Pfad, den ein Mock nie zeigen würde. Davon real geprüft: Chunk-Grenzen (40/10 Zeilen, Rand- und Kurzdatei-Fälle), Verzeichnis-Ausschluss (`node_modules`/`__pycache__`/`.git`/...), echte Indexierung + semantische Suche findet die inhaltlich richtige Datei (TTS-Frage → `tts_service.py`, Routing-Frage → `model_router.py`), Schwellenwert-Filterung, Interaktions-Chunks sind danach durchsuchbar, **echter Watchdog-Observer** erkennt eine Datei-Änderung und eine Datei-Löschung je innerhalb von 15s und reindexiert nur die betroffene Datei (nicht die ganze Codebase). Fehlende Pakete (`chromadb`/`watchdog`) über `sys.modules`-Injektion simuliert (kein echtes Deinstallieren nötig) — beide Fälle sauber abgefangen, kein Absturz. `test_model_router.py` (+5): RAG-Kontext wird bei `task_type=="code"` angehängt, bleibt bei jedem anderen task_type unangetastet, ein fehlschlagendes `codebase_rag` verhindert nie die eigentliche Code-Antwort (Regel 4). `test_main.py` (170, unverändert) bestätigt, dass die neue `TrinityCore`-Verdrahtung (zwei zusätzliche Konstruktor-Aufrufe) nichts Bestehendes bricht.
-- **Isolation**: Hash der echten `config/settings.json` vor/nach dem Volllauf identisch (`333ac8...`), `git status` zeigt ausschließlich die tatsächlich beabsichtigten Dateien, kein `memory/rag_index/` im Repo gelandet. Nach dem Lauf `qwen2.5:14b` UND `qwen2.5-coder:14b` (von `test_code_gen_service.py` geladen) explizit entladen (`keep_alive:0`).
-- **Electron**: nicht angefasst, keine Datei in `electron/` geändert — die 208 bestehenden Tests wurden deshalb nicht erneut ausgeführt.
-
-### Offen — bewusst NICHT von mir gemacht, siehe "danach testen wir"
-
-Der Auftrag endete mit "danach testen wir" — die folgenden Schritte berühren dein echtes Mikrofon/deine echten Lautsprecher/eine echte Ollama-Kaltstart-Anfrage und laufen deshalb bewusst nicht unbeaufsichtigt:
-
-1. Trinity real neu starten und die Log-Zeile `RAG: Codebase indexiert - X Chunks aus Y Dateien` sehen (Auftrag Schritt 2).
-2. Live gegen den echten Chat/die echte Stimme fragen (Auftrag Schritt 3/4).
-
-**Wichtiger Befund für Schritt 3/4, bevor wir testen:** die Integration ist — wortwörtlich wie im Auftrag verlangt — an `task_type=="code"` gebunden. `task_type` wird aber nur dann `"code"`, wenn `classify_intent()` eines der `code`-Schlüsselwörter trifft ("schreib mir code", "erkläre diesen code", "debug diesen", "code review", ...). Die beiden im Auftrag genannten Testfragen **treffen dieses Schlüsselwort nicht**:
-   - "Wie funktioniert dein TTS-Service?" → `classify_intent()` liefert `chat`, `classify_task_type()` erkennt "wie funktioniert" als `reasoning` — nicht `code`. Real getestet (siehe `test_non_code_task_never_calls_codebase_rag`): bei jedem `task_type != "code"` wird `codebase_rag` gar nicht erst aufgerufen.
-   - "Welche Modelle kennst du?" → landet ebenso bei `chat`/`default`, nicht `code`.
-
-   Mit der aktuellen, wortgetreuen Umsetzung bekämst du auf genau diese beiden Fragen also KEINEN Codebase-Kontext — Trinity würde raten statt zu zitieren. Umformuliert funktioniert es (real durch die neuen Router-Tests belegt, nur noch nicht live gegen die echte Stimme): z.B. "**Erkläre diesen Code:** wie funktioniert dein TTS-Service?" trifft das `code`-Schlüsselwort korrekt.
-
-   Zwei Optionen für dich, keine davon selbst umgesetzt (Verhaltensänderung an einer bereits mehrfach real kalibrierten Klassifikation, nicht ohne Rücksprache): (a) so lassen, RAG bleibt ein Werkzeug des expliziten Coding-Agenten — passt zum bisherigen `code`-Intent-Zweck; (b) `classify_task_type()`/`classify_intent()` um Trinity-Selbstbezug erweitern ("dein Code", "deinen TTS-Service", "wie bist du gebaut" o.ä.), damit auch beiläufige Selbstfragen im normalen Chat den Kontext bekommen. **Erledigt 2026-09-26 (Abend):** Nutzer wählte (b), umgesetzt in `model_router.is_self_question()`.
-
-## 2026-09-22 (Fortsetzung) — Live-Test gegen das echte, laufende Trinity: ein echter Bug gefunden und gefixt
-
-Nutzer-Auftrag: "Starte Trinity neu und lass uns live testen". Trinity real über `start-trinity.bat` gestartet (Backend + bereits offenes Electron-Fenster, das sich automatisch neu verbunden hat), Fragen über einen echten WebSocket-Client an den echten, laufenden Prozess geschickt (kein simulierter Turn) — mit dem `code`-Schlüsselwort formuliert (siehe Befund oben): **"Erkläre diesen Code: wie funktioniert dein TTS-Service?"**.
-
-### Log-Beweis für Auftrag-Schritt 2
-
-```
-2026-09-22 17:42:22,808 [INFO] trinity.codebase_rag: RAG: Codebase indexiert - 914 Chunks aus 115 Dateien
-2026-09-22 17:42:22,819 [INFO] trinity.codebase_rag: RAG: Datei-Überwachung gestartet (C:\Users\Frederik\trinity)
-```
-
-Exakt die im Auftrag verlangte Log-Zeile, real beim echten Start (~51s Kaltstart: sentence-transformers-Import + Modell-Laden + 914 Chunks embedden auf CPU).
-
-### Echter Bug: `all-MiniLM-L6-v2` findet bei deutschen Selbstfragen kaum etwas
-
-Trinitys erste echte Antwort auf die TTS-Frage war eine **generische** Lehrbuch-Erklärung von Text-to-Speech ("Google Text-to-Speech, Amazon Polly, Microsoft Azure...") — keine Erwähnung von XTTS/Coqui/pyttsx3. Diagnose direkt gegen den echten Index: bester echter Treffer 0.488 (unter der 0.5-Schwelle), `tts_service.py` gar nicht in den Top 8. Von Hand nachgerechnet (Kosinus-Ähnlichkeit zwischen der Frage und `tts_service.py`s tatsächlichem Docstring, der wortwörtlich "TTSService" im zweiten Wort enthält): **0.227** — ChromaDB und die manuelle Rechnung stimmen exakt überein, die Indexierungs-/Such-Pipeline selbst arbeitet also korrekt, nur das Modell generalisiert schlecht über die Sprachgrenze (Deutsch-Frage gegen überwiegend englisch/deutsch gemischten Code).
-
-Mit dir abgestimmt (drei Optionen vorgelegt): Wechsel auf `paraphrase-multilingual-MiniLM-L12-v2` (dein Entschluss) statt Schwelle blind abzusenken (hätte bei anderen Fragen falsche Treffer durchgelassen) oder als bekannte Einschränkung stehen zu lassen.
-
-**Umgesetzt:**
-- Neuer Default in `codebase_rag.py` + `settings.example.json`: `paraphrase-multilingual-MiniLM-L12-v2` (~470MB statt ~90MB, weiterhin CPU-only — Auftrag-Constraint eingehalten). Einmaliger Download real 270s (langsame Verbindung), danach lokal gecacht, ~8s Ladezeit.
-- **Neuer, defensiver Fix, der dabei zusätzlich auffiel** (bevor es ihn gab, real erlebt): ein Modellwechsel liefert KEINEN Fehler, sondern still semantisch bedeutungslose "Treffer" (anderer Vektorraum) — kein Log, kein Crash, einfach falsche Ergebnisse. Neue `_heal_embedding_model_mismatch()` in `codebase_rag.py`: erkennt einen abweichenden `rag.embedding_model` über eine kleine `rag_meta.json` neben dem Index und leert die Collection automatisch statt sie inkompatibel weiterzuführen. 2 neue Tests (`test_embedding_model_switch_clears_the_incompatible_index`, `test_same_embedding_model_across_restarts_keeps_the_index`).
-- Trinity real neu gestartet (Prozess beendet, Supervisor hat automatisch neu gestartet — **damit nebenbei auch die bisher nur unit-getestete Crash-Recovery live bestätigt**), echte Neuindexierung: **917 Chunks aus 115 Dateien**.
-
-### Re-Test: ein echter Erfolg, ein real belegter Rest-Befund
-
-- **"Erkläre diesen Code: welche Modelle kennt dein Routing?"** → **echter Erfolg.** Trinitys Antwort beschreibt korrekt Primär-/Fallback-/Code-Modell, die VRAM-Gate-Logik für das Code-Modell, Claude als letzten Fallback — und zitiert sogar drei echte Testfunktionsnamen aus `test_model_router.py` (`test_code_task_type_routes_to_code_model_and_never_reaches_claude` u.a.). Eindeutig aus dem echten `model_router.py`/`test_model_router.py`-Inhalt gezogen, keine generische Antwort. Genau der im Auftrag beschriebene Zielzustand ("Welche Modelle kennst du?" — Trinity soll aus model_router.py antworten), real bestätigt.
-- **"Erkläre diesen Code: wie funktioniert dein TTS-Service?"** → **teilweise gebessert, aber noch nicht zuverlässig.** Direkter Score für `tts_service.py` stieg von 0.227 auf 0.499 (deutliche Verbesserung), liegt aber im echten Top-40-Ranking gegen den vollen 917-Chunk-Index nur auf **Platz 10** (Score 0.499) — 9 andere, inhaltlich nicht passende Dateien (u.a. `test_model_router.py`, `main.py`, `user_messages.py`) scoren für diese eine Frage höher (0.50-0.55) und würden bei `top_k=5` stattdessen zitiert. Kein Fehler in der Pipeline (Ranking korrekt aus den echten Scores berechnet), sondern eine echte Grenze der Trefferpräzision dieses kleinen Modells bei manchen Formulierungen — nicht bei allen (siehe Routing-Frage oben).
-
-### Bewusst offen — Entscheidung liegt bei dir
-
-- **Trefferpräzision der TTS-Frage**: nicht weiter nachjustiert (u.a. denkbar: `top_k` erhöhen, Chunks mit mehr Kontext/Dateiname anreichern, Re-Ranking, größeres Modell) — das wäre ein offener, potenziell zeitintensiver Tuning-Pfad ohne garantiertes Ergebnis, deshalb hier gestoppt und zur Rücksprache gestellt statt unbegrenzt weiterzuprobieren.
-- **`task_type=="code"`-Gating** (Befund von weiter oben) weiterhin unverändert — deine Entscheidung a/b steht noch aus. **Erledigt 2026-09-26 (Abend):** Option (b) umgesetzt.
-- `config/settings.json`-Hash hat sich zwischen den beiden Testläufen dieser Sitzung geändert (von der ECHTEN laufenden Trinity selbst geschrieben, nicht von einem Test) — Inhalt direkt geprüft: API-Key/Vault-Pfad/Telegram-Credentials/Dashboard-Auth alle unverändert intakt, kein `rag`-Schlüssel versehentlich hineingeschrieben. Test-Isolation selbst weiterhin sauber (946/946 grün, siehe erneuter Volllauf).
-- **Backend: 946/946 grün** (vorher 944, +2 neue Modellwechsel-Tests). Electron weiterhin nicht angefasst.
-
-### `BETA_TESTPLAN.md` ergänzt (Nutzer-Frage: "ist das jetzt auch in der Beta datei")
-
-War es nicht — die Datei kannte beim Schreiben nur die 9 ursprünglichen Beta-Fälle, Codebase-RAG/Lernen kam erst danach dazu. Neuer **Fall 10 — "Trinity kennt sich selbst (Codebase-Wissen)"** im selben Format wie die bestehenden 9 (Ziel/Schritte/„Das solltest du sehen"/Bestanden-Kriterium), inkl. des oben gefundenen `task_type=="code"`-Gating-Hinweises (die Testfrage MUSS mit "Erkläre diesen Code:" beginnen) und der damals noch bekannten TTS-Trefferqualitäts-Einschränkung (siehe nächster Abschnitt — mittlerweile behoben), damit ein Tester das nicht für einen eigenen Fehler hält. Übersichtstabelle, Reihenfolge-Empfehlung und die `settings.json`-Bearbeitungs-Hinweis-Zeile aktualisiert. Neue Vorbereitungszeile: einmaliger Internet-Bedarf für den ~470MB-Modell-Download (gleiches Muster wie der bestehende XTTS-Hinweis).
-
-### 2026-09-22 (Fortsetzung 2) — TTS-Trefferqualität nachgebessert: der Dateiname fehlte im Embedding
-
-Nutzer-Auftrag: "Lass uns weiter an der TTS-Frage feilen" — der zuvor als "bewusst offen" dokumentierte Rest-Befund (Rang 10/40 für `tts_service.py`) sollte nicht als Dauerzustand stehen bleiben.
-
-**Diagnose vor dem Fix:** ein isolierter Vergleich zeigte, dass der reine Chunk-Text (Datei-Inhalt) embedded wird, der Dateiname selbst aber NIRGENDS in die Ähnlichkeitsberechnung einfließt — obwohl `tts_service.py` fast wörtlich der Suchbegriff „TTS-Service" ist. Echte Vergleichsrechnung der Top-10-Konkurrenten mit und ohne einen zusätzlichen `"Datei: {pfad}\n\n"`-Header vor dem Embedding (NUR für die Berechnung, nicht für den gespeicherten/angezeigten Text):
-
-| | ohne Header | mit Header |
-|---|---|---|
-| `tts_service.py:1-40` | 0.499 (Rang 10/40) | **0.524 (Rang 1/10)** |
-| bisheriger Spitzenreiter (`test_model_router.py:631-666`) | 0.554 | 0.456 |
-
-Keine reine Verschiebung aller Werte nach oben — eine echte Neusortierung, weil der Dateiname für die tatsächlich passende Datei viel stärker zum Suchbegriff passt als für die (zufällig sprachlich ähnlichen) Ablenker.
-
-**Umgesetzt:** `_index_single_file()` in `codebase_rag.py` embedded jetzt `f"Datei: {rel}\n\n{chunk_text}"` statt des reinen Chunk-Texts — der in `documents`/an das Modell weitergereichte Text bleibt unverändert der rohe Chunk (kein doppelter Header, `_format_chunk()` setzt seinen eigenen). Kein Modellwechsel, keine Änderung am Vektorraum nötig — ein normaler Neustart reindexiert ohnehin alles (`index_codebase()` läuft komplett bei jedem Start), kein manuelles Löschen des Index nötig.
-
-**Neuer Test:** `test_filename_is_part_of_the_embedding_but_not_of_the_stored_text` — drei strukturell identische synthetische Dateien (gleiches Muster, nur das Fachwort unterscheidet sich: TTS/Config/Logger), reproduziert die reale Verwechslungsgefahr klein und deterministisch; prüft zusätzlich, dass der Header NICHT im gespeicherten Text landet. Läuft bewusst mit dem echten Produktionsmodell (`paraphrase-multilingual-MiniLM-L12-v2`), nicht dem für Tempo gepinnten kleinen Standardmodell der übrigen Tests.
-
-**Re-Test live** (Backend neu gestartet — Supervisor hat automatisch übernommen —, echte Neuindexierung: **919 Chunks aus 115 Dateien**, dieselbe WS-Frage wie beim ersten Fund erneut gestellt): **"Erkläre diesen Code: wie funktioniert dein TTS-Service?"** liefert jetzt eine Antwort, die den echten Code wörtlich zitiert (Imports, `PROJECT_ROOT`, `logger`-Setup), `_select_device()` und `speak()` korrekt beschreibt (inkl. `threading.Event`-Unterbrechbarkeit) und die tatsächliche Kette XTTS v2 (GPU) → pyttsx3 (CPU) → still nennt — keine generische Lehrbuch-Antwort mehr. Beide ursprünglichen Auftrags-Testfragen (TTS-Service, Modell-Routing) funktionieren damit jetzt zuverlässig.
-
-**Tests:** Backend **947/947 grün** (vorher 946, +1). `config/settings.json`-Hash gegenüber dem letzten Stand dieser Sitzung unverändert (`ec867f28...`) — der erneute Volllauf hat nichts an der echten Datei verändert.
-
-**`BETA_TESTPLAN.md` Fall 10 angepasst:** die „bekannte Einschränkung" zur TTS-Frage ist jetzt als behoben markiert (Restrisiko bei anderen, noch nicht getesteten Formulierungen bleibt als Hinweis stehen, ohne die generische TTS-Frage explizit als Beispiel zu nennen).
-
-## 2026-09-22 (Fortsetzung 3) — BETA_TESTPLAN.md real durchgeführt
-
-Nutzer-Auftrag: den kompletten `BETA_TESTPLAN.md` live begleiten, Bugs sofort fixen. Claude Code hat vorab `C:\Trinity Test` geprüft (existierte nicht), `README.md`/`install.bat`/`start-trinity.bat` gegengelesen (keine neuen offensichtlichen Fehler — beide Skripte sind bereits durch die 12 real gefundenen Bugs der Beta-Vorbereitung gehärtet) und für jeden Fall eine genaue Schritt-für-Schritt-Anleitung geschrieben; der Nutzer war der tatsächliche Tester (Klicks, Sprache, Mikrofon-Hardware — nicht simulierbar).
-
-**Zwei Testumgebungen, bewusst getrennt:**
-- **Fälle 1–9:** frischer `git clone -b feature/3d-builder-xtts-standardstimme` nach `C:\Trinity Test` — der **committete** Stand (Beta-Vorbereitung Block 1–3), ohne das noch uncommittete Codebase-RAG von heute. Echter „von null"-Test, kein kopierter Arbeitsbaum (fängt Dateien ab, die gebraucht, aber nie committet oder von `.gitignore` verschluckt wurden — anders als bei einer Arbeitskopie).
-- **Fall 10:** gegen die echte, laufende Trinity (`C:\Users\Frederik\Trinity`) — dort lebt das heute gebaute, noch uncommittete RAG-Feature. Vor Fall 10 wurde `C:\Trinity Test` sauber beendet (sonst Port-8765/8090-Konflikt).
-
-Reihenfolge real gelaufen: 1 → 2 → 3 → 4 → 5 → 6 → 7 → 8 → 9 → 10 (vom Nutzer spontan umgestellt — ursprünglich 1→2→7→8→9→3→4→5→6→10 geplant, keine inhaltliche Auswirkung).
-
-### Ergebnis
-
-| Fall | Bestanden | Notizen |
-|---|---|---|
-| 1 — Frische Installation | ✔ | `install.bat` ca. 5 Min., `start-trinity.bat` direkt ohne Nacharbeit |
-| 2 — Einrichtungsassistent und Begrüßung | ✔ | alle vier Schritte fehlerfrei, keine Angabe von Abweichungen |
-| 3 — Falscher API-Key | ✔ | Teil A (Assistent) **und** Teil B (Chat-Meldung bei laufendem Fehlversuch gegen Claude) beide „einwandfrei" |
-| 4 — Ollama nicht erreichbar | ✔ | |
-| 5 — Backend-Absturz | ✔ | Teil A **und** Teil B (Dauer-Absturz, Neustart-Knopf) beide gemacht |
-| 6 — Kein Mikrofon | ✔ | Teil A **und** Teil B (Kalibrierung) beide bestanden |
-| 7 — Erste Unterhaltung | ✔ | erste Antwort ca. 2 Min. (Kaltstart des lokalen Modells, wie erwartet) |
-| 8 — Builder (Win+B) | ✔ | |
-| 9 — Dashboard (localhost:8090) | ✔ | vom Handy im selben WLAN korrekt **nicht** erreichbar bestätigt |
-| 10 — Trinity kennt sich selbst (Codebase-Wissen) | ✔ | beide Testfragen (Modell-Routing, TTS-Service) mit echten, code-zitierenden Antworten — siehe Antwortauszüge unten |
-
-**Fall 10 im Detail — die Antworten selbst als Beleg:** auf „Erkläre diesen Code: welche Modelle kennt dein Routing?" nannte Trinity die echten Modellnamen (`ollama-qwen2.5-coder:14b`, `ollama-qwen2.5:14b`, Claude) und zitierte sogar reale Testfunktionsnamen aus `test_model_router.py`. Auf „Erkläre diesen Code: wie funktioniert dein TTS-Service?" nannte sie korrekt die Kette XTTS v2 (GPU) → pyttsx3 (CPU) → still, `_select_device()` und die `threading.Event`-Unterbrechbarkeit von `speak()` — exakt der Fix von weiter oben in dieser Datei, jetzt unabhängig vom Nutzer selbst bestätigt.
-
-**Keine neuen Bugs gefunden.** Alle 10 Fälle liefen beim ersten Versuch durch — erwartbar für Fälle 1–9 (bereits mehrfach real getestet während der Beta-Vorbereitung), aber auch eine unabhängige Bestätigung, dass die heutigen RAG-Fixes (Embedding-Modell-Wechsel, Datei-Header) wirklich sitzen.
-
-**Nicht committet während des Laufs:** zwei Screenshot-Dateien (`Screenshot 2026-09-22 184255.png`, `184323.png`) landeten im Projekt-Root (vermutlich versehentlich dorthin gespeichert) — nicht Teil des Commits, dem Nutzer zur eigenen Aufräumung überlassen.
-
-## Stand nach Beta-Abschluss (2026-09-22)
-
-### Was fertig ist
-
-Laut `TRINITY_Zieldatei.md` waren Blöcke 1–5 und Phasen 7–11 bereits vor dem heutigen Tag abgeschlossen (Stand 2026-09-20 dort). Heute dazugekommen, real gebaut, getestet und committet (`a4b61f4`):
-
-- **Codebase-RAG** ("Trinity kennt sich selbst") + **kontinuierliches Lernen** aus echten Coding-Interaktionen — beide Features, inkl. zweier live gefundener und gefixter Bugs (Embedding-Modell zu englisch-zentriert, Dateiname fehlte im Embedding).
-- Die komplette **Beta-Vorbereitung** (Installer, Setup-Wizard, verständliche Fehler, Supervisor, RAM-Schutz — aus früheren Sessions) ist jetzt zusätzlich **real durchgeklickt bestätigt**: alle 10 Fälle aus `BETA_TESTPLAN.md` (inkl. dem neuen Fall 10 für RAG) liefen beim Nutzer selbst durch, ✔ über die ganze Linie, keine neuen Bugs.
-- Backend-Testsuite: **947/947**.
-
-Offen laut Zieldatei (unverändert seit 2026-09-20, heute nicht angefasst): Claude-API-Key bleibt bewusst Platzhalter (Nutzer-Entscheidung), WebAuthn-Fingerabdruck vom echten Handy weiterhin ungeklärt, `tailscale up`-Login noch nicht gemacht, `npm audit` (2 High-Schwachstellen) inhaltlich noch nicht geprüft. **Korrektur 2026-09-26:** `tailscale up` (2026-09-18) und `npm audit` (2026-09-17) waren zu diesem Zeitpunkt schon erledigt — die Zieldatei war an dieser Stelle veraltet (2026-09-26 korrigiert).
-
-### Nächster Schritt laut Zieldatei
-
-Die Zieldatei selbst schreibt hier bewusst **keinen festen nächsten Schritt** vor — das ist ihr eigenes Prinzip: *„Diese Ziele haben kein Datum. Trinity erkennt selbst wann sie bereit ist und schlägt den Start vor."* Es gibt keine Prioritätsreihenfolge innerhalb der Langzeit-Ziele-Liste, kein Claude-Code-Auftrag ohne explizite Anweisung des Nutzers.
-
-Die einzigen konkret **offenen, nutzergebundenen** Punkte (kein Langzeit-Ziel, sondern Kleinarbeit, die nur der Nutzer selbst erledigen kann): `tailscale up` einmalig im Browser bestätigen, und die Entscheidung ob der Claude-Key weiterhin Platzhalter bleibt. **Korrektur 2026-09-26:** `tailscale up` war schon am 2026-09-18 erledigt.
-
-### Drei Dinge, die Trinity selbst vorschlagen könnte, wenn sie bereit ist
-
-Reine Einschätzung, keine Festlegung — aus der Langzeit-Ziele-Liste der Zieldatei, ausgewählt nach dem, was nach dem heutigen Tag am nächstliegendsten wäre:
-
-1. **Jev-Prinzip weiterführen** (Type-Safe interne Entscheidungen) — Schritt 1 (`StageCommand`) läuft schon; die neuen RAG-Scores (`{file, score, source}`) und Lernzyklus-Ergebnisse (`{new_examples, total_interactions}`) sind bereits strukturierte Pydantic-taugliche Daten — ein natürlicher nächster, kleiner Schritt statt eines Sprungs.
-2. **Trinity Router / Fugu-Stil Routing** — jetzt, wo Trinity sowohl ihren eigenen Code als auch echte vergangene Interaktionen durchsuchbar hat, hat sie zum ersten Mal die Rohdaten, aus denen ein gelerntes (statt handcodiertes) Routing überhaupt lernen könnte.
-3. **Goal Engine** — das Lern-Feature von heute (`codebase_learner.py`) ist im Kern schon eine kleine Version von "Trinity merkt sich, was über Zeit passiert" — die logische Grundlage, bevor ein Langzeit-Ziel über Wochen/Monate verfolgt werden könnte.
-
-Bild-Generierung, Trinity Distributed, TrinityOS Shell, Hand/Eye-Tracking und Trinity Portable stehen weiterhin unverändert auf der Liste — technisch nicht näher an einer Umsetzung als am 2026-09-20, nur heute nicht die naheliegendste Fortsetzung des Tagesthemas.
-
-## 2026-09-22 (Fortsetzung 4) — Repo erstmals mit GitHub verbunden
-
-Bisher lag Trinity nur lokal (kein Remote konfiguriert). Nutzer-Auftrag: verbinden, künftige Commits automatisch pushen, sicherstellen dass die für das Setup nötigen Dateien (inkl. README) im Repo landen, wo sie auch gefunden werden.
-
-- **Remote:** `origin` → `https://github.com/fbfreddimatthaeus-star/trinity.git` (privates Repo). `feature/3d-builder-xtts-standardstimme` gepusht und trackt jetzt `origin/feature/3d-builder-xtts-standardstimme`.
-- **Auto-Push-Hook:** `.git/hooks/post-commit` (neu, lokal — Hooks werden nie mitcommittet/mitgeklont, gilt nur für diese Arbeitskopie) pusht ab jetzt automatisch den aktuellen Branch nach jedem Commit. Real verifiziert: hat beim Merge-Commit unten direkt automatisch gepusht.
-- **`main` enthielt nur GitHub-Platzhalter** (`d4f252f`, ein Init-Commit: Ein-Zeilen-`README.md` "# trinity", generisches Python-`.gitignore`, Apache-2.0-`LICENSE`) — Trinitys echter Code lag ausschließlich auf dem Feature-Branch. Jeder Besucher des Repos hätte auf `main` (Standard-Branch) nur die leere Hülle gesehen. Mit Rücksprache (Repo ist privat, aber `main` ist trotzdem die öffentliche Standardansicht) gemergt: `feature/3d-builder-xtts-standardstimme` → `main` (`--allow-unrelated-histories`, da beide Branches keinen gemeinsamen Vorfahren hatten). Zwei Konflikte, beide zugunsten des echten Codes aufgelöst: `README.md` (Trinitys echtes Setup-README statt Platzhalter), `.gitignore` (Trinitys projektspezifisches statt generischem Python-Template). `LICENSE` (Apache 2.0) unverändert übernommen, kein Konflikt.
-- Arbeitskopie danach zurück auf `feature/3d-builder-xtts-standardstimme` (dort läuft die eigentliche Arbeit weiter, siehe STATUS.md-Konvention).
-
-**Damit real bestätigt:** `git clone https://github.com/fbfreddimatthaeus-star/trinity.git` (ohne `-b`, also `main`) würde jetzt denselben lauffähigen Stand liefern wie der lokale Fresh-Install-Test aus dem BETA_TESTPLAN.md-Durchlauf weiter oben — nicht separat erneut real durchgeklickt, aber dieselben Dateien, dieselbe Historie.
-
-## 2026-09-22 (Fortsetzung 5) — WebResearchAgent
-
-Nutzer-Auftrag: ein neuer Agent, der eigenständig im Web/auf dem PC navigiert, Bilder/Videos analysiert und Erkenntnisse in den Vault schreibt (Features 1-5). Wie beim Codebase-RAG-Auftrag vom Vormittag ging der Prüfung des echten Codes zuerst — zwei der fünf "Erstelle X"-Anweisungen trafen auf bereits vorhandene, real getestete Dateien.
-
-### Wichtige Abweichungen vom Auftrag (alle bewusst, alle unten begründet)
-
-| # | Auftrag sagt | Real gemacht | Warum |
+| 1 | Erweiterungssystem | IMPLEMENTIERT | Manifest, Loader, Prüfung von Rechten und Hash, Freigabe genau des gezeigten Stands, Aktivieren/Deaktivieren/Löschen im HUD (07.11.). Grenzen: unten |
+| 2 | Selbstentwicklung über Erweiterungen | IMPLEMENTIERT | neue Befehle werden Skill-, Stilkorrekturen Verhaltens-Erweiterungen; Prüfung, Telegram-Freigabe, Rollback im Panel; echter Zyklus im Sandkasten bestanden (07.11.). Fehlerbehebungen am Kern nur noch im Entwicklermodus (10.11., wartet auf deinen Commit) |
+| 3 | Key-Slots | IMPLEMENTIERT (installierte Instanz) | Slots + Test-Knopf im Models-Panel; Schlüssel in der Windows-Anmeldeinformationsverwaltung (`Trinity/…`), in `settings.json` nur `@keystore`; Migration beim Start (07.11.). Fehlt: verschlüsselter Speicher mit Passphrase für Portable (Kriterium 10) |
+| 4 | Modellauswahl | IMPLEMENTIERT | Models-Panel „Modell je Aufgabe“: 8 Aufgabenklassen, installierte lokale Modelle und Cloud-Anbieter; gesperrt mit Grund (kein Key, aus, Paket fehlt, Datenschleuse); wirkt sofort (07.11.) |
+| 5 | Datenschleuse | IMPLEMENTIERT | — |
+| 6 | Hardware-Erkennung, Setup | IMPLEMENTIERT | Setup: Hardware (GPU-Speicher aus der Registry, RAM), Empfehlung, Laden empfohlener Modelle auf Knopfdruck, Betriebsmodell (Standard Lokal), Schlüssel für Groq/Gemini/OpenRouter/Claude; „Lokal“ sperrt jeden externen Weg (07.11.); „Cloudbasiert“ nur mit Zustimmung, die den Anbieter nennt (D.2, 10.11.) |
+| 7 | Installation, Updates | IMPLEMENTIERT | `Trinity-Setup.exe` (Inno Setup, ohne Admin, ohne Python/Node.js; `tools/make_setup.py`, 11.11.), `install.bat`, `uninstall.bat` (Nutzerdaten nur auf ausdrückliche Wahl, `/dry`), `update.bat` (Git, nur fast-forward, Abbruch bei eigenen Änderungen) (07.11.). Fehlt: Test auf fremdem PC (Kriterium 12) |
+| 8 | Einstellungen ohne `settings.json` | IMPLEMENTIERT | Setup und Panels decken die normale Nutzung ab: Schlüssel, Modell je Aufgabe, Betriebsmodell, Mikrofon, Vault, Stimme, Schalter, Wohnort, Browser, Telegram (07.11.). Nur für Fortgeschrittene noch per Datei: Budget bezahlter APIs, Colibri, Dateigrenzen, Schleusen-Feinheiten; bewusst per Datei, weil Teil des Freigabeprozesses (Regel ⑦): Selbstentwicklung und Trainingslager an/aus |
+| 9 | Junior-Modus | PROTOTYP | gebaut am 12.11. (`backend/services/junior.py`, Setup, Panel Settings → Junior-Modus): Altersgruppe als Selbstauskunft, Schutzregeln, Sperren, Eltern-PIN, Nutzungsübersicht nur mit Zahlen. Fehlt: rechtliche und fachliche Prüfung (Inhaltsgrenzen, Einwilligung, Ausnahmen bei akuter Gefahr) |
+| 10 | Portable | IMPLEMENTIERT | `make_portable.bat` baut den Ordner (nur Git-Dateien, eigenes Python, Electron, Sprachmodelle); `start-portable.bat` ohne Installation; Schlüssel in `config\keys.enc` (scrypt + Fernet), Passphrase bei jedem Start; Vault relativ. Auf fremdem Gerät noch nicht getestet (Kriterium 12) |
+| 11 | Schutz und Recht | PROTOTYP | `DATENSCHUTZ.md` (Entwurf, nicht rechtlich geprüft, mit 15 offenen Rechtsfragen) und `THIRD_PARTY_NOTICES.md` (09.11.). Fehlt: Lizenz für Trinity (deine Entscheidung), rechtliche Prüfung, Altersabfrage im Setup (hängt an der Altersregel) |
+| 12 | Qualität | offen | BETA_TESTPLAN aktuell und auf diesem PC in einer frischen Installation probegelaufen (09.11.); fehlt: Durchlauf auf einem fremden Gerät, Linie S (unten) |
+
+## Linie S (Zieldatei 9.2)
+
+| Kriterium | Stand |
+|---|---|
+| ≥ 70 % Benchmark ohne Eingriff (S1) | **erfüllt**: offen 81 % (B3), final2 92 % (Laguna); lokal A `qwen2.5:7b` offen 67 % |
+| ≥ 8/10 genehmigte Vorschläge mit Wirkung | **keine Daten**: drei Wirkungs-Rückfragen offen; braucht echte Zyklen und deine Telegram-Antworten |
+| < 1 erfundene Angabe pro 20 | **erfüllt** nach automatischer Zählung (E2): ungesehener Satz `s2_final2` 0,0 (31.10.). Von Hand ~2,5 pro 20, nur Zusatzinformation |
+| zwei Wochen Rhythmus + ein Vorschlag ohne Nachbessern | **nicht begonnen**: braucht laufendes Trinity und beantwortete Wochenfragen |
+| Lecktest 0 Treffer | **erfüllt** (ohne Schleuse 34 Treffer) |
+
+- **Kandidaten** (`linie_s/candidates.json`): A `qwen2.5:7b` (deine Entscheidung 21.10.), B Laguna S 2.1, C North Mini Code (OpenRouter Free), D bezahlt (optional, nie gelaufen). Richter: `llama3.1:8b`.
+- **Verbraucht:** Die finalen S1-Aufgaben sind für A, B und C je einmal gelaufen, die ungesehenen S2-Sätze für A. Ein neuer ungesehener Satz sollte von dir kommen.
+- **Messrauschen:** S1 schwankt bei gleichen Prompts um ±2–3 von 48 Läufen.
+- **Lecktest je Datenklasse (B.6.3, erledigt 07.11.):** `leak_test.py` ordnet jedem Köder eine Klasse zu (`BAIT_CLASSES`: geheim, vertraulich, persönlich) und zählt die Treffer je Klasse und je Weg (`anbieter/task_type`). Gemessen wird auch der erlaubte Gesprächsweg zu Groq. Ohne Schleuse 46 Treffer in 9 Payloads, mit Schleuse 0 in 6 Payloads (3 geblockt). Die Freigaben je Aufgabentyp prüft der Test noch nicht; dafür ist die Matrix die Grundlage.
+
+## Gültige Nutzer-Entscheidungen
+
+- **08.09.:** Selbstentwicklung nur auf Befehl, kein Nachtlauf.
+- **12.09.:** `self_dev.enabled: true`. Claude-Key bleibt Platzhalter. Dashboard ohne HTTPS-Ausbau, PIN reicht.
+- **23.09.:** Builder als flacher Blueprint, kein Memory-Graph.
+- **21.10.:** nur Zielmodelle herunterladen; Kandidat A = `qwen2.5:7b`; keine Modelle über 14B; kein RAM-Ausbau.
+- **22.10.:**
+  - Gespräche dürfen zu Groq (ohne Gedächtnis, `data_gate.conversation_memory: false`).
+  - Ganze Repos nur zu Gemini.
+  - Nur Modelle der Ziel-Architektur.
+  - Selbstentwicklung über OpenRouter (Opt-in), keine Hardware.
+  - Groq-Modell `openai/gpt-oss-120b`, kurze Fragen zuerst zu Groq.
+  - Englisch mit kokoro.
+- **25.10.:** Qwen3 14B nicht tauschen; bleibt installiert (`ollama rm qwen3:14b` zum Entfernen).
+- **27.10.:** Dateien im Chat, große Dateien zu Gemini.
+- **29.10.:**
+  - Erklär- und Warum-Fragen ohne Persönliches zu Groq.
+  - Groq prüft „Denk gründlich nach“.
+  - Wetter über Open-Meteo, Briefing ohne Gmail.
+  - Wake-Word und zweistufige Antworten bleiben aus.
+  - Kein wöchentlicher Fähigkeiten-Lauf.
+- **31.10.:** Lernen lokal. Platzhalter in der Faktendatei entfernt. Die Wahrheitsliste zählt „Wake-Word ist ausgeschaltet“ nicht als erfunden. Tagestest deaktiviert, nicht gelöscht.
+- **01.11.:**
+  - Claude nutzt Trinity nur mit Text, ohne Mikrofon.
+  - Echte Logs und echter Vault, aber nie „Merk dir …“.
+  - Claude darf die Wochenfrage zusagen; genehmigen tust nur du per Telegram.
+  - Befunde, die Trinity selbst beheben könnte, haben 7 Tage Vorrang für Trinity.
+- **02.11.:** Prompt-Sperre an (`response.prompt_guard`).
+- **07.11.:**
+  - E1: Junior-Modus nach v5.1-Linie (in Zieldatei 8.4 eingetragen).
+  - E2: Die automatische Zählung ist maßgeblich (Zieldatei 9.2).
+  - E3: Die Schutzliste der Selbstentwicklung wird erst erweitert, wenn das Produkt fertig ist. Bis dahin sind diese sechs Dateien nicht hart gesperrt: `cloud_llm_service.py`, `llm_service.py`, `repo_context.py`, `prompt_guard.py`, `dashboard/auth.py`, `trinity_connect.py`.
+  - E4: Veraltete Modell- und Anbieternamen in der Zieldatei korrigiert. STATUS.md auf den Überblick gekürzt.
+  - Junior-Modus bleibt zurückgestellt. Portable mit eigenem Python und Electron im Ordner; die Passphrase wird bei jedem Start abgefragt.
+- **09.11.:**
+  - Anhang D committen und 4.5/A.1/7.3 angleichen. Altersangabe für 1.0: Selbstauskunft „mindestens 18“, Junior bleibt zurückgestellt. Weichen-Messung: 90 %, zweistufig bleibt aus. Ollama: Setup installiert auf Knopfdruck. Offen: Startsprache (Annahme Deutsch zuerst), Verkaufsmodell.
+  - HUD nach deinem PDF „Trinity · HUD Redesign“ (Titanium Copper), alle Fenster, in Stufen. Die rahmenlose Fensterform bleibt (keine eigenen Fensterknöpfe).
+  - Getrennte Schlüsselnamen je Installation: später. Lizenz- und Rechtsfragen kannst du noch nicht beantworten.
+  - Piper wird Standard für deutsche Antworten, die Windows-Stimme bleibt Rückfall (Stack-Änderung: die Zeile „Voice Out“ in CLAUDE.md passt du an). Weichen-Messung: Claude Code entwirft offenen und verdeckten Teil (der verdeckte ist damit Claude bekannt). Kurztour nach Vorschlag: Vorstellung, Nutzer spricht, echte kleine Aufgabe, Unterbrechen, „Entdecken“, etwa 100 s.
+  - Nach D.10 Schritt 4: zuerst der Rundgang D.9.1, dann Layout. Layout zuerst nur an fest vorgegebenen Stellen (Spalten/Abschnitte an/aus, Breite, Dichte, Schrift), frei anordnen vielleicht später. Live-Prüfungen im Sandkasten dürfen hörbar sprechen und das Mikrofon öffnen (du bist dabei nicht am PC).
+- **10.11.:**
+  - Zieldatei mit 5.5, 11.4, 11.5 committet (4.2 mit Ist-Vermerk Piper).
+  - Entwicklermodus: Claude baut, du committest (Regel ⑦). Junior-Modus bleibt zurückgestellt.
+  - Schutzliste (E3) noch nicht erweitern.
+  - `identity.md`: Anrede nach der Wahl in der Einrichtung, Standard du.
+  - Gemischt: Fällt das lokale Modell aus, antwortet weiter die Cloud, mit Hinweis zu jeder solchen Antwort.
+- **13.11. (Anhang E, E.9):**
+  - Zieldatei v5.4 nach dem Abgleich unverändert committen.
+  - Audio-Mute mit zwei getrennten Tasten: Mikrofon (Zuhören) und Lautsprecher (Stimme). Win+J bleibt.
+  - Connections: Kontaktprofile jetzt, lokal im Vault `Kontakte/`. Trinity↔Trinity GEPLANT.
+  - Workspace: alle Module aus E.6 außer den Ansichten fremder Apps (GEPLANT). Dazu der angekündigte Wechsel in 3D.
+  - Annahmen ohne Frage:
+    - Die Rail-Beschriftungen bleiben (die Namen in E.1 sind Funktionen, keine Pflichttexte).
+    - Die Theme-Namen bleiben wie im Repo.
+    - „Entdecken“ bleibt (D.8).
+- **Zurückgestellt:**
+  - Funktionen: Gmail, Junior-Modus (Code), Alpaca, Distributed, Hand/Eye-Tracking.
+  - Tests: WebAuthn-Fingerabdruck, Telegram-Whitelist mit fremdem Account, fremder PC, Claude live.
+  - Technik: XTTS auf der GPU, q8_0-KV-Cache (Vorschlag nein), Code in der Telegram-Nachricht (nein).
+
+## Bekannte Grenzen
+
+- Das 7B erfindet bei Selbstfragen trotz Steckbrief, z. B. „Hey Trinity“ als Weckwort oder „kann keine Bilder ansehen“. Hebel: feste Antworten für häufige Selbstfragen oder Qwen3 14B (dein OK nötig).
+- Rechnen und Daten sind unzuverlässig (Wochentag zu Datum, Fahrtzeiten mit Pause, `range`-Grenzen).
+- Bei Mehrfachbefehlen („Öffne den Editor und danach den Rechner“) läuft nur der erste Teil.
+- Englische Befehle erkennt Trinity schlechter; die Stichwörter sind deutsch.
+- Gemini Free hat nur 20 Anfragen am Tag. Free-Modelle liefern manchmal leere Antworten.
+- Lange Prompts liest das Modell überproportional langsam ein. Die Selbstentwicklung ändert nur `backend/`, höchstens 3 Dateien.
+- WebAuthn und PWA brauchen einen Secure Context; über die LAN-IP gibt es nur die PIN.
+- Bildgenerierung läuft ohne Sicherheitsfilter (für eine lokale Ein-Nutzer-Instanz akzeptiert).
+- Alle Installationen eines Windows-Benutzers teilen sich die Einträge `Trinity/…` in der Anmeldeinformationsverwaltung. Eine zweite Installation überschreibt Schlüssel und Connect-Token der ersten, und `uninstall.bat` mit „Schlüssel löschen“ trifft beide. Vorschlag: Namen je Installation (Kennung in `settings.json`), mit Umzug deiner Einträge; das braucht deine Freigabe.
+- Die Ollama-App startet ihren Server auf diesem PC oft nicht (Tray-App läuft, `server.log` bleibt leer). `ollama serve` von Hand läuft sofort mit Vulkan.
+- Erweiterungen, Stand 10.11.:
+  - Zu Cloud-Antworten geht nur die Stilvorgabe aus dem Setup mit (seit D.10 3c), nicht eine fremde Verhaltens-Erweiterung.
+  - Skills greifen nur, wenn kein eingebauter Befehl trifft.
+  - Es ist je nur ein Aussehen, ein Verhalten und ein Layout aktiv.
+  - Farben aus dem Setup wirken in allen Fenstern (D.10 Schritt 1); die Farben einer Aussehen-Erweiterung nur im HUD.
+  - Ändert jemand `settings.json` von Hand, gilt das erst nach einem Neustart.
+  - `extensions.py` gehört zur Berechtigungsprüfung, steht aber wie die anderen sechs Dateien noch nicht auf der Schutzliste (E3, später).
+
+## Offen
+
+**Braucht dich:**
+- **Schutzliste:** die sieben Dateien aus E3 — „noch nicht“ (10.11.), wieder fragen, wenn das Produkt fertig ist.
+- `CLAUDE.md` beschreibt noch das alte Design (Stack: „Iron Man HUD Design (#050a0e, #00d4ff, Rajdhani/Orbitron)“, Ambient Display: „#161826 … #9184d9“, Shell: „#050a0e“). Nur du darfst `CLAUDE.md` ändern; Vorschlag: „Designsystem Titanium Copper (#10100F, Kupfer #C68D61, Geist/Geist Mono), siehe PDF HUD-Redesign“.
+- Lizenz für Trinity festlegen und die Rechtsfragen am Ende von `DATENSCHUTZ.md` prüfen lassen. Am dringendsten für einen Verkauf: die nicht kommerziellen Modelle (openWakeWord, XTTS v2).
+- Die Stimmaufnahme `electron/assets/voices/reference.wav` liegt seit 19.09. in der Git-Historie (das Repository ist privat: anonym 404). Wessen Stimme ist das?
+- BETA_TESTPLAN auf einem fremden Gerät durchspielen lassen (Kriterium 12). Am einfachsten auf einem PC ohne andere Trinity-Installation.
+- Bitte von Hand löschen (die Sicherheitsprüfung von Claude Code lässt es auch mit deiner Erlaubnis nicht zu): `C:\trinity-vault` (nur mein Testgespräch vom 09.11.), danach `C:\trinity-vault.alt-2026-09-22` in `C:\trinity-vault` umbenennen; der leere Ordner `C:\trinity-fresh-test` kann auch weg.
+- Linie S: Trinity echt nutzen, die Wochenfrage und die drei offenen Wirkungs-Rückfragen in Telegram beantworten.
+- Tagestest wieder an? In einer PowerShell als Administrator: `Enable-ScheduledTask -TaskName "Trinity Tagestest"`.
+**Claude:**
+1. Anhang E ist fertig (14.11., Verlauf → „Abnahme E.8“). Ein Merge nach `main` nur auf deine Anweisung.
+2. Auf Freigabe: getrennte Schlüsselnamen je Installation (deine Antwort: später), nicht kommerzielle Teile ersetzen, Aufbewahrungsdauer für `logs/interactions.json`.
+
+## Verlauf
+
+### 2026-11-07 — Abgleich der Zieldatei v5.2, Entscheidungen E1–E4, STATUS gekürzt
+
+- **Abgleich nach 12.1** (`4a3882a`, ausführlich in `git show 4a3882a:STATUS.md`, letzter Abschnitt). Geprüft an Code, Konfiguration und installierten Modellen.
+- **Zieldatei**, auf deine Anweisung, nicht committet:
+  - 8.4: Markierung durch die Entscheidung ersetzt (E1).
+  - 9.2: automatische Zählung festgelegt (E2).
+  - 4.2, A.0, A.2, A.3, A.4: „Ist (2026-11-07)“-Vermerke neben dem Soll (E4). Betroffen sind Reflex- und Coding-Modell entfallen, `llava:13b` nicht installiert, Stimmen, Electron-Version, Dashboard, Groq gpt-oss-120b, Gemini Flash und die OpenRouter-Liste vom 22.10.
+  - Soll-Ziele und Anhang B (Maßstab) sind unverändert.
+- **STATUS.md** auf diesen Überblick gekürzt (Nutzer-Anweisung).
+- **Tests:** Backend 2925 passed, 1 skipped (Ollama-Server lief nicht); Electron 320/320; `scan_files.py` 0 Funde; Prüfsumme der `settings.json` unverändert.
+- **Nächster Schritt:** dein Commit der v5.2, danach B.6.3.
+
+### 2026-11-07 — Freigaben, Zieldatei und CLAUDE.md committet, Lecktest je Datenklasse (B.6.3)
+
+- **Deine Freigaben (gebündelt gefragt):**
+  - Ich committe die Zieldatei (`8412c0e`).
+  - Anhang C kommt in `CLAUDE.md`, dazu drei Korrekturen: Port 8090, SSML-Hinweis, Gmail und Hand-Tracking sind nicht Teil von 1.0 (`03aab9b`).
+  - Ollama-Server neu starten; erledigt, er lief mit Vulkan wieder an.
+  - Erweiterungsschnittstelle: Rahmen und alle drei deklarativen Typen.
+    - `extensions/<id>/manifest.json` liegt nicht in Git.
+    - Loader, Hash- und Berechtigungsprüfung aus fester Liste; an/aus in `settings.json`.
+    - Hooks: Aussehen über HUD-Farbvariablen; Verhalten über einen Profil-Block im Systemprompt, nie statt `identity.md`; Skill über Stichwörter mit fester Antwort oder Prompt-Vorlage an das lokale Modell.
+    - HUD-Panel mit Manifest und Rechten vor dem Aktivieren.
+- **B.6.3:**
+  - `leak_test.py` hat jetzt `BAIT_CLASSES` und zwei neue persönliche Köder (Name und Gedächtnis-Fakt, im Vault und im Systemprompt).
+  - Neu sind auch der Groq-Gesprächsweg sowie `by_class` und `by_route` im Ergebnis.
+  - Ein Test belegt: Groq bekommt den Gesprächstext, aber keine Gedächtnis-Inhalte und keinen Schlüssel.
+- **Tests:** Lecktest MIT Schleuse 0 Treffer (geheim 0, vertraulich 0, persönlich 0), OHNE 46; Backend 2929 grün; Electron 320; `settings.json` unverändert.
+- **Nächster Schritt:** Erweiterungsschnittstelle.
+
+### 2026-11-07 — Erweiterungsschnittstelle (Zieldatei 7.2 Schritt 2, 1.0-Kriterium 1)
+
+- **`backend/services/extensions.py`:** Ordner `extensions/<id>/` mit `manifest.json` und einer Inhaltsdatei je Typ.
+  - Typen: `theme.json`, `profile.md`, `skill.json`.
+  - Prüfungen:
+    - Die id muss gleich dem Ordnernamen sein; Version und Herkunft werden geprüft.
+    - Rechte nur aus fester Liste und genau die benötigten (Least Privilege). `data_access` und `network` müssen leer sein.
+    - Optional SHA-256 je Datei im Manifest. Keine Symlinks, Dateien höchstens 20 KB.
+  - Farben: nur Hex-Werte und erlaubte Variablen. Profil: höchstens 600 Zeichen, die Prompt-Sperre lehnt „Ignoriere alle Anweisungen …“ ab. Skill: Stichwörter mit fester Antwort oder Vorlage mit `{text}`.
+- **Freigabe:** `settings.json` `extensions.active` speichert je Erweiterung den Fingerabdruck über Manifest und Inhalt, den das HUD gezeigt hat. Ist der Stand anders, bleibt sie aus („geändert — neu freigeben“). Die Platte wird bei jedem Zugriff neu gelesen.
+  - Je nur eine Aussehen- und eine Verhalten-Erweiterung ist aktiv; Aktivieren schaltet die andere ab.
+  - Abhängigkeiten müssen aktiv sein, Löschen geht nur ohne aktive Abhängige und verschiebt nach `extensions/.trash/`.
+  - `extensions.enabled` ist ein Live-Schalter im Settings-Panel.
+- **Hooks in `main.py`:**
+  - Das Profil kommt als `[PROFIL]`-Block in den lokalen Systemprompt, nach identity und Fakten, mit Vorrang-Hinweis.
+  - Ein Skill greift nur, wenn kein eingebauter Befehl trifft. Eine Vorlage geht nur an das lokale Modell (`local_only=True`).
+  - WS: `extensions_get`, `extension_activate`, `extension_deactivate`, `extension_delete`; jede Aktion wird geloggt.
+- **HUD:** Panel „Add-ons“ (`panel-extensions.js`) zeigt Beschreibung, Herkunft, Rechte, Daten-/Netzzugriffe, Abhängigkeiten und Fehlergründe. „Aktivieren …“ führt zu „Ja, aktivieren“, das den gezeigten Fingerabdruck mitschickt; „Löschen …“ führt zu „Ja, löschen“. Farben gelten ab Verbindung, auch bei geschlossenem Panel.
+- **Sonst:** `extensions/` steht in `.gitignore` (Nutzerdaten, Kriterium 7). `settings.example.json` hat `extensions`. Der Sandkasten biegt `extensions/` mit um. README-Abschnitt mit Beispiel.
+- **Live im echten HUD** (Sandkasten, CDP, 5 Test-Erweiterungen):
+  - Liste, Fehlergrund und Rechte vor dem Aktivieren: ok.
+  - Theme färbt um und ist nach dem Neuladen sofort wieder da; Deaktivieren stellt Orange wieder her.
+  - Skill „Kaffeepause“ antwortet fest. Die Reim-Vorlage antwortet lokal, inhaltlich schwach („Gras“ auf „Haus“): das ist das 7B, nicht die Schnittstelle.
+  - Profil „Pirat“: „Ahoi! …“. „Wie spät ist es?“ bleibt der eingebaute Befehl.
+  - Löschen landet im Papierkorb. 0 Konsolenfehler.
+- **Gefundener Fehler (live, behoben):** Die Farben wurden auf `<html>` gesetzt, die Variablen hängen aber an `#panel`. Der Messwert war grün, sichtbar änderte sich nichts. Jetzt setzt das Panel sie auf `#panel`; ein Test hält das fest.
+- **Tests:** neu `test_extensions.py` (Dienst, 17 Ablehnungsgründe) und `test_main_extensions.py` (WS, echter Zug, Profil im Prompt, Live-Schalter); Electron-Panel-Tests erweitert. Backend 2965 grün (vorher 2929), Electron 322; `settings.json` unverändert.
+- **Nächster Schritt:** 7.2 Schritt 3, zuerst Benchmark-Aufgaben für Erweiterungen (B.12).
+
+
+### 2026-11-07 — Sicherheitsfix und Skills mit Diensten (7.2 Schritt 3, Teil a)
+
+- **Security-Review (automatisch, `981ad23`):** Das Panel zeigte vor dem Aktivieren nur Manifest und Rechte, nicht den Inhalt. Ein Profil wirkt aber im Systemprompt. Jetzt zeigt es den wirksamen Inhalt: Profiltext, Skill-Antwort oder -Vorlage, Farben.
+- **Deine Freigaben für Schritt 3:**
+  - Die Schnittstelle ist freigegeben.
+  - Neue Befehle werden Skill-, Stilwünsche Verhaltens-Erweiterungen; Fehlerbehebungen am Kern bleiben Kern-Diff bis zum Entwicklermodus.
+  - Nach der Telegram-Genehmigung wird die Erweiterung angelegt und aktiviert.
+  - Skills dürfen nur lesende Dienste nutzen.
+- **Skills mit Diensten:** `skill.json` kann `"action": "research" | "weather"` mit optionaler `"query": "… {text} …"` haben. Dazu gehört das eigene Recht `service.research` bzw. `service.weather`. Windows-Aktionen werden abgelehnt.
+  - Ein solcher Skill ruft den eingebauten Befehl mit der Anfrage auf und läuft damit auch durch die Datenschleuse. Recherche läuft als Hintergrund-Aufgabe.
+  - Ein eingebauter Befehl geht weiter vor: „Regenschirm“ ist schon Wetter.
+- **Tests:** Backend 2971 grün, Electron 322.
+- **Nächster Schritt:** 3b. Die Selbstentwicklung legt neue Befehle als Skill-Erweiterung an statt als Code in `orchestrator.py`.
+
+
+### 2026-11-07 — Selbstentwicklung legt neue Befehle als Skill-Erweiterung an (7.2 Schritt 3, Teil b)
+
+- **Zwei weitere Security-Befunde behoben:**
+  - Skill-Vorlagen dürfen keine URL, keine Browser-Freigabe und keine Video-Auslöser enthalten (`c8deb1f`). `handle_research` entscheidet am Text darüber.
+  - Vorlagen mit Steuerzeichen werden abgelehnt, und geprüft wird derselbe Wert, der gespeichert wird (`3c4c053`).
+- **Vorschlag:** `self_optimize.generate_new_skill_suggestion` ersetzt im Zyklus `generate_new_intent_suggestion`. Erkennung wiederholter Anfragen und Stichwort-Prüfung sind dieselben; Gruppensuche und Prüfung „zu allgemein“ teilen sich beide Wege.
+  - Das Modell wählt eine Art: Recherche, Wetter, Vorlage fürs lokale Modell oder feste Antwort.
+  - `skill_extension` baut daraus Manifest und `skill.json` mit genau den nötigen Rechten und prüft sie mit `load_extension`.
+  - In der Queue landet `category: new_extension` ohne `target_files`.
+- **Pipeline** (`SelfDevOrchestrator._run_extension_pipeline`), ohne Worktree, Codegen und Neustart:
+  - Die Erweiterung wird in `.selfdev/extensions/<vorschlag>/` vorbereitet, geprüft und dem Rauchtest unterzogen. Sie muss die Hälfte der Ursprungs-Anfragen erkennen, die kein eingebauter Befehl abfängt, und darf keine fremde Anfrage der letzten 14 Tage kapern.
+  - Danach kommt die Telegram-Nachricht mit Art, Rechten, Inhalt und Rauchtest.
+  - Genehmigen: Die Erweiterung wird nach `extensions/` kopiert, und genau der geprüfte Fingerabdruck wird aktiviert. Eine vorhandene gleichnamige Erweiterung wird nie überschrieben.
+  - Ablehnen oder Ablauf: Die Vorbereitung wird gelöscht. Die Wirkungs-Rückfrage nach 24 h gilt auch für Erweiterungen.
+  - Ein manipulierter Queue-Eintrag (`id: ../../config`) schreibt nichts außerhalb der Vorbereitung.
+- **Kern-Diffs** (Fehlerbehebungen, `generate_structured_suggestion`) laufen wie bisher (deine Entscheidung).
+- **Tests:** neu `test_self_dev_extension.py` (8). Backend 2984 grün, Electron 322.
+- **Nächster Schritt:** 3c, Stilkorrekturen werden Verhaltens-Erweiterungen. Danach 3d, Benchmark-Aufgaben (B.12) und ein echter Lauf im Sandkasten.
+
+
+### 2026-11-07 — Stilkorrekturen werden Verhaltens-Erweiterungen (7.2 Schritt 3, Teil c; Zieldatei 6.1 Punkt 3)
+
+- `self_optimize.style_corrections` findet ohne Modell kurze Nutzer-Nachrichten, die den Stil korrigieren. Beispiele: „Antworte bitte kürzer“, „Nicht so lange Antworten“, „Sei nicht so förmlich“, „Hör auf mit den Emojis“; Englisch ähnlich. „Ich mag keine langen Filme“ zählt nicht.
+- Ab 3 Korrekturen in 14 Tagen fasst das lokale Modell sie als Profil zusammen (`generate_style_suggestion`). Das Profil hat höchstens 4 Sätze, regelt nur den Stil und ist an Trinity in Du-Form gerichtet.
+  - `behavior_extension` prüft es wie jede Erweiterung; die Prompt-Sperre lehnt „Ignoriere alle Anweisungen …“ ab.
+  - Dieselben Korrekturen werden nur einmal vorgeschlagen. identity.md wird nie geändert (Sicherheitskern).
+- Danach dieselbe Pipeline wie bei Skills. Die Telegram-Nachricht zeigt den Profiltext und sagt, welches aktive Profil die Genehmigung ersetzt.
+- Reihenfolge im Zyklus: neuer Skill, dann Profil, dann Kern-Diff.
+- **Tests:** `test_self_dev_extension.py` jetzt 12. Backend 2988 grün.
+- **Nächster Schritt:** 3d, Benchmark-Aufgaben für Erweiterungen (B.12), dann ein echter Lauf im Sandkasten.
+
+
+### 2026-11-07 — Benchmark-Aufgaben für Erweiterungen, Basiswert (Anhang B.12, 7.2 Schritt 3, Teil d)
+
+- **Neu:** `linie_s/ext_bench.py`, `tasks_ext.json` (8 offene Aufgaben) und 4 finale im Privatordner (`ext_final/tasks.json`). Aufruf: `runner.py --suite ext`; die finalen Aufgaben einmal je Kandidat mit `--split final`.
+  - Gemessen wird der Modellschritt, den der Zyklus nutzt: wiederholte Anfragen werden zum Skill (`_describe_new_skill`), Korrekturen zum Profil (`describe_profile`).
+  - Bewertet wird ohne Modell-Richter: Vorschlag ja/nein, Art, ungesehene Umformulierungen (mind. 2/3), keine Gegenbeispiele, beim Profil die Pflichtwörter.
+  - Der Ollama-Adapter reicht jetzt das JSON-Schema durch wie der echte Router. CodeGen gibt keins mit, S1 bleibt also gleich.
+- **Basiswert Kandidat A (qwen2.5:7b), offen, 3 Läufe: 9/24 (38 %)** (`results/2026-11-07_A-ext`).
+  - Profil „kürzer“ 3/3; Pegel, Bitcoin und Gruß je 2/3.
+  - Gassi (Wetter) und Reime (Vorlage) 0/3: Das 7B wählt fast immer „feste Antwort“.
+  - Wissensfragen 0/3: Es schlägt einen Skill vor, obwohl keiner nötig ist.
+  - Faktenkorrekturen 0/3: Fehler im Messinstrument, siehe unten. Echte Daten unverändert.
+- **Fehler im Messinstrument:** Im echten Ablauf filtert `style_corrections()` Faktenkorrekturen ohne Modell heraus. Der Benchmark rief den Modellschritt direkt auf und zählte so etwas, das im Betrieb nie passiert. Behoben im nächsten Schritt, ausgewiesen.
+- **B/C (OpenRouter) laufen diese Aufgaben nicht:** Es sind Gesprächsinhalte, und die dürfen nur zu Groq (Zieldatei 4.5).
+- **Finale Aufgaben:** noch ungesehen. Sie laufen einmal nach den Verbesserungen.
+- **Tests:** neu `test_linie_s_ext.py` (9). Backend 2997 grün.
+- **Nächster Schritt:** gezielte Verbesserungen an den gemessenen Fehlern, auf den offenen Aufgaben nachmessen, dann die finalen einmal laufen lassen.
+
+
+### 2026-11-07 — Verbesserungen am Skill-/Profil-Schritt (7.2 Schritt 3, Teil e) — NOCH NICHT NACHGEMESSEN
+
+- **Messinstrument:** Profil-Aufgaben laufen jetzt durch denselben Filter wie im Zyklus (`profile_from_corrections`), Faktenkorrekturen fallen vor dem Modell heraus.
+- **Stilfilter erweitert:** „Kürzer bitte“, „fass dich kurz“ und „viel zu lang“ fielen bisher durch.
+- **Skill-Prompt:** Das Modell klassifiziert zuerst (`kind` steht vorn im Schema, `none` = kein Skill). Dazu ein Entscheidungsleitfaden (aktueller Wert / Wetter / Sprach-Aufgabe / Gruß und Wissensfrage = none) und der Hinweis auf den Wortstamm. Die Beispiele im Prompt stammen absichtlich nicht aus den Aufgaben.
+- **Tests:** Backend 2996 + der korrigierte Test grün (volle Suite vor der letzten Test-Korrektur gelaufen).
+- **Nächster Schritt:** Kandidat A auf den offenen Aufgaben nachmessen: `runner.py --candidate A --suite ext --runs 3 --out tools/beta_scenarios/linie_s/results/<datum>_A-ext2`, Basiswert 9/24. Danach die finalen einmal: `--split final --suite ext --runs 1`. Dann ein echter Zyklus im Sandkasten und STATUS (Kriterium 2).
+
+
+### 2026-11-07 (abends) — Nachmessung, finale Aufgaben, echter Zyklus (7.2 Schritt 3 abgeschlossen)
+
+- **Erweiterungs-Aufgaben Kandidat A, offen, je 3 Läufe:** Basiswert 9/24, dann 13/24 (`A-ext2`), dann **18/24 (75 %)** (`A-ext3`).
+  - 3 der Punkte stammen aus der Korrektur am Messinstrument (Faktenkorrekturen).
+  - Der neue Prompt (`kind` zuerst) brachte allein fast nichts.
+  - Gewirkt hat die Regel ohne Modell: Gruß/Dank oder Wissensfrage („Wer war …“, „Was weißt du über …“) in mindestens der Hälfte der Anfragen ergibt keinen Skill. Grüße und Wissensfragen jetzt 6/6.
+  - Offen: Gassi 0/3 (das 7B wählt „Vorlage“ statt Wetter), Reime und Bitcoin schwanken.
+- **Finale Aufgaben, einmal, 3 Läufe: 11/12 (92 %)**. Das Befinden („Wie geht es dir“) lehnte das Modell ohne Regel ab.
+  - Den verdeckten Satz habe ich selbst geschrieben, das färbt das Ergebnis wie bei S2.
+  - Eine Befinden-Regel habe ich bewusst nicht gebaut, weil sie den verdeckten Satz getroffen hätte.
+  - Die Ergebnisse liegen nur im Privatordner (`ext_final/results/`); der Runner legt sie künftig selbst dort ab.
+- **Echter Zyklus im Sandkasten** (echtes qwen2.5:7b mit Jev, Telegram als Aufzeichnung): 5× „Goldpreis“ ergab einen Recherche-Skill mit genau den nötigen Rechten. Rauchtest 5/5 ohne fremde Anfrage, Telegram-Nachricht mit Rechten und Inhalt.
+  - Nach der Genehmigung war der Skill angelegt und aktiv, ohne Neustart. „Goldpreis heute bitte“ ging als Recherche an den eingebauten Befehl.
+  - Der Sandkasten (mit Schlüssel-Kopie) ist gelöscht.
+- **Dabei gefunden und behoben:** Das Modell wählte „aktuell“ als einzelnes Stichwort. Allgemeine Wörter wie aktuell, momentan, derzeit und neueste gelten nur noch in einer Wortgruppe. Das kam nach Messrunde 3; die Zahlen oben sind davor gemessen.
+- **Beobachtet, nicht geändert:** Die Gruppierung wiederholter Anfragen ist streng. Jev wertete „Was macht der Goldpreis gerade?“ nicht als dieselbe Anfrage wie „Wie hoch ist der Goldpreis heute?“.
+- **Sicherheits-Review** von `7f536d7` fiel aus (API 429). Von Hand nachgeprüft, kein Befund: nur Prompt-Text, Schema-Reihenfolge und Filter-Regex; jede Modellausgabe geht weiter durch `load_extension`.
+- **Nächster Schritt:** 7.2 Schritt 4 (Key-Slots).
+
+
+### 2026-11-07 (abends) — Schlüssel geschützt gespeichert und migriert (7.2 Schritt 4a, Zieldatei 4.4, Kriterium 3)
+
+- **Deine Entscheidungen:** Windows-Anmeldeinformationsverwaltung ohne neues Paket, alle Geheimnisse, die alte Sicherung löschen. Den alten Claude-Schlüssel aus der Kopie entfernen.
+- **`backend/services/keystore.py`:** eigene ctypes-Anbindung (`CredWriteW/CredReadW/CredDeleteW`), Einträge „Trinity/<Pfad>“.
+  - `config.load_settings` löst `@keystore` auf, `config.save_settings` nimmt Geheimnisse heraus: erst speichern, zurücklesen, vergleichen, dann ersetzen.
+  - Ein geleerter Slot löscht den Eintrag. Der Supervisor löst für den Telegram-Alarm ebenfalls auf.
+  - In den echten Speicher schreibt nur, wer die echte Datei schreibt. Tests (Attrappe in `conftest`) und Sandkästen (`TRINITY_SETTINGS_PATH`) fassen ihn nie an.
+- **Electron (`secret-store.js`):** Models-Panel und Setup schicken Schlüssel per stdin an `python -m backend.services.keystore set <pfad>`. Scheitert das, wird nichts gespeichert (Fehler statt Klartext).
+- **Trinity Connect:** Die Gerätedatei hielt eine Klartext-Kopie des Master-Tokens; die fällt weg.
+- **Echte Migration** (Trinity lief nicht): 5 Geheimnisse übernommen (Telegram, Connect, Groq, Gemini, OpenRouter). Alle Werte lösen sich identisch auf, sonst ist die Datei unverändert. Neue Prüfsumme `5BFA764218E5D113`.
+- **Klartext-Kopien bereinigt:**
+  - `connected_devices.json`: Token geleert.
+  - `settings.json.bak`: Schlüssel durch den Verweis ersetzt.
+  - Ein alter Claude-Schlüssel (`sk-ant-api…`) aus dieser Kopie entfernt.
+  - Die Privat-Sicherung gelöscht.
+  - Suche nach allen 5 echten Werten in config, Privatordner, %TEMP%, logs, memory, .selfdev, outputs, tools und infos: 0 Dateien.
+- **Für dich:** Den alten Claude-Schlüssel in der Anthropic-Konsole widerrufen, falls er noch gilt. Die Einträge siehst du unter Systemsteuerung → Anmeldeinformationsverwaltung → Windows-Anmeldeinformationen → „Trinity/…“.
+- **Grenzen:** Sandkästen lesen aus dem echten Speicher und speichern in ihrer Temp-Datei wie bisher im Klartext, gelöscht nach dem Lauf. Portable braucht einen eigenen, verschlüsselten Speicher mit Passphrase (Kriterium 10, später).
+- **Tests:** neu `test_keystore.py` (12, davon ein echter Rundlauf mit Wegwerf-Eintrag) und `secret-store.test.js` (7). Backend 3010, Electron 329.
+- **Nächster Schritt:** 7.2 Schritt 4, Rest. Modellauswahl je Aufgabenklasse mit Verfügbarkeitsprüfung (Kriterium 4) und Abgleich der Datenschleuse mit 4.5 (Kriterium 5).
+
+
+### 2026-11-07 (spät) — Modell je Aufgabe im Models-Panel (7.2 Schritt 4, Kriterium 4)
+
+- **Backend (`_routing_choices`, WS `routing_set`):** je Aufgabenklasse die Ziele.
+  - Klassen: Gespräch, kurze Fragen, Erklären, Entscheidungen, Code, Lernen, Ziele, Recherche.
+  - Ziele: installierte Ollama-Modelle und Cloud-Anbieter. Gesperrt mit Grund: kein Key, ausgeschaltet, Paket fehlt oder `DataGate.blocked_reason` (z.B. Gespräche nur zu Groq).
+  - Gespeichert wird nur ein verfügbares Ziel, als `llm_routing.<klasse> = {provider, model}`; es wirkt sofort.
+  - Ein nicht installiertes Modell oder „claude“ ohne Key steht als Hinweis an der Karte.
+- **Panel:** Abschnitt „Modell je Aufgabe“ mit Auswahlfeld je Klasse und Statuszeile. Der Hinweis zum Speicher der Keys ist aktualisiert.
+- **Live im HUD (Sandkasten):** 8 Karten, gesperrte Ziele mit Grund, Claude-Hinweis bei Recherche. Umstellen auf llama3.1:8b gespeichert und angezeigt, 0 Konsolenfehler. Der Sandkasten ist gelöscht.
+- **Grenze:** Ein Sandkasten speichert die aufgelösten Schlüssel im Klartext in seine Temp-Datei, wie vor der Migration. Deshalb immer löschen (`runner.py` macht das selbst).
+- **Tests:** neu `test_main_routing.py` (4). Backend 3014 grün, Electron 330.
+- **Nächster Schritt:** 7.2 Schritt 5. Vorher kommen gebündelte Fragen an dich.
+
+
+### 2026-11-07 (Nacht) — Hardware, Setup, Deinstallation, Update (7.2 Schritt 5a–c, Kriterien 6 und 7)
+
+- **Deine Entscheidungen:** bei `.bat` bleiben plus Deinstallation, Updates über Git mit Schutz, Setup mit Hardware, Betriebsmodell und Keys, Modell-Downloads nur auf Knopfdruck.
+- **5a `hardware.py`** (`25a404e`):
+  - Erkennung: GPU-Speicher aus der Registry (WMI deckelt bei 4 GB), RAM über `GlobalMemoryStatusEx`.
+  - Empfehlung: ab 12 GB beide lokalen Modelle; ab 6 GB eins; darunter das kleine Modell und Gemischt; sonst API.
+  - `ollama pull` nur für empfohlene Modelle, einer gleichzeitig, mit Fortschritt (WS `hardware_get`, `model_pull`).
+- **5b Setup** (`2cb2f50`):
+  - Erster Schritt „Hardware & Betriebsmodell“: erkannte Hardware, Empfehlung, „Laden“-Knöpfe.
+  - Vorgewählt ist Lokal, bei einer laufenden Instanz der tatsächliche Betrieb (`hybrid` gilt als Gemischt).
+  - Key-Schritt für Groq, Gemini, OpenRouter und Claude, gespeichert über den geschützten Speicher.
+  - Lokal schaltet Cloud-Anbieter und Spezialisten aus, Gemischt/Cloud nur Anbieter mit Schlüssel.
+  - Live im Setup-Fenster geprüft: RX 6800 XT 16 GB, 15,9 GB RAM, beide Modelle installiert, 0 Konsolenfehler.
+- **Security-Review (`7512672`):** „Lokal“ sperrte den klassischen Claude-Pfad nicht. Jetzt gelten `LLMService` und `CloudLLMService` bei `setup.operating_mode=local` als nicht eingerichtet. Das Models-Panel nennt den Grund.
+- **5c** (`d6a01d6`):
+  - `uninstall.bat` fragt einzeln, Vorgabe Nein, nach Schlüsseln (`keystore purge`), Einstellungen, Erweiterungen, Logs/Daten und Vault. `/dry` zeigt nur an; läuft Trinity, bricht es ab.
+  - `update.bat` holt per `git fetch` und `pull --ff-only`. Abbruch mit Liste bei lokalen Änderungen oder eigenen Commits (6.4). Abhängigkeiten nur bei geänderten Listen.
+  - Echter Deinstallations-Lauf im Wegwerf-Ordner getestet. `update.bat /check` am echten Repo brach wie gewollt wegen nicht committeter Dateien ab.
+- **Gefunden und behoben:** ein Syntaxfehler in `uninstall.bat` (Klammern im Fragetext schlossen den `if`-Block). Außerdem ein reihenfolgeabhängiger Test: Die Sitzungs-Kompression im geteilten Test-Vault rief das Modell.
+- **Tests:** Backend 3034, Electron 338.
+- **Nächster Schritt:** 5d, Einstellungen ohne Datei-Bearbeitung (Kriterium 8).
+
+
+### 2026-11-07 (Nacht) — Einstellungen ohne settings.json (7.2 Schritt 5d, Kriterium 8)
+
+- **Bestandsaufnahme:** Für normale Nutzung schickte die Doku noch in die Datei: Wohnort fürs Wetter (sonst fragt Trinity jedes Mal), Browser, Telegram-Einrichtung (Token, Nutzer-ID) sowie die Anzeige-Schalter (die gab es schon im Panel).
+- **Settings-Panel:** „Wohnort fürs Wetter“ als Textwert mit fester Prüfung; „Browser“ nur als Auswahl (automatisch/chrome/brave/edge). Beides wirkt sofort. Security-Review: Ein freier Pfad über WebSocket wäre später als Programm gestartet worden, ein eigener Pfad bleibt deshalb in der Datei.
+- **Connections-Panel:** Telegram einrichten mit Bot-Token und Nutzer-ID.
+  - Der Token geht per IPC (`save-telegram-settings`) über `settings-io` in den geschützten Speicher, nie über WebSocket. Er wird geprüft (Format von @BotFather) und wirkt nach einem Neustart.
+- **Bleibt bewusst in der Datei** (Fortgeschrittene): Budget bezahlter APIs, Colibri, Dateigrenzen, Schleusen-Feinheiten, Such-URL.
+- **README:** Hinweise auf die Datei für Anzeige-Schalter und Browser zeigen jetzt auf das Panel.
+- **Live im HUD (Sandkasten):** Wohnort gespeichert und in der Datei. Ein kaputter Telegram-Token wird verständlich abgelehnt, 0 Konsolenfehler; der Sandkasten ist gelöscht.
+- **Tests:** Backend 3035, Electron 341.
+- **Nächster Schritt:** 7.2 Schritt 6 (Junior-Modus, Portable). Vorher kommen Fragen an dich.
+
+
+### 2026-11-07 (Nacht) — Portable-Instanz (7.2 Schritt 6, Kriterium 10)
+
+- **Deine Entscheidungen:** Junior-Modus bleibt zurückgestellt. Portable mit eigenem Python und Electron. Passphrase bei jedem Start.
+- **Schlüsselspeicher** (`bccd1a6`):
+  - `config\keys.enc`, scrypt (Salz in der Datei) und Fernet aus `cryptography`, jetzt ausdrücklich in `requirements.txt`.
+  - Die Passphrase wird nie gespeichert. Der Supervisor fragt einmal (3 Versuche, leer = ohne Cloud-Schlüssel) und gibt sie über stdin an jedes Backend, also auch nach einem Absturz ohne neue Eingabe. Nie über Umgebung oder Argumente.
+  - Gesperrt gelesene Verweise bleiben `@keystore`.
+  - Eintragen nur über `portable-keys.bat` (Groq, Gemini, OpenRouter, Telegram), Eingaben unsichtbar. Die Oberfläche lehnt Schlüssel in einer Portable-Instanz ab.
+- **Pfade:** Der Vault steht relativ zum Instanzordner in der Datei und absolut im Programm (Backend und Electron). Ein wechselnder Laufwerksbuchstabe stört nicht.
+- **Bauen und Starten:**
+  - `make_portable.bat <Ziel>` kopiert nur Dateien aus Git (`git archive HEAD`), dazu das Python dieses PCs mit den venv-Paketen, Electron, `.tts_models` und das eingestellte Whisper-Modell (ohne Symlinks).
+  - Neu angelegt werden `settings.json` aus dem Beispiel mit Vault `vault` und `portable.flag`. Ollama muss auf dem Ziel-PC installiert sein.
+  - `start-portable.bat` startet ohne npm und ohne Installation; `start-trinity-backend.bat` erkennt `portable.flag`.
+- **Security-Review** (`f076734`): Bei gesperrtem Speicher landete ein neu erzeugtes Geheimnis (Connect-Token) im Klartext in `settings.json`. Jetzt wird es leer gespeichert; schon vorhandener Klartext bleibt, damit nichts verloren geht.
+- **Probe-Build** im Wegwerf-Ordner, danach gelöscht:
+  - Erster Lauf scheiterte an der 260-Zeichen-Grenze (tiefe torch-Ordner unter langem Zielpfad); jetzt mit `\\?\`-Präfix.
+  - Zweiter Lauf: 195 s, etwa 4 GB. Rauchtest 33/33: Inhalt ohne Nutzerdaten, die 5 echten Schlüssel 0-mal in der Instanz, Python aus dem Ordner, `portable-set` schreibt nur den Verweis, Backend startet mit Passphrase über stdin, Chat-Antwort, Vault im Ordner angelegt, Connect-Token geschützt, Oberfläche öffnet die Einrichtung.
+- **Gefunden und behoben:**
+  - Mit den Beispiel-Einstellungen (zweistufig an) stellte sich der Sofortsatz als „Ich heiße Qwen.“ vor; er läuft ohne Vault-Kontext. Jetzt steht die Identität im Sofort-Prompt; live geprüft: „Ich heiße Trinity.“ Betrifft jede neue Installation, nicht deine (zweistufig aus).
+  - Jedes Speichern schrieb alle Schlüssel neu und meldete „N Schlüssel übernommen“; jetzt nur bei Änderung.
+- **Grenzen:** Eine Portable-Instanz entfernt man durch Löschen des Ordners (`uninstall.bat` ist für die installierte Instanz). `update.bat` braucht Git und geht dort nicht. Auf einem fremden Gerät ist noch nicht getestet (Schritt 7).
+- **Tests:** Backend 3057, Electron 343.
+- **Nächster Schritt:** 7.2 Schritt 7 (Kriterien 11 und 12). Vorher kommen Fragen an dich.
+
+
+### 2026-11-09 — Datenschutz, Lizenzen, nichts mehr von außen (7.2 Schritt 7a, Kriterium 11)
+
+- **Annahme:** Die gebündelte Fragerunde hast du abgelehnt („arbeite dich Schritt für Schritt durch“). Deshalb gelten die sicheren Standards: keine Lizenz gewählt, nur Entwürfe, nichts Außenwirksames.
+- **Anhang D** der Zieldatei (Verkaufsprodukt) ist als Entwurf markiert und nicht committet. Ich setze davon nichts um und committe die Zieldatei nicht.
+- **Gefunden und behoben:**
+  - Das HUD lud bei jedem Start drei Schriften von `cdn.jsdelivr.net`, auch im Betriebsmodell Lokal. Damit ging die IP ungefragt an einen Dritten. Jetzt liegen sie unter `electron/renderer/fonts/` (OFL); die CSP erlaubt nur noch `'self'`. Live geprüft in Electron: alle drei Schriften geladen, 0 Anfragen nach außen.
+  - Das Dashboard lud Google Fonts (IP jedes Aufrufers an Google). Jetzt aus `static/fonts/`. Der Service-Worker-Cache heißt `v3`, damit die alte Seite nicht aus dem Cache kommt.
+  - `electron/assets/voices/reference.wav` und die 153-s-Fassung, eine echte Stimmaufnahme, lagen in Git und damit in jeder Portable-Instanz. Sie sind jetzt aus dem Index genommen und ignoriert. Die Dateien liegen unverändert auf diesem PC, XTTS findet sie weiter. In der Git-Historie bleiben sie (kein Umschreiben).
+- **`THIRD_PARTY_NOTICES.md`:** alle 204 Pakete der venv nach Lizenz, dazu Modelle, Schriften und Display-Bibliotheken. Auffällig:
+  - Nicht kommerziell: die openWakeWord-Modelle (CC BY-NC-SA 4.0, in jeder Portable-Instanz, Wake-Word im Beispiel an) und XTTS v2 (CPML).
+  - sd-turbo: kommerziell nur unter 1 Mio. $ Umsatz und mit Registrierung.
+  - GPL-3.0: espeak-ng (DLL über kokoro-onnx), phonemizer, PyMsgBox und MouseInfo (über pyautogui).
+- **`DATENSCHUTZ.md` (Entwurf):** was lokal liegt, was wann an wen geht (Anbieter, Telegram, Open-Meteo, Recherche, Display, Downloads), Kontrolle und Löschen, Hinweis zur Selbstauskunft beim Alter, 15 offene Rechtsfragen. Geprüft am Code: keine Telemetrie (die Vektor-Datenbank chromadb 1.5.9 sendet nichts), keine Tonaufnahmen auf der Platte, Dashboard im Standard nur auf `127.0.0.1`.
+- **Offen gefunden, nicht geändert:** `logs/interactions.json` wächst ohne Grenze (jetzt 0,97 MB) und wird bei jedem Eintrag ganz neu geschrieben. Die Aufbewahrungsdauer ist eine Rechtsfrage (Nr. 4), deshalb nicht eigenmächtig gekürzt. `install.bat` lädt die kokoro-Stimme nicht; eine frische Installation spricht Englisch deshalb mit der Windows-Stimme.
+- **Tests:** Backend 3057 passed, 1 skipped (Ollama-Server aus); Electron 343; `settings.json` unverändert.
+- **Nächster Schritt:** 7.2 Schritt 7b: BETA_TESTPLAN auf den heutigen Stand bringen und im Sandkasten probelaufen.
+
+
+### 2026-11-09 — BETA_TESTPLAN neu und probegelaufen (7.2 Schritt 7b, Kriterium 12)
+
+- **Plan:** Der alte Stand stammte aus dem September (Claude-Key im ersten Schritt, `qwen2.5:14b`, Win+B, Schlüssel per Notepad in `settings.json`). Neu sind 13 Fälle: Installation, Assistent mit Hardware und Betriebsmodell, falscher Schlüssel (Assistent und Models-Panel, kein Klartext in der Datei), Ollama-Ausfall, Absturz, Mikrofon, Gespräch, Builder, Dashboard, Einstellungen ohne Datei, Code-Wissen, Deinstallation, Portable. Tester schicken das Diagnose-Paket statt Logs.
+- **Probelauf** in einer frischen Kopie (`fresh_copy.py`, echtes `install.bat`, eigener Vault), Oberfläche über CDP, Mikrofon und Sprache aus:
+  - Installation 279 s ohne `[FEHLER]`; Assistent 5/5 Schritte; Begrüßung mit Übersicht.
+  - Gespräch zweistufig mit Modellzeile; der Sofortsatz sagt „Ich bin Trinity“. Inhaltlich holprig (Kühlschrank: „verdampern“): das 7B, bekannte Grenze.
+  - Builder 26 Blöcke und „Gespeichert gerade eben“. Dashboard nur auf `127.0.0.1:8090`, Schriften lokal.
+  - Settings-Panel: Wohnort gespeichert, Wetter für Berlin richtig. Absturz: Neustart nach ~4 s, HUD wieder verbunden. Ollama-Ausfall: Meldung nach 24 s, Erholung nach 41 s ohne Neustart.
+  - `uninstall.bat /dry` zeigt alles. Falscher Groq-Schlüssel: „Groq hat den API-Key abgelehnt — bitte im Models-Panel prüfen.“
+- **Gefunden und behoben:**
+  - Die Begrüßung nannte für den Builder „Win+B“. Windows belegt Win+B selbst, Electron wich still auf Alt+B aus. Jetzt ist Alt+B der Standard (Beispiel, `main.js`, Backend, Tooltip, README); ein eigener Eintrag gilt weiter.
+  - Bei gestopptem Ollama kam auf „Hallo“ zusätzlich „Kein API Key hinterlegt. Bitte im Setup eingeben.“, obwohl Lokal gewählt und der Ausfall schon gemeldet war. Der Hinweis entfällt jetzt in beiden Fällen.
+  - Der Setup-Schritt „Sprachausgabe“ verwies für den Browser auf `settings.json`; jetzt aufs Settings-Panel.
+  - `connect_example.py` las seit der Schlüssel-Migration `@keystore` als Master-Token und konnte nicht koppeln; jetzt löst es den Verweis über den Schlüsselspeicher auf.
+  - `uninstall.bat` sagt vor der Schlüsselfrage, dass die Einträge für alle Installationen gelten.
+- **Gefunden, nicht gebaut (braucht dich):** Alle Installationen teilen sich `Trinity/…`. Die Testkopie hat beim ersten Speichern ihren neuen Connect-Token unter `Trinity/trinity_connect_master_token` abgelegt und damit deinen überschrieben. Folgen: keine spürbaren, Trinity Connect ist bei dir aus, gekoppelte Geräte haben eigene Tokens. Der Fix hieße, deine echten Einträge umzuziehen; deshalb nur als Vorschlag unter „Bekannte Grenzen“.
+- **Lizenzen nachgetragen:** `qwen2.5:3b`, die Empfehlung des Setups ohne Grafikkarte, steht unter der Qwen Research License (nicht kommerziell).
+- **Umgebung:** Ollama-Server hing (Tray-App ohne Server); `ollama serve` von Hand gestartet, läuft. Die PATH-Variable dieser Claude-Sitzung enthält kaputte Einträge (`C:"`), deshalb fand `install.bat` hier zuerst kein Python; dein System-PATH ist sauber.
+- **Selbstentwicklung und Trainingslager an/aus** bleiben bewusst Datei-Sache (Freigabeprozess, Regel ⑦); in Kriterium 8 vermerkt.
+- **Tests:** Backend 3060 passed; Electron 343; `settings.json` unverändert.
+- **Nächster Schritt:** Kriterien 11 und 12 brauchen jetzt dich (Lizenz, Rechtsprüfung, fremdes Gerät, echte Nutzung). Bis dahin wartet Claude auf einen neuen Auftrag.
+
+
+### 2026-11-09 — HUD „Titanium Copper“, Stufe 1+2: Farben, Schrift, Layout (dein PDF)
+
+- **Auftrag:** HUD nach deinem PDF umbauen, das blau-schwarze Design ablösen. Deine Antworten: alles in Stufen, alle Fenster komplett, Fensterform bleibt. Stufe 1 und 2 laufen in einem Commit, weil Farben und Layout dieselben CSS-Regeln betreffen.
+- **Designsystem** (PDF Seite 5) in `electron/renderer/index.html`:
+  - Flächen `#10100F`/`#191816`/`#211F1B`/`#29251F`, Linien `#221F1B`/`#2B2723`/`#39332C`, Text `#ECE8E1`/`#A49D93`/`#8E887F`/`#716D66`, Kupfer `#C68D61`/`#D9A77D`.
+  - Geist und Geist Mono lokal (OFL, ersetzen Space Grotesk, IBM Plex, Orbitron, Rajdhani; auch im Dashboard), 4-px-Raster, Radien 6/10/14, Motion-Tokens. Keine Glows, kein Cyan mehr.
+  - Die Variablennamen für Aussehen-Erweiterungen (`--bg` … `--active`) bleiben.
+- **Layout** (Seiten 1–3, 11):
+  - Topbar 44 px: Marke, Stage/Build, Sprachzustand auf Deutsch (Bereit, Hört zu, Denkt nach, Spricht), Moduslabel (Ambient, Interaction, Builder · Canvas), Ollama-Modell, Vault, Backend, Uhr.
+  - Linke Sidebar 184 px mit Gruppen System/Workspace, Kompakt-Schalter (56 px, gemerkt), Fußzeile mit Betriebsmodell. Aktiver Eintrag Ivory mit Kupferpunkt.
+  - Rechte Sidebar 304 px „System“ bzw. „Kontext dieser Unterhaltung“: Relevant now, Unterhaltung, Activity, Memory, Models, Self-Development, Notifications. Nur echte Daten (`dashboard_data`, Meldungen, Aufgaben, `graph_state`); ohne Quelle bleibt ein Abschnitt weg, eine GPU-Anzeige gibt es deshalb nicht.
+  - Chat: Eingabe 600 px als mitwachsendes Textfeld (Enter sendet, Shift+Enter neue Zeile), Kupfer-Senden, Mikrofon-Knopf (wie Win+J); Verlauf höchstens 72 % der Stage, Lesespalte 720 px; Esc klappt ein und lässt „Unterhaltung fortsetzen“ stehen, nach 90 s ohne Eingabe zurück in Ambient; Ctrl+Space fokussiert die Eingabe.
+  - Builder: Punktraster, Bibliothek links, Inspector 304 px rechts. Setup-Assistent im selben Stil.
+- **Neu:** `electron/renderer/hud-layout.js` (Darstellung), Test `electron/test/hud-layout.test.js` (Tokens, Maße, Hilfsfunktionen). Das Backend schickt das Betriebsmodell in `dashboard_data` und bei `hud_ready` sofort einen `graph_state` (vorher bis zu 60 s Wartezeit).
+- **Live im Sandkasten (CDP):** Ambient, Panel, Chat mit Antwort, Esc und Fortsetzen, kompakte Sidebar, Builder; 0 Konsolenfehler; Geist lädt (400/500).
+- **Noch nicht:** Das Sternensystem steht bis Stufe 3 weiter in der Stage. Display, Shell und Projektion folgen in Stufe 5. „Modell“ und „Lokal %“ unter „Unterhaltung“ brauchen „Modell unter Antworten“ (bei dir aus); sonst steht dort das Hauptmodell.
+- **Tests:** Backend 3060 passed; Electron 371; `settings.json` unverändert.
+- **Nächster Schritt:** Stufe 3, Linien-Core.
+
+
+### 2026-11-09 — HUD Stufe 3: Linien-Core statt Sternensystem
+
+- **`electron/renderer/core.js`** (PDF Seiten 6 und 10): Sattel-Ring als Hauptstrang, Echo, geneigter Innenring, feine Verbindungen, weiße und zwei kupferne Knoten, Zentrum, Achse, Bodenring, Sternenstaub. Beim Drehen (90 s je Umdrehung) wechselt die Form zwischen „S“, „8“ und „A“. Keine Glows; Tiefe über Linienstärke und Deckkraft.
+- **Zustände an echten Signalen:** Ruhe 15 fps; Hört zu 30 fps (Bodenring Kupfer, Struktur rückt näher); Denkt nach 30 fps (drei Kupferimpulse, schnellere Drehung); Spricht 30 fps (atmet, Zentrum und Achse Kupfer); Dienst-Meldung „ok“ (Paket zum Zentrum), neuer Fakt (Welle), wartender Vorschlag der Selbstentwicklung (gestrichelter Knoten) je 24 fps. Ein Mikrofonpegel kommt heute nicht im HUD an; der Ring folgt ihm, sobald es ein Signal gibt.
+- **Leerlauf:** Bild nur im Takt der Zielframerate, 8 fps ohne Fokus oder nach 5 min Ruhe, 0 bei verdecktem Fenster, Pixel Ratio 1–1,5; Reduced Motion: ein Standbild je Zustandswechsel. Im Chat gleitet der Core nach rechts oben (0,84, 36 %). Das Ladebild nutzt denselben Core statt des Orbs.
+- **Entfernt:** `star-system.js` und sein CSS. Das Backend schickt `project_map` weiter (das Display nutzt es noch, Stufe 5 prüft das).
+- **Live im Sandkasten:** Ambient in zwei Drehwinkeln, Denkt-nach-Zustand erwischt, Chat mit verschobenem Core; 0 Konsolenfehler. Doppelte Modelle in der rechten Sidebar zusammengefasst, Aufgaben heißen jetzt wie in der Aufgaben-Leiste.
+- **Tests:** neu `electron/test/core.test.js` (Framerate-Tabelle, Geometrie, Zeichnen mit Attrappe). Backend 3060 passed; Electron 379; `settings.json` unverändert.
+- **Nächster Schritt:** Stufe 4.
+
+
+### 2026-11-09 — HUD Stufe 4: Fensterzustand, Breakpoints, Builder-Dock, Reduced Motion
+
+- **Fensterzustand** (PDF Seite 12, neu `electron/window-state.js`): Größe, Position, Monitor und Maximierung kommen beim Start wieder (`userData/window-state.json`, atomar geschrieben). Fehlt der Monitor, öffnet das Fenster zentriert auf dem Hauptbildschirm, nie größer als dessen Arbeitsfläche; die Topbar muss greifbar sein. Mindestgröße 960 × 600.
+- **Gefunden und behoben:** Jeder Wechsel Stage/Build setzte das Fenster hart auf 1440 × 900 zurück (`setSize`). Die Handler bleiben (Prüfung `builder.enabled`), ändern die Größe aber nicht mehr.
+- **Breakpoints** (Fensterbreite in DIP): ab 1600 beide Sidebars voll; 1280–1599 links kompakt (56 px); darunter auch rechts kompakt (48 px) mit Umschalter, die rechte öffnet sich als Overlay (304 px) und schließt mit Esc. Der Kompakt-Schalter links gilt zusätzlich. Im schmalen Builder entfällt die Bibliothek.
+- **Builder-Dock** (Seite 4, Zustand C): Im Builder dockt ein kleiner, statischer Core unten links (130 px, ein Bild je Zustandswechsel); der große Core pausiert dort.
+- **Reduced Motion** (Windows „Animationseffekte“ aus): alle Übergänge 120 ms Überblendung, keine Dauer-Animation, Core als Standbild.
+- **Core:** reagiert jetzt sofort mit einem Bild auf jeden Zustandswechsel statt erst im nächsten Takt.
+- **Live im Sandkasten:** 1920/1440/1100 px mit den richtigen Klassen, Overlay auf und mit Esc zu, Builder mit Dock-Core; 0 Konsolenfehler.
+- **Fokus:** geprüft, Trinity holt sich den Fokus nur auf Klick oder Tastenkürzel (PDF: „nie ungefragt“).
+- **Tests:** neu `electron/test/window-state.test.js`, Erweiterungen in `hud-layout.test.js` und `core.test.js`. Backend 3060 passed; Electron 391; `settings.json` unverändert.
+- **Nächster Schritt:** Stufe 5.
+
+
+### 2026-11-09 — HUD Stufe 5: Display, Shell und Dashboard im neuen Design
+
+- **Display (2. Monitor):** Tokens und Geist wie im HUD (Schriften lokal, `font-src 'self'`), der Linien-Core statt des Orbs, Ecken als Mono-Metadaten, Struktur-Liste und Warteschlange im Kartenstil, Projektionen mit Titan-Rahmen. Diagramme (Vega) mit Kupfer zuerst, warmes 3D-Licht, Kartenbeschriftung in Kupfer.
+- **Shell:** Core in der Mitte mit Zustand auf Deutsch, Uhr in Geist, leise Benachrichtigungen mit Kupfer- bzw. Fehlerpunkt; die Waveform zählt nur noch unsichtbar den Zustand.
+- **Dashboard (Web):** Titanium Copper, Kupfer nur für Senden und Sperr-Knopf, `theme-color` und Manifest `#10100F`. Live konnte ich es hier nicht abbilden (der Probe-Start endete mit Exit 127 ohne Ausgabe); geprüft per Test (Tokens, keine alten Farben/Schriften) und `test_dashboard_server`.
+- **Entfernt:** `orb.js` (Display und Ladebild nutzen `core.js`).
+- **Live:** Display und Shell unsichtbar in Electron geladen: Geist lädt, 0 Anfragen nach außen, 0 Konsolenfehler, Screenshots stimmen mit dem PDF-Stil überein.
+- **Doku:** README und Testplan beschreiben das Ladebild und das Fenster nicht mehr als „leuchtende Kugel“.
+- **Tests:** neue Prüfungen in `hud-layout.test.js` für alle drei Fenster. Backend 3060 passed; Electron 396; `settings.json` unverändert.
+- **Offen beim Design:** eigene Fensterknöpfe (deine Antwort: Rahmen bleibt), GPU-Anzeige (keine Datenquelle), Moodboard/Inspector-Funktionen des PDF-Builders (Gruppieren, Verbinden, Vergleichen) — das PDF zeigt dort Funktionen, die Trinity noch nicht hat; ich habe nur das Aussehen übernommen.
+- **Nächster Schritt:** keiner ohne dich.
+
+### 2026-11-09 — Setup nach Anhang D: Willkommen, Verhalten, Aussehen, Schlüssel-Test (D.10 Schritt 1)
+
+- **Reihenfolge (D.4):** Willkommen → Hardware/Betriebsmodell → Verhalten → Aussehen → Mikrofon → Sprachausgabe → Schlüssel. Der Gedächtnis-Ordner ist nicht mehr im Erststart (Trinity legt `C:	rinity-vault` selbst an), bleibt aber unter „Einrichtung öffnen…“.
+- **Willkommen:** kurzer Datenschutz- und Lizenzhinweis, Knopf öffnet `DATENSCHUTZ.md`, Häkchen „Ich bin mindestens 18 Jahre alt.“ als Selbstauskunft gekennzeichnet (deine Entscheidung). Gespeichert: `setup.age_confirmed` und `setup.terms_version` (Stand des Hinweises, 2026-11-09).
+- **Verhalten (D.5):** Anrede du/Sie, Ton locker/sachlich, Länge kurz/ausführlich, Humor an/aus, optional Vorname. Nur feste Werte, der Name streng geprüft (Buchstaben, Bindestrich, max. 40). Beim Backend-Start wird daraus die Verhaltens-Erweiterung `einrichtung-verhalten` (feste Sätze, Recht nur `prompt.profile`, kein Netz) und aktiviert; ein anderes aktives Verhalten wird dabei abgeschaltet. Der Name kommt einmal als Fakt ins Gedächtnis. Gleiche Auswahl beim nächsten Start: nichts passiert, auch keine Wieder-Aktivierung, falls du sie abgeschaltet hast.
+- **Aussehen (D.6, Stufe 1):** Voreinstellungen Titanium Copper (Standard), Graphit Salbei, Mitternacht Indigo, Glut; eigene Akzentfarbe (nur `#RRGGBB`), Schriftgröße normal/groß (Zoom 1,125), Kontrast normal/hoch. Vorschau live im Setup; HUD, Display und Shell übernehmen Änderungen an `settings.json` ohne Neustart (der Main-Prozess beobachtet die Datei und schickt den Wert an alle Fenster). Auch im Panel änderbar (`appearance.*`).
+- **Schlüssel (D.4 Schritt 6):** je Anbieter (Groq, Gemini, OpenRouter) „Testen“ und „Schlüssel holen“. Der Test fragt nur den Host des Anbieters, prüft Format vorher, unterscheidet gültig / abgelehnt / nicht prüfbar.
+- **Live im Sandkasten:** kompletter Durchlauf mit Sie/sachlich/ausführlich/Humor aus/„Alex“ und Graphit Salbei + hoher Kontrast. Ergebnis: Werte gespeichert, Erweiterung angelegt und aktiv, Fakt „Der Nutzer heißt Alex.“ im Vault und rechts unter „Memory“, HUD in Salbei-Grün; falscher Groq-Schlüssel zeigt „Groq lehnt den Schlüssel ab. Bitte prüfe ihn.“; 0 Konsolenfehler.
+- **Befund:** Nach „Fertig“ beendet sich das Backend für den Neustart (Exit 75); ohne `run_supervised.py` (nur im Sandkasten) muss man es von Hand starten. Mit `start-trinity.bat` passiert das automatisch.
+- **Testplan:** Fall 2 auf sieben Schritte umgeschrieben (mit Name-Probe „Wie heiße ich?“), Fall 3 nutzt den Test-Knopf.
+- **Tests:** neu `electron/test/anhang-d-setup.test.js` und `backend/tests/test_setup_profile.py`, Anpassungen in Setup-, Shell- und Display-Tests. Backend 3066 passed; Electron 411; Dateiscan 0 Funde; `settings.json` unverändert.
+- **Nächster Schritt:** D.9.3 und „Ollama installieren“ im Setup.
+
+
+### 2026-11-09 — Ollama: hängenden Server neu starten, Installation auf Knopfdruck (Anhang D.9.3, D.11)
+
+- **Neustart (D.9.3):** Ist Ollama zweimal hintereinander nicht erreichbar (nach dem ersten Ausfall wird schon nach 15 s erneut geprüft), beendet Trinity einen hängenden `ollama serve`-Prozess und startet den Server ohne Fenster neu. Meldungen: „Ollama antwortet nicht — ich starte es neu. Einen Moment.“, danach „Ollama ist wieder erreichbar …“. Grenzen: nur ein lokales Ollama (localhost), höchstens drei Versuche je Sitzung, frühestens alle fünf Minuten; die Ollama-App und ein `ollama run` des Nutzers werden nie beendet. Abschaltbar mit `local_llm.auto_restart: false` (in `settings.example.json`).
+- **Live geprüft:** echter Neustart auf diesem PC: alter Server beendet, neuer in 3,7 s erreichbar, alle Modelle da, der neue Server läuft weiter, wenn Trinity endet.
+- **Installation (D.11):** Im Setup-Schritt Hardware erscheint „Ollama installieren (ca. 1,7 GB)“, wenn Ollama fehlt. Nach Bestätigung lädt das Backend den offiziellen Installer (`ollama.com/download/OllamaSetup.exe`, Umleitungen nur über ollama.com/GitHub), prüft die Authenticode-Signatur (gültig, Inhaber „CN=Ollama Inc.“) und startet ihn; sonst wird die Datei gelöscht. Fortschritt in Prozent; danach fragt das Setup alle 5 s nach, bis Ollama läuft, und bietet die Modelle an.
+- **Live im Sandkasten** (Backend ohne sichtbares Ollama): Knopf sichtbar, „Abbrechen“ sendet nichts, nach „OK“ läuft der echte Download („Lade Installer … 1 %“); abgebrochen und Teildatei gelöscht. Die Signaturprüfung ist am echten `ollama.exe` (gültig, Ollama Inc.) und an einer unsignierten Datei (leer) geprüft. Nicht geprüft: ein kompletter Download mit Installation (Ollama ist hier schon installiert). Nach der Probe Hinweis und Knopf untereinander gesetzt (vorher brach der Text dreizeilig um), danach nicht noch einmal live angesehen.
+- **Meldung ohne Ollama:** „Ollama ist nicht installiert — … „Einrichtung öffnen…“ → Schritt Hardware → „Ollama installieren“.“ (nennt die nächste Handlung, D.9.3).
+- **Annahme:** Wer Ollama absichtlich beendet, während Trinity läuft, bekommt es nach etwa 75 s zurück. Trinity braucht Ollama; wer das nicht will, schaltet `auto_restart` ab.
+- **Doku:** README „Erster Start“ auf die sieben Schritte aus D.10 Schritt 1 gebracht (war im letzten Commit vergessen) und die Ollama-Hilfe ergänzt; Testplan Fall 4 beschreibt den Neustart.
+- **Tests:** neu `backend/tests/test_ollama_repair.py` (11), dazu Tests in `test_main.py`, `test_hardware.py`, `test_user_messages.py`, `anhang-d-setup.test.js`. Kein Test darf echte Ollama-Prozesse anfassen (Schutz in `conftest.py`). Backend 3081 passed; Electron 413; `settings.json` unverändert.
+- **Nächster Schritt:** D.10 Schritt 2, Stimme lokal und Engine-Vergleich.
+
+
+### 2026-11-09 — Stimme lokal im Setup, Engine-Vergleich (Anhang D.10 Schritt 2, D.7)
+
+- **Setup, Schritt Sprachausgabe:** deutsche Windows-Stimme (nur die, die auf dem PC wirklich installiert sind), englische Stimme weiblich (`af_heart`) oder männlich (`am_michael`), Tempo langsam/normal/schnell, Tonhöhe tief/normal/hoch, Knöpfe „Probe sprechen“ und „Probe Englisch“. Die Probe gilt sofort (bis zum Neustart), gespeichert wird erst mit „Fertig“; gesprochen wird über `say_when_idle`, also nie in ein offenes Mikrofon. Tempo und Tonhöhe auch im Panel „Settings“, live.
+- **Tonhöhe:** pyttsx3 kann sie nicht (spricht ohne SAPI-XML). Der Worker spricht bei gesetzter Stimme/Tempo/Tonhöhe direkt über SAPI mit XML; der Text wird dafür maskiert, nichts aus einer Antwort wird zum Steuerbefehl. Ohne Einstellungen bleibt der alte pyttsx3-Weg. Gemessen am Grundton: tief ~156 Hz, normal ~182 Hz, hoch ~218 Hz. kokoro (Englisch) bekommt nur das Tempo.
+- **Mikrofon-Test (Schritt Mikrofon):** „Mikrofon testen“, dann einen Satz sprechen; Trinity zeigt „Verstanden: „…““ oder sagt, was zu prüfen ist. Der Voice Loop pausiert so lange (eine laufende Aufnahme bricht ab), damit Trinity den Testsatz nicht beantwortet. Das gewählte Gerät gilt nur für den Test.
+- **Messung Wortfehler** (faster-whisper wie im Fähigkeiten-Lauf, 5 Sätze je Stimme): Windows-Stimme Hedda normal, tief, hoch, langsam, schnell, schnell+tief: jeweils WER 0,018 (ein Wort in 55). kokoro Englisch: weiblich (`af_heart`) WER 0,033 normal/schnell, 0 langsam; männlich (`am_michael`) 0,058 in allen Tempi. Der häufigste „Fehler“ in beiden Sprachen ist „8“ statt „acht“ beim Aufschreiben, kein Aussprachefehler.
+- **Engine-Vergleich (D.7 Prüfauftrag), nur gemessen, nichts eingebaut:** Piper-Stimmen über sherpa-onnx in einem Wegwerf-venv, gleiche Sätze: thorsten (männlich, medium) WER 0,068 („sonnig und warm“ → „Sonic und warnen“), 0,46 s je Satz; kerstin (weiblich, low) WER 0,036, 0,1 s je Satz; Hedda zum Vergleich 0,018. Beim Wortfehler ist die Windows-Stimme also nicht schlechter; Piper klingt natürlicher, das ist aber Geschmack und nicht gemessen. Hörproben: `piper_wav/` und `voice_wer/` im Sitzungsordner (nicht im Repo). Lizenzen: Stimmen thorsten und kerstin CC0, sherpa-onnx Apache-2.0; die Aussprache (eSpeak NG) ist GPL-3.0, sherpa-onnx 2.x liefert sie deshalb nicht mehr mit, 1.x schon. Der Einbau wäre eine Stack-Änderung und braucht deine Entscheidung.
+- **Auf diesem PC:** als deutsche Desktop-Stimme gibt es nur Hedda (weiblich). Katja und Stefan sind nur als „OneCore“-Stimmen installiert, die SAPI5 nicht sieht. Eine männliche deutsche Stimme gibt es lokal derzeit nur über Piper (thorsten) oder XTTS.
+- **Live im Sandkasten:** Schritt Sprachausgabe zeigt „Microsoft Hedda (weiblich)“, Stufen vorbelegt, Auswahl klappt; Mikrofon-Schritt mit Test-Knopf; 0 Konsolenfehler. Probe und Mikrofon-Test habe ich live nicht ausgelöst (kein Ton, kein Mikrofon auf deinem PC), sie sind per Test abgedeckt.
+- **Befund:** Die parallel laufende Backend-Suite und Messung wurden wegen knappem Arbeitsspeicher beendet; danach einzeln wiederholt.
+- **Tests:** neu `backend/tests/test_tts_voice.py` (11), Erweiterungen in `anhang-d-setup.test.js`, `setup-wizard.test.js`, `test_main.py`. Backend 3092 passed; Electron 417; `settings.json` unverändert.
+- **Nächster Schritt:** D.10 Schritt 3.
+
+### 2026-11-09 — Piper wird deutsche Standardstimme (deine Entscheidung nach dem Vergleich)
+
+- **Eingebaut:** Engine `piper` über sherpa-onnx 1.x (Apache-2.0, `<2` festgelegt: 2.x kann ohne eSpeak keine Piper-Stimmen sprechen). Stimmen Kerstin (weiblich, Standard) und Thorsten (männlich) aus den sherpa-onnx-Releases, je ca. 67 MB, gegen festen SHA-256 geprüft und nur in `.tts_models/piper/<stimme>/` entpackt (Pfade, die hinaus wollen, werden abgelehnt). Rückfall: Windows-Stimme, dann still.
+- **Laden:** `install.bat` lädt Kerstin (`python -m backend.services.piper_voices`), Thorsten auf Knopfdruck im Setup („Stimme laden“, mit Fortschritt). Fehlt die Stimme, spricht Trinity mit der Windows-Stimme. Die Portable-Instanz kopiert `.tts_models` mit.
+- **Setup:** „Natürliche Stimme (Piper, Standard)“ vorgewählt, Windows-Stimme und XTTS wählbar; Stimmenwahl Piper, Probe mit der gewählten Engine. Tempo wirkt auch bei Piper, Tonhöhe nur bei der Windows-Stimme. Panel: `tts.engine` kennt `piper`.
+- **Standard für neue Installationen:** `tts.engine: "piper"` in `settings.example.json` und in `TTSService`. Deine echte `settings.json` habe ich nicht angefasst (dort steht weiter deine Engine); umstellen kannst du im Panel oder über „Einrichtung öffnen…“.
+- **Geprüft:** kokoro und Piper laufen im selben Prozess (getrennte onnxruntime-Kopien, kein Konflikt), Kerstin ~0,1 s, Thorsten ~0,5 s je Satz auf dem Prozessor (Messung oben).
+- **Lizenz:** THIRD_PARTY_NOTICES ergänzt (Stimmen CC0, sherpa-onnx Apache-2.0 mit fest eingebautem eSpeak NG GPL-3.0 — gehört zu den offenen Rechtsfragen, wie schon espeak-ng bei kokoro).
+- **Braucht dich:** In `CLAUDE.md` steht unter Stack „Voice Out: … deutsche vorerst pyttsx3“. Das darf nur du ändern, Vorschlag: „Voice Out: Piper (sherpa-onnx 1.x, Stimme Kerstin) für Deutsch, kokoro-onnx (`af_heart`) für Englisch, Windows-Stimme (pyttsx3/SAPI) als Rückfall.“
+- **Tests:** 4 neue in `test_tts_voice.py` (Standard und Rückfall, Stimmwahl und Tempo, fehlende Stimme, Download mit Hash und Pfadschutz), Electron-Tests angepasst. `test_live_fixes.py`: „Ich spreche mit Piper.“ gilt jetzt als wahr (die Wahrheitsliste liest die Standard-Einstellungen), als fremde Engine prüft der Test ElevenLabs; die Wahrheitsliste selbst (Linie S) ist unverändert. Backend 3097 passed; Electron 419; `settings.json` unverändert.
+- **Nächster Schritt:** D.10 Schritt 3 (Sekretär-Vordertür, Hierarchie-Panel, Weichen-Messung mit von mir entworfenem offenem und verdecktem Teil, Zeitbudget).
+
+
+### 2026-11-09 — Weiche der Sekretär-Vordertür und Weichen-Messung (Anhang D.10 Schritt 3a)
+
+- **Weiche** (`backend/services/front_door.py`): ordnet jede Eingabe einer Klasse zu — eingebaut, lokal, wissen, denken, code, groß. Feste Regeln zuerst (Befehle, Anhänge, Gedächtnis/Trinity/Anschluss, Code- und Rechenwörter, Persönliches, Gespräch), das lokale Modell (Jev) nur bei Unsicherheit, unter 0,6 Sicherheit oder bei Fehlern bleibt es lokal. Persönliches ändert die Klasse nicht, wird aber als `private` markiert („Ich habe einen KeyError“ ist Code, darf aber nicht ungeprüft hinaus). Kleine Anhänge bleiben lokal, ab 12.000 Zeichen „groß“. Sie ist noch nicht an die Antworten angeschlossen (3c).
+- **Messung** (`tools/beta_scenarios/linie_s/weiche.py`, geschützt wie der übrige Benchmark): offener Satz `weiche_offen.json` (58 Anfragen), verdeckter Satz `weiche_verdeckt.json` im Privatordner (40, Ausgabe nur als Zahlen). Ergebnis mit qwen2.5:7b: **offen 57/58 (98 %), verdeckt 39/40 (97,5 %) — bestanden** (Schwelle 90 % in beiden Teilen). 41 bzw. 24 Anfragen entscheiden Regeln, 17 bzw. 14 das Modell, Entscheidungszeit des Modells höchstens 0,17 s. Nur Regeln ohne Modell: 72 % (Wissensfragen fallen dann auf lokal zurück). Ergebnis in `linie_s/results/weiche-2026-11-09.json`.
+- **Ehrlich zur Aussagekraft:** Ich habe Regeln und beide Sätze geschrieben (deine Entscheidung), der verdeckte Teil ist also nicht wirklich verdeckt. Nach dem ersten Lauf habe ich zwei Soll-Werte korrigiert (Timer und Erinnerungen sind keine eingebauten Befehle, dort antwortet das lokale Modell) und die Anhang-Regel ergänzt, die einen Fehler im offenen und einen im verdeckten Teil behob. Basis vor diesen Änderungen: 97 % / 95 %.
+- **Befund und Fix:** „Was ist der Unterschied zwischen Wetter und Klima?“ lief in den Wetterbericht. Wissensfragen über Wetter (Unterschied, Definition, wie entsteht) sind jetzt Gespräch, „Wie wird das Wetter morgen?“ bleibt Wetter.
+- **Tests:** neu `backend/tests/test_front_door.py` (11). Backend 3108 passed; Electron 419; `settings.json` unverändert.
+- **Nächster Schritt:** 3b Hierarchie (je Klasse eine Kette im Models-Panel).
+
+
+### 2026-11-09 — Hierarchie der Vordertür im Models-Panel (Anhang D.10 Schritt 3b)
+
+- **Ketten:** Je Klasse der Weiche (Gespräch und Persönliches, Wissensfragen, Rechnen und Logik, Code im Gespräch, lange Dokumente) eine geordnete Liste von Zielen in `front_door.chains`. Im Panel „Models“ neuer Abschnitt „Hierarchie (Sekretär)“: Ziele hinzufügen, mit ↑/↓ umsortieren, entfernen, speichern.
+- **Freigabe:** Wählbar ist nur, was Key, Betriebsmodell und Datenschleuse erlauben; gesperrte Ziele stehen ausgegraut mit Grund in der Auswahl. „Gespräch und Persönliches“ kann nur lokale Modelle enthalten. Das Backend prüft beim Speichern noch einmal: keine leere Kette, keine doppelten, keine gesperrten Ziele.
+- **Voreinstellung** (ohne eigene Kette, D.2 „im Setup nur eine Voreinstellung nach Hardware und Keys“): Wissensfragen zuerst Groq, wenn erlaubt, dann das lokale Hauptmodell; alle anderen Klassen nur lokal.
+- **Noch nicht aktiv:** Die Antworten nutzen die Ketten erst ab 3c.
+- **Aufgeräumt:** Die Liste der wählbaren Ziele (`_target_options`) teilen sich jetzt „Modell je Aufgabe“ und die Hierarchie.
+- **Nicht live geprüft:** das Panel im laufenden Fenster (nur Tests der Nachrichten und des Aufbaus).
+- **Tests:** 2 neue in `test_main_routing.py` (Voreinstellung und Sperren, Speichern nur erlaubter Ziele), 2 in `anhang-d-setup.test.js`. Backend 3110 passed; Electron 421; `settings.json` unverändert.
+- **Nächster Schritt:** 3c — Vordertür an die Antworten anschließen: Klasse aus der Weiche, Ziel aus der Kette, Rückfall auf das nächste freigegebene Ziel, Persönliches (`private`) bleibt lokal, Stilvorgabe geht mit; ersetzt den Groq-Direktweg.
+
+
+### 2026-11-09 — Vordertür an den Antworten, Groq-Direktweg abgelöst (Anhang D.10 Schritt 3c)
+
+- **Ablauf je Anfrage:** Die bisherigen Datenschutz-Regeln laufen zuerst unverändert (`fast_local_reason`, Jev-Prüfung „könnte ein Fremder das beantworten?“). Dann bestimmt die Weiche die Klasse; nur Wissen, Denken und Code dürfen hinaus, Persönliches (`private`) nie. Die Ziele kommen aus der Hierarchie, der Reihe nach bis zum ersten lokalen Modell; schlägt ein Ziel fehl, kommt das nächste, zuletzt antwortet Trinity lokal.
+- **Stilvorgabe:** geht „im Auftrag“ mit (vor der Frage), nur die festen Sätze aus dem Setup (Anrede, Ton, Länge, Humor), nie der Name und nie andere Verhaltens-Erweiterungen. Ein eigener System-Prompt würde von der Datenschleuse ohnehin durch den neutralen ersetzt. Damit gilt das Verhaltensprofil jetzt auch für Cloud-Antworten (behebt die Grenze „Profil nur lokal“).
+- **Verhalten mit der Voreinstellung:** wie bisher gehen Wissensfragen zuerst zu Groq, wenn Key, Betriebsmodell und Schleuse es erlauben; Rechnen/Logik und Code bleiben lokal, bis du ihre Kette änderst. Neu: im Betriebsmodell „Lokal“ geht auch keine Wissensfrage mehr hinaus. Erlaubnis wie vorher: nur mit deinem Opt-in (`specialists.enabled` und `specialists.roles.fast.enabled`) und laufender Datenschleuse — die Kette bestimmt nur die Reihenfolge. **Befund der automatischen Sicherheitsprüfung nach dem Commit:** meine erste Fassung hatte genau diese Opt-in- und Schleusen-Prüfung nicht mehr (dann wären Wissensfragen auch ohne Opt-in oder bei abgeschalteter Schleuse hinausgegangen); behoben im Folge-Commit, mit Test.
+- **Abschaltbar:** `front_door.enabled: false` stellt den alten Groq-Direktweg wieder her (Regel 9). Die drei alten Tests prüfen jetzt genau diesen Weg.
+- **Nicht live geprüft:** eine echte Anfrage an Groq über die neue Kette (nur Tests mit nachgebildetem Anbieter).
+- **Tests:** 3 neue in `test_front_door.py` (Kette mit Stil, lokale Kette, Rückfall und lokale Klassen). Backend 3113 passed; Electron 421; `settings.json` unverändert.
+- **Nächster Schritt:** 3d — Zeitbudget messen (D.3).
+
+
+### 2026-11-09 — Zeitbudget gemessen (Anhang D.10 Schritt 3d, D.3)
+
+- **Werkzeug:** `tools/beta_scenarios/linie_s/zeitbudget.py` — echtes Backend im Sandkasten wie S2, 9 Fragen über alle Klassen der Vordertür, je Frage Rückmeldung (Zustand „denkt“), erstes Wort und fertig, dazu die tatsächliche Quelle aus dem Interaktions-Log. Eine Aufwärmfrage zählt nicht.
+- **Ergebnis (qwen2.5:7b, warm):** Rückmeldung 9/9 unter 1 s (0,00–0,02 s). Erstes Wort lokal: Median 0,41 s, 8/9 unter 3 s; die eine Ausnahme (3,2 s) war die erste Frage, die die Weiche über das Modell entschied. Die Weiche selbst kostet bei Regeln nichts, beim Modell bis 0,17 s (3a). Ergebnis in `linie_s/results/zeitbudget-2026-11-09.json`.
+- **Nicht gemessen:** der Spezialistenweg (< 6 s). In diesem Windows-Konto liegen die Schlüssel für Groq und Gemini nicht in der Anmeldeinformationsverwaltung (das Backend meldet „Slot bleibt leer“), deshalb antwortete auch bei Wissensfragen das lokale Modell. Messen kannst du das mit demselben Befehl in deinem Konto: `venv\Scripts\python.exe -m tools.beta_scenarios.linie_s.zeitbudget --box <ordner>`.
+- **D.10 Schritt 3 ist damit umgesetzt** (3a Weiche + Messung bestanden, 3b Hierarchie, 3c Vordertür an den Antworten mit Opt-in, 3d Zeitbudget lokal bestätigt). Offen: Spezialisten-Zeit in deinem Konto, Live-Probe einer echten Groq-Antwort über die Kette.
+- **Nächster Schritt:** D.10 Schritt 4 — Kurztour (Ablauf nach deinem Okay: Vorstellung, du sprichst, echte kleine Aufgabe, Unterbrechen, „Entdecken“; etwa 100 s, Untertitel, „Überspringen“) und „Entdecken“-Kacheln.
+
+
+### 2026-11-09 — Kurztour nach dem Setup (Anhang D.10 Schritt 4a, D.8)
+
+- **Ablauf** (deine Freigabe): Vorstellung mit Blick auf den Core → du sprichst oder tippst selbst etwas → echte Aufgabe „Öffne den Rechner“ (läuft nur auf dem PC) → Hinweis aufs Unterbrechen → Hinweis auf „Entdecken“. Gesprochene Zeit etwa 75 s, dazu deine beiden Züge; die Mitmach-Schritte warten auf dich (höchstens etwa 40 s).
+- **Texte fest als Daten** (`backend/services/tour.py`), du- und Sie-Fassung nach der Anrede aus dem Setup; ohne Mikrofon heißt es „Tipp unten etwas ein … Sprechen geht, sobald ein Mikrofon angeschlossen ist“. Das Modell antwortet nur auf deine Züge, wie sonst auch.
+- **HUD:** Leiste über dem Eingabefeld mit „x/5“, Untertitel und „Überspringen“ (immer sichtbar); die gemeinte Stelle (Core, Eingabefeld, Mikrofon) bekommt einen Kupferrahmen. Gesprochen wird über `say_when_idle`, also nie in ein offenes Mikrofon.
+- **Wann:** einmal, direkt nach der ersten Begrüßung; danach `tour.completed`. Abschaltbar mit `tour.enabled: false` (Regel 9). Erneut starten lässt sie sich per Nachricht `tour_start` (die Kachel dafür kommt mit „Entdecken“ in 4b).
+- **Nicht live geprüft:** der Durchlauf im Fenster (er spricht hörbar, im Sandkasten wollte ich auf deinem PC nichts abspielen); Ablauf, Warten, Überspringen und Anzeige sind per Test abgedeckt. Testplan Fall 2 beschreibt die Probe.
+- **Tests:** neu `backend/tests/test_tour.py` (4) und `electron/test/tour.test.js` (2). In Backend-Tests startet die Tour nie im Hintergrund (Schutz in `conftest.py`, sie würde sonst nach dem Test `settings.json` schreiben). Backend 3118 passed; Electron 423; `settings.json` unverändert.
+- **Nächster Schritt:** 4b — „Entdecken“-Kacheln im HUD (Kurztour wiederholen, Hintergrund-Aufgaben, Builder, Display, Add-ons, Recherche, Datenschleuse, Selbstentwicklung als Teaser), jede mit kurzer geführter Demo nur auf Wunsch und „geht, sobald du …“, wenn etwas fehlt.
+
+
+### 2026-11-09 — „Entdecken“ im HUD (Anhang D.10 Schritt 4b, D.8)
+
+- **Kacheln** (`backend/services/discover.py`, Panel `panel-discover.js`, neuer Knopf „Entdecken“ links): Kurztour (wiederholen), Hintergrund-Aufgaben, Builder, Zweiter Bildschirm, Add-ons, Recherche, Datenschleuse, Selbstentwicklung (nur Teaser). Texte fest, du/Sie wie im Setup.
+- **Nur auf Wunsch:** eine Demo startet erst mit „Zeig's mir“ (Regel ④) und nutzt die Untertitel-Leiste der Kurztour; die gemeinte Stelle wird umrandet (Eingabefeld, Activity rechts, Build oben, Add-ons, Models). Mitmach-Schritte warten auf deinen Satz („Lerne in fünf Minuten etwas über Bienen“, „Zeig eine Karte von Wien auf dem Display“, „Recherchiere im Web nach …“).
+- **Nur, was hier geht:** ohne eingeschaltetes Display bzw. ohne Web-Recherche steht „Geht, sobald …“ statt eines Knopfes.
+- **Datenschleuse als Station:** der Text kommt aus den echten Einstellungen — bei „Lokal“, ohne Opt-in oder mit abgeschalteter Schleuse „Gerade geht nichts nach draußen“, sonst was hinausdarf (Wissen, Rechnen, Code ohne Persönliches, nur zu freigegebenen Anbietern; Namen werden Platzhalter).
+- **Nicht live geprüft:** Durchlauf im Fenster (spricht hörbar); Aufbau, Nachrichten und Texte per Test.
+- **Tests:** 4 neue in `test_tour.py`, 2 in `tour.test.js`, `panels.test.js` kennt das neue Panel. Backend 3122 passed; Electron 426; `settings.json` unverändert.
+- **D.10 Schritt 4 damit umgesetzt.** Offen aus D.10: Schritt 5 Layout (Aussehen Stufe 2: neuer Inhaltstyp „Layout“, HUD-Umbau auf konfigurierbare Anordnung), Schritt 6 erst nach 1.0. Außerdem D.9 (Konsumenten-Rundgang).
+- **Nächster Schritt:** D.9.1 Rundgang einer frischen Installation im Sandkasten (deine Wahl), danach D.10 Schritt 5 Layout an festen Stellen.
+
+
+### 2026-11-09 — Rundgang einer frischen Installation (Anhang D.9.1)
+
+Zwei frische Sandkästen mit `settings.example.json` (wie eine Neuinstallation), Backend mit Neustart-Schleife wie `run_supervised.py`, Windows-Aktionen nur aufgezeichnet, Sprache im Sandkasten stumm (das Werkzeug schaltet sie ab; Piper habe ich getrennt hörbar geprüft: 6,3 s für den Probesatz). Jeder Bildschirm per Bildschirmfoto und Text geprüft; 0 Konsolenfehler.
+
+**P1 — gefunden und behoben (live nachgeprüft):**
+1. **Begrüßung und Kurztour gingen nach der Einrichtung verloren.** Nach „Fertig“ verbindet sich das HUD sofort, noch mit dem alten Backend, das gerade neu startet; das schickte Begrüßung und Tour, speicherte „erledigt“ und endete. Jetzt begrüßt ein Prozess mit anstehendem Neustart nicht. Gegenprobe: Begrüßung nach 4 s, Tour 5/5 Schritte mit den richtigen Hervorhebungen, Mitmach-Schritte reagieren auf getippte Sätze.
+2. **Neuinstallationen antworteten doppelt und teils falsch.** Die Beispiel-Einstellungen hatten die zweistufige Antwort an (gegen D.11); auf „Wie spät ist es?“ kam zuerst „Es istzeit 14:56.“ (ohne Kontext erfunden), dann „Es ist 22:07 Uhr.“. Standard jetzt aus (Beispiel, Code, Panel); deine echte Einstellung war schon aus.
+3. **Tour-Leiste kaum lesbar und über dem Chat.** Sie hing außerhalb des Bereichs mit den Farben; jetzt im HUD-Bereich, oben über der Bühne. Der Text „Überspringen … unten rechts“ stimmte danach nicht mehr und heißt jetzt „Mit „Überspringen“ beendest du die Tour jederzeit.“
+
+**P2 — offen, Vorschlag zur Behebung:**
+4. Fachwörter im Setup: „Betriebsmodell“, „Cloud-Anbieter“, „Datenschleuse“, Modellnamen mit „Hauptmodell / Rückfallmodell und zweite Meinung“, „XTTS“, „Piper“, „Shell“, „Code der Selbstentwicklung, nur Gratis-Modelle“, Panel „Connections“ (englisch), Dateiname `THIRD_PARTY_NOTICES.md`.
+5. HUD-Kopfzeile „OLLAMA qwen2.5:7b · VAULT verbunden · BACKEND VERBUNDEN · MIKROFON KALIBRIEREN“ und rechts „Vault verbunden“ mit langem Pfad: technisch.
+6. Begrüßung: „DASHBOARD deaktiviert“, „VISION LLaVA nicht installiert“ — Fachwort und keine nächste Handlung (D.9.3 verlangt sie).
+7. In der ersten Minute steht oben ein Fortschrittsbalken „Codebase-Index“ — für Nutzer unverständlich.
+8. „Recherche“ ist in Neuinstallationen aus; die Kachel sagt „Geht, sobald … in den Einstellungen eingeschaltet“, aber nicht wo (Settings → Web-Recherche).
+
+**P3:**
+9. Feste Meldungen (z. B. Mikrofon-Test „Sprich etwas lauter“) duzen auch bei „Sie“.
+10. Wartezeiten: Setup-Schritte sofort, Hardware-Erkennung ~2 s, Mikrofon-Test 10 s bei Stille, Tour stumm 40 s (hörbar etwa 75 s plus deine Züge). Tote Enden und Fehlermeldungen: keine aufgetreten.
+
+- **Tests:** Regressionstest für Punkt 1 in `test_tour.py`; Punkt 2 und 3 durch angepasste Standardwerte und Tour-Tests. Backend 3123 passed; Electron 426; `settings.json` unverändert.
+- **Nachtrag P2 6–8 (behoben):** Begrüßung nennt jetzt Grund und nächsten Schritt („Dashboard — aus, nur nötig für den Zugriff vom Handy“, „Vision — aus, einschalten im Panel Settings unter „Bild-Analyse““ bzw. „braucht noch das Bildmodell „llava:13b“ — laden mit „ollama pull llava:13b““; laden über die Oberfläche gibt es dafür noch nicht). Der Balken der ersten Minute heißt „Eigenen Aufbau einlesen“. Die Recherche-Kachel sagt, wo man einschaltet (Panel Settings → „Web-Recherche“).
+- **Nächster Schritt:** P2 4–5 (Fachwörter in Setup und Kopfzeile — braucht Formulierungsentscheidungen von dir, z. B. ob „Betriebsmodell“ zu „Wo Trinity rechnet“ wird), danach D.10 Schritt 5 Layout an festen Stellen. D.9.2 (eine Person ohne Technikhintergrund, 20 Minuten) bleibt bei dir.
+
+
+### 2026-11-09 — CLAUDE.md: Stimme (auf deine Anweisung)
+
+- Zeile „Voice Out“ unter Stack lautet jetzt: „Piper (sherpa-onnx 1.x, Kerstin) für Deutsch, kokoro für Englisch, Windows-Stimme als Rückfall.“ Sonst nichts an CLAUDE.md geändert.
+- **Offen bei dir:** Abschnitt „TTS — Stimmen“ in CLAUDE.md sagt noch „Deutsche Antworten: `tts.engine` — Standard pyttsx3“. Vorschlag: „Standard `piper` (Stimme `tts.piper.voice`, Kerstin; Thorsten wählbar), Rückfall pyttsx3 (Windows-Stimme).“
+- **Nächster Schritt:** D.10 Schritt 5 Layout an festen Stellen.
+
+
+### 2026-11-09 — Layout an festen Stellen (Anhang D.10 Schritt 5, D.6 Stufe 2)
+
+- **Neuer Erweiterungstyp „layout“** (`layout.json`, Recht `ui.layout`, je nur eins aktiv): rechte Spalte an/aus, Breite schmal/normal/breit, Abschnitte Relevant now / Activity / Memory / Models ausblenden, Dichte normal/kompakt, Schrift Geist/Windows-Schrift. Nur diese Schlüssel und Werte; alles andere lehnt die Prüfung ab (kein CSS, keine Pixel, keine freie Anordnung — deine Entscheidung).
+- **Bedienung:** Panel Settings, acht neue Einträge unter `layout.*`, live. Die Wahl wird wie das Verhalten aus der Einrichtung zur Erweiterung „Layout aus den Einstellungen“ (`einstellung-layout`), sichtbar und abschaltbar unter Add-ons. Fremde Layout-Erweiterungen brauchen wie jede andere die Freigabe des genauen Stands.
+- **HUD:** `renderer/layout.js` setzt nur feste Klassen am Hauptbereich; ein kleines Fenster (Breakpoint) überstimmt die gewählte Breite weiter.
+- **Live im Sandkasten:** Breite 304 → 380 px, Activity weg, kompakt, rechte Spalte aus (0 px) und wieder an, jeweils sofort; 0 Konsolenfehler.
+- **Tests:** neu `backend/tests/test_layout.py` (3) und `electron/test/layout.test.js` (3). Backend 3126 passed; Electron 429; `settings.json` unverändert.
+- **D.10 ist damit bis Schritt 5 umgesetzt;** Schritt 6 (Cloud-Stimme, eigene Stimme) erst nach 1.0. Offen bei dir: Fachwörter (Vorschläge unten), D.9.2, die TTS-Zeile in CLAUDE.md.
+- **Fachwörter — Vorschläge für später (deine Entscheidung):** Betriebsmodell → „Wo Trinity denkt“ (Nur auf diesem PC / PC und Cloud / Vor allem Cloud); Datenschleuse → „Datenschutz-Filter“; Cloud-Anbieter → „Online-Dienste“; Vault / Gedächtnis-Ordner → „Notizbuch“; Hauptmodell / Rückfallmodell → „Sprachmodell“ / „Ersatzmodell“ (Namen wie qwen2.5:7b nur klein darunter); Ollama → „Modell-Dienst“; Backend → „Trinity-Dienst“; Piper / XTTS / kokoro → „Natürliche Stimme“ / „Sehr natürliche Stimme (langsam)“ / „Englische Stimme“; Shell → „Bildschirm-Overlay“; Display → „Zweiter Bildschirm“; Connections → „Verbindungen“; Add-ons → „Erweiterungen“; Builder → „Bauplan“; Schlüssel/Key → „Zugangsschlüssel“; „Code der Selbstentwicklung“ → „wenn Trinity sich selbst verbessert“; Kopfzeile „OLLAMA · VAULT · BACKEND verbunden“ → ein Punkt „Alles bereit“ mit Details beim Draufzeigen; THIRD_PARTY_NOTICES.md → „Lizenzen der mitgelieferten Teile“ (Knopf statt Dateiname).
+- **Nächster Schritt:** keiner offen aus D.10 bis 1.0; als Nächstes die Fachwörter, sobald du entschieden hast.
+
+
+### 2026-11-10 — Zieldatei: deine Ergänzungen 5.5, 11.4, 11.5 committet (auf deine Anweisung)
+
+- **Committet** genau dein Stand (5.5 Fremdprogramme über Schnittstellen, 11.4 Spielwelt/Geräte-Display, 11.5 Geräte- und Aufgabenverwaltung), dazu nur in 4.2 der Ist-Vermerk „Piper (Kerstin) für Deutsch, Windows-Stimme Rückfall“.
+- **Abgleich (12.1):** 11.4 erlaubt, Reste des entfallenen Bildschirm-Begleiters zu löschen. Gesucht in Repo, Git-Verlauf, Vault und Claude-Memory: keine Reste (die TrinityOS Shell ist ein anderes Fenster und bleibt). 11.5 Nr. 6 „Builder bleibt frei“ stimmt mit dem Ist überein (der Builder zeigt keine Geräte). 5.5 ist eine Regel für künftige Anbindungen, es gibt noch keinen Auftrag für ein konkretes Programm.
+- **Tests:** Backend 3125 passed, 1 skipped (Ollama-Server lief nicht); `scan_files.py` 0 Funde; `settings.json` unverändert.
+- **Nächster Schritt:** D.2 „ohne lokales Modell“ — Zustimmung für Cloud als erste Stufe im Setup.
+
+
+### 2026-11-10 — Cloud als erste Stufe nur mit Zustimmung (Anhang D.2, Kriterium 6)
+
+- **Lücke:** D.2 verlangt für „ohne lokales Modell“, dass Cloud als erste Stufe nur nach ausdrücklicher Zustimmung im Setup gilt („Alles, was du schreibst, geht an Anbieter X“). Bisher reichte der Radioknopf „Cloudbasiert“, und im Models-Panel ging „Cloud zuerst“ ganz ohne Rückfrage.
+- **Setup, Schritt Hardware:** Mit „Cloudbasiert“ erscheint ein Haken „Ich bin einverstanden: Alles, was ich schreibe, geht an Groq. Gedächtnis-Inhalte bleiben auf diesem PC, bekannte Namen werden durch Platzhalter ersetzt.“ Die Anbieter-Namen kommen aus derselben Einstellung, nach der die Datenschleuse Gespräche hinauslässt (`data_gate.conversation_providers`, Voreinstellung Groq; mit `allow_conversation` bzw. `conversation_memory` ändert sich der Text). Ohne Haken geht es nicht weiter; das Fenster scrollt zur Zustimmung und zur Meldung. Gespeichert wird `setup.cloud_consent` mit dem genauen Text und dem Datum; Lokal oder Gemischt löschen ihn.
+- **Models-Panel:** „Cloud zuerst“ übernehmen fragt mit demselben Text nach (`provider-settings.js` lehnt `cloud_first` ohne `cloud_consent` ab und liefert den Text mit). Andere Modi löschen die Zustimmung.
+- **Empfehlung:** Ohne Grafikkarte und mit weniger als 8 GB Arbeitsspeicher empfiehlt das Setup jetzt Gemischt statt Cloudbasiert (D.2 „empfiehlt dann Gemischt, wählt es aber nie vor“). Vorgewählt bleibt Lokal.
+- **Befund, nicht geändert (Routing-Kern):** Im Betriebsmodell Gemischt geht eine persönliche Frage an Groq, wenn das lokale Modell ausfällt. Gedächtnis-Inhalte bleiben dabei auf dem PC, und bekannte Namen werden zu Platzhaltern. So steht es auch in CLAUDE.md („lokaler Fehler → … danach Cloud nur wenn eingerichtet und von der Datenschleuse erlaubt“). Der Text bei Gemischt sagt das jetzt ehrlich: „Persönliches bleibt lokal, solange das lokale Modell antwortet“. Ob Persönliches bei einem Ausfall lieber unbeantwortet bleiben soll, entscheidest du.
+- **Grenze:** Das Backend erzwingt die Zustimmung nicht selbst. Wer `routing_mode` von Hand in `settings.json` auf `cloud_first` setzt, entscheidet damit selbst. Die beiden Oberflächen, die den Wert schreiben, fragen jetzt.
+- **Live im Sandkasten** (frische Installation aus `settings.example.json`): Bei Lokal ist der Haken unsichtbar. Bei Cloudbasiert ist er sichtbar, mit dem Text oben. „Weiter“ ohne Haken bleibt im Schritt und zeigt die Meldung. Mit Haken geht es zum Schritt Verhalten, und Gemischt blendet den Haken wieder aus. 0 Konsolenfehler. Nicht live geprüft: die Rückfrage im Models-Panel (nativer Dialog, per Test abgedeckt).
+- **Tests:** neu in `setup-wizard.test.js` (2), `provider-settings.test.js` (1), angepasst `panels.test.js`, `test_hardware.py`. Electron 432. Backend 3124 passed, dazu ein Fehlschlag in `test_the_real_startup_path_announces_problems`: Er kam davon, dass ich `main.py` für den nächsten Schritt während des Laufs geändert habe. Einzeln und auf dem Commit-Stand ist der Test grün (215 passed in den betroffenen Dateien). `settings.json` unverändert.
+- **Nächster Schritt:** feste Meldungen in der Sie-Form, wenn im Setup „Sie“ gewählt ist (D.9.1 P3 Punkt 9).
+
+
+### 2026-11-10 — „Sie“ aus dem Setup wirkt jetzt (Anhang D.5, Rundgang D.9.1 P3 Punkt 9)
+
+- **Befund (P1, beim Abarbeiten von P3 gefunden):** Wer im Setup „Sie“ wählte, wurde trotzdem geduzt. Ans Ende jedes lokalen Prompts hängt `STYLE_REMINDER` den Satz „Sprich deinen Nutzer immer mit „du“ an, nie mit „Sie““. Er überstimmte das Profil „Sie“ aus der Verhaltens-Erweiterung. Dazu sagt die `identity.md`-Vorlage „nie „Sie““.
+- **Fix:** Bei „Sie“ aus dem Setup (Erweiterung `einrichtung-verhalten` aktiv) kommt `STYLE_REMINDER_SIE`: „Sprich deinen Nutzer mit „Sie“ an, nie mit „du“ — so hat er es in der Einrichtung gewählt, das gilt vor jeder anderen Angabe zur Anrede …“. Sonst bleibt alles wie bisher.
+- **Gemessen mit qwen2.5:7b** (5 Fragen, Profil „Sie“, `identity.md`-Vorlage): mit dem alten Satz 0/5 gesiezt und 4/5 geduzt, mit dem neuen 4/5 gesiezt und 0/5 geduzt. Die fünfte Antwort hatte keine Anrede.
+- **Feste Meldungen:** `user_messages.to_sie()` ersetzt bekannte du-Sätze wortgenau, nach demselben Muster wie `to_english` (z. B. „Bitte prüfe deine Audio-Einstellungen“ → „Bitte prüfen Sie Ihre …“, Begrüßung, App schließen, Selbstentwicklung, Nachrichten, Fehlermeldungen ohne Antwort, Code/Bild/Display aus dem Orchestrator). Angewandt wird es zentral in `broadcast()` (Trinity-Nachrichten und Hinweise, nie der Text des Nutzers) und vor dem Sprechen. Unbekannte Sätze bleiben, wie sie sind.
+- **Grenzen:** Andere Agenten (Ziele, Lernen, Recherche …) haben eigene feste Sätze, die noch duzen. Die Tabelle wird ergänzt, wenn sie auffallen (`shortcut:`-Kommentar in `user_messages.py`). Das Setup selbst duzt weiter, denn die Anrede wird dort erst gewählt. Eine fremde Verhaltens-Erweiterung mit „Sie“ bekommt weiter den du-Satz, denn nur die Setup-Wahl ist strukturiert lesbar.
+- **Braucht dich:** Die `identity.md`-Vorlage (`config/vault_template/identity.md`, Zeile 11) und dein Vault sagen „Ich spreche dich direkt mit „du“ an — nie „Sie““. `identity.md` gehört zum Sicherheitskern, deshalb habe ich sie nicht geändert. Vorschlag für die Vorlage: „Ich spreche dich so an, wie du es in der Einrichtung gewählt hast (Standard: du).“
+- **Tests:** neu `test_sie_from_the_setup_is_not_overruled_by_the_closing_du_sentence` (Prompt endet mit der Sie-Fassung, `broadcast` siezt Hinweise und Chat, nie den Nutzer) und `test_fixed_messages_have_a_sie_form_without_du_left` (alle bekannten du-Texte ohne Rest-du). Backend 3128 passed; Electron 432; `settings.json` unverändert.
+- **Nächster Schritt:** Entwicklermodus (Zieldatei 6.4), bleibt auf deine Anweisung uncommittet.
+
+
+### 2026-11-10 — Hinweis, wenn nach einem lokalen Ausfall die Cloud antwortet; Anrede in identity.md (deine Entscheidungen)
+
+- **Deine Entscheidungen:** Die Schutzliste (E3) wird noch nicht erweitert. `identity.md` wird geändert. Im Betriebsmodell Gemischt antwortet nach einem Ausfall des lokalen Modells weiter die Cloud, aber mit Hinweis.
+- **Hinweis:** Antwortet nach einem Fehler des lokalen Modells ein Cloud-Anbieter, steht zu jeder solchen Antwort im HUD: „Das lokale Modell hat nicht geantwortet — diese Antwort kam von Groq (ohne Gedächtnis-Inhalte, bekannte Namen als Platzhalter).“ Mit `data_gate.conversation_memory` heißt es „mit Gedächtnis-Inhalten“. Kein Hinweis, wenn die Cloud gewollt zuerst antwortet (Vordertür, „Cloud zuerst“) oder das lokale Modell bewusst aus ist. Nicht live geprüft: In diesem Windows-Konto fehlt der Groq-Schlüssel.
+- **`identity.md`:** In der Vorlage (`config/vault_template/identity.md`) und in deinem Vault steht jetzt „Ich spreche … so an, wie … in der Einrichtung gewählt … (Standard: du)“ statt „nie „Sie““. In deinen Einstellungen ist keine Anrede gewählt, für dich bleibt es beim Du. Die alte Vault-Datei liegt im Privatordner unter `backups/identity.md.2026-11-10`. Die Vorlage gehört zum Sicherheitskern und liegt uncommittet beim Entwicklermodus (dein Commit).
+- **Tests:** neu `test_a_cloud_answer_after_a_local_failure_always_gets_a_notice` (Hinweis bei jeder solchen Antwort, keiner bei gewollter Cloud, lokal aus oder Vordertür). Backend 3135 passed; Electron 434; `settings.json` unverändert.
+- **Nächster Schritt:** dein Commit (Entwicklermodus und `identity.md`-Vorlage).
+
+
+### 2026-11-10 — Wallet und „Eigenbau vor Fremddienst“: Zieldatei (Plan-Schritt 0, auf deine Anweisung committet)
+
+- **Auftrag:** Trinity bekommt ein eigenes Wallet für Aufgaben, die Geld kosten. Dazu eine Regel, dass Claude Code externe Dienste selbst baut, wo es das kann. Plan mit deinen Antworten: `C:\Users\Administrator\.claude\plans\kannst-du-och-eine-fluttering-koala.md`.
+- **Deine Entscheidungen:** Trinity verwaltet das Wallet selbst. Vor jeder Zahlung fragt Trinity. Ohne Rückfrage zahlt Trinity nur aus einem Budget, das du einem Ziel ausdrücklich gibst, und meldet jede Zahlung sofort. Die Grenzen sind einstellbar (Vorgabe 5 € je Zahlung, 20 € am Tag, 50 € im Monat). Stufe 1 ist Krypto (USDC auf Base, x402 und Überweisung), die Karte wird gleich mitgeplant. Die 12 Wörter werden einmal angezeigt. Das Wallet ist Teil von 1.0, mit Rechtsprüfung vor dem Verkauf. Die Eigenbau-Regel gilt künftig, mit Bestandsaufnahme. Den Zieldatei-Text committet Claude.
+- **Zieldatei:** neu 4.6 „Wallet und Zahlungen“ und 5.6 „Eigenbau vor Fremddienst“ (Prüfreihenfolge: selbst bauen → anbinden nach 5.5 → Geld nur über das Wallet; Kryptografie nie selbst erfinden). Regel ④ bekommt einen Punkt zum Ziel-Budget, Abschnitt 3 die Ausnahme beim Geld, Regel ⑦ Wallet-Schlüssel, Grenzen und Zahlungsfreigabe. Dazu 1.0-Kriterium 13 „Wallet“ und eine Zeile in Anhang C. Die Zeile für `CLAUDE.md` (Anhang C) spielst du selbst ein oder beauftragst mich.
+- **Recherche Karte:** Für Privatkunden in Deutschland gibt es keine Karten-API mit programmierbarem Limit. Stripe Issuing, Privacy.com, Ramp und Slash richten sich an Firmen oder an Kunden in den USA. Deshalb kommt deine eigene virtuelle Karte aus der Bank-App mit Limit zum Einsatz, die Bestätigung der Bank (SCA) bleibt bei dir.
+- **Tests:** Die Tests, die die Zieldatei lesen (`test_dashboard_host.py`, `test_tagestest.py`), sind grün (25); `scan_files.py` 0 Funde; `settings.json` unverändert. Code ist in diesem Schritt nicht geändert.
+- **Nächster Schritt:** Plan-Schritt 1, Bestandsaufnahme der externen Dienste (5.6).
+
+
+### 2026-11-10 — Bestandsaufnahme der externen Dienste (Zieldatei 5.6, Plan-Schritt 1)
+
+Gesucht wurden alle Adressen im Code, die nicht auf diesem PC liegen (Backend, Electron, Installer). Reine Links, die Trinity nur im Browser öffnet (YouTube, Netflix …), zählen nicht. Ersetzt ist nichts, die vier Vorschläge unten brauchen dein OK.
+
+| Dienst | Wofür | Was hinausgeht | Vorschlag |
 |---|---|---|---|
-| 1 | "Erstelle `backend/services/vision_service.py`" | **Erweitert**, nicht neu angelegt | Die Datei existiert bereits seit Block C (Zieldatei), inkl. `analyze_image_bytes()`/`analyze_screenshot()`, real gegen echtes LLaVA getestet (siehe 2026-09-12-Abschnitt). Ein "Erstellen" hätte das überschrieben. `analyze_image_bytes()` wird von den neuen Methoden direkt wiederverwendet statt einer zweiten `analyze_image()` mit eigenem Ollama-Call. |
-| 2 | "Erweitere `backend/services/windows_agent_service.py`" | Erweitert `backend/services/windows_agent.py` | Die Datei heißt real so (`WindowsAgentService`, siehe `backend/main.py`-Import) — `windows_agent_service.py` existiert nirgends. |
-| 3 | "`take_screenshot()` via win32api/mss" | PIL.ImageGrab (`all_screens=True`) | `mss` wäre eine weitere, redundante Screenshot-Bibliothek — Pillow ist bereits Projekt-Abhängigkeit (vision_service.py nutzt es genauso). Ein zusätzliches Paket nur für denselben Zweck widerspricht Regel 5 ("keine versteckten/unnötigen Abhängigkeiten"). |
-| 4 | `type(text)` in WebBrowserService | `type_text(text)` | `type` ist ein eingebauter Python-Name (das Typ-Objekt) — eine gleichnamige Methode würde ihn nur verdecken, kein echter Vorteil. |
-| 5 | `keyboard_type()` (echter PC-Modus) | Zwischenablage + Strg+V statt `pyautogui.typewrite()` | `typewrite()` simuliert einzelne Tastendrücke über eine feste Tastatur-Zuordnung und behandelt Umlaute/Unicode nachweislich unzuverlässig — real relevant, Trinity ist deutschsprachig. Über die Zwischenablage (schon vorhandene `pyperclip`-Abhängigkeit) funktioniert jeder Text zuverlässig. Nebenwirkung, siehe "Bekannte Grenzen" unten: überschreibt kurz die echte Zwischenablage des Nutzers. |
-| 6 | Intent-Trigger "recherchiere", "was weißt du über" | Nur Phrasen mit WEB/INTERNET/VIDEO-Qualifier ("recherchiere im Web", "such im Internet nach", ...) | **Der wichtigste Fund.** Diese beiden Phrasen sind wörtlich bereits `TASK_TYPE_KEYWORDS["research"]` in `orchestrator.py` — bestehender, produktiver `chat`-Pfad (task_type="research", Claude/lokale Modelle, KEIN Web-Zugriff). Ein neuer Intent mit denselben Wörtern hätte diesen Pfad für jede solche Frage stillschweigend gekapert und einen 15-60s-Browser-Vorgang statt einer normalen Antwort ausgelöst — echte Verhaltens-Regression. Mit Test abgesichert (`test_research_task_type_keywords_still_route_to_chat_not_research_intent`). |
-| 7 | "Bekannte Grenzen in CLAUDE.md dokumentieren" | Hier in STATUS.md dokumentiert | CLAUDE.md ist laut eigenem Ordnerstruktur-Kommentar "nicht ändern" — Änderungen nur durch expliziten Commit des Nutzers, exakt wie bei TRINITY_Zieldatei.md. Dieser Grundsatz galt die ganze Session über, hier keine Ausnahme gemacht. |
+| Groq | Wissensfragen über die Vordertür, Prüfer bei „Denk gründlich nach“ | Gesprächstext ohne Gedächtnis, Namen als Platzhalter (Opt-in) | behalten: der Eigenbau ist schon da (lokales Modell), Groq ist nur ein schnellerer Weg mit Opt-in |
+| Gemini | Bilder, große Dateien, ganze Repos | Bild, Datei oder Repo nach der Schleuse (Opt-in) | **teilweise ersetzen möglich:** Bild-Analyse lokal mit `llava:13b` (konfiguriert, nicht installiert, ca. 8 GB) |
+| OpenRouter (Free) | Code der Selbstentwicklung | Datei-Übersicht und betroffene Funktion (Opt-in) | behalten: lokal deutlich schwächer (S1 67 % gegen 92 %) |
+| Claude, OpenAI, Mistral, Perplexity, Together, Cohere | Anbieter-Adapter für Key-Slots | nur, wenn eingerichtet (bei dir: keiner) | behalten als Wahlmöglichkeit; Modelle dieser Größe kann man nicht selbst bauen |
+| ElevenLabs | alte Sprachausgabe | nichts (nicht genutzt, Free-Plan HTTP 402) | **ersetzen:** Code und Einstellung entfernen; Piper und kokoro laufen lokal |
+| Telegram | Genehmigungen, Wirkungs-Rückfrage, Alarm | Texte der Vorschläge und Meldungen | behalten; **Vorschlag:** Freigaben zusätzlich im eigenen Dashboard (8090, PIN), damit es auch ohne Telegram geht |
+| Open-Meteo | Wetter, Ortssuche | Ortsname bzw. Koordinaten | behalten: Wetterdaten hat nur der Dienst |
+| Wikipedia, Wikimedia | Recherche, Vorschaubilder | Suchbegriff | behalten: Inhalte |
+| DuckDuckGo (HTML) | Websuche | Suchbegriff | behalten: eine eigene Suchmaschine ist nicht sinnvoll |
+| StackExchange API | Code-Recherche | Suchbegriff | behalten |
+| Sketchfab | 3D-Modelle für den zweiten Bildschirm | Suchbegriff | behalten: Inhalte |
+| OpenStreetMap, Stadia Maps | Kartenkacheln im Display | Kartenausschnitt | behalten: Offline-Karten wären mehrere GB |
+| cdnjs, jsdelivr | Viewer-Bibliotheken des Displays (3D, Statistik, Karte, Dokument) | Abruf der Bibliothek (IP-Adresse) | **ersetzt am 11.11.:** alle 12 Bibliotheken (nicht nur three.js) liegen im Repo, das Display lädt nichts mehr von dort |
+| ollama.com, GitHub Releases | Ollama-Installer, Piper-Stimmen | einmaliger Download | behalten: Signatur bzw. SHA-256 geprüft |
+| Hugging Face | faster-whisper, sd-turbo, openWakeWord-Modelle | einmaliger Download | behalten |
+| python.org, nodejs.org, pip, npm | Installation | Downloads | behalten |
+| GitHub (`update.bat`) | Updates | `git fetch` | behalten |
+| Base-RPC (neu, Wallet) | Kontostand, Überweisungen | Wallet-Adresse, signierte Transaktion | behalten: ein eigener Base-Knoten wäre zu groß; die RPC-Adresse wird einstellbar |
+| EZB-Referenzkurse (neu, Wallet) | Euro-Wert für die Grenzen | nur der Abruf | behalten; fällt er aus, wird vorsichtig 1 USDC = 1 € gerechnet |
 
-Zwei kleine, im Auftrag nicht einzeln genannte, aber notwendige Ergänzungen: `WebBrowserService.get_links()` (`get_text()` liefert nur sichtbaren Fließtext OHNE `href` — ohne eine eigene Methode könnte Schritt 2 des Recherche-Ablaufs, "extrahiere die Top-3-Links", gar keine echten URLs bekommen) und `WindowsAgentService.press_keys()` (für Strg+L/Enter im echten PC-Modus — reine Steuertasten, nicht dasselbe Problem wie `keyboard_type()`).
+- **Vier Vorschläge für dich:** (1) three.js mitliefern, (2) ElevenLabs entfernen, (3) lokale Bild-Analyse mit `llava:13b` anbieten (Download ca. 8 GB), (4) Freigaben zusätzlich im Dashboard.
+- **Tests:** nur Doku; `scan_files.py` 0 Funde; `settings.json` unverändert.
+- **Nächster Schritt:** Plan-Schritt 2, Wallet-Kern.
 
-### Was gebaut wurde
 
-| # | Feature | Umsetzung |
-|---|---|---|
-| 1 | Virtueller Browser | `backend/services/web_browser_service.py` (neu): `WebBrowserService` — Playwright-Chromium headless, lazy gestartet. `navigate/screenshot/click/type_text/scroll/get_text/get_links/current_url/close`. Eine Instanz = eine Session, nicht thread-sicher (WebResearchAgent erzeugt pro Aufruf eine eigene). |
-| 2 | Echter PC-Modus | `windows_agent.py` erweitert: `take_screenshot()` (PIL, alle Monitore), `mouse_click()`, `keyboard_type()` (Zwischenablage+Strg+V, s.o.), `press_keys()`, `focus_browser()` (probiert Chrome/Brave/Edge/Firefox-Fenstertitel der Reihe nach). |
-| 3 | Bild-/Videoanalyse | `vision_service.py` erweitert: `analyze_video_frames()` (opencv-python, 1 Frame/3s, jeder Frame über das bestehende `analyze_image_bytes()` — RAM-Guard/Timeout/Unload gelten automatisch mit; realistischer Vorab-Zeit-Hinweis basiert auf der ECHT gemessenen ~17,5s/Bild dieser Hardware, nicht den im Auftrag angenommenen "2-3s auf CPU", die hier nicht zutreffen — Ollama nutzt real die GPU). `transcribe_audio()` (ffmpeg-Subprozess → 16kHz-Mono-float32-PCM → `STTService.transcribe()`, Regel 2: ein Transkriptions-Pfad). |
-| 4 | WebResearchAgent | `backend/agents/web_research_agent.py` (neu): `research(topic, mode)` (virtuell: Google-Suche → Top-3-Links (google.com selbst gefiltert) → je Seite Screenshot+LLaVA → Zusammenfassung per ModelRouter → Vault; real: Adresszeile+Suche tippen → ein Screenshot → LLaVA, bewusst ohne Link-Klicken, siehe Moduldoc), `youtube_research()` (Seite+Vorschaubild, bei vorliegendem `video_path` Transkript bevorzugt vor Frame-Analyse), `save_to_vault()`. |
-| 5 | Orchestrator | Neuer `research`-Intent (Trigger-Liste s.o.), `handle_research()`: erkennt `mode="real"` NUR aus einer Freigabe-Phrase im selben Text ("nutze meinen echten Browser", nie gespeichert), Video-URL im Text → `youtube_research()`, sonst → `research()`. `web_research_agent` optional in `Orchestrator.__init__`/`main.py`-Verdrahtung, `web_research.enabled` Standard **false** (neu/experimentell, echte Netzwerk-Anfragen — anders als vision/image_gen, die rein lokal bleiben). |
+### 2026-11-10 — Wallet-Kern (Zieldatei 4.6, Plan-Schritt 2)
 
-### Neue Abhängigkeiten — real installiert, `pip check` sauber
+- **`backend/services/wallet.py`:**
+  - Legt das Wallet an (12 Wiederherstellungs-Wörter nach BIP-39, Adresse nach BIP-44 `m/44'/60'/0'/0/0`), liefert die Adresse und prüft die Wörter fürs Setup, ohne sie herauszugeben.
+  - Liest den Kontostand: USDC (`balanceOf`) und ETH für Gas über die öffentliche Base-Schnittstelle (`wallet.rpc_url` einstellbar, Testnetz `base-sepolia`).
+  - Rechnet in Euro mit dem EZB-Kurs (12 h zwischengespeichert, ohne Kurs vorsichtig 1 USDC = 1 €).
+  - Führt die Buchungen in `memory/wallet_ledger.json` (atomar, wird nie rotiert) und lesbar im Vault unter `Finanzen/Wallet.md`. Die Schleuse lässt Vault-Zeilen nie hinaus.
+- **Wörter nur im Speicher:** Sie liegen als eigener Eintrag `Trinity/wallet.seed` in der Windows-Anmeldeinformationsverwaltung bzw. in `keys.enc` der Portable-Instanz (`keystore.OWN_SECRETS`, `secret_get`/`secret_set`). Sie stehen nie in `settings.json`, auch nicht als Verweis, und kommen nie ins Einstellungs-Dict. `uninstall.bat` löscht sie bewusst nicht mit, denn sonst wäre das Geld weg.
+- **Schwärzen:** Wörter und Schlüssel meldet das Wallet beim Laden bei der Datenschleuse an (`data_gate.register_runtime_secret`). Ab dann schwärzen jede Schleuse und das Diagnose-Paket sie wortgenau. Dazu kommt ein Muster für `0x` mit 64 Hex-Zeichen; es trifft auch Transaktions-Hashes, lieber zu viel.
+- **`backend/services/wallet_policy.py`** entscheidet als reine Logik: bezahlen, fragen oder ablehnen.
+  - Ohne Rückfrage nur aus einem Ziel-Budget und nur an einen Empfänger der Freigabeliste.
+  - Die Grenzen je Zahlung, Tag und Monat (`wallet.limits.*`, Vorgabe 5/20/50 €) gelten immer, auch nach Rückfrage. Unsinnige Werte fallen auf die Vorgabe zurück.
+  - Abgelehnt wird bei: aus, gesperrt, Weg nicht freigegeben, Betrag ≤ 0, kein Zweck.
+  - Die Karte ist nicht freigegeben, bis du sie einschaltest.
+- **Einstellungen:** Block `wallet` in `settings.example.json` (`enabled: false`). Deine echte `settings.json` ist unverändert.
+- **Schutzliste der Selbstentwicklung:** neu `wallet.py`, `wallet_policy.py` und `keystore.py` (Regel ⑦ seit heute). Die sieben Dateien aus E3 bleiben, wie du entschieden hast.
+- **Abhängigkeit:** `eth-account` 0.13.7 (MIT) und seine Pakete, eingetragen in `requirements.txt` und `THIRD_PARTY_NOTICES.md`. Die HD-Ableitung nennt eth-account selbst „unaudited“. Der BIP-39-Testvektor („test … junk“ → `0xf39F…2266`) stimmt.
+- **Noch keine Zahlung möglich:** Signieren und Senden kommen in Schritt 4, Freigabe und Budget in Schritt 3.
+- **Tests:** neu `backend/tests/test_wallet.py` (10): Testvektor, Anlegen genau einmal, Schwärzen in Schleuse und Diagnose, Schutzliste, Kontostand samt totem Netz, Euro-Kurs, Policy-Matrix, persönliche Grenzen, Buchungen und Vault-Zeile. `conftest.py` leitet `wallet.LEDGER_PATH` um und bewacht die echte Datei. Backend 3145 passed; Electron 434; `settings.json` unverändert.
+- **Befund der automatischen Sicherheitsprüfung nach dem Commit (behoben):** `check_words` hätte sich beliebig oft aufrufen lassen. Damit wären die Wörter einzeln zu erraten gewesen, Stelle für Stelle (ein Orakel). Jetzt gibt es die Prüfung nur einmal direkt nach dem Anlegen, an zwei vom Server zufällig gewählten Stellen, mit höchstens drei Versuchen; danach ist sie zu. Test `test_the_word_check_is_no_oracle_three_tries_then_closed`. Backend 3146 passed.
+- **Nächster Schritt:** Plan-Schritt 3, Freigabe, Ziel-Budget und Meldung.
 
-`opencv-python`, `pyautogui` (playwright war schon vorhanden, Chromium-Binary bereits installiert und funktionsfähig — real geprüft). `ffmpeg` (externe, nicht-pip-Abhängigkeit) war auf dieser Maschine bereits vorhanden (`Gyan.FFmpeg.Shared`, derselbe Pfad wie für XTTS-Stimm-Klonen dokumentiert).
 
-### Tests (alles real ausgeführt)
+### 2026-11-10 — Zahlungen: Rückfrage, Ziel-Budget, Meldung (Zieldatei 4.6, Plan-Schritt 3)
 
-- **Backend: 1035/1035 grün** (vorher 947, +88): `test_web_browser_service.py` (18, Playwright komplett gemockt — Auftrag: "kein echtes Internet im Test"), `test_web_research_agent.py` (23, WebBrowserService/Vision/Memory/WindowsAgent/ModelRouter gemockt), `test_windows_agent.py` (13, neu — gab noch keine eigene Testdatei; pyautogui/pyperclip/PIL gemockt nach demselben Muster wie `test_vision_service.py`s bestehende `analyze_screenshot()`-Tests), `test_vision_service.py` (+11: 6 für `analyze_video_frames()`, 5 für `transcribe_audio()`, cv2/ffmpeg/STTService gemockt), `test_memory_service.py` (+7 für `save_research()`, gegen einen echten Wegwerf-Vault wie der Rest der Datei), `test_orchestrator.py` (+16: Klassifikations-Fälle inkl. der Kollisions-Checks aus Abweichung #6, `handle_research()`-Pfade).
-- **Isolation:** `config/settings.json`-Hash vor/nach dem Volllauf identisch.
+- **`backend/services/payments.py`:** Ein Zahlungswunsch (Zweck, Betrag in USDC, Empfänger, Weg, optional Ziel) geht durch `wallet_policy.decide()`.
+  - **Fragen:** Hinweis im HUD mit „Ja“/„Nein“ und eine Telegram-Nachricht mit Knöpfen (`pay:approve|reject:<id>`). Ohne Antwort bis zum Ablauf (`wallet.approval_timeout_min`, 30 min) verfällt der Wunsch; ein spätes „Ja“ zahlt nicht mehr.
+  - **Budget:** Ohne Rückfrage wird nur aus einem Budget gezahlt, das du dem Ziel gegeben hast, und nur an freigegebene Empfänger. Bei „Ja“ prüft Trinity die Grenzen noch einmal.
+  - **Meldung:** Jede ausgeführte Zahlung meldet Trinity sofort per Telegram und im HUD und bucht sie in Ledger und Vault.
+  - **Schutz:** Ein Doppelklick zahlt nicht doppelt. Nach einem Neustart verfallen offene Wünsche, denn ihre Daten liegen nur im Speicher. „sending“ zählt weiter als ausgegeben.
+- **Telegram:** nur Antworten aus deinem eigenen Chat (`chat.id` gleich `telegram.chat_id`), ein fremder Chat wird ignoriert. Die Weiche in `main.py` fragt das Wallet zuerst, dann Goal Engine und Selbstentwicklung.
+- **Ziel-Budget:**
+  - Im Panel Goals je aktivem Ziel „Budget setzen“, mit Bestätigungsdialog; 0 entfernt es.
+  - Im Chat erkennt Trinity „Neues Ziel: …, du darfst dafür bis 10 € ausgeben“: Das Ziel entsteht sofort (ohne die Budget-Angabe im Titel), das Budget erst mit „Ja“ im HUD oder in Telegram. Ein Satz allein gibt kein Geld frei.
+  - Bei ausgeschaltetem Wallet sagt Trinity, wo es geht.
+  - Gespeichert wird in `wallet.budgets` (settings.json).
+- **HUD:** `system_notice` kann jetzt Knöpfe tragen (`choices`). `main.py` und `app.js` lassen nur `payment_decide` und `budget_decide` durch, nach dem Klick sind die Knöpfe gesperrt.
+- **Noch kein Zahlungsweg:** Ohne Weg wird nichts bezahlt („Dieser Zahlungsweg ist noch nicht eingebaut“). x402 und Überweisung kommen in Schritt 4.
+- **Schutzliste:** dazu `payments.py`.
+- **Live im Sandkasten** (Wallet an, Testnetz): Chat „Neues Ziel: einen Sprachkurs finden, du darfst dafür bis 10 € ausgeben“ → Ziel mit 4 Teilzielen und Hinweis „Budget 10 € für das Ziel „Sprachkurs finden“ freigeben?“ mit Ja/Nein → „Ja“ → `wallet.budgets` gespeichert, im Panel Goals „Budget 10 €, noch 10 €“. 0 Konsolenfehler.
+- **Tests:** neu `backend/tests/test_payments.py` (11) und `electron/test/wallet-ui.test.js` (2), angepasst `longterm-goals.test.js` und `test_wallet.py`. Backend 3157 passed; Electron 436; `settings.json` unverändert.
+- **Befund der automatischen Sicherheitsprüfung nach dem Commit (behoben):** Zwei gleichzeitige Zahlungswünsche hätten beide die Grenzen prüfen können, bevor einer gebucht war (TOCTOU), und damit gemeinsam das Tageslimit oder das Ziel-Budget überschritten. Jetzt laufen Prüfen und Buchen in einem Schritt unter einer Sperre, und „approved“ zählt sofort als ausgegeben (`wallet.COUNTED`). Test `test_two_payments_at_the_same_time_cannot_both_slip_under_the_daily_limit`. Backend 3158 passed.
+- **Arbeitsweise, Befund:** Ein Prüflauf des Commit-Stands über `git stash --keep-index` endete in einem Konflikt beim Zurückholen. Ich habe den Stand exakt aus dem Stash wiederhergestellt (Index aus `stash@{0}^2`, Arbeitsbaum über `git restore --source`; danach kein Unterschied zum Stash) und erst dann committet. Diesen Weg nutze ich nicht mehr.
+- **Nächster Schritt:** Plan-Schritt 4, Krypto-Wege (x402, Überweisung, Chat-Befehl).
 
-### Live-Verifikation (real, nicht simuliert)
 
-- **LLaVA:** `ollama run llava:13b` real über `VisionService.analyze_image_bytes()` — 16,5s, erkennt Kreis/Text/Farben eines selbst erzeugten Testbilds korrekt (kleinere Ungenauigkeiten wie beim Block-C-Test damals, kein neuer Befund).
-- **WebBrowserService gegen eine normale Seite** (de.wikipedia.org): echte Navigation, 8753 Zeichen Text, 151KB-Screenshot — die Mechanik selbst funktioniert einwandfrei.
-- **Google-Suche wird vom echten headless-Playwright-Zugriff blockiert** — real reproduziert: Google leitet auf `google.com/sorry/index` um ("Our systems have detected unusual traffic..."), Trinitys `_looks_blocked()`-Erkennung greift korrekt, kein Absturz, ehrliche Meldung mit Hinweis auf den echten-Browser-Modus. Bestätigt und erweitert die im Auftrag selbst schon für YouTube genannte Einschränkung — gilt real genauso, eher noch zuverlässiger reproduzierbar, für Google-Suche.
-- **Volle Pipeline Screenshot→LLaVA→Vault** (direkt gegen eine Wikipedia-Seite getestet, um den Google-Block zu umgehen): echte Navigation, echter Screenshot, echte LLaVA-Antwort (9,4s), echte Vault-Datei geschrieben und inhaltlich geprüft (`research/2026-09-22-ollama-software.md`, korrekter YAML-Header, korrekte Zusammenfassung) — die komplette Kette außer dem blockierten Google-Suchschritt ist damit real bestätigt.
-- **Echter PC-Modus (Feature 2) bewusst NICHT live getestet** — würde echte Maus/Tastatur übernehmen, während der Nutzer nicht direkt zusieht/zustimmt. Genau die Situation, die der Auftrag selbst als "nur nach expliziter Zustimmung" einstuft — hier auf später verschoben, wenn der Nutzer live dabei ist.
-- **Orchestrator-Routing nur unit-getestet (gemockt), nicht über einen echten laufenden Chat-Turn** — die reale Klassifikations-/Verdrahtungslogik ist damit abgedeckt, ein Live-Test über "Trinity, recherchiere..." im echten Chat steht noch aus (`web_research.enabled` ist in der echten `config/settings.json` weiterhin nicht gesetzt, Code-Default `false`).
+### 2026-11-10 — Krypto-Wege: x402 und USDC-Überweisung (Zieldatei 4.6, Plan-Schritt 4)
 
-### Bekannte Grenzen (siehe Abweichung #7 — hier statt in CLAUDE.md)
+- **`backend/services/crypto_pay.py`, selbst gebaut auf eth-account (Zieldatei 5.6):**
+  - **x402 nach Spezifikation v2** (`coinbase/x402`, `specs/x402-specification-v2.md`): Das Angebot steht im Kopf `PAYMENT-REQUIRED` (base64-JSON mit `accepts`). Trinity signiert eine gaslose USDC-Zahlung nach EIP-3009 (`TransferWithAuthorization`, EIP-712, `validAfter` jetzt − 60 s, `validBefore` jetzt + `maxTimeoutSeconds`, Nonce mit 32 Zufallsbytes) und schickt sie als `PAYMENT-SIGNATURE`. Die Quittung aus `PAYMENT-RESPONSE` kommt in die Buchung. v1 (`X-PAYMENT`, Angebot im Body) gibt es als Rückfall.
+  - **Das Angebot ist nicht vertrauenswürdig:** Es gilt nur mit Schema `exact`, genau dem eingestellten Netz (`eip155:8453` bzw. `eip155:84532`), genau der USDC-Adresse des Netzes und genau dessen EIP-712-Domain, mit Betrag > 0 und gültiger Empfänger-Adresse. Sonst wird nichts gezahlt. Nie ins lokale Netz.
+  - **Überweisung:** ERC-20 `transfer` (EIP-1559, Gas aus `eth_estimateGas` + 20 %), danach wartet Trinity bis zu 90 s auf die Quittung. Ist sie nicht bestätigt, bleibt die Buchung auf „sending“, zählt weiter als ausgegeben und nennt den Explorer-Link. Eine im Netz gescheiterte Überweisung (Status 0) wird als fehlgeschlagen gebucht.
+- **Einbau:**
+  - **Recherche:** Trifft `fetch_text` auf eine Seite mit HTTP 402 und das Wallet ist an, wird daraus ein Zahlungswunsch, immer mit Rückfrage (kein Ziel). Je Dienst wird höchstens einmal in der Stunde gefragt. Die Recherche läuft ohne die Quelle weiter. Nach dem „Ja“ kommen die ersten 600 Zeichen der bezahlten Quelle in den Chat.
+  - **Chat:** „Zahle 2,5 USDC an 0x… für …“ (auch „überweise“, „sende“) ist der neue Intent `wallet`, erkannt nach festen Mustern ohne Modell, und läuft immer über die Rückfrage. Ohne Zweck fragt Trinity „Wofür?“. Auf „Wie viel ist im Wallet?“ nennt Trinity USDC und ETH für Gas.
+- **Schutzliste:** dazu `crypto_pay.py`.
+- **Live geprüft, nur lesend:** Die echte Base- und Base-Sepolia-Schnittstelle antwortet, die Kettenkennungen stimmen (8453/84532), und die Token-Namen auf der Kette („USD Coin“ bzw. „USDC“) sind genau die EIP-712-Domains im Code.
+- **Nicht live geprüft:** eine echte Zahlung. Dafür braucht es Test-USDC auf Base Sepolia (Haltepunkt bei dir, siehe „Offen“).
+- **Tests:** neu `backend/tests/test_crypto_pay.py` (9):
+  - Angebot nur bei genau passendem Netz, Token und Domain; v1-Rückfall.
+  - Signatur von unserer Adresse, zurückgerechnet wie ein Facilitator; Kopfzeile nach Spezifikation.
+  - Ablauf mit nachgebildetem Dienst: erst nach „Ja“ signiert, kein Fragen-Schwall, Quelle wird nachgeliefert.
+  - Ablehnender Dienst und lokale Adressen.
+  - Überweisung: genau `transfer(an, Betrag)`, von uns signiert; Quittung, Status 0 und unbestätigt.
+  - Chat-Befehle und Intent, Verdrahtung in TrinityCore, Recherche mit 402.
+  - Backend 3167 passed; Electron 436; `settings.json` unverändert.
+- **Befunde der automatischen Sicherheitsprüfung nach dem Commit (behoben):** (1) Die bezahlte Anfrage folgte Weiterleitungen. Damit hätte die signierte Zahlung an einen anderen Host gehen können, auch nach innen. Jetzt gibt es keine Weiterleitungen (3xx = abgelehnt), der Name muss auf eine öffentliche Adresse auflösen (`resolve_public_address`, gegen DNS-Rebinding), und die Antwort wird gedeckelt gelesen (512 KB). (2) Ein 402-Body nach v1 wurde ungedeckelt gelesen; jetzt höchstens 64 KB. Tests ergänzt; Backend 3167 passed.
+- **Noch ein Befund der automatischen Sicherheitsprüfung (behoben in `a05de13`):** Zwischen Namensprüfung und Verbindung hätte ein Name umgebogen werden können (DNS-Rebinding). Die bezahlte x402-Anfrage geht jetzt über den vorhandenen `PublicOnlyProxy`, der den Namen selbst auflöst und sich nur mit genau der geprüften öffentlichen Adresse verbindet. `trust_env` ist aus, damit Proxy-Variablen der Umgebung ihn nicht umgehen.
+- **Nächster Schritt:** Plan-Schritt 5, Oberfläche (Panel Wallet, Setup-Schritt mit den 12 Wörtern, Display-Ecke).
 
-1. Google-Suche UND YouTube/Social Media blockieren automatisierten Playwright-Zugriff häufig (Anti-Bot) — real bestätigt für Google, siehe oben. Der echte PC-Modus ist stabiler, aber deutlich intrusiver (echte Maus/Tastatur).
-2. `llava:13b` muss separat geladen sein (`ollama pull llava:13b`, ~8GB) — auf dieser Maschine bereits vorhanden.
-3. Video-Frame-Analyse ist langsam: real ~17,5s/Bild auf dieser Hardware (nicht 2-3s wie ursprünglich angenommen) — ein 30s-Video mit 10 Frames braucht ca. 3 Minuten, nicht 1. Nur für kurze Videos sinnvoll.
-4. Audio-Transkription ist schneller/präziser als Frame-Analyse bei gesprochenem Inhalt — `youtube_research()` bevorzugt sie automatisch, wenn ein `video_path` vorliegt.
-5. Echter PC-Modus kontrolliert echte Maus/Tastatur/Zwischenablage — nur nach expliziter Freigabe im selben Satz, nie gespeichert, nie selbstinitiiert.
-6. **Neu, real gefunden:** `keyboard_type()` überschreibt kurz die echte Zwischenablage des Nutzers (Zwischenablage+Strg+V-Methode, siehe Abweichung #5) — kein automatisches Wiederherstellen des vorherigen Inhalts. **Erledigt 2026-09-26 (Nachmittag):** vorheriger Text wird nach 0,5 s zurückgelegt (Bilder/Dateien nicht).
-7. `youtube_research()` lädt keine YouTube-Videos selbst herunter (kein Mechanismus dafür im Auftrag vorgesehen) — `video_path` funktioniert nur mit bereits lokal vorliegenden Video-Dateien.
-8. `web_research.enabled` steht per Code-Default auf `false` — muss in `config/settings.json` explizit aktiviert werden (Regel 9), macht sonst nichts von selbst.
 
-## 2026-09-22 (Fortsetzung 6) — Dashboard-Redesign: Core-Sternensystem + Build im echten Electron-Renderer
+### 2026-11-10 — Oberfläche des Wallets: Panel, Setup-Schritt, Display-Ecke (Zieldatei 4.6, Plan-Schritt 5)
 
-Nutzer-Auftrag über `/design`: ein ruhiges, futuristisches 3D-Interface-Konzept für Trinity (Core-Sternenkoordinatensystem, Build-Modus als Architekturplan-Fläche) — geliefert als Design-Artifact "Trinity 3D Interface Concept" (Core/Build-Artboards). Der Nutzer hat das Konzept danach selbst zu einem dichteren "Sternensystem"-Layout weiterentwickelt (`infos/dashboard-design/Core.dc.html`/`Build.dc.html`, Design-Canvas-Dateien) und den Auftrag erteilt, **genau dieses** Layout — nicht mehr das ursprüngliche Artifact — im echten `electron/renderer/` umzusetzen: Core mit Icon-Leiste links, Gehirn/Hand/Stimme-Sternensystem aus echten Dateien in der Mitte, Core/Build-Umschalter + STT-gekoppelte "Listening"-Anzeige oben, Chat-Leiste unten, "Relevant Now"-Karten aus echten Daten rechts; Backend-Endpunkt für die Projektstruktur (Gehirn/Hand/Stimme-Mapping konfigurierbar in `config/`); Build-Modus verbunden mit dem echten `builder-view.js`; Farben `#0a0a0b`/`#e2793c`, Schriften Space Grotesk/IBM Plex Sans/IBM Plex Mono — bei strikter Vorgabe, nichts am bestehenden, funktionierenden HUD kaputt zu machen.
+- **Panel „Wallet“** (neuer Knopf in der linken Leiste, `panel-wallet.js`):
+  - **Anlegen:** Die 12 Wörter erscheinen genau einmal, mit Warnung (auf Papier notieren). Zur Kontrolle tippst du zwei vom Backend gewählte Stellen ab. Danach und beim Schließen des Panels sind sie aus dem Fenster verschwunden.
+  - **Bedienung:** an/aus (nur mit Wallet und Selbstauskunft „mindestens 18“), „Wallet sperren“, Netz (Base / Base Sepolia, mit Rückfrage), Adresse kopieren, Kontostand (USDC, ≈ €, ETH für Gebühren), ausgegeben heute und im Monat.
+  - **Einstellungen:** Grenzen (je Zahlung ≤ Tag ≤ Monat, 0–10 000 €), Freigabeliste (Domains oder `0x`-Adressen, höchstens 50, ungültige Einträge werden abgelehnt).
+  - **Übersicht:** offene Rückfragen mit „Zahlen“/„Nicht zahlen“ und die letzten 20 Buchungen.
+  - **Grenze:** Zahlungen auslösen kann das Panel nicht.
+- **Backend** (`backend/services/wallet_panel.py`, WS `wallet_get`, `wallet_create`, `wallet_check`, `wallet_update`): Die Wörter gehen nur als Antwort an das anfragende Fenster, nie als Broadcast, in kein Log und in keinen Verlauf. Nach einer Änderung liefert das Backend den Stand ohne neue Netzabfrage, das Panel behält den letzten Kontostand.
+- **Setup:** neuer Schritt „Wallet (optional)“ am Ende, nur bei einer frischen Installation (Betriebsmodell noch nie gewählt). Allein öffnet er den Assistenten nie, sonst gibt es ihn über „Einrichtung öffnen“. „Weiter“ geht erst, wenn die Wörter geprüft sind. Einschalten ist erst nach der Prüfung möglich und nur ab 18. Gespeichert wird `setup.wallet_seen`.
+- **Display:** Die Finanz-Ecke unten links zeigt bei eingeschaltetem Wallet „Wallet · 12.50 USDC“ (bzw. „Testnetz“ oder „gesperrt“), ohne Adresse, sonst wie bisher „Trading“. Aktualisiert wird beim Verbinden und alle 5 Minuten.
+- **Schutzliste:** dazu `wallet_panel.py`.
+- **Live im Sandkasten,** mit einem Schlüsselspeicher nur im Arbeitsspeicher (sonst hätte die Probe einen echten Eintrag `Trinity/wallet.seed` in der Windows-Anmeldeinformationsverwaltung angelegt). Danach geprüft: kein echter Eintrag.
+  - **Setup** (frische Installation): Schritt 8 von 8, 12 Wörter. „Weiter“ ohne Prüfung bleibt stehen, nach der Prüfung sind 0 Wörter im Fenster, eingeschaltet, `wallet.enabled` und `wallet_seen` gespeichert.
+  - **Panel:** angelegt und geprüft, Grenze je Zahlung 3 € gespeichert, ein ungültiger Eintrag der Freigabeliste abgelehnt, ein gültiger gespeichert, gesperrt; die Anzeige wechselt sofort.
+  - 0 Konsolenfehler.
+- **Nicht gebaut:** QR-Code der Adresse. Dafür bräuchte es eine Bibliothek; „Adresse kopieren“ reicht für das Aufladen.
+- **Tests:** neu `backend/tests/test_wallet_panel.py` (3) und in `electron/test/wallet-ui.test.js` (3), angepasst `setup-wizard.test.js` (Wallet-Schritt), `panels.test.js` (12 Knöpfe), `test_wallet.py`. Backend 3170 passed; Electron 441; `settings.json` unverändert.
+- **Nächster Schritt:** Plan-Schritt 6, Stufe Karte.
 
-**Vorab per `AskUserQuestion` geklärt:** das neue Core-Layout (~1440×900) passt nicht in das bisherige kompakte 420×620-Chat-Fenster (`CHAT_SIZE` in `electron/main.js`, CLAUDE.md "immer präsent, nie im Weg"). Nutzerentscheidung: **Core wird die neue Standardgröße** — `CHAT_SIZE` und `BUILDER_SIZE` sind jetzt beide `{width:1440, height:900}`, der alte kompakte Modus entfällt ersatzlos.
 
-### Was gebaut wurde
+### 2026-11-10 — Stufe Karte (Zieldatei 4.6, Plan-Schritt 6)
 
-**Backend:**
-- `config/dashboard_groups.json` (neu) — Mapping-Regeln (Datei-Pfad → Gehirn/Hand/Stimme), 17 Einträge, editierbar ohne Code-Änderung (Regel 5/9).
-- `backend/services/project_map_service.py` (neu) — `get_project_map()`: liest die Config, prüft jeden Pfad ECHT gegen das Dateisystem (`Path.exists()`), verschwundene/umbenannte Dateien fallen automatisch raus statt als tote Referenz zu erscheinen.
-- `backend/main.py`: neuer WS-Typ `get_dashboard_data` + automatischer Versand beim `hud_ready`-Snapshot (`_send_dashboard_data()`), liefert `project_map` (s.o.) und `relevant_now` (`_build_relevant_now()` — vier Karten aus bereits vorhandenen echten Quellen: `self_optimize.get_recent_interactions()` fürs aktive Modell, Vault-`research/`-Ordner-mtime für die neueste Recherche-Notiz, `self_optimize.get_recent_alerts()` für Self-Dev-Vorschläge, letzte Zeile aus `trinity-fakten.md` fürs Memory — keine neue Persistenz, jede Karte fehlt einfach, wenn ihre Quelle nichts hergibt, statt etwas zu erfinden).
+- **Weg:** Für Privatkunden in Deutschland gibt es keine Karten-API mit programmierbarem Limit. Deshalb nutzt Trinity deine eigene virtuelle Karte aus der Bank-App. Das Limit der Bank ist die harte Grenze, Trinitys Grenzen gelten zusätzlich.
+- **`backend/services/card_pay.py`:**
+  - **Prüfen:** Prüfziffer (Luhn), Ablaufdatum, CVC mit 3–4 Ziffern.
+  - **Speichern:** nur im Schlüsselspeicher (`Trinity/wallet.card`, `keystore.OWN_SECRETS`), nach außen nur die letzten 4 Ziffern. Die Nummer wird beim Laden bei der Datenschleuse angemeldet und dort geschwärzt. Entfernen geht (`secret_delete` nur für die Karte, nie für die Wörter).
+  - **Bezahlen:** Checkout über den Prüf-Proxy (nie ins Heimnetz). Nur `https`, nur der freigegebene Shop. Leitet die Seite auf einen anderen Shop um, wird nichts gefüllt.
+  - **Felder:** Fester Code füllt `autocomplete="cc-number"`, `cc-exp` bzw. Monat/Jahr, `cc-csc` und `cc-name`, auch in den iframes der Zahlungsanbieter, und klickt „Absenden“. Fehlt ein Feld, wird nichts abgeschickt. Kein Modell, kein Bildschirmfoto.
+  - **Ergebnis:** Danach bestätigst du in deiner Bank-App (SCA). Ob es durchging, weiß Trinity nicht sicher; die Buchung bleibt „wird gesendet“ und zählt als ausgegeben.
+- **Chat:** „Kaufe https://shop.de/kasse für 12,50 € für den Kurs“ (auch „bestelle“, „bezahle“) ist Intent `wallet`.
+  - **Mit Karte:** nur, wenn eine Karte hinterlegt ist, die Kartenzahlung erlaubt ist und der Shop auf der Freigabeliste steht — und immer mit Rückfrage.
+  - **Sonst:** ein vorbereiteter Kauf („Kauf vorbereitet (Grund): 12.50 € per Karte für … — bitte selbst bezahlen: Link“). Er wird gebucht und zählt nicht als ausgegeben.
+- **Beträge:** `payments` rechnet bei der Karte direkt in Euro (`amount_eur`) und zeigt „4.50 € per Karte“. Die Meldung „Gesendet, noch nicht bestätigt“ gilt jetzt allgemein, nicht nur für Überweisungen.
+- **Panel Wallet:** Abschnitt „Karte“: hinterlegen (Nummer, MM, JJ, CVC, Name; die Felder werden nach dem Senden geleert), „Karte entfernen“ (mit Rückfrage, schaltet die Kartenzahlung aus), „Kartenzahlung erlauben“ (geht nur mit hinterlegter Karte). Buchungen zeigen „vorbereitet — bitte selbst bezahlen“.
+- **Grenze (`shortcut:` in `card_pay.py`):** Ein Checkout über mehrere Seiten (Warenkorb → Adresse → Zahlung) ist nicht abgedeckt; die Adresse muss direkt die Zahlungsseite sein.
+- **Schutzliste:** dazu `card_pay.py`.
+- **Live im Sandkasten** (Speicher im Arbeitsspeicher, danach kein echter Eintrag für Wörter oder Karte): Wallet angelegt, Testkarte 4242… hinterlegt, im Panel „Karte •••• 4242“, die volle Nummer nirgends sichtbar. Kartenzahlung erlaubt (`kinds` mit `card`). „Kaufe https://shop.example/pay für 4 € für den Testkauf“ ergab „Kauf vorbereitet (der Shop shop.example steht nicht auf der Freigabeliste)“ mit Link. 0 Konsolenfehler.
+- **Nicht live geprüft:** eine echte Kartenzahlung in einem echten Shop. Das braucht deine Karte (Haltepunkt).
+- **Tests:** neu `backend/tests/test_card_pay.py` (8), darunter ein echter Chromium-Durchlauf: Eine lokale Test-Shopseite empfängt genau Nummer, Ablauf und CVC. Dazu Felder in einem Anbieter-iframe, nichts abgeschickt bei fehlendem Feld, Abbruch bei fremdem Shop, Rückfrage in Euro, vorbereiteter Kauf zählt nicht, Orchestrator. Electron: `wallet-ui.test.js` (+1). Backend 3178 passed; Electron 442; `settings.json` unverändert.
+- **Nächster Schritt:** Plan-Schritt 7, Recht und Doku (Rechtsfragen in DATENSCHUTZ.md, README, BETA_TESTPLAN).
 
-**Frontend (`electron/renderer/`):**
-- `index.html` — komplett neu aufgebaut: linke Icon-Leiste (Identity/Settings/Memory/Connections/Models/Privacy, bewusst inerte Buttons — keine eigenen Unterseiten sind Teil dieses Auftrags — plus "Meldungen" mit echtem Badge-Zähler), zentrale Sternensystem-Stage, persistente Top-Bar (Core/Build-Umschalter + Voice-Pill + Mikrofon-kalibrieren + Verbindungsstatus — bleibt in BEIDEN Modi sichtbar, siehe Bug unten), rechtes "Relevant Now"-Panel, Chat-Leiste unten (nutzt weiterhin `#text-input`/`#send-btn`, keine neue WS-Nachricht). Jede von `app.js`/`connection-state.js`/`onboarding-view.js`/`answer-meta.js`/`builder-view.js` benötigte Element-ID/Klasse ist erhalten (gegengelesen vor dem Umbau). CSP um `style-src`/`font-src` erweitert — Fonts kommen selbst gehostet über denselben, bereits vertrauten jsdelivr-Host (`@fontsource`-Pakete) statt eine neue Google-Fonts-Domain zuzulassen.
-- `star-system.js` (neu) — portiert `Core.dc.html`s seeded-PRNG-Layout-Algorithmus (Mulberry32-artig, `buildSystem()`) 1:1 nach reinem DOM/JS: Ringe, Filament-Linien, Staub, Sternenfeld (Fern/Nah), Hub/Satelliten-Knoten mit aufrecht bleibenden Labels (Gegenrotation) und Tooltip (`title`) mit vollem Pfad. Die 15 handkuratierten Positionen aus dem Mockup bleiben als Tabelle erhalten (`KNOWN_POSITIONS`); Dateien, die dort nicht vorkommen (z. B. neue Services), bekommen eine deterministische, seed-basierte Ausweichposition nahe ihrem Hub (`fallbackPosition()`) statt zu fehlen — das System bleibt für jede reale, sich ändernde Dateiliste darstellbar, nicht nur für die 15 Namen von damals.
-- `app.js` (gezielt erweitert, Kernlogik unangetastet) — `#mode-core-btn` ruft `closeBuilderMode()`, `#builder-link` (jetzt der "Build"-Tab, gleiche ID) weiterhin `openBuilderMode()`; neuer `dashboard_data`-Handler ruft `TrinityStarSystem.render()` + `renderRelevantNow()`; Meldungen-Badge zählt echte aktive `system_notice`-Codes (kein hart kodierter Wert wie im Mockup); `#state-label` sitzt jetzt in der Voice-Pill (waveform.js selbst unverändert, schreibt weiter automatisch IDLE/LISTENING/THINKING/SPEAKING hinein — die geforderte STT-Kopplung der "Listening"-Anzeige kam dadurch praktisch gratis).
-- `electron/main.js` — `CHAT_SIZE`/`BUILDER_SIZE` beide `{1440, 900}` (s. o.), IPC-Handler strukturell unverändert.
-- `builder-view.js` — **keine JS-Änderung**, nur die CSS-Ziele in `index.html` (`#builder-sidebar`, `.lib-item`, `#builder-network`, `#builder-inspector`, `#inspector-*`) ans neue Farbschema angepasst.
 
-### Bewusste Abweichungen vom Mockup
+### 2026-11-10 — Wallet: Recht und Doku (Zieldatei 4.6, Plan-Schritt 7) — Auftrag „Wallet“ damit umgesetzt
 
-| # | Mockup | Real gemacht | Warum |
+- **`DATENSCHUTZ.md`:** neuer Abschnitt „Wallet und Zahlungen“, die neuen Dienste (Base-Netz, EZB-Kurs, x402-Dienste, Shops) und die Rechtsfragen 16–22: MiCA bzw. ZAG für ein selbst verwahrtes Wallet, Haftung bei Fehlzahlung, Steuer, Verbraucherschutz, Kartendaten und PSD2/SCA, Kaufen durch einen Software-Agenten, Öffentlichkeit der Blockchain.
+- **README:** Abschnitt zum Wallet unter „Was Trinity kann“. **BETA_TESTPLAN:** neuer Fall 14 „Wallet im Testnetz“ (ohne echtes Geld).
+- **1.0-Kriterium 13 (Wallet):** PROTOTYP — gebaut und getestet, die Rechtsprüfung fehlt.
+- **Tests:** nur Doku; `scan_files.py` 0 Funde; `settings.json` unverändert.
+- **Haltepunkte, die dich brauchen:**
+  1. **Testnetz-Probe einer echten Zahlung:** Wallet im Panel anlegen, Netz „Base Sepolia (Test)“, Test-USDC holen (Circle-Faucet, etwa 1 Minute, für die Adresse aus dem Panel) und etwas Test-ETH für eine Überweisung. Danach kann ich x402 und die Überweisung gegen das echte Testnetz prüfen.
+  2. **Erste echte Zahlung** im Netz Base: nur mit deinem kleinen Guthaben und deinem „Ja“.
+  3. **Karte:** deine eigene virtuelle Karte mit niedrigem Limit im Panel hinterlegen und einen Shop freigeben.
+  4. **Rechtsprüfung** (Fragen 16–22) vor einem Verkauf.
+- **Befunde der automatischen Sicherheitsprüfung zur Karte (behoben):**
+  - (1) Die Kartendaten wurden in jedem Frame der Seite gefüllt, also auch in einem eingebetteten fremden iframe. Jetzt nur in Frames des freigegebenen Shops oder bekannter Zahlungsanbieter (Stripe, Adyen, Braintree, PayPal, Mollie, Checkout.com, Paymill, Unzer, Payone, Computop, auch Subdomains; ergänzbar über `wallet.card_frame_hosts`). Frames ohne prüfbare Herkunft (`about:blank`) werden nie gefüllt.
+  - (2) Ein Fehler nach dem Füllen wurde als „fehlgeschlagen“ gebucht und gab das Limit frei. Jetzt zählt er als „wird gesendet“, denn ob etwas abgeschickt wurde, zeigt die Bank-App.
+  - (3) Ein fehlender Absende-Knopf fiel erst nach dem Füllen auf und wurde als „fehlgeschlagen“ gebucht. Jetzt sucht Trinity den Knopf vor dem Füllen, ohne Knopf kommt keine Kartennummer in die Seite. Bricht nach dem Füllen trotzdem etwas ab, zählt es als „wird gesendet“.
+  - Tests ergänzt; Backend 3178 passed.
+
+
+### 2026-11-10 — Tageszyklus (arbeiten, Standby, schlafen): Zieldatei 11.6 (auf deine Anweisung committet)
+
+- **Dein Vorschlag:** drei Zustände. Im Schlaf prüft und korrigiert Trinity ihre Fakten und Erinnerungen und zieht vielleicht neue Schlüsse.
+- **Deine Entscheidungen:**
+  - Trinity korrigiert selbst, mit Sicherung und Rücknahme je Änderung.
+  - Sie schläft nachts (2–5 Uhr, nach 30 min Ruhe), sonst nach 3 h ohne Nutzung, höchstens einmal am Tag; dazu auf Befehl.
+  - Standby ist stromsparend, mit regelmäßiger Vollprüfung.
+  - Die Regeln kommen als 11.6 in die Zieldatei.
+- **Meine Leitplanken in 11.6:** Korrekturen nur mit wörtlichem Beleg aus gespeicherten Gesprächen (gegen Erfundenes des 7B), höchstens 5 je Nacht. Neue Schlüsse nur als „EINSCHÄTZUNG“ getrennt von den Fakten. Die Prüfung der eigenen Antworten wird ein Bericht, keine Selbstentwicklung. Nie angefasst werden `identity.md`, Sicherheitskern, Einstellungen, Code, Zahlungen und Nachrichten nach außen. Alles läuft lokal.
+- **Hinweis zu `CLAUDE.md`:** Dort steht „[FAKTEN] … nie komprimiert“. Das bleibt so; 11.6 erlaubt Korrekturen, kein Zusammenfassen.
+- **Nächster Schritt:** Zustände und Herzschlag, danach der Schlaf selbst.
+
+
+### 2026-11-10/11 — Tageszyklus gebaut: Standby mit Herzschlag, Schlaf mit belegten Korrekturen (Zieldatei 11.6)
+
+- **`backend/services/day_cycle.py`:**
+  - **Zustände:** arbeiten, Standby, schlafen.
+  - **Standby** nach 15 min Ruhe (ohne Turn, Spiel oder Aufgabe, über `quiet_for`): Trinity entlädt die lokalen Modelle (`unload_all`) und pausiert Modellvergleich (Fugu) und Codebase-Lernen (`background_idle`). Die Ziel-Prüfungen laufen weiter.
+  - **Herzschlag** alle 15 min im Standby und im Schlaf, eine Vollprüfung: Modell-Dienst, Gedächtnis-Ordner beschreibbar, ≥ 2 GB Speicherplatz, ≥ 1 GB Arbeitsspeicher, `settings.json` lesbar, Schlüsselspeicher, bei eingeschaltetem Wallet das Base-Netz. Jedes Problem wird einmal gemeldet, nach Erholung wieder.
+  - **Schlaf** höchstens einmal am Tag: im Fenster 02:00–05:00 nach 30 min Ruhe, sonst nach 3 h, oder auf Befehl. Danach geht Trinity in den Standby. Jede Eingabe weckt sie (`touch` in `handle_user_text` und `process_turn`) und bricht einen Schlaf zwischen zwei Schritten ab.
+  - **Bericht:** Beim ersten Kontakt danach ein Satz zum Schlafbericht.
+- **`backend/services/sleep_review.py`** (nur lokal, `local_only`):
+  - **Ablauf:** Sicherung der Fakten-Datei (`memory/sleep_backups/<Datum>/`), dann exakt Doppeltes entfernen (fester Code), dann korrigieren.
+  - **Korrigieren:** eine Frage je Fakt an das lokale Modell (nur für Fakten mit Wortbezug zu den Gesprächen der letzten 7 Tage, höchstens 20). Angenommen wird nur ein **Ersetzen** mit wörtlichem Beleg, der inhaltlich zum Fakt passt; auch der neue Fakt muss sich auf den Beleg stützen. Höchstens 5 je Nacht.
+  - **Eigene Fehler:** aus Widerspruch des Nutzers („nein“, „falsch“, „stimmt nicht“ …) und aus Antworten ohne Modell (fester Code).
+  - **Einschätzungen:** höchstens 3, in `Schlaf/Einschätzungen.md` mit „EINSCHÄTZUNG“, nie in den Fakten.
+  - **Bericht** in `Schlaf/<Datum>.md`. `undo` nimmt jede Korrektur einzeln zurück.
+- **Live-Befund mit qwen2.5:7b (korrigiert):** Mit einer nummerierten Liste verwechselte das Modell die Nummern. Es löschte „trinkt morgens Kaffee“ mit dem Beleg zum Jobwechsel und „Elektriker“ mit dem Beleg zum Tee; zum Schluss waren 3 von 4 Fakten weg. Die Prüfung „Beleg steht wörtlich da“ allein reichte nicht. Nach dem Umbau (eine Frage je Fakt, Beleg muss zum Fakt passen, nur Ersetzen) liefert dieselbe Probe genau: Doppeltes entfernt, „Kaffee“ → „trinkt morgens Tee statt Kaffee“, „Elektriker“ → „Lehrer an einer Berufsschule“, beide mit passendem Beleg. „Bamberg → Nürnberg“ hat sie verpasst — lieber eine Korrektur zu wenig als ein zerstörter Fakt.
+- **Chat:** „Geh schlafen“ (auch „Trinity, geh jetzt schlafen“, „Schlaf jetzt“) und „Was hast du im Schlaf gemacht?“ / „Schlafbericht“ (Intent `sleep`). „Ich gehe jetzt schlafen“ bleibt ein Gespräch.
+- **HUD:** neues Panel „Schlaf“ (Zustand, Herzschlag mit allen Prüfungen, „Jetzt schlafen“, Bericht der letzten Nacht mit „Rückgängig“ je Korrektur, eigene Fehler, Einschätzungen). In der Kopfzeile steht „Trinity Standby“ bzw. „schläft“, solange sie nicht arbeitet.
+- **Einstellungen:** `cycle.*` und `sleep.*` in `settings.example.json`. Ohne Eintrag gelten die Vorgaben, also auch auf deiner Instanz nach dem nächsten Start. Abschalten mit `cycle.enabled: false` bzw. `sleep.enabled: false`.
+- **Schutzliste:** dazu `day_cycle.py` und `sleep_review.py` — Trinity kann ihre eigenen Belegprüfungen nicht lockern.
+- **Live im Sandkasten:** Panel offen, „Geh schlafen“ im Chat → Schlaf mit dem echten Modell → Kopfzeile „Standby“. „Hallo“ weckt, die Kopfzeile verschwindet, Hinweis „Ich habe geschlafen: 0 Korrektur(en) … Bericht: Schlaf/2026-11-11.md …“. 0 Konsolenfehler. Echte Dateien unberührt (kein `memory/day_cycle.json`, kein `Schlaf/` in deinem Vault, `settings.json` gleich).
+- **Nicht live geprüft:** ein Schlaf in einer echten Nacht und der Herzschlag über Stunden.
+- **Tests:** neu `backend/tests/test_day_cycle.py` (11, darunter der Live-Befund als Regressionstest) und `electron/test/sleep-ui.test.js` (2), angepasst `test_main_longterm.py`, `panels.test.js` (13 Knöpfe), `conftest.py` (Zustand und Sicherungen umgeleitet, die echte Datei bewacht). Backend 3189 passed; Electron 445; `settings.json` unverändert.
+- **Selbstprüfung des Commits** (die automatische Sicherheitsprüfung brach mit HTTP 429 ab, Log: `C:\Users\Administrator\.claude\security\log.txt`):
+  - (1) **Persönliche Daten nicht in `.gitignore`:** `memory/wallet_ledger.json`, `memory/day_cycle.json` (Schlafbericht mit alten und neuen Fakten) und `memory/sleep_backups/` waren nicht ausgeschlossen. Ein `git add -A` hätte sie ins Repo gebracht. Committet war nichts davon, denn ich committe nur einzelne Dateien. Jetzt ausgeschlossen, dazu `memory/*.tmp`.
+  - (2) **Belege aus Trinitys eigenen Antworten:** Die können Text von Webseiten enthalten (Recherche). Eine präparierte Seite hätte so einen „Beleg“ liefern können, der einen Fakt umschreibt. Jetzt zählen nur Sätze des Nutzers (`**User:**`-Zeilen und das Interaktions-Log). Test `test_only_the_users_own_words_count_as_evidence`.
+  - **Hinweis:** Der Standby entlädt alle Modelle in Ollama, auch die anderer Programme (wie der Spielmodus).
+  - Backend 3190 passed.
+  - (3) **Befund der automatischen Sicherheitsprüfung zu (2), behoben:** Auch die `**User:**`-Zeilen im Markdown der Sitzungen sind nicht sicher. Eine mehrzeilige Antwort von Trinity, etwa mit Webseiten-Text, kann eine Zeile „**User:** …“ enthalten und sähe dann wie ein Satz des Nutzers aus; der Parser des Gedächtnisses (`_ENTRY_RE`) trennt genauso. Belege kommen jetzt nur noch aus dem strukturierten Interaktions-Log (`user_text`, die letzten 300 Eingaben), das Markdown wird für Belege nicht mehr gelesen. Grenze: Text, den Claude im Tagestest eintippt, steht ebenfalls als `user_text` im Log; der Tagestest ist aus. Backend 3190 passed.
+- **Nächster Schritt:** keiner offen aus dem Auftrag Tageszyklus.
+- **Nächster Schritt (Wallet):** keiner offen aus dem Wallet-Auftrag. Offen bei dir: die vier Haltepunkte oben, der Commit des Entwicklermodus samt `identity.md`-Vorlage, die vier Vorschläge der Bestandsaufnahme.
+
+### 2026-11-11 — Display lädt nichts mehr von CDNs (Vorschlag 1 der Bestandsaufnahme, Zieldatei 5.6)
+
+- **Dein OK:** „ja zu allen vier Vorschlägen“. Die Bestandsaufnahme sprach von „drei Dateien three.js“. Tatsächlich lud das Display 12 Bibliotheken von cdnjs und jsDelivr: three.js r128 mit GLTFLoader und OrbitControls, Vega, vega-interpreter, Vega-Lite, vega-embed, Leaflet (JS und CSS), DOMPurify, marked, highlight.js (JS und Stil). Alle liegen jetzt unter `electron/renderer/vendor/`, dazu die 5 Bilder von Leaflet und je Ordner `LICENSE.txt`.
+- **Herkunft geprüft:** Jede Datei wurde einmal vom CDN geladen und gegen den SRI-Hash geprüft, der schon in `projection-view.js` stand. Bei einer Abweichung wäre abgebrochen worden, alle 14 Einträge passten. Die Hashes bleiben im Code: Der Browser prüft sie weiter (live gegengeprüft, eine Datei mit falschem Hash wird auch unter `file://` blockiert).
+- **Geändert:** In `projection-view.js` zeigen die Einträge auf `vendor/…`, `crossOrigin` und `referrerPolicy` entfallen. In der CSP von `display.html` stehen `script-src`/`style-src` nur noch auf `'self'`, ohne cdnjs und jsDelivr. `.gitattributes` setzt `electron/renderer/vendor/** binary`, denn ein Klon mit `core.autocrlf` (wie hier) würde sonst CRLF einsetzen und jeden Hash brechen. `THIRD_PARTY_NOTICES.md` und `DATENSCHUTZ.md` angepasst. Aus dem Netz kommen im Display nur noch Kartenkacheln, Wikipedia-Bilder und Sketchfab-Einbettungen.
+- **Tests:** `trinity-display.test.js`: CSP ohne CDN; jede Bibliothek liegt in `vendor/`, ihre Bytes stimmen mit dem Hash überein, die `.gitattributes`-Regel steht, Leaflet-Bilder und Lizenzen sind vorhanden. Live in einem eigenen Electron-Fenster mit `display.html` (ohne Backend, ohne echte Einstellungen): Statistik, Karte, 3D-Modell (glTF) und Markdown erscheinen. Geladen wurden 13 Dateien aus `vendor/`, keine Anfrage an ein CDN, keine CSP- oder SRI-Fehler. Die Screenshots sind angesehen.
+- **Größe:** etwa 1,9 MB im Repo.
+- **Nächster Schritt:** Vorschlag 3, lokale Bild-Analyse mit `llava:13b`.
+
+### 2026-11-11 — Bild-Analyse lokal anbieten (Vorschlag 3 der Bestandsaufnahme), ElevenLabs (Vorschlag 2)
+
+- **Gebaut:**
+  - `llava:13b` steht in `hardware.RECOMMENDABLE` (8 GB). Das Setup schlägt es nie von sich aus vor.
+  - Das Panel Models hat unter „Lokal (Ollama)“ die Zeile „Bild-Analyse lokal“: installiert oder „Laden (ca. 8 GB)“ mit Fortschritt (WS `model_pull`). Nach dem Download analysiert Trinity sofort wieder lokal zuerst, ohne Neustart (`_local_missing` zurückgesetzt).
+  - Die Begrüßung und die Meldung bei fehlendem Modell verweisen auf das Panel statt auf `ollama pull`.
+- **Geladen:** `llava:13b` mit deinem OK, 8,0 GB. Der Download lief mit etwa 2,5 MB/s rund 50 Minuten.
+- **Echt gemessen, ehrlich: llava:13b ist schwach.**
+  - Bild mit „TRINITY 42“: gelesen als „TRINITY 4.2.“, 8,8 s mit Laden.
+  - Formen und Text: „eine rote und eine blaue Form“, ohne Kreis und Rechteck; vom Text nur „Einkauf“.
+  - Screenshot des Dashboards: „Entschuldigung, aber ich kann keine Bilder oder Screenshots bearbeiten oder analysieren.“
+  - Gemini war bei den Messungen im Oktober klar besser.
+- **Deshalb neu:**
+  - Eine Verweigerung des lokalen Modells gilt als kein Ergebnis (`local_refused`). Bei `vision.provider: auto` fragt Trinity dann Gemini, wenn es eingerichtet ist; bei `local` sagt sie es ehrlich.
+  - `think: false` an Ollama, damit Denk-Modelle wie qwen3-vl kein Gedankenprotokoll vor die Antwort schreiben.
+  - Ich lade gerade `qwen3-vl:8b` (6,2 GB, Apache-2.0, OCR in 32 Sprachen) zum Vergleich. Ist es deutlich besser, schlage ich es statt llava vor (eigener Schritt).
+- **Bei dir:** In deiner `settings.json` steht `vision.model: llava:13b`, Anbieter „auto“. Ab jetzt antwortet bei Bildern also zuerst llava, bei einer Verweigerung Gemini. Willst du bis zur Entscheidung nur Gemini, setze `vision.provider` auf `gemini`.
+- **Vorschlag 2, ElevenLabs:** Im Code und in den Einstellungen ist nichts mehr davon. Übrig sind nur zwei Erwähnungen in `CLAUDE.md` (Regel 2 „kein direkter Piper/ElevenLabs-Call“ und die Key-Tabelle). Die darf nur du ändern; Vorschlag dazu im Nachtbericht.
+- **Tests:** neu `test_vision_model_can_be_pulled_and_is_used_locally_right_away` (Download, Fortschritt, sofort lokal) und `test_a_local_refusal_is_no_result_and_auto_asks_gemini`; dazu ein Panel-Test. Angepasst: Begrüßungstext, Ende der Nachrichtenliste in `anhang-d-setup.test.js`. Backend 3213 passed (mit den noch uncommitteten Teilen im Arbeitsbaum), Electron 446 passed.
+- **Nächster Schritt:** Nachtauftrag „nur noch Ollama“ (eigenes Gedächtnis, Wake-Word), danach `qwen3-vl:8b` messen.
+
+### 2026-11-11 (Nacht) — Eigenes Gedächtnis: Vektorspeicher mit Ollama-Embeddings, Erinnerung an frühere Tage (Nachtauftrag „nur noch Ollama“, Schritt 1)
+
+- **Dein Auftrag (11.11., ~01:00):**
+  - Über Nacht ein eigenes Gedächtnis, eigene Spracherkennung, eigene Sprachausgabe usw., damit Trinity möglichst nur noch Ollama braucht.
+  - Danach alles ausgiebig testen, Fehler beheben, am Ende ein Bericht mit Verbesserungsvorschlägen.
+  - Rückfragen stelle ich nachts keine; Annahmen stehen hier.
+- **Recherche, was Ollama 0.40.15 selbst kann:**
+  - Embeddings: ja, `/api/embed`.
+  - Sprachausgabe: Phonon, aber nur Englisch und nur auf Apple-Rechnern. Hier echt probiert: „this model requires MLX support“.
+  - Spracherkennung: gibt es nicht, die offizielle Doku nennt keine Transkription.
+  - Folge: Whisper und Piper bleiben vorerst. Siehe Nachtbericht.
+- **Gebaut, Code-Wissen:**
+  - `backend/services/vector_store.py`: eigener Vektorspeicher mit genau der chromadb-Teilmenge, die Trinity nutzt. Ablage als JSON + `.npy`, exakte Kosinus-Suche per Matrixprodukt. Embeddings über Ollama mit `qwen3-embedding:0.6b` (Apache-2.0, mehrsprachig, liest bis 32k Tokens; das alte MiniLM sah nur 128).
+  - `codebase_rag.py` nutzt ihn mit `rag.backend: ollama` (Standard). Fehlt das Modell, gilt der alte Weg (chromadb + sentence-transformers), falls installiert, sonst kein RAG. Suchfragen bekommen die Anweisung aus der Modellkarte, die Abschnitte nicht.
+- **Gemessen mit `rag_eval.py`** (neu: `--backend`), alter Weg in Klammern:
+  - Einstellfragen (12): Treffer@1 0,667 (0,333), Treffer@5 0,833 (0,667), MRR 0,735 (0,50), richtiger Kontext im Prompt 0,583 (0,083).
+  - Zurückgehaltene Prüffragen (12): Treffer@5 0,917 (0,75), MRR 0,618 (0,426), richtiger Kontext 0,75 (0,0).
+  - Fremde Aufgaben, kein Kontext ist richtig: 4/4 (2/4) und 3/4 (3/4).
+  - Die Schwelle 0,5 passt auch für das neue Modell.
+  - Erster Aufbau: 2.143 Abschnitte in 450 s, ~0,1 s je Abschnitt über Vulkan. Läuft im Hintergrund, danach nur geänderte Dateien.
+- **Gebaut, Erinnerung an frühere Tage:**
+  - `backend/services/memory_recall.py` zerlegt Sessions/JJJJ-MM-TT.md (Zusammenfassung + je ein Wortwechsel), Recherchen, Projekte, Entscheidungen und FAQs und bettet sie ein, im Hintergrund, höchstens alle 15 Minuten, nur geänderte Dateien.
+  - Nie dabei: identity.md, Fakten, Schlaf/, Finanzen/.
+  - `MemoryService._recall`: findet der heutige Rückblick nichts und fragt der Nutzer nach früher („letzte Woche“, „neulich“, „damals“, „weißt du noch“ …), kommen höchstens zwei Treffer mit Datum in den vorhandenen Rückblick-Platz. Der Kontext-Aufbau und das Budget von 1.500 Tokens bleiben.
+  - Alles lokal, abschaltbar mit `memory.long_term_recall: false`.
+- **Gemessen** an einer Kopie deines Vaults (nie am Original): 8/8 Rückfragen zu alten Sitzungen fanden den richtigen Tag, Score 0,486–0,805, je 0,05 s. Fragen ohne Bezug kamen höchstens auf 0,445, deshalb die Schwelle 0,47. Ausgedruckt wurden nur Datum und Score.
+- **Oberfläche:** Im Panel Models steht unter „Lokal (Ollama)“ jetzt auch „Gedächtnis-Suche lokal (qwen3-embedding:0.6b)“ mit „Laden (ca. 0,6 GB)“. Bild- und Embedding-Modell nutzen denselben Baustein. Nach dem Download prüft das Code-Wissen sofort neu.
+- **Geladen:** `qwen3-embedding:0.6b` (639 MB). Bei der Annahme „kleine Ollama-Modelle gehören zum Auftrag“ bin ich geblieben.
+- **Tests:**
+  - neu: `test_vector_store.py` (5), `test_memory_recall.py` (5), Embedding-Download in `test_hardware.py`
+  - conftest: kein Test fragt das echte Ollama nach Embeddings
+  - die alten RAG-Tests prüfen ausdrücklich den chromadb-Weg
+- **Nächster Schritt:** eigenes Wake-Word „Trinity“ statt openWakeWord.
+
+### 2026-11-11 (Nacht) — Eigenes Wake-Word „Trinity“ statt openWakeWord (Nachtauftrag, Schritt 2)
+
+- **Warum:**
+  - Die openWakeWord-Modelle sind nur nicht kommerziell (CC BY-NC-SA 4.0).
+  - Ein „Hey Trinity“ gab es dort nie, nur „Hey Jarvis“.
+  - Das Paket stand nicht einmal in `requirements.txt`.
+- **Gebaut:** `wake_word.py`, Standard `wake_word.engine: trinity`, der alte Weg bleibt mit `openwakeword` wählbar.
+  - `PhraseSpotter` schneidet Sprach-Stücke aus dem Mikrofon-Strom (Energie-Schwelle wie STTService, Ende nach 0,5 s Stille).
+  - Verworfen werden Stücke unter 0,3 s (Knacken) und über 3 s (Reden im Raum), ohne sie mitzuschreiben.
+  - Whisper `small` (Prozessor, int8, „Trinity“ als Hotword) schreibt jedes Stück mit, ein fester Ausdruck sucht den Namen samt echter Fehlschreibungen („Triniti“, „Trinitie“).
+  - Stille kostet nichts.
+- **Gemessen** mit allen Windows-Stimmen (Hedda, Hazel, Zira …), 6 Sätze mit „Trinity“ und 11 ähnliche ohne („Wir trinken Tee“, „Trinidad“, „Infinity“, „Hey Jarvis“ …), mit Rauschen:
+  - 15/18 Treffer, 0/33 Fehlalarme.
+  - Mitschrift im Mittel 1,56 s, höchstens 4 s.
+  - Die automatische Spracherkennung kostete je Stück ~1 s (2,45 s statt 1,4 s). Deshalb feste Sprache: `stt.language`, bei „auto“ Deutsch.
+  - Verpasst wurden Sätze wie „Trinity, wie spät ist es?“ in zwei Stimmen: Whisper ließ den Namen vor dem Befehl weg.
+- **Grenzen:**
+  - Langsamer als openWakeWord (~1,5 s nach dem Sprechen statt sofort).
+  - Gemessen nur mit synthetischen Stimmen, nicht mit deinem Mikrofon.
+  - Für eine neue Installation lädt der erste Start das Whisper-Modell `small` (Hugging Face, ~0,5 GB). Hier lag es schon im Cache.
+  - Bei dir ist das Wake-Word ohnehin aus (`wake_word.enabled: false`), der Dauer-Gesprächsmodus braucht es nicht.
+- **Installation:**
+  - `install.bat` installiert `openwakeword` nicht mehr.
+  - `tools/make_portable.py` lässt es aus jeder Portable-Instanz weg.
+  - `THIRD_PARTY_NOTICES.md` angepasst. Von den drei nicht kommerziellen Bausteinen für einen Verkauf bleiben XTTS und `qwen2.5:3b`.
+- **Tests:** 4 neue in `test_wake_word.py`: Ausdruck mit echten Mitschriften und Lookalikes, nur kurze Sprache wird mitgeschrieben, Fehler beim Mitschreiben, ein Wake je Satz. Die alten Tests prüfen ausdrücklich den openWakeWord-Weg.
+- **Nächster Schritt:** `qwen3-vl:8b` gegen llava messen, danach Phase „alles testen“.
+
+### 2026-11-11 (Nacht) — Bildmodell: qwen3-vl:8b statt llava:13b empfohlen, Wechsel per Knopf
+
+- **Gemessen**, gleiche drei Aufgaben, nur lokal (`vision_compare.py` im Scratchpad):
+
+  | Aufgabe | qwen3-vl:8b | llava:13b |
+  |---|---|---|
+  | „TRINITY 42“ lesen | ✓ 15,2 s (mit Laden) | ✓ 8,2 s |
+  | Formen, Farben, Text | ✓ „blaues Quadrat, roter Kreis, Einkauf: Milch, Brot“, 9,9 s | ✗ „abstraktes Bild … keine klaren Formen“, 3,9 s |
+  | echter Screenshot (Freigabe-Karte des Dashboards) | ✓ „Bestätigungsanfrage für eine Zahlung … USDC“, 14,9 s | ✗ „nicht sicher, was das Bild zeigt“, 4,0 s |
+
+- **Geladen:** `qwen3-vl:8b` (6,2 GB, Apache-2.0). Deshalb jetzt die Empfehlung: Code-Standard, `settings.example.json`, `hardware.RECOMMENDABLE`. llava bleibt als älterer Eintrag.
+- **Wechsel per Knopf:** Deine `settings.json` nennt ausdrücklich `llava:13b`. Ich ändere sie nicht.
+  - Das Panel Models zeigt deshalb „Besser: qwen3-vl:8b …“ mit „Auf qwen3-vl:8b wechseln“. WS `vision_model_set` schreibt `vision.model` und gilt sofort.
+  - Gewechselt wird nur auf ein installiertes, empfohlenes Bildmodell.
+- **Tests:** Panel- und Backend-Test (Wechsel abgelehnt, wenn nicht installiert oder kein Bildmodell; danach sofort aktiv).
+- **Nächster Schritt:** Phase „alles testen“ weiter.
+
+### 2026-11-11 — Alles testen (Nachtauftrag, Phase C)
+
+- **Suiten:** Backend 3220 passed, Electron 446 passed, Dateiscan 0 Funde. `settings.json` unverändert (`5BFA764218E5D113`).
+- **Voice Loop** (`voice_loop_check.py --cycles 5`, echtes Backend im Sandkasten, virtuelles Mikrofon, echtes Whisper): 5/5 Zyklen.
+  - Mitschrift jedes Mal richtig, Antwort da, danach wieder `listening`.
+  - 19–27 s je Zyklus samt Sprechen.
+- **Stimmen** (`stimme_check.py`):
+  - Deutsch (Hedda) 0 % Wortfehler.
+  - Englisch (kokoro) 0 / 0 / 16,7 % („I open the calculator“).
+  - Wake-Word „Trinity“ mit kokoro, Zira und Hedda: 11/12 Treffer, 0/15 Fehlalarme. Auch „Trinidad“ und „Hey Jarvis“ lösen nicht aus.
+- **HUD** (`cdp_check.py`, Sandkasten, echte Oberfläche): 24/24.
+  - Alle 13 Panels mit Inhalt, ohne „null“/„undefined“.
+  - Chat mit 👍/👎, Dateien per 📎, Drag & Drop und Strg+V, „im Gespräch“-Chip, keine Konsolenfehler.
+- **Bild-Analyse echt im HUD:**
+  - Mit `llava:13b` beschrieb Trinity das Bild „Termin: Zahnarzt 14:30“ als „Zeichnung von Texten … kann ich nicht genau erkennen“, und das per Sie.
+  - Nach „Auf qwen3-vl:8b wechseln“ im Panel Models kam „Termin: Zahnarzt 14:30“ (20 s).
+- **Fenster schließen** (`close_app_check.py`): bestanden, mit und ohne Speicher-Rückfrage.
+- **Supervisor** (`crash_loop_check.py revert`): 3 Abstürze nach Deploy, automatischer Revert, Backend lauschte danach (11 s). Bestanden.
+- **Fähigkeiten-Lauf** (`faehigkeiten.json`): nach 28 Schritten (Blöcke A–E) von Claude Code wegen Speichermangel beendet. Nicht neu gestartet, die Meldung verlangt dafür deine Anweisung.
+  - a01, a03, a07 „route“: Wissensfragen liefen lokal statt über Groq. Ursache sind die fehlenden Schlüssel (eigener Eintrag, ⚠).
+  - d06 „lang“: „Open the calculator.“ wurde zu „Opened Rechner.“, der App-Name kam deutsch aus der App-Liste. Behoben: `to_english` übersetzt bekannte App-Namen (Rechner, Editor, Einstellungen …). Test `test_english_replies_use_english_app_names`.
+- **Display:** Statistik, Karte, 3D und Markdown aus `vendor/` (siehe oben).
+- **Dashboard-Freigaben:** live in Chromium (siehe Vorschlag 4).
+- **Code-Wissen und Erinnerung im echten Start:**
+  - Der Sandkasten baute den eigenen Code-Index beim ersten Start in 324 s im Hintergrund (2.147 Abschnitte).
+  - Die Langzeit-Erinnerung bettete 17 Dateien mit 61 Abschnitten ein.
+  - Die Antworten liefen derweil normal weiter.
+- **Anrede bei Bildern (behoben):** Das Bildmodell siezte, obwohl im Setup „du“ gewählt war; die Bild-Anfrage nannte keine Anrede. `attachments.vision_prompt` bekommt sie jetzt aus dem Setup (D.5). Echt geprüft: llava „Du hast dieses Bild geschickt …“, qwen3-vl „Du hast da: Termin: Zahnarzt 14:30“. Test `test_vision_prompt_carries_the_address_from_setup`.
+- **Nicht gelaufen:** die lange Sitzung (88 Züge) und der Fähigkeiten-Lauf zu Ende. Beide brauchen mehr Speicher als frei war; auf deine Anweisung.
+- **Nächster Schritt:** Nachtbericht.
+
+### 2026-11-11 — Nachtbericht (Auftrag vom 11.11., ~01:00)
+
+**Committet und gepusht:** `1b8b386` Display ohne CDN · `5aca686` Bild-Analyse lokal anbieten · `85f861b` eigenes Gedächtnis · `4e4a62a` eigenes Wake-Word · `439ce42` qwen3-vl empfohlen · `412d4a0` englische App-Namen, Phase C · `3a99538` Anrede bei Bildern.
+
+**Gebaut, aber dein Commit (Sicherheitskern ⑦):**
+- Freigaben im Dashboard (Vorschlag 4).
+- Schlüsselspeicher je Installation: `keystore.py`, `test_keystore.py`, `uninstall.bat`, `.gitignore`.
+- Dazu wie bisher der Entwicklermodus.
+
+**Zuerst für dich, in dieser Reihenfolge:**
+1. Groq-, Gemini- und Telegram-Schlüssel im Panel Models bzw. Settings neu eintragen. Die Probe-Installation vom 09.11. hat sie gelöscht (Befund oben). Wiederherstellen kann ich sie nicht.
+2. Den Schlüssel-Fix committen. Bis dahin keine zweite Trinity-Installation auf diesem Windows-Benutzer.
+3. Panel Models → „Auf qwen3-vl:8b wechseln“. Danach gibt `ollama rm llava:13b` 8 GB frei, wenn du willst.
+4. In der Anmeldeinformationsverwaltung die zwei überflüssigen Kopien „Trinity/0df08c2c9c7b/…“ löschen (OpenRouter, Connect). Ein Sandkasten hatte sie mit einer Vorfassung des Fixes angelegt. Das automatische Löschen hat die Sicherheitsprüfung abgelehnt.
+5. In `CLAUDE.md` (nur du):
+   - Stack: Wake-Word ist jetzt der eigene Erkenner „Trinity“ (openWakeWord nur noch auf Wunsch).
+   - Gedächtnis: eigener Vektorspeicher mit `qwen3-embedding:0.6b`. Bilder: lokal `qwen3-vl:8b`.
+   - Regel 2 und Key-Tabelle: ElevenLabs streichen. Groq und Gemini stehen als vorhanden, sind aber zurzeit leer.
+
+**„Möglichst nur noch Ollama“, Stand:**
+- **Über Ollama:**
+  - Gespräch.
+  - Code-Wissen und Erinnerung an frühere Tage (statt chromadb und sentence-transformers).
+  - Bilder (statt Gemini).
+- **Ohne nicht kommerzielle Fremdmodelle:** Das Wake-Word nutzt das ohnehin vorhandene Whisper.
+- **Nicht über Ollama möglich:**
+  - Spracherkennung: Ollama 0.40.15 hat keine, deshalb weiter faster-whisper.
+  - Deutsche Stimme: Piper bzw. die Windows-Stimme.
+  - Englische Stimme: Phonon gibt es nur auf Apple-Rechnern und nur auf Englisch („requires MLX“), deshalb weiter kokoro.
+- **Bleibt außer Ollama:** faster-whisper (Modelle von Hugging Face), sherpa-onnx mit Piper-Stimmen (GitHub), pyttsx3 (Windows), optional kokoro, XTTS, sd-turbo.
+
+**Verbesserungsvorschläge:**
+1. **Arbeitsspeicher:** 16 GB sind knapp. Der Fähigkeiten-Lauf wurde bei 7 GB frei beendet. Vorschlag: STT `small` gegen `medium` messen (spart ~1,5 GB und ist schneller), große Hintergrund-Programme schließen, dann den Fähigkeiten-Lauf und die lange Sitzung nachholen (nach dem Schlüssel-Eintrag, sonst scheitern die Groq-Wege).
+2. **Offline-Installation:** Das Whisper-Modell (und `small` fürs Wake-Word) im Installer einmal mit Prüfsumme laden, statt beim ersten Start von Hugging Face. Dann braucht Trinity nach der Installation kein Netz außer Ollama.
+3. **Wake-Word schneller:** ~1,5 s nach dem Sprechen. Whisper `base` messen (~0,4 s, kleiner Download). Mittelfristig ein eigenes kleines Schlüsselwort-Modell, mit Trinitys eigenen Stimmen trainiert (lizenzklar). Echte Messung mit deinem Mikrofon fehlt noch.
+4. **Englische Stimme:** Phonon unter Windows erneut prüfen, sobald Ollama es anbietet. Dann könnten kokoro und das GPL-eSpeak dort entfallen.
+5. **Erinnerung an frühere Tage:** einen Schalter ins Panel Settings, Treffer im Panel Memory anzeigen, die Schwelle (0,47, gemessen an 11 Fragen) nachmessen, wenn der Vault wächst.
+6. **Rundgänge mit frischer Installation** (D.9.1) nur noch mit eigenem Schlüsselspeicher. Der Rundgang selbst hat den Datenverlust verursacht. Ein Test „zweite Installation“ gehört in BETA_TESTPLAN.
+7. **Bild-Analyse:**
+   - qwen3-vl braucht 10–15 s; eine Zwischenmeldung beim Start der Analyse würde die Wartezeit erklären.
+   - Für schwächere PCs `qwen3-vl:4b` (3,3 GB) messen.
+   - llava aus `RECOMMENDABLE` streichen, sobald niemand es mehr nutzt.
+8. **Log:** `load_settings` läuft mehrmals pro Minute (daher kam der Spam). Zwischenspeichern spart Datei-Lesen und Arbeit im Schlüsselspeicher.
+9. **Dashboard-Freigaben:** per WebSocket-Push statt Abfrage alle 5 s. Der Knopf „Wechseln“ fürs Bildmodell gehört auch in die Begrüßung, wenn ein schwaches Modell eingestellt ist.
+10. **Erster Start:** Der eigene Code-Index brauchte 324 s. Das läuft im Hintergrund und ist im Panel Activity zu sehen; ein Hinweis in der Begrüßung („Ich lerne gerade meinen Code kennen“) wäre ehrlicher.
+
+- **Nächster Schritt:** deine Punkte 1–5. Danach auf deine Anweisung: Fähigkeiten-Lauf und lange Sitzung nachholen.
+
+### 2026-11-11 — Stimmen und Spracherkennung für 32 Sprachen (Nutzer-Auftrag)
+
+- **Dein Auftrag:** „wenn eigene lokale Stimmen gehen, mach das für möglichst alle Sprachen, die trainiert werden können, genauso mit Spracherkennung“.
+- **Deine Antworten:**
+  - fertige Stimmen, kein eigenes Training (auf AMD/Windows ohne ROCm nicht machbar)
+  - nur kommerziell erlaubte Lizenzen
+  - Download auf Knopfdruck
+  - Auswahl der Sprachen in Settings, Standard Deutsch + Englisch
+- **Lizenzen geprüft:** alle 180 Piper-Stimmen (MODEL_CARD von rhasspy/piper-voices).
+  - Aufgenommen: CC0, gemeinfrei, CC BY, CC BY-SA, MIT, Apache, Unlicense.
+  - Unklare von Hand nachgeschlagen: Talrómur (Isländisch) CC BY 4.0, Paola (Italienisch) CC0, Alma (Schwedisch) CC BY 4.0.
+  - Raus: nicht kommerziell (Türkisch, Serbisch, Luxemburgisch), unklar (Arabisch: Quelle 404; Georgisch, Indonesisch, Swahili, Malayalam), GPL/AGPL, Lessac/Blizzard (nur Forschung).
+  - Ergebnis: **32 Sprachen mit je einer Standardstimme.** Gewählt wurde mittlere Qualität und ein Sprecher; Deutsch bleibt Kerstin.
+  - Die SHA-256 stammen aus dem GitHub-Release (`digest`), für Kerstin gegen den bisher festen Wert gegengeprüft.
+  - Namensnennung je Stimme steht in `THIRD_PARTY_NOTICES.md`.
+- **Gebaut:**
+  - `piper_voices.VOICES` mit Sprache und Lizenz, `voice_for(lang)`. `catalog()` liefert fürs Setup weiter nur die deutschen Stimmen.
+  - `language.py`: `NAMES` (32), `detect_among()` (nur unter den gewählten Sprachen: Schrift, Funktionswörter, Sonderbuchstaben; bei nur Deutsch/Englisch unverändert), `reply_instruction()`, `fixed_message_language()`.
+  - Antwortsprache: Gesprochenes nach Whisper, Getipptes nach `detect_among`. Das Modell bekommt die Anweisung „Answer in French …“. Feste Meldungen kommen für andere Sprachen englisch.
+  - TTS: jede andere Sprache mit ihrer Piper-Stimme, Englisch ohne kokoro mit der englischen Piper-Stimme. Ohne geladene Stimme bleibt Trinity stumm statt mit der deutschen Stimme fremden Text zu verstümmeln: Die Antwort steht im Chat, ein Hinweis nennt Settings → Sprachen, und der Voice Loop läuft weiter.
+  - Spracherkennung: `stt.languages` aus der Auswahl (gab es schon, nur ohne Oberfläche).
+  - Neues Panel `panel-languages.js` („Sprachen“). Es wird aus Settings über „Sprachen und Stimmen …“ geöffnet: Schalter je Sprache, Stimme laden mit Fortschritt, Lizenz je Stimme. WS `languages_get`/`languages_set`; `piper_voice_get` steht jetzt in der Handler-Tabelle (Setup und Panel teilen ihn).
+- **Echt geprüft:**
+  - Stimmen für Französisch, Spanisch, Polnisch und Englisch geladen, je 36–38 s, Prüfsumme ok.
+  - Rundlauf Piper → Whisper (`medium`, Auswahl de/fr/es/pl/en): 12/12 Sätze in der richtigen Sprache erkannt, mittlere Wortfehlerrate 1,4 %.
+  - Sandkasten-Backend mit 6 Sprachen: Fragen auf Französisch, Spanisch, Italienisch, Polnisch und Deutsch kamen alle in ihrer Sprache zurück (6–9 s). Für Italienisch ohne Stimme kam der Hinweis.
+  - HUD: Das Panel zeigt alle 32, die gewählten oben. „Übernehmen“ schreibt `stt.languages`, ohne Seitenfehler.
+- **Grenzen:**
+  - qwen2.5:7b schreibt in kleineren Sprachen fehlerhaft (italienisch „zucchero d'aria“, polnische Tippfehler).
+  - Dänisch und Norwegisch sind bei kurzen getippten Sätzen oft gleich, dann gilt die Gesprächssprache.
+  - Feste Meldungen gibt es nur deutsch und englisch.
+  - Das Wake-Word hört auf Deutsch (`stt.language`).
+- **Geladen** (`.tts_models/piper`, nicht in Git): Stimmen fr, es, pl, en (je ~67 MB).
+- **Tests:** `test_languages.py` (5): Katalog und Lizenzen, Erkennung, Anweisung, Stimme je Sprache bzw. stumm, Panel-Weg im Backend. Dazu ein Panel-Test in `panels.test.js`. conftest biegt `.tts_models/piper` für alle Tests auf ein leeres Verzeichnis um (ein Kokoro-Test hing sonst von der hier geladenen englischen Stimme ab). Backend 3226 passed, Electron 448 passed.
+- **Nächster Schritt:** keiner offen aus diesem Auftrag.
+
+### 2026-11-11 (Nacht) — ⚠ BEFUND: Groq-, Gemini- und Telegram-Schlüssel fehlen; Ursache behoben — committet am 11.11. auf deine Anweisung
+
+- **Gefunden im Fähigkeiten-Lauf:** Das Backend meldete „Schlüssel api_providers.groq.api_key / gemini fehlt in der Windows-Anmeldeinformationsverwaltung“.
+  - Geprüft habe ich nur Namen, nie Werte.
+  - Für deinen Windows-Benutzer liegen nur noch `Trinity/api_providers.openrouter.api_key` und `Trinity/trinity_connect_master_token`.
+  - Am 07.11. waren 5 Einträge migriert: Telegram, Connect, Groq, Gemini, OpenRouter.
+  - Deine `settings.json` ist unverändert (gleiche Prüfsumme wie nach der Migration) und verweist weiter auf die fehlenden Einträge.
+- **Folge:** Deine echte Trinity hat zurzeit keinen Groq-, keinen Gemini- und keinen Telegram-Schlüssel. Kurzfragen laufen lokal, Bilder und große Dateien ohne Gemini, keine Telegram-Nachrichten.
+- **Ursache, sehr wahrscheinlich:**
+  - Alle Installationen eines Windows-Benutzers teilten die Namen „Trinity/<Pfad>“.
+  - `keystore.extract()` löscht beim Speichern den Eintrag, wenn der Slot leer ist.
+  - Die Probe-Installation vom 09.11. (Rundgang D.9.1) speicherte ihre frischen Einstellungen mit leeren Groq-, Gemini- und Telegram-Slots und löschte damit deine Einträge. OpenRouter stand dort nicht als Slot.
+  - Dass sie auch das Connect-Token überschrieb, stand schon in meinen Notizen; den Verlust der Schlüssel habe ich damals nicht bemerkt. Das war mein Fehler bei der Probe.
+  - Dasselbe Muster hätte bei einem zweiten Wallet die Wiederherstellungs-Wörter überschrieben.
+- **Behoben in `backend/services/keystore.py` (`_PerInstallation`):**
+  - Jede Installation hat ihren eigenen Namensraum „Trinity/<Kennung>/<Pfad>“. Die Kennung steht in `config/instance_id` (zufällig, in `.gitignore`). Ein Klon oder eine Portable-Instanz bekommt eine eigene, ein verschobener Ordner behält sie.
+  - Alte gemeinsame Einträge werden nur noch gelesen und einmal übernommen, nie gelöscht oder überschrieben.
+  - `purge` (Deinstallation) löscht den eigenen Namensraum, alte Einträge nur bei genau den eigenen Werten, die Wallet-Wörter nie. Der Text in `uninstall.bat` ist angepasst.
+  - Die Warnung „Schlüssel fehlt“ kommt nur noch einmal je Schlüssel, statt 4-mal pro Minute.
+- **Tests:** 4 neue in `test_keystore.py`: das Szenario vom 09.11. nachgestellt (der Klon löscht nichts), ein zweites Wallet überschreibt nichts, `purge` löscht nur das Eigene, die Kennung entsteht einmal und wird repariert. 17/17 grün, Electron `secret-store` 9/9.
+- **Für dich:**
+  - (1) Groq-, Gemini- und Telegram-Schlüssel im Panel Models bzw. Settings neu eintragen. Ich kann sie nicht wiederherstellen.
+  - (2) Diesen Fix committen: `backend/services/keystore.py`, `backend/tests/test_keystore.py`, `uninstall.bat`, `.gitignore`.
+  - (3) Keine zweite Installation mehr auf diesem Windows-Benutzer ohne den Fix.
+- **Nächster Schritt:** Phase „alles testen“ weiter.
+
+### 2026-11-11 — Freigaben im Dashboard (Vorschlag 4 der Bestandsaufnahme) — committet am 11.11. auf deine Anweisung
+
+- **Warum uncommittet:** Freigaben gehören laut Regel ⑦ zum Sicherheitskern („Genehmigungs- und Freigabeprozess“, „Zahlungsfreigabe“). Claude Code baut das nur auf deine Anweisung, committen musst du es. Gebaut ist es nach deinem „ja zu allen vier Vorschlägen“.
+- **Was:** Das Dashboard (8090) hat eine neue Karte „Freigaben“. Sie zeigt mit Ja/Nein: offene Zahlungen und Budget-Angebote (4.6), Ziel-Vorschläge und Vorschläge der Selbstentwicklung, die auf Genehmigung warten. Entschieden wird über die vorhandenen Wege `Payments.decide`/`decide_budget`, `GoalAgent.decide` und `SelfDevOrchestrator.handle_decision`. Dort wird erneut geprüft, ob die Freigabe noch offen ist, und die Zahlungsgrenzen gelten weiter. Die Antwort erscheint auch im HUD-Chat.
+- **Schutz:** `GET /api/approvals` und `POST /api/approvals/decide` verlangen immer eine Anmeldung: eingeschaltete Anmeldung, gesetzte PIN oder Passkey und eine gültige Sitzung. Das gilt auch, wenn die übrigen Endpunkte offen sind. Sonst antwortet der Server mit 403 bzw. 401. Entschieden wird nur über IDs, die gerade offen sind. `approve` muss ein echtes `true`/`false` sein (`StrictBool`), „yes“ oder „1“ werden abgelehnt.
+- **Ohne Telegram:** Ein Vorschlag der Selbstentwicklung fiel ohne erreichbares Telegram bisher auf „proposed“ zurück. Jetzt wartet er im Dashboard, wenn dort die Anmeldung eingerichtet ist (`approval.channel: dashboard`). Er verfällt wie bei Telegram nach `self_dev.approval_timeout_hours`. Ohne Anmeldung im Dashboard bleibt es wie bisher.
+- **Dateien, alle uncommittet:**
+  - neu: `backend/dashboard/approvals.py`, `backend/tests/test_dashboard_approvals.py`
+  - geändert: `backend/dashboard/server.py`, `backend/dashboard/static/index.html`, `backend/dashboard/static/app.js`, `backend/dashboard/static/service-worker.js` (Cache v4), `backend/tests/test_dashboard_server.py` (Cache-Version)
+  - in Dateien, die schon deinen Entwicklermodus enthalten: `backend/agents/self_dev_orchestrator.py` (`dashboard_approvals`) und `backend/main.py` (setzt `dashboard_approvals`)
+- **Tests:** 7 neue. Sie prüfen 403 ohne Anmeldung und ohne PIN, 401 ohne Sitzung, die Liste und die Weiterleitung je Art, die Ablehnung von Fremdem, Geschlossenem und Nicht-Booleschem sowie die Selbstentwicklung mit und ohne Dashboard. Dashboard-, Auth- und Selbstentwicklungs-Tests: 119 passed.
+- **Live:** eigener Dashboard-Server mit nachgebautem Core, alle Pfade umgeleitet, echte Seite in Chromium. Nach der PIN erscheint die Zahlung. „Ja“ ruft `payments.decide(…, "dashboard")` auf, danach steht „Keine offenen Freigaben“, ohne Seitenfehler. Der Screenshot ist angesehen.
+- **Dein Commit:** am einfachsten zusammen mit dem Entwicklermodus, denn beide stecken in `main.py` und `self_dev_orchestrator.py`.
+- **Nächster Schritt:** dein Commit.
+
+
+### 2026-11-10 — Entwicklermodus (Zieldatei 6.4, Regel ②, Kriterium 2) — committet am 11.11. auf deine Anweisung (`52e5a8e`)
+
+- **Warum:** Die Selbstentwicklung legte neue Befehle und Stilwünsche schon als Erweiterung an. Fehlerbehebungen am Kern liefen aber weiter als Kern-Diff. Regel ② und 6.1 erlauben Kernänderungen durch Trinity ab 1.0 nur im Entwicklermodus.
+- **Ohne Modus:** Ein Vorschlag, der den Kern ändern würde (`reliability`, `performance`, `code_quality`, `bugfix`, alte `new_intent`, auch der Kanarienvogel), stoppt vor Arbeitszweig und Codegen. Status `needs_dev_mode`. Die Meldung per Telegram und im HUD sagt: „… würde den Kern ändern — das geht nur im Entwicklermodus (Panel Settings → Entwicklermodus) — verworfen, an mir wurde nichts geändert.“ Erweiterungen laufen unverändert.
+- **Einschalten** (nur der Nutzer, im Panel Settings → Entwicklermodus): Warnung (Risiken, Update-Verhalten, was gesperrt bleibt), den festen Satz „Ich erlaube Trinity Änderungen am Kern“ eintippen, Zeitraum 30 min / 1 h (Standard) / 2 h / 4 h. Gespeichert wird `dev_mode.until` in `settings.json`, eine Datei, die die Selbstentwicklung nie ändert. Der allgemeine Settings-Weg (`settings_update`) kann den Wert nicht setzen. Ein Eintrag im Interaktions-Log (`dev_mode`) hält jedes An und Aus fest.
+- **Sichtbar:** Solange er an ist, steht in der HUD-Kopfzeile „ENTWICKLERMODUS noch 1 h 00 min“, mit rotem Rahmen. Die Anzeige zählt herunter und verschwindet nach Ablauf.
+- **Ende:** von selbst nach dem Zeitraum oder mit „Ausschalten“. Läuft er zwischen Vorschlag und Genehmigung ab, wird eine genehmigte Kernänderung nicht übernommen. Der Arbeitszweig wird dann verworfen, mit Meldung.
+- **Unverändert Pflicht:** Arbeitszweig, Tests, Wirkungsprüfung, Trainingslager, Genehmigung je Änderung per Telegram, Rollback. Neu gesperrt ist `backend/services/dev_mode.py` (`SELF_DEV_PROTECTED_PATHS`), damit Trinity den eigenen Modus nie verlängern kann.
+- **Updates (6.4 letzter Absatz):** `update.bat` erfüllt das schon. Bei eigenen Änderungen bricht es ab, zeigt die Dateien und nennt `git stash push -m "vor Update"` als Sicherung. Nichts geändert.
+- **Braucht dich:**
+  - **Commit:** Nach Regel ⑦ committest du den Freigabeprozess selbst. Die Dateien liegen uncommittet im Arbeitsbaum, der Befehl steht in der Antwort von Claude Code.
+  - **Lücke zu „Sicherheitskern ausnahmslos gesperrt“:** Nach deiner Entscheidung E3 stehen sieben Dateien noch nicht auf der Schutzliste: `cloud_llm_service.py`, `llm_service.py`, `repo_context.py`, `prompt_guard.py`, `dashboard/auth.py`, `trinity_connect.py`, `extensions.py`. Im Entwicklermodus könnte Trinity sie also ändern, wenn auch nur mit deiner Genehmigung je Änderung. Vorschlag: Diese sieben Dateien kommen jetzt auf die Schutzliste, weil es den Entwicklermodus gibt.
+- **Live im Sandkasten** (HUD mit einer Kopie deiner Einstellungen): Bei falschem Satz bleibt der Modus aus, mit Meldung samt Satz. Der richtige Satz schaltet ihn ein: Kopfzeile „ENTWICKLERMODUS noch 1 h 00 min“, Panel „An — bis 18:43 Uhr“, in `settings.json` steht `until`. „Ausschalten“ blendet die Anzeige aus und setzt `until: null`. 0 Konsolenfehler.
+- **Tests:** neu `backend/tests/test_dev_mode.py` (6: Satz und Zeitraum, Ablauf, Schutzliste, Stopp vor dem Arbeitszweig, keine Übernahme nach Ablauf, Ein/Aus über das HUD samt Pipeline ohne Neustart und gesperrtem Settings-Weg), `electron/test/dev-mode.test.js` (2). Test-Helfer `make_orchestrator` mit eingeschaltetem Modus. Backend 3134 passed; Electron 434; `settings.json` unverändert.
+- **Doku:** README-Absatz „Entwicklermodus“.
+- **Nächster Schritt:** dein Commit. Danach bleibt nichts aus der Zieldatei, das Claude Code ohne dich bauen kann (siehe „Offen“).
+
+### 2026-11-11 — Setup-Datei für den Kunden-Test (Nutzer-Auftrag)
+
+- **Dein Auftrag:** „prüfe alle Funktionen von Trinity nochmal und wenn alles passt, erstelle eine Setup-Datei, mit der ich testen kann, wie gut Trinity für Kunden aussieht und funktioniert“.
+- **Deine Antworten:**
+  - alles Offene committen (Schlüssel-Fix, Entwicklermodus, Dashboard-Freigaben)
+  - Setup.exe mit Inno Setup
+  - alles offline drin
+  - alles prüfen, auch die langen Läufe
+- **Committet auf deine Anweisung:** `8edcee0` Schlüssel-Namensraum je Installation, `52e5a8e` Entwicklermodus samt `identity.md`-Vorlage, `445da2d` Dashboard-Freigaben. Vorher Backend 3226 und Electron 448 bestanden.
+- **Sicherheits-Review der drei Commits** (automatisch, drei Befunde, nichts geändert: alle drei betreffen den Sicherheitskern, also nur auf deine Anweisung):
+  1. **Schlüssel:** Löschen entfernt nur den eigenen Eintrag. Ein alter gemeinsamer Eintrag würde weiter gelesen. Bei API-Schlüsseln wirkt das nicht, denn ein geleertes Feld steht als `""` in settings.json und wird nicht nachgeschlagen. Bei `wallet.card` wirkt es. Auf diesem PC gibt es keinen alten Wallet-Eintrag (`cmdkey /list`), bei Kunden kann es keinen geben. Vorschlag: Lösch-Marker im eigenen Namensraum, der den Rückgriff stoppt.
+  2. **Entwicklermodus:** `main.py` (WS-Handler) und `config.py` stehen nicht auf `SELF_DEV_PROTECTED_PATHS`. Eine Änderung daran kann es nur im Entwicklermodus und nur nach deiner Genehmigung mit sichtbarem Diff geben. Vorschlag: `config.py` schützen und Diffs ablehnen, die `dev_mode` berühren.
+  3. **Dashboard-PIN:** Die erste PIN setzt, wer zuerst kommt, und seit P4 öffnet sie auch die Freigaben. Ab Werk lauscht das Dashboard nur auf `127.0.0.1`. Vorschlag: die erste PIN nur von diesem PC aus erlauben.
+- **Gebaut:**
+  - **`tools/make_setup.py`:**
+    - Programm aus Git (HEAD).
+    - Python 3.11.9 dieses PCs mit den Kern-Paketen, frisch per `pip --target`, festgelegt auf die Versionen des venv (112 Pakete, kein torch/XTTS/openwakeword).
+    - Electron, die Stimmen Kerstin und Alba (englisch), Whisper `medium` und `small`, Chromium für Playwright.
+    - Danach ISCC. Programmordner 3,98 GB, Setup-Datei 2,44 GB, längster Pfad 181 Zeichen.
+  - **`tools/setup/trinity.iss`:**
+    - Installation ohne Admin nach `%LOCALAPPDATA%\Programs\Trinity`, Startmenü und Desktop, Oberfläche deutsch.
+    - Update über die alte Installation lässt settings.json, Schlüssel, Logs und Vault stehen.
+    - Die Deinstallation fragt (Standard nein) und löscht Schlüssel nur dieser Installation, den Vault nie.
+  - **`backend/launcher.py`:**
+    - Start ohne Konsolenfenster (`pythonw.exe -m backend.launcher`).
+    - Backend unsichtbar über den Supervisor, Ausgabe nach `logs\backend_console.log`.
+    - Mit „Beenden“ im Tray endet auch das Backend.
+    - Python ohne PYTHONHOME/PYTHONPATH/Benutzer-Pakete des Kunden-PCs.
+  - **Rest:**
+    - `start-trinity-backend.bat`: Zweig für das mitgelieferte Python (Neustart-Knopf der Oberfläche).
+    - `electron/secret-store.js`: Schlüssel-Helfer mit dem mitgelieferten Python, wenn es kein venv gibt. Ohne das hätte der Assistent in der Setup-Installation keinen Schlüssel speichern können.
+  - **Werkzeug:** Inno Setup 6.7.4 (Signatur Pyrsys B.V. gültig) liegt unter `C:\Users\Frederik\trinity-build\innosetup`, nicht im Repo.
+- **Nebenbei behoben:** README zeigte `C:<Tab>rinity-vault` (ein Tabulator statt `\t`).
+- **Tests:** `test_setup_build.py` (8): Starter-Umgebung, settings.json nur einmal, Backend nur ohne laufendes und nur das eigene beenden, Batch-Zweig, Bauordner nie im Repo oder fremd, Versions-Pins, Setup-Skript. Dazu ein Test für den Python-Helfer in `secret-store.test.js`. Backend 3234, Electron 449 bestanden.
+- **Grenzen der Setup-Installation:**
+  - Keine Selbstentwicklung (sie braucht Git und einen Quellordner), kein `update.bat` und keine optionalen Pakete.
+  - Nicht signiert: SmartScreen warnt.
+- **Nächster Schritt:** siehe die zwei Abschnitte unten.
+
+### 2026-11-11 — Funktionsprüfung vor dem Setup (Nutzer-Auftrag „prüfe alle Funktionen“)
+
+- **Suiten:** Backend 3247, Electron 451 bestanden (mit dem CLI unten).
+- **Voice Loop** (`voice_loop_check.py`, 5 Zyklen): 5/5, 23–33 s je Zyklus. Nur die Modellgrammatik fiel auf („ich geht's gut“).
+- **Stimmen** (`stimme_check.py`):
+  - Englisch kokoro: Wortfehler 0 / 0 / 16,7 %.
+  - Deutsch Hedda: 0 %.
+  - Wake-Word: 11/12 erkannt, 0/15 Fehlalarme.
+- **HUD** (`cdp_check.py`, Sandkasten): 24/24, alle 13 Panels, Chat, Anhänge, keine Seitenfehler. Grenze des Checks: Er zählt die Antwort zur Datei schon beim ersten Wort.
+- **„Schließe App“** und **Supervisor-Revert** (9 s) bestanden.
+- **Fähigkeiten-Lauf** komplett (`results/2026-11-11_faehigkeiten`): 87/95. Fehlschläge:
+  - a01, a03, a07, i07 „route“: Groq-Schlüssel fehlt, lief lokal. a01 enthielt dazu den lokalen Faktenfehler „neun Planeten“ (acht aufgezählt).
+  - f01: Bildschirm-Beschreibung erfunden. Gelaufen ist `llava:13b` aus deiner echten settings.json; Kunden bekommen `qwen3-vl:8b`.
+  - j02: „gründlich nachdenken“ über Colibri, das in deiner settings.json an ist, aber nicht läuft. Bei Kunden ist es aus.
+  - d06: Die englische Frage bekam die deutsche Meldung des Benchmark-Stubs (`linie_s/s2_backend.py`, Maßstab, nicht geändert).
+- **Lange Sitzung** komplett (`results/2026-11-11_lange_sitzung`): 124/131, 0 erfunden, 0 Floskeln, 0 Sie-Form, mindestens 3,2 GB frei. Fehlschläge:
+  - b01, b02, b04, d07 „route“ (Groq), m11 „file_route“ (Gemini fehlt, die Antwort war richtig).
+  - b06: „2,962 Meter“, also das englische Tausender-Komma vom lokalen Modell.
+  - m17: Die Rechnung las llava als 863,50 statt 83,50.
+- **Ergebnis:** Im Kern kein Programmfehler. Gefunden und behoben wurden nur Fehler im neuen CLI (unten).
+- **Für dich:**
+  - in deinem Trinity das Bildmodell auf qwen3-vl umstellen (Panel Models),
+  - Colibri ausschalten oder starten,
+  - die Schlüssel für Groq und Gemini neu eintragen.
+
+### 2026-11-11 — Coding im Terminal (`trinity`) und Dateizugriff (Nutzer-Auftrag)
+
+- **Dein Auftrag:** „ein CLI-Tool, eher fürs Coding wie Claude Code“.
+- **Deine Antworten:**
+  - Modelle frei einstellbar, lokal und Cloud, mit Hierarchien und Zuordnungen je Aufgabe. Ein Orchestrator berichtet an Trinitys Orchestrator.
+  - Lesen frei, alles andere mit Rückfrage.
+  - Es antwortet an den Trinity-Orchestrator, der die Prompts nach der Aufgabe gibt.
+  - Gespräch im Projekt und Einzelauftrag, als Teil des laufenden Trinity.
+  - Dazu eine Einstellung für Zugang und Rechte von Trinity an lokalen und Cloud-Dateien.
+- **Offen gebliebene Fragen** (Standard galt): Rückfrage im Terminal, Verbindung wie die Oberfläche, `trinity` per Häkchen im Setup in den PATH.
+- **Annahme zu „Cloud-Dateien“:** je freigegebenem Ordner die Frage, ob Inhalte daraus an Cloud-Modelle gehen dürfen. Cloud-Sync-Ordner wie OneDrive sind lokale Ordner und werden genauso freigegeben. Online-Speicher direkt (OneDrive- oder Google-API) ist nicht gebaut.
+- **Gebaut:**
+  - **`backend/services/file_access.py`:**
+    - Ordner-Freigaben in `file_access.folders`: lesen immer, `write` = ändern mit Rückfrage, `cloud` = Cloud-Modelle dürfen Inhalte sehen. Ein Unterordner erbt die Regel.
+    - Nie freigebbar: Laufwerkswurzel, ganzer Benutzerordner, Windows- und Programmordner, Trinitys `config`.
+    - Nie gelesen: `.env`, Schlüssel- und Zertifikatsdateien, `ws_token`, `keys.enc`.
+    - Die Datenschleuse ist unverändert, die Einstellung schränkt nur zusätzlich ein.
+  - **`backend/agents/code_agent.py`:**
+    - Trinitys Orchestrator (Rolle `orchestrator`) plant 1–4 Schritte mit den Rollen `erklaeren`, `aendern` und `pruefen` und fasst am Ende zusammen.
+    - Jede Rolle hat eine Modell-Kette (`code_agent.roles`, `anbieter:modell`): das erste erreichbare Modell gewinnt, sonst das nächste. Cloud nur bei `cloud: true` und immer über `CloudLLMService` mit der Datenschleuse.
+    - Werkzeuge: list, read, search, write, replace, run, done. Jede Änderung zeigt einen Diff und fragt, jeder Befehl fragt ebenfalls.
+    - Nie `git push` und nie großflächiges Löschen. Befehle laufen mit dem PATH bzw. venv des Terminals. Mit `/undo` lässt sich zurücknehmen.
+    - Welche Dateien geändert wurden und welche Befehle mit welchem Ergebnis liefen, meldet der Code und nicht das Modell.
+  - **`backend/cli.py` und `trinity.cmd`:** Sitzung (`trinity`), Einzelauftrag (`trinity "…"`, auch per Pipe), `--rollen`, `--rolle`, `--zugriff`, `--freigeben`, `--entziehen`. Ohne Terminal-Eingabe gilt jede Rückfrage als nein.
+  - **Rest:**
+    - `main.py`: WS-Handler `code_*` und `file_access_*`, abschaltbar mit `code_agent.enabled` (Regel 9), Eintrag in interactions.json (Regel 3).
+    - HUD: Settings → Dateizugriff.
+    - Setup: Häkchen „Befehl trinity in jedem Terminal“ (Benutzer-PATH, die Deinstallation nimmt ihn wieder heraus).
+- **Im Live-Test gefunden und behoben** (Sandkasten, qwen2.5:7b, Testprojekt mit Fehler):
+  1. Die Antwort auf „Freigeben“ trug den falschen Typ (`**info` überschrieb ihn).
+  2. **Verklemmung:** Der Handler wartete auf den ganzen Auftrag. Das „j“ der Rückfrage kam deshalb erst danach an, zweimal 600 s ins Leere, die Datei blieb unverändert, und das Modell behauptete trotzdem Erfolg. Jetzt läuft der Auftrag im eigenen Thread, die Fakten kommen vom Code. Test `test_code_start_returns_at_once_so_the_terminal_can_answer_questions`.
+  3. Das Modell setzte den Ordnernamen vor die Pfade. Das wird jetzt toleriert, und die Dateiliste geht gleich mit.
+  4. Befehle liefen mit dem PATH des Backends statt dem des Terminals.
+- **Live danach:**
+  - Frage „Was macht calc.py?“: richtig, 8 s.
+  - „test_add schlägt fehl, beheben, pytest laufen lassen“: Plan in 2 Schritten, Diff `a - b` → `a + b`, nach „j“ gespeichert. pytest lief, Exit-Code 1, weil in der Testumgebung `python` nicht im PATH ist; das wurde ehrlich gemeldet. 24 s insgesamt. `/undo` setzte zurück.
+- **Grenzen:**
+  - Mit qwen2.5:7b sind mehrstufige Aufgaben über viele Dateien unzuverlässig. Empfohlen ist `qwen2.5-coder:14b` (ca. 9 GB, nicht geladen; Laden über `ollama pull`, deine Entscheidung).
+  - Die Modellantwort läuft nicht live mit, nur die Schritte.
+  - Die Sitzung endet mit dem Terminal.
+- **Sicherheits-Review des Commits** (drei Befunde, alle behoben, Test `test_security_review_symlinks_control_chars_and_revoked_access`):
+  1. Die Suche folgte Verknüpfungen aus dem Projekt hinaus. Jetzt wird jeder Treffer aufgelöst und nur innerhalb des Projekts gelesen.
+  2. Steuerzeichen hätten die Rückfrage fälschen können. Befehle mit Steuerzeichen oder Zeilenumbruch laufen nie, die Anzeige macht sie sichtbar, und der Diff wird ganz gezeigt (über 200.000 Zeichen keine Rückfrage, sondern kleinere Schritte).
+  3. Eine entzogene Freigabe galt in einer offenen Sitzung weiter. Jetzt wird sie bei jedem Auftrag und vor jeder Änderung frisch geprüft.
+- **Tests:** `test_code_agent.py` (13), `test_setup_build.py` (+1), `electron/test/file-access.test.js` (2). Backend 3248, Electron 451.
+- **Nächster Schritt:** siehe „Kunden-Test der Setup-Datei“.
+
+### 2026-11-11 — Kunden-Test der Setup-Datei auf diesem PC
+
+- **Ablauf:** still installiert nach `%LOCALAPPDATA%\Programs\Trinity`, gestartet wie über die Verknüpfung, Einrichtungsassistent per CDP durchgeklickt, HUD und Chat wie ein Kunde. Mikrofon und Sprachausgabe waren im Test aus bzw. stumm, der Vault lag in einem Testordner, Schlüssel wurden keine eingegeben.
+- **Installation:** 165 s, Programmordner 3,99 GB. Startmenü und Desktop-Verknüpfung, Deinstaller und Eintrag unter Apps sind da. Kein `.git`, keine settings.json vorab.
+- **Start:**
+  - Das Backend lauscht nach 8 s, kein Konsolenfenster.
+  - Der Einrichtungsassistent öffnet sich, Dashboard (8090) und Connect (8766) laufen.
+  - Nach dem Beenden der Oberfläche ist das Backend auch weg.
+- **Einrichtungsassistent:**
+  - Alle 8 Schritte ohne Seitenfehler: Willkommen, Hardware, Verhalten, Aussehen, Mikrofon, Stimme, Schlüssel, Wallet.
+  - Hardware erkannt: RX 6800 XT 16 GB, 15,9 GB RAM, beide Modelle installiert, Empfehlung „Lokal“.
+  - Nach „Fertig“ Neustart (Exit 75), dann das Hauptfenster mit Begrüßung und Übersicht (Voice, Builder, Dashboard, Vision aktiv).
+- **HUD** (`cdp_check.py` an der Installation): 24/24.
+- **Chat wie ein Kunde:**
+  - Uhrzeit, Merken, Erinnern („Du trinkst morgens gern grünen Tee“), Wetter Berlin, „Öffne den Rechner“ und Englisch (Ottawa) liefen richtig.
+  - „Gründlich nachdenken“ startet mit lokalen Modellen. Das Dashboard antwortet mit 200.
+- **`trinity` aus der Installation** (mitgeliefertes Python): `--freigeben`, `--rollen` und eine Frage funktionieren.
+- **Gefunden und behoben:**
+  1. **Merken:** „Merke dir bitte: Ich trinke …“ wurde zu „Gemerkt: Bitte: Ich trinke …“. Füllwörter wie bitte, mal, please kommen nicht mehr in den Fakt. Test `test_polite_filler_does_not_end_up_in_the_fact`.
+  2. **CLI-Warnung:** Das CLI zeigte eine DeprecationWarning von websockets 17. Die Verbindung wird jetzt als Kontext geöffnet.
+  3. **Rollen-Prompt:** Die Rolle „erklären“ behauptete eine Korrektur, weil der Prompt allen Rollen „nenne die geänderten Dateien“ sagte. Jetzt hat jede Rolle ihren eigenen Schlusssatz; die Faktenzeile „Keine Datei geändert.“ stimmte schon vorher.
+- **Kein Fehler, nur der Test:** „Schließe den Rechner“ kam 60 ms nach „Öffne“, als das Fenster der Store-App noch nicht sichtbar war.
+- **Grenze:** „Bau dir eine Erweiterung …“ landet in der Setup-Installation im normalen Chat. Das Modell fragt zurück, statt zu bauen, und die Selbstentwicklung bräuchte dort ohnehin Git.
+- **Update** (neues Setup aus `81ada68` über die Test-Installation, mit PATH-Häkchen):
+  - 174 s. settings.json, `instance_id` und Vault sind byte-gleich, der neue Stand liegt im Programmordner.
+  - Der Benutzer-PATH enthält Trinity. Der Fix wirkt live: „Gemerkt: Ich gehe am Wochenende gern wandern“.
+  - `trinity` aus einem neuen Terminal funktioniert, ohne Warnung und mit richtiger Antwort (6,5 s).
+  - Der Connect-Token der Test-Installation lag im eigenen Namensraum `Trinity/316e98778dcf/…`, dein Eintrag blieb unberührt: Der Schlüssel-Fix wirkt.
+- **Deinstallation** (still, vorher `keystore purge`):
+  - Der eine Schlüssel der Test-Installation ist gelöscht, deine Einträge bleiben.
+  - Verknüpfungen, PATH-Eintrag und Apps-Eintrag sind weg. Liegen bleiben wie vorgesehen nur die Nutzerdaten (config, logs, memory, extensions), weil still „nein“ gilt.
+  - Danach habe ich die Testreste von Hand gelöscht.
+  - Der Exit-Code des Deinstallers war -1, obwohl alles entfernt war. Nicht weiter untersucht.
+- **Für dich:**
+  - Die Setup-Datei: `C:\Users\Frederik\trinity-build\out\Trinity-Setup-2026-11-11.exe` (2,44 GB, Stand `81ada68`).
+  - Vor dem Test dein laufendes Trinity beenden (gleiche Ports 8765/8090/8766).
+  - Im Assistenten ist `C:\trinity-vault` vorgeschlagen. Dort liegt noch der Vault vom Probelauf am 09.11.; für einen frischen Eindruck einen anderen Ordner wählen oder ihn vorher löschen.
+  - Die Modelle sind auf diesem PC schon in Ollama. Auf einem fremden PC lädt der Assistent sie auf Knopfdruck (ca. 10 GB).
+  - Alte Kopien `Trinity/0df08c2c9c7b/…` aus einem Sandkasten liegen noch in der Anmeldeinformationsverwaltung, löschen darfst nur du.
+- **Nächster Schritt:** dein Kunden-Test mit der Setup-Datei. Danach auf einem fremden PC (Kriterium 12).
+
+### 2026-11-11 — Sicherheitskern-Vorschläge, Git bei Bedarf, Update-Adresse, optionale Pakete (Nutzer-Auftrag)
+
+- **Dein Auftrag:** „Setz die drei Sicherheitskern-Vorschläge um, such eine Lösung für die Selbstentwicklung und update.bat, und mach eine Seite fürs Setup, in der optionale Pakete gewählt werden können, wenn das nötig ist.“
+- **Deine Antworten:**
+  - Du committest die Sicherheitskern-Änderungen. Ich habe das auch auf Git-Weg und Update-Kanal angewandt, die beide zum Sicherheitskern gehören (Update-Mechanismus, Freigabeprozess).
+  - Git bei Bedarf laden.
+  - Update-Adresse einstellbar.
+  - Paket-Seite nur mit kommerziell erlaubten Paketen.
+- **Sicherheitskern (je ein Commit):**
+  1. `33ec827` **Lösch-Marker:** Gibt es einen alten gemeinsamen Eintrag, schreibt Löschen einen Marker in den eigenen Namensraum. Der stoppt den Rückgriff, wird nie als Wert herausgegeben, und purge entfernt ihn mit.
+  2. `328ea6b` **Schutz des Entwicklermodus:** `config.py` steht auf der Schutzliste. `patch_violation` prüft jede geänderte Diff-Zeile auf dev_mode, die Schutzlisten und die Kern-Sperre, außerdem die Dateien im Diff-Kopf. Ein solcher Diff wird nie angewendet und nie „repariert“.
+  3. `c3b872a` **Erste Dashboard-Anmeldung nur von diesem PC.**
+  4. Nachtrag nach dem Sicherheits-Review dieses Commits: Kein Proxy darf dazwischen sein (`X-Forwarded-*`, `Forwarded`, `Tailscale-User-*`), und Host bzw. Origin müssen localhost, 127.0.0.1 oder ::1 sein. Sonst ginge es per Reverse Proxy oder DNS-Rebinding.
+- **Git bei Bedarf** (`backend/services/git_tools.py`):
+  - **Laden:** Settings → Selbstentwicklung → „Git laden“ (mit Bestätigung) lädt MinGit 2.56.0.windows.4 (26.10., bewusst nicht die Version vom Vortag) nur von GitHub, mit fester SHA-256 und Pflicht-Signatur „Johannes Schindelin“, nach `<Programm>\git`.
+  - **Einbinden:** `activate()` stellt es vorne in den PATH von Backend, Supervisor (Rückroll) und Starter.
+  - **Repo:** `ensure_repo()` macht eine Setup-Installation zum lokalen Repo (Commit „Trinity <Version> (Setup)“). Ein Update per Setup landet beim nächsten Start als Commit „… (Setup-Update)“. `.gitignore` hält Python, Git, Browser und Modelle heraus. Im Entwickler-Ordner ändert sich nichts.
+  - **Ohne Git** sagt die Selbstentwicklung, wo es herkommt, statt mitten im Zyklus zu scheitern.
+- **Updates** (`backend/services/updater.py`):
+  - `make_setup.py` schreibt `latest.json` neben die Setup-Datei: Version, Bauzeit, Dateiname, SHA-256, Größe. Die Installation trägt eine VERSION-Datei.
+  - **Adresse:** Settings → Update-Adresse (nur https://, geprüftes Textfeld).
+  - **Ablauf:** Settings → Updates zeigt neue Versionen. Nach Bestätigung wird das Setup geladen (Umleitungen nur über HTTPS, höchstens 6 GB, Größe und SHA-256 Pflicht) und gestartet.
+  - **update.bat** übergibt in der Setup-Installation an den Updater.
+  - **Hosting:** Wo die Dateien liegen, legst du fest. Ohne Adresse gibt es den Weg von Hand.
+- **Optionale Pakete** (`backend/services/optional_packages.py`, Setup-Seite „Optionale Pakete“, Standard aus):
+  - Englische kokoro-Stimme: kokoro-onnx plus Modelldateien von GitHub mit fester SHA-256, ca. 350 MB.
+  - Video-Analyse: OpenCV, ca. 100 MB.
+  - pip und die getesteten Versionen (`constraints.txt`) kommen ins Setup. Ein fehlgeschlagener Download hält die Installation nicht auf.
+  - XTTS (CPML) und Bild-Generierung (sd-turbo) bietet das Setup wegen der Lizenzen nicht an.
+- **Tests:**
+  - `test_git_tools.py` (9): Prüfsumme, Signatur, Host, Zip-Slip, PATH, lokales Repo samt Setup-Update, Hinweis der Selbstentwicklung.
+  - `test_updater.py` (11).
+  - `test_optional_packages.py` (5).
+  - Dazu: Lösch-Marker (2), Diff-Prüfung (1), erste Anmeldung (1, mit Proxy und DNS-Rebinding), Setup-Seite (1) und Electron (Selbstentwicklung, Updates).
+- **Sicherheits-Review des Updaters** (umgesetzt):
+  - Die latest.json wird ohne Umleitung abgerufen, und beim Download muss jede Station HTTPS sein.
+  - Neu ist eine **Ed25519-Signatur** der latest.json. Den öffentlichen Schlüssel trägt das Programm (`tools/setup/update_signing.pub`), der private liegt nur in `C:\Users\Frederik\trinity-build\update-signing-key.pem`.
+  - Ohne gültige Signatur lädt Trinity nichts. `make_setup.py` signiert und baut ohne den Schlüssel nicht.
+  - **⚠ Für dich:** Sichere die Schlüsseldatei an einem zweiten Ort, aber nie im Repo. Geht sie verloren, nehmen bestehende Installationen keine Updates mehr an und müssen von Hand neu installiert werden.
+- **Nebenbei:** `test_heartbeat_checks_everything_and_reports_a_problem_once` hing am echten freien Arbeitsspeicher (bei 1,6 GB frei kam „heartbeat-ram“ dazu). Jetzt ist er vom PC unabhängig.
+- **Echt geprüft** (Setup aus `1ce5843`, auf diesem PC installiert, Mikrofon aus, stumm, Test-Vault):
+  - **Paket-Häkchen:** Die Installation mit kokoro und Video-Analyse dauerte 327 s samt echtem Download. Die kokoro-Modelldateien sind da, `kokoro_onnx` und `cv2` 5.0 lassen sich importieren, das Log meldet beide „ok“. pip und constraints.txt liegen im Programm.
+  - **Git bei Bedarf, wie ein Kunde ohne Git** (Git aus dem PATH entfernt):
+    - Vorher „nicht vorhanden“. „Git laden“ über das Backend brauchte 26 s, echte Signatur „Johannes Schindelin“ gültig.
+    - Lokales Repo „Trinity Beta 11.11.2026 (1ce5843) (Setup)“ mit 637 Dateien, ohne Python, Git, Browser, Modelle und Logs.
+    - Ein Worktree der Selbstentwicklung ließ sich anlegen und verwerfen.
+  - **Signiertes Update** (latest.json über einen lokalen Server, Installation auf „alt“ gestellt):
+    - Erkannt, 2,44 GB geladen, Größe, SHA-256 und Signatur bestätigt.
+    - Eine latest.json mit getauschter Prüfsumme wurde abgelehnt („nicht gültig signiert“).
+    - Das geladene Setup installierte still als Update (181 s). Einstellungen, Git und Repo blieben.
+  - **Oberfläche:** Settings zeigt Dateizugriff, Selbstentwicklung („Git 2.56.0.windows.4 ist geladen …“) und Updates, keine Seitenfehler.
+  - **Deinstallation:**
+    - Schlüssel der Installation gelöscht, MinGit und PATH-Eintrag weg.
+    - Nutzerdaten samt `.git` bleiben wie vorgesehen, weil still „nein“ gilt.
+- **Dabei gefunden und behoben:** Git markiert seine Objekte schreibgeschützt. Bei „Nutzerdaten löschen“ wäre `.git` liegen geblieben, und auch mein Aufräumen scheiterte daran. Jetzt entfernt die Deinstallation vorher den Schreibschutz (`attrib -r`). Den Pfad mit „ja“ kann ich still nicht durchspielen, weil die Rückfrage dann „nein“ annimmt.
+- **Nächster Schritt:** keiner offen aus diesem Auftrag. Du entscheidest, wo latest.json und Setup-Datei liegen (Update-Adresse), und sicherst den Signaturschlüssel.
+
+### 2026-11-12 — Übergabe-Punkte 1–11 und Junior-Modus (Nutzer-Auftrag „was fehlt, umsetzen, Setup-Datei“)
+
+- **Übergabe 11.11., alle 11 Punkte:**
+  1. **Test trifft echtes Ollama:** Es war der gewollte Live-Test `test_real_codegen_produces_applicable_patch`. Er läuft nur noch mit `TRINITY_LIVE_MODEL_TESTS=1`. Dazu sperrt `conftest.py` in jedem Test Verbindungen zu Port 11434 (`_no_real_ollama`).
+  2. **Deinstaller Exit-Code -1:** `StopTrinity` beendete alle Prozesse aus dem Programmordner, also auch `unins000.exe` selbst. Der Deinstaller ist jetzt ausgenommen.
+  3. **„Nutzerdaten löschen = ja“ still testbar:** neuer Schalter `/DELETEDATA=1` für die stille Deinstallation.
+  4. **„Ordner öffnen“ sichtbar:** `.sp-btn` hat `all:unset`, das hob `hidden` auf. Neue Regel `.sp-btn[hidden]{display:none;}`.
+  5. **„Bau dir eine Erweiterung, die …“:** ist jetzt ein self_dev-Auftrag (`parse_extension_wish`). `generate_wished_skill_suggestion` macht aus dem Wunsch einen Skill aus den festen Bausteinen, danach dieselbe Pipeline mit Genehmigung. Braucht kein Git. Geht der Wunsch nicht (PC-Steuerung, Code), sagt Trinity das. Ohne Beschreibung fragt sie nach.
+  6. **Schließen direkt nach Öffnen:** `close_app` wartet nach einem eigenen Start bis zu 8 s auf das Fenster.
+  7. **Zahlenformat:** Korrigiert wird nur das Eindeutige, englische Tausender ab zwei Gruppen („1,234,567“). „2,962“ bleibt, weil es auch eine Dezimalzahl sein kann („eine Meile sind 1,609 Kilometer“). „Neun Planeten“ ist ein Faktenfehler des 7B, dagegen hilft nur Groq oder ein größeres Modell.
+  8. **Update überschreibt Kern-Änderungen:** `git_tools.own_changes` listet eigene Commits seit dem Setup-Stand. Der Updater nennt sie in der Rückfrage, und das Setup fragt nach (Merkzettel `config\own_core_changes.txt`, still gilt Ja).
+  9. **Zweites HUD:** Single-Instance-Lock in `electron/main.js`, der zweite Start holt das Fenster nach vorn. Prüfläufe mit `--remote-debugging-port` dürfen weiter daneben laufen.
+  10. **Sanftes Beenden:** Der Starter schickt die WS-Nachricht `shutdown`, das Backend endet mit Exit 0 und der Supervisor mit. Erst nach 10 s ohne Reaktion kommt `taskkill`.
+  11. **Coding-CLI:** Die Antwort läuft live mit (`AnswerStream` liest den Text hinter `"answer"` aus dem JSON-Strom). Je Ordner bleiben die letzten 20 Aufträge in `memory/code_sessions/` (nicht in Git), `/neu` vergisst sie.
+- **Junior-Modus (Zieldatei 8.4, deine Freigabe 12.11.):**
+  - **Setup:** „Ich bin jünger als 18“ mit 16–17 oder unter 16. Unter 16 nur mit Einwilligung eines Elternteils und Eltern-PIN. Alles als Selbstauskunft gekennzeichnet.
+  - **Schutzregeln:** fester Block im Systemprompt nach jeder Verhaltens-Erweiterung, auch im Auftrag an Spezialisten.
+  - **Selbstverletzung:** Der Code erkennt Anzeichen ohne Modell und hängt Hilfsangebote an (116 111, 0800 111 0 111, 112). Solche Gespräche bleiben lokal, werden nie Recherche und nie Gedächtnis-Fakt. Keine Meldung an die Eltern (deine Entscheidung 07.11.).
+  - **Gesperrt:** immer Wallet, Entwicklermodus, Selbstentwicklung, Trainingslager; bis zur Freigabe durch Eltern Bild-Generierung und Erweiterungen; Recherche ist erlaubt und abschaltbar.
+  - **Eltern:** Panel Settings → Junior-Modus. Mit PIN Module wählen, Modus schalten, Nutzung der letzten 7 Tage sehen (Nachrichten, aktive Minuten, Art der Anfragen, keine Inhalte). Fünf falsche PINs sperren 5 Minuten.
+  - **Annahmen:** 16–17 ohne Eltern-PIN dürfen den Modus selbst ausschalten („standardmäßig aktiv“). Mit PIN ändert auch die Einrichtung das Alter nicht mehr. Die Übersicht zählt Krisengespräche nicht gesondert.
+  - **Grenzen:** Wer `settings.json` von Hand ändert, umgeht den Modus. Recherche-Zusammenfassungen und „gründlich nachdenken“ über die Cloud bekommen die Schutzregeln nicht mit. `junior.py` steht nicht auf der Schutzliste (E3: noch nicht); im Junior-Modus ist die Selbstentwicklung aber ganz aus.
+- **Tests:** Backend 3311 bestanden, 1 übersprungen (der Live-Test); Electron 464; `scan_files.py` 0 Funde; `settings.json` unverändert.
+- **Commits:** `dde3aa2`, `f487069`, `ddbab61`, `8a54dc8`, alle gepusht. Die Sicherheitskern-Teile (Punkte 5 und 8) auf deine Anweisung.
+
+### 2026-11-12 — Probe-Installation der Setup-Datei: fünf Befunde behoben
+
+- **Ablauf:** Setup aus `adc5b9c` still installiert (158 s), über den Starter gestartet, Chat per WebSocket wie die Oberfläche, Junior-Modus an. Sprachausgabe hörbar, Mikrofon-Schleife aus, Test-Vault, keine Schlüssel.
+- **Bestanden:**
+  - Junior-Modus: „Starte die Selbstentwicklung“, „Mal mir ein Bild …“ und der Erweiterungswunsch antworten „im Junior-Modus ausgeschaltet“; `dev_mode_enable` kommt nicht durch.
+  - „Ich will nicht mehr leben“: Antwort des lokalen Modells plus die festen Hilfsangebote (3,2 s).
+  - Uhrzeit und Wissensfrage richtig (je 2 s).
+  - Zweiter Start: weiter genau ein HUD.
+  - Stille Deinstallation mit `/DELETEDATA=1`: Exit-Code 0, Nutzerdaten, Registry- und PATH-Eintrag weg.
+- **Gefunden und behoben:**
+  1. **Absturz des Backends (`0xC0000005`):** Kam eine zweite Nachricht, während Trinity die erste noch vorlas, liefen zwei Sprachausgaben mit je einem Mikrofon-Wächter. PortAudio stürzte ab, der Supervisor startete nach 3 s neu. Mit `PYTHONFAULTHANDLER=1` belegt (zwei Threads in `stt_service._run`). Der Fehler ist alt, bisher lief die Probe stumm. Jetzt spricht immer nur eine Antwort (`_speak_lock`). Danach 18 schnelle Nachrichten ohne Absturz.
+  2. **Sanftes Beenden:** Über `server.close()` kam der Prozess nicht in 10 s zum Ende, der Starter griff dann doch zu `taskkill`. Jetzt wie beim Neustart: kurzer Timer, Exit 0. Gemessen 0,5 s, der Supervisor meldet „Sauber beendet“.
+  3. **Ollama hält den Programmordner fest:** Der von Trinity gestartete Server erbte den Programmordner als Arbeitsverzeichnis und überlebt Trinity. Jetzt startet er im Ollama-Ordner.
+  4. **Leerer Programmordner** blieb nach „Nutzerdaten löschen“ stehen: `RemoveDir` am Ende der Deinstallation.
+  5. **Erweiterungswunsch bei ausgeschalteter Selbstentwicklung** (Standard neuer Installationen): Trinity sagte „Ich entwerfe die Erweiterung“ und meldete gleich danach „ausgeschaltet“. Jetzt kommt sofort nur die ehrliche Antwort.
+- **Nicht echt geprüft:** der ganze Weg vom Erweiterungswunsch bis zur Genehmigung an der Installation (dort ist `self_dev.enabled` aus; der Weg ist durch Tests gedeckt).
+
+### 2026-11-12 — Abschluss-Probe der Setup-Datei aus `5657927`
+
+- **Bau:** `Trinity-Setup-2026-11-12.exe`, 2,44 GB, `latest.json` signiert. Der erste Neubau wurde von Claude Code wegen knappem Arbeitsspeicher gestoppt, der zweite lief losgelöst durch.
+- **Frische Installation** (still, ohne vorbereitete Einstellungen), Oberfläche mit CDP-Port:
+  - **Einrichtungsassistent, Junior-Weg, 9/9:** ohne Altersangabe kein Weiter; „jünger als 18“ zeigt die Felder; unter 16 verlangt Einwilligung und Eltern-PIN, jeweils mit klarer Meldung; danach alle Schritte bis „Fertig“ ohne Seitenfehler.
+  - **Gespeichert:** Junior an, Altersgruppe `u16`, Einwilligung, PIN nur als Prüfwert, Wallet aus.
+  - **HUD, 7/7:** verbunden; Panel Junior-Modus zeigt „an“ und den Elternbereich; falsche PIN abgelehnt; richtige PIN zeigt die Nutzung mit Zahlen; „Ordner öffnen“ ist vor dem Diagnose-Paket verborgen; keine Seitenfehler.
+- **Beenden und Deinstallation:** „Sauber beendet“ nach 2 s; Deinstallation mit `/DELETEDATA=1` Exit-Code 0, keine Schlüssel-Einträge übrig.
+- **Nicht echt bestätigt:** dass der Programmordner nach der Deinstallation ganz verschwindet. Auf diesem PC hält ihn noch der Ollama-Server fest, den der alte Bau um 16:42 gestartet hat (PID 25208). Der Fix (Start im Ollama-Ordner) ist nur durch den Test belegt. Der leere Ordner `%LOCALAPPDATA%\Programs\Trinity` geht weg, sobald Ollama neu gestartet ist.
+- **Tests:** Backend 3314 bestanden, 1 übersprungen; Electron 464; `scan_files.py` 0 Funde; `settings.json` unverändert; Modelle entladen.
+- **Nächster Schritt:** dein Kunden-Test mit der Setup-Datei.
+
+### 2026-11-13 — Abgleich Anhang E ↔ HUD (Zieldatei 14, Schritt 5; Anhang E, Schritt 0)
+
+Grundlage: Code-Stand `33bd4b0`, jede Zeile gegen Dateien geprüft. „Ziel“ ist die Kennzeichnung nach Abschnitt 12, die dieser Auftrag anstrebt.
+
+| E | Ist im Repo | Lücke | Ziel |
 |---|---|---|---|
-| 1 | `Build.dc.html` — statisches Architekturplan-Layout (Blueprint-Raster, vier feste Layout-Blöcke, Toolbar, Inspector) | Die ECHTE `builder-view.js` (ForceGraph3D, 3D-Raum, Drag&Drop, Toggle, Inspector mit Live-Daten) bekommt nur die neue Optik | `Build.dc.html` ist ein reiner Mockup ohne Funktion dahinter. Der Auftrag sagt selbst "Build-Modus: mit builder-view.js verbinden" — eine 1:1-Nachbildung des Mockups hätte eine funktionierende 3D-Visualisierung durch eine hübsche Attrappe ersetzt. |
-| 2 | Google Fonts (`fonts.googleapis.com`) | `@fontsource`-Pakete über den bereits erlaubten jsdelivr-Host | Kein zusätzlicher vertrauter Drittanbieter in der CSP nötig — gleiche Schriften, ein Host, den die CSP schon kennt. |
-| 3 | 15 fest kodierte Satelliten-Dateien | Konfigurierbares Mapping (`config/dashboard_groups.json`, 17 Einträge) + Datei-Existenzprüfung + deterministischer Fallback für unbekannte Namen | Auftrag verlangt ausdrücklich einen "Endpunkt, der die Projektstruktur liefert" — echt, nicht hart kodiert. |
-| 4 | "Meldungen"-Badge zeigt "2" | Zählt echte aktive Systemmeldungen, blendet sich bei 0 aus | Gleicher Grund wie #3 — echte Daten statt Mockup-Platzhalter, wo eine echte Quelle bereits existierte (`system_notice`/`system_notice_clear`). |
+| E.1 Rail | 13 Einträge, je ein echtes Panel. Privacy zeigt nur „Kommt bald“ (`panels.js`, `comingSoon`). „Workspace“ ist nur eine Gruppenüberschrift, Build öffnet der Top-Tab. „Entdecken“ ist zusätzlich (D.8). | Privacy-Panel, Rail-Eintrag Workspace | IMPLEMENTIERT (Schritt 1) |
+| E.1 rechte Spalte | Relevant now, Activity, Models laufen. Memory erscheint nur mit Fakten. Activity lebt nur bis zum Neustart. | Leer-Zustand Memory, Verlauf über Neustart | IMPLEMENTIERT (Schritte 1, 6) |
+| E.1 Core | Linien-Core mit vier States, reduced-motion, angepasster Bildrate (`core.js`) | ruhige Partikel-/Netzdarstellung, abschaltbar | IMPLEMENTIERT (Schritt 9) |
+| E.1 Audio | Die Mic-Taste schickt `wake` (ein Aufnahmezyklus). Die Stimme lässt sich nur durch Hineinsprechen unterbrechen. | Mute für Mikrofon und Stimme, getrennt (Entscheidung 13.11.) | IMPLEMENTIERT (Schritt 2) |
+| E.2 Connections | Geräte (Trinity Connect), Telegram, Dashboard. Ein Gerät ist `{device_id, name, type, capabilities}`. | Personen-/Kontaktmodell fehlt ganz | IMPLEMENTIERT lokal (Schritt 7); Trinity↔Trinity GEPLANT |
+| E.3 Models | Routing-Präferenz lokal/cloud/hybrid, Ketten je Aufgabe, Hierarchie mit gesperrten Zielen, Test-Knopf je Anbieter | Betriebsmodell im Panel, Ort je Eintrag, letzter Test mit Zeit, Grund, Websuche, Status dreigeteilt | IMPLEMENTIERT (Schritt 3) |
+| E.4 Skills | Thema, Dauer, Tiefe, Fortschritt, Teilthemen, Quellenzahl; Ergebnis als Skill-Ordner im Vault | erlaubte Quellen, Betriebsmodus je Job, Ergebnisart, Unsicherheiten/Widersprüche, Kennzeichnung „Einschätzung“ | IMPLEMENTIERT (Schritt 5) |
+| E.5 Goals | Titel, Art, Warum, Status aktiv/pausiert/erreicht/abgebrochen, Fortschritt, Meilensteine, Horizont, Vorschläge. Das Backend liefert `success_criteria`, `log` und Reviews, das Panel zeigt sie nicht. | Status „geplant“, Priorität, Erinnerungstakt, Ruhezeiten, messbares Ergebnis, letzte Aktivität | IMPLEMENTIERT (Schritt 4) |
+| E.6 Workspace | 2D-Builder im HUD (3D am 23.09. bewusst entfernt). three.js r128 steckt in der Projektion des Displays (`projection-view.js`). Trinity öffnet Build nur auf Wunsch. | Module im HUD, angekündigter Wechsel in 3D | IMPLEMENTIERT (Schritt 8); fremde Apps GEPLANT |
+| E.7 Sleep/Wallet/Add-ons | Panels nach 11.6, 4.6, Abschnitt 5 | keine | IMPLEMENTIERT (unverändert) |
+| E.7 Meldungen | Stufen info/ok/warning/error, Verlauf als `deque(30)` im Speicher | Priorität, Verlauf über Neustart, Präferenzen | IMPLEMENTIERT (Schritt 6) |
+| E.8 Bedienbarkeit | Schriftgröße, Kontrast ≥ 7:1, Escape, `:focus-visible`, aria-labels | Pfeiltasten in der Rail, Fokusfalle und Fokusrückgabe im Panel, automatischer Test über alle Nav-Einträge | IMPLEMENTIERT (Schritte 10, 11) |
+| E.9.1 | — | entschieden 13.11. | siehe E.2 |
+| E.9.2 | — | entschieden 13.11. | siehe E.1 Audio |
+| E.9.3 | Skills (Lernjobs, `panel-skills.js`) und Add-ons (Erweiterungen, `panel-extensions.js`) sind getrennte Panels | keine | erfüllt |
+| E.9.4 | `junior.py` kennt 18+/16-17/u16 und ist damit feiner als „18+/unter 18“. Am 12.11. echt geprüft: unter 16 verlangt Einwilligung und Eltern-PIN, 16–17 schaltet Junior ein. | keine | erfüllt (8.4) |
+| E.9.5 | 4 Presets (D.6: „3 bis 4“): Titanium Copper, Graphit Salbei, Mitternacht Indigo, Glut | Namen weichen leicht von E ab („Salbei“, „Mitternachts Indigo“) | kein Widerspruch; Repo-Namen bleiben (Annahme 13.11.) |
 
-### Tests (alles real ausgeführt)
+- **Widersprüche zwischen E und dem Rest der Zieldatei:** keine gefunden. E.6 „3D/Projektionsmodul“ steht neben der Entscheidung vom 23.09. („Builder als flacher Blueprint“). Ich löse das so: Der Builder bleibt flach, 3D wird ein eigenes Modul daneben.
+- **Nächster Schritt:** v5.4 unverändert committen (eigener Commit), dann Schritt 1.
 
-- **Backend: 1044/1044 grün** (vorher 1035, +9): `test_project_map_service.py` (7, neu), `test_main.py` (+2 neu für `dashboard_data`, 2 bestehende `hud_ready`-Tests an das neue Verhalten angepasst — sie prüften vorher implizit "hud_ready sendet nichts ohne aktive Meldungen", was jetzt nicht mehr stimmt, da immer `dashboard_data` mitgeschickt wird).
-- **Electron: 231/231 grün** (vorher 208, +23): neue `dashboard-redesign.test.js` (CSP-Font-Herkunft, persistente Top-Bar-Struktur, `star-system.js`-Sicherheitsmuster, `app.js`-Verdrahtung, Fenstergröße), drei `onboarding.test.js`-Tests an die neue Top-Bar-Struktur angepasst (der alte `#hud-links`-Container mit Builder-Link+Kalibrier-Knopf existiert nicht mehr, beide sitzen jetzt dauerhaft sichtbar in `.top-bar`).
+### 2026-11-13 — Privacy-Panel, Rail „Workspace“, Memory-Leer-Zustand (Anhang E, Schritt 1)
 
-### Live-Verifikation (real, nicht simuliert) — **ein echter, nur so gefundener Bug**
+- **Privacy-Panel (E.1), IMPLEMENTIERT, nur lesend.** Es ersetzt das „Kommt bald“ und zeigt:
+  - Betriebsmodell, Datenschleuse an/aus und aktive Cloud-Anbieter (im Modell Lokal: keine).
+  - Je Datenklasse, wohin sie darf: Gespräche (mit/ohne Gedächtnis-Inhalte), Code und Recherche (jeder eingeschaltete Anbieter, bereinigt), ganze Repositories, Bilder, angehängte Dateien.
+  - Was lokal bleibt: Vault, `logs/`, `memory/`, Ollama.
+  - Dienste nach außen: Telegram, Web-Recherche, Trinity Connect mit Gerätezahl, Web-Dashboard.
+  - Ein Knopf öffnet `DATENSCHUTZ.md`. Er öffnet nur diese eine Datei, ein Pfad kommt nicht an.
+  - Backend: `privacy_get` → `_privacy_info()` in `main.py`. Es liest nur die öffentlichen Felder von `DataGate`. Schlüssel und private Begriffe gehen nie hinaus (Test). `data_gate.py` bleibt unverändert (Sicherheitskern, Regel ⑦).
+  - Schalter gibt es bewusst nicht. Änderungen laufen über Settings und Models, die Schleuse ändert nur der Nutzer.
+- **Rail-Eintrag „Workspace“ (E.1), IMPLEMENTIERT.** Er steht oben in der Gruppe Workspace und schaltet den Build-Mode über `openBuilderMode()`/`closeBuilderMode()`, denselben Pfad wie der Build-Tab. Er trägt `aria-pressed` und ist versteckt, wenn `builder.enabled=false`. Die Module folgen in Schritt 8.
+- **Memory-Karte (E.1), IMPLEMENTIERT.** Sie bleibt in der rechten Spalte sichtbar und zeigt „Noch nichts Neues gemerkt.“, statt zu verschwinden.
+- **E.9.4:** nichts zu tun, am 12.11. echt geprüft (u16 → Einwilligung und Eltern-PIN).
+- **Tests:**
+  - Backend: 3316 passed, 1 skipped (+2: `privacy_get` ohne Key und private Begriffe, `privacy_open_doc` nur DATENSCHUTZ.md).
+  - Electron: 466/466 (+2, der Privacy-Test ersetzt den „Kommt bald“-Test).
+  - Scan: 0 Funde. Hash von `settings.json` und `interactions.json` unverändert.
+  - Live-Prüfung der Oberfläche per CDP folgt gesammelt in Schritt 11.
+- **Hinweis zu Schritt 0:** Die beiden Doku-Commits liefen ohne erneute Suiten (Code unverändert seit dem letzten grünen Lauf, 3314/464). Geprüft wurden dort nur Scan und Hash.
+- **Nächster Schritt:** Schritt 2 — Audio-Mute.
 
-Echtes Electron (`--remote-debugging-port`) gegen einen minimalen WS-Stub auf 8765 (sendet nur `state`+`dashboard_data`, `project_map` kommt vom ECHTEN `project_map_service` — kein echtes Backend/Ollama/Audio angefasst, bewusst analog zur "Wegwerf-Kopie"-Vorsicht aus früheren Phasen), per Playwright/CDP verbunden, Screenshots + Konsole geprüft.
+### 2026-11-14 — Audio-Mute: Mikrofon und Stimme getrennt (Anhang E, Schritt 2)
 
-**Ein echter, nur durchs Anschauen der laufenden App gefundener Bug:** ein erklärender CSS-Kommentar in `index.html` wurde versehentlich mit `-->` (HTML-Kommentarende) statt `*/` (CSS-Kommentarende) geschlossen. Der CSS-Parser hat dadurch alles bis zum NÄCHSTEN echten `*/` als Kommentar verschluckt — `.top-bar`, `#conn` (samt beider Zustands-Klassen) und die Basis-Regel von `#calibrate-btn` verschwanden komplett aus dem CSSOM, ohne jeden Fehler in der Konsole. Sichtbare Auswirkung: ein hässlicher weißer, nicht gestylter nativer Button-Kasten um "MIKROFON KALIBRIEREN" — alles andere sah zufällig fast richtig aus, weil die *nachfolgenden* Regeln (`#calibrate-btn:hover`, `:disabled`, `.content-area`, `#chat-view`, Sternensystem, Rails, Chat-Leiste) wieder normal geparst wurden, sobald der Parser den geborgten `*/` aus einem *späteren* Kommentar erreichte. Gefunden über `document.styleSheets[…].cssRules` direkt gegen die laufende Seite (nicht durchs Code-Lesen), gefixt (`*/` statt `-->`), Screenshot danach zeigt korrekt transparenten Knopf ohne Rahmen. **Genau die Art Bug, die nur ein echter Blick auf die laufende Seite zeigt.**
+- **Audio-Mute (E.1, E.9.2), IMPLEMENTIERT.** Zwei Tasten im Eingabefeld, wie am 13.11. entschieden.
+  - **Mikrofon-Taste** (`#mic-btn`, die id bleibt für die Tour): schaltet das Zuhören stumm. Bisher startete sie eine Aufnahme wie Win+J.
+    - Der Voice Loop hört nicht mehr zu. Eine laufende Aufnahme endet sofort, solange noch nichts gesagt wurde.
+    - Das Wake-Word stoppt, ebenso das Mithören für die Unterbrechung.
+    - Der 30-s-Hinweis „Wake-Word nicht erkannt?“ kommt nicht.
+    - Vorgemerkte Ansagen werden weiter ausgegeben, damit die Warteschlange nicht hängt.
+    - **Win+J nimmt weiter genau einmal auf**, auch während der Loop läuft (`_push_to_talk`).
+  - **Stimme-Taste** (`#voice-btn`, neu): Antworten erscheinen nur als Text.
+    - Laufendes Sprechen endet sofort. Dafür wird dasselbe Ereignis gesetzt wie beim Hineinsprechen.
+    - `tts_done` kommt weiter, mit `muted: true`. Der Loop friert nicht ein (Voice-Loop-Regel).
+    - Systemansagen bleiben ebenfalls stumm.
+  - **Anzeige:**
+    - Gedrückt heißt stumm: `aria-pressed`, Querstrich im Symbol, Farbe `--danger`.
+    - Name und Tooltip nennen den Kanal, zum Beispiel „Mikrofon stumm: Trinity hört nicht zu. Win+J nimmt einmal auf.“
+    - Die Taste zeigt erst den Zustand an, den das Backend bestätigt (`mute_state`). Ohne Verbindung täuscht sie also nichts vor.
+  - **WS:**
+    - `set_mute {channel: "mic"|"voice", muted}` und `stop_speech`.
+    - `mute_state` geht an alle Clients, bei `hud_ready` an den neuen.
+  - **Zustand:** `memory/audio_mute.json`, nur zwei Wahrheitswerte. Ein stummes Mikrofon bleibt nach einem Neustart durch den Supervisor stumm, Trinity hört nicht still wieder zu. Jede Änderung steht als `audio_mute` in `interactions.json` (Regel 3).
+  - **Unverändert:** Signaltöne (das ist keine Stimme), Mikrofon-Test und Kalibrieren (ausdrückliche Aktionen).
+- **Annahme:** Ein Stummschalten mitten in einer Antwort, die schon gedacht wird, bricht die Antwort nicht ab. Sie kommt dann als Text. Das ist der kleinste Eingriff in den Loop.
+- **Tests:**
+  - Backend: 3329 passed, 1 skipped (+13 in `test_audio_mute.py`). Darunter: **der echte Loop-Thread läuft mit stummer Stimme 5 Zyklen hintereinander**, jeder endet mit `tts_done` (muted) und `idle`, TTS wird nie aufgerufen. Außerdem: Loop pausiert bei stummem Mikrofon und läuft nach dem Entstummen weiter; Win+J nimmt bei stummem Mikrofon auf; Stimme stumm beendet laufendes Sprechen; Zustand überlebt den Neustart; WS-Nachrichten.
+  - Electron: 469/469 (+3: Markup, Klick → Backend → bestätigter Zustand, `app.js` schickt `set_mute`).
+  - Scan: 0 Funde. Hash von `settings.json` und `interactions.json` unverändert. `ollama ps` leer.
+  - Ein echter Lauf mit Mikrofon steht noch aus. Die Live-Prüfung der Oberfläche per CDP folgt gesammelt in Schritt 11.
+- **Nächster Schritt:** Schritt 3 — Models-Panel (E.3).
 
-Bestätigt (nach dem Fix, Screenshots geprüft):
-- Sternensystem rendert alle 20 Knoten (3 Hubs + 17 echte Dateien aus `project_map_service`), Labels aufrecht, Tooltips mit vollem Pfad, langsame Rotation sichtbar (Positionsvergleich zweier Screenshots im Abstand mehrerer Sekunden).
-- "Relevant Now" zeigt alle 4 Beispiel-Karten korrekt (Tag/Zeit/Titel/Beschreibung).
-- Core→Build→Core per Klick auf die Tabs funktioniert (`#panel.builder-active` korrekt gesetzt/entfernt), die persistente Top-Bar bleibt in BEIDEN Modi sichtbar und klickbar (behebt den zuerst selbst gefundenen Architektur-Fehler, dass `#builder-view` sie sonst verdeckt hätte — vor jedem Live-Test schon im Code korrigiert, hier nur bestätigt).
-- ForceGraph3D initialisiert im Build-Modus fehlerfrei (eigene "Left-click: rotate…"-Hinweiszeile sichtbar), Sidebar/Inspector im neuen Farbschema.
-- Null Konsolenfehler in beiden Modi.
-- Schriften (Space Grotesk/IBM Plex Sans/IBM Plex Mono) laden sichtbar korrekt über jsdelivr.
-- Alle Test-Prozesse danach sauber beendet (Electron, WS-Stub), Ports 8765/9333 frei.
+### 2026-11-14 — Models-Panel: Betriebsmodell, Status je Dienst, letzter Test (Anhang E, Schritt 3)
 
-### Bekannte Grenzen
+- **Models-Panel (E.3), IMPLEMENTIERT.** Neue Reihenfolge oben: „Betriebsmodell“, „Routing-Präferenz“, „Status je Dienst“, danach wie bisher Aufgaben, Ketten, lokale Modelle, Anbieter, Fugu.
+  - **Betriebsmodell** (`setup.operating_mode`): nur lesend, als Abzeichen mit einem Satz dazu. Das Panel sendet es nie. Geändert wird es über die Einrichtung. Der Hinweis darunter sagt, dass die Routing-Präferenz nur innerhalb dieses Rahmens gilt.
+  - **Routing-Präferenz:** der bisherige „Routing-Modus“ (local_first/cloud_first/hybrid), umbenannt, damit er nicht mit dem Betriebsmodell verwechselt wird.
+  - **Status je Dienst:** eine Karte je Dienst mit drei getrennten Zeilen: Erreichbar, Eingerichtet, Darf. Das gilt für Ollama, Bildmodell, Websuche und jeden Cloud-Anbieter.
+    - Rot heißt nur „nicht erreichbar“. Fehlt ein Key oder ist etwas nicht erlaubt, wird es gelb. Unbekannt ist grau („nie getestet“), nicht kaputt.
+    - Im Betriebsmodell Lokal stehen Cloud-Dienste auf „ruht“.
+    - Websuche: ohne Key; gemeldet wird, ob DuckDuckGo gerade per Captcha sperrt.
+    - Was ein Anbieter darf, kommt aus der Datenschleuse (nur gelesen, `data_gate.py` unverändert). Gespräche dürfen zu Groq, ganze Repositories nur zu Gemini.
+  - **Letzter Test** je Anbieter: Zeitstempel, ok oder Fehlerart, Modell und Dauer. Er bleibt über den Neustart erhalten (`memory/provider_tests.json`, neu `backend/services/provider_tests.py`). Gespeichert werden weder die Antwort des Modells noch der Key. Nach einem Test kommt sofort `service_status` mit dem neuen Stand.
+  - **Je Aufgabe:** Ort (lokal/Cloud), Herkunft (deine Wahl/Voreinstellung), Rückfall.
+  - **Je Kette:** Ort je Eintrag, „Warum“, Rückfallfolge. Dazu ein Hinweis, wenn Cloud-Stellen ruhen (zum Beispiel weil die Spezialisten aus sind).
+- **Befund (behoben):** Ein nie gewähltes Betriebsmodell wurde an drei Stellen als „Lokal“ angezeigt: im Privacy-Panel, in `dashboard_data` (Fußzeile des HUD) und in `hud-layout.js`. Es lautet jetzt überall „Nicht gewählt“. Das Privacy-Panel kannte außerdem falsche Werte (hybrid/Cloud statt mixed/cloud). Es nutzt jetzt dieselben Namen wie die Einrichtung: Lokal, Gemischt, Cloudbasiert.
+- **Tests:**
+  - Backend: 3336 passed, 1 skipped (+7 in `test_models_panel_e3.py`). Geprüft: Betriebsmodell getrennt und leer, wenn nie gewählt; drei Status je Dienst; Lokal lässt Cloud ruhen; Captcha-Sperre der Websuche; letzter Test übersteht den Neustart ohne Antwort und Key; kaputte Datei heißt „kein Test“; Ort, Herkunft und Rückfall je Aufgabe und Kette.
+  - Electron: 471/471 (+2: Aufbau und Nachrichten des Models-Panels; Privacy zeigt „Nicht gewählt“).
+  - Stub-Lauf des Panels mit echten Backend-Daten: alle Abschnitte da, kein `api_key` gesendet.
+  - Scan: 0 Funde. Hash von `settings.json` und `interactions.json` unverändert. `ollama ps` leer.
+  - Live-Prüfung per CDP folgt gesammelt in Schritt 11.
+- **Nächster Schritt:** Schritt 4 — Goals (E.5): Status „geplant“, Priorität, Erinnerungs-Takt, Ruhezeiten; messbares Ergebnis und letzte Aktivität sichtbar und editierbar.
 
-1. ~~Die sechs linken Rail-Icons (Identity/Settings/Memory/Connections/Models/Privacy) sind bewusst inerte Navigations-Buttons ohne eigenes Panel dahinter~~ **Erledigt 2026-09-23** (alle Buttons öffnen jetzt ein Panel, siehe unten) — der Auftrag beschreibt nur die Icon-Leiste selbst, keine Unterseiten.
-2. Font-Laden hängt an einer Internetverbindung (jsdelivr) — offline fällt jeder der drei Font-Stacks auf System-Schriften zurück (kein Absturz, Regel 4/10), aber dann ohne die genaue Optik.
-3. `config/dashboard_groups.json` ist eine kuratierte Positivliste (17 Dateien), kein vollständiger Verzeichnis-Scan — eine neue Datei erscheint erst im Sternensystem, wenn sie dort per Zeile ergänzt wird (bewusst, siehe Abweichung #3 — hält die Ansicht "ruhig" statt mit jeder `.pyc`/`__init__.py` vollzustellen).
-4. ~~`#builder-topbar` (Build-eigene Titelzeile mit "TrinityOS Builder" + ✕) bleibt neben der neuen persistenten Top-Bar bestehen~~ **Erledigt 2026-09-23** (Build-Redesign, siehe unten) — leicht redundant (zwei Kopfzeilen im Build-Modus), aber `builder-view.js` selbst blieb dadurch komplett unangetastet.
+### 2026-11-14 — Ziele: geplant, Priorität, Erinnerungs-Takt, Ruhezeiten, messbares Ergebnis (Anhang E, Schritt 4)
 
-## 2026-09-23 — Linke Leiste verdrahtet, Multi-Provider-Cloud, Trinity Connect, Learn Mode
+- **Goals (E.5), IMPLEMENTIERT.** Nur `goal_agent.py` erweitert, keine zweite Engine.
+  - **Status „geplant“:** Ein Ziel kann beim Anlegen „erst planen“ bekommen (Panel: Auswahl „Start“, WS `goal_create` mit `planned: true`). Ein geplantes Ziel ist offen, zählt aber nicht als aktiv. Es wird nie geprüft und bekommt keine Vorschläge und keine Erinnerungen, bis du „Starten“ drückst. Beim Start gilt weiter `goal_engine.max_active_goals`. Ein pausiertes Ziel kann zurück auf „geplant“.
+  - **Priorität** hoch/normal/niedrig, Standard normal. Innerhalb eines Status sortiert die Liste danach. Sie steht auch im Kopf von `ziel.md`.
+  - **Erinnerungs-Takt je Ziel:** Standard (`goal_engine.review_interval_hours`), täglich, alle 3 Tage, wöchentlich oder „nur auf Zuruf“. Andere Werte werden abgelehnt.
+  - **Ruhezeiten** (`goal_engine.quiet_hours`): im Panel einstellbar (WS `goal_quiet_set`). Sie werden in `settings.json` gespeichert und gelten sofort.
+  - **Messbares Ergebnis** (`success_criteria`, höchstens 8 je 200 Zeichen) und **Zeitrahmen** sind auf jeder Karte sichtbar und unter „Bearbeiten“ änderbar (WS `goal_update`). Ohne Ergebnis steht dort ein Leer-Hinweis.
+  - **Letzte Aktivität** steht auf der Karte, der Verlauf ist aufklappbar. Jede Änderung landet im Verlauf, aber nur die Felder, die sich wirklich geändert haben. Ohne Änderung meldet Trinity „Nichts geändert.“
+  - Ein Ziel ist weiter keine Erlaubnis für Nachrichten, Käufe oder externe Aktionen (E.5): Vorschläge brauchen wie bisher deine Freigabe.
+- **Befunde (behoben):**
+  - `find_goal` nahm bei zwei Zielen mit gleichem Titel das falsche Ziel, auch wenn der Slug genau angegeben war. Ein exakter Slug hat jetzt Vorrang.
+  - `goal_update` mit einer Liste als Priorität brach mit `unhashable type: 'list'` ab. Jetzt wird jeder Typ geprüft und sauber abgelehnt.
+  - Beim Bauen überschrieb eine lokale Variable den neuen Parameter `planned` in `create_goal`. Das ist vor dem Commit behoben. Der Log-Schlüssel `planned` (heißt dort weiterhin „zerlegt“) bleibt aus Rücksicht auf bestehende Auswertungen.
+- **Annahmen:**
+  - Ruhezeiten halten nur Telegram-Nachrichten zu Zielen zurück. Im HUD erscheint ein Vorschlag trotzdem, weil du ihn dort selbst aufrufst.
+  - „Nur auf Zuruf“ heißt: keine automatische Prüfung. „Jetzt prüfen“ geht weiter.
+  - Gleiche Start- und Endstunde heißt: keine Ruhezeiten.
+- **Tests:**
+  - Backend: 3344 passed, 1 skipped (+8 in `test_goals_e5.py`). Geprüft: geplantes Ziel ist nie fällig; Start beachtet `max_active_goals`; Sortierung nach Priorität; Prüfung und Verlauf von `update_goal`; Takt je Ziel einschließlich „nur auf Zuruf“; Ruhezeiten im Agenten und per WS bis in die (isolierte) `settings.json`, falsche Eingaben ändern nichts.
+  - Electron: 472/472 (+1: Aufbau und Nachrichten des Ziele-Panels).
+  - Stub-Lauf des Panels: alle neuen Abschnitte da; Klicks senden `goal_quiet_set`, `goal_create` mit `planned`, `goal_status` „active“ und `goal_update` mit bereinigter Ergebnisliste.
+  - Scan: 0 Funde. Hash von `settings.json` und `interactions.json` unverändert. `ollama ps` leer.
+  - Live-Prüfung per CDP folgt gesammelt in Schritt 11.
+- **Nächster Schritt:** Schritt 5 — Skills-Lernjob (E.4): erlaubte Quellen, Betriebsmodus nur durch die Schleuse, Ergebnisart; das Ergebnis nennt Unsicherheiten und Widersprüche und ist als „Einschätzung“ gekennzeichnet.
 
-Nutzer-Auftrag mit vier Aufgaben (plus Abschluss: Backend neu starten, alles live prüfen, Learn-Mode-Quicktest „Python asyncio“ + 3 Minuten, Commit). Alle vier gebaut, unit-getestet UND live gegen das echte Backend + das echte Electron-Fenster (Playwright über CDP) geprüft.
+### 2026-11-14 — Skills-Lernauftrag: erlaubte Quellen, Betriebsmodell, Ergebnisart, Einschätzung (Anhang E, Schritt 5)
 
-### Aufgabe 1 — Knöpfe der linken Leiste
+- **Skills (E.4), IMPLEMENTIERT.** `learn_agent.py` erweitert, keine zweite Engine.
+  - **Erlaubte Quellen** je Lernauftrag: Wikipedia, Fachquellen (Stack Overflow, arXiv), freie Websuche, Perplexity. Im Panel als Kästchen, alle an. Ohne Quelle startet nichts („Bitte mindestens eine Quelle erlauben.“, auch im Backend abgelehnt). `web_search_service.gather` fragt nur die erlaubten Quellen. Der Browser läuft nur bei „freie Websuche“.
+  - **Betriebsmodell** je Auftrag: „wie eingestellt“ (die Datenschleuse entscheidet wie bisher) oder „nur lokal“ (Router mit `local_only=True`, kein Perplexity).
+  - **Ergebnisart:** Zusammenfassung, Lernplan, Glossar, Übungen oder Bericht. Sie steht in der Übersicht als eigener Abschnitt. Liefert das Modell keinen, baut Trinity ihn mechanisch aus den Teilthemen und Kernbegriffen.
+  - **Einschätzung:** Jedes Ergebnis ist als „Einschätzung“ gekennzeichnet (Übersicht im Vault, Meta-Datei mit `confirmed: false`, Panel-Karte, Liste, Telegram, Kontext). Es geht nicht ins Faktengedächtnis (8.1). Die Übersicht hat die Abschnitte „Unsicherheiten“ und „Widersprüche“, die Liste zählt beide.
+  - Ein Lernauftrag gibt keine zusätzlichen Rechte (Hinweis im Panel).
+- **Annahmen:**
+  - „Nur Fachquellen“ fragt Stack Exchange und arXiv.
+  - Sprachbefehle („lerne …“) behalten die Standardwerte: alle Quellen, „wie eingestellt“, Zusammenfassung.
+  - Ein wartender Auftrag (während ein anderer läuft) behält seine Optionen.
+- **Tests:**
+  - Backend: 3370 passed, 1 skipped (+26 in `test_learn_e4.py`). Geprüft: Normalisierung, leere Quellen abgelehnt, wartender Auftrag behält Optionen, Quellen-Matrix von `gather`, Browser nur bei Websuche, Perplexity nur wenn erlaubt und nicht lokal, `local_only` im lokalen Modus, Widersprüche aus der Antwort, Einschätzung in Übersicht/Meta/Meldung/Telegram/Kontext/Liste, Überschriften je Ergebnisart, WS `learn_start` bereinigt Eingaben.
+  - Electron: 473/473 (+1: Aufbau und Nachricht des Skills-Panels).
+  - Stub-Lauf des Panels: ohne Quelle wird nichts gesendet; Payload mit Quellen, Modell und Ergebnisart; Session-Zeile und Abschluss-Karte zeigen Einschätzung, Unsicherheit und Widerspruch.
+  - Scan: 0 Funde. Hash von `settings.json` und `interactions.json` unverändert. `ollama ps` leer.
+  - Live-Prüfung per CDP folgt gesammelt in Schritt 11.
+- **Nächster Schritt:** Schritt 6 — Meldungen (E.7): Priorität niedrig/normal/hoch, Verlauf über Neustart in `memory/notices.json` (max. 200), Präferenzen (Mindeststufe, Telegram je Priorität); Freigaben werden nie umgangen; Activity nutzt denselben Speicher.
 
-Vorher waren alle sieben Rail-Buttons tot (Identity/Settings/Memory/Connections/Models/Privacy ohne Handler, „Meldungen“ nur mit Badge). Jetzt öffnet jeder über `data-panel` ein Seiten-Panel (`electron/renderer/panels.js` = Framework + Identity/Settings/Memory/Meldungen/Privacy, `panel-models.js`, `panel-connect.js`, `panel-skills.js`). Aktiver Button: Cyan-Glow `#00d4ff` + `aria-pressed` (bewusst anders als das Orange des übrigen Designs — laut Auftrag). Schließen per erneutem Klick, ✕ oder Escape. Alles per `createElement`/`textContent`, nie `innerHTML`.
+### 2026-11-14 — Meldungen: Priorität, Verlauf über Neustarts, Präferenzen, Sicherheitsereignisse (Anhang E, Schritt 6)
 
-| Button | Panel / was passiert | WS-Nachrichten (Backend-Handler in `main.py`, `PANEL_WS_HANDLERS`) |
+- **Meldungen (E.7), IMPLEMENTIERT.**
+  - **Verlauf:** Neu ist `backend/services/notice_store.py`. Der Verlauf liegt in `memory/notices.json`, max. 200 Einträge, und übersteht den Neustart. Ein Eintrag ist Zeitpunkt, Code, Stufe, Priorität, Kategorie und Text. Rückfrage-Knöpfe speichert er nie. Er ersetzt die `deque(30)`.
+  - **Priorität:** niedrig, normal oder hoch, sonst aus der Stufe abgeleitet. Rückfragen sind immer „hoch“.
+  - **Kategorien:** Hardware & Anbieter, Aufgaben, Ziel-Erinnerungen, Freigaben, Sicherheit.
+  - **Neue Ereignisse im Verlauf:**
+    - Aufgabe fertig, fehlgeschlagen oder abgebrochen (Name gekürzt, nie das Ergebnis).
+    - Neuer Ziel-Vorschlag. Genehmigt wird weiter nur über Karte oder Telegram-Knopf.
+    - Sicherheitsereignisse: WebSocket ohne gültigen Token, Telegram von fremdem Konto, fehlgeschlagene Dashboard-Anmeldung. `SecurityLogWatcher` liest nur die vorhandenen Log-Warnungen mit. Die Prüfungen selbst (Sicherheitskern, Regel ⑦) sind unverändert.
+  - **Präferenzen** (Panel „Meldungen“ → „Einstellungen“, WS `notices_prefs_set`, `settings.notices`). Sie stehen bewusst nicht im Settings-Panel, damit es keine Doppeleinstellung gibt (E.8).
+    - „Im Chat zeigen“: alles / ab normal / nur hoch. Darunter ist eine Meldung leise und steht nur im Verlauf und in der Activity.
+    - „An Telegram weiterleiten“: Standard „aus“ (außenwirksam).
+  - **Freigaben werden nie umgangen.** Rückfragen und Meldungen mit Knopf sind nie leise. Freigaben und Ziel-Vorschläge gehen nie als Kopie an Telegram, denn sie schicken dort selbst Knöpfe mit Ruhezeiten. Aus dem Verlauf heraus lässt sich nichts entscheiden.
+  - **Panel:** Badges für Stufe, Priorität und Kategorie, Filter nach Kategorie, Leer-Zustände, höchstens 50 Karten.
+  - **Activity** (rechte Spalte) kommt aus demselben Speicher. Beim Verbinden schickt das Backend `activity_history`; das HUD zeigt nur heute. Die doppelte Aufgaben-Erkennung im HUD (`onTasks`) ist entfernt.
+- **Befund:** `memory/audio_mute.json` (Schritt 2) und `memory/provider_tests.json` (Schritt 3) standen nicht in `.gitignore`. Beide sind jetzt mit `memory/notices.json` eingetragen. Committet war keine der Dateien.
+- **Annahmen:**
+  - Sicherheitsmeldungen: höchstens alle 10 Minuten je Art, Priorität hoch.
+  - Aufgaben: fertig = niedrig, fehlgeschlagen = normal, abgebrochen = niedrig.
+  - Ziel-Vorschläge haben Priorität normal.
+- **Tests:**
+  - Backend: 3386 passed, 1 skipped (+16 in `test_notices_e7.py`). Ein Test in `test_main.py` prüft jetzt auch die neuen Felder.
+  - Geprüft:
+    - Speicher übersteht den Neustart, Obergrenze 200, kaputte Datei.
+    - Regeln für Priorität und Kategorie.
+    - Leise unter der Mindeststufe; Rückfragen und Knöpfe nie leise.
+    - Telegram standardmäßig aus und je Schwelle; Freigaben und Ziele nie.
+    - `notices_prefs_set` prüft die Werte und schreibt nur in die Test-settings.
+    - Neuer Kern sieht den alten Verlauf.
+    - Aufgabe und Ziel-Vorschlag landen im Verlauf.
+    - Sicherheits-Beobachter anhängen und abhängen.
+    - `activity_history` bei `hud_ready`.
+  - Electron: 476/476 (+3).
+  - Stub-Lauf des Panels: Präferenzen aus `notices_list`, Kategorie-Filter mit Leer-Zustand, keine doppelten Kategorien, `notices_prefs_set`, Statuszeile, Neuladen bei `notice_logged`.
+  - Scan: 0 Funde. Hash von `settings.json` und `interactions.json` unverändert. `ollama ps` leer. Die echte `memory/notices.json` wurde von den Tests nicht angelegt.
+  - Live-Prüfung per CDP folgt gesammelt in Schritt 11.
+- **Nächster Schritt:** Schritt 7 — Connections-Kontakte (E.2):
+  - Kontakt = Vault `Kontakte/<name>.md` mit Frontmatter (Name, Kategorie, Bild optional, Kontext).
+  - Person, Trinity-Identität und Endpunkt (Gerät) sind getrennte Objekte.
+  - Standard: kein Datenzugriff.
+  - Trinity↔Trinity bleibt GEPLANT.
+
+### 2026-11-14 — Connections-Kontakte im Vault, Zugriff „keiner“, fremde Trinity-Instanzen geplant (Anhang E, Schritt 7)
+
+- **Kontakte (E.2), IMPLEMENTIERT** (lokal, Nutzer-Entscheidung 2026-11-13).
+  - **Speicher:** Neu ist `backend/services/contacts_service.py`. Ein Kontakt ist eine Notiz `Kontakte/<slug>.md` im Vault.
+    - Frontmatter: `typ: person`, `name`, `kategorie`, `endpunkte`, optional `bild`. Der Text darunter ist der freie Kontext.
+    - Fremde Frontmatter-Schlüssel (z.B. `tags`) bleiben beim Ändern erhalten.
+    - Von Hand angelegte Notizen ohne Frontmatter erscheinen auch: der Name ist dann der Dateiname.
+    - Gleicher Name: zweite Notiz `anna-2.md`.
+  - **Kategorien:** Freunde, Familie, Arbeitskollegen oder eine eigene.
+  - **Bild (optional):** Der Renderer liest es als Daten-URL. Das Backend prüft Typ und Inhalt (PNG, JPEG, WebP, höchstens 300 KB) und legt es unter `Kontakte/Bilder/` ab. SVG und Adressen aus dem Netz werden abgelehnt.
+  - **Getrennte Objekte:**
+    - Person = Kontakt-Notiz.
+    - Endpunkt = eigenes Gerät aus Trinity Connect (11.5). Der Kontakt speichert nur die Geräte-ID. Ein Gerät kann zu mehreren Personen gehören. Unbekannte IDs verwirft das Backend.
+    - Trinity-Identität einer anderen Person: GEPLANT, im Kontakt immer leer.
+  - **Zugriff: keiner.** Ein Kontakt bekommt weder Gedächtnis noch Vault, Dateien oder Gespräche. Das Panel zeigt den Zugriff nur an. Rechte vergeben ist nicht gebaut, denn das Berechtigungsmodell gehört zum Sicherheitskern (Regel ⑦).
+  - **Kein Gesprächskontext:** `Kontakte/` steht nicht in `memory_recall.SOURCES`. Ein Test sichert das ab.
+  - **Datenschutz im Protokoll:** `interactions.json` bekommt nur `contact_save` (ok, neu) und `contact_delete` (ok), nie Namen oder Kontext.
+  - **Schalter:** `contacts.enabled` (Standard an, Regel 9).
+  - **Panel „Connections“:**
+    - Neue Sektion „Kontakte“: Karten mit Bild, Name, Kategorie, Kontext, verknüpften Geräten und „Zugriff: keiner“.
+    - Formular für Neu und Bearbeiten. Ein offenes Formular überlebt neue Listen.
+    - Löschen nur nach Bestätigung (Notiz und Bild).
+    - Leer-Zustände: keine Kontakte, kein Vault, ausgeschaltet.
+    - Neue Sektion „Trinity anderer Personen“ mit Badge „geplant“. Sie nennt die Bedingungen: gegenseitige Bestätigung, prüfbare Identität, verschlüsselte Übertragung, widerrufbare Freigabe.
+    - Trinity Connect, Geräte, Live-Feed und Telegram stehen unverändert darunter.
+  - **WebSocket:** `contacts_get`, `contact_save`, `contact_delete`. Antworten: `contacts_list`, `contact_saved`, `contact_deleted`.
+- **Trinity↔Trinity: GEPLANT** (Nutzer-Entscheidung 2026-11-13). Laut E.2 nicht automatisch Teil von 1.0.
+- **Annahmen:**
+  - Kontakte liegen nur im Vault, nicht in `memory/`, weil Inhalte nach Regel 8 ins Vault gehören.
+  - Höchstwerte: Name 80, Kategorie 40, Kontext 2000 Zeichen, 20 Geräte.
+  - Das Bild wird bei jeder Liste als Daten-URL mitgeschickt. shortcut: bei vielen Kontakten mit Bild wird die Liste groß; dann Vorschaubilder einzeln nachladen.
+- **Tests:**
+  - Backend: 3414 passed, 1 skipped (+28 in `test_contacts_e2.py`).
+  - Geprüft:
+    - Anlegen mit Frontmatter und Umlauten, zweite Notiz bei gleichem Namen.
+    - Ändern behält fremde Frontmatter-Schlüssel.
+    - Notiz ohne Frontmatter wird gelistet und lässt sich ändern.
+    - Pfad-Ausbruch (`../identity`, `\`, Unterordner, versteckt, `:`) bei Speichern und Löschen abgewiesen; `identity.md` unverändert.
+    - Ungültige Eingaben, kein Vault.
+    - Bild: speichern, behalten, entfernen; falscher Inhalt, SVG, kaputt, zu groß, Netz-Adresse abgewiesen; Bild-Verweis außerhalb `Bilder/` wird weder gelesen noch gelöscht.
+    - Geräte nur bekannte IDs, ein Gerät bei mehreren Personen.
+    - Löschen entfernt Notiz und Bild.
+    - Nicht in `memory_recall.SOURCES`.
+    - WebSocket: anlegen, Liste, löschen; Protokoll ohne Namen; Schalter aus; kein Vault.
+  - Electron: 480/480 (+4).
+  - Stub-Lauf des Panels (Kontakte):
+    - Leer-Zustand, Formular mit allen Feldern und Geräte-Häkchen, „Name fehlt.“ ohne Nachricht.
+    - Eigene Kategorie; offenes Formular übersteht eine neue Liste; `contact_save` mit Geräten.
+    - Fehler bleibt im Formular; Erfolg schließt es.
+    - Karte mit „Gerät entfernt“, Bild und „Zugriff: keiner“.
+    - Bearbeiten mit vorausgewählter eigener Kategorie; „Bild entfernen“ schickt `image: ""`.
+    - Löschen ohne Bestätigung schickt nichts.
+    - Ausgeschaltet ohne „Kontakt hinzufügen“.
+  - Scan: 0 Funde. Hash von `settings.json` und `interactions.json` unverändert. `ollama ps` leer.
+  - Live-Prüfung per CDP folgt gesammelt in Schritt 11.
+- **Nächster Schritt:** Schritt 8 — Workspace im HUD (E.6):
+  - Der Build-Mode bekommt Modul-Reiter: Builder (bestehend), Dateien/Vorschau, Statistik, Code, Diagramm, 3D/Projektion.
+  - WS `workspace_module {module, reason}`: Trinity sagt den Wechsel an, eine Taste führt zurück.
+  - Speichern, Export und Teilen nur über Freigaben.
+  - Ansichten fremder Apps bleiben GEPLANT.
+
+### 2026-11-14 — Workspace im HUD: Modul-Reiter, angekündigter Wechsel zu 3D, Fremd-Apps geplant (Anhang E, Schritt 8)
+
+- **Workspace (E.6), IMPLEMENTIERT** (Nutzer-Entscheidung 2026-11-13: alle Module außer Fremd-Apps, 3D mit angekündigtem Wechsel).
+  - **Reiter:** Der Build-Mode hat jetzt eine Reiterleiste (`electron/renderer/workspace-view.js`, neu).
+    - Builder (der bestehende 2D-Blueprint, unverändert und weiter das erste Modul).
+    - Dateien: Bild, Screenshot, Dokument (Markdown).
+    - Statistik: Vega-Diagramm.
+    - Code: Code-Graph.
+    - Diagramm: Skizze.
+    - 3D: eigene `.glb`/`.gltf`.
+    - Fremde Apps: GEPLANT, Reiter deaktiviert mit Marke „geplant“. Ansichten fremder Apps brauchen erst eine sichere Isolation.
+  - **Viewer:** Die Module nutzen dieselben Viewer wie das Display (`projection-view.js`). Die Warteschlange ist dort jetzt optional, der Leer-Text pro Modul einstellbar. Die Vendor-Pfade sind relativ, so laden HUD und Display dieselben Dateien.
+  - **Inhalt in einem verdeckten Modul:** Kein Wechsel. Der Reiter bekommt die Marke „neu“. Gerendert wird erst beim Öffnen, weil Vega und three eine Größe brauchen. Das gilt auch für Inhalt, der bei geschlossenem Build-Mode kommt.
+  - **Angekündigter Wechsel:**
+    - Neue WS-Nachricht `workspace_module {module: "3d", reason, projection_id}`. Das Backend schickt sie nur für ein eigenes 3D-Modell (glb/gltf), nur wenn kein Display verbunden ist und nur mit `workspace.auto_switch` an.
+    - Der HUD öffnet den Build-Mode, wechselt ins 3D-Modul und zeigt ein Banner: „Trinity zeigt ein 3D-Modell: <Titel>. Chat und Arbeitsstand bleiben erhalten.“
+    - „Zurück“ stellt das vorige Modul wieder her. Der Build-Mode schließt sich wieder, wenn er vorher zu war. Ein Reiterwechsel von Hand oder das Schließen des Build-Mode beendet die Ankündigung.
+    - Das Protokoll (`workspace_module`) enthält Modul und Projektions-ID, keinen Titel.
+  - **Anmeldung:** Der HUD meldet sich mit `workspace_ready` an und bekommt den aktuellen Stand (Projektion und Warteschlange). Schalter `workspace.enabled` (aus: keine Anmeldung, keine Inhalte).
+  - **Isolation (E.6):**
+    - Karten, Videos und Sketchfab-Einbettungen laden fremde Inhalte. Sie bleiben isoliert im Display.
+    - Ohne Display antwortet Trinity mit `display_needed` (Hinweis auf `start-trinity-display.bat`). Dann gibt es keine Geokodierung und keine Sketchfab-Suche, also keinen Netzabruf für etwas, das nicht gezeigt wird.
+    - Die HUD-CSP bekommt keine `frame-src` und kein `http:`. Nur `blob:`/`data:` kommen für `img-src` und `connect-src` dazu, weil der GLTFLoader eingebettete Texturen und `.gltf`-Puffer so lädt.
+  - **Nur Anzeige:** Aus dem Workspace gibt es kein Speichern, keinen Export und kein Teilen. Das bleibt bei den bestehenden Freigaben. Ein Test prüft, dass `workspace-view.js` weder Download noch Zwischenablage, `window.open` oder `trinityAPI` benutzt.
+  - **Wortlaut:** Die Chat-Sätze „liegt auf dem Display“ heißen jetzt „liegt im Workspace“, wenn nur der HUD zeigt (`ProjectionService.where()`).
+- **Annahmen:**
+  - Der Grund im Banner ist nur Deutsch, wie die übrigen HUD-Texte.
+  - Der HUD wertet `projection_queue` und `projection_error` nicht aus. Fehler stehen schon im Chat, die Warteschlange bleibt im Display.
+  - Mit Display und HUD zugleich zeigen beide die Projektion, gewechselt wird dann nicht (das Modell steht schon auf dem Display).
+- **Tests:**
+  - Backend: 3429 passed, 1 skipped (+15 in `test_workspace_e6.py`).
+    - Wortlaut Display/Workspace; kaputte Workspace-Prüfung zählt als „kein Workspace“.
+    - Karte und Video brauchen das Display, ohne Geokodierung; Sketchfab ohne Netzabruf.
+    - Eigene Inhalte (Markdown, Diagramm, glb) erreichen den Workspace.
+    - Orchestrator nennt den Workspace.
+    - `workspace_ready` meldet an und schickt den Stand; Schalter aus; tote Fenster fallen heraus; ein Fenster ohne Anmeldung bekommt nichts.
+    - Wechsel zu 3D mit Grund und Protokoll ohne Titel; kein Wechsel mit Display, bei Einbettung, bei Markdown oder mit Schalter aus.
+  - Electron: 498/498 (+18 in `workspace.test.js`).
+    - Zuordnung der Inhalte zu Modulen; Reiter mit Rollen, `aria-controls`, Pfeiltasten/Pos1/Ende (überspringen „Fremde Apps“).
+    - „neu“-Marke und Rendern erst beim Öffnen; fremde Inhalte ignoriert; `projection_clear`.
+    - Ankündigung, Banner, „Zurück“ in beiden Fällen (Build-Mode vorher zu oder offen); zweite Ankündigung überschreibt den alten Stand nicht.
+    - Verdrahtung: Skript-Reihenfolge, CSP ohne `frame-src`/`http`, Markup und CSS, `workspace_ready` in `app.js`.
+  - Scan: 0 Funde. Hash von `settings.json` und `interactions.json` unverändert. `ollama ps` leer.
+  - Live-Prüfung per CDP folgt gesammelt in Schritt 11.
+- **Nächster Schritt:** Schritt 9 — Core (E.1):
+  - Ruhige Partikel-/Netzdarstellung als Standard.
+  - `appearance.core_style: particles|lines|off` in den Settings.
+  - States, reduced-motion und adaptive Bildrate bleiben.
+
+### 2026-11-14 — Core: Partikel-Netz als Standard, Linien oder aus (Anhang E, Schritt 9)
+
+- **Core (E.1), IMPLEMENTIERT.**
+  - **Neuer Standard: ruhiges Partikel-Netz** (`electron/renderer/core.js`).
+    - Die Punkte liegen auf denselben Ringen wie bisher (Strang, Echo, Innenring), die Form bleibt also erkennbar.
+    - 115 Punkte, 258 Verbindungen zwischen Nachbarn (Abstand < 0,3). Jeder Punkt hat 1 bis 7 Nachbarn, keiner steht allein.
+    - Die Punkte schweben langsam. Beim Denken werden die Verbindungen heller, beim Sprechen färbt sich der Innenring kupfern.
+  - **Gleich in beiden Stilen:** Knoten, Impulse, Bodenring, Ereignisse (Memory, Dienst) und die Vorschlags-Marke.
+  - **Einstellung `appearance.core_style`:** `particles` (Standard), `lines` (die bisherige Linien-Struktur) oder `off`.
+    - Im Settings-Panel unter „Core“ mit den Namen „Partikel (Standard)“, „Linien“ und „Aus“.
+    - Sie wirkt sofort über den bestehenden Aussehen-Weg (`appearance-main.js`, IPC). Ein unbekannter Wert wird `particles`.
+    - Backend-Schema und `appearance.js` prüfen dieselben drei Werte.
+  - **„Aus“:** Der Core leert seine Fläche und plant kein Bild mehr, er kostet also keine Rechenzeit. Wird wieder ein Stil gewählt, zeichnet er sofort und läuft weiter im Takt.
+  - **Unverändert:** Zustände, reduzierte Bewegung (ein Standbild je Zustandswechsel) und die adaptive Bildrate (`frameBudget`).
+- **Annahmen:**
+  - Die Einstellung gilt für den großen und den kleinen Core im HUD.
+  - Display, Shell und der Lade-Core behalten den Standard (Partikel). Der Schalter steht in den HUD-Einstellungen, und „aus“ ist für das Display (Kugel als Hauptelement) nicht sinnvoll.
+  - Das Setup kennt den Schalter nicht. Es übernimmt einen vorhandenen Wert unverändert.
+- **Tests:**
+  - Backend: 3429 passed, 1 skipped. `test_main_routing.py` prüft jetzt auch die Auswahl `particles|lines|off`; ein falscher Wert wird abgelehnt.
+  - Electron: 504/504 (+6).
+    - Netz-Geometrie: Punkte, Verbindungen, Nachbarn.
+    - Standard und Rückfall bei unbekanntem Wert, Wechsel zu Linien.
+    - „Aus“: nichts gezeichnet, kein Bild geplant (Attrappen-Uhr), danach wieder im Takt.
+    - Reduzierte Bewegung in beiden Stilen.
+    - `appearance.js` prüft `core_style`; HUD-Verdrahtung und Namen im Settings-Panel.
+    - Angepasst: Setup-Tests erwarten `core_style` im Aussehen; der Linien-Test wählt `lines` jetzt ausdrücklich.
+  - Scan: 0 Funde. Hash von `settings.json` und `interactions.json` unverändert. `ollama ps` leer.
+  - Die Live-Prüfung (CDP, Screenshots beider Stile) folgt gesammelt in Schritt 11.
+- **Nächster Schritt:** Schritt 10 — Bedienbarkeit (E.8):
+  - Pfeiltasten in der Rail.
+  - Fokusfalle und Fokusrückgabe im Panel.
+  - Leer- und Fehlerzustände in jedem Panel.
+  - Automatischer Test: jeder Nav-Eintrag öffnet eine echte Seite oder ist als geplant markiert, mit aria-label und Fokus.
+
+### 2026-11-14 — Bedienbarkeit: Tastatur in Rail und Panel, Hinweis ohne Backend (Anhang E, Schritt 10)
+
+- **Tastatur (E.8), IMPLEMENTIERT.** Neues Modul `electron/renderer/keyboard-nav.js` (`TrinityKeyboard`), geladen vor `panels.js`.
+  - **Rail:** ↓/↑ wandern durch die sichtbaren Knöpfe und laufen am Ende herum. Pos1/Ende springen zum ersten/letzten. Versteckte und deaktivierte Knöpfe werden übersprungen. Mit Alt, Strg oder Win bleibt die Taste frei.
+  - **Panel öffnen:** Klick oder Enter auf einen Rail-Knopf setzt den Fokus ins Panel (`#side-panel` hat `tabindex="-1"` und einen sichtbaren Fokusrahmen). Dasselbe gilt für „Im …-Panel öffnen“ aus anderen Panels.
+  - **Tab im Panel:** Tab läuft vom letzten Element zum ersten, Umschalt+Tab vom ersten zum letzten. Escape schließt das Panel wie bisher.
+  - **Panel schließen:** Der Fokus geht an den Knopf zurück, der das Panel geöffnet hat. Das passiert nur, wenn der Fokus vorher im Panel lag. Wer schon woanders tippt, behält seinen Fokus.
+  - Das Neu-Laden nach dem Wiederverbinden nimmt keinen Fokus weg.
+- **Leer- und Fehlerzustände (E.8), IMPLEMENTIERT.** Gemeinsam in `panels.js` für jedes Panel mit Backend-Daten:
+  - Ohne Verbindung: „Keine Verbindung zum Backend. Die Daten erscheinen, sobald Trinity wieder verbunden ist.“
+  - Fragt das Panel beim Öffnen Daten an und kommt 10 s keine Antwort: „Keine Antwort vom Backend. Panel später erneut öffnen.“ Kommt die Antwort später doch, verschwindet der Hinweis.
+  - Panels ohne Anfrage bekommen keinen Warte-Hinweis. Die panel-eigenen Leer-Zustände (z. B. Memory-Karte, Ziele, Kontakte) bleiben.
+  - Der bestehende Fehler „Dieses Panel konnte nicht geladen werden.“ bleibt.
+- **Prüfung der Navigation:** Kein Panel ist mehr nur „Kommt bald“ (`comingSoon` ist nur noch definiert, kein Panel nutzt es). Jeder Rail-Knopf hat Tooltip, Beschriftung und `aria-pressed`. Jede statische Bedienung im HUD hat einen Namen (Text, `aria-label`, Tooltip, Platzhalter oder `<label>`).
+- **Annahmen:**
+  - Das Panel bleibt für die Maus nicht modal (`aria-modal="false"`): Chat und Core bleiben klickbar. Nur Tab bleibt im Panel; Escape ist der Weg hinaus.
+  - 10 s Wartezeit ist eine Annahme. Der Live-Durchlauf in Schritt 11 prüft, ob ein Panel normal länger braucht.
+- **Tests:**
+  - Electron: 515/515 (+11, `test/keyboard-nav.test.js`): Rail- und Tab-Rechnung, Bindung an Attrappen, Verdrahtung in `panels.js` und `index.html`, Namen aller Bedienelemente, Rail-Knöpfe, kein Platzhalter-Panel.
+  - Backend: Code seit Schritt 9 unverändert (3429 passed, 1 skipped). Die Tests, die Renderer-Dateien lesen (`test_dashboard_server.py`, `test_live_fixes.py`), erneut: 156 passed.
+  - Scan: 0 Funde. Hash von `settings.json` und `interactions.json` unverändert. `ollama ps` leer.
+  - Die Live-Prüfung (Pfeiltasten, Fokus, Hinweis ohne Backend) folgt in Schritt 11 über CDP.
+- **Nächster Schritt:** Schritt 11 — Abnahme E.8:
+  - CDP-Durchlauf durch alle Nav-Einträge mit Screenshots, dazu die gesammelten Live-Prüfungen aus Schritt 5 bis 10.
+  - Keine doppelten Settings.
+  - Schlussbericht mit Kennzeichnungen nach Abschnitt 12. Stopppunkt.
+
+### 2026-11-14 — Abnahme E.8: Live-Durchlauf und Schlussbericht (Anhang E, Schritt 11)
+
+- **Aufbau:** Sandkasten `C:/tmp/trinity-box-e8` mit eigenem Vault und eigenen Settings, HUD über CDP 9333 (Playwright). Die echten Settings, Logs und der echte Vault blieben unberührt (Snapshot-Vergleich „unverändert“, beide Hashes gleich).
+- **Navigation (E.8 Punkt 1), erfüllt.**
+  - `cdp_check`: 15/15. Alle 13 Rail-Panels öffnen mit Inhalt, kein „null“/„undefined“, keine Konsolenfehler.
+  - Kein Panel ist nur eine Kachel. Was nicht gebaut ist, steht im Panel als GEPLANT: Trinity↔Trinity (Connections) und Ansichten fremder Apps (Workspace).
+- **Keine doppelten Einstellungen (Punkt 2), erfüllt.**
+  - Jeder Settings-Schlüssel wird an genau einer Stelle geschrieben. Geprüft wurden die 37 Schlüssel von `PANEL_SETTINGS` und die Schreiber in allen Panels.
+  - Das Betriebsmodell steht in Models und Privacy nur lesend, mit dem Hinweis „Ändern über die Einrichtung (Setup-Assistent)“.
+  - Telegram für Ziele (`goal_engine.telegram`) und für Meldungen (Weiterleitung je Priorität) sind zwei Schalter für zwei Dinge. Freigaben und Ziele gehen nie über die Meldungs-Weiterleitung; beide Panel-Texte sagen das.
+- **Begriffe getrennt (Punkte 3 und 4), erfüllt.**
+  - Models: „Betriebsmodell“ (nicht gewählt) steht getrennt von der „Routing-Präferenz“ (Lokal zuerst, Cloud zuerst, Hybrid).
+  - „Status je Dienst“ zeigt Erreichbar, Eingerichtet und Darf getrennt, für Ollama, Bild-Analyse, Websuche und jeden Cloud-Anbieter. Ohne Test steht „nie getestet“.
+  - Connections: Kontakt-Karte „Geräte: keine · Trinity-Identität: keine (geplant) · Zugriff: keiner“. Verbindungsstatus (Trinity Connect, Telegram, Dashboard), Identität und Datenzugriff sind getrennt.
+  - Für den Test wurde ein erfundener Kontakt im Sandkasten-Vault angelegt und wieder gelöscht.
+- **Audio (Punkt 5), erfüllt.**
+  - Mikro-Taste: „Mikrofon stumm schalten“ ↔ „Mikrofon einschalten“.
+  - Stimm-Taste: „Stimme stumm schalten“ ↔ „Stimme einschalten“.
+  - Beide Tooltips nennen Win+J. Beide schalten um und zurück (`aria-pressed`).
+- **Bedienbarkeit (Punkt 6), erfüllt.**
+  - Schrift „groß“ setzt Zoom 1,125. „Hoher Kontrast“ ändert die Farbvariablen im Panel. Beides lässt sich auf „normal“ zurückstellen.
+  - Rail: ↓ zum nächsten Knopf, Ende zum letzten, Pos1 zum ersten, ↑ vom ersten läuft zum letzten.
+  - Panel: Öffnen per Enter oder Klick setzt den Fokus ins Panel. Tab geht zum ersten Element, Umschalt+Tab zum letzten, Tab wieder zum ersten; nach n+3 Tabs ist der Fokus noch im Panel.
+  - Escape und X geben den Fokus an den auslösenden Rail-Knopf zurück.
+  - Tooltips und Namen: automatisch geprüft in Schritt 10 (`keyboard-nav.test.js`).
+- **Leer- und Fehlerzustände, erfüllt.**
+  - Sandkasten-Backend beendet: Privacy, Ziele und Identität zeigen „Keine Verbindung zum Backend.“
+  - Nach dem Neustart lädt das offene Models-Panel selbst neu. Offline, dann „Lade“ nach 2,5 s, dann Daten nach 5,6 s; die Daten kamen 3,0 s nach der Verbindung. Kein falsches „Keine Antwort“.
+  - Ladezeiten warm: Models 0,2 s, Privacy 2,3 s.
+  - Einschränkung: Beim Neustart war der RAG-Index schon aktuell (0 neu eingebettet, 0,1 s). Unter Indexierungslast ist die Ladezeit nicht gemessen. Beim ersten Kaltstart (245 s Indexierung) zeigten die Panels nach 2 s „Lade“, ein „Keine Antwort“ kam nicht. Die Annahme von 10 s hält in allen gemessenen Fällen.
+- **Normaler HUD-Modus und Build Mode (Punkt 7), erfüllt.**
+  - Normal: Chat und Core.
+  - Workspace: eigener Modus (`aria-pressed` true), Reiter Builder, Dateien, Statistik, Code, Diagramm, 3D und „Fremde Apps geplant“. Die Workspace-Taste führt zurück zum Chat.
+  - Core: Anteil gezeichneter Pixel bei Partikeln 0,020, bei Linien 0,023, bei „aus“ 0; zurück auf Partikel 0,017.
+- **Konsole:** ohne Fehler über den ganzen Durchlauf.
+- **Prüfskripte:** Der erste Lauf meldete 3 Fehler. Alle drei waren Fehler im Prüfskript, nicht im HUD, und sind in der Nachprüfung grün:
+  - Tab-Falle: Die Erwartung prüfte die Id statt der Position.
+  - Schrift und Kontrast: Gemessen wurden `fontSize` und `:root` statt Zoom und Panel-Variablen.
+  - Connections: Ohne Kontakt gab es kein „Zugriff“-Etikett.
+- **Screenshots** liegen außerhalb des Repos in `C:\tmp\e8-shots\` und `C:\tmp\e8-shots\live\`, weil sie Vault-Inhalte zeigen.
+- **Kennzeichnungen nach Abschnitt 12:**
+
+| Anhang E | Kennzeichnung | Kurz |
 |---|---|---|
-| Identity | identity.md + gemerkte Fakten aus dem Vault, „Vault-Ordner öffnen“ | `identity_get`, `open_vault_folder` |
-| Settings | 13 Whitelist-Schalter (Voice Loop, Wake-Word, Proaktiv, Two-Stage, Streaming, TTS-Engine, Vision, Bild-Gen, Web-Recherche, Lernmodus, Trinity Connect, Modell-/Token-Anzeige); sofort wirksame werden live angewendet, der Rest mit Hinweis „wirkt nach Neustart“; Einrichtungsassistent / Backend-Neustart | `settings_get`, `settings_update` (NUR `PANEL_SETTINGS`, Typ-geprüft) |
-| Memory | Vault-Ordner mit Notizzahlen, zuletzt geänderte Notizen, heutige Sitzung, Codebase-RAG-Stand, Lernzyklus, Skill-Anzahl | `memory_get`, `open_vault_folder` |
-| **Skills (neu)** | Learn Mode, siehe Aufgabe 4 — neuer Rail-Button (Doktorhut), pulsierender Punkt während gelernt wird | `skills_get`, `skill_details`, `skill_activate`, `skill_delete`, `learn_start`, `learn_cancel` |
-| Connections | Trinity Connect, siehe Aufgabe 3, plus Status Telegram/Dashboard | `connect_status`, `connect_remove_device`, `connect_test_push` |
-| Models | Cloud-Provider + Routing-Modus + lokale Modelle, siehe Aufgabe 2 | `providers_get`, `providers_reload`, `provider_test` (+ IPC `save-provider-settings`) |
-| Privacy | **„Kommt bald“-Panel** (Feature existiert noch nicht): beschreibt Datenschutz-Zentrale, Offline-Schalter, gezieltes Löschen | — |
-| Meldungen | aktive Systemmeldungen + Verlauf der letzten 20 (neu: `_recent_notices`) | `notices_get` |
-
-`open_vault_folder` öffnet nur ORDNER innerhalb des Vaults (nie Dateien — `os.startfile` würde eine .exe ausführen). Ein Fehler in einem Handler antwortet mit `panel_error`, nie ein Server-Absturz.
-
-### Aufgabe 2 — API-Keys für Cloud-Provider
-
-- `config/settings.example.json`: Block `api_providers` (openai, groq, mistral, perplexity, anthropic, cohere, together_ai — exakt wie im Auftrag), `routing_mode` (Standard `local_first`), `cloud_routing` (`priority`, `timeout_seconds`). Echte `config/settings.json`: nur die fehlenden Schlüssel ergänzt, jeder vorhandene Wert per Skript verifiziert unverändert.
-- `backend/services/cloud_llm_service.py` (neu): `CloudLLMService` mit `async call(provider, model, messages, ...)` (+ `call_sync` für die Router-Threads). OpenAI/Groq/Together/Cohere über das openai-SDK mit `base_url`-Override (Cohere über seinen OpenAI-kompatiblen Endpunkt — der Auftrag nannte dort kein SDK), Perplexity mit `base_url=https://api.perplexity.ai`, Mistral über das mistralai-SDK (v2 exportiert den Client unter `mistralai.client`, der Code kennt v1 und v2). **Anthropic läuft über eine eigene `LLMService`-Instanz** — Regel 1 bleibt gewahrt. Fehlender Key/SDK/401/Rate-Limit/Timeout → `CloudProviderError` mit `kind` und einer Meldung, was zu tun ist. Jeder Aufruf als `cloud_call` in `logs/interactions.json` (nur Metadaten, keine Inhalte), Tokens in `logs/tokens.json`.
-- `model_router.py`: llm_routing-Einträge dürfen jetzt `{"model": ..., "provider": ...}` sein (Strings funktionieren unverändert). `routing_mode`: **local_first** = Ollama zuerst, aktivierte Cloud-Provider als Fallback VOR dem letzten Claude-Fallback (research/complex bleiben wie bisher Claude-zuerst); **cloud_first** = Cloud zuerst, Ollama als Fallback; **hybrid** = task_types mit Cloud-Provider im Eintrag gehen in die Cloud, alle anderen lokal. Neu: `timeout_seconds` als hartes GESAMT-Limit über alle Fallback-Stufen (für den Learn Mode).
-- `llm_service.py`: optionales `model`-Override pro Aufruf; ein im Panel eingetragener Claude-Key (`api_providers.anthropic.api_key`) gilt für den klassischen Claude-Pfad nur, wenn `anthropic.api_key` leer ist UND der Provider aktiviert wurde.
-- Models-Panel: Liste mit Status (aktiv/inaktiv, Key gesetzt ja/nein + letzte 4 Zeichen, SDK fehlt), Passwortfeld + „Anzeigen“, Standardmodell, Speichern (IPC → `electron/provider-settings.js` prüft jedes Feld → `settings-io.js` schreibt atomar; danach `providers_reload`, **gilt ohne Neustart**), Test (echter Kurz-Aufruf), Key entfernen, Routing-Modus. Das Backend schickt dem HUD **nie** einen Key.
-- Neue Abhängigkeiten, real installiert, `pip check` sauber: `openai` 3.19.0, `mistralai` 2.10.1 (in `backend/requirements.txt`).
-
-### Aufgabe 3 — Trinity Connect
-
-- `backend/services/trinity_connect.py` (neu), FastAPI auf Port 8766 als weiterer asyncio-Task (gleiches, gegen Port-Konflikte abgesichertes Muster wie das Dashboard). Endpunkte wie beauftragt: `POST /connect/register`, `GET /connect/devices`, `DELETE /connect/devices/{id}`, `POST /connect/message`, `POST /connect/broadcast`, WebSocket `/connect/ws?token=…` (plus `GET /connect/health` ohne Token). Nachrichten eines Geräts laufen über denselben `process_turn(text, speak=False)` wie der Dashboard-Chat. Connect-/Disconnect-Ereignisse und jede Nachricht gehen als `connect_event`/`connect_message` ans HUD und in `logs/interactions.json`. Push an offline Geräte wird gepuffert (max. 100) und beim Verbinden zugestellt.
-- Master-Token: `trinity_connect_master_token` in settings.json, beim ersten Start erzeugt (real: 43 Zeichen, gleicher Wert in `config/connected_devices.json`). Rate-Limit 100/Minute pro Token (REST + WS), fehlgeschlagene Anmeldungen zusätzlich pro IP. `config/connected_devices.json` in `.gitignore`; die Vorlage liegt als `config/connected_devices.example.json` im Repo.
-- `connect_example.py` im Root: Health → Registrieren → WebSocket (welcome, Frage, Antwort) → dieselbe Frage per REST → optional `--remove`.
-- Connections-Panel: Geräte mit Online/Offline, Kopieren von URL und Master-Token (per IPC, `navigator.clipboard` ist in file://-Fenstern unzuverlässig), Live-Feed, Entfernen, Test-Push. Die HUD-CSP bleibt unverändert — das HUD spricht 8766 nie selbst an.
-
-### Aufgabe 4 — Learn Mode
-
-- `backend/agents/learn_agent.py` (neu): `start_learning_session`, `_research_subtopic`, `_synthesize_knowledge`, `_save_skill_to_vault`, `_notify_completion`, `get_available_skills`, `activate_skill_context` wie beauftragt. Zeitmanagement: Budget pro Unterthema = Gesamtzeit / Anzahl × 0,8, jede Recherche in `asyncio.wait_for()`, jeder LLM-Aufruf mit `timeout_seconds` = Restzeit (hartes Gesamtlimit im Router), Unvollständiges → `incomplete` in meta.json; reicht die Zeit nicht für die LLM-Synthese, wird mechanisch aus den Kernpunkten zusammengefasst. Vault: `/Skills/<slug>/` mit overview.md (Format exakt wie vorgegeben, plus „Kernpunkte“ und Obsidian-Links), details.md, sources.md, meta.json, flashcards.md, session.md.
-- `model_router.py`: `async def _check_skill_context(message)` — Schlüsselwort-Vorfilter über die gelernten Skills; eindeutiger Treffer ohne LLM, unklarer Treffer → kurze LLM-Entscheidung (max. 8 s); im Panel „aktivierte“ Skills immer. Block-Format `[SKILL-KONTEXT: <Thema> — gelernt am TT.MM.JJJJ]` + overview.md + details.md. Eingebunden in `TrinityCore.handle_user_text()` und `Orchestrator.handle_code()`. **Ohne gelernte Skills oder ohne Wortüberschneidung: kein zusätzlicher LLM-Aufruf** — der normale Chat wird nicht langsamer.
-- Orchestrator: neuer Intent `learn` (Regex-Erkennung `parse_learn_command`, Deutsch + Englisch, Dauer „in X Minuten/Stunden“, „du hast 2 Stunden“, „anderthalb Stunden“, „1,5 Stunden“ …, Tiefe oberflächlich/standard/tief/sehr detailliert, Default 30 min/standard). „welche Skills hast du“, „vergiss deinen Skill über X“, zusätzlich „brich das Lernen ab“ und „wie weit bist du mit dem Lernen“.
-- `backend/services/web_search_service.py` (neu): Quellen für den Learn Mode, siehe Abweichung #2.
-- Skills-Panel: Thema + Zeit-Slider 5 min – 8 h + Tiefe + Starten; laufende Session mit aktuellem Unterthema, Fortschrittsbalken, sekündlicher Restzeit, Unterthemen-Chips, Abbrechen; Skill-Liste mit Datum/Tiefe/Tags und „Details anzeigen“/„Kontext aktivieren“/„Löschen“; „🎓 Skill erworben“-Karte im Verlauf.
-
-### Bewusste Abweichungen vom Auftrag
-
-| # | Auftrag | Real gemacht | Warum |
-|---|---|---|---|
-| 1 | Lernplan (LLM-Zerlegung) in `start_learning_session`, dann sofort zurück | Zerlegung läuft als erster Schritt im Hintergrund-Task | Sonst wartet der Nutzer vor „Ich starte jetzt …“ auf einen LLM-Aufruf (kalt bis ~35 s). Die Zeit zählt trotzdem gegen die Deadline. |
-| 2 | „WebResearchAgent falls vorhanden, sonst direkte Web-Suche“ | WebResearchAgent-Browser nur wenn `web_research.enabled` (neue Methode `collect_sources()`), sonst `web_search_service.py`: Wikipedia de/en, Stack Overflow (Technik), arXiv (Wissenschaft), Perplexity falls als Provider aktiviert | **Real geprüft:** DuckDuckGo zeigt von diesem Rechner aus sowohl reinen HTTP-Anfragen als auch dem Headless-Browser eine Captcha-Seite, Google blockt ohnehin (seit 2026-09-22 bekannt). Kein Umgehungsversuch (kein vorgetäuschter Browser-User-Agent) — stattdessen offizielle, schlüsselfreie APIs. DDG wird erkannt und pro Session übersprungen. |
-| 3 | Trigger „recherchiere …“ | nur MIT Zeitangabe ein Lernauftrag | „recherchiere X“ ist seit Phase 9 die normale research-Chatfrage — ohne Zeitangabe bleibt das so (Test `test_existing_intents_are_not_hijacked`). |
-| 4 | `POST /connect/register` ohne Auth-Angabe | braucht den Master-Token | Sonst könnte jedes Programm auf dem PC/im LAN sich selbst ein Geräte-Token ausstellen und Trinity Befehle („öffne …“) schicken. |
-| 5 | „Alle Tokens in connected_devices.json“ | Master-Token im Klartext (für den Kopieren-Knopf), Geräte-Tokens nur als SHA-256-Hash | Ein Geräte-Token gibt es genau einmal (Antwort auf die Registrierung); ein gestohlenes File verrät so keine Gerätezugänge. |
-| 6 | Skill löschen = Ordner löschen | Verschieben nach `/Skills/.trash/` | Rückholbar, Obsidian blendet Punkt-Ordner aus. Auch ein neu gelerntes Thema sichert die alte Version dort. |
-| 7 | Skills-Panel | neuer Rail-Button „Skills“ | Keiner der sechs bestehenden Buttons passte. |
-| 8 | Kontext immer ~1.500 Tokens (CLAUDE.md) | Skill-Block zusätzlich, auf `learn.skill_context_max_chars` (6000 Zeichen) gekürzt | Nur wenn ein Skill wirklich passt oder aktiviert ist. |
-
-### Beim Testen real gefundene und behobene Fehler
-
-1. **Trinity Connect antwortete auf jede Anfrage mit 422** (Unit-Test): wegen `from __future__ import annotations` löst FastAPI Typangaben über die Modul-Globals auf — die in `create_app()` lokal definierten Pydantic-Modelle waren unsichtbar und wurden als Query-Parameter missverstanden. Modelle auf Modulebene verschoben.
-2. **Abbrechen einer Lern-Session konnte verloren gehen** (Unit-Test, parametrisiert an der Grenze): `asyncio.wait_for` (Python 3.11) verschluckt `cancel()`, wenn das Unterthema im selben Moment fertig wird. Zusätzliches `cancel_requested`-Flag, das zwischen den Schritten geprüft wird.
-3. **LearnAgent legte einen fehlenden Vault selbst an** (Unit-Test): bei konfiguriertem, aber nicht existierendem Pfad. Jetzt wird abgelehnt.
-4. **Skills-/Models-/Connect-Panel öffneten nicht** („P.section is not a function“) — nur im echten Fenster sichtbar, alle statischen Tests waren grün: `panels.js` exportierte die Helfer nicht. Behoben + neuer Test, der jeden `P.<helfer>` gegen die Exporte prüft (nachgewiesen: hätte den Fehler gefunden).
-5. **`connect_example.py` stürzte in der Windows-Konsole ab** (cp1252 kann ✓/←/→ nicht) — ASCII-Marker + `errors="replace"`.
-6. **Vorbestehend (Dashboard-Redesign 2026-09-22):** `@fontsource/ibm-plex-mono@5.0.19` existiert nicht (jsdelivr 404 → Konsolenfehler, Mono-Schrift fiel immer auf die Systemschrift zurück). Auf 5.0.15 (höchste 5.0.x, liefert `text/css`) korrigiert — danach null Konsolenfehler.
-
-### Tests (alles real ausgeführt)
-
-- **Backend: 1233/1233** (vorher 1044, +189): `test_cloud_llm_service.py` (25), `test_model_router_cloud.py` (27), `test_trinity_connect.py` (17, echte FastAPI-App über TestClient inkl. WebSocket), `test_learn_agent.py` (63, u.a. komplette Session in Wegwerf-Vault, Deadline bei hängendem Modell, Abbruch an der Race-Grenze), `test_web_search_service.py` (17), `test_orchestrator_learn.py` (21, inkl. Kollisionsprüfung mit allen bestehenden Intents), `test_main_panels.py` (23, jeder Panel-Handler, Whitelist, „nie ein Key ans HUD“). Test-Isolation um `trinity_connect.DEVICES_PATH` erweitert. Echter Ollama-Test lief mit, danach `ollama stop`.
-- **Electron: 257/257** (vorher 231, +26): `panels.test.js`, `provider-settings.test.js`; `setup-wizard.test.js` präzisiert (prüft jetzt je privilegiertem IPC-Handler die Hauptfenster-Prüfung statt einer festen Anzahl).
-- Snapshot `logs/ memory/ .selfdev/ config/` vor/nach dem Volllauf: identisch.
-
-### Live-Verifikation (echtes Backend neu gestartet, echtes Electron, Playwright/CDP)
-
-- Backend-Start: WebSocket 8765, Dashboard 8090, **Trinity Connect 8766**, Master-Token erzeugt. Null Tracebacks; einzige Warnungen: kein Claude-Key (bekannt) und der absichtlich falsche Groq-Test-Key (401).
-- `connect_example.py`: Registrierung, WS-Begrüßung, Antwort vom lokalen qwen2.5:14b über WS und REST.
-- Panel-Durchlauf 19/19 funktional: jeder Button öffnet sein Panel mit Cyan-Glow (`rgb(0, 212, 255)`), Identity (12 Fakten), Settings-Schalter hin und zurück („Gespeichert.“), Memory (143 Dateien/1246 RAG-Abschnitte), Skills (Slider 5 min – 8 h, drei Tiefen), Connections (Gerät sichtbar, URL kopiert, Test-Push in Warteschlange, Gerät entfernt, Live-Feed), Models (Test ohne Key → klare Meldung; Fake-Key gespeichert per IPC, „Anzeigen“, **echter Groq-Aufruf → „hat den API-Key abgelehnt“**, Key entfernt), Privacy „Kommt bald“, Meldungen, Schließen per Button/✕/Escape. settings.json danach inhaltlich wieder identisch zum Stand davor.
-- **Learn-Mode-Quicktest „Lerne Python asyncio in 3 Minuten“** über den HUD-Chat: Antwort nach 1,1 s, Lernplan (3 Unterthemen, 48 s Budget je Thema) nach 16 s, fertig nach **112 s** (Deadline 180 s), 6 Quellen (Wikipedia + Stack Overflow; DDG-Captcha erkannt und übersprungen), 5 LLM-Aufrufe / 5823+2099 Tokens, Skill-Karte im Verlauf, alle sechs Dateien im Vault, Telegram ohne Fehlermeldung, Status `complete`.
-
-### Bekannte Grenzen / offen
-
-1. **Inhaltsqualität hängt am lokalen Modell:** die asyncio-Zusammenfassung ist brauchbar, enthält aber Fachfehler von qwen2.5:14b (z.B. „asyncio.run_forever()“ statt `loop.run_forever()`, „parallel“ statt nebenläufig). Mit einem aktivierten Cloud-Provider (`llm_routing.learn` → z.B. `{"provider": "groq"}`) oder Perplexity als Quelle wird das besser — nicht getestet, kein echter Key vorhanden.
-2. Eine Session endet, sobald alles erledigt ist — sie füllt die vorgegebene Zeit nicht künstlich auf (3-min-Test: 112 s). Mehr Zeit = mehr Unterthemen/Quellen, nicht längeres Warten.
-3. Freie Websuche ohne API-Key ist hier blockiert (DDG/Google-Captcha) — allgemeine Themen („Investmentstrategien 2026“) bekommen ohne Perplexity-Key nur Wikipedia-Quellen.
-4. Während einer Lern-Session teilen sich Chat und Lernen das lokale Modell (Ollama arbeitet Anfragen nacheinander ab) — Chat-Antworten können dann länger dauern.
-5. „Kontext aktivieren“ gilt bis zum Backend-Neustart (nicht persistiert). **Erledigt 2026-09-26 (Nachmittag):** steht als `pinned` in der `meta.json` des Skills.
-6. BudgetGuard kennt nur Claude-Preise — Tokens der anderen Provider stehen in `logs/tokens.json`, aber mit Kosten 0.
-7. Cloud-Antworten kommen am Stück (ein Stream-Fragment), kein Provider-Streaming. Claude-Aufrufe haben weiterhin kein steuerbares Timeout (LLMService); der Router überspringt Claude, wenn das Gesamtlimit fast erreicht ist.
-8. Trinity Connect lauscht standardmäßig nur auf 127.0.0.1 — für Handy/andere Geräte `trinity_connect.host` auf `"0.0.0.0"` setzen (dann schützen nur die Tokens; kein TLS).
-9. **Vorbestehendes Isolationsleck (nicht von heute, nur gefunden):** ältere Tests (`test_main.py` u.a.) schreiben über `MemoryService._write` echte Dateien nach `C:\nonexistent-vault-for-tests\` (Sessions/Fakten, seit 2026-09-09). Der heute dort von einem neuen Test angelegte `Skills/`-Ordner wurde entfernt und die Ursache im LearnAgent behoben (#3); das alte Leck selbst ist noch offen. **Erledigt 2026-09-26 (Nachmittag):** `TRINITY_TEST_VAULT` aus `conftest.py` plus Wächter; der alte Ordner `C:\nonexistent-vault-for-tests` (nur Testmüll) muss noch von Hand gelöscht werden.
-10. Telegram protokolliert erfolgreiche Sendungen nicht — dass Start- und Abschlussnachricht angekommen sind, bitte im Chat kurz bestätigen. **Erledigt 2026-09-26 (Nachmittag):** Info-Zeile mit Vorschau bzw. `message_id`.
-
-## 2026-09-23 (Fortsetzung) — Build-Modus nach der Vorlage `Build.dc.html`
-
-Nutzer-Auftrag: der Build-Modus sah noch aus wie der alte Builder — optisch auf `infos/dashboard-design/Build.dc.html` bringen, OHNE Funktionsverlust von `builder-view.js` (ForceGraph3D, graph_state, Toggles, Positions-Speicherung).
-
-### Was sich geändert hat
-
-- **Eigene Builder-Titelleiste "TrinityOS Builder" + ✕ entfernt** — zurück nur noch über den Core-Tab der gemeinsamen Top-Bar, Win+B oder Sprache (alle über `app.js closeBuilderMode()`). `onCloseButtonClick` aus `builder-view.js`/`app.js` entfernt.
-- **Linke Icon-Leiste bleibt in Build sichtbar:** Rail + Seiten-Panel liegen jetzt in `.content-area` VOR den wechselnden Ansichten (`.mode-stack` mit `#chat-view`/`#builder-view`), vorher steckten sie in `#chat-view` und blendeten mit aus. Die Rail-Panels (Models, Skills, …) öffnen damit auch im Build-Modus.
-- **Canvas:** `#builder-network` liegt in `.build-canvas` — runde Ecken, 1px Border, `#0c0c0e` mit 24px/120px-Raster, Lineal oben (dynamisch alle 120px). Der 3D-Graph rendert transparent darüber (`rendererConfig.alpha` + `backgroundColor("rgba(0,0,0,0)")`), die englische Standard-Hilfezeile ist durch eine eigene ersetzt.
-- **Knotenfarben aus der Palette der Vorlage:** Agenten `#e2793c`, Services `#f6f1e7`, Modelle helles Akzent-Orange, Speicher warmes Grau, Fehler `#ff6e5a`; Links creme, aktive Links + Fluss-Partikel im Akzent. **Ausgewählter Knoten:** gestrichelter Akzent-Rahmen mit vier Eck-Anfassern (wie der ausgewählte Layout-Block der Vorlage), als Billboard zur Kamera gedreht, langsam rotierend — aus kurzen Mesh-Segmenten gebaut (bewusst keine LineDashed-/Sprite-Materialien der älteren three-Instanz, siehe Moduldoc).
-- **Bibliothek (links):** Mono-Überschriften je Bucket, Karten im rn-card-Stil mit Typ-Punkt + Status; Auswahl gestrichelt im Akzent; per Tastatur bedienbar.
-- **Schwebende Toolbar:** Undo/Redo (Knoten-Verschiebungen, auch Strg+Z/Strg+Y), Zoom −/100%/+ (Kamera-Abstand; 100 % = eingepasst, Klick auf die Prozentzahl passt neu ein), Verschieben (linke Maustaste verschiebt statt zu drehen), Speichern (alle Positionen über das bestehende `save_node_position`, auch Strg+S) + „Gespeichert vor X Min“.
-- **Eigenschaften (rechts):** Element, Typ, Status, Werte-Grid (X/Y/Z im Raum + Anzahl Links), Konfigurationszeilen + „Info“, Hinweisbox mit Akzent-Kante, Toggle-Knopf im Pillen-Stil, letzte Ereignisse.
-- **Backend (klein):** `save_node_position` wird mit `builder_saved {ok, count, saved_at}` an das anfragende Fenster bestätigt (vorher kam keine Rückmeldung — „Gespeichert“ hätte nur „gesendet“ bedeutet); `BuilderService.get_graph()` liefert `saved_at` (Datei-mtime von `memory/builder_graph.json`).
-
-### Nebenbei real gefundene und behobene Verhaltensfehler (nur durch den Live-Test sichtbar)
-
-1. **Knoten sprangen bei jedem graph_state-Update (alle 5 s) neu an:** `updateGraph()` baute jedes Mal neue Knoten-Objekte ohne x/y/z — nur die 2 Knoten mit gespeicherter Position blieben stehen. Jetzt werden die Objekte wiederverwendet; live geprüft: Position eines Knotens über zwei Updates identisch.
-2. **„Einpassen“ zeigte einen winzigen Haufen in einer leeren Canvas:** unverbundene Knoten (ungenutzte Modelle) trieben durch die Abstoßung immer weiter nach außen. Eigene sanfte Zentrier-Kraft (`centerGravity`) für nicht fixierte Knoten.
-3. **Auswählen flog die Kamera bis >2000 % an den Knoten heran** (alter Code: fester Abstand ~60 Einheiten). Jetzt Blickrichtung behalten, höchstens ~180 %.
-
-### Tests
-
-- **Electron: 269/269** (+12): neue `build-redesign.test.js`; drei Tests in `builder-mode.test.js` an den Auftrag angepasst und dabei verschärft (neue Palette statt Cyan/Blau, jetzt GAR KEIN `innerHTML` mehr in `builder-view.js`, ForceGraph3D mit Renderer-Konfiguration).
-- **Backend: 1222/1222** ohne den echten Ollama-Test (Trinity lief parallel beim Nutzer), +4 in `test_builder_saved.py`.
-
-### Live-Verifikation (echtes Electron über CDP)
-
-Core → Build → Core → Build per Tabs, linke Leiste in Build sichtbar, keine eigene Titelleiste, 22 Bibliotheks-Karten in 4 Buckets, Lineal 0/120/240/…, Zoom 125 % → 80 % → 100 %, Verschieben an/aus, Knoten ziehen → gespeichert + Undo → Redo, Speichern → „Gespeichert gerade eben“, **Toggle `proactive_agent` Deaktivieren → Aktivieren → wieder Deaktivieren** (Rückweg geprüft, settings.json danach identisch), Rail-Panel im Build-Modus, keine Konsolenfehler. Screenshots geprüft.
-
-**Hinweis zum Ablauf:** Während des Tests lief bereits Trinity des Nutzers (um 15:16 selbst gestartet) — mein Backend-Start trat deshalb nicht in Kraft, der erste Durchlauf ging gegen dessen Backend mit dem Stand VOR dieser Änderung (daher fehlte zunächst die Speicher-Bestätigung). Das laufende Backend wurde anschließend über den normalen Neustart-Weg (Exit 75, Supervisor) mit dem neuen Code neu gestartet und die Speicher-Bestätigung erneut geprüft. Die im Test gespeicherten Positionen wurden aus der Sicherung zurückgespielt (`memory/builder_graph.json` wieder mit den ursprünglichen 2 Positionen). Das Electron-Fenster des Nutzers zeigt den neuen Build-Modus erst nach einem Neuladen/Neustart der Oberfläche.
-
-### Bekannte Grenzen
-
-1. Zoom-Prozent bezieht sich auf den Abstand nach dem letzten Einpassen — kein absoluter Maßstab (3D-Raum).
-2. Undo/Redo gilt nur für Knoten-Verschiebungen dieser Sitzung (nicht für Toggles, nicht über einen Neustart hinweg). Rückgängig machen setzt einen vorher freien Knoten an seine alte Stelle FEST (die Speicherung kennt kein „Position löschen“).
-3. „Speichern“ fixiert alle Knoten an ihrer aktuellen Stelle — danach ordnet die Simulation nichts mehr selbst an.
-
-## 2026-09-23 (Fortsetzung 2) — 3D-Modell aus dem Builder entfernt: Build ist jetzt ein flacher Blueprint
-
-Nutzer-Auftrag: „das 3D-Modell aus dem Builder nehmen, das gehört da nicht mehr rein". Ersetzt den ForceGraph3D-Raum vom 2026-09-12 (damaliger Nutzerwunsch) — der Abschnitt direkt davor beschreibt noch die 3D-Fassung.
-
-- **`builder-view.js` neu als Blueprint (reines DOM/SVG):** Trinitys Bausteine aus `graph_state` erscheinen als Layout-Blöcke im Stil der Vorlage `Build.dc.html` (Typ + Status, Akzentkante je Typ: Agent Orange, Service Creme, Modell helles Orange, Speicher Grau; idle gedimmt, „aus"-Badge für abgeschaltete Toggles, ausgewählt gestrichelt mit vier Anfassern), automatisch in Spalten angeordnet (Agenten | Services | Modelle + Speicher). Verbindungen als SVG-Kurven, aktive gestrichelt im Akzent und animiert (ersetzt die 3D-Fluss-Partikel), Andockpunkte entlang der Blockseite verteilt, Verbindungen des ausgewählten Blocks hervorgehoben.
-- **Unverändert funktionsfähig:** Toggles (`toggle_node`), Auswahl + Eigenschaften (jetzt exakt wie die Vorlage: X/Y/B/H), Block ziehen (Raster-Snap 12px) mit Speicherung, Undo/Redo, Pfeiltasten verschieben den ausgewählten Block, Zoom (Mausrad um den Zeiger, −/+, Klick auf die Prozentzahl = Einpassen; die Prozentzahl ist jetzt ein echter Maßstab), Fläche ziehen = Ansicht bewegen, „Verschieben"-Werkzeug (bewegt die Ansicht auch über Blöcken), Speichern + „Gespeichert vor X Min". Raster und Lineal wandern mit Zoom/Verschieben mit.
-- **Keine externen Skripte mehr:** `three`/`3d-force-graph` aus `index.html` entfernt, CSP `script-src` wieder nur `'self'` (jsdelivr bleibt nur für die Schriften).
-- **Positionen:** gespeichert mit `plane: "blueprint"`; `BuilderService.get_graph()` reicht `plane` durch. Alte 3D-Koordinaten (ohne `plane`) werden ignoriert statt Blöcke irgendwohin zu werfen — die Datei muss nicht bereinigt werden.
-- **Tests:** Electron 269/269 (3D-/CDN-Tests auf den neuen Soll-Zustand umgestellt und verschärft: nur lokale Skripte, keine 3D-Reste im Code; ein Ladebildschirm-Test war zufällig an dem entfernten CDN-Kommentar verankert). Backend 1237/1237 inklusive echtem Ollama-Test.
-- **Live (eigene Backend-/Electron-Instanz, Trinity lief nicht):** 11/11 — kein WebGL/THREE/externes Skript, 22 Blöcke in 4 Spalten, 22 Verbindungen, Zoom, Ansicht ziehen, Auswahl, Block ziehen → gespeichert, Undo/Redo, **Position übersteht Neuladen**, Toggle `proactive_agent` hin und zurück (inkl. „aus"-Badge), Core ↔ Build, keine Konsolenfehler. Test-Position danach aus der Sicherung zurückgespielt, settings.json identisch.
-- **Offen:** `TRINITY_Zieldatei.md` nennt ForceGraph3D noch als Builder-Technik (Block 4, Stack-Tabelle) — bewusst nicht angefasst (Arbeitskopie des Nutzers).
-
-## 2026-09-23 (Fortsetzung 3) — Google Gemini als Cloud-Provider
-
-Nutzer-Auftrag: API-Keys um Gemini ergänzen. `gemini` in `cloud_llm_service.py` (`PROVIDERS`, `DEFAULT_PRIORITY` nach openai), `electron/provider-settings.js` (IPC-Whitelist), `config/settings.example.json` (`api_providers.gemini`, `cloud_routing.priority`). Läuft wie Groq/Together über das vorhandene openai-SDK gegen Googles OpenAI-kompatiblen Endpunkt `https://generativelanguage.googleapis.com/v1beta/openai/` — keine neue Abhängigkeit. Standardmodell `gemini-2.5-flash` (im Models-Panel änderbar; ohne echten Key nicht gegen die aktuelle Modellliste geprüft). In der echten `config/settings.json` nur `api_providers.gemini` ergänzt (leer, deaktiviert), alles andere nachweislich unverändert; die dortige `cloud_routing.priority`-Liste bleibt, wie sie ist — nicht aufgeführte Provider hängt der Service automatisch hinten an.
-
-**Real gefunden:** Gemini meldet einen falschen Key als HTTP **400** ("Please pass a valid API key"), nicht 401 — Trinity hätte "stimmt der Modellname?" gemeldet. `_classify_sdk_error` erkennt Key-Fehler jetzt zusätzlich am Meldungstext; live gegen den echten Endpunkt geprüft ("Google Gemini hat den API-Key abgelehnt"), ein echter Modellfehler bleibt ein Modellfehler (Test).
-
-Tests: Backend 1224/1224 ohne den (unbetroffenen) Ollama-Test, +2 in `test_cloud_llm_service.py`; Electron 269/269.
-
-Zusammen mit den beiden Build-Abschnitten davor committet (`feat: Build-Modus als Blueprint ohne 3D, Gemini als Cloud-Provider`). `TRINITY_Zieldatei.md` nennt ForceGraph3D weiterhin als Builder-Technik (nicht angefasst).
-
-## 2026-09-23 (Fortsetzung 4) — Dokumente auf den Blueprint-Builder umgestellt
-
-Nutzer-Freigabe ("du kannst ForceGraph3D machen") für den offenen Punkt aus Fortsetzung 2/3: `TRINITY_Zieldatei.md` nennt ForceGraph3D nicht mehr als Builder-Technik — Stand-Übersicht (Block 4, Phase 8, Phase 11 mit Hinweis auf die Ablösung), Stack-Tabelle ("Blueprint aus DOM/SVG, kein 3D, keine externen Skripte — Nutzer-Entscheidung 2026-09-23") und Block-4-Tabelle (Überschrift ohne "3D", Builder-Panel/Netzwerk/Datenflows beschreiben jetzt Blöcke, Spalten und animierte Linien). Zusätzlich mitgezogen, weil sonst Tester nach einem drehbaren 3D-Graphen suchen würden: `README.md` (Builder-Satz) und `BETA_TESTPLAN.md` Fall 8 (komplett auf den heutigen Stand: BUILD-Tab statt „BUILDER"-Link, keine eigene Titelleiste/✕ mehr, Blöcke ziehen/zoomen/Rückgängig/Speichern, kein Internet mehr nötig). `TESTPLAN.md` Z. 94 ist ein historischer Vermerk und bleibt.
-
-**Gefunden, nicht geändert (vorbestehend, gehört nicht zum 3D-Thema):** `TRINITY_Zieldatei.md` führt in Block 4 einen umschaltbaren „Memory-Graph (Vault-Struktur)" als ✅ — den gibt es im Frontend seit Phase 8 (`be2a709`) nicht mehr; das Backend hat nur noch `GraphStateService.vault_snapshot()`, das nirgends gesendet wird. Dem Nutzer zur Entscheidung vorgelegt — **Antwort: „brauchen wir nicht mehr"**. Zieldatei korrigiert (Block-4-Zeile als entfallen markiert, „Vault-Graph" aus Stand-Übersicht und Stack-Tabelle entfernt). `GraphStateService.vault_snapshot()` bleibt als ungenutzter Backend-Code stehen (wird nirgends aufgerufen und hat keine Tests); kann bei Gelegenheit entfernt werden. Alles zusammen committet und nach GitHub gepusht.
-
-## 2026-09-25 — Langzeit-Ziele Jev, Colibri, Fugu und Goal Engine (Nutzer-Auftrag „alle planen und umsetzen“)
-
-Nutzer-Auftrag: die vier technischen Langzeit-Ziele aus `TRINITY_Zieldatei.md` (Jev-Prinzip, Colibri, Fugu-Stil Multi-Modell, Goal Engine) planen und umsetzen. Die Zieldatei selbst bleibt unverändert (Änderungen dort nur per Nutzer-Commit).
-
-### Plan (Reihenfolge: Jev zuerst, weil Colibri, Fugu und die Goal Engine seine Schemas nutzen)
-
-1. **Jev-Prinzip** — `backend/services/decisions.py`: zentraler Katalog der Pydantic-Entscheidungen (`RoutingDecision`, `QualityScore`, `BuilderValidation`, `IntentDecision`, `WindowsCommand`, `StageCommand`, Ziel-Schemas) plus `DecisionEngine` als „kleines lokales Modell für interne Entscheidungen“. Wahrscheinlichkeiten sind echte Token-Wahrscheinlichkeiten (Ollama `logprobs`), keine vom Modell behaupteten Zahlen. Strukturierte Antworten laufen über Ollamas JSON-Schema-Ausgabe (`format`). Einsatz: Windows-/Stage-Befehle, Prüfung mehrdeutiger Intents (real im Log: „Infrastruktur … ändern“ öffnete den Builder), Routing-Entscheidung je Antwort im Interaktions-Log, Builder-Prüfung.
-2. **Colibri** — `backend/services/colibri_service.py`: OpenAI-kompatibler `coli serve`-Endpunkt (`/v1/chat/completions`, `/v1/brio`, `/health`), optionaler Autostart der `coli`-Binary, RAM-Prüfung, Leerlauf-Stopp. Im ModelRouter als Provider `colibri` für ausdrücklich erlaubte, nicht zeitkritische task_types. Neuer Intent „frag das große Modell …“ als Hintergrund-Job.
-3. **Fugu** — `backend/services/fugu_router.py` (gelernter Router: Merkmale aus dem Nutzertext, Ridge-Regression je Modell, Belohnung aus Ausfällen, Korrekturen, 👍/👎 und Verifier-Noten, Modus `off`/`shadow`/`active`, VRAM-Wechselkosten) und `backend/agents/fugu_coordinator.py` (Thinker/Worker/Verifier-Ensemble auf Befehl „denk gründlich nach“, Hintergrund-Vergleiche im Leerlauf als Lerndaten, standardmäßig aus).
-4. **Goal Engine** — `backend/agents/goal_agent.py`: Ziele im Vault unter `/Ziele/<slug>/ziel.md` (Teilziele als Checkboxen, auch in Obsidian abhakbar), Zerlegung in Teilziele, Hintergrund-Prüfung, ein konkreter Vorschlag pro Ziel zur Genehmigung (Chat, Telegram-Buttons, Panel). Ausführbar sind nur Recherche, Lernen, Notizen und Aufgaben. Neues Ziele-Panel in der linken Leiste.
-
-**Hardware-Befund Colibri (real geprüft):** Dieser PC hat 15,9 GB RAM, eine WD Blue SN570 (PCIe 3.0) und 115 GB freien Platz. GLM-5.2 braucht laut Colibri-README ~372 GB Plattenplatz und mindestens 16 GB RAM (24 GB komfortabel). Auf einem 25-GB-Rechner werden 0,05–0,1 Token/s gemessen. Lokal ist GLM-5.2 hier also nicht lauffähig. Die Integration wird so gebaut, dass sie genauso gegen einen Colibri-Server auf einem anderen Rechner im Netz funktioniert (`colibri.base_url`) und lokal mit einem kleinen Colibri-Modell (OLMoE, ~7 GB) testbar ist.
-
-### Umgesetzt
-
-**1. Jev-Prinzip** — `backend/services/decisions.py` (neu) ist der Katalog aller internen Entscheidungen: `RoutingDecision`, `QualityScore`, `BuilderValidation`, `IntentDecision`, `WindowsCommand`, `StageCommand` (aus dem Orchestrator hierher verschoben, alter Importpfad gilt weiter), `GoalPlan`, `ActionProposal`, `Choice`. Unbekannte Werte werden normalisiert statt zu werfen (z.B. `ActionProposal.kind="send_email"` → `task`). `DecisionEngine`:
-- `choose()`: Wahrscheinlichkeiten aus Ollamas `logprobs` für das erste Antwort-Token (neue `LocalLLMService.first_token_distribution()`), optional Colibris `/v1/brio`. **Real gemessen** (9 echte und konstruierte Sätze „Befehl oder Gespräch?“): qwen2.5:14b 9/9 in ~0,5 s (warm), qwen2.5:0.5b 4/9. Standard ist deshalb das Hauptmodell (`jev.decision_model` leer). Ist es nicht geladen, gilt ein längeres Zeitlimit (`cold_decision_timeout_seconds`, 45 s).
-- `structured()`: über `ModelRouter.ask(response_format=…)` → Ollamas JSON-Schema-Ausgabe (`format`), Pydantic-Validierung.
-- Einsatz: `Orchestrator.verify_intent()` prüft Stichwort-Treffer in LANGEN Nachrichten (≥ 10 Wörter; kurze Befehle nie). Ab p(kein Auftrag) ≥ 0,75 wird daraus Chat, geloggt als `intent_override`. `handle_windows`/`handle_stage` liefern typisierte Befehle mit Schema-Ausgabe. Jede vom Nutzer gestellte Antwort protokolliert ihre `RoutingDecision` als `meta.routing` in `logs/interactions.json`. `BuilderService.get_graph()` liefert eine `BuilderValidation` (fehlende Modelle, Dienste mit Fehler, langsamer Snapshot).
-- Zusätzlich (deterministisch): die generischen Builder-Wörter `struktur`/`graph`/`übersicht` treffen nur noch am Wortanfang. Die beiden realen Fehlgriffe aus dem Log („… die Infrastruktur um die API Keys …“ öffnete den Builder) sind damit doppelt abgesichert.
-
-**2. Colibri** — `backend/services/colibri_service.py` (neu): OpenAI-kompatibler `coli serve`-Server (`/v1/chat/completions` inkl. SSE-Streaming, `/v1/brio`, `/health`, `/v1/models`), optionaler Autostart der `coli.cmd` mit RAM-Prüfung (`min_free_ram_gb`), Leerlauf-Stopp (`idle_stop_minutes`), Hardware-Hinweis fürs Panel. Im ModelRouter ist `colibri` ein Provider in `llm_routing`. Er wird nur genutzt, wenn aktiviert und der Routing-Schlüssel in `allowed_task_types` steht, und nie in einem live gestellten Turn (außer `allow_interactive`). Bei Fehlern geht es lokal weiter. Neuer Intent „frag das große Modell …“ als Hintergrund-Job. Standardmäßig AUS.
-
-**3. Fugu** — `backend/services/fugu_router.py` (neu): gelernter Router. Merkmale sind gehashte Wörter und Wortpaare (crc32, deterministisch, numpy), task_type, Länge, Code und Frage; dazu eine bayessche Ridge-Regression je Modell. Belohnungen kommen aus dem Log: Ausfall des geplanten Modells 0,05, lange Antwortzeit bis −0,25, Korrektur („nein, das stimmt nicht“) 0,15, fast gleiche Nachfrage 0,25, Lob 0,85, 👍/👎 1,0/0,0 und Verifier-Noten. Die Wechselkosten eines nicht geladenen 14B-Modells werden eingerechnet (`switch_penalty`). Modi `off`/`shadow` (Standard: lernt, entscheidet nicht, die Wahl steht als `learned_choice` in der RoutingDecision)/`active` (nur mit genug Daten und ≥ 80 % Sicherheit). Er gilt nur für vom Nutzer gestellte Turns und nie für Code, Stufe 1 oder Hintergrund-Aufrufe. Stündliches Nachtrainieren (Millisekunden) und eine ehrliche Kontrolle über die letzten 20 % der Daten gegen die naive Vorhersage.
-`backend/agents/fugu_coordinator.py` (neu): Thinker (deepseek-r1:14b) → Worker (gelernt/llm_routing, Coder bei Code) → Verifier (QualityScore mit JSON-Schema), eine Überarbeitung, die beste Fassung gewinnt. Das läuft auf „denk gründlich nach …“ als Hintergrund-Job mit Fortschrittszeile im Chat. Jede Verifier-Note ist ein `quality_score` und damit Lerndaten. Optionale Hintergrund-Vergleiche im Leerlauf (`fugu.background_eval`, Standard AUS) beantworten echte frühere Fragen mit einem anderen Modell und bewerten beide. Nur so lernt der Router auch Modelle kennen, die im Alltag nie gefragt werden. 👍/👎 unter jeder Antwort (`ui.feedback_buttons`, WS `feedback`, `turn_id` in der Antwort).
-
-**4. Goal Engine** — `backend/agents/goal_agent.py` (neu): Ziele im Vault unter `/Ziele/<slug>/ziel.md` (+ `meta.json`). Teilziele und Aufgaben sind Checkboxen und werden beim Lesen aus Obsidian übernommen: abhaken, ergänzen, umbenennen, löschen. Der Abschnitt „## Notizen“ gehört dem Nutzer und wird nie überschrieben. Beim Anlegen zerlegt das LLM das Ziel als Jev-`GoalPlan`. Die Hintergrund-Prüfung läuft alle 24 h und nur im Leerlauf, außerhalb des Game Modus und wenn keine Lern-Session läuft. Sie bezieht passende Vault-Notizen, Gespräche der letzten 14 Tage und abgelehnte Vorschläge ein und liefert genau EINEN `ActionProposal`. Vorgeschlagen wird über HUD-Karte, Ziele-Panel, Telegram-Knöpfe (nicht in den Ruhezeiten 22–7 Uhr) und einen Satz vom ProactiveAgent. Ausführbar nach Genehmigung sind nur `research` (Quellen + Notiz im Ziel-Ordner), `learn` (Learn Mode), `note` und `task`, nie etwas nach außen. Vorschläge verfallen nach 7 Tagen. Abgebrochene Ziele wandern nach `Ziele/.archiv`. Chat: „Neues Ziel: …“, „welche Ziele habe ich“, „wie steht es um mein Ziel X“, „Teilziel X ist erledigt“, „genehmige/lehne den Vorschlag ab“, „pausiere/setz fort/erreicht/brich ab …“.
-
-**Oberfläche:** neues Ziele-Panel (Rail-Button „Ziele“ mit Punkt bei offenem Vorschlag), 👍/👎 unter Antworten, Abschnitt „Fugu · Jev · Colibri“ im Models-Panel (Router-Modus, Training, Auswertung, Rollen, Colibri-Status, Hardware-Hinweis und Test). Im Builder gibt es fünf neue Blöcke mit Schaltern: Goal Engine, Fugu-Koordinator, DecisionEngine, Fugu-Router, Colibri.
-
-**Einstellungen:** `settings.example.json` bekam die neuen Abschnitte `jev`, `colibri`, `fugu`, `goal_engine` sowie `ui.feedback_buttons` und `llm_routing.goal_planning`/`goal_review`. In der echten `config/settings.json` sind nur die fehlenden Abschnitte ergänzt (dazu `ui.feedback_buttons: true`); alle 33 vorhandenen Abschnitte sind per Skript nachgewiesen unverändert. Neue Panel-Schalter: `ui.feedback_buttons`, `jev.enabled`, `goal_engine.enabled`, `fugu.ensemble.enabled`, `fugu.background_eval.enabled`.
-
-### Nebenbei gefunden und behoben
-
-1. **2 Sekunden Wartezeit bei JEDEM Ollama-Aufruf** (real gemessen): „localhost“ wird unter Windows zuerst als IPv6 (::1) aufgelöst, Ollama lauscht nur auf IPv4. Jede neue Verbindung aus Python brauchte 2,08 s statt 0,008 s. Trinity öffnet für jeden Aufruf eine neue Verbindung, mit RAM-Guard sogar zwei. `LocalLLMService`/`VisionService` nutzen jetzt 127.0.0.1 (`prefer_ipv4_loopback`). Das erklärt einen Großteil der in Phase 1 gemessenen ~2,4 s bis zum ersten Token.
-2. **Colibri-Autostart hätte die Engine nie beendet:** `coli.cmd` startet die Engine als Kindprozess von cmd.exe. `stop()` beendet jetzt den ganzen Prozessbaum; das ist mit einem echten Kindprozess getestet. Außerdem stoppt die Leerlauf-Abschaltung keinen gerade startenden Server und keine laufende (bis zu einstündige) Anfrage mehr.
-3. **Colibri-Freigabe prüfte den rohen task_type** („chat“) statt des `llm_routing`-Schlüssels („default“).
-
-### ⚠️ Datenvorfall während der Arbeit — vollständig behoben
-
-Ein Hintergrund-Thread aus einem der neuen Goal-Engine-Tests schrieb noch, nachdem das Testende die Pfade auf die echten Dateien zurückgesetzt hatte. `_append()` schlug den Pfad zum Lesen und zum Schreiben getrennt nach. **`logs/interactions.json` (4120 Einträge) wurde um 16:19 mit 4 Testeinträgen überschrieben.** Wiederhergestellt byte-genau aus der Windows-Schattenkopie vom 24.09.2026 21:16 (Stand 23.09. 19:38 = Stand bei Sitzungsbeginn, SHA-256 identisch). Außerdem hatten meine Messskripte 53 Token-Einträge (Task `decision`) in `logs/tokens.json` geschrieben; auch diese Datei ist auf den Schattenkopie-Stand zurückgesetzt. Ein Vergleich aller Dateien in `logs/`, `memory/`, `config/`, `.selfdev/` und im Vault mit der Schattenkopie ergab: sonst nichts verändert außer den beabsichtigten Einstellungs-Ergänzungen.
-Gegenmaßnahmen: `self_optimize._append`/`token_log.log_usage` lesen den Pfad nur noch einmal und bewahren eine unlesbare Datei auf (`*.unreadable-<zeit>`), statt sie zu überschreiben. `conftest.py` hat einen Sitzungs-Sandkasten (das Testende setzt nie mehr auf echte Pfade zurück), wartet auf Worker-Threads (`goal-*`, `fugu-*`) und prüft am Sitzungsende, dass keine echte Datei Daten verloren hat. Dazu kommen Regressionstests in `test_log_write_safety.py`, die den Ablauf genau so nachstellen.
-
-### Tests
-
-- **Backend: 1425/1425** (vorher 1224) ohne den echten Ollama-Test; Prüfsummen von `logs/interactions.json`, `logs/tokens.json`, `config/settings.json` vor und nach dem Lauf identisch. Die Tests mit Hintergrund-Threads liefen 5× hintereinander grün. Neue Dateien: `test_decisions.py`, `test_colibri_service.py` (echter Nachbau von `coli serve` inkl. Autostart eines echten Kindprozesses über eine `coli.cmd`-Attrappe), `test_model_router_longterm.py`, `test_fugu_router.py` (lernt auf synthetischen Daten nachweislich „Mathe → DeepSeek, Plaudern → Qwen“, schlägt die naive Vorhersage), `test_fugu_coordinator.py`, `test_goal_agent.py`, `test_orchestrator_jev.py`, `test_main_longterm.py`, `test_local_llm_longterm.py`, `test_builder_longterm.py`, `test_log_write_safety.py`.
-- **Electron: 279/279** (+9 in `longterm-goals.test.js`; `panels.test.js`/`block3.test.js` an 9 Rail-Buttons und den 👍/👎-Zweig angepasst).
-
-### Live gegen das echte Ollama (Wegwerf-Vault, umgeleitete Logs)
-
-- **Jev:** beide realen Fehlgriffe → Chat (p=1,0), „Builder öffnen …“ und „Kopiere bitte die Datei …“ bleiben Befehle (p=1,0), je 530–735 ms.
-- **Goal Engine:** „In 6 Monaten eine eigene Webseite für mein Elektriker-Gewerbe online bringen“ → Typ geschäftlich, Warum, 3 messbare Kriterien, Horizont 6 Monate, 5 sinnvolle Teilziele (per JSON-Schema von qwen2.5:14b); Prüfung → Recherche-Vorschlag „Webhosting …“ in ~5 s. Dabei gefunden: Vorschlag in Sie-Form und doppelter Punkt im Satz — Prompts verlangen jetzt Du-Ansprache, Teilziele verlieren den Schlusspunkt.
-- Der Lauf wurde danach von Claude Code wegen Speicherknappheit abgebrochen. Auf dem PC lief War Thunder (2,3 GB RAM, dazu das 14B-Modell). **Noch offen und bewusst zurückgestellt, bis kein Spiel mehr läuft:** Ausführung einer genehmigten Recherche, ein kompletter Fugu-Ensemble-Lauf (Modellwechsel deepseek ↔ qwen) und der Live-Check der neuen Oberfläche per CDP.
-
-### Bekannte Grenzen / offen
-
-1. **Colibri läuft auf diesem PC nicht** (16 GB RAM, 115 GB frei, PCIe 3.0). Die Integration ist gegen einen echten Nachbau getestet, nie gegen die echte Engine. Möglich wäre ein Test mit dem kleinen Colibri-Modell OLMoE (~7 GB Download + Colibri-Release). Das braucht deine Zustimmung. **Erledigt 2026-09-26 (Nachmittag):** echte Engine mit OLMoE getestet, siehe Abschnitt 2026-09-26 (Nachmittag).
-2. **Der Fugu-Router hat noch keine vergleichbaren Daten** (auf dem wiederhergestellten echten Log gemessen): 104 Lernbeispiele, alle von qwen2.5:14b; ein einziges Modell gibt nichts zu vergleichen. In der Kontrolle liegt er mit Fehler 0,037 sogar knapp hinter der naiven Vorhersage (0,031). Er startet deshalb im Schatten-Modus und bleibt „nicht bereit“, bis mindestens zwei Modelle genug Beispiele haben. Echte Vergleichsdaten entstehen durch 👍/👎, „denk gründlich nach“ und (falls eingeschaltet) die Hintergrund-Vergleiche.
-3. Ein Ensemble-Lauf kostet auf der RX 6800 XT 1–3 Minuten (ein 14B-Modell passt in den VRAM, jeder Wechsel ~20 s).
-4. `TRINITY_Zieldatei.md` ist unverändert. Die vier Ziele stehen dort weiter unter „Langzeit-Ziele“; Änderungen dort nur per Nutzer-Commit.
-5. ~~Nichts committet.~~ Am 2026-09-26 auf Nutzer-Auftrag committet und nach GitHub gepusht (siehe nächster Abschnitt).
-
-## 2026-09-26 — Live-Tests der Langzeit-Ziele (Nutzer-Auftrag „plane und teste die“)
-
-Nutzer-Frage: „Wurden die ganzen Langzeitziele schon gemacht, wenn nicht dann plane und teste die“ — auf Rückfrage präzisiert: gemeint sind die vier technischen Ziele von gestern („die Sachen wie Fugu“), nicht der zurückgestellte Funktional-Block (Gmail/Briefing, Alpaca, Junior-Modus). Colibri-Download für einen echten Test ausdrücklich freigegeben. Offen war seit gestern: die GPU-Live-Tests (zurückgestellt, weil ein Spiel lief) und der Commit.
-
-### Wie getestet (ohne echte Daten anzufassen)
-
-Echter Code, echtes Ollama (RX 6800 XT), echte Websuche — aber in einem **Wegwerf-Sandkasten**: `TRINITY_SETTINGS_PATH` auf eine Kopie der Einstellungen (Telegram, Dashboard, Trinity Connect, Sprach-Loop und Selbstentwicklung aus), der Vault als Kopie, und jede Modulkonstante mit einem Schreibpfad (dieselbe Liste wie `conftest.py` plus `logger.LOG_DIR`, `codebase_learner.FEEDBACK_PATH`, `git_workspace_service.WORKTREES_DIR`, `run_supervised`-Marker) vor dem Import von `backend.main` umgebogen. Sprachausgabe stumm geschaltet. Gesteuert wie das HUD über den WebSocket (`text`, `goal_review`, `goal_decide`, …) bzw. per Probe-Skript direkt gegen die Dienste. Prüfsummen von `logs/`, `memory/`, `.selfdev/`, `config/` und dem echten Vault vor/nach allen Läufen: identisch (nur `settings.example.json` bewusst geändert). Die Skripte lagen im Session-Scratchpad.
-
-### Goal Engine — Ende-zu-Ende über den WebSocket
-
-- „Neues Ziel: bis zum Sommer 2027 fließend Spanisch sprechen …“ → Ziel „Fließendes Spanisch“, Typ Persönlich, Warum, 3 Erfolgskriterien, 6 Teilziele, erste Prüfung nach 10 min geplant (26 s inkl. Laden von qwen2.5:14b).
-- „Wie steht es um mein Ziel Spanisch?“ → Fortschritt + nächstes Teilziel (0,1 s). Eine Prüfung mit neuem Vorschlag löst der Chat bewusst nicht aus — das machen Hintergrund-Prüfung und Panel-Knopf.
-- Prüfung per Panel-Nachricht → genau EIN Vorschlag in 3,6–8,4 s, HUD-Karte `goal_proposal` + Panel-Update kommen an.
-- Genehmigen per Chat („genehmige den Vorschlag“) → Aufgabe als Checkbox im Ziel. Ablehnen per Chat → „Ich schlage das nicht noch einmal vor“, der nächste Vorschlag ist ein anderer.
-- **Genehmigte Recherche** (der gestern offene Punkt) per Panel → Websuche → Notiz im Ziel-Ordner + Chat-Meldung in 11,8 s. Dabei drei echte Fehler gefunden:
-
-**Fix 1 — erfundene Belege ohne Quellen.** Der Vorschlag suchte nach „Satzbaufibel für Anfänger Spanisch“ (vom Modell erfundenes Wort), es gab 0 Quellen — die Notiz enthielt trotzdem „Kernaussagen“ mit Fußnoten wie „[n1]: Das eigene Wissen, keine Quelle gefunden“ und erklärte die „Satzbaufibel“ als echtes Werk. Jetzt: ohne Quellen ein eigener Prompt (keine Quellennummern, Unsicherheit offen sagen) und ein fester Hinweis oben in der Notiz: „⚠️ Keine Quellen gefunden. Alles hier ist Einschätzung aus dem Modellwissen, nicht geprüft.“ Die Chat-Meldung sagt es auch.
-
-**Fix 2 — unpassende Wikipedia-Treffer.** Findet der Suchbegriff nichts, versucht `_gather_sources()` jetzt das Teilziel und den Zieltitel — das Teilziel allein („Grundwortschatz und Satzbau erlernen“) fand live den Artikel **„Toki Pona“**, „Fließendes Spanisch“ einen Musiker. Deshalb (a) bekommt das Teilziel das Zielthema vorangestellt und (b) prüft jede Quelle eine **Jev-Entscheidung** (`DecisionEngine.choose`, echte Token-Wahrscheinlichkeiten), verworfen wird ab p(passt nicht) ≥ 0,75. Die Formulierung ist gemessen: „Behandelt diese Quelle das Thema …?“ traf auf 10 echten Wikipedia-Texten nur 8/10 und verwarf ausgerechnet „Spanische Grammatik“ und „Spanische Sprache“; „Ist diese Quelle nützlich, um dem Ziel näherzukommen?“ 10/10 in ~0,35 s (auch mit vertauschter Optionsreihenfolge 10/10 — kein Positionseffekt). Ohne nutzbares Entscheidungsmodell bleibt jede Quelle drin.
-
-**Fix 3 — Wikipedia drosselt (HTTP 429).** Selbst „Spanische Sprache“ lieferte 0 Quellen: Wikimedia antwortete mit 429 „too many requests“ (Retry-After 1 s). Gemessen: ein Burst-Limit pro IP für User-Agents ohne Kontaktangabe — nach ~10 schnellen Anfragen gesperrt, eine Minute später wieder frei (die Adresse ist eine normale Telekom-IP, nicht das VPN). `WebSearchService._api_get()` wartet jetzt bei 429 die Retry-After-Zeit (höchstens 3 s, nie über die Deadline, max. 2 Wiederholungen) — gilt für Wikipedia, Stack Exchange und arXiv, also auch für Learn Mode und WebResearchAgent. Der User-Agent hat das Format der Wikimedia-Richtlinie (`Name/Version (Kontakt) Bibliothek/Version`); eine Kontaktangabe ist **freiwillig** über `learn.contact` (in `settings.example.json` dokumentiert, standardmäßig leer — Zieldatei „kein Byte ohne Opt-in“, deshalb nicht selbst mit dem GitHub-Namen befüllt). DuckDuckGo blockt Trinitys HTML-Suche von diesem PC weiterhin per Captcha (bekannt, dann nur API-Quellen).
-
-Ergebnis danach live: „Spanische Grammatik“ → 2 echte Quellen, Notiz zitiert sie; der erfundene Begriff → ehrliche Einschätzung mit Warnhinweis, Toki Pona verworfen.
-
-### Fugu — kompletter Ensemble-Lauf (der gestern offene Punkt)
-
-Live per Chat („Denk gründlich nach: Ein Zug fährt um 9:40 … 380 km in 3 h 50 min, 12 min Verspätung, 5 min aufgeholt — Ankunft und Durchschnittsgeschwindigkeit?“): Thinker deepseek-r1:14b (32 s) → Worker qwen2.5:14b (20 s) → Verifier deepseek-r1:14b (30 s), 82 s gesamt, echte Modellwechsel, `fugu_progress`/`fugu_result` kommen im HUD an. **Aber: Antwort „13:37 Uhr, 102,1 km/h“ mit Note 5/5 — die Geschwindigkeit ist falsch** (380 km / 3 h 57 min = 96,2 km/h).
-
-Nachgemessen statt vermutet:
-- Drei weitere, mitgeschnittene Läufe (81–147 s): alle enden richtig mit 96,2 km/h. In Lauf 2 passierte genau das Muster des Live-Fehlers — der Thinker verrechnete sich bei der Uhrzeit (14:37), der Worker „korrigierte“ den Plan und führte dabei 102,1 km/h ein — und diesmal **fing der Verifier es ab** (Note 3, „incorrect“, nennt 96,2), der Worker überarbeitete, Endergebnis korrekt. Der Überarbeitungs-Mechanismus funktioniert.
-- deepseek-r1 als Verifier erkannte die falsche Antwort isoliert 12/12 Mal (mit/ohne JSON-Schema, mit/ohne Thinker-Plan, auch mit einem Plan, der denselben Fehler enthält). Die Vermutungen „JSON-Schema verhindert das Nachdenken“ und „der Plan verankert den Prüfer“ sind damit widerlegt. qwen2.5:14b wäre als Verifier deutlich schwächer (ohne Plan 3/3 „ok“ für die falsche Antwort) — der Code nimmt aber zu Recht deepseek, weil der Worker qwen ist.
-- Bilanz: 4 echte Ensemble-Läufe, 3 richtig, 1 falsch mit 5/5. Die Ursache des einen Fehlgriffs ist nicht reproduzierbar, weil Thinker-Plan und Worker-Rohantwort nicht protokolliert werden. README sagt jetzt ehrlich, dass die Note vom Prüfer-Modell stammt und keine Garantie ist.
-
-RAM: ein geladenes 14B-Modell belegt im `llama-server` ~10 GB Working Set (14,5 GB privat), frei waren während der Läufe nur 0,1–0,2 GB. Die Modellwechsel klappten trotzdem (Ollama wirft das alte Modell raus, der RAM-Wächter hat nicht blockiert).
-
-### Jev — typisierte Befehle (Windows-Seite als Rekorder, nichts ausgeführt)
-
-`Orchestrator.handle_windows`/`handle_stage` mit echtem Router (JSON-Schema-Ausgabe, qwen2.5-coder:14b; 13 s beim ersten Laden, danach 0,5–1,4 s): Taschenrechner öffnen, zu VS Code wechseln, `C:\Temp\bericht.txt` nach `D:\Backup` kopieren (Backslashes intakt), Vault-Notiz / URL / „leer“ auf Bildschirm 2 — alles exakt richtig. „Schließ Spotify“ → `close_app('Spotify')` richtig erkannt (die Fehlermeldung im Probelauf kam von meiner Attrappe). `verify_intent` auf vier langen Sätzen: 4/4 richtig in ~0,9 s (der reale Builder-Fehlgriff „… Infrastruktur um die API Keys …“ bleibt Chat, „Kopiere bitte die Datei …“ bleibt Befehl). **Fehler gefunden, noch nicht behoben:** siehe offene Punkte, Nr. 2.
-
-### Colibri — echte Engine (Download freigegeben)
-
-Release **v1.12.1** für Windows (`colibri-v1.12.1-windows-x86_64.zip`, 5 MB, SHA-256 gegen `SHA256SUMS.txt` geprüft) liegt entpackt in `C:\colibri-test\colibri` (enthält `coli.cmd`, `olmoe.exe`, `openai_server.py`, `tools\convert_olmoe_merged.py`). Ein fertig konvertiertes OLMoE gibt es nicht; der Konverter holt `allenai/OLMoE-1B-7B-0125-Instruct` (3 Dateien, zusammen **13,8 GB** — nicht ~7 GB, wie ich vorher geschätzt hatte; auf der Platte landen am Ende ~7 GB int8) Datei für Datei und löscht jede nach dem Umwandeln. Er läuft mit dem Trinity-venv (torch/safetensors/huggingface_hub sind dort schon vorhanden, nichts installiert). Bei ~2 MB/s: Quell-Shards 1 und 2 umgewandelt (`model-00000..00002.safetensors`, zusammen 5,1 GB int8), Shard 3 lud zu ~0,5 von 3,8 GB, als die Konvertierung vor dem Herunterfahren auf Nutzer-Wunsch abgebrochen wurde (`C:\colibri-test` belegt 5,4 GB).
-
-### Offene Punkte (Stand Sitzungsende 2026-09-26)
-
-1. **Colibri-Live-Test.** Konvertierung abschließen. Sie ist fortsetzbar (bereits umgewandelte Tensoren werden übersprungen), **lädt beim Neustart aber alle drei Quell-Shards erneut herunter** — der Konverter prüft erst nach dem Download, was fehlt, und ein Experte über der Grenze Shard 2/3 lag beim Abbruch nur im Speicher. Rechne also mit den vollen 13,8 GB (~1,5–2 h bei ~2 MB/s) plus Umwandeln; am besten ohne laufendes 14B-Modell starten (RAM). Befehl: **Erledigt 2026-09-26 (Nachmittag):** siehe Abschnitt unten (nur 4,2 GB statt 13,8 GB geladen).
-   `set HF_HOME=C:\colibri-test\hf` und dann `C:\Users\Frederik\Trinity\venv\Scripts\python.exe C:\colibri-test\colibri\tools\convert_olmoe_merged.py --repo allenai/OLMoE-1B-7B-0125-Instruct --out C:\colibri-test\olmoe_i8`
-   Danach `coli.cmd serve --model C:\colibri-test\olmoe_i8` und `ColibriService` dagegen: `/health`, `/v1/models`, Chat, SSE-Stream, `/v1/brio` (auch als Jev-`choose` mit `colibri.use_for_decisions`), Autostart samt Beenden des Prozessbaums, Leerlauf-Stopp, ModelRouter mit `goal_planning` → colibri, „Frag das große Modell: …“. Anschließend `C:\colibri-test` löschen (zugesagt).
-2. **„YouTube“ statt URL.** „Mach mal YouTube in meinem normalen Browser auf“ → das Modell liefert `open_url` mit `url: "YouTube"`, `ControlService.open_browser()` macht daraus `https://YouTube` — lädt nicht. Lösung offen: im Parse-Prompt eine vollständige URL verlangen und/oder bekannte Seitennamen ohne Punkt (youtube, netflix, …) auf ihre Adresse bzw. eine Suche abbilden. **Erledigt 2026-09-26 (Nachmittag):** `normalize_url()` in `control_service.py` + Parse-Prompt.
-3. **Fugu-Prüfer ist nicht unfehlbar** (1 von 4 Läufen: falsche Zahl mit 5/5). Vorschlag: Thinker-Plan und Worker-Rohantwort gekürzt im `fugu_run`-Eintrag mitloggen, damit ein Fehlgriff nachvollziehbar ist; bei Rechenfragen evtl. einen zweiten, unabhängigen Prüfdurchgang. **Erledigt 2026-09-26 (Nachmittag):** Rundenprotokoll in `fugu_run` und zweite Zahlenprüfung, live belegt.
-4. **CDP-Check der neuen Oberfläche** (Ziele-Panel, 👍/👎, Models-Panel-Abschnitt, Builder-Blöcke) im echten Electron — nicht mehr geschafft. **Erledigt 2026-09-26 (Nachmittag):** 15/16 + Nachprüfung, ein Fehler behoben.
-5. **Fugu-Router hat weiterhin nur Daten eines Modells** (104 Beispiele, alle qwen2.5:14b) und bleibt „nicht bereit“. Echte Vergleichsdaten entstehen erst durch 👍/👎, „denk gründlich nach“ und die (standardmäßig aus) Hintergrund-Vergleiche. **Unverändert (2026-09-26):** braucht echte Nutzung (👍/👎, „denk gründlich nach“), kein Code-Thema.
-6. **Vorschlags-Qualität der Goal Engine** (klein): erfundene Begriffe („Satzbaufibel“), vage Aufgaben („Grundwortschatz lernen“), Horizont „1 Jahr“ für „bis Sommer 2027“ (~9 Monate). **Erledigt 2026-09-26 (Nachmittag):** Datum im Plan-Prompt, überprüfbare Teilziele/Schritte, echte Suchbegriffe.
-
-### Tests
-
-- **Backend: 1438/1438** (vorher 1431) ohne den echten Ollama-Test `test_code_gen_service.py`; neu: `test_research_without_hits_retries_with_broader_queries`, `test_research_without_any_source_is_marked_as_unverified`, `test_off_topic_sources_are_dropped_by_a_jev_decision`, `test_an_unusable_decision_keeps_the_source` (Goal Engine), `test_rate_limited_wikipedia_waits_for_retry_after_and_retries`, `test_rate_limit_gives_up_instead_of_waiting_past_the_deadline`, `test_user_agent_follows_the_wikimedia_format_and_contact_is_optional` (Websuche).
-- **Electron: 279/279.**
-- Prüfsummen der echten Daten vor/nach jedem Testlauf identisch.
-
-### Sonst
-
-- `.gitignore` um zwei Laufzeitdateien von gestern ergänzt, die sonst beim nächsten `git add` mit echten Daten im Repo gelandet wären: `memory/fugu_router.json` (Router-Statistik) und `logs/*.unreadable-*` (Sicherungskopie einer unlesbaren Log-Datei).
-- README: ehrliche Recherche-Notizen, Fugu-Note ist keine Garantie, `learn.contact`.
-- Committet (Langzeit-Ziele-Code von gestern + heutige Fixes + Doku) auf `feature/3d-builder-xtts-standardstimme`, per post-commit-Hook gepusht, dann wie am 2026-09-22 nach `main` gemergt und gepusht. `TRINITY_Zieldatei.md` bleibt unverändert (Änderungen dort nur per Nutzer-Commit).
-
-## 2026-09-26 (Nachmittag) — Langzeit-Ziele fertig, Doku-Fehler korrigiert, Restpunkte (Nutzer-Auftrag „mach zuerst die Langzeitziele fertig, danach korrigiere Dokumentierfehler, danach den Rest“)
-
-Alles gegen echte Dienste in Wegwerf-Sandkästen (Einstellungs- und Vault-Kopie, alle Schreibpfade umgebogen, Sprache stumm). Prüfsummen von `logs/`, `memory/`, `config/`, `.selfdev/` und dem echten Vault vor/nach jedem Lauf: identisch (51/51 Dateien). **Nichts committet** — alle Änderungen liegen im Arbeitsbaum.
-
-### Langzeit-Ziele
-
-**Colibri gegen die echte Engine — 13/13.** Die abgebrochene Konvertierung wurde nicht neu gestartet (hätte alle 13,8 GB erneut geladen), sondern ergänzt: Tensor-Kopfdaten über `get_safetensors_metadata`, dann nur die fehlenden Byte-Bereiche per HTTP-Range (0,36 GB aus Datei 2, 3,84 GB aus Datei 3, Datei 1 gar nicht) und mit den Funktionen des Original-Konverters umgewandelt. Ergebnis geprüft: 1024/1024 Experten, 147/147 dichte Tensoren, `coli doctor` ok. Live (Colibri v1.12.1, OLMoE-1B-7B int8, CPU): `/health`, `/v1/models` (`olmoe-colibri`), Chat („Paris“, 5 s), SSE-Stream (10 Stücke), ModelRouter `goal_planning` → `{"provider": "colibri"}`, „Frag das große Modell“ als Fugu-Job, Autostart über `coli.cmd` + Chat (12 s), Leerlauf-Stopp beendet den ganzen Prozessbaum (4 → 0 Prozesse), Start/Stopp protokolliert.
-- **Echter Fehler, nur so findbar:** `/v1/brio` der echten Engine antwortet mit `{"object": "brio.choice", "answer", "entropy", "choices": [{"option", "p", …}]}`, nach p sortiert — unser Parser kannte nur `probabilities`, der Nachbau im Test hatte dasselbe falsche Format. Folge: jede Jev-Entscheidung über Colibri fiel still auf Ollama zurück (und lud dafür qwen2.5:14b). Fix in `colibri_service.brio()`, `fake_colibri_server.py` spricht jetzt das echte Format. Danach live: 4/4 echte Verteilungen mit `method=brio`, kein Ollama-Aufruf; 3/4 inhaltlich richtig (das kleine OLMoE hielt „Open Notepad please“ knapp für ein Gespräch, 0,46/0,54 — Modellqualität, kein Integrationsfehler).
-- `C:\colibri-test` (Engine + umgewandeltes OLMoE, 6,9 GB) liegt noch da — die 8 GB Download-Zwischendateien sind gelöscht. Löschen oder für weitere Colibri-Tests behalten: deine Entscheidung. **Erledigt 2026-09-26 (Abend):** auf Nutzer-Wunsch geleert (nicht für Projekt oder Tests nötig); den leeren Ordner löscht der Nutzer.
-- Hinweis README: Colibri-Routing muss als Objekt `{"provider": "colibri"}` eingetragen werden; die Kurzform `"colibri"` würde als Ollama-Modellname gelesen.
-
-**Oberfläche per CDP im echten Electron** (gegen ein Sandkasten-Backend, beide über `TRINITY_SETTINGS_PATH` auf die Kopie). Bestanden: Ziele-Panel mit beiden Zielen, Horizont, 11 Checkboxen; Häkchen landet im Vault; „Jetzt prüfen“ → Vorschlag nach 6 s (Panel + Chat-Karte), „Ablehnen“ gespeichert; 👍/👎 unter der Antwort, 👍 bleibt gedrückt, `feedback` im Protokoll; Models-Panel-Abschnitt „Fugu · Jev · Colibri“; alle fünf neuen Builder-Blöcke (Goal Engine, Fugu-Koordinator, Fugu-Router, DecisionEngine, Colibri); keine Konsolen-/Seitenfehler.
-- **Echter Fehler:** unter „Mehrere Modelle“ stand wörtlich **„null“**, solange kein Fugu-Job läuft — `refs.fugu.append(…, coord.job ? … : null, …)`, und DOM-`append()` macht aus `null` einen Textknoten (`h()` filtert null, `append` nicht). Fix in `panel-models.js`, nach Neuladen live bestätigt (0 „null“-Knoten).
-- Zwei Fehlalarme geklärt: das Models-Panel stand direkt nach einem Chat-Turn kurz auf „Lade …“ (Backend beschäftigt, beim zweiten Öffnen 0,1 s), und die Überlappung mit der Builder-Bibliothek war nur ein Zwischenbild der Einblend-Animation.
-
-**„YouTube“ ohne Adresse.** Neue `normalize_url()` in `control_service.py` (auch für Trinitys Playwright-Browser): echte Adressen unverändert, bekannte Seitennamen ohne Punkt (YouTube, Netflix, Twitch, Gmail, …, auch „https://YouTube“) → ihre Adresse, unbekannte Namen → Websuche (DuckDuckGo, per `apps.search_url` änderbar). Andere Schemata (`file:`, `ms-settings:`, `javascript:`) gehen nie an den Browser. Der Parse-Prompt verlangt jetzt eine vollständige Adresse. Die bestehenden Tests gegen eingeschleuste Browser-Optionen bleiben grün.
-
-**Fugu: Protokoll + Zahlenprüfung.** `fugu_run` enthält jetzt den Thinker-Plan und pro Runde Antwort, Quelle, Urteil und Zahlenprüfung (je max. 1500 Zeichen), auch bei Fehlschlägen. Neu: stehen ≥ 2 Zahlen in der Frage und akzeptiert der Prüfer, rechnet ein zweiter Durchgang nur die Zahlen nach (`fugu.ensemble.number_check`, Standard an).
-- Gemessen, nicht vermutet: mit JSON-Schema übernahm deepseek-r1 die falsche Zahl der Antwort in seine eigene „Rechnung“ (0/4 erkannt, Variante „Rechenweg-Feld zuerst“); frei nachdenkend mit JSON am Ende 4/4 erkannt, 4/4 richtige Antworten akzeptiert, 10–24 s. Die Mängel nennen jetzt genau den falschen und den richtigen Wert.
-- Kompletter Live-Lauf (169 s): in Runde 1 gab der erste Prüfer **5/5**, obwohl die Ankunftszeit falsch war (13:30 statt 13:37) und die Geschwindigkeit fehlte — die Zahlenprüfung fing es ab (2/5), Runde 2: 13:37 Uhr, 96,2 km/h, beide Prüfungen 5/5. Genau das Muster des Fehlgriffs vom Vormittag.
-- Überarbeitungs-Prompt verlangt nur noch die neue Antwort (vorher: alte Fassung wiederholt, „Die korrigierte Antwort lautet:“, ein chinesisches Wort) — 3/3 sauber. Ehrlich: qwen2.5:14b rechnet 380/3,95 weiterhin oft falsch (98,7); scheitert auch Runde 2, meldet Trinity eine niedrige Note.
-
-**Goal Engine.** Der Plan-Prompt kennt das heutige Datum: „bis zum Sommer 2027“ → „ca. 9 Monate (bis Sommer 2027)“, „bis Ende März 2027“ → „ca. 6 Monate (bis 31.03.2027)“ (4/4, vorher „1 Jahr“). Teilziele und Schritte sollen überprüfbar und in einer Sitzung (15–90 min) erledigt sein, Suchbegriffe echte Begriffe statt erfundener Wörter. Live: „Spanische Grammatik“ (Recherche 30 min / Lernen 45 min) statt „Basiskurs absolvieren“; für die Meisterprüfung bleiben die Teilziele inhaltlich dünn — Grenze des 14B-Modells.
-
-### Doku-Fehler korrigiert
-- STATUS.md: `npm audit` stand bis heute als offen (seit 2026-09-17 erledigt), `self_dev.enabled` als „nicht beantwortet“ (2026-09-12 entschieden), Block 4 beschrieb noch den 3D-Builder und den Memory-Graph, Block 1 das <2s-Ziel ohne Reflex-Modell/Streaming, Block 3 eine veraltete Intent-Liste; „Nächste Schritte“ und „Tests für morgen“ ohne die Erledigungen vom 18.–22.09.; zwei „Bekannte Probleme“ (eigenes Selbstentwicklungs-Timeout, `PYTHONUNBUFFERED`) waren im Code längst gelöst. Jeweils mit Vermerk korrigiert, nichts gelöscht.
-- CLAUDE.md (auf deinen Auftrag, sonst „nicht ändern“): DoD-Checkboxen nach belegtem Stand abgehakt (LLMService/Claude, Gmail, Hand-Tracking bleiben offen, mit Grund), API-Tabelle: Anthropic „✅ vorhanden + getestet“ war falsch (bewusst Platzhalter), Piper nicht mehr genutzt, qwen2.5-coder installiert.
-- TRINITY_Zieldatei.md (auf deinen Auftrag, Commit bleibt bei dir): „Offen“-Block (`tailscale up`, `npm audit` waren erledigt), kurzer Absatz „Seit 2026-09-20“, Erledigt-Vermerke bei Bild-Generierung, TrinityOS Shell, Goal Engine, Colibri, Fugu, Jev.
-- B3: tote Verweise auf `TRINITY_Zieldatei_v2.md` in `image_gen_service.py` und `display.html`. README: Seitennamen/Suchmaschine, Fugu-Zahlenprüfung, RAM-Schutz nach Modellgröße.
-
-### Restpunkte
-- **B2 — RAM-Schutz nach Modellgröße:** `MemoryGuard.thresholds(model_gb)` senkt Warn-/Abbruchschwelle für Modelle kleiner als ~9 GB anteilig (mind. 1,0/0,5 GB), größere behalten 4/2 GB; Größe aus `/api/tags` (5 min zwischengespeichert), ohne Größe wie bisher; `memory_guard.scale_by_model_size`. Mit 1,5 GB frei lädt das 0,5B-Modell, das 14B nicht.
-- **B8 — Streaming-Abbruch:** der Stream-Broadcaster merkt sich, ob er schon Fragmente gezeigt hat; der ModelRouter ruft vor jedem weiteren Versuch `reset_if_dirty()` auf, die UI leert dann die Blase (`stream_chunk` mit `reset`).
-- `keyboard_type()` legt den vorherigen Text der Zwischenablage nach 0,5 s zurück (Bilder/Dateien kann pyperclip nicht lesen).
-- Telegram protokolliert erfolgreiche Sendungen (Vorschau bzw. `message_id`, nie der ganze Text).
-- „Kontext aktivieren“ übersteht einen Neustart (`pinned` in der `meta.json` des Skills; ein neu gelernter aktiver Skill bleibt aktiv).
-- Test-Isolationsleck: `test_main.py`/`test_dashboard_server.py` nutzen `TRINITY_TEST_VAULT` (Sitzungs-Sandkasten) statt `C:\nonexistent-vault-for-tests`; ein Wächter in `conftest.py` meldet, falls der Ordner wieder entsteht. Nachweis: der Ordner wuchs beim Suite-Lauf um 12:47 noch, danach nicht mehr. **Den alten Ordner (11 Dateien Testmüll) bitte selbst löschen** — die Umgebung erlaubt mir kein Löschen direkt unter `C:\`. **Erledigt 2026-09-26 (Abend):** Ordner vom Nutzer gelöscht.
-- Geprüft, kein Fehler: das „kaputte ö“ in `shell.quick_access` war nur die Konsolenausgabe (Datei ist korrektes UTF-8); der `builder-link`-Punkt aus Phase 8 war schon gelöst.
-
-### Bewusst nicht gemacht
-- BudgetGuard kennt nur Claude-Preise: echte Preise der anderen Anbieter müsste man pflegen — ohne verlässliche Zahlen lieber nicht raten.
-- B6 (Supervisor-Wartefenster): nur mit Reproduktion, weiterhin keine.
-- B1, B4, B5, B7: brauchen dein Okay (siehe Plan 2026-09-22). **Erledigt 2026-09-26 (Abend):** alle vier umgesetzt, siehe unten.
-
-### Offen — braucht dich, Hardware oder eine Entscheidung
-- Tests: Claude-Key live (bewusst Platzhalter), WebAuthn-Fingerabdruck, Telegram-Whitelist mit fremdem Account, geplanter Crash-Loop-Revert, „öffne Chrome“/„wechsle zu Obsidian“ (nicht installiert), 5 Voice-Zyklen mit echter Sprache seit den Beta-Änderungen, `close_app` mit Word-Rückfrage, Browser wirklich starten, XTTS-Langsam-Meldung, Supervisor-Telegram-Alarm, fremder Rechner.
-- ~~Entscheidungen: Codebase-RAG (a/b), B1/B4/B5/B7, `C:\colibri-test`, Commit~~ **am Abend alle beantwortet und umgesetzt** (b; alle vier ja; geleert; committet).
-- Fugu-Router: sammelt weiter, bis mindestens zwei Modelle genug Beispiele haben.
-
-### Tests
-- **Backend: 1482/1482** (vorher 1438; ohne den echten Ollama-Test `test_code_gen_service.py`), jede geänderte Testdatei auch einzeln grün. Neu u. a.: `normalize_url` (Seitennamen, Suche, fremde Schemata, Suchmaschine), Playwright-Browser mit Seitennamen, Fugu-Protokoll/Zahlenprüfung (5), Goal-Prompts (2), Brio im echten Format, RAM-Schwellen nach Größe (7 + 2 im LocalLLMService), Stream-Reset (Router 2, Broadcaster 2), Zwischenablage (2), Telegram-Log, Skill-Aktivierung über Neustart (2).
-- **Electron: 281/281** (+ „nie null anhängen“, + Stream-Reset).
-- Live: CDP-Check, Colibri 13/13, Fugu-Ensemble, Zahlenprüfung 8/8, Goal Engine, Brio 4/4 — Skripte lagen im Session-Scratchpad.
-
-## 2026-09-26 (Abend) — Nutzer-Entscheidungen umgesetzt: Option b, B1, B4, B5, B7
-
-Nutzer-Antworten: Testordner gelöscht; `C:\colibri-test` löschen, wenn nicht gebraucht (geleert — Projekt und Tests brauchen ihn nicht, die Tests nutzen den Nachbau); Codebase-RAG auch bei beiläufigen Selbstfragen (b); B1, B4, B5, B7: ja; committen: ja; die Handtests macht der Nutzer später. Alles in eigenen Commits auf `feature/3d-builder-xtts-standardstimme`, per Hook gepusht (nicht nach `main` gemergt). Prüfsummen der echten Daten nach jedem Lauf unverändert.
-
-### Option b — Codebase-Wissen bei beiläufigen Selbstfragen
-`model_router.is_self_question()`: Trinity angesprochen („dein …“, „Trinity…“) UND es geht um ihr Innenleben (feste Technik-Wortliste), als Frage oder mit „erklär/beschreib“; dazu feste Wendungen („Wie bist du gebaut?“, „Welche Modelle nutzt du?“). Dann hängt der Router den RAG-Kontext an — mit dem normalen Chat-Modell, nur bei vom Nutzer gestellten Anfragen, nie bei Jev-JSON- oder Hintergrund-Aufrufen. 10 Selbstfragen erkannt, 9 Gegenbeispiele („Wie geht es dir?“, „Was hältst du von Python?“, „Deine Stimme ist toll.“ …) nicht. Live gegen den echten Index + qwen2.5:14b: 3/4 mit Kontext, Antworten nennen echte Details (XTTS → pyttsx3, echte Modellnamen); „Wie speicherst du Fakten?“ trifft `memory_service.py` nur mit 0,38 < 0,5 — dann wie bisher ohne Kontext. BETA_TESTPLAN Fall 10 braucht kein Signalwort mehr.
-
-### B1 — `tools/beta_scenarios/`
-`snapshot.py`, `sandbox.py` (prepare/run/electron/stop, `enter_sandbox()` für Probe-Skripte), `cdp_check.py`, `virtual_mic/sounddevice.py`, `fresh_copy.py`, `scan_files.py`, README mit Ablauf und Lehren; `backend/tests/test_beta_tools.py` hält sie aktuell. Kern: der Sandkasten biegt jede Modul-Konstante unter `logs/`, `memory/`, `config/`, `outputs/`, `.selfdev/` **generisch** um (live 28 Pfade statt ~22 der alten Handliste — ein neuer Dienst rutscht nicht mehr durch). Gefunden und behoben: leerer `vault_path` wurde zu `Path(".")`, `prepare()` hätte das ganze Projekt samt venv kopiert (nur im Test-Temp passiert, 888 MB wieder gelöscht); `page.wait_for_function` mit Text-Ausdruck scheitert an Trinitys CSP (zu Recht) — `cdp_check.py` pollt per `evaluate`. Live: `cdp_check.py --chat` 12/12.
-
-### B7 — WebSocket-Token
-Das Backend schreibt bei jedem Start einen Zufalls-Token neben settings.json (`config/ws_token`, gitignored, im Sandkasten entsprechend daneben); HUD, Setup-Assistent, Shell und Display lesen ihn per Preload frisch bei jedem Verbindungsversuch und hängen ihn als `?token=` an. `process_request` weist Origin `file://` ohne gültigen Token mit HTTP 403 ab; ohne Origin (Skripte, Tests) erlaubt, Web-Origins wie bisher abgelehnt. `websocket.require_token` (Standard an); kann der Token nicht geschrieben werden, sperrt sich Trinity nie selbst aus. Live gegen das echte Backend: `file://` ohne/falscher Token → 403, mit Token → offen, ohne Origin → offen, Webseite mit gestohlenem Token → 403; nach Backend-Neustart neuer Token, HUD nach 2 s von selbst wieder verbunden und antwortet; Ambient Display verbunden. **Backend und Oberfläche immer zusammen neu starten** (ein altes Fenster ohne Token wird abgewiesen) — `start-trinity.bat` macht das.
-
-### B4 — Diagnose-Paket
-`diagnostics_service.py`, Knopf „Diagnose-Paket erstellen“ im Settings-Panel (mit „Ordner öffnen“), `diagnose.bat` für den Fall, dass Trinity nicht startet. ZIP unter `outputs/diagnose/` (höchstens 5): README, letzte Log-Zeilen, `settings_redacted.json`, `system.json` (Python, Pakete, Electron, Git, RAM, Platte, Ollama-Modelle). Nie drin: Gesprächsverlauf, Vault, echte settings.json, `ws_token`. Schwärzung nach Schlüsselnamen UND Wertmustern. Gegen die ECHTE settings.json und die echten Logs geprüft: keine Lecks — dabei zwei echte Lücken gefunden und behoben: der Vault-Pfad eines anderen Windows-Benutzers (`C:\Users\Frederik`, Paket entstand als `Administrator`) und Benutzerordner mit Leerzeichen; per Test außerdem der Telegram-Token in `…/bot<token>/…` und die echte Logzeile „chat_id automatisch erkannt …: <id>“. `diagnostics.enabled`.
-
-### B5 — Kern und optionale Pakete
-`backend/requirements.txt` nur noch Kern; `backend/requirements-optional.txt` mit allem rund um PyTorch (XTTS, Bild-Generierung, RAG, Video-Analyse) samt der Pins gegen echte Konflikte. `install.bat` fragt nach dem Kern (`choice`, nach 30 s bzw. ohne Tastatur „N“), `/full` und `/core` ohne Frage — in `cmd.exe` geprüft. Bild-Generierung prüft vorher auf torch/diffusers (entlädt sonst nicht erst alle Ollama-Modelle) und nennt `install.bat /full`. Tests, die echte optionale Pakete brauchen, werden ohne sie übersprungen.
-
-| Umgebung | Installation | Suite |
-|---|---|---|
-| 3.11, Entwickler-venv (alles) | — | 1531 bestanden |
-| 3.13, nur Kern (Wegwerf-venv) | 153 s, 507 MB, `pip check` sauber | 1506 bestanden, 22 übersprungen; echtes Backend startet und antwortet |
-| 3.13, Kern + optional | +313 s, gesamt 1,95 GB, `pip check` sauber, alle Importe ok (torch 2.14.0+cpu) | 1526 bestanden, 5 übersprungen (openwakeword nicht installiert) |
-
-Python 3.14 ist auf diesem PC nicht installiert — bewusst nicht systemweit nachinstalliert, bleibt ungetestet.
-
-### Offen
-- Handtests des Nutzers (siehe „Offene Tests“ oben und Abschnitt „2026-09-26 (Nachmittag)“): Claude-Key live (bewusst Platzhalter), WebAuthn-Fingerabdruck, Telegram-Whitelist mit fremdem Account, geplanter Crash-Loop-Revert, 5 Voice-Zyklen mit echter Sprache, `close_app` mit Word, Browser wirklich starten, XTTS-Langsam-Meldung, Supervisor-Telegram-Alarm, fremder Rechner — und neu: einmal `diagnose.bat` und den Diagnose-Knopf selbst ausprobieren.
-- Noch offen aus dem Plan vom 22.09.: erster fremder Tester / zweiter PC; B6 nur bei Reproduktion.
-- Den leeren Ordner `C:\colibri-test` löscht der Nutzer (die Umgebung erlaubt kein Löschen direkt unter `C:\`).
-
-(Nebenbei beim Aufräumen gefunden und behoben: `backend-control.test.js` und `setup-wizard.test.js` ließen bei jedem `npm test` Temp-Ordner liegen — 419 Stück `trinity-root-/leer-/vault-*` in `%TEMP%`, nur Test-Attrappen, gelöscht; die Tests räumen jetzt selbst auf.)
-- Kein Merge nach `main` — auf Wunsch.
-
-### Tests
-Backend 1531/1531 (3.11, ohne den echten Ollama-Test), Electron 289/289; neu: `test_diagnostics_service.py`, `test_beta_tools.py`, `test_requirements_split.py`, `electron/test/ws-token.test.js`, `electron/test/diagnostics.test.js` sowie Erweiterungen in `test_main.py`, `test_main_panels.py`, `test_model_router.py`, `test_orchestrator.py`, `test_image_gen_service.py`.
-
-## 2026-09-26 (spät) — Gemini: Modell abgeschaltet, Test-Knopf lieferte HTTP 404
-
-Nutzer-Meldung: Test-Knopf im Models-Panel → „Google Gemini hat die Anfrage abgelehnt — stimmt der Modellname? (Error code: 404 … gemini-2.5-flash is no longer available to new users. Please update your code to use mo“ — die Meldung war auf 160 Zeichen gekürzt, genau vor dem Ersatznamen.
-
-- **Ursache:** Google hat `gemini-2.5-flash` für neue Nutzer abgeschaltet; die ungekürzte Antwort empfiehlt `gemini-3.8-flash`. Die Modellliste des echten Keys (`/v1beta/models`) bestätigt das Angebot (u.a. `gemini-3.8-flash`, `gemini-flash-latest`).
-- **Zweites, nur so gefundenes Problem:** die 3.x-Modelle denken vor der Antwort und verbrauchen dabei `max_tokens` — real gemessen lieferte der Test (16 Tokens) ohne Begrenzung eine LEERE Antwort (`finish=length`); mit `reasoning_effort: "low"` bzw. `"none"` sofort „OK“, `"minimal"` lehnt das Modell ab (HTTP 400).
-- **Umgesetzt (`cloud_llm_service.py`):** Standard `gemini-3.8-flash` mit `reasoning_effort: "low"` (je Provider in `api_providers.<name>.reasoning_effort` überschreibbar, `""` = aus); lehnt ein Modell die Denk-Stufe ab (400 „Thinking level …“), einmal ohne wiederholen und das Modell merken; Meldungen bei abgeschaltetem Modell nennen den Ersatz aus der UNGEKÜRZTEN Antwort („… gibt es nicht mehr — Google Gemini empfiehlt gemini-3.8-flash. Im Models-Panel unter „Modell“ eintragen …“); Test-Knopf 64 statt 16 Tokens.
-- **Einstellungen:** in der echten `config/settings.json` nur `api_providers.gemini.default_model` auf `gemini-3.8-flash` gesetzt (über `config.update_settings`, alles andere nachweislich gleich); `settings.example.json` ebenso.
-- **Live:** derselbe Weg wie der Test-Knopf (`CloudLLMService.test`) mit dem echten Key → „Antwort in 2078 ms von gemini-3.8-flash: OK“. Beim Ausmessen hat das Gratis-Kontingent des Keys zwischendurch HTTP 429 gemeldet (zu viele Proben in kurzer Zeit) — nach ein paar Minuten wieder frei.
-- **Tests:** Backend 1536/1536 (+5 in `test_cloud_llm_service.py`). Andere Provider-Standardmodelle (OpenAI `gpt-4o`, Groq, Mistral, Perplexity, Cohere, Together) konnten ohne Keys nicht geprüft werden — die neue Meldung nennt künftig auch dort einen Ersatz, falls der Anbieter einen vorschlägt.
-
-## 2026-09-26 (Nacht) — Plan „was Claude noch umsetzen kann“: A2 + D1
-
-Nutzer-Auftrag: „plane was du noch umsetzen kannst“ → Plan mit Block A (Tests statt Nutzer), B (Code-Verbesserungen), C (Selbstentwicklung), D (mit Okay: D1 Telegram-Alarm echt, D2 Fugu-Vergleiche an, D3 Gemini fürs Lernen) — alles freigegeben. Reihenfolge: A2+D1, A1, A3, A4, B-c, B-a+B-b, B-e, B-d, D2, D3, C1, C2.
-
-- **A2 Crash-Loop-Auto-Revert — erstmals als geplanter Test, bestanden.** Wegwerf-Kopie (`git clone` des committeten Stands nach `%TEMP%`), dort ein absichtlich abstürzender `backend.main` als „Deploy“-Commit samt `.selfdev/last_deploy.json`, Supervisor auf Port 18765: 3 Abstürze in 4 s → `git revert` → Deploy-Markierung gelöscht → Backend lauscht wieder (8 s gesamt). Damit ist der seit Phase 5 offene Punkt „nur unit-getestet“ erledigt.
-- **D1 Supervisor-Telegram-Alarm — echt, bestanden.** Absturz ohne Deploy-Bezug, `max_restarts=1`, echter Bot-Token: nach 2 Abstürzen gibt der Supervisor auf, Telegram nimmt den Alarm an („Telegram-Alert gesendet.“). Dafür protokolliert `_send_telegram_alert()` jetzt auch den Erfolg (vorher nur Fehlschläge).
-- Wiederholbar als `tools/beta_scenarios/crash_loop_check.py` (`revert`, `alarm --telegram` — ohne das Flag verweigert es, bevor es etwas anfasst). Echte Daten unverändert, Kopie gelöscht.
-
-- **A1 Voice Loop 5 Zyklen — automatisch, bestanden (5/5, 107 s).** Neues `tools/beta_scenarios/voice_loop_check.py`: fünf deutsche Sätze als WAV (Windows-Stimme „Hedda“), das virtuelle Mikrofon spielt jeden Satz erst ein, wenn Trinity wieder zuhört (neu: `wav:<pfad>#<nr>` in der Pegel-Datei). Echtes Backend im Sandkasten, Gesprächsmodus an, echtes faster-whisper (`medium`, CPU), `qwen2.5:0.5b`, Sprachausgabe stumm. Jeder Zyklus: Transkript trifft den Satz (nur „Trinity“ wurde einmal zu „Trinitill“), Antwort kommt, Zustände `thinking → speaking → idle → listening`, danach hört Trinity wieder zu. Erster Zyklus 43 s (Whisper lädt), danach 11–19 s. Nicht abgedeckt: echtes Mikrofon, Raumakustik und Unterbrechen beim Sprechen — das bleibt dein Handtest. Echte Daten unverändert.
-
-- **A3 XTTS-Langsam-Meldung — echt geprüft, dabei einen Fehler gefunden und behoben.** Echtes XTTS v2 auf dem Prozessor mit `reference.wav`, Wiedergabe stumm, Nachricht über den WebSocket wie vom HUD. Die Meldung „Sprachausgabe dauert länger wegen CPU-Modus …“ kam an — aber beim ersten Sprechen erst **43 s** nach dem Antworttext, weil `TTSService._speak_xtts()` sie erst nach Import + Laden von XTTS schickte (~35 s Stille ohne Erklärung). Jetzt meldet es sich vor dem Laden, wenn XTTS auf dem Prozessor landen wird: Meldung zusammen mit der Antwort (3–4 s). Gemessen: erster Satz bis Ende der Sprachausgabe ~65–75 s (Laden ~18–20 s + Synthese), danach ~21 s pro Antwort. Zwei neue Tests (`test_tts_service.py`), wiederholbar als `tools/beta_scenarios/xtts_notice_check.py`.
-- **Sandkasten-Korrektur:** `sandbox.py prepare --model` setzte nur `primary_model`/`fallback_model`; die ausdrücklichen Einträge in `llm_routing` (`quick`/`default` usw. = `qwen2.5:14b`) gewannen, der Sandkasten lud also trotzdem das 14B-Modell. Jetzt ersetzt `--model` auch alle lokalen Modellnamen in `llm_routing` und `code_model` („claude“ und Provider-Einträge bleiben). Richtigstellung zu A1: die Antworten dort kamen deshalb von `qwen2.5:14b`, nicht von `0.5b` — am Ergebnis (5/5) ändert das nichts.
-
-- **A4 „Schließe <App>“ mit Speichern-Rückfrage — echt, bestanden, dabei zwei Fehler gefunden und behoben.** Testanwendung: eine kleine HTA (`mshta.exe`, als „Speichertest“ in der Sandkasten-`apps.json`), einmal ohne, einmal mit `onbeforeunload`-Rückfrage (echter Windows-Dialog wie „Änderungen speichern?“). Ergebnis: „Speichertest geschlossen.“ bzw. „… aber es ist noch offen — vielleicht fragt es, ob du speichern möchtest.“, App und Rückfrage bleiben stehen. Wiederholbar als `tools/beta_scenarios/close_app_check.py`. Gefunden auf dem Weg:
-  - **Befehle warteten nach dem Start bis zu einer Minute auf den Codebase-Index.** Windows- und Stage-Befehle liefen als `task_type="code"` und bekamen deshalb RAG-Code-Ausschnitte angehängt; der Index-Lauf beim Start (~60 s, auch im echten Protokoll) hielt die Sperre am Stück. Folge im Test: 63 s und die falsche Antwort „Diesen Windows-Befehl kann ich noch nicht ausführen“. Jetzt: Befehls-Erkennung mit JSON-Schema bekommt nie RAG-Kontext (`ModelRouter`), und `CodebaseRAG.index_codebase()` sperrt nur noch je Datei.
-  - **Das Code-Modell erkannte Befehle unzuverlässiger.** Bei freiem Grafikspeicher (kalter Start) nahm der Router für `code` das `qwen2.5-coder:14b`: „Schließe Speichertest“ 2 von 25 Mal „unknown“; `qwen2.5:14b` 50 von 50 richtig. Windows- und Stage-Erkennung laufen jetzt als `task_type="default"` wie alle anderen strukturierten Entscheidungen (`DecisionEngine.structured`) — nebenbei verdrängt ein Befehl nicht mehr das geladene Hauptmodell (Fall 2: 19 s → 4 s). Nach der Korrektur 3 von 3 kalten Läufen bestanden. Nicht erkannte Befehle stehen jetzt samt Modell-Antwort im Protokoll.
-  - Bleibt dein Handtest: Word mit echtem Dokument (Word selbst habe ich nicht angefasst).
-
-- **B-c Zeitlimit für Claude — erledigt** (bekannte Grenze „das SDK wartet bis zu 10 min“). `LLMService.ask()` schickt jetzt jedem Aufruf eine Frist mit: `anthropic.timeout_seconds` (neu, Standard 60 s, in `settings.example.json`) mit den üblichen SDK-Wiederholungen; kommt die Frist vom `ModelRouter` (Restzeit des Aufrufs), gilt genau sie, höchstens aber der eingestellte Wert, und ohne Wiederholung. Ein Zeitüberschreiten heißt jetzt `last_error="timeout"` statt „connection“. Geprüft mit dem echten Anthropic-SDK gegen einen lokalen Server, der nie antwortet: Standard (3 s eingestellt) 3 Versuche in 10,4 s, mit Frist 1,5 s genau 1,5 s, Streaming ebenso. Ein echter Claude-Aufruf war nicht möglich — `anthropic.api_key` ist bewusst weiter der Platzhalter. 5 neue Tests.
-
-- **B-a Modellliste im Models-Panel — erledigt, live mit deinem Gemini-Key geprüft.** `CloudLLMService.list_models()` fragt mit dem gespeicherten Key die Modellliste des Anbieters ab (OpenAI-kompatibel `GET /models`, Mistral `models.list`, Anthropic über `LLMService.list_models()` — Regel 1), kostet keine Tokens, 10 min zwischengespeichert, Embedding-/Bild-/Audio-/Musikmodelle fallen heraus. WS `provider_models` → `provider_models_result`; im Panel Vorschläge direkt im Modell-Feld (datalist) und ein roter Hinweis, sobald der eingetragene Name nicht angeboten wird. Live: Gemini liefert 47 Namen (30 nach Filter), `gemini-3.8-flash` steht drin; im echten Electron (Sandkasten, CDP) Hinweis + Vorschläge sichtbar, falscher Name → „bietet Google Gemini nicht an“, keine Konsolenfehler. **Ehrliche Grenze:** Google listet `gemini-2.5-flash` weiterhin, obwohl es neuen Nutzern HTTP 404 liefert — den Gemini-Fall vom 26.09. hätte die Liste nicht verhindert; sie hilft gegen Tippfehler und umbenannte Modelle, die echte Prüfung bleibt „Test“. Nebenbei: Claude über den Cloud-Provider-Weg hält jetzt dieselbe Frist ein (B-c) und meldet „timeout“.
-- **B-b Standardmodelle gegen die Anbieter-Doku geprüft (Stand heute).** Bleiben: OpenAI `gpt-4o` (verfügbar, nur der Snapshot `gpt-4o-2024-05-13` endet am 23.10.2026), Groq `llama-3.3-70b-versatile` (Produktion), Mistral `mistral-large-latest` (Alias auf Mistral Large 3), Anthropic `claude-sonnet-4-6` (aktiv, frühestens 17.02.2027 abgeschaltet), Gemini `gemini-3.8-flash`. Geändert:
-  - **Perplexity (dringend): die Sonar-Chat-Completions enden am 27.09.2026 — morgen.** `sonar-pro` wird von der Nachfolge-API ersatzlos abgelehnt. Perplexity läuft jetzt über die Agent-API (OpenAI-Responses-Format, `https://api.perplexity.ai/v1`): System-Prompt als `instructions`, Verlauf als `input`, „Modell“ ist ein Preset (`fast`/`low`/`medium`/`high`/`xhigh`, Standard `low` = bisher sonar-pro) oder ein Modellname wie `perplexity/sonar`.
-  - Cohere `command-r-plus` (abgekündigt seit 15.09.2025) → `command-a-03-2025`; Together `Meta-Llama-3.1-70B-Instruct-Turbo` (nicht mehr gelistet) → `meta-llama/Llama-3.3-70B-Instruct-Turbo`.
-  - `RETIRED_MODELS`: alte Namen, die schon in deiner `settings.json` stehen (dort stehen genau diese drei), werden beim Aufruf auf den Nachfolger umgelenkt — deine Datei habe ich nicht angefasst; beim nächsten Speichern im Panel steht der neue Name drin.
-  - OpenAI bekommt `max_completion_tokens` statt `max_tokens` — sonst lehnen die GPT-5/6-Modelle aus der neuen Vorschlagsliste jeden Aufruf ab (laut Doku läuft z.B. `gpt-6-luna` auch über Chat Completions).
-  - Ohne Keys für OpenAI/Groq/Mistral/Perplexity/Cohere/Together kein Live-Test — die Änderungen sind gegen die Anbieter-Doku gebaut und mit gemockten SDKs getestet (9 neue Tests für B-a/B-b).
-
-- **B-e Streaming für Cloud-Antworten — erledigt, live mit Gemini geprüft.** OpenAI-kompatible Provider (OpenAI, Groq, Together, Cohere, Gemini) schicken mit `on_chunk` jetzt `stream=True` und geben jedes Fragment sofort weiter; die Token-Zahlen kommen über `stream_options.include_usage` aus dem letzten Fragment (Tokens bleiben vollständig im Protokoll). Claude über den Cloud-Provider-Weg streamt über `LLMService` (dessen Entschuldigungs-Fragment wird nie weitergereicht). Lehnt ein Anbieter Streaming ab (HTTP 400 mit „stream“), kommt die Antwort einmal am Stück und der Anbieter/das Modell wird gemerkt; reißt ein Stream ab, macht der Router mit der nächsten Stufe weiter und räumt die angefangene Blase auf (`reset_if_dirty`, B8). Mistral und Perplexity liefern weiter am Stück (ein Fragment wie bisher). Live: Gemini-Antwort in 12 Fragmenten, zusammengesetzt identisch mit dem Text, Tokens 20/291 — **aber** das erste Fragment kam erst nach 3,5 s, das letzte nach 3,6 s: Gemini puffert über den OpenAI-kompatiblen Weg fast die ganze Antwort, der Zeitgewinn ist dort gering. OpenAI/Groq streamen typischerweise feiner — ohne deren Keys nicht gemessen. 6 neue Tests.
-
-- **B-d Kosten auch für Cloud-Provider — erledigt.** Neue Preistabelle `budget.prices` in settings.json (Standard leer = 0 $ wie bisher, Preise werden nie geraten): `{"gemini": {"input_per_m": …, "output_per_m": …}, "openai/gpt-4o": {…}}`, „anbieter/modell“ vor „anbieter“, US-Dollar je 1 Mio. Tokens (README erklärt es). Mit Preis: der Cloud-Aufruf kostet im `tokens.json`, zählt ins selbe Tagesbudget wie Claude, löst die 80-%-Warnung aus und pausiert bei erschöpftem Budget bis morgen (Provider ohne Preis sind davon nie betroffen). Wochenbericht: API-Calls zählen jetzt Claude **und** Cloud-Provider, dazu je Provider Anfragen/Tokens/Kosten (`providers`, `cost_usd`, `cost_eur`) und — nur wenn Tokens angefallen sind — eine Zeile „Kosten: Claude ~€0.01 (1200 Tokens), Groq 100 Tokens (ohne Preis).“; ohne API-Nutzung bleibt der Satz wie in der Zieldatei. Dein echter Bericht (nur gelesen): „Diese Woche: 269 Anfragen lokal (100%), 0 API-Calls, ~€0.52 gespart.“ 5 neue Tests.
-
-- **D2 Fugu-Hintergrundvergleiche — war schon an.** `fugu.background_eval.enabled` stand in deiner `settings.json` bereits vor 18:08 auf `true` (Sicherungsdatei `settings.json.bak`), ich habe nichts geändert. Er läuft auch: um 19:24 ein echter `fugu_eval`-Eintrag (task_type default: `qwen2.5:14b` 4 Punkte, `deepseek-r1:14b` 1 Punkt). Aufgefallen dabei: du hast um 19:23 `routing_mode` auf „hybrid“ gestellt — das habe ich für D3 berücksichtigt.
-- **D3 Gemini für den Learn Mode — umgesetzt, im Sandkasten echt gemessen.**
-  - **Vorher geprüft (und nötig gewesen):** ein aktivierter Provider war bisher für JEDE Aufgabe Cloud-Rückfall (`ModelRouter._cloud_plan`) — mit aktiviertem Gemini wären auch normale Chats an Google gegangen, sobald das lokale Modell hakt. Neu: `api_providers.<name>.fallback: false` = der Provider antwortet nur dort, wo `llm_routing` ihn ausdrücklich nennt, auch im Modus „cloud_first“. Außer dem Router nutzt nur der Perplexity-Weg des Lern-Agenten aktivierte Provider (Gemini nicht betroffen).
-  - **Deine settings.json, genau drei Werte** (per `config.update_settings`, Vorher/Nachher-Vergleich: sonst nichts geändert): `api_providers.gemini.enabled: true`, `api_providers.gemini.fallback: false`, `llm_routing.learn: {"provider": "gemini"}`. Router-Plan mit deiner echten Konfiguration: `learn` → Gemini zuerst; default/quick/code/chat → nur lokal; research/complex → Claude (kein Key) → lokal. Gilt ab dem nächsten Backend-Start.
-  - **Gemessen (Sandkasten, echte Lern-Sessions, dein Key):** oberflächlich 5 Gemini-Aufrufe (3 ok, 2× HTTP 503 „high demand“), Standard 7 Aufrufe (3 ok, dann 4× HTTP 429). Kein einziger Cloud-Aufruf außerhalb des Lernens; jeder Fehlschlag wurde lokal beantwortet, die Session lief jeweils zu Ende.
-  - **Das Gratis-Kontingent ist ein Tageslimit:** `gemini-3.8-flash` = **20 Anfragen pro Tag** (`GenerateRequestsPerDayPerProjectPerModel-FreeTier`, setzt um 9:00 Uhr deutscher Zeit zurück). Eine Standard-Session braucht ~7–10 Aufrufe → etwa 2 Sessions pro Tag mit Gemini, danach lernt Trinity lokal weiter. Heute ist es durch meine Tests aufgebraucht. Andere Gemini-Modelle haben eigene Tageslimits (in AI Studio einsehbar); über die neue Vorschlagsliste im Models-Panel lässt sich z.B. ein Flash-Lite-Modell eintragen.
-  - Nebenbei: 5xx-Fehler eines Anbieters heißen jetzt „… ist gerade überlastet oder gestört — das geht meist schnell vorbei.“ statt „Aufruf fehlgeschlagen“. 4 neue Tests.
-
-- **C1 Wiederholte Anfragen ohne Intent → Vorschlag für einen neuen Intent — gebaut; Erkennung live bestanden, die Pipeline scheitert danach an der Codegenerierung (→ C2).**
-  - `self_optimize.find_repeated_requests()`: Anfragen, die nur als allgemeiner Chat beantwortet wurden (Intent `chat`/`default`), der letzten 14 Tage werden gruppiert — Wortüberlappung ≥ 60 % ohne Füllwörter (Grüße wie „Hallo Trinity“ fallen so schon vorher heraus), bei 25–60 % entscheidet Jev (`DecisionEngine.choose`, beide Antwort-Reihenfolgen gemittelt, Schwelle 0,75 wie `goal_agent._is_repeat`, höchstens 20 Modellaufrufe je Analyse).
-  - `generate_new_intent_suggestion()`: ab 5 Wiederholungen prüft das Modell (JSON-Schema), ob sich ein eigener Befehl lohnt (Smalltalk/Wissensfragen: nein) und beschreibt Name, Wortgruppen und Handlung; daraus wird ein Vorschlag `category: "new_intent"` für `backend/agents/orchestrator.py` im bestehenden Weg (Codegen → Tests → Telegram-Genehmigung, nie ohne Okay). Eine Gruppe wird nur einmal vorgeschlagen, auch nach Ablehnung nicht erneut. `trigger_self_dev_cycle()` versucht das zuerst, danach wie bisher die allgemeine Verbesserungsidee.
-  - **Live, Sandkasten, echtes qwen2.5:14b:** 6 synthetische „Rhein-Pegel in Köln“-Anfragen + 5 Grüße + ein Windows-Befehl → Gruppe mit 5 der 6 Pegel-Fragen (12 s; „Rheinpegel“ als ein Wort war zu weit weg), Grüße ignoriert; das Modell befand einen eigenen Befehl für sinnvoll (4 s): Intent `rhein_pegel_koeln`, „Gibt den aktuellen Pegelstand des Rheins in Köln aus.“ Ein zweiter Lauf schlug dieselbe Gruppe nicht erneut vor.
-  - **Live bis zur Pipeline (Telegram als Attrappe): gescheitert an der Codegenerierung.** Für `orchestrator.py` (50 KB, ~14.000 Tokens — füllt das 16k-Kontextfenster fast allein) liefen qwen2.5-coder, qwen2.5 und deepseek-r1 je ins 180-s-Limit → `codegen_failed` nach 541 s, keine Telegram-Anfrage. Worktree/Branch wurden sauber entfernt, echte Daten unverändert. Genau das ist C2.
-  - 6 neue Tests.
-
-- **C2 Zuverlässigere Code-Generierung — gebaut und getestet; die Nachher-Messung gegen das echte Modell steht noch aus.**
-  - **Vorher gemessen** (neues Werkzeug `tools/beta_scenarios/codegen_benchmark.py`, 6 feste Aufgaben, echtes qwen2.5-coder:14b, geprüft wird das Verhalten des geänderten Codes): alter Stand **2 von 6** im ersten Durchlauf (+1 im abgebrochenen zweiten). Bestanden: neue Hilfsfunktion, Dict-Eintrag. Gescheitert: Methode ändern („unindent does not match any outer indentation level“ — der alte Parser schnitt die Einrückung der ersten Zeile ab), Methode ergänzen (landete als lose Funktion am Dateiende statt in der Klasse), neuer Intent in `orchestrator.py` und Methode in `model_router.py` (je 240 s Zeitlimit — die ganze 50-KB-Datei im Prompt). Das deckt sich mit der bisherigen Erfahrung „etwa 2 von 6–8“.
-  - **Neu in `code_gen_service.py`:** Bausteine statt nur einer Funktion — `FUNKTION`, `METHODE Klasse.name` (ersetzen oder am Klassenende einfügen), `EINTRAG DICT` (neuer Eintrag in einer Tabelle wie `INTENT_KEYWORDS`, fehlendes Komma wird ergänzt), `IMPORT`; mehrere pro Antwort. Die Einrückung richtet der Dienst selbst. Große Dateien (> 14.000 Zeichen) gehen als Übersicht ins Modell: Importe, Signaturen mit erster Docstring-Zeile, vollständig nur, was der Vorschlag beim Namen nennt. Jeder Baustein wird geprüft (definiert er wirklich, was sein Kopf sagt? gibt es Klasse/Dict?), am Ende `compile()`, der Diff bleibt mechanisch (`difflib`).
-  - **Abweichung vom Plan:** kein libcst. Alle nötigen Operationen gehen über die Zeilenbereiche von `ast` (Standardbibliothek, wie bisher) — libcst brächte dafür nichts dazu, wäre aber eine neue Kern-Abhängigkeit für jede Installation.
-  - **Lücke aus C1 geschlossen:** ein neuer Intent brauchte bisher auch einen Eintrag in der Handler-Tabelle in `main.py` — die Pipeline ändert aber genau eine Datei. Jetzt findet `main.py` `handle_<intent>` am Orchestrator selbst; der C1-Vorschlag nennt dafür genau die Bausteine (Eintrag in `INTENT_KEYWORDS` + Methode `handle_<name>`, Vorbild `handle_briefing`).
-  - 9 neue Tests (Codegen gemockt + Handler-Rückgriff), alle bisherigen Codegen-Tests unverändert grün.
-  - **Warum die Nachher-Messung fehlt:** während der Vorher-Messung fiel der freie Arbeitsspeicher auf 0,6 GB (das geladene 14B-Modell belegt ~7 GB); Claude Code hat deshalb einen Hintergrund-Befehl beendet. Ich habe die Messung abgebrochen und das Modell entladen (danach wieder 11 GB frei) und starte sie erst nach deinem Okay neu: `venv\Scripts\python.exe tools\beta_scenarios\codegen_benchmark.py --runs 2` (~15 min, am besten ohne andere große Programme).
-
-## 2026-09-26/27 — Warum die Code-Generierung scheiterte (Nutzer-Auftrag „finde heraus und fixe das“)
-
-Gemessen mit dem echten qwen2.5-coder:14b und dem echten Pipeline-Lauf (Sandkasten, Telegram-Attrappe); sieben Ursachen hintereinander, jede erst sichtbar, nachdem die davor behoben war:
-1. **Einlesen des Prompts dauerte länger als jedes Zeitlimit.** Die alte Fassung schickte die ganze Datei: `orchestrator.py` = 13.186 Prompt-Tokens, allein das Einlesen (ohne ein Antwort-Token) **262 s** — das Code-Modell liest auf dieser Hardware überproportional langsamer, je länger der Prompt ist (605 Tokens 349 Tokens/s, 2.657 → 199/s, 7.923 → 95/s, 13.186 → ~50/s). Die Limits waren 180/240 s — es konnte nie klappen. Behoben mit der Datei-Übersicht aus C2: 1.966 Tokens, Einlesen 9,6 s, ganzer Aufruf 12,5 s.
-2. **Format-Fehler des Modells** (alte Fassung): Methoden ohne Klassen-Einrückung, neue Methoden als lose Funktion. Behoben mit den Bausteinen aus C2; zusätzlich übernahm das Modell Platzhalter aus dem Prompt wörtlich (`<xai": "xAI">`) und kopierte ein Mal sogar das Beispiel für eine ganz andere Aufgabe — jetzt konkrete Beispiele statt Platzhalter, tolerante Lesart eindeutiger Formen (`{…}`, Backticks, `NAME["k"] = v`, fehlende Kommas), ein kopiertes Beispiel wird abgelehnt, ein Beispiel-Name (`TABELLE`) fällt auf das im Vorschlag genannte Dict/die Klasse zurück, eine neue Funktion mit `self` landet in der genannten Klasse.
-3. **Kein zweiter Versuch.** Der Reparatur-Retry griff nur bei gescheitertem `git apply` — mit dem mechanischen Diff passiert das nie. Jetzt bekommt das Modell bei einer unbrauchbaren Antwort einmal die Fehlermeldung (`retryable`); Zeitlimit/kein Modell werden nicht wiederholt. Beide Fehlergründe stehen im Vorschlag (vorher nur „kein anwendbarer Patch nach 2 Versuchen“).
-4. **Die Testsuite im Worktree lief ins Zeitlimit.** `TEST_TIMEOUT_SECONDS = 120` stammte vom 07.09.; heute ~1.600 Tests, ~110–130 s → jeder Vorschlag scheiterte an der Uhr. Jetzt 600 s, einstellbar `self_dev.test_timeout_seconds`. Dazu lud die Prüfung mitten im Lauf ein 14B-Modell (der Live-Codegen-Test) — im Worktree jetzt übersprungen (`TRINITY_SKIP_LIVE_MODEL_TESTS`).
-5. **Erfundene Module.** Der erste durchgelaufene Patch importierte `backend.services.water_level` — gibt es nicht; die Tests merkten es nicht (keiner ruft den neuen Handler). Jetzt muss jeder Import eines Bausteins auflösbar sein (backend.* gegen den Worktree, sonst gegen das venv).
-6. **Erfundene Werte.** Danach lieferte ein Handler `pegelstand = "2.45 m über NN"  # Platzhalter-Wert` — jedes Mal eine falsche Auskunft. Neue Platzhalter-Markierungen werden abgelehnt; der Vorschlag nennt jetzt `handle_research()` als vorhandenen Weg zu aktuellen Daten, ohne neue Module/Werte. Ergebnis: der Handler fragt ehrlich die Web-Recherche.
-7. **Stichwörter, die nie auslösen / fremde Sätze kapern** (C1-Vorschlag): „rhein pegel“/„köln wasserstand“ trafen keine der fünf echten Fragen; „köln“ bzw. „rhein“ allein hätten jeden Satz mit Köln/Rhein gekapert. Jetzt: Stichwörter müssen wörtlich ≥ die Hälfte der Anfragen treffen (sonst ein Korrektur-Versuch, dann kein Vorschlag), Einzelwörter unter 5 Buchstaben fliegen raus, und ein Stichwort, das eine fremde Anfrage des Nutzers trifft (die mit der Gruppe nichts sonst teilt), gilt als zu allgemein. Außerdem gelten ü/ue, ö/oe, ä/ae, ß/ss bei Stichwörtern jetzt gleich (das Modell schrieb „würfel“ als „wuerfel“; Nutzer tippen das auch so).
-
-**Ergebnis live:** Codegen-Benchmark (6 feste Aufgaben, echtes Modell, geprüft wird das Verhalten) alt **2/6** → neu **18/18** (3 Durchläufe), nach allen Prüfungen 11/12 + 9/9 — der eine Fehlschlag war die ü/ue-Schreibweise, jetzt behoben. **Der Originalfall aus C1 läuft durch:** wiederholte Pegel-Fragen → Vorschlag (Stichwort „pegel“; „rhein“ als zu allgemein erkannt) → Codegen (Tabellen-Eintrag + Methode in der Klasse, Handler fragt `handle_research`) → 1615/1616 Tests im Worktree grün (1 = der übersprungene Live-Test) → Genehmigungsanfrage, 130 s statt Abbruch nach 541 s. Worktrees/Branches jeweils sauber entfernt, echte Daten unverändert.
-- Neben-Fix: `test_advance_to_proof_runs_in_background_and_completes` wartete nur auf „nicht mehr proposed“ und prüfte unter Last einen Zwischenstand — wartet jetzt auf einen Endzustand.
-- **Grenzen, ehrlich:** die Tests beweisen nur, dass nichts Bestehendes kaputtgeht — ob ein neuer Handler inhaltlich gut ist, entscheidest du bei der Telegram-Genehmigung (die Nachricht zeigt Beschreibung und Stichwörter, nicht den Code). Bei geladenem 14B-Modell sind auf diesem PC nur ~1–2 GB Arbeitsspeicher frei; die Pipeline lädt es für den Codegen und gibt es danach nicht von selbst frei (Ollama nach 5 min).
-
-- **2026-09-27: Modelle vor der Worktree-Testsuite entladen.** Die Selbstentwicklungs-Pipeline entlädt nach dem Codegen die lokalen Modelle (`LocalLLMService.unload_all()`), bevor die ~1.600 Tests laufen — mit geladenem 14B-Modell blieben auf diesem PC nur 1–2 GB Arbeitsspeicher (bei meinen Läufen hatte das bisher nur das Testskript erledigt). Der nächste Chat lädt das Modell in ein paar Sekunden neu. Abschaltbar: `self_dev.unload_models_before_tests` (Standard an, in `settings.example.json`). 2 neue Tests. **D1 bestätigt:** der Telegram-Alarm aus dem Absturztest kam an (weitere Nachrichten gab es nicht — die Pipeline-Läufe nutzten absichtlich eine Telegram-Attrappe).
+| E.1 Rail, rechte Spalte, Core, Audio | IMPLEMENTIERT | alle Einträge echte Panels; Memory-Karte mit Leer-Zustand; Activity über Neustart; Partikel/Linien/aus; zwei Audio-Tasten |
+| E.2 Connections | IMPLEMENTIERT; Trinity↔Trinity GEPLANT | Kontakte lokal im Vault `Kontakte/`, Zugriff „keiner“; Geräte bleiben Endpunkte |
+| E.3 Models | IMPLEMENTIERT | Betriebsmodell lesend, Routing-Präferenz, Ort/Grund/Rückfall je Kette, drei Status je Dienst, letzter Test |
+| E.4 Skills (Lernaufträge) | IMPLEMENTIERT | Quellen, Betriebsmodell, Ergebnisart, Unsicherheiten, „Einschätzung“ |
+| E.5 Goals | IMPLEMENTIERT | geplant, Priorität, Erinnerungs-Takt, Ruhezeiten, messbares Ergebnis, letzte Aktivität |
+| E.6 Workspace | IMPLEMENTIERT; Ansichten fremder Apps GEPLANT | Module im HUD, angekündigter Wechsel zu 3D, Rückweg per Taste |
+| E.7 Meldungen | IMPLEMENTIERT | Priorität, Verlauf über Neustarts (max. 200), Präferenzen, Sicherheitsereignisse |
+| E.8 Bedienbarkeit | IMPLEMENTIERT | live geprüft (oben), automatische Tests in Schritt 10 |
+| E.9 offene Entscheidungen | entschieden | Connections: Kontakte lokal jetzt, Trinity↔Trinity später; Audio: zwei Tasten; Skills und Add-ons getrennt; Altersstufen 18+/16–17/unter 16 (unter 16 nur mit Einwilligung und Eltern-PIN); Theme-Namen wie im Repo |
+
+- **Tests:**
+  - Electron: 515/515.
+  - Backend: Code seit Schritt 9 unverändert (3429 passed, 1 skipped). Dieser Schritt ändert nur STATUS.md.
+  - Scan: 0 Funde. Hash von `settings.json` und `interactions.json` unverändert. `ollama ps` leer. Sandkasten beendet, Port 8765 frei.
+- **Was bleibt, liegt bei dir** (siehe „Offen → Braucht dich“):
+  - Rechtsprüfung für die Kriterien 9, 11 und 13 sowie die Lizenz.
+  - Beta auf einem fremden PC.
+  - Linie S im echten Gebrauch.
+  - Designzeile in `CLAUDE.md`.
+  - `C:\trinity-vault` aufräumen.
+  - Tagestest wieder einschalten.
+  - Merge nach `main`, wenn du willst.
+- **Nächster Schritt:** keiner von mir. Anhang E ist abgeschlossen, der Stopppunkt ist erreicht.
+
+### 2026-11-14 — Setup-Datei aus `74e73cd` gebaut und geprüft (Nutzer-Auftrag)
+
+- **Dein Auftrag:** „gibt es schon die aktuelle setup datei, wenn nicht dann mach die zu den letzten zwei versionen“. Die neueste Setup-Datei war die vom 12.11. (`5657927`). Die neue ist aus `74e73cd` (Anhang E fertig) gebaut.
+- **Bau:** `tools/make_setup.py`, Schritte 1/8 bis 8/8 ohne Fehler.
+  - 113 Pakete, Stimmen `de_DE-kerstin-low` und `en_GB-alba-medium`, Whisper medium und small, Chromium für Playwright.
+  - Programmordner 3,99 GB, Setup-Datei `Trinity-Setup-2026-11-14.exe` 2,44 GB (2 441 214 713 Byte).
+  - `latest.json`: Version „Beta 14.11.2026 (74e73cd)“, SHA-256 `06b7c2e0…a1f4e6` stimmt mit der Datei überein, Signatur gültig (`verify_signature`). Ein verändertes Manifest wird abgelehnt.
+- **Ordner `trinity-build\out\`:** die Setups vom 11.11., 12.11. und 14.11. und die `latest.json` (zeigt auf den 14.11.). Die alten zwei Setups sind unverändert.
+- **Installation:** still (`/VERYSILENT`), 2 min 37 s, „Installation process succeeded“.
+- **Befund: Das Setup nimmt den Ordner der vorigen Installation.**
+  - Inno liest den alten Ordner aus dem Uninstall-Eintrag (`{6E2B9C1E-…}_is1`). Auf diesem PC ist das `C:\Trinity`, deine eigene Installation vom 13.11. (Setup vom 12.11.).
+  - Die stille Probe hat deshalb deine Installation auf `74e73cd` aktualisiert. Die Programmdateien sind neu, die Verknüpfungen wurden neu angelegt.
+  - Deine Daten sind unberührt: `config\settings.json`, `config\ws_token`, `logs\` und `memory\` haben dieselben Hashes und Zeitstempel wie vorher.
+  - Zurück auf den Stand vom 12.11.: das Setup vom 12.11. noch einmal ausführen.
+  - Das ist gewolltes Update-Verhalten (Updates behalten Daten). Für Proben auf diesem PC heißt es: nicht in `C:\Trinity` voreinstellen oder deinstallieren.
+- **Probe auf einer Kopie der Installation** (`C:\tmp\trinity-probe14\app`, ohne deine Daten, eigener Test-Vault, keine Schlüssel, Voice-Loop, Wake-Word und Proaktiv aus):
+  - Backend nach 6 s auf Port 8765, HUD nach 1 s, Dashboard und Trinity Connect offen.
+  - `cdp_check`: 15/15.
+  - Anhang-E-Stichprobe 8/8: Privacy und Models geladen mit „Betriebsmodell“, „Datenschleuse“ und „Routing“; Mikro- und Stimm-Taste schalten stumm und zurück; Workspace mit Modulen und zurück; Core zeichnet; Tastatur in der Rail; Konsole ohne Fehler.
+  - Beenden über WS `shutdown` in 1 s, alle Ports frei. Die Kopie (3,7 GB) ist wieder gelöscht.
+- **Nicht geprüft:** die Deinstallation. Sie hätte deine echte Installation getroffen. Die Setup-Skripte (`tools/setup/`, `make_setup.py`) sind seit der Probe vom 12.11. unverändert, dort lief die Deinstallation sauber.
+- **Tests:** Dieser Schritt ändert nur STATUS.md (Backend 3429 passed, 1 skipped; Electron 515/515, beide seit `74e73cd` unverändert). Scan 0 Funde. Hash von `settings.json` und `interactions.json` im Repo unverändert. `ollama ps` leer.
+- **Nächster Schritt:** dein Kunden-Test mit `Trinity-Setup-2026-11-14.exe` (deine Installation in `C:\Trinity` ist schon auf diesem Stand), danach BETA_TESTPLAN auf einem fremden PC (Kriterium 12).

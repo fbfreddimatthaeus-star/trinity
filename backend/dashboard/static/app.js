@@ -71,6 +71,8 @@
   function hideLock() {
     lockOverlay.hidden = true;
     lockMessage.textContent = "";
+    loadHistory(); // 2026-10-28: der Verlauf braucht jetzt eine Sitzung — erst nach dem Entsperren laden
+    refreshApprovals();
   }
 
   // Real beobachtet (2026-09-20): sobald irgendein Faktor (z.B. PIN)
@@ -191,15 +193,65 @@
     transcript.scrollTop = transcript.scrollHeight;
   }
 
+  // 2026-10-27 (Nutzer-Auftrag) — Dateien wie im HUD (📎), auch vom Handy. Grenzen wie
+  // electron/renderer/attachments.js; das Backend prüft sie ohnehin (attachments.py).
+  const fileInput = document.getElementById("chat-file");
+  const attachBtn = document.getElementById("attach-btn");
+  const filesBox = document.getElementById("chat-files");
+  const MAX_FILES = 3;
+  const MAX_FILE_BYTES = 20 * 1024 * 1024;
+  let pendingFiles = [];
+
+  function renderFiles() {
+    if (!filesBox) return;
+    while (filesBox.firstChild) filesBox.removeChild(filesBox.firstChild);
+    pendingFiles.forEach((file, index) => {
+      const chip = document.createElement("button");
+      chip.type = "button";
+      chip.className = "file-chip";
+      chip.textContent = `📎 ${file.name} ✕`;
+      chip.title = "Datei entfernen";
+      chip.addEventListener("click", () => { pendingFiles.splice(index, 1); renderFiles(); });
+      filesBox.appendChild(chip);
+    });
+    filesBox.hidden = pendingFiles.length === 0;
+  }
+
+  function toBase64(buffer) {
+    const bytes = new Uint8Array(buffer);
+    let binary = "";
+    for (let i = 0; i < bytes.length; i += 0x8000) {
+      binary += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+    }
+    return btoa(binary);
+  }
+
+  attachBtn?.addEventListener("click", () => fileInput?.click());
+  fileInput?.addEventListener("change", () => {
+    for (const file of Array.from(fileInput.files || [])) {
+      if (pendingFiles.length >= MAX_FILES || file.size === 0 || file.size > MAX_FILE_BYTES) continue;
+      pendingFiles.push(file);
+    }
+    fileInput.value = "";
+    renderFiles();
+  });
+
   async function sendMessage(text) {
-    messages.push({ role: "user", text });
+    const files = pendingFiles;
+    pendingFiles = [];
+    renderFiles();
+    const shown = [text, ...files.map((f) => `📎 ${f.name}`)].filter(Boolean).join("\n");
+    messages.push({ role: "user", text: shown });
     renderTranscript();
     sendBtn.disabled = true;
     try {
+      const attachments = await Promise.all(
+        files.map(async (f) => ({ name: f.name, size: f.size, data: toBase64(await f.arrayBuffer()) })),
+      );
       const res = await fetch("/api/chat", {
         method: "POST",
         headers: { "Content-Type": "application/json", ...authHeaders() },
-        body: JSON.stringify({ text }),
+        body: JSON.stringify(attachments.length ? { text, attachments } : { text }),
       });
       if (res.status === 401) {
         // Zieldatei 10.4: Session abgelaufen/ungültig — Sperrbildschirm
@@ -223,7 +275,7 @@
   chatForm.addEventListener("submit", (e) => {
     e.preventDefault();
     const text = chatInput.value.trim();
-    if (!text) return;
+    if (!text && !pendingFiles.length) return;
     chatInput.value = "";
     sendMessage(text);
   });
@@ -298,6 +350,81 @@
     }
   }
 
+  // ------------------------------------------------------------------
+  // Freigaben (2026-11-11, Vorschlag 4 der Bestandsaufnahme): offene Rückfragen mit Ja/Nein, auch ohne Telegram.
+  // Der Server verlangt dafür IMMER eine Anmeldung (403 ohne PIN/Passkey, 401 ohne gültige Sitzung).
+  // ------------------------------------------------------------------
+  const APPROVAL_KIND = { payment: "Zahlung", budget: "Budget", goal: "Ziel", self_dev: "Selbstentwicklung" };
+  let approvalsBusy = false;
+  function approvalsHint(text) {
+    const el = document.getElementById("approvals");
+    el.replaceChildren();
+    const hint = document.createElement("div");
+    hint.className = "empty-hint";
+    hint.textContent = text;
+    el.appendChild(hint);
+  }
+  function renderApprovals(items) {
+    if (!items.length) return approvalsHint("Keine offenen Freigaben.");
+    const el = document.getElementById("approvals");
+    el.replaceChildren();
+    for (const a of items) {
+      const item = document.createElement("div");
+      item.className = "alert-item";
+      const meta = document.createElement("div");
+      meta.className = "alert-meta";
+      meta.textContent = APPROVAL_KIND[a.kind] || a.kind;
+      const body = document.createElement("div");
+      body.textContent = a.text || "";
+      const row = document.createElement("div");
+      row.style.display = "flex";
+      row.style.gap = "8px";
+      row.style.marginTop = "8px";
+      for (const [label, approve] of [["Ja", true], ["Nein", false]]) {
+        const btn = document.createElement("button");
+        btn.className = "header-btn";
+        btn.type = "button";
+        btn.textContent = label;
+        btn.addEventListener("click", () => decideApproval(a, approve, row));
+        row.appendChild(btn);
+      }
+      item.append(meta, body, row);
+      el.appendChild(item);
+    }
+  }
+  async function refreshApprovals() {
+    if (approvalsBusy) return;
+    if (!authToken) return approvalsHint("Freigaben nur angemeldet (PIN oder Fingerabdruck).");
+    approvalsBusy = true;
+    try {
+      const r = await fetch("/api/approvals", { headers: authHeaders() });
+      if (r.status === 403) return approvalsHint("Freigaben gibt es hier nur mit eingeschalteter Anmeldung (PIN oder Passkey).");
+      if (r.status === 401) return approvalsHint("Bitte neu anmelden, um Freigaben zu sehen.");
+      if (!r.ok) return;
+      renderApprovals((await r.json()).approvals || []);
+    } catch (err) {
+      // nächster Versuch mit dem nächsten Snapshot
+    } finally {
+      approvalsBusy = false;
+    }
+  }
+  async function decideApproval(a, approve, row) {
+    for (const btn of row.querySelectorAll("button")) btn.disabled = true;
+    const msg = document.getElementById("approvals-msg");
+    try {
+      const r = await fetch("/api/approvals/decide", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", ...authHeaders() },
+        body: JSON.stringify({ kind: a.kind, id: a.id, approve }),
+      });
+      const data = await r.json().catch(() => ({}));
+      msg.textContent = data.message || (r.ok ? "Entschieden." : "Nicht entschieden.");
+    } catch (err) {
+      msg.textContent = "Keine Verbindung — nicht entschieden.";
+    }
+    refreshApprovals();
+  }
+
   function fmtUptime(seconds) {
     seconds = Math.max(0, Math.floor(seconds || 0));
     const h = Math.floor(seconds / 3600);
@@ -329,14 +456,20 @@
   // Event-Strom wie bei der Electron-App. Reconnect bei Verbindungsverlust.
   // ------------------------------------------------------------------
   function connect() {
-    const ws = new WebSocket(WS_URL);
+    // 2026-10-28: mit Anmeldung verlangt auch der Status-WebSocket die Sitzung (Browser-WebSockets senden keine
+    // Header, deshalb als ?token=); ohne gültige schließt der Server mit 4401
+    const ws = new WebSocket(authToken ? `${WS_URL}?token=${encodeURIComponent(authToken)}` : WS_URL);
     ws.onopen = () => {
       connLabel.textContent = "VERBUNDEN";
       connLabel.className = "connected";
     };
-    ws.onclose = () => {
+    ws.onclose = (event) => {
       connLabel.textContent = "GETRENNT — VERSUCHE ERNEUT…";
       connLabel.className = "disconnected";
+      if (event.code === 4401) {
+        if (authToken) clearToken();
+        checkAuth();
+      }
       setTimeout(connect, 3000);
     };
     ws.onerror = () => {
@@ -345,27 +478,34 @@
     ws.onmessage = (event) => {
       try {
         applySnapshot(JSON.parse(event.data));
+        refreshApprovals();
       } catch (err) {
         // ignorieren — nächster Snapshot in 5s
       }
     };
   }
+
+  // Bestehenden Verlauf laden (Zieldatei 10.1.4 GET /api/interactions), damit der Chat nicht komplett leer startet —
+  // einmal, sobald er lesbar ist (ohne Anmeldung sofort, mit Anmeldung nach dem Entsperren, siehe hideLock).
+  let historyLoaded = false;
+  function loadHistory() {
+    if (historyLoaded) return;
+    fetch("/api/interactions?limit=10", { headers: authHeaders() })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => {
+        if (!data || historyLoaded) return;
+        historyLoaded = true;
+        const history = (data.interactions || []).slice().reverse();
+        messages = [...history.flatMap((entry) => [
+          { role: "user", text: entry.user_text },
+          { role: "trinity", text: entry.trinity_text },
+        ]), ...messages];
+        renderTranscript();
+      })
+      .catch(() => {});
+  }
   connect();
   checkAuth();
-
-  // Bestehenden Verlauf initial laden (Zieldatei 10.1.4 GET
-  // /api/interactions), damit der Chat nicht komplett leer startet.
-  fetch("/api/interactions?limit=10")
-    .then((r) => r.json())
-    .then((data) => {
-      const history = (data.interactions || []).slice().reverse();
-      for (const entry of history) {
-        messages.push({ role: "user", text: entry.user_text });
-        messages.push({ role: "trinity", text: entry.trinity_text });
-      }
-      renderTranscript();
-    })
-    .catch(() => {});
 
   // ------------------------------------------------------------------
   // PWA: Service Worker registrieren (Zieldatei 10.3.11) — bewusst nach

@@ -52,6 +52,33 @@ _SKIP_LINK_FRAGMENTS = ("google.com", "google.de", "gstatic.com", "schema.org", 
 
 _URL_RE = re.compile(r"https?://\S+")
 
+# Fähigkeiten-Test 2026-10-28 (echt): „Recherchiere im Web, wann der Eiffelturm eröffnet wurde“ -> „Google hat die
+# automatisierte Suche blockiert“. Seitdem zuerst die Text-Quellen des Lernmodus (Wikipedia-API, DuckDuckGo —
+# web_search_service), Google mit Bildschirmfotos nur noch, wenn die nichts Passendes liefern. Gesucht wird mit
+# Stichwörtern: der ganze Satz fand bei Wikipedia einen völlig fremden Artikel.
+TEXT_SEARCH_SECONDS = 30
+SOURCE_CHARS = 2500
+_QUERY_STOPWORDS = {
+    "wann", "wie", "was", "wer", "wo", "warum", "wieso", "weshalb", "welche", "welcher", "welches", "woher", "wohin",
+    "der", "die", "das", "den", "dem", "des", "ein", "eine", "einen", "einem", "wurde", "wurden", "ist", "sind", "war",
+    "hat", "haben", "und", "oder", "mir", "mal", "bitte", "über", "zum", "zur", "von", "im", "es", "man", "kann",
+    "gibt", "aktuell", "aktuellen", "neuesten", "neue", "heute", "eigentlich", "genau", "alles", "etwas",
+    "what", "when", "who", "where", "why", "how", "the", "is", "are", "was", "were", "about", "latest", "new",
+}
+
+
+def search_terms(topic: str) -> tuple[str, list[str]]:
+    """(Suchanfrage, Kern-Stichwörter): erst die Substantive („Eiffelturm“), sonst alle Inhaltswörter."""
+    words = [w for w in re.findall(r"[\wäöüßÄÖÜ-]+", topic or "") if len(w) > 2 and w.lower() not in _QUERY_STOPWORDS]
+    nouns = [w for w in words if w[:1].isupper()]
+    return " ".join(nouns or words), [w.lower() for w in words if len(w) >= 5]
+
+
+def _relevant(source: dict, core: list[str]) -> bool:
+    """Handelt die Quelle überhaupt vom Thema? (ein Kern-Stichwort in Titel oder Anfang, Wortstamm 6 Zeichen)"""
+    text = f"{source.get('title', '')} {str(source.get('text', ''))[:1500]}".lower()
+    return not core or any(word[:6] in text for word in core)
+
 
 def _looks_blocked(text: str) -> bool:
     lowered = (text or "").lower()
@@ -64,7 +91,8 @@ def extract_url(text: str) -> str | None:
 
 
 class WebResearchAgent:
-    def __init__(self, settings: dict, vision_service=None, memory_service=None, windows_agent=None, model_router=None):
+    def __init__(self, settings: dict, vision_service=None, memory_service=None, windows_agent=None, model_router=None,
+                 web_search=None):
         # Regel 9 ("jedes Feature einzeln deaktivierbar") — Standard AUS wie
         # self_dev: autonome Web-Recherche ist neu/experimentell und macht
         # echte Netzwerk-Anfragen an Google, das soll niemand ungefragt
@@ -78,6 +106,7 @@ class WebResearchAgent:
         self.max_links = int(cfg_get(settings, "web_research.max_links", 3))
         self.real_mode_wait_seconds = float(cfg_get(settings, "web_research.real_mode_wait_seconds", 2.0))
         self.last_collect_blocked = False  # collect_sources(): DuckDuckGo-Captcha beim letzten Versuch
+        self.web_search = web_search       # WebSearchService (main.py) — ohne: nur der Google-Weg wie bisher
 
     # ------------------------------------------------------------------
     def save_to_vault(self, topic: str, content: str, source_urls: list[str] | None = None) -> str | None:
@@ -93,9 +122,9 @@ class WebResearchAgent:
         if self.model_router is None or not raw_findings.strip():
             return raw_findings
         prompt = (
-            f'Fasse die folgenden Recherche-Funde zum Thema "{topic}" in 3-5 knappen '
-            "Sätzen zusammen. Nutze NUR Informationen aus dem Text unten, erfinde nichts "
-            f"dazu.\n\n{raw_findings}"
+            f'Thema bzw. Frage: "{topic}". Ist es eine Frage, beantworte sie im ersten Satz; fasse danach die '
+            "Recherche-Funde in 2-4 knappen Sätzen zusammen. Nutze NUR Informationen aus dem Text unten, erfinde "
+            f"nichts dazu.\n\n{raw_findings}"
         )
         try:
             result = self.model_router.ask(
@@ -126,11 +155,12 @@ class WebResearchAgent:
         return results
 
     # ------------------------------------------------------------------
-    def research(self, topic: str, mode: str = "virtual") -> str:
+    def research(self, topic: str, mode: str = "virtual", progress=None) -> str:
         """Auftrag Feature 4, Ablauf 1-5. Gibt IMMER eine kurze, für den
         Chat/die Sprachausgabe geeignete Zusammenfassung zurück — die
         vollständigen Funde landen im Vault (save_to_vault()), nicht in der
-        Rückgabe hier."""
+        Rückgabe hier. `progress(step, anteil)` (2026-10-31): Zwischenstand, wenn die Recherche als
+        Hintergrund-Aufgabe läuft (TaskManager) — dort darf er auch pausieren oder abbrechen."""
         if not self.enabled:
             return "Web-Recherche ist auf dieser Instanz nicht eingerichtet (web_research.enabled)."
         if not topic or not topic.strip():
@@ -138,13 +168,51 @@ class WebResearchAgent:
         topic = topic.strip()
         if mode == "real":
             return self._research_real(topic)
-        return self._research_virtual(topic)
+        return self._research_virtual(topic, progress)
 
-    def _research_virtual(self, topic: str) -> str:
+    @staticmethod
+    def _step(progress, label: str, fraction: float) -> None:
+        if progress is not None:
+            progress(label, fraction)
+
+    def _research_text_sources(self, topic: str, progress=None) -> str | None:
+        """Wikipedia/DuckDuckGo als Text — Antwort samt Vault-Notiz, oder None (dann der Google-Weg)."""
+        if self.web_search is None:
+            return None
+        query, core = search_terms(topic)
+        if not query:
+            return None
+        self._step(progress, "Suche Quellen (Wikipedia/DuckDuckGo)", 0.1)
+        try:
+            sources = self.web_search.gather(query, max_sources=self.max_links,
+                                             deadline=time.monotonic() + TEXT_SEARCH_SECONDS)
+        except Exception as exc:  # noqa: BLE001 — Regel 4: dann eben der Google-Weg
+            logger.warning("Text-Recherche fehlgeschlagen (%s) — versuche Google", exc)
+            return None
+        sources = [source for source in sources if _relevant(source, core)]
+        if not sources:
+            logger.info("Text-Recherche ohne passende Quelle für %r (Suche %r) — versuche Google", topic, query)
+            return None
+        raw = "\n\n".join(f"## {s['title']} ({s['url']})\n{str(s['text'])[:SOURCE_CHARS]}" for s in sources)
+        self._step(progress, f"{len(sources)} Quelle{'n' if len(sources) != 1 else ''} gefunden — fasse zusammen", 0.5)
+        summary = self._summarize(topic, raw)
+        urls = [s["url"] for s in sources]
+        self._step(progress, "Speichere im Vault", 0.9)
+        saved_path = self.save_to_vault(topic, f"## Zusammenfassung\n{summary}\n\n## Quellen im Detail\n{raw}",
+                                        source_urls=urls)
+        logger.info("Text-Recherche zu %r: %d Quellen (%s)", topic, len(sources), ", ".join(urls))
+        reply = f'Recherche zu "{topic}": {summary}'
+        return reply + (f" (gespeichert unter {saved_path})" if saved_path else "")
+
+    def _research_virtual(self, topic: str, progress=None) -> str:
+        answer = self._research_text_sources(topic, progress)
+        if answer:
+            return answer
         if self.vision_service is None or not self.vision_service.enabled:
             return "Recherche geht gerade nicht — Bild-Analyse (vision.enabled) ist nicht eingerichtet."
         browser = WebBrowserService(headless=True)
         try:
+            self._step(progress, "Suche im Browser", 0.2)
             links = self._search_links(browser, topic)
             if not links:
                 if _looks_blocked(browser.get_text()):
@@ -156,7 +224,8 @@ class WebResearchAgent:
                 return "Ich konnte dazu keine brauchbaren Suchergebnisse finden."
 
             findings: list[str] = []
-            for url in links:
+            for index, url in enumerate(links, start=1):
+                self._step(progress, f"Lese Seite {index} von {len(links)}", 0.2 + 0.5 * index / max(1, len(links)))
                 if not browser.navigate(url):
                     continue
                 screenshot = browser.screenshot()

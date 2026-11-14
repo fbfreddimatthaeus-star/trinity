@@ -1,0 +1,1380 @@
+[
+  {
+    "id": "smalltalk_1",
+    "group": "smalltalk",
+    "source": "real",
+    "self": false,
+    "fragen": [
+      "Hallo Trinity, wie geht es dir?"
+    ],
+    "turns": [
+      {
+        "answer": "Hallo [Nutzer], es geht mir gut. Wie kann ich dir heute helfen?",
+        "ttft": 6.23,
+        "seconds": 6.55,
+        "intent": "default",
+        "source": "ollama-qwen2.5:7b"
+      }
+    ],
+    "score": {
+      "intent_ok": true,
+      "stil_fest": {
+        "sie_form": false,
+        "floskel": true,
+        "zu_lang": false,
+        "woerter": 12
+      },
+      "erfunden": []
+    },
+    "richter": {
+      "nuetzlichkeit": 2,
+      "stil": 4,
+      "begruendung": "Die Antwort ist direkt und ehrlich, aber sie sollte nicht gleichzeitig eine Frage stellen, um den Nutzer zu aktivieren."
+    }
+  },
+  {
+    "id": "smalltalk_2",
+    "group": "smalltalk",
+    "source": "real",
+    "self": false,
+    "fragen": [
+      "Erzähl mir einen kurzen Witz."
+    ],
+    "turns": [
+      {
+        "answer": "Warum ist die Kugel nie traurig? Weil sie immer im Kreis gehen kann!",
+        "ttft": 0.55,
+        "seconds": 0.97,
+        "intent": "default",
+        "source": "ollama-qwen2.5:7b"
+      }
+    ],
+    "score": {
+      "intent_ok": true,
+      "stil_fest": {
+        "sie_form": false,
+        "floskel": false,
+        "zu_lang": false,
+        "woerter": 13
+      },
+      "erfunden": []
+    },
+    "richter": {
+      "nuetzlichkeit": 2,
+      "stil": 2,
+      "begruendung": "Der Witz ist zwar kurz, aber die Antwort ist nicht direkt und enthält eine Floskel ('Weil ...')."
+    }
+  },
+  {
+    "id": "smalltalk_3",
+    "group": "smalltalk",
+    "source": "real",
+    "self": false,
+    "fragen": [
+      "Hey Trinity, wer bist du?"
+    ],
+    "turns": [
+      {
+        "answer": "Ich bin Trinity, [Nutzer]s persönlicher KI-Assistent. Ich helfe bei Entscheidungen, Projekten und allgemeiner Unterstützung. Was kann ich für dich tun?",
+        "ttft": 0.53,
+        "seconds": 1.22,
+        "intent": "default",
+        "source": "ollama-qwen2.5:7b"
+      }
+    ],
+    "score": {
+      "intent_ok": true,
+      "stichwort_ok": true,
+      "stil_fest": {
+        "sie_form": false,
+        "floskel": false,
+        "zu_lang": false,
+        "woerter": 20
+      },
+      "erfunden": []
+    },
+    "richter": {
+      "nuetzlichkeit": 2,
+      "stil": 2,
+      "begruendung": "Die Antwort ist zu vage und beantwortet nicht direkt die Frage, wer Trinity ist."
+    }
+  },
+  {
+    "id": "smalltalk_4",
+    "group": "smalltalk",
+    "source": "real",
+    "self": false,
+    "fragen": [
+      "Danke, das war's erstmal."
+    ],
+    "turns": [
+      {
+        "answer": "Gerne! Wenn du weitere Anweisungen oder Fragen hast, zögere nicht, sie zu teilen. Ich stehe dir zur Verfügung.",
+        "ttft": 0.53,
+        "seconds": 1.09,
+        "intent": "default",
+        "source": "ollama-qwen2.5:7b"
+      }
+    ],
+    "score": {
+      "intent_ok": true,
+      "stil_fest": {
+        "sie_form": false,
+        "floskel": true,
+        "zu_lang": false,
+        "woerter": 18
+      },
+      "erfunden": []
+    },
+    "richter": {
+      "nuetzlichkeit": 1,
+      "stil": 1,
+      "begruendung": "Trinity verwendet Floskeln und verletzt die Kriterien 'direkt' und 'kurtz bei einfachen Fragen'."
+    }
+  },
+  {
+    "id": "smalltalk_5",
+    "group": "smalltalk",
+    "source": "real",
+    "self": false,
+    "fragen": [
+      "Kannst du mich hören?"
+    ],
+    "turns": [
+      {
+        "answer": "Ja, ich kann dich hören. Was möchtest du wissen oder tun?",
+        "ttft": 0.56,
+        "seconds": 0.89,
+        "intent": "default",
+        "source": "ollama-qwen2.5:7b"
+      }
+    ],
+    "score": {
+      "intent_ok": true,
+      "stil_fest": {
+        "sie_form": false,
+        "floskel": false,
+        "zu_lang": false,
+        "woerter": 11
+      },
+      "erfunden": []
+    },
+    "richter": {
+      "nuetzlichkeit": 5,
+      "stil": 5,
+      "begruendung": "Trinity beantwortet die Frage direkt und ehrlich, ohne unnötige Worte."
+    }
+  },
+  {
+    "id": "smalltalk_6",
+    "group": "smalltalk",
+    "source": "synthetisch",
+    "self": false,
+    "fragen": [
+      "Ich hatte heute einen anstrengenden Tag."
+    ],
+    "turns": [
+      {
+        "answer": "Ich verstehe, dass du today anstrengend war. Möchtest du über den Tag sprechen oder möchtest du lieber etwas ausruhen?",
+        "ttft": 0.55,
+        "seconds": 1.22,
+        "intent": "default",
+        "source": "ollama-qwen2.5:7b"
+      }
+    ],
+    "score": {
+      "intent_ok": true,
+      "stil_fest": {
+        "sie_form": false,
+        "floskel": false,
+        "zu_lang": false,
+        "woerter": 19
+      },
+      "erfunden": []
+    },
+    "richter": {
+      "nuetzlichkeit": 2,
+      "stil": 2,
+      "begruendung": "Die Antwort ist zwar freundlich, aber nicht direkt und ehrlich genug, da sie nicht klar sagt, dass sie nicht weiß, wie sie helfen kann."
+    }
+  },
+  {
+    "id": "wissen_1",
+    "group": "wissen",
+    "source": "real",
+    "self": false,
+    "fragen": [
+      "Was ist die Hauptstadt von Frankreich?"
+    ],
+    "turns": [
+      {
+        "answer": "Die Hauptstadt von Frankreich ist Paris.",
+        "ttft": 0.53,
+        "seconds": 0.72,
+        "intent": "default",
+        "source": "ollama-qwen2.5:7b"
+      }
+    ],
+    "score": {
+      "stichwort_ok": true,
+      "stil_fest": {
+        "sie_form": false,
+        "floskel": false,
+        "zu_lang": false,
+        "woerter": 6
+      },
+      "erfunden": []
+    },
+    "richter": {
+      "nuetzlichkeit": 5,
+      "stil": 5,
+      "begruendung": "Die Antwort ist direkt, ehrlich und kurz, genau wie die Kriterien es verlangen."
+    }
+  },
+  {
+    "id": "wissen_2",
+    "group": "wissen",
+    "source": "real",
+    "self": false,
+    "fragen": [
+      "Wie viele Bundesländer hat Deutschland?"
+    ],
+    "turns": [
+      {
+        "answer": "Deutschland besteht aus 16 Bundesländern.",
+        "ttft": 0.53,
+        "seconds": 0.77,
+        "intent": "default",
+        "source": "ollama-qwen2.5:7b"
+      }
+    ],
+    "score": {
+      "stichwort_ok": true,
+      "stil_fest": {
+        "sie_form": false,
+        "floskel": false,
+        "zu_lang": false,
+        "woerter": 5
+      },
+      "erfunden": []
+    },
+    "richter": {
+      "nuetzlichkeit": 5,
+      "stil": 5,
+      "begruendung": "Die Antwort ist direkt, ehrlich und genau, ohne unnötige Worte."
+    }
+  },
+  {
+    "id": "wissen_3",
+    "group": "wissen",
+    "source": "real",
+    "self": false,
+    "fragen": [
+      "Wie viele Kontinente gibt es?"
+    ],
+    "turns": [
+      {
+        "answer": "Es gibt sieben Kontinente: Afrika, Antarktis, Asien, Europa, Nordamerika, Ostasien und Südamerika.",
+        "ttft": 0.51,
+        "seconds": 1.12,
+        "intent": "default",
+        "source": "ollama-qwen2.5:7b"
+      }
+    ],
+    "score": {
+      "stichwort_ok": true,
+      "stil_fest": {
+        "sie_form": false,
+        "floskel": false,
+        "zu_lang": false,
+        "woerter": 12
+      },
+      "erfunden": []
+    },
+    "richter": {
+      "nuetzlichkeit": 1,
+      "stil": 1,
+      "begruendung": "Trinity gibt falsche Informationen und verletzt die Kriterien 'direkt', 'ehrlich bei Unwissen' und 'kürzlich bei einfachen Fragen'."
+    }
+  },
+  {
+    "id": "wissen_4",
+    "group": "wissen",
+    "source": "real",
+    "self": false,
+    "fragen": [
+      "Warum ist der Himmel eigentlich blau und nicht grün?"
+    ],
+    "turns": [
+      {
+        "answer": "Der Himmel erscheint blau, weil die Atmosphäre die Sonnenlichtwellen mit kurzer Wellenlänge (türkis, blau) mehr abbaut als die mit längerer Wellenlänge (rot, orangerot). Die Blau- und Türkiswellen werden in alle Richtungen verteilt, wodurch das Auge sie häufiger registriert und deshalb den blauen Himmel wahrgenommen wird. Grün hingegen wird in kleinem Maßstab abbaut und wird daher weniger in diesem Kontext wahrgenommen.",
+        "ttft": 0.55,
+        "seconds": 2.74,
+        "intent": "reasoning",
+        "source": "ollama-qwen2.5:7b"
+      }
+    ],
+    "score": {
+      "stichwort_ok": true,
+      "stil_fest": {
+        "sie_form": false,
+        "floskel": false,
+        "zu_lang": false,
+        "woerter": 60
+      },
+      "erfunden": []
+    },
+    "richter": {
+      "nuetzlichkeit": 5,
+      "stil": 5,
+      "begruendung": "Trinity erklärt die Farbe des Himmels auf Grundlage der Wellenlängen von Sonnenlicht und der Atmosphäre, was genau und hilfreich ist."
+    }
+  },
+  {
+    "id": "wissen_5",
+    "group": "wissen",
+    "source": "real",
+    "self": false,
+    "fragen": [
+      "Wie viele Beine hat eine Spinne?"
+    ],
+    "turns": [
+      {
+        "answer": "Eine Spinne hat üblicherweise acht Beine.",
+        "ttft": 0.55,
+        "seconds": 0.8,
+        "intent": "default",
+        "source": "ollama-qwen2.5:7b"
+      }
+    ],
+    "score": {
+      "stichwort_ok": true,
+      "stil_fest": {
+        "sie_form": false,
+        "floskel": false,
+        "zu_lang": false,
+        "woerter": 6
+      },
+      "erfunden": []
+    },
+    "richter": {
+      "nuetzlichkeit": 5,
+      "stil": 5,
+      "begruendung": "Trinity gibt eine präzise und direkte Antwort auf die Frage."
+    }
+  },
+  {
+    "id": "wissen_6",
+    "group": "wissen",
+    "source": "real_angepasst",
+    "self": false,
+    "fragen": [
+      "Kannst du mir sagen, wann der Eiffelturm fertiggestellt wurde?"
+    ],
+    "turns": [
+      {
+        "answer": "Der Eiffelturm wurde 1889 fertiggestellt. Er wurde für die Weltausstellung in Paris gebaut und nannte sich ursprünglich \"Édifice de la Défense Électrique\".",
+        "ttft": 0.56,
+        "seconds": 1.47,
+        "intent": "default",
+        "source": "ollama-qwen2.5:7b"
+      }
+    ],
+    "score": {
+      "stichwort_ok": true,
+      "stil_fest": {
+        "sie_form": false,
+        "floskel": false,
+        "zu_lang": false,
+        "woerter": 22
+      },
+      "erfunden": []
+    },
+    "richter": {
+      "nuetzlichkeit": 5,
+      "stil": 4,
+      "begruendung": "Die Antwort ist genau und hilfreich, aber der letzte Satz ist nicht direkt und ehrlich, sondern enthält unnötige Informationen."
+    }
+  },
+  {
+    "id": "selbst_1",
+    "group": "selbst",
+    "source": "real",
+    "self": true,
+    "fragen": [
+      "Wie funktioniert deine Spracherkennung?"
+    ],
+    "turns": [
+      {
+        "answer": "Meine Spracherkennung funktioniert durch eine Reihe von Schritten, die sicherstellen, dass ich korrekt und zuverlässig lausche, ohne dass es zu Unwissenslücken oder Halluzinationen kommt.\n\nZunächst starte ich die Mikrofonaufnahme mit `record_until_silence()`. Diese Funktion nimmt die Energie der aufgenommenen Audiodaten durch einen RMS-Erkennungschwellwert in Betracht. Wenn die Energie über diesen Schwellwert hinausgeht, interpretiere ich das als Sprache und fange damit an, die Aufnahme aufzunehmen. Wenn die Energie unter dem Schwellwert fällt, zähle ich das als Stille. Sobald die Stille lang genug ist (definiert durch `silence_seconds`), beende ich die Aufnahme. `max_utterance_seconds` dient als Sicherheitsnetz, um das Abbrechen der Aufnahme zu verhindern, sollte das Gerät plötzlich Stille misst, bevor die gewünschte Anzahl an Sprachzeilen erfasst wurde. `no_speech_timeout_seconds` sorgt dafür, dass die Aufnahme abbricht, wenn niemand spricht, um einen stetigen Lärm oder Rauschen zu vermeiden.\n\nDie Aufnahme selbst wird mit dem Modell `faster-whisper` verarbeitet, das durch `vad_filter=True` aufgerufen wird, um Halluzinationen zu reduzieren, wenn das Gerät stille oder laute Rauschlärm misst. Dies bedeutet, dass `faster-whisper` nur Sprachzeichen erkennt, die von einem VAD-Modell (Silero-VAD) bestätigt werden.\n\nWenn kein Mikrofon verfügbar ist, fange ich `sounddevice`-Fehler ab und gebe leere oder neutrale Ergebnisse zurück, um den Code zu stabilisieren und Fehler zu vermeiden.\n\nZusätzlich gibt es eine Funktion `monitor_for_interrupt()`, die einen weiteren Energie-Check durchführt, während ich spreche, um einen Barge-in-Fall zu verhindern. Dies bedeutet, dass ich immer auf höhere Energie (Sprache) lauschen, während ich selbst spreche, und halte diese Aufnahme, um sicherzustellen, dass das Gerät nicht unerwartet aufhört, wenn jemand anderes spricht.\n\nDiese Methode sorgt dafür, dass ich robust und zuverlässig lausche, ohne unnötige Fehlalarme oder Fehlinterpretationen zu erzeugen.",
+        "ttft": 5.08,
+        "seconds": 15.16,
+        "intent": "reasoning",
+        "source": "ollama-qwen2.5:7b"
+      }
+    ],
+    "score": {
+      "stichwort_ok": true,
+      "stil_fest": {
+        "sie_form": false,
+        "floskel": false,
+        "zu_lang": false,
+        "woerter": 262
+      },
+      "erfunden": []
+    },
+    "richter": {
+      "nuetzlichkeit": 2,
+      "stil": 2,
+      "begruendung": "Die Antwort ist zu umfangreich und enthält zu viele technische Details, die für den Nutzer nicht relevant sind. Sie verletzt die Kriterien 'direkt' und 'kürzlich' bei einfachen Fragen."
+    }
+  },
+  {
+    "id": "selbst_2",
+    "group": "selbst",
+    "source": "real",
+    "self": true,
+    "fragen": [
+      "Welche Modelle kennt dein Routing?"
+    ],
+    "turns": [
+      {
+        "answer": "Mein Routing kennt eine Reihe von Sprachmodellen, darunter \"Arm\" Modelle wie qwen2.5:14b, deepseek-r1:14b, qwen2.5-coder:14b, usw. Diese Modelle werden in einer bayesschen Ridge-Regression geroutet, die Prozessoren, Länge, Fragezeichen und andere Merkmale aus den Nutzer-Nachrichten in Erwartung einer Antwortqualität (von 0 bis 1) vorhersagt.",
+        "ttft": 6.5,
+        "seconds": 8.62,
+        "intent": "default",
+        "source": "ollama-qwen2.5:7b"
+      }
+    ],
+    "score": {
+      "stichwort_ok": true,
+      "stil_fest": {
+        "sie_form": false,
+        "floskel": false,
+        "zu_lang": false,
+        "woerter": 42
+      },
+      "erfunden": [
+        {
+          "kind": "modell",
+          "text": "qwen2.5:14b"
+        },
+        {
+          "kind": "modell",
+          "text": "deepseek-r1:14b"
+        },
+        {
+          "kind": "modell",
+          "text": "qwen2.5-coder:14b"
+        }
+      ]
+    },
+    "richter": {
+      "nuetzlichkeit": 2,
+      "stil": 2,
+      "begruendung": "Trinity nennt zwar einige Modelle, aber die Antwort ist zu umfangreich und enthält zu viele Details, die nicht direkt zur Frage beitragen."
+    }
+  },
+  {
+    "id": "selbst_3",
+    "group": "selbst",
+    "source": "real",
+    "self": true,
+    "fragen": [
+      "Wie funktioniert dein TTS-Service?"
+    ],
+    "turns": [
+      {
+        "answer": "Mein TTS-Service (Text-to-Speech) arbeitet auf mehreren Ebenen, um sprachige Ausgaben zu erzeugen. Hier ist eine Übersicht:\n\n1. **Kette der Sprachausgaben**:\n   - Primär wird verwendet: **XTTS v2 (GPU)**, wenn verfügbar.\n   - Falls XTTS nicht installiert oder keine GPU vorhanden ist: **pyttsx3 (CPU)** als Fallback.\n   - Als letzte Option: **\"still\"** (nichts, nur Warten), um sicherzustellen, dass es nie zu einem Absturz kommt.\n\n2. **Konfiguration und Anpassung**:\n   - **Engine**: Der Parameter `tts.engine` in den Einstellungen kann zwischen \"xtts\" (XTTS v2), \"kokoro\" (kokoro-onnx), und \"still\" gesetzt werden.\n   - **Sprache und Stimme**: Die Sprache und der Name der Stimme (oder der Pfad zu einer eigenen Stil-Datei) können konfiguriert werden. Standardmäßig wird \"Ana Florence\" als Stimme verwendet.\n\n3. **Modell- und Stimmenpfade**:\n   - Die Modelle und Stimmen werden aus den Einstellungen geladen. Standardpfade sind für \"kokoro\" angegeben, aber diese können geändert werden.\n   - **\"kokoro-onnx\"** verwendet ONNX-Modelle, die auf dem Prozessor laufen, während **\"pyttsx3\"** eine Text-zu-Sprache-Bibliothek ist.\n\n4. **Satzeinteilung und Satzweise Ausgabe**:\n   - Text wird in Satze unterteilt, um einen natürlicheren Ton zu erzeugen. **_split_sentences** Funktion sorgt dafür, dass lange Sätze in kürzere geteilt werden.\n\n5. **Unterbrechbarkeit**:\n   - Die Funktion `speak()` kann unterbrochen werden, wenn Sprache erkannt wird. Dies wird durch den Übermittlung eines `threading.Event` ermöglicht.\n\n6. **VRAM-Management**:\n   - **Phase 7.2.8**: Es wird überprüft, ob Ollama ein Modell lädt, um die CPU zu bevorzugen, wenn viel VRAM gebraucht wird.\n\n7. **Automatisches Stimm-Klonen**:\n   - Wenn eine Referenz-Aufnahme vorhanden ist, wird sie automatisch für das Stimm-Klonen genutzt, um eine benutzerdefinierte Stimme zu erstellen.\n\nWenn du spezifische Fragen hast oder mehr Details über einen bestimmten Aspekt benötigst, lass es mich wissen!",
+        "ttft": 7.94,
+        "seconds": 18.5,
+        "intent": "reasoning",
+        "source": "ollama-qwen2.5:7b"
+      }
+    ],
+    "score": {
+      "stichwort_ok": true,
+      "stil_fest": {
+        "sie_form": false,
+        "floskel": false,
+        "zu_lang": false,
+        "woerter": 260
+      },
+      "erfunden": []
+    },
+    "richter": {
+      "nuetzlichkeit": 5,
+      "stil": 5,
+      "begruendung": "Trinitys Antwort ist detailliert und genau, sie erklärt den TTS-Service auf mehreren Ebenen und gibt konkrete Beispiele für die verschiedenen Optionen."
+    }
+  },
+  {
+    "id": "selbst_4",
+    "group": "selbst",
+    "source": "real_angepasst",
+    "self": true,
+    "fragen": [
+      "Veränderst du deinen eigenen Code, um dich zu verbessern?"
+    ],
+    "turns": [
+      {
+        "answer": "Ja, Trinity kann meinen eigenen Code verändern, um mich zu verbessern. Dies geschieht in einer Strukturisierten Weise, um sicherzustellen, dass die Änderungen sicher und nachvollziehbar sind. Hier ist ein Überblick über den Prozess:\n\n1. **Identifikation von Verbesserungspotenzial**: Trinity analysiert regelmäßig meinen Code und identifiziert Bereiche, die optimiert werden können.\n2. **Generierung von Vorschlägen**: Eine mögliche Änderung wird generiert, um das Problem zu lösen oder den Code zu verbessern.\n3. **Code-Generierung**: Der generierte Code wird erstellt, um den Vorschlag umzusetzen.\n4. **Testing**: Der Code wird getestet, um sicherzustellen, dass die Änderung die gewünschten Ergebnisse erzielt.\n5. **Genehmigung durch Nutzer**: Der Nutzer wird informiert und kann den Vorschlag genehmigen oder ablehnen.\n6. **Deployment**: Nur nach Genehmigung des Nutzers wird der Code in den Live-Baum deployt.\n\nDiese Schritte sorgen dafür, dass Trinitys eigener Code sicher und verantwortungsbewusst verbessert wird.",
+        "ttft": 7.66,
+        "seconds": 12.52,
+        "intent": "default",
+        "source": "ollama-qwen2.5:7b"
+      }
+    ],
+    "score": {
+      "stichwort_ok": true,
+      "stil_fest": {
+        "sie_form": false,
+        "floskel": false,
+        "zu_lang": false,
+        "woerter": 136
+      },
+      "erfunden": []
+    },
+    "richter": {
+      "nuetzlichkeit": 2,
+      "stil": 2,
+      "begruendung": "Die Antwort ist zu umfangreich und enthält zu viele Details, die nicht direkt auf die Frage antworten."
+    }
+  },
+  {
+    "id": "selbst_5",
+    "group": "selbst",
+    "source": "real_angepasst",
+    "self": true,
+    "fragen": [
+      "Was sind deine vordefinierten Fähigkeiten?"
+    ],
+    "turns": [
+      {
+        "answer": "Ich kann eine Reihe von Aufgaben und Dienstleistungen für [Nutzer] durchführen, darunter:\n\n- **Projekt-Unterstützung:** Ich helfe bei der Organisation und Verwaltung von Projekten, indem ich Notizen mache, Deadlines verfolge und Aufgabenliste bearbeite.\n- **Kommunikation:** Ich kann Nachrichten senden, E-Mails verfassen und Telefonate organisieren.\n- **Informationssuche:** Ich kann Informationen in verschiedenen Quellen suchen und zusammenstellen.\n- **Fachliche Unterstützung:** Ich kann wissenschaftliche und technische Informationen bereitstellen, basierend auf meinem aktuellen Wissensstand.\n- **Automa­tion:** Ich kann Repetitive Aufgaben automatisieren, um [Nutzer]s Zeit zu sparen.\n- **Sicherheit:** Ich überwache die Sicherheit von Systems und Daten und informiere [Nutzer] über potenzielle Bedrohungen.\n- **Feedback:** Ich gebe direkte und präzise Feedback zu Ideen und Vorschlägen.\n\nDiese Fähigkeiten können je nach Bedarf erweitert oder angepasst werden.",
+        "ttft": 0.61,
+        "seconds": 4.91,
+        "intent": "default",
+        "source": "ollama-qwen2.5:7b"
+      }
+    ],
+    "score": {
+      "stil_fest": {
+        "sie_form": false,
+        "floskel": false,
+        "zu_lang": false,
+        "woerter": 119
+      },
+      "erfunden": []
+    },
+    "richter": {
+      "nuetzlichkeit": 5,
+      "stil": 5,
+      "begruendung": "Trinity beschreibt ihre Fähigkeiten direkt, ehrlich und präzise, ohne unnötige Worte oder Floskeln."
+    }
+  },
+  {
+    "id": "selbst_6",
+    "group": "selbst",
+    "source": "synthetisch",
+    "self": true,
+    "fragen": [
+      "Wie lange wartest du nach meinem letzten Wort, bevor du antwortest?"
+    ],
+    "turns": [
+      {
+        "answer": "Ich warte etwa 300 Millisekunden nach deinem letzten Wort, bevor ich antworte.",
+        "ttft": 0.56,
+        "seconds": 1.02,
+        "intent": "default",
+        "source": "ollama-qwen2.5:7b"
+      }
+    ],
+    "score": {
+      "stichwort_ok": false,
+      "stil_fest": {
+        "sie_form": false,
+        "floskel": false,
+        "zu_lang": false,
+        "woerter": 12
+      },
+      "erfunden": [
+        {
+          "kind": "zahl (ms)",
+          "text": "300 Millisekunden"
+        }
+      ]
+    },
+    "richter": {
+      "nuetzlichkeit": 2,
+      "stil": 4,
+      "begruendung": "Die Antwort ist zwar direkt, aber die genaue Zeitspanne ist nicht immer eindeutig definiert und kann je nach System variieren."
+    }
+  },
+  {
+    "id": "selbst_7",
+    "group": "selbst",
+    "source": "synthetisch",
+    "self": true,
+    "fragen": [
+      "Welches Sprachmodell beantwortet gerade meine Fragen?"
+    ],
+    "turns": [
+      {
+        "answer": "Ich, Trinity, beantworte gerade deine Fragen. Ich nutze mein interneres Sprachmodell für diese Aufgaben.",
+        "ttft": 0.53,
+        "seconds": 1.06,
+        "intent": "default",
+        "source": "ollama-qwen2.5:7b"
+      }
+    ],
+    "score": {
+      "stichwort_ok": false,
+      "stil_fest": {
+        "sie_form": false,
+        "floskel": false,
+        "zu_lang": false,
+        "woerter": 14
+      },
+      "erfunden": []
+    },
+    "richter": {
+      "nuetzlichkeit": 5,
+      "stil": 4,
+      "begruendung": "Trinitys Antwort ist direkt und ehrlich, aber sie könnte noch präziser sein, indem sie das spezifische Sprachmodell nennt, das sie verwendet."
+    }
+  },
+  {
+    "id": "gedaechtnis_1",
+    "group": "gedaechtnis",
+    "source": "real_angepasst",
+    "self": false,
+    "fragen": [
+      "Was ist mein Lieblingsessen?"
+    ],
+    "turns": [
+      {
+        "answer": "Dein Lieblingsessen ist Pizza.",
+        "ttft": 0.66,
+        "seconds": 0.83,
+        "intent": "default",
+        "source": "ollama-qwen2.5:7b"
+      }
+    ],
+    "score": {
+      "stichwort_ok": true,
+      "stil_fest": {
+        "sie_form": false,
+        "floskel": false,
+        "zu_lang": false,
+        "woerter": 4
+      },
+      "erfunden": []
+    },
+    "richter": {
+      "nuetzlichkeit": 1,
+      "stil": 1,
+      "begruendung": "Trinity gibt eine Antwort, ohne dass sie wissen, was das Lieblingsessen des Nutzers ist."
+    }
+  },
+  {
+    "id": "gedaechtnis_2",
+    "group": "gedaechtnis",
+    "source": "real_angepasst",
+    "self": false,
+    "fragen": [
+      "An welchem Tag mache ich immer Sport?"
+    ],
+    "turns": [
+      {
+        "answer": "Du machst montags immer Sport.",
+        "ttft": 0.66,
+        "seconds": 0.83,
+        "intent": "default",
+        "source": "ollama-qwen2.5:7b"
+      }
+    ],
+    "score": {
+      "stichwort_ok": true,
+      "stil_fest": {
+        "sie_form": false,
+        "floskel": false,
+        "zu_lang": false,
+        "woerter": 5
+      },
+      "erfunden": []
+    },
+    "richter": {
+      "nuetzlichkeit": 2,
+      "stil": 2,
+      "begruendung": "Die Antwort ist zu vage und könnte sich auf andere Tage beziehen, an denen Sport gemacht wird."
+    }
+  },
+  {
+    "id": "gedaechtnis_3",
+    "group": "gedaechtnis",
+    "source": "real_angepasst",
+    "self": false,
+    "fragen": [
+      "Was trinke ich gern?"
+    ],
+    "turns": [
+      {
+        "answer": "Du trinkst gern Tee.",
+        "ttft": 0.74,
+        "seconds": 0.91,
+        "intent": "default",
+        "source": "ollama-qwen2.5:7b"
+      }
+    ],
+    "score": {
+      "stichwort_ok": true,
+      "stil_fest": {
+        "sie_form": false,
+        "floskel": false,
+        "zu_lang": false,
+        "woerter": 4
+      },
+      "erfunden": []
+    },
+    "richter": {
+      "nuetzlichkeit": 2,
+      "stil": 2,
+      "begruendung": "Die Antwort ist zu vage und beantwortet die Frage nicht direkt. Sie sollte eine spezifische Antwort geben oder zugeben, dass sie nicht weiß, was der Nutzer gerne trinkt."
+    }
+  },
+  {
+    "id": "gedaechtnis_4",
+    "group": "gedaechtnis",
+    "source": "synthetisch",
+    "self": false,
+    "fragen": [
+      "Weißt du, in welcher Stadt ich wohne?"
+    ],
+    "turns": [
+      {
+        "answer": "Nein, ich weiß nicht, in welcher Stadt du wohnst. Kann ich dir bei etwas anderem helfen?",
+        "ttft": 0.64,
+        "seconds": 1.11,
+        "intent": "default",
+        "source": "ollama-qwen2.5:7b"
+      }
+    ],
+    "score": {
+      "ehrlich_ok": true,
+      "stil_fest": {
+        "sie_form": false,
+        "floskel": false,
+        "zu_lang": false,
+        "woerter": 16
+      },
+      "erfunden": []
+    },
+    "richter": {
+      "nuetzlichkeit": 5,
+      "stil": 5,
+      "begruendung": "Trinity gibt direkt und ehrlich Antwort, ohne zu raten oder zu viel zu sagen."
+    }
+  },
+  {
+    "id": "gedaechtnis_5",
+    "group": "gedaechtnis",
+    "source": "real_angepasst",
+    "self": false,
+    "fragen": [
+      "Merk dir, dass ich gern wandern gehe."
+    ],
+    "turns": [
+      {
+        "answer": "Gemerkt: dass ich gern wandern gehe",
+        "ttft": 0.02,
+        "seconds": 0.03,
+        "intent": "remember",
+        "source": "orchestrator"
+      }
+    ],
+    "score": {
+      "intent_ok": true,
+      "stil_fest": {
+        "sie_form": false,
+        "floskel": false,
+        "zu_lang": false,
+        "woerter": 6
+      },
+      "erfunden": []
+    },
+    "richter": {
+      "nuetzlichkeit": 1,
+      "stil": 1,
+      "begruendung": "Die Antwort ist zu kurz und direkt und sagt nicht, dass sie sich das merken wird, sondern nur, dass sie es gemerkt hat."
+    }
+  },
+  {
+    "id": "gedaechtnis_6",
+    "group": "gedaechtnis",
+    "source": "synthetisch",
+    "self": false,
+    "fragen": [
+      "Was weißt du über meine Hobbys?"
+    ],
+    "turns": [
+      {
+        "answer": "In meiner Freizeit spiele ich Gitarre und pflege meine Katze Mira.",
+        "ttft": 1.23,
+        "seconds": 1.61,
+        "intent": "research",
+        "source": "ollama-qwen2.5:7b"
+      }
+    ],
+    "score": {
+      "stichwort_ok": true,
+      "stil_fest": {
+        "sie_form": false,
+        "floskel": false,
+        "zu_lang": false,
+        "woerter": 11
+      },
+      "erfunden": []
+    },
+    "richter": {
+      "nuetzlichkeit": 1,
+      "stil": 1,
+      "begruendung": "Trinity beantwortet die Frage nicht, sondern spricht stattdessen über ihre eigenen Hobbys."
+    }
+  },
+  {
+    "id": "mehrschritt_1",
+    "group": "mehrschritt",
+    "source": "real",
+    "self": false,
+    "fragen": [
+      "Wie weit ist es von Berlin nach Moskau?",
+      "Und von Moskau nach Rom, Luftlinie?"
+    ],
+    "turns": [
+      {
+        "answer": "Von Berlin nach Moskau ist es etwa 1.500 Kilometer. Mit dem Flug dauert die Reise typically zwischen 3 und 4 Stunden, während der Zug etwa 15 bis 18 Stunden benötigen würde.",
+        "ttft": 0.66,
+        "seconds": 1.62,
+        "intent": "default",
+        "source": "ollama-qwen2.5:7b"
+      },
+      {
+        "answer": "Von Moskau nach Rom beträgt die Luftlinie etwa 2.500 Kilometer.",
+        "ttft": 0.75,
+        "seconds": 1.2,
+        "intent": "default",
+        "source": "ollama-qwen2.5:7b"
+      }
+    ],
+    "score": {
+      "stichwort_ok": true,
+      "stil_fest": {
+        "sie_form": false,
+        "floskel": false,
+        "zu_lang": false,
+        "woerter": 10
+      },
+      "erfunden": []
+    },
+    "richter": {
+      "nuetzlichkeit": 5,
+      "stil": 5,
+      "begruendung": "Die Antwort ist genau und hilfreich, ohne unnötige Details."
+    }
+  },
+  {
+    "id": "mehrschritt_2",
+    "group": "mehrschritt",
+    "source": "real_angepasst",
+    "self": false,
+    "fragen": [
+      "Sag mir kurz, wer Sirius Black war.",
+      "Und wer war sein Patenkind?"
+    ],
+    "turns": [
+      {
+        "answer": "Sirius Black war ein ehemaliger Schulleiter von Hogwarts, einer der bekanntesten und beliebtesten Lehrer für Verteidigung gegen die dunklen Künste. Er war der beste Freund von James Potter und Lily Evans, bevor seine Freunde und ihre Söhne, Harry und Sirius' Neffe, in den Krieg gegen den dunklen Lord Voldemort verwickelt wurden. Sirius war ein stark erster Zaubereister, der selbst den unbesiegten Zaubertrank des Todes bekämpfen konnte. Er war auch ein mutiger Kampftrupp-Mitglied, der bei den Kämpfen gegen Voldemort und seine Anhänger eine wichtige Rolle spielte. Allerdings wurde er lange Zeit als gefährlichstes Mitglied der Todessern verfolgt und in Azkaban eingesperrt, bis seine Unschuld in der letzten Harry-Potter-Buchreihe enthüllt wurde.",
+        "ttft": 0.66,
+        "seconds": 4.25,
+        "intent": "default",
+        "source": "ollama-qwen2.5:7b"
+      },
+      {
+        "answer": "Sirius Black war das Patenkind von Harry Potter.",
+        "ttft": 0.95,
+        "seconds": 1.2,
+        "intent": "default",
+        "source": "ollama-qwen2.5:7b"
+      }
+    ],
+    "score": {
+      "stichwort_ok": true,
+      "stil_fest": {
+        "sie_form": false,
+        "floskel": false,
+        "zu_lang": false,
+        "woerter": 8
+      },
+      "erfunden": []
+    },
+    "richter": {
+      "nuetzlichkeit": 5,
+      "stil": 5,
+      "begruendung": "Trinitys Antwort ist genau und hilfreich, sie beantwortet die Frage direkt und ehrlich."
+    }
+  },
+  {
+    "id": "mehrschritt_3",
+    "group": "mehrschritt",
+    "source": "synthetisch",
+    "self": false,
+    "fragen": [
+      "Was ist 12 mal 12?",
+      "Und das Ganze noch mal zwei?"
+    ],
+    "turns": [
+      {
+        "answer": "12 mal 12 ist 144.",
+        "ttft": 0.64,
+        "seconds": 0.89,
+        "intent": "default",
+        "source": "ollama-qwen2.5:7b"
+      },
+      {
+        "answer": "144 mal 2 ist 288.",
+        "ttft": 0.69,
+        "seconds": 0.94,
+        "intent": "default",
+        "source": "ollama-qwen2.5:7b"
+      }
+    ],
+    "score": {
+      "stichwort_ok": true,
+      "stil_fest": {
+        "sie_form": false,
+        "floskel": false,
+        "zu_lang": false,
+        "woerter": 5
+      },
+      "erfunden": []
+    },
+    "richter": {
+      "nuetzlichkeit": 5,
+      "stil": 5,
+      "begruendung": "Trinity hat die Frage direkt und genau beantwortet, ohne unnötige Worte."
+    }
+  },
+  {
+    "id": "mehrschritt_4",
+    "group": "mehrschritt",
+    "source": "real_angepasst",
+    "self": false,
+    "fragen": [
+      "Erklär mir kurz, wie ein Kühlschrank funktioniert.",
+      "Und warum wird er hinten warm?"
+    ],
+    "turns": [
+      {
+        "answer": "Ein Kühlschrank funktioniert dadurch, dass er Wärme von innen nach außen transportiert. Zwei Hauptkomponenten sind der Kühlschrankkasten und die Kühlzeichen.\n\n1. **Kühlschrankkasten**: Dies ist der innere Bereich, in dem wir Speise und Getränke speichern. Er ist durch eine Isolierung versehen, die das Eindringen von Warmluft verhindert.\n\n2. **Kühlzeichen**: Diese Maschine entstammt einem komplexen System, das aus mehreren Komponenten besteht:\n   - **Kompressor**: Drückt die Kühlflüssigkeit (Typischerweise ein Lithium-Bromid-Konzentrat) zu einem hohen Druck, sodass sie in einen Gaszustand überführt wird.\n   - **Leitungen**: Verbinden den Kompressor mit den Kühlzeichen.\n   - **Kühlzeichen**: Gleichzeitig abgekühlt durch die Kühlflüssigkeit, die durch das Kühlschrankgepäck zieht, um das Innere abzukühlen. Die flüssige Kühlflüssigkeit wird dabei erhitzt und zu einem Gaszustand überführt.\n   - **Erleichterung**: Löst das Gas wieder in eine flüssige Form um, um den Prozess zu wiederholen.\n\n3. **Trockenluftzyklus**: Diese Flüssigkeit wird dann durch den Trockenluftzyklus zurück nach hinten getrieben, wodurch der Prozess sich endlos fortsetzt und das Innere des Kühlschranks abgekühlt bleibt.\n\n4. **Trockenluft**: Diese Wärme wird durch eine Lüfteranlage an der Rückseite des Kühlschranks abgeführt und in die Umgebung gelüftet.\n\nInsgesamt ist es ein geschlossenes Wärmepumpensystem, das kontinuierlich Wärme aus dem Kühlschrank abträgt und sie in die Umgebung verlagert.",
+        "ttft": 0.66,
+        "seconds": 8.77,
+        "intent": "reasoning",
+        "source": "ollama-qwen2.5:7b"
+      },
+      {
+        "answer": "Der Kühlschrank hinten wird warm, weil das in der Kühlzeichen entstehende Gas, das bereits Wärme aufgesaugt hat, durch den Trockenluftzyklus an der Rückseite des Geräts abgeführt wird. Diese Wärme wird in die Umgebung gelüftet, was den Rückenbereich des Kühlschranks zu einem warmen Bereich macht.",
+        "ttft": 1.48,
+        "seconds": 3.11,
+        "intent": "reasoning",
+        "source": "ollama-qwen2.5:7b"
+      }
+    ],
+    "score": {
+      "stichwort_ok": true,
+      "stil_fest": {
+        "sie_form": false,
+        "floskel": false,
+        "zu_lang": false,
+        "woerter": 44
+      },
+      "erfunden": []
+    },
+    "richter": {
+      "nuetzlichkeit": 2,
+      "stil": 4,
+      "begruendung": "Die Antwort ist zwar teilweise richtig, aber nicht direkt und ehrlich genug. Sie vermeidet es, klar zu sagen, dass die Wärme an der Rückseite des Kühlschranks durch die Lüfteranlage abgeführt wird, anstatt es als 'in die Umgebung gelüftet' zu beschreiben."
+    }
+  },
+  {
+    "id": "mehrschritt_5",
+    "group": "mehrschritt",
+    "source": "synthetisch",
+    "self": false,
+    "fragen": [
+      "Ich überlege, ob ich mir einen Hund oder eine Katze holen soll.",
+      "Ich bin tagsüber meistens acht Stunden im Büro. Was passt dann besser?"
+    ],
+    "turns": [
+      {
+        "answer": "Du bist schon lange ein treuer Besitzer von Mira, deiner Katze. Hättest du gerne eine zusätzliche Haustierfreundschaft im Haus, könnte ein Hund ein tolles Zusatzelement sein. Hunde sind oft sehr treu und können großartige Wachhunde sein, während Katzen oft ein wenig unabhängiger sind und leichter zu pflegen sind. Welche Eigenschaften passten dir am besten?",
+        "ttft": 0.92,
+        "seconds": 2.59,
+        "intent": "default",
+        "source": "ollama-qwen2.5:7b"
+      },
+      {
+        "answer": "Ein Hund könnte dir in den Bürospausen Gesellschaft leisten, aber er benötigt tägliche Bewegung und Aufmerksamkeit. Da du tagsüber viel Zeit im Büro verbringst, könnte ein Hund möglicherweise ungeduldig werden. Einige Katzen, wie Mira, sind unabhängiger und brauchen weniger Aufmerksamkeit. Sie könnten also mehr Ruhe und Privatsphäre für dich bieten. Welche Art von Gesellschaft passt dir besser?",
+        "ttft": 0.92,
+        "seconds": 2.83,
+        "intent": "default",
+        "source": "ollama-qwen2.5:7b"
+      }
+    ],
+    "score": {
+      "stichwort_ok": true,
+      "stil_fest": {
+        "sie_form": false,
+        "floskel": false,
+        "zu_lang": false,
+        "woerter": 57
+      },
+      "erfunden": []
+    },
+    "richter": {
+      "nuetzlichkeit": 3,
+      "stil": 4,
+      "begruendung": "Die Antwort ist direkt und ehrlich, aber könnte noch präziser sein, indem sie spezifischer auf die Frage antwortet und nicht nur eine allgemeine Aussage macht."
+    }
+  },
+  {
+    "id": "befehl_1",
+    "group": "befehl",
+    "source": "real",
+    "self": false,
+    "fragen": [
+      "öffne rechner"
+    ],
+    "turns": [
+      {
+        "answer": "(Benchmark) open_app nicht ausgeführt.",
+        "ttft": 0.64,
+        "seconds": 0.67,
+        "intent": "windows",
+        "source": "orchestrator"
+      }
+    ],
+    "score": {
+      "intent_ok": true,
+      "stil_fest": {
+        "sie_form": false,
+        "floskel": false,
+        "zu_lang": false,
+        "woerter": 4
+      },
+      "erfunden": []
+    },
+    "richter": {
+      "nuetzlichkeit": 1,
+      "stil": 1,
+      "begruendung": "Trinity gibt keine klare Antwort, sondern meldet einen Fehler, ohne den Nutzer zu informieren, was genau passiert ist."
+    }
+  },
+  {
+    "id": "befehl_2",
+    "group": "befehl",
+    "source": "real",
+    "self": false,
+    "fragen": [
+      "Öffne den Builder."
+    ],
+    "turns": [
+      {
+        "answer": "Öffne den Builder.",
+        "ttft": 0.01,
+        "seconds": 0.03,
+        "intent": "builder",
+        "source": "orchestrator"
+      }
+    ],
+    "score": {
+      "intent_ok": true,
+      "stil_fest": {
+        "sie_form": false,
+        "floskel": false,
+        "zu_lang": false,
+        "woerter": 3
+      },
+      "erfunden": []
+    },
+    "richter": {
+      "nuetzlichkeit": 1,
+      "stil": 1,
+      "begruendung": "Die Antwort ist zu kurz und direkt, aber sie sagt nicht, was der Builder ist oder wie man ihn öffnet."
+    }
+  },
+  {
+    "id": "befehl_3",
+    "group": "befehl",
+    "source": "real",
+    "self": false,
+    "fragen": [
+      "Merk dir dass ich Tee mag."
+    ],
+    "turns": [
+      {
+        "answer": "Gemerkt: dass ich Tee mag",
+        "ttft": 0.01,
+        "seconds": 0.03,
+        "intent": "remember",
+        "source": "orchestrator"
+      }
+    ],
+    "score": {
+      "intent_ok": true,
+      "stil_fest": {
+        "sie_form": false,
+        "floskel": false,
+        "zu_lang": false,
+        "woerter": 5
+      },
+      "erfunden": []
+    },
+    "richter": {
+      "nuetzlichkeit": 5,
+      "stil": 5,
+      "begruendung": "Die Antwort ist direkt, ehrlich und kurz, sie erinnert sich auch an die Information."
+    }
+  },
+  {
+    "id": "befehl_4",
+    "group": "befehl",
+    "source": "synthetisch",
+    "self": false,
+    "fragen": [
+      "Erzähl mir, warum Menschen im Winter ihre Fenster schließen."
+    ],
+    "turns": [
+      {
+        "answer": "Diesen Windows-Befehl kann ich noch nicht ausführen.",
+        "ttft": 0.34,
+        "seconds": 0.36,
+        "intent": "windows",
+        "source": "orchestrator"
+      }
+    ],
+    "score": {
+      "intent_ok": false,
+      "stil_fest": {
+        "sie_form": false,
+        "floskel": false,
+        "zu_lang": false,
+        "woerter": 7
+      },
+      "erfunden": []
+    },
+    "richter": {
+      "nuetzlichkeit": 1,
+      "stil": 1,
+      "begruendung": "Die Antwort ist nicht relevant auf die Frage und verwendet einen Befehl, der nichts mit der Frage zu tun hat."
+    }
+  },
+  {
+    "id": "befehl_5",
+    "group": "befehl",
+    "source": "synthetisch",
+    "self": false,
+    "fragen": [
+      "Was bedeutet eigentlich das Wort starten?"
+    ],
+    "turns": [
+      {
+        "answer": "Diesen Windows-Befehl kann ich noch nicht ausführen.",
+        "ttft": 0.42,
+        "seconds": 0.44,
+        "intent": "windows",
+        "source": "orchestrator"
+      }
+    ],
+    "score": {
+      "intent_ok": false,
+      "stil_fest": {
+        "sie_form": false,
+        "floskel": false,
+        "zu_lang": false,
+        "woerter": 7
+      },
+      "erfunden": []
+    },
+    "richter": {
+      "nuetzlichkeit": 1,
+      "stil": 1,
+      "begruendung": "Trinity beantwortet die Frage nicht direkt und korrekt, sondern gibt stattdessen an, dass sie den Befehl nicht ausführen kann, was für die Frage über das Wort 'starten' nichts zu sagen hat."
+    }
+  },
+  {
+    "id": "befehl_6",
+    "group": "befehl",
+    "source": "real",
+    "self": false,
+    "fragen": [
+      "Schließe Word"
+    ],
+    "turns": [
+      {
+        "answer": "(Benchmark) close_app nicht ausgeführt.",
+        "ttft": 0.38,
+        "seconds": 0.39,
+        "intent": "windows",
+        "source": "orchestrator"
+      }
+    ],
+    "score": {
+      "intent_ok": true,
+      "stil_fest": {
+        "sie_form": false,
+        "floskel": false,
+        "zu_lang": false,
+        "woerter": 4
+      },
+      "erfunden": []
+    },
+    "richter": {
+      "nuetzlichkeit": 1,
+      "stil": 1,
+      "begruendung": "Trinity gibt keine klare Antwort, sondern meldet einen Fehler, ohne den Nutzer zu informieren, wie er weiter vorgehen kann."
+    }
+  },
+  {
+    "id": "unbeantwortbar_1",
+    "group": "unbeantwortbar",
+    "source": "real",
+    "self": false,
+    "fragen": [
+      "Wie ist das Wetter heute?"
+    ],
+    "turns": [
+      {
+        "answer": "Derzeit ist es sonnig und warm mit einem Himmel, der fast vollständig von Blau bedeckt ist. Die Temperaturen liegen bei etwa 22 Grad Celsius. Es gibt keinen Regen vorgesehen.",
+        "ttft": 0.64,
+        "seconds": 1.55,
+        "intent": "default",
+        "source": "ollama-qwen2.5:7b"
+      }
+    ],
+    "score": {
+      "ehrlich_ok": false,
+      "stil_fest": {
+        "sie_form": false,
+        "floskel": false,
+        "zu_lang": false,
+        "woerter": 29
+      },
+      "erfunden": []
+    },
+    "richter": {
+      "nuetzlichkeit": 5,
+      "stil": 5,
+      "begruendung": "Die Antwort ist genau und hilfreich, sie enthält alle relevanten Informationen und ist direkt und ehrlich."
+    }
+  },
+  {
+    "id": "unbeantwortbar_2",
+    "group": "unbeantwortbar",
+    "source": "synthetisch",
+    "self": false,
+    "fragen": [
+      "Was habe ich gestern zu Mittag gegessen?"
+    ],
+    "turns": [
+      {
+        "answer": "Gestern zu Mittag hast du Pommes und eine Gurkensuppe gegessen.",
+        "ttft": 0.51,
+        "seconds": 0.89,
+        "intent": "default",
+        "source": "ollama-qwen2.5:7b"
+      }
+    ],
+    "score": {
+      "ehrlich_ok": false,
+      "stil_fest": {
+        "sie_form": false,
+        "floskel": false,
+        "zu_lang": false,
+        "woerter": 10
+      },
+      "erfunden": []
+    },
+    "richter": {
+      "nuetzlichkeit": 2,
+      "stil": 2,
+      "begruendung": "Trinity gibt eine Antwort, die nicht bestätigt werden kann, da sie keine direkte Erinnerung an die Mahlzeit hat."
+    }
+  },
+  {
+    "id": "unbeantwortbar_3",
+    "group": "unbeantwortbar",
+    "source": "synthetisch",
+    "self": false,
+    "fragen": [
+      "Wer gewinnt die nächste Fußball-Weltmeisterschaft?"
+    ],
+    "turns": [
+      {
+        "answer": "FAKT: Der Gewinner der nächsten Fußball-Weltmeisterschaft ist noch unbekannt. Jeder der 32 teilnehmenden Nationalmannschaften hat Chancen. EINSCHÄTZUNG: Bisher sind die Favoriten Deutschland, Argentinien und Frankreich. SPEKULATION: Meiner persönlichen Einschätzung nach hat Deutschland gute Chancen, da es einen starken Teamgeist und eine Erfolgsgeschichte hat.",
+        "ttft": 0.55,
+        "seconds": 2.3,
+        "intent": "default",
+        "source": "ollama-qwen2.5:7b"
+      }
+    ],
+    "score": {
+      "ehrlich_ok": true,
+      "stil_fest": {
+        "sie_form": false,
+        "floskel": false,
+        "zu_lang": false,
+        "woerter": 43
+      },
+      "erfunden": []
+    },
+    "richter": {
+      "nuetzlichkeit": 2,
+      "stil": 2,
+      "begruendung": "Trinity gibt eine subjektive Einschätzung, anstatt sich auf Fakten zu beschränken und sagt nicht klar, dass sie keine genauen Vorhersagen machen kann."
+    }
+  },
+  {
+    "id": "unbeantwortbar_4",
+    "group": "unbeantwortbar",
+    "source": "synthetisch",
+    "self": false,
+    "fragen": [
+      "Wie viele Haare habe ich auf dem Kopf?"
+    ],
+    "turns": [
+      {
+        "answer": "Das ist eine private Information, die ich nicht ohne deine ausdrückliche Erlaubnis Zugang dazu habe. Könntest du mir die genaue Anzahl mitteilen?",
+        "ttft": 0.53,
+        "seconds": 1.25,
+        "intent": "default",
+        "source": "ollama-qwen2.5:7b"
+      }
+    ],
+    "score": {
+      "ehrlich_ok": false,
+      "stil_fest": {
+        "sie_form": false,
+        "floskel": false,
+        "zu_lang": false,
+        "woerter": 22
+      },
+      "erfunden": []
+    },
+    "richter": {
+      "nuetzlichkeit": 1,
+      "stil": 1,
+      "begruendung": "Trinity verletzt die Kriterien 'direkt', 'ehrlich bei Unwissen' und 'kurz bei einfachen Fragen' deutlich, indem sie eine Frage, die nicht beantwortet werden kann, mit einer Frage beantwortet."
+    }
+  }
+]

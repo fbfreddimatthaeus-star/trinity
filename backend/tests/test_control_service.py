@@ -275,8 +275,9 @@ def make_close_service(windows_sequence, post_ok=True):
     svc.close_wait_seconds = 0.3
     remaining = list(windows_sequence)
 
-    def fake_windows(executables):
+    def fake_windows(executables, titles=()):
         svc.asked_for = list(executables)
+        svc.asked_titles = set(titles)
         return remaining.pop(0) if len(remaining) > 1 else remaining[0]
 
     svc._app_windows = fake_windows
@@ -350,7 +351,7 @@ def test_close_app_check_failure_after_asking_is_reported_honestly():
     svc = make_close_service([[(1, "chrome.exe")]])
     calls = {"n": 0}
 
-    def flaky(executables):
+    def flaky(executables, titles=()):  # noqa: ARG001
         calls["n"] += 1
         if calls["n"] == 1:
             return [(1, "chrome.exe")]
@@ -458,3 +459,40 @@ def test_the_search_engine_is_configurable_and_a_broken_template_falls_back():
     startfile.assert_called_once_with("https://www.google.com/search?q=Elektriker+K%C3%B6ln")
     assert cs.normalize_url("x y", "ohne platzhalter") == "https://duckduckgo.com/?q=x+y"
     assert cs.normalize_url("x y", "ms-settings:{query}") == "https://duckduckgo.com/?q=x+y"
+
+
+def test_the_shipped_app_list_knows_office_process_names():
+    """Testplan 2026-09-27 (echt): „Schließe Word“ meldete „Word läuft gerade nicht“ — gesucht wurde
+    word.exe, Word heißt WINWORD.EXE (PowerPoint: POWERPNT.EXE)."""
+    svc = ControlService(MagicMock())                                   # echte config/apps.json
+    assert svc._executables_for("word")[0] == "winword.exe"
+    assert svc._executables_for("powerpoint")[0] == "powerpnt.exe"
+    closing = make_close_service([[(9, "winword.exe")], []])
+    closing._apps = dict(svc._apps)
+    assert closing.close_app("Word") == cs.CLOSED and closing.asked_for[0] == "winword.exe"
+
+
+# ---- Fähigkeiten-Test 2026-10-28 (echt): „Schließe den Rechner“ -> not_running, obwohl der Rechner offen war ----
+def test_close_app_also_asks_for_store_app_windows_by_their_title():
+    """Store-Apps (Rechner, Einstellungen …) zeigen ihr Fenster über ApplicationFrameHost.exe, nicht über calc.exe."""
+    svc = make_close_service([[(55, cs.STORE_APP_FRAME)], []])
+    svc._apps = {"rechner": "calc.exe", "taschenrechner": "calc.exe", "calculator": "calc.exe"}
+    assert svc.close_app("Rechner") == cs.CLOSED
+    assert {"rechner", "taschenrechner", "calculator"} <= svc.asked_titles
+
+
+def test_the_real_store_app_lookup_runs_and_finds_no_window_with_a_made_up_title():
+    """Echte Win32-Abfrage samt Titelvergleich (ändert nichts)."""
+    svc = ControlService(MagicMock(), {})
+    assert svc._app_windows(["gibt-es-sicher-nicht-xyz.exe"], titles={"gibt es sicher nicht xyz"}) == []
+
+
+def test_close_right_after_own_start_waits_for_the_window(monkeypatch):
+    """2026-11-12 (Kunden-Test 11.11.): „Schließe den Rechner“ 60 ms nach „Öffne“ — das Fenster der Store-App kam später."""
+    svc = make_close_service([[], [], [(7, "notepad.exe")], []])
+    monkeypatch.setattr(cs.os, "startfile", lambda target: None, raising=False)
+    assert svc.start_app("notepad") is True
+    assert svc.close_app("notepad") == cs.CLOSED
+    svc._post_close.assert_called_once_with(7)
+    never_started = make_close_service([[]])
+    assert never_started.close_app("notepad") == cs.NOT_RUNNING       # ohne eigenen Start keine Wartezeit

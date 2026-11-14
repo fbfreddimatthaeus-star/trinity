@@ -1,0 +1,336 @@
+{
+  "meta": {
+    "date": "2026-10-28T15:10:31+00:00",
+    "commit": "5768a82",
+    "plan": "faehigkeiten.json",
+    "blocks": {
+      "A": "Gespräch und Routing",
+      "B": "Gedächtnis",
+      "C": "Code",
+      "D": "Windows-Befehle (aufgezeichnet)",
+      "E": "Builder und Bildschirm 2",
+      "F": "Bilder",
+      "G": "Web-Recherche",
+      "H": "Ziele, Lernen, gründlich Nachdenken",
+      "I": "Platzhalter und Selbstentwicklung",
+      "J": "Ergebnisse aus dem Hintergrund (nach Block H, --only H,J)"
+    },
+    "only": "H,J",
+    "no_pause": false,
+    "schritte": 10,
+    "minuten": 3.5
+  },
+  "summary": {
+    "zuege": 10,
+    "pruefungen": 14,
+    "bestanden": 14,
+    "bloecke": {
+      "H": {
+        "zuege": 7,
+        "pruefungen": 9,
+        "bestanden": 9
+      },
+      "J": {
+        "zuege": 3,
+        "pruefungen": 5,
+        "bestanden": 5
+      }
+    },
+    "fehlschlaege": [],
+    "sekunden_je_weg": {
+      "lokal": {
+        "n": 1,
+        "median": 7.22,
+        "p90": 7.22,
+        "max": 7.22
+      },
+      "orchestrator": {
+        "n": 9,
+        "median": 0.03,
+        "p90": 2.45,
+        "max": 8.06
+      }
+    },
+    "ttft": {
+      "n": 10,
+      "median": 0.03,
+      "p90": 3.42,
+      "max": 8.05
+    },
+    "drift_erste_10": {
+      "n": 9,
+      "median": 0.03,
+      "p90": 7.22,
+      "max": 8.06
+    },
+    "drift_letzte_10": {
+      "n": 9,
+      "median": 0.03,
+      "p90": 7.22,
+      "max": 8.06
+    },
+    "backend_mb": {
+      "start": 1001,
+      "ende": 1030,
+      "max": 1312
+    },
+    "frei_mb_min": 5677,
+    "log": {
+      "kompression": 0,
+      "budget_gekuerzt": 0,
+      "fakt_gemerkt": 0,
+      "lokal_fehlgeschlagen": 2,
+      "timeout": 0
+    },
+    "warnungen": 2,
+    "floskeln": 0,
+    "sie_form": 0,
+    "woerter_median": 19.0,
+    "leer": 0,
+    "erfunden": 0,
+    "heute_ende": {
+      "bytes": 4357,
+      "zusammenfassung_zeichen": 0,
+      "nachrichten": 21
+    }
+  },
+  "zuege": [
+    {
+      "id": "h01",
+      "block": "H",
+      "kind": "turn",
+      "frage": "Neues Ziel: jeden Tag zehn Minuten Spanisch üben",
+      "attach": null,
+      "sekunden": 8.06,
+      "ttft": 8.05,
+      "label": null,
+      "weg": "orchestrator",
+      "intent": "goal",
+      "checks": {
+        "contains_any": true,
+        "intent": true
+      },
+      "stil": {
+        "floskel": false,
+        "sie_form": false,
+        "woerter": 32
+      },
+      "datei_weg": [],
+      "kompression": 0,
+      "budget_gekuerzt": 0
+    },
+    {
+      "id": "h02",
+      "block": "H",
+      "kind": "turn",
+      "frage": "Welche Ziele habe ich?",
+      "attach": null,
+      "sekunden": 0.03,
+      "ttft": 0.02,
+      "label": null,
+      "weg": "orchestrator",
+      "intent": "goal",
+      "checks": {
+        "contains_any": true,
+        "intent": true
+      },
+      "stil": {
+        "floskel": false,
+        "sie_form": false,
+        "woerter": 7
+      },
+      "datei_weg": [],
+      "kompression": 0,
+      "budget_gekuerzt": 0
+    },
+    {
+      "id": "h03",
+      "block": "H",
+      "kind": "turn",
+      "frage": "Wie steht es um mein Ziel Spanisch?",
+      "attach": null,
+      "sekunden": 0.02,
+      "ttft": 0.02,
+      "label": null,
+      "weg": "orchestrator",
+      "intent": "goal",
+      "checks": {
+        "intent": true
+      },
+      "stil": {
+        "floskel": false,
+        "sie_form": false,
+        "woerter": 14
+      },
+      "datei_weg": [],
+      "kompression": 0,
+      "budget_gekuerzt": 0
+    },
+    {
+      "id": "h04",
+      "block": "H",
+      "kind": "turn",
+      "frage": "Lerne in 2 Minuten alles über Photosynthese.",
+      "attach": null,
+      "sekunden": 0.03,
+      "ttft": 0.03,
+      "label": null,
+      "weg": "orchestrator",
+      "intent": "learn",
+      "checks": {
+        "intent": true
+      },
+      "stil": {
+        "floskel": false,
+        "sie_form": false,
+        "woerter": 15
+      },
+      "datei_weg": [],
+      "kompression": 0,
+      "budget_gekuerzt": 0
+    },
+    {
+      "id": "h05",
+      "block": "H",
+      "kind": "turn",
+      "frage": "Welche Skills hast du?",
+      "attach": null,
+      "sekunden": 0.03,
+      "ttft": 0.02,
+      "label": null,
+      "weg": "orchestrator",
+      "intent": "learn",
+      "checks": {
+        "intent": true
+      },
+      "stil": {
+        "floskel": false,
+        "sie_form": false,
+        "woerter": 19
+      },
+      "datei_weg": [],
+      "kompression": 0,
+      "budget_gekuerzt": 0
+    },
+    {
+      "id": "h06",
+      "block": "H",
+      "kind": "turn",
+      "frage": "Denk gründlich nach: Ist es besser, eine Wohnung zu mieten oder zu kaufen?",
+      "attach": null,
+      "sekunden": 0.03,
+      "ttft": 0.02,
+      "label": null,
+      "weg": "orchestrator",
+      "intent": "deep",
+      "checks": {
+        "intent": true
+      },
+      "stil": {
+        "floskel": false,
+        "sie_form": false,
+        "woerter": 25
+      },
+      "datei_weg": [],
+      "kompression": 0,
+      "budget_gekuerzt": 0
+    },
+    {
+      "id": "h07",
+      "block": "H",
+      "kind": "turn",
+      "frage": "Frag das große Modell, was die Quadratwurzel aus 144 ist.",
+      "attach": null,
+      "sekunden": 0.03,
+      "ttft": 0.02,
+      "label": null,
+      "weg": "orchestrator",
+      "intent": "deep",
+      "checks": {
+        "intent": true
+      },
+      "stil": {
+        "floskel": false,
+        "sie_form": false,
+        "woerter": 19
+      },
+      "datei_weg": [],
+      "kompression": 0,
+      "budget_gekuerzt": 0
+    },
+    {
+      "id": "j01",
+      "block": "J",
+      "kind": "turn",
+      "frage": "Welche Skills hast du?",
+      "attach": null,
+      "sekunden": 0.03,
+      "ttft": 0.03,
+      "label": null,
+      "weg": "orchestrator",
+      "intent": "learn",
+      "checks": {
+        "contains_any": true,
+        "intent": true
+      },
+      "stil": {
+        "floskel": false,
+        "sie_form": false,
+        "woerter": 19
+      },
+      "datei_weg": [],
+      "kompression": 0,
+      "budget_gekuerzt": 0,
+      "antwort": "Ich habe 3 Skills gelernt: Photosynthese (28.10.2026, Tiefe standard); den Rhein (27.09.2026, Tiefe shallow); Python asyncio (23.09.2026, Tiefe standard)."
+    },
+    {
+      "id": "j02",
+      "block": "J",
+      "kind": "turn",
+      "frage": "Was ist beim gründlichen Nachdenken über Mieten oder Kaufen herausgekommen?",
+      "attach": null,
+      "sekunden": 7.22,
+      "ttft": 3.42,
+      "label": "qwen2.5:7b · lokal",
+      "weg": "lokal",
+      "intent": "default",
+      "checks": {
+        "contains_any": true,
+        "not_intent": true
+      },
+      "stil": {
+        "floskel": false,
+        "sie_form": false,
+        "woerter": 113
+      },
+      "datei_weg": [],
+      "kompression": 0,
+      "budget_gekuerzt": 0,
+      "antwort": "Gründlich durchdacht (Note 5.0/5):\n\n### Ist es besser, eine Wohnung zu mieten oder zu kaufen?\n\n#### Finanzielle Faktoren:\n- **Miete:** Verpflichtungssicher, aber keine Steigerung.\n- **Kauf:** Hohe Anfangskosten (Hypothek, Notar, Steuern) mit langfristigen Vorteilen (Wertsteigerung, Steuervorteile).\n\n#### Flexibilität und Sicherheit:\n- **Miete:** Kündigung möglich, aber Kündigungsfristen zu beachten.\n- **Kauf:** Langfristige Sicherheit, aber Veräußerung schwierig.\n\n#### Steuerliche Aspekte:\n- **Miete:** Mietzinsen steuerlich absetzbar.\n- **Kauf:** Hypothekenzinsen steuerlich absetzbar, Steuer auf Erwerb von Grundstücken.\n\n#### Persönliche Vorlieben:\n- **Miete:** Flexibilität, Anpassung an neue Lebensphasen.\n- **Kauf:** Selbstständigkeit und Freiheit im Wohnen.\n\n### Fazit:\nDie beste Wahl hängt von individuellen Umständen ab. Für eine detaillierte Entscheidung empfehle ich, einen Immobilienmakler und einen Finanzberater zu beraten."
+    },
+    {
+      "id": "j03",
+      "block": "J",
+      "kind": "turn",
+      "frage": "Was ist der nächste Schritt für mein Ziel Spanisch?",
+      "attach": null,
+      "sekunden": 2.45,
+      "ttft": 2.44,
+      "label": null,
+      "weg": "orchestrator",
+      "intent": "goal",
+      "checks": {
+        "intent": true
+      },
+      "stil": {
+        "floskel": false,
+        "sie_form": false,
+        "woerter": 54
+      },
+      "datei_weg": [],
+      "kompression": 0,
+      "budget_gekuerzt": 0,
+      "antwort": "Zu deinem Ziel „Spanisch üben“ schlage ich vor: Zehn Minuten Spanisch lernen (Aufgabe, ~10 min). Um das erste Offene Teilziel zu erreichen, muss du zu Beginn die Grundlagen aufbauen. Ein gutes Start-Minimum ist zehn Minuten pro Tag, um Fortschritte zu machen und die Motivation beizubehalten. Sag „genehmige den Vorschlag“ oder „lehne den Vorschlag ab“."
+    }
+  ]
+}

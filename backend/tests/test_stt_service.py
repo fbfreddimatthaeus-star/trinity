@@ -54,6 +54,52 @@ def test_transcribe_returns_empty_string_and_no_crash_on_model_error():
 
 
 # ----------------------------------------------------------------------
+# 2026-10-22: Deutsch/Englisch (Nutzer: "ich rede auf Englisch")
+# ----------------------------------------------------------------------
+def _info(language, probability, probs=()):
+    from types import SimpleNamespace
+
+    return SimpleNamespace(language=language, language_probability=probability, all_language_probs=list(probs))
+
+
+def _segment(text):
+    from types import SimpleNamespace
+
+    return SimpleNamespace(text=text)
+
+
+def test_auto_language_detects_english_once_without_a_second_pass():
+    svc = make_service()
+    fake_model = MagicMock()
+    fake_model.transcribe.return_value = (iter([_segment(" What time is it? ")]), _info("en", 0.93))
+    with patch.object(STTService, "_ensure_model_loaded", return_value=fake_model):
+        assert svc.transcribe(np.ones(1600, dtype="float32")) == "What time is it?"
+    assert svc.last_language == "en" and fake_model.transcribe.call_count == 1
+    assert fake_model.transcribe.call_args.kwargs["language"] is None
+
+
+def test_unsure_or_foreign_detection_falls_back_to_german_and_transcribes_again():
+    svc = make_service()
+    fake_model = MagicMock()
+    fake_model.transcribe.side_effect = [
+        (iter([_segment("Ja")]), _info("nl", 0.41, [("nl", 0.41), ("en", 0.30), ("de", 0.25)])),
+        (iter([_segment("Ja.")]), _info("de", 1.0)),
+    ]
+    with patch.object(STTService, "_ensure_model_loaded", return_value=fake_model):
+        assert svc.transcribe(np.ones(1600, dtype="float32")) == "Ja."
+    assert svc.last_language == "de" and fake_model.transcribe.call_args.kwargs["language"] == "de"
+
+
+def test_fixed_language_setting_skips_detection():
+    svc = make_service(language="de")
+    fake_model = MagicMock()
+    fake_model.transcribe.return_value = (iter([_segment("Hallo")]), _info("de", 1.0))
+    with patch.object(STTService, "_ensure_model_loaded", return_value=fake_model):
+        svc.transcribe(np.ones(1600, dtype="float32"))
+    assert fake_model.transcribe.call_args.kwargs["language"] == "de" and svc.last_language == "de"
+
+
+# ----------------------------------------------------------------------
 # Beta-Vorbereitung 1.2/1.3 — Geräteliste, Geräteauflösung, Mikrofon-Erkennung
 # ----------------------------------------------------------------------
 import sys  # noqa: E402
@@ -320,3 +366,14 @@ def test_calibration_uses_the_chosen_microphone():
          patch("backend.services.stt_service.time.monotonic", _fake_clock()):
         svc.calibrate(5.0)
     assert fake.InputStream.call_args.kwargs["device"] == 1
+
+
+def test_the_name_is_passed_as_hotword_and_can_be_switched_off():
+    """Fähigkeiten-Test 2026-10-28 (echt): „Hallo Trinity“ -> „Trinitill“; mit dem Hotword richtig, sonst unverändert."""
+    fake_model = MagicMock()
+    fake_model.transcribe.return_value = ([], MagicMock(language="de", language_probability=0.99))
+    with patch.object(STTService, "_ensure_model_loaded", return_value=fake_model):
+        make_service().transcribe(np.ones(1600, dtype="float32"))
+        assert fake_model.transcribe.call_args.kwargs["hotwords"] == "Trinity"
+        make_service(hotwords="").transcribe(np.ones(1600, dtype="float32"))
+        assert "hotwords" not in fake_model.transcribe.call_args.kwargs

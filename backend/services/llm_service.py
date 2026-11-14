@@ -67,8 +67,17 @@ class LLMService:
         if self.timeout <= 0:
             self.timeout = DEFAULT_TIMEOUT_SECONDS
         self.budget_guard = budget_guard
+        # Linie S Phase 2: die Datenschleuse (S1.6) — Claude ist ein externes Modell wie jedes andere.
+        from backend.services.data_gate import DataGate
+
+        self.data_gate = DataGate(settings)
         self._client = None
         self._configured = not is_placeholder_key(self.api_key)
+        # Zieldatei 1.1 (Security-Review 2026-11-07): Betriebsmodell „Lokal“ heißt keine Inhalte an externe Anbieter —
+        # auch nicht über den klassischen Claude-Pfad, selbst wenn ein Key gespeichert ist
+        if self._configured and cfg_get(settings, "setup.operating_mode") == "local":
+            logger.info("Betriebsmodell Lokal — Claude-Pfad ist aus, obwohl ein Key gespeichert ist")
+            self._configured = False
         # Beta 1.3/2.3: warum der letzte Aufruf KEINE Claude-Antwort lieferte
         # (None = letzter Aufruf war erfolgreich): not_configured | budget |
         # auth | rate_limit | connection | error. Der ModelRouter liest das
@@ -151,12 +160,28 @@ class LLMService:
                 self._safe_chunk(on_chunk, FALLBACK_TEXT)
             return FALLBACK_TEXT
 
+        # Linie S (S1.6): jeder Aufruf an ein externes Modell passiert die Schnittstelle der Datenschleuse.
+        from backend.services.cloud_llm_service import outbound_gate
+        from backend.services.data_gate import GateBlocked
+
+        try:
+            passed = outbound_gate("anthropic", model_name, task_type, messages, system_prompt,
+                                   data_gate=self.data_gate)
+        except GateBlocked as exc:
+            logger.info("Datenschleuse: %s", exc)
+            self.last_error = "blocked"
+            if on_chunk is not None:
+                self._safe_chunk(on_chunk, FALLBACK_TEXT)
+            return FALLBACK_TEXT
+        messages, system_prompt = passed.messages, passed.system_prompt
+        # Platzhalter (<NAME_1> …) nie an die Oberfläche streamen: dann am Stück holen und zurückübersetzen
+        stream_to = None if passed.pseudonymized else on_chunk
         client, request_timeout = self._client, self.timeout
         if timeout is not None:
             request_timeout = max(1.0, min(float(timeout), self.timeout))
             client = self._client.with_options(max_retries=0)
         try:
-            if on_chunk is None:
+            if stream_to is None:
                 response = client.messages.create(
                     model=model_name,
                     max_tokens=max_tokens,
@@ -180,7 +205,7 @@ class LLMService:
                 ) as stream:
                     for delta in stream.text_stream:
                         fragments.append(delta)
-                        self._safe_chunk(on_chunk, delta)
+                        self._safe_chunk(stream_to, delta)
                     final_message = stream.get_final_message()
                 text = "".join(fragments)
                 input_tokens = final_message.usage.input_tokens
@@ -199,7 +224,10 @@ class LLMService:
             if self.budget_guard is not None:
                 self.budget_guard.check_and_warn()
             self.last_error = None
-            return text.strip() or FALLBACK_TEXT
+            text = passed.restore(text.strip())
+            if on_chunk is not None and stream_to is None and text:
+                self._safe_chunk(on_chunk, text)
+            return text or FALLBACK_TEXT
         except Exception as exc:  # noqa: BLE001 — Regel 4: nie crashen
             logger.error("Anthropic API-Fehler: %s", exc)
             self.last_error = _classify_api_error(exc)

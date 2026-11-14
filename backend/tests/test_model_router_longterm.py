@@ -42,12 +42,13 @@ def test_response_format_reaches_only_the_local_call():
 
 def test_every_call_leaves_a_routing_decision():
     router, _, _ = make_router()
-    router.ask("sys", MSG, task_type="reasoning")
+    # seit 2026-10-27 geht „reasoning“ zum Hauptmodell (Nutzer-Entscheidung); „decision“ bleibt beim Rückfallmodell
+    router.ask("sys", MSG, task_type="decision")
     decision = router.last_decision()
     assert isinstance(decision, RoutingDecision)
-    assert decision.task_type == "reasoning" and decision.model == "deepseek-r1:14b" and decision.method == "rule"
+    assert decision.task_type == "decision" and decision.model == "deepseek-r1:14b" and decision.method == "rule"
     assert decision.outcome_source == "ollama-deepseek-r1:14b" and decision.attempts == 1 and decision.latency_ms >= 0
-    assert decision.reason == "llm_routing.reasoning"
+    assert decision.reason == "llm_routing.decision"
 
 
 def test_routing_decision_counts_fallback_attempts():
@@ -84,7 +85,8 @@ def test_colibri_answers_allowed_background_task_types():
     assert result == {"text": "GLM-Antwort", "source": "colibri-glm-5.2"}
     local.ask.assert_not_called()
     colibri.allows.assert_called_with("deep", interactive=False)
-    assert 0 < colibri.chat.call_args.kwargs["timeout"] <= 600
+    # (t + 600) - t ist bei stehender Windows-Uhr 600.0000000000005 — Rundung, kein Überziehen (2026-10-22)
+    assert 0 < colibri.chat.call_args.kwargs["timeout"] <= 600 + 1e-6
 
 
 def test_colibri_is_never_asked_during_an_interactive_turn_unless_allowed():

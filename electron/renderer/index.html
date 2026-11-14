@@ -3,725 +3,850 @@
 <head>
 <meta charset="UTF-8" />
 <!-- 2026-09-23 (Nutzer-Auftrag "das 3D-Modell gehört nicht mehr in den
-     Builder"): der Build-Modus ist ein flacher Blueprint aus DOM/SVG — die
-     drei 3D-CDN-Bibliotheken (three, 3d-force-graph, three-spritetext) sind
-     entfernt, script-src ist wieder nur 'self' (kein externes Skript mehr).
+     Builder"): der Build-Modus ist ein flacher Blueprint aus DOM/SVG, script-src
+     ist nur 'self' (kein externes Skript).
 
-     Dashboard-Redesign (2026-09-22): style-src/font-src erweitern statt
-     Google Fonts (fonts.googleapis.com/fonts.gstatic.com) als NEUE, eigene
-     Herkunft zuzulassen — Space Grotesk/IBM Plex Sans/IBM Plex Mono kommen
-     stattdessen als selbst gehostete Dateien über denselben, bereits
-     vertrauten jsdelivr-Host (@fontsource-Pakete), keine zusätzliche
-     Drittanbieter-Domain im Vertrauensmodell. Fehlt die Internetverbindung,
-     fallen alle drei Font-Stacks unten auf System-Schriften zurück (Regel
-     4/10) — kein Absturz, nur eine andere Schriftart. -->
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net; font-src 'self' https://cdn.jsdelivr.net; img-src 'self' data:; connect-src ws://localhost:8765;" />
-<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/space-grotesk@5.0.18/index.css" />
-<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/ibm-plex-sans@5.0.19/index.css" />
-<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/ibm-plex-mono@5.0.15/index.css" />
+     2026-11-09 (Zieldatei 7.1 Kriterium 11): die Schriften liegen in
+     renderer/fonts/ (OFL, Lizenztexte dort). Der CDN-Abruf bei jedem Start gab
+     die IP ungefragt an Dritte, auch im Betriebsmodell Lokal; das HUD lädt
+     nichts mehr von außen.
+
+     2026-11-09 (Nutzer-Auftrag, PDF „Trinity · HUD Redesign“): Designsystem
+     „Titanium Copper“ — neutrale Titanflächen, Kupfer nur für Bedeutung
+     (aktive Zustände, Systemereignisse, Core, die eine Primäraktion). Geist und
+     Geist Mono, 4-px-Raster, Topbar 44 px, Sidebars 184/304 px, keine Glows.
+     Das blau-schwarze HUD (#050a0e/#00d4ff) ist damit abgelöst. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data: blob:; connect-src ws://localhost:8765 blob: data:;" />
+<link rel="stylesheet" href="fonts/fonts.css" />
 <title>Trinity</title>
 <style>
   * { box-sizing: border-box; margin: 0; padding: 0; }
   html, body {
     width: 100%; height: 100%;
-    background: #0a0a0b;
+    background: #10100F;
     overflow: hidden;
     -webkit-app-region: drag;
   }
 
   /* ============================================================
-     Dashboard-Redesign (2026-09-22) — Design-Tokens aus
-     infos/dashboard-design/Core.dc.html + Build.dc.html übernommen
-     (Layout/CSS/Optik), Canvas-Syntax (<x-dc>, {{...}}, <sc-for>, class
-     Component extends DCLogic) durch echtes DOM/CSS/JS ersetzt (siehe
-     star-system.js für die Sternensystem-Generierung).
+     DESIGN-TOKENS „Titanium Copper“ (PDF Seite 5). Die Namen --bg, --surface,
+     --surface-2, --border, --text, --text-muted, --accent und --active bleiben
+     erhalten: Aussehen-Erweiterungen (extensions.py THEME_VARS) setzen genau
+     diese Variablen auf #panel.
      ============================================================ */
   #panel{
-    --bg:#0a0a0b; --surface:#131316; --surface-2:#1b1b1f; --border:#26262b;
-    --text:#eae8e3; --text-muted:#9c9a96; --file:#f2f0ec; --star:#f6f1e7;
-    --accent:#e2793c;
-    --active:#00d4ff;
-    --accent-soft: color-mix(in srgb, var(--accent) 16%, transparent);
-    --accent-line: color-mix(in srgb, var(--accent) 55%, transparent);
+    --bg:#10100F;            /* Stage und Topbar */
+    --surface:#191816;       /* beide Sidebars, Karten im Builder */
+    --surface-2:#211F1B;     /* aktive Zeilen, Nachrichten, Eingabe */
+    --elevated:#29251F;      /* schwebende Panels, Hover */
+    --border:#39332C;        /* Hairlines, Rahmen, Raster */
+    --line:#221F1B;          /* 1 px zwischen Bereichen */
+    --line-card:#2B2723;     /* 1 px an Karten */
+    --text:#ECE8E1;          /* Inhalte, Titel, aktive Navigation */
+    --text-muted:#A49D93;    /* Fließtext zweiter Ordnung */
+    --text-meta:#8E887F;     /* kleine Metadaten (5,4:1) */
+    --text-faint:#716D66;    /* Icons in Ruhe, Deaktiviertes (nur 3,7:1) */
+    --accent:#C68D61;        /* Kupfer: aktiv, Ereignis, Core, Primäraktion */
+    --accent-hi:#D9A77D;     /* Kupfer als Text, Links, Hover */
+    --active:#C68D61;
+    --danger:#D98A7A;        /* nur Fehler */
+    --star:#ECE8E1; --file:#ECE8E1;
+    --accent-soft: color-mix(in srgb, var(--accent) 13%, transparent);
+    --accent-line: color-mix(in srgb, var(--accent) 50%, transparent);
+    --r-chip:6px; --r-card:10px; --r-float:14px;
+    --font-sans:'Geist Sans','Segoe UI',sans-serif;
+    --font-mono:'Geist Mono','Cascadia Mono',Consolas,monospace;
+    /* Motion-Tokens (PDF Seite 4) */
+    --ease:cubic-bezier(.2,0,0,1); --ease-enter:cubic-bezier(.05,.7,.1,1); --ease-exit:cubic-bezier(.3,0,.8,.15);
+    --t-hover:180ms; --t-ui:220ms; --t-expand:280ms; --t-stage:360ms; --t-core:400ms;
+    --topbar:44px; --side-l:184px; --side-r:304px;
     --orbit: 95s;
     width: 100%; height: 100%;
     background: var(--bg);
-    border: 1px solid var(--border);
-    border-radius: 12px;
     display: flex;
     flex-direction: column;
     color: var(--text);
-    font-family: 'IBM Plex Sans', 'Segoe UI', sans-serif;
+    font: 400 14px/22px var(--font-sans);
     -webkit-font-smoothing: antialiased;
     overflow: hidden;
     position: relative;
   }
+  #panel.side-l-compact{--side-l:56px;}
+  /* Anhang D.6 Stufe 2: Breite der rechten Spalte aus der Layout-Erweiterung — VOR den Breakpoints, damit ein
+     kleines Fenster (side-r-compact) weiter Vorrang hat */
+  #panel.layout-right-narrow{--side-r:248px;}
+  #panel.layout-right-wide{--side-r:380px;}
   .sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;}
+  .meta{font:400 10.5px/14px var(--font-mono);letter-spacing:.08em;text-transform:uppercase;color:var(--text-meta);}
+  button{font-family:inherit;}
 
   /* ============================================================
-     TOP-BAR — Core/Build-Umschalter + Voice-Pill + Verbindungsstatus +
-     Mikrofon kalibrieren. Bewusst EIGENE, persistente Zeile OBERHALB von
-     .content-area (statt Teil von .stage/#chat-view) — sonst würde sie beim
-     Öffnen des Builders mit verschwinden (#chat-view faded aus) und der
-     Rückweg zu Core wäre nur noch über das ✕ im Builder erreichbar. So
-     bleibt der Umschalter in BEIDEN Modi klickbar (position:relative +
-     z-index sorgt dafür, dass sie über dem absolut positionierten
-     #builder-view liegt, siehe .content-area weiter unten). */
-  .top-bar{
-    flex-shrink: 0; position: relative; z-index: 3;
-    display: flex; align-items: center; justify-content: space-between;
-    gap: 16px; padding: 10px 18px;
-    background: var(--surface); border-bottom: 1px solid var(--border);
-    -webkit-app-region: drag;
-  }
-  .top-bar-left, .top-bar-right { display: flex; align-items: center; gap: 16px; -webkit-app-region: no-drag; }
-  #conn {
-    font: 500 9px/1 'IBM Plex Mono', monospace; letter-spacing: 0.08em; text-transform: uppercase;
-    opacity: 0.6;
-  }
-  #conn.connected { color: var(--accent); }
-  #conn.disconnected { color: var(--text-muted); }
-  #calibrate-btn {
-    /* all:unset — wie .rail-btn/.mode-tab/#send-btn: ohne das behält
-       Chromiums natives <button>-UA-Styling (auf Windows ein sichtbarer
-       weißer Kasten) trotz background:none/border:none teilweise die Oberhand
-       (real im Screenshot gesehen, nicht nur vermutet). */
-    all: unset;
-    box-sizing: border-box; cursor: pointer;
-    font: 500 9px/1 'IBM Plex Mono', monospace; letter-spacing: 0.06em; text-transform: uppercase;
-    color: var(--text-muted); opacity: 0.7;
-  }
-  #calibrate-btn:hover:not(:disabled) { opacity: 1; color: var(--text); }
-  #calibrate-btn:disabled { cursor: default; opacity: 0.35; }
-
-  /* ============================================================
-     Inhaltsbereich — #chat-view (Core: Rails + Sternensystem-Stage) und
-     #builder-view (Build) liegen beide absolut übereinander in diesem
-     Container und blenden sich per Opacity/Transform-Transition über-
-     einander ein/aus (8.1.3 "kollabiert/entfaltet sich"). #chat-view-ID
-     unverändert, damit die bestehende builder-active-Umschaltung in
-     app.js/builder-view.js ohne Codeänderung weiterläuft.
+     TOPBAR 44 px — Marke, Stage/Build, Sprachzustand, Modus, Systemstatus, Uhr.
+     Bleibt in beiden Modi sichtbar (liegt über #builder-view).
      ============================================================ */
-  /* Build-Redesign (2026-09-23): die linke Icon-Leiste + das Seiten-Panel
-     liegen jetzt AUSSERHALB der wechselnden Ansichten (vorher in #chat-view,
-     das im Build-Modus ausblendet) — Vorlage Build.dc.html: "linke
-     Icon-Leiste bleibt wie in Core". Core und Build kreuzblenden nur noch
-     rechts davon, in .mode-stack. */
-  .content-area { flex: 1 1 auto; position: relative; min-height: 0; display: flex; }
-  .mode-stack { flex: 1 1 auto; position: relative; min-width: 0; }
-
-  #chat-view {
-    position: absolute; inset: 0;
-    display: flex;
-    flex-direction: row;
-    min-height: 0;
-    transition: opacity 600ms cubic-bezier(.4,0,.2,1), transform 600ms cubic-bezier(.4,0,.2,1);
+  .top-bar{
+    flex-shrink:0; position:relative; z-index:3; height:var(--topbar);
+    display:flex; align-items:center; justify-content:space-between; gap:16px; padding:0 16px 0 14px;
+    background:var(--bg); border-bottom:1px solid var(--line);
+    -webkit-app-region:drag;
   }
-  #chat-view[hidden] { display: none; }
-  #panel.builder-active #chat-view {
-    opacity: 0;
-    transform: scale(0.96);
-    pointer-events: none;
-  }
+  .top-bar-left, .top-bar-right{display:flex;align-items:center;gap:14px;min-width:0;}
+  .top-bar-left > *, .top-bar-right > *{-webkit-app-region:no-drag;}
+  .brand{display:flex;align-items:center;gap:8px;font:500 13px/18px var(--font-sans);color:var(--text);white-space:nowrap;}
+  .brand-sub{color:var(--text-faint);font-weight:400;}
+  .brand svg{color:var(--text);}
+  .tb-divider{width:1px;height:18px;background:var(--line-card);}
+  .mode-switch{display:inline-flex;gap:2px;}
+  .mode-tab{all:unset;box-sizing:border-box;font:400 13px/18px var(--font-sans);color:var(--text-muted);
+    padding:5px 12px;border-radius:var(--r-chip);cursor:pointer;transition:color var(--t-hover) var(--ease),background var(--t-hover) var(--ease);}
+  .mode-tab[hidden]{display:none;}
+  #panel:not(.builder-active) #mode-core-btn,
+  #panel.builder-active #builder-link{background:var(--surface-2);color:var(--text);}
+  #panel.builder-active #workspace-btn{background:var(--surface-2);color:var(--text);}
+  .mode-tab:hover{color:var(--text);}
+  .mode-tab:focus-visible{outline:2px solid var(--accent);outline-offset:2px;}
+  .voice-pill{display:inline-flex;align-items:center;gap:8px;height:28px;padding:0 12px;border-radius:999px;
+    border:1px solid var(--line-card);color:var(--text-muted);font:400 12px/17px var(--font-sans);white-space:nowrap;}
+  .voice-pill svg{color:var(--text-faint);flex-shrink:0;}
+  .voice-bars{display:inline-flex;align-items:center;gap:2px;height:10px;}
+  .voice-bars i{display:block;width:2px;height:3px;border-radius:1px;background:var(--text-faint);transition:height var(--t-ui) var(--ease),background var(--t-ui) var(--ease);}
+  .voice-pill.state-listening{border-color:var(--accent-line);color:var(--text);}
+  .voice-pill.state-listening .voice-bars i{background:var(--accent);animation:vbar 900ms var(--ease) infinite alternate;}
+  .voice-pill.state-listening .voice-bars i:nth-child(2){animation-delay:-300ms;}
+  .voice-pill.state-listening .voice-bars i:nth-child(3){animation-delay:-600ms;}
+  .voice-pill.state-listening .voice-bars i:nth-child(4){animation-delay:-150ms;}
+  .voice-pill.state-thinking .voice-bars i,.voice-pill.state-speaking .voice-bars i{background:var(--accent);}
+  .voice-pill.state-speaking .voice-bars i:nth-child(2),.voice-pill.state-speaking .voice-bars i:nth-child(3){height:8px;}
+  @keyframes vbar{from{height:3px;}to{height:10px;}}
+  .voice-dot{display:none;}
+  #state-label{font:inherit;letter-spacing:0;text-transform:none;}
+  .mode-label{white-space:nowrap;}
+  .tb-stat{white-space:nowrap;font:400 10.5px/14px var(--font-mono);letter-spacing:.06em;text-transform:uppercase;color:var(--text-faint);}
+  .tb-stat b{font-weight:400;color:var(--text-faint);margin-right:6px;}
+  .tb-stat span{color:var(--text-muted);text-transform:none;letter-spacing:.02em;}
+  .tb-stat[hidden]{display:none;}
+  .tb-devmode{padding:3px 8px;border:1px solid var(--danger);border-radius:var(--r-chip);}
+  .tb-devmode b,.tb-devmode span{color:var(--danger);}
+  #conn{font:inherit;letter-spacing:.02em;text-transform:none;}
+  #conn.connected{color:var(--text-muted);}
+  #conn.disconnected{color:var(--accent-hi);}
+  .tb-clock{font:400 12px/17px var(--font-mono);color:var(--text-muted);}
+  #calibrate-btn{all:unset;box-sizing:border-box;cursor:pointer;white-space:nowrap;
+    font:400 10.5px/14px var(--font-mono);letter-spacing:.06em;text-transform:uppercase;color:var(--text-faint);
+    padding:4px 8px;border-radius:var(--r-chip);transition:color var(--t-hover) var(--ease),background var(--t-hover) var(--ease);}
+  #calibrate-btn:hover:not(:disabled){color:var(--text);background:var(--surface-2);}
+  #calibrate-btn:disabled{cursor:default;opacity:.5;}
+  #calibrate-btn:focus-visible{outline:2px solid var(--accent);outline-offset:2px;}
 
-  /* ---------- rails ---------- */
-  .rail{width:88px;flex-shrink:0;background:var(--surface);border-right:1px solid var(--border);
-    display:flex;flex-direction:column;align-items:center;padding:18px 0;box-sizing:border-box;position:relative;
-    -webkit-app-region:no-drag;}
-  .rail-right{width:264px;border-right:none;border-left:1px solid var(--border);align-items:stretch;padding:24px 18px;box-sizing:border-box;overflow-y:auto;}
-  .rail-logo{margin-bottom:18px;color:var(--text);display:flex;align-items:center;justify-content:center;}
-  .rail-nav{display:flex;flex-direction:column;width:100%;gap:2px;}
-  .rail-btn{all:unset;box-sizing:border-box;width:100%;display:flex;flex-direction:column;align-items:center;
-    gap:5px;padding:9px 4px;color:var(--text-muted);cursor:pointer;border-radius:10px;text-align:center;}
-  .rail-btn svg{display:block;}
-  .rail-btn span{font:500 8px/1.25 'IBM Plex Mono',monospace;letter-spacing:.03em;text-transform:uppercase;}
+  /* ============================================================
+     INHALT — linke Sidebar, Seiten-Panel, dann Stage/Build übereinander.
+     ============================================================ */
+  .content-area{flex:1 1 auto;position:relative;min-height:0;display:flex;}
+  .mode-stack{flex:1 1 auto;position:relative;min-width:0;}
+  #chat-view{position:absolute;inset:0;display:flex;flex-direction:row;min-height:0;
+    transition:opacity var(--t-stage) var(--ease-enter), transform var(--t-stage) var(--ease-enter);}
+  #chat-view[hidden]{display:none;}
+  #panel.builder-active #chat-view{opacity:0;transform:scale(.98);pointer-events:none;}
+
+  /* ---------- linke Sidebar 184 px (kompakt 56 px) ---------- */
+  .rail{width:var(--side-l);flex-shrink:0;background:var(--surface);border-right:1px solid var(--line);
+    display:flex;flex-direction:column;padding:14px 10px 10px;position:relative;-webkit-app-region:no-drag;
+    transition:width var(--t-ui) var(--ease);overflow:hidden;}
+  .rail-group{padding:8px 10px 6px;white-space:nowrap;}
+  .rail-nav{display:flex;flex-direction:column;gap:2px;width:100%;margin-bottom:14px;}
+  .rail-btn{all:unset;box-sizing:border-box;width:100%;display:flex;align-items:center;gap:12px;height:32px;padding:0 10px;
+    color:var(--text-muted);cursor:pointer;border-radius:var(--r-chip);position:relative;white-space:nowrap;
+    font:400 13px/18px var(--font-sans);transition:color var(--t-hover) var(--ease),background var(--t-hover) var(--ease);}
+  .rail-btn svg{display:block;flex-shrink:0;color:var(--text-faint);transition:color var(--t-hover) var(--ease);}
+  .rail-btn .rail-label{overflow:hidden;text-overflow:ellipsis;}
   .rail-btn:hover{background:var(--surface-2);color:var(--text);}
-  .rail-btn:focus-visible{outline:2px solid var(--accent);outline-offset:2px;}
-  /* 2026-09-23 (Aufgabe 1): aktiver Rail-Button = offenes Panel. Cyan-Glow
-     #00d4ff laut Nutzer-Auftrag (HUD-Akzent aus CLAUDE.md), bewusst anders als
-     das Orange des restlichen Designs — "hier bist du gerade" soll auffallen. */
-  .rail-btn.active{color:var(--active);background:rgba(0,212,255,.08);
-    box-shadow:0 0 14px rgba(0,212,255,.35), inset 0 0 0 1px rgba(0,212,255,.5);}
-  .rail-btn.active svg{filter:drop-shadow(0 0 5px rgba(0,212,255,.85));}
-  .rail-btn.active:hover{background:rgba(0,212,255,.12);color:var(--active);}
-  .rail-dot{position:absolute;top:6px;right:18px;width:7px;height:7px;border-radius:50%;background:var(--active);
-    box-shadow:0 0 8px var(--active);animation:pulse 1.4s ease-in-out infinite;}
+  .rail-btn:hover svg{color:var(--text-muted);}
+  .rail-btn:focus-visible{outline:2px solid var(--accent);outline-offset:-2px;}
+  /* aktiver Eintrag = offenes Panel: Ivory + Kupferpunkt, keine Glows (PDF Seite 5, Icons) */
+  .rail-btn.active{color:var(--text);background:var(--surface-2);}
+  .rail-btn.active svg{color:var(--text);}
+  .rail-btn.active::after{content:"";position:absolute;right:12px;top:50%;width:5px;height:5px;margin-top:-2.5px;border-radius:50%;background:var(--accent);}
+  .rail-dot{position:absolute;left:24px;top:7px;width:5px;height:5px;border-radius:50%;background:var(--accent);}
   .rail-dot[hidden]{display:none;}
-  .rail-btn{position:relative;}
+  .rail-spacer{flex:1;}
+  .alert-badge{margin-left:auto;min-width:18px;height:18px;padding:0 5px;border-radius:999px;background:var(--surface-2);
+    color:var(--accent-hi);font:400 10.5px/18px var(--font-mono);text-align:center;}
+  .alert-badge[hidden]{display:none;}
+  .rail-footer{border-top:1px solid var(--line);padding-top:10px;margin-top:6px;display:flex;flex-direction:column;gap:6px;}
+  .rail-user{display:flex;align-items:center;gap:10px;padding:6px 6px 2px;white-space:nowrap;}
+  .rail-avatar{width:28px;height:28px;border-radius:50%;border:1px solid var(--line-card);flex-shrink:0;
+    display:flex;align-items:center;justify-content:center;font:500 12px/1 var(--font-sans);color:var(--text-muted);}
+  .rail-user-name{font:400 13px/18px var(--font-sans);color:var(--text);}
+  .rail-user-meta{font:400 10.5px/14px var(--font-mono);color:var(--text-meta);}
+  #panel.side-l-compact .rail{padding-left:8px;padding-right:8px;}
+  #panel.side-l-compact .rail-group,
+  #panel.side-l-compact .rail-label,
+  #panel.side-l-compact .rail-user-text,
+  #panel.side-l-compact .alert-badge{display:none;}
+  #panel.side-l-compact .rail-btn{justify-content:center;padding:0;}
+  #panel.side-l-compact .rail-btn.active::after{right:4px;}
+  #panel.side-l-compact .rail-user{justify-content:center;padding:6px 0 2px;}
 
-  /* ---------- Seiten-Panel der linken Leiste (panels.js) ---------- */
-  #side-panel{position:absolute;left:88px;top:0;bottom:0;width:420px;z-index:6;display:flex;flex-direction:column;
-    background:var(--surface);border-right:1px solid var(--border);box-shadow:18px 0 40px rgba(0,0,0,.45);
-    -webkit-app-region:no-drag;opacity:0;transform:translateX(-14px);pointer-events:none;
-    transition:opacity .22s ease, transform .22s ease;}
+  /* ---------- Seiten-Panel der linken Sidebar (panels.js) — schwebend, Ebene 3 ---------- */
+  #side-panel{position:absolute;left:var(--side-l);top:0;bottom:0;width:420px;z-index:6;display:flex;flex-direction:column;
+    background:color-mix(in srgb, var(--elevated) 94%, transparent);backdrop-filter:blur(16px);
+    border-right:1px solid var(--line-card);box-shadow:16px 0 36px rgba(0,0,0,.38);
+    -webkit-app-region:no-drag;opacity:0;transform:translateX(-10px);pointer-events:none;
+    transition:opacity var(--t-ui) var(--ease), transform var(--t-ui) var(--ease), left var(--t-ui) var(--ease);}
   #side-panel.open{opacity:1;transform:none;pointer-events:auto;}
   #side-panel[hidden]{display:none;}
-  .sp-head{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;padding:18px 18px 12px;
-    border-bottom:1px solid var(--border);}
-  .sp-title{font:600 14px/1.2 'Space Grotesk',sans-serif;letter-spacing:.14em;text-transform:uppercase;color:var(--active);}
-  .sp-subtitle{margin-top:5px;font:400 11.5px/1.45 'IBM Plex Sans',sans-serif;color:var(--text-muted);}
-  .sp-close{all:unset;cursor:pointer;width:26px;height:26px;border-radius:8px;border:1px solid var(--border);
-    display:flex;align-items:center;justify-content:center;color:var(--text-muted);font-size:12px;flex-shrink:0;}
-  .sp-close:hover{border-color:#ff6e5a;color:#ffc0b4;}
-  .sp-body{flex:1;overflow-y:auto;padding:14px 18px 22px;display:flex;flex-direction:column;gap:14px;
-    font:400 12.5px/1.5 'IBM Plex Sans',sans-serif;color:var(--text);}
-  .sp-body::-webkit-scrollbar{width:6px;}
-  .sp-body::-webkit-scrollbar-thumb{background:rgba(0,212,255,.35);border-radius:3px;}
-  .sp-section{border:1px solid var(--border);border-radius:12px;background:var(--surface-2);padding:12px 13px;
-    display:flex;flex-direction:column;gap:8px;}
+  .sp-head{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;padding:16px 18px 12px;border-bottom:1px solid var(--line-card);}
+  .sp-title{font:500 17px/24px var(--font-sans);color:var(--text);}
+  .sp-subtitle{margin-top:2px;font:400 12px/17px var(--font-sans);color:var(--text-muted);}
+  .sp-close{all:unset;cursor:pointer;width:26px;height:26px;border-radius:var(--r-chip);display:flex;align-items:center;justify-content:center;
+    color:var(--text-faint);font-size:12px;flex-shrink:0;transition:color var(--t-hover) var(--ease),background var(--t-hover) var(--ease);}
+  .sp-close:hover{color:var(--text);background:var(--surface-2);}
+  .sp-body{flex:1;overflow-y:auto;padding:14px 18px 22px;display:flex;flex-direction:column;gap:12px;font:400 13px/18px var(--font-sans);color:var(--text);}
+  .sp-body::-webkit-scrollbar,.rail-right::-webkit-scrollbar,#transcript::-webkit-scrollbar,#builder-sidebar::-webkit-scrollbar,#builder-inspector::-webkit-scrollbar{width:6px;}
+  .sp-body::-webkit-scrollbar-thumb,.rail-right::-webkit-scrollbar-thumb,#transcript::-webkit-scrollbar-thumb,#builder-sidebar::-webkit-scrollbar-thumb,#builder-inspector::-webkit-scrollbar-thumb{background:var(--border);border-radius:3px;}
+  .sp-section{border:1px solid var(--line-card);border-radius:var(--r-card);background:var(--surface);padding:12px 13px;display:flex;flex-direction:column;gap:8px;}
   .sp-section[hidden]{display:none;}
-  .sp-h{font:600 10px/1 'IBM Plex Mono',monospace;letter-spacing:.14em;text-transform:uppercase;color:var(--text-muted);
+  .sp-h{font:400 10.5px/14px var(--font-mono);letter-spacing:.08em;text-transform:uppercase;color:var(--text-meta);
     display:flex;align-items:center;justify-content:space-between;gap:8px;}
   .sp-row{display:flex;align-items:center;gap:8px;flex-wrap:wrap;}
   .sp-row.between{justify-content:space-between;flex-wrap:nowrap;}
   .sp-grow{flex:1;min-width:0;}
-  .sp-muted{color:var(--text-muted);font-size:11.5px;}
-  .sp-small{font-size:11px;}
-  .sp-mono{font-family:'IBM Plex Mono',monospace;font-size:11px;overflow-wrap:anywhere;}
-  .sp-pre{white-space:pre-wrap;overflow-wrap:anywhere;font:400 11.5px/1.5 'IBM Plex Mono',monospace;color:var(--text);
-    max-height:320px;overflow-y:auto;background:rgba(0,0,0,.25);border-radius:8px;padding:9px 10px;}
+  .sp-muted{color:var(--text-muted);font-size:12px;line-height:17px;}
+  .sp-small{font-size:12px;}
+  .sp-mono{font:400 11.5px/16px var(--font-mono);overflow-wrap:anywhere;}
+  .sp-pre{white-space:pre-wrap;overflow-wrap:anywhere;font:400 11.5px/17px var(--font-mono);color:var(--text);
+    max-height:320px;overflow-y:auto;background:var(--bg);border:1px solid var(--line-card);border-radius:var(--r-chip);padding:9px 10px;}
   .sp-list{list-style:none;display:flex;flex-direction:column;gap:6px;margin:0;padding:0;}
   .sp-list li{overflow-wrap:anywhere;}
   .sp-empty{color:var(--text-muted);font-size:12px;}
-  .sp-badge{display:inline-flex;align-items:center;gap:5px;padding:3px 8px;border-radius:999px;border:1px solid var(--border);
-    font:500 9.5px/1 'IBM Plex Mono',monospace;letter-spacing:.06em;text-transform:uppercase;color:var(--text-muted);white-space:nowrap;}
-  .sp-badge.on{border-color:rgba(127,214,168,.55);color:#9fe3bf;}
-  .sp-badge.off{opacity:.75;}
-  .sp-badge.warn{border-color:rgba(226,121,60,.6);color:#f3c8a4;}
-  .sp-badge.err{border-color:rgba(255,110,90,.6);color:#ffc0b4;}
-  .sp-badge.cyan{border-color:rgba(0,212,255,.55);color:var(--active);}
-  .sp-btn{all:unset;box-sizing:border-box;cursor:pointer;padding:6px 11px;border-radius:8px;border:1px solid var(--border);
-    font:500 11px/1.2 'IBM Plex Sans',sans-serif;color:var(--text);background:rgba(255,255,255,.03);white-space:nowrap;}
-  .sp-btn:hover:not(:disabled){border-color:rgba(0,212,255,.55);color:var(--active);}
-  .sp-btn:focus-visible{outline:2px solid var(--active);outline-offset:1px;}
+  .sp-badge{display:inline-flex;align-items:center;gap:5px;padding:2px 8px;border-radius:999px;border:1px solid var(--line-card);
+    font:400 10.5px/14px var(--font-mono);letter-spacing:.04em;text-transform:uppercase;color:var(--text-muted);white-space:nowrap;}
+  .sp-badge.on{border-color:var(--accent-line);color:var(--accent-hi);}
+  .sp-badge.off{color:var(--text-faint);}
+  .sp-badge.warn{border-color:var(--accent-line);color:var(--accent-hi);}
+  .sp-badge.err{border-color:color-mix(in srgb, var(--danger) 55%, transparent);color:var(--danger);}
+  .sp-badge.cyan{border-color:var(--accent-line);color:var(--accent-hi);}
+  .sp-btn{all:unset;box-sizing:border-box;cursor:pointer;padding:6px 12px;border-radius:var(--r-chip);border:1px solid var(--line-card);
+    font:400 12px/17px var(--font-sans);color:var(--text);background:var(--surface-2);white-space:nowrap;
+    transition:border-color var(--t-hover) var(--ease),background var(--t-hover) var(--ease),color var(--t-hover) var(--ease);}
+  .sp-btn:hover:not(:disabled){background:var(--elevated);border-color:var(--border);}
+  .sp-btn:focus-visible{outline:2px solid var(--accent);outline-offset:1px;}
   .sp-btn:disabled{opacity:.4;cursor:default;}
-  .sp-btn.primary{background:rgba(0,212,255,.12);border-color:rgba(0,212,255,.55);color:var(--active);}
-  .sp-btn.danger:hover:not(:disabled){border-color:#ff6e5a;color:#ffc0b4;}
-  .sp-input,.sp-select{box-sizing:border-box;min-width:0;padding:7px 9px;border-radius:8px;border:1px solid var(--border);
-    background:rgba(0,0,0,.3);color:var(--text);font:400 12px/1.2 'IBM Plex Sans',sans-serif;outline:none;}
-  .sp-input:focus,.sp-select:focus{border-color:rgba(0,212,255,.6);}
-  .sp-input.mono{font-family:'IBM Plex Mono',monospace;font-size:11px;}
-  .sp-select option{background:#131316;color:var(--text);}
-  .sp-switch{position:relative;display:inline-block;width:34px;height:19px;flex-shrink:0;}
+  .sp-btn[hidden]{display:none;} /* all:unset hebt sonst das hidden-Attribut auf */
+  .sp-btn.primary{border-color:var(--accent-line);color:var(--accent-hi);background:transparent;}
+  .sp-btn.primary:hover:not(:disabled){background:var(--accent-soft);border-color:var(--accent);}
+  .sp-btn.danger:hover:not(:disabled){border-color:color-mix(in srgb, var(--danger) 60%, transparent);color:var(--danger);}
+  .sp-input,.sp-select{box-sizing:border-box;min-width:0;padding:7px 10px;border-radius:var(--r-chip);border:1px solid var(--line-card);
+    background:var(--bg);color:var(--text);font:400 13px/18px var(--font-sans);outline:none;transition:border-color var(--t-hover) var(--ease);}
+  .sp-input:focus,.sp-select:focus{border-color:var(--accent-line);}
+  .sp-input.mono{font:400 12px/17px var(--font-mono);}
+  .sp-select option{background:var(--surface);color:var(--text);}
+  .sp-switch{position:relative;display:inline-block;width:32px;height:18px;flex-shrink:0;}
   .sp-switch input{opacity:0;width:0;height:0;position:absolute;}
-  .sp-switch span{position:absolute;inset:0;border-radius:999px;background:#2a2a30;border:1px solid var(--border);
-    transition:background .2s;cursor:pointer;}
-  .sp-switch span::before{content:"";position:absolute;width:13px;height:13px;left:2px;top:2px;border-radius:50%;
-    background:#9c9a96;transition:transform .2s, background .2s;}
-  .sp-switch input:checked + span{background:rgba(0,212,255,.25);border-color:rgba(0,212,255,.6);}
-  .sp-switch input:checked + span::before{transform:translateX(15px);background:var(--active);}
-  .sp-switch input:focus-visible + span{outline:2px solid var(--active);outline-offset:1px;}
-  .sp-status{font-size:11.5px;color:var(--text-muted);min-height:1em;}
-  .sp-status.ok{color:#9fe3bf;}
-  .sp-status.err{color:#ffc0b4;}
-  .sp-card{border:1px solid var(--border);border-radius:10px;padding:10px 11px;background:rgba(0,0,0,.18);
-    display:flex;flex-direction:column;gap:7px;}
-  .sp-card-title{font:600 13px/1.3 'IBM Plex Sans',sans-serif;color:var(--text);overflow-wrap:anywhere;}
-  .sp-chip{display:inline-block;padding:2px 7px;border-radius:6px;background:rgba(255,255,255,.05);
-    font:400 10.5px/1.4 'IBM Plex Mono',monospace;color:var(--text-muted);margin:0 4px 4px 0;}
-  .sp-chip.done{color:#9fe3bf;}
-  .sp-chip.running{color:var(--active);}
-  .sp-chip.incomplete,.sp-chip.failed{color:#f3c8a4;}
-  .sp-progress{height:7px;border-radius:999px;background:rgba(255,255,255,.07);overflow:hidden;}
-  .sp-progress > div{height:100%;width:0;background:linear-gradient(90deg,rgba(0,212,255,.55),var(--active));
-    box-shadow:0 0 10px rgba(0,212,255,.6);transition:width .5s ease;}
-  .sp-range{width:100%;accent-color:#00d4ff;}
+  .sp-switch span{position:absolute;inset:0;border-radius:999px;background:var(--surface-2);border:1px solid var(--border);
+    transition:background var(--t-ui) var(--ease),border-color var(--t-ui) var(--ease);cursor:pointer;}
+  .sp-switch span::before{content:"";position:absolute;width:12px;height:12px;left:2px;top:2px;border-radius:50%;
+    background:var(--text-faint);transition:transform var(--t-ui) var(--ease), background var(--t-ui) var(--ease);}
+  .sp-switch input:checked + span{background:var(--accent-soft);border-color:var(--accent-line);}
+  .sp-switch input:checked + span::before{transform:translateX(14px);background:var(--accent);}
+  .sp-switch input:focus-visible + span{outline:2px solid var(--accent);outline-offset:1px;}
+  .sp-status{font-size:12px;line-height:17px;color:var(--text-muted);min-height:1em;}
+  .sp-status.ok{color:var(--accent-hi);}
+  .sp-status.err{color:var(--danger);}
+  .sp-status.warn{color:var(--text);border-left:2px solid var(--accent);padding-left:8px;margin-bottom:10px;}
+  #side-panel:focus-visible{outline:2px solid var(--accent);outline-offset:-2px;}
+  .sp-card{border:1px solid var(--line-card);border-radius:var(--r-card);padding:10px 12px;background:var(--surface);display:flex;flex-direction:column;gap:7px;}
+  .sp-card-title{font:500 13px/18px var(--font-sans);color:var(--text);overflow-wrap:anywhere;}
+  .sp-avatar{width:36px;height:36px;border-radius:50%;object-fit:cover;border:1px solid var(--line-card);flex-shrink:0;}
+  .sp-chip{display:inline-block;padding:2px 7px;border-radius:var(--r-chip);background:var(--surface-2);
+    font:400 11px/16px var(--font-mono);color:var(--text-muted);margin:0 4px 4px 0;}
+  .sp-chip.done{color:var(--text);}
+  .sp-chip.running{color:var(--accent-hi);}
+  .sp-chip.incomplete,.sp-chip.failed{color:var(--danger);}
+  .sp-progress{height:4px;border-radius:999px;background:var(--surface-2);overflow:hidden;}
+  .sp-progress > div{height:100%;width:0;background:var(--accent);transition:width var(--t-core) var(--ease);}
+  .sp-range{width:100%;accent-color:var(--accent);}
   .sp-soon{display:flex;flex-direction:column;gap:10px;align-items:flex-start;}
-  .sp-soon-icon{font-size:26px;line-height:1;}
-  .sp-feed li{display:flex;gap:8px;font-size:11.5px;}
-  .sp-feed .dir{font-family:'IBM Plex Mono',monospace;color:var(--active);flex-shrink:0;}
-  .sp-dot{display:inline-block;width:8px;height:8px;border-radius:50%;background:#5a5c68;flex-shrink:0;}
-  .sp-dot.on{background:#7fd6a8;box-shadow:0 0 6px rgba(127,214,168,.7);}
+  .sp-soon-icon{font-size:22px;line-height:1;}
+  .sp-feed li{display:flex;gap:8px;font-size:12px;}
+  .sp-feed .dir{font-family:var(--font-mono);color:var(--accent-hi);flex-shrink:0;}
+  .sp-dot{display:inline-block;width:6px;height:6px;border-radius:50%;background:var(--text-faint);flex-shrink:0;}
+  .sp-dot.on{background:var(--accent);}
 
-  /* "🎓 Skill erworben"-Karte im Verlauf (Learn Mode) */
-  .msg.skill-card{align-self:stretch;border:1px solid rgba(0,212,255,.5);background:rgba(0,212,255,.07);
-    box-shadow:0 0 18px rgba(0,212,255,.15);display:flex;flex-direction:column;gap:6px;}
-  .skill-card-title{font:600 13px/1.3 'Space Grotesk',sans-serif;letter-spacing:.04em;color:var(--active);}
-  .skill-card-text{font-size:12px;color:var(--text);}
-
-  /* Goal Engine (2026-09-25): Checkbox-Zeilen, Vorschlag im Panel, "🎯"-Karte im Verlauf */
-  .sp-check{display:flex;align-items:flex-start;gap:8px;font-size:12.5px;cursor:pointer;overflow-wrap:anywhere;}
-  .sp-check input{accent-color:#00d4ff;margin-top:2px;flex-shrink:0;}
+  /* Karten im Verlauf (Learn Mode, Goal Engine, Fugu) */
+  .msg.skill-card,.msg.goal-card{align-self:stretch;border:1px solid var(--accent-line);background:var(--surface);display:flex;flex-direction:column;gap:6px;}
+  .skill-card-title,.goal-card-title{font:500 13px/18px var(--font-sans);color:var(--accent-hi);}
+  .skill-card-text,.goal-card-text{font-size:13px;color:var(--text);}
+  .sp-check{display:flex;align-items:flex-start;gap:8px;font-size:13px;cursor:pointer;overflow-wrap:anywhere;}
+  .sp-check input{accent-color:var(--accent);margin-top:3px;flex-shrink:0;}
   .sp-check.done span{opacity:.6;text-decoration:line-through;}
-  .goal-proposal{border:1px dashed rgba(0,212,255,.55);border-radius:8px;padding:8px 9px;
-    background:rgba(0,212,255,.05);display:flex;flex-direction:column;gap:6px;}
-  .msg.goal-card{align-self:stretch;border:1px solid rgba(0,212,255,.45);background:rgba(0,212,255,.06);
-    display:flex;flex-direction:column;gap:6px;}
-  .goal-card-title{font:600 13px/1.3 'Space Grotesk',sans-serif;letter-spacing:.04em;color:var(--active);}
-  .goal-card-text{font-size:12px;color:var(--text);}
-  .msg.fugu-progress{align-self:flex-start;font-size:11.5px;color:var(--text-muted);border-style:dashed;}
-  .rail-spacer{flex:1;}
-  .rail-alerts{width:100%;padding-top:10px;border-top:1px solid var(--border);}
-  .rail-alert{position:relative;}
-  .alert-badge{position:absolute;top:2px;right:14px;min-width:14px;height:14px;padding:0 3px;border-radius:999px;
-    background:var(--accent);color:#170d05;font:700 8px/14px 'IBM Plex Mono',monospace;text-align:center;}
-  .alert-badge[hidden]{display:none;}
+  .goal-more{margin-top:4px;}
+  .goal-more>summary{cursor:pointer;font:400 11px/18px var(--font-mono);letter-spacing:.04em;color:var(--text-meta);}
+  .goal-more[open]>summary{margin-bottom:6px;}
+  .goal-proposal{border:1px dashed var(--accent-line);border-radius:var(--r-chip);padding:8px 9px;background:var(--surface);display:flex;flex-direction:column;gap:6px;}
+  .msg.fugu-progress{align-self:flex-start;font-size:12px;color:var(--text-muted);border-style:dashed;}
 
-  .panel-title{font:600 11px/1 'IBM Plex Mono',monospace;letter-spacing:.12em;text-transform:uppercase;color:var(--text-muted);}
-  .rn-list{margin-top:18px;display:flex;flex-direction:column;gap:12px;}
-  .rn-empty{font:400 12px/1.5 'IBM Plex Sans',sans-serif;color:var(--text-muted);margin-top:18px;}
-  .rn-card{border:1px solid var(--border);border-radius:12px;padding:13px;background:var(--surface-2);}
-  .rn-meta{display:flex;justify-content:space-between;align-items:center;margin-bottom:7px;gap:8px;}
-  .rn-tag{font:500 9px/1 'IBM Plex Mono',monospace;letter-spacing:.08em;text-transform:uppercase;color:var(--accent);}
-  .rn-time{font:400 10px/1 'IBM Plex Mono',monospace;color:var(--text-muted);flex-shrink:0;}
-  .rn-title{margin:0 0 4px;font:600 13px/1.3 'IBM Plex Sans',sans-serif;color:var(--text);
-    overflow-wrap:anywhere;}
-  .rn-desc{margin:0;font:400 12px/1.5 'IBM Plex Sans',sans-serif;color:var(--text-muted);overflow-wrap:anywhere;}
+  /* ---------- rechte Sidebar 304 px — „System“ bzw. „Kontext dieser Unterhaltung“ ---------- */
+  .rail-right{width:var(--side-r);border-right:none;border-left:1px solid var(--line);padding:0;overflow-y:auto;
+    display:flex;flex-direction:column;align-items:stretch;}
+  .rr-head{display:flex;align-items:center;justify-content:space-between;height:46px;padding:0 18px 0 20px;flex-shrink:0;}
+  .rr-toggle{all:unset;cursor:pointer;width:24px;height:24px;border-radius:var(--r-chip);display:flex;align-items:center;justify-content:center;color:var(--text-faint);}
+  .rr-toggle:hover{color:var(--text);background:var(--surface-2);}
+  .rr-sec{border-top:1px solid var(--line);padding:4px 20px 14px;}
+  .rr-sec[hidden]{display:none;}
+  .rr-h{all:unset;box-sizing:border-box;width:100%;display:flex;align-items:center;gap:8px;height:36px;cursor:pointer;}
+  .rr-h::before{content:"";width:6px;height:6px;border-right:1px solid var(--text-faint);border-bottom:1px solid var(--text-faint);
+    transform:rotate(45deg) translate(-2px,-2px);transition:transform var(--t-ui) var(--ease);}
+  .rr-sec.collapsed .rr-h::before{transform:rotate(-45deg);}
+  .rr-sec.collapsed .rr-body{display:none;}
+  .rr-h .meta{flex:1;}
+  .rr-count{font:400 10.5px/14px var(--font-mono);color:var(--text-meta);}
+  .rr-count.hot{color:var(--accent-hi);}
+  .rr-body{display:flex;flex-direction:column;gap:8px;}
+  .rr-empty{font:400 12px/17px var(--font-sans);color:var(--text-faint);}
+  .rr-line{display:flex;justify-content:space-between;gap:12px;font:400 13px/18px var(--font-sans);color:var(--text);}
+  .rr-line .rr-k{color:var(--text-muted);}
+  .rr-line .rr-v{font:400 11.5px/18px var(--font-mono);color:var(--text-meta);white-space:nowrap;}
+  .rr-act{display:flex;gap:12px;font:400 13px/20px var(--font-sans);color:var(--text);}
+  .rr-act time{font:400 11.5px/20px var(--font-mono);color:var(--text-meta);flex-shrink:0;}
+  .rr-stats{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;}
+  .rr-stat{background:var(--surface-2);border-radius:var(--r-chip);padding:7px 9px;}
+  .rr-stat .meta{display:block;font-size:9.5px;}
+  .rr-stat b{display:block;font:400 14px/20px var(--font-sans);color:var(--text);}
+  .rr-actions{display:flex;gap:6px;margin-top:4px;}
+  .rr-notices{all:unset;box-sizing:border-box;width:100%;display:flex;align-items:center;gap:8px;height:40px;padding:0 20px;cursor:pointer;border-top:1px solid var(--line);}
+  .rr-notices:hover{background:var(--surface-2);}
+  .rr-notices .meta{flex:1;}
+  .rn-list{display:flex;flex-direction:column;gap:6px;}
+  .rn-empty{font:400 12px/17px var(--font-sans);color:var(--text-faint);}
+  .rn-card{border-radius:var(--r-card);padding:10px 12px;background:var(--surface-2);}
+  .rn-card + .rn-card{background:transparent;}
+  .rn-meta{display:flex;justify-content:space-between;align-items:center;gap:8px;}
+  .rn-tag{font:400 10.5px/14px var(--font-mono);letter-spacing:.08em;text-transform:uppercase;color:var(--text-meta);}
+  .rn-time{font:400 10.5px/14px var(--font-mono);color:var(--text-meta);flex-shrink:0;}
+  .rn-title{margin:0;font:400 14px/20px var(--font-sans);color:var(--text);overflow-wrap:anywhere;}
+  .rn-desc{margin:2px 0 0;font:400 12px/17px var(--font-sans);color:var(--text-muted);overflow-wrap:anywhere;
+    display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;}
+  .panel-title{font:400 10.5px/14px var(--font-mono);letter-spacing:.08em;text-transform:uppercase;color:var(--text-meta);}
 
-  /* ---------- stage: deep space ---------- */
-  .stage{flex:1;box-sizing:border-box;padding:22px 32px 26px;display:flex;flex-direction:column;
-    position:relative;overflow:hidden;min-width:0;
-    background:
-      radial-gradient(ellipse 58% 46% at 46% 38%, rgba(92,56,104,.34), transparent 72%),
-      radial-gradient(ellipse 40% 34% at 70% 62%, color-mix(in srgb, var(--accent) 13%, transparent), transparent 72%),
-      radial-gradient(ellipse 42% 36% at 28% 74%, rgba(128,62,78,.20), transparent 72%),
-      radial-gradient(ellipse 90% 80% at 50% 50%, #120d16, #060509 80%);}
-  .orbit-wrap,.chat-bar-row{position:relative;z-index:1;}
-
-  .stars{position:absolute;left:50%;top:44%;width:1px;height:1px;border-radius:50%;pointer-events:none;}
-  .stars-far{animation:spin2d 420s linear infinite;}
-  .stars-near{animation:spin2d 240s linear infinite;}
-
-  .mode-switch{display:inline-flex;background:var(--surface);border:1px solid var(--border);border-radius:999px;padding:3px;gap:2px;}
-  .mode-tab{all:unset;box-sizing:border-box;font:500 11px/1 'IBM Plex Mono',monospace;letter-spacing:.06em;text-transform:uppercase;
-    color:var(--text-muted);padding:7px 16px;border-radius:999px;cursor:pointer;
-    display:inline-flex;align-items:center;transition:color .2s,background .2s;}
-  .mode-tab[hidden]{display:none;}
-  #panel:not(.builder-active) #mode-core-btn,
-  #panel.builder-active #builder-link{background:var(--surface-2);color:var(--text);}
-  .mode-tab:hover{color:var(--text);}
-  .mode-tab:focus-visible{outline:2px solid var(--accent);outline-offset:2px;}
-
-  .voice-pill{display:inline-flex;align-items:center;gap:8px;font:500 10.5px/1 'IBM Plex Mono',monospace;
-    letter-spacing:.08em;text-transform:uppercase;color:var(--text-muted);background:var(--surface);
-    border:1px solid var(--border);border-radius:999px;padding:7px 13px;}
-  .voice-dot{width:7px;height:7px;border-radius:50%;background:var(--accent);flex-shrink:0;animation:pulse 2.6s ease-in-out infinite;}
-  @keyframes pulse{0%,100%{opacity:.45;transform:scale(.82);}50%{opacity:1;transform:scale(1);}}
-  /* Der Punkt reagiert leicht auf den echten Zustand (waveform.js schreibt
-     IDLE/LISTENING/THINKING/SPEAKING in #state-label, siehe app.js) —
-     schneller/ruhiger Puls statt eines zusätzlichen State-Handlers. */
-  .voice-pill.state-listening .voice-dot{animation-duration:1s;}
-  .voice-pill.state-thinking .voice-dot{animation-duration:.6s;}
-  .voice-pill.state-speaking .voice-dot{background:var(--star);animation-duration:.9s;}
-
-  /* Versteckte, aber weiterhin funktionsfähige Waveform-Canvas (waveform.js
-     bleibt unverändert, zeichnet nur nicht mehr sichtbar — die
-     State-Beschriftung wandert stattdessen live in die voice-pill, siehe
-     #state-label unten). */
+  /* ---------- Stage ---------- */
+  .stage{flex:1;padding:24px 40px 22px;display:flex;flex-direction:column;position:relative;overflow:hidden;min-width:0;
+    background:radial-gradient(ellipse 70% 60% at 50% 46%, #161513 0%, var(--bg) 70%);}
+  /* feine Eckmarken der Stage (PDF Seite 1) */
+  .stage::before,.stage::after{content:"";position:absolute;width:12px;height:12px;pointer-events:none;z-index:0;}
+  .stage::before{left:22px;top:22px;border-left:1px solid var(--border);border-top:1px solid var(--border);}
+  .stage::after{right:22px;bottom:22px;border-right:1px solid var(--border);border-bottom:1px solid var(--border);}
+  .chat-bar-row{position:relative;z-index:1;}
+  .stars{display:none;}
   #hud-top{position:absolute;width:0;height:0;overflow:hidden;pointer-events:none;}
 
-  /* ---------- star system ---------- */
-  .orbit-wrap{flex:1;position:relative;display:flex;align-items:center;justify-content:center;flex-direction:column;min-height:0;}
-  .orbit-stage{position:relative;width:min(700px, 92%);height:min(690px, 100%);}
-  .system{position:absolute;left:50%;top:50%;width:680px;height:680px;margin:-340px 0 0 -340px;
-    animation:spin2d var(--orbit) linear infinite;}
-  @keyframes spin2d{from{transform:rotate(0deg);}to{transform:rotate(360deg);}}
-
-  .ring{position:absolute;border-radius:50%;border:1px solid rgba(234,232,227,.07);transition:border-color .6s ease;}
-  .ring.planet{border:1px dashed rgba(234,232,227,.13);}
-  .orbit-stage:hover .ring{border-color:rgba(234,232,227,.2);}
-
-  .ln{position:absolute;height:1px;margin-top:-.5px;transform-origin:0 50%;transition:opacity .6s ease;}
-  .ln.c{background:linear-gradient(90deg,rgba(246,241,231,.62),rgba(246,241,231,.2));}
-  .ln.a{background:linear-gradient(90deg,color-mix(in srgb, var(--accent) 78%, transparent),color-mix(in srgb, var(--accent) 24%, transparent));}
-  .ln.hub{height:1.5px;background:linear-gradient(90deg,rgba(248,244,236,.8),color-mix(in srgb, var(--accent) 75%, transparent));}
-  .ln.x{background:rgba(246,241,231,.2);}
-
-  .dust{position:absolute;border-radius:50%;transform:translate(-50%,-50%);}
-  .dust.dc{background:rgba(246,241,231,.9);box-shadow:0 0 5px 1px rgba(246,241,231,.35);}
-  .dust.da{background:color-mix(in srgb, var(--accent) 55%, #fff);box-shadow:0 0 6px 1px color-mix(in srgb, var(--accent) 50%, transparent);}
-  .dust.mote{background:rgba(234,232,227,.55);}
-
-  .moon-orbit{position:absolute;border-radius:50%;border:1px dashed color-mix(in srgb, var(--accent) 32%, transparent);
-    animation:spin2d 26s linear infinite;}
-  .moon-orbit.core{border-color:rgba(246,241,231,.16);animation-duration:34s;animation-direction:reverse;}
-  .moon{position:absolute;top:-3px;left:50%;margin-left:-3px;width:6px;height:6px;border-radius:50%;
-    background:#f7dcc6;box-shadow:0 0 8px 2px color-mix(in srgb, var(--accent) 60%, transparent);}
-
-  .st{position:absolute;border-radius:50%;transform:translate(-50%,-50%);}
-  .st.hub-c{width:20px;height:20px;background:#fdfaf3;
-    box-shadow:0 0 18px 6px rgba(250,244,232,.72),0 0 80px 34px rgba(250,244,232,.17),0 0 190px 80px rgba(250,244,232,.06);}
-  .st.hub-a{width:16px;height:16px;background:color-mix(in srgb, var(--accent) 55%, #fff);
-    box-shadow:0 0 16px 6px color-mix(in srgb, var(--accent) 78%, transparent),0 0 70px 30px color-mix(in srgb, var(--accent) 24%, transparent),0 0 150px 60px color-mix(in srgb, var(--accent) 9%, transparent);}
-  .st.sat-c{width:9px;height:9px;background:var(--star);
-    box-shadow:0 0 10px 3px rgba(246,239,228,.55),0 0 36px 14px rgba(246,239,228,.12);}
-  .st.sat-a{width:9px;height:9px;background:color-mix(in srgb, var(--accent) 45%, #fff);
-    box-shadow:0 0 10px 3px color-mix(in srgb, var(--accent) 65%, transparent),0 0 36px 14px color-mix(in srgb, var(--accent) 16%, transparent);}
-
-  .pin{position:absolute;width:0;height:0;}
-  .upright{position:absolute;left:0;top:0;width:0;height:0;animation:spin2d var(--orbit) linear infinite reverse;}
-  .lbl{position:absolute;left:0;bottom:11px;transform:translateX(-50%);white-space:nowrap;
-    font:500 10px/1 'IBM Plex Mono',monospace;letter-spacing:0;color:#efe9df;
-    text-shadow:0 0 6px rgba(6,5,9,.95),0 0 2px rgba(6,5,9,.95);}
-  .lbl.sat-a{color:#f3dccb;}
-  .lbl.hub-c{bottom:22px;font:600 16px/1 'Space Grotesk',sans-serif;letter-spacing:.4em;padding-left:.4em;
-    text-transform:uppercase;color:#f6f1e7;}
-  .lbl.hub-a{bottom:18px;font:600 13px/1 'Space Grotesk',sans-serif;letter-spacing:.36em;padding-left:.36em;
-    text-transform:uppercase;color:var(--accent);}
-
-  .stage-caption{margin-top:2px;flex-shrink:0;font:500 10.5px/1 'IBM Plex Mono',monospace;letter-spacing:.08em;
-    text-transform:uppercase;color:var(--text-muted);text-align:center;}
-
+  /* ---------- Core (core.js, PDF Seiten 4, 6, 10): eigene Ebene hinter dem Inhalt. Ambient: zentriert, 1,0.
+     Interaction: gleitet nach rechts oben, 0,84, Deckkraft 36 % (motion.core 400 ms). Nie ganz weg. ---------- */
+  .core-wrap{position:absolute;inset:0;z-index:0;pointer-events:none;transform-origin:50% 46%;
+    transition:opacity var(--t-core) var(--ease), transform var(--t-core) var(--ease);}
+  #core-canvas{position:absolute;inset:0;width:100%;height:100%;display:block;}
+  #panel.chat-open .core-wrap{opacity:.36;transform:translate(22%,-10%) scale(.84);}
+  .stage-spacer{flex:1;min-height:0;}
   @media (prefers-reduced-motion: reduce){
-    .voice-dot{animation:none;opacity:.9;}
-    .system,.upright,.stars,.moon-orbit{animation-play-state:paused;}
+    .core-wrap{transition:opacity 120ms linear;}
+    .voice-pill.state-listening .voice-bars i{animation:none;height:6px;}
   }
 
-  /* ---------- Verlauf — überlagert die untere Stage als ausklappbare
-     Sprechblasen-Leiste, sobald es etwas zu zeigen gibt (Nachrichten,
-     Systemmeldungen, Begrüßung). Leer -> unsichtbar, das Sternensystem
-     bleibt dann die ganze Fläche für sich (Design-Vorgabe "ruhig"). Kein
-     JS nötig, reines :empty. ---------- */
-  #transcript{
-    flex-shrink:0; position:relative; z-index:2;
-    max-height:0; overflow-y:auto;
-    display:flex; flex-direction:column; gap:8px;
-    padding:0 4px; margin:0 auto;
-    width:min(640px, 100%);
-    transition:max-height .3s ease, margin .3s ease;
-  }
-  #transcript:not(:empty){
-    max-height:220px;
-    margin:0 auto 12px;
-    padding:10px 14px;
-    background:rgba(19,19,22,.88);
-    border:1px solid var(--border);
-    border-radius:14px;
-    backdrop-filter:blur(6px);
-  }
-  #transcript::-webkit-scrollbar{width:6px;}
-  #transcript::-webkit-scrollbar-thumb{background:var(--accent-line);border-radius:3px;}
+  /* ---------- Chat: drei Zustände (PDF Seite 11). Verlauf wächst nach oben, höchstens 72 % der Stage,
+     Lesespalte 560–720 px. Ohne Unterhaltung (Ambient) ist er unsichtbar. ---------- */
+  #transcript{flex-shrink:1;position:relative;z-index:2;min-height:0;max-height:0;overflow-y:auto;
+    display:flex;flex-direction:column;gap:18px;width:min(720px,100%);margin:0 auto;padding:0 4px;
+    opacity:0;transition:max-height var(--t-expand) var(--ease), opacity var(--t-expand) var(--ease), margin var(--t-expand) var(--ease);}
+  #panel.chat-open #transcript{max-height:72%;opacity:1;margin:0 auto 16px;}
+  .chat-head{display:none;align-items:center;gap:12px;width:min(720px,100%);margin:0 auto 12px;position:relative;z-index:2;}
+  #panel.chat-open .chat-head{display:flex;}
+  .chat-head .meta{flex:1;}
+  .chat-chip{all:unset;cursor:pointer;display:inline-flex;align-items:center;gap:6px;padding:4px 10px;border-radius:999px;
+    border:1px solid var(--line-card);font:400 12px/17px var(--font-sans);color:var(--text-muted);
+    transition:color var(--t-hover) var(--ease),border-color var(--t-hover) var(--ease);}
+  .chat-chip:hover{color:var(--text);border-color:var(--border);}
+  .chat-chip kbd{font:400 10.5px/14px var(--font-mono);padding:0 5px;border:1px solid var(--line-card);border-radius:4px;color:var(--text-meta);}
+  #chat-resume{position:relative;z-index:2;align-self:center;margin-bottom:12px;}
+  #chat-resume[hidden]{display:none;}
 
-  .msg{max-width:100%;padding:8px 12px;border-radius:10px;font-size:12.5px;line-height:1.45;word-wrap:break-word;}
-  .msg.user{align-self:flex-end;background:var(--accent-soft);border:1px solid var(--accent-line);color:var(--text);}
-  .msg.trinity{align-self:flex-start;background:rgba(255,255,255,.05);border:1px solid var(--border);color:var(--text);}
-  .img-caption{font-size:11px;opacity:.7;margin-bottom:6px;}
-  .generated-image{display:block;max-width:100%;border-radius:6px;}
-
-  .msg.system{align-self:center;max-width:100%;background:rgba(255,255,255,.03);
-    border:1px dashed var(--border);color:var(--text);font-size:12px;
-    display:flex;align-items:center;gap:10px;}
-  .msg.system.warning{border-color:rgba(226,121,60,.55);color:#f3c8a4;}
-  .msg.system.error{border-color:rgba(255,110,90,.55);color:#ffc0b4;}
-  .msg.system.ok{border-color:rgba(127,214,168,.55);color:#c4f0d9;}
+  .msg{max-width:100%;font:400 14px/22px var(--font-sans);word-wrap:break-word;color:var(--text);}
+  .msg.user{align-self:flex-end;max-width:min(560px,86%);background:var(--surface-2);border-radius:var(--r-card);padding:10px 16px;white-space:pre-wrap;}
+  .msg.trinity{align-self:flex-start;padding:0;}
+  .msg.trinity::before{content:"TRINITY";display:block;margin-bottom:6px;font:400 10.5px/14px var(--font-mono);letter-spacing:.08em;color:var(--text-meta);}
+  .img-caption{font-size:12px;color:var(--text-muted);margin-bottom:6px;}
+  .generated-image{display:block;max-width:100%;border-radius:var(--r-card);}
+  .msg.system{align-self:stretch;max-width:100%;background:transparent;border:1px solid var(--line-card);border-radius:var(--r-card);
+    padding:9px 12px;font-size:13px;line-height:18px;color:var(--text-muted);display:flex;align-items:center;gap:10px;}
+  .msg.system::before{content:"";width:6px;height:6px;border-radius:50%;background:var(--text-faint);flex-shrink:0;}
+  .msg.system.warning::before{background:var(--accent);}
+  .msg.system.warning{color:var(--text);}
+  .msg.system.error::before{background:var(--danger);}
+  .msg.system.error{color:var(--text);border-color:color-mix(in srgb, var(--danger) 40%, transparent);}
+  .msg.system.ok::before{background:var(--accent);}
   .msg.system .notice-text{flex:1;}
-
   .msg.onboarding{max-width:100%;}
-  .onb-greeting,.onb-closing{line-height:1.45;}
-  .onb-caps{list-style:none;margin:10px 0;display:flex;flex-direction:column;gap:6px;}
-  .onb-cap{display:flex;align-items:baseline;gap:8px;font-size:12px;}
-  .onb-dot{width:8px;height:8px;border-radius:50%;flex-shrink:0;align-self:center;background:#5a5c68;}
-  .onb-cap.on .onb-dot{background:#7fd6a8;box-shadow:0 0 6px rgba(127,214,168,.7);}
-  .onb-label{flex-shrink:0;min-width:78px;font:600 10px/1 'Space Grotesk',sans-serif;letter-spacing:.08em;
-    text-transform:uppercase;color:var(--text);}
-  .onb-cap.off .onb-label{opacity:.6;}
-  .onb-detail{opacity:.75;}
-  .onb-closing{opacity:.9;}
-
-  .msg-meta{margin-top:6px;font-size:10px;letter-spacing:.5px;color:var(--text-muted);opacity:.8;}
-  .msg-feedback{margin-top:6px;display:flex;gap:4px;opacity:.55;transition:opacity .2s;}
+  .msg.onboarding::before{content:none;}
+  .onb-greeting,.onb-closing{line-height:22px;}
+  .onb-caps{list-style:none;margin:12px 0;display:flex;flex-direction:column;gap:6px;}
+  .onb-cap{display:flex;align-items:baseline;gap:10px;font-size:13px;}
+  .onb-dot{width:6px;height:6px;border-radius:50%;flex-shrink:0;align-self:center;background:#716D66;}
+  .onb-cap.on .onb-dot{background:#C68D61;}
+  .onb-label{flex-shrink:0;min-width:84px;font:400 10.5px/14px var(--font-mono);letter-spacing:.08em;text-transform:uppercase;color:var(--text);}
+  .onb-cap.off .onb-label{color:var(--text-faint);}
+  .onb-detail{color:var(--text-muted);}
+  .onb-closing{color:var(--text-muted);}
+  .msg-meta{margin-top:6px;font:400 10.5px/14px var(--font-mono);letter-spacing:.04em;color:var(--text-meta);}
+  .msg-feedback{margin-top:6px;display:flex;gap:4px;opacity:.5;transition:opacity var(--t-hover) var(--ease);}
   .msg.trinity:hover .msg-feedback,.msg-feedback.rated{opacity:1;}
-  .msg-feedback button{background:none;border:1px solid var(--border);border-radius:6px;padding:1px 6px;
-    font-size:11px;color:var(--text-muted);cursor:pointer;}
-  .msg-feedback button[aria-pressed="true"]{border-color:rgba(0,212,255,.6);color:var(--active);}
+  .msg-feedback button{background:none;border:1px solid var(--line-card);border-radius:var(--r-chip);padding:0 6px;font-size:11px;color:var(--text-muted);cursor:pointer;}
+  .msg-feedback button[aria-pressed="true"]{border-color:var(--accent-line);color:var(--accent-hi);}
 
-  .spinner{display:inline-block;flex-shrink:0;width:12px;height:12px;
-    border:2px solid var(--border);border-top-color:var(--accent);border-radius:50%;
-    animation:spin .9s linear infinite;}
+  .spinner{display:inline-block;flex-shrink:0;width:12px;height:12px;border:1.5px solid var(--border);border-top-color:var(--accent);border-radius:50%;animation:spin .9s linear infinite;}
   .spinner[hidden]{display:none;}
   @keyframes spin{to{transform:rotate(360deg);}}
-  #status-banner{
-    flex-shrink:0;position:relative;z-index:2;
-    display:flex;align-items:center;gap:10px;
-    margin:0 auto 10px;width:min(640px,100%);padding:9px 14px;
-    border-radius:10px;font-size:12px;line-height:1.4;
-    background:var(--surface-2);border:1px solid var(--border);color:var(--text);
-    -webkit-app-region:no-drag;
-  }
+  #status-banner{flex-shrink:0;position:relative;z-index:2;display:flex;align-items:center;gap:10px;margin:0 auto 10px;width:min(720px,100%);
+    padding:9px 14px;border-radius:var(--r-card);font-size:13px;line-height:18px;background:var(--surface);border:1px solid var(--line-card);color:var(--text);-webkit-app-region:no-drag;}
   #status-banner[hidden]{display:none;}
-  #status-banner.timeout{background:rgba(255,110,90,.10);border-color:rgba(255,110,90,.45);color:#ffc0b4;}
+  #status-banner.timeout{border-color:color-mix(in srgb, var(--danger) 45%, transparent);}
   #banner-text{flex:1;}
-  .action-btn{flex-shrink:0;background:var(--accent-soft);border:1px solid var(--accent-line);border-radius:8px;
-    color:var(--accent);font-family:inherit;font-size:11.5px;letter-spacing:.5px;
-    padding:5px 12px;cursor:pointer;-webkit-app-region:no-drag;}
-  .action-btn:hover:not(:disabled){background:color-mix(in srgb, var(--accent) 28%, transparent);}
+
+  /* ---------- Aufgaben-Leiste (Presence/Worker Layer) ---------- */
+  #task-bar{flex-shrink:0;position:relative;z-index:2;display:flex;flex-direction:column;gap:6px;margin:0 auto 10px;width:min(720px,100%);
+    opacity:0;transform:translateY(-4px);transition:opacity var(--t-ui) var(--ease), transform var(--t-ui) var(--ease);-webkit-app-region:no-drag;}
+  #task-bar.visible{opacity:1;transform:none;}
+  #task-bar[hidden]{display:none;}
+  .task-row{all:unset;box-sizing:border-box;cursor:pointer;display:grid;grid-template-columns:auto minmax(0,1fr) 110px auto auto;align-items:center;gap:10px;
+    padding:7px 12px;border-radius:var(--r-card);background:var(--surface);border:1px solid var(--line-card);font:400 11.5px/16px var(--font-mono);color:var(--text);}
+  .task-row:hover{border-color:var(--border);background:var(--surface-2);}
+  .task-row:focus-visible{outline:2px solid var(--accent);outline-offset:2px;}
+  .task-row.paused{opacity:.7;}
+  .task-row.completed .task-time{color:var(--accent-hi);}
+  .task-row.failed .task-time,.task-row.cancelled .task-time{color:var(--danger);}
+  .task-icon{font-size:13px;line-height:1;}
+  .task-label{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-family:var(--font-sans);}
+  .task-step,.task-time{color:var(--text-meta);white-space:nowrap;}
+  .task-track{height:3px;border-radius:2px;background:var(--surface-2);overflow:hidden;position:relative;}
+  .task-fill{height:100%;background:var(--accent);border-radius:2px;transition:width var(--t-core) var(--ease);}
+  .task-fill.indeterminate{width:30%;position:absolute;left:0;top:0;animation:task-slide 1.4s ease-in-out infinite;}
+  @keyframes task-slide{0%{left:-30%;}100%{left:100%;}}
+  #task-details{position:absolute;z-index:6;left:50%;top:56px;transform:translateX(-50%);width:min(460px,92%);max-height:70%;overflow-y:auto;padding:16px 18px;
+    border-radius:var(--r-float);background:color-mix(in srgb, var(--elevated) 94%, transparent);backdrop-filter:blur(16px);
+    border:1px solid var(--line-card);box-shadow:0 16px 40px rgba(0,0,0,.45);display:flex;flex-direction:column;gap:10px;color:var(--text);-webkit-app-region:no-drag;}
+  #task-details[hidden]{display:none;}
+  .td-head{display:flex;align-items:center;justify-content:space-between;gap:10px;}
+  .td-title{font:500 14px/20px var(--font-sans);}
+  .td-close{all:unset;cursor:pointer;color:var(--text-faint);padding:2px 6px;border-radius:var(--r-chip);}
+  .td-close:hover{color:var(--text);background:var(--surface-2);}
+  .td-meta,.td-step{font:400 11.5px/16px var(--font-mono);color:var(--text-meta);}
+  .td-error{font-size:13px;color:var(--danger);}
+  .td-updates{list-style:none;display:flex;flex-direction:column;gap:5px;margin:0;padding:0;}
+  .td-update{display:flex;gap:10px;font:400 12px/17px var(--font-sans);}
+  .td-update.milestone .td-text{color:var(--accent-hi);}
+  .td-update.empty{color:var(--text-muted);}
+  .td-when{font-family:var(--font-mono);color:var(--text-meta);flex-shrink:0;}
+  .td-actions{display:flex;gap:8px;justify-content:flex-end;}
+  @media (prefers-reduced-motion: reduce){ .task-fill.indeterminate{animation:none;} #task-bar{transition:none;} }
+
+  /* Knöpfe: Kupfer gefüllt genau einmal je Fläche (Primäraktion), sonst „Vorschlag“ mit Kupferrand */
+  .action-btn{flex-shrink:0;background:transparent;border:1px solid var(--accent-line);border-radius:var(--r-chip);color:var(--accent-hi);
+    font:400 12px/17px var(--font-sans);padding:5px 12px;cursor:pointer;-webkit-app-region:no-drag;transition:background var(--t-hover) var(--ease);}
+  .action-btn:hover:not(:disabled){background:var(--accent-soft);}
   .action-btn:disabled{opacity:.4;cursor:default;}
   .action-btn[hidden]{display:none;}
+  .action-btn.danger{color:var(--danger);border-color:color-mix(in srgb, var(--danger) 45%, transparent);}
 
-  /* ---------- chat bar ---------- */
-  .chat-bar-row{flex-shrink:0;display:flex;justify-content:center;padding-top:4px;}
-  .chat-bar{width:600px;max-width:100%;display:flex;align-items:center;gap:10px;background:var(--surface);
-    border:1px solid var(--border);border-radius:999px;padding:9px 9px 9px 18px;-webkit-app-region:no-drag;}
-  .chat-mic{color:var(--text-muted);display:flex;flex-shrink:0;}
-  #text-input{flex:1;background:none;border:none;outline:none;color:var(--text);
-    font:400 13.5px/1 'IBM Plex Sans',sans-serif;min-width:0;}
-  #text-input::placeholder{color:var(--text-muted);}
-  #send-btn{all:unset;box-sizing:border-box;width:32px;height:32px;border-radius:50%;background:var(--accent-soft);
-    color:var(--accent);display:flex;align-items:center;justify-content:center;cursor:pointer;
-    transition:background .2s;flex-shrink:0;}
-  #send-btn:hover{background:color-mix(in srgb, var(--accent) 28%, transparent);}
-  #send-btn:focus-visible{outline:2px solid var(--accent);outline-offset:2px;}
+  /* ---------- Eingabe: 1 Kompakt (48 px, max. 600 px) · 2 Erweitert (wächst mit Inhalt) ---------- */
+  .chat-bar-row{flex-shrink:0;display:flex;justify-content:center;}
+  .chat-bar{width:600px;max-width:100%;display:flex;flex-direction:column;gap:8px;padding:7px 7px 7px 10px;
+    background:color-mix(in srgb, var(--surface-2) 88%, transparent);backdrop-filter:blur(16px);
+    border:1px solid var(--line-card);border-radius:var(--r-float);-webkit-app-region:no-drag;
+    transition:width var(--t-expand) var(--ease), border-color var(--t-ui) var(--ease);}
+  #panel.chat-open .chat-bar,.chat-bar.expanded{width:720px;}
+  .chat-bar.expanded{padding:12px 12px 8px 14px;}
+  .chat-bar.drag-over,.chat-bar.listening{border-color:var(--accent-line);}
+  .chat-row{display:flex;align-items:center;gap:8px;}
+  .chat-bar.expanded .chat-row{align-items:flex-end;}
+  #text-input{flex:1;resize:none;background:none;border:none;outline:none;color:var(--text);min-width:0;
+    font:400 14px/22px var(--font-sans);height:32px;max-height:140px;padding:5px 0;overflow-y:auto;}
+  #text-input::placeholder{color:var(--text-faint);}
+  .kbd-hint{font:400 10.5px/14px var(--font-mono);color:var(--text-meta);padding:2px 6px;border:1px solid var(--line-card);border-radius:4px;white-space:nowrap;}
+  .chat-bar.expanded .kbd-hint{display:none;}
+  .chat-icon-btn,#attach-btn,#mic-btn,#voice-btn{all:unset;box-sizing:border-box;width:32px;height:32px;border-radius:var(--r-chip);color:var(--text-faint);
+    display:flex;align-items:center;justify-content:center;cursor:pointer;flex-shrink:0;transition:color var(--t-hover) var(--ease),background var(--t-hover) var(--ease);}
+  #attach-btn:hover,#mic-btn:hover,#voice-btn:hover{color:var(--text);background:var(--elevated);}
+  #attach-btn:focus-visible,#mic-btn:focus-visible,#voice-btn:focus-visible,#send-btn:focus-visible{outline:2px solid var(--accent);outline-offset:2px;}
+  /* Anhang E.1 Audio-Mute: gedrückt = stumm, Querstrich nennt den Zustand auch ohne Farbe */
+  #mic-btn[aria-pressed="true"],#voice-btn[aria-pressed="true"]{color:var(--danger);background:color-mix(in srgb, var(--danger) 14%, transparent);}
+  .mute-slash{display:none;}
+  [aria-pressed="true"] .mute-slash{display:inline;}
+  #send-btn{all:unset;box-sizing:border-box;width:34px;height:34px;border-radius:var(--r-card);background:var(--accent);color:#1A130D;
+    display:flex;align-items:center;justify-content:center;cursor:pointer;flex-shrink:0;transition:background var(--t-hover) var(--ease);}
+  #send-btn:hover{background:var(--accent-hi);}
+  .attach-bar{display:flex;flex-wrap:wrap;gap:6px;}
+  .attach-bar[hidden]{display:none;}
+  .attach-chip{display:flex;align-items:center;gap:6px;max-width:100%;padding:4px 6px 4px 10px;border-radius:var(--r-chip);
+    background:var(--elevated);border:1px solid var(--line-card);color:var(--text);font:400 11.5px/16px var(--font-mono);}
+  .attach-chip.active{background:transparent;border-style:dashed;color:var(--text-muted);}
+  .attach-chip span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+  .attach-chip button{all:unset;cursor:pointer;width:18px;height:18px;border-radius:4px;display:flex;align-items:center;justify-content:center;color:var(--text-faint);}
+  .attach-chip button:hover{color:var(--text);background:var(--surface-2);}
 
   /* ---------- Ladebildschirm ---------- */
-  #loading-screen{
-    position:absolute;inset:0;z-index:10;
-    display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;
-    background:rgba(10,10,11,.97);border-radius:12px;transition:opacity 400ms ease;padding:24px;
-  }
+  #loading-screen{position:absolute;inset:0;z-index:10;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px;
+    background:var(--bg);transition:opacity var(--t-core) var(--ease);padding:24px;}
   #loading-screen[hidden]{display:none;}
   #loading-screen.done{opacity:0;pointer-events:none;}
   #loading-orb{width:200px;height:200px;}
-  #loading-title{font:600 13px/1 'Space Grotesk',sans-serif;letter-spacing:.3em;text-transform:uppercase;color:var(--accent);}
+  #loading-title{font:500 17px/24px var(--font-sans);color:var(--text);}
   #loading-title[hidden]{display:none;}
-  #loading-detail{display:flex;align-items:center;gap:10px;max-width:320px;text-align:center;
-    font-size:12px;line-height:1.4;color:var(--text);}
-  #loading-screen.timeout #loading-detail{color:#ffc0b4;}
+  #loading-detail{display:flex;align-items:center;gap:10px;max-width:340px;text-align:center;font-size:13px;line-height:18px;color:var(--text-muted);}
+  #loading-screen.timeout #loading-detail{color:var(--danger);}
 
   /* ============================================================
-     BUILD-ANSICHT — Build-Redesign 2026-09-23 nach der Vorlage
-     infos/dashboard-design/Build.dc.html: Bibliothek (links) · gerahmte
-     Raster-Canvas mit Lineal + schwebender Toolbar (Mitte) · "Eigenschaften"
-     (rechts). Keine eigene Titelleiste mehr — die gemeinsame Top-Bar mit dem
-     Core/Build-Umschalter reicht. Funktion unverändert in builder-view.js
-     (ForceGraph3D, graph_state, Toggles, Positions-Speicherung).
+     BUILD — Bibliothek (links) · Raster-Canvas mit schwebender Werkzeugleiste ·
+     Inspector (rechts, 304 px). Funktion unverändert in builder-view.js.
      ============================================================ */
-  #builder-view{
-    position:absolute;inset:0;display:flex;flex-direction:column;min-height:0;
-    opacity:0;transform:scale(1.02);pointer-events:none;
-    transition:opacity 600ms cubic-bezier(.4,0,.2,1), transform 600ms cubic-bezier(.4,0,.2,1);
-    background:var(--bg);
-  }
+  #builder-view{position:absolute;inset:0;display:flex;flex-direction:column;min-height:0;opacity:0;transform:scale(1.01);pointer-events:none;
+    transition:opacity var(--t-stage) var(--ease-enter), transform var(--t-stage) var(--ease-enter);background:var(--bg);}
   #panel.builder-active #builder-view{opacity:1;transform:scale(1);pointer-events:auto;}
-
-  #builder-layout{
-    flex:1 1 auto;display:grid;grid-template-columns:232px minmax(0,1fr) 284px;
-    /* KRITISCH: siehe historischer Kommentar (STATUS.md Phase 8) — ohne
-       explizite grid-template-rows sitzt die Grid-Zeile auf "auto" statt
-       der verfügbaren Höhe, der Graph rendert dann weit außerhalb des
-       Sichtbereichs. minmax(0,1fr) erzwingt die echte Höhe. */
-    grid-template-rows:minmax(0,1fr);
-    min-height:0;
-  }
-
-  /* ---------- Bibliothek (links) ---------- */
-  #builder-sidebar{overflow-y:auto;border-right:1px solid var(--border);padding:24px 16px;-webkit-app-region:no-drag;
-    background:var(--surface);display:flex;flex-direction:column;gap:8px;}
-  #builder-sidebar::-webkit-scrollbar{width:6px;}
-  #builder-sidebar::-webkit-scrollbar-thumb{background:var(--accent-line);border-radius:3px;}
+  #builder-layout{flex:1 1 auto;display:grid;grid-template-columns:220px minmax(0,1fr) var(--side-r);
+    /* KRITISCH: ohne explizite grid-template-rows sitzt die Zeile auf "auto" (STATUS Phase 8) */
+    grid-template-rows:minmax(0,1fr);min-height:0;}
+  /* Workspace (Zieldatei Anhang E.6, 2026-11-14): Modul-Reiter über dem Build-Mode (workspace-view.js), die Viewer
+     kommen aus projection-view.js wie im Display. Fremde Inhalte (Karten, Videos, Einbettungen) bleiben im Display. */
+  #ws-bar{display:flex;align-items:center;gap:4px;flex-wrap:wrap;padding:10px 20px 0;-webkit-app-region:no-drag;}
+  .ws-tab{display:inline-flex;align-items:center;gap:6px;padding:6px 12px;border:1px solid transparent;border-radius:var(--r-chip);
+    background:transparent;color:var(--text-muted);font:400 13px/18px var(--font-sans);cursor:pointer;
+    transition:background var(--t-hover) var(--ease), color var(--t-hover) var(--ease);}
+  .ws-tab:hover{background:var(--surface-2);color:var(--text);}
+  .ws-tab[aria-selected="true"]{background:var(--surface-2);color:var(--text);border-color:var(--line);}
+  .ws-tab:focus-visible{outline:2px solid var(--accent);outline-offset:2px;}
+  .ws-tab:disabled{cursor:not-allowed;opacity:.55;}
+  .ws-tab:disabled:hover{background:transparent;color:var(--text-muted);}
+  .ws-tab.has-new::after{content:"neu";font:400 9.5px/12px var(--font-mono);letter-spacing:.06em;text-transform:uppercase;color:var(--accent);}
+  .ws-planned{font:400 9.5px/12px var(--font-mono);letter-spacing:.06em;text-transform:uppercase;color:var(--text-meta);}
+  #ws-banner{display:flex;align-items:center;gap:12px;margin:8px 20px 0;padding:8px 12px;border:1px solid var(--accent);
+    border-radius:var(--r-chip);background:var(--surface);color:var(--text);font:400 13px/18px var(--font-sans);-webkit-app-region:no-drag;}
+  #ws-banner[hidden]{display:none;}
+  #ws-banner-text{flex:1;min-width:0;}
+  /* ohne diese Regel gewinnt #builder-layout{display:grid} gegen [hidden] (Bug-Muster STATUS Phase 10) */
+  #builder-layout[hidden]{display:none !important;}
+  #ws-modules{display:contents;}
+  .ws-module{flex:1 1 auto;min-height:0;position:relative;-webkit-app-region:no-drag;}
+  .ws-module[hidden]{display:none;}
+  .ws-stage{position:absolute;inset:16px 20px 20px;}
+  .ws-stage .stage-empty{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;text-align:center;padding:0 24px;color:var(--text-faint);font-size:14px;}
+  .ws-stage .proj-view{position:absolute;inset:0;display:flex;flex-direction:column;gap:10px;opacity:0;transition:opacity 360ms var(--ease);}
+  .ws-stage .proj-view.visible{opacity:1;}
+  .ws-stage .proj-view.leaving{opacity:0;transition:opacity 220ms var(--ease);}
+  .ws-stage .proj-head{display:flex;align-items:baseline;gap:14px;flex-wrap:wrap;min-height:1.6em;}
+  .ws-stage .proj-kind{font:400 10.5px/14px var(--font-mono);letter-spacing:.08em;color:var(--text-meta);text-transform:uppercase;}
+  .ws-stage .proj-title{font:500 17px/1.3 var(--font-sans);color:var(--text);margin:0;}
+  .ws-stage .proj-caption{font-size:13px;color:var(--text-muted);}
+  .ws-stage .proj-body{flex:1;min-height:0;position:relative;overflow:hidden;border-radius:14px;background:var(--surface);border:1px solid var(--line-card);}
+  .ws-stage .proj-fill{flex:1;min-height:0;position:relative;}
+  .ws-stage .pz-wrap{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;overflow:hidden;cursor:grab;touch-action:none;}
+  .ws-stage .pz-wrap.dragging{cursor:grabbing;}
+  .ws-stage .pz-target{max-width:100%;max-height:100%;object-fit:contain;transform-origin:center center;user-select:none;}
+  .ws-stage .proj-3d, .ws-stage .proj-chart{position:absolute;inset:0;}
+  .ws-stage .proj-chart{padding:14px 18px;}
+  .ws-stage .proj-chart .proj-chart-target{display:block;width:100%;height:100%;}
+  .ws-stage .proj-3d canvas{display:block;width:100%;height:100%;}
+  .ws-stage .proj-md{position:absolute;inset:0;overflow:auto;padding:18px 28px;font:400 15px/1.6 var(--font-sans);color:var(--text);}
+  .ws-stage .proj-md h1, .ws-stage .proj-md h2, .ws-stage .proj-md h3, .ws-stage .proj-md h4{font-family:var(--font-sans);font-weight:500;color:var(--text);margin:1em 0 .4em;}
+  .ws-stage .proj-md h1:first-child, .ws-stage .proj-md h2:first-child{margin-top:0;}
+  .ws-stage .proj-md p, .ws-stage .proj-md ul, .ws-stage .proj-md ol, .ws-stage .proj-md table, .ws-stage .proj-md pre, .ws-stage .proj-md blockquote{margin:0 0 .8em;}
+  .ws-stage .proj-md ul, .ws-stage .proj-md ol{padding-left:1.4em;}
+  .ws-stage .proj-md code{font-family:var(--font-mono);font-size:.88em;background:var(--surface-2);padding:1px 4px;border-radius:4px;color:var(--accent-hi);}
+  .ws-stage .proj-md pre code{display:block;padding:12px 14px;overflow-x:auto;background:var(--bg);color:var(--text);}
+  .ws-stage .proj-md table{border-collapse:collapse;}
+  .ws-stage .proj-md th, .ws-stage .proj-md td{border:1px solid var(--line-card);padding:4px 10px;}
+  .ws-stage .proj-md blockquote{border-left:2px solid var(--accent);padding-left:12px;color:var(--text-muted);}
+  .ws-stage .proj-md a{color:var(--accent-hi);}
+  .ws-stage .proj-md-plain{white-space:pre-wrap;font-family:inherit;}
+  .ws-stage .proj-error{padding:24px;color:var(--text-muted);}
+  .ws-stage .graph-node rect{fill:rgba(25,24,22,.94);stroke:var(--line-card);stroke-width:1.2;}
+  .ws-stage .graph-node.focus rect{stroke:var(--accent);stroke-width:1.6;stroke-dasharray:4 3;fill:rgba(33,31,27,.96);}
+  .ws-stage .graph-node text{fill:var(--text);font-family:var(--font-sans);font-size:14px;}
+  #builder-sidebar{overflow-y:auto;border-right:1px solid var(--line);padding:18px 14px;-webkit-app-region:no-drag;background:var(--surface);display:flex;flex-direction:column;gap:6px;}
   .lib-head{display:flex;align-items:baseline;justify-content:space-between;margin-bottom:6px;}
-  .lib-count{font:400 10px/1 'IBM Plex Mono',monospace;color:var(--text-muted);}
-  .lib-bucket{margin:12px 0 2px;font:600 10px/1 'IBM Plex Mono',monospace;letter-spacing:.14em;
-    text-transform:uppercase;color:var(--text-muted);}
-  .lib-item{display:flex;align-items:center;gap:9px;padding:9px 11px;border:1px solid var(--border);border-radius:10px;
-    background:var(--surface-2);cursor:pointer;color:var(--text);font:500 12px/1.3 'IBM Plex Sans',sans-serif;
-    transition:border-color .15s, background .15s;}
-  .lib-item:hover{border-color:rgba(234,232,227,.22);}
+  .lib-count{font:400 10.5px/14px var(--font-mono);color:var(--text-meta);}
+  .lib-bucket{margin:12px 0 2px;font:400 10.5px/14px var(--font-mono);letter-spacing:.08em;text-transform:uppercase;color:var(--text-meta);}
+  .lib-item{display:flex;align-items:center;gap:9px;padding:7px 10px;border:1px solid transparent;border-radius:var(--r-chip);
+    cursor:pointer;color:var(--text);font:400 13px/18px var(--font-sans);transition:border-color var(--t-hover) var(--ease), background var(--t-hover) var(--ease);}
+  .lib-item:hover{background:var(--surface-2);}
   .lib-item:focus-visible{outline:2px solid var(--accent);outline-offset:2px;}
-  .lib-item.selected{border:1.5px dashed var(--accent);background:var(--accent-soft);padding:8.5px 10.5px;}
+  .lib-item.selected{border:1px dashed var(--accent);background:var(--surface-2);}
   .lib-label{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
-  .lib-meta{font:400 9.5px/1 'IBM Plex Mono',monospace;letter-spacing:.04em;text-transform:uppercase;color:var(--text-muted);flex-shrink:0;}
-  .lib-dot{width:7px;height:7px;border-radius:50%;flex-shrink:0;background:#5a5c68;}
+  .lib-meta{font:400 10.5px/14px var(--font-mono);letter-spacing:.04em;text-transform:uppercase;color:var(--text-meta);flex-shrink:0;}
+  .lib-dot{width:6px;height:6px;border-radius:50%;flex-shrink:0;background:var(--text-faint);}
   .lib-dot.agent{background:var(--accent);}
   .lib-dot.service{background:var(--star);}
-  .lib-dot.model{background:color-mix(in srgb, var(--accent) 45%, #fff);}
-  .lib-dot.store{background:#bdb7ad;}
+  .lib-dot.model{background:var(--accent-hi);}
+  .lib-dot.store{background:var(--text-muted);}
   .lib-item.idle .lib-dot{opacity:.45;}
-  .lib-item.error .lib-dot{background:#ff6e5a;box-shadow:0 0 6px rgba(255,110,90,.7);}
-
-  /* ---------- Canvas (Mitte) ---------- */
-  .build-stage{min-width:0;display:flex;flex-direction:column;padding:20px 24px;box-sizing:border-box;-webkit-app-region:no-drag;}
-  .build-canvas{
-    --bp-zoom:1; --bp-x:0px; --bp-y:0px;
-    position:relative;flex:1;min-height:0;border:1px solid var(--border);border-radius:14px;overflow:hidden;
-    background-color:#0c0c0e;
-    background-image:
-      linear-gradient(rgba(234,232,227,.045) 1px, transparent 1px),
-      linear-gradient(90deg, rgba(234,232,227,.045) 1px, transparent 1px),
-      linear-gradient(rgba(234,232,227,.09) 1px, transparent 1px),
-      linear-gradient(90deg, rgba(234,232,227,.09) 1px, transparent 1px);
-    background-size: 24px 24px, 24px 24px, 120px 120px, 120px 120px;
-    /* Raster wandert mit Zoom/Verschieben mit (builder-view.js setzt die Variablen) */
-    background-size: calc(24px * var(--bp-zoom)) calc(24px * var(--bp-zoom)), calc(24px * var(--bp-zoom)) calc(24px * var(--bp-zoom)),
-      calc(120px * var(--bp-zoom)) calc(120px * var(--bp-zoom)), calc(120px * var(--bp-zoom)) calc(120px * var(--bp-zoom));
-    background-position: var(--bp-x) var(--bp-y);
-  }
+  .lib-item.error .lib-dot{background:var(--danger);}
+  .build-stage{min-width:0;display:flex;flex-direction:column;padding:16px 20px;-webkit-app-region:no-drag;position:relative;}
+  .build-canvas{--bp-zoom:1; --bp-x:0px; --bp-y:0px;
+    position:relative;flex:1;min-height:0;border-radius:var(--r-float);overflow:hidden;background-color:var(--bg);
+    /* Punktraster (PDF Seite 3), wandert mit Zoom/Verschieben (builder-view.js setzt die Variablen) */
+    background-image:radial-gradient(circle, rgba(236,232,225,.10) 1px, transparent 1.2px);
+    background-size:calc(24px * var(--bp-zoom)) calc(24px * var(--bp-zoom));
+    background-position:var(--bp-x) var(--bp-y);}
   .build-canvas .ruler{position:absolute;top:8px;left:0;right:0;height:10px;pointer-events:none;z-index:2;}
-  .build-canvas .ruler span{position:absolute;font:400 9px/1 'IBM Plex Mono',monospace;color:var(--text-muted);opacity:.55;}
+  .build-canvas .ruler span{position:absolute;font:400 9.5px/1 var(--font-mono);color:var(--text-faint);}
   #builder-network{position:absolute;inset:0;min-width:0;cursor:grab;touch-action:none;user-select:none;}
   #builder-network.panning{cursor:grabbing;}
   #builder-network.hand .lo-block{cursor:grab;}
-  /* ---------- Blueprint (Build-Modus ohne 3D, 2026-09-23) ----------
-     Blöcke und Verbindungen im Stil der Vorlage (.lo-block/.lo-links). */
   .bp-world{position:absolute;left:0;top:0;width:0;height:0;transform-origin:0 0;}
   .bp-links{position:absolute;left:0;top:0;overflow:visible;pointer-events:none;}
-  .bp-link{fill:none;stroke:rgba(246,241,231,.16);stroke-width:1.2;}
-  .bp-link.active{stroke:var(--accent);stroke-width:1.4;stroke-dasharray:3 5;opacity:.75;animation:bp-flow 1.2s linear infinite;}
-  .bp-link.error{stroke:#ff6e5a;stroke-dasharray:2 4;opacity:.7;}
+  .bp-link{fill:none;stroke:rgba(236,232,225,.16);stroke-width:1;}
+  .bp-link.active{stroke:var(--accent);stroke-width:1.2;stroke-dasharray:3 5;opacity:.8;animation:bp-flow 1.2s linear infinite;}
+  .bp-link.error{stroke:var(--danger);stroke-dasharray:2 4;opacity:.7;}
   .bp-link.hot{stroke:var(--accent);opacity:.9;}
   .bp-end{fill:var(--accent);opacity:.85;}
   @keyframes bp-flow{to{stroke-dashoffset:-16;}}
-  .lo-lane{position:absolute;font:600 10px/1 'IBM Plex Mono',monospace;letter-spacing:.14em;text-transform:uppercase;
-    color:var(--text-muted);opacity:.8;white-space:nowrap;}
-  .lo-block{position:absolute;box-sizing:border-box;border:1px solid rgba(234,232,227,.22);border-radius:8px;
-    background:rgba(19,19,22,.92);cursor:pointer;display:flex;flex-direction:column;justify-content:center;gap:6px;
-    padding:10px 12px 10px 14px;transition:border-color .15s, background .15s, opacity .2s;}
-  .lo-block:hover{border-color:rgba(234,232,227,.4);}
+  .lo-lane{position:absolute;font:400 10.5px/14px var(--font-mono);letter-spacing:.08em;text-transform:uppercase;color:var(--text-meta);white-space:nowrap;}
+  .lo-block{position:absolute;box-sizing:border-box;border:1px solid var(--line-card);border-radius:var(--r-card);background:var(--surface);
+    cursor:pointer;display:flex;flex-direction:column;justify-content:center;gap:5px;padding:10px 12px 10px 14px;
+    transition:border-color var(--t-hover) var(--ease), background var(--t-hover) var(--ease), opacity var(--t-ui) var(--ease);}
+  .lo-block:hover{border-color:var(--border);}
   .lo-block:focus-visible{outline:2px solid var(--accent);outline-offset:3px;}
-  .lo-block::before{content:"";position:absolute;left:0;top:10px;bottom:10px;width:2px;border-radius:2px;background:#5a5c68;}
+  .lo-block::before{content:"";position:absolute;left:0;top:10px;bottom:10px;width:2px;border-radius:2px;background:var(--text-faint);}
   .lo-block.agent::before{background:var(--accent);}
   .lo-block.service::before{background:var(--star);}
-  .lo-block.model::before{background:color-mix(in srgb, var(--accent) 45%, #fff);}
-  .lo-block.store::before{background:#bdb7ad;}
+  .lo-block.model::before{background:var(--accent-hi);}
+  .lo-block.store::before{background:var(--text-muted);}
   .lo-block.idle{opacity:.55;}
-  .lo-block.error{border-color:rgba(255,110,90,.6);}
-  .lo-block.dragging{opacity:.9;box-shadow:0 12px 30px rgba(0,0,0,.45);z-index:5;}
-  .lo-block.selected{border:1.5px dashed var(--accent);background:color-mix(in srgb, var(--accent) 14%, #131316);opacity:1;z-index:4;}
-  .lo-label{font:500 10px/1 'IBM Plex Mono',monospace;letter-spacing:.05em;text-transform:uppercase;color:var(--text-muted);
-    display:flex;align-items:center;gap:6px;}
-  .lo-title{font:500 12.5px/1.2 'IBM Plex Sans',sans-serif;color:var(--text);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+  .lo-block.error{border-color:color-mix(in srgb, var(--danger) 55%, transparent);}
+  .lo-block.dragging{opacity:.95;box-shadow:0 12px 30px rgba(0,0,0,.45);z-index:5;}
+  .lo-block.selected{border:1px dashed var(--accent);background:var(--surface-2);opacity:1;z-index:4;}
+  .lo-label{font:400 10.5px/14px var(--font-mono);letter-spacing:.04em;text-transform:uppercase;color:var(--text-meta);display:flex;align-items:center;gap:6px;}
+  .lo-title{font:400 13px/18px var(--font-sans);color:var(--text);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
   .lo-block .state-dot{width:6px;height:6px;}
-  .handle{position:absolute;width:8px;height:8px;background:var(--bg);border:1.5px solid var(--accent);border-radius:2px;box-sizing:border-box;}
-  .h-tl{top:-5px;left:-5px;}.h-tr{top:-5px;right:-5px;}.h-bl{bottom:-5px;left:-5px;}.h-br{bottom:-5px;right:-5px;}
-  .ai-badge{position:absolute;top:-10px;right:10px;background:var(--accent);color:#170d05;font:700 8.5px/1 'IBM Plex Mono',monospace;
-    letter-spacing:.05em;text-transform:uppercase;padding:3px 7px;border-radius:999px;}
-  .ai-badge.off{background:var(--surface-2);color:var(--text-muted);border:1px solid var(--border);}
+  .handle{position:absolute;width:7px;height:7px;background:var(--bg);border:1px solid var(--accent);border-radius:2px;box-sizing:border-box;}
+  .h-tl{top:-4px;left:-4px;}.h-tr{top:-4px;right:-4px;}.h-bl{bottom:-4px;left:-4px;}.h-br{bottom:-4px;right:-4px;}
+  .ai-badge{position:absolute;top:-10px;right:10px;background:var(--accent);color:#1A130D;font:400 10px/1 var(--font-mono);letter-spacing:.04em;
+    text-transform:uppercase;padding:3px 7px;border-radius:var(--r-chip);}
+  .ai-badge.off{background:var(--surface-2);color:var(--text-muted);border:1px solid var(--line-card);}
   @media (prefers-reduced-motion: reduce){ .bp-link.active{animation:none;} }
-  .build-hint{position:absolute;right:12px;bottom:10px;z-index:2;pointer-events:none;
-    font:400 9.5px/1 'IBM Plex Mono',monospace;letter-spacing:.04em;color:var(--text-muted);opacity:.6;}
-
-  /* ---------- schwebende Toolbar ---------- */
-  .build-toolbar-row{flex-shrink:0;display:flex;justify-content:center;margin-top:16px;}
-  .build-toolbar{display:inline-flex;align-items:center;gap:6px;background:var(--surface);border:1px solid var(--border);
-    border-radius:999px;padding:8px 10px;box-shadow:0 10px 30px rgba(0,0,0,.35);}
-  .tb-btn{all:unset;box-sizing:border-box;width:32px;height:32px;display:flex;align-items:center;justify-content:center;
-    border-radius:999px;color:var(--text-muted);cursor:pointer;}
+  .build-hint{position:absolute;right:12px;bottom:10px;z-index:2;pointer-events:none;font:400 10.5px/14px var(--font-mono);color:var(--text-faint);}
+  .build-toolbar-row{flex-shrink:0;display:flex;justify-content:center;margin-top:14px;}
+  .build-toolbar{display:inline-flex;align-items:center;gap:4px;background:color-mix(in srgb, var(--elevated) 92%, transparent);backdrop-filter:blur(16px);
+    border:1px solid var(--line-card);border-radius:var(--r-float);padding:6px 8px;box-shadow:0 10px 30px rgba(0,0,0,.35);}
+  .tb-btn{all:unset;box-sizing:border-box;width:32px;height:32px;display:flex;align-items:center;justify-content:center;border-radius:var(--r-chip);color:var(--text-faint);cursor:pointer;}
   .tb-btn:hover:not(:disabled){background:var(--surface-2);color:var(--text);}
   .tb-btn:focus-visible,.tb-zoom:focus-visible{outline:2px solid var(--accent);outline-offset:2px;}
   .tb-btn:disabled{opacity:.35;cursor:default;}
-  .tb-active{background:var(--accent-soft);color:var(--accent);}
-  .tb-active:hover:not(:disabled){background:var(--accent-soft);color:var(--accent);}
-  .tb-sep{width:1px;height:18px;background:var(--border);margin:0 2px;}
-  .tb-zoom{all:unset;box-sizing:border-box;cursor:pointer;font:500 11px/1 'IBM Plex Mono',monospace;color:var(--text-muted);
-    min-width:40px;text-align:center;padding:6px 2px;border-radius:6px;}
+  .tb-active{background:var(--surface-2);color:var(--text);}
+  .tb-active:hover:not(:disabled){background:var(--surface-2);color:var(--text);}
+  .tb-sep{width:1px;height:18px;background:var(--line-card);margin:0 4px;}
+  .tb-zoom{all:unset;box-sizing:border-box;cursor:pointer;font:400 11.5px/1 var(--font-mono);color:var(--text-muted);min-width:44px;text-align:center;padding:6px 2px;border-radius:var(--r-chip);}
   .tb-zoom:hover{color:var(--text);}
-  .tb-save{width:auto;padding:0 14px 0 10px;gap:7px;color:var(--text);}
-  .tb-save span{font:500 12px 'IBM Plex Sans',sans-serif;}
-  .tb-saved{font:400 10px 'IBM Plex Mono',monospace;color:var(--text-muted);margin-left:6px;padding-left:12px;
-    border-left:1px solid var(--border);white-space:nowrap;}
-  .tb-saved.err{color:#ffc0b4;}
-  .zoom-sym{font:500 15px/1 'IBM Plex Sans',sans-serif;}
-
-  /* ---------- Eigenschaften (rechts) ---------- */
-  #builder-inspector{overflow-y:auto;border-left:1px solid var(--border);padding:28px 22px;box-sizing:border-box;
-    color:var(--text);-webkit-app-region:no-drag;background:var(--surface);}
-  .insp-body{margin-top:20px;display:flex;flex-direction:column;gap:14px;}
-  .insp-empty{font:400 12px/1.5 'IBM Plex Sans',sans-serif;color:var(--text-muted);}
-  .insp-row{display:flex;justify-content:space-between;align-items:baseline;gap:12px;font:400 12px 'IBM Plex Sans',sans-serif;}
+  .tb-save{width:auto;padding:0 12px 0 10px;gap:7px;color:var(--text);}
+  .tb-save span{font:400 13px var(--font-sans);}
+  .tb-saved{font:400 10.5px var(--font-mono);color:var(--text-meta);margin-left:6px;padding-left:12px;border-left:1px solid var(--line-card);white-space:nowrap;}
+  .tb-saved.err{color:var(--danger);}
+  .zoom-sym{font:400 15px/1 var(--font-sans);}
+  #builder-inspector{overflow-y:auto;border-left:1px solid var(--line);padding:16px 20px;color:var(--text);-webkit-app-region:no-drag;background:var(--surface);}
+  .insp-body{margin-top:16px;display:flex;flex-direction:column;gap:14px;}
+  .insp-empty{font:400 13px/18px var(--font-sans);color:var(--text-muted);}
+  .insp-row{display:flex;justify-content:space-between;align-items:baseline;gap:12px;font:400 13px/18px var(--font-sans);}
   .insp-k{color:var(--text-muted);flex-shrink:0;}
-  .insp-v{color:var(--text);font-weight:500;text-align:right;overflow-wrap:anywhere;display:inline-flex;align-items:center;gap:6px;}
-  .insp-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px;padding:14px 0;border-top:1px solid var(--border);border-bottom:1px solid var(--border);}
+  .insp-v{color:var(--text);text-align:right;overflow-wrap:anywhere;display:inline-flex;align-items:center;gap:6px;}
+  .insp-grid{display:grid;grid-template-columns:1fr 1fr;gap:8px;padding:12px 0;border-top:1px solid var(--line);border-bottom:1px solid var(--line);}
   .insp-field{display:flex;flex-direction:column;gap:4px;min-width:0;}
-  .insp-field-k{font:500 9px/1 'IBM Plex Mono',monospace;letter-spacing:.08em;text-transform:uppercase;color:var(--text-muted);}
-  .insp-num{font:500 14px 'IBM Plex Mono',monospace;color:var(--text);background:var(--surface-2);
-    border:1px solid var(--border);border-radius:6px;padding:7px 9px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+  .insp-field-k{font:400 10.5px/14px var(--font-mono);letter-spacing:.08em;text-transform:uppercase;color:var(--text-meta);}
+  .insp-num{font:400 13px var(--font-mono);color:var(--text);background:var(--surface-2);border-radius:var(--r-chip);padding:7px 9px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
   .insp-config{display:flex;flex-direction:column;gap:9px;}
-  .insp-note{font:400 11px/1.5 'IBM Plex Sans',sans-serif;color:var(--text-muted);background:var(--surface-2);
-    border-left:2px solid var(--accent);padding:10px 12px;border-radius:0 6px 6px 0;}
-  #inspector-toggle-btn{all:unset;box-sizing:border-box;cursor:pointer;display:flex;align-items:center;justify-content:center;gap:8px;
-    width:100%;padding:9px 12px;border-radius:999px;border:1px solid var(--accent-line);background:var(--accent-soft);
-    color:var(--accent);font:500 12px/1 'IBM Plex Sans',sans-serif;letter-spacing:.02em;}
-  #inspector-toggle-btn:hover{background:color-mix(in srgb, var(--accent) 28%, transparent);}
+  .insp-note{font:400 12px/17px var(--font-sans);color:var(--text-muted);background:var(--surface-2);border-left:2px solid var(--accent);padding:10px 12px;border-radius:0 var(--r-chip) var(--r-chip) 0;}
+  #inspector-toggle-btn{all:unset;box-sizing:border-box;cursor:pointer;display:flex;align-items:center;justify-content:center;gap:8px;width:100%;padding:8px 12px;
+    border-radius:var(--r-chip);border:1px solid var(--accent-line);background:transparent;color:var(--accent-hi);font:400 13px/18px var(--font-sans);}
+  #inspector-toggle-btn:hover{background:var(--accent-soft);}
   #inspector-toggle-btn:focus-visible{outline:2px solid var(--accent);outline-offset:2px;}
-  #inspector-toggle-btn.off{border-color:var(--border);background:var(--surface-2);color:var(--text);}
+  #inspector-toggle-btn.off{border-color:var(--line-card);background:var(--surface-2);color:var(--text);}
   .insp-log{display:flex;flex-direction:column;gap:5px;}
-  .insp-log .panel-title{font-size:9.5px;margin-bottom:2px;}
-  .log-line{font:400 11px/1.4 'IBM Plex Mono',monospace;color:var(--text-muted);overflow-wrap:anywhere;}
-  .state-dot{width:7px;height:7px;border-radius:50%;background:#5a5c68;display:inline-block;}
-  .state-dot.active{background:#7fd6a8;box-shadow:0 0 6px rgba(127,214,168,.7);}
-  .state-dot.error{background:#ff6e5a;}
+  .insp-log .panel-title{margin-bottom:2px;}
+  .log-line{font:400 11px/16px var(--font-mono);color:var(--text-meta);overflow-wrap:anywhere;}
+  .state-dot{width:6px;height:6px;border-radius:50%;background:var(--text-faint);display:inline-block;}
+  .state-dot.active{background:var(--accent);}
+  .state-dot.error{background:var(--danger);}
+  /* Builder-Dock (PDF Seite 4, Zustand C): der Core dockt unten links an, 130 px, statisch */
+  #builder-core{position:absolute;left:28px;bottom:22px;width:130px;height:130px;pointer-events:none;z-index:3;}
+
+  /* ============================================================
+     BREAKPOINTS (PDF Seite 12, Fensterbreite in DIP; hud-layout.js setzt die Klassen):
+     ab 1600 beide Sidebars voll · 1280–1599 links kompakt · unter 1280 auch rechts kompakt (48 px),
+     die rechte öffnet sich bei Bedarf als Overlay mit 304 px und schließt mit Esc.
+     ============================================================ */
+  #panel.side-r-compact{--side-r:48px;}
+  .rr-toggle{display:none;}
+  #panel.side-r-compact .rr-toggle{display:flex;}
+  #panel.side-r-compact:not(.rr-open) .rail-right > :not(.rr-head){display:none;}
+  #panel.side-r-compact:not(.rr-open) .rr-head{padding:0;justify-content:center;}
+  #panel.side-r-compact:not(.rr-open) .rr-head .panel-title{display:none;}
+  #panel.side-r-compact.rr-open .rail-right{position:absolute;right:0;top:0;bottom:0;width:304px;z-index:7;
+    background:color-mix(in srgb, var(--elevated) 96%, transparent);backdrop-filter:blur(16px);box-shadow:-16px 0 36px rgba(0,0,0,.38);}
+  #panel.side-r-compact #builder-layout{grid-template-columns:minmax(0,1fr) 304px;}
+  #panel.side-r-compact #builder-sidebar{display:none;}
+
+  /* Reduzierte Bewegung (Windows „Animationseffekte“ aus): Zustandswechsel nur als kurze Überblendung (120 ms),
+     keine Staffelung, keine Dauer-Animation; der Core zeigt ein Standbild (core.js). */
+  @media (prefers-reduced-motion: reduce){
+    #panel *, #panel *::before, #panel *::after{transition-duration:120ms !important;transition-delay:0ms !important;
+      animation-duration:1ms !important;animation-iteration-count:1 !important;}
+  }
+
+/* Anhang D.8: Kurztour — Untertitel-Leiste oben über der Bühne (nicht über dem Chat), Hervorhebung der Stelle */
+.tour-bar { position: fixed; left: 50%; top: 60px; transform: translateX(-50%); z-index: 50; display: flex;
+  align-items: center; gap: 12px; max-width: min(720px, calc(100vw - 32px)); padding: 10px 14px;
+  background: var(--elevated, #29251F); border: 1px solid var(--border); border-radius: 10px; color: var(--text);
+  font-size: 14px; line-height: 1.45; box-shadow: 0 8px 24px rgba(0,0,0,.35); }
+.tour-bar .tour-count { font-family: var(--font-mono, monospace); color: var(--text-muted); font-size: 12px; flex: none; }
+.tour-bar .tour-text { flex: 1; }
+.tour-bar.waiting .tour-count { color: var(--accent); }
+.tour-bar .tour-skip { flex: none; background: transparent; color: var(--text-muted); border: 1px solid var(--border);
+  border-radius: 6px; padding: 4px 10px; font: inherit; cursor: pointer; }
+.tour-bar .tour-skip:hover, .tour-bar .tour-skip:focus-visible { color: var(--text); border-color: var(--accent); }
+.tour-highlight { outline: 2px solid var(--accent); outline-offset: 4px; border-radius: 10px; }
+/* Anhang D.6 Stufe 2: Layout-Erweiterung an festen Stellen (layout.js setzt nur diese Klassen) */
+#panel.layout-no-right{--side-r:0px;}
+#panel.layout-no-right .rail-right{display:none !important;}
+#panel.layout-no-right #builder-layout{grid-template-columns:220px minmax(0,1fr);}
+.rr-sec.layout-hidden{display:none !important;}
+#panel.layout-dense{font-size:13px;line-height:19px;}
+#panel.layout-dense .rr-sec{padding:2px 16px 8px;}
+#panel.layout-dense .rr-h{height:30px;}
+#panel.layout-dense .rr-body{gap:5px;}
+#panel.layout-dense .rail-btn{padding-top:4px;padding-bottom:4px;}
+#panel.layout-font-system{--font-sans:'Segoe UI',system-ui,sans-serif;}
 </style>
 </head>
 <body>
   <div id="panel">
-    <!-- Persistente Kopfzeile — bleibt in Core UND Build sichtbar (siehe
-         .top-bar-Kommentar oben in <style>), damit der Core/Build-
-         Umschalter immer erreichbar ist. -->
+    <!-- TOPBAR — bleibt in Stage UND Build sichtbar, damit der Umschalter immer erreichbar ist. -->
     <div class="top-bar">
       <div class="top-bar-left">
-        <div class="mode-switch">
-          <button class="mode-tab" id="mode-core-btn" type="button">Core</button>
-          <button class="mode-tab" id="builder-link" type="button" title="Builder öffnen (Win+B)">Build</button>
+        <div class="brand" aria-label="Trinity Core">
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true">
+            <ellipse cx="12" cy="12" rx="9" ry="4.2" transform="rotate(-28 12 12)"></ellipse>
+            <ellipse cx="12" cy="12" rx="9" ry="4.2" transform="rotate(32 12 12)" opacity=".6"></ellipse>
+            <circle cx="12" cy="12" r="1.6" fill="currentColor" stroke="none"></circle>
+          </svg>
+          <span>Trinity</span><span class="brand-sub">Core</span>
         </div>
-        <button id="calibrate-btn" type="button" title="Misst 5 Sekunden lang die Umgebungsgeräusche und stellt die Mikrofon-Empfindlichkeit automatisch ein">MIKROFON KALIBRIEREN</button>
+        <span class="tb-divider" aria-hidden="true"></span>
+        <div class="mode-switch">
+          <button class="mode-tab" id="mode-core-btn" type="button">Stage</button>
+          <button class="mode-tab" id="builder-link" type="button" title="Builder öffnen (Alt+B)">Build</button>
+        </div>
+        <div class="voice-pill" id="voice-pill" title="Sprachzustand (Win+J startet eine Aufnahme)">
+          <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="9" y="3.5" width="6" height="11" rx="3"></rect><path d="M6 11a6 6 0 0 0 12 0M12 17v3.4"></path></svg>
+          <span class="voice-bars" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>
+          <span class="voice-dot"></span><span id="state-label">IDLE</span>
+        </div>
+        <span class="mode-label meta" id="mode-label">Ambient</span>
       </div>
       <div class="top-bar-right">
-        <div class="voice-pill" id="voice-pill"><span class="voice-dot"></span><span id="state-label">IDLE</span></div>
-        <div id="conn" class="disconnected">VERBINDE...</div>
+        <button id="calibrate-btn" type="button" title="Misst 5 Sekunden lang die Umgebungsgeräusche und stellt die Mikrofon-Empfindlichkeit automatisch ein">MIKROFON KALIBRIEREN</button>
+        <span class="tb-stat" id="stat-model" hidden><b>Ollama</b><span id="stat-model-value"></span></span>
+        <span class="tb-stat" id="stat-vault" hidden><b>Vault</b><span id="stat-vault-value"></span></span>
+        <span class="tb-stat"><b>Backend</b><span id="conn" class="disconnected">VERBINDE...</span></span>
+        <!-- Zieldatei 11.6: Standby bzw. Schlaf in der Kopfzeile (panel-sleep.js) -->
+        <span class="tb-stat" id="stat-cycle" role="status" title="Tageszyklus — Details im Panel Schlaf" hidden><b>Trinity</b><span id="stat-cycle-value"></span></span>
+        <!-- Zieldatei 6.4: dauerhaft sichtbar, solange der Entwicklermodus an ist (dev-mode.js) -->
+        <span class="tb-stat tb-devmode" id="stat-devmode" role="status" title="Trinity darf den eigenen Kern ändern — ausschalten im Panel Settings" hidden><b>Entwicklermodus</b><span id="stat-devmode-value"></span></span>
+        <span class="tb-clock" id="tb-clock" aria-label="Uhrzeit"></span>
       </div>
     </div>
 
     <div class="content-area">
-      <!-- LEFT RAIL: system navigation. 2026-09-23 (Aufgabe 1): jeder Button
-           öffnet über `data-panel` ein Seiten-Panel (panels.js + panel-*.js) —
-           Identity/Settings/Memory/Meldungen/Models/Connections/Skills/Ziele sprechen
-           per WebSocket mit dem Backend, Privacy zeigt ein "Kommt bald"-Panel. -->
-      <aside class="rail">
-        <div class="rail-logo" aria-hidden="true">
-          <svg viewBox="0 0 32 32" width="24" height="24" fill="none">
-            <ellipse cx="16" cy="16" rx="14" ry="6" stroke="var(--accent)" stroke-width="1.3" transform="rotate(-18 16 16)"></ellipse>
-            <ellipse cx="16" cy="16" rx="14" ry="6" stroke="var(--text-muted)" stroke-width="1.3" transform="rotate(35 16 16)" opacity=".55"></ellipse>
-            <circle cx="16" cy="16" r="3.1" fill="var(--text)"></circle>
-          </svg>
-        </div>
+      <!-- LINKE SIDEBAR: jeder Eintrag öffnet über `data-panel` ein Seiten-Panel (panels.js + panel-*.js). -->
+      <aside class="rail" id="rail-left">
+        <div class="rail-group meta">System</div>
         <nav class="rail-nav" aria-label="System">
-          <button class="rail-btn" type="button" data-panel="identity" aria-pressed="false">
-            <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="12" cy="8.2" r="3.4"></circle><path d="M5 20c0-4 3.2-6.4 7-6.4S19 16 19 20"></path></svg>
-            <span>Identity</span>
+          <button class="rail-btn" type="button" data-panel="identity" aria-pressed="false" title="Identity">
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.4"><circle cx="12" cy="8.2" r="3.4"></circle><path d="M5 20c0-4 3.2-6.4 7-6.4S19 16 19 20"></path></svg>
+            <span class="rail-label">Identity</span>
           </button>
-          <button class="rail-btn" type="button" data-panel="settings" aria-pressed="false">
-            <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><line x1="4" y1="7" x2="20" y2="7"></line><circle cx="9" cy="7" r="2"></circle><line x1="4" y1="12" x2="20" y2="12"></line><circle cx="16" cy="12" r="2"></circle><line x1="4" y1="17" x2="20" y2="17"></line><circle cx="11" cy="17" r="2"></circle></svg>
-            <span>Settings</span>
+          <button class="rail-btn" type="button" data-panel="settings" aria-pressed="false" title="Settings">
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"><line x1="4" y1="7" x2="20" y2="7"></line><circle cx="9" cy="7" r="2"></circle><line x1="4" y1="12" x2="20" y2="12"></line><circle cx="16" cy="12" r="2"></circle><line x1="4" y1="17" x2="20" y2="17"></line><circle cx="11" cy="17" r="2"></circle></svg>
+            <span class="rail-label">Settings</span>
           </button>
-          <button class="rail-btn" type="button" data-panel="memory" aria-pressed="false">
-            <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.6"><ellipse cx="12" cy="6" rx="7" ry="2.6"></ellipse><path d="M5 6v5c0 1.4 3.1 2.6 7 2.6s7-1.2 7-2.6V6"></path><path d="M5 11v5c0 1.4 3.1 2.6 7 2.6s7-1.2 7-2.6v-5"></path></svg>
-            <span>Memory</span>
+          <button class="rail-btn" type="button" data-panel="memory" aria-pressed="false" title="Memory">
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"><path d="M12 3.5 3.5 8 12 12.5 20.5 8z"></path><path d="M3.5 12 12 16.5 20.5 12"></path><path d="M3.5 16 12 20.5 20.5 16"></path></svg>
+            <span class="rail-label">Memory</span>
           </button>
-          <button class="rail-btn" type="button" data-panel="skills" aria-pressed="false" id="skills-btn">
-            <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><path d="M2.5 9.2 12 4.8l9.5 4.4-9.5 4.4z"></path><path d="M6.4 11.1v4.4c1.5 1.4 3.4 2.1 5.6 2.1s4.1-.7 5.6-2.1v-4.4"></path><path d="M21.5 9.2v5"></path></svg>
-            <span>Skills</span>
+          <button class="rail-btn" type="button" data-panel="connect" aria-pressed="false" title="Connections">
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.4"><circle cx="6" cy="6" r="2.2"></circle><circle cx="18" cy="6" r="2.2"></circle><circle cx="12" cy="18" r="2.2"></circle><path d="M7.4 7.8 10.8 16M16.6 7.8 13.2 16M8.2 6h7.6"></path></svg>
+            <span class="rail-label">Connections</span>
+          </button>
+          <button class="rail-btn" type="button" data-panel="models" aria-pressed="false" id="models-btn" title="Models">
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"><path d="M12 3 20 7.5v9L12 21 4 16.5v-9z"></path><path d="M4 7.5 12 12l8-4.5M12 12v9"></path></svg>
+            <span class="rail-label">Models</span>
+          </button>
+          <button class="rail-btn" type="button" data-panel="privacy" aria-pressed="false" title="Privacy">
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"><path d="M12 3 19 6v5.5c0 4.4-3 7.8-7 9.5-4-1.7-7-5.1-7-9.5V6z"></path></svg>
+            <span class="rail-label">Privacy</span>
+          </button>
+        </nav>
+        <div class="rail-group meta">Workspace</div>
+        <nav class="rail-nav" aria-label="Workspace">
+          <!-- Anhang E.1 (2026-11-13): Workspace = der Build-Mode (app.js openBuilderMode), kein Seiten-Panel -->
+          <button class="rail-btn" type="button" id="workspace-btn" aria-pressed="false" title="Workspace (Alt+B)">
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"><rect x="3.5" y="4.5" width="17" height="15" rx="1.5"></rect><path d="M3.5 9h17M9 9v10.5"></path></svg>
+            <span class="rail-label">Workspace</span>
+          </button>
+          <button class="rail-btn" type="button" data-panel="discover" aria-pressed="false" id="discover-btn" title="Entdecken">
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"><circle cx="12" cy="12" r="8"></circle><path d="m15 9-2 4-4 2 2-4z"></path></svg>
+            <span class="rail-label">Entdecken</span>
+          </button>
+          <button class="rail-btn" type="button" data-panel="skills" aria-pressed="false" id="skills-btn" title="Skills">
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"><path d="M13 3 5 13.5h6L10 21l8-10.5h-6z"></path></svg>
+            <span class="rail-label">Skills</span>
             <span class="rail-dot" id="skills-learning-dot" hidden></span>
           </button>
-          <button class="rail-btn" type="button" data-panel="goals" aria-pressed="false" id="goals-btn">
-            <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="12" cy="12" r="8"></circle><circle cx="12" cy="12" r="4.4"></circle><circle cx="12" cy="12" r="1.2" fill="currentColor"></circle><path d="M17.5 6.5 21 3M18 3h3v3"></path></svg>
-            <span>Ziele</span>
+          <button class="rail-btn" type="button" data-panel="goals" aria-pressed="false" id="goals-btn" title="Ziele">
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.4"><circle cx="12" cy="12" r="8"></circle><path d="M12 7.5V12l3 2"></path></svg>
+            <span class="rail-label">Ziele</span>
             <span class="rail-dot" id="goals-pending-dot" hidden></span>
           </button>
-          <button class="rail-btn" type="button" data-panel="connect" aria-pressed="false">
-            <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="5" cy="6" r="2.1"></circle><circle cx="19" cy="6" r="2.1"></circle><circle cx="12" cy="18" r="2.1"></circle><path d="M6.8 7.2 10.4 16.2M17.2 7.2 13.6 16.2M7 6h10"></path></svg>
-            <span>Connections</span>
+          <button class="rail-btn" type="button" data-panel="sleep" aria-pressed="false" id="sleep-btn" title="Schlaf">
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"><path d="M19 14.5A7.5 7.5 0 0 1 9.5 5a7.5 7.5 0 1 0 9.5 9.5z"></path></svg>
+            <span class="rail-label">Schlaf</span>
           </button>
-          <button class="rail-btn" type="button" data-panel="models" aria-pressed="false">
-            <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="4" y="9" width="11" height="11" rx="1.6"></rect><path d="M8 9V6.6A1.6 1.6 0 0 1 9.6 5H18a1.6 1.6 0 0 1 1.6 1.6V16a1.6 1.6 0 0 1-1.6 1.6h-2.4"></path></svg>
-            <span>Models</span>
+          <button class="rail-btn" type="button" data-panel="wallet" aria-pressed="false" id="wallet-btn" title="Wallet">
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"><path d="M4 7h14a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H4z"></path><path d="M4 7l11-3v3"></path><circle cx="16" cy="13" r="1.2"></circle></svg>
+            <span class="rail-label">Wallet</span>
           </button>
-          <button class="rail-btn" type="button" data-panel="privacy" aria-pressed="false">
-            <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="5" y="11" width="14" height="9" rx="1.8"></rect><path d="M8 11V8a4 4 0 0 1 8 0v3"></path></svg>
-            <span>Privacy</span>
+          <button class="rail-btn" type="button" data-panel="extensions" aria-pressed="false" id="addons-btn" title="Add-ons">
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"><path d="M5 8h3.2a2 2 0 1 1 3.6 0H15v3.2a2 2 0 1 1 0 3.6V19H5z"></path></svg>
+            <span class="rail-label">Add-ons</span>
+          </button>
+          <button class="rail-btn rail-alert" type="button" id="meldungen-btn" data-panel="notices" aria-pressed="false" title="Meldungen">
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"><path d="M5 6h14M5 12h14M5 18h9"></path></svg>
+            <span class="rail-label">Meldungen</span>
+            <span class="alert-badge" id="meldungen-badge" hidden>0</span>
           </button>
         </nav>
         <div class="rail-spacer"></div>
-        <div class="rail-alerts">
-          <button class="rail-btn rail-alert" type="button" id="meldungen-btn" data-panel="notices" aria-pressed="false">
-            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M6 10a6 6 0 0 1 12 0c0 4 1.4 5.6 1.4 5.6H4.6S6 14 6 10Z"></path><path d="M10 18.6a2 2 0 0 0 4 0"></path></svg>
-            <span class="alert-badge" id="meldungen-badge" hidden>0</span>
-            <span>Meldungen</span>
+        <div class="rail-footer">
+          <button class="rail-btn" type="button" id="rail-compact-btn" aria-pressed="false" title="Seitenleiste kompakt">
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.4"><rect x="4" y="5" width="16" height="14" rx="2"></rect><path d="M9.5 5v14M14 10l-2 2 2 2"></path></svg>
+            <span class="rail-label">Kompakt</span>
           </button>
+          <div class="rail-user" title="Betriebsmodell und Version">
+            <span class="rail-avatar" id="user-avatar" aria-hidden="true">T</span>
+            <div class="rail-user-text">
+              <div class="rail-user-name" id="user-name">Trinity</div>
+              <div class="rail-user-meta" id="user-meta">lokal</div>
+            </div>
+          </div>
         </div>
       </aside>
 
-      <!-- Seiten-Panel der linken Leiste (Inhalt baut panels.js per DOM auf,
-           nie per innerHTML). -->
-      <section id="side-panel" role="dialog" aria-modal="false" aria-labelledby="side-panel-title" hidden>
+      <!-- Seiten-Panel der linken Sidebar (Inhalt baut panels.js per DOM auf, nie per innerHTML). -->
+      <section id="side-panel" role="dialog" aria-modal="false" aria-labelledby="side-panel-title" tabindex="-1" hidden>
         <div class="sp-head">
           <div class="sp-grow">
             <div class="sp-title" id="side-panel-title"></div>
@@ -735,7 +860,7 @@
       <div class="mode-stack">
     <div id="chat-view">
 
-      <!-- CENTER: Sternensystem (Gehirn/Hand/Stimme + echte Dateien) -->
+      <!-- STAGE: Core in der Mitte, Unterhaltung wächst von unten -->
       <main class="stage">
         <div class="stars stars-far" aria-hidden="true"></div>
         <div class="stars stars-near" aria-hidden="true"></div>
@@ -748,43 +873,97 @@
           <button class="action-btn" id="banner-action" type="button" hidden>Neustart</button>
         </div>
 
-        <div class="orbit-wrap">
-          <div class="orbit-stage" id="orbit-stage">
-            <div class="system" id="star-system"></div>
-          </div>
-          <div class="stage-caption" id="stage-caption">Gehirn · Hand · Stimme — Module aus trinity/ im Orbit · Hover für Pfade</div>
-        </div>
+        <!-- 2026-10-31: Aufgaben-Leiste (task-bar.js) + Details zur angeklickten Aufgabe -->
+        <div id="task-bar" role="status" aria-live="polite" aria-label="Hintergrund-Aufgaben" hidden></div>
+        <section id="task-details" role="dialog" aria-label="Details zur Aufgabe" hidden></section>
 
+        <div class="core-wrap" id="core-wrap" aria-hidden="true"><canvas id="core-canvas"></canvas></div>
+        <div class="stage-spacer"></div>
+
+        <div class="chat-head" id="chat-head">
+          <span class="meta" id="chat-head-label">Unterhaltung</span>
+          <button class="chat-chip" id="chat-collapse" type="button" title="Verlauf einklappen">Verlauf einklappen <kbd>Esc</kbd></button>
+        </div>
         <div id="transcript"></div>
+        <button class="chat-chip" id="chat-resume" type="button" hidden>Unterhaltung fortsetzen</button>
 
         <div class="chat-bar-row">
-          <div class="chat-bar">
-            <span class="chat-mic" aria-hidden="true">
-              <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="9" y="3.5" width="6" height="11" rx="3"></rect><path d="M6 11a6 6 0 0 0 12 0M12 17v3.4M9 20.4h6"></path></svg>
-            </span>
-            <label for="text-input" class="sr-only">Nachricht an Trinity</label>
-            <input id="text-input" type="text" placeholder="Frag Trinity etwas …" autocomplete="off" />
-            <button id="send-btn" type="button" aria-label="Senden">
-              <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 12h15M13 6l6 6-6 6"></path></svg>
-            </button>
+          <div class="chat-bar" id="composer">
+            <div class="attach-bar" id="attach-bar" hidden aria-label="Angehängte Dateien"></div>
+            <div class="chat-row">
+              <button id="attach-btn" type="button" aria-label="Datei anhängen" title="Datei anhängen (oder hierher ziehen, Strg+V)">
+                <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="M12 5v14M5 12h14"></path></svg>
+              </button>
+              <label for="text-input" class="sr-only">Nachricht an Trinity</label>
+              <textarea id="text-input" rows="1" placeholder="Frag Trinity – oder sprich einfach" autocomplete="off" spellcheck="true"></textarea>
+              <span class="kbd-hint" aria-hidden="true">Ctrl Space</span>
+              <input id="attach-input" type="file" multiple hidden />
+              <button id="mic-btn" type="button" aria-pressed="false" aria-label="Mikrofon stumm schalten" title="Mikrofon an: Trinity hört zu. Klicken schaltet das Mikrofon stumm (Win+J nimmt weiter auf).">
+                <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><rect x="9" y="3.5" width="6" height="11" rx="3"></rect><path d="M6 11a6 6 0 0 0 12 0M12 17v3.4M9 20.4h6"></path><path class="mute-slash" d="M4.5 4.5l15 15"></path></svg>
+              </button>
+              <button id="voice-btn" type="button" aria-pressed="false" aria-label="Stimme stumm schalten" title="Stimme an: Trinity spricht die Antworten. Klicken zeigt Antworten nur als Text.">
+                <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9.5h3.5L12 5.5v13l-4.5-4H4z"></path><path d="M15.5 9.2a4 4 0 0 1 0 5.6M18 6.8a7.4 7.4 0 0 1 0 10.4"></path><path class="mute-slash" d="M4.5 4.5l15 15"></path></svg>
+              </button>
+              <button id="send-btn" type="button" aria-label="Senden">
+                <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5M6 11l6-6 6 6"></path></svg>
+              </button>
+            </div>
           </div>
         </div>
       </main>
 
-      <!-- RIGHT RAIL: relevant now (echte Daten aus dashboard_data, siehe app.js renderRelevantNow) -->
-      <aside class="rail rail-right">
-        <span class="panel-title">Relevant Now</span>
-        <div class="rn-list" id="rn-list"></div>
+      <!-- RECHTE SIDEBAR: echte Daten (dashboard_data, Meldungen, Aufgaben, graph_state), siehe hud-layout.js -->
+      <aside class="rail rail-right" id="rail-right">
+        <div class="rr-head">
+          <span class="panel-title" id="rr-title">System</span>
+          <button class="rr-toggle" id="rr-toggle" type="button" aria-label="Seitenleiste öffnen oder schließen" aria-expanded="false" title="Seitenleiste">
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.4"><rect x="4" y="5" width="16" height="14" rx="2"></rect><path d="M14.5 5v14"></path></svg>
+          </button>
+        </div>
+        <section class="rr-sec" data-sec="relevant">
+          <button class="rr-h" type="button"><span class="meta">Relevant now</span><span class="rr-count" id="rr-count-relevant"></span></button>
+          <div class="rr-body"><div class="rn-list" id="rn-list"></div></div>
+        </section>
+        <section class="rr-sec" data-sec="conversation" hidden>
+          <button class="rr-h" type="button"><span class="meta">Unterhaltung</span><span class="rr-count" id="rr-conv-since"></span></button>
+          <div class="rr-body" id="rr-conversation"></div>
+        </section>
+        <section class="rr-sec" data-sec="activity">
+          <button class="rr-h" type="button"><span class="meta">Activity</span><span class="rr-count">heute</span></button>
+          <div class="rr-body" id="rr-activity"><div class="rr-empty">Noch nichts passiert.</div></div>
+        </section>
+        <section class="rr-sec" data-sec="memory">
+          <button class="rr-h" type="button"><span class="meta">Memory</span><span class="rr-count" id="rr-count-memory"></span></button>
+          <div class="rr-body" id="rr-memory"><div class="rr-empty">Noch nichts Neues gemerkt.</div></div>
+        </section>
+        <section class="rr-sec" data-sec="models">
+          <button class="rr-h" type="button"><span class="meta">Models</span><span class="rr-count" id="rr-count-models"></span></button>
+          <div class="rr-body" id="rr-models"><div class="rr-empty">Noch keine Antwort.</div></div>
+        </section>
+        <section class="rr-sec" data-sec="selfdev" hidden>
+          <button class="rr-h" type="button"><span class="meta">Self-Development</span><span class="rr-count hot" id="rr-count-selfdev"></span></button>
+          <div class="rr-body" id="rr-selfdev"></div>
+        </section>
+        <div class="rail-spacer"></div>
+        <button class="rr-notices" id="rr-notices" type="button" title="Meldungen öffnen">
+          <span class="meta">Notifications</span><span class="rr-count" id="rr-count-notices">0 · leise</span>
+        </button>
       </aside>
     </div>
 
-    <!-- BUILD — Vorlage infos/dashboard-design/Build.dc.html. Funktion in
-         builder-view.js (Blueprint in #builder-network, graph_state,
-         Toggles, Positions-Speicherung); keine eigene Titelleiste mehr. -->
+    <!-- BUILD — Funktion in builder-view.js (Blueprint in #builder-network, graph_state, Toggles, Positions-Speicherung). -->
     <div id="builder-view" hidden>
+      <!-- Workspace (Anhang E.6): Reiter und Module baut workspace-view.js; Builder bleibt #builder-layout -->
+      <div id="ws-bar" role="tablist" aria-label="Workspace-Module"></div>
+      <div id="ws-banner" role="status" aria-live="polite" hidden>
+        <span id="ws-banner-text"></span>
+        <button class="action-btn" id="ws-banner-back" type="button">Zurück</button>
+      </div>
+      <div id="ws-modules"></div>
       <div id="builder-layout">
         <aside id="builder-sidebar" aria-label="Bibliothek"></aside>
         <main class="build-stage">
+          <canvas id="builder-core" aria-hidden="true"></canvas>
           <div class="build-canvas" id="builder-canvas">
             <div class="ruler" id="builder-ruler" aria-hidden="true"></div>
             <div id="builder-network" role="application" aria-label="Blueprint: Trinitys Bausteine und Verbindungen">
@@ -797,10 +976,10 @@
           <div class="build-toolbar-row">
             <div class="build-toolbar" id="builder-toolbar" role="toolbar" aria-label="Builder-Werkzeuge">
               <button class="tb-btn" id="tb-undo" type="button" aria-label="Rückgängig" title="Rückgängig (Strg+Z)" disabled>
-                <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M7 7 3.5 10.5 7 14"></path><path d="M3.5 10.5H14a6 6 0 1 1 0 12H9"></path></svg>
+                <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M7 7 3.5 10.5 7 14"></path><path d="M3.5 10.5H14a6 6 0 1 1 0 12H9"></path></svg>
               </button>
               <button class="tb-btn" id="tb-redo" type="button" aria-label="Wiederholen" title="Wiederholen (Strg+Y)" disabled>
-                <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M17 7l3.5 3.5L17 14"></path><path d="M20.5 10.5H10a6 6 0 1 0 0 12h5"></path></svg>
+                <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M17 7l3.5 3.5L17 14"></path><path d="M20.5 10.5H10a6 6 0 1 0 0 12h5"></path></svg>
               </button>
               <span class="tb-sep"></span>
               <button class="tb-btn" id="tb-zoom-out" type="button" aria-label="Verkleinern" title="Verkleinern"><span class="zoom-sym">−</span></button>
@@ -808,11 +987,11 @@
               <button class="tb-btn" id="tb-zoom-in" type="button" aria-label="Vergrößern" title="Vergrößern"><span class="zoom-sym">+</span></button>
               <span class="tb-sep"></span>
               <button class="tb-btn" id="tb-pan" type="button" aria-label="Verschieben" aria-pressed="false" title="Verschieben: Ansicht bewegen, auch wenn der Zeiger auf einem Block liegt">
-                <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v16M4 12h16"></path><path d="M9 7l3-3 3 3M9 17l3 3 3-3M7 9l-3 3 3 3M17 9l3 3-3 3"></path></svg>
+                <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v16M4 12h16"></path><path d="M9 7l3-3 3 3M9 17l3 3 3-3M7 9l-3 3 3 3M17 9l3 3-3 3"></path></svg>
               </button>
               <span class="tb-sep"></span>
               <button class="tb-btn tb-save" id="tb-save" type="button" aria-label="Layout speichern" title="Alle Knoten-Positionen speichern (Strg+S)">
-                <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v10M8 10l4 4 4-4"></path><path d="M4.5 16v3a1.5 1.5 0 0 0 1.5 1.5h12a1.5 1.5 0 0 0 1.5-1.5v-3"></path></svg>
+                <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v10M8 10l4 4 4-4"></path><path d="M4.5 16v3a1.5 1.5 0 0 0 1.5 1.5h12a1.5 1.5 0 0 0 1.5-1.5v-3"></path></svg>
                 <span>Speichern</span>
               </button>
               <span class="tb-saved" id="tb-saved" role="status">Noch nicht gespeichert</span>
@@ -820,7 +999,7 @@
           </div>
         </main>
         <aside id="builder-inspector" class="empty" aria-label="Eigenschaften">
-          <span class="panel-title">Eigenschaften</span>
+          <span class="panel-title">Inspector</span>
           <div class="insp-body" id="builder-inspector-body">
             <div class="insp-empty">Block auf der Canvas oder in der Bibliothek auswählen.</div>
           </div>
@@ -842,17 +1021,32 @@
   </div>
 
   <script src="waveform.js"></script>
-  <script src="orb.js"></script>
   <script src="answer-meta.js"></script>
+  <script src="task-bar.js"></script>
+  <script src="attachments.js"></script>
   <script src="connection-state.js"></script>
   <script src="onboarding-view.js"></script>
+  <script src="tour-view.js"></script>
   <script src="builder-view.js"></script>
-  <script src="star-system.js"></script>
+  <script src="projection-view.js"></script>
+  <script src="workspace-view.js"></script>
+  <script src="keyboard-nav.js"></script>
   <script src="panels.js"></script>
   <script src="panel-models.js"></script>
   <script src="panel-connect.js"></script>
   <script src="panel-skills.js"></script>
   <script src="panel-goals.js"></script>
+  <script src="panel-wallet.js"></script>
+  <script src="panel-sleep.js"></script>
+  <script src="panel-languages.js"></script>
+  <script src="panel-junior.js"></script>
+  <script src="panel-extensions.js"></script>
+  <script src="panel-discover.js"></script>
+  <script src="appearance.js"></script>
+  <script src="layout.js"></script>
+  <script src="dev-mode.js"></script>
+  <script src="hud-layout.js"></script>
+  <script src="core.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

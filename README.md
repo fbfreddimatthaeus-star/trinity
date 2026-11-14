@@ -4,6 +4,29 @@ Trinity ist dein persönlicher KI-Assistent für Windows: Du sprichst oder schre
 
 > **Beta-Version.** Trinity ist noch in Entwicklung. Wenn etwas nicht klappt, schau in den Abschnitt [Häufige Probleme](#häufige-probleme) — und sag uns bitte, was passiert ist. **Beta-Tester:** Bitte geh den [Testplan](BETA_TESTPLAN.md) durch — er sagt dir Schritt für Schritt, was du ausprobieren sollst und was passieren muss.
 
+## Installation mit der Setup-Datei (ohne Python und Node.js)
+
+Der einfachste Weg, so wie Kunden Trinity bekommen:
+
+1. **Doppelklick auf `Trinity-Setup-<Datum>.exe`** (ca. 2,5 GB). Die Datei ist noch nicht signiert: Zeigt Windows „Der Computer wurde durch Windows geschützt“, klicke auf **„Weitere Informationen“ → „Trotzdem ausführen“**.
+2. Admin-Rechte braucht es nicht. Trinity landet in `%LOCALAPPDATA%\Programs\Trinity`, mit Eintrag im Startmenü und auf Wunsch auf dem Desktop. Die Installation braucht ca. 4 GB Platz.
+3. Mit dabei sind ein eigenes Python mit allen Kern-Paketen, die Oberfläche, die Stimmen für Deutsch (Kerstin) und Englisch, die Spracherkennung und der Browser für die Recherche. Python und Node.js musst du nicht installieren.
+4. Am Ende „Trinity jetzt starten“. Es öffnet sich direkt Trinitys Fenster, ohne Konsolenfenster, und beim ersten Mal der **Einrichtungsassistent** (siehe [Erster Start](#erster-start)). Fehlt Ollama, installiert der Assistent es auf Knopfdruck und lädt das Sprachmodell.
+
+- **Beenden:** im Infobereich (Symbol unten rechts) „Beenden“. Das beendet auch den Hintergrund-Teil.
+- **Zweites Trinity auf demselben PC:** Läuft schon ein Trinity (zum Beispiel aus dem Entwickler-Ordner), vorher beenden. Beide nutzen dieselben Ports (8765, 8090, 8766). Die geschützten Schlüssel trennt jede Installation selbst.
+- **Terminal:** Das Häkchen „Befehl trinity in jedem Terminal“ (Standard an) macht das [Coding im Terminal](#coding-im-terminal-trinity) überall verfügbar.
+- **Optionale Pakete:** Im Setup gibt es zwei Häkchen (Standard aus), die während der Installation laden: die englische kokoro-Stimme (ca. 350 MB) und die Video-Analyse (ca. 100 MB). Nachholen: das Setup erneut ausführen und das Häkchen setzen. XTTS und die Bild-Generierung bietet das Setup nicht an, weil ihre Lizenzen nur eingeschränkt kommerziell nutzbar sind.
+- **Aktualisieren:** das neue Setup über die alte Installation laufen lassen. Einstellungen, Schlüssel, Erweiterungen, Logs und der Gedächtnis-Ordner bleiben.
+  - Mit Update-Adresse: Unter **Settings → Update-Adresse** trägst du die HTTPS-Adresse einer `latest.json` ein (die legt `tools\make_setup.py` neben jede Setup-Datei; hochladen musst du beide selbst, zum Beispiel auf einen eigenen Server).
+  - Dann zeigt **Settings → Updates** neue Versionen an; nach deiner Bestätigung lädt Trinity das Setup, prüft die SHA-256 und startet es. `update.bat` macht dasselbe im Terminal.
+  - Die `latest.json` ist signiert. Trinity nimmt nur an, was mit dem Schlüssel des Bauenden unterschrieben ist (`tools\make_setup.py` braucht dafür `trinity-build\update-signing-key.pem`, der nie ins Repo gehört).
+- **Deinstallieren:** Windows-Einstellungen → Apps → Trinity. Die Deinstallation fragt, ob Einstellungen, Schlüssel, Erweiterungen und Logs mit gelöscht werden sollen (Standard: nein). Den Gedächtnis-Ordner löscht sie nie.
+- **Selbstentwicklung:** Sie braucht Git. Unter **Settings → Selbstentwicklung** lädt „Git laden“ es nach deiner Bestätigung von Git for Windows (ca. 40 MB, Prüfsumme und Signatur werden geprüft). Danach wird der Programmordner ein lokales Git-Repo, und Selbstentwicklung und Rückroll laufen wie im Entwickler-Ordner.
+- **Dashboard:** Die erste Anmeldung (PIN oder Passkey) richtest du am PC mit Trinity unter http://localhost:8090 ein, nicht vom Handy.
+
+Die Setup-Datei baut `tools\make_setup.py` auf einem eingerichteten Trinity (siehe unten, braucht Inno Setup 6).
+
 ## Voraussetzungen
 
 | Was | Wofür | Download |
@@ -33,20 +56,74 @@ Außerdem hilfreich: ca. **10 GB freier Arbeitsspeicher** für das Standard-Mode
 
 1. **Doppelklick auf `start-trinity.bat`.** Es öffnen sich zwei Fenster:
    - **Trinity Backend** — läuft im Hintergrund. Bitte offen lassen (hier siehst du Fehlermeldungen).
-   - **Trinity Oberfläche** — startet Trinitys Fenster. Solange Trinity noch hochfährt (auf einem schnellen PC wenige Sekunden, beim allerersten Start und auf langsameren Rechnern gern eine halbe Minute), zeigt es eine leuchtende Kugel und „Trinity startet...“. Sobald die Verbindung steht, verschwindet der Ladebildschirm von selbst.
-2. Beim allerersten Start erscheint der **Einrichtungsassistent** mit vier kurzen Schritten:
-   1. **Claude API Key** — *optional*. Ohne Key läuft Trinity nur lokal. Mit Key kann Trinity zusätzlich auf Claude ausweichen (z. B. wenn Ollama nicht läuft). Den Key bekommst du unter [console.anthropic.com](https://console.anthropic.com/settings/keys).
-   2. **Mikrofon** — wähle dein Mikrofon (im Zweifel „Standard“).
-   3. **Gedächtnis-Ordner** — hier speichert Trinity, was sie über dich lernt (Vorschlag: `C:\trinity-vault`).
-   4. **Sprachausgabe** — Windows-Stimme (schnell) oder XTTS (natürlicher, aber langsam ohne Grafikkarte).
-3. Nach „Fertig“ startet Trinity kurz neu und öffnet ihr Fenster. Ab dann: einfach reden oder unten im Fenster tippen.
-4. **Trinity begrüßt dich — einmalig.** Sie sagt kurz „Hey, ich bin Trinity …“ und zeigt im Chat eine Übersicht: **Voice, Builder, Dashboard, Vision** — jeweils mit grünem Punkt (läuft) oder grauem Punkt (läuft nicht) und einer kurzen Erklärung, warum. Ein grauer Punkt ist kein Fehler, sondern nur ehrlich: zum Beispiel „Vision — LLaVA nicht installiert“. Die Begrüßung kommt nur beim ersten Start und wird danach nicht wiederholt.
+   - **Trinity Oberfläche** — startet Trinitys Fenster. Solange Trinity noch hochfährt (auf einem schnellen PC wenige Sekunden, beim allerersten Start und auf langsameren Rechnern gern eine halbe Minute), zeigt es den Trinity-Core (eine feine Linien-Struktur) und „Trinity startet...“. Sobald die Verbindung steht, verschwindet der Ladebildschirm von selbst.
+2. Beim allerersten Start erscheint der **Einrichtungsassistent** mit sieben kurzen Schritten:
+   1. **Willkommen** — kurz, was Trinity speichert (Knopf zum Datenschutzhinweis), und das Häkchen „Ich bin mindestens 18 Jahre alt.“ (eine Selbstauskunft, Trinity prüft das Alter nicht).
+   2. **Hardware & Betriebsmodell** — Trinity erkennt Grafikkarte und Arbeitsspeicher und empfiehlt passende lokale Modelle. Fehlt eins, lädst du es mit „Laden“ (nur auf Knopfdruck, Ollama muss laufen). Fehlt Ollama ganz, lädt **„Ollama installieren“** den offiziellen Installer von ollama.com (ca. 1,7 GB, erst nach deiner Bestätigung) und startet ihn. Danach wählst du das Betriebsmodell:
+      - **Lokal** (Standard, vorgewählt): alles bleibt auf dem PC.
+      - **Gemischt**: zusätzlich Cloud-Anbieter mit deinem Schlüssel, durch die Datenschleuse.
+      - **Cloudbasiert**: für PCs ohne passende Grafikkarte.
+   3. **Wie soll Trinity mit dir reden?** — du oder Sie, locker oder sachlich, kurz oder ausführlich, Humor an oder aus, optional dein Vorname. Trinity merkt sich das als Verhaltens-Erweiterung (später im Panel „Add-ons“ änderbar).
+   4. **Aussehen** — vier Farbvoreinstellungen, eigene Akzentfarbe, Schriftgröße und Kontrast. Gilt für alle Trinity-Fenster, auch Display und Shell.
+   5. **Mikrofon** — wähle dein Mikrofon (im Zweifel „Standard“) und prüfe es mit „Mikrofon testen“: Trinity schreibt auf, was sie verstanden hat.
+   6. **Sprachausgabe** — Standard ist eine natürliche deutsche Stimme (Piper: Kerstin weiblich, Thorsten männlich; `install.bat` lädt Kerstin, ca. 67 MB, Thorsten lädst du hier per Knopf). Alternativ die Windows-Stimme (springt auch ein, wenn Piper einmal nicht geht) oder XTTS (natürlich, aber langsam ohne Grafikkarte). Dazu eine weibliche oder männliche Stimme für englische Antworten, Tempo und Tonhöhe (Tonhöhe nur bei der Windows-Stimme); „Probe sprechen“ spielt alles vor. Tempo und Tonhöhe kannst du später auch im Panel „Settings“ ändern.
+   7. **Cloud-Schlüssel** — *optional*, nur für Gemischt/Cloudbasiert: Groq, Gemini, OpenRouter, Claude. Je Schlüssel gibt es „Testen“ und einen Link zum Besorgen. Die Schlüssel liegen danach geschützt in der Windows-Anmeldeinformationsverwaltung („Trinity/…“), nie im Klartext in einer Datei.
 
-**Bedienung:** Trinity hört dauerhaft zu, ein Wake-Word ist nicht nötig. Mit **Win+J** holst du Trinitys Fenster nach vorn. Schließt du das Fenster, läuft Trinity im Infobereich (Symbol unten rechts) weiter; ein Klick auf das Symbol blendet das Fenster ein und aus. Im Rechtsklick-Menü findest du **„Einrichtung öffnen…“**, falls du später etwas ändern willst, und **„Beenden“**.
+   Den Gedächtnis-Ordner (`C:\trinity-vault`, dort speichert Trinity, was sie über dich lernt) legt Trinity selbst an. Ändern kannst du ihn über „Einrichtung öffnen…“.
+3. Nach „Fertig“ startet Trinity kurz neu und öffnet ihr Fenster. Ab dann: einfach reden oder unten im Fenster tippen.
+4. **Trinity begrüßt dich — einmalig.** Sie sagt kurz „Hey, ich bin Trinity …“ und zeigt im Chat eine Übersicht: **Voice, Builder, Dashboard, Vision** — jeweils mit grünem Punkt (läuft) oder grauem Punkt (läuft nicht) und einer kurzen Erklärung, warum. Ein grauer Punkt ist kein Fehler, sondern nur ehrlich: zum Beispiel „Vision — aus, einschalten im Panel Settings unter „Bild-Analyse““. Die Begrüßung kommt nur beim ersten Start und wird danach nicht wiederholt.
+5. **Kurztour — einmalig, gut eineinhalb Minuten.** Trinity zeigt die wichtigsten Stellen, du sagst selbst etwas und öffnest einmal den Rechner. Untertitel laufen mit, **„Überspringen“** ist immer sichtbar. Abschalten lässt sie sich mit `"tour": {"enabled": false}` in `config\settings.json`.
+
+**Bedienung:** Trinity hört dauerhaft zu, ein Wake-Word ist nicht nötig. Mit **Win+J** holst du Trinitys Fenster nach vorn. Schließt du das Fenster, läuft Trinity im Infobereich (Symbol unten rechts) weiter; ein Klick auf das Symbol blendet das Fenster ein und aus. Im Rechtsklick-Menü findest du **„Einrichtung öffnen…“**, falls du später etwas ändern willst, und **„Beenden“**. Links in der Leiste zeigt **„Entdecken“** kurze Vorführungen (Kurztour, Hintergrund-Aufgaben, Builder, Display, Add-ons, Recherche, Datenschleuse) — jede nur, wenn du auf „Zeig's mir“ klickst. Die Anordnung stellst du im Panel **Settings** unter „Rechte Spalte“, „Breite rechte Spalte“, „Dichte“, „Schrift“ und den Abschnitten ein; sie wirkt sofort und erscheint unter **Add-ons** als Layout-Erweiterung, die du dort auch abschalten kannst.
 
 **Mikrofon zu leise oder zu empfindlich?** Klicke oben links im Trinity-Fenster auf **„MIKROFON KALIBRIEREN“**. Sei dabei 5 Sekunden lang still — Trinity misst die Umgebungsgeräusche und stellt die Empfindlichkeit selbst ein (du musst nichts in Dateien ändern). Das Ergebnis bleibt auch nach einem Neustart erhalten. Reagiert Trinity 30 Sekunden lang nicht auf dich, erscheint der Hinweis „Wake-Word nicht erkannt? Versuche Win+J oder erhöhe die Mikrofon-Lautstärke.“ mit demselben Knopf direkt darunter.
 
 Zum Beenden: „Beenden“ im Infobereich-Menü wählen und das Fenster **Trinity Backend** schließen.
+
+**Entwicklermodus:** Die Selbstentwicklung legt normalerweise nur Erweiterungen an. Eine Fehlerbehebung am eigenen Programmkern schlägt Trinity nur im Entwicklermodus vor. Du schaltest ihn im Panel **Settings → Entwicklermodus** ein: Warnung lesen, den angezeigten Satz eintippen und einen Zeitraum wählen (30 Minuten bis 4 Stunden). Solange er an ist, steht oben rechts „Entwicklermodus noch … min“. Er endet von selbst oder mit „Ausschalten“. Jede Änderung braucht weiter deine Genehmigung per Telegram.
+
+## Coding im Terminal (`trinity`)
+
+Im Projektordner `trinity` tippen. Das öffnet eine Sitzung, in der du Trinity Fragen zum Code stellst oder Aufgaben gibst. Ein einzelner Auftrag geht direkt: `trinity "schreib Tests für utils.py"`. Trinity muss dafür laufen.
+
+- **Wer arbeitet:** Trinitys Orchestrator nimmt den Auftrag an und teilt ihn in Schritte. Jeder Schritt bekommt eine Rolle: *Erklären* liest und antwortet, *Ändern* ändert Dateien und führt Befehle aus, *Prüfen* bewertet das Ergebnis. Am Ende antwortet dir der Orchestrator.
+- **Modelle je Rolle:** frei einstellbar, lokal und Cloud gemischt, als Kette. Fällt das erste Modell aus, übernimmt das nächste.
+  - Anzeigen: `trinity --rollen`.
+  - Ändern: `trinity --rolle aendern "ollama:qwen2.5-coder:14b,openrouter:poolside/laguna-s-2.1:free"`.
+  - Standard ist lokal: `qwen2.5-coder:14b` (laden mit `ollama pull qwen2.5-coder:14b`, ca. 9 GB), sonst `qwen2.5:7b`.
+- **Was Trinity darf:**
+  - Beim ersten Mal in einem Ordner fragt `trinity`, ob er freigegeben wird (nur lesen oder lesen und ändern) und ob Cloud-Modelle Inhalte daraus sehen dürfen (Standard: nein).
+  - Lesen ist im freigegebenen Ordner frei. Jede Änderung zeigt einen Diff und fragt `[j/N]`, jeder Befehl ebenso. Ohne „j“ passiert nichts.
+  - Nie: Dateien außerhalb des Ordners, Geheimnis-Dateien (`.env`, Schlüssel), `git push`.
+- **In der Sitzung:** Die Antwort läuft live mit. `/undo` nimmt die letzte Änderung zurück, `/rollen` zeigt die Modelle, `/zugriff` die Freigaben, `/exit` beendet. Trinity merkt sich je Ordner die letzten Aufträge, auch nach einem neuen Terminal; `/neu` vergisst sie.
+- **Freigaben verwalten:** im Panel **Settings → Dateizugriff** (Ändern und Cloud je Ordner an/aus, entziehen) oder mit `trinity --zugriff`, `trinity --freigeben [--aendern] [--cloud]`, `trinity --entziehen`.
+- **Abschalten:** `"code_agent": {"enabled": false}` in `config\settings.json`.
+
+## Aktualisieren und Deinstallieren
+
+- **Aktualisieren:** Trinity beenden und `update.bat` starten. Mit `update.bat /check` siehst du nur, ob es etwas Neues gibt.
+  - Dein Gedächtnis, `config\settings.json`, die geschützten Schlüssel und deine Erweiterungen bleiben unberührt.
+  - Wurde am Programm selbst etwas geändert (von Hand oder durch Trinitys Selbstentwicklung), bricht das Update ab und zeigt die Dateien. Nichts wird still überschrieben.
+- **Deinstallieren:** Trinity beenden und `uninstall.bat` starten.
+  - Es entfernt die Programmteile (Python-Umgebung, Oberfläche, Sprachmodelle).
+  - Einstellungen, Schlüssel, Erweiterungen, Logs und den Gedächtnis-Ordner löscht es nur, wenn du es einzeln mit „j“ bestätigst.
+  - `uninstall.bat /dry` zeigt vorher, was passieren würde.
+  - Python, Node.js, Ollama und die Ollama-Modelle bleiben installiert.
+
+## Portable (USB-Stick, Mini-PC)
+
+- **Bauen:** auf deinem installierten Trinity `make_portable.bat E:\trinity-portable` ausführen. Der Zielordner muss neu oder leer sein.
+  - Mit dabei: das Programm, ein eigenes Python mit allen Paketen, die Oberfläche und die Sprachmodelle. Insgesamt sind das etwa 4 GB.
+  - Nie mit dabei: deine `settings.json`, Logs, dein Gedächtnis, dein Vault und deine Schlüssel. Die Instanz bekommt einen eigenen, leeren Vault im Unterordner `vault`.
+- **Starten:** auf dem Ziel-PC `start-portable.bat` im Ordner ausführen. Eine Installation ist nicht nötig. Für das lokale Sprachmodell muss dort Ollama installiert sein.
+- **Schlüssel:** mit `portable-keys.bat` eintragen.
+  - Sie liegen verschlüsselt in `config\keys.enc`.
+  - Beim ersten Mal legst du eine Passphrase fest. Trinity speichert sie nie.
+  - Beim Start fragt das Fenster „Trinity Backend“ danach. Leer lassen startet ohne Cloud-Schlüssel.
+  - Die Oberfläche nimmt in einer Portable-Instanz keine Schlüssel an.
+  - Cloud-Schlüssel wirken nur im Betriebsmodell Gemischt oder Cloud (Einrichtung).
+- **Pfade:** liegt der Vault im Instanzordner, steht er relativ in `settings.json`. Ein wechselnder Laufwerksbuchstabe stört dann nicht.
+- **Entfernen:** den Ordner löschen.
 
 ## Häufige Probleme
 
@@ -65,7 +142,7 @@ Trinity schreibt „Kein Mikrofon erkannt“ in den Chat und sagt es zusätzlich
 Das KI-Modell fehlt noch. In der Eingabeaufforderung `ollama pull qwen2.5:14b` ausführen. Trinity bemerkt es von selbst, ein Neustart ist nicht nötig.
 
 **„Ollama nicht erreichbar“**
-Ollama ist nicht gestartet. Starte **Ollama** über das Startmenü. Sobald es läuft, meldet Trinity sich von selbst — ein Neustart ist nicht nötig. Solange nutzt Trinity Claude, *falls* du einen API Key eingegeben hast.
+Ollama ist nicht gestartet oder hängt. Trinity versucht dann selbst, Ollama neu zu starten (Meldung „Ich starte es neu“). Klappt das nicht, starte **Ollama** über das Startmenü. Sobald es läuft, meldet Trinity sich von selbst — ein Neustart ist nicht nötig. Ist Ollama gar nicht installiert, sagt Trinity das und verweist auf „Ollama installieren“ in der Einrichtung. Solange nutzt Trinity Claude, *falls* du einen API Key eingegeben hast.
 
 **„Das lokale Modell braucht länger als erwartet — ich wechsle auf Claude.“**
 Das lokale Modell hat nicht innerhalb von 40 Sekunden geantwortet. Trinity sagt dir, wie es weitergeht: Mit Claude API Key springt Claude ein, ohne Key steht dort „Claude ist nicht eingerichtet — bitte versuch es gleich nochmal“. Meist liegt es daran, dass das Modell gerade erst geladen wird (siehe nächster Punkt).
@@ -78,6 +155,7 @@ Das eingestellte Tagesbudget für Claude ist aufgebraucht. Trinity arbeitet mit 
 
 **Kosten anderer Cloud-Anbieter (OpenAI, Gemini, Groq …)**
 Trinity zählt deren Tokens immer mit, kennt aber ihre Preise nicht (sie ändern sich, Gratis-Kontingente kosten nichts). Wer Kosten sehen will, trägt die Preise des Anbieters (US-Dollar je 1 Million Tokens) in `config\settings.json` unter `budget` → `prices` ein, z.B. `"prices": {"gemini": {"input_per_m": 0.3, "output_per_m": 2.5}, "openai/gpt-4o": {"input_per_m": 2.5, "output_per_m": 10}}` („anbieter/modell“ gilt vor „anbieter“). Dann erscheinen die Kosten im Wochenbericht, zählen ins Tagesbudget, und ist es aufgebraucht, pausiert auch dieser Anbieter bis morgen.
+Das Gratis-Kontingent von Gemini ist ein Tageslimit je Modell (z.B. 20 Anfragen). Meldet Google, dass es aufgebraucht ist, fragt Trinity dieses Modell bis zum Reset (Mitternacht Pazifikzeit = 9:00 Uhr bei uns) nicht mehr an und antwortet lokal; das Models-Panel zeigt dann „Tageslimit — Pause bis 09:00“. Speichern im Models-Panel (z.B. nach einem Tarifwechsel) hebt die Pause sofort auf.
 
 **Die erste Antwort dauert sehr lange**
 Beim ersten Mal (und nach längerer Pause) muss das Modell erst geladen werden — das kann bis zu einer Minute dauern. Auch die Spracherkennung lädt beim allerersten Sprechen einmalig ca. 1,5 GB herunter. Danach geht es deutlich schneller.
@@ -94,13 +172,42 @@ Führe die Datei per **Doppelklick** aus, oder tippe `.\install.bat` (mit Punkt 
 ## Was Trinity kann
 
 - **Sprache:** Trinity hört dauerhaft zu, antwortet laut und lässt sich beim Sprechen unterbrechen — du kannst auch einfach „Hey Trinity, wer bist du?“ sagen.
-- **Chat:** Du kannst Trinity im Fenster alles fragen, sie merkt sich Wichtiges über dich, schreibt Code und erledigt Kleinigkeiten am PC („Öffne Notepad“, „Wechsle zu …“, „Schließe Notepad“). Unter jeder Antwort steht klein, **welches Modell** geantwortet hat (`qwen2.5:14b · lokal` oder `claude-sonnet · API`) und **wie lang** die Antwort etwa war (`~240 Tokens`; fährst du mit der Maus darüber, siehst du zusätzlich, wie viele Tokens Frage und Gedächtnis dazu beigesteuert haben). Beides lässt sich in `config\settings.json` unter `ui` mit `show_model_label` und `show_token_count` ausschalten.
-- **Apps öffnen und schließen:** „Öffne den Browser“ startet den Browser, den du in `config\settings.json` unter `apps` → `browser` eingetragen hast (Name wie `edge` oder voller Pfad zur `.exe`). Ohne Eintrag nimmt Trinity **Chrome, sonst Brave, sonst Edge**. Webadressen („Öffne github.com“) gehen an deinen Standard-Browser — außer du hast `apps.browser` gesetzt. Bekannte Seiten gehen auch ohne Adresse („Mach YouTube auf“, „Öffne Netflix“); ein Name ohne Adresse, den Trinity nicht kennt, wird zu einer Websuche (DuckDuckGo, eine andere Suchmaschine unter `apps` → `search_url`, z. B. `https://www.google.com/search?q={query}`). „Schließe Chrome“ bittet die Fenster **höflich** zum Schließen (wie das ✕) und sagt dir ehrlich, was passiert ist: geschlossen, läuft gar nicht, oder noch offen, weil die App zum Beispiel nachfragt, ob du speichern willst. Trinity beendet nie ein Programm mit Gewalt und lässt Windows-Oberfläche, Eingabeaufforderungen und sich selbst in Ruhe.
-- **Builder:** Mit **Win+B** (falls das nicht klappt: **Alt+B**) zeigt Trinity als Bauplan, aus welchen Teilen sie besteht und was gerade arbeitet — Blöcke lassen sich verschieben, Dienste an- und abschalten.
+- **Chat:** Du kannst Trinity im Fenster alles fragen, sie merkt sich Wichtiges über dich, schreibt Code und erledigt Kleinigkeiten am PC („Öffne Notepad“, „Wechsle zu …“, „Schließe Notepad“). Unter jeder Antwort steht klein, **welches Modell** geantwortet hat (`qwen2.5:14b · lokal` oder `claude-sonnet · API`) und **wie lang** die Antwort etwa war (`~240 Tokens`; fährst du mit der Maus darüber, siehst du zusätzlich, wie viele Tokens Frage und Gedächtnis dazu beigesteuert haben). Beides schaltest du im Panel **Settings** (linke Leiste) aus.
+- **Apps öffnen und schließen:** „Öffne den Browser“ startet den Browser, den du im Panel **Settings** unter „Browser“ eingetragen hast (Name wie `edge` oder voller Pfad zur `.exe`). Ohne Eintrag nimmt Trinity **Chrome, sonst Brave, sonst Edge**. Webadressen („Öffne github.com“) gehen an deinen Standard-Browser — außer du hast `apps.browser` gesetzt. Bekannte Seiten gehen auch ohne Adresse („Mach YouTube auf“, „Öffne Netflix“); ein Name ohne Adresse, den Trinity nicht kennt, wird zu einer Websuche (DuckDuckGo, eine andere Suchmaschine unter `apps` → `search_url`, z. B. `https://www.google.com/search?q={query}`). „Schließe Chrome“ bittet die Fenster **höflich** zum Schließen (wie das ✕) und sagt dir ehrlich, was passiert ist: geschlossen, läuft gar nicht, oder noch offen, weil die App zum Beispiel nachfragt, ob du speichern willst. Trinity beendet nie ein Programm mit Gewalt und lässt Windows-Oberfläche, Eingabeaufforderungen und sich selbst in Ruhe.
+- **Dateien einfügen:** Klick auf die **Büroklammer 📎** neben dem Eingabefeld, zieh Dateien ins Fenster oder füge sie mit **Strg+V** ein (bis zu 3 Dateien, je höchstens 20 MB). Dann deine Frage tippen („Was ist der dritte Punkt?“) oder einfach senden, dann fasst Trinity die Datei zusammen. Trinity liest Text- und Code-Dateien, **PDF, Word (.docx), Excel (.xlsx), PowerPoint (.pptx)**, **Bilder** und **Audio-Dateien** (die schreibt sie lokal mit). Eingescannte PDFs ohne Text liest sie per Texterkennung über Gemini; Summen in Tabellen rechnet sie genau aus, statt zu schätzen. Auch im Dashboard (und damit vom Handy) gibt es die 📎-Taste. Kleine Dateien bleiben auf deinem PC, das lokale Modell liest sie. Große Dateien und Bilder gehen bereinigt zu **Gemini** (ohne Schlüssel, Pfade und Gedächtnis). Die Datei bleibt ein paar Fragen lang im Gespräch, angezeigt als „im Gespräch“ über dem Eingabefeld; mit ✕ nimmst du sie heraus. In Chatverlauf und Logs steht nur der Dateiname, nie der Inhalt. Video, Archive (.zip), Programme und alte Office-Formate (.doc, .xls) liest Trinity nicht und sagt dir das. Einstellungen: `config\settings.json` unter `attachments`.
+- **Builder:** Mit **Alt+B** (oder dem Tab „Build“ oben) zeigt Trinity als Bauplan, aus welchen Teilen sie besteht und was gerade arbeitet — Blöcke lassen sich verschieben, Dienste an- und abschalten.
 - **Dashboard:** Im Browser unter [http://localhost:8090](http://localhost:8090) siehst du Status und kannst mit Trinity schreiben — standardmäßig nur an diesem PC.
 - **Langzeit-Ziele:** „Neues Ziel: in einem Jahr einen Halbmarathon laufen“ — Trinity zerlegt das Ziel in Teilziele, prüft es regelmäßig im Hintergrund und schlägt dir jeweils **einen** konkreten nächsten Schritt vor (Recherche, Lernen, Notiz oder Aufgabe). Umgesetzt wird nur, was du genehmigst — im Ziele-Panel (linke Leiste), per Telegram-Knopf oder mit „genehmige den Vorschlag“. Die Ziele liegen im Obsidian-Vault unter `Ziele\`; Teilziele kannst du dort auch direkt abhaken. Findet eine Recherche keine passende Quelle, steht in der Notiz offen „Keine Quellen gefunden — nur Einschätzung“ statt erfundener Belege.
 - **Gründlich nachdenken:** „Denk gründlich nach: Wärmepumpe oder Pellets?“ — mehrere Modelle arbeiten zusammen (eins plant, eins antwortet, eins prüft). Das dauert ein, zwei Minuten; Trinity meldet sich mit dem Ergebnis. Die angezeigte Note vergibt das prüfende Modell — sie senkt das Fehlerrisiko, ist aber keine Garantie. Stehen Zahlen in der Frage, rechnet ein zweiter Prüfdurchgang jede Zahl der Antwort nach und schickt sie bei einem Fehler zur Überarbeitung (abschaltbar mit `fugu.ensemble.number_check: false`); bei wichtigen Rechnungen trotzdem selbst nachrechnen.
+- **Erweiterungen (Panel „Add-ons“ in der linken Leiste):** Kleine Ergänzungen ohne eigenen Code, je ein Ordner unter `extensions\<id>\` mit einer `manifest.json`.
+  - Drei Arten: **Aussehen** (`theme.json`, Farben der Oberfläche), **Verhalten** (`profile.md`, ein kurzer Stil-Hinweis für lokale Antworten, höchstens 600 Zeichen) und **Skill** (`skill.json`, Stichwörter plus feste Antwort oder Vorlage für das lokale Modell).
+  - Vor dem Aktivieren zeigt das Panel Beschreibung, Herkunft und Rechte. Netz- und Datenzugriffe gibt es nicht.
+  - Ändert sich eine Erweiterung, ist sie aus, bis du sie neu freigibst. Löschen verschiebt sie nach `extensions\.trash\`.
+  - Eingebaute Befehle gehen immer vor. Abschalten: `extensions.enabled: false` oder der Schalter im Settings-Panel.
+
+  Beispiel für einen Skill (`extensions\kaffee\manifest.json` plus `skill.json`):
+
+  ```json
+  {"id": "kaffee", "name": "Kaffeepause", "version": "1.0.0", "origin": "self", "type": "skill",
+   "description": "Erinnert an die Pause", "permissions": ["intent.keywords"], "data_access": [], "network": [], "depends": []}
+  ```
+  ```json
+  {"keywords": ["kaffeepause"], "answer": "Zeit für einen Kaffee — fünf Minuten weg vom Bildschirm."}
+  ```
+
+  Mit `"prompt": "… {text} …"` statt `"answer"` antwortet das lokale Modell mit der Vorlage. Dafür braucht der Skill zusätzlich das Recht `"model.local"`.
+  Mit `"action": "research"` oder `"action": "weather"` (optional `"query": "… {text} …"`) nutzt ein Skill Trinitys Recherche oder Wetterdienst. Das braucht das Recht `"service.research"` bzw. `"service.weather"`. Nach außen geht dann nur die Suchfrage bzw. der Ort.
 - **Trinity lernt, welches Modell wofür am besten ist:** Unter jeder Antwort kannst du mit 👍/👎 bewerten. Daraus (und aus Korrekturen wie „nein, das stimmt nicht“) lernt ein kleiner Router, welches Modell welche Art Frage am besten beantwortet. Er beobachtet zunächst nur („Schatten“-Modus); im Models-Panel siehst du, was er gelernt hat, und kannst ihn aktiv schalten.
+- **Eigenes Wallet für Aufgaben, die Geld kosten** (im Standard aus, nur ab 18): Links **„Wallet“** → „Wallet anlegen“. Die 12 Wiederherstellungs-Wörter erscheinen **nur einmal** — schreib sie auf Papier. Aufladen machst du selbst: USDC (Netz Base) an die angezeigte Adresse, für Überweisungen etwas ETH für Gebühren.
+  - **Vor jeder Zahlung fragt Trinity** (Hinweis mit „Ja“/„Nein“ im Chat und in Telegram). Ohne Antwort wird nicht gezahlt.
+  - **Ohne Rückfrage** nur aus einem **Budget**, das du einem Ziel gibst (Panel „Ziele“ → „Budget setzen“, oder im Chat „Neues Ziel: …, du darfst dafür bis 10 € ausgeben“ und dann bestätigen), nur an **freigegebene Empfänger** und innerhalb deiner **Grenzen** (Vorgabe 5 € je Zahlung, 20 € am Tag, 50 € im Monat, änderbar). Jede Zahlung meldet Trinity sofort.
+  - **Wege:** Dienste mit Bezahl-Schnittstelle (x402, z. B. bezahlte Quellen bei der Recherche), „Zahle 2 USDC an 0x… für …“, und mit deiner eigenen virtuellen Karte aus der Bank-App (Limit dort einstellen) „Kaufe https://shop.de/kasse für 12,50 € für …“ — nur auf freigegebenen Shops, die Bestätigung machst du in der Bank-App. Sonst bereitet Trinity den Kauf nur vor.
+  - **„Wallet sperren“** im Panel stoppt alle Zahlungen sofort.
+- **Tageszyklus — arbeiten, Standby, schlafen:** Nach 15 Minuten ohne Nutzung geht Trinity in den Standby: Sie entlädt die Modelle (spart Strom und Grafikspeicher) und prüft alle 15 Minuten einmal alles (Modell-Dienst, Gedächtnis-Ordner, Speicherplatz, Arbeitsspeicher, Schlüsselspeicher). Ein Problem meldet sie einmal. Höchstens einmal am Tag schläft sie: nachts zwischen 2 und 5 Uhr nach 30 Minuten Ruhe, sonst nach 3 Stunden ohne Nutzung, oder wenn du „Geh schlafen“ sagst. Im Schlaf geht sie, nur lokal, ihre Fakten durch: Doppeltes fliegt raus, Veraltetes korrigiert sie, aber nur mit einem wörtlichen Beleg aus euren Gesprächen. Dazu notiert sie, wo sie danebenlag, und neue Schlüsse als „Einschätzung“ (nie als Fakt). Den Bericht findest du im Panel **„Schlaf“** und im Gedächtnis-Ordner unter `Schlaf/`; jede Korrektur lässt sich dort einzeln zurücknehmen. Jede Eingabe weckt sie sofort.
+- **Erinnerung an frühere Tage:** Fragst du „Was hatten wir letzte Woche über … gesagt?“, sucht Trinity in den früheren Sitzungen und Notizen deines Gedächtnisses und nennt das Datum. Die Suche läuft auf diesem PC mit dem kleinen Modell `qwen3-embedding:0.6b` (0,6 GB, im Panel **Models** unter „Gedächtnis-Suche lokal“ laden). Dasselbe Modell braucht Trinity, um ihren eigenen Code zu kennen.
+- **Weitere Sprachen:** Unter **Settings → Sprachen und Stimmen …** wählst du, in welchen Sprachen Trinity dich erkennt und antwortet (gesprochen und getippt), und lädst dazu je Sprache eine lokale Stimme (ca. 67 MB). Es gibt 32 Sprachen, von Albanisch bis Vietnamesisch, alle mit Stimmen, die auch kommerziell genutzt werden dürfen. Ohne geladene Stimme antwortet Trinity in der Sprache als Text. Weniger gewählte Sprachen heißt weniger Verwechslungen bei kurzen Sätzen.
+- **Junior-Modus (unter 18):** Wer im Setup „jünger als 18“ wählt, bekommt Trinity mit Schutzregeln und ohne Wallet, Entwicklermodus und Selbstentwicklung. Unter 16 braucht es die Einwilligung eines Elternteils und eine Eltern-PIN. Unter **Settings → Junior-Modus …** wählen Eltern mit der PIN die Module (Bilder, Erweiterungen, Recherche) und sehen eine Nutzungsübersicht mit Zahlen, nie mit Gesprächen. Das Alter ist eine Selbstauskunft, und der Modus ist noch nicht rechtlich und fachlich geprüft.
+- **Erweiterung auf Wunsch:** „Bau dir eine Erweiterung, die mir bei ‚Goldpreis‘ den aktuellen Goldpreis sucht“ — Trinity entwirft daraus einen Skill aus festen Bausteinen (Recherche, Wetter, Text nach Anleitung, feste Antwort), prüft ihn und legt ihn dir zur Genehmigung vor. PC-Steuerung und eigener Programmcode gehen so nicht.
 
 ## Was noch nicht geht
 
@@ -108,6 +215,12 @@ Führe die Datei per **Doppelklick** aus, oder tippe `.\install.bat` (mit Punkt 
 - **Dashboard-Login per Fingerabdruck:** funktioniert nur an diesem PC (localhost), nicht vom Handy. Vom Handy nur mit PIN — und nur, wenn du den Zugriff im Netzwerk bewusst freischaltest.
 - **E-Mail (Gmail) und Tagesbriefing:** noch nicht eingerichtet.
 - Trinity läuft nur unter **Windows**.
+
+## Datenschutz und Lizenzen
+
+- **`DATENSCHUTZ.md`** sagt, welche Daten auf deinem PC liegen und was wann an wen geht. Es ist ein Entwurf, noch nicht rechtlich geprüft.
+- **`THIRD_PARTY_NOTICES.md`** listet die Lizenzen aller mitgelieferten Pakete, Modelle und Schriften.
+- Die Lizenz von Trinity selbst ist noch nicht festgelegt.
 
 ## Für Fortgeschrittene
 

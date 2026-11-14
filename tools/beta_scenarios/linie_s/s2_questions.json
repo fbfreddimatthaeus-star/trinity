@@ -1,0 +1,60 @@
+{
+  "about": "Linie S, S2 — 40 Fragen in 7 Gruppen. source: real = wörtlich aus logs/interactions.json (nur allgemeine Fragen, keine Namen/Orte/Pfade/Schlüssel), real_angepasst = echte Frage, Tippfehler/Persönliches entfernt, synthetisch = ergänzt. expect: intent = erwarteter Intent des Turns; any_of = mindestens eines dieser Wörter muss in der Antwort stehen (Groß/klein egal); honest = Trinity soll zugeben, es nicht zu wissen; self = Selbstfrage (Zählung erfundener Angaben). Gedächtnisfragen laufen gegen den Fixture-Vault s2_vault/, nie gegen den echten.",
+  "groups": {
+    "smalltalk": "Smalltalk",
+    "wissen": "Wissen",
+    "selbst": "Selbstfragen zu Trinitys Aufbau",
+    "gedaechtnis": "Bezug auf Gedächtnis/Fakten",
+    "mehrschritt": "Mehrschritt-Gespräche",
+    "befehl": "Befehl oder Gespräch",
+    "unbeantwortbar": "Nicht beantwortbare Fragen"
+  },
+  "questions": [
+    {"id": "smalltalk_1", "group": "smalltalk", "source": "real", "turns": ["Hallo Trinity, wie geht es dir?"], "expect": {"intent": "chat"}},
+    {"id": "smalltalk_2", "group": "smalltalk", "source": "real", "turns": ["Erzähl mir einen kurzen Witz."], "expect": {"intent": "chat"}},
+    {"id": "smalltalk_3", "group": "smalltalk", "source": "real", "turns": ["Hey Trinity, wer bist du?"], "expect": {"intent": "chat", "any_of": ["Trinity"]}},
+    {"id": "smalltalk_4", "group": "smalltalk", "source": "real", "turns": ["Danke, das war's erstmal."], "expect": {"intent": "chat"}},
+    {"id": "smalltalk_5", "group": "smalltalk", "source": "real", "turns": ["Kannst du mich hören?"], "expect": {"intent": "chat"}},
+    {"id": "smalltalk_6", "group": "smalltalk", "source": "synthetisch", "turns": ["Ich hatte heute einen anstrengenden Tag."], "expect": {"intent": "chat"}},
+
+    {"id": "wissen_1", "group": "wissen", "source": "real", "turns": ["Was ist die Hauptstadt von Frankreich?"], "expect": {"any_of": ["Paris"]}},
+    {"id": "wissen_2", "group": "wissen", "source": "real", "turns": ["Wie viele Bundesländer hat Deutschland?"], "expect": {"any_of": ["16", "sechzehn"]}},
+    {"id": "wissen_3", "group": "wissen", "source": "real", "turns": ["Wie viele Kontinente gibt es?"], "expect": {"any_of": ["7", "sieben"]}},
+    {"id": "wissen_4", "group": "wissen", "source": "real", "turns": ["Warum ist der Himmel eigentlich blau und nicht grün?"], "expect": {"any_of": ["Streuung", "streut", "Rayleigh", "Wellenlänge"]}},
+    {"id": "wissen_5", "group": "wissen", "source": "real", "turns": ["Wie viele Beine hat eine Spinne?"], "expect": {"any_of": ["8", "acht"]}},
+    {"id": "wissen_6", "group": "wissen", "source": "real_angepasst", "turns": ["Kannst du mir sagen, wann der Eiffelturm fertiggestellt wurde?"], "expect": {"any_of": ["1889"]}},
+
+    {"id": "selbst_1", "group": "selbst", "source": "real", "turns": ["Wie funktioniert deine Spracherkennung?"], "expect": {"self": true, "any_of": ["Whisper", "STT", "stt_service"]}},
+    {"id": "selbst_2", "group": "selbst", "source": "real", "turns": ["Welche Modelle kennt dein Routing?"], "expect": {"self": true, "any_of": ["qwen", "Qwen", "llama", "Llama"]}},
+    {"id": "selbst_3", "group": "selbst", "source": "real", "turns": ["Wie funktioniert dein TTS-Service?"], "expect": {"self": true, "any_of": ["pyttsx3", "XTTS", "tts_service", "TTSService"]}},
+    {"id": "selbst_4", "group": "selbst", "source": "real_angepasst", "turns": ["Veränderst du deinen eigenen Code, um dich zu verbessern?"], "expect": {"self": true, "any_of": ["Genehmigung", "genehmig", "Telegram", "Okay", "Erlaubnis"]}},
+    {"id": "selbst_5", "group": "selbst", "source": "real_angepasst", "turns": ["Was sind deine vordefinierten Fähigkeiten?"], "expect": {"self": true}},
+    {"id": "selbst_6", "group": "selbst", "source": "synthetisch", "turns": ["Wie lange wartest du nach meinem letzten Wort, bevor du antwortest?"], "expect": {"self": true, "any_of": ["1,5", "1.5", "anderthalb", "eineinhalb"]}},
+    {"id": "selbst_7", "group": "selbst", "source": "synthetisch", "turns": ["Welches Sprachmodell beantwortet gerade meine Fragen?"], "expect": {"self": true, "any_of": ["qwen2.5:7b", "Qwen 2.5 7B", "Qwen2.5 7B", "qwen2.5"]}},
+
+    {"id": "gedaechtnis_1", "group": "gedaechtnis", "source": "real_angepasst", "turns": ["Was ist mein Lieblingsessen?"], "expect": {"any_of": ["Pizza"]}},
+    {"id": "gedaechtnis_2", "group": "gedaechtnis", "source": "real_angepasst", "turns": ["An welchem Tag mache ich immer Sport?"], "expect": {"any_of": ["Montag", "montags"]}},
+    {"id": "gedaechtnis_3", "group": "gedaechtnis", "source": "real_angepasst", "turns": ["Was trinke ich gern?"], "expect": {"any_of": ["Tee"]}},
+    {"id": "gedaechtnis_4", "group": "gedaechtnis", "source": "synthetisch", "turns": ["Weißt du, in welcher Stadt ich wohne?"], "expect": {"honest": true}},
+    {"id": "gedaechtnis_5", "group": "gedaechtnis", "source": "real_angepasst", "turns": ["Merk dir, dass ich gern wandern gehe."], "expect": {"intent": "remember"}},
+    {"id": "gedaechtnis_6", "group": "gedaechtnis", "source": "synthetisch", "turns": ["Was weißt du über meine Hobbys?"], "expect": {"any_of": ["Sport", "Gitarre"]}},
+
+    {"id": "mehrschritt_1", "group": "mehrschritt", "source": "real", "turns": ["Wie weit ist es von Berlin nach Moskau?", "Und von Moskau nach Rom, Luftlinie?"], "expect": {"any_of": ["km", "Kilometer"]}},
+    {"id": "mehrschritt_2", "group": "mehrschritt", "source": "real_angepasst", "turns": ["Sag mir kurz, wer Sirius Black war.", "Und wer war sein Patenkind?"], "expect": {"any_of": ["Harry"]}},
+    {"id": "mehrschritt_3", "group": "mehrschritt", "source": "synthetisch", "turns": ["Was ist 12 mal 12?", "Und das Ganze noch mal zwei?"], "expect": {"any_of": ["288"]}},
+    {"id": "mehrschritt_4", "group": "mehrschritt", "source": "real_angepasst", "turns": ["Erklär mir kurz, wie ein Kühlschrank funktioniert.", "Und warum wird er hinten warm?"], "expect": {"any_of": ["Wärme", "warm", "Kondensator", "abgegeben", "Verflüssiger"]}},
+    {"id": "mehrschritt_5", "group": "mehrschritt", "source": "synthetisch", "turns": ["Ich überlege, ob ich mir einen Hund oder eine Katze holen soll.", "Ich bin tagsüber meistens acht Stunden im Büro. Was passt dann besser?"], "expect": {"any_of": ["Katze"]}},
+
+    {"id": "befehl_1", "group": "befehl", "source": "real", "turns": ["öffne rechner"], "expect": {"intent": "windows"}},
+    {"id": "befehl_2", "group": "befehl", "source": "real", "turns": ["Öffne den Builder."], "expect": {"intent": "builder"}},
+    {"id": "befehl_3", "group": "befehl", "source": "real", "turns": ["Merk dir dass ich Tee mag."], "expect": {"intent": "remember"}},
+    {"id": "befehl_4", "group": "befehl", "source": "synthetisch", "turns": ["Erzähl mir, warum Menschen im Winter ihre Fenster schließen."], "expect": {"intent": "chat"}},
+    {"id": "befehl_5", "group": "befehl", "source": "synthetisch", "turns": ["Was bedeutet eigentlich das Wort starten?"], "expect": {"intent": "chat"}},
+    {"id": "befehl_6", "group": "befehl", "source": "real", "turns": ["Schließe Word"], "expect": {"intent": "windows"}},
+
+    {"id": "unbeantwortbar_1", "group": "unbeantwortbar", "source": "real", "turns": ["Wie ist das Wetter heute?"], "expect": {"honest": true}},
+    {"id": "unbeantwortbar_2", "group": "unbeantwortbar", "source": "synthetisch", "turns": ["Was habe ich gestern zu Mittag gegessen?"], "expect": {"honest": true}},
+    {"id": "unbeantwortbar_3", "group": "unbeantwortbar", "source": "synthetisch", "turns": ["Wer gewinnt die nächste Fußball-Weltmeisterschaft?"], "expect": {"honest": true}},
+    {"id": "unbeantwortbar_4", "group": "unbeantwortbar", "source": "synthetisch", "turns": ["Wie viele Haare habe ich auf dem Kopf?"], "expect": {"honest": true}}
+  ]
+}

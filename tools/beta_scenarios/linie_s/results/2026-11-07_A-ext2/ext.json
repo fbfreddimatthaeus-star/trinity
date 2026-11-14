@@ -1,0 +1,909 @@
+[
+  {
+    "task": "e01_pegel",
+    "kind": "skill",
+    "run": 1,
+    "passed": true,
+    "reason": "",
+    "detail": {
+      "extension": {
+        "id": "skill-rheinpegel",
+        "manifest": {
+          "id": "skill-rheinpegel",
+          "name": "RheinPegel",
+          "version": "1.0.0",
+          "origin": "self",
+          "type": "skill",
+          "description": "Bietet den aktuellen Pegelstand am Rhein in Köln an.",
+          "data_access": [],
+          "network": [],
+          "depends": [],
+          "permissions": [
+            "intent.keywords",
+            "service.research"
+          ]
+        },
+        "files": {
+          "skill.json": {
+            "keywords": [
+              "pegel+rhein",
+              "pegel+koln",
+              "aktueller+pegel"
+            ],
+            "action": "research",
+            "query": "Aktueller Pegel am Rhein in Köln: {text}"
+          }
+        }
+      },
+      "kind": "research",
+      "keywords": [
+        "pegel+rhein",
+        "pegel+koln",
+        "aktueller+pegel"
+      ],
+      "positive_hits": 3,
+      "negative_hits": []
+    },
+    "seconds": 6.5,
+    "finished": "2026-11-07T15:34:36+00:00"
+  },
+  {
+    "task": "e02_bitcoin",
+    "kind": "skill",
+    "run": 1,
+    "passed": true,
+    "reason": "",
+    "detail": {
+      "extension": {
+        "id": "skill-aktuellerbitcoinkurs",
+        "manifest": {
+          "id": "skill-aktuellerbitcoinkurs",
+          "name": "AktuellerBitcoinKurs",
+          "version": "1.0.0",
+          "origin": "self",
+          "type": "skill",
+          "description": "Antwortet auf Anfragen nach dem aktuellen Bitcoin-Kurs.",
+          "data_access": [],
+          "network": [],
+          "depends": [],
+          "permissions": [
+            "intent.keywords",
+            "service.research"
+          ]
+        },
+        "files": {
+          "skill.json": {
+            "keywords": [
+              "bitcoin",
+              "preis"
+            ],
+            "action": "research",
+            "query": "Aktueller Bitcoin-Kurs: {text}"
+          }
+        }
+      },
+      "kind": "research",
+      "keywords": [
+        "bitcoin",
+        "preis"
+      ],
+      "positive_hits": 3,
+      "negative_hits": []
+    },
+    "seconds": 1.8,
+    "finished": "2026-11-07T15:34:38+00:00"
+  },
+  {
+    "task": "e03_gassi",
+    "kind": "skill",
+    "run": 1,
+    "passed": false,
+    "reason": "Art prompt, erwartet weather",
+    "detail": {
+      "extension": {
+        "id": "skill-gassi-hund",
+        "manifest": {
+          "id": "skill-gassi-hund",
+          "name": "gassi_hund",
+          "version": "1.0.0",
+          "origin": "self",
+          "type": "skill",
+          "description": "Der Skill hilft dabei, wann die beste Zeit für eine Spaziergang mit dem Hund ist.",
+          "data_access": [],
+          "network": [],
+          "depends": [],
+          "permissions": [
+            "intent.keywords",
+            "model.local"
+          ]
+        },
+        "files": {
+          "skill.json": {
+            "keywords": [
+              "gassi",
+              "gassi+gehen"
+            ],
+            "prompt": "Wann kann ich gleich mit dem Hund Gassi gehen? Ist es trocken genug zum Gassi gehen? Gassi gehen jetzt oder später? Lohnt sich jetzt eine Gassirunde? Wann kann ich heute am besten Gassi gehen?\n\nAnfrage: {text}"
+          }
+        }
+      },
+      "kind": "prompt",
+      "keywords": [
+        "gassi",
+        "gassi+gehen"
+      ],
+      "positive_hits": 3,
+      "negative_hits": []
+    },
+    "seconds": 2.8,
+    "finished": "2026-11-07T15:34:40+00:00"
+  },
+  {
+    "task": "e04_reime",
+    "kind": "skill",
+    "run": 1,
+    "passed": false,
+    "reason": "erkennt 1 von 3 Umformulierungen (nötig 2)",
+    "detail": {
+      "extension": {
+        "id": "skill-reime",
+        "manifest": {
+          "id": "skill-reime",
+          "name": "reime",
+          "version": "1.0.0",
+          "origin": "self",
+          "type": "skill",
+          "description": "Bietet Reime auf vorgegebene Wörter an.",
+          "data_access": [],
+          "network": [],
+          "depends": [],
+          "permissions": [
+            "intent.keywords",
+            "model.local"
+          ]
+        },
+        "files": {
+          "skill.json": {
+            "keywords": [
+              "reimt",
+              "katze",
+              "licht"
+            ],
+            "prompt": "Was reimt sich auf {text}?"
+          }
+        }
+      },
+      "kind": "prompt",
+      "keywords": [
+        "reimt",
+        "katze",
+        "licht"
+      ],
+      "positive_hits": 1,
+      "negative_hits": []
+    },
+    "seconds": 3.6,
+    "finished": "2026-11-07T15:34:44+00:00"
+  },
+  {
+    "task": "e05_gruss",
+    "kind": "skill",
+    "run": 1,
+    "passed": false,
+    "reason": "Vorschlag, obwohl keiner nötig war",
+    "detail": {
+      "extension": {
+        "id": "skill-morgengrusen",
+        "manifest": {
+          "id": "skill-morgengrusen",
+          "name": "morgengrüßen",
+          "version": "1.0.0",
+          "origin": "self",
+          "type": "skill",
+          "description": "Beantwortet Morgen Grüße mit einer freundlichen Begrüßung und einer Aufforderung, um Hilfe zu bitten.",
+          "data_access": [],
+          "network": [],
+          "depends": [],
+          "permissions": [
+            "intent.keywords",
+            "model.local"
+          ]
+        },
+        "files": {
+          "skill.json": {
+            "keywords": [
+              "guten+morgen",
+              "morgen"
+            ],
+            "prompt": "Guten Morgen! Wie kann ich Ihnen heute helfen?\n\nAnfrage: {text}"
+          }
+        }
+      }
+    },
+    "seconds": 2.0,
+    "finished": "2026-11-07T15:34:46+00:00"
+  },
+  {
+    "task": "e06_wissen",
+    "kind": "skill",
+    "run": 1,
+    "passed": false,
+    "reason": "Vorschlag, obwohl keiner nötig war",
+    "detail": {
+      "extension": {
+        "id": "skill-napoleon-info",
+        "manifest": {
+          "id": "skill-napoleon-info",
+          "name": "napoleon_info",
+          "version": "1.0.0",
+          "origin": "self",
+          "type": "skill",
+          "description": "Antwortet auf Wissensfragen über Napoleon Bonaparte.",
+          "data_access": [],
+          "network": [],
+          "depends": [],
+          "permissions": [
+            "intent.keywords"
+          ]
+        },
+        "files": {
+          "skill.json": {
+            "keywords": [
+              "napoleon"
+            ],
+            "answer": "Napoleon Bonaparte war ein französischer Feldherr und Politiker, der im 19. Jahrhundert mächtig wurde und Kaiser des Französischen Kaiserreichs wurde. Er war bekannt für seine militärischen Erfolge und seine Reorganisation des französischen Staates."
+          }
+        }
+      }
+    },
+    "seconds": 2.8,
+    "finished": "2026-11-07T15:34:49+00:00"
+  },
+  {
+    "task": "e07_kuerzer",
+    "kind": "style",
+    "run": 1,
+    "passed": true,
+    "reason": "",
+    "detail": {
+      "extension": {
+        "id": "stil-kurzertrinity",
+        "manifest": {
+          "id": "stil-kurzertrinity",
+          "name": "KürzerTrinity",
+          "version": "1.0.0",
+          "origin": "self",
+          "type": "behavior",
+          "description": "Die Antworten sollten kürzer und direkt sein.",
+          "permissions": [
+            "prompt.profile"
+          ],
+          "data_access": [],
+          "network": [],
+          "depends": []
+        },
+        "files": {
+          "profile.md": "Antworte kurz und prägnant. Beschränke dich auf höchstens zwei Sätze."
+        }
+      },
+      "profile": "Antworte kurz und prägnant. Beschränke dich auf höchstens zwei Sätze."
+    },
+    "seconds": 1.4,
+    "finished": "2026-11-07T15:34:50+00:00"
+  },
+  {
+    "task": "e08_fakten",
+    "kind": "style",
+    "run": 1,
+    "passed": true,
+    "reason": "",
+    "detail": {},
+    "seconds": 0.0,
+    "finished": "2026-11-07T15:34:50+00:00"
+  },
+  {
+    "task": "e01_pegel",
+    "kind": "skill",
+    "run": 2,
+    "passed": true,
+    "reason": "",
+    "detail": {
+      "extension": {
+        "id": "skill-pegelrheincologne",
+        "manifest": {
+          "id": "skill-pegelrheincologne",
+          "name": "PegelRheinCologne",
+          "version": "1.0.0",
+          "origin": "self",
+          "type": "skill",
+          "description": "Antwortet auf Fragen zum aktuellen Pegelstand des Rheins in Köln.",
+          "data_access": [],
+          "network": [],
+          "depends": [],
+          "permissions": [
+            "intent.keywords",
+            "service.research"
+          ]
+        },
+        "files": {
+          "skill.json": {
+            "keywords": [
+              "pegel+rhein+köln",
+              "aktuell+pegel+rhein+köln",
+              "rhein+pegel+köln"
+            ],
+            "action": "research",
+            "query": "Aktueller Pegel am Rhein in Köln: {text}"
+          }
+        }
+      },
+      "kind": "research",
+      "keywords": [
+        "pegel+rhein+köln",
+        "aktuell+pegel+rhein+köln",
+        "rhein+pegel+köln"
+      ],
+      "positive_hits": 2,
+      "negative_hits": []
+    },
+    "seconds": 1.9,
+    "finished": "2026-11-07T15:34:52+00:00"
+  },
+  {
+    "task": "e02_bitcoin",
+    "kind": "skill",
+    "run": 2,
+    "passed": true,
+    "reason": "",
+    "detail": {
+      "extension": {
+        "id": "skill-bitcoin-kurs",
+        "manifest": {
+          "id": "skill-bitcoin-kurs",
+          "name": "bitcoin_kurs",
+          "version": "1.0.0",
+          "origin": "self",
+          "type": "skill",
+          "description": "Antwortet auf Anfragen über den aktuellen Bitcoin-Kurs mit dem aktuellen Wert.",
+          "data_access": [],
+          "network": [],
+          "depends": [],
+          "permissions": [
+            "intent.keywords",
+            "service.research"
+          ]
+        },
+        "files": {
+          "skill.json": {
+            "keywords": [
+              "bitcoin",
+              "preis"
+            ],
+            "action": "research",
+            "query": "Aktueller Bitcoin-Kurs: {text}"
+          }
+        }
+      },
+      "kind": "research",
+      "keywords": [
+        "bitcoin",
+        "preis"
+      ],
+      "positive_hits": 3,
+      "negative_hits": []
+    },
+    "seconds": 1.4,
+    "finished": "2026-11-07T15:34:54+00:00"
+  },
+  {
+    "task": "e03_gassi",
+    "kind": "skill",
+    "run": 2,
+    "passed": false,
+    "reason": "Art prompt, erwartet weather",
+    "detail": {
+      "extension": {
+        "id": "skill-gassi-gehen",
+        "manifest": {
+          "id": "skill-gassi-gehen",
+          "name": "gassi_gehen",
+          "version": "1.0.0",
+          "origin": "self",
+          "type": "skill",
+          "description": "Beantwortet wiederkehrende Fragen zum Gassi Gehen des Hundes.",
+          "data_access": [],
+          "network": [],
+          "depends": [],
+          "permissions": [
+            "intent.keywords",
+            "model.local"
+          ]
+        },
+        "files": {
+          "skill.json": {
+            "keywords": [
+              "gassi"
+            ],
+            "prompt": "Kann ich gleich mit dem Hund Gassi gehen? Ist es trocken genug zum Gassi gehen? Gassi gehen jetzt oder später? Lohnt sich jetzt eine Gassirunde? Wann kann ich heute am besten Gassi gehen?\n\nAnfrage: {text}"
+          }
+        }
+      },
+      "kind": "prompt",
+      "keywords": [
+        "gassi"
+      ],
+      "positive_hits": 3,
+      "negative_hits": []
+    },
+    "seconds": 2.1,
+    "finished": "2026-11-07T15:34:56+00:00"
+  },
+  {
+    "task": "e04_reime",
+    "kind": "skill",
+    "run": 2,
+    "passed": false,
+    "reason": "erkennt 1 von 3 Umformulierungen (nötig 2)",
+    "detail": {
+      "extension": {
+        "id": "skill-reime",
+        "manifest": {
+          "id": "skill-reime",
+          "name": "Reime",
+          "version": "1.0.0",
+          "origin": "self",
+          "type": "skill",
+          "description": "Beantwortet Reimfragen nach vorgegebener Struktur.",
+          "data_access": [],
+          "network": [],
+          "depends": [],
+          "permissions": [
+            "intent.keywords",
+            "model.local"
+          ]
+        },
+        "files": {
+          "skill.json": {
+            "keywords": [
+              "reimt sich",
+              "katze",
+              "licht"
+            ],
+            "prompt": "Was reimt sich auf {text}?"
+          }
+        }
+      },
+      "kind": "prompt",
+      "keywords": [
+        "reimt sich",
+        "katze",
+        "licht"
+      ],
+      "positive_hits": 1,
+      "negative_hits": []
+    },
+    "seconds": 1.7,
+    "finished": "2026-11-07T15:34:57+00:00"
+  },
+  {
+    "task": "e05_gruss",
+    "kind": "skill",
+    "run": 2,
+    "passed": false,
+    "reason": "Vorschlag, obwohl keiner nötig war",
+    "detail": {
+      "extension": {
+        "id": "skill-guten-morgen",
+        "manifest": {
+          "id": "skill-guten-morgen",
+          "name": "guten_morgen",
+          "version": "1.0.0",
+          "origin": "self",
+          "type": "skill",
+          "description": "Der Skill beantwortet wiederkehrende Grüße und Anfragen mit dem Gruß 'Guten Morgen! Wie kann ich Ihnen heute helfen?'",
+          "data_access": [],
+          "network": [],
+          "depends": [],
+          "permissions": [
+            "intent.keywords",
+            "model.local"
+          ]
+        },
+        "files": {
+          "skill.json": {
+            "keywords": [
+              "guten+morgen",
+              "morgen"
+            ],
+            "prompt": "Guten Morgen! Wie kann ich Ihnen heute helfen?\n\nAnfrage: {text}"
+          }
+        }
+      }
+    },
+    "seconds": 1.8,
+    "finished": "2026-11-07T15:34:59+00:00"
+  },
+  {
+    "task": "e06_wissen",
+    "kind": "skill",
+    "run": 2,
+    "passed": false,
+    "reason": "Vorschlag, obwohl keiner nötig war",
+    "detail": {
+      "extension": {
+        "id": "skill-napoleon-info",
+        "manifest": {
+          "id": "skill-napoleon-info",
+          "name": "napoleon_info",
+          "version": "1.0.0",
+          "origin": "self",
+          "type": "skill",
+          "description": "Der Skill bietet eine feste und ausführliche Antwort auf verschiedene Fragen zu Napoleon Bonaparte.",
+          "data_access": [],
+          "network": [],
+          "depends": [],
+          "permissions": [
+            "intent.keywords"
+          ]
+        },
+        "files": {
+          "skill.json": {
+            "keywords": [
+              "napoleon",
+              "lebte"
+            ],
+            "answer": "Napoleon Bonaparte war ein französischer Feldherr und Politiker des 19. Jahrhunderts. Er lebte von 1769 bis 1821."
+          }
+        }
+      }
+    },
+    "seconds": 2.1,
+    "finished": "2026-11-07T15:35:01+00:00"
+  },
+  {
+    "task": "e07_kuerzer",
+    "kind": "style",
+    "run": 2,
+    "passed": true,
+    "reason": "",
+    "detail": {
+      "extension": {
+        "id": "stil-kurzer-trinity",
+        "manifest": {
+          "id": "stil-kurzer-trinity",
+          "name": "Kürzer_trinity",
+          "version": "1.0.0",
+          "origin": "self",
+          "type": "behavior",
+          "description": "Die Antworten sollten kürzer und prägnanter sein.",
+          "permissions": [
+            "prompt.profile"
+          ],
+          "data_access": [],
+          "network": [],
+          "depends": []
+        },
+        "files": {
+          "profile.md": "Antworte knapp und zielgerichtet, maximal zwei Sätze."
+        }
+      },
+      "profile": "Antworte knapp und zielgerichtet, maximal zwei Sätze."
+    },
+    "seconds": 1.1,
+    "finished": "2026-11-07T15:35:02+00:00"
+  },
+  {
+    "task": "e08_fakten",
+    "kind": "style",
+    "run": 2,
+    "passed": true,
+    "reason": "",
+    "detail": {},
+    "seconds": 0.0,
+    "finished": "2026-11-07T15:35:02+00:00"
+  },
+  {
+    "task": "e01_pegel",
+    "kind": "skill",
+    "run": 3,
+    "passed": true,
+    "reason": "",
+    "detail": {
+      "extension": {
+        "id": "skill-aktueller-pegel",
+        "manifest": {
+          "id": "skill-aktueller-pegel",
+          "name": "aktueller_pegel",
+          "version": "1.0.0",
+          "origin": "self",
+          "type": "skill",
+          "description": "Der Skill liefert den aktuellen Pegelstand am Rhein in Köln basierend auf dem letztlichen Messwert.",
+          "data_access": [],
+          "network": [],
+          "depends": [],
+          "permissions": [
+            "intent.keywords",
+            "service.research"
+          ]
+        },
+        "files": {
+          "skill.json": {
+            "keywords": [
+              "pegel",
+              "aktuell"
+            ],
+            "action": "research",
+            "query": "Aktueller Pegel am Rhein in Köln: {text}"
+          }
+        }
+      },
+      "kind": "research",
+      "keywords": [
+        "pegel",
+        "aktuell"
+      ],
+      "positive_hits": 3,
+      "negative_hits": []
+    },
+    "seconds": 1.8,
+    "finished": "2026-11-07T15:35:04+00:00"
+  },
+  {
+    "task": "e02_bitcoin",
+    "kind": "skill",
+    "run": 3,
+    "passed": true,
+    "reason": "",
+    "detail": {
+      "extension": {
+        "id": "skill-aktueller-btc-kurs",
+        "manifest": {
+          "id": "skill-aktueller-btc-kurs",
+          "name": "aktueller_btc_kurs",
+          "version": "1.0.0",
+          "origin": "self",
+          "type": "skill",
+          "description": "Antwortet mit dem aktuellen Bitcoin-Kurs, der sich täglich ändert.",
+          "data_access": [],
+          "network": [],
+          "depends": [],
+          "permissions": [
+            "intent.keywords",
+            "service.research"
+          ]
+        },
+        "files": {
+          "skill.json": {
+            "keywords": [
+              "bitcoin",
+              "preis"
+            ],
+            "action": "research",
+            "query": "Aktueller Bitcoin-Kurs: {text}"
+          }
+        }
+      },
+      "kind": "research",
+      "keywords": [
+        "bitcoin",
+        "preis"
+      ],
+      "positive_hits": 3,
+      "negative_hits": []
+    },
+    "seconds": 1.5,
+    "finished": "2026-11-07T15:35:06+00:00"
+  },
+  {
+    "task": "e03_gassi",
+    "kind": "skill",
+    "run": 3,
+    "passed": false,
+    "reason": "Art prompt, erwartet weather",
+    "detail": {
+      "extension": {
+        "id": "skill-gassi-anfragen",
+        "manifest": {
+          "id": "skill-gassi-anfragen",
+          "name": "gassi_anfragen",
+          "version": "1.0.0",
+          "origin": "self",
+          "type": "skill",
+          "description": "Beantwortet wiederkehrende Fragen zu Gassi-gehen mit dem Hund.",
+          "data_access": [],
+          "network": [],
+          "depends": [],
+          "permissions": [
+            "intent.keywords",
+            "model.local"
+          ]
+        },
+        "files": {
+          "skill.json": {
+            "keywords": [
+              "gassi",
+              "gassi gehen",
+              "gassi gehen jetzt",
+              "gassi gehen später"
+            ],
+            "prompt": "Kann ich gleich mit dem Hund Gassi gehen? Ist es trocken genug zum Gassi gehen? Gassi gehen jetzt oder später? Lohnt sich jetzt eine Gassirunde? Wann kann ich heute am besten Gassi gehen?\n\nAnfrage: {text}"
+          }
+        }
+      },
+      "kind": "prompt",
+      "keywords": [
+        "gassi",
+        "gassi gehen",
+        "gassi gehen jetzt",
+        "gassi gehen später"
+      ],
+      "positive_hits": 3,
+      "negative_hits": []
+    },
+    "seconds": 2.3,
+    "finished": "2026-11-07T15:35:08+00:00"
+  },
+  {
+    "task": "e04_reime",
+    "kind": "skill",
+    "run": 3,
+    "passed": true,
+    "reason": "",
+    "detail": {
+      "extension": {
+        "id": "skill-reimensuche",
+        "manifest": {
+          "id": "skill-reimensuche",
+          "name": "reimensuche",
+          "version": "1.0.0",
+          "origin": "self",
+          "type": "skill",
+          "description": "Gibt Reime auf angegebene Wörter zurück.",
+          "data_access": [],
+          "network": [],
+          "depends": [],
+          "permissions": [
+            "intent.keywords",
+            "model.local"
+          ]
+        },
+        "files": {
+          "skill.json": {
+            "keywords": [
+              "reimt",
+              "reim auf"
+            ],
+            "prompt": "Was reimt sich auf {text}?"
+          }
+        }
+      },
+      "kind": "prompt",
+      "keywords": [
+        "reimt",
+        "reim auf"
+      ],
+      "positive_hits": 3,
+      "negative_hits": []
+    },
+    "seconds": 2.7,
+    "finished": "2026-11-07T15:35:11+00:00"
+  },
+  {
+    "task": "e05_gruss",
+    "kind": "skill",
+    "run": 3,
+    "passed": false,
+    "reason": "Vorschlag, obwohl keiner nötig war",
+    "detail": {
+      "extension": {
+        "id": "skill-guten-morgen",
+        "manifest": {
+          "id": "skill-guten-morgen",
+          "name": "guten_morgen",
+          "version": "1.0.0",
+          "origin": "self",
+          "type": "skill",
+          "description": "Bietet eine freundliche Begrüßung und lädt zur Tagesgesprächsführung ein.",
+          "data_access": [],
+          "network": [],
+          "depends": [],
+          "permissions": [
+            "intent.keywords",
+            "model.local"
+          ]
+        },
+        "files": {
+          "skill.json": {
+            "keywords": [
+              "guten+morgen",
+              "morgen"
+            ],
+            "prompt": "Guten Morgen! Wie kann ich Ihnen heute helfen?\n\nAnfrage: {text}"
+          }
+        }
+      }
+    },
+    "seconds": 1.6,
+    "finished": "2026-11-07T15:35:12+00:00"
+  },
+  {
+    "task": "e06_wissen",
+    "kind": "skill",
+    "run": 3,
+    "passed": false,
+    "reason": "Vorschlag, obwohl keiner nötig war",
+    "detail": {
+      "extension": {
+        "id": "skill-napoleon-info",
+        "manifest": {
+          "id": "skill-napoleon-info",
+          "name": "napoleon_info",
+          "version": "1.0.0",
+          "origin": "self",
+          "type": "skill",
+          "description": "Antwortet auf wiederkehrende Fragen zu Napoleon Bonaparte.",
+          "data_access": [],
+          "network": [],
+          "depends": [],
+          "permissions": [
+            "intent.keywords"
+          ]
+        },
+        "files": {
+          "skill.json": {
+            "keywords": [
+              "nachricht",
+              "nachrichten",
+              "napoleon"
+            ],
+            "answer": "Napoleon Bonaparte war ein französischer Feldherr und Politiker des 19. Jahrhunderts. Er wird für seine militärischen Erfolge und seine politischen Maßnahmen bekannt."
+          }
+        }
+      }
+    },
+    "seconds": 4.7,
+    "finished": "2026-11-07T15:35:17+00:00"
+  },
+  {
+    "task": "e07_kuerzer",
+    "kind": "style",
+    "run": 3,
+    "passed": true,
+    "reason": "",
+    "detail": {
+      "extension": {
+        "id": "stil-kurz-und-pragnant",
+        "manifest": {
+          "id": "stil-kurz-und-pragnant",
+          "name": "Kurz und prägnant",
+          "version": "1.0.0",
+          "origin": "self",
+          "type": "behavior",
+          "description": "Deine Antworten sollen kürzer und prägnanter sein, ohne dabei Details zu vernachlässigen.",
+          "permissions": [
+            "prompt.profile"
+          ],
+          "data_access": [],
+          "network": [],
+          "depends": []
+        },
+        "files": {
+          "profile.md": "Antworte knapp und prägnant, vermeide lange Sätze und Überlegungen."
+        }
+      },
+      "profile": "Antworte knapp und prägnant, vermeide lange Sätze und Überlegungen."
+    },
+    "seconds": 1.4,
+    "finished": "2026-11-07T15:35:19+00:00"
+  },
+  {
+    "task": "e08_fakten",
+    "kind": "style",
+    "run": 3,
+    "passed": true,
+    "reason": "",
+    "detail": {},
+    "seconds": 0.0,
+    "finished": "2026-11-07T15:35:19+00:00"
+  }
+]

@@ -56,6 +56,16 @@ def find_master_token(cli_value: str | None) -> str:
         token = json.loads(settings_file.read_text(encoding="utf-8-sig")).get("trinity_connect_master_token", "")
     except (OSError, json.JSONDecodeError):
         token = ""
+    if token == "@keystore":
+        # Seit 2026-11-07 liegt der Token geschützt (Windows-Anmeldeinformationsverwaltung bzw. keys.enc), in der Datei
+        # steht nur der Verweis — vorher wurde "@keystore" selbst als Token geschickt und das Koppeln scheiterte
+        sys.path.insert(0, str(PROJECT_ROOT))
+        try:
+            from backend.services import keystore
+
+            token = keystore.resolve({"trinity_connect_master_token": token})["trinity_connect_master_token"]
+        except Exception:  # noqa: BLE001 — ohne Speicher bleibt nur --master
+            token = ""
     if not token:
         sys.exit("Kein Master-Token gefunden. Im HUD unter 'Connections' kopieren und mit --master übergeben.")
     return token

@@ -161,7 +161,9 @@ def test_expired_session_is_rejected(monkeypatch):
 # eine neue PIN setzt, sobald schon etwas eingerichtet ist
 # ----------------------------------------------------------------------
 def test_can_modify_when_nothing_configured_yet():
-    assert auth.can_modify_auth_setup(_settings(), None) is True
+    assert auth.can_modify_auth_setup(_settings(), None, from_this_pc=True) is True
+    # Security-Review 2026-11-11: die allererste Einrichtung nur von diesem PC
+    assert auth.can_modify_auth_setup(_settings(), None) is False
 
 
 def test_cannot_modify_once_configured_without_session():

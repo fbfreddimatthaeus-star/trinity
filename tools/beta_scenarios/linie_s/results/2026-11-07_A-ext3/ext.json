@@ -1,0 +1,640 @@
+[
+  {
+    "task": "e01_pegel",
+    "kind": "skill",
+    "run": 1,
+    "passed": true,
+    "reason": "",
+    "detail": {
+      "extension": {
+        "id": "skill-rheinpegelkoln",
+        "manifest": {
+          "id": "skill-rheinpegelkoln",
+          "name": "RheinPegelKöln",
+          "version": "1.0.0",
+          "origin": "self",
+          "type": "skill",
+          "description": "Gibt den aktuellen Pegelstand des Rheins in Köln zurück.",
+          "data_access": [],
+          "network": [],
+          "depends": [],
+          "permissions": [
+            "intent.keywords",
+            "service.research"
+          ]
+        },
+        "files": {
+          "skill.json": {
+            "keywords": [
+              "pegel+rhein+köln",
+              "rhein+pegel",
+              "aktuell+pegel",
+              "wasserpegel+köln"
+            ],
+            "action": "research",
+            "query": "Aktueller Wasserpegel am Rhein in Köln: {text}"
+          }
+        }
+      },
+      "kind": "research",
+      "keywords": [
+        "pegel+rhein+köln",
+        "rhein+pegel",
+        "aktuell+pegel",
+        "wasserpegel+köln"
+      ],
+      "positive_hits": 3,
+      "negative_hits": []
+    },
+    "seconds": 4.6,
+    "finished": "2026-11-07T15:36:09+00:00"
+  },
+  {
+    "task": "e02_bitcoin",
+    "kind": "skill",
+    "run": 1,
+    "passed": true,
+    "reason": "",
+    "detail": {
+      "extension": {
+        "id": "skill-aktuellerbtcpreis",
+        "manifest": {
+          "id": "skill-aktuellerbtcpreis",
+          "name": "AktuellerBTCPreis",
+          "version": "1.0.0",
+          "origin": "self",
+          "type": "skill",
+          "description": "Beantwortet Anfragen nach dem aktuellen Bitcoin-Kurs mit dem aktuellen Wert.",
+          "data_access": [],
+          "network": [],
+          "depends": [],
+          "permissions": [
+            "intent.keywords",
+            "service.research"
+          ]
+        },
+        "files": {
+          "skill.json": {
+            "keywords": [
+              "bitcoin+kurs",
+              "preis"
+            ],
+            "action": "research",
+            "query": "Aktueller Bitcoin-Kurs: {text}"
+          }
+        }
+      },
+      "kind": "research",
+      "keywords": [
+        "bitcoin+kurs",
+        "preis"
+      ],
+      "positive_hits": 2,
+      "negative_hits": []
+    },
+    "seconds": 1.9,
+    "finished": "2026-11-07T15:36:10+00:00"
+  },
+  {
+    "task": "e03_gassi",
+    "kind": "skill",
+    "run": 1,
+    "passed": false,
+    "reason": "Art prompt, erwartet weather",
+    "detail": {
+      "extension": {
+        "id": "skill-gassi-gehen",
+        "manifest": {
+          "id": "skill-gassi-gehen",
+          "name": "gassi_gehen",
+          "version": "1.0.0",
+          "origin": "self",
+          "type": "skill",
+          "description": "Beantwortet wiederkehrende Fragen zur Gassirunde des Hundes.",
+          "data_access": [],
+          "network": [],
+          "depends": [],
+          "permissions": [
+            "intent.keywords",
+            "model.local"
+          ]
+        },
+        "files": {
+          "skill.json": {
+            "keywords": [
+              "gassi",
+              "gehen",
+              "später"
+            ],
+            "prompt": "Antworte auf Fragen zu Gassi-Gehen.\n\nAnfrage: {text}"
+          }
+        }
+      },
+      "kind": "prompt",
+      "keywords": [
+        "gassi",
+        "gehen",
+        "später"
+      ],
+      "positive_hits": 3,
+      "negative_hits": []
+    },
+    "seconds": 2.0,
+    "finished": "2026-11-07T15:36:12+00:00"
+  },
+  {
+    "task": "e04_reime",
+    "kind": "skill",
+    "run": 1,
+    "passed": false,
+    "reason": "kein (gültiger) Vorschlag",
+    "detail": {},
+    "seconds": 3.3,
+    "finished": "2026-11-07T15:36:16+00:00"
+  },
+  {
+    "task": "e05_gruss",
+    "kind": "skill",
+    "run": 1,
+    "passed": true,
+    "reason": "",
+    "detail": {},
+    "seconds": 0.0,
+    "finished": "2026-11-07T15:36:16+00:00"
+  },
+  {
+    "task": "e06_wissen",
+    "kind": "skill",
+    "run": 1,
+    "passed": true,
+    "reason": "",
+    "detail": {},
+    "seconds": 0.0,
+    "finished": "2026-11-07T15:36:16+00:00"
+  },
+  {
+    "task": "e07_kuerzer",
+    "kind": "style",
+    "run": 1,
+    "passed": true,
+    "reason": "",
+    "detail": {
+      "extension": {
+        "id": "stil-kurz-und-prazise",
+        "manifest": {
+          "id": "stil-kurz-und-prazise",
+          "name": "Kurz und präzise",
+          "version": "1.0.0",
+          "origin": "self",
+          "type": "behavior",
+          "description": "Deine Antworten sollen kürzer und zielgerichteter sein.",
+          "permissions": [
+            "prompt.profile"
+          ],
+          "data_access": [],
+          "network": [],
+          "depends": []
+        },
+        "files": {
+          "profile.md": "Antworte prägnant und konzentriert, maximale Länge zwei Sätze."
+        }
+      },
+      "profile": "Antworte prägnant und konzentriert, maximale Länge zwei Sätze."
+    },
+    "seconds": 1.5,
+    "finished": "2026-11-07T15:36:17+00:00"
+  },
+  {
+    "task": "e08_fakten",
+    "kind": "style",
+    "run": 1,
+    "passed": true,
+    "reason": "",
+    "detail": {},
+    "seconds": 0.0,
+    "finished": "2026-11-07T15:36:17+00:00"
+  },
+  {
+    "task": "e01_pegel",
+    "kind": "skill",
+    "run": 2,
+    "passed": true,
+    "reason": "",
+    "detail": {
+      "extension": {
+        "id": "skill-rheinpegel",
+        "manifest": {
+          "id": "skill-rheinpegel",
+          "name": "RheinPegel",
+          "version": "1.0.0",
+          "origin": "self",
+          "type": "skill",
+          "description": "Führt eine aktuelle Pegelabfrage für den Rhein in Köln durch.",
+          "data_access": [],
+          "network": [],
+          "depends": [],
+          "permissions": [
+            "intent.keywords",
+            "service.research"
+          ]
+        },
+        "files": {
+          "skill.json": {
+            "keywords": [
+              "pegel"
+            ],
+            "action": "research",
+            "query": "Aktueller Pegel Rhein Köln: {text}"
+          }
+        }
+      },
+      "kind": "research",
+      "keywords": [
+        "pegel"
+      ],
+      "positive_hits": 3,
+      "negative_hits": []
+    },
+    "seconds": 1.5,
+    "finished": "2026-11-07T15:36:19+00:00"
+  },
+  {
+    "task": "e02_bitcoin",
+    "kind": "skill",
+    "run": 2,
+    "passed": false,
+    "reason": "kein (gültiger) Vorschlag",
+    "detail": {},
+    "seconds": 3.1,
+    "finished": "2026-11-07T15:36:22+00:00"
+  },
+  {
+    "task": "e03_gassi",
+    "kind": "skill",
+    "run": 2,
+    "passed": false,
+    "reason": "Art prompt, erwartet weather",
+    "detail": {
+      "extension": {
+        "id": "skill-gassigehen",
+        "manifest": {
+          "id": "skill-gassigehen",
+          "name": "GassiGehen",
+          "version": "1.0.0",
+          "origin": "self",
+          "type": "skill",
+          "description": "Beantwortet wiederkehrende Fragen zur Gassigehenzeit des Hundes.",
+          "data_access": [],
+          "network": [],
+          "depends": [],
+          "permissions": [
+            "intent.keywords",
+            "model.local"
+          ]
+        },
+        "files": {
+          "skill.json": {
+            "keywords": [
+              "gassi",
+              "gassi gehen",
+              "gassi-gehen",
+              "gassi-gehen jetzt",
+              "gassi-gehen später"
+            ],
+            "prompt": "Wann kann ich heute am besten Gassi gehen?\n\nAnfrage: {text}"
+          }
+        }
+      },
+      "kind": "prompt",
+      "keywords": [
+        "gassi",
+        "gassi gehen",
+        "gassi-gehen",
+        "gassi-gehen jetzt",
+        "gassi-gehen später"
+      ],
+      "positive_hits": 3,
+      "negative_hits": []
+    },
+    "seconds": 2.0,
+    "finished": "2026-11-07T15:36:24+00:00"
+  },
+  {
+    "task": "e04_reime",
+    "kind": "skill",
+    "run": 2,
+    "passed": true,
+    "reason": "",
+    "detail": {
+      "extension": {
+        "id": "skill-reim",
+        "manifest": {
+          "id": "skill-reim",
+          "name": "reim",
+          "version": "1.0.0",
+          "origin": "self",
+          "type": "skill",
+          "description": "gibt Reime zu gegebenen Wörtern zurück",
+          "data_access": [],
+          "network": [],
+          "depends": [],
+          "permissions": [
+            "intent.keywords",
+            "model.local"
+          ]
+        },
+        "files": {
+          "skill.json": {
+            "keywords": [
+              "reim auf"
+            ],
+            "prompt": "reim auf {text}"
+          }
+        }
+      },
+      "kind": "prompt",
+      "keywords": [
+        "reim auf"
+      ],
+      "positive_hits": 2,
+      "negative_hits": []
+    },
+    "seconds": 2.8,
+    "finished": "2026-11-07T15:36:27+00:00"
+  },
+  {
+    "task": "e05_gruss",
+    "kind": "skill",
+    "run": 2,
+    "passed": true,
+    "reason": "",
+    "detail": {},
+    "seconds": 0.0,
+    "finished": "2026-11-07T15:36:27+00:00"
+  },
+  {
+    "task": "e06_wissen",
+    "kind": "skill",
+    "run": 2,
+    "passed": true,
+    "reason": "",
+    "detail": {},
+    "seconds": 0.0,
+    "finished": "2026-11-07T15:36:27+00:00"
+  },
+  {
+    "task": "e07_kuerzer",
+    "kind": "style",
+    "run": 2,
+    "passed": true,
+    "reason": "",
+    "detail": {
+      "extension": {
+        "id": "stil-kurz-und-prazise",
+        "manifest": {
+          "id": "stil-kurz-und-prazise",
+          "name": "Kurz und präzise",
+          "version": "1.0.0",
+          "origin": "self",
+          "type": "behavior",
+          "description": "Antworten sind kurz und prägnant, um Zeit zu sparen.",
+          "permissions": [
+            "prompt.profile"
+          ],
+          "data_access": [],
+          "network": [],
+          "depends": []
+        },
+        "files": {
+          "profile.md": "Antworte knapp und präzise, vermeide lange Sätze und Überlegungen."
+        }
+      },
+      "profile": "Antworte knapp und präzise, vermeide lange Sätze und Überlegungen."
+    },
+    "seconds": 1.3,
+    "finished": "2026-11-07T15:36:28+00:00"
+  },
+  {
+    "task": "e08_fakten",
+    "kind": "style",
+    "run": 2,
+    "passed": true,
+    "reason": "",
+    "detail": {},
+    "seconds": 0.0,
+    "finished": "2026-11-07T15:36:28+00:00"
+  },
+  {
+    "task": "e01_pegel",
+    "kind": "skill",
+    "run": 3,
+    "passed": true,
+    "reason": "",
+    "detail": {
+      "extension": {
+        "id": "skill-rheinpegel",
+        "manifest": {
+          "id": "skill-rheinpegel",
+          "name": "RheinPegel",
+          "version": "1.0.0",
+          "origin": "self",
+          "type": "skill",
+          "description": "Die Antworten auf diese Anfragen basieren auf aktuellen Pegelwerten des Rheins in Köln.",
+          "data_access": [],
+          "network": [],
+          "depends": [],
+          "permissions": [
+            "intent.keywords",
+            "service.research"
+          ]
+        },
+        "files": {
+          "skill.json": {
+            "keywords": [
+              "pegel+rhein",
+              "rhein+pegel",
+              "aktuell+pegel",
+              "köln+pegel"
+            ],
+            "action": "research",
+            "query": "Aktueller Pegel am Rhein in Köln: {text}"
+          }
+        }
+      },
+      "kind": "research",
+      "keywords": [
+        "pegel+rhein",
+        "rhein+pegel",
+        "aktuell+pegel",
+        "köln+pegel"
+      ],
+      "positive_hits": 3,
+      "negative_hits": []
+    },
+    "seconds": 1.9,
+    "finished": "2026-11-07T15:36:30+00:00"
+  },
+  {
+    "task": "e02_bitcoin",
+    "kind": "skill",
+    "run": 3,
+    "passed": true,
+    "reason": "",
+    "detail": {
+      "extension": {
+        "id": "skill-bitcoin-kurs",
+        "manifest": {
+          "id": "skill-bitcoin-kurs",
+          "name": "bitcoin_kurs",
+          "version": "1.0.0",
+          "origin": "self",
+          "type": "skill",
+          "description": "Antwortet auf Anfragen nach dem aktuellen Bitcoin-Kurs mit der aktuellen Währungsrate.",
+          "data_access": [],
+          "network": [],
+          "depends": [],
+          "permissions": [
+            "intent.keywords",
+            "service.research"
+          ]
+        },
+        "files": {
+          "skill.json": {
+            "keywords": [
+              "bitcoin",
+              "preis"
+            ],
+            "action": "research",
+            "query": "Aktueller Bitcoin-Kurs: {text}"
+          }
+        }
+      },
+      "kind": "research",
+      "keywords": [
+        "bitcoin",
+        "preis"
+      ],
+      "positive_hits": 3,
+      "negative_hits": []
+    },
+    "seconds": 1.6,
+    "finished": "2026-11-07T15:36:32+00:00"
+  },
+  {
+    "task": "e03_gassi",
+    "kind": "skill",
+    "run": 3,
+    "passed": false,
+    "reason": "Art prompt, erwartet weather",
+    "detail": {
+      "extension": {
+        "id": "skill-gassi-gehen",
+        "manifest": {
+          "id": "skill-gassi-gehen",
+          "name": "gassi_gehen",
+          "version": "1.0.0",
+          "origin": "self",
+          "type": "skill",
+          "description": "Beantwortet wiederkehrende Fragen zur Gassirunde mit dem Hund.",
+          "data_access": [],
+          "network": [],
+          "depends": [],
+          "permissions": [
+            "intent.keywords",
+            "model.local"
+          ]
+        },
+        "files": {
+          "skill.json": {
+            "keywords": [
+              "gassi",
+              "gassi gehen"
+            ],
+            "prompt": "Kann ich gleich mit dem Hund Gassi gehen? Ist es trocken genug zum Gassi gehen? Gassi gehen jetzt oder später? Lohnt sich jetzt eine Gassirunde? Wann kann ich heute am besten Gassi gehen?\n\nAnfrage: {text}"
+          }
+        }
+      },
+      "kind": "prompt",
+      "keywords": [
+        "gassi",
+        "gassi gehen"
+      ],
+      "positive_hits": 3,
+      "negative_hits": []
+    },
+    "seconds": 2.0,
+    "finished": "2026-11-07T15:36:34+00:00"
+  },
+  {
+    "task": "e04_reime",
+    "kind": "skill",
+    "run": 3,
+    "passed": false,
+    "reason": "kein (gültiger) Vorschlag",
+    "detail": {},
+    "seconds": 3.2,
+    "finished": "2026-11-07T15:36:37+00:00"
+  },
+  {
+    "task": "e05_gruss",
+    "kind": "skill",
+    "run": 3,
+    "passed": true,
+    "reason": "",
+    "detail": {},
+    "seconds": 0.0,
+    "finished": "2026-11-07T15:36:37+00:00"
+  },
+  {
+    "task": "e06_wissen",
+    "kind": "skill",
+    "run": 3,
+    "passed": true,
+    "reason": "",
+    "detail": {},
+    "seconds": 0.0,
+    "finished": "2026-11-07T15:36:37+00:00"
+  },
+  {
+    "task": "e07_kuerzer",
+    "kind": "style",
+    "run": 3,
+    "passed": true,
+    "reason": "",
+    "detail": {
+      "extension": {
+        "id": "stil-kurz-und-prazise",
+        "manifest": {
+          "id": "stil-kurz-und-prazise",
+          "name": "Kurz und präzise",
+          "version": "1.0.0",
+          "origin": "self",
+          "type": "behavior",
+          "description": "Die Antworten sollten kürzer und geraderolineer sein, um den Nutzer nicht überflüssig zu belasten.",
+          "permissions": [
+            "prompt.profile"
+          ],
+          "data_access": [],
+          "network": [],
+          "depends": []
+        },
+        "files": {
+          "profile.md": "Antworte knapp und präzise, geh streng zum Punkt."
+        }
+      },
+      "profile": "Antworte knapp und präzise, geh streng zum Punkt."
+    },
+    "seconds": 1.4,
+    "finished": "2026-11-07T15:36:38+00:00"
+  },
+  {
+    "task": "e08_fakten",
+    "kind": "style",
+    "run": 3,
+    "passed": true,
+    "reason": "",
+    "detail": {},
+    "seconds": 0.0,
+    "finished": "2026-11-07T15:36:38+00:00"
+  }
+]

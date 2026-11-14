@@ -54,6 +54,7 @@ def test_analyze_image_bytes_sends_base64_image_to_correct_model():
     assert sent["model"] == "llava:13b"
     assert sent["stream"] is False
     assert isinstance(sent["images"], list) and len(sent["images"]) == 1
+    assert sent["options"] == {"use_mmap": False}     # 4.7: kaum System-RAM, kein num_ctx für LLaVA
 
 
 def test_analyze_image_bytes_returns_none_on_empty_response():
@@ -207,6 +208,25 @@ def test_vision_last_error_is_reset_by_the_next_successful_call():
         assert svc.last_error == "memory"
         assert svc.analyze_image_bytes(b"x") == "Ein Schreibtisch."
         assert svc.last_error is None
+
+
+def test_missing_vision_model_is_reported_as_model_missing():
+    """Linie Z1: Ollama antwortet auf ein nicht installiertes Modell mit HTTP 404."""
+    svc = make_service()
+    resp = MagicMock(status_code=404)
+    resp.raise_for_status.side_effect = requests.HTTPError("404 model not found", response=resp)
+    with patch("backend.services.vision_service.requests.post", return_value=resp):
+        assert svc.analyze_image_bytes(b"x") is None
+    assert svc.last_error == "model_missing"
+
+
+def test_other_http_errors_are_not_reported_as_model_missing():
+    svc = make_service()
+    resp = MagicMock(status_code=500)
+    resp.raise_for_status.side_effect = requests.HTTPError("500", response=resp)
+    with patch("backend.services.vision_service.requests.post", return_value=resp):
+        assert svc.analyze_image_bytes(b"x") is None
+    assert svc.last_error is None
 
 
 def test_vision_without_local_service_skips_the_guard():

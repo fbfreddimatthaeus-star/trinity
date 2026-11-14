@@ -1,0 +1,212 @@
+(function (root, factory) {
+  // Läuft im Browser (window.TrinityTaskBar — HUD und Ambient Display) UND in Node (require), damit die
+  // Formatierung ohne Browser testbar ist (electron/test/task-bar.test.js).
+  if (typeof module === "object" && module.exports) {
+    module.exports = factory();
+  } else {
+    root.TrinityTaskBar = factory();
+  }
+})(typeof self !== "undefined" ? self : this, function () {
+  // 2026-10-31 (Nutzer-Auftrag „Presence Layer + Worker Layer“) — Aufgaben-Leiste: was Trinity gerade im
+  // Hintergrund tut. Das Backend schickt alle 2 s `task_update {tasks:[{task_id, task_type, description, status,
+  // progress, current_step, started_at, estimated_completion, updates, cancellable, pausable}]}` (neueste oben).
+  // Beispielzeile: "🎓 Lernen: Quantencomputing ████████░░ 4/6 · ~12 min". Klick öffnet die Details
+  // (alle Meldungen, Fortschritt, Abbrechen/Pause/Weiter). Alles per createElement/textContent, nie innerHTML.
+  const ICONS = {
+    learn: "🎓", research: "🔎", codegen: "💻", self_develop: "🛠️", challenge: "🏋️", deep: "🧠",
+    image_gen: "🎨", vision: "👁️", file_analysis: "📄", projection: "🖥️", indexing: "🗂️",
+  };
+  const STATUS_TEXT = {
+    running: "läuft", paused: "pausiert", completed: "fertig", failed: "fehlgeschlagen", cancelled: "abgebrochen",
+  };
+  const BAR_WIDTH = 10;
+
+  function isProgress(value) {
+    return typeof value === "number" && Number.isFinite(value);
+  }
+
+  function clamp01(value) {
+    return Math.max(0, Math.min(1, value));
+  }
+
+  // "████████░░" — null bei unbestimmtem Fortschritt (der Worker kennt keinen Anteil)
+  function bar(progress, width) {
+    const size = width || BAR_WIDTH;
+    if (!isProgress(progress)) return null;
+    const filled = Math.round(clamp01(progress) * size);
+    return "█".repeat(filled) + "░".repeat(size - filled);
+  }
+
+  // "~12 min" / "<1 min" / "" (ohne Schätzung oder fertig)
+  function etaLabel(iso, nowMs) {
+    if (typeof iso !== "string" || !iso) return "";
+    const target = Date.parse(iso);
+    if (!Number.isFinite(target)) return "";
+    const minutes = (target - (typeof nowMs === "number" ? nowMs : Date.now())) / 60000;
+    if (minutes <= 0) return "";
+    if (minutes < 1) return "<1 min";
+    return `~${Math.round(minutes)} min`;
+  }
+
+  // "Unterthema 4 von 6: Quantenverschränkung" -> "4/6"; sonst der Schritt selbst (gekürzt)
+  function stepShort(step) {
+    if (typeof step !== "string" || !step.trim()) return "";
+    const match = step.match(/(\d+)\s*(?:von|of|\/)\s*(\d+)/i);
+    if (match) return `${match[1]}/${match[2]}`;
+    const text = step.trim();
+    return text.length > 42 ? `${text.slice(0, 41)}…` : text;
+  }
+
+  function format(task, nowMs) {
+    if (!task || typeof task !== "object") return null;
+    const status = typeof task.status === "string" ? task.status : "running";
+    const description = typeof task.description === "string" && task.description ? task.description : (task.type_label || "Aufgabe");
+    const active = status === "running" || status === "paused";
+    const time = status === "paused" ? "pausiert" : active ? etaLabel(task.estimated_completion, nowMs) : STATUS_TEXT[status] || "";
+    const progress = isProgress(task.progress) ? clamp01(task.progress) : null;
+    return {
+      id: typeof task.task_id === "string" ? task.task_id : "",
+      icon: ICONS[task.task_type] || (typeof task.icon === "string" ? task.icon : "⚙️"),
+      label: description,
+      bar: bar(progress),
+      progress,
+      step: stepShort(task.current_step),
+      time,
+      status,
+      active,
+    };
+  }
+
+  // Eine Zeile als Text (Ambient Display, Tests): "🎓 Lernen: Quantencomputing ████████░░ 4/6 · ~12 min"
+  function line(task, nowMs) {
+    const f = format(task, nowMs);
+    if (!f) return "";
+    const parts = [`${f.icon} ${f.label}`];
+    if (f.bar) parts.push(f.bar);
+    const tail = [f.step, f.time].filter(Boolean).join(" · ");
+    if (tail) parts.push(tail);
+    return parts.join(" ");
+  }
+
+  function el(doc, tag, className, text) {
+    const node = doc.createElement(tag);
+    if (className) node.className = className;
+    if (text !== undefined && text !== null) node.textContent = String(text);
+    return node;
+  }
+
+  function progressNode(doc, progress) {
+    const track = el(doc, "div", "task-track");
+    const fill = el(doc, "div", isProgress(progress) ? "task-fill" : "task-fill indeterminate");
+    if (isProgress(progress)) fill.style.width = `${Math.round(clamp01(progress) * 100)}%`;
+    track.appendChild(fill);
+    return track;
+  }
+
+  // Leiste: unsichtbar ohne Aufgaben, blendet sanft ein (CSS .visible), neueste oben. handlers.onOpen(task_id).
+  function render(container, tasks, handlers, nowMs) {
+    if (!container) return;
+    const doc = container.ownerDocument;
+    const list = Array.isArray(tasks) ? tasks.filter((t) => t && typeof t === "object") : [];
+    while (container.firstChild) container.removeChild(container.firstChild);
+    if (!list.length) {
+      container.classList.remove("visible");
+      setTimeout(() => {
+        if (!container.classList.contains("visible")) container.hidden = true;
+      }, 450);
+      return;
+    }
+    for (const task of list) {
+      const f = format(task, nowMs);
+      const row = el(doc, "button", `task-row ${f.status}`);
+      row.type = "button";
+      row.title = "Details anzeigen";
+      row.dataset.taskId = f.id;
+      row.appendChild(el(doc, "span", "task-icon", f.icon));
+      row.appendChild(el(doc, "span", "task-label", f.label));
+      row.appendChild(progressNode(doc, f.progress));
+      row.appendChild(el(doc, "span", "task-step", f.step));
+      row.appendChild(el(doc, "span", "task-time", f.time));
+      row.addEventListener("click", () => handlers && handlers.onOpen && handlers.onOpen(f.id));
+      container.appendChild(row);
+    }
+    container.hidden = false;
+    const show = () => container.classList.add("visible");
+    if (typeof requestAnimationFrame === "function") requestAnimationFrame(show);
+    else show();
+  }
+
+  function clockTime(iso) {
+    const ms = Date.parse(iso || "");
+    if (!Number.isFinite(ms)) return "";
+    const d = new Date(ms);
+    return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
+  }
+
+  // Details-Fenster: alle Meldungen, Fortschritt, Abbrechen/Pause/Weiter. handlers.onCancel/onPause/onResume/onClose
+  function renderDetails(panel, task, handlers, nowMs) {
+    if (!panel) return;
+    const doc = panel.ownerDocument;
+    while (panel.firstChild) panel.removeChild(panel.firstChild);
+    const f = format(task, nowMs);
+    if (!f) {
+      panel.hidden = true;
+      return;
+    }
+    const head = el(doc, "div", "td-head");
+    head.appendChild(el(doc, "span", "td-title", `${f.icon} ${f.label}`));
+    const close = el(doc, "button", "td-close", "✕");
+    close.type = "button";
+    close.setAttribute("aria-label", "Details schließen");
+    close.addEventListener("click", () => handlers && handlers.onClose && handlers.onClose());
+    head.appendChild(close);
+    panel.appendChild(head);
+
+    const meta = [STATUS_TEXT[f.status] || f.status];
+    if (f.progress !== null) meta.push(`${Math.round(f.progress * 100)} %`);
+    const started = clockTime(task.started_at);
+    if (started) meta.push(`seit ${started}`);
+    if (f.active && f.time && f.time !== "pausiert") meta.push(`noch ${f.time.replace("~", "etwa ")}`);
+    panel.appendChild(el(doc, "div", "td-meta", meta.join(" · ")));
+    panel.appendChild(progressNode(doc, f.progress));
+    if (typeof task.current_step === "string" && task.current_step) {
+      panel.appendChild(el(doc, "div", "td-step", task.current_step));
+    }
+    if (typeof task.error === "string" && task.error) panel.appendChild(el(doc, "div", "td-error", task.error));
+
+    const updates = Array.isArray(task.updates) ? task.updates : [];
+    const log = el(doc, "ol", "td-updates");
+    for (const update of updates.slice().reverse()) {
+      if (!update || typeof update.message !== "string") continue;
+      const item = el(doc, "li", update.milestone ? "td-update milestone" : "td-update");
+      item.appendChild(el(doc, "span", "td-when", clockTime(update.at)));
+      item.appendChild(el(doc, "span", "td-text", update.message));
+      log.appendChild(item);
+    }
+    if (!log.childElementCount) log.appendChild(el(doc, "li", "td-update empty", "Noch keine Meldungen."));
+    panel.appendChild(log);
+
+    const actions = el(doc, "div", "td-actions");
+    if (f.status === "paused") {
+      const resume = el(doc, "button", "action-btn", "Weiter");
+      resume.type = "button";
+      resume.addEventListener("click", () => handlers && handlers.onResume && handlers.onResume(f.id));
+      actions.appendChild(resume);
+    } else if (f.active && task.pausable) {
+      const pause = el(doc, "button", "action-btn", "Pause");
+      pause.type = "button";
+      pause.addEventListener("click", () => handlers && handlers.onPause && handlers.onPause(f.id));
+      actions.appendChild(pause);
+    }
+    if (f.active && task.cancellable) {
+      const cancel = el(doc, "button", "action-btn danger", "Abbrechen");
+      cancel.type = "button";
+      cancel.addEventListener("click", () => handlers && handlers.onCancel && handlers.onCancel(f.id));
+      actions.appendChild(cancel);
+    }
+    if (actions.childElementCount) panel.appendChild(actions);
+    panel.hidden = false;
+  }
+
+  return { ICONS, bar, etaLabel, stepShort, format, line, render, renderDetails };
+});

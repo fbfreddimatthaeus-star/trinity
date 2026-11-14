@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import os
 import sys
 import time
 
@@ -35,6 +36,7 @@ def make_settings(tmp_path, **rag_overrides):
         # der echte Default ist seit 2026-09-22 "paraphrase-multilingual-MiniLM-L12-v2"
         # (siehe CodebaseRAG.__init__-Kommentar), hier nicht relevant für die getestete Logik.
         "embedding_model": "all-MiniLM-L6-v2",
+        "backend": "chromadb",   # diese Tests prüfen den alten Weg; der eigene steht in test_vector_store.py
         "chunk_lines": 40,
         "chunk_overlap_lines": 10,
         "top_k": 5,
@@ -231,7 +233,8 @@ def test_get_context_for_prompt_includes_marker_and_closing_instruction(indexed_
     assert context is not None
     assert context.startswith("TRINITY CODEBASE CONTEXT:\n")
     assert "model_router.py" in context
-    assert context.endswith("Nutze diesen Kontext wenn du über Trinity's Code sprichst.")
+    assert "Nutze diesen Kontext wenn du über Trinity's Code sprichst." in context
+    assert context.endswith("aktuelle Einstellungen stehen nur im Steckbrief.")
 
 
 @needs_rag_packages
@@ -402,3 +405,159 @@ def test_same_embedding_model_across_restarts_keeps_the_index(tmp_path):
     second = CodebaseRAG(make_settings(tmp_path))
     assert second._ensure_deps() is True
     assert second.stats["chunks"] == 1
+
+
+# ----------------------------------------------------------------------
+# 4.6 (2026-09-27): beim Start nur geänderte Dateien neu einbetten
+# ----------------------------------------------------------------------
+def _record_indexing(rag, monkeypatch):
+    indexed = []
+    original = rag._index_single_file
+
+    def recording(file_path, root):
+        indexed.append(file_path.name)
+        return original(file_path, root)
+
+    monkeypatch.setattr(rag, "_index_single_file", recording)
+    return indexed
+
+
+@needs_rag_packages
+def test_a_restart_only_embeds_changed_files_and_drops_deleted_ones(tmp_path, monkeypatch):
+    code_dir = tmp_path / "code"
+    code_dir.mkdir()
+    for name in ("a.py", "b.py", "c.py"):
+        (code_dir / name).write_text(f"def {name[0]}_function():\n    return '{name}'\n", encoding="utf-8")
+        # Echte NTFS-Zeitstempel haben 100-ns-Auflösung; Chroma rundet Float-Metadaten auf µs — mit
+        # der Änderungszeit als Kommazahl galt so jede Datei bei jedem Start als geändert (real gemessen).
+        os.utime(code_dir / name, ns=(1790437504740033900, 1790437504740033900))
+    first = CodebaseRAG(make_settings(tmp_path))
+    assert first.index_codebase() == {"indexed": True, "chunks": 3, "files": 3}
+
+    second = CodebaseRAG(make_settings(tmp_path))                      # wie nach einem Neustart
+    indexed = _record_indexing(second, monkeypatch)
+    assert second.index_codebase() == {"indexed": True, "chunks": 3, "files": 3}
+    assert indexed == []                                                  # nichts neu eingebettet
+
+    (code_dir / "a.py").write_text("def a_function():\n    return 'geändert'\n", encoding="utf-8")
+    os.utime(code_dir / "a.py", (time.time() + 5, time.time() + 5))       # sicher eine andere Änderungszeit
+    (code_dir / "b.py").unlink()
+    (code_dir / "d.py").write_text("def d_function():\n    return 'neu'\n", encoding="utf-8")
+    third = CodebaseRAG(make_settings(tmp_path))
+    indexed = _record_indexing(third, monkeypatch)
+    assert third.index_codebase() == {"indexed": True, "chunks": 3, "files": 3}
+    assert sorted(indexed) == ["a.py", "d.py"]
+    files = {c["file"] for c in third.get_relevant_context("function", k=10)}
+    assert files == {"a.py", "c.py", "d.py"}                              # b.py ist raus
+    assert "geändert" in next(c["text"] for c in third.get_relevant_context("a_function", k=10) if c["file"] == "a.py")
+
+
+@needs_rag_packages
+def test_other_chunk_settings_reindex_every_file(tmp_path, monkeypatch):
+    code_dir = tmp_path / "code"
+    code_dir.mkdir()
+    (code_dir / "a.py").write_text("\n".join(f"x{i} = {i}" for i in range(50)), encoding="utf-8")
+    assert CodebaseRAG(make_settings(tmp_path)).index_codebase()["chunks"] == 2           # 40/10 -> 2 Chunks
+    finer = CodebaseRAG(make_settings(tmp_path, chunk_lines=20, chunk_overlap_lines=0))
+    indexed = _record_indexing(finer, monkeypatch)
+    assert finer.index_codebase()["chunks"] == 3 and indexed == ["a.py"]
+
+
+def test_chunks_from_before_the_signature_count_as_changed(tmp_path):
+    (tmp_path / "code").mkdir()
+    path = tmp_path / "code" / "a.py"
+    path.write_bytes(b"x = 1\n")                                       # 6 Bytes (write_text: CRLF = 7)
+    rag = CodebaseRAG(make_settings(tmp_path))
+    signature = rag._file_signature(path)
+    assert signature.endswith(":6:40/10/v1+card")                    # P1.3: Steckbrief an
+    assert rag._unchanged(path, signature) is True
+    assert rag._unchanged(path, None) is False                          # Index von vor 4.6 / halb indexiert
+    assert rag._unchanged(tmp_path / "code" / "weg.py", signature) is False
+    other = CodebaseRAG(make_settings(tmp_path, chunk_lines=20))
+    assert other._unchanged(path, signature) is False                   # andere Zerlegung
+
+
+# ----------------------------------------------------------------------
+# P1.3 (2026-09-27): Steckbrief je Datei, Tests/Werkzeuge nicht im Index, Re-Ranking bei Selbstfragen
+# ----------------------------------------------------------------------
+def test_file_card_reads_the_module_docstring_or_the_leading_js_comment(tmp_path):
+    py = tmp_path / "svc.py"
+    py.write_text('"""\nTTSService — spricht Antworten laut aus, XTTS oder pyttsx3.\n"""\nimport os\n', encoding="utf-8")
+    js = tmp_path / "display.js"
+    js.write_text("/**\n * Ambient Display — zeigt Uhr, Status und Inhalte auf Bildschirm 2.\n */\nconst x = 1;\n",
+                  encoding="utf-8")
+    short = tmp_path / "kurz.py"
+    short.write_text('"""Kurz."""\n', encoding="utf-8")
+    card = CodebaseRAG._file_card(py)
+    assert card["text"].startswith("TTSService — spricht Antworten") and card["end"] == 3
+    assert CodebaseRAG._file_card(js)["text"].startswith("Ambient Display — zeigt Uhr")
+    assert CodebaseRAG._file_card(short) is None
+
+
+def test_tests_and_tools_are_not_indexed_by_default(tmp_path):
+    root = tmp_path / "code"
+    for rel in ("backend/a.py", "backend/tests/test_a.py", "tools/beta_scenarios/rag_eval.py", "electron/main.js"):
+        (root / rel).parent.mkdir(parents=True, exist_ok=True)
+        (root / rel).write_text("x = 1\n", encoding="utf-8")
+    rels = sorted(p.relative_to(root).as_posix() for p in CodebaseRAG(make_settings(tmp_path))._discover_files(root))
+    assert rels == ["backend/a.py", "electron/main.js"]
+    everything = CodebaseRAG(make_settings(tmp_path, extra_skip_dirs=[]))._discover_files(root)
+    assert len(everything) == 4
+
+
+class _Choice:
+    def __init__(self, option, confidence=0.9, usable=True):
+        self.option, self.confidence, self.usable = option, confidence, usable
+
+
+@pytest.fixture
+def rerank_rag(tmp_path):
+    services = tmp_path / "code" / "backend" / "services"
+    services.mkdir(parents=True)
+    (services / "stt_service.py").write_text(
+        '"""STTService — Mikrofon-Aufnahme und Transkription mit faster-whisper, Silero-VAD gegen Halluzinationen."""\n'
+        "def transcribe(audio):\n    return 'text'\n", encoding="utf-8")
+    (services / "telegram_service.py").write_text(
+        '"""TelegramService — schickt Nachrichten und Genehmigungsanfragen aufs Handy des Nutzers."""\n'
+        "def send(text):\n    return True\n", encoding="utf-8")
+    rag = CodebaseRAG(make_settings(tmp_path))
+    assert rag.index_codebase()["indexed"] is True
+    return rag
+
+
+@needs_rag_packages
+def test_a_self_question_gets_the_file_the_model_picks_with_its_card_first(rerank_rag):
+    asked = []
+
+    def chooser(question, options, context=""):
+        asked.append((question, dict(options), context))
+        pick = next(key for key, label in options.items() if "telegram_service.py" in label)
+        return _Choice(pick)
+
+    rerank_rag.chooser = chooser
+    context = rerank_rag.get_context_for_prompt("Wie schickst du mir Nachrichten aufs Handy?", about_self=True)
+    assert context.startswith("TRINITY CODEBASE CONTEXT:\n# backend/services/telegram_service.py:1-1\nTelegramService")
+    assert "stt_service.py:" not in context
+    question, options, where = asked[0]
+    assert options["none"].startswith("keine dieser Dateien") and len(options) <= 10
+    assert any("schickt Nachrichten" in label for label in options.values())        # Steckbrief als Beschreibung
+    assert "Wie schickst du mir Nachrichten aufs Handy?" in where
+
+
+@needs_rag_packages
+def test_a_sure_none_means_no_context_and_doubt_or_errors_fall_back_to_the_threshold(rerank_rag, monkeypatch):
+    rerank_rag.chooser = lambda q, options, context="": _Choice("none", 0.95)
+    assert rerank_rag.get_context_for_prompt("Wie schickst du mir Nachrichten?", about_self=True) is None
+    fallback = []
+    monkeypatch.setattr(rerank_rag, "get_relevant_context", lambda q, k=None: fallback.append(q) or [])
+    rerank_rag.chooser = lambda q, options, context="": _Choice("f0", 0.3)            # unsicher
+    assert rerank_rag.get_context_for_prompt("Frage A", about_self=True) is None and fallback == ["Frage A"]
+    rerank_rag.chooser = lambda q, options, context="": (_ for _ in ()).throw(RuntimeError("Modell weg"))
+    assert rerank_rag.get_context_for_prompt("Frage B", about_self=True) is None and fallback[-1] == "Frage B"
+
+
+@needs_rag_packages
+def test_code_tasks_without_self_reference_never_ask_the_model(rerank_rag):
+    """Der Zusatzaufruf würde das Hauptmodell laden, der Router wiche danach vom Code-Modell aus."""
+    rerank_rag.chooser = lambda *a, **k: pytest.fail("darf bei Code-Aufgaben nicht gefragt werden")
+    rerank_rag.get_context_for_prompt("Schreib mir eine Python-Funktion für Primzahlen.")

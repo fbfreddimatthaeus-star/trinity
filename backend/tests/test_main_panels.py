@@ -67,7 +67,7 @@ def test_settings_get_lists_only_whitelisted_keys():
     assert reply["type"] == "settings_info"
     assert [s["key"] for s in reply["settings"]] == list(PANEL_SETTINGS)
     engine = next(s for s in reply["settings"] if s["key"] == "tts.engine")
-    assert engine["options"] == ["pyttsx3", "xtts"]
+    assert engine["options"] == ["piper", "pyttsx3", "xtts"]   # Piper seit 2026-11-09
 
 
 def test_settings_update_writes_settings_json_and_applies_live():
@@ -125,6 +125,36 @@ def test_notices_get_returns_active_and_recent():
     reply = ask(core, {"type": "notices_get"})[0]
     assert [n["code"] for n in reply["active"]] == ["ollama_down"]
     assert [n["code"] for n in reply["recent"]] == ["kurz", "ollama_down"]
+
+
+def test_privacy_get_summarizes_the_data_gate_without_keys_or_private_terms(tmp_path):
+    """Anhang E.1 (2026-11-13): Privacy-Panel liest nur — Betriebsmodell, Ziele je Datenklasse, Dienste nach außen."""
+    core = make_core(tmp_path, data_gate={"private_terms": ["Geheimprojekt Kolibri"], "conversation_memory": False},
+                     setup={"operating_mode": "local"})
+    reply = ask(core, {"type": "privacy_get"})[0]
+    assert reply["type"] == "privacy_info"
+    assert reply["operating_mode"] == "local" and reply["cloud_active"] == []   # Lokal: nichts geht hinaus
+    # nie gewählt (2026-11-14): kein „Lokal“ vortäuschen — Groq mit Key und an darf dann hinaus
+    unset_core = make_core(tmp_path)
+    unset_core.cloud.sdk_available = lambda name: True
+    unset = ask(unset_core, {"type": "privacy_get"})[0]
+    assert unset["operating_mode"] == "" and unset["cloud_active"] == ["Groq"]
+    assert reply["gate_enabled"] is True and reply["conversation_memory"] is False
+    classes = {c["label"]: c for c in reply["classes"]}
+    assert classes["Gespräche"]["providers"] == ["groq"] and "ohne Gedächtnis" in classes["Gespräche"]["note"]
+    assert classes["Ganze Repositories"]["providers"] == ["gemini"]
+    assert classes["Selbstentwicklung (Code)"]["providers"] is None   # jeder Anbieter, aber bereinigt
+    assert {o["label"]: o["on"] for o in reply["outbound"]}["Telegram"] is False
+    dumped = json.dumps(reply)
+    assert "gsk-geheim" not in dumped and "Kolibri" not in dumped
+
+
+def test_privacy_open_doc_opens_only_datenschutz_md():
+    core = make_core()
+    core.control_service.open_file = MagicMock(return_value=True)
+    reply = ask(core, {"type": "privacy_open_doc", "path": "C:\\Windows\\notepad.exe"})[0]
+    assert reply == {"type": "privacy_doc_opened", "ok": True}
+    assert core.control_service.open_file.call_args.args[0] == str(config.PROJECT_ROOT / "DATENSCHUTZ.md")
 
 
 def test_providers_get_never_contains_a_key():

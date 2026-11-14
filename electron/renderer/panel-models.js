@@ -16,6 +16,9 @@
 //   Rollen des Thinker/Worker/Verifier-Ensembles, Jev-Entscheidungen, Colibri-
 //   Status + Hardware-Hinweis + Verbindungstest (`colibri_test`). Läuft ein
 //   Fugu-Job ("denk gründlich nach"), zeigt `fugu_progress` eine Zeile im Verlauf.
+// - 2026-11-14 (Anhang E.3): Betriebsmodell (nur lesend, Einrichtung) deutlich getrennt von der Routing-Präferenz;
+//   „Status je Dienst“ mit drei getrennten Zuständen (erreichbar / eingerichtet / darf), Websuche eingeschlossen;
+//   je Aufgabe und Kette Ort, Grund und Rückfall; letzter Verbindungstest bleibt über den Neustart (WS `service_status`).
 (() => {
   const P = window.TrinityPanels;
   if (!P) return;
@@ -26,6 +29,15 @@
     cloud_first: ["Cloud zuerst", "Aktivierte Cloud-Provider antworten zuerst; Ollama ist der Fallback."],
     hybrid: ["Hybrid", "task_types mit eigenem Provider in llm_routing gehen in die Cloud, alles andere lokal."],
   };
+
+  // Betriebsmodell (setup.operating_mode, Zieldatei 4.5) — leer heißt: nie gewählt, Cloud ist dann nicht gesperrt
+  const OP_MODES = {
+    local: ["Lokal", "on", "Alles bleibt auf diesem PC. Cloud-Anbieter ruhen, auch mit Key."],
+    mixed: ["Gemischt", "warn", "Lokal zuerst; einzelne Aufgaben dürfen durch die Datenschleuse in die Cloud."],
+    cloud: ["Cloudbasiert", "warn", "Cloud-Anbieter dürfen zuerst antworten — nur durch die Datenschleuse."],
+  };
+  const NOT_CHOSEN = ["Nicht gewählt", "warn", "Noch nicht festgelegt — Cloud-Anbieter mit Key sind erlaubt, soweit die Datenschleuse sie lässt."];
+  const STATE_PARTS = [["reachable", "Erreichbar"], ["configured", "Eingerichtet"], ["capable", "Darf"]];
 
   const ROUTER_MODES = [
     ["off", "aus"],
@@ -76,13 +88,143 @@
     return line;
   }
 
+  // Eine Aufgabenklasse: Auswahl aus installierten lokalen Modellen und Cloud-Anbietern. Nicht verfügbare Ziele
+  // (kein Key, aus, von der Datenschleuse gesperrt) stehen ausgegraut mit Grund da — das Backend prüft dasselbe.
+  function taskRow(ctx, c) {
+    const select = h("select", { class: "sp-select sp-grow", attrs: { "aria-label": `Modell für ${c.label}` } });
+    let found = false;
+    for (const o of c.options || []) {
+      const opt = h("option", { value: JSON.stringify([o.provider, o.model]), text: o.available ? o.label : `${o.label} — ${o.reason}` });
+      opt.disabled = !o.available;
+      if (o.provider === c.provider && (o.model === c.model || c.provider !== "ollama")) {
+        opt.selected = true;
+        found = true;
+      }
+      select.appendChild(opt);
+    }
+    if (!found) {
+      select.insertBefore(h("option", { value: "", text: `${c.provider} ${c.model || ""} (nicht wählbar)`.trim() }), select.firstChild);
+      select.value = "";
+    }
+    const status = statusLine(`_task_${c.task}`);
+    select.addEventListener("change", () => {
+      if (!select.value) return;
+      const [provider, model] = JSON.parse(select.value);
+      note(`_task_${c.task}`, "Speichere …", "");
+      ctx.send({ type: "routing_set", task: c.task, provider, model });
+    });
+    return h("div", { class: "sp-card" }, [
+      h("div", { class: "sp-row between" }, [h("span", { class: "sp-card-title", text: c.label }), c.available ? null : P.badge("prüfen", "warn")]),
+      select,
+      c.note ? h("div", { class: "sp-muted sp-small", text: c.note }) : null,
+      c.location ? h("div", { class: "sp-muted sp-small",
+        text: `${c.location} · ${c.origin === "eigene" ? "deine Wahl" : "Voreinstellung"} · Rückfall ${c.fallback || "—"}` }) : null,
+      status,
+    ]);
+  }
+
+  // Anhang D.2 / D.10 Schritt 3b: je Klasse der Vordertür eine geordnete Kette; gesperrte Ziele ausgegraut mit Grund
+  function chainRow(ctx, c) {
+    const chain = (c.chain || []).map((e) => ({ ...e }));
+    const list = h("div", { class: "sp-list" });
+    const add = h("select", { class: "sp-select sp-grow", attrs: { "aria-label": `Ziel hinzufügen: ${c.label}` } });
+    const status = statusLine(`_chain_${c.klass}`);
+    const move = (i, step) => {
+      const j = i + step;
+      if (j < 0 || j >= chain.length) return;
+      [chain[i], chain[j]] = [chain[j], chain[i]];
+      draw();
+    };
+    function draw() {
+      clear(list);
+      chain.forEach((e, i) => {
+        const where = e.location ? `[${e.location}] ` : "";
+        const text = `${i + 1}. ${where}${e.label || `${e.provider} ${e.model}`}${e.available === false ? ` — ${e.reason || "gesperrt"}` : ""}`;
+        list.appendChild(h("div", { class: "sp-row" }, [
+          h("span", { class: e.available === false ? "sp-grow sp-muted" : "sp-grow", text }),
+          h("button", { class: "sp-btn", type: "button", text: "↑", attrs: { "aria-label": "nach oben" }, on: { click: () => move(i, -1) } }),
+          h("button", { class: "sp-btn", type: "button", text: "↓", attrs: { "aria-label": "nach unten" }, on: { click: () => move(i, 1) } }),
+          h("button", { class: "sp-btn", type: "button", text: "✕", attrs: { "aria-label": "entfernen" },
+            on: { click: () => { chain.splice(i, 1); draw(); } } }),
+        ]));
+      });
+      clear(add);
+      add.appendChild(h("option", { value: "", text: "Ziel hinzufügen …" }));
+      for (const o of c.options || []) {
+        if (chain.some((e) => e.provider === o.provider && e.model === o.model)) continue;
+        const opt = h("option", { value: JSON.stringify([o.provider, o.model]), text: o.available ? o.label : `${o.label} — ${o.reason}` });
+        opt.disabled = !o.available;
+        add.appendChild(opt);
+      }
+    }
+    add.addEventListener("change", () => {
+      if (!add.value) return;
+      const [provider, model] = JSON.parse(add.value);
+      const o = (c.options || []).find((x) => x.provider === provider && x.model === model) || {};
+      chain.push({ provider, model, label: o.label, available: true });
+      draw();
+    });
+    const saveBtn = h("button", {
+      class: "sp-btn primary", type: "button", text: "Speichern",
+      on: { click: () => {
+        note(`_chain_${c.klass}`, "Speichere …", "");
+        ctx.send({ type: "chain_set", klass: c.klass, chain: chain.map(({ provider, model }) => ({ provider, model })) });
+      } },
+    });
+    draw();
+    return h("div", { class: "sp-card" }, [
+      h("span", { class: "sp-card-title", text: c.label }),
+      c.reason ? h("div", { class: "sp-muted sp-small", text: `Warum: ${c.reason}` }) : null,
+      list,
+      c.fallback ? h("div", { class: "sp-muted sp-small", text: c.fallback }) : null,
+      c.note ? h("div", { class: "sp-muted sp-small", text: `Hinweis: ${c.note}` }) : null,
+      h("div", { class: "sp-row" }, [add, saveBtn]),
+      status,
+    ]);
+  }
+
+  // Betriebsmodell: nur lesend — gewählt wird es in der Einrichtung, nicht hier (keine zweite Stelle für dieselbe Sache)
+  function renderOpMode(info) {
+    clear(refs.opmode);
+    const [label, kind, text] = OP_MODES[info.operating_mode] || NOT_CHOSEN;
+    refs.opmode.append(
+      h("div", { class: "sp-row between" }, [h("span", { text: "Betriebsmodell" }), P.badge(label, kind)]),
+      h("div", { class: "sp-muted sp-small", text }),
+      h("div", { class: "sp-muted sp-small", text: "Ändern über die Einrichtung (Setup-Assistent). Die Routing-Präferenz darunter gilt nur innerhalb dieses Rahmens." })
+    );
+  }
+
+  // Je Dienst drei getrennte Zustände (E.3): erreichbar? eingerichtet? was darf er? — ok null heißt „unbekannt“, nicht kaputt
+  function renderServices() {
+    if (!refs || !refs.services || !lastInfo) return;
+    clear(refs.services);
+    const services = lastInfo.services || [];
+    if (!services.length) return refs.services.appendChild(h("div", { class: "sp-empty", text: "Kein Dienststatus vom Backend." }));
+    for (const s of services) {
+      refs.services.appendChild(h("div", { class: "sp-card" }, [
+        h("span", { class: "sp-card-title", text: s.label || s.name }),
+        ...STATE_PARTS.map(([part, title]) => {
+          const st = s[part] || {};
+          return h("div", { class: "sp-row" }, [
+            // rot nur „nicht erreichbar“; nicht eingerichtet / nicht erlaubt ist ein Zustand, kein Fehler (gelb)
+            P.badge(title, st.ok === true ? "on" : st.ok === false ? (part === "reachable" ? "err" : "warn") : "off"),
+            h("span", { class: "sp-muted sp-small sp-grow", text: st.text || "—" }),
+          ]);
+        }),
+      ]));
+    }
+  }
+
   function render(ctx) {
     if (!refs || !lastInfo) return;
     const info = lastInfo;
 
-    // --- Routing-Modus ---
+    renderOpMode(info);
+    renderServices();
+
+    // --- Routing-Präferenz (innerhalb des Betriebsmodells) ---
     clear(refs.mode);
-    const select = h("select", { class: "sp-select", attrs: { "aria-label": "Routing-Modus" } },
+    const select = h("select", { class: "sp-select", attrs: { "aria-label": "Routing-Präferenz" } },
       (info.routing_modes || Object.keys(MODE_LABELS)).map((m) => h("option", { value: m, text: (MODE_LABELS[m] || [m])[0] })));
     select.value = info.routing_mode || "local_first";
     const desc = h("div", { class: "sp-muted sp-small", text: (MODE_LABELS[select.value] || ["", ""])[1] });
@@ -93,6 +235,14 @@
       on: { click: () => save(ctx, { routing_mode: select.value }, "_mode") },
     });
     refs.mode.append(h("div", { class: "sp-row" }, [select, saveMode]), desc, modeStatus);
+
+    // --- Modell je Aufgabe (Zieldatei 7.1 Kriterium 4, 2026-11-07) ---
+    clear(refs.tasks);
+    for (const c of info.task_routing || []) refs.tasks.appendChild(taskRow(ctx, c));
+
+    // --- Hierarchie der Vordertür (Anhang D.2, D.10 Schritt 3b) ---
+    clear(refs.chains);
+    for (const c of info.chains || []) refs.chains.appendChild(chainRow(ctx, c));
 
     // --- Lokal ---
     clear(refs.local);
@@ -107,14 +257,75 @@
       h("div", { class: "sp-muted sp-small", text: `Installiert: ${(local.models || []).join(", ") || "—"}` }),
       h("div", { class: "sp-muted sp-small", text: `Claude (klassischer Pfad): ${info.claude_configured ? "Key aktiv" : "kein Key"}` })
     );
+    for (const key of Object.keys(OPTIONAL_MODELS)) {
+      if (local[key] && local[key].model) refs.local.append(...modelRows(ctx, key, local[key]));
+    }
 
     // --- Provider ---
     clear(refs.providers);
     for (const p of info.providers || []) refs.providers.appendChild(providerCard(ctx, p));
   }
 
+  // Optionale lokale Modelle (2026-11-11, Eigenbau vor Fremddienst 5.6) auf Knopfdruck laden (WS `model_pull`, nur
+  // Modelle aus hardware.RECOMMENDABLE): das Bildmodell und das Embedding-Modell für Code-Wissen und Erinnerung.
+  const OPTIONAL_MODELS = {
+    vision: ["Bild-Analyse lokal",
+      "Bilder und Screenshots bleiben auf diesem PC. Gemini nur, wenn das lokale Modell ausfällt oder verweigert.",
+      "Ohne dieses Modell gehen Bilder bereinigt an Gemini (falls eingerichtet). Mit ihm bleiben sie auf diesem PC."],
+    embedding: ["Gedächtnis-Suche lokal",
+      "Code-Wissen und Erinnerung an frühere Tage suchen auf diesem PC.",
+      "Ohne dieses Modell kennt Trinity ihren eigenen Code nicht und erinnert sich nicht an frühere Tage."],
+  };
+  const pulling = new Set();
+  function modelRows(ctx, key, v) {
+    const [label, have, missing] = OPTIONAL_MODELS[key];
+    const action = v.installed
+      ? P.h("span", { class: "sp-badge on", text: "installiert" })
+      : h("button", {
+        class: "sp-btn", type: "button", text: pulling.has(key) ? "Lädt …" : `Laden (ca. ${v.size_gb || "?"} GB)`,
+        on: { click: (event) => {
+          pulling.add(key);
+          event.currentTarget.disabled = true;
+          event.currentTarget.textContent = "Lädt …";
+          note(`_model_${key}`, "Download startet …", "");
+          ctx.send({ type: "model_pull", model: v.model });
+        } },
+      });
+    if (!v.installed && pulling.has(key)) action.disabled = true;
+    const rows = [
+      h("div", { class: "sp-row between" }, [h("span", { text: `${label} (${v.model})` }), action]),
+      h("div", { class: "sp-muted sp-small", text: v.installed ? have : missing }),
+    ];
+    // 2026-11-11: ein besseres Modell ist empfohlen (Bilder: qwen3-vl:8b, gemessen 3/3 statt 1/3) — wechseln oder laden
+    const rec = v.recommended;
+    if (rec && rec.model) {
+      const switchBtn = h("button", {
+        class: "sp-btn", type: "button",
+        text: rec.installed ? `Auf ${rec.model} wechseln` : `${rec.model} laden (ca. ${rec.size_gb || "?"} GB)`,
+        on: { click: (event) => {
+          event.currentTarget.disabled = true;
+          if (rec.installed) return ctx.send({ type: "vision_model_set", model: rec.model });
+          pulling.add(key);
+          note(`_model_${key}`, "Download startet …", "");
+          ctx.send({ type: "model_pull", model: rec.model });
+        } },
+      });
+      if (!rec.installed && pulling.has(key)) switchBtn.disabled = true;
+      rows.push(h("div", { class: "sp-row between" }, [
+        h("span", { class: "sp-muted sp-small", text: `Besser: ${rec.model} — las in Tests Text, Formen und Screenshots richtig.` }),
+        switchBtn,
+      ]));
+    }
+    rows.push(statusLine(`_model_${key}`));
+    return rows;
+  }
+
   function providerCard(ctx, p) {
     const resultLine = statusLine(p.name);
+    const t = p.last_test;   // letzter Verbindungstest, auch nach Neustart (nur Zustand, nie die Antwort)
+    if (t && t.at && !notes.has(p.name)) {
+      P.status(resultLine, `Letzter Test ${t.ok ? "ok" : `fehlgeschlagen${t.kind ? ` (${t.kind})` : ""}`} · ${P.formatDate(t.at)}`, t.ok ? "ok" : "err");
+    }
     const enabled = P.switchInput(p.enabled, () => {}, `${p.label} aktivieren`);
     const listId = `sp-models-${p.name}`;
     const model = h("input", { class: "sp-input sp-grow", type: "text", value: p.default_model || "", attrs: { "aria-label": `${p.label} Standardmodell`, spellcheck: "false", list: listId } });
@@ -172,6 +383,7 @@
       P.badge(p.enabled ? "aktiv" : "inaktiv", p.enabled ? "on" : "off"),
       P.badge(p.key_set ? (p.key_from_legacy ? "Key (anthropic.api_key)" : `Key ${p.key_hint || "gesetzt"}`) : "kein Key", p.key_set ? "cyan" : "warn"),
       p.sdk_available ? null : P.badge("SDK fehlt", "err"),
+      p.quota_paused_until ? P.badge(`Tageslimit — Pause bis ${p.quota_paused_until}`, "warn") : null,
     ]);
     return h("div", { class: "sp-card" }, [
       h("div", { class: "sp-row between" }, [h("div", { class: "sp-card-title", text: p.label }), h("div", { class: "sp-row" }, [h("span", { class: "sp-muted sp-small", text: "aktiv" }), enabled.el])]),
@@ -282,6 +494,10 @@
     let result = null;
     try {
       result = await ctx.api.saveProviderSettings(patch);
+      // Anhang D.2: „Cloud zuerst“ nur nach ausdrücklicher Zustimmung — der Text nennt den Anbieter (aus der Schleuse)
+      if (result && result.needsConsent && window.confirm(`${result.consentText}\n\nCloud zuerst einschalten?`)) {
+        result = await ctx.api.saveProviderSettings({ ...patch, cloud_consent: true });
+      }
     } catch (err) {
       result = { ok: false, error: String(err && err.message ? err.message : err) };
     }
@@ -297,18 +513,32 @@
   P.register("models", {
     title: "Models",
     subtitle: "Lokale Modelle, Cloud-Provider und Routing",
-    messages: ["providers_info", "provider_test_result", "provider_models_result", "fugu_info", "fugu_mode_saved", "colibri_test_result", "fugu_progress", "fugu_result"],
+    messages: ["providers_info", "provider_test_result", "service_status", "provider_models_result", "fugu_info", "fugu_mode_saved", "colibri_test_result", "fugu_progress", "fugu_result", "routing_saved", "chain_saved", "model_pull_started", "model_pull_progress", "model_pull_done", "vision_model_saved"],
     open(ctx) {
       const mode = h("div", { class: "sp-list" });
       const local = h("div", { class: "sp-list" });
       const providers = h("div", { class: "sp-list" }, [h("div", { class: "sp-empty", text: "Lade Provider …" })]);
       const fugu = h("div", { class: "sp-list" });
-      refs = { mode, local, providers, fugu };
+      const tasks = h("div", { class: "sp-list" });
+      const chains = h("div", { class: "sp-list" });
+      const opmode = h("div", { class: "sp-list" });
+      const services = h("div", { class: "sp-list" }, [h("div", { class: "sp-empty", text: "Lade Status …" })]);
+      refs = { opmode, mode, services, tasks, chains, local, providers, fugu };
       ctx.body.append(
-        P.section("Routing-Modus", [mode]),
+        P.section("Betriebsmodell", [opmode]),
+        P.section("Routing-Präferenz", [mode]),
+        P.section("Status je Dienst", [services]),
+        P.section("Modell je Aufgabe", [
+          h("div", { class: "sp-muted sp-small", text: "Lokal bleibt alles auf dem PC. Cloud-Anbieter nur mit Key und nur, wenn die Datenschleuse den Weg für diese Aufgabe erlaubt." }),
+          tasks,
+        ]),
+        P.section("Hierarchie (Sekretär)", [
+          h("div", { class: "sp-muted sp-small", text: "Wer eine Aufgabe bekommt, der Reihe nach: fällt das erste Ziel aus, übernimmt das nächste. Nur freigegebene Ziele; Gespräch und Persönliches bleiben immer auf dem PC." }),
+          chains,
+        ]),
         P.section("Lokal (Ollama)", [local]),
         P.section("Cloud-Provider", [
-          h("div", { class: "sp-muted sp-small", text: "Keys werden nur in config/settings.json gespeichert (nicht in Git) und nie angezeigt." }),
+          h("div", { class: "sp-muted sp-small", text: "Keys liegen geschützt in der Windows-Anmeldeinformationsverwaltung (nie in Git, nie im Klartext in settings.json) und werden nie angezeigt." }),
           providers,
         ]),
         P.section("Fugu · Jev · Colibri", [fugu])
@@ -327,6 +557,38 @@
         lastInfo = data;
         modelLists.clear();   // nach Speichern/Neuladen: Key oder Modell kann sich geändert haben
         if (ctx.isOpen("models")) render(ctx);
+        return;
+      }
+      if (data.type === "service_status") {
+        // nach einem Test: nur die Statuskarten neu, kein volles Neuzeichnen (getippte Keys bleiben stehen)
+        if (lastInfo) lastInfo.services = data.services || [];
+        renderServices();
+        return;
+      }
+      if (data.type === "vision_model_saved") {
+        note("_model_vision", data.message || (data.ok ? "Gewechselt." : "Nicht gewechselt."), data.ok ? "ok" : "err");
+        return;
+      }
+      if (data.type && data.type.startsWith("model_pull_")) {
+        const local = (lastInfo && lastInfo.local) || {};
+        const key = Object.keys(OPTIONAL_MODELS).find((k) => local[k] && (local[k].model === data.model
+          || (local[k].recommended && local[k].recommended.model === data.model)));
+        if (!key) return;   // andere Downloads gehören dem Setup
+        if (data.type === "model_pull_progress") {
+          note(`_model_${key}`, `Lädt … ${Math.round((Number(data.fraction) || 0) * 100)} %`, "");
+        } else if (data.type === "model_pull_done") {
+          pulling.delete(key);
+          note(`_model_${key}`, data.message || (data.ok ? "Geladen." : "Download fehlgeschlagen."), data.ok ? "ok" : "err");
+          ctx.send({ type: "providers_get" });   // neu zeichnen: installiert bzw. Knopf wieder frei
+        }
+        return;
+      }
+      if (data.type === "chain_saved") {
+        note(`_chain_${data.klass}`, data.message || (data.ok ? "Gespeichert." : "Nicht gespeichert."), data.ok ? "ok" : "err");
+        return;
+      }
+      if (data.type === "routing_saved") {
+        note(`_task_${data.task}`, data.message || (data.ok ? "Gespeichert." : "Nicht gespeichert."), data.ok ? "ok" : "err");
         return;
       }
       if (data.type === "provider_models_result") {

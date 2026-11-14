@@ -16,34 +16,44 @@ const html = read("renderer/index.html");
 const app = read("renderer/app.js");
 const preload = read("preload.js");
 const mainJs = read("main.js");
-const PANEL_FILES = ["renderer/panels.js", "renderer/panel-models.js", "renderer/panel-connect.js", "renderer/panel-skills.js", "renderer/panel-goals.js"];
+const PANEL_FILES = ["renderer/panels.js", "renderer/panel-models.js", "renderer/panel-connect.js", "renderer/panel-skills.js", "renderer/panel-goals.js", "renderer/panel-extensions.js", "renderer/panel-discover.js", "renderer/panel-wallet.js", "renderer/panel-sleep.js", "renderer/panel-languages.js", "renderer/panel-junior.js"];
 const panelSources = Object.fromEntries(PANEL_FILES.map((f) => [f, read(f)]));
 const allPanels = Object.values(panelSources).join("\n");
 
 function railButtons() {
-  const rail = html.slice(html.indexOf('<aside class="rail">'), html.indexOf("</aside>"));
-  return [...rail.matchAll(/<button[^>]*class="rail-btn[^"]*"[^>]*>/g)].map((m) => m[0]);
+  const start = html.indexOf('<aside class="rail" id="rail-left">');
+  const rail = html.slice(start, html.indexOf("</aside>", start));
+  // der Kompakt-Schalter unten ist ein Knopf der Sidebar selbst, kein Panel
+  return [...rail.matchAll(/<button[^>]*class="rail-btn[^"]*"[^>]*>/g)].map((m) => m[0]).filter((b) => !/id="rail-compact-btn"/.test(b));
 }
 
 describe("index.html — jeder Rail-Button öffnet ein Panel", () => {
-  it("alle Buttons der linken Leiste haben data-panel (kein toter Knopf mehr)", () => {
+  it("alle Buttons der linken Leiste haben data-panel (kein toter Knopf mehr) — außer Workspace = Build-Mode", () => {
     const buttons = railButtons();
-    assert.equal(buttons.length, 9, "Identity, Settings, Memory, Skills, Ziele, Connections, Models, Privacy, Meldungen");
-    for (const b of buttons) assert.match(b, /data-panel="[a-z]+"/, b);
+    assert.equal(buttons.length, 14, "Identity, Settings, Memory, Workspace, Entdecken, Skills, Ziele, Schlaf, Wallet, Connections, Models, Add-ons, Privacy, Meldungen");
+    for (const b of buttons.filter((b) => !/id="workspace-btn"/.test(b))) assert.match(b, /data-panel="[a-z]+"/, b);
+  });
+
+  it("Workspace (Anhang E.1) schaltet den Build-Mode über denselben Pfad wie der Build-Tab", () => {
+    assert.ok(railButtons().some((b) => /id="workspace-btn"[^>]*aria-pressed="false"/.test(b)));
+    assert.match(app, /workspaceBtn\?\.addEventListener\("click", \(\) => \(window\.TrinityBuilder\?\.isOpen\(\) \? closeBuilderMode\(\) : openBuilderMode\(\)\)\)/);
+    assert.match(app, /if \(!enabled && workspaceBtn\) workspaceBtn\.hidden = true/);
   });
 
   it("die Panel-IDs sind genau die registrierten Panels", () => {
-    const ids = railButtons().map((b) => b.match(/data-panel="([a-z]+)"/)[1]).sort();
-    assert.deepEqual(ids, ["connect", "goals", "identity", "memory", "models", "notices", "privacy", "settings", "skills"]);
+    const ids = railButtons().filter((b) => /data-panel=/.test(b)).map((b) => b.match(/data-panel="([a-z]+)"/)[1]).sort();
+    assert.deepEqual(ids, ["connect", "discover", "extensions", "goals", "identity", "memory", "models", "notices", "privacy", "settings", "skills", "sleep", "wallet"]);
     for (const id of ids) {
       assert.match(allPanels, new RegExp(`register\\(\\s*"${id}"`), `Panel ${id} ist nicht registriert`);
     }
   });
 
-  it("der aktive Button leuchtet cyan (#00d4ff) und hat aria-pressed", () => {
-    assert.match(html, /--active:#00d4ff/);
-    assert.match(html, /\.rail-btn\.active\{[^}]*color:var\(--active\)/);
-    assert.match(html, /\.rail-btn\.active\{[^}]*box-shadow:[^}]*rgba\(0,212,255/);
+  it("der aktive Eintrag ist Ivory mit Kupferpunkt, ohne Glow (Titanium Copper, 2026-11-09), und hat aria-pressed", () => {
+    assert.match(html, /--active:#C68D61/);
+    assert.match(html, /\.rail-btn\.active\{[^}]*color:var\(--text\)/);
+    assert.match(html, /\.rail-btn\.active::after\{[^}]*background:var\(--accent\)/);
+    assert.ok(!/\.rail-btn\.active\{[^}]*box-shadow/.test(html), "kein Glow");
+    assert.ok(!/#00d4ff|0,\s*212,\s*255/i.test(html.replace(/<!--[\s\S]*?-->/g, "")), "kein Cyan mehr im HUD");
     assert.match(panelSources["renderer/panels.js"], /classList\.toggle\("active", active\)/);
     assert.match(panelSources["renderer/panels.js"], /setAttribute\("aria-pressed"/);
   });
@@ -52,16 +62,16 @@ describe("index.html — jeder Rail-Button öffnet ein Panel", () => {
     assert.match(html, /#side-panel\{[^}]*-webkit-app-region:no-drag/);
   });
 
-  it("lädt die Panel-Skripte nach star-system.js und vor app.js", () => {
+  it("lädt die Panel-Skripte nach builder-view.js und vor app.js", () => {
     const at = (src) => html.indexOf(`src="${src}"`);
-    assert.ok(at("star-system.js") < at("panels.js"));
-    for (const f of ["panel-models.js", "panel-connect.js", "panel-skills.js", "panel-goals.js"]) {
+    assert.ok(at("builder-view.js") < at("panels.js"));
+    for (const f of ["panel-models.js", "panel-connect.js", "panel-skills.js", "panel-goals.js", "panel-wallet.js", "panel-sleep.js", "panel-extensions.js", "panel-languages.js", "panel-junior.js"]) {
       assert.ok(at("panels.js") < at(f) && at(f) < at("app.js"), f);
     }
   });
 
-  it("CSP bleibt unverändert: das HUD spricht nur ws://localhost:8765 (nicht Connect auf 8766)", () => {
-    assert.match(html, /connect-src ws:\/\/localhost:8765;/);
+  it("CSP: das HUD spricht nur ws://localhost:8765 (nicht Connect auf 8766), blob:/data: nur für eigene 3D-Modelle (E.6)", () => {
+    assert.match(html, /connect-src ws:\/\/localhost:8765 blob: data:;/);
     assert.ok(!/8766/.test(html.match(/Content-Security-Policy"[^>]*>/)[0]));
   });
 });
@@ -78,15 +88,19 @@ describe("Panels — Sicherheits- und Stil-Disziplin", () => {
 
   it("jeder in panel-*.js benutzte P.<helfer> wird von panels.js exportiert", () => {
     const exported = panelSources["renderer/panels.js"].match(/window\.TrinityPanels = \{([^}]+)\}/)[1].split(",").map((s) => s.trim());
-    for (const file of ["renderer/panel-models.js", "renderer/panel-connect.js", "renderer/panel-skills.js", "renderer/panel-goals.js"]) {
+    for (const file of ["renderer/panel-models.js", "renderer/panel-connect.js", "renderer/panel-skills.js", "renderer/panel-goals.js", "renderer/panel-wallet.js", "renderer/panel-sleep.js", "renderer/panel-extensions.js", "renderer/panel-languages.js", "renderer/panel-junior.js"]) {
       const used = new Set([...panelSources[file].matchAll(/\bP\.([a-zA-Z]+)\b/g)].map((m) => m[1]));
       for (const name of used) assert.ok(exported.includes(name), `${file} nutzt P.${name}, panels.js exportiert es nicht`);
     }
   });
 
-  it("Privacy ist ein ehrliches 'Kommt bald'-Panel", () => {
-    assert.match(panelSources["renderer/panels.js"], /register\("privacy", comingSoon\(/);
-    assert.match(panelSources["renderer/panels.js"], /subtitle: "Kommt bald"/);
+  it("Privacy (Anhang E.1) ist ein echtes Panel, nur lesend — keine Schalter, kein settings_update", () => {
+    const src = panelSources["renderer/panels.js"];
+    assert.ok(!/register\("privacy", comingSoon\(/.test(src));
+    const privacy = src.slice(src.indexOf('register("privacy"'), src.indexOf("function register(id, def)"));
+    assert.match(privacy, /type: "privacy_get"/);
+    assert.match(privacy, /type: "privacy_open_doc"/);
+    assert.ok(!/settings_update|switchInput/.test(privacy), "Privacy ändert nichts");
   });
 });
 
@@ -112,7 +126,7 @@ describe("Models/Connect/Skills — IPC und Inhalte", () => {
   it("Keys werden per IPC gespeichert, nie per WebSocket", () => {
     assert.match(preload, /saveProviderSettings: \(patch\) => ipcRenderer\.invoke\("save-provider-settings", patch\)/);
     assert.match(mainJs, /ipcMain\.handle\("save-provider-settings"/);
-    assert.match(mainJs, /buildProviderPatch\(input\)/);
+    assert.match(mainJs, /buildProviderPatch\(input, settingsIO\.loadSettings\(\)\)/);
     assert.ok(!/api_key/.test(panelSources["renderer/panel-models.js"].match(/ctx\.send\([^)]*\)/g).join("")));
   });
 
@@ -135,6 +149,64 @@ describe("Models/Connect/Skills — IPC und Inhalte", () => {
     assert.match(src, /else if \(p\.key_set && p\.sdk_available\) ctx\.send\(\{ type: "provider_models"/);
   });
 
+  it("Models-Panel: Modell je Aufgabe mit gesperrten Zielen samt Grund (Kriterium 4, 2026-11-07)", () => {
+    const src = panelSources["renderer/panel-models.js"];
+    assert.match(src, /P\.section\("Modell je Aufgabe"/);
+    assert.match(src, /opt\.disabled = !o\.available/);
+    assert.match(src, /type: "routing_set", task: c\.task, provider, model/);
+    assert.match(src, /"routing_saved"/);
+    assert.ok(!/nur in config\/settings\.json gespeichert/.test(src), "alter Hinweis zum Klartext-Speicher ist weg");
+  });
+
+  it("Models-Panel E.3: Betriebsmodell lesend und getrennt, drei Status je Dienst, letzter Test (2026-11-14)", () => {
+    const src = panelSources["renderer/panel-models.js"];
+    assert.match(src, /P\.section\("Betriebsmodell", \[opmode\]\),\s+P\.section\("Routing-Präferenz", \[mode\]\),\s+P\.section\("Status je Dienst", \[services\]\)/);
+    assert.ok(!/P\.section\("Routing-Modus"/.test(src), "der alte Name verwischt Betriebsmodell und Präferenz");
+    assert.match(src, /mixed: \["Gemischt", "warn"/);
+    assert.match(src, /OP_MODES\[info\.operating_mode\] \|\| NOT_CHOSEN/);   // leer heißt „nicht gewählt“, nie „Lokal“
+    assert.ok(!/operating_mode[^\n]*ctx\.send|ctx\.send\([^)]*operating_mode/.test(src), "Betriebsmodell wird hier nur angezeigt");
+    assert.match(src, /\[\["reachable", "Erreichbar"\], \["configured", "Eingerichtet"\], \["capable", "Darf"\]\]/);
+    assert.match(src, /st\.ok === true \? "on" : st\.ok === false \? \(part === "reachable" \? "err" : "warn"\) : "off"/);
+    // service_status nach einem Test zeichnet nur die Statuskarten neu (getippte Keys bleiben)
+    assert.match(src, /if \(data\.type === "service_status"\) \{[\s\S]{0,200}renderServices\(\);\s+return;/);
+    assert.match(src, /"provider_test_result", "service_status"/);
+    assert.match(src, /const t = p\.last_test;/);
+    // je Aufgabe und Kette: Ort, Herkunft, Grund, Rückfall
+    assert.match(src, /\$\{c\.location\} · \$\{c\.origin === "eigene" \? "deine Wahl" : "Voreinstellung"\} · Rückfall/);
+    assert.match(src, /const where = e\.location \? `\[\$\{e\.location\}\] ` : "";/);
+    assert.match(src, /text: `Warum: \$\{c\.reason\}`/);
+  });
+
+  it("Privacy-Panel benennt das Betriebsmodell wie das Setup, leer heißt „Nicht gewählt“ (2026-11-14)", () => {
+    const src = panelSources["renderer/panels.js"];
+    assert.match(src, /\{ local: "Lokal", mixed: "Gemischt", cloud: "Cloudbasiert" \}\[data\.operating_mode\] \|\| "Nicht gewählt"/);
+    assert.ok(!/hybrid: "Hybrid", cloud: "Cloud"/.test(src));
+  });
+
+  it("Models-Panel: Bild- und Embedding-Modell auf Knopfdruck laden, mit Fortschritt (2026-11-11)", () => {
+    const src = panelSources["renderer/panel-models.js"];
+    assert.match(src, /if \(local\[key\] && local\[key\]\.model\) refs\.local\.append\(\.\.\.modelRows\(ctx, key, local\[key\]\)\)/);
+    assert.match(src, /vision: \["Bild-Analyse lokal",/);
+    assert.match(src, /embedding: \["Gedächtnis-Suche lokal",/);
+    assert.match(src, /ctx\.send\(\{ type: "model_pull", model: v\.model \}\)/);
+    assert.match(src, /"model_pull_started", "model_pull_progress", "model_pull_done", "vision_model_saved"\]/);
+    // nur die eigenen Downloads (auch das empfohlene Modell): Fortschritt anderer Modelle gehört dem Setup
+    assert.match(src, /local\[k\]\.recommended\.model === data\.model\)\)\);\s+if \(!key\) return;/);
+    // empfohlenes Bildmodell: wechseln, wenn installiert, sonst laden
+    assert.match(src, /if \(rec\.installed\) return ctx\.send\(\{ type: "vision_model_set", model: rec\.model \}\);/);
+    assert.match(src, /ctx\.send\(\{ type: "providers_get" \}\);   \/\/ neu zeichnen/);
+  });
+
+  it("Sprachen-Panel: Auswahl speichert stt.languages, Stimmen auf Knopfdruck, aus Settings erreichbar (2026-11-12)", () => {
+    const src = panelSources["renderer/panel-languages.js"];
+    assert.match(src, /P\.register\("languages", \{/);
+    assert.match(src, /ctx\.send\(\{ type: "languages_set", languages: rows\.filter\(\(r\) => r\.enabled\)\.map\(\(r\) => r\.code\) \}\)/);
+    assert.match(src, /ctx\.send\(\{ type: "piper_voice_get", voice: voice\.id \}\)/);
+    assert.match(src, /messages: \["languages_info", "languages_saved", "piper_voice_progress", "piper_voice_done"\]/);
+    assert.match(src, /if \(!row\) return;                                   \/\/ eine Stimme aus dem Setup/);
+    assert.match(panelSources["renderer/panels.js"], /text: "Sprachen und Stimmen …", on: \{ click: \(\) => ctx\.openPanel\("languages"\) \}/);
+  });
+
   it("Connect-Panel: Kopieren per IPC, Geräte entfernen, Live-Feed", () => {
     const src = panelSources["renderer/panel-connect.js"];
     assert.match(preload, /copyToClipboard: \(text\) => ipcRenderer\.invoke\("copy-to-clipboard", text\)/);
@@ -152,5 +224,101 @@ describe("Models/Connect/Skills — IPC und Inhalte", () => {
     assert.match(src, /class: "sp-progress"/);
     assert.match(src, /🎓 Skill erworben/);
     for (const action of ["skill_details", "skill_activate", "skill_delete"]) assert.match(src, new RegExp(`type: "${action}"`));
+  });
+
+  it("Skills-Panel E.4: erlaubte Quellen, Betriebsmodell, Ergebnisart, Einschätzung mit Unsicherheiten (2026-11-14)", () => {
+    const src = panelSources["renderer/panel-skills.js"];
+    // dieselben Schlüssel wie SOURCE_KINDS / MODES / RESULT_TYPES im LearnAgent
+    for (const key of ["wikipedia", "fach", "web", "perplexity", "settings", "local", "summary", "plan", "glossary", "exercises", "report"]) {
+      assert.match(src, new RegExp(`\\["${key}", "`), key);
+    }
+    assert.match(src, /sources, mode: mode\.value, result_type: result\.value/);
+    assert.match(src, /if \(!sources\.length\) return P\.status\(formLine, "Bitte mindestens eine Quelle erlauben\."/);
+    assert.match(src, /"aria-label": `Quelle \$\{label\}`/);
+    for (const label of ["Betriebsmodell", "Ergebnis"]) assert.match(src, new RegExp(`"aria-label": "${label}"`));
+    for (const text of ["Einschätzung", "Unsicherheiten", "Widersprüche", "Unsicher:", "keine zusätzlichen Rechte"]) assert.ok(src.includes(text), text);
+  });
+
+  it("Ziele-Panel E.5: geplant, Priorität, Erinnerung, Ruhezeiten, messbares Ergebnis und letzte Aktivität (2026-11-14)", () => {
+    const src = panelSources["renderer/panel-goals.js"];
+    assert.match(src, /planned: start\.value === "planned"/);
+    assert.match(src, /\["planned", "erst planen"\]/);
+    assert.match(src, /type: "goal_update", slug: goal\.slug, priority: priority\.value, review_hours: review\.value/);
+    assert.match(src, /type: "goal_quiet_set", start: Number\(quietStart\.value\), end: Number\(quietEnd\.value\)/);
+    assert.match(src, /status: "planned"/);
+    for (const text of ["Messbares Ergebnis", "Letzte Aktivität", "Priorität", "Ruhezeiten", "Starten"]) assert.ok(src.includes(text), text);
+    assert.match(src, /h\("details", \{ class: "goal-more" \}/);
+    assert.match(html, /\.goal-more>summary\{/);
+  });
+
+  it("Erweiterungen-Panel: Rechte vor dem Aktivieren, Fingerabdruck mitschicken, Farben nur als Hex (2026-11-07)", () => {
+    const src = panelSources["renderer/panel-extensions.js"];
+    assert.match(src, /line\("Rechte"/);
+    assert.match(src, /line\("Datenzugriffe"/);
+    assert.match(src, /line\("Netzwerk"/);
+    assert.match(src, /text: item\.content\.join\("\\n"\)/);           // Inhalt vor dem Aktivieren sichtbar
+    assert.match(src, /text: confirming\.action === "activate" \? "Ja, aktivieren"/);
+    assert.match(src, /type: "extension_activate", id: item\.id, fingerprint: item\.fingerprint/);
+    for (const action of ["extensions_get", "extension_deactivate", "extension_delete"]) assert.match(src, new RegExp(`type: "${action}"`));
+    assert.match(src, /HEX_COLOR\.test\(value\)\) root\.style\.setProperty\(name, value\)/);
+    // Live-Prüfung 2026-11-07: die Variablen stehen auf #panel — auf <html> gesetzt änderte sich nichts sichtbar
+    assert.match(html, /#panel\{\s*--bg:/);
+    assert.match(src, /const root = document\.getElementById\("panel"\)/);
+    assert.match(src, /onConnected\(ctx\) \{\s*ctx\.send\(\{ type: "extensions_get" \}\)/);
+  });
+});
+
+describe("Meldungen (Anhang E.7, 2026-11-14)", () => {
+  const src = panelSources["renderer/panels.js"];
+
+  it("Präferenzen gehen über eine eigene WS-Nachricht, nicht über das Settings-Panel", () => {
+    assert.match(src, /prefSelect\("Im Chat zeigen", NOTICE_SHOW, "min_priority"\)/);
+    assert.match(src, /prefSelect\("An Telegram weiterleiten", NOTICE_TELEGRAM, "telegram_priority"\)/);
+    assert.match(src, /ctx\.send\(\{ type: "notices_prefs_set", \[key\]: el\.value \}\)/);
+    assert.match(src, /const NOTICE_TELEGRAM = \[\["aus", "aus"\]/); // Standard und erste Wahl: nichts nach außen
+    assert.doesNotMatch(src, /"notices\.(min|telegram)_priority"/);
+  });
+
+  it("Verlauf zeigt Priorität und Kategorie, lädt bei neuen Einträgen neu und hat Leer-Zustände", () => {
+    assert.match(src, /messages: \["notices_list", "notices_prefs_result", "system_notice", "system_notice_clear", "notice_logged"\]/);
+    assert.match(src, /badges\.push\(badge\(n\.priority, PRIORITY_KIND\[n\.priority\]/);
+    assert.match(src, /badges\.push\(badge\(categories\[n\.category\]/);
+    assert.match(src, /items\.slice\(0, MAX_NOTICE_CARDS\)/);
+    assert.match(src, /"Keine Meldungen in dieser Kategorie\."/);
+  });
+
+  it("leise Meldungen landen in der Activity, Rückfragen nie", () => {
+    assert.match(app, /if \(data\.quiet && !Array\.isArray\(data\.choices\)\) \{ hud\?\.onActivity\(data\); return; \}/);
+  });
+});
+
+describe("Kontakte in Connections (Anhang E.2, 2026-11-14)", () => {
+  const src = panelSources["renderer/panel-connect.js"];
+
+  it("lädt, speichert und löscht über eigene WS-Nachrichten, Löschen nur nach Bestätigung", () => {
+    assert.match(src, /"contacts_list", "contact_saved", "contact_deleted"\]/);
+    assert.match(src, /ctx\.send\(\{ type: "contacts_get" \}\)/);
+    assert.match(src, /type: "contact_save", name: name\.value\.trim\(\)/);
+    assert.match(src, /if \(!window\.confirm\(`Kontakt „\$\{c\.name\}“ löschen\?[^`]*`\)\) return;\s*P\.status\(line, "Lösche …"\);\s*ctx\.send\(\{ type: "contact_delete", slug: c\.slug \}\)/);
+  });
+
+  it("Geräte sind nur Verweise, Zugriff bleibt keiner, fremde Trinity-Instanzen sind geplant", () => {
+    assert.match(src, /Nur ein Verweis, er gibt keine Rechte/);
+    assert.match(src, /Zugriff: \$\{c\.access \|\| "keiner"\}/);
+    assert.match(src, /P\.section\("Trinity anderer Personen", \[[\s\S]*?\], P\.badge\("geplant", "off"\)\)/);
+    assert.doesNotMatch(src, /contact_grant|access: "(?!keiner)/);
+  });
+
+  it("Bild nur als geprüfte Daten-URL, ohne innerHTML, und Leer-Zustände", () => {
+    assert.match(src, /accept: "image\/png,image\/jpeg,image\/webp"/);
+    assert.match(src, /reader\.readAsDataURL\(file\)/);
+    assert.match(src, /if \(file\.size > MAX_IMAGE\)/);
+    assert.doesNotMatch(src, /innerHTML/);
+    assert.match(src, /"Noch keine Kontakte\."/);
+    assert.match(src, /Kontakte sind ausgeschaltet/);
+  });
+
+  it("ein offenes Formular überlebt neue Listen (Eingaben gehen nicht verloren)", () => {
+    assert.match(src, /contacts = data;\s*renderContacts\(ctx\);\s*if \(!editing\) renderForm\(ctx\);/);
   });
 });

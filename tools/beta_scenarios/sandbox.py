@@ -30,7 +30,7 @@ import sys
 from pathlib import Path
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
-RUNTIME_DIRS = ("logs", "memory", "config", "outputs", ".selfdev")
+RUNTIME_DIRS = ("logs", "memory", "config", "outputs", ".selfdev", "extensions")   # 2026-11-07: Erweiterungen
 # Nie in den Sandkasten kopieren: Geheimnisse und Laufzeitdateien der echten Instanz.
 CONFIG_SKIP = {"settings.json", "connected_devices.json", "ws_token"}
 SAFE_OVERRIDES = {

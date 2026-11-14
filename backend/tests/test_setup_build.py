@@ -1,0 +1,217 @@
+"""Setup-Installation (tools/make_setup.py, backend/launcher.py, tools/setup/trinity.iss), Nutzer-Auftrag 2026-11-11.
+
+Kein Test baut wirklich ein Setup oder startet Trinity: Prozesse und Dateien sind nachgebildet bzw. liegen in tmp_path.
+"""
+from __future__ import annotations
+
+import subprocess
+from pathlib import Path
+
+import pytest
+
+from backend import launcher
+from tools import make_setup
+
+ROOT = Path(__file__).resolve().parents[2]
+
+
+def _app(tmp_path: Path) -> Path:
+    (tmp_path / "config").mkdir()
+    (tmp_path / "config" / "settings.example.json").write_text('{"websocket": {"port": 8799}}', encoding="utf-8")
+    return tmp_path
+
+
+def test_launcher_env_uses_only_the_bundled_python_and_models(tmp_path):
+    (tmp_path / ".hf_cache").mkdir()
+    env = launcher.bundled_env(tmp_path, {"PYTHONHOME": "C:/fremd", "PYTHONPATH": "C:/fremd", "PATH": "x"})
+    assert "PYTHONHOME" not in env and "PYTHONPATH" not in env
+    assert env["PYTHONNOUSERSITE"] == "1" and env["PATH"] == "x"
+    assert env["HF_HOME"] == str(tmp_path / ".hf_cache")
+    assert "PLAYWRIGHT_BROWSERS_PATH" not in env            # Ordner fehlt: Playwright-Standard bleibt
+
+
+def test_launcher_creates_settings_once_and_reads_the_port(tmp_path):
+    app = _app(tmp_path)
+    launcher.ensure_settings(app)
+    assert (app / "config" / "settings.json").read_text(encoding="utf-8") == '{"websocket": {"port": 8799}}'
+    assert (app / "logs").is_dir()
+    (app / "config" / "settings.json").write_text('{"websocket": {"port": 8800}}', encoding="utf-8")
+    launcher.ensure_settings(app)                            # nie überschreiben
+    assert launcher.websocket_port(app) == 8800
+    (app / "config" / "settings.json").write_text("kaputt", encoding="utf-8")
+    assert launcher.websocket_port(app) == 8765
+
+
+class _Proc:
+    pid = 4242
+
+    def poll(self):
+        return None
+
+    def wait(self, timeout=None):
+        return 0
+
+
+def _no_connection(root):
+    raise OSError("kein Backend")
+
+
+@pytest.mark.parametrize("gentle", [True, False])
+def test_launcher_stops_the_backend_gently_and_only_then_by_force(tmp_path, monkeypatch, gentle):
+    asked, runs = [], []
+    monkeypatch.setattr(launcher, "request_shutdown", (lambda root: asked.append(root)) if gentle else _no_connection)
+    monkeypatch.setattr(launcher.subprocess, "run", lambda args, **kw: runs.append(args))
+    launcher.stop_backend(_Proc(), tmp_path)
+    assert (asked, runs) == (([tmp_path], []) if gentle else ([], [["taskkill", "/PID", "4242", "/T", "/F"]]))
+
+
+@pytest.mark.parametrize("running", [False, True])
+def test_launcher_starts_hidden_backend_only_when_none_runs_and_stops_only_its_own(tmp_path, monkeypatch, running):
+    app = _app(tmp_path)
+    monkeypatch.setattr(launcher, "ROOT", app)
+    monkeypatch.setattr(launcher, "request_shutdown", _no_connection)   # nie ein echtes Trinity auf diesem PC bitten
+    monkeypatch.setattr(launcher, "backend_running", lambda port: running)
+    popens, runs = [], []
+    monkeypatch.setattr(launcher.subprocess, "Popen", lambda args, **kw: popens.append((args, kw)) or _Proc())
+    monkeypatch.setattr(launcher.subprocess, "run", lambda args, **kw: runs.append(args))
+    assert launcher.main() == 0
+    electron = [r for r in runs if str(r[0]).endswith("electron.exe")]
+    kills = [r for r in runs if r[0] == "taskkill"]
+    assert len(electron) == 1 and electron[0][1] == "."
+    if running:
+        assert popens == [] and kills == []
+    else:
+        (args, kw), = popens
+        assert args[1:] == ["-m", "backend.run_supervised"]
+        assert kw["creationflags"] & launcher.CREATE_NO_WINDOW and kw["cwd"] == app
+        assert kw["env"]["PYTHONNOUSERSITE"] == "1"
+        assert kills == [["taskkill", "/PID", "4242", "/T", "/F"]]
+
+
+def test_backend_bat_has_the_bundled_python_branch():
+    text = (ROOT / "start-trinity-backend.bat").read_bytes().decode("ascii")
+    assert "\r\n" in text
+    assert 'if not exist "venv\\Scripts\\activate.bat" if exist "python\\python.exe" goto bundled' in text
+    bundled = text.split(":bundled", 1)[1].split(":portable", 1)[0]
+    assert 'set "PYTHONNOUSERSITE=1"' in bundled and "TRINITY_PORTABLE" not in bundled
+    assert '"%~dp0python\\python.exe" -m backend.run_supervised' in bundled
+
+
+def test_stage_is_never_inside_the_repo_and_never_a_foreign_folder(tmp_path):
+    with pytest.raises(SystemExit):
+        make_setup._fresh_stage(ROOT / "outputs" / "stage")
+    foreign = tmp_path / "fremd"
+    foreign.mkdir()
+    (foreign / "wichtig.txt").write_text("x", encoding="utf-8")
+    with pytest.raises(SystemExit):
+        make_setup._fresh_stage(foreign)
+    assert (foreign / "wichtig.txt").exists()
+    stage = make_setup._fresh_stage(tmp_path / "stage")
+    (stage / "alt.txt").write_text("x", encoding="utf-8")
+    make_setup._fresh_stage(stage)                           # eigener alter Bauordner: wird geleert
+    assert not (stage / "alt.txt").exists() and (stage / make_setup.STAGE_MARK).exists()
+
+
+def test_constraints_keep_only_plain_version_pins(tmp_path, monkeypatch):
+    frozen = "requests==2.32.3\n-e git+https://x/y.git#egg=y\nfoo @ file:///C:/w.whl\ntorch==2.14.0+cpu\n"
+    monkeypatch.setattr(make_setup.subprocess, "run",
+                        lambda *a, **kw: subprocess.CompletedProcess(a, 0, stdout=frozen, stderr=""))
+    pins = make_setup._constraints(tmp_path / "c.txt").read_text(encoding="utf-8").split()
+    assert pins == ["requests==2.32.3", "torch==2.14.0+cpu"]
+
+
+def test_setup_script_installs_per_user_and_never_deletes_the_vault():
+    iss = (ROOT / "tools" / "setup" / "trinity.iss").read_text(encoding="utf-8")
+    assert "PrivilegesRequired=lowest" in iss and "DefaultDirName={autopf}\\Trinity" in iss
+    assert 'Filename: "{app}\\python\\pythonw.exe"; Parameters: "-m backend.launcher"' in iss
+    assert "keystore purge" in iss and "MB_DEFBUTTON2, IDNO" in iss    # stille Deinstallation behält alles
+    assert "vault" not in iss.split("[Code]", 1)[1].lower().replace("(vault)", "")
+
+
+def test_setup_puts_trinity_on_the_user_path_and_takes_it_back():
+    iss = (ROOT / "tools" / "setup" / "trinity.iss").read_text(encoding="utf-8")
+    assert 'ValueName: "Path"; ValueData: "{olddata};{app}"' in iss and "Tasks: addtopath" in iss
+    assert "NeedsAddPath(ExpandConstant('{app}'))" in iss and "RemoveFromPath(AppDir);" in iss
+    assert "ChangesEnvironment=yes" in iss
+    cmd = (ROOT / "trinity.cmd").read_bytes().decode("ascii")
+    assert "\r\n" in cmd and '-m backend.cli %*' in cmd and 'set "PYTHONPATH=%~dp0"' in cmd
+
+
+def test_setup_offers_only_commercially_usable_optional_packages():
+    """Nutzer-Entscheidung 2026-11-11: Seite für optionale Pakete, nur kommerziell nutzbare Lizenzen."""
+    from backend.services import optional_packages
+
+    iss = (ROOT / "tools" / "setup" / "trinity.iss").read_text(encoding="utf-8")
+    assert set(optional_packages.GROUPS) == {"kokoro", "video"}                  # kein XTTS, keine Bild-Generierung
+    for name in optional_packages.GROUPS:
+        assert f'Name: "opt_{name}"' in iss and f"optional_packages install {name}" in iss
+    assert iss.count("Flags: unchecked") >= 2                                    # nur auf Wunsch
+    run = iss.split("[Run]", 1)[1]
+    assert run.index("optional_packages") < run.index("pythonw.exe")             # vor „Trinity jetzt starten“
+
+
+def test_uninstall_removes_the_loaded_git_but_keeps_the_local_history_unless_asked():
+    code = (ROOT / "tools" / "setup" / "trinity.iss").read_text(encoding="utf-8").split("[Code]", 1)[1]
+    assert r"DelTree(AppDir + '\git', True, True, True);" in code
+    assert r"'\.git'" not in code                     # das lokale Repo bleibt wie die anderen Nutzerdaten
+    # Git-Objekte sind schreibgeschützt: vor dem Löschen der Nutzerdaten den Schreibschutz entfernen
+    delete_all = code.split("if DeleteData then\n    begin", 1)[1].split("end;", 1)[0]
+    assert r"{sys}\attrib.exe" in delete_all and delete_all.index("attrib") < delete_all.index("DelTree(AppDir, True")
+
+
+def test_backend_ends_itself_on_the_shutdown_message_and_number_format_is_fixed_only_when_unambiguous():
+    from unittest.mock import MagicMock
+
+    from backend import main
+    from backend.tests.test_main_panels import ask, make_core
+
+    core = make_core()
+    core.request_shutdown = MagicMock()                      # der echte beendet den Prozess (os._exit)
+    assert ask(core, {"type": "shutdown"}) == []
+    core.request_shutdown.assert_called_once_with()
+
+    def fix(text):
+        return main._EN_THOUSANDS_RE.sub(lambda m: m.group(0).replace(",", "."), text)
+
+    assert fix("Dort leben 1,234,567 Menschen.") == "Dort leben 1.234.567 Menschen."
+    for unchanged in ("Eine Meile sind 1,609 Kilometer.", "Pi ist 3,141.", "Die Werte 1,2,3 und 12,345,67"):
+        assert fix(unchanged) == unchanged
+
+
+def test_setup_script_spares_the_uninstaller_and_warns_before_overwriting_own_changes():
+    text = (ROOT / "tools" / "setup" / "trinity.iss").read_text(encoding="utf-8-sig")
+    assert "-notlike ''unins*''" in text                       # der Deinstaller beendete sich selbst: Exit-Code -1
+    assert "{param:DELETEDATA|0}" in text
+    prepare = text.split("function PrepareToInstall", 1)[1].split("procedure CurUninstallStepChanged", 1)[0]
+    assert "own_core_changes.txt" in prepare and prepare.index("own_core_changes.txt") < prepare.index("StopTrinity(")
+
+
+def test_two_answers_never_speak_at_the_same_time():
+    """2026-11-12 (Probe-Installation): zwei Sprachausgaben mit zwei Mikrofon-Wächtern zugleich = Absturz in PortAudio."""
+    import threading
+    import time
+    from unittest.mock import MagicMock
+
+    from backend.tests.test_main_panels import make_core
+
+    core = make_core()
+    core.text_only = False
+    core._set_state = MagicMock()
+    core.broadcast = MagicMock()
+    core.stt = MagicMock()
+    active, most = [], []
+
+    def speak(text, interrupt_event=None):
+        active.append(text)
+        most.append(len(active))
+        time.sleep(0.05)
+        active.remove(text)
+        return True
+
+    core.tts = MagicMock(speak=speak)
+    threads = [threading.Thread(target=type(core)._speak_with_interrupt, args=(core, f"Antwort {n}")) for n in range(4)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join(5)
+    assert most and max(most) == 1 and core.stt.monitor_for_interrupt.call_count == 4

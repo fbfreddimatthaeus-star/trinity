@@ -44,8 +44,8 @@ describe("Builder-Modus — kein eigenes BrowserWindow mehr (Zieldatei 8.1.1)", 
     assert.ok(!fs.existsSync(path.join(ROOT, "renderer", "builder3d.js")));
   });
 
-  it("registriert Win+B (Super+B) und schickt ein toggle-builder-Signal statt ein Fenster zu öffnen", () => {
-    assert.ok(has(mainSrc, /["']Super\+B["']/), "Super+B (Win+B) sollte weiterhin der Standard-Shortcut sein");
+  it("registriert Alt+B als Standard (Win+B gehört der Windows-Taskleiste) und schickt ein toggle-builder-Signal", () => {
+    assert.ok(has(mainSrc, /settings\.shortcuts\.builder\)\s*\|\|\s*["']Alt\+B["']/), "Alt+B sollte der Standard-Shortcut sein");
     assert.ok(has(mainSrc, /webContents\.send\(\s*["']toggle-builder["']/));
   });
 
@@ -60,10 +60,11 @@ describe("Builder-Modus — kein eigenes BrowserWindow mehr (Zieldatei 8.1.1)", 
     assert.ok(has(mainSrc, /settings\.builder\s*&&\s*settings\.builder\.enabled/));
   });
 
-  it("registriert IPC-Handler für Fenstergrößenwechsel statt eines zweiten Fensters", () => {
+  it("ein Fenster für beide Modi; die gemerkte Größe bleibt beim Wechsel (2026-11-09, kein setSize mehr)", () => {
     assert.ok(has(mainSrc, /ipcMain\.on\(\s*["']resize-for-builder["']/));
     assert.ok(has(mainSrc, /ipcMain\.on\(\s*["']resize-for-chat["']/));
-    assert.ok(has(mainSrc, /setSize\(/));
+    assert.ok(!has(mainSrc, /mainWindow\.setSize\(/));
+    assert.ok(has(mainSrc, /windowState\.track\(mainWindow, stateFile\)/));
   });
 
   it("beantwortet get-builder-enabled mit dem echten builder.enabled-Wert (Cleanup 2026-09-12)", () => {
@@ -184,5 +185,17 @@ describe("builder-view.js — Renderer vermeidet riskante DOM-/JS-Patterns", () 
     assert.ok(!/ForceGraph3D|THREE\.|Geometry\(/.test(code), "3D-Reste in builder-view.js");
     assert.ok(!has(builderViewSrc, /new\s+vis\.Network/), "altes vis-network sollte entfernt sein");
     assert.ok(has(builderViewSrc, /createElementNS\(SVG_NS, "path"\)/), "Verbindungen als SVG-Linien fehlen");
+  });
+});
+
+describe("Fixes 2026-11-12", () => {
+  it("zweiter Start holt das laufende Fenster nach vorn statt ein zweites HUD zu öffnen", () => {
+    assert.match(mainSrc, /requestSingleInstanceLock\(\)/);
+    assert.match(mainSrc, /app\.on\("second-instance"/);
+    assert.match(mainSrc, /hasSwitch\("remote-debugging-port"\)/); // Prüfläufe neben dem echten Trinity
+  });
+
+  it("ein Knopf mit hidden ist wirklich unsichtbar (all:unset hob das Attribut auf)", () => {
+    assert.match(htmlSrc, /\.sp-btn\[hidden\]\{display:none;\}/);
   });
 });

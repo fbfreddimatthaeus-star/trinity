@@ -154,3 +154,58 @@ def test_open_browser_resolves_a_bare_site_name_before_navigating():
     with patch("playwright.sync_api.sync_playwright", sync_playwright):
         assert WindowsAgentService().open_browser("YouTube") is True
     page.goto.assert_called_once_with("https://www.youtube.com", timeout=15000)
+
+
+# ----------------------------------------------------------------------
+# Fähigkeiten-Test 2026-10-28 (echt): „Verschiebe bericht.txt vom Desktop in den Ordner Dokumente“ -> Parser lieferte
+# C:\Users\%username%\Desktop\… und …\Dokumente; %username% blieb stehen, der Ordner heißt Documents
+# ----------------------------------------------------------------------
+def _fake_profile(tmp_path, monkeypatch):
+    from backend.services import windows_agent as wa
+
+    folders = {"desktop": tmp_path / "Desktop", "dokumente": tmp_path / "Documents"}
+    for folder in folders.values():
+        folder.mkdir()
+    monkeypatch.setattr(wa, "known_folder", lambda name: folders.get(wa._FOLDER_NAMES.get(str(name).lower(), "")))
+    return folders
+
+
+def test_spoken_user_folders_and_variables_are_resolved(tmp_path, monkeypatch):
+    from backend.services.windows_agent import resolve_user_path
+
+    folders = _fake_profile(tmp_path, monkeypatch)
+    name = "trinity-test-7f3a.txt"
+    assert resolve_user_path("C:\\Users\\%username%\\Desktop\\" + name) == str(folders["desktop"] / name)
+    assert resolve_user_path("C:\\Users\\%username%\\Dokumente") == str(folders["dokumente"])
+    assert resolve_user_path("Schreibtisch/" + name) == str(folders["desktop"] / name)
+    assert resolve_user_path("~/Documents") == str(folders["dokumente"])
+
+
+def test_existing_or_foreign_paths_stay_as_they_are(tmp_path, monkeypatch):
+    from backend.services.windows_agent import resolve_user_path
+
+    _fake_profile(tmp_path, monkeypatch)
+    real = tmp_path / "Dokumente" / "echt.txt"
+    real.parent.mkdir()
+    real.write_text("x", encoding="utf-8")
+    assert resolve_user_path(str(real)) == str(real)                      # existiert: nie umbiegen
+    assert resolve_user_path("D:\\nix\\da.txt") == "D:\\nix\\da.txt"
+    assert resolve_user_path("Quatsch\\da.txt") == "Quatsch\\da.txt"
+    assert resolve_user_path("Desktop\\gibt\\es\\nicht.txt").endswith("Desktop\\gibt\\es\\nicht.txt")  # Ordner fehlt
+
+
+def test_move_file_moves_from_the_spoken_desktop_into_the_spoken_documents(tmp_path, monkeypatch):
+    folders = _fake_profile(tmp_path, monkeypatch)
+    source = folders["desktop"] / "trinity-test-7f3a.txt"
+    source.write_text("Bericht", encoding="utf-8")
+    agent = WindowsAgentService()
+    assert agent.move_file("C:\\Users\\%username%\\Desktop\\trinity-test-7f3a.txt", "C:\\Users\\%username%\\Dokumente")
+    assert not source.exists() and (folders["dokumente"] / "trinity-test-7f3a.txt").read_text(encoding="utf-8") == "Bericht"
+
+
+def test_the_real_known_folder_lookup_finds_the_profile_folders():
+    """Echte Windows-Abfrage (ändert nichts)."""
+    from backend.services.windows_agent import known_folder
+
+    assert known_folder("Desktop") is not None and known_folder("Dokumente").name.lower() in ("documents", "dokumente")
+    assert known_folder("Quatsch") is None

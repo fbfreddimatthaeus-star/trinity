@@ -9,8 +9,8 @@
   "task-manager": "taskmgr.exe",
   "taskmanager": "taskmgr.exe",
   "paint": "mspaint.exe",
-  "chrome": "chrome.exe",
-  "google chrome": "chrome.exe",
+  "chrome": "C:\\Users\\fbmat\\AppData\\Local\\Google\\Chrome\\Application\\chrome.exe",
+  "google chrome": "C:\\Users\\fbmat\\AppData\\Local\\Google\\Chrome\\Application\\chrome.exe",
   "brave": "brave.exe",
   "edge": "msedge.exe",
   "microsoft edge": "msedge.exe",
@@ -19,5 +19,12 @@
   "vscode": "code.exe",
   "visual studio code": "code.exe",
   "steam": "steam.exe",
-  "spotify": "spotify.exe"
+  "spotify": "spotify.exe",
+  "word": "winword.exe",
+  "microsoft word": "winword.exe",
+  "powerpoint": "powerpnt.exe",
+  "microsoft powerpoint": "powerpnt.exe",
+  "excel": "excel.exe",
+  "microsoft excel": "excel.exe",
+  "outlook": "outlook.exe"
 }

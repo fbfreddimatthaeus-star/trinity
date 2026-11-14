@@ -1,0 +1,10 @@
+{
+  "about": "Kandidaten für Linie S (TRINITY_Zieldatei.md, Runner Punkt 3). In Phase 1 läuft NUR A. A ist auf Nutzer-Entscheidung (2026-10-21, nur die Zielmodelle der Ziel-Architektur herunterladen) qwen2.5:7b statt qwen2.5-coder:14b. B/C sind auf Nutzer-Entscheidung (2026-10-22: nur die Modelle der Ziel-Architektur) deren Code-Hauptmodell und -Backup, beide in der OpenRouter-Free-Liste vom 22.10. bestätigt; D ist optional und kostet Geld.",
+  "judge": "llama3.1:8b",
+  "candidates": {
+    "A": {"label": "qwen2.5:7b lokal (Referenz)", "provider": "ollama", "model": "qwen2.5:7b", "phase": 1},
+    "B": {"label": "Poolside Laguna S 2.1 (Code-Spezialist der Ziel-Architektur, OpenRouter Free)", "provider": "openrouter", "model": "poolside/laguna-s-2.1:free", "phase": 2},
+    "C": {"label": "Cohere North Mini Code (Backup der Ziel-Architektur, OpenRouter Free)", "provider": "openrouter", "model": "cohere/north-mini-code:free", "phase": 2},
+    "D": {"label": "bezahltes API-Modell (optional)", "provider": "cloud", "model": "", "phase": 2}
+  }
+}

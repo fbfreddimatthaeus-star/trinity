@@ -2,8 +2,16 @@
 TTSService — der EINZIGE Ort im Projekt, der Sprachausgabe erzeugt
 (Architektur-Regel 2). Niemand sonst importiert TTS/pyttsx3 direkt.
 
-Kette: XTTS v2 (GPU, primär) -> pyttsx3 (CPU, Fallback) -> still (Regel 4/10:
-kein Absturz, auch wenn XTTS nicht installiert ist oder keine GPU da ist).
+Kette (Stand 2026-10-31, CLAUDE.md „TTS — Stimmen“): deutsche Antworten über `tts.engine` — Standard pyttsx3
+(Windows-Stimme), optional kokoro oder XTTS v2 (auf diesem PC nur auf dem Prozessor, ~20 s je Antwort); englische
+Antworten über kokoro (`tts.english_engine`, Stimme `tts.kokoro.voice_en`, Standard af_heart). Danach pyttsx3, dann
+still (Regel 4/10: kein Absturz, auch wenn eine Engine fehlt). Früher war XTTS v2 auf der GPU primär — der Absatz zu
+Phase 7.1.1 unten erklärt, warum daraus nichts wurde.
+
+Linie Z, Schritt 2 (2026-10-21, Ziel-Architektur): `tts.engine = "kokoro"` — kokoro-onnx (82M, ONNX auf
+dem Prozessor) -> pyttsx3 -> still. Satzweise: während ein Satz spielt, wird der nächste schon erzeugt
+(erster Ton schnell, Unterbrechung sofort). Stimme = Name aus der Stimmen-Datei (`tts.kokoro.voice`) oder
+ein Pfad zu einer eigenen Stil-Datei (.npy, z.B. die deutsche Thorsten-Stimme).
 
 Phase 7.1.1 (real getestet, siehe STATUS.md): auf dieser Maschine liefert
 `pip show torch` einen "+cpu"-Build (torch.cuda.is_available() == False,
@@ -33,6 +41,7 @@ import threading
 import time
 from pathlib import Path
 
+from backend.services import language, piper_voices
 from backend.services.config import get as cfg_get
 
 logger = logging.getLogger("trinity.tts_service")
@@ -56,6 +65,8 @@ _MD_BOLD_RE = re.compile(r"(\*\*|__)(?!\s)(.+?)(?<!\s)\1")
 _MD_ITALIC_RE = re.compile(r"\*(?!\s)([^*\n]+?)(?<!\s)\*")
 _MD_CODE_BLOCK_RE = re.compile(r"```.*?```", re.DOTALL)
 _MD_INLINE_CODE_RE = re.compile(r"`([^`]*)`")
+# Tagestest 2026-10-29: identity.md bittet um SSML-Pausen, keine der Engines (pyttsx3, kokoro, XTTS) kennt SSML
+_SSML_TAG_RE = re.compile(r"<break\b[^>]*>", re.IGNORECASE)
 
 
 def _strip_markdown_for_speech(text: str) -> str:
@@ -67,6 +78,7 @@ def _strip_markdown_for_speech(text: str) -> str:
     also reiner Fließtext sein.
     """
     text = _MD_CODE_BLOCK_RE.sub(" ", text)
+    text = _SSML_TAG_RE.sub(" ", text)
     text = _MD_INLINE_CODE_RE.sub(r"\1", text)
     text = _MD_HEADER_RE.sub("", text)
     text = _MD_BULLET_RE.sub("", text)
@@ -90,6 +102,79 @@ def _load_pronunciation_map() -> dict[str, str]:
 # kein Fehler"). Ein explizit gesetztes tts.speaker_wav hat weiterhin Vorrang
 # (siehe __init__). Ordner laut CLAUDE.md "Ordnerstruktur".
 DEFAULT_REFERENCE_WAV = "electron/assets/voices/reference.wav"
+
+# Linie Z2: kokoro-onnx-Dateien (nicht in Git, .tts_models/ ist ignoriert und nie im Codebase-RAG).
+KOKORO_DEFAULT_MODEL = ".tts_models/kokoro/kokoro-v1.0.onnx"
+KOKORO_DEFAULT_VOICES = ".tts_models/kokoro/voices-v1.0.bin"
+KOKORO_DEFAULT_VOICE = ".tts_models/kokoro-thorsten/thorsten.npy"
+KOKORO_DEFAULT_VOICE_EN = "af_heart"     # beste englische Stimme der kokoro-v1.0-Liste (Note A)
+_SENTENCE_END_RE = re.compile(r"(?<=[.!?…])\s+(?=\S)")
+
+# Anhang D.7 (2026-11-09): Stimme im Setup — Tempo und Tonhöhe als feste Stufen. Die Tonhöhe kann nur die
+# Windows-Stimme (SAPI-XML im Worker), kokoro bekommt nur das Tempo. Englisch: weibliche oder männliche kokoro-Stimme.
+RATES = {"langsam": -2, "normal": 0, "schnell": 2}
+KOKORO_SPEED = {"langsam": 0.9, "normal": 1.0, "schnell": 1.15}
+PITCHES = {"tief": -5, "normal": 0, "hoch": 5}
+ENGLISH_VOICES = {"af_heart": "weiblich", "am_michael": "männlich"}
+SAPI_TOKENS = r"SOFTWARE\Microsoft\Speech\Voices\Tokens"
+
+
+def list_windows_voices() -> list[dict]:
+    """Die Windows-Desktop-Stimmen (SAPI5) aus der Registry — nur diese kann der Worker sprechen. Kein COM, kein Ton."""
+    try:
+        import winreg
+    except ImportError:
+        return []
+    voices: list[dict] = []
+    for root in (winreg.HKEY_LOCAL_MACHINE, winreg.HKEY_CURRENT_USER):
+        try:
+            key = winreg.OpenKey(root, SAPI_TOKENS)
+        except OSError:
+            continue
+        with key:
+            index = 0
+            while True:
+                try:
+                    token = winreg.EnumKey(key, index)
+                except OSError:
+                    break
+                index += 1
+                try:
+                    with winreg.OpenKey(key, token + r"\Attributes") as attrs:
+                        values = {}
+                        for name in ("Name", "Language", "Gender"):
+                            try:
+                                values[name] = str(winreg.QueryValueEx(attrs, name)[0])
+                            except OSError:
+                                values[name] = ""
+                except OSError:
+                    continue
+                try:
+                    lcid = int(values["Language"].split(";")[0], 16)
+                except ValueError:
+                    lcid = 0
+                if any(v["id"] == token for v in voices):
+                    continue
+                voices.append({"id": token, "name": values["Name"] or token,
+                               "lang": {0x07: "de", 0x09: "en"}.get(lcid & 0x3FF, ""),
+                               "gender": values["Gender"].lower()})
+    return voices
+
+
+def _split_sentences(text: str, max_chars: int = 400) -> list[str]:
+    """Sätze für die satzweise Ausgabe; sehr lange Sätze an Kommas geteilt (kokoro liest höchstens
+    ~510 Laut-Token am Stück)."""
+    parts: list[str] = []
+    for sentence in _SENTENCE_END_RE.split(text.strip()):
+        sentence = sentence.strip()
+        while len(sentence) > max_chars:
+            cut = sentence.rfind(", ", 0, max_chars)
+            cut = cut + 1 if cut > 0 else max_chars
+            parts.append(sentence[:cut].strip())
+            sentence = sentence[cut:].strip()
+        if sentence:
+            parts.append(sentence)
+    return parts
 
 
 def _add_ffmpeg_dll_search_dirs() -> None:
@@ -121,7 +206,7 @@ class TTSService:
     def __init__(self, settings: dict, local_llm_service=None):
         # "xtts" (Standard, Produktion) oder "pyttsx3" (schnelles Testen ohne
         # ~2GB-Modell-Ladezeit) — vorher totes Feld, hier erstmals ausgelesen.
-        self.engine = cfg_get(settings, "tts.engine", "xtts")
+        self.engine = cfg_get(settings, "tts.engine", "piper")   # Anhang D.7: Piper ist Standard (09.11.)
         self.language = cfg_get(settings, "tts.language", "de")
         self.speaker = cfg_get(settings, "tts.speaker", "Ana Florence")
         self.speaker_wav = cfg_get(settings, "tts.speaker_wav", None)
@@ -137,6 +222,36 @@ class TTSService:
         # _select_device()). None (z.B. in Tests) -> Gerätewahl richtet sich
         # nur nach tts.device/Torch-Verfügbarkeit, kein Fehler (Regel 4).
         self._local_llm = local_llm_service
+
+        # Linie Z2: kokoro-onnx — Pfade relativ zum Projekt, alles in settings.json einstellbar.
+        self.kokoro_model_path = cfg_get(settings, "tts.kokoro.model_path", KOKORO_DEFAULT_MODEL)
+        self.kokoro_voices_path = cfg_get(settings, "tts.kokoro.voices_path", KOKORO_DEFAULT_VOICES)
+        self.kokoro_voice = cfg_get(settings, "tts.kokoro.voice", KOKORO_DEFAULT_VOICE)
+        self.kokoro_lang = cfg_get(settings, "tts.kokoro.lang", "de")
+        # 2026-10-22 (Nutzer: "ich rede auf Englisch"): englische Antworten mit einer englischen kokoro-Stimme
+        # aus voices-v1.0.bin (gemessen deutlich verständlicher als die deutsche Windows-Stimme auf Englisch);
+        # "same" = wie tts.engine. Deutsche Antworten bleiben bei tts.engine.
+        self.english_engine = str(cfg_get(settings, "tts.english_engine", "kokoro") or "same").strip().lower()
+        self.kokoro_voice_en = cfg_get(settings, "tts.kokoro.voice_en", KOKORO_DEFAULT_VOICE_EN)
+        self.kokoro_lang_en = cfg_get(settings, "tts.kokoro.lang_en", "en-us")
+        # Sprache des laufenden Gesprächs (TrinityCore.process_turn) — gilt, wenn eine Antwort zu kurz ist, um
+        # ihre Sprache selbst zu zeigen; eindeutig deutsche Texte (Ansagen) bleiben trotzdem deutsch
+        self.turn_language: str | None = None
+        try:
+            self.kokoro_speed = float(cfg_get(settings, "tts.kokoro.speed", 1.0))
+        except (TypeError, ValueError):
+            self.kokoro_speed = 1.0
+        # Anhang D.7 (Nutzer-Entscheidung 2026-11-09): Piper ist Standard für Deutsch, Windows-Stimme der Rückfall
+        self.piper_voice = piper_voices.DEFAULT_VOICE
+        self.missing_voice: str | None = None       # 2026-11-12: Sprache, für die zuletzt keine Stimme da war
+        self._piper = None
+        self._piper_loaded_voice = None
+        self._piper_lock = threading.Lock()
+        self.apply_voice(cfg_get(settings, "tts", {}) or {})
+        self._kokoro = None
+        self._kokoro_style = None
+        self._kokoro_lock = threading.Lock()
+        self._kokoro_load_attempted = False
 
         self._xtts_model = None
         self._xtts_lock = threading.Lock()
@@ -160,10 +275,165 @@ class TTSService:
             )
         ]
 
+    def apply_voice(self, tts: dict) -> None:
+        """Anhang D.7: Stimme, Tempo, Tonhöhe — beim Start aus settings.json und live für „Probe sprechen“.
+        Unbekannte Werte werden zum Standard, die Stimme nur als SAPI-Token-Name (kein Pfad, kein XML)."""
+        voice = str(tts.get("voice_de") or "")
+        self.voice_de = voice if re.fullmatch(r"[A-Za-z0-9_.\-]{1,80}", voice) else ""
+        self.rate = tts.get("rate") if tts.get("rate") in RATES else "normal"
+        self.pitch = tts.get("pitch") if tts.get("pitch") in PITCHES else "normal"
+        voice_en = (tts.get("kokoro") or {}).get("voice_en") if isinstance(tts.get("kokoro"), dict) else None
+        if voice_en in ENGLISH_VOICES:
+            self.kokoro_voice_en = voice_en
+        piper_voice = (tts.get("piper") or {}).get("voice") if isinstance(tts.get("piper"), dict) else None
+        if piper_voice in piper_voices.VOICES:
+            self.piper_voice = piper_voice
+
+    def _sapi_params(self) -> dict:
+        return {"voice": self.voice_de, "rate": RATES[self.rate], "pitch": PITCHES[self.pitch]}
+
     def _apply_pronunciation_map(self, text: str) -> str:
         for pattern, replacement in self._pronunciation_patterns:
             text = pattern.sub(replacement, text)
         return text
+
+    # ------------------------------------------------------------------
+    # kokoro-onnx (Linie Z2)
+    # ------------------------------------------------------------------
+    @staticmethod
+    def _project_path(value: str) -> Path:
+        path = Path(value)
+        return path if path.is_absolute() else PROJECT_ROOT / path
+
+    def _ensure_kokoro_loaded(self) -> bool:
+        if self._kokoro is not None:
+            return True
+        if self._kokoro_load_attempted:
+            return False
+        with self._kokoro_lock:
+            if self._kokoro is not None:
+                return True
+            if self._kokoro_load_attempted:
+                return False
+            self._kokoro_load_attempted = True
+            model, voices = self._project_path(self.kokoro_model_path), self._project_path(self.kokoro_voices_path)
+            if not model.is_file() or not voices.is_file():
+                logger.warning("kokoro: Modelldateien fehlen (%s, %s) — Fallback pyttsx3", model, voices)
+                return False
+            try:
+                from kokoro_onnx import Kokoro
+
+                started = time.monotonic()
+                engine = Kokoro(str(model), str(voices))
+                voice = str(self.kokoro_voice or "")
+                if voice.lower().endswith(".npy"):
+                    import numpy as np
+
+                    try:
+                        self._kokoro_style = np.load(self._project_path(voice)).astype("float32")
+                    except (OSError, ValueError) as exc:     # Englisch geht trotzdem (Stimme aus voices-v1.0.bin)
+                        logger.warning("kokoro: Stil-Datei %s nicht lesbar (%s)", voice, exc)
+                self._kokoro = engine
+                logger.info("kokoro geladen in %.1f s (Stimme %s, Sprache %s)", time.monotonic() - started,
+                            voice, self.kokoro_lang)
+                return True
+            except Exception as exc:  # noqa: BLE001 — Regel 4/10: fehlendes Paket/kaputte Datei -> Fallback
+                logger.warning("kokoro nicht verfügbar (%s) — Fallback pyttsx3", exc)
+                return False
+
+    def _kokoro_synth(self, sentence: str, english: bool = False):
+        if english:
+            return self._kokoro.create(sentence, voice=self.kokoro_voice_en, speed=self.kokoro_speed * KOKORO_SPEED[self.rate],
+                                       lang=self.kokoro_lang_en)
+        voice = self._kokoro_style if self._kokoro_style is not None else self.kokoro_voice
+        return self._kokoro.create(sentence, voice=voice, speed=self.kokoro_speed * KOKORO_SPEED[self.rate],
+                                   lang=self.kokoro_lang)
+
+    def _speak_kokoro(self, text: str, interrupt_event: threading.Event | None, english: bool = False) -> bool:
+        if not self._ensure_kokoro_loaded():
+            raise RuntimeError("kokoro nicht verfügbar")
+        return self._speak_sentences(text, interrupt_event, lambda sentence: self._kokoro_synth(sentence, english),
+                                     "kokoro")
+
+    # ------------------------------------------------------------------
+    # Piper (sherpa-onnx), Anhang D.7
+    # ------------------------------------------------------------------
+    def _ensure_piper_loaded(self, voice: str | None = None) -> bool:
+        """`voice`: eine bestimmte Stimme (2026-11-12, andere Sprachen), sonst die deutsche aus den Einstellungen."""
+        voice = voice or self.piper_voice
+        if self._piper is not None and self._piper_loaded_voice == voice:
+            return True
+        with self._piper_lock:
+            if self._piper is not None and self._piper_loaded_voice == voice:
+                return True
+            if not piper_voices.installed(voice):
+                logger.warning("Piper: Stimme %s fehlt (.tts_models/piper) — Rückfall Windows-Stimme", voice)
+                return False
+            try:
+                import sherpa_onnx
+
+                paths = piper_voices.files(voice)
+                config = sherpa_onnx.OfflineTtsConfig(model=sherpa_onnx.OfflineTtsModelConfig(
+                    vits=sherpa_onnx.OfflineTtsVitsModelConfig(model=str(paths["model"]), tokens=str(paths["tokens"]),
+                                                               data_dir=str(paths["data_dir"])),
+                    num_threads=2, provider="cpu"))
+                self._piper = sherpa_onnx.OfflineTts(config)
+                self._piper_loaded_voice = voice
+                logger.info("Piper: Stimme %s geladen", voice)
+                return True
+            except Exception as exc:  # noqa: BLE001 — Regel 4: Rückfall Windows-Stimme
+                logger.warning("Piper nicht ladbar (%s) — Rückfall Windows-Stimme", exc)
+                self._piper = None
+                return False
+
+    def _piper_synth(self, sentence: str):
+        import numpy as np
+
+        audio = self._piper.generate(sentence, sid=0, speed=KOKORO_SPEED[self.rate])
+        samples = np.asarray(audio.samples, dtype="float32")
+        if samples.size == 0:
+            raise RuntimeError("Piper lieferte keinen Ton")
+        return samples, audio.sample_rate
+
+    def _speak_piper(self, text: str, interrupt_event: threading.Event | None, voice: str | None = None) -> bool:
+        if not self._ensure_piper_loaded(voice):
+            raise RuntimeError("Piper nicht verfügbar")
+        return self._speak_sentences(text, interrupt_event, self._piper_synth, "piper")
+
+    def _speak_sentences(self, text: str, interrupt_event: threading.Event | None, synth, label: str) -> bool:
+        """Satzweise erzeugen und abspielen (erster Ton nach dem ersten Satz), jederzeit unterbrechbar."""
+        import queue
+
+        sentences = _split_sentences(text)
+        chunks: queue.Queue = queue.Queue(maxsize=2)
+        failure: list[Exception] = []
+
+        def produce() -> None:
+            try:
+                for sentence in sentences:
+                    if interrupt_event is not None and interrupt_event.is_set():
+                        break
+                    chunks.put(synth(sentence))
+            except Exception as exc:  # noqa: BLE001 — wird unten weitergereicht
+                failure.append(exc)
+            finally:
+                chunks.put(None)
+
+        threading.Thread(target=produce, name=f"tts-{label}", daemon=True).start()
+        played = 0
+        while True:
+            item = chunks.get()
+            if item is None:
+                break
+            samples, sample_rate = item
+            if not self._play_interruptible(samples, sample_rate, interrupt_event):
+                return False
+            played += 1
+        if failure and played == 0:
+            raise RuntimeError(f"{label}-Synthese fehlgeschlagen: {failure[0]}")
+        if failure:
+            logger.warning("%s brach nach %d Sätzen ab: %s", label, played, failure[0])
+        return not (interrupt_event is not None and interrupt_event.is_set())
 
     # ------------------------------------------------------------------
     # XTTS v2
@@ -350,7 +620,7 @@ class TTSService:
 
         worker_path = Path(__file__).with_name("_pyttsx3_worker.py")
         proc = subprocess.Popen(
-            [sys.executable, str(worker_path)],
+            [sys.executable, str(worker_path), json.dumps(self._sapi_params())],
             stdin=subprocess.PIPE,
             stdout=subprocess.DEVNULL,
             stderr=subprocess.PIPE,
@@ -398,7 +668,53 @@ class TTSService:
             return True
 
         text = _strip_markdown_for_speech(text)
+        turn = self.turn_language or language.GERMAN
+        # 2026-11-12: in einem Gespräch auf Französisch & Co. zählt auch dessen Sprache (feste Meldungen kommen
+        # dann englisch und sollen englisch klingen)
+        reply_language = language.detect_among(text, {turn, language.GERMAN, language.ENGLISH}, default=turn)
+        if engine is None and self.english_engine == "kokoro" and reply_language == language.ENGLISH:
+            try:
+                # ohne pronunciation_map — die schreibt englische Wörter für eine DEUTSCHE Stimme um
+                return self._speak_kokoro(text, interrupt_event, english=True)
+            except Exception as exc:  # noqa: BLE001 — Regel 4: weiter mit der normalen Kette
+                logger.warning("kokoro (Englisch) fehlgeschlagen (%s) — weiter mit %s", exc, self.engine)
+        if engine is None and reply_language != language.GERMAN:
+            # 2026-11-12: jede andere Sprache (und Englisch ohne kokoro) mit der Piper-Stimme dieser Sprache — nie die
+            # deutsche Stimme, die fremden Text verstümmelt
+            voice = piper_voices.voice_for(reply_language)
+            if voice and piper_voices.installed(voice):
+                try:
+                    return self._speak_piper(text, interrupt_event, voice=voice)
+                except Exception as exc:  # noqa: BLE001
+                    logger.warning("Piper (%s) fehlgeschlagen: %s", voice, exc)
+            if reply_language != language.ENGLISH:
+                # keine Stimme für diese Sprache: stumm, die Antwort steht im Chat (der Voice Loop läuft weiter)
+                self.missing_voice = reply_language
+                logger.info("Keine Stimme für %s geladen — Antwort nur als Text", reply_language)
+                return True
         text = self._apply_pronunciation_map(text)
+
+        if (engine or self.engine) == "piper":
+            try:
+                return self._speak_piper(text, interrupt_event)
+            except Exception as exc:  # noqa: BLE001
+                logger.warning("Piper-Wiedergabe fehlgeschlagen (%s) — Rückfall Windows-Stimme", exc)
+            try:
+                return self._speak_pyttsx3(text, interrupt_event)
+            except Exception as exc:  # noqa: BLE001
+                logger.error("Auch pyttsx3-Rückfall fehlgeschlagen — Trinity bleibt stumm: %s", exc)
+                return False
+
+        if (engine or self.engine) == "kokoro":
+            try:
+                return self._speak_kokoro(text, interrupt_event)
+            except Exception as exc:  # noqa: BLE001
+                logger.warning("kokoro-Wiedergabe fehlgeschlagen (%s) — Fallback pyttsx3", exc)
+            try:
+                return self._speak_pyttsx3(text, interrupt_event)
+            except Exception as exc:  # noqa: BLE001
+                logger.error("Auch pyttsx3-Fallback fehlgeschlagen — Trinity bleibt stumm: %s", exc)
+                return False
 
         if (engine or self.engine) == "pyttsx3":
             # Bewusst gewählter Testmodus (tts.engine in settings.json) —

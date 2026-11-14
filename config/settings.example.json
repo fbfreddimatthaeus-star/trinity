@@ -6,7 +6,7 @@
   },
   "api_providers": {
     "openai": { "api_key": "", "enabled": false, "default_model": "gpt-4o" },
-    "groq": { "api_key": "", "enabled": false, "default_model": "llama-3.3-70b-versatile" },
+    "groq": { "api_key": "", "enabled": false, "default_model": "openai/gpt-oss-120b", "reasoning_effort": "low" },
     "mistral": { "api_key": "", "enabled": false, "default_model": "mistral-large-latest" },
     "perplexity": { "api_key": "", "enabled": false, "default_model": "low" },
     "anthropic": { "api_key": "", "enabled": false, "default_model": "claude-sonnet-4-6" },
@@ -25,28 +25,32 @@
   "local_llm": {
     "enabled": true,
     "base_url": "http://localhost:11434",
-    "primary_model": "qwen2.5:14b",
-    "fallback_model": "deepseek-r1:14b",
-    "code_model": "qwen2.5-coder:14b",
+    "primary_model": "qwen2.5:7b",
+    "fallback_model": "llama3.1:8b",
+    "code_model": "qwen2.5:7b",
     "timeout_seconds": 40,
     "self_dev_timeout_seconds": 180,
-    "num_ctx": 16384
+    "num_ctx": 16384,
+    "use_mmap": false,
+    "unreachable_skip_seconds": 15,
+    "keep_alive": "30m",
+    "auto_restart": true
   },
   "llm_routing": {
-    "quick": "qwen2.5:14b",
-    "default": "qwen2.5:14b",
-    "briefing": "qwen2.5:14b",
-    "email": "qwen2.5:14b",
-    "reasoning": "deepseek-r1:14b",
-    "decision": "deepseek-r1:14b",
-    "code": "qwen2.5-coder:14b",
+    "quick": "qwen2.5:7b",
+    "default": "qwen2.5:7b",
+    "briefing": "qwen2.5:7b",
+    "email": "qwen2.5:7b",
+    "reasoning": "qwen2.5:7b",
+    "decision": "llama3.1:8b",
+    "code": "qwen2.5:7b",
     "research": "claude",
     "complex": "claude",
-    "goal_planning": "qwen2.5:14b",
-    "goal_review": "qwen2.5:14b",
+    "goal_planning": "qwen2.5:7b",
+    "goal_review": "qwen2.5:7b",
     "code_model_enabled": true,
     "total_vram_gb": 16,
-    "estimated_model_vram_gb": 15,
+    "estimated_model_vram_gb": 7,
     "vram_safety_margin": 0.95
   },
   "budget": {
@@ -56,11 +60,24 @@
     "prices": {}
   },
   "tts": {
-    "engine": "pyttsx3",
+    "engine": "piper",
+    "english_engine": "kokoro",
     "language": "de",
     "speaker": "Ana Florence",
     "speaker_wav": null,
-    "device": "cuda"
+    "device": "cuda",
+    "kokoro": {
+      "model_path": ".tts_models/kokoro/kokoro-v1.0.onnx",
+      "voices_path": ".tts_models/kokoro/voices-v1.0.bin",
+      "voice": ".tts_models/kokoro-thorsten/thorsten.npy",
+      "lang": "de",
+      "voice_en": "af_heart",
+      "lang_en": "en-us",
+      "speed": 1.0
+    },
+    "piper": {
+      "voice": "de_DE-kerstin-low"
+    }
   },
   "stt": {
     "model": "medium",
@@ -71,10 +88,15 @@
     "energy_threshold": 0.02,
     "interrupt_energy_threshold": 0.035,
     "vad_threshold": 0.5,
+    "language": "auto",
+    "languages": ["de", "en"],
+    "language_min_confidence": 0.5,
     "input_device": null
   },
   "wake_word": {
     "enabled": true,
+    "engine": "trinity",
+    "whisper_model": "small",
     "model": "hey_jarvis",
     "threshold": 0.5
   },
@@ -100,14 +122,25 @@
     ]
   },
   "response": {
-    "two_stage_enabled": true,
+    "two_stage_enabled": false,
     "two_stage_word_threshold": 8,
     "reflex_enabled": true,
-    "reflex_model": "qwen2.5:0.5b"
+    "reflex_model": "qwen2.5:7b",
+    "followup_math": true,
+    "prompt_guard": true,
+    "followup_reference": true,
+    "strip_fillers": true,
+    "spoken_max_words": 70,
+    "drop_invented_claims": true,
+    "live_data_honest": true,
+    "past_event_honest": true
   },
   "vision": {
     "enabled": true,
-    "model": "llava:13b",
+    "provider": "auto",
+    "cloud_provider": "gemini",
+    "cloud_models": ["", "gemini-flash-latest", "gemini-flash-lite-latest"],
+    "model": "qwen3-vl:8b",
     "video_frame_interval_seconds": 3
   },
   "image_gen": {
@@ -135,6 +168,19 @@
   },
   "proactive": {
     "enabled": true
+  },
+  "presence": {
+    "enabled": true,
+    "background_intents": ["research", "code", "image_gen", "vision", "project"],
+    "inline_wait_seconds": 1.5,
+    "sync_wait_seconds": 300,
+    "groq_timeout_seconds": 3.0,
+    "speak_milestones": true,
+    "milestone_check_seconds": 5,
+    "milestone_min_gap_seconds": 90,
+    "phrase_with_groq": true,
+    "telegram_after_seconds": 120,
+    "update_interval_seconds": 2
   },
   "jev": {
     "enabled": true,
@@ -172,7 +218,7 @@
     "retrain_interval_minutes": 60,
     "ensemble": {
       "enabled": true,
-      "thinker": "deepseek-r1:14b",
+      "thinker": "llama3.1:8b",
       "worker": "",
       "verifier": "",
       "max_rounds": 2,
@@ -196,6 +242,17 @@
     "research_timeout_seconds": 90,
     "telegram": true,
     "quiet_hours": [22, 7]
+  },
+  "notices": {
+    "min_priority": "niedrig",
+    "telegram_priority": "aus"
+  },
+  "contacts": {
+    "enabled": true
+  },
+  "workspace": {
+    "enabled": true,
+    "auto_switch": true
   },
   "dashboard": {
     "enabled": true,
@@ -242,11 +299,28 @@
     "enabled": false,
     "index": 1
   },
+  "projection": {
+    "enabled": true,
+    "auto": true,
+    "online_lookups": true,
+    "queue_advance_seconds": 30,
+    "max_file_mb": 25,
+    "timeout_seconds": 12,
+    "sketch_timeout_seconds": 120,
+    "stadia_api_key": ""
+  },
   "builder": {
     "enabled": true
   },
   "shortcuts": {
-    "builder": "Super+B"
+    "builder": "Alt+B"
+  },
+  "extensions": {
+    "enabled": true,
+    "active": []
+  },
+  "junior": {
+    "enabled": false
   },
   "self_dev": {
     "enabled": false,
@@ -254,17 +328,52 @@
     "canary_target_file": "backend/services/_selfdev_canary.py",
     "approval_timeout_hours": 24,
     "test_timeout_seconds": 600,
-    "unload_models_before_tests": true
+    "unload_models_before_tests": true,
+    "effect_check_hours": 24,
+    "weekly_question": true,
+    "weekly_question_days": 7,
+    "planner": "auto"
+  },
+  "challenge": {
+    "enabled": true
+  },
+  "data_gate": {
+    "enabled": true,
+    "allow_conversation": false,
+    "conversation_providers": ["groq"],
+    "conversation_memory": false,
+    "repo_providers": ["gemini"],
+    "image_providers": ["gemini"],
+    "document_providers": ["gemini"],
+    "local_shortening": true,
+    "private_terms": [],
+    "max_chars": {"code": 48000, "research": 24000, "repo": 3000000}
+  },
+  "specialists": {
+    "enabled": false,
+    "allow_conversation": false,
+    "roles": {
+      "code": {"enabled": false, "provider": "openrouter", "model": ""},
+      "large_context": {"enabled": false, "provider": "gemini", "model": ""},
+      "research": {"enabled": false, "provider": "openrouter", "model": ""},
+      "fast": {"enabled": false, "provider": "groq", "model": "openai/gpt-oss-120b", "jev_check": true},
+      "extract": {"enabled": false, "provider": "openrouter", "model": ""},
+      "evaluate": {"enabled": false, "provider": "openrouter", "model": ""},
+      "decide": {"enabled": false, "provider": "openrouter", "model": ""}
+    }
   },
   "memory": {
     "vault_path": "C:\\trinity-vault",
     "facts_file": "Fakten/trinity-fakten.md",
     "auto_create_vault": true,
     "session_compress_after_messages": 10,
-    "context_token_budget": 1500
+    "context_token_budget": 1500,
+    "long_term_recall": true
   },
   "rag": {
     "enabled": true,
+    "backend": "ollama",
+    "ollama_embedding_model": "qwen3-embedding:0.6b",
     "codebase_path": "",
     "index_path": "",
     "embedding_model": "paraphrase-multilingual-MiniLM-L12-v2",
@@ -272,6 +381,10 @@
     "chunk_overlap_lines": 10,
     "top_k": 5,
     "relevance_threshold": 0.5,
+    "file_cards": true,
+    "rerank": true,
+    "rerank_min_confidence": 0.5,
+    "extra_skip_dirs": ["tests", "tools"],
     "watch_enabled": true,
     "learn_enabled": true,
     "learn_interval_hours": 24,
@@ -298,6 +411,19 @@
     "show_token_count": true,
     "feedback_buttons": true
   },
+  "attachments": {
+    "enabled": true,
+    "max_file_mb": 20,
+    "max_total_mb": 30,
+    "max_files": 3,
+    "local_max_chars": 12000,
+    "keep_turns": 5,
+    "local_timeout_seconds": 90,
+    "cloud_provider": "gemini",
+    "cloud_models": ["", "gemini-flash-lite-latest"],
+    "cloud_timeout_seconds": 45,
+    "audio_max_minutes": 15
+  },
   "apps": {
     "browser": "",
     "search_url": ""
@@ -319,5 +445,49 @@
     "auto_restart": true,
     "max_restarts": 5,
     "restart_delay_seconds": 3
+  },
+  "wallet": {
+    "enabled": false,
+    "locked": false,
+    "network": "base",
+    "rpc_url": "",
+    "kinds": ["x402", "transfer"],
+    "limits": {
+      "per_payment_eur": 5,
+      "per_day_eur": 20,
+      "per_month_eur": 50
+    },
+    "allowlist": [],
+    "approval_timeout_min": 30
+  },
+  "cycle": {
+    "enabled": true,
+    "standby_after_min": 15,
+    "heartbeat_min": 15
+  },
+  "sleep": {
+    "enabled": true,
+    "window": "02:00-05:00",
+    "idle_min": 30,
+    "fallback_idle_hours": 3,
+    "max_changes": 5,
+    "conclusions": true
+  },
+  "code_agent": {
+    "enabled": true,
+    "max_steps": 14,
+    "command_timeout_seconds": 120,
+    "roles": {
+      "orchestrator": ["ollama:qwen2.5:7b"],
+      "erklaeren": ["ollama:qwen2.5-coder:14b", "ollama:qwen2.5:7b"],
+      "aendern": ["ollama:qwen2.5-coder:14b", "ollama:qwen2.5:7b"],
+      "pruefen": ["ollama:qwen2.5:7b"]
+    }
+  },
+  "file_access": {
+    "folders": []
+  },
+  "update": {
+    "url": ""
   }
 }

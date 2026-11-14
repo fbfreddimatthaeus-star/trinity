@@ -350,3 +350,162 @@ def test_an_unusable_number_check_keeps_the_first_verdict():
     coordinator, _ = make_coordinator(answers)
     result = coordinator.run_ensemble(TRAIN, task_type="reasoning")
     assert result["ok"] and result["score"] == 4.5 and result["rounds"] == 1
+
+
+
+def test_background_eval_stops_as_soon_as_trinity_is_needed_and_may_run_again_later():
+    """2026-09-27 (echt beobachtet): der Vergleich lud deepseek-r1:14b und bewertete weiter, während der Nutzer
+    schon fragte — Ollama arbeitet eins nach dem anderen ab, die Antwort brauchte 88 s."""
+    self_optimize.log_interaction("Warum ist Eis leichter als Wasser eigentlich", "Wegen der Dichte.",
+                                  intent="reasoning", source="ollama-qwen2.5:14b")
+    router = FuguRouter({**SETTINGS, "fugu": {"router_mode": "shadow"}})
+    router.train()
+    idle = {"now": True}
+
+    def answers(model, system, prompt, kwargs):
+        idle["now"] = False                                         # der Nutzer spricht, während das Modell rechnet
+        if kwargs.get("cancel") and kwargs["cancel"]():
+            return LocalLLMError("Aufruf abgebrochen", kind="cancelled")
+        return "Wegen Wasserstoffbrücken."
+    coordinator, calls = make_coordinator(answers)
+    coordinator.fugu_router = router
+    coordinator.bg_enabled = True
+    assert coordinator.maybe_background_eval(lambda minutes: idle["now"]) is None
+    assert len(calls) == 1 and callable(calls[0][3]["cancel"])      # abgebrochen, keine Bewertung danach
+    coordinator.router.ask.assert_not_called()                      # kein Router-Rückfall nach dem Abbruch
+    assert not [e for e in self_optimize._read_interactions() if e.get("type") in ("quality_score", "fugu_eval")]
+    assert coordinator._bg_done.get(coordinator._today(), 0) == 0   # zählt nicht als erledigt
+
+    def fine(model, system, prompt, kwargs):
+        return verdict(4) if "VERIFIER" in system else "Wegen Wasserstoffbrücken."
+    coordinator.local.ask.side_effect = lambda m, s, msgs, **kw: fine(m, s, msgs[-1]["content"], kw)
+    assert coordinator.maybe_background_eval(lambda minutes: True) is not None      # später im Leerlauf: nachgeholt
+
+
+def test_a_second_question_during_a_job_is_queued_and_runs_afterwards():
+    """Fähigkeiten-Test 2026-10-28 (echt, h07): „danach gern“ — der Nutzer musste die Frage neu stellen."""
+    def answers(model, system, prompt, kwargs):
+        if "THINKER" in system:
+            return "Plan"
+        return verdict(4.5) if "VERIFIER" in system else f"Antwort zu: {prompt[:40]}"
+    coordinator, _ = make_coordinator(answers)
+    coordinator.job = {"id": "1", "question": "Alte Frage", "mode": "ensemble"}
+    reply = coordinator.start_threadsafe({"mode": "ensemble", "question": "Mieten oder kaufen?"})
+    assert "vorgemerkt" in reply["chat"] and coordinator.pending["question"] == "Mieten oder kaufen?"
+    third = coordinator.start_threadsafe({"mode": "ensemble", "question": "Noch eine?"})
+    assert "schon vorgemerkt" in third["chat"] and coordinator.pending["question"] == "Mieten oder kaufen?"
+    coordinator._run_job({"id": "1", "question": "Alte Frage", "mode": "ensemble"})     # der laufende Job endet
+    assert wait_for(lambda: coordinator.job is None and coordinator.pending is None
+                    and coordinator.last_result is not None and "Mieten" in str(coordinator.last_result))
+
+
+# ---- 2026-10-29: Groq prüft allgemeine Fragen (der lokale Prüfer gab 5,0/5 für „Mietzinsen steuerlich absetzbar“) ----
+def _with_cloud(monkeypatch, cloud_reply):
+    from backend.services import specialists
+
+    def answers(model, system, prompt, kwargs):
+        if "THINKER" in system:
+            return "Plan"
+        return verdict(5.0) if "VERIFIER" in system else "Mieten ist flexibler, Kaufen baut Vermögen auf."
+    coordinator, calls = make_coordinator(answers)
+    coordinator.cloud = MagicMock()
+    coordinator.cloud.call_sync.side_effect = cloud_reply
+    monkeypatch.setattr(specialists.SpecialistRouter, "target", lambda self, role: ("groq", "openai/gpt-oss-120b"))
+    return coordinator, calls
+
+
+def test_groq_checks_general_questions_and_the_worker_gets_no_memory(monkeypatch):
+    coordinator, calls = _with_cloud(monkeypatch, lambda *a, **k: {"text": verdict(2, True, ["Mietzinsen sind privat nicht absetzbar."])})
+    result = coordinator.run_ensemble("Ist es besser, eine Wohnung zu mieten oder zu kaufen?", task_type="reasoning")
+    sent = coordinator.cloud.call_sync.call_args_list
+    assert sent and all(c.kwargs["task_type"] == "chat" and c.args[0] == "groq" for c in sent)
+    assert sent[0].kwargs["system_prompt"].startswith("Du bist der VERIFIER")
+    assert not any("VERIFIER" in system for _model, system, _p, _k in calls)          # lokal wurde nicht geprüft
+    worker_systems = [system for _model, system, _p, _k in calls if "THINKER" not in system]
+    assert worker_systems and all(s.startswith("Du bist Trinity, ein kluger, direkter Freund.") for s in worker_systems)
+    coordinator.memory.get_context.assert_not_called()
+    assert result["roles"]["verifier"] == "groq:openai/gpt-oss-120b" and result["rounds"] == 2   # Kritik -> zweite Runde
+
+
+def test_personal_questions_are_still_checked_locally_with_memory(monkeypatch):
+    coordinator, calls = _with_cloud(monkeypatch, lambda *a, **k: {"text": verdict(5.0)})
+    coordinator.run_ensemble("Soll ich meine Wohnung kündigen?", task_type="reasoning")
+    coordinator.cloud.call_sync.assert_not_called()
+    assert any("VERIFIER" in system for _model, system, _p, _k in calls)
+    coordinator.memory.get_context.assert_called()
+
+
+def test_a_failing_cloud_check_falls_back_to_the_local_verifier(monkeypatch):
+    coordinator, calls = _with_cloud(monkeypatch, RuntimeError("Groq weg"))
+    result = coordinator.run_ensemble("Ist Kernfusion bald nutzbar?", task_type="reasoning")
+    assert result["ok"] and any("VERIFIER" in system for _model, system, _p, _k in calls)
+
+
+def test_the_cloud_check_can_be_switched_off(monkeypatch):
+    coordinator, calls = _with_cloud(monkeypatch, lambda *a, **k: {"text": verdict(5.0)})
+    coordinator.cloud_verifier = False
+    assert coordinator.cloud_verifier_target("Ist Kernfusion bald nutzbar?") is None
+
+
+def test_the_verifier_prompts_may_leave_the_device():
+    from backend.agents.fugu_coordinator import NUMBER_CHECK_SYSTEM, VERIFIER_SYSTEM
+    from backend.services.data_gate import _SAFE_SYSTEM_PROMPTS
+
+    assert VERIFIER_SYSTEM.strip() in _SAFE_SYSTEM_PROMPTS and NUMBER_CHECK_SYSTEM.strip() in _SAFE_SYSTEM_PROMPTS
+
+
+def test_a_revision_loses_its_preamble():
+    """2026-10-29 (echt, E-Auto): „Der Plan ist grundsätzlich gut … Hier ist die vollständige und korrigierte Antwort: ---“."""
+    from backend.agents.fugu_coordinator import strip_revision_preamble
+
+    raw = ("Der Plan ist grundsätzlich gut strukturiert und dient als Leitfaden. Hier ist die vollständige und "
+           "korrigierte Antwort:\n\n---\n\nEin E-Auto lohnt sich bei 15.000 km meist.")
+    assert strip_revision_preamble(raw) == "Ein E-Auto lohnt sich bei 15.000 km meist."
+    assert strip_revision_preamble("Hier ist meine überarbeitete Antwort:\nKaufen lohnt sich.") == "Kaufen lohnt sich."
+    plain = "Mieten ist flexibler. Hier ist die Antwort auf die Frage nach dem Zins: 3 %."
+    assert strip_revision_preamble(plain) == plain                          # ohne Zeilenumbruch danach kein Vorspann
+    assert strip_revision_preamble("Hier ist die Antwort:\n") == "Hier ist die Antwort:"   # nie leer
+
+
+def test_a_revision_loses_a_reviewer_comment():
+    """2026-10-31 (echt, Miete/Kauf): die Überarbeitung begann mit einer Bewertung der alten Fassung."""
+    from backend.agents.fugu_coordinator import strip_revision_preamble
+
+    body = "- **Finanzielle Analyse:** Vergleiche Miete samt Nebenkosten mit Rate und Zinsen."
+    comment = ("Das Entscheidungsframework für Miete oder Kauf ist gut aufgebaut, aber wir sollten ein paar Kritiken "
+               "und Verbesserungen hinzufügen, um eine vollständigere und direktere Antwort zu geben:")
+    question = "Soll ich mieten oder kaufen? Denk gründlich nach."
+    assert strip_revision_preamble(f"{comment}\n\n{body}", question) == body
+    assert strip_revision_preamble(f"{comment} {body}", question) == body               # in derselben Zeile
+    assert strip_revision_preamble(f"{comment}\n---\n{body}", question) == body         # mit Trennstrich
+    revised = "Ich habe die Kritikpunkte eingearbeitet. Mieten ist in Großstädten meist günstiger als Kaufen."
+    assert strip_revision_preamble(revised, question) == "Mieten ist in Großstädten meist günstiger als Kaufen."
+
+
+def test_real_answers_keep_their_first_sentence():
+    from backend.agents.fugu_coordinator import strip_revision_preamble
+
+    critics = "Kritiker sagen, die Antwort der Regierung kam zu spät. Die Reform startete erst 2024 und wirkt kaum."
+    assert strip_revision_preamble(critics, "Wie lief die Rentenreform?") == critics
+    asked = "Kritikpunkte an der Antwort der Bank: Die Zinsen sind hoch, die Laufzeit ist zu kurz und starr."
+    assert strip_revision_preamble(asked, "Welche Kritikpunkte gibt es an der Antwort der Bank?") == asked
+    plan = "Ein verbesserter Plan für dein Budget: Lege jeden Monat zuerst 15 % zur Seite und dann den Rest."
+    assert strip_revision_preamble(plan, "Mach mir einen besseren Plan für mein Budget.") == plan
+    short = "Die bisherige Antwort war zu kritisch formuliert: Ja."                       # Rest zu kurz
+    assert strip_revision_preamble(short, "Ja oder nein?") == short
+
+
+def test_the_revision_drops_the_reviewer_comment_and_is_told_not_to_write_one():
+    def answers(model, system, prompt, kwargs):
+        if "THINKER" in system:
+            return "Plan"
+        if "VERIFIER" in system:
+            return verdict(2, True, ["Zu kurz"]) if prompt.count("Kaufen lohnt sich.") else verdict(4.8)
+        if "Kritik des Prüfers" in prompt:
+            return ("Die bisherige Antwort ist gut aufgebaut, aber wir sollten Verbesserungen hinzufügen:\n"
+                    "Kaufen lohnt sich erst nach etwa zehn Jahren am selben Ort.")
+        return "Kaufen lohnt sich."
+    coordinator, calls = make_coordinator(answers)
+    result = coordinator.run_ensemble("Soll ich mieten oder kaufen?", task_type="default")
+    assert result["answer"] == "Kaufen lohnt sich erst nach etwa zehn Jahren am selben Ort." and result["rounds"] == 2
+    assert "keine Bewertung der alten Antwort" in calls[3][2]

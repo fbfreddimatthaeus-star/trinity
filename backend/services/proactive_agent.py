@@ -22,12 +22,15 @@ zuerst (sicherheitsrelevant), dann neu gemerkter Fakt (zeitnah relevant),
 dann ein Ziel-Vorschlag, dann Self-Optimize, dann die (seltene, einmalige) 48h-Beobachtungsfrage,
 dann Idle-Hinweis — pro Aufruf wird bewusst nur EIN Satz zurückgegeben
 (Regel: max 1 Satz). `proactive.enabled` in settings.json schaltet alles ab
-(Regel 9).
+außer der wöchentlichen Frage zur Selbstentwicklung — die hat ihren eigenen
+Schalter `self_dev.weekly_question` (Regel 9, Nutzer-Entscheidung 2026-10-25).
 """
 from __future__ import annotations
 
+import json
 import logging
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 
 from backend.services import self_optimize
 from backend.services.config import get as cfg_get
@@ -36,6 +39,14 @@ logger = logging.getLogger("trinity.proactive_agent")
 
 IDLE_THRESHOLD = timedelta(hours=4)
 OBSERVATION_WINDOW = timedelta(hours=48)
+
+# Linie S (TRINITY_Zieldatei.md, "Rhythmus"): kein automatischer Selbstentwicklungs-Job — Trinity darf höchstens
+# einmal pro Woche FRAGEN, gestartet wird nur auf die Zusage des Nutzers ("starte Selbstentwicklung"), die
+# Telegram-Genehmigung bleibt Pflicht. Der Zeitpunkt der letzten Frage steht hier (kein Inhalt, nur Zustand).
+RHYTHM_PATH = Path(__file__).resolve().parents[2] / "memory" / "self_dev_rhythm.json"
+WEEKLY_QUESTION = ("Soll ich mir einen Verbesserungsvorschlag für mich selbst überlegen? "
+                   "Sag „starte Selbstentwicklung“, wenn ja.")
+_BUSY_STATUSES = ("proposed", "codegen_running", "testing", "awaiting_approval", "deploying")
 
 
 class ProactiveAgent:
@@ -46,10 +57,19 @@ class ProactiveAgent:
         # 2026-09-25 — Goal Engine: ein offener Ziel-Vorschlag wird einmal erwähnt.
         self.goal_agent = goal_agent
         self._idle_notice_sent_for: str | None = None
+        self.weekly_question = bool(cfg_get(settings, "self_dev.enabled", False)) and \
+            bool(cfg_get(settings, "self_dev.weekly_question", True))
+        try:
+            self.weekly_question_days = max(1.0, float(cfg_get(settings, "self_dev.weekly_question_days", 7)))
+        except (TypeError, ValueError):
+            self.weekly_question_days = 7.0
 
     def maybe_get_message(self) -> str | None:
         if not self.enabled:
-            return None
+            # 2026-10-25 (Nutzer-Entscheidung): die wöchentliche Frage hat ihren eigenen Schalter
+            # (self_dev.weekly_question) — proactive.enabled schaltet nur die übrigen Meldungen ab. Vorher kam sie
+            # bei abgeschaltetem Proaktiv-Modus nie, und das Linie-S-Kriterium „zwei Wochen Rhythmus“ stand still.
+            return self._maybe_weekly_question()
 
         if self.budget_guard is not None and self.budget_guard.pending_voice_notice:
             self.budget_guard.pending_voice_notice = False
@@ -79,6 +99,10 @@ class ProactiveAgent:
         if observation_message is not None:
             return observation_message
 
+        weekly = self._maybe_weekly_question()
+        if weekly is not None:
+            return weekly
+
         last = self_optimize.get_last_interaction_time()
         if last is not None:
             now = datetime.now(timezone.utc)
@@ -88,6 +112,32 @@ class ProactiveAgent:
                 return "Ich bin noch da. Brauchst du was?"
 
         return None
+
+    def _maybe_weekly_question(self, now: datetime | None = None) -> str | None:
+        """Höchstens alle `self_dev.weekly_question_days` Tage (Standard 7) — nie, solange schon ein Vorschlag
+        unterwegs ist, und nie bei abgeschalteter Selbstentwicklung."""
+        if not self.weekly_question:
+            return None
+        now = now or datetime.now(timezone.utc)
+        try:
+            if self_optimize.list_suggestions_by_status(*_BUSY_STATUSES):
+                return None
+            state = json.loads(RHYTHM_PATH.read_text(encoding="utf-8")) if RHYTHM_PATH.exists() else {}
+        except (OSError, ValueError):
+            state = {}
+        last = state.get("asked_at")
+        try:
+            if last and now - datetime.fromisoformat(last) < timedelta(days=self.weekly_question_days):
+                return None
+        except ValueError:
+            pass
+        history = [*(state.get("history") or []), now.isoformat()][-20:]
+        try:
+            RHYTHM_PATH.parent.mkdir(parents=True, exist_ok=True)
+            RHYTHM_PATH.write_text(json.dumps({"asked_at": now.isoformat(), "history": history}), encoding="utf-8")
+        except OSError as exc:  # Regel 4: lieber einmal zu oft fragen als abstürzen
+            logger.debug("Rhythmus-Zustand nicht speicherbar: %s", exc)
+        return WEEKLY_QUESTION
 
     @staticmethod
     def _maybe_observation_question() -> str | None:

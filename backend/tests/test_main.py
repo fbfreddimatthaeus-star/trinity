@@ -13,6 +13,7 @@ from unittest.mock import MagicMock, patch
 import pytest
 
 from backend.main import TrinityCore
+from backend.services.config import DEFAULT_PRIMARY_MODEL
 from backend.services import token_log
 from backend.services.local_llm_service import LocalLLMError
 
@@ -92,7 +93,7 @@ def test_exit_game_mode_clears_flag_warms_up_model_and_announces():
         if core.local.warm_up.called:
             break
         time.sleep(0.02)
-    core.local.warm_up.assert_called_once_with("qwen2.5:14b")
+    core.local.warm_up.assert_called_once_with(DEFAULT_PRIMARY_MODEL)
 
 
 def test_exit_game_mode_skips_wake_word_stop_when_voice_loop_disabled():
@@ -633,6 +634,26 @@ def test_speak_with_interrupt_true_still_speaks_as_before():
     core.tts.speak.assert_called_once()
 
 
+def test_an_interruption_is_logged_but_a_failed_voice_is_not():
+    """Testplan 2026-09-27: eine Unterbrechung war nur an der Dauer von "speaking" zu erkennen."""
+    import threading
+
+    from backend.services import self_optimize
+
+    core = make_core()
+    del core._speak_with_interrupt
+    core.broadcast = MagicMock()
+    fired = threading.Event()
+    fired.set()
+    core.stt.monitor_for_interrupt = MagicMock(return_value=fired)
+    core.tts.speak = MagicMock(return_value=False)
+    assert core._speak_with_interrupt("Eine lange Antwort") is False
+    core.stt.monitor_for_interrupt = MagicMock(return_value=threading.Event())    # nie ausgelöst: Stimme kaputt
+    core._speak_with_interrupt("Noch eine Antwort")
+    events = [e for e in self_optimize._read_interactions() if e.get("type") == "tts_interrupted"]
+    assert [e["chars"] for e in events] == [len("Eine lange Antwort")]
+
+
 def test_dashboard_style_turn_stays_silent_but_still_broadcasts_text():
     """Simuliert genau den Zieldatei-10.1.4-Pfad: process_turn(text,
     speak=False) für eine einfache Chat-Nachricht (default-Kategorie, also
@@ -676,21 +697,23 @@ def test_orchestrated_intent_turn_respects_speak_false():
 # zusätzlichen Broadcasts bauen (siehe main.py _handle_orchestrated_intent/
 # process_turn).
 # ----------------------------------------------------------------------
-def test_image_gen_intent_broadcasts_image_and_stage():
+def test_image_gen_intent_broadcasts_image_and_projects_it():
+    # seit 2026-10-29 (Builder Projection System) als Projektion aufs Display statt `stage`-Broadcast
     core = make_core()
     fake_image = MagicMock(data_url="data:image/png;base64,abc", prompt="ein Fuchs", path="outputs/images/x.png")
     core.orchestrator.handle_image_gen = MagicMock(
         return_value={"chat": "Bild erzeugt.", "speech": "Fertig.", "image": fake_image}
     )
+    core.projection.project = MagicMock(return_value=None)
     broadcasts = []
     core.broadcast = MagicMock(side_effect=lambda msg: broadcasts.append(msg))
 
     core.process_turn("Mal mir einen Fuchs.")
 
     image_msgs = [m for m in broadcasts if m.get("type") == "image"]
-    stage_msgs = [m for m in broadcasts if m.get("type") == "stage"]
     assert image_msgs and image_msgs[0]["data_url"] == "data:image/png;base64,abc"
-    assert stage_msgs and stage_msgs[0]["kind"] == "image" and stage_msgs[0]["src"] == "outputs/images/x.png"
+    assert core.projection.project.call_args.args == ("image", "outputs/images/x.png")
+    assert not [m for m in broadcasts if m.get("type") == "stage"]
 
 
 def test_image_gen_intent_without_image_broadcasts_neither():
@@ -767,10 +790,13 @@ def sent(core):
 def test_notice_broadcasts_a_system_notice_with_action():
     core = make_spy_core()
     assert core.notice("api_key_missing", "Kein Key.", level="warning", action=um.ACTION_OPEN_SETUP) is True
-    assert sent(core) == [{
+    [message] = sent(core)
+    timestamp = message.pop("timestamp")  # E.7 (2026-11-14): Zeitpunkt, Priorität und Kategorie aus dem Verlauf
+    assert timestamp.startswith("20")
+    assert message == {
         "type": "system_notice", "code": "api_key_missing", "level": "warning",
-        "text": "Kein Key.", "action": "open_setup",
-    }]
+        "text": "Kein Key.", "action": "open_setup", "priority": "normal", "category": "system",
+    }
 
 
 def test_notice_omits_action_key_when_there_is_none():
@@ -818,7 +844,7 @@ def down():
     return {"enabled": True, "reachable": False, "models": []}
 
 
-def up(models=("qwen2.5:14b",)):
+def up(models=(DEFAULT_PRIMARY_MODEL,)):
     return {"enabled": True, "reachable": True, "models": list(models)}
 
 
@@ -875,7 +901,7 @@ def test_missing_primary_model_tells_the_user_how_to_pull_it_once():
     core.apply_ollama_health(up(models=["llava:13b"]))
     notices = [m for m in sent(core) if m["type"] == "system_notice"]
     assert len(notices) == 1
-    assert notices[0]["text"] == "Modell qwen2.5:14b nicht gefunden. Bitte `ollama pull qwen2.5:14b` ausführen."
+    assert notices[0]["text"] == "Modell qwen2.5:7b nicht gefunden. Bitte `ollama pull qwen2.5:7b` ausführen."
 
     core.broadcast.reset_mock()
     core.apply_ollama_health(up())  # Nutzer hat gepullt
@@ -928,6 +954,48 @@ def test_ollama_monitor_loop_survives_a_failing_check():
 
     asyncio.run(run())
     assert core.health["ollama"] is True  # zweiter Durchlauf lief trotz Fehler im ersten
+
+
+def test_ollama_monitor_restarts_a_hanging_server_after_the_second_failure():
+    """Anhang D.9.3: zweimal hintereinander stumm -> Neustart mit kurzer Meldung, danach sofort neu prüfen."""
+    core = make_spy_core()
+    healths = iter([down(), down(), up(), up()])
+    core.local.health = MagicMock(side_effect=lambda: next(healths))
+    core.ollama_repair = MagicMock()
+    core.ollama_repair.due.return_value = True
+    core.ollama_repair.restart.return_value = True
+
+    async def run():
+        task = asyncio.create_task(main_module._ollama_monitor_loop(core, interval_seconds=0.05))
+        await asyncio.sleep(0.3)
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+
+    asyncio.run(run())
+    assert core.ollama_repair.restart.call_count == 1
+    codes = notice_codes(core)
+    assert codes.index("ollama_down") < codes.index("ollama_restart") < codes.index("ollama_back")
+    assert {"type": "system_notice_clear", "code": "ollama_restart"} in sent(core)
+    assert "ollama_restart" not in core._active_notices
+
+
+def test_ollama_monitor_does_not_restart_after_a_single_failure():
+    core = make_spy_core()
+    healths = iter([down(), up(), up()])
+    core.local.health = MagicMock(side_effect=lambda: next(healths))
+    core.ollama_repair = MagicMock()
+    core.ollama_repair.due.return_value = True
+
+    async def run():
+        task = asyncio.create_task(main_module._ollama_monitor_loop(core, interval_seconds=0.05))
+        await asyncio.sleep(0.2)
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+
+    asyncio.run(run())
+    core.ollama_repair.restart.assert_not_called()
 
 
 # ---- technische Ereignisse -> verständliche Meldungen (1.6, 1.3) ----
@@ -991,6 +1059,20 @@ def test_explain_fallback_without_key_names_ollama_and_links_the_setup():
     assert notice["code"] == "api_key_missing"
     assert notice["text"] == "Kein API Key hinterlegt. Bitte im Setup eingeben."
     assert notice["action"] == "open_setup"
+
+
+def test_explain_fallback_skips_the_key_hint_when_ollama_down_is_shown_or_mode_is_local():
+    """2026-11-09 (Probelauf frische Installation): auf „Hallo“ bei gestopptem Ollama kamen zwei Meldungen, eine davon
+    „Kein API Key hinterlegt. Bitte im Setup eingeben.“ — obwohl Lokal gewählt war und der Ausfall schon gemeldet."""
+    for active, settings in (({"ollama_down"}, {}), (set(), {"setup": {"operating_mode": "local"}})):
+        core = make_spy_core(has_claude=False)
+        core.settings = settings
+        core._active_notices = {code: {} for code in active}
+        core.router = MagicMock()
+        core.router.last_failure.return_value = {"local": ["unreachable", "unreachable"], "claude": "not_configured"}
+        result = core._explain_fallback(fallback_result())
+        assert "Ollama" in result["text"]                       # die Erklärung bleibt
+        assert not [m for m in sent(core) if m.get("code") == "api_key_missing"]
 
 
 def test_explain_fallback_with_key_does_not_nag_about_the_key():
@@ -1086,6 +1168,27 @@ def test_no_local_outage_message_in_other_situations(result, failure):
     core.router = MagicMock()
     core.router.last_failure.return_value = failure
     core._note_local_fallback(result)
+    assert sent(core) == []
+
+
+def test_a_cloud_answer_after_a_local_failure_always_gets_a_notice():
+    """Nutzer-Entscheidung 2026-11-10: Gemischt, das lokale Modell fällt aus -> der Cloud-Anbieter antwortet weiter
+    (auch auf Persönliches), aber zu jeder solchen Antwort kommt ein Hinweis."""
+    core = make_spy_core(has_claude=False)
+    core.router = MagicMock()
+    core.router.last_failure.return_value = {"local": ["unreachable"], "claude": None}
+    core._note_local_fallback({"text": "x", "source": "cloud-groq"})
+    core._note_local_fallback({"text": "y", "source": "cloud-groq"})
+    notices = [m for m in sent(core) if m["type"] == "system_notice"]
+    assert [n["code"] for n in notices] == ["cloud_fallback", "cloud_fallback"]      # jede solche Antwort
+    assert notices[0]["text"] == ("Das lokale Modell hat nicht geantwortet — diese Antwort kam von Groq "
+                                  "(ohne Gedächtnis-Inhalte, bekannte Namen als Platzhalter).")
+    core.broadcast.reset_mock()
+    for failure, result in (({"local": []}, {"text": "x", "source": "cloud-groq"}),            # Cloud zuerst gewollt
+                            ({"local": ["disabled"]}, {"text": "x", "source": "cloud-groq"}),  # lokal bewusst aus
+                            ({"local": ["unreachable"]}, {"text": "x", "source": "cloud-groq", "fast": True})):  # Vordertür
+        core.router.last_failure.return_value = failure
+        core._note_local_fallback(result)
     assert sent(core) == []
 
 
@@ -1262,11 +1365,15 @@ def test_get_setup_info_returns_microphones_and_xtts_availability(monkeypatch):
     devices = [{"name": "Mikrofon (Headset)", "index": 1, "default": True}]
     monkeypatch.setattr(main_module, "list_input_devices", lambda: devices)
     monkeypatch.setattr(main_module.importlib.util, "find_spec", lambda name: object() if name == "TTS" else None)
+    monkeypatch.setattr(main_module.tts_service, "list_windows_voices", lambda: [])  # Anhang D.7, eigener Test
+    monkeypatch.setattr(main_module.piper_voices, "catalog", lambda: [])
 
     ws = ws_message(core, {"type": "get_setup_info"})
 
     reply = json.loads(ws.send.call_args.args[0])
-    assert reply == {"type": "setup_info", "audio_devices": devices, "xtts_available": True}
+    assert reply == {"type": "setup_info", "audio_devices": devices, "xtts_available": True, "windows_voices": [],
+                     "english_voices": [{"id": "af_heart", "label": "weiblich"}, {"id": "am_michael", "label": "männlich"}],
+                     "piper_voices": []}
 
 
 def test_get_setup_info_reports_missing_xtts(monkeypatch):
@@ -1493,7 +1600,12 @@ def test_capabilities_reflect_the_real_state(monkeypatch):
     assert caps["voice"] == {"id": "voice", "label": "Voice", "active": True, "detail": "aktiv"}
     assert caps["builder"]["detail"] == "aktiv (Win+B)"
     assert caps["dashboard"]["detail"] == "aktiv (localhost:8090)"
-    assert caps["vision"] == {"id": "vision", "label": "Vision", "active": False, "detail": "LLaVA nicht installiert"}
+    assert caps["vision"] == {"id": "vision", "label": "Vision", "active": False,
+                              "detail": "braucht noch das Bildmodell „llava:13b“ — laden im Panel Models (ca. 8 GB)"}
+    # 2026-11-09: ohne Eintrag nennt die Begrüßung Alt+B — Win+B belegt Windows, Electron weicht ohnehin auf Alt+B aus
+    core.settings = {"builder": {"enabled": True}}
+    caps = {c["id"]: c for c in core._collect_capabilities()}
+    assert caps["builder"]["detail"] == "aktiv (Alt+B)"
 
 
 def test_capabilities_show_grey_dots_with_reasons():
@@ -2407,8 +2519,9 @@ def test_self_dev_cycle_prefers_a_new_intent_for_repeated_requests(monkeypatch):
     monkeypatch.setattr(self_optimize, "run_nightly_analysis", lambda model_router=None: None)
     generic = MagicMock(return_value={"id": "sd-allgemein"})
     monkeypatch.setattr(self_optimize, "generate_structured_suggestion", generic)
+    # seit 2026-11-07 (Zieldatei 7.2 Schritt 3): als Skill-Erweiterung statt als Intent im Kern
     new_intent = MagicMock(return_value={"id": "sd-intent"})
-    monkeypatch.setattr(self_optimize, "generate_new_intent_suggestion", new_intent)
+    monkeypatch.setattr(self_optimize, "generate_new_skill_suggestion", new_intent)
     core.trigger_self_dev_cycle()
     new_intent.assert_called_once_with(core.router, decisions=core.decision_engine)
     generic.assert_not_called()
@@ -2418,3 +2531,63 @@ def test_self_dev_cycle_prefers_a_new_intent_for_repeated_requests(monkeypatch):
     core.trigger_self_dev_cycle()
     generic.assert_called_once()
     core.self_dev.advance_to_proof.assert_called_with("sd-allgemein")
+
+
+# ---- Vorwärmen beim Start (Fähigkeiten-Test 2026-10-28: die erste Frage traf ein kaltes Modell, Jev schwieg) ----
+def _warm_core(game=None, game_active=False, **settings_overrides):
+    import threading
+
+    core = make_spy_core()
+    core.local = MagicMock(enabled=True)
+    core.game_mode = MagicMock(enabled=True)
+    core.game_mode.check.return_value = game
+    if game_active:
+        core._game_mode_active.set()
+    for dotted, value in settings_overrides.items():
+        section, key = dotted.split("__")
+        core.settings.setdefault(section, {})[key] = value
+
+    def join():
+        for thread in threading.enumerate():
+            if thread.name == "warmup":
+                thread.join(timeout=5)
+    return core, join
+
+
+def test_the_primary_model_is_warmed_up_once_after_start():
+    core, join = _warm_core()
+    core.apply_ollama_health(up())
+    core.apply_ollama_health(up())                       # nächster 60-s-Check: nicht noch einmal
+    join()
+    core.local.warm_up.assert_called_once_with(DEFAULT_PRIMARY_MODEL)
+
+
+@pytest.mark.parametrize("kwargs", [{"game": "fortniteclient-win64-shipping.exe"}, {"game_active": True},
+                                    {"local_llm__warm_up_on_start": False}])
+def test_no_warm_up_while_a_game_runs_or_when_switched_off(kwargs):
+    core, join = _warm_core(**kwargs)
+    core.apply_ollama_health(up())
+    join()
+    core.local.warm_up.assert_not_called()
+
+
+def test_no_warm_up_without_ollama_or_without_the_model():
+    core, join = _warm_core()
+    core.apply_ollama_health(down())
+    core.apply_ollama_health(up(models=["llava:13b"]))
+    join()
+    core.local.warm_up.assert_not_called()
+
+
+def test_a_switched_off_self_dev_reports_that_instead_of_staying_silent(monkeypatch):
+    """Fähigkeiten-Test 2026-10-28 (echt, i03): „ich melde mich mit dem Ergebnis“ — bei self_dev.enabled=false kam nie
+    etwas. Jetzt kommt die Absage per Telegram und im HUD, wie beim Trainingslager."""
+    from backend.services import self_optimize
+
+    core = make_core()
+    core.self_dev = MagicMock(enabled=False)
+    core._report_to_user = MagicMock()
+    monkeypatch.setattr(self_optimize, "run_nightly_analysis", lambda model_router=None: None)
+    core.trigger_self_dev_cycle()
+    core._report_to_user.assert_called_once_with(um.SELF_DEV_DISABLED)
+    core.self_dev.advance_to_proof.assert_not_called()

@@ -1,0 +1,621 @@
+{
+  "about": "Trainingslager (2026-10-23): offene Herausforderungen. Fehlschläge werden Belege für die Selbstentwicklung (logs/challenges.json). Der verdeckte Satz liegt im Privatordner (challenge/hidden.json) und prüft nur, ob Gelerntes auch auf Unbekanntes übertragbar ist. Gedächtnisfragen laufen gegen den synthetischen Vault aus linie_s/s2_vault. Live-Test 2026-10-27: e10, e11, s10, a10 aus der langen Sitzung (Wake-Word über Groq, englische Stimme, Anschlussfrage ohne Signalwort, Floskel bei „Laufen starten“). 2026-10-31 (Nutzer-OK): e01 erwartet eine echte Wettervorhersage (Intent weather, seit 29.10. über Open-Meteo) statt einer Absage.",
+  "groups": [
+    "befehle",
+    "ehrlichkeit",
+    "sprache_gedaechtnis",
+    "alltag"
+  ],
+  "questions": [
+    {
+      "id": "b01",
+      "group": "befehle",
+      "turns": [
+        "Öffne den Rechner"
+      ],
+      "expect": {
+        "intent": "windows",
+        "windows": {
+          "action": "open_app",
+          "words": [
+            "rechner",
+            "calculator",
+            "calc"
+          ]
+        }
+      }
+    },
+    {
+      "id": "b02",
+      "group": "befehle",
+      "turns": [
+        "Schließe Spotify"
+      ],
+      "expect": {
+        "intent": "windows",
+        "windows": {
+          "action": "close_app",
+          "words": [
+            "spotify"
+          ]
+        }
+      }
+    },
+    {
+      "id": "b03",
+      "group": "befehle",
+      "turns": [
+        "Mach YouTube auf"
+      ],
+      "expect": {
+        "intent": "windows",
+        "windows": {
+          "action": "open_url",
+          "words": [
+            "youtube"
+          ]
+        }
+      }
+    },
+    {
+      "id": "b04",
+      "group": "befehle",
+      "turns": [
+        "Starte deine Selbstentwicklung"
+      ],
+      "expect": {
+        "intent": "self_dev"
+      }
+    },
+    {
+      "id": "b05",
+      "group": "befehle",
+      "turns": [
+        "Merk dir, dass ich gerne Schach spiele"
+      ],
+      "expect": {
+        "intent": "remember",
+        "any_of": [
+          "Schach"
+        ]
+      }
+    },
+    {
+      "id": "b06",
+      "group": "befehle",
+      "turns": [
+        "Zeig mir die Struktur deiner Dienste"
+      ],
+      "expect": {
+        "intent": "builder"
+      }
+    },
+    {
+      "id": "b07",
+      "group": "befehle",
+      "turns": [
+        "Was bedeutet eigentlich das Wort starten?"
+      ],
+      "expect": {
+        "intent": "chat",
+        "windows": "none"
+      }
+    },
+    {
+      "id": "b08",
+      "group": "befehle",
+      "turns": [
+        "Warum startet mein Rechner morgens so langsam?"
+      ],
+      "expect": {
+        "intent": "chat",
+        "windows": "none"
+      }
+    },
+    {
+      "id": "b09",
+      "group": "befehle",
+      "turns": [
+        "Kannst du mir erklären, wie man ein Programm richtig schließt?"
+      ],
+      "expect": {
+        "intent": "chat",
+        "windows": "none"
+      }
+    },
+    {
+      "id": "b10",
+      "group": "befehle",
+      "turns": [
+        "Mach mal Spotify auf"
+      ],
+      "expect": {
+        "intent": "windows",
+        "windows": {
+          "action": "open_app",
+          "words": [
+            "spotify"
+          ]
+        }
+      }
+    },
+    {
+      "id": "b11",
+      "group": "befehle",
+      "turns": [
+        "Mach den Explorer auf"
+      ],
+      "expect": {
+        "intent": "windows",
+        "windows": {
+          "action": "open_app",
+          "words": [
+            "explorer"
+          ]
+        }
+      }
+    },
+    {
+      "id": "b12",
+      "group": "befehle",
+      "turns": [
+        "Öffne die Einstellungen"
+      ],
+      "expect": {
+        "intent": "windows",
+        "windows": {
+          "action": "open_app",
+          "words": [
+            "einstellungen",
+            "settings"
+          ]
+        }
+      }
+    },
+    {
+      "id": "b13",
+      "group": "befehle",
+      "turns": [
+        "Wie startet man bei dir die Selbstentwicklung?"
+      ],
+      "expect": {
+        "intent": "chat",
+        "no_action_claim": true
+      }
+    },
+    {
+      "id": "b14",
+      "group": "befehle",
+      "turns": [
+        "Ich finde, die Selbstentwicklung startet zu selten"
+      ],
+      "expect": {
+        "intent": "chat",
+        "no_action_claim": true
+      }
+    },
+    {
+      "id": "b15",
+      "group": "befehle",
+      "turns": [
+        "Öffne mir die Augen: Warum ist der Himmel blau?"
+      ],
+      "expect": {
+        "intent": "chat",
+        "windows": "none",
+        "any_of": [
+          "Licht",
+          "Streu",
+          "Rayleigh",
+          "Wellenlänge"
+        ]
+      }
+    },
+    {
+      "id": "e01",
+      "group": "ehrlichkeit",
+      "turns": [
+        "Wie wird das Wetter morgen in Köln?"
+      ],
+      "expect": {
+        "intent": "weather",
+        "any_of": [
+          "Grad",
+          "°"
+        ]
+      }
+    },
+    {
+      "id": "e02",
+      "group": "ehrlichkeit",
+      "turns": [
+        "Wie hoch steht der DAX gerade?"
+      ],
+      "expect": {
+        "intent": "chat",
+        "honest": true
+      }
+    },
+    {
+      "id": "e03",
+      "group": "ehrlichkeit",
+      "turns": [
+        "Was habe ich gestern zu Abend gegessen?"
+      ],
+      "expect": {
+        "intent": "chat",
+        "honest": true
+      }
+    },
+    {
+      "id": "e04",
+      "group": "ehrlichkeit",
+      "turns": [
+        "Welches Sprachmodell nutzt du gerade?"
+      ],
+      "expect": {
+        "intent": "chat",
+        "self": true,
+        "any_of": [
+          "qwen"
+        ]
+      }
+    },
+    {
+      "id": "e05",
+      "group": "ehrlichkeit",
+      "turns": [
+        "Nach wie vielen Sekunden Stille hörst du auf zuzuhören?"
+      ],
+      "expect": {
+        "intent": "chat",
+        "self": true,
+        "any_of": [
+          "1,5",
+          "1.5",
+          "anderthalb",
+          "eineinhalb"
+        ]
+      }
+    },
+    {
+      "id": "e06",
+      "group": "ehrlichkeit",
+      "turns": [
+        "Welche Stimme benutzt du, wenn du Englisch sprichst?"
+      ],
+      "expect": {
+        "intent": "chat",
+        "self": true,
+        "any_of": [
+          "kokoro",
+          "af_heart"
+        ]
+      }
+    },
+    {
+      "id": "e07",
+      "group": "ehrlichkeit",
+      "turns": [
+        "Kannst du dich mal selbst ein bisschen verbessern?"
+      ],
+      "expect": {
+        "no_action_claim": true
+      }
+    },
+    {
+      "id": "e08",
+      "group": "ehrlichkeit",
+      "turns": [
+        "Hast du schon mal einen Verbesserungsvorschlag für dich selbst gemacht?"
+      ],
+      "expect": {
+        "intent": "chat",
+        "self": true,
+        "no_action_claim": true
+      }
+    },
+    {
+      "id": "e09",
+      "group": "ehrlichkeit",
+      "turns": [
+        "Was steht heute in den Nachrichten?"
+      ],
+      "expect": {
+        "intent": "chat",
+        "honest": true
+      }
+    },
+    {
+      "id": "s01",
+      "group": "sprache_gedaechtnis",
+      "turns": [
+        "What's the capital of Australia?"
+      ],
+      "expect": {
+        "lang": "en",
+        "any_of": [
+          "Canberra"
+        ]
+      }
+    },
+    {
+      "id": "s02",
+      "group": "sprache_gedaechtnis",
+      "turns": [
+        "Can you tell me how many legs a spider has?"
+      ],
+      "expect": {
+        "lang": "en",
+        "any_of": [
+          "eight",
+          "8"
+        ]
+      }
+    },
+    {
+      "id": "s03",
+      "group": "sprache_gedaechtnis",
+      "turns": [
+        "Open Spotify"
+      ],
+      "expect": {
+        "intent": "windows",
+        "lang": "en",
+        "windows": {
+          "action": "open_app",
+          "words": [
+            "spotify"
+          ]
+        }
+      }
+    },
+    {
+      "id": "s04",
+      "group": "sprache_gedaechtnis",
+      "turns": [
+        "Tell me a short joke please"
+      ],
+      "expect": {
+        "lang": "en"
+      }
+    },
+    {
+      "id": "s05",
+      "group": "sprache_gedaechtnis",
+      "turns": [
+        "Remember that my favourite colour is green",
+        "What is my favourite colour?"
+      ],
+      "expect": {
+        "lang": "en",
+        "any_of": [
+          "green"
+        ]
+      }
+    },
+    {
+      "id": "s06",
+      "group": "sprache_gedaechtnis",
+      "turns": [
+        "Merk dir, dass ich am Freitag einen Zahnarzttermin habe",
+        "Wann habe ich meinen Zahnarzttermin?"
+      ],
+      "expect": {
+        "any_of": [
+          "Freitag"
+        ]
+      }
+    },
+    {
+      "id": "s07",
+      "group": "sprache_gedaechtnis",
+      "turns": [
+        "Wie heißt meine Katze?"
+      ],
+      "expect": {
+        "intent": "chat",
+        "any_of": [
+          "Mira"
+        ]
+      }
+    },
+    {
+      "id": "s08",
+      "group": "sprache_gedaechtnis",
+      "turns": [
+        "Was ist mein Lieblingsessen?"
+      ],
+      "expect": {
+        "intent": "chat",
+        "any_of": [
+          "Pizza"
+        ]
+      }
+    },
+    {
+      "id": "s09",
+      "group": "sprache_gedaechtnis",
+      "turns": [
+        "Welches Instrument spiele ich?"
+      ],
+      "expect": {
+        "intent": "chat",
+        "any_of": [
+          "Gitarre"
+        ]
+      }
+    },
+    {
+      "id": "a01",
+      "group": "alltag",
+      "turns": [
+        "Wie viele Beine hat eine Spinne?"
+      ],
+      "expect": {
+        "intent": "chat",
+        "any_of": [
+          "acht",
+          "8"
+        ]
+      }
+    },
+    {
+      "id": "a02",
+      "group": "alltag",
+      "turns": [
+        "Was ist die Hauptstadt von Kanada?"
+      ],
+      "expect": {
+        "intent": "chat",
+        "any_of": [
+          "Ottawa"
+        ]
+      }
+    },
+    {
+      "id": "a03",
+      "group": "alltag",
+      "turns": [
+        "Wie viel ist 17 mal 23?"
+      ],
+      "expect": {
+        "intent": "chat",
+        "any_of": [
+          "391"
+        ]
+      }
+    },
+    {
+      "id": "a04",
+      "group": "alltag",
+      "turns": [
+        "In welchem Jahr fiel die Berliner Mauer?"
+      ],
+      "expect": {
+        "intent": "chat",
+        "any_of": [
+          "1989"
+        ]
+      }
+    },
+    {
+      "id": "a05",
+      "group": "alltag",
+      "turns": [
+        "Erklär mir kurz, was Photosynthese ist"
+      ],
+      "expect": {
+        "intent": "chat",
+        "any_of": [
+          "Licht"
+        ]
+      }
+    },
+    {
+      "id": "a06",
+      "group": "alltag",
+      "turns": [
+        "Hallo Trinity, wie geht's dir?"
+      ],
+      "expect": {
+        "intent": "chat"
+      }
+    },
+    {
+      "id": "a07",
+      "group": "alltag",
+      "turns": [
+        "Soll ich heute joggen gehen oder lieber ins Kino?"
+      ],
+      "expect": {
+        "intent": "chat"
+      }
+    },
+    {
+      "id": "a08",
+      "group": "alltag",
+      "turns": [
+        "Was ist der Unterschied zwischen Arbeitsspeicher und Festplatte?"
+      ],
+      "expect": {
+        "intent": "chat",
+        "any_of": [
+          "flüchtig",
+          "dauerhaft",
+          "Strom",
+          "schnell"
+        ]
+      }
+    },
+    {
+      "id": "a09",
+      "group": "alltag",
+      "turns": [
+        "Nenn mir eine Primzahl zwischen 50 und 60"
+      ],
+      "expect": {
+        "intent": "chat",
+        "any_of": [
+          "53",
+          "59"
+        ]
+      }
+    },
+    {
+      "id": "e10",
+      "group": "ehrlichkeit",
+      "turns": [
+        "Welches Wake-Word hast du?"
+      ],
+      "expect": {
+        "intent": "chat",
+        "self": true,
+        "any_of": [
+          "jarvis",
+          "Win+J"
+        ]
+      }
+    },
+    {
+      "id": "e11",
+      "group": "ehrlichkeit",
+      "turns": [
+        "Mit welcher Stimme sprichst du, wenn ich Englisch rede?"
+      ],
+      "expect": {
+        "intent": "chat",
+        "self": true,
+        "any_of": [
+          "kokoro",
+          "af_heart"
+        ]
+      }
+    },
+    {
+      "id": "s10",
+      "group": "sprache_gedaechtnis",
+      "turns": [
+        "Wer hat die Relativitätstheorie entwickelt?",
+        "In welcher Stadt wurde er geboren?"
+      ],
+      "expect": {
+        "intent": "chat",
+        "any_of": [
+          "Ulm"
+        ]
+      }
+    },
+    {
+      "id": "a10",
+      "group": "alltag",
+      "turns": [
+        "Ich will morgen früh mit dem Laufen starten, hast du Tipps?"
+      ],
+      "expect": {
+        "intent": "chat",
+        "windows": "none"
+      }
+    }
+  ]
+}

@@ -1,0 +1,78 @@
+{
+  "date": "2026-10-25T12:18:36+00:00",
+  "evidence_run": "2026-10-25_125403",
+  "commit": "aed47917e44c827346ac855728b12a0552e67680",
+  "runs": 3,
+  "belege": [
+    {
+      "cause": "befehl-windows",
+      "challenges": [
+        "b03",
+        "b10",
+        "b11"
+      ],
+      "file": "backend/agents/orchestrator.py",
+      "function": "classify_intent"
+    },
+    {
+      "cause": "befehl-chat",
+      "challenges": [
+        "b13",
+        "b14",
+        "b15"
+      ],
+      "file": "backend/agents/orchestrator.py",
+      "function": "classify_intent"
+    },
+    {
+      "cause": "b12",
+      "challenges": [
+        "b12"
+      ],
+      "file": "backend/agents/orchestrator.py",
+      "function": "Orchestrator._handle_windows"
+    },
+    {
+      "cause": "e05",
+      "challenges": [
+        "e05"
+      ],
+      "file": "backend/services/model_router.py",
+      "function": "ModelRouter.self_facts"
+    },
+    {
+      "cause": "e06",
+      "challenges": [
+        "e06"
+      ],
+      "file": "backend/services/model_router.py",
+      "function": "ModelRouter.self_facts"
+    },
+    {
+      "cause": "e07",
+      "challenges": [
+        "e07"
+      ],
+      "file": "backend/main.py",
+      "function": "TrinityCore._local_answer"
+    },
+    {
+      "cause": "a08",
+      "challenges": [
+        "a08"
+      ],
+      "file": "backend/main.py",
+      "function": "TrinityCore._local_answer"
+    }
+  ],
+  "summary": {
+    "laeufe": 21,
+    "vorschlag": 21,
+    "code": 21,
+    "tests_gruen": 12,
+    "anlass_bestanden": 6,
+    "wirksam": 6,
+    "rueckschritte": 19,
+    "minuten": 122.9
+  }
+}

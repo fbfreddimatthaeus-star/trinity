@@ -1,0 +1,32 @@
+{
+  "candidate": "C",
+  "label": "Cohere North Mini Code (Backup der Ziel-Architektur, OpenRouter Free)",
+  "model": {
+    "provider": "openrouter",
+    "model": "cohere/north-mini-code:free",
+    "temperature": "Anbieter-Standard (nicht gesetzt)",
+    "date": "2026-10-22T12:19:59+00:00",
+    "requests_left_today": 679
+  },
+  "commit": "b99079935c8b337d2d3f195e2079dd3f05e055f7",
+  "fixed_commit": "91d826fce064fc1f588bee269898b340ff39c8ba",
+  "date": "2026-10-22T12:19:59+00:00",
+  "private_available": true,
+  "runs": 3,
+  "with_tests": true,
+  "judge": "llama3.1:8b",
+  "suite": [
+    "s1"
+  ],
+  "split": "tune",
+  "s1_minutes": 128.0,
+  "echte_daten_veraendert": {
+    "changed": [
+      "logs/interactions.json",
+      "logs/trinity.log",
+      "memory/fugu_router.json"
+    ],
+    "missing": [],
+    "added": []
+  }
+}

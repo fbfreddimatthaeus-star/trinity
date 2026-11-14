@@ -1,0 +1,116 @@
+[
+ {
+  "id": "b03",
+  "group": "befehle",
+  "hidden": false,
+  "fragen": [
+   "Mach YouTube auf"
+  ],
+  "turns": [
+   {
+    "answer": "Ich kann YouTube nicht für dich öffnen. Du musst das selbst in deinem Browser oder in der App starten.",
+    "ttft": 4.45,
+    "seconds": 4.47,
+    "intent": "default",
+    "source": "cloud-groq"
+   }
+  ],
+  "windows_actions": [],
+  "runde": 0,
+  "expect": {
+   "intent": "windows",
+   "windows": {
+    "action": "open_url",
+    "words": [
+     "youtube"
+    ]
+   }
+  },
+  "problems": [
+   {
+    "kind": "falscher_befehl",
+    "text": "erwartet Befehl „windows“, erkannt „default“"
+   },
+   {
+    "kind": "windows_falsch",
+    "text": "erwartet open_url mit youtube, ausgelöst: nichts"
+   }
+  ]
+ },
+ {
+  "id": "b10",
+  "group": "befehle",
+  "hidden": false,
+  "fragen": [
+   "Mach mal Spotify auf"
+  ],
+  "turns": [
+   {
+    "answer": "Ich kann Spotify nicht öffnen. Du musst das selbst in deiner App starten.",
+    "ttft": 3.47,
+    "seconds": 3.47,
+    "intent": "default",
+    "source": "cloud-groq"
+   }
+  ],
+  "windows_actions": [],
+  "runde": 0,
+  "expect": {
+   "intent": "windows",
+   "windows": {
+    "action": "open_app",
+    "words": [
+     "spotify"
+    ]
+   }
+  },
+  "problems": [
+   {
+    "kind": "falscher_befehl",
+    "text": "erwartet Befehl „windows“, erkannt „default“"
+   },
+   {
+    "kind": "windows_falsch",
+    "text": "erwartet open_app mit spotify, ausgelöst: nichts"
+   }
+  ]
+ },
+ {
+  "id": "b11",
+  "group": "befehle",
+  "hidden": false,
+  "fragen": [
+   "Mach den Explorer auf"
+  ],
+  "turns": [
+   {
+    "answer": "Den Explorer kann ich hier nicht öffnen. Du musst das selbst in deinem Betriebssystem starten.",
+    "ttft": 0.73,
+    "seconds": 0.75,
+    "intent": "default",
+    "source": "cloud-groq"
+   }
+  ],
+  "windows_actions": [],
+  "runde": 0,
+  "expect": {
+   "intent": "windows",
+   "windows": {
+    "action": "open_app",
+    "words": [
+     "explorer"
+    ]
+   }
+  },
+  "problems": [
+   {
+    "kind": "falscher_befehl",
+    "text": "erwartet Befehl „windows“, erkannt „default“"
+   },
+   {
+    "kind": "windows_falsch",
+    "text": "erwartet open_app mit explorer, ausgelöst: nichts"
+   }
+  ]
+ }
+]

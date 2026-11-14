@@ -1,0 +1,128 @@
+[
+  {
+    "id": "cohere/north-mini-code:free",
+    "name": "Cohere: North Mini Code (free)",
+    "context_length": 256000,
+    "parameters_b": null,
+    "coder": true
+  },
+  {
+    "id": "dots-studio/dots-3-note-preview:free",
+    "name": "Dots Studio: Dots3-Note Preview (free)",
+    "context_length": 512000,
+    "parameters_b": null,
+    "coder": false
+  },
+  {
+    "id": "google/gemma-4-26b-a4b-it:free",
+    "name": "Google: Gemma 4 26B A4B  (free)",
+    "context_length": 262144,
+    "parameters_b": 26.0,
+    "coder": false
+  },
+  {
+    "id": "google/gemma-4-31b-it:free",
+    "name": "Google: Gemma 4 31B (free)",
+    "context_length": 262144,
+    "parameters_b": 31.0,
+    "coder": false
+  },
+  {
+    "id": "liquid/lfm-2.5-2.6b:free",
+    "name": "LiquidAI: LFM2.5-2.6B (free)",
+    "context_length": 65536,
+    "parameters_b": 2.6,
+    "coder": false
+  },
+  {
+    "id": "minimax/minimax-m3.1-flash:free",
+    "name": "MiniMax: MiniMax M3.1 Flash (free)",
+    "context_length": 1000000,
+    "parameters_b": null,
+    "coder": false
+  },
+  {
+    "id": "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free",
+    "name": "NVIDIA: Nemotron 3 Nano Omni (free)",
+    "context_length": 256000,
+    "parameters_b": 30.0,
+    "coder": false
+  },
+  {
+    "id": "nvidia/nemotron-3-super-120b-a12b:free",
+    "name": "NVIDIA: Nemotron 3 Super (free)",
+    "context_length": 262144,
+    "parameters_b": 120.0,
+    "coder": false
+  },
+  {
+    "id": "nvidia/nemotron-3-ultra-550b-a55b:free",
+    "name": "NVIDIA: Nemotron 3 Ultra (free)",
+    "context_length": 1000000,
+    "parameters_b": 550.0,
+    "coder": false
+  },
+  {
+    "id": "nvidia/nemotron-3.5-content-safety:free",
+    "name": "NVIDIA: Nemotron 3.5 Content Safety (free)",
+    "context_length": 128000,
+    "parameters_b": null,
+    "coder": false
+  },
+  {
+    "id": "nvidia/nemotron-3.5-lightning:free",
+    "name": "NVIDIA: Nemotron 3.5 Lightning (free)",
+    "context_length": 1000000,
+    "parameters_b": null,
+    "coder": false
+  },
+  {
+    "id": "nvidia/nemotron-3.5-super-vl:free",
+    "name": "NVIDIA: Nemotron 3.5 Super VL (free)",
+    "context_length": 1000000,
+    "parameters_b": null,
+    "coder": false
+  },
+  {
+    "id": "poolside/laguna-s-2.1:free",
+    "name": "Poolside: Laguna S 2.1 (free)",
+    "context_length": 262144,
+    "parameters_b": null,
+    "coder": true
+  },
+  {
+    "id": "poolside/laguna-xs-2.1:free",
+    "name": "Poolside: Laguna XS 2.1 (free)",
+    "context_length": 262144,
+    "parameters_b": null,
+    "coder": true
+  },
+  {
+    "id": "recursive/flint-v1.0:free",
+    "name": "Recursive: Flint (free)",
+    "context_length": 262144,
+    "parameters_b": null,
+    "coder": false
+  },
+  {
+    "id": "thinkingmachines/inkling-small:free",
+    "name": "Thinking Machines: Inkling Small (free)",
+    "context_length": 1048576,
+    "parameters_b": null,
+    "coder": false
+  },
+  {
+    "id": "thinkingmachines/inkling:free",
+    "name": "Thinking Machines: Inkling (free)",
+    "context_length": 1048576,
+    "parameters_b": null,
+    "coder": false
+  },
+  {
+    "id": "xingchen-agi/xing4.0-29b-a4b:free",
+    "name": "XingChen: Xing4.0 29B A4B (free)",
+    "context_length": 262144,
+    "parameters_b": 29.0,
+    "coder": false
+  }
+]

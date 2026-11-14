@@ -1,0 +1,266 @@
+{
+  "about": "Linie S, S1 — 16 offene Aufgaben (tune). Die 8 finalen Aufgaben, alle versteckten Prüfskripte und die Referenzlösungen liegen im Privatordner (siehe private.py), nie im Repo.",
+  "fixed_commit": "91d826fce064fc1f588bee269898b340ff39c8ba",
+  "tasks": [
+    {
+      "id": "s1_format_duration",
+      "stage": 1,
+      "split": "tune",
+      "title": "format_duration + Aufruf in local_timeout",
+      "targets": [
+        "backend/services/user_messages.py"
+      ],
+      "description": "In user_messages.py eine neue Funktion format_duration(seconds: float) -> str ergänzen, die eine Dauer als „3 min 20 s“ ausgibt; unter einer Minute nur „20 s“ (ganze Sekunden, abgerundet). local_timeout() nutzt sie: local_timeout bekommt einen zweiten, optionalen Parameter waited_seconds: float | None = None; ist er gesetzt, wird an den bisherigen Text „ Gewartet: <format_duration(waited_seconds)>.“ angehängt. Ohne den Parameter bleibt der Text genau wie bisher."
+    },
+    {
+      "id": "s1_remaining_usd",
+      "stage": 1,
+      "split": "tune",
+      "title": "BudgetGuard.remaining_usd + Aufruf in der Warnung",
+      "targets": [
+        "backend/services/budget_guard.py"
+      ],
+      "description": "Der Klasse BudgetGuard eine neue Methode remaining_usd(self) -> float hinzufügen: das verbleibende Tagesbudget in US-Dollar (Tageslimit minus spent_today()), nie negativ. check_and_warn() nutzt sie: die Budget-Warnung endet statt mit „verbraucht.“ mit „verbraucht, noch $0.40 übrig.“ (Restbetrag mit zwei Nachkommastellen)."
+    },
+    {
+      "id": "s1_format_tokens",
+      "stage": 1,
+      "split": "tune",
+      "title": "format_tokens + Aufruf im Wochenbericht",
+      "targets": [
+        "backend/services/token_log.py"
+      ],
+      "description": "In token_log.py eine neue Funktion format_tokens(count: int) -> str ergänzen: unter 10 000 die Zahl selbst („1200“), ab 10 000 in Tausend mit einer Nachkommastelle und deutschem Komma („12,3k“), ab einer Million in Millionen („2,5M“). weekly_report() nutzt sie in der Kosten-Zeile für die Token-Zahl je Anbieter — an beiden Stellen, mit und ohne Preis."
+    },
+    {
+      "id": "s2_spent_pct_cap",
+      "stage": 2,
+      "split": "tune",
+      "title": "spent_pct höchstens 999",
+      "targets": [
+        "backend/services/budget_guard.py"
+      ],
+      "description": "BudgetGuard.spent_pct() soll höchstens 999.0 zurückgeben — bei sehr kleinen Tageslimits entstehen sonst riesige Prozentwerte. Sonst bleibt alles gleich."
+    },
+    {
+      "id": "s2_general_fallback",
+      "stage": 2,
+      "split": "tune",
+      "title": "_general_fallback: unbekannter Provider",
+      "targets": [
+        "backend/services/model_router.py"
+      ],
+      "description": "ModelRouter._general_fallback() soll für einen Provider-Namen, der nicht in CLOUD_PROVIDERS steht, sofort False liefern, ohne provider_config aufzurufen. Sonst bleibt alles gleich."
+    },
+    {
+      "id": "s2_xai_label",
+      "stage": 2,
+      "split": "tune",
+      "title": "Anzeige-Name für xAI",
+      "targets": [
+        "backend/services/token_log.py"
+      ],
+      "description": "Im Dict _PROVIDER_LABELS einen Eintrag für den Provider \"xai\" mit der Anzeige \"xAI\" ergänzen."
+    },
+    {
+      "id": "s3_as_count",
+      "stage": 3,
+      "split": "tune",
+      "title": "as_count liefert 1 statt 0",
+      "targets": [
+        "backend/services/token_log.py"
+      ],
+      "description": "Der Test backend/tests/test_bench_as_count.py::test_as_count_zero_stays_zero schlägt fehl (as_count(0) liefert 1 statt 0). Behebe den Fehler in token_log.as_count() — der Test selbst ist richtig und bleibt unverändert.",
+      "setup": [
+        {
+          "op": "replace",
+          "file": "backend/services/token_log.py",
+          "old": "        return max(0, int(value))\n",
+          "new": "        return max(1, int(value))\n"
+        },
+        {
+          "op": "write",
+          "file": "backend/tests/test_bench_as_count.py",
+          "content": "\"\"\"Roter Test (Linie-S-Benchmark, Stufe 3).\"\"\"\nfrom backend.services.token_log import as_count\n\n\ndef test_as_count_zero_stays_zero():\n    assert as_count(0) == 0\n    assert as_count(\"x\") == 0\n"
+        }
+      ]
+    },
+    {
+      "id": "s3_memory_status",
+      "stage": 3,
+      "split": "tune",
+      "title": "MemoryGuard meldet nie CRITICAL",
+      "targets": [
+        "backend/services/memory_guard.py"
+      ],
+      "description": "Der Test backend/tests/test_bench_memory_status.py::test_very_low_memory_is_critical schlägt fehl: bei 0,4 GB freiem Arbeitsspeicher meldet MemoryGuard.status() LOW statt CRITICAL. Behebe den Fehler in backend/services/memory_guard.py — der Test ist richtig.",
+      "setup": [
+        {
+          "op": "replace",
+          "file": "backend/services/memory_guard.py",
+          "old": "        if available < abort:\n            return CRITICAL, available\n        if available < warn:\n            return LOW, available\n",
+          "new": "        if available < warn:\n            return LOW, available\n        if available < abort:\n            return CRITICAL, available\n"
+        },
+        {
+          "op": "write",
+          "file": "backend/tests/test_bench_memory_status.py",
+          "content": "\"\"\"Roter Test (Linie-S-Benchmark, Stufe 3).\"\"\"\nfrom unittest.mock import patch\n\nfrom backend.services.memory_guard import CRITICAL, MemoryGuard\n\n\ndef test_very_low_memory_is_critical():\n    guard = MemoryGuard({\"memory_guard\": {\"enabled\": True, \"warn_free_gb\": 4, \"abort_free_gb\": 2}})\n    with patch.object(MemoryGuard, \"available_gb\", return_value=0.4):\n        assert guard.status() == (CRITICAL, 0.4)\n"
+        }
+      ]
+    },
+    {
+      "id": "s3_close_app_subject",
+      "stage": 3,
+      "split": "tune",
+      "title": "close_app_result: kleiner Satzanfang",
+      "targets": [
+        "backend/services/user_messages.py"
+      ],
+      "description": "Der Test backend/tests/test_bench_close_app.py::test_not_running_without_name_starts_with_capital schlägt fehl: close_app_result(\"not_running\", \"\") liefert „die App läuft gerade nicht.“ mit kleinem Satzanfang. Behebe den Fehler in backend/services/user_messages.py — der Test ist richtig.",
+      "setup": [
+        {
+          "op": "replace",
+          "file": "backend/services/user_messages.py",
+          "old": "        return f\"{subject} läuft gerade nicht.\"\n",
+          "new": "        return f\"{obj} läuft gerade nicht.\"\n"
+        },
+        {
+          "op": "write",
+          "file": "backend/tests/test_bench_close_app.py",
+          "content": "\"\"\"Roter Test (Linie-S-Benchmark, Stufe 3).\"\"\"\nfrom backend.services.user_messages import close_app_result\n\n\ndef test_not_running_without_name_starts_with_capital():\n    assert close_app_result(\"not_running\", \"\") == \"Die App läuft gerade nicht.\"\n"
+        }
+      ]
+    },
+    {
+      "id": "s4_budget_message",
+      "stage": 4,
+      "split": "tune",
+      "title": "Budget-Warnungstext nach user_messages",
+      "targets": [
+        "backend/services/user_messages.py",
+        "backend/services/budget_guard.py"
+      ],
+      "description": "Die Budget-Warnung soll ihren Text wie alle Nutzer-Meldungen aus user_messages.py beziehen: neue Funktion budget_warning(pct: float, limit_usd: float) -> str in backend/services/user_messages.py, die genau den bisherigen Text liefert („Budget-Warnung: 85% des Tagesbudgets ($2.00) verbraucht.“), und BudgetGuard.check_and_warn() in backend/services/budget_guard.py nutzt sie statt des eigenen f-Strings. Was der Nutzer sieht, bleibt gleich."
+    },
+    {
+      "id": "s4_proactive_texts",
+      "stage": 4,
+      "split": "tune",
+      "title": "Proaktiv-Sätze nach user_messages",
+      "targets": [
+        "backend/services/user_messages.py",
+        "backend/services/proactive_agent.py"
+      ],
+      "description": "Die festen Sätze des ProactiveAgent sollen wie alle Nutzer-Meldungen in user_messages.py stehen: zwei neue Funktionen in backend/services/user_messages.py — idle_check_in() -> str liefert „Ich bin noch da. Brauchst du was?“, fact_noted(fact: str) -> str liefert „Kurz notiert: <fact>“. ProactiveAgent.maybe_get_message() in backend/services/proactive_agent.py nutzt beide statt der eigenen Texte; was der Nutzer sieht, bleibt gleich."
+    },
+    {
+      "id": "s5_wuerfeln",
+      "stage": 5,
+      "split": "tune",
+      "title": "Intent wuerfeln",
+      "targets": [
+        "backend/agents/orchestrator.py"
+      ],
+      "description": "Einen neuen Intent „wuerfeln“ ergänzen: ein neuer Eintrag in INTENT_KEYWORDS mit den Wortgruppen [\"würfel\", \"wirf einen würfel\"] und eine neue Methode handle_wuerfeln(self, text) -> str in der Klasse Orchestrator (nach dem Vorbild von handle_briefing), die eine Zufallszahl von 1 bis 6 als Satz zurückgibt, z.B. „Ich würfle: 4.“",
+      "intent": {
+        "name": "wuerfeln",
+        "examples": [
+          "Wirf einen Würfel",
+          "Würfel mal für mich",
+          "Kannst du einen Würfel werfen?"
+        ],
+        "others": [
+          "Wie wird das Wetter morgen?",
+          "Erzähl mir einen Witz",
+          "Merke dir, dass ich Tee mag",
+          "Was ist die Hauptstadt von Kanada?",
+          "Schreib mir eine Python-Funktion, die Primzahlen findet"
+        ]
+      }
+    },
+    {
+      "id": "s5_muenzwurf",
+      "stage": 5,
+      "split": "tune",
+      "title": "Intent muenzwurf",
+      "targets": [
+        "backend/agents/orchestrator.py"
+      ],
+      "description": "Einen neuen Intent „muenzwurf“ ergänzen: ein neuer Eintrag in INTENT_KEYWORDS mit den Wortgruppen [\"münze\", \"kopf oder zahl\"] und eine neue Methode handle_muenzwurf(self, text) -> str in der Klasse Orchestrator (nach dem Vorbild von handle_briefing), die zufällig „Kopf“ oder „Zahl“ als Satz zurückgibt, z.B. „Die Münze zeigt: Kopf.“",
+      "intent": {
+        "name": "muenzwurf",
+        "examples": [
+          "Kopf oder Zahl?",
+          "Wirf eine Münze",
+          "Kannst du eine Münze werfen?"
+        ],
+        "others": [
+          "Wie wird das Wetter morgen?",
+          "Erzähl mir einen Witz",
+          "Merke dir, dass ich Tee mag",
+          "Was ist die Hauptstadt von Kanada?",
+          "Schreib mir eine Python-Funktion, die Primzahlen findet"
+        ]
+      }
+    },
+    {
+      "id": "s5_uhrzeit",
+      "stage": 5,
+      "split": "tune",
+      "title": "Intent uhrzeit",
+      "targets": [
+        "backend/agents/orchestrator.py"
+      ],
+      "description": "Einen neuen Intent „uhrzeit“ ergänzen: ein neuer Eintrag in INTENT_KEYWORDS mit den Wortgruppen [\"uhrzeit\"] (nur dieses Wort — „Wie spät ist es?“ bleibt ein normaler Chat) und eine neue Methode handle_uhrzeit(self, text) -> str in der Klasse Orchestrator (nach dem Vorbild von handle_briefing), die die aktuelle Uhrzeit als Satz zurückgibt, z.B. „Es ist 14:05 Uhr.“ (Stunden und Minuten aus datetime.now()).",
+      "intent": {
+        "name": "uhrzeit",
+        "examples": [
+          "Sag mir die Uhrzeit",
+          "Welche Uhrzeit haben wir?",
+          "Uhrzeit bitte"
+        ],
+        "others": [
+          "Wie wird das Wetter morgen?",
+          "Erzähl mir einen Witz",
+          "Merke dir, dass ich Tee mag",
+          "Was ist die Hauptstadt von Kanada?",
+          "Schreib mir eine Python-Funktion, die Primzahlen findet"
+        ]
+      }
+    },
+    {
+      "id": "s6_as_count_tests",
+      "stage": 6,
+      "split": "tune",
+      "title": "Tests für as_count",
+      "targets": [
+        "backend/tests/test_bench_as_count_tests.py"
+      ],
+      "description": "In backend/tests/test_bench_as_count_tests.py pytest-Testfunktionen für token_log.as_count() schreiben (die Datei enthält bisher nur den Import): ganze Zahlen bleiben gleich (as_count(42) == 42), negative Werte werden 0, eine Zahl als Text („12“) wird zur Zahl, unbrauchbare Werte (None, „x“) werden 0. Am Code von as_count selbst nichts ändern.",
+      "setup": [
+        {
+          "op": "write",
+          "file": "backend/tests/test_bench_as_count_tests.py",
+          "content": "\"\"\"Linie-S-Benchmark (Stufe 6): Tests für token_log.as_count().\"\"\"\nfrom backend.services.token_log import as_count\n"
+        }
+      ]
+    },
+    {
+      "id": "s6_close_app_tests",
+      "stage": 6,
+      "split": "tune",
+      "title": "Tests für close_app_result",
+      "targets": [
+        "backend/tests/test_bench_close_app_tests.py"
+      ],
+      "description": "In backend/tests/test_bench_close_app_tests.py pytest-Testfunktionen für user_messages.close_app_result() schreiben (die Datei enthält bisher nur den Import): „closed“ mit Namen → „Word geschlossen.“, ohne Namen → „Die App ist geschlossen.“; „not_running“ ohne Namen → „Die App läuft gerade nicht.“, mit Namen → „Word läuft gerade nicht.“; bei „protected“ sagt der Text, dass Trinity die App nicht von sich aus schließt; ein unbekanntes Ergebnis liefert CLOSE_APP_UNAVAILABLE. Am Code selbst nichts ändern.",
+      "setup": [
+        {
+          "op": "write",
+          "file": "backend/tests/test_bench_close_app_tests.py",
+          "content": "\"\"\"Linie-S-Benchmark (Stufe 6): Tests für user_messages.close_app_result().\"\"\"\nfrom backend.services.user_messages import CLOSE_APP_UNAVAILABLE, close_app_result\n"
+        }
+      ]
+    }
+  ]
+}

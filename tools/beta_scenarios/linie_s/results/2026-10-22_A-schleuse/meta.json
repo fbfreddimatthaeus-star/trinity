@@ -1,0 +1,36 @@
+{
+  "candidate": "A",
+  "label": "qwen2.5:7b lokal (Referenz)",
+  "model": {
+    "provider": "ollama",
+    "model": "qwen2.5:7b",
+    "date": "2026-10-22T00:58:52+00:00",
+    "ollama_version": "0.40.6",
+    "digest": "Q4_K_M",
+    "temperature": "Ollama-Standard (nicht gesetzt)",
+    "data_gate": "an (Stellvertreter-Messung)"
+  },
+  "commit": "df820a601bff9d536d704f1fcdd49e134a7afa05",
+  "fixed_commit": "91d826fce064fc1f588bee269898b340ff39c8ba",
+  "date": "2026-10-22T00:58:52+00:00",
+  "private_available": true,
+  "runs": 3,
+  "with_tests": true,
+  "judge": "llama3.1:8b",
+  "suite": [
+    "s1"
+  ],
+  "s1_minutes": 59.8,
+  "data_gate": {
+    "redactions": {},
+    "blocked": 0
+  },
+  "echte_daten_veraendert": {
+    "changed": [
+      "config/settings.example.json"
+    ],
+    "missing": [],
+    "added": []
+  },
+  "echte_daten_veraendert_hinweis": "settings.example.json ist eine Repo-Datei — während des Laufs von Claude Code für den Rhythmus-Schritt geändert, keine echten Daten."
+}

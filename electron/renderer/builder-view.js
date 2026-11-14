@@ -736,6 +736,12 @@ window.TrinityBuilder = (() => {
     renderInspector(selectedId ? latestNodesById[selectedId] : null);
     render();
     if (selectedId && options.reveal) ensureVisible(selectedId);
+    if (selectedId) {
+      // Builder Projection System (2026-10-29): der angeklickte Knoten erscheint auf dem Display
+      // (Statistik des Dienstes, Vault-Notiz, …) — läuft kein Display, antwortet das Backend nur dem HUD.
+      const node = latestNodesById[selectedId] || {};
+      sendFn?.({ type: "project_node", node_id: selectedId, node_type: node.type || "", label: node.label || "" });
+    }
   }
 
   // ------------------------------------------------------------------

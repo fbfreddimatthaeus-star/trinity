@@ -5,97 +5,73 @@
 <!-- Electron-Sicherheitscheckliste: CSP als Defense-in-Depth, auch wenn
      Notifications/Quick-Access aktuell nur via textContent (nie innerHTML)
      befüllt werden. Nur lokale Skripte, keine Remote-Ressourcen, WS nur zu
-     localhost. -->
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src ws://localhost:8765;" />
+     localhost. 2026-11-09: Designsystem „Titanium Copper“, Schriften lokal aus fonts/,
+     der Linien-Core (core.js) statt der Waveform in der Mitte. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; connect-src ws://localhost:8765;" />
+<link rel="stylesheet" href="fonts/fonts.css" />
 <title>TrinityOS Shell</title>
 <style>
   * { box-sizing: border-box; margin: 0; padding: 0; }
+  :root {
+    --bg:#10100F; --surface:#191816; --surface-2:#211F1B; --elevated:#29251F; --line-card:#2B2723; --border:#39332C;
+    --text:#ECE8E1; --text-muted:#A49D93; --text-meta:#8E887F; --text-faint:#716D66;
+    --accent:#C68D61; --accent-hi:#D9A77D; --danger:#D98A7A;
+    --font-sans:'Geist Sans','Segoe UI',sans-serif; --font-mono:'Geist Mono','Cascadia Mono',Consolas,monospace;
+    --ease:cubic-bezier(.2,0,0,1);
+  }
   html, body {
     width: 100%; height: 100%;
     background: transparent;
     overflow: hidden;
-    font-family: "Rajdhani", "Segoe UI", sans-serif;
-    color: #00d4ff;
+    font: 400 14px/22px var(--font-sans);
+    color: var(--text);
+    -webkit-font-smoothing: antialiased;
   }
-  /* Ganzflächiger, ~95% opaker Hintergrund (CLAUDE.md: #050a0e, 95% opaque) —
-     liegt HINTER allem, Klicks gehen hier standardmäßig durch (siehe
+  .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0,0,0,0); white-space: nowrap; }
+  /* Ganzflächiger, ~95 % deckender Grund — liegt HINTER allem, Klicks gehen hier standardmäßig durch (siehe
      trinity-shell.js setIgnoreMouseEvents). */
   #backdrop {
     position: fixed; inset: 0;
-    background: rgba(5, 10, 14, 0.95);
+    background: radial-gradient(ellipse 70% 60% at 50% 48%, rgba(22, 21, 19, 0.96) 0%, rgba(16, 16, 15, 0.95) 70%);
   }
 
-  #clock {
-    position: fixed; top: 28px; right: 40px;
-    text-align: right;
-    font-family: "Orbitron", "Segoe UI", sans-serif;
-  }
-  #clock-time { font-size: 42px; letter-spacing: 2px; }
-  #clock-date { font-size: 14px; opacity: 0.6; margin-top: 4px; letter-spacing: 1px; }
+  #clock { position: fixed; top: 28px; right: 40px; text-align: right; }
+  #clock-time { font: 400 42px/1.1 var(--font-sans); font-variant-numeric: tabular-nums; }
+  #clock-date { font: 400 11.5px/16px var(--font-mono); letter-spacing: .08em; text-transform: uppercase; color: var(--text-meta); margin-top: 6px; }
 
-  #center {
-    position: fixed; top: 50%; left: 50%;
-    transform: translate(-50%, -50%);
-    text-align: center;
-  }
-  #state-label {
-    font-family: "Orbitron", "Segoe UI", sans-serif;
-    letter-spacing: 4px;
-    font-size: 14px;
-    opacity: 0.85;
-    margin-bottom: 16px;
-  }
-  #waveform { width: 420px; height: 110px; }
+  #center { position: fixed; top: 50%; left: 50%; transform: translate(-50%, -50%); text-align: center; }
+  #shell-core { display: block; width: min(52vh, 560px); height: min(52vh, 560px); }
+  #shell-state { margin-top: 10px; font: 400 10.5px/14px var(--font-mono); letter-spacing: .08em; text-transform: uppercase; color: var(--text-meta); }
+  #waveform { position: absolute; width: 0; height: 0; overflow: hidden; pointer-events: none; } /* zählt nur noch den Zustand */
 
-  /* Quick-Access-Leiste — einziger standardmäßig INTERAKTIVER Bereich
-     (siehe app.js: mouseenter/mouseleave schalten setInteractive um). */
-  #quick-access {
-    position: fixed; bottom: 36px; left: 50%;
-    transform: translateX(-50%);
-    display: flex; gap: 14px;
-  }
+  /* Quick-Access-Leiste — einziger standardmäßig INTERAKTIVER Bereich (shell.js: mouseenter/mouseleave). */
+  #quick-access { position: fixed; bottom: 36px; left: 50%; transform: translateX(-50%); display: flex; gap: 8px; }
   .qa-item {
-    padding: 10px 20px;
-    border: 1px solid rgba(0, 212, 255, 0.35);
-    border-radius: 8px;
-    background: rgba(5, 10, 14, 0.85);
-    font-size: 14px;
-    letter-spacing: 1px;
-    cursor: pointer;
-    transition: background 0.15s, border-color 0.15s;
+    padding: 8px 16px; border: 1px solid var(--line-card); border-radius: 10px;
+    background: color-mix(in srgb, var(--surface-2) 90%, transparent); backdrop-filter: blur(16px);
+    font: 400 13px/18px var(--font-sans); color: var(--text); cursor: pointer;
+    transition: background 180ms var(--ease), border-color 180ms var(--ease);
   }
-  .qa-item:hover {
-    background: rgba(0, 212, 255, 0.12);
-    border-color: #00d4ff;
-  }
+  .qa-item:hover { background: var(--elevated); border-color: var(--border); }
 
-  /* HUD-Benachrichtigungen statt Windows-Toasts */
-  #notifications {
-    position: fixed; top: 28px; left: 40px;
-    display: flex; flex-direction: column; gap: 10px;
-    max-width: 360px;
-  }
+  /* HUD-Benachrichtigungen statt Windows-Toasts — leise, Kupferpunkt nur bei Bedeutung (PDF Seite 12) */
+  #notifications { position: fixed; top: 28px; left: 40px; display: flex; flex-direction: column; gap: 8px; max-width: 360px; }
   .notify {
-    padding: 12px 16px;
-    border-radius: 8px;
-    background: rgba(5, 10, 14, 0.92);
-    border-left: 3px solid #00d4ff;
-    font-size: 14px;
-    line-height: 1.4;
-    animation: notify-in 0.25s ease-out;
+    display: flex; gap: 10px; align-items: baseline;
+    padding: 10px 14px; border-radius: 10px; border: 1px solid var(--line-card);
+    background: color-mix(in srgb, var(--elevated) 92%, transparent); backdrop-filter: blur(16px);
+    font-size: 13px; line-height: 18px; color: var(--text-muted);
+    animation: notify-in 220ms var(--ease);
   }
-  .notify.warning { border-left-color: #ffb020; color: #ffdca0; }
-  .notify.critical { border-left-color: #ff4d4d; color: #ffb3b3; }
-  .notify.ok { border-left-color: #37e08a; color: #b7ffd8; }
-  @keyframes notify-in {
-    from { opacity: 0; transform: translateY(-8px); }
-    to { opacity: 1; transform: translateY(0); }
-  }
+  .notify::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--text-faint); flex-shrink: 0; transform: translateY(-1px); }
+  .notify.warning::before, .notify.ok::before { background: var(--accent); }
+  .notify.warning, .notify.critical { color: var(--text); }
+  .notify.critical { border-color: color-mix(in srgb, var(--danger) 45%, transparent); }
+  .notify.critical::before { background: var(--danger); }
+  @keyframes notify-in { from { opacity: 0; transform: translateY(-6px); } to { opacity: 1; transform: translateY(0); } }
+  @media (prefers-reduced-motion: reduce) { .notify { animation: none; } }
 
-  #conn {
-    position: fixed; bottom: 12px; right: 16px;
-    font-size: 10px; letter-spacing: 1px; opacity: 0.5;
-  }
+  #conn { position: fixed; bottom: 12px; right: 16px; font: 400 10.5px/14px var(--font-mono); letter-spacing: .08em; color: var(--text-faint); }
 </style>
 </head>
 <body>
@@ -107,8 +83,10 @@
   </div>
 
   <div id="center">
-    <div id="state-label">IDLE</div>
-    <canvas id="waveform" width="420" height="110"></canvas>
+    <canvas id="shell-core" aria-hidden="true"></canvas>
+    <div id="shell-state">Bereit</div>
+    <div id="state-label" class="sr-only">IDLE</div>
+    <canvas id="waveform" width="420" height="110" aria-hidden="true"></canvas>
   </div>
 
   <div id="notifications"></div>
@@ -116,6 +94,8 @@
   <div id="conn">GETRENNT</div>
 
   <script src="waveform.js"></script>
+  <script src="appearance.js"></script>
+  <script src="core.js"></script>
   <script src="shell.js"></script>
 </body>
 </html>

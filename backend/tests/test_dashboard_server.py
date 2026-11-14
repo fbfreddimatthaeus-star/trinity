@@ -16,6 +16,7 @@ from backend.dashboard import auth
 from backend.dashboard.server import create_app
 from backend.main import TrinityCore
 from backend.services import self_optimize, token_log
+from backend.services.config import DEFAULT_CODE_MODEL
 
 
 def make_core(**overrides) -> TrinityCore:
@@ -63,7 +64,8 @@ def isolated_auth_state(tmp_path, monkeypatch):
 def client():
     core = make_core()
     app = create_app(core)
-    return TestClient(app), core
+    # Security-Review 2026-11-11: die erste Anmeldung richtet nur dieser PC ein — der Test-Client kommt von dort
+    return TestClient(app, client=("127.0.0.1", 50000), base_url="http://localhost:8090"), core
 
 
 # ----------------------------------------------------------------------
@@ -78,7 +80,7 @@ def test_status_returns_uptime_and_services(client):
     assert "local_llm" in data["services"]
     assert data["services"]["local_llm"]["enabled"] is False  # local_llm.enabled=False in make_core()
     assert isinstance(data["routing"], dict)
-    assert data["routing"]["code"] == "qwen2.5-coder:14b"
+    assert data["routing"]["code"] == DEFAULT_CODE_MODEL
 
 
 def test_status_survives_broken_reachability_check(client):
@@ -376,3 +378,141 @@ def test_auth_webauthn_register_verify_rejects_garbage_credential(client):
     resp = tc.post("/api/auth/webauthn/register/verify", json={"id": "not-a-real-credential"})
     assert resp.status_code == 400
     assert resp.json()["ok"] is False
+
+
+# ----------------------------------------------------------------------
+# Fähigkeiten-Test 2026-10-28 (echt nachgewiesen): mit Anmeldung an und gesetzter PIN lieferte /api/interactions die
+# letzten Gespräche (Nutzertext + Antwort) ohne Token — das Dashboard hört standardmäßig im ganzen WLAN. Seitdem
+# verlangen alle Lese-Endpunkte und der Status-WebSocket eine gültige Sitzung, sobald dashboard.auth.enabled an ist.
+# ----------------------------------------------------------------------
+READ_ENDPOINTS = ("/api/status", "/api/metrics", "/api/interactions")
+
+
+def _write_secret_interaction():
+    self_optimize.INTERACTIONS_PATH.write_text(
+        '[{"type": "interaction", "timestamp": "2026-10-28T12:00:00", "user_text": "GEHEIM 4711", '
+        '"trinity_text": "Gemerkt.", "intent": "remember", "source": "orchestrator", "meta": {}}]', encoding="utf-8")
+
+
+@pytest.mark.parametrize("path", READ_ENDPOINTS)
+def test_read_endpoints_need_a_session_when_auth_is_enabled(path):
+    _write_secret_interaction()
+    tc = TestClient(create_app(make_core(dashboard={"auth": {"enabled": True}})))
+
+    for headers in ({}, {"Authorization": "Bearer garbage"}):
+        resp = tc.get(path, headers=headers)
+        assert resp.status_code == 401
+        assert "GEHEIM" not in resp.text
+
+    ok = tc.get(path, headers={"Authorization": f"Bearer {auth.create_session()}"})
+    assert ok.status_code == 200
+
+
+def test_interactions_stay_open_when_auth_is_disabled():
+    _write_secret_interaction()
+    tc = TestClient(create_app(make_core()))
+    resp = tc.get("/api/interactions")
+    assert resp.status_code == 200 and "GEHEIM" in resp.text
+
+
+def test_login_endpoints_stay_open_when_auth_is_enabled():
+    tc = TestClient(create_app(make_core(dashboard={"auth": {"enabled": True}})))
+    assert tc.get("/api/auth/status").status_code == 200
+    assert tc.get("/api/auth/webauthn/login/options").status_code == 200
+    assert tc.get("/").status_code == 200                      # die Seite selbst (mit dem PIN-Bildschirm)
+
+
+def test_status_websocket_needs_the_session_as_query_token_when_auth_is_enabled():
+    from starlette.websockets import WebSocketDisconnect
+
+    tc = TestClient(create_app(make_core(dashboard={"auth": {"enabled": True}})))
+    for url in ("/ws", "/ws?token=garbage"):
+        with pytest.raises(WebSocketDisconnect) as closed:
+            with tc.websocket_connect(url) as ws:
+                ws.receive_json()
+        assert closed.value.code == 4401
+
+    with tc.websocket_connect(f"/ws?token={auth.create_session()}") as ws:
+        assert "services" in ws.receive_json()
+
+
+def test_status_websocket_stays_open_when_auth_is_disabled():
+    tc = TestClient(create_app(make_core()))
+    with tc.websocket_connect("/ws") as ws:
+        assert "services" in ws.receive_json()
+
+
+def test_the_dashboard_page_sends_the_session_everywhere():
+    """Die Seite muss den Token jetzt auch für Verlauf und WebSocket mitschicken — sonst bliebe sie nach dem Fix leer."""
+    from backend.dashboard.server import STATIC_DIR
+
+    app_js = (STATIC_DIR / "app.js").read_text(encoding="utf-8")
+    assert 'fetch("/api/interactions?limit=10", { headers: authHeaders() })' in app_js
+    assert "?token=${encodeURIComponent(authToken)}" in app_js
+    assert "4401" in app_js
+    worker = (STATIC_DIR / "service-worker.js").read_text(encoding="utf-8")
+    assert 'CACHE_NAME = "trinity-shell-v1"' not in worker      # neue app.js kommt beim nächsten Laden an
+
+
+def test_the_dashboard_loads_nothing_from_outside():
+    """2026-11-09 (Zieldatei 7.1 Kriterium 11): Google Fonts gab die IP jedes Aufrufers an Google. Die Schriften liegen
+    jetzt in static/fonts/ und werden ohne Anmeldung ausgeliefert (die Anmeldeseite braucht sie)."""
+    import re
+
+    from backend.dashboard.server import STATIC_DIR
+
+    page = (STATIC_DIR / "index.html").read_text(encoding="utf-8")
+    assert not re.findall(r'(?:href|src)="https?://', page)
+    worker = (STATIC_DIR / "service-worker.js").read_text(encoding="utf-8")
+    # alte Seite mit Google-Link fliegt aus dem Cache (v3); v4 seit den Freigaben im Dashboard (2026-11-11)
+    assert int(re.search(r'CACHE_NAME = "trinity-shell-v(\d+)"', worker).group(1)) >= 4
+    css = (STATIC_DIR / "fonts" / "fonts.css").read_text(encoding="utf-8")
+    files = re.findall(r"url\(\./([a-z0-9-]+\.woff2)\)", css)
+    assert len(files) == 6 and "https://" not in css         # Geist Sans + Geist Mono (Titanium Copper, 2026-11-09)
+    tc = TestClient(create_app(make_core(dashboard={"auth": {"enabled": True}})))
+    assert tc.get("/fonts/fonts.css").status_code == 200
+    font = tc.get(f"/fonts/{files[0]}")
+    assert font.status_code == 200 and font.content[:4] == b"wOF2"
+    for family in ("geist-sans", "geist-mono"):
+        assert "Open Font License" in (STATIC_DIR / "fonts" / f"OFL-{family}.txt").read_text(encoding="utf-8")
+
+
+def test_an_open_status_websocket_closes_once_the_session_ends(monkeypatch):
+    """Sicherheitsprüfung 2026-10-28: nach Abmelden oder Ablauf der Sitzung darf ein offener Status-WebSocket keine
+    Snapshots mehr senden."""
+    from starlette.websockets import WebSocketDisconnect
+
+    from backend.dashboard import server
+
+    monkeypatch.setattr(server, "WS_PUSH_INTERVAL_SECONDS", 0.01)
+    tc = TestClient(create_app(make_core(dashboard={"auth": {"enabled": True}})))
+    token = auth.create_session()
+    with pytest.raises(WebSocketDisconnect) as closed:
+        with tc.websocket_connect(f"/ws?token={token}") as ws:
+            assert "services" in ws.receive_json()
+            auth.invalidate_session(token)
+            for _ in range(5):
+                ws.receive_json()
+    assert closed.value.code == 4401
+
+
+def test_first_login_setup_only_from_this_pc():
+    """Security-Review 2026-11-11 (auf Nutzer-Anweisung): wer zuerst im WLAN ist, setzt nicht die PIN."""
+    core = make_core()
+    app = create_app(core)
+    remote = TestClient(app, client=("192.168.1.50", 50000))
+    resp = remote.post("/api/auth/pin/set", json={"pin": "123456"})
+    assert resp.status_code == 403 and "am PC mit Trinity" in resp.json()["detail"]
+    assert remote.get("/api/auth/webauthn/register/options").status_code == 403
+    assert not auth.is_configured(core.settings)
+    local = TestClient(app, client=("127.0.0.1", 50000), base_url="http://localhost:8090")
+    # Nachtrag: über einen Proxy oder per DNS-Rebinding sieht es nur so aus, als käme es von hier
+    assert local.post("/api/auth/pin/set", json={"pin": "123456"}, headers={"X-Forwarded-For": "100.64.0.7"}).status_code == 403
+    assert local.post("/api/auth/pin/set", json={"pin": "123456"}, headers={"Host": "boese.example:8090"}).status_code == 403
+    assert local.post("/api/auth/pin/set", json={"pin": "123456"},
+                      headers={"Origin": "http://boese.example:8090"}).status_code == 403
+    assert not auth.is_configured(core.settings)
+    token = local.post("/api/auth/pin/set", json={"pin": "123456"}).json()["token"]
+    assert remote.post("/api/auth/pin/verify", json={"pin": "123456"}).json()["ok"] is True   # danach geht es überall
+    changed = remote.post("/api/auth/pin/set", json={"pin": "654321"}, headers={"Authorization": f"Bearer {token}"})
+    assert changed.status_code == 200

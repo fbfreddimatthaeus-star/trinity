@@ -69,7 +69,7 @@ def test_no_technical_jargon_in_any_message():
     samples = [
         um.NO_MICROPHONE_CHAT, um.NO_MICROPHONE_SPOKEN, um.MICROPHONE_BACK, um.WAKE_WORD_HINT,
         um.API_KEY_MISSING, um.API_KEY_INVALID, um.ollama_back(), um.TTS_SLOW, um.BUDGET_EXHAUSTED,
-        um.model_missing("qwen2.5:14b"),
+        um.model_missing("qwen2.5:14b"), um.OLLAMA_RESTARTING, um.ollama_down(False, installed=False),
     ]
     for has_claude in (True, False):
         samples += [um.ollama_down(has_claude), um.local_unavailable(has_claude), um.ram_critical(1.5, has_claude)]
@@ -130,3 +130,41 @@ def test_close_app_message_without_a_name_still_reads_well():
     assert um.close_app_result("closed", "  ") == "Die App ist geschlossen."
     assert um.close_app_result("still_open", "").startswith("Ich habe die App zum Schließen aufgefordert")
     assert um.close_app_result("not_running", None) == "Die App läuft gerade nicht."
+
+
+def test_ollama_not_installed_names_the_way_to_install_it():
+    """Anhang D.9.3: Fehlermeldungen nennen die nächste Handlung."""
+    text = um.ollama_down(False, installed=False)
+    assert "nicht installiert" in text and "„Ollama installieren“" in text
+    assert um.ollama_down(True, installed=True) == um.ollama_down(True)
+
+
+# „starte Selbstentwicklung“ in Anführungszeichen ist der Befehl, keine Anrede
+_DU = re.compile(r"\b(du|Du|dein\w*|Dein\w*|dich|dir)\b|(?<!„)\b(prüfe|starte|frag|sag|schau|schließe|versuch|Trage|Schau|Sag)\b(?!\s+ich)")
+
+
+def test_fixed_messages_have_a_sie_form_without_du_left():
+    """D.5 / Rundgang D.9.1 P3 (2026-11-10): wer im Setup „Sie“ wählt, wird auch in festen Meldungen gesiezt."""
+    texts = [um.NO_MICROPHONE_SPOKEN, um.API_KEY_INVALID, um.ONBOARDING_GREETING, um.ONBOARDING_CLOSING,
+             um.CLOSE_APP_UNAVAILABLE, um.BROWSER_NOT_FOUND, um.FOREIGN_SCRIPT_ANSWER, um.ANSWER_GARBLED,
+             um.SELF_DEV_ONLY_ON_COMMAND, um.NO_LIVE_DATA, um.UNKNOWN_PAST_EVENT,
+             um.close_app_result("still_open", "Word"), um.close_app_result("protected", "Explorer"),
+             um.no_answer_possible({"local": ["unreachable"], "claude": "unreachable"}, True),
+             um.no_answer_possible({"local": ["memory"]}, True), um.no_answer_possible({"local": ["timeout"]}, False),
+             "Ich hab dir Code geschrieben — schau ins Chat-Fenster.", "Zeig ich dir auf dem zweiten Bildschirm.",
+             "Das Display läuft gerade nicht — starte es mit start-trinity-display.bat, dann zeig ich's dir dort."]
+    texts += [t for t in vars(um).values() if isinstance(t, str) and "settings.json ist kein gültiges JSON" in t]
+    for text in texts:
+        assert _DU.search(text), text                      # die Liste enthält wirklich du-Texte
+        assert not _DU.search(um.to_sie(text)), um.to_sie(text)
+    assert um.to_sie(um.UNKNOWN_PAST_EVENT) == ("Das weiß ich nicht — davon haben Sie mir nichts erzählt. Wenn Sie mögen, "
+                                               "merke ich es mir.")
+    assert um.to_sie("Ich habe den Rechner geöffnet.") == "Ich habe den Rechner geöffnet."   # Unbekanntes bleibt
+
+
+def test_english_replies_use_english_app_names():
+    """Fähigkeiten-Lauf 2026-11-11 (d06): „Open the calculator.“ -> „Opened Rechner.“ — der Name kam aus der App-Liste."""
+    assert um.to_english("Rechner geöffnet.") == "Opened Calculator."
+    assert um.to_english("Konnte Rechner nicht öffnen.") == "Couldn't open Calculator."
+    assert um.to_english("Spotify geöffnet.") == "Opened Spotify."
+    assert um.to_english("Rechner") == "Rechner"                 # nur in bekannten Rückmeldungen, nie frei im Text
