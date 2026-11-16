@@ -315,7 +315,7 @@ PANEL_SETTINGS: dict[str, tuple] = {
     "apps.browser": (("", "chrome", "brave", "edge"), True, ""),
     # 2026-11-09 (Anhang D.6, Aussehen Stufe 1): wirkt sofort in HUD, Display und Shell (electron/appearance-main.js
     # beobachtet settings.json); die Werte prüft auch electron/renderer/appearance.js
-    "appearance.preset": (("titanium", "graphit", "nacht", "glut"), True, "titanium"),
+    "appearance.preset": (("nocturne", "titanium", "graphit", "nacht", "glut"), True, "nocturne"),
     "appearance.accent": (re.compile(r"(?:#[0-9a-fA-F]{6})?"), True, ""),
     # 2026-11-11 (Setup-Installation): wo die latest.json liegt — nur https://, leer = Updates von Hand (updater.py)
     "update.url": (re.compile(r'(?:https://[^\s\x00-\x1f<>"]{4,300})?'), True, ""),

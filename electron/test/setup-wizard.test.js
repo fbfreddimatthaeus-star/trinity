@@ -129,7 +129,7 @@ describe("API-Key: Platzhalter, Format, Vorbelegung", () => {
     assert.ok(!JSON.stringify(values).includes("GEHEIM"));
   });
 
-  it("currentValues liefert sinnvolle Vorgaben (Standard-Vault, pyttsx3, Standard-Mikrofon, Du/locker, Titanium)", () => {
+  it("currentValues liefert sinnvolle Vorgaben (Standard-Vault, pyttsx3, Standard-Mikrofon, Du/locker, Nocturne)", () => {
     const values = logic.currentValues({});
     assert.deepEqual(values, {
       hasKey: false, providerKeys: { groq: false, gemini: false, openrouter: false }, operatingMode: "local",
@@ -138,7 +138,7 @@ describe("API-Key: Platzhalter, Format, Vorbelegung", () => {
         + "diesem PC, bekannte Namen werden durch Platzhalter ersetzt.",
       voice: { voiceDe: "", rate: "normal", pitch: "normal", voiceEn: "af_heart", piperVoice: "de_DE-kerstin-low" },
       behavior: { address: "du", tone: "locker", length: "kurz", humor: true, name: "" },
-      appearance: { preset: "titanium", accent: "", font_scale: "normal", contrast: "normal", core_style: "particles" },
+      appearance: { preset: "nocturne", accent: "", font_scale: "normal", contrast: "normal", core_style: "particles" },
     });
   });
 });

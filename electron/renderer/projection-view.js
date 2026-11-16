@@ -73,23 +73,23 @@
     "https://tiles.stadiamaps.com/": "© Stadia Maps © OpenMapTiles © OpenStreetMap-Mitwirkende",
   };
   const CHART_CONFIG = {
-    background: "#191816",
+    background: "#1C1E2B",
     view: { stroke: "transparent" },
-    font: "Geist Sans, Segoe UI, sans-serif", // Titanium Copper (2026-11-09)
+    font: "Inter, Segoe UI, sans-serif", // Titanium Copper (2026-11-09), Nocturne/Inter (2026-11-16)
     axis: {
-      labelColor: "#A49D93", titleColor: "#A49D93", gridColor: "rgba(236,232,225,0.08)",
-      domainColor: "rgba(236,232,225,0.25)", tickColor: "rgba(236,232,225,0.25)",
+      labelColor: "#A3A7BA", titleColor: "#A3A7BA", gridColor: "rgba(233,233,237,0.08)",
+      domainColor: "rgba(233,233,237,0.25)", tickColor: "rgba(233,233,237,0.25)",
       labelFontSize: 14, titleFontSize: 14, titleFontWeight: 500,
     },
-    legend: { labelColor: "#A49D93", titleColor: "#A49D93", labelFontSize: 13 },
-    title: { color: "#ECE8E1", font: "Geist Sans, Segoe UI, sans-serif", fontWeight: 500 },
-    mark: { color: "#C68D61" },
-    bar: { color: "#C68D61", cornerRadiusEnd: 3 },
-    line: { color: "#C68D61", strokeWidth: 2 },
-    point: { color: "#ECE8E1", filled: true },
-    arc: { stroke: "#191816" },
-    // Kupfer zuerst, dann Titan- und Ivory-Stufen (PDF: Kupfer nur für das Wichtigste)
-    range: { category: ["#C68D61", "#ECE8E1", "#A49D93", "#D9A77D", "#716D66", "#8E887F", "#5C4636", "#D98A7A"] },
+    legend: { labelColor: "#A3A7BA", titleColor: "#A3A7BA", labelFontSize: 13 },
+    title: { color: "#E9E9ED", font: "Inter, Segoe UI, sans-serif", fontWeight: 500 },
+    mark: { color: "#9184D9" },
+    bar: { color: "#9184D9", cornerRadiusEnd: 3 },
+    line: { color: "#9184D9", strokeWidth: 2 },
+    point: { color: "#E9E9ED", filled: true },
+    arc: { stroke: "#1C1E2B" },
+    // Akzent zuerst, dann Grau- und Text-Stufen (PDF: Akzent nur für das Wichtigste; Nocturne 2026-11-16)
+    range: { category: ["#9184D9", "#E9E9ED", "#A3A7BA", "#A79DE1", "#6E7287", "#8A8EA3", "#423A6A", "#D98A7A"] },
   };
 
   // ------------------------------------------------------------------
@@ -269,8 +269,8 @@
       host.appendChild(renderer.domElement);
       const scene = new THREE.Scene();
       const camera = new THREE.PerspectiveCamera(45, 1, 0.01, 1000);
-      scene.add(new THREE.AmbientLight(0xece8e1, 0.55));
-      scene.add(new THREE.HemisphereLight(0xffffff, 0x10100f, 0.35));
+      scene.add(new THREE.AmbientLight(0xe9e9ed, 0.55));
+      scene.add(new THREE.HemisphereLight(0xffffff, 0x161826, 0.35));
       const sun = new THREE.DirectionalLight(0xffffff, 1.1);
       sun.position.set(3, 6, 4);
       sun.castShadow = true;
@@ -420,7 +420,7 @@
       // Zuordnung fest im Code (Leaflet setzt Attributionen als HTML) — nie Text vom Backend
       L.tileLayer(tiles.url, { maxZoom: 19, attribution: TILE_HOSTS[host] }).addTo(map);
       const marker = L.circleMarker([lat, lon], {
-        radius: 9, color: "#C68D61", weight: 2, fillColor: "#C68D61", fillOpacity: 0.55,
+        radius: 9, color: "#9184D9", weight: 2, fillColor: "#9184D9", fillOpacity: 0.55,
       }).addTo(map);
       if (data.label) {
         marker.bindTooltip(el("span", null, data.label), { permanent: true, direction: "top", offset: [0, -10],
@@ -481,7 +481,7 @@
       const defs = svgEl("defs");
       const marker = svgEl("marker", { id: "proj-arrow", viewBox: "0 0 10 10", refX: 9, refY: 5, markerWidth: 7,
         markerHeight: 7, orient: "auto-start-reverse" });
-      marker.appendChild(svgEl("path", { d: "M0,0 L10,5 L0,10 z", fill: "#C68D61" }));
+      marker.appendChild(svgEl("path", { d: "M0,0 L10,5 L0,10 z", fill: "#9184D9" }));
       defs.appendChild(marker);
       svg.appendChild(defs);
       for (const edge of edges) {
@@ -493,7 +493,7 @@
         const y2 = b.y + 18;
         const bend = Math.max(40, Math.abs(x2 - x1) / 2);
         svg.appendChild(svgEl("path", { d: `M${x1},${y1} C${x1 + bend},${y1} ${x2 - bend},${y2} ${x2},${y2}`,
-          fill: "none", stroke: "rgba(198,141,97,0.55)", "stroke-width": 1.4, "marker-end": "url(#proj-arrow)" }));
+          fill: "none", stroke: "rgba(145,132,217,0.55)", "stroke-width": 1.4, "marker-end": "url(#proj-arrow)" }));
       }
       for (const node of nodes) {
         const p = pos.get(node.id);

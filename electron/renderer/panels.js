@@ -4,7 +4,7 @@
 //
 // Jeder Rail-Button mit `data-panel="<id>"` öffnet das gleichnamige Panel in
 // #side-panel; ein zweiter Klick (oder ✕/Escape) schließt es. Der Button des
-// offenen Panels bekommt `.active` (Ivory + Kupferpunkt, Titanium Copper) und aria-pressed.
+// offenen Panels bekommt `.active` (Text + Akzentpunkt) und aria-pressed.
 //
 // Panels registrieren sich über TrinityPanels.register(id, def):
 //   def.title / def.subtitle   Kopfzeile
@@ -324,11 +324,11 @@
     // ================================================================
     // lesbare Namen der Auswahlwerte (Anhang D.6: Voreinstellungen, Schriftgröße, Kontrast)
     const OPTION_LABELS = {
-      titanium: "Titanium Copper", graphit: "Graphit Salbei", nacht: "Mitternacht Indigo", glut: "Glut",
+      nocturne: "Nocturne (Standard)", titanium: "Titanium Copper", graphit: "Graphit Salbei", nacht: "Mitternacht Indigo", glut: "Glut",
       normal: "Normal", large: "Groß", high: "Hoch",
       particles: "Partikel (Standard)", lines: "Linien", off: "Aus",
       langsam: "Langsam", schnell: "Schnell", tief: "Tief", hoch: "Hoch",
-      schmal: "Schmal", breit: "Breit", kompakt: "Kompakt", geist: "Geist (Standard)", system: "Windows-Schrift",
+      schmal: "Schmal", breit: "Breit", kompakt: "Kompakt", geist: "Design-Schrift (Inter, Standard)", system: "Windows-Schrift",
     };
     const SETTING_LABELS = {
       "update.url": ["Update-Adresse", "HTTPS-Adresse der latest.json für Updates der Setup-Installation (leer: Updates von Hand)."],
@@ -343,7 +343,7 @@
       "layout.right_column": ["Rechte Spalte", "Zeigt System, Activity, Memory und Models rechts."],
       "layout.right_width": ["Breite rechte Spalte", "Schmal, normal oder breit."],
       "layout.density": ["Dichte", "Kompakt rückt Zeilen und Abstände enger zusammen."],
-      "layout.font": ["Schrift", "Geist (wie im Entwurf) oder die Windows-Schrift."],
+      "layout.font": ["Schrift", "Design-Schrift (Inter, Zahlen in Geist Mono) oder die Windows-Schrift."],
       "layout.show_relevant": ["Abschnitt „Relevant now“", "Rechts ein- oder ausblenden."],
       "layout.show_activity": ["Abschnitt „Activity“", "Rechts ein- oder ausblenden."],
       "layout.show_memory": ["Abschnitt „Memory“", "Rechts ein- oder ausblenden."],

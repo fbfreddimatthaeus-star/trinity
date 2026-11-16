@@ -48,8 +48,8 @@ describe("index.html — jeder Rail-Button öffnet ein Panel", () => {
     }
   });
 
-  it("der aktive Eintrag ist Ivory mit Kupferpunkt, ohne Glow (Titanium Copper, 2026-11-09), und hat aria-pressed", () => {
-    assert.match(html, /--active:#C68D61/);
+  it("der aktive Eintrag ist Text mit Akzentpunkt, ohne Glow (Nocturne, 2026-11-16), und hat aria-pressed", () => {
+    assert.match(html, /--active:#9184D9/);
     assert.match(html, /\.rail-btn\.active\{[^}]*color:var\(--text\)/);
     assert.match(html, /\.rail-btn\.active::after\{[^}]*background:var\(--accent\)/);
     assert.ok(!/\.rail-btn\.active\{[^}]*box-shadow/.test(html), "kein Glow");

@@ -153,9 +153,9 @@ describe("Begrüßung — statische Prüfung der Verdrahtung", () => {
     assert.match(appSrc, /querySelectorAll\(["']\.msg\.onboarding["']\)\.forEach\(\((\w+)\) => \1\.remove\(\)\)/);
   });
 
-  it("die Punkte sind Kupfer (läuft) bzw. Titan (läuft nicht) — Titanium Copper, 2026-11-09", () => {
-    assert.match(htmlSrc, /\.onb-cap\.on \.onb-dot\s*\{[^}]*#C68D61/);
-    assert.match(htmlSrc, /\.onb-dot\s*\{[^}]*#716D66/);
+  it("die Punkte sind Akzent (läuft) bzw. Faint (läuft nicht) — Nocturne, 2026-11-16", () => {
+    assert.match(htmlSrc, /\.onb-cap\.on \.onb-dot\s*\{[^}]*#9184D9/);
+    assert.match(htmlSrc, /\.onb-dot\s*\{[^}]*#6E7287/);
   });
 });
 

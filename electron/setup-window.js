@@ -160,7 +160,7 @@ function open({ mode = "first-run" } = {}) {
       show: false,
       center: true,
       title: "Trinity — Einrichtung",
-      backgroundColor: "#10100F",
+      backgroundColor: "#161826",
       webPreferences: {
         preload: path.join(__dirname, "setup-preload.js"),
         contextIsolation: true,

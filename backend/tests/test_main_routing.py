@@ -108,7 +108,7 @@ def test_text_settings_are_validated_saved_and_applied_live():
 def test_appearance_settings_are_choices_or_a_checked_color():
     core = make_core()
     info = {s["key"]: s for s in ask(core, {"type": "settings_get"})[0]["settings"]}
-    assert info["appearance.preset"]["options"] == ["titanium", "graphit", "nacht", "glut"]
+    assert info["appearance.preset"]["options"] == ["nocturne", "titanium", "graphit", "nacht", "glut"]
     assert info["appearance.accent"]["kind"] == "text"
     assert info["appearance.font_scale"]["options"] == ["normal", "large"]
     assert info["appearance.contrast"]["options"] == ["normal", "high"]

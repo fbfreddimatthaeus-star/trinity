@@ -1,4 +1,4 @@
-// Aussehen, Stufe 1 (Zieldatei Anhang D.6, 2026-11-09): vier feste Voreinstellungen, eigene Akzentfarbe, Schriftgröße
+// Aussehen, Stufe 1 (Zieldatei Anhang D.6, 2026-11-09): feste Voreinstellungen (seit 2026-11-16 fünf, Standard Nocturne), eigene Akzentfarbe, Schriftgröße
 // und Kontrast. Eine Quelle für alle Fenster — HUD (#panel), Display, Shell und Setup (:root). Die Werte kommen aus
 // settings.json (`appearance`), der Main-Prozess verteilt Änderungen live (appearance-main.js).
 // Aussehen-Erweiterungen (Add-ons) setzen ihre Variablen inline und gewinnen damit weiter gegen diese Grundwerte.
@@ -7,7 +7,12 @@
   if (typeof module === "object" && module.exports) module.exports = api;
   else root.TrinityAppearance = api;
 })(typeof self !== "undefined" ? self : this, function () {
+  // nocturne (2026-11-16, /design-sync): Standard, Blau-Lila mit eigenen kühlen Textstufen (Kontrast wie Titanium).
   const PRESETS = {
+    nocturne: { label: "Nocturne", bg: "#161826", surface: "#1C1E2B", surface2: "#232532", elevated: "#2B2D3B", border: "#3F424D",
+      line: "#212331", lineCard: "#2A2C3A", accent: "#9184D9",
+      text: { normal: { text: "#E9E9ED", muted: "#A3A7BA", meta: "#8A8EA3", faint: "#6E7287" },
+        high: { text: "#F3F5FE", muted: "#C7CAD8", meta: "#B6B9CA", faint: "#A2A6B9" } } },
     titanium: { label: "Titanium Copper", bg: "#10100F", surface: "#191816", surface2: "#211F1B", elevated: "#29251F", border: "#39332C",
       line: "#221F1B", lineCard: "#2B2723", accent: "#C68D61" },
     graphit: { label: "Graphit Salbei", bg: "#0F1011", surface: "#17191A", surface2: "#1F2224", elevated: "#272B2D", border: "#343A3D",
@@ -24,7 +29,7 @@
   const FONT_SCALE = { normal: 1, large: 1.125 };
   // core_style (Anhang E.1, 2026-11-14): Darstellung des Core, gilt in core.js (particles, lines, off)
   const CORE_STYLES = ["particles", "lines", "off"];
-  const DEFAULTS = { preset: "titanium", accent: "", font_scale: "normal", contrast: "normal", core_style: "particles" };
+  const DEFAULTS = { preset: "nocturne", accent: "", font_scale: "normal", contrast: "normal", core_style: "particles" };
   const HEX = /^#[0-9a-fA-F]{6}$/;
 
   function sanitize(value) {
@@ -38,7 +43,7 @@
     };
   }
 
-  // Kupfer-Highlight: die Akzentfarbe ein Fünftel Richtung Weiß
+  // Akzent-Highlight: die Akzentfarbe ein Fünftel Richtung Weiß
   function lighten(hex, amount = 0.2) {
     const n = parseInt(hex.slice(1), 16);
     const mix = (c) => Math.round(c + (255 - c) * amount);
@@ -49,7 +54,7 @@
   function varsFor(value) {
     const a = sanitize(value);
     const p = PRESETS[a.preset];
-    const t = TEXT[a.contrast];
+    const t = (p.text || TEXT)[a.contrast];
     const accent = a.accent || p.accent;
     const lines = a.contrast === "high"
       ? { line: lighten(p.line, 0.06), lineCard: lighten(p.lineCard, 0.08), border: lighten(p.border, 0.1) }

@@ -15,7 +15,13 @@
      „Titanium Copper“ — neutrale Titanflächen, Kupfer nur für Bedeutung
      (aktive Zustände, Systemereignisse, Core, die eine Primäraktion). Geist und
      Geist Mono, 4-px-Raster, Topbar 44 px, Sidebars 184/304 px, keine Glows.
-     Das blau-schwarze HUD (#050a0e/#00d4ff) ist damit abgelöst. -->
+     Das blau-schwarze HUD (#050a0e/#00d4ff) ist damit abgelöst.
+
+     2026-11-16 (Nutzer-Auftrag, /design-sync, Projekt „Nocturne“): Palette
+     Nocturne als Standard — Grund #161826, Fläche #232532, Text #E9E9ED,
+     Akzent Blau-Lila #9184D9 nur für Bedeutung (wie vorher Kupfer). Inter für
+     Text, Geist Mono für Zahlen und Code, Radien 4/8/14. Titanium Copper bleibt
+     als Preset im Panel „Aussehen“ wählbar (appearance.js). -->
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data: blob:; connect-src ws://localhost:8765 blob: data:;" />
 <link rel="stylesheet" href="fonts/fonts.css" />
 <title>Trinity</title>
@@ -23,38 +29,38 @@
   * { box-sizing: border-box; margin: 0; padding: 0; }
   html, body {
     width: 100%; height: 100%;
-    background: #10100F;
+    background: #161826;
     overflow: hidden;
     -webkit-app-region: drag;
   }
 
   /* ============================================================
-     DESIGN-TOKENS „Titanium Copper“ (PDF Seite 5). Die Namen --bg, --surface,
+     DESIGN-TOKENS „Nocturne“ (Werte; Aufbau aus PDF Seite 5). Die Namen --bg, --surface,
      --surface-2, --border, --text, --text-muted, --accent und --active bleiben
      erhalten: Aussehen-Erweiterungen (extensions.py THEME_VARS) setzen genau
      diese Variablen auf #panel.
      ============================================================ */
   #panel{
-    --bg:#10100F;            /* Stage und Topbar */
-    --surface:#191816;       /* beide Sidebars, Karten im Builder */
-    --surface-2:#211F1B;     /* aktive Zeilen, Nachrichten, Eingabe */
-    --elevated:#29251F;      /* schwebende Panels, Hover */
-    --border:#39332C;        /* Hairlines, Rahmen, Raster */
-    --line:#221F1B;          /* 1 px zwischen Bereichen */
-    --line-card:#2B2723;     /* 1 px an Karten */
-    --text:#ECE8E1;          /* Inhalte, Titel, aktive Navigation */
-    --text-muted:#A49D93;    /* Fließtext zweiter Ordnung */
-    --text-meta:#8E887F;     /* kleine Metadaten (5,4:1) */
-    --text-faint:#716D66;    /* Icons in Ruhe, Deaktiviertes (nur 3,7:1) */
-    --accent:#C68D61;        /* Kupfer: aktiv, Ereignis, Core, Primäraktion */
-    --accent-hi:#D9A77D;     /* Kupfer als Text, Links, Hover */
-    --active:#C68D61;
+    --bg:#161826;            /* Stage und Topbar */
+    --surface:#1C1E2B;       /* beide Sidebars, Karten im Builder */
+    --surface-2:#232532;     /* aktive Zeilen, Nachrichten, Eingabe */
+    --elevated:#2B2D3B;      /* schwebende Panels, Hover */
+    --border:#3F424D;        /* Hairlines, Rahmen, Raster */
+    --line:#212331;          /* 1 px zwischen Bereichen */
+    --line-card:#2A2C3A;     /* 1 px an Karten */
+    --text:#E9E9ED;          /* Inhalte, Titel, aktive Navigation */
+    --text-muted:#A3A7BA;    /* Fließtext zweiter Ordnung */
+    --text-meta:#8A8EA3;     /* kleine Metadaten (5,4:1) */
+    --text-faint:#6E7287;    /* Icons in Ruhe, Deaktiviertes (nur 3,7:1) */
+    --accent:#9184D9;        /* Akzent: aktiv, Ereignis, Core, Primäraktion */
+    --accent-hi:#A79DE1;     /* Akzent als Text, Links, Hover */
+    --active:#9184D9;
     --danger:#D98A7A;        /* nur Fehler */
-    --star:#ECE8E1; --file:#ECE8E1;
-    --accent-soft: color-mix(in srgb, var(--accent) 13%, transparent);
+    --star:#E9E9ED; --file:#E9E9ED;
+    --accent-soft: color-mix(in srgb, var(--accent) 12%, transparent);
     --accent-line: color-mix(in srgb, var(--accent) 50%, transparent);
-    --r-chip:6px; --r-card:10px; --r-float:14px;
-    --font-sans:'Geist Sans','Segoe UI',sans-serif;
+    --r-chip:4px; --r-card:8px; --r-float:14px;
+    --font-sans:'Inter','Segoe UI',sans-serif;
     --font-mono:'Geist Mono','Cascadia Mono',Consolas,monospace;
     /* Motion-Tokens (PDF Seite 4) */
     --ease:cubic-bezier(.2,0,0,1); --ease-enter:cubic-bezier(.05,.7,.1,1); --ease-exit:cubic-bezier(.3,0,.8,.15);
@@ -162,7 +168,7 @@
   .rail-btn:hover{background:var(--surface-2);color:var(--text);}
   .rail-btn:hover svg{color:var(--text-muted);}
   .rail-btn:focus-visible{outline:2px solid var(--accent);outline-offset:-2px;}
-  /* aktiver Eintrag = offenes Panel: Ivory + Kupferpunkt, keine Glows (PDF Seite 5, Icons) */
+  /* aktiver Eintrag = offenes Panel: Text + Akzentpunkt, keine Glows (PDF Seite 5, Icons) */
   .rail-btn.active{color:var(--text);background:var(--surface-2);}
   .rail-btn.active svg{color:var(--text);}
   .rail-btn.active::after{content:"";position:absolute;right:12px;top:50%;width:5px;height:5px;margin-top:-2.5px;border-radius:50%;background:var(--accent);}
@@ -389,8 +395,8 @@
   .onb-greeting,.onb-closing{line-height:22px;}
   .onb-caps{list-style:none;margin:12px 0;display:flex;flex-direction:column;gap:6px;}
   .onb-cap{display:flex;align-items:baseline;gap:10px;font-size:13px;}
-  .onb-dot{width:6px;height:6px;border-radius:50%;flex-shrink:0;align-self:center;background:#716D66;}
-  .onb-cap.on .onb-dot{background:#C68D61;}
+  .onb-dot{width:6px;height:6px;border-radius:50%;flex-shrink:0;align-self:center;background:#6E7287;}
+  .onb-cap.on .onb-dot{background:#9184D9;}
   .onb-label{flex-shrink:0;min-width:84px;font:400 10.5px/14px var(--font-mono);letter-spacing:.08em;text-transform:uppercase;color:var(--text);}
   .onb-cap.off .onb-label{color:var(--text-faint);}
   .onb-detail{color:var(--text-muted);}
@@ -447,7 +453,7 @@
   .td-actions{display:flex;gap:8px;justify-content:flex-end;}
   @media (prefers-reduced-motion: reduce){ .task-fill.indeterminate{animation:none;} #task-bar{transition:none;} }
 
-  /* Knöpfe: Kupfer gefüllt genau einmal je Fläche (Primäraktion), sonst „Vorschlag“ mit Kupferrand */
+  /* Knöpfe: Akzent gefüllt genau einmal je Fläche (Primäraktion), sonst „Vorschlag“ mit Akzentrand */
   .action-btn{flex-shrink:0;background:transparent;border:1px solid var(--accent-line);border-radius:var(--r-chip);color:var(--accent-hi);
     font:400 12px/17px var(--font-sans);padding:5px 12px;cursor:pointer;-webkit-app-region:no-drag;transition:background var(--t-hover) var(--ease);}
   .action-btn:hover:not(:disabled){background:var(--accent-soft);}
@@ -479,7 +485,7 @@
   #mic-btn[aria-pressed="true"],#voice-btn[aria-pressed="true"]{color:var(--danger);background:color-mix(in srgb, var(--danger) 14%, transparent);}
   .mute-slash{display:none;}
   [aria-pressed="true"] .mute-slash{display:inline;}
-  #send-btn{all:unset;box-sizing:border-box;width:34px;height:34px;border-radius:var(--r-card);background:var(--accent);color:#1A130D;
+  #send-btn{all:unset;box-sizing:border-box;width:34px;height:34px;border-radius:var(--r-card);background:var(--accent);color:#161826;
     display:flex;align-items:center;justify-content:center;cursor:pointer;flex-shrink:0;transition:background var(--t-hover) var(--ease);}
   #send-btn:hover{background:var(--accent-hi);}
   .attach-bar{display:flex;flex-wrap:wrap;gap:6px;}
@@ -590,7 +596,7 @@
   .build-canvas{--bp-zoom:1; --bp-x:0px; --bp-y:0px;
     position:relative;flex:1;min-height:0;border-radius:var(--r-float);overflow:hidden;background-color:var(--bg);
     /* Punktraster (PDF Seite 3), wandert mit Zoom/Verschieben (builder-view.js setzt die Variablen) */
-    background-image:radial-gradient(circle, rgba(236,232,225,.10) 1px, transparent 1.2px);
+    background-image:radial-gradient(circle, rgba(233,233,237,.10) 1px, transparent 1.2px);
     background-size:calc(24px * var(--bp-zoom)) calc(24px * var(--bp-zoom));
     background-position:var(--bp-x) var(--bp-y);}
   .build-canvas .ruler{position:absolute;top:8px;left:0;right:0;height:10px;pointer-events:none;z-index:2;}
@@ -600,7 +606,7 @@
   #builder-network.hand .lo-block{cursor:grab;}
   .bp-world{position:absolute;left:0;top:0;width:0;height:0;transform-origin:0 0;}
   .bp-links{position:absolute;left:0;top:0;overflow:visible;pointer-events:none;}
-  .bp-link{fill:none;stroke:rgba(236,232,225,.16);stroke-width:1;}
+  .bp-link{fill:none;stroke:rgba(233,233,237,.16);stroke-width:1;}
   .bp-link.active{stroke:var(--accent);stroke-width:1.2;stroke-dasharray:3 5;opacity:.8;animation:bp-flow 1.2s linear infinite;}
   .bp-link.error{stroke:var(--danger);stroke-dasharray:2 4;opacity:.7;}
   .bp-link.hot{stroke:var(--accent);opacity:.9;}
@@ -626,7 +632,7 @@
   .lo-block .state-dot{width:6px;height:6px;}
   .handle{position:absolute;width:7px;height:7px;background:var(--bg);border:1px solid var(--accent);border-radius:2px;box-sizing:border-box;}
   .h-tl{top:-4px;left:-4px;}.h-tr{top:-4px;right:-4px;}.h-bl{bottom:-4px;left:-4px;}.h-br{bottom:-4px;right:-4px;}
-  .ai-badge{position:absolute;top:-10px;right:10px;background:var(--accent);color:#1A130D;font:400 10px/1 var(--font-mono);letter-spacing:.04em;
+  .ai-badge{position:absolute;top:-10px;right:10px;background:var(--accent);color:#161826;font:400 10px/1 var(--font-mono);letter-spacing:.04em;
     text-transform:uppercase;padding:3px 7px;border-radius:var(--r-chip);}
   .ai-badge.off{background:var(--surface-2);color:var(--text-muted);border:1px solid var(--line-card);}
   @media (prefers-reduced-motion: reduce){ .bp-link.active{animation:none;} }
@@ -700,7 +706,7 @@
 /* Anhang D.8: Kurztour — Untertitel-Leiste oben über der Bühne (nicht über dem Chat), Hervorhebung der Stelle */
 .tour-bar { position: fixed; left: 50%; top: 60px; transform: translateX(-50%); z-index: 50; display: flex;
   align-items: center; gap: 12px; max-width: min(720px, calc(100vw - 32px)); padding: 10px 14px;
-  background: var(--elevated, #29251F); border: 1px solid var(--border); border-radius: 10px; color: var(--text);
+  background: var(--elevated, #2B2D3B); border: 1px solid var(--border); border-radius: 10px; color: var(--text);
   font-size: 14px; line-height: 1.45; box-shadow: 0 8px 24px rgba(0,0,0,.35); }
 .tour-bar .tour-count { font-family: var(--font-mono, monospace); color: var(--text-muted); font-size: 12px; flex: none; }
 .tour-bar .tour-text { flex: 1; }

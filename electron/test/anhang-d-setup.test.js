@@ -15,10 +15,13 @@ const { checkProviderKey, PROVIDERS } = require(path.join(ROOT, "provider-check.
 const read = (...parts) => fs.readFileSync(path.join(ROOT, ...parts), "utf-8");
 
 describe("appearance.js — Voreinstellungen, Akzent, Schriftgröße, Kontrast (D.6)", () => {
-  it("vier feste Voreinstellungen, Titanium Copper ist Standard", () => {
-    assert.deepEqual(Object.keys(A.PRESETS), ["titanium", "graphit", "nacht", "glut"]);
-    assert.equal(A.sanitize({}).preset, "titanium");
-    assert.equal(A.varsFor({})["--accent"], "#C68D61");
+  it("fünf feste Voreinstellungen, Nocturne ist Standard (2026-11-16), Titanium Copper bleibt wählbar", () => {
+    assert.deepEqual(Object.keys(A.PRESETS), ["nocturne", "titanium", "graphit", "nacht", "glut"]);
+    assert.equal(A.sanitize({}).preset, "nocturne");
+    assert.equal(A.varsFor({})["--accent"], "#9184D9");
+    assert.equal(A.varsFor({})["--text"], "#E9E9ED");
+    assert.equal(A.varsFor({ preset: "titanium" })["--accent"], "#C68D61");
+    assert.equal(A.varsFor({ preset: "titanium" })["--text"], "#ECE8E1");
   });
 
   it("unbekannte oder böse Werte werden Standard, Akzent nur als #RRGGBB", () => {
