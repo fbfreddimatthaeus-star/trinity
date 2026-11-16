@@ -381,6 +381,7 @@ PANEL_WS_HANDLERS = {
     "model_pull": "_ws_model_pull",
     "chain_set": "_ws_chain_set",
     "discover_get": "_ws_discover_get",
+    "traces_get": "_ws_traces_get",               # Vorschlag a (2026-11-16): Antwort-Traces im Bereich Verlauf
     "discover_start": "_ws_discover_start",
     "ollama_install": "_ws_ollama_install",
     # 2026-11-07 — Erweiterungen (Zieldatei 5, 1.0-Kriterium 1)
@@ -968,6 +969,9 @@ class TrinityCore:
         # eine turn_id, das Feedback wird zur stärksten Lernquelle des Routers.
         self.feedback_buttons = bool(cfg_get(settings, "ui.feedback_buttons", False))
         self._answer_tls = threading.local()  # Beschriftung der Antwort, die DIESER Thread zuletzt erzeugte
+        # Vorschlag a (2026-11-16, Zieldatei 21.2 „History/Traces“): Modell, Schleuse, Dauer je Antwort — ohne Inhalte,
+        # nur im Speicher (ein Neustart leert die Liste), Abfrage über traces_get
+        self._answer_traces: deque = deque(maxlen=50)
         self._compress_lock = threading.Lock()   # höchstens eine Hintergrund-Kompression von HEUTE.md (2026-10-27)
         # Tagestest-Befund „latenz-kompression“ (2026-10-27, echt): alle 17 langsamen lokalen Züge (6–22 s bis zum
         # ersten Text) folgten direkt auf eine Kompression — sie belegte Ollama, als die nächste Frage kam. Jetzt wird sie
@@ -1192,6 +1196,37 @@ class TrinityCore:
         except Exception as exc:  # noqa: BLE001 — Regel 4: eine Beschriftung darf nie eine Antwort verhindern
             logger.debug("Antwort-Beschriftung fehlgeschlagen: %s", exc)
             return {}
+
+    def _record_trace(self, intent: str, result: dict, started: float, turn_id: str | None = None) -> None:
+        """Vorschlag a: ein Trace je Antwort — Zeit, Absicht, Modell, Weg, Entscheid der Datenschleuse, Dauer.
+        Nie Frage oder Antwort. Der Schleusen-Entscheid wird nur gelesen (Regel ⑦: data_gate.py bleibt unberührt):
+        eine Cloud-Antwort gibt es nur, wenn die Schleuse sie durchließ; Einzelheiten stehen in ihrem eigenen Log."""
+        try:
+            if not cfg_get(self.settings, "ui.answer_traces", True):
+                return
+            from backend.services.data_gate import DataGate
+
+            source = result.get("source")
+            cloud_model = ""
+            if isinstance(source, str) and source.startswith("cloud-"):
+                cloud_model = (self.cloud.last_usage() or {}).get("model", "")
+            label = user_messages.model_label(source, getattr(self.llm, "model", ""), cloud_model)
+            if isinstance(source, str) and source.startswith("ollama-"):
+                where, gate = "lokal", "lokal, nichts gesendet"
+            elif source == "claude" or (isinstance(source, str) and source.startswith("cloud-")):
+                where = "cloud"
+                gate = (f"durchgelassen, bereinigt nach Regel „{DataGate.policy_for(intent)}“"
+                        if cfg_get(self.settings, "data_gate.enabled", True) else "gesendet (Schleuse aus)")
+            else:
+                where, gate = "ohne", "nichts gesendet"
+                label = "Rechnung" if result.get("computed") else ("Fehlertext" if source == "fallback" else None)
+            self._answer_traces.append({
+                "at": datetime.now().strftime("%H:%M:%S"), "intent": str(intent or "chat"), "model": label,
+                "where": where, "gate": gate, "ms": round((time.monotonic() - started) * 1000),
+                **({"turn_id": turn_id} if turn_id else {}),
+            })
+        except Exception as exc:  # noqa: BLE001 — Regel 4: ein Trace darf nie eine Antwort verhindern
+            logger.debug("Antwort-Trace fehlgeschlagen: %s", exc)
 
     def _take_answer_meta(self) -> dict:
         """Holt (und leert) die Beschriftung der zuletzt in DIESEM Thread erzeugten Antwort."""
@@ -1467,6 +1502,7 @@ class TrinityCore:
         Generierung (über den Callback), nicht erst wenn diese Methode
         zurückkehrt — ein Aufrufer, der das Ergebnis danach verwirft (siehe
         `_make_stream_broadcaster` abandon_event), muss das selbst abfangen."""
+        started = time.monotonic()                          # Vorschlag a: Dauer im Antwort-Trace
         self._wake_cycle()                                  # 11.6: jede Eingabe weckt aus Standby oder Schlaf
         if task_type in ("research", "complex") and fast_local_reason(text) in (
                 "persoenlich", "pronomen", "gedaechtnis", "trinity", "lang", "anschluss"):
@@ -1574,6 +1610,7 @@ class TrinityCore:
         if self.feedback_buttons and result.get("source") != "fallback":
             meta["turn_id"] = uuid.uuid4().hex[:12]
             self._answer_tls.meta = {**(self._answer_tls.meta or {}), "turn_id": meta["turn_id"]}
+        self._record_trace(task_type, result, started, meta.get("turn_id"))
         if meta:
             self_optimize.log_interaction(text, result["text"], intent=task_type, source=result["source"], meta=meta)
         else:
@@ -2911,6 +2948,7 @@ class TrinityCore:
         Datei steckt im System-Prompt). Größere gehen durch die Datenschleuse zu Gemini (Nutzer-Entscheidung
         2026-10-27); geht das nicht, liest das lokale Modell die passenden Stellen und sagt das dazu. Bilder
         beantwortet VisionService (Gemini, Datenschleuse "bild")."""
+        started = time.monotonic()  # Vorschlag a: Dauer im Antwort-Trace
         items = self._attachments.use()
         limits = self.attachment_settings
         english = self._reply_language(text) == language.ENGLISH
@@ -2976,6 +3014,7 @@ class TrinityCore:
         if self.feedback_buttons and result.get("source") not in ("fallback", "orchestrator"):
             meta["turn_id"] = uuid.uuid4().hex[:12]
             self._answer_tls.meta = {**(self._answer_tls.meta or {}), "turn_id": meta["turn_id"]}
+        self._record_trace("vision" if "bild" in route else "document", result, started, meta.get("turn_id"))
         self_optimize.log_interaction(logged_user, result["text"], intent="default", source=result["source"], meta=meta)
         self.memory.log_message("user", logged_user)
         self._file_talk.append(str(logged_user).strip())
@@ -5158,6 +5197,11 @@ class TrinityCore:
 
     async def _ws_discover_get(self, ws, data) -> None:  # noqa: ARG002
         await self._reply(ws, {"type": "discover_info", "tiles": discover.tiles(self.settings)})
+
+    async def _ws_traces_get(self, ws, data) -> None:  # noqa: ARG002
+        enabled = bool(cfg_get(self.settings, "ui.answer_traces", True))
+        items = list(reversed(self._answer_traces)) if enabled else []
+        await self._reply(ws, {"type": "traces_info", "enabled": enabled, "items": items})
 
     async def _ws_discover_start(self, ws, data) -> None:
         tile_id = data.get("id") if isinstance(data.get("id"), str) else ""

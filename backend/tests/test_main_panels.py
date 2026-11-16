@@ -282,3 +282,48 @@ def test_diagnostics_open_only_opens_the_bundle_folder():
     reply = ask(core, {"type": "diagnostics_open", "path": "C:\\Windows\\System32\\calc.exe"})[0]
     assert reply == {"type": "diagnostics_opened", "ok": True}
     core.control_service.open_file.assert_called_once_with(str(diagnostics_service.OUTPUT_DIR))
+
+
+# ---- Vorschlag a (2026-11-16): Antwort-Traces im Bereich Verlauf ----
+def _answered_core(**overrides):
+    core = make_core(**overrides)
+    core.memory.get_context = MagicMock(return_value={"combined": "IDENTITÄT"})
+    core.router = MagicMock()
+    core.router.skill_context_for.return_value = ""
+    core.router.ask.return_value = {"text": "Geheime Antwort über Kaffee", "source": "ollama-qwen2.5:7b"}
+    return core
+
+
+def test_traces_get_lists_model_gate_and_duration_but_never_the_content():
+    core = _answered_core()
+    core.handle_user_text("Was weißt du über meinen Kaffee?")
+    reply = ask(core, {"type": "traces_get"})[0]
+    assert reply["type"] == "traces_info" and reply["enabled"] is True
+    trace = reply["items"][0]
+    assert trace["model"] == "qwen2.5:7b · lokal" and trace["where"] == "lokal"
+    assert trace["gate"] == "lokal, nichts gesendet"
+    assert isinstance(trace["ms"], int) and trace["ms"] >= 0 and len(trace["at"]) == 8
+    assert "Kaffee" not in json.dumps(reply)
+
+
+def test_traces_for_cloud_answers_name_the_gate_rule_read_only():
+    core = _answered_core()
+    core._record_trace("research", {"source": "cloud-groq"}, 0.0)
+    trace = ask(core, {"type": "traces_get"})[0]["items"][0]
+    from backend.services.data_gate import DataGate
+
+    assert trace["where"] == "cloud" and trace["gate"].startswith("durchgelassen")
+    assert DataGate.policy_for("research") in trace["gate"]
+
+
+def test_traces_keep_the_newest_fifty_and_can_be_switched_off():
+    core = _answered_core()
+    for _ in range(60):
+        core._record_trace("chat", {"source": "fallback"}, 0.0)
+    items = ask(core, {"type": "traces_get"})[0]["items"]
+    assert len(items) == 50 and items[0]["model"] == "Fehlertext" and items[0]["where"] == "ohne"
+    off = _answered_core(ui={"answer_traces": False})
+    off.handle_user_text("Hallo du")
+    reply = ask(off, {"type": "traces_get"})[0]
+    assert reply["enabled"] is False and reply["items"] == []
+    assert not off._answer_traces

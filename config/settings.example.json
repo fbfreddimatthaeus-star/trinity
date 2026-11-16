@@ -410,7 +410,8 @@
     "show_model_label": true,
     "show_token_count": true,
     "feedback_buttons": true,
-    "system_load": true
+    "system_load": true,
+    "answer_traces": true
   },
   "attachments": {
     "enabled": true,
