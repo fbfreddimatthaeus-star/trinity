@@ -15,18 +15,19 @@ const appSrc = fs.readFileSync(path.join(ROOT, "renderer", "app.js"), "utf-8");
 const Hud = require(path.join(ROOT, "renderer", "hud-layout.js"));
 const withoutComments = (src) => src.replace(/<!--[\s\S]*?-->/g, "").replace(/\/\*[\s\S]*?\*\//g, "");
 
-describe("Design-Tokens aus dem PDF (Seite 5)", () => {
+describe("Design-Tokens: Aufbau aus dem PDF (Seite 5), Werte Nocturne (2026-11-16)", () => {
   const tokens = {
-    "--bg": "#10100F", "--surface": "#191816", "--surface-2": "#211F1B", "--elevated": "#29251F", "--border": "#39332C",
-    "--text": "#ECE8E1", "--text-muted": "#A49D93", "--text-meta": "#8E887F", "--text-faint": "#716D66",
-    "--accent": "#C68D61", "--accent-hi": "#D9A77D",
+    "--bg": "#161826", "--surface": "#1C1E2B", "--surface-2": "#232532", "--elevated": "#2B2D3B", "--border": "#3F424D",
+    "--text": "#E9E9ED", "--text-muted": "#A3A7BA", "--text-meta": "#8A8EA3", "--text-faint": "#6E7287",
+    "--accent": "#9184D9", "--accent-hi": "#A79DE1",
   };
   for (const [name, value] of Object.entries(tokens)) {
     it(`${name} = ${value}`, () => assert.match(html, new RegExp(`${name}:${value};`)));
   }
 
-  it("Geist und Geist Mono, Topbar 44 px, Sidebars 184/304 px, kompakt 56 px", () => {
-    assert.match(html, /--font-sans:'Geist Sans'/);
+  it("Inter und Geist Mono, Radien 4/8/14, Topbar 44 px, Sidebars 184/304 px, kompakt 56 px", () => {
+    assert.match(html, /--font-sans:'Inter'/);
+    assert.match(html, /--r-chip:4px; --r-card:8px; --r-float:14px;/);
     assert.match(html, /--font-mono:'Geist Mono'/);
     assert.match(html, /--topbar:44px; --side-l:184px; --side-r:304px;/);
     assert.match(html, /#panel\.side-l-compact\{--side-l:56px;\}/);
@@ -48,7 +49,7 @@ describe("Design-Tokens aus dem PDF (Seite 5)", () => {
   it("das Setup lädt die lokalen Schriften (font-src 'self') und nutzt dieselben Tokens", () => {
     assert.match(setupHtml, /font-src 'self'/);
     assert.match(setupHtml, /<link rel="stylesheet" href="fonts\/fonts\.css" \/>/);
-    assert.match(setupHtml, /--accent:#C68D61;/);
+    assert.match(setupHtml, /--accent:#9184D9;/);
   });
 });
 
@@ -60,15 +61,17 @@ describe("Layout (Seiten 1–3, 11)", () => {
     assert.match(html, /id="mode-core-btn" type="button">Stage</);
   });
 
-  it("linke Sidebar mit den Gruppen System und Workspace, Kompakt-Schalter und Fußzeile", () => {
-    assert.match(html, /<div class="rail-group meta">System<\/div>/);
-    assert.match(html, /<div class="rail-group meta">Workspace<\/div>/);
+  it("linke Sidebar mit den acht Bereichen aus Zieldatei v6.0 21.2 (scrollend), Kompakt-Schalter und Fußzeile", () => {
+    const groups = [...html.matchAll(/<div class="rail-group meta">([^<]+)<\/div>/g)].map((m) => m[1]);
+    assert.deepEqual(groups, ["Übersicht", "Agenten", "Aufgaben", "Workflows", "Modelle &amp; Verbrauch", "Verlauf", "Marktplatz", "Einstellungen"]);
+    assert.match(html, /<div class="rail-scroll">/);
+    assert.match(html, /\.rail-scroll\{flex:1;min-height:0;overflow-y:auto;[^}]*scrollbar-color:var\(--border\) transparent;/);
     assert.match(html, /id="rail-compact-btn"/);
     assert.match(html, /id="user-name"/);
   });
 
   it("rechte Sidebar: Relevant now, Unterhaltung, Activity, Memory, Models, Self-Development, Notifications", () => {
-    for (const sec of ["relevant", "conversation", "activity", "memory", "models", "selfdev"]) {
+    for (const sec of ["inbox", "relevant", "conversation", "activity", "memory", "models", "selfdev"]) {
       assert.match(html, new RegExp(`class="rr-sec" data-sec="${sec}"`), sec);
     }
     assert.match(html, /id="rn-list"/);
@@ -148,6 +151,21 @@ describe("hud-layout.js — reine Hilfsfunktionen", () => {
     assert.equal(Hud.modeText("mixed"), "Gemischt");
     assert.equal(Hud.modeText(undefined), "Nicht gewählt");   // nie gewählt heißt nicht „Lokal“ (14.11.)
   });
+
+  it("Auslastung (Vorschlag b): Prozent und Speicher, Unbekanntes als „–“", () => {
+    assert.deepEqual(Hud.loadStats({ cpu: 12.4, ram: 77, ram_used_gb: 12.3, ram_total_gb: 15.9, gpu: 6, vram_used_gb: 2.4 }), [
+      ["CPU", "12 %", null, 12.4],
+      ["RAM", "77 %", "RAM 12,3 GB von 15,9 GB", 77],
+      ["GPU", "6 %", "Grafikspeicher 2,4 GB", 6],
+    ]);
+    assert.deepEqual(Hud.loadStats({ cpu: null, ram: "viel" }).map((i) => i[1]), ["–", "–", "–"]);
+    assert.deepEqual(Hud.loadStats(undefined).map((i) => i[2]), [null, null, null]);
+  });
+
+  it("Auslastung: eigener Abschnitt, versteckt bis zum ersten system_load, app.js reicht es durch", () => {
+    assert.match(html, /<section class="rr-sec" data-sec="system" hidden>\s*<button class="rr-h" type="button"><span class="meta">Auslastung<\/span><span class="rr-count" id="rr-count-system"><\/span><\/button>\s*<div class="rr-body" id="rr-system"><\/div>/);
+    assert.match(appSrc, /data\.type === "system_load"\) \{\s*hud\?\.onSystemLoad\(data\);/);
+  });
 });
 
 describe("Stufe 4 — Breakpoints, Builder-Dock, reduzierte Bewegung (PDF Seiten 4 und 12)", () => {
@@ -172,6 +190,28 @@ describe("Stufe 4 — Breakpoints, Builder-Dock, reduzierte Bewegung (PDF Seiten
     assert.match(appSrc, /core\?\.setPaused\(false\)/);
   });
 
+  it("Kopfzeile passt bis 960 px: Doppeltes weicht, das Entwicklermodus-Signal bleibt (Live-Prüfung 2026-11-16)", () => {
+    assert.match(html, /@media \(max-width:1499px\)\{ #mode-label,#stat-model,#stat-vault\{display:none;\} \}/);
+    const narrow = html.match(/@media \(max-width:1105px\)\{([^}]*\}[^}]*\})/);
+    assert.ok(narrow, "Stufe unter 1106 px fehlt");
+    assert.match(narrow[1], /\.tb-stat:not\(\.tb-devmode\) b\{display:none;\}/);
+    const hidden = [...html.matchAll(/([^{}]+)\{display:none;\}/g)].map((m) => m[1]);
+    assert.ok(!hidden.some((sel) => /#stat-devmode(?!:not)|\.tb-devmode(?!\))/.test(sel)), "Entwicklermodus bleibt sichtbar (Zieldatei 6.4)");
+    assert.match(html, /@media \(max-width:1365px\)\{ \.top-bar:has\(#stat-devmode:not\(\[hidden\]\)\) #calibrate-btn\{display:none;\} \}/);
+  });
+
+  it("rechte Leiste: Abschnittsköpfe, Umschalter und Meldungen zeigen den Tastaturfokus", () => {
+    assert.match(html, /\.rr-h:focus-visible,\.rr-toggle:focus-visible,\.rr-notices:focus-visible\{outline:2px solid var\(--accent\);/);
+    assert.match(html, /\.chat-chip:focus-visible\{outline:2px solid var\(--accent\);/);
+    assert.match(html, /\.chat-bar:has\(#text-input:focus\)\{border-color:var\(--accent\);/);
+  });
+
+  it("die ausgeblendete Ansicht (Stage oder Build) liegt nicht in der Tab-Reihenfolge", () => {
+    assert.match(html, /#builder-view\{[^}]*opacity:0;[^}]*visibility:hidden;[^}]*visibility 0s linear var\(--t-stage\)/);
+    assert.match(html, /#panel\.builder-active #builder-view\{[^}]*visibility:visible;/);
+    assert.match(html, /#panel\.builder-active #chat-view\{[^}]*visibility:hidden;/);
+  });
+
   it("reduzierte Bewegung: Überblendung 120 ms, keine Dauer-Animation", () => {
     assert.match(html, /@media \(prefers-reduced-motion: reduce\)\{\s*#panel \*, #panel \*::before, #panel \*::after\{transition-duration:120ms !important;/);
   });
@@ -185,11 +225,11 @@ describe("Stufe 5 — Display, Shell und Dashboard im selben Design", () => {
     dashboard: fs.readFileSync(path.join(ROOT, "..", "backend", "dashboard", "static", "index.html"), "utf-8"),
   };
   for (const [name, src] of Object.entries(windows)) {
-    it(`${name}: Titanium-Copper-Tokens, Geist, kein Cyan/Lila, keine alten Schriften`, () => {
-      assert.match(src, /--accent:#C68D61;/);
-      assert.match(src, /Geist Sans/);
+    it(`${name}: Nocturne-Tokens, Inter, kein Cyan und kein Kupfer als Standard, keine alten Schriften`, () => {
+      assert.match(src, /--accent:\s?#9184D9;/i);
+      assert.match(src, /Inter/);
       const code = withoutComments(src);
-      assert.ok(!/#00d4ff|0,\s*212,\s*255|#050a0e|#9184d9|#161826/i.test(code), "alte Farbe gefunden");
+      assert.ok(!/#00d4ff|0,\s*212,\s*255|#050a0e|#C68D61|#10100F/i.test(code), "alte Farbe gefunden");
       assert.ok(!/Orbitron|Rajdhani|IBM Plex|Space Grotesk/.test(code), "alte Schrift gefunden");
     });
   }
@@ -205,9 +245,9 @@ describe("Stufe 5 — Display, Shell und Dashboard im selben Design", () => {
     assert.ok(!fs.existsSync(path.join(ROOT, "renderer", "orb.js")), "orb.js ist ersetzt");
   });
 
-  it("Diagramme im Display: Kupfer zuerst, keine blauen Achsen", () => {
+  it("Diagramme im Display: Akzent zuerst, keine Cyan-Achsen", () => {
     const pv = read("renderer/projection-view.js");
-    assert.match(pv, /range: \{ category: \["#C68D61"/);
+    assert.match(pv, /range: \{ category: \["#9184D9"/);
     assert.ok(!/#00d4ff|#a0c8e0|0xa0c8e0/i.test(pv));
   });
 });

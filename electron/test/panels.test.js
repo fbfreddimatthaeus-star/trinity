@@ -16,7 +16,7 @@ const html = read("renderer/index.html");
 const app = read("renderer/app.js");
 const preload = read("preload.js");
 const mainJs = read("main.js");
-const PANEL_FILES = ["renderer/panels.js", "renderer/panel-models.js", "renderer/panel-connect.js", "renderer/panel-skills.js", "renderer/panel-goals.js", "renderer/panel-extensions.js", "renderer/panel-discover.js", "renderer/panel-wallet.js", "renderer/panel-sleep.js", "renderer/panel-languages.js", "renderer/panel-junior.js"];
+const PANEL_FILES = ["renderer/panels.js", "renderer/panel-models.js", "renderer/panel-connect.js", "renderer/panel-skills.js", "renderer/panel-goals.js", "renderer/panel-extensions.js", "renderer/panel-discover.js", "renderer/panel-wallet.js", "renderer/panel-sleep.js", "renderer/panel-languages.js", "renderer/panel-junior.js", "renderer/panel-workflows.js", "renderer/panel-traces.js"];
 const panelSources = Object.fromEntries(PANEL_FILES.map((f) => [f, read(f)]));
 const allPanels = Object.values(panelSources).join("\n");
 
@@ -30,7 +30,7 @@ function railButtons() {
 describe("index.html — jeder Rail-Button öffnet ein Panel", () => {
   it("alle Buttons der linken Leiste haben data-panel (kein toter Knopf mehr) — außer Workspace = Build-Mode", () => {
     const buttons = railButtons();
-    assert.equal(buttons.length, 14, "Identity, Settings, Memory, Workspace, Entdecken, Skills, Ziele, Schlaf, Wallet, Connections, Models, Add-ons, Privacy, Meldungen");
+    assert.equal(buttons.length, 18, "Meldungen, Workspace, Skills, Junior, Ziele, Schlaf, Workflows, Models, Wallet, Memory, Traces, Entdecken, Add-ons, Settings, Identity, Connections, Privacy, Sprachen");
     for (const b of buttons.filter((b) => !/id="workspace-btn"/.test(b))) assert.match(b, /data-panel="[a-z]+"/, b);
   });
 
@@ -42,14 +42,14 @@ describe("index.html — jeder Rail-Button öffnet ein Panel", () => {
 
   it("die Panel-IDs sind genau die registrierten Panels", () => {
     const ids = railButtons().filter((b) => /data-panel=/.test(b)).map((b) => b.match(/data-panel="([a-z]+)"/)[1]).sort();
-    assert.deepEqual(ids, ["connect", "discover", "extensions", "goals", "identity", "memory", "models", "notices", "privacy", "settings", "skills", "sleep", "wallet"]);
+    assert.deepEqual(ids, ["connect", "discover", "extensions", "goals", "identity", "junior", "languages", "memory", "models", "notices", "privacy", "settings", "skills", "sleep", "traces", "wallet", "workflows"]);
     for (const id of ids) {
       assert.match(allPanels, new RegExp(`register\\(\\s*"${id}"`), `Panel ${id} ist nicht registriert`);
     }
   });
 
-  it("der aktive Eintrag ist Ivory mit Kupferpunkt, ohne Glow (Titanium Copper, 2026-11-09), und hat aria-pressed", () => {
-    assert.match(html, /--active:#C68D61/);
+  it("der aktive Eintrag ist Text mit Akzentpunkt, ohne Glow (Nocturne, 2026-11-16), und hat aria-pressed", () => {
+    assert.match(html, /--active:#9184D9/);
     assert.match(html, /\.rail-btn\.active\{[^}]*color:var\(--text\)/);
     assert.match(html, /\.rail-btn\.active::after\{[^}]*background:var\(--accent\)/);
     assert.ok(!/\.rail-btn\.active\{[^}]*box-shadow/.test(html), "kein Glow");
@@ -65,7 +65,7 @@ describe("index.html — jeder Rail-Button öffnet ein Panel", () => {
   it("lädt die Panel-Skripte nach builder-view.js und vor app.js", () => {
     const at = (src) => html.indexOf(`src="${src}"`);
     assert.ok(at("builder-view.js") < at("panels.js"));
-    for (const f of ["panel-models.js", "panel-connect.js", "panel-skills.js", "panel-goals.js", "panel-wallet.js", "panel-sleep.js", "panel-extensions.js", "panel-languages.js", "panel-junior.js"]) {
+    for (const f of ["panel-models.js", "panel-connect.js", "panel-skills.js", "panel-goals.js", "panel-wallet.js", "panel-sleep.js", "panel-extensions.js", "panel-languages.js", "panel-junior.js", "panel-traces.js", "panel-workflows.js"]) {
       assert.ok(at("panels.js") < at(f) && at(f) < at("app.js"), f);
     }
   });
@@ -88,7 +88,7 @@ describe("Panels — Sicherheits- und Stil-Disziplin", () => {
 
   it("jeder in panel-*.js benutzte P.<helfer> wird von panels.js exportiert", () => {
     const exported = panelSources["renderer/panels.js"].match(/window\.TrinityPanels = \{([^}]+)\}/)[1].split(",").map((s) => s.trim());
-    for (const file of ["renderer/panel-models.js", "renderer/panel-connect.js", "renderer/panel-skills.js", "renderer/panel-goals.js", "renderer/panel-wallet.js", "renderer/panel-sleep.js", "renderer/panel-extensions.js", "renderer/panel-languages.js", "renderer/panel-junior.js"]) {
+    for (const file of ["renderer/panel-models.js", "renderer/panel-connect.js", "renderer/panel-skills.js", "renderer/panel-goals.js", "renderer/panel-wallet.js", "renderer/panel-sleep.js", "renderer/panel-extensions.js", "renderer/panel-languages.js", "renderer/panel-junior.js", "renderer/panel-traces.js", "renderer/panel-workflows.js"]) {
       const used = new Set([...panelSources[file].matchAll(/\bP\.([a-zA-Z]+)\b/g)].map((m) => m[1]));
       for (const name of used) assert.ok(exported.includes(name), `${file} nutzt P.${name}, panels.js exportiert es nicht`);
     }
@@ -320,5 +320,47 @@ describe("Kontakte in Connections (Anhang E.2, 2026-11-14)", () => {
 
   it("ein offenes Formular überlebt neue Listen (Eingaben gehen nicht verloren)", () => {
     assert.match(src, /contacts = data;\s*renderContacts\(ctx\);\s*if \(!editing\) renderForm\(ctx\);/);
+  });
+});
+
+describe("Antwort-Traces (Vorschlag a, 2026-11-16)", () => {
+  const src = panelSources["renderer/panel-traces.js"];
+
+  it("liegt im Bereich Verlauf, holt die Liste beim Öffnen und hört auf neue Antworten", () => {
+    const verlauf = html.slice(html.indexOf('aria-label="Verlauf"'), html.indexOf('<div class="rail-group meta">Marktplatz</div>'));
+    assert.match(verlauf, /data-panel="traces"/);
+    assert.match(src, /register\("traces"/);
+    assert.match(src, /messages: \["traces_info", "message"\]/);
+    assert.match(src, /data\.type === "message" && data\.role === "trinity"\) \{\s*ctx\.send\(\{ type: "traces_get" \}\);/);
+    assert.match(src, /open\(ctx\) \{[\s\S]*ctx\.send\(\{ type: "traces_get" \}\);/);
+  });
+
+  it("zeigt nur Zeit, Absicht, Modell, Schleuse und Dauer — nie Frage oder Antwort", () => {
+    for (const field of ["t.at", "t.intent", "t.model", "t.gate", "t.ms", "t.where"]) assert.ok(src.includes(field), field);
+    assert.doesNotMatch(src, /t\.(text|question|answer|content|prompt)\b/);
+  });
+});
+
+describe("Workflow-Pilot (Vorschlag c, 2026-11-16)", () => {
+  const src = panelSources["renderer/panel-workflows.js"];
+
+  it("holt die Liste beim Öffnen, hört auf Liste, Start, Fehler und Kontext", () => {
+    assert.match(src, /register\("workflows"/);
+    assert.match(src, /messages: \["workflows_info", "workflow_started", "workflow_error", "context_info"\]/);
+    assert.match(src, /open\(ctx\) \{[\s\S]*ctx\.send\(\{ type: "workflows_get" \}\);/);
+    assert.doesNotMatch(src, /GEPLANT|Kommt bald|comingSoon/);
+  });
+
+  it("startet nur den Recherche-Bericht und entscheidet nur über workflow_decide/workflow_cancel", () => {
+    assert.match(src, /ctx\.send\(\{ type: "workflow_start", kind: "research", topic \}\)/);
+    assert.match(src, /type: "workflow_decide", id: item\.id, accept: true \}/);
+    assert.match(src, /type: "workflow_decide", id: item\.id, accept: false, reason: reason\.value \}/);
+    assert.match(src, /type: "workflow_cancel", id: item\.id \}/);
+    assert.match(src, /if \(item\.status === "review"\)/, "Annehmen/Zurückweisen nur im Status review");
+  });
+
+  it("zeigt nur die Workflows des aktiven Kontexts", () => {
+    assert.match(src, /items\.filter\(\(i\) => i\.context === ctxName\)/);
+    assert.match(src, /ctxName = data\.context === "work" \? "work" : "personal"/);
   });
 });

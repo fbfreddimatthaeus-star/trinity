@@ -6,19 +6,20 @@
      Skripte/Fonts/Bilder, Netzwerk nur zum lokalen Backend (Mikrofonliste und
      Neustart-Signal). Der Key-Check und alle Dateizugriffe laufen im
      Main-Prozess (setup-window.js), nie hier.
-     2026-11-09: Designsystem „Titanium Copper“ (wie das HUD), Schriften lokal aus fonts/. -->
+     2026-11-09: Designsystem „Titanium Copper“ (wie das HUD), Schriften lokal aus fonts/.
+     Nocturne (2026-11-16): gleiche Rollen, Werte Blau-Lila wie im HUD (index.html), Text in Inter. -->
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data:; connect-src ws://localhost:8765;" />
 <link rel="stylesheet" href="fonts/fonts.css" />
 <title>Trinity — Einrichtung</title>
 <style>
   * { box-sizing: border-box; margin: 0; padding: 0; }
   :root {
-    --bg:#10100F; --surface:#191816; --surface-2:#211F1B; --elevated:#29251F; --border:#39332C; --line:#221F1B; --line-card:#2B2723;
-    --text:#ECE8E1; --text-muted:#A49D93; --text-meta:#8E887F; --text-faint:#716D66;
-    --accent:#C68D61; --accent-hi:#D9A77D; --danger:#D98A7A;
-    --accent-soft: color-mix(in srgb, var(--accent) 13%, transparent);
+    --bg:#161826; --surface:#1C1E2B; --surface-2:#232532; --elevated:#2B2D3B; --border:#3F424D; --line:#212331; --line-card:#2A2C3A;
+    --text:#E9E9ED; --text-muted:#A3A7BA; --text-meta:#8A8EA3; --text-faint:#6E7287;
+    --accent:#9184D9; --accent-hi:#A79DE1; --danger:#D98A7A;
+    --accent-soft: color-mix(in srgb, var(--accent) 12%, transparent);
     --accent-line: color-mix(in srgb, var(--accent) 50%, transparent);
-    --font-sans:'Geist Sans','Segoe UI',sans-serif; --font-mono:'Geist Mono','Cascadia Mono',Consolas,monospace;
+    --font-sans:'Inter','Segoe UI',sans-serif; --font-mono:'Geist Mono','Cascadia Mono',Consolas,monospace;
     --ease:cubic-bezier(.2,0,0,1);
   }
   html, body {
@@ -71,7 +72,7 @@
 
   /* Gefülltes Kupfer genau einmal je Fläche: „Weiter“/„Fertig“. Alles andere Sekundär oder Ghost. */
   button.btn {
-    background: var(--accent); border: 1px solid var(--accent); border-radius: 10px; color: #1A130D;
+    background: var(--accent); border: 1px solid var(--accent); border-radius: 10px; color: #161826;
     font: 500 13px/18px var(--font-sans); padding: 8px 18px; cursor: pointer;
     transition: background 180ms var(--ease), border-color 180ms var(--ease);
   }
@@ -268,7 +269,7 @@
       <div class="preset-grid" id="preset-grid" role="radiogroup" aria-label="Voreinstellung"></div>
       <label for="accent-color">Akzentfarbe</label>
       <div class="row accent-row">
-        <input id="accent-color" type="color" value="#c68d61" />
+        <input id="accent-color" type="color" value="#9184d9" />
         <span class="hint" id="accent-value"></span>
         <button class="btn ghost" id="accent-reset" type="button">Farbe der Voreinstellung</button>
       </div>

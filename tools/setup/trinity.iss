@@ -36,6 +36,12 @@ Compression=lzma2/max
 SolidCompression=yes
 LZMAUseSeparateProcess=yes
 LZMANumBlockThreads=4
+#ifdef Span
+; GitHub-Release (make_setup.py --github): je Datei unter 2 GiB. "max" sind 2.100.000.000 Bytes, die Setup-Datei
+; braucht die Teile Trinity-Setup-<Datum>-1.bin, -2.bin, ... im selben Ordner.
+DiskSpanning=yes
+DiskSliceSize=max
+#endif
 ShowLanguageDialog=no
 CloseApplications=no
 ChangesEnvironment=yes

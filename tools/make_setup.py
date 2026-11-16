@@ -13,7 +13,7 @@ In die Setup-Datei kommen:
 Nie dabei sind settings.json, Logs, Gedächtnis, Vault und Schlüssel des Nutzers sowie openwakeword. Ollama und die
 Sprachmodelle holt der Einrichtungsassistent auf Knopfdruck.
 
-Aufruf: venv\\Scripts\\python.exe tools\\make_setup.py [--stage DIR] [--out DIR] [--iscc PATH] [--keep-stage]
+Aufruf: venv\\Scripts\\python.exe tools\\make_setup.py [--stage DIR] [--out DIR] [--iscc PATH] [--keep-stage] [--github]
 """
 from __future__ import annotations
 
@@ -186,7 +186,7 @@ def find_iscc(explicit: Path | None) -> Path:
     raise SystemExit("Inno Setup 6 (ISCC.exe) nicht gefunden — https://jrsoftware.org/isdl.php oder --iscc angeben.")
 
 
-def build(stage: Path, out: Path, iscc: Path, log=print) -> Path:
+def build(stage: Path, out: Path, iscc: Path, log=print, github: bool = False) -> Path:
     if not SIGNING_KEY.exists():
         raise SystemExit(f"Signaturschlüssel fehlt ({SIGNING_KEY}) — ohne ihn prüfen Installationen keine Updates.")
     for need in (ROOT / "venv" / "Lib" / "site-packages", ROOT / "electron" / "node_modules" / "electron" / "dist"):
@@ -217,11 +217,17 @@ def build(stage: Path, out: Path, iscc: Path, log=print) -> Path:
     log("8/8 Setup-Datei (Inno Setup) ...")
     out.mkdir(parents=True, exist_ok=True)
     name = f"Trinity-Setup-{date.today():%Y-%m-%d}"
-    subprocess.run([str(iscc), "/Qp", f"/DStageDir={app}", f"/DOutputDir={out}", f"/DOutputName={name}",
-                    f"/DAppVersion={version}", f"/DVersionInfo={numeric}", str(ISS)], check=True)
+    iscc_args = [str(iscc), "/Qp", f"/DStageDir={app}", f"/DOutputName={name}", f"/DAppVersion={version}",
+                 f"/DVersionInfo={numeric}"]
+    subprocess.run([*iscc_args, f"/DOutputDir={out}", str(ISS)], check=True)
     result = out / f"{name}.exe"
     write_manifest(result, version, built, commit)
     log(f"Fertig: {result} ({result.stat().st_size / 1e9:.2f} GB)")
+    if github:   # GitHub nimmt je Release-Datei höchstens 2 GiB: dasselbe Setup in Teilen, ohne latest.json (Updater lädt eine Datei)
+        log("   Teile für GitHub ...")
+        subprocess.run([*iscc_args, f"/DOutputDir={out / 'github'}", "/DSpan=1", str(ISS)], check=True)
+        for part in sorted((out / "github").glob(f"{name}*")):
+            log(f"   {part.name} ({part.stat().st_size / 1e9:.2f} GB)")
     return result
 
 
@@ -231,8 +237,9 @@ def main(argv: list[str]) -> int:
     parser.add_argument("--out", type=Path, default=BUILD / "out")
     parser.add_argument("--iscc", type=Path)
     parser.add_argument("--keep-stage", action="store_true", help="Bauordner nach dem Bau behalten")
+    parser.add_argument("--github", action="store_true", help="zusätzlich in Teilen unter 2 GiB nach out/github")
     args = parser.parse_args(argv)
-    build(args.stage, args.out, find_iscc(args.iscc))
+    build(args.stage, args.out, find_iscc(args.iscc), github=args.github)
     if not args.keep_stage:
         shutil.rmtree(_long(args.stage.resolve()), ignore_errors=True)
     return 0

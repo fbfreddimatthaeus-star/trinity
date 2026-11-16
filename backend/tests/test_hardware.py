@@ -194,3 +194,44 @@ def test_the_panel_switches_to_the_recommended_vision_model_only_when_installed(
     assert saved == [{"vision": {"model": "qwen3-vl:8b"}}] and core.vision.model == "qwen3-vl:8b"
     assert core.vision._local_missing is False
     assert "recommended" not in replies[1]["local"]["vision"]                              # Empfehlung erfüllt
+
+
+# --- Vorschlag b (OE-17, 2026-11-16): Auslastung für die Übersicht
+
+@pytest.mark.skipif(sys.platform != "win32", reason="nur unter Windows")
+def test_load_reads_real_cpu_ram_and_gpu_without_failing():
+    hardware.load()                       # erster Messpunkt für CPU- und GPU-Raten
+    values = hardware.load()
+    assert 0 <= values["cpu"] <= 100 and 0 < values["ram"] <= 100
+    assert values["ram_total_gb"] > 1 and 0 < values["ram_used_gb"] <= values["ram_total_gb"]
+    assert values["gpu"] is None or 0 <= values["gpu"] <= 100
+    assert values["vram_used_gb"] is None or values["vram_used_gb"] >= 0
+
+
+def test_load_without_psutil_and_counters_gives_none_not_an_error(monkeypatch):
+    monkeypatch.setitem(sys.modules, "psutil", None)          # import psutil -> ImportError
+    monkeypatch.setattr(hardware, "_pdh_failed", True)
+    assert hardware.load() == {"cpu": None, "ram": None, "ram_used_gb": None, "ram_total_gb": None,
+                               "gpu": None, "vram_used_gb": None}
+
+
+def test_system_load_loop_broadcasts_and_can_be_switched_off(monkeypatch):
+    import asyncio
+    from types import SimpleNamespace
+
+    from backend import main
+
+    class _Stop(Exception):
+        pass
+
+    async def stop_after_one_round(_seconds):
+        raise _Stop
+
+    monkeypatch.setattr(hardware, "load", lambda: {"cpu": 12, "ram": 50, "gpu": None})
+    monkeypatch.setattr(main.asyncio, "sleep", stop_after_one_round)
+    for enabled, expected in ((True, [{"type": "system_load", "cpu": 12, "ram": 50, "gpu": None}]), (False, [])):
+        sent = []
+        core = SimpleNamespace(settings={"ui": {"system_load": enabled}}, broadcast=sent.append)
+        with pytest.raises(_Stop):
+            asyncio.run(main._system_load_loop(core))
+        assert sent == expected

@@ -94,6 +94,56 @@ def _ram_gb() -> float | None:
     return round(status.ullTotalPhys / 2**30, 1)
 
 
+_pdh: tuple | None = None   # (Abfrage, GPU-Zähler, VRAM-Zähler) bleibt offen: Raten brauchen zwei Messpunkte
+_pdh_failed = False
+
+
+def _gpu_load() -> dict[str, Any]:
+    """GPU-Auslastung (3D-Engines, in %) und belegter Grafikspeicher über Windows-Leistungsindikatoren. Ohne Windows,
+    pywin32 oder Indikatoren None; der erste Aufruf liefert für die GPU None (noch kein zweiter Messpunkt)."""
+    global _pdh, _pdh_failed
+    if sys.platform != "win32" or _pdh_failed:
+        return {"gpu": None, "vram_used_gb": None}
+    try:
+        import win32pdh
+
+        first = _pdh is None
+        if first:
+            query = win32pdh.OpenQuery()
+            _pdh = (query,
+                    win32pdh.AddEnglishCounter(query, r"\GPU Engine(*engtype_3D)\Utilization Percentage"),
+                    win32pdh.AddEnglishCounter(query, r"\GPU Adapter Memory(*)\Dedicated Usage"))
+        query, gpu_counter, vram_counter = _pdh
+        win32pdh.CollectQueryData(query)
+        vram = win32pdh.GetFormattedCounterArray(vram_counter, win32pdh.PDH_FMT_LARGE)
+        used = round(max(vram.values(), default=0) / 2**30, 1) if vram else None
+        if first:
+            return {"gpu": None, "vram_used_gb": used}
+        engines = win32pdh.GetFormattedCounterArray(gpu_counter, win32pdh.PDH_FMT_DOUBLE)
+        return {"gpu": min(100, round(sum(engines.values()))), "vram_used_gb": used}
+    except Exception as exc:  # noqa: BLE001 — Regel 10: ohne Indikatoren eben ohne GPU-Werte
+        logger.debug("GPU-Auslastung nicht lesbar: %s", exc)
+        _pdh_failed = _pdh is None   # nur aufgeben, wenn schon das Einrichten scheitert
+        return {"gpu": None, "vram_used_gb": None}
+
+
+def load() -> dict[str, Any]:
+    """Aktuelle Auslastung für die Übersicht (OE-17): CPU und RAM über psutil, GPU über Windows-Leistungsindikatoren.
+    Alles wird nur auf diesem PC gelesen und nie gespeichert. Unbekannte Werte sind None."""
+    out: dict[str, Any] = {"cpu": None, "ram": None, "ram_used_gb": None, "ram_total_gb": None}
+    try:
+        import psutil
+
+        out["cpu"] = round(psutil.cpu_percent(interval=None))
+        mem = psutil.virtual_memory()
+        out.update(ram=round(mem.percent), ram_used_gb=round(mem.used / 2**30, 1),
+                   ram_total_gb=round(mem.total / 2**30, 1))
+    except Exception as exc:  # noqa: BLE001
+        logger.debug("CPU/RAM nicht lesbar: %s", exc)
+    out.update(_gpu_load())
+    return out
+
+
 def detect(installed_models: list[str] | None = None) -> dict[str, Any]:
     gpus = _gpus()
     best = max((g["vram_gb"] or 0 for g in gpus), default=0)

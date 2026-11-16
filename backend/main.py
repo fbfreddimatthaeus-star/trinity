@@ -56,6 +56,7 @@ from backend.services import (dev_mode, discover, front_door, keystore, layout_p
 from backend.services import attachments as file_attachments
 from backend.services import audio_mute, card_pay, crypto_pay, day_cycle, provider_tests, sleep_review, wallet_panel
 from backend.services import notice_store
+from backend.services import workflows
 from backend.services import contacts_service
 from backend.services import payments as payments_service
 from backend.services.colibri_service import ColibriService
@@ -315,7 +316,7 @@ PANEL_SETTINGS: dict[str, tuple] = {
     "apps.browser": (("", "chrome", "brave", "edge"), True, ""),
     # 2026-11-09 (Anhang D.6, Aussehen Stufe 1): wirkt sofort in HUD, Display und Shell (electron/appearance-main.js
     # beobachtet settings.json); die Werte prüft auch electron/renderer/appearance.js
-    "appearance.preset": (("titanium", "graphit", "nacht", "glut"), True, "titanium"),
+    "appearance.preset": (("nocturne", "titanium", "graphit", "nacht", "glut"), True, "nocturne"),
     "appearance.accent": (re.compile(r"(?:#[0-9a-fA-F]{6})?"), True, ""),
     # 2026-11-11 (Setup-Installation): wo die latest.json liegt — nur https://, leer = Updates von Hand (updater.py)
     "update.url": (re.compile(r'(?:https://[^\s\x00-\x1f<>"]{4,300})?'), True, ""),
@@ -381,6 +382,13 @@ PANEL_WS_HANDLERS = {
     "model_pull": "_ws_model_pull",
     "chain_set": "_ws_chain_set",
     "discover_get": "_ws_discover_get",
+    "traces_get": "_ws_traces_get",               # Vorschlag a (2026-11-16): Antwort-Traces im Bereich Verlauf
+    "context_get": "_ws_context_get",             # Vorschlag c (2026-11-16): Kontext Personal/Work (ADR 0001)
+    "context_set": "_ws_context_set",
+    "workflows_get": "_ws_workflows_get",         # Vorschlag c: Workflow-Pilot Recherche-Bericht (ADR 0004)
+    "workflow_start": "_ws_workflow_start",
+    "workflow_decide": "_ws_workflow_decide",
+    "workflow_cancel": "_ws_workflow_cancel",
     "discover_start": "_ws_discover_start",
     "ollama_install": "_ws_ollama_install",
     # 2026-11-07 — Erweiterungen (Zieldatei 5, 1.0-Kriterium 1)
@@ -812,6 +820,16 @@ class TrinityCore:
             is_busy_fn=self._presence_busy, turn_count_fn=lambda: self._turn_counter,
         )
         self.task_manager.add_listener(self._on_task_event)
+        # Vorschlag c (2026-11-16): Kontext Personal/Work (ADR 0001) und Workflow-Pilot (ADR 0004). Der Kontext gilt
+        # nur für Workflows (Gespräch und Stimme bleiben Personal), wird nicht gespeichert und startet als Personal.
+        self.context = "personal"
+        self.workflows = workflows.WorkflowService(
+            settings, self.task_manager,
+            research_fn=lambda topic, progress: self.web_research_agent.find_and_summarize(topic, progress, local_only=True),
+            on_change=lambda: self.broadcast(self._workflows_message()),
+            log_fn=self_optimize.log_event,
+            research_enabled=lambda: bool(getattr(self.web_research_agent, "enabled", False)),
+        )
         if self.presence.enabled:
             self.learn_agent.task_manager = self.task_manager
             self.fugu.task_manager = self.task_manager
@@ -968,6 +986,9 @@ class TrinityCore:
         # eine turn_id, das Feedback wird zur stärksten Lernquelle des Routers.
         self.feedback_buttons = bool(cfg_get(settings, "ui.feedback_buttons", False))
         self._answer_tls = threading.local()  # Beschriftung der Antwort, die DIESER Thread zuletzt erzeugte
+        # Vorschlag a (2026-11-16, Zieldatei 21.2 „History/Traces“): Modell, Schleuse, Dauer je Antwort — ohne Inhalte,
+        # nur im Speicher (ein Neustart leert die Liste), Abfrage über traces_get
+        self._answer_traces: deque = deque(maxlen=50)
         self._compress_lock = threading.Lock()   # höchstens eine Hintergrund-Kompression von HEUTE.md (2026-10-27)
         # Tagestest-Befund „latenz-kompression“ (2026-10-27, echt): alle 17 langsamen lokalen Züge (6–22 s bis zum
         # ersten Text) folgten direkt auf eine Kompression — sie belegte Ollama, als die nächste Frage kam. Jetzt wird sie
@@ -1192,6 +1213,37 @@ class TrinityCore:
         except Exception as exc:  # noqa: BLE001 — Regel 4: eine Beschriftung darf nie eine Antwort verhindern
             logger.debug("Antwort-Beschriftung fehlgeschlagen: %s", exc)
             return {}
+
+    def _record_trace(self, intent: str, result: dict, started: float, turn_id: str | None = None) -> None:
+        """Vorschlag a: ein Trace je Antwort — Zeit, Absicht, Modell, Weg, Entscheid der Datenschleuse, Dauer.
+        Nie Frage oder Antwort. Der Schleusen-Entscheid wird nur gelesen (Regel ⑦: data_gate.py bleibt unberührt):
+        eine Cloud-Antwort gibt es nur, wenn die Schleuse sie durchließ; Einzelheiten stehen in ihrem eigenen Log."""
+        try:
+            if not cfg_get(self.settings, "ui.answer_traces", True):
+                return
+            from backend.services.data_gate import DataGate
+
+            source = result.get("source")
+            cloud_model = ""
+            if isinstance(source, str) and source.startswith("cloud-"):
+                cloud_model = (self.cloud.last_usage() or {}).get("model", "")
+            label = user_messages.model_label(source, getattr(self.llm, "model", ""), cloud_model)
+            if isinstance(source, str) and source.startswith("ollama-"):
+                where, gate = "lokal", "lokal, nichts gesendet"
+            elif source == "claude" or (isinstance(source, str) and source.startswith("cloud-")):
+                where = "cloud"
+                gate = (f"durchgelassen, bereinigt nach Regel „{DataGate.policy_for(intent)}“"
+                        if cfg_get(self.settings, "data_gate.enabled", True) else "gesendet (Schleuse aus)")
+            else:
+                where, gate = "ohne", "nichts gesendet"
+                label = "Rechnung" if result.get("computed") else ("Fehlertext" if source == "fallback" else None)
+            self._answer_traces.append({
+                "at": datetime.now().strftime("%H:%M:%S"), "intent": str(intent or "chat"), "model": label,
+                "where": where, "gate": gate, "ms": round((time.monotonic() - started) * 1000),
+                **({"turn_id": turn_id} if turn_id else {}),
+            })
+        except Exception as exc:  # noqa: BLE001 — Regel 4: ein Trace darf nie eine Antwort verhindern
+            logger.debug("Antwort-Trace fehlgeschlagen: %s", exc)
 
     def _take_answer_meta(self) -> dict:
         """Holt (und leert) die Beschriftung der zuletzt in DIESEM Thread erzeugten Antwort."""
@@ -1467,6 +1519,7 @@ class TrinityCore:
         Generierung (über den Callback), nicht erst wenn diese Methode
         zurückkehrt — ein Aufrufer, der das Ergebnis danach verwirft (siehe
         `_make_stream_broadcaster` abandon_event), muss das selbst abfangen."""
+        started = time.monotonic()                          # Vorschlag a: Dauer im Antwort-Trace
         self._wake_cycle()                                  # 11.6: jede Eingabe weckt aus Standby oder Schlaf
         if task_type in ("research", "complex") and fast_local_reason(text) in (
                 "persoenlich", "pronomen", "gedaechtnis", "trinity", "lang", "anschluss"):
@@ -1574,6 +1627,7 @@ class TrinityCore:
         if self.feedback_buttons and result.get("source") != "fallback":
             meta["turn_id"] = uuid.uuid4().hex[:12]
             self._answer_tls.meta = {**(self._answer_tls.meta or {}), "turn_id": meta["turn_id"]}
+        self._record_trace(task_type, result, started, meta.get("turn_id"))
         if meta:
             self_optimize.log_interaction(text, result["text"], intent=task_type, source=result["source"], meta=meta)
         else:
@@ -2911,6 +2965,7 @@ class TrinityCore:
         Datei steckt im System-Prompt). Größere gehen durch die Datenschleuse zu Gemini (Nutzer-Entscheidung
         2026-10-27); geht das nicht, liest das lokale Modell die passenden Stellen und sagt das dazu. Bilder
         beantwortet VisionService (Gemini, Datenschleuse "bild")."""
+        started = time.monotonic()  # Vorschlag a: Dauer im Antwort-Trace
         items = self._attachments.use()
         limits = self.attachment_settings
         english = self._reply_language(text) == language.ENGLISH
@@ -2976,6 +3031,7 @@ class TrinityCore:
         if self.feedback_buttons and result.get("source") not in ("fallback", "orchestrator"):
             meta["turn_id"] = uuid.uuid4().hex[:12]
             self._answer_tls.meta = {**(self._answer_tls.meta or {}), "turn_id": meta["turn_id"]}
+        self._record_trace("vision" if "bild" in route else "document", result, started, meta.get("turn_id"))
         self_optimize.log_interaction(logged_user, result["text"], intent="default", source=result["source"], meta=meta)
         self.memory.log_message("user", logged_user)
         self._file_talk.append(str(logged_user).strip())
@@ -5159,6 +5215,54 @@ class TrinityCore:
     async def _ws_discover_get(self, ws, data) -> None:  # noqa: ARG002
         await self._reply(ws, {"type": "discover_info", "tiles": discover.tiles(self.settings)})
 
+    async def _ws_traces_get(self, ws, data) -> None:  # noqa: ARG002
+        enabled = bool(cfg_get(self.settings, "ui.answer_traces", True))
+        items = list(reversed(self._answer_traces)) if enabled else []
+        await self._reply(ws, {"type": "traces_info", "enabled": enabled, "items": items})
+
+    def _context_message(self) -> dict:
+        """Kontext und Datenraum fürs HUD — beim Work-Kontext nur der Ordnername, nie ein ganzer Pfad."""
+        base = workflows.data_dir(self.settings, self.context)
+        space = "Vault" if self.context == "personal" else (base.name if base else "nicht eingerichtet")
+        return {"type": "context_info", "context": self.context, "label": workflows.CONTEXT_LABELS[self.context],
+                "data_space": space}
+
+    def _workflows_message(self) -> dict:
+        return {"type": "workflows_info", "enabled": self.workflows.enabled, "context": self.context,
+                "items": self.workflows.snapshot()}
+
+    async def _ws_context_get(self, ws, data) -> None:  # noqa: ARG002
+        await self._reply(ws, self._context_message())
+
+    async def _ws_context_set(self, ws, data) -> None:  # noqa: ARG002
+        context = workflows.normalize_context(data.get("context"))
+        if context != self.context:
+            self.context = context
+            self_optimize.log_event("context", context=context)  # Regel 3: Kontextwechsel im Protokoll
+        self.broadcast(self._context_message())
+
+    async def _ws_workflows_get(self, ws, data) -> None:  # noqa: ARG002
+        await self._reply(ws, self._workflows_message())
+
+    async def _ws_workflow_start(self, ws, data) -> None:
+        if data.get("kind", "research") != "research":
+            await self._reply(ws, {"type": "workflow_error", "text": "Im Pilot gibt es nur den Recherche-Bericht."})
+            return
+        try:
+            item = self.workflows.start_research(data.get("topic"), self.context)
+        except ValueError as exc:
+            await self._reply(ws, {"type": "workflow_error", "text": str(exc)})
+            return
+        await self._reply(ws, {"type": "workflow_started", "item": item})
+
+    async def _ws_workflow_decide(self, ws, data) -> None:
+        if self.workflows.decide(str(data.get("id") or ""), bool(data.get("accept")), str(data.get("reason") or "")) is None:
+            await self._reply(ws, {"type": "workflow_error", "text": "Dieser Workflow wartet nicht auf eine Prüfung."})
+
+    async def _ws_workflow_cancel(self, ws, data) -> None:
+        if not self.workflows.cancel(str(data.get("id") or "")):
+            await self._reply(ws, {"type": "workflow_error", "text": "Dieser Workflow läuft nicht mehr."})
+
     async def _ws_discover_start(self, ws, data) -> None:
         tile_id = data.get("id") if isinstance(data.get("id"), str) else ""
         await self._reply(ws, {"type": "discover_started", "id": tile_id, "ok": bool(self.start_demo(tile_id))})
@@ -5818,6 +5922,22 @@ async def _service_status_loop(core: TrinityCore) -> None:
         await asyncio.sleep(25)
 
 
+async def _system_load_loop(core: TrinityCore, interval: float = 5.0) -> None:
+    """Auslastung (CPU/RAM/GPU) für die Übersicht im HUD (Vorschlag b, OE-17). Nur lokal gelesen, nur an den lokalen
+    WebSocket, nie geloggt. Abschaltbar mit ui.system_load (Regel 9). Kein Absturz bei Fehlern (Regel 4)."""
+    from backend.services import hardware
+
+    loop = asyncio.get_running_loop()
+    while True:
+        try:
+            if cfg_get(core.settings, "ui.system_load", True):
+                values = await loop.run_in_executor(None, hardware.load)
+                core.broadcast({"type": "system_load", **values})
+        except Exception as exc:  # noqa: BLE001
+            logger.debug("Auslastung übersprungen: %s", exc)
+        await asyncio.sleep(interval)
+
+
 async def _graph_state_loop(core: TrinityCore) -> None:
     """Periodischer graph_state-Broadcast für den TrinityOS-Builder-Modus im
     Haupt-HUD-Fenster (Zieldatei Block 8.3.12: "alle 5s wenn Builder offen").
@@ -6117,6 +6237,7 @@ async def main_async() -> None:
         core.wake_word.start(conversation_loop_active=False)
 
     asyncio.create_task(_service_status_loop(core))
+    asyncio.create_task(_system_load_loop(core))
     asyncio.create_task(_compress_idle_loop(core))
     if cfg_get(settings, "ollama_monitor.enabled", True):
         interval = cfg_get(settings, "ollama_monitor.interval_seconds", 60)

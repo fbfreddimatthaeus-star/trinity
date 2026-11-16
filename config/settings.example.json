@@ -156,6 +156,12 @@
     "max_links": 3,
     "real_mode_wait_seconds": 2.0
   },
+  "workflows": {
+    "enabled": true
+  },
+  "contexts": {
+    "work_dir": ""
+  },
   "learn": {
     "enabled": true,
     "default_minutes": 30,
@@ -409,7 +415,9 @@
   "ui": {
     "show_model_label": true,
     "show_token_count": true,
-    "feedback_buttons": true
+    "feedback_buttons": true,
+    "system_load": true,
+    "answer_traces": true
   },
   "attachments": {
     "enabled": true,

@@ -19,7 +19,8 @@ describe("Junior-Modus im Setup", () => {
     const withPin = logic.buildPatch({ ageGroup: "16-17", juniorPin: "4711" }, { markCompleted: false }).patch;
     assert.equal(withPin.junior.enabled, true);
     assert.match(withPin.junior.pin_hash, /^[0-9a-f]{64}$/);
-    assert.ok(!JSON.stringify(withPin).includes("4711"));
+    // Salt und Hash sind zufälliges Hex und dürfen „4711“ zufällig enthalten (~0,15 %), nur der Rest zählt
+    assert.ok(!JSON.stringify(withPin).replace(/[0-9a-f]{32,}/g, "").includes("4711"));
     assert.ok(logic.buildPatch({ ageGroup: "16-17", juniorPin: "12" }).errors.ageConfirmed);
   });
 

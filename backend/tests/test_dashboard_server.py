@@ -468,7 +468,7 @@ def test_the_dashboard_loads_nothing_from_outside():
     assert int(re.search(r'CACHE_NAME = "trinity-shell-v(\d+)"', worker).group(1)) >= 4
     css = (STATIC_DIR / "fonts" / "fonts.css").read_text(encoding="utf-8")
     files = re.findall(r"url\(\./([a-z0-9-]+\.woff2)\)", css)
-    assert len(files) == 6 and "https://" not in css         # Geist Sans + Geist Mono (Titanium Copper, 2026-11-09)
+    assert len(files) == 12 and "https://" not in css        # Geist Sans + Geist Mono (2026-11-09), Inter 400/500/600 (Nocturne, 2026-11-16)
     tc = TestClient(create_app(make_core(dashboard={"auth": {"enabled": True}})))
     assert tc.get("/fonts/fonts.css").status_code == 200
     font = tc.get(f"/fonts/{files[0]}")
@@ -476,6 +476,30 @@ def test_the_dashboard_loads_nothing_from_outside():
     for family in ("geist-sans", "geist-mono"):
         assert "Open Font License" in (STATIC_DIR / "fonts" / f"OFL-{family}.txt").read_text(encoding="utf-8")
 
+
+
+def test_the_dashboard_uses_the_workbench_layout():
+    """Vorschlag d (2026-11-16): Werkbank wie im HUD. Links Bereiche, Mitte Übersicht und Gespräch, rechts Inbox,
+    Dienste, Meldungen. Jede ID, die app.js sucht, gibt es noch; jeder Bereichs-Link zeigt auf ein vorhandenes Ziel;
+    Mobil bleibt einspaltig mit fixiertem Chat; der Service Worker lädt die neue Seite."""
+    import re
+
+    from backend.dashboard.server import STATIC_DIR
+
+    page = (STATIC_DIR / "index.html").read_text(encoding="utf-8")
+    ids = set(re.findall(r' id="([^"]+)"', page))
+    app_js = (STATIC_DIR / "app.js").read_text(encoding="utf-8")
+    assert set(re.findall(r'getElementById\("([^"]+)"\)', app_js)) <= ids
+    for region in ('<nav class="wb-nav"', '<main class="wb-center">', '<aside class="wb-side"'):
+        assert region in page
+    links = re.findall(r'<a href="#([^"]+)"', page)
+    assert len(links) == 5 and set(links) <= ids
+    side = page[page.index('<aside class="wb-side"'):page.index("</aside>")]
+    assert all(f'id="{x}"' in side for x in ("approvals-card", "services-card", "alerts-card"))
+    mobile = page[page.index("@media (max-width: 720px)"):]
+    assert "#workbench { grid-template-columns: 1fr; }" in mobile and "#chat-card { position: fixed;" in mobile
+    worker = (STATIC_DIR / "service-worker.js").read_text(encoding="utf-8")
+    assert int(re.search(r'CACHE_NAME = "trinity-shell-v(\d+)"', worker).group(1)) >= 6
 
 def test_an_open_status_websocket_closes_once_the_session_ends(monkeypatch):
     """Sicherheitsprüfung 2026-10-28: nach Abmelden oder Ablauf der Sitzung darf ein offener Status-WebSocket keine

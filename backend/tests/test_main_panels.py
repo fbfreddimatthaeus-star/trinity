@@ -282,3 +282,97 @@ def test_diagnostics_open_only_opens_the_bundle_folder():
     reply = ask(core, {"type": "diagnostics_open", "path": "C:\\Windows\\System32\\calc.exe"})[0]
     assert reply == {"type": "diagnostics_opened", "ok": True}
     core.control_service.open_file.assert_called_once_with(str(diagnostics_service.OUTPUT_DIR))
+
+
+# ---- Vorschlag a (2026-11-16): Antwort-Traces im Bereich Verlauf ----
+def _answered_core(**overrides):
+    core = make_core(**overrides)
+    core.memory.get_context = MagicMock(return_value={"combined": "IDENTITÄT"})
+    core.router = MagicMock()
+    core.router.skill_context_for.return_value = ""
+    core.router.ask.return_value = {"text": "Geheime Antwort über Kaffee", "source": "ollama-qwen2.5:7b"}
+    return core
+
+
+def test_traces_get_lists_model_gate_and_duration_but_never_the_content():
+    core = _answered_core()
+    core.handle_user_text("Was weißt du über meinen Kaffee?")
+    reply = ask(core, {"type": "traces_get"})[0]
+    assert reply["type"] == "traces_info" and reply["enabled"] is True
+    trace = reply["items"][0]
+    assert trace["model"] == "qwen2.5:7b · lokal" and trace["where"] == "lokal"
+    assert trace["gate"] == "lokal, nichts gesendet"
+    assert isinstance(trace["ms"], int) and trace["ms"] >= 0 and len(trace["at"]) == 8
+    assert "Kaffee" not in json.dumps(reply)
+
+
+def test_traces_for_cloud_answers_name_the_gate_rule_read_only():
+    core = _answered_core()
+    core._record_trace("research", {"source": "cloud-groq"}, 0.0)
+    trace = ask(core, {"type": "traces_get"})[0]["items"][0]
+    from backend.services.data_gate import DataGate
+
+    assert trace["where"] == "cloud" and trace["gate"].startswith("durchgelassen")
+    assert DataGate.policy_for("research") in trace["gate"]
+
+
+def test_traces_keep_the_newest_fifty_and_can_be_switched_off():
+    core = _answered_core()
+    for _ in range(60):
+        core._record_trace("chat", {"source": "fallback"}, 0.0)
+    items = ask(core, {"type": "traces_get"})[0]["items"]
+    assert len(items) == 50 and items[0]["model"] == "Fehlertext" and items[0]["where"] == "ohne"
+    off = _answered_core(ui={"answer_traces": False})
+    off.handle_user_text("Hallo du")
+    reply = ask(off, {"type": "traces_get"})[0]
+    assert reply["enabled"] is False and reply["items"] == []
+    assert not off._answer_traces
+
+
+
+# Vorschlag c (2026-11-16): Kontext Personal/Work (ADR 0001) und Workflow-Pilot (ADR 0004).
+def test_context_starts_personal_and_work_shows_only_the_folder_name(tmp_path):
+    core = make_core(tmp_path, contexts={"work_dir": str(tmp_path / "geheim" / "arbeit")})
+    assert ask(core, {"type": "context_get"}) == [
+        {"type": "context_info", "context": "personal", "label": "Personal", "data_space": "Vault"}]
+    assert ask(core, {"type": "context_set", "context": "work"}) == []
+    sent = core.broadcast.call_args.args[0]
+    assert sent == {"type": "context_info", "context": "work", "label": "Work", "data_space": "arbeit"}
+    assert core.context == "work"
+    ask(core, {"type": "context_set", "context": "irgendwas"})
+    assert core.context == "personal", "Unbekanntes fällt auf Personal zurück"
+
+
+def test_workflows_get_and_start_refusals_answer_with_a_sentence(tmp_path):
+    core = make_core(tmp_path)
+    info = ask(core, {"type": "workflows_get"})[0]
+    assert info == {"type": "workflows_info", "enabled": True, "context": "personal", "items": []}
+    assert ask(core, {"type": "workflow_start", "kind": "mail", "topic": "x"}) == [
+        {"type": "workflow_error", "text": "Im Pilot gibt es nur den Recherche-Bericht."}]
+    reply = ask(core, {"type": "workflow_start", "kind": "research", "topic": "Wärmepumpen"})[0]
+    assert reply["type"] == "workflow_error" and "Web-Recherche ist aus" in reply["text"]
+    assert ask(core, {"type": "workflow_decide", "id": "nix", "accept": True}) == [
+        {"type": "workflow_error", "text": "Dieser Workflow wartet nicht auf eine Prüfung."}]
+    assert ask(core, {"type": "workflow_cancel", "id": "nix"}) == [
+        {"type": "workflow_error", "text": "Dieser Workflow läuft nicht mehr."}]
+
+
+def test_workflow_start_runs_local_research_in_the_active_context(tmp_path):
+    core = make_core(tmp_path, contexts={"work_dir": str(tmp_path / "arbeit")})
+    core.web_research_agent.enabled = True
+    core.web_research_agent.find_and_summarize = MagicMock(return_value={
+        "summary": "Kurz.", "model": "local:qwen2.5:7b", "sources": [{"title": "A", "url": "https://example.org/a"}]})
+    ask(core, {"type": "context_set", "context": "work"})
+    reply = ask(core, {"type": "workflow_start", "kind": "research", "topic": "Marktüberblick"})[0]
+    assert reply["type"] == "workflow_started" and reply["item"]["context"] == "work"
+    task_id = core.workflows._items[reply["item"]["id"]]["task_id"]
+    assert core.task_manager.wait(task_id, 5) is not None
+    assert core.web_research_agent.find_and_summarize.call_args.kwargs == {"local_only": True}
+    item = ask(core, {"type": "workflows_get"})[0]["items"][0]
+    assert item["status"] == "review" and item["report"].startswith("Workflows/")
+    assert list((tmp_path / "arbeit" / "Workflows").glob("*.md"))
+    assert not (tmp_path / "vault" / "Workflows").exists()
+    broadcasts = [c.args[0] for c in core.broadcast.call_args_list if c.args[0].get("type") == "workflows_info"]
+    assert broadcasts and broadcasts[-1]["items"][0]["status"] == "review"
+    ask(core, {"type": "workflow_decide", "id": item["id"], "accept": True})
+    assert ask(core, {"type": "workflows_get"})[0]["items"][0]["status"] == "completed"

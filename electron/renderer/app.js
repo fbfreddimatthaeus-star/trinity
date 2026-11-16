@@ -178,6 +178,7 @@
       button.addEventListener("click", () => {
         el.querySelectorAll("button").forEach((b) => { b.disabled = true; });
         send({ type: choice.type, id: choice.id, approve: choice.approve === true });
+        if (code) inbox?.remove(`notice:${code}`); // entschieden: das Backend hebt die Rückfrage nicht eigens auf
       });
       el.appendChild(button);
     }
@@ -492,6 +493,55 @@
     }
   }
   sendBtn.addEventListener("click", sendText);
+  // Inbox (HUD Nocturne, Schritt H4): sammelt Offenes aus den WS-Nachrichten; Öffnen führt an den Ort der Entscheidung.
+  function openInboxItem(open) {
+    if (open.notice) {
+      const bubble = [...transcript.children].find((el) => el.dataset && el.dataset.notice === open.notice);
+      bubble?.scrollIntoView({ block: "center" });
+      bubble?.querySelector("button:not(:disabled)")?.focus();
+    } else if (open.panel) {
+      panels?.openPanel(open.panel, { focus: true });
+    } else if (open.task) {
+      taskHandlers.onOpen(open.task);
+    } else if (open.sec) {
+      const sec = document.querySelector(`.rr-sec[data-sec="${open.sec}"]`);
+      sec?.classList.remove("collapsed");
+      sec?.scrollIntoView({ block: "nearest" });
+    }
+  }
+  const inbox = window.TrinityInbox?.create(document.getElementById("rr-inbox"), {
+    countEl: document.getElementById("rr-count-inbox"), onOpen: openInboxItem,
+  });
+  // Kontext-Leiste (HUD Nocturne H3, echt seit Vorschlag c): Klick -> context_set, das Backend bestätigt mit
+  // context_info. Startet Personal, Work sperrt die Eingabe (Gespräche nur im Personal-Kontext).
+  const contextBar = window.TrinityContext?.create({
+    bar: document.getElementById("ctx-bar"), panel: document.getElementById("panel"),
+    band: document.getElementById("ctx-band"), input: textInput, sendBtn,
+    onChange: (ctx) => inbox?.setContext(ctx),
+    onSwitch: (ctx) => send({ type: "context_set", context: ctx }),
+  });
+  // Befehlspalette (HUD Nocturne, Schritt H5): Strg+K. Bereiche und Panels = Knöpfe der linken Leiste, dazu Aktionen.
+  function showInbox() {
+    const hud = document.getElementById("panel");
+    if (hud?.classList.contains("side-r-compact") && !hud.classList.contains("rr-open")) document.getElementById("rr-toggle")?.click();
+    openInboxItem({ sec: "inbox" });
+  }
+  window.TrinityPalette?.create({
+    dialog: document.getElementById("cmdk"), input: document.getElementById("cmdk-input"),
+    list: document.getElementById("cmdk-list"), opener: document.getElementById("cmdk-btn"),
+    entries: () => [
+      ...window.TrinityPalette.railEntries(document.getElementById("rail-left")),
+      { group: "Aktionen", label: "Kontext wechseln (Personal / Work)", keywords: "privat arbeit", run: () => contextBar?.toggle() },
+      // im Build ist die Gesprächsansicht ausgeblendet (nicht fokussierbar): erst zurück auf Stage
+      { group: "Aktionen", label: "Eingabe fokussieren", keywords: "chat schreiben nachricht", run: () => {
+        if (document.getElementById("panel").classList.contains("builder-active")) document.getElementById("mode-core-btn")?.click();
+        textInput.focus();
+      } },
+      { group: "Aktionen", label: "Inbox zeigen", keywords: "offen freigabe frage", run: showInbox },
+      { group: "Aktionen", label: "Stage", keywords: "core ansicht", run: () => document.getElementById("mode-core-btn")?.click() },
+      { group: "Aktionen", label: "Build", keywords: "builder layout", run: () => document.getElementById("builder-link")?.click() },
+    ],
+  });
   // Enter sendet, Shift+Enter macht eine neue Zeile (die Eingabe ist ein mitwachsendes Textfeld)
   textInput.addEventListener("keydown", (e) => {
     if (e.key === "Enter" && !e.shiftKey && !e.isComposing) {
@@ -735,6 +785,8 @@
       // (Ollama down, Modell fehlt, ...), falls das HUD später als sie kam.
       send({ type: "hud_ready" });
       send({ type: "workspace_ready" }); // E.6: eigene Projektionen (ohne Fremdinhalt) auch im Workspace
+      send({ type: "context_get" }); // Vorschlag c: Kontext des Backends (nach Neustart wieder Personal)
+      send({ type: "workflows_get" }); // offene Workflows für die Inbox
       panels?.onConnected(); // offenes Panel holt nach (Wieder-)Verbinden frische Daten
     };
 
@@ -757,6 +809,8 @@
       }
       connection.onMessage();
       panels?.handleMessage(data);
+      inbox?.onMessage(data);
+      if (data.type === "context_info") contextBar?.apply(data.context);
       if (data.type === "state") {
         setState(data.state);
       } else if (data.type === "message") {
@@ -779,6 +833,8 @@
       } else if (data.type === "graph_state") {
         window.TrinityBuilder?.handleGraphState(data);
         hud?.onGraphState(data);
+      } else if (data.type === "system_load") {
+        hud?.onSystemLoad(data);
       } else if (data.type === "image") {
         appendImageMessage(data.data_url, data.prompt);
       } else if (data.type === "system_notice") {

@@ -13,7 +13,8 @@ Die Lizenztexte der Python-Pakete liegen in deren `*.dist-info`-Ordnern, die von
 | Python 3.11 | vom Nutzer installiert | kopiert | mitgeliefert (eigenes Python im Programmordner) | PSF-2.0 |
 | Electron 44 mit Chromium | `npm install` | kopiert | mitgeliefert | MIT; Chromium: BSD-3-Clause und weitere (`LICENSES.chromium.html`) |
 | Python-Pakete (Liste unten) | `pip install` | kopiert (die ganze venv) | mitgeliefert (nur Kern aus `requirements.txt`, Versionen wie getestet) | siehe unten |
-| Schriften Geist und Geist Mono (Vercel) | im Repository | kopiert | mitgeliefert | SIL Open Font License 1.1 (`OFL-*.txt` neben den Dateien) |
+| Schriften Geist und Geist Mono (Vercel), Inter (The Inter Project Authors, seit 16.11., aus `@fontsource/inter` 5.3.0) | im Repository | kopiert | mitgeliefert | SIL Open Font License 1.1 (`OFL-*.txt` neben den Dateien) |
+| Icons der linken Seitenleiste: Phosphor Icons 2.1.1 (Regular, seit 16.11., aus `@phosphor-icons/core`) | im Repository (als Inline-SVG in `electron/renderer/index.html`) | kopiert | mitgeliefert | MIT (`electron/renderer/LICENSE-phosphor.txt`) |
 | Ollama | vom Nutzer installiert | nicht enthalten | Knopf im Einrichtungsassistenten (offizieller Installer) | MIT |
 | Sprachmodelle in Ollama (`qwen2.5:7b`, `llama3.1:8b`) | Knopf im Setup bzw. `ollama pull` | nicht enthalten | Knopf im Einrichtungsassistenten | siehe Modelle |
 | Spracherkennung faster-whisper (Modell `medium` von Systran) | Download beim ersten Start (Hugging Face) | kopiert | mitgeliefert (`medium` und `small` fürs Wake-Word) | MIT |

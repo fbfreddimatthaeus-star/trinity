@@ -114,7 +114,7 @@ class WebResearchAgent:
             return None
         return self.memory_service.save_research(topic, content, source_urls=source_urls)
 
-    def _summarize(self, topic: str, raw_findings: str) -> str:
+    def _summarize(self, topic: str, raw_findings: str, local_only: bool = False, meta: dict | None = None) -> str:
         """Auftrag Schritt 4 ("Erkenntnisse zusammenfassen") — ein kurzer,
         eigener LLM-Aufruf statt die rohen Vision-Beschreibungen 1:1
         weiterzureichen. Ohne model_router (z.B. ältere Tests/Aufrufer)
@@ -131,7 +131,10 @@ class WebResearchAgent:
                 "Du fasst Web-Recherche-Ergebnisse präzise und knapp auf Deutsch zusammen.",
                 [{"role": "user", "content": prompt}],
                 task_type="chat",
+                local_only=local_only,
             )
+            if meta is not None:
+                meta["model"] = result.get("source") or ""
             return (result.get("text") or "").strip() or raw_findings
         except Exception as exc:  # noqa: BLE001 — Regel 4: eine Zusammenfassung darf die Recherche nie zum Absturz bringen
             logger.warning("Zusammenfassung der Recherche fehlgeschlagen: %s", exc)
@@ -175,8 +178,10 @@ class WebResearchAgent:
         if progress is not None:
             progress(label, fraction)
 
-    def _research_text_sources(self, topic: str, progress=None) -> str | None:
-        """Wikipedia/DuckDuckGo als Text — Antwort samt Vault-Notiz, oder None (dann der Google-Weg)."""
+    def find_and_summarize(self, topic: str, progress=None, local_only: bool = False) -> dict | None:
+        """Wikipedia/DuckDuckGo als Text suchen und zusammenfassen, OHNE etwas zu speichern (Workflow-Pilot:
+        ein Work-Ergebnis darf nie in den privaten Vault). {"summary", "raw", "sources": [{"title", "url"}],
+        "model"} oder None, wenn es keine passende Quelle gibt."""
         if self.web_search is None:
             return None
         query, core = search_terms(topic)
@@ -195,7 +200,17 @@ class WebResearchAgent:
             return None
         raw = "\n\n".join(f"## {s['title']} ({s['url']})\n{str(s['text'])[:SOURCE_CHARS]}" for s in sources)
         self._step(progress, f"{len(sources)} Quelle{'n' if len(sources) != 1 else ''} gefunden — fasse zusammen", 0.5)
-        summary = self._summarize(topic, raw)
+        meta: dict = {}
+        summary = self._summarize(topic, raw, local_only=local_only, meta=meta)
+        return {"summary": summary, "raw": raw, "model": meta.get("model", ""),
+                "sources": [{"title": s["title"], "url": s["url"]} for s in sources]}
+
+    def _research_text_sources(self, topic: str, progress=None) -> str | None:
+        """Wikipedia/DuckDuckGo als Text — Antwort samt Vault-Notiz, oder None (dann der Google-Weg)."""
+        found = self.find_and_summarize(topic, progress)
+        if found is None:
+            return None
+        summary, raw, sources = found["summary"], found["raw"], found["sources"]
         urls = [s["url"] for s in sources]
         self._step(progress, "Speichere im Vault", 0.9)
         saved_path = self.save_to_vault(topic, f"## Zusammenfassung\n{summary}\n\n## Quellen im Detail\n{raw}",

@@ -72,10 +72,10 @@ describe("index.html — CSP: Fonts liegen lokal, das HUD lädt nichts von auße
       assert.match(u, /^\.\/[a-z0-9-]+\.woff2$/, `nur lokale Dateien: ${u}`);
       assert.ok(fs.existsSync(path.join(fontsDir, u)), `fehlt: ${u}`);
     }
-    for (const family of ["Geist Sans", "Geist Mono"]) {          // Titanium Copper (2026-11-09)
+    for (const family of ["Geist Sans", "Geist Mono", "Inter"]) { // Titanium Copper (2026-11-09), Inter seit Nocturne (2026-11-16)
       assert.ok(css.includes(`font-family: '${family}'`), family);
     }
-    for (const name of ["geist-sans", "geist-mono"]) {
+    for (const name of ["geist-sans", "geist-mono", "inter"]) {
       assert.match(fs.readFileSync(path.join(fontsDir, `OFL-${name}.txt`), "utf-8"), /Open Font License/);
     }
   });

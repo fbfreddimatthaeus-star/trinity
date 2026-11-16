@@ -17,7 +17,8 @@
   else root.TrinityCore = api;
 })(typeof self !== "undefined" ? self : this, function () {
   const TAU = Math.PI * 2;
-  const COLORS = { ivory: [236, 232, 225], copper: [198, 141, 97], titan: [113, 109, 102] };
+  // Namen aus Titanium Copper, Werte seit 2026-11-16 Nocturne: ivory = Text, copper = Akzent, titan = Faint
+  const COLORS = { ivory: [233, 233, 237], copper: [145, 132, 217], titan: [110, 114, 135] };
   const ROTATION_S = 90;                 // ambient.rotate: eine Umdrehung in 90 s
   const SIGNAL_MS = 14000;               // ambient.signal: Kupferimpuls entlang der Struktur
   const SETTLE_MS = 400;                 // motion.core: zurück in die Ruhe
