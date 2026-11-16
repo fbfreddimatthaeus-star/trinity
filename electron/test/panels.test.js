@@ -65,7 +65,7 @@ describe("index.html — jeder Rail-Button öffnet ein Panel", () => {
   it("lädt die Panel-Skripte nach builder-view.js und vor app.js", () => {
     const at = (src) => html.indexOf(`src="${src}"`);
     assert.ok(at("builder-view.js") < at("panels.js"));
-    for (const f of ["panel-models.js", "panel-connect.js", "panel-skills.js", "panel-goals.js", "panel-wallet.js", "panel-sleep.js", "panel-extensions.js", "panel-languages.js", "panel-junior.js", "panel-traces.js"]) {
+    for (const f of ["panel-models.js", "panel-connect.js", "panel-skills.js", "panel-goals.js", "panel-wallet.js", "panel-sleep.js", "panel-extensions.js", "panel-languages.js", "panel-junior.js", "panel-traces.js", "panel-workflows.js"]) {
       assert.ok(at("panels.js") < at(f) && at(f) < at("app.js"), f);
     }
   });
@@ -88,7 +88,7 @@ describe("Panels — Sicherheits- und Stil-Disziplin", () => {
 
   it("jeder in panel-*.js benutzte P.<helfer> wird von panels.js exportiert", () => {
     const exported = panelSources["renderer/panels.js"].match(/window\.TrinityPanels = \{([^}]+)\}/)[1].split(",").map((s) => s.trim());
-    for (const file of ["renderer/panel-models.js", "renderer/panel-connect.js", "renderer/panel-skills.js", "renderer/panel-goals.js", "renderer/panel-wallet.js", "renderer/panel-sleep.js", "renderer/panel-extensions.js", "renderer/panel-languages.js", "renderer/panel-junior.js", "renderer/panel-traces.js"]) {
+    for (const file of ["renderer/panel-models.js", "renderer/panel-connect.js", "renderer/panel-skills.js", "renderer/panel-goals.js", "renderer/panel-wallet.js", "renderer/panel-sleep.js", "renderer/panel-extensions.js", "renderer/panel-languages.js", "renderer/panel-junior.js", "renderer/panel-traces.js", "renderer/panel-workflows.js"]) {
       const used = new Set([...panelSources[file].matchAll(/\bP\.([a-zA-Z]+)\b/g)].map((m) => m[1]));
       for (const name of used) assert.ok(exported.includes(name), `${file} nutzt P.${name}, panels.js exportiert es nicht`);
     }
@@ -338,5 +338,29 @@ describe("Antwort-Traces (Vorschlag a, 2026-11-16)", () => {
   it("zeigt nur Zeit, Absicht, Modell, Schleuse und Dauer — nie Frage oder Antwort", () => {
     for (const field of ["t.at", "t.intent", "t.model", "t.gate", "t.ms", "t.where"]) assert.ok(src.includes(field), field);
     assert.doesNotMatch(src, /t\.(text|question|answer|content|prompt)\b/);
+  });
+});
+
+describe("Workflow-Pilot (Vorschlag c, 2026-11-16)", () => {
+  const src = panelSources["renderer/panel-workflows.js"];
+
+  it("holt die Liste beim Öffnen, hört auf Liste, Start, Fehler und Kontext", () => {
+    assert.match(src, /register\("workflows"/);
+    assert.match(src, /messages: \["workflows_info", "workflow_started", "workflow_error", "context_info"\]/);
+    assert.match(src, /open\(ctx\) \{[\s\S]*ctx\.send\(\{ type: "workflows_get" \}\);/);
+    assert.doesNotMatch(src, /GEPLANT|Kommt bald|comingSoon/);
+  });
+
+  it("startet nur den Recherche-Bericht und entscheidet nur über workflow_decide/workflow_cancel", () => {
+    assert.match(src, /ctx\.send\(\{ type: "workflow_start", kind: "research", topic \}\)/);
+    assert.match(src, /type: "workflow_decide", id: item\.id, accept: true \}/);
+    assert.match(src, /type: "workflow_decide", id: item\.id, accept: false, reason: reason\.value \}/);
+    assert.match(src, /type: "workflow_cancel", id: item\.id \}/);
+    assert.match(src, /if \(item\.status === "review"\)/, "Annehmen/Zurückweisen nur im Status review");
+  });
+
+  it("zeigt nur die Workflows des aktiven Kontexts", () => {
+    assert.match(src, /items\.filter\(\(i\) => i\.context === ctxName\)/);
+    assert.match(src, /ctxName = data\.context === "work" \? "work" : "personal"/);
   });
 });

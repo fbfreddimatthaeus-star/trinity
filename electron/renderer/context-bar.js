@@ -8,12 +8,13 @@
 })(typeof self !== "undefined" ? self : this, function () {
   "use strict";
   // HUD Nocturne (2026-11-16, Schritt H3): Kontext-Leiste Personal | Work nach Zieldatei v6.0 24.2 (Kontext
-  // eindeutig sichtbar). Einen echten Work-Kontext gibt es noch nicht (ADR 0001, Vorschlag): Work ist nur eine
-  // Vorschau. Der Zustand lebt nur im Renderer, startet immer als Personal, wird nicht gespeichert und nie ans
-  // Backend geschickt. In Work ist die Eingabe gesperrt, damit nichts so aussieht, als liefe es im Work-Kontext.
+  // eindeutig sichtbar). Seit Vorschlag c (2026-11-16) ist Work echt, aber nur für Workflows (ADR 0001): ein Klick
+  // meldet den Wechsel ans Backend (onSwitch -> context_set), das Backend bestätigt mit context_info (apply, still).
+  // Der Kontext wird nicht gespeichert und startet als Personal. Gespräch und Stimme laufen nur im Personal-Kontext,
+  // darum ist in Work die Eingabe gesperrt.
   const LOCK_HINT = "Gespräche laufen nur im Personal-Kontext";
 
-  function create({ bar, panel, band, input, sendBtn, onChange } = {}) {
+  function create({ bar, panel, band, input, sendBtn, onChange, onSwitch } = {}) {
     let ctx = "personal";
     const buttons = bar ? [...bar.querySelectorAll("[data-ctx]")] : [];
     const placeholder = input ? input.placeholder : "";
@@ -33,9 +34,21 @@
       return ctx;
     }
 
-    for (const b of buttons) b.addEventListener("click", () => set(b.dataset.ctx));
+    // Nutzerwechsel: anzeigen und ans Backend melden; apply() übernimmt nur die Bestätigung des Backends
+    function choose(next) {
+      const now = set(next);
+      onSwitch?.(now);
+      return now;
+    }
+
+    for (const b of buttons) b.addEventListener("click", () => choose(b.dataset.ctx));
     set("personal");
-    return { get: () => ctx, set, toggle: () => set(ctx === "work" ? "personal" : "work") };
+    return {
+      get: () => ctx,
+      set: choose,
+      apply: (next) => (next === ctx ? ctx : set(next)),
+      toggle: () => choose(ctx === "work" ? "personal" : "work"),
+    };
   }
 
   return { create, LOCK_HINT };

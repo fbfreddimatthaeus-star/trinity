@@ -1,7 +1,7 @@
 "use strict";
 
-// Inbox (HUD Nocturne, 2026-11-16, Schritt H4): sammelt Offenes aus den WS-Nachrichten, hat keine eigenen
-// Ja/Nein-Knöpfe und zeigt im Work-Kontext nur feste Mock-Einträge ohne Aktion.
+// Inbox (HUD Nocturne, 2026-11-16, Schritt H4): sammelt Offenes aus den WS-Nachrichten und hat keine eigenen
+// Ja/Nein-Knöpfe. Seit Vorschlag c tragen Workflows ihren Kontext; die Inbox zeigt nur den aktiven.
 
 const { describe, it } = require("node:test");
 const assert = require("node:assert/strict");
@@ -118,25 +118,53 @@ describe("Inbox — Nachrichten zu Einträgen", () => {
   });
 });
 
-describe("Inbox — Work-Kontext ist nur Vorschau", () => {
-  it("Work zeigt nur die Mock-Liste ohne Knöpfe, Personal danach wieder die echten Einträge", () => {
-    const { inbox, root, countEl } = setup();
-    inbox.onMessage(NOTICE);
-    inbox.setContext("work");
-    assert.equal(texts(root)[0], "Work · Mock");
-    assert.equal(rows(root).length, Inbox.WORK_MOCK.length);
-    for (const r of rows(root)) {
-      assert.equal(r.tagName, "DIV", "Mock-Einträge sind keine Knöpfe");
-      assert.match(r.className, /mock/);
-      assert.ok(texts(r).includes("Mock"));
-    }
-    assert.equal(countEl.classList.contains("hot"), false);
-    inbox.setContext("personal");
-    assert.deepEqual(texts(rows(root)[0]), ["Freigabe", NOTICE.text]);
+describe("Inbox — Workflows je Kontext (Vorschlag c)", () => {
+  const WF = {
+    type: "workflows_info", context: "personal", items: [
+      { id: "a1", context: "work", status: "review", title: "Marktüberblick", reason: "" },
+      { id: "b2", context: "personal", status: "blocked", title: "Urlaub", reason: "Keine passende Quelle gefunden." },
+      { id: "c3", context: "work", status: "in_progress", title: "läuft noch", reason: "" },
+      { id: "d4", context: "work", status: "completed", title: "fertig", reason: "" },
+    ],
+  };
+
+  it("review wird Freigabe, blocked wird Blockiert mit Grund; Laufendes und Fertiges bleibt draußen", () => {
+    const { inbox } = setup();
+    inbox.onMessage(WF);
+    assert.deepEqual(inbox.items().map((i) => [i.id, i.kind, i.ctx, i.open.panel]),
+      [["wf:a1", "approval", "work", "workflows"], ["wf:b2", "blocker", "personal", "workflows"]]);
+    assert.equal(inbox.items()[1].title, "Blockiert: Urlaub — Keine passende Quelle gefunden.");
   });
 
-  it("Mock-Einträge enthalten keine Mail-Adressen oder Links", () => {
-    for (const m of Inbox.WORK_MOCK) assert.doesNotMatch(m.title, /@|https?:/);
+  it("jeder Kontext zeigt nur seine Einträge, Kopf Privat bzw. Work", () => {
+    const { inbox, root, countEl } = setup();
+    inbox.onMessage(NOTICE);
+    inbox.onMessage(WF);
+    assert.equal(texts(root)[0], "Privat");
+    assert.deepEqual(rows(root).map((r) => texts(r)[1]), [NOTICE.text, "Blockiert: Urlaub — Keine passende Quelle gefunden."]);
+    inbox.setContext("work");
+    assert.equal(texts(root)[0], "Work");
+    assert.deepEqual(rows(root).map((r) => texts(r)[1]), ["Prüfen: Marktüberblick"]);
+    assert.equal(countEl.textContent, "1");
+    assert.equal(countEl.classList.contains("hot"), true);
+  });
+
+  it("eine neue Liste ersetzt die alten Workflow-Einträge", () => {
+    const { inbox } = setup();
+    inbox.onMessage(WF);
+    inbox.onMessage({ type: "workflows_info", items: [] });
+    assert.equal(inbox.items().length, 0);
+  });
+
+  it("die Hintergrund-Aufgabe eines Workflows erscheint nicht doppelt", () => {
+    const { inbox } = setup();
+    inbox.onMessage({ type: "task_update", tasks: [{ task_id: "t1", status: "paused", description: "Recherche-Bericht: x", workflow: "a1" }] });
+    assert.equal(inbox.items().length, 0);
+  });
+
+  it("es gibt keine Mock-Liste mehr", () => {
+    assert.equal(Inbox.WORK_MOCK, undefined);
+    assert.doesNotMatch(src, /mock/i);
   });
 });
 

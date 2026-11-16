@@ -138,6 +138,8 @@ class TaskStatus:
             "pausable": self.pausable and self.active,
             "error": self.error[:200],
         }
+        if self.meta.get("workflow_id"):  # Workflow-Pilot: die Inbox zeigt den Workflow, nicht die Aufgabe doppelt
+            data["workflow"] = self.meta["workflow_id"]
         if with_updates:
             data["updates"] = [u.to_public() for u in self.updates[-20:]]
         return data

@@ -512,11 +512,13 @@
   const inbox = window.TrinityInbox?.create(document.getElementById("rr-inbox"), {
     countEl: document.getElementById("rr-count-inbox"), onOpen: openInboxItem,
   });
-  // Kontext-Leiste (HUD Nocturne, Schritt H3): nur im Renderer, startet Personal, Work sperrt die Eingabe.
+  // Kontext-Leiste (HUD Nocturne H3, echt seit Vorschlag c): Klick -> context_set, das Backend bestätigt mit
+  // context_info. Startet Personal, Work sperrt die Eingabe (Gespräche nur im Personal-Kontext).
   const contextBar = window.TrinityContext?.create({
     bar: document.getElementById("ctx-bar"), panel: document.getElementById("panel"),
     band: document.getElementById("ctx-band"), input: textInput, sendBtn,
     onChange: (ctx) => inbox?.setContext(ctx),
+    onSwitch: (ctx) => send({ type: "context_set", context: ctx }),
   });
   // Befehlspalette (HUD Nocturne, Schritt H5): Strg+K. Bereiche und Panels = Knöpfe der linken Leiste, dazu Aktionen.
   function showInbox() {
@@ -783,6 +785,8 @@
       // (Ollama down, Modell fehlt, ...), falls das HUD später als sie kam.
       send({ type: "hud_ready" });
       send({ type: "workspace_ready" }); // E.6: eigene Projektionen (ohne Fremdinhalt) auch im Workspace
+      send({ type: "context_get" }); // Vorschlag c: Kontext des Backends (nach Neustart wieder Personal)
+      send({ type: "workflows_get" }); // offene Workflows für die Inbox
       panels?.onConnected(); // offenes Panel holt nach (Wieder-)Verbinden frische Daten
     };
 
@@ -806,6 +810,7 @@
       connection.onMessage();
       panels?.handleMessage(data);
       inbox?.onMessage(data);
+      if (data.type === "context_info") contextBar?.apply(data.context);
       if (data.type === "state") {
         setState(data.state);
       } else if (data.type === "message") {

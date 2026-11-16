@@ -56,6 +56,7 @@ from backend.services import (dev_mode, discover, front_door, keystore, layout_p
 from backend.services import attachments as file_attachments
 from backend.services import audio_mute, card_pay, crypto_pay, day_cycle, provider_tests, sleep_review, wallet_panel
 from backend.services import notice_store
+from backend.services import workflows
 from backend.services import contacts_service
 from backend.services import payments as payments_service
 from backend.services.colibri_service import ColibriService
@@ -382,6 +383,12 @@ PANEL_WS_HANDLERS = {
     "chain_set": "_ws_chain_set",
     "discover_get": "_ws_discover_get",
     "traces_get": "_ws_traces_get",               # Vorschlag a (2026-11-16): Antwort-Traces im Bereich Verlauf
+    "context_get": "_ws_context_get",             # Vorschlag c (2026-11-16): Kontext Personal/Work (ADR 0001)
+    "context_set": "_ws_context_set",
+    "workflows_get": "_ws_workflows_get",         # Vorschlag c: Workflow-Pilot Recherche-Bericht (ADR 0004)
+    "workflow_start": "_ws_workflow_start",
+    "workflow_decide": "_ws_workflow_decide",
+    "workflow_cancel": "_ws_workflow_cancel",
     "discover_start": "_ws_discover_start",
     "ollama_install": "_ws_ollama_install",
     # 2026-11-07 — Erweiterungen (Zieldatei 5, 1.0-Kriterium 1)
@@ -813,6 +820,16 @@ class TrinityCore:
             is_busy_fn=self._presence_busy, turn_count_fn=lambda: self._turn_counter,
         )
         self.task_manager.add_listener(self._on_task_event)
+        # Vorschlag c (2026-11-16): Kontext Personal/Work (ADR 0001) und Workflow-Pilot (ADR 0004). Der Kontext gilt
+        # nur für Workflows (Gespräch und Stimme bleiben Personal), wird nicht gespeichert und startet als Personal.
+        self.context = "personal"
+        self.workflows = workflows.WorkflowService(
+            settings, self.task_manager,
+            research_fn=lambda topic, progress: self.web_research_agent.find_and_summarize(topic, progress, local_only=True),
+            on_change=lambda: self.broadcast(self._workflows_message()),
+            log_fn=self_optimize.log_event,
+            research_enabled=lambda: bool(getattr(self.web_research_agent, "enabled", False)),
+        )
         if self.presence.enabled:
             self.learn_agent.task_manager = self.task_manager
             self.fugu.task_manager = self.task_manager
@@ -5202,6 +5219,49 @@ class TrinityCore:
         enabled = bool(cfg_get(self.settings, "ui.answer_traces", True))
         items = list(reversed(self._answer_traces)) if enabled else []
         await self._reply(ws, {"type": "traces_info", "enabled": enabled, "items": items})
+
+    def _context_message(self) -> dict:
+        """Kontext und Datenraum fürs HUD — beim Work-Kontext nur der Ordnername, nie ein ganzer Pfad."""
+        base = workflows.data_dir(self.settings, self.context)
+        space = "Vault" if self.context == "personal" else (base.name if base else "nicht eingerichtet")
+        return {"type": "context_info", "context": self.context, "label": workflows.CONTEXT_LABELS[self.context],
+                "data_space": space}
+
+    def _workflows_message(self) -> dict:
+        return {"type": "workflows_info", "enabled": self.workflows.enabled, "context": self.context,
+                "items": self.workflows.snapshot()}
+
+    async def _ws_context_get(self, ws, data) -> None:  # noqa: ARG002
+        await self._reply(ws, self._context_message())
+
+    async def _ws_context_set(self, ws, data) -> None:  # noqa: ARG002
+        context = workflows.normalize_context(data.get("context"))
+        if context != self.context:
+            self.context = context
+            self_optimize.log_event("context", context=context)  # Regel 3: Kontextwechsel im Protokoll
+        self.broadcast(self._context_message())
+
+    async def _ws_workflows_get(self, ws, data) -> None:  # noqa: ARG002
+        await self._reply(ws, self._workflows_message())
+
+    async def _ws_workflow_start(self, ws, data) -> None:
+        if data.get("kind", "research") != "research":
+            await self._reply(ws, {"type": "workflow_error", "text": "Im Pilot gibt es nur den Recherche-Bericht."})
+            return
+        try:
+            item = self.workflows.start_research(data.get("topic"), self.context)
+        except ValueError as exc:
+            await self._reply(ws, {"type": "workflow_error", "text": str(exc)})
+            return
+        await self._reply(ws, {"type": "workflow_started", "item": item})
+
+    async def _ws_workflow_decide(self, ws, data) -> None:
+        if self.workflows.decide(str(data.get("id") or ""), bool(data.get("accept")), str(data.get("reason") or "")) is None:
+            await self._reply(ws, {"type": "workflow_error", "text": "Dieser Workflow wartet nicht auf eine Prüfung."})
+
+    async def _ws_workflow_cancel(self, ws, data) -> None:
+        if not self.workflows.cancel(str(data.get("id") or "")):
+            await self._reply(ws, {"type": "workflow_error", "text": "Dieser Workflow läuft nicht mehr."})
 
     async def _ws_discover_start(self, ws, data) -> None:
         tile_id = data.get("id") if isinstance(data.get("id"), str) else ""

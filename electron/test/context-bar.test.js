@@ -1,7 +1,8 @@
 "use strict";
 
-// Kontext-Leiste (HUD Nocturne, 2026-11-16, Schritt H3): Personal | Work. Work ist nur eine Vorschau mit Mock-Daten:
-// startet immer als Personal, sperrt in Work die Eingabe, speichert nichts und schickt nichts ans Backend.
+// Kontext-Leiste (HUD Nocturne, 2026-11-16, Schritt H3; echt seit Vorschlag c): Personal | Work. Startet immer als
+// Personal, sperrt in Work die Eingabe, speichert nichts. Ein Klick meldet den Wechsel über onSwitch (app.js schickt
+// context_set), die Bestätigung des Backends kommt über apply() und meldet nichts zurück.
 
 const { describe, it } = require("node:test");
 const assert = require("node:assert/strict");
@@ -36,8 +37,9 @@ function setup() {
   const input = node({ placeholder: "Nachricht an Trinity" });
   const sendBtn = node();
   const seen = [];
-  const ctl = Context.create({ bar, panel, band, input, sendBtn, onChange: (c) => seen.push(c) });
-  return { ctl, personal, work, panel, band, input, sendBtn, seen };
+  const switched = [];
+  const ctl = Context.create({ bar, panel, band, input, sendBtn, onChange: (c) => seen.push(c), onSwitch: (c) => switched.push(c) });
+  return { ctl, personal, work, panel, band, input, sendBtn, seen, switched };
 }
 
 describe("Kontext-Leiste — Verhalten", () => {
@@ -76,23 +78,35 @@ describe("Kontext-Leiste — Verhalten", () => {
     assert.equal(ctl.set("unsinn"), "personal", "unbekannte Werte fallen auf Personal zurück");
   });
 
+  it("Klick und toggle melden den Wechsel (onSwitch), apply() vom Backend nicht", () => {
+    const { ctl, work, input, switched } = setup();
+    work.click();
+    ctl.toggle();
+    assert.deepEqual(switched, ["work", "personal"]);
+    assert.equal(ctl.apply("work"), "work");
+    assert.equal(input.disabled, true, "die Bestätigung des Backends sperrt die Eingabe genauso");
+    assert.equal(ctl.apply("work"), "work");
+    assert.deepEqual(switched, ["work", "personal"], "apply schickt nichts zurück");
+  });
+
   it("läuft ohne DOM-Teile (fehlende Elemente stürzen nicht ab)", () => {
     const ctl = Context.create({});
     assert.equal(ctl.toggle(), "work");
   });
 });
 
-describe("Kontext-Leiste — keine Speicherung, kein Backend", () => {
-  it("context-bar.js speichert nichts und spricht nicht mit dem Backend", () => {
+describe("Kontext-Leiste — keine Speicherung, Backend nur über app.js", () => {
+  it("context-bar.js speichert nichts und spricht selbst nicht mit dem Backend", () => {
     for (const bad of [/localStorage/, /sessionStorage/, /WebSocket/, /\bsend\(/, /fetch\(/, /ipcRenderer/]) {
       assert.doesNotMatch(src, bad, String(bad));
     }
   });
 
-  it("index.html: Leiste mit Personal aktiv und Work als Mock, Band versteckt, Skript vor app.js", () => {
+  it("index.html: Leiste mit Personal aktiv, Work ohne Mock-Marke, Band versteckt, Skript vor app.js", () => {
     assert.match(html, /<div class="ctx-bar" id="ctx-bar" role="group" aria-label="Kontext">/);
     assert.match(html, /data-ctx="personal" aria-pressed="true">Personal</);
-    assert.match(html, /data-ctx="work" aria-pressed="false"[^>]*>Work <span class="ctx-mock">Mock<\/span>/);
+    assert.match(html, /data-ctx="work" aria-pressed="false"[^>]*>Work<\/button>/);
+    assert.doesNotMatch(html, /ctx-mock|Mock-Vorschau/);
     assert.match(html, /<div class="ctx-band" id="ctx-band" role="status" hidden>/);
     const ctxPos = html.indexOf('<script src="context-bar.js"></script>');
     assert.ok(ctxPos > 0 && ctxPos < html.indexOf('<script src="app.js"></script>'));
@@ -101,5 +115,9 @@ describe("Kontext-Leiste — keine Speicherung, kein Backend", () => {
   it("app.js verdrahtet die Leiste mit Eingabe und Senden-Knopf", () => {
     assert.match(app, /window\.TrinityContext\?\.create\(\{/);
     assert.match(app, /input: textInput, sendBtn/);
+    assert.match(app, /onSwitch: \(ctx\) => send\(\{ type: "context_set", context: ctx \}\)/);
+    assert.match(app, /data\.type === "context_info"\) contextBar\?\.apply\(data\.context\)/);
+    assert.match(app, /send\(\{ type: "context_get" \}\)/);
+    assert.match(app, /send\(\{ type: "workflows_get" \}\)/);
   });
 });
