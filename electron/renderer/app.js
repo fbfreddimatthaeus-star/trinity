@@ -518,6 +518,24 @@
     band: document.getElementById("ctx-band"), input: textInput, sendBtn,
     onChange: (ctx) => inbox?.setContext(ctx),
   });
+  // Befehlspalette (HUD Nocturne, Schritt H5): Strg+K. Bereiche und Panels = Knöpfe der linken Leiste, dazu Aktionen.
+  function showInbox() {
+    const hud = document.getElementById("panel");
+    if (hud?.classList.contains("side-r-compact") && !hud.classList.contains("rr-open")) document.getElementById("rr-toggle")?.click();
+    openInboxItem({ sec: "inbox" });
+  }
+  window.TrinityPalette?.create({
+    dialog: document.getElementById("cmdk"), input: document.getElementById("cmdk-input"),
+    list: document.getElementById("cmdk-list"), opener: document.getElementById("cmdk-btn"),
+    entries: () => [
+      ...window.TrinityPalette.railEntries(document.getElementById("rail-left")),
+      { group: "Aktionen", label: "Kontext wechseln (Personal / Work)", keywords: "privat arbeit", run: () => contextBar?.toggle() },
+      { group: "Aktionen", label: "Eingabe fokussieren", keywords: "chat schreiben nachricht", run: () => textInput.focus() },
+      { group: "Aktionen", label: "Inbox zeigen", keywords: "offen freigabe frage", run: showInbox },
+      { group: "Aktionen", label: "Stage", keywords: "core ansicht", run: () => document.getElementById("mode-core-btn")?.click() },
+      { group: "Aktionen", label: "Build", keywords: "builder layout", run: () => document.getElementById("builder-link")?.click() },
+    ],
+  });
   // Enter sendet, Shift+Enter macht eine neue Zeile (die Eingabe ist ein mitwachsendes Textfeld)
   textInput.addEventListener("keydown", (e) => {
     if (e.key === "Enter" && !e.shiftKey && !e.isComposing) {
