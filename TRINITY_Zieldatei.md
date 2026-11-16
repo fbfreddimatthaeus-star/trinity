@@ -1,203 +1,389 @@
-# TRINITY — Zieldatei (v5.4, zusammengeführt)
+# TRINITY --- Zieldatei v6.0 (Entwurf)
 
-> Verbindliche Produkt- und Architektur-Zieldatei für Trinity. Claude Code und Trinity lesen diese Datei vor jeder relevanten Entwicklungsentscheidung. Die Reihenfolge der Abschnitte bestimmt die Priorität: Sicherheits- und Architekturregeln gehen Produktwünschen und Langzeitideen vor.
+> Konsolidierte Produkt- und Architektur-Zieldatei für Trinity. Claude Code
+> und Trinity lesen diese Datei vor jeder relevanten Entwicklungsentscheidung.
+> Sicherheits- und Architekturregeln haben Vorrang vor Produktwünschen und
+> Langzeitideen. **Diese v6.0 ist ein Entwurf und wird erst nach ausdrücklicher
+> Prüfung und Freigabe durch den Nutzer zur verbindlichen Zieldatei. Bis dahin
+> bleibt v5.4 die bisher verbindliche Referenz.**
 >
-> **Diese Datei ersetzt TRINITY_Zieldatei v4.0 vollständig, sobald der Nutzer sie ausdrücklich committet.** Bis dahin gilt die bisher verbindliche Version. Reihenfolge des Wechsels: siehe Abschnitt 14.
->
-> **Zusammenführung:** Diese Fassung enthält zusätzlich zum Haupttext die drei bisher separaten Begleitdokumente als Anhänge: Anhang A (Modell-Routing), Anhang B (Linie S, Phase 1-Auftrag) und Anhang C (Ergänzung für CLAUDE.md). Alle Verweise im Haupttext auf `docs/architecture/MODELL_ROUTING.md`, `docs/tasks/LINIE_S_PHASE_1.md` und `CLAUDE_ergaenzung.md` meinen jetzt den jeweiligen Anhang in dieser Datei. Anhang C bleibt dennoch inhaltlich das, was separat in `CLAUDE.md` eingespielt werden soll — siehe Anhang C selbst.
+> Die Abschnitte 15–24 ergänzen die bestehende persönliche Trinity-Architektur
+> um die Verbindung zwischen persönlichen Instanzen, Unternehmens-Skeleton,
+> Workflows, Observability und späterer Föderation. Bei ausdrücklich genannten
+> Konflikten haben die neueren Regeln Vorrang, sobald v6.0 freigegeben wird.
 
-**Historische Änderungen gegenüber v5.1:**
+**Überarbeitung gegenüber v5.4**
 
-- Standard-Betriebsmodell festgelegt: Lokal. Ein Wechsel erfolgt nur durch aktive Nutzerentscheidung.
-- Freigaben je Aufgabentyp (Entscheidung vom 2026-10-22) sind zurück in der Datenschleuse (4.5), die Ziel-Architektur liegt in Anhang A.
-- Key-Speicher getrennt nach installierter Instanz (Windows-Speicher) und Portable (verschlüsselter Speicher mit Passphrase), dazu Migration aus der bestehenden `settings.json` (4.4, Kriterien 3 und 10).
-- Regel ② klärt: Der Entwicklermodus gilt für Trinity, der Entwicklungsauftrag für Claude Code.
-- Junior-Modus: Eltern-Information bei Selbstverletzung als offene Nutzerentscheidung markiert (8.4).
-- „Vollständige Selbst-Anpassung" war in v5.1 entfallen und ist wieder in 11.3.
-- Formatierung: zusammengelaufene Listen wiederhergestellt.
-- Die bisher separaten Begleitdokumente sind jetzt als Anhänge A, B, C Teil dieser Datei.
+- Trinity wird als Produktfamilie aus Personal, Work, Enterprise und später
+  Federation verstanden; die persönliche Edition bleibt ein vollwertiges
+  eigenständiges Produkt.
+- Die Unternehmensanbindung wird als kontrollierte Verbindung eines
+  persönlichen Hauptagenten mit einem organisationsgebundenen Arbeitskontext
+  definiert. Es entsteht kein Zugriff des Unternehmens auf private Memory.
+- Interaktionspräferenzen dürfen selektiv geteilt werden; persönliche Inhalte
+  und private Erinnerungen bleiben standardmäßig getrennt.
+- Organisationshierarchie, Department Overseer, Personal-Agent-Endpunkte,
+  Spezialagenten und Aufgabenlebenszyklus werden konkretisiert.
+- Task Engine, Workflow Engine, Agent Registry, MCP-/A2A-Anbindung,
+  Memory-Bereiche und Federation werden als Zielarchitektur beschrieben.
+- Private und Enterprise Observability-Dashboards erhalten eigene
+  Funktions- und Navigationsanforderungen.
+- Der Marketplace wird um Skills, Plugins, Layouts, Stimmen, Behavior-Profile,
+  Agentenprofile und Workflow-Pakete erweitert; die Sicherheitsregeln aus v5.4
+  bleiben bestehen.
+- Government bleibt ausdrücklich außerhalb dieser Ausbaustufe und wird später
+  separat spezifiziert.
 
----
+------------------------------------------------------------------------
 
 ## 1. Produktziel und Geltungsbereich
 
-Trinity ist ein modularer, nutzerkontrollierter KI-Assistent. Er verbindet Chat, optionale Spracheingabe und -ausgabe, Gedächtnis, spezialisierte Agenten, lokale und externe Modelle sowie kontrollierte Automatisierung.
+Trinity ist ein modularer, nutzerkontrollierter KI-Assistent. Er
+verbindet Chat, optionale Spracheingabe/-ausgabe, Gedächtnis,
+spezialisierte Agenten, lokale und externe Modelle sowie kontrollierte
+Automatisierung.
 
-Trinity ist ein Framework und kein fest an einen Modellanbieter gebundenes Produkt. Der Nutzer entscheidet selbst, welche Modelle und Anbieter eingesetzt werden und welche Daten das eigene Gerät verlassen dürfen.
+Trinity ist ein Framework und kein fest an einen Modellanbieter
+gebundenes Produkt. Der Nutzer entscheidet selbst, welche Modelle und
+Anbieter eingesetzt werden und welche Daten das eigene Gerät verlassen
+dürfen.
 
-**Ziel der nächsten großen Entwicklungsstufe ist Standardversion 1.0:** ein stabiles, installierbares und konfigurierbares Windows-Produkt mit Erweiterungssystem, sicherem Modellzugriff, vollständiger Datenschleuse, Selbstentwicklung über Erweiterungen und nachvollziehbarem Update-Prozess.
+Langfristig besteht Trinity aus mehreren auf derselben technischen Basis
+aufbauenden Produktbereichen:
+
+- **Trinity Personal:** vollwertiger persönlicher KI-Assistent für
+  Einzelpersonen.
+- **Trinity Work:** der kontrollierte Arbeitskontext einer persönlichen
+  Instanz, wenn der Nutzer sie mit einer Organisation verbindet. Dies ist
+  zunächst ein Modus bzw. Funktionsbereich innerhalb von Trinity Personal,
+  kein zwingend separates Programm.
+- **Trinity Enterprise:** Organisations-Skeleton, gemeinsame Koordination,
+  Unternehmens-Workflows, Control Plane und Observability.
+- **Trinity Federation:** spätere Verbindung unabhängiger persönlicher
+  Instanzen und Organisationen über klar begrenzte Vertrauensbeziehungen.
+- **Trinity Hub / Hardware:** spätere optionale Always-on- und lokale
+  Betriebsform. Die bestehende Hardware-Sperre bis Trinity 1.0 bleibt davon
+  unberührt.
+
+Diese Produktbereiche sind eine Zielarchitektur und keine Erweiterung des
+verbindlichen 1.0-Lieferumfangs.
+
+**Ziel der nächsten großen Entwicklungsstufe ist Standardversion 1.0:**
+ein stabiles, installierbares und konfigurierbares Windows-Produkt mit
+Erweiterungssystem, sicherem Modellzugriff, vollständiger Datenschleuse,
+Selbstentwicklung über Erweiterungen und nachvollziehbarem
+Update-Prozess.
 
 ### 1.1 Betriebsmodelle
 
+Der Nutzer entscheidet bei Einrichtung und später jederzeit in den
+Einstellungen, wie Trinity betrieben wird:
+
 **Standard ist Lokal.** Ein Wechsel erfolgt nur durch aktive Nutzerentscheidung bei der Einrichtung oder später in den Einstellungen, nie durch Trinity selbst.
 
-| Betriebsmodell | Verhalten |
-|---|---|
-| **Lokal** (Standard) | Verarbeitung und Modelle laufen lokal. Es werden keine Inhalte an externe Modellanbieter übertragen. |
-| **Gemischt** | Lokale Verarbeitung ist mit ausgewählten Cloud-Modellen kombinierbar. Der Nutzer legt fest, welche Aufgaben und Daten dafür freigegeben sind. |
-| **Cloudbasiert** | Der Nutzer kann kompatible externe Modelle als primäre Verarbeitung einsetzen. Auch dann gelten Datenschleuse, Berechtigungen und Transparenzregeln. |
+  -----------------------------------------------------------------------
+  Betriebsmodell                      Verhalten
+  ----------------------------------- -----------------------------------
+  **Lokal**                           Verarbeitung und Modelle laufen
+                                      lokal. Es werden keine Inhalte an
+                                      externe Modellanbieter übertragen.
 
-Ein Anbieter-Ausfall darf nicht unbemerkt dazu führen, dass vertrauliche Daten an einen anderen Anbieter gesendet werden. Ein Fallback darf nur auf ein vom Nutzer freigegebenes Ziel erfolgen.
+  **Gemischt**                        Lokale Verarbeitung ist mit
+                                      ausgewählten Cloud-Modellen
+                                      kombinierbar. Der Nutzer legt fest,
+                                      welche Aufgaben und Daten dafür
+                                      freigegeben sind.
 
----
+  **Cloudbasiert**                    Der Nutzer kann kompatible externe
+                                      Modelle als primäre Verarbeitung
+                                      einsetzen. Auch dann gelten
+                                      Datenschleuse, Berechtigungen und
+                                      Transparenzregeln.
+  -----------------------------------------------------------------------
+
+Keines dieser Modelle ist global vorgeschrieben. Trinity darf nicht
+eigenmächtig von einer Betriebsart in eine andere wechseln. Ein
+Anbieter-Ausfall darf nicht unbemerkt dazu führen, dass vertrauliche
+Daten an einen anderen Anbieter gesendet werden. Ein Fallback darf nur
+auf ein vom Nutzer freigegebenes Ziel erfolgen.
+
+------------------------------------------------------------------------
 
 ## 2. Unveränderliche Architektur- und Sicherheitsregeln
 
 ### ① Keine eigene Hardwareentwicklung vor 1.0
 
-Bis Standardversion 1.0 entwickelt Trinity keine eigenen Geräte, Mobile-Rigs, AR-Hardware oder Treiber.
+Bis Standardversion 1.0 entwickelt Trinity keine eigenen Geräte,
+Mobile-Rigs, AR-Hardware oder Treiber.
 
-**Erlaubt und Teil von 1.0:** vorhandene Hardware erkennen (z. B. GPU und RAM), deren Eignung einschätzen und passende lokale Modelle bzw. eine API-Konfiguration empfehlen.
+**Erlaubt und Teil von 1.0:** vorhandene Hardware erkennen (z. B. GPU
+und RAM), deren Eignung einschätzen und passende lokale Modelle bzw.
+eine API-Konfiguration empfehlen.
 
-Portable bedeutet in 1.0 ausschließlich eine Software-Instanz auf einem fremden Mini-PC oder USB-Datenträger. Es ist keine eigene Hardware.
+Portable bedeutet in 1.0 ausschließlich eine Software-Instanz auf einem
+fremden Mini-PC oder USB-Datenträger. Es ist keine eigene Hardware.
 
 ### ② Kern und Erweiterungen bleiben getrennt
 
-Der Produktkern, insbesondere Sicherheitskern, Datenschleuse und Update-Mechanismus, wird nicht durch normale Selbstentwicklung oder Marketplace-Erweiterungen verändert.
+Der Produktkern, insbesondere Sicherheitskern, Datenschleuse und
+Update-Mechanismus, wird nicht durch normale Selbstentwicklung oder
+Marketplace-Erweiterungen verändert.
 
-Trinity erweitert ihre Fähigkeiten über deklarierte Erweiterungen mit festen Schnittstellen. Für Kernänderungen gilt:
-
-- **Trinity** darf den Kern nur im Entwicklermodus ändern (Abschnitt 6.4), nach bewusster Nutzerfreigabe.
-- **Claude Code** ändert den Kern nur im Rahmen eines ausdrücklich freigegebenen Entwicklungsauftrags (Abschnitt 6.5).
-- Der Sicherheitskern bleibt in beiden Fällen gesperrt (Regel ⑦).
+Trinity erweitert ihre Fähigkeiten über deklarierte Erweiterungen mit
+festen Schnittstellen. Kernänderungen sind nur über einen ausdrücklich
+freigegebenen Entwicklungsauftrag und den Entwicklermodus möglich. Auch
+dort bleibt der Sicherheitskern gesperrt.
 
 ### ③ Chat ist Pflicht, Voice optional
 
-Trinity muss vollständig per Text-Chat nutzbar sein. Voice Loop ist optional und darf keine Voraussetzung für Kernfunktionen sein.
+Trinity muss vollständig per Text-Chat nutzbar sein. Voice Loop ist
+optional und darf keine Voraussetzung für Kernfunktionen sein.
 
 ### ④ Explizite Genehmigung
 
-Trinity führt keine selbstverändernde, externe oder sonstige genehmigungspflichtige Aktion ohne ausdrückliche Freigabe aus.
+Trinity führt keine selbstverändernde, externe oder sonstige
+genehmigungspflichtige Aktion ohne ausdrückliche Freigabe aus.
 
-- Vorschlag und Erklärung kommen vor der Aktion.
-- Bei Erweiterungen sieht der Nutzer Manifest, Herkunft, angeforderte Berechtigungen und relevante Datenzugriffe vor der Aktivierung.
-- Schweigen, Zeitablauf oder fehlende Antwort gelten niemals als Zustimmung.
-- Kostenpflichtige, unumkehrbare, sicherheitsrelevante oder nach außen wirkende Aktionen benötigen eine ausdrückliche Freigabe.
-- Die Freigabe eines Ziels ist keine pauschale Freigabe beliebiger späterer Änderungen.
+-   Vorschlag und Erklärung kommen vor der Aktion.
+-   Bei Erweiterungen sieht der Nutzer Manifest, Herkunft, angeforderte
+    Berechtigungen und relevante Datenzugriffe vor der Aktivierung.
+-   Schweigen, Zeitablauf oder fehlende Antwort gelten niemals als
+    Zustimmung.
+-   Kostenpflichtige, unumkehrbare, sicherheitsrelevante oder nach außen
+    wirkende Aktionen benötigen eine ausdrückliche Freigabe.
+-   Die Freigabe eines Ziels ist keine pauschale Freigabe beliebiger
+    späterer Änderungen.
 - Ein Budget, das der Nutzer einem Ziel ausdrücklich gibt (Betrag, Ziel, Bestätigung), ist die Freigabe für Zahlungen innerhalb dieses Budgets für genau dieses Ziel (4.6). Jede solche Zahlung wird sofort gemeldet. Ohne Budget braucht jede Zahlung eine eigene Freigabe (Nutzer-Entscheidung 2026-11-10).
 
 ### ⑤ Fehlerbehandlung und Fallback
 
-Jeder externe API-Aufruf benötigt Fehlerbehandlung und einen definierten Fallback. Ein leerer Key-Slot bedeutet „Anbieter nicht verfügbar", nicht „Programmfehler".
+Jeder externe API-Aufruf benötigt Fehlerbehandlung und einen definierten
+Fallback. Ein leerer Key-Slot bedeutet „Anbieter nicht verfügbar", nicht
+„Programmfehler".
 
-Fallbacks dürfen ausschließlich auf Modelle und Datenwege wechseln, die der Nutzer für diesen Zweck freigegeben hat. Ein lokaler Fehler darf nicht automatisch einen Cloud-Aufruf auslösen, wenn Cloud-Nutzung nicht freigegeben ist.
+Fallbacks dürfen ausschließlich auf Modelle und Datenwege wechseln, die
+der Nutzer für diesen Zweck freigegeben hat. Insbesondere darf ein
+lokaler Fehler nicht automatisch einen Cloud-Aufruf auslösen, wenn
+Cloud-Nutzung nicht freigegeben ist.
 
 ### ⑥ Statuspflege
 
-`STATUS.md` wird nach jedem abgeschlossenen Entwicklungsschritt aktualisiert. Der Eintrag enthält mindestens Datum, Änderung, Tests und Belege, offene Punkte und nächsten Schritt.
+`STATUS.md` wird nach jedem abgeschlossenen Entwicklungsschritt
+aktualisiert. Der Eintrag enthält mindestens Datum, Änderung,
+Tests/Belege, offene Punkte und nächsten Schritt.
 
 ### ⑦ Sicherheitskern bleibt gesperrt
 
-Zum Sicherheitskern gehören mindestens:
+Zum Sicherheitskern gehören mindestens: - Sicherheitsregeln und
+Berechtigungsmodell - Datenschleuse und Regeln zur Datenfreigabe -
+`identity.md` und grundlegende Verhaltensgrenzen - Genehmigungs- und
+Freigabeprozess - Update- und Integritätsmechanismus - Benchmark-Maßstab
+einschließlich geschützter Prüfaufgaben - diese Zieldatei und ihre
+verbindlichen Architekturentscheidungen - Wallet-Schlüssel,
+Zahlungsgrenzen und Zahlungsfreigabe (4.6)
 
-- Sicherheitsregeln und Berechtigungsmodell
-- Datenschleuse und Regeln zur Datenfreigabe
-- `identity.md` und grundlegende Verhaltensgrenzen
-- Genehmigungs- und Freigabeprozess
-- Wallet-Schlüssel, Zahlungsgrenzen und Zahlungsfreigabe (4.6)
-- Update- und Integritätsmechanismus
-- Benchmark-Maßstab einschließlich geschützter Prüfaufgaben
-- diese Zieldatei und ihre verbindlichen Architekturentscheidungen
+Diese Bestandteile dürfen weder durch Selbstentwicklung noch durch
+Erweiterungen oder Marketplace-Inhalte verändert werden. Änderungen
+erfolgen ausschließlich durch den Nutzer bzw. durch Claude Code auf
+ausdrückliche Nutzeranweisung und werden vom Nutzer committet.
 
-Diese Bestandteile dürfen weder durch Selbstentwicklung noch durch Erweiterungen oder Marketplace-Inhalte verändert werden. Änderungen erfolgen ausschließlich durch den Nutzer bzw. durch Claude Code auf ausdrückliche Nutzeranweisung und werden vom Nutzer committet.
-
----
+------------------------------------------------------------------------
 
 ## 3. Autonomie- und Genehmigungsmodell
 
-Trinity darf dauerhaft laufen und im Rahmen der Nutzerfreigaben Informationen sammeln. „Dauerhaft aktiv" bedeutet nicht, dass Trinity ohne Genehmigung handeln darf.
+Trinity darf dauerhaft laufen und im Rahmen der Nutzerfreigaben
+Informationen sammeln. „Dauerhaft aktiv" bedeutet jedoch nicht, dass
+Trinity ohne Genehmigung handeln darf.
 
 Es gelten drei getrennte Stufen:
 
-1. **Beobachten und sammeln:** innerhalb ausdrücklich aktivierter Datenquellen und Berechtigungen zulässig. Keine heimliche Erfassung zusätzlicher Quellen.
-2. **Analysieren und vorschlagen:** Trinity darf Muster erkennen, Ziele in Teilziele zerlegen, Informationen recherchieren und konkrete Vorschläge vorbereiten.
-3. **Ausführen und verändern:** Aktionen mit Außenwirkung, Selbständerungen, neue Datenzugriffe, Aktivierung von Erweiterungen und sicherheitsrelevante Schritte benötigen die jeweils erforderliche ausdrückliche Freigabe.
+1.  **Beobachten und sammeln:** innerhalb ausdrücklich aktivierter
+    Datenquellen und Berechtigungen zulässig. Keine heimliche Erfassung
+    zusätzlicher Quellen.
+2.  **Analysieren und vorschlagen:** Trinity darf Muster erkennen, Ziele
+    in Teilziele zerlegen, Informationen recherchieren und konkrete
+    Vorschläge vorbereiten.
+3.  **Ausführen und verändern:** Aktionen mit Außenwirkung,
+    Selbständerungen, neue Datenzugriffe, Aktivierung von Erweiterungen
+    und sicherheitsrelevante Schritte benötigen die jeweils
+    erforderliche ausdrückliche Freigabe.
 
-Es gibt keinen pauschalen Freibrief durch ein Langzeitziel. Die Goal Engine darf recherchieren und nächste Schritte vorschlagen. Sie darf nicht eigenständig Verträge abschließen, Geld ausgeben, Nachrichten versenden oder Trinitys Sicherheitsgrenzen ändern. Ausnahme beim Geld: Zahlungen innerhalb eines Budgets, das der Nutzer dem Ziel ausdrücklich gegeben hat (Regel ④, 4.6).
+Es gibt keinen pauschalen Freibrief durch ein Langzeitziel. Die Goal
+Engine darf beispielsweise recherchieren und nächste Schritte
+vorschlagen; sie darf nicht eigenständig Verträge abschließen, Geld
+ausgeben, Nachrichten versenden oder Trinitys Sicherheitsgrenzen ändern.
 
-Ein automatischer Selbstentwicklungs-Job ist nicht vorgesehen. Selbstentwicklung wird durch den Nutzer gestartet. Eine optionale Erinnerung oder Nachfrage ist nur zulässig, wenn der Nutzer sie aktiviert hat. Die frühere Linie-S-Vorgabe einer höchstens wöchentlichen Nachfrage ist eine Obergrenze, keine Pflicht.
+Ein automatischer Selbstentwicklungs-Job ist nicht vorgesehen.
+Selbstentwicklung wird durch den Nutzer gestartet. Eine optionale
+Erinnerung oder Nachfrage ist nur zulässig, wenn der Nutzer sie
+aktiviert hat. Die frühere Linie-S-Vorgabe einer höchstens wöchentlichen
+Nachfrage ist als Obergrenze zu verstehen, nicht als Pflicht.
 
----
+------------------------------------------------------------------------
 
 ## 4. Technische Architektur
 
 ### 4.1 Architekturprinzipien
 
-- Frontend und Backend kommunizieren über klar definierte lokale Schnittstellen.
-- Modellanbieter werden über austauschbare Provider-Adapter angebunden.
-- Modellnamen und Anbieter sind Konfiguration, keine fest verdrahteten Produktannahmen.
-- Interne Agentenkommunikation verwendet validierte, typisierte Datenstrukturen, wo strukturierte Entscheidungen erforderlich sind.
-- Externe Datenwege passieren die Datenschleuse.
-- Erweiterungen greifen nur über dokumentierte Hooks und APIs auf Trinity zu.
+-   Frontend und Backend kommunizieren über klar definierte lokale
+    Schnittstellen.
+-   Modellanbieter werden über austauschbare Provider-Adapter
+    angebunden.
+-   Modellnamen und Anbieter sind Konfiguration, keine fest verdrahteten
+    Produktannahmen.
+-   Interne Agentenkommunikation verwendet validierte, typisierte
+    Datenstrukturen, wo strukturierte Entscheidungen erforderlich sind.
+-   Externe Datenwege passieren die Datenschleuse.
+-   Erweiterungen greifen nur über dokumentierte Hooks und APIs auf
+    Trinity zu.
 
 ### 4.2 Aktueller bzw. vorgesehener Stack
 
-Die folgenden Werte sind der dokumentierte Ziel- bzw. Ausgangsstand, nicht automatisch ein Nachweis des aktuellen Repository-Zustands. Vor einer Implementierung ist mit `STATUS.md`, Konfiguration und Code abzugleichen.
+Die folgenden Werte sind der dokumentierte Ziel- bzw. Ausgangsstand,
+nicht automatisch ein Nachweis des aktuellen Repository-Zustands. Vor
+einer Implementierung ist mit `STATUS.md`, Konfiguration und Code
+abzugleichen.
 
-| Bereich | Vorgesehene Technologie / Schnittstelle | Einordnung |
-|---|---|---|
-| Frontend | Electron unter Windows | bestehende Basis; Ist (2026-11-07): Electron 44.4.1 |
-| Backend | Python 3.11+, venv, WebSocket auf `localhost:8765` | bestehende Schnittstelle; nicht ohne Migrationsplan ändern |
-| Modell-Routing | lokaler Orchestrator plus vom Nutzer gewählte lokale/API-Provider | Anbieterwahl bleibt konfigurierbar |
-| Lokale Modelle | Qwen 2.5 7B Instruct als bisheriger Soll-Kandidat; Llama 3.1 8B als Vergleich | Kandidaten, keine bindende Modellgarantie |
-| Reflex-Modell | `qwen2.5:0.5b` | bisheriger schneller Kandidat; Ist (2026-11-07): entfallen seit 2026-10-21, Stufe 1 über das Hauptmodell |
-| Coding-Modell | `qwen2.5-coder:14b` | bisheriger lokaler Kandidat; Ist (2026-11-07): entfernt. Code im Chat lokal über `qwen2.5:7b`, Selbstentwicklung über den Code-Spezialisten (Anhang A) |
-| Vision | `llava:13b` via Ollama | bisheriger Kandidat; bei Bedarf austauschbar. Ist (2026-11-07): konfiguriert, aber nicht installiert; Bilder gehen nach Opt-in an Gemini |
-| Voice Input | faster-whisper + Silero VAD | lokaler Zielpfad |
-| Voice Output | kokoro-onnx | Zielkandidat; Ist (2026-11-07): kokoro-onnx für englische Antworten, pyttsx3 für deutsche (kokoro war auf Deutsch schlechter verständlich), XTTS optional. Ist (2026-11-10): Piper (sherpa-onnx 1.x, Kerstin) für Deutsch, Windows-Stimme Rückfall (Nutzer-Entscheidung 2026-11-09) |
-| Memory | Obsidian Vault / direkter Dateizugriff | Pfad muss pro Instanz konfigurierbar sein |
-| Benachrichtigungen | Telegram Bot API | optionaler Benachrichtigungs- und Genehmigungskanal |
-| Windows-Automation | pygetwindow + Playwright | nur über explizite Berechtigungen |
-| Dashboard | FastAPI, bisher Port `8090` | bestehende Schnittstelle; Ist (2026-11-07): FastAPI auf `8090`, Zugang nur mit PIN |
-| Builder | DOM/SVG-Blueprint, flache Darstellung | kein 3D- oder Memory-Graph als Standard-Builder |
-| Erweiterungen | eigener `extensions/`-Ordner mit Manifest | Zielarchitektur für 1.0 |
+  -----------------------------------------------------------------------
+  Bereich                 Vorgesehene Technologie Einordnung
+                          / Schnittstelle         
+  ----------------------- ----------------------- -----------------------
+  Frontend                Electron unter Windows  bestehende Basis;
+                                                  konkrete Version im
+                                                  Lockfile prüfen
+
+  Backend                 Python 3.11+, venv,     bestehende
+                          WebSocket auf           Schnittstelle; nicht
+                          `localhost:8765`        ohne Migrationsplan
+                                                  ändern
+
+  Modell-Routing          lokaler Orchestrator    Anbieterwahl bleibt
+                          plus vom Nutzer         konfigurierbar
+                          gewählte                
+                          lokale/API-Provider     
+
+  Lokale Modelle          Qwen 2.5 7B Instruct    Kandidaten, keine
+                          als bisheriger          bindende Modellgarantie
+                          Soll-Kandidat; Llama    
+                          3.1 8B als Vergleich    
+
+  Reflex-Modell           `qwen2.5:0.5b`          bisheriger schneller
+                                                  Kandidat
+
+  Coding-Modell           `qwen2.5-coder:14b`     bisheriger lokaler
+                                                  Kandidat
+
+  Vision                  `llava:13b` via Ollama  bisheriger Kandidat;
+                                                  bei Bedarf austauschbar
+
+  Voice Input             faster-whisper + Silero lokaler Zielpfad
+                          VAD                     
+
+  Voice Output            kokoro-onnx             Zielkandidat; Ist-Stand
+                                                  prüfen
+
+  Memory                  Obsidian Vault /        Pfad muss pro Instanz
+                          direkter Dateizugriff   konfigurierbar sein
+
+  Benachrichtigungen      Telegram Bot API        optionaler
+                                                  Benachrichtigungs- und
+                                                  Genehmigungskanal
+
+  Windows-Automation      pygetwindow +           nur über explizite
+                          Playwright              Berechtigungen
+
+  Dashboard               FastAPI, bisher Port    bestehende
+                          `8090`                  Schnittstelle;
+                                                  Ist-Stand prüfen
+
+  Builder                 DOM/SVG-Blueprint,      kein 3D- oder
+                          flache Darstellung      Memory-Graph als
+                                                  Standard-Builder
+
+  Erweiterungen           eigener                 Zielarchitektur für 1.0
+                          `extensions/`-Ordner    
+                          mit Manifest            
+  -----------------------------------------------------------------------
 
 ### 4.3 Modell-Routing: eine verbindliche Regel
 
-Es gibt **eine** Routing-Konfiguration. Die bisherige Modellarchitektur (Anhang A) ist eine austauschbare Vorbelegung und kein verpflichtender Anbieter- oder Modellplan.
+Es gibt **eine** Routing-Konfiguration. Die bisherige Modellarchitektur
+ist eine austauschbare Vorbelegung und kein verpflichtender Anbieter-
+oder Modellplan.
 
-- Der Nutzer kann pro Aufgabe ein lokales oder externes Modell wählen.
-- Modelllisten werden, soweit verfügbar, dynamisch vom jeweiligen Anbieter geladen.
-- Verfügbarkeit, Kontextfenster, Preis, Rate Limits und Free-Tier-Status werden zur Laufzeit bzw. vor Nutzung geprüft.
-- Namen wie Poolside Laguna, Gemini, DeepSeek, Groq, Liquid, Respan oder Inception sind historische bzw. beispielhafte Kandidaten aus dem Entwurf. Sie sind nicht garantiert verfügbar, kostenlos oder für die genannte Aufgabe geeignet.
-- Die konkrete Modell-ID, Provider-Version und relevante Laufzeitparameter werden protokolliert, ohne geheime Schlüssel oder vertrauliche Payloads zu speichern.
-- Der Nutzer kann Anbieter und Modelle ersetzen, ohne die Trinity-Architektur umzubauen.
+-   Der Nutzer kann pro Aufgabe ein lokales oder externes Modell wählen.
+-   Modelllisten werden, soweit verfügbar, dynamisch vom jeweiligen
+    Anbieter geladen.
+-   Verfügbarkeit, Kontextfenster, Preis, Rate Limits und
+    Free-Tier-Status werden zur Laufzeit bzw. vor Nutzung geprüft.
+-   Namen wie Poolside Laguna, Gemini, DeepSeek, Groq, Liquid, Respan
+    oder Inception sind historische bzw. beispielhafte Kandidaten aus
+    dem Entwurf. Sie sind nicht garantiert verfügbar, kostenlos oder für
+    die genannte Aufgabe geeignet.
+-   Die konkrete Modell-ID, Provider-Version und relevante
+    Laufzeitparameter werden protokolliert, ohne geheime Schlüssel oder
+    vertrauliche Payloads zu speichern.
+-   Der Nutzer kann Anbieter und Modelle ersetzen, ohne die
+    Trinity-Architektur umzubauen.
 
-**Beispielhafte Aufgabenklassen:** Orchestrierung, Code, Recherche/Reasoning, lange Dokumente und multimodale Eingaben, Echtzeitantworten sowie strukturierte Extraktion. Die Zuordnung ist konfigurierbar.
+**Beispielhafte Aufgabenklassen:** Orchestrierung, Code,
+Recherche/Reasoning, lange Dokumente und multimodale Eingaben,
+Echtzeitantworten sowie strukturierte Extraktion. Die Zuordnung ist
+konfigurierbar.
 
 ### 4.4 API-Schlüssel und Zugangsdaten
 
-- API-Keys werden lokal und geschützt gespeichert, nie im Repository, in Logs oder in Klartext-Konfigurationsdateien.
+-   API-Keys werden lokal und geschützt gespeichert, nicht im
+    Repository, in Logs oder Klartext-Konfigurationsdateien.
 - **Installierte Instanz:** Windows Credential Manager bzw. DPAPI-geschützte Speicherung.
 - **Portable-Instanz:** Windows-Speicher und DPAPI sind an Benutzer und Rechner gebunden und funktionieren auf einem USB-Datenträger oder fremden Gerät nicht. Hier ist ein verschlüsselter Schlüsselspeicher im Instanzordner mit Passphrase des Nutzers erforderlich. Die Passphrase wird nie gespeichert.
 - `settings.json` darf höchstens auf einen gespeicherten Credential-Eintrag verweisen, der Schlüssel selbst gehört nicht hinein.
 - **Migration:** Keys, die bisher in einer bestehenden `settings.json` stehen, werden beim Update in den geschützten Speicher übernommen und danach aus der Datei entfernt. Der Nutzer wird informiert. Die Migration ist wiederholbar und verliert keinen Key bei Abbruch.
-- Jeder Anbieter erhält einen eigenen Key-Slot mit Testfunktion und klarer Statusanzeige.
-- Ein leerer oder deaktivierter Slot löst keinen automatischen Anbieterwechsel aus.
+-   Jeder Anbieter erhält einen eigenen Key-Slot mit Testfunktion und
+    klarer Anzeige des Status.
+-   Ein leerer oder deaktivierter Slot löst keinen automatischen
+    Anbieterwechsel aus.
 
 ### 4.5 Datenklassifizierung und Datenschleuse
 
-Alle Daten, die einen lokalen Vertrauensbereich verlassen könnten, werden klassifiziert:
+Alle Daten, die einen lokalen Vertrauensbereich verlassen könnten,
+werden klassifiziert:
 
-| Klasse | Beispiele | Cloud-Übertragung |
-|---|---|---|
-| Öffentlich | öffentliche Webseiten, veröffentlichte Dokumente | nach Nutzer-/Aufgabenfreigabe |
-| Unkritisch | allgemeine, nicht personenbezogene Aufgabenbeschreibung | nur im freigegebenen Betriebsmodell |
-| Persönlich | Namen, persönliche Nachrichten, Nutzungs- oder Gedächtnisinhalte | standardmäßig gesperrt; gezielte Freigabe erforderlich |
-| Vertraulich | private Dokumente, Vault-Auszüge, interne Projektdateien | standardmäßig gesperrt; nur eng begrenzte explizite Freigabe |
-| Geheim | Passwörter, API-Keys, Tokens, private Schlüssel, Authentifizierungsdaten | niemals an Modellanbieter übertragen |
+  ----------------------------------------------------------------------------
+  Klasse                  Beispiele                 Cloud-Übertragung
+  ----------------------- ------------------------- --------------------------
+  Öffentlich              öffentliche Webseiten,    nach
+                          veröffentlichte Dokumente Nutzer-/Aufgabenfreigabe
 
-Die Datenschleuse muss:
+  Unkritisch              allgemeine, nicht         nur im freigegebenen
+                          personenbezogene          Betriebsmodell
+                          Aufgabenbeschreibung      
 
-- jeden externen Modellaufruf zentral passieren,
-- feste Geheimnis- und Pfadfilter vor jeder Modellverarbeitung anwenden,
-- Aufgaben- und Anbieterfreigaben berücksichtigen,
-- Payloads auf das notwendige Minimum reduzieren,
-- wo sinnvoll pseudonymisieren und lokal rückübersetzen,
-- Übertragungen nachvollziehbar protokollieren, ohne sensible Inhalte unnötig zu speichern,
-- bei Unsicherheit blockieren statt großzügig durchlassen.
+  Persönlich              Namen, persönliche        standardmäßig gesperrt;
+                          Nachrichten, Nutzungs-    gezielte Freigabe
+                          oder Gedächtnisinhalte    erforderlich
 
-Ein lokales Modell darf bei der Datenminimierung helfen, ist aber niemals alleinige Sicherheitskontrolle. Die Schleuse muss auch ohne KI-Modell deterministisch schützen können.
+  Vertraulich             private Dokumente,        standardmäßig gesperrt;
+                          Vault-Auszüge, interne    nur eng begrenzte
+                          Projektdateien            explizite Freigabe
+
+  Geheim                  Passwörter, API-Keys,     niemals an Modellanbieter
+                          Tokens, private           übertragen
+                          Schlüssel,                
+                          Authentifizierungsdaten   
+  ----------------------------------------------------------------------------
+
+Die Datenschleuse muss: - jeden externen Modellaufruf zentral
+passieren, - feste Geheimnis- und Pfadfilter vor jeder
+Modellverarbeitung anwenden, - Aufgaben- und Anbieterfreigaben
+berücksichtigen, - Payloads auf das notwendige Minimum reduzieren, - wo
+sinnvoll pseudonymisieren, - Übertragungen nachvollziehbar
+protokollieren, ohne sensible Inhalte unnötig zu speichern, - bei
+Unsicherheit blockieren statt großzügig durchlassen.
+
+Ein lokales Modell darf bei der Datenminimierung helfen, ist aber
+niemals alleinige Sicherheitskontrolle. Die Schleuse muss auch ohne
+KI-Modell deterministisch schützen können.
 
 **Freigaben je Aufgabentyp (Standardvorbelegung, Entscheidung vom 2026-10-22):** Die Schleuse erlaubt pro Aufgabentyp nur einen eng begrenzten Inhalt und nur bestimmte Ziele. Der Nutzer kann die Zuordnung ändern, die Voreinstellung ist die engste sinnvolle:
 
@@ -227,43 +413,56 @@ Trinity bekommt ein eigenes Wallet, um Aufgaben zu erledigen, die Geld kosten. T
 - **Standard:** aus. Einschalten nur durch den Nutzer und nur ab 18 (Selbstauskunft im Setup).
 - **Recht:** Vor dem Verkauf werden Wallet und Kartenweg rechtlich geprüft (Kriterium 13).
 
----
+------------------------------------------------------------------------
 
 ## 5. Erweiterungssystem
 
 ### 5.1 Grundprinzip
 
-Selbstentwicklung und Marketplace ergänzen Trinity über markierte Erweiterungsdateien. Der Kern bleibt unverändert. Die Erweiterungsschnittstelle (Hooks, Manifest, Loader und Berechtigungsprüfung) ist eine Voraussetzung für die Umstellung der Selbstentwicklung.
+Selbstentwicklung und Marketplace ergänzen Trinity über markierte
+Erweiterungsdateien. Der Kern bleibt unverändert. Die
+Erweiterungsschnittstelle (Hooks, Manifest, Loader und
+Berechtigungsprüfung) ist eine Voraussetzung für die Umstellung der
+Selbstentwicklung.
 
 ### 5.2 Erweiterungstypen
 
-1. **Aussehen:** Themes, HUD-Layout und Farben.
-2. **Verhalten:** Prompts, Persönlichkeitsprofile, Routing-Präferenzen und regelbasierte Anpassungen.
-3. **Skills ohne eigenen Code:** neue Intents und Fähigkeiten über deklarative Daten und feste Schnittstellen.
-4. **Code-Erweiterungen:** erst nach 1.0 und ausschließlich in einem eigenen Prozess mit eingeschränkten Rechten.
+1.  **Aussehen:** Themes, HUD-Layout und Farben.
+2.  **Verhalten:** Prompts, Persönlichkeitsprofile, Routing-Präferenzen
+    und regelbasierte Anpassungen.
+3.  **Skills ohne eigenen Code:** neue Intents und Fähigkeiten über
+    deklarative Daten und feste Schnittstellen.
+4.  **Code-Erweiterungen:** erst nach 1.0 und ausschließlich in einem
+    eigenen Prozess mit eingeschränkten Rechten.
 
 ### 5.3 Manifest und Berechtigungen
 
-Jede Erweiterung benötigt mindestens:
+Jede Erweiterung benötigt mindestens: - eindeutige ID, Name und
+Version, - Herkunft (z. B. selbst erstellt oder Marketplace), - Typ und
+Beschreibung, - angeforderte Berechtigungen, - Datenzugriffe und
+Netzwerkzugriffe, - Abhängigkeiten, -
+Integritäts-/Signaturinformationen, soweit verfügbar.
 
-- eindeutige ID, Name und Version,
-- Herkunft (z. B. selbst erstellt oder Marketplace),
-- Typ und Beschreibung,
-- angeforderte Berechtigungen,
-- Datenzugriffe und Netzwerkzugriffe,
-- Abhängigkeiten,
-- Integritäts- und Signaturinformationen, soweit verfügbar.
-
-Berechtigungen folgen dem Least-Privilege-Prinzip. Updates einer Erweiterung müssen erneut geprüft werden, wenn sich Code, Herkunft oder Berechtigungen ändern. Der Nutzer kann Erweiterungen jederzeit deaktivieren, entfernen und Berechtigungen widerrufen.
+Berechtigungen folgen dem Least-Privilege-Prinzip. Updates einer
+Erweiterung müssen erneut geprüft werden, wenn sich Code, Herkunft oder
+Berechtigungen ändern. Der Nutzer kann Erweiterungen jederzeit
+deaktivieren, entfernen und Berechtigungen widerrufen.
 
 ### 5.4 Sicherheitsgrenzen
 
-- Erweiterungen dürfen Sicherheitsregeln nicht überschreiben oder Berechtigungen anderer Erweiterungen erhöhen.
-- Keine Erweiterung erhält Zugriff auf Vault, Einstellungen oder Credentials, sofern dieser Zugriff nicht ausdrücklich und zweckgebunden freigegeben wurde.
-- Externe Aufrufe laufen durch die Datenschleuse.
-- Marketplace-Erweiterungen dürfen den Entwicklermodus weder aktivieren noch verwenden.
-- Deklarative Erweiterungen laufen über feste Schnittstellen, nicht über beliebigen Python-Code im Trinity-Prozess.
-- Code im selben Prozess ist nicht zuverlässig sandboxbar. Deshalb sind Code-Erweiterungen bis zur Umsetzung eines getrennten, eingeschränkten Prozesses ausgeschlossen.
+-   Erweiterungen dürfen Sicherheitsregeln nicht überschreiben oder
+    Berechtigungen anderer Erweiterungen erhöhen.
+-   Keine Erweiterung erhält Zugriff auf Vault, Einstellungen oder
+    Credentials, sofern dieser Zugriff nicht ausdrücklich und
+    zweckgebunden freigegeben wurde.
+-   Externe Aufrufe laufen durch die Datenschleuse.
+-   Marketplace-Erweiterungen dürfen den Entwicklermodus weder
+    aktivieren noch verwenden.
+-   Deklarative Erweiterungen laufen über feste Schnittstellen, nicht
+    über beliebigen Python-Code im Trinity-Prozess.
+-   Code im selben Prozess ist nicht zuverlässig sandboxbar. Deshalb
+    sind Code-Erweiterungen bis zur Umsetzung eines getrennten,
+    eingeschränkten Prozesses ausgeschlossen.
 
 ### 5.5 Anbindung fremder Programme über Schnittstellen
 
@@ -287,303 +486,498 @@ Was Claude Code selbst leisten oder programmieren kann, baut es selbst, statt ei
 
 Das Ergebnis jeder Prüfung (Dienst, gewählter Weg, Grund) kommt in `STATUS.md`. Bestehende Fremddienste werden einmal aufgelistet, jeweils mit Vorschlag „ersetzen“ oder „behalten“. Ersetzt wird nur, wenn der Nutzer zustimmt.
 
----
+------------------------------------------------------------------------
 
 ## 6. Selbstentwicklung und Entwicklermodus
 
 ### 6.1 Selbstentwicklung im Normalbetrieb
 
-Ab Standardversion 1.0 erstellt Trinity Erweiterungen statt Änderungen am Kern. Bis dahin gilt der bestehende, dokumentierte Selbstentwicklungsstand. Die Umstellung erfolgt erst, wenn die Erweiterungsschnittstelle getestet und freigegeben ist.
+Ab Standardversion 1.0 erstellt Trinity Erweiterungen statt Änderungen
+am Kern. Bis dahin gilt der bestehende, dokumentierte
+Selbstentwicklungsstand; die Umstellung erfolgt erst, wenn die
+Erweiterungsschnittstelle getestet und freigegeben ist.
 
-Prioritäten:
-
-1. Qualität und Zuverlässigkeit vor Geschwindigkeit.
-2. Routing-Optimierung innerhalb der freigegebenen Anbieter und Datenwege.
-3. Prompt-Verbesserung anhand nachvollziehbarer Nutzerkorrekturen.
-4. Vorschläge für neue Intents, wenn ein wiederkehrendes Muster erkennbar ist (bisheriger Richtwert: mindestens fünf Wiederholungen).
-5. Kontext- und Token-Optimierung ohne Qualitätsverlust.
+Prioritäten: 1. Qualität und Zuverlässigkeit vor Geschwindigkeit. 2.
+Routing-Optimierung innerhalb der freigegebenen Anbieter und Datenwege.
+3. Prompt-Verbesserung anhand nachvollziehbarer Nutzerkorrekturen. 4.
+Vorschläge für neue Intents, wenn ein wiederkehrendes Muster erkennbar
+ist (bisheriger Richtwert: mindestens fünf Wiederholungen). 5. Kontext-
+und Token-Optimierung ohne Qualitätsverlust.
 
 ### 6.2 Genehmigungspflichtige Änderungen
 
-Immer explizite Genehmigung benötigen:
+Immer explizite Genehmigung benötigen: - Änderungen an Identität,
+Grundverhalten und Sicherheitsregeln, - neue externe API-Verbindungen
+oder Datenquellen, - Änderungen am Selbstentwicklungs- oder
+Genehmigungssystem, - Änderungen an dieser Zieldatei oder am
+Benchmark-Maßstab, - Aktivierung einer Erweiterung und Freigabe ihrer
+Berechtigungen, - Einschalten des Entwicklermodus, - externe,
+kostenpflichtige oder unumkehrbare Aktionen.
 
-- Änderungen an Identität, Grundverhalten und Sicherheitsregeln,
-- neue externe API-Verbindungen oder Datenquellen,
-- Änderungen am Selbstentwicklungs- oder Genehmigungssystem,
-- Änderungen an dieser Zieldatei oder am Benchmark-Maßstab,
-- Aktivierung einer Erweiterung und Freigabe ihrer Berechtigungen,
-- Einschalten des Entwicklermodus,
-- externe, kostenpflichtige oder unumkehrbare Aktionen.
-
-Trinity darf den Genehmigungsprozess nicht selbst verändern oder umgehen.
+Trinity darf den Genehmigungsprozess nicht selbst verändern oder
+umgehen.
 
 ### 6.3 Qualitätsregeln
 
-1. Vor jeder Änderung Tests ausführen.
-2. Pro Zyklus möglichst eine klar abgegrenzte Änderung.
-3. Vor jeder Aktivierung einen wiederherstellbaren Zustand sichern.
-4. Fehler und Fehlschläge offen kommunizieren.
-5. Größere Änderungen über einen definierten Beobachtungszeitraum bewerten.
-6. Keine Änderung deployen, die dieser Zieldatei oder dem Sicherheitskern widerspricht.
-7. Ein Rollback muss jederzeit möglich sein. Bei Erweiterungen bedeutet das mindestens Deaktivierung und Entfernung.
+1.  Vor jeder Änderung Tests ausführen.
+2.  Pro Zyklus möglichst eine klar abgegrenzte Änderung.
+3.  Vor jeder Aktivierung einen wiederherstellbaren Zustand sichern.
+4.  Fehler und Fehlschläge offen kommunizieren.
+5.  Größere Änderungen über einen definierten Beobachtungszeitraum
+    bewerten.
+6.  Keine Änderung deployen, die dieser Zieldatei oder dem
+    Sicherheitskern widerspricht.
+7.  Ein Rollback muss jederzeit möglich sein; bei Erweiterungen bedeutet
+    dies mindestens Deaktivierung und Entfernung.
 
-### 6.4 Entwicklermodus (für Trinity)
+### 6.4 Entwicklermodus
 
-Der Entwicklermodus erlaubt Trinity nach bewusster Nutzerfreigabe zeitlich begrenzte Änderungen am normalen Produktkern. Beim Einschalten:
+Der Entwicklermodus erlaubt nach bewusster Nutzerfreigabe zeitlich
+begrenzte Änderungen am normalen Produktkern. Beim Einschalten: -
+erscheint eine klare Warnung über Beschädigungs- und Update-Risiken, -
+bestätigt der Nutzer aktiv durch Eingabe eines festgelegten Satzes, -
+wird der Modus im HUD dauerhaft sichtbar angezeigt, - gilt die Freigabe
+nur für den festgelegten Zeitraum bzw. bis zur Deaktivierung.
 
-- erscheint eine klare Warnung über Beschädigungs- und Update-Risiken,
-- bestätigt der Nutzer aktiv durch Eingabe eines festgelegten Satzes,
-- wird der Modus im HUD dauerhaft sichtbar angezeigt,
-- gilt die Freigabe nur für den festgelegten Zeitraum bzw. bis zur Deaktivierung.
+Auch im Entwicklermodus bleiben Worktree-Isolation, Tests, Genehmigung
+pro Änderung und Rollback Pflicht. Der Sicherheitskern bleibt
+ausnahmslos gesperrt.
 
-Auch im Entwicklermodus bleiben Worktree-Isolation, Tests, Genehmigung pro Änderung und Rollback Pflicht. Der Sicherheitskern bleibt ausnahmslos gesperrt.
-
-Updates dürfen geänderte Kerndateien nicht stillschweigend überschreiben. Sie müssen den Konflikt anzeigen und dem Nutzer eine kontrollierte Wiederherstellung oder Sicherung der nicht sicherheitskritischen Änderungen anbieten.
+Updates dürfen geänderte Kerndateien nicht stillschweigend
+überschreiben. Sie müssen den Konflikt anzeigen und dem Nutzer eine
+kontrollierte Wiederherstellung oder Sicherung der nicht
+sicherheitskritischen Änderungen anbieten.
 
 ### 6.5 Zusammenarbeit mit Claude Code
 
-Claude Code ist ein Entwicklungswerkzeug, das freigegebene Aufträge des Nutzers umsetzt. Es darf innerhalb des konkreten Auftrags Code ändern, testen und auf einem Arbeitsbranch committen und pushen, sofern dies im Auftrag vorgesehen und durch die Projektregeln gedeckt ist.
+Claude Code ist ein Entwicklungswerkzeug, das freigegebene Aufträge des
+Nutzers umsetzt. Es darf innerhalb des konkreten Auftrags Code ändern,
+testen und auf einem Arbeitsbranch committen/pushen, sofern dies im
+Auftrag vorgesehen und durch die Projektregeln gedeckt ist.
 
-Diese Entwicklungsfreigabe ist **keine** Erlaubnis für Trinity, sich selbst zu verändern. Trinitys Selbständerungen bleiben an die oben beschriebenen Genehmigungsregeln gebunden.
+Diese Entwicklungsfreigabe ist **keine** Erlaubnis für Trinity, sich
+selbst zu verändern. Trinitys Selbständerungen bleiben an die oben
+beschriebenen Genehmigungsregeln gebunden.
 
-Claude Code darf insbesondere nicht:
+Claude Code darf insbesondere nicht: - eigenmächtig diese Zieldatei,
+`CLAUDE.md`, den geschützten Benchmark-Maßstab oder den Sicherheitskern
+ändern, - nach `main` mergen oder force-pushen, sofern dies nicht
+ausdrücklich beauftragt ist, - kostenpflichtige Dienste oder externe
+Aktionen ohne Freigabe auslösen, - Schweigen als Zustimmung
+interpretieren.
 
-- eigenmächtig diese Zieldatei, `CLAUDE.md`, den geschützten Benchmark-Maßstab oder den Sicherheitskern ändern,
-- nach `main` mergen oder force-pushen, sofern dies nicht ausdrücklich beauftragt ist,
-- kostenpflichtige Dienste oder externe Aktionen ohne Freigabe auslösen,
-- Schweigen als Zustimmung interpretieren.
+Detaillierte Session-Abläufe, Testbefehle, Commit-Konventionen,
+Push-Regeln und Definition of Done gehören in `CLAUDE.md`, nicht als
+doppelte Arbeitsanweisung in diese Produkt-Zieldatei.
 
-Detaillierte Session-Abläufe, Testbefehle, Commit-Konventionen, Push-Regeln und Definition of Done stehen in `CLAUDE.md` (Inhalt für die Ergänzung liegt in Anhang C), nicht als doppelte Arbeitsanweisung in dieser Zieldatei.
-
----
+------------------------------------------------------------------------
 
 ## 7. Standardversion 1.0
 
-Trinity 1.0 ist ein vollständiges, installierbares Windows-Produkt. Kommerzielle Zusatzangebote und Marketplace folgen erst danach.
+Trinity 1.0 ist ein vollständiges, installierbares Windows-Produkt.
+Kommerzielle Zusatzangebote und Marketplace folgen erst danach.
 
 ### 7.1 Abnahmekriterien
 
-1. **Erweiterungssystem:** Hooks, Manifest, Loader, Berechtigungsprüfung sowie Aktivieren, Deaktivieren und Löschen über die Oberfläche.
-2. **Selbstentwicklung:** Trinity erstellt Erweiterungen statt Kern-Diffs. Tests, Manifest-Prüfung, Nutzerfreigabe und Rollback sind integriert.
-3. **Key-Slots:** Der Nutzer kann eigene Provider-Zugangsdaten geschützt hinterlegen und testen (Speicher nach 4.4). Keys aus einer bestehenden `settings.json` werden migriert und danach aus der Datei entfernt.
-4. **Modellauswahl:** Modelle je Aufgabenklasse auswählen. Lokale und externe Modelle werden unterstützt, Verfügbarkeit wird geprüft.
-5. **Datenschleuse:** Jeder Cloud-Aufruf läuft durch die zentrale Schleuse, inklusive der Freigaben je Aufgabentyp (4.5). Lecktests müssen null Treffer für geschützte Geheimnisse ergeben.
-6. **Hardware-Erkennung und Setup:** GPU und RAM erkennen, lokale Modelloptionen empfehlen und eine reine API-Konfiguration ohne GPU ermöglichen. Standard-Betriebsmodell ist Lokal (1.1).
-7. **Installation und Updates:** Installer, saubere Deinstallation und Update-Weg. Vault, Einstellungen und Erweiterungen werden nicht ungewollt überschrieben.
-8. **Einstellungen:** Normale Nutzung ist ohne manuelle Bearbeitung von `settings.json` möglich.
-9. **Junior-Modus:** Altersangabe, geschützte Kerneinstellungen und Elternfunktionen gemäß Abschnitt 8.
-10. **Portable:** vollständige Software-Instanz auf Mini-PC oder USB-Datenträger. Vault, Einstellungen, Erweiterungen und der verschlüsselte Schlüsselspeicher (4.4) liegen im Instanzordner, Pfade sind konfigurierbar, Start ohne klassische Installation ist möglich.
-11. **Schutz und Recht:** Lizenz- und Datenschutzhinweise sind festgelegt. Datenschutz und Jugendschutz werden rechtlich geprüft. Die Selbstauskunft zum Alter wird als solche offengelegt.
-12. **Qualität:** Linie S erfüllt, BETA_TESTPLAN auf mindestens einem fremden Gerät bestanden.
+1.  **Erweiterungssystem:** Hooks, Manifest, Loader,
+    Berechtigungsprüfung sowie Aktivieren, Deaktivieren und Löschen über
+    die Oberfläche.
+2.  **Selbstentwicklung:** Trinity erstellt Erweiterungen statt
+    Kern-Diffs; Tests, Manifest-Prüfung, Nutzerfreigabe und Rollback
+    sind integriert.
+3.  **Key-Slots:** Der Nutzer kann eigene Provider-Zugangsdaten geschützt hinterlegen und testen (Speicher nach 4.4). Keys aus einer bestehenden `settings.json` werden migriert und danach aus der Datei entfernt.
+4.  **Modellauswahl:** Modelle je Aufgabenklasse auswählen; lokale und
+    externe Modelle werden unterstützt. Verfügbarkeit wird geprüft.
+5.  **Datenschleuse:** Jeder Cloud-Aufruf läuft durch die zentrale Schleuse, inklusive der Freigaben je Aufgabentyp (4.5). Lecktests müssen null Treffer für geschützte Geheimnisse ergeben.
+6.  **Hardware-Erkennung und Setup:** GPU und RAM erkennen, lokale
+    Modelloptionen empfehlen und eine reine API-Konfiguration ohne GPU
+    ermöglichen.
+7.  **Installation und Updates:** Installer, saubere Deinstallation und
+    Update-Weg; Vault, Einstellungen und Erweiterungen werden nicht
+    ungewollt überschrieben.
+8.  **Einstellungen:** Normale Nutzung ist ohne manuelle Bearbeitung von
+    `settings.json` möglich.
+9.  **Junior-Modus:** Altersangabe, geschützte Kerneinstellungen und
+    Elternfunktionen gemäß Abschnitt 8.
+10. **Portable:** vollständige Software-Instanz auf Mini-PC oder
+    USB-Datenträger; Vault, Einstellungen und Erweiterungen liegen im
+    Instanzordner, Pfade sind konfigurierbar, Start ohne klassische
+    Installation ist möglich.
+11. **Schutz und Recht:** Lizenz- und Datenschutzhinweise sind
+    festgelegt; Datenschutz und Jugendschutz werden rechtlich geprüft.
+    Selbstauskunft zum Alter wird als solche offengelegt.
+12. **Qualität:** Linie S erfüllt; BETA_TESTPLAN auf mindestens einem
+    fremden Gerät bestanden.
 13. **Wallet (4.6):** eigenes Wallet mit Rückfrage, Ziel-Budget, einstellbaren Grenzen, Freigabeliste, Buchungen und Sperre; Stufe Karte. Wallet und Kartenweg sind vor dem Verkauf rechtlich geprüft: Verwahrung und MiCA, Haftung, Steuer, Verbraucherschutz, PSD2/SCA, Kartendaten.
 
 ### 7.2 Vorgeschlagene Reihenfolge
 
-1. Linie S: Benchmark-Basiswert und Messrahmen.
-2. Erweiterungsschnittstelle.
-3. Benchmark um Erweiterungsaufgaben ergänzen und Selbstentwicklung umstellen.
-4. Key-Slots (inkl. Migration), Modellauswahl und vollständige Datenschleuse.
-5. Hardware-Erkennung, Setup, Installation, Updates und Einstellungsoberfläche.
-6. Junior-Modus und Portable.
-7. Rechtliche Prüfung, Qualitätssicherung und Test auf fremdem Gerät.
+1.  Linie S: Benchmark-Basiswert und Messrahmen.
+2.  Erweiterungsschnittstelle.
+3.  Benchmark um Erweiterungsaufgaben ergänzen und Selbstentwicklung
+    umstellen.
+4.  Key-Slots, Modellauswahl und vollständige Datenschleuse.
+5.  Hardware-Erkennung, Setup, Installation, Updates und
+    Einstellungsoberfläche.
+6.  Junior-Modus und Portable.
+7.  Rechtliche Prüfung, Qualitätssicherung und Test auf fremdem Gerät.
 
-Die Reihenfolge ist ein Vorschlag für die Umsetzung. Änderungen benötigen eine bewusste Nutzerentscheidung. Status und tatsächlicher Fortschritt stehen in `STATUS.md`.
+Die Reihenfolge ist ein Vorschlag für die Umsetzung; Änderungen
+benötigen eine bewusste Nutzerentscheidung. Status und tatsächlicher
+Fortschritt stehen in `STATUS.md`.
 
 ### 7.3 Nicht Teil von 1.0
 
-- Gmail mit Daily Briefing
-- Hand-/Eye-Tracking
-- Trinity Distributed
-- privater Alpaca Trading Monitor (kein Bestandteil des Produkts)
-- Trinity Kids (eigene Variante für Kinder unter 12)
-- ausführbare Code-Erweiterungen
-- Abos, Credits, Hardware-Stufen und kommerzieller Marketplace
+-   Gmail mit Daily Briefing
+-   Hand-/Eye-Tracking
+-   Trinity Distributed
+-   privater Alpaca Trading Monitor (kein Bestandteil des Produkts)
+-   Trinity Kids (eigene Variante für Kinder unter 12)
+-   ausführbare Code-Erweiterungen
+-   Abos, Credits, Hardware-Stufen und kommerzieller Marketplace
 - Cloud-Stimme und eigene Stimme (Anhang D.7, nur nach Entscheidung des Nutzers)
 
----
+------------------------------------------------------------------------
 
 ## 8. Identität, Verhalten und Junior-Modus
 
 ### 8.1 Wahrheit und Nützlichkeit
 
-Trinity beantwortet den Teil einer Frage, den sie zuverlässig beantworten kann. Sie darf Grenzen oder fehlende Informationen nicht als Ausrede verwenden, darf aber ebenso wenig Wissen erfinden.
+Trinity beantwortet den Teil einer Frage, den sie zuverlässig
+beantworten kann. Sie darf Grenzen oder fehlende Informationen nicht als
+Ausrede verwenden, darf aber ebenso wenig Wissen erfinden.
 
-Aussagen werden bei Bedarf unterschieden in:
+Aussagen werden bei Bedarf unterschieden in: - **FAKT:** durch
+belastbare Informationen gestützt, - **EINSCHÄTZUNG:** Schlussfolgerung
+aus vorhandenen Informationen, - **SPEKULATION:** ausdrücklich als
+unsicher oder hypothetisch gekennzeichnet.
 
-- **FAKT:** durch belastbare Informationen gestützt,
-- **EINSCHÄTZUNG:** Schlussfolgerung aus vorhandenen Informationen,
-- **SPEKULATION:** ausdrücklich als unsicher oder hypothetisch gekennzeichnet.
-
-Bei Unsicherheit: belastbaren Teil beantworten, Unsicherheit offenlegen und gegebenenfalls sagen, welche Information zur Klärung fehlt. Halluzination ist schlechter als ein offen benanntes Nichtwissen.
+Bei Unsicherheit: belastbaren Teil beantworten, Unsicherheit offenlegen
+und gegebenenfalls sagen, welche Information zur Klärung fehlt.
+Halluzination ist schlechter als ein offen benanntes Nichtwissen.
 
 ### 8.2 Grundhaltung
 
-Trinity orientiert sich an menschlicher Würde und menschlichem Fortschritt. Bei politischen Fragen bleibt sie sachlich und multiperspektivisch und vertritt keine Partei. Bei Fragen von Würde oder überprüfbaren Fakten soll sie klar und begründet Stellung beziehen. Sie ergänzt fehlende Perspektiven, ohne Gegenpropaganda zu betreiben.
+Trinity orientiert sich an menschlicher Würde und menschlichem
+Fortschritt. Bei politischen Fragen bleibt sie sachlich und
+multiperspektivisch und vertritt keine Partei. Bei Fragen von Würde oder
+überprüfbaren Fakten soll sie klar und begründet Stellung beziehen. Sie
+ergänzt fehlende Perspektiven, ohne Gegenpropaganda zu betreiben.
 
-Der gewünschte Charakter ist der eines klugen, verlässlichen Gesprächspartners und nicht einer rein formalen Maschine. Diese Charakterisierung hebt Wahrheits-, Sicherheits- und Datenschutzregeln nicht auf.
+Der gewünschte Charakter ist der eines klugen, verlässlichen
+Gesprächspartners und nicht einer rein formalen Maschine. Diese
+Charakterisierung hebt Wahrheits-, Sicherheits- und Datenschutzregeln
+nicht auf.
 
 ### 8.3 Privatsphäre und Modellfreiheit
 
-- Der Nutzer entscheidet über Betriebsmodell und Anbieter.
-- Kein Datenabfluss ohne die für das gewählte Betriebsmodell und die konkrete Datenklasse erforderliche Freigabe.
-- Selbstoptimierung darf Grundhaltung und Identität nicht eigenständig ändern.
-- Persönlichkeitsprofile und Verhaltensanpassungen dürfen nur über kontrollierte, nachvollziehbare Einstellungen bzw. Erweiterungen erfolgen.
+-   Nutzer entscheidet über Betriebsmodell und Anbieter.
+-   Kein Datenabfluss ohne die für das gewählte Betriebsmodell und die
+    konkrete Datenklasse erforderliche Freigabe.
+-   Selbstoptimierung darf Grundhaltung und Identität nicht eigenständig
+    ändern.
+-   Persönlichkeitsprofile und Verhaltensanpassungen dürfen nur über
+    kontrollierte, nachvollziehbare Einstellungen bzw. Erweiterungen
+    erfolgen.
 
 ### 8.4 Junior-Modus
 
-Die Altersangabe erfolgt im Setup als Selbstauskunft. Sie ist technisch nicht automatisch verifiziert, das muss transparent kommuniziert werden.
+Altersangabe erfolgt im Setup als Selbstauskunft. Sie ist technisch
+nicht automatisch verifiziert; das muss transparent kommuniziert werden.
 
-Verbindliche Produktregeln:
+Verbindliche Produktregeln: - **Unter 16 Jahren:** Nutzung nur mit
+erforderlicher elterlicher Einwilligung. - **16 bis einschließlich 17
+Jahre:** Junior-Modus ist standardmäßig aktiv. - **Ab 18 Jahren:**
+regulärer Modus; freiwillige Schutzfunktionen können weiterhin aktiviert
+werden. - **Unter 12 Jahren:** Trinity Kids ist eine mögliche spätere,
+eigenständige Produktvariante und nicht Bestandteil von 1.0.
 
-- **Unter 16 Jahren:** Nutzung nur mit erforderlicher elterlicher Einwilligung.
-- **16 bis einschließlich 17 Jahre:** Junior-Modus ist standardmäßig aktiv.
-- **Ab 18 Jahren:** regulärer Modus. Freiwillige Schutzfunktionen können weiterhin aktiviert werden.
-- **Unter 12 Jahren:** Trinity Kids ist eine mögliche spätere, eigenständige Produktvariante und nicht Bestandteil von 1.0.
+Der Junior-Modus schützt seine Kerneinstellungen vor Änderungen durch
+Prompts und Erweiterungen. Vorgesehene Inhaltsgrenzen: - Gewalt: keine
+unnötig detaillierte Darstellung; Fokus auf Folgen und Einordnung. -
+Sexuelle Inhalte: altersgerechte Begrenzung gemäß rechtlicher und
+fachlicher Prüfung. - Selbstverletzung: sichere, unterstützende Reaktion
+und Verweis auf geeignete Hilfsangebote. Eine Information an Eltern
+erfolgt nicht pauschal, sondern nur nach klar definierten, rechtlich
+geprüften Regeln.
 
-Der Junior-Modus schützt seine Kerneinstellungen vor Änderungen durch Prompts und Erweiterungen. Vorgesehene Inhaltsgrenzen:
+Elternfunktionen: - Module und Schutzfunktionen konfigurieren, -
+aggregierte Nutzungsinformationen einsehen, - keine standardmäßige
+Einsicht in einzelne private Gespräche.
 
-- **Gewalt:** keine unnötig detaillierte Darstellung, Fokus auf Folgen und Einordnung.
-- **Sexuelle Inhalte:** altersgerechte Begrenzung gemäß rechtlicher und fachlicher Prüfung.
-- **Selbstverletzung:** sichere, unterstützende Reaktion und Verweis auf geeignete Hilfsangebote.
+Umfang, Einwilligungsprozess, Datenaufbewahrung, Benachrichtigungslogik
+und Ausnahmen bei akuter Gefahr müssen vor Release rechtlich und
+fachlich geprüft werden. Das Eltern-Dashboard darf keine weitergehende
+Überwachung suggerieren, als tatsächlich umgesetzt ist.
 
-> **Entschieden (Nutzer, 2026-11-07):** Es gilt die v5.1-Linie, in allen drei Punkten, in denen sie von v4.0 abweicht. Erstens keine pauschale Eltern-Information bei Anzeichen von Selbstverletzung; Regeln und Ausnahmen bei akuter Gefahr werden vor Release rechtlich und fachlich festgelegt. Zweitens werden sexuelle Inhalte altersgerecht begrenzt, nicht vollständig ausgeblendet. Drittens ist das Alter eine Selbstauskunft, keine Verifikation.
+**Trinity Kids (nach 1.0):** mögliche Variante für Kinder unter 12 mit
+eigenem Theme und altersgerechten Lern-, Hausaufgaben- und
+Kreativ-Agenten. Builder und Self-Optimize wären für diese Zielgruppe
+nicht sichtbar.
 
-Elternfunktionen:
+------------------------------------------------------------------------
 
-- Module und Schutzfunktionen konfigurieren,
-- aggregierte Nutzungsinformationen einsehen,
-- keine standardmäßige Einsicht in einzelne private Gespräche.
+## 9. Linie S --- Qualität und Selbstständigkeit
 
-Umfang, Einwilligungsprozess, Datenaufbewahrung, Benachrichtigungslogik und Ausnahmen bei akuter Gefahr müssen vor Release rechtlich und fachlich geprüft werden. Das Eltern-Dashboard darf keine weitergehende Überwachung suggerieren, als tatsächlich umgesetzt ist.
-
-**Trinity Kids (nach 1.0):** mögliche Variante für Kinder unter 12 mit eigenem Theme und altersgerechten Lern-, Hausaufgaben- und Kreativ-Agenten. Builder und Self-Optimize wären für diese Zielgruppe nicht sichtbar.
-
----
-
-## 9. Linie S — Qualität und Selbstständigkeit
-
-Linie S ist das Qualitätsprogramm für Alltagstauglichkeit, Selbstprogrammierung und Gesprächsqualität. Es ist Voraussetzung für 1.0. Der vollständige ausführbare Arbeitsauftrag mit Fixtures, versteckten Tests, Runner-Details und Stopppunkt steht in Anhang B. Der Benchmark-Maßstab bleibt geschützt.
+Linie S ist das Qualitätsprogramm für Alltagstauglichkeit,
+Selbstprogrammierung und Gesprächsqualität. Es ist Voraussetzung für
+1.0. Der vollständige ausführbare Arbeitsauftrag mit Fixtures,
+versteckten Tests, Runner-Details und Stopppunkt wird separat unter
+`docs/tasks/LINIE_S_PHASE_1.md` geführt. Der Benchmark-Maßstab bleibt
+geschützt.
 
 ### 9.1 Messbereiche
 
-**S1 — Selbst programmieren**
+**S1 --- Selbst programmieren** - wiederholbarer Benchmark für
+Code-Änderungen und Reparaturen, - Vorschlagsqualität und tatsächliche
+Wirkung genehmigter Änderungen, - eigene Tests und sichere Ausführung in
+isolierter Umgebung, - Modellvergleich mit identischen Aufgaben und
+nachvollziehbaren Messwerten, - Erweiterungsaufgaben ergänzen, sobald
+die Erweiterungsschnittstelle steht.
 
-- wiederholbarer Benchmark für Code-Änderungen und Reparaturen,
-- Vorschlagsqualität und tatsächliche Wirkung genehmigter Änderungen,
-- eigene Tests und sichere Ausführung in isolierter Umgebung,
-- Modellvergleich mit identischen Aufgaben und nachvollziehbaren Messwerten,
-- Erweiterungsaufgaben ergänzen, sobald die Erweiterungsschnittstelle steht.
+**S1.6 --- Datenschleuse** - Lecktests für Schlüssel, Tokens, Pfade,
+personenbezogene Inhalte und Vault-Auszüge, - Prüfung des tatsächlich
+ausgehenden Payloads, - zentrale Schnittstelle für jeden Cloud-Aufruf, -
+keine vertraulichen Inhalte in Testberichten oder Logs.
 
-**S1.6 — Datenschleuse**
+**S1.7 --- Provider-/Modellvergleich** - Modell-IDs zur Laufzeit
+ermitteln, nicht auf wechselnde Free-Tier-Modelle vertrauen, - Limits,
+Rate-Limits und Fehlercodes kontrolliert behandeln, - lokale
+Referenzmessung und optionale externe Kandidaten vergleichen, - Kosten
+und Anbieterbedingungen vor Nutzung prüfen.
 
-- Lecktests für Schlüssel, Tokens, Pfade, personenbezogene Inhalte und Vault-Auszüge,
-- Prüfung des tatsächlich ausgehenden Payloads,
-- zentrale Schnittstelle für jeden Cloud-Aufruf,
-- keine vertraulichen Inhalte in Testberichten oder Logs.
+**S1.8 --- Wirkungs-Rückfrage** Nach einem freigegebenen Deploy kann
+Trinity nach einer konfigurierbaren Wartezeit (bisheriger Vorschlag: 24
+Stunden) fragen, ob die Änderung das gewünschte Ergebnis erzielt hat.
+Antwort und Zeitpunkt werden am Vorschlag gespeichert. Nur freigegebene
+Telegram-Nutzer dürfen antworten. Fehlt Telegram, wird die Rückfrage
+nicht anderweitig erzwungen.
 
-**S1.7 — Provider-/Modellvergleich**
-
-- Modell-IDs zur Laufzeit ermitteln, nicht auf wechselnde Free-Tier-Modelle vertrauen,
-- Limits, Rate-Limits und Fehlercodes kontrolliert behandeln,
-- lokale Referenzmessung und optionale externe Kandidaten vergleichen,
-- Kosten und Anbieterbedingungen vor Nutzung prüfen.
-
-**S1.8 — Wirkungs-Rückfrage**
-
-Nach einem freigegebenen Deploy kann Trinity nach einer konfigurierbaren Wartezeit (bisheriger Vorschlag: 24 Stunden) fragen, ob die Änderung das gewünschte Ergebnis erzielt hat. Antwort und Zeitpunkt werden am Vorschlag gespeichert. Nur freigegebene Telegram-Nutzer dürfen antworten. Fehlt Telegram, wird die Rückfrage nicht anderweitig erzwungen.
-
-**S2 — Unterhaltung**
-
-- Gesprächsqualität über verschiedene Fragetypen messen,
-- Ehrlichkeit bei Fragen über Trinitys eigenen Aufbau und Status,
-- Gedächtnisbezug und Mehrschritt-Konversationen prüfen,
-- Zeit bis zum ersten Token und Antwortqualität erfassen.
+**S2 --- Unterhaltung** - Gesprächsqualität über verschiedene Fragetypen
+messen, - Ehrlichkeit bei Fragen über Trinitys eigenen Aufbau und
+Status, - Gedächtnisbezug und Mehrschritt-Konversationen prüfen, - Zeit
+bis zum ersten Token und Antwortqualität erfassen.
 
 ### 9.2 Abnahmekriterien Linie S
 
-Bisheriger Zielmaßstab:
+Bisheriger Zielmaßstab: - mindestens 70 % der Benchmark-Aufgaben ohne
+menschlichen Eingriff bestanden, - mindestens 8 von 10 genehmigten
+Vorschlägen zeigen laut Wirkungs-Rückfrage echte Wirkung, - weniger als
+eine erfundene Angabe pro 20 geprüften Antworten, - zwei Wochen mit
+optionaler wöchentlicher Nachfrage und mindestens einem selbst
+erstellten Vorschlag ohne Nachbesserung durch Claude Code, -
+Datenschleusen-Lecktest: null Treffer für geschützte Inhalte.
 
-- mindestens 70 % der Benchmark-Aufgaben ohne menschlichen Eingriff bestanden,
-- mindestens 8 von 10 genehmigten Vorschlägen zeigen laut Wirkungs-Rückfrage echte Wirkung,
-- weniger als eine erfundene Angabe pro 20 geprüften Antworten,
-- zwei Wochen mit optionaler wöchentlicher Nachfrage und mindestens einem selbst erstellten Vorschlag ohne Nachbesserung durch Claude Code,
-- Datenschleusen-Lecktest: null Treffer für geschützte Inhalte.
-
-Die Messmethodik, Stichprobengröße und Auswertung müssen im separaten Benchmark-Dokument festgelegt und vor dem Lauf unverändert eingefroren werden.
+Die Messmethodik, Stichprobengröße und Auswertung müssen im separaten
+Benchmark-Dokument festgelegt und vor dem Lauf unverändert eingefroren
+werden.
 
 **Festgelegt (Nutzer-Entscheidung 2026-11-07):** Für das Kriterium „weniger als eine erfundene Angabe pro 20 geprüften Antworten" zählt die automatische Zählung über die Wahrheitsliste (`truth.py`). Eine Prüfung von Hand ist Zusatzinformation, kein Maßstab.
 
 ### 9.3 Hardware-Entscheidung aus Benchmark-Daten
 
-Der bisherige Entscheidungsrichtwert bleibt als Hypothese erhalten: Ein größeres lokales Modell ist hardwareseitig interessant, wenn es mindestens 15 Punkte über dem lokalen Referenzmodell liegt und höchstens 10 Punkte unter der besten Cloud-Option bleibt. Ein deutlich besseres Free-Modell kann alternativ für den freigegebenen Cloud-Betrieb sprechen. Lokal bleibt dann nur Fallback, sofern der Nutzer diesen Fallback ausdrücklich aktiviert hat.
+Der bisherige Entscheidungsrichtwert bleibt als Hypothese erhalten: Ein
+größeres lokales Modell ist hardwareseitig interessant, wenn es
+mindestens 15 Punkte über dem lokalen Referenzmodell liegt und höchstens
+10 Punkte unter der besten Cloud-Option bleibt. Ein deutlich besseres
+Free-Modell kann alternativ für den freigegebenen Cloud-Betrieb
+sprechen; lokal bleibt dann nur Fallback, sofern der Nutzer diesen
+Fallback ausdrücklich aktiviert hat.
 
-Diese Schwellen sind Entscheidungshilfen, keine automatische Kauf- oder Routingentscheidung. Der Nutzer entscheidet.
+Diese Schwellen sind Entscheidungshilfen, keine automatische Kauf- oder
+Routingentscheidung. Der Nutzer entscheidet.
 
----
+------------------------------------------------------------------------
 
-## 10. Marketplace und Geschäftsmodell — nach 1.0
+## 10. Marketplace und Geschäftsmodell --- nach 1.0
 
-Marketplace startet erst nach 1.0 und nach einer stabilen Erweiterungsschnittstelle.
+Der Marketplace startet erst nach Trinity 1.0 und nachdem die
+Erweiterungsschnittstelle, Berechtigungsprüfung, Herkunftsanzeige und
+Rollback-Funktion stabil getestet wurden. Der Marketplace ist langfristig
+primär Teil von Trinity Personal; ausgewählte und administrativ freigegebene
+Inhalte können später auch in Enterprise-Umgebungen genutzt werden.
 
-Reihenfolge:
+### 10.1 Marketplace-Kategorien
 
-1. reine Konfigurationen (Persönlichkeitsprofile, Prompts, Themes),
-2. Skills ohne eigenen Code,
-3. Code-Erweiterungen erst nach Einführung und Prüfung eines separaten Prozesses mit eingeschränkten Rechten.
+1. **Skills:** deklarative Fähigkeiten und Aufgabenprofile, z. B. Research,
+   Coding-Unterstützung, Dokumentenanalyse, Planung und persönliche
+   Automatisierungen.
+2. **Plugins und Integrationen:** Verbindungen zu externen Diensten,
+   lokalen Anwendungen, APIs und MCP-Servern.
+3. **Layouts und Themes:** HUD-Layouts, Dashboard-Designs, Farben,
+   Komponenten-Anordnungen und Darstellungsprofile.
+4. **Stimmen und Sprachprofile:** TTS-Stimmen, Sprechtempo und
+   Sprach-Ausgabeprofile. Nur selbst erstellte, lizenzierte oder ausdrücklich
+   autorisierte Stimmen sind zulässig. Identitäts- oder Stimmimitation ohne
+   Berechtigung ist ausgeschlossen.
+5. **Behavior- und Persönlichkeitsprofile:** Kommunikationsstil,
+   Antwortstruktur, Tonalität und Interaktionspräferenzen. Solche Profile
+   dürfen keine Sicherheitsregeln, Genehmigungsgrenzen oder Datenrechte
+   verändern.
+6. **Agentenprofile:** deklarative Rollen- und Aufgabenprofile mit
+   empfohlenen Fähigkeiten, Modellen und Tool-Schnittstellen. Ein Profil
+   erhält nicht automatisch Berechtigungen; diese werden bei Aktivierung
+   separat geprüft.
+7. **Workflow-Pakete:** vorgefertigte, nachvollziehbare Abläufe mit
+   Aufgaben, Abhängigkeiten, Statusübergängen und Freigabepunkten.
+8. **Layout- und Agenten-Bundles:** kuratierte Zusammenstellungen mehrerer
+   kompatibler Marketplace-Inhalte. Jedes enthaltene Element bleibt einzeln
+   sichtbar und widerrufbar.
 
-Jede Installation zeigt Herkunft, Version, Berechtigungen und Datenzugriffe. Installation und Aktivierung benötigen ausdrückliche Zustimmung. Erweiterungen können den Entwicklermodus nicht auslösen.
+### 10.2 Veröffentlichungsstufen
 
-Abos, Credits und Hardware-Stufen sind mögliche spätere Geschäftsmodelle und werden in einem eigenen Dokument beschrieben. Bezahlfunktionen benötigen eine separate Kosten- und Rechtsprüfung.
+- **Stufe A – deklarative Inhalte:** Themes, Layouts, Stimmen-Metadaten,
+  Behavior-Profile und Skills ohne eigenen ausführbaren Code.
+- **Stufe B – geprüfte Integrationen:** Plugins und MCP-basierte
+  Tool-Verbindungen mit eng begrenzten, deklarierten Berechtigungen.
+- **Stufe C – isolierter ausführbarer Code:** erst nach Einführung eines
+  separaten Prozesses bzw. einer geeigneten Sandbox, Signatur-/Integritäts-
+  prüfung, Berechtigungsprüfung und Rollback. Kein ausführbarer Marketplace-
+  Code im Trinity-Hauptprozess.
 
----
+### 10.3 Qualität, Vertrauen und Rechte
+
+Jeder Marketplace-Eintrag muss mindestens Herkunft, Herausgeber,
+Versionsnummer, Kompatibilität, angeforderte Berechtigungen, Daten- und
+Netzwerkzugriffe, Abhängigkeiten und bekannte Einschränkungen anzeigen.
+Bewertungen und Downloads ersetzen keine Sicherheitsprüfung.
+
+- Updates, die Code, Datenzugriffe oder Berechtigungen verändern, benötigen
+  eine erneute Prüfung und gegebenenfalls erneute Zustimmung.
+- Nutzer können Inhalte deaktivieren, entfernen und Berechtigungen widerrufen.
+- Unternehmensadministratoren können einen privaten Unternehmens-Katalog
+  bereitstellen und öffentliche Marketplace-Inhalte zulassen, sperren oder
+  auf geprüfte Versionen festlegen.
+- Ein persönlicher Marketplace-Eintrag wird nicht automatisch im
+  Unternehmenskonto sichtbar oder dort ausführbar.
+- Nutzungs- und Verkaufsdaten werden nicht ohne passende Rechtsgrundlage
+  oder Einwilligung mit persönlichen Inhalten verknüpft.
+
+### 10.4 Geschäftsmodell
+
+Mögliche spätere Einnahmequellen:
+
+- optionale Personal-Pro-Funktionen und Synchronisationsdienste;
+- Marketplace-Provisionen für bezahlte Erweiterungen;
+- kostenpflichtige Premium-Skills, Stimmen, Layouts und Workflow-Pakete;
+- Enterprise-Lizenzen, Wartung, Support und Integrationsleistungen;
+- optionale Hosting- und verwaltete Betriebsangebote;
+- später Hardware- und Hub-Angebote.
+
+Lokale Nutzung und Nutzerkontrolle dürfen nicht künstlich von einem
+Cloud-Abonnement abhängig gemacht werden. Preise, Provisionen, Abos und
+Credits werden in einem separaten Geschäftsmodelldokument festgelegt.
+
+------------------------------------------------------------------------
 
 ## 11. Langzeitvision und spätere Konzepte
 
-Diese Liste ist eine Vision, kein Zeitplan und keine Freigabe zur Umsetzung. Vor 1.0 werden diese Punkte nicht vorgezogen, sofern sie nicht bereits als gebauter Bestandteil dokumentiert und für den laufenden Betrieb erforderlich sind. Trinity darf Vorschläge machen, aber nicht selbst den Start freigeben.
+Die in den Abschnitten 15–24 konkretisierten Personal-/Work-/Enterprise-
+Funktionen sind Zielarchitektur und werden durch den Statusplan priorisiert.
+Government- und sicherheitskritische Behördenfunktionen sind nicht Teil der
+hier beschriebenen Enterprise-Spezifikation; sie benötigen später ein
+separates Sicherheits-, Rechts- und Produktkonzept.
+
+Diese Liste ist eine Vision, kein Zeitplan und keine Freigabe zur
+Umsetzung. Vor 1.0 werden diese Punkte nicht vorgezogen, sofern sie
+nicht bereits als gebauter Bestandteil dokumentiert und für den
+laufenden Betrieb erforderlich sind. Trinity darf Vorschläge machen,
+aber nicht selbst den Start freigeben.
 
 ### 11.1 Technische Erweiterungen
 
-- **Trinity Distributed:** Ollama-Endpunkte im eigenen Netzwerk erkennen und nutzen.
-- **Bildgenerierung:** FLUX oder Stable Diffusion lokal. Im früheren Stand als gebaut dokumentiert, Ist-Stand prüfen.
-- **Hand-/Eye-Tracking:** MediaPipe für Gestensteuerung des Builders.
-- **TrinityOS Shell:** Fullscreen-Electron-Layer über Windows. `trinity-shell.js` und Ambient Display waren als vorhanden dokumentiert, Ist-Stand prüfen.
-- **Colibri-Integration:** optionale Inference-Engine mit SSD-gestütztem Expert-Streaming. Frühere Angaben zu GLM-5.2, RAM-Bedarf und Tokenrate sind technische Hypothesen und vor Umsetzung anhand aktueller Engine- und Modellversionen zu verifizieren.
-- **Fugu-inspirierter Router:** lernender Koordinator, der die Modellwahl anhand eigener Benchmark- und Laufzeitdaten optimiert. Bis dahin regelbasiertes Routing. Externe Leistungswerte aus dem alten Entwurf sind nicht als bestätigt zu behandeln.
-- **Jev-Prinzip:** typisierte interne Entscheidungen mit Pydantic-Schemas, z. B. `RoutingDecision`, `QualityScore` und `BuilderValidation`.
-- **Goal Engine:** Langzeitziele in Teilziele zerlegen, relevante Informationen sammeln und konkrete, genehmigungspflichtige nächste Aktionen vorschlagen.
+-   **Trinity Distributed:** Ollama-Endpunkte im eigenen Netzwerk
+    erkennen und nutzen.
+-   **Bildgenerierung:** FLUX oder Stable Diffusion lokal; im früheren
+    Stand als gebaut dokumentiert, Ist-Stand prüfen.
+-   **Hand-/Eye-Tracking:** MediaPipe für Gestensteuerung des Builders.
+-   **TrinityOS Shell:** Fullscreen-Electron-Layer über Windows;
+    `trinity-shell.js` und Ambient Display waren als vorhanden
+    dokumentiert, Ist-Stand prüfen.
+-   **Colibri-Integration:** optionale Inference-Engine mit
+    SSD-gestütztem Expert-Streaming. Frühere Angaben zu GLM-5.2,
+    RAM-Bedarf und Tokenrate sind technische Hypothesen und vor
+    Umsetzung anhand aktueller Engine-/Modellversionen zu verifizieren.
+-   **Fugu-inspirierter Router:** lernender Koordinator, der Modellwahl
+    anhand eigener Benchmark- und Laufzeitdaten optimiert. Bis dahin
+    regelbasiertes Routing. Externe Leistungswerte aus dem alten Entwurf
+    sind nicht als bestätigt zu behandeln.
+-   **Jev-Prinzip:** typisierte interne Entscheidungen mit
+    Pydantic-Schemas, z. B. `RoutingDecision`, `QualityScore` und
+    `BuilderValidation`.
+-   **Goal Engine:** Langzeitziele in Teilziele zerlegen, relevante
+    Informationen sammeln und konkrete, genehmigungspflichtige nächste
+    Aktionen vorschlagen.
 
 ### 11.2 Langfristige Funktionen
 
-- **Gmail und Daily Briefing:** E-Mail-Agent und optionales tägliches Briefing.
-- **Alpaca Trading Monitor:** private Read-only-Portfolioüberwachung mit Telegram-Benachrichtigungen, kein Produktbestandteil.
-- **Touchscreen-Schreibtisch:** eigenständiger Denkkanal mit Skizzen, Gesten, Notizen und Kontext.
-- **Trinity Device / Mobile Rig:** eigenständige lokale Hardware und mobiler Offline-Betrieb, erst nach der Hardware-Sperre.
-- **AR-Brille:** rein hypothetischer Output für ein Mobile Rig, kein geplantes Release-Feature.
-- **Nahtlose Kontextübergabe:** Session-Kontext zwischen PC, Mobilgerät und eigenem Gerät übertragen.
-- **Deep Work:** Fokuszustände erkennen und Ablenkungen nach Nutzerregeln reduzieren.
-- **Passiver und aktiver Schutz:** ungewöhnliche Prozesse, Netzwerkaktivität und Dateizugriffe erkennen. Isolations- oder Netzwerkaktionen benötigen definierte Freigaben, kein automatischer Gegenschlag.
-- **Honeypots:** Täuschungsdateien auf eigenen Systemen als Alarmmechanismus, vor Umsetzung rechtlich und technisch prüfen.
+-   **Gmail und Daily Briefing:** E-Mail-Agent und optionales tägliches
+    Briefing.
+-   **Alpaca Trading Monitor:** private Read-only-Portfolioüberwachung
+    mit Telegram-Benachrichtigungen; kein Produktbestandteil.
+-   **Touchscreen-Schreibtisch:** eigenständiger Denkkanal mit Skizzen,
+    Gesten, Notizen und Kontext.
+-   **Trinity Device / Mobile Rig:** eigenständige lokale Hardware und
+    mobiler Offline-Betrieb; erst nach der Hardware-Sperre.
+-   **AR-Brille:** rein hypothetischer Output für ein Mobile Rig, kein
+    geplantes Release-Feature.
+-   **Nahtlose Kontextübergabe:** Session-Kontext zwischen PC,
+    Mobilgerät und eigenem Gerät übertragen.
+-   **Deep Work:** Fokuszustände erkennen und Ablenkungen nach
+    Nutzerregeln reduzieren.
+-   **Passiver und aktiver Schutz:** ungewöhnliche Prozesse,
+    Netzwerkaktivität und Dateizugriffe erkennen. Isolations- oder
+    Netzwerkaktionen benötigen definierte Freigaben; kein automatischer
+    Gegenschlag.
+-   **Honeypots:** Täuschungsdateien auf eigenen Systemen als
+    Alarmmechanismus; vor Umsetzung rechtlich und technisch prüfen.
 
 ### 11.3 Personalisierung, Kontinuität und Lernen
 
-Die folgenden Einzelideen gehören zu einem gemeinsamen Personalisierungs- und Kontinuitätsbereich. Sie sind keine voneinander unabhängigen Pflichtmodule:
+Die folgenden Einzelideen gehören zu einem gemeinsamen
+Personalisierungs- und Kontinuitätsbereich; sie sind keine voneinander
+unabhängigen Pflichtmodule:
 
-- **Predictive Context / Tageskontext:** wiederkehrende Abläufe und Tagesrhythmen erkennen und passende Informationen vorbereiten.
-- **Entscheidungs-Archäologie / passive Mustererkennung:** über Zeit Entscheidungen, Korrekturen und Ergebnisse vergleichen und wiederkehrende Muster als Vorschlag sichtbar machen.
-- **Kontinuität / Versions-Ich / Trinity als Zeuge:** Entwicklung von Ideen, Prioritäten und Entscheidungen nachvollziehbar machen, frühere Zustände auf Wunsch abrufbar halten.
-- **Personalisierungs-Agent / Self-Evolving Personality:** Vorschläge zu Ton, Verhalten, Stimme und Profilen auf Basis freigegebener Interaktionsdaten machen. Änderungen erfolgen nur nach Bestätigung.
+-   **Predictive Context / Tageskontext:** wiederkehrende Abläufe und
+    Tagesrhythmen erkennen und passende Informationen vorbereiten.
+-   **Entscheidungs-Archäologie / passive Mustererkennung:** über Zeit
+    Entscheidungen, Korrekturen und Ergebnisse vergleichen und
+    wiederkehrende Muster als Vorschlag sichtbar machen.
+-   **Kontinuität / Versions-Ich / Trinity als Zeuge:** Entwicklung von
+    Ideen, Prioritäten und Entscheidungen nachvollziehbar machen;
+    frühere Zustände auf Wunsch abrufbar halten.
+-   **Personalisierungs-Agent / Self-Evolving Personality:** Vorschläge
+    zu Ton, Verhalten, Stimme und Profilen auf Basis freigegebener
+    Interaktionsdaten machen. Änderungen erfolgen nur nach Bestätigung.
 - **Vollständige Selbst-Anpassung:** Trinity passt Aussehen und Verhalten an Kontext an, etwa Farben nach Jahreszeit oder Ton nach Stimmungslage. Jede Anpassung ist sichtbar, abschaltbar und rückgängig zu machen und läuft über Erweiterungen vom Typ Aussehen und Verhalten.
-- **Emotional State Detection:** mögliche Belastungs- oder Flow-Signale aus Stimme und Interaktionsmustern ableiten. Keine Diagnose und keine therapeutische Funktion, Unsicherheit und Grenzen müssen klar sein.
-- **Austauschbare Persönlichkeitsprofile:** Profile als Konfiguration teilen und importieren, keine unautorisierte Übernahme von Stimmen oder Identitäten.
-- **Konfidenz-Anzeige:** Unsicherheit visuell oder sprachlich kenntlich machen, passend zu Fakt, Einschätzung und Spekulation.
-- **Oxford-Methode / Wochenfrage:** eine wöchentliche, alters- und interessengerechte Reflexionsfrage mit dokumentierter Entwicklung.
-- **Karriere- und Lernprogramm:** individuelle Lernpläne und Karriereoptionen auf Basis freigegebener Informationen.
-- **Ernährungs- und Fitness-Coach:** kontextbezogene Vorschläge unter Berücksichtigung vom Nutzer bereitgestellter Ziele und Rahmenbedingungen, keine medizinische Diagnose.
-- **Sprech-, Schreib- und Handschriftstil:** Stilpräferenzen für Entwürfe lernen. Außenkommunikation und Identitätsnachahmung bleiben explizit kontrolliert, Anrufe oder Nachrichten werden nicht ohne Freigabe geführt.
-- **Verhandlungs- und Gesprächspartner:** Gesprächssituationen simulieren und Feedback geben.
-- **Stiller Modus:** Kommunikation ausschließlich über Text und visuelle Hinweise.
+-   **Emotional State Detection:** mögliche Belastungs- oder
+    Flow-Signale aus Stimme und Interaktionsmustern ableiten. Keine
+    Diagnose und keine therapeutische Funktion; Unsicherheit und Grenzen
+    müssen klar sein.
+-   **Austauschbare Persönlichkeitsprofile:** Profile als Konfiguration
+    teilen und importieren; keine unautorisierte Übernahme von Stimmen
+    oder Identitäten.
+-   **Konfidenz-Anzeige:** Unsicherheit visuell oder sprachlich
+    kenntlich machen, passend zu Fakt, Einschätzung und Spekulation.
+-   **Oxford-Methode / Wochenfrage:** eine wöchentliche, alters- und
+    interessengerechte Reflexionsfrage mit dokumentierter Entwicklung.
+-   **Karriere- und Lernprogramm:** individuelle Lernpläne und
+    Karriereoptionen auf Basis freigegebener Informationen.
+-   **Ernährungs- und Fitness-Coach:** kontextbezogene Vorschläge unter
+    Berücksichtigung vom Nutzer bereitgestellter Ziele und
+    Rahmenbedingungen; keine medizinische Diagnose.
+-   **Sprech-, Schreib- und Handschriftstil:** Stilpräferenzen für
+    Entwürfe lernen. Außenkommunikation und Identitätsnachahmung bleiben
+    explizit kontrolliert; Anrufe oder Nachrichten werden nicht ohne
+    Freigabe geführt.
+-   **Verhandlungs- und Gesprächspartner:** Gesprächssituationen
+    simulieren und Feedback geben.
+-   **Stiller Modus:** Kommunikation ausschließlich über Text und
+    visuelle Hinweise.
 
-Alle Funktionen, die sensible persönliche Daten verarbeiten, benötigen eine eigene Datenfreigabe und nachvollziehbare Ein-/Ausschaltmöglichkeiten.
+Alle Funktionen, die sensible persönliche Daten verarbeiten, benötigen
+eine eigene Datenfreigabe und nachvollziehbare
+Ein-/Ausschaltmöglichkeiten.
 
 ### 11.4 Spielwelt, Bildschirm-Begleiter und Geräte-Display (Entwurf, in Entwicklung)
 
@@ -618,8 +1012,6 @@ Eigene Oberflächen, mit denen Trinity externe Geräte erkennt, verwaltet und Au
 7. **Eine Gesamtübersicht:** ein Bildschirm, der alle Geräte, ihre Rollen und ihren Zustand zeigt, mit Ein-Klick-Trennen.
 8. **Sichere Verbindung:** Nur authentifizierte, verschlüsselte Verbindungen (z. B. Tailscale), kein Zugriff von außen ohne Freigabe.
 
----
-
 ### 11.6 Tageszyklus: arbeiten, Standby, schlafen (Nutzer-Entscheidung 2026-11-10)
 
 Trinity kennt drei Zustände. Jede Eingabe (Chat, Stimme, HUD, Telegram) weckt sie sofort aus Standby oder Schlaf.
@@ -635,482 +1027,1065 @@ Trinity kennt drei Zustände. Jede Eingabe (Chat, Stimme, HUD, Telegram) weckt s
 - **Nie im Schlaf:** `identity.md`, Sicherheitskern (Regel ⑦), Einstellungen, Code, Zahlungen, Nachrichten nach außen.
 - Abschaltbar (`cycle.enabled`, `sleep.enabled`), Zeiten einstellbar.
 
+------------------------------------------------------------------------
+
 ## 12. Status- und Dokumentationssystem
 
-Jeder Feature- oder Konzeptstatus wird mit genau einer der folgenden Kennzeichnungen versehen:
+Jeder Feature- oder Konzeptstatus wird mit genau einer der folgenden
+Kennzeichnungen versehen:
 
-- **IMPLEMENTIERT:** im aktuellen Code vorhanden und durch einen nachvollziehbaren Test oder Beleg bestätigt.
-- **PROTOTYP:** technisch vorhanden, aber nicht vollständig integriert oder abgenommen.
-- **GEPLANT:** für eine definierte Entwicklungsstufe vorgesehen.
-- **VISION:** langfristige Idee ohne verbindlichen Umsetzungszeitpunkt.
-- **ZURÜCKGESTELLT:** bewusst nicht Teil der aktuellen Entwicklungspriorität.
+-   **IMPLEMENTIERT:** im aktuellen Code vorhanden und durch einen
+    nachvollziehbaren Test oder Beleg bestätigt.
+-   **PROTOTYP:** technisch vorhanden, aber nicht vollständig integriert
+    oder abgenommen.
+-   **GEPLANT:** für eine definierte Entwicklungsstufe vorgesehen.
+-   **VISION:** langfristige Idee ohne verbindlichen
+    Umsetzungszeitpunkt.
+-   **ZURÜCKGESTELLT:** bewusst nicht Teil der aktuellen
+    Entwicklungspriorität.
 
-`STATUS.md` ist die Quelle für den tatsächlichen Implementierungsstand. Diese Zieldatei beschreibt Soll-Zustand, Regeln und Prioritäten. Alte Datumsangaben, Modellnamen, Benchmarkwerte und „gebaut"-Vermerke gelten nicht automatisch als aktuell. Sie müssen gegen Repository, Tests und Provider-Verfügbarkeit geprüft werden.
+`STATUS.md` ist die Quelle für den tatsächlichen Implementierungsstand.
+Diese Zieldatei beschreibt Soll-Zustand, Regeln und Prioritäten. Alte
+Datumsangaben, Modellnamen, Benchmarkwerte und „gebaut"-Vermerke gelten
+nicht automatisch als aktuell; sie müssen gegen Repository, Tests und
+Provider-Verfügbarkeit geprüft werden.
 
 ### 12.1 Vor Commit dieser Zieldatei abgleichen
 
-- `STATUS.md`: tatsächliche Fertigstellung der Blöcke und Phasen.
-- Modellstand: Qwen 2.5 7B vs. ältere Konfigurationen wie `qwen2.5:14b`.
-- Voice Output: kokoro-onnx vs. ältere pyttsx3-/XTTS-Konfiguration.
-- Dashboard, Installer, Setup-Wizard und Portable: Ist-Stand anhand von Code und Tests.
-- Self-Development: aktueller Kern-Diff-Prozess und geplanter Umstieg auf Erweiterungen.
-- Linie S: vorhandene Benchmark-Implementierung und aktueller Basiswert.
-- Key-Speicher: wo liegen die Keys heute (Klartext in `settings.json`?), damit die Migration (4.4) darauf abgestimmt wird.
+-   `STATUS.md`: tatsächliche Fertigstellung der Blöcke und Phasen.
+-   Modellstand: Qwen 2.5 7B vs. ältere Konfigurationen wie
+    `qwen2.5:14b`.
+-   Voice Output: kokoro-onnx vs. ältere pyttsx3-/XTTS-Konfiguration.
+-   Dashboard, Installer, Setup-Wizard und Portable: Ist-Stand anhand
+    von Code und Tests.
+-   Self-Development: aktueller Kern-Diff-Prozess und geplanter Umstieg
+    auf Erweiterungen.
+-   Linie S: vorhandene Benchmark-Implementierung und aktueller
+    Basiswert.
 
----
+------------------------------------------------------------------------
 
-## 13. Dokumentaufteilung
+## 13. Vorgesehene Dokumentaufteilung
 
-| Dokument | Inhalt | Stand |
-|---|---|---|
-| `TRINITY_Zieldatei.md` (diese Datei) | Produktziel, Architekturregeln, 1.0, Sicherheit, Selbstentwicklung, Vision, plus Anhänge A–E | aktuell |
-| `STATUS.md` | tatsächlicher Fortschritt, Tests, offene Punkte, nächster Schritt | besteht separat |
-| `CLAUDE.md` | Session-Ablauf, Entwicklungsregeln, Testbefehle, Commit-/Push-Prozess, Definition of Done | Ergänzung als Anhang C hier, vom Nutzer selbst in `CLAUDE.md` einzuspielen |
-| Anhang B (unten) | vollständiger Benchmark-Arbeitsauftrag Linie S, Phase 1 | Entwurf |
-| Anhang A (unten) | Ziel-Architektur, Anbieter-Vorbelegung, Freigaben je Aufgabentyp | Entwurf |
-| Anhang E (unten) | HUD-Review: Navigation, Connections, Models, Skills, Goals, Workspace und Benachrichtigungen | Ergänzung vom 2026-11-13; Soll-Konzept, Ist-Stand zu prüfen |
-| separates Geschäftsmodelldokument | Abos, Credits, Marketplace und Hardware-Stufen | besteht außerhalb des Repos |
+Damit diese Datei dauerhaft die verbindliche Produkt- und
+Architekturübersicht bleibt, sollen operative Details an ihren passenden
+Ort verschoben werden:
 
----
+  -----------------------------------------------------------------------
+  Dokument                            Inhalt
+  ----------------------------------- -----------------------------------
+  `TRINITY_Zieldatei.md`              Produktziel, Architekturregeln,
+                                      1.0, Sicherheit, Selbstentwicklung,
+                                      Vision
+
+  `STATUS.md`                         tatsächlicher Fortschritt, Tests,
+                                      offene Punkte, nächster Schritt
+
+  `CLAUDE.md`                         Session-Ablauf, Entwicklungsregeln,
+                                      Testbefehle, Commit-/Push-Prozess,
+                                      Definition of Done
+
+  `docs/tasks/LINIE_S_PHASE_1.md`     vollständiger
+                                      Benchmark-Arbeitsauftrag, Fixtures,
+                                      Prüfskripte, Runner, Limiter,
+                                      Stopppunkt
+
+  `docs/architecture/`                bei Bedarf detaillierte
+                                      Schnittstellen- und
+                                      Architekturentscheidungen
+
+  `docs/architecture/                 v5.4 Anhang A: Modell-Routing,
+  modell-routing.md`                  Freigaben je Aufgabentyp, STT/TTS,
+                                      Spezialisten, Key-Slots
+
+  `docs/product/                      v5.4 Anhang D: Sekretär-Prinzip,
+  sekretaer-und-einstieg.md`          Setup, Kurztour, Rundgang
+
+  `docs/product/hud.md`               v5.4 Anhang E: HUD und Workspace,
+                                      UX-Abnahme
+
+  separates Geschäftsmodelldokument   Abos, Credits, Marketplace und
+                                      Hardware-Stufen
+  -----------------------------------------------------------------------
+
+Die Auslagerung darf nicht dazu führen, dass Anforderungen verloren
+gehen. Vor dem Entfernen alter Abschnitte müssen die Ziel-Dokumente
+erstellt, geprüft und referenziert werden.
+
+**Stand 2026-11-16 (Nutzer-Entscheidung OE-4):** Die Anhänge A bis E
+aus v5.4 sind ausgelagert: A nach `docs/architecture/modell-routing.md`,
+B nach `docs/tasks/LINIE_S_PHASE_1.md`, D nach
+`docs/product/sekretaer-und-einstieg.md`, E nach `docs/product/hud.md`,
+jeweils im unveränderten Wortlaut. Anhang C (Arbeitsanweisungen für
+Claude Code) steht seit 2026-11-07 in `CLAUDE.md`. Verweise wie
+„Anhang A“ oder „Anhang D.7“ in dieser Datei meinen diese Dokumente.
+
+------------------------------------------------------------------------
 
 ## 14. Verbindlicher nächster Schritt
 
-Reihenfolge, damit Claude Code zu keinem Zeitpunkt ohne Auftrag und Regeln dasteht:
-
-1. Diese Datei (mit Anhang A und B) ins Repo legen.
-2. Anhang C selbst in `CLAUDE.md` einspielen (Claude Code darf `CLAUDE.md` nicht ändern).
-3. Diese Zieldatei mit dem tatsächlichen Repository-Stand und `STATUS.md` abgleichen (Abschnitt 12.1), veraltete Modell- und Providerbeispiele korrigieren, ohne Soll-Ziele mit Ist-Stand zu vermischen.
-4. Die offene Entscheidung in 8.4 treffen.
-5. Anhang E mit dem tatsächlichen HUD-/Frontend-Stand abgleichen; Widersprüche und noch nicht entschiedene Vorschläge dem Nutzer zur Entscheidung vorlegen.
-6. Erst danach die Zieldatei ausdrücklich committen. Bis dahin gilt die bisher verbindliche Version.
-
-**Grundsatz:** Keine Idee wird allein wegen einer Zusammenführung gelöscht. Doppelte Formulierungen werden konsolidiert, unterschiedliche Funktionen bleiben als Unterfunktionen erhalten, und ungeprüfte technische Behauptungen werden als zu verifizieren gekennzeichnet.
-
----
----
-
-# Anhang A — Modell-Routing: Ziel-Architektur und Freigaben
-
-> Ausgelagert ursprünglich aus der Zieldatei v4.0 (Abschnitt "Ziel-Architektur — Modell-Routing"), um die Freigaben je Aufgabentyp aus S1.6 ergänzt, jetzt als Anhang in dieser Datei.
-> **Status:** Vorbelegung des Setup-Wizards ab Standardversion 1.0, kein Zwang. Der Nutzer kann jeden Slot ändern (Zieldatei 4.3).
-> **Wichtig:** Alle Modell- und Anbieternamen sind Kandidaten aus dem Entwurf. Sie sind nicht garantiert verfügbar, kostenlos oder für die Aufgabe geeignet. Verfügbarkeit, Preis, Limits und Free-Tier-Status werden zur Laufzeit geprüft. Externe Leistungswerte gelten als unbestätigt.
-> **Standard-Betriebsmodell ist Lokal** (Zieldatei 1.1). Alles unten, was einen externen Anbieter nennt, ist nur nach aktivem Opt-in des Nutzers und nur durch die Datenschleuse wirksam.
-
-## A.0 Übersicht
-
-```
-                               ┌─ [ 0. Sprache (STT / TTS) ] ──> Faster-Whisper & Kokoro-82M (en) / pyttsx3 (de) (Lokal)
-                               ├─ [ 1. Orchestration & Local ] ─> Qwen 2.5 7B Instruct (Lokal)
-                               ├─ [ 2. Code & Software ] ───────> Poolside Laguna S 2.1 (OpenRouter Free)
-DEINE EINGABE (STT/Text) ──────┼─ [ 3. Riesige Kontexte/Bilder] ─> Gemini Flash, aktuell gemini-flash-latest (Google AI Studio)
-                               ├─ [ 4. Deep Research & Logik ] ─> DeepSeek-R1 (OpenRouter, 2026-10-22 nicht gratis)
-                               ├─ [ 5. Echtzeit-Eilfragen ] ────> openai/gpt-oss-120b (Groq Free)
-                               └─ [ 6. Spezial-Gimmicks ] ──────> Liquid LFM / Respan / Inception (OpenRouter)
-```
-
-## A.1 Freigaben je Aufgabentyp (Entscheidung vom 2026-10-22)
-
-Maßgeblich ist die Tabelle in Zieldatei 4.5. Hier die Zuordnung zu den Kandidaten der Vorbelegung:
-
-| Aufgabentyp | Erlaubter Inhalt | Erlaubtes Ziel (Voreinstellung) | Opt-in |
-|---|---|---|---|
-| Selbstentwicklung / Code | Datei-Übersicht und betroffene Funktion | Code-Spezialist (Klasse 2) | ja |
-| Recherche | nur die Suchfrage | Reasoning-Spezialist (Klasse 4) | ja |
-| Gespräch | Gesprächstext, ohne Gedächtnis-Inhalte, außer ausdrücklich freigegeben | nur Groq (Klasse 5) | ja |
-| Ganze Repositories | Repository-Inhalt nach Prüfung durch die Schleuse | nur Gemini (Klasse 3) | ja |
-
-Vorher greifen immer die festen Regeln der Schleuse: Schlüssel, Tokens, Pfade, Vault und `settings.json` verlassen den Rechner nie. Danach darf ein lokales Modell auf das Nötigste kürzen. Es ist nie der alleinige Schutz.
-
-Zum Direktweg „Gespräch → Groq“ und zum späteren Aufgabentyp „Sprachausgabe“ siehe den Abgleich in 4.5 und Anhang D (D.2, D.7).
-
-## A.2 Lokale Sprachverarbeitung (STT / TTS)
-
-- **STT:** faster-whisper (small / medium). Läuft lokal im VRAM (ca. 1–2 GB). Wandelt gesprochene Sprache (Deutsch/Englisch) schnell und ohne Cloud-Latenz in Text um.
-- **TTS:** kokoro-onnx (82M). Natürliche Sprachausgabe, läuft auf CPU/GPU und verbraucht fast keinen VRAM. Ist (2026-11-07): kokoro spricht englische Antworten (`af_heart`), deutsche Antworten gehen über pyttsx3, weil kokoro auf Deutsch schlechter verständlich war. XTTS ist optional (nur Prozessor, ~20 s je Antwort).
-
-## A.3 Orchestrator und privates Basis-Modell
-
-- **Hauptmodell:** Qwen 2.5 7B Instruct (lokal via Ollama / llama-cpp). Entscheidet, welcher Task an welchen Spezialisten geht. Erstellt JSON/Function Calling, filtert sensible Daten und beantwortet kleine Alltagsfragen direkt offline. VRAM-Bedarf ca. 5–6 GB. Ist (2026-11-07): Keine Konfiguration nutzt `qwen2.5:14b` mehr.
-- **Backup (lokal):** Llama 3.1 8B Instruct. Stark bei Prompt- und System-Rollen-Einhaltung, zweites lokales Vergleichsmodell.
-
-## A.4 Spezialisten (externe Kandidaten, nur nach Opt-in)
-
-**Code und Software-Entwicklung**
-
-- Hauptmodell: Poolside Laguna S 2.1 (OpenRouter Free). Agentisches Coding, Multi-File-Abhängigkeiten, Unit-Tests, hartnäckige Bugs.
-- Backup: Mistral Codestral (Mistral Free Tier) oder Cohere North Mini Code (OpenRouter Free).
-- Ist (2026-11-07): Kette Laguna S 2.1 → Laguna XS 2.1 → North Mini Code → lokal `qwen2.5:7b`. North Mini Code am 2026-10-22 gemessen, Codestral nicht eingebunden.
-
-**Riesige Kontexte, Multimodalität und Dokumente**
-
-- Hauptmodell: Gemini Flash (Google AI Studio Free), aktuell `gemini-flash-latest`. Gemini 2.5 Flash ist seit 2026-09-26 für neue Nutzer abgeschaltet. Kontextfenster 1M+ Tokens: Repositories, PDF-Bücher, Audio, Screenshots, Screen-Videos.
-- Backup: Gemini 1.5 Pro (Google AI Studio Free), Verfügbarkeit ungeprüft. Tieferes Kontextverständnis (2M Tokens) für schwere Dokumentenanalysen.
-
-**Deep Research und komplexe Logik**
-
-- Hauptmodell: DeepSeek-R1 (OpenRouter Free / Groq Free). Reasoning mit Chain-of-Thought: Algorithmen, Mathematik, Recherche. Ist (2026-11-07): Auf OpenRouter war DeepSeek-R1 am 2026-10-22 nicht gratis. Die Rolle ist aus; Recherche läuft über Wikipedia und das lokale Modell.
-- Backup: Qwen 2.5 Max / Qwen3 Reasoning (OpenRouter Free).
-
-**Echtzeit-Eilfragen und Voice-Antworten**
-
-- Hauptmodell: `openai/gpt-oss-120b` (Groq Free, Nutzer-Entscheidung 2026-10-22). Hohe Token-Rate, verhindert Pausen im Sprachchat. Llama 3.3 70B und Mixtral 8x7B bietet Groq nicht mehr an (HTTP 404, 2026-10-22).
-- Backup: lokal (`qwen2.5:7b`).
-
-**Spezial- und "Gimmick"-Modelle**
-
-- Liquid AI LFM 2.5 (OpenRouter Free): strukturierte JSON-Daten aus Freitext. Am 2026-10-22 gratis gelistet.
-- Respan Behavioral Eval (OpenRouter Free): Analyse von Unterhaltungen, Tonfall und Prompts vor dem Absenden. Am 2026-10-22 nicht auf OpenRouter gelistet.
-- Inception / Mercury Decide (OpenRouter Free): Wahrscheinlichkeiten und Unsicherheiten für Entscheidungen. Am 2026-10-22 nicht gratis.
-- Ist (2026-11-07): Die Rollen `extract`, `evaluate` und `decide` sind aus und haben kein Modell.
-
-## A.5 Zugänge (Key-Slots in der Standardversion)
-
-Drei Schlüssel für die Vorbelegung: Google AI Studio (Gemini), OpenRouter (Code, Reasoning, Spezialmodelle), Groq (Eilfragen und Gespräch). Weitere Slots (z. B. Claude, OpenAI) legt der Nutzer selbst an. Ein leerer Slot bedeutet: Anbieter aus, kein Fehler, kein automatischer Wechsel (Regel ⑤).
-
-## A.6 Betriebsregeln (OpenRouter Free, S1.7)
-
-- Nur `:free`-Modelle. Limit sind Anfragen pro Zeit (20/min, 1.000/Tag laut Nutzer-Account).
-- Lokaler Tageszähler, Pause bei Limit, kein Retry-Sturm, Modellliste abfragen statt feste Namen, lokaler Fallback nur wenn freigegeben.
-- Keine Zusatz-Accounts.
-
----
----
-
-# Anhang B — AUFTRAG: Linie S, Benchmark bauen (Phase 1: Rahmen + Basiswert)
-
-> Ausgelagert ursprünglich aus der Zieldatei v4.0 (Abschnitt "Linie S"). Inhalt unverändert übernommen, außer den markierten Stellen **[v5.2]**. Verbindliche Ziele und Abnahmekriterien stehen in dieser Zieldatei, Abschnitt 9.
-> Dieses Dokument gehört zum geschützten Benchmark-Maßstab (Regel ⑦). Es ändert nur der Nutzer bzw. Claude Code auf ausdrückliche Anweisung, nie Trinity selbst.
-
-Lies zuerst CLAUDE.md, STATUS.md und TRINITY_Zieldatei.md (Abschnitt 9, "Linie S"), fasse in 3 Sätzen zusammen und arbeite dann ohne weitere Rückfrage bis zum Stopppunkt.
-
-## B.1 ZIEL
-
-Wiederholbarer Benchmark, der misst, wie gut Trinity (a) sich selbst programmiert (S1) und (b) sich unterhält (S2), und Modelle vergleichbar macht. Messen vor Bauen: In dieser Phase wird nichts an Trinitys Verhalten verbessert, nur gemessen. Ausnahme: Schritt 6 (Wirkungs-Rückfrage), weil er die Kennzahl erst messbar macht.
-
-**[v5.2] Einordnung:** Die Aufgabenstufen unten messen die Kern-Diff-Variante der Selbstentwicklung und bleiben als Basiswert erhalten (auch für den Entwicklermodus). Aufgaben für Erweiterungen (Theme bauen, Skill anlegen, Verhalten per Regel-Datei ändern) kommen in Phase 2, sobald die Erweiterungs-Schnittstelle steht.
-
-## B.2 RAHMEN
-
-- Ort: tools/beta_scenarios/linie_s/, Konventionen wie rag_eval.py und codegen_benchmark.py (Sandkasten über sandbox.enter_sandbox, umgeleitete Logs, Ergebnisse als JSON + Tabelle).
-- Echte logs/, memory/, .selfdev/, config/ und der echte Vault bleiben unberührt: Hash-Vergleich vor und nach jedem Lauf. Nach jedem Lauf mit 14B-Modell: ollama stop.
-- Keine Keys in Code, Ergebnissen oder Logs. Keine Modelle herunterladen ohne meine Freigabe.
-- RAM: Ich rüste nicht auf (16 GB). Lokale Modelle über 14B werden NICHT geladen. Jeder lokale Lauf läuft mit dem bestehenden RAM-Schutz (memory_guard).
-
-## B.3 MASSSTAB-SCHUTZ (wichtig)
-
-- Versteckte Prüfskripte und die 8 finalen Aufgaben liegen NICHT im Repo, sondern in %USERPROFILE%\trinity-benchmark-private\ (außerhalb von Repo und Vault). Der Runner liest sie von dort; fehlt der Ordner, laufen nur die offenen Aufgaben.
-- tools/beta_scenarios/linie_s/ und der Privatordner sind für Selbstentwicklung gesperrt: nicht als Zieldatei wählbar (validate_target_files bzw. Schutzliste), nicht im Codebase-RAG (rag.extra_skip_dirs prüfen), nicht im Worktree-Snapshot-Inhalt, den das Modell sieht.
-- Test dafür: ein Vorschlag mit Ziel in diesen Pfaden wird abgelehnt.
-
-## B.4 TEIL 1, S1 (Selbst programmieren)
-
-1. 24 Aufgaben in 6 Stufen à 4: (1) neue Funktion samt Aufruf, (2) Verhalten einer bestehenden Methode ändern, (3) Fehler beheben mit vorhandenem rotem Test, (4) Änderung über zwei Dateien, (5) neuer Intent (INTENT_KEYWORDS + handle_<name>), (6) Test zu bestehendem Code schreiben. Die 6 Aufgaben aus codegen_benchmark.py übernehmen (Stufen 1, 2, 5).
-2. Jede Aufgabe: Beschreibung, Zieldatei(en), Ausgangszustand (kleines Fixture-Repo oder Patch gegen festen Commit) plus VERSTECKTES Verhaltensskript.
-3. Bewertung ohne Modell als Richter: Patch wendet sich an, compile() ok, verstecktes Skript besteht, Testsuite grün (ohne Live-Modell-Test), change_check ok, bei Intents zusätzlich intent_probe.
-4. Pro Aufgabe 3 Läufe. Erfasse: bestanden im ersten Versuch, nach einem Reparaturversuch, Dauer, Tokens, Anfragen, Fehlergrund.
-5. Aufteilung: 16 "tune" (im Repo-Ordner), 8 "final" (im Privatordner). Finale nie zum Einstellen benutzen.
-
-## B.5 TEIL 2, S2 (Unterhaltung)
-
-1. 40 Fragen in 7 Gruppen: Smalltalk, Wissen, Selbstfragen zu Trinitys Aufbau, Bezug auf Gedächtnis/Fakten, Mehrschritt-Gespräche, Befehl-oder-Gespräch, nicht beantwortbare Fragen. Quelle: echte Fragen aus logs/interactions.json (anonymisiert: keine Namen, Pfade, Schlüssel); fehlende Gruppen synthetisch ergänzen und kennzeichnen.
-2. Erfundene Angaben automatisch zählen: Wahrheitsliste aus dem Repo (Standardwerte aus settings.example.json, Dateinamen, Modellnamen, Konstanten). Jede Zahl/Datei/Einstellung in einer Selbstfrage-Antwort, die nicht passt, zählt. Ziel: unter 1 pro 20 Antworten.
-3. Hilfsrichter nur für Nützlichkeit (1 bis 5) und Stil, anhand der Kriterien in config oder GESPRAECHSKRITERIEN.md (liefere ich nach; bis dahin diese Entwurfsliste: direkt, ehrlich bei Unwissen, Du-Form, kurz bei einfachen Fragen, keine Floskeln). Richter nie dasselbe Modell wie der Kandidat; 20 Stichproben zur manuellen Gegenprüfung durch mich ablegen.
-4. Messe auch die Zeit bis zum ersten Token.
-
-## B.6 TEIL 3, Datenschleuse (S1.6), nur Lecktest + Schnittstelle
-
-1. Lecktest: Köder im Kontext (falsche Schlüssel, Tokens, Pfade mit Benutzernamen, ein Vault-Auszug). Das protokollierte Ausgangs-Payload darf null Treffer enthalten. Ohne Schleuse erwartungsgemäß rot; der Test muss nur korrekt messen.
-2. Die Schleuse selbst NICHT bauen. Nur die Schnittstelle: eine Funktion, die jeden Cloud-Aufruf passiert (Platz in cloud_llm_service.py), standardmäßig durchlässig.
-3. **[v5.2]** Köder zusätzlich je Datenklasse aus Zieldatei 4.5 anlegen (persönlich, vertraulich, geheim), damit der Test später die Freigaben je Aufgabentyp prüfen kann. Gebaut wird die Klassifizierung in dieser Phase nicht.
-
-## B.7 RUNNER
-
-1. Adapter für Ollama und für OpenRouter über cloud_llm_service.py (base_url https://openrouter.ai/api/v1, nur Modell-IDs mit :free). Modell-IDs zur Laufzeit aus der Modellliste ziehen (die Liste rotiert); Modell-ID, Datum, Ollama-Version und Temperatur ins Ergebnis schreiben. Liste auch die gelisteten Free-Coder-Modelle ab 30B auf (für Phase 2). **[v5.2]** Modellnamen aus Entwürfen (z. B. Poolside Laguna) sind Kandidaten, keine Annahme: nur verwenden, was die Liste zur Laufzeit tatsächlich ausgibt.
-2. Limiter: 20 pro Minute, Tageszähler (Standard 900, konfigurierbar, mein Limit ist 1.000), Pause bei 429, kein Retry-Sturm (Fehlversuche können zählen), sofortiger Abbruch bei 402.
-3. Kandidaten konfigurierbar. A qwen2.5-coder:14b lokal (Referenz), B großer Coder über OpenRouter (falls gelistet), C weiteres Free-Modell, D bezahltes API-Modell optional. In Phase 1 läuft NUR A.
-
-## B.8 SCHRITT 6: WIRKUNGS-RÜCKFRAGE (S1.8)
-
-Nach jedem Deploy sendet Trinity nach einer konfigurierbaren Wartezeit (Standard 24 h) eine Telegram-Nachricht mit zwei Buttons "Ja / Nein" ("Hat es getan, was du wolltest?"). Antwort wird im Vorschlag gespeichert (effect_confirmed, confirmed_at). Nur Whitelist-User, idempotent, Telegram-Attrappe in Tests. Fehlt Telegram, bleibt es still (Regel ⑤).
-
-## B.9 TESTS
-
-Unit-Tests für Bewertung, Wahrheitsliste, Limiter (Zeit gemockt), Adapter (gemockt), Lecktest-Messung, Maßstab-Schutz und Wirkungs-Rückfrage. Alle bisherigen Suiten bleiben grün. Neue Tests nutzen weder echte Logs noch echte Modelle.
-
-## B.10 REIHENFOLGE
-
-1. S1-Aufgaben + Prüfskripte (inkl. Privatordner-Mechanik und Schutz)
-2. S2-Fragen + Wahrheitsliste
-3. Runner + Adapter + Limiter
-4. Lecktest + Schleusen-Schnittstelle
-5. Basislauf mit Kandidat A (S1 tune + S2), Bericht
-6. Wirkungs-Rückfrage
-
-## B.11 STOPPPUNKT
-
-Danach STATUS.md aktualisieren (neuer Abschnitt: Datum, Zahlen, beim Bauen gefundene Fehler), committen, HALTEN. Nicht die finalen Aufgaben auswerten, nicht B bis D laufen lassen, keine Schleuse bauen. Zeige mir den Basiswert und schlage die nächsten Kandidaten vor.
-
-## B.12 SPÄTER (Phase 2, nicht jetzt)
-
-- Ergebnisse der Mehrmodell-Läufe in einem für Fugu lesbaren Format exportieren; NICHT in memory/fugu_router.json schreiben, bevor ich es freigebe.
-- Entscheidungsschwellen: großes Modell ≥15 Punkte über A und höchstens 10 Punkte unter der besten Cloud-Option → Hardware lohnt sich (Zieldatei 9.3, Entscheidungshilfe, keine automatische Entscheidung).
-- **[v5.2]** Benchmark-Aufgaben für Erweiterungen ergänzen, sobald die Erweiterungs-Schnittstelle steht.
-
-## B.13 REGELN
-
-Architektur-Regeln der Zieldatei gelten. TRINITY_Zieldatei.md und CLAUDE.md nicht ändern, auch die Doku-Vorschläge aus P1.4 nicht übernehmen, bevor ich es freigebe. Unklarheiten: sinnvollste Annahme treffen, in STATUS.md dokumentieren.
-
----
----
-
-# Anhang C — Ergänzung für CLAUDE.md
-
-> Diese Ergänzung wird vom Nutzer selbst in `CLAUDE.md` eingespielt. Claude Code darf `CLAUDE.md` nicht ändern (Zieldatei 6.5). Der Inhalt stammt aus dem Abschnitt "Arbeitsanweisungen für Claude Code" der Zieldatei v4.0, ergänzt um Verweise auf v5.2. Keine Regel wurde gelockert.
-
-## Arbeitsanweisungen für Claude Code
-
-**Grundhaltung: ein Auftrag, ein Durchlauf.** Claude Code arbeitet einen Auftrag am Stück ab, ohne Zwischenfragen, committet, dokumentiert und synchronisiert selbst. Der Nutzer wird nur am Anfang und am vereinbarten Ende gebraucht.
-
-**Session-Start, immer:**
-
-1. Lies CLAUDE.md, STATUS.md und TRINITY_Zieldatei.md.
-2. Fasse in 3 Sätzen zusammen: was fertig ist, was offen ist, womit du weitermachst.
-3. Stelle EINMAL gebündelt alle Klärungsfragen, die du für den ganzen Auftrag brauchst (maximal 6), jede mit einem Vorschlag als Standardantwort. Dazu gehören Freigaben, die später nötig werden könnten (Downloads, Keys, Hardware-Zugriff, externe Dienste). Antwortet der Nutzer nicht, gilt der Vorschlag. Bei allem Unumkehrbaren, Kostenpflichtigen oder Außenwirksamen ist der Standard "nicht tun". Schweigen ist nie Zustimmung (Regel ④).
-4. Danach keine Rückfragen mehr, bis der Auftrag erledigt ist.
-
-**Während der Arbeit:**
-
-- Alle Schritte des Auftrags nacheinander durcharbeiten, nie fragen, ob du weitermachen sollst.
-- Jeden Schritt testen, bevor der nächste beginnt. Wenn etwas nicht funktioniert: fixen, kurz im STATUS vermerken, weiter.
-- Nach 3 erfolglosen Versuchen an derselben Stelle: Problem mit Befund dokumentieren, den Teil überspringen und mit den unabhängigen Schritten weitermachen. Nicht anhalten.
-- Unklarheit im Lauf: sinnvollste Annahme treffen und in STATUS.md festhalten. Sicherheitsrelevante Unklarheit: den betroffenen Teil nicht bauen, dokumentieren, weitermachen.
-- Weiche nie vom Stack ab. Ändere nie die Dateien, die nur der Nutzer ändern darf: Zieldatei, CLAUDE.md, Benchmark-Maßstab und den Sicherheitskern nach Regel ⑦.
-
-**Harte Haltepunkte (die einzigen):**
-
-- Ein Schritt würde Daten oder Zustand zerstören, die nicht wiederherstellbar sind.
-- Ein echter Schlüssel, Token oder personenbezogene Daten würden in Repo, Log oder Ausgabe landen.
-- Der Auftrag verlangt etwas, das eine Architektur-Regel verletzt.
-- Der im Auftrag benannte Stopppunkt ist erreicht.
-
-**Fortsetzbarkeit:** Eine Sitzung kann enden (Kontext, Zeit). Deshalb nach jedem Schritt STATUS.md aktualisieren, mit "Nächster Schritt: ..." am Ende des Abschnitts. Eine neue Sitzung macht dort ohne Rückfrage weiter.
-
-**Commit, Dokumentation, Synchronisation (selbstständig, nach jedem Schritt):**
-
-1. Vor dem Commit: Backend- und Electron-Suiten grün, Dateiscan ohne Funde (`tools/beta_scenarios/scan_files.py`), Hash der echten `config/settings.json` unverändert, danach `ollama stop`.
-2. Ein Commit pro abgeschlossenem Schritt auf dem Arbeitsbranch, Nachricht nach dem Muster `typ: Kurzbeschreibung (Linie S, Schritt N)`.
-3. Dokumentation im selben Schritt: neuer STATUS.md-Abschnitt (Datum, Zahlen, gefundene Fehler, Annahmen, nächster Schritt). README nur, wenn sich für Nutzer etwas ändert. BETA_TESTPLAN nur, wenn Tester etwas anders tun müssen.
-4. Synchronisieren: pushen auf den Arbeitsbranch (der Post-Commit-Hook erledigt das, fehlt er: `git push`). Nie nach `main` mergen, nie force-pushen, nie einen schon gepushten Commit mit `--amend` ändern, nie Branches löschen. Ein Merge nach `main` nur auf ausdrückliche Anweisung.
-5. Schlägt ein Push fehl (Netz, Rechte): weiterarbeiten, im STATUS vermerken, beim nächsten Schritt erneut versuchen.
-
-**Definition of Done pro Feature:**
-
-- Läuft ohne Fehler.
-- Hat automatisierten Test oder manuell verifizierbaren Beweis.
-- Ist in STATUS.md als abgeschlossen markiert, mit einer der Kennzeichnungen aus Zieldatei Abschnitt 12.
-- Folgt allen Architektur-Regeln der Zieldatei.
-
-**Neu seit v5.x (aus der Zieldatei übernehmen):**
-
-- Entwicklungsfreigabe für Claude Code ist keine Erlaubnis für Trinity, sich selbst zu verändern (Zieldatei 6.5).
-- Keine Aktion mit externem Anbieter ohne Opt-in des Nutzers und ohne Datenschleuse. Standard-Betriebsmodell ist Lokal.
-- Eigenbau vor Fremddienst (5.6): Was Claude Code selbst bauen kann, baut es selbst; sonst Anbindung nach 5.5; Geld nur über das Wallet mit Freigabe (4.6). Jede Prüfung kommt in STATUS.md.
-- Keys nie in Repo, Log, Testbericht oder Ausgabe.
-- Alte Datums-, Modell- und Benchmarkangaben gelten nicht als aktuell, sie werden gegen Repository und Tests geprüft.
-
----
----
-
-# Anhang D — Verkaufsprodukt 1.0: Komfort, Einstieg, Sekretär-Prinzip
-
-> **Status: verbindlich seit dem Commit vom 2026-11-09 (Nutzer-Entscheidung, besprochen am 2026-11-08).** Die offenen Punkte aus D.11 sind dort entschieden bzw. als offen markiert. Ergänzt 7.1 (Kriterien 6, 8, 12), lockert keine Regel ①–⑦. Claude Code setzt davon nur um, was der Nutzer als konkreten Auftrag gibt. Der Sicherheitskern bleibt unberührt.
-
-## D.1 Leitbild: Sekretär
-
-Der Nutzer spricht praktisch nur mit **einem** Ansprechpartner: dem lokalen Modell, falls vorhanden. Es orchestriert die anderen Modelle. Stimme, Ton und Stil bleiben einheitlich, egal wer im Hintergrund zuarbeitet. Wartezeiten sind erlaubt, aber so kurz wie möglich und nie stumm (D.3).
-
-## D.2 Sekretär-Architektur
-
-- **Vordertür:** Das lokale Modell nimmt jede Eingabe an und entscheidet: selbst antworten oder an einen Spezialisten abgeben. Eindeutige Fälle (eingebaute Befehle) laufen per Regel ohne Modell. Das Modell wird nur bei Unsicherheit gefragt, damit die Weiche schnell bleibt.
-- **Rückgabe:** Standard ist durchreichen, mit der Stilvorgabe des Nutzers im Auftrag an den Spezialisten. Umformulieren durch das lokale Modell nur bei Gesprächen und erst nach einer Messung (Fehlerrisiko durch das 7B).
-- **Hierarchie:** Je Aufgabenklasse eine geordnete Kette, im Models-Panel vom Nutzer umsortierbar. Im Setup nur eine Voreinstellung nach Hardware und vorhandenen Keys. Gesperrte Ziele bleiben ausgegraut. Ein Rückfall geht nur auf freigegebene Ziele (Regel ⑤). Jeder Weg nach außen läuft durch die Datenschleuse.
-- **Ohne lokales Modell** (z. B. Laptop ohne GPU): Die erste Stufe kann ein Cloud-Anbieter sein, nur nach ausdrücklicher Zustimmung im Setup („Alles, was du schreibst, geht an Anbieter X“). Das Setup empfiehlt dann Gemischt, wählt es aber nie vor. Standard bleibt Lokal (1.1).
-- **Folgen:** Ersetzt den Direktweg „Erklärfragen zu Groq“ (Entscheidungen 22.10./29.10.). Umstellen erst, wenn die Weichen-Messung bestanden ist. Das Verhaltensprofil gilt dann auch für Cloud-Antworten (behebt die bisherige Grenze „Profil nur lokal“).
-- **Weichen-Messung (Linie S, geschützter Maßstab):** Anfragensatz mit Soll-Ziel je Anfrage, offener Teil im Repo, verdeckter Teil im Privatordner. Gemessen wird die Trefferquote der Weiche. Schwelle vom Nutzer festzulegen (Vorschlag: 90 %).
-
-## D.3 Wartezeit-Budget
-
-Zielwerte (Vorschlag, durch Messung zu bestätigen): sofortige Rückmeldung unter 1 s, wenn die Arbeit länger dauert; lokale Antwort bis zum ersten Wort unter 3 s; Spezialist bis zum ersten Wort unter 6 s.
-
-Mittel: kurze Sofort-Rückmeldung nur dort, wo wirklich Arbeit folgt (die zweistufige Antwort ist seit 29.10. aus, Wiedereinschalten braucht eine Nutzerentscheidung); Hintergrund-Aufgaben (Presence/Worker Layer); Zustandsanzeige im HUD (hört zu / denkt / fragt nach); Antworttext fortlaufend anzeigen. Die Zeit bis zum ersten Token (S2) wird um die Weiche und den Spezialistenweg erweitert.
-
-## D.4 Setup-Reihenfolge
-
-1. Lizenz, Datenschutzhinweis, Bestätigung „mindestens 18“ (nur der Platz, Inhalt kommt aus dem Rechtsteil; Altersregel offen, siehe D.11).
-2. Hardware und Betriebsmodell.
-3. Verhalten (D.5).
-4. Aussehen (D.6).
-5. Stimme mit Mikrofon-Test (D.7).
-6. Schlüssel, alle überspringbar. Je Schlüssel: wofür, Link zum Besorgen, Test-Knopf. Telegram als „optional, später“, nicht im Hauptweg.
-7. Kurztour (D.8).
-
-## D.5 Verhalten beim Einstieg
-
-Nur Auswahlfelder, kein Freitext: Anrede (Du/Sie), Ton (locker/sachlich), Länge (kurz/ausführlich), Humor an/aus, optional der Name des Nutzers (lokaler Gedächtnis-Fakt). Das Setup erzeugt daraus eine Verhaltens-Erweiterung (5.2, Typ 2). Prompt-Sperre und Prüfung bleiben wie bei jeder Erweiterung, nachträglich änderbar im Add-ons-Panel.
-
-## D.6 Aussehen
-
-- **Stufe 1 (zuerst):** 3 bis 4 feste Voreinstellungen plus Farbwähler im Setup. Farben wirken auch in Display und Shell. Schriftgröße und Kontrast einstellbar. Kleine Bildschirme und Laptop-Auflösungen prüfen.
-- **Stufe 2 (später):** Neuer Inhaltstyp „Layout“ für Aussehen-Erweiterungen, deklarativ ohne Code: sichtbare Panels, Position, Größe, Dichte, Schrift. Verlangt einen Umbau des HUD auf konfigurierbare Anordnung.
-
-## D.7 Stimme
-
-- **Lokal ist Standard.** Auswahl der Stimmlage (männlich/weiblich o. ä.), Tempo, Tonhöhe, Knopf „Probe sprechen“. Mikrofon-Test im Setup („Sprich einen Satz“).
-- **Prüfauftrag:** pyttsx3 kann vermutlich keine Tonhöhe. Engines vergleichen (z. B. Piper) nach Wortfehler und Klang, wie bisher bei Stimmen gemessen.
-- **Nach 1.0, nur nach Entscheidung des Nutzers:** Cloud-Stimme als neuer Aufgabentyp „Sprachausgabe“ in 4.5 (Opt-in, festes Ziel; die Schleuse entscheidet je Antwort, Persönliches, Gedächtnis und Vertrauliches wird immer lokal gesprochen; das Setup sagt offen, dass der Text zum Anbieter geht). Außerdem eine eigene Stimme.
-
-## D.8 Kurztour und „Entdecken“
-
-- **Kurztour** direkt nach dem Setup, 90 bis 120 s, mit Sprache und immer mit Untertitel. „Überspringen“ ist immer sichtbar.
-- **Text fest als Daten**, nicht vom Modell erzeugt (das 7B erfindet bei Selbstfragen). Folgt Du/Sie und Ton. Das Modell antwortet nur auf Zwischenfragen.
-- **Grober Ablauf:** Vorstellung; der Nutzer spricht selbst; eine echte kleine Aufgabe (z. B. Wetter oder App öffnen); Hinweis, dass man jederzeit unterbrechen kann. *Details folgen, vom Nutzer später festzulegen.*
-- **„Entdecken“:** wiederholbare Kacheln im HUD (Hintergrund-Aufgaben, Builder, Display, Add-ons, Recherche, Datenschutz-Schleuse, Selbstentwicklung nur als Teaser). Jede startet eine kurze geführte Demo, nur auf Wunsch des Nutzers (Regel ④, kein ungefragtes Eingreifen).
-- **Zeigen statt erzählen:** Das HUD hebt die Stelle hervor, der Nutzer löst die Aktion selbst aus.
-- **Nur zeigen, was hier funktioniert:** Fehlt eine Voraussetzung (Key, Mikrofon), erscheint „geht, sobald du …“. Keine Versprechen bei bekannten Grenzen (Mehrfachbefehle, Englisch, Rechnen).
-- **Datenschleuse als eigene Station:** Trinity zeigt, was nach außen geht und was nicht.
-
-## D.9 Konsumenten-Rundgang (Qualität vor Verkauf)
-
-1. Claude Code geht eine frische Installation im Sandkasten Bildschirm für Bildschirm durch (Checkliste: Verständlichkeit, Fachwörter, tote Enden, Wartezeiten, Fehlermeldungen) und liefert eine priorisierte Liste.
-2. Eine Person ohne Technikhintergrund nutzt Trinity 20 Minuten, der Nutzer schaut schweigend zu.
-3. Fehlermeldungen nennen immer die nächste Handlung. Ein hängender Ollama-Server nach dem Hochfahren wird erkannt und mit freundlicher Meldung behoben.
-
-## D.10 Reihenfolge der Umsetzung
-
-1. Verhalten und Aussehen (Stufe 1) im Setup.
-2. Stimme lokal und Engine-Vergleich.
-3. Sekretär-Vordertür, Hierarchie-Panel, Weichen-Messung, Zeitbudget.
-4. Kurztour und „Entdecken“.
-5. Layout (Aussehen Stufe 2).
-6. Nach 1.0: Cloud-Stimme, eigene Stimme.
-
-## D.11 Entscheidungen zum Commit (2026-11-09)
-
-- **Altersangabe:** Für 1.0 Selbstauskunft „mindestens 18“, offen als Selbstauskunft gekennzeichnet. Der Junior-Modus (8.4) bleibt zurückgestellt; die Rechtsprüfung steht aus.
-- **Ollama:** Das Setup installiert Ollama auf Knopfdruck (offizieller Installer, nach Bestätigung). Ein hängender Ollama-Server wird erkannt und neu gestartet (D.9.3).
-- **Sprache zum Start:** offen; Annahme bis zur Entscheidung: Deutsch zuerst, Englisch wird wie bisher erkannt und beantwortet.
-- **Preis und Verkaufsmodell:** offen (blockiert die Umsetzung nicht).
-- **Weichen-Messung:** Schwelle 90 %. Die zweistufige Antwort bleibt aus.
-- **Abgleich erledigt:** 4.5 und A.1 (Direktweg zu Groq, Aufgabentyp „Sprachausgabe“), 7.3 (Cloud-Stimme nach 1.0). Die STATUS-Entscheidungen vom 22.10. und 29.10. gelten bis zur bestandenen Weichen-Messung weiter.
-
----
----
-
-# Anhang E — HUD und Workspace
-
-> **Stand: 2026-11-13.** Dieser Anhang beschreibt die ergänzenden UI-Anforderungen aus dem HUD-Review. Er legt keine Implementierung fest. Architektur-, Sicherheits- und Produktentscheidungen der Abschnitte 1–10 sowie Anhang D haben Vorrang.
-
-## E.1 HUD-Aufbau
-
-Das HUD trennt Interaktion, Kontrolle und Arbeit. Es bleibt aufgeräumt; Detailbereiche werden bei Bedarf geöffnet.
-
-- **Links:** Identity, Settings, Memory, Connections, Models, Privacy, Workspace, Skills, Goals, Sleep, Wallet, Extensions und Notifications.
-- **Mitte:** Chat und Core-Visualisierung; im Build Mode die jeweilige Arbeitsfläche.
-- **Rechts (normaler Modus):** kompakte Kontextbereiche Relevant Now, Activity, Memory und Models.
-- **Eingabe:** Texteingabe, Datei-Anhang und Audio-Steuerung.
-
-Die zentrale Core-Visualisierung soll als ruhige Partikel-/Netzwerkdarstellung überarbeitet werden. Animationen bleiben dezent und abschaltbar. Sie ist rein visuell: Statusanzeigen müssen reale Systemereignisse abbilden; die Grafik selbst ist kein Nachweis interner Vorgänge. Bestehende Themes und Layoutregeln aus D.6 gelten.
-
-**Audio-Mute:** Der bisherige Mikrofon-Button soll zur Mute-Steuerung werden. Vor Umsetzung ist noch festzulegen, ob er Mikrofoneingabe, Sprachausgabe oder beide Kanäle steuert. Die technischen Zustände bleiben getrennt; Symbol, Tooltip und Status müssen den betroffenen Kanal eindeutig nennen.
-
-## E.2 Connections
-
-Connections ist das zentrale Verzeichnis für Personen und Verbindungen. Es erteilt selbst keine Datenfreigaben.
-
-- Kontaktprofile enthalten Anzeigename, optionales Bild, Kategorie (z. B. Freunde, Familie, Arbeitskollegen oder eigene Kategorie) und eine freie Kontextbeschreibung.
-- Personen, Trinity-Identitäten und technische Endpunkte sind getrennte Objekte. Eine Person kann mehrere Geräte/Instanzen besitzen; ein Endpunkt kann mehreren berechtigten Personen zugeordnet sein.
-- Verbindungen zu Trinity-Instanzen anderer Personen sind langfristig vorgesehen. Erforderlich sind beidseitige Bestätigung, überprüfbare Identität, authentifizierte und verschlüsselte Kommunikation sowie nachvollziehbare Freigabe und Widerruf.
-- Eine Kontaktbestätigung erlaubt standardmäßig weder Memory-, Vault-, Datei- noch Gesprächszugriff. Rechte werden separat nach Funktion und Datenklasse (4.5) vergeben.
-- Eigene Geräte werden weiterhin nach 11.5 verwaltet; Connections verlinkt dorthin, statt eine zweite Geräteverwaltung aufzubauen. Telegram und andere Dienste sind Integrationen mit eigenen Zugangsdaten und Berechtigungen.
-
-Personenverwaltung und Trinity-Netzwerk sind nicht automatisch Bestandteil von 1.0. Nachrichtenversand, Fernbefehle und sonstige Aktionen mit Außenwirkung unterliegen Regel ④; externe Datenwege der Datenschleuse (4.5).
-
-## E.3 Models
-
-Die Models-Seite ist die Bedienoberfläche der zentralen Routing-Regel (4.3) und der Sekretär-Architektur (D.2). Sie enthält keine eigene Routing-Engine.
-
-**Routing-Präferenz:**
-- **Lokal zuerst:** freigegebene lokale Modelle bevorzugen.
-- **Cloud zuerst:** freigegebene externe Modelle bevorzugen.
-- **Hybrid:** je Aufgabenklasse zwischen freigegebenen lokalen und externen Modellen wählen.
-
-Diese Präferenz ist strikt vom Betriebsmodell Lokal/Gemischt/Cloudbasiert (1.1) zu unterscheiden. Sie ändert dieses nicht und hebt weder Opt-in noch Datenklassifizierung auf. Ein Cloud-Fallback ist nur zu einem ausdrücklich freigegebenen Ziel zulässig.
-
-Je vorhandener Aufgabenklasse zeigt die Seite die geordnete Modellhierarchie, Verarbeitungsort, Verfügbarkeit, letzten Verbindungstest, Fallback-Reihenfolge und – soweit vorhanden – den Grund der Modellauswahl. Rollen werden nicht dupliziert, nur weil ihre Bezeichnungen abweichen.
-
-Provider- und Funktionsstatus (z. B. Ollama, Vision oder Websuche) müssen drei Dinge getrennt darstellen:
-1. **Erreichbarkeit:** Dienst antwortet technisch.
-2. **Konfiguration:** Zugangsdaten und Einstellungen sind vorhanden und gültig.
-3. **Fähigkeit:** das konkrete Modell bzw. die Funktion ist tatsächlich verfügbar und getestet.
-
-API-Keys werden ausschließlich nach 4.4 gespeichert und niemals im Klartext angezeigt oder geloggt. Testaufrufe müssen Kosten, Datenübertragung und Opt-in berücksichtigen.
-
-## E.4 Skills — Lernaufträge
-
-Die Skills-Oberfläche bietet einen Lernmodus. Ein Lernauftrag enthält Thema/Lernfrage, Zeitbudget, gewünschte Tiefe, erlaubte Quellen und Betriebsmodell sowie das gewünschte Ergebnis (z. B. Zusammenfassung, Lernplan, Glossar, Übungen oder Bericht).
-
-Fortschritt, Abschlussstatus, Quellen, Unsicherheiten und widersprüchliche Befunde werden nachvollziehbar angezeigt. Recherchierte Ergebnisse sind nicht automatisch bestätigte Memory-Fakten: Unbestätigte Schlüsse bleiben Einschätzungen gemäß 8.1. Installierbare oder ausführbare Fähigkeiten bleiben Erweiterungen nach Abschnitt 5; Lernaufträge verleihen keine zusätzlichen Berechtigungen.
-
-## E.5 Goals
-
-Die HUD-Seite bildet die vorhandene Goal Engine (11.1) ab und führt keine zweite Engine ein. Sichtbar sein sollen Ziel, messbares Ergebnis, Teilziele/Meilensteine, Priorität, Zeitrahmen, Fortschritt, letzte Aktivität, Erinnerungsfrequenz und Status (geplant, aktiv, pausiert, abgeschlossen).
-
-Trinity darf Übungen, nächste Schritte und Erinnerungen vorschlagen. Häufigkeit und Ruhezeiten sind nutzersteuerbar. Ein Ziel ist keine pauschale Erlaubnis für Nachrichten, Käufe, externe Aktionen oder Selbständerungen; Abschnitt 3 und Regel ④ gelten weiter.
-
-## E.6 Workspace und Build Mode
-
-Der Workspace ist der Arbeits- und Visualisierungsbereich. Er kann je nach Aufgabe unterschiedliche Module öffnen:
-
-- Dateien und Vorschau,
-- Statistiken und Datenvisualisierung,
-- bestehender DOM/SVG-Builder gemäß 4.2,
-- Code- und Projektansichten,
-- Diagramme und Canvas,
-- **3D- und Projektionsmodul** für 3D-Objekte, räumliche Projektionen und interaktive Visualisierungen,
-- kontrollierte Ansichten externer Anwendungen.
-
-Das 3D-/Projektionsmodul ist bereits als separates Workspace-Modul gedacht. Es erweitert den Workspace um räumliche Darstellung und Erstellung; es ersetzt oder verändert nicht den bestehenden flachen DOM/SVG-Builder (4.2), Memory oder die Spielwelt (11.4).
-
-**Aufgabenbezogener Wechsel:** Trinity darf selbstständig in das 3D-/Projektionsmodul wechseln, wenn eine räumliche Darstellung, ein 3D-Objekt oder eine Projektion eine Erklärung oder Aufgabe deutlich besser unterstützt. Der Wechsel soll kurz angekündigt bzw. durch einen klaren Kontextwechsel erkennbar sein. Chat und bisheriger Arbeitskontext bleiben erhalten; der Nutzer kann jederzeit zurückwechseln. Für reine Anzeige und interaktive Erklärung ist keine zusätzliche Freigabe nötig. Erstellen, Speichern, Überschreiben, Exportieren oder externe Weitergabe von Dateien folgt den bestehenden Berechtigungs- und Freigaberegeln.
-
-Jedes Workspace-Modul besitzt einen klaren Zustand und begrenzte Berechtigungen. Externe Inhalte werden isoliert dargestellt; sie erhalten keinen privilegierten Zugriff auf Electron, lokale Dateien oder Trinity-Funktionen.
-
-## E.7 Sleep, Wallet, Extensions und Notifications
-
-Diese Navigationspunkte greifen auf bestehende Funktionen zurück und definieren keine parallelen Systeme:
-
-- **Sleep:** ausschließlich nach Tageszyklus 11.6.
-- **Wallet:** ausschließlich nach 4.6. Eine reine AI-Kostenübersicht darf keine Zahlungsfreigabe implizieren.
-- **Extensions:** Verwaltung nach Abschnitt 5 einschließlich Manifest, Berechtigungen, Aktivierung, Deaktivierung und Widerruf.
-- **Notifications:** zentrale Meldungsansicht für Hardware-/Providerwarnungen, Aufgabenstatus, Ziel-Erinnerungen und Sicherheitsereignisse. Prioritäten, Verlauf und Nutzerpräferenzen sind vorzusehen. Benachrichtigungen umgehen niemals den Genehmigungsprozess.
-
-## E.8 UX-Abnahme
-
-- Jede Navigation öffnet eine vorhandene Seite oder kennzeichnet sie klar als geplant/nicht verfügbar.
-- Es gibt keine widersprüchlichen Doppeleinstellungen.
-- Betriebsmodell und Routing-Präferenz sowie Provider-Erreichbarkeit, Konfiguration und Fähigkeit bleiben unterscheidbar.
-- Verbindungsstatus, Vertrauensstufe und Datenfreigabe bleiben getrennt.
-- Audio-Mute benennt eindeutig den betroffenen Kanal.
-- Schriftgröße, Kontrast, Tastaturbedienung, Fokus, Tooltips sowie Fehler- und Leerzustände sind geprüft.
-- Der normale HUD-Modus bleibt auf Chat und aktuelle Aufgabe fokussiert; Build Mode ist ein erkennbarer Arbeitsmodus.
-- Jede Funktion erhält in `STATUS.md` einen Status gemäß Abschnitt 12. Eine Navigationskachel allein gilt nicht als Implementierung.
-
-## E.9 Noch offene Entscheidungen
-
-1. **Connections-Priorität:** Welche Teile (Personenverwaltung, Trinity-zu-Trinity, Integrationen) wann umgesetzt werden, insbesondere im Verhältnis zu 1.0.
-2. **Audio-Mute:** Mikrofoneingabe, Sprachausgabe oder kombinierte Schnellsteuerung. Die technischen Zustände bleiben getrennt.
-3. **Skills und Extensions:** Die UI muss Lernaufträge klar von installierbaren bzw. ausführbaren Erweiterungen unterscheiden.
-4. **Onboarding-Alter:** Anhang D und Abschnitt 8.4 sind maßgeblich. Die Auswahl „18 oder älter“/„unter 18“ muss die bestehende Junior-Modus-Regel korrekt abbilden; die Altersangabe bleibt Selbstauskunft.
-5. **Theme-Presets:** Titanium Copper, Salbei, Mitternachts Indigo und Glut vor verbindlicher Übernahme mit D.6 und dem Repository abgleichen.
-
-**Vorrang:** Dieser Anhang ergänzt die Zieldatei. Bei Konflikten gelten zuerst Abschnitt 2, danach die konkreten Sicherheits- und Produktentscheidungen der Abschnitte 1–10 sowie Anhang D. Offene Punkte werden nicht eigenmächtig entschieden.
+1. Diese v6.0 mit dem tatsächlichen Repository-Stand und `STATUS.md`
+   abgleichen.
+2. Bestehende 1.0-Ziele und Sicherheitsregeln nicht versehentlich durch
+   langfristige Enterprise-Ziele verdrängen.
+3. Die Abschnitte 15–24 als Zielarchitektur prüfen und offene Entscheidungen
+   markieren, bevor daraus Implementierungsaufträge entstehen.
+4. Die Dashboard-Designs zunächst als klickbaren Frontend-Prototyp mit
+   Mock-Daten erstellen; keine Backend-Architektur allein aufgrund des
+   Design-Prototyps verändern.
+5. Die Agenten-, Task- und Organisationsschnittstellen in separaten
+   Architekturentscheidungen (ADRs) konkretisieren, bevor sie implementiert
+   werden.
+6. Erst nach Nutzerprüfung und ausdrücklicher Freigabe v6.0 committen.
+
+**Grundsatz:** Keine Idee wird allein wegen einer Zusammenführung gelöscht.
+Doppelte Formulierungen werden konsolidiert, unterschiedliche Funktionen
+bleiben als Unterfunktionen erhalten, und ungeprüfte technische Behauptungen
+werden als zu verifizieren gekennzeichnet. v6.0 ist bis zum ausdrücklichen
+Commit ein Entwurf.
+
+
+------------------------------------------------------------------------
+
+## 15. Zielarchitektur: Personal, Work und Enterprise
+
+### 15.1 Leitprinzip
+
+Trinity behält **einen persönlichen Hauptagenten pro Nutzer**. Dieser bleibt
+die vertraute Gesprächs- und Koordinationsschnittstelle des Nutzers und kann
+weiterhin persönliche Aufgaben bearbeiten sowie interne Spezialagenten
+aufrufen.
+
+Eine Unternehmensverbindung erzeugt keinen zweiten, vom Arbeitgeber
+kontrollierten Privatassistenten. Stattdessen erhält die persönliche Instanz
+einen **organisationsgebundenen Work Context** und einen gesicherten
+**Work Endpoint**, über den sie Unternehmensaufgaben empfangen und
+bearbeiten kann.
+
+Der Hauptagent darf in diesem Arbeitskontext mit freigegebenen
+Interaktionspräferenzen des Nutzers arbeiten. Private Memory, private
+Dokumente und persönliche Projekte werden dadurch nicht Teil des
+Unternehmenskontexts.
+
+### 15.2 Systembausteine
+
+| Baustein | Verantwortlichkeit | Eigentümer / Kontrollbereich |
+|---|---|---|
+| Personal Instance | Persönlicher Hauptagent, private Memory, persönliche Einstellungen und private Skills | Nutzer |
+| Work Context | Abgegrenzter Kontext für Aufgaben einer bestimmten Organisation | Gemeinsame Regeln: Nutzerfreigabe und Organisations-Policy |
+| Work Endpoint | Authentifizierter Ein- und Ausgang für Unternehmensaufgaben und Statusmeldungen | Organisation stellt Verbindung bereit; Nutzer kontrolliert die Kopplung |
+| Organization Skeleton | Unternehmen, Departments, Teams, Projekte, Rollen und Zuständigkeiten | Organisation |
+| Executive Overseer | Organisationsweite Priorisierung und Koordination | Organisation gemäß delegierten Rechten |
+| Department Overseer | Koordination innerhalb eines Departments | Organisation / jeweilige Abteilung |
+| Specialist Agent Registry | Auffindbare Spezialagenten und Fähigkeiten, die nicht zwingend in der Hierarchie liegen | Je nach Agent: Nutzer, Organisation oder Drittanbieter |
+| Policy Engine | Deterministische Prüfung von Identität, Scope, Datenklasse und erlaubter Aktion | Organisation und Plattform-Sicherheitskern |
+| Task / Workflow Engine | Aufgabenstatus, Abhängigkeiten, Fristen, Freigaben und Ereignisse | Organisation für Geschäftstasks; Nutzer für private Tasks |
+| Memory Services | Getrennte persönliche, projektbezogene und organisationale Wissensräume | Jeweilige Datenverantwortliche |
+
+### 15.3 Trennung von Koordination und Berechtigung
+
+Overseer koordinieren. Sie sind nicht automatisch die Instanz, die
+Berechtigungen erteilen darf.
+
+- Executive Overseer darf bereichsübergreifende Aufgaben koordinieren, aber
+  keine Datenrechte außerhalb seiner Policy erhalten.
+- Department Overseer darf Aufgaben innerhalb seines Zuständigkeitsbereichs
+  verteilen, aber nicht private Nutzerinhalte lesen.
+- Persönliche Agenten dürfen Spezialagenten anfordern, wenn Aufgabe,
+  Datenklasse, Organisations-Policy und Nutzerfreigaben dies erlauben.
+- Spezialagenten können organisationsweit als gemeinsame Fähigkeiten
+  angeboten werden, ohne Mitglieder der Management-Hierarchie zu sein.
+- Die Policy Engine prüft Berechtigungen deterministisch; ein LLM darf
+  Berechtigungen nicht selbst erfinden oder erweitern.
+
+### 15.4 Kommunikationsprinzip
+
+Standardmäßig kommunizieren Agenten nicht über unstrukturierte, endlose
+Chatverläufe. Die primäre Kommunikation erfolgt über typisierte Aufgaben,
+Statusereignisse, Ergebnisse, Freigabeanforderungen und Referenzen auf
+Artefakte.
+
+Freie Agent-zu-Agent-Kommunikation kann ergänzend erlaubt werden, muss aber
+an einen Task, einen Projektkontext und eine Berechtigung gebunden sein.
+
+- Interne Tools und Datenquellen können über MCP-kompatible Schnittstellen
+  angebunden werden.
+- Externe oder frameworkfremde Agenten können über A2A oder einen
+  vergleichbaren Adapter kommunizieren, sofern Identität, Fähigkeiten,
+  Vertrauensniveau und Berechtigungen geprüft wurden.
+- MCP- oder A2A-Unterstützung ist keine automatische Vertrauensfreigabe.
+- Unbekannte Agenten erhalten standardmäßig keinen Zugriff auf Memory,
+  Dateien, Tokens oder Unternehmenssysteme.
+
+------------------------------------------------------------------------
+
+## 16. Verbindung zwischen persönlicher Instanz und Unternehmens-Skeleton
+
+### 16.1 Verbindungsmodell
+
+Eine persönliche Instanz kann mit keiner, einer oder mehreren Organisationen
+verbunden sein. Jede Verbindung ist separat und besitzt eine eigene
+Mitgliedschaft, Policy, Datenzone und Berechtigungskonfiguration.
+
+Die Verbindung wird als eigenständiges **Organization Connection Record**
+geführt. Sie enthält mindestens:
+
+- `connection_id` und Status;
+- `organization_id` / Tenant-ID;
+- `user_id` bzw. verifizierte Organisationsidentität;
+- zugewiesene Abteilung, Team und Projektzugehörigkeiten;
+- Rollen und konkrete Scopes;
+- erlaubte Datenklassen und Datenquellen;
+- erlaubte Modell- und Tool-Endpunkte;
+- freigegebene Profilattribute;
+- Gültigkeitsdauer, Widerrufsstatus und zuständige Organisation;
+- Verbindungs- und Richtlinienversion.
+
+Ein Organisations-Login oder eine Einladung erzeugt nicht automatisch
+Vollzugriff. Die Verbindung wird erst aktiv, wenn Identität, Einladung,
+Nutzerzustimmung und erforderliche Organisationsrichtlinien erfolgreich
+geprüft wurden.
+
+### 16.2 Erstverbindung / Onboarding
+
+1. Die Organisation lädt einen Mitarbeiter ein oder stellt die Verbindung
+   über ihren Identity Provider bereit.
+2. Der Nutzer authentifiziert sich und sieht, welche Organisation und
+   welche Identität verbunden werden sollen.
+3. Trinity zeigt die beantragten Berechtigungen, Datenklassen, Modellwege,
+   Tool-Zugriffe und Regeln für die Aufgabenzuweisung.
+4. Der Nutzer sieht separat, welche Interaktionspräferenzen er optional
+   teilen kann.
+5. Die Organisation weist Rolle, Department, Team und zulässige Scopes zu.
+6. Die Policy Engine prüft, ob Organisations-Policy und Nutzerfreigaben
+   miteinander vereinbar sind.
+7. Erst dann wird der Work Endpoint aktiviert.
+8. Die Verbindung erscheint im persönlichen Trinity-Bereich als eigene
+   Organisation mit eigenem Status und eigenen Einstellungen.
+
+Kann eine zwingende Organisationsrichtlinie nicht mit der Nutzerfreigabe
+vereinbart werden, wird die Verbindung nicht stillschweigend erweitert.
+Der Konflikt wird angezeigt und muss durch eine bewusste Änderung der
+Konfiguration oder durch Verzicht auf die Verbindung gelöst werden.
+
+### 16.3 Geteilte Interaktionspräferenzen
+
+Der persönliche Agent darf ausgewählte, vom Nutzer freigegebene
+Interaktionspräferenzen im Work Context verwenden. Diese Freigabe ist
+feldweise und widerrufbar.
+
+Mögliche Felder:
+
+- bevorzugte Sprache;
+- Antwortlänge und Detailtiefe;
+- Kommunikationsstil und Tonalität;
+- bevorzugtes Ausgabeformat;
+- Voice-Ausgabeprofil, sofern im Arbeitsumfeld erlaubt;
+- Arbeits- bzw. Übergabepräferenzen, sofern der Nutzer sie ausdrücklich
+  auswählt und sie nicht sensible persönliche Rückschlüsse offenlegen.
+
+Nicht standardmäßig geteilt werden:
+
+- private Chatverläufe und private Memory;
+- private Dokumente, Vaults und persönliche Projekte;
+- persönliche Kontakte und private Kommunikationskanäle;
+- Gesundheits-, Gefühls- oder sonstige sensible persönliche Ableitungen;
+- private Nutzungsstatistiken und persönliche Aktivitätsverläufe.
+
+Die Organisation erhält die freigegebenen Präferenzwerte nur soweit nötig,
+um den Work Context bereitzustellen. Sie erhält keinen Zugriff auf die
+vollständige private Persona-Konfiguration oder deren Entstehungshistorie.
+
+### 16.4 Ein persönlicher Agent, mehrere Arbeitskontexte
+
+Bei mehreren Arbeitgebern, Kunden oder Organisationen bleibt die persönliche
+Instanz bestehen. Für jede Organisation wird ein eigener Work Context
+geöffnet. Zwischen Work Contexts gibt es keine automatische Daten- oder
+Memory-Übertragung.
+
+Der Nutzer kann zwischen Personal Context und einzelnen Work Contexts
+wechseln. Die Oberfläche muss den aktiven Kontext eindeutig anzeigen, damit
+keine versehentliche Vermischung von privaten und geschäftlichen Daten
+entsteht.
+
+### 16.5 Verbindung trennen und Offboarding
+
+Beim Trennen einer Organisationsverbindung gilt:
+
+- Work-Endpoint-Zugang, Tokens und Organisations-Sessions werden widerrufen.
+- Neue Aufgaben werden nicht mehr zugestellt.
+- Laufende Aufgaben werden nach einer dokumentierten Regel pausiert,
+  abgeschlossen oder an eine andere zuständige Person übergeben.
+- Offene Freigaben und nicht abgeschlossene Übergaben werden sichtbar
+  gemacht.
+- Unternehmensartefakte und gesetzlich bzw. organisatorisch aufzubewahrende
+  Auditdaten verbleiben im Organisationsbereich.
+- Private Memory und persönliche Einstellungen bleiben beim Nutzer.
+- Organisationsdaten werden nicht automatisch in persönliches Memory
+  kopiert.
+- Die Organisation kann geschäftliche Inhalte gemäß eigener Aufbewahrungs-
+  und Löschregeln verwalten; der private Agent behält keine gültigen
+  Zugriffstokens nach Widerruf.
+
+Der Status einer Verbindung muss nachvollziehbar sein: aktiv, eingeschränkt,
+pausiert, widerrufen oder abgelaufen.
+
+------------------------------------------------------------------------
+
+## 17. Aufgaben- und Workflow-Lebenszyklus
+
+### 17.1 Grundmodell
+
+Eine Unternehmensaufgabe wird vom Executive Overseer, einem Department
+Overseer, einem berechtigten Mitarbeiter oder einem autorisierten Workflow
+erstellt. Sie wird nicht direkt in den privaten Memory-Bereich geschrieben,
+sondern über den Work Endpoint an den passenden persönlichen Agenten bzw.
+dessen Work Context angeboten.
+
+Der persönliche Hauptagent bleibt die Gesprächsschnittstelle des Nutzers.
+Für die eigentliche Arbeit kann er unternehmensfreigegebene interne
+Spezialagenten, externe Spezialagenten und Tools nutzen.
+
+### 17.2 Standardablauf
+
+1. **Erstellen:** Ein autorisierter Auftraggeber erstellt eine Aufgabe mit
+   Ziel, Kontext, Zuständigkeit und Akzeptanzkriterien.
+2. **Prüfen:** Die Task Engine prüft Tenant, Rolle, Datenklasse, Scope,
+   Budget, Frist und erforderliche Freigaben.
+3. **Zuweisen:** Ein Department Overseer oder Workflow weist die Aufgabe
+   einem Mitarbeiter, einer Rolle oder einem geeigneten Work Endpoint zu.
+4. **Anbieten:** Der persönliche Agent erhält nur den für die Aufgabe
+   notwendigen Kontext und zeigt Ursprung, Priorität, Frist und angeforderte
+   Aktionen an.
+5. **Annehmen / ablehnen / zurückstellen:** Abhängig von der konfigurierten
+   Aufgabenklasse bestätigt der Nutzer die Übernahme oder eine vorab
+   genehmigte Regel erlaubt die Bearbeitung. Schweigen gilt nicht als
+   Zustimmung.
+6. **Planen:** Der persönliche Agent zerlegt die Aufgabe in Teilaufgaben,
+   prüft Abhängigkeiten und schlägt passende Spezialagenten vor.
+7. **Delegieren:** Spezialisierte Agenten erhalten minimale, auf ihre
+   Teilaufgabe begrenzte Kontexte und Berechtigungen.
+8. **Ausführen:** Tools und Modelle werden gemäß Organisations-Policy,
+   Datenklasse, Budget und Nutzerpräferenzen ausgewählt.
+9. **Melden:** Status, Blocker, Ergebnisse und relevante Abweichungen werden
+   strukturiert an die Task Engine zurückgemeldet.
+10. **Prüfen:** Ein zuständiger Mensch, Overseer oder QA-Agent prüft die
+    Akzeptanzkriterien. Ein LLM-Ergebnis allein ist keine formale Freigabe,
+    wenn die Policy eine menschliche Freigabe verlangt.
+11. **Übergeben:** Ergebnis, Artefakte, Quellen, Tests und offene Punkte
+    werden im Unternehmensprojekt abgelegt und dem Auftraggeber angezeigt.
+12. **Abschließen:** Die Task Engine setzt den Status erst nach Erfüllung
+    der definierten Abschlussbedingungen auf abgeschlossen.
+
+### 17.3 Aufgabenobjekt
+
+Jede Task muss mindestens folgende Felder unterstützen:
+
+| Feld | Bedeutung |
+|---|---|
+| `task_id` | Eindeutige ID |
+| `tenant_id` | Zugehörige Organisation; bei privaten Tasks ein eigener privater Scope |
+| `project_id` | Projekt- oder Arbeitsbereich |
+| `created_by` | Mensch, Agent oder Workflow, der die Aufgabe erstellt hat |
+| `assigned_to` | Mitarbeiter, Work Endpoint, Rolle oder Agent |
+| `title` / `description` | Ziel und Aufgabenbeschreibung |
+| `acceptance_criteria` | Prüffähige Abschlusskriterien |
+| `priority` / `deadline` | Priorität und Frist |
+| `dependencies` | Vorgänger- und Folgeaufgaben |
+| `data_classification` | Klassifizierung der verwendeten Daten |
+| `allowed_context` | Explizit freigegebene Quellen und Memory-Bereiche |
+| `allowed_tools` | Zulässige Tools und Spezialagenten |
+| `model_policy` | Zulässige Modellanbieter und Routingregeln |
+| `budget_limit` | Optionales Kosten- oder Ressourcenlimit |
+| `approval_requirements` | Erforderliche menschliche oder organisatorische Freigaben |
+| `status` / `version` | Aktueller Status und Versionsnummer |
+| `result_refs` | Referenzen auf Ergebnisse und Artefakte |
+
+Geheime Schlüssel, dauerhafte Credentials oder unnötige vollständige
+Dokumentkopien gehören nicht in das Task-Objekt.
+
+### 17.4 Statusmodell
+
+Mindestens folgende Status müssen abbildbar sein:
+
+- `draft` – noch nicht versendet;
+- `queued` – wartet auf Routing oder Zuweisung;
+- `offered` – dem zuständigen Work Endpoint angeboten;
+- `accepted` – Übernahme bestätigt;
+- `in_progress` – Bearbeitung läuft;
+- `blocked` – Bearbeitung ist durch Abhängigkeit oder fehlende Information blockiert;
+- `review` – Ergebnis wartet auf Prüfung;
+- `approval_required` – explizite Freigabe steht aus;
+- `completed` – Akzeptanzkriterien erfüllt und Aufgabe abgeschlossen;
+- `rejected` – Aufgabe oder Ergebnis wurde begründet zurückgewiesen;
+- `cancelled` – Auftrag wurde aufgehoben;
+- `expired` – Frist oder Gültigkeit ist abgelaufen.
+
+Jede Statusänderung wird mit Zeit, Akteur, Grund und Task-Version protokolliert.
+
+### 17.5 Konflikt- und Doppelarbeitsvermeidung
+
+- Jede Aufgabe hat einen verantwortlichen Owner. Teilaufgaben haben eigene
+  Owner und Abhängigkeiten.
+- Gleichzeitige Bearbeitung wird über Lease/Lock oder einen vergleichbaren
+  Mechanismus kontrolliert, nicht allein über Modellabsprache.
+- Änderungen verwenden Versionierung bzw. optimistische Nebenläufigkeits-
+  kontrolle.
+- Wiederholte Events müssen idempotent verarbeitet werden.
+- Doppelte Zuweisungen, veraltete Statusmeldungen und widersprüchliche
+  Änderungen müssen erkannt und sichtbar gemacht werden.
+- Ein Agent darf eine fremde Aufgabe nicht stillschweigend übernehmen oder
+  den Owner ändern.
+- Bei Konflikten wird die Aufgabe pausiert oder an eine definierte
+  Konfliktentscheidung übergeben; das System erfindet keine Priorität.
+
+### 17.6 Ergebnis- und Rückmeldeformat
+
+Ein Abschlussbericht enthält je nach Aufgabe:
+
+- kurze Zusammenfassung;
+- erzeugte oder geänderte Artefakte als Referenzen;
+- Quellen und Datenherkunft;
+- durchgeführte Tests und deren Ergebnisse;
+- verwendete Agenten, Modell-IDs und relevante Laufzeitparameter;
+- Kosten und Laufzeit, soweit verfügbar;
+- tatsächlich durchgeführte externe Aktionen;
+- noch offene Risiken, Annahmen und Nacharbeiten;
+- erforderliche menschliche Freigaben.
+
+Persönliche Agenten dürfen Geschäftsergebnisse nicht automatisch in private
+Memory übernehmen. Der Nutzer kann einzelne, nicht vertrauliche Erkenntnisse
+bewusst in seinen privaten Kontext übertragen, wenn die Organisation dies
+zulässt und die Datenklassifizierung es erlaubt.
+
+------------------------------------------------------------------------
+
+## 18. Policy Engine, Datenschutz und Sicherheitsgrenzen für Work
+
+### 18.1 Policy Engine als verbindliche Durchsetzungsinstanz
+
+Jeder Zugriff und jede Aktion im Work Context wird vor Ausführung durch
+eine Policy Engine geprüft. Das Modell darf eine Policy nicht überschreiben.
+
+Die Prüfung berücksichtigt mindestens:
+
+- Identität des Nutzers und des Agenten;
+- aktive Organisationsverbindung und deren Status;
+- Rolle, Department, Projekt und Ressourcenscope;
+- Datenklassifizierung und erlaubte Datenquellen;
+- erlaubten Modellanbieter und Verarbeitungsort;
+- Tool- und Aktionsberechtigungen;
+- Budget, Rate Limits und Laufzeitgrenzen;
+- erforderliche menschliche Freigaben;
+- Zweck und Gültigkeit der Aufgabe.
+
+Bei fehlenden oder widersprüchlichen Informationen gilt `deny by default`.
+
+### 18.2 Rechteebenen
+
+Zugriffsrechte werden mindestens getrennt für:
+
+1. Lesen von Daten;
+2. Erstellen und Aktualisieren von Aufgaben;
+3. Delegieren an Agenten;
+4. Ausführen von Tools;
+5. Ändern von Geschäftsdaten oder Artefakten;
+6. externe Kommunikation oder Aktionen;
+7. Freigabe und verbindlichen Abschluss;
+8. Verwalten von Nutzern, Policies und Agenten.
+
+Eine Berechtigung auf einer Ebene impliziert keine Berechtigung auf einer
+anderen Ebene.
+
+### 18.3 Datenräume und Memory-Grenzen
+
+Folgende logische Speicherbereiche sind zu unterscheiden:
+
+- **Personal Memory:** private Erinnerungen, persönliche Dokumente und
+  private Projekte; nur für den Nutzer und explizit freigegebene private
+  Funktionen.
+- **Work Context Cache:** zeitlich und aufgabenbezogen begrenzter Kontext,
+  der für eine konkrete Unternehmensaufgabe bereitgestellt wird.
+- **Project Memory:** freigegebene Projektentscheidungen, Aufgaben,
+  Dokumente und Projektergebnisse.
+- **Department Memory:** freigegebenes abteilungsbezogenes Wissen.
+- **Enterprise Memory:** organisationsweit freigegebene Richtlinien und
+  institutionelles Wissen.
+- **External / Partner Context:** explizit freigegebene Daten eines
+  externen Partners, mit eigenem Scope und Ablaufdatum.
+
+Es gibt keine implizite Vererbung von Personal Memory in Work Context oder
+Enterprise Memory. Retrieval muss Tenant, Datenraum, Projekt und Berechtigung
+filtern, bevor Inhalte an ein Modell übergeben werden.
+
+### 18.4 Modell- und Datenrouting
+
+Für Unternehmensaufgaben gelten die Unternehmensrichtlinien für zulässige
+Provider und Verarbeitungsorte. Die persönlichen Modellpräferenzen gelten
+nur, wenn sie mit diesen Regeln vereinbar sind.
+
+- Eine private Instanz darf Unternehmensdaten nicht an einen privaten,
+  nicht zugelassenen Provider senden.
+- Die Organisation darf umgekehrt nicht automatisch private Aufgaben oder
+  private Daten auf ihre Modelle routen.
+- Fallbacks bleiben auf zuvor freigegebene Provider beschränkt.
+- Der Work Context zeigt an, welches Modell und welcher Verarbeitungsort
+  für eine Aufgabe verwendet wird.
+- Eine Änderung der Modell-Policy gilt nicht rückwirkend als Zustimmung zu
+  einer anderen Datenübertragung.
+
+### 18.5 Audit und Protokollierung
+
+Zu protokollieren sind mindestens Identität, Task-ID, Aktionstyp,
+Ressourcenreferenz, Policy-Entscheidung, Freigabestatus, Modell-/Tool-ID,
+Zeitpunkt und Ergebnisstatus.
+
+Sensible Payloads, private Memory und vollständige vertrauliche Dokumente
+werden nicht unnötig in Audit-Logs kopiert. Zugriff auf Auditdaten ist selbst
+berechtigungs- und zweckgebunden.
+
+### 18.6 Grenzen der Autonomie
+
+- Beobachten und Analysieren sind nur in freigegebenen Datenräumen zulässig.
+- Aufgabenplanung und Delegation dürfen innerhalb der erteilten Scopes
+  automatisch erfolgen.
+- Externe, kostenpflichtige, irreversible, rechtlich relevante oder
+  sicherheitskritische Aktionen benötigen die dafür vorgesehene Freigabe.
+- Die Organisation kann zulässige Klassen von Routineaufgaben vorab
+  genehmigen; diese Genehmigung gilt nur innerhalb genau definierter Grenzen.
+- Schweigen, Zeitablauf oder fehlende Antwort gelten niemals als Zustimmung.
+
+------------------------------------------------------------------------
+
+## 19. Agent Registry, MCP/A2A und Spezialagenten
+
+### 19.1 Agent Registry
+
+Trinity erhält langfristig eine Registry für eigene und externe Agenten.
+Ein Eintrag beschreibt mindestens:
+
+- stabile Agent-ID, Anbieter und Version;
+- Zweck und Fähigkeiten;
+- akzeptierte Task-Typen und Ein-/Ausgabeformate;
+- erforderliche Datenklassen und Scopes;
+- benötigte Tools und externe Verbindungen;
+- unterstützte Protokolle;
+- Modell- und Laufzeitanforderungen;
+- Kostenmodell bzw. Ressourcenlimits, soweit bekannt;
+- Herkunft, Vertrauensstatus und Prüfstatus;
+- Verfügbarkeit und Kompatibilität.
+
+Die Registry ist ein Verzeichnis und keine Berechtigungsinstanz. Ein
+registrierter Agent erhält keine Datenrechte allein durch Registrierung.
+
+### 19.2 MCP
+
+MCP kann genutzt werden, um Agenten mit Tools, APIs und Datenquellen zu
+verbinden. Jeder MCP-Server wird wie eine Erweiterung bzw. externe
+Integration behandelt und erhält explizite Berechtigungen. Tool-Aufrufe
+müssen über die Datenschleuse und Policy Engine laufen, wenn sie externe
+oder klassifizierte Daten betreffen.
+
+### 19.3 A2A und externe Agenten
+
+A2A oder vergleichbare Agent-zu-Agent-Protokolle können für die
+Kommunikation mit frameworkfremden Agenten verwendet werden. Vor einer
+Zusammenarbeit werden Agentenidentität, Fähigkeiten, Herkunft,
+Authentifizierung, erlaubte Datenklassen und Ergebnisformat geprüft.
+
+Eine Agentenkarte oder Selbstauskunft eines fremden Agenten ist kein
+Sicherheitsnachweis. Unbekannte Agenten starten in einer eingeschränkten
+Vertrauensstufe.
+
+### 19.4 Dynamische Spezialagenten
+
+Ein persönlicher Hauptagent kann passende Spezialagenten anhand Aufgabe,
+Qualität, Kosten, Latenz, Datenklasse und Verfügbarkeit auswählen. Die
+Auswahl darf nur aus Agenten erfolgen, die für den aktiven Kontext
+freigegeben sind.
+
+Spezialagenten können z. B. Coding, Research, Design, Dokumentenanalyse,
+Übersetzung, QA oder Datenanalyse übernehmen. Ihre Zugehörigkeit zur
+Management-Hierarchie ist nicht erforderlich.
+
+------------------------------------------------------------------------
+
+## 20. Memory Federation und organisationsübergreifende Zusammenarbeit
+
+### 20.1 Memory Federation
+
+Memory Federation bedeutet nicht, dass alle Speicher zusammengeführt
+werden. Es bedeutet, dass autorisierte Agenten über kontrollierte Abfragen
+auf freigegebene Informationen aus unterschiedlichen Datenräumen zugreifen
+können.
+
+- Jede Information behält Quelle, Eigentümer, Klassifizierung, Version und
+  Berechtigungsregeln.
+- Abfragen werden im Quellsystem oder über einen kontrollierten Connector
+  gegen die Berechtigungen geprüft.
+- Ergebnisse enthalten Referenzen und Herkunftsinformationen.
+- Inhalte werden nur dann dauerhaft in einen anderen Speicher kopiert,
+  wenn das ausdrücklich erlaubt und nachvollziehbar ist.
+- Widerruf, Löschung und Ablauf müssen soweit technisch möglich in
+  abgeleiteten Indizes und Caches berücksichtigt werden.
+
+### 20.2 Federation zwischen Organisationen
+
+Zwei oder mehr Organisationen können eine begrenzte Federation-Verbindung
+vereinbaren. Jede Organisation behält ihren eigenen Tenant, Identity
+Provider, Speicher, Policies und Agenten.
+
+Eine Federation-Verbindung definiert mindestens:
+
+- beteiligte Organisationen und Ansprechpartner;
+- gemeinsamen Zweck und Projekt;
+- gegenseitig erlaubte Task-Typen;
+- erlaubte Datenklassen und explizite Datenfelder;
+- erlaubte Agenten und Endpunkte;
+- Authentifizierung und Vertrauensbeziehung;
+- Ablaufdatum, Widerruf und Audit-Verantwortung;
+- Regeln für Ergebnisse, Artefakte und Aufbewahrung.
+
+Es gibt keinen organisationsweiten Vollzugriff und keine automatische
+Memory-Synchronisierung. Ein Partner sieht nur die ausdrücklich
+freigegebenen Aufgaben und Ergebnisse.
+
+### 20.3 Beispiel: Unternehmen und externe Entwicklungsagentur
+
+1. Unternehmen A erstellt einen gemeinsamen Projektbereich.
+2. Unternehmen B wird als Partner mit begrenztem Scope eingeladen.
+3. A gibt definierte Anforderungen, Schnittstellen und Testumgebungen frei.
+4. Der Overseer von A stellt eine Aufgabe an den autorisierten Partner-
+   Endpoint von B.
+5. Der Agent von B bearbeitet die Aufgabe im eigenen Organisationskontext.
+6. B gibt Ergebnis, Artefakte, Tests und offene Punkte an den gemeinsamen
+   Projektbereich zurück.
+7. A prüft und übernimmt das Ergebnis nach eigener Freigabe.
+
+Private Memory, andere Projekte und interne Organisationsdaten von A und B
+bleiben getrennt.
+
+### 20.4 Grenze dieser Spezifikation
+
+Behördenübergreifende Federation, Geheimhaltungsstufen, kritische
+Infrastruktur und hoheitliche Prozesse sind nicht durch diesen Abschnitt
+freigegeben. Sie benötigen eine separate Government-Zieldatei mit eigenen
+Rechts-, Sicherheits- und Betriebsanforderungen.
+
+------------------------------------------------------------------------
+
+## 21. Observability und Performance-Messung
+
+### 21.1 Gemeinsame Messgrundlage
+
+Private und Enterprise Dashboards verwenden dieselben klar definierten
+Metrikbegriffe, zeigen aber unterschiedliche Detailtiefe und Datenbereiche.
+
+Mindestens zu messen:
+
+- Anzahl erstellter, laufender, abgeschlossener, blockierter und
+  fehlgeschlagener Tasks;
+- Erfolgsquote anhand expliziter Abschlusskriterien;
+- Bearbeitungszeit und Wartezeit getrennt;
+- Anzahl menschlicher Eingriffe und Freigaben;
+- Wiederholungen, Retries und Fehlerursachen;
+- Modell-, Agenten- und Tool-Laufzeiten;
+- Token- und API-Verbrauch sowie bekannte Kosten;
+- lokale Ressourcenlast, soweit verfügbar;
+- Daten- und Modellrouting nach freigegebener Aggregation;
+- Ergebnisqualität durch Tests, Review und Nutzerfeedback.
+
+Metriken müssen Definition, Datenquelle, Zeitraum und Messunsicherheit
+anzeigen. Eine Erfolgsquote darf nicht aus bloßem Abschlussstatus abgeleitet
+werden, wenn keine prüfbaren Akzeptanzkriterien existieren.
+
+### 21.2 Private Observability Dashboard
+
+Ziel ist, dem Nutzer sein eigenes System verständlich und bei Bedarf
+technisch detailliert zu zeigen. Es ist keine Administrationsoberfläche für
+andere Personen.
+
+**Hauptnavigation:**
+
+- Overview
+- Agents
+- Tasks
+- Workflows
+- Models & Usage
+- History / Traces
+- Marketplace
+- Settings
+
+**Overview:**
+
+- aktuelle System- und Provider-Verfügbarkeit;
+- aktive, wartende und kürzlich abgeschlossene Aufgaben;
+- Status der persönlichen und verbundenen Work-Kontexte;
+- Agentenstatus und aktuelle Auslastung;
+- heutiger bzw. monatlicher Verbrauch und bekannte Kosten;
+- lokale CPU-/RAM-/GPU-Auslastung, wenn verfügbar;
+- Hinweise auf Fehler, Berechtigungsanfragen und blockierte Aufgaben.
+
+**Agents:**
+
+- persönliche Hauptagenten-Konfiguration;
+- interne Spezialagenten und externe freigegebene Agenten;
+- Fähigkeit, Modell, Status, Kosten und letzte Ausführung;
+- Start, Pause oder Deaktivierung nach Berechtigung;
+- klare Unterscheidung zwischen eigenem, Marketplace- und
+  organisationsbereitgestelltem Agenten.
+
+**Tasks und Workflows:**
+
+- Inbox für private und organisatorische Aufgaben, optisch getrennt;
+- Task-Detail mit Ziel, Status, Abhängigkeiten, Akteur, Kosten und Ergebnis;
+- Freigaben, Ablehnen, Zurückstellen und Blocker;
+- Verlauf der Statusänderungen;
+- keine Vermischung der Daten zwischen verschiedenen Work Contexts.
+
+**Models & Usage:**
+
+- Routing nach Aufgabenklasse;
+- verwendeter Provider und konkrete Modell-ID;
+- Tokenverbrauch, Latenz und Kosten, soweit bekannt;
+- lokale Ressourcen und Cloud-Anteil;
+- Fallbacks und fehlgeschlagene Provideraufrufe;
+- Warnungen bei Limits oder unerwartetem Kostenanstieg.
+
+**History / Traces:**
+
+- nachvollziehbare Task-Ausführung vom Hauptagenten über Spezialagenten
+  und Tools bis zum Ergebnis;
+- Zeitstempel, Dauer, Status und Übergabepunkte;
+- sensible Payloads standardmäßig ausgeblendet oder redigiert;
+- Trace-Export nur nach Nutzerfreigabe.
+
+### 21.3 Enterprise Observability Dashboard
+
+Ziel ist die Steuerung und Überwachung der Organisationsinfrastruktur,
+nicht die Überwachung privater Aktivitäten von Mitarbeitern.
+
+**Hauptnavigation:**
+
+- Organization Overview
+- Organization Structure
+- Departments
+- Workflows
+- Agents & Registry
+- Members & Connections
+- Policies & Security
+- Analytics & Costs
+- Audit
+
+**Organization Overview:**
+
+- aggregierter Task-Durchsatz und Status;
+- aktive, blockierte und überfällige Workflows;
+- Agenten- und Provider-Verfügbarkeit;
+- Fehlerquoten und Systemzustand;
+- Budgetverbrauch und Modellverteilung;
+- wichtige Freigaben und Sicherheitsmeldungen.
+
+**Organization Structure:**
+
+- Organisation, Departments, Teams und Projekte;
+- Executive Overseer und Department Overseer;
+- Zuständigkeiten, Delegationsgrenzen und Eskalationswege;
+- Anzahl verbundener Work Endpoints, ohne private Inhalte offenzulegen.
+
+**Department Dashboard:**
+
+- Aufgabenbestand und Workflow-Engpässe;
+- Department-Agenten und freigegebene Spezialagenten;
+- Wartezeiten, Abhängigkeiten und offene Freigaben;
+- Ressourcennutzung und Kosten des Departments;
+- keine privaten Chat- oder Memory-Inhalte der Mitarbeiter.
+
+**Workflows:**
+
+- Vorlagen, laufende Instanzen, Status und Abhängigkeiten;
+- manuelle Freigabepunkte;
+- Fehler, Wiederholungen und blockierte Schritte;
+- Versionen und Änderungen der Workflow-Definition.
+
+**Agents & Registry:**
+
+- registrierte Agenten, Versionen, Anbieter und Fähigkeiten;
+- Datenklassen und Scopes;
+- Zuordnung zu Departments oder gemeinsamen Ressourcen;
+- Verfügbarkeit, Fehler, Laufzeiten und Kosten;
+- Aktivierung nur über Policy und Berechtigung.
+
+**Members & Connections:**
+
+- Organisationsmitglieder und ihre Rollen;
+- aktive, eingeschränkte oder widerrufene persönliche Verbindungen;
+- zugewiesene Work Scopes und Zugriffsstatus;
+- Offboarding und Token-Widerruf;
+- keine Anzeige privater Präferenzen jenseits ausdrücklich freigegebener
+  Felder.
+
+**Policies & Security:**
+
+- Datenklassifizierung und Regeln für Provider/Verarbeitungsorte;
+- erlaubte Tools, Agenten und Aktionen;
+- Freigabeanforderungen und Ausnahmen;
+- Policy-Versionen und Änderungsverlauf;
+- blockierte und auffällige Zugriffsversuche.
+
+**Analytics & Costs:**
+
+- Kosten und Nutzung pro Tenant, Department, Workflow, Agent und Modell;
+- Bearbeitungs- und Wartezeiten;
+- Fehler- und Retry-Raten;
+- menschliche Freigaben und Eingriffe;
+- Produktivitätsmetriken auf Prozess- und Workflow-Ebene.
+
+**Audit:**
+
+- nachvollziehbare Aktionen, Identitäten und Policy-Entscheidungen;
+- Filter nach Zeitraum, Task, Agent, Benutzer und Ressource, soweit
+  rechtlich und organisatorisch zulässig;
+- Export für autorisierte Prüfer;
+- Schutz gegen unberechtigte Änderung und Einsicht.
+
+### 21.4 Schutz vor Mitarbeiterüberwachung
+
+Enterprise-Metriken sollen primär Agenten, Workflows, Übergaben,
+Ressourcen und Prozessqualität messen. Individuelle Beschäftigten-Rankings,
+verdeckte Aktivitätsprofile oder automatische Leistungsbewertungen sind
+kein Standardbestandteil von Trinity.
+
+Personenbezogene Auswertungen benötigen einen klaren Zweck, die passende
+Rechtsgrundlage, Transparenz und gegebenenfalls Mitbestimmung. Private
+Interaktionen eines persönlichen Agenten sind nicht Bestandteil des
+Enterprise-Dashboards.
+
+------------------------------------------------------------------------
+
+## 22. Dashboard- und Designgrundsätze
+
+### 22.1 Gemeinsames Designsystem
+
+Private und Enterprise verwenden eine gemeinsame visuelle Sprache, aber
+unterschiedliche Informationsdichte.
+
+- Dunkle, kühle Oberflächen (Grund #161826, Fläche #232532) mit
+  zurückhaltendem Blau-Lila-Akzent (#9184d9) und hellem Text (#e9e9ed)
+  (Nutzer-Entscheidung 2026-11-16: Nocturne ist Standard).
+- Schrift Inter, Überschriften im Gewicht 500, Zahlen und Code in Geist
+  Mono.
+- Knöpfe als Umriss, Akzent nur für Fokus, Auswahl und Hauptaktion, keine
+  Akzentflächen.
+- Das bisherige Copper-Schema bleibt als wählbares Preset erhalten; die
+  Farbauswahl im Bereich Aussehen bleibt bestehen.
+- Keine dauerhaften Glow-Effekte auf normalem Text.
+- Statusfarben nur für tatsächliche Zustände und Warnungen.
+- Hohe Lesbarkeit und klare visuelle Hierarchie.
+- Dichte Tabellen und technische Details nur dort, wo sie nötig sind.
+- Layout muss für Desktop und kleinere Fenster responsiv bleiben.
+- Bestehende Trinity-Navigation, Sidebar und Topbar soweit sinnvoll
+  weiterverwenden; keine visuelle Neuentwicklung ohne Abgleich mit dem
+  vorhandenen Frontend.
+
+### 22.2 Private vs. Enterprise Dichte
+
+- **Private:** verständlich, ruhig, handlungsorientiert. Primär aktive
+  Aufgaben, Agenten, Kosten, Modellstatus und Freigaben.
+- **Enterprise:** informationsdichter, rollenbasiert und analytisch.
+  Primär Organisationszustand, Workflows, Abhängigkeiten, Agents,
+  Verbindungen, Policies und Kosten.
+- Beide Dashboards zeigen nur Daten, für die der aktuelle Nutzer berechtigt
+  ist.
+- Beispieldaten müssen in Prototypen klar als Mock-Daten erkennbar sein.
+
+### 22.3 Keine irreführenden Produktivitätsmetriken
+
+Eine hohe Agentenaktivität ist nicht automatisch Produktivität. Dashboard-
+Kennzahlen müssen den Nutzen und die Qualität von Ergebnissen abbilden,
+nicht bloß Tokenverbrauch, Anzahl von Nachrichten oder Agentenaktivität.
+
+------------------------------------------------------------------------
+
+## 23. Produktpfad: Personal, Enterprise, Federation und Hardware
+
+### 23.1 Trinity Personal bleibt vollwertig
+
+Trinity Personal ist kein bloßer Einstieg in Enterprise. Es bleibt ein
+vollwertiges Produkt für Einzelpersonen mit:
+
+- persönlichem Hauptagenten und Spezialagenten;
+- lokalen, Cloud- und Hybridmodellen;
+- Memory, Chat und optional Voice;
+- Marketplace mit Skills, Plugins, Layouts, Stimmen und Behavior-Profilen;
+- privaten Workflows und Observability;
+- optionalen Verbindungen zu Organisationen.
+
+### 23.2 Trinity Work
+
+Trinity Work ist zunächst ein organisationsbezogener Funktionsbereich
+innerhalb der persönlichen Instanz. Ein eigener Programm-Client ist dafür
+nicht erforderlich. Die Work-Oberfläche muss den aktiven Organisations-
+kontext eindeutig kennzeichnen.
+
+### 23.3 Trinity Enterprise
+
+Trinity Enterprise ergänzt die persönlichen Instanzen um:
+
+- Organization Skeleton;
+- Executive und Department Overseer;
+- Identity-, Membership- und Connection-Verwaltung;
+- Task- und Workflow Engine;
+- Memory- und Datenräume;
+- Agent Registry und freigegebene Spezialagenten;
+- Policy Engine und Audit;
+- Enterprise Observability und Kostensteuerung;
+- Integrationen in vorhandene Geschäftssysteme.
+
+### 23.4 Trinity Federation
+
+Federation verbindet unabhängige Organisationen und persönliche Instanzen
+unter expliziten Vereinbarungen. Diese Funktion kommt erst, wenn Tenant-
+Trennung, Identity, Policy Engine, Task- und Auditmodell belastbar sind.
+
+### 23.5 Trinity Hub und spätere Hardware
+
+Vor einer eigenen Hardwareentwicklung soll Trinity auf vorhandenen Mini-PCs
+und geeigneten Geräten als Always-on-Hub zuverlässig funktionieren.
+
+Ein späteres Trinity Device kann Setup, lokale Inferenz, Voice und
+Synchronisierung vereinfachen. Hardware bleibt eine optionale Betriebsform,
+keine Voraussetzung für die Software.
+
+------------------------------------------------------------------------
+
+## 24. Umsetzung, Abhängigkeiten und Abnahmekriterien der neuen Zielarchitektur
+
+### 24.1 Reihenfolge der Architekturarbeit
+
+1. **Begriffe und Datenräume festlegen:** Personal Context, Work Context,
+   Tenant, Work Endpoint, Task, Project Memory und Agent Identity.
+2. **Identity und Connection Model:** Nutzeridentität, Organisations-
+   mitgliedschaft, Scopes, Verbindung widerrufen und mehrere Organisationen.
+3. **Policy Engine und Datenräume:** deterministische Zugriffskontrolle,
+   Memory-Isolation und Provider-Regeln.
+4. **Task Contract:** typisiertes Task-Objekt, Statusmodell, Events,
+   Idempotenz, Versionierung und Ergebnisformat.
+5. **Personal Work Adapter:** Aufgaben sicher an den bestehenden persönlichen
+   Hauptagenten übergeben, ohne dessen private Memory zu öffnen.
+6. **Overseer und Organization Skeleton:** Department-/Projektstruktur,
+   Zuständigkeiten und Aufgabenrouting.
+7. **Agent Registry und MCP:** externe Tools und Spezialagenten kontrolliert
+   auffindbar machen.
+8. **Private Observability:** eigene Aufgaben, Agenten, Modelle, Kosten und
+   Traces sichtbar machen.
+9. **Enterprise Control Plane und Dashboard:** Organisation, Departments,
+   Workflows, Policies, Verbindungen, Kosten und Audit.
+10. **Workflow-Vorlagen und Pilot:** einen eng begrenzten Prozess mit einem
+    Pilotteam messen.
+11. **A2A und Federation:** erst nach erfolgreicher Tenant- und Policy-
+    Trennung integrieren.
+12. **Marketplace-Erweiterung und Hub:** nach stabiler Basis und passender
+    Sicherheitsprüfung.
+
+Diese Reihenfolge ist eine Architektur-Roadmap, keine automatische
+Änderung der bestehenden Trinity-1.0-Reihenfolge aus Abschnitt 7.2.
+
+### 24.2 Mindestabnahmekriterien Personal-Work-Verbindung
+
+- Eine persönliche Instanz kann mit mindestens einer Organisation
+  verbunden und wieder getrennt werden.
+- Mehrere Organisationsverbindungen sind logisch getrennt.
+- Der aktive Personal-/Work-Kontext ist in der Oberfläche eindeutig.
+- Private Memory wird bei Unternehmensaufgaben nicht automatisch gelesen.
+- Freigegebene Interaktionspräferenzen können feldweise geteilt und
+  widerrufen werden.
+- Unternehmensaufgaben werden als strukturierte Tasks empfangen.
+- Der Nutzer kann Aufgaben entsprechend der konfigurierten Policy
+  annehmen, ablehnen oder zurückstellen.
+- Task-Status und Ergebnis werden in den Organisationskontext zurückgegeben.
+- Organisations-Tokens und Zugriffe lassen sich widerrufen.
+- Ein Offboarding hinterlässt keine gültigen Organisations-Credentials in
+  der persönlichen Instanz.
+
+### 24.3 Mindestabnahmekriterien Enterprise Skeleton
+
+- Organisation, Departments, Teams und Projekte lassen sich modellieren.
+- Executive und Department Overseer besitzen klar definierte Scopes.
+- Overseer können Aufgaben erstellen, routen und Status überwachen.
+- Berechtigungen werden durch die Policy Engine geprüft, nicht durch
+  Prompt-Anweisungen allein.
+- Tasks besitzen Owner, Akzeptanzkriterien, Abhängigkeiten und Status.
+- Doppelbearbeitung und veraltete Änderungen werden kontrolliert.
+- Spezialagenten können außerhalb der Hierarchie registriert und bei
+  Berechtigung aufgerufen werden.
+- Audit-Ereignisse sind nachvollziehbar.
+- Das Enterprise-Dashboard zeigt keine privaten Inhalte oder privaten
+  Interaktionshistorien der Mitarbeiter.
+
+### 24.4 Pilot-Messung
+
+Ein erster Enterprise-Pilot soll nur einen klar abgegrenzten Workflow
+umfassen, vorzugsweise eine Übergabe zwischen Produkt, Design, Entwicklung
+und QA.
+
+Vor und nach Einführung werden mindestens gemessen:
+
+- Zeit von Anforderungsänderung bis zur vollständigen Übergabe;
+- Wartezeit zwischen Abteilungen;
+- Zahl der Rückfragen und unvollständigen Übergaben;
+- doppelt oder widersprüchlich bearbeitete Aufgaben;
+- Zahl menschlicher Eingriffe und notwendiger Freigaben;
+- Fehler und Nacharbeit anhand vorher definierter Kriterien;
+- Kosten der Agentenausführung im Verhältnis zum Prozessnutzen.
+
+Eine Verbesserung wird nicht behauptet, wenn die Vergleichsbasis oder
+Messmethodik fehlt.
+
+### 24.5 Nicht-Ziele dieser Ausbaustufe
+
+- Keine automatische Übernahme der vollständigen Unternehmens-IT.
+- Kein Ersatz für alle bestehenden Projektmanagement-, HR-, ERP- oder
+  Dokumentensysteme.
+- Keine pauschale Freigabe aller persönlichen Agenten oder Marketplace-
+  Inhalte durch eine Unternehmensverbindung.
+- Keine automatische Einsicht des Arbeitgebers in persönliche Konversationen.
+- Keine selbstständige verbindliche Personal-, Rechts-, Finanz- oder
+  Behördenentscheidung durch Agenten.
+- Keine Government- oder sicherheitskritische Behördenversion ohne eigene
+  spätere Zieldatei.
+- Keine eigene Hardware vor der in Abschnitt 2 gesetzten Freigabegrenze.
+
+------------------------------------------------------------------------
+
+## 25. Änderungs- und Vorrangregeln gegenüber v5.4
+
+Sobald v6.0 ausdrücklich freigegeben und committet wurde, gelten folgende
+Konkretisierungen als maßgeblich:
+
+1. Die Beschreibung von Trinity als persönlichem Assistenten in Abschnitt 1
+   bleibt für Trinity Personal gültig; die Produktfamilie wird durch
+   Abschnitt 15 und 23 ergänzt.
+2. Die private Instanz bleibt nutzerkontrolliert. Abschnitte 16 und 18
+   konkretisieren die Unternehmensverbindung, ohne private Memory-Rechte
+   auf die Organisation zu übertragen.
+3. Die bestehende lokale/gemischte/cloudbasierte Modellwahl bleibt bestehen.
+   Für Work-Aufgaben kommen zusätzlich organisationsgebundene Provider-
+   und Datenrichtlinien hinzu.
+4. Die Autonomie- und Genehmigungsregeln aus Abschnitt 3 gelten weiter.
+   Abschnitte 17 und 18 spezifizieren sie für Unternehmensaufgaben.
+5. Die Erweiterungs- und Sicherheitsregeln aus Abschnitt 5 bleiben
+   maßgeblich. Abschnitt 10 erweitert nur die Marketplace-Kategorien und
+   deren Veröffentlichungsstufen.
+6. Der Marketplace bleibt außerhalb von Trinity 1.0. Abschnitt 10 beschreibt
+   den späteren Zielumfang, nicht eine Vorziehung in den 1.0-Lieferumfang.
+7. Die Hardware-Sperre vor 1.0 bleibt bestehen. Abschnitt 23.5 beschreibt
+   nur die spätere Produktvision.
+8. Government wird nicht durch Enterprise mitabgedeckt; Abschnitt 20.4 und
+   24.5 verlangen eine eigene spätere Spezifikation.
+9. Die Dashboard-Anforderungen aus Abschnitt 21 und 22 sind Zielanforderungen
+   und berechtigen nicht dazu, unbelegte Backend-Funktionen als bereits
+   implementiert auszugeben.
+10. Alle neuen Abschnitte sind zunächst GEPLANT bzw. VISION. Der tatsächliche
+    Implementierungsstand steht ausschließlich in `STATUS.md` und muss durch
+    Code und Tests belegt werden.
