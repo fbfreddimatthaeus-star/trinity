@@ -8,7 +8,7 @@ Trinity ist dein persönlicher KI-Assistent für Windows: Du sprichst oder schre
 
 Der einfachste Weg, so wie Kunden Trinity bekommen:
 
-1. **Doppelklick auf `Trinity-Setup-<Datum>.exe`** (ca. 2,5 GB). Die Datei ist noch nicht signiert: Zeigt Windows „Der Computer wurde durch Windows geschützt“, klicke auf **„Weitere Informationen“ → „Trotzdem ausführen“**.
+1. **Doppelklick auf `Trinity-Setup-<Datum>.exe`** (ca. 2,5 GB). Die Datei ist noch nicht signiert: Zeigt Windows „Der Computer wurde durch Windows geschützt“, klicke auf **„Weitere Informationen“ → „Trotzdem ausführen“**. Aus einem GitHub-Release kommt das Setup in drei Dateien, weil GitHub je Datei höchstens 2 GiB nimmt: `Trinity-Setup-<Datum>.exe`, `-1.bin` und `-2.bin`. Lade alle drei in denselben Ordner, benenne sie nicht um und starte die `.exe`.
 2. Admin-Rechte braucht es nicht. Trinity landet in `%LOCALAPPDATA%\Programs\Trinity`, mit Eintrag im Startmenü und auf Wunsch auf dem Desktop. Die Installation braucht ca. 4 GB Platz.
 3. Mit dabei sind ein eigenes Python mit allen Kern-Paketen, die Oberfläche, die Stimmen für Deutsch (Kerstin) und Englisch, die Spracherkennung und der Browser für die Recherche. Python und Node.js musst du nicht installieren.
 4. Am Ende „Trinity jetzt starten“. Es öffnet sich direkt Trinitys Fenster, ohne Konsolenfenster, und beim ersten Mal der **Einrichtungsassistent** (siehe [Erster Start](#erster-start)). Fehlt Ollama, installiert der Assistent es auf Knopfdruck und lädt das Sprachmodell.
