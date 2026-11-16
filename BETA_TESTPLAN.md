@@ -52,7 +52,7 @@ Es geht nicht darum, dass alles klappt, sondern dass wir erfahren, **wo es hakt*
 
 > **Gute Reihenfolge:** 1 → 2 → 7 (damit Trinity einmal richtig läuft), dann 8, 9, 10 und 11, danach die Störungs-Fälle 3, 4, 5, 6 und zum Schluss 12.
 
-> **Zwei Fenster, nicht verwechseln:** Beim Start öffnen sich das schwarze Fenster **„Trinity Backend“** (läuft im Hintergrund, bitte offen lassen; dort stehen Meldungen) und das eigentliche **Trinity-Fenster** (dunkel mit Kupfer-Akzenten, in der Mitte eine feine Linien-Struktur, unten die Eingabe).
+> **Zwei Fenster, nicht verwechseln:** Beim Start öffnen sich das schwarze Fenster **„Trinity Backend“** (läuft im Hintergrund, bitte offen lassen; dort stehen Meldungen) und das eigentliche **Trinity-Fenster** (dunkel mit blau-lila Akzenten, links die Bereiche, in der Mitte eine feine Linien-Struktur und das Gespräch, rechts die Inbox, unten die Eingabe).
 
 ---
 
@@ -230,6 +230,7 @@ Es geht nicht darum, dass alles klappt, sondern dass wir erfahren, **wo es hakt*
 2. Sage oder tippe: **„Hey Trinity, wer bist du?“** *(„Hey Trinity“ ist kein Weckwort, nur ein normaler Satz.)*
 3. Stelle eine längere Frage, z. B. **„Erkläre mir kurz, wie ein Kühlschrank funktioniert.“**
 4. **Unterbrechen:** Rede los, während Trinity spricht.
+5. **Oberfläche:** Drücke **Strg+K**, tippe „Ziele“ und drücke Enter. Klicke danach oben auf **„Work · Mock“** und wieder auf **„Personal“**.
 
 **Das solltest du sehen und hören**
 - Oben in der Leiste wechselt der Zustand: **Hört zu → Denkt nach → Spricht → wieder Hört zu/Bereit**.
@@ -237,6 +238,7 @@ Es geht nicht darum, dass alles klappt, sondern dass wir erfahren, **wo es hakt*
 - **Unter jeder Antwort eine kleine graue Zeile**, z. B. **`qwen2.5:7b · lokal · ~13 Tokens`**.
 - Trinity antwortet direkt, ohne „Gerne!“ oder „Natürlich!“, meist in höchstens 3–4 Sätzen.
 - Beim Dazwischenreden verstummt Trinity sofort und hört zu.
+- Strg+K öffnet eine Liste in der Mitte; Enter öffnet das Ziele-Panel. In **Work · Mock** steht ein Hinweis-Band, die Inbox zeigt Beispiel-Einträge mit „Mock“, und die Eingabe ist gesperrt. Zurück in **Personal** geht die Eingabe wieder.
 - Die allererste Antwort kann **bis zu einer Minute** dauern (das Modell wird geladen). Dauert es länger als 40 Sekunden, steht im Chat *„Das lokale Modell braucht länger als erwartet — …“*. Das ist keine Störung; notiere bitte, wie lange es dauerte.
 
 **Bestanden, wenn** Trinity antwortet (Text und Stimme), die Modellzeile steht, kein Fehlertext erscheint und das Unterbrechen funktioniert. Das Gespräch darf sich **nie festfahren**. Inhaltliche Fehler (z. B. holpriges Deutsch bei Erklärungen) bitte notieren; sie sind beim lokalen Modell bekannt.
