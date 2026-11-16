@@ -4,6 +4,15 @@
 >
 > **Seit 2026-11-07 ist diese Datei ein Überblick über den aktuellen Stand** (Nutzer-Anweisung). Die ausführliche Historie vom 07.09. bis 07.11. (4.900 Zeilen, mit allen Messungen und Befunden) steht in Git: `git show 4a3882a:STATUS.md`. Neue Einträge kommen kurz unter „Verlauf“: Datum, Änderung, Tests, offen, nächster Schritt. Überholtes fliegt raus, statt sich zu stapeln.
 
+## Stand 2026-11-16 (HUD Nocturne + Zieldatei v6.0 Abschnitt 14, Branch `feature/hud-nocturne-v6`)
+
+- **Dein Auftrag:** „mach die restlichen punkte in der zieldatei und ersetze das aktuelle hud mit einem neuen /design-sync, schlage weitere sachen vor“.
+- **Deine Antworten:** fertiges Design holen; Extras Kontext-Leiste Personal/Work (Work nur Mock), eine Inbox, Befehlspalette Strg+K; Abschnitt 14 komplett; v6.0-Lücken als Vorschlag; Layout Werkbank; Farben Nocturne Blau-Lila. Plan: `C:\Users\Administrator\.claude\plans\mach-die-restlichen-punkte-prancy-barto.md` (Reihenfolge Z1, Z2, H1, H2, H3, H4, H5, Z3, Doku).
+- **Erledigt (committet und gepusht):** Z1 `35e6155` (docs/architecture/v6-abgleich.md), Z2 `a2e4390` (ADRs 0001–0004), H1 `88b0f4a` (Inter-Schrift lokal), H2 `e1b4a1d` (Nocturne-Palette als Standard, Titanium wählbar; Backend 3429 grün, Electron 515 grün, Scan 0 Funde, Hashes settings/interactions unverändert).
+- **Annahmen:** Nocturne widerspricht Zieldatei 22.1 (Copper), steht als offene Entscheidung im Abgleich. `layout.font: "geist"` bedeutet jetzt „Design-Schrift (Inter)“. Farbrampen `--color-neutral-*`/`--color-accent-*` übersprungen (nicht gebraucht). Die echte Installation `C:\Trinity` steht weiter auf `appearance.preset: "titanium"` — im Panel „Aussehen“ auf Nocturne stellen.
+- **Angefangen, nicht committet:** `electron/renderer/panel-workflows.js` (Panel „Workflows“, ehrlich GEPLANT, noch nicht in index.html eingebunden).
+- **Nächster Schritt:** H3 — linke Rail in index.html in 8 Gruppen (Übersicht, Agenten, Aufgaben, Workflows, Modelle & Verbrauch, Verlauf, Marktplatz, Einstellungen) mit Phosphor-Icons (MIT, Lizenz neben die Icons legen, Zeile in THIRD_PARTY_NOTICES) und neuen Knöpfen junior, languages, workflows; Gruppenblock scrollbar; `panel-workflows.js` nach panel-discover.js einbinden; Kontext-Leiste Personal | Work · Mock und Strg+K-Knopf in die Topbar; Tests panels.test.js (Liste, 17 Knöpfe, IDs), hud-layout.test.js (Gruppentitel) und neuer Kontext-Test. Danach H4 Inbox, H5 Befehlspalette, Z3 Observability-Prototyp, README/BETA_TESTPLAN, Live-Prüfung per CDP.
+
 ## Stand 2026-11-13
 
 - **Dein Auftrag:** „Lies STATUS, Zieldatei und CLAUDE.md, plane, wie du die Zieldatei erfüllst, stelle alle Fragen am Anfang.“
