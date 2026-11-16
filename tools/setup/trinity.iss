@@ -37,10 +37,11 @@ SolidCompression=yes
 LZMAUseSeparateProcess=yes
 LZMANumBlockThreads=4
 #ifdef Span
-; GitHub-Release (make_setup.py --github): je Datei unter 2 GiB. "max" sind 2.100.000.000 Bytes, die Setup-Datei
-; braucht die Teile Trinity-Setup-<Datum>-1.bin, -2.bin, ... im selben Ordner.
+; GitHub-Release (make_setup.py --github): je Datei unter 2 GiB (2.147.483.648 Bytes). Fest gesetzt, weil "max" in
+; Inno 6.7 keine Grenze unter 2 GiB mehr ist (Bau 16.11.: ein Teil mit 2,44 GB). Die Setup-Datei braucht die Teile
+; Trinity-Setup-<Datum>-1.bin, -2.bin, ... im selben Ordner.
 DiskSpanning=yes
-DiskSliceSize=max
+DiskSliceSize=2000000000
 #endif
 ShowLanguageDialog=no
 CloseApplications=no

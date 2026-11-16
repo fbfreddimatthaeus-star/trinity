@@ -132,7 +132,9 @@ def test_github_build_splits_the_same_setup_below_the_release_limit():
     iss = (ROOT / "tools" / "setup" / "trinity.iss").read_text(encoding="utf-8")
     assert iss.count("#ifdef Span") == 1
     block = iss.split("#ifdef Span", 1)[1].split("#endif", 1)[0]
-    assert "DiskSpanning=yes" in block and "DiskSliceSize=max" in block   # max = 2.100.000.000 Bytes < 2 GiB
+    assert "DiskSpanning=yes" in block
+    slice_size = int(block.split("DiskSliceSize=", 1)[1].split()[0])     # fest, "max" ist in Inno 6.7 über 2 GiB
+    assert 262144 <= slice_size < 2 ** 31
     assert "DiskSpanning" not in iss.replace(block, "")                 # die normale Setup-Datei bleibt eine Datei
     src = (ROOT / "tools" / "make_setup.py").read_text(encoding="utf-8")
     assert '"/DSpan=1"' in src and '"--github"' in src and "out / 'github'" in src
