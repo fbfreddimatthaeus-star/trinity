@@ -381,15 +381,48 @@
       }
     }
 
+    // --- system_load: Auslastung (Vorschlag b, OE-17), alle 5 s vom Backend, nur lokal gelesen
+    function onSystemLoad(data) {
+      const box = $("rr-system");
+      if (!box) return;
+      const sec = doc.querySelector('.rr-sec[data-sec="system"]');
+      if (sec) sec.hidden = false;
+      clear(box);
+      const items = loadStats(data);
+      const stats = el("div", "rr-stats");
+      for (const [k, v] of items) {
+        const s = el("div", "rr-stat");
+        s.append(el("span", "meta", k), el("b", null, v));
+        stats.appendChild(s);
+      }
+      box.appendChild(stats);
+      const detail = items.map((i) => i[2]).filter(Boolean).join(" · ");
+      if (detail) box.appendChild(el("div", "rn-desc", detail));
+      const high = items.some((i) => i[3] >= 90);
+      const count = $("rr-count-system");
+      if (count) { count.textContent = high ? "hoch" : "live"; count.classList.toggle("hot", high); }
+    }
+
     function setBuilderActive(on) {
       builderActive = Boolean(on);
       renderMode();
     }
 
     renderMode();
-    return { onState, onMessage, onNotice, onActivity, seedActivity, onDashboardData, onGraphState, setNoticeCount, setBuilderActive, setMute,
+    return { onState, onMessage, onNotice, onActivity, seedActivity, onDashboardData, onGraphState, onSystemLoad, setNoticeCount, setBuilderActive, setMute,
       openChat, closeChat, fitInput, isChatOpen: () => chatOpen, stop: () => { clearInterval(clockTimer); clearTimeout(idleTimer); } };
   }
 
-  return { create, stateText, formatClock, splitCards, modelLines, localShare, modeText, breakpoint };
+  // [Name, Anzeige, Detail oder null, Zahl oder null] — unbekannte Werte als „–“, nie geraten
+  function loadStats(data) {
+    const d = data || {};
+    const num = (v) => (typeof v === "number" && Number.isFinite(v) ? v : null);
+    const pct = (v) => (num(v) === null ? "–" : `${Math.round(v)} %`);
+    const gb = (v) => (num(v) === null ? null : `${String(v).replace(".", ",")} GB`);
+    const ram = gb(d.ram_used_gb) && gb(d.ram_total_gb) ? `RAM ${gb(d.ram_used_gb)} von ${gb(d.ram_total_gb)}` : null;
+    const vram = gb(d.vram_used_gb) ? `Grafikspeicher ${gb(d.vram_used_gb)}` : null;
+    return [["CPU", pct(d.cpu), null, num(d.cpu)], ["RAM", pct(d.ram), ram, num(d.ram)], ["GPU", pct(d.gpu), vram, num(d.gpu)]];
+  }
+
+  return { create, stateText, formatClock, splitCards, modelLines, localShare, modeText, breakpoint, loadStats };
 });

@@ -5818,6 +5818,22 @@ async def _service_status_loop(core: TrinityCore) -> None:
         await asyncio.sleep(25)
 
 
+async def _system_load_loop(core: TrinityCore, interval: float = 5.0) -> None:
+    """Auslastung (CPU/RAM/GPU) für die Übersicht im HUD (Vorschlag b, OE-17). Nur lokal gelesen, nur an den lokalen
+    WebSocket, nie geloggt. Abschaltbar mit ui.system_load (Regel 9). Kein Absturz bei Fehlern (Regel 4)."""
+    from backend.services import hardware
+
+    loop = asyncio.get_running_loop()
+    while True:
+        try:
+            if cfg_get(core.settings, "ui.system_load", True):
+                values = await loop.run_in_executor(None, hardware.load)
+                core.broadcast({"type": "system_load", **values})
+        except Exception as exc:  # noqa: BLE001
+            logger.debug("Auslastung übersprungen: %s", exc)
+        await asyncio.sleep(interval)
+
+
 async def _graph_state_loop(core: TrinityCore) -> None:
     """Periodischer graph_state-Broadcast für den TrinityOS-Builder-Modus im
     Haupt-HUD-Fenster (Zieldatei Block 8.3.12: "alle 5s wenn Builder offen").
@@ -6117,6 +6133,7 @@ async def main_async() -> None:
         core.wake_word.start(conversation_loop_active=False)
 
     asyncio.create_task(_service_status_loop(core))
+    asyncio.create_task(_system_load_loop(core))
     asyncio.create_task(_compress_idle_loop(core))
     if cfg_get(settings, "ollama_monitor.enabled", True):
         interval = cfg_get(settings, "ollama_monitor.interval_seconds", 60)

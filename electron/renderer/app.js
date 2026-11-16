@@ -828,6 +828,8 @@
       } else if (data.type === "graph_state") {
         window.TrinityBuilder?.handleGraphState(data);
         hud?.onGraphState(data);
+      } else if (data.type === "system_load") {
+        hud?.onSystemLoad(data);
       } else if (data.type === "image") {
         appendImageMessage(data.data_url, data.prompt);
       } else if (data.type === "system_notice") {

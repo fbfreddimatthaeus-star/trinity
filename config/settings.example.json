@@ -409,7 +409,8 @@
   "ui": {
     "show_model_label": true,
     "show_token_count": true,
-    "feedback_buttons": true
+    "feedback_buttons": true,
+    "system_load": true
   },
   "attachments": {
     "enabled": true,

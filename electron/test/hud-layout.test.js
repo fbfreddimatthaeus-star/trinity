@@ -151,6 +151,21 @@ describe("hud-layout.js — reine Hilfsfunktionen", () => {
     assert.equal(Hud.modeText("mixed"), "Gemischt");
     assert.equal(Hud.modeText(undefined), "Nicht gewählt");   // nie gewählt heißt nicht „Lokal“ (14.11.)
   });
+
+  it("Auslastung (Vorschlag b): Prozent und Speicher, Unbekanntes als „–“", () => {
+    assert.deepEqual(Hud.loadStats({ cpu: 12.4, ram: 77, ram_used_gb: 12.3, ram_total_gb: 15.9, gpu: 6, vram_used_gb: 2.4 }), [
+      ["CPU", "12 %", null, 12.4],
+      ["RAM", "77 %", "RAM 12,3 GB von 15,9 GB", 77],
+      ["GPU", "6 %", "Grafikspeicher 2,4 GB", 6],
+    ]);
+    assert.deepEqual(Hud.loadStats({ cpu: null, ram: "viel" }).map((i) => i[1]), ["–", "–", "–"]);
+    assert.deepEqual(Hud.loadStats(undefined).map((i) => i[2]), [null, null, null]);
+  });
+
+  it("Auslastung: eigener Abschnitt, versteckt bis zum ersten system_load, app.js reicht es durch", () => {
+    assert.match(html, /<section class="rr-sec" data-sec="system" hidden>\s*<button class="rr-h" type="button"><span class="meta">Auslastung<\/span><span class="rr-count" id="rr-count-system"><\/span><\/button>\s*<div class="rr-body" id="rr-system"><\/div>/);
+    assert.match(appSrc, /data\.type === "system_load"\) \{\s*hud\?\.onSystemLoad\(data\);/);
+  });
 });
 
 describe("Stufe 4 — Breakpoints, Builder-Dock, reduzierte Bewegung (PDF Seiten 4 und 12)", () => {
