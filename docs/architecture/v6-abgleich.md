@@ -3,6 +3,8 @@
 > **Status: Vorschlag** (Claude Code, 2026-11-16, Zieldatei v6.0 Abschnitt 14, Schritte 1 bis 3).
 > Grundlage: der Entwurf `TRINITY_Zieldatei.md` v6.0 im Arbeitsbaum (nicht committet), die committete Fassung v5.4 (`git show 3c1e6d9:TRINITY_Zieldatei.md`) und `STATUS.md` auf Stand `3c1e6d9`.
 > Claude Code ändert die Zieldatei nicht. Bis zur ausdrücklichen Freigabe von v6.0 gilt die committete Fassung. Alle Textblöcke unten sind Vorschläge zum Einfügen durch den Nutzer.
+>
+> **Nachtrag 2026-11-16:** Der Nutzer hat OE-1 bis OE-4, OE-6 und OE-7 entschieden und das Einfügen erlaubt. Die Blöcke A bis K und der 22.1-Text stehen jetzt im Arbeitsbaum von `TRINITY_Zieldatei.md`; committet wird die Datei vom Nutzer (Regel ⑦). Die Anhänge liegen unter `docs/`. OE-5 (Stack-Tabelle 4.2) und OE-8, OE-10, OE-11, OE-13 bis OE-15 bleiben offen.
 
 ## 1. Kurzfassung
 
@@ -339,23 +341,23 @@ Jede Entscheidung hat einen Vorschlag als Standardantwort. Bei allem Unumkehrbar
 
 | Nr. | Abschnitt | Frage | Vorschlag (Standard) | Davon hängt ab |
 |---|---|---|---|---|
-| OE-1 | Kopf, 14.6, 25 | v6.0 baut auf v5.1 auf. Soll v6.0 vor dem Commit auf v5.4 umgestellt werden? | Ja: Blöcke A bis K übernehmen, in Kopf und 25 „v5.1“ durch „v5.4“ ersetzen | alle Blöcke in Teil 4, Commit von v6.0 |
-| OE-2 | 2 ④ ⑦, 4.6, 7.1 Nr. 13 | Wallet wieder aufnehmen? | Ja, wörtlich (Blöcke B, E, G), weil Code existiert | Rechtsprüfung vor dem Verkauf, Sicherheitskern |
-| OE-3 | 5.5, 5.6, 11.4 bis 11.6 | Diese Abschnitte wieder aufnehmen? | Ja, wörtlich (Blöcke F, J) | Bestandsaufnahme Fremddienste, Tageszyklus |
-| OE-4 | 13, Anhänge | Anhänge A bis E streichen, einfügen oder auslagern? | Auslagern nach `docs/` wie in Block K, in 13 verweisen | `docs/tasks/LINIE_S_PHASE_1.md` aus v6.0 13 |
+| OE-1 | Kopf, 14.6, 25 | v6.0 baut auf v5.1 auf. Soll v6.0 vor dem Commit auf v5.4 umgestellt werden? | Ja: Blöcke A bis K übernehmen, in Kopf und 25 „v5.1“ durch „v5.4“ ersetzen. **Entschieden 2026-11-16:** ja, Blöcke A bis K in die Zieldatei eingefügt (Commit durch den Nutzer, Regel ⑦) | alle Blöcke in Teil 4, Commit von v6.0 |
+| OE-2 | 2 ④ ⑦, 4.6, 7.1 Nr. 13 | Wallet wieder aufnehmen? | Ja, wörtlich (Blöcke B, E, G), weil Code existiert. **Entschieden 2026-11-16:** ja, eingefügt | Rechtsprüfung vor dem Verkauf, Sicherheitskern |
+| OE-3 | 5.5, 5.6, 11.4 bis 11.6 | Diese Abschnitte wieder aufnehmen? | Ja, wörtlich (Blöcke F, J). **Entschieden 2026-11-16:** ja, eingefügt | Bestandsaufnahme Fremddienste, Tageszyklus |
+| OE-4 | 13, Anhänge | Anhänge A bis E streichen, einfügen oder auslagern? | Auslagern nach `docs/` wie in Block K, in 13 verweisen. **Entschieden 2026-11-16:** ausgelagert nach `docs/architecture/modell-routing.md`, `docs/tasks/LINIE_S_PHASE_1.md`, `docs/product/sekretaer-und-einstieg.md`, `docs/product/hud.md`; Verweis in 13 | `docs/tasks/LINIE_S_PHASE_1.md` aus v6.0 13 |
 | OE-5 | 4.2, 12.1 | Stack-Tabelle auf Ist-Stand bringen? | Ja, Textvorschlag in Teil 5 | Setup-Empfehlungen, Doku |
-| OE-6 | 1.1, 4.4, 4.5, 7.1 Nr. 3 und 5, 9.2, 11.3 | Kleinere v5.4-Festlegungen wieder aufnehmen? | Ja, wörtlich (Blöcke A, C, D, G, H, I) | Datenschleuse, Key-Speicher, Linie S |
-| OE-7 | 22.1 | Copper oder Nocturne als Standardakzent? | Nocturne als Standard, Copper bleibt wählbares Preset. Textvorschlag unten | HUD (umgestellt am 2026-11-16), Dashboard 8090 |
+| OE-6 | 1.1, 4.4, 4.5, 7.1 Nr. 3 und 5, 9.2, 11.3 | Kleinere v5.4-Festlegungen wieder aufnehmen? | Ja, wörtlich (Blöcke A, C, D, G, H, I). **Entschieden 2026-11-16:** ja, eingefügt | Datenschleuse, Key-Speicher, Linie S |
+| OE-7 | 22.1 | Copper oder Nocturne als Standardakzent? | Nocturne als Standard, Copper bleibt wählbares Preset. Textvorschlag unten. **Entschieden 2026-11-16:** Nocturne ist Standard, die Farbauswahl bleibt; 22.1 umgeschrieben | HUD (umgestellt am 2026-11-16), Dashboard 8090 |
 | OE-8 | 21.2, 21.3 | Navigation deutsch oder englisch beschriften? | Deutsch im Produkt, englische Begriffe in der Zieldatei in Klammern | HUD-Leiste, Prototyp |
-| OE-9 | 15.1, 16.4 (ADR 0001) | Wo lebt der Work-Kontext? | Eigener Backend-Kontext mit eigenem Datenraum. Bis zur Entscheidung nur eine Renderer-Vorschau ohne Speicherung | ADR 0001, Inbox, Gedächtnis |
+| OE-9 | 15.1, 16.4 (ADR 0001) | Wo lebt der Work-Kontext? | Eigener Backend-Kontext mit eigenem Datenraum. Bis zur Entscheidung nur eine Renderer-Vorschau ohne Speicherung. **Angenommen 2026-11-16 (Auftrag „Vorschläge bauen“):** eigener lokaler Datenraum je Kontext im Backend, ohne Organisations-Server und ohne OIDC (OE-10 bleibt offen) | ADR 0001, Inbox, Gedächtnis |
 | OE-10 | 16.1, 16.2 (ADR 0002) | Identität und Verbindungsnachweis einer Organisation? | Anmeldung über den Identitätsanbieter der Organisation (OIDC), signierter Connection Record, Tokens im `keystore` | ADR 0002, Offboarding |
 | OE-11 | 18.1 (ADR 0003) | Form der Policy Engine? | Eine deterministische Funktion `decide(request) -> Decision` nach dem Muster von `wallet_policy.decide`, ohne Sprachmodell; Datenschleuse und Wallet werden zu Prüfschritten | ADR 0003, alle Work-Aktionen |
-| OE-12 | 17.4 (ADR 0004) | Wohin bildet der heutige Zustand `failed` ab? | Technischer Fehler wird `blocked` mit Grund, fachliche Ablehnung wird `rejected` | ADR 0004, Inbox |
+| OE-12 | 17.4 (ADR 0004) | Wohin bildet der heutige Zustand `failed` ab? | Technischer Fehler wird `blocked` mit Grund, fachliche Ablehnung wird `rejected`. **Angenommen 2026-11-16:** wie vorgeschlagen, umgesetzt im Workflow-Piloten | ADR 0004, Inbox |
 | OE-13 | 18.5 | Speicher und Aufbewahrung des Audits? | Eigenes Protokoll nur zum Anhängen, ohne Payloads, nicht unter der Größen-Rotation aus Architektur-Regel 7; Aufbewahrung je Organisation einstellbar | ADR 0003, Datenschutz |
 | OE-14 | 16.3 | Welche Interaktionspräferenzen sind beim Verbinden vorausgewählt? | Keine. Der Nutzer wählt jedes Feld einzeln | Onboarding 16.2 |
 | OE-15 | 19.1, 19.3 | Vertrauensstufen der Registry? | Drei Stufen: lokal geprüft (Manifest und Hash wie `extensions.py`), von der Organisation freigegeben, extern ungeprüft (nur Einzel-Freigabe). MCP-Server werden wie Erweiterungen mit Manifest behandelt | Registry, Marketplace |
-| OE-16 | 24.4 | Welcher Workflow wird Pilot? | Recherche-Auftrag mit Ergebnisbericht, weil `web_research_agent.py` und `task_manager.py` schon existieren | 24.1 Schritt 10 |
-| OE-17 | 21.2 | Soll die Übersicht CPU, RAM und GPU zeigen? | Ja, lokal aus `backend/services/hardware.py`, ohne Übertragung | HUD-Übersicht |
+| OE-16 | 24.4 | Welcher Workflow wird Pilot? | Recherche-Auftrag mit Ergebnisbericht, weil `web_research_agent.py` und `task_manager.py` schon existieren. **Angenommen 2026-11-16:** Recherche-Auftrag als Pilot gebaut | 24.1 Schritt 10 |
+| OE-17 | 21.2 | Soll die Übersicht CPU, RAM und GPU zeigen? | Ja, lokal aus `backend/services/hardware.py`, ohne Übertragung. **Angenommen 2026-11-16:** gebaut, Werte bleiben lokal | HUD-Übersicht |
 
 ### Textvorschlag für v6.0 22.1 (OE-7)
 

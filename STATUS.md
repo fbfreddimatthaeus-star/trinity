@@ -4,6 +4,13 @@
 >
 > **Seit 2026-11-07 ist diese Datei ein Überblick über den aktuellen Stand** (Nutzer-Anweisung). Die ausführliche Historie vom 07.09. bis 07.11. (4.900 Zeilen, mit allen Messungen und Befunden) steht in Git: `git show 4a3882a:STATUS.md`. Neue Einträge kommen kurz unter „Verlauf“: Datum, Änderung, Tests, offen, nächster Schritt. Überholtes fliegt raus, statt sich zu stapeln.
 
+## Stand 2026-11-16, zweiter Auftrag (Entscheidungen, vier Vorschläge, Merge, Setup)
+
+- **Dein Auftrag:** „1: geht auf nocturne, es gibt aber weiterhin farbauswahl; 2: du kannst die einfügen; 3: ok; mach deine vorschläge (alle 4) und Merge nach main und neue Setup.exe, das Setup.exe diesmal aber auch im github repo“.
+- **Annahmen (ohne Rückfrage, Standard aus dem Abgleich):** Die Zieldatei ist im Arbeitsbaum ergänzt, aber nicht committet: Regel ⑦ sagt „vom Nutzer committet“. OE-5 (Stack-Tabelle 4.2) war nicht Teil der Antwort und bleibt offen. Für die Vorschläge gelten die Standardantworten OE-9 (Work als eigener lokaler Datenraum, ohne Organisations-Server und OIDC), OE-12, OE-16 und OE-17.
+- **Schritt 1, Zieldatei und Abgleich:** Blöcke A bis K aus `docs/architecture/v6-abgleich.md` eingefügt (Kopf und 25 auf v5.4, 1.1, ④, ⑦, 4.4, 4.5, 4.6 Wallet, 5.5, 5.6, 7.1 Nr. 3, 5, 13, 7.3, 9.2, 11.3, 11.4 bis 11.6), 22.1 auf Nocturne (Copper bleibt wählbares Preset). Anhänge A, B, D, E im unveränderten Wortlaut nach `docs/architecture/modell-routing.md`, `docs/tasks/LINIE_S_PHASE_1.md`, `docs/product/sekretaer-und-einstieg.md`, `docs/product/hud.md`, Verweis in 13. OE-1 bis OE-4, OE-6, OE-7 im Abgleich als entschieden markiert.
+- **Nächster Schritt:** Vorschlag b (CPU/RAM/GPU auf der Übersicht).
+
 ## Stand 2026-11-16 (HUD Nocturne + Zieldatei v6.0 Abschnitt 14, Branch `feature/hud-nocturne-v6`)
 
 - **Dein Auftrag:** „mach die restlichen punkte in der zieldatei und ersetze das aktuelle hud mit einem neuen /design-sync, schlage weitere sachen vor“.
