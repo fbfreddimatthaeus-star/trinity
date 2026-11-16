@@ -468,7 +468,7 @@ def test_the_dashboard_loads_nothing_from_outside():
     assert int(re.search(r'CACHE_NAME = "trinity-shell-v(\d+)"', worker).group(1)) >= 4
     css = (STATIC_DIR / "fonts" / "fonts.css").read_text(encoding="utf-8")
     files = re.findall(r"url\(\./([a-z0-9-]+\.woff2)\)", css)
-    assert len(files) == 6 and "https://" not in css         # Geist Sans + Geist Mono (Titanium Copper, 2026-11-09)
+    assert len(files) == 12 and "https://" not in css        # Geist Sans + Geist Mono (2026-11-09), Inter 400/500/600 (Nocturne, 2026-11-16)
     tc = TestClient(create_app(make_core(dashboard={"auth": {"enabled": True}})))
     assert tc.get("/fonts/fonts.css").status_code == 200
     font = tc.get(f"/fonts/{files[0]}")
