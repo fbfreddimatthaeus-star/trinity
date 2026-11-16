@@ -157,6 +157,16 @@
     border:1px solid var(--line-card);border-radius:var(--r-chip);cursor:pointer;transition:border-color var(--t-hover) var(--ease),color var(--t-hover) var(--ease);}
   .tb-cmdk:hover{border-color:var(--accent);color:var(--text);}
   .tb-cmdk:focus-visible{outline:2px solid var(--accent);outline-offset:2px;}
+  /* Kopfzeile passt bis zur Mindestbreite 960 px: zuerst weicht Doppeltes (Modell und Vault stehen auch rechts in der Leiste) */
+  @media (max-width:1499px){ #mode-label,#stat-model,#stat-vault{display:none;} }
+  @media (max-width:1105px){
+    .top-bar-left,.top-bar-right{gap:10px;}
+    .top-bar .tb-divider,.brand-sub,.tb-stat:not(.tb-devmode) b{display:none;}
+  }
+  /* Entwicklermodus an: das Signal (~240 px) bleibt immer sichtbar (Zieldatei 6.4), dafür weichen Kalibrieren (einmalige Einrichtung) und Zyklus (Details im Panel Schlaf) */
+  @media (max-width:1799px){ .top-bar:has(#stat-devmode:not([hidden])) :is(#mode-label,#stat-model,#stat-vault){display:none;} }
+  @media (max-width:1365px){ .top-bar:has(#stat-devmode:not([hidden])) #calibrate-btn{display:none;} }
+  @media (max-width:1239px){ .top-bar:has(#stat-devmode:not([hidden])) #stat-cycle{display:none;} }
   .cmdk{position:fixed;inset:0;z-index:20;display:flex;justify-content:center;align-items:flex-start;padding:14vh 16px 0;background:rgba(10,11,18,.55);}
   .cmdk[hidden]{display:none;}
   .cmdk-box{width:min(560px,100%);background:var(--surface);border:1px solid var(--line-card);border-radius:var(--r-card);
@@ -184,9 +194,9 @@
   .content-area{flex:1 1 auto;position:relative;min-height:0;display:flex;}
   .mode-stack{flex:1 1 auto;position:relative;min-width:0;}
   #chat-view{position:absolute;inset:0;display:flex;flex-direction:row;min-height:0;
-    transition:opacity var(--t-stage) var(--ease-enter), transform var(--t-stage) var(--ease-enter);}
+    transition:opacity var(--t-stage) var(--ease-enter), transform var(--t-stage) var(--ease-enter), visibility 0s;}
   #chat-view[hidden]{display:none;}
-  #panel.builder-active #chat-view{opacity:0;transform:scale(.98);pointer-events:none;}
+  #panel.builder-active #chat-view{opacity:0;transform:scale(.98);pointer-events:none;visibility:hidden;transition-delay:0s,0s,var(--t-stage);}
 
   /* ---------- linke Sidebar 184 px (kompakt 56 px) ---------- */
   .rail{width:var(--side-l);flex-shrink:0;background:var(--surface);border-right:1px solid var(--line);
@@ -210,7 +220,7 @@
   .rail-dot[hidden]{display:none;}
   .rail-spacer{flex:1;}
   /* acht Bereiche: scrollen, wenn das Fenster niedrig ist; Fußzeile bleibt unten */
-  .rail-scroll{flex:1;min-height:0;overflow-y:auto;overflow-x:hidden;scrollbar-width:thin;}
+  .rail-scroll{flex:1;min-height:0;overflow-y:auto;overflow-x:hidden;scrollbar-width:thin;scrollbar-color:var(--border) transparent;}
   .alert-badge{margin-left:auto;min-width:18px;height:18px;padding:0 5px;border-radius:999px;background:var(--surface-2);
     color:var(--accent-hi);font:400 10.5px/18px var(--font-mono);text-align:center;}
   .alert-badge[hidden]{display:none;}
@@ -369,6 +379,7 @@
   .rr-actions{display:flex;gap:6px;margin-top:4px;}
   .rr-notices{all:unset;box-sizing:border-box;width:100%;display:flex;align-items:center;gap:8px;height:40px;padding:0 20px;cursor:pointer;border-top:1px solid var(--line);}
   .rr-notices:hover{background:var(--surface-2);}
+  .rr-h:focus-visible,.rr-toggle:focus-visible,.rr-notices:focus-visible{outline:2px solid var(--accent);outline-offset:-2px;}
   .rr-notices .meta{flex:1;}
   .rn-list{display:flex;flex-direction:column;gap:6px;}
   .rn-empty{font:400 12px/17px var(--font-sans);color:var(--text-faint);}
@@ -418,6 +429,7 @@
     border:1px solid var(--line-card);font:400 12px/17px var(--font-sans);color:var(--text-muted);
     transition:color var(--t-hover) var(--ease),border-color var(--t-hover) var(--ease);}
   .chat-chip:hover{color:var(--text);border-color:var(--border);}
+  .chat-chip:focus-visible{outline:2px solid var(--accent);outline-offset:2px;}
   .chat-chip kbd{font:400 10.5px/14px var(--font-mono);padding:0 5px;border:1px solid var(--line-card);border-radius:4px;color:var(--text-meta);}
   #chat-resume{position:relative;z-index:2;align-self:center;margin-bottom:12px;}
   #chat-resume[hidden]{display:none;}
@@ -517,6 +529,7 @@
   #panel.chat-open .chat-bar,.chat-bar.expanded{width:720px;}
   .chat-bar.expanded{padding:12px 12px 8px 14px;}
   .chat-bar.drag-over,.chat-bar.listening{border-color:var(--accent-line);}
+  .chat-bar:has(#text-input:focus){border-color:var(--accent);box-shadow:0 0 0 1px var(--accent);}
   .chat-row{display:flex;align-items:center;gap:8px;}
   .chat-bar.expanded .chat-row{align-items:flex-end;}
   #text-input{flex:1;resize:none;background:none;border:none;outline:none;color:var(--text);min-width:0;
@@ -559,9 +572,10 @@
      BUILD — Bibliothek (links) · Raster-Canvas mit schwebender Werkzeugleiste ·
      Inspector (rechts, 304 px). Funktion unverändert in builder-view.js.
      ============================================================ */
-  #builder-view{position:absolute;inset:0;display:flex;flex-direction:column;min-height:0;opacity:0;transform:scale(1.01);pointer-events:none;
-    transition:opacity var(--t-stage) var(--ease-enter), transform var(--t-stage) var(--ease-enter);background:var(--bg);}
-  #panel.builder-active #builder-view{opacity:1;transform:scale(1);pointer-events:auto;}
+  /* visibility nimmt die ausgeblendete Ansicht aus der Tab-Reihenfolge; Verzögerung = Überblendung, damit sie sichtbar ausläuft */
+  #builder-view{position:absolute;inset:0;display:flex;flex-direction:column;min-height:0;opacity:0;transform:scale(1.01);pointer-events:none;visibility:hidden;
+    transition:opacity var(--t-stage) var(--ease-enter), transform var(--t-stage) var(--ease-enter), visibility 0s linear var(--t-stage);background:var(--bg);}
+  #panel.builder-active #builder-view{opacity:1;transform:scale(1);pointer-events:auto;visibility:visible;transition-delay:0s;}
   #builder-layout{flex:1 1 auto;display:grid;grid-template-columns:220px minmax(0,1fr) var(--side-r);
     /* KRITISCH: ohne explizite grid-template-rows sitzt die Zeile auf "auto" (STATUS Phase 8) */
     grid-template-rows:minmax(0,1fr);min-height:0;}

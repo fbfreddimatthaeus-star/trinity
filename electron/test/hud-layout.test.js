@@ -65,7 +65,7 @@ describe("Layout (Seiten 1–3, 11)", () => {
     const groups = [...html.matchAll(/<div class="rail-group meta">([^<]+)<\/div>/g)].map((m) => m[1]);
     assert.deepEqual(groups, ["Übersicht", "Agenten", "Aufgaben", "Workflows", "Modelle &amp; Verbrauch", "Verlauf", "Marktplatz", "Einstellungen"]);
     assert.match(html, /<div class="rail-scroll">/);
-    assert.match(html, /\.rail-scroll\{flex:1;min-height:0;overflow-y:auto;/);
+    assert.match(html, /\.rail-scroll\{flex:1;min-height:0;overflow-y:auto;[^}]*scrollbar-color:var\(--border\) transparent;/);
     assert.match(html, /id="rail-compact-btn"/);
     assert.match(html, /id="user-name"/);
   });
@@ -173,6 +173,28 @@ describe("Stufe 4 — Breakpoints, Builder-Dock, reduzierte Bewegung (PDF Seiten
     assert.match(appSrc, /TrinityCore\?\.create\(document\.getElementById\("builder-core"\), \{ static: true \}\)/);
     assert.match(appSrc, /core\?\.setPaused\(true\)/);
     assert.match(appSrc, /core\?\.setPaused\(false\)/);
+  });
+
+  it("Kopfzeile passt bis 960 px: Doppeltes weicht, das Entwicklermodus-Signal bleibt (Live-Prüfung 2026-11-16)", () => {
+    assert.match(html, /@media \(max-width:1499px\)\{ #mode-label,#stat-model,#stat-vault\{display:none;\} \}/);
+    const narrow = html.match(/@media \(max-width:1105px\)\{([^}]*\}[^}]*\})/);
+    assert.ok(narrow, "Stufe unter 1106 px fehlt");
+    assert.match(narrow[1], /\.tb-stat:not\(\.tb-devmode\) b\{display:none;\}/);
+    const hidden = [...html.matchAll(/([^{}]+)\{display:none;\}/g)].map((m) => m[1]);
+    assert.ok(!hidden.some((sel) => /#stat-devmode(?!:not)|\.tb-devmode(?!\))/.test(sel)), "Entwicklermodus bleibt sichtbar (Zieldatei 6.4)");
+    assert.match(html, /@media \(max-width:1365px\)\{ \.top-bar:has\(#stat-devmode:not\(\[hidden\]\)\) #calibrate-btn\{display:none;\} \}/);
+  });
+
+  it("rechte Leiste: Abschnittsköpfe, Umschalter und Meldungen zeigen den Tastaturfokus", () => {
+    assert.match(html, /\.rr-h:focus-visible,\.rr-toggle:focus-visible,\.rr-notices:focus-visible\{outline:2px solid var\(--accent\);/);
+    assert.match(html, /\.chat-chip:focus-visible\{outline:2px solid var\(--accent\);/);
+    assert.match(html, /\.chat-bar:has\(#text-input:focus\)\{border-color:var\(--accent\);/);
+  });
+
+  it("die ausgeblendete Ansicht (Stage oder Build) liegt nicht in der Tab-Reihenfolge", () => {
+    assert.match(html, /#builder-view\{[^}]*opacity:0;[^}]*visibility:hidden;[^}]*visibility 0s linear var\(--t-stage\)/);
+    assert.match(html, /#panel\.builder-active #builder-view\{[^}]*visibility:visible;/);
+    assert.match(html, /#panel\.builder-active #chat-view\{[^}]*visibility:hidden;/);
   });
 
   it("reduzierte Bewegung: Überblendung 120 ms, keine Dauer-Animation", () => {

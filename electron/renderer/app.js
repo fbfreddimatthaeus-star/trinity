@@ -530,7 +530,11 @@
     entries: () => [
       ...window.TrinityPalette.railEntries(document.getElementById("rail-left")),
       { group: "Aktionen", label: "Kontext wechseln (Personal / Work)", keywords: "privat arbeit", run: () => contextBar?.toggle() },
-      { group: "Aktionen", label: "Eingabe fokussieren", keywords: "chat schreiben nachricht", run: () => textInput.focus() },
+      // im Build ist die Gesprächsansicht ausgeblendet (nicht fokussierbar): erst zurück auf Stage
+      { group: "Aktionen", label: "Eingabe fokussieren", keywords: "chat schreiben nachricht", run: () => {
+        if (document.getElementById("panel").classList.contains("builder-active")) document.getElementById("mode-core-btn")?.click();
+        textInput.focus();
+      } },
       { group: "Aktionen", label: "Inbox zeigen", keywords: "offen freigabe frage", run: showInbox },
       { group: "Aktionen", label: "Stage", keywords: "core ansicht", run: () => document.getElementById("mode-core-btn")?.click() },
       { group: "Aktionen", label: "Build", keywords: "builder layout", run: () => document.getElementById("builder-link")?.click() },
