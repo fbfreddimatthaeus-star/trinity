@@ -28,7 +28,7 @@
     --ease:cubic-bezier(.2,0,0,1);
   }
   html, body { min-height: 100%; background: var(--bg); color: var(--text); font: 400 14px/22px var(--font-sans); -webkit-font-smoothing: antialiased; }
-  body { padding: 18px 18px 100px; max-width: 1100px; margin: 0 auto; }
+  body { padding: 18px 18px 100px; max-width: 1400px; margin: 0 auto; }
   h1, .label-font { font-family: var(--font-sans); }
 
   header { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px; margin-bottom: 18px;
@@ -44,11 +44,21 @@
   .card { background: var(--surface); border: 1px solid var(--line-card); border-radius: 10px; padding: 16px; }
   .card-title { font: 400 10.5px/14px var(--font-mono); letter-spacing: .08em; text-transform: uppercase; color: var(--text-meta); margin-bottom: 12px; }
 
-  #grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; margin-bottom: 16px; }
+  /* Vorschlag d (2026-11-16): Werkbank wie im HUD — links Bereiche, Mitte Übersicht und Gespräch, rechts Inbox
+     (Freigaben), Dienste und Meldungen. Alle IDs, die app.js nutzt, bleiben gleich. */
+  #workbench { display: grid; grid-template-columns: 180px minmax(0, 1fr) 340px; gap: 16px; align-items: start; }
+  .wb-center, .wb-side { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+  .wb-nav { position: sticky; top: 18px; display: flex; flex-direction: column; gap: 2px; }
+  .wb-nav-title { font: 400 10.5px/14px var(--font-mono); letter-spacing: .08em; text-transform: uppercase; color: var(--text-meta); padding: 0 10px 8px; }
+  .wb-nav a { color: var(--text-muted); text-decoration: none; font-size: 13px; line-height: 18px; padding: 7px 10px; border-radius: 6px;
+    transition: background 180ms var(--ease), color 180ms var(--ease); }
+  .wb-nav a:hover { background: var(--surface-2); color: var(--text); }
+  #overview, .card { scroll-margin-top: 18px; }
+  a:focus-visible, button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+  #grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; }
   .metric-value { font: 400 22px/28px var(--font-sans); font-variant-numeric: tabular-nums; color: var(--text); }
   .metric-sub { font-size: 12px; line-height: 17px; color: var(--text-muted); margin-top: 4px; }
-
-  #main-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
 
   .service-row { display: flex; align-items: center; gap: 10px; padding: 7px 0; font-size: 13px; border-bottom: 1px solid var(--line); }
   .service-row:last-child { border-bottom: none; }
@@ -57,7 +67,7 @@
   .dot.yellow { background: var(--accent-hi); }
   .dot.gray { background: var(--text-faint); }
 
-  #transcript { height: 260px; overflow-y: auto; display: flex; flex-direction: column; gap: 12px; margin-bottom: 12px; }
+  #transcript { height: 420px; overflow-y: auto; display: flex; flex-direction: column; gap: 12px; margin-bottom: 12px; }
   #transcript::-webkit-scrollbar, #alerts-feed::-webkit-scrollbar { width: 6px; }
   #transcript::-webkit-scrollbar-thumb, #alerts-feed::-webkit-scrollbar-thumb { background: var(--border); border-radius: 3px; }
   .msg { max-width: 85%; font-size: 14px; line-height: 22px; word-wrap: break-word; }
@@ -106,11 +116,17 @@
   .lock-hint { font-size: 12px; color: var(--text-faint); margin-top: 4px; }
   #lock-message { color: var(--danger); min-height: 14px; }
 
+  /* Schmal: ohne Bereichsleiste, zwei Spalten */
+  @media (max-width: 1080px) {
+    #workbench { grid-template-columns: minmax(0, 1fr) 300px; }
+    .wb-nav { display: none; }
+    #grid { grid-template-columns: repeat(2, 1fr); }
+  }
   /* Mobile: 1-spaltig, Chat unten fixiert (Zieldatei 10.3.13) */
   @media (max-width: 720px) {
     body { padding: 14px 12px 190px; }
     #grid { grid-template-columns: repeat(2, 1fr); }
-    #main-grid { grid-template-columns: 1fr; }
+    #workbench { grid-template-columns: 1fr; }
     #chat-card { position: fixed; left: 0; right: 0; bottom: 0; border-radius: 14px 14px 0 0; background: var(--surface); z-index: 5; max-height: 50vh; display: flex; flex-direction: column; }
     #transcript { height: auto; flex: 1 1 auto; }
   }
@@ -127,55 +143,66 @@
     </div>
   </header>
 
-  <div id="grid">
-    <div class="card">
-      <div class="card-title">Uptime</div>
-      <div class="metric-value" id="m-uptime">–</div>
-    </div>
-    <div class="card">
-      <div class="card-title">Zuletzt genutzt</div>
-      <div class="metric-value" id="m-model" style="font-size:15px;">–</div>
-    </div>
-    <div class="card">
-      <div class="card-title">Anfragen heute lokal</div>
-      <div class="metric-value" id="m-local-pct">–</div>
-      <div class="metric-sub" id="m-local-sub"></div>
-    </div>
-    <div class="card">
-      <div class="card-title">Kosten heute</div>
-      <div class="metric-value" id="m-cost">–</div>
-      <div class="metric-sub" id="m-saved-sub"></div>
-    </div>
-  </div>
-
-  <div id="main-grid">
-    <div class="card">
-      <div class="card-title">Service-Status</div>
-      <div id="services"></div>
-    </div>
-    <div class="card">
-      <div class="card-title">Alerts &amp; Self-Optimize</div>
-      <div id="alerts-feed"><div class="empty-hint">Noch keine Einträge.</div></div>
-    </div>
-  </div>
-
-  <!-- Freigaben (2026-11-11): Zahlungen, Budgets, Ziel-Vorschläge, Selbstentwicklung — nur angemeldet -->
-  <div class="card" id="approvals-card" style="margin-top:16px;">
-    <div class="card-title">Freigaben</div>
-    <div id="approvals"><div class="empty-hint">Keine offenen Freigaben.</div></div>
-    <div id="approvals-msg" class="empty-hint" aria-live="polite"></div>
-  </div>
-
-  <div class="card" id="chat-card" style="margin-top:16px;">
-    <div class="card-title">Chat</div>
-    <div id="transcript"></div>
-    <form id="chat-form">
-      <input id="chat-input" type="text" placeholder="Nachricht an Trinity…" autocomplete="off" />
-      <input id="chat-file" type="file" multiple hidden />
-      <button id="attach-btn" type="button" aria-label="Datei anhängen" title="Datei anhängen">📎</button>
-      <button id="send-btn" type="submit">Senden</button>
-    </form>
-    <div id="chat-files" hidden></div>
+  <div id="workbench">
+    <nav class="wb-nav" aria-label="Bereiche">
+      <div class="wb-nav-title">Bereiche</div>
+      <a href="#overview">Übersicht</a>
+      <a href="#chat-card">Gespräch</a>
+      <a href="#approvals-card">Inbox</a>
+      <a href="#services-card">Dienste</a>
+      <a href="#alerts-card">Meldungen</a>
+    </nav>
+    <main class="wb-center">
+      <section id="overview" aria-label="Übersicht">
+        <div id="grid">
+          <div class="card">
+            <div class="card-title">Uptime</div>
+            <div class="metric-value" id="m-uptime">–</div>
+          </div>
+          <div class="card">
+            <div class="card-title">Zuletzt genutzt</div>
+            <div class="metric-value" id="m-model" style="font-size:15px;">–</div>
+          </div>
+          <div class="card">
+            <div class="card-title">Anfragen heute lokal</div>
+            <div class="metric-value" id="m-local-pct">–</div>
+            <div class="metric-sub" id="m-local-sub"></div>
+          </div>
+          <div class="card">
+            <div class="card-title">Kosten heute</div>
+            <div class="metric-value" id="m-cost">–</div>
+            <div class="metric-sub" id="m-saved-sub"></div>
+          </div>
+        </div>
+      </section>
+      <div class="card" id="chat-card">
+        <div class="card-title">Chat</div>
+        <div id="transcript"></div>
+        <form id="chat-form">
+          <input id="chat-input" type="text" placeholder="Nachricht an Trinity…" autocomplete="off" />
+          <input id="chat-file" type="file" multiple hidden />
+          <button id="attach-btn" type="button" aria-label="Datei anhängen" title="Datei anhängen">📎</button>
+          <button id="send-btn" type="submit">Senden</button>
+        </form>
+        <div id="chat-files" hidden></div>
+      </div>
+    </main>
+    <aside class="wb-side" aria-label="Inbox und Status">
+      <!-- Freigaben (2026-11-11): Zahlungen, Budgets, Ziel-Vorschläge, Selbstentwicklung — nur angemeldet -->
+      <div class="card" id="approvals-card">
+        <div class="card-title">Inbox · Freigaben</div>
+        <div id="approvals"><div class="empty-hint">Keine offenen Freigaben.</div></div>
+        <div id="approvals-msg" class="empty-hint" aria-live="polite"></div>
+      </div>
+      <div class="card" id="services-card">
+        <div class="card-title">Service-Status</div>
+        <div id="services"></div>
+      </div>
+      <div class="card" id="alerts-card">
+        <div class="card-title">Alerts &amp; Self-Optimize</div>
+        <div id="alerts-feed"><div class="empty-hint">Noch keine Einträge.</div></div>
+      </div>
+    </aside>
   </div>
 
   <!-- Zieldatei 10.4 (GATE) — bleibt hidden solange Auth serverseitig aus ist -->
