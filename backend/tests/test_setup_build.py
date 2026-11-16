@@ -128,6 +128,15 @@ def test_setup_script_installs_per_user_and_never_deletes_the_vault():
     assert "vault" not in iss.split("[Code]", 1)[1].lower().replace("(vault)", "")
 
 
+def test_github_build_splits_the_same_setup_below_the_release_limit():
+    iss = (ROOT / "tools" / "setup" / "trinity.iss").read_text(encoding="utf-8")
+    block = iss.split("#ifdef Span", 1)[1].split("#endif", 1)[0]
+    assert "DiskSpanning=yes" in block and "DiskSliceSize=max" in block   # max = 2.100.000.000 Bytes < 2 GiB
+    assert "DiskSpanning" not in iss.replace(block, "")                 # die normale Setup-Datei bleibt eine Datei
+    src = (ROOT / "tools" / "make_setup.py").read_text(encoding="utf-8")
+    assert '"/DSpan=1"' in src and '"--github"' in src and "out / 'github'" in src
+
+
 def test_setup_puts_trinity_on_the_user_path_and_takes_it_back():
     iss = (ROOT / "tools" / "setup" / "trinity.iss").read_text(encoding="utf-8")
     assert 'ValueName: "Path"; ValueData: "{olddata};{app}"' in iss and "Tasks: addtopath" in iss
