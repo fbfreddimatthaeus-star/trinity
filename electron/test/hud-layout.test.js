@@ -61,15 +61,17 @@ describe("Layout (Seiten 1–3, 11)", () => {
     assert.match(html, /id="mode-core-btn" type="button">Stage</);
   });
 
-  it("linke Sidebar mit den Gruppen System und Workspace, Kompakt-Schalter und Fußzeile", () => {
-    assert.match(html, /<div class="rail-group meta">System<\/div>/);
-    assert.match(html, /<div class="rail-group meta">Workspace<\/div>/);
+  it("linke Sidebar mit den acht Bereichen aus Zieldatei v6.0 21.2 (scrollend), Kompakt-Schalter und Fußzeile", () => {
+    const groups = [...html.matchAll(/<div class="rail-group meta">([^<]+)<\/div>/g)].map((m) => m[1]);
+    assert.deepEqual(groups, ["Übersicht", "Agenten", "Aufgaben", "Workflows", "Modelle &amp; Verbrauch", "Verlauf", "Marktplatz", "Einstellungen"]);
+    assert.match(html, /<div class="rail-scroll">/);
+    assert.match(html, /\.rail-scroll\{flex:1;min-height:0;overflow-y:auto;/);
     assert.match(html, /id="rail-compact-btn"/);
     assert.match(html, /id="user-name"/);
   });
 
   it("rechte Sidebar: Relevant now, Unterhaltung, Activity, Memory, Models, Self-Development, Notifications", () => {
-    for (const sec of ["relevant", "conversation", "activity", "memory", "models", "selfdev"]) {
+    for (const sec of ["inbox", "relevant", "conversation", "activity", "memory", "models", "selfdev"]) {
       assert.match(html, new RegExp(`class="rr-sec" data-sec="${sec}"`), sec);
     }
     assert.match(html, /id="rn-list"/);

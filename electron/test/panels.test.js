@@ -16,7 +16,7 @@ const html = read("renderer/index.html");
 const app = read("renderer/app.js");
 const preload = read("preload.js");
 const mainJs = read("main.js");
-const PANEL_FILES = ["renderer/panels.js", "renderer/panel-models.js", "renderer/panel-connect.js", "renderer/panel-skills.js", "renderer/panel-goals.js", "renderer/panel-extensions.js", "renderer/panel-discover.js", "renderer/panel-wallet.js", "renderer/panel-sleep.js", "renderer/panel-languages.js", "renderer/panel-junior.js"];
+const PANEL_FILES = ["renderer/panels.js", "renderer/panel-models.js", "renderer/panel-connect.js", "renderer/panel-skills.js", "renderer/panel-goals.js", "renderer/panel-extensions.js", "renderer/panel-discover.js", "renderer/panel-wallet.js", "renderer/panel-sleep.js", "renderer/panel-languages.js", "renderer/panel-junior.js", "renderer/panel-workflows.js"];
 const panelSources = Object.fromEntries(PANEL_FILES.map((f) => [f, read(f)]));
 const allPanels = Object.values(panelSources).join("\n");
 
@@ -30,7 +30,7 @@ function railButtons() {
 describe("index.html — jeder Rail-Button öffnet ein Panel", () => {
   it("alle Buttons der linken Leiste haben data-panel (kein toter Knopf mehr) — außer Workspace = Build-Mode", () => {
     const buttons = railButtons();
-    assert.equal(buttons.length, 14, "Identity, Settings, Memory, Workspace, Entdecken, Skills, Ziele, Schlaf, Wallet, Connections, Models, Add-ons, Privacy, Meldungen");
+    assert.equal(buttons.length, 17, "Meldungen, Workspace, Skills, Junior, Ziele, Schlaf, Workflows, Models, Wallet, Memory, Entdecken, Add-ons, Settings, Identity, Connections, Privacy, Sprachen");
     for (const b of buttons.filter((b) => !/id="workspace-btn"/.test(b))) assert.match(b, /data-panel="[a-z]+"/, b);
   });
 
@@ -42,7 +42,7 @@ describe("index.html — jeder Rail-Button öffnet ein Panel", () => {
 
   it("die Panel-IDs sind genau die registrierten Panels", () => {
     const ids = railButtons().filter((b) => /data-panel=/.test(b)).map((b) => b.match(/data-panel="([a-z]+)"/)[1]).sort();
-    assert.deepEqual(ids, ["connect", "discover", "extensions", "goals", "identity", "memory", "models", "notices", "privacy", "settings", "skills", "sleep", "wallet"]);
+    assert.deepEqual(ids, ["connect", "discover", "extensions", "goals", "identity", "junior", "languages", "memory", "models", "notices", "privacy", "settings", "skills", "sleep", "wallet", "workflows"]);
     for (const id of ids) {
       assert.match(allPanels, new RegExp(`register\\(\\s*"${id}"`), `Panel ${id} ist nicht registriert`);
     }

@@ -111,6 +111,21 @@
   #panel.builder-active #workspace-btn{background:var(--surface-2);color:var(--text);}
   .mode-tab:hover{color:var(--text);}
   .mode-tab:focus-visible{outline:2px solid var(--accent);outline-offset:2px;}
+  /* Kontext-Leiste (context-bar.js): Outline-Segmente, Work trägt die Marke „Mock“ */
+  .ctx-bar{display:inline-flex;gap:2px;padding:2px;border:1px solid var(--line-card);border-radius:var(--r-card);}
+  .ctx-tab{all:unset;box-sizing:border-box;font:500 12px/16px var(--font-sans);color:var(--text-muted);padding:4px 10px;
+    border-radius:var(--r-chip);cursor:pointer;display:inline-flex;align-items:center;gap:6px;
+    transition:color var(--t-hover) var(--ease),background var(--t-hover) var(--ease);}
+  .ctx-tab:hover{color:var(--text);}
+  .ctx-tab[aria-pressed="true"]{background:var(--surface-2);color:var(--text);}
+  .ctx-tab:focus-visible{outline:2px solid var(--accent);outline-offset:2px;}
+  .ctx-mock{font:400 10px/14px var(--font-mono);color:var(--text-meta);border:1px solid var(--line-card);border-radius:var(--r-chip);padding:0 4px;}
+  #panel.ctx-work .ctx-bar{border-color:var(--accent);}
+  #panel.ctx-work .ctx-tab[data-ctx="work"]{color:var(--accent-hi);}
+  .ctx-band{position:relative;z-index:1;align-self:center;margin:0 0 8px;padding:4px 12px;border:1px dashed var(--accent);
+    border-radius:var(--r-chip);color:var(--accent-hi);font:400 12px/17px var(--font-sans);}
+  .ctx-band[hidden]{display:none;}
+  #text-input:disabled{cursor:not-allowed;}
   .voice-pill{display:inline-flex;align-items:center;gap:8px;height:28px;padding:0 12px;border-radius:999px;
     border:1px solid var(--line-card);color:var(--text-muted);font:400 12px/17px var(--font-sans);white-space:nowrap;}
   .voice-pill svg{color:var(--text-faint);flex-shrink:0;}
@@ -158,8 +173,8 @@
   .rail{width:var(--side-l);flex-shrink:0;background:var(--surface);border-right:1px solid var(--line);
     display:flex;flex-direction:column;padding:14px 10px 10px;position:relative;-webkit-app-region:no-drag;
     transition:width var(--t-ui) var(--ease);overflow:hidden;}
-  .rail-group{padding:8px 10px 6px;white-space:nowrap;}
-  .rail-nav{display:flex;flex-direction:column;gap:2px;width:100%;margin-bottom:14px;}
+  .rail-group{padding:6px 10px 4px;white-space:nowrap;}
+  .rail-nav{display:flex;flex-direction:column;gap:2px;width:100%;margin-bottom:6px;}
   .rail-btn{all:unset;box-sizing:border-box;width:100%;display:flex;align-items:center;gap:12px;height:32px;padding:0 10px;
     color:var(--text-muted);cursor:pointer;border-radius:var(--r-chip);position:relative;white-space:nowrap;
     font:400 13px/18px var(--font-sans);transition:color var(--t-hover) var(--ease),background var(--t-hover) var(--ease);}
@@ -175,6 +190,8 @@
   .rail-dot{position:absolute;left:24px;top:7px;width:5px;height:5px;border-radius:50%;background:var(--accent);}
   .rail-dot[hidden]{display:none;}
   .rail-spacer{flex:1;}
+  /* acht Bereiche: scrollen, wenn das Fenster niedrig ist; Fußzeile bleibt unten */
+  .rail-scroll{flex:1;min-height:0;overflow-y:auto;overflow-x:hidden;scrollbar-width:thin;}
   .alert-badge{margin-left:auto;min-width:18px;height:18px;padding:0 5px;border-radius:999px;background:var(--surface-2);
     color:var(--accent-hi);font:400 10.5px/18px var(--font-mono);text-align:center;}
   .alert-badge[hidden]{display:none;}
@@ -310,6 +327,17 @@
   .rr-count.hot{color:var(--accent-hi);}
   .rr-body{display:flex;flex-direction:column;gap:8px;}
   .rr-empty{font:400 12px/17px var(--font-sans);color:var(--text-faint);}
+  /* Inbox (inbox.js): ein Eintrag = ein Knopf, der an den Ort der Entscheidung führt; Work-Einträge sind Mock ohne Aktion */
+  .ib-group{margin-top:2px;}
+  .ib-item{all:unset;box-sizing:border-box;display:flex;align-items:flex-start;gap:10px;width:100%;padding:6px 10px;
+    border:1px solid var(--line-card);border-radius:var(--r-card);font:400 13px/18px var(--font-sans);color:var(--text);cursor:pointer;
+    transition:border-color var(--t-hover) var(--ease);}
+  button.ib-item:hover{border-color:var(--accent);}
+  button.ib-item:focus-visible{outline:2px solid var(--accent);outline-offset:2px;}
+  .ib-kind{font:400 10.5px/18px var(--font-mono);color:var(--text-meta);flex-shrink:0;min-width:62px;}
+  .ib-item.approval .ib-kind{color:var(--accent-hi);}
+  .ib-text{flex:1;min-width:0;overflow-wrap:anywhere;}
+  .ib-item.mock{cursor:default;border-style:dashed;color:var(--text-muted);}
   .rr-line{display:flex;justify-content:space-between;gap:12px;font:400 13px/18px var(--font-sans);color:var(--text);}
   .rr-line .rr-k{color:var(--text-muted);}
   .rr-line .rr-v{font:400 11.5px/18px var(--font-mono);color:var(--text-meta);white-space:nowrap;}
@@ -337,7 +365,7 @@
 
   /* ---------- Stage ---------- */
   .stage{flex:1;padding:24px 40px 22px;display:flex;flex-direction:column;position:relative;overflow:hidden;min-width:0;
-    background:radial-gradient(ellipse 70% 60% at 50% 46%, #161513 0%, var(--bg) 70%);}
+    background:radial-gradient(ellipse 70% 60% at 50% 46%, #1C1E2B 0%, var(--bg) 70%);}
   /* feine Eckmarken der Stage (PDF Seite 1) */
   .stage::before,.stage::after{content:"";position:absolute;width:12px;height:12px;pointer-events:none;z-index:0;}
   .stage::before{left:22px;top:22px;border-left:1px solid var(--border);border-top:1px solid var(--border);}
@@ -742,6 +770,12 @@
           <span>Trinity</span><span class="brand-sub">Core</span>
         </div>
         <span class="tb-divider" aria-hidden="true"></span>
+        <!-- HUD Nocturne (Schritt H3): Kontext nach Zieldatei v6.0 24.2 — Work ist nur Vorschau (context-bar.js) -->
+        <div class="ctx-bar" id="ctx-bar" role="group" aria-label="Kontext">
+          <button class="ctx-tab" type="button" data-ctx="personal" aria-pressed="true">Personal</button>
+          <button class="ctx-tab" type="button" data-ctx="work" aria-pressed="false" title="Work-Kontext — nur Vorschau mit Mock-Daten">Work <span class="ctx-mock">Mock</span></button>
+        </div>
+        <span class="tb-divider" aria-hidden="true"></span>
         <div class="mode-switch">
           <button class="mode-tab" id="mode-core-btn" type="button">Stage</button>
           <button class="mode-tab" id="builder-link" type="button" title="Builder öffnen (Alt+B)">Build</button>
@@ -769,76 +803,108 @@
     <div class="content-area">
       <!-- LINKE SIDEBAR: jeder Eintrag öffnet über `data-panel` ein Seiten-Panel (panels.js + panel-*.js). -->
       <aside class="rail" id="rail-left">
-        <div class="rail-group meta">System</div>
-        <nav class="rail-nav" aria-label="System">
-          <button class="rail-btn" type="button" data-panel="identity" aria-pressed="false" title="Identity">
-            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.4"><circle cx="12" cy="8.2" r="3.4"></circle><path d="M5 20c0-4 3.2-6.4 7-6.4S19 16 19 20"></path></svg>
-            <span class="rail-label">Identity</span>
-          </button>
-          <button class="rail-btn" type="button" data-panel="settings" aria-pressed="false" title="Settings">
-            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"><line x1="4" y1="7" x2="20" y2="7"></line><circle cx="9" cy="7" r="2"></circle><line x1="4" y1="12" x2="20" y2="12"></line><circle cx="16" cy="12" r="2"></circle><line x1="4" y1="17" x2="20" y2="17"></line><circle cx="11" cy="17" r="2"></circle></svg>
-            <span class="rail-label">Settings</span>
-          </button>
-          <button class="rail-btn" type="button" data-panel="memory" aria-pressed="false" title="Memory">
-            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"><path d="M12 3.5 3.5 8 12 12.5 20.5 8z"></path><path d="M3.5 12 12 16.5 20.5 12"></path><path d="M3.5 16 12 20.5 20.5 16"></path></svg>
-            <span class="rail-label">Memory</span>
-          </button>
-          <button class="rail-btn" type="button" data-panel="connect" aria-pressed="false" title="Connections">
-            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.4"><circle cx="6" cy="6" r="2.2"></circle><circle cx="18" cy="6" r="2.2"></circle><circle cx="12" cy="18" r="2.2"></circle><path d="M7.4 7.8 10.8 16M16.6 7.8 13.2 16M8.2 6h7.6"></path></svg>
-            <span class="rail-label">Connections</span>
-          </button>
-          <button class="rail-btn" type="button" data-panel="models" aria-pressed="false" id="models-btn" title="Models">
-            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"><path d="M12 3 20 7.5v9L12 21 4 16.5v-9z"></path><path d="M4 7.5 12 12l8-4.5M12 12v9"></path></svg>
-            <span class="rail-label">Models</span>
-          </button>
-          <button class="rail-btn" type="button" data-panel="privacy" aria-pressed="false" title="Privacy">
-            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"><path d="M12 3 19 6v5.5c0 4.4-3 7.8-7 9.5-4-1.7-7-5.1-7-9.5V6z"></path></svg>
-            <span class="rail-label">Privacy</span>
-          </button>
-        </nav>
-        <div class="rail-group meta">Workspace</div>
-        <nav class="rail-nav" aria-label="Workspace">
-          <!-- Anhang E.1 (2026-11-13): Workspace = der Build-Mode (app.js openBuilderMode), kein Seiten-Panel -->
-          <button class="rail-btn" type="button" id="workspace-btn" aria-pressed="false" title="Workspace (Alt+B)">
-            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"><rect x="3.5" y="4.5" width="17" height="15" rx="1.5"></rect><path d="M3.5 9h17M9 9v10.5"></path></svg>
-            <span class="rail-label">Workspace</span>
-          </button>
-          <button class="rail-btn" type="button" data-panel="discover" aria-pressed="false" id="discover-btn" title="Entdecken">
-            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"><circle cx="12" cy="12" r="8"></circle><path d="m15 9-2 4-4 2 2-4z"></path></svg>
-            <span class="rail-label">Entdecken</span>
-          </button>
-          <button class="rail-btn" type="button" data-panel="skills" aria-pressed="false" id="skills-btn" title="Skills">
-            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"><path d="M13 3 5 13.5h6L10 21l8-10.5h-6z"></path></svg>
-            <span class="rail-label">Skills</span>
-            <span class="rail-dot" id="skills-learning-dot" hidden></span>
-          </button>
-          <button class="rail-btn" type="button" data-panel="goals" aria-pressed="false" id="goals-btn" title="Ziele">
-            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.4"><circle cx="12" cy="12" r="8"></circle><path d="M12 7.5V12l3 2"></path></svg>
-            <span class="rail-label">Ziele</span>
-            <span class="rail-dot" id="goals-pending-dot" hidden></span>
-          </button>
-          <button class="rail-btn" type="button" data-panel="sleep" aria-pressed="false" id="sleep-btn" title="Schlaf">
-            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"><path d="M19 14.5A7.5 7.5 0 0 1 9.5 5a7.5 7.5 0 1 0 9.5 9.5z"></path></svg>
-            <span class="rail-label">Schlaf</span>
-          </button>
-          <button class="rail-btn" type="button" data-panel="wallet" aria-pressed="false" id="wallet-btn" title="Wallet">
-            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"><path d="M4 7h14a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H4z"></path><path d="M4 7l11-3v3"></path><circle cx="16" cy="13" r="1.2"></circle></svg>
-            <span class="rail-label">Wallet</span>
-          </button>
-          <button class="rail-btn" type="button" data-panel="extensions" aria-pressed="false" id="addons-btn" title="Add-ons">
-            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"><path d="M5 8h3.2a2 2 0 1 1 3.6 0H15v3.2a2 2 0 1 1 0 3.6V19H5z"></path></svg>
-            <span class="rail-label">Add-ons</span>
-          </button>
-          <button class="rail-btn rail-alert" type="button" id="meldungen-btn" data-panel="notices" aria-pressed="false" title="Meldungen">
-            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"><path d="M5 6h14M5 12h14M5 18h9"></path></svg>
-            <span class="rail-label">Meldungen</span>
-            <span class="alert-badge" id="meldungen-badge" hidden>0</span>
-          </button>
-        </nav>
-        <div class="rail-spacer"></div>
+        <!-- HUD Nocturne (2026-11-16, Schritt H3): acht Bereiche nach Zieldatei v6.0 21.2, Icons: Phosphor 2.1.1 (MIT, LICENSE-phosphor.txt) -->
+        <div class="rail-scroll">
+          <div class="rail-group meta">Übersicht</div>
+          <nav class="rail-nav" aria-label="Übersicht">
+            <button class="rail-btn rail-alert" type="button" id="meldungen-btn" data-panel="notices" aria-pressed="false" title="Meldungen">
+              <svg viewBox="0 0 256 256" width="16" height="16" fill="currentColor" aria-hidden="true"><path d="M221.8,175.94C216.25,166.38,208,139.33,208,104a80,80,0,1,0-160,0c0,35.34-8.26,62.38-13.81,71.94A16,16,0,0,0,48,200H88.81a40,40,0,0,0,78.38,0H208a16,16,0,0,0,13.8-24.06ZM128,216a24,24,0,0,1-22.62-16h45.24A24,24,0,0,1,128,216ZM48,184c7.7-13.24,16-43.92,16-80a64,64,0,1,1,128,0c0,36.05,8.28,66.73,16,80Z"></path></svg>
+              <span class="rail-label">Meldungen</span>
+              <span class="alert-badge" id="meldungen-badge" hidden>0</span>
+            </button>
+            <!-- Anhang E.1 (2026-11-13): Workspace = der Build-Mode (app.js openBuilderMode), kein Seiten-Panel -->
+            <button class="rail-btn" type="button" id="workspace-btn" aria-pressed="false" title="Workspace (Alt+B)">
+              <svg viewBox="0 0 256 256" width="16" height="16" fill="currentColor" aria-hidden="true"><path d="M104,40H56A16,16,0,0,0,40,56v48a16,16,0,0,0,16,16h48a16,16,0,0,0,16-16V56A16,16,0,0,0,104,40Zm0,64H56V56h48v48Zm96-64H152a16,16,0,0,0-16,16v48a16,16,0,0,0,16,16h48a16,16,0,0,0,16-16V56A16,16,0,0,0,200,40Zm0,64H152V56h48v48Zm-96,32H56a16,16,0,0,0-16,16v48a16,16,0,0,0,16,16h48a16,16,0,0,0,16-16V152A16,16,0,0,0,104,136Zm0,64H56V152h48v48Zm96-64H152a16,16,0,0,0-16,16v48a16,16,0,0,0,16,16h48a16,16,0,0,0,16-16V152A16,16,0,0,0,200,136Zm0,64H152V152h48v48Z"></path></svg>
+              <span class="rail-label">Workspace</span>
+            </button>
+          </nav>
+          <div class="rail-group meta">Agenten</div>
+          <nav class="rail-nav" aria-label="Agenten">
+            <button class="rail-btn" type="button" data-panel="skills" aria-pressed="false" id="skills-btn" title="Skills">
+              <svg viewBox="0 0 256 256" width="16" height="16" fill="currentColor" aria-hidden="true"><path d="M215.79,118.17a8,8,0,0,0-5-5.66L153.18,90.9l14.66-73.33a8,8,0,0,0-13.69-7l-112,120a8,8,0,0,0,3,13l57.63,21.61L88.16,238.43a8,8,0,0,0,13.69,7l112-120A8,8,0,0,0,215.79,118.17ZM109.37,214l10.47-52.38a8,8,0,0,0-5-9.06L62,132.71l84.62-90.66L136.16,94.43a8,8,0,0,0,5,9.06l52.8,19.8Z"></path></svg>
+              <span class="rail-label">Skills</span>
+              <span class="rail-dot" id="skills-learning-dot" hidden></span>
+            </button>
+            <button class="rail-btn" type="button" data-panel="junior" aria-pressed="false" id="junior-btn" title="Junior-Modus">
+              <svg viewBox="0 0 256 256" width="16" height="16" fill="currentColor" aria-hidden="true"><path d="M80.57,117A8,8,0,0,1,91,112.57l29,11.61V96a8,8,0,0,1,16,0v28.18l29-11.61A8,8,0,1,1,171,127.43l-30.31,12.12L158.4,163.2a8,8,0,1,1-12.8,9.6L128,149.33,110.4,172.8a8,8,0,1,1-12.8-9.6l17.74-23.65L85,127.43A8,8,0,0,1,80.57,117ZM224,56v56c0,52.72-25.52,84.67-46.93,102.19-23.06,18.86-46,25.27-47,25.53a8,8,0,0,1-4.2,0c-1-.26-23.91-6.67-47-25.53C57.52,196.67,32,164.72,32,112V56A16,16,0,0,1,48,40H208A16,16,0,0,1,224,56Zm-16,0L48,56l0,56c0,37.3,13.82,67.51,41.07,89.81A128.25,128.25,0,0,0,128,223.62a129.3,129.3,0,0,0,39.41-22.2C194.34,179.16,208,149.07,208,112Z"></path></svg>
+              <span class="rail-label">Junior</span>
+            </button>
+          </nav>
+          <div class="rail-group meta">Aufgaben</div>
+          <nav class="rail-nav" aria-label="Aufgaben">
+            <button class="rail-btn" type="button" data-panel="goals" aria-pressed="false" id="goals-btn" title="Ziele">
+              <svg viewBox="0 0 256 256" width="16" height="16" fill="currentColor" aria-hidden="true"><path d="M221.87,83.16A104.1,104.1,0,1,1,195.67,49l22.67-22.68a8,8,0,0,1,11.32,11.32l-96,96a8,8,0,0,1-11.32-11.32l27.72-27.72a40,40,0,1,0,17.87,31.09,8,8,0,1,1,16-.9,56,56,0,1,1-22.38-41.65L184.3,60.39a87.88,87.88,0,1,0,23.13,29.67,8,8,0,0,1,14.44-6.9Z"></path></svg>
+              <span class="rail-label">Ziele</span>
+              <span class="rail-dot" id="goals-pending-dot" hidden></span>
+            </button>
+            <button class="rail-btn" type="button" data-panel="sleep" aria-pressed="false" id="sleep-btn" title="Schlaf">
+              <svg viewBox="0 0 256 256" width="16" height="16" fill="currentColor" aria-hidden="true"><path d="M233.54,142.23a8,8,0,0,0-8-2,88.08,88.08,0,0,1-109.8-109.8,8,8,0,0,0-10-10,104.84,104.84,0,0,0-52.91,37A104,104,0,0,0,136,224a103.09,103.09,0,0,0,62.52-20.88,104.84,104.84,0,0,0,37-52.91A8,8,0,0,0,233.54,142.23ZM188.9,190.34A88,88,0,0,1,65.66,67.11a89,89,0,0,1,31.4-26A106,106,0,0,0,96,56,104.11,104.11,0,0,0,200,160a106,106,0,0,0,14.92-1.06A89,89,0,0,1,188.9,190.34Z"></path></svg>
+              <span class="rail-label">Schlaf</span>
+            </button>
+          </nav>
+          <div class="rail-group meta">Workflows</div>
+          <nav class="rail-nav" aria-label="Workflows">
+            <button class="rail-btn" type="button" data-panel="workflows" aria-pressed="false" id="workflows-btn" title="Workflows (geplant)">
+              <svg viewBox="0 0 256 256" width="16" height="16" fill="currentColor" aria-hidden="true"><path d="M245.66,74.34l-32-32a8,8,0,0,0-11.32,11.32L220.69,72H208c-49.33,0-61.05,28.12-71.38,52.92-9.38,22.51-16.92,40.59-49.48,42.84a40,40,0,1,0,.1,16c43.26-2.65,54.34-29.15,64.14-52.69C161.41,107,169.33,88,208,88h12.69l-18.35,18.34a8,8,0,0,0,11.32,11.32l32-32A8,8,0,0,0,245.66,74.34ZM48,200a24,24,0,1,1,24-24A24,24,0,0,1,48,200Z"></path></svg>
+              <span class="rail-label">Workflows</span>
+            </button>
+          </nav>
+          <div class="rail-group meta">Modelle &amp; Verbrauch</div>
+          <nav class="rail-nav" aria-label="Modelle & Verbrauch">
+            <button class="rail-btn" type="button" data-panel="models" aria-pressed="false" id="models-btn" title="Models">
+              <svg viewBox="0 0 256 256" width="16" height="16" fill="currentColor" aria-hidden="true"><path d="M223.68,66.15,135.68,18h0a15.88,15.88,0,0,0-15.36,0l-88,48.17a16,16,0,0,0-8.32,14v95.64a16,16,0,0,0,8.32,14l88,48.17a15.88,15.88,0,0,0,15.36,0l88-48.17a16,16,0,0,0,8.32-14V80.18A16,16,0,0,0,223.68,66.15ZM128,32h0l80.34,44L128,120,47.66,76ZM40,90l80,43.78v85.79L40,175.82Zm96,129.57V133.82L216,90v85.78Z"></path></svg>
+              <span class="rail-label">Models</span>
+            </button>
+            <button class="rail-btn" type="button" data-panel="wallet" aria-pressed="false" id="wallet-btn" title="Wallet">
+              <svg viewBox="0 0 256 256" width="16" height="16" fill="currentColor" aria-hidden="true"><path d="M216,64H56a8,8,0,0,1,0-16H192a8,8,0,0,0,0-16H56A24,24,0,0,0,32,56V184a24,24,0,0,0,24,24H216a16,16,0,0,0,16-16V80A16,16,0,0,0,216,64Zm0,128H56a8,8,0,0,1-8-8V78.63A23.84,23.84,0,0,0,56,80H216Zm-48-60a12,12,0,1,1,12,12A12,12,0,0,1,168,132Z"></path></svg>
+              <span class="rail-label">Wallet</span>
+            </button>
+          </nav>
+          <div class="rail-group meta">Verlauf</div>
+          <nav class="rail-nav" aria-label="Verlauf">
+            <button class="rail-btn" type="button" data-panel="memory" aria-pressed="false" title="Memory">
+              <svg viewBox="0 0 256 256" width="16" height="16" fill="currentColor" aria-hidden="true"><path d="M230.91,172A8,8,0,0,1,228,182.91l-96,56a8,8,0,0,1-8.06,0l-96-56A8,8,0,0,1,36,169.09l92,53.65,92-53.65A8,8,0,0,1,230.91,172ZM220,121.09l-92,53.65L36,121.09A8,8,0,0,0,28,134.91l96,56a8,8,0,0,0,8.06,0l96-56A8,8,0,1,0,220,121.09ZM24,80a8,8,0,0,1,4-6.91l96-56a8,8,0,0,1,8.06,0l96,56a8,8,0,0,1,0,13.82l-96,56a8,8,0,0,1-8.06,0l-96-56A8,8,0,0,1,24,80Zm23.88,0L128,126.74,208.12,80,128,33.26Z"></path></svg>
+              <span class="rail-label">Memory</span>
+            </button>
+          </nav>
+          <div class="rail-group meta">Marktplatz</div>
+          <nav class="rail-nav" aria-label="Marktplatz">
+            <button class="rail-btn" type="button" data-panel="discover" aria-pressed="false" id="discover-btn" title="Entdecken">
+              <svg viewBox="0 0 256 256" width="16" height="16" fill="currentColor" aria-hidden="true"><path d="M128,24A104,104,0,1,0,232,128,104.11,104.11,0,0,0,128,24Zm0,192a88,88,0,1,1,88-88A88.1,88.1,0,0,1,128,216ZM172.42,72.84l-64,32a8.05,8.05,0,0,0-3.58,3.58l-32,64A8,8,0,0,0,80,184a8.1,8.1,0,0,0,3.58-.84l64-32a8.05,8.05,0,0,0,3.58-3.58l32-64a8,8,0,0,0-10.74-10.74ZM138,138,97.89,158.11,118,118l40.15-20.07Z"></path></svg>
+              <span class="rail-label">Entdecken</span>
+            </button>
+            <button class="rail-btn" type="button" data-panel="extensions" aria-pressed="false" id="addons-btn" title="Add-ons">
+              <svg viewBox="0 0 256 256" width="16" height="16" fill="currentColor" aria-hidden="true"><path d="M220.27,158.54a8,8,0,0,0-7.7-.46,20,20,0,1,1,0-36.16A8,8,0,0,0,224,114.69V72a16,16,0,0,0-16-16H171.78a35.36,35.36,0,0,0,.22-4,36.11,36.11,0,0,0-11.36-26.24,36,36,0,0,0-60.55,23.62,36.56,36.56,0,0,0,.14,6.62H64A16,16,0,0,0,48,72v32.22a35.36,35.36,0,0,0-4-.22,36.12,36.12,0,0,0-26.24,11.36,35.7,35.7,0,0,0-9.69,27,36.08,36.08,0,0,0,33.31,33.6,35.68,35.68,0,0,0,6.62-.14V208a16,16,0,0,0,16,16H208a16,16,0,0,0,16-16V165.31A8,8,0,0,0,220.27,158.54ZM208,208H64V165.31a8,8,0,0,0-11.43-7.23,20,20,0,1,1,0-36.16A8,8,0,0,0,64,114.69V72h46.69a8,8,0,0,0,7.23-11.43,20,20,0,1,1,36.16,0A8,8,0,0,0,161.31,72H208v32.23a35.68,35.68,0,0,0-6.62-.14A36,36,0,0,0,204,176a35.36,35.36,0,0,0,4-.22Z"></path></svg>
+              <span class="rail-label">Add-ons</span>
+            </button>
+          </nav>
+          <div class="rail-group meta">Einstellungen</div>
+          <nav class="rail-nav" aria-label="Einstellungen">
+            <button class="rail-btn" type="button" data-panel="settings" aria-pressed="false" title="Settings">
+              <svg viewBox="0 0 256 256" width="16" height="16" fill="currentColor" aria-hidden="true"><path d="M40,88H73a32,32,0,0,0,62,0h81a8,8,0,0,0,0-16H135a32,32,0,0,0-62,0H40a8,8,0,0,0,0,16Zm64-24A16,16,0,1,1,88,80,16,16,0,0,1,104,64ZM216,168H199a32,32,0,0,0-62,0H40a8,8,0,0,0,0,16h97a32,32,0,0,0,62,0h17a8,8,0,0,0,0-16Zm-48,24a16,16,0,1,1,16-16A16,16,0,0,1,168,192Z"></path></svg>
+              <span class="rail-label">Settings</span>
+            </button>
+            <button class="rail-btn" type="button" data-panel="identity" aria-pressed="false" title="Identity">
+              <svg viewBox="0 0 256 256" width="16" height="16" fill="currentColor" aria-hidden="true"><path d="M230.92,212c-15.23-26.33-38.7-45.21-66.09-54.16a72,72,0,1,0-73.66,0C63.78,166.78,40.31,185.66,25.08,212a8,8,0,1,0,13.85,8c18.84-32.56,52.14-52,89.07-52s70.23,19.44,89.07,52a8,8,0,1,0,13.85-8ZM72,96a56,56,0,1,1,56,56A56.06,56.06,0,0,1,72,96Z"></path></svg>
+              <span class="rail-label">Identity</span>
+            </button>
+            <button class="rail-btn" type="button" data-panel="connect" aria-pressed="false" title="Connections">
+              <svg viewBox="0 0 256 256" width="16" height="16" fill="currentColor" aria-hidden="true"><path d="M176,160a39.89,39.89,0,0,0-28.62,12.09l-46.1-29.63a39.8,39.8,0,0,0,0-28.92l46.1-29.63a40,40,0,1,0-8.66-13.45l-46.1,29.63a40,40,0,1,0,0,55.82l46.1,29.63A40,40,0,1,0,176,160Zm0-128a24,24,0,1,1-24,24A24,24,0,0,1,176,32ZM64,152a24,24,0,1,1,24-24A24,24,0,0,1,64,152Zm112,72a24,24,0,1,1,24-24A24,24,0,0,1,176,224Z"></path></svg>
+              <span class="rail-label">Connections</span>
+            </button>
+            <button class="rail-btn" type="button" data-panel="privacy" aria-pressed="false" title="Privacy">
+              <svg viewBox="0 0 256 256" width="16" height="16" fill="currentColor" aria-hidden="true"><path d="M208,40H48A16,16,0,0,0,32,56v56c0,52.72,25.52,84.67,46.93,102.19,23.06,18.86,46,25.27,47,25.53a8,8,0,0,0,4.2,0c1-.26,23.91-6.67,47-25.53C198.48,196.67,224,164.72,224,112V56A16,16,0,0,0,208,40Zm0,72c0,37.07-13.66,67.16-40.6,89.42A129.3,129.3,0,0,1,128,223.62a128.25,128.25,0,0,1-38.92-21.81C61.82,179.51,48,149.3,48,112l0-56,160,0Z"></path></svg>
+              <span class="rail-label">Privacy</span>
+            </button>
+            <button class="rail-btn" type="button" data-panel="languages" aria-pressed="false" id="languages-btn" title="Sprachen und Stimmen">
+              <svg viewBox="0 0 256 256" width="16" height="16" fill="currentColor" aria-hidden="true"><path d="M247.15,212.42l-56-112a8,8,0,0,0-14.31,0l-21.71,43.43A88,88,0,0,1,108,126.93,103.65,103.65,0,0,0,135.69,64H160a8,8,0,0,0,0-16H104V32a8,8,0,0,0-16,0V48H32a8,8,0,0,0,0,16h87.63A87.76,87.76,0,0,1,96,116.35a87.74,87.74,0,0,1-19-31,8,8,0,1,0-15.08,5.34A103.63,103.63,0,0,0,84,127a87.55,87.55,0,0,1-52,17,8,8,0,0,0,0,16,103.46,103.46,0,0,0,64-22.08,104.18,104.18,0,0,0,51.44,21.31l-26.6,53.19a8,8,0,0,0,14.31,7.16L148.94,192h70.11l13.79,27.58A8,8,0,0,0,240,224a8,8,0,0,0,7.15-11.58ZM156.94,176,184,121.89,211.05,176Z"></path></svg>
+              <span class="rail-label">Sprachen</span>
+            </button>
+          </nav>
+        </div>
         <div class="rail-footer">
           <button class="rail-btn" type="button" id="rail-compact-btn" aria-pressed="false" title="Seitenleiste kompakt">
-            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.4"><rect x="4" y="5" width="16" height="14" rx="2"></rect><path d="M9.5 5v14M14 10l-2 2 2 2"></path></svg>
+            <svg viewBox="0 0 256 256" width="16" height="16" fill="currentColor" aria-hidden="true"><path d="M216,40H40A16,16,0,0,0,24,56V200a16,16,0,0,0,16,16H216a16,16,0,0,0,16-16V56A16,16,0,0,0,216,40ZM40,56H80V200H40ZM216,200H96V56H216V200Z"></path></svg>
             <span class="rail-label">Kompakt</span>
           </button>
           <div class="rail-user" title="Betriebsmodell und Version">
@@ -893,6 +959,7 @@
         <div id="transcript"></div>
         <button class="chat-chip" id="chat-resume" type="button" hidden>Unterhaltung fortsetzen</button>
 
+        <div class="ctx-band" id="ctx-band" role="status" hidden>Work-Kontext · Mock-Vorschau — Gespräche laufen nur im Personal-Kontext</div>
         <div class="chat-bar-row">
           <div class="chat-bar" id="composer">
             <div class="attach-bar" id="attach-bar" hidden aria-label="Angehängte Dateien"></div>
@@ -926,6 +993,11 @@
             <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.4"><rect x="4" y="5" width="16" height="14" rx="2"></rect><path d="M14.5 5v14"></path></svg>
           </button>
         </div>
+        <!-- HUD Nocturne (Schritt H4): eine Inbox für alles Offene (inbox.js) — Öffnen führt an den Ort der Entscheidung -->
+        <section class="rr-sec" data-sec="inbox">
+          <button class="rr-h" type="button"><span class="meta">Inbox</span><span class="rr-count" id="rr-count-inbox"></span></button>
+          <div class="rr-body" id="rr-inbox"><div class="rr-empty">Nichts offen.</div></div>
+        </section>
         <section class="rr-sec" data-sec="relevant">
           <button class="rr-h" type="button"><span class="meta">Relevant now</span><span class="rr-count" id="rr-count-relevant"></span></button>
           <div class="rr-body"><div class="rn-list" id="rn-list"></div></div>
@@ -1029,6 +1101,8 @@
   <script src="waveform.js"></script>
   <script src="answer-meta.js"></script>
   <script src="task-bar.js"></script>
+  <script src="context-bar.js"></script>
+  <script src="inbox.js"></script>
   <script src="attachments.js"></script>
   <script src="connection-state.js"></script>
   <script src="onboarding-view.js"></script>
@@ -1048,6 +1122,7 @@
   <script src="panel-junior.js"></script>
   <script src="panel-extensions.js"></script>
   <script src="panel-discover.js"></script>
+  <script src="panel-workflows.js"></script>
   <script src="appearance.js"></script>
   <script src="layout.js"></script>
   <script src="dev-mode.js"></script>

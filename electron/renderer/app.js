@@ -178,6 +178,7 @@
       button.addEventListener("click", () => {
         el.querySelectorAll("button").forEach((b) => { b.disabled = true; });
         send({ type: choice.type, id: choice.id, approve: choice.approve === true });
+        if (code) inbox?.remove(`notice:${code}`); // entschieden: das Backend hebt die Rückfrage nicht eigens auf
       });
       el.appendChild(button);
     }
@@ -492,6 +493,31 @@
     }
   }
   sendBtn.addEventListener("click", sendText);
+  // Inbox (HUD Nocturne, Schritt H4): sammelt Offenes aus den WS-Nachrichten; Öffnen führt an den Ort der Entscheidung.
+  function openInboxItem(open) {
+    if (open.notice) {
+      const bubble = [...transcript.children].find((el) => el.dataset && el.dataset.notice === open.notice);
+      bubble?.scrollIntoView({ block: "center" });
+      bubble?.querySelector("button:not(:disabled)")?.focus();
+    } else if (open.panel) {
+      panels?.openPanel(open.panel, { focus: true });
+    } else if (open.task) {
+      taskHandlers.onOpen(open.task);
+    } else if (open.sec) {
+      const sec = document.querySelector(`.rr-sec[data-sec="${open.sec}"]`);
+      sec?.classList.remove("collapsed");
+      sec?.scrollIntoView({ block: "nearest" });
+    }
+  }
+  const inbox = window.TrinityInbox?.create(document.getElementById("rr-inbox"), {
+    countEl: document.getElementById("rr-count-inbox"), onOpen: openInboxItem,
+  });
+  // Kontext-Leiste (HUD Nocturne, Schritt H3): nur im Renderer, startet Personal, Work sperrt die Eingabe.
+  const contextBar = window.TrinityContext?.create({
+    bar: document.getElementById("ctx-bar"), panel: document.getElementById("panel"),
+    band: document.getElementById("ctx-band"), input: textInput, sendBtn,
+    onChange: (ctx) => inbox?.setContext(ctx),
+  });
   // Enter sendet, Shift+Enter macht eine neue Zeile (die Eingabe ist ein mitwachsendes Textfeld)
   textInput.addEventListener("keydown", (e) => {
     if (e.key === "Enter" && !e.shiftKey && !e.isComposing) {
@@ -757,6 +783,7 @@
       }
       connection.onMessage();
       panels?.handleMessage(data);
+      inbox?.onMessage(data);
       if (data.type === "state") {
         setState(data.state);
       } else if (data.type === "message") {
