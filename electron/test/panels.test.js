@@ -117,6 +117,24 @@ describe("Panels — Sicherheits- und Stil-Disziplin", () => {
     const ids = [...privacy.matchAll(/\["(\w+)", "[^"]+"\]/g)].map((m) => m[1]);
     assert.deepEqual(ids, ["vault", "memory", "settings", "extensions", "config"]);
   });
+
+  it("Memory Explorer (27.2): Suche über das Backend, Löschen nur nach Rückfrage und mit confirm", () => {
+    const src = panelSources["renderer/panels.js"];
+    const memory = src.slice(src.indexOf("const memoryExplore ="), src.indexOf("// Meldungen — aktive Systemmeldungen"));
+    assert.match(memory, /messages: \["memory_info", "memory_entries", "memory_note", "memory_result"\]/);
+    assert.match(memory, /type: "memory_explore"/);
+    assert.match(memory, /type: "memory_note_read"/);
+    assert.match(memory, /action: "edit_fact"/);
+    const ask = memory.slice(memory.indexOf("function memoryConfirmDelete"), memory.indexOf("function memoryFactRow"));
+    assert.ok(ask.indexOf("window.confirm(") > 0 && ask.indexOf("window.confirm(") < ask.indexOf('type: "memory_change"'), "erst fragen, dann senden");
+    assert.match(ask, /confirm: true/);
+    // jedes Löschen läuft über die Rückfrage, kein Knopf schickt es direkt
+    const deletes = [...memory.matchAll(/action: "delete_\w+"/g)];
+    assert.equal(deletes.length, 3);
+    for (const m of deletes) assert.match(memory.slice(Math.max(0, m.index - 200), m.index), /memoryConfirmDelete\(/);
+    // gesucht wird auf Enter oder Knopf, nicht bei jedem Tastendruck
+    assert.ok(!/addEventListener\("input"/.test(memory));
+  });
 });
 
 describe("Panels — WebSocket-Vertrag { type: \"feature_name\", ... }", () => {

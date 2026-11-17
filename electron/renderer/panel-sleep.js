@@ -50,7 +50,7 @@
     }
     const changes = (report.changes || []).map((c) => h("div", { class: "sp-row between" }, [
       h("div", { class: "sp-grow sp-small", text: `„${c.old}“ — ${KIND_LABEL[c.kind] || c.kind}${c.new ? ` durch „${c.new}“` : ""}${c.evidence ? ` (Beleg: „${c.evidence}“)` : ""}` }),
-      c.undone ? h("span", { class: "sp-muted sp-small", text: "zurückgenommen" })
+      c.undone ? h("span", { class: "sp-muted sp-small", text: c.changed_in_explorer ? "im Memory Explorer geändert" : "zurückgenommen" })
         : h("button", { class: "sp-btn", type: "button", text: "Rückgängig", on: { click: () => ctx.send({ type: "sleep_undo", id: c.id }) } }),
     ]));
     const mistakes = (report.mistakes || []).map((m) => h("li", { class: "sp-small", text: `„${m.question}“ — ${m.why}${m.correction ? `: „${m.correction}“` : ""}` }));

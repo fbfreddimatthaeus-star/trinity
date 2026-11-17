@@ -94,7 +94,7 @@ def apply(settings: dict, manager: extensions.ExtensionManager, memory=None) -> 
     previous = setup.get("behavior_name_noted") or ""
     if name and name != previous and memory is not None:
         try:
-            memory.append_fact(f"Der Nutzer heißt {name}.")
+            memory.append_fact(f"Der Nutzer heißt {name}.", source="setup")
         except Exception as exc:  # noqa: BLE001 — Regel 4: ein fehlender Fakt ist kein Startfehler
             logger.warning("Name konnte nicht als Fakt gespeichert werden: %s", exc)
     config.update_settings({"setup": {"behavior_applied": sig, "behavior_name_noted": name}})

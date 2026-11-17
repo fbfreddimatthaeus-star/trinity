@@ -150,6 +150,22 @@ class MemoryRecall:
             logger.info("Langzeit-Erinnerung: %d Datei(en) neu eingebettet, %d Abschnitte", changed, self.stats["chunks"])
         return {"changed": changed, "chunks": self.stats["chunks"]}
 
+    def forget(self, rels: list[str]) -> int:
+        """Gelöschte Notizen sofort aus dem Index nehmen (Memory Explorer, 27.2), nicht erst beim nächsten Abgleich.
+        Legt keinen Index an. Nie eine Exception."""
+        if not self.enabled or not rels or not (self.vault_path / "rag_index" / "own").is_dir():
+            return 0
+        try:
+            with self._lock:
+                store = self._store()
+                for rel in rels:
+                    store.delete(where={"file": rel})
+                self.stats["chunks"] = store.count()
+        except Exception as exc:  # noqa: BLE001 — Regel 4
+            logger.warning("Gelöschte Notizen nicht aus der Langzeit-Erinnerung entfernt: %s", exc)
+            return 0
+        return len(rels)
+
     def refresh_soon(self) -> bool:
         """Im Hintergrund nachziehen, höchstens alle 15 Minuten und nie zweimal gleichzeitig."""
         if not self.enabled or time.monotonic() - self._last_refresh < REFRESH_INTERVAL_SECONDS and self._last_refresh:

@@ -58,6 +58,7 @@ from backend.services import audio_mute, card_pay, crypto_pay, day_cycle, provid
 from backend.services import notice_store
 from backend.services import workflows
 from backend.services import backup as backup_service
+from backend.services import memory_explorer
 from backend.services import contacts_service
 from backend.services import payments as payments_service
 from backend.services.colibri_service import ColibriService
@@ -383,6 +384,10 @@ PANEL_WS_HANDLERS = {
     "settings_get": "_ws_settings_get",
     "settings_update": "_ws_settings_update",
     "memory_get": "_ws_memory_get",
+    # 2026-11-18 (Zieldatei 27.2): Memory Explorer im Memory-Panel — PROTOTYP
+    "memory_explore": "_ws_memory_explore",
+    "memory_note_read": "_ws_memory_note_read",
+    "memory_change": "_ws_memory_change",
     "open_vault_folder": "_ws_open_vault_folder",
     "notices_get": "_ws_notices_get",
     "notices_prefs_set": "_ws_notices_prefs_set",
@@ -4016,6 +4021,25 @@ class TrinityCore:
 
     async def _ws_memory_get(self, ws, data) -> None:
         await self._reply(ws, {"type": "memory_info", **await self._in_executor(self._memory_info)})
+
+    async def _memory_explorer(self, ws, reply_type: str, fn, *args) -> None:
+        """Memory Explorer (27.2). Korrigieren und Löschen bleiben beim Kill Switch erlaubt: der Nutzer räumt auf,
+        Trinity startet nichts."""
+        if not cfg_get(self.settings, "memory_explorer.enabled", True):
+            result = {"ok": False, "error": "Memory Explorer ist ausgeschaltet (memory_explorer.enabled)."}
+        else:
+            result = await self._in_executor(fn, self.memory, *args)
+        await self._reply(ws, {"type": reply_type, **result})
+
+    async def _ws_memory_explore(self, ws, data) -> None:
+        await self._memory_explorer(ws, "memory_entries", memory_explorer.explore, str(data.get("query") or ""),
+                                    str(data.get("category") or ""))
+
+    async def _ws_memory_note_read(self, ws, data) -> None:
+        await self._memory_explorer(ws, "memory_note", memory_explorer.read_note, data.get("path"))
+
+    async def _ws_memory_change(self, ws, data) -> None:
+        await self._memory_explorer(ws, "memory_result", memory_explorer.change, data)
 
     async def _ws_open_vault_folder(self, ws, data) -> None:
         """Öffnet den Vault (oder einen Skill-Ordner darin) im Explorer. Nur

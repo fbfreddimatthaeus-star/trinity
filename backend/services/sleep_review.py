@@ -12,6 +12,7 @@ Nie: identity.md, Sicherheitskern, Einstellungen, Code, Zahlungen, Nachrichten n
 """
 from __future__ import annotations
 
+import contextlib
 import json
 import logging
 import re
@@ -205,7 +206,15 @@ def run(core, settings: dict, abort=lambda: False, now: datetime | None = None) 
     else:
         corpus = ""
     if report["changes"]:
-        memory._write(facts_file, _with_facts(text, facts))
+        # Panel-Nachrichten wecken Trinity nicht: Memory Explorer oder „Merke dir“ können die Datei während des
+        # Schlafs geändert haben — dann gewinnt deren Stand, die Korrekturen dieser Nacht entfallen.
+        with getattr(memory, "facts_lock", None) or contextlib.nullcontext():
+            if memory._read(facts_file) == text:
+                memory._write(facts_file, _with_facts(text, facts))
+            else:
+                logger.info("Fakten während des Schlafs geändert — %d Korrekturen verworfen", len(report["changes"]))
+                report["changes"], report["facts_changed"] = [], True
+                facts = _facts(memory._read(facts_file))
     # 3. eigene Antworten
     if not abort():
         report["mistakes"] = _mistakes(since)
@@ -239,7 +248,8 @@ def render(report: dict) -> str:
         what = {"dedupe": "doppelt, entfernt", "remove": "entfernt", "replace": f"ersetzt durch „{c['new']}“"}[c["kind"]]
         lines.append(f"- „{c['old']}“ — {what}" + (f". Beleg: „{c['evidence']}“" if c.get("evidence") else ""))
     if not report["changes"]:
-        lines.append("- keine")
+        lines.append("- keine" + (" (die Fakten wurden während des Schlafs geändert, deren Stand gilt)"
+                                  if report.get("facts_changed") else ""))
     lines += ["", "## Wo ich danebenlag", ""]
     for m in report["mistakes"] or []:
         lines.append(f"- {m['at']}: „{m['question']}“ — {m['why']}" + (f": „{m['correction']}“" if m["correction"] else ""))
@@ -261,13 +271,14 @@ def undo(memory, change_id: str) -> tuple[bool, str]:
     if change is None or change.get("undone"):
         return False, "Diese Korrektur gibt es nicht (mehr)."
     facts_file = report.get("facts_file") or memory.facts_file
-    text = memory._read(facts_file)
-    facts = _facts(text)
-    if change["kind"] == "replace" and change["new"] in facts:
-        facts[facts.index(change["new"])] = change["old"]
-    elif change["old"] not in facts:
-        facts.append(change["old"])
-    memory._write(facts_file, _with_facts(text, facts))
+    with getattr(memory, "facts_lock", None) or contextlib.nullcontext():
+        text = memory._read(facts_file)
+        facts = _facts(text)
+        if change["kind"] == "replace" and change["new"] in facts:
+            facts[facts.index(change["new"])] = change["old"]
+        elif change["old"] not in facts:
+            facts.append(change["old"])
+        memory._write(facts_file, _with_facts(text, facts))
     change["undone"] = True
     state["last_report"] = report
     day_cycle.save_state(state)

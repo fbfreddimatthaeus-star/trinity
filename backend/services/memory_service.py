@@ -19,6 +19,8 @@ reicht als Budget-Richtwert, keine exakte Abrechnung (analog token_log.py).
 """
 from __future__ import annotations
 
+import hashlib
+import json
 import logging
 import re
 import shutil
@@ -35,6 +37,15 @@ PROJECT_ROOT = Path(__file__).resolve().parents[2]
 # persönliche Daten). Nur Dateien, die im Vault noch FEHLEN, werden kopiert.
 VAULT_TEMPLATE_DIR = PROJECT_ROOT / "config" / "vault_template"
 VAULT_SUBDIRS = ("Fakten", "Sessions", "Projekte", "Entscheidungen", "FAQs", "research")
+# Memory Explorer (27.2): Herkunft je Fakt — nur Schlüssel (Hash), Quelle und Zeitpunkt, nie der Fakt-Text (Regel 8)
+FACT_ORIGINS_FILE = "Fakten/trinity-herkunft.json"
+
+
+def fact_key(fact: str) -> str:
+    """Schlüssel eines Fakts für die Herkunft: Hash des normalisierten Texts, gleich normalisiert wie im Schlaf."""
+    from backend.services.sleep_review import _norm
+
+    return hashlib.sha256(_norm(fact).encode("utf-8")).hexdigest()[:16]
 
 VERLAUF_HEADER = "## Verlauf"
 # Live-Test 2026-10-27 (84 Züge, echt): die Zusammenfassung blieb die ganze Sitzung 250–550 Zeichen lang, weil jede
@@ -216,6 +227,7 @@ class MemoryService:
         # 2026-10-27: die Kompression läuft im Hintergrund (TrinityCore._compress_later) — HEUTE.md wird nur unter
         # dieser Sperre gelesen und geschrieben, der lange Modell-Aufruf liegt außerhalb
         self._session_lock = threading.RLock()
+        self.facts_lock = threading.RLock()   # Fakten-Datei und Herkunft: append_fact und Memory Explorer
         self.token_budget = cfg_get(settings, "memory.context_token_budget", 1500)
         # Beta 1.2: legt einen fehlenden Vault samt Ordnern und identity.md-
         # Vorlage an. Code-Default AUS (wie llm.streaming_enabled): bestehende
@@ -302,13 +314,37 @@ class MemoryService:
     def facts(self) -> str:
         return self._read(self.facts_file).strip()
 
-    def append_fact(self, fact: str) -> None:
+    def append_fact(self, fact: str, source: str = "remember") -> None:
         """Hängt einen neuen Fakt an die Fakten-Datei an (für den
         `remember`-Intent des Orchestrators — deterministisch, kein LLM
-        nötig)."""
-        existing = self._read(self.facts_file)
-        new_content = (existing.rstrip() + f"\n- {fact}\n") if existing.strip() else f"# Fakten\n\n- {fact}\n"
-        self._write(self.facts_file, new_content)
+        nötig). `source` (remember, auto, setup, edit) landet mit Zeitpunkt
+        in der Herkunft, die der Memory Explorer zeigt (27.2)."""
+        with self.facts_lock:
+            existing = self._read(self.facts_file)
+            new_content = (existing.rstrip() + f"\n- {fact}\n") if existing.strip() else f"# Fakten\n\n- {fact}\n"
+            self._write(self.facts_file, new_content)
+            self.note_fact_origin(fact, source)
+
+    def fact_origins(self) -> dict:
+        """Herkunft je Fakt-Schlüssel ({source, time}); kaputte oder fremde Einträge gelten als unbekannt."""
+        try:
+            data = json.loads(self._read(FACT_ORIGINS_FILE) or "{}")
+        except ValueError:
+            return {}
+        return {k: v for k, v in data.items() if isinstance(v, dict)} if isinstance(data, dict) else {}
+
+    def note_fact_origin(self, fact: str, source: str | None) -> None:
+        """Herkunft eines Fakts setzen, `None` entfernt sie. Nie eine Exception: der Fakt zählt mehr (Regel 4)."""
+        try:
+            with self.facts_lock:
+                origins = self.fact_origins()
+                if source is None:
+                    origins.pop(fact_key(fact), None)
+                else:
+                    origins[fact_key(fact)] = {"source": source, "time": datetime.now().isoformat(timespec="seconds")}
+                self._write(FACT_ORIGINS_FILE, json.dumps(origins, ensure_ascii=False, indent=1) + "\n")
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("Herkunft des Fakts nicht gespeichert: %s", exc)
 
     def save_research(self, topic: str, content: str, source_urls: list[str] | None = None) -> str | None:
         """WebResearchAgent Feature 4 ("save_to_vault"): schreibt eine
@@ -393,7 +429,7 @@ class MemoryService:
             if is_known_fact(answer, existing):
                 logger.info("Automatische Fakt-Extraktion: schon bekannt, nicht gespeichert: %s", answer)
                 return None
-            self.append_fact(answer)
+            self.append_fact(answer, source="auto")
             self.pending_fact_notice = answer
             logger.info("Automatisch neuen Fakt gespeichert: %s", answer)
             return answer

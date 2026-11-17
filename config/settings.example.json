@@ -169,6 +169,9 @@
   "backup": {
     "enabled": true
   },
+  "memory_explorer": {
+    "enabled": true
+  },
   "contexts": {
     "work_dir": ""
   },

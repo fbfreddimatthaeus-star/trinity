@@ -25,7 +25,7 @@ def env(tmp_path, monkeypatch):
     class Memory:
         facts: list[str] = []
 
-        def append_fact(self, fact):
+        def append_fact(self, fact, **_kw):
             self.facts.append(fact)
 
     return store, Memory()

@@ -226,6 +226,7 @@ Führe die Datei per **Doppelklick** aus, oder tippe `.\install.bat` (mit Punkt 
 
 - **`DATENSCHUTZ.md`** sagt, welche Daten auf deinem PC liegen und was wann an wen geht. Es ist ein Entwurf, noch nicht rechtlich geprüft.
 - **Backup:** Unter **Privacy → Backup und Wiederherstellung** sicherst du Vault, Gedächtnis, Erweiterungen und Einstellungen in eine ZIP-Datei (ohne Keys und PIN), prüfst sie und spielst sie zurück, auch auf einem anderen Rechner. Format und Grenzen: `docs/product/backup-format.md`.
+- **Memory Explorer:** Im Panel **Memory** siehst du, was Trinity über dich gespeichert hat: Notizen nach Ordner, durchsuchbar, mit Herkunft, Datum und ob sie in Antworten einfließen, dazu jeden Fakt einzeln. Hinweise zeigen doppelte Fakten, mögliche Widersprüche und Veraltetes. Fakten korrigierst du direkt dort. Löschen geht nur nach Rückfrage, und nur für Sitzungen, Projekte, Entscheidungen, FAQs, Recherchen und Schlafberichte; `identity.md` und die laufende Sitzung bleiben. Gelöschtes fällt sofort aus der Erinnerung an frühere Tage. Kopien in Backups, alten Sitzungsprotokollen und im Gesprächsprotokoll nennt die Rückfrage, sie bleiben bestehen. Ausschalten: `memory_explorer.enabled`.
 - **`THIRD_PARTY_NOTICES.md`** listet die Lizenzen aller mitgelieferten Pakete, Modelle und Schriften.
 - Die Lizenz von Trinity selbst ist noch nicht festgelegt.
 

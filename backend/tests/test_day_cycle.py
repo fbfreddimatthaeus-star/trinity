@@ -155,6 +155,23 @@ def test_sleep_dedupes_corrects_only_with_verbatim_evidence_and_keeps_conclusion
     assert "identity.md" not in memory.files
 
 
+def test_sleep_never_overwrites_facts_changed_while_it_ran(monkeypatch):
+    """Panel-Nachrichten wecken nicht: eine Explorer-Korrektur oder „Merke dir“ während des Schlafs bleibt stehen."""
+    user_said(monkeypatch, SAID)
+    memory = Memory({"Fakten/fakten.md": FACTS})
+    changed = FACTS + "- Der Nutzer spielt Cello.\n"
+    corrections = [{"neu": "Der Nutzer wohnt in Nürnberg.", "beleg": "wohne jetzt in Nürnberg", "grund": "umgezogen"}]
+
+    def ask(*_a, **_kw):
+        memory.files["Fakten/fakten.md"] = changed          # „Merke dir“ während der langen Modellrunde
+        return {"text": json.dumps(corrections), "source": "ollama"}
+    core = MagicMock(memory=memory, router=MagicMock(ask=MagicMock(side_effect=ask)))
+    report = sleep_review.run(core, {}, now=datetime(2026, 11, 11, 3, 0))
+    assert memory.files["Fakten/fakten.md"] == changed
+    assert report["changes"] == [] and report["facts_changed"] is True
+    assert "deren Stand gilt" in memory.files["Schlaf/2026-11-11.md"]
+
+
 def test_the_live_finding_mixed_up_evidence_and_deletions_are_rejected():
     """Live-Befund 2026-11-10 (qwen2.5:7b): Beleg zum Jobwechsel als Grund, den Kaffee zu streichen — abgelehnt."""
     corpus = ("Übrigens habe ich den Job gewechselt, ich arbeite jetzt als Lehrer an einer Berufsschule.\n"

@@ -630,17 +630,109 @@
     // Memory — Vault-Übersicht + Codebase-RAG
     // ================================================================
     let memoryRefs = null;
+    // 2026-11-18 (Zieldatei 27.2): Memory Explorer — Kategorien, Suche, Herkunft und Datum, Fakten korrigieren,
+    // Löschen nur nach Rückfrage. Gesucht wird auf Enter oder Knopf, nicht bei jedem Tastendruck (läuft über den Vault).
+    const memoryExplore = (ctx) => ctx.send({ type: "memory_explore", query: memoryRefs.query.value, category: memoryRefs.category.value });
+    const memoryFlags = (flags) => (flags || []).map((f) => badge(f, "warn"));
+    function memoryConfirmDelete(what, ctx, payload) {
+      const copies = memoryRefs.copies.length ? `\n\nKopien können noch hier liegen:\n– ${memoryRefs.copies.join("\n– ")}` : "";
+      if (!window.confirm(`${what} endgültig löschen? Das lässt sich nicht rückgängig machen.${copies}`)) return;
+      ctx.send({ type: "memory_change", ...payload, confirm: true });
+    }
+    function memoryFactRow(fact, ctx) {
+      const row = h("li", { class: "sp-card" });
+      const related = fact.related || [];
+      const edit = () => {
+        clear(row);
+        const input = h("input", { class: "sp-input sp-grow", type: "text", value: fact.text,
+          attrs: { "aria-label": "Fakt korrigieren", maxlength: "200", autocomplete: "off" } });
+        const save = () => ctx.send({ type: "memory_change", action: "edit_fact", old: fact.text, new: input.value });
+        input.addEventListener("keydown", (e) => { if (e.key === "Enter") save(); if (e.key === "Escape") show(); });
+        row.append(h("div", { class: "sp-row" }, [input,
+          h("button", { class: "sp-btn", type: "button", text: "Speichern", on: { click: save } }),
+          h("button", { class: "sp-btn", type: "button", text: "Abbrechen", on: { click: () => show() } })]));
+        input.focus();
+      };
+      const show = () => {
+        clear(row);
+        row.append(
+          h("div", { class: "sp-row between" }, [
+            h("span", { class: "sp-grow", text: fact.text, title: related.length ? `Ähnlich: ${related.join(" · ")}` : "" }),
+            h("button", { class: "sp-btn", type: "button", text: "Bearbeiten", on: { click: edit } }),
+            h("button", { class: "sp-btn danger", type: "button", text: "Löschen",
+              on: { click: () => memoryConfirmDelete(`Den Fakt „${fact.text}“`, ctx, { action: "delete_fact", text: fact.text }) } }),
+          ]),
+          h("div", { class: "sp-row sp-small sp-muted" }, [h("span", { text: `${fact.source}${fact.time ? ` · ${formatDate(fact.time)}` : ""}` }), ...memoryFlags(fact.flags)])
+        );
+      };
+      show();
+      return row;
+    }
+    function memoryNoteRow(note, ctx) {
+      return h("li", { class: "sp-card" }, [
+        h("div", { class: "sp-row between" }, [
+          h("span", { class: "sp-grow", text: note.title }),
+          h("button", { class: "sp-btn", type: "button", text: "Lesen", on: { click: () => ctx.send({ type: "memory_note_read", path: note.path }) } }),
+          note.deletable ? h("button", { class: "sp-btn danger", type: "button", text: "Löschen",
+            on: { click: () => memoryConfirmDelete(`Die Notiz ${note.path}`, ctx, { action: "delete_note", path: note.path }) } }) : null,
+        ]),
+        h("div", { class: "sp-small sp-muted", text: `${note.path} · ${note.kind} · ${note.origin} · in Antworten: ${note.uses} · geändert ${formatDate(note.modified)}` }),
+        note.preview ? h("div", { class: "sp-small", text: note.preview }) : null,
+        (note.flags || []).length ? h("div", { class: "sp-row" }, memoryFlags(note.flags)) : null,
+      ]);
+    }
+    function renderMemoryEntries(data, ctx) {
+      const r = memoryRefs;
+      if (!data.ok) return status(r.explorerStatus, data.error, "warn");
+      r.copies = data.other_copies || [];
+      clear(r.category);
+      r.category.appendChild(h("option", { value: "", text: "Alle Kategorien" }));
+      for (const c of data.categories || []) r.category.appendChild(h("option", { value: c.name, text: `${c.name} (${c.notes}) · ${c.kind}`, title: c.origin }));
+      r.category.value = data.category || "";
+      const current = (data.categories || []).find((c) => c.name === data.category);
+      r.dropCategory.hidden = !(current && current.deletable);
+      clear(r.facts);
+      for (const f of data.facts || []) r.facts.appendChild(memoryFactRow(f, ctx));
+      if (!(data.facts || []).length) r.facts.appendChild(h("li", { class: "sp-empty", text: data.query ? "Kein Fakt passt." : "Noch keine Fakten." }));
+      clear(r.notes);
+      for (const n of data.notes || []) r.notes.appendChild(memoryNoteRow(n, ctx));
+      if (!(data.notes || []).length) r.notes.appendChild(h("li", { class: "sp-empty", text: "Keine Notiz passt." }));
+      const more = (data.total || 0) - (data.notes || []).length;
+      if (more > 0) r.notes.appendChild(h("li", { class: "sp-muted sp-small", text: `${more} weitere — Suche oder Kategorie eingrenzen.` }));
+    }
+    function renderMemoryNote(data) {
+      const r = memoryRefs;
+      clear(r.reader);
+      if (!data.ok) return status(r.explorerStatus, data.error, "warn");
+      r.reader.append(h("div", { class: "sp-card" }, [
+        h("div", { class: "sp-row between" }, [h("span", { class: "sp-mono sp-grow", text: data.path }),
+          h("button", { class: "sp-btn", type: "button", text: "Schließen", on: { click: () => clear(r.reader) } })]),
+        h("div", { class: "sp-small sp-muted", text: `${data.kind} · ${data.origin} · in Antworten: ${data.uses} · angelegt ${formatDate(data.created)} · geändert ${formatDate(data.modified)}${data.deletable ? "" : " · nur lesen"}` }),
+        h("pre", { class: "sp-pre", text: `${data.text}${data.truncated ? "\n…" : ""}` }),
+      ]));
+    }
     register("memory", {
       title: "Memory",
       subtitle: "Obsidian-Vault, Sitzung und Codebase-Wissen",
-      messages: ["memory_info"],
+      messages: ["memory_info", "memory_entries", "memory_note", "memory_result"],
       open(ctx) {
         const vault = h("div", { class: "sp-mono", text: "…" });
         const vaultBadge = badge("prüfe", "");
         const folders = h("ul", { class: "sp-list" });
         const recent = h("ul", { class: "sp-list" });
         const stats = h("div", { class: "sp-list" });
-        memoryRefs = { vault, vaultBadge, folders, recent, stats };
+        const query = h("input", { class: "sp-input sp-grow", type: "search",
+          attrs: { "aria-label": "Erinnerungen durchsuchen", placeholder: "Suchbegriff, dann Enter", maxlength: "100", autocomplete: "off" } });
+        const category = h("select", { class: "sp-select", attrs: { "aria-label": "Kategorie" } }, [h("option", { value: "", text: "Alle Kategorien" })]);
+        const dropCategory = h("button", { class: "sp-btn danger", type: "button", text: "Kategorie löschen", attrs: { hidden: "" } });
+        const explorerStatus = h("div", { class: "sp-status" });
+        const facts = h("ul", { class: "sp-list" });
+        const notes = h("ul", { class: "sp-list" });
+        const reader = h("div");
+        memoryRefs = { vault, vaultBadge, folders, recent, stats, query, category, dropCategory, explorerStatus, facts, notes, reader, copies: [] };
+        query.addEventListener("keydown", (e) => { if (e.key === "Enter") memoryExplore(ctx); });
+        category.addEventListener("change", () => memoryExplore(ctx));
+        dropCategory.addEventListener("click", () => memoryConfirmDelete(`Alle Notizen in „${category.value}“`, ctx, { action: "delete_category", category: category.value }));
         ctx.body.append(
           section("Vault", [
             h("div", { class: "sp-row between" }, [vault, vaultBadge]),
@@ -650,14 +742,32 @@
             ]),
           ]),
           section("Wissen", [stats]),
+          section("Erinnerungen durchsuchen", [
+            h("div", { class: "sp-row" }, [query, category,
+              h("button", { class: "sp-btn", type: "button", text: "Suchen", on: { click: () => memoryExplore(ctx) } }), dropCategory]),
+            explorerStatus,
+            reader,
+          ]),
+          section("Fakten", [h("div", { class: "sp-small sp-muted", text: "Fließen in jede Antwort ein. identity.md und laufende Sitzungen lassen sich hier nur lesen." }), facts]),
+          section("Notizen", [notes]),
           section("Ordner", [folders]),
           section("Zuletzt geändert", [recent])
         );
         ctx.send({ type: "memory_get" });
+        memoryExplore(ctx);
       },
       onMessage(data, ctx) {
         if (!ctx.isOpen("memory") || !memoryRefs) return;
         const r = memoryRefs;
+        if (data.type === "memory_entries") return renderMemoryEntries(data, ctx);
+        if (data.type === "memory_note") return renderMemoryNote(data);
+        if (data.type === "memory_result") {
+          status(r.explorerStatus, data.ok ? `${data.message}${data.other_copies ? " Kopien können noch in Protokollen, Berichten und Backups liegen." : ""}` : data.error, data.ok ? "" : "warn");
+          if (data.ok) clear(r.reader);
+          memoryExplore(ctx);
+          ctx.send({ type: "memory_get" });
+          return;
+        }
         r.vault.textContent = data.vault_path || "kein Vault konfiguriert";
         r.vaultBadge.textContent = data.vault_ok ? "verbunden" : "nicht gefunden";
         r.vaultBadge.className = `sp-badge ${data.vault_ok ? "on" : "err"}`;
