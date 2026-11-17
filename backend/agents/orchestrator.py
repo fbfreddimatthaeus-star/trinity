@@ -163,6 +163,10 @@ INTENT_KEYWORDS: dict[str, list[str]] = {
         "fixe diesen bug", "fixe den bug", "python-funktion", "javascript-funktion",
         "funktion in python", "funktion in javascript", "skript für", "skript fuer",
         "script für", "script fuer",
+        # 1.0, Schritt 6 (2026-11-17, bekannte Grenze): englische Befehle gingen als Gespräch durch
+        "write me code", "write some code", "write code", "write me a function", "write a function",
+        "write me a script", "write a script", "debug this", "fix this bug", "fix the bug", "explain this code",
+        "python function", "javascript function",
     ],
     # 2026-10-29 (Builder Projection System): Direktbefehle fürs Display. Vor "builder" („Erstelle einen Graph für …“
     # träfe sonst dessen Stichwort „graph“) und vor "image_gen"/"windows" („zeichne …“, „zeig mir …“). Erkannt wird
@@ -233,6 +237,10 @@ INTENT_KEYWORDS: dict[str, list[str]] = {
         "schau im internet nach", "schau im web nach",
         "analysiere dieses video", "analysier dieses video", "schau dir dieses video an",
         "transkribiere dieses video", "fasse dieses video zusammen",
+        # 1.0, Schritt 6: Englisch, ebenso nur mit Web/Internet/Video (_research_topic schneidet das Stichwort ab)
+        "search the web for", "search the internet for", "search online for", "look it up online",
+        "analyze this video", "analyse this video", "summarize this video", "summarise this video",
+        "transcribe this video",
     ],
     # 2026-10-29 (Nutzer-Entscheidung: Wetter über Open-Meteo) — nach "code" („Schreib mir Code für eine Wetter-App“)
     # und "research" („Recherchiere im Web nach Wetter in Berlin“), vor "windows" („Zeig mir das Wetter“)
@@ -261,7 +269,8 @@ INTENT_KEYWORDS: dict[str, list[str]] = {
         "schließe", "schliesse", "schließ ", "schliess ", "beende ",
     ],
     "email": ["e-mail", "email", "mails"],
-    "briefing": ["briefing", "was steht heute an", "tageszusammenfassung"],
+    "briefing": ["briefing", "was steht heute an", "tageszusammenfassung",
+                 "what's on today", "what is on today", "what's on for today", "my schedule today", "daily summary"],
 }
 
 # 4.3 (2026-09-27): die von Hand gebauten Intents. Jeder weitere Eintrag in INTENT_KEYWORDS
@@ -533,6 +542,11 @@ ENGLISH_COMMANDS: list[tuple[re.Pattern, str]] = [
      "vision"),
     (re.compile(_EN_LEAD + r"(?:draw|paint|generate an? (?:image|picture)|create an? (?:image|picture))\b"), "image_gen"),
     (re.compile(_EN_LEAD + r"(?:open|launch|close|quit|switch to|bring up)\b"), "windows"),
+    # 1.0, Schritt 6 (2026-11-17): Kopieren/Verschieben nur mit Datei oder Ordner („Move on to …“ bleibt Gespräch),
+    # Bildschirm 2 nur als Befehl am Satzanfang („My second monitor is broken“ bleibt Gespräch)
+    (re.compile(_EN_LEAD + r"(?:copy|move)\s+(?:the\s+|my\s+)?(?:file|folder|[\w\-]+\.\w{1,5})\b"), "windows"),
+    (re.compile(_EN_LEAD + r"(?:show|put|project|display|send)\b.*\b(?:screen 2|second (?:screen|monitor|display))\b"),
+     "stage"),
 ]
 _EN_REMEMBER = ENGLISH_COMMANDS[0][0]
 
@@ -623,6 +637,21 @@ _KANNST_DU_OPEN_RE = re.compile(
 _DIRECT_OPEN_RE = re.compile(
     _LEAD + r"(?:öffne|oeffne|starte|open|launch)\s+(?:bitte\s+)?(?:mal\s+)?(?:mir\s+)?(?:den|die|das|the)?\s*"
     r"(?P<name>[\w .+-]+?)\s*(?:bitte)?[.!?]*\s*$", re.IGNORECASE)
+
+# 1.0, Schritt 6 (2026-11-17, bekannte Grenze): von „Öffne den Editor und danach den Rechner“ lief nur der erste Teil.
+# Aufgeteilt wird nur ein Satz, der mit einem Befehl beginnt, und nur, wenn jeder Teil selbst ein Befehl ist („…
+# und öffne Spotify“) oder mit dem Verb davor ein bekanntes Programm nennt („… und Word“). „Öffne Spotify und spiel
+# Musik“ oder „Kopiere a.txt und b.txt nach …“ bleiben ein Satz für den Parser. `apps.multi_commands: false` schaltet
+# es ab (Regel 9).
+_ADDRESS_RE = re.compile(r"^\s*(?:hey\s+)?trinity[,!]?\s+", re.IGNORECASE)
+_THEN = r"(?:dann|danach|anschließend|anschliessend|then)"
+_STEP_SPLIT_RE = re.compile(
+    rf"\s*(?:[,;]|[.!](?=\s))\s*(?:(?:und|and)\s+)?(?:{_THEN}\s+)?|\s+(?:und|and)\s+(?:{_THEN}\s+)?|\s+{_THEN}\s+",
+    re.IGNORECASE)
+_STEP_VERB_RE = re.compile(
+    r"^(?:bitte\s+)?(?P<verb>öffne|oeffne|starte|schlie(?:ß|ss)e?|beende|mach(?:e)?|kopiere|verschiebe|open|launch|"
+    r"start|close|quit|copy|move)\s+\S", re.IGNORECASE)
+_MAX_STEPS = 5
 
 _WEEKDAYS_DE = ("Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag", "Samstag", "Sonntag")
 _WEEKDAYS_EN = ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")
@@ -871,6 +900,7 @@ class Orchestrator:
         self.last_image_at = 0.0
         # Sprache des laufenden Gesprächs (TrinityCore.process_turn, 2026-10-22) — für Rückmeldungen
         self.turn_language: str | None = None
+        self.settings: dict = {}    # TrinityCore setzt settings.json (1.0, Schritt 6: apps.multi_commands)
 
     # ------------------------------------------------------------------
     # Jev: Intent-Prüfung (2026-09-25)
@@ -1415,9 +1445,36 @@ class Orchestrator:
 
     # ------------------------------------------------------------------
     def handle_windows(self, text: str) -> str:
-        reply = self._handle_windows(text)
+        steps = self._command_steps(text) if cfg_get(self.settings, "apps.multi_commands", True) else None
+        if steps:
+            logger.info("Windows-Befehl in %d Schritten: %r", len(steps), steps)
+        replies = [self._handle_windows(step) for step in steps or [text]]
         # 2026-10-22: in einem englischen Gespräch auch die Rückmeldung auf Englisch (und damit mit englischer Stimme)
-        return user_messages.to_english(reply) if self.turn_language == language.ENGLISH else reply
+        if self.turn_language == language.ENGLISH:
+            replies = [user_messages.to_english(reply) for reply in replies]
+        return " ".join(dict.fromkeys(replies))
+
+    def _command_steps(self, text: str) -> list[str] | None:
+        """Einzelbefehle aus „Öffne X und danach Y“ / „Schließe X, öffne Y“, sonst None (dann ein Satz wie bisher)."""
+        body = _ADDRESS_RE.sub("", str(text or "")).strip()
+        first = _STEP_VERB_RE.match(body)
+        if first is None:
+            return None
+        parts = _STEP_SPLIT_RE.split(body)
+        if not 2 <= len(parts) <= _MAX_STEPS or any(not part.strip(" .!?") for part in parts):
+            return None
+        steps, verb = [], first.group("verb")
+        for part in parts:
+            own = _STEP_VERB_RE.match(part)
+            if own is not None:
+                verb = own.group("verb")
+                steps.append(part)
+                continue
+            step = f"{verb} {part}"
+            if self._direct_close(step) is None and self._direct_open(step) is None:
+                return None
+            steps.append(step)
+        return steps
 
     def _direct_close(self, text: str) -> str | None:
         """Name des Programms bei „Schließe/Beende <bekanntes Programm>“, sonst None (dann der Parser)."""

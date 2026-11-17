@@ -883,6 +883,7 @@ class TrinityCore:
         self.cycle = day_cycle.DayCycle(self, settings,
                                         sleeper=lambda abort: sleep_review.run(self, self.settings, abort))
         self.orchestrator.cycle = self.cycle
+        self.orchestrator.settings = settings
         self.wake_word = WakeWordService(settings, on_wake=self._on_manual_wake)
 
         # Phase 7.3 — Game Modus: siehe _enter_game_mode()/_exit_game_mode()
@@ -1529,7 +1530,8 @@ class TrinityCore:
             # eine lange persönliche Nachricht (309 Zeichen, „mein Schreibtisch … mein Postfach“) wurde „complex“ und
             # ging über die Cloud-Kette an Groq — lange Nachrichten und Anschlussfragen bleiben lokal wie beim Schnellweg.
             task_type = "default"
-        result = self._prompt_request_answer(text) or self._live_data_answer(text) or self._past_event_answer(text)
+        result = self._prompt_request_answer(text) or self._live_data_answer(text) or self._past_event_answer(text) \
+            or self._self_fact_answer(text)
         if result is None:
             result = self._followup_math(text)
         if result is None:
@@ -1796,6 +1798,19 @@ class TrinityCore:
         if self._reply_language(text) == language.ENGLISH:
             reply = user_messages.to_english(reply)
         logger.info("Frage nach einem eigenen Erlebnis ohne Angabe dazu — ehrliche Antwort ohne Modell: %r", text[:80])
+        return {"text": reply, "source": "orchestrator", "computed": True}
+
+    def _self_fact_answer(self, text: str) -> dict | None:
+        """1.0, Schritt 6: Fragen nach Modell, Spracherkennung, Stimme, Stille, Wake-Word oder Selbstentwicklung — die
+        feste Antwort aus den Einstellungen (ModelRouter.self_answer) statt des Modells. Nur Deutsch, Englisch bleibt
+        beim Modell mit Steckbrief. `response.self_facts_fixed: false` schaltet es ab (Regel 9)."""
+        if not cfg_get(self.settings, "response.self_facts_fixed", True) \
+                or self._reply_language(text) == language.ENGLISH:
+            return None
+        reply = self.router.self_answer(text)
+        if not isinstance(reply, str):        # None, oder ein Router-Ersatz ohne self_answer
+            return None
+        logger.info("Frage nach Trinity selbst — feste Antwort aus den Einstellungen: %r", text[:80])
         return {"text": reply, "source": "orchestrator", "computed": True}
 
     def _prompt_refusal(self, text: str) -> str:

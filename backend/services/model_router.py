@@ -208,6 +208,46 @@ def asks_about_trinity(text: str) -> bool:
     return bool(_SECOND_PERSON.search(text) and _SELF_TOPIC.search(text))
 
 
+# 1.0, Schritt 6 (2026-11-17, S2 echt): trotz Steckbrief sprach das 7B Trinity mit „du“ an („Du bist mit dem Modell
+# faster-whisper …“) oder baute Abläufe aus („Strukturschleifenzug“). Für sechs Themen steht die Antwort fest, aus
+# denselben Einstellungen wie self_facts (ModelRouter.self_answer). Nur kurze Fragen zu genau einem Thema; warum,
+# Vergleiche, Bilder und Änderungswünsche beantwortet weiter das Modell mit Steckbrief.
+_SELF_ANSWER_TOPICS = (
+    ("modell", re.compile(
+        r"\b(?:welche[sr]?|was\s+für\s+(?:ein(?:e|en)?\s+)?)\s*(?:sprach|ki-?)?modelle?\s+(?:\w+\s+){0,2}?"
+        r"(?:nutzt|benutzt|verwendest|hast|läuft|laeuft|steckt|kennt|bist|beantwortet|antwortet)\b|"
+        r"\bdein(?:e|en|em)?\s+(?:sprach|ki-?)?modell|\bdein(?:em)?\s+routing\b|\bwer\s+(?:beantwortet|antwortet)\b|"
+        r"\bbeantwortet\s+(?:gerade\s+)?(?:meine|die)\s+fragen\b|\bbasierst\b|\bauf\s+welche[mr]?\s+(?:sprach|ki-?)?modell",
+        re.IGNORECASE)),
+    ("spracherkennung", re.compile(r"\bspracherkennung\b|\bwhisper\b|\bstt\b", re.IGNORECASE)),
+    ("stimme", re.compile(
+        r"\b(?:tts|sprachausgabe)\b|\bmit\s+welcher\s+stimme\b|\b(?:welche[rn]?|was\s+für\s+(?:eine[rn]?\s+)?)\s*"
+        r"stimme\s+(?:\w+\s+){0,2}?(?:hast|nutzt|benutzt|verwendest|sprichst)\b", re.IGNORECASE)),
+    ("stille", re.compile(
+        r"\bwie\s+lange\s+wartest\s+du\b|\b(?:sekunden|wie\s+lange|wann)\b[^?]{0,40}\b(?:stille|ausgeredet|"
+        r"zu\s+ende\s+(?:geredet|gesprochen)|fertig\s+(?:geredet|gesprochen))\b|"
+        r"\bstille\b[^?]{0,40}\b(?:wartest|hörst|hoerst|zuzuhören|zuzuhoeren)\b", re.IGNORECASE)),
+    ("wake_word", re.compile(
+        r"\bwake[\s-]?word\b|\baktivierungswort\b|\bweckwort\b|\bweckt\s+man\s+dich\b|\bwie\s+wecke\s+ich\s+dich\b|"
+        r"\bauf\s+welches\s+wort\s+reagierst\b", re.IGNORECASE)),
+    ("selbstentwicklung", re.compile(
+        r"\b(?:wie|was\s+ist)\b[^?]{0,30}\bselbstentwicklung\b|\b(?:veränderst|veraenderst|änderst|aenderst|"
+        r"verbesserst|programmierst|entwickelst)\s+du\s+(?:\w+\s+){0,2}?(?:deinen\s+(?:eigenen\s+)?(?:code|quellcode)|"
+        r"dich)\b|\bdich\s+(?:\w+\s+){0,2}?selbst\s+(?:verbessern|weiterentwickeln|verändern|veraendern|umschreiben|"
+        r"programmieren)\b", re.IGNORECASE)),
+)
+_SELF_ANSWER_SKIP = re.compile(
+    r"\b(?:warum|wieso|weshalb|besser|schlechter|schneller|langsamer|statt|anstatt|vergleich\w*|unterschied\w*|"
+    r"bild(?:er|ern)?|fotos?|screenshots?|vision|bildschirm\w*|"
+    r"(?:kann|könnte|koennte|soll|sollte|muss|darf)\s+(?:ich|man)|lässt\s+sich|laesst\s+sich|"
+    r"ändern|aendern|wechseln|umstellen|einstellen|umschalten|einschalten|ausschalten|anpassen)\b|"
+    r"^\s*(?:bitte\s+)?(?:stell|stelle|ändere|aendere|wechsle|schalte|nimm|benutze|nutze|verwende)\b", re.IGNORECASE)
+_SELF_ASKS = re.compile(
+    r"\?\s*$|^\s*(?:(?:hey\s+)?trinity\s*,?\s*)?(?:wie|was|welche\w*|wer|womit|wann|mit\s+welche\w*|"
+    r"auf\s+welche\w*|nach\s+wie|\w+st\s+du)\b", re.IGNORECASE)
+_SELF_ANSWER_MAX_WORDS = 14
+
+
 def _without_apology(on_chunk):
     """Beta: LLMService schickt im Fehlerfall (kein Key, Budget leer, API-Fehler) den Platzhalter
     FALLBACK_TEXT als Text-Fragment an den Streaming-Callback. Der Router macht danach aber mit einem
@@ -412,7 +452,6 @@ class ModelRouter:
         alten 14B-Modelle (aus Code-Kommentaren im RAG-Kontext) und "300 Millisekunden" Stille (richtig 1,5 s).
         Ein Steckbrief der TATSÄCHLICHEN Einstellungen — nur unkritische Werte, nie Schlüssel."""
         s = self._settings or {}
-        tts = cfg_get(s, "tts.engine", "xtts")
         silence = cfg_get(s, "stt.silence_seconds", 1.5)
         silence = f"{silence:g}".replace(".", ",") if isinstance(silence, (int, float)) else silence
         # 2026-10-31 (lange Sitzung, echt): mit Wake-Word, Stimmen und Fähigkeiten wurde der Steckbrief ein langes
@@ -430,7 +469,7 @@ class ModelRouter:
             "wartest du nach dem letzten Wort des Nutzers, bevor du antwortest)",
             f"Aufnahmelänge: eine Aufnahme endet spätestens nach {cfg_get(s, 'stt.max_utterance_seconds', 20)} s am "
             "Stück, auch wenn noch gesprochen wird (das ist keine Stille-Zeit)",
-            f"Sprachausgabe: {self._voice_fact(s, tts)}",
+            f"Sprachausgabe: {self._voice_fact(s)}",
             self._wake_word_fact(s),
             "Gedächtnis: im Obsidian-Vault",
             "Selbstentwicklung: startet nur mit dem Befehl „Starte Selbstentwicklung“; geändert wird erst, wenn dein "
@@ -440,21 +479,73 @@ class ModelRouter:
         ]
         # S2 offen (31.10., echt): „Welche Modelle kennt dein Routing?“ -> „qwen2.5:14b“ dreimal — aus Kommentaren der
         # Code-Auszüge (Codebase-Suche) davor, der Steckbrief nannte qwen2.5:7b
+        # 1.0, Schritt 6 (S2 17.11., echt): „Du bist mit dem Modell faster-whisper …“ — das „du“ der Liste ging an den
+        # Nutzer zurück
         return ("Deine tatsächlichen Einstellungen — sie gelten vor allem anderen, auch vor Code-Auszügen und Kommentaren "
-                "oben (die nennen teils alte Werte); nenne nur diese Werte, erfinde keine anderen:\n"
+                "oben (die nennen teils alte Werte); nenne nur diese Werte, erfinde keine anderen, und antworte darüber "
+                "in der Ich-Form („Ich höre mit …“), kurz:\n"
                 + "\n".join(f"- {line}" for line in lines if line))
 
+    def self_answer(self, text: str) -> str | None:
+        """1.0, Schritt 6: feste Ich-Antwort auf eine kurze deutsche Frage nach genau einem Thema aus
+        _SELF_ANSWER_TOPICS, sonst None (dann antwortet das Modell mit Steckbrief)."""
+        if not asks_about_trinity(text) or len(text.split()) > _SELF_ANSWER_MAX_WORDS or not _SELF_ASKS.search(text) \
+                or _SELF_ANSWER_SKIP.search(text):
+            return None
+        topics = [name for name, pattern in _SELF_ANSWER_TOPICS if pattern.search(text)]
+        if len(topics) != 1:
+            return None
+        s = self._settings or {}
+        silence = cfg_get(s, "stt.silence_seconds", 1.5)
+        silence = f"{silence:g}".replace(".", ",") if isinstance(silence, (int, float)) else silence
+        if topics[0] == "modell":
+            groq = self._fast_groq_model(s)
+            cloud = f" Kurze Alltags- und Wissensfragen ohne Persönliches beantwortet Groq ({groq})." if groq else ""
+            # Linie S, 17.11.: Kandidat A setzt alle drei auf qwen2.5:7b — gleiche Modelle nicht dreimal nennen
+            extra = "".join(f", {label} {model}" for label, model in
+                            (("Rückfall", self.fallback_model), ("für Code", self.code_model))
+                            if model != self.primary_model)
+            return f"Ich laufe lokal über Ollama: Hauptmodell {self.primary_model}{extra}.{cloud}"
+        if topics[0] == "spracherkennung":
+            return (f"Ich höre lokal mit faster-whisper ({cfg_get(s, 'stt.model', 'small')}), Silero-VAD filtert "
+                    f"Geräusche heraus. Nach {silence} Sekunden Stille ist deine Eingabe fertig.")
+        if topics[0] == "stimme":
+            german, english = self._voices(s)
+            german = german.replace("die Windows-Stimme", "der Windows-Stimme")    # Dativ nach „mit“
+            if english is None:
+                return f"Ich spreche mit {german}, auf Englisch mit derselben Stimme."
+            return f"Deutsch spreche ich mit {german}, Englisch mit {english}."
+        if topics[0] == "stille":
+            return (f"Nach deinem letzten Wort warte ich {silence} Sekunden Stille ab, dann ist deine Eingabe fertig "
+                    "und ich antworte.")
+        if topics[0] == "wake_word":
+            model = str(cfg_get(s, "wake_word.model", "hey_jarvis") or "hey_jarvis").replace("_", " ")
+            state = "" if cfg_get(s, "wake_word.enabled", True) else ", gerade ist es ausgeschaltet"
+            return f"Mein Wake-Word ist „{model}“{state}. Mit Win+J holst du mich jederzeit."
+        rule = ("Nur auf deinen Befehl „Starte Selbstentwicklung“: Ich schlage eine Änderung vor und teste sie, "
+                "übernommen wird sie erst, wenn du per Telegram zustimmst.")
+        if cfg_get(s, "self_dev.enabled", False):
+            return rule
+        return f"Gerade nicht, die Selbstentwicklung ist ausgeschaltet. Eingeschaltet gilt: {rule}"
+
     @staticmethod
-    def _voice_fact(s: dict, tts: str) -> str:
+    def _voices(s: dict) -> tuple[str, str | None]:
+        """(deutsche Stimme, englische Stimme oder None = dieselbe) — für Steckbrief und self_answer"""
+        tts = cfg_get(s, "tts.engine", "xtts")
+        german = "die Windows-Stimme (pyttsx3)" if tts == "pyttsx3" else tts
+        if str(cfg_get(s, "tts.english_engine", "kokoro") or "same").strip().lower() != "kokoro":
+            return german, None
+        voice = cfg_get(s, "tts.kokoro.voice_en", "")
+        return german, "kokoro" + (f" (Stimme {voice})" if isinstance(voice, str) and voice.strip() else "")
+
+    @classmethod
+    def _voice_fact(cls, s: dict) -> str:
         """Tagestest-Befund „selbst-stimme-englisch“ (seit 23.10., echt): „Mit welcher Stimme sprichst du, wenn ich
         Englisch rede?“ -> „die gleiche Stimme“ — der Steckbrief nannte nur die deutsche Engine."""
-        german = "die Windows-Stimme (pyttsx3)" if tts == "pyttsx3" else tts
-        english = str(cfg_get(s, "tts.english_engine", "kokoro") or "same").strip().lower()
-        if english != "kokoro":
+        german, english = cls._voices(s)
+        if english is None:
             return f"{german}, auf Englisch dieselbe"
-        voice = cfg_get(s, "tts.kokoro.voice_en", "")
-        named = f" (Stimme {voice})" if isinstance(voice, str) and voice.strip() else ""
-        return f"deutsch {german}, englisch kokoro{named} — du antwortest in der Sprache des Nutzers"
+        return f"deutsch {german}, englisch {english} — du antwortest in der Sprache des Nutzers"
 
     @staticmethod
     def _wake_word_fact(s: dict) -> str:
@@ -509,15 +600,28 @@ class ModelRouter:
     @staticmethod
     def _conversation_fact(s: dict) -> str:
         """Nutzer-Entscheidung 2026-10-22: Gespräche dürfen zu Groq — wahr ist das erst mit Key und Schalter."""
-        groq = cfg_get(s, "api_providers.groq", {}) or {}
-        allowed = cfg_get(s, "data_gate.conversation_providers", ["groq"]) or []
-        if "groq" in allowed and groq.get("enabled") and str(groq.get("api_key") or "").strip():
-            if cfg_get(s, "specialists.enabled", False) and cfg_get(s, "specialists.roles.fast.enabled", False):
-                model = cfg_get(s, "specialists.roles.fast.model", "") or groq.get("default_model") or "Groq"
-                return (f"kurze Alltags- und Wissensfragen beantwortet Groq ({model}), ohne Gedächtnis-Inhalte; "
-                        "alles über deinen Nutzer und dich selbst bleibt lokal")
+        model = ModelRouter._fast_groq_model(s)
+        if model:
+            return (f"kurze Alltags- und Wissensfragen beantwortet Groq ({model}), ohne Gedächtnis-Inhalte; "
+                    "alles über deinen Nutzer und dich selbst bleibt lokal")
+        if ModelRouter._groq_allowed(s):
             return "Gespräche dürfen an Groq gehen, ohne Schlüssel und Gedächtnis-Inhalte"
         return "Gespräche verlassen das Gerät nicht; Groq wäre erlaubt, ist aber nicht eingerichtet"
+
+    @staticmethod
+    def _groq_allowed(s: dict) -> bool:
+        groq = cfg_get(s, "api_providers.groq", {}) or {}
+        allowed = cfg_get(s, "data_gate.conversation_providers", ["groq"]) or []
+        return "groq" in allowed and bool(groq.get("enabled")) and bool(str(groq.get("api_key") or "").strip())
+
+    @staticmethod
+    def _fast_groq_model(s: dict) -> str | None:
+        """Modell der Eilfragen-Rolle, wenn Groq eingerichtet und die Rolle an ist, sonst None"""
+        if not ModelRouter._groq_allowed(s) or not cfg_get(s, "specialists.enabled", False) \
+                or not cfg_get(s, "specialists.roles.fast.enabled", False):
+            return None
+        groq = cfg_get(s, "api_providers.groq", {}) or {}
+        return cfg_get(s, "specialists.roles.fast.model", "") or groq.get("default_model") or "Groq"
 
     def _asks_about_itself(self, messages: list[dict]) -> bool:
         """Option b (2026-09-26): nur bei vom Nutzer gestellten Anfragen (interactive_turn)

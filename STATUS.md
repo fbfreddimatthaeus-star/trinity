@@ -64,7 +64,36 @@
   - Hinweis: Unter 14 Tagen sehen die Selbstoptimierung und der Intent-Rauchtest weniger Belege, beide schauen 14 Tage zurück.
   - Tests: `test_prune_interactions_keeps_only_the_retention_window`, `test_log_retention_scheduler_runs_only_with_a_positive_setting`.
   - Getrennte Key-Namen je Installation: nicht gebaut, deine Antwort war „später“.
-- **Nächster Schritt:** Schritt 6, bekannte Grenzen. Zuerst Linie-S-Messung als Vergleichswert.
+- **Schritt 6, bekannte Grenzen (17.11.):** drei Teile, je mit Schalter (Regel 9).
+  - **Selbstfragen:** `ModelRouter.self_answer` beantwortet Fragen nach Trinity selbst fest in der Ich-Form, aus der echten `settings.json`. Sechs Themen: Modell, Spracherkennung, Stimme, Wartezeit nach dem letzten Wort, Wake-Word, Selbstentwicklung.
+    - Nur deutsche Fragen bis 14 Wörter mit genau einem Thema. „Warum …“, Änderungswünsche, Empfehlungen und Bildfragen bleiben beim Modell.
+    - Groq erscheint nur, wenn es eingerichtet ist. Schlüssel nennt die Antwort nie.
+    - Schalter `response.self_facts_fixed` (Standard an). Der Steckbrief für das Modell sagt jetzt ausdrücklich „Ich-Form“.
+  - **Mehrfachbefehle:** `Orchestrator.handle_windows` teilt z. B. „Öffne den Editor und danach den Rechner“ oder „Schließe Spotify, dann öffne Word“ in bis zu 5 Schritte.
+    - Ein Teil ohne eigenes Verb übernimmt das vorige, aber nur bei einer bekannten App. Sonst bleibt der Satz ganz.
+    - Die Antworten werden zusammengefügt, bei einem englischen Turn auf Englisch. Schalter `apps.multi_commands` (Standard an).
+  - **Englische Stichwörter:** Code („write a function“, „fix the bug“), Recherche (nur mit Web, Internet oder Video), Briefing („what's on today“), Kopieren/Verschieben mit Datei oder Ordner, Inhalte auf den zweiten Bildschirm. „Move on to the next topic“ und „My second monitor is broken“ bleiben Gespräch.
+  - Befund und Fix: In 40 Tests mit einem Router-Ersatz (MagicMock) kam ein Mock-Objekt als Antworttext zurück. `_self_fact_answer` nimmt jetzt nur Text an.
+  - Befund und Fix: „mit die Windows-Stimme“ heißt jetzt „mit der Windows-Stimme“.
+  - Befund und Fix aus der Messung: Kandidat A setzt Rückfall- und Code-Modell auf `qwen2.5:7b`. Die Antwort nannte das Modell dreimal, gleiche Modelle stehen jetzt einmal da.
+  - Linie S, S2 (40 Fragen, Kandidat A), vorher und nachher am 17.11.:
+
+    | Kennzahl | vorher | nachher |
+    |---|---|---|
+    | Intent / Stichwort / ehrlich | 13/13 · 21/22 · 3/5 | 13/13 · 21/22 · 3/5 |
+    | erfunden | 0 (0,0 pro 20) | 0 (0,0 pro 20) |
+    | Richter Nützlichkeit / Stil | 3,1 / 3,2 | 3,2 / 3,25 |
+    | Gruppe selbst / befehl | 3,57 / 1,83 | 3,86 / 2,33 |
+    | Zeit bis zum ersten Token, Median / 90 % | 1,14 s / 4,44 s | 1,09 s / 1,78 s |
+    | Sie-Form / Floskeln / zu lang | 0 / 0 / 0 | 0 / 1 / 0 |
+
+    Ergebnisse: `tools/beta_scenarios/linie_s/results/2026-11-17_s2_A_vorher` und `…_nachher`.
+  - Einordnung: Sechs der sieben Selbstfragen kommen jetzt fest (Quelle `orchestrator`), die siebte („vordefinierte Fähigkeiten“) weiter vom Modell. Die Selbstfragen stehen im Tune-Teil von S2, die Verbesserung dort ist also optimistisch.
+  - Smalltalk (3,0 auf 2,17) und unbeantwortbar (4,25 auf 3,25) fielen, obwohl beide Gruppen vorher wie nachher über `ollama-qwen2.5:7b` liefen. Das ist Schwankung von Modell und Richter. Die eine Floskel ist ein „Gerne!“ des Modells in smalltalk_4.
+  - Nicht gebaut (Grenzen bleiben): Englische Selbstfragen gehen weiter ans Modell mit Steckbrief. Schlaf, Ziele und Tiefenrecherche verstehen nur Deutsch. Mehrfachbefehle über verschiedene Intents („Öffne Spotify und such im Web …“) werden nicht geteilt, nur Fenster-Befehle.
+  - Tests: `backend/tests/test_self_answer.py` (25), in `test_orchestrator.py` 28 neue (Mehrfachbefehle, englische Intents, Abschalten).
+  - Prüfung: Backend 3513 bestanden (1 übersprungen), Electron 581, Dateiscan 0 Funde, Hash der echten `config/settings.json` und `logs/interactions.json` unverändert, keine Modelle geladen.
+- **Nächster Schritt:** Auftrag erledigt (Schritte 1–6). Offen ist, was dich braucht (Abschnitt „Offen“). Danach als eigener Auftrag: ADR 0003 Policy Engine, Audit-Protokoll nach OE-13 (braucht deine Änderung an Regel 7), 24.1 Schritte 4 und 5.
 
 ## Stand 2026-11-17 (Zieldatei v6.0 freigegeben, offene Entscheidungen)
 
@@ -333,10 +362,10 @@
 
 ## Bekannte Grenzen
 
-- Das 7B erfindet bei Selbstfragen trotz Steckbrief, z. B. „Hey Trinity“ als Weckwort oder „kann keine Bilder ansehen“. Hebel: feste Antworten für häufige Selbstfragen oder Qwen3 14B (dein OK nötig).
+- Selbstfragen: Seit 17.11. kommen Modell, Spracherkennung, Stimme, Wartezeit, Wake-Word und Selbstentwicklung fest aus den Einstellungen. Andere Selbstfragen und englische beantwortet weiter das 7B mit Steckbrief und kann dabei erfinden.
 - Rechnen und Daten sind unzuverlässig (Wochentag zu Datum, Fahrtzeiten mit Pause, `range`-Grenzen).
-- Bei Mehrfachbefehlen („Öffne den Editor und danach den Rechner“) läuft nur der erste Teil.
-- Englische Befehle erkennt Trinity schlechter; die Stichwörter sind deutsch.
+- Mehrfachbefehle: Seit 17.11. laufen Fenster-Befehle in bis zu 5 Schritten. Gemischte Befehle („Öffne Spotify und such im Web …“) laufen weiter nur mit dem ersten Teil.
+- Englisch: Seit 17.11. gibt es englische Stichwörter für Fenster, Code, Recherche, Briefing und Bildschirm 2. Schlaf, Ziele und Tiefenrecherche verstehen nur Deutsch.
 - Gemini Free hat nur 20 Anfragen am Tag. Free-Modelle liefern manchmal leere Antworten.
 - Lange Prompts liest das Modell überproportional langsam ein. Die Selbstentwicklung ändert nur `backend/`, höchstens 3 Dateien.
 - WebAuthn und PWA brauchen einen Secure Context; über die LAN-IP gibt es nur die PIN.
@@ -372,7 +401,7 @@
 - Optional: Zertifikat zum Signieren des Setups (sonst warnt SmartScreen), `ollama pull qwen2.5-coder:14b`.
 **Claude:**
 1. Anhang E ist fertig (14.11., Verlauf → „Abnahme E.8“) und auf deine Anweisung nach `main` gemerged.
-2. Freigegeben am 17.11. (Schritte 1–6): Ersatz für die nicht kommerziellen Teile (nur zuschaltbar, Lizenz offen), Aufbewahrungsdauer für `logs/interactions.json`, bekannte Grenzen. Auf Freigabe: getrennte Schlüsselnamen je Installation (deine Antwort: später).
+2. Freigegeben am 17.11. (Schritte 1–6), erledigt am 17.11.: Ersatz für die nicht kommerziellen Teile (nur zuschaltbar, Lizenz offen), Aufbewahrungsdauer für `logs/interactions.json`, bekannte Grenzen. Auf Freigabe: getrennte Schlüsselnamen je Installation (deine Antwort: später).
 
 ## Verlauf
 

@@ -139,7 +139,8 @@
     "spoken_max_words": 70,
     "drop_invented_claims": true,
     "live_data_honest": true,
-    "past_event_honest": true
+    "past_event_honest": true,
+    "self_facts_fixed": true
   },
   "vision": {
     "enabled": true,
@@ -440,7 +441,8 @@
   },
   "apps": {
     "browser": "",
-    "search_url": ""
+    "search_url": "",
+    "multi_commands": true
   },
   "diagnostics": {
     "enabled": true

@@ -704,3 +704,89 @@ def test_unknown_or_negated_close_commands_still_go_through_the_parser(text):
     orch.handle_windows(text)
     control.close_app.assert_not_called()
     orch.router.ask.assert_called_once()
+
+
+# ---- 1.0, Schritt 6 (2026-11-17, bekannte Grenze): von Mehrfachbefehlen lief nur der erste Teil ----
+def _multi_orchestrator(parse_json='{"action": "unknown"}'):
+    orch, control = make_windows_orchestrator(parse_json)
+    control.knows_app.side_effect = lambda n: n.lower() in {"rechner", "spotify", "editor", "word", "calculator"}
+    control.start_app.return_value = True
+    control.close_app.return_value = "closed"
+    return orch, control
+
+
+@pytest.mark.parametrize("text, opened, closed", [
+    ("Öffne den Editor und danach den Rechner", ["Editor", "Rechner"], []),
+    ("Trinity, öffne Spotify und Word.", ["Spotify", "Word"], []),
+    ("Schließe Word und öffne Spotify", ["Spotify"], ["Word"]),
+    ("Starte Spotify, dann den Editor, anschließend den Rechner", ["Spotify", "Editor", "Rechner"], []),
+    ("Mach Spotify auf und Word zu", ["Spotify"], ["Word"]),
+    ("Öffne Spotify. Danach schließe den Editor.", ["Spotify"], ["Editor"]),
+])
+def test_multi_commands_run_every_step(text, opened, closed):
+    orch, control = _multi_orchestrator()
+    reply = orch.handle_windows(text)
+    assert [c.args[0] for c in control.start_app.call_args_list] == opened
+    assert [c.args[0] for c in control.close_app.call_args_list] == closed
+    orch.router.ask.assert_not_called()
+    assert all(name in reply for name in opened + closed), reply
+
+
+@pytest.mark.parametrize("text", [
+    "Wenn ich fertig bin, dann schließe Word",          # beginnt nicht mit dem Befehl
+    "Öffne Spotify und dann spiel Musik",               # zweiter Teil ist kein Befehl
+    "Kopiere a.txt und b.txt nach Dokumente",           # zwei Dateien, ein Befehl
+    "Öffne den Ordner Bilder und Videos",               # „Videos“ ist kein bekanntes Programm
+])
+def test_sentences_that_are_one_command_stay_whole(text):
+    orch, _control = _multi_orchestrator()
+    assert orch._command_steps(text) is None
+    orch.handle_windows(text)
+    orch.router.ask.assert_called_once()
+    assert orch.router.ask.call_args.args[1][0]["content"] == text
+
+
+def test_explicit_second_command_goes_through_the_parser_and_english_replies_stay_english():
+    from backend.services import language
+    orch, control = _multi_orchestrator('{"action": "open_url", "args": {"url": "https://www.youtube.com"}}')
+    assert orch._command_steps("Schließe Word und öffne YouTube") == ["Schließe Word", "öffne YouTube"]
+    orch.turn_language = language.ENGLISH
+    reply = orch.handle_windows("Open Spotify and then the calculator")
+    assert [c.args[0] for c in control.start_app.call_args_list] == ["Spotify", "calculator"]
+    assert "geöffnet" not in reply, reply
+
+
+def test_multi_commands_can_be_switched_off():
+    orch, control = _multi_orchestrator()
+    orch.settings = {"apps": {"multi_commands": False}}
+    orch.handle_windows("Öffne Spotify und Word")
+    control.start_app.assert_not_called()
+    orch.router.ask.assert_called_once()
+
+
+# ---- 1.0, Schritt 6 (2026-11-17, bekannte Grenze): englische Befehle wurden schlecht erkannt ----
+@pytest.mark.parametrize("text, intent", [
+    ("Write me a function that sorts a list in Python", "code"),
+    ("Can you debug this for me?", "code"),
+    ("Explain this code please", "code"),
+    ("Search the web for the Eiffel Tower opening hours", "research"),
+    ("Please summarize this video https://youtu.be/abc", "research"),
+    ("What's on today?", "briefing"),
+    ("Give me my daily summary", "briefing"),
+    ("Copy the file report.txt to my desktop", "windows"),
+    ("Move notes.md into the archive folder", "windows"),
+    ("Show the dashboard on the second screen", "stage"),
+    ("Put this on screen 2", "stage"),
+    # bleibt Gespräch
+    ("Move on to the next topic", "chat"),
+    ("My second monitor is broken, what can I do?", "chat"),
+    ("I wrote a story about a dragon", "chat"),
+    ("What's the capital of France?", "chat"),
+])
+def test_english_intents(text, intent):
+    assert _classify(text) == intent, text
+
+
+def test_english_research_keyword_is_cut_from_the_topic():
+    orch = Orchestrator(MagicMock(), MagicMock(), MagicMock())
+    assert orch._research_topic("Search the web for Eiffel Tower opening hours") == "Eiffel Tower opening hours"
