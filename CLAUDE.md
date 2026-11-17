@@ -14,7 +14,7 @@ Persönlicher KI-Assistent als Windows Desktop-App. Electron Frontend + Python B
 
 ## Stack (nie ändern ohne explizite Anweisung)
 
-- **Frontend:** Electron (Windows), HTML/CSS/JS, Iron Man HUD Design (#050a0e, #00d4ff, Rajdhani/Orbitron)
+- **Frontend:** Electron (Windows), HTML/CSS/JS, Design Nocturne (Grund #161826, Fläche #232532, Text #e9e9ed, Akzent #9184d9 nur für Bedeutung; Inter für Text, Geist Mono für Zahlen und Code). Andere Paletten (z. B. Titanium Copper) bleiben im Panel „Aussehen“ wählbar.
 - **Backend:** Python 3.11+, venv, WebSocket Server localhost:8765
 - **KI:** Lokaler Orchestrator entscheidet, kostenlose APIs als Spezialisten (OpenRouter, Gemini, Groq), siehe “Ziel-Architektur”. Anbindung nur über Cloud-Dienst mit Datenschleuse.
 - **Lokales LLM (primär):** Qwen 2.5 7B Instruct via Ollama (Orchestrator)
@@ -115,7 +115,7 @@ trinity/
 4. Jeder externe API-Call hat Try/Except mit Fallback — kein Absturz durch API-Ausfall
 5. API-Keys NUR aus `config/settings.json` — nie hardcoden
 6. Keine E-Mail wird ohne explizite Bestätigung gesendet
-7. Log-Rotation: RotatingFileHandler 5MB × 7 Backups
+7. Log-Rotation: RotatingFileHandler 5MB × 7 Backups, ausgenommen das Audit-Protokoll (OE-13): nur Anhängen, keine Rotation, Aufbewahrung je Organisation
 8. Obsidian Vault für Gedächtnis — nie rohe JSON-Dateien für Inhalte
 9. Jedes Feature einzeln deaktivierbar via settings.json
 10. Kein Absturz wenn Hardware fehlt (Webcam, Mikrofon, zweiter Monitor)
@@ -209,8 +209,8 @@ Spezialisten (`backend/services/specialists.py`, alles aus bis freigeschaltet): 
 ## TTS — Stimmen
 
 - **Englische Antworten:** kokoro-onnx (82M, Prozessor) mit `tts.kokoro.voice_en` (Standard `af_heart`), satzweise, unterbrechbar. Gemessen 0 % Wortfehler (faster-whisper), ~1 s je Satz. Abschaltbar mit `tts.english_engine: "same"`.
-- **Deutsche Antworten:** `tts.engine` — Standard pyttsx3 (Windows-Stimme, sofort, deutlich). Optional `"kokoro"` (deutsche Stil-Datei `.tts_models/kokoro-thorsten/thorsten.npy`, gemessen noch schlechter verständlich als pyttsx3) oder `"xtts"` (nur Prozessor, ~20 s je Antwort; Stimm-Klonen über `tts.speaker_wav`, Referenz-.wav in `assets/voices/`). PyTorch hat unter Windows kein ROCm.
-- Fallback-Kette: gewählte Engine → pyttsx3 → still. kokoro-Dateien liegen in `.tts_models/` (nicht in Git).
+- **Deutsche Antworten:** `tts.engine` — Standard `"piper"` (sherpa-onnx, Stimme Kerstin, `tts.piper.voice` = `de_DE-kerstin-low`), Rückfall ist die Windows-Stimme (pyttsx3). Optional `"pyttsx3"`, `"kokoro"` (deutsche Stil-Datei `.tts_models/kokoro-thorsten/thorsten.npy`, gemessen noch schlechter verständlich als pyttsx3) oder `"xtts"` (nur Prozessor, ~20 s je Antwort; Stimm-Klonen über `tts.speaker_wav`, Referenz-.wav in `assets/voices/`). PyTorch hat unter Windows kein ROCm.
+- Fallback-Kette: gewählte Engine → Windows-Stimme (pyttsx3) → still. Piper- und kokoro-Dateien liegen in `.tts_models/` (nicht in Git).
 
 Aussprache englischer Wörter in deutschen Antworten: Preprocessing via `config/pronunciation_map.json` — Mapping von englischen Begriffen zu phonetisch korrekter deutscher Schreibweise. Manuell erweiterbar. Gilt nicht für englische Antworten.
 
@@ -236,9 +236,9 @@ Sicherheitsregel: Keine destruktiven Aktionen (löschen, formatieren) ohne Panel
 Electron-Fenster das dauerhaft über dem Windows-Desktop liegt:
 - Fullscreen, always-on-top, kein Rahmen, kein Taskbar-Eintrag
 - Transparenter Hintergrund wo kein Trinity-Element liegt (`setIgnoreMouseEvents` mit `forward: true`)
-- Hintergrund: #050a0e, ~95% opaque
+- Hintergrund: #161826 (Nocturne-Grund), ~95% opaque
 - Aktivierbar via `shell_enabled: true` in settings.json
-- Zeigt: Uhrzeit (Orbitron oben rechts), Datum, Waveform-Animation, HUD-Overlays statt Windows-Toasts
+- Zeigt: Uhrzeit (Inter, oben rechts), Datum (Geist Mono), Waveform-Animation, HUD-Overlays statt Windows-Toasts
 
 ---
 

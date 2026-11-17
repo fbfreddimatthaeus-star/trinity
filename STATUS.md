@@ -26,7 +26,13 @@
   - `backend/tests/test_hardware.py`: Namensprüfung, Liste, Fähigkeiten, Download mit freiem Namen, Zuweisen von Bild- und Hauptmodell mit Ablehnungen.
   - `electron/test/panels.test.js` und `setup-wizard.test.js`: je ein neuer Test.
   - Prüfung: Backend 3531 bestanden (1 übersprungen), Electron 583, Dateiscan 0 Funde, Hash der echten `config/settings.json` und `logs/interactions.json` unverändert.
-- **Nächster Schritt:** die drei Änderungen an `CLAUDE.md` (OE-13, Nocturne-Design, Piper als deutsche Stimme) als eigener Commit.
+- Committet als 3b448bf.
+- **`CLAUDE.md` (mit deiner Genehmigung, eigener Commit):**
+  - Regel 7 hat die Ausnahme aus OE-13 im Wortlaut des Vorschlags.
+  - Die Stack-Zeile und die Shell nennen Nocturne: Farben, Inter, Geist Mono, die Farbauswahl im Panel „Aussehen“ bleibt.
+  - Der Abschnitt „TTS — Stimmen“ nennt Piper (Kerstin) als deutschen Standard und die Windows-Stimme als Rückfall.
+  - Sonst nichts geändert. Der Haken „TTSService: pyttsx3 (Deutsch) …“ in der Definition of Done ist ein Prüfprotokoll und bleibt.
+- **Nächster Schritt:** Auftrag erledigt. Offen bleibt, was dich braucht (Abschnitt „Offen“). Danach als eigener Auftrag: ADR 0003 Policy Engine und das Audit-Protokoll nach OE-13 (die Regel steht jetzt in `CLAUDE.md`).
 
 ## Stand 2026-11-17, zweiter Auftrag (was fehlt für 1.0, Schritte 1–6)
 
@@ -377,7 +383,7 @@
 - **16./17.11. (Zieldatei v6.0):**
   - Nocturne ist Standard, die Farbauswahl bleibt (OE-7). Blöcke A bis K aus v5.4 eingefügt, Anhänge nach `docs/` (OE-1 bis OE-4, OE-6).
   - v6.0 committet und freigegeben, ersetzt v5.4.
-  - Audit (OE-13): eigenes Protokoll, nur Anhängen, ohne Payloads, keine Rotation, Aufbewahrung je Organisation. Die Ausnahme in Regel 7 trägst du in `CLAUDE.md` ein.
+  - Audit (OE-13): eigenes Protokoll, nur Anhängen, ohne Payloads, keine Rotation, Aufbewahrung je Organisation. Die Ausnahme steht seit 17.11. in Regel 7 von `CLAUDE.md`.
   - OE-5, OE-8, OE-10, OE-11, OE-14, OE-15 an Claude Code abgegeben, entschieden wie in `docs/architecture/v6-abgleich.md` Teil 6.
 - **Zurückgestellt:**
   - Funktionen: Gmail, Junior-Modus (Code), Alpaca, Distributed, Hand/Eye-Tracking.
@@ -408,8 +414,6 @@
 
 **Braucht dich:**
 - **Schutzliste:** die sieben Dateien aus E3 — „noch nicht“ (10.11.), wieder fragen, wenn das Produkt fertig ist.
-- `CLAUDE.md` beschreibt noch das alte Design (Stack: „Iron Man HUD Design (#050a0e, #00d4ff, Rajdhani/Orbitron)“, Ambient Display: „#161826 … #9184d9“, Shell: „#050a0e“). Nur du darfst `CLAUDE.md` ändern; Vorschlag nach Zieldatei 22.1 (seit 16.11.): „Designsystem Nocturne (Grund #161826, Fläche #232532, Text #e9e9ed, Akzent #9184d9; Inter, Zahlen und Code Geist Mono), Farbauswahl bleibt“. Dazu die TTS-Zeilen: Deutsch ist Piper (Kerstin), die Windows-Stimme ist Rückfall (09.11.).
-- Die Ausnahme aus OE-13 in Regel 7 von `CLAUDE.md` (Vorschlag unter „Stand 2026-11-17“).
 - Schlüssel für Groq, Gemini und Telegram neu eintragen (17.11. geprüft: fehlen; vorhanden sind nur OpenRouter und Connect-Token).
 - Alte Einträge mit Installations-Kennung löschen: `Trinity/0df08c2c9c7b/…` und `Trinity/<Kennung>/trinity_connect_master_token` für 34029472d09d, de40757d42e1, e4135ef5d9a0, fcad67f75003.
 - Bildmodell im Panel Models auf `qwen3-vl:8b` stellen (installiert; eingestellt ist `llava:13b`). Colibri aus oder starten.
