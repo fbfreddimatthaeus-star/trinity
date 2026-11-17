@@ -1,11 +1,10 @@
-# TRINITY --- Zieldatei v6.0 (Entwurf)
+# TRINITY --- Zieldatei v6.0
 
 > Konsolidierte Produkt- und Architektur-Zieldatei für Trinity. Claude Code
 > und Trinity lesen diese Datei vor jeder relevanten Entwicklungsentscheidung.
 > Sicherheits- und Architekturregeln haben Vorrang vor Produktwünschen und
-> Langzeitideen. **Diese v6.0 ist ein Entwurf und wird erst nach ausdrücklicher
-> Prüfung und Freigabe durch den Nutzer zur verbindlichen Zieldatei. Bis dahin
-> bleibt v5.4 die bisher verbindliche Referenz.**
+> Langzeitideen. **Diese v6.0 ist seit 2026-11-17 die verbindliche Zieldatei
+> (Freigabe durch den Nutzer) und ersetzt v5.4.**
 >
 > Die Abschnitte 15–24 ergänzen die bestehende persönliche Trinity-Architektur
 > um die Verbindung zwischen persönlichen Instanzen, Unternehmens-Skeleton,
@@ -239,71 +238,26 @@ Nachfrage ist als Obergrenze zu verstehen, nicht als Pflicht.
 
 ### 4.2 Aktueller bzw. vorgesehener Stack
 
-Die folgenden Werte sind der dokumentierte Ziel- bzw. Ausgangsstand,
-nicht automatisch ein Nachweis des aktuellen Repository-Zustands. Vor
-einer Implementierung ist mit `STATUS.md`, Konfiguration und Code
+Stand 2026-11-17, abgeglichen mit Repository, `settings.example.json` und
+`STATUS.md` (OE-5). Die Werte sind kein Dauer-Nachweis: Vor einer
+Implementierung ist weiterhin mit `STATUS.md`, Konfiguration und Code
 abzugleichen.
 
-  -----------------------------------------------------------------------
-  Bereich                 Vorgesehene Technologie Einordnung
-                          / Schnittstelle         
-  ----------------------- ----------------------- -----------------------
-  Frontend                Electron unter Windows  bestehende Basis;
-                                                  konkrete Version im
-                                                  Lockfile prüfen
-
-  Backend                 Python 3.11+, venv,     bestehende
-                          WebSocket auf           Schnittstelle; nicht
-                          `localhost:8765`        ohne Migrationsplan
-                                                  ändern
-
-  Modell-Routing          lokaler Orchestrator    Anbieterwahl bleibt
-                          plus vom Nutzer         konfigurierbar
-                          gewählte                
-                          lokale/API-Provider     
-
-  Lokale Modelle          Qwen 2.5 7B Instruct    Kandidaten, keine
-                          als bisheriger          bindende Modellgarantie
-                          Soll-Kandidat; Llama    
-                          3.1 8B als Vergleich    
-
-  Reflex-Modell           `qwen2.5:0.5b`          bisheriger schneller
-                                                  Kandidat
-
-  Coding-Modell           `qwen2.5-coder:14b`     bisheriger lokaler
-                                                  Kandidat
-
-  Vision                  `llava:13b` via Ollama  bisheriger Kandidat;
-                                                  bei Bedarf austauschbar
-
-  Voice Input             faster-whisper + Silero lokaler Zielpfad
-                          VAD                     
-
-  Voice Output            kokoro-onnx             Zielkandidat; Ist-Stand
-                                                  prüfen
-
-  Memory                  Obsidian Vault /        Pfad muss pro Instanz
-                          direkter Dateizugriff   konfigurierbar sein
-
-  Benachrichtigungen      Telegram Bot API        optionaler
-                                                  Benachrichtigungs- und
-                                                  Genehmigungskanal
-
-  Windows-Automation      pygetwindow +           nur über explizite
-                          Playwright              Berechtigungen
-
-  Dashboard               FastAPI, bisher Port    bestehende
-                          `8090`                  Schnittstelle;
-                                                  Ist-Stand prüfen
-
-  Builder                 DOM/SVG-Blueprint,      kein 3D- oder
-                          flache Darstellung      Memory-Graph als
-                                                  Standard-Builder
-
-  Erweiterungen           eigener                 Zielarchitektur für 1.0
-                          `extensions/`-Ordner    
-                          mit Manifest            
-  -----------------------------------------------------------------------
+| Bereich | Technologie | Einordnung |
+|---|---|---|
+| Frontend | Electron unter Windows | Ist: Electron 44.4.1 |
+| Backend | Python 3.11+, venv, WebSocket auf `localhost:8765` | bestehende Schnittstelle; nicht ohne Migrationsplan ändern |
+| Modell-Routing | lokaler Orchestrator plus vom Nutzer gewählte lokale oder API-Anbieter | eine Konfiguration (4.3), Vorbelegung in `docs/architecture/modell-routing.md` |
+| Lokale Modelle | `qwen2.5:7b` Orchestrator, `llama3.1:8b` Rückfall | Kandidaten, keine bindende Modellgarantie; Modelle über 14B werden auf 16 GB RAM nicht geladen |
+| Vision | `qwen3-vl:8b` via Ollama (Empfehlung) | `llava:13b` auf älteren Instanzen; Bilder gehen nur nach Opt-in an einen Cloud-Anbieter |
+| Voice Input | faster-whisper + Silero-VAD | lokal, Deutsch/Englisch automatisch |
+| Voice Output | Deutsch Piper (sherpa-onnx, Kerstin), Englisch kokoro-onnx | Rückfall Windows-Stimme; XTTS optional |
+| Memory | Obsidian Vault, direkter Dateizugriff | Pfad pro Instanz konfigurierbar |
+| Benachrichtigungen | Telegram Bot API | optionaler Benachrichtigungs- und Genehmigungskanal |
+| Windows-Automation | pygetwindow + Playwright | nur über explizite Berechtigungen |
+| Dashboard | FastAPI auf `8090` | Zugang nur mit PIN oder WebAuthn |
+| Builder | DOM/SVG-Blueprint, flache Darstellung | kein 3D- oder Memory-Graph als Standard |
+| Erweiterungen | `extensions/`-Ordner mit Manifest | Zielarchitektur für 1.0 |
 
 ### 4.3 Modell-Routing: eine verbindliche Regel
 
@@ -1138,11 +1092,17 @@ Claude Code) steht seit 2026-11-07 in `CLAUDE.md`. Verweise wie
    werden.
 6. Erst nach Nutzerprüfung und ausdrücklicher Freigabe v6.0 committen.
 
+**Stand 2026-11-17:** Schritte 1 bis 5 sind erledigt
+(`docs/architecture/v6-abgleich.md`, ADR 0001 bis 0004,
+`prototypes/observability/`). Der Nutzer hat v6.0 committet und
+freigegeben; die offenen Entscheidungen OE-1 bis OE-17 sind entschieden
+oder angenommen (Abgleich, Teil 6).
+
 **Grundsatz:** Keine Idee wird allein wegen einer Zusammenführung gelöscht.
 Doppelte Formulierungen werden konsolidiert, unterschiedliche Funktionen
 bleiben als Unterfunktionen erhalten, und ungeprüfte technische Behauptungen
-werden als zu verifizieren gekennzeichnet. v6.0 ist bis zum ausdrücklichen
-Commit ein Entwurf.
+werden als zu verifizieren gekennzeichnet. v6.0 ist seit dem 2026-11-17
+freigegeben und verbindlich.
 
 
 ------------------------------------------------------------------------
@@ -1543,6 +1503,11 @@ Zeitpunkt und Ergebnisstatus.
 Sensible Payloads, private Memory und vollständige vertrauliche Dokumente
 werden nicht unnötig in Audit-Logs kopiert. Zugriff auf Auditdaten ist selbst
 berechtigungs- und zweckgebunden.
+
+Das Audit-Protokoll ist eine eigene Datei, an die nur angehängt wird. Es
+enthält keine Payloads und fällt nicht unter die Größen-Rotation aus
+Architektur-Regel 7; die Aufbewahrungsdauer stellt jede Organisation
+selbst ein (Nutzer-Entscheidung 2026-11-17, OE-13).
 
 ### 18.6 Grenzen der Autonomie
 
@@ -2060,7 +2025,7 @@ Messmethodik fehlt.
 
 ## 25. Änderungs- und Vorrangregeln gegenüber v5.4
 
-Sobald v6.0 ausdrücklich freigegeben und committet wurde, gelten folgende
+Seit der Freigabe von v6.0 am 2026-11-17 gelten folgende
 Konkretisierungen als maßgeblich:
 
 1. Die Beschreibung von Trinity als persönlichem Assistenten in Abschnitt 1

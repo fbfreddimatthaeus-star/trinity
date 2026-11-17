@@ -1,8 +1,8 @@
 # ADR 0002: Identität und Organisationsverbindung
 
-- **Status:** Vorgeschlagen (Claude Code, 2026-11-16). Gilt erst nach Freigabe durch den Nutzer.
+- **Status:** Angenommen als Richtung (2026-11-17, Zieldatei v6.0 freigegeben, Entscheidungen unten). Gebaut wird nur mit eigenem Auftrag.
 - **Zieldatei:** v6.0 16.1 bis 16.5, 24.1 Schritt 2, 24.2
-- **Offene Entscheidungen:** OE-10, OE-14 (`docs/architecture/v6-abgleich.md`)
+- **Entscheidungen:** OE-10, OE-14 (entschieden 2026-11-17), siehe `docs/architecture/v6-abgleich.md`
 
 ## Kontext
 
@@ -64,6 +64,6 @@ Eine persönliche Instanz kann mit keiner, einer oder mehreren Organisationen ve
 
 ## Offene Punkte
 
-- OE-10: Identität und Verbindungsnachweis (Vorschlag oben).
-- OE-14: vorausgewählte Interaktionspräferenzen (Vorschlag: keine).
+- OE-10, entschieden 2026-11-17: OIDC über den Identitätsanbieter der Organisation, signierter Connection Record, Tokens im `keystore`. Gebaut wird erst mit einer Gegenstelle der Organisation.
+- OE-14, entschieden 2026-11-17: Keine Interaktionspräferenz ist vorausgewählt.
 - Wer laufende Tasks beim Offboarding übernimmt, legt die Organisation fest. Trinity zeigt nur an.

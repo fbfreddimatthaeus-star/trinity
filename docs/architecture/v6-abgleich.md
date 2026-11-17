@@ -1,10 +1,12 @@
 # Abgleich Zieldatei v6.0 mit Repository und STATUS
 
-> **Status: Vorschlag** (Claude Code, 2026-11-16, Zieldatei v6.0 Abschnitt 14, Schritte 1 bis 3).
+> **Status: abgeschlossen** (Claude Code, 2026-11-16 und 2026-11-17, Zieldatei v6.0 Abschnitt 14, Schritte 1 bis 3).
 > Grundlage: der Entwurf `TRINITY_Zieldatei.md` v6.0 im Arbeitsbaum (nicht committet), die committete Fassung v5.4 (`git show 3c1e6d9:TRINITY_Zieldatei.md`) und `STATUS.md` auf Stand `3c1e6d9`.
-> Claude Code ändert die Zieldatei nicht. Bis zur ausdrücklichen Freigabe von v6.0 gilt die committete Fassung. Alle Textblöcke unten sind Vorschläge zum Einfügen durch den Nutzer.
+> v6.0 ist seit 2026-11-17 freigegeben und verbindlich. Die Textblöcke unten sind eingefügt; das Dokument bleibt als Beleg des Abgleichs.
 >
-> **Nachtrag 2026-11-16:** Der Nutzer hat OE-1 bis OE-4, OE-6 und OE-7 entschieden und das Einfügen erlaubt. Die Blöcke A bis K und der 22.1-Text stehen jetzt im Arbeitsbaum von `TRINITY_Zieldatei.md`; committet wird die Datei vom Nutzer (Regel ⑦). Die Anhänge liegen unter `docs/`. OE-5 (Stack-Tabelle 4.2) und OE-8, OE-10, OE-11, OE-13 bis OE-15 bleiben offen.
+> **Nachtrag 2026-11-16:** Der Nutzer hat OE-1 bis OE-4, OE-6 und OE-7 entschieden und das Einfügen erlaubt. Die Blöcke A bis K und der 22.1-Text stehen jetzt im Arbeitsbaum von `TRINITY_Zieldatei.md`; committet wird die Datei vom Nutzer (Regel ⑦). Die Anhänge liegen unter `docs/`. OE-5 (Stack-Tabelle 4.2) und OE-8, OE-10, OE-11, OE-13 bis OE-15 blieben zunächst offen.
+>
+> **Nachtrag 2026-11-17:** Der Nutzer hat `TRINITY_Zieldatei.md` committet (92f8bc0) und v6.0 freigegeben. OE-13 hat der Nutzer selbst entschieden, OE-5, OE-8, OE-10, OE-11, OE-14 und OE-15 hat der Nutzer an Claude Code abgegeben („entscheide du“). Die Entscheidungen stehen in Teil 6; keine OE ist mehr offen. 4.2 ist auf den Stand aus Teil 5 gebracht, 18.5 nennt die Audit-Regel aus OE-13.
 
 ## 1. Kurzfassung
 
@@ -24,7 +26,7 @@ Kennzeichnungen nach v6.0 Abschnitt 12. Quelle für den Ist-Stand ist `STATUS.md
 | 2 | Regeln ① bis ⑦ | IMPLEMENTIERT | Sicherheitskern-Pfade gesperrt (`backend/services/self_optimize.py:68` `SELF_DEV_PROTECTED_PATHS`). In ⑦ fehlt der Wallet-Punkt aus v5.4 (Block B) |
 | 3 | Autonomie und Genehmigung | IMPLEMENTIERT | `backend/dashboard/approvals.py`, Telegram-Rückfragen, Freigabe im HUD |
 | 4.1 | Architekturprinzipien | IMPLEMENTIERT | — |
-| 4.2 | Stack | veraltet | Stand im Repo weicht ab, Textvorschlag in Teil 5 (OE-5) |
+| 4.2 | Stack | aktuell | am 2026-11-17 auf den Stand aus Teil 5 gebracht (OE-5) |
 | 4.3 | Modell-Routing | IMPLEMENTIERT | eine Konfiguration, Models-Panel „Modell je Aufgabe“ (Kriterium 4); `backend/services/specialists.py` |
 | 4.4 | Schlüssel | IMPLEMENTIERT | `backend/services/keystore.py`: Windows-Anmeldeinformationen `Trinity/…`, in `settings.json` nur `@keystore`, Portable mit `config\keys.enc` (scrypt + Fernet). In v6.0 fehlen Portable-Speicher und Migration (Block C) |
 | 4.5 | Datenklassen, Datenschleuse | IMPLEMENTIERT | `data_gate.py:214` `DataGate`, `:163` `GateBlocked`; Lecktest 0 Treffer. In v6.0 fehlen die Freigaben je Aufgabentyp (Block D) |
@@ -345,17 +347,17 @@ Jede Entscheidung hat einen Vorschlag als Standardantwort. Bei allem Unumkehrbar
 | OE-2 | 2 ④ ⑦, 4.6, 7.1 Nr. 13 | Wallet wieder aufnehmen? | Ja, wörtlich (Blöcke B, E, G), weil Code existiert. **Entschieden 2026-11-16:** ja, eingefügt | Rechtsprüfung vor dem Verkauf, Sicherheitskern |
 | OE-3 | 5.5, 5.6, 11.4 bis 11.6 | Diese Abschnitte wieder aufnehmen? | Ja, wörtlich (Blöcke F, J). **Entschieden 2026-11-16:** ja, eingefügt | Bestandsaufnahme Fremddienste, Tageszyklus |
 | OE-4 | 13, Anhänge | Anhänge A bis E streichen, einfügen oder auslagern? | Auslagern nach `docs/` wie in Block K, in 13 verweisen. **Entschieden 2026-11-16:** ausgelagert nach `docs/architecture/modell-routing.md`, `docs/tasks/LINIE_S_PHASE_1.md`, `docs/product/sekretaer-und-einstieg.md`, `docs/product/hud.md`; Verweis in 13 | `docs/tasks/LINIE_S_PHASE_1.md` aus v6.0 13 |
-| OE-5 | 4.2, 12.1 | Stack-Tabelle auf Ist-Stand bringen? | Ja, Textvorschlag in Teil 5 | Setup-Empfehlungen, Doku |
+| OE-5 | 4.2, 12.1 | Stack-Tabelle auf Ist-Stand bringen? | Ja, Textvorschlag in Teil 5. **Entschieden 2026-11-17 (an Claude Code abgegeben):** ja, 4.2 ersetzt, die Telegram-Zeile bleibt | Setup-Empfehlungen, Doku |
 | OE-6 | 1.1, 4.4, 4.5, 7.1 Nr. 3 und 5, 9.2, 11.3 | Kleinere v5.4-Festlegungen wieder aufnehmen? | Ja, wörtlich (Blöcke A, C, D, G, H, I). **Entschieden 2026-11-16:** ja, eingefügt | Datenschleuse, Key-Speicher, Linie S |
 | OE-7 | 22.1 | Copper oder Nocturne als Standardakzent? | Nocturne als Standard, Copper bleibt wählbares Preset. Textvorschlag unten. **Entschieden 2026-11-16:** Nocturne ist Standard, die Farbauswahl bleibt; 22.1 umgeschrieben | HUD (umgestellt am 2026-11-16), Dashboard 8090 |
-| OE-8 | 21.2, 21.3 | Navigation deutsch oder englisch beschriften? | Deutsch im Produkt, englische Begriffe in der Zieldatei in Klammern | HUD-Leiste, Prototyp |
+| OE-8 | 21.2, 21.3 | Navigation deutsch oder englisch beschriften? | Deutsch im Produkt, englische Begriffe in der Zieldatei in Klammern. **Entschieden 2026-11-17 (abgegeben):** deutsch im Produkt, so sind HUD-Leiste und Prototyp gebaut. In 21.2 und 21.3 bleiben die englischen Begriffe als Fachbegriffe stehen, ohne Klammerzusatz | HUD-Leiste, Prototyp |
 | OE-9 | 15.1, 16.4 (ADR 0001) | Wo lebt der Work-Kontext? | Eigener Backend-Kontext mit eigenem Datenraum. Bis zur Entscheidung nur eine Renderer-Vorschau ohne Speicherung. **Angenommen 2026-11-16 (Auftrag „Vorschläge bauen“):** eigener lokaler Datenraum je Kontext im Backend, ohne Organisations-Server und ohne OIDC (OE-10 bleibt offen) | ADR 0001, Inbox, Gedächtnis |
-| OE-10 | 16.1, 16.2 (ADR 0002) | Identität und Verbindungsnachweis einer Organisation? | Anmeldung über den Identitätsanbieter der Organisation (OIDC), signierter Connection Record, Tokens im `keystore` | ADR 0002, Offboarding |
-| OE-11 | 18.1 (ADR 0003) | Form der Policy Engine? | Eine deterministische Funktion `decide(request) -> Decision` nach dem Muster von `wallet_policy.decide`, ohne Sprachmodell; Datenschleuse und Wallet werden zu Prüfschritten | ADR 0003, alle Work-Aktionen |
+| OE-10 | 16.1, 16.2 (ADR 0002) | Identität und Verbindungsnachweis einer Organisation? | Anmeldung über den Identitätsanbieter der Organisation (OIDC), signierter Connection Record, Tokens im `keystore`. **Entschieden 2026-11-17 (abgegeben):** wie vorgeschlagen, als Richtung. Gebaut wird erst, wenn es eine Gegenstelle der Organisation gibt (24.1 Schritt 6) | ADR 0002, Offboarding |
+| OE-11 | 18.1 (ADR 0003) | Form der Policy Engine? | Eine deterministische Funktion `decide(request) -> Decision` nach dem Muster von `wallet_policy.decide`, ohne Sprachmodell; Datenschleuse und Wallet werden zu Prüfschritten. **Entschieden 2026-11-17 (abgegeben):** wie vorgeschlagen. Umsetzung nur mit eigenem Auftrag; der Personal Context muss im Vergleichstest dieselben Ergebnisse liefern wie heute | ADR 0003, alle Work-Aktionen |
 | OE-12 | 17.4 (ADR 0004) | Wohin bildet der heutige Zustand `failed` ab? | Technischer Fehler wird `blocked` mit Grund, fachliche Ablehnung wird `rejected`. **Angenommen 2026-11-16:** wie vorgeschlagen, umgesetzt im Workflow-Piloten | ADR 0004, Inbox |
-| OE-13 | 18.5 | Speicher und Aufbewahrung des Audits? | Eigenes Protokoll nur zum Anhängen, ohne Payloads, nicht unter der Größen-Rotation aus Architektur-Regel 7; Aufbewahrung je Organisation einstellbar | ADR 0003, Datenschutz |
-| OE-14 | 16.3 | Welche Interaktionspräferenzen sind beim Verbinden vorausgewählt? | Keine. Der Nutzer wählt jedes Feld einzeln | Onboarding 16.2 |
-| OE-15 | 19.1, 19.3 | Vertrauensstufen der Registry? | Drei Stufen: lokal geprüft (Manifest und Hash wie `extensions.py`), von der Organisation freigegeben, extern ungeprüft (nur Einzel-Freigabe). MCP-Server werden wie Erweiterungen mit Manifest behandelt | Registry, Marketplace |
+| OE-13 | 18.5 | Speicher und Aufbewahrung des Audits? | Eigenes Protokoll nur zum Anhängen, ohne Payloads, nicht unter der Größen-Rotation aus Architektur-Regel 7; Aufbewahrung je Organisation einstellbar. **Entschieden 2026-11-17 (Nutzer):** wie vorgeschlagen. In 18.5 eingetragen; die Ausnahme in Architektur-Regel 7 trägt der Nutzer in `CLAUDE.md` ein | ADR 0003, Datenschutz |
+| OE-14 | 16.3 | Welche Interaktionspräferenzen sind beim Verbinden vorausgewählt? | Keine. Der Nutzer wählt jedes Feld einzeln. **Entschieden 2026-11-17 (abgegeben):** keine Vorauswahl | Onboarding 16.2 |
+| OE-15 | 19.1, 19.3 | Vertrauensstufen der Registry? | Drei Stufen: lokal geprüft (Manifest und Hash wie `extensions.py`), von der Organisation freigegeben, extern ungeprüft (nur Einzel-Freigabe). MCP-Server werden wie Erweiterungen mit Manifest behandelt. **Entschieden 2026-11-17 (abgegeben):** wie vorgeschlagen; ein extern ungeprüfter Eintrag läuft nie ohne Einzel-Freigabe | Registry, Marketplace |
 | OE-16 | 24.4 | Welcher Workflow wird Pilot? | Recherche-Auftrag mit Ergebnisbericht, weil `web_research_agent.py` und `task_manager.py` schon existieren. **Angenommen 2026-11-16:** Recherche-Auftrag als Pilot gebaut | 24.1 Schritt 10 |
 | OE-17 | 21.2 | Soll die Übersicht CPU, RAM und GPU zeigen? | Ja, lokal aus `backend/services/hardware.py`, ohne Übertragung. **Angenommen 2026-11-16:** gebaut, Werte bleiben lokal | HUD-Übersicht |
 

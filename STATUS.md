@@ -4,6 +4,22 @@
 >
 > **Seit 2026-11-07 ist diese Datei ein Überblick über den aktuellen Stand** (Nutzer-Anweisung). Die ausführliche Historie vom 07.09. bis 07.11. (4.900 Zeilen, mit allen Messungen und Befunden) steht in Git: `git show 4a3882a:STATUS.md`. Neue Einträge kommen kurz unter „Verlauf“: Datum, Änderung, Tests, offen, nächster Schritt. Überholtes fliegt raus, statt sich zu stapeln.
 
+## Stand 2026-11-17 (Zieldatei v6.0 freigegeben, offene Entscheidungen)
+
+- **Dein Auftrag:** „committe die zieldatei; mach ich; entscheide du oder gib mir die auswahlmöglichkeiten“. Dazu deine Antworten: OE-13 „Ausnahme, nichts löschen“, v6.0 „freigeben“.
+- **Zieldatei:** committet als 92f8bc0 (Blöcke A bis K und 22.1 wie im Arbeitsbaum). Danach freigegeben: Kopf ohne „Entwurf“, v6.0 ersetzt v5.4; 14 Nr. 6 mit Stand, Schlusssatz von 14 und Einleitung von 25 auf „freigegeben 2026-11-17“. 4.2 ist die Tabelle aus Abgleich Teil 5 (Ist-Stand: `qwen2.5:7b`/`llama3.1:8b`, Vision `qwen3-vl:8b`, Piper/kokoro, Electron 44.4.1), die Telegram-Zeile bleibt. 18.5 nennt die Audit-Regel aus OE-13.
+- **Entscheidungen** (OE-13 von dir, die übrigen hast du an mich abgegeben), eingetragen in `docs/architecture/v6-abgleich.md` Teil 6 und in ADR 0001 bis 0003 (Status jetzt „Angenommen als Richtung“, gebaut wird nur mit eigenem Auftrag):
+  - OE-5: 4.2 auf Ist-Stand gebracht.
+  - OE-8: deutsch im Produkt; 21.2 und 21.3 behalten die englischen Fachbegriffe ohne Klammerzusatz.
+  - OE-10: OIDC über den Identitätsanbieter der Organisation, signierter Connection Record, Tokens im `keystore`. Erst bauen, wenn es eine Gegenstelle gibt.
+  - OE-11: deterministisches `decide(request) -> Decision` nach `wallet_policy.decide`, ohne Sprachmodell; Datenschleuse und Wallet werden Prüfschritte.
+  - OE-13: eigenes Audit-Protokoll, nur Anhängen, ohne Payloads, keine Größen-Rotation, Aufbewahrung je Organisation.
+  - OE-14: keine Interaktionspräferenz vorausgewählt.
+  - OE-15: drei Vertrauensstufen (lokal geprüft, von der Organisation freigegeben, extern ungeprüft nur mit Einzel-Freigabe); MCP-Server wie Erweiterungen mit Manifest.
+- **Für dich offen:** Architektur-Regel 7 in `CLAUDE.md` braucht die Ausnahme aus OE-13 (CLAUDE.md änderst nur du). Vorschlag: „7. Log-Rotation: RotatingFileHandler 5MB × 7 Backups, ausgenommen das Audit-Protokoll (OE-13): nur Anhängen, keine Rotation, Aufbewahrung je Organisation“. Gebaut ist das Audit noch nicht, die Regel greift erst mit ADR 0003.
+- **Branch:** `main` bleibt auf b09144e (keine Merge-Anweisung). Der Feature-Branch ist um die beiden Doku-Commits voraus. `C:\Trinity` stellst du selbst auf das Setup vom 17.11. um.
+- **Nächster Schritt:** Auftrag erledigt. Mögliche nächste Aufträge: ADR 0003 umsetzen (Policy Engine mit Vergleichstest für den Personal Context) oder die 1.0-Punkte mit Vorrang aus Abgleich Teil 3.
+
 ## Stand 2026-11-16, zweiter Auftrag (Entscheidungen, vier Vorschläge, Merge, Setup)
 
 - **Dein Auftrag:** „1: geht auf nocturne, es gibt aber weiterhin farbauswahl; 2: du kannst die einfügen; 3: ok; mach deine vorschläge (alle 4) und Merge nach main und neue Setup.exe, das Setup.exe diesmal aber auch im github repo“.
@@ -242,6 +258,11 @@
     - Die Rail-Beschriftungen bleiben (die Namen in E.1 sind Funktionen, keine Pflichttexte).
     - Die Theme-Namen bleiben wie im Repo.
     - „Entdecken“ bleibt (D.8).
+- **16./17.11. (Zieldatei v6.0):**
+  - Nocturne ist Standard, die Farbauswahl bleibt (OE-7). Blöcke A bis K aus v5.4 eingefügt, Anhänge nach `docs/` (OE-1 bis OE-4, OE-6).
+  - v6.0 committet und freigegeben, ersetzt v5.4.
+  - Audit (OE-13): eigenes Protokoll, nur Anhängen, ohne Payloads, keine Rotation, Aufbewahrung je Organisation. Die Ausnahme in Regel 7 trägst du in `CLAUDE.md` ein.
+  - OE-5, OE-8, OE-10, OE-11, OE-14, OE-15 an Claude Code abgegeben, entschieden wie in `docs/architecture/v6-abgleich.md` Teil 6.
 - **Zurückgestellt:**
   - Funktionen: Gmail, Junior-Modus (Code), Alpaca, Distributed, Hand/Eye-Tracking.
   - Tests: WebAuthn-Fingerabdruck, Telegram-Whitelist mit fremdem Account, fremder PC, Claude live.

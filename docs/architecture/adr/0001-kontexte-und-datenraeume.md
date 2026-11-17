@@ -1,8 +1,8 @@
 # ADR 0001: Kontexte und Datenräume
 
-- **Status:** Vorgeschlagen (Claude Code, 2026-11-16). Gilt erst nach Freigabe durch den Nutzer.
+- **Status:** Angenommen als Richtung (2026-11-17, Zieldatei v6.0 freigegeben, Entscheidungen unten). Gebaut wird nur mit eigenem Auftrag.
 - **Zieldatei:** v6.0 15.1, 15.2, 16.4, 18.3, 24.1 Schritt 1, 24.2
-- **Offene Entscheidungen:** OE-9, OE-14 (`docs/architecture/v6-abgleich.md`)
+- **Entscheidungen:** OE-9 (angenommen 2026-11-16), OE-14 (entschieden 2026-11-17), siehe `docs/architecture/v6-abgleich.md`
 
 ## Kontext
 
@@ -63,6 +63,6 @@ Begriffe aus 24.1 Schritt 1, die diese ADR festlegt: Personal Context, Work Cont
 ## Offene Punkte
 
 - OE-9: Ort des Work Context (Vorschlag oben).
-- OE-14: welche Interaktionspräferenzen vorausgewählt sind (Vorschlag: keine).
+- OE-14, entschieden 2026-11-17: Keine Interaktionspräferenz ist vorausgewählt.
 - Ablaufzeit des Work Context Cache: zu entscheiden mit der Organisation, Standardvorschlag 7 Tage.
 - Kontextwechsel per Sprache: Bestätigungsweg offen.

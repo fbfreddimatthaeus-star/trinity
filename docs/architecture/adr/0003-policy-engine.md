@@ -1,8 +1,8 @@
 # ADR 0003: Policy Engine
 
-- **Status:** Vorgeschlagen (Claude Code, 2026-11-16). Gilt erst nach Freigabe durch den Nutzer.
+- **Status:** Angenommen als Richtung (2026-11-17, Zieldatei v6.0 freigegeben, Entscheidungen unten). Gebaut wird nur mit eigenem Auftrag.
 - **Zieldatei:** v6.0 15.3, 18.1 bis 18.6, 24.1 Schritt 3, 24.3
-- **Offene Entscheidungen:** OE-11, OE-13, OE-15 (`docs/architecture/v6-abgleich.md`)
+- **Entscheidungen:** OE-11, OE-13, OE-15 (entschieden 2026-11-17), siehe `docs/architecture/v6-abgleich.md`
 
 ## Kontext
 
@@ -76,7 +76,7 @@ Es fehlen: Rechteebenen, Organisations-Policy, ein gemeinsames Entscheidungsform
 
 ## Offene Punkte
 
-- OE-11: Form der Engine (Vorschlag oben).
-- OE-13: Speicher und Aufbewahrung des Audits.
-- OE-15: Vertrauensstufen für Tools aus der Registry.
+- OE-11, entschieden 2026-11-17: deterministisches `decide(request) -> Decision` wie oben, ohne Sprachmodell.
+- OE-13, entschieden 2026-11-17 (Nutzer): eigenes Audit-Protokoll, nur Anhängen, ohne Payloads, keine Rotation nach Architektur-Regel 7, Aufbewahrung je Organisation einstellbar (Zieldatei 18.5).
+- OE-15, entschieden 2026-11-17: drei Vertrauensstufen (lokal geprüft mit Manifest und Hash, von der Organisation freigegeben, extern ungeprüft nur mit Einzel-Freigabe). MCP-Server gelten als Erweiterung mit Manifest.
 - Wer Audit-Daten lesen darf, ist selbst eine Policy-Frage (18.5, letzter Satz). Vorschlag: Ebene `admin` der jeweiligen Organisation; im Personal Context nur der Nutzer.
