@@ -103,8 +103,10 @@ def safe_member(path: str) -> bool:
     if not isinstance(path, str) or not path or "\\" in path or ":" in path or path.startswith("/"):
         return False
     parts = path.split("/")
+    # Security-Review 2026-11-17: `~` + Ziffer ist ein Windows-Kurzname (8.3), `OBSIDI~1` wäre sonst `.obsidian`
     return (len(parts) >= 2 and parts[0] in AREAS
-            and all(p not in ("", ".", "..") and p == p.rstrip(". ") and not _excluded(p) for p in parts))
+            and all(p not in ("", ".", "..") and p == p.rstrip(". ") and not _excluded(p)
+                    and not re.search(r"~\d", p) for p in parts))
 
 
 def _sha256(path: Path) -> str:
@@ -429,7 +431,10 @@ class BackupService:
 
         def place(src: Path, dst: Path, root: Path) -> None:
             nonlocal written
-            if not dst.resolve().is_relative_to(root.resolve()) or _is_link(dst):
+            target, base = dst.resolve(), root.resolve()
+            # zweite Sperre: der aufgelöste Pfad (Kurznamen ausgeschrieben) darf in keinen versteckten Ordner führen
+            if (not target.is_relative_to(base) or _is_link(dst)
+                    or any(_excluded(p) for p in target.relative_to(base).parts)):
                 return
             dst.parent.mkdir(parents=True, exist_ok=True)
             tmp = dst.with_name(dst.name + ".restore.tmp")

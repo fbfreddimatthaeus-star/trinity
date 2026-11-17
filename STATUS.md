@@ -56,6 +56,13 @@
   - Tests: `backend/tests/test_backup.py` jetzt 33 (neu: Pfadregeln mit 12 Fällen, Panel-Filter, Wiederherstellen ohne Filter, 2 Manipulationen mit Obsidian-Plugin und Git-Hook; der Umzug A→B prüft Browser-Pfad, `shell.quick_access` und `apps.json`).
   - Prüfung: Backend 3585 grün (1 übersprungen), Electron 587 grün, Dateiscan 0 Funde, Hash von `config/settings.json` und `logs/interactions.json` vorher und nachher gleich, kein Ollama-Modell geladen.
   - Gefundener Fehler: Ein `sed -i` in Git Bash hat in `backend/main.py` alle CRLF in LF verwandelt. Per Skript zurückgesetzt, der Diff zeigt nur die echten Zeilen.
+- **Security-Fix 2 zu Schritt 3 (zweites Review 2026-11-17):** Zwei Lücken beim Wiederherstellen eines fremden Archivs geschlossen.
+  - Windows-Kurznamen (8.3): Ein Pfad wie `vault/OBSIDI~1/plugins/…/main.js` bestand die Prüfung, weil er nicht mit einem Punkt beginnt, Windows ihn aber auf `.obsidian` auflöst. Jetzt fällt jeder Pfadteil mit `~` plus Ziffer durch. Zusätzlich prüft `_apply` den aufgelösten Zielpfad noch einmal auf versteckte Ordner. Auf diesem PC ist die Kurznamen-Erzeugung im Temp-Laufwerk abgeschaltet, der Angriff war hier nicht nachstellbar; der Test prüft die Pfadregel.
+  - Ein-Schalter: Ein Archiv konnte Web-Recherche, Cloud, Fernzugriff, Erweiterungen oder eine eigene https-Update-Adresse einschalten. Jetzt kommen Schalter nur als „aus“ zurück, ausgenommen reine Darstellung (`layout.`, `ui.`, `appearance.`, `response.two_stage_enabled`, `llm.streaming_enabled`; `RESTORE_ON_ALLOWED` in `backend/main.py`). `update.url` kommt nie zurück. Beides steht unter `settings_rejected`.
+  - Damit gilt der Punkt „Bewusst so gelassen: Panel-Schalter, die etwas einschalten, kommen mit zurück“ aus dem ersten Fix nicht mehr.
+  - Panel: Rückfrage und Meldung nennen die nicht übernommenen Einstellungen. `docs/product/backup-format.md` ist angepasst.
+  - Tests: `backend/tests/test_backup.py` jetzt 35 (neu: Kurzname, `~` ohne Ziffer bleibt erlaubt; Panel-Filter mit Web-Recherche an, Fernzugriff aus, Update-Adresse, Darstellungs-Schalter).
+  - Prüfung: Backend 3587 grün (1 übersprungen), Electron 587 grün, Dateiscan 0 Funde, Hash von `config/settings.json` und `logs/interactions.json` unverändert, kein Modell geladen.
 - **Nächster Schritt:** Schritt 4, Memory Explorer (27.2): Kategorien, Suche, Herkunft und Datum, Fakten bearbeiten, Löschen nur nach Bestätigung, `identity.md` nur lesen.
 
 ## Stand 2026-11-17, dritter Auftrag (alle Ollama-Modelle laden und zuweisen, CLAUDE.md)

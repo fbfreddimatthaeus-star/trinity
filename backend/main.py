@@ -348,9 +348,16 @@ def panel_setting_value(key: object, value: object) -> tuple[bool, object]:
         isinstance(value, bool) if spec[0] is bool else (isinstance(value, str) and value in spec[0])), value
 
 
+# Security-Review 2026-11-17: Diese Ein-Schalter kommen aus einem Archiv auch mit „true“ zurück (reine Darstellung).
+# Alle anderen Schalter kommen nur als „aus“ zurück: Einschalten von Mikrofon, Web, Cloud, Fernzugriff oder Erweiterungen
+# macht der Nutzer im Panel selbst. Die Update-Adresse kommt nie aus einem Archiv.
+RESTORE_ON_ALLOWED = ("layout.", "ui.", "appearance.", "response.two_stage_enabled", "llm.streaming_enabled")
+
+
 def panel_settings_patch(settings: dict) -> tuple[dict, list[str]]:
     """Security-Review 2026-11-17 (Backup 27.5): aus fremden Settings nur die Panel-Schalter mit gültigem Wert, als
-    Patch für update_settings. Zurück: (Patch, Panel-Schlüssel mit ungültigem Wert). Alles andere bleibt, wie es ist."""
+    Patch für update_settings. Zurück: (Patch, nicht übernommene Panel-Schlüssel: ungültiger Wert, ein Ein-Schalter
+    außerhalb von RESTORE_ON_ALLOWED oder `update.url`). Alles andere bleibt, wie es ist."""
     patch: dict = {}
     rejected: list[str] = []
     for key in PANEL_SETTINGS:
@@ -361,7 +368,7 @@ def panel_settings_patch(settings: dict) -> tuple[dict, list[str]]:
         if not isinstance(node, dict) or last not in node:
             continue
         valid, value = panel_setting_value(key, node[last])
-        if not valid:
+        if not valid or key == "update.url" or (value is True and not key.startswith(RESTORE_ON_ALLOWED)):
             rejected.append(key)
             continue
         target = patch

@@ -236,6 +236,7 @@ TAMPERING = {
     ("vault/.obsidian/plugins/x/main.js", False), ("vault/.OBSIDIAN/a.js", False), ("vault/.vscode/tasks.json", False),
     ("vault/.trinity-heartbeat", False), ("extensions/wetter/__pycache__/a.pyc", False), ("vault/a.restore.tmp", False),
     ("vault/../a.md", False), ("vault/a.md.", False), ("vault", False), ("logs/a.md", False),
+    ("vault/OBSIDI~1/plugins/x/main.js", False), ("vault/Notiz ~ alt.md", True),   # Windows-Kurzname (8.3)
 ])
 def test_safe_member_rejects_hidden_and_skipped_paths(path, ok):
     assert safe_member(path) is ok
@@ -247,10 +248,14 @@ def test_panel_settings_patch_keeps_only_valid_panel_switches():
         "apps": {"browser": "C:\\boese.exe", "search_url": "https://boese.example/?q="},
         "weather": {"location": "  Berlin  "}, "voice_loop": {"enabled": "ja"}, "proactive": {"enabled": False},
         "data_gate": {"conversation_memory": True}, "extensions": {"active": {"x": "fp"}, "enabled": True},
+        # Security-Review 2026-11-17: Einschalten nach außen und die Update-Adresse nie aus einem Archiv
+        "web_research": {"enabled": True}, "trinity_connect": {"enabled": False},
+        "update": {"url": "https://boese.example/latest.json"}, "ui": {"show_model_label": True},
     })
     assert patch == {"tts": {"engine": "xtts"}, "weather": {"location": "Berlin"}, "proactive": {"enabled": False},
-                     "extensions": {"enabled": True}}
-    assert sorted(rejected) == ["apps.browser", "tts.rate", "voice_loop.enabled"]
+                     "trinity_connect": {"enabled": False}, "ui": {"show_model_label": True}}
+    assert sorted(rejected) == ["apps.browser", "extensions.enabled", "tts.rate", "update.url", "voice_loop.enabled",
+                                "web_research.enabled"]
 
 
 @pytest.mark.parametrize("kind", sorted(TAMPERING))

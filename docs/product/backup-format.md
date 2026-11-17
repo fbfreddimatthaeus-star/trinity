@@ -52,7 +52,7 @@ Die Einstellungen werden vor dem Packen bereinigt: jeder Schlüssel, der wie ein
 Jedes neue Backup wird sofort probeweise geprüft. **Prüfen** im Panel macht dasselbe für ein vorhandenes Backup:
 
 1. Format und Version stimmen, das Manifest ist vollständig.
-2. Jeder Pfad ist sicher: kein `..`, kein absoluter Pfad, kein Laufwerk, kein Backslash, keine Verknüpfung, nur bekannte Bereiche, kein versteckter Ordner außer `.archiv` (Groß- und Kleinschreibung egal), keine der ausgelassenen Endungen. So kommt kein Obsidian-Plugin und kein Git-Hook aus einem fremden Archiv auf den Rechner.
+2. Jeder Pfad ist sicher: kein `..`, kein absoluter Pfad, kein Laufwerk, kein Backslash, keine Verknüpfung, nur bekannte Bereiche, kein versteckter Ordner außer `.archiv` (Groß- und Kleinschreibung egal), kein Windows-Kurzname (`~` plus Ziffer, z. B. `OBSIDI~1`), keine der ausgelassenen Endungen. Beim Schreiben wird der Zielpfad zusätzlich aufgelöst und noch einmal auf versteckte Ordner geprüft. So kommt kein Obsidian-Plugin und kein Git-Hook aus einem fremden Archiv auf den Rechner.
 3. Jede Datei im Archiv steht im Manifest und umgekehrt, ohne Doppelte.
 4. Alles wird in einen leeren Ordner entpackt, und jede Prüfsumme wird nachgerechnet.
 
@@ -65,7 +65,7 @@ Schlägt das bei einem neuen Backup fehl, wird es gelöscht.
 - Danach legt Trinity automatisch ein Sicherheits-Backup des jetzigen Stands an. Klappt das nicht, bricht die Wiederherstellung ab.
 - Dateien werden überschrieben oder neu angelegt, aber **nie gelöscht**. Was es nur in der Installation gibt, bleibt.
 - Einstellungen: zurückgespielt werden nur die Schalter, die auch das Settings-Panel setzen darf (`PANEL_SETTINGS` in `backend/main.py`), und nur mit gültigem Wert, also dieselbe Prüfung wie bei `settings_update`. Ungültige Werte (z. B. ein Programmpfad als Browser) bleiben, wie sie sind, und stehen in der Antwort unter `settings_rejected`. Alles andere bleibt unverändert: Datenschleuse, Freigaben, Anbieter, Keys, Wallet, Dashboard, freie Pfade wie `shell.quick_access` oder Modellpfade.
-- Panel-Schalter, die etwas einschalten (z. B. Web-Recherche oder eine https-Update-Adresse), kommen mit zurück. Das ist dieselbe Vertrauensstufe wie das Panel selbst, und du bestätigst die Wiederherstellung vorher.
+- Schalter, die etwas einschalten (Mikrofon, Web-Recherche, Cloud, Fernzugriff, Erweiterungen …), kommen nur als „aus“ zurück. Steht ein Schalter im Archiv auf „an“, bleibt er unverändert und steht unter `settings_rejected`: einschalten machst du im Panel selbst. Ausnahme sind reine Darstellungs-Schalter (`layout.*`, `ui.*`, `appearance.*`, Zwei-Stufen-Antwort, Streaming). Die Update-Adresse (`update.url`) kommt nie aus einem Archiv.
 - Das Gesprächsprotokoll wird nie zurückgespielt.
 - Nach dem Wiederherstellen Trinity neu starten.
 
