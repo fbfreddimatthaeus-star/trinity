@@ -1,0 +1,84 @@
+# Backup-Format (Zieldatei 27.5) — PROTOTYP 2026-11-17
+
+Trinity sichert deine Daten in eine ZIP-Datei unter `outputs/backups/`. Du erstellst, prüfst und spielst Backups im HUD zurück: **Privacy → Backup und Wiederherstellung**. Code: `backend/services/backup.py`, Tests: `backend/tests/test_backup.py`.
+
+## Dateiname
+
+`trinity-backup-JJJJMMTT-HHMMSS[-bezeichnung][-N].zip`
+
+Das Sicherheits-Backup vor einer Wiederherstellung heißt `…-vor-wiederherstellung.zip`.
+
+## Aufbau
+
+Die ZIP-Datei enthält genau einen Ordner je Bereich und die Datei `manifest.json` im Stamm.
+
+| Bereich | Inhalt im Archiv | Quelle | Wird zurückgespielt |
+|---|---|---|---|
+| `vault/` | der ganze Obsidian-Vault (Gedächtnis, Fakten, Sitzungen, Ziele, Skills, Workflow-Ergebnisse) | `memory.vault_path` | ja |
+| `memory/` | `audio_mute.json`, `builder_graph.json`, `day_cycle.json`, `fugu_router.json`, `notices.json` | `memory/` | ja |
+| `settings/` | `settings.json` ohne Geheimnisse | `config/settings.json` | nur die erlaubten Abschnitte (siehe unten) |
+| `extensions/` | alle Erweiterungen mit Definition | `extensions/` | ja |
+| `config/` | `apps.json`, `pronunciation_map.json` | `config/` | ja |
+| `interactions/` | `interactions.json` (Gesprächsprotokoll) | `logs/` | nein, nur Export und nur auf Wunsch |
+
+Ausgelassen werden in allen Bereichen die Ordner `.obsidian`, `.trash`, `.git`, `__pycache__`, Dateien mit der Endung `.tmp`, `.part` oder `.pyc`, Verknüpfungen (Symlinks, Junctions) und Dateien über 50 MB. Übersprungene Dateien stehen mit Grund im Manifest unter `skipped`.
+
+## manifest.json
+
+```json
+{
+  "format": "trinity-backup",
+  "format_version": 1,
+  "created": "2026-11-17T10:00:00+00:00",
+  "areas": ["vault", "memory", "settings", "extensions", "config"],
+  "files": [{"path": "vault/identity.md", "sha256": "…", "size": 1234}],
+  "skipped": [{"path": "vault/video.mp4", "reason": "zu groß"}]
+}
+```
+
+`files` listet jede Datei im Archiv mit ihrer SHA-256-Prüfsumme und Größe. Pfade sind relativ, mit `/` getrennt, und beginnen immer mit einem der Bereiche.
+
+## Was nie im Backup landet
+
+- API-Keys, Bot-Token, Connect-Token, Passphrasen (auch nicht verschlüsselt; 27.5 erlaubt „ausschließen“).
+- Dashboard-PIN, PIN-Salz und WebAuthn-Anmeldedaten (`dashboard.auth`).
+- Der WS-Token, die Keystore-Verweise (`keystore.secret_paths`), Wallet-Geheimnisse.
+- Modelle, Programmdateien, Arbeitsdaten des Work-Kontexts (`trinity-work`, Kontext-Trennung), Selbstentwicklungs-Zustand (`optimize_queue.json`, `versions/`).
+
+Die Einstellungen werden vor dem Packen bereinigt: jeder Schlüssel, der wie ein Geheimnis heißt (`api_key`, `token`, `secret`, `password`, `passphrase`, `pin_hash`, `pin_salt`, `credentials` …), fällt heraus. Danach durchsucht ein **Lecktest** das ganze Archiv nach den echten Geheimniswerten dieser Installation und nach typischen Key-Mustern (`sk-…`, `gsk_…`, `AIza…`, Telegram-Bot-Token). Gibt es einen Treffer, wird das Archiv verworfen. Gemeldet wird nur der Pfad, nie der Wert.
+
+## Prüfen
+
+Jedes neue Backup wird sofort probeweise geprüft. **Prüfen** im Panel macht dasselbe für ein vorhandenes Backup:
+
+1. Format und Version stimmen, das Manifest ist vollständig.
+2. Jeder Pfad ist sicher: kein `..`, kein absoluter Pfad, kein Laufwerk, kein Backslash, keine Verknüpfung, nur bekannte Bereiche.
+3. Jede Datei im Archiv steht im Manifest und umgekehrt, ohne Doppelte.
+4. Alles wird in einen leeren Ordner entpackt, und jede Prüfsumme wird nachgerechnet.
+
+Schlägt das bei einem neuen Backup fehl, wird es gelöscht.
+
+## Wiederherstellen
+
+- Nur nach Rückfrage im Panel (`confirm: true`). Ohne Bestätigung passiert nichts.
+- Vorher wird geprüft (wie oben). Ein beschädigtes oder manipuliertes Backup ändert nichts.
+- Danach legt Trinity automatisch ein Sicherheits-Backup des jetzigen Stands an. Klappt das nicht, bricht die Wiederherstellung ab.
+- Dateien werden überschrieben oder neu angelegt, aber **nie gelöscht**. Was es nur in der Installation gibt, bleibt.
+- Einstellungen: zurückgespielt werden nur `apps`, `builder`, `contacts`, `cycle`, `display`, `game_mode`, `goal_engine`, `learn`, `notices`, `presence`, `proactive`, `response`, `shell`, `shell_enabled`, `shortcuts`, `sleep`, `stt`, `tts`, `ui`, `voice_loop` und `workflows`. Sicherheitsabschnitte (Datenschleuse, Freigaben, Anbieter, Keys, Wallet, Dashboard, Updates) bleiben, wie sie sind.
+- Das Gesprächsprotokoll wird nie zurückgespielt.
+- Nach dem Wiederherstellen Trinity neu starten.
+
+## Auf eine andere Installation umziehen
+
+1. Auf dem alten Rechner ein Backup erstellen.
+2. Die ZIP-Datei auf dem neuen Rechner in `outputs/backups/` im Trinity-Ordner kopieren.
+3. Privacy-Panel öffnen: das Backup steht in der Liste. **Prüfen**, dann **Wiederherstellen**.
+4. Keys und Dashboard-PIN auf dem neuen Rechner neu eintragen.
+
+Spiel nur Backups aus eigener Quelle zurück: `apps.json` und der Abschnitt `apps` enthalten Programmpfade, die Trinity später startet.
+
+## Grenzen (PROTOTYP)
+
+- Kein Zeitplan: Trinity löscht keine alten Backups und erstellt keine von selbst. Bewahre eine Kopie an einem zweiten Ort auf (USB-Stick, anderes Laufwerk).
+- Der Wiederherstellungstest vor einer Versionsmigration (27.5) gehört in den Updater. Der ist Sicherheitskern (Regel ⑦) und noch nicht angebunden.
+- Abschalten: `backup.enabled: false` in `settings.json`.

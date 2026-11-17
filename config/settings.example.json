@@ -166,6 +166,9 @@
   "workflows": {
     "enabled": true
   },
+  "backup": {
+    "enabled": true
+  },
   "contexts": {
     "work_dir": ""
   },

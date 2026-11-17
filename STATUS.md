@@ -30,7 +30,24 @@
   - Keine Änderung an Cloud-Zugängen oder der Datenschleuse. Log-Aufbewahrung, Ablauf-Schleifen, Fugu-Training und der Wochen-Kostenbericht laufen weiter.
   - Solange Trinity angehalten ist, geht sie nicht in den Standby, weil der Leerlauf gesperrt ist.
   - Der gezielte Stopp einzelner Aufgaben existiert schon (Steuerbefehle der Presence-Schicht, Abbruch in der Aufgabenleiste).
-- **Nächster Schritt:** Schritt 3, Backup, Export und Wiederherstellung (27.5): Allowlist (Vault, `memory/`, Definitionen, Settings ohne Geheimnisse), Manifest mit sha256, Probe-Wiederherstellung in ein leeres Ziel, Lecktest.
+- **Schritt 3, Backup, Export und Wiederherstellung (27.5, PROTOTYP):**
+  - Im HUD unter **Privacy → Backup und Wiederherstellung**: Bereiche wählen (Vault, Trinity-Zustand, Einstellungen ohne Keys, Erweiterungen, App-Liste und Aussprache), Backup erstellen, prüfen, wiederherstellen. Das Gesprächsprotokoll nur auf Wunsch und nur als Export.
+  - Archiv: ZIP unter `outputs/backups/` mit `manifest.json` (Format, Version, Bereiche, sha256 und Größe je Datei, übersprungene Dateien mit Grund). Format und Grenzen: `docs/product/backup-format.md`.
+  - Keine Geheimnisse: Die Einstellungen werden bereinigt (Keys, Token, PIN, WebAuthn, Keystore-Verweise). Danach sucht ein Lecktest das ganze Archiv nach den echten Geheimniswerten (Keystore, Dashboard-PIN, WS-Token) und nach Key-Mustern. Bei einem Treffer wird das Archiv verworfen, gemeldet wird nur der Pfad.
+  - Prüfen: sichere Pfade (kein `..`, kein absoluter Pfad, kein Laufwerk, keine Verknüpfung, nur bekannte Bereiche), Manifest und Archiv deckungsgleich, Entpacken in einen leeren Ordner und Nachrechnen jeder Prüfsumme. Jedes neue Backup wird so sofort geprüft, ein fehlerhaftes gelöscht.
+  - Wiederherstellen: nur nach Rückfrage im Panel (`confirm: true`), vorher Prüfung, dann automatisch ein Sicherheits-Backup des jetzigen Stands. Dateien werden überschrieben, nie gelöscht. Aus den Einstellungen kommen nur Nutzer-Abschnitte zurück (TTS, STT, Shell, Display, Kontakte, Apps …), nie Datenschleuse, Freigaben, Anbieter, Keys, Wallet, Dashboard oder Updates. Danach lädt der Gedächtnis-Abruf neu, und Trinity bittet um einen Neustart.
+  - Code: `backend/services/backup.py` (neu), WS-Befehle `backup_list`/`backup_create`/`backup_check`/`backup_restore` in `backend/main.py`, Panel in `electron/renderer/panels.js`, Schalter `backup.enabled` in `config/settings.example.json`. Tests: `backend/tests/test_backup.py` (17, darunter Umzug A→B ohne Geheimnisse, Lecktest mit echtem Wert und mit Mustern, 9 Manipulationen wie Zip-Slip, falscher Hash und Verknüpfung) und `electron/test/panels.test.js` (1 neu).
+  - Prüfung: Backend 3569 bestanden (1 übersprungen), Electron 587/587, Dateiscan 0 Funde, Hash von `config/settings.json` und `logs/interactions.json` vorher und nachher gleich, `outputs/backups/` im echten Repo nicht angelegt (und per `.gitignore` ausgeschlossen), kein Ollama-Modell geladen.
+  - Gefundener Fehler: Ein Hintergrund-Befehl zum Einbau in `main.py` hing, weil `cat >` auf Eingabe wartete. Der Panel-Vertragstest fiel deshalb (kein Handler für `backup_create`). Neu eingebaut über ein Skript, danach grün.
+- **Annahmen (Schritt 3):**
+  - „Regelmäßig automatisiert“ (27.5) heißt hier: Probe nach jedem Erstellen. Ein Zeitplan und das Löschen alter Backups fehlen bewusst, damit nichts ungefragt Platz frisst oder verschwindet.
+  - Der Wiederherstellungstest vor einer Versionsmigration gehört in `updater.py`. Das ist Sicherheitskern (Regel ⑦), deshalb offen.
+  - Keys werden ausgeschlossen, nicht verschlüsselt mitgenommen (27.5 erlaubt beides, PE-3). Nach einem Umzug trägst du Keys und PIN neu ein.
+  - Ausgeschlossen sind auch `.obsidian` (Plugins legen dort teils Keys ab), Arbeitsdaten des Work-Kontexts (`trinity-work`, Kontext-Trennung), Selbstentwicklungs-Zustand (`optimize_queue.json`, `versions/`) und `dashboard_groups.json` (Code-Zuordnung, kein Nutzerinhalt).
+  - `apps.json` und der Abschnitt `apps` werden zurückgespielt, weil es deine App-Pfade sind. Deshalb nur Backups aus eigener Quelle zurückspielen (steht im Panel und in der Doku).
+  - Backup und Wiederherstellen sind beim Kill Switch nicht gesperrt: sie sichern Daten, statt Arbeit zu starten.
+  - Fremdes Backup: die ZIP-Datei in `outputs/backups/` kopieren, dann steht sie in der Liste. Kein Datei-Dialog, damit das Backend keine frei wählbaren Pfade liest.
+- **Nächster Schritt:** Schritt 4, Memory Explorer (27.2): Kategorien, Suche, Herkunft und Datum, Fakten bearbeiten, Löschen nur nach Bestätigung, `identity.md` nur lesen.
 
 ## Stand 2026-11-17, dritter Auftrag (alle Ollama-Modelle laden und zuweisen, CLAUDE.md)
 

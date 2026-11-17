@@ -57,6 +57,7 @@ from backend.services import attachments as file_attachments
 from backend.services import audio_mute, card_pay, crypto_pay, day_cycle, provider_tests, sleep_review, wallet_panel
 from backend.services import notice_store
 from backend.services import workflows
+from backend.services import backup as backup_service
 from backend.services import contacts_service
 from backend.services import payments as payments_service
 from backend.services.colibri_service import ColibriService
@@ -347,6 +348,11 @@ PANEL_WS_HANDLERS = {
     "notices_prefs_set": "_ws_notices_prefs_set",
     "privacy_get": "_ws_privacy_get",     # 2026-11-13 (Anhang E.1): Privacy-Panel, nur lesen
     "privacy_open_doc": "_ws_privacy_open_doc",
+    # 2026-11-17 (Zieldatei 27.5): Backup, Export und Wiederherstellung im Privacy-Panel — PROTOTYP
+    "backup_list": "_ws_backup_list",
+    "backup_create": "_ws_backup_create",
+    "backup_check": "_ws_backup_check",
+    "backup_restore": "_ws_backup_restore",
     "providers_get": "_ws_providers_get",
     "providers_reload": "_ws_providers_reload",
     "provider_test": "_ws_provider_test",
@@ -840,6 +846,12 @@ class TrinityCore:
             on_change=lambda: self.broadcast(self._workflows_message()),
             log_fn=self_optimize.log_event,
             research_enabled=lambda: bool(getattr(self.web_research_agent, "enabled", False)),
+        )
+        # Zieldatei 27.5 (PROTOTYP 2026-11-17): Allowlist-Backup ohne Geheimnisse, Probe nach jedem Erstellen.
+        self.backup = backup_service.BackupService(
+            config_module.PROJECT_ROOT, self.memory.vault_path, settings_path=Path(config_module.SETTINGS_PATH),
+            secrets_fn=self._backup_secrets, refresh_fn=self._after_backup_restore,
+            enabled=bool(cfg_get(settings, "backup.enabled", True)),
         )
         if self.presence.enabled:
             self.learn_agent.task_manager = self.task_manager
@@ -4081,6 +4093,54 @@ class TrinityCore:
         doc = config_module.PROJECT_ROOT / "DATENSCHUTZ.md"
         ok = doc.is_file() and await self._in_executor(self.control_service.open_file, str(doc))
         await self._reply(ws, {"type": "privacy_doc_opened", "ok": bool(ok)})
+
+    # --- Backup, Export und Wiederherstellung (Zieldatei 27.5, PROTOTYP 2026-11-17) --------------
+    def _backup_secrets(self) -> list[str]:
+        """Echte Geheimniswerte für den Lecktest des Backups — sie selbst landen nie im Archiv."""
+        values = [cfg_get(self.settings, path) for path in keystore.secret_paths(self.settings)]
+        auth = cfg_get(self.settings, "dashboard.auth", {}) or {}
+        values += [auth.get("pin_hash"), auth.get("pin_salt")]
+        try:
+            values.append(ws_token_path().read_text(encoding="utf-8").strip())
+        except OSError:
+            pass
+        return [v for v in values if isinstance(v, str)]
+
+    def _after_backup_restore(self) -> None:
+        recall = getattr(self.memory, "long_term", None)
+        if recall is not None and hasattr(recall, "refresh_soon"):
+            recall.refresh_soon()
+
+    def _backup_state(self) -> dict:
+        return {"enabled": bool(self.backup.enabled), "backups": self.backup.list(), "folder": str(self.backup.out_dir)}
+
+    async def _ws_backup_list(self, ws, data) -> None:
+        await self._reply(ws, {"type": "backup_list", **await self._in_executor(self._backup_state)})
+
+    async def _backup_action(self, ws, action: str, fn, *args) -> None:
+        """Backup und Wiederherstellen bleiben auch beim Kill Switch erlaubt: sie sichern Daten, statt Arbeit zu starten."""
+        if not self.backup.enabled:
+            result = {"ok": False, "error": "Backup ist ausgeschaltet (backup.enabled)."}
+        else:
+            try:
+                result = await self._in_executor(fn, *args)
+            except Exception as exc:  # noqa: BLE001 — Panel bekommt eine Meldung statt eines toten Knopfs
+                logger.exception("Backup %s fehlgeschlagen", action)
+                result = {"ok": False, "error": f"Backup-Fehler: {type(exc).__name__}"}
+        state = await self._in_executor(self._backup_state)
+        await self._reply(ws, {"type": "backup_result", "action": action, **result, **state})
+
+    async def _ws_backup_create(self, ws, data) -> None:
+        areas = data.get("areas") if isinstance(data.get("areas"), list) else None
+        await self._backup_action(ws, "create", self.backup.create, areas, data.get("interactions") is True)
+
+    async def _ws_backup_check(self, ws, data) -> None:
+        await self._backup_action(ws, "check", self.backup.check, str(data.get("name") or ""))
+
+    async def _ws_backup_restore(self, ws, data) -> None:
+        areas = data.get("areas") if isinstance(data.get("areas"), list) else None
+        await self._backup_action(ws, "restore", self.backup.restore, str(data.get("name") or ""), areas,
+                                  data.get("confirm") is True)
 
     # --- Models / Cloud-Provider (Aufgabe 2) ------------------------------
     def _providers_info(self) -> dict:

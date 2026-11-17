@@ -102,6 +102,21 @@ describe("Panels — Sicherheits- und Stil-Disziplin", () => {
     assert.match(privacy, /type: "privacy_open_doc"/);
     assert.ok(!/settings_update|switchInput/.test(privacy), "Privacy ändert nichts");
   });
+
+  it("Backup im Privacy-Panel (27.5): Liste beim Öffnen, Wiederherstellen nur nach Rückfrage und mit confirm", () => {
+    const src = panelSources["renderer/panels.js"];
+    const privacy = src.slice(src.indexOf('register("privacy"'), src.indexOf("function register(id, def)"));
+    assert.match(privacy, /messages: \["privacy_info", "backup_list", "backup_result"\]/);
+    assert.match(privacy, /type: "backup_list"/);
+    assert.match(privacy, /type: "backup_create"/);
+    assert.match(privacy, /type: "backup_check"/);
+    const restore = privacy.slice(privacy.indexOf('text: "Wiederherstellen"'));
+    assert.ok(restore.indexOf("window.confirm(") < restore.indexOf('type: "backup_restore"'), "erst fragen, dann senden");
+    assert.match(restore, /type: "backup_restore", name: b\.name, areas, confirm: true/);
+    // Bereiche im Panel = Bereiche im Backend (27.5: einzelne Bereiche gezielt sichern und wiederherstellen)
+    const ids = [...privacy.matchAll(/\["(\w+)", "[^"]+"\]/g)].map((m) => m[1]);
+    assert.deepEqual(ids, ["vault", "memory", "settings", "extensions", "config"]);
+  });
 });
 
 describe("Panels — WebSocket-Vertrag { type: \"feature_name\", ... }", () => {

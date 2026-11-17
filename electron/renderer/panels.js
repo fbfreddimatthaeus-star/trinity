@@ -769,19 +769,36 @@
 
     // ================================================================
     // Privacy — was lokal bleibt, was hinausgehen darf (Zieldatei Anhang E.1, 2026-11-13).
-    // Nur lesen: die Regeln stehen in der Datenschleuse (Sicherheitskern), Schalter in Settings/Models.
+    // Regeln nur lesen: sie stehen in der Datenschleuse (Sicherheitskern), Schalter in Settings/Models.
+    // Dazu Backup, Export und Wiederherstellung (Zieldatei 27.5, PROTOTYP 2026-11-17) — ändert keine Einstellung direkt.
     // ================================================================
     let privacyRefs = null;
     register("privacy", {
       title: "Privacy",
       subtitle: "Was lokal bleibt und was den Rechner verlassen darf",
-      messages: ["privacy_info"],
+      messages: ["privacy_info", "backup_list", "backup_result"],
       open(ctx) {
         const mode = h("div", { class: "sp-list" });
         const classes = h("ul", { class: "sp-list" });
         const local = h("ul", { class: "sp-list" });
         const outbound = h("ul", { class: "sp-list" });
-        privacyRefs = { mode, classes, local, outbound };
+        const backups = h("ul", { class: "sp-list" });
+        const backupStatus = h("div", { class: "sp-status" });
+        const backupFolder = h("p", { class: "sp-muted sp-small" });
+        const withLog = h("input", { type: "checkbox", attrs: { "aria-label": "Gesprächsprotokoll einschließen" } });
+        // Bereiche wie backend/services/backup.py DEFAULT_AREAS — gelten fürs Erstellen und fürs Wiederherstellen
+        const areaBoxes = [["vault", "Vault (Gedächtnis, Ziele, Skills)"], ["memory", "Trinity-Zustand"], ["settings", "Einstellungen ohne Keys"],
+          ["extensions", "Erweiterungen"], ["config", "App-Liste und Aussprache"]].map(([id, label]) => {
+          const box = h("input", { type: "checkbox", attrs: { "aria-label": label } });
+          box.checked = true;
+          return { id, box, el: h("label", { class: "sp-row" }, [box, h("span", { text: label })]) };
+        });
+        const chosenAreas = () => areaBoxes.filter((a) => a.box.checked).map((a) => a.id);
+        privacyRefs = { mode, classes, local, outbound, backups, backupStatus, backupFolder, chosenAreas };
+        const createBtn = h("button", { class: "sp-btn", type: "button", text: "Backup erstellen", on: { click: () => {
+          status(backupStatus, "Erstelle Backup …");
+          ctx.send({ type: "backup_create", areas: chosenAreas(), interactions: withLog.checked });
+        } } });
         mode.appendChild(h("div", { class: "sp-muted", text: "Lade …" }));
         ctx.body.append(
           section("Betriebsmodell", [mode], h("button", { class: "sp-btn", type: "button", text: "Aktualisieren", on: { click: () => ctx.send({ type: "privacy_get" }) } })),
@@ -796,13 +813,52 @@
           ]),
           section("Datenschutzhinweis", [
             h("button", { class: "sp-btn", type: "button", text: "DATENSCHUTZ.md öffnen", on: { click: () => ctx.send({ type: "privacy_open_doc" }) } }),
-          ])
+          ]),
+          section("Backup und Wiederherstellung", [
+            h("p", { class: "sp-muted sp-small", text: "Sichert Vault, Gedächtnis, Erweiterungen und Einstellungen — ohne Keys, PIN und Freigaben. Jedes Backup wird nach dem Erstellen probeweise entpackt und geprüft." }),
+            h("div", { class: "sp-list" }, areaBoxes.map((a) => a.el)),
+            h("label", { class: "sp-row" }, [withLog, h("span", { text: "Gesprächsprotokoll einschließen (nur Export, wird nicht zurückgespielt)" })]),
+            backupStatus,
+            backups,
+            backupFolder,
+          ], createBtn)
         );
         ctx.send({ type: "privacy_get" });
+        ctx.send({ type: "backup_list" });
       },
       onMessage(data, ctx) {
         if (!ctx.isOpen("privacy") || !privacyRefs) return;
         const r = privacyRefs;
+        if (data.type === "backup_list" || data.type === "backup_result") {
+          if (data.type === "backup_result") {
+            const text = data.ok
+              ? { create: `Backup erstellt: ${data.name} (${data.files} Dateien${(data.skipped || []).length ? `, ${data.skipped.length} übersprungen: ${data.skipped.map((s) => `${s.path} (${s.reason})`).slice(0, 3).join(", ")}` : ""}).`, check: `Backup in Ordnung (${data.files} Dateien).`, restore: `Wiederhergestellt: ${(data.areas || []).join(", ")}. Sicherung vorher: ${data.safety_backup}. Bitte Trinity neu starten.` }[data.action] || "Erledigt."
+              : (data.error || (data.problems || []).join(" · ") || "Fehlgeschlagen.");
+            status(r.backupStatus, text, data.ok ? "ok" : "err");
+          }
+          if (data.enabled === false) status(r.backupStatus, "Backup ist ausgeschaltet (backup.enabled).", "err");
+          r.backupFolder.textContent = data.folder ? `Ordner: ${data.folder} — ein Backup von einem anderen Rechner hier hineinkopieren, dann erscheint es in der Liste. Bewahre eine Kopie an einem zweiten Ort auf.` : "";
+          clear(r.backups);
+          if (!(data.backups || []).length) r.backups.appendChild(h("li", { class: "sp-muted", text: "Noch kein Backup." }));
+          for (const b of data.backups || []) {
+            r.backups.appendChild(h("li", { class: "sp-row between" }, [
+              h("span", { class: "sp-mono sp-small", text: `${b.name} · ${Math.max(1, Math.round((b.size || 0) / 1024))} KB · ${formatDate(b.created)}` }),
+              h("span", {}, [
+                h("button", { class: "sp-btn", type: "button", text: "Prüfen", on: { click: () => {
+                  status(r.backupStatus, "Prüfe …");
+                  ctx.send({ type: "backup_check", name: b.name });
+                } } }),
+                h("button", { class: "sp-btn", type: "button", text: "Wiederherstellen", on: { click: () => {
+                  const areas = r.chosenAreas();
+                  if (!window.confirm(`${b.name} wiederherstellen (${areas.join(", ")})? Vorher wird automatisch ein Backup des jetzigen Stands angelegt. Dateien werden überschrieben, aber nichts gelöscht; Keys, PIN und Freigaben bleiben unverändert.`)) return;
+                  status(r.backupStatus, "Stelle wieder her …");
+                  ctx.send({ type: "backup_restore", name: b.name, areas, confirm: true });
+                } } }),
+              ]),
+            ]));
+          }
+          return;
+        }
         const row = (label, value, kind) => h("li", { class: "sp-row between" }, [h("span", { text: label }), kind === undefined ? h("span", { class: "sp-muted", text: value }) : badge(value, kind)]);
         clear(r.mode);
         const local = data.operating_mode === "local";

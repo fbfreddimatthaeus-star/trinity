@@ -225,6 +225,7 @@ Führe die Datei per **Doppelklick** aus, oder tippe `.\install.bat` (mit Punkt 
 ## Datenschutz und Lizenzen
 
 - **`DATENSCHUTZ.md`** sagt, welche Daten auf deinem PC liegen und was wann an wen geht. Es ist ein Entwurf, noch nicht rechtlich geprüft.
+- **Backup:** Unter **Privacy → Backup und Wiederherstellung** sicherst du Vault, Gedächtnis, Erweiterungen und Einstellungen in eine ZIP-Datei (ohne Keys und PIN), prüfst sie und spielst sie zurück, auch auf einem anderen Rechner. Format und Grenzen: `docs/product/backup-format.md`.
 - **`THIRD_PARTY_NOTICES.md`** listet die Lizenzen aller mitgelieferten Pakete, Modelle und Schriften.
 - Die Lizenz von Trinity selbst ist noch nicht festgelegt.
 
