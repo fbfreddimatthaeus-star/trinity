@@ -305,3 +305,45 @@ describe("Anhang E.1 — Audio-Mute: zwei getrennte Tasten (Nutzer-Entscheidung 
     assert.ok(!/onMic/.test(appSrc), "die Mikrofon-Taste startet keine Aufnahme mehr (Win+J bleibt)");
   });
 });
+
+describe("Zieldatei 30.6 — globaler Kill Switch: Knopf „Alles stoppen“", () => {
+  function hudWithHalt(onHalt) {
+    const attrs = {};
+    const handlers = {};
+    const btn = { attrs, title: "", setAttribute(n, v) { attrs[n] = v; }, addEventListener(t, fn) { handlers[t] = fn; },
+      click() { handlers.click?.(); } };
+    const doc = {
+      getElementById: (id) => (id === "halt-btn" ? btn : null),
+      querySelector: () => null, querySelectorAll: () => [], addEventListener() {}, createElement: () => ({}),
+    };
+    return { hud: Hud.create(doc, { noTimers: true, onHalt }), btn };
+  }
+
+  it("Markup: Knopf mit aria-pressed und Namen, gedrückt in Gefahrenfarbe", () => {
+    assert.match(html, /<button id="halt-btn" type="button" aria-pressed="false" aria-label="Alles stoppen"/);
+    assert.match(html, /#halt-btn\[aria-pressed="true"\]/);
+  });
+
+  it("Klick fragt das Backend, der Knopf zeigt erst den bestätigten Zustand", () => {
+    const calls = [];
+    const { hud, btn } = hudWithHalt((halted) => calls.push(halted));
+    assert.equal(btn.attrs["aria-pressed"], "false");
+    btn.click();
+    assert.deepEqual(calls, [true]);
+    assert.equal(btn.attrs["aria-pressed"], "false", "ohne halt_state bleibt der Knopf, wie er war");
+    hud.setHalt({ type: "halt_state", halted: true });
+    assert.equal(btn.attrs["aria-pressed"], "true");
+    assert.equal(btn.attrs["aria-label"], "Weitermachen");
+    btn.click();
+    assert.deepEqual(calls, [true, false]);
+    hud.setHalt({});                 // ohne Angabe bleibt der Zustand
+    assert.equal(btn.attrs["aria-pressed"], "true");
+    hud.setHalt({ halted: false });
+    assert.equal(btn.attrs["aria-label"], "Alles stoppen");
+  });
+
+  it("app.js schickt stop_all/resume_all und reicht halt_state an den HUD", () => {
+    assert.match(appSrc, /onHalt: \(halted\) => send\(\{ type: halted \? "stop_all" : "resume_all" \}\)/);
+    assert.match(appSrc, /data\.type === "halt_state"\) \{\s*hud\?\.setHalt\(data\);/);
+  });
+});

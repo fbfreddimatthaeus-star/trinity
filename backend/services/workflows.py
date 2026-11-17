@@ -92,6 +92,8 @@ class WorkflowService:
         context = normalize_context(context)
         if not self.enabled:
             raise ValueError("Workflows sind ausgeschaltet (workflows.enabled).")
+        if getattr(self.tasks, "halted", False):            # Zieldatei 30.6 (Kill Switch)
+            raise ValueError("Ich bin gerade angehalten. Sag „weiter“, dann starte ich wieder Arbeit im Hintergrund.")
         if not topic:
             raise ValueError("Wozu soll ich recherchieren?")
         if not self.research_enabled():

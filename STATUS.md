@@ -15,7 +15,22 @@
 - **Annahmen:**
   - Enterprise (29), Government (26.2) und das Lizenzmodell (32) bekommen keinen Code. Personal kommt zuerst (26.1), die Lizenz ist offen (PE-1).
   - Neue Funktionen dieses Auftrags tragen PROTOTYP, bis alle sieben Punkte aus 33.5 belegt sind.
-- **Nächster Schritt:** Schritt 2, globaler Kill Switch: Knopf „Alles stoppen“ und Befehl. Er stoppt Aufgaben, Workflows, Lernsitzungen und Sprache und sperrt neue Hintergrundarbeit bis „Weiter“.
+- **Schritt 2, globaler Kill Switch (30.6, PROTOTYP):**
+  - Auslöser: „Stopp alles“, „Brich alles ab“, „Not-Aus“, „stop everything“ per Sprache, Chat oder Telegram, dazu der Knopf „Alles stoppen“ im HUD neben dem Senden-Knopf. Aufheben mit „weiter“ oder einem zweiten Klick.
+  - Wirkung: Laufende Aufgaben, Workflows, Lernsitzungen, Code-Sitzungen und das Sprechen brechen ab. Offene Rückfragen der Code-Sitzung gelten als „nein“. Ziel-Prüfungen, Fugu-Vergleiche, Selbstentwicklung, Trainingslager, Codebase-Lernen und proaktive Meldungen starten nicht.
+  - Erlaubt bleiben Gespräch, Merken, Wetter, Briefing, Builder, Bühne und Windows-Befehle. Alles andere (auch Intents aus Erweiterungen) antwortet „Ich bin gerade angehalten. Sag „weiter“, dann mache ich das.“ Das ist eine Erlaubt-Liste, keine Sperrliste.
+  - Code: `TaskManager.halt()`/`release()`, `halt_command()` in `presence_service.py`, `stop_all()`/`resume_all()` und die Sperren in `backend/main.py`, `workflows.start_research`, Knopf in `index.html`/`hud-layout.js`/`app.js`. Tests: `backend/tests/test_kill_switch.py` (20) und `electron/test/hud-layout.test.js` (3 neu).
+  - Prüfung: Backend 3552 bestanden (1 übersprungen), Electron 586, Dateiscan 0 Funde, Hash von `config/settings.json` und `logs/interactions.json` unverändert, Ollama lief nicht.
+  - Gefundener Fehler: Drei bestehende Tests rufen Kern-Methoden mit einem Ersatzobjekt ohne TaskManager auf. Die Prüfung läuft jetzt über `_halted(core)` mit getattr.
+- **Annahmen (Schritt 2):**
+  - Der Haltezustand gilt nur zur Laufzeit. Ein Neustart ist ohnehin ein sicherer Zustand.
+  - Nicht abbrechbare Aufgaben (Trainingslager, Datei-Analyse, Indexierung) laufen zu Ende. Trinity nennt sie in der Antwort.
+  - „weiter“ hebt nur den Haltezustand auf. Abgebrochene Aufgaben starten nicht neu.
+  - Entscheidungen im Panel (Zahlungsfreigabe, Telegram-Genehmigungen) bleiben Nutzerentscheidungen und sind nicht gesperrt. Wallet-Befehle per Sprache oder Chat sind gesperrt.
+  - Keine Änderung an Cloud-Zugängen oder der Datenschleuse. Log-Aufbewahrung, Ablauf-Schleifen, Fugu-Training und der Wochen-Kostenbericht laufen weiter.
+  - Solange Trinity angehalten ist, geht sie nicht in den Standby, weil der Leerlauf gesperrt ist.
+  - Der gezielte Stopp einzelner Aufgaben existiert schon (Steuerbefehle der Presence-Schicht, Abbruch in der Aufgabenleiste).
+- **Nächster Schritt:** Schritt 3, Backup, Export und Wiederherstellung (27.5): Allowlist (Vault, `memory/`, Definitionen, Settings ohne Geheimnisse), Manifest mit sha256, Probe-Wiederherstellung in ein leeres Ziel, Lecktest.
 
 ## Stand 2026-11-17, dritter Auftrag (alle Ollama-Modelle laden und zuweisen, CLAUDE.md)
 

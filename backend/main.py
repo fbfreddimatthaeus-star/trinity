@@ -77,7 +77,7 @@ from backend.services.local_llm_service import LocalLLMError, LocalLLMService, m
 from backend.services.logger import setup_logging
 from backend.services.memory_service import MemoryService, asks_about_the_user
 from backend.services.model_router import ModelRouter, interactive_turn
-from backend.services.presence_service import PresenceService
+from backend.services.presence_service import PresenceService, halt_command
 from backend.services.proactive_agent import ProactiveAgent
 from backend.services.projection_service import ProjectionService
 from backend.services.projection_service import problem_text as projection_problem
@@ -178,6 +178,17 @@ def _cut_foreign_script(question: str, answer: str) -> str:
 
 # Live-Test 2026-10-27: Windows-Stichwort ohne Ziel im Satz -> Gespräch statt „kann ich nicht ausführen“
 WINDOWS_NO_TARGET_REPLIES = frozenset({WINDOWS_NO_TARGET, user_messages.to_english(WINDOWS_NO_TARGET)})
+
+# Zieldatei 30.6 (globaler Kill Switch, 2026-11-17): solange Trinity angehalten ist, laufen nur noch Gespräch und
+# direkte, sofortige Befehle. Alles, was Arbeit im Hintergrund, einen Agenten oder Geld bewegt (auch Intents, die eine
+# Erweiterung ergänzt hat), wartet bis „weiter“ — darum eine Erlaubt-Liste statt einer Sperrliste.
+HALT_ALLOWED_INTENTS = frozenset({"chat", "remember", "weather", "briefing", "builder", "stage", "windows"})
+
+
+def _halted(core) -> bool:
+    """Kill Switch aktiv? Über getattr, weil Tests und frühe Startphasen den Kern ohne TaskManager aufrufen."""
+    return bool(getattr(getattr(core, "task_manager", None), "halted", False))
+
 
 # Beta 3.2/3.3: diese Felder darf eine Trinity-`message` zusätzlich zum Text tragen (Beschriftung
 # unter der Antwort, siehe TrinityCore._answer_meta) — alles andere wird nie mitgesendet.
@@ -2419,6 +2430,12 @@ class TrinityCore:
         self._note_missing_voice(turn_language)
         # 2026-10-31 (Presence-Schicht): „Stopp“, „Pause“, „Weiter“, „Wie weit bist du?“ — nur solange Aufgaben
         # im Hintergrund laufen; sonst nimmt jeder Satz den Weg wie bisher
+        halt = halt_command(text, _halted(self))
+        if halt is not None:
+            # Zieldatei 30.6 (Kill Switch): „Stopp alles“ / „Not-Aus“ immer, „weiter“ nur solange angehalten
+            source = "voice" if speak else "chat"
+            reply = self.stop_all(source) if halt == "stop" else self.resume_all(source)
+            return self._finish_control_turn(text, {"text": reply, "action": "halt" if halt == "stop" else "release"}, speak)
         control = self._task_control(text, turn_language)
         if control is not None:
             return self._finish_control_turn(text, control, speak)
@@ -2448,6 +2465,8 @@ class TrinityCore:
             if self._reply_language(text) == language.ENGLISH:
                 reply = user_messages.to_english(user_messages.SELF_DEV_DISABLED)
             intent, outcome = "self_dev_off", {"chat": reply, "speech": reply, "action": None, "image": None, "stage": None}
+        elif self._halt_blocks(intent):
+            intent, outcome = "halted", self._halted_outcome(text)
         elif intent != "chat":
             # 2026-10-31: was spürbar dauert (Recherche, Code, Bild, Bildschirm, Projektion), läuft als Aufgabe im
             # TaskManager — kommt das Ergebnis schnell, steht es wie bisher in dieser Antwort, sonst sagt Trinity
@@ -2471,6 +2490,8 @@ class TrinityCore:
                 intent, routed_text = skill_outcome["route"]
                 if junior.blocked_intent(self.settings, intent):
                     intent, outcome = "junior_blocked", self._junior_blocked_outcome(text)
+                elif self._halt_blocks(intent):
+                    intent, outcome = "halted", self._halted_outcome(text)
                 else:
                     outcome = (self._maybe_delegate(routed_text, intent, speak)
                                or self._handle_orchestrated_intent(routed_text, intent))
@@ -2789,6 +2810,16 @@ class TrinityCore:
 
     def _junior_blocked_outcome(self, text: str) -> dict:
         reply = junior.BLOCKED_REPLY_EN if self._reply_language(text) == language.ENGLISH else junior.BLOCKED_REPLY
+        return {"chat": reply, "speech": reply, "action": None, "image": None, "stage": None}
+
+    def _halt_blocks(self, intent: str) -> bool:
+        return _halted(self) and intent not in HALT_ALLOWED_INTENTS
+
+    def _halted_outcome(self, text: str) -> dict:
+        if self._reply_language(text) == language.ENGLISH:
+            reply = "I'm stopped right now. Say “resume” and I'll take that on."
+        else:
+            reply = "Ich bin gerade angehalten. Sag „weiter“, dann mache ich das."
         return {"chat": reply, "speech": reply, "action": None, "image": None, "stage": None}
 
     def _start_self_dev_task(self, wish: str | None = None) -> None:
@@ -3194,6 +3225,8 @@ class TrinityCore:
         zusätzlicher `message`-Broadcast (gleiches Muster wie
         self_dev_orchestrator._request_approval()), damit die Nachricht auch
         dort erscheint, wo `app.js` tatsächlich hinschaut."""
+        if _halted(self):
+            return                       # 30.6 Kill Switch: angehalten heißt auch still
         message = self.proactive_agent.maybe_get_message()
         if message:
             logger.info("Proaktive Nachricht: %s", message)
@@ -3509,6 +3542,53 @@ class TrinityCore:
         if event is not None:
             event.set()
 
+    # ------------------------------------------------------------------
+    # Globaler Kill Switch (Zieldatei 30.6, PROTOTYP 2026-11-17)
+    # ------------------------------------------------------------------
+    def halt_message(self) -> dict:
+        return {"type": "halt_state", "halted": self.task_manager.halted}
+
+    def stop_all(self, source: str) -> str:
+        """„Alles stoppen“: bricht jede abbrechbare Aufgabe ab, verwirft wartende Lern- und Fugu-Aufträge, beendet
+        offene Code-Aufträge und das Sprechen und sperrt neue Hintergrundarbeit bis resume_all(). Gilt nur zur
+        Laufzeit — nach einem Neustart ist Trinity ohnehin in einem sicheren Zustand."""
+        result = self.task_manager.halt()
+        for agent in (getattr(self, "learn_agent", None), getattr(self, "fugu", None)):
+            if agent is not None and hasattr(agent, "pending"):
+                agent.pending = None
+        learn = getattr(self, "learn_agent", None)
+        if learn is not None and getattr(learn, "task_manager", None) is None:
+            learn.cancel_session()          # ohne Presence-Schicht läuft das Lernen nicht im TaskManager
+        for session in list(getattr(self, "_code_sessions", {}).values()):
+            session.cancel.set()
+        for pending in list(getattr(self, "_code_pending", {}).values()):
+            pending[0].set()                # offene Rückfragen = nein
+        self.stop_speech()
+        still = [status.description for task_id in result["still_running"]
+                 if (status := self.task_manager.get_status(task_id)) is not None]
+        logger.warning("Kill Switch (%s): %d abgebrochen, %d laufen zu Ende", source, len(result["cancelled"]), len(still))
+        self_optimize.log_event("kill_switch", action="stop", source=source, cancelled=len(result["cancelled"]),
+                                still_running=len(still))
+        self.log_event("kill-switch", "Alles gestoppt", level="warning")
+        self.broadcast(self.halt_message())
+        self.broadcast(self._task_update_message())
+        if self.orchestrator.turn_language == language.ENGLISH:
+            reply = "Okay, everything stopped. I won't start any background work until you say “resume”."
+            return reply + (f" Still finishing: {', '.join(still)}." if still else "")
+        reply = "Okay, alles gestoppt. Neue Arbeit im Hintergrund starte ich erst wieder, wenn du „weiter“ sagst."
+        return reply + (f" Noch zu Ende läuft: {', '.join(still)}." if still else "")
+
+    def resume_all(self, source: str) -> str:
+        was_halted = self.task_manager.release()
+        if was_halted:
+            logger.info("Kill Switch aufgehoben (%s)", source)
+            self_optimize.log_event("kill_switch", action="resume", source=source)
+            self.log_event("kill-switch", "Weiter nach Kill Switch")
+            self.broadcast(self.halt_message())
+        if self.orchestrator.turn_language == language.ENGLISH:
+            return "Okay, I'm back. I'll take new tasks again."
+        return "Okay, ich mache weiter. Neue Aufträge nehme ich wieder an."
+
     def _manual_wake_cycle(self) -> None:
         """Einmaliger Zyklus nach Win+J/Wake-Word. Ohne Mikrofon (und ohne
         laufenden Voice Loop, der es sonst meldet) darf Win+J nicht stumm
@@ -3594,6 +3674,7 @@ class TrinityCore:
             # Systemmeldungen nachgeliefert (Ollama down, Modell fehlt, ...).
             await self._send_snapshot(ws)
             await self._reply(ws, self.mute_message())   # E.1: Mikro-/Stimm-Taste zeigen den echten Zustand
+            await self._reply(ws, self.halt_message())   # 30.6: Knopf „Alles stoppen“ zeigt den echten Zustand
             # Beta 2.1: beim allerersten HUD-Start die Begrüßung samt Übersicht.
             await self._send_onboarding(ws)
             # Dashboard-Redesign (2026-09-22): Core-Ansicht braucht Sternensystem
@@ -3650,6 +3731,11 @@ class TrinityCore:
             self.set_mute(str(data.get("channel") or ""), data.get("muted") is True)
         elif msg_type == "stop_speech":
             self.stop_speech()
+        elif msg_type in ("stop_all", "resume_all"):
+            # 30.6 Kill Switch: Knopf „Alles stoppen“ im HUD — der Zustand kommt per halt_state an alle Fenster
+            fn = self.stop_all if msg_type == "stop_all" else self.resume_all
+            reply = await self._in_executor(fn, "hud")
+            await self._reply(ws, {"type": "message", "role": "trinity", "text": reply})
         elif msg_type == "text":
             # Text-Eingabe direkt vom Electron-UI (z.B. Debug/Tastatur-Fallback). Seit 2026-10-27 optional mit
             # angehängten Dateien: `attachments: [{name, size, data (Base64)}]`, siehe attachments.py.
@@ -4793,6 +4879,10 @@ class TrinityCore:
             await self._reply(ws, {"type": "code_done", "session": session_id, "ok": False,
                                    "error": "Coding im Terminal ist ausgeschaltet (code_agent.enabled)."})
             return
+        if _halted(self):                                   # 30.6 Kill Switch
+            await self._reply(ws, {"type": "code_done", "session": session_id, "ok": False,
+                                   "error": self._halted_outcome(task)["chat"]})
+            return
         try:
             session = self._code_sessions.get(key)
             if session is None or str(session.root) != str(Path(str(data.get("cwd") or "")).resolve()):
@@ -5040,6 +5130,9 @@ class TrinityCore:
                    if isinstance(raw_sources, list) else None)
         mode = data.get("mode") if isinstance(data.get("mode"), str) else "settings"
         result_type = data.get("result_type") if isinstance(data.get("result_type"), str) else "summary"
+        if _halted(self):                                   # 30.6 Kill Switch
+            await self._reply(ws, {"type": "learn_started", "ok": False, "message": self._halted_outcome(topic)["chat"]})
+            return
         result = await self.learn_agent.start_learning_session(topic[:200], minutes, depth, sources, mode, result_type)
         await self._reply(ws, {"type": "learn_started", **result})
         if result.get("ok"):
@@ -5202,6 +5295,8 @@ class TrinityCore:
         Interaktion `min_idle_minutes` her ist."""
         if self._game_mode_active.is_set() or self.state not in ("idle", "listening"):
             return False
+        if _halted(self):
+            return False                 # 30.6 Kill Switch: keine Leerlauf-Arbeit (Ziele, Fugu, Schlaf) bis „weiter“
         session = getattr(self.learn_agent, "session", None)
         if session is not None and session.to_public().get("active"):
             return False
@@ -5611,6 +5706,9 @@ class TrinityCore:
         `wait=True` (2026-10-31, Aufgabe im TaskManager): die Pipeline läuft in DIESEM Thread statt in einem
         eigenen — so zeigt die Aufgabe ihren Stand bis zur Genehmigungsanfrage und kann dazwischen pausieren oder
         abgebrochen werden (TaskCancelled geht nach oben durch)."""
+        if _halted(self):
+            logger.info("trigger_self_dev_cycle: Kill Switch aktiv — kein Zyklus")
+            return
         if wish:
             self._build_wished_extension(wish, wait)
             return
@@ -5679,6 +5777,9 @@ class TrinityCore:
 
         if not self.challenge.enabled:
             self._report_to_user(user_messages.CHALLENGE_DISABLED)
+            return
+        if _halted(self):
+            logger.info("trigger_challenge_cycle: Kill Switch aktiv — kein Lauf")
             return
         in_task = current_task_id() is not None
         if in_task:
@@ -6206,7 +6307,8 @@ async def _rag_learning_loop(core: TrinityCore) -> None:
     loop = asyncio.get_running_loop()
     while True:
         try:
-            if core.codebase_learner.due() and core.cycle.background_allowed():   # 11.6: nicht im Standby
+            if (core.codebase_learner.due() and core.cycle.background_allowed()   # 11.6: nicht im Standby
+                    and not _halted(core)):                            # 30.6: nicht angehalten
                 result = await loop.run_in_executor(None, core.codebase_learner.run_learning_cycle)
                 core.learning_status = result
                 core.broadcast({"type": "learning_status", **result})

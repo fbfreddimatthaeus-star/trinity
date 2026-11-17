@@ -29,6 +29,11 @@
       { label: "Stimme einschalten", title: "Stimme stumm: Antworten nur als Text. Klicken schaltet die Stimme wieder ein." },
     ],
   };
+  // Zieldatei 30.6 Kill Switch — [läuft, angehalten]
+  const HALT_TEXT = [
+    { label: "Alles stoppen", title: "Alles stoppen: bricht Aufgaben, Workflows, Lernsitzungen und das Sprechen ab und startet nichts Neues im Hintergrund, bis du wieder klickst oder „weiter“ sagst." },
+    { label: "Weitermachen", title: "Trinity ist angehalten: keine neue Arbeit im Hintergrund. Klicken oder „weiter“ sagen hebt das auf." },
+  ];
 
   function stateText(state) {
     return STATE_TEXT[state] || STATE_TEXT.idle;
@@ -246,6 +251,19 @@
       muteButtons[channel]?.addEventListener("click", () => opts.onMute?.(channel, !mute[channel]));
     }
     setMute();
+    // Kill Switch: auch hier zeigt der Knopf nur, was das Backend bestätigt (halt_state)
+    let halted = false;
+    const haltBtn = $("halt-btn");
+    function setHalt(state) {
+      if (state && typeof state.halted === "boolean") halted = state.halted;
+      if (!haltBtn) return;
+      const text = HALT_TEXT[halted ? 1 : 0];
+      haltBtn.setAttribute("aria-pressed", String(halted));
+      haltBtn.setAttribute("aria-label", text.label);
+      haltBtn.title = text.title;
+    }
+    haltBtn?.addEventListener("click", () => opts.onHalt?.(!halted));
+    setHalt();
 
     // --- Unterhaltung (rechte Sidebar im Interaction-Modus)
     function renderConversation() {
@@ -409,7 +427,7 @@
     }
 
     renderMode();
-    return { onState, onMessage, onNotice, onActivity, seedActivity, onDashboardData, onGraphState, onSystemLoad, setNoticeCount, setBuilderActive, setMute,
+    return { onState, onMessage, onNotice, onActivity, seedActivity, onDashboardData, onGraphState, onSystemLoad, setNoticeCount, setBuilderActive, setMute, setHalt,
       openChat, closeChat, fitInput, isChatOpen: () => chatOpen, stop: () => { clearInterval(clockTimer); clearTimeout(idleTimer); } };
   }
 

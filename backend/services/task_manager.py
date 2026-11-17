@@ -171,6 +171,9 @@ class TaskManager:
         self._loop: asyncio.AbstractEventLoop | None = None
         self._log_fn = log_fn
         self.keep_finished_seconds = KEEP_FINISHED_SECONDS
+        # Zieldatei 30.6 (globaler Kill Switch): gesetzt, solange Trinity angehalten ist. Die Eingänge (Turn, Panels,
+        # Planer) prüfen das Flag; start_task selbst wirft nicht, weil Lernen und Fugu ihren Zustand vor dem Start setzen
+        self.halted = False
 
     # ------------------------------------------------------------------
     # Verdrahtung
@@ -381,6 +384,23 @@ class TaskManager:
         self._log("resumed", status)
         self._emit("resumed", status)
         return True
+
+    def halt(self) -> dict:
+        """Kill Switch: Flag setzen und jede laufende Aufgabe abbrechen. `still_running` sind die, die sich nicht
+        abbrechen lassen (z. B. das Trainingslager) — sie laufen zu Ende, neue starten erst nach release()."""
+        with self._lock:
+            self.halted = True
+            active = [task.task_id for task in self._tasks.values() if task.active]
+        cancelled, still_running = [], []
+        for task_id in active:
+            (cancelled if self.cancel_task(task_id) else still_running).append(task_id)
+        return {"cancelled": cancelled, "still_running": still_running}
+
+    def release(self) -> bool:
+        """Hebt den Kill Switch auf. True, wenn Trinity angehalten war."""
+        with self._lock:
+            was_halted, self.halted = self.halted, False
+        return was_halted
 
     def cancel_task(self, task_id: str) -> bool:
         with self._lock:

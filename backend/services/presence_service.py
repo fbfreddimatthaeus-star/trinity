@@ -151,6 +151,26 @@ _ANY_TASK_RE = re.compile(
     r"bist\s+du\s+(?:(?:gerade|grad|noch|momentan)\s+)*(?:beschäftigt|beschaeftigt)|"
     r"(?:is\s+)?anything\s+(?:still\s+)?running|are\s+you\s+(?:still\s+)?(?:busy|working\s+on\s+something))"
     + _TAIL, re.IGNORECASE)
+# Zieldatei 30.6 (globaler Kill Switch): „Stopp alles“, „Alles anhalten“, „Not-Aus“, „Stop everything“
+_STOP_ALL_RE = re.compile(
+    _LEAD + r"(?:(?:stopp?e?|halte?|beende|stop|cancel|abort)\s+(?:alles|everything|all)(?:\s+an)?|brich\s+alles\s+ab|"
+    r"alles\s+(?:stoppen|anhalten|abbrechen|beenden)|h(?:ö|oe)r\s+mit\s+allem\s+auf|not-?\s?aus|not-?stopp?|"
+    r"emergency\s+stop|kill\s*-?\s*switch)" + _TAIL, re.IGNORECASE)
+
+
+def halt_command(text: str, halted: bool) -> str | None:
+    """Kill Switch per Sprache/Chat: "stop" für „alles stoppen“, "resume" für „weiter“ — Letzteres nur, solange
+    Trinity angehalten ist. Gilt unabhängig von presence.enabled und davon, ob gerade Aufgaben laufen."""
+    value = str(text or "")
+    if len(value.split()) > CONTROL_MAX_WORDS:
+        return None
+    if _STOP_ALL_RE.match(value):
+        return "stop"
+    if halted and _RESUME_RE.match(value):
+        return "resume"
+    return None
+
+
 CONTROL_MAX_WORDS = 9
 # Ein Stopp-/Pause-/Weiter-Befehl besteht nur aus diesen Wörtern und Aufgaben-Wörtern — „Beende Spotify“ und
 # „Pause die Musik“ bleiben Windows-Befehle bzw. Gespräche, auch wenn gerade etwas im Hintergrund läuft
