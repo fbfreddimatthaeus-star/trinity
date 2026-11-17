@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import sys
+from types import SimpleNamespace
 
 import pytest
 
@@ -29,6 +30,23 @@ def test_detect_reads_real_gpu_and_ram_without_failing():
     info = hardware.detect(["qwen2.5:7b"])
     assert info["ram_gb"] and info["ram_gb"] > 1
     assert isinstance(info["gpus"], list) and info["installed"] == ["qwen2.5:7b"]
+    assert info["disk_free_gb"] is None or info["disk_free_gb"] >= 0
+
+
+def test_free_disk_space_counts_the_models_drive_and_warns_before_a_download(monkeypatch, tmp_path):
+    """Zieldatei 27.1 Punkt 2: freier Platz dort, wohin Ollama lädt; fehlt der Ordner noch, zählt sein Laufwerk."""
+    seen = []
+    monkeypatch.setattr(hardware.shutil, "disk_usage", lambda p: seen.append(p) or SimpleNamespace(free=5 * 2**30))
+    monkeypatch.setenv("OLLAMA_MODELS", str(tmp_path / "noch" / "nicht" / "da"))
+    assert hardware._disk_free_gb() == 5.0 and seen == [tmp_path]
+    monkeypatch.setattr(hardware.shutil, "disk_usage", lambda p: (_ for _ in ()).throw(OSError("kein Laufwerk")))
+    assert hardware._disk_free_gb() is None                                                  # Regel 10
+    info = {"vram_gb": 16, "ram_gb": 16, "installed": ["qwen2.5:7b"], "disk_free_gb": 5.0}
+    rows = {r["name"]: r for r in hardware.catalog(info)}
+    assert rows["llama3.1:8b"]["no_space"] and not rows["qwen2.5:3b"]["no_space"]           # 4.9 + 2 > 5 > 1.9 + 2
+    assert not rows["qwen2.5:7b"]["no_space"]                                                # schon geladen
+    assert [m["no_space"] for m in hardware.recommend(info)["models"]] == [False, True]
+    assert not any(r["no_space"] for r in hardware.catalog({**info, "disk_free_gb": None}))   # unbekannt: kein Hinweis
 
 
 class _Response:

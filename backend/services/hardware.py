@@ -14,7 +14,9 @@ from __future__ import annotations
 import ctypes
 import json
 import logging
+import os
 import re
+import shutil
 import sys
 import threading
 from pathlib import Path
@@ -170,10 +172,31 @@ def load() -> dict[str, Any]:
     return out
 
 
+DISK_RESERVE_GB = 2.0   # Platz, der nach einem Download frei bleiben soll (Windows, Vault, Protokolle)
+
+
+def _disk_free_gb(path: str | Path | None = None) -> float | None:
+    """Freier Platz auf dem Laufwerk, auf das Ollama Modelle lädt (Zieldatei 27.1 Punkt 2): OLLAMA_MODELS, sonst
+    ~/.ollama/models. Fehlt der Ordner noch, zählt der nächste vorhandene Elternordner; nicht lesbar: None (Regel 10)."""
+    target = Path(path or os.environ.get("OLLAMA_MODELS") or Path.home() / ".ollama" / "models")
+    existing = next((p for p in (target, *target.parents) if p.exists()), None)
+    try:
+        return round(shutil.disk_usage(existing).free / 2**30, 1) if existing else None
+    except OSError:
+        return None
+
+
 def detect(installed_models: list[str] | None = None) -> dict[str, Any]:
     gpus = _gpus()
     best = max((g["vram_gb"] or 0 for g in gpus), default=0)
-    return {"gpus": gpus, "vram_gb": best or None, "ram_gb": _ram_gb(), "installed": list(installed_models or [])}
+    return {"gpus": gpus, "vram_gb": best or None, "ram_gb": _ram_gb(), "installed": list(installed_models or []),
+            "disk_free_gb": _disk_free_gb()}
+
+
+def no_space(size_gb: float, info: dict[str, Any]) -> bool:
+    """Download passt nicht mehr auf die Platte (mit Reserve); freier Platz unbekannt: nie."""
+    free = info.get("disk_free_gb")
+    return free is not None and size_gb + DISK_RESERVE_GB > free
 
 
 def recommend(info: dict[str, Any], small_model: str = SMALL_MODELS[0]) -> dict[str, Any]:
@@ -197,8 +220,8 @@ def recommend(info: dict[str, Any], small_model: str = SMALL_MODELS[0]) -> dict[
         text = ("Für lokale Modelle reicht der Speicher nicht — Trinity braucht Cloud-Anbieter (Schlüssel im nächsten "
                 "Schritt). „Cloudbasiert“ schickt alles, was du schreibst, an den Anbieter und geht nur mit deiner "
                 "ausdrücklichen Zustimmung.")
-    models = [{"name": n, "size_gb": RECOMMENDABLE[n][0], "why": RECOMMENDABLE[n][1], "installed": n in installed}
-              for n in names]
+    models = [{"name": n, "size_gb": RECOMMENDABLE[n][0], "why": RECOMMENDABLE[n][1], "installed": n in installed,
+               "no_space": n not in installed and no_space(RECOMMENDABLE[n][0], info)} for n in names]
     return {"mode": mode, "text": text, "models": models}
 
 
@@ -217,8 +240,9 @@ def too_big(size_gb: float, info: dict[str, Any]) -> bool:
 def catalog(info: dict[str, Any]) -> list[dict[str, Any]]:
     """Auswahl-Liste für Setup und Models-Panel. too_big: laden geht, zuweisen nicht (main._assign_check)."""
     installed = set(info.get("installed") or [])
-    return [{"name": n, "size_gb": size, "why": why, "installed": n in installed or f"{n}:latest" in installed,
+    rows = [{"name": n, "size_gb": size, "why": why, "installed": n in installed or f"{n}:latest" in installed,
              "too_big": too_big(size, info)} for n, (size, why) in CATALOG.items()]
+    return [{**r, "no_space": not r["installed"] and no_space(r["size_gb"], info)} for r in rows]
 
 
 def capabilities(base_url: str, model: str, session=None) -> list[str] | None:

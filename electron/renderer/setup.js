@@ -226,7 +226,8 @@
   function applyHardware(info) {
     const gpu = (info.gpus || []).filter((g) => g.vram_gb).sort((a, b) => b.vram_gb - a.vram_gb)[0];
     const gpuText = gpu ? `Grafikkarte: ${gpu.name} (${gpu.vram_gb} GB)` : "Keine passende Grafikkarte erkannt";
-    $("hw-info").textContent = `${gpuText} · Arbeitsspeicher: ${info.ram_gb ? `${info.ram_gb} GB` : "unbekannt"}`;
+    const disk = info.disk_free_gb == null ? "" : ` · Freier Platz für Modelle: ${info.disk_free_gb} GB`;
+    $("hw-info").textContent = `${gpuText} · Arbeitsspeicher: ${info.ram_gb ? `${info.ram_gb} GB` : "unbekannt"}${disk}`;
     const rec = info.recommendation || {};
     $("hw-rec").textContent = `${rec.text || ""} Empfohlenes Betriebsmodell: ${MODE_LABELS[rec.mode] || "Lokal"}.`;
     modelRows.clear();
@@ -260,7 +261,7 @@
     row.style.margin = "6px 0";
     const text = document.createElement("span");
     text.style.flex = "1";
-    text.textContent = `${model.name} — ${model.why} (${model.size_gb} GB)${model.too_big ? " · größer als dein Speicher: laden geht, zuweisen nicht" : ""}`;
+    text.textContent = `${model.name} — ${model.why} (${model.size_gb} GB)${model.too_big ? " · größer als dein Speicher: laden geht, zuweisen nicht" : ""}${model.no_space ? " · zu wenig freier Platz auf der Festplatte" : ""}`;
     const status = document.createElement("span");
     status.className = "status";
     status.style.margin = "0 8px";
