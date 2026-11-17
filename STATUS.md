@@ -4,6 +4,19 @@
 >
 > **Seit 2026-11-07 ist diese Datei ein Überblick über den aktuellen Stand** (Nutzer-Anweisung). Die ausführliche Historie vom 07.09. bis 07.11. (4.900 Zeilen, mit allen Messungen und Befunden) steht in Git: `git show 4a3882a:STATUS.md`. Neue Einträge kommen kurz unter „Verlauf“: Datum, Änderung, Tests, offen, nächster Schritt. Überholtes fliegt raus, statt sich zu stapeln.
 
+## Stand 2026-11-17, vierter Auftrag (Zieldatei Abschnitte 26–34, Produktreife)
+
+- **Dein Auftrag:** „ich habe neue punkte in die zieldatei hinzugefügt; wenn du sonst fertig bist arbeite die ab“. Gemeint ist die Ergänzung „Produktreife, Markteinführung, Qualität und kommerzielles Modell“ (Abschnitte 26 bis 34, Zeilen 2058 bis 2852). Die Zieldatei ist von dir noch nicht committet. Ich ändere und committe sie nicht (Regel ⑦).
+- **Schritt 1, Abgleich:** `docs/architecture/produktreife-abgleich.md`.
+  - Kennzeichnung, Beleg und Lücke je Abschnitt, die P0-Liste (33.1) gegen die 1.0-Abnahme (7.1) und 6 offene Entscheidungen (PE-1 bis PE-6) mit Standardantwort.
+  - P0-Lücken ohne Code: globaler Kill Switch (30.6), Backup und Wiederherstellung (27.5), Memory Explorer (27.2), Agentenverwaltung (27.3).
+  - Reihenfolge nach 34.9: Kill Switch, dann Backup, dann Memory Explorer.
+  - Agentenverwaltung und Policy Engine baue ich nicht. Sie gehören zum Sicherheitskern und brauchen deinen ausdrücklichen Auftrag (PE-2).
+- **Annahmen:**
+  - Enterprise (29), Government (26.2) und das Lizenzmodell (32) bekommen keinen Code. Personal kommt zuerst (26.1), die Lizenz ist offen (PE-1).
+  - Neue Funktionen dieses Auftrags tragen PROTOTYP, bis alle sieben Punkte aus 33.5 belegt sind.
+- **Nächster Schritt:** Schritt 2, globaler Kill Switch: Knopf „Alles stoppen“ und Befehl. Er stoppt Aufgaben, Workflows, Lernsitzungen und Sprache und sperrt neue Hintergrundarbeit bis „Weiter“.
+
 ## Stand 2026-11-17, dritter Auftrag (alle Ollama-Modelle laden und zuweisen, CLAUDE.md)
 
 - **Dein Auftrag:** „für die änderungen hast du meine genehmigung; sonst mach noch dass man in dem setup und dem eigentlichen einstellungen alle verfügbaren ollama modelle runterladen und asignen kann“. Die Genehmigung gilt für die drei vorgeschlagenen Änderungen an `CLAUDE.md` (eigener `docs:`-Commit).
@@ -39,6 +52,7 @@
   - Jetzt lehnt `_assign_check` ein Katalog-Modell ab, das größer ist als der Grafikspeicher (ohne erkannte Grafikkarte: der Arbeitsspeicher): „… braucht 20 GB und ist zu groß für diesen PC.“ Laden bleibt erlaubt. Der Hinweis in Setup und Panel lautet jetzt „laden geht, zuweisen nicht“.
   - Annahme: Größen kennt Trinity nur aus dem Katalog. Frei benannte Modelle prüft weiterhin erst MemoryGuard beim Laden (als `shortcut:` im Code vermerkt).
   - Test: `test_a_model_bigger_than_the_memory_is_not_assigned`.
+  - Committet als 3d512c1.
 - **Nächster Schritt:** Auftrag erledigt. Offen bleibt, was dich braucht (Abschnitt „Offen“). Danach als eigener Auftrag: ADR 0003 Policy Engine und das Audit-Protokoll nach OE-13 (die Regel steht jetzt in `CLAUDE.md`).
 
 ## Stand 2026-11-17, zweiter Auftrag (was fehlt für 1.0, Schritte 1–6)
