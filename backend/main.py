@@ -5874,6 +5874,27 @@ def _start_presence_scheduler(core: TrinityCore):
     return scheduler
 
 
+def _start_log_retention_scheduler(core: TrinityCore):
+    """2026-11-17 (1.0, Schritt 5): `logs.retention_days` > 0 kürzt logs/interactions.json beim Start und danach
+    täglich um 03:00 auf diese Frist (self_optimize.prune_interactions). Standard 0 = unbegrenzt. Unter 14 Tagen
+    sehen die Selbstoptimierung und der Intent-Rauchtest weniger Belege (beide schauen 14 Tage zurück)."""
+    try:
+        days = float(cfg_get(core.settings, "logs.retention_days", 0) or 0)
+    except (TypeError, ValueError):
+        days = 0.0
+    if days <= 0:
+        return None
+    from apscheduler.schedulers.asyncio import AsyncIOScheduler
+    from apscheduler.triggers.cron import CronTrigger
+
+    scheduler = AsyncIOScheduler()
+    scheduler.add_job(self_optimize.prune_interactions, CronTrigger(hour=3, minute=0), args=[days],
+                      id="log_retention", max_instances=1, coalesce=True, next_run_time=datetime.now())
+    scheduler.start()
+    logger.info("Aufbewahrungsfrist für logs/interactions.json: %s Tage", days)
+    return scheduler
+
+
 async def _task_update_loop(core: TrinityCore) -> None:
     """`task_update` fürs HUD (Aufgaben-Leiste) und das Display: alle `presence.update_interval_seconds` (2 s),
     solange etwas läuft oder gerade fertig wurde — danach einmal die leere Liste, dann Ruhe. Start, Ende und
@@ -6274,6 +6295,7 @@ async def main_async() -> None:
     # scheduler()-Docstring für die Abgrenzung.
     _start_cost_report_scheduler(core)
     _start_presence_scheduler(core)
+    _start_log_retention_scheduler(core)
 
     dashboard_zeroconf = await _start_dashboard_server(core, settings)
     await _start_trinity_connect(core)

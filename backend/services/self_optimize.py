@@ -925,6 +925,46 @@ def _keep_unreadable(path: Path) -> None:
         logger.warning("Unlesbare Log-Datei konnte nicht gesichert werden: %s", exc)
 
 
+def prune_interactions(days: float, now: datetime | None = None) -> int:
+    """2026-11-17 (1.0, Schritt 5, DATENSCHUTZ.md Frage 4): Einträge in logs/interactions.json, die älter als `days`
+    Tage sind, löschen (`logs.retention_days`). 0 oder weniger heißt unbegrenzt. Einträge ohne lesbaren Zeitstempel
+    bleiben, eine unlesbare Datei bleibt unangetastet. Gibt die Zahl der gelöschten Einträge zurück."""
+    if days <= 0:
+        return 0
+    cutoff = (now or datetime.now(timezone.utc)) - timedelta(days=days)
+
+    def expired(entry: Any) -> bool:
+        try:
+            when = datetime.fromisoformat(str(entry["timestamp"]))
+        except (TypeError, KeyError, ValueError):
+            return False
+        return (when if when.tzinfo else when.replace(tzinfo=timezone.utc)) < cutoff
+
+    path = INTERACTIONS_PATH  # genau einmal lesen, siehe _append
+    removed = 0
+    try:
+        with _lock:
+            if not path.exists():
+                return 0
+            try:
+                data = json.loads(path.read_text(encoding="utf-8"))
+            except (json.JSONDecodeError, OSError):
+                return 0
+            if not isinstance(data, list):
+                return 0
+            kept = [entry for entry in data if not expired(entry)]
+            removed = len(data) - len(kept)
+            if removed:
+                path.write_text(json.dumps(kept, ensure_ascii=False, indent=2), encoding="utf-8")
+    except OSError as exc:
+        logger.warning("Aufbewahrungsfrist: Protokoll nicht gekürzt: %s", exc)
+        return 0
+    if removed:
+        logger.info("Aufbewahrungsfrist %s Tage: %d Protokoll-Einträge gelöscht", days, removed)
+        log_event("log_retention", removed=removed, days=days)
+    return removed
+
+
 def log_interaction(
     user_text: str,
     trinity_text: str,

@@ -29,6 +29,58 @@ def test_log_interaction_round_trip():
     assert entries[0]["type"] == "interaction"
 
 
+def test_prune_interactions_keeps_only_the_retention_window():
+    """1.0 Schritt 5: logs.retention_days löscht alte Einträge; ohne lesbaren Zeitstempel bleibt ein Eintrag,
+    ein Zeitstempel ohne Zeitzone gilt als UTC, 0 Tage heißt unbegrenzt."""
+    now = datetime(2026, 11, 17, 12, 0, tzinfo=timezone.utc)
+    entries = [
+        {"type": "interaction", "timestamp": (now - timedelta(days=40)).isoformat(), "user_text": "alt"},
+        {"type": "interaction", "timestamp": "2026-10-01T08:00:00", "user_text": "alt ohne Zone"},
+        {"type": "interaction", "timestamp": (now - timedelta(days=5)).isoformat(), "user_text": "neu"},
+        {"type": "interaction", "timestamp": "kaputt", "user_text": "unlesbar"},
+        {"type": "state_transition", "state": "idle"},
+    ]
+    path = self_optimize.INTERACTIONS_PATH
+    path.write_text(json.dumps(entries), encoding="utf-8")
+    before = path.read_text(encoding="utf-8")
+    assert self_optimize.prune_interactions(0, now=now) == 0
+    assert path.read_text(encoding="utf-8") == before
+    assert self_optimize.prune_interactions(30, now=now) == 2
+    left = json.loads(path.read_text(encoding="utf-8"))
+    assert [e.get("user_text") for e in left[:3]] == ["neu", "unlesbar", None]
+    assert left[-1]["type"] == "log_retention" and left[-1]["removed"] == 2 and left[-1]["days"] == 30
+    path.write_text("{kaputt", encoding="utf-8")
+    assert self_optimize.prune_interactions(30, now=now) == 0
+    assert path.read_text(encoding="utf-8") == "{kaputt"
+
+
+def test_log_retention_scheduler_runs_only_with_a_positive_setting(monkeypatch):
+    import asyncio
+    from types import SimpleNamespace
+
+    from backend import main as main_module
+
+    assert main_module._start_log_retention_scheduler(SimpleNamespace(settings={})) is None
+    assert main_module._start_log_retention_scheduler(SimpleNamespace(settings={"logs": {"retention_days": 0}})) is None
+    calls = []
+    monkeypatch.setattr(self_optimize, "prune_interactions", lambda days: calls.append(days))
+
+    async def run():
+        scheduler = main_module._start_log_retention_scheduler(SimpleNamespace(settings={"logs": {"retention_days": 90}}))
+        try:
+            for _ in range(50):
+                if calls:
+                    break
+                await asyncio.sleep(0.05)
+            return scheduler.get_job("log_retention").trigger
+        finally:
+            scheduler.shutdown(wait=False)
+
+    trigger = asyncio.run(run())
+    assert calls == [90.0]
+    assert "hour='3'" in str(trigger)
+
+
 def test_log_state_transition_is_excluded_from_last_interaction_time():
     self_optimize.log_state_transition("listening")
     assert self_optimize.get_last_interaction_time() is None  # nur echte Interaktionen zählen

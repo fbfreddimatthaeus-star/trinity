@@ -57,7 +57,14 @@
   - Offen, schon vorher vorhanden: Lädt das Setup das kleine Modell herunter, wird es nicht `local_llm.primary_model`. Trinity bleibt dann bei `qwen2.5:7b`. Erst mit der Lizenz-Entscheidung sinnvoll zu lösen.
   - `docs/legal/README.md`: Die Zeilen zu XTTS und `qwen2.5:3b` nennen die zuschaltbare Alternative.
   - Prüfung: Backend 3458 bestanden (1 übersprungen), Electron 581, Dateiscan 0 Funde, Hash der echten `config/settings.json` unverändert.
-- **Nächster Schritt:** Schritt 5, Aufbewahrungsfrist für `logs/interactions.json`.
+- **Schritt 5, Aufbewahrungsfrist (17.11.):** neuer Schalter `logs.retention_days` (DATENSCHUTZ.md Frage 4).
+  - Wirkung: Ist der Wert größer als 0, löscht Trinity beim Start und danach täglich um 03:00 alle Einträge in `logs/interactions.json`, die älter sind (`self_optimize.prune_interactions`, Job `log_retention` in `backend/main.py`). Die Löschung steht danach als Eintrag `log_retention` mit Anzahl im Protokoll.
+  - Schutz: Einträge ohne lesbaren Zeitstempel bleiben. Eine unlesbare Datei bleibt unangetastet. Lesen und Schreiben laufen unter derselben Sperre wie jeder neue Protokoll-Eintrag.
+  - Annahme: Der Standard bleibt 0 (unbegrenzt). Ein Standard von 90 Tagen hätte beim nächsten Start deine Einträge seit September gelöscht, unwiderruflich. Den Wert legst du nach der Rechtsprüfung fest; Vorschlag in DATENSCHUTZ.md: 90 Tage.
+  - Hinweis: Unter 14 Tagen sehen die Selbstoptimierung und der Intent-Rauchtest weniger Belege, beide schauen 14 Tage zurück.
+  - Tests: `test_prune_interactions_keeps_only_the_retention_window`, `test_log_retention_scheduler_runs_only_with_a_positive_setting`.
+  - Getrennte Key-Namen je Installation: nicht gebaut, deine Antwort war „später“.
+- **Nächster Schritt:** Schritt 6, bekannte Grenzen. Zuerst Linie-S-Messung als Vergleichswert.
 
 ## Stand 2026-11-17 (Zieldatei v6.0 freigegeben, offene Entscheidungen)
 

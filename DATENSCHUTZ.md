@@ -15,7 +15,7 @@ Der Hersteller von Trinity bekommt keine Daten. Trinity hat keine Telemetrie, ke
 | Einstellungen | `config/settings.json` | bis du sie änderst |
 | Schlüssel für Cloud-Anbieter und Telegram | Windows-Anmeldeinformationsverwaltung (`Trinity/…`); Portable: `config/keys.enc`, verschlüsselt mit deiner Passphrase. In `settings.json` steht nur ein Verweis | bis du sie löschst |
 | Gedächtnis: Steckbrief, Fakten über dich, Sitzungen, Projekte | Vault-Ordner (Markdown-Dateien) | bis du sie löschst; Trinity merkt sich Fakten aus Gesprächen automatisch |
-| Gesprächsprotokoll: jede Eingabe, jede Antwort, Zustandswechsel | `logs/interactions.json` | **unbegrenzt** (siehe offene Fragen) |
+| Gesprächsprotokoll: jede Eingabe, jede Antwort, Zustandswechsel | `logs/interactions.json` | **unbegrenzt** im Standard; einstellbar mit `logs.retention_days` (Tage, seit 17.11.), siehe offene Fragen |
 | Technisches Protokoll | `logs/trinity.log`, `logs/supervisor.log` | rollierend, höchstens 5 MB × 7 Dateien |
 | Token- und Kostenzählung | `logs/tokens.json`, `logs/budget_state.json` | unbegrenzt |
 | Erweiterungen | `extensions/` | bis du sie löschst |
@@ -104,7 +104,7 @@ Das Setup fragt das Alter als **Selbstauskunft** ab: „mindestens 18“ oder �
 3. Groq, OpenRouter und Anthropic sitzen in den USA: genügt der Hinweis im Setup, oder braucht es mehr (Drittlandübermittlung)?
 
 **Speicherung**
-4. Das Gesprächsprotokoll `logs/interactions.json` wächst ohne Grenze. Welche Aufbewahrungsdauer ist angemessen (Speicherbegrenzung)? Vorschlag: einstellbar, Standard z. B. 90 Tage.
+4. Das Gesprächsprotokoll `logs/interactions.json` wächst ohne Grenze. Welche Aufbewahrungsdauer ist angemessen (Speicherbegrenzung)? Seit 17.11. einstellbar mit `logs.retention_days`: Trinity löscht beim Start und täglich um 03:00 ältere Einträge. Der Standard bleibt 0 (unbegrenzt), bis diese Frage beantwortet ist; Vorschlag: 90 Tage.
 5. Trinity merkt sich Fakten aus Gesprächen automatisch im Vault. Reicht der Hinweis im Setup, oder muss das eigens eingeschaltet werden? Wie wird mit besonderen Kategorien (Gesundheit, Religion, …) umgegangen, die im Gespräch fallen?
 6. Dauerhaft mithörendes Mikrofon (Wake-Word, Voice Loop): Welche Hinweise braucht es für andere Personen im Raum?
 
