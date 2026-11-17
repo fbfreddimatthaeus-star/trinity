@@ -12,15 +12,19 @@ rem ============================================================================
 cd /d "%~dp0"
 title Trinity Diagnose
 
-if not exist "venv\Scripts\python.exe" (
+rem Installation mit der Setup-Datei: eigenes Python unter python\ statt venv
+set "PY=venv\Scripts\python.exe"
+if not exist "%PY%" set "PY=python\python.exe"
+set "PYTHONNOUSERSITE=1"
+if not exist "%PY%" (
     echo.
-    echo  Trinity ist noch nicht installiert. Bitte zuerst install.bat ausfuehren.
+    echo  Trinity ist noch nicht installiert. Bitte zuerst install.bat oder die Setup-Datei ausfuehren.
     echo.
     pause
     exit /b 1
 )
 
-venv\Scripts\python.exe -m backend.services.diagnostics_service
+"%PY%" -m backend.services.diagnostics_service
 if not errorlevel 1 start "" "%~dp0outputs\diagnose"
 echo.
 pause

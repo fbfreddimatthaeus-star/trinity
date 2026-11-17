@@ -97,6 +97,15 @@ def test_backend_bat_has_the_bundled_python_branch():
     assert '"%~dp0python\\python.exe" -m backend.run_supervised' in bundled
 
 
+def test_diagnose_bat_works_in_a_setup_install_without_venv():
+    """BETA_TESTPLAN: Tester schicken bei Fehlern das Diagnose-Paket — auch nach der Setup-Datei (17.11.)."""
+    text = (ROOT / "diagnose.bat").read_bytes().decode("ascii")
+    assert "\r\n" in text
+    assert 'if not exist "%PY%" set "PY=python\\python.exe"' in text
+    assert '"%PY%" -m backend.services.diagnostics_service' in text
+    assert "venv\\Scripts\\python.exe -m" not in text
+
+
 def test_stage_is_never_inside_the_repo_and_never_a_foreign_folder(tmp_path):
     with pytest.raises(SystemExit):
         make_setup._fresh_stage(ROOT / "outputs" / "stage")
@@ -123,6 +132,7 @@ def test_constraints_keep_only_plain_version_pins(tmp_path, monkeypatch):
 def test_setup_script_installs_per_user_and_never_deletes_the_vault():
     iss = (ROOT / "tools" / "setup" / "trinity.iss").read_text(encoding="utf-8")
     assert "PrivilegesRequired=lowest" in iss and "DefaultDirName={autopf}\\Trinity" in iss
+    assert "DisableWelcomePage=no" in iss and "WelcomeLabel2=" in iss    # Ollama-Hinweis sichtbar
     assert 'Filename: "{app}\\python\\pythonw.exe"; Parameters: "-m backend.launcher"' in iss
     assert "keystore purge" in iss and "MB_DEFBUTTON2, IDNO" in iss    # stille Deinstallation behält alles
     assert "vault" not in iss.split("[Code]", 1)[1].lower().replace("(vault)", "")

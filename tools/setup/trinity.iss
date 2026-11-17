@@ -22,6 +22,8 @@ DefaultDirName={autopf}\Trinity
 DefaultGroupName=Trinity
 DisableProgramGroupPage=yes
 DisableDirPage=auto
+; Inno 6 blendet die Willkommensseite sonst aus — und mit ihr den Ollama-Hinweis aus WelcomeLabel2
+DisableWelcomePage=no
 PrivilegesRequired=lowest
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible

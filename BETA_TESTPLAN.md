@@ -1,8 +1,8 @@
 # Trinity — Beta-Testplan
 
-> Stand 2026-11-09. Alle erwarteten Texte sind gegen den Code geprüft. Am 09.11. in einer frischen Installation probegelaufen: Fälle 1, 2 (ohne Ton), 3 Teil B (Prüffunktion direkt), 4, 5 Teil A, 7 (Text), 8, 9 (Seite und Erreichbarkeit), 10, 11 (nur ohne optionale Pakete) und 12 (Probelauf). Nicht probegelaufen: 6 (Mikrofon abschalten), 13 (Portable, Rauchtest am 07.11.).
+> Stand 2026-11-17. Alle erwarteten Texte sind gegen den Code geprüft. Am 09.11. in einer frischen Installation probegelaufen: Fälle 1, 2 (ohne Ton), 3 Teil B (Prüffunktion direkt), 4, 5 Teil A, 7 (Text), 8, 9 (Seite und Erreichbarkeit), 10, 11 (nur ohne optionale Pakete) und 12 (Probelauf). Nicht probegelaufen: 6 (Mikrofon abschalten), 13 (Portable, Rauchtest am 07.11.). Seit 17.11. beschreiben Fall 1 und Fall 12 zwei Wege: **A mit der Setup-Datei** (so installieren Kunden) und **B mit `install.bat`** (Entwickler-Weg).
 
-Danke, dass du Trinity testest! Dieser Plan führt dich durch **12 Fälle** (dazu ein optionaler 13.). Jeder Fall sagt dir, **was du tust**, **was du sehen und hören solltest** und **wann er als bestanden gilt**. Rechne mit ca. 90–120 Minuten. Du musst nichts programmieren und keine Datei von Hand bearbeiten.
+Danke, dass du Trinity testest! Dieser Plan führt dich durch **14 Fälle** (11, 13 und 14 sind optional). Jeder Fall sagt dir, **was du tust**, **was du sehen und hören solltest** und **wann er als bestanden gilt**. Rechne mit ca. 90–120 Minuten. Du musst nichts programmieren und keine Datei von Hand bearbeiten.
 
 Es geht nicht darum, dass alles klappt, sondern dass wir erfahren, **wo es hakt**. Wenn etwas anders aussieht als beschrieben: Screenshot machen und uns schicken (siehe unten).
 
@@ -15,11 +15,12 @@ Es geht nicht darum, dass alles klappt, sondern dass wir erfahren, **wo es hakt*
 | Windows 10 oder 11, ca. 20 GB freier Speicherplatz | Trinity (ca. 1 GB, mit optionalen Paketen ca. 3 GB), zwei KI-Modelle (zusammen ca. 10 GB), Spracherkennung (ca. 1,5 GB) |
 | 16 GB Arbeitsspeicher empfohlen | Ist wenig frei, meldet Trinity „Wenig freier Arbeitsspeicher“. Das ist der eingebaute Schutz, kein Fehler; bitte trotzdem notieren |
 | Eine Grafikkarte mit mindestens 6 GB Speicher (empfohlen, nicht Pflicht) | Ohne passende Grafikkarte laufen die lokalen Modelle langsam; das Setup sagt dir das und empfiehlt etwas anderes |
-| [Python 3.11 oder neuer](https://www.python.org/downloads/), beim Installieren **„Add python.exe to PATH“** anhaken | `install.bat` richtet damit Trinity ein |
-| [Node.js](https://nodejs.org/) (LTS) | für die Oberfläche |
-| [Ollama](https://ollama.com/download), installiert und gestartet (Lama-Symbol im Infobereich) | die lokalen KI-Modelle. Die Modelle selbst lädst du im Setup per Knopf |
+| **Weg A:** die Setup-Datei `Trinity-Setup-<Datum>.exe` (ca. 2,4 GB, z. B. auf einem USB-Stick) | sie bringt Python und die Oberfläche selbst mit; Ollama installiert der Einrichtungsassistent auf Knopfdruck |
+| **Nur Weg B:** [Python 3.11 oder neuer](https://www.python.org/downloads/), beim Installieren **„Add python.exe to PATH“** anhaken | `install.bat` richtet damit Trinity ein |
+| **Nur Weg B:** [Node.js](https://nodejs.org/) (LTS) | für die Oberfläche |
+| **Nur Weg B:** [Ollama](https://ollama.com/download), installiert und gestartet (Lama-Symbol im Infobereich) | die lokalen KI-Modelle. Die Modelle selbst lädst du im Setup per Knopf |
 | Ein Mikrofon (optional, siehe Fall 6) | zum Sprechen mit Trinity |
-| Ein **frisch entpackter Ordner**, z. B. `C:\Trinity Test` (mit Leerzeichen, das ist Absicht) | wir testen die Installation von null |
+| **Nur Weg B:** ein **frisch entpackter Ordner**, z. B. `C:\Trinity Test` (mit Leerzeichen, das ist Absicht) | wir testen die Installation von null |
 | Internet beim ersten Start | Trinity lädt einmalig die Spracherkennung (ca. 1,5 GB) und, wenn du sie wählst, die KI-Modelle |
 
 **Wichtig:** Teste auf einem PC, auf dem **keine andere Trinity-Installation** unter deinem Windows-Benutzer liegt. Alle Installationen eines Benutzers teilen sich die geschützten Schlüssel; eine Testinstallation würde die der anderen überschreiben.
@@ -49,16 +50,37 @@ Es geht nicht darum, dass alles klappt, sondern dass wir erfahren, **wo es hakt*
 | 11 | Trinity kennt sich selbst (optional) | ☐ | |
 | 12 | Deinstallation | ☐ | |
 | 13 | Portable vom USB-Stick (optional) | ☐ | |
+| 14 | Wallet im Testnetz (optional) | ☐ | |
 
 > **Gute Reihenfolge:** 1 → 2 → 7 (damit Trinity einmal richtig läuft), dann 8, 9, 10 und 11, danach die Störungs-Fälle 3, 4, 5, 6 und zum Schluss 12.
 
-> **Zwei Fenster, nicht verwechseln:** Beim Start öffnen sich das schwarze Fenster **„Trinity Backend“** (läuft im Hintergrund, bitte offen lassen; dort stehen Meldungen) und das eigentliche **Trinity-Fenster** (dunkel mit blau-lila Akzenten, links die Bereiche, in der Mitte eine feine Linien-Struktur und das Gespräch, rechts die Inbox, unten die Eingabe).
+> **Starten:** Weg A über Startmenü oder Desktop → **„Trinity“**; Weg B mit `start-trinity.bat`. Wo unten `start-trinity.bat` steht, startest du bei Weg A über das Startmenü.
+
+> **Zwei Fenster, nicht verwechseln (Weg B):** Beim Start öffnen sich das schwarze Fenster **„Trinity Backend“** (läuft im Hintergrund, bitte offen lassen; dort stehen Meldungen) und das eigentliche **Trinity-Fenster**. Bei Weg A läuft das Backend unsichtbar; seine Meldungen stehen in `logs\backend_console.log` im Programmordner (`%LOCALAPPDATA%\Programs\Trinity`). Das Trinity-Fenster ist dunkel mit blau-lila Akzenten: links die Bereiche, in der Mitte eine feine Linien-Struktur und das Gespräch, rechts die Inbox, unten die Eingabe.
 
 ---
 
 ## Fall 1 — Frische Installation
 
 **Ziel:** Von einem leeren Ordner zu einem startbereiten Trinity, ohne Vorkenntnisse.
+
+### Weg A — mit der Setup-Datei
+
+**Schritte**
+1. **Doppelklick auf `Trinity-Setup-<Datum>.exe`.** Zeigt Windows „Der Computer wurde durch Windows geschützt“, klicke auf **„Weitere Informationen“ → „Trotzdem ausführen“** (die Datei ist noch nicht signiert).
+2. Klicke dich mit **„Weiter“** durch. Den vorgeschlagenen Ordner lässt du. Bei den Aufgaben lässt du die Häkchen, wie sie sind; die optionalen Pakete (englische kokoro-Stimme, Video-Analyse) bleiben aus.
+3. Auf der letzten Seite bleibt **„Trinity jetzt starten“** angehakt → **„Fertigstellen“**.
+
+**Das solltest du sehen**
+- **Keine** Frage nach Administrator-Rechten.
+- Auf der ersten Seite: „Dieses Programm installiert Trinity, deinen persönlichen KI-Assistenten, auf deinem Computer.“ und den Hinweis, dass der Einrichtungsassistent Ollama nach dem ersten Start auf Knopfdruck installiert. (Erst in Setup-Dateien, die nach dem 17.11. gebaut sind; die vom 17.11. beginnt direkt mit dem Ordner oder den Aufgaben.)
+- Bei den Aufgaben „Symbol auf dem Desktop anlegen“, „Befehl „trinity“ in jedem Terminal …“ und die zwei optionalen Pakete (ohne Häkchen).
+- Nach „Fertigstellen“: der Einrichtungsassistent (Fall 2). Fehlt Ollama, zeigt er in Schritt 2 „Ollama fehlt …“ mit dem Knopf **„Ollama installieren (ca. 1,7 GB)“**. Klicke ihn und folge dem Ollama-Installer.
+- Im Startmenü und auf dem Desktop ein Eintrag „Trinity“.
+
+**Bestanden, wenn** das Setup ohne Fehlermeldung durchläuft und der Einrichtungsassistent öffnet, ohne dass du Python, Node.js oder Ollama vorher selbst installiert hast.
+
+### Weg B — mit `install.bat`
 
 **Schritte**
 1. Entpacke Trinity in einen neuen Ordner (z. B. `C:\Trinity Test`).
@@ -93,7 +115,7 @@ Es geht nicht darum, dass alles klappt, sondern dass wir erfahren, **wo es hakt*
 6. **Schritt 6 „Sprachausgabe“:** „Natürliche Stimme (Piper, Standard)“ lassen, Stimme „Kerstin (weiblich)“. Klicke **„Probe sprechen“**. Wähle „Thorsten (männlich)“ → **„Stimme laden“** (ca. 67 MB) → „Probe sprechen“. Wähle dann „Windows-Stimme“, **Tempo „Schnell“**, **Tonhöhe „Tief“** → „Probe sprechen“, danach **„Probe Englisch“** mit „Männlich“. Stell zum Schluss wieder Piper, Kerstin, „Normal“ und „Weiblich“ ein → „Weiter“.
 7. **Schritt 7 „Cloud-Schlüssel (optional)“:** Klicke **„Ohne Key fortfahren“**.
 8. Warte, bis das Trinity-Fenster mit dem Chat da ist. Frag: *„Wie heiße ich?“*
-9. Schließe alles (Infobereich-Symbol → Rechtsklick → „Beenden“, Fenster „Trinity Backend“ schließen) und starte **erneut** mit `start-trinity.bat`.
+9. Schließe alles (Infobereich-Symbol → Rechtsklick → „Beenden“, bei Weg B auch das Fenster „Trinity Backend“ schließen) und starte **erneut** (Weg A: Startmenü → „Trinity“, Weg B: `start-trinity.bat`).
 
 **Das solltest du sehen und hören**
 - In Schritt 1 den Satz „Das ist eine Selbstauskunft — Trinity prüft das Alter nicht.“
@@ -179,7 +201,7 @@ Es geht nicht darum, dass alles klappt, sondern dass wir erfahren, **wo es hakt*
    ```
    Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -like '*backend.main*' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force }
    ```
-3. Beobachte das Fenster „Trinity Backend“ und das Trinity-Fenster.
+3. Beobachte das Fenster „Trinity Backend“ (Weg A: öffne stattdessen danach `logs\backend_console.log` im Programmordner mit dem Editor) und das Trinity-Fenster.
 
 **Das solltest du sehen:** Im Fenster „Trinity Backend“ Zeilen wie *„backend.main beendet mit Exit-Code … nach …s“* und *„Absturz 1/5 — Neustart in 3s...“*. Im Trinity-Fenster kurz **„Trinity Backend startet noch... bitte warte kurz.“**, nach wenigen Sekunden wieder **„VERBUNDEN“**. Der Chat funktioniert wieder.
 
@@ -298,7 +320,7 @@ Es geht nicht darum, dass alles klappt, sondern dass wir erfahren, **wo es hakt*
 
 **Ziel:** Trinity hat ihren eigenen Quellcode „gelesen“ und beantwortet Fragen dazu mit echten Angaben, statt zu raten.
 
-**Voraussetzung:** die optionalen Pakete (Fall 1 mit **J**, oder nachträglich `install.bat /full`). Ohne sie steht in `logs\trinity.log` „CodebaseRAG deaktiviert — … `install.bat /full` nachholen“, und Trinity antwortet ohne Code-Wissen. Das ist dann kein Fehler.
+**Voraussetzung:** die optionalen Pakete (Fall 1 Weg B mit **J**, oder nachträglich `install.bat /full`). Die Setup-Datei (Weg A) bietet sie nicht an; dort überspringst du diesen Fall. Ohne sie steht in `logs\trinity.log` „CodebaseRAG deaktiviert — … `install.bat /full` nachholen“, und Trinity antwortet ohne Code-Wissen. Das ist dann kein Fehler.
 
 **Schritte**
 1. Trinity frisch starten. Öffne `logs\trinity.log` mit dem Editor.
@@ -314,6 +336,18 @@ Es geht nicht darum, dass alles klappt, sondern dass wir erfahren, **wo es hakt*
 ## Fall 12 — Deinstallation
 
 **Ziel:** Trinity lässt sich sauber entfernen, und dein Gedächtnis bleibt, wenn du es willst.
+
+### Weg A — installiert mit der Setup-Datei
+
+**Schritte**
+1. Windows-Einstellungen → **Apps** → **Installierte Apps** → bei „Trinity“ **„…“ → „Deinstallieren“**. Läuft Trinity noch, beendet die Deinstallation es selbst.
+2. Die Frage „Auch die Einstellungen, die geschützten Schlüssel, die Erweiterungen und die Logs dieser Installation löschen?“ beantwortest du mit **Ja**.
+
+**Das solltest du sehen:** In der Frage steht „Dein Gedächtnis-Ordner (Vault) bleibt in jedem Fall erhalten.“ Danach ist Trinity aus der App-Liste, dem Startmenü und vom Desktop verschwunden.
+
+**Bestanden, wenn** der Programmordner (`%LOCALAPPDATA%\Programs\Trinity`) weg ist, `C:\trinity-vault` aber noch da ist. Ollama und seine Modelle bleiben installiert; die entfernst du bei Bedarf selbst über „Installierte Apps“.
+
+### Weg B — installiert mit `install.bat`
 
 **Schritte**
 1. Beende Trinity komplett.
@@ -362,7 +396,7 @@ Es geht nicht darum, dass alles klappt, sondern dass wir erfahren, **wo es hakt*
 
 ## Abschlussfragen
 
-1. Wie lange dauerte es von `install.bat` bis zur ersten Antwort von Trinity?
+1. Wie lange dauerte es vom Start der Setup-Datei (oder von `install.bat`) bis zur ersten Antwort von Trinity?
 2. Welche Meldung war unklar oder hätte anders formuliert sein sollen?
 3. Gab es einen Moment, in dem du nicht wusstest, was du als Nächstes tun sollst?
 4. Was hast du erwartet, das Trinity nicht kann?

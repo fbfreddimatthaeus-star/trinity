@@ -31,7 +31,13 @@
   - Lizenzlage: die drei widersprüchlichen Angaben zur Lizenz von Trinity und eine Tabelle der Teile mit eingeschränkter kommerzieller Nutzung. Abgleich: alle 222 Python-Pakete der venv stehen in `THIRD_PARTY_NOTICES.md`.
   - Befund und Fix: chromadb (optionaler Rückfall für das Code-Wissen) hätte im Standard anonyme Nutzungsstatistiken gesendet. `backend/services/codebase_rag.py` startet es jetzt mit `anonymized_telemetry=False`, Test `test_chromadb_telemetry_off`.
   - `THIRD_PARTY_NOTICES.md`: Hinweis auf die vorhandene `LICENSE`, ffmpeg (LGPL-2.1) unter Auffälligkeiten Punkt 4.
-- **Nächster Schritt:** Schritt 3, Checkliste für den Test auf einem fremden PC.
+- **Schritt 3, Fremd-PC-Test (17.11.):** `docs/tasks/FREMD_PC_TEST.md` ist deine Checkliste für vorher, den fremden PC, den Ablauf und nachher. Dazu kommt die Vorlage für die Ergebnisse, die du nur ausfüllst.
+  - `BETA_TESTPLAN.md` beschrieb nur den Entwickler-Weg mit `install.bat`. Fall 1 und Fall 12 haben jetzt zwei Wege: **A mit der Setup-Datei** (so installieren Kunden) und **B mit `install.bat`**.
+  - Im Testplan neu: wie man bei Weg A startet, wo das Backend-Log liegt (`logs\backend_console.log`) und dass Fall 11 bei Weg A entfällt. In der Übersicht fehlte Fall 14 (Wallet), er steht jetzt dort.
+  - Befund und Fix: Die Willkommensseite des Setups mit dem Ollama-Hinweis war unsichtbar, weil Inno 6 sie im Standard ausblendet. `tools/setup/trinity.iss` setzt jetzt `DisableWelcomePage=no`. Das wirkt erst ab dem nächsten Setup-Bau; die Datei vom 17.11. zeigt den Hinweis noch nicht.
+  - Befund und Fix: `diagnose.bat` brach in einer Setup-Installation ab, weil sie nur `venv\Scripts\python.exe` kannte. Jetzt nimmt sie ersatzweise `python\python.exe` und meldet „Bitte zuerst install.bat oder die Setup-Datei ausführen“, wenn beides fehlt. Test: `test_diagnose_bat_works_in_a_setup_install_without_venv`.
+  - Annahme: Der Test läuft mit der Setup-Datei (Weg A), denn so installieren Kunden. Weg B bleibt im Plan für Entwickler.
+- **Nächster Schritt:** Schritt 4, zuschaltbarer Ersatz für die nichtkommerziellen Teile.
 
 ## Stand 2026-11-17 (Zieldatei v6.0 freigegeben, offene Entscheidungen)
 
