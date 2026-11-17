@@ -208,12 +208,17 @@ def valid_model_name(name: Any) -> bool:
             and _MODEL_NAME.fullmatch(name) is not None)
 
 
-def catalog(info: dict[str, Any]) -> list[dict[str, Any]]:
-    """Auswahl-Liste für Setup und Models-Panel. too_big ist nur ein Hinweis, nie eine Sperre."""
-    installed = set(info.get("installed") or [])
+def too_big(size_gb: float, info: dict[str, Any]) -> bool:
+    """Größer als der Grafikspeicher (ohne erkannte Grafikkarte: der Arbeitsspeicher); nichts erkannt: nie."""
     limit = info.get("vram_gb") or info.get("ram_gb") or 0
+    return bool(limit) and size_gb > limit
+
+
+def catalog(info: dict[str, Any]) -> list[dict[str, Any]]:
+    """Auswahl-Liste für Setup und Models-Panel. too_big: laden geht, zuweisen nicht (main._assign_check)."""
+    installed = set(info.get("installed") or [])
     return [{"name": n, "size_gb": size, "why": why, "installed": n in installed or f"{n}:latest" in installed,
-             "too_big": bool(limit) and size > limit} for n, (size, why) in CATALOG.items()]
+             "too_big": too_big(size, info)} for n, (size, why) in CATALOG.items()]
 
 
 def capabilities(base_url: str, model: str, session=None) -> list[str] | None:

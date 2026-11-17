@@ -32,6 +32,13 @@
   - Die Stack-Zeile und die Shell nennen Nocturne: Farben, Inter, Geist Mono, die Farbauswahl im Panel „Aussehen“ bleibt.
   - Der Abschnitt „TTS — Stimmen“ nennt Piper (Kerstin) als deutschen Standard und die Windows-Stimme als Rückfall.
   - Sonst nichts geändert. Der Haken „TTSService: pyttsx3 (Deutsch) …“ in der Definition of Done ist ein Prüfprotokoll und bleibt.
+  - Noch veraltet, weil nicht Teil der Genehmigung: Voice Loop „gedämpfte Cyan Waveform“ und „volle Cyan Waveform“, Ambient Display „Kugel-Animation“. Wenn du willst, ändere ich das mit deiner Freigabe.
+  - Committet als 727c2e2.
+- **Nachtrag: zu große Modelle nicht zuweisen.**
+  - Befund bei der Abschlussprüfung: `too_big` war nur ein Hinweis („läuft langsam“). So ließe sich `qwen2.5:32b` (20 GB) als Hauptmodell zuweisen, und Trinity würde es beim nächsten Start laden. Das widerspricht der Hardware-Regel in `CLAUDE.md` (16 GB RAM, keine Modelle über 14B).
+  - Jetzt lehnt `_assign_check` ein Katalog-Modell ab, das größer ist als der Grafikspeicher (ohne erkannte Grafikkarte: der Arbeitsspeicher): „… braucht 20 GB und ist zu groß für diesen PC.“ Laden bleibt erlaubt. Der Hinweis in Setup und Panel lautet jetzt „laden geht, zuweisen nicht“.
+  - Annahme: Größen kennt Trinity nur aus dem Katalog. Frei benannte Modelle prüft weiterhin erst MemoryGuard beim Laden (als `shortcut:` im Code vermerkt).
+  - Test: `test_a_model_bigger_than_the_memory_is_not_assigned`.
 - **Nächster Schritt:** Auftrag erledigt. Offen bleibt, was dich braucht (Abschnitt „Offen“). Danach als eigener Auftrag: ADR 0003 Policy Engine und das Audit-Protokoll nach OE-13 (die Regel steht jetzt in `CLAUDE.md`).
 
 ## Stand 2026-11-17, zweiter Auftrag (was fehlt für 1.0, Schritte 1–6)

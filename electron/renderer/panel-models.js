@@ -305,7 +305,7 @@
         on: { click: (event) => { event.currentTarget.disabled = true; startPull(ctx, m.name); } } });
       button.disabled = busy;
       list.appendChild(h("div", { class: "sp-row between" }, [
-        h("span", { class: "sp-small", text: `${m.name} — ${m.why}${m.too_big ? " · größer als dein Speicher, läuft langsam" : ""}` }),
+        h("span", { class: "sp-small", text: `${m.name} — ${m.why}${m.too_big ? " · größer als dein Speicher: laden geht, zuweisen nicht" : ""}` }),
         button,
       ]));
     }

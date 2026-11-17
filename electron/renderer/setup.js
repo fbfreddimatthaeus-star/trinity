@@ -260,7 +260,7 @@
     row.style.margin = "6px 0";
     const text = document.createElement("span");
     text.style.flex = "1";
-    text.textContent = `${model.name} — ${model.why} (${model.size_gb} GB)${model.too_big ? " · größer als dein Speicher, läuft langsam" : ""}`;
+    text.textContent = `${model.name} — ${model.why} (${model.size_gb} GB)${model.too_big ? " · größer als dein Speicher: laden geht, zuweisen nicht" : ""}`;
     const status = document.createElement("span");
     status.className = "status";
     status.style.margin = "0 8px";

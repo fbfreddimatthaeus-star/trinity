@@ -4169,6 +4169,11 @@ class TrinityCore:
 
         if not model_installed(model, list(self.health.get("models") or [])):
             return f"{model or 'Dieses Modell'} ist nicht installiert — erst laden."
+        # Hardware-Regel (CLAUDE.md): nichts zuweisen, was nicht in den Speicher passt — sonst lädt es beim nächsten Start.
+        # shortcut: Größen nur aus dem Katalog; frei benannte Modelle prüft erst MemoryGuard beim Laden.
+        size = hardware.CATALOG.get(model.removesuffix(":latest"), (0.0, ""))[0]
+        if hardware.too_big(size, hardware.detect()):
+            return f"{model} braucht {size:g} GB und ist zu groß für diesen PC."
         base_url = str(cfg_get(self.settings, "local_llm.base_url", "http://127.0.0.1:11434"))
         caps = hardware.capabilities(base_url, model)
         if role == "vision":

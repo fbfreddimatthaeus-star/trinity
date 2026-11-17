@@ -317,6 +317,24 @@ def test_a_new_main_model_takes_over_its_tasks_right_away(monkeypatch):
         assert refused["ok"] is False and why in refused["message"], refused
 
 
+def test_a_model_bigger_than_the_memory_is_not_assigned(monkeypatch):
+    """2026-11-17: laden darf man jedes Modell, zuweisen nur, was in den Grafikspeicher passt (CLAUDE.md: auf 16 GB
+    werden Modelle über 14B nicht geladen) — sonst lädt Trinity es beim nächsten Start."""
+    saved = []
+    monkeypatch.setattr("backend.main.update_settings", lambda patch: saved.append(patch) or True)
+    monkeypatch.setattr(hardware, "capabilities", lambda base_url, model: ["completion"])
+    monkeypatch.setattr(hardware, "detect", lambda installed=None: {"vram_gb": 16.0, "ram_gb": 15.9})
+    core = make_core(local_llm={"enabled": False, "primary_model": "qwen2.5:7b"})
+    monkeypatch.setattr("backend.main.load_settings", lambda: {"local_llm": dict(core.settings["local_llm"])})
+    core.health["models"] = ["qwen2.5:7b", "qwen2.5:32b", "qwen2.5:14b", "phi4-mini:latest"]
+    refused = ask(core, {"type": "model_assign", "role": "primary", "model": "qwen2.5:32b"})[0]
+    assert refused["ok"] is False and "20 GB" in refused["message"] and "zu groß" in refused["message"]
+    assert saved == [] and core.router.primary_model == "qwen2.5:7b"
+    assert ask(core, {"type": "model_assign", "role": "code", "model": "qwen2.5:14b"})[0]["ok"] is True
+    assert ask(core, {"type": "model_assign", "role": "code", "model": "phi4-mini:latest"})[0]["ok"] is True
+    assert not hardware.too_big(20.0, {}) and hardware.too_big(9.0, {"ram_gb": 8})   # nichts erkannt: keine Sperre
+
+
 # --- Vorschlag b (OE-17, 2026-11-16): Auslastung für die Übersicht
 
 @pytest.mark.skipif(sys.platform != "win32", reason="nur unter Windows")
