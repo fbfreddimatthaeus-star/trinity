@@ -337,6 +337,39 @@ PANEL_SETTINGS: dict[str, tuple] = {
     "appearance.core_style": (("particles", "lines", "off"), True, "particles"),   # Anhang E.1: Core-Darstellung
 }
 
+
+def panel_setting_value(key: object, value: object) -> tuple[bool, object]:
+    """Prüft einen Wert wie das Settings-Panel: (gültig, bereinigter Wert). Auch für Backups (27.5)."""
+    spec = PANEL_SETTINGS.get(key) if isinstance(key, str) else None
+    if spec is not None and isinstance(spec[0], re.Pattern) and isinstance(value, str):
+        value = value.strip()
+        return spec[0].fullmatch(value) is not None, value
+    return spec is not None and (
+        isinstance(value, bool) if spec[0] is bool else (isinstance(value, str) and value in spec[0])), value
+
+
+def panel_settings_patch(settings: dict) -> tuple[dict, list[str]]:
+    """Security-Review 2026-11-17 (Backup 27.5): aus fremden Settings nur die Panel-Schalter mit gültigem Wert, als
+    Patch für update_settings. Zurück: (Patch, Panel-Schlüssel mit ungültigem Wert). Alles andere bleibt, wie es ist."""
+    patch: dict = {}
+    rejected: list[str] = []
+    for key in PANEL_SETTINGS:
+        *parents, last = key.split(".")
+        node: object = settings
+        for part in parents:
+            node = node.get(part) if isinstance(node, dict) else None
+        if not isinstance(node, dict) or last not in node:
+            continue
+        valid, value = panel_setting_value(key, node[last])
+        if not valid:
+            rejected.append(key)
+            continue
+        target = patch
+        for part in parents:
+            target = target.setdefault(part, {})
+        target[last] = value
+    return patch, rejected
+
 # Aufgabe 1 — WS-Nachrichten der Panels in der linken Leiste -> Handler-Methode.
 PANEL_WS_HANDLERS = {
     "identity_get": "_ws_identity_get",
@@ -851,7 +884,7 @@ class TrinityCore:
         self.backup = backup_service.BackupService(
             config_module.PROJECT_ROOT, self.memory.vault_path, settings_path=Path(config_module.SETTINGS_PATH),
             secrets_fn=self._backup_secrets, refresh_fn=self._after_backup_restore,
-            enabled=bool(cfg_get(settings, "backup.enabled", True)),
+            settings_filter=panel_settings_patch, enabled=bool(cfg_get(settings, "backup.enabled", True)),
         )
         if self.presence.enabled:
             self.learn_agent.task_manager = self.task_manager
@@ -3918,14 +3951,8 @@ class TrinityCore:
 
     async def _ws_settings_update(self, ws, data) -> None:
         key, value = data.get("key"), data.get("value")
-        spec = PANEL_SETTINGS.get(key) if isinstance(key, str) else None
-        if spec is not None and isinstance(spec[0], re.Pattern) and isinstance(value, str):
-            value = value.strip()
-            valid = spec[0].fullmatch(value) is not None
-        else:
-            valid = spec is not None and (
-                isinstance(value, bool) if spec[0] is bool else (isinstance(value, str) and value in spec[0])
-            )
+        valid, value = panel_setting_value(key, value)
+        spec = PANEL_SETTINGS.get(key) if valid else None
         if not valid:
             await self._reply(ws, {"type": "settings_saved", "key": key, "ok": False,
                                    "message": "Diese Einstellung kann hier nicht geändert werden."})

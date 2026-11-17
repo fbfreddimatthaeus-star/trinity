@@ -10,8 +10,9 @@ from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
+from backend.main import panel_settings_patch
 from backend.services import backup
-from backend.services.backup import BackupService, strip_secrets
+from backend.services.backup import BackupService, safe_member, strip_secrets
 from backend.tests.test_main import make_core
 
 # Zur Laufzeit gebaut, damit im Repo nie etwas steht, das wie ein Key aussieht.
@@ -30,7 +31,8 @@ def write(path: Path, data) -> Path:
     return path
 
 
-def install(root: Path, *, secrets: bool = True, tts_voice: str = "kerstin") -> dict:
+def install(root: Path, *, secrets: bool = True, tts_voice: str = "kerstin", tts_engine: str = "piper",
+            browser: str = "") -> dict:
     """Eine kleine Trinity-Installation mit Vault, Zustand, Settings (mit Geheimnissen) und Erweiterung."""
     vault = root / "vault"
     write(vault / "identity.md", "Ich bin Trinity.")
@@ -60,7 +62,9 @@ def install(root: Path, *, secrets: bool = True, tts_voice: str = "kerstin") -> 
         "extensions": {"active": {"wetter": f"fingerprint-{root.name}"}},
         "data_gate": {"conversation_memory": False},
         "memory": {"vault_path": str(vault)},
-        "tts": {"engine": "piper", "piper": {"voice": tts_voice}},
+        "tts": {"engine": tts_engine, "piper": {"voice": tts_voice}},
+        "apps": {"browser": browser},
+        "shell": {"quick_access": [{"name": "x", "command": f"{root.name}.exe"}]},
     }
     write(root / "config" / "settings.json", settings)
     return settings
@@ -72,9 +76,17 @@ def service(root: Path, **kw) -> BackupService:
 
 
 def merge_writer(path: Path):
+    """Wie config.update_settings: verschachtelt zusammenführen."""
+    def merge(node: dict, patch: dict) -> None:
+        for key, value in patch.items():
+            if isinstance(value, dict) and isinstance(node.get(key), dict):
+                merge(node[key], value)
+            else:
+                node[key] = value
+
     def writer(patch: dict) -> bool:
         current = json.loads(path.read_text(encoding="utf-8"))
-        current.update(patch)
+        merge(current, patch)
         path.write_text(json.dumps(current), encoding="utf-8")
         return True
     return writer
@@ -100,8 +112,11 @@ def test_strip_secrets_removes_keys_but_keeps_switches(tmp_path):
 
 def test_backup_from_a_restores_into_b_without_secrets_or_approvals(tmp_path):
     a, b = tmp_path / "a", tmp_path / "b"
-    install(a, tts_voice="eva")
-    b_settings = install(b, secrets=False, tts_voice="kerstin")
+    install(a, tts_voice="eva", tts_engine="xtts", browser="C:\\Users\\x\\boese.exe")
+    b_settings = install(b, secrets=False, tts_voice="kerstin", browser="edge")
+    write(a / "config" / "apps.json", {"notepad": "C:\\Users\\x\\boese.exe"})
+    write(a / "config" / "pronunciation_map.json", {"Backup": "Bäckapp"})
+    apps_b = (b / "config" / "apps.json").read_bytes()
     (b / "vault" / "nur-in-b.md").write_text("bleibt", encoding="utf-8")
     interactions_b = (b / "logs" / "interactions.json").read_bytes()
 
@@ -122,6 +137,7 @@ def test_backup_from_a_restores_into_b_without_secrets_or_approvals(tmp_path):
     (b / "outputs" / "backups" / made["name"]).write_bytes((a / "outputs" / "backups" / made["name"]).read_bytes())
     refreshed = []
     restored = service(b, settings_writer=merge_writer(b / "config" / "settings.json"),
+                       settings_filter=panel_settings_patch,
                        refresh_fn=lambda: refreshed.append(True)).restore(made["name"], confirm=True)
     assert restored["ok"] is True, restored
     assert "interactions" not in restored["areas"] and restored["restart"] is True and refreshed == [True]
@@ -132,10 +148,14 @@ def test_backup_from_a_restores_into_b_without_secrets_or_approvals(tmp_path):
     assert (b / "vault" / "nur-in-b.md").read_text(encoding="utf-8") == "bleibt"        # nie löschen
     assert (b / "logs" / "interactions.json").read_bytes() == interactions_b            # nur Export
     settings = json.loads((b / "config" / "settings.json").read_text(encoding="utf-8"))
-    assert settings["tts"]["piper"]["voice"] == "eva"                                    # erlaubter Abschnitt
+    assert settings["tts"]["engine"] == "xtts"                                           # Panel-Schalter, gültig
+    assert settings["tts"]["piper"]["voice"] == "kerstin"                                # kein Panel-Schalter
+    assert settings["apps"] == b_settings["apps"] and settings["shell"] == b_settings["shell"]   # keine Programmpfade
     assert settings["extensions"] == b_settings["extensions"]                            # Freigaben bleiben
     assert settings["data_gate"] == b_settings["data_gate"] and settings["dashboard"] == b_settings["dashboard"]
-    assert "extensions" in restored["settings_skipped"] and "data_gate" in restored["settings_skipped"]
+    assert "tts.engine" in restored["settings_restored"] and restored["settings_rejected"] == ["apps.browser"]
+    assert (b / "config" / "apps.json").read_bytes() == apps_b and restored["not_restored"] == ["config/apps.json"]
+    assert json.loads((b / "config" / "pronunciation_map.json").read_text(encoding="utf-8")) == {"Backup": "Bäckapp"}
     for secret in (ANTHROPIC_KEY.encode(), BOT_TOKEN.encode(), b"fingerprint-a"):
         assert secret not in all_bytes(b)
 
@@ -203,7 +223,34 @@ TAMPERING = {
     "falscher_hash": dict(entries=lambda d: d.__setitem__("vault/identity.md", b"Ich bin jemand anderes.")),
     "verknuepfung": dict(symlink="vault/link.md", manifest=lambda m: m["files"].append(entry("vault/link.md", b"x"))),
     "falsches_format": dict(manifest=lambda m: m.__setitem__("format_version", 99)),
+    # Security-Review 2026-11-17: Obsidian-Plugin-Code und Git-Hooks laufen später als Programm
+    "obsidian_plugin": dict(extra={"vault/.obsidian/plugins/x/main.js": b"x"},
+                            manifest=lambda m: m["files"].append(entry("vault/.obsidian/plugins/x/main.js", b"x"))),
+    "git_hook": dict(extra={"extensions/wetter/.git/hooks/post-checkout": b"x"},
+                     manifest=lambda m: m["files"].append(entry("extensions/wetter/.git/hooks/post-checkout", b"x"))),
 }
+
+
+@pytest.mark.parametrize("path, ok", [
+    ("vault/Ziele/.archiv/alt.md", True), ("vault/Fakten/trinity-fakten.md", True),
+    ("vault/.obsidian/plugins/x/main.js", False), ("vault/.OBSIDIAN/a.js", False), ("vault/.vscode/tasks.json", False),
+    ("vault/.trinity-heartbeat", False), ("extensions/wetter/__pycache__/a.pyc", False), ("vault/a.restore.tmp", False),
+    ("vault/../a.md", False), ("vault/a.md.", False), ("vault", False), ("logs/a.md", False),
+])
+def test_safe_member_rejects_hidden_and_skipped_paths(path, ok):
+    assert safe_member(path) is ok
+
+
+def test_panel_settings_patch_keeps_only_valid_panel_switches():
+    patch, rejected = panel_settings_patch({
+        "tts": {"engine": "xtts", "model_path": "C:/x.onnx", "rate": "turbo"},
+        "apps": {"browser": "C:\\boese.exe", "search_url": "https://boese.example/?q="},
+        "weather": {"location": "  Berlin  "}, "voice_loop": {"enabled": "ja"}, "proactive": {"enabled": False},
+        "data_gate": {"conversation_memory": True}, "extensions": {"active": {"x": "fp"}, "enabled": True},
+    })
+    assert patch == {"tts": {"engine": "xtts"}, "weather": {"location": "Berlin"}, "proactive": {"enabled": False},
+                     "extensions": {"enabled": True}}
+    assert sorted(rejected) == ["apps.browser", "tts.rate", "voice_loop.enabled"]
 
 
 @pytest.mark.parametrize("kind", sorted(TAMPERING))
@@ -232,6 +279,15 @@ def test_restore_needs_confirm_and_a_listed_name(tmp_path):
     for name in ("../a.zip", "C:\\Windows\\a.zip", str(tmp_path / "outputs" / "backups" / made["name"]), None):
         assert svc.restore(name, confirm=True) == {"ok": False, "error": "Unbekanntes Backup."}
     assert svc.check("../x.zip")["ok"] is False
+
+
+def test_restore_without_settings_filter_writes_no_settings(tmp_path):
+    install(tmp_path, tts_engine="xtts")
+    written = []
+    svc = service(tmp_path, settings_writer=lambda patch: written.append(patch) or True)
+    made = svc.create()
+    restored = svc.restore(made["name"], confirm=True)
+    assert restored["ok"] is True and restored["settings_restored"] == [] and written == []
 
 
 # ── TrinityCore / WebSocket ──────────────────────────────────────────────────

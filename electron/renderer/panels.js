@@ -832,7 +832,7 @@
         if (data.type === "backup_list" || data.type === "backup_result") {
           if (data.type === "backup_result") {
             const text = data.ok
-              ? { create: `Backup erstellt: ${data.name} (${data.files} Dateien${(data.skipped || []).length ? `, ${data.skipped.length} übersprungen: ${data.skipped.map((s) => `${s.path} (${s.reason})`).slice(0, 3).join(", ")}` : ""}).`, check: `Backup in Ordnung (${data.files} Dateien).`, restore: `Wiederhergestellt: ${(data.areas || []).join(", ")}. Sicherung vorher: ${data.safety_backup}. Bitte Trinity neu starten.` }[data.action] || "Erledigt."
+              ? { create: `Backup erstellt: ${data.name} (${data.files} Dateien${(data.skipped || []).length ? `, ${data.skipped.length} übersprungen: ${data.skipped.map((s) => `${s.path} (${s.reason})`).slice(0, 3).join(", ")}` : ""}).`, check: `Backup in Ordnung (${data.files} Dateien).`, restore: `Wiederhergestellt: ${(data.areas || []).join(", ")}, ${(data.settings_restored || []).length} Einstellungen${(data.not_restored || []).length ? `; nicht zurückgespielt: ${data.not_restored.join(", ")} (Programmpfade)` : ""}. Sicherung vorher: ${data.safety_backup}. Bitte Trinity neu starten.` }[data.action] || "Erledigt."
               : (data.error || (data.problems || []).join(" · ") || "Fehlgeschlagen.");
             status(r.backupStatus, text, data.ok ? "ok" : "err");
           }
@@ -850,7 +850,7 @@
                 } } }),
                 h("button", { class: "sp-btn", type: "button", text: "Wiederherstellen", on: { click: () => {
                   const areas = r.chosenAreas();
-                  if (!window.confirm(`${b.name} wiederherstellen (${areas.join(", ")})? Vorher wird automatisch ein Backup des jetzigen Stands angelegt. Dateien werden überschrieben, aber nichts gelöscht; Keys, PIN und Freigaben bleiben unverändert.`)) return;
+                  if (!window.confirm(`${b.name} wiederherstellen (${areas.join(", ")})? Vorher wird automatisch ein Backup des jetzigen Stands angelegt. Dateien werden überschrieben, aber nichts gelöscht; Keys, PIN, Freigaben und die App-Liste (Programmpfade) bleiben unverändert, aus den Einstellungen kommen nur die Panel-Schalter zurück.`)) return;
                   status(r.backupStatus, "Stelle wieder her …");
                   ctx.send({ type: "backup_restore", name: b.name, areas, confirm: true });
                 } } }),

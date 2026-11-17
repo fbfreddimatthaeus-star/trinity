@@ -16,12 +16,12 @@ Die ZIP-Datei enthält genau einen Ordner je Bereich und die Datei `manifest.jso
 |---|---|---|---|
 | `vault/` | der ganze Obsidian-Vault (Gedächtnis, Fakten, Sitzungen, Ziele, Skills, Workflow-Ergebnisse) | `memory.vault_path` | ja |
 | `memory/` | `audio_mute.json`, `builder_graph.json`, `day_cycle.json`, `fugu_router.json`, `notices.json` | `memory/` | ja |
-| `settings/` | `settings.json` ohne Geheimnisse | `config/settings.json` | nur die erlaubten Abschnitte (siehe unten) |
+| `settings/` | `settings.json` ohne Geheimnisse | `config/settings.json` | nur die Panel-Schalter mit gültigem Wert (siehe unten) |
 | `extensions/` | alle Erweiterungen mit Definition | `extensions/` | ja |
-| `config/` | `apps.json`, `pronunciation_map.json` | `config/` | ja |
+| `config/` | `apps.json`, `pronunciation_map.json` | `config/` | nur `pronunciation_map.json`; `apps.json` (Programmpfade) nur Export |
 | `interactions/` | `interactions.json` (Gesprächsprotokoll) | `logs/` | nein, nur Export und nur auf Wunsch |
 
-Ausgelassen werden in allen Bereichen die Ordner `.obsidian`, `.trash`, `.git`, `__pycache__`, Dateien mit der Endung `.tmp`, `.part` oder `.pyc`, Verknüpfungen (Symlinks, Junctions) und Dateien über 50 MB. Übersprungene Dateien stehen mit Grund im Manifest unter `skipped`.
+Ausgelassen werden in allen Bereichen die Ordner `.obsidian`, `.trash`, `.git`, `__pycache__`, alle anderen versteckten Ordner und Dateien (Name beginnt mit `.`) außer `.archiv` (Ziele-Archiv), Dateien mit der Endung `.tmp`, `.part` oder `.pyc`, Verknüpfungen (Symlinks, Junctions) und Dateien über 50 MB. Übersprungene Dateien stehen mit Grund im Manifest unter `skipped`.
 
 ## manifest.json
 
@@ -52,7 +52,7 @@ Die Einstellungen werden vor dem Packen bereinigt: jeder Schlüssel, der wie ein
 Jedes neue Backup wird sofort probeweise geprüft. **Prüfen** im Panel macht dasselbe für ein vorhandenes Backup:
 
 1. Format und Version stimmen, das Manifest ist vollständig.
-2. Jeder Pfad ist sicher: kein `..`, kein absoluter Pfad, kein Laufwerk, kein Backslash, keine Verknüpfung, nur bekannte Bereiche.
+2. Jeder Pfad ist sicher: kein `..`, kein absoluter Pfad, kein Laufwerk, kein Backslash, keine Verknüpfung, nur bekannte Bereiche, kein versteckter Ordner außer `.archiv` (Groß- und Kleinschreibung egal), keine der ausgelassenen Endungen. So kommt kein Obsidian-Plugin und kein Git-Hook aus einem fremden Archiv auf den Rechner.
 3. Jede Datei im Archiv steht im Manifest und umgekehrt, ohne Doppelte.
 4. Alles wird in einen leeren Ordner entpackt, und jede Prüfsumme wird nachgerechnet.
 
@@ -64,7 +64,8 @@ Schlägt das bei einem neuen Backup fehl, wird es gelöscht.
 - Vorher wird geprüft (wie oben). Ein beschädigtes oder manipuliertes Backup ändert nichts.
 - Danach legt Trinity automatisch ein Sicherheits-Backup des jetzigen Stands an. Klappt das nicht, bricht die Wiederherstellung ab.
 - Dateien werden überschrieben oder neu angelegt, aber **nie gelöscht**. Was es nur in der Installation gibt, bleibt.
-- Einstellungen: zurückgespielt werden nur `apps`, `builder`, `contacts`, `cycle`, `display`, `game_mode`, `goal_engine`, `learn`, `notices`, `presence`, `proactive`, `response`, `shell`, `shell_enabled`, `shortcuts`, `sleep`, `stt`, `tts`, `ui`, `voice_loop` und `workflows`. Sicherheitsabschnitte (Datenschleuse, Freigaben, Anbieter, Keys, Wallet, Dashboard, Updates) bleiben, wie sie sind.
+- Einstellungen: zurückgespielt werden nur die Schalter, die auch das Settings-Panel setzen darf (`PANEL_SETTINGS` in `backend/main.py`), und nur mit gültigem Wert, also dieselbe Prüfung wie bei `settings_update`. Ungültige Werte (z. B. ein Programmpfad als Browser) bleiben, wie sie sind, und stehen in der Antwort unter `settings_rejected`. Alles andere bleibt unverändert: Datenschleuse, Freigaben, Anbieter, Keys, Wallet, Dashboard, freie Pfade wie `shell.quick_access` oder Modellpfade.
+- Panel-Schalter, die etwas einschalten (z. B. Web-Recherche oder eine https-Update-Adresse), kommen mit zurück. Das ist dieselbe Vertrauensstufe wie das Panel selbst, und du bestätigst die Wiederherstellung vorher.
 - Das Gesprächsprotokoll wird nie zurückgespielt.
 - Nach dem Wiederherstellen Trinity neu starten.
 
@@ -75,7 +76,7 @@ Schlägt das bei einem neuen Backup fehl, wird es gelöscht.
 3. Privacy-Panel öffnen: das Backup steht in der Liste. **Prüfen**, dann **Wiederherstellen**.
 4. Keys und Dashboard-PIN auf dem neuen Rechner neu eintragen.
 
-Spiel nur Backups aus eigener Quelle zurück: `apps.json` und der Abschnitt `apps` enthalten Programmpfade, die Trinity später startet.
+Programmpfade kommen nie aus einem Archiv zurück: `apps.json` wird nur exportiert (die Antwort nennt es unter `not_restored`), und aus den Einstellungen kommen keine freien Pfade. Trag eigene Apps auf dem neuen Rechner neu ein.
 
 ## Grenzen (PROTOTYP)
 

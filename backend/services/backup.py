@@ -12,8 +12,11 @@ Sicherheit (Regel 34.9: Sicherheit vor Korrektheit vor Stabilität):
   Probe-Wiederherstellung in einen leeren Ordner.
 - Wiederherstellen braucht `confirm=True`, legt vorher selbst ein Backup an, überschreibt nur und löscht nie.
   Freigaben (Erweiterungen, Datenschleuse, Wallet, Updates, Geräte, Keys) kommen nie aus einem Backup zurück.
+- Security-Review 2026-11-17: Aus den Settings kommen nur Panel-Schalter mit gültigem Wert zurück (dieselbe Prüfung
+  wie `settings_update`, `settings_filter`), nie Programmpfade (`apps.json`, freie Pfade in Settings). Versteckte
+  Ordner außer `.archiv` (Ziele-Archiv) sind weder im Backup noch in einem geprüften Archiv erlaubt.
 
-Format: docs/backup-format.md.
+Format: docs/product/backup-format.md.
 """
 from __future__ import annotations
 
@@ -44,11 +47,10 @@ DEFAULT_AREAS = ("vault", "memory", "settings", "extensions", "config")
 RESTORABLE = ("vault", "memory", "settings", "extensions", "config")    # interactions: nur Export
 MEMORY_FILES = ("audio_mute.json", "builder_graph.json", "day_cycle.json", "fugu_router.json", "notices.json")
 CONFIG_FILES = ("apps.json", "pronunciation_map.json")
-# Nur diese Settings-Abschnitte kommen zurück. Alles mit Freigaben, Anbietern, Pfaden oder Hardware bleibt, wie es ist.
-RESTORE_SETTINGS = ("apps", "builder", "contacts", "cycle", "display", "game_mode", "goal_engine", "learn", "notices",
-                    "presence", "proactive", "response", "shell", "shell_enabled", "shortcuts", "sleep", "stt", "tts",
-                    "ui", "voice_loop", "workflows")
+# apps.json enthält Programmpfade, die Trinity startet: nur Export, nie aus einem Archiv zurück.
+RESTORE_CONFIG = ("pronunciation_map.json",)
 SKIP_DIRS = {".trash", ".git", ".obsidian", "__pycache__"}   # .obsidian: Plugins können eigene Keys speichern
+ALLOWED_DOT_NAMES = {".archiv"}                              # goal_agent.ARCHIVE_DIR (Ziele/.archiv)
 SKIP_SUFFIXES = (".tmp", ".part", ".pyc")
 MAX_FILE_BYTES = 50 * 1024 * 1024
 MAX_ENTRIES = 50_000
@@ -88,13 +90,21 @@ def strip_secrets(settings: dict[str, Any]) -> dict[str, Any]:
     return clean
 
 
+def _excluded(name: str) -> bool:
+    """Ordner oder Datei, die nie ins Backup gehört und nie aus einem Archiv kommt (Windows: Groß/Klein egal)."""
+    low = name.lower()
+    return (low in SKIP_DIRS or low.endswith(SKIP_SUFFIXES)
+            or (low.startswith(".") and low not in ALLOWED_DOT_NAMES))
+
+
 def safe_member(path: str) -> bool:
-    """Nur `bereich/relativer/pfad` mit `/`: kein `..`, kein Laufwerk, kein absoluter Pfad, kein Backslash."""
+    """Nur `bereich/relativer/pfad` mit `/`: kein `..`, kein Laufwerk, kein absoluter Pfad, kein Backslash, kein
+    versteckter Ordner (`.obsidian`, `.git` …) und keine Datei, die das Backup selbst auslässt."""
     if not isinstance(path, str) or not path or "\\" in path or ":" in path or path.startswith("/"):
         return False
     parts = path.split("/")
     return (len(parts) >= 2 and parts[0] in AREAS
-            and all(p not in ("", ".", "..") and p == p.rstrip(". ") for p in parts))
+            and all(p not in ("", ".", "..") and p == p.rstrip(". ") and not _excluded(p) for p in parts))
 
 
 def _sha256(path: Path) -> str:
@@ -113,6 +123,7 @@ class BackupService:
     def __init__(self, project_root: Path, vault_path: Path | str | None, *, out_dir: Path | None = None,
                  settings_path: Path | None = None, secrets_fn: Callable[[], Iterable[Any]] = lambda: (),
                  settings_writer: Callable[[dict], bool] | None = None, refresh_fn: Callable[[], Any] | None = None,
+                 settings_filter: Callable[[dict], tuple[dict, list[str]]] | None = None,
                  enabled: bool = True, max_file_bytes: int = MAX_FILE_BYTES):
         self.project_root = Path(project_root)
         self.vault_path = Path(vault_path) if vault_path else None
@@ -120,6 +131,7 @@ class BackupService:
         self.settings_path = Path(settings_path) if settings_path else self.project_root / "config" / "settings.json"
         self.secrets_fn = secrets_fn
         self.settings_writer = settings_writer
+        self.settings_filter = settings_filter      # ohne Filter kommen keine Einstellungen zurück
         self.refresh_fn = refresh_fn
         self.enabled = enabled
         self.max_file_bytes = max_file_bytes
@@ -162,11 +174,11 @@ class BackupService:
 
         def walk(area: str, root: Path):
             for folder, dirs, names in os.walk(root):
-                dirs[:] = sorted(d for d in dirs if d not in SKIP_DIRS and not _is_link(Path(folder) / d))
+                dirs[:] = sorted(d for d in dirs if not _excluded(d) and not _is_link(Path(folder) / d))
                 for name in sorted(names):
                     path = Path(folder) / name
                     rel = f"{area}/{path.relative_to(root).as_posix()}"
-                    if name.endswith(SKIP_SUFFIXES):
+                    if _excluded(name):
                         continue
                     if _is_link(path):
                         skipped.append({"path": rel, "reason": "Verknüpfung"})
@@ -413,7 +425,7 @@ class BackupService:
         return {"ok": True, "areas": chosen, "safety_backup": safety["name"], "restart": True, **report}
 
     def _apply(self, staging: Path, areas: list[str]) -> dict[str, Any]:
-        written, skipped_settings = 0, []
+        written, restored_settings, rejected_settings, not_restored = 0, [], [], []
 
         def place(src: Path, dst: Path, root: Path) -> None:
             nonlocal written
@@ -436,17 +448,28 @@ class BackupService:
             elif area == "extensions":
                 tree("extensions", self.project_root / "extensions")
             elif area in ("memory", "config"):
-                for name in MEMORY_FILES if area == "memory" else CONFIG_FILES:
+                for name in MEMORY_FILES if area == "memory" else RESTORE_CONFIG:
                     if (staging / area / name).is_file():
                         place(staging / area / name, self.project_root / area / name, self.project_root / area)
+                if area == "config":
+                    not_restored += [f"config/{n}" for n in CONFIG_FILES
+                                     if n not in RESTORE_CONFIG and (staging / "config" / n).is_file()]
             elif area == "settings" and (staging / "settings" / "settings.json").is_file():
                 data = strip_secrets(json.loads((staging / "settings" / "settings.json").read_text(encoding="utf-8")))
-                patch = {k: v for k, v in data.items() if k in RESTORE_SETTINGS}
-                skipped_settings = sorted(k for k in data if k not in RESTORE_SETTINGS)
+                patch, rejected_settings = self.settings_filter(data) if self.settings_filter else ({}, [])
+                restored_settings = sorted(_leaf_keys(patch))
                 writer = self.settings_writer
                 if writer is None:
                     from backend.services import config
                     writer = config.update_settings
                 if patch and not writer(patch):
                     raise OSError("Einstellungen konnten nicht gespeichert werden.")
-        return {"written": written, "settings_skipped": skipped_settings}
+        return {"written": written, "settings_restored": restored_settings,
+                "settings_rejected": sorted(rejected_settings), "not_restored": not_restored}
+
+
+def _leaf_keys(node: dict, prefix: str = "") -> list[str]:
+    keys = []
+    for key, value in node.items():
+        keys += _leaf_keys(value, f"{prefix}{key}.") if isinstance(value, dict) else [f"{prefix}{key}"]
+    return keys
