@@ -4,6 +4,29 @@
 >
 > **Seit 2026-11-07 ist diese Datei ein Überblick über den aktuellen Stand** (Nutzer-Anweisung). Die ausführliche Historie vom 07.09. bis 07.11. (4.900 Zeilen, mit allen Messungen und Befunden) steht in Git: `git show 4a3882a:STATUS.md`. Neue Einträge kommen kurz unter „Verlauf“: Datum, Änderung, Tests, offen, nächster Schritt. Überholtes fliegt raus, statt sich zu stapeln.
 
+## Stand 2026-11-17, zweiter Auftrag (was fehlt für 1.0, Schritte 1–6)
+
+- **Dein Auftrag:** „lies STATUS.md und TRINITY_Zieldatei.md und sag mir alles was noch fehlt, wofür du mich brauchst und wie du es machst“. Dazu deine Antworten: Schritte 1–6 am Stück; Lizenz „noch offen“. Plan: `C:\Users\Administrator\.claude\plans\lies-status-md-und-trinity-zieldatei-md-whimsical-ladybug.md`.
+- **Schritte:**
+  1. STATUS aufräumen.
+  2. Paket für die Rechtsprüfung in `docs/legal/`.
+  3. Checkliste für den Test auf einem fremden PC.
+  4. Ersatz für die nichtkommerziellen Teile, nur zuschaltbar.
+  5. Aufbewahrungsfrist für `logs/interactions.json`.
+  6. Bekannte Grenzen: Selbstfragen, Mehrfachbefehle, englische Stichwörter.
+- **Annahme zu Schritt 4:** Die Lizenz ist offen. Deshalb kommt der Ersatz nur zuschaltbar dazu. Nichts wird entfernt, die Standards bleiben.
+- **Schritt 1, STATUS (Prüfung am 17.11., nur gelesen):**
+  - Die 1.0-Tabelle hat jetzt Zeile 13 (Wallet).
+  - Kriterium 11: `LICENSE` ist Apache 2.0. Die Datei stammt aus dem ersten GitHub-Commit vom 22.09. (`d4f252f`) und liegt seitdem in `main`; `THIRD_PARTY_NOTICES.md` und `electron/package.json` („UNLICENSED“) widersprechen ihr. Deine Bestätigung fehlt.
+  - Branch unter „Umgebung“ korrigiert.
+  - Erledigt: Die Ordner `C:\trinity-vault`, `C:\trinity-vault.alt-2026-09-22` und `C:\trinity-fresh-test` gibt es nicht mehr.
+  - Neu unter „Offen“:
+    - `C:\Trinity` gibt es nicht mehr.
+    - In der Anmeldeinformationsverwaltung fehlen Groq, Gemini und Telegram.
+    - Alte Einträge mit Installations-Kennung liegen noch dort.
+    - In deiner `config/settings.json` ist das Bildmodell weiter `llava:13b`.
+- **Nächster Schritt:** Schritt 2, Paket für die Rechtsprüfung.
+
 ## Stand 2026-11-17 (Zieldatei v6.0 freigegeben, offene Entscheidungen)
 
 - **Dein Auftrag:** „committe die zieldatei; mach ich; entscheide du oder gib mir die auswahlmöglichkeiten“. Dazu deine Antworten: OE-13 „Ausnahme, nichts löschen“, v6.0 „freigeben“.
@@ -119,13 +142,13 @@
 - **Pfade:** Claude läuft als Windows-Benutzer `Administrator`. Projekt: `C:\Users\Frederik\trinity`, Vault: `C:\Users\Frederik\trinity-vault`.
 - **Privatordner** (nicht versioniert, für die Selbstentwicklung gesperrt): `C:\Users\Administrator\trinity-benchmark-private\`. Er enthält versteckte S1-Aufgaben, ungesehene Fragensätze, Tagestest-Protokolle und Sicherungen; eine davon ist eine `settings.json` mit Schlüsseln.
 - **Ollama** rechnet über Vulkan mit `use_mmap: false`.
-  - Installiert: `qwen2.5:7b`, `llama3.1:8b`, `qwen3:14b` (nicht im Einsatz).
+  - Installiert (17.11.): `qwen2.5:7b`, `llama3.1:8b`, `qwen3-vl:8b`, `llava:13b`, `qwen3-embedding:0.6b`, `qwen3:14b` (nicht im Einsatz).
   - Der Server hängt manchmal nach dem Hochfahren; dann läuft nur die Tray-App. Abhilfe: Ollama-App beenden und neu starten. Vor Live-Läufen `curl http://127.0.0.1:11434/api/tags` prüfen.
 - **Arbeitsspeicher 16 GB:** schwere Läufe nacheinander, keine Modelle über 14B, kein RAM-Ausbau. Vor schweren Läufen prüfen, ob ein Spiel läuft.
-- **Git:** Arbeitsbranch `feature/3d-builder-xtts-standardstimme`. Der Post-Commit-Hook pusht jeden Commit. Nie `--amend` auf gepushte Commits. Nach `main` nur auf deine Anweisung (zuletzt 14.11.).
+- **Git:** Arbeitsbranch `feature/hud-nocturne-v6`. Der Post-Commit-Hook pusht jeden Commit. Nie `--amend` auf gepushte Commits. Nach `main` nur auf deine Anweisung (zuletzt 16.11.).
 - **Vor jedem Commit** (Anhang C):
-  - Backend: `venv\Scripts\python.exe -m pytest backend/tests` (09.11.: 3060 passed).
-  - Electron: `cd electron && npm test` (396).
+  - Backend: `venv\Scripts\python.exe -m pytest backend/tests` (17.11.: 3454 passed, 1 skipped).
+  - Electron: `cd electron && npm test` (17.11.: 581).
   - Dann `tools/beta_scenarios/scan_files.py`, ohne Pipe vor `&&`.
   - Prüfsumme der echten `config/settings.json` vorher und nachher gleich. Referenz seit der Schlüssel-Migration am 07.11.: SHA-256-Anfang `5BFA764218E5D113`.
 - **Prüfwerkzeuge** unter `tools/beta_scenarios/` (README dort):
@@ -185,8 +208,9 @@
 | 8 | Einstellungen ohne `settings.json` | IMPLEMENTIERT | Setup und Panels decken die normale Nutzung ab: Schlüssel, Modell je Aufgabe, Betriebsmodell, Mikrofon, Vault, Stimme, Schalter, Wohnort, Browser, Telegram (07.11.). Nur für Fortgeschrittene noch per Datei: Budget bezahlter APIs, Colibri, Dateigrenzen, Schleusen-Feinheiten; bewusst per Datei, weil Teil des Freigabeprozesses (Regel ⑦): Selbstentwicklung und Trainingslager an/aus |
 | 9 | Junior-Modus | PROTOTYP | gebaut am 12.11. (`backend/services/junior.py`, Setup, Panel Settings → Junior-Modus): Altersgruppe als Selbstauskunft, Schutzregeln, Sperren, Eltern-PIN, Nutzungsübersicht nur mit Zahlen. Fehlt: rechtliche und fachliche Prüfung (Inhaltsgrenzen, Einwilligung, Ausnahmen bei akuter Gefahr) |
 | 10 | Portable | IMPLEMENTIERT | `make_portable.bat` baut den Ordner (nur Git-Dateien, eigenes Python, Electron, Sprachmodelle); `start-portable.bat` ohne Installation; Schlüssel in `config\keys.enc` (scrypt + Fernet), Passphrase bei jedem Start; Vault relativ. Auf fremdem Gerät noch nicht getestet (Kriterium 12) |
-| 11 | Schutz und Recht | PROTOTYP | `DATENSCHUTZ.md` (Entwurf, nicht rechtlich geprüft, mit 15 offenen Rechtsfragen) und `THIRD_PARTY_NOTICES.md` (09.11.). Fehlt: Lizenz für Trinity (deine Entscheidung), rechtliche Prüfung, Altersabfrage im Setup (hängt an der Altersregel) |
+| 11 | Schutz und Recht | PROTOTYP | `DATENSCHUTZ.md` (Entwurf, nicht rechtlich geprüft, mit 23 offenen Rechtsfragen) und `THIRD_PARTY_NOTICES.md` (09.11.). Das Setup sagt, dass das Alter eine Selbstauskunft ist (`setup.html`, Schritt 1). Fehlt: Bestätigung der Lizenz (`LICENSE` im Repo ist Apache 2.0, aus dem ersten GitHub-Commit vom 22.09.; `THIRD_PARTY_NOTICES.md` sagt „noch nicht festgelegt“, `electron/package.json` „UNLICENSED“; 17.11.: „noch offen“), rechtliche Prüfung. Nicht kommerziell lizenziert: openWakeWord-Modelle, XTTS v2, `qwen2.5:3b`; sd-turbo mit Umsatzschwelle |
 | 12 | Qualität | offen | BETA_TESTPLAN aktuell und auf diesem PC in einer frischen Installation probegelaufen (09.11.); fehlt: Durchlauf auf einem fremden Gerät, Linie S (unten) |
+| 13 | Wallet | PROTOTYP | gebaut (`wallet.py`, `wallet_policy.py`, `wallet_panel.py`, Karten-Stage), Zahlungen nur mit Budget oder Einzel-Freigabe (④, 4.6). Fehlt: rechtliche Prüfung (Verwahrung/MiCA, Haftung, Steuer, Verbraucherschutz, PSD2/SCA, Kartendaten) |
 
 ## Linie S (Zieldatei 9.2)
 
@@ -292,16 +316,24 @@
 
 **Braucht dich:**
 - **Schutzliste:** die sieben Dateien aus E3 — „noch nicht“ (10.11.), wieder fragen, wenn das Produkt fertig ist.
-- `CLAUDE.md` beschreibt noch das alte Design (Stack: „Iron Man HUD Design (#050a0e, #00d4ff, Rajdhani/Orbitron)“, Ambient Display: „#161826 … #9184d9“, Shell: „#050a0e“). Nur du darfst `CLAUDE.md` ändern; Vorschlag: „Designsystem Titanium Copper (#10100F, Kupfer #C68D61, Geist/Geist Mono), siehe PDF HUD-Redesign“.
+- `CLAUDE.md` beschreibt noch das alte Design (Stack: „Iron Man HUD Design (#050a0e, #00d4ff, Rajdhani/Orbitron)“, Ambient Display: „#161826 … #9184d9“, Shell: „#050a0e“). Nur du darfst `CLAUDE.md` ändern; Vorschlag nach Zieldatei 22.1 (seit 16.11.): „Designsystem Nocturne (Grund #161826, Fläche #232532, Text #e9e9ed, Akzent #9184d9; Inter, Zahlen und Code Geist Mono), Farbauswahl bleibt“. Dazu die TTS-Zeilen: Deutsch ist Piper (Kerstin), die Windows-Stimme ist Rückfall (09.11.).
+- Die Ausnahme aus OE-13 in Regel 7 von `CLAUDE.md` (Vorschlag unter „Stand 2026-11-17“).
+- Schlüssel für Groq, Gemini und Telegram neu eintragen (17.11. geprüft: fehlen; vorhanden sind nur OpenRouter und Connect-Token).
+- Alte Einträge mit Installations-Kennung löschen: `Trinity/0df08c2c9c7b/…` und `Trinity/<Kennung>/trinity_connect_master_token` für 34029472d09d, de40757d42e1, e4135ef5d9a0, fcad67f75003.
+- Bildmodell im Panel Models auf `qwen3-vl:8b` stellen (installiert; eingestellt ist `llava:13b`). Colibri aus oder starten.
+- Den Signaturschlüssel `C:\Users\Frederik\trinity-build\update-signing-key.pem` an einem zweiten Ort sichern (nie ins Repo).
+- Update-Adresse: eine öffentliche HTTPS-Adresse für `latest.json` und das Setup wählen.
+- `C:\Trinity` gibt es nicht mehr (17.11. geprüft): Trinity aus dem Setup vom 17.11. neu installieren.
+- Merge `feature/hud-nocturne-v6` nach `main` nur auf deine Anweisung.
 - Lizenz für Trinity festlegen und die Rechtsfragen am Ende von `DATENSCHUTZ.md` prüfen lassen. Am dringendsten für einen Verkauf: die nicht kommerziellen Modelle (openWakeWord, XTTS v2).
 - Die Stimmaufnahme `electron/assets/voices/reference.wav` liegt seit 19.09. in der Git-Historie (das Repository ist privat: anonym 404). Wessen Stimme ist das?
 - BETA_TESTPLAN auf einem fremden Gerät durchspielen lassen (Kriterium 12). Am einfachsten auf einem PC ohne andere Trinity-Installation.
-- Bitte von Hand löschen (die Sicherheitsprüfung von Claude Code lässt es auch mit deiner Erlaubnis nicht zu): `C:\trinity-vault` (nur mein Testgespräch vom 09.11.), danach `C:\trinity-vault.alt-2026-09-22` in `C:\trinity-vault` umbenennen; der leere Ordner `C:\trinity-fresh-test` kann auch weg.
 - Linie S: Trinity echt nutzen, die Wochenfrage und die drei offenen Wirkungs-Rückfragen in Telegram beantworten.
-- Tagestest wieder an? In einer PowerShell als Administrator: `Enable-ScheduledTask -TaskName "Trinity Tagestest"`.
+- Tagestest wieder an? In einer PowerShell als Administrator: `Enable-ScheduledTask -TaskName "Trinity Tagestest"` (17.11.: weiter deaktiviert).
+- Optional: Zertifikat zum Signieren des Setups (sonst warnt SmartScreen), `ollama pull qwen2.5-coder:14b`.
 **Claude:**
 1. Anhang E ist fertig (14.11., Verlauf → „Abnahme E.8“) und auf deine Anweisung nach `main` gemerged.
-2. Auf Freigabe: getrennte Schlüsselnamen je Installation (deine Antwort: später), nicht kommerzielle Teile ersetzen, Aufbewahrungsdauer für `logs/interactions.json`.
+2. Freigegeben am 17.11. (Schritte 1–6): Ersatz für die nicht kommerziellen Teile (nur zuschaltbar, Lizenz offen), Aufbewahrungsdauer für `logs/interactions.json`, bekannte Grenzen. Auf Freigabe: getrennte Schlüsselnamen je Installation (deine Antwort: später).
 
 ## Verlauf
 
