@@ -114,8 +114,8 @@ Lokal und nur auf Wunsch über das Netz erreichbar: das Web-Dashboard (Port 8090
 | Teil | Lizenz | Wo es vorkommt | Stand |
 |---|---|---|---|
 | openWakeWord-Modelle (`hey_jarvis` u. a.) | CC BY-NC-SA 4.0 | nur `wake_word.engine: openwakeword`, Paket wird nicht mehr installiert | Standard ist der eigene Erkenner „Trinity“ (faster-whisper `small`, MIT) |
-| XTTS v2 (Coqui) | Coqui Public Model License 1.0, nur nicht kommerziell (auch die erzeugten Aufnahmen) | optional, `tts.engine: "xtts"`; das Setup bietet es an | Standard ist Piper (Stimmen CC0) |
-| `qwen2.5:3b` | Qwen Research License, nur nicht kommerziell | Empfehlung des Setups für PCs ohne passende Grafikkarte (`backend/services/hardware.py`) | Standard bei passender Grafikkarte: `qwen2.5:7b` (Apache-2.0) |
+| XTTS v2 (Coqui) | Coqui Public Model License 1.0, nur nicht kommerziell (auch die erzeugten Aufnahmen) | optional, `tts.engine: "xtts"`; die Setup-Datei installiert es nicht, wählbar erst nach `install.bat /full`; Einrichtungsassistent, Panel und `install.bat` nennen die Lizenz (seit 17.11.) | Standard ist Piper (Stimmen CC0) |
+| `qwen2.5:3b` | Qwen Research License, nur nicht kommerziell | Empfehlung des Setups für PCs ohne passende Grafikkarte (`backend/services/hardware.py`) | Standard bei passender Grafikkarte: `qwen2.5:7b` (Apache-2.0). Zuschaltbare Alternative seit 17.11.: `hardware.small_model: "qwen3:4b-instruct-2507-q4_K_M"` (Apache-2.0, die Instruct-Variante; `qwen3:4b` ist bei Ollama die Thinking-Variante); umgestellt wird erst nach der Lizenz-Entscheidung |
 | sd-turbo (Stability AI) | Stability AI Community License: kommerziell nur unter 1 Mio. US-$ Jahresumsatz und mit Registrierung | optional, Bilder erzeugen | aus |
 | Llama 3.1 8B, LLaVA 13B | Llama Community License: Namensnennung, Nutzungsrichtlinie, Grenze 700 Mio. Nutzer | Rückfall-Modell, ältere Bild-Analyse | Llama 3.1 ist Standard-Rückfall |
 | espeak-ng, phonemizer, PyMsgBox, MouseInfo | GPL-3.0 | im Setup (espeak-ng fest in sherpa-onnx 1.x für die Piper-Stimmen; die anderen über `kokoro-onnx` und `pyautogui`) | siehe Frage 12 |

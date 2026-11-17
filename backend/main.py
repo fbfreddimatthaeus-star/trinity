@@ -4333,7 +4333,9 @@ class TrinityCore:
 
         info = hardware.detect([str(m) for m in self.health.get("models") or []])
         return {"type": "hardware_info", **info, "ollama_reachable": self.health.get("ollama"),
-                "ollama_installed": self.ollama_repair.installed(), "recommendation": hardware.recommend(info)}
+                "ollama_installed": self.ollama_repair.installed(),
+                "recommendation": hardware.recommend(info, str(cfg_get(self.settings, "hardware.small_model",
+                                                                       hardware.SMALL_MODELS[0])))}
 
     async def _ws_hardware_get(self, ws, data) -> None:  # noqa: ARG002
         await self._reply(ws, await self._in_executor(self._hardware_info))

@@ -93,6 +93,22 @@ def test_ws_hardware_info_and_pull_refusal():
                        "message": "Dieses Modell lädt das Setup nicht."}
 
 
+def test_small_model_can_be_switched_to_the_apache_licensed_alternative(monkeypatch):
+    """1.0 Schritt 4: qwen2.5:3b ist nur nicht kommerziell lizenziert. hardware.small_model schaltet die
+    Empfehlung auf die Instruct-Variante von qwen3:4b (Apache-2.0); Standard und unbekannte Werte bleiben beim
+    bisherigen Modell."""
+    small = "qwen3:4b-instruct-2507-q4_K_M"
+    weak = {"vram_gb": None, "ram_gb": 8}
+    assert [m["name"] for m in hardware.recommend(weak, small)["models"]] == [small]
+    assert [m["name"] for m in hardware.recommend(weak, "llama3.1:405b")["models"]] == ["qwen2.5:3b"]
+    assert "Apache-2.0" in hardware.RECOMMENDABLE[small][1]
+    monkeypatch.setattr(hardware, "detect", lambda installed: {**weak, "installed": installed})
+    core = make_core()
+    core.settings["hardware"] = {"small_model": small}
+    rec = ask(core, {"type": "hardware_get"})[0]["recommendation"]
+    assert [m["name"] for m in rec["models"]] == [small]
+
+
 def test_vision_model_can_be_pulled_and_is_used_locally_right_away(monkeypatch):
     """Vorschlag 3 der Bestandsaufnahme (2026-11-11): das Models-Panel lädt llava:13b; danach analysiert Trinity
     sofort wieder lokal zuerst (ohne Neustart), statt beim gemerkten „fehlt“ zu bleiben und Bilder an Gemini zu geben.

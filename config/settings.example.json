@@ -100,6 +100,9 @@
     "model": "hey_jarvis",
     "threshold": 0.5
   },
+  "hardware": {
+    "small_model": "qwen2.5:3b"
+  },
   "voice_loop": {
     "enabled": true
   },

@@ -172,6 +172,16 @@ def test_setup_offers_only_commercially_usable_optional_packages():
     assert run.index("optional_packages") < run.index("pythonw.exe")             # vor „Trinity jetzt starten“
 
 
+def test_xtts_is_marked_non_commercial_wherever_it_can_be_chosen():
+    """1.0 Schritt 4: XTTS v2 (Coqui CPML) ist nicht im Setup, aber im Assistenten, im Panel und über
+    install.bat /full wählbar; überall steht, dass die Lizenz nur nicht kommerzielle Nutzung erlaubt."""
+    html = (ROOT / "electron" / "renderer" / "setup.html").read_text(encoding="utf-8")
+    desc = html.split('id="xtts-desc">', 1)[1].split("</span>", 1)[0]
+    assert "CPML" in desc and "nicht kommerziell" in desc
+    assert "nicht kommerziell (CPML)" in (ROOT / "electron" / "renderer" / "panels.js").read_text(encoding="utf-8")
+    assert "nicht kommerzielle Nutzung" in (ROOT / "install.bat").read_text(encoding="latin-1")
+
+
 def test_uninstall_removes_the_loaded_git_but_keeps_the_local_history_unless_asked():
     code = (ROOT / "tools" / "setup" / "trinity.iss").read_text(encoding="utf-8").split("[Code]", 1)[1]
     assert r"DelTree(AppDir + '\git', True, True, True);" in code

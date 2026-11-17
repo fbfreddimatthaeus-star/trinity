@@ -337,7 +337,7 @@
       "proactive.enabled": ["Proaktive Meldungen", "Trinity meldet sich von selbst (Budget, Vorschläge, …)."],
       "response.two_stage_enabled": ["Zweistufige Antworten", "Erst ein Satz sofort, dann die volle Antwort."],
       "llm.streaming_enabled": ["Token-Streaming", "Antworten erscheinen Wort für Wort."],
-      "tts.engine": ["Stimme Deutsch (TTS)", "pyttsx3 = Windows-Stimme, schnell · XTTS = natürlicher, auf CPU langsam. Englisch spricht kokoro."],
+      "tts.engine": ["Stimme Deutsch (TTS)", "pyttsx3 = Windows-Stimme, schnell · XTTS = natürlicher, auf CPU langsam, Lizenz nur nicht kommerziell (CPML). Englisch spricht kokoro."],
       "tts.rate": ["Sprechtempo", "Langsam, normal oder schnell — für beide Stimmen."],
       "tts.pitch": ["Tonhöhe", "Tief, normal oder hoch — nur die Windows-Stimme."],
       "layout.right_column": ["Rechte Spalte", "Zeigt System, Activity, Memory und Models rechts."],

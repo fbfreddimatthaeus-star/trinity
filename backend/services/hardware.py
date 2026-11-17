@@ -24,6 +24,7 @@ RECOMMENDABLE = {
     "qwen2.5:7b": (4.7, "Hauptmodell: Gespräch, Entscheidungen, Code im Chat"),
     "llama3.1:8b": (4.9, "Rückfallmodell und zweite Meinung"),
     "qwen2.5:3b": (1.9, "kleines Modell für schwache Grafikkarten oder nur Prozessor"),
+    "qwen3:4b-instruct-2507-q4_K_M": (2.5, "kleines Modell für schwache Grafikkarten oder nur Prozessor (Apache-2.0)"),
     # 2026-11-11 (Vorschlag 3 der Bestandsaufnahme, Zieldatei 5.6): Bild-Analyse lokal statt Gemini. Nur auf
     # Knopfdruck im Models-Panel, recommend() schlägt es nie vor.
     "llava:13b": (8.0, "Bild-Analyse lokal (älter, gemessen schwach)"),
@@ -32,6 +33,12 @@ RECOMMENDABLE = {
     # 2026-11-11 (eigenes Gedächtnis, vector_store.py): Code-Wissen und Langzeit-Erinnerung statt chromadb/MiniLM
     "qwen3-embedding:0.6b": (0.6, "Gedächtnis-Suche lokal: Code-Wissen und Erinnerung an frühere Tage"),
 }
+# 2026-11-17 (1.0, Schritt 4): qwen2.5:3b steht unter der Qwen Research License (nur nicht kommerziell). Mit
+# hardware.small_model: "qwen3:4b-instruct-2507-q4_K_M" empfiehlt das Setup die Apache-2.0-Alternative; Standard
+# bleibt, bis die Lizenz von Trinity entschieden ist. Bewusst die Instruct-Variante: `qwen3:4b` ist bei Ollama die
+# Thinking-2507-Variante, sie ignoriert think=false und schreibt englisches Nachdenken in die Antwort (gemessen auf
+# dem Prozessor Median 29.7 s statt 2.2 s).
+SMALL_MODELS = ("qwen2.5:3b", "qwen3:4b-instruct-2507-q4_K_M")
 _DISPLAY_CLASS = r"SYSTEM\CurrentControlSet\Control\Class\{4d36e968-e325-11ce-bfc1-08002be10318}"
 _IGNORED_GPUS = ("microsoft basic", "remote display", "parsec", "virtual", "citrix", "meta virtual")
 
@@ -150,7 +157,7 @@ def detect(installed_models: list[str] | None = None) -> dict[str, Any]:
     return {"gpus": gpus, "vram_gb": best or None, "ram_gb": _ram_gb(), "installed": list(installed_models or [])}
 
 
-def recommend(info: dict[str, Any]) -> dict[str, Any]:
+def recommend(info: dict[str, Any], small_model: str = SMALL_MODELS[0]) -> dict[str, Any]:
     """Empfehlung aus erkannter Hardware. Schwellen: zwei 7-8B-Modelle gleichzeitig ab ~12 GB Grafikspeicher, eins ab
     ~6 GB; darunter das kleine Modell oder API-Betrieb. Eine Empfehlung, keine Entscheidung — der Nutzer wählt."""
     vram, ram = info.get("vram_gb") or 0, info.get("ram_gb") or 0
@@ -162,7 +169,7 @@ def recommend(info: dict[str, Any]) -> dict[str, Any]:
         names, mode = ["qwen2.5:7b"], "local"
         text = "Ein lokales Hauptmodell passt in den Grafikspeicher; für ein zweites wird es knapp."
     elif ram >= 8:
-        names, mode = ["qwen2.5:3b"], "mixed"
+        names, mode = [small_model if small_model in SMALL_MODELS else SMALL_MODELS[0]], "mixed"
         text = ("Ohne passende Grafikkarte laufen lokale Modelle langsam auf dem Prozessor. Empfehlung: das kleine "
                 "Modell für Persönliches und Gemischt-Betrieb mit freigegebenen Cloud-Anbietern für den Rest.")
     else:

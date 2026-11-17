@@ -37,7 +37,27 @@
   - Befund und Fix: Die Willkommensseite des Setups mit dem Ollama-Hinweis war unsichtbar, weil Inno 6 sie im Standard ausblendet. `tools/setup/trinity.iss` setzt jetzt `DisableWelcomePage=no`. Das wirkt erst ab dem nächsten Setup-Bau; die Datei vom 17.11. zeigt den Hinweis noch nicht.
   - Befund und Fix: `diagnose.bat` brach in einer Setup-Installation ab, weil sie nur `venv\Scripts\python.exe` kannte. Jetzt nimmt sie ersatzweise `python\python.exe` und meldet „Bitte zuerst install.bat oder die Setup-Datei ausführen“, wenn beides fehlt. Test: `test_diagnose_bat_works_in_a_setup_install_without_venv`.
   - Annahme: Der Test läuft mit der Setup-Datei (Weg A), denn so installieren Kunden. Weg B bleibt im Plan für Entwickler.
-- **Nächster Schritt:** Schritt 4, zuschaltbarer Ersatz für die nichtkommerziellen Teile.
+- **Schritt 4, nichtkommerzielle Teile (17.11.):** Ersatz nur zuschaltbar, die Standards bleiben.
+  - Wake-Word: schon frei. Der eigene Erkenner `wake_word.engine: trinity` (Whisper, MIT) ist seit 11.11. Standard (15/18 Treffer, 0/33 Fehlalarme). `openwakeword` (CC BY-NC-SA) ist nur noch wählbar. Die Zeile in der Tabelle unten war veraltet und ist korrigiert.
+  - XTTS v2 (Coqui CPML, nur nicht kommerziell): Die Setup-Datei installiert es nicht. Einrichtungsassistent (`setup.html`), Models-Panel (`panels.js`) und `install.bat` nennen jetzt die Lizenz. Test: `test_xtts_is_marked_non_commercial_wherever_it_can_be_chosen`.
+  - `qwen2.5:3b` (Qwen Research License, nur nicht kommerziell) ist die Setup-Empfehlung ohne passende Grafikkarte. Neuer Schalter `hardware.small_model` (Standard `qwen2.5:3b`). Mit `"qwen3:4b-instruct-2507-q4_K_M"` empfiehlt das Setup das Apache-2.0-Modell, unbekannte Werte fallen auf den Standard zurück. Test: `test_small_model_can_be_switched_to_the_apache_licensed_alternative`.
+  - Lizenz geprüft mit `ollama show`: Apache 2.0, 2,5 GB. `qwen2.5:3b` wurde wegen seiner Lizenz nicht geladen.
+  - Befund: `qwen3:4b` ist bei Ollama die Thinking-Variante (2507). Sie ignoriert `think: false` und schreibt englisches Nachdenken vor ein `</think>` in die Antwort. `decisions.strip_think` erkennt das nicht, denn das öffnende `<think>` fehlt. Deshalb empfiehlt Trinity die Instruct-Variante. Das Thinking-Modell ist wieder gelöscht.
+  - Messung, 10 deutsche Alltagsfragen (Skript im Scratchpad, nicht im Repo):
+
+    | Modell | richtig | Median | Maximum |
+    |---|---|---|---|
+    | `qwen2.5:7b`, Grafikkarte | 9/10 | 0,2 s | 0,7 s |
+    | `qwen3:4b-instruct-2507-q4_K_M`, Grafikkarte | 9/10 | 0,3 s | 0,5 s |
+    | `qwen3:4b-instruct-2507-q4_K_M`, nur Prozessor | 9/10 | 2,2 s | 4,3 s |
+    | `qwen3:4b` (Thinking), Grafikkarte | 10/10 | 3,4 s | 11,0 s |
+    | `qwen3:4b` (Thinking), nur Prozessor | 10/10 | 29,7 s | 115,1 s |
+
+    Fehler der Instruct-Variante: Bei „Nenne drei Zutaten für Pfannkuchen“ kam „Butter“ statt Milch, auf dem Prozessor einmal eine Ablehnung („kein Kochassistent“). `qwen2.5:7b` antwortete einmal „Mercury“ statt Merkur.
+  - Offen, schon vorher vorhanden: Lädt das Setup das kleine Modell herunter, wird es nicht `local_llm.primary_model`. Trinity bleibt dann bei `qwen2.5:7b`. Erst mit der Lizenz-Entscheidung sinnvoll zu lösen.
+  - `docs/legal/README.md`: Die Zeilen zu XTTS und `qwen2.5:3b` nennen die zuschaltbare Alternative.
+  - Prüfung: Backend 3458 bestanden (1 übersprungen), Electron 581, Dateiscan 0 Funde, Hash der echten `config/settings.json` unverändert.
+- **Nächster Schritt:** Schritt 5, Aufbewahrungsfrist für `logs/interactions.json`.
 
 ## Stand 2026-11-17 (Zieldatei v6.0 freigegeben, offene Entscheidungen)
 
@@ -174,7 +194,7 @@
 | Chat (HUD, Electron 44.4.1) + WebSocket `localhost:8765` | IMPLEMENTIERT | voll ohne Voice nutzbar; Dateien im Chat (📎, Drag & Drop) |
 | Voice Loop | IMPLEMENTIERT | faster-whisper + Silero-VAD, 1,5 s Stille, Unterbrechung; Deutsch/Englisch automatisch |
 | Sprachausgabe | IMPLEMENTIERT | Deutsch Piper (Kerstin; neue Installationen, deine Instanz: deine Wahl), Rückfall Windows-Stimme; Englisch kokoro `af_heart`; XTTS optional (nur Prozessor) |
-| Wake-Word `hey_jarvis` | IMPLEMENTIERT, aus | deine Entscheidung 29.10.; Win+J (Builder: Alt+B, Win+B registriert nicht) |
+| Wake-Word „Trinity“ | IMPLEMENTIERT, aus | deine Entscheidung 29.10.; eigener Erkenner `wake_word.engine: trinity` (Whisper `small`, MIT, 15/18 Treffer, 0/33 Fehlalarme am 11.11.), `openwakeword` (`hey_jarvis`, nicht kommerziell) nur noch wählbar; Win+J (Builder: Alt+B, Win+B registriert nicht) |
 | Zweistufige Antworten | IMPLEMENTIERT, aus | deine Entscheidung 29.10. (`response.two_stage_enabled: false`) |
 | Gedächtnis | IMPLEMENTIERT | Vault direkt, Kontext < 1.500 Tokens, Fakten automatisch, Sitzungs-Kompression, Merkposten für lange Sitzungen |
 | Routing | IMPLEMENTIERT | siehe unten |
@@ -337,7 +357,7 @@
 - Update-Adresse: eine öffentliche HTTPS-Adresse für `latest.json` und das Setup wählen.
 - `C:\Trinity` gibt es nicht mehr (17.11. geprüft): Trinity aus dem Setup vom 17.11. neu installieren.
 - Merge `feature/hud-nocturne-v6` nach `main` nur auf deine Anweisung.
-- Lizenz für Trinity festlegen und die Rechtsfragen am Ende von `DATENSCHUTZ.md` prüfen lassen. Am dringendsten für einen Verkauf: die nicht kommerziellen Modelle (openWakeWord, XTTS v2).
+- Lizenz für Trinity festlegen und die Rechtsfragen am Ende von `DATENSCHUTZ.md` prüfen lassen. Für einen Verkauf noch nicht kommerziell: XTTS v2 (optional, nicht im Setup) und `qwen2.5:3b` (Setup-Empfehlung ohne Grafikkarte; Apache-2.0-Ersatz `hardware.small_model: "qwen3:4b-instruct-2507-q4_K_M"` liegt bereit). Das Wake-Word ist seit 11.11. frei.
 - Die Stimmaufnahme `electron/assets/voices/reference.wav` liegt seit 19.09. in der Git-Historie (das Repository ist privat: anonym 404). Wessen Stimme ist das?
 - BETA_TESTPLAN auf einem fremden Gerät durchspielen lassen (Kriterium 12). Am einfachsten auf einem PC ohne andere Trinity-Installation.
 - Linie S: Trinity echt nutzen, die Wochenfrage und die drei offenen Wirkungs-Rückfragen in Telegram beantworten.

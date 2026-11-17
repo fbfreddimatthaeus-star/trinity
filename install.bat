@@ -173,6 +173,7 @@ if "%OPTIONAL%"=="ask" (
     echo  Optionale Pakete ^(ca. 2 GB, 5-10 Minuten^):
     echo    natuerlichere Stimme und Stimm-Klonen ^(XTTS^), Bild-Generierung,
     echo    "Trinity kennt ihren eigenen Code", Video-Analyse.
+    echo    Lizenz von XTTS und Bild-Generierung: nur private, nicht kommerzielle Nutzung.
     echo    Ohne sie laeuft Trinity vollstaendig - nur diese Funktionen fehlen dann.
     echo    Nachholen geht jederzeit mit:  install.bat /full
     choice /C JN /T 30 /D N /M "  Jetzt mitinstallieren"
