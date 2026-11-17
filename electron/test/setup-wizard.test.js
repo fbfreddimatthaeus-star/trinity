@@ -592,10 +592,25 @@ describe("Betriebsmodell und Cloud-Schlüssel", () => {
     const js = read("renderer", "setup.js");
     assert.match(html, /<input type="radio" name="opmode" value="local" checked \/>/);
     assert.match(js, /type: "hardware_get"/);
-    assert.match(js, /type: "model_pull", model: model\.name/);
+    assert.match(js, /type: "model_pull", model: name/);
+    assert.match(js, /startPull\(model\.name, status\)/);
     assert.match(js, /button\.addEventListener\("click"/);
     assert.ok(!/\.innerHTML\s*=/.test(js));
     assert.match(read("setup-window.js"), /settings: settingsIO\.loadSettings\(\)/);
+  });
+
+  it("der Hardware-Schritt: jedes Ollama-Modell laden und Rollen zuweisen (2026-11-17)", () => {
+    const html = read("renderer", "setup.html");
+    const js = read("renderer", "setup.js");
+    assert.match(html, /<details id="hw-more">/);
+    assert.match(html, /<input type="text" id="hw-free-name" maxlength="100"/);
+    assert.match(html, /<div id="hw-roles"><\/div>/);
+    assert.match(js, /\(info\.catalog \|\| \[\]\)\.filter\(\(m\) => !recommended\.has\(m\.name\) && !m\.installed\)/);
+    assert.match(js, /\$\("hw-free-pull"\)\.addEventListener\("click", pullFreeName\)/);
+    assert.match(js, /ws\.send\(JSON\.stringify\(\{ type: "model_assign", role, model: select\.value \}\)\)/);
+    assert.match(js, /else if \(data\.type === "model_assigned"\) applyAssigned\(data\)/);
+    // nach einem Download und nach dem Zuweisen neu laden, damit Rollen und Liste stimmen
+    assert.equal((js.match(/ws\.send\(JSON\.stringify\(\{ type: "hardware_get" \}\)\)/g) || []).length >= 3, true);
   });
 });
 

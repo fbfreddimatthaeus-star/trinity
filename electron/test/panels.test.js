@@ -189,12 +189,27 @@ describe("Models/Connect/Skills — IPC und Inhalte", () => {
     assert.match(src, /vision: \["Bild-Analyse lokal",/);
     assert.match(src, /embedding: \["Gedächtnis-Suche lokal",/);
     assert.match(src, /ctx\.send\(\{ type: "model_pull", model: v\.model \}\)/);
-    assert.match(src, /"model_pull_started", "model_pull_progress", "model_pull_done", "vision_model_saved"\]/);
+    assert.match(src, /"model_pull_started", "model_pull_progress", "model_pull_done", "model_assigned"\]/);
     // nur die eigenen Downloads (auch das empfohlene Modell): Fortschritt anderer Modelle gehört dem Setup
     assert.match(src, /local\[k\]\.recommended\.model === data\.model\)\)\);\s+if \(!key\) return;/);
     // empfohlenes Bildmodell: wechseln, wenn installiert, sonst laden
-    assert.match(src, /if \(rec\.installed\) return ctx\.send\(\{ type: "vision_model_set", model: rec\.model \}\);/);
+    assert.match(src, /if \(rec\.installed\) return ctx\.send\(\{ type: "model_assign", role: "vision", model: rec\.model \}\);/);
     assert.match(src, /ctx\.send\(\{ type: "providers_get" \}\);   \/\/ neu zeichnen/);
+    assert.ok(!/vision_model_set/.test(src));
+  });
+
+  it("Models-Panel: jedes Ollama-Modell laden und einer Rolle zuweisen (2026-11-17)", () => {
+    const src = panelSources["renderer/panel-models.js"];
+    assert.match(src, /const ROLES = \[\["primary", "Hauptmodell"\], \["fallback", "Rückfall"\], \["code", "Code"\], \["vision", "Bilder"\]\];/);
+    assert.match(src, /\.\.\.roleRows\(ctx, local\)/);
+    assert.match(src, /refs\.local\.append\(\.\.\.catalogRows\(ctx, local\)\)/);
+    assert.match(src, /ctx\.send\(\{ type: "model_assign", role, model: select\.value \}\)/);
+    assert.match(src, /ctx\.send\(\{ type: "model_pull", model \}\)/);
+    assert.match(src, /maxlength: "100"|maxlength: 100|maxLength = 100/);
+    // eigene Downloads aus Katalog und freiem Feld: nach dem Laden neu zeichnen, damit das Modell in den Rollen steht
+    assert.match(src, /data\.type\.startsWith\("model_pull_"\) && pullingNames\.has\(data\.model\)/);
+    assert.match(src, /data\.type === "model_assigned"/);
+    assert.ok(!/\.innerHTML\s*=/.test(src));
   });
 
   it("Sprachen-Panel: Auswahl speichert stt.languages, Stimmen auf Knopfdruck, aus Settings erreichbar (2026-11-12)", () => {

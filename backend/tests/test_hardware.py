@@ -66,12 +66,53 @@ def test_pull_streams_progress_and_reports_success():
     assert session.calls[0][1]["json"] == {"model": "qwen2.5:3b", "stream": True}
 
 
-def test_pull_refuses_other_models_and_reports_ollama_errors():
-    assert hardware.pull_model("http://x", "llama3.1:405b", session=_Session(None)) == (
-        False, "llama3.1:405b ist kein empfohlenes Modell")
+@pytest.mark.parametrize("name, valid", [
+    ("qwen2.5:7b", True), ("phi4-mini", True), ("hf.co/nutzer/repo:Q4_K_M", True), ("library/mistral:7b", True),
+    ("", False), ("../x", False), ("a/../b", False), ("qwen 2.5", False), ("x;rm", False), (":7b", False),
+    ("a/b/c/d", False), ("x" * 101, False), (None, False), ("qwen2.5:7b\n", False),
+])
+def test_any_well_formed_ollama_name_is_accepted(name, valid):
+    """2026-11-17 (Nutzer-Auftrag): jedes Ollama-Modell laden — geprüft wird nur die Form des Namens."""
+    assert hardware.valid_model_name(name) is valid
+
+
+def test_pull_refuses_bad_names_and_reports_ollama_errors():
+    assert hardware.pull_model("http://x", "../etc", session=_Session(None)) == (False, "Ungültiger Modellname.")
     error = _Session(_Response([json.dumps({"error": "pull model manifest: file does not exist"}).encode()]))
-    ok, message = hardware.pull_model("http://x", "qwen2.5:3b", session=error)
+    ok, message = hardware.pull_model("http://x", "gibtsnicht:70b", session=error)
     assert not ok and "does not exist" in message
+    assert error.calls[0][1]["json"]["model"] == "gibtsnicht:70b"
+
+
+def test_catalog_marks_installed_and_too_big_models():
+    rows = {r["name"]: r for r in hardware.catalog({"vram_gb": 8, "ram_gb": 16,
+                                                     "installed": ["phi4-mini:latest", "qwen2.5:7b"]})}
+    assert set(hardware.RECOMMENDABLE) <= set(rows) and "_hinweis" not in rows   # Liste aus model_catalog.json
+    assert rows["phi4-mini"]["installed"] and rows["qwen2.5:7b"]["installed"] and not rows["mistral:7b"]["installed"]
+    assert rows["qwen2.5:14b"]["too_big"] and not rows["qwen2.5:7b"]["too_big"]
+    no_gpu = {r["name"]: r for r in hardware.catalog({"vram_gb": None, "ram_gb": 16})}
+    assert no_gpu["qwen2.5:32b"]["too_big"] and not no_gpu["qwen2.5:14b"]["too_big"]
+    assert not any(r["too_big"] for r in hardware.catalog({}))   # nichts erkannt: kein Hinweis
+
+
+def test_capabilities_come_from_ollama_show():
+    class Show:
+        status_code = 200
+
+        def __init__(self, body):
+            self.body = body
+
+        def json(self):
+            return self.body
+
+    session = _Session(Show({"capabilities": ["completion", "vision"]}))
+    assert hardware.capabilities("http://localhost:11434", "qwen3-vl:8b", session=session) == ["completion", "vision"]
+    assert session.calls[0][0] == "http://127.0.0.1:11434/api/show"
+    assert session.calls[0][1]["json"] == {"model": "qwen3-vl:8b"}
+    assert hardware.capabilities("http://x", "alt", session=_Session(Show({}))) is None   # alte Ollama-Version
+    broken = _Session(None)
+    broken.post = lambda *a, **k: (_ for _ in ()).throw(OSError("aus"))
+    assert hardware.capabilities("http://x", "m", session=broken) is None
 
 
 def test_only_one_download_at_a_time():
@@ -88,9 +129,27 @@ def test_ws_hardware_info_and_pull_refusal():
     core.health["models"] = ["qwen2.5:7b"]
     info = ask(core, {"type": "hardware_get"})[0]
     assert info["type"] == "hardware_info" and "recommendation" in info and info["installed"] == ["qwen2.5:7b"]
-    refused = ask(core, {"type": "model_pull", "model": "irgendwas:70b"})[0]
-    assert refused == {"type": "model_pull_done", "model": "irgendwas:70b", "ok": False,
-                       "message": "Dieses Modell lädt das Setup nicht."}
+    assert {"name", "size_gb", "installed", "too_big"} <= set(info["catalog"][0])
+    assert info["roles"] == {"primary": core.router.primary_model, "fallback": core.router.fallback_model,
+                             "code": core.router.code_model, "vision": core.vision.model}
+    refused = ask(core, {"type": "model_pull", "model": "x; del *"})[0]
+    assert refused == {"type": "model_pull_done", "model": "x; del *", "ok": False, "message": "Ungültiger Modellname."}
+
+
+def test_any_model_name_starts_a_download(monkeypatch):
+    import threading
+
+    done = threading.Event()
+    monkeypatch.setattr(hardware, "pull_once", lambda base_url, model, progress: (done.set(), (True, "success"))[-1])
+    core = make_core()
+    core.health["models"] = []
+    name = "hf.co/nutzer/repo:Q4_K_M"
+    assert ask(core, {"type": "model_pull", "model": f" {name} "})[0] == {"type": "model_pull_started", "model": name}
+    assert done.wait(5)
+    for thread in threading.enumerate():
+        if thread.name == "task-model-pull":
+            thread.join(5)
+    assert core.health["models"] == [name]
 
 
 def test_small_model_can_be_switched_to_the_apache_licensed_alternative(monkeypatch):
@@ -192,24 +251,70 @@ def test_embedding_model_is_offered_and_rechecked_right_after_the_download(monke
     assert ask(core, {"type": "providers_get"})[0]["local"]["embedding"]["installed"] is True
 
 
-def test_the_panel_switches_to_the_recommended_vision_model_only_when_installed(monkeypatch):
+_CAPS = {"qwen3-vl:8b": ["completion", "vision"], "llava:13b": ["completion", "vision"], "llama3.1:8b": ["completion"],
+         "mistral:7b": ["completion", "tools"], "qwen3-embedding:0.6b": ["embedding"]}
+
+
+def test_the_vision_model_is_assigned_only_when_installed_and_able_to_see(monkeypatch):
     """2026-11-11: qwen3-vl:8b las Text, Formen und einen Screenshot richtig (3/3), llava:13b nur den Text — der Knopf im
-    Panel wechselt, schreibt vision.model und gilt sofort. Nur auf ein installiertes, empfohlenes Bildmodell."""
+    Panel wechselt, schreibt vision.model und gilt sofort. Seit 2026-11-17 jedes installierte Modell, das laut Ollama
+    Bilder versteht (model_assign, Rolle vision)."""
     saved = []
     monkeypatch.setattr("backend.main.update_settings", lambda patch: saved.append(patch) or True)
+    monkeypatch.setattr(hardware, "capabilities", lambda base_url, model: _CAPS.get(model))
     core = make_core(vision={"enabled": True, "model": "llava:13b"})
-    core.health["models"] = ["llava:13b"]
-    refused = ask(core, {"type": "vision_model_set", "model": "qwen3-vl:8b"})[0]          # noch nicht installiert
-    assert refused["ok"] is False and saved == [] and core.vision.model == "llava:13b"
-    assert ask(core, {"type": "vision_model_set", "model": "llama3.1:8b"})[0]["ok"] is False   # kein Bildmodell
+    core.health["models"] = ["llava:13b", "llama3.1:8b"]
+    refused = ask(core, {"type": "model_assign", "role": "vision", "model": "qwen3-vl:8b"})[0]   # nicht installiert
+    assert refused["ok"] is False and "nicht installiert" in refused["message"]
+    assert saved == [] and core.vision.model == "llava:13b"
+    blind = ask(core, {"type": "model_assign", "role": "vision", "model": "llama3.1:8b"})[0]
+    assert blind["ok"] is False and "keine Bilder" in blind["message"]
     core.health["models"].append("qwen3-vl:8b")
     core.vision._local_missing = True
-    replies = ask(core, {"type": "vision_model_set", "model": "qwen3-vl:8b"})
-    assert replies[0] == {"type": "vision_model_saved", "ok": True, "model": "qwen3-vl:8b",
-                          "message": "Bilder analysiert jetzt qwen3-vl:8b."}
+    replies = ask(core, {"type": "model_assign", "role": "vision", "model": "qwen3-vl:8b"})
+    assert replies[0]["ok"] is True and replies[0]["role"] == "vision" and replies[0]["type"] == "model_assigned"
     assert saved == [{"vision": {"model": "qwen3-vl:8b"}}] and core.vision.model == "qwen3-vl:8b"
     assert core.vision._local_missing is False
     assert "recommended" not in replies[1]["local"]["vision"]                              # Empfehlung erfüllt
+    # ohne Antwort von Ollama (/api/show): nur die bekannten Bildmodelle
+    monkeypatch.setattr(hardware, "capabilities", lambda base_url, model: None)
+    assert ask(core, {"type": "model_assign", "role": "vision", "model": "llava:13b"})[0]["ok"] is True
+    assert ask(core, {"type": "model_assign", "role": "vision", "model": "llama3.1:8b"})[0]["ok"] is False
+
+
+def test_a_new_main_model_takes_over_its_tasks_right_away(monkeypatch):
+    """2026-11-17 (Nutzer-Auftrag): Hauptmodell, Rückfall und Code-Modell zuweisen. Aufgaben, die in llm_routing noch
+    das alte Modell der Rolle nennen, wandern mit — selbst gewählte Ziele und andere Rollen bleiben."""
+    saved = []
+    monkeypatch.setattr("backend.main.update_settings", lambda patch: saved.append(patch) or True)
+    monkeypatch.setattr(hardware, "capabilities", lambda base_url, model: _CAPS.get(model))
+    routing = {"quick": "qwen2.5:7b", "default": "qwen2.5:7b", "goal_review": "qwen2.5:7b", "decision": "llama3.1:8b",
+               "code": "qwen2.5:7b", "research": "claude", "email": {"provider": "ollama", "model": "qwen2.5:7b"},
+               "total_vram_gb": 16}
+    core = make_core(local_llm={"enabled": False, "primary_model": "qwen2.5:7b", "fallback_model": "llama3.1:8b",
+                                "code_model": "qwen2.5:7b"}, llm_routing=dict(routing))
+    monkeypatch.setattr("backend.main.load_settings", lambda: {"local_llm": dict(core.settings["local_llm"]),
+                                                               "llm_routing": dict(routing)})
+    core.health["models"] = ["qwen2.5:7b", "llama3.1:8b", "mistral:7b", "qwen3-embedding:0.6b"]
+    reply = ask(core, {"type": "model_assign", "role": "primary", "model": "mistral:7b"})[0]
+    assert reply == {"type": "model_assigned", "role": "primary", "model": "mistral:7b", "ok": True,
+                     "message": "Gespeichert — gilt für Gespräche sofort, überall nach dem nächsten Neustart."}
+    assert saved == [{"local_llm": {"primary_model": "mistral:7b"},
+                      "llm_routing": {"quick": "mistral:7b", "default": "mistral:7b", "goal_review": "mistral:7b"}}]
+    router = core.router
+    assert router.primary_model == "mistral:7b" and router.code_model == "qwen2.5:7b"
+    assert router.routing["default"] == "mistral:7b" and router.routing["code"] == "qwen2.5:7b"
+    assert router.routing["decision"] == "llama3.1:8b" and router.routing["research"] == "claude"
+    assert router.routing["email"] == {"provider": "ollama", "model": "qwen2.5:7b"}
+    assert router._routing_entry("default") == ("mistral:7b", "ollama")
+    assert ask(core, {"type": "providers_get"})[0]["local"]["primary"] == "mistral:7b"
+    saved.clear()
+    assert ask(core, {"type": "model_assign", "role": "fallback", "model": "mistral:7b"})[0]["ok"] is True
+    assert saved[0]["llm_routing"] == {"decision": "mistral:7b"} and core.router.fallback_model == "mistral:7b"
+    for role, model, why in (("code", "qwen3-embedding:0.6b", "keine Texte"), ("primary", "phi4:14b", "nicht installiert"),
+                             ("judge", "mistral:7b", "Unbekannte Rolle")):
+        refused = ask(core, {"type": "model_assign", "role": role, "model": model})[0]
+        assert refused["ok"] is False and why in refused["message"], refused
 
 
 # --- Vorschlag b (OE-17, 2026-11-16): Auslastung für die Übersicht

@@ -5,7 +5,8 @@ GPU und Grafikspeicher aus der Windows-Registry (Klasse Display; WMI deckelt Ada
 GlobalMemoryStatusEx, installierte Modelle über Ollama. Daraus eine Empfehlung: welche lokalen Modelle passen, welches
 Betriebsmodell sinnvoll ist (Standard Lokal, ohne passende GPU der API-Betrieb, Zieldatei 1.1).
 
-Herunterladen (ollama pull) nur auf Knopfdruck und nur Modelle aus RECOMMENDABLE (Nutzer-Entscheidung 2026-11-07).
+Herunterladen (ollama pull) nur auf Knopfdruck. Seit 2026-11-17 (Nutzer-Auftrag) jedes Ollama-Modell: CATALOG ist nur
+eine Auswahl-Liste mit Größen, ein freier Name wird lediglich auf eine gültige Form geprüft (valid_model_name).
 Kein Absturz ohne Windows, ohne GPU oder ohne Ollama (Regel 10).
 """
 from __future__ import annotations
@@ -13,8 +14,10 @@ from __future__ import annotations
 import ctypes
 import json
 import logging
+import re
 import sys
 import threading
+from pathlib import Path
 from typing import Any, Callable
 
 logger = logging.getLogger("trinity.hardware")
@@ -39,6 +42,22 @@ RECOMMENDABLE = {
 # Thinking-2507-Variante, sie ignoriert think=false und schreibt englisches Nachdenken in die Antwort (gemessen auf
 # dem Prozessor Median 29.7 s statt 2.2 s).
 SMALL_MODELS = ("qwen2.5:3b", "qwen3:4b-instruct-2507-q4_K_M")
+# 2026-11-17 (Nutzer-Auftrag: alle Ollama-Modelle laden und zuweisen): gängige Modelle aus ollama.com/library zur
+# Auswahl in Setup und Models-Panel. Größe = ungefährer Download der Standard-Variante, nur für den Hinweis „passt
+# wohl nicht in den Grafikspeicher“. Jedes andere Modell geht über das freie Namensfeld. Die Liste steht in
+# model_catalog.json, nicht im Code: die Erfunden-Prüfung der Linie S zählt Modellnamen im Code als „benutzt“.
+def _load_catalog() -> dict[str, tuple[float, str]]:
+    try:
+        raw = json.loads(Path(__file__).with_name("model_catalog.json").read_text(encoding="utf-8"))
+        return {n: (float(v[0]), str(v[1])) for n, v in raw.items() if not n.startswith("_")}
+    except (OSError, ValueError, TypeError, IndexError, AttributeError) as exc:
+        logger.warning("Modell-Katalog nicht lesbar (%s) — nur die empfohlenen Modelle", exc)
+        return {}
+
+
+CATALOG = {**RECOMMENDABLE, **_load_catalog()}
+# Ollama-Namen: optional Host/Namensraum (z. B. hf.co/nutzer/repo), Name, optional :Tag
+_MODEL_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*(/[A-Za-z0-9][A-Za-z0-9._-]*){0,2}(:[A-Za-z0-9][A-Za-z0-9._-]*)?")
 _DISPLAY_CLASS = r"SYSTEM\CurrentControlSet\Control\Class\{4d36e968-e325-11ce-bfc1-08002be10318}"
 _IGNORED_GPUS = ("microsoft basic", "remote display", "parsec", "virtual", "citrix", "meta virtual")
 
@@ -183,11 +202,43 @@ def recommend(info: dict[str, Any], small_model: str = SMALL_MODELS[0]) -> dict[
     return {"mode": mode, "text": text, "models": models}
 
 
+def valid_model_name(name: Any) -> bool:
+    """Form eines Ollama-Modellnamens (kein Pfad, keine Steuerzeichen) — ob es das Modell gibt, sagt erst Ollama."""
+    return (isinstance(name, str) and len(name) <= 100 and ".." not in name
+            and _MODEL_NAME.fullmatch(name) is not None)
+
+
+def catalog(info: dict[str, Any]) -> list[dict[str, Any]]:
+    """Auswahl-Liste für Setup und Models-Panel. too_big ist nur ein Hinweis, nie eine Sperre."""
+    installed = set(info.get("installed") or [])
+    limit = info.get("vram_gb") or info.get("ram_gb") or 0
+    return [{"name": n, "size_gb": size, "why": why, "installed": n in installed or f"{n}:latest" in installed,
+             "too_big": bool(limit) and size > limit} for n, (size, why) in CATALOG.items()]
+
+
+def capabilities(base_url: str, model: str, session=None) -> list[str] | None:
+    """Fähigkeiten laut Ollama (/api/show: completion, vision, embedding, tools, …); None, wenn Ollama nicht antwortet."""
+    if session is None:
+        import requests
+
+        session = requests
+    url = base_url.replace("localhost", "127.0.0.1").rstrip("/") + "/api/show"
+    try:
+        response = session.post(url, json={"model": model}, timeout=10)
+        if getattr(response, "status_code", 200) != 200:
+            return None
+        caps = response.json().get("capabilities")
+        return [str(c) for c in caps] if isinstance(caps, list) else None
+    except Exception as exc:  # noqa: BLE001 — Regel 4
+        logger.info("ollama show %s: %s", model, exc)
+        return None
+
+
 def pull_model(base_url: str, model: str, progress: Callable[[float, str], None] | None = None,
                session=None, timeout: float = 3600) -> tuple[bool, str]:
-    """ollama pull über die HTTP-Schnittstelle, mit Fortschritt (0..1, Status). Nur Modelle aus RECOMMENDABLE."""
-    if model not in RECOMMENDABLE:
-        return False, f"{model} ist kein empfohlenes Modell"
+    """ollama pull über die HTTP-Schnittstelle, mit Fortschritt (0..1, Status). Jeder gültige Modellname."""
+    if not valid_model_name(model):
+        return False, "Ungültiger Modellname."
     if session is None:
         import requests
 

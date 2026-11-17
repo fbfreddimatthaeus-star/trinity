@@ -229,47 +229,97 @@
     $("hw-info").textContent = `${gpuText} · Arbeitsspeicher: ${info.ram_gb ? `${info.ram_gb} GB` : "unbekannt"}`;
     const rec = info.recommendation || {};
     $("hw-rec").textContent = `${rec.text || ""} Empfohlenes Betriebsmodell: ${MODE_LABELS[rec.mode] || "Lokal"}.`;
-    const list = $("hw-models");
-    while (list.firstChild) list.removeChild(list.firstChild);
     modelRows.clear();
-    for (const model of rec.models || []) {
-      const row = document.createElement("div");
-      row.className = "row";
-      row.style.alignItems = "center";
-      row.style.margin = "6px 0";
-      const text = document.createElement("span");
-      text.style.flex = "1";
-      text.textContent = `${model.name} — ${model.why} (${model.size_gb} GB)`;
-      const status = document.createElement("span");
-      status.className = "status";
-      status.style.margin = "0 8px";
-      row.append(text, status);
-      let button = null;
-      if (model.installed) {
-        setStatus(status, "installiert", "ok");
-      } else {
-        button = document.createElement("button");
-        button.className = "btn ghost";
-        button.type = "button";
-        button.textContent = "Laden";
-        button.disabled = info.ollama_reachable === false;
-        button.title = button.disabled ? "Ollama läuft nicht — erst Ollama starten." : `${model.size_gb} GB herunterladen`;
-        button.addEventListener("click", () => {
-          button.disabled = true;
-          setStatus(status, "startet …", "", true);
-          ws.send(JSON.stringify({ type: "model_pull", model: model.name }));
-        });
-        row.append(button);
-      }
-      modelRows.set(model.name, { status, button });
-      list.append(row);
-    }
+    $("hw-models").replaceChildren(...(rec.models || []).map((model) => modelRow(model, info)));
+    // 2026-11-17 (Nutzer-Auftrag): jedes Ollama-Modell laden — Auswahl-Liste ohne die Empfehlung, dazu ein freier Name
+    const recommended = new Set((rec.models || []).map((m) => m.name));
+    $("hw-catalog").replaceChildren(...(info.catalog || []).filter((m) => !recommended.has(m.name) && !m.installed)
+      .map((model) => modelRow(model, info)));
+    for (const name of pulling) if (!modelRows.has(name)) modelRows.set(name, { status: $("hw-free-status"), button: null });
+    $("hw-free-pull").disabled = info.ollama_reachable === false;
+    applyRoles(info);
     if (info.ollama_reachable === false && (rec.models || []).some((m) => !m.installed)) {
       setStatus($("hw-status"), "Ollama läuft gerade nicht — Modelle lassen sich laden, sobald es läuft.", "warn");
     }
     // Anhang D.11: fehlt Ollama, installiert das Setup es auf Knopfdruck (nach Bestätigung)
     $("ollama-install").hidden = info.ollama_installed !== false;
     if (info.ollama_reachable === true) stopOllamaWatch();
+  }
+
+  const pulling = new Set();   // laufende Downloads überleben das Neuzeichnen nach hardware_get
+  function startPull(name, status) {
+    pulling.add(name);
+    setStatus(status, "startet …", "", true);
+    ws.send(JSON.stringify({ type: "model_pull", model: name }));
+  }
+
+  function modelRow(model, info) {
+    const row = document.createElement("div");
+    row.className = "row";
+    row.style.alignItems = "center";
+    row.style.margin = "6px 0";
+    const text = document.createElement("span");
+    text.style.flex = "1";
+    text.textContent = `${model.name} — ${model.why} (${model.size_gb} GB)${model.too_big ? " · größer als dein Speicher, läuft langsam" : ""}`;
+    const status = document.createElement("span");
+    status.className = "status";
+    status.style.margin = "0 8px";
+    row.append(text, status);
+    let button = null;
+    if (model.installed) {
+      setStatus(status, "installiert", "ok");
+    } else {
+      button = document.createElement("button");
+      button.className = "btn ghost";
+      button.type = "button";
+      button.textContent = "Laden";
+      button.disabled = info.ollama_reachable === false || pulling.has(model.name);
+      button.title = info.ollama_reachable === false ? "Ollama läuft nicht — erst Ollama starten." : `${model.size_gb} GB herunterladen`;
+      if (pulling.has(model.name)) setStatus(status, "lädt …", "", true);
+      button.addEventListener("click", () => {
+        button.disabled = true;
+        startPull(model.name, status);
+      });
+      row.append(button);
+    }
+    modelRows.set(model.name, { status, button });
+    return row;
+  }
+
+  function pullFreeName() {
+    const name = $("hw-free-name").value.trim();
+    if (!name || !ws || ws.readyState !== WebSocket.OPEN) return;
+    modelRows.set(name, { status: $("hw-free-status"), button: null });
+    startPull(name, $("hw-free-status"));
+  }
+
+  // 2026-11-17: installierte Modelle den Rollen zuweisen (WS `model_assign`, das Backend prüft die Fähigkeit über Ollama)
+  const ROLE_LABELS = { primary: "Hauptmodell", fallback: "Rückfall", code: "Code", vision: "Bilder" };
+  function applyRoles(info) {
+    const installed = info.installed || [];
+    const rows = [];
+    for (const [role, current] of installed.length ? Object.entries(info.roles || {}) : []) {
+      const select = document.createElement("select");
+      select.setAttribute("aria-label", `${ROLE_LABELS[role] || role}-Modell`);
+      const match = installed.find((m) => m === current || m === `${current}:latest`);
+      if (!match) select.append(new Option(current ? `${current} (nicht installiert)` : "— wählen —", ""));
+      for (const m of installed) select.append(new Option(m, m));
+      select.value = match || "";
+      select.addEventListener("change", () => {
+        if (!select.value || !ws || ws.readyState !== WebSocket.OPEN) return;
+        setStatus($("hw-roles-status"), "Prüfe und speichere …", "", true);
+        ws.send(JSON.stringify({ type: "model_assign", role, model: select.value }));
+      });
+      const label = document.createElement("label");
+      label.textContent = ROLE_LABELS[role] || role;
+      rows.push(label, select);
+    }
+    $("hw-roles").replaceChildren(...rows);
+  }
+
+  function applyAssigned(data) {
+    setStatus($("hw-roles-status"), data.message || "", data.ok ? "ok" : "error");
+    ws.send(JSON.stringify({ type: "hardware_get" }));   // Auswahl neu zeichnen (bei Ablehnung zurück auf das alte Modell)
   }
 
   let ollamaWatch = null;
@@ -312,9 +362,13 @@
     if (!row) return;
     if (data.type === "model_pull_progress") {
       setStatus(row.status, `${Math.round((data.fraction || 0) * 100)} %`, "", true);
-    } else if (data.ok) {
+      return;
+    }
+    pulling.delete(data.model);
+    if (data.ok) {
       setStatus(row.status, "installiert", "ok");
       if (row.button) row.button.remove();
+      ws.send(JSON.stringify({ type: "hardware_get" }));   // neues Modell in den Rollen wählbar
     } else {
       setStatus(row.status, data.message || "Fehler", "error");
       if (row.button) row.button.disabled = false;
@@ -399,6 +453,7 @@
         if (data.type === "setup_info") applySetupInfo(data);
         else if (data.type === "hardware_info") applyHardware(data);
         else if (data.type === "model_pull_progress" || data.type === "model_pull_done") applyPull(data);
+        else if (data.type === "model_assigned") applyAssigned(data);
         else if (data.type === "ollama_install_progress" || data.type === "ollama_install_done") applyOllamaInstall(data);
         else if (data.type === "mic_test_result") applyMicTest(data);
         else if (data.type === "piper_voice_progress" || data.type === "piper_voice_done") applyPiperVoice(data);
@@ -743,6 +798,8 @@
 
     $("key-help").addEventListener("click", () => window.setupAPI.openExternal("https://console.anthropic.com/settings/keys"));
     $("ollama-install-btn").addEventListener("click", installOllama);
+    $("hw-free-pull").addEventListener("click", pullFreeName);
+    $("hw-free-name").addEventListener("keydown", (e) => { if (e.key === "Enter") pullFreeName(); });
     $("wallet-create").addEventListener("click", () => {
       if (window.confirm("Wallet anlegen? Du bekommst gleich 12 Wörter, die du auf Papier notieren musst.")) sendWallet({ type: "wallet_create" });
     });

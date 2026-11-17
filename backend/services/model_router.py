@@ -80,6 +80,17 @@ COLIBRI_PROVIDER = "colibri"
 ROUTING_MODES = ("local_first", "cloud_first", "hybrid")
 _CLAUDE_PROVIDER_NAMES = {"claude", "anthropic"}
 _OLLAMA_PROVIDER_NAMES = {"", "ollama", "local"}
+# Lokale Rollen (Setup/Models-Panel, 2026-11-17) -> Attribut und settings-Schlüssel unter local_llm
+LOCAL_ROLES = {"primary": "primary_model", "fallback": "fallback_model", "code": "code_model"}
+
+
+def follow_role(routing: dict, role: str, old: str, new: str) -> dict:
+    """Die llm_routing-Einträge, die mit einem Rollenwechsel mitwandern: Aufgaben, die als Text noch das alte Modell
+    der Rolle nennen (Rückfall: decision, Code: code, Hauptmodell: alle anderen). Im Models-Panel selbst gewählte Ziele
+    (Dicts) und Cloud-Ziele bleiben."""
+    own = {"fallback": ("decision",), "code": ("code",)}.get(role)
+    return {task: new for task, target in routing.items()
+            if target == old and old != new and ((task in own) if own else task not in ("decision", "code"))}
 
 # Skill-Erkennung (Learn Mode): höchstens so viele Skills gleichzeitig im
 # Prompt, und nur so lange darf die LLM-Entscheidung "passt ein Skill?" dauern
@@ -352,6 +363,14 @@ class ModelRouter:
         configured_routing = cfg_get(settings, "llm_routing", {}) or {}
         if isinstance(configured_routing, dict):
             self.routing = {**self.routing, **configured_routing}
+
+    def set_local_model(self, role: str, model: str) -> None:
+        """Setup/Models-Panel (2026-11-17): ein lokales Modell einer Rolle zuweisen, ohne Neustart. Aufgaben, die
+        bisher das alte Modell der Rolle nutzten, wandern mit (follow_role)."""
+        attr = LOCAL_ROLES[role]
+        old = getattr(self, attr)
+        setattr(self, attr, model)
+        self.routing.update(follow_role(self.routing, role, old, model))
 
     # ------------------------------------------------------------------
     def last_failure(self) -> dict:

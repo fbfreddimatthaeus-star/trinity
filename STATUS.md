@@ -4,6 +4,30 @@
 >
 > **Seit 2026-11-07 ist diese Datei ein Überblick über den aktuellen Stand** (Nutzer-Anweisung). Die ausführliche Historie vom 07.09. bis 07.11. (4.900 Zeilen, mit allen Messungen und Befunden) steht in Git: `git show 4a3882a:STATUS.md`. Neue Einträge kommen kurz unter „Verlauf“: Datum, Änderung, Tests, offen, nächster Schritt. Überholtes fliegt raus, statt sich zu stapeln.
 
+## Stand 2026-11-17, dritter Auftrag (alle Ollama-Modelle laden und zuweisen, CLAUDE.md)
+
+- **Dein Auftrag:** „für die änderungen hast du meine genehmigung; sonst mach noch dass man in dem setup und dem eigentlichen einstellungen alle verfügbaren ollama modelle runterladen und asignen kann“. Die Genehmigung gilt für die drei vorgeschlagenen Änderungen an `CLAUDE.md` (eigener `docs:`-Commit).
+- **Modelle laden und zuweisen (Setup und Models-Panel):**
+  - **Laden:** Beide zeigen unter „Weitere Modelle laden“ eine Auswahl-Liste aus ollama.com/library samt Größe: die 7 bisher empfohlenen und 22 weitere gängige Modelle, ohne die schon installierten. Dazu kommt ein freies Feld für jeden anderen Namen, z. B. `qwen3:4b` oder `hf.co/nutzer/repo:tag`. Das Backend prüft nur die Form des Namens (`hardware.valid_model_name`). Ob es das Modell gibt, sagt Ollama selbst.
+  - **Zuweisen:** Vier Auswahlfelder: Hauptmodell, Rückfall, Code, Bilder. Sie zeigen die installierten Modelle. Die Auswahl schickt WS `model_assign`. Das Backend prüft, ob das Modell installiert ist und die Rolle kann (Ollama `/api/show` → `capabilities`). Bilder brauchen `vision`, die anderen Rollen `completion`. Embedding-Modelle lassen sich deshalb laden, aber keiner Rolle zuweisen.
+  - **Speichern:** über `update_settings` (frisch lesen, mischen, atomar).
+    - Einträge in `llm_routing`, die das alte Modell nennen, wandern mit (`model_router.follow_role`). Beim Hauptmodell sind das alle außer `decision` und `code`, beim Rückfall `decision`, beim Code-Modell `code`.
+    - Der Router wechselt sofort, ebenso das Bildmodell. Alles andere übernimmt das neue Modell nach dem nächsten Neustart. Das sagt auch die Meldung.
+  - Ersetzt: WS `vision_model_set`. Der Knopf „Empfohlenes Bildmodell“ nutzt jetzt `model_assign` mit der Rolle `vision`.
+  - Damit gelöst: Das kleine Modell aus dem Setup (Schritt 4 oben) lässt sich jetzt im Setup als Hauptmodell zuweisen.
+- **Befund und Fix:** Stand die Auswahl-Liste im Python-Code, galten ihre 22 Namen für die Erfunden-Prüfung der Linie S (`tools/beta_scenarios/linie_s/truth.py`) als „benutzt“. Ein „Ich laufe auf qwen2.5:14b“ zählte dann nicht mehr als erfunden. Den Fehler zeigte der Test `test_categorical_truths`. Die Liste steht deshalb in `backend/services/model_catalog.json`. Der Maßstab ist unverändert.
+- **Annahmen:**
+  - Trinity ruft ollama.com nicht ab. Die Liste ist fest, alles andere geht über das freie Feld.
+  - Größer als der Grafikspeicher, ersatzweise der Arbeitsspeicher, ist nur ein Hinweis („läuft langsam“), keine Sperre.
+  - Kann Ollama die Fähigkeiten nicht nennen, sind die Text-Rollen erlaubt. Bilder gibt es dann nur für bekannte Bildmodelle.
+- **Nicht gebaut:** Modelle löschen (wäre eine destruktive Aktion mit eigener Bestätigung), Prüfung des freien Plattenplatzes, Lizenzspalte in der Liste.
+- **Nicht live geprüft:** Setup und Panel in der laufenden App. Die Oberfläche ist nur über Quelltext-Tests geprüft, denn die echte App starte ich nicht. Ollama lief während der Arbeit nicht: Windows hatte `ollama serve` wegen knappem Arbeitsspeicher beendet. Ich habe es nicht neu gestartet.
+- **Tests:**
+  - `backend/tests/test_hardware.py`: Namensprüfung, Liste, Fähigkeiten, Download mit freiem Namen, Zuweisen von Bild- und Hauptmodell mit Ablehnungen.
+  - `electron/test/panels.test.js` und `setup-wizard.test.js`: je ein neuer Test.
+  - Prüfung: Backend 3531 bestanden (1 übersprungen), Electron 583, Dateiscan 0 Funde, Hash der echten `config/settings.json` und `logs/interactions.json` unverändert.
+- **Nächster Schritt:** die drei Änderungen an `CLAUDE.md` (OE-13, Nocturne-Design, Piper als deutsche Stimme) als eigener Commit.
+
 ## Stand 2026-11-17, zweiter Auftrag (was fehlt für 1.0, Schritte 1–6)
 
 - **Dein Auftrag:** „lies STATUS.md und TRINITY_Zieldatei.md und sag mir alles was noch fehlt, wofür du mich brauchst und wie du es machst“. Dazu deine Antworten: Schritte 1–6 am Stück; Lizenz „noch offen“. Plan: `C:\Users\Administrator\.claude\plans\lies-status-md-und-trinity-zieldatei-md-whimsical-ladybug.md`.

@@ -373,13 +373,13 @@ PANEL_WS_HANDLERS = {
     "diagnostics_open": "_ws_diagnostics_open",
     # 2026-11-07 — Modell je Aufgabenklasse (Zieldatei 7.1 Kriterium 4)
     "routing_set": "_ws_routing_set",
-    "vision_model_set": "_ws_vision_model_set",
     "languages_get": "_ws_languages_get",
     "languages_set": "_ws_languages_set",
     "piper_voice_get": "_ws_piper_voice_get",     # Setup und Settings → Sprachen (2026-11-12)
     # 2026-11-07 — Hardware-Erkennung und Modell-Download auf Knopfdruck (Kriterium 6)
     "hardware_get": "_ws_hardware_get",
     "model_pull": "_ws_model_pull",
+    "model_assign": "_ws_model_assign",   # 2026-11-17: Rollen zuweisen (Setup und Models-Panel)
     "chain_set": "_ws_chain_set",
     "discover_get": "_ws_discover_get",
     "traces_get": "_ws_traces_get",               # Vorschlag a (2026-11-16): Antwort-Traces im Bereich Verlauf
@@ -4019,6 +4019,8 @@ class TrinityCore:
                 # 2026-11-11 (eigenes Gedächtnis): Embedding-Modell für Code-Wissen und Langzeit-Erinnerung
                 "embedding": self._optional_model_info(str(getattr(self.codebase_rag, "ollama_embedding_model", "") or ""),
                                                         bool(getattr(self.codebase_rag, "enabled", False))),
+                # 2026-11-17: Auswahl weiterer Modelle zum Laden (jedes andere über das freie Namensfeld)
+                "catalog": self._model_catalog(),
             },
             "llm_routing": {k: v for k, v in self.router.routing.items() if isinstance(v, (str, dict))},
             "task_routing": self._routing_choices(),
@@ -4160,30 +4162,66 @@ class TrinityCore:
                                "message": "Gespeichert — gilt sofort." if ok else "Speichern fehlgeschlagen."})
         await self._reply(ws, await self._in_executor(self._languages_info))
 
-    async def _ws_vision_model_set(self, ws, data) -> None:
-        """Models-Panel: das Bildmodell wechseln — nur auf ein installiertes, empfohlenes Bildmodell."""
+    def _assign_check(self, role: str, model: str) -> str:
+        """Leer, wenn das installierte Modell die Rolle kann (laut Ollama /api/show), sonst der Grund."""
         from backend.services import hardware
         from backend.services.vision_service import VISION_MODELS
 
+        if not model_installed(model, list(self.health.get("models") or [])):
+            return f"{model or 'Dieses Modell'} ist nicht installiert — erst laden."
+        base_url = str(cfg_get(self.settings, "local_llm.base_url", "http://127.0.0.1:11434"))
+        caps = hardware.capabilities(base_url, model)
+        if role == "vision":
+            if "vision" in (caps or []) or (caps is None and model in VISION_MODELS):
+                return ""
+            return f"{model} versteht keine Bilder."
+        if caps is not None and "completion" not in caps:
+            return f"{model} kann keine Texte schreiben (z. B. ein Embedding-Modell)."
+        return ""
+
+    async def _ws_model_assign(self, ws, data) -> None:
+        """Setup und Models-Panel (Nutzer-Auftrag 2026-11-17): ein installiertes Modell einer Rolle zuweisen —
+        Hauptmodell, Rückfall, Code (local_llm.*) oder Bilder (vision.model). Gespräche nutzen es sofort, andere
+        Teile, die das Modell beim Start lesen, nach dem nächsten Neustart."""
+        from backend.services.model_router import LOCAL_ROLES, follow_role
+
+        role = data.get("role") if data.get("role") in (*LOCAL_ROLES, "vision") else ""
         model = data.get("model") if isinstance(data.get("model"), str) else ""
-        installed = model_installed(model, list(self.health.get("models") or []))
-        ok = model in VISION_MODELS and model in hardware.RECOMMENDABLE and installed
-        if ok:
-            ok = await self._in_executor(update_settings, {"vision": {"model": model}})
-        if ok:
+        reason = "Unbekannte Rolle." if not role else await self._in_executor(self._assign_check, role, model)
+        ok = False
+        if not reason:
+            if role == "vision":
+                patch = {"vision": {"model": model}}
+            else:
+                fresh = load_settings()
+                old = str(cfg_get(fresh, f"local_llm.{LOCAL_ROLES[role]}", getattr(self.router, LOCAL_ROLES[role])))
+                routing = cfg_get(fresh, "llm_routing", {}) or {}
+                patch = {"local_llm": {LOCAL_ROLES[role]: model},
+                         "llm_routing": follow_role(routing if isinstance(routing, dict) else {}, role, old, model)}
+            ok = bool(await self._in_executor(update_settings, patch))
+            reason = "" if ok else "Speichern fehlgeschlagen."
+        if ok and role == "vision":
             self.vision.model = model
             self.vision._local_missing = False
-        self_optimize.log_event("vision_model_changed", model=model, ok=bool(ok))
-        await self._reply(ws, {"type": "vision_model_saved", "ok": bool(ok), "model": model,
-                               "message": f"Bilder analysiert jetzt {model}." if ok else "Nicht gewechselt."})
+        elif ok:
+            self.router.set_local_model(role, model)
+        self_optimize.log_event("model_assigned", role=role, model=model, ok=ok)
+        await self._reply(ws, {"type": "model_assigned", "role": role, "model": model, "ok": ok,
+                               "message": "Gespeichert — gilt für Gespräche sofort, überall nach dem nächsten "
+                                          "Neustart." if ok else f"Nicht zugewiesen: {reason}"})
         await self._reply(ws, {"type": "providers_info", **await self._in_executor(self._providers_info)})
+
+    def _model_catalog(self) -> list[dict]:
+        from backend.services import hardware
+
+        return hardware.catalog(hardware.detect([str(m) for m in self.health.get("models") or []]))
 
     def _optional_model_info(self, model: str, enabled: bool) -> dict:
         from backend.services import hardware
 
         return {"model": model, "enabled": enabled,
                 "installed": model_installed(model, list(self.health.get("models") or [])),
-                "size_gb": hardware.RECOMMENDABLE.get(model, (None,))[0]}
+                "size_gb": hardware.CATALOG.get(model, (None,))[0]}
 
     def _routing_choices(self) -> list[dict]:
         """Zieldatei 7.1 Kriterium 4: je Aufgabenklasse die wählbaren Modelle — installierte lokale und Cloud-Anbieter.
@@ -4350,20 +4388,24 @@ class TrinityCore:
         return {"type": "hardware_info", **info, "ollama_reachable": self.health.get("ollama"),
                 "ollama_installed": self.ollama_repair.installed(),
                 "recommendation": hardware.recommend(info, str(cfg_get(self.settings, "hardware.small_model",
-                                                                       hardware.SMALL_MODELS[0])))}
+                                                                       hardware.SMALL_MODELS[0]))),
+                # 2026-11-17: weitere Modelle zum Laden und die aktuelle Rollen-Zuweisung (model_assign)
+                "catalog": hardware.catalog(info),
+                "roles": {"primary": self.router.primary_model, "fallback": self.router.fallback_model,
+                          "code": self.router.code_model, "vision": str(getattr(self.vision, "model", "") or "")}}
 
     async def _ws_hardware_get(self, ws, data) -> None:  # noqa: ARG002
         await self._reply(ws, await self._in_executor(self._hardware_info))
 
     async def _ws_model_pull(self, ws, data) -> None:
-        """Ein empfohlenes Modell laden — nur auf Knopfdruck (Nutzer-Entscheidung 2026-11-07), im Hintergrund, mit
-        Fortschritt per Broadcast. Andere Modelle lehnt hardware.pull_model ab."""
+        """Ein Ollama-Modell laden — nur auf Knopfdruck (Nutzer-Entscheidung 2026-11-07), im Hintergrund, mit
+        Fortschritt per Broadcast. Seit 2026-11-17 jedes Modell mit gültigem Namen (Nutzer-Auftrag)."""
         from backend.services import hardware
 
-        model = data.get("model") if isinstance(data.get("model"), str) else ""
-        if model not in hardware.RECOMMENDABLE:
+        model = data.get("model").strip() if isinstance(data.get("model"), str) else ""
+        if not hardware.valid_model_name(model):
             await self._reply(ws, {"type": "model_pull_done", "model": model, "ok": False,
-                                   "message": "Dieses Modell lädt das Setup nicht."})
+                                   "message": "Ungültiger Modellname."})
             return
         base_url = str(cfg_get(self.settings, "local_llm.base_url", "http://127.0.0.1:11434"))
 

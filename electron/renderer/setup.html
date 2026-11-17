@@ -68,6 +68,7 @@
   select option { background: var(--surface); color: var(--text); }
   input:focus, select:focus { border-color: var(--accent-line); }
   .row { display: flex; gap: 8px; }
+  details summary { cursor: pointer; font-size: 13px; color: var(--text-muted); margin: 12px 0 6px; }
   .row input { flex: 1; }
 
   /* Gefülltes Kupfer genau einmal je Fläche: „Weiter“/„Fertig“. Alles andere Sekundär oder Ghost. */
@@ -194,6 +195,18 @@
       <p id="hw-info">Erkenne Grafikkarte und Arbeitsspeicher …</p>
       <p id="hw-rec" class="hint"></p>
       <div id="hw-models"></div>
+      <details id="hw-more">
+        <summary>Weitere Modelle laden</summary>
+        <p class="hint">Jedes Modell von ollama.com/library. Danach unten einer Rolle zuweisen.</p>
+        <div id="hw-catalog"></div>
+        <div class="row" style="align-items:center;margin:6px 0">
+          <input type="text" id="hw-free-name" maxlength="100" placeholder="anderer Name, z. B. qwen3:4b" aria-label="Anderes Modell von ollama.com" />
+          <button class="btn ghost" id="hw-free-pull" type="button">Laden</button>
+        </div>
+        <div class="status" id="hw-free-status" aria-live="polite"></div>
+      </details>
+      <div id="hw-roles"></div>
+      <div class="status" id="hw-roles-status" aria-live="polite"></div>
       <div id="ollama-install" hidden>
         <p class="hint">Ollama fehlt — Trinity braucht es für die lokalen Modelle. Das Setup lädt den offiziellen Installer und startet ihn.</p>
         <div class="row" style="align-items:center;margin:6px 0">

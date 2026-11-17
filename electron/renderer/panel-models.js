@@ -253,21 +253,79 @@
         h("span", { text: "Ollama" }),
         P.h("span", { class: `sp-badge ${reach === true ? "on" : reach === false ? "err" : ""}`, text: reach === true ? "erreichbar" : reach === false ? "nicht erreichbar" : "wird geprüft" }),
       ]),
-      h("div", { class: "sp-muted sp-small", text: `Primär ${local.primary || "?"} · Fallback ${local.fallback || "?"} · Code ${local.code || "?"}` }),
       h("div", { class: "sp-muted sp-small", text: `Installiert: ${(local.models || []).join(", ") || "—"}` }),
-      h("div", { class: "sp-muted sp-small", text: `Claude (klassischer Pfad): ${info.claude_configured ? "Key aktiv" : "kein Key"}` })
+      h("div", { class: "sp-muted sp-small", text: `Claude (klassischer Pfad): ${info.claude_configured ? "Key aktiv" : "kein Key"}` }),
+      ...roleRows(ctx, local)
     );
     for (const key of Object.keys(OPTIONAL_MODELS)) {
       if (local[key] && local[key].model) refs.local.append(...modelRows(ctx, key, local[key]));
     }
+    refs.local.append(...catalogRows(ctx, local));
 
     // --- Provider ---
     clear(refs.providers);
     for (const p of info.providers || []) refs.providers.appendChild(providerCard(ctx, p));
   }
 
-  // Optionale lokale Modelle (2026-11-11, Eigenbau vor Fremddienst 5.6) auf Knopfdruck laden (WS `model_pull`, nur
-  // Modelle aus hardware.RECOMMENDABLE): das Bildmodell und das Embedding-Modell für Code-Wissen und Erinnerung.
+  // 2026-11-17 (Nutzer-Auftrag): jedes installierte Modell einer Rolle zuweisen (WS `model_assign` — das Backend fragt
+  // Ollama, ob das Modell die Rolle kann) und jedes Ollama-Modell laden (Auswahl-Liste oder freier Name).
+  const ROLES = [["primary", "Hauptmodell"], ["fallback", "Rückfall"], ["code", "Code"], ["vision", "Bilder"]];
+  // Ollama nennt Modelle ohne Tag „name:latest“
+  const sameModel = (a, b) => a === b || `${a}:latest` === b || a === `${b}:latest`;
+  function roleRows(ctx, local) {
+    const installed = local.models || [];
+    return ROLES.filter(([role]) => role !== "vision" || local.vision).map(([role, label]) => {
+      const current = (role === "vision" ? local.vision.model : local[role]) || "";
+      const select = h("select", { class: "sp-select sp-grow", attrs: { "aria-label": `${label}-Modell` } });
+      const match = installed.find((m) => sameModel(m, current));
+      if (!match) select.appendChild(h("option", { value: "", text: current ? `${current} (nicht installiert)` : "— wählen —" }));
+      for (const m of installed) select.appendChild(h("option", { value: m, text: m }));
+      select.value = match || "";
+      select.addEventListener("change", () => {
+        if (!select.value) return;
+        note(`_assign_${role}`, "Prüfe und speichere …", "");
+        ctx.send({ type: "model_assign", role, model: select.value });
+      });
+      return h("div", {}, [h("div", { class: "sp-row" }, [h("span", { text: label }), select]), statusLine(`_assign_${role}`)]);
+    });
+  }
+
+  const pullingNames = new Set();   // laufende Downloads aus der Auswahl-Liste oder dem freien Namensfeld
+  function startPull(ctx, model) {
+    pullingNames.add(model);
+    note("_catalog", `${model}: Download startet …`, "");
+    ctx.send({ type: "model_pull", model });
+  }
+  function catalogRows(ctx, local) {
+    const list = h("div", { class: "sp-list" });
+    for (const m of local.catalog || []) {
+      if (m.installed) continue;
+      const busy = pullingNames.has(m.name);
+      const button = h("button", { class: "sp-btn", type: "button", text: busy ? "Lädt …" : `Laden (ca. ${m.size_gb} GB)`,
+        on: { click: (event) => { event.currentTarget.disabled = true; startPull(ctx, m.name); } } });
+      button.disabled = busy;
+      list.appendChild(h("div", { class: "sp-row between" }, [
+        h("span", { class: "sp-small", text: `${m.name} — ${m.why}${m.too_big ? " · größer als dein Speicher, läuft langsam" : ""}` }),
+        button,
+      ]));
+    }
+    const input = h("input", { class: "sp-input sp-grow", type: "text",
+      attrs: { "aria-label": "Anderes Modell von ollama.com", placeholder: "anderer Name, z. B. qwen3:4b", spellcheck: "false", maxlength: "100" } });
+    const free = h("button", { class: "sp-btn", type: "button", text: "Laden",
+      on: { click: () => { const name = input.value.trim(); if (name) startPull(ctx, name); } } });
+    return [
+      h("details", { class: "goal-more" }, [
+        h("summary", { text: "Weitere Modelle laden" }),
+        h("div", { class: "sp-muted sp-small", text: "Jedes Modell von ollama.com/library. Danach oben einer Rolle zuweisen." }),
+        list,
+        h("div", { class: "sp-row" }, [input, free]),
+      ]),
+      statusLine("_catalog"),
+    ];
+  }
+
+  // Optionale lokale Modelle (2026-11-11, Eigenbau vor Fremddienst 5.6) auf Knopfdruck laden (WS `model_pull`): das
+  // Bildmodell und das Embedding-Modell für Code-Wissen und Erinnerung.
   const OPTIONAL_MODELS = {
     vision: ["Bild-Analyse lokal",
       "Bilder und Screenshots bleiben auf diesem PC. Gemini nur, wenn das lokale Modell ausfällt oder verweigert.",
@@ -304,7 +362,7 @@
         text: rec.installed ? `Auf ${rec.model} wechseln` : `${rec.model} laden (ca. ${rec.size_gb || "?"} GB)`,
         on: { click: (event) => {
           event.currentTarget.disabled = true;
-          if (rec.installed) return ctx.send({ type: "vision_model_set", model: rec.model });
+          if (rec.installed) return ctx.send({ type: "model_assign", role: "vision", model: rec.model });
           pulling.add(key);
           note(`_model_${key}`, "Download startet …", "");
           ctx.send({ type: "model_pull", model: rec.model });
@@ -513,7 +571,7 @@
   P.register("models", {
     title: "Models",
     subtitle: "Lokale Modelle, Cloud-Provider und Routing",
-    messages: ["providers_info", "provider_test_result", "service_status", "provider_models_result", "fugu_info", "fugu_mode_saved", "colibri_test_result", "fugu_progress", "fugu_result", "routing_saved", "chain_saved", "model_pull_started", "model_pull_progress", "model_pull_done", "vision_model_saved"],
+    messages: ["providers_info", "provider_test_result", "service_status", "provider_models_result", "fugu_info", "fugu_mode_saved", "colibri_test_result", "fugu_progress", "fugu_result", "routing_saved", "chain_saved", "model_pull_started", "model_pull_progress", "model_pull_done", "model_assigned"],
     open(ctx) {
       const mode = h("div", { class: "sp-list" });
       const local = h("div", { class: "sp-list" });
@@ -565,8 +623,18 @@
         renderServices();
         return;
       }
-      if (data.type === "vision_model_saved") {
-        note("_model_vision", data.message || (data.ok ? "Gewechselt." : "Nicht gewechselt."), data.ok ? "ok" : "err");
+      if (data.type === "model_assigned") {
+        note(`_assign_${data.role}`, data.message || (data.ok ? "Gespeichert." : "Nicht zugewiesen."), data.ok ? "ok" : "err");
+        return;   // providers_info folgt und zeichnet die Auswahl neu
+      }
+      if (data.type && data.type.startsWith("model_pull_") && pullingNames.has(data.model)) {
+        if (data.type === "model_pull_progress") {
+          note("_catalog", `${data.model}: lädt … ${Math.round((Number(data.fraction) || 0) * 100)} %`, "");
+        } else if (data.type === "model_pull_done") {
+          pullingNames.delete(data.model);
+          note("_catalog", `${data.model}: ${data.message || (data.ok ? "geladen." : "Download fehlgeschlagen.")}`, data.ok ? "ok" : "err");
+          ctx.send({ type: "providers_get" });   // neu zeichnen: Modell in den Rollen wählbar
+        }
         return;
       }
       if (data.type && data.type.startsWith("model_pull_")) {
