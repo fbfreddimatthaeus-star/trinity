@@ -289,6 +289,17 @@ class TTSService:
         if piper_voice in piper_voices.VOICES:
             self.piper_voice = piper_voice
 
+    def engine_ready(self) -> bool | None:
+        """Funktionstest im Setup (27.1 Punkt 10): lässt sich die gewählte deutsche Stimme laden? None = nicht
+        geprüft, XTTS lädt rund 2 GB. Die Windows-Stimme gilt als bereit, sie ist der Rückfall jeder Engine."""
+        if self.engine == "piper":
+            return self._ensure_piper_loaded()
+        if self.engine == "kokoro":
+            return self._ensure_kokoro_loaded()
+        if self.engine == "xtts":
+            return None
+        return True
+
     def _sapi_params(self) -> dict:
         return {"voice": self.voice_de, "rate": RATES[self.rate], "pitch": PITCHES[self.pitch]}
 

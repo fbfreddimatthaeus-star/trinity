@@ -376,3 +376,21 @@ def test_workflow_start_runs_local_research_in_the_active_context(tmp_path):
     assert broadcasts and broadcasts[-1]["items"][0]["status"] == "review"
     ask(core, {"type": "workflow_decide", "id": item["id"], "accept": True})
     assert ask(core, {"type": "workflows_get"})[0]["items"][0]["status"] == "completed"
+
+
+def test_function_test_answers_with_checks_and_can_be_switched_off(tmp_path):
+    core = make_core(tmp_path)
+    (tmp_path / "vault").mkdir(exist_ok=True)
+    model = core.router.primary_model
+    core.local.health = MagicMock(return_value={"enabled": True, "reachable": True, "models": [model]})
+    core.local.ask = MagicMock(return_value="bereit")
+    core.stt.input_available = True
+    reply = ask(core, {"type": "function_test"})[0]
+    assert reply["type"] == "function_test_result" and reply["ready"] is True
+    assert [c["id"] for c in reply["checks"]] == ["ollama", "model", "voice", "microphone", "vault"]
+    assert core.local.ask.call_count == 1 and str(tmp_path) not in json.dumps(reply)
+    off = make_core(tmp_path, setup={"function_test": False})
+    off.local.ask = MagicMock()
+    assert ask(off, {"type": "function_test"}) == [
+        {"type": "function_test_result", "checks": [], "ready": True, "skipped": True}]
+    off.local.ask.assert_not_called()

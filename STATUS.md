@@ -85,7 +85,19 @@
   - Laden bleibt möglich (der Hinweis sperrt nicht), denn die Größen sind Richtwerte. Scheitert der Download am Platz, meldet Ollama den Fehler wie bisher.
   - Test: `test_free_disk_space_counts_the_models_drive_and_warns_before_a_download` in `backend/tests/test_hardware.py` (Elternordner, Lesefehler, Reserve, schon geladen, unbekannt). Auf diesem PC gemessen: 225.5 GB frei.
   - Prüfung: Backend 3600 bestanden, 1 übersprungen; Electron 588 bestanden; Dateiscan 0 Funde; Hash der echten settings.json vorher und nachher gleich.
-- **Nächster Schritt:** Schritt 6, Funktionstest am Ende des Setups (27.1 Punkt 10), danach Fehlercodes, Kosten je Aufgabe und Abschlussbericht.
+- **Schritt 6, Funktionstest am Ende des Setups (27.1 Punkt 10, 2026-11-18):**
+  - Ablauf: Nach „Fertig“ speichert das Setup wie bisher, startet das Backend neu und wartet, bis es wieder verbunden ist (Verbindungszähler, höchstens 60 s). Dann blendet es die Schritte aus und zeigt „Funktionstest“. Das Backend prüft (`function_test`, höchstens 150 s Wartezeit im Setup) und das Setup zeigt jede Prüfung mit ✓, ✗ oder – und einem Hinweis. Ein zweites „Fertig“ schließt.
+  - Prüfungen (`backend/services/function_test.py`): Ollama erreichbar, Hauptmodell installiert und antwortet auf eine kurze Frage (ein Aufruf, höchstens 8 Token, 120 s, weil der erste Aufruf das Modell lädt), Stimme geladen (`TTSService.engine_ready`), Mikrofon da, Gedächtnis-Ordner vorhanden.
+  - „Bereit“ heißt: Ollama, Hauptmodell und Gedächtnis gehen. Stimme und Mikrofon sind freiwillig, Schreiben geht immer. Ein Fehler nennt den Grund (nicht geladen, Zeitüberschreitung, Arbeitsspeicher, leere Antwort) und was zu tun ist.
+  - Kein Cloud-Aufruf, kein zweites Modell (16 GB RAM), kein Pfad in der Antwort. XTTS wird nicht geladen (dauert zu lange), die Prüfung steht dann als „nicht geprüft“.
+  - Rückfall: Kein Neustart innerhalb von 60 s, keine Antwort oder Schalter aus, dann schließt das Setup wie bisher. Schalter `setup.function_test` (Regel 9).
+  - Code: `backend/services/function_test.py` (neu), `tts_service.py` (`engine_ready`), WS `function_test` und `_mic_ok` in `backend/main.py`, `electron/renderer/setup.html` und `setup.js`, `config/settings.example.json`. Tests: `backend/tests/test_function_test.py` (5, neu), je 1 neu in `test_main_panels.py`, `test_tts_service.py` und `electron/test/setup-wizard.test.js`, dazu `electron/test/syntax.test.js` (56, neu).
+  - Prüfung: Backend 3607 bestanden, 1 übersprungen; Electron 645 bestanden; Dateiscan 0 Funde; Hash von `config/settings.json`, `logs/interactions.json` und der Dateiliste des echten Vaults vorher und nachher gleich; kein Ollama-Modell geladen.
+- **Gefundener Fehler (Schritt 6, im eigenen Entwurf):** `finish()` in `setup.js` hatte zweimal `const result`. Das ist ein Syntaxfehler, der das ganze Setup lahmlegt, und die Electron-Tests prüfen den Quelltext nur als Text. Gefunden mit einem Parse-Lauf in node, vor dem Commit behoben. Neu: `electron/test/syntax.test.js` parst jede Datei in `electron/` und `electron/renderer/` (nur parsen, nichts ausführen). Gegenprobe: Mit dem doppelten `const` schlägt der Test fehl.
+- **Annahmen (Schritt 6):**
+  - Eine kurze Frage an das Hauptmodell reicht als Beweis „antwortet“. Weitere Rollen (Entscheidungen, Vision) prüft der Test nicht, sonst lägen zwei Modelle im Speicher.
+  - Der Ablauf im Setup-Fenster lief nicht live, denn das echte Trinity wird hier nicht gestartet. Abgedeckt durch Quelltext-Tests, den Syntax-Test und den Backend-Test des WS-Befehls.
+- **Nächster Schritt:** Schritt 7, Fehlercodes mit Lösungshinweis (27.7), danach Kosten je Aufgabe und Abschlussbericht.
 
 ## Stand 2026-11-17, dritter Auftrag (alle Ollama-Modelle laden und zuweisen, CLAUDE.md)
 

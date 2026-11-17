@@ -475,6 +475,17 @@ describe("Setup-Renderer: CSP und sichere DOM-Nutzung", () => {
     assert.match(js, /type:\s*["']restart_backend["']/);
     assert.match(js, /type:\s*["']get_setup_info["']/);
   });
+
+  it("zeigt nach dem Neustart den Funktionstest (27.1 Punkt 10), ohne innerHTML und mit Rückfall auf Schließen", () => {
+    assert.match(html, /<section id="check" hidden>/);
+    assert.doesNotMatch(html, /class="step"[^>]*id="check"|id="check"[^>]*class="step"/);   // kein eigener Schritt
+    assert.match(js, /type:\s*["']function_test["']/);
+    assert.match(js, /data\.type === "function_test_result" && pendingCheck/);
+    assert.match(js, /connects > before && isOpen\(\)/);      // erst das neu gestartete Backend fragen
+    assert.match(js, /if \(!report \|\| report\.skipped\) return window\.setupAPI\.finish\(\)/);
+    assert.match(js, /if \(checkShown\) return window\.setupAPI\.finish\(\)/);
+    assert.doesNotMatch(js, /\.innerHTML\s*=/);
+  });
 });
 
 describe("main.js: Wizard-Ablauf beim Start", () => {

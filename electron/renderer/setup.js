@@ -7,6 +7,9 @@
   // einen Neustart anzufordern, damit Mikrofon/Vault/Key wirksam werden.
   const WS_URL = "ws://localhost:8765";
   const RESTART_WAIT_MS = 10000;
+  // Zieldatei 27.1 Punkt 10: nach dem Neustart prüft das Backend Ollama, Modell, Stimme, Mikrofon, Gedächtnis
+  const RECONNECT_WAIT_MS = 60000;
+  const CHECK_WAIT_MS = 150000;   // der erste Modellaufruf lädt das Modell (Backend wartet bis 120 s)
 
   const $ = (id) => document.getElementById(id);
   const sections = [...document.querySelectorAll(".step")];
@@ -20,6 +23,9 @@
   let ws = null;
   let setupInfoReceived = false;
   let unknownKeyPending = false; // Key war nicht prüfbar -> zweiter Klick speichert trotzdem
+  let connects = 0;              // zählt geöffnete Verbindungen, so erkennt finish() das neu gestartete Backend
+  let pendingCheck = null;       // wartet auf function_test_result
+  let checkShown = false;        // Funktionstest sichtbar -> „Fertig“ schließt nur noch
   // Anhang D.5/D.6 (2026-11-09): Name wie in setup-logic.js geprüft, Aussehen mit Live-Vorschau
   const NAME_RE = /^[A-Za-zÀ-ÖØ-öø-ÿ][A-Za-zÀ-ÖØ-öø-ÿ' .-]{0,39}$/;
   const KEY_LINKS = {
@@ -445,6 +451,7 @@
       return;
     }
     ws.onopen = () => {
+      connects += 1;
       ws.send(JSON.stringify({ type: "get_setup_info" }));
       ws.send(JSON.stringify({ type: "hardware_get" }));
     };
@@ -459,6 +466,7 @@
         else if (data.type === "mic_test_result") applyMicTest(data);
         else if (data.type === "piper_voice_progress" || data.type === "piper_voice_done") applyPiperVoice(data);
         else if (data.type === "wallet_created" || data.type === "wallet_check_result" || data.type === "wallet_result") applyWallet(data);
+        else if (data.type === "function_test_result" && pendingCheck) pendingCheck(data);
       } catch (err) {
         /* ignorieren */
       }
@@ -656,11 +664,14 @@
   }
 
   // ---------------------------------------------------------- Abschließen
-  function waitForBackend(timeoutMs) {
+  const isOpen = () => ws && ws.readyState === WebSocket.OPEN;
+  const waitForBackend = (timeoutMs) => waitFor(isOpen, timeoutMs);
+
+  function waitFor(condition, timeoutMs) {
     return new Promise((resolve) => {
       const started = Date.now();
       const timer = setInterval(() => {
-        if (ws && ws.readyState === WebSocket.OPEN) {
+        if (condition()) {
           clearInterval(timer);
           resolve(true);
         } else if (Date.now() - started > timeoutMs) {
@@ -688,15 +699,56 @@
     }
     // Mikrofon/Vault/Key/Stimme werden beim Backend-Start gelesen -> Neustart.
     setStatus(globalStatus, "Gespeichert. Trinity startet neu…", "ok", true);
-    const connected = await waitForBackend(RESTART_WAIT_MS);
-    if (connected) {
-      ws.send(JSON.stringify({ type: "restart_backend" }));
-      await new Promise((resolve) => setTimeout(resolve, 400));
-    }
-    window.setupAPI.finish();
+    if (!(await waitForBackend(RESTART_WAIT_MS))) return window.setupAPI.finish();
+    const before = connects;
+    ws.send(JSON.stringify({ type: "restart_backend" }));
+    // Ohne Neustart (Backend nicht überwacht) oder ohne Antwort schließt der Wizard wie bisher.
+    if (!(await waitFor(() => connects > before && isOpen(), RECONNECT_WAIT_MS))) return window.setupAPI.finish();
+    sections.forEach((section) => { section.hidden = true; });
+    $("dots").textContent = "";
+    backBtn.hidden = true;
+    $("check").hidden = false;
+    setStatus(globalStatus, "Prüfe Ollama, Hauptmodell, Stimme, Mikrofon und Gedächtnis…", "", true);
+    const report = await runFunctionTest();
+    if (!report || report.skipped) return window.setupAPI.finish();
+    showCheck(report);
+  }
+
+  function runFunctionTest() {
+    return new Promise((resolve) => {
+      const timer = setTimeout(() => { pendingCheck = null; resolve(null); }, CHECK_WAIT_MS);
+      pendingCheck = (data) => { clearTimeout(timer); pendingCheck = null; resolve(data); };
+      ws.send(JSON.stringify({ type: "function_test" }));
+    });
+  }
+
+  function showCheck(result) {
+    const list = $("check-list");
+    list.textContent = "";
+    (result.checks || []).forEach((check) => {
+      const item = document.createElement("li");
+      item.className = check.ok === true ? "pass" : check.ok === false ? "fail" : "";
+      const mark = document.createElement("span");
+      mark.className = "mark";
+      mark.setAttribute("aria-hidden", "true");
+      mark.textContent = check.ok === true ? "✓" : check.ok === false ? "✗" : "–";
+      const text = document.createElement("span");
+      text.textContent = `${check.label}: `;
+      const detail = document.createElement("span");
+      detail.className = "detail";
+      detail.textContent = check.detail;
+      text.appendChild(detail);
+      item.append(mark, text);
+      list.appendChild(item);
+    });
+    setStatus(globalStatus, result.ready ? "Trinity ist bereit."
+      : "Trinity läuft, aber nicht alles. Die Hinweise oben sagen, was zu tun ist.", result.ready ? "ok" : "error");
+    checkShown = true;
+    nextBtn.textContent = "Fertig";
   }
 
   async function onNext() {
+    if (checkShown) return window.setupAPI.finish();
     busy(true);
     try {
       if (!(await validateCurrentStep())) return;

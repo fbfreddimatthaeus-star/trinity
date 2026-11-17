@@ -88,6 +88,12 @@
   .status.ok { color: var(--accent-hi); }
   .status.warn { color: var(--accent-hi); }
   .status.error { color: var(--danger); }
+  #check-list { list-style: none; padding: 0; margin: 12px 0; }
+  #check-list li { display: flex; gap: 10px; padding: 6px 0; font-size: 14px; }
+  #check-list .mark { flex: none; width: 1.2em; font-family: "Geist Mono", monospace; }
+  #check-list .fail .mark { color: var(--danger); }
+  #check-list .pass .mark { color: var(--accent-hi); }
+  #check-list .detail { color: var(--text-muted); }
   .status .spinner, .spinner {
     display: inline-block; width: 12px; height: 12px; margin-right: 8px; vertical-align: -2px;
     border: 1.5px solid var(--border); border-top-color: var(--accent); border-radius: 50%;
@@ -421,6 +427,13 @@
       </div>
       <div class="status" id="tts-status" aria-live="polite"></div>
       <p class="hint" id="browser-hint">Gut zu wissen: Trinity öffnet Webseiten im Standard-Browser. Auf „Öffne den Browser“ startet sie Chrome, sonst Brave, sonst Edge. Einen anderen Browser wählst du später links unter „Settings“ → „Browser“.</p>
+    </section>
+
+    <!-- Zieldatei 27.1 Punkt 10: Funktionstest nach dem Neustart, kein eigener Schritt -->
+    <section id="check" hidden>
+      <h1>Funktionstest</h1>
+      <p class="hint">Trinity prüft nach dem Neustart, ob alles läuft. Der erste Aufruf des Modells kann eine Minute dauern.</p>
+      <ul id="check-list" aria-live="polite"></ul>
     </section>
 
     <div class="status" id="global-status" aria-live="polite"></div>

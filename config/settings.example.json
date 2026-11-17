@@ -420,7 +420,8 @@
     "require_token": true
   },
   "setup": {
-    "completed": false
+    "completed": false,
+    "function_test": true
   },
   "onboarding": {
     "completed": false

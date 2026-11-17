@@ -357,3 +357,14 @@ def test_a_cold_start_on_the_gpu_is_not_announced_as_slow():
     svc._ensure_xtts_loaded = MagicMock(side_effect=lambda: setattr(svc, "_xtts_model", model) or True)
     assert _speak_xtts(svc) is True
     assert events == []
+
+
+def test_engine_ready_for_the_setup_function_test_never_loads_xtts():
+    # Zieldatei 27.1 Punkt 10: Piper/kokoro werden geladen (klein), XTTS nicht (rund 2 GB), Windows-Stimme gilt als bereit
+    assert make_service().engine_ready() is None
+    assert make_service(engine="pyttsx3").engine_ready() is True
+    for engine, loader in (("piper", "_ensure_piper_loaded"), ("kokoro", "_ensure_kokoro_loaded")):
+        svc = make_service(engine=engine)
+        with patch.object(TTSService, loader, return_value=False) as load:
+            assert svc.engine_ready() is False
+        load.assert_called_once()

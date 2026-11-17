@@ -440,6 +440,7 @@ PANEL_WS_HANDLERS = {
     "piper_voice_get": "_ws_piper_voice_get",     # Setup und Settings → Sprachen (2026-11-12)
     # 2026-11-07 — Hardware-Erkennung und Modell-Download auf Knopfdruck (Kriterium 6)
     "hardware_get": "_ws_hardware_get",
+    "function_test": "_ws_function_test",          # Ende des Setups (27.1 Punkt 10, 2026-11-18)
     "model_pull": "_ws_model_pull",
     "model_assign": "_ws_model_assign",   # 2026-11-17: Rollen zuweisen (Setup und Models-Panel)
     "chain_set": "_ws_chain_set",
@@ -3528,6 +3529,12 @@ class TrinityCore:
         while time.monotonic() < deadline and (self.state == "speaking" or self._has_pending_speech()):
             time.sleep(0.25)
 
+    def _mic_ok(self) -> bool:
+        """Blockierend (Mikrofon-Probe, wenn der Zustand noch unbekannt ist) — nur im Executor aufrufen."""
+        if self.stt.input_available is not None:
+            return bool(self.stt.input_available)
+        return bool(probe_input_device(self.stt.input_device_name))
+
     def _collect_capabilities(self) -> list[dict]:
         """Zustand für die Übersicht des ersten Starts einsammeln (blockierend:
         Mikrofon-Probe, ggf. ein Ollama-Aufruf) — läuft im Executor."""
@@ -3535,11 +3542,8 @@ class TrinityCore:
         if health.get("ollama") is None and self.local.enabled:
             health = self.local.health()
             self.apply_ollama_health(health)
-        mic_ok = self.stt.input_available if self.stt.input_available is not None else probe_input_device(
-            self.stt.input_device_name
-        )
         return user_messages.capabilities(
-            mic_ok=bool(mic_ok),
+            mic_ok=self._mic_ok(),
             voice_loop=self.voice_loop_enabled,
             builder_enabled=bool(cfg_get(self.settings, "builder.enabled", True)),
             builder_shortcut=str(cfg_get(self.settings, "shortcuts.builder", "Alt+B")),
@@ -4605,6 +4609,18 @@ class TrinityCore:
 
     async def _ws_hardware_get(self, ws, data) -> None:  # noqa: ARG002
         await self._reply(ws, await self._in_executor(self._hardware_info))
+
+    def _function_test(self) -> dict:
+        from backend.services import function_test
+
+        if not cfg_get(self.settings, "setup.function_test", True):     # Regel 9
+            return {"checks": [], "ready": True, "skipped": True}
+        return function_test.run(local=self.local, model=self.router.primary_model, tts=self.tts,
+                                 mic_ok=self._mic_ok(), vault=self.memory.vault_path)
+
+    async def _ws_function_test(self, ws, data) -> None:  # noqa: ARG002
+        """Zieldatei 27.1 Punkt 10: nach dem Neustart am Ende des Setups prüfen, ob Trinity bereit ist."""
+        await self._reply(ws, {"type": "function_test_result", **await self._in_executor(self._function_test)})
 
     async def _ws_model_pull(self, ws, data) -> None:
         """Ein Ollama-Modell laden — nur auf Knopfdruck (Nutzer-Entscheidung 2026-11-07), im Hintergrund, mit
