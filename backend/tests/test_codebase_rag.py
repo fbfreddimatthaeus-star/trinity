@@ -75,6 +75,15 @@ def test_missing_chromadb_falls_back_gracefully(tmp_path, monkeypatch):
     assert rag.last_error == "deps_missing"
 
 
+@needs_rag_packages
+def test_chromadb_telemetry_off(tmp_path):
+    """Trinity sendet nichts an den Hersteller oder Dritte — auch nicht über chromadb (docs/legal, 17.11.)."""
+    (tmp_path / "code").mkdir()
+    rag = CodebaseRAG(make_settings(tmp_path))
+    assert rag._ensure_deps()
+    assert rag._client.get_settings().anonymized_telemetry is False
+
+
 def test_missing_codebase_path_returns_not_indexed(tmp_path):
     rag = CodebaseRAG(make_settings(tmp_path))  # tmp_path/code existiert absichtlich nicht
     assert rag.index_codebase() == {"indexed": False, "chunks": 0, "files": 0}

@@ -2,7 +2,7 @@
 
 > **Stand 2026-11-09. Faktensammlung, keine Rechtsberatung und nicht rechtlich geprüft** (Zieldatei 7.1 Kriterium 11).
 > Quelle: die Paketdaten der Entwickler-venv (Python 3.11.9, 204 Pakete), `electron/package.json` und die Modellkarten der Anbieter.
-> Die Lizenz von Trinity selbst ist **noch nicht festgelegt** (offene Entscheidung, siehe `STATUS.md`). Bis dahin gilt: alle Rechte vorbehalten.
+> Die Lizenz von Trinity selbst ist **noch nicht festgelegt** (offene Entscheidung, siehe `STATUS.md`). Bis dahin gilt: alle Rechte vorbehalten. Im Repository liegt allerdings seit dem ersten GitHub-Commit vom 22.09. eine `LICENSE` mit Apache 2.0; der Widerspruch ist Teil der Rechtsprüfung (`docs/legal/README.md`, Frage A3).
 
 Die Lizenztexte der Python-Pakete liegen in deren `*.dist-info`-Ordnern, die von Electron und Chromium in `electron/node_modules/electron/dist/LICENSE` und `LICENSES.chromium.html`. Eine Portable-Instanz (`make_portable.bat`) kopiert diese Ordner mit.
 
@@ -118,6 +118,6 @@ Diese Bibliotheken liegen seit 11.11. unverändert unter `electron/renderer/vend
 1. **Nicht kommerzielle Modelle.** Die openWakeWord-Modelle (CC BY-NC-SA 4.0) sind seit 11.11. kein Teil mehr: Das Wake-Word „Trinity“ erkennt Trinity selbst (faster-whisper, `wake_word.engine: trinity`), `install.bat` installiert `openwakeword` nicht mehr, und `tools/make_portable.py` lässt es aus. Nur wer `wake_word.engine: openwakeword` setzt und das Paket selbst installiert, nutzt sie noch. XTTS v2 (CPML) wird nur geladen, wenn der Nutzer XTTS wählt; das Setup bietet es aber im Schritt „Sprachausgabe“ an. `qwen2.5:3b` (Qwen Research License) empfiehlt das Setup für PCs ohne passende Grafikkarte (`backend/services/hardware.py`). Für einen Verkauf müssen XTTS und `qwen2.5:3b` raus oder ersetzt werden, etwa durch ein kleines Modell unter Apache-2.0 (z. B. `qwen2.5:1.5b`; vorher dessen Lizenz prüfen).
 2. **sd-turbo:** kommerzielle Nutzung nur unter der Umsatzschwelle und mit Registrierung.
 3. **GPL-3.0 in der Portable-Instanz und im Setup:** espeak-ng (als DLL und fest eingebaut in sherpa-onnx 1.x für die Piper-Standardstimme), phonemizer, PyMsgBox und MouseInfo (die beiden letzten über `pyautogui`). Zu klären ist, ob die Mitlieferung neben einem nicht freien Trinity zulässig ist und was dann beiliegen muss (Lizenztext, Quellcode-Angebot).
-4. **LGPL (zeroconf, soxr, num2words) und MPL-2.0 (certifi, coqui-tts, orjson, pyttsx3, tqdm):** unverändert genutzt; Lizenztexte und Quellort beilegen.
+4. **LGPL (zeroconf, soxr, num2words, dazu der ffmpeg-Build im Playwright-Browser des Setups, LGPL-2.1) und MPL-2.0 (certifi, coqui-tts, orjson, pyttsx3, tqdm):** unverändert genutzt; Lizenztexte und Quellort beilegen.
 5. **Llama 3.1:** Namensnennung und Nutzungsrichtlinie gelten, sobald Trinity das Modell vorschlägt oder auf Knopfdruck lädt.
 6. **Stimmaufnahme:** `electron/assets/voices/reference.wav` (und eine 153-s-Fassung) lagen seit dem 19.09. in Git. Seit dem 09.11. sind sie Nutzerdaten und nicht mehr im Repository. In der Git-Historie bleiben sie; wessen Stimme das ist und ob die Historie öffentlich war, muss der Nutzer klären.

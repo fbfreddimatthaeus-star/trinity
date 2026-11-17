@@ -25,7 +25,13 @@
     - In der Anmeldeinformationsverwaltung fehlen Groq, Gemini und Telegram.
     - Alte Einträge mit Installations-Kennung liegen noch dort.
     - In deiner `config/settings.json` ist das Bildmodell weiter `llava:13b`.
-- **Nächster Schritt:** Schritt 2, Paket für die Rechtsprüfung.
+- **Schritt 2, Rechtsprüfung (17.11.):** `docs/legal/README.md` für eine Anwältin oder einen Anwalt.
+  - Inhalt: die 23 Fragen aus `DATENSCHUTZ.md` den Kriterien 9, 11 und 13 zugeordnet, mit den betroffenen Dateien. Dazu 8 neue Fragen (A1–A8), unter anderem zum Lizenz-Widerspruch, zu den Bedingungen der kostenlosen Cloud-Stufen und zur Web-Recherche.
+  - Datenflüsse: was durch die Datenschleuse an welchen Anbieter geht und welche anderen Dienste Trinity erreicht (Telegram, Suche, Wetter, Karten, Base-Netz, Downloads, Updates), jeweils mit Standard und Datei.
+  - Lizenzlage: die drei widersprüchlichen Angaben zur Lizenz von Trinity und eine Tabelle der Teile mit eingeschränkter kommerzieller Nutzung. Abgleich: alle 222 Python-Pakete der venv stehen in `THIRD_PARTY_NOTICES.md`.
+  - Befund und Fix: chromadb (optionaler Rückfall für das Code-Wissen) hätte im Standard anonyme Nutzungsstatistiken gesendet. `backend/services/codebase_rag.py` startet es jetzt mit `anonymized_telemetry=False`, Test `test_chromadb_telemetry_off`.
+  - `THIRD_PARTY_NOTICES.md`: Hinweis auf die vorhandene `LICENSE`, ffmpeg (LGPL-2.1) unter Auffälligkeiten Punkt 4.
+- **Nächster Schritt:** Schritt 3, Checkliste für den Test auf einem fremden PC.
 
 ## Stand 2026-11-17 (Zieldatei v6.0 freigegeben, offene Entscheidungen)
 

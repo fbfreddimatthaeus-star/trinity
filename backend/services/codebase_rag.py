@@ -195,7 +195,9 @@ class CodebaseRAG:
                 return False
             try:
                 self.index_path.mkdir(parents=True, exist_ok=True)
-                self._client = chromadb.PersistentClient(path=str(self.index_path))
+                # chromadb schickt sonst anonyme Nutzungsstatistiken hinaus (Standard True) — Trinity sendet nichts.
+                self._client = chromadb.PersistentClient(
+                    path=str(self.index_path), settings=chromadb.config.Settings(anonymized_telemetry=False))
                 self._collection = self._client.get_or_create_collection(
                     _COLLECTION_NAME, metadata={"hnsw:space": "cosine"}
                 )
