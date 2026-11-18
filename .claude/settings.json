@@ -1,0 +1,7 @@
+{
+  "enabledPlugins": {
+    "context-mode@context-mode": true,
+    "ponytail@ponytail": true,
+    "caveman@caveman": true
+  }
+}

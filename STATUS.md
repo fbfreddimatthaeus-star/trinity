@@ -6,7 +6,7 @@
 
 ## Stand 2026-11-17, vierter Auftrag (Zieldatei Abschnitte 26–34, Produktreife)
 
-- **Dein Auftrag:** „ich habe neue punkte in die zieldatei hinzugefügt; wenn du sonst fertig bist arbeite die ab“. Gemeint ist die Ergänzung „Produktreife, Markteinführung, Qualität und kommerzielles Modell“ (Abschnitte 26 bis 34, Zeilen 2058 bis 2852). Die Zieldatei ist von dir noch nicht committet. Ich ändere und committe sie nicht (Regel ⑦).
+- **Dein Auftrag:** „ich habe neue punkte in die zieldatei hinzugefügt; wenn du sonst fertig bist arbeite die ab“. Gemeint ist die Ergänzung „Produktreife, Markteinführung, Qualität und kommerzielles Modell“ (Abschnitte 26 bis 34, Zeilen 2058 bis 2852). Die Zieldatei habe ich nicht geändert (Regel ⑦). Am 2026-11-18 habe ich deine Fassung auf deine ausdrückliche Erlaubnis committet („committe die letzten beiden noch du hast erlaubnis“), zusammen mit `.claude/settings.json`. `.claude/settings.local.json` bleibt lokal (globale Git-Ignore-Regel), `.claude/scheduled_tasks.lock` steht in `.gitignore`.
 - **Schritt 1, Abgleich:** `docs/architecture/produktreife-abgleich.md`.
   - Kennzeichnung, Beleg und Lücke je Abschnitt, die P0-Liste (33.1) gegen die 1.0-Abnahme (7.1) und 6 offene Entscheidungen (PE-1 bis PE-6) mit Standardantwort.
   - P0-Lücken ohne Code: globaler Kill Switch (30.6), Backup und Wiederherstellung (27.5), Memory Explorer (27.2), Agentenverwaltung (27.3).

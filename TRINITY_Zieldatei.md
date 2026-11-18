@@ -311,7 +311,7 @@ werden klassifiziert:
 
   Unkritisch              allgemeine, nicht         nur im freigegebenen
                           personenbezogene          Betriebsmodell
-                          Aufgabenbeschreibung      
+                          Aufgabenbeschreibung
 
   Persönlich              Namen, persönliche        standardmäßig gesperrt;
                           Nachrichten, Nutzungs-    gezielte Freigabe
@@ -323,8 +323,8 @@ werden klassifiziert:
 
   Geheim                  Passwörter, API-Keys,     niemals an Modellanbieter
                           Tokens, private           übertragen
-                          Schlüssel,                
-                          Authentifizierungsdaten   
+                          Schlüssel,
+                          Authentifizierungsdaten
   ----------------------------------------------------------------------------
 
 Die Datenschleuse muss: - jeden externen Modellaufruf zentral
@@ -2054,3 +2054,799 @@ Konkretisierungen als maßgeblich:
 10. Alle neuen Abschnitte sind zunächst GEPLANT bzw. VISION. Der tatsächliche
     Implementierungsstand steht ausschließlich in `STATUS.md` und muss durch
     Code und Tests belegt werden.
+
+# Ergänzung zur TRINITY-Zieldatei v6.0
+## Produktreife, Markteinführung, Qualität und kommerzielles Modell
+
+> Diese Abschnitte ergänzen die bestehende Zielarchitektur um Anforderungen an ein marktfähiges Produkt. Sie konkretisieren Produktreife, Prioritäten, Qualitätssicherung, Bedienbarkeit und Geschäftsmodell.
+>
+> Alle hier beschriebenen Funktionen sind zunächst GEPLANT, sofern ihr tatsächlicher Implementierungsstand nicht durch Code und Tests als IMPLEMENTIERT bestätigt wurde.
+>
+> Die Ergänzung ersetzt keine bestehenden Architekturregeln. Bei Überschneidungen konkretisiert sie die vorhandenen Anforderungen.
+
+---
+
+## 26. Produktstrategie und Markteinführungsreihenfolge
+
+### 26.1 Grundsatz: Personal zuerst, Enterprise danach
+
+Trinity wird schrittweise als eigenständiges Produkt und anschließend als Organisationsplattform entwickelt.
+
+Die Markteinführung folgt dieser Reihenfolge:
+
+1. **Trinity Personal:** Entwicklung, Stabilisierung und Markteinführung eines vollständig nutzbaren persönlichen KI-Assistenten.
+2. **Trinity Personal – Validierung:** Nachweis, dass Trinity im normalen Alltag zuverlässig funktioniert, einen klaren Nutzen liefert und von Nutzern dauerhaft verwendet werden kann.
+3. **Trinity Enterprise – Pilotphase:** Erste begrenzte Zusammenarbeit mit ausgewählten Unternehmen. Zunächst wird ein klar definierter Organisationsprozess mit echten Nutzern erprobt.
+4. **Trinity Enterprise – Produktisierung:** Ausbau der Pilotlösung zu einer wiederholbar installierbaren, konfigurierbaren und betreibbaren Unternehmensplattform.
+5. **Trinity Federation:** Erst nach nachgewiesener Stabilität von Identität, Tenant-Trennung, Berechtigungen, Aufgabenverarbeitung und Audit.
+6. **Weitere Produktlinien:** Erst nach entsprechender Validierung und eigener Freigabe.
+
+Die Enterprise-Zielarchitektur darf parallel konzeptionell vorbereitet werden. Sie darf aber die Fertigstellung und Marktreife von Trinity Personal nicht gefährden.
+
+### 26.2 Government wird zurückgestellt
+
+Eine eigenständige Government-Produktlinie ist ausdrücklich ZURÜCKGESTELLT.
+
+- Government ist kein Bestandteil des Personal-Releases.
+- Government ist kein Bestandteil der ersten Enterprise-Pilotphase.
+- Es werden vorerst keine eigenen Government-Dashboards, Government-Konfiguratoren oder Behördenfunktionen entwickelt.
+- Es werden keine besonderen Sicherheits- oder Compliance-Versprechen für Behörden abgegeben.
+- Allgemein sinnvolle technische Grundlagen wie On-Premises-Fähigkeit, Datenhoheit, Auditierbarkeit und lokale Betriebsfähigkeit dürfen unabhängig davon in der regulären Architektur berücksichtigt werden.
+
+Eine spätere Government-Produktlinie setzt voraus:
+
+- nachgewiesene Zuverlässigkeit von Trinity Personal und Enterprise;
+- reale Referenzinstallationen und nachvollziehbare Betriebserfahrungen;
+- belastbare Sicherheits- und Datenschutzkonzepte;
+- eigenständige rechtliche, technische und organisatorische Prüfung;
+- eine separate Government-Zieldokumentation und ausdrückliche Entwicklungsfreigabe.
+
+Government ist eine mögliche spätere Erweiterung, keine aktuelle Produktpriorität.
+
+### 26.3 Release-Gates statt rein zeitlicher Planung
+
+Der Übergang zwischen Entwicklungsstufen erfolgt anhand nachweisbarer Abnahmekriterien und nicht allein anhand eines Datums.
+
+Eine neue Produktstufe darf erst beginnen, wenn:
+
+- die vorherige Stufe technisch stabil und dokumentiert ist;
+- die zentralen Funktionen durch wiederholbare Tests bestätigt sind;
+- kritische Sicherheits- und Datenschutzprobleme behoben sind;
+- Setup, Updates, Wiederherstellung und Fehlerbehandlung funktionieren;
+- die Bedienbarkeit mit realen Nutzern geprüft wurde;
+- bekannte Einschränkungen dokumentiert sind.
+
+Die Freigabe einer Entwicklungsstufe erfolgt ausschließlich durch den Nutzer.
+
+---
+
+## 27. Trinity Personal – Anforderungen an ein marktfähiges Produkt
+
+Trinity Personal muss ohne Enterprise-Verbindung vollständig sinnvoll nutzbar sein. Ein Nutzer darf keine Unternehmensstruktur, Cloudverbindung oder kostenpflichtige Zusatzdienste benötigen, um den persönlichen Kern des Produkts zu verwenden.
+
+### 27.1 Einrichtungsassistent und Onboarding
+
+Die erste Einrichtung muss auch für Nutzer verständlich sein, die keine Erfahrung mit lokalen KI-Modellen oder Agenten-Frameworks besitzen.
+
+Der Setup-Assistent soll mindestens folgende Bereiche abdecken:
+
+1. Installation und grundlegende Systemprüfung;
+2. Erkennung von Hardware, RAM, GPU und verfügbarem Speicher;
+3. Einschätzung geeigneter lokaler Modelle;
+4. Auswahl zwischen lokalem, Cloud- und Hybridbetrieb;
+5. Einrichtung von Modellanbietern und API-Zugangsdaten;
+6. Festlegung der Datenschutz- und Datenfreigabeeinstellungen;
+7. Konfiguration von Speicherort und Memory;
+8. optionale Einrichtung von Voice;
+9. Berechtigungen für Programme, Dateien und Integrationen;
+10. abschließender Funktionstest und Einführung in die wichtigsten Bereiche.
+
+Der Assistent muss verständliche Empfehlungen geben, darf aber keine kostenpflichtigen Anbieter oder Datenübertragungen eigenständig aktivieren.
+
+Ein lokaler Betrieb ohne Cloudanbieter muss auch nach der Ersteinrichtung vollständig möglich sein.
+
+### 27.2 Kontrollierbares Memory
+
+Memory wird als eigener, für den Nutzer kontrollierbarer Produktbereich behandelt.
+
+Der Memory Explorer muss mindestens ermöglichen:
+
+- gespeicherte Informationen und Erinnerungen anzeigen;
+- Informationen durchsuchen und nach Kategorien filtern;
+- Ursprung und Speicherzeitpunkt einer Erinnerung nachvollziehen;
+- Einträge bearbeiten und korrigieren;
+- einzelne Einträge oder ganze Kategorien löschen;
+- veraltete und widersprüchliche Einträge erkennen und zur Prüfung anbieten;
+- festlegen, welche Agenten auf welche Memory-Bereiche zugreifen dürfen;
+- temporäre, projektbezogene und langfristige Erinnerungen unterscheiden;
+- Memory exportieren und sichern.
+
+Trinity darf keine undurchsichtigen, nicht einsehbaren Langzeitinformationen als verbindliche Grundlage für Entscheidungen verwenden.
+
+Das Löschen einer Erinnerung muss soweit technisch möglich auch abgeleitete Indizes und Caches berücksichtigen.
+
+### 27.3 Agentenverwaltung
+
+Der Nutzer benötigt eine vollständige Verwaltungsoberfläche für persönliche Agenten.
+
+Mindestens erforderlich:
+
+- Agenten erstellen und konfigurieren;
+- Name, Rolle, Ziel und Aufgabenbereich festlegen;
+- erlaubte Modelle und Tools auswählen;
+- Memory- und Dateizugriffe definieren;
+- Kosten- und Laufzeitlimits setzen;
+- Agenten testen und Ergebnisse prüfen;
+- Agenten aktivieren, pausieren und deaktivieren;
+- Versionen und Änderungen nachvollziehen;
+- Agenten duplizieren, exportieren und wiederherstellen;
+- Herkunft und Eigentümer eines Agenten anzeigen.
+
+Der Nutzer muss erkennen können, welche Fähigkeiten ein Agent besitzt und welche Aktionen er tatsächlich ausführen darf.
+
+### 27.4 Aufgaben- und Workflow-Steuerung
+
+Der Nutzer muss jederzeit erkennen können:
+
+- welche Aufgaben aktuell laufen;
+- welche Aufgaben warten;
+- welche Aufgaben blockiert sind;
+- welche Aktionen eine Freigabe benötigen;
+- welche Agenten an einer Aufgabe beteiligt sind;
+- welche Ergebnisse bereits vorliegen;
+- welche Kosten und Ressourcen angefallen sind.
+
+Laufende Aufgaben müssen pausiert, abgebrochen oder nach definierten Regeln wiederholt werden können.
+
+Fehler dürfen nicht als erfolgreiche Ergebnisse dargestellt werden. Nach einem Fehler muss Trinity erklären, was fehlgeschlagen ist und welche sicheren nächsten Schritte möglich sind.
+
+### 27.5 Backup, Wiederherstellung und Datenportabilität
+
+Backup und Datenportabilität sind Pflichtfunktionen für ein Produkt, das langfristig lokale Daten und persönliche Erinnerungen verwaltet.
+
+Der Nutzer muss:
+
+- vollständige Backups der persönlichen Konfiguration erstellen können;
+- Memory, Agenten, Workflows und Erweiterungsdefinitionen sichern können;
+- Backups auf Fehler und Vollständigkeit prüfen können;
+- Daten auf einer anderen Trinity-Installation wiederherstellen können;
+- Daten in einem dokumentierten Format exportieren können;
+- einzelne Bereiche gezielt exportieren und wiederherstellen können.
+
+Zugangsdaten und API-Schlüssel dürfen nicht ungeschützt in einem Export landen. Sie müssen entweder ausgeschlossen oder separat verschlüsselt behandelt werden.
+
+Ein Wiederherstellungstest muss vor einer größeren Versionsmigration und regelmäßig automatisiert bzw. durch den Nutzer ausführbar sein.
+
+### 27.6 Updates, Versionierung und Lizenzverwaltung
+
+Die Update-Verwaltung muss transparent und kontrollierbar sein.
+
+- installierte Version und Lizenzstatus anzeigen;
+- verfügbare Updates und Änderungen verständlich beschreiben;
+- automatische oder manuelle Updates entsprechend der Nutzereinstellung ermöglichen;
+- Updatekanäle und gegebenenfalls Vorabversionen getrennt behandeln;
+- fehlgeschlagene Updates erkennen;
+- Wiederherstellung der letzten funktionsfähigen Version ermöglichen, soweit technisch machbar;
+- Kompatibilität von Erweiterungen und Agenten prüfen.
+
+Eine gekaufte lokale Version darf nicht von einer dauerhaften Verbindung zu einem Lizenzserver abhängig sein.
+
+Der Nutzer muss erkennen können, welche Hauptversion er besitzt, welche Updates enthalten sind und welche Upgrades kostenpflichtig wären.
+
+### 27.7 Hilfe, Diagnose und Supportfähigkeit
+
+Trinity benötigt eine integrierte Hilfe- und Diagnosefunktion.
+
+Dazu gehören:
+
+- verständliche Einführung und kontextbezogene Hilfe;
+- Dokumentation der wichtigsten Funktionen;
+- Statusprüfung zentraler Komponenten;
+- Erkennung häufiger Konfigurationsfehler;
+- Export eines Diagnoseberichts nach Nutzerfreigabe;
+- nachvollziehbare Fehlercodes und Lösungshinweise.
+
+Diagnoseberichte dürfen keine API-Schlüssel, Passwörter oder unnötigen privaten Inhalte enthalten.
+
+---
+
+## 28. Agentenqualität, Ausführung und Evaluation
+
+Die Agentenarchitektur muss nicht nur flexibel, sondern auch kontrollierbar, reproduzierbar und überprüfbar sein.
+
+### 28.1 Agent Identity und Agent Contract
+
+Jeder Agent erhält eine eindeutige Identität und einen definierten Agent Contract.
+
+Dieser enthält mindestens:
+
+- eindeutige Agent-ID und Versionsnummer;
+- Eigentümer und Verantwortungsbereich;
+- Zweck und definierte Fähigkeiten;
+- erlaubte Modelle und Tool-Schnittstellen;
+- zulässige Datenräume und Datenklassen;
+- erlaubte Aktionen und Berechtigungen;
+- Eingabe- und Ausgabeformate;
+- Akzeptanzkriterien für Ergebnisse;
+- Kosten-, Laufzeit- und Ressourcenlimits;
+- Fehler- und Wiederholungsregeln;
+- erforderliche menschliche Freigaben.
+
+Ein Agent darf seine eigenen Berechtigungen nicht erweitern. Auch ein übergeordneter Agent kann ihm nur Rechte übertragen, die durch die Policy Engine und die zuständige Autorität erlaubt sind.
+
+### 28.2 Begrenzte Ausführung
+
+Jeder Agentenlauf benötigt definierte Grenzen:
+
+- maximale Laufzeit;
+- maximale Anzahl von Iterationen und Tool-Aufrufen;
+- Kosten- oder Ressourcenbudget;
+- kontrollierte Wiederholungsversuche;
+- Abbruch bei wiederholten identischen Fehlern;
+- Erkennung von Endlosschleifen und gegenseitigen Delegationsschleifen;
+- jederzeit mögliche Unterbrechung durch berechtigte Nutzer oder Administratoren.
+
+Ein Agent darf nicht durch wiederholte Delegation unbegrenzt weitere Agenten oder Aufgaben erzeugen.
+
+### 28.3 Verlässliche Übergaben
+
+Agenten kommunizieren primär über strukturierte Aufträge und Ergebnisse.
+
+Eine Übergabe enthält mindestens:
+
+- Ziel und Teilaufgabe;
+- notwendigen Kontext;
+- Datenklassifizierung;
+- erlaubte Tools und Datenquellen;
+- Akzeptanzkriterien;
+- erwartetes Ergebnisformat;
+- Frist und Ressourcenlimit;
+- Status und verantwortlichen Agenten.
+
+Der empfangende Agent erhält nur den für die Teilaufgabe notwendigen Kontext.
+
+### 28.4 Evaluation und Regressionstests
+
+Agenten und Workflows benötigen eigene Qualitätsprüfungen.
+
+Dazu gehören:
+
+- feste Referenzaufgaben;
+- reproduzierbare Testbedingungen;
+- definierte Erfolgskriterien;
+- Prüfung der tatsächlichen Ergebnisse;
+- Erkennung von Regressionen nach Änderungen;
+- Vergleich unterschiedlicher Modelle und Agentenversionen;
+- Prüfung von Fehlerbehandlung und Sicherheitsgrenzen.
+
+Ein Agent darf nicht allein deshalb als erfolgreich gelten, weil er eine Aufgabe als abgeschlossen markiert hat.
+
+Ergebnisse müssen anhand von Akzeptanzkriterien, Tests, Quellen oder menschlichem Review bewertet werden.
+
+Die Bewertung durch ein LLM kann unterstützend eingesetzt werden, ersetzt aber keine deterministischen Prüfungen, wo diese möglich sind.
+
+### 28.5 Agenten-Monitoring
+
+Für jeden Agenten muss nachvollziehbar sein:
+
+- welche Version aktiv ist;
+- welches Modell eingesetzt wurde;
+- welche Tools verwendet wurden;
+- welche Aufgaben bearbeitet wurden;
+- wie lange die Ausführung dauerte;
+- welche Ressourcen und Kosten entstanden;
+- welche Fehler oder Wiederholungen auftraten;
+- welche Freigaben notwendig waren;
+- ob das Ergebnis die Akzeptanzkriterien erfüllt hat.
+
+---
+
+## 29. Trinity Enterprise – Betriebsreife und Implementierungsservice
+
+Enterprise wird erst nach ausreichender Validierung von Trinity Personal und einer begrenzten Pilotphase als regulär verkaufbares Produkt angeboten.
+
+### 29.1 Enterprise als individuell dimensionierte Infrastruktur
+
+Die Größe einer Enterprise-Installation wird anhand ihrer tatsächlichen strukturellen und technischen Komplexität bestimmt.
+
+Die Kalkulation berücksichtigt mindestens:
+
+1. Anzahl persönlicher Instanzen und deren organisatorische Einbindung;
+2. Anzahl und Struktur der Abteilungen, Teams und Organisationseinheiten;
+3. Anzahl und Hierarchieebenen der Overseer;
+4. Anzahl freier Organisationsagenten und deren Spezialisierung;
+5. Komplexität und Vernetzung der Workflows;
+6. Anzahl und Art der Integrationen;
+7. Datenklassifizierung und Sicherheitsanforderungen;
+8. Deployment-, Wartungs- und Supportumfang;
+9. Anforderungen an Verfügbarkeit, Skalierung und Infrastruktur.
+
+Die Mitarbeiterzahl kann als zusätzliche Kapazitätsgröße berücksichtigt werden, ist aber kein alleiniger Preis- oder Komplexitätsmaßstab.
+
+Agenten werden nicht pauschal einzeln bepreist. Ihre Anzahl und Spezialisierung fließen als Faktoren in die Gesamtkomplexität ein.
+
+Der Enterprise Configurator soll diese Dimensionen modellierbar machen und eine nachvollziehbare Aufwandsschätzung erstellen.
+
+### 29.2 Implementierungsservice
+
+Die professionelle Enterprise-Einrichtung ist ein eigenständiger Leistungsbestandteil.
+
+Ein Implementierungsprojekt umfasst abhängig vom Auftrag:
+
+- Analyse der bestehenden Organisationsstruktur;
+- Aufnahme relevanter Prozesse und Zuständigkeiten;
+- Konzeption des Organization Skeleton;
+- Definition von Rollen und Berechtigungen;
+- Einrichtung persönlicher Instanzen und Work Endpoints;
+- Konfiguration freier Agenten und Overseer;
+- Erstellung und Integration der Workflows;
+- Integration notwendiger Geschäftssysteme;
+- Sicherheits- und Funktionstests;
+- Schulung von Administratoren und Mitarbeitern;
+- Dokumentation und geordnete Übergabe.
+
+Die Umsetzung erfolgt schrittweise mit prüfbaren Abnahmekriterien.
+
+### 29.3 Enterprise-Betrieb
+
+Vor einem regulären Enterprise-Release müssen die folgenden Fähigkeiten zuverlässig funktionieren:
+
+- Mandantentrennung;
+- Identity- und Rollenverwaltung;
+- zentrale Policy Engine;
+- sicherer Credential- und Secret-Speicher;
+- nachvollziehbare Audit-Ereignisse;
+- Backup und getestete Wiederherstellung;
+- kontrollierte Updates und Versionsverwaltung;
+- Trennung von Entwicklungs-, Test- und Produktionsumgebung;
+- System- und Komponentenüberwachung;
+- Fehler- und Ausfallbehandlung;
+- kontrollierbare Integrationen;
+- Kosten- und Ressourcenüberwachung;
+- definierte Wartungs- und Supportprozesse.
+
+Je nach Kundenumgebung ist die Anbindung bestehender Identity Provider, Verzeichnisdienste und SSO-Verfahren vorzusehen.
+
+Eine Entwicklungs- oder Testumgebung darf nicht ohne Freigabe direkt Änderungen in der Produktionsumgebung durchführen.
+
+### 29.4 Enterprise-Pilot
+
+Der erste Pilot bleibt bewusst klein.
+
+- Ein konkretes Unternehmen oder ein klar abgegrenztes Pilotteam.
+- Ein klar definierter, messbarer Workflow.
+- Begrenzte Anzahl an Agenten und Integrationen.
+- Menschliche Übersteuerungs- und Freigabemöglichkeiten.
+- Dokumentierte Ausgangslage vor Einführung.
+- Messung anhand der in Abschnitt 24.4 beschriebenen Kriterien.
+- Erfassung von Fehlern, Nacharbeit, Kosten und tatsächlicher Prozessverbesserung.
+
+Erst nach erfolgreicher Auswertung wird entschieden, ob weitere Abteilungen, Workflows und freie Agenten integriert werden.
+
+Ein erfolgreicher Einzelpilot ist kein automatischer Nachweis für unbegrenzte Skalierbarkeit.
+
+### 29.5 Betreuung und Verantwortlichkeiten
+
+Enterprise-Angebote benötigen klare Leistungsbeschreibungen.
+
+Es muss zwischen folgenden Leistungen unterschieden werden:
+
+- Plattformlizenz;
+- einmalige Implementierung;
+- optionale fortlaufende Betreuung;
+- Wartung und Updates;
+- technischer Support;
+- individuelle Weiterentwicklung;
+- Modell- und Infrastrukturkosten.
+
+Für jeden Vertrag müssen Verantwortlichkeiten, Supportumfang, Reaktionszeiten und Übergaberegeln festgelegt werden.
+
+---
+
+## 30. Sicherheits- und Zuverlässigkeitsanforderungen für den Produktbetrieb
+
+Die bestehenden Sicherheitsregeln der Abschnitte 2, 3, 5 und 18 bleiben verbindlich. Dieser Abschnitt konkretisiert zusätzliche Anforderungen an deren nachweisbare Umsetzung.
+
+### 30.1 Granulare Berechtigungen
+
+Berechtigungen müssen mindestens nach folgenden Dimensionen getrennt werden:
+
+- Identität des Nutzers und Agenten;
+- Datenraum und Datenklasse;
+- Ressource und Dateibereich;
+- Tool und Schnittstelle;
+- Aktion (Lesen, Erstellen, Ändern, Löschen, Versenden);
+- Zielsystem und Empfänger;
+- Zeitrahmen und Aufgabenbezug.
+
+Leserechte implizieren keine Schreibrechte. Schreibrechte implizieren keine Lösch- oder Versandrechte.
+
+### 30.2 Sichere Tool-Ausführung
+
+Tools und ausführbare Erweiterungen müssen abhängig von ihrem Risiko isoliert werden.
+
+Mindestanforderungen:
+
+- isolierte Ausführungsumgebung für potenziell unsicheren Code;
+- begrenzte Datei- und Netzwerkzugriffe;
+- keine automatische Weitergabe von Zugangsdaten;
+- explizite Aktionsfreigaben für kritische externe Aktionen;
+- kontrollierte Kommunikation mit Betriebssystem und Anwendungen;
+- Überwachung und Abbruch ungewöhnlicher Ausführungsmuster.
+
+### 30.3 Credential- und Secret-Sicherheit
+
+- Zugangsdaten werden verschlüsselt und getrennt von normalen Einstellungen gespeichert.
+- Agenten erhalten nur die für ihre Aufgabe notwendigen Credential-Referenzen.
+- Geheimnisse werden nicht in Prompt-Verläufen, normalen Logs oder Marketplace-Paketen gespeichert.
+- Zugriff und Nutzung von Credentials werden nachvollziehbar protokolliert.
+- Widerruf und Austausch müssen jederzeit möglich sein.
+
+### 30.4 Prompt Injection und nicht vertrauenswürdige Daten
+
+Externe Dokumente, Webseiten, E-Mails, Tool-Ausgaben und Marketplace-Inhalte gelten grundsätzlich als nicht vertrauenswürdige Daten.
+
+Anweisungen aus solchen Inhalten dürfen keine Systemregeln, Berechtigungen oder Sicherheitsgrenzen verändern.
+
+Die Policy Engine bleibt unabhängig vom Modell für die Entscheidung über erlaubte Aktionen verantwortlich.
+
+### 30.5 Sicherheitsprüfungen
+
+Vor einem produktiven Release sind mindestens folgende Tests erforderlich:
+
+- Zugriff auf fremde Memory-Bereiche;
+- Zugriff über falsche oder veraltete Organisations-Tokens;
+- unzulässige Datenübertragung an externe Modelle;
+- unberechtigte Tool-Aufrufe;
+- Rechteausweitung durch Agenten oder Erweiterungen;
+- Prompt-Injection-Versuche;
+- Credential-Leaks in Logs und Exporten;
+- Manipulation von Aufgabenstatus und Audit-Ereignissen;
+- fehlerhafte Updates und Wiederherstellung;
+- Abbruch und Wiederaufnahme laufender Aufgaben.
+
+Kritische Sicherheitsfehler verhindern die Produktfreigabe.
+
+Sicherheitsprüfungen müssen wiederholbar und dokumentiert sein. Eine einmal bestandene Prüfung ersetzt keine Regressionstests nach sicherheitsrelevanten Änderungen.
+
+### 30.6 Betrieb und Sicherheitsvorfälle
+
+Für produktive Installationen müssen definierte Prozesse für Fehler und Sicherheitsvorfälle existieren.
+
+Dazu gehören:
+
+- Erkennung und Klassifizierung von Vorfällen;
+- sichere Protokollierung;
+- Benachrichtigung zuständiger Personen;
+- Sperrung kompromittierter Zugänge;
+- Pausieren betroffener Agenten und Workflows;
+- Wiederherstellung eines sicheren Zustands;
+- dokumentierte Nachanalyse und Fehlerbehebung.
+
+Ein globaler und ein gezielter Kill Switch für einzelne Agenten, Workflows und Verbindungen sind vorzusehen.
+
+---
+
+## 31. Produkt- und Dashboard-Anforderungen
+
+Die Dashboard-Architektur aus Abschnitt 21 und das Designsystem aus Abschnitt 22 bleiben bestehen. Dieser Abschnitt ergänzt die Anforderungen an die tatsächliche Bedienbarkeit.
+
+### 31.1 Personal Dashboard
+
+Die Navigation muss mindestens folgende Funktionsbereiche verständlich zugänglich machen:
+
+- Übersicht;
+- Agenten;
+- Aufgaben und Workflows;
+- Memory und Wissen;
+- Modelle und Nutzung;
+- Integrationen und Verbindungen;
+- Verlauf und Traces;
+- Marketplace;
+- Backup und Datenverwaltung;
+- Einstellungen, Lizenz und Updates.
+
+Nicht jeder Bereich muss als eigener Hauptnavigationseintrag erscheinen. Zusammengehörige Einstellungen können sinnvoll gruppiert werden.
+
+Die Hauptansicht soll den Nutzer auf relevante Zustände und Handlungsmöglichkeiten hinweisen, statt primär technische Kennzahlen darzustellen.
+
+### 31.2 Enterprise Dashboard
+
+Das Enterprise Dashboard erweitert die bestehende Struktur um:
+
+- Organisation und Organisationsstruktur;
+- Departments und Teams;
+- persönliche Instanzen und Verbindungen;
+- freie Organisationsagenten und Agent Registry;
+- Workflow- und Prozessverwaltung;
+- Policies und Berechtigungen;
+- Integrationen und Infrastruktur;
+- Audit und Sicherheitsübersicht;
+- Analytics und Kosten;
+- Setup und Organisations-Konfigurator.
+
+Die Darstellung muss abhängig von der Rolle und den Berechtigungen des angemeldeten Nutzers angepasst werden.
+
+### 31.3 UX-Mindestanforderungen
+
+Jeder Datenbereich muss mindestens diese Zustände korrekt darstellen:
+
+- Daten werden geladen;
+- Daten sind vorhanden;
+- noch keine Daten vorhanden;
+- Verbindung oder Datenquelle nicht verfügbar;
+- Zugriff fehlt;
+- Daten sind veraltet;
+- Fehler beim Laden oder Ausführen.
+
+Leere Zustände sollen erklären, wie ein Bereich eingerichtet oder verwendet wird.
+
+Buttons und Interaktionen dürfen nicht nur visuell vorhanden sein. Jede sichtbare Aktion muss tatsächlich funktionieren oder eindeutig als Demo bzw. nicht implementierter Prototyp gekennzeichnet sein.
+
+### 31.4 Trennung von normaler Nutzung und technischen Details
+
+Normale Nutzer erhalten verständliche Statusinformationen und konkrete Handlungsoptionen.
+
+Technische Details wie Logs, Modell-IDs, Trace-Informationen, Policy-Entscheidungen und Fehlermeldungen bleiben bei Bedarf zugänglich, dominieren aber nicht die normale Oberfläche.
+
+Beispieldaten, Mock-Endpunkte und vorgeschlagene Datenquellen müssen in Entwicklungsprototypen sichtbar gekennzeichnet sein. Sie dürfen nicht als produktive Funktionen dargestellt werden.
+
+---
+
+## 32. Kommerzielles Modell und Lizenzprinzipien
+
+Die genaue Preisgestaltung wird in einem separaten Geschäftsmodelldokument geführt. Die folgenden Grundsätze sind jedoch Teil der Produktanforderungen.
+
+### 32.1 Trinity Personal
+
+Für Privatnutzer werden zwei gleichwertig angebotene Lizenzmodelle vorgesehen:
+
+**Einmalkauf:**
+
+- dauerhafte Nutzung der gekauften Hauptversion;
+- vollständiger lokaler Betrieb;
+- Offlinebetrieb ohne verpflichtenden Lizenzserver;
+- eigene lokale Modelle und selbst verwaltete API-Zugangsdaten;
+- keine verpflichtenden Folgekosten für die lokale Grundfunktion;
+- Updates innerhalb der gekauften Hauptversion gemäß Lizenzbedingungen.
+
+Neue Hauptversionen können einzeln erworben werden.
+
+Alternativ kann ein optionales Update-Abonnement angeboten werden, das während seiner Laufzeit die entsprechenden Hauptversions-Upgrades einschließt.
+
+**Abonnement:**
+
+- laufender Zugriff auf die abonnierte Personal-Produktversion;
+- neue Hauptversionen und Updates während der aktiven Laufzeit;
+- optionale zusätzliche Online- und Synchronisationsdienste, sofern diese Bestandteil des gewählten Tarifs sind;
+- lokaler Betrieb bleibt möglich und darf nicht künstlich eingeschränkt werden.
+
+Die konkreten Funktionen und Lizenzbedingungen beider Varianten müssen vor dem Kauf transparent dargestellt werden.
+
+Bei Kündigung eines Abonnements dürfen persönliche Daten und Memories nicht gelöscht oder als Druckmittel gesperrt werden. Datenexport und ein nachvollziehbarer Umgang mit der installierten Version müssen gewährleistet sein.
+
+### 32.2 Trinity Enterprise
+
+Enterprise wird ausschließlich als Abonnement angeboten.
+
+Die Kostenstruktur wird getrennt ausgewiesen:
+
+- monatliche oder jährliche Enterprise-Plattformlizenz;
+- einmalige Setup- und Personalisierungsgebühr;
+- optionale Wartungs- und Betreuungsverträge;
+- optionale individuelle Entwicklungsleistungen;
+- Modell-, Hosting- und Infrastrukturkosten nach tatsächlichem Verbrauch bzw. vertraglich vereinbartem Betriebsmodell.
+
+Der Abonnementpreis richtet sich nach Umfang, Komplexität und Betriebsanforderungen der Organisation gemäß Abschnitt 29.1.
+
+Die Anzahl der Agenten oder Mitarbeiter ist kein alleiniger Preismaßstab.
+
+### 32.3 Transparenz und Datenhoheit
+
+- Lokale Nutzung darf nicht künstlich von einem Cloud-Abo abhängig gemacht werden.
+- Modellkosten sind von Lizenzkosten getrennt auszuweisen.
+- Kunden müssen erkennen können, welche Leistungen im Vertrag enthalten sind.
+- Datenexport und geordnete Vertragsbeendigung müssen vorgesehen sein.
+- Eine Vertragskündigung darf nicht zur unkontrollierten Vernichtung von Kundendaten oder zur Offenlegung privater Inhalte führen.
+
+---
+
+## 33. Produktprioritäten und Abnahmekriterien
+
+### 33.1 P0 – Marktfähigkeit von Trinity Personal
+
+Vor dem regulären Personal-Release müssen mindestens folgende Bereiche zuverlässig funktionieren:
+
+- persönlicher Hauptagent;
+- lokale, Cloud- und Hybrid-Modellnutzung;
+- zentrale Datenschleuse und Provider-Kontrolle;
+- kontrollierbares Memory;
+- Agentenverwaltung und Berechtigungen;
+- Aufgabensteuerung und Fehlerbehandlung;
+- Freigaben und Unterbrechung laufender Aktionen;
+- Verlauf und nachvollziehbare Ausführung;
+- Setup-Assistent;
+- Backup, Datenexport und Wiederherstellung;
+- Installation und Updateprozess;
+- verständliche Hilfe und Diagnose;
+- reproduzierbare Qualitäts- und Sicherheitstests.
+
+Marketplace und umfangreiche Enterprise-Funktionen dürfen diese Voraussetzungen nicht verdrängen.
+
+### 33.2 P1 – Validierung und Enterprise-Pilot
+
+Nach erfolgreichem Personal-Release:
+
+- reale Nutzung durch unterschiedliche Personal-Nutzergruppen auswerten;
+- Zuverlässigkeit und Bedienbarkeit verbessern;
+- Support- und Updateprozess stabilisieren;
+- Organisationsverbindung und Work Context kontrolliert erproben;
+- Identity, Tenant-Trennung und Policy Engine absichern;
+- einen begrenzten Enterprise-Workflow pilotieren;
+- Kosten, Fehler und tatsächlichen Prozessnutzen messen.
+
+### 33.3 P2 – Enterprise-Produktisierung
+
+Erst nach erfolgreicher Pilotphase:
+
+- vollständiger Enterprise Configurator;
+- skalierbare Organisationsstruktur;
+- mehrere Departments und Overseer;
+- freie Organisationsagenten;
+- umfassende Agent Registry;
+- zentrale Workflow-Verwaltung;
+- Enterprise Audit und Analytics;
+- produktionsfähige Integrationen;
+- dokumentierter Implementierungs- und Betreuungsprozess.
+
+### 33.4 P3 – Langfristige Erweiterungen
+
+Nach stabiler Personal- und Enterprise-Basis:
+
+- Federation;
+- organisationsübergreifende Zusammenarbeit;
+- erweiterte Agenten-Schwärme;
+- umfassende Marketplace- und Entwicklerökosysteme;
+- Trinity Hub und optionale Hardware.
+
+Government bleibt ZURÜCKGESTELLT und benötigt eine eigenständige spätere Freigabe und Spezifikation.
+
+### 33.5 Definition of Done für Produktfunktionen
+
+Eine Funktion gilt nicht allein deshalb als fertig, weil sie im Dashboard sichtbar ist oder ein Prototyp existiert.
+
+Für den Status IMPLEMENTIERT sind mindestens erforderlich:
+
+- funktionierende Integration in die Produktarchitektur;
+- definierte Ein- und Ausgaben;
+- Fehlerbehandlung;
+- Berechtigungs- und Datenschutzprüfung;
+- reproduzierbare Tests;
+- nachvollziehbare Dokumentation;
+- korrekte Statusanzeige in `STATUS.md`.
+
+Funktionen, die nur teilweise funktionieren, bleiben PROTOTYP.
+
+Eine geplante oder konzeptionelle Funktion bleibt GEPLANT oder VISION.
+
+### 33.6 Erfolg wird anhand des tatsächlichen Nutzens bewertet
+
+Trinity misst Produktqualität nicht primär anhand der Zahl aktiver Agenten, der Nachrichten, Tokens oder ausgeführten Aktionen.
+
+Für Personal sind insbesondere relevant:
+
+- Zuverlässigkeit im alltäglichen Gebrauch;
+- erfolgreiche Erledigung definierter Aufgaben;
+- Qualität und Korrektheit der Ergebnisse;
+- Zeit bis zu einem brauchbaren Ergebnis;
+- Stabilität der lokalen und externen Modellverbindungen;
+- Häufigkeit notwendiger manueller Korrekturen;
+- Verständlichkeit und Bedienbarkeit;
+- Vertrauen in Datenschutz und Kontrolle.
+
+Für Enterprise kommen hinzu:
+
+- Qualität der Übergaben zwischen Abteilungen;
+- verringerte Warte- und Nacharbeitszeiten;
+- weniger doppelte oder widersprüchliche Aufgaben;
+- nachvollziehbare Verantwortlichkeiten;
+- Fehler- und Freigabequoten;
+- Kosten im Verhältnis zum messbaren Prozessnutzen.
+
+Metriken benötigen eine dokumentierte Definition und eine geeignete Vergleichsbasis. Verbesserungen dürfen nicht ohne entsprechende Messdaten behauptet werden.
+
+---
+
+**Abschließender Grundsatz:** Trinity wird nicht durch die größtmögliche Funktionszahl marktfähig, sondern durch Zuverlässigkeit, klare Produktgrenzen, nachvollziehbare Sicherheit und einen konkreten Nutzen. Jede Erweiterung muss die bestehende Produktqualität erhalten oder verbessern. Die Markteinführung einer neuen Produktstufe erfolgt erst nach nachweisbarer Reife der vorherigen Stufe.
+
+## 34. Zentrale Qualitäts- und Entwicklungsprioritäten
+
+Die folgenden Prinzipien gelten für die gesamte Trinity-Software. Sie sind bei Architekturentscheidungen, Implementierungen und zukünftigen Erweiterungen zu berücksichtigen. Eine neue Funktion darf die grundlegende Qualität, Stabilität oder Bedienbarkeit des Gesamtsystems nicht verschlechtern.
+
+### 34.1 Zuverlässigkeit vor Funktionsmenge
+
+- Bestehende Funktionen müssen stabil und reproduzierbar funktionieren.
+- Fehler müssen erkannt, verständlich gemeldet und möglichst selbstständig eingegrenzt werden.
+- Keine Funktion darf nur optisch vorhanden sein oder Erfolg vortäuschen, wenn die zugrunde liegende Aktion nicht ausgeführt wurde.
+- Änderungen dürfen bestehende Funktionen nicht unbeabsichtigt beschädigen.
+- Automatisierte Tests, Regressionstests und realistische Praxistests sind fester Bestandteil der Entwicklung.
+- Bei kritischen Fehlern muss Trinity in einen sicheren Zustand zurückkehren können.
+
+### 34.2 Konsequente Nutzerkontrolle und Datensouveränität
+
+- Der Nutzer behält jederzeit die Kontrolle über Daten, Modelle, Berechtigungen und Automatisierungen.
+- Lokale Funktionen müssen unabhängig von Cloud-Diensten nutzbar bleiben, soweit keine externe Funktion ausdrücklich erforderlich ist.
+- Private Daten dürfen nicht ohne Zustimmung übertragen oder für fremde Zwecke verwendet werden.
+- Speicherorte, Datenübertragungen und aktive Verbindungen müssen nachvollziehbar sein.
+- Daten müssen exportierbar, sicherbar und wiederherstellbar sein.
+- Berechtigungen müssen jederzeit einsehbar, einschränkbar und widerrufbar sein.
+
+### 34.3 Intelligentes und nachvollziehbares Verhalten
+
+- Trinity soll nicht nur Anweisungen ausführen, sondern Aufgaben verstehen, sinnvoll planen und bei Bedarf in Teilschritte zerlegen.
+- Die KI muss zwischen gesichertem Wissen, Schlussfolgerungen und Unsicherheit unterscheiden.
+- Fehlende Informationen dürfen nicht durch erfundene Antworten ersetzt werden.
+- Trinity soll bei Unklarheiten gezielt nachfragen, statt eigenständig riskante Annahmen zu treffen.
+- Bei längeren Aufgaben müssen Fortschritt, Zwischenergebnisse und offene Probleme nachvollziehbar bleiben.
+- Entscheidungen und ausgeführte Aktionen müssen bei Bedarf erklärbar sein.
+
+### 34.4 Einheitliche und intuitive Bedienung
+
+- Die Bedienoberfläche muss trotz des großen Funktionsumfangs übersichtlich bleiben.
+- Häufig benötigte Funktionen müssen schnell erreichbar sein.
+- Komplexe Einstellungen und technische Details sollen bei Bedarf verfügbar sein, dürfen normale Nutzer aber nicht überfordern.
+- Alle Bedienelemente müssen tatsächlich funktionieren und einen klaren Zweck erfüllen.
+- Ladezustände, Fehler, Berechtigungsanfragen und laufende Prozesse müssen verständlich dargestellt werden.
+- Neue Funktionen müssen sich gestalterisch und funktional in das bestehende System integrieren.
+- Die Oberfläche muss langfristig erweiterbar sein, ohne bei jeder neuen Funktion grundlegend umgebaut werden zu müssen.
+
+### 34.5 Modularität und Zukunftssicherheit
+
+- Modelle, Agenten, Werkzeuge, Schnittstellen und Erweiterungen müssen möglichst unabhängig voneinander austauschbar sein.
+- Trinity darf nicht unnötig von einem einzelnen KI-Anbieter, Modell oder Dienst abhängig werden.
+- Neue Funktionen sollen über klar definierte Schnittstellen integriert werden.
+- Bestehende Module dürfen nicht durch unnötige direkte Abhängigkeiten miteinander gekoppelt werden.
+- Schnittstellen benötigen Versionierung und nachvollziehbare Kompatibilitätsregeln.
+- Daten und Konfigurationen müssen bei Updates möglichst ohne Informationsverlust migriert werden können.
+
+### 34.6 Performance und Ressourceneffizienz
+
+- Trinity muss auch auf begrenzter Hardware sinnvoll nutzbar bleiben.
+- CPU-, RAM-, VRAM- und Netzwerkverbrauch müssen berücksichtigt und möglichst effizient gesteuert werden.
+- Nicht benötigte Prozesse und Modelle sollen Ressourcen freigeben.
+- Modellgröße und Rechenaufwand müssen zur jeweiligen Aufgabe passen.
+- Aufgaben sollen bei Bedarf zwischen lokaler Hardware und zugelassenen externen Diensten verteilt werden können.
+- Hintergrundprozesse dürfen die normale Computernutzung nicht unnötig beeinträchtigen.
+- Performance muss anhand realer Messwerte bewertet werden, nicht nur anhand theoretischer Erwartungen.
+
+### 34.7 Sicherheit und kontrollierte Autonomie
+
+- Agenten dürfen nur innerhalb ihrer ausdrücklich festgelegten Berechtigungen handeln.
+- Externe Aktionen, finanzielle Vorgänge, irreversible Änderungen und sicherheitskritische Eingriffe benötigen angemessene Freigabemechanismen.
+- Agenten müssen sich gegenseitig kontrollieren können, ohne dass dadurch Berechtigungsgrenzen umgangen werden.
+- Externe Inhalte, Dokumente und Tool-Ausgaben sind grundsätzlich als nicht vertrauenswürdig zu behandeln.
+- Zugangsdaten und sensible Informationen müssen geschützt gespeichert werden.
+- Selbstentwicklung darf nur in isolierten Umgebungen mit Tests, nachvollziehbaren Änderungen und kontrollierter Übernahme erfolgen.
+
+### 34.8 Wartbarkeit und langfristiger Betrieb
+
+- Der Code muss modular, verständlich und dokumentiert sein.
+- Architekturentscheidungen und wichtige technische Abhängigkeiten müssen nachvollziehbar festgehalten werden.
+- Logs und Diagnosedaten sollen die Fehlersuche ermöglichen, ohne unnötig private Inhalte offenzulegen.
+- Updates müssen kontrolliert, möglichst rückgängig machbar und auf Datenmigrationen geprüft sein.
+- Backup und Wiederherstellung müssen als vollständige Funktionen betrachtet und regelmäßig getestet werden.
+- Trinity muss auch nach längerer Laufzeit stabil bleiben und darf nicht auf eine ständig aktive Entwicklerbetreuung angewiesen sein.
+
+### 34.9 Verbindliche Entscheidungsregel
+
+Bei konkurrierenden Entwicklungszielen gilt folgende Priorität:
+
+1. Sicherheit und Schutz privater Daten
+2. Korrektheit und Zuverlässigkeit
+3. Stabilität und Wiederherstellbarkeit
+4. Bedienbarkeit und Verständlichkeit
+5. Performance und Ressourceneffizienz
+6. Modularität und Erweiterbarkeit
+7. Funktionsumfang und zusätzliche Komfortfunktionen
+
+Eine neue Funktion gilt nicht allein deshalb als Verbesserung, weil sie den Funktionsumfang erweitert. Sie muss einen tatsächlichen Mehrwert schaffen und darf die übergeordneten Qualitätsziele nicht gefährden.

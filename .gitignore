@@ -94,3 +94,5 @@ electron/assets/voices/*.wav
 /unins000.*
 /VERSION
 /tools/setup/constraints.txt
+# Laufzeit-Sperre von Claude Code
+.claude/scheduled_tasks.lock
