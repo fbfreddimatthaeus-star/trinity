@@ -39,7 +39,18 @@
   - Tests: `test_agent_registry.py` (+1), `test_main_panels.py` (Panel-Test um den Memory Explorer erweitert), Electron (Panel-Struktur).
   - Prüfung (ein Lauf für die Schritte 15 und 16, beide waren im Arbeitsbaum): Backend 3703 bestanden (1 übersprungen), Electron 667 von 667, Dateiscan 0 Funde, Hashes vorher und nachher gleich, `logs/audit.jsonl` nicht angelegt.
 - **Annahme (Schritt 15):** Die Anzeige zeigt den Vertrag. Durchgesetzt wird er bei eigenen Agenten über die Policy Engine. Eingebaute Agenten greifen weiter über ihre bisherigen Wege auf das Gedächtnis zu.
-- **Nächster Schritt:** Schritt 16, beteiligte Agenten je Aufgabe (27.4).
+- **Schritt 16, beteiligte Agenten je Aufgabe (27.4), PROTOTYP:**
+  - `task_manager.record_usage` merkt sich jedes Modell, das eine Aufgabe ruft (höchstens 6). `TaskStatus.to_public` liefert `agents`: Trinity, den Agenten der Aufgabenart (`TASK_AGENTS`: Lernen, Recherche, Selbstentwicklung) und die Modelle. Die Details der Aufgabenleiste zeigen „Beteiligt: …“.
+  - Tests: `test_task_usage.py` (+1, Namen gleich wie in `agent_registry`, dazu zwei Prüfungen in bestehenden Tests), `task-bar.test.js` (+1).
+  - Prüfung: siehe Schritt 15.
+- **Annahme (Schritt 16):** Aufgabenarten ohne eigenen Agenten (Datei-Analyse, Bild, Bildschirm, Projektion, Einlesen, gründlich nachdenken) führt Trinity selbst aus.
+- **Merge:** Auf deine Anweisung nach `main` gemerged (18.11., Fast-Forward, `main` = `feature/hud-nocturne-v6`).
+- **Bleibt offen (nicht in diesem Auftrag):**
+  - PE-1 Lizenz, PE-6 Update-Kanäle mit Rückkehr zur Vorversion (braucht die Wahl des Hostings).
+  - Modellwahl nach HUD-Kontext (18.4). Der Workflow-Pilot im Kontext Work läuft noch nicht über `decide`.
+  - Eingebaute Agenten werden noch nicht über ihren Vertrag geprüft. Eigene Agenten laufen noch nicht selbstständig.
+  - Wiederholen nach Regel und Wartepunkt „fehlende Information“ (27.4). Enterprise und Government.
+- **Nächster Schritt:** Keiner offen aus diesem Auftrag. Eine neue Sitzung beginnt mit deinen Punkten unter „Offen → Braucht dich“ oder einem neuen Auftrag.
 
 ## Stand 2026-11-17, vierter Auftrag (Zieldatei Abschnitte 26–34, Produktreife)
 
@@ -635,8 +646,8 @@
 - Den Signaturschlüssel `C:\Users\Frederik\trinity-build\update-signing-key.pem` an einem zweiten Ort sichern (nie ins Repo).
 - Update-Adresse: eine öffentliche HTTPS-Adresse für `latest.json` und das Setup wählen.
 - `C:\Trinity` gibt es nicht mehr (17.11. geprüft): Trinity aus dem Setup vom 17.11. neu installieren.
-- Merge `feature/hud-nocturne-v6` nach `main` nur auf deine Anweisung.
-- Produktreife (18.11.): Freigabe für die Policy Engine (PE-2) und die Wahl des Update-Hostings (PE-6), siehe `docs/architecture/produktreife-abgleich.md` Teil 5.
+- Merge `feature/hud-nocturne-v6` nach `main` nur auf deine Anweisung (zuletzt gemerged am 18.11.).
+- Produktreife: Die Policy Engine (PE-2) hast du am 18.11. freigegeben, sie ist gebaut. Offen bleibt die Wahl des Update-Hostings (PE-6), siehe `docs/architecture/produktreife-abgleich.md` Teil 5.
 - Lizenz für Trinity festlegen und die Rechtsfragen am Ende von `DATENSCHUTZ.md` prüfen lassen. Für einen Verkauf noch nicht kommerziell: XTTS v2 (optional, nicht im Setup) und `qwen2.5:3b` (Setup-Empfehlung ohne Grafikkarte; Apache-2.0-Ersatz `hardware.small_model: "qwen3:4b-instruct-2507-q4_K_M"` liegt bereit). Das Wake-Word ist seit 11.11. frei.
 - Die Stimmaufnahme `electron/assets/voices/reference.wav` liegt seit 19.09. in der Git-Historie (das Repository ist privat: anonym 404). Wessen Stimme ist das?
 - BETA_TESTPLAN auf einem fremden Gerät durchspielen lassen (Kriterium 12). Am einfachsten auf einem PC ohne andere Trinity-Installation.
@@ -646,6 +657,7 @@
 **Claude:**
 1. Anhang E ist fertig (14.11., Verlauf → „Abnahme E.8“) und auf deine Anweisung nach `main` gemerged.
 2. Freigegeben am 17.11. (Schritte 1–6), erledigt am 17.11.: Ersatz für die nicht kommerziellen Teile (nur zuschaltbar, Lizenz offen), Aufbewahrungsdauer für `logs/interactions.json`, bekannte Grenzen. Auf Freigabe: getrennte Schlüsselnamen je Installation (deine Antwort: später).
+3. Fünfter Auftrag (18.11., Schritte 13–16) ist fertig und auf deine Anweisung nach `main` gemerged: Policy Engine mit Audit-Protokoll, Agentenverwaltung mit Agent Contract, Gedächtnis-Zugriff je Agent, beteiligte Agenten je Aufgabe. Was offen bleibt, steht oben im Abschnitt „Stand 2026-11-18, fünfter Auftrag“.
 
 ## Verlauf
 

@@ -171,6 +171,21 @@ describe("Aufgaben-Leiste — Zeilen und Details", () => {
     const actions = panel.children.find((c) => c.className === "td-actions");
     assert.deepEqual(actions.children.map((b) => b.textContent), ["Abbrechen"]);
   });
+
+  it("Details: beteiligte Agenten und Modelle (Zieldatei 27.4), nichts ohne Angabe", () => {
+    const agents = (task) => {
+      const doc = fakeDocument();
+      const panel = doc.createElement("section");
+      TaskBar.renderDetails(panel, task, {}, NOW);
+      const node = panel.children.find((c) => c.className === "td-step td-agents");
+      return node ? node.textContent : null;
+    };
+    assert.equal(agents({ ...LEARN, agents: ["Trinity", "Lernen", "ollama/qwen2.5:7b"] }),
+      "Beteiligt: Trinity, Lernen, ollama/qwen2.5:7b");
+    assert.equal(agents({ ...LEARN, agents: [] }), null);
+    assert.equal(agents({ ...LEARN, agents: [42, ""] }), null);
+    assert.equal(agents(LEARN), null);
+  });
 });
 
 describe("Aufgaben-Leiste — Verdrahtung und Sicherheit", () => {

@@ -44,7 +44,8 @@ def test_thread_task_collects_tokens_and_cost(tokens_file):
     assert status.tokens == 1800 and status.cost_usd == pytest.approx(0.0105)
     public = status.to_public()
     assert public["tokens"] == 1800 and public["cost_usd"] == 0.0105
-    entries = json.loads(tokens_file.read_text(encoding="utf-8"))
+    assert public["agents"] == ["Trinity", "Recherche", "claude-x", "qwen2.5:7b"]   # beteiligte Agenten (27.4)
+    entries =json.loads(tokens_file.read_text(encoding="utf-8"))
     assert [e.get("task_id") for e in entries] == [task_id, task_id]
 
 
@@ -54,6 +55,14 @@ def test_track_collects_tokens_and_stops_at_the_end():
         _claude_call()
     _claude_call()                                                  # nach dem Ende: nicht mehr dieser Aufgabe
     assert manager.get_status(task_id).tokens == 1500
+    assert manager.get_status(task_id).to_public()["agents"] == ["Trinity", "claude-x"]   # Datei-Analyse: kein eigener Agent
+
+
+def test_task_agent_names_match_the_agent_registry():
+    from backend.services import agent_registry
+    from backend.services.task_manager import TASK_AGENTS
+    names = {a["name"] for a in agent_registry.builtin_agents({})}
+    assert "Trinity" in names and set(TASK_AGENTS.values()) <= names
 
 
 def test_coroutine_task_books_calls_from_the_default_executor():

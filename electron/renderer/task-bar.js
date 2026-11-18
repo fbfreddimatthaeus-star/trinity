@@ -184,6 +184,9 @@
     if (f.status === "blocked" && typeof task.blocked_reason === "string" && task.blocked_reason) {
       panel.appendChild(el(doc, "div", "td-step td-blocked", `Wartet: ${task.blocked_reason}`));
     }
+    // Beteiligte Agenten und Modelle (Zieldatei 27.4)
+    const agents = Array.isArray(task.agents) ? task.agents.filter((a) => typeof a === "string" && a) : [];
+    if (agents.length) panel.appendChild(el(doc, "div", "td-step td-agents", `Beteiligt: ${agents.join(", ")}`));
     if (typeof task.error === "string" && task.error) panel.appendChild(el(doc, "div", "td-error", task.error));
 
     const updates = Array.isArray(task.updates) ? task.updates : [];

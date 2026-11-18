@@ -51,6 +51,10 @@ TASK_TYPES: dict[str, tuple[str, str, str]] = {
     "projection": ("🖥️", "Projektion", "Projection"),
     "indexing": ("🗂️", "Eigenen Aufbau einlesen", "Reading my own code"),
 }
+# Beteiligte Agenten (27.4): Trinity gibt jede Aufgabe weiter, dazu der Agent der Aufgabenart (Namen wie agent_registry)
+TASK_AGENTS: dict[str, str] = {"learn": "Lernen", "research": "Recherche", "codegen": "Selbstentwicklung",
+                               "self_develop": "Selbstentwicklung", "challenge": "Selbstentwicklung"}
+MAX_MODELS = 6              # je Aufgabe angezeigte Modelle
 MAX_UPDATES = 40            # je Aufgabe — ältere Meldungen fallen raus
 MAX_FINISHED = 30           # erledigte Aufgaben, die für Rückfragen/Details im Speicher bleiben
 KEEP_FINISHED_SECONDS = 8.0  # so lange zeigt der task_update-Broadcast eine fertige Aufgabe noch an (HUD blendet aus)
@@ -83,8 +87,8 @@ def current_task_id() -> str | None:
     return _current_task.get()
 
 
-def record_usage(tokens: int, cost_usd: float) -> str | None:
-    """Tokens und Kosten eines Modellaufrufs auf die laufende Aufgabe buchen. Gibt deren task_id zurück,
+def record_usage(tokens: int, cost_usd: float, model: str = "") -> str | None:
+    """Tokens, Kosten und Modell eines Modellaufrufs auf die laufende Aufgabe buchen. Gibt deren task_id zurück,
     ohne Aufgabe None (nichts gebucht)."""
     status = _usage_target.get()
     if status is None:
@@ -92,6 +96,9 @@ def record_usage(tokens: int, cost_usd: float) -> str | None:
     with _usage_lock:
         status.tokens += max(0, int(tokens))
         status.cost_usd += max(0.0, float(cost_usd))
+        models = status.meta.setdefault("models", [])
+        if model and str(model)[:80] not in models and len(models) < MAX_MODELS:
+            models.append(str(model)[:80])
     return status.task_id
 
 
@@ -193,6 +200,8 @@ class TaskStatus:
             "error": self.error[:200],
             "tokens": self.tokens,
             "cost_usd": round(self.cost_usd, 6),
+            "agents": ["Trinity", *([TASK_AGENTS[self.task_type]] if self.task_type in TASK_AGENTS else []),
+                       *list(self.meta.get("models") or [])],
         }
         if self.meta.get("workflow_id"):  # Workflow-Pilot: die Inbox zeigt den Workflow, nicht die Aufgabe doppelt
             data["workflow"] = self.meta["workflow_id"]

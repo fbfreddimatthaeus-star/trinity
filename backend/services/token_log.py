@@ -105,7 +105,7 @@ def log_usage(
         "cost_usd": round(max(0.0, float(cost_usd)), 6),
     }
     try:  # Kosten je Aufgabe (27.4) — vor _lock, ein Fehler stört das Log nie (Regel 4)
-        task_id = task_manager.record_usage(input_tokens + output_tokens, entry["cost_usd"])
+        task_id = task_manager.record_usage(input_tokens + output_tokens, entry["cost_usd"], model)
     except Exception as exc:  # noqa: BLE001
         logger.debug("Verbrauch nicht der Aufgabe zugeordnet: %s", exc)
         task_id = None
