@@ -8,7 +8,7 @@ from unittest.mock import MagicMock
 import pytest
 
 from backend.agents.web_research_agent import WebResearchAgent
-from backend.services import workflows
+from backend.services import policy_engine, workflows
 from backend.services.task_manager import TaskManager
 
 FOUND = {
@@ -166,7 +166,8 @@ def test_snapshot_is_newest_first_and_capped(tmp_path, monkeypatch):
     ids = [finish(service, tasks, service.start_research(f"Thema {n}", "personal"))["id"] for n in range(3)]
     assert [item["id"] for item in service.snapshot()] == [ids[2], ids[1]]
     assert set(service.snapshot()[0]) == {"id", "kind", "context", "title", "status", "reason", "version", "report",
-                                          "progress", "started_at", "history"}     # task_id bleibt intern
+                                          "progress", "started_at", "model", "location",
+                                          "history"}     # task_id und Freigaben bleiben intern
 
 
 def test_find_and_summarize_stays_local_and_saves_nothing():
@@ -184,3 +185,47 @@ def test_find_and_summarize_stays_local_and_saves_nothing():
     memory.save_research.assert_not_called()
     agent.web_search.gather.return_value = []
     assert agent.find_and_summarize("Eiffelturm") is None
+
+
+# --- Modell- und Datenweg nach Kontext (18.4) ----------------------------------------------------------------
+
+def test_work_workflow_runs_in_its_scope_with_the_providers_from_the_start(tmp_path):
+    seen = []
+
+    def research(topic, progress):
+        seen.append((policy_engine.current_scope(), workflows.cloud_allowed()))
+        return {**FOUND, "model": "cloud-groq"}
+
+    service, tasks, vault, *_ = make(tmp_path, research=research,
+                                     contexts={"work_dir": str(tmp_path / "arbeit"), "work_providers": ["groq"]})
+    item = finish(service, tasks, service.start_research("Marktüberblick", "work"))
+    assert seen == [(("work", ("groq",)), True)]                      # über den Aufgaben-Thread mitgenommen
+    assert item["location"] == "Cloud: groq" and item["model"] == "cloud-groq"
+    report = next((tmp_path / "arbeit" / "Workflows").glob("*.md")).read_text(encoding="utf-8")
+    assert "- Verarbeitungsort: Cloud: groq" in report
+    assert service.snapshot()[0]["location"] == "Cloud: groq" and "providers" not in service.snapshot()[0]
+    assert policy_engine.current_scope() == ("personal", ())
+
+
+def test_personal_and_unapproved_work_workflows_stay_local(tmp_path):
+    seen = []
+
+    def research(topic, progress):
+        seen.append((policy_engine.current_scope()[0], workflows.cloud_allowed()))
+        return dict(FOUND)
+
+    service, tasks, vault, *_ = make(tmp_path, research=research, contexts={"work_dir": str(tmp_path / "arbeit")})
+    personal = finish(service, tasks, service.start_research("Wärmepumpen", "personal"))
+    finish(service, tasks, service.start_research("Marktüberblick", "work"))
+    assert seen == [("personal", False), ("work", False)]
+    assert personal["location"] == "lokal auf diesem PC"
+    assert "- Verarbeitungsort: lokal auf diesem PC" in next((vault / "Workflows").glob("*.md")).read_text(encoding="utf-8")
+
+
+def test_processing_and_location_texts():
+    approved = {"contexts": {"work_providers": ["groq", "gemini"]}}
+    assert workflows.processing(approved, "work") == "freigegeben: groq, gemini — lokal als Rückfall"
+    assert workflows.processing(approved, "personal") == "lokal auf diesem PC"
+    assert workflows.processing({}, "work") == "lokal auf diesem PC"
+    assert [workflows.location_of(s) for s in ("cloud-openrouter", "claude", "ollama-qwen2.5:7b", "fallback", "", None)] == [
+        "Cloud: openrouter", "Cloud: anthropic", "lokal auf diesem PC", "lokal auf diesem PC", "unbekannt", "unbekannt"]

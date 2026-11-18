@@ -1,6 +1,6 @@
 # ADR 0003: Policy Engine
 
-- **Status:** Gebaut 2026-11-18 (Nutzer-Auftrag „Agentenverwaltung und Policy Engine kannst du bauen“): `backend/services/policy_engine.py`, Tests `backend/tests/test_policy_engine.py`. Angeschlossen sind Datenschleuse (`DataGate.apply`), Dateizugriff im Coding-Agenten (Öffnen, Ändern) und das Wallet (nur Audit). Noch nicht angeschlossen: der Workflow-Pilot im Arbeitskontext und die Modellwahl je Kontext (18.4).
+- **Status:** Gebaut 2026-11-18 (Nutzer-Auftrag „Agentenverwaltung und Policy Engine kannst du bauen“): `backend/services/policy_engine.py`, Tests `backend/tests/test_policy_engine.py`. Angeschlossen sind Datenschleuse (`DataGate.apply`), Dateizugriff im Coding-Agenten (Öffnen, Ändern) und das Wallet (nur Audit). Seit Schritt 18 (2026-11-18) angeschlossen: der Modell- und Datenweg nach Kontext (18.4), siehe „Umsetzung Schritt 18“.
 - **Zieldatei:** v6.0 15.3, 18.1 bis 18.6, 24.1 Schritt 3, 24.3
 - **Entscheidungen:** OE-11, OE-13, OE-15 (entschieden 2026-11-17), siehe `docs/architecture/v6-abgleich.md`
 
@@ -88,3 +88,10 @@ Es fehlen: Rechteebenen, Organisations-Policy, ein gemeinsames Entscheidungsform
 - Audit: `logs/audit.jsonl`, eine JSON-Zeile je Entscheidung (Zeit, Akteur, Kontext, Aufgabe, Aktion, Stufe, Ressource und Zweck geschwärzt, Entscheidung, Regel, Policy-Version, Freigabe, Modell/Werkzeug, Ergebnis), nur Anhängen, keine Rotation. Ein Schreibfehler ändert die Entscheidung nie. Lesen: `read_audit()` nur für den Nutzer.
 - Vergleichstest: alle task_types (auch leer, None, unbekannt) × Anbieter × fünf Schleusen-Einstellungen (auch Schleuse aus) ergeben dasselbe wie vorher.
 - `policy_engine.py` und `file_access.py` stehen in `SELF_DEV_PROTECTED_PATHS`.
+
+## Umsetzung Schritt 18 (18.4, 2026-11-18)
+
+- Gespräch und Stimme bleiben im persönlichen Kontext (ADR 0001). Einen Bereich setzt nur ein Work-Workflow: `context_scope(context_id, providers)` mit einer ContextVar. Der TaskManager nimmt sie in den Aufgaben-Thread mit. Ohne Bereich gilt `personal`.
+- Grundregel Arbeitskontext: `external` bleibt `deny`. Ausnahme ist nur `model.call` an einen Anbieter aus `contexts.work_providers`, der beim Start des Workflows und beim Aufruf freigegeben ist (Momentaufnahme ∩ aktuelle Einstellung). Eine spätere Freigabe wirkt nie rückwirkend, ein Rückzug sofort. Die Prüfschritte (Datenschleuse) gelten danach unverändert. Eine ausgeschaltete Schleuse öffnet den Arbeitskontext nicht.
+- Im Arbeitskontext nimmt die Schleuse keine Gedächtnis-Inhalte mit, auch nicht mit `data_gate.conversation_memory` (18.3).
+- Abweichung vom Entwurf oben: `context_id` ist `"work"`, nicht `"work:<connection_id>"`. Verbindungen je Organisation (26.1) gibt es noch nicht.

@@ -210,3 +210,79 @@ def test_a_failing_audit_never_changes_the_decision(tmp_path, monkeypatch):
     monkeypatch.setattr(pe, "AUDIT_PATH", tmp_path)   # ein Ordner: Anhängen schlägt fehl
     assert pe.decide(req()).allowed
     assert pe.decide(req(level="nope")).action == pe.DENY
+
+
+# --- Arbeitskontext: nur freigegebene Anbieter (18.4) ---------------------------------------------------------
+
+def work_gate(providers=("groq",), **cfg):
+    return DataGate({"data_gate": cfg, "memory": {"vault_path": ""}, "contexts": {"work_providers": list(providers)}},
+                    log_fn=lambda *a, **k: None)
+
+
+def sends(gate, provider, task_type="chat"):
+    try:
+        gate.apply(provider, "m", task_type, [{"role": "user", "content": "Wie spät ist es?"}], None)
+        return True
+    except GateBlocked:
+        return False
+
+
+def test_without_a_scope_everything_stays_in_the_personal_context():
+    assert pe.current_scope() == ("personal", ())                  # Gespräch und Stimme (ADR 0001)
+    with pe.context_scope("work", [" Groq ", ""]):
+        assert pe.current_scope() == ("work", ("groq",))
+        with pe.context_scope("personal"):
+            assert pe.current_scope() == ("personal", ())
+        assert pe.current_scope() == ("work", ("groq",))
+    assert pe.current_scope() == ("personal", ())
+    assert pe.work_providers({"contexts": {"work_providers": ["Groq", "groq", " gemini "]}}) == ("groq", "gemini")
+    assert pe.work_providers({"contexts": {"work_providers": "groq"}}) == ("groq",)
+    assert pe.work_providers({"contexts": {"work_providers": 5}}) == () == pe.work_providers(None)
+
+
+def test_work_lets_only_a_model_call_to_an_approved_provider_out():
+    call = dict(context_id="work", level="external", action="model.call", resource="groq/m")
+    assert pe.decide(req(**call, provider="groq"), audit=False).rule_id == "context.work.external"
+    assert pe.decide(req(**call, provider="Groq"), allowed_providers=("groq",), audit=False).allowed
+    assert pe.decide(req(**call, provider="openrouter"), allowed_providers=("groq",),
+                     audit=False).rule_id == "context.work.external"
+    assert pe.decide(req(**call, provider=""), allowed_providers=("groq",), audit=False).action == pe.DENY
+    # jede andere Außenwirkung bleibt im Arbeitskontext gesperrt, auch mit Freigabe
+    assert pe.decide(req(context_id="work", level="external", action="probe", provider="groq"),
+                     allowed_providers=("groq",), audit=False).rule_id == "context.work.external"
+    # die Freigabe öffnet nie die Schleuse: deren Prüfung gilt danach weiter
+    deny = lambda _r: (pe.DENY, "Schleuse", "data_gate.blocked")  # noqa: E731
+    assert pe.decide(req(**call, provider="groq"), checks=(deny,), allowed_providers=("groq",),
+                     audit=False).rule_id == "data_gate.blocked"
+
+
+def test_work_needs_the_approval_at_start_and_now_even_with_the_gate_off():
+    open_gate = {"allow_conversation": True}
+    assert sends(work_gate(**open_gate), "gemini")                    # persönlich: wie bisher
+    with pe.context_scope("work", ["groq"]):
+        assert sends(work_gate(**open_gate), "groq")
+        assert not sends(work_gate(**open_gate), "gemini")             # nicht freigegeben
+        assert not sends(work_gate(providers=(), **open_gate), "groq")  # inzwischen zurückgezogen: sofort
+        assert not sends(work_gate(providers=(), enabled=False), "groq")  # Schleuse aus öffnet Work nicht
+        assert sends(work_gate(enabled=False), "groq")
+    with pe.context_scope("work", []):                                  # beim Start nicht freigegeben
+        assert not sends(work_gate(**open_gate), "groq")                # später freigegeben: nie rückwirkend
+    with pe.context_scope("work", ["openrouter"]):
+        assert not sends(work_gate(providers=("openrouter",)), "openrouter")   # Gespräch nur zu Groq (Schleuse)
+    work = [line for line in audit_lines() if line["context"] == "work"]
+    assert work and {line["rule_id"] for line in work} <= {"context.work.external", "data_gate.pass",
+                                                         "data_gate.off", "data_gate.blocked"}
+    assert any(line["rule_id"] == "context.work.external" for line in work)
+
+
+def test_work_never_takes_the_memory_along(tmp_path):
+    (tmp_path / "Fakten").mkdir()
+    (tmp_path / "Fakten" / "trinity-fakten.md").write_text("- Hat am Dienstag einen Termin beim Kardiologen\n",
+                                                          encoding="utf-8")
+    gate = DataGate({"data_gate": {"conversation_memory": True}, "memory": {"vault_path": str(tmp_path)},
+                     "contexts": {"work_providers": ["groq"]}}, log_fn=lambda *a, **k: None)
+    message = [{"role": "user", "content": "Hat am Dienstag einen Termin beim Kardiologen"}]
+    assert "Kardiologen" in gate.apply("groq", "m", "chat", message, "Du bist Trinity.").messages[0]["content"]
+    with pe.context_scope("work", ["groq"]):
+        passed = gate.apply("groq", "m", "chat", message, "Du bist Trinity.")
+    assert "Kardiologen" not in passed.messages[0]["content"] and passed.system_prompt != "Du bist Trinity."

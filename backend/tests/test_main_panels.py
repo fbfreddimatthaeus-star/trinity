@@ -334,10 +334,12 @@ def test_traces_keep_the_newest_fifty_and_can_be_switched_off():
 def test_context_starts_personal_and_work_shows_only_the_folder_name(tmp_path):
     core = make_core(tmp_path, contexts={"work_dir": str(tmp_path / "geheim" / "arbeit")})
     assert ask(core, {"type": "context_get"}) == [
-        {"type": "context_info", "context": "personal", "label": "Personal", "data_space": "Vault"}]
+        {"type": "context_info", "context": "personal", "label": "Personal", "data_space": "Vault",
+         "processing": "lokal auf diesem PC"}]
     assert ask(core, {"type": "context_set", "context": "work"}) == []
     sent = core.broadcast.call_args.args[0]
-    assert sent == {"type": "context_info", "context": "work", "label": "Work", "data_space": "arbeit"}
+    assert sent == {"type": "context_info", "context": "work", "label": "Work", "data_space": "arbeit",
+                    "processing": "lokal auf diesem PC"}       # nichts freigegeben (18.4)
     assert core.context == "work"
     ask(core, {"type": "context_set", "context": "irgendwas"})
     assert core.context == "personal", "Unbekanntes fällt auf Personal zurück"
@@ -346,7 +348,8 @@ def test_context_starts_personal_and_work_shows_only_the_folder_name(tmp_path):
 def test_workflows_get_and_start_refusals_answer_with_a_sentence(tmp_path):
     core = make_core(tmp_path)
     info = ask(core, {"type": "workflows_get"})[0]
-    assert info == {"type": "workflows_info", "enabled": True, "context": "personal", "items": []}
+    assert info == {"type": "workflows_info", "enabled": True, "context": "personal", "items": [],
+                    "processing": "lokal auf diesem PC"}
     assert ask(core, {"type": "workflow_start", "kind": "mail", "topic": "x"}) == [
         {"type": "workflow_error", "text": "Im Pilot gibt es nur den Recherche-Bericht."}]
     reply = ask(core, {"type": "workflow_start", "kind": "research", "topic": "Wärmepumpen"})[0]

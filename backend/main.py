@@ -894,7 +894,8 @@ class TrinityCore:
         self.context = "personal"
         self.workflows = workflows.WorkflowService(
             settings, self.task_manager,
-            research_fn=lambda topic, progress: self.web_research_agent.find_and_summarize(topic, progress, local_only=True),
+            research_fn=lambda topic, progress: self.web_research_agent.find_and_summarize(
+                topic, progress, local_only=not workflows.cloud_allowed()),
             on_change=lambda: self.broadcast(self._workflows_message()),
             log_fn=self_optimize.log_event,
             research_enabled=lambda: bool(getattr(self.web_research_agent, "enabled", False)),
@@ -5555,11 +5556,11 @@ class TrinityCore:
         base = workflows.data_dir(self.settings, self.context)
         space = "Vault" if self.context == "personal" else (base.name if base else "nicht eingerichtet")
         return {"type": "context_info", "context": self.context, "label": workflows.CONTEXT_LABELS[self.context],
-                "data_space": space}
+                "data_space": space, "processing": workflows.processing(self.settings, self.context)}   # 18.4
 
     def _workflows_message(self) -> dict:
         return {"type": "workflows_info", "enabled": self.workflows.enabled, "context": self.context,
-                "items": self.workflows.snapshot()}
+                "processing": workflows.processing(self.settings, self.context), "items": self.workflows.snapshot()}
 
     async def _ws_context_get(self, ws, data) -> None:  # noqa: ARG002
         await self._reply(ws, self._context_message())

@@ -26,6 +26,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any, Callable
 
+from backend.services import policy_engine
 from backend.services.config import get as cfg_get
 
 logger = logging.getLogger(__name__)
@@ -52,6 +53,28 @@ def data_dir(settings: dict, context: str) -> Path | None:
     if work:
         return Path(work)
     return Path(vault).parent / "trinity-work" if vault else None
+
+
+def processing(settings: dict, context: str) -> str:
+    """Wo ein Workflow in diesem Kontext rechnet (18.4): Personal immer lokal, Work nur mit Freigabe in der Cloud."""
+    providers = policy_engine.work_providers(settings) if normalize_context(context) == "work" else ()
+    return f"freigegeben: {', '.join(providers)} — lokal als Rückfall" if providers else "lokal auf diesem PC"
+
+
+def cloud_allowed() -> bool:
+    """Darf der laufende Workflow in die Cloud? Nur im Arbeitskontext mit beim Start freigegebenen Anbietern."""
+    context_id, providers = policy_engine.current_scope()
+    return context_id == "work" and bool(providers)
+
+
+def location_of(source: Any) -> str:
+    """Router-Quelle -> Verarbeitungsort für Bericht und Karte."""
+    source = str(source or "")
+    if source.startswith("cloud-"):
+        return f"Cloud: {source[len('cloud-'):]}"
+    if source == "claude":
+        return "Cloud: anthropic"
+    return "lokal auf diesem PC" if source else "unbekannt"
 
 
 def contract_status(task_status: str) -> str:
@@ -101,9 +124,12 @@ class WorkflowService:
         if data_dir(self.settings, context) is None:
             raise ValueError(f"Für den Kontext {CONTEXT_LABELS[context]} ist kein Datenraum eingerichtet.")
         wid = uuid.uuid4().hex[:10]
+        # 18.4: Freigabe beim Start — eine spätere Freigabe gilt nicht rückwirkend für diesen Auftrag
+        providers = list(policy_engine.work_providers(self.settings)) if context == "work" else []
         item = {"id": wid, "kind": "research_report", "context": context, "title": topic, "status": "queued",
                 "reason": "", "version": 0, "history": [], "report": "", "task_id": "", "progress": 0.0,
-                "started_at": datetime.now().isoformat(timespec="seconds")}
+                "started_at": datetime.now().isoformat(timespec="seconds"), "providers": providers,
+                "model": "", "location": ""}
         with self._lock:
             self._items[wid] = item
             while len(self._items) > MAX_WORKFLOWS:
@@ -133,11 +159,15 @@ class WorkflowService:
             self.tasks.set_progress(task_id, fraction, step)
             self.tasks.checkpoint(task_id)
 
-        found = self.research_fn(topic, progress)
+        item = self._item(wid)
+        with policy_engine.context_scope(item["context"], item.get("providers") or ()):
+            found = self.research_fn(topic, progress)
         if not found or not str(found.get("summary") or "").strip():   # kein Netzfehler: Wiederholen bringt nichts
             return {"task_status": "failed", "error": "Keine passende Quelle gefunden.", "retryable": False}
         self.tasks.checkpoint(task_id)
-        item = self._item(wid)
+        with self._lock:
+            item["model"] = str(found.get("model") or "")
+            item["location"] = location_of(found.get("model"))
         path = self._write_report(item, found, time.monotonic() - started)
         return {"report": str(path)}
 
@@ -172,6 +202,7 @@ class WorkflowService:
             *([f"- {s.get('title') or s.get('url')}: {s.get('url', '')}" for s in sources] or ["- keine"]), "",
             "## Agenten, Modelle, Laufzeit",
             f"- WebResearchAgent (Suche), Zusammenfassung: {found.get('model') or 'unbekannt'}",
+            f"- Verarbeitungsort: {item.get('location') or 'unbekannt'}",
             f"- Laufzeit: {seconds:.0f} s, Kosten: nicht erfasst", "",
             "## Externe Aktionen",
             "- Websuche und Abruf öffentlicher Seiten, nur lesend. Nichts gesendet, gekauft oder veröffentlicht.", "",
@@ -280,7 +311,7 @@ class WorkflowService:
     @staticmethod
     def public(item: dict) -> dict:
         return {key: item[key] for key in ("id", "kind", "context", "title", "status", "reason", "version",
-                                            "report", "progress", "started_at")} | {"history": list(item["history"])}
+                                            "report", "progress", "started_at", "model", "location")}             | {"history": list(item["history"])}
 
     def snapshot(self) -> list[dict]:
         with self._lock:

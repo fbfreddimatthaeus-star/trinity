@@ -413,6 +413,14 @@ describe("Workflow-Pilot (Vorschlag c, 2026-11-16)", () => {
     assert.match(src, /items\.filter\(\(i\) => i\.context === ctxName\)/);
     assert.match(src, /ctxName = data\.context === "work" \? "work" : "personal"/);
   });
+
+  it("zeigt, wo zusammengefasst wird, nur so wie das Backend es meldet (18.4)", () => {
+    assert.equal((src.match(/if \(typeof data\.processing === "string"\) processing = data\.processing;/g) || []).length, 2,
+      "aus workflows_info und context_info");
+    assert.match(src, /Zusammenfassung: \$\{processing\}/);
+    assert.match(src, /item\.location \? h\("div"[\s\S]*Verarbeitet: \$\{item\.location\}/);
+    assert.doesNotMatch(src, /Sucht lokal zusammengefasst/, "im Work-Kontext kann ein freigegebener Anbieter zusammenfassen");
+  });
 });
 
 describe("Agentenverwaltung (27.3, 28.1, 2026-11-18)", () => {

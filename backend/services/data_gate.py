@@ -220,6 +220,8 @@ class DataGate:
         self.conversation_providers = _provider_set(cfg_get(settings, "data_gate.conversation_providers",
                                                             list(DEFAULT_CONVERSATION_PROVIDERS)))
         self.conversation_memory = bool(cfg_get(settings, "data_gate.conversation_memory", False))
+        # 18.4: für den Arbeitskontext freigegebene Anbieter, Stand der aktuellen Einstellungen
+        self.work_providers = set(policy_engine.work_providers(settings))
         self.repo_providers = _provider_set(cfg_get(settings, "data_gate.repo_providers", list(DEFAULT_REPO_PROVIDERS)))
         self.image_providers = _provider_set(cfg_get(settings, "data_gate.image_providers",
                                                      list(DEFAULT_IMAGE_PROVIDERS)))
@@ -339,12 +341,15 @@ class DataGate:
               system_prompt: str | None) -> GatePass:
         policy = self.policy_for(task_type)
         # Policy Engine (ADR 0003): dieselbe Schleusen-Frage als Prüfschritt, dazu das Audit-Protokoll.
-        # Kontext "personal": die Modellwahl kennt den HUD-Kontext noch nicht (18.4 offen).
+        # Kontext aus dem laufenden Ablauf (18.4): im Arbeitskontext nur Anbieter, die beim Start UND jetzt
+        # freigegeben sind — eine spätere Freigabe gilt nie rückwirkend, ein Rückzug sofort.
+        context_id, started_with = policy_engine.current_scope()
+        approved = tuple(p for p in started_with if p in self.work_providers) if context_id == "work" else ()
         decision = policy_engine.decide(
-            policy_engine.PolicyRequest("personal", "trinity", "external", "model.call", f"{provider}/{model}",
+            policy_engine.PolicyRequest(context_id, "trinity", "external", "model.call", f"{provider}/{model}",
                                         data_class=policy, provider=str(provider or ""),
                                         purpose=str(task_type or "chat")),
-            checks=(policy_engine.gate_check(self, task_type),))
+            checks=(policy_engine.gate_check(self, task_type),), allowed_providers=approved)
         if not decision.allowed:
             passed = GatePass([], None, policy)
             self._log(provider, model, task_type, passed, "geblockt", messages, system_prompt)
@@ -357,7 +362,7 @@ class DataGate:
         counts: dict[str, int] = {}
         mapping: dict[str, str] = {}
         # Gedächtnis im Gespräch nur auf ausdrücklichen Wunsch — Schlüssel und Pseudonyme gelten trotzdem
-        keep_memory = policy == CONVERSATION and self.conversation_memory
+        keep_memory = policy == CONVERSATION and self.conversation_memory and context_id == "personal"   # 18.3
         vault = set() if keep_memory else self.vault_lines()
         limit = self.max_chars.get(policy, DEFAULT_MAX_CHARS[CONVERSATION])
         cleaned: list[dict] = []

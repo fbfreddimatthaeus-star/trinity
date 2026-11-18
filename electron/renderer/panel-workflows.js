@@ -16,6 +16,7 @@
   let view = null;
   let ctxName = "personal";
   let items = [];
+  let processing = "";   // 18.4: wo der Kontext zusammenfasst (Backend: workflows.processing)
 
   function card(item, ctx) {
     const [label, tone] = STATUS[item.status] || [item.status, ""];
@@ -37,6 +38,7 @@
       item.status === "in_progress" && item.progress > 0
         ? h("div", { class: "sp-muted sp-small", text: `${Math.round(item.progress * 100)} %` }) : null,
       item.reason ? h("div", { class: "sp-muted sp-small", text: item.reason }) : null,
+      item.location ? h("div", { class: "sp-muted sp-small", text: `Verarbeitet: ${item.location}${item.model ? ` (${item.model})` : ""}` }) : null,
       item.report ? h("div", { class: "sp-mono sp-small", text: `Bericht: ${item.report}` }) : null,
       actions.length ? h("div", { class: "sp-row" }, actions) : null,
       history.length ? h("details", {}, [h("summary", { class: "sp-small", text: "Verlauf" }), h("ul", { class: "sp-list" }, history)]) : null,
@@ -46,7 +48,8 @@
   function render(ctx) {
     if (!view) return;
     clear(view.list);
-    view.ctx.textContent = ctxName === "work" ? "Work — Bericht in den Work-Ordner, nie in den Vault" : "Personal — Bericht in den Vault";
+    view.ctx.textContent = (ctxName === "work" ? "Work — Bericht in den Work-Ordner, nie in den Vault" : "Personal — Bericht in den Vault")
+      + (processing ? ` · Zusammenfassung: ${processing}` : "");
     const mine = items.filter((i) => i.context === ctxName);
     for (const item of mine) view.list.appendChild(card(item, ctx));
     if (!mine.length) view.list.appendChild(h("li", { class: "sp-empty", text: "Noch kein Workflow in diesem Kontext." }));
@@ -77,7 +80,7 @@
           view.ctx,
           h("div", { class: "sp-row" }, [topic, h("button", { class: "sp-btn primary", type: "button", text: "Starten", on: { click: () => start(ctx) } })]),
           view.error,
-          h("div", { class: "sp-muted sp-small", text: "Sucht lokal zusammengefasst in Wikipedia/DuckDuckGo. Ergebnis wartet auf deine Prüfung." }),
+          h("div", { class: "sp-muted sp-small", text: "Sucht in Wikipedia/DuckDuckGo und fasst zusammen. Ergebnis wartet auf deine Prüfung." }),
         ]),
         P.section("Workflows", [view.list]),
       );
@@ -90,10 +93,12 @@
       if (data.type === "workflows_info") {
         items = Array.isArray(data.items) ? data.items : [];
         if (data.context) ctxName = data.context;
+        if (typeof data.processing === "string") processing = data.processing;
         render(ctx);
         if (view && data.enabled === false) view.error.textContent = "Workflows sind ausgeschaltet (workflows.enabled).";
       } else if (data.type === "context_info") {
         ctxName = data.context === "work" ? "work" : "personal";
+        if (typeof data.processing === "string") processing = data.processing;
         render(ctx);
       } else if (data.type === "workflow_error" && view) {
         view.error.textContent = data.text || "Ging nicht.";

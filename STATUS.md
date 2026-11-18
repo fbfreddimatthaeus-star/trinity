@@ -31,7 +31,22 @@
   - Tests: `test_task_retry.py` (neu, 13), `test_presence_service.py` (Fehlertext), `task-bar.test.js` (+2).
   - Prüfung: Backend 3719 bestanden (1 übersprungen), Electron 669 von 669, Dateiscan 0 Funde, Hashes vorher und nachher gleich, `logs/audit.jsonl` nicht angelegt.
 - **Annahme (Schritt 17):** Die offene Frage lebt nur im Speicher. Startet Trinity neu, ist sie weg und die Aufgabe auch. Die neuen `tasks.*`-Schalter stehen nur in `settings.example.json`; ohne Eintrag gelten die Standardwerte.
-- **Nächster Schritt:** Schritt 18.
+- **Schritt 18, Modell- und Datenweg nach Kontext (18.4), PROTOTYP:**
+  - Gespräch und Stimme laufen weiter im persönlichen Kontext (ADR 0001). Einen Kontext-Bereich setzt nur ein Work-Workflow (`policy_engine.context_scope`). Der Aufgaben-Thread nimmt ihn mit.
+  - Im Arbeitskontext geht ein Modellaufruf nur an Anbieter aus `contexts.work_providers`. Standard ist leer, also bleibt alles lokal.
+  - Der Anbieter muss beim Start des Workflows und beim Aufruf freigegeben sein. Eine spätere Freigabe gilt nie rückwirkend, ein Rückzug sofort.
+  - Danach prüft die Datenschleuse wie immer (Gespräche nur zu Groq). Eine ausgeschaltete Schleuse öffnet den Arbeitskontext nicht. Jede andere Außenwirkung bleibt dort gesperrt.
+  - Im Arbeitskontext nimmt die Schleuse nie Gedächtnis-Inhalte mit, auch nicht mit `data_gate.conversation_memory` (18.3).
+  - Persönliche Workflows fassen weiter nur lokal zusammen, wie bisher.
+  - Sichtbar: Das Workflow-Panel zeigt, wo zusammengefasst wird („lokal auf diesem PC“ oder „freigegeben: groq — lokal als Rückfall“). Jede Karte und jeder Bericht nennt den tatsächlichen Verarbeitungsort („Cloud: groq“ oder „lokal auf diesem PC“) mit Modell.
+  - Tests: `test_policy_engine.py` (+4), `test_workflows.py` (+3), `panels.test.js` (+1).
+  - Prüfung: Backend 3726 bestanden (1 übersprungen), Electron 670 von 670, Dateiscan 0 Funde, Hashes vorher und nachher gleich, `logs/audit.jsonl` nicht angelegt. Zwei Panel-Tests erwarteten das neue Feld `processing` noch nicht, angepasst.
+- **Annahmen (Schritt 18):**
+  - Die Websuche (Wikipedia, DuckDuckGo) bekommt das Thema auch im Arbeitskontext. Du startest sie ausdrücklich, das gilt wie bisher.
+  - Freigeben geht nur in `config/settings.json`, z. B. `"contexts": {"work_providers": ["groq"]}`. Einen Schalter im HUD gibt es noch nicht.
+  - Zu Region und Speicherort je Anbieter gibt es keine Angaben. Das Panel nennt nur den Anbieter.
+  - ADR 0003 nannte `work:<connection_id>`. Der Code kennt bis zu den Verbindungen (26.1) nur `work`; im ADR vermerkt.
+- **Nächster Schritt:** Schritt 19.
 
 ## Stand 2026-11-18, fünfter Auftrag (Policy Engine und Agentenverwaltung)
 

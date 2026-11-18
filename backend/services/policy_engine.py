@@ -15,6 +15,8 @@ schreibt, kann hier nichts freischalten. Grundsätze:
 """
 from __future__ import annotations
 
+import contextlib
+import contextvars
 import json
 import logging
 import threading
@@ -25,7 +27,7 @@ from pathlib import Path
 
 log = logging.getLogger("trinity.policy")
 
-POLICY_VERSION = "2026-11-18.1"
+POLICY_VERSION = "2026-11-18.2"
 
 LEVELS = ("read", "task_write", "delegate", "tool_run", "data_change", "external", "approve", "admin")
 LEVEL_LABELS = {
@@ -36,8 +38,8 @@ CONTEXTS = ("personal", "work")
 ALLOW, ASK, DENY = "allow", "ask", "deny"
 _RANK = {ALLOW: 0, ASK: 1, DENY: 2}
 
-# Grundregel je Kontext und Stufe. Der Arbeitskontext ohne eigene Verbindung (ADR 0001, 18.4 noch offen)
-# schickt nichts nach außen; lokal bleibt alles wie im persönlichen Kontext.
+# Grundregel je Kontext und Stufe. Der Arbeitskontext schickt nur an Anbieter nach außen, die für ihn
+# freigegeben sind (contexts.work_providers, 18.4); ohne Freigabe nichts. Lokal bleibt alles wie im persönlichen.
 CONTEXT_RULES = {
     "personal": {level: ALLOW for level in LEVELS},
     "work": {**{level: ALLOW for level in LEVELS}, "external": DENY},
@@ -49,6 +51,13 @@ ACTION_LEVELS = {
     "file.open": "read", "file.write": "data_change", "model.call": "external", "tool.run": "tool_run",
     "memory.read": "read", "memory.write": "data_change", "payment.request": "external",
 }
+# Nur ein Modellaufruf darf im Arbeitskontext an einen freigegebenen Anbieter (18.4), Zahlungen nie
+WORK_EXTERNAL_ACTIONS = ("model.call",)
+
+# Kontext des laufenden Ablaufs (Gespräch, Workflow): Kontext und die beim Start freigegebenen Anbieter.
+# ContextVar statt Parameter — so erreicht er die Datenschleuse, ohne dass jede Schicht ihn durchreicht.
+_SCOPE: contextvars.ContextVar[tuple[str, tuple[str, ...]] | None] = contextvars.ContextVar(
+    "trinity_policy_scope", default=None)
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 AUDIT_PATH = PROJECT_ROOT / "logs" / "audit.jsonl"
@@ -84,10 +93,38 @@ class PolicyDecision:
 Check = Callable[[PolicyRequest], "tuple[str, str, str] | None"]
 
 
-def decide(request: PolicyRequest, *, checks: Iterable[Check] = (), agent: dict | None = None,
-           audit: bool = True) -> PolicyDecision:
+def work_providers(settings: dict | None) -> tuple[str, ...]:
+    """Für den Arbeitskontext freigegebene Anbieter (contexts.work_providers), klein geschrieben."""
+    value = ((settings or {}).get("contexts") or {}).get("work_providers") or []
+    if isinstance(value, str):
+        value = [value]
+    if not isinstance(value, (list, tuple)):
+        return ()
+    return tuple(dict.fromkeys(str(v).strip().lower() for v in value if str(v).strip()))
+
+
+@contextlib.contextmanager
+def context_scope(context_id: str, providers: Iterable[str] = ()):
+    """Alles, was in diesem Ablauf nach außen will, gilt für diesen Kontext (18.4). `providers` ist die
+    Freigabe beim Start: was danach freigegeben wird, gilt erst für den nächsten Ablauf."""
+    token = _SCOPE.set((str(context_id), tuple(str(p).strip().lower() for p in providers or () if str(p).strip())))
     try:
-        decision = _decide(request, tuple(checks), agent)
+        yield
+    finally:
+        _SCOPE.reset(token)
+
+
+def current_scope() -> tuple[str, tuple[str, ...]]:
+    """(Kontext, beim Start freigegebene Anbieter). Ohne Bereich der persönliche Kontext: Gespräch und Stimme
+    bleiben Personal (ADR 0001), nur ein Work-Workflow setzt einen Bereich."""
+    return _SCOPE.get() or ("personal", ())
+
+
+def decide(request: PolicyRequest, *, checks: Iterable[Check] = (), agent: dict | None = None,
+           audit: bool = True, allowed_providers: Iterable[str] = ()) -> PolicyDecision:
+    """`allowed_providers`: im Arbeitskontext die freigegebenen Anbieter, nur für Modellaufrufe (18.4)."""
+    try:
+        decision = _decide(request, tuple(checks), agent, tuple(allowed_providers or ()))
     except Exception as exc:   # ein kaputter Prüfschritt öffnet nie eine Tür
         log.warning("Policy-Prüfung fehlgeschlagen: %s", type(exc).__name__)
         decision = PolicyDecision(DENY, "Die Prüfung ist fehlgeschlagen — deshalb abgelehnt.", "engine.error")
@@ -102,7 +139,7 @@ def _actor_ok(actor) -> bool:
     return isinstance(actor, str) and actor.startswith("agent:") and len(actor) > len("agent:")
 
 
-def _decide(request, checks: tuple, agent: dict | None) -> PolicyDecision:
+def _decide(request, checks: tuple, agent: dict | None, allowed_providers: tuple = ()) -> PolicyDecision:
     if not isinstance(request, PolicyRequest):
         return PolicyDecision(DENY, "Unbekannte Anfrage.", "engine.bad_request")
     if request.context_id not in CONTEXTS:
@@ -118,9 +155,11 @@ def _decide(request, checks: tuple, agent: dict | None) -> PolicyDecision:
                               f"'{LEVEL_LABELS[ACTION_LEVELS[request.action]]}'.", "engine.level_mismatch")
     if request.level in USER_ONLY_LEVELS and request.actor != "user":
         return PolicyDecision(DENY, f"{LEVEL_LABELS[request.level]} darf nur der Nutzer selbst.", "actor.user_only")
-    if CONTEXT_RULES[request.context_id][request.level] == DENY:
-        return PolicyDecision(DENY, "Im Arbeitskontext geht ohne eigene Verbindung nichts nach außen (18.4).",
-                              f"context.{request.context_id}.{request.level}")
+    if CONTEXT_RULES[request.context_id][request.level] == DENY and not (
+            request.context_id == "work" and request.action in WORK_EXTERNAL_ACTIONS
+            and str(request.provider or "").strip().lower() in allowed_providers):
+        return PolicyDecision(DENY, "Im Arbeitskontext geht nur an freigegebene Anbieter etwas nach außen "
+                              "(contexts.work_providers, 18.4).", f"context.{request.context_id}.{request.level}")
     if request.actor.startswith("agent:"):
         refusal = _agent_refusal(request, agent)
         if refusal is not None:
