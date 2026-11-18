@@ -151,7 +151,28 @@
   - README: die Liste des Einrichtungsassistenten nennt jetzt neun Schritte, mit Berechtigungen und dem bisher fehlenden Wallet.
   - Tests: `electron/test/setup-permissions.test.js` (6, neu) und der angepasste Erststart-Test in `setup-wizard.test.js`. Geprüft werden Reihenfolge, Einzelschritt, kein `file_access` im Abschluss, keine Schalter im Abschnitt, Freigabe nur mit `write: false, cloud: false`, Anzeige nur über `textContent` und die Hinweise gegen den Code. Dazu kam eine Prüfung im echten Fenster ohne Backend (Offscreen-Electron mit Attrappe statt WebSocket): Fokus im Pfadfeld, Fehlermeldung lässt die Eingabe stehen, Erfolg leert sie, Freigeben und Entziehen aktualisieren die Liste, keine Konsolenfehler.
   - Prüfung: Backend 3625 bestanden, 1 übersprungen. Electron 661 bestanden. Dateiscan 0 Funde. Hashes von `config/settings.json`, `logs/interactions.json`, `logs/tokens.json` und der Vault-Liste unverändert.
-- **Nächster Schritt:** Abschlussbericht des vierten Auftrags (PE-1 bis PE-6 und Lizenz offen, Zieldatei von dir zu committen, Freigabe Policy Engine, Keys, Merge nach `main` nur auf Anweisung, alte Datenkopien, offene Punkte).
+- **Abschlussbericht des vierten Auftrags (2026-11-18):**
+  - Gebaut in 11 Schritten, alles PROTOTYP, Commits `ca92ad2` bis `83a59d5` auf `feature/hud-nocturne-v6`, gepusht:
+    - Abgleich (1) und globaler Kill Switch (2).
+    - Backup, Export und Wiederherstellung mit zwei Security-Fixes (3).
+    - Memory Explorer (4).
+    - Plattenprüfung (5) und Funktionstest am Ende des Setups (6).
+    - Fehlercodes mit Lösungshinweis (7) und Kosten je Aufgabe (8).
+    - Aufgaben-Zustand „blockiert“ (9), Hilfe je Panel (10) und Berechtigungen als Setup-Schritt (11).
+  - Letzte Prüfung: Backend 3625 bestanden, 1 übersprungen. Electron 661 bestanden. Dateiscan 0 Funde. Hashes unverändert.
+  - Bewusst nicht gebaut. Es gelten die Standardantworten PE-1 bis PE-6 aus `docs/architecture/produktreife-abgleich.md` Teil 5, denn du hast keine andere gegeben:
+    - Lizenz- und Kaufmodell (PE-1): kein Lizenz-, Kauf- oder Lizenzserver-Code, solange die Lizenz offen ist.
+    - Agentenverwaltung, Agent Contract und Policy Engine (PE-2, 27.3, 28.1, 30.1): Sicherheitskern, braucht deinen ausdrücklichen Auftrag. Daran hängen auch der Memory-Zugriff je Agent (PE-5) und die beteiligten Agenten je Aufgabe (27.4).
+    - Update-Kanäle, Rückkehr zur Vorversion und Lizenzstatus (PE-6, 27.6): erst nach der Wahl des Update-Hostings. Der Updater ist Sicherheitskern. Ebenso offen ist der Wiederherstellungstest vor einer Versionsmigration (27.5).
+    - Enterprise (29), Government (26.2) und P1 bis P3 (33.2 bis 33.4).
+  - Was dich braucht:
+    - Freigabe für die Policy Engine (ADR 0003), wenn die Agentenverwaltung kommen soll.
+    - Lizenz festlegen (PE-1) und Update-Hosting wählen (PE-6).
+    - Keys: Groq, Gemini und Telegram neu eintragen, alte Einträge mit Installations-Kennung löschen (Abschnitt „Offen“).
+    - Alte Datenkopien: Der Memory Explorer löscht im Vault. Kopien in Sitzungsprotokollen, Schlafberichten, `logs/interactions.json`, Backups und `memory/sleep_backups` bleiben (Schritt 4). Soll ein Fakt ganz verschwinden, lösch die Sitzung mit, in der er steht.
+    - Merge nach `main` nur auf deine Anweisung.
+  - Die Zieldatei ist seit `ec30c7b` committet (deine Erlaubnis vom 18.11.). Dafür ist nichts mehr offen.
+- **Nächster Schritt:** Auftrag erledigt. Mögliche nächste Aufträge: die Policy Engine nach ADR 0003 (braucht deine Freigabe), danach die Agentenverwaltung, oder die Update-Kanäle nach der Hosting-Wahl.
 
 ## Stand 2026-11-17, dritter Auftrag (alle Ollama-Modelle laden und zuweisen, CLAUDE.md)
 
@@ -578,6 +599,7 @@
 - Update-Adresse: eine öffentliche HTTPS-Adresse für `latest.json` und das Setup wählen.
 - `C:\Trinity` gibt es nicht mehr (17.11. geprüft): Trinity aus dem Setup vom 17.11. neu installieren.
 - Merge `feature/hud-nocturne-v6` nach `main` nur auf deine Anweisung.
+- Produktreife (18.11.): Freigabe für die Policy Engine (PE-2) und die Wahl des Update-Hostings (PE-6), siehe `docs/architecture/produktreife-abgleich.md` Teil 5.
 - Lizenz für Trinity festlegen und die Rechtsfragen am Ende von `DATENSCHUTZ.md` prüfen lassen. Für einen Verkauf noch nicht kommerziell: XTTS v2 (optional, nicht im Setup) und `qwen2.5:3b` (Setup-Empfehlung ohne Grafikkarte; Apache-2.0-Ersatz `hardware.small_model: "qwen3:4b-instruct-2507-q4_K_M"` liegt bereit). Das Wake-Word ist seit 11.11. frei.
 - Die Stimmaufnahme `electron/assets/voices/reference.wav` liegt seit 19.09. in der Git-Historie (das Repository ist privat: anonym 404). Wessen Stimme ist das?
 - BETA_TESTPLAN auf einem fremden Gerät durchspielen lassen (Kriterium 12). Am einfachsten auf einem PC ohne andere Trinity-Installation.
