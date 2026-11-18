@@ -99,6 +99,9 @@
     const subtitleEl = document.getElementById("side-panel-subtitle");
     const bodyEl = document.getElementById("side-panel-body");
     const closeBtn = document.getElementById("side-panel-close");
+    // Zieldatei 27.7: „?“ im Panel-Kopf blendet den Hilfetext (panel-help.js) ein und aus
+    const helpBtn = document.getElementById("side-panel-help");
+    let helpText = "";
     const buttons = [...document.querySelectorAll(".rail [data-panel]")];
     let openId = null;
     let hideTimer = null;
@@ -156,8 +159,17 @@
       noticeEl = null;
     }
 
+    // Die Hilfe liegt zwischen Kopf und Inhalt, damit ein Neuaufbau des Inhalts sie nicht wegwirft
+    function setHelp(open) {
+      panelEl.querySelector(".sp-help-box")?.remove();
+      if (!helpBtn) return;
+      helpBtn.setAttribute("aria-expanded", open && helpText ? "true" : "false");
+      if (open && helpText) panelEl.insertBefore(h("div", { class: "sp-help-box", text: helpText, attrs: { role: "note" } }), bodyEl);
+    }
+
     function closePanel() {
       if (!openId) return;
+      setHelp(false);
       const def = registry.get(openId);
       try {
         def?.close?.(ctx);
@@ -199,6 +211,9 @@
       setActive(id);
       ctx.setTitle(def.title, def.subtitle);
       clear(bodyEl);
+      helpText = window.TrinityPanelHelp?.text(id) || "";
+      if (helpBtn) helpBtn.hidden = !helpText;
+      setHelp(false);
       panelEl.hidden = false;
       // Reflow erzwingen, damit die Einblend-Transition auch beim ersten Öffnen läuft
       void panelEl.offsetWidth;
@@ -238,6 +253,7 @@
     window.TrinityKeyboard?.bindRail(document.querySelector(".rail"));
     window.TrinityKeyboard?.bindTrap(panelEl);
     closeBtn?.addEventListener("click", closePanel);
+    helpBtn?.addEventListener("click", () => setHelp(helpBtn.getAttribute("aria-expanded") !== "true"));
     document.addEventListener("keydown", (e) => {
       if (e.key === "Escape" && openId) closePanel();
     });

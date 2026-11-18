@@ -136,8 +136,15 @@
     - Einen Wartepunkt „fehlende Information“ gibt es noch nicht. Bisher fragt keine Aufgabe mitten im Lauf nach.
     - Der Wartepunkt der Prüfung vor der Genehmigung (`challenge_service.py`) gehört zum Sicherheitskern und bleibt unverändert.
   - Prüfung: Backend 3625 bestanden, 1 übersprungen. Electron 648 bestanden. Dateiscan 0 Funde. Hashes von `config/settings.json`, `logs/interactions.json`, `logs/tokens.json` und der Vault-Liste unverändert.
-- **Danach:** Schritt 10 (Hilfe je Panel, 27.7), Schritt 11 (Berechtigungen als Setup-Schritt, 27.1 Punkt 9). Dann Abschlussbericht des vierten Auftrags (PE-1 bis PE-6 und Lizenz offen, Zieldatei von dir zu committen, Freigabe Policy Engine, Keys, Merge nach `main` nur auf Anweisung, alte Datenkopien, offene Punkte).
-- **Nächster Schritt:** Schritt 10, Hilfe je Panel (27.7): neues `electron/renderer/panel-help.js` mit 2 bis 3 Sätzen je Panel, „?“-Knopf im Kopf des Seitenpanels, Text nur per `textContent`.
+- **Schritt 10, Hilfe je Panel (27.7, 2026-11-18), PROTOTYP:**
+  - `electron/renderer/panel-help.js` (neu): kurzer Hilfetext für jedes der 17 Panels der Leiste, höchstens drei Sätze. Jeder Text ist gegen den Panel-Code geprüft, z. B. „Dateizugriff“ steht unter Einstellungen und nicht unter Datenschutz, Ruhezeiten halten nur Ziel-Nachrichten an Telegram zurück, Verbindungen zu Trinity anderer Personen sind als „geplant“ beschrieben.
+  - Kopf des Seitenpanels: neuer „?“-Knopf vor dem Schließen-Knopf (`aria-expanded`). `panels.js` blendet ihn nur ein, wenn das Panel einen Text hat. Der Text liegt zwischen Kopf und Inhalt, deshalb verschwindet er nicht, wenn das Panel seinen Inhalt neu aufbaut. Panelwechsel und Schließen klappen ihn zu.
+  - Der Text wird nur als `textContent` gesetzt, nie als HTML.
+  - Annahme: kein eigener Schalter in `settings.json`. Die Hilfe erscheint nur auf Klick und ändert sonst nichts (Regel 9 sinngemäß erfüllt).
+  - Tests: `electron/test/panel-help.test.js` (6, neu). Er prüft: jedes Panel der Leiste hat einen Text und es gibt keinen ohne Panel, höchstens drei Sätze, keine Auszeichnung, unbekannte Namen geben einen leeren Text, kein innerHTML, Knopf und Skript an der richtigen Stelle. Dazu kam eine Prüfung im echten Fenster ohne Backend (Offscreen-Electron): Öffnen, Zuklappen, Panelwechsel und Schließen verhalten sich wie beschrieben. Auf dem Bild steht der Text über dem Models-Panel.
+  - Prüfung: Backend 3625 bestanden, 1 übersprungen. Electron 655 bestanden. Dateiscan 0 Funde. Hashes von `config/settings.json`, `logs/interactions.json`, `logs/tokens.json` und der Vault-Liste unverändert.
+- **Danach:** Schritt 11 (Berechtigungen als Setup-Schritt, 27.1 Punkt 9). Dann Abschlussbericht des vierten Auftrags (PE-1 bis PE-6 und Lizenz offen, Zieldatei von dir zu committen, Freigabe Policy Engine, Keys, Merge nach `main` nur auf Anweisung, alte Datenkopien, offene Punkte).
+- **Nächster Schritt:** Schritt 11, Berechtigungen als Setup-Schritt (27.1 Punkt 9). Plan: nur die Oberfläche, über die vorhandene WS-Schnittstelle `file_access_get`/`file_access_add` (Prüfung im Backend), kein neuer Schreibweg in die Einstellungen. Geht das nicht sauber, wird der Schritt übersprungen und begründet.
 
 ## Stand 2026-11-17, dritter Auftrag (alle Ollama-Modelle laden und zuweisen, CLAUDE.md)
 
