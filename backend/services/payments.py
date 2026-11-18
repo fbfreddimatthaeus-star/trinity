@@ -20,7 +20,7 @@ from datetime import datetime, timedelta, timezone
 from decimal import Decimal, InvalidOperation
 from typing import Callable
 
-from backend.services import self_optimize, wallet, wallet_policy
+from backend.services import policy_engine, self_optimize, wallet, wallet_policy
 from backend.services.config import get as cfg_get, update_settings
 
 logger = logging.getLogger("trinity.payments")
@@ -167,6 +167,11 @@ class Payments:
             })
             self._details[entry["id"]] = dict(details or {})
         self_optimize.log_event("wallet_request", id=entry["id"], kind=kind, eur=str(eur), action=decision.action)
+        # ADR 0003: nur ins Audit-Protokoll — die Entscheidung bleibt die der Wallet-Regeln
+        policy_engine.record(policy_engine.PolicyRequest("personal", "trinity", "external", "payment.request",
+                                                         str(recipient or ""), provider=kind, task_id=entry["id"],
+                                                         purpose=str(purpose or "")),
+                             policy_engine.from_wallet(decision))
         if decision.action == "refuse":
             self._tell(f"Nicht gezahlt ({amount_text(entry)} für „{entry['purpose']}“): {decision.reason}",
                        level="warning", code=f"payment-{entry['id']}")

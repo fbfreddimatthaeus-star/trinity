@@ -45,7 +45,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any, Callable
 
-from backend.services import language
+from backend.services import language, policy_engine
 from backend.services.config import PROJECT_ROOT
 from backend.services.config import get as cfg_get
 
@@ -338,15 +338,21 @@ class DataGate:
     def apply(self, provider: str, model: str, task_type: str, messages: list[dict],
               system_prompt: str | None) -> GatePass:
         policy = self.policy_for(task_type)
+        # Policy Engine (ADR 0003): dieselbe Schleusen-Frage als Prüfschritt, dazu das Audit-Protokoll.
+        # Kontext "personal": die Modellwahl kennt den HUD-Kontext noch nicht (18.4 offen).
+        decision = policy_engine.decide(
+            policy_engine.PolicyRequest("personal", "trinity", "external", "model.call", f"{provider}/{model}",
+                                        data_class=policy, provider=str(provider or ""),
+                                        purpose=str(task_type or "chat")),
+            checks=(policy_engine.gate_check(self, task_type),))
+        if not decision.allowed:
+            passed = GatePass([], None, policy)
+            self._log(provider, model, task_type, passed, "geblockt", messages, system_prompt)
+            raise GateBlocked(decision.reason)
         if not self.enabled:
             passed = GatePass(list(messages), system_prompt, "aus")
             self._log(provider, model, task_type, passed, "gesendet (Schleuse aus)", messages, system_prompt)
             return passed
-        reason = self.blocked_reason(provider, task_type)
-        if reason:
-            passed = GatePass([], None, policy)
-            self._log(provider, model, task_type, passed, "geblockt", messages, system_prompt)
-            raise GateBlocked(reason)
 
         counts: dict[str, int] = {}
         mapping: dict[str, str] = {}

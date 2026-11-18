@@ -1,0 +1,263 @@
+"""Policy Engine (ADR 0003, Zieldatei 18.1–18.6, 30.1, 30.4).
+
+Eine reine Entscheidung `decide(request) -> PolicyDecision`, unabhängig vom Modell (30.4): was ein Modell
+schreibt, kann hier nichts freischalten. Grundsätze:
+
+- Alles Unbekannte wird abgelehnt (unbekannter Kontext, unbekannte Stufe, leere Pflichtfelder, fremder Akteur).
+- Acht Stufen (30.1): lesen schließt schreiben nicht ein, schreiben nicht löschen oder senden.
+- Die strengste Regel gewinnt: ein `deny` beendet die Prüfung, ein `ask` schlägt jedes `allow`.
+- Die bestehenden Prüfungen (Datenschleuse, Dateizugriff, Wallet) sind Prüfschritte mit UNVERÄNDERTER Logik —
+  im persönlichen Kontext kommt dasselbe heraus wie vorher, nur nachvollziehbar protokolliert.
+- Eine Rückfrage (`ask`) ohne Antwort gilt als `deny` (ADR 0003).
+- Jede Entscheidung landet im Audit-Protokoll `logs/audit.jsonl` (18.5): nur Anhängen, keine Rotation (OE-13),
+  nie Inhalte — Ressource und Zweck geschwärzt, Inhalte höchstens als Hash. Ein Fehler beim Schreiben des
+  Protokolls ändert die Entscheidung nie.
+"""
+from __future__ import annotations
+
+import json
+import logging
+import threading
+from collections.abc import Callable, Iterable
+from dataclasses import dataclass
+from datetime import datetime, timezone
+from pathlib import Path
+
+log = logging.getLogger("trinity.policy")
+
+POLICY_VERSION = "2026-11-18.1"
+
+LEVELS = ("read", "task_write", "delegate", "tool_run", "data_change", "external", "approve", "admin")
+LEVEL_LABELS = {
+    "read": "Lesen", "task_write": "Aufgabe schreiben", "delegate": "Weitergeben", "tool_run": "Werkzeug ausführen",
+    "data_change": "Daten ändern", "external": "Nach außen", "approve": "Freigeben", "admin": "Verwalten",
+}
+CONTEXTS = ("personal", "work")
+ALLOW, ASK, DENY = "allow", "ask", "deny"
+_RANK = {ALLOW: 0, ASK: 1, DENY: 2}
+
+# Grundregel je Kontext und Stufe. Der Arbeitskontext ohne eigene Verbindung (ADR 0001, 18.4 noch offen)
+# schickt nichts nach außen; lokal bleibt alles wie im persönlichen Kontext.
+CONTEXT_RULES = {
+    "personal": {level: ALLOW for level in LEVELS},
+    "work": {**{level: ALLOW for level in LEVELS}, "external": DENY},
+}
+# Freigeben und Verwalten darf nur der Nutzer selbst — nie Trinity, nie ein Agent (28.1: keine Selbst-Erweiterung)
+USER_ONLY_LEVELS = ("approve", "admin")
+
+PROJECT_ROOT = Path(__file__).resolve().parents[2]
+AUDIT_PATH = PROJECT_ROOT / "logs" / "audit.jsonl"
+_audit_lock = threading.Lock()
+
+
+@dataclass(frozen=True)
+class PolicyRequest:
+    context_id: str
+    actor: str                  # "user", "trinity" oder "agent:<id>"
+    level: str
+    action: str                 # z. B. "model.call", "file.open", "file.write", "payment.request"
+    resource: str = ""
+    data_class: str = ""
+    provider: str = ""
+    task_id: str = ""
+    purpose: str = ""
+
+
+@dataclass(frozen=True)
+class PolicyDecision:
+    action: str                 # allow | ask | deny
+    reason: str
+    rule_id: str
+    policy_version: str = POLICY_VERSION
+
+    @property
+    def allowed(self) -> bool:
+        return self.action == ALLOW
+
+
+# Ein Prüfschritt bekommt die Anfrage und gibt None (kein Einwand) oder (allow|ask|deny, Grund, Regel) zurück.
+Check = Callable[[PolicyRequest], "tuple[str, str, str] | None"]
+
+
+def decide(request: PolicyRequest, *, checks: Iterable[Check] = (), agent: dict | None = None,
+           audit: bool = True) -> PolicyDecision:
+    try:
+        decision = _decide(request, tuple(checks), agent)
+    except Exception as exc:   # ein kaputter Prüfschritt öffnet nie eine Tür
+        log.warning("Policy-Prüfung fehlgeschlagen: %s", type(exc).__name__)
+        decision = PolicyDecision(DENY, "Die Prüfung ist fehlgeschlagen — deshalb abgelehnt.", "engine.error")
+    if audit:
+        record(request, decision)
+    return decision
+
+
+def _actor_ok(actor) -> bool:
+    if actor in ("user", "trinity"):
+        return True
+    return isinstance(actor, str) and actor.startswith("agent:") and len(actor) > len("agent:")
+
+
+def _decide(request, checks: tuple, agent: dict | None) -> PolicyDecision:
+    if not isinstance(request, PolicyRequest):
+        return PolicyDecision(DENY, "Unbekannte Anfrage.", "engine.bad_request")
+    if request.context_id not in CONTEXTS:
+        return PolicyDecision(DENY, f"Unbekannter Kontext '{request.context_id}'.", "engine.unknown_context")
+    if request.level not in LEVELS:
+        return PolicyDecision(DENY, f"Unbekannte Stufe '{request.level}'.", "engine.unknown_level")
+    if not _actor_ok(request.actor):
+        return PolicyDecision(DENY, "Unbekannter Akteur.", "engine.unknown_actor")
+    if not isinstance(request.action, str) or not request.action.strip():
+        return PolicyDecision(DENY, "Keine Aktion angegeben.", "engine.no_action")
+    if request.level in USER_ONLY_LEVELS and request.actor != "user":
+        return PolicyDecision(DENY, f"{LEVEL_LABELS[request.level]} darf nur der Nutzer selbst.", "actor.user_only")
+    if CONTEXT_RULES[request.context_id][request.level] == DENY:
+        return PolicyDecision(DENY, "Im Arbeitskontext geht ohne eigene Verbindung nichts nach außen (18.4).",
+                              f"context.{request.context_id}.{request.level}")
+    if request.actor.startswith("agent:"):
+        refusal = _agent_refusal(request, agent)
+        if refusal is not None:
+            return refusal
+
+    asked: PolicyDecision | None = None
+    allowed: PolicyDecision | None = None
+    for check in checks:
+        result = check(request)
+        if result is None:
+            continue
+        verdict, reason, rule_id = result
+        if verdict not in _RANK:
+            return PolicyDecision(DENY, "Ein Prüfschritt hat unbekannt geantwortet.", "engine.bad_check")
+        if verdict == DENY:
+            return PolicyDecision(DENY, reason, rule_id)
+        if verdict == ASK and asked is None:
+            asked = PolicyDecision(ASK, reason, rule_id)
+        if verdict == ALLOW and allowed is None:
+            allowed = PolicyDecision(ALLOW, reason, rule_id)
+    if asked is not None:
+        return asked
+    return allowed or PolicyDecision(ALLOW, "Erlaubt.", f"context.{request.context_id}.{request.level}")
+
+
+def _agent_refusal(request: PolicyRequest, agent: dict | None) -> PolicyDecision | None:
+    """Ein Agent darf nur, was sein Vertrag nennt (28.1). Ohne Vertrag: nichts."""
+    if not isinstance(agent, dict) or f"agent:{agent.get('id')}" != request.actor:
+        return PolicyDecision(DENY, "Für diesen Agenten gibt es keinen Vertrag.", "agent.no_contract")
+    if agent.get("status") != "active":
+        return PolicyDecision(DENY, "Der Agent ist pausiert oder abgeschaltet.", "agent.inactive")
+    if request.level not in (agent.get("levels") or ()):
+        return PolicyDecision(DENY, f"Stufe '{LEVEL_LABELS[request.level]}' steht nicht im Vertrag.", "agent.level")
+    if request.action == "model.call" and request.resource not in (agent.get("models") or ()):
+        return PolicyDecision(DENY, f"Modell {request.resource} steht nicht im Vertrag.", "agent.model")
+    if request.action == "tool.run" and request.resource not in (agent.get("tools") or ()):
+        return PolicyDecision(DENY, f"Werkzeug {request.resource} steht nicht im Vertrag.", "agent.tool")
+    if request.action in ("memory.read", "memory.write"):
+        mode = (agent.get("memory_areas") or {}).get(request.resource)
+        if mode not in ("read", "write") or (request.action == "memory.write" and mode != "write"):
+            return PolicyDecision(DENY, f"Gedächtnisbereich {request.resource} steht so nicht im Vertrag.",
+                                  "agent.memory")
+    if request.context_id not in (agent.get("contexts") or ("personal",)):
+        return PolicyDecision(DENY, "Der Agent ist für diesen Kontext nicht freigegeben.", "agent.context")
+    return None
+
+
+# --- Prüfschritte aus den bestehenden Prüfungen (Logik unverändert) -----------------------------------------
+
+def gate_check(gate, task_type) -> Check:
+    """Datenschleuse S1.6: dieselbe Frage wie DataGate.blocked_reason, mit dem ROHEN task_type."""
+    def check(_request: PolicyRequest):
+        if not gate.enabled:
+            return (ALLOW, "Datenschleuse ausgeschaltet (Einstellung).", "data_gate.off")
+        reason = gate.blocked_reason(_request.provider, task_type)
+        return (DENY, reason, "data_gate.blocked") if reason else (ALLOW, "Datenschleuse lässt es durch.",
+                                                                    "data_gate.pass")
+    return check
+
+
+def file_check(settings: dict | None, folder, write: bool = False) -> Check:
+    """Dateizugriff (Settings → Dateizugriff): ohne Freigabe kein Zugriff, Ändern nur mit Schreib-Freigabe."""
+    def check(_request: PolicyRequest):
+        from backend.services import file_access
+
+        rule = file_access.rule_for(settings, folder)
+        if rule is None:
+            return (DENY, "Ordner nicht freigegeben.", "file_access.none")
+        if write and not rule.write:
+            return (DENY, "Ändern ist in diesem Ordner nicht freigegeben.", "file_access.read_only")
+        return (ALLOW, "Ordner freigegeben.", "file_access.ok")
+    return check
+
+
+_WALLET_ACTIONS = {"pay": ALLOW, "ask": ASK, "refuse": DENY}
+
+
+def from_wallet(decision) -> PolicyDecision:
+    """Wallet-Regeln (4.6) in die gemeinsame Form: zahlen = allow, nachfragen = ask, verweigern = deny."""
+    action = _WALLET_ACTIONS.get(getattr(decision, "action", None), DENY)
+    return PolicyDecision(action, str(getattr(decision, "reason", "") or ""), f"wallet.{action}")
+
+
+def wallet_check(settings, wallet_request, spent_today, spent_month, budget_left) -> Check:
+    def check(_request: PolicyRequest):
+        from backend.services import wallet_policy
+
+        mapped = from_wallet(wallet_policy.decide(settings, wallet_request, spent_today, spent_month, budget_left))
+        return (mapped.action, mapped.reason, mapped.rule_id)
+    return check
+
+
+# --- Audit-Protokoll (18.5, OE-13) -----------------------------------------------------------------------------
+
+_RESULT = {ALLOW: "freigegeben", ASK: "wartet auf Freigabe", DENY: "abgelehnt"}
+
+
+def _clean(text, limit: int = 300) -> str:
+    from backend.services.diagnostics_service import redact_text
+
+    return redact_text(str(text or ""))[:limit]
+
+
+def record(request: PolicyRequest, decision: PolicyDecision, payload_sha256: str = "") -> None:
+    """Eine Zeile anhängen. Nie rotieren, nie Inhalte; jeder Fehler bleibt hier."""
+    try:
+        is_model_or_tool = str(request.action).startswith(("model.", "tool."))
+        entry = {
+            "at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+            "actor": _clean(request.actor, 80), "context": _clean(request.context_id, 40),
+            "task_id": _clean(request.task_id, 80), "action": _clean(request.action, 80),
+            "level": _clean(request.level, 40), "resource": _clean(request.resource),
+            "purpose": _clean(request.purpose, 120), "data_class": _clean(request.data_class, 40),
+            "decision": decision.action, "rule_id": decision.rule_id, "policy_version": decision.policy_version,
+            "approval": "nötig" if decision.action == ASK else "-",
+            "model_or_tool": _clean(request.resource if is_model_or_tool else request.provider, 120),
+            "result": _RESULT.get(decision.action, "abgelehnt"),
+        }
+        if payload_sha256:
+            entry["payload_sha256"] = str(payload_sha256)[:64]
+        line = json.dumps(entry, ensure_ascii=False)
+        with _audit_lock:
+            path = Path(AUDIT_PATH)
+            path.parent.mkdir(parents=True, exist_ok=True)
+            with open(path, "a", encoding="utf-8") as handle:
+                handle.write(line + "\n")
+    except Exception as exc:
+        log.warning("Audit-Protokoll nicht geschrieben: %s", type(exc).__name__)
+
+
+def read_audit(limit: int = 100) -> list[dict]:
+    """Die letzten Einträge, neueste zuerst — nur für den Nutzer selbst (Stufe Verwalten)."""
+    try:
+        with open(AUDIT_PATH, "rb") as handle:   # nur das Ende lesen — die Datei wächst ohne Rotation
+            handle.seek(0, 2)
+            handle.seek(max(0, handle.tell() - 512 * 1024))
+            lines = handle.read().decode("utf-8", "replace").splitlines()
+    except OSError:
+        return []
+    out = []
+    for line in reversed(lines):
+        try:
+            out.append(json.loads(line))
+        except ValueError:
+            continue
+        if len(out) >= max(1, int(limit)):
+            break
+    return out

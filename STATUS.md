@@ -4,6 +4,25 @@
 >
 > **Seit 2026-11-07 ist diese Datei ein Überblick über den aktuellen Stand** (Nutzer-Anweisung). Die ausführliche Historie vom 07.09. bis 07.11. (4.900 Zeilen, mit allen Messungen und Befunden) steht in Git: `git show 4a3882a:STATUS.md`. Neue Einträge kommen kurz unter „Verlauf“: Datum, Änderung, Tests, offen, nächster Schritt. Überholtes fliegt raus, statt sich zu stapeln.
 
+## Stand 2026-11-18, fünfter Auftrag (Policy Engine und Agentenverwaltung)
+
+- **Dein Auftrag:** „Agentenverwaltung und Policy Engine kannst du bauen; mach den rest möglichst fertig sonnst pushe, merge und committe alles und mach fertig zum runterahren“. Das ist die Freigabe PE-2 und die Anweisung zum Merge nach `main`.
+- **Schritt 13, Policy Engine mit Audit-Protokoll (ADR 0003; 18.1 bis 18.6, 30.1, 30.4; OE-13), PROTOTYP:**
+  - `backend/services/policy_engine.py` (neu): `decide(PolicyRequest)` gibt `allow`, `ask` oder `deny` mit Grund, Regel und Policy-Version. Acht Stufen von Lesen bis Verwalten. Was die Engine nicht kennt, lehnt sie ab (Kontext, Stufe, Akteur, leere Aktion, kaputter Prüfschritt). Die strengste Antwort gewinnt.
+  - Freigeben und Verwalten darf nur der Nutzer. Im Kontext Work geht nichts nach außen. Ein Agent darf nur, was sein Vertrag nennt (Stufen, Modelle, Werkzeuge, Gedächtnisbereiche, Kontexte), und nur, solange er aktiv ist.
+  - Die bestehenden Prüfungen sind Prüfschritte mit unveränderter Logik: Datenschleuse (`gate_check`), Dateifreigaben (`file_check`), Wallet-Regeln (`from_wallet`).
+  - Angeschlossen: `DataGate.apply` (jeder Cloud-Aufruf), Coding-Agent beim Öffnen und bei jeder Änderung, Wallet-Anfragen nur protokolliert (die Wallet-Regeln entscheiden weiter selbst).
+  - Audit-Protokoll `logs/audit.jsonl`: eine Zeile je Entscheidung mit Zeit, Akteur, Kontext, Aufgabe, Aktion, Stufe, Ziel, Zweck, Datenklasse, Entscheidung, Regel, Policy-Version, Freigabe, Modell oder Werkzeug und Ergebnis. Nur Anhängen, keine Rotation (Regel 7), keine Inhalte, Pfade und Keys werden geschwärzt. Ein Fehler beim Schreiben ändert die Entscheidung nie.
+  - Schutzliste der Selbstentwicklung um `policy_engine.py` und `file_access.py` erweitert.
+  - Tests: `backend/tests/test_policy_engine.py` (64, neu): Tabelle je Stufe, Kontext und Akteur, Ablehnung alles Unbekannten, Agenten-Verträge, Audit-Felder ohne Geheimnisse, nur Anhängen. Der Vergleichstest für den Kontext Personal prüft 5 Schleusen-Einstellungen × alle Aufgabenarten × 6 Anbieter gegen die alte Logik und die Dateifreigaben samt Coding-Agent: gleiche Ergebnisse.
+  - Prüfung: Backend 3689 bestanden (1 übersprungen), Dateiscan 0 Funde, Hash von `config/settings.json`, `logs/interactions.json`, `logs/tokens.json` und Vault vorher und nachher gleich, `logs/audit.jsonl` von den Tests nicht angelegt. Electron unverändert grün (Schritt 13 ändert kein Electron).
+  - Gefundener Fehler: Der Vergleichstest für den Coding-Agenten erwartete zwei Audit-Zeilen, es sind drei. Auch das abgelehnte Öffnen ohne Freigabe wird protokolliert, das ist richtig so. Test angepasst.
+- **Annahmen (Schritt 13):**
+  - Die Schleuse fragt im Kontext Personal, weil die Modellwahl den HUD-Kontext noch nicht kennt (18.4 offen). Der Workflow-Pilot im Kontext Work läuft noch nicht über `decide`.
+  - Die Policy Engine lässt sich nicht abschalten (Sicherheitskern). Die Schleuse bleibt über `data_gate.enabled` schaltbar, das Protokoll vermerkt dann `data_gate.off`.
+  - Aufbewahrung des Audit-Protokolls im Kontext Personal: unbegrenzt, lesen darf nur der Nutzer (OE-13).
+- **Nächster Schritt:** Schritt 14, Agentenverwaltung mit Agent Contract (27.3, 28.1).
+
 ## Stand 2026-11-17, vierter Auftrag (Zieldatei Abschnitte 26–34, Produktreife)
 
 - **Dein Auftrag:** „ich habe neue punkte in die zieldatei hinzugefügt; wenn du sonst fertig bist arbeite die ab“. Gemeint ist die Ergänzung „Produktreife, Markteinführung, Qualität und kommerzielles Modell“ (Abschnitte 26 bis 34, Zeilen 2058 bis 2852). Die Zieldatei habe ich nicht geändert (Regel ⑦). Am 2026-11-18 habe ich deine Fassung auf deine ausdrückliche Erlaubnis committet („committe die letzten beiden noch du hast erlaubnis“), zusammen mit `.claude/settings.json`. `.claude/settings.local.json` bleibt lokal (globale Git-Ignore-Regel), `.claude/scheduled_tasks.lock` steht in `.gitignore`.

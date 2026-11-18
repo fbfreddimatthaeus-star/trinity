@@ -29,7 +29,7 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
-from backend.services import file_access
+from backend.services import file_access, policy_engine
 from backend.services.config import get as cfg_get
 
 logger = logging.getLogger("trinity.code_agent")
@@ -282,7 +282,10 @@ class CodeSession:
         self.address = "Sie" if address == "sie" else "du"    # Anrede aus der Einrichtung (D.5)
         self.settings = settings
         self.rule = file_access.rule_for(settings, self.root)
-        if self.rule is None:
+        opened = policy_engine.decide(   # ADR 0003: dieselbe Freigabe-Frage als Prüfschritt, dazu das Audit
+            policy_engine.PolicyRequest("personal", "trinity", "read", "file.open", str(self.root), purpose="code"),
+            checks=(policy_engine.file_check(settings, self.root),))
+        if self.rule is None or not opened.allowed:
             raise CodeAgentError(f"Kein Zugriff auf {self.root} — erst freigeben (Settings → Dateizugriff).")
         self.local, self.cloud = local, cloud
         self.confirm, self.emit = confirm, emit
@@ -411,7 +414,10 @@ class CodeSession:
 
     def _change(self, path: Path, new: str) -> str:
         self._refresh_rule()
-        if not self.rule.write:
+        allowed = policy_engine.decide(
+            policy_engine.PolicyRequest("personal", "trinity", "data_change", "file.write", str(path), purpose="code"),
+            checks=(policy_engine.file_check(self.settings, self.root, write=True),))
+        if not self.rule.write or not allowed.allowed:
             return "Ändern ist in diesem Ordner nicht freigegeben (Settings → Dateizugriff) — beschreib die Änderung stattdessen."
         old = self._read_text(path) if path.exists() else None
         if old == new:

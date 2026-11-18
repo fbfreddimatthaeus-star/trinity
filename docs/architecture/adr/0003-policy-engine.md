@@ -1,6 +1,6 @@
 # ADR 0003: Policy Engine
 
-- **Status:** Angenommen als Richtung (2026-11-17, Zieldatei v6.0 freigegeben, Entscheidungen unten). Gebaut wird nur mit eigenem Auftrag.
+- **Status:** Gebaut 2026-11-18 (Nutzer-Auftrag „Agentenverwaltung und Policy Engine kannst du bauen“): `backend/services/policy_engine.py`, Tests `backend/tests/test_policy_engine.py`. Angeschlossen sind Datenschleuse (`DataGate.apply`), Dateizugriff im Coding-Agenten (Öffnen, Ändern) und das Wallet (nur Audit). Noch nicht angeschlossen: der Workflow-Pilot im Arbeitskontext und die Modellwahl je Kontext (18.4).
 - **Zieldatei:** v6.0 15.3, 18.1 bis 18.6, 24.1 Schritt 3, 24.3
 - **Entscheidungen:** OE-11, OE-13, OE-15 (entschieden 2026-11-17), siehe `docs/architecture/v6-abgleich.md`
 
@@ -80,3 +80,11 @@ Es fehlen: Rechteebenen, Organisations-Policy, ein gemeinsames Entscheidungsform
 - OE-13, entschieden 2026-11-17 (Nutzer): eigenes Audit-Protokoll, nur Anhängen, ohne Payloads, keine Rotation nach Architektur-Regel 7, Aufbewahrung je Organisation einstellbar (Zieldatei 18.5).
 - OE-15, entschieden 2026-11-17: drei Vertrauensstufen (lokal geprüft mit Manifest und Hash, von der Organisation freigegeben, extern ungeprüft nur mit Einzel-Freigabe). MCP-Server gelten als Erweiterung mit Manifest.
 - Wer Audit-Daten lesen darf, ist selbst eine Policy-Frage (18.5, letzter Satz). Vorschlag: Ebene `admin` der jeweiligen Organisation; im Personal Context nur der Nutzer.
+
+## Umsetzung 2026-11-18
+
+- `decide(request, checks=…, agent=…)` prüft in dieser Reihenfolge: Form (alles Unbekannte `deny`), Freigeben/Verwalten nur durch den Nutzer, Grundregel je Kontext (Arbeitskontext ohne Verbindung: `external` = `deny`), Agenten-Vertrag, dann die Prüfschritte (erstes `deny` gewinnt, `ask` schlägt `allow`). Ein Fehler in einem Prüfschritt ergibt `deny`.
+- Prüfschritte mit unveränderter Logik: `gate_check` (DataGate.blocked_reason mit dem rohen task_type), `file_check` (Settings → Dateizugriff), `wallet_check`/`from_wallet` (pay/ask/refuse = allow/ask/deny).
+- Audit: `logs/audit.jsonl`, eine JSON-Zeile je Entscheidung (Zeit, Akteur, Kontext, Aufgabe, Aktion, Stufe, Ressource und Zweck geschwärzt, Entscheidung, Regel, Policy-Version, Freigabe, Modell/Werkzeug, Ergebnis), nur Anhängen, keine Rotation. Ein Schreibfehler ändert die Entscheidung nie. Lesen: `read_audit()` nur für den Nutzer.
+- Vergleichstest: alle task_types (auch leer, None, unbekannt) × Anbieter × fünf Schleusen-Einstellungen (auch Schleuse aus) ergeben dasselbe wie vorher.
+- `policy_engine.py` und `file_access.py` stehen in `SELF_DEV_PROTECTED_PATHS`.
